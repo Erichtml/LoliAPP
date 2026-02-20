@@ -1,3 +1,3 @@
 #!/bin/bash
-./build.sh
-./updata.sh
+./tools/build.sh
+./tools/updata.sh
