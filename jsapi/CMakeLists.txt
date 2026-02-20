@@ -7,6 +7,9 @@ add_definitions(-DJQUTIL_V2)
 
 
 
+set(CMAKE_CXX_FLAGS "${CMAKE_C_FLAGS} -Ofast  -Wall")
+set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Ofast  -Wall")
+set(CMAKE_INTERPROCEDURAL_OPTIMIZATION TRUE) 
 # ===================== 交叉编译工具链 (参考成功案例) =====================
 if(NOT DEFINED ENV{CROSS_TOOLCHAIN_PREFIX})
     message(WARNING "CROSS_TOOLCHAIN_PREFIX not set, using default gcc/g++")
@@ -84,5 +87,5 @@ target_compile_options(${LIB_NAME} PRIVATE
     -fPIC
     -fpermissive
     -Wno-psabi
-    -Os # 优化大小
+    -Ofast 
 )
