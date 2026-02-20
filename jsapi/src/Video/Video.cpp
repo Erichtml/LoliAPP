@@ -15,7 +15,6 @@ GstLib::GstLib() {
     const char* lib_paths[] = {
         "/usr/lib/libgstreamer-1.0.so",
         "/usr/lib/libgstreamer-1.0.so.0",
-        "/usr/lib/aarch64-linux-gnu/libgstreamer-1.0.so",
         NULL
     };
 

@@ -1,5 +1,5 @@
 #include "Spell/Spell.h"
-#include <fstream>
+#include "Spell/DictData.h"
 #include <sstream>
 #include <vector>
 #include <algorithm>
@@ -21,19 +21,9 @@ public:
         return instance;
     }
 
-    bool LoadDictionary(const std::string& path) {
+    bool LoadDictionary() {
         if (loaded) return true;
-        
-        std::ifstream file(path, std::ios::in | std::ios::binary);
-        if (!file.is_open()) {
-            lastError = "Failed to open: " + path;
-            return false;
-        }
-
-        std::stringstream buffer;
-        buffer << file.rdbuf();
-        std::string content = buffer.str();
-        file.close();
+        std::string content = kSpellDictData;
 
         // 跳过 UTF-8 BOM
         size_t start = 0;
@@ -43,7 +33,7 @@ public:
             (unsigned char)content[2] == 0xBF) {
             start = 3;
         }
-
+        
         size_t pos = start;
         
         while (pos < content.size()) {
@@ -109,7 +99,7 @@ public:
         std::vector<std::string> results;
         
         if (!loaded) {
-            LoadDictionary("asset/dict.yaml");
+            LoadDictionary();
         }
         
         if (input.empty()) return results;
@@ -243,7 +233,7 @@ private:
 // --- SpellBridge 实现保持不变 ---
 
 void SpellBridge::init(JQUTIL_NS::JQFunctionInfo &info) {
-    bool success = SpellEngine::Instance().LoadDictionary("/userdisk/My/dict.yaml");
+    bool success = SpellEngine::Instance().LoadDictionary();
     info.GetReturnValue().Set(JS_NewBool(info.GetContext(), success));
 }
 
