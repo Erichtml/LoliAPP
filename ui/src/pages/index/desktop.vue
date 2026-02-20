@@ -40,7 +40,7 @@
         </div>
 
         <!-- 3. 系统设置 (深空灰) -->
-        <div class="app-tile tile-settings" @click="openApp('settings')">
+        <div class="app-tile tile-settings">
           <div class="tile-content">
             <image class="icon-img" :src="require('./src/res/desktop/settings.png')" />
             <text class="tile-label">系统设置</text>
