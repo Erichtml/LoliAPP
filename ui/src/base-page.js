@@ -30,7 +30,7 @@ class PageRes extends $falcon.Page {
       // 使用 this.setInterval 确保它能被 release() 自动清理
       this._fetchUpdateToken = this.setInterval(() => {
         Fetch.__update();
-      }, 16); // 16ms 约为 60fps，保证响应速度
+      }, 32); // 32ms 约为 30fps，保证响应速度
     }
   }
 
