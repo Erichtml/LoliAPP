@@ -9,7 +9,7 @@ echo "---------------------------------------"
 
 # 根据架构配置工具链路径和前缀
 if [ "$TARGET_ARCH" == "aarch64" ]; then
-    TOOLCHAIN_PATH="/home/killerz/miniapp/jsapi/toolchains/aarch64--glibc--stable-2022.08-1"
+    TOOLCHAIN_PATH="/mnt/n/tc/aarch64"
     # aarch64 通常前缀
     export CROSS_TOOLCHAIN_PREFIX="$TOOLCHAIN_PATH/bin/aarch64-linux-"
     CMAKE_PROCESSOR_FLAG="aarch64"
@@ -31,7 +31,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 JSAPI_DIR="$PROJECT_ROOT/jsapi"
 # 将产物分目录存放，例如 libs/aarch64/ 和 libs/armv7/
-LIB_DIR="$PROJECT_ROOT/ui/libs"
+LIB_DIR="$PROJECT_ROOT/libs/$TARGET_ARCH"
 # 使用独立的 build 目录，避免缓存冲突
 BUILD_DIR="$JSAPI_DIR/build_$TARGET_ARCH"
 
