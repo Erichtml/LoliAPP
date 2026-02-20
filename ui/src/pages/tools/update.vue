@@ -46,11 +46,8 @@
         </div>
         
         <div class="btn-group">
-          <div class="btn btn-blue" @click="startDownload('6')">
-            <text class="btn-txt">下载 aarch6</text>
-          </div>
-          <div class="btn btn-purple" @click="startDownload('7')">
-            <text class="btn-txt">下载 armv7</text>
+          <div class="btn btn-purple" @click="startDownload('64')">
+            <text class="btn-txt">下载 aarch64</text>
           </div>
         </div>
       </div>
@@ -132,15 +129,14 @@ export default {
         } else { this.step = 'latest'; this.error("请求失败"); }
       } catch (e) { this.step = 'latest'; this.error("网络连接超时"); }
     },
-    startDownload(arch) {
+    startDownload() {
       if (!this.Shell) return;
-      const suffix = arch === '6' ? '_6' : '_7';
-      const fileName = `loli_v${this.latestVersion}${suffix}.amr`;
+      const fileName = `loli_v${this.latestVersion}.amr`;
       this.downloadFileName = fileName;
       this.downloadUrl = `https://sq.loliyc.com/a/posc/${fileName}`;
       this.savedPath = `/userdisk/Favorite/${fileName}`;
       this.step = 'downloading';
-      this.Shell.exec('mkdir -p /userdisk/Favorite/');
+      //this.Shell.exec('mkdir -p /userdisk/Favorite/');
       this.fakeProgress = 0;
       this.progressTimer = setInterval(() => { if (this.fakeProgress < 95) this.fakeProgress += 2; }, 100);
       const cmd = `curl -k -L "${this.downloadUrl}" -o "${this.savedPath}"`;
