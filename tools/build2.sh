@@ -82,28 +82,55 @@ function setup_toolchain() {
     log_verbose "Toolchain setup completed successfully"
 }
 
-# Build native library
+# Build native library using cross compiler
 function build_native() {
     log_info "Building native library..."
     
-    log_verbose "Running cmake configuration..."
-    if ! cmake -S jsapi -B jsapi/build; then
+    # Create and enter build directory
+    mkdir -p jsapi/build
+    cd jsapi/build
+
+    # Detect architecture from toolchain prefix
+    local arch="arm"  # default
+    if [[ $CROSS_TOOLCHAIN_PREFIX == *"aarch64"* ]]; then
+        arch="aarch64"
+    elif [[ $CROSS_TOOLCHAIN_PREFIX == *"arm"* ]]; then
+        arch="arm"
+    fi
+
+    log_verbose "Detected architecture: $arch"
+    log_verbose "Running cmake configuration with cross compiler..."
+
+    # Configure with explicit cross compiler settings
+    if ! cmake .. \
+        -DCMAKE_SYSTEM_NAME=Linux \
+        -DCMAKE_SYSTEM_PROCESSOR="$arch" \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_C_COMPILER="${CROSS_TOOLCHAIN_PREFIX}gcc" \
+        -DCMAKE_CXX_COMPILER="${CROSS_TOOLCHAIN_PREFIX}g++" \
+        -DCMAKE_AR="${CROSS_TOOLCHAIN_PREFIX}ar" \
+        -DCMAKE_RANLIB="${CROSS_TOOLCHAIN_PREFIX}ranlib"; then
         log_error "CMake configuration failed"
+        cd ../..
         return 1
     fi
     
     log_verbose "Running make build..."
-    if ! make -C jsapi/build -j $(nproc); then
+    if ! make -j $(nproc); then
         log_error "Make build failed"
+        cd ../..
         return 1
     fi
     
     log_verbose "Copying shared library..."
-    if ! cp jsapi/build/libjsapi_langningchen.so ui/libs/; then
-        log_error "Failed to copy libjsapi_langningchen.so to ui/libs/"
+    if ! cp libjsapi_bridge.so ../../ui/libs/; then
+        log_error "Failed to copy libjsapi_bridge.so to ui/libs/"
+        cd ../..
         return 1
     fi
     
+    # Return to original directory
+    cd ../..
     log_info "Native library build completed successfully"
 }
 
