@@ -32,7 +32,7 @@ jobs:
 
       - name: Build
         run: |
-          chmod +x ./tools/build.sh
+          chmod +x ./tools/build2.sh
           ./tools/build2.sh
 
       - name: Collect AMR files
