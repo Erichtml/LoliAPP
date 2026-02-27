@@ -1,5 +1,6 @@
 # LoliAPP
 有道词典笔计算器
+## 添加 vue3支持
 ```add vue3
 cd ui
 sed -i "s/compiler.parseComponent(content, { pad: 'line' })/compiler.parse(content, { pad: 'line' }).descriptor/g" ./node_modules/aiot-vue-cli/web-loaders/falcon-vue-loader/lib/parser.js
