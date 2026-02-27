@@ -13,6 +13,7 @@ class App extends $falcon.App {
    */
   onLaunch(options) {
     super.onLaunch(options)
+    this.setViewPort(750)
     // 屏幕分辨率适配机制:
     // 当 viewPort 设置750时, 所有元素尺寸可按照设计稿为 750px 宽度标准编写,
     // 最后系统会动态计算屏幕实际尺寸并显示.
