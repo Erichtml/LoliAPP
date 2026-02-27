@@ -4,8 +4,7 @@ class App extends $falcon.App {
    * 构造函数,应用生命周期内只构造一次
    */
   constructor() {
-    super.onLaunch(options)
-    this.setViewPort(750)
+    super
   }
 
   /**
