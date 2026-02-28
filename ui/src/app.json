@@ -1,0 +1,20 @@
+{
+  "pages": {
+    "index": "pages/index/index.vue",
+    "desktop": "pages/index/desktop.vue",
+    "tools/files": "pages/tools/files.vue",
+    "tools/video": "pages/tools/video.vue",
+    "tools/update": "pages/tools/update.vue",
+    "tools/browser": "pages/tools/browser.vue",
+    "tools/keyboard": "pages/tools/keyboard.vue",
+    "tools/settings": "pages/tools/settings.vue",
+    "tools/reader": "pages/tools/reader.vue",
+    "apps/bilis": "pages/apps/bilis.vue",
+    "apps/qqbot": "pages/apps/qqbot.vue"
+  },
+  "options": {
+      "style": {
+          "lessPaths": ["styles"]
+      }
+  }
+}
