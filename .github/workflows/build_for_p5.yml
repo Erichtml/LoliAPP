@@ -1,4 +1,4 @@
-name: Build For A6P & Upload AMR
+name: Build For P5 & Upload AMR
 
 on:
   push:
