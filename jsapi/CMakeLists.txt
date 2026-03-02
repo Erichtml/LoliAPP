@@ -6,12 +6,11 @@ set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
 set(CMAKE_DEPEND_INFO_SKIP 1)
 set(CMAKE_LINK_DEPENDS_USE_LINKER 0)
 # ==============================================
-# 1. 读取环境变量，定位交叉编译器
-if(NOT DEFINED ENV{CROSS_TOOLCHAIN_PREFIX})
-    message(FATAL_ERROR "CROSS_TOOLCHAIN_PREFIX environment variable is not set.")
-endif()
-set(CMAKE_C_COMPILER "$ENV{CROSS_TOOLCHAIN_PREFIX}gcc")
-set(CMAKE_CXX_COMPILER "$ENV{CROSS_TOOLCHAIN_PREFIX}g++")
+# 1. 固定交叉编译工具链路径为项目内toolchain目录
+# 忽略环境变量，始终使用本地工具链
+set(CMAKE_C_COMPILER "${CMAKE_SOURCE_DIR}/toolchain/bin/arm-unknown-linux-gnueabihf-gcc")
+set(CMAKE_CXX_COMPILER "${CMAKE_SOURCE_DIR}/toolchain/bin/arm-unknown-linux-gnueabihf-g++")
+message(STATUS "Using fixed toolchain: ${CMAKE_C_COMPILER}, ${CMAKE_CXX_COMPILER}")
 
 # 2. 【核心！让编译器自己输出原生SYSROOT，100%匹配内置路径，彻底解决#include_next问题】
 execute_process(
@@ -75,11 +74,19 @@ include_directories(
     ${CMAKE_SOURCE_DIR}/src/
     ${CMAKE_SOURCE_DIR}/include
     ${CMAKE_SOURCE_DIR}/lib/nlohmann/include
+    ${IOT_UI_SDK_PATH}/include
+    ${IOT_UI_SDK_PATH}/include/quickjs
 )
 
 # 项目本地库，只在项目目录找，不碰工具链系统库
-find_library(CURL_LIBRARY curl PATHS ${CMAKE_SOURCE_DIR}/lib NO_DEFAULT_PATH REQUIRED)
-find_library(SQLITE_LIBRARY sqlite3 PATHS ${CMAKE_SOURCE_DIR}/lib NO_DEFAULT_PATH REQUIRED)
+find_library(CURL_LIBRARY curl PATHS ${CMAKE_SOURCE_DIR}/lib NO_DEFAULT_PATH)
+find_library(SQLITE_LIBRARY sqlite3 PATHS ${CMAKE_SOURCE_DIR}/lib NO_DEFAULT_PATH)
+if(NOT CURL_LIBRARY)
+    message(WARNING "libcurl not found in ${CMAKE_SOURCE_DIR}/lib, will rely on device runtime library")
+endif()
+if(NOT SQLITE_LIBRARY)
+    message(WARNING "libsqlite3 not found in ${CMAKE_SOURCE_DIR}/lib, will rely on device runtime library")
+endif()
 link_directories(${IOT_UI_SDK_PATH}/lib)
 
 message("CURL_LIBRARY: ${CURL_LIBRARY}")
@@ -116,8 +123,8 @@ target_include_directories(${LIB_NAME} PRIVATE)
 # 链接所有库
 target_link_libraries(${LIB_NAME} PRIVATE
     ${MID_LIB_NAME}
-    ${CURL_LIBRARY}
-    ${SQLITE_LIBRARY}
+    $<$<BOOL:${CURL_LIBRARY}>:${CURL_LIBRARY}>
+    $<$<BOOL:${SQLITE_LIBRARY}>:${SQLITE_LIBRARY}>
     pthread
     dl
     -Wl,-unresolved-symbols=ignore-all

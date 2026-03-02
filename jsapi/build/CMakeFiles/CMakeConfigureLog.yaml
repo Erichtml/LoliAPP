@@ -1,0 +1,384 @@
+
+---
+events:
+  -
+    kind: "message-v1"
+    backtrace:
+      - "/usr/share/cmake-3.28/Modules/CMakeDetermineSystem.cmake:228 (message)"
+      - "CMakeLists.txt:63 (project)"
+    message: |
+      The target system is: Linux -  - arm
+      The host system is: Linux - 6.6.87.2-microsoft-standard-WSL2 - x86_64
+  -
+    kind: "message-v1"
+    backtrace:
+      - "/usr/share/cmake-3.28/Modules/CMakeDetermineCompilerId.cmake:17 (message)"
+      - "/usr/share/cmake-3.28/Modules/CMakeDetermineCompilerId.cmake:64 (__determine_compiler_id_test)"
+      - "/usr/share/cmake-3.28/Modules/CMakeDetermineCCompiler.cmake:123 (CMAKE_DETERMINE_COMPILER_ID)"
+      - "CMakeLists.txt:63 (project)"
+    message: |
+      Compiling the C compiler identification source file "CMakeCCompilerId.c" succeeded.
+      Compiler: /home/skysight/LoliAPP/jsapi/toolchain/bin/arm-unknown-linux-gnueabihf-gcc 
+      Build flags: --sysroot=/home/skysight/LoliAPP/jsapi/toolchain/bin/../arm-unknown-linux-gnueabihf/sysroot
+      Id flags:  
+      
+      The output was:
+      0
+      
+      
+      Compilation of the C compiler identification source "CMakeCCompilerId.c" produced "a.out"
+      
+      The C compiler identification is GNU, found in:
+        /home/skysight/LoliAPP/jsapi/build/CMakeFiles/3.28.3/CompilerIdC/a.out
+      
+  -
+    kind: "message-v1"
+    backtrace:
+      - "/usr/share/cmake-3.28/Modules/CMakeDetermineCompilerId.cmake:17 (message)"
+      - "/usr/share/cmake-3.28/Modules/CMakeDetermineCompilerId.cmake:64 (__determine_compiler_id_test)"
+      - "/usr/share/cmake-3.28/Modules/CMakeDetermineCXXCompiler.cmake:126 (CMAKE_DETERMINE_COMPILER_ID)"
+      - "CMakeLists.txt:63 (project)"
+    message: |
+      Compiling the CXX compiler identification source file "CMakeCXXCompilerId.cpp" succeeded.
+      Compiler: /home/skysight/LoliAPP/jsapi/toolchain/bin/arm-unknown-linux-gnueabihf-g++ 
+      Build flags: --sysroot=/home/skysight/LoliAPP/jsapi/toolchain/bin/../arm-unknown-linux-gnueabihf/sysroot
+      Id flags:  
+      
+      The output was:
+      0
+      
+      
+      Compilation of the CXX compiler identification source "CMakeCXXCompilerId.cpp" produced "a.out"
+      
+      The CXX compiler identification is GNU, found in:
+        /home/skysight/LoliAPP/jsapi/build/CMakeFiles/3.28.3/CompilerIdCXX/a.out
+      
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.28/Modules/CMakeDetermineCompilerABI.cmake:57 (try_compile)"
+      - "/usr/share/cmake-3.28/Modules/CMakeTestCCompiler.cmake:26 (CMAKE_DETERMINE_COMPILER_ABI)"
+      - "CMakeLists.txt:63 (project)"
+    checks:
+      - "Detecting C compiler ABI info"
+    directories:
+      source: "/home/skysight/LoliAPP/jsapi/build/CMakeFiles/CMakeScratch/TryCompile-Zi7q0O"
+      binary: "/home/skysight/LoliAPP/jsapi/build/CMakeFiles/CMakeScratch/TryCompile-Zi7q0O"
+    cmakeVariables:
+      CMAKE_C_FLAGS: " --sysroot=/home/skysight/LoliAPP/jsapi/toolchain/bin/../arm-unknown-linux-gnueabihf/sysroot"
+      CMAKE_C_FLAGS_DEBUG: "-g"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_SYSROOT: "/home/skysight/LoliAPP/jsapi/toolchain/bin/../arm-unknown-linux-gnueabihf/sysroot"
+    buildResult:
+      variable: "CMAKE_C_ABI_COMPILED"
+      cached: true
+      stdout: |
+        Change Dir: '/home/skysight/LoliAPP/jsapi/build/CMakeFiles/CMakeScratch/TryCompile-Zi7q0O'
+        
+        Run Build Command(s): /usr/bin/cmake -E env VERBOSE=1 /usr/bin/gmake -f Makefile cmTC_88d98/fast
+        /usr/bin/gmake  -f CMakeFiles/cmTC_88d98.dir/build.make CMakeFiles/cmTC_88d98.dir/build
+        gmake[1]: Entering directory '/home/skysight/LoliAPP/jsapi/build/CMakeFiles/CMakeScratch/TryCompile-Zi7q0O'
+        Building C object CMakeFiles/cmTC_88d98.dir/CMakeCCompilerABI.c.o
+        /home/skysight/LoliAPP/jsapi/toolchain/bin/arm-unknown-linux-gnueabihf-gcc --sysroot=/home/skysight/LoliAPP/jsapi/toolchain/bin/../arm-unknown-linux-gnueabihf/sysroot   --sysroot=/home/skysight/LoliAPP/jsapi/toolchain/bin/../arm-unknown-linux-gnueabihf/sysroot    -v -o CMakeFiles/cmTC_88d98.dir/CMakeCCompilerABI.c.o -c /usr/share/cmake-3.28/Modules/CMakeCCompilerABI.c
+        Using built-in specs.
+        COLLECT_GCC=/home/skysight/LoliAPP/jsapi/toolchain/bin/arm-unknown-linux-gnueabihf-gcc
+        Target: arm-unknown-linux-gnueabihf
+        Configured with: /home/skysight/buildtoolchain/.build/arm-unknown-linux-gnueabihf/src/gcc/configure --build=x86_64-build_pc-linux-gnu --host=x86_64-build_pc-linux-gnu --target=arm-unknown-linux-gnueabihf --prefix=/home/skysight/x-tools/arm-unknown-linux-gnueabihf --exec_prefix=/home/skysight/x-tools/arm-unknown-linux-gnueabihf --with-sysroot=/home/skysight/x-tools/arm-unknown-linux-gnueabihf/arm-unknown-linux-gnueabihf/sysroot --enable-languages=c,c++,fortran --with-arch=armv7-a --with-fpu=neon-vfpv4 --with-float=hard --with-pkgversion='crosstool-NG 1.28.0.21_3c5cc17' --disable-sjlj-exceptions --enable-__cxa_atexit --disable-tm-clone-registry --enable-libmudflap --enable-libgomp --disable-libssp --enable-libquadmath --enable-libquadmath-support --disable-libsanitizer --disable-libmpx --with-gmp=/home/skysight/buildtoolchain/.build/arm-unknown-linux-gnueabihf/buildtools --with-mpfr=/home/skysight/buildtoolchain/.build/arm-unknown-linux-gnueabihf/buildtools --with-mpc=/home/skysight/buildtoolchain/.build/arm-unknown-linux-gnueabihf/buildtools --with-isl=/home/skysight/buildtoolchain/.build/arm-unknown-linux-gnueabihf/buildtools --enable-lto --without-zstd --enable-threads=posix --enable-target-optspace --enable-plugin --with-libintl-prefix=/home/skysight/buildtoolchain/.build/arm-unknown-linux-gnueabihf/buildtools --with-system-zlib --disable-multilib --with-local-prefix=/home/skysight/x-tools/arm-unknown-linux-gnueabihf/arm-unknown-linux-gnueabihf/sysroot --enable-long-long
+        Thread model: posix
+        gcc version 9.5.0 (crosstool-NG 1.28.0.21_3c5cc17) 
+        COLLECT_GCC_OPTIONS='-v' '-o' 'CMakeFiles/cmTC_88d98.dir/CMakeCCompilerABI.c.o' '-c'  '-mfloat-abi=hard' '-mfpu=neon-vfpv4' '-mtls-dialect=gnu' '-marm' '-march=armv7-a+neon-vfpv4'
+         /home/skysight/LoliAPP/jsapi/toolchain/bin/../libexec/gcc/arm-unknown-linux-gnueabihf/9.5.0/cc1 -quiet -v -iprefix /home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/ -isysroot /home/skysight/LoliAPP/jsapi/toolchain/bin/../arm-unknown-linux-gnueabihf/sysroot /usr/share/cmake-3.28/Modules/CMakeCCompilerABI.c -quiet -dumpbase CMakeCCompilerABI.c -mfloat-abi=hard -mfpu=neon-vfpv4 -mtls-dialect=gnu -marm -march=armv7-a+neon-vfpv4 -auxbase-strip CMakeFiles/cmTC_88d98.dir/CMakeCCompilerABI.c.o -version -o /tmp/ccxbAf5n.s
+        GNU C17 (crosstool-NG 1.28.0.21_3c5cc17) version 9.5.0 (arm-unknown-linux-gnueabihf)
+        	compiled by GNU C version 13.3.0, GMP version 6.3.0, MPFR version 4.2.2, MPC version 1.3.1, isl version isl-0.27-GMP
+        
+        GGC heuristics: --param ggc-min-expand=100 --param ggc-min-heapsize=131072
+        ignoring duplicate directory "/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/../../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/include"
+        ignoring nonexistent directory "/home/skysight/LoliAPP/jsapi/toolchain/bin/../arm-unknown-linux-gnueabihf/sysroot/home/skysight/x-tools/arm-unknown-linux-gnueabihf/arm-unknown-linux-gnueabihf/sysroot/include"
+        ignoring duplicate directory "/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/../../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/include-fixed"
+        ignoring duplicate directory "/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/../../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/../../../../arm-unknown-linux-gnueabihf/include"
+        #include "..." search starts here:
+        #include <...> search starts here:
+         /home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/include
+         /home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/include-fixed
+         /home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/../../../../arm-unknown-linux-gnueabihf/include
+         /home/skysight/LoliAPP/jsapi/toolchain/bin/../arm-unknown-linux-gnueabihf/sysroot/usr/include
+        End of search list.
+        GNU C17 (crosstool-NG 1.28.0.21_3c5cc17) version 9.5.0 (arm-unknown-linux-gnueabihf)
+        	compiled by GNU C version 13.3.0, GMP version 6.3.0, MPFR version 4.2.2, MPC version 1.3.1, isl version isl-0.27-GMP
+        
+        GGC heuristics: --param ggc-min-expand=100 --param ggc-min-heapsize=131072
+        Compiler executable checksum: c732e3790558a503a03b1d5a780b1c0d
+        COLLECT_GCC_OPTIONS='-v' '-o' 'CMakeFiles/cmTC_88d98.dir/CMakeCCompilerABI.c.o' '-c'  '-mfloat-abi=hard' '-mfpu=neon-vfpv4' '-mtls-dialect=gnu' '-marm' '-march=armv7-a+neon-vfpv4'
+         /home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/../../../../arm-unknown-linux-gnueabihf/bin/as -v -march=armv7-a -mfloat-abi=hard -mfpu=neon-vfpv4 -meabi=5 -o CMakeFiles/cmTC_88d98.dir/CMakeCCompilerABI.c.o /tmp/ccxbAf5n.s
+        GNU assembler version 2.45 (arm-unknown-linux-gnueabihf) using BFD version (crosstool-NG 1.28.0.21_3c5cc17) 2.45
+        COMPILER_PATH=/home/skysight/LoliAPP/jsapi/toolchain/bin/../libexec/gcc/arm-unknown-linux-gnueabihf/9.5.0/:/home/skysight/LoliAPP/jsapi/toolchain/bin/../libexec/gcc/:/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/../../../../arm-unknown-linux-gnueabihf/bin/
+        LIBRARY_PATH=/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/:/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/:/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/../../../../arm-unknown-linux-gnueabihf/lib/:/home/skysight/LoliAPP/jsapi/toolchain/bin/../arm-unknown-linux-gnueabihf/sysroot/lib/:/home/skysight/LoliAPP/jsapi/toolchain/bin/../arm-unknown-linux-gnueabihf/sysroot/usr/lib/
+        COLLECT_GCC_OPTIONS='-v' '-o' 'CMakeFiles/cmTC_88d98.dir/CMakeCCompilerABI.c.o' '-c'  '-mfloat-abi=hard' '-mfpu=neon-vfpv4' '-mtls-dialect=gnu' '-marm' '-march=armv7-a+neon-vfpv4'
+        Linking C static library libcmTC_88d98.a
+        /usr/bin/cmake -P CMakeFiles/cmTC_88d98.dir/cmake_clean_target.cmake
+        /usr/bin/cmake -E cmake_link_script CMakeFiles/cmTC_88d98.dir/link.txt --verbose=1
+        /home/skysight/LoliAPP/jsapi/toolchain/bin/arm-unknown-linux-gnueabihf-ar qc libcmTC_88d98.a CMakeFiles/cmTC_88d98.dir/CMakeCCompilerABI.c.o
+        /home/skysight/LoliAPP/jsapi/toolchain/bin/arm-unknown-linux-gnueabihf-ranlib libcmTC_88d98.a
+        gmake[1]: Leaving directory '/home/skysight/LoliAPP/jsapi/build/CMakeFiles/CMakeScratch/TryCompile-Zi7q0O'
+        
+      exitCode: 0
+  -
+    kind: "message-v1"
+    backtrace:
+      - "/usr/share/cmake-3.28/Modules/CMakeDetermineCompilerABI.cmake:127 (message)"
+      - "/usr/share/cmake-3.28/Modules/CMakeTestCCompiler.cmake:26 (CMAKE_DETERMINE_COMPILER_ABI)"
+      - "CMakeLists.txt:63 (project)"
+    message: |
+      Parsed C implicit include dir info: rv=done
+        found start of include info
+        found start of implicit include info
+          add: [/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/include]
+          add: [/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/include-fixed]
+          add: [/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/../../../../arm-unknown-linux-gnueabihf/include]
+          add: [/home/skysight/LoliAPP/jsapi/toolchain/bin/../arm-unknown-linux-gnueabihf/sysroot/usr/include]
+        end of search list found
+        collapse include dir [/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/include] ==> [/home/skysight/LoliAPP/jsapi/toolchain/lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/include]
+        collapse include dir [/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/include-fixed] ==> [/home/skysight/LoliAPP/jsapi/toolchain/lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/include-fixed]
+        collapse include dir [/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/../../../../arm-unknown-linux-gnueabihf/include] ==> [/home/skysight/LoliAPP/jsapi/toolchain/arm-unknown-linux-gnueabihf/include]
+        collapse include dir [/home/skysight/LoliAPP/jsapi/toolchain/bin/../arm-unknown-linux-gnueabihf/sysroot/usr/include] ==> [/home/skysight/LoliAPP/jsapi/toolchain/arm-unknown-linux-gnueabihf/sysroot/usr/include]
+        implicit include dirs: [/home/skysight/LoliAPP/jsapi/toolchain/lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/include;/home/skysight/LoliAPP/jsapi/toolchain/lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/include-fixed;/home/skysight/LoliAPP/jsapi/toolchain/arm-unknown-linux-gnueabihf/include;/home/skysight/LoliAPP/jsapi/toolchain/arm-unknown-linux-gnueabihf/sysroot/usr/include]
+      
+      
+  -
+    kind: "message-v1"
+    backtrace:
+      - "/usr/share/cmake-3.28/Modules/CMakeDetermineCompilerABI.cmake:159 (message)"
+      - "/usr/share/cmake-3.28/Modules/CMakeTestCCompiler.cmake:26 (CMAKE_DETERMINE_COMPILER_ABI)"
+      - "CMakeLists.txt:63 (project)"
+    message: |
+      Parsed C implicit link information:
+        link line regex: [^( *|.*[/\\])(arm-unknown-linux-gnueabihf-ld|CMAKE_LINK_STARTFILE-NOTFOUND|([^/\\]+-)?ld|collect2)[^/\\]*( |$)]
+        ignore line: [Change Dir: '/home/skysight/LoliAPP/jsapi/build/CMakeFiles/CMakeScratch/TryCompile-Zi7q0O']
+        ignore line: []
+        ignore line: [Run Build Command(s): /usr/bin/cmake -E env VERBOSE=1 /usr/bin/gmake -f Makefile cmTC_88d98/fast]
+        ignore line: [/usr/bin/gmake  -f CMakeFiles/cmTC_88d98.dir/build.make CMakeFiles/cmTC_88d98.dir/build]
+        ignore line: [gmake[1]: Entering directory '/home/skysight/LoliAPP/jsapi/build/CMakeFiles/CMakeScratch/TryCompile-Zi7q0O']
+        ignore line: [Building C object CMakeFiles/cmTC_88d98.dir/CMakeCCompilerABI.c.o]
+        ignore line: [/home/skysight/LoliAPP/jsapi/toolchain/bin/arm-unknown-linux-gnueabihf-gcc --sysroot=/home/skysight/LoliAPP/jsapi/toolchain/bin/../arm-unknown-linux-gnueabihf/sysroot   --sysroot=/home/skysight/LoliAPP/jsapi/toolchain/bin/../arm-unknown-linux-gnueabihf/sysroot    -v -o CMakeFiles/cmTC_88d98.dir/CMakeCCompilerABI.c.o -c /usr/share/cmake-3.28/Modules/CMakeCCompilerABI.c]
+        ignore line: [Using built-in specs.]
+        ignore line: [COLLECT_GCC=/home/skysight/LoliAPP/jsapi/toolchain/bin/arm-unknown-linux-gnueabihf-gcc]
+        ignore line: [Target: arm-unknown-linux-gnueabihf]
+        ignore line: [Configured with: /home/skysight/buildtoolchain/.build/arm-unknown-linux-gnueabihf/src/gcc/configure --build=x86_64-build_pc-linux-gnu --host=x86_64-build_pc-linux-gnu --target=arm-unknown-linux-gnueabihf --prefix=/home/skysight/x-tools/arm-unknown-linux-gnueabihf --exec_prefix=/home/skysight/x-tools/arm-unknown-linux-gnueabihf --with-sysroot=/home/skysight/x-tools/arm-unknown-linux-gnueabihf/arm-unknown-linux-gnueabihf/sysroot --enable-languages=c c++ fortran --with-arch=armv7-a --with-fpu=neon-vfpv4 --with-float=hard --with-pkgversion='crosstool-NG 1.28.0.21_3c5cc17' --disable-sjlj-exceptions --enable-__cxa_atexit --disable-tm-clone-registry --enable-libmudflap --enable-libgomp --disable-libssp --enable-libquadmath --enable-libquadmath-support --disable-libsanitizer --disable-libmpx --with-gmp=/home/skysight/buildtoolchain/.build/arm-unknown-linux-gnueabihf/buildtools --with-mpfr=/home/skysight/buildtoolchain/.build/arm-unknown-linux-gnueabihf/buildtools --with-mpc=/home/skysight/buildtoolchain/.build/arm-unknown-linux-gnueabihf/buildtools --with-isl=/home/skysight/buildtoolchain/.build/arm-unknown-linux-gnueabihf/buildtools --enable-lto --without-zstd --enable-threads=posix --enable-target-optspace --enable-plugin --with-libintl-prefix=/home/skysight/buildtoolchain/.build/arm-unknown-linux-gnueabihf/buildtools --with-system-zlib --disable-multilib --with-local-prefix=/home/skysight/x-tools/arm-unknown-linux-gnueabihf/arm-unknown-linux-gnueabihf/sysroot --enable-long-long]
+        ignore line: [Thread model: posix]
+        ignore line: [gcc version 9.5.0 (crosstool-NG 1.28.0.21_3c5cc17) ]
+        ignore line: [COLLECT_GCC_OPTIONS='-v' '-o' 'CMakeFiles/cmTC_88d98.dir/CMakeCCompilerABI.c.o' '-c'  '-mfloat-abi=hard' '-mfpu=neon-vfpv4' '-mtls-dialect=gnu' '-marm' '-march=armv7-a+neon-vfpv4']
+        ignore line: [ /home/skysight/LoliAPP/jsapi/toolchain/bin/../libexec/gcc/arm-unknown-linux-gnueabihf/9.5.0/cc1 -quiet -v -iprefix /home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/ -isysroot /home/skysight/LoliAPP/jsapi/toolchain/bin/../arm-unknown-linux-gnueabihf/sysroot /usr/share/cmake-3.28/Modules/CMakeCCompilerABI.c -quiet -dumpbase CMakeCCompilerABI.c -mfloat-abi=hard -mfpu=neon-vfpv4 -mtls-dialect=gnu -marm -march=armv7-a+neon-vfpv4 -auxbase-strip CMakeFiles/cmTC_88d98.dir/CMakeCCompilerABI.c.o -version -o /tmp/ccxbAf5n.s]
+        ignore line: [GNU C17 (crosstool-NG 1.28.0.21_3c5cc17) version 9.5.0 (arm-unknown-linux-gnueabihf)]
+        ignore line: [	compiled by GNU C version 13.3.0  GMP version 6.3.0  MPFR version 4.2.2  MPC version 1.3.1  isl version isl-0.27-GMP]
+        ignore line: []
+        ignore line: [GGC heuristics: --param ggc-min-expand=100 --param ggc-min-heapsize=131072]
+        ignore line: [ignoring duplicate directory "/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/../../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/include"]
+        ignore line: [ignoring nonexistent directory "/home/skysight/LoliAPP/jsapi/toolchain/bin/../arm-unknown-linux-gnueabihf/sysroot/home/skysight/x-tools/arm-unknown-linux-gnueabihf/arm-unknown-linux-gnueabihf/sysroot/include"]
+        ignore line: [ignoring duplicate directory "/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/../../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/include-fixed"]
+        ignore line: [ignoring duplicate directory "/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/../../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/../../../../arm-unknown-linux-gnueabihf/include"]
+        ignore line: [#include "..." search starts here:]
+        ignore line: [#include <...> search starts here:]
+        ignore line: [ /home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/include]
+        ignore line: [ /home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/include-fixed]
+        ignore line: [ /home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/../../../../arm-unknown-linux-gnueabihf/include]
+        ignore line: [ /home/skysight/LoliAPP/jsapi/toolchain/bin/../arm-unknown-linux-gnueabihf/sysroot/usr/include]
+        ignore line: [End of search list.]
+        ignore line: [GNU C17 (crosstool-NG 1.28.0.21_3c5cc17) version 9.5.0 (arm-unknown-linux-gnueabihf)]
+        ignore line: [	compiled by GNU C version 13.3.0  GMP version 6.3.0  MPFR version 4.2.2  MPC version 1.3.1  isl version isl-0.27-GMP]
+        ignore line: []
+        ignore line: [GGC heuristics: --param ggc-min-expand=100 --param ggc-min-heapsize=131072]
+        ignore line: [Compiler executable checksum: c732e3790558a503a03b1d5a780b1c0d]
+        ignore line: [COLLECT_GCC_OPTIONS='-v' '-o' 'CMakeFiles/cmTC_88d98.dir/CMakeCCompilerABI.c.o' '-c'  '-mfloat-abi=hard' '-mfpu=neon-vfpv4' '-mtls-dialect=gnu' '-marm' '-march=armv7-a+neon-vfpv4']
+        ignore line: [ /home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/../../../../arm-unknown-linux-gnueabihf/bin/as -v -march=armv7-a -mfloat-abi=hard -mfpu=neon-vfpv4 -meabi=5 -o CMakeFiles/cmTC_88d98.dir/CMakeCCompilerABI.c.o /tmp/ccxbAf5n.s]
+        ignore line: [GNU assembler version 2.45 (arm-unknown-linux-gnueabihf) using BFD version (crosstool-NG 1.28.0.21_3c5cc17) 2.45]
+        ignore line: [COMPILER_PATH=/home/skysight/LoliAPP/jsapi/toolchain/bin/../libexec/gcc/arm-unknown-linux-gnueabihf/9.5.0/:/home/skysight/LoliAPP/jsapi/toolchain/bin/../libexec/gcc/:/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/../../../../arm-unknown-linux-gnueabihf/bin/]
+        ignore line: [LIBRARY_PATH=/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/:/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/:/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/../../../../arm-unknown-linux-gnueabihf/lib/:/home/skysight/LoliAPP/jsapi/toolchain/bin/../arm-unknown-linux-gnueabihf/sysroot/lib/:/home/skysight/LoliAPP/jsapi/toolchain/bin/../arm-unknown-linux-gnueabihf/sysroot/usr/lib/]
+        ignore line: [COLLECT_GCC_OPTIONS='-v' '-o' 'CMakeFiles/cmTC_88d98.dir/CMakeCCompilerABI.c.o' '-c'  '-mfloat-abi=hard' '-mfpu=neon-vfpv4' '-mtls-dialect=gnu' '-marm' '-march=armv7-a+neon-vfpv4']
+        ignore line: [Linking C static library libcmTC_88d98.a]
+        ignore line: [/usr/bin/cmake -P CMakeFiles/cmTC_88d98.dir/cmake_clean_target.cmake]
+        ignore line: [/usr/bin/cmake -E cmake_link_script CMakeFiles/cmTC_88d98.dir/link.txt --verbose=1]
+        ignore line: [/home/skysight/LoliAPP/jsapi/toolchain/bin/arm-unknown-linux-gnueabihf-ar qc libcmTC_88d98.a CMakeFiles/cmTC_88d98.dir/CMakeCCompilerABI.c.o]
+        ignore line: [/home/skysight/LoliAPP/jsapi/toolchain/bin/arm-unknown-linux-gnueabihf-ranlib libcmTC_88d98.a]
+        ignore line: [gmake[1]: Leaving directory '/home/skysight/LoliAPP/jsapi/build/CMakeFiles/CMakeScratch/TryCompile-Zi7q0O']
+        ignore line: []
+        ignore line: []
+        implicit libs: []
+        implicit objs: []
+        implicit dirs: []
+        implicit fwks: []
+      
+      
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.28/Modules/CMakeDetermineCompilerABI.cmake:57 (try_compile)"
+      - "/usr/share/cmake-3.28/Modules/CMakeTestCXXCompiler.cmake:26 (CMAKE_DETERMINE_COMPILER_ABI)"
+      - "CMakeLists.txt:63 (project)"
+    checks:
+      - "Detecting CXX compiler ABI info"
+    directories:
+      source: "/home/skysight/LoliAPP/jsapi/build/CMakeFiles/CMakeScratch/TryCompile-xfbyt9"
+      binary: "/home/skysight/LoliAPP/jsapi/build/CMakeFiles/CMakeScratch/TryCompile-xfbyt9"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: " --sysroot=/home/skysight/LoliAPP/jsapi/toolchain/bin/../arm-unknown-linux-gnueabihf/sysroot"
+      CMAKE_CXX_FLAGS_DEBUG: "-g"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_SYSROOT: "/home/skysight/LoliAPP/jsapi/toolchain/bin/../arm-unknown-linux-gnueabihf/sysroot"
+    buildResult:
+      variable: "CMAKE_CXX_ABI_COMPILED"
+      cached: true
+      stdout: |
+        Change Dir: '/home/skysight/LoliAPP/jsapi/build/CMakeFiles/CMakeScratch/TryCompile-xfbyt9'
+        
+        Run Build Command(s): /usr/bin/cmake -E env VERBOSE=1 /usr/bin/gmake -f Makefile cmTC_430f2/fast
+        /usr/bin/gmake  -f CMakeFiles/cmTC_430f2.dir/build.make CMakeFiles/cmTC_430f2.dir/build
+        gmake[1]: Entering directory '/home/skysight/LoliAPP/jsapi/build/CMakeFiles/CMakeScratch/TryCompile-xfbyt9'
+        Building CXX object CMakeFiles/cmTC_430f2.dir/CMakeCXXCompilerABI.cpp.o
+        /home/skysight/LoliAPP/jsapi/toolchain/bin/arm-unknown-linux-gnueabihf-g++ --sysroot=/home/skysight/LoliAPP/jsapi/toolchain/bin/../arm-unknown-linux-gnueabihf/sysroot   --sysroot=/home/skysight/LoliAPP/jsapi/toolchain/bin/../arm-unknown-linux-gnueabihf/sysroot    -v -o CMakeFiles/cmTC_430f2.dir/CMakeCXXCompilerABI.cpp.o -c /usr/share/cmake-3.28/Modules/CMakeCXXCompilerABI.cpp
+        Using built-in specs.
+        COLLECT_GCC=/home/skysight/LoliAPP/jsapi/toolchain/bin/arm-unknown-linux-gnueabihf-g++
+        Target: arm-unknown-linux-gnueabihf
+        Configured with: /home/skysight/buildtoolchain/.build/arm-unknown-linux-gnueabihf/src/gcc/configure --build=x86_64-build_pc-linux-gnu --host=x86_64-build_pc-linux-gnu --target=arm-unknown-linux-gnueabihf --prefix=/home/skysight/x-tools/arm-unknown-linux-gnueabihf --exec_prefix=/home/skysight/x-tools/arm-unknown-linux-gnueabihf --with-sysroot=/home/skysight/x-tools/arm-unknown-linux-gnueabihf/arm-unknown-linux-gnueabihf/sysroot --enable-languages=c,c++,fortran --with-arch=armv7-a --with-fpu=neon-vfpv4 --with-float=hard --with-pkgversion='crosstool-NG 1.28.0.21_3c5cc17' --disable-sjlj-exceptions --enable-__cxa_atexit --disable-tm-clone-registry --enable-libmudflap --enable-libgomp --disable-libssp --enable-libquadmath --enable-libquadmath-support --disable-libsanitizer --disable-libmpx --with-gmp=/home/skysight/buildtoolchain/.build/arm-unknown-linux-gnueabihf/buildtools --with-mpfr=/home/skysight/buildtoolchain/.build/arm-unknown-linux-gnueabihf/buildtools --with-mpc=/home/skysight/buildtoolchain/.build/arm-unknown-linux-gnueabihf/buildtools --with-isl=/home/skysight/buildtoolchain/.build/arm-unknown-linux-gnueabihf/buildtools --enable-lto --without-zstd --enable-threads=posix --enable-target-optspace --enable-plugin --with-libintl-prefix=/home/skysight/buildtoolchain/.build/arm-unknown-linux-gnueabihf/buildtools --with-system-zlib --disable-multilib --with-local-prefix=/home/skysight/x-tools/arm-unknown-linux-gnueabihf/arm-unknown-linux-gnueabihf/sysroot --enable-long-long
+        Thread model: posix
+        gcc version 9.5.0 (crosstool-NG 1.28.0.21_3c5cc17) 
+        COLLECT_GCC_OPTIONS='-v' '-o' 'CMakeFiles/cmTC_430f2.dir/CMakeCXXCompilerABI.cpp.o' '-c' '-shared-libgcc'  '-mfloat-abi=hard' '-mfpu=neon-vfpv4' '-mtls-dialect=gnu' '-marm' '-march=armv7-a+neon-vfpv4'
+         /home/skysight/LoliAPP/jsapi/toolchain/bin/../libexec/gcc/arm-unknown-linux-gnueabihf/9.5.0/cc1plus -quiet -v -iprefix /home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/ -isysroot /home/skysight/LoliAPP/jsapi/toolchain/bin/../arm-unknown-linux-gnueabihf/sysroot -D_GNU_SOURCE /usr/share/cmake-3.28/Modules/CMakeCXXCompilerABI.cpp -quiet -dumpbase CMakeCXXCompilerABI.cpp -mfloat-abi=hard -mfpu=neon-vfpv4 -mtls-dialect=gnu -marm -march=armv7-a+neon-vfpv4 -auxbase-strip CMakeFiles/cmTC_430f2.dir/CMakeCXXCompilerABI.cpp.o -version -o /tmp/ccYbdnHB.s
+        GNU C++14 (crosstool-NG 1.28.0.21_3c5cc17) version 9.5.0 (arm-unknown-linux-gnueabihf)
+        	compiled by GNU C version 13.3.0, GMP version 6.3.0, MPFR version 4.2.2, MPC version 1.3.1, isl version isl-0.27-GMP
+        
+        GGC heuristics: --param ggc-min-expand=100 --param ggc-min-heapsize=131072
+        ignoring duplicate directory "/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/../../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/../../../../arm-unknown-linux-gnueabihf/include/c++/9.5.0"
+        ignoring duplicate directory "/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/../../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/../../../../arm-unknown-linux-gnueabihf/include/c++/9.5.0/arm-unknown-linux-gnueabihf"
+        ignoring duplicate directory "/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/../../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/../../../../arm-unknown-linux-gnueabihf/include/c++/9.5.0/backward"
+        ignoring duplicate directory "/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/../../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/include"
+        ignoring nonexistent directory "/home/skysight/LoliAPP/jsapi/toolchain/bin/../arm-unknown-linux-gnueabihf/sysroot/home/skysight/x-tools/arm-unknown-linux-gnueabihf/arm-unknown-linux-gnueabihf/sysroot/include"
+        ignoring duplicate directory "/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/../../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/include-fixed"
+        ignoring duplicate directory "/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/../../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/../../../../arm-unknown-linux-gnueabihf/include"
+        #include "..." search starts here:
+        #include <...> search starts here:
+         /home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/../../../../arm-unknown-linux-gnueabihf/include/c++/9.5.0
+         /home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/../../../../arm-unknown-linux-gnueabihf/include/c++/9.5.0/arm-unknown-linux-gnueabihf
+         /home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/../../../../arm-unknown-linux-gnueabihf/include/c++/9.5.0/backward
+         /home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/include
+         /home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/include-fixed
+         /home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/../../../../arm-unknown-linux-gnueabihf/include
+         /home/skysight/LoliAPP/jsapi/toolchain/bin/../arm-unknown-linux-gnueabihf/sysroot/usr/include
+        End of search list.
+        GNU C++14 (crosstool-NG 1.28.0.21_3c5cc17) version 9.5.0 (arm-unknown-linux-gnueabihf)
+        	compiled by GNU C version 13.3.0, GMP version 6.3.0, MPFR version 4.2.2, MPC version 1.3.1, isl version isl-0.27-GMP
+        
+        GGC heuristics: --param ggc-min-expand=100 --param ggc-min-heapsize=131072
+        Compiler executable checksum: d8451f87598fa44f83a75af6f7422d39
+        COLLECT_GCC_OPTIONS='-v' '-o' 'CMakeFiles/cmTC_430f2.dir/CMakeCXXCompilerABI.cpp.o' '-c' '-shared-libgcc'  '-mfloat-abi=hard' '-mfpu=neon-vfpv4' '-mtls-dialect=gnu' '-marm' '-march=armv7-a+neon-vfpv4'
+         /home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/../../../../arm-unknown-linux-gnueabihf/bin/as -v -march=armv7-a -mfloat-abi=hard -mfpu=neon-vfpv4 -meabi=5 -o CMakeFiles/cmTC_430f2.dir/CMakeCXXCompilerABI.cpp.o /tmp/ccYbdnHB.s
+        GNU assembler version 2.45 (arm-unknown-linux-gnueabihf) using BFD version (crosstool-NG 1.28.0.21_3c5cc17) 2.45
+        COMPILER_PATH=/home/skysight/LoliAPP/jsapi/toolchain/bin/../libexec/gcc/arm-unknown-linux-gnueabihf/9.5.0/:/home/skysight/LoliAPP/jsapi/toolchain/bin/../libexec/gcc/:/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/../../../../arm-unknown-linux-gnueabihf/bin/
+        LIBRARY_PATH=/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/:/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/:/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/../../../../arm-unknown-linux-gnueabihf/lib/:/home/skysight/LoliAPP/jsapi/toolchain/bin/../arm-unknown-linux-gnueabihf/sysroot/lib/:/home/skysight/LoliAPP/jsapi/toolchain/bin/../arm-unknown-linux-gnueabihf/sysroot/usr/lib/
+        COLLECT_GCC_OPTIONS='-v' '-o' 'CMakeFiles/cmTC_430f2.dir/CMakeCXXCompilerABI.cpp.o' '-c' '-shared-libgcc'  '-mfloat-abi=hard' '-mfpu=neon-vfpv4' '-mtls-dialect=gnu' '-marm' '-march=armv7-a+neon-vfpv4'
+        Linking CXX static library libcmTC_430f2.a
+        /usr/bin/cmake -P CMakeFiles/cmTC_430f2.dir/cmake_clean_target.cmake
+        /usr/bin/cmake -E cmake_link_script CMakeFiles/cmTC_430f2.dir/link.txt --verbose=1
+        /home/skysight/LoliAPP/jsapi/toolchain/bin/arm-unknown-linux-gnueabihf-ar qc libcmTC_430f2.a CMakeFiles/cmTC_430f2.dir/CMakeCXXCompilerABI.cpp.o
+        /home/skysight/LoliAPP/jsapi/toolchain/bin/arm-unknown-linux-gnueabihf-ranlib libcmTC_430f2.a
+        gmake[1]: Leaving directory '/home/skysight/LoliAPP/jsapi/build/CMakeFiles/CMakeScratch/TryCompile-xfbyt9'
+        
+      exitCode: 0
+  -
+    kind: "message-v1"
+    backtrace:
+      - "/usr/share/cmake-3.28/Modules/CMakeDetermineCompilerABI.cmake:127 (message)"
+      - "/usr/share/cmake-3.28/Modules/CMakeTestCXXCompiler.cmake:26 (CMAKE_DETERMINE_COMPILER_ABI)"
+      - "CMakeLists.txt:63 (project)"
+    message: |
+      Parsed CXX implicit include dir info: rv=done
+        found start of include info
+        found start of implicit include info
+          add: [/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/../../../../arm-unknown-linux-gnueabihf/include/c++/9.5.0]
+          add: [/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/../../../../arm-unknown-linux-gnueabihf/include/c++/9.5.0/arm-unknown-linux-gnueabihf]
+          add: [/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/../../../../arm-unknown-linux-gnueabihf/include/c++/9.5.0/backward]
+          add: [/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/include]
+          add: [/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/include-fixed]
+          add: [/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/../../../../arm-unknown-linux-gnueabihf/include]
+          add: [/home/skysight/LoliAPP/jsapi/toolchain/bin/../arm-unknown-linux-gnueabihf/sysroot/usr/include]
+        end of search list found
+        collapse include dir [/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/../../../../arm-unknown-linux-gnueabihf/include/c++/9.5.0] ==> [/home/skysight/LoliAPP/jsapi/toolchain/arm-unknown-linux-gnueabihf/include/c++/9.5.0]
+        collapse include dir [/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/../../../../arm-unknown-linux-gnueabihf/include/c++/9.5.0/arm-unknown-linux-gnueabihf] ==> [/home/skysight/LoliAPP/jsapi/toolchain/arm-unknown-linux-gnueabihf/include/c++/9.5.0/arm-unknown-linux-gnueabihf]
+        collapse include dir [/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/../../../../arm-unknown-linux-gnueabihf/include/c++/9.5.0/backward] ==> [/home/skysight/LoliAPP/jsapi/toolchain/arm-unknown-linux-gnueabihf/include/c++/9.5.0/backward]
+        collapse include dir [/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/include] ==> [/home/skysight/LoliAPP/jsapi/toolchain/lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/include]
+        collapse include dir [/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/include-fixed] ==> [/home/skysight/LoliAPP/jsapi/toolchain/lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/include-fixed]
+        collapse include dir [/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/../../../../arm-unknown-linux-gnueabihf/include] ==> [/home/skysight/LoliAPP/jsapi/toolchain/arm-unknown-linux-gnueabihf/include]
+        collapse include dir [/home/skysight/LoliAPP/jsapi/toolchain/bin/../arm-unknown-linux-gnueabihf/sysroot/usr/include] ==> [/home/skysight/LoliAPP/jsapi/toolchain/arm-unknown-linux-gnueabihf/sysroot/usr/include]
+        implicit include dirs: [/home/skysight/LoliAPP/jsapi/toolchain/arm-unknown-linux-gnueabihf/include/c++/9.5.0;/home/skysight/LoliAPP/jsapi/toolchain/arm-unknown-linux-gnueabihf/include/c++/9.5.0/arm-unknown-linux-gnueabihf;/home/skysight/LoliAPP/jsapi/toolchain/arm-unknown-linux-gnueabihf/include/c++/9.5.0/backward;/home/skysight/LoliAPP/jsapi/toolchain/lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/include;/home/skysight/LoliAPP/jsapi/toolchain/lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/include-fixed;/home/skysight/LoliAPP/jsapi/toolchain/arm-unknown-linux-gnueabihf/include;/home/skysight/LoliAPP/jsapi/toolchain/arm-unknown-linux-gnueabihf/sysroot/usr/include]
+      
+      
+  -
+    kind: "message-v1"
+    backtrace:
+      - "/usr/share/cmake-3.28/Modules/CMakeDetermineCompilerABI.cmake:159 (message)"
+      - "/usr/share/cmake-3.28/Modules/CMakeTestCXXCompiler.cmake:26 (CMAKE_DETERMINE_COMPILER_ABI)"
+      - "CMakeLists.txt:63 (project)"
+    message: |
+      Parsed CXX implicit link information:
+        link line regex: [^( *|.*[/\\])(arm-unknown-linux-gnueabihf-ld|CMAKE_LINK_STARTFILE-NOTFOUND|([^/\\]+-)?ld|collect2)[^/\\]*( |$)]
+        ignore line: [Change Dir: '/home/skysight/LoliAPP/jsapi/build/CMakeFiles/CMakeScratch/TryCompile-xfbyt9']
+        ignore line: []
+        ignore line: [Run Build Command(s): /usr/bin/cmake -E env VERBOSE=1 /usr/bin/gmake -f Makefile cmTC_430f2/fast]
+        ignore line: [/usr/bin/gmake  -f CMakeFiles/cmTC_430f2.dir/build.make CMakeFiles/cmTC_430f2.dir/build]
+        ignore line: [gmake[1]: Entering directory '/home/skysight/LoliAPP/jsapi/build/CMakeFiles/CMakeScratch/TryCompile-xfbyt9']
+        ignore line: [Building CXX object CMakeFiles/cmTC_430f2.dir/CMakeCXXCompilerABI.cpp.o]
+        ignore line: [/home/skysight/LoliAPP/jsapi/toolchain/bin/arm-unknown-linux-gnueabihf-g++ --sysroot=/home/skysight/LoliAPP/jsapi/toolchain/bin/../arm-unknown-linux-gnueabihf/sysroot   --sysroot=/home/skysight/LoliAPP/jsapi/toolchain/bin/../arm-unknown-linux-gnueabihf/sysroot    -v -o CMakeFiles/cmTC_430f2.dir/CMakeCXXCompilerABI.cpp.o -c /usr/share/cmake-3.28/Modules/CMakeCXXCompilerABI.cpp]
+        ignore line: [Using built-in specs.]
+        ignore line: [COLLECT_GCC=/home/skysight/LoliAPP/jsapi/toolchain/bin/arm-unknown-linux-gnueabihf-g++]
+        ignore line: [Target: arm-unknown-linux-gnueabihf]
+        ignore line: [Configured with: /home/skysight/buildtoolchain/.build/arm-unknown-linux-gnueabihf/src/gcc/configure --build=x86_64-build_pc-linux-gnu --host=x86_64-build_pc-linux-gnu --target=arm-unknown-linux-gnueabihf --prefix=/home/skysight/x-tools/arm-unknown-linux-gnueabihf --exec_prefix=/home/skysight/x-tools/arm-unknown-linux-gnueabihf --with-sysroot=/home/skysight/x-tools/arm-unknown-linux-gnueabihf/arm-unknown-linux-gnueabihf/sysroot --enable-languages=c c++ fortran --with-arch=armv7-a --with-fpu=neon-vfpv4 --with-float=hard --with-pkgversion='crosstool-NG 1.28.0.21_3c5cc17' --disable-sjlj-exceptions --enable-__cxa_atexit --disable-tm-clone-registry --enable-libmudflap --enable-libgomp --disable-libssp --enable-libquadmath --enable-libquadmath-support --disable-libsanitizer --disable-libmpx --with-gmp=/home/skysight/buildtoolchain/.build/arm-unknown-linux-gnueabihf/buildtools --with-mpfr=/home/skysight/buildtoolchain/.build/arm-unknown-linux-gnueabihf/buildtools --with-mpc=/home/skysight/buildtoolchain/.build/arm-unknown-linux-gnueabihf/buildtools --with-isl=/home/skysight/buildtoolchain/.build/arm-unknown-linux-gnueabihf/buildtools --enable-lto --without-zstd --enable-threads=posix --enable-target-optspace --enable-plugin --with-libintl-prefix=/home/skysight/buildtoolchain/.build/arm-unknown-linux-gnueabihf/buildtools --with-system-zlib --disable-multilib --with-local-prefix=/home/skysight/x-tools/arm-unknown-linux-gnueabihf/arm-unknown-linux-gnueabihf/sysroot --enable-long-long]
+        ignore line: [Thread model: posix]
+        ignore line: [gcc version 9.5.0 (crosstool-NG 1.28.0.21_3c5cc17) ]
+        ignore line: [COLLECT_GCC_OPTIONS='-v' '-o' 'CMakeFiles/cmTC_430f2.dir/CMakeCXXCompilerABI.cpp.o' '-c' '-shared-libgcc'  '-mfloat-abi=hard' '-mfpu=neon-vfpv4' '-mtls-dialect=gnu' '-marm' '-march=armv7-a+neon-vfpv4']
+        ignore line: [ /home/skysight/LoliAPP/jsapi/toolchain/bin/../libexec/gcc/arm-unknown-linux-gnueabihf/9.5.0/cc1plus -quiet -v -iprefix /home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/ -isysroot /home/skysight/LoliAPP/jsapi/toolchain/bin/../arm-unknown-linux-gnueabihf/sysroot -D_GNU_SOURCE /usr/share/cmake-3.28/Modules/CMakeCXXCompilerABI.cpp -quiet -dumpbase CMakeCXXCompilerABI.cpp -mfloat-abi=hard -mfpu=neon-vfpv4 -mtls-dialect=gnu -marm -march=armv7-a+neon-vfpv4 -auxbase-strip CMakeFiles/cmTC_430f2.dir/CMakeCXXCompilerABI.cpp.o -version -o /tmp/ccYbdnHB.s]
+        ignore line: [GNU C++14 (crosstool-NG 1.28.0.21_3c5cc17) version 9.5.0 (arm-unknown-linux-gnueabihf)]
+        ignore line: [	compiled by GNU C version 13.3.0  GMP version 6.3.0  MPFR version 4.2.2  MPC version 1.3.1  isl version isl-0.27-GMP]
+        ignore line: []
+        ignore line: [GGC heuristics: --param ggc-min-expand=100 --param ggc-min-heapsize=131072]
+        ignore line: [ignoring duplicate directory "/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/../../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/../../../../arm-unknown-linux-gnueabihf/include/c++/9.5.0"]
+        ignore line: [ignoring duplicate directory "/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/../../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/../../../../arm-unknown-linux-gnueabihf/include/c++/9.5.0/arm-unknown-linux-gnueabihf"]
+        ignore line: [ignoring duplicate directory "/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/../../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/../../../../arm-unknown-linux-gnueabihf/include/c++/9.5.0/backward"]
+        ignore line: [ignoring duplicate directory "/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/../../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/include"]
+        ignore line: [ignoring nonexistent directory "/home/skysight/LoliAPP/jsapi/toolchain/bin/../arm-unknown-linux-gnueabihf/sysroot/home/skysight/x-tools/arm-unknown-linux-gnueabihf/arm-unknown-linux-gnueabihf/sysroot/include"]
+        ignore line: [ignoring duplicate directory "/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/../../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/include-fixed"]
+        ignore line: [ignoring duplicate directory "/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/../../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/../../../../arm-unknown-linux-gnueabihf/include"]
+        ignore line: [#include "..." search starts here:]
+        ignore line: [#include <...> search starts here:]
+        ignore line: [ /home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/../../../../arm-unknown-linux-gnueabihf/include/c++/9.5.0]
+        ignore line: [ /home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/../../../../arm-unknown-linux-gnueabihf/include/c++/9.5.0/arm-unknown-linux-gnueabihf]
+        ignore line: [ /home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/../../../../arm-unknown-linux-gnueabihf/include/c++/9.5.0/backward]
+        ignore line: [ /home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/include]
+        ignore line: [ /home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/include-fixed]
+        ignore line: [ /home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/../../../../arm-unknown-linux-gnueabihf/include]
+        ignore line: [ /home/skysight/LoliAPP/jsapi/toolchain/bin/../arm-unknown-linux-gnueabihf/sysroot/usr/include]
+        ignore line: [End of search list.]
+        ignore line: [GNU C++14 (crosstool-NG 1.28.0.21_3c5cc17) version 9.5.0 (arm-unknown-linux-gnueabihf)]
+        ignore line: [	compiled by GNU C version 13.3.0  GMP version 6.3.0  MPFR version 4.2.2  MPC version 1.3.1  isl version isl-0.27-GMP]
+        ignore line: []
+        ignore line: [GGC heuristics: --param ggc-min-expand=100 --param ggc-min-heapsize=131072]
+        ignore line: [Compiler executable checksum: d8451f87598fa44f83a75af6f7422d39]
+        ignore line: [COLLECT_GCC_OPTIONS='-v' '-o' 'CMakeFiles/cmTC_430f2.dir/CMakeCXXCompilerABI.cpp.o' '-c' '-shared-libgcc'  '-mfloat-abi=hard' '-mfpu=neon-vfpv4' '-mtls-dialect=gnu' '-marm' '-march=armv7-a+neon-vfpv4']
+        ignore line: [ /home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/../../../../arm-unknown-linux-gnueabihf/bin/as -v -march=armv7-a -mfloat-abi=hard -mfpu=neon-vfpv4 -meabi=5 -o CMakeFiles/cmTC_430f2.dir/CMakeCXXCompilerABI.cpp.o /tmp/ccYbdnHB.s]
+        ignore line: [GNU assembler version 2.45 (arm-unknown-linux-gnueabihf) using BFD version (crosstool-NG 1.28.0.21_3c5cc17) 2.45]
+        ignore line: [COMPILER_PATH=/home/skysight/LoliAPP/jsapi/toolchain/bin/../libexec/gcc/arm-unknown-linux-gnueabihf/9.5.0/:/home/skysight/LoliAPP/jsapi/toolchain/bin/../libexec/gcc/:/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/../../../../arm-unknown-linux-gnueabihf/bin/]
+        ignore line: [LIBRARY_PATH=/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/:/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/:/home/skysight/LoliAPP/jsapi/toolchain/bin/../lib/gcc/arm-unknown-linux-gnueabihf/9.5.0/../../../../arm-unknown-linux-gnueabihf/lib/:/home/skysight/LoliAPP/jsapi/toolchain/bin/../arm-unknown-linux-gnueabihf/sysroot/lib/:/home/skysight/LoliAPP/jsapi/toolchain/bin/../arm-unknown-linux-gnueabihf/sysroot/usr/lib/]
+        ignore line: [COLLECT_GCC_OPTIONS='-v' '-o' 'CMakeFiles/cmTC_430f2.dir/CMakeCXXCompilerABI.cpp.o' '-c' '-shared-libgcc'  '-mfloat-abi=hard' '-mfpu=neon-vfpv4' '-mtls-dialect=gnu' '-marm' '-march=armv7-a+neon-vfpv4']
+        ignore line: [Linking CXX static library libcmTC_430f2.a]
+        ignore line: [/usr/bin/cmake -P CMakeFiles/cmTC_430f2.dir/cmake_clean_target.cmake]
+        ignore line: [/usr/bin/cmake -E cmake_link_script CMakeFiles/cmTC_430f2.dir/link.txt --verbose=1]
+        ignore line: [/home/skysight/LoliAPP/jsapi/toolchain/bin/arm-unknown-linux-gnueabihf-ar qc libcmTC_430f2.a CMakeFiles/cmTC_430f2.dir/CMakeCXXCompilerABI.cpp.o]
+        ignore line: [/home/skysight/LoliAPP/jsapi/toolchain/bin/arm-unknown-linux-gnueabihf-ranlib libcmTC_430f2.a]
+        ignore line: [gmake[1]: Leaving directory '/home/skysight/LoliAPP/jsapi/build/CMakeFiles/CMakeScratch/TryCompile-xfbyt9']
+        ignore line: []
+        ignore line: []
+        implicit libs: []
+        implicit objs: []
+        implicit dirs: []
+        implicit fwks: []
+      
+      
+...

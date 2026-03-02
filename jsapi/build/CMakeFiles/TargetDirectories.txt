@@ -1,0 +1,4 @@
+/home/skysight/LoliAPP/jsapi/build/CMakeFiles/iot_sdk_lib.dir
+/home/skysight/LoliAPP/jsapi/build/CMakeFiles/jsapi_bridge.dir
+/home/skysight/LoliAPP/jsapi/build/CMakeFiles/edit_cache.dir
+/home/skysight/LoliAPP/jsapi/build/CMakeFiles/rebuild_cache.dir

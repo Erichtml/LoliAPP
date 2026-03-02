@@ -1,0 +1,84 @@
+{
+  "appName": "loli-calculator",
+  "version": "1.0.1",
+  "appid": "8001768662037876",
+  "icon": "ios_icon.png",
+  "quickjs": {
+    "version": "20200705",
+    "bigNum": false
+  },
+  "cert": {
+    "app.js": {
+      "size": 6671,
+      "md5": "31da49ce923728419b7c2414314c4749"
+    },
+    "desktop.js": {
+      "size": 8046,
+      "md5": "ab8c94896dd1cfae915103657aab8b50"
+    },
+    "index.js": {
+      "size": 11011,
+      "md5": "05a1fd7c9b330e1496dd716698ec5cf4"
+    },
+    "images/12920367bd883b89bb888b4d6aa0d1ee.png": {
+      "size": 5698,
+      "md5": "bcbb802eab45a8e2f9db2c351ef45a3b"
+    },
+    "images/187b7696b9cc7b1b020af8ad698171bc.png": {
+      "size": 11234,
+      "md5": "8963fff5145d4005f3d5de1bc9970cd9"
+    },
+    "images/2b1805f006a4698450ae6ce870ada4e1.png": {
+      "size": 2164,
+      "md5": "0c4e7fcf288e6ff5cfb7dcc6923e2890"
+    },
+    "images/59e119cabaa67409f35f48f5c8cdb87f.png": {
+      "size": 6837,
+      "md5": "9da9d6e4911c2bc00a035cec825d2a21"
+    },
+    "images/b69988f6395fdf02eef485c411ca3d87.png": {
+      "size": 13500,
+      "md5": "9e5d703a7fdbaae8c971e3a3bcd97560"
+    },
+    "images/bbf2674e96f18fef2ee256cd560e2e80.png": {
+      "size": 3392,
+      "md5": "9ecee2b09dc6a997797ca369141489d8"
+    },
+    "images/cd3fa7a6df58d5930038174f62265f96.png": {
+      "size": 2915,
+      "md5": "2517bf304d0ab2232207fca220b0afc3"
+    },
+    "libs/libjsapi_bridge.so": {
+      "size": 1802560,
+      "md5": "5ab2563167161468a074a37895a98c11"
+    },
+    "apps/bilis.js": {
+      "size": 14602,
+      "md5": "8fc0ea3427faf38321174c838b4ffb6d"
+    },
+    "tools/browser.js": {
+      "size": 11973,
+      "md5": "3c6ce6acb8da875d10f256bc5d1306e3"
+    },
+    "tools/files.js": {
+      "size": 32833,
+      "md5": "32e463b6fca0786a334d52985d268462"
+    },
+    "tools/keyboard.js": {
+      "size": 36765,
+      "md5": "0aeb8ee000bd527eb20d5fed4b682619"
+    },
+    "tools/settings.js": {
+      "size": 14882,
+      "md5": "73288d2a30b6051dc86c5ed19446e532"
+    },
+    "tools/update.js": {
+      "size": 9999,
+      "md5": "1cdaf9dfa203f4711d82806975ec9dce"
+    },
+    "tools/video.js": {
+      "size": 14473,
+      "md5": "6fc30a36eff00f0ceb66fb6a086f8090"
+    }
+  }
+}
