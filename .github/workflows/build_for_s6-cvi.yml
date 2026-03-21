@@ -76,7 +76,7 @@ jobs:
           export CMAKE_PREFIX_PATH="$SYSROOT/usr"
 
           # 执行构建
-          ./tools/build.sh
+          ./tools/build_s6.sh
 
       - name: Collect AMR files
         run: |
