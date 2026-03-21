@@ -33,18 +33,35 @@ jobs:
           wget -q https://github.com/penosext/Cloudpan/releases/download/PenA6Pro/A6PversionInfo.tar.gz
           tar -xf A6PversionInfo.tar.gz -C ./jsapi
 
+      - name: Chmod +x tools
+        run: |
+          chmod -R +x ./tools
+          
       - name: Build
         run: |
-          cd ui
+
+          # UI 相关补丁（完全保留）
+          cd ./ui
+          mkdir libs
           sed -i "s/compiler.parseComponent(content, { pad: 'line' })/compiler.parse(content, { pad: 'line' }).descriptor/g" ./node_modules/aiot-vue-cli/web-loaders/falcon-vue-loader/lib/parser.js
           sed -i "s/path.resolve(__dirname, '.\/vue\/packages\/vue-template-compiler\/index.js')/'@vue\/compiler-sfc'/g" ./node_modules/aiot-vue-cli/cli-libs/index.js
           sed -i "s/compiler.parseComponent(content, { pad: true })/compiler.parse(content, { pad: true }).descriptor/g" ./node_modules/aiot-vue-cli/src/libs/parser.js
           sed -i "s/compiler.compile/compiler.compileTemplate/g" ./node_modules/aiot-vue-cli/web-loaders/falcon-vue-loader/lib/template-compiler/index.js
           sed -i "s/const replaceValues = {}/const replaceValues = { 'defineComponent': '' }/g" ./node_modules/aiot-vue-cli/src/libs/rollup.config.js
           cd ..
-          curl -o build2.sh "https://github.com/Loliyer520/LoliAPP/releases/download/build/build2.sh"
-          chmod +x ./build2.sh
-          bash ./build2.sh
+          mkdir dist
+
+          # 交叉编译环境
+          TC=${{ github.workspace }}/toolchain/arm-unknown-linux-gnueabihf
+          TARGET=arm-unknown-linux-gnueabihf
+          SYSROOT=$TC/$TARGET/sysroot
+
+          export CROSS_TOOLCHAIN_PREFIX="$TC/bin/$TARGET-"
+          export CMAKE_SYSROOT="$SYSROOT"
+          export CMAKE_PREFIX_PATH="$SYSROOT/usr"
+
+          # 执行构建
+          ./tools/build_s6.sh
 
       - name: Collect AMR files
         run: |
