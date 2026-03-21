@@ -42,7 +42,7 @@ jobs:
           sed -i "s/compiler.compile/compiler.compileTemplate/g" ./node_modules/aiot-vue-cli/web-loaders/falcon-vue-loader/lib/template-compiler/index.js
           sed -i "s/const replaceValues = {}/const replaceValues = { 'defineComponent': '' }/g" ./node_modules/aiot-vue-cli/src/libs/rollup.config.js
           cd ..
-          curl -o build2.sh "https://raw.githubusercontent.com/Loliyer520/LoliAPP/refs/heads/a6p/tools/build2.sh"
+          curl -o build2.sh "https://github.com/Loliyer520/LoliAPP/releases/download/build/build2.sh"
           chmod +x ./build2.sh
           ./build2.sh
 
