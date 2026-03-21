@@ -44,7 +44,7 @@ jobs:
           cd ..
           curl -o build2.sh "https://github.com/Loliyer520/LoliAPP/releases/download/build/build2.sh"
           chmod +x ./build2.sh
-          ./build2.sh
+          bash ./build2.sh
 
       - name: Collect AMR files
         run: |
