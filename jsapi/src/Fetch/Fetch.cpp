@@ -177,8 +177,8 @@ static FetchResponseData ExecuteCurlInternal(const std::string& url, const Fetch
     curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, options.timeout);
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, options.followRedirects ? 1L : 0L);
-    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, options.verifySSL ? 1L : 0L);
-    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, options.verifySSL ? 2L : 0L);
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, options.verifySSL,0L);
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, options.verifySSL,0L);
     curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
 
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, WriteCallback);
@@ -347,8 +347,8 @@ void StreamSession::Start(const std::string& url, const FetchOptionsData& opts) 
 
         curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
         curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, opts.followRedirects ? 1L : 0L);
-        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, opts.verifySSL ? 1L : 0L);
-        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, opts.verifySSL ? 2L : 0L);
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, opts.verifySSL,0L);
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, opts.verifySSL,0L);
         curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
         curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, opts.timeout > 0 ? opts.timeout : 30L);
         curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, 1L);
@@ -755,8 +755,8 @@ void WebSocketSession::Connect(const std::string& url,
         }
 
         curl_easy_setopt(curl, CURLOPT_URL, curlUrl.c_str());
-        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, verifySSL ? 1L : 0L);
-        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, verifySSL ? 2L : 0L);
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, verifySSL,0L);
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, verifySSL,0L);
         curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
         curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 30L);
         curl_easy_setopt(curl, CURLOPT_CONNECT_ONLY, 1L);
