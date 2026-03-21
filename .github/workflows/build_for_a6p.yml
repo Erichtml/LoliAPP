@@ -1,0 +1,93 @@
+name: Build For S6(cvi)
+
+on:
+  push:
+    branches: [ s6 ]
+  workflow_dispatch:  # 手动触发
+
+env:
+  TOOLCHAIN_URL: https://github.com/penosext/Cloudpan/releases/download/toolchains/arm-unknown-linux-gnueabihf.tar.xz
+  DEVICE: s6
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js 18
+        uses: actions/setup-node@v4
+        with:
+          node-version: 18
+          cache: ''
+
+      - name: Install dependencies & toolchain
+        run: |
+          set -e
+          apt update && apt install libtool libtool-bin wget -y
+          npm install -g pnpm@latest-10
+          pnpm install --verbose -C ./ui
+          mkdir -p ./jsapi/toolchains
+
+          # 下载工具链
+          wget -q ${{ env.TOOLCHAIN_URL }} -O ./jsapi/toolchains/arm-gnu-toolchain.tar.xz
+
+          # 解压
+          mkdir -p ./toolchain
+          tar -xhf ./jsapi/toolchains/arm-gnu-toolchain.tar.xz -C ./toolchain
+          tar -xhf ./jsapi/toolchains/arm-gnu-toolchain.tar.xz -C ./jsapi/toolchains
+
+          TC_LONG_DIR=arm-unknown-linux-gnueabihf
+          TC_FULL=${{ github.workspace }}/toolchain/$TC_LONG_DIR
+
+          chmod -R 755 $TC_FULL
+          chmod -R +x $TC_FULL/bin
+
+          echo "$TC_FULL/bin" >> $GITHUB_PATH
+          export PATH=$TC_FULL/bin:$PATH
+
+          arm-unknown-linux-gnueabihf-gcc --version
+
+      # 给 tools 目录全部加执行权限
+      - name: Chmod +x tools
+        run: |
+          chmod -R +x ./tools
+          
+      - name: Build
+        run: |
+
+          # UI 相关补丁（完全保留）
+          cd ./ui
+          sed -i "s/commonjs(),/commonjs(),require('@rollup\/plugin-typescript')(),/g" ./node_modules/aiot-vue-cli/src/libs/rollup.config.js
+          sed -i "s/compiler.parseComponent(content, { pad: 'line' })/compiler.parse(content, { pad: 'line' }).descriptor/g" ./node_modules/aiot-vue-cli/web-loaders/falcon-vue-loader/lib/parser.js
+          sed -i "s/path.resolve(__dirname, '.\/vue\/packages\/vue-template-compiler\/index.js')/'@vue\/compiler-sfc'/g" ./node_modules/aiot-vue-cli/cli-libs/index.js
+          sed -i "s/compiler.parseComponent(content, { pad: true })/compiler.parse(content, { pad: true }).descriptor/g" ./node_modules/aiot-vue-cli/src/libs/parser.js
+          sed -i "s/compiler.compile/compiler.compileTemplate/g" ./node_modules/aiot-vue-cli/web-loaders/falcon-vue-loader/lib/template-compiler/index.js
+          sed -i "s/const replaceValues = {}/const replaceValues = { 'defineComponent': '' }/g" ./node_modules/aiot-vue-cli/src/libs/rollup.config.js
+          cd ..
+
+          # 交叉编译环境
+          TC=${{ github.workspace }}/toolchain/arm-unknown-linux-gnueabihf
+          TARGET=arm-unknown-linux-gnueabihf
+          SYSROOT=$TC/$TARGET/sysroot
+
+          export CROSS_TOOLCHAIN_PREFIX="$TC/bin/$TARGET-"
+          export CMAKE_SYSROOT="$SYSROOT"
+          export CMAKE_PREFIX_PATH="$SYSROOT/usr"
+
+          # 执行构建
+          ./tools/build.sh
+
+      - name: Collect AMR files
+        run: |
+          find . -type f -iname '*.amr' > amr_files.txt || true
+          echo "Found $(wc -l < amr_files.txt) .amr files"
+          cat amr_files.txt
+
+      - name: Upload AMR artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: amr-files
+          path: './ui/*.amr'
+          if-no-files-found: ignore
+          retention-days: 30

@@ -1,0 +1,1 @@
+export const nowVersion = '1.3';

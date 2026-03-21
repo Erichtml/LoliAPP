@@ -1,0 +1,124 @@
+cmake_minimum_required(VERSION 3.10)
+set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+
+# ==============================================
+# 【CMake交叉编译铁则：所有核心配置必须放在project()之前！】
+set(CMAKE_DEPEND_INFO_SKIP 1)
+set(CMAKE_LINK_DEPENDS_USE_LINKER 0)
+# ==============================================
+# 1. 读取环境变量，定位交叉编译器
+if(NOT DEFINED ENV{CROSS_TOOLCHAIN_PREFIX})
+    message(FATAL_ERROR "CROSS_TOOLCHAIN_PREFIX environment variable is not set.")
+endif()
+set(CMAKE_C_COMPILER "$ENV{CROSS_TOOLCHAIN_PREFIX}gcc")
+set(CMAKE_CXX_COMPILER "$ENV{CROSS_TOOLCHAIN_PREFIX}g++")
+
+# 2. 【核心！让编译器自己输出原生SYSROOT，100%匹配内置路径，彻底解决#include_next问题】
+execute_process(
+    COMMAND ${CMAKE_C_COMPILER} -print-sysroot
+    OUTPUT_VARIABLE GCC_NATIVE_SYSROOT
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+)
+set(CMAKE_SYSTEM_NAME Linux)
+set(CMAKE_SYSTEM_PROCESSOR arm)
+set(CMAKE_SYSROOT "${GCC_NATIVE_SYSROOT}")
+
+# 3. 强制给编译器传递sysroot参数，和系统gcc行为完全一致
+set(CMAKE_SYSROOT_FLAG "--sysroot=${CMAKE_SYSROOT}")
+set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} ${CMAKE_SYSROOT_FLAG}")
+set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${CMAKE_SYSROOT_FLAG}")
+
+# 4. 交叉编译搜索规则：只从工具链找系统库，不碰主机系统
+set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
+
+# 额外库搜索路径（匹配你的工具链目录结构）
+get_filename_component(TOOLCHAIN_BIN_DIR "${CMAKE_C_COMPILER}" DIRECTORY)
+get_filename_component(TOOLCHAIN_ROOT_DIR "${TOOLCHAIN_BIN_DIR}" DIRECTORY)
+set(TARGET_TRIPLE "arm-none-linux-gnueabihf")
+set(TOOLCHAIN_TARGET_DIR "${TOOLCHAIN_ROOT_DIR}/${TARGET_TRIPLE}")
+set(CMAKE_FIND_ROOT_PATH
+    "${TOOLCHAIN_TARGET_DIR}/libc"
+    "${TOOLCHAIN_TARGET_DIR}/sysroot"
+    "${TOOLCHAIN_TARGET_DIR}"
+    "${CMAKE_SOURCE_DIR}/lib"
+)
+
+# 5. 【修复红色高亮：用系统shell的echo -e，兼容所有cmake版本，无命令报错】
+execute_process(COMMAND echo -e "\\033[31m==================================================\\033[0m")
+execute_process(COMMAND echo -e "\\033[31m【交叉编译关键变量排查（红色高亮）】\\033[0m")
+execute_process(COMMAND echo -e "\\033[31m==================================================\\033[0m")
+execute_process(COMMAND echo -e "\\033[31m1. 交叉编译器前缀: $ENV{CROSS_TOOLCHAIN_PREFIX}\\033[0m")
+execute_process(COMMAND echo -e "\\033[31m2. C编译器路径: ${CMAKE_C_COMPILER}\\033[0m")
+execute_process(COMMAND echo -e "\\033[31m3. C++编译器路径: ${CMAKE_CXX_COMPILER}\\033[0m")
+execute_process(COMMAND echo -e "\\033[31m4. 编译器原生SYSROOT: ${GCC_NATIVE_SYSROOT}\\033[0m")
+execute_process(COMMAND echo -e "\\033[31m5. 工具链目标目录: ${TOOLCHAIN_TARGET_DIR}\\033[0m")
+execute_process(COMMAND echo -e "\\033[31m6. 系统库搜索根路径: ${CMAKE_FIND_ROOT_PATH}\\033[0m")
+execute_process(COMMAND echo -e "\\033[31m==================================================\\033[0m")
+
+# ==============================================
+# 项目定义
+# ==============================================
+project(jsapi_langningchen C CXX)
+set(CMAKE_DEPEND_INFO_SKIP 1)
+set(CMAKE_LINK_DEPENDS_USE_LINKER 0)
+set(CMAKE_DEPEND_INFO_SKIP 1)
+set(CMAKE_LINK_DEPENDS_USE_LINKER 0)
+set(LIB_NAME jsapi_bridge)
+set(MID_LIB_NAME iot_sdk_lib)
+
+set(IOT_UI_SDK_PATH "${CMAKE_SOURCE_DIR}/iot-miniapp-sdk")
+
+include_directories(
+    ${CMAKE_SOURCE_DIR}/src/
+    ${CMAKE_SOURCE_DIR}/include
+    ${CMAKE_SOURCE_DIR}/lib/nlohmann/include
+)
+
+# 项目本地库，只在项目目录找，不碰工具链系统库
+find_library(CURL_LIBRARY curl PATHS ${CMAKE_SOURCE_DIR}/lib NO_DEFAULT_PATH REQUIRED)
+find_library(SQLITE_LIBRARY sqlite3 PATHS ${CMAKE_SOURCE_DIR}/lib NO_DEFAULT_PATH REQUIRED)
+link_directories(${IOT_UI_SDK_PATH}/lib)
+
+message("CURL_LIBRARY: ${CURL_LIBRARY}")
+message("SQLITE_LIBRARY: ${SQLITE_LIBRARY}")
+
+set(CMAKE_CXX_STANDARD 17)
+add_compile_options(-Wall -Werror=return-type -Wno-psabi)
+
+if(CMAKE_BUILD_TYPE STREQUAL "Release")
+    add_compile_options(-Ofast)
+else()
+    add_compile_options(-g -Ofast)
+    add_compile_options(-Wformat -Wformat-security -fstack-protector --param ssp-buffer-size=4)
+endif()
+
+# ==============================================
+# 中间库
+# ==============================================
+file(GLOB_RECURSE LIB_SOURCES iot-miniapp-sdk/src/*.cpp)
+add_library(${MID_LIB_NAME} STATIC ${LIB_SOURCES})
+target_compile_options(${MID_LIB_NAME} PRIVATE -w)
+target_include_directories(${MID_LIB_NAME} PUBLIC ${IOT_UI_SDK_PATH}/include)
+set_target_properties(${MID_LIB_NAME} PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+# ==============================================
+# 最终动态库
+# ==============================================
+file(GLOB_RECURSE SOURCES src/*.cpp)
+add_library(${LIB_NAME} SHARED ${SOURCES})
+
+# 包含所有依赖库头文件
+target_include_directories(${LIB_NAME} PRIVATE)
+
+# 链接所有库
+target_link_libraries(${LIB_NAME} PRIVATE
+    ${MID_LIB_NAME}
+    ${CURL_LIBRARY}
+    ${SQLITE_LIBRARY}
+    pthread
+    dl
+    -Wl,-unresolved-symbols=ignore-all
+)
