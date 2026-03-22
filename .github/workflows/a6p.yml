@@ -26,7 +26,6 @@ jobs:
         run: |
           set -e
           apt update && apt install libtool libtool-bin wget xz-utils -y
-          npm install --no-package-lock --prefix ./ui
           
           TC_ROOT="$HOME/toolchain"
           TC_DIR="$TC_ROOT/armv7-eabihf--uclibc--bleeding-edge-2018.11-1"
@@ -60,24 +59,12 @@ jobs:
           
       - name: Build
         run: |
-
-          # UI 相关补丁（完全保留）
-          cd ./ui
-          mkdir libs
-          sed -i "s/compiler.parseComponent(content, { pad: 'line' })/compiler.parse(content, { pad: 'line' }).descriptor/g" ./node_modules/aiot-vue-cli/web-loaders/falcon-vue-loader/lib/parser.js
-          sed -i "s/path.resolve(__dirname, '.\/vue\/packages\/vue-template-compiler\/index.js')/'@vue\/compiler-sfc'/g" ./node_modules/aiot-vue-cli/cli-libs/index.js
-          sed -i "s/compiler.parseComponent(content, { pad: true })/compiler.parse(content, { pad: true }).descriptor/g" ./node_modules/aiot-vue-cli/src/libs/parser.js
-          sed -i "s/compiler.compile/compiler.compileTemplate/g" ./node_modules/aiot-vue-cli/web-loaders/falcon-vue-loader/lib/template-compiler/index.js
-          sed -i "s/const replaceValues = {}/const replaceValues = { 'defineComponent': '' }/g" ./node_modules/aiot-vue-cli/src/libs/rollup.config.js
-          cd ..
-          mkdir dist
-
           # 执行构建（A6 通过 CROSS_TOOLCHAIN_PREFIX 显式指向自己的工具链）
           rm -rf jsapi/inclide
           rm -rf jsapi/lib
           wget -q ${{ env.VERSIONINFO_URL }}
           tar -xf A6PversionInfo.tar.gz -C ./jsapi
-          ./tools/build_s6.sh
+          ./tools/build.sh
 
       - name: Collect AMR files
         run: |

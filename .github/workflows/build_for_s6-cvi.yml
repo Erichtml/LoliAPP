@@ -25,7 +25,6 @@ jobs:
         run: |
           set -e
           apt update && apt install libtool libtool-bin wget xz-utils -y
-          npm install --no-package-lock --prefix ./ui
           
           TC_ROOT="$HOME/toolchain"
           TC_DIR="$TC_ROOT/arm-unknown-linux-gnueabihf"
@@ -49,6 +48,7 @@ jobs:
           chmod -R +x "$TC_DIR/bin"
 
           echo "$TC_DIR/bin" >> "$GITHUB_PATH"
+          echo "CROSS_TOOLCHAIN_PREFIX=$TC_DIR/bin/$TARGET-" >> "$GITHUB_ENV"
           "$TC_DIR/bin/$TARGET-gcc" --version
 
       # 给 tools 目录全部加执行权限
@@ -58,20 +58,7 @@ jobs:
           
       - name: Build
         run: |
-
-          # UI 相关补丁（完全保留）
-          cd ./ui
-          mkdir libs
-          sed -i "s/compiler.parseComponent(content, { pad: 'line' })/compiler.parse(content, { pad: 'line' }).descriptor/g" ./node_modules/aiot-vue-cli/web-loaders/falcon-vue-loader/lib/parser.js
-          sed -i "s/path.resolve(__dirname, '.\/vue\/packages\/vue-template-compiler\/index.js')/'@vue\/compiler-sfc'/g" ./node_modules/aiot-vue-cli/cli-libs/index.js
-          sed -i "s/compiler.parseComponent(content, { pad: true })/compiler.parse(content, { pad: true }).descriptor/g" ./node_modules/aiot-vue-cli/src/libs/parser.js
-          sed -i "s/compiler.compile/compiler.compileTemplate/g" ./node_modules/aiot-vue-cli/web-loaders/falcon-vue-loader/lib/template-compiler/index.js
-          sed -i "s/const replaceValues = {}/const replaceValues = { 'defineComponent': '' }/g" ./node_modules/aiot-vue-cli/src/libs/rollup.config.js
-          cd ..
-          mkdir dist
-
-          # 执行构建（工具链路径由 tools/build_s6.sh 统一处理）
-          ./tools/build_s6.sh
+          ./tools/build.sh
 
       - name: Collect AMR files
         run: |
