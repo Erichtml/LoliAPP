@@ -11,7 +11,7 @@
  */
 
 #include "Fanqie.h"
-#include "../include/curl/curl.h"
+#include "../Fetch/CurlRuntime.hpp"
 
 #include <thread>
 #include <mutex>
@@ -52,6 +52,28 @@ static void fq_push_err(JSContext* ctx, JSValue resolve, JSValue reject, const s
 //  curl 同步 GET（在 worker thread 内调用，不阻塞主线程）
 // ============================================================
 
+static bool ensure_fanqie_curl(std::string* error_out = nullptr) {
+    CurlRuntime& curl = CurlRuntime::Instance();
+    if (curl.EnsureLoaded()) {
+        return true;
+    }
+    if (error_out) {
+        *error_out = curl.GetLoadError().empty() ? "Failed to load libcurl.so" : curl.GetLoadError();
+    }
+    return false;
+}
+
+#ifdef curl_easy_setopt
+#undef curl_easy_setopt
+#endif
+#define curl_easy_init CurlRuntime::Instance().EasyInit
+#define curl_easy_cleanup CurlRuntime::Instance().EasyCleanup
+#define curl_easy_perform CurlRuntime::Instance().EasyPerform
+#define curl_easy_strerror CurlRuntime::Instance().EasyStrerror
+#define curl_easy_setopt CurlRuntime::Instance().EasySetopt
+#define curl_slist_append CurlRuntime::Instance().SlistAppend
+#define curl_slist_free_all CurlRuntime::Instance().SlistFreeAll
+
 static size_t fq_write_cb(char* ptr, size_t size, size_t nmemb, void* ud) {
     ((std::string*)ud)->append(ptr, size * nmemb);
     return size * nmemb;
@@ -60,6 +82,12 @@ static size_t fq_write_cb(char* ptr, size_t size, size_t nmemb, void* ud) {
 static std::string fq_get(const std::string& url,
                            const std::vector<std::string>& hdrs = {},
                            int timeout = 15) {
+    std::string loadError;
+    if (!ensure_fanqie_curl(&loadError)) {
+        LOGE("[Fanqie] %s", loadError.c_str());
+        return "";
+    }
+
     CURL* c = curl_easy_init();
     if (!c) return "";
     std::string body;

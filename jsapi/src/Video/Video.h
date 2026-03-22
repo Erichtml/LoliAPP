@@ -8,9 +8,10 @@
  *  - 录音：arecord 子进程
  *  - 网络流媒体：URL 直接传给 ffmpeg，-re 控制帧率
  *
- * 坐标约定：play(path, lx, ly, lw, lh) 均为逻辑横屏坐标系（640×260）
- *   - 物理屏幕 260×640，硬件旋转 270° CW 后显示为 640×260 横屏
- *   - 为给控制条留位置，建议 lw≤590（右侧 50px 留给 Weex 控制条）
+ * 坐标约定：play(path, lx, ly, lw, lh) 均为逻辑横屏坐标系
+ *   - 物理屏幕尺寸启动时通过 fbset 读取
+ *   - 逻辑横屏尺寸 = 物理高×物理宽（硬件旋转 270° CW）
+ *   - 默认播放区域会自动避开右侧控制条和底部进度条
  *
  * 日志：所有运行时错误写入 /userdata/applog/loli_s6_dev.txt
  */
@@ -30,15 +31,13 @@
 #include <sys/types.h>
 
 // ============================================================
-//  物理屏幕参数（fb0 原始尺寸，硬件旋转 270° CW 后横屏显示）
+//  默认屏幕参数（fbset 失败时兜底）
 // ============================================================
-#define PHYS_W 260   // fb0 物理宽度（竖屏）
-#define PHYS_H 640   // fb0 物理高度（竖屏）
+constexpr int VIDEO_DEFAULT_PHYS_W = 260;
+constexpr int VIDEO_DEFAULT_PHYS_H = 640;
+constexpr int VIDEO_SIDE_PANEL_W = 50;
+constexpr int VIDEO_BOTTOM_BAR_H = 40;
 #define PIXEL_BYTES 4
-
-// 逻辑横屏尺寸（270° CW 硬件旋转后）
-#define LOGIC_W 640  // 逻辑横屏宽度
-#define LOGIC_H 260  // 逻辑横屏高度
 
 // ============================================================
 //  全局日志
@@ -77,6 +76,7 @@ public:
     void setAudioVolume(JQUTIL_NS::JQFunctionInfo& info);
     void setMuted(JQUTIL_NS::JQFunctionInfo& info);  // true=静音,false=出声
     void setRotate(JQUTIL_NS::JQFunctionInfo& info);
+    void setScaleMode(JQUTIL_NS::JQFunctionInfo& info);
     void setAudioTrack(JQUTIL_NS::JQFunctionInfo& info);  // 设置独立音轨URL  // true=横屏(旋转270°),false=竖屏(不旋转)
     void setSpeed(JQUTIL_NS::JQFunctionInfo& info);   // (speed: 0.5~4.0)
 
@@ -97,7 +97,7 @@ private:
         pid_t   pid    = -1;   // ffmpeg 统一进程（视频+音频通过FIFO）
         FILE*   fp     = nullptr;
         pid_t   apid   = -1;   // aplay/bluealsa-aplay 进程
-        int lx=0, ly=0, lw=LOGIC_W, lh=LOGIC_H-50;
+        int lx=0, ly=0, lw=0, lh=0;
         int px=0, py=0, pw=0,  ph=0;
     } vctx_;
 
@@ -108,9 +108,17 @@ private:
 
     // fb0 双缓冲
     int       fbFd_       = -1;
-    uint32_t* fbBuf_      = nullptr;
+    uint8_t*  fbBuf_      = nullptr;
     int       fbVirtH_    = 0;
-    int       fbBufIdx_   = 0;
+    int       fbLineBytes_= 0;
+    int       fbPageCount_= 1;
+    size_t    fbMapSize_  = 0;
+    int       fbBpp_      = 32;
+    int       fbBytesPerPixel_ = 4;
+    int       physW_      = VIDEO_DEFAULT_PHYS_W;
+    int       physH_      = VIDEO_DEFAULT_PHYS_H;
+    int       logicW_     = VIDEO_DEFAULT_PHYS_H;
+    int       logicH_     = VIDEO_DEFAULT_PHYS_W;
 
     // 旋转临时缓冲（最大视频区域）
 
@@ -125,11 +133,19 @@ private:
     std::string audioTrackUrl_;  // DASH 独立音轨URL（空=无分离音轨）
     bool videoMuted_  = true;   // 默认静音，前端点击后开声
     bool videoRotate_ = true;   // true=横屏(transpose=2), false=竖屏(无旋转)
+    bool videoKeepAspect_ = true;  // true=等比缩放，false=拉伸铺满
+    bool autoLayout_ = true;       // true=由 native 根据控件状态自动算区域
     double playbackSpeed_ = 1.0;  // 播放倍速
     std::string audioOutputDevice_;   // 用户选择的音频输出设备（空=自动）
 
+    bool    refreshDisplayGeometry();
     bool    openFb();
     void    closeFb();
+    void    stopVideoPipeline(bool closeFramebuffer);
+    bool    restartVideoAtCurrentPosition(bool preservePauseState);
+    int64_t currentPlaybackPositionMs() const;
+    void    recalcVideoRectLocked();
+    void    clearRegionOnAllPages(int px, int py, int pw, int ph);
     void    renderFrameToRegion(const uint8_t* frame, int px, int py, int pw, int ph);
     void    renderThreadFn();
     void    stopVideoInternal();
@@ -140,9 +156,10 @@ private:
     static  int64_t nowMs();
     static  bool    isHttpUrl(const std::string& path);
     static  bool    needBiliHeader(const std::string& path);
+    static  bool    queryFramebufferGeometry(int& physW, int& physH, int& virtW, int& virtH);
     // 逻辑→物理坐标转换（270° CW 硬件旋转下）
-    static  void    logicToPhys(int lx, int ly, int lw, int lh,
-                                int& px, int& py, int& pw, int& ph);
+    void    logicToPhys(int lx, int ly, int lw, int lh,
+                        int& px, int& py, int& pw, int& ph) const;
 
     // ── 录音内部 ─────────────────────────────────────────────
     pid_t       recPid_   = -1;

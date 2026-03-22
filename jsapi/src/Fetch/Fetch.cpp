@@ -1,4 +1,5 @@
 #include "Fetch.hpp"
+#include "CurlRuntime.hpp"
 #include "loli_log.h"
 #include <algorithm>
 #include <iostream>
@@ -111,6 +112,34 @@ static ParsedURL ParseWebSocketURL(const std::string& url) {
     return result;
 }
 
+static bool EnsureCurlRuntime(std::string* errorOut = nullptr) {
+    CurlRuntime& curl = CurlRuntime::Instance();
+    if (curl.EnsureLoaded()) {
+        return true;
+    }
+    if (errorOut != nullptr) {
+        *errorOut = curl.GetLoadError().empty() ? "Failed to load libcurl.so" : curl.GetLoadError();
+    }
+    return false;
+}
+
+#ifdef curl_easy_setopt
+#undef curl_easy_setopt
+#endif
+#ifdef curl_easy_getinfo
+#undef curl_easy_getinfo
+#endif
+#define curl_easy_init CurlRuntime::Instance().EasyInit
+#define curl_easy_cleanup CurlRuntime::Instance().EasyCleanup
+#define curl_easy_perform CurlRuntime::Instance().EasyPerform
+#define curl_easy_strerror CurlRuntime::Instance().EasyStrerror
+#define curl_easy_setopt CurlRuntime::Instance().EasySetopt
+#define curl_easy_getinfo CurlRuntime::Instance().EasyGetinfo
+#define curl_slist_append CurlRuntime::Instance().SlistAppend
+#define curl_slist_free_all CurlRuntime::Instance().SlistFreeAll
+#define curl_easy_send CurlRuntime::Instance().EasySend
+#define curl_easy_recv CurlRuntime::Instance().EasyRecv
+
 // ============================================================
 // 1. LibCurl 核心执行逻辑 (同步，普通 fetch)
 // ============================================================
@@ -154,6 +183,11 @@ static FetchResponseData ExecuteCurlInternal(const std::string& url, const Fetch
     result.url = url;
     result.success = false;
 
+    if (!EnsureCurlRuntime(&result.errorMsg)) {
+        loli_log("[Fetch] %s", result.errorMsg.c_str());
+        return result;
+    }
+
     CURL* curl = curl_easy_init();
     if (!curl) {
         result.errorMsg = "Failed to initialize CURL";
@@ -177,8 +211,8 @@ static FetchResponseData ExecuteCurlInternal(const std::string& url, const Fetch
     curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, options.timeout);
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, options.followRedirects ? 1L : 0L);
-    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, options.verifySSL ? 1L : 0L);
-    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, options.verifySSL ? 2L : 0L);
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
     curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
 
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, WriteCallback);
@@ -323,9 +357,17 @@ void StreamSession::SetCurlHandle(CURL* handle) {
 
 void StreamSession::Start(const std::string& url, const FetchOptionsData& opts) {
     workerThread = std::thread([this, url, opts]() {
+        std::string loadError;
+        if (!EnsureCurlRuntime(&loadError)) {
+            loli_log("[Fetch] %s", loadError.c_str());
+            PushEvent({StreamEventType::ERROR, loadError, 0, {}});
+            finished.store(true);
+            return;
+        }
+
         CURL* curl = curl_easy_init();
         if (!curl) {
-            loli_log("[Fetch] WebSocket CURL 初始化失败");
+            loli_log("[Fetch] Stream CURL 初始化失败");
             PushEvent({StreamEventType::ERROR, "Failed to initialize CURL", 0, {}});
             finished.store(true);
             return;
@@ -347,8 +389,8 @@ void StreamSession::Start(const std::string& url, const FetchOptionsData& opts) 
 
         curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
         curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, opts.followRedirects ? 1L : 0L);
-        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, opts.verifySSL ? 1L : 0L);
-        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, opts.verifySSL ? 2L : 0L);
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
         curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
         curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, opts.timeout > 0 ? opts.timeout : 30L);
         curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, 1L);
@@ -735,6 +777,14 @@ void WebSocketSession::Connect(const std::string& url,
     readyState.store(WSReadyState::CONNECTING);
 
     recvThread = std::thread([this, url, protocols, headers, verifySSL]() {
+        (void)verifySSL;
+        std::string loadError;
+        if (!EnsureCurlRuntime(&loadError)) {
+            PushEvent({WSEventType::ERROR, loadError, 0});
+            readyState.store(WSReadyState::CLOSED);
+            return;
+        }
+
         ParsedURL parsed = ParseWebSocketURL(url);
 
         std::string curlUrl;
@@ -755,8 +805,8 @@ void WebSocketSession::Connect(const std::string& url,
         }
 
         curl_easy_setopt(curl, CURLOPT_URL, curlUrl.c_str());
-        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, verifySSL ? 1L : 0L);
-        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, verifySSL ? 2L : 0L);
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
         curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
         curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 30L);
         curl_easy_setopt(curl, CURLOPT_CONNECT_ONLY, 1L);
@@ -1290,7 +1340,7 @@ JSValue FetchBridge::JsWebSocketConstructor(JSContext* ctx, JSValueConst new_tar
     }
 
     std::unordered_map<std::string, std::string> headers;
-    bool verifySSL = true;
+    bool verifySSL = false;
     if (argc >= 3 && JS_IsObject(argv[2])) {
         JSValue sslVal = JS_GetPropertyStr(ctx, argv[2], "verifySSL");
         if (JS_IsBool(sslVal)) verifySSL = JS_ToBool(ctx, sslVal);

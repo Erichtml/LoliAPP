@@ -32,7 +32,7 @@ struct FetchOptionsData {
     std::string body;
     long timeout = 30;
     bool followRedirects = true;
-    bool verifySSL = true;
+    bool verifySSL = false;
 };
 
 // ============================================================

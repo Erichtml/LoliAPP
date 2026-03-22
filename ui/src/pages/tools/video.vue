@@ -15,7 +15,7 @@
     </div>
 
     <!-- 触摸区（点击显隐控制栏） -->
-    <div class="tap-area" @click="onScreenTap"></div>
+    <div class="tap-area" :style="tapAreaStyle" @click="onScreenTap"></div>
 
     <!-- 右侧控制面板 -->
     <div class="side-panel" v-if="showControls">
@@ -27,6 +27,9 @@
       </div>
       <div class="side-btn" @click="toggleRotation">
         <text class="side-icon">{{ isLandscape ? '[横]' : '[竖]' }}</text>
+      </div>
+      <div class="side-btn" @click="toggleScaleMode">
+        <text class="side-icon">{{ scaleModeLabel }}</text>
       </div>
       <div class="side-btn" @click="cycleSpeed">
         <text class="side-icon">{{ speedLabel }}</text>
@@ -93,6 +96,7 @@ export default {
       isPlaying: false,
       muted: true,
       isLandscape: true,
+      keepAspect: true,
       speedIdx: 1,
       currentTime: 0,
       totalDuration: 0,
@@ -112,6 +116,12 @@ export default {
 
   computed: {
     speedLabel() { return SPEED_LABELS[this.speedIdx]; },
+    scaleModeLabel() { return this.keepAspect ? '[比]' : '[拉]'; },
+    tapAreaStyle() {
+      return this.showControls
+        ? { right: '50px', bottom: '40px' }
+        : { right: '0px', bottom: '0px' };
+    },
     currentDisplayTime() {
       return (this.isDragging || this.isSeeking) ? this.dragTime : this.currentTime;
     },
@@ -170,12 +180,12 @@ export default {
       this.totalDuration = 0;
       this.currentTime   = 0;
       try { this.player.setRotate(this.isLandscape ? 1 : 0); } catch (e) {}
+      try { this.player.setScaleMode(this.keepAspect ? 1 : 0); } catch (e) {}
       // 合并流不需要 setAudioTrack，清除残留
       try { this.player.setAudioTrack(''); } catch (e) {}
 
-      var lw = this.isLandscape ? 590 : 260;
       var ok = false;
-      try { ok = this.player.play(this.videoPath, 0, 0, lw, 220); } catch (e) {
+      try { ok = this.player.play(this.videoPath, 0, 0, 0, 0); } catch (e) {
         console.log('[video] play 异常: ' + String(e));
       }
 
@@ -230,9 +240,15 @@ export default {
       if (!this.player) return;
       try {
         this.player.setRotate(this.isLandscape ? 1 : 0);
-        this.isPlaying = true;
-        this.startUpdateTimer();
       } catch (e) { console.log('[video] setRotate 异常: ' + String(e)); }
+    },
+
+    toggleScaleMode() {
+      this.keepAspect = !this.keepAspect;
+      if (!this.player) return;
+      try {
+        this.player.setScaleMode(this.keepAspect ? 1 : 0);
+      } catch (e) { console.log('[video] setScaleMode 异常: ' + String(e)); }
     },
 
     cycleSpeed() {
@@ -324,24 +340,24 @@ export default {
   position: absolute;
   top: 0;
   left: 0;
-  width: 640px;
-  height: 260px;
+  right: 0;
+  bottom: 0;
   background-color: #000000;
 }
 .video-hole {
   position: absolute;
   top: 0;
   left: 0;
-  width: 590px;
-  height: 220px;
+  right: 0;
+  bottom: 0;
   z-index: 1;
 }
 .dark-overlay {
   position: absolute;
   top: 0;
   left: 0;
-  width: 590px;
-  height: 220px;
+  right: 0;
+  bottom: 0;
   background-color: rgba(0, 0, 0, 0.45);
   z-index: 5;
 }
@@ -349,25 +365,25 @@ export default {
   position: absolute;
   top: 0;
   left: 0;
-  width: 540px;
-  height: 180px;
   z-index: 6;
 }
 .side-panel {
   position: absolute;
   top: 0;
   right: 0;
+  bottom: 40px;
   width: 50px;
-  height: 220px;
   background-color: #111111;
   flex-direction: column;
-  justify-content: space-around;
+  justify-content: space-between;
   align-items: center;
+  padding-top: 4px;
+  padding-bottom: 4px;
   z-index: 20;
 }
 .side-btn {
   width: 46px;
-  height: 30px;
+  height: 26px;
   justify-content: center;
   align-items: center;
   border-radius: 5px;
@@ -379,7 +395,7 @@ export default {
   position: absolute;
   bottom: 0;
   left: 0;
-  width: 640px;
+  right: 0;
   height: 40px;
   background-color: #111111;
   flex-direction: row;
@@ -409,7 +425,7 @@ export default {
 }
 .stream-text { color: #666666; font-size: 11px; }
 .loading-mask {
-  position: absolute; top: 0; left: 0; width: 640px; height: 260px;
+  position: absolute; top: 0; left: 0; right: 0; bottom: 0;
   justify-content: center; align-items: center; z-index: 100;
 }
 .loading-box {
