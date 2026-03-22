@@ -23,8 +23,6 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 cd "$REPO_ROOT"
 
-: "${TARGET_TRIPLE:=arm-unknown-linux-gnueabihf}"
-: "${TOOLCHAIN_DOWNLOAD_URL:=https://github.com/SkySight-666/arm-buildroot-linux-gnueabihf/releases/download/1.0.0/arm-unknown-linux-gnueabihf.xz}"
 : "${LOLIAPP_UI_BUILD_CMD:=npm run build:prod}"
 
 resolve_toolchain_prefix() {
@@ -32,14 +30,24 @@ resolve_toolchain_prefix() {
     return 0
   fi
 
-  local toolchain_dir="${LOLIAPP_TOOLCHAIN_DIR:-$HOME/toolchain/$TARGET_TRIPLE}"
+  if [ -z "${LOLIAPP_TOOLCHAIN_DIR:-}" ] || [ -z "${TARGET_TRIPLE:-}" ]; then
+    echo "CROSS_TOOLCHAIN_PREFIX is not set." >&2
+    echo "Set CROSS_TOOLCHAIN_PREFIX directly, or set both LOLIAPP_TOOLCHAIN_DIR and TARGET_TRIPLE." >&2
+    if [ -n "${TOOLCHAIN_DOWNLOAD_URL:-}" ]; then
+      echo "Download: $TOOLCHAIN_DOWNLOAD_URL" >&2
+    fi
+    exit 1
+  fi
+
+  local toolchain_dir="$LOLIAPP_TOOLCHAIN_DIR"
   local toolchain_gcc="$toolchain_dir/bin/$TARGET_TRIPLE-gcc"
 
   if [ ! -x "$toolchain_gcc" ]; then
     echo "Toolchain not found: $toolchain_dir" >&2
     echo "Expected compiler: $toolchain_gcc" >&2
-    echo "Please install the toolchain to $HOME/toolchain/$TARGET_TRIPLE" >&2
-    echo "Download: $TOOLCHAIN_DOWNLOAD_URL" >&2
+    if [ -n "${TOOLCHAIN_DOWNLOAD_URL:-}" ]; then
+      echo "Download: $TOOLCHAIN_DOWNLOAD_URL" >&2
+    fi
     exit 1
   fi
 
