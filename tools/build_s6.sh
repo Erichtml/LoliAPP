@@ -19,6 +19,10 @@
 
 set -e
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+cd "$REPO_ROOT"
+
 # Variables
 AUTO_UPDATE=false
 TARGET_TRIPLE=arm-unknown-linux-gnueabihf
@@ -45,14 +49,14 @@ if [ -z "${CROSS_TOOLCHAIN_PREFIX:-}" ]; then
 fi
 
 # Build native library
-cmake -S jsapi -B jsapi/build -DCMAKE_BUILD_TYPE=Release
-make -C jsapi/build -j$(nproc)
-mkdir -p ui/libs
-cp jsapi/build/libjsapi_bridge.so jsapi/lib/*.so ui/libs/
+cmake -S "$REPO_ROOT/jsapi" -B "$REPO_ROOT/jsapi/build" -DCMAKE_BUILD_TYPE=Release
+make -C "$REPO_ROOT/jsapi/build" -j"$(nproc)"
+mkdir -p "$REPO_ROOT/ui/libs"
+cp "$REPO_ROOT/jsapi/build/libjsapi_bridge.so" "$REPO_ROOT"/jsapi/lib/*.so "$REPO_ROOT/ui/libs/"
 
 # Package UI
-mkdir -p dist
-cd ui
+mkdir -p "$REPO_ROOT/dist"
+cd "$REPO_ROOT/ui"
 npm install --no-package-lock
 mkdir -p libs
 sed -i "s/compiler.parseComponent(content, { pad: 'line' })/compiler.parse(content, { pad: 'line' }).descriptor/g" ./node_modules/aiot-vue-cli/web-loaders/falcon-vue-loader/lib/parser.js
@@ -64,6 +68,6 @@ npm run build:prod
 cd ..
 
 # Create distribution
-cp ui/800*.amr dist/miniapp-$(basename $CROSS_TOOLCHAIN_PREFIX | sed 's/-$//').amr
+cp "$REPO_ROOT"/ui/800*.amr "$REPO_ROOT"/dist/miniapp-"$(basename "$CROSS_TOOLCHAIN_PREFIX" | sed 's/-$//')".amr
 
 echo "Build completed!"

@@ -71,10 +71,11 @@
 /**
  * video.vue — S6 版本
  *
- * 布局（逻辑横屏 640×260）：
- *   左侧视频区   590×220  (lx=0, ly=0, lw=590, lh=220)
- *   右侧控制面板  50×220
- *   底部进度条   640×40
+ * 布局：
+ *   页面整体跟随宿主尺寸铺满
+ *   右侧控制面板固定 50px
+ *   底部进度条固定 40px
+ *   剩余区域全部交给 fb0 视频层
  *
  * 右侧控制面板（50px）含：静音、播放/暂停、全屏、倍速、返回
  * 全屏模式：视频扩展到 640×220，控制面板叠加透明层
@@ -170,15 +171,13 @@ export default {
       // 默认静音状态
       try { this.player.setMuted(1); } catch (e) {}
 
-      // 逻辑坐标：左侧590×220，底部40px留给进度条，右侧50px留给控制面板
+      // 不再传固定坐标，交给 native 按实际 fb0 逻辑尺寸自适应铺满
       this.totalDuration = 0;
       this.currentTime = 0;
       // 初始化旋转模式（默认横屏）
       try { this.player.setRotate(this.isLandscape ? 1 : 0); } catch (e) {}
       var ok = false;
-      // 横屏：lw=590,lh=220；竖屏：lw=260,lh=220
-      var lw = this.isLandscape ? 590 : 260;
-      try { ok = this.player.play(this.videoPath, 0, 0, lw, 220); } catch (e) {
+      try { ok = this.player.play(this.videoPath); } catch (e) {
         console.log('[video] play 异常: ' + String(e));
       }
 
@@ -228,9 +227,8 @@ export default {
 
     // ── 横竖屏切换 ────────────────────────────────────────────
     // 横屏：视频本身是横向内容 → C++ 应用 transpose=2(270°)
-    //   逻辑坐标 lw=590,lh=220（填满横向显示区）
     // 竖屏：视频本身是纵向内容 → C++ 不旋转
-    //   逻辑坐标 lw=260,lh=220（纵向区域，右侧留控制面板）
+    // 区域尺寸由 native 根据实际 fb0 大小自动推导
     toggleRotation() {
       this.isLandscape = !this.isLandscape;
       if (!this.player) return;
@@ -343,28 +341,31 @@ export default {
   position: absolute;
   top: 0;
   left: 0;
-  width: 640px;
-  height: 260px;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: 100%;
   background-color: #000000;
+  overflow: hidden;
 }
 
-/* ─── fb0 视频层（左侧590×220，底部40px给进度条） ──────────── */
+/* ─── fb0 视频层（除控制栏/底栏外全部铺满） ─────────────────── */
 .video-hole {
   position: absolute;
   top: 0;
   left: 0;
-  width: 590px;
-  height: 220px;
+  right: 50px;
+  bottom: 40px;
   z-index: 1;
 }
 
-/* ─── 右侧控制面板 50×220 ─────────────────────────────────── */
+/* ─── 右侧控制面板 ────────────────────────────────────────── */
 .side-panel {
   position: absolute;
   top: 0;
   right: 0;
+  bottom: 40px;
   width: 50px;
-  height: 220px;
   background-color: #111111;
   flex-direction: column;
   justify-content: space-around;
@@ -391,12 +392,12 @@ export default {
   text-align: center;
 }
 
-/* ─── 底部进度条 640×40 ───────────────────────────────────── */
+/* ─── 底部进度条 ─────────────────────────────────────────── */
 .bottom-bar {
   position: absolute;
   bottom: 0;
   left: 0;
-  width: 640px;
+  right: 0;
   height: 40px;
   background-color: #111111;
   flex-direction: row;
@@ -441,8 +442,10 @@ export default {
   position: absolute;
   top: 0;
   left: 0;
-  width: 640px;
-  height: 260px;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: 100%;
   justify-content: center;
   align-items: center;
   z-index: 100;

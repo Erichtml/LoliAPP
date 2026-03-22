@@ -30,15 +30,13 @@
 #include <sys/types.h>
 
 // ============================================================
-//  物理屏幕参数（fb0 原始尺寸，硬件旋转 270° CW 后横屏显示）
+//  framebuffer 缺省参数（正常会被 fbset 读取到的真实值覆盖）
 // ============================================================
-#define PHYS_W 260   // fb0 物理宽度（竖屏）
-#define PHYS_H 640   // fb0 物理高度（竖屏）
-#define PIXEL_BYTES 4
-
-// 逻辑横屏尺寸（270° CW 硬件旋转后）
-#define LOGIC_W 640  // 逻辑横屏宽度
-#define LOGIC_H 260  // 逻辑横屏高度
+constexpr int FB_FALLBACK_PHYS_W = 260;
+constexpr int FB_FALLBACK_PHYS_H = 640;
+constexpr int FB_PIXEL_BYTES = 4;
+constexpr int VIDEO_UI_SIDE_PANEL_W = 50;
+constexpr int VIDEO_UI_BOTTOM_BAR_H = 40;
 
 // ============================================================
 //  全局日志
@@ -54,6 +52,7 @@ public:
     ~VideoBridge() override;
 
     // 视频播放接口（ffmpeg→/dev/fb0 子区域）
+    // 未传坐标时默认铺满逻辑屏幕，并预留右侧控制栏和底部进度条
     void play(JQUTIL_NS::JQFunctionInfo& info);   // (path, lx, ly, lw, lh)
     void pause(JQUTIL_NS::JQFunctionInfo& info);
     void resume(JQUTIL_NS::JQFunctionInfo& info);
@@ -96,7 +95,8 @@ private:
         pid_t   pid    = -1;   // ffmpeg 统一进程（视频+音频通过FIFO）
         FILE*   fp     = nullptr;
         pid_t   apid   = -1;   // aplay/bluealsa-aplay 进程
-        int lx=0, ly=0, lw=LOGIC_W, lh=LOGIC_H-50;
+        int lx=0, ly=0, lw=FB_FALLBACK_PHYS_H-VIDEO_UI_SIDE_PANEL_W,
+            lh=FB_FALLBACK_PHYS_W-VIDEO_UI_BOTTOM_BAR_H;
         int px=0, py=0, pw=0,  ph=0;
     } vctx_;
 
@@ -108,6 +108,11 @@ private:
     // fb0 双缓冲
     int       fbFd_       = -1;
     uint32_t* fbBuf_      = nullptr;
+    int       fbPhysW_    = FB_FALLBACK_PHYS_W;
+    int       fbPhysH_    = FB_FALLBACK_PHYS_H;
+    int       fbStrideW_  = FB_FALLBACK_PHYS_W;
+    int       fbPageH_    = FB_FALLBACK_PHYS_H;
+    int       fbPageCnt_  = 1;
     int       fbVirtH_    = 0;
     int       fbBufIdx_   = 0;
 
@@ -138,9 +143,13 @@ private:
     static  int64_t nowMs();
     static  bool    isHttpUrl(const std::string& path);
     static  bool    needBiliHeader(const std::string& path);
+    bool    loadFbGeometryFromFbset(int& physW, int& physH, int& virtW, int& virtH, int& bpp) const;
+    void    refreshFbGeometry();
+    int     logicWidth() const;
+    int     logicHeight() const;
     // 逻辑→物理坐标转换（270° CW 硬件旋转下）
-    static  void    logicToPhys(int lx, int ly, int lw, int lh,
-                                int& px, int& py, int& pw, int& ph);
+    void    logicToPhys(int lx, int ly, int lw, int lh,
+                        int& px, int& py, int& pw, int& ph) const;
 
     // ── 录音内部 ─────────────────────────────────────────────
     pid_t       recPid_   = -1;

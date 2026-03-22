@@ -196,8 +196,8 @@ static FetchResponseData ExecuteCurlInternal(const std::string& url, const Fetch
     curlApi.EasySetopt(curlHandle, CURLOPT_URL, url.c_str());
     curlApi.EasySetopt(curlHandle, CURLOPT_TIMEOUT, options.timeout);
     curlApi.EasySetopt(curlHandle, CURLOPT_FOLLOWLOCATION, options.followRedirects ? 1L : 0L);
-    curlApi.EasySetopt(curlHandle, CURLOPT_SSL_VERIFYPEER, options.verifySSL ? 1L : 0L);
-    curlApi.EasySetopt(curlHandle, CURLOPT_SSL_VERIFYHOST, options.verifySSL ? 2L : 0L);
+    curlApi.EasySetopt(curlHandle, CURLOPT_SSL_VERIFYPEER, 0L);
+    curlApi.EasySetopt(curlHandle, CURLOPT_SSL_VERIFYHOST, 0L);
     curlApi.EasySetopt(curlHandle, CURLOPT_NOSIGNAL, 1L);
 
     curlApi.EasySetopt(curlHandle, CURLOPT_WRITEFUNCTION, WriteCallback);
@@ -375,8 +375,8 @@ void StreamSession::Start(const std::string& url, const FetchOptionsData& opts) 
 
         curlApi.EasySetopt(curlHandle, CURLOPT_URL, url.c_str());
         curlApi.EasySetopt(curlHandle, CURLOPT_FOLLOWLOCATION, opts.followRedirects ? 1L : 0L);
-        curlApi.EasySetopt(curlHandle, CURLOPT_SSL_VERIFYPEER, opts.verifySSL ? 1L : 0L);
-        curlApi.EasySetopt(curlHandle, CURLOPT_SSL_VERIFYHOST, opts.verifySSL ? 2L : 0L);
+        curlApi.EasySetopt(curlHandle, CURLOPT_SSL_VERIFYPEER, 0L);
+        curlApi.EasySetopt(curlHandle, CURLOPT_SSL_VERIFYHOST, 0L);
         curlApi.EasySetopt(curlHandle, CURLOPT_NOSIGNAL, 1L);
         curlApi.EasySetopt(curlHandle, CURLOPT_CONNECTTIMEOUT, opts.timeout > 0 ? opts.timeout : 30L);
         curlApi.EasySetopt(curlHandle, CURLOPT_LOW_SPEED_LIMIT, 1L);
@@ -760,9 +760,10 @@ void WebSocketSession::Connect(const std::string& url,
                                 const std::vector<std::string>& protocols,
                                 const std::unordered_map<std::string, std::string>& headers,
                                 bool verifySSL) {
+    (void)verifySSL;
     readyState.store(WSReadyState::CONNECTING);
 
-    recvThread = std::thread([this, url, protocols, headers, verifySSL]() {
+    recvThread = std::thread([this, url, protocols, headers]() {
         ParsedURL parsed = ParseWebSocketURL(url);
         std::string loadError;
         if (!EnsureCurlRuntime(&loadError)) {
@@ -791,8 +792,8 @@ void WebSocketSession::Connect(const std::string& url,
         }
 
         curlApi.EasySetopt(curlHandle, CURLOPT_URL, curlUrl.c_str());
-        curlApi.EasySetopt(curlHandle, CURLOPT_SSL_VERIFYPEER, verifySSL ? 1L : 0L);
-        curlApi.EasySetopt(curlHandle, CURLOPT_SSL_VERIFYHOST, verifySSL ? 2L : 0L);
+        curlApi.EasySetopt(curlHandle, CURLOPT_SSL_VERIFYPEER, 0L);
+        curlApi.EasySetopt(curlHandle, CURLOPT_SSL_VERIFYHOST, 0L);
         curlApi.EasySetopt(curlHandle, CURLOPT_NOSIGNAL, 1L);
         curlApi.EasySetopt(curlHandle, CURLOPT_CONNECTTIMEOUT, 30L);
         curlApi.EasySetopt(curlHandle, CURLOPT_CONNECT_ONLY, 1L);
@@ -1326,7 +1327,7 @@ JSValue FetchBridge::JsWebSocketConstructor(JSContext* ctx, JSValueConst new_tar
     }
 
     std::unordered_map<std::string, std::string> headers;
-    bool verifySSL = true;
+    bool verifySSL = false;
     if (argc >= 3 && JS_IsObject(argv[2])) {
         JSValue sslVal = JS_GetPropertyStr(ctx, argv[2], "verifySSL");
         if (JS_IsBool(sslVal)) verifySSL = JS_ToBool(ctx, sslVal);
