@@ -6,7 +6,7 @@ on:
   workflow_dispatch:  # 手动触发
 
 env:
-  TOOLCHAIN_URL: https://github.com/penosext/Cloudpan/releases/download/toolchains/arm-unknown-linux-gnueabihf.tar.xz
+  TOOLCHAIN_URL: https://github.com/SkySight-666/arm-buildroot-linux-gnueabihf/releases/download/1.0.0/arm-unknown-linux-gnueabihf.xz
   DEVICE: s6
 
 jobs:
@@ -24,29 +24,32 @@ jobs:
       - name: Install dependencies & toolchain
         run: |
           set -e
-          apt update && apt install libtool libtool-bin wget -y
-          npm install -g pnpm@latest-10
-          pnpm install --verbose -C ./ui
-          mkdir -p ./jsapi/toolchains
+          apt update && apt install libtool libtool-bin wget xz-utils -y
+          npm install --no-package-lock --prefix ./ui
+          
+          TC_ROOT="$HOME/toolchain"
+          TC_DIR="$TC_ROOT/arm-unknown-linux-gnueabihf"
+          TC_ARCHIVE="/tmp/arm-unknown-linux-gnueabihf.xz"
+          TARGET=arm-unknown-linux-gnueabihf
 
-          # 下载工具链
-          wget -q ${{ env.TOOLCHAIN_URL }} -O ./jsapi/toolchains/arm-gnu-toolchain.tar.xz
+          mkdir -p "$TC_ROOT"
+          rm -rf "$TC_DIR"
 
-          # 解压
-          mkdir -p ./toolchain
-          tar -xhf ./jsapi/toolchains/arm-gnu-toolchain.tar.xz -C ./toolchain
-          tar -xhf ./jsapi/toolchains/arm-gnu-toolchain.tar.xz -C ./jsapi/toolchains
+          # 下载并解压到与本地脚本一致的目录
+          wget -q ${{ env.TOOLCHAIN_URL }} -O "$TC_ARCHIVE"
+          tar -xJf "$TC_ARCHIVE" -C "$TC_ROOT"
 
-          TC_LONG_DIR=arm-unknown-linux-gnueabihf
-          TC_FULL=${{ github.workspace }}/toolchain/$TC_LONG_DIR
+          if [ ! -x "$TC_DIR/bin/$TARGET-gcc" ]; then
+            echo "Unexpected toolchain layout under $TC_ROOT" >&2
+            find "$TC_ROOT" -maxdepth 3 -type d | sort
+            exit 1
+          fi
 
-          chmod -R 755 $TC_FULL
-          chmod -R +x $TC_FULL/bin
+          chmod -R 755 "$TC_DIR"
+          chmod -R +x "$TC_DIR/bin"
 
-          echo "$TC_FULL/bin" >> $GITHUB_PATH
-          export PATH=$TC_FULL/bin:$PATH
-
-          arm-unknown-linux-gnueabihf-gcc --version
+          echo "$TC_DIR/bin" >> "$GITHUB_PATH"
+          "$TC_DIR/bin/$TARGET-gcc" --version
 
       # 给 tools 目录全部加执行权限
       - name: Chmod +x tools
@@ -67,16 +70,7 @@ jobs:
           cd ..
           mkdir dist
 
-          # 交叉编译环境
-          TC=${{ github.workspace }}/toolchain/arm-unknown-linux-gnueabihf
-          TARGET=arm-unknown-linux-gnueabihf
-          SYSROOT=$TC/$TARGET/sysroot
-
-          export CROSS_TOOLCHAIN_PREFIX="$TC/bin/$TARGET-"
-          export CMAKE_SYSROOT="$SYSROOT"
-          export CMAKE_PREFIX_PATH="$SYSROOT/usr"
-
-          # 执行构建
+          # 执行构建（工具链路径由 tools/build_s6.sh 统一处理）
           ./tools/build_s6.sh
 
       - name: Collect AMR files

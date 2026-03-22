@@ -1,0 +1,6 @@
+/dist/
+/jsapi/build/
+/ui/.falcon_/
+/ui/libs/
+/ui/node_modules/
+/ui/*.amr

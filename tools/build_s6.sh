@@ -21,21 +21,47 @@ set -e
 
 # Variables
 AUTO_UPDATE=false
+TARGET_TRIPLE=arm-unknown-linux-gnueabihf
+DEFAULT_TOOLCHAIN_DIR="$HOME/toolchain/$TARGET_TRIPLE"
+TOOLCHAIN_DOWNLOAD_URL="https://github.com/SkySight-666/arm-buildroot-linux-gnueabihf/releases/download/1.0.0/arm-unknown-linux-gnueabihf.xz"
 
 # Parse args (only -a)
 [ "$1" = "-a" ] && AUTO_UPDATE=true
 
 # Setup toolchain prefix (CMakeLists.txt 会读取这个环境变量)
-toolchain=$(find toolchain -mindepth 1 -maxdepth 1 -type d | head -n 1)
-export CROSS_TOOLCHAIN_PREFIX=$(find $(pwd)/$toolchain/bin -name "*linux*gcc" | head -n 1 | sed 's/gcc$//')
+if [ -z "${CROSS_TOOLCHAIN_PREFIX:-}" ]; then
+  TOOLCHAIN_DIR="${LOLIAPP_TOOLCHAIN_DIR:-$DEFAULT_TOOLCHAIN_DIR}"
+  TOOLCHAIN_GCC="$TOOLCHAIN_DIR/bin/$TARGET_TRIPLE-gcc"
+
+  if [ ! -x "$TOOLCHAIN_GCC" ]; then
+    echo "Toolchain not found: $TOOLCHAIN_DIR" >&2
+    echo "Expected compiler: $TOOLCHAIN_GCC" >&2
+    echo "Please install the toolchain to $DEFAULT_TOOLCHAIN_DIR" >&2
+    echo "Download: $TOOLCHAIN_DOWNLOAD_URL" >&2
+    exit 1
+  fi
+
+  export CROSS_TOOLCHAIN_PREFIX="$TOOLCHAIN_DIR/bin/$TARGET_TRIPLE-"
+fi
 
 # Build native library
 cmake -S jsapi -B jsapi/build -DCMAKE_BUILD_TYPE=Release
 make -C jsapi/build -j$(nproc)
-cp jsapi/build/libjsapi_bridge.so ui/libs/
+mkdir -p ui/libs
+cp jsapi/build/libjsapi_bridge.so jsapi/lib/*.so ui/libs/
 
 # Package UI
-cd ui && pnpm install && pnpm build:prod && cd ..
+mkdir -p dist
+cd ui
+npm install --no-package-lock
+mkdir -p libs
+sed -i "s/compiler.parseComponent(content, { pad: 'line' })/compiler.parse(content, { pad: 'line' }).descriptor/g" ./node_modules/aiot-vue-cli/web-loaders/falcon-vue-loader/lib/parser.js
+sed -i "s/path.resolve(__dirname, '.\/vue\/packages\/vue-template-compiler\/index.js')/'@vue\/compiler-sfc'/g" ./node_modules/aiot-vue-cli/cli-libs/index.js
+sed -i "s/compiler.parseComponent(content, { pad: true })/compiler.parse(content, { pad: true }).descriptor/g" ./node_modules/aiot-vue-cli/src/libs/parser.js
+sed -i "s/compiler.compile/compiler.compileTemplate/g" ./node_modules/aiot-vue-cli/web-loaders/falcon-vue-loader/lib/template-compiler/index.js
+sed -i "s/const replaceValues = {}/const replaceValues = { 'defineComponent': '' }/g" ./node_modules/aiot-vue-cli/src/libs/rollup.config.js
+npm run build:prod
+cd ..
 
 # Create distribution
 cp ui/800*.amr dist/miniapp-$(basename $CROSS_TOOLCHAIN_PREFIX | sed 's/-$//').amr
