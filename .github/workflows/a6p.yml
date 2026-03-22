@@ -38,7 +38,7 @@ jobs:
 
           # 下载并解压到与本地脚本一致的目录
           wget -q ${{ env.TOOLCHAIN_URL }} -O "$TC_ARCHIVE"
-          tar -xJf "$TC_ARCHIVE" -C "$TC_ROOT"
+          tar -xjf "$TC_ARCHIVE" -C "$TC_ROOT"
 
           if [ ! -x "$TC_DIR/bin/$TARGET-gcc" ]; then
             echo "Unexpected toolchain layout under $TC_ROOT" >&2
