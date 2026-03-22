@@ -1,15 +1,14 @@
-name: Build For A6P & Upload AMR 123
+name: Build For A6(cvi)
 
 on:
   push:
-    branches: [s6]
-  workflow_dispatch:
-  schedule:
-    - cron: '0 0 * * *'  # 每天0点自动触发
+    branches: [ s6 ]
+  workflow_dispatch:  # 手动触发
 
 env:
   TOOLCHAIN_URL: https://github.com/penosext/Cloudpan/releases/download/toolchains/armv7-eabihf--uclibc--bleeding-edge-2018.11-1.tar.bz2
   VERSIONINFO_URL: https://github.com/penosext/Cloudpan/releases/download/PenA6Pro/A6PversionInfo.tar.gz
+  DEVICE: a6
 
 jobs:
   build:
@@ -25,28 +24,59 @@ jobs:
 
       - name: Install dependencies & toolchain
         run: |
-          npm install -g pnpm@latest-10
-          pnpm install --verbose -C ./ui
-          mkdir -p ./jsapi/toolchains
-          rm -rf ./jsapi/include
-          rm -rf ./jsapi/lib
-          wget -q ${{ env.TOOLCHAIN_URL }} -O ./jsapi/toolchains/armv7-eabihf--uclibc--bleeding-edge-2018.11-1.tar.bz2
-          tar -xjf ./jsapi/toolchains/armv7-eabihf--uclibc--bleeding-edge-2018.11-1.tar.bz2 -C ./jsapi/toolchains
-          wget -q https://github.com/penosext/Cloudpan/releases/download/PenA6Pro/A6PversionInfo.tar.gz
-          tar -xf A6PversionInfo.tar.gz -C ./jsapi
+          set -e
+          apt update && apt install libtool libtool-bin wget xz-utils -y
+          npm install --no-package-lock --prefix ./ui
+          
+          TC_ROOT="$HOME/toolchain"
+          TC_DIR="$TC_ROOT/arm-unknown-linux-gnueabihf"
+          TC_ARCHIVE="/tmp/arm-unknown-linux-gnueabihf.xz"
+          TARGET=arm-unknown-linux-gnueabihf
 
+          mkdir -p "$TC_ROOT"
+          rm -rf "$TC_DIR"
+
+          # 下载并解压到与本地脚本一致的目录
+          wget -q ${{ env.TOOLCHAIN_URL }} -O "$TC_ARCHIVE"
+          tar -xJf "$TC_ARCHIVE" -C "$TC_ROOT"
+
+          if [ ! -x "$TC_DIR/bin/$TARGET-gcc" ]; then
+            echo "Unexpected toolchain layout under $TC_ROOT" >&2
+            find "$TC_ROOT" -maxdepth 3 -type d | sort
+            exit 1
+          fi
+
+          chmod -R 755 "$TC_DIR"
+          chmod -R +x "$TC_DIR/bin"
+
+          echo "$TC_DIR/bin" >> "$GITHUB_PATH"
+          "$TC_DIR/bin/$TARGET-gcc" --version
+
+      # 给 tools 目录全部加执行权限
+      - name: Chmod +x tools
+        run: |
+          chmod -R +x ./tools
+          
       - name: Build
         run: |
-          cd ui
+
+          # UI 相关补丁（完全保留）
+          cd ./ui
+          mkdir libs
           sed -i "s/compiler.parseComponent(content, { pad: 'line' })/compiler.parse(content, { pad: 'line' }).descriptor/g" ./node_modules/aiot-vue-cli/web-loaders/falcon-vue-loader/lib/parser.js
           sed -i "s/path.resolve(__dirname, '.\/vue\/packages\/vue-template-compiler\/index.js')/'@vue\/compiler-sfc'/g" ./node_modules/aiot-vue-cli/cli-libs/index.js
           sed -i "s/compiler.parseComponent(content, { pad: true })/compiler.parse(content, { pad: true }).descriptor/g" ./node_modules/aiot-vue-cli/src/libs/parser.js
           sed -i "s/compiler.compile/compiler.compileTemplate/g" ./node_modules/aiot-vue-cli/web-loaders/falcon-vue-loader/lib/template-compiler/index.js
           sed -i "s/const replaceValues = {}/const replaceValues = { 'defineComponent': '' }/g" ./node_modules/aiot-vue-cli/src/libs/rollup.config.js
           cd ..
-          wget https://github.com/Loliyer520/LoliAPP/releases/download/build/build2.sh
-          chmod +x ./build2.sh
-          ./build2.sh
+          mkdir dist
+
+          # 执行构建（工具链路径由 tools/build_s6.sh 统一处理）
+          rm -rf jsapi/inclide
+          rm -rf jsapu/lib
+          wget -q ${{ env.VERSIONINFO_URL }}
+          tar -xf A6PversionInfo.tar.gz -C ./jsapi
+          ./tools/build_s6.sh
 
       - name: Collect AMR files
         run: |
