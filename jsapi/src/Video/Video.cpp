@@ -358,10 +358,10 @@ bool VideoBridge::startCombinedProcess(const std::string& path, double seekSec) 
         VLOG_W("mkfifo 失败: %s，降级为纯视频", strerror(errno));
     }
 
-    // ── 视频 filter：输出完整可用区域尺寸，内部用黑边保持源视频比例
+    // ── 视频 filter：输出完整可用区域尺寸
     // pw = lh（因为 logicToPhys: pw = lh），ph = lw
-    // 横屏模式先在 transpose 前的尺寸中做 scale+pad，再 transpose=2。
-    // 这样逻辑屏里看到的是“等比居中 + 黑边填充”的完整视频区域。
+    // 等比模式：scale+pad 保持源视频比例
+    // 拉伸模式：直接 scale 到整块区域
     const int pw = vctx_.pw;
     const int ph = vctx_.ph;
     double spd = playbackSpeed_;
@@ -382,15 +382,27 @@ bool VideoBridge::startCombinedProcess(const std::string& path, double seekSec) 
     if (spd < 0.99 || spd > 1.01) {
         double pts_factor = 1.0 / spd;
         if (videoRotate_) {
-            snprintf(vf, sizeof(vf),
-                "scale=%d:%d:flags=fast_bilinear:force_original_aspect_ratio=decrease,"
-                "pad=%d:%d:(ow-iw)/2:(oh-ih)/2:black,setpts=%.6f*PTS,transpose=2",
-                ph, pw, ph, pw, pts_factor);
+            if (videoKeepAspect_) {
+                snprintf(vf, sizeof(vf),
+                    "scale=%d:%d:flags=fast_bilinear:force_original_aspect_ratio=decrease,"
+                    "pad=%d:%d:(ow-iw)/2:(oh-ih)/2:black,setpts=%.6f*PTS,transpose=2",
+                    ph, pw, ph, pw, pts_factor);
+            } else {
+                snprintf(vf, sizeof(vf),
+                    "scale=%d:%d:flags=fast_bilinear,setpts=%.6f*PTS,transpose=2",
+                    ph, pw, pts_factor);
+            }
         } else {
-            snprintf(vf, sizeof(vf),
-                "scale=%d:%d:flags=fast_bilinear:force_original_aspect_ratio=decrease,"
-                "pad=%d:%d:(ow-iw)/2:(oh-ih)/2:black,setpts=%.6f*PTS",
-                pw, ph, pw, ph, pts_factor);
+            if (videoKeepAspect_) {
+                snprintf(vf, sizeof(vf),
+                    "scale=%d:%d:flags=fast_bilinear:force_original_aspect_ratio=decrease,"
+                    "pad=%d:%d:(ow-iw)/2:(oh-ih)/2:black,setpts=%.6f*PTS",
+                    pw, ph, pw, ph, pts_factor);
+            } else {
+                snprintf(vf, sizeof(vf),
+                    "scale=%d:%d:flags=fast_bilinear,setpts=%.6f*PTS",
+                    pw, ph, pts_factor);
+            }
         }
         if (spd >= 0.5 && spd <= 2.0) {
             snprintf(af, sizeof(af), "aresample=44100,atempo=%.4f", spd);
@@ -402,15 +414,27 @@ bool VideoBridge::startCombinedProcess(const std::string& path, double seekSec) 
         }
     } else {
         if (videoRotate_) {
-            snprintf(vf, sizeof(vf),
-                "scale=%d:%d:flags=fast_bilinear:force_original_aspect_ratio=decrease,"
-                "pad=%d:%d:(ow-iw)/2:(oh-ih)/2:black,transpose=2",
-                ph, pw, ph, pw);
+            if (videoKeepAspect_) {
+                snprintf(vf, sizeof(vf),
+                    "scale=%d:%d:flags=fast_bilinear:force_original_aspect_ratio=decrease,"
+                    "pad=%d:%d:(ow-iw)/2:(oh-ih)/2:black,transpose=2",
+                    ph, pw, ph, pw);
+            } else {
+                snprintf(vf, sizeof(vf),
+                    "scale=%d:%d:flags=fast_bilinear,transpose=2",
+                    ph, pw);
+            }
         } else {
-            snprintf(vf, sizeof(vf),
-                "scale=%d:%d:flags=fast_bilinear:force_original_aspect_ratio=decrease,"
-                "pad=%d:%d:(ow-iw)/2:(oh-ih)/2:black",
-                pw, ph, pw, ph);
+            if (videoKeepAspect_) {
+                snprintf(vf, sizeof(vf),
+                    "scale=%d:%d:flags=fast_bilinear:force_original_aspect_ratio=decrease,"
+                    "pad=%d:%d:(ow-iw)/2:(oh-ih)/2:black",
+                    pw, ph, pw, ph);
+            } else {
+                snprintf(vf, sizeof(vf),
+                    "scale=%d:%d:flags=fast_bilinear",
+                    pw, ph);
+            }
         }
         snprintf(af, sizeof(af), "aresample=44100");
     }
@@ -422,7 +446,8 @@ bool VideoBridge::startCombinedProcess(const std::string& path, double seekSec) 
     char ssStr[32] = "";
     if (seekSec > 0.01) snprintf(ssStr, sizeof(ssStr), "%.3f", seekSec);
 
-    VLOG_I("启动 ffmpeg: vf=%s af=%s size=%s ss=%s net=%d bili=%d",
+    VLOG_I("启动 ffmpeg: scaleMode=%s vf=%s af=%s size=%s ss=%s net=%d bili=%d",
+           videoKeepAspect_ ? "aspect" : "stretch",
            vf, af, sizeStr, ssStr, (int)isNet, (int)needHdr);
 
     // 管道：ffmpeg stdout → 视频帧
@@ -1123,6 +1148,41 @@ void VideoBridge::setRotate(JQUTIL_NS::JQFunctionInfo& info) {
     }
 }
 
+// ============================================================
+//  setScaleMode(bool) — 等比缩放 / 拉伸铺满
+//  true  = 等比缩放，超出部分补黑边
+//  false = 直接拉伸到整块区域
+// ============================================================
+void VideoBridge::setScaleMode(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext();
+    if (info.Length() < 1) return;
+    bool keepAspect = true;
+    if (JS_IsBool(info[0])) keepAspect = (bool)JS_ToBool(ctx, info[0]);
+    else { int32_t v = 1; JS_ToInt32(ctx, &v, info[0]); keepAspect = (v != 0); }
+    VLOG_I("setScaleMode: %s", keepAspect ? "等比缩放" : "拉伸铺满");
+    videoKeepAspect_ = keepAspect;
+    if (renderRunning_.load() && !videoPath_.empty()) {
+        int64_t elapsed = nowMs() - tStart_;
+        int64_t acc = tPausedAcc_;
+        if (tPauseAt_ > 0) acc += nowMs() - tPauseAt_;
+        int64_t posMs = tSeekBase_ + (int64_t)((elapsed - acc) * playbackSpeed_);
+        if (posMs < 0) posMs = 0;
+        double sec = posMs / 1000.0;
+        stopVideoInternal();
+        if (openFb() && startCombinedProcess(videoPath_, sec)) {
+            usleep(100000);
+            startAudioPlayer();
+            tSeekBase_ = posMs;
+            tStart_ = nowMs();
+            tPausedAcc_ = 0;
+            tPauseAt_ = 0;
+            renderRunning_.store(true);
+            renderPaused_.store(false);
+            renderThread_ = std::thread(&VideoBridge::renderThreadFn, this);
+        }
+    }
+}
+
 void VideoBridge::setLogLevel(JQUTIL_NS::JQFunctionInfo& info) {
     JSContext* ctx=info.GetContext();
     if (info.Length()<1) return;
@@ -1164,6 +1224,7 @@ JSValue VideoBridge::CreateClass(JQUTIL_NS::JQModuleEnv* env) {
     // 控制
     tpl->SetProtoMethod("setMuted",         &VideoBridge::setMuted);
     tpl->SetProtoMethod("setRotate",        &VideoBridge::setRotate);
+    tpl->SetProtoMethod("setScaleMode",     &VideoBridge::setScaleMode);
     tpl->SetProtoMethod("setSpeed",         &VideoBridge::setSpeed);
     tpl->SetProtoMethod("listAudioDevices", &VideoBridge::listAudioDevices);
     tpl->SetProtoMethod("setAudioOutput",   &VideoBridge::setAudioOutput);

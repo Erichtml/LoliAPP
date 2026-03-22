@@ -22,6 +22,11 @@
         <text class="side-icon">{{ isLandscape ? '[横]' : '[竖]' }}</text>
       </div>
 
+      <!-- 缩放模式切换 -->
+      <div class="side-btn" @click="toggleScaleMode">
+        <text class="side-icon">{{ scaleModeLabel }}</text>
+      </div>
+
       <!-- 倍速按钮（循环切换） -->
       <div class="side-btn" @click="cycleSpeed">
         <text class="side-icon">{{ speedLabel }}</text>
@@ -77,7 +82,7 @@
  *   底部进度条固定 40px
  *   剩余区域全部交给 fb0 视频层
  *
- * 右侧控制面板（50px）含：静音、播放/暂停、全屏、倍速、返回
+ * 右侧控制面板（50px）含：静音、播放/暂停、横竖屏、等比/拉伸、倍速、返回
  * 全屏模式：视频扩展到 640×220，控制面板叠加透明层
  */
 
@@ -93,6 +98,7 @@ export default {
       isPlaying: false,
       muted: true,
       isLandscape: true,  // true=横屏模式(默认), false=竖屏模式
+      keepAspect: true,   // true=等比缩放, false=拉伸铺满
       speedIdx: 1,       // 默认 1x
       currentTime: 0,
       totalDuration: 0,
@@ -110,6 +116,9 @@ export default {
   computed: {
     speedLabel() {
       return SPEED_LABELS[this.speedIdx];
+    },
+    scaleModeLabel() {
+      return this.keepAspect ? '等比' : '拉伸';
     },
     seekDisplay() {
       var t = (this.isDragging || this.isSeeking) ? this.dragTime : this.currentTime;
@@ -176,6 +185,7 @@ export default {
       this.currentTime = 0;
       // 初始化旋转模式（默认横屏）
       try { this.player.setRotate(this.isLandscape ? 1 : 0); } catch (e) {}
+      try { this.player.setScaleMode(this.keepAspect ? 1 : 0); } catch (e) {}
       var ok = false;
       try { ok = this.player.play(this.videoPath); } catch (e) {
         console.log('[video] play 异常: ' + String(e));
@@ -240,6 +250,19 @@ export default {
         self.startUpdateTimer();
       } catch (e) {
         console.log('[video] setRotate 异常: ' + String(e));
+      }
+    },
+
+    // ── 等比 / 拉伸切换 ───────────────────────────────────────
+    toggleScaleMode() {
+      this.keepAspect = !this.keepAspect;
+      if (!this.player) return;
+      try {
+        this.player.setScaleMode(this.keepAspect ? 1 : 0);
+        this.isPlaying = true;
+        this.startUpdateTimer();
+      } catch (e) {
+        console.log('[video] setScaleMode 异常: ' + String(e));
       }
     },
 
@@ -368,14 +391,16 @@ export default {
   width: 50px;
   background-color: #111111;
   flex-direction: column;
-  justify-content: space-around;
+  justify-content: space-between;
   align-items: center;
+  padding-top: 4px;
+  padding-bottom: 4px;
   z-index: 20;
 }
 
 .side-btn {
   width: 46px;
-  height: 40px;
+  height: 32px;
   justify-content: center;
   align-items: center;
   border-radius: 6px;
@@ -388,7 +413,7 @@ export default {
 
 .side-icon {
   color: #ffffff;
-  font-size: 11px;
+  font-size: 10px;
   text-align: center;
 }
 

@@ -76,6 +76,7 @@ public:
     void setAudioVolume(JQUTIL_NS::JQFunctionInfo& info);
     void setMuted(JQUTIL_NS::JQFunctionInfo& info);  // true=静音,false=出声
     void setRotate(JQUTIL_NS::JQFunctionInfo& info);  // true=横屏(旋转270°),false=竖屏(不旋转)
+    void setScaleMode(JQUTIL_NS::JQFunctionInfo& info); // true=等比缩放,false=拉伸铺满
     void setSpeed(JQUTIL_NS::JQFunctionInfo& info);   // (speed: 0.5~4.0)
 
     // 音频输出设备管理
@@ -128,6 +129,7 @@ private:
     std::string videoPath_;
     bool videoMuted_  = true;   // 默认静音，前端点击后开声
     bool videoRotate_ = true;   // true=横屏(transpose=2), false=竖屏(无旋转)
+    bool videoKeepAspect_ = true; // true=等比缩放+黑边, false=拉伸铺满
     double playbackSpeed_ = 1.0;  // 播放倍速
     std::string audioOutputDevice_;   // 用户选择的音频输出设备（空=自动）
 
