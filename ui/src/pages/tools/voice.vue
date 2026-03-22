@@ -3,9 +3,9 @@
     <div class="left-panel">
       <div class="header-row">
         <div class="back-btn" @click="goBack">
-          <image class="back-icon" :src="backIcon" resize="contain" />
+          <text class="back-txt">[返]</text>
         </div>
-        <text class="page-title">录音测试</text>
+        <text class="page-title">语音录制</text>
         <text class="status-text" :style="{ color: statusColor }">{{ statusText }}</text>
         <text class="time-text" v-if="recordingTime > 0">{{ formatTime(recordingTime) }}</text>
       </div>
@@ -43,15 +43,19 @@
             <text class="clear-text">清除</text>
           </div>
         </div>
-        <div class="log-scroll">
+        <scroller class="log-scroll">
           <text class="log-line" v-for="(log, index) in logs" :key="index">{{ log }}</text>
-        </div>
+        </scroller>
       </div>
     </div>
   </div>
 </template>
 
 <script>
+/**
+ * voice.vue — 使用 C++ bridge.Video.startRecord / stopRecord 录音
+ * C++ 层已处理设备自动检测（hw:0,1 或 arecord -l 自动找）
+ */
 export default {
   data() {
     return {
@@ -67,8 +71,6 @@ export default {
       recordTimer: null,
       recordStartTime: 0,
       apiBase: 'https://api.loliyc.com',
-      backIcon: require('./src/res/video/back.png'),
-      $page: {}
     };
   },
 
@@ -102,54 +104,34 @@ export default {
                (now.getMinutes() < 10 ? '0' : '') + now.getMinutes() + ':' +
                (now.getSeconds() < 10 ? '0' : '') + now.getSeconds();
       this.logs.unshift('[' + ts + '] ' + msg);
-      if (this.logs.length > 30) this.logs.pop();
+      if (this.logs.length > 40) this.logs.pop();
     },
 
     initModules() {
       var M = null;
-      if (typeof bridge !== 'undefined') {
-        M = bridge;
-      } else {
-        try { M = require('bridge'); } catch (e) {}
-      }
-
-      if (!M) {
-        this.addLog('[X] bridge 不可用');
-        return;
-      }
-
-      var keys = Object.keys(M);
-      this.addLog('bridge: ' + keys.join(', '));
+      try { M = require('bridge'); } catch (e) {}
+      if (!M && typeof bridge !== 'undefined') M = bridge;
+      if (!M) { this.addLog('[X] bridge 不可用'); return; }
 
       if (M.Video) {
         this.player = M.Video;
-        this.addLog('[OK] Video OK');
+        this.addLog('[OK] Video OK (startRecord 可用)');
       } else {
         this.addLog('[X] 无 Video 模块');
       }
-
       if (M.Shell && M.Shell.exec) {
         this.shell = M.Shell;
         this.addLog('[OK] Shell OK');
-      } else {
-        this.addLog('[!] 无 Shell');
       }
     },
 
     toggleRecord() {
-      if (this.isRecording) {
-        this.stopRecord();
-      } else {
-        this.startRecord();
-      }
+      if (this.isRecording) this.stopRecord();
+      else this.startRecord();
     },
 
     startRecord() {
-      if (!this.player) {
-        this.errorMsg = 'Video 模块不可用';
-        return;
-      }
-
+      if (!this.player) { this.errorMsg = 'Video 模块不可用'; return; }
       this.errorMsg = '';
       this.transcriptResult = '';
       this.savedPath = '';
@@ -157,15 +139,14 @@ export default {
       var timestamp = Date.now();
       var filePath = '/userdisk/Favorite/rec_' + timestamp + '.wav';
 
-      this.addLog('调用 player.startRecord...');
-
+      this.addLog('调用 startRecord...');
       var success = false;
       try {
-        success = this.player.startRecord(filePath, 44100);
+        // C++ 自动探测录音设备（hw:0,1 或 arecord -l 找），采样率 16000
+        success = this.player.startRecord(filePath, 16000);
       } catch(e) {
-        this.addLog('[X] startRecord 异常: ' + e.message);
+        this.addLog('[X] startRecord 异常: ' + String(e));
       }
-
       this.addLog('startRecord 返回: ' + success);
 
       if (success) {
@@ -177,120 +158,85 @@ export default {
         this.addLog('[OK] 录音中...');
       } else {
         this.errorMsg = '录音启动失败';
-        this.addLog('[X] 录音启动失败');
       }
     },
 
     stopRecord() {
       if (!this.player) return;
-
       this.stopRecordTimer();
-      this.addLog('调用 player.stopRecord...');
-
+      this.addLog('调用 stopRecord...');
       var path = '';
-      try {
-        path = this.player.stopRecord();
-      } catch(e) {
-        this.addLog('[X] stopRecord 异常: ' + e.message);
+      try { path = this.player.stopRecord(); } catch(e) {
+        this.addLog('[X] stopRecord 异常: ' + String(e));
       }
-
       this.isRecording = false;
       this.addLog('stopRecord 返回: ' + path);
-
       if (path && path.length > 0) {
         this.savedPath = path;
         this.addLog('[OK] 已保存 ' + this.formatTime(this.recordingTime));
       } else {
-        this.addLog('[!] stopRecord 返回空，使用原路径');
+        this.addLog('[!] 使用原路径');
       }
     },
 
     uploadFile() {
       if (!this.savedPath || this.uploading) return;
-      if (!this.shell) {
-        this.errorMsg = '需要 Shell 模块上传';
-        return;
-      }
+      if (!this.shell) { this.errorMsg = '需要 Shell 模块上传'; return; }
+      var self = this;
+      // 等待文件写入完成
+      setTimeout(function() { self._doUpload(); }, 800);
+    },
 
-      this.uploading = true;
-      this.errorMsg = '';
-      this.transcriptResult = '';
+    _doUpload() {
+      var self = this;
+      self.uploading = true;
+      self.errorMsg = '';
+      self.transcriptResult = '';
 
-      var url = this.apiBase + '/voice/v2t';
+      var url = self.apiBase + '/voice/v2t';
       var resultFile = '/tmp/voice_result_' + Date.now() + '.json';
-      var savedPath = this.savedPath;
 
-      // curl 后台执行，不阻塞
       var cmd = 'curl -s -X POST "' + url + '"' +
-                ' -F "file=@' + savedPath + '"' +
+                ' -F "file=@' + self.savedPath + '"' +
                 ' --connect-timeout 15 --max-time 60' +
                 ' -o ' + resultFile + ' & echo $!';
 
-      this.addLog('上传中...');
-
-      var curlResult = this.shell.exec(cmd);
+      self.addLog('上传中...');
       var curlPidStr = '';
-      if (curlResult && typeof curlResult === 'object' && typeof curlResult.output === 'string') {
-        curlPidStr = curlResult.output.trim();
-      } else {
-        curlPidStr = curlResult ? String(curlResult).trim() : '';
-      }
+      try {
+        var r = self.shell.exec(cmd);
+        curlPidStr = ((r && typeof r === 'object' ? r.output : r) || '').trim();
+      } catch(e) { self.uploading = false; self.errorMsg = 'curl 启动失败'; return; }
 
       if (!curlPidStr || isNaN(parseInt(curlPidStr))) {
-        this.uploading = false;
-        this.errorMsg = 'curl 启动失败';
-        return;
+        self.uploading = false; self.errorMsg = 'curl 启动失败'; return;
       }
 
-      var self = this;
       var pollCount = 0;
-
       var pollTimer = setInterval(function() {
         pollCount++;
-
-        // 检查 curl 是否还在运行
         var checkRes = self.shell.exec('kill -0 ' + curlPidStr + ' 2>&1');
-        var checkStr = '';
-        if (checkRes && typeof checkRes === 'object') checkStr = checkRes.output || '';
-        else checkStr = checkRes ? String(checkRes) : '';
-
-        var done = (checkStr.indexOf('No such process') >= 0 || checkStr.indexOf('not found') >= 0);
+        var checkStr = (checkRes && typeof checkRes === 'object' ? checkRes.output : checkRes) || '';
+        var done = checkStr.indexOf('No such process') >= 0 || checkStr.indexOf('not found') >= 0;
 
         if (done || pollCount >= 60) {
           clearInterval(pollTimer);
-
-          // 读取结果
           var catRes = self.shell.exec('cat ' + resultFile + ' 2>/dev/null');
-          var result = '';
-          if (catRes && typeof catRes === 'object') result = catRes.output || '';
-          else result = catRes ? String(catRes) : '';
-
-          // 清理
+          var result = (catRes && typeof catRes === 'object' ? catRes.output : catRes) || '';
           self.shell.exec('rm -f ' + resultFile);
-
           self.uploading = false;
-
           if (pollCount >= 60) {
             self.shell.exec('kill -9 ' + curlPidStr + ' 2>/dev/null');
             self.errorMsg = '识别超时';
             return;
           }
-
           if (result && result.trim().length > 0) {
-            self.addLog('[OK] 响应: ' + result.trim().substring(0, 100));
+            self.addLog('[OK] 响应: ' + result.trim().substring(0, 60));
             try {
               var json = JSON.parse(result.trim());
-              if (json && typeof json.text === 'string' && json.text.length > 0) {
-                self.transcriptResult = json.text;
-              } else {
-                self.transcriptResult = JSON.stringify(json);
-              }
-            } catch(e) {
-              self.transcriptResult = result.trim();
-            }
-          } else {
-            self.errorMsg = '识别返回空';
-          }
+              self.transcriptResult = (json && typeof json.text === 'string') ? json.text : JSON.stringify(json);
+            } catch(e) { self.transcriptResult = result.trim(); }
+          } else { self.errorMsg = '识别返回空'; }
         }
       }, 1000);
     },
@@ -304,10 +250,7 @@ export default {
     },
 
     stopRecordTimer() {
-      if (this.recordTimer) {
-        clearInterval(this.recordTimer);
-        this.recordTimer = null;
-      }
+      if (this.recordTimer) { clearInterval(this.recordTimer); this.recordTimer = null; }
     },
 
     formatTime(ms) {
@@ -319,11 +262,7 @@ export default {
 
     goBack() {
       this.cleanup();
-      if (this.$page && this.$page.finish) {
-        this.$page.finish();
-      } else if (this.$router) {
-        this.$router.back();
-      }
+      try { if (this.$page && this.$page.finish) this.$page.finish(); } catch(e) {}
     },
 
     cleanup() {
@@ -339,89 +278,67 @@ export default {
 <style scoped>
 .page {
   position: absolute;
-  top: 0; left: 0; right: 0; bottom: 0;
+  top: 0; left: 0;
+  width: 640px; height: 260px;
   background-color: #1a1a2e;
   flex-direction: row;
 }
-
 .left-panel {
-  width: 440px;
+  width: 340px;
   padding-left: 12px; padding-right: 12px;
   padding-top: 8px; padding-bottom: 8px;
 }
-
 .header-row {
   flex-direction: row; align-items: center;
   height: 32px; margin-bottom: 10px;
 }
-
 .back-btn {
-  width: 32px; height: 32px;
+  width: 36px; height: 32px;
   justify-content: center; align-items: center;
+  background-color: #333355; border-radius: 6px;
+  margin-right: 6px;
 }
-
-.back-icon { width: 16px; height: 16px; }
-
-.page-title {
-  color: #ffffff; font-size: 16px;
-  margin-left: 6px; margin-right: 10px;
-}
-
+.back-txt { color: #aaaaff; font-size: 12px; }
+.page-title { color: #ffffff; font-size: 15px; margin-right: 8px; }
 .status-text { font-size: 13px; margin-right: 8px; }
 .time-text { color: #FF6699; font-size: 13px; }
-
 .btn-row {
   flex-direction: row; align-items: center;
   height: 44px; margin-bottom: 8px;
 }
-
 .action-btn {
   flex: 1; height: 40px; border-radius: 20px;
   justify-content: center; align-items: center;
   margin-right: 8px;
 }
-
 .rec-btn { background-color: #FF6699; }
 .rec-btn-recording { background-color: #FF3333; }
 .upload-btn { background-color: #3366FF; }
 .upload-btn-disabled { background-color: #333355; }
-
-.btn-text { color: #ffffff; font-size: 14px; }
-
+.btn-text { color: #ffffff; font-size: 13px; }
 .path-row { height: 20px; }
 .path-text { color: #666666; font-size: 10px; lines: 1; text-overflow: ellipsis; }
-
 .right-panel {
   flex: 1; padding-top: 8px; padding-right: 12px; padding-bottom: 8px;
   border-left-width: 1px; border-left-color: #333355;
 }
-
 .result-area {
   padding: 8px; margin-left: 10px; margin-bottom: 6px;
-  background-color: #33cc66;
-  border-radius: 8px; border-width: 1px;
-  border-color: #33cc66;
-  max-height: 100px;
+  background-color: #1a3344; border-radius: 8px; max-height: 90px;
 }
-
-.result-text { color: #ffffff; font-size: 13px; line-height: 20px; }
+.result-text { color: #33cc99; font-size: 13px; line-height: 20px; }
 .error-text { color: #FF5555; font-size: 13px; }
-
 .log-area { flex: 1; margin-left: 10px; }
-
 .log-header {
   flex-direction: row; justify-content: space-between;
   align-items: center; height: 24px; margin-bottom: 4px;
 }
-
 .log-title { color: #888888; font-size: 12px; }
-
 .clear-btn {
   padding-left: 8px; padding-right: 8px;
   height: 24px; justify-content: center; align-items: center;
 }
-
 .clear-text { color: #FF6699; font-size: 11px; }
-.log-scroll { flex: 1; overflow: hidden; }
+.log-scroll { flex: 1; }
 .log-line { color: #666666; font-size: 10px; line-height: 15px; }
 </style>

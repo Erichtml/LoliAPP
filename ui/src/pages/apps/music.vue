@@ -21,6 +21,9 @@
       <div class="rb" :style="tbs('history')" @click="goHistory">
         <text class="rl" :style="tfs('history')">历</text>
       </div>
+      <div v-if="tab === 'history'" class="rb rb-hist-del" @click="clearListenHistory">
+        <text class="rl rl-hist-del">清</text>
+      </div>
 
       <div class="rail-sp"></div>
 
@@ -35,7 +38,8 @@
 
     <!-- ===== 主内容区 ===== -->
     <div class="main">
-      <scroller class="scroll">
+      <!-- 常规列表视图 (热、荐、搜、藏、榜、历史) -->
+      <scroller v-if="tab !== 'playlist_detail'" class="scroll">
         <div v-if="songs.length === 0 && playlists.length === 0" class="empty">
           <text class="empty-txt">{{ tipText }}</text>
         </div>
@@ -44,8 +48,7 @@
         <div v-if="playlists.length > 0">
           <div v-for="(row, ri) in playlistRows" :key="'pl' + ri" class="vrow">
             <div
-              :key="ci" v-for="(pl, ci) in row"
-              :key="'plc' + ci"
+              v-for="(pl, ci) in row" :key="'plc' + ci"
               class="vc"
               @click="onPlaylistClick(pl)"
             >
@@ -65,7 +68,7 @@
         <!-- 歌曲列表 -->
         <div v-if="songs.length > 0">
           <div
-            :key="si" v-for="(s, si) in songs"
+            v-for="(s, si) in songs"
             :key="'s' + si"
             class="srow"
             @click="onSongClick(s)"
@@ -81,12 +84,46 @@
             <div class="s-dur">
               <text class="s-dur-t">{{ formatDur(s.duration) }}</text>
             </div>
+            <div v-if="tab === 'history'" class="s-del-btn" @click.stop="deleteHistoryItem(s.song_mid)">
+              <text class="s-del-txt">X</text>
+            </div>
           </div>
         </div>
       </scroller>
-    </div>
 
-    <!-- ===== 歌曲操作弹窗 ===== -->
+      <!-- 歌单详情：左右分栏布局（全屏内嵌，不用弹窗） -->
+      <div v-if="tab === 'playlist_detail'" class="detail-split">
+        <!-- 左侧：歌曲列表 -->
+        <scroller class="ds-left">
+          <div v-if="playlistSongs.length === 0" class="empty">
+            <text class="empty-txt">{{ isLoading ? '加载歌曲中...' : '暂无歌曲' }}</text>
+          </div>
+          <div v-for="(s, si) in playlistSongs" :key="'pls' + si" class="srow srow-sm" @click="onSongClick(s)">
+            <div class="s-idx-wrap s-idx-sm">
+              <text class="s-idx" :style="si < 3 ? { color: '#ff9f0a' } : {}">{{ si + 1 }}</text>
+            </div>
+            <div class="s-info">
+              <text class="s-title s-title-sm" :style="nowPlaying.song_mid === s.song_mid ? { color: '#30d158' } : {}">{{ s.title }}</text>
+              <text class="s-sub">{{ s.singer_text }}</text>
+            </div>
+          </div>
+        </scroller>
+        <!-- 右侧：歌单操作面板 -->
+        <div class="ds-right">
+          <image class="ds-cover" :src="playlistDetail.cover" mode="aspectFill"></image>
+          <text class="ds-title">{{ playlistDetail.title }}</text>
+          <text class="ds-meta">{{ playlistDetail.creator || '未知' }}</text>
+          <text class="ds-meta">{{ playlistDetail.song_count || playlistSongs.length }} 首歌曲</text>
+          <div class="ds-sp"></div>
+          <div class="ds-btn ds-btn-w" @click="playAllPlaylist">
+            <text class="ds-btn-t-dark">播放全部</text>
+          </div>
+          <div class="ds-btn ds-btn-g" @click="closePlaylistDetail">
+            <text class="ds-btn-t">返回列表</text>
+          </div>
+        </div>
+      </div>
+    </div>
     <div v-if="showSongModal" class="ov" @click="eatEvent">
       <div class="pn">
         <div class="pm-head">
@@ -100,7 +137,7 @@
 
         <div class="q-row">
           <div
-            :key="_ki" \1"(q, _ki) in qualities"
+            v-for="(q, _ki) in qualities"
             :key="q.key"
             class="q-btn"
             :style="selectedQuality === q.key ? { backgroundColor: '#ffffff' } : {}"
@@ -113,6 +150,9 @@
         <div class="p-btns">
           <div class="pb pb-w" @click="playSong">
             <text class="pb-t pb-dark">播放</text>
+          </div>
+          <div class="pb pb-g" @click="downloadSong">
+            <text class="pb-t">下载</text>
           </div>
           <div class="pb pb-g" @click="showLyric">
             <text class="pb-t">歌词</text>
@@ -129,42 +169,7 @@
       </div>
     </div>
 
-    <!-- ===== 歌单详情弹窗 ===== -->
-    <div v-if="showPlaylistModal" class="ov" @click="eatEvent">
-      <div class="pn pn-lg">
-        <div class="pm-head">
-          <image v-if="playlistDetail.cover" class="pm-cover" :src="playlistDetail.cover" mode="aspectFill"></image>
-          <div class="pm-info">
-            <text class="p-title">{{ playlistDetail.title }}</text>
-            <text class="p-meta">{{ playlistDetail.creator }} · {{ playlistDetail.song_count || 0 }}首</text>
-          </div>
-        </div>
-        <scroller class="pl-scroll">
-          <div
-            :key="si" v-for="(s, si) in playlistSongs"
-            :key="'pls' + si"
-            class="srow srow-sm"
-            @click="onSongClick(s); showPlaylistModal = false;"
-          >
-            <div class="s-idx-wrap s-idx-sm">
-              <text class="s-idx">{{ si + 1 }}</text>
-            </div>
-            <div class="s-info">
-              <text class="s-title s-title-sm">{{ s.title }}</text>
-              <text class="s-sub">{{ s.singer_text }}</text>
-            </div>
-          </div>
-        </scroller>
-        <div class="p-btns">
-          <div class="pb pb-w" @click="playAllPlaylist">
-            <text class="pb-t pb-dark">播放全部</text>
-          </div>
-          <div class="pb pb-g" @click="showPlaylistModal = false">
-            <text class="pb-t">关闭</text>
-          </div>
-        </div>
-      </div>
-    </div>
+    <!-- ===== 歌单详情已改为内嵌分栏布局，弹窗已移除 ===== -->
 
     <!-- ===== 正在播放弹窗 ===== -->
     <div v-if="showNowModal" class="ov" @click="eatEvent">
@@ -192,8 +197,7 @@
           <text class="pq-label">队列 ({{ playQueueIdx + 1 }}/{{ playQueue.length }})</text>
           <scroller class="pq-scroll">
             <div
-              :key="qi" v-for="(qs, qi) in playQueue"
-              :key="'q' + qi"
+              v-for="(qs, qi) in playQueue" :key="'q' + qi"
               class="pq-item"
               :style="qi === playQueueIdx ? { backgroundColor: '#2c2c2e' } : {}"
               @click="jumpToQueue(qi)"
@@ -211,8 +215,7 @@
         <text class="p-title">排行榜</text>
         <scroller class="rk-scroll">
           <div
-            :key="ri" v-for="(rk, ri) in rankList"
-            :key="'rk' + ri"
+            v-for="(rk, ri) in rankList" :key="'rk' + ri"
             class="rk-item"
             :style="selectedRank === rk.id ? { backgroundColor: '#2c2c2e' } : {}"
             @click="loadRank(rk.id, rk.name)"
@@ -305,7 +308,7 @@ export default {
         { key: 'ogg', label: 'OGG' }
       ],
 
-      showPlaylistModal: false,
+      prevTab: 'hot',
       playlistDetail: {},
       playlistSongs: [],
 
@@ -398,10 +401,12 @@ export default {
 
   methods: {
     tbs: function (t) {
-      return { backgroundColor: this.tab === t ? '#ffffff' : '#2c2c2e' };
+      var active = (this.tab === 'playlist_detail') ? this.prevTab : this.tab;
+      return { backgroundColor: active === t ? '#ffffff' : '#2c2c2e' };
     },
     tfs: function (t) {
-      return { color: this.tab === t ? '#000000' : '#636366' };
+      var active = (this.tab === 'playlist_detail') ? this.prevTab : this.tab;
+      return { color: active === t ? '#000000' : '#636366' };
     },
     eatEvent: function () {},
 
@@ -1018,12 +1023,75 @@ export default {
       });
     },
 
+    // ===== 下载 =====
+    asyncRunShell: function (cmd) {
+      if (!this.shellReady) return Promise.resolve({ code: -1, output: 'Shell not ready' });
+      try {
+        var res = this.shell.exec(cmd);
+        if (res && typeof res.then === 'function') {
+          return res.then(function (r) {
+            return { code: r.code || 0, output: typeof r === 'string' ? r : (r.output || '') };
+          });
+        }
+        return Promise.resolve({ code: res.code || 0, output: typeof res === 'string' ? res : (res.output || '') });
+      } catch (e) { return Promise.resolve({ code: -1, output: e.message || String(e) }); }
+    },
+    getSafeName: function (title, singer) {
+      var base = (title || '') + (singer ? (' - ' + singer) : '');
+      return base.replace(/[\\/:*?"<>|]+/g, '_').replace(/\s+/g, ' ').trim().substring(0, 80) || '未命名';
+    },
+    getExtFromUrl: function (url) {
+      try {
+        var u = url.split('?')[0].split('#')[0];
+        var idx = u.lastIndexOf('.');
+        if (idx > 0) { var ext = u.substring(idx + 1).toLowerCase(); if (ext.length >= 2 && ext.length <= 5) return ext; }
+      } catch (e) {} return 'mp3';
+    },
+    downloadSong: function () {
+      if (!this.currentSong || !this.currentSong.song_mid) return;
+      var self = this;
+      var ensureUrl = function () {
+        if (self.songUrl && /^https?:\/\//.test(self.songUrl)) return Promise.resolve(self.songUrl);
+        var body = { song_mid: self.currentSong.song_mid, quality: self.selectedQuality };
+        if (self.credentials) Object.assign(body, self.credentials);
+        return new Promise(function (resolve) {
+          self.Fetch.fetch(self.baseUrl + '/music/song/url', {
+            method: 'POST', timeout: 15,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body)
+          }).then(function (res) {
+            if (res.ok) { var data = JSON.parse(self.resText(res)); resolve(data.data && data.data.play_url ? data.data.play_url : ''); }
+            else resolve('');
+          }).catch(function () { resolve(''); });
+        });
+      };
+      self.songUrl = '获取地址并准备下载...';
+      ensureUrl().then(function (url) {
+        if (!url) { self.songUrl = '无播放地址，无法下载'; return; }
+        self.songUrl = '正在下载...';
+        var dir = '/userdisk/Music/loli';
+        var dest = dir + '/' + self.getSafeName(self.currentSong.title, self.currentSong.singer_text) + '.' + self.getExtFromUrl(url);
+        self.asyncRunShell('mkdir -p "' + dir + '"').then(function () {
+          var dCmd = 'sh -c \'curl -L -k -s --retry 3 --connect-timeout 10 -o "' + dest + '" "' + url + '" || wget -q -t 3 -T 15 -O "' + dest + '" "' + url + '"; if [ -s "' + dest + '" ]; then echo "DL_SUCCESS"; else rm -f "' + dest + '"; echo "DL_FAILED"; fi\'';
+          self.asyncRunShell(dCmd).then(function (r) {
+            var out = r.output || '';
+            self.songUrl = out.indexOf('DL_SUCCESS') > -1 ? ('下载成功: ' + dest) : '下载失败，文件不完整或网络超时';
+          });
+        });
+      });
+    },
+
     // ===== 歌单操作 =====
 
-    /* 我喜欢走收藏接口 */
+    /* 点击歌单：切换到内嵌分栏详情视图 */
     onPlaylistClick: function (pl) {
       if (!this.Fetch) return;
       var self = this;
+
+      // 记录上一个 tab，返回时恢复
+      self.prevTab = (self.tab === 'playlist_detail') ? self.prevTab : self.tab;
+      self.tab = 'playlist_detail';
+      self.isLoading = true;
 
       self.playlistDetail = {
         title: pl.title,
@@ -1032,20 +1100,19 @@ export default {
         song_count: pl.song_cnt || 0
       };
       self.playlistSongs = [];
-      self.showPlaylistModal = true;
 
+      // 我喜欢走收藏接口，num=1000 加载全量
       if (pl.dir_id === 201 && self.credentials && self.credentials.music_key) {
         var body = JSON.parse(JSON.stringify(self.credentials));
         body.page = 1;
-        body.num = 50;
+        body.num = 1000;
 
-        var p = self.Fetch.fetch(self.baseUrl + '/music/user/favorites', {
+        self.Fetch.fetch(self.baseUrl + '/music/user/favorites', {
           method: 'POST', timeout: 20,
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body)
-        });
-
-        p.then(function (res) {
+        }).then(function (res) {
+          self.isLoading = false;
           if (res.ok) {
             var data = JSON.parse(self.resText(res));
             if (data.code === 1 && data.data) {
@@ -1053,19 +1120,18 @@ export default {
               self.playlistDetail.song_count = data.data.total || self.playlistSongs.length;
             }
           }
-        }).catch(function () {});
+        }).catch(function () { self.isLoading = false; });
         return;
       }
 
       var pid = pl.playlist_id || pl.tid;
-      if (!pid) return;
+      if (!pid) { self.isLoading = false; return; }
 
-      var p2 = self.Fetch.fetch(
-        self.baseUrl + '/music/playlist/' + pid + '?num=50',
+      self.Fetch.fetch(
+        self.baseUrl + '/music/playlist/' + pid + '?num=1000',
         { method: 'GET', timeout: 15 }
-      );
-
-      p2.then(function (res) {
+      ).then(function (res) {
+        self.isLoading = false;
         if (res.ok) {
           var data = JSON.parse(self.resText(res));
           if (data.code === 1 && data.data) {
@@ -1078,14 +1144,18 @@ export default {
             self.playlistSongs = data.data.songs || [];
           }
         }
-      }).catch(function () {});
+      }).catch(function () { self.isLoading = false; });
+    },
+
+    closePlaylistDetail: function () {
+      this.tab = this.prevTab;
+      this.playlistSongs = [];
     },
 
     playAllPlaylist: function () {
       if (this.playlistSongs.length === 0) return;
       this.playQueue = this.playlistSongs.slice();
       this.playQueueIdx = 0;
-      this.showPlaylistModal = false;
       this.currentSong = this.playQueue[0];
       this.songUrl = '';
       this.lyricText = '';
@@ -1170,6 +1240,26 @@ export default {
         });
         if (list.length > 300) list = list.slice(0, 300);
         this.Dbase.write(key, list);
+      } catch (e) {}
+    },
+
+    clearListenHistory: function () {
+      if (!this.Dbase) return;
+      try {
+        this.Dbase.write('qqmusic_listen_history', []);
+        this.songs = [];
+        this.tipText = '历史已清空';
+      } catch (e) {}
+    },
+
+    deleteHistoryItem: function (song_mid) {
+      if (!this.Dbase) return;
+      try {
+        var list = this.Dbase.read('qqmusic_listen_history');
+        if (!Array.isArray(list)) return;
+        list = list.filter(function(item) { return item.song_mid !== song_mid; });
+        this.Dbase.write('qqmusic_listen_history', list);
+        this.songs = this.songs.filter(function(s) { return s.song_mid !== song_mid; });
       } catch (e) {}
     },
 
@@ -1336,6 +1426,19 @@ export default {
   padding: 6px 8px;
   margin-bottom: 3px;
 }
+.rb-hist-del { background-color: #2c1010; }
+.rl-hist-del { color: #ff3b30; font-size: 11px; }
+.s-del-btn {
+  width: 28px;
+  height: 28px;
+  background-color: #ff3b30;
+  border-radius: 14px;
+  justify-content: center;
+  align-items: center;
+  margin-left: 4px;
+}
+.s-del-btn:active { background-color: #cc1100; }
+.s-del-txt { color: #ffffff; font-size: 11px; font-weight: bold; }
 .s-idx-wrap {
   width: 32px;
   align-items: center;
@@ -1598,4 +1701,18 @@ export default {
   lines: 3;
   text-overflow: ellipsis;
 }
+
+/* ===== 歌单详情分栏 ===== */
+.detail-split { flex: 1; flex-direction: row; height: 258px; }
+.ds-left { flex: 1; padding: 6px; }
+.ds-right { width: 200px; background-color: #121214; padding: 14px 12px; align-items: center; border-left-width: 1px; border-left-color: #2c2c2e; }
+.ds-cover { width: 90px; height: 90px; border-radius: 10px; background-color: #2c2c2e; margin-bottom: 10px; }
+.ds-title { color: #ffffff; font-size: 13px; font-weight: 600; text-align: center; lines: 2; text-overflow: ellipsis; margin-bottom: 5px; }
+.ds-meta { color: #8e8e93; font-size: 11px; text-align: center; margin-bottom: 2px; }
+.ds-sp { flex: 1; }
+.ds-btn { width: 100%; height: 32px; border-radius: 8px; justify-content: center; align-items: center; margin-top: 7px; }
+.ds-btn-w { background-color: #ffffff; }
+.ds-btn-g { background-color: #2c2c2e; }
+.ds-btn-t-dark { color: #000000; font-size: 12px; font-weight: 500; }
+.ds-btn-t { color: #ffffff; font-size: 12px; font-weight: 500; }
 </style>

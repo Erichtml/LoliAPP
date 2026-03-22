@@ -273,6 +273,59 @@
         </div>
       
       </div>
+
+        <!-- 功能键区域：F1-F12 + 特殊键 -->
+        <div class="keys-area" v-if="currentLayout === 'fn'">
+          <!-- F1-F4 -->
+          <div class="flex-row">
+            <div class="key-wrapper w-25" v-for="(fn, fi) in ['F1','F2','F3','F4']" :key="'fa'+fi">
+              <div class="key fn-key" @click="sendFnKey(fi+1)"><text class="fn-key-text">{{ fn }}</text></div>
+            </div>
+          </div>
+          <!-- F5-F8 -->
+          <div class="flex-row">
+            <div class="key-wrapper w-25" v-for="(fn, fi) in ['F5','F6','F7','F8']" :key="'fb'+fi">
+              <div class="key fn-key" @click="sendFnKey(fi+5)"><text class="fn-key-text">{{ fn }}</text></div>
+            </div>
+          </div>
+          <!-- F9-F12 -->
+          <div class="flex-row">
+            <div class="key-wrapper w-25" v-for="(fn, fi) in ['F9','F10','F11','F12']" :key="'fc'+fi">
+              <div class="key fn-key" @click="sendFnKey(fi+9)"><text class="fn-key-text">{{ fn }}</text></div>
+            </div>
+          </div>
+          <!-- 特殊键：方向键 + 导航键 -->
+          <div class="flex-row">
+            <div class="key-wrapper w-25"><div class="key special-fn" @click="sendSpecialKey('up')"><text class="fn-key-text">[上]</text></div></div>
+            <div class="key-wrapper w-25"><div class="key special-fn" @click="sendSpecialKey('down')"><text class="fn-key-text">[下]</text></div></div>
+            <div class="key-wrapper w-25"><div class="key special-fn" @click="sendSpecialKey('left')"><text class="fn-key-text">[左]</text></div></div>
+            <div class="key-wrapper w-25"><div class="key special-fn" @click="sendSpecialKey('right')"><text class="fn-key-text">[右]</text></div></div>
+          </div>
+          <!-- 第三行：Home/End/PgUp/PgDn/Ins/Del -->
+          <div class="flex-row">
+            <div class="key-wrapper w-20"><div class="key special-fn" @click="sendSpecialKey('home')"><text class="fn-key-text">Home</text></div></div>
+            <div class="key-wrapper w-20"><div class="key special-fn" @click="sendSpecialKey('end')"><text class="fn-key-text">End</text></div></div>
+            <div class="key-wrapper w-20"><div class="key special-fn" @click="sendSpecialKey('pgup')"><text class="fn-key-text">PgUp</text></div></div>
+            <div class="key-wrapper w-20"><div class="key special-fn" @click="sendSpecialKey('pgdn')"><text class="fn-key-text">PgDn</text></div></div>
+            <div class="key-wrapper w-20"><div class="key special-fn" @click="sendSpecialKey('ins')"><text class="fn-key-text">Ins</text></div></div>
+          </div>
+          <!-- 第四行：Ctrl组合 + Alt + ESC + Tab + 其他 -->
+          <div class="flex-row">
+            <div class="key-wrapper w-20"><div class="key special-fn" @click="sendCombo('ctrl','a')"><text class="fn-key-text2">C-a</text></div></div>
+            <div class="key-wrapper w-20"><div class="key special-fn" @click="sendCombo('ctrl','c')"><text class="fn-key-text2">C-c</text></div></div>
+            <div class="key-wrapper w-20"><div class="key special-fn" @click="sendCombo('ctrl','v')"><text class="fn-key-text2">C-v</text></div></div>
+            <div class="key-wrapper w-20"><div class="key special-fn" @click="sendCombo('ctrl','z')"><text class="fn-key-text2">C-z</text></div></div>
+            <div class="key-wrapper w-20"><div class="key special-fn" @click="sendCombo('ctrl','x')"><text class="fn-key-text2">C-x</text></div></div>
+          </div>
+          <!-- 第五行：更多 Ctrl 键 + Alt -->
+          <div class="flex-row">
+            <div class="key-wrapper w-20"><div class="key special-fn" @click="sendCombo('ctrl','d')"><text class="fn-key-text2">C-d</text></div></div>
+            <div class="key-wrapper w-20"><div class="key special-fn" @click="sendCombo('ctrl','l')"><text class="fn-key-text2">C-l</text></div></div>
+            <div class="key-wrapper w-20"><div class="key special-fn" @click="sendCombo('ctrl','w')"><text class="fn-key-text2">C-w</text></div></div>
+            <div class="key-wrapper w-20"><div class="key special-fn" @click="sendCombo('ctrl','u')"><text class="fn-key-text2">C-u</text></div></div>
+            <div class="key-wrapper w-20"><div class="key special-fn" @click="sendCombo('ctrl','k')"><text class="fn-key-text2">C-k</text></div></div>
+          </div>
+        </div>
     </div>
   </div>
 </template>
@@ -320,7 +373,8 @@ export default {
         { id: 'sym', name: '符' },
         { id: 'voice', name: '音' },
         { id: 'edit', name: '编' },
-        { id: 'clip', name: '贴' }
+        { id: 'clip', name: '贴' },
+        { id: 'fn', name: 'Fn' }
       ],
 
       isShifted: false,
@@ -623,6 +677,47 @@ export default {
 
     formatVoiceTime(ms) {
       var s = Math.floor((ms || 0) / 1000); var m = Math.floor(s / 60); s = s % 60; return (m < 10 ? '0' + m : m) + ':' + (s < 10 ? '0' + s : s);
+    },
+
+
+    // ── 功能键发送 ──────────────────────────────────────────
+    sendFnKey: function(n) {
+      var codes = {
+        1: 'OP', 2: 'OQ', 3: 'OR', 4: 'OS',
+        5: '[15~', 6: '[17~', 7: '[18~', 8: '[19~',
+        9: '[20~', 10: '[21~', 11: '[23~', 12: '[24~'
+      };
+      var code = codes[n];
+      if (code) this.insertSpecialEscape(code);
+    },
+
+    sendSpecialKey: function(key) {
+      var codes = {
+        'up': '[A', 'down': '[B', 'right': '[C', 'left': '[D',
+        'home': '[H', 'end': '[F', 'pgup': '[5~', 'pgdn': '[6~',
+        'ins': '[2~'
+      };
+      var code = codes[key];
+      if (code) this.insertSpecialEscape(code);
+    },
+
+    sendCombo: function(mod, key) {
+      var code = '';
+      if (mod === 'ctrl') {
+        var n = key.charCodeAt(0) - 96;
+        if (n >= 1 && n <= 26) code = String.fromCharCode(n);
+      } else if (mod === 'alt') {
+        code = '' + key;
+      }
+      if (code) this.insertSpecialEscape(code);
+    },
+
+    insertSpecialEscape: function(code) {
+      // 将转义码插入到文本中传给调用页面（terminal.vue 会直接写到PTY）
+      var before = this.content.substring(0, this.cursorIdx);
+      var after  = this.content.substring(this.cursorIdx);
+      this.content   = before + code + after;
+      this.cursorIdx = before.length + code.length;
     },
 
     voiceCleanup() {
@@ -1130,4 +1225,24 @@ export default {
   color: #ff6666;
   font-size: 18px;
 }
+/* 功能键区域 */
+.fn-key {
+  background-color: #1a2a3a;
+  border-radius: 4px;
+  margin: 1px;
+  justify-content: center;
+  align-items: center;
+}
+.fn-key:active { background-color: #2a4a6a; }
+.special-fn {
+  background-color: #2a1a3a;
+  border-radius: 4px;
+  margin: 1px;
+  justify-content: center;
+  align-items: center;
+}
+.special-fn:active { background-color: #4a2a6a; }
+.fn-key-text { color: #88ccff; font-size: 12px; font-weight: bold; }
+.fn-key-text2 { color: #ffcc88; font-size: 11px; font-weight: bold; }
+
 </style>

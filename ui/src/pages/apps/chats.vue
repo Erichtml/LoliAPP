@@ -508,6 +508,16 @@ export default {
       return chat && String(chat.id) === String(this.currentChatId);
     },
 
+    clearAllHistory: function () {
+      if (!this.Dbase) return;
+      try {
+        this.Dbase.write('ai_chat_history', []);
+        this.chats = [];
+        this.currentChat = null;
+        this.messages = [];
+      } catch (e) {}
+    },
+
     deleteChat: function(chat) {
       if (!chat) return;
       var sid = String(chat.id);
@@ -1543,4 +1553,6 @@ export default {
   font-size: 11px;
   font-weight: 500;
 }
+.clear-all-btn { padding: 2px 6px; background-color: #2c1010; border-radius: 4px; justify-content: center; align-items: center; }
+.clear-all-txt { color: #ff3b30; font-size: 11px; }
 </style>

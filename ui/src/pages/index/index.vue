@@ -78,6 +78,8 @@ export default {
         $falcon.navTo('tools_keyboard', { from: 'index' });;
       } else if (val.toString() === '1980') {
         $falcon.navTo('apps_bilis', { from: 'index' });;
+      } else if (val.toString() === '1234') {
+        $falcon.navTo('apps_fanqie', { from: 'index' });;
       } else if (val.toString() === '1981') {
         $falcon.navTo('apps_qqbot', { from: 'index' });;
       } else if (val.toString() === '1982') {

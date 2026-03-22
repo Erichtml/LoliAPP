@@ -35,8 +35,8 @@
         </div>
       </div>
 
-      <!-- 右侧：应用网格 -->
-      <div class="apps-section">
+      <!-- 右侧：应用网格（横向可滑动） -->
+      <scroller class="apps-section" scroll-direction="horizontal" show-scrollbar="false">
         <!-- 第一列 -->
         <div class="app-column">
           <div class="app-item" @click="openApp('qq')">
@@ -81,15 +81,18 @@
             <text class="app-label">系统设置</text>
           </div>
         </div>
-        <!-- 第五列 -->
+        <!-- 第五列：文件管理 + 番茄小说（settings右边，files下面） -->
         <div class="app-column">
           <div class="app-item" @click="openApp('files')">
             <image class="app-icon" :src="require('./src/res/desktop/files.png')" style="width: 32px; height: 48px;" />
             <text class="app-label">文件管理</text>
           </div>
-          <div class="app-item empty-item"></div>
+          <div class="app-item" @click="openApp('fanqie')">
+            <image class="app-icon" :src="require('./src/res/desktop/fanqie.png')" />
+            <text class="app-label">番茄小说</text>
+          </div>
         </div>
-      </div>
+      </scroller>
     </div>
 
     <!-- 播放列表遮罩层 (点击此处关闭抽屉) -->
@@ -253,7 +256,7 @@ export default {
     openApp(type) {
       const routes = {
         'files': 'tools_files', 'qq': 'apps_qqbot', 'claude': 'apps_chats',
-        'music': 'apps_music', 'bilibili': 'apps_bilis', 'camera': 'tools_camera',
+        'music': 'apps_music', 'bilibili': 'apps_bilis', 'fanqie': 'apps_fanqie', 'camera': 'tools_camera',
         'gallery': 'tools_gallery', 'update': 'tools_update', 'settings': 'tools_settings'
       };
       if (routes[type]) {
@@ -601,8 +604,8 @@ export default {
 .btn-text { color: #e2e8f0; font-size: 15px; font-weight: bold; }
 
 /* --- 右侧 APP 区域 --- */
-.apps-section { flex: 1; flex-direction: row; justify-content: space-between; }
-.app-column { flex: 1; flex-direction: column; justify-content: space-between; }
+.apps-section { flex: 1; flex-direction: row; }
+.app-column { width: 100px; flex-direction: column; justify-content: space-between; margin-right: 4px; }
 .app-item {
   height: 100px;
   flex-direction: column; 
@@ -614,7 +617,6 @@ export default {
 .empty-item { opacity: 0; }
 .app-icon {
   width: 36px; height: 54px; margin-bottom: 8px; border-radius: 8px;
-  box-shadow: 0 4px 10px #000000;
 }
 .app-label {
   color: #f8fafc; font-size: 13px; font-weight: normal;
@@ -647,7 +649,6 @@ export default {
   transition-property: right;
   transition-duration: 0.3s;
   transition-timing-function: ease-in-out;
-  box-shadow: -5px 0 15px #000000;
 }
 
 /* 展开状态 */

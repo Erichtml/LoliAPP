@@ -77,7 +77,13 @@ include_directories(
     ${CMAKE_SOURCE_DIR}/lib/nlohmann/include
 )
 
+# 项目本地库，只在项目目录找，不碰工具链系统库
+find_library(CURL_LIBRARY curl PATHS ${CMAKE_SOURCE_DIR}/lib NO_DEFAULT_PATH REQUIRED)
+find_library(SQLITE_LIBRARY sqlite3 PATHS ${CMAKE_SOURCE_DIR}/lib NO_DEFAULT_PATH REQUIRED)
 link_directories(${IOT_UI_SDK_PATH}/lib)
+
+message("CURL_LIBRARY: ${CURL_LIBRARY}")
+message("SQLITE_LIBRARY: ${SQLITE_LIBRARY}")
 
 set(CMAKE_CXX_STANDARD 17)
 add_compile_options(-Wall -Werror=return-type -Wno-psabi)
@@ -110,6 +116,8 @@ target_include_directories(${LIB_NAME} PRIVATE)
 # 链接所有库
 target_link_libraries(${LIB_NAME} PRIVATE
     ${MID_LIB_NAME}
+    ${CURL_LIBRARY}
+    ${SQLITE_LIBRARY}
     pthread
     dl
     -Wl,-unresolved-symbols=ignore-all

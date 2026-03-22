@@ -41,12 +41,9 @@
       <div v-if="!devMode">
         <div class="btn" @click="toggleAdb">
           <text class="btn-title">ADB: {{ adbState ? 'ON' : 'OFF' }}</text>
-          <text class="btn-sub">{{ adbState ? '点击关闭' : '点击开启' }}</text>
+          <text class="btn-sub">{{ adbState ? '撤销授权' : '授权ADB' }}</text>
         </div>
-        <div class="btn" @click="fixNetwork">
-          <text class="btn-title">修复网卡</text>
-          <text class="btn-sub">insmod bes2600</text>
-        </div>
+
         <div class="btn" @click="boostAudioQuality">
           <text class="btn-title">提升蓝牙音质</text>
           <text class="btn-sub">SBC Quality 0 -> 2</text>
@@ -102,6 +99,12 @@
               <text class="device-txt">自动检测</text>
             </div>
           </div>
+        </div>
+
+        <!-- 终端入口 -->
+        <div class="btn" @click="openTerminal">
+          <text class="btn-title">打开终端</text>
+          <text class="btn-sub">PTY shell (支持 vim/bash)</text>
         </div>
 
         <!-- 退出开发者模式 -->
@@ -279,6 +282,10 @@ export default {
       }
     },
 
+    openTerminal() {
+      try { $falcon.navTo('tools_terminal', {}); } catch(e) {}
+    },
+
     exitDevMode() {
       this.devMode = false;
       this.log('已退出开发者模式', '#888');
@@ -376,28 +383,22 @@ export default {
     },
 
     checkAdb() {
-      var out = this.run("pgrep adbd");
+      var out = this.run("ls /tmp/.adb_auth_verified 2>/dev/null");
       this.adbState = !!(out && out.trim().length > 0);
     },
 
     toggleAdb() {
       if (this.adbState) {
-        this.log('停止 ADB...', '#fa0');
-        this.run("pkill -9 adbd");
+        this.log('撤销 ADB 授权...', '#fa0');
+        this.run("rm -f /tmp/.adb_auth_verified 2>/dev/null");
         this.adbState = false;
-        setTimeout(() => this.checkAdb(), 1000);
+        this.log('ADB 授权已撤销', '#888');
       } else {
-        this.log('启动 ADB...', '#fa0');
-        this.run("adbd &");
+        this.log('授权 ADB...', '#fa0');
+        this.run("touch /tmp/.adb_auth_verified");
         this.adbState = true;
-        setTimeout(() => this.checkAdb(), 1000);
+        this.log('ADB 授权成功', '#00e676');
       }
-    },
-
-    fixNetwork() {
-      this.log('加载网卡驱动...', '#fff');
-      this.run("insmod /system/lib/modules/bes2600.ko 2>/dev/null");
-      this.log('指令已发送', '#00e676');
     },
 
     refreshAll() {

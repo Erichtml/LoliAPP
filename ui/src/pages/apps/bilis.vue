@@ -13,6 +13,9 @@
       <div class="rb" :style="tbs('history')" @click="goHistory">
         <text class="rl" :style="tfs('history')">历</text>
       </div>
+      <div v-if="tab === 'history'" class="rb rb-danger" @click="clearHistory">
+        <text class="rl rl-danger">清</text>
+      </div>
       <div class="rail-sp"></div>
       <div class="rb" :style="loginBtnStyle" @click="onLoginBtnClick">
         <text class="rl" :style="loginTxtStyle">{{ loginChar }}</text>
@@ -27,17 +30,20 @@
         </div>
         <div v-for="(row, ri) in videoRows" :key="ri" class="vrow">
           <div
-            :key="ci" v-for="(v, ci) in row"
+            v-for="(v, ci) in row"
             :key="ci"
             class="vc"
             @click="onCardClick(v)"
-            @tap="onCardClick(v)"
           >
             <image class="vi" :src="v.cover" mode="aspectFill"></image>
             <div class="vb">
               <text class="vt">{{ v.title }}</text>
               <text class="va">{{ v.author || '' }}</text>
               <text class="vs">{{ formatPlay(v) }}</text>
+            </div>
+            <!-- 历史模式：显示单项删除按钮 -->
+            <div v-if="tab === 'history'" class="vc-del-btn" @click.stop="deleteHistoryItem(v.bvid)">
+              <text class="vc-del-txt">X</text>
             </div>
           </div>
           <div v-if="row.length <= 3" class="vc vph"></div>
@@ -47,15 +53,15 @@
       </scroller>
     </div>
 
-    <div v-if="showModal" class="ov" @click="eatEvent" @tap="eatEvent">
+    <div v-if="showModal" class="ov" @click="eatEvent">
       <div class="pn">
         <text class="p-title">{{ currentVideo.title }}</text>
         <text class="p-meta">{{ currentVideo.author }} · {{ currentVideo.bvid }} · {{ formatNum(currentVideo.play) }}</text>
         <div class="p-btns">
-          <div class="pb pb-w" @click="getVideoUrl" @tap="getVideoUrl">
+          <div class="pb pb-w" @click="getVideoUrl">
             <text class="pb-t pb-dark">播放</text>
           </div>
-          <div class="pb pb-g" @click="closeVideoModal" @tap="closeVideoModal">
+          <div class="pb pb-g" @click="closeVideoModal">
             <text class="pb-t">关闭</text>
           </div>
         </div>
@@ -65,7 +71,7 @@
       </div>
     </div>
 
-    <div v-if="showLoginModal" class="ov" @click="eatEvent" @tap="eatEvent">
+    <div v-if="showLoginModal" class="ov" @click="eatEvent">
       <div class="pn pn-sm">
         <div v-if="!isLoggedIn">
           <text class="p-title">Bilibili</text>
@@ -83,10 +89,10 @@
             <text class="dbg-t">{{ debugInfo }}</text>
           </div>
           <div class="p-btns">
-            <div class="pb pb-w" @click="generateQrCode" @tap="generateQrCode">
+            <div class="pb pb-w" @click="generateQrCode">
               <text class="pb-t pb-dark">{{ qrBase64 ? '刷新' : '生成' }}</text>
             </div>
-            <div class="pb pb-g" @click="closeLogin" @tap="closeLogin">
+            <div class="pb pb-g" @click="closeLogin">
               <text class="pb-t">关闭</text>
             </div>
           </div>
@@ -98,13 +104,13 @@
             <text class="dbg-t">{{ debugInfo }}</text>
           </div>
           <div class="p-btns">
-            <div class="pb pb-g" @click="testUserInfo" @tap="testUserInfo">
+            <div class="pb pb-g" @click="testUserInfo">
               <text class="pb-t">验证</text>
             </div>
-            <div class="pb pb-g" @click="doLogout" @tap="doLogout">
+            <div class="pb pb-g" @click="doLogout">
               <text class="pb-t">退出</text>
             </div>
-            <div class="pb pb-g" @click="closeLogin" @tap="closeLogin">
+            <div class="pb pb-g" @click="closeLogin">
               <text class="pb-t">关闭</text>
             </div>
           </div>
@@ -400,6 +406,26 @@ export default {
       }).catch(function () {});
     },
 
+    clearHistory: function () {
+      if (!this.Dbase) return;
+      try {
+        this.Dbase.write('bili_watch_history', []);
+        this.videos = [];
+        this.tipText = '历史已清空';
+      } catch (e) {}
+    },
+
+    deleteHistoryItem: function (bvid) {
+      if (!this.Dbase) return;
+      try {
+        var list = this.Dbase.read('bili_watch_history');
+        if (!Array.isArray(list)) return;
+        list = list.filter(function(item) { return item.bvid !== bvid; });
+        this.Dbase.write('bili_watch_history', list);
+        this.videos = this.videos.filter(function(v) { return v.bvid !== bvid; });
+      } catch (e) {}
+    },
+
     loadHistory: function () {
       if (!this.Dbase) {
         this.tipText = '无历史记录';
@@ -576,31 +602,26 @@ export default {
     getVideoUrl: function () {
       if (!this.Fetch || !this.currentVideo.bvid) return;
       var self = this;
-      // 通过 POST 携带凭据，代理服务器用凭据获取真实播放链接
-      var body = { bvid: self.currentVideo.bvid };
-      if (self.credentials) {
-        body.sessdata   = self.credentials.sessdata   || '';
-        body.bili_jct   = self.credentials.bili_jct   || '';
-        body.dedeuserid = self.credentials.dedeuserid || '';
-      }
+      // 使用 GET 接口，后端返回可直接播放的合并流 URL
+      // ffmpeg 会从合并流中同时解出视频帧（→ fb0）和音频（→ FIFO → aplay）
+      self.videoUrl = '获取中...';
       var p = self.Fetch.fetch(
-        self.baseUrl + '/bili/video/url',
-        {
-          method: 'POST', timeout: 20,
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body)
-        }
+        self.baseUrl + '/bili/video/url/' + self.currentVideo.bvid,
+        { method: 'GET', timeout: 20 }
       );
       p.then(function (res) {
         if (res.ok) {
           var data = JSON.parse(self.resText(res));
           if (data.code === 1 && data.data && data.data.play_url) {
-            self.videoUrl = data.data.play_url;
-            self.saveWatchHistory(self.currentVideo, data.data.play_url);
-            $falcon.navTo('tools_video', { path: data.data.play_url });
+            var vurl = data.data.play_url;
+            self.videoUrl = vurl;
+            self.saveWatchHistory(self.currentVideo, vurl);
+            $falcon.navTo('tools_video', { path: vurl });
           } else {
-            self.videoUrl = '无播放地址';
+            self.videoUrl = data.error || '无播放地址';
           }
+        } else {
+          self.videoUrl = 'HTTP ' + res.status;
         }
       }).catch(function (err) {
         self.videoUrl = err.message || String(err);
@@ -681,6 +702,23 @@ export default {
   font-size: 14px;
 }
 
+/* 历史删除相关 */
+.vc-del-btn {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 20px;
+  height: 20px;
+  background-color: #ff3b30;
+  border-radius: 10px;
+  justify-content: center;
+  align-items: center;
+  z-index: 5;
+}
+.vc-del-txt { color: #fff; font-size: 10px; font-weight: bold; }
+.rb-danger { background-color: #2c1010; }
+.rl-danger { color: #ff3b30; font-size: 11px; }
+
 /* ===== 视频行（4列布局）===== */
 .vrow {
   flex-direction: row;
@@ -694,6 +732,7 @@ export default {
   margin-right: 8px;
   padding: 0;
   overflow: hidden;
+  position: relative;
 }
 
 .vph {

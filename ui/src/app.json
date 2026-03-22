@@ -4,7 +4,7 @@
     "desktop": "pages/index/desktop.vue",
     "tools_files": "pages/tools/files.vue",
     "tools_video": "pages/tools/video.vue",
-    "tools_camera": "pages/tools/camera.vue",   
+    "tools_camera": "pages/tools/camera.vue",
     "tools_update": "pages/tools/update.vue",
     "tools_browser": "pages/tools/browser.vue",
     "tools_keyboard": "pages/tools/keyboard.vue",
@@ -18,11 +18,15 @@
     "apps_qqbot": "pages/apps/qqbot.vue",
     "apps_xvids": "pages/apps/xvids.vue",
     "apps_comic": "pages/apps/comic.vue",
-    "apps_iwara": "pages/apps/iwara.vue"
+    "apps_iwara": "pages/apps/iwara.vue",
+    "tools_terminal": "pages/tools/terminal.vue",
+    "apps_fanqie": "pages/apps/fanqie.vue"
   },
   "options": {
-      "style": {
-          "lessPaths": ["styles"]
-      }
+    "style": {
+      "lessPaths": [
+        "styles"
+      ]
+    }
   }
 }

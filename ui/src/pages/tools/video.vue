@@ -1,53 +1,61 @@
 <template>
   <div class="page">
 
-    <!-- fb0 视频层（底层，590×260 子区域） -->
+    <!-- fb0 视频层（底层） -->
     <hole class="video-hole" />
 
-    <!-- 右侧控制面板（始终可见） -->
-    <div class="side-panel">
+    <!-- 夜间模式遮罩 -->
+    <div class="dark-overlay" v-if="isDarkMode"></div>
 
-      <!-- 静音/出声按钮（默认静音） -->
+    <!-- 加载遮罩 -->
+    <div class="loading-mask" v-if="loading">
+      <div class="loading-box">
+        <text class="loading-text">加载中...</text>
+      </div>
+    </div>
+
+    <!-- 触摸区（点击显隐控制栏） -->
+    <div class="tap-area" @click="onScreenTap"></div>
+
+    <!-- 右侧控制面板 -->
+    <div class="side-panel" v-if="showControls">
       <div class="side-btn" @click="toggleMute">
         <text class="side-icon">{{ muted ? '[静]' : '[声]' }}</text>
       </div>
-
-      <!-- 播放/暂停 -->
       <div class="side-btn" @click="togglePlay">
         <text class="side-icon">{{ isPlaying ? '[暂]' : '[播]' }}</text>
       </div>
-
-      <!-- 横竖屏切换 -->
       <div class="side-btn" @click="toggleRotation">
         <text class="side-icon">{{ isLandscape ? '[横]' : '[竖]' }}</text>
       </div>
-
-      <!-- 缩放模式切换 -->
-      <div class="side-btn" @click="toggleScaleMode">
-        <text class="side-icon">{{ scaleModeLabel }}</text>
-      </div>
-
-      <!-- 倍速按钮（循环切换） -->
       <div class="side-btn" @click="cycleSpeed">
         <text class="side-icon">{{ speedLabel }}</text>
       </div>
-
-      <!-- 返回 -->
+      <div class="side-btn" @click="toggleNightMode">
+        <text class="side-icon" :style="isDarkMode ? { color: '#FF6699' } : {}">{{ isDarkMode ? '[亮]' : '[暗]' }}</text>
+      </div>
       <div class="side-btn" @click="goBack">
         <text class="side-icon">[返]</text>
       </div>
-
     </div>
 
-    <!-- 底部进度条区域 -->
-    <div class="bottom-bar">
-      <text class="time-text">{{ fmt(currentTime) }}</text>
+    <!-- 底部进度条 + 跳进按钮 -->
+    <div class="bottom-bar" v-if="showControls">
+      <div class="jump-btn" @click="jump(-60)">
+        <text class="jump-txt">-1m</text>
+      </div>
+      <div class="jump-btn" @click="jump(-10)">
+        <text class="jump-txt">-10s</text>
+      </div>
+
+      <text class="time-text">{{ fmt(currentDisplayTime) }}</text>
+
       <seekbar
         v-if="hasKnownDuration"
         class="seekbar"
         :min="0"
         :max="totalDuration"
-        :value="seekDisplay"
+        :value="currentDisplayTime"
         active-color="#FF6699"
         background-color="#333333"
         :track-size="5"
@@ -59,13 +67,14 @@
       <div v-if="!hasKnownDuration" class="seekbar-unknown">
         <text class="stream-text">-- 流媒体 --</text>
       </div>
-      <text class="time-text">{{ hasKnownDuration ? fmt(totalDuration) : '--:--' }}</text>
-    </div>
 
-    <!-- 加载遮罩 -->
-    <div class="loading-mask" v-if="loading">
-      <div class="loading-box">
-        <text class="loading-text">加载中...</text>
+      <text class="time-text">{{ hasKnownDuration ? fmt(totalDuration) : '--:--' }}</text>
+
+      <div class="jump-btn" @click="jump(10)">
+        <text class="jump-txt">+10s</text>
+      </div>
+      <div class="jump-btn" @click="jump(60)">
+        <text class="jump-txt">+1m</text>
       </div>
     </div>
 
@@ -73,20 +82,6 @@
 </template>
 
 <script>
-/**
- * video.vue — S6 版本
- *
- * 布局：
- *   页面整体跟随宿主尺寸铺满
- *   右侧控制面板固定 50px
- *   底部进度条固定 40px
- *   剩余区域全部交给 fb0 视频层
- *
- * 右侧控制面板（50px）含：静音、播放/暂停、横竖屏、等比/拉伸、倍速、返回
- * 全屏模式：视频扩展到 640×220，控制面板叠加透明层
- */
-
-// 倍速列表
 var SPEEDS = [0.5, 1.0, 1.25, 1.5, 2.0];
 var SPEED_LABELS = ['0.5x', '1x', '1.25x', '1.5x', '2x'];
 
@@ -97,36 +92,30 @@ export default {
       player: null,
       isPlaying: false,
       muted: true,
-      isLandscape: true,  // true=横屏模式(默认), false=竖屏模式
-      keepAspect: true,   // true=等比缩放, false=拉伸铺满
-      speedIdx: 1,       // 默认 1x
+      isLandscape: true,
+      speedIdx: 1,
       currentTime: 0,
       totalDuration: 0,
       loading: true,
       isDragging: false,
       isSeeking: false,
       dragTime: 0,
+      showControls: true,
+      isDarkMode: false,
       videoPath: '',
       videoTitle: '',
       updateTimer: null,
+
       seekResetTimer: null
     };
   },
 
   computed: {
-    speedLabel() {
-      return SPEED_LABELS[this.speedIdx];
+    speedLabel() { return SPEED_LABELS[this.speedIdx]; },
+    currentDisplayTime() {
+      return (this.isDragging || this.isSeeking) ? this.dragTime : this.currentTime;
     },
-    scaleModeLabel() {
-      return this.keepAspect ? '等比' : '拉伸';
-    },
-    seekDisplay() {
-      var t = (this.isDragging || this.isSeeking) ? this.dragTime : this.currentTime;
-      return Math.min(t, this.totalDuration);
-    },
-    hasKnownDuration() {
-      return this.totalDuration > 5000;
-    }
+    hasKnownDuration() { return this.totalDuration > 5000; }
   },
 
   mounted() {
@@ -136,9 +125,7 @@ export default {
     setTimeout(function() { self.initPlayer(); }, 400);
   },
 
-  beforeDestroy() {
-    this.cleanup();
-  },
+  beforeDestroy() { this.cleanup(); },
 
   methods: {
     onShow() {},
@@ -157,6 +144,8 @@ export default {
       try {
         if (this.$page && this.$page.options && this.$page.options.title)
           return this.$page.options.title;
+        if (this.$page && this.$page.loadOptions && this.$page.loadOptions.title)
+          return this.$page.loadOptions.title;
       } catch (e) {}
       return '';
     },
@@ -177,26 +166,24 @@ export default {
         return;
       }
 
-      // 默认静音状态
       try { this.player.setMuted(1); } catch (e) {}
-
-      // 不再传固定坐标，交给 native 按实际 fb0 逻辑尺寸自适应铺满
       this.totalDuration = 0;
-      this.currentTime = 0;
-      // 初始化旋转模式（默认横屏）
+      this.currentTime   = 0;
       try { this.player.setRotate(this.isLandscape ? 1 : 0); } catch (e) {}
-      try { this.player.setScaleMode(this.keepAspect ? 1 : 0); } catch (e) {}
+      // 合并流不需要 setAudioTrack，清除残留
+      try { this.player.setAudioTrack(''); } catch (e) {}
+
+      var lw = this.isLandscape ? 590 : 260;
       var ok = false;
-      try { ok = this.player.play(this.videoPath); } catch (e) {
+      try { ok = this.player.play(this.videoPath, 0, 0, lw, 220); } catch (e) {
         console.log('[video] play 异常: ' + String(e));
       }
 
       if (ok) {
         this.isPlaying = true;
         this.startUpdateTimer();
-        console.log('[video] 播放启动成功');
       } else {
-        console.log('[video] 播放启动失败，检查视频路径');
+        console.log('[video] 播放启动失败');
       }
       this.loading = false;
     },
@@ -217,15 +204,17 @@ export default {
       }, 500);
     },
 
-    // ── 静音按钮 ─────────────────────────────────────────────
-    toggleMute() {
-      this.muted = !this.muted;
-      if (this.player) {
-        try { this.player.setMuted(this.muted ? 1 : 0); } catch (e) {}
-      }
+    onScreenTap() {
+      this.showControls = !this.showControls;
     },
 
-    // ── 播放/暂停 ────────────────────────────────────────────
+    toggleNightMode() { this.isDarkMode = !this.isDarkMode; },
+
+    toggleMute() {
+      this.muted = !this.muted;
+      if (this.player) { try { this.player.setMuted(this.muted ? 1 : 0); } catch (e) {} }
+    },
+
     togglePlay() {
       if (!this.player) return;
       try {
@@ -233,67 +222,37 @@ export default {
         else { this.player.resume(); }
         this.isPlaying = !this.isPlaying;
       } catch (e) {}
+
     },
 
-    // ── 横竖屏切换 ────────────────────────────────────────────
-    // 横屏：视频本身是横向内容 → C++ 应用 transpose=2(270°)
-    // 竖屏：视频本身是纵向内容 → C++ 不旋转
-    // 区域尺寸由 native 根据实际 fb0 大小自动推导
     toggleRotation() {
       this.isLandscape = !this.isLandscape;
       if (!this.player) return;
-      var self = this;
-      // 先通知 C++ 层旋转模式（setRotate 内部会自动重启）
       try {
-        self.player.setRotate(self.isLandscape ? 1 : 0);
-        self.isPlaying = true;
-        self.startUpdateTimer();
-      } catch (e) {
-        console.log('[video] setRotate 异常: ' + String(e));
-      }
-    },
-
-    // ── 等比 / 拉伸切换 ───────────────────────────────────────
-    toggleScaleMode() {
-      this.keepAspect = !this.keepAspect;
-      if (!this.player) return;
-      try {
-        this.player.setScaleMode(this.keepAspect ? 1 : 0);
+        this.player.setRotate(this.isLandscape ? 1 : 0);
         this.isPlaying = true;
         this.startUpdateTimer();
-      } catch (e) {
-        console.log('[video] setScaleMode 异常: ' + String(e));
-      }
+      } catch (e) { console.log('[video] setRotate 异常: ' + String(e)); }
     },
 
-    // ── 倍速循环 ─────────────────────────────────────────────
-    // 直接调 C++ 层 setSpeed(rate)，内部通过 ffmpeg setpts 实现无缝倍速
     cycleSpeed() {
       this.speedIdx = (this.speedIdx + 1) % SPEEDS.length;
-      var speed = SPEEDS[this.speedIdx];
       if (!this.player) return;
       try {
-        this.player.setSpeed(speed);
-        if (!this.isPlaying) {
-          this.isPlaying = true;
-          this.startUpdateTimer();
-        }
-      } catch (e) {
-        console.log('[video] setSpeed 异常: ' + String(e));
-      }
+        this.player.setSpeed(SPEEDS[this.speedIdx]);
+        if (!this.isPlaying) { this.isPlaying = true; this.startUpdateTimer(); }
+      } catch (e) { console.log('[video] setSpeed 异常: ' + String(e)); }
     },
 
-    // ── 快进快退（从全屏模式也可用） ─────────────────────────
     jump(offsetSec) {
       if (!this.player) return;
       var t = this.currentTime + offsetSec * 1000;
       if (t < 0) t = 0;
-      if (t > this.totalDuration) t = this.totalDuration;
-      this.dragTime = t;
+      if (this.totalDuration > 0 && t > this.totalDuration) t = this.totalDuration;
       this.onSeekChange({ value: t });
+
     },
 
-    // ── 进度条事件 ───────────────────────────────────────────
     getVal(e) {
       if (typeof e === 'number') return e;
       if (e && typeof e.value === 'number') return e.value;
@@ -307,6 +266,7 @@ export default {
       this.isDragging = true;
       this.isSeeking  = true;
       this.dragTime   = v;
+
     },
 
     onSeekChange(e) {
@@ -326,9 +286,9 @@ export default {
       var self = this;
       if (this.seekResetTimer) clearTimeout(this.seekResetTimer);
       this.seekResetTimer = setTimeout(function() { self.isSeeking = false; }, 1200);
+
     },
 
-    // ── 返回 ─────────────────────────────────────────────────
     goBack() {
       this.cleanup();
       try {
@@ -346,11 +306,12 @@ export default {
       var s = Math.floor((ms || 0) / 1000);
       var m = Math.floor(s / 60);
       s = s % 60;
-      return (m<10?'0'+m:''+m)+':'+(s<10?'0'+s:''+s);
+      return (m < 10 ? '0' + m : '' + m) + ':' + (s < 10 ? '0' + s : '' + s);
     },
 
     cleanup() {
       if (this.updateTimer)    clearInterval(this.updateTimer);
+
       if (this.seekResetTimer) clearTimeout(this.seekResetTimer);
       if (this.player) { try { this.player.stop(); } catch (e) {} }
     }
@@ -359,137 +320,102 @@ export default {
 </script>
 
 <style scoped>
-/* ─── 整页容器 ─────────────────────────────────────────────── */
 .page {
   position: absolute;
   top: 0;
   left: 0;
-  right: 0;
-  bottom: 0;
-  width: 100%;
-  height: 100%;
+  width: 640px;
+  height: 260px;
   background-color: #000000;
-  overflow: hidden;
 }
-
-/* ─── fb0 视频层（除控制栏/底栏外全部铺满） ─────────────────── */
 .video-hole {
   position: absolute;
   top: 0;
   left: 0;
-  right: 50px;
-  bottom: 40px;
+  width: 590px;
+  height: 220px;
   z-index: 1;
 }
-
-/* ─── 右侧控制面板 ────────────────────────────────────────── */
+.dark-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 590px;
+  height: 220px;
+  background-color: rgba(0, 0, 0, 0.45);
+  z-index: 5;
+}
+.tap-area {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 540px;
+  height: 180px;
+  z-index: 6;
+}
 .side-panel {
   position: absolute;
   top: 0;
   right: 0;
-  bottom: 40px;
   width: 50px;
+  height: 220px;
   background-color: #111111;
   flex-direction: column;
-  justify-content: space-between;
+  justify-content: space-around;
   align-items: center;
-  padding-top: 4px;
-  padding-bottom: 4px;
   z-index: 20;
 }
-
 .side-btn {
   width: 46px;
-  height: 32px;
+  height: 30px;
   justify-content: center;
   align-items: center;
-  border-radius: 6px;
+  border-radius: 5px;
   background-color: #222222;
 }
-
-.side-btn:active {
-  background-color: #444444;
-}
-
-.side-icon {
-  color: #ffffff;
-  font-size: 10px;
-  text-align: center;
-}
-
-/* ─── 底部进度条 ─────────────────────────────────────────── */
+.side-btn:active { background-color: #444444; }
+.side-icon { color: #ffffff; font-size: 10px; text-align: center; }
 .bottom-bar {
   position: absolute;
   bottom: 0;
   left: 0;
-  right: 0;
+  width: 640px;
   height: 40px;
   background-color: #111111;
   flex-direction: row;
   align-items: center;
-  padding-left: 8px;
-  padding-right: 8px;
+  padding-left: 2px;
+  padding-right: 2px;
   z-index: 20;
 }
-
-.time-text {
-  color: #cccccc;
-  font-size: 11px;
-  width: 38px;
-  text-align: center;
-}
-
-.seekbar {
-  flex: 1;
-  height: 36px;
-  margin-left: 4px;
-  margin-right: 4px;
-}
-
-.seekbar-unknown {
-  flex: 1;
-  height: 36px;
-  margin-left: 4px;
-  margin-right: 4px;
+.jump-btn {
+  width: 34px;
+  height: 34px;
   justify-content: center;
   align-items: center;
   background-color: #222222;
   border-radius: 4px;
+  margin-left: 2px;
+  margin-right: 2px;
 }
-
-.stream-text {
-  color: #666666;
-  font-size: 11px;
+.jump-btn:active { background-color: #444444; }
+.jump-txt { color: #cccccc; font-size: 10px; text-align: center; }
+.time-text { color: #cccccc; font-size: 11px; width: 34px; text-align: center; }
+.seekbar { flex: 1; height: 36px; margin-left: 2px; margin-right: 2px; }
+.seekbar-unknown {
+  flex: 1; height: 36px; margin-left: 4px; margin-right: 4px;
+  justify-content: center; align-items: center;
+  background-color: #222222; border-radius: 4px;
 }
-
-/* ─── 加载提示 ────────────────────────────────────────────── */
+.stream-text { color: #666666; font-size: 11px; }
 .loading-mask {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  width: 100%;
-  height: 100%;
-  justify-content: center;
-  align-items: center;
-  z-index: 100;
+  position: absolute; top: 0; left: 0; width: 640px; height: 260px;
+  justify-content: center; align-items: center; z-index: 100;
 }
-
 .loading-box {
-  width: 120px;
-  height: 50px;
-  background-color: #000000;
-  border-radius: 8px;
-  border-width: 1px;
-  border-style: solid;
-  border-color: #333333;
-  justify-content: center;
-  align-items: center;
+  width: 120px; height: 50px; background-color: #000000;
+  border-radius: 8px; border-width: 1px; border-style: solid;
+  border-color: #333333; justify-content: center; align-items: center;
 }
-
-.loading-text {
-  color: #ffffff;
-  font-size: 14px;
-}
+.loading-text { color: #ffffff; font-size: 14px; }
 </style>

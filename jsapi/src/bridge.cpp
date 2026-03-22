@@ -10,6 +10,7 @@
 #include "Spell/Spell.h"
 #include "Datas/Datas.h"
 #include "Photo/Photo.h"
+#include "Fanqie/Fanqie.h"
 
 static std::vector<std::string> exportList = { 
     "Shell", 
@@ -18,7 +19,8 @@ static std::vector<std::string> exportList = {
     "Fetch",
     "Spell",
     "Dbase",
-    "Photo"
+    "Photo",
+    "Fanqie"
 };
 
 static int module_init(JSContext *ctx, JSModuleDef *m) {
@@ -42,6 +44,8 @@ static int module_init(JSContext *ctx, JSModuleDef *m) {
     loli_log("[bridge] Dbase 模块注册完成");
     env->setModuleExport("Photo", Photo::CreateClass(env.get()));
     loli_log("[bridge] Photo 模块注册完成（S6 占位实现）");
+    env->setModuleExport("Fanqie", FanqieBridge::CreateClass(env.get()));
+    loli_log("[bridge] Fanqie 模块注册完成");
 
     env->setModuleExportDone(JS_UNDEFINED, exportList);
     return 0;
