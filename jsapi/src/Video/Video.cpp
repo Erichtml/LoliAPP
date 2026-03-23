@@ -258,8 +258,8 @@ void VideoBridge::recalcVideoRectLocked() {
     if (autoLayout_ || lw <= 0 || lh <= 0) {
         lx = 0;
         ly = 0;
-        lw = std::max(1, logicW_);
-        lh = std::max(1, logicH_);
+        lw = std::max(1, logicW_ - VIDEO_SIDE_PANEL_W);
+        lh = std::max(1, logicH_ - VIDEO_BOTTOM_BAR_H);
     }
     vctx_.lx = lx;
     vctx_.ly = ly;

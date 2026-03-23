@@ -348,16 +348,16 @@ export default {
   position: absolute;
   top: 0;
   left: 0;
-  right: 0;
-  bottom: 0;
+  right: 50px;
+  bottom: 40px;
   z-index: 1;
 }
 .dark-overlay {
   position: absolute;
   top: 0;
   left: 0;
-  right: 0;
-  bottom: 0;
+  right: 50px;
+  bottom: 40px;
   background-color: rgba(0, 0, 0, 0.45);
   z-index: 5;
 }
