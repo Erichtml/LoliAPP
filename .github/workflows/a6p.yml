@@ -7,8 +7,7 @@ on:
 
 env:
   TOOLCHAIN_URL: https://github.com/penosext/Cloudpan/releases/download/toolchains/armv7-eabihf--uclibc--bleeding-edge-2018.11-1.tar.bz2
-  VERSIONINFO_URL: https://github.com/penosext/Cloudpan/releases/download/PenA6Pro/A6PversionInfo.tar.gz
-  DEVICE: a6
+  LOLIAPP_DEVICE: a6
 
 jobs:
   build:
@@ -29,7 +28,7 @@ jobs:
           
           TC_ROOT="$HOME/toolchain"
           TC_DIR="$TC_ROOT/armv7-eabihf--uclibc--bleeding-edge-2018.11-1"
-          TC_ARCHIVE="/tmp/armv7-eabihf--uclibc--bleeding-edge-2018.11-1.xz"
+          TC_ARCHIVE="/tmp/armv7-eabihf--uclibc--bleeding-edge-2018.11-1.tar.bz2"
           TARGET=arm-buildroot-linux-uclibcgnueabihf
 
           mkdir -p "$TC_ROOT"
@@ -59,11 +58,6 @@ jobs:
           
       - name: Build
         run: |
-          # 执行构建（A6 通过 CROSS_TOOLCHAIN_PREFIX 显式指向自己的工具链）
-          rm -rf jsapi/inclide
-          rm -rf jsapi/lib
-          wget -q ${{ env.VERSIONINFO_URL }}
-          tar -xf A6PversionInfo.tar.gz -C ./jsapi
           ./tools/build.sh
 
       - name: Collect AMR files

@@ -24,6 +24,23 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 cd "$REPO_ROOT"
 
 : "${LOLIAPP_UI_BUILD_CMD:=npm run build:prod}"
+: "${LOLIAPP_DEVICE:=${DEVICE:-s6}}"
+
+resolve_jsapi_deps() {
+  local device="${LOLIAPP_DEVICE:-s6}"
+  local deps_dir="${LOLIAPP_JSAPI_DEPS_DIR:-$REPO_ROOT/jsapi/deps/$device}"
+
+  if [ ! -d "$deps_dir/include" ] || [ ! -d "$deps_dir/lib" ]; then
+    echo "JSAPI deps not found for device '$device': $deps_dir" >&2
+    echo "Expected directories: $deps_dir/include and $deps_dir/lib" >&2
+    exit 1
+  fi
+
+  export LOLIAPP_DEVICE="$device"
+  export LOLIAPP_JSAPI_DEPS_DIR="$deps_dir"
+  export LOLIAPP_JSAPI_LIBDIR="$deps_dir/lib"
+  export LOLIAPP_JSAPI_BUILD_DIR="$REPO_ROOT/jsapi/build/$device"
+}
 
 resolve_toolchain_prefix() {
   if [ -n "${CROSS_TOOLCHAIN_PREFIX:-}" ]; then
@@ -64,10 +81,10 @@ patch_ui_toolchain() {
 }
 
 build_native() {
-  cmake -S "$REPO_ROOT/jsapi" -B "$REPO_ROOT/jsapi/build" -DCMAKE_BUILD_TYPE=Release
-  make -C "$REPO_ROOT/jsapi/build" -j"$(nproc)"
+  cmake -S "$REPO_ROOT/jsapi" -B "$LOLIAPP_JSAPI_BUILD_DIR" -DCMAKE_BUILD_TYPE=Release
+  make -C "$LOLIAPP_JSAPI_BUILD_DIR" -j"$(nproc)"
   mkdir -p "$REPO_ROOT/ui/libs"
-  cp "$REPO_ROOT/jsapi/build/libjsapi_bridge.so" "$REPO_ROOT"/jsapi/lib/*.so "$REPO_ROOT/ui/libs/"
+  cp "$LOLIAPP_JSAPI_BUILD_DIR/libjsapi_bridge.so" "$LOLIAPP_JSAPI_LIBDIR"/*.so "$REPO_ROOT/ui/libs/"
 }
 
 build_ui() {
@@ -85,6 +102,7 @@ create_distribution() {
   cp "$REPO_ROOT"/ui/800*.amr "$REPO_ROOT"/dist/miniapp-"$output_name".amr
 }
 
+resolve_jsapi_deps
 resolve_toolchain_prefix
 build_native
 build_ui

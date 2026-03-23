@@ -7,6 +7,7 @@
 #endif
 
 #include <algorithm>
+#include <cstdlib>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -19,13 +20,21 @@ std::string DirName(const std::string& path) {
     return path.substr(0, pos);
 }
 
+void AppendUnique(std::vector<std::string>* dirs, const std::string& dir) {
+    if (dir.empty()) return;
+    if (std::find(dirs->begin(), dirs->end(), dir) == dirs->end()) {
+        dirs->push_back(dir);
+    }
+}
+
 std::vector<std::string> BuildCurlCandidates() {
     std::vector<std::string> candidates;
     const char* envDir = getenv("LOLIAPP_JSAPI_LIBDIR");
+    const char* device = getenv("LOLIAPP_DEVICE");
     std::vector<std::string> baseDirs;
 
     if (envDir && envDir[0]) {
-        baseDirs.emplace_back(envDir);
+        AppendUnique(&baseDirs, envDir);
     }
 
 #ifndef _WIN32
@@ -33,15 +42,26 @@ std::vector<std::string> BuildCurlCandidates() {
     if (dladdr(reinterpret_cast<void*>(&CurlRuntime::Instance), &info) != 0 && info.dli_fname) {
         std::string moduleDir = DirName(info.dli_fname);
         if (!moduleDir.empty()) {
-            baseDirs.push_back(moduleDir);
-            baseDirs.push_back(moduleDir + "/../lib");
+            AppendUnique(&baseDirs, moduleDir);
+            AppendUnique(&baseDirs, moduleDir + "/../lib");
+            if (device && device[0]) {
+                AppendUnique(&baseDirs, moduleDir + "/../../deps/" + std::string(device) + "/lib");
+            }
+            AppendUnique(&baseDirs, moduleDir + "/../../deps/s6/lib");
+            AppendUnique(&baseDirs, moduleDir + "/../../deps/a6/lib");
         }
     }
 
     char cwd[PATH_MAX] = {0};
     if (getcwd(cwd, sizeof(cwd)) != nullptr) {
-        baseDirs.emplace_back(std::string(cwd) + "/jsapi/lib");
-        baseDirs.emplace_back(std::string(cwd) + "/ui/libs");
+        std::string cwdRoot(cwd);
+        if (device && device[0]) {
+            AppendUnique(&baseDirs, cwdRoot + "/jsapi/deps/" + std::string(device) + "/lib");
+        }
+        AppendUnique(&baseDirs, cwdRoot + "/jsapi/deps/s6/lib");
+        AppendUnique(&baseDirs, cwdRoot + "/jsapi/deps/a6/lib");
+        AppendUnique(&baseDirs, cwdRoot + "/jsapi/lib");
+        AppendUnique(&baseDirs, cwdRoot + "/ui/libs");
     }
 #endif
 

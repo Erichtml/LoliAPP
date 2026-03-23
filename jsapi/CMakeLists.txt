@@ -13,6 +13,18 @@ endif()
 set(CMAKE_C_COMPILER "$ENV{CROSS_TOOLCHAIN_PREFIX}gcc")
 set(CMAKE_CXX_COMPILER "$ENV{CROSS_TOOLCHAIN_PREFIX}g++")
 
+if(DEFINED ENV{LOLIAPP_JSAPI_DEPS_DIR} AND NOT "$ENV{LOLIAPP_JSAPI_DEPS_DIR}" STREQUAL "")
+    set(JSAPI_DEPS_DIR "$ENV{LOLIAPP_JSAPI_DEPS_DIR}")
+else()
+    set(JSAPI_DEPS_DIR "${CMAKE_SOURCE_DIR}/deps/s6")
+endif()
+if(NOT EXISTS "${JSAPI_DEPS_DIR}/include")
+    message(FATAL_ERROR "JSAPI dependency include directory not found: ${JSAPI_DEPS_DIR}/include")
+endif()
+if(NOT EXISTS "${JSAPI_DEPS_DIR}/lib")
+    message(FATAL_ERROR "JSAPI dependency lib directory not found: ${JSAPI_DEPS_DIR}/lib")
+endif()
+
 # 2. 【核心！让编译器自己输出原生SYSROOT，100%匹配内置路径，彻底解决#include_next问题】
 execute_process(
     COMMAND ${CMAKE_C_COMPILER} -print-sysroot
@@ -37,13 +49,14 @@ set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
 # 额外库搜索路径（匹配你的工具链目录结构）
 get_filename_component(TOOLCHAIN_BIN_DIR "${CMAKE_C_COMPILER}" DIRECTORY)
 get_filename_component(TOOLCHAIN_ROOT_DIR "${TOOLCHAIN_BIN_DIR}" DIRECTORY)
-set(TARGET_TRIPLE "arm-none-linux-gnueabihf")
+get_filename_component(C_COMPILER_NAME "${CMAKE_C_COMPILER}" NAME)
+string(REGEX REPLACE "-gcc$" "" TARGET_TRIPLE "${C_COMPILER_NAME}")
 set(TOOLCHAIN_TARGET_DIR "${TOOLCHAIN_ROOT_DIR}/${TARGET_TRIPLE}")
 set(CMAKE_FIND_ROOT_PATH
     "${TOOLCHAIN_TARGET_DIR}/libc"
     "${TOOLCHAIN_TARGET_DIR}/sysroot"
     "${TOOLCHAIN_TARGET_DIR}"
-    "${CMAKE_SOURCE_DIR}/lib"
+    "${JSAPI_DEPS_DIR}"
 )
 
 # 5. 【修复红色高亮：用系统shell的echo -e，兼容所有cmake版本，无命令报错】
@@ -55,7 +68,8 @@ execute_process(COMMAND echo -e "\\033[31m2. C编译器路径: ${CMAKE_C_COMPILE
 execute_process(COMMAND echo -e "\\033[31m3. C++编译器路径: ${CMAKE_CXX_COMPILER}\\033[0m")
 execute_process(COMMAND echo -e "\\033[31m4. 编译器原生SYSROOT: ${GCC_NATIVE_SYSROOT}\\033[0m")
 execute_process(COMMAND echo -e "\\033[31m5. 工具链目标目录: ${TOOLCHAIN_TARGET_DIR}\\033[0m")
-execute_process(COMMAND echo -e "\\033[31m6. 系统库搜索根路径: ${CMAKE_FIND_ROOT_PATH}\\033[0m")
+execute_process(COMMAND echo -e "\\033[31m6. JSAPI 依赖目录: ${JSAPI_DEPS_DIR}\\033[0m")
+execute_process(COMMAND echo -e "\\033[31m7. 系统库搜索根路径: ${CMAKE_FIND_ROOT_PATH}\\033[0m")
 execute_process(COMMAND echo -e "\\033[31m==================================================\\033[0m")
 
 # ==============================================
@@ -74,6 +88,7 @@ set(IOT_UI_SDK_PATH "${CMAKE_SOURCE_DIR}/iot-miniapp-sdk")
 include_directories(
     ${CMAKE_SOURCE_DIR}/src/
     ${CMAKE_SOURCE_DIR}/include
+    ${JSAPI_DEPS_DIR}/include
     ${CMAKE_SOURCE_DIR}/lib/nlohmann/include
 )
 
@@ -103,9 +118,6 @@ set_target_properties(${MID_LIB_NAME} PROPERTIES POSITION_INDEPENDENT_CODE ON)
 # ==============================================
 file(GLOB_RECURSE SOURCES src/*.cpp)
 add_library(${LIB_NAME} SHARED ${SOURCES})
-
-# 包含所有依赖库头文件
-target_include_directories(${LIB_NAME} PRIVATE)
 
 # 链接所有库
 target_link_libraries(${LIB_NAME} PRIVATE
