@@ -283,11 +283,13 @@
 </template>
 
 <script>
+import { DEFAULT_API_BASE, loadApiBase } from '../../utils/api-config.js';
+
 export default {
   data: function () {
     return {
-      bridge: null, Fetch: null, Dbase: null,
-      baseUrl: 'https://api.loliyc.com',
+      bridge: null, Fetch: null, Dbase: null, shell: null,
+      shellReady: false, baseUrl: DEFAULT_API_BASE,
 
       songs: [],
       playlists: [],
@@ -400,6 +402,14 @@ export default {
   },
 
   methods: {
+    onShow: function () {
+      this.applyApiBaseConfig();
+    },
+
+    applyApiBaseConfig: function () {
+      this.baseUrl = loadApiBase(this.Dbase);
+    },
+
     tbs: function (t) {
       var active = (this.tab === 'playlist_detail') ? this.prevTab : this.tab;
       return { backgroundColor: active === t ? '#ffffff' : '#2c2c2e' };
@@ -467,6 +477,11 @@ export default {
             }
           }
           this.Dbase = M.Datas || M.Dbase || null;
+          if (M.Shell) {
+            this.shell = M.Shell;
+            this.shellReady = true;
+          }
+          this.applyApiBaseConfig();
         }
       } catch (e) {}
     },
