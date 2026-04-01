@@ -92,6 +92,13 @@
             <text class="app-label">番茄小说</text>
           </div>
         </div>
+        <!-- 第六列：退出/释放 -->
+        <div class="app-column">
+          <div class="app-item" @click="forceExit">
+            <image class="app-icon" :src="require('./src/res/desktop/refresh.png')" />
+            <text class="app-label">释放内存</text>
+          </div>
+        </div>
       </scroller>
     </div>
 
@@ -261,6 +268,25 @@ export default {
       };
       if (routes[type]) {
         $falcon.navTo(routes[type], { from: 'desktop' });
+      }
+    },
+
+    forceExit() {
+      this.stopPlayback();
+      try {
+        let m = null;
+        if (typeof bridge !== 'undefined') m = bridge;
+        else m = require('bridge');
+        
+        if (m) {
+          if (m.Video && typeof m.Video.release === 'function') m.Video.release();
+          if (m.Fetch && typeof m.Fetch.release === 'function') m.Fetch.release();
+        }
+      } catch(e) {
+        console.error(e);
+      }
+      if (typeof $falcon !== 'undefined' && typeof $falcon.exitApp === 'function') {
+        $falcon.exitApp();
       }
     },
 

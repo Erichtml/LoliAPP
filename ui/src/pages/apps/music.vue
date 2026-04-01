@@ -913,96 +913,157 @@ export default {
     closeSongModal: function () { this.showSongModal = false; this.lyricText = ''; },
     selectQuality: function (q) { this.selectedQuality = q; },
 
+    // 触发实际播放（本地文件路径或远程 URL 均可）
+    _doPlay: function (playUrl, isLocal) {
+      var self = this;
+      self.songUrl = isLocal ? ('本地: ' + playUrl) : playUrl;
+
+      self.nowPlaying = {
+        song_mid: self.currentSong.song_mid,
+        title: self.currentSong.title,
+        singer_text: self.currentSong.singer_text,
+        cover: self.currentSong.cover,
+        duration: self.currentSong.duration,
+        quality: 'SQ',
+        play_url: playUrl
+      };
+
+      self.saveListenHistory(self.currentSong, playUrl);
+
+      try {
+        if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.trigger === 'function') {
+          var name = (self.currentSong.title || '') + (self.currentSong.singer_text ? (' - ' + self.currentSong.singer_text) : '');
+          $falcon.trigger('apps_music', {
+            action: 'play',
+            song: {
+              id: self.currentSong.song_mid || playUrl,
+              name: name || self.currentSong.title || '音乐',
+              url: playUrl,
+              cover: self.currentSong.cover || ''
+            }
+          });
+        }
+        if (self.Dbase) {
+          try {
+            var pending = {
+              id: self.currentSong.song_mid || playUrl,
+              name: (self.currentSong.title || '') + (self.currentSong.singer_text ? (' - ' + self.currentSong.singer_text) : ''),
+              url: playUrl,
+              cover: self.currentSong.cover || '',
+              ts: Date.now()
+            };
+            self.Dbase.write('apps_music_pending', pending);
+          } catch (e) {}
+        }
+        try {
+          var vid = self.bridge && self.bridge.Video;
+          if (vid && typeof vid.playAudio === 'function') {
+            try { vid.stopAudio(); } catch (e2) {}
+            vid.playAudio(playUrl);
+          }
+        } catch (e) {}
+        if (self.$page && typeof self.$page.finish === 'function') {
+          self.$page.finish();
+        }
+      } catch (e) {}
+    },
+
     playSong: function () {
       if (!this.Fetch || !this.currentSong.song_mid) return;
       var self = this;
-      self.songUrl = '获取中...';
+      self.songUrl = '获取 SQ 地址...';
 
+      // 始终以 SQ 音质获取播放地址
       var body = {
         song_mid: self.currentSong.song_mid,
-        quality: self.selectedQuality
+        quality: 'SQ'
       };
       if (self.credentials && self.credentials.music_key) {
         body.music_key = self.credentials.music_key;
-        body.music_id = self.credentials.music_id;
+        body.music_id  = self.credentials.music_id;
         body.qq_number = self.credentials.qq_number;
-        body.openid = self.credentials.openid;
+        body.openid    = self.credentials.openid;
       }
 
-      var p = self.Fetch.fetch(self.baseUrl + '/music/song/url', {
+      self.Fetch.fetch(self.baseUrl + '/music/song/url', {
         method: 'POST', timeout: 15,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body)
-      });
+      }).then(function (res) {
+        if (!res.ok) { self.songUrl = 'HTTP ' + res.status; return; }
+        var data;
+        try { data = JSON.parse(self.resText(res)); } catch (e) { self.songUrl = '响应解析失败'; return; }
 
-      p.then(function (res) {
-        if (res.ok) {
-          var data = JSON.parse(self.resText(res));
-          if (data.code === 1 && data.data && data.data.play_url) {
-            var url = data.data.play_url;
-            self.songUrl = url;
+        if (!data || data.code !== 1 || !data.data || !data.data.play_url) {
+          self.songUrl = (data && data.data && !data.data.has_url)
+            ? '需要VIP或该音质不可用'
+            : (data && data.error ? data.error : '无播放地址');
+          return;
+        }
 
-            self.nowPlaying = {
-              song_mid: self.currentSong.song_mid,
-              title: self.currentSong.title,
-              singer_text: self.currentSong.singer_text,
-              cover: self.currentSong.cover,
-              duration: self.currentSong.duration,
-              quality: self.selectedQuality,
-              play_url: url
-            };
+        var remoteUrl = data.data.play_url;
 
-            self.saveListenHistory(self.currentSong, url);
+        // 若无 downloadToFile，直接用远程 URL 播放
+        if (!self.Fetch || typeof self.Fetch.downloadToFile !== 'function') {
+          self._doPlay(remoteUrl, false);
+          return;
+        }
 
+        // ------- 先缓存到 /tmp/loli/music-tmp/ 再播放 -------
+        var tmpDir  = '/tmp/loli/music-tmp';
+        var tmpFile = tmpDir + '/' + self.currentSong.song_mid + '.' + self.getExtFromUrl(remoteUrl);
+
+        var startCache = function () {
+          self.songUrl = '缓存中(0%)...';
+          var handle = self.Fetch.downloadToFile(remoteUrl, tmpFile, { timeout: 120 });
+          var timer = setInterval(function () {
             try {
-              if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.trigger === 'function') {
-                var name = (self.currentSong.title || '') + (self.currentSong.singer_text ? (' - ' + self.currentSong.singer_text) : '');
-                $falcon.trigger('apps_music', {
-                  action: 'play',
-                  song: {
-                    id: self.currentSong.song_mid || url,
-                    name: name || self.currentSong.title || '音乐',
-                    url: url,
-                    cover: self.currentSong.cover || ''
+              var events = handle.poll();
+              for (var i = 0; i < events.length; i++) {
+                var evt = events[i];
+                if (evt.type === 'progress') {
+                  if (evt.total > 0) {
+                    var pct = Math.floor(evt.downloaded / evt.total * 100);
+                    self.songUrl = '缓存中(' + pct + '%)...';
+                  } else {
+                    var kb = Math.floor(evt.downloaded / 1024);
+                    self.songUrl = '缓存中(' + kb + 'KB)...';
                   }
-                });
-              }
-              if (self.Dbase) {
-                try {
-                  var pending = {
-                    id: self.currentSong.song_mid || url,
-                    name: (self.currentSong.title || '') + (self.currentSong.singer_text ? (' - ' + self.currentSong.singer_text) : ''),
-                    url: url,
-                    cover: self.currentSong.cover || '',
-                    ts: Date.now()
-                  };
-                  self.Dbase.write('apps_music_pending', pending);
-                } catch (e) {}
-              }
-              // 也直接通过 bridge.Video 播放（desktop 未运行时的后备）
-              try {
-                var vid = self.bridge && self.bridge.Video;
-                if (vid && typeof vid.playAudio === 'function') {
-                  try { vid.stopAudio(); } catch (e2) {}
-                  vid.playAudio(url);
+                } else if (evt.type === 'done') {
+                  clearInterval(timer);
+                  handle.destroy();
+                  self._doPlay(tmpFile, true);
+                } else if (evt.type === 'error') {
+                  clearInterval(timer);
+                  handle.destroy();
+                  // 缓存失败，退回远程 URL 直接播放
+                  self.songUrl = '缓存失败，直接播放: ' + (evt.error || '');
+                  self._doPlay(remoteUrl, false);
                 }
-              } catch (e) {}
-              if (self.$page && typeof self.$page.finish === 'function') {
-                self.$page.finish();
               }
-            } catch (e) {}
-          } else {
-            self.songUrl = data.data && !data.data.has_url
-              ? '需要VIP或该音质不可用'
-              : (data.error || '无播放地址');
-          }
+              if (handle.isFinished()) {
+                clearInterval(timer);
+                handle.destroy();
+              }
+            } catch (e) {
+              clearInterval(timer);
+              self.songUrl = '缓存异常，直接播放';
+              self._doPlay(remoteUrl, false);
+            }
+          }, 500);
+        };
+
+        // 确保目录存在
+        if (self.shellReady) {
+          self.asyncRunShell('mkdir -p "' + tmpDir + '"').then(startCache);
         } else {
-          self.songUrl = 'HTTP ' + res.status;
+          startCache();
         }
       }).catch(function (err) {
         self.songUrl = err.message || String(err);
       });
     },
+
 
     showLyric: function () {
       if (!this.Fetch || !this.currentSong.song_mid) return;
@@ -1053,7 +1114,7 @@ export default {
     },
     getSafeName: function (title, singer) {
       var base = (title || '') + (singer ? (' - ' + singer) : '');
-      return base.replace(/[\\/:*?"<>|]+/g, '_').replace(/\s+/g, ' ').trim().substring(0, 80) || '未命名';
+      return base.replace(/[\\/:*?"<>|'&$;`]+/g, '_').replace(/\s+/g, ' ').trim().substring(0, 80) || '未命名';
     },
     getExtFromUrl: function (url) {
       try {
@@ -1064,6 +1125,12 @@ export default {
     },
     downloadSong: function () {
       if (!this.currentSong || !this.currentSong.song_mid) return;
+      // 优先使用 Fetch.downloadToFile，退化到 Shell
+      if (this.Fetch && typeof this.Fetch.downloadToFile === 'function') {
+        this.downloadSongNative();
+        return;
+      }
+      if (!this.shellReady) { this.songUrl = '下载不可用（无 Shell/downloadToFile）'; return; }
       var self = this;
       var ensureUrl = function () {
         if (self.songUrl && /^https?:\/\//.test(self.songUrl)) return Promise.resolve(self.songUrl);
@@ -1085,14 +1152,122 @@ export default {
         if (!url) { self.songUrl = '无播放地址，无法下载'; return; }
         self.songUrl = '正在下载...';
         var dir = '/userdisk/Music/loli';
-        var dest = dir + '/' + self.getSafeName(self.currentSong.title, self.currentSong.singer_text) + '.' + self.getExtFromUrl(url);
+        var fileNameBase = self.getSafeName(self.currentSong.title, self.currentSong.singer_text);
+        var dest = dir + '/' + fileNameBase + '.' + self.getExtFromUrl(url);
         self.asyncRunShell('mkdir -p "' + dir + '"').then(function () {
           var dCmd = 'sh -c \'curl -L -k -s --retry 3 --connect-timeout 10 -o "' + dest + '" "' + url + '" || wget -q -t 3 -T 15 -O "' + dest + '" "' + url + '"; if [ -s "' + dest + '" ]; then echo "DL_SUCCESS"; else rm -f "' + dest + '"; echo "DL_FAILED"; fi\'';
           self.asyncRunShell(dCmd).then(function (r) {
             var out = r.output || '';
-            self.songUrl = out.indexOf('DL_SUCCESS') > -1 ? ('下载成功: ' + dest) : '下载失败，文件不完整或网络超时';
+            if (out.indexOf('DL_SUCCESS') > -1) {
+              self.songUrl = '下载成功: ' + dest;
+              self.downloadLyric(dir, fileNameBase);
+            } else {
+              self.songUrl = '下载失败，文件不完整或网络超时';
+            }
           });
         });
+      });
+    },
+
+    // 使用 Fetch.downloadToFile 原生 API 下载，通过 poll() 拉取进度，不阻塞 JS 线程
+    downloadSongNative: function () {
+      var self = this;
+      var body = { song_mid: self.currentSong.song_mid, quality: self.selectedQuality };
+      if (self.credentials) Object.assign(body, self.credentials);
+      self.songUrl = '获取地址中...';
+
+      self.Fetch.fetch(self.baseUrl + '/music/song/url', {
+        method: 'POST', timeout: 15,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      }).then(function (res) {
+        if (!res.ok) { self.songUrl = 'HTTP ' + res.status; return; }
+        var data;
+        try { data = JSON.parse(self.resText(res)); } catch (e) { self.songUrl = '响应解析失败'; return; }
+        if (!data || data.code !== 1 || !data.data || !data.data.play_url) {
+          self.songUrl = data && data.error ? data.error : '无播放地址，无法下载';
+          return;
+        }
+        var url = data.data.play_url;
+        var dir = '/userdisk/Music/loli';
+        var fileNameBase = self.getSafeName(self.currentSong.title, self.currentSong.singer_text);
+        var dest = dir + '/' + fileNameBase + '.' + self.getExtFromUrl(url);
+
+        // 先确保目录存在（如果 Shell 可用则先 mkdir，否则直接开始下载）
+        var startDownload = function () {
+          self.songUrl = '下载中(0%)...';
+          var handle = self.Fetch.downloadToFile(url, dest, { timeout: 300 });
+          var timer = setInterval(function () {
+            try {
+              var events = handle.poll();
+              for (var i = 0; i < events.length; i++) {
+                var evt = events[i];
+                if (evt.type === 'progress') {
+                  if (evt.total > 0) {
+                    var pct = Math.floor(evt.downloaded / evt.total * 100);
+                    self.songUrl = '下载中(' + pct + '%)...';
+                  } else {
+                    var kb = Math.floor(evt.downloaded / 1024);
+                    self.songUrl = '下载中(' + kb + 'KB)...';
+                  }
+                } else if (evt.type === 'done') {
+                  clearInterval(timer);
+                  handle.destroy();
+                  self.songUrl = '下载成功: ' + dest;
+                  self.downloadLyric(dir, fileNameBase);
+                } else if (evt.type === 'error') {
+                  clearInterval(timer);
+                  handle.destroy();
+                  self.songUrl = '下载失败: ' + (evt.error || '未知错误');
+                }
+              }
+              if (handle.isFinished()) {
+                clearInterval(timer);
+                handle.destroy();
+              }
+            } catch (e) {
+              clearInterval(timer);
+              self.songUrl = '下载异常: ' + (e.message || String(e));
+            }
+          }, 500);
+        };
+
+        if (self.shellReady) {
+          self.asyncRunShell('mkdir -p "' + dir + '"').then(startDownload);
+        } else {
+          startDownload();
+        }
+      }).catch(function (err) {
+        self.songUrl = '获取地址失败: ' + (err.message || String(err));
+      });
+    },
+
+    downloadLyric: function (dir, fileNameBase) {
+      if (!this.currentSong || !this.currentSong.song_mid) return;
+      var self = this;
+      var lrcPath = dir + '/' + fileNameBase + '.lrc';
+      self.Fetch.fetch(self.baseUrl + '/music/lyric/' + self.currentSong.song_mid, { method: 'GET', timeout: 10 }).then(function(res) {
+         if (res.ok) {
+           var data = null;
+           try { data = JSON.parse(self.resText(res)); } catch(e){}
+           if (data && data.code === 1 && data.data && data.data.lyric) {
+             var raw = data.data.lyric;
+             var b64Chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+             var utf8 = unescape(encodeURIComponent(raw));
+             var b64 = '';
+             for (var i=0; i<utf8.length; i+=3) {
+               var c1 = utf8.charCodeAt(i);
+               var c2 = i+1<utf8.length ? utf8.charCodeAt(i+1) : NaN;
+               var c3 = i+2<utf8.length ? utf8.charCodeAt(i+2) : NaN;
+               var e1 = c1 >> 2;
+               var e2 = ((c1 & 3) << 4) | (isNaN(c2) ? 0 : (c2 >> 4));
+               var e3 = isNaN(c2) ? 64 : (((c2 & 15) << 2) | (isNaN(c3) ? 0 : (c3 >> 6)));
+               var e4 = isNaN(c3) ? 64 : (c3 & 63);
+               b64 += b64Chars.charAt(e1) + b64Chars.charAt(e2) + (isNaN(c2)?'=':b64Chars.charAt(e3)) + (isNaN(c3)?'=':b64Chars.charAt(e4));
+             }
+             self.asyncRunShell('echo "' + b64 + '" | base64 -d > "' + lrcPath + '"');
+           }
+         }
       });
     },
 

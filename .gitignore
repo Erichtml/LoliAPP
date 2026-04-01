@@ -5,3 +5,4 @@
 /ui/node_modules/
 /ui/*.amr
 /tools/build_s6.sh
+/docs/

@@ -213,6 +213,8 @@
 </template>
 
 <script>
+import { DEFAULT_API_BASE, loadApiBase } from '../../utils/api-config.js';
+
 export default {
   data: function() {
     return {
@@ -221,7 +223,7 @@ export default {
       Dbase: null,
 
       apiKey: 'sk-57e2a88713ee49e44a5ef323f24ec609',
-      apiBase: 'https://api.loliyc.com',
+      apiBase: DEFAULT_API_BASE,
       model: 'deepseek',
 
       messages: [],
@@ -274,6 +276,14 @@ export default {
     setTimeout(function() { self.initBridge(); }, 600);
   },
   methods: {
+    onShow: function() {
+      this.applyApiBaseConfig();
+    },
+
+    applyApiBaseConfig: function() {
+      this.apiBase = loadApiBase(this.Dbase);
+    },
+
     initBridge: function() {
       try {
         var M = null;
@@ -290,6 +300,7 @@ export default {
           }
           if (M.Datas) { this.Dbase = M.Datas; }
           else if (M.Dbase) { this.Dbase = M.Dbase; }
+          this.applyApiBaseConfig();
         }
       } catch (e) {}
       this.loadData();

@@ -1295,6 +1295,15 @@ void VideoBridge::getLogLevel(JQUTIL_NS::JQFunctionInfo& info) {
     info.GetReturnValue().Set(JS_NewInt32(info.GetContext(), loli_get_log_level()));
 }
 
+void VideoBridge::release(JQUTIL_NS::JQFunctionInfo& info) {
+    VLOG_I("JS调用 Video.release() 释放资源");
+    stopVideoInternal();
+    cleanupRecord();
+    stopAudioInternal();
+    info.GetReturnValue().Set(JS_UNDEFINED);
+}
+
+
 // ============================================================
 //  模块注册
 // ============================================================
@@ -1332,5 +1341,6 @@ JSValue VideoBridge::CreateClass(JQUTIL_NS::JQModuleEnv* env) {
     tpl->SetProtoMethod("getAudioOutput",   &VideoBridge::getAudioOutput);
     tpl->SetProtoMethod("setLogLevel",      &VideoBridge::setLogLevel);
     tpl->SetProtoMethod("getLogLevel",      &VideoBridge::getLogLevel);
+    tpl->SetProtoMethod("release",          &VideoBridge::release);
     return tpl->CallConstructor();
 }

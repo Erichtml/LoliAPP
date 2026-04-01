@@ -331,6 +331,8 @@
 </template>
 
 <script>
+import { DEFAULT_API_BASE, loadApiBase } from '../../utils/api-config.js';
+
 // 省略与之前一样的 Script JS 业务代码逻辑
 export default {
   name: 'UltraWideKeyboardReal',
@@ -418,7 +420,7 @@ export default {
       voiceRecordPath: '',
       voiceResult: '',
       voiceError: '',
-      voiceApiBase: 'https://api.loliyc.com',
+      voiceApiBase: DEFAULT_API_BASE,
       player: null,
       _useShellRecord: false
     };
@@ -527,6 +529,14 @@ export default {
   },
 
   methods: {
+    onShow() {
+      this.applyApiBaseConfig();
+    },
+
+    applyApiBaseConfig() {
+      this.voiceApiBase = loadApiBase(this.Dbase);
+    },
+
     init() {
       try {
         var M = null;
@@ -555,6 +565,7 @@ export default {
           } else if (M.Dbase) {
             this.Dbase = M.Dbase;
           }
+          this.applyApiBaseConfig();
         }
       } catch(e) {
         this.content = "Err: " + e.message;

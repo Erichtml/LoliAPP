@@ -172,7 +172,7 @@
                 
                 <!-- 状态 A: 未下载 -->
                 <div v-if="!isDownloaded(item)" class="act-btn btn-dl" @click="downloadFile(item)">
-                  <text class="act-text">{{ item._downloading ? 'WAIT...' : 'DL' }}</text>
+                  <text class="act-text">{{ item._downloading ? (item._dlProgress || 'DL...') : 'DL' }}</text>
                 </div>
 
                 <!-- 状态 B: 已下载 -->
@@ -248,6 +248,33 @@ export default {
       }
     },
 
+    // 诊断日志 - 写入文件并在页面显示
+    _log(msg) {
+      try {
+        const line = '[' + new Date().toISOString() + '] [files] ' + msg;
+        console.log(line);
+        // this.toast("[LOG] " + msg); // 取消注释可在界面弹窗看日志
+        
+        let Bridge = null;
+        try { Bridge = require('bridge'); } catch(e){}
+        if (!Bridge && typeof bridge !== 'undefined') Bridge = bridge;
+
+        if (Bridge) {
+          let shell = null;
+          if (Bridge.Shell) {
+            try { shell = new Bridge.Shell(); } catch(e) { shell = Bridge.Shell; }
+          } else {
+            shell = Bridge;
+          }
+          if (shell && shell.exec) {
+            shell.exec('mkdir -p /userdisk/loli /userdata/applog 2>/dev/null; echo "' + line.replace(/"/g, '\\"') + '" >> /userdisk/loli/applog.log; echo "' + line.replace(/"/g, '\\"') + '" >> /userdata/applog/files_vue.log');
+          }
+        }
+      } catch(e) {
+        console.log("LOG FATAL: " + e);
+      }
+    },
+
     // --- 初始化 ---
     initBridge() {
       try {
@@ -256,6 +283,8 @@ export default {
         if (!Bridge && typeof bridge !== 'undefined') Bridge = bridge;
 
         if (Bridge) {
+          this._log('Bridge loaded, keys=' + Object.keys(Bridge).join(','));
+
           // 1. Files Bridge
           if (Bridge.Files) {
              try { this.filesBridge = new Bridge.Files(); } 
@@ -267,8 +296,15 @@ export default {
           // 2. Fetch Bridge (参考 browser.vue)
           if (Bridge.Fetch) {
             this.Fetch = Bridge.Fetch;
+            // 检查 downloadToFile 是否存在
+            this._log('Fetch bridge loaded');
+            this._log('Fetch.downloadToFile type=' + typeof this.Fetch.downloadToFile);
+            this._log('Fetch.fetch type=' + typeof this.Fetch.fetch);
+            this._log('Fetch.fetchStream type=' + typeof this.Fetch.fetchStream);
             // 心跳检测 (可选)
             if (this.Fetch.__update) setInterval(() => { this.Fetch.__update(); }, 16);
+          } else {
+            this._log('Bridge.Fetch is missing!');
           }
 
           // 3. 初始刷新
@@ -280,8 +316,11 @@ export default {
             // 定时刷新首页
             setInterval(() => { if(this.currentTab === 'home') this.refreshHome(); }, 5000);
           }
+        } else {
+          this._log('Bridge is null!');
         }
       } catch (e) {
+        this._log('initBridge error: ' + (e.message || String(e)));
         this.toast("Init Failed: " + e.message);
       }
     },
@@ -310,7 +349,8 @@ export default {
           // 适配 UI 数据
           this.cloudList = data.items.map(item => ({
              ...item,
-             _downloading: false // 内部状态
+             _downloading: false,
+             _dlProgress: ''
           }));
         } else {
           this.toast(`Cloud Err: ${res.status}`);
@@ -357,54 +397,121 @@ export default {
       this.filesBridge.fsAction({ cmd: 'mkdir', path: '/userdisk/data/Downloads' });
     },
 
-    async downloadFile(item) {
-      if (!this.Fetch || !this.filesBridge) return;
-      if (item._downloading) return;
+    downloadFile(item) {
+      this._log('downloadFile called: name=' + item.name + ' Fetch=' + !!this.Fetch + ' downloadToFile=' + (this.Fetch ? typeof this.Fetch.downloadToFile : 'N/A'));
+      if (!this.Fetch || !this.Fetch.downloadToFile) {
+        this._log('downloadToFile not available, using fallback');
+        // Fallback: 没有 downloadToFile 时用 Shell curl
+        this.downloadFileFallback(item);
+        return;
+      }
+      if (item._downloading) {
+        this._log('Already downloading, skip');
+        return;
+      }
 
       item._downloading = true;
+      item._dlProgress = '';
       this.toast(`Downloading ${item.name}...`);
 
       const dlUrl = `${this.apiBase}/api/download?path=${encodeURIComponent(item.path)}`;
       const localDir = '/userdisk/data/Downloads';
       const localPath = `${localDir}/${item.name}`;
+      this._log('URL=' + dlUrl + ' -> ' + localPath);
 
       try {
-        const res = await this.Fetch.fetch(dlUrl, { method: 'GET', timeout: 30 });
-        if (res.ok) {
-          let content = null;
-          // 尝试获取二进制或文本
-          if (res.arrayBuffer) content = res.arrayBuffer(); // 如果支持
-          else if (res.text) content = res.text();
-          else content = res.body;
+        this._log('Calling Fetch.downloadToFile...');
+        const handle = this.Fetch.downloadToFile(dlUrl, localPath, {
+          method: 'GET', timeout: 0
+        });
+        this._log('downloadToFile returned handle: ' + (typeof handle) + ' poll=' + (handle ? typeof handle.poll : 'N/A'));
 
-          // 写入本地
-          let saved = false;
-          if (this.filesBridge.saveFile) {
-             saved = this.filesBridge.saveFile(localPath, content);
-          } else if (this.filesBridge.writeFile) {
-             saved = this.filesBridge.writeFile(localPath, content);
-          } else {
-             // Fallback: 尝试用 fsAction 写 (虽然通常不推荐写大文件)
-             // 假设有 write 命令接口
-             const r = this.filesBridge.fsAction({ cmd: 'write', path: localPath, data: content });
-             saved = (r && r.code === 0);
+        const self = this;
+        let pollCount = 0;
+        const pollTimer = setInterval(function() {
+          let events = [];
+          try { events = handle.poll(); } catch(e) {
+            self._log('poll() threw: ' + (e.message || String(e)));
           }
 
-          if (saved !== false) { // 宽松判断
-            this.toast("Download OK!");
-            // 注册到已下载列表
-            this.$set(this.downloadRegistry, item.path, localPath);
-          } else {
-            this.toast("Save Failed");
+          if (events.length > 0 && pollCount % 10 === 0) {
+            self._log('poll events=' + events.length + ' first.type=' + (events[0] && events[0].type));
           }
-        } else {
-          this.toast(`DL HTTP ${res.status}`);
-        }
+          pollCount++;
+
+          for (let i = 0; i < events.length; i++) {
+            const ev = events[i];
+            if (ev.type === 'progress') {
+              if (ev.total > 0) {
+                const pct = Math.floor(ev.downloaded / ev.total * 100);
+                item._dlProgress = pct + '%';
+              } else {
+                const mb = (ev.downloaded / 1048576).toFixed(1);
+                item._dlProgress = mb + 'MB';
+              }
+            } else if (ev.type === 'done') {
+              clearInterval(pollTimer);
+              self._log('Download DONE! status=' + ev.status + ' path=' + localPath);
+              item._downloading = false;
+              item._dlProgress = '';
+              self.toast("Download OK!");
+              self.$set(self.downloadRegistry, item.path, localPath);
+              try { handle.destroy(); } catch(e) {}
+            } else if (ev.type === 'error') {
+              clearInterval(pollTimer);
+              self._log('Download ERROR: ' + (ev.error || 'Unknown'));
+              item._downloading = false;
+              item._dlProgress = '';
+              self.toast("DL Err: " + (ev.error || 'Unknown'));
+              try { handle.destroy(); } catch(e) {}
+            }
+          }
+        }, 200);
       } catch (e) {
-        this.toast("DL Err: " + e.message);
-      } finally {
+        this._log('downloadToFile threw: ' + (e.message || String(e)));
+        this.toast("DL Err: " + (e.message || String(e)));
         item._downloading = false;
+        item._dlProgress = '';
       }
+    },
+
+    // Fallback: 无 downloadToFile 时用旧方式
+    downloadFileFallback(item) {
+      if (item._downloading) return;
+      item._downloading = true;
+      this.toast(`Downloading ${item.name} (legacy)...`);
+
+      const dlUrl = `${this.apiBase}/api/download?path=${encodeURIComponent(item.path)}`;
+      const localDir = '/userdisk/data/Downloads';
+      const localPath = `${localDir}/${item.name}`;
+      const self = this;
+
+      let b = null;
+      try { b = require('bridge'); } catch(e){}
+      if (!b && typeof bridge !== 'undefined') b = bridge;
+
+      let shell = null;
+      if (b) {
+        if (b.Shell) {
+          try { shell = new b.Shell(); } catch(e) { shell = b.Shell; }
+        } else {
+          shell = b;
+        }
+      }
+
+      if (shell && shell.exec) {
+        const cmd = 'curl -k -L -s -o "' + localPath + '" "' + dlUrl + '"';
+        try {
+          shell.exec(cmd);
+          self.toast("Download OK!");
+          self.$set(self.downloadRegistry, item.path, localPath);
+        } catch(e) {
+          self.toast("DL Err: " + (e.message || String(e)));
+        }
+      } else {
+        self.toast("No download method available");
+      }
+      item._downloading = false;
     },
 
     // 4. 判断与打开

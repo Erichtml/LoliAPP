@@ -52,6 +52,8 @@
 </template>
 
 <script>
+import { DEFAULT_API_BASE, loadApiBase } from '../../utils/api-config.js';
+
 /**
  * voice.vue — 使用 C++ bridge.Video.startRecord / stopRecord 录音
  * C++ 层已处理设备自动检测（hw:0,1 或 arecord -l 自动找）
@@ -61,6 +63,7 @@ export default {
     return {
       player: null,
       shell: null,
+      Dbase: null,
       isRecording: false,
       savedPath: '',
       recordingTime: 0,
@@ -70,7 +73,7 @@ export default {
       logs: [],
       recordTimer: null,
       recordStartTime: 0,
-      apiBase: 'https://api.loliyc.com',
+      apiBase: DEFAULT_API_BASE,
     };
   },
 
@@ -98,6 +101,14 @@ export default {
   },
 
   methods: {
+    onShow() {
+      this.applyApiBaseConfig();
+    },
+
+    applyApiBaseConfig() {
+      this.apiBase = loadApiBase(this.Dbase);
+    },
+
     addLog(msg) {
       var now = new Date();
       var ts = (now.getHours() < 10 ? '0' : '') + now.getHours() + ':' +
@@ -123,6 +134,8 @@ export default {
         this.shell = M.Shell;
         this.addLog('[OK] Shell OK');
       }
+      this.Dbase = M.Datas || M.Dbase || null;
+      this.applyApiBaseConfig();
     },
 
     toggleRecord() {

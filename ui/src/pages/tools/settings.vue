@@ -37,6 +37,20 @@
         <text class="status-txt">{{ bridgeReady ? 'Engine Ready' : 'Disconnected' }}</text>
       </div>
 
+      <div class="proxy-card">
+        <text class="proxy-title">API 主域名</text>
+        <text class="proxy-value">{{ apiBase }}</text>
+        <text class="proxy-sub">影响 AI、B 站、音乐、漫画、Iwara、Wetvag、语音识别</text>
+        <div class="proxy-actions">
+          <div class="proxy-btn proxy-btn-main" @click="editApiBase">
+            <text class="proxy-btn-txt proxy-btn-txt-dark">修改</text>
+          </div>
+          <div class="proxy-btn proxy-btn-sub" @click="resetApiBase">
+            <text class="proxy-btn-txt">默认</text>
+          </div>
+        </div>
+      </div>
+
       <!-- 开发者模式未开启：显示普通按钮 -->
       <div v-if="!devMode">
         <div class="btn" @click="toggleAdb">
@@ -136,17 +150,21 @@
 </template>
 
 <script>
+import { DEFAULT_API_BASE, loadApiBase, saveApiBase } from '../../utils/api-config.js';
+
 export default {
   data() {
     return {
       bridgeReady: false,
       shell: null,
       video: null,
+      Dbase: null,
       adbState: false,
       logs: [],
       screenInfo: '检测中...',
       audioDriver: { ready: false, name: '检测中...' },
       videoDriver: { ready: false, name: '检测中...' },
+      apiBase: DEFAULT_API_BASE,
       // 开发者模式
       devMode: false,
       logLevel: 3,
@@ -172,6 +190,7 @@ export default {
       if (opts && opts.devMode) {
         this.enterDevMode();
       }
+      this.loadApiBaseConfig();
       // 刷新日志等级和设备
       if (this.video) {
         try { this.logLevel = this.video.getLogLevel(); } catch(e){}
@@ -187,6 +206,8 @@ export default {
         if (M) {
           this.shell = M.Shell || M;
           this.video = M.Video || null;
+          this.Dbase = M.Datas || M.Dbase || null;
+          this.loadApiBaseConfig();
           if (this.shell && this.shell.exec) {
             this.bridgeReady = true;
             this.log('系统就绪', '#00e676');
@@ -210,6 +231,48 @@ export default {
       this.screenInfo = '640 x 260';
       this.audioDriver = { ready: false, name: '未连接' };
       this.videoDriver = { ready: false, name: '未连接' };
+    },
+
+    loadApiBaseConfig() {
+      this.apiBase = loadApiBase(this.Dbase);
+    },
+
+    normalizeKeyboardValue(val) {
+      if (typeof val === 'string') return val;
+      if (val && typeof val === 'object') {
+        if (typeof val.value === 'string') return val.value;
+        if (typeof val.text === 'string') return val.text;
+        if (typeof val.data === 'string') return val.data;
+      }
+      return '';
+    },
+
+    editApiBase() {
+      var self = this;
+      try {
+        $falcon.navTo('tools_keyboard', { data: self.apiBase });
+      } catch (e) {
+        self.log('无法打开键盘: ' + String(e), '#ff5252');
+        return;
+      }
+
+      var handler = function(evt) {
+        try { $falcon.off('tools_keyboard', handler); } catch (e) {}
+        self.applyApiBase(self.normalizeKeyboardValue(evt && evt.data));
+      };
+
+      try { $falcon.on('tools_keyboard', handler); } catch (e) {}
+    },
+
+    applyApiBase(input) {
+      var value = saveApiBase(this.Dbase, input);
+      this.apiBase = value;
+      this.log('API 主域名: ' + value, '#00e676');
+    },
+
+    resetApiBase() {
+      this.applyApiBase(DEFAULT_API_BASE);
+      this.log('已恢复默认主域名', '#888');
     },
 
     run(cmd) {
@@ -492,6 +555,67 @@ export default {
 
 .dot { width: 10px; height: 10px; border-radius: 5px; margin-right: 8px; }
 .status-txt { font-size: 13px; color: #bbb; }
+
+.proxy-card {
+  background-color: #151515;
+  border-radius: 8px;
+  border-width: 1px;
+  border-color: #2a2a2a;
+  padding: 10px 12px;
+  margin-bottom: 6px;
+}
+
+.proxy-title {
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: bold;
+}
+
+.proxy-value {
+  color: #7ed0ff;
+  font-size: 12px;
+  margin-top: 3px;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.proxy-sub {
+  color: #666;
+  font-size: 10px;
+  margin-top: 3px;
+}
+
+.proxy-actions {
+  flex-direction: row;
+  margin-top: 8px;
+}
+
+.proxy-btn {
+  height: 32px;
+  border-radius: 6px;
+  justify-content: center;
+  align-items: center;
+  padding-left: 12px;
+  padding-right: 12px;
+  margin-right: 6px;
+}
+
+.proxy-btn-main {
+  background-color: #ffffff;
+}
+
+.proxy-btn-sub {
+  background-color: #252525;
+}
+
+.proxy-btn-txt {
+  color: #ffffff;
+  font-size: 12px;
+}
+
+.proxy-btn-txt-dark {
+  color: #000000;
+}
 
 .btn {
   background-color: #1e1e1e;

@@ -117,13 +117,15 @@
 </template>
 
 <script>
+import { DEFAULT_API_BASE, loadApiBase } from '../../utils/api-config.js';
+
 export default {
   data: function () {
     return {
       bridge: null,
       Fetch: null,
       Dbase: null,
-      baseUrl: 'https://api.loliyc.com',
+      baseUrl: DEFAULT_API_BASE,
       keyword: '',
       comics: [],
       tab: 'search',
@@ -187,6 +189,14 @@ export default {
   },
 
   methods: {
+    onShow: function () {
+      this.applyApiBaseConfig();
+    },
+
+    applyApiBaseConfig: function () {
+      this.baseUrl = loadApiBase(this.Dbase);
+    },
+
     /* ===== 样式工具 ===== */
     tbs: function (t) {
       return { backgroundColor: this.tab === t ? '#ffffff' : '#2c2c2e' };
@@ -229,6 +239,7 @@ export default {
             }
           }
           this.Dbase = M.Datas || M.Dbase || null;
+          this.applyApiBaseConfig();
         }
       } catch (e) {}
     },

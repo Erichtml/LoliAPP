@@ -8,6 +8,7 @@
 #include <sstream>
 #include <iomanip>
 #include <memory>
+#include <chrono>
 
 #ifdef _WIN32
 #include <winsock2.h>
@@ -442,6 +443,170 @@ void StreamSession::Start(const std::string& url, const FetchOptionsData& opts) 
 }
 
 void StreamSession::Abort() {
+    aborted.store(true);
+}
+
+// ============================================================
+// 2b. DownloadSession 实现 (直写磁盘，零内存缓冲)
+// ============================================================
+
+static uint64_t GetCurrentTimeMs() {
+    return (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+DownloadSession::DownloadSession(uint32_t id, const std::string& path)
+    : sessionId(id), savePath(path) {}
+
+DownloadSession::~DownloadSession() {
+    Abort();
+    if (workerThread.joinable()) {
+        workerThread.join();
+    }
+    // fp 在 worker 线程结束时已关闭
+}
+
+void DownloadSession::PushEvent(DownloadEvent evt) {
+    std::lock_guard<std::mutex> lock(eventMutex);
+    pendingEvents.push_back(std::move(evt));
+}
+
+std::vector<DownloadEvent> DownloadSession::DrainEvents() {
+    std::lock_guard<std::mutex> lock(eventMutex);
+    std::vector<DownloadEvent> result;
+    result.swap(pendingEvents);
+    return result;
+}
+
+size_t DownloadSession::FileWriteCallback(void* contents, size_t size, size_t nmemb, void* userp) {
+    auto* session = static_cast<DownloadSession*>(userp);
+    if (session->aborted.load()) {
+        return 0; // 返回 0 让 curl 中止
+    }
+    size_t written = fwrite(contents, size, nmemb, session->fp);
+    return written;
+}
+
+int DownloadSession::ProgressCallback(void* clientp, curl_off_t dltotal, curl_off_t dlnow,
+                                       curl_off_t ultotal, curl_off_t ulnow) {
+    (void)ultotal; (void)ulnow;
+    auto* session = static_cast<DownloadSession*>(clientp);
+    if (session->aborted.load()) return 1; // 非零值中止传输
+
+    // 节流：每 200ms 或每 256KB 才推送一次进度
+    uint64_t now = GetCurrentTimeMs();
+    int64_t bytesDelta = dlnow - session->lastReportedBytes;
+    uint64_t timeDelta = now - session->lastReportTimeMs;
+
+    if (timeDelta >= 200 || bytesDelta >= 256 * 1024) {
+        DownloadEvent evt;
+        evt.type = DownloadEventType::PROGRESS;
+        evt.bytesDownloaded = (int64_t)dlnow;
+        evt.totalBytes = dltotal > 0 ? (int64_t)dltotal : -1;
+        session->PushEvent(std::move(evt));
+
+        session->lastReportedBytes = dlnow;
+        session->lastReportTimeMs = now;
+    }
+    return 0;
+}
+
+void DownloadSession::Start(const std::string& url, const FetchOptionsData& opts) {
+    LOG_E("[Download] Start id=%u url=%s -> %s", sessionId, url.c_str(), savePath.c_str());
+    workerThread = std::thread([this, url, opts]() {
+        std::string loadError;
+        if (!EnsureCurlRuntime(&loadError)) {
+            LOG_E("[Download] CurlRuntime load failed: %s", loadError.c_str());
+            PushEvent({DownloadEventType::ERROR, loadError, 0, -1, 0});
+            finished.store(true);
+            return;
+        }
+
+        // 打开目标文件
+        fp = fopen(savePath.c_str(), "wb");
+        if (!fp) {
+            std::string err = "Failed to open file: " + savePath;
+            LOG_E("[Download] %s (errno=%d: %s)", err.c_str(), errno, strerror(errno));
+            PushEvent({DownloadEventType::ERROR, err, 0, -1, 0});
+            finished.store(true);
+            return;
+        }
+        LOG_E("[Download] File opened: %s", savePath.c_str());
+
+        CURL* curl = curl_easy_init();
+        if (!curl) {
+            fclose(fp); fp = nullptr;
+            LOG_E("[Download] CURL init failed");
+            PushEvent({DownloadEventType::ERROR, "Failed to initialize CURL", 0, -1, 0});
+            finished.store(true);
+            return;
+        }
+
+        struct curl_slist* headerList = nullptr;
+
+        curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+        curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, opts.followRedirects ? 1L : 0L);
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
+        curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+        curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 30L);
+        // 不设全局 TIMEOUT —— 大文件传输可能很慢
+        curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, 1L);
+        curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, 120L);
+
+        // 核心：写回调直接 fwrite 到磁盘
+        curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, DownloadSession::FileWriteCallback);
+        curl_easy_setopt(curl, CURLOPT_WRITEDATA, this);
+
+        // 进度回调
+        curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, DownloadSession::ProgressCallback);
+        curl_easy_setopt(curl, CURLOPT_XFERINFODATA, this);
+        curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+
+        // 请求头
+        for (const auto& [k, v] : opts.headers) {
+            headerList = curl_slist_append(headerList, (k + ": " + v).c_str());
+        }
+        if (headerList) {
+            curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headerList);
+        }
+
+        lastReportTimeMs = GetCurrentTimeMs();
+        lastReportedBytes = 0;
+
+        LOG_E("[Download] Starting curl_easy_perform...");
+        CURLcode res = curl_easy_perform(curl);
+        LOG_E("[Download] curl_easy_perform returned: %d (%s)", (int)res, curl_easy_strerror(res));
+
+        // 先关闭文件确保刷盘
+        if (fp) { fclose(fp); fp = nullptr; }
+
+        if (res == CURLE_OK) {
+            long httpCode = 0;
+            curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &httpCode);
+            LOG_E("[Download] Done! HTTP %ld -> %s", httpCode, savePath.c_str());
+
+            DownloadEvent doneEvt;
+            doneEvt.type = DownloadEventType::DONE;
+            doneEvt.statusCode = httpCode;
+            PushEvent(std::move(doneEvt));
+        } else if (res == CURLE_WRITE_ERROR && aborted.load()) {
+            remove(savePath.c_str());
+            LOG_E("[Download] Aborted by user");
+            PushEvent({DownloadEventType::ERROR, "Aborted", 0, -1, 0});
+        } else {
+            remove(savePath.c_str());
+            LOG_E("[Download] Failed: %s", curl_easy_strerror(res));
+            PushEvent({DownloadEventType::ERROR, curl_easy_strerror(res), 0, -1, 0});
+        }
+
+        if (headerList) { curl_slist_free_all(headerList); headerList = nullptr; }
+        if (curl) { curl_easy_cleanup(curl); curl = nullptr; }
+        finished.store(true);
+    });
+}
+
+void DownloadSession::Abort() {
     aborted.store(true);
 }
 
@@ -967,6 +1132,8 @@ std::mutex FetchAsyncManager::queueMutex;
 std::queue<FetchAsyncManager::TaskResult> FetchAsyncManager::resultQueue;
 std::mutex FetchAsyncManager::streamMutex;
 std::unordered_map<uint32_t, std::unique_ptr<StreamSession>> FetchAsyncManager::streams;
+std::mutex FetchAsyncManager::downloadMutex;
+std::unordered_map<uint32_t, std::unique_ptr<DownloadSession>> FetchAsyncManager::downloads;
 std::mutex FetchAsyncManager::wsMutex;
 std::unordered_map<uint32_t, std::unique_ptr<WebSocketSession>> FetchAsyncManager::webSockets;
 std::atomic<uint32_t> FetchAsyncManager::nextId{1};
@@ -1004,6 +1171,37 @@ void FetchAsyncManager::DestroyStream(uint32_t id) {
         if (it != streams.end()) {
             session = std::move(it->second);
             streams.erase(it);
+        }
+    }
+    session.reset();
+}
+
+// ---- Download Management ----
+
+uint32_t FetchAsyncManager::CreateDownload(const std::string& url, const FetchOptionsData& opts,
+                                            const std::string& savePath) {
+    uint32_t id = nextId.fetch_add(1);
+    auto session = std::make_unique<DownloadSession>(id, savePath);
+    session->Start(url, opts);
+    std::lock_guard<std::mutex> lock(downloadMutex);
+    downloads[id] = std::move(session);
+    return id;
+}
+
+DownloadSession* FetchAsyncManager::GetDownload(uint32_t id) {
+    std::lock_guard<std::mutex> lock(downloadMutex);
+    auto it = downloads.find(id);
+    return (it != downloads.end()) ? it->second.get() : nullptr;
+}
+
+void FetchAsyncManager::DestroyDownload(uint32_t id) {
+    std::unique_ptr<DownloadSession> session;
+    {
+        std::lock_guard<std::mutex> lock(downloadMutex);
+        auto it = downloads.find(id);
+        if (it != downloads.end()) {
+            session = std::move(it->second);
+            downloads.erase(it);
         }
     }
     session.reset();
@@ -1162,6 +1360,34 @@ static uint32_t GetSessionId(JSContext* ctx, JSValueConst this_val) {
     return id;
 }
 
+void FetchAsyncManager::ReleaseAll() {
+    {
+        std::lock_guard<std::mutex> lock(streamMutex);
+        for (auto& pair : streams) {
+            if (pair.second) pair.second->Abort();
+        }
+        streams.clear();
+    }
+    {
+        std::lock_guard<std::mutex> lock(downloadMutex);
+        for (auto& pair : downloads) {
+            if (pair.second) pair.second->Abort();
+        }
+        downloads.clear();
+    }
+    {
+        std::lock_guard<std::mutex> lock(wsMutex);
+        for (auto& pair : webSockets) {
+            if (pair.second) pair.second->Close(1000, "App Exiting");
+        }
+        webSockets.clear();
+    }
+    {
+        std::lock_guard<std::mutex> lock(queueMutex);
+        while (!resultQueue.empty()) resultQueue.pop();
+    }
+}
+
 // ============================================================
 // 6. FetchBridge 实现
 // ============================================================
@@ -1176,6 +1402,9 @@ JSValue FetchBridge::CreateClass(JQUTIL_NS::JQModuleEnv* env) {
     JS_SetPropertyStr(ctx, obj, "fetchStream",
         JS_NewCFunction(ctx, FetchBridge::JsFetchStream, "fetchStream", 2));
 
+    JS_SetPropertyStr(ctx, obj, "downloadToFile",
+        JS_NewCFunction(ctx, FetchBridge::JsDownloadToFile, "downloadToFile", 3));
+
     JS_SetPropertyStr(ctx, obj, "WebSocket",
         JS_NewCFunction2(ctx, FetchBridge::JsWebSocketConstructor, "WebSocket", 3,
                          JS_CFUNC_constructor, 0));
@@ -1185,6 +1414,12 @@ JSValue FetchBridge::CreateClass(JQUTIL_NS::JQModuleEnv* env) {
             FetchAsyncManager::Update();
             return JS_UNDEFINED;
         }, "__update", 0));
+
+    JS_SetPropertyStr(ctx, obj, "release",
+        JS_NewCFunction(ctx, [](JSContext*, JSValueConst, int, JSValueConst*) -> JSValue {
+            FetchAsyncManager::ReleaseAll();
+            return JS_UNDEFINED;
+        }, "release", 0));
 
     return obj;
 }
@@ -1499,4 +1734,94 @@ JSValue FetchBridge::JsWsDestroy(JSContext* ctx, JSValueConst this_val, int argc
     uint32_t id = GetSessionId(ctx, this_val);
     FetchAsyncManager::DestroyWebSocket(id);
     return JS_UNDEFINED;
+}
+
+// ============================================================
+// 8. Download-to-File Bridge 方法
+// ============================================================
+
+// JS: Fetch.downloadToFile(url, savePath, options?) → handle
+JSValue FetchBridge::JsDownloadToFile(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
+    if (argc < 2) return JS_ThrowTypeError(ctx, "downloadToFile: url and savePath required");
+
+    const char* urlCStr = JS_ToCString(ctx, argv[0]);
+    if (!urlCStr) return JS_ThrowTypeError(ctx, "downloadToFile: Invalid URL");
+    std::string url = urlCStr;
+    JS_FreeCString(ctx, urlCStr);
+
+    const char* pathCStr = JS_ToCString(ctx, argv[1]);
+    if (!pathCStr) return JS_ThrowTypeError(ctx, "downloadToFile: Invalid savePath");
+    std::string savePath = pathCStr;
+    JS_FreeCString(ctx, pathCStr);
+
+    FetchOptionsData opts;
+    if (argc >= 3) opts = SafeParseOptions(ctx, argv[2]);
+
+    uint32_t id = FetchAsyncManager::CreateDownload(url, opts, savePath);
+
+    JSValue handle = JS_NewObject(ctx);
+    JS_SetPropertyStr(ctx, handle, "_sessionId", JS_NewInt32(ctx, (int32_t)id));
+
+    JS_SetPropertyStr(ctx, handle, "poll",
+        JS_NewCFunction(ctx, FetchBridge::JsDownloadPoll, "poll", 0));
+    JS_SetPropertyStr(ctx, handle, "abort",
+        JS_NewCFunction(ctx, FetchBridge::JsDownloadAbort, "abort", 0));
+    JS_SetPropertyStr(ctx, handle, "destroy",
+        JS_NewCFunction(ctx, FetchBridge::JsDownloadDestroy, "destroy", 0));
+    JS_SetPropertyStr(ctx, handle, "isFinished",
+        JS_NewCFunction(ctx, FetchBridge::JsDownloadIsFinished, "isFinished", 0));
+
+    return handle;
+}
+
+JSValue FetchBridge::JsDownloadPoll(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
+    uint32_t id = GetSessionId(ctx, this_val);
+    DownloadSession* session = FetchAsyncManager::GetDownload(id);
+    if (!session) return JS_NewArray(ctx);
+
+    auto events = session->DrainEvents();
+    JSValue arr = JS_NewArray(ctx);
+
+    for (size_t i = 0; i < events.size(); i++) {
+        JSValue evt = JS_NewObject(ctx);
+
+        const char* typeStr = "progress";
+        switch (events[i].type) {
+            case DownloadEventType::PROGRESS: typeStr = "progress"; break;
+            case DownloadEventType::DONE:     typeStr = "done";     break;
+            case DownloadEventType::ERROR:    typeStr = "error";    break;
+        }
+        JS_SetPropertyStr(ctx, evt, "type", JS_NewString(ctx, typeStr));
+        JS_SetPropertyStr(ctx, evt, "downloaded", JS_NewFloat64(ctx, (double)events[i].bytesDownloaded));
+        JS_SetPropertyStr(ctx, evt, "total", JS_NewFloat64(ctx, (double)events[i].totalBytes));
+        JS_SetPropertyStr(ctx, evt, "status", JS_NewInt32(ctx, (int32_t)events[i].statusCode));
+
+        if (!events[i].errorMsg.empty()) {
+            JS_SetPropertyStr(ctx, evt, "error", JS_NewString(ctx, events[i].errorMsg.c_str()));
+        }
+
+        JS_SetPropertyUint32(ctx, arr, (uint32_t)i, evt);
+    }
+
+    return arr;
+}
+
+JSValue FetchBridge::JsDownloadAbort(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
+    uint32_t id = GetSessionId(ctx, this_val);
+    DownloadSession* session = FetchAsyncManager::GetDownload(id);
+    if (session) session->Abort();
+    return JS_UNDEFINED;
+}
+
+JSValue FetchBridge::JsDownloadDestroy(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
+    uint32_t id = GetSessionId(ctx, this_val);
+    FetchAsyncManager::DestroyDownload(id);
+    return JS_UNDEFINED;
+}
+
+JSValue FetchBridge::JsDownloadIsFinished(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
+    uint32_t id = GetSessionId(ctx, this_val);
+    DownloadSession* session = FetchAsyncManager::GetDownload(id);
+    if (!session) return JS_TRUE;
+    return JS_NewBool(ctx, session->IsFinished());
 }

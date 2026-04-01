@@ -88,6 +88,8 @@ public:
     // 日志等级控制（供开发者模式调用）
     void setLogLevel(JQUTIL_NS::JQFunctionInfo& info);  // (level: 0-3)
     void getLogLevel(JQUTIL_NS::JQFunctionInfo& info);  // → level: int
+    void release(JQUTIL_NS::JQFunctionInfo& info);      // 主动释放资源
+
 
     static JSValue CreateClass(JQUTIL_NS::JQModuleEnv* env);
 

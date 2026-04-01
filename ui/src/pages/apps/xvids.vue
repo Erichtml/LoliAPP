@@ -50,12 +50,15 @@
 </template>
 
 <script>
+import { DEFAULT_API_BASE, loadApiBase } from '../../utils/api-config.js';
+
 export default {
   data: function () {
     return {
       bridge: null,
       Fetch: null,
-      baseUrl: 'https://api.loliyc.com',
+      Dbase: null,
+      baseUrl: DEFAULT_API_BASE,
       keyword: '',
       mainVideo: {},
       relatedVideos: [],
@@ -90,6 +93,14 @@ export default {
     setTimeout(function () { self.initBridge(); }, 600);
   },
   methods: {
+    onShow: function () {
+      this.applyApiBaseConfig();
+    },
+
+    applyApiBaseConfig: function () {
+      this.baseUrl = loadApiBase(this.Dbase);
+    },
+
     resText: function (r) {
       if (r.text) return r.text();
       return r.body || r._body || '';
@@ -119,6 +130,8 @@ export default {
               setInterval(function () { F.__update(); }, 16);
             }
           }
+          this.Dbase = M.Datas || M.Dbase || null;
+          this.applyApiBaseConfig();
         }
       } catch (e) {}
     },

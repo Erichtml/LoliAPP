@@ -10,6 +10,7 @@
 #include <thread>
 #include <atomic>
 #include <condition_variable>
+#include <cstdio>
 #include <curl/curl.h>
 #include "jqutil_v2/jqutil.h"
 
@@ -93,6 +94,61 @@ private:
     void PushEvent(StreamEvent evt);
     CURL* GetCurlHandle();      // 新增：线程安全获取 curlHandle
     void SetCurlHandle(CURL* handle);  // 新增：线程安全设置 curlHandle
+};
+
+// ============================================================
+// 下载到文件 (零内存缓冲，直接写磁盘)
+// ============================================================
+
+enum class DownloadEventType {
+    PROGRESS,
+    DONE,
+    ERROR
+};
+
+struct DownloadEvent {
+    DownloadEventType type;
+    std::string errorMsg;
+    int64_t bytesDownloaded = 0;
+    int64_t totalBytes = -1;  // -1 = unknown
+    long statusCode = 0;
+};
+
+class DownloadSession {
+public:
+    explicit DownloadSession(uint32_t id, const std::string& savePath);
+    ~DownloadSession();
+
+    uint32_t getId() const { return sessionId; }
+    void Start(const std::string& url, const FetchOptionsData& opts);
+    void Abort();
+    std::vector<DownloadEvent> DrainEvents();
+    bool IsFinished() const { return finished.load(); }
+
+private:
+    uint32_t sessionId;
+    std::string savePath;
+    std::atomic<bool> aborted{false};
+    std::atomic<bool> finished{false};
+
+    // 事件队列
+    std::mutex eventMutex;
+    std::vector<DownloadEvent> pendingEvents;
+
+    // 工作线程
+    std::thread workerThread;
+
+    // 进度跟踪
+    int64_t lastReportedBytes = 0;
+    uint64_t lastReportTimeMs = 0;
+
+    // FILE 句柄 (在 worker 线程中使用)
+    FILE* fp = nullptr;
+
+    void PushEvent(DownloadEvent evt);
+    static size_t FileWriteCallback(void* contents, size_t size, size_t nmemb, void* userp);
+    static int ProgressCallback(void* clientp, curl_off_t dltotal, curl_off_t dlnow,
+                                curl_off_t ultotal, curl_off_t ulnow);
 };
 
 // ============================================================
@@ -194,6 +250,11 @@ public:
     static StreamSession* GetStream(uint32_t id);
     static void DestroyStream(uint32_t id);
 
+    static uint32_t CreateDownload(const std::string& url, const FetchOptionsData& opts,
+                                    const std::string& savePath);
+    static DownloadSession* GetDownload(uint32_t id);
+    static void DestroyDownload(uint32_t id);
+
     static uint32_t CreateWebSocket(const std::string& url,
                                      const std::vector<std::string>& protocols,
                                      const std::unordered_map<std::string, std::string>& headers,
@@ -202,6 +263,7 @@ public:
     static void DestroyWebSocket(uint32_t id);
 
     static void Update();
+    static void ReleaseAll();
 
 private:
     struct TaskResult {
@@ -216,6 +278,9 @@ private:
 
     static std::mutex streamMutex;
     static std::unordered_map<uint32_t, std::unique_ptr<StreamSession>> streams;
+
+    static std::mutex downloadMutex;
+    static std::unordered_map<uint32_t, std::unique_ptr<DownloadSession>> downloads;
 
     static std::mutex wsMutex;
     static std::unordered_map<uint32_t, std::unique_ptr<WebSocketSession>> webSockets;
@@ -246,4 +311,11 @@ public:
     static JSValue JsStreamAbort(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv);
     static JSValue JsStreamDestroy(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv);
     static JSValue JsStreamIsFinished(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv);
+
+    // 下载到文件
+    static JSValue JsDownloadToFile(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv);
+    static JSValue JsDownloadPoll(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv);
+    static JSValue JsDownloadAbort(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv);
+    static JSValue JsDownloadDestroy(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv);
+    static JSValue JsDownloadIsFinished(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv);
 };
