@@ -648,11 +648,13 @@ export default {
 
 <style scoped>
 .app {
-  width: 640px;
-  height: 260px;
+  width: 100vw;
+  height: 100vh;
+  box-sizing: border-box;
   background-color: #000000;
   flex-direction: row;
   padding: 4px;
+  overflow: hidden;
 }
 
 /* ===== 导航栏 ===== */
@@ -695,6 +697,7 @@ export default {
   flex: 1;
   background-color: #000000;
   border-radius: 12px;
+  overflow: hidden;
 }
 
 .scroll {
@@ -788,8 +791,8 @@ export default {
   position: absolute;
   top: 0;
   left: 0;
-  width: 640px;
-  height: 260px;
+  width: 100%;
+  height: 100%;
   background-color: #000000;
   z-index: 999;
   justify-content: center;
@@ -798,14 +801,18 @@ export default {
 
 /* ===== 面板 ===== */
 .pn {
-  width: 345px;
+  width: 80vw;
+  max-width: 345px;
+  box-sizing: border-box;
   background-color: #1c1c1e;
   border-radius: 14px;
   padding: 16px;
 }
 
 .pn-sm {
-  width: 252px;
+  width: 72vw;
+  max-width: 252px;
+  box-sizing: border-box;
 }
 
 .p-title {

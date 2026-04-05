@@ -1,129 +1,124 @@
 <template>
   <div class="app">
-    <!-- ===== 左侧导航栏（已瘦身） ===== -->
-    <div class="rail">
-      <div v-if="!isLoggedIn" class="rb" :style="tbs('hot')" @click="goHot">
-        <text class="rl" :style="tfs('hot')">热</text>
+    <div class="side-rail">
+      <div class="rail-btn" @click="handleBack">
+        <text class="rail-btn-txt">返</text>
       </div>
-      <div v-if="isLoggedIn" class="rb" :style="tbs('daily')" @click="goDaily">
-        <text class="rl" :style="tfs('daily')">荐</text>
+      <div class="rail-btn rail-btn-mid" @click="goSearch">
+        <text class="rail-btn-txt">搜</text>
       </div>
-      <div class="rb" :style="tbs('search')" @click="goSearch">
-        <text class="rl" :style="tfs('search')">搜</text>
+      <div class="rail-btn" @click="openPlayerEntry">
+        <text class="rail-btn-txt">播</text>
       </div>
-      <!-- 合并：点藏展示用户歌单列表 -->
-      <div v-if="isLoggedIn" class="rb" :style="tbs('fav')" @click="goFav">
-        <text class="rl" :style="tfs('fav')">藏</text>
-      </div>
-      <div class="rb" :style="tbs('rank')" @click="goRank">
-        <text class="rl" :style="tfs('rank')">榜</text>
-      </div>
-      <div class="rb" :style="tbs('history')" @click="goHistory">
-        <text class="rl" :style="tfs('history')">历</text>
-      </div>
-      <div v-if="tab === 'history'" class="rb rb-hist-del" @click="clearListenHistory">
-        <text class="rl rl-hist-del">清</text>
-      </div>
-
-      <div class="rail-sp"></div>
-
-      <div v-if="nowPlaying.title" class="rb rb-now" @click="openNowPlaying">
-        <text class="rl rl-now">[乐]</text>
-      </div>
-      <div class="rb" :style="loginBtnStyle" @click="onLoginBtnClick">
-        <text class="rl" :style="loginTxtStyle">{{ loginChar }}</text>
-      </div>
-      <div class="dot" :style="{ backgroundColor: statusColor }"></div>
     </div>
 
-    <!-- ===== 主内容区 ===== -->
-    <div class="main">
-      <!-- 常规列表视图 (热、荐、搜、藏、榜、历史) -->
-      <scroller v-if="tab !== 'playlist_detail'" class="scroll">
-        <div v-if="songs.length === 0 && playlists.length === 0" class="empty">
-          <text class="empty-txt">{{ tipText }}</text>
+    <div class="main-shell">
+      <div class="top-bar">
+        <div class="top-tabs">
+          <div class="top-tab" :class="{ 'top-tab-active': activeTopTab === 'mine' }" @click="goMine">
+            <text class="top-tab-txt" :class="{ 'top-tab-txt-active': activeTopTab === 'mine' }">我的</text>
+          </div>
+          <div class="top-tab" :class="{ 'top-tab-active': activeTopTab === 'daily' }" @click="goDaily">
+            <text class="top-tab-txt" :class="{ 'top-tab-txt-active': activeTopTab === 'daily' }">每日推荐</text>
+          </div>
+          <div class="top-tab" :class="{ 'top-tab-active': activeTopTab === 'rank' }" @click="goRank">
+            <text class="top-tab-txt" :class="{ 'top-tab-txt-active': activeTopTab === 'rank' }">热榜</text>
+          </div>
         </div>
 
-        <!-- 歌单网格 -->
-        <div v-if="playlists.length > 0">
-          <div v-for="(row, ri) in playlistRows" :key="'pl' + ri" class="vrow">
-            <div
-              v-for="(pl, ci) in row" :key="'plc' + ci"
-              class="vc"
-              @click="onPlaylistClick(pl)"
-            >
-              <image class="vi" :src="pl.cover" mode="aspectFill"></image>
-              <div class="vb">
-                <text class="vt">{{ pl.title }}</text>
-                <text class="va">{{ pl.creator || '' }}</text>
-                <text class="vs">{{ pl.song_cnt ? pl.song_cnt + '首' : formatNum(pl.play_count || pl.listen_count || 0) + '次播放' }}</text>
+        <div class="top-right">
+          <scroller v-if="activeTopTab === 'rank'" class="rank-strip" scroll-direction="horizontal" show-scrollbar="false">
+            <div class="rank-strip-inner">
+              <div
+                v-for="(rk, ri) in rankList"
+                :key="'rk-chip' + ri"
+                class="rank-chip"
+                :class="{ 'rank-chip-active': selectedRank === rk.id }"
+                @click="loadRank(rk.id, rk.name)"
+              >
+                <text class="rank-chip-txt" :class="{ 'rank-chip-txt-active': selectedRank === rk.id }">{{ rk.name }}</text>
               </div>
             </div>
-            <div v-if="row.length <= 3" class="vc vph"></div>
-            <div v-if="row.length <= 2" class="vc vph"></div>
-            <div v-if="row.length <= 1" class="vc vph"></div>
+          </scroller>
+          <div v-else class="top-title-area">
+            <text class="content-title">{{ contentTitle }}</text>
+            <div v-if="tab === 'playlist_detail' && playlistSongs.length > 0" class="head-action" @click="playAllPlaylist">
+              <text class="head-action-txt">全部播放</text>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <scroller class="content-scroll">
+        <div v-if="tab === 'mine'" class="mine-row">
+          <div
+            v-for="card in mineCards"
+            :key="card.key"
+            class="mine-card"
+            @click="onMineCardClick(card.key)"
+          >
+            <div class="mine-card-top">
+              <text class="mine-card-title">{{ card.title }}</text>
+              <div class="mine-card-dot" :style="{ backgroundColor: card.color }"></div>
+            </div>
+            <text class="mine-card-main">{{ card.main }}</text>
+            <text class="mine-card-sub">{{ card.sub }}</text>
           </div>
         </div>
 
-        <!-- 歌曲列表 -->
-        <div v-if="songs.length > 0">
-          <div
-            v-for="(s, si) in songs"
-            :key="'s' + si"
-            class="srow"
-            @click="onSongClick(s)"
-          >
-            <div class="s-idx-wrap">
-              <text class="s-idx" :style="si < 3 ? { color: '#ff9f0a' } : {}">{{ si + 1 }}</text>
+        <div v-else-if="playlists.length > 0">
+          <div v-for="(row, ri) in playlistRows" :key="'pl' + ri" class="content-row">
+            <div
+              v-for="(pl, ci) in row"
+              :key="'plc' + ci"
+              class="content-cell"
+            >
+              <div class="playlist-card" @click="onPlaylistClick(pl)">
+                <image class="playlist-cover" :src="pl.cover" mode="aspectFill"></image>
+                <div class="playlist-meta">
+                  <text class="playlist-title">{{ pl.title }}</text>
+                  <text class="playlist-sub">{{ pl.creator || 'QQ音乐' }}</text>
+                  <text class="playlist-sub">{{ pl.song_cnt ? pl.song_cnt + '首' : formatNum(pl.play_count || pl.listen_count || 0) + '次播放' }}</text>
+                </div>
+              </div>
             </div>
-            <image class="s-cover" :src="s.cover" mode="aspectFill"></image>
-            <div class="s-info">
-              <text class="s-title" :style="nowPlaying.song_mid === s.song_mid ? { color: '#30d158' } : {}">{{ s.title }}</text>
-              <text class="s-sub">{{ s.singer_text || '' }}{{ s.album_name ? ' · ' + s.album_name : '' }}</text>
-            </div>
-            <div class="s-dur">
-              <text class="s-dur-t">{{ formatDur(s.duration) }}</text>
-            </div>
-            <div v-if="tab === 'history'" class="s-del-btn" @click.stop="deleteHistoryItem(s.song_mid)">
-              <text class="s-del-txt">X</text>
-            </div>
+            <div v-if="row.length <= 1" class="content-cell content-cell-empty"></div>
           </div>
+        </div>
+
+        <div v-else-if="displaySongs.length > 0">
+          <div v-for="(row, ri) in songRows" :key="'sr' + ri" class="content-row">
+            <div
+              v-for="(s, ci) in row"
+              :key="'sc' + ci"
+              class="content-cell"
+            >
+              <div class="song-card" :class="{ 'song-card-active': nowPlaying.song_mid === s.song_mid }" @click="onSongClick(s)">
+                <image class="song-cover" :src="s.cover" mode="aspectFill"></image>
+                <div class="song-meta">
+                  <text class="song-name">{{ s.title }}</text>
+                  <text class="song-sub">{{ s.singer_text || '未知歌手' }}</text>
+                  <text class="song-sub song-album">{{ s.album_name || '' }}</text>
+                </div>
+              </div>
+            </div>
+            <div v-if="row.length <= 2" class="content-cell content-cell-empty"></div>
+            <div v-if="row.length <= 1" class="content-cell content-cell-empty"></div>
+          </div>
+        </div>
+
+        <div v-else class="empty">
+          <text class="empty-txt">{{ isLoading ? '加载中...' : tipText }}</text>
+          <text v-if="tab === 'daily' && !isLoggedIn" class="empty-sub">账号信息卡片可进行登录</text>
+          <text v-else-if="tab === 'search'" class="empty-sub">使用左侧搜索按钮查找歌曲</text>
         </div>
       </scroller>
 
-      <!-- 歌单详情：左右分栏布局（全屏内嵌，不用弹窗） -->
-      <div v-if="tab === 'playlist_detail'" class="detail-split">
-        <!-- 左侧：歌曲列表 -->
-        <scroller class="ds-left">
-          <div v-if="playlistSongs.length === 0" class="empty">
-            <text class="empty-txt">{{ isLoading ? '加载歌曲中...' : '暂无歌曲' }}</text>
-          </div>
-          <div v-for="(s, si) in playlistSongs" :key="'pls' + si" class="srow srow-sm" @click="onSongClick(s)">
-            <div class="s-idx-wrap s-idx-sm">
-              <text class="s-idx" :style="si < 3 ? { color: '#ff9f0a' } : {}">{{ si + 1 }}</text>
-            </div>
-            <div class="s-info">
-              <text class="s-title s-title-sm" :style="nowPlaying.song_mid === s.song_mid ? { color: '#30d158' } : {}">{{ s.title }}</text>
-              <text class="s-sub">{{ s.singer_text }}</text>
-            </div>
-          </div>
-        </scroller>
-        <!-- 右侧：歌单操作面板 -->
-        <div class="ds-right">
-          <image class="ds-cover" :src="playlistDetail.cover" mode="aspectFill"></image>
-          <text class="ds-title">{{ playlistDetail.title }}</text>
-          <text class="ds-meta">{{ playlistDetail.creator || '未知' }}</text>
-          <text class="ds-meta">{{ playlistDetail.song_count || playlistSongs.length }} 首歌曲</text>
-          <div class="ds-sp"></div>
-          <div class="ds-btn ds-btn-w" @click="playAllPlaylist">
-            <text class="ds-btn-t-dark">播放全部</text>
-          </div>
-          <div class="ds-btn ds-btn-g" @click="closePlaylistDetail">
-            <text class="ds-btn-t">返回列表</text>
-          </div>
-        </div>
+      <div class="status-dot-wrap">
+        <div class="bottom-status-dot" :style="{ backgroundColor: statusColor }"></div>
       </div>
     </div>
+
     <div v-if="showSongModal" class="ov" @click="eatEvent">
       <div class="pn">
         <div class="pm-head">
@@ -169,8 +164,6 @@
       </div>
     </div>
 
-    <!-- ===== 歌单详情已改为内嵌分栏布局，弹窗已移除 ===== -->
-
     <!-- ===== 正在播放弹窗 ===== -->
     <div v-if="showNowModal" class="ov" @click="eatEvent">
       <div class="pn">
@@ -205,28 +198,6 @@
               <text class="pq-txt" :style="qi === playQueueIdx ? { color: '#30d158' } : {}">{{ qs.title }} - {{ qs.singer_text }}</text>
             </div>
           </scroller>
-        </div>
-      </div>
-    </div>
-
-    <!-- ===== 排行榜选择弹窗 ===== -->
-    <div v-if="showRankModal" class="ov" @click="eatEvent">
-      <div class="pn pn-sm">
-        <text class="p-title">排行榜</text>
-        <scroller class="rk-scroll">
-          <div
-            v-for="(rk, ri) in rankList" :key="'rk' + ri"
-            class="rk-item"
-            :style="selectedRank === rk.id ? { backgroundColor: '#2c2c2e' } : {}"
-            @click="loadRank(rk.id, rk.name)"
-          >
-            <text class="rk-txt" :style="selectedRank === rk.id ? { color: '#ffffff' } : {}">{{ rk.name }}</text>
-          </div>
-        </scroller>
-        <div class="p-btns">
-          <div class="pb pb-g" @click="showRankModal = false">
-            <text class="pb-t">关闭</text>
-          </div>
         </div>
       </div>
     </div>
@@ -278,6 +249,10 @@
           </div>
         </div>
       </div>
+    </div>
+
+    <div v-if="toastMsg" class="toast-wrap">
+      <text class="toast-txt">{{ toastMsg }}</text>
     </div>
   </div>
 </template>
@@ -347,7 +322,9 @@ export default {
       pollTimer: null,
 
       currentPage: 1,
-      favPage: 1
+      favPage: 1,
+      toastMsg: '',
+      toastTimer: null
     };
   },
 
@@ -360,14 +337,100 @@ export default {
 
     playlistRows: function () {
       var rows = [];
-      for (var i = 0; i < this.playlists.length; i += 4) {
+      for (var i = 0; i < this.playlists.length; i += 2) {
         var row = [this.playlists[i]];
         if (i + 1 < this.playlists.length) row.push(this.playlists[i + 1]);
-        if (i + 2 < this.playlists.length) row.push(this.playlists[i + 2]);
-        if (i + 3 < this.playlists.length) row.push(this.playlists[i + 3]);
         rows.push(row);
       }
       return rows;
+    },
+
+    displaySongs: function () {
+      return this.tab === 'playlist_detail' ? this.playlistSongs : this.songs;
+    },
+
+    songRows: function () {
+      var rows = [];
+      var list = this.displaySongs;
+      for (var i = 0; i < list.length; i += 3) {
+        var row = [list[i]];
+        if (i + 1 < list.length) row.push(list[i + 1]);
+        if (i + 2 < list.length) row.push(list[i + 2]);
+        rows.push(row);
+      }
+      return rows;
+    },
+
+    activeTopTab: function () {
+      if (this.tab === 'daily') return 'daily';
+      if (this.tab === 'rank') return 'rank';
+      return 'mine';
+    },
+
+    currentRankName: function () {
+      for (var i = 0; i < this.rankList.length; i++) {
+        if (this.rankList[i].id === this.selectedRank) return this.rankList[i].name;
+      }
+      return '热歌榜';
+    },
+
+    contentTitle: function () {
+      if (this.tab === 'mine') return '我的音乐';
+      if (this.tab === 'mine_history') return '播放历史';
+      if (this.tab === 'mine_playlists') return '我的歌单';
+      if (this.tab === 'playlist_detail') return this.playlistDetail.title || '歌单详情';
+      if (this.tab === 'daily') return '每日推荐';
+      if (this.tab === 'rank') return this.currentRankName;
+      if (this.tab === 'search') return this.keyword ? ('搜索：' + this.keyword) : '搜索结果';
+      return 'QQ音乐';
+    },
+
+    contentSubtitle: function () {
+      if (this.tab === 'playlist_detail') {
+        var parts = [];
+        if (this.playlistDetail.creator) parts.push(this.playlistDetail.creator);
+        if (this.playlistDetail.song_count || this.playlistSongs.length) {
+          parts.push((this.playlistDetail.song_count || this.playlistSongs.length) + '首歌曲');
+        }
+        return parts.join(' · ');
+      }
+      if (this.tab === 'mine') return '四个入口卡片';
+      if (this.tab === 'mine_playlists') return this.isLoggedIn ? '点击歌单查看歌曲' : '登录后同步';
+      if (this.tab === 'mine_history') return '最近播放的歌曲';
+      return '';
+    },
+
+    mineCards: function () {
+      return [
+        {
+          key: 'history',
+          title: '播放历史',
+          main: '最近播放',
+          sub: '查看最近听过的歌曲',
+          color: '#30d158'
+        },
+        {
+          key: 'playlists',
+          title: '我的歌单',
+          main: this.isLoggedIn ? '已登录' : '待登录',
+          sub: this.isLoggedIn ? '查看QQ音乐同步歌单' : '登录后同步歌单',
+          color: '#0a84ff'
+        },
+        {
+          key: 'downloads',
+          title: '我的下载',
+          main: '暂未实现',
+          sub: '后续接入本地下载管理',
+          color: '#ff9f0a'
+        },
+        {
+          key: 'account',
+          title: '账号信息',
+          main: this.isLoggedIn ? (this.userInfo.nick || '已登录') : '点击登录',
+          sub: this.isLoggedIn ? ('QQ ' + (this.userInfo.uin || '-')) : '查看与管理账号状态',
+          color: this.statusColor
+        }
+      ];
     },
 
     loginChar: function () {
@@ -390,13 +453,7 @@ export default {
       self.initBridge();
       setTimeout(function () {
         self.loadCredentials();
-        if (self.isLoggedIn) {
-          self.tab = 'daily';
-          self.getDailyRecommend();
-        } else {
-          self.tab = 'hot';
-          self.getHot();
-        }
+        self.goMine();
       }, 300);
     }, 600);
   },
@@ -410,14 +467,6 @@ export default {
       this.baseUrl = loadApiBase(this.Dbase);
     },
 
-    tbs: function (t) {
-      var active = (this.tab === 'playlist_detail') ? this.prevTab : this.tab;
-      return { backgroundColor: active === t ? '#ffffff' : '#2c2c2e' };
-    },
-    tfs: function (t) {
-      var active = (this.tab === 'playlist_detail') ? this.prevTab : this.tab;
-      return { color: active === t ? '#000000' : '#636366' };
-    },
     eatEvent: function () {},
 
     formatNum: function (n) {
@@ -448,17 +497,93 @@ export default {
     },
 
     // ===== 导航 =====
-    goHot: function () { this.tab = 'hot'; this.playlists = []; this.getHot(); },
-    goDaily: function () { this.tab = 'daily'; this.playlists = []; this.getDailyRecommend(); },
-    goSearch: function () { this.tab = 'search'; this.openKeyboardForSearch(); },
-    goRank: function () { this.showRankModal = true; },
-    goHistory: function () { this.tab = 'history'; this.playlists = []; this.loadHistory(); },
-
-    /* 合并后的歌单列表 */
-    goFav: function () {
-      this.tab = 'fav';
+    goMine: function () {
+      this.tab = 'mine';
       this.songs = [];
+      this.playlists = [];
+      this.playlistSongs = [];
+      this.tipText = '点击卡片进入对应功能';
+    },
+    goDaily: function () {
+      this.tab = 'daily';
+      this.songs = [];
+      this.playlists = [];
+      this.playlistSongs = [];
+      this.getDailyRecommend();
+    },
+    goSearch: function () {
+      this.prevTab = this.tab === 'search' ? (this.prevTab || 'mine') : this.tab;
+      this.openKeyboardForSearch();
+    },
+    goRank: function () {
+      this.playlists = [];
+      this.playlistSongs = [];
+      this.loadRank(this.selectedRank, this.currentRankName);
+    },
+    goHistory: function () {
+      this.prevTab = 'mine';
+      this.tab = 'mine_history';
+      this.playlists = [];
+      this.playlistSongs = [];
+      this.loadHistory();
+    },
+    goFav: function () {
+      this.prevTab = 'mine';
+      this.tab = 'mine_playlists';
+      this.songs = [];
+      this.playlistSongs = [];
       this.getUserPlaylists();
+    },
+    onMineCardClick: function (key) {
+      if (key === 'history') {
+        this.goHistory();
+        return;
+      }
+      if (key === 'playlists') {
+        this.goFav();
+        return;
+      }
+      if (key === 'downloads') {
+        this.showToast('我的下载暂未实现');
+        return;
+      }
+      if (key === 'account') {
+        this.onLoginBtnClick();
+      }
+    },
+    handleBack: function () {
+      if (this.tab === 'playlist_detail') {
+        this.closePlaylistDetail();
+        return;
+      }
+      if (this.tab === 'mine_history' || this.tab === 'mine_playlists') {
+        this.goMine();
+        return;
+      }
+      if (this.tab === 'search') {
+        if (this.prevTab === 'daily') {
+          this.goDaily();
+        } else if (this.prevTab === 'rank') {
+          this.goRank();
+        } else {
+          this.goMine();
+        }
+        return;
+      }
+      if (this.$page && typeof this.$page.finish === 'function') {
+        this.$page.finish();
+      }
+    },
+    openPlayerEntry: function () {
+      this.showToast(this.nowPlaying.title ? '播放器界面暂未实现' : '播放器暂未实现');
+    },
+    showToast: function (msg) {
+      var self = this;
+      self.toastMsg = msg;
+      if (self.toastTimer) clearTimeout(self.toastTimer);
+      self.toastTimer = setTimeout(function () {
+        self.toastMsg = '';
+      }, 1800);
     },
 
     // ===== Bridge =====
@@ -738,7 +863,10 @@ export default {
         $falcon.off('tools_keyboard', handler);
         var kw = self.normalizeKbData(e.data);
         self.keyword = kw;
-        if (kw && kw.trim && kw.trim().length > 0) self.doSearch();
+        if (kw && kw.trim && kw.trim().length > 0) {
+          self.tab = 'search';
+          self.doSearch();
+        }
       };
       $falcon.on('tools_keyboard', handler);
     },
@@ -787,7 +915,6 @@ export default {
       if (!this.Fetch || this.isLoading) return;
       var self = this;
       self.selectedRank = topId;
-      self.showRankModal = false;
       self.tab = 'rank';
       self.isLoading = true;
       self.songs = [];
@@ -1346,7 +1473,7 @@ export default {
     },
 
     closePlaylistDetail: function () {
-      this.tab = this.prevTab;
+      this.tab = this.prevTab || 'mine_playlists';
       this.playlistSongs = [];
     },
 
@@ -1494,198 +1621,394 @@ export default {
 
   beforeDestroy: function () {
     this.stopPolling();
+    if (this.toastTimer) clearTimeout(this.toastTimer);
   }
 };
 </script>
 
 <style scoped>
 .app {
-  width: 640px;
-  height: 260px;
-  background-color: #000000;
+  width: 100vw;
+  height: 100vh;
+  box-sizing: border-box;
+  background-color: #06080d;
+  background-image: linear-gradient(to bottom right, #0c1220, #000000);
   flex-direction: row;
-  padding: 4px;
-}
-
-/* ===== 导航栏（缩窄+按钮缩小） ===== */
-.rail {
-  width: 50px;
-  background-color: #1c1c1e;
-  border-radius: 10px;
-  margin-right: 5px;
-  padding: 6px 3px;
-  align-items: center;
-}
-.rb {
-  width: 44px;
-  height: 32px;
-  border-radius: 8px;
-  justify-content: center;
-  align-items: center;
-  margin-bottom: 3px;
-}
-.rb-now {
-  background-color: #1a3a1a;
-  margin-bottom: 3px;
-}
-.rl {
-  font-size: 12px;
-  font-weight: 500;
-}
-.rl-now {
-  color: #30d158;
-  font-size: 14px;
-}
-.rail-sp {
-  flex: 1;
-}
-.dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 3px;
-  margin-top: 4px;
-}
-
-/* ===== 主内容 ===== */
-.main {
-  flex: 1;
-  background-color: #000000;
-  border-radius: 12px;
-}
-.scroll {
-  flex: 1;
   padding: 6px;
-}
-.empty {
-  justify-content: center;
-  align-items: center;
-  height: 240px;
-}
-.empty-txt {
-  color: #636366;
-  font-size: 14px;
-}
-
-/* ===== 歌单网格（4列） ===== */
-.vrow {
-  flex-direction: row;
-  margin-bottom: 8px;
-}
-.vc {
-  flex: 1;
-  background-color: #1c1c1e;
-  border-radius: 5px;
-  margin-right: 8px;
-  padding: 0;
   overflow: hidden;
 }
-.vph {
+
+.side-rail {
+  width: 46px;
+  border-radius: 12px;
+  background-color: rgba(16, 20, 28, 0.95);
+  border-width: 1px;
+  border-color: #1f2734;
+  justify-content: space-between;
+  align-items: center;
+  padding-top: 8px;
+  padding-bottom: 8px;
+  margin-right: 8px;
+}
+
+.rail-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  justify-content: center;
+  align-items: center;
+  background-color: #151b25;
+}
+
+.rail-btn:active {
+  background-color: #202938;
+}
+
+.rail-btn-mid {
+  flex: 1;
+  margin-top: 6px;
+  margin-bottom: 6px;
+  justify-content: center;
+}
+
+.rail-btn-txt {
+  color: #d8e0f2;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.main-shell {
+  flex: 1;
+  background-color: rgba(8, 11, 17, 0.92);
+  border-radius: 16px;
+  border-width: 1px;
+  border-color: #1b2431;
+  padding-left: 10px;
+  padding-right: 10px;
+  padding-top: 8px;
+  padding-bottom: 8px;
+  overflow: hidden;
+  flex-direction: column;
+}
+
+.top-bar {
+  height: 34px;
+  flex-direction: row;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.top-tabs {
+  flex-direction: row;
+  align-items: center;
+  margin-right: 8px;
+}
+
+.top-tab {
+  height: 28px;
+  padding-left: 10px;
+  padding-right: 10px;
+  justify-content: center;
+  align-items: center;
+  border-radius: 14px;
+  margin-right: 4px;
   background-color: transparent;
 }
-.vi {
-  width: 100%;
-  height: 130px;
-  border-top-left-radius: 5px;
-  border-top-right-radius: 5px;
-  background-color: #2c2c2e;
+
+.top-tab-active {
+  background-color: #ffffff;
 }
-.vb {
-  flex: 1;
-  padding: 6px 8px 8px 8px;
-}
-.vt {
-  color: #ffffff;
+
+.top-tab-txt {
+  color: #70788b;
   font-size: 12px;
   font-weight: 500;
-  lines: 2;
+}
+
+.top-tab-txt-active {
+  color: #000000;
+  font-weight: 700;
+}
+
+.top-right {
+  flex: 1;
+  height: 34px;
+  overflow: hidden;
+}
+
+.rank-strip {
+  flex: 1;
+  height: 34px;
+}
+
+.top-title-area {
+  flex: 1;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.content-title {
+  color: #eef2fb;
+  font-size: 14px;
+  font-weight: 700;
+  lines: 1;
   text-overflow: ellipsis;
-  margin-bottom: 4px;
+  flex: 1;
 }
-.va {
-  color: #8e8e93;
+
+.head-action {
+  height: 24px;
+  padding-left: 10px;
+  padding-right: 10px;
+  border-radius: 12px;
+  background-color: #1d7df2;
+  justify-content: center;
+  align-items: center;
+  margin-left: 8px;
+}
+
+.head-action-txt {
+  color: #ffffff;
   font-size: 11px;
-  margin-bottom: 2px;
+  font-weight: 600;
 }
-.vs {
-  color: #636366;
+
+.rank-strip-inner {
+  flex-direction: row;
+  align-items: center;
+}
+
+.rank-chip {
+  height: 24px;
+  padding-left: 10px;
+  padding-right: 10px;
+  border-radius: 12px;
+  background-color: #151b25;
+  justify-content: center;
+  align-items: center;
+  margin-right: 6px;
+}
+
+.rank-chip-active {
+  background-color: #203759;
+}
+
+.rank-chip-txt {
+  color: #7c8598;
   font-size: 10px;
 }
 
-/* ===== 歌曲列表行 ===== */
-.srow {
-  flex-direction: row;
-  align-items: center;
-  padding: 8px 10px;
-  background-color: #1c1c1e;
-  border-radius: 6px;
-  margin-bottom: 4px;
-}
-.srow-sm {
-  padding: 6px 8px;
-  margin-bottom: 3px;
-}
-.rb-hist-del { background-color: #2c1010; }
-.rl-hist-del { color: #ff3b30; font-size: 11px; }
-.s-del-btn {
-  width: 28px;
-  height: 28px;
-  background-color: #ff3b30;
-  border-radius: 14px;
-  justify-content: center;
-  align-items: center;
-  margin-left: 4px;
-}
-.s-del-btn:active { background-color: #cc1100; }
-.s-del-txt { color: #ffffff; font-size: 11px; font-weight: bold; }
-.s-idx-wrap {
-  width: 32px;
-  align-items: center;
-  justify-content: center;
-}
-.s-idx-sm {
-  width: 26px;
-}
-.s-idx {
-  color: #636366;
-  font-size: 13px;
+.rank-chip-txt-active {
+  color: #dce8ff;
   font-weight: 600;
 }
-.s-cover {
-  width: 40px;
-  height: 40px;
-  border-radius: 5px;
-  background-color: #2c2c2e;
-  margin-right: 10px;
-}
-.s-info {
+
+.content-scroll {
   flex: 1;
-  justify-content: center;
 }
-.s-title {
+
+.mine-row {
+  flex-direction: row;
+  justify-content: space-between;
+  padding-top: 6px;
+}
+
+.mine-card {
+  flex: 1;
+  height: 120px;
+  background-color: #11161f;
+  border-width: 1px;
+  border-color: #1f2734;
+  border-radius: 14px;
+  padding: 10px;
+  box-sizing: border-box;
+  margin-right: 8px;
+}
+
+.mine-card:last-child {
+  margin-right: 0;
+}
+
+.mine-card:active {
+  background-color: #182130;
+}
+
+.mine-card-top {
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.mine-card-title {
+  color: #f2f6ff;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.mine-card-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 4px;
+}
+
+.mine-card-main {
   color: #ffffff;
-  font-size: 13px;
-  font-weight: 500;
+  font-size: 15px;
+  font-weight: 700;
+  margin-bottom: 4px;
   lines: 1;
   text-overflow: ellipsis;
-  margin-bottom: 3px;
 }
-.s-title-sm {
-  font-size: 12px;
+
+.mine-card-sub {
+  color: #727b8e;
+  font-size: 9px;
+  lines: 2;
+  text-overflow: ellipsis;
 }
-.s-sub {
-  color: #8e8e93;
+
+.content-row {
+  flex-direction: row;
+  margin-bottom: 8px;
+}
+
+.content-cell {
+  flex: 1;
+  margin-right: 8px;
+}
+
+.content-cell:last-child {
+  margin-right: 0;
+}
+
+.content-cell-empty {
+  background-color: transparent;
+}
+
+.playlist-card,
+.song-card {
+  background-color: #11161f;
+  border-width: 1px;
+  border-color: #1f2734;
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+.playlist-card {
+  height: 140px;
+  flex-direction: column;
+}
+
+.playlist-card:active,
+.song-card:active {
+  background-color: #182130;
+}
+
+.playlist-cover {
+  width: 100%;
+  height: 90px;
+  background-color: #262d3a;
+}
+
+.playlist-meta {
+  padding-left: 8px;
+  padding-right: 8px;
+  padding-top: 5px;
+  padding-bottom: 5px;
+  flex: 1;
+}
+
+.playlist-title {
+  color: #ffffff;
   font-size: 11px;
+  font-weight: 600;
+  lines: 1;
+  text-overflow: ellipsis;
+  margin-bottom: 2px;
+}
+
+.playlist-sub {
+  color: #70798b;
+  font-size: 9px;
   lines: 1;
   text-overflow: ellipsis;
 }
-.s-dur {
-  width: 42px;
-  align-items: flex-end;
+
+.song-card {
+  height: 58px;
+  flex-direction: row;
+  align-items: center;
+}
+
+.song-card-active {
+  border-color: #30d158;
+}
+
+.song-cover {
+  width: 58px;
+  height: 58px;
+  background-color: #262d3a;
+  flex-shrink: 0;
+}
+
+.song-meta {
+  flex: 1;
+  padding: 0 8px;
   justify-content: center;
+  overflow: hidden;
 }
-.s-dur-t {
-  color: #636366;
+
+.song-name {
+  color: #ffffff;
   font-size: 11px;
+  font-weight: 600;
+  lines: 1;
+  text-overflow: ellipsis;
+  margin-bottom: 2px;
+}
+
+.song-sub {
+  color: #758095;
+  font-size: 9px;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.song-album {
+  color: #4e5a6e;
+}
+
+.empty {
+  justify-content: center;
+  align-items: center;
+  height: 180px;
+}
+
+.empty-txt {
+  color: #8790a6;
+  font-size: 14px;
+  text-align: center;
+}
+
+.empty-sub {
+  color: #5b6375;
+  font-size: 10px;
+  margin-top: 6px;
+  text-align: center;
+}
+
+.status-dot-wrap {
+  align-items: flex-end;
+  padding-right: 4px;
+  padding-bottom: 2px;
+}
+
+.bottom-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 4px;
 }
 
 /* ===== 弹窗遮罩 ===== */
@@ -1693,8 +2016,8 @@ export default {
   position: absolute;
   top: 0;
   left: 0;
-  width: 640px;
-  height: 260px;
+  width: 100%;
+  height: 100%;
   background-color: #000000;
   z-index: 999;
   justify-content: center;
@@ -1703,16 +2026,22 @@ export default {
 
 /* ===== 面板 ===== */
 .pn {
-  width: 520px;
-  background-color: #1c1c1e;
-  border-radius: 14px;
+  width: 82vw;
+  max-width: 520px;
+  box-sizing: border-box;
+  background-color: #121824;
+  border-radius: 18px;
+  border-width: 1px;
+  border-color: #243043;
   padding: 14px;
 }
 .pn-sm {
-  width: 380px;
+  width: 72vw;
+  max-width: 380px;
 }
 .pn-lg {
-  width: 620px;
+  width: 92vw;
+  max-width: 620px;
   max-height: 240px;
 }
 .p-title {
@@ -1724,7 +2053,7 @@ export default {
   text-overflow: ellipsis;
 }
 .p-meta {
-  color: #8e8e93;
+  color: #7a8297;
   font-size: 11px;
   margin-bottom: 4px;
 }
@@ -1738,7 +2067,7 @@ export default {
   width: 64px;
   height: 64px;
   border-radius: 8px;
-  background-color: #2c2c2e;
+  background-color: #273141;
   margin-right: 12px;
 }
 .pm-cover-lg {
@@ -1758,14 +2087,14 @@ export default {
 .q-btn {
   flex: 1;
   height: 30px;
-  background-color: #2c2c2e;
+  background-color: #1c2432;
   border-radius: 6px;
   justify-content: center;
   align-items: center;
   margin-right: 6px;
 }
 .q-txt {
-  color: #8e8e93;
+  color: #7c8598;
   font-size: 12px;
   font-weight: 500;
 }
@@ -1786,7 +2115,7 @@ export default {
   background-color: #ffffff;
 }
 .pb-g {
-  background-color: #2c2c2e;
+  background-color: #1c2432;
 }
 .pb-t {
   color: #ffffff;
@@ -1800,7 +2129,7 @@ export default {
 /* URL / 歌词 */
 .p-url {
   margin-top: 8px;
-  background-color: #2c2c2e;
+  background-color: #1a2230;
   padding: 8px;
   border-radius: 8px;
   max-height: 80px;
@@ -1820,17 +2149,11 @@ export default {
 }
 
 /* 歌单详情 */
-.pl-scroll {
-  max-height: 120px;
-  margin-bottom: 8px;
-}
-
-/* 播放队列 */
 .pq-wrap {
   margin-top: 8px;
 }
 .pq-label {
-  color: #636366;
+  color: #697286;
   font-size: 11px;
   margin-bottom: 4px;
 }
@@ -1843,25 +2166,10 @@ export default {
   margin-bottom: 2px;
 }
 .pq-txt {
-  color: #8e8e93;
+  color: #7a8297;
   font-size: 11px;
   lines: 1;
   text-overflow: ellipsis;
-}
-
-/* 排行榜 */
-.rk-scroll {
-  max-height: 140px;
-  margin-bottom: 8px;
-}
-.rk-item {
-  padding: 8px 12px;
-  border-radius: 6px;
-  margin-bottom: 3px;
-}
-.rk-txt {
-  color: #8e8e93;
-  font-size: 13px;
 }
 
 /* 二维码 */
@@ -1870,7 +2178,7 @@ export default {
   align-items: center;
   margin-bottom: 10px;
   height: 110px;
-  background-color: #2c2c2e;
+  background-color: #1a2230;
   border-radius: 10px;
 }
 .qr-img {
@@ -1887,30 +2195,35 @@ export default {
 
 /* 调试 */
 .dbg {
-  background-color: #2c2c2e;
+  background-color: #1a2230;
   border-radius: 8px;
   padding: 6px;
   margin-bottom: 8px;
   max-height: 40px;
 }
 .dbg-t {
-  color: #636366;
+  color: #697286;
   font-size: 10px;
   lines: 3;
   text-overflow: ellipsis;
 }
 
-/* ===== 歌单详情分栏 ===== */
-.detail-split { flex: 1; flex-direction: row; height: 258px; }
-.ds-left { flex: 1; padding: 6px; }
-.ds-right { width: 200px; background-color: #121214; padding: 14px 12px; align-items: center; border-left-width: 1px; border-left-color: #2c2c2e; }
-.ds-cover { width: 90px; height: 90px; border-radius: 10px; background-color: #2c2c2e; margin-bottom: 10px; }
-.ds-title { color: #ffffff; font-size: 13px; font-weight: 600; text-align: center; lines: 2; text-overflow: ellipsis; margin-bottom: 5px; }
-.ds-meta { color: #8e8e93; font-size: 11px; text-align: center; margin-bottom: 2px; }
-.ds-sp { flex: 1; }
-.ds-btn { width: 100%; height: 32px; border-radius: 8px; justify-content: center; align-items: center; margin-top: 7px; }
-.ds-btn-w { background-color: #ffffff; }
-.ds-btn-g { background-color: #2c2c2e; }
-.ds-btn-t-dark { color: #000000; font-size: 12px; font-weight: 500; }
-.ds-btn-t { color: #ffffff; font-size: 12px; font-weight: 500; }
+.toast-wrap {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  background-color: rgba(255, 255, 255, 0.95);
+  padding-left: 12px;
+  padding-right: 12px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+  border-radius: 14px;
+}
+
+.toast-txt {
+  color: #000000;
+  font-size: 11px;
+  font-weight: 600;
+}
 </style>

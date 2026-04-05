@@ -40,62 +40,62 @@
         <!-- 第一列 -->
         <div class="app-column">
           <div class="app-item" @click="openApp('qq')">
-            <image class="app-icon" :src="require('./src/res/desktop/qq.png')" style="width: 27px; height: 40px;" />
+            <image class="app-icon" :src="require('./src/res/desktop/qq.png')" mode="aspectFit" style="width: 27px; height: 40px;" />
             <text class="app-label">笔上QQ</text>
           </div>
           <div class="app-item" @click="openApp('claude')">
-            <image class="app-icon" :src="require('./src/res/desktop/claude.png')" style="width: 31px; height: 46px;" />
+            <image class="app-icon" :src="require('./src/res/desktop/claude.png')" mode="aspectFit" style="width: 31px; height: 46px;" />
             <text class="app-label">Claude</text>
           </div>
         </div>
         <!-- 第二列 -->
         <div class="app-column">
           <div class="app-item" @click="openApp('music')">
-            <image class="app-icon" :src="require('./src/res/desktop/music.png')" style="width: 29px; height: 44px;" />
+            <image class="app-icon" :src="require('./src/res/desktop/music.png')" mode="aspectFit" style="width: 29px; height: 44px;" />
             <text class="app-label">音乐</text>
           </div>
           <div class="app-item" @click="openApp('bilibili')">
-            <image class="app-icon" :src="require('./src/res/desktop/bili.png')" />
+            <image class="app-icon" :src="require('./src/res/desktop/bili.png')" mode="aspectFit" />
             <text class="app-label">笔上哔哩</text>
           </div>
         </div>
         <!-- 第三列 -->
         <div class="app-column">
           <div class="app-item" @click="openApp('camera')">
-            <image class="app-icon" :src="require('./src/res/desktop/ios_camera.png')" />
+            <image class="app-icon" :src="require('./src/res/desktop/ios_camera.png')" mode="aspectFit" />
             <text class="app-label">拍照</text>
           </div>
           <div class="app-item" @click="openApp('gallery')">
-            <image class="app-icon" :src="require('./src/res/desktop/ios_photos.png')" />
+            <image class="app-icon" :src="require('./src/res/desktop/ios_photos.png')" mode="aspectFit" />
             <text class="app-label">相册</text>
           </div>
         </div>
         <!-- 第四列 -->
         <div class="app-column">
           <div class="app-item" @click="openApp('update')">
-            <image class="app-icon" :src="require('./src/res/desktop/update.png')" style="width: 32px; height: 48px;" />
+            <image class="app-icon" :src="require('./src/res/desktop/update.png')" mode="aspectFit" style="width: 32px; height: 48px;" />
             <text class="app-label">检查更新</text>
           </div>
           <div class="app-item" @click="openApp('settings')">
-            <image class="app-icon" :src="require('./src/res/desktop/settings.png')"/>
+            <image class="app-icon" :src="require('./src/res/desktop/settings.png')" mode="aspectFit"/>
             <text class="app-label">系统设置</text>
           </div>
         </div>
         <!-- 第五列：文件管理 + 番茄小说（settings右边，files下面） -->
         <div class="app-column">
           <div class="app-item" @click="openApp('files')">
-            <image class="app-icon" :src="require('./src/res/desktop/files.png')" style="width: 32px; height: 48px;" />
+            <image class="app-icon" :src="require('./src/res/desktop/files.png')" mode="aspectFit" style="width: 32px; height: 48px;" />
             <text class="app-label">文件管理</text>
           </div>
           <div class="app-item" @click="openApp('fanqie')">
-            <image class="app-icon" :src="require('./src/res/desktop/fanqie.png')" />
+            <image class="app-icon" :src="require('./src/res/desktop/fanqie.png')" mode="aspectFit" />
             <text class="app-label">番茄小说</text>
           </div>
         </div>
         <!-- 第六列：退出/释放 -->
         <div class="app-column">
           <div class="app-item" @click="forceExit">
-            <image class="app-icon" :src="require('./src/res/desktop/refresh.png')" />
+            <image class="app-icon" :src="require('./src/res/desktop/refresh.png')" mode="aspectFit" />
             <text class="app-label">释放内存</text>
           </div>
         </div>
@@ -549,8 +549,9 @@ export default {
 .wrapper {
   background-color: #0b1120;
   background-image: linear-gradient(to bottom right, #0f172a, #000000);
-  width: 640px;
-  height: 260px;
+  width: 100vw;
+  height: 100vh;
+  box-sizing: border-box;
   justify-content: center; 
   align-items: center;
   position: relative; 
@@ -559,8 +560,9 @@ export default {
 
 .launcher-container {
   flex-direction: row; 
-  width: 640px;
-  height: 260px;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
   padding: 16px;
 }
 
@@ -656,8 +658,8 @@ export default {
 .mask {
   position: absolute;
   top: 0; left: 0; 
-  width: 640px;
-  height: 260px;  /* 严格限制与wrapper等高，解决溢出下滚 */
+  width: 100%;
+  height: 100%;
   background-color: #000000;
 }
 
@@ -666,7 +668,7 @@ export default {
   top: 0;
   right: -265px; 
   width: 265px;
-  height: 260px;
+  height: 100%;
   background-color: #0f172a; 
   border-left-width: 1px;
   border-left-style: solid;
@@ -701,7 +703,7 @@ export default {
 /* 列表滚动区 */
 .playlist-scroller {
   flex: 1;
-  width: 265px;
+  width: 100%;
 }
 
 /* 列表单项 */
