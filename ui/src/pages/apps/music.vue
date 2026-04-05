@@ -483,20 +483,25 @@ export default {
           }
           this.applyApiBaseConfig();
         }
-      } catch (e) {}
+        this.log('[Music][initBridge] Fetch=' + !!this.Fetch + ' Dbase=' + !!this.Dbase + ' Shell=' + this.shellReady + ' baseUrl=' + this.baseUrl);
+      } catch (e) { this.log('[Music][initBridge] error=' + e); }
     },
 
     // ===== 凭据管理 =====
     loadCredentials: function () {
-      if (!this.Dbase) return;
+      if (!this.Dbase) { this.log('[Music][loadCredentials] Dbase not ready'); return; }
       try {
         var c = this.Dbase.read('qqmusic_credentials');
+        this.log('[Music][loadCredentials] raw=' + JSON.stringify(c));
         if (c && c.music_key) {
           this.credentials = c;
           this.isLoggedIn = true;
+          this.log('[Music][loadCredentials] loaded, music_key=' + c.music_key.substring(0, 8) + '...');
           this.softVerify();
+        } else {
+          this.log('[Music][loadCredentials] no valid credentials');
         }
-      } catch (e) {}
+      } catch (e) { this.log('[Music][loadCredentials] error=' + e); }
     },
     saveCredentials: function (c) {
       this.credentials = c;
@@ -700,13 +705,15 @@ export default {
       self.keyword = '';
       self.tipText = '加载中...';
 
-      var p = self.Fetch.fetch(self.baseUrl + '/music/hot?limit=30', {
-        method: 'GET', timeout: 15
-      });
+      var hotUrl = self.baseUrl + '/music/hot?limit=30';
+      self.log('[Music][getHot] url=' + hotUrl + ' credentials=' + JSON.stringify(self.credentials));
+      var p = self.Fetch.fetch(hotUrl, { method: 'GET', timeout: 15 });
 
       p.then(function (res) {
+        var raw = self.resText(res);
+        self.log('[Music][getHot] status=' + res.status + ' body=' + raw.substring(0, 200));
         if (res.ok) {
-          var data = JSON.parse(self.resText(res));
+          var data = JSON.parse(raw);
           if (data.code === 1 && data.data) {
             self.songs = data.data.songs || [];
             if (!self.songs.length) self.tipText = '暂无热门';
@@ -718,6 +725,7 @@ export default {
         }
         self.isLoading = false;
       }).catch(function (err) {
+        self.log('[Music][getHot] error=' + (err.message || String(err)));
         self.tipText = err.message || String(err);
         self.isLoading = false;
       });
@@ -744,12 +752,8 @@ export default {
       self.tipText = '搜索中...';
 
       var body = { keyword: self.keyword, page: 1, page_size: 30 };
-      if (self.credentials && self.credentials.music_key) {
-        body.music_key = self.credentials.music_key;
-        body.music_id = self.credentials.music_id;
-        body.qq_number = self.credentials.qq_number;
-        body.openid = self.credentials.openid;
-      }
+      if (self.credentials) Object.assign(body, self.credentials);
+      self.log('[Music][doSearch] url=' + self.baseUrl + '/music/search' + ' body=' + JSON.stringify(body));
 
       var p = self.Fetch.fetch(self.baseUrl + '/music/search', {
         method: 'POST', timeout: 15,
@@ -758,8 +762,10 @@ export default {
       });
 
       p.then(function (res) {
+        var raw = self.resText(res);
+        self.log('[Music][doSearch] status=' + res.status + ' body=' + raw.substring(0, 300));
         if (res.ok) {
-          var data = JSON.parse(self.resText(res));
+          var data = JSON.parse(raw);
           if (data.code === 1 && data.data) {
             self.songs = data.data.songs || [];
             if (!self.songs.length) self.tipText = '未找到 "' + self.keyword + '"';
@@ -771,6 +777,7 @@ export default {
         }
         self.isLoading = false;
       }).catch(function (err) {
+        self.log('[Music][doSearch] error=' + (err.message || String(err)));
         self.tipText = err.message || String(err);
         self.isLoading = false;
       });
@@ -826,15 +833,19 @@ export default {
       self.playlists = [];
       self.tipText = '加载推荐...';
 
+      var recBody = Object.assign({}, self.credentials);
+      self.log('[Music][getDailyRecommend] body=' + JSON.stringify(recBody));
       var p = self.Fetch.fetch(self.baseUrl + '/music/recommend/songs', {
         method: 'POST', timeout: 15,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(self.credentials)
+        body: JSON.stringify(recBody)
       });
 
       p.then(function (res) {
+        var raw = self.resText(res);
+        self.log('[Music][getDailyRecommend] status=' + res.status + ' body=' + raw.substring(0, 300));
         if (res.ok) {
-          var data = JSON.parse(self.resText(res));
+          var data = JSON.parse(raw);
           if (data.code === 1 && data.data) {
             self.songs = data.data.songs || [];
             if (!self.songs.length) self.tipText = '暂无推荐';
@@ -842,7 +853,10 @@ export default {
             self.tipText = data.error || '获取失败';
           }
         } else {
-          self.tipText = 'HTTP ' + res.status;
+          try {
+            var errData = JSON.parse(raw);
+            self.tipText = errData.error || ('HTTP ' + res.status);
+          } catch (e) { self.tipText = 'HTTP ' + res.status; }
         }
         self.isLoading = false;
       }).catch(function (err) {
@@ -931,18 +945,6 @@ export default {
       self.saveListenHistory(self.currentSong, playUrl);
 
       try {
-        if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.trigger === 'function') {
-          var name = (self.currentSong.title || '') + (self.currentSong.singer_text ? (' - ' + self.currentSong.singer_text) : '');
-          $falcon.trigger('apps_music', {
-            action: 'play',
-            song: {
-              id: self.currentSong.song_mid || playUrl,
-              name: name || self.currentSong.title || '音乐',
-              url: playUrl,
-              cover: self.currentSong.cover || ''
-            }
-          });
-        }
         if (self.Dbase) {
           try {
             var pending = {
@@ -955,13 +957,11 @@ export default {
             self.Dbase.write('apps_music_pending', pending);
           } catch (e) {}
         }
-        try {
-          var vid = self.bridge && self.bridge.Video;
-          if (vid && typeof vid.playAudio === 'function') {
-            try { vid.stopAudio(); } catch (e2) {}
-            vid.playAudio(playUrl);
-          }
-        } catch (e) {}
+        var vid = self.bridge && self.bridge.Video;
+        if (vid && typeof vid.playAudio === 'function') {
+          try { vid.stopAudio(); } catch (e2) {}
+          vid.playAudio(playUrl);
+        }
         if (self.$page && typeof self.$page.finish === 'function') {
           self.$page.finish();
         }
@@ -1111,6 +1111,14 @@ export default {
         }
         return Promise.resolve({ code: res.code || 0, output: typeof res === 'string' ? res : (res.output || '') });
       } catch (e) { return Promise.resolve({ code: -1, output: e.message || String(e) }); }
+    },
+    log: function (msg) {
+      var line = new Date().toISOString() + ' ' + msg + '\n';
+      if (this.shellReady) {
+        var escaped = line.replace(/'/g, "'\\''");
+        this.shell.exec("mkdir -p /userdisk/loli && printf '%s' '" + escaped + "' >> /userdisk/loli/network.log");
+      }
+      console.log(msg);
     },
     getSafeName: function (title, singer) {
       var base = (title || '') + (singer ? (' - ' + singer) : '');
