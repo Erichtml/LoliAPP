@@ -20,7 +20,7 @@
         </div>
         <div v-for="(row, ri) in comicRows" :key="ri" class="vrow">
           <div
-            :key="ci" v-for="(c, ci) in row"
+            v-for="(c, ci) in row"
             :key="ci"
             class="vc"
             @click="onComicClick(c)"
@@ -46,7 +46,7 @@
         <text class="p-meta">{{ albumMeta }}</text>
         <scroller v-if="!albumLoading && album.chapters && album.chapters.length" class="ch-scroll">
           <div
-            :key="ci" v-for="(ch, ci) in album.chapters"
+            v-for="(ch, ci) in album.chapters"
             :key="ci"
             class="ch-item"
             @click="readChapter(ch, ci)"
@@ -83,7 +83,7 @@
     <div v-if="showReader" class="rv" @click="eatEvent" @tap="eatEvent">
       <div class="r-bar">
         <div class="r-btn" @click="closeReader" @tap="closeReader">
-          <text class="r-btn-t">X</text>
+          <text class="r-btn-t">✕</text>
         </div>
         <text class="r-info">{{ rPage + 1 }} / {{ rTotal || '?' }}</text>
         <div class="r-bar-sp"></div>
@@ -125,7 +125,7 @@ export default {
       bridge: null,
       Fetch: null,
       Dbase: null,
-      baseUrl: DEFAULT_API_BASE,
+      baseUrl: 'https://api.loliyc.com',
       keyword: '',
       comics: [],
       tab: 'search',
@@ -189,14 +189,6 @@ export default {
   },
 
   methods: {
-    onShow: function () {
-      this.applyApiBaseConfig();
-    },
-
-    applyApiBaseConfig: function () {
-      this.baseUrl = loadApiBase(this.Dbase);
-    },
-
     /* ===== 样式工具 ===== */
     tbs: function (t) {
       return { backgroundColor: this.tab === t ? '#ffffff' : '#2c2c2e' };
@@ -239,7 +231,7 @@ export default {
             }
           }
           this.Dbase = M.Datas || M.Dbase || null;
-          this.applyApiBaseConfig();
+          this.baseUrl = loadApiBase(this.Dbase);
         }
       } catch (e) {}
     },
@@ -481,8 +473,8 @@ export default {
 
 <style scoped>
 .app {
-  width: 640px;
-  height: 260px;
+  width: 100%;
+  height: 100%;
   background-color: #000000;
   flex-direction: row;
   padding: 4px;
@@ -584,9 +576,9 @@ export default {
   position: absolute;
   top: 0;
   left: 0;
-  width: 640px;
-  height: 260px;
-  background-color: #000000;
+  width: 100%;
+  height: 100%;
+  background-color: rgba(0, 0, 0, 0.88);
   z-index: 999;
   justify-content: center;
   align-items: center;
@@ -684,8 +676,8 @@ export default {
   position: absolute;
   top: 0;
   left: 0;
-  width: 640px;
-  height: 260px;
+  width: 100%;
+  height: 100%;
   background-color: #000000;
   z-index: 1000;
   flex-direction: column;

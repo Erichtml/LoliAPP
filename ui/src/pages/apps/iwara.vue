@@ -29,7 +29,7 @@
         </div>
         <div v-for="(row, ri) in videoRows" :key="ri" class="vrow">
           <div
-            :key="ci" v-for="(v, ci) in row"
+            v-for="(v, ci) in row"
             :key="ci"
             class="vc"
             @click="onCardClick(v)"
@@ -58,13 +58,13 @@
         <!-- 画质选择 -->
         <div v-if="sources.length > 0" class="src-row">
           <div
-            :key="si" v-for="(s, si) in sources"
+            v-for="(s, si) in sources"
             :key="si"
             class="src-btn"
             @click="playSource(s)"
             @tap="playSource(s)"
           >
-            <text class="src-txt">[播] {{ s.quality || 'Source' }}</text>
+            <text class="src-txt">▶ {{ s.quality || 'Source' }}</text>
           </div>
         </div>
 
@@ -94,7 +94,7 @@ export default {
       bridge: null,
       Fetch: null,
       Dbase: null,
-      baseUrl: DEFAULT_API_BASE,
+      baseUrl: 'https://api.loliyc.com',
       keyword: '',
       videos: [],
       isLoading: false,
@@ -154,14 +154,6 @@ export default {
   },
 
   methods: {
-    onShow: function () {
-      this.applyApiBaseConfig();
-    },
-
-    applyApiBaseConfig: function () {
-      this.baseUrl = loadApiBase(this.Dbase);
-    },
-
     /* ===== 样式工具 ===== */
     tbs: function (t) {
       return { backgroundColor: this.tab === t ? '#ffffff' : '#2c2c2e' };
@@ -178,7 +170,7 @@ export default {
       return n.toString();
     },
     formatStat: function (v) {
-      return this.formatNum(v.views) + '[播] · ' + this.formatNum(v.likes) + '[赞]';
+      return this.formatNum(v.views) + '▶ · ' + this.formatNum(v.likes) + '♡';
     },
     authorName: function (v) {
       if (v.author && v.author.name) return v.author.name;
@@ -227,7 +219,7 @@ export default {
             }
           }
           this.Dbase = M.Datas || M.Dbase || null;
-          this.applyApiBaseConfig();
+          this.baseUrl = loadApiBase(this.Dbase);
         }
       } catch (e) {}
     },
@@ -428,8 +420,8 @@ export default {
 
 <style scoped>
 .app {
-  width: 640px;
-  height: 260px;
+  width: 100%;
+  height: 100%;
   background-color: #000000;
   flex-direction: row;
   padding: 4px;
@@ -536,9 +528,9 @@ export default {
   position: absolute;
   top: 0;
   left: 0;
-  width: 640px;
-  height: 260px;
-  background-color: #000000;
+  width: 100%;
+  height: 100%;
+  background-color: rgba(0, 0, 0, 0.88);
   z-index: 999;
   justify-content: center;
   align-items: center;

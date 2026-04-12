@@ -1,768 +1,527 @@
 <template>
   <div class="wrapper">
-    <!-- 主容器 -->
-    <div class="launcher-container">
-      
-      <!-- 左侧：信息与播控区 -->
-      <div class="left-section">
-        <!-- 顶部时间组件 -->
-        <div class="clock-widget" @click="onTimeClick">
-          <text class="time-text">{{ time }}</text>
-          <text class="date-text">{{ date }}</text>
-        </div>
+    <slider class="desktop-slider" vertical="true" infinite="false" index="0" auto-play="false" scrollable="true" show-indicators="false">
 
-        <!-- 底部：音乐播控中心 (点击弹出列表) -->
-        <div class="media-center" @click="togglePlaylist">
-          <!-- 封面图 -->
-          <image class="album-art" :src="currentSong.cover || defaultAlbum" />
-          
-          <div class="media-info">
-            <!-- 歌曲名称 -->
-            <text class="song-title">{{ currentSong.name || '暂无播放' }}</text>
-            
-            <!-- 播控按钮组 (使用 .stop 防止点击事件冒泡到外层触发抽屉) -->
-            <div class="media-controls">
-              <!-- 播放/暂停 -->
-              <div class="control-btn" @click.stop="togglePlay">
-                <text class="btn-text">{{ isPlaying ? '[暂停]' : '[播放]' }}</text> 
+      <!-- 第 1 页：应用列表 -->
+      <div class="page">
+        <scroller class="apps-h-scroller" scroll-direction="horizontal" show-scrollbar="false" over-scroll="160" over-fling="160">
+          <div class="h-app-list">
+
+            <!-- 系统信息卡片（移除更新按钮） -->
+            <div class="sys-card">
+              <div class="sys-inner">
+                <text class="sys-logo">L</text>
+                <text class="sys-title">LoliAPP</text>
+                <text class="sys-version">v{{ appVersion }}</text>
+                <text class="sys-hint">↑↓ 滑动切页</text>
               </div>
-              <!-- 下一首 -->
-              <div class="control-btn" @click.stop="nextTrack">
-                <text class="btn-text">[下首]</text>
+            </div>
+
+            <div class="h-app-item" @click="openApp('qq')">
+              <image class="app-icon" :src="require('./src/res/desktop/qq.png')" />
+              <text class="app-label">笔上 QQ</text>
+            </div>
+            <div class="h-app-item" @click="openApp('claude')">
+              <image class="app-icon" :src="require('./src/res/desktop/claude.png')" />
+              <text class="app-label">Claude AI</text>
+            </div>
+            <div class="h-app-item" @click="openApp('music')">
+              <image class="app-icon" :src="require('./src/res/desktop/music.png')" />
+              <text class="app-label">音乐</text>
+            </div>
+            <div class="h-app-item" @click="openApp('bilibili')">
+              <image class="app-icon" :src="require('./src/res/desktop/bili.png')" />
+              <text class="app-label">笔上哔哩</text>
+            </div>
+            <div class="h-app-item" @click="openApp('fanqie')">
+              <image class="app-icon" :src="require('./src/res/desktop/fanqie.png')" />
+              <text class="app-label">番茄小说</text>
+            </div>
+            <div class="h-app-item" @click="openApp('camera')">
+              <image class="app-icon" :src="require('./src/res/desktop/ios_camera.png')" />
+              <text class="app-label">拍照</text>
+            </div>
+            <div class="h-app-item" @click="openApp('gallery')">
+              <image class="app-icon" :src="require('./src/res/desktop/ios_photos.png')" />
+              <text class="app-label">相册</text>
+            </div>
+            <div class="h-app-item" @click="openApp('files')">
+              <image class="app-icon" :src="require('./src/res/desktop/files.png')" />
+              <text class="app-label">文件管理</text>
+            </div>
+            <div class="h-app-item" @click="openApp('settings')">
+              <image class="app-icon" :src="require('./src/res/desktop/settings.png')" />
+              <text class="app-label">系统设置</text>
+            </div>
+            <div class="h-app-item" @click="openApp('terminal')">
+              <image class="app-icon" :src="require('./src/res/desktop/refresh.png')" />
+              <text class="app-label">终端</text>
+            </div>
+
+          </div>
+        </scroller>
+      </div>
+
+      <!-- 第 2 页：消息 + 时钟 -->
+      <div class="page">
+        <div class="screen2-container">
+
+          <!-- 左侧：消息列表 -->
+          <div class="messages-section">
+            <scroller class="msg-list" over-scroll="20" over-fling="20">
+              <!-- 无消息时的占位 -->
+              <div class="msg-empty" v-if="desktopMessages.length === 0">
+                <text class="msg-empty-txt">暂无新消息</text>
+              </div>
+              <div
+                class="msg-item"
+                v-for="(msg, index) in desktopMessages"
+                :key="index"
+                @click="msg.route ? openApp(msg.route) : null"
+              >
+                <div class="msg-icon-box" v-if="!msg.avatarUrl" :style="{ backgroundColor: msg.color }">
+                  <text class="msg-icon-txt">{{ msg.icon }}</text>
+                </div>
+                <image class="msg-avatar" v-if="msg.avatarUrl" :src="msg.avatarUrl"></image>
+                <div class="msg-content">
+                  <div class="msg-title-row">
+                    <text class="msg-title">{{ msg.title }}</text>
+                    <text class="msg-time">{{ msg.time }}</text>
+                  </div>
+                  <text class="msg-desc">{{ msg.desc }}</text>
+                </div>
+                <div class="msg-count-dot" v-if="msg.count && msg.count > 1">
+                  <text class="msg-count-txt">{{ msg.count > 99 ? '99+' : msg.count }}</text>
+                </div>
+              </div>
+            </scroller>
+          </div>
+
+          <!-- 右侧：时钟 -->
+          <div class="clock-section">
+            <div class="clock-widget">
+              <text class="time-text">{{ time }}</text>
+              <div class="date-row">
+                <image v-if="qqBgRunning" class="qq-status-icon" :src="require('./src/res/desktop/qq.png')" @click="openApp('qq')" />
+                <text class="date-text">{{ date }}</text>
               </div>
             </div>
           </div>
+
         </div>
       </div>
 
-      <!-- 右侧：应用网格（横向可滑动） -->
-      <scroller class="apps-section" scroll-direction="horizontal" show-scrollbar="false">
-        <!-- 第一列 -->
-        <div class="app-column">
-          <div class="app-item" @click="openApp('qq')">
-            <image class="app-icon" :src="require('./src/res/desktop/qq.png')" mode="aspectFit" style="width: 27px; height: 40px;" />
-            <text class="app-label">笔上QQ</text>
-          </div>
-          <div class="app-item" @click="openApp('claude')">
-            <image class="app-icon" :src="require('./src/res/desktop/claude.png')" mode="aspectFit" style="width: 31px; height: 46px;" />
-            <text class="app-label">Claude</text>
-          </div>
-        </div>
-        <!-- 第二列 -->
-        <div class="app-column">
-          <div class="app-item" @click="openApp('music')">
-            <image class="app-icon" :src="require('./src/res/desktop/music.png')" mode="aspectFit" style="width: 29px; height: 44px;" />
-            <text class="app-label">音乐</text>
-          </div>
-          <div class="app-item" @click="openApp('bilibili')">
-            <image class="app-icon" :src="require('./src/res/desktop/bili.png')" mode="aspectFit" />
-            <text class="app-label">笔上哔哩</text>
-          </div>
-        </div>
-        <!-- 第三列 -->
-        <div class="app-column">
-          <div class="app-item" @click="openApp('camera')">
-            <image class="app-icon" :src="require('./src/res/desktop/ios_camera.png')" mode="aspectFit" />
-            <text class="app-label">拍照</text>
-          </div>
-          <div class="app-item" @click="openApp('gallery')">
-            <image class="app-icon" :src="require('./src/res/desktop/ios_photos.png')" mode="aspectFit" />
-            <text class="app-label">相册</text>
-          </div>
-        </div>
-        <!-- 第四列 -->
-        <div class="app-column">
-          <div class="app-item" @click="openApp('update')">
-            <image class="app-icon" :src="require('./src/res/desktop/update.png')" mode="aspectFit" style="width: 32px; height: 48px;" />
-            <text class="app-label">检查更新</text>
-          </div>
-          <div class="app-item" @click="openApp('settings')">
-            <image class="app-icon" :src="require('./src/res/desktop/settings.png')" mode="aspectFit"/>
-            <text class="app-label">系统设置</text>
-          </div>
-        </div>
-        <!-- 第五列：文件管理 + 番茄小说（settings右边，files下面） -->
-        <div class="app-column">
-          <div class="app-item" @click="openApp('files')">
-            <image class="app-icon" :src="require('./src/res/desktop/files.png')" mode="aspectFit" style="width: 32px; height: 48px;" />
-            <text class="app-label">文件管理</text>
-          </div>
-          <div class="app-item" @click="openApp('fanqie')">
-            <image class="app-icon" :src="require('./src/res/desktop/fanqie.png')" mode="aspectFit" />
-            <text class="app-label">番茄小说</text>
-          </div>
-        </div>
-        <!-- 第六列：退出/释放 -->
-        <div class="app-column">
-          <div class="app-item" @click="forceExit">
-            <image class="app-icon" :src="require('./src/res/desktop/refresh.png')" mode="aspectFit" />
-            <text class="app-label">释放内存</text>
-          </div>
-        </div>
-      </scroller>
-    </div>
+      <!-- 第 3 页：音乐播控 -->
+      <div class="page">
+        <div class="media-card">
+          <image class="bg-image" resize="cover" :src="nowPlaying.cover || 'https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?q=80&w=1000&auto=format&fit=crop'" />
+          <div class="bg-overlay"></div>
+          <div class="media-content">
 
-    <!-- 播放列表遮罩层 (点击此处关闭抽屉) -->
-    <div class="mask" v-if="showPlaylist" @click="togglePlaylist"></div>
+            <div class="media-left">
+              <div class="info-area">
+                <image class="cover" :src="nowPlaying.cover || 'https://img.icons8.com/color/96/music-record.png'" />
+                <div class="text-area">
+                  <text class="song-title">{{ nowPlaying.title || '听你想听的音乐' }}</text>
+                  <text class="song-subtitle">{{ nowPlaying.singer_text || 'QQ音乐 · 桌面播控' }}</text>
+                </div>
+              </div>
+              <div class="progress-area">
+                <div class="progress-bar">
+                  <div class="progress-current" :style="{ width: progressPercent + '%' }"></div>
+                </div>
+                <div class="time-text-box">
+                  <text class="time-text-small">{{ formatMs(audioPosition) }}</text>
+                  <text class="time-text-small">{{ formatMs(audioDuration) }}</text>
+                </div>
+              </div>
+              <div class="control-area">
+                <text class="btn-text" @click="togglePlayMode">{{ playModeText }}</text>
+                <text class="btn-text" @click="playPrev">上一首</text>
+                <text class="btn-play" @click="togglePlayPause">{{ audioPlaying ? '暂停' : '播放' }}</text>
+                <text class="btn-text" @click="playNext">下一首</text>
+                <text class="btn-text" @click="showQueue = true">列表</text>
+              </div>
+            </div>
 
-    <!-- 右侧滑出：播放列表面板 -->
-    <!-- 添加 @click.stop="catchClick" 彻底阻断点击事件穿透到底层遮罩，防止误触关闭 -->
-    <div class="playlist-panel" :class="{ 'panel-open': showPlaylist }" @click.stop="catchClick">
-      
-      <!-- 播放模式控制 (去除了标题头，节省高度) -->
-      <div class="play-mode-bar">
-        <text class="mode-item" :class="{'mode-active': playMode === 'sequence'}" @click="changePlayMode('sequence')">顺序</text>
-        <text class="mode-item" :class="{'mode-active': playMode === 'random'}" @click="changePlayMode('random')">随机</text>
-        <text class="mode-item" :class="{'mode-active': playMode === 'single'}" @click="changePlayMode('single')">单曲</text>
-        <text class="mode-item" :class="{'mode-active': playMode === 'loop'}" @click="changePlayMode('loop')">循环</text>
+            <div class="media-right">
+              <div v-if="parsedLyrics.length === 0" class="lyric-mask empty-lyric">
+                <text class="lyric-line">上下滑动切换页面</text>
+                <text class="lyric-line lyric-active" :style="statusStyle">{{ statusText }}</text>
+                <text class="lyric-line">桌面后台播放已就绪</text>
+              </div>
+              <div v-else class="lyric-mask">
+                <div class="lyric-wrapper" :style="lyricTransform">
+                  <text
+                    v-for="(line, index) in parsedLyrics"
+                    :key="index"
+                    class="lyric-line"
+                    :class="[index === currentLyricIndex ? 'lyric-active' : '']"
+                  >{{ line.text || ' ' }}</text>
+                </div>
+              </div>
+            </div>
+
+          </div>
+
+          <!-- 播放队列弹窗 -->
+          <div v-if="showQueue" class="queue-overlay" @click="showQueue = false">
+            <div class="queue-panel" @click.stop="">
+              <div class="queue-header">
+                <text class="queue-title">播放队列 ({{ playQueue.length }})</text>
+                <text class="queue-clear" @click="playQueue = []; showQueue = false">清空</text>
+              </div>
+              <scroller class="queue-scroll">
+                <div v-if="playQueue.length === 0" class="empty-state">
+                  <text class="empty-txt">队列为空，请去音乐 App 添加</text>
+                </div>
+                <div
+                  v-for="(qs, qi) in playQueue"
+                  :key="'q' + qi"
+                  class="queue-item"
+                  @click="jumpToQueue(qi)"
+                >
+                  <text class="queue-item-txt" :style="qi === playQueueIdx ? { color: '#38bdf8', fontWeight: 'bold' } : {}">
+                    {{ qs.title }} - {{ qs.singer_text }}
+                  </text>
+                </div>
+              </scroller>
+            </div>
+          </div>
+
+        </div>
       </div>
 
-      <!-- 列表内容 -->
-      <scroller class="playlist-scroller">
-        <div class="song-item" v-for="(song, index) in playlist" :key="index">
-          <!-- 正在播放的状态指示器 -->
-          <div class="playing-indicator">
-            <text class="indicator-icon" v-if="song.id === currentSong.id">[音]</text>
-          </div>
-          
-          <!-- 歌曲信息 -->
-          <div class="song-info">
-            <text class="song-name" :class="{'text-active': song.id === currentSong.id}">{{ song.name }}</text>
-            <text class="song-url">{{ song.url }}</text>
-          </div>
-
-          <!-- 操作按钮 -->
-          <div class="song-actions">
-            <text class="action-btn next-btn" @click="setAsNext(index, song)">[下]</text>
-            <text class="action-btn del-btn" @click="deleteSong(index, song)">[删]</text>
-          </div>
-        </div>
-        <!-- 列表底部留白 -->
-        <div style="height: 10px;"></div>
-      </scroller>
-
-    </div>
+    </slider>
   </div>
 </template>
 
 <script>
+import { musicMixin } from '../../res/music.js';
+import { qqBgMixin } from '../../res/qqbot.js';
+import { nowVersion } from '../../res/version.js';
+
 export default {
   name: 'desktop',
+  mixins: [musicMixin, qqBgMixin],
+
   data() {
     return {
+      appVersion: nowVersion || '1.0.0',
+      desktopMessages: [],
       time: '12:00',
-      date: '10月24日 星期四',
+      date: '10月24日 周四',
       timer: null,
-      bridge: null,
-      audioTimer: null,
-      Dbase: null,
-      isPaused: false,
-      pendingRetryCount: 0,
-      pendingRetryTimer: null,
-      
-      // 开发者模式点击计数
-      devClickCount: 0,
-      devClickTimer: null,
-      // --- 播控与列表相关状态 ---
-      isPlaying: false,
-      showPlaylist: false,           
-      playMode: 'sequence',          
-      defaultAlbum: 'https://img.icons8.com/color/96/music-record.png',
-      
-      // 当前播放歌曲对象
-      currentSong: {},
+      Shell: null
+    };
+  },
 
-      // 演示用播放列表
-      playlist: []
+  computed: {
+    qqBgRunning() {
+      return this.qqBgEnabled === true && this.qqBgConnected === true;
     }
   },
+
   created() {
     this.updateTime();
     this.timer = setInterval(this.updateTime, 1000);
-    try {
-      if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.on === 'function') {
-        $falcon.on('apps_music', this.onMusicEvent);
-      }
-    } catch (e) {}
-    this.checkPendingMusic();
   },
+
+  mounted() {
+    var self = this;
+    this.$nextTick(function() {
+      var M = null;
+      try { M = require('bridge'); } catch(e) {}
+      if (!M && typeof bridge !== 'undefined') M = bridge;
+      self.initDesktop(M);
+    });
+  },
+
   beforeDestroy() {
     if (this.timer) clearInterval(this.timer);
-    if (this.audioTimer) clearInterval(this.audioTimer);
-    if (this.bridge) { try { this.bridge.stopAudio(); } catch(e){} }
-    try {
-      if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.off === 'function') {
-        $falcon.off('apps_music', this.onMusicEvent);
-      }
-    } catch (e) {}
   },
+
   methods: {
-    // --- 原有时间与APP启动逻辑 ---
-    onShow() {
-      this.updateTime();
-      this.checkPendingMusic();
-    },
     updateTime() {
-      const now = new Date();
-      const hours = String(now.getHours()).padStart(2, '0');
-      const minutes = String(now.getMinutes()).padStart(2, '0');
-      this.time = `${hours}:${minutes}`;
-      const month = now.getMonth() + 1;
-      const day = now.getDate();
-      const weekDays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
-      this.date = `${month}月${day}日 ${weekDays[now.getDay()]}`;
-    },
-    checkPendingMusic() {
-      if (!this.ensureBridge()) {
-        if (this.pendingRetryCount < 8) {
-          this.pendingRetryCount++;
-          if (this.pendingRetryTimer) clearTimeout(this.pendingRetryTimer);
-          const self = this;
-          this.pendingRetryTimer = setTimeout(function(){ self.checkPendingMusic(); }, 300);
-        }
-        return;
-      }
-      if (!this.Dbase) return;
-      let item = null;
-      try { item = this.Dbase.read('apps_music_pending'); } catch(e){}
-      if (item && item.url) {
-        const song = this.normalizeIncomingSong(item);
-        this.upsertPlaylist(song);
-        this.currentSong = song;
-        const ok = this.playCurrentSongWithResult();
-        if (ok) {
-          try { this.Dbase.write('apps_music_pending', null); } catch(e){}
-          this.pendingRetryCount = 0;
-        } else {
-          if (this.pendingRetryCount < 8) {
-            this.pendingRetryCount++;
-            if (this.pendingRetryTimer) clearTimeout(this.pendingRetryTimer);
-            const self = this;
-            this.pendingRetryTimer = setTimeout(function(){ self.checkPendingMusic(); }, 500);
-          }
-        }
-      }
-    },
-    onTimeClick() {
-      // 连续 6 次点击时间区域进入开发者模式
-      var self = this;
-      self.devClickCount++;
-      if (self.devClickTimer) clearTimeout(self.devClickTimer);
-      if (self.devClickCount >= 6) {
-        self.devClickCount = 0;
-        // 进入设置页并自动开启开发者模式
-        $falcon.navTo('tools_settings', { devMode: true });
-        return;
-      }
-      // 2 秒内未凑够 6 次则重置
-      self.devClickTimer = setTimeout(function() {
-        self.devClickCount = 0;
-      }, 2000);
+      var now = new Date();
+      this.time = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+      var weekDays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+      this.date = (now.getMonth() + 1) + '月' + now.getDate() + '日 ' + weekDays[now.getDay()];
     },
 
     openApp(type) {
-      const routes = {
-        'files': 'tools_files', 'qq': 'apps_qqbot', 'claude': 'apps_chats',
-        'music': 'apps_music', 'bilibili': 'apps_bilis', 'fanqie': 'apps_fanqie', 'camera': 'tools_camera',
-        'gallery': 'tools_gallery', 'update': 'tools_update', 'settings': 'tools_settings'
+      var routes = {
+        'files':    'tools_files',
+        'qq':       'apps_qqbot',
+        'claude':   'apps_chats',
+        'music':    'apps_music',
+        'bilibili': 'apps_bilis',
+        'fanqie':   'apps_fanqie',
+        'camera':   'tools_camera',
+        'gallery':  'tools_gallery',
+        'settings': 'tools_settings',
+        'terminal': 'tools_terminal'
       };
-      if (routes[type]) {
+      if (routes[type] && typeof $falcon !== 'undefined') {
+        if (type === 'qq' && this.clearQQDesktopMessages) {
+          this.clearQQDesktopMessages();
+        }
         $falcon.navTo(routes[type], { from: 'desktop' });
       }
     },
 
-    forceExit() {
-      this.stopPlayback();
-      try {
-        let m = null;
-        if (typeof bridge !== 'undefined') m = bridge;
-        else m = require('bridge');
-        
-        if (m) {
-          if (m.Video && typeof m.Video.release === 'function') m.Video.release();
-          if (m.Fetch && typeof m.Fetch.release === 'function') m.Fetch.release();
-        }
-      } catch(e) {
-        console.error(e);
+    initDesktop(M) {
+      if (this.initBridge) {
+        this.initBridge(M);
       }
-      if (typeof $falcon !== 'undefined' && typeof $falcon.exitApp === 'function') {
-        $falcon.exitApp();
+      if (typeof $falcon !== 'undefined') {
+        $falcon.on('music_command', this.handleMusicCommand);
       }
-    },
-
-    // --- UI交互：列表面板控制 ---
-    togglePlaylist() {
-      this.showPlaylist = !this.showPlaylist;
-    },
-    // 阻断抽屉内的点击事件穿透到底层遮罩
-    catchClick() {
-      // 仅用于拦截点击，无需业务逻辑
-    },
-    changePlayMode(mode) {
-      this.playMode = mode;
-      // TODO: 调用原生/JSAPI同步播放模式
-    },
-    deleteSong(index, song) {
-      this.playlist.splice(index, 1);
-      // TODO: 同步到底层播放器列表
-    },
-    setAsNext(index, song) {
-      // 从原位置删除，并插入到当前歌曲之后 (仅演示UI逻辑)
-      const target = this.playlist.splice(index, 1)[0];
-      const currentIndex = this.playlist.findIndex(s => s.id === this.currentSong.id);
-      this.playlist.splice(currentIndex + 1, 0, target);
-      // TODO: 调用原生/JSAPI设定下一首播放
-    },
-
-    // --- 播放器原生功能预留接口 ---
-
-    onMusicEvent(e) {
-      const payload = (e && e.data) ? e.data : (e || {});
-      const action = payload.action || 'play';
-      if (action === 'play' && payload.song && payload.song.url) {
-        const item = this.normalizeIncomingSong(payload.song);
-        this.upsertPlaylist(item);
-        this.currentSong = item;
-        this.playCurrentSong();
-        return;
+      if (M) {
+        var actualM = M.default ? M.default : M;
+        if (actualM.Shell) this.Shell = actualM.Shell;
+        else if (M.Shell) this.Shell = M.Shell;
       }
-      if (action === 'stop') {
-        this.stopPlayback();
-        return;
+      if (this.initQQBackground) {
+        this.initQQBackground(M);
       }
-      if (action === 'queue' && Array.isArray(payload.list)) {
-        const mapped = payload.list.map(this.normalizeIncomingSong);
-        if (mapped.length > 0) {
-          this.playlist = mapped;
-          this.currentSong = mapped[0];
-          this.playCurrentSong();
-        }
-        return;
-      }
-    },
-
-    normalizeIncomingSong(s) {
-      return {
-        id: s.id || s.song_mid || s.mid || s.url || String(Date.now()),
-        name: s.name || s.title || '',
-        url: s.url || s.play_url || '',
-        cover: s.cover || this.defaultAlbum
-      };
-    },
-
-    upsertPlaylist(item) {
-      const idx = this.playlist.findIndex(it => it.id === item.id);
-      if (idx === -1) {
-        this.playlist.push({ id: item.id, name: item.name, url: item.url });
-      } else {
-        this.playlist[idx] = { id: item.id, name: item.name, url: item.url };
-      }
-    },
-
-    togglePlay() {
-      if (!this.ensureBridge()) return;
-      if (this.isPlaying) {
-        if (typeof this.bridge.pauseAudio === 'function') {
-          try { this.bridge.pauseAudio(); } catch(e){}
-          this.isPlaying = false;
-          this.isPaused = true;
-        } else {
-          try { this.bridge.stopAudio(); } catch(e){}
-          this.isPlaying = false;
-          this.isPaused = false;
-          this.clearAudioMonitor();
-        }
-        return;
-      }
-      if (this.isPaused) {
-        if (typeof this.bridge.resumeAudio === 'function') {
-          try { this.bridge.resumeAudio(); } catch(e){}
-          this.isPlaying = true;
-          this.isPaused = false;
-          this.startAudioMonitor();
-          return;
-        }
-      }
-      this.playCurrentSong();
-    },
-
-    nextTrack() {
-      const idx = this.computeNextIndexForButton();
-      if (idx !== -1) {
-        this.currentSong = this.playlist[idx];
-        this.playCurrentSong();
-      }
-    },
-
-    stopPlayback() {
-      if (this.ensureBridge()) {
-        try { this.bridge.stopAudio(); } catch(e){}
-      }
-      this.isPlaying = false;
-      this.isPaused = false;
-      this.clearAudioMonitor();
-    },
-
-    addSong(cover, url, playNow, continuePlaying, insertNext) {
-      // 供外部/原生调用的接口预留
-      console.log('添加歌曲', { cover, url, playNow, continuePlaying, insertNext });
-      // TODO: 调用底层JSAPI实现添加逻辑，并同步更新 this.playlist
-    },
-
-    setPlayState(autoContinue) {
-      console.log('设置连播状态:', autoContinue);
-      // TODO: JSAPI 设置底层连播状态
-    },
-
-    ensureBridge() {
-      if (this.bridge) return true;
-      let videoModule = null;
-      if (typeof bridge !== 'undefined') {
-        videoModule = bridge;
-      } else {
-        try { videoModule = require('bridge'); } catch(e){}
-      }
-      if (videoModule && videoModule.Video) {
-        this.bridge = videoModule.Video;
-        this.Dbase = videoModule.Datas || videoModule.Dbase || null;
-        return true;
-      }
-      return false;
-    },
-
-    playCurrentSong() {
-      if (!this.ensureBridge()) return;
-      if (!this.currentSong || !this.currentSong.url) return;
-      try { this.bridge.stopAudio(); } catch(e){}
-      try { this.bridge.playAudio(this.currentSong.url); } catch(e){}
-      this.isPlaying = true;
-      this.isPaused = false;
-      this.startAudioMonitor();
-    },
-    playCurrentSongWithResult() {
-      if (!this.ensureBridge()) return false;
-      if (!this.currentSong || !this.currentSong.url) return false;
-      try { this.bridge.stopAudio(); } catch(e){}
-      let ok = false;
-      try { ok = !!this.bridge.playAudio(this.currentSong.url); } catch(e){}
-      if (ok) {
-        this.isPlaying = true;
-        this.isPaused = false;
-        this.startAudioMonitor();
-      }
-      return ok;
-    },
-
-    startAudioMonitor() {
-      if (this.audioTimer) clearInterval(this.audioTimer);
-      const self = this;
-      this.audioTimer = setInterval(function() {
-        if (!self.bridge) return;
-        try {
-          if (typeof self.bridge.getAudioInfo === 'function') {
-            const info = self.bridge.getAudioInfo();
-            if (info && typeof info.playing === 'boolean') {
-              if (!info.playing && info.paused === true) {
-                self.isPlaying = false;
-                self.isPaused = true;
-              } else if (!info.playing && info.paused === false) {
-                self.handleTrackEnd();
-              } else {
-                self.isPlaying = true;
-                self.isPaused = false;
-              }
-              return;
-            }
-          }
-          if (typeof self.bridge.isAudioPlaying === 'function') {
-            const playing = self.bridge.isAudioPlaying();
-            if (!playing) {
-              self.handleTrackEnd();
-            }
-          }
-        } catch(e){}
-      }, 500);
-    },
-
-    clearAudioMonitor() {
-      if (this.audioTimer) clearInterval(this.audioTimer);
-      this.audioTimer = null;
-    },
-
-    handleTrackEnd() {
-      this.isPlaying = false;
-      this.isPaused = false;
-      const idx = this.computeNextIndexOnEnd();
-      if (idx === -1) {
-        this.clearAudioMonitor();
-        return;
-      }
-      this.currentSong = this.playlist[idx];
-      this.playCurrentSong();
-    },
-
-    computeCurrentIndex() {
-      if (!this.currentSong) return -1;
-      const idx = this.playlist.findIndex(s => s.id === this.currentSong.id);
-      return idx;
-    },
-
-    computeNextIndexOnEnd() {
-      if (!Array.isArray(this.playlist) || this.playlist.length === 0) return -1;
-      const idx = this.computeCurrentIndex();
-      if (idx === -1) return -1;
-      if (this.playMode === 'single') return idx;
-      if (this.playMode === 'random') {
-        if (this.playlist.length === 1) return idx;
-        let r = Math.floor(Math.random() * this.playlist.length);
-        if (r === idx) r = (r + 1) % this.playlist.length;
-        return r;
-      }
-      if (this.playMode === 'loop') {
-        return (idx + 1) % this.playlist.length;
-      }
-      if (this.playMode === 'sequence') {
-        if (idx + 1 < this.playlist.length) return idx + 1;
-        return -1;
-      }
-      return -1;
-    },
-
-    computeNextIndexForButton() {
-      if (!Array.isArray(this.playlist) || this.playlist.length === 0) return -1;
-      const idx = this.computeCurrentIndex();
-      if (idx === -1) return -1;
-      if (this.playMode === 'random') {
-        if (this.playlist.length === 1) return idx;
-        let r = Math.floor(Math.random() * this.playlist.length);
-        if (r === idx) r = (r + 1) % this.playlist.length;
-        return r;
-      }
-      return (idx + 1) % this.playlist.length;
+      // 不进行任何自动更新检查
     }
   }
 }
 </script>
 
 <style scoped>
-/* 全局容器：深邃夜空 */
-.wrapper {
-  background-color: #0b1120;
-  background-image: linear-gradient(to bottom right, #0f172a, #000000);
-  width: 100vw;
-  height: 100vh;
-  box-sizing: border-box;
-  justify-content: center; 
-  align-items: center;
-  position: relative; 
-  overflow: hidden; /* 防止子元素撑开产生滚动条 */
-}
+.wrapper { background-color: #000000; width: 640px; height: 260px; position: relative; }
+.desktop-slider { width: 640px; height: 260px; }
+.page { width: 640px; height: 260px; justify-content: center; align-items: center; }
 
-.launcher-container {
-  flex-direction: row; 
-  width: 100%;
-  height: 100%;
-  box-sizing: border-box;
-  padding: 16px;
-}
+/* ===== 第1页：应用列表 ===== */
+.apps-h-scroller { width: 640px; height: 260px; flex-direction: row; }
+.h-app-list { flex-direction: row; align-items: center; height: 260px; padding-left: 12px; padding-right: 12px; }
 
-/* --- 左侧区域 --- */
-.left-section {
-  width: 159px;
-  justify-content: space-between;
-  margin-right: 21px;
+/* 系统信息卡片 */
+.sys-card {
+  width: 120px;
+  height: 200px;
+  margin-right: 20px;
+  background-color: #5b21b6;
+  border-radius: 24px;
+  padding: 4px;
 }
-.clock-widget { padding-left: 5px; }
-.time-text {
-  color: #f1f5f9;
-  font-size: 42px; 
-  font-weight: 200; 
-  margin-bottom: 5px;
-}
-.date-text { color: #94a3b8; font-size: 18px; }
-
-/* 播控中心卡片 */
-.media-center {
-  height: 80px;
-  width: 159px;
-  background-color: #121823; 
-  border-radius: 16px;
-  flex-direction: row;
-  align-items: center;
-  padding: 12px;
-  border-width: 1px;
-  border-style: solid;
-  border-color: #1e293b;
-}
-.media-center:active { opacity: 0.8; }
-
-.album-art {
-  width: 37px;
-  height: 56px;
-  border-radius: 7px;
-  background-color: #334155;
-  margin-right: 8px;
-}
-.media-info {
+.sys-inner {
   flex: 1;
-  flex-direction: column;
-  justify-content: space-around;
-  height: 56px;
+  justify-content: center;
+  align-items: center;
+  padding: 14px 10px;
 }
-.song-title {
-  color: #f8fafc;
-  font-size: 16px;
+.sys-logo {
+  color: #ffffff;
+  font-size: 36px;
   font-weight: bold;
-  lines: 1;
-  text-overflow: ellipsis;
+  margin-bottom: 6px;
 }
-.media-controls { flex-direction: row; align-items: center; }
-.control-btn {
-  height: 28px;
-  justify-content: center;
-  align-items: center;
-  margin-right: 8px;
-  padding-top: 0;
-  padding-right: 2px;
-  padding-bottom: 0;
-  padding-left: 2px;
-}
-.control-btn:active { opacity: 0.5; transform: scale(0.9); }
-/* 替换Emoji后的文字按钮样式 */
-.btn-text { color: #e2e8f0; font-size: 15px; font-weight: bold; }
-
-/* --- 右侧 APP 区域 --- */
-.apps-section { flex: 1; flex-direction: row; }
-.app-column { width: 100px; flex-direction: column; justify-content: space-between; margin-right: 4px; }
-.app-item {
-  height: 100px;
-  flex-direction: column; 
-  justify-content: center;
-  align-items: center;
-  border-radius: 16px;
-  background-color: transparent;
-}
-.empty-item { opacity: 0; }
-.app-icon {
-  width: 36px; height: 54px; margin-bottom: 8px; border-radius: 8px;
-}
-.app-label {
-  color: #f8fafc; font-size: 13px; font-weight: normal;
-}
-.app-item:active { opacity: 0.6; transform: scale(0.92); }
-
-
-/* =========================================
-   右侧播放列表抽屉及遮罩样式
-========================================== */
-.mask {
-  position: absolute;
-  top: 0; left: 0; 
-  width: 100%;
-  height: 100%;
-  background-color: #000000;
-}
-
-.playlist-panel {
-  position: absolute;
-  top: 0;
-  right: -265px; 
-  width: 265px;
-  height: 100%;
-  background-color: #0f172a; 
-  border-left-width: 1px;
-  border-left-style: solid;
-  border-left-color: #1e293b;
-  flex-direction: column;
-  transition-property: right;
-  transition-duration: 0.3s;
-  transition-timing-function: ease-in-out;
-}
-
-/* 展开状态 */
-.panel-open { right: 0; }
-
-/* 播放模式栏 (取消了标题后，这里加上了适当的顶部间距) */
-.play-mode-bar {
-  flex-direction: row;
-  padding-top: 16px;
-  padding-right: 20px;
-  padding-bottom: 12px;
-  padding-left: 20px; 
-  border-bottom-width: 1px;
-  border-bottom-style: solid;
-  border-bottom-color: #1e293b;
-}
-.mode-item {
-  color: #64748b;
+.sys-title {
+  color: #ffffff;
   font-size: 15px;
-  margin-right: 18px;
-}
-.mode-active { color: #38bdf8; font-weight: bold; }
-
-/* 列表滚动区 */
-.playlist-scroller {
-  flex: 1;
-  width: 100%;
-}
-
-/* 列表单项 */
-.song-item {
-  flex-direction: row;
-  align-items: center;
-  padding-top: 12px;
-  padding-right: 20px;
-  padding-bottom: 12px;
-  padding-left: 20px;
-  border-bottom-width: 1px;
-  border-bottom-style: solid;
-  border-bottom-color: #111111;
-}
-
-/* 播放状态指示器 (文字版) */
-.playing-indicator {
-  width: 18px;
-  align-items: flex-start;
-  justify-content: center;
-  margin-right: 4px;
-}
-.indicator-icon { font-size: 13px; color: #38bdf8; font-weight: bold; }
-
-/* 歌曲信息 (名字 + 地址) */
-.song-info {
-  flex: 1;
-  flex-direction: column;
-  justify-content: center;
-}
-.song-name {
-  color: #e2e8f0;
-  font-size: 15px;
-  lines: 1;
-  text-overflow: ellipsis;
+  font-weight: bold;
   margin-bottom: 4px;
 }
-.text-active { color: #38bdf8; font-weight: bold; } /* 正在播放的高亮颜色 */
-
-.song-url {
-  color: #64748b;
+.sys-version {
+  color: rgba(255,255,255,0.65);
   font-size: 11px;
-  lines: 1;
-  text-overflow: ellipsis;
+  margin-bottom: 14px;
+}
+.sys-hint {
+  color: rgba(255,255,255,0.5);
+  font-size: 10px;
+  text-align: center;
 }
 
-/* 操作按钮组 */
-.song-actions {
+/* 应用图标 */
+.h-app-item {
+  width: 96px;
+  height: 200px;
+  justify-content: center;
+  align-items: center;
+  margin-right: 4px;
+}
+.h-app-item:active { opacity: 0.65; }
+.app-icon { width: 72px; height: 72px; margin-bottom: 10px; border-radius: 18px; }
+.app-label { color: #e2e8f0; font-size: 12px; text-align: center; }
+
+/* ===== 第2页：消息+时钟 ===== */
+.screen2-container { flex-direction: row; width: 640px; height: 260px; }
+
+.messages-section {
+  width: 410px;
+  height: 260px;
+  padding-top: 12px;
+  padding-left: 12px;
+  padding-bottom: 12px;
+  padding-right: 8px;
+}
+.msg-list { width: 390px; height: 236px; }
+
+.msg-empty {
+  flex: 1;
+  justify-content: center;
+  align-items: center;
+  padding-top: 80px;
+}
+.msg-empty-txt { color: #475569; font-size: 13px; }
+
+.msg-item {
   flex-direction: row;
   align-items: center;
-  margin-left: 10px;
+  padding-top: 9px;
+  padding-bottom: 9px;
+  padding-left: 12px;
+  padding-right: 12px;
+  background-color: #ffffff;
+  border-radius: 18px;
+  margin-bottom: 7px;
 }
-.action-btn {
-  font-size: 14px;
-  padding: 5px;
-  margin-left: 8px;
-  font-weight: bold;
+.msg-item:active { opacity: 0.7; }
+
+.msg-icon-box {
+  width: 38px;
+  height: 38px;
+  border-radius: 19px;
+  justify-content: center;
+  align-items: center;
+  margin-right: 10px;
 }
-.next-btn { color: #cbd5e1; }
-.del-btn { color: #f87171; }
-.action-btn:active { opacity: 0.5; }
+.msg-icon-txt { font-size: 16px; }
+.msg-content { flex: 1; }
+.msg-title-row {
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 3px;
+}
+.msg-title { color: #1e293b; font-size: 14px; font-weight: bold; }
+.msg-time { color: #94a3b8; font-size: 11px; }
+.msg-desc { color: #64748b; font-size: 12px; }
+.msg-avatar { width: 38px; height: 38px; border-radius: 19px; margin-right: 10px; background-color: #e5e5e7; }
+.msg-count-dot {
+  min-width: 20px;
+  height: 20px;
+  border-radius: 10px;
+  background-color: #ef4444;
+  justify-content: center;
+  align-items: center;
+  padding-left: 5px;
+  padding-right: 5px;
+  margin-left: 6px;
+}
+.msg-count-txt { color: #ffffff; font-size: 10px; font-weight: bold; }
+
+/* 时钟 */
+.clock-section {
+  width: 230px;
+  height: 260px;
+  justify-content: center;
+  align-items: center;
+  padding-right: 18px;
+}
+.clock-widget { align-items: flex-end; width: 100%; }
+.time-text { color: #ddd6fe; font-size: 52px; font-weight: 200; line-height: 58px; text-align: right; }
+.date-row { flex-direction: row; align-items: center; justify-content: flex-end; margin-top: 8px; }
+.qq-status-icon { width: 18px; height: 18px; border-radius: 5px; margin-right: 6px; }
+.qq-status-icon:active { opacity: 0.6; }
+.date-text { color: #64748b; font-size: 13px; text-align: right; }
+
+/* ===== 第3页：音乐播控 ===== */
+.media-card { width: 640px; height: 260px; background-color: #080810; position: relative; overflow: hidden; }
+.bg-image { position: absolute; top: 0; left: 0; width: 640px; height: 260px; opacity: 0.4; }
+.bg-overlay { position: absolute; top: 0; left: 0; width: 640px; height: 260px; background-color: rgba(0,0,0,0.78); }
+.media-content {
+  flex: 1;
+  flex-direction: row;
+  padding-top: 22px;
+  padding-bottom: 22px;
+  padding-left: 28px;
+  padding-right: 28px;
+}
+.media-left {
+  flex: 1.2;
+  flex-direction: column;
+  justify-content: space-between;
+  border-right-width: 1px;
+  border-right-color: rgba(255,255,255,0.08);
+  border-right-style: solid;
+  padding-right: 22px;
+}
+.info-area { flex-direction: row; align-items: center; }
+.cover { width: 70px; height: 70px; border-radius: 16px; margin-right: 14px; background-color: #1a1a2e; }
+.text-area { flex: 1; }
+.song-title { color: #f8fafc; font-size: 17px; font-weight: bold; }
+.song-subtitle { color: #64748b; font-size: 12px; margin-top: 5px; }
+
+.progress-area { margin-top: 8px; }
+.progress-bar { height: 4px; background-color: rgba(255,255,255,0.1); border-radius: 2px; }
+.progress-current { height: 4px; background-color: #818cf8; border-radius: 2px; }
+.time-text-box { flex-direction: row; justify-content: space-between; margin-top: 5px; }
+.time-text-small { color: #475569; font-size: 11px; }
+
+.control-area { flex-direction: row; justify-content: space-between; align-items: center; }
+.btn-text { color: #94a3b8; font-size: 14px; }
+.btn-play { color: #818cf8; font-size: 18px; font-weight: bold; }
+.btn-text:active { opacity: 0.5; }
+.btn-play:active { opacity: 0.5; }
+
+.media-right { flex: 1; padding-left: 16px; padding-right: 8px; justify-content: center; align-items: center; }
+.lyric-mask { width: 100%; height: 160px; overflow: hidden; position: relative; }
+.empty-lyric { justify-content: center; align-items: center; }
+.lyric-wrapper {
+  width: 100%;
+  position: absolute;
+  top: 64px;
+  transition-property: transform;
+  transition-duration: 0.4s;
+  transition-timing-function: ease-in-out;
+}
+.lyric-line { width: 100%; height: 32px; line-height: 32px; text-align: center; color: rgba(255,255,255,0.28); font-size: 13px; }
+.lyric-active { color: #f8fafc; font-size: 15px; font-weight: bold; }
+
+/* 播放队列 */
+.queue-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: rgba(0,0,0,0.6);
+  justify-content: center;
+  align-items: center;
+}
+.queue-panel {
+  width: 380px;
+  height: 190px;
+  background-color: #13131f;
+  border-radius: 20px;
+  padding: 16px;
+  border-width: 1px;
+  border-color: rgba(255,255,255,0.08);
+  border-style: solid;
+}
+.queue-header {
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+  border-bottom-width: 1px;
+  border-bottom-color: rgba(255,255,255,0.08);
+  border-bottom-style: solid;
+  padding-bottom: 10px;
+}
+.queue-title { color: #ffffff; font-size: 14px; font-weight: bold; }
+.queue-clear { color: #6b7280; font-size: 12px; }
+.queue-scroll { width: 352px; height: 128px; }
+.queue-item { padding-top: 9px; padding-bottom: 9px; padding-left: 10px; padding-right: 10px; border-radius: 10px; margin-bottom: 3px; }
+.queue-item:active { background-color: #1e1e2e; }
+.queue-item-txt { color: #8E8E93; font-size: 12px; }
+.empty-state { align-items: center; justify-content: center; padding-top: 36px; }
+.empty-txt { color: #64748b; font-size: 13px; }
 </style>

@@ -89,7 +89,7 @@ bool Photo::initV4L2() {
     // 查询设备能力
     struct v4l2_capability cap;
     if (ioctl(fd, VIDIOC_QUERYCAP, &cap) < 0) {
-        loli_log("[Photo] VIDIOC_QUERYCAP: %s", strerror(errno));
+        LOG_E("[Photo] VIDIOC_QUERYCAP: %s", strerror(errno));
         close(fd);
         fd = -1;
         return false;
@@ -104,7 +104,7 @@ bool Photo::initV4L2() {
     fmt.fmt.pix.field = V4L2_FIELD_NONE;
     
     if (ioctl(fd, VIDIOC_S_FMT, &fmt) < 0) {
-        loli_log("[Photo] VIDIOC_S_FMT: %s", strerror(errno));
+        LOG_E("[Photo] VIDIOC_S_FMT: %s", strerror(errno));
         close(fd);
         fd = -1;
         return false;
@@ -126,7 +126,7 @@ bool Photo::initV4L2() {
     req.memory = V4L2_MEMORY_MMAP;
     
     if (ioctl(fd, VIDIOC_REQBUFS, &req) < 0) {
-        loli_log("[Photo] VIDIOC_REQBUFS: %s", strerror(errno));
+        LOG_E("[Photo] VIDIOC_REQBUFS: %s", strerror(errno));
         close(fd);
         fd = -1;
         return false;
@@ -140,7 +140,7 @@ bool Photo::initV4L2() {
         buf.index = i;
         
         if (ioctl(fd, VIDIOC_QUERYBUF, &buf) < 0) {
-            loli_log("[Photo] VIDIOC_QUERYBUF: %s", strerror(errno));
+            LOG_E("[Photo] VIDIOC_QUERYBUF: %s", strerror(errno));
             close(fd);
             fd = -1;
             return false;
@@ -150,7 +150,7 @@ bool Photo::initV4L2() {
         bufferMappings[i].start = mmap(NULL, buf.length, PROT_READ | PROT_WRITE, 
                                         MAP_SHARED, fd, buf.m.offset);
         if (bufferMappings[i].start == MAP_FAILED) {
-            loli_log("[Photo] mmap: %s", strerror(errno));
+            LOG_E("[Photo] mmap: %s", strerror(errno));
             close(fd);
             fd = -1;
             return false;
@@ -158,7 +158,7 @@ bool Photo::initV4L2() {
         
         // 入队
         if (ioctl(fd, VIDIOC_QBUF, &buf) < 0) {
-            loli_log("[Photo] VIDIOC_QBUF: %s", strerror(errno));
+            LOG_E("[Photo] VIDIOC_QBUF: %s", strerror(errno));
             close(fd);
             fd = -1;
             return false;
@@ -168,7 +168,7 @@ bool Photo::initV4L2() {
     // 开始流
     int type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
     if (ioctl(fd, VIDIOC_STREAMON, &type) < 0) {
-        loli_log("[Photo] VIDIOC_STREAMON: %s", strerror(errno));
+        LOG_E("[Photo] VIDIOC_STREAMON: %s", strerror(errno));
         close(fd);
         fd = -1;
         return false;
@@ -198,7 +198,7 @@ void Photo::closeV4L2() {
 
 void Photo::captureLoop() {
     if (!initV4L2()) {
-        loli_log("[Photo] V4L2 init failed");
+        LOG_E("[Photo] V4L2 init failed");
         return;
     }
     
@@ -213,7 +213,7 @@ void Photo::captureLoop() {
         
         int r = select(fd + 1, &fds, NULL, NULL, &tv);
         if (r == -1) {
-            loli_log("[Photo] select: %s", strerror(errno));
+            LOG_E("[Photo] select: %s", strerror(errno));
             break;
         }
         if (r == 0) {
@@ -226,7 +226,7 @@ void Photo::captureLoop() {
         buf.memory = V4L2_MEMORY_MMAP;
         
         if (ioctl(fd, VIDIOC_DQBUF, &buf) < 0) {
-            loli_log("[Photo] VIDIOC_DQBUF: %s", strerror(errno));
+            LOG_E("[Photo] VIDIOC_DQBUF: %s", strerror(errno));
             continue;
         }
         
@@ -245,7 +245,7 @@ void Photo::captureLoop() {
         
         // 重新入队
         if (ioctl(fd, VIDIOC_QBUF, &buf) < 0) {
-            loli_log("[Photo] VIDIOC_QBUF: %s", strerror(errno));
+            LOG_E("[Photo] VIDIOC_QBUF: %s", strerror(errno));
             break;
         }
     }
@@ -279,14 +279,14 @@ void Photo::start(JQUTIL_NS::JQFunctionInfo &info) {
     // 创建共享内存
     shmKey = shmget(IPC_PRIVATE, width * height * 3, IPC_CREAT | 0666);
     if (shmKey < 0) {
-        loli_log("[Photo] shmget: %s", strerror(errno));
+        LOG_E("[Photo] shmget: %s", strerror(errno));
         info.GetReturnValue().Set(JS_NewBool(ctx, false));
         return;
     }
     
     shmPtr = shmat(shmKey, NULL, 0);
     if (shmPtr == (void*)-1) {
-        loli_log("[Photo] shmat: %s", strerror(errno));
+        LOG_E("[Photo] shmat: %s", strerror(errno));
         shmctl(shmKey, IPC_RMID, NULL);
         shmKey = -1;
         info.GetReturnValue().Set(JS_NewBool(ctx, false));

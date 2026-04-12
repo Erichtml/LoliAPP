@@ -1,19 +1,8 @@
 /**
  * Video.h — LoliAPP S6 版本
  *
- * 完全移除 GStreamer，所有功能均通过 ffmpeg 子进程实现：
- *  - 视频播放：ffmpeg → rawvideo BGRA → pipe → C++ 旋转 → /dev/fb0 子区域
- *  - 视频音轨：ffmpeg -vn → ALSA (自动探测蓝牙 bluealsa)
- *  - 独立音频 API：ffmpeg 子进程，SIGSTOP/SIGCONT 暂停恢复
- *  - 录音：arecord 子进程
- *  - 网络流媒体：URL 直接传给 ffmpeg，-re 控制帧率
- *
- * 坐标约定：play(path, lx, ly, lw, lh) 均为逻辑横屏坐标系
- *   - 物理屏幕尺寸启动时通过 fbset 读取
- *   - 逻辑横屏尺寸 = 物理高×物理宽（硬件旋转 270° CW）
- *   - 默认播放区域会自动避开右侧控制条和底部进度条
- *
- * 日志：所有运行时错误写入 /userdata/applog/loli_s6_dev.txt
+ * 以参考版（硬编码常量+双缓冲fb）为基础，附加 setScaleMode 功能。
+ * 硬编码 PHYS_W/H 彻底规避 fbset 查询失败问题。
  */
 #ifndef VIDEO_H
 #define VIDEO_H
@@ -21,7 +10,6 @@
 #include "jqutil_v2/jqutil.h"
 
 #include <string>
-#include <vector>
 #include <thread>
 #include <atomic>
 #include <mutex>
@@ -30,42 +18,31 @@
 #include <cstdarg>
 #include <sys/types.h>
 
-// ============================================================
-//  默认屏幕参数（fbset 失败时兜底）
-// ============================================================
-constexpr int VIDEO_DEFAULT_PHYS_W = 260;
-constexpr int VIDEO_DEFAULT_PHYS_H = 640;
-constexpr int VIDEO_SIDE_PANEL_W = 50;
-constexpr int VIDEO_BOTTOM_BAR_H = 40;
+// S6 硬件固定参数（物理屏 270°CW 旋转）
+constexpr int PHYS_W  = 260;
+constexpr int PHYS_H  = 640;
+constexpr int LOGIC_W = PHYS_H;   // 逻辑横屏宽 640
+constexpr int LOGIC_H = PHYS_W;   // 逻辑横屏高 260
 #define PIXEL_BYTES 4
 
-// ============================================================
-//  全局日志
-// ============================================================
 #include "loli_log.h"
 
-// ============================================================
-//  VideoBridge
-// ============================================================
 class VideoBridge : public JQUTIL_NS::JQBaseObject {
 public:
     VideoBridge();
     ~VideoBridge() override;
 
-    // 视频播放接口（ffmpeg→/dev/fb0 子区域）
-    void play(JQUTIL_NS::JQFunctionInfo& info);   // (path, lx, ly, lw, lh)
+    void play(JQUTIL_NS::JQFunctionInfo& info);
     void pause(JQUTIL_NS::JQFunctionInfo& info);
     void resume(JQUTIL_NS::JQFunctionInfo& info);
     void stop(JQUTIL_NS::JQFunctionInfo& info);
-    void seek(JQUTIL_NS::JQFunctionInfo& info);   // (position_ms)
-    void getInfo(JQUTIL_NS::JQFunctionInfo& info);// → {position, duration}
+    void seek(JQUTIL_NS::JQFunctionInfo& info);
+    void getInfo(JQUTIL_NS::JQFunctionInfo& info);
 
-    // 录音接口（arecord）
     void startRecord(JQUTIL_NS::JQFunctionInfo& info);
     void stopRecord(JQUTIL_NS::JQFunctionInfo& info);
     void isRecording(JQUTIL_NS::JQFunctionInfo& info);
 
-    // 独立音频播放接口（ffmpeg→ALSA）
     void playAudio(JQUTIL_NS::JQFunctionInfo& info);
     void pauseAudio(JQUTIL_NS::JQFunctionInfo& info);
     void resumeAudio(JQUTIL_NS::JQFunctionInfo& info);
@@ -74,120 +51,94 @@ public:
     void getAudioInfo(JQUTIL_NS::JQFunctionInfo& info);
     void isAudioPlaying(JQUTIL_NS::JQFunctionInfo& info);
     void setAudioVolume(JQUTIL_NS::JQFunctionInfo& info);
-    void setMuted(JQUTIL_NS::JQFunctionInfo& info);  // true=静音,false=出声
+
+    void setMuted(JQUTIL_NS::JQFunctionInfo& info);
     void setRotate(JQUTIL_NS::JQFunctionInfo& info);
     void setScaleMode(JQUTIL_NS::JQFunctionInfo& info);
-    void setAudioTrack(JQUTIL_NS::JQFunctionInfo& info);  // 设置独立音轨URL  // true=横屏(旋转270°),false=竖屏(不旋转)
-    void setSpeed(JQUTIL_NS::JQFunctionInfo& info);   // (speed: 0.5~4.0)
+    void setAudioTrack(JQUTIL_NS::JQFunctionInfo& info);
+    void setSpeed(JQUTIL_NS::JQFunctionInfo& info);
 
-    // 音频输出设备管理
-    void listAudioDevices(JQUTIL_NS::JQFunctionInfo& info); // → [{name,type,label}]
-    void setAudioOutput(JQUTIL_NS::JQFunctionInfo& info);   // (deviceName: str)
-    void getAudioOutput(JQUTIL_NS::JQFunctionInfo& info);   // → deviceName: str
+    void listAudioDevices(JQUTIL_NS::JQFunctionInfo& info);
+    void setAudioOutput(JQUTIL_NS::JQFunctionInfo& info);
+    void getAudioOutput(JQUTIL_NS::JQFunctionInfo& info);
 
-    // 日志等级控制（供开发者模式调用）
-    void setLogLevel(JQUTIL_NS::JQFunctionInfo& info);  // (level: 0-3)
-    void getLogLevel(JQUTIL_NS::JQFunctionInfo& info);  // → level: int
-    void release(JQUTIL_NS::JQFunctionInfo& info);      // 主动释放资源
-
+    void setLogLevel(JQUTIL_NS::JQFunctionInfo& info);
+    void getLogLevel(JQUTIL_NS::JQFunctionInfo& info);
 
     static JSValue CreateClass(JQUTIL_NS::JQModuleEnv* env);
 
 private:
-    // ── 视频内部 ─────────────────────────────────────────────
     struct VideoCtx {
-        pid_t   pid    = -1;   // ffmpeg 统一进程（视频+音频通过FIFO）
-        FILE*   fp     = nullptr;
-        pid_t   apid   = -1;   // aplay/bluealsa-aplay 进程
+        pid_t  pid  = -1;
+        FILE*  fp   = nullptr;
+        pid_t  apid = -1;
         int lx=0, ly=0, lw=0, lh=0;
-        int px=0, py=0, pw=0,  ph=0;
+        int px=0, py=0, pw=0, ph=0;
     } vctx_;
 
-    std::thread       renderThread_;
-    std::atomic<bool> renderRunning_{false};
-    std::atomic<bool> renderPaused_{false};
-    std::mutex        videoMtx_;
+    std::thread        renderThread_;
+    std::atomic<bool>  renderRunning_{false};
+    std::atomic<bool>  renderPaused_{false};
+    std::mutex         videoMtx_;
 
-    // fb0 双缓冲
-    int       fbFd_       = -1;
-    uint8_t*  fbBuf_      = nullptr;
-    int       fbVirtH_    = 0;
-    int       fbLineBytes_= 0;
-    int       fbPageCount_= 1;
-    size_t    fbMapSize_  = 0;
-    int       fbBpp_      = 32;
-    int       fbBytesPerPixel_ = 4;
-    int       physW_      = VIDEO_DEFAULT_PHYS_W;
-    int       physH_      = VIDEO_DEFAULT_PHYS_H;
-    int       logicW_     = VIDEO_DEFAULT_PHYS_H;
-    int       logicH_     = VIDEO_DEFAULT_PHYS_W;
+    // 帧缓冲（双缓冲 + vsync）
+    int       fbFd_     = -1;
+    uint32_t* fbBuf_    = nullptr;
+    int       fbVirtH_  = 0;
+    int       fbBufIdx_ = 0;
 
-    // 旋转临时缓冲（最大视频区域）
-
-    // 时间跟踪（ms）
-    int64_t tStart_    = 0;
-    int64_t tPausedAcc_= 0;
-    int64_t tPauseAt_  = 0;
-    int64_t tSeekBase_ = 0;
-    int64_t tDuration_ = 0;
+    // 时间跟踪
+    int64_t tStart_     = 0;
+    int64_t tPausedAcc_ = 0;
+    int64_t tPauseAt_   = 0;
+    int64_t tSeekBase_  = 0;
+    int64_t tDuration_  = 0;
 
     std::string videoPath_;
-    std::string audioTrackUrl_;  // DASH 独立音轨URL（空=无分离音轨）
-    bool videoMuted_  = true;   // 默认静音，前端点击后开声
-    bool videoRotate_ = true;   // true=横屏(transpose=2), false=竖屏(无旋转)
-    bool videoKeepAspect_ = true;  // true=等比缩放，false=拉伸铺满
-    bool autoLayout_ = true;       // true=由 native 根据控件状态自动算区域
-    double playbackSpeed_ = 1.0;  // 播放倍速
-    std::string audioOutputDevice_;   // 用户选择的音频输出设备（空=自动）
+    std::string audioTrackUrl_;
+    bool   videoMuted_      = true;
+    bool   videoRotate_     = true;
+    bool   videoKeepAspect_ = true;
+    double playbackSpeed_   = 1.0;
+    std::string audioOutputDevice_;
 
-    bool    refreshDisplayGeometry();
-    bool    openFb();
-    void    closeFb();
-    void    stopVideoPipeline(bool closeFramebuffer);
-    bool    restartVideoAtCurrentPosition(bool preservePauseState);
-    int64_t currentPlaybackPositionMs() const;
-    void    recalcVideoRectLocked();
-    void    clearRegionOnAllPages(int px, int py, int pw, int ph);
-    void    renderFrameToRegion(const uint8_t* frame, int px, int py, int pw, int ph);
-    void    renderThreadFn();
-    void    stopVideoInternal();
-    bool    startCombinedProcess(const std::string& path, double seekSec);
-    void    startAudioPlayer();
-    void    stopAudioPlayer();
+    bool openFb();
+    void closeFb();
+    void stopVideoInternal();
+    void renderFrameToRegion(const uint8_t* frame, int px, int py, int pw, int ph);
+    void renderThreadFn();
+    bool startCombinedProcess(const std::string& path, double seekSec);
+    void startAudioPlayer();
+    void stopAudioPlayer();
     int64_t probeDurationMs(const std::string& path);
-    static  int64_t nowMs();
-    static  bool    isHttpUrl(const std::string& path);
-    static  bool    needBiliHeader(const std::string& path);
-    static  bool    queryFramebufferGeometry(int& physW, int& physH, int& virtW, int& virtH);
-    // 逻辑→物理坐标转换（270° CW 硬件旋转下）
-    void    logicToPhys(int lx, int ly, int lw, int lh,
-                        int& px, int& py, int& pw, int& ph) const;
+    static int64_t nowMs();
+    static bool    isHttpUrl(const std::string& path);
+    static bool    needBiliHeader(const std::string& path);
+    static void    logicToPhys(int lx, int ly, int lw, int lh,
+                               int& px, int& py, int& pw, int& ph);
+    std::string    getAlsaDevice();
 
-    // ── 录音内部 ─────────────────────────────────────────────
+    // 录音
     pid_t       recPid_   = -1;
-    std::string recPath_;
-    std::string recTmp_;
+    std::string recPath_, recTmp_;
     bool        recording_= false;
     int         recRate_  = 44100;
     void cleanupRecord();
 
-    // ── 音频播放内部（ffmpeg→ALSA 子进程）────────────────────
+    // 独立音频
     struct AudioCtx {
-        pid_t   pid   = -1;
-        // 音频监控：定期 waitpid(WNOHANG) 检测播放结束
-        bool    paused= false;
-        int64_t seekMs= 0;   // 最近一次 seek 位置
-        int64_t startMs=0;
+        pid_t   pid    = -1;
+        bool    paused = false;
+        int64_t seekMs = 0;
+        int64_t startMs= 0;
         int64_t pauseAcc=0;
         int64_t pauseAt =0;
     } actx_;
 
-    std::thread audioMonThread_;
+    std::thread       audioMonThread_;
     std::atomic<bool> audioMonRunning_{false};
-
     void stopAudioInternal();
     void audioMonitorFn();
-    std::string getAlsaDevice();
 };
 
 #endif // VIDEO_H

@@ -1,147 +1,480 @@
 <template>
-  <div class="app">
-
-    <!-- 左侧：日志区 -->
-    <div class="log-area">
-      <text class="log-title">SYSTEM LOGS</text>
-      <div class="log-box">
-        <text v-for="(item, i) in logs" :key="i" class="log-text" :style="{color: item.color}">{{ item.msg }}</text>
-      </div>
-
-      <div class="info-bar">
-        <div class="info-item">
-          <text class="info-label">屏幕</text>
-          <text class="info-value">{{ screenInfo }}</text>
-        </div>
-        <div class="info-item">
-          <text class="info-label">音频</text>
-          <div class="driver-status">
-            <div class="mini-dot" :style="{backgroundColor: audioDriver.ready ? '#00e676':'#ff5252'}"></div>
-            <text class="info-value">{{ audioDriver.name }}</text>
-          </div>
-        </div>
-        <div class="info-item">
-          <text class="info-label">视频</text>
-          <div class="driver-status">
-            <div class="mini-dot" :style="{backgroundColor: videoDriver.ready ? '#00e676':'#ff5252'}"></div>
-            <text class="info-value">{{ videoDriver.name }}</text>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- 右侧：控制区 -->
-    <div class="ctrl-area">
-      <div class="status-row">
-        <div class="dot" :style="{backgroundColor: bridgeReady ? '#00e676':'#ff5252'}"></div>
-        <text class="status-txt">{{ bridgeReady ? 'Engine Ready' : 'Disconnected' }}</text>
-      </div>
-
-      <div class="proxy-card">
-        <text class="proxy-title">API 主域名</text>
-        <text class="proxy-value">{{ apiBase }}</text>
-        <text class="proxy-sub">影响 AI、B 站、音乐、漫画、Iwara、Wetvag、语音识别</text>
-        <div class="proxy-actions">
-          <div class="proxy-btn proxy-btn-main" @click="editApiBase">
-            <text class="proxy-btn-txt proxy-btn-txt-dark">修改</text>
-          </div>
-          <div class="proxy-btn proxy-btn-sub" @click="resetApiBase">
-            <text class="proxy-btn-txt">默认</text>
-          </div>
-        </div>
-      </div>
-
-      <!-- 开发者模式未开启：显示普通按钮 -->
-      <div v-if="!devMode">
-        <div class="btn" @click="toggleAdb">
-          <text class="btn-title">ADB: {{ adbState ? 'ON' : 'OFF' }}</text>
-          <text class="btn-sub">{{ adbState ? '撤销授权' : '授权ADB' }}</text>
+  <div class="root">
+    
+    <scroller class="sidebar" show-scrollbar="false" over-scroll="60" over-fling="60">
+      <div class="sidebar-content">
+        <text class="header-title">设置</text>
+        
+        <div class="search-bar">
+          <image class="search-icon" :src="require('./src/res/imgs/svg_search.png')"></image>
+          <text class="search-text">搜索系统设置项</text>
         </div>
 
-        <div class="btn" @click="boostAudioQuality">
-          <text class="btn-title">提升蓝牙音质</text>
-          <text class="btn-sub">SBC Quality 0 -> 2</text>
-        </div>
-        <div class="btn-row">
-          <div class="btn half" @click="reloadAudio">
-            <text class="btn-title small-txt">重载音频</text>
-          </div>
-          <div class="btn half" @click="reloadVideo">
-            <text class="btn-title small-txt">重载视频</text>
-          </div>
-        </div>
-        <div class="btn small" @click="refreshAll">
-          <text class="btn-title small-txt">刷新状态 / 清空日志</text>
-        </div>
-      </div>
-
-      <!-- 开发者模式：显示高级设置 -->
-      <div v-if="devMode">
-        <text class="dev-title">[ 开发者模式 ]</text>
-
-        <!-- 日志等级 -->
-        <div class="dev-section">
-          <text class="dev-label">日志等级</text>
-          <div class="level-row">
-            <div class="level-btn" :style="{backgroundColor: logLevel===0?'#007bff':'#222'}" @click="setLogLevel(0)">
-              <text class="level-txt">DEBUG</text>
+        <div class="card">
+          <div v-for="(item, i) in navItems" :key="i">
+            <div class="item" @click="selectNav(i)" :style="{ backgroundColor: activeNav === i ? '#2c2c2e' : 'transparent' }">
+              <div class="icon-box" :style="{ backgroundColor: item.bg }">
+                <image class="icon-img" :src="item.icon" resize="contain"></image>
+              </div>
+              <div class="item-body">
+                <text class="item-title">{{ item.label }}</text>
+                <text class="item-subtitle" v-if="item.sub">{{ item.sub }}</text>
+              </div>
+              <div v-if="i === 1" class="mini-dot" :style="{ backgroundColor: bridgeReady ? '#34C759' : '#FF3B30' }"></div>
             </div>
-            <div class="level-btn" :style="{backgroundColor: logLevel===1?'#007bff':'#222'}" @click="setLogLevel(1)">
-              <text class="level-txt">INFO</text>
+            <div class="divider" v-if="i < navItems.length - 1"></div>
+          </div>
+        </div>
+      </div>
+    </scroller>
+
+    <scroller class="main-panel" show-scrollbar="false" ref="mainScroller" over-scroll="60" over-fling="60">
+      <div class="main-content">
+        
+        <!-- ================= 0. 蓝牙设置 ================= -->
+        <div v-if="activeNav === 0" class="page">
+          <text class="section-title">状态与信息</text>
+          <div class="card">
+            <div class="item">
+              <div class="item-body">
+                <text class="item-title">SBC Quality</text>
+                <text class="item-subtitle">当前蓝牙音频编码等级</text>
+              </div>
+              <text class="status-text" :style="{ color: btQuality >= 2 ? '#34C759' : '#8e8e93' }">{{ btQualityLabel }}</text>
             </div>
-            <div class="level-btn" :style="{backgroundColor: logLevel===2?'#ff9900':'#222'}" @click="setLogLevel(2)">
-              <text class="level-txt">WARN</text>
+            <div class="divider"></div>
+            <div class="item">
+              <div class="item-body">
+                <text class="item-title">服务状态</text>
+              </div>
+              <text class="status-text">{{ btProcess }}</text>
             </div>
-            <div class="level-btn" :style="{backgroundColor: logLevel===3?'#ff3333':'#222'}" @click="setLogLevel(3)">
-              <text class="level-txt">ERROR</text>
+          </div>
+
+          <text class="section-title">切换音质</text>
+          <div class="card">
+            <div class="item" @click="setBtQuality(0)">
+              <div class="item-body">
+                <text class="item-title">以 Quality 0 启动</text>
+                <text class="item-subtitle">标准质量 · 默认参数</text>
+              </div>
+              <text class="arrow">›</text>
+            </div>
+            <div class="divider"></div>
+            <div class="item" @click="setBtQuality(2)">
+              <div class="item-body">
+                <text class="item-title">以 Quality 2 启动</text>
+                <text class="item-subtitle">高音质 · 推荐使用</text>
+              </div>
+              <div class="badge"><text class="badge-text">推荐</text></div>
+            </div>
+            <div class="divider"></div>
+            <div class="item" @click="setBtQuality(3)">
+              <div class="item-body">
+                <text class="item-title">以 Quality 3 启动</text>
+                <text class="item-subtitle">极高音质 · 实验性</text>
+              </div>
+              <div class="badge-orange"><text class="badge-text-orange">实验</text></div>
             </div>
           </div>
         </div>
 
-        <!-- 音频输出设备 -->
-        <div class="dev-section">
-          <text class="dev-label">音频输出: {{ currentDevice || '自动' }}</text>
-          <div class="device-list">
-            <div v-for="(d, i) in audioDevices" :key="i"
-                 class="device-item"
-                 :style="{backgroundColor: currentDevice===d.name?'#004d00':'#1a1a1a'}"
-                 @click="selectAudioDevice(d)">
-              <text class="device-txt">{{ d.label }}</text>
+        <!-- ================= 1. 开发者选项 ================= -->
+        <div v-if="activeNav === 1" class="page">
+          <text class="section-title">API 主域名</text>
+          <div class="card">
+            <div class="item">
+              <div class="item-body">
+                <text class="item-title">{{ apiBase }}</text>
+                <text class="item-subtitle">影响漫画、Iwara、AI、音乐、B站</text>
+              </div>
             </div>
-            <div class="device-item" :style="{backgroundColor: currentDevice===''?'#004d00':'#1a1a1a'}"
-                 @click="selectAudioDevice(null)">
-              <text class="device-txt">自动检测</text>
+            <div class="divider"></div>
+            <div class="item" @click="editApiBase">
+              <div class="item-body"><text class="item-title" style="color: #007aff;">修改域名</text></div>
+              <text class="arrow">›</text>
+            </div>
+            <div class="divider"></div>
+            <div class="item" @click="resetApiBase">
+              <div class="item-body"><text class="item-title" style="color: #8e8e93;">恢复默认</text></div>
+              <text class="arrow">›</text>
+            </div>
+          </div>
+
+          <text class="section-title">系统调试</text>
+          <div class="card">
+            <div class="item" @click="toggleAdb">
+              <div class="item-body">
+                <text class="item-title">ADB 跳过密码</text>
+                <text class="item-subtitle">{{ adbState ? '验证文件已存在' : '验证文件不存在' }}</text>
+              </div>
+              <div class="toggle" :style="{ backgroundColor: adbState ? '#007aff' : '#39393d' }">
+                <div class="toggle-thumb" :style="{ transform: adbState ? 'translateX(18px)' : 'translateX(0px)' }"></div>
+              </div>
+            </div>
+          </div>
+
+          <text class="section-title">驱动状态</text>
+          <div class="card">
+            <div class="item">
+              <div class="item-body"><text class="item-title">音频驱动</text></div>
+              <text class="status-text">{{ audioDriver.name }}</text>
+            </div>
+            <div class="divider"></div>
+            <div class="item">
+              <div class="item-body"><text class="item-title">视频驱动</text></div>
+              <text class="status-text">{{ videoDriver.name }}</text>
+            </div>
+            <div class="divider"></div>
+            <div class="item">
+              <div class="item-body"><text class="item-title">屏幕分辨率</text></div>
+              <text class="status-text">{{ screenInfo }}</text>
+            </div>
+          </div>
+
+          <text class="section-title">高级操作</text>
+          <div class="card">
+            <div class="item" @click="reloadDriver('network', '重载网卡')">
+              <div class="item-body">
+                <text class="item-title">重载网卡</text>
+                <text class="item-subtitle">insmod bes2600.ko</text>
+              </div>
+              <text class="arrow">›</text>
+            </div>
+            <div class="divider"></div>
+            <div class="item" @click="reloadDriver('audio', '重载音频')">
+              <div class="item-body">
+                <text class="item-title">重载音频</text>
+                <text class="item-subtitle">重启 audioserver</text>
+              </div>
+              <text class="arrow">›</text>
+            </div>
+            <div class="divider"></div>
+            <div class="item" @click="reloadDriver('video', '重载视频')">
+              <div class="item-body">
+                <text class="item-title">重载视频</text>
+                <text class="item-subtitle">重启 surfaceflinger</text>
+              </div>
+              <text class="arrow">›</text>
+            </div>
+          </div>
+
+          <text class="section-title">设备信息</text>
+          <div class="card">
+            <div class="item" @click="refreshDeviceInfo">
+              <div class="item-body"><text class="item-title" style="color: #007aff;">刷新信息</text></div>
+              <text class="arrow">›</text>
+            </div>
+            <div class="divider"></div>
+            <div class="item">
+              <div class="item-body">
+                <text class="item-title">主机名</text>
+                <text class="item-subtitle">{{ devInfo.hostname }}</text>
+              </div>
+            </div>
+            <div class="divider"></div>
+            <div class="item">
+              <div class="item-body">
+                <text class="item-title">内核版本</text>
+                <text class="item-subtitle">{{ devInfo.kernel }}</text>
+              </div>
+            </div>
+            <div class="divider"></div>
+            <div class="item">
+              <div class="item-body">
+                <text class="item-title">系统架构</text>
+                <text class="item-subtitle">{{ devInfo.arch }}</text>
+              </div>
+            </div>
+            <div class="divider"></div>
+            <div class="item">
+              <div class="item-body">
+                <text class="item-title">CPU 型号</text>
+                <text class="item-subtitle">{{ devInfo.cpu }}</text>
+              </div>
+            </div>
+            <div class="divider"></div>
+            <div class="item">
+              <div class="item-body">
+                <text class="item-title">CPU 核心数</text>
+                <text class="item-subtitle">{{ devInfo.cpuCores }}</text>
+              </div>
+            </div>
+            <div class="divider"></div>
+            <div class="item">
+              <div class="item-body">
+                <text class="item-title">内存总量</text>
+                <text class="item-subtitle">{{ devInfo.memTotal }}</text>
+              </div>
+            </div>
+            <div class="divider"></div>
+            <div class="item">
+              <div class="item-body">
+                <text class="item-title">可用内存</text>
+                <text class="item-subtitle">{{ devInfo.memFree }}</text>
+              </div>
+            </div>
+            <div class="divider"></div>
+            <div class="item">
+              <div class="item-body">
+                <text class="item-title">磁盘使用</text>
+                <text class="item-subtitle">{{ devInfo.disk }}</text>
+              </div>
+            </div>
+            <div class="divider"></div>
+            <div class="item">
+              <div class="item-body">
+                <text class="item-title">系统负载</text>
+                <text class="item-subtitle">{{ devInfo.loadavg }}</text>
+              </div>
+            </div>
+            <div class="divider"></div>
+            <div class="item">
+              <div class="item-body">
+                <text class="item-title">运行时间</text>
+                <text class="item-subtitle">{{ devInfo.uptime }}</text>
+              </div>
+            </div>
+            <div class="divider"></div>
+            <div class="item">
+              <div class="item-body">
+                <text class="item-title">IP 地址</text>
+                <text class="item-subtitle">{{ devInfo.ip }}</text>
+              </div>
+            </div>
+            <div class="divider"></div>
+            <div class="item">
+              <div class="item-body">
+                <text class="item-title">MAC 地址</text>
+                <text class="item-subtitle">{{ devInfo.mac }}</text>
+              </div>
+            </div>
+            <div class="divider"></div>
+            <div class="item">
+              <div class="item-body">
+                <text class="item-title">温度</text>
+                <text class="item-subtitle">{{ devInfo.temp }}</text>
+              </div>
+            </div>
+            <div class="divider"></div>
+            <div class="item">
+              <div class="item-body">
+                <text class="item-title">进程数</text>
+                <text class="item-subtitle">{{ devInfo.procs }}</text>
+              </div>
+            </div>
+            <div class="divider"></div>
+            <div class="item">
+              <div class="item-body">
+                <text class="item-title">系统时间</text>
+                <text class="item-subtitle">{{ devInfo.datetime }}</text>
+              </div>
+            </div>
+          </div>
+
+          <text class="section-title">硬件唯一标识</text>
+          <div class="card">
+            <div class="item">
+              <div class="item-body">
+                <text class="item-title">设备原厂 SN</text>
+                <text class="item-subtitle">{{ devInfo.sn }}</text>
+              </div>
+            </div>
+            <div class="divider"></div>
+            <div class="item">
+              <div class="item-body">
+                <text class="item-title">eMMC CID</text>
+                <text class="item-subtitle">{{ devInfo.emmcCid }}</text>
+              </div>
+            </div>
+            <div class="divider"></div>
+            <div class="item">
+              <div class="item-body">
+                <text class="item-title">WiFi MAC</text>
+                <text class="item-subtitle">{{ devInfo.wifiMac }}</text>
+              </div>
+            </div>
+          </div>
+
+          <text class="section-title">框架信息（$falcon.env）</text>
+          <div class="card">
+            <div class="item">
+              <div class="item-body">
+                <text class="item-title">运行平台</text>
+                <text class="item-subtitle">{{ devInfo.falconPlatform }}</text>
+              </div>
+            </div>
+            <div class="divider"></div>
+            <div class="item">
+              <div class="item-body">
+                <text class="item-title">HaaS UI 版本</text>
+                <text class="item-subtitle">{{ devInfo.falconFwVer }}</text>
+              </div>
+            </div>
+            <div class="divider"></div>
+            <div class="item">
+              <div class="item-body">
+                <text class="item-title">Vue 版本</text>
+                <text class="item-subtitle">{{ devInfo.falconVueVer }}</text>
+              </div>
+            </div>
+            <div class="divider"></div>
+            <div class="item">
+              <div class="item-body">
+                <text class="item-title">屏幕分辨率</text>
+                <text class="item-subtitle">{{ devInfo.falconScreen }}</text>
+              </div>
+            </div>
+            <div class="divider"></div>
+            <div class="item">
+              <div class="item-body">
+                <text class="item-title">硬件型号</text>
+                <text class="item-subtitle">{{ devInfo.falconDevice }}</text>
+              </div>
+            </div>
+            <div class="divider"></div>
+            <div class="item">
+              <div class="item-body">
+                <text class="item-title">应用 ID</text>
+                <text class="item-subtitle">{{ devInfo.falconAppId }}</text>
+              </div>
+            </div>
+            <div class="divider"></div>
+            <div class="item">
+              <div class="item-body">
+                <text class="item-title">应用名称</text>
+                <text class="item-subtitle">{{ devInfo.falconAppName }}</text>
+              </div>
+            </div>
+            <div class="divider"></div>
+            <div class="item">
+              <div class="item-body">
+                <text class="item-title">应用版本</text>
+                <text class="item-subtitle">{{ devInfo.falconAppVer }}</text>
+              </div>
+            </div>
+          </div>
+
+          <text class="section-title">框架 JSAPI 查询</text>
+          <div class="card">
+            <div class="item">
+              <div class="item-body">
+                <text class="item-title">电池状态</text>
+                <text class="item-subtitle">{{ devInfo.battery }}</text>
+              </div>
+            </div>
+            <div class="divider"></div>
+            <div class="item">
+              <div class="item-body">
+                <text class="item-title">系统信息（原始）</text>
+                <text class="item-subtitle">{{ devInfo.sysInfoRaw || '刷新后显示' }}</text>
+              </div>
+            </div>
+            <div class="divider"></div>
+            <div class="item">
+              <div class="item-body">
+                <text class="item-title">设备信息（原始）</text>
+                <text class="item-subtitle">{{ devInfo.devInfoRaw || '刷新后显示' }}</text>
+              </div>
             </div>
           </div>
         </div>
 
-        <!-- 终端入口 -->
-        <div class="btn" @click="openTerminal">
-          <text class="btn-title">打开终端</text>
-          <text class="btn-sub">PTY shell (支持 vim/bash)</text>
+        <!-- ================= 2. 操作日志 ================= -->
+        <div v-if="activeNav === 2" class="page">
+          <text class="section-title">实时日志</text>
+          <div class="card">
+            <div v-if="logs.length === 0" class="log-empty">
+              <text class="log-empty-text">暂无日志</text>
+            </div>
+            <div v-for="(item, i) in logs" :key="i">
+              <div class="log-item" :ref="'logRow' + i">
+                <text class="log-time">{{ item.time }}</text>
+                <div class="log-dot" :style="{ backgroundColor: item.color }"></div>
+                <text class="log-msg" :style="{ color: item.color }">{{ item.msg }}</text>
+              </div>
+              <div class="divider" v-if="i < logs.length - 1"></div>
+            </div>
+          </div>
+          
+          <div class="card" style="margin-top: 14px;">
+            <div class="item" @click="clearLogs">
+              <div class="item-body"><text class="item-title" style="color: #FF3B30; text-align: center;">清空全部日志</text></div>
+            </div>
+          </div>
         </div>
 
-        <!-- 退出开发者模式 -->
-        <div class="btn small" @click="exitDevMode">
-          <text class="btn-title small-txt">退出开发者模式</text>
+        <!-- ================= 3. 软件版本 ================= -->
+        <div v-if="activeNav === 3" class="page">
+
+          <div class="update-header">
+            <text class="app-brand">LoliAPP</text>
+            <text class="app-version">当前版本：v{{ currentVersion }}</text>
+            <text class="status-txt" style="margin-top: 10px; color: #34C759;">已是最新版本（自动更新已关闭）</text>
+          </div>
+
         </div>
+
+        <!-- ================= 4. 数据管理 (新增) ================= -->
+        <div v-if="activeNav === 4" class="page">
+          <text class="section-title">本地数据库管理 ({{ dbFiles.length }})</text>
+          <div class="card">
+            <div v-if="dbFiles.length === 0" class="log-empty">
+              <text class="log-empty-text">暂无数据库文件</text>
+            </div>
+            <div v-for="(db, i) in dbFiles" :key="i">
+              <div class="item" @click="confirmDeleteDb(db)">
+                <div class="item-body">
+                  <text class="item-title">{{ db }}.db</text>
+                </div>
+                <text class="arrow" style="color: #FF3B30; font-size: 13px;">删除</text>
+              </div>
+              <div class="divider" v-if="i < dbFiles.length - 1"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ================= 5. 适配选项 (新增) ================= -->
+        <div v-if="activeNav === 5" class="page">
+          <text class="section-title">设备适配与兼容性</text>
+          <div class="card">
+            <!-- P5 视频坐标 -->
+            <div class="item" @click="toggleAdaptationConfig('p5VideoCoords', 'P5 视频坐标')">
+              <div class="item-body">
+                <text class="item-title">P5 视频坐标</text>
+                <text class="item-subtitle">针对特定屏幕比例修复视频画面偏移问题</text>
+              </div>
+              <div class="toggle" :style="{ backgroundColor: adaptationConfigs.p5VideoCoords ? '#34C759' : '#39393d' }">
+                <div class="toggle-thumb" :style="{ transform: adaptationConfigs.p5VideoCoords ? 'translateX(18px)' : 'translateX(0px)' }"></div>
+              </div>
+            </div>
+            
+            <div class="divider"></div>
+
+            <!-- 使用原生软键盘 -->
+            <div class="item" @click="toggleAdaptationConfig('nativeSoftKeyboard', '原生软键盘')">
+              <div class="item-body">
+                <text class="item-title">使用原生软键盘</text>
+                <text class="item-subtitle">在输入框获得焦点时调用系统的虚拟键盘</text>
+              </div>
+              <div class="toggle" :style="{ backgroundColor: adaptationConfigs.nativeSoftKeyboard ? '#34C759' : '#39393d' }">
+                <div class="toggle-thumb" :style="{ transform: adaptationConfigs.nativeSoftKeyboard ? 'translateX(18px)' : 'translateX(0px)' }"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
       </div>
+    </scroller>
 
-    </div>
-
-    <!-- 声卡选择警告遮罩 -->
-    <div v-if="showAlsaWarning" class="alsa-overlay">
-      <div class="alsa-warning-box">
-        <text class="alsa-warn-icon">[!]</text>
-        <text class="alsa-warn-title">注意：选择声卡输出</text>
-        <text class="alsa-warn-body">声卡直接输出可能与其他应用冲突，导致系统音频异常。蓝牙设备体验更佳。</text>
-        <div class="alsa-btn-row">
-          <div class="alsa-btn-cancel" @click="cancelAlsaSelection">
-            <text class="alsa-btn-txt">取消</text>
-          </div>
-          <div class="alsa-btn-confirm" @click="confirmAlsaSelection">
-            <text class="alsa-btn-txt">仍然使用声卡</text>
-          </div>
+    <!-- 数据库删除确认弹窗 -->
+    <div v-if="showDbDeleteModal" class="modal-overlay" @click="showDbDeleteModal = false">
+      <div class="update-popup-card" @click.stop>
+        <text class="popup-title">确认删除</text>
+        <text class="popup-desc">确定要删除数据库 [{{ dbToDelete }}] 吗？此操作不可恢复，可能导致应用对应的数据丢失。</text>
+        <div class="popup-actions">
+          <text class="popup-btn btn-later" @click="showDbDeleteModal = false">取消</text>
+          <text class="popup-btn btn-now" style="background-color: #FF3B30;" @click="executeDeleteDb">确认删除</text>
         </div>
       </div>
     </div>
@@ -150,133 +483,126 @@
 </template>
 
 <script>
+import { nowVersion } from '../../res/version.js';
 import { DEFAULT_API_BASE, loadApiBase, saveApiBase } from '../../utils/api-config.js';
 
 export default {
   data() {
     return {
+      bridgeModule: null, 
       bridgeReady: false,
       shell: null,
       video: null,
       Dbase: null,
-      adbState: false,
-      logs: [],
-      screenInfo: '检测中...',
-      audioDriver: { ready: false, name: '检测中...' },
-      videoDriver: { ready: false, name: '检测中...' },
+      activeNav: 0,
       apiBase: DEFAULT_API_BASE,
-      // 开发者模式
-      devMode: false,
-      logLevel: 3,
-      audioDevices: [],
-      currentDevice: '',
-      pendingDevice: null,
-      showAlsaWarning: false,
+      
+      navItems: [
+        { label: '蓝牙', sub: '音频编码设置', icon: require('./src/res/imgs/bluetooth.png'), bg: '#3A9BFF' },
+        { label: '开发者选项', sub: '底层驱动与调试', icon: require('./src/res/imgs/developer.png'), bg: '#7D7AFF' },
+        { label: '操作日志', sub: '系统反馈记录', icon: require('./src/res/imgs/log.png'), bg: '#4CD964' },
+        { label: '软件版本', sub: '关于应用', icon: require('./src/res/imgs/version.png'), bg: '#FFA726' },
+        // 新增的导航
+        { label: '数据管理', sub: '本地存储与缓存', icon: require('./src/res/imgs/files.png'), bg: '#FF2D55' },
+        { label: '适配选项', sub: '设备兼容性设置', icon: require('./src/res/imgs/settings.png'), bg: '#5856D6' }
+      ],
+
+      // ===== 系统状态数据 =====
+      adbState: false,
+      adbFilePath: '/tmp/.adb_auth_verified', 
+      btQuality: -1,
+      btProcess: '未运行',
+      btBusy: false,
+      screenInfo: '获取中...',
+      audioDriver: { ready: false, name: '获取中...' },
+      videoDriver: { ready: false, name: '获取中...' },
+      logs: [],
+
+      devInfo: {
+        hostname: '获取中...',
+        kernel: '获取中...',
+        arch: '获取中...',
+        cpu: '获取中...',
+        cpuCores: '获取中...',
+        memTotal: '获取中...',
+        memFree: '获取中...',
+        disk: '获取中...',
+        loadavg: '获取中...',
+        uptime: '获取中...',
+        ip: '获取中...',
+        mac: '获取中...',
+        temp: '获取中...',
+        procs: '获取中...',
+        datetime: '获取中...',
+        sn: '获取中...',
+        emmcCid: '获取中...',
+        wifiMac: '获取中...',
+        falconPlatform: '获取中...',
+        falconFwVer: '获取中...',
+        falconVueVer: '获取中...',
+        falconScreen: '获取中...',
+        falconDevice: '获取中...',
+        falconAppId: '获取中...',
+        falconAppName: '获取中...',
+        falconAppVer: '获取中...',
+        sysInfoRaw: '',
+        devInfoRaw: '',
+        battery: '获取中...'
+      },
+
+      // ===== 软件版本 =====
+      currentVersion: nowVersion || '1.0.0',
+
+      // ===== 数据管理与适配选项 =====
+      dbFiles: [],
+      showDbDeleteModal: false,
+      dbToDelete: '',
+      adaptationConfigs: {
+        p5VideoCoords: false,
+        nativeSoftKeyboard: false
+      }
     };
   },
-
-  mounted() {
-    setTimeout(() => { this.init(); }, 500);
+  computed: {
+    btQualityLabel() {
+      if (this.btQuality < 0) return '未检测';
+      return 'Level ' + this.btQuality;
+    }
   },
-
+  mounted() {
+    setTimeout(() => this.init(), 400);
+  },
+  beforeDestroy() {
+    // 无需清理定时器
+  },
   methods: {
-    onShow() {
-      // 检查是否从开发者触发进入
-      var opts = {};
-      try {
-        if (this.$page && this.$page.options) opts = this.$page.options;
-        else if (this.$page && this.$page.loadOptions) opts = this.$page.loadOptions;
-      } catch(e) {}
-      if (opts && opts.devMode) {
-        this.enterDevMode();
-      }
-      this.loadApiBaseConfig();
-      // 刷新日志等级和设备
-      if (this.video) {
-        try { this.logLevel = this.video.getLogLevel(); } catch(e){}
-        try { this.currentDevice = this.video.getAudioOutput() || ''; } catch(e){}
-      }
-    },
-
     init() {
       try {
-        let M = null;
-        try { M = require('bridge'); } catch(e) {}
+        var M = null;
+        try { M = require('bridge'); } catch (e) {}
         if (!M && typeof bridge !== 'undefined') M = bridge;
         if (M) {
-          this.shell = M.Shell || M;
-          this.video = M.Video || null;
-          this.Dbase = M.Datas || M.Dbase || null;
-          this.loadApiBaseConfig();
-          if (this.shell && this.shell.exec) {
+          this.bridgeModule = M;
+          this.shell = M.Shell || (M.default && M.default.Shell) || M;
+          this.video = M.Video || (M.default && M.default.Video) || null;
+          this.Dbase = M.Datas || M.Dbase || (M.default && (M.default.Datas || M.default.Dbase));
+          this.apiBase = loadApiBase(this.Dbase);
+          this.loadAdaptationConfigs();
+          if (this.shell && typeof this.shell.exec === 'function') {
             this.bridgeReady = true;
-            this.log('系统就绪', '#00e676');
+            this.log('C++ 引擎就绪', '#34C759');
             this.checkAll();
-            if (this.video) {
-              try { this.logLevel = this.video.getLogLevel(); } catch(e){}
-              try { this.currentDevice = this.video.getAudioOutput() || ''; } catch(e){}
-            }
+            return;
           }
-        } else {
-          this.log('Bridge加载失败', '#ff5252');
-          this.setOfflineDefaults();
         }
-      } catch(e) {
-        this.log('Err: ' + (e.message || String(e)), '#ff5252');
-        this.setOfflineDefaults();
-      }
-    },
-
-    setOfflineDefaults() {
-      this.screenInfo = '640 x 260';
-      this.audioDriver = { ready: false, name: '未连接' };
-      this.videoDriver = { ready: false, name: '未连接' };
-    },
-
-    loadApiBaseConfig() {
-      this.apiBase = loadApiBase(this.Dbase);
-    },
-
-    normalizeKeyboardValue(val) {
-      if (typeof val === 'string') return val;
-      if (val && typeof val === 'object') {
-        if (typeof val.value === 'string') return val.value;
-        if (typeof val.text === 'string') return val.text;
-        if (typeof val.data === 'string') return val.data;
-      }
-      return '';
-    },
-
-    editApiBase() {
-      var self = this;
-      try {
-        $falcon.navTo('tools_keyboard', { data: self.apiBase });
+        this.log('Bridge 加载失败', '#FF3B30');
       } catch (e) {
-        self.log('无法打开键盘: ' + String(e), '#ff5252');
-        return;
+        this.log('初始化异常: ' + (e.message || String(e)), '#FF3B30');
       }
-
-      var handler = function(evt) {
-        try { $falcon.off('tools_keyboard', handler); } catch (e) {}
-        self.applyApiBase(self.normalizeKeyboardValue(evt && evt.data));
-      };
-
-      try { $falcon.on('tools_keyboard', handler); } catch (e) {}
-    },
-
-    applyApiBase(input) {
-      var value = saveApiBase(this.Dbase, input);
-      this.apiBase = value;
-      this.log('API 主域名: ' + value, '#00e676');
-    },
-
-    resetApiBase() {
-      this.applyApiBase(DEFAULT_API_BASE);
-      this.log('已恢复默认主域名', '#888');
     },
 
     run(cmd) {
-      if (!this.bridgeReady || !this.shell || !this.shell.exec) return '';
+      if (!this.shell || !this.shell.exec) return '';
       try {
         var res = this.shell.exec(cmd);
         return (typeof res === 'object' ? res.output : res) || '';
@@ -284,433 +610,716 @@ export default {
     },
 
     checkAll() {
-      this.checkAdb();
-      this.checkScreen();
-      this.checkAudioDriver();
-      this.checkVideoDriver();
-    },
-
-    checkScreen() {
+      if (!this.bridgeReady) return;
+      // 屏幕分辨率
       try {
-        var out = this.run("cat /sys/class/graphics/fb0/virtual_size 2>/dev/null");
-        if (out && out.includes(',')) {
-          var parts = out.trim().split(',');
-          this.screenInfo = parts[0] + ' x ' + parts[1];
-          return;
-        }
-        this.screenInfo = '640 x 260 (S6)';
-      } catch(e) { this.screenInfo = '640 x 260'; }
-    },
+        var fbSize = this.run('cat /sys/class/graphics/fb0/virtual_size 2>/dev/null');
+        if (fbSize && fbSize.indexOf(',') >= 0) {
+          var parts = fbSize.trim().split(',');
+          this.screenInfo = parts[0] + ' × ' + parts[1];
+        } else { this.screenInfo = '640 × 260 (S6)'; }
+      } catch(e) { this.screenInfo = '640 × 260'; }
 
-    checkAudioDriver() {
+      // ADB
       try {
-        var out = this.run("cat /proc/asound/cards 2>/dev/null | head -2");
-        if (out && out.trim() && !out.includes('no soundcards')) {
-          var match = out.match(/\[([^\]]+)\]/);
-          var name = match ? match[1].trim() : 'ALSA';
-          this.audioDriver = { ready: true, name: name };
-          return;
+        var adbOut = this.run('ls ' + this.adbFilePath + ' 2>/dev/null');
+        this.adbState = !!(adbOut && adbOut.trim() && adbOut.indexOf('No such file') === -1);
+      } catch(e) { this.adbState = false; }
+
+      // 音频驱动
+      try {
+        var audioOut = this.run('cat /proc/asound/cards 2>/dev/null | head -2');
+        if (audioOut && audioOut.trim() && audioOut.indexOf('no soundcards') === -1) {
+          var match = audioOut.match(/\[([^\]]+)\]/);
+          this.audioDriver = { ready: true, name: match ? match[1].trim() : 'ALSA' };
+        } else {
+          var btPid = this.run('pgrep bluealsa 2>/dev/null');
+          this.audioDriver = btPid && btPid.trim()
+            ? { ready: true, name: 'BlueALSA' }
+            : { ready: false, name: '未加载' };
         }
-        out = this.run("pgrep bluealsa");
-        if (out && out.trim()) {
-          this.audioDriver = { ready: true, name: 'BlueALSA' };
-          return;
-        }
-        this.audioDriver = { ready: false, name: '未加载' };
       } catch(e) { this.audioDriver = { ready: false, name: '检测失败' }; }
-    },
 
-    checkVideoDriver() {
+      // 视频驱动
       try {
-        var out = this.run("ls /dev/fb0 2>/dev/null");
-        if (out && out.includes('fb0')) {
-          this.videoDriver = { ready: true, name: 'FB0 (ffmpeg)' };
-          return;
-        }
-        this.videoDriver = { ready: false, name: '未加载' };
+        var fbOut = this.run('ls /dev/fb0 2>/dev/null');
+        this.videoDriver = fbOut && fbOut.indexOf('fb0') >= 0
+          ? { ready: true, name: 'FB0 (ffmpeg)' }
+          : { ready: false, name: '未加载' };
       } catch(e) { this.videoDriver = { ready: false, name: '检测失败' }; }
-    },
 
-    // ── 开发者模式（由 desktop.vue 传参进入）──────────────────
-    enterDevMode() {
-      this.devMode = true;
-      this.log('[开发者模式已开启]', '#ff9900');
-      // 加载音频设备列表
-      if (this.video && typeof this.video.listAudioDevices === 'function') {
-        try {
-          this.audioDevices = this.video.listAudioDevices() || [];
-        } catch(e) {
-          this.log('设备列表获取失败: ' + String(e), '#ff5252');
+      // 蓝牙音质
+      try {
+        var btProc = this.run("ps 2>/dev/null | grep 'sbc-quality'");
+        if (btProc && btProc.trim()) {
+          var qm = btProc.match(/sbc-quality=(\d)/);
+          this.btQuality = qm ? parseInt(qm[1]) : 0;
+          this.btProcess = '运行中';
+        } else {
+          var btRunning = this.run('pgrep bluealsa 2>/dev/null');
+          if (btRunning && btRunning.trim()) {
+            this.btQuality = 0; this.btProcess = '运行中(Q0)';
+          } else {
+            this.btQuality = -1; this.btProcess = '未运行';
+          }
         }
-      }
+      } catch(e) { this.btQuality = -1; this.btProcess = '未知'; }
     },
 
-    openTerminal() {
-      try { $falcon.navTo('tools_terminal', {}); } catch(e) {}
-    },
+    refreshDeviceInfo() {
+      var d = this.devInfo;
+      var r = this.run.bind(this);
 
-    exitDevMode() {
-      this.devMode = false;
-      this.log('已退出开发者模式', '#888');
-    },
-
-    // ── 日志等级设置 ────────────────────────────────────────────
-    setLogLevel(lv) {
-      this.logLevel = lv;
-      var names = ['DEBUG', 'INFO', 'WARN', 'ERROR'];
-      if (this.video && typeof this.video.setLogLevel === 'function') {
+      // ── Shell 采集 ──────────────────────────────────────────
+      if (this.shell) {
+        try { d.hostname = r('hostname 2>/dev/null').trim() || '未知'; } catch(e) { d.hostname = '未知'; }
+        try { d.kernel   = r('uname -r 2>/dev/null').trim() || '未知'; } catch(e) { d.kernel = '未知'; }
+        try { d.arch     = r('uname -m 2>/dev/null').trim() || '未知'; } catch(e) { d.arch = '未知'; }
         try {
-          this.video.setLogLevel(lv);
-          this.log('日志等级: ' + names[lv], '#00e676');
-        } catch(e) {
-          this.log('设置失败: ' + String(e), '#ff5252');
-        }
+          var cpuLine = r("grep -m1 'model name\\|Hardware\\|cpu model\\|Processor' /proc/cpuinfo 2>/dev/null | cut -d: -f2").trim();
+          d.cpu = cpuLine || '未知';
+        } catch(e) { d.cpu = '未知'; }
+        try {
+          var cores = r("grep -c '^processor' /proc/cpuinfo 2>/dev/null").trim();
+          d.cpuCores = cores ? cores + ' 核' : '未知';
+        } catch(e) { d.cpuCores = '未知'; }
+        try {
+          var mt = r("awk '/MemTotal/{print $2}' /proc/meminfo 2>/dev/null").trim();
+          var mf = r("awk '/MemAvailable/{print $2}' /proc/meminfo 2>/dev/null").trim();
+          d.memTotal = mt ? Math.round(parseInt(mt) / 1024) + ' MB' : '未知';
+          d.memFree  = mf ? Math.round(parseInt(mf) / 1024) + ' MB' : '未知';
+        } catch(e) { d.memTotal = '未知'; d.memFree = '未知'; }
+        try {
+          var df = r("df -h / 2>/dev/null | awk 'NR==2{print $3\"/\"$2\" (\"$5\" 已用)\"}'").trim();
+          d.disk = df || '未知';
+        } catch(e) { d.disk = '未知'; }
+        try {
+          var la = r('cat /proc/loadavg 2>/dev/null').trim().split(' ');
+          d.loadavg = (la[0]||'?') + '  ' + (la[1]||'?') + '  ' + (la[2]||'?') + '  (1/5/15分)';
+        } catch(e) { d.loadavg = '未知'; }
+        try {
+          d.uptime = r('uptime -p 2>/dev/null || uptime 2>/dev/null').trim().substring(0, 60) || '未知';
+        } catch(e) { d.uptime = '未知'; }
+        try {
+          var ip = r("ip addr 2>/dev/null | awk '/inet /{print $2}' | grep -v '^127' | head -3").trim();
+          if (!ip) ip = r("ifconfig 2>/dev/null | awk '/inet /{print $2}' | sed 's/addr://' | grep -v '^127' | head -3").trim();
+          d.ip = ip || '未获取';
+        } catch(e) { d.ip = '未知'; }
+        try {
+          var mac = r("ip link 2>/dev/null | awk '/link\\/ether/{print $2}' | head -2").trim();
+          if (!mac) mac = r('cat /sys/class/net/eth0/address 2>/dev/null').trim();
+          d.mac = mac || '未获取';
+        } catch(e) { d.mac = '未知'; }
+        try {
+          var t = r('cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null').trim();
+          if (t && !isNaN(parseInt(t))) { d.temp = (parseInt(t)/1000).toFixed(1) + ' °C'; }
+          else {
+            t = r('cat /sys/class/hwmon/hwmon0/temp1_input 2>/dev/null').trim();
+            d.temp = (t && !isNaN(parseInt(t))) ? (parseInt(t)/1000).toFixed(1) + ' °C' : '无传感器';
+          }
+        } catch(e) { d.temp = '未知'; }
+        try {
+          var ps = r('ps 2>/dev/null | wc -l').trim();
+          d.procs = ps ? (parseInt(ps) - 1) + ' 个进程' : '未知';
+        } catch(e) { d.procs = '未知'; }
+        try { d.datetime = r('date "+%Y-%m-%d %H:%M:%S %Z" 2>/dev/null').trim() || new Date().toString(); }
+        catch(e) { d.datetime = new Date().toString(); }
+
+        // ── 硬件唯一标识 ─────────────────────────────────────
+        try {
+          var sn = r("cat /proc/cmdline 2>/dev/null | grep -oE 'serialno=[a-zA-Z0-9]+' | cut -d= -f2").trim();
+          d.sn = sn || '未找到';
+        } catch(e) { d.sn = '未知'; }
+        try {
+          d.emmcCid = r('cat /sys/block/mmcblk0/device/cid 2>/dev/null').trim() || '未找到';
+        } catch(e) { d.emmcCid = '未知'; }
+        try {
+          d.wifiMac = r('cat /sys/class/net/wlan0/address 2>/dev/null').trim() || '未找到';
+        } catch(e) { d.wifiMac = '未知'; }
       } else {
-        this.log('(bridge未就绪，等级已记录)', '#888');
+        d.hostname = 'Bridge 未就绪'; d.kernel = '-'; d.arch = '-'; d.cpu = '-';
+        d.cpuCores = '-'; d.memTotal = '-'; d.memFree = '-'; d.disk = '-';
+        d.loadavg = '-'; d.uptime = '-'; d.ip = '-'; d.mac = '-';
+        d.temp = '-'; d.procs = '-'; d.datetime = '-';
+        d.sn = '-'; d.emmcCid = '-'; d.wifiMac = '-';
+      }
+
+      // ── $falcon.env（框架内置环境信息，同步可用）────────────
+      try {
+        var env = (typeof $falcon !== 'undefined') ? $falcon.env : null;
+        if (env) {
+          d.falconPlatform = env.platform       || '未知';
+          d.falconFwVer    = env.frameworkVersion|| '未知';
+          d.falconVueVer   = env.vueVersion      || '未知';
+          d.falconScreen   = (env.screenWidth || '?') + ' × ' + (env.screenHeight || '?');
+          d.falconDevice   = env.deviceModel     || '未知';
+          d.falconAppId    = env.appId           || '未知';
+          d.falconAppName  = env.appName         || '未知';
+          d.falconAppVer   = env.appVersion      || '未知';
+        } else {
+          d.falconPlatform = '$falcon 不可用';
+        }
+      } catch(e) { d.falconPlatform = '读取失败'; }
+
+      // ── $falcon.jsapi 异步查询（系统信息 + 设备信息 + 电池）──
+      try {
+        if (typeof $falcon !== 'undefined' && $falcon.jsapi) {
+          var self = this;
+          // 系统信息
+          $falcon.jsapi.system.getSystemInfo().then(function(info) {
+            if (info) self.devInfo.sysInfoRaw = JSON.stringify(info).substring(0, 200);
+          }).catch(function(){});
+          // 设备硬件信息
+          $falcon.jsapi.device.getDeviceInfo().then(function(info) {
+            if (info) self.devInfo.devInfoRaw = JSON.stringify(info).substring(0, 200);
+          }).catch(function(){});
+          // 电池
+          $falcon.jsapi.device.getBatteryInfo().then(function(b) {
+            if (b) self.devInfo.battery = (b.level !== undefined ? b.level + '%' : '?') + (b.isCharging ? ' 充电中' : ' 放电中');
+          }).catch(function(){ self.devInfo.battery = '不支持'; });
+        }
+      } catch(e) { d.sysInfoRaw = '不支持'; }
+    },
+
+
+    selectNav(i) {
+      this.activeNav = i;
+      if (i === 1) {
+        // 进入开发者页时刷新设备信息
+        var self = this;
+        setTimeout(function() { self.refreshDeviceInfo(); }, 200);
+      }
+      if (i === 2) {
+        this.$nextTick(() => this.scrollLogToBottom());
+      } else if (i === 4) {
+        this.loadDbList();
       }
     },
 
-    // ── 音频输出设备选择 ─────────────────────────────────────────
-    selectAudioDevice(device) {
-      if (!device) {
-        // 选择自动
-        this.currentDevice = '';
-        if (this.video) {
-          try { this.video.setAudioOutput(''); } catch(e){}
-        }
-        this.log('音频: 自动检测', '#00e676');
+    // ==========================================
+    // 新增：数据管理逻辑
+    // ==========================================
+    loadDbList() {
+      if (!this.Dbase || typeof this.Dbase.list !== 'function') {
+        this.log('数据库模块不可用', '#FF3B30');
         return;
       }
-      if (device.type === 'alsa') {
-        // 声卡需要警告
-        this.pendingDevice = device;
-        this.showAlsaWarning = true;
-      } else {
-        // 蓝牙直接选
-        this.applyAudioDevice(device);
-      }
-    },
-
-    cancelAlsaSelection() {
-      this.showAlsaWarning = false;
-      this.pendingDevice = null;
-    },
-
-    confirmAlsaSelection() {
-      this.showAlsaWarning = false;
-      if (this.pendingDevice) {
-        this.applyAudioDevice(this.pendingDevice);
-        this.pendingDevice = null;
-      }
-    },
-
-    applyAudioDevice(device) {
-      this.currentDevice = device.name;
-      if (this.video && typeof this.video.setAudioOutput === 'function') {
-        try {
-          this.video.setAudioOutput(device.name);
-          this.log('音频输出: ' + device.label, '#00e676');
-        } catch(e) {
-          this.log('设置失败: ' + String(e), '#ff5252');
+      try {
+        let list = this.Dbase.list();
+        if (Array.isArray(list)) {
+          // 排除掉系统隐藏的库，按字母排序
+          this.dbFiles = list.sort();
         }
+      } catch(e) {
+        this.log('读取数据库列表失败', '#FF3B30');
       }
     },
 
-    // ── 常规控制按钮 ─────────────────────────────────────────────
-    boostAudioQuality() {
-      this.log('注入高音质脚本...', '#00bcd4');
-      var script =
-        "mkdir -p /data/bin && " +
-        "echo '#!/bin/sh\\nexec /usr/bin/bluealsa --profile=a2dp-source --profile=hfp-ag --a2dp-volume --sbc-quality=2' > /data/my_bluealsa && " +
+    confirmDeleteDb(dbName) {
+      this.dbToDelete = dbName;
+      this.showDbDeleteModal = true;
+    },
+
+    executeDeleteDb() {
+      if (!this.Dbase || !this.dbToDelete) return;
+      try {
+        this.Dbase.remove(this.dbToDelete);
+        this.log('已删除数据库: ' + this.dbToDelete, '#FF9500');
+        this.showDbDeleteModal = false;
+        this.dbToDelete = '';
+        // 刷新列表
+        this.loadDbList();
+      } catch(e) {
+        this.log('删除数据库失败', '#FF3B30');
+      }
+    },
+
+    // ==========================================
+    // 新增：适配选项逻辑
+    // ==========================================
+    loadAdaptationConfigs() {
+      if (!this.Dbase) return;
+      try {
+        let configs = this.Dbase.read('sys_adaptation_configs');
+        
+        // 迁移旧数据 (如果存在)
+        let oldP5 = this.Dbase.read('sys_p5_video');
+        if (oldP5 !== undefined && oldP5 !== null) {
+          if (!configs || typeof configs !== 'object') configs = {};
+          configs.p5VideoCoords = !!oldP5;
+          // 写入新库并清除旧库
+          this.Dbase.write('sys_adaptation_configs', configs);
+          this.Dbase.write('sys_p5_video', null);
+        }
+
+        if (configs && typeof configs === 'object') {
+          // 确保新属性也能正确初始化
+          this.adaptationConfigs = Object.assign({}, this.adaptationConfigs, configs);
+        }
+      } catch(e) {}
+    },
+
+    toggleAdaptationConfig(key, label) {
+      if (!this.adaptationConfigs.hasOwnProperty(key)) return;
+      this.adaptationConfigs[key] = !this.adaptationConfigs[key];
+      if (this.Dbase) {
+        try { 
+          this.Dbase.write('sys_adaptation_configs', this.adaptationConfigs); 
+        } catch(e) {}
+      }
+      this.log(label + '已' + (this.adaptationConfigs[key] ? '开启' : '关闭'), '#34C759');
+    },
+
+    editApiBase() {
+      var self = this;
+      try {
+        $falcon.navTo('tools_keyboard', { data: self.apiBase });
+        var handler = function(e) {
+          try { $falcon.off('tools_keyboard', handler); } catch(ex) {}
+          var val = e && (e.data || e.value || e.text || e);
+          if (typeof val === 'string' && val.trim()) {
+            self.apiBase = saveApiBase(self.Dbase, val.trim());
+          }
+        };
+        $falcon.on('tools_keyboard', handler);
+      } catch(e) {}
+    },
+
+    resetApiBase() {
+      this.apiBase = saveApiBase(this.Dbase, DEFAULT_API_BASE);
+      this.log('API域名已恢复默认', '#34C759');
+    },
+
+    // ==========================================
+    // ADB 纯文件控制逻辑
+    // ==========================================
+    toggleAdb() {
+      if (!this.bridgeReady || !this.shell) return;
+      let nextState = !this.adbState;
+      
+      if (nextState) {
+        this.shell.exec(`touch ${this.adbFilePath}`);
+        this.log('已创建 ADB 跳过密码文件', '#34C759');
+      } else {
+        this.shell.exec(`rm -f ${this.adbFilePath}`);
+        this.log('已删除 ADB 跳过密码文件', '#FF9500');
+      }
+      setTimeout(() => this.checkAll(), 300);
+    },
+
+
+    // ==========================================
+    // 其他底层方法
+    // ==========================================
+    setBtQuality(level) {
+      if (!this.bridgeReady || this.btBusy) return;
+      this.btBusy = true;
+      this.log('注入 SBC Quality=' + level + ' ...', '#007aff');
+      var script = "mkdir -p /data/bin && " +
+        "echo '#!/bin/sh\\nexec /usr/bin/bluealsa --profile=a2dp-source --profile=hfp-ag --a2dp-volume --sbc-quality=" + level + "' > /data/my_bluealsa && " +
         "chmod +x /data/my_bluealsa && " +
         "umount /usr/bin/bluealsa 2>/dev/null; " +
         "mount --bind /data/my_bluealsa /usr/bin/bluealsa && " +
         "killall -9 bluealsa 2>/dev/null; sleep 1; bluealsa &";
       this.run(script);
-      setTimeout(() => {
-        var r = this.run("ps | grep 'sbc-quality=2'");
-        this.log(r && r.trim() ? '高音质已就绪' : '注入失败或BT未开', r && r.trim() ? '#00e676' : '#ff5252');
-      }, 1200);
+      var self = this;
+      setTimeout(function() {
+        self.checkAll();
+        if (self.btQuality === level) {
+          self.log('蓝牙已切换至 Quality=' + level, '#34C759');
+        } else {
+          self.log('注入失败或服务未重启', '#FF3B30');
+        }
+        self.btBusy = false;
+      }, 1500);
     },
 
-    reloadAudio() {
-      this.log('重载音频...', '#fa0');
-      this.run("killall bluealsa 2>/dev/null; sleep 0.5; bluealsa --profile=a2dp-source &");
-      setTimeout(() => { this.checkAudioDriver(); this.log('音频: ' + this.audioDriver.name, '#888'); }, 1500);
-    },
-
-    reloadVideo() {
-      this.log('重载帧缓冲...', '#fa0');
-      this.run("echo 0 > /sys/class/graphics/fb0/blank 2>/dev/null");
-      setTimeout(() => { this.checkVideoDriver(); this.log('视频: ' + this.videoDriver.name, '#888'); }, 1000);
-    },
-
-    checkAdb() {
-      var out = this.run("ls /tmp/.adb_auth_verified 2>/dev/null");
-      this.adbState = !!(out && out.trim().length > 0);
-    },
-
-    toggleAdb() {
-      if (this.adbState) {
-        this.log('撤销 ADB 授权...', '#fa0');
-        this.run("rm -f /tmp/.adb_auth_verified 2>/dev/null");
-        this.adbState = false;
-        this.log('ADB 授权已撤销', '#888');
-      } else {
-        this.log('授权 ADB...', '#fa0');
-        this.run("touch /tmp/.adb_auth_verified");
-        this.adbState = true;
-        this.log('ADB 授权成功', '#00e676');
+    reloadDriver(type, title) {
+      if (!this.bridgeReady) return;
+      this.log('执行 ' + title + ' ...', '#FF9500');
+      if (type === 'network') {
+        this.run('insmod /lib/modules/$(uname -r)/bes2600.ko 2>/dev/null || insmod /lib/modules/bes2600.ko 2>/dev/null');
+      } else if (type === 'audio') {
+        this.run('killall bluealsa 2>/dev/null; sleep 0.5; bluealsa --profile=a2dp-source &');
+      } else if (type === 'video') {
+        this.run('echo 0 > /sys/class/graphics/fb0/blank 2>/dev/null');
       }
-    },
-
-    refreshAll() {
-      this.logs = [];
-      this.log('刷新中...', '#888');
-      this.checkAll();
-      setTimeout(() => { this.log('状态已更新', '#00e676'); }, 500);
+      var self = this;
+      setTimeout(function() {
+        self.checkAll();
+        self.log(title + ' 完成', '#34C759');
+      }, 1500);
     },
 
     log(msg, color) {
-      this.logs.push({ msg: msg, color: color || '#ccc' });
-      if (this.logs.length > 6) this.logs.shift();
+      let now = new Date();
+      let timeStr = String(now.getHours()).padStart(2, '0') + ':' + 
+                    String(now.getMinutes()).padStart(2, '0') + ':' + 
+                    String(now.getSeconds()).padStart(2, '0');
+      this.logs.push({ msg, color: color || '#8e8e93', time: timeStr });
+      if (this.logs.length > 100) this.logs.splice(0, this.logs.length - 100);
+      this.$nextTick(() => this.scrollLogToBottom());
+    },
+
+    scrollLogToBottom() {
+      if (this.activeNav !== 2) return;
+      let ref = this.$refs.mainScroller;
+      let lastRow = this.$refs['logRow' + (this.logs.length - 1)];
+      if (ref && lastRow) {
+        let el = Array.isArray(lastRow) ? lastRow[0] : lastRow;
+        try { ref.scrollToElement(el, { animated: true }); } catch (e) {}
+      }
+    },
+
+    clearLogs() {
+      this.logs = [];
     }
   }
 };
 </script>
 
 <style scoped>
-.app {
+/* 根容器：物理宽高不变，内部元素缩放 10% */
+.root {
+  width: 100%;
+  height: 100%;
+  flex-direction: row;
   background-color: #000000;
-  width: 640px;
-  height: 260px;
-  flex-direction: row;
-  padding: 10px;
-  overflow: hidden;
 }
 
-/* 左侧日志区 */
-.log-area {
-  width: 256px;
-  background-color: #111111;
-  border-radius: 10px;
-  padding: 10px;
-  margin-right: 10px;
-  border-width: 1px;
-  border-color: #222;
-  flex-shrink: 0;
-  flex-grow: 0;
+/* ===== 左侧导航栏 ===== */
+.sidebar {
+  width: 288px;
+  height: 100%;
 }
-
-.log-title {
-  font-size: 11px;
-  color: #555;
-  margin-bottom: 4px;
-  border-bottom-width: 1px;
-  border-bottom-color: #333;
-  padding-bottom: 2px;
+.sidebar-content {
+  padding: 18px;
+  padding-right: 9px;
 }
-
-.log-box {
-  flex: 1;
-  justify-content: flex-end;
+.header-title {
+  font-size: 25px;
+  font-weight: bold;
+  color: #ffffff;
+  margin-bottom: 14px;
 }
-
-.log-text {
-  font-size: 11px;
-  lines: 1;
-  text-overflow: ellipsis;
-  margin-bottom: 2px;
-}
-
-.info-bar {
-  flex-direction: row;
-  justify-content: space-between;
-  border-top-width: 1px;
-  border-top-color: #333;
-  padding-top: 8px;
-  margin-top: 6px;
-}
-
-.info-item { align-items: center; }
-.info-label { font-size: 10px; color: #555; margin-bottom: 2px; }
-.info-value { font-size: 11px; color: #aaa; }
-.driver-status { flex-direction: row; align-items: center; }
-.mini-dot { width: 6px; height: 6px; border-radius: 3px; margin-right: 4px; }
-
-/* 右侧控制区 */
-.ctrl-area {
-  flex: 1;
-  justify-content: flex-start;
-  overflow: hidden;
-}
-
-.status-row {
+.search-bar {
   flex-direction: row;
   align-items: center;
-  justify-content: flex-end;
-  margin-bottom: 6px;
-  height: 18px;
+  background-color: #1c1c1e;
+  border-radius: 18px;
+  padding: 9px 13px;
+  margin-bottom: 14px;
+}
+.search-icon {
+  width: 14px;
+  height: 14px;
+  margin-right: 6px;
+}
+.search-text {
+  color: #8e8e93;
+  font-size: 13px;
 }
 
-.dot { width: 10px; height: 10px; border-radius: 5px; margin-right: 8px; }
-.status-txt { font-size: 13px; color: #bbb; }
-
-.proxy-card {
-  background-color: #151515;
-  border-radius: 8px;
-  border-width: 1px;
-  border-color: #2a2a2a;
-  padding: 10px 12px;
-  margin-bottom: 6px;
+/* ===== 右侧主面板 ===== */
+.main-panel {
+  flex: 1;
+  height: 100%;
+}
+.main-content {
+  padding: 18px;
+  padding-left: 9px;
+  padding-bottom: 36px;
+}
+.page {
+  flex-direction: column;
+}
+.section-title {
+  font-size: 13px;
+  color: #8e8e93;
+  margin-left: 13px;
+  margin-bottom: 7px;
+  margin-top: 9px;
 }
 
-.proxy-title {
-  color: #ffffff;
+/* ===== 通用卡片与列表项 ===== */
+.card {
+  background-color: #1c1c1e;
+  border-radius: 22px;
+  overflow: hidden;
+}
+.item {
+  flex-direction: row;
+  align-items: center;
+  padding: 14px 16px;
+}
+.item:active {
+  background-color: #2c2c2e;
+}
+.icon-box {
+  width: 28px; 
+  height: 28px;
+  border-radius: 7px;
+  align-items: center;
+  justify-content: center;
+  margin-right: 14px;
+}
+.icon-img {
+  width: 16px; 
+  height: 16px;
+}
+.item-body {
+  flex: 1;
+  justify-content: center;
+}
+.item-title {
   font-size: 14px;
+  color: #ffffff;
+}
+.item-subtitle {
+  font-size: 11px;
+  color: #8e8e93;
+  margin-top: 3px;
+}
+.divider {
+  height: 1px;
+  background-color: #222020;
+}
+
+/* ===== 装饰元素 ===== */
+.arrow {
+  font-size: 18px;
+  color: #555555;
+  margin-left: 9px;
+}
+.status-text {
+  font-size: 13px;
+  color: #8e8e93;
+}
+.mini-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 3.5px;
+  margin-left: 9px;
+}
+.badge {
+  background-color: #007aff;
+  padding-top: 3px; padding-bottom: 3px;
+  padding-left: 7px; padding-right: 7px;
+  border-radius: 11px;
+}
+.badge-text {
+  font-size: 9px;
+  color: #ffffff;
+  font-weight: bold;
+}
+.badge-orange {
+  background-color: rgba(255, 149, 0, 0.2);
+  padding-top: 3px; padding-bottom: 3px;
+  padding-left: 7px; padding-right: 7px;
+  border-radius: 11px;
+}
+.badge-text-orange {
+  font-size: 9px; 
+  color: #FF9500; 
   font-weight: bold;
 }
 
-.proxy-value {
-  color: #7ed0ff;
-  font-size: 12px;
-  margin-top: 3px;
+/* ===== 开关 Toggle ===== */
+.toggle {
+  width: 40px;
+  height: 22px;
+  border-radius: 11px;
+  justify-content: center;
+  padding: 2px;
+  transition-property: background-color;
+  transition-duration: 0.2s;
+}
+.toggle-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 9px;
+  background-color: #ffffff;
+  transition-property: transform;
+  transition-duration: 0.2s;
+}
+
+/* ===== 日志列表 ===== */
+.log-empty {
+  padding: 27px;
+  align-items: center;
+}
+.log-empty-text {
+  color: #8e8e93;
+  font-size: 13px;
+}
+.log-item {
+  flex-direction: row;
+  align-items: center;
+  padding: 11px 16px;
+}
+.log-time {
+  font-size: 11px;
+  color: #8e8e93;
+  font-family: monospace;
+  width: 58px;
+}
+.log-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 2.5px;
+  margin-right: 9px;
+}
+.log-msg {
+  font-size: 13px;
+  flex: 1;
   lines: 1;
   text-overflow: ellipsis;
 }
 
-.proxy-sub {
-  color: #666;
-  font-size: 10px;
-  margin-top: 3px;
-}
-
-.proxy-actions {
-  flex-direction: row;
-  margin-top: 8px;
-}
-
-.proxy-btn {
-  height: 32px;
-  border-radius: 6px;
-  justify-content: center;
+/* ===== 软件更新页专属样式 ===== */
+.update-header {
   align-items: center;
-  padding-left: 12px;
-  padding-right: 12px;
-  margin-right: 6px;
 }
-
-.proxy-btn-main {
-  background-color: #ffffff;
+.app-brand {
+  font-size: 28px;
+  font-weight: bold;
+  color: #D0B0FF;
+  margin-top: 54px;
+  margin-bottom: 8px; 
 }
-
-.proxy-btn-sub {
-  background-color: #252525;
-}
-
-.proxy-btn-txt {
-  color: #ffffff;
+.app-version {
   font-size: 12px;
+  color: #8e8e93;
+  margin-bottom: 62px;
 }
-
-.proxy-btn-txt-dark {
-  color: #000000;
+.update-status {
+  padding-top: 8px; padding-bottom: 8px;
+  padding-left: 18px; padding-right: 18px;
+  background-color: #1c1c1e;
+  border-radius: 16px;
 }
-
-.btn {
-  background-color: #1e1e1e;
-  border-radius: 8px;
-  padding-top: 6px;
-  padding-bottom: 6px;
-  padding-left: 12px;
-  padding-right: 12px;
-  margin-bottom: 5px;
+.status-txt {
+  font-size: 13px;
+  color: #8e8e93;
+}
+.update-btn {
+  background-color: #2c2c2e;
   border-width: 1px;
-  border-color: #333;
-  justify-content: center;
-}
-.btn:active { background-color: #333; }
-.btn-title { font-size: 14px; color: #fff; font-weight: bold; }
-.btn-sub { font-size: 11px; color: #666; margin-top: 1px; }
-.btn-row { flex-direction: row; justify-content: space-between; margin-bottom: 5px; }
-.half { width: 172px; margin-bottom: 0; align-items: center; padding-top: 8px; padding-bottom: 8px; }
-.small { background-color: #000; border-color: #222; align-items: center; }
-.small-txt { font-size: 11px; color: #888; font-weight: normal; }
-
-/* 开发者模式区 */
-.dev-title { color: #ff9900; font-size: 14px; font-weight: bold; margin-bottom: 8px; }
-
-.dev-section { margin-bottom: 8px; }
-.dev-label { color: #888; font-size: 11px; margin-bottom: 4px; }
-
-.level-row { flex-direction: row; justify-content: space-between; }
-.level-btn {
-  flex: 1;
-  height: 28px;
-  margin-right: 3px;
-  border-radius: 4px;
-  justify-content: center;
+  border-color: #48484a;
+  border-style: solid;
+  padding-top: 11px;
+  padding-bottom: 11px;
+  padding-left: 22px; 
+  padding-right: 22px;
+  border-radius: 8px; 
+  
   align-items: center;
-}
-.level-txt { color: #fff; font-size: 11px; }
-
-.device-list { max-height: 90px; overflow: hidden; }
-.device-item {
-  height: 26px;
-  border-radius: 4px;
-  padding-left: 8px;
-  margin-bottom: 2px;
   justify-content: center;
 }
-.device-item:active { opacity: 0.7; }
-.device-txt { color: #ccc; font-size: 11px; lines: 1; text-overflow: ellipsis; }
+.update-btn:active {
+  background-color: #3a3a3c;
+}
+.ready-btn {
+  background-color: #34C759;
+  border-color: #34C759;
+}
+.ready-btn:active {
+  background-color: #248a3d;
+}
+.update-btn-txt {
+  font-size: 12px;
+  color: #d1d1d6;
+  font-weight: bold;
+}
+.update-progress-box {
+  align-items: center;
+  width: 260px;
+}
+.progress-track {
+  width: 260px;
+  height: 6px;
+  background-color: #2c2c2e;
+  border-radius: 3px;
+  margin-top: 10px;
+  overflow: hidden;
+}
+.progress-bar {
+  height: 6px;
+  background-color: #007aff;
+}
+.blink {
+  opacity: 0.7;
+}
 
-/* 声卡警告遮罩 */
-.alsa-overlay {
+.log-version-title {
+  font-size: 15px;
+  font-weight: bold;
+  color: #ffffff;
+  margin-bottom: 8px;
+}
+.log-line {
+  font-size: 13px;
+  color: #8e8e93;
+  margin-bottom: 4px;
+  line-height: 18px;
+}
+
+/* ===== 弹窗样式 (复用更新弹窗) ===== */
+.update-popup-overlay, .modal-overlay {
   position: absolute;
-  top: 0;
-  left: 0;
-  width: 640px;
-  height: 260px;
-  background-color: #000000;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background-color: rgba(0, 0, 0, 0.7);
   justify-content: center;
   align-items: center;
-  z-index: 999;
 }
-
-.alsa-warning-box {
-  width: 480px;
-  background-color: #1a0000;
+.update-popup-card {
+  width: 320px;
+  background-color: #1c1c1e;
+  border-radius: 20px;
+  padding: 24px;
+  align-items: center;
+  border-width: 1px; border-style: solid; border-color: rgba(255,255,255,0.1);
+}
+.popup-title {
+  color: #ffffff;
+  font-size: 18px;
+  font-weight: bold;
+  margin-bottom: 12px;
+}
+.popup-desc {
+  color: #8e8e93;
+  font-size: 14px;
+  text-align: center;
+  margin-bottom: 24px;
+  line-height: 20px;
+}
+.popup-actions {
+  flex-direction: row;
+  width: 100%;
+  justify-content: space-between;
+}
+.popup-btn {
+  flex: 1;
+  text-align: center;
+  padding: 12px 0;
   border-radius: 12px;
-  border-width: 2px;
-  border-color: #ff3333;
-  padding: 20px;
-  align-items: center;
+  font-size: 14px;
+  font-weight: bold;
 }
-
-.alsa-warn-icon { font-size: 28px; color: #ff3333; margin-bottom: 8px; }
-.alsa-warn-title { color: #ff5555; font-size: 16px; font-weight: bold; margin-bottom: 8px; }
-.alsa-warn-body { color: #aaa; font-size: 12px; text-align: center; margin-bottom: 16px; }
-
-.alsa-btn-row { flex-direction: row; justify-content: center; }
-.alsa-btn-cancel {
-  width: 100px;
-  height: 36px;
-  background-color: #333;
-  border-radius: 8px;
-  justify-content: center;
-  align-items: center;
-  margin-right: 16px;
+.btn-later {
+  background-color: #2c2c2e;
+  color: #ffffff;
+  margin-right: 10px;
 }
-.alsa-btn-confirm {
-  width: 160px;
-  height: 36px;
-  background-color: #cc2200;
-  border-radius: 8px;
-  justify-content: center;
-  align-items: center;
+.btn-later:active {
+  background-color: #3a3a3c;
 }
-.alsa-btn-txt { color: #fff; font-size: 14px; }
-.alsa-btn-cancel:active { background-color: #555; }
-.alsa-btn-confirm:active { background-color: #ff3333; }
+.btn-now {
+  background-color: #34C759;
+  color: #ffffff;
+  margin-left: 10px;
+}
+.btn-now:active {
+  opacity: 0.8;
+}
 </style>

@@ -109,7 +109,7 @@ bool CurlRuntime::Load() {
     std::ostringstream err;
 
     for (const auto& candidate : candidates) {
-        handle_ = dlopen(candidate.c_str(), RTLD_NOW | RTLD_LOCAL);
+        handle_ = dlopen(candidate.c_str(), RTLD_GLOBAL | RTLD_NOW);
         if (handle_) {
             break;
         }

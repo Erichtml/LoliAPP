@@ -13,11 +13,26 @@
         </div>
       </div>
 
-      <!-- 改用 scroller 组件恢复文本滚动能力 -->
-      <scroller class="display-screen" @click="focusEnd" scroll-direction="vertical">
+      <!-- 系统键盘模式：globalModule 接管，此处仅显示等待状态 -->
+      <div v-if="useSysKb && !isTerminalMode" class="sys-kb-area">
+        <text class="sys-kb-hint">系统键盘输入中...</text>
+        <text class="sys-kb-preview">{{ content }}</text>
+      </div>
+
+      <!-- 终端模式：本地输入缓冲区（Enter 才发送到 PTY） -->
+      <div v-if="isTerminalMode" class="term-input-display">
+        <text class="term-buf-label">$ 终端输入缓冲</text>
+        <div class="term-buf-box">
+          <text class="term-buf-text">{{ terminalBuf }}{{ waitingTabResult ? '…' : '▌' }}</text>
+        </div>
+        <text class="term-buf-hint">{{ waitingTabResult ? 'Tab 补全中...' : 'Enter=执行  Tab=补全  ↑↓=历史' }}</text>
+      </div>
+
+      <!-- 虚拟键盘模式：直接在 left-panel 里 -->
+      <scroller v-if="!useSysKb && !isTerminalMode" class="display-screen" @click="focusEnd" scroll-direction="vertical">
         <div class="display-inner" @click="focusEnd">
-           <div 
-             :key="index" v-for="(item, index) in renderItems" 
+           <div
+             v-for="(item, index) in renderItems"
              :key="index"
              class="char-box"
              :class="[item.isSelect ? 'bg-select' : '']"
@@ -27,8 +42,8 @@
            </div>
         </div>
       </scroller>
-      
-      <div class="nav-toolbar">
+
+      <div v-if="!useSysKb && !isTerminalMode" class="nav-toolbar">
         <div class="nav-btn" @click="moveCursor('start')"><text class="nav-icon">|<</text></div>
         <div class="nav-btn" @click="moveCursor('left')"><text class="nav-icon"><</text></div>
         <div class="nav-btn" @click="moveCursor('right')"><text class="nav-icon">></text></div>
@@ -36,14 +51,14 @@
       </div>
     </div>
 
-    <!-- 右侧：键盘区 -->
-    <div class="keyboard-panel">
+    <!-- 右侧：键盘区（虚拟键盘模式或终端模式才显示） -->
+    <div v-if="!useSysKb || isTerminalMode" class="keyboard-panel">
       <div class="top-bar-container">
         <div class="tabs">
-          <div 
-            :key="i" v-for="(tab, i) in tabs" 
+          <div
+            v-for="tab in visibleTabs"
             :key="tab.id"
-            class="tab-item" 
+            class="tab-item"
             :class="[currentLayout === tab.id ? 'tab-active' : '']"
             @click="switchLayout(tab.id)"
           >
@@ -59,7 +74,7 @@
           <scroller class="candidate-scroll" scroll-direction="horizontal" show-scrollbar="false">
             <div class="candidate-inner">
               <div 
-                  :key="index" v-for="(word, index) in candidates" 
+                  v-for="(word, index) in candidates" 
                   :key="index"
                   class="candidate-word"
                   @touchend="onCandidateTap($event, word)"
@@ -89,7 +104,7 @@
             </div>
           </div>
           <div class="flex-row">
-            <div class="key special" @click="insert('    ')"><text class="special-text">Tab</text></div>
+            <div class="key special" @click="insert('\t')"><text class="special-text">Tab</text></div>
             <div class="key" v-for="char in keysRow3" :key="char" @click="insert(getCase(char))">
               <text class="key-text">{{ getCase(char) }}</text>
             </div>
@@ -127,7 +142,7 @@
             <div class="key special" @click="handleCNBackspace"><text class="special-text">DEL</text></div>
           </div>
           <div class="flex-row">
-            <div class="key special" @click="insert(',')"><text class="key-text">,</text></div>
+            <div class="key special" @click="insert('，')"><text class="key-text">，</text></div>
             <div class="key-space" @click="handleCNSpace"><text class="special-text">拼音/Space</text></div>
             <div class="key special" @click="insert('。')"><text class="key-text">。</text></div>
             <div class="key action" @click="insert('\n')"><text class="action-text">换行</text></div>
@@ -137,24 +152,33 @@
         <!-- 九键 -->
         <div class="keys-area" v-if="currentLayout === '9'">
           <div class="flex-row">
-             <div class="key-wrapper w-33">
+             <div class="key-wrapper w-25">
                 <div class="key special-dark" @click="handleCNBackspace"><text class="special-text">DEL</text></div>
              </div>
-             <div class="key-wrapper w-33" v-for="(k, i) in t9KeysSlice1" :key="i">
+             <div class="key-wrapper w-25">
+                <div class="key special-dark" @click="resetPinyinState"><text class="special-text">重输</text></div>
+             </div>
+             <div class="key-wrapper w-25" v-for="(k, i) in t9KeysSlice1" :key="i">
                 <div class="key t9-key" @click="handlePinyinInput(k.char)">
                   <text class="t9-sub">{{ k.num }}</text><text class="t9-main">{{ k.main }}</text>
                 </div>
              </div>
           </div>
           <div class="flex-row">
-             <div class="key-wrapper w-33" v-for="(k, i) in t9KeysSlice2" :key="i">
+             <div class="key-wrapper w-25">
+                <div class="key special-dark" @click="insert('，')"><text class="key-text">，</text></div>
+             </div>
+             <div class="key-wrapper w-25" v-for="(k, i) in t9KeysSlice2" :key="i">
                 <div class="key t9-key" @click="handlePinyinInput(k.char)">
                   <text class="t9-sub">{{ k.num }}</text><text class="t9-main">{{ k.main }}</text>
                 </div>
              </div>
           </div>
           <div class="flex-row">
-             <div class="key-wrapper w-33" v-for="(k, i) in t9KeysSlice3" :key="i">
+             <div class="key-wrapper w-25">
+                <div class="key special-dark" @click="insert('。')"><text class="key-text">。</text></div>
+             </div>
+             <div class="key-wrapper w-25" v-for="(k, i) in t9KeysSlice3" :key="i">
                 <div class="key t9-key" @click="handlePinyinInput(k.char)">
                   <text class="t9-sub">{{ k.num }}</text><text class="t9-main">{{ k.main }}</text>
                 </div>
@@ -207,7 +231,8 @@
 
           <div class="voice-btn-row">
             <div
-              :class="voiceIsRecording ? 'voice-main-btn-recording' : (voiceUploading ? 'voice-main-btn-uploading' : 'voice-main-btn')"
+              class="voice-main-btn"
+              :class="{ 'voice-main-btn-recording': voiceIsRecording, 'voice-main-btn-uploading': voiceUploading }"
               @click="voiceToggle"
             >
               <text class="voice-main-text">{{ voiceButtonText }}</text>
@@ -256,7 +281,7 @@
               <text class="clip-empty-text">暂无记录，复制内容后自动添加</text>
             </div>
             <div 
-              :key="index" v-for="(item, index) in clipboardHistory" 
+              v-for="(item, index) in clipboardHistory" 
               :key="index"
               class="clip-item"
               @click="pasteFromHistory(index)"
@@ -271,37 +296,30 @@
             </div>
           </scroller>
         </div>
-      
-      </div>
 
         <!-- 功能键区域：F1-F12 + 特殊键 -->
         <div class="keys-area" v-if="currentLayout === 'fn'">
-          <!-- F1-F4 -->
           <div class="flex-row">
             <div class="key-wrapper w-25" v-for="(fn, fi) in ['F1','F2','F3','F4']" :key="'fa'+fi">
               <div class="key fn-key" @click="sendFnKey(fi+1)"><text class="fn-key-text">{{ fn }}</text></div>
             </div>
           </div>
-          <!-- F5-F8 -->
           <div class="flex-row">
             <div class="key-wrapper w-25" v-for="(fn, fi) in ['F5','F6','F7','F8']" :key="'fb'+fi">
               <div class="key fn-key" @click="sendFnKey(fi+5)"><text class="fn-key-text">{{ fn }}</text></div>
             </div>
           </div>
-          <!-- F9-F12 -->
           <div class="flex-row">
             <div class="key-wrapper w-25" v-for="(fn, fi) in ['F9','F10','F11','F12']" :key="'fc'+fi">
               <div class="key fn-key" @click="sendFnKey(fi+9)"><text class="fn-key-text">{{ fn }}</text></div>
             </div>
           </div>
-          <!-- 特殊键：方向键 + 导航键 -->
           <div class="flex-row">
-            <div class="key-wrapper w-25"><div class="key special-fn" @click="sendSpecialKey('up')"><text class="fn-key-text">[上]</text></div></div>
-            <div class="key-wrapper w-25"><div class="key special-fn" @click="sendSpecialKey('down')"><text class="fn-key-text">[下]</text></div></div>
-            <div class="key-wrapper w-25"><div class="key special-fn" @click="sendSpecialKey('left')"><text class="fn-key-text">[左]</text></div></div>
-            <div class="key-wrapper w-25"><div class="key special-fn" @click="sendSpecialKey('right')"><text class="fn-key-text">[右]</text></div></div>
+            <div class="key-wrapper w-25"><div class="key special-fn" @click="sendSpecialKey('up')"><text class="fn-key-text">上</text></div></div>
+            <div class="key-wrapper w-25"><div class="key special-fn" @click="sendSpecialKey('down')"><text class="fn-key-text">下</text></div></div>
+            <div class="key-wrapper w-25"><div class="key special-fn" @click="sendSpecialKey('left')"><text class="fn-key-text">左</text></div></div>
+            <div class="key-wrapper w-25"><div class="key special-fn" @click="sendSpecialKey('right')"><text class="fn-key-text">右</text></div></div>
           </div>
-          <!-- 第三行：Home/End/PgUp/PgDn/Ins/Del -->
           <div class="flex-row">
             <div class="key-wrapper w-20"><div class="key special-fn" @click="sendSpecialKey('home')"><text class="fn-key-text">Home</text></div></div>
             <div class="key-wrapper w-20"><div class="key special-fn" @click="sendSpecialKey('end')"><text class="fn-key-text">End</text></div></div>
@@ -309,7 +327,6 @@
             <div class="key-wrapper w-20"><div class="key special-fn" @click="sendSpecialKey('pgdn')"><text class="fn-key-text">PgDn</text></div></div>
             <div class="key-wrapper w-20"><div class="key special-fn" @click="sendSpecialKey('ins')"><text class="fn-key-text">Ins</text></div></div>
           </div>
-          <!-- 第四行：Ctrl组合 + Alt + ESC + Tab + 其他 -->
           <div class="flex-row">
             <div class="key-wrapper w-20"><div class="key special-fn" @click="sendCombo('ctrl','a')"><text class="fn-key-text2">C-a</text></div></div>
             <div class="key-wrapper w-20"><div class="key special-fn" @click="sendCombo('ctrl','c')"><text class="fn-key-text2">C-c</text></div></div>
@@ -317,7 +334,6 @@
             <div class="key-wrapper w-20"><div class="key special-fn" @click="sendCombo('ctrl','z')"><text class="fn-key-text2">C-z</text></div></div>
             <div class="key-wrapper w-20"><div class="key special-fn" @click="sendCombo('ctrl','x')"><text class="fn-key-text2">C-x</text></div></div>
           </div>
-          <!-- 第五行：更多 Ctrl 键 + Alt -->
           <div class="flex-row">
             <div class="key-wrapper w-20"><div class="key special-fn" @click="sendCombo('ctrl','d')"><text class="fn-key-text2">C-d</text></div></div>
             <div class="key-wrapper w-20"><div class="key special-fn" @click="sendCombo('ctrl','l')"><text class="fn-key-text2">C-l</text></div></div>
@@ -326,6 +342,8 @@
             <div class="key-wrapper w-20"><div class="key special-fn" @click="sendCombo('ctrl','k')"><text class="fn-key-text2">C-k</text></div></div>
           </div>
         </div>
+
+      </div>
     </div>
   </div>
 </template>
@@ -333,7 +351,6 @@
 <script>
 import { DEFAULT_API_BASE, loadApiBase } from '../../utils/api-config.js';
 
-// 省略与之前一样的 Script JS 业务代码逻辑
 export default {
   name: 'UltraWideKeyboardReal',
   
@@ -358,6 +375,16 @@ export default {
       shell: null,
       bridgeReady: false,
       shellReady: false,
+
+      // 键盘模式
+      useSysKb: false,
+      sysKbUuid: null,
+      isTerminalMode: false,
+
+      // 终端本地缓冲区（仅 isTerminalMode 使用）
+      terminalBuf: '',
+      waitingTabResult: false,
+      _kbResultHandler: null,
       
       selectionActive: false,
       selectionAnchor: -1,
@@ -407,7 +434,7 @@ export default {
       editRows: [
         [{label: 'Copy', action: 'copy'}, {label: '↑', action: 'up', highlight: true}, {label: 'Paste', action: 'paste'}, {label: 'Clear', action: 'clear'}],
         [{label: '←', action: 'left', highlight: true}, {label: '↓', action: 'down', highlight: true}, {label: '→', action: 'right', highlight: true}, {label: 'Enter', action: 'enter', highlight: true}],
-        [{label: '|<', action: 'start'}, {label: '>|', action: 'end'}, {label: 'Select', action: 'select'}, {label: 'DEL', action: 'backspace', highlight: true}]
+        [{label: '|◀', action: 'start'}, {label: '▶|', action: 'end'}, {label: 'Select', action: 'select'}, {label: 'DEL', action: 'backspace', highlight: true}]
       ],
 
       // 语音输入状态
@@ -420,7 +447,7 @@ export default {
       voiceRecordPath: '',
       voiceResult: '',
       voiceError: '',
-      voiceApiBase: DEFAULT_API_BASE,
+      voiceApiBase: 'https://api.loliyc.com',
       player: null,
       _useShellRecord: false
     };
@@ -433,7 +460,7 @@ export default {
 
     voiceStatusText() {
       if (this.voiceUploading) return '识别中...';
-      if (this.voiceIsRecording) return '[录] 录音中';
+      if (this.voiceIsRecording) return '● 录音中';
       if (this.voiceResult) return '识别完成';
       return '点击开始';
     },
@@ -445,7 +472,7 @@ export default {
     },
     voiceButtonText() {
       if (this.voiceUploading) return '⏳ 识别中...';
-      if (this.voiceIsRecording) return '[停] 停止并识别';
+      if (this.voiceIsRecording) return '⏹ 停止并识别';
       return '· 点击说话';
     },
 
@@ -503,6 +530,11 @@ export default {
       return [s, e];
     },
     selectionLength() { var r = this.selectionRange; return r[1] - r[0]; },
+
+    visibleTabs() {
+      if (this.isTerminalMode) return this.tabs;
+      return this.tabs.filter(function(t) { return t.id !== 'fn'; });
+    },
     
     t9KeysSlice1() { return this.t9AllKeys.slice(0, 2); },
     t9KeysSlice2() { return this.t9AllKeys.slice(2, 5); },
@@ -512,31 +544,49 @@ export default {
   },
 
   mounted() {
+    // 先检测模式
+    try {
+      var opts = this.$page && (this.$page.loadOptions || this.$page.options);
+      if (opts && opts.mode === 'terminal') {
+        this.isTerminalMode = true;
+        this.currentLayout = 'fn'; // 终端默认显示 Fn 标签
+      }
+    } catch(e) {}
+
     this.init();
-    
+
     if (this.$page && this.$page.loadOptions && this.$page.loadOptions.data) {
       this.content = this.$page.loadOptions.data;
     } else if (this.pageData && this.pageData.data) {
       this.content = this.pageData.data;
     }
-    
+
     this.cursorIdx = this.content.length;
+
+    // 终端模式：初始化缓冲区并监听 Tab 补全结果
+    if (this.isTerminalMode) {
+      var initData = '';
+      try {
+        var opts2 = this.$page && (this.$page.loadOptions || this.$page.options);
+        if (opts2 && opts2.data) initData = String(opts2.data);
+        else if (this.pageData && this.pageData.data) initData = String(this.pageData.data);
+      } catch(e) {}
+      this.terminalBuf = initData;
+      this.listenForKbResults();
+    }
+
     this.loadClipboardHistory();
   },
 
   beforeDestroy() {
     this.voiceCleanup();
+    if (this._kbResultHandler) {
+      try { $falcon.off('tools_keyboard_result', this._kbResultHandler); } catch(e) {}
+      this._kbResultHandler = null;
+    }
   },
 
   methods: {
-    onShow() {
-      this.applyApiBaseConfig();
-    },
-
-    applyApiBaseConfig() {
-      this.voiceApiBase = loadApiBase(this.Dbase);
-    },
-
     init() {
       try {
         var M = null;
@@ -565,7 +615,7 @@ export default {
           } else if (M.Dbase) {
             this.Dbase = M.Dbase;
           }
-          this.applyApiBaseConfig();
+          this.voiceApiBase = loadApiBase(this.Dbase);
         }
       } catch(e) {
         this.content = "Err: " + e.message;
@@ -581,7 +631,7 @@ export default {
       return res ? String(res) : '';
     },
 
-    // ========== 语音输入、拼音、历史复制等逻辑（保留所有功能不变） ==========
+    // ========== 语音输入、拼音、历史复制等逻辑 ==========
     voiceToggle() {
       if (this.voiceUploading) return;
       if (this.voiceIsRecording) this.voiceStop(); else this.voiceStart();
@@ -690,47 +740,6 @@ export default {
       var s = Math.floor((ms || 0) / 1000); var m = Math.floor(s / 60); s = s % 60; return (m < 10 ? '0' + m : m) + ':' + (s < 10 ? '0' + s : s);
     },
 
-
-    // ── 功能键发送 ──────────────────────────────────────────
-    sendFnKey: function(n) {
-      var codes = {
-        1: 'OP', 2: 'OQ', 3: 'OR', 4: 'OS',
-        5: '[15~', 6: '[17~', 7: '[18~', 8: '[19~',
-        9: '[20~', 10: '[21~', 11: '[23~', 12: '[24~'
-      };
-      var code = codes[n];
-      if (code) this.insertSpecialEscape(code);
-    },
-
-    sendSpecialKey: function(key) {
-      var codes = {
-        'up': '[A', 'down': '[B', 'right': '[C', 'left': '[D',
-        'home': '[H', 'end': '[F', 'pgup': '[5~', 'pgdn': '[6~',
-        'ins': '[2~'
-      };
-      var code = codes[key];
-      if (code) this.insertSpecialEscape(code);
-    },
-
-    sendCombo: function(mod, key) {
-      var code = '';
-      if (mod === 'ctrl') {
-        var n = key.charCodeAt(0) - 96;
-        if (n >= 1 && n <= 26) code = String.fromCharCode(n);
-      } else if (mod === 'alt') {
-        code = '' + key;
-      }
-      if (code) this.insertSpecialEscape(code);
-    },
-
-    insertSpecialEscape: function(code) {
-      // 将转义码插入到文本中传给调用页面（terminal.vue 会直接写到PTY）
-      var before = this.content.substring(0, this.cursorIdx);
-      var after  = this.content.substring(this.cursorIdx);
-      this.content   = before + code + after;
-      this.cursorIdx = before.length + code.length;
-    },
-
     voiceCleanup() {
       this.voiceStopTimer();
       if (this.voiceIsRecording) {
@@ -835,7 +844,78 @@ export default {
       this.content = this.content.slice(0, startPos) + text + this.content.slice(startPos);
       this.cursorIdx = startPos + text.length;
     },
-    insert(char) { this.insertLogic(char); },
+    insert(char) {
+      if (this.isTerminalMode) {
+        // 终端模式：特殊处理 Enter 和 Tab
+        if (char === '\n') {
+          this.terminalSend(this.terminalBuf + '\n');
+          this.terminalBuf = '';
+        } else if (char === '\t') {
+          this.terminalDoTab();
+        } else {
+          this.terminalBuf += char;
+        }
+        return;
+      }
+      this.insertLogic(char);
+    },
+
+    terminalSend(data) {
+      try { $falcon.trigger('tools_terminal_input', { data: data }); } catch(e) {}
+    },
+
+    terminalDoTab() {
+      if (this.waitingTabResult) return;
+      this.waitingTabResult = true;
+      try { $falcon.trigger('tools_terminal_tab', { buf: this.terminalBuf }); } catch(e) { this.waitingTabResult = false; }
+      var self = this;
+      setTimeout(function() { self.waitingTabResult = false; }, 3000);
+    },
+
+    listenForKbResults() {
+      var self = this;
+      this._kbResultHandler = function(e) {
+        var payload = (e && e.data) ? e.data : (e || {});
+        // Tab 补全结果
+        if (payload.type === 'tab_result' && typeof payload.text === 'string') {
+          self.waitingTabResult = false;
+          self.terminalBuf = payload.text;
+        }
+        // 历史导航结果
+        if (payload.type === 'history' && typeof payload.text === 'string') {
+          self.terminalBuf = payload.text;
+        }
+      };
+      try { $falcon.on('tools_keyboard_result', this._kbResultHandler); } catch(e) {}
+    },
+
+    sendFnKey(n) {
+      var seqs = {1:'\x1bOP',2:'\x1bOQ',3:'\x1bOR',4:'\x1bOS',
+        5:'\x1b[15~',6:'\x1b[17~',7:'\x1b[18~',8:'\x1b[19~',
+        9:'\x1b[20~',10:'\x1b[21~',11:'\x1b[23~',12:'\x1b[24~'};
+      var seq = seqs[n] || ('\x1b[' + n + '~');
+      if (this.isTerminalMode) { this.terminalSend(seq); } else { this.insertLogic(seq); }
+    },
+
+    sendSpecialKey(key) {
+      var map = {
+        up:'\x1b[A', down:'\x1b[B', right:'\x1b[C', left:'\x1b[D',
+        home:'\x1b[H', end:'\x1b[F', pgup:'\x1b[5~', pgdn:'\x1b[6~', ins:'\x1b[2~'
+      };
+      var seq = map[key] || '';
+      if (!seq) return;
+      if (this.isTerminalMode) { this.terminalSend(seq); } else { this.insertLogic(seq); }
+    },
+
+    sendCombo(mod, key) {
+      var seq = '';
+      if (mod === 'ctrl') {
+        var code = key.toLowerCase().charCodeAt(0) - 96;
+        if (code >= 1 && code <= 26) seq = String.fromCharCode(code);
+      }
+      if (!seq) return;
+      if (this.isTerminalMode) { this.terminalSend(seq); } else { this.insertLogic(seq); }
+    },
     backspace() {
       if (this.cursorIdx > 0) { this.content = this.content.slice(0, this.cursorIdx - 1) + this.content.slice(this.cursorIdx); this.cursorIdx--; }
     },
@@ -891,25 +971,25 @@ export default {
 
 <style scoped>
 .wrapper {
-  background-color: #121212;
-  width: 100%;
-  height: 100%; 
+  background-color: #12121e;
+  width: 640px;
+  height: 260px; 
   flex-direction: row;
   border-width: 1px;
-  border-color: #333333;
+  border-color: #2a2a44;
 }
 
 .left-panel {
-  width: 220px; 
-  background-color: #0d0d0d;
+  width: 190px; 
+  background-color: #0d0d1a;
   border-right-width: 1px;
-  border-right-color: #2a2a2a;
+  border-right-color: #2a2a44;
   flex-direction: column;
 }
 
 .display-screen {
   flex: 1;
-  margin: 10px;
+  margin: 6px;
   background-color: #000000;
   border-width: 1px;
   border-color: #333333;
@@ -933,7 +1013,7 @@ export default {
 
 .char-text {
   color: #e0e0e0;
-  font-size: 14px;
+  font-size: 16px;
   font-family: monospace;
 }
 
@@ -948,74 +1028,103 @@ export default {
   margin-right: 0;
 }
 
-.nav-toolbar { height: 50px; background-color: #1a1a1a; border-top-width: 1px; border-top-color: #333333; flex-direction: row; padding: 4px; }
+.nav-toolbar { height: 40px; background-color: #1a1a2e; border-top-width: 1px; border-top-color: #2a2a44; flex-direction: row; padding: 3px; }
 .nav-btn { flex: 1; background-color: #252525; margin: 2px; border-width: 1px; border-color: #333333; border-radius: 4px; justify-content: center; align-items: center; }
 .nav-icon { color: #aaaaaa; font-size: 14px; }
-.keyboard-panel { flex: 1; background-color: #1e1e1e; flex-direction: column; }
-.top-bar-container { height: 40px; background-color: #252525; border-bottom-width: 1px; border-bottom-color: #333333; flex-direction: row; position: relative; }
+.keyboard-panel { flex: 1; background-color: #12121e; flex-direction: column; }
+.top-bar-container { height: 40px; background-color: #1a1a2e; border-bottom-width: 1px; border-bottom-color: #2a2a44; flex-direction: row; position: relative; }
 .tabs { flex: 1; flex-direction: row; }
-.tab-item { flex: 1; justify-content: center; align-items: center; background-color: #222222; border-right-width: 1px; border-right-color: #2f2f2f; }
-.tab-active { background-color: #333333; border-bottom-width: 2px; border-bottom-color: #007bff; }
-.tab-text { color: #888888; font-size: 16px; }
-.tab-text-active { color: #ffffff; font-weight: bold; }
+.tab-item { flex: 1; justify-content: center; align-items: center; background-color: #16162a; border-right-width: 1px; border-right-color: #22223a; }
+.tab-active { background-color: #22224a; border-bottom-width: 2px; border-bottom-color: #4488ff; }
+.tab-text { color: #5555aa; font-size: 15px; }
+.tab-text-active { color: #aabbff; font-weight: bold; }
 .candidate-box { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: #2d2d2d; flex-direction: row; align-items: center; z-index: 100; }
-.pinyin-preview { padding-left: 6px; padding-right: 6px; background-color: #f0f0f0; height: 100%; justify-content: center; border-right-width: 1px; border-right-color: #cccccc; }
+.pinyin-preview { padding-left: 10px; padding-right: 10px; background-color: #f0f0f0; height: 100%; justify-content: center; border-right-width: 1px; border-right-color: #cccccc; }
 .pinyin-text { color: #000000; font-weight: bold; font-size: 16px; }
 .candidate-scroll { flex: 1; flex-direction: row; overflow: hidden; align-items: center; padding-left: 5px; height: 100%; }
-.candidate-word { padding-top: 3px; padding-bottom: 3px; padding-left: 8px; padding-right: 8px; background-color: #3e3e3e; border-radius: 4px; margin-right: 8px; border-width: 1px; border-color: #4d4d4d; justify-content: center; align-items: center; }
-.candidate-text { color: #ffffff; font-size: 13px; }
+.candidate-word { padding-top: 5px; padding-bottom: 5px; padding-left: 14px; padding-right: 14px; background-color: #3e3e3e; border-radius: 4px; margin-right: 8px; border-width: 1px; border-color: #4d4d4d; justify-content: center; align-items: center; }
+.candidate-text { color: #ffffff; font-size: 16px; }
 .close-candidate { width: 40px; justify-content: center; align-items: center; background-color: #2a2a2a; border-left-width: 1px; border-left-color: #333333; height: 100%; }
 .close-icon { color: #aaaaaa; font-size: 20px; }
-.keys-container { flex: 1; padding: 4px; flex-direction: column; }
+
+/* ========== 核心按键间距重构 ========== */
+.keys-container { 
+  flex: 1; 
+  padding: 1px; /* 搭配 margin:3px，边缘间距将表现为 5px，非常协调 */
+  flex-direction: column; 
+}
 .keys-area { flex: 1; flex-direction: column; }
-.flex-row { flex: 1; flex-direction: row; margin-bottom: 2px; }
+.flex-row { 
+  flex: 1; 
+  flex-direction: row; 
+  /* 移除 margin-bottom，间距全权交给按键自身的 margin 控制 */
+}
 .row-padded { padding-left: 15px; padding-right: 15px; }
-.key { flex: 1; background-color: #333333; border-radius: 4px; margin-left: 2px; margin-right: 2px; justify-content: center; align-items: center; }
-.key-wrapper { padding: 1px; flex-direction: column; justify-content: flex-start; }
-.key { flex: 1; margin: 1px; }
+
+.key { 
+  flex: 1; 
+  background-color: #3a3a4a;
+  border-radius: 8px;
+  margin: 3px;
+  justify-content: center; 
+  align-items: center;
+  border-bottom-width: 2px;
+  border-bottom-color: #1a1a28;
+  border-bottom-style: solid;
+}
+.key:active { background-color: #555570; border-bottom-width: 1px; }
+
+.key-wrapper { 
+  flex-direction: column; 
+  justify-content: flex-start; 
+}
+
 .w-33 { flex: 1; } .w-20 { flex: 1; } .w-25 { flex: 1; }
-.toggle-active { background-color: #007bff; }
-.special { background-color: #262626; }
-.special-dark { background-color: #383838; }
-.action { background-color: #0056b3; }
-.key-space { flex: 4; background-color: #333333; border-radius: 4px; margin-left: 2px; margin-right: 2px; justify-content: center; align-items: center; }
-.key-text { color: #cccccc; font-size: 15px; }
-.special-text { color: #999999; font-size: 12px; }
-.action-text { color: #ffffff; font-size: 13px; }
-.small-text { color: #aaa; font-size: 14px; }
+.toggle-active { background-color: #1d6fff; border-bottom-color: #0040cc; }
+.special { background-color: #232334; border-bottom-color: #10101e; }
+.special:active { background-color: #32324a; }
+.special-dark { background-color: #1c1c2e; border-bottom-color: #0a0a18; }
+.action { background-color: #0066e0; border-bottom-color: #0040a0; }
+.action:active { background-color: #2277ee; }
+.key-space { flex: 4; background-color: #4a4a60; border-bottom-color: #22223a; border-radius: 8px; margin: 3px; justify-content: center; align-items: center; border-bottom-width: 2px; border-bottom-style: solid; }
+.key-space:active { background-color: #666688; }
+.key-text { color: #e8e8f0; font-size: 18px; font-weight: bold; }
+.special-text { color: #a0a0b8; font-size: 13px; font-weight: bold; }
+.action-text { color: #ffffff; font-size: 15px; font-weight: bold; }
+.small-text { color: #9090a8; font-size: 13px; }
 .t9-key { flex-direction: column; }
-.t9-main { font-size: 16px; color: #dddddd; font-weight: bold; }
-.t9-sub { font-size: 10px; color: #666666; margin-bottom: -2px; }
-.edit-key { background-color: #2b2b2b; border-width: 1px; border-color: #3a3a3a; }
-.edit-highlight { background-color: #383838; }
+.t9-main { font-size: 17px; color: #e8e8f0; font-weight: bold; }
+.t9-sub { font-size: 10px; color: #6060a0; margin-bottom: 1px; }
+.edit-key { background-color: #292940; border-width: 1px; border-color: #44447a; border-style: solid; }
+.edit-highlight { background-color: #38385a; }
 
 .action-bar {
-  height: 44px;
+  height: 38px;
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
-  padding-left: 10px;
-  padding-right: 10px;
-  background-color: #1a1a1a;
+  padding-left: 6px;
+  padding-right: 6px;
+  background-color: #1a1a2e;
   border-bottom-width: 1px;
-  border-bottom-color: #333333;
+  border-bottom-color: #2a2a44;
 }
 
 .action-bar-spacer { flex: 1; }
 
 .action-btn {
-  padding-left: 16px;
-  padding-right: 16px;
-  padding-top: 8px;
-  padding-bottom: 8px;
+  padding-left: 8px;
+  padding-right: 8px;
+  padding-top: 6px;
+  padding-bottom: 6px;
   border-radius: 6px;
   justify-content: center;
   align-items: center;
 }
 
-.action-btn-cancel { background-color: #333333; padding-left: 16px; padding-right: 16px; padding-top: 8px; padding-bottom: 8px; border-radius: 6px; justify-content: center; align-items: center; }
-.action-btn-confirm { background-color: #007bff; padding-left: 16px; padding-right: 16px; padding-top: 8px; padding-bottom: 8px; border-radius: 6px; justify-content: center; align-items: center; }
-.action-btn-text { font-size: 16px; color: #ffffff; }
+.action-btn-cancel { background-color: #333333; }
+.action-btn-confirm { background-color: #007bff; }
+.action-btn-text { font-size: 13px; color: #ffffff; }
 .cancel-text { color: #aaaaaa; }
 .confirm-text { color: #ffffff; font-weight: bold; }
 
@@ -1091,21 +1200,11 @@ export default {
 }
 
 .voice-main-btn-recording {
-  width: 300px;
-  height: 56px;
-  border-radius: 28px;
   background-color: #FF3333;
-  justify-content: center;
-  align-items: center;
 }
 
 .voice-main-btn-uploading {
-  width: 300px;
-  height: 56px;
-  border-radius: 28px;
   background-color: #666666;
-  justify-content: center;
-  align-items: center;
 }
 
 .voice-main-text {
@@ -1129,12 +1228,11 @@ export default {
   flex-direction: column;
 }
 
-/* 修复渲染 Bug */
 .clip-header-row {
-  height: 20px;
-  min-height: 20px;
-  max-height: 20px;
-  overflow: hidden; /* 防止因为内部子元素行高超出而把该层撑大 */
+  height: 40px;
+  min-height: 40px;
+  max-height: 40px;
+  overflow: hidden; 
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
@@ -1148,14 +1246,14 @@ export default {
 .clip-header-text {
   color: #888888;
   font-size: 13px;
-  height: 20px; /* 控制文本节点不超越父级 */
+  height: 20px; 
   line-height: 20px;
 }
 
 .clip-clear-btn {
   padding-left: 10px;
   padding-right: 10px;
-  height: 16px; /* 强制按钮为一个固定的微小高度 */
+  height: 30px; 
   background-color: #3a2222;
   border-radius: 4px;
   justify-content: center;
@@ -1236,24 +1334,61 @@ export default {
   color: #ff6666;
   font-size: 18px;
 }
-/* 功能键区域 */
-.fn-key {
-  background-color: #1a2a3a;
-  border-radius: 4px;
-  margin: 1px;
-  justify-content: center;
-  align-items: center;
-}
-.fn-key:active { background-color: #2a4a6a; }
-.special-fn {
-  background-color: #2a1a3a;
-  border-radius: 4px;
-  margin: 1px;
-  justify-content: center;
-  align-items: center;
-}
-.special-fn:active { background-color: #4a2a6a; }
-.fn-key-text { color: #88ccff; font-size: 12px; font-weight: bold; }
-.fn-key-text2 { color: #ffcc88; font-size: 11px; font-weight: bold; }
 
+/* ===== 系统键盘模式 ===== */
+.sys-kb-area {
+  flex: 1;
+  justify-content: center;
+  align-items: center;
+  padding: 10px;
+}
+.sys-kb-hint { color: #888; font-size: 13px; margin-bottom: 6px; }
+.sys-kb-preview { color: #eee; font-size: 15px; }
+
+/* ===== 终端缓冲区显示 ===== */
+.term-input-display {
+  flex: 1;
+  padding: 8px 10px;
+  justify-content: center;
+}
+.term-buf-label { color: #4ade80; font-size: 11px; margin-bottom: 4px; }
+.term-buf-box {
+  background-color: #111;
+  border-radius: 6px;
+  padding: 6px 8px;
+  min-height: 36px;
+  justify-content: center;
+  border-width: 1px;
+  border-color: #333;
+  border-style: solid;
+}
+.term-buf-text { color: #f0f0f0; font-size: 14px; }
+.term-buf-hint { color: #555; font-size: 10px; margin-top: 4px; }
+
+/* ===== Fn 键盘样式 ===== */
+.fn-key {
+  background-color: #1e293b;
+  border-radius: 5px;
+  justify-content: center;
+  align-items: center;
+  margin: 1px;
+  flex: 1;
+  height: 26px;
+}
+.fn-key:active { background-color: #334155; }
+.fn-key-text { color: #94a3b8; font-size: 11px; font-weight: bold; }
+.fn-key-text2 { color: #7dd3fc; font-size: 11px; font-weight: bold; }
+.special-fn {
+  background-color: #0f172a;
+  border-radius: 5px;
+  justify-content: center;
+  align-items: center;
+  margin: 1px;
+  flex: 1;
+  height: 26px;
+  border-width: 1px;
+  border-color: #1e293b;
+  border-style: solid;
+}
+.special-fn:active { background-color: #1e293b; }
 </style>

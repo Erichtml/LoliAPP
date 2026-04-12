@@ -20,7 +20,9 @@
         <image class="preview" :src="'file://' + previewImg.path" resize="contain"></image>
       </div>
       
-      <!-- 删除按钮 -->
+      <div class="select-btn" @click="confirmSelect">
+        <text class="delete-text">选择</text>
+      </div>
       <div class="delete-btn" @click="confirmDelete">
         <text class="delete-text">删除</text>
       </div>
@@ -33,7 +35,7 @@
     </div>
 
     <!-- 右下角刷新按钮 -->
-    <div v-if="false" class="fab" @click="refresh">
+    <div class="fab" @click="refresh">
       <text class="fab-text">刷新</text>
     </div>
   </div>
@@ -164,6 +166,19 @@ export default {
       }
     },
 
+    confirmSelect() {
+      if (!this.previewImg) return;
+      try {
+        if (typeof $falcon !== 'undefined' && $falcon.trigger) {
+          $falcon.trigger('tools_gallery', { path: this.previewImg.path });
+        }
+        if (this.$page && typeof this.$page.finish === 'function') this.$page.finish();
+        else this.previewImg = null;
+      } catch(e) {
+        this.previewImg = null;
+      }
+    },
+
     deleteImage() {
       if (!this.previewImg || !this.shell) {
         this.toast('删除功能不可用');
@@ -205,8 +220,8 @@ export default {
 
 <style scoped>
 .app {
-  width: 640px;
-  height: 260px;
+  width: 100%;
+  height: 100%;
   background-color: #000000;
   overflow: hidden;
 }
@@ -225,16 +240,16 @@ export default {
 }
 
 .grid-cell {
-  width: 100px;
-  height: 100px;
+  width: 150px;
+  height: 150px;
   margin-right: 8px;
   background-color: #1c1c1e;
   overflow: hidden;
 }
 
 .thumb {
-  width: 100px;
-  height: 100px;
+  width: 150px;
+  height: 150px;
 }
 
 .overlay {
@@ -243,7 +258,7 @@ export default {
   left: 0;
   right: 0;
   bottom: 0;
-  background-color: #000000;
+  background-color: rgba(0, 0, 0, 0.98);
   flex-direction: row;
 }
 
@@ -254,14 +269,22 @@ export default {
 }
 
 .preview {
-  width: 560px;
+  width: 800px;
   height: 240px;
 }
 
 .delete-btn {
   width: 80px;
-  height: 260px;
+  height: 100%;
   background-color: #ca5b45;
+  justify-content: center;
+  align-items: center;
+}
+
+.select-btn {
+  width: 80px;
+  height: 100%;
+  background-color: #3a7bd5;
   justify-content: center;
   align-items: center;
 }
@@ -303,13 +326,15 @@ export default {
   width: 56px;
   height: 56px;
   border-radius: 28px;
-  background-color: #0976e5;
+  background-color: rgba(10, 132, 255, 0.9);
   justify-content: center;
   align-items: center;
+  visibility: hidden;
+  opacity: 0;
 }
 
 .fab:active {
-  background-color: #0a84ff;
+  background-color: rgba(10, 132, 255, 1);
 }
 
 .fab-text {

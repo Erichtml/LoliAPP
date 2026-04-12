@@ -193,7 +193,7 @@ export default {
 <style scoped>
 /* 容器：966px * 280px */
 .browser-app {
-  width: 640px;
+  width: 966px;
   height: 280px;
   background-color: #000000;
   flex-direction: row; /* 左右布局 */
@@ -317,7 +317,7 @@ export default {
 .overlay {
   position: absolute;
   top: 0; left: 0; right: 0; bottom: 0;
-  background-color: #000000;
+  background-color: rgba(0,0,0,0.9);
   padding: 20px;
   justify-content: center;
 }
@@ -347,7 +347,7 @@ export default {
 <style scoped>
 /* 根容器需要 relative 定位，方便子元素全屏覆盖 */
 .browser-app {
-  width: 640px;
+  width: 966px;
   height: 280px;
   background-color: #000000;
   flex-direction: row;
@@ -361,7 +361,7 @@ export default {
   position: absolute;
   top: 0;
   left: 0;
-  width: 640px;
+  width: 966px;
   height: 280px;
   /* 必须使用不透明背景，或者 0.95 以上的 alpha */
   background-color: #1a1a1a; 

@@ -15,6 +15,9 @@ public:
     FanqieBridge() = default;
     ~FanqieBridge() override = default;
 
+    // search(keyword, pageIndex) → [ { book_id, book_name, author, description, chapter_count, finished }, ... ]
+    void search(JQUTIL_NS::JQFunctionInfo& info);
+
     // getBookInfo(bookId) → { book_name, author, description, chapter_count, finished }
     void getBookInfo(JQUTIL_NS::JQFunctionInfo& info);
 

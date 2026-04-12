@@ -17,7 +17,7 @@ ShellResult ShellExecutor::Execute(const std::string& command) {
     std::string cmd = command + " 2>&1";
     FILE* pipe = popen(cmd.c_str(), "r");
     if (!pipe) {
-        loli_log("[Shell] popen 失败: %s", strerror(errno));
+        LOG_E("[Shell] popen 失败: %s", strerror(errno));
         result.output = "Error: popen failed";
         return result;
     }
@@ -78,11 +78,11 @@ void ShellBridge::openPty(JQUTIL_NS::JQFunctionInfo& info) {
     // 使用 POSIX PTY API
     int master = posix_openpt(O_RDWR | O_NOCTTY);
     if (master < 0) {
-        loli_log("[Shell] posix_openpt 失败: %s", strerror(errno));
+        LOG_E("[Shell] posix_openpt 失败: %s", strerror(errno));
         info.GetReturnValue().Set(JS_NewBool(ctx, false)); return;
     }
     if (grantpt(master) < 0 || unlockpt(master) < 0) {
-        loli_log("[Shell] grantpt/unlockpt 失败: %s", strerror(errno));
+        LOG_E("[Shell] grantpt/unlockpt 失败: %s", strerror(errno));
         close(master);
         info.GetReturnValue().Set(JS_NewBool(ctx, false)); return;
     }
@@ -104,7 +104,7 @@ void ShellBridge::openPty(JQUTIL_NS::JQFunctionInfo& info) {
 
     pid_t pid = fork();
     if (pid < 0) {
-        loli_log("[Shell] PTY fork 失败: %s", strerror(errno));
+        LOG_E("[Shell] PTY fork 失败: %s", strerror(errno));
         close(master);
         info.GetReturnValue().Set(JS_NewBool(ctx, false)); return;
     }
@@ -137,7 +137,7 @@ void ShellBridge::openPty(JQUTIL_NS::JQFunctionInfo& info) {
 
     ptyMaster_ = master;
     ptyPid_    = pid;
-    loli_log("[Shell] PTY 已打开 pid=%d master=%d size=%dx%d", (int)pid, master, ptyCols_, ptyRows_);
+    LOG_D("[Shell] PTY 已打开 pid=%d master=%d size=%dx%d", (int)pid, master, ptyCols_, ptyRows_);
     info.GetReturnValue().Set(JS_NewBool(ctx, true));
 }
 
@@ -151,13 +151,22 @@ void ShellBridge::writePty(JQUTIL_NS::JQFunctionInfo& info) {
     std::string s = p;
     JS_FreeCString(ctx, p);
 
-    // 恢复 master 为阻塞写（write 需要阻塞）
+    // 切换为阻塞写
     int fl = fcntl(ptyMaster_, F_GETFL, 0);
     fcntl(ptyMaster_, F_SETFL, fl & ~O_NONBLOCK);
-    ssize_t written = write(ptyMaster_, s.data(), s.size());
-    fcntl(ptyMaster_, F_SETFL, fl);  // 恢复
 
-    info.GetReturnValue().Set(JS_NewBool(ctx, written > 0));
+    // 循环写入，防止 PTY 主端部分写入截断多字节字符串
+    size_t total = 0;
+    while (total < s.size()) {
+        ssize_t n = write(ptyMaster_, s.data() + total, s.size() - total);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        total += (size_t)n;
+    }
+    fcntl(ptyMaster_, F_SETFL, fl);  // 恢复非阻塞
+    info.GetReturnValue().Set(JS_NewBool(ctx, total == s.size()));
 }
 
 void ShellBridge::readPty(JQUTIL_NS::JQFunctionInfo& info) {
@@ -179,7 +188,7 @@ void ShellBridge::readPty(JQUTIL_NS::JQFunctionInfo& info) {
 void ShellBridge::closePty(JQUTIL_NS::JQFunctionInfo& info) {
     std::lock_guard<std::mutex> lk(ptyMtx_);
     closePtyInternal();
-    loli_log("[Shell] PTY 已关闭");
+    LOG_D("[Shell] PTY 已关闭");
 }
 
 void ShellBridge::resizePty(JQUTIL_NS::JQFunctionInfo& info) {
@@ -195,7 +204,7 @@ void ShellBridge::resizePty(JQUTIL_NS::JQFunctionInfo& info) {
     ioctl(ptyMaster_, TIOCSWINSZ, &ws);
     // 通知子进程窗口大小改变
     if (ptyPid_ > 0) kill(ptyPid_, SIGWINCH);
-    loli_log("[Shell] PTY 大小调整: %dx%d", cols, rows);
+    LOG_D("[Shell] PTY 大小调整: %dx%d", cols, rows);
 }
 
 void ShellBridge::isPtyRunning(JQUTIL_NS::JQFunctionInfo& info) {

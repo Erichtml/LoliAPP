@@ -71,7 +71,7 @@
         <!-- 核心：每一行独立渲染，强行锁死高度和单行显示，绝不越界 -->
         <text 
           class="r-line"
-          :key="index" v-for="(line, index) in currentLines" 
+          v-for="(line, index) in currentLines" 
           :key="index"
           :style="{
             fontSize: fontSize + 'px', 
@@ -220,7 +220,7 @@ export default {
           this.lastLoadedPath = this.filePath;
 
           this.loadProgress();
-          this.paginateBook(); // 启动排版引擎
+          this.paginateBook(); // 🌟 启动排版引擎
         } else {
           this.toast('读取失败: ' + r.msg);
         }
@@ -229,7 +229,7 @@ export default {
       }
     },
 
-    // 核心：网格排版引擎
+    // ================= 🌟 核心：网格排版引擎 =================
     paginateBook() {
       if (!this.fullContent) return;
 
@@ -433,8 +433,8 @@ export default {
 <style scoped>
 /* ================= 全局 ================= */
 .app {
-  width: 640px;
-  height: 260px;
+  width: 100%;
+  height: 100%;
   background-color: #000;
   flex-direction: row;
 }
@@ -442,7 +442,7 @@ export default {
 /* ================= 左侧面板 ================= */
 .panel {
   width: 170px;
-  height: 260px;
+  height: 100%;
   background-color: #080808;
   border-right-width: 1px;
   border-right-color: #1a1a1a;
@@ -507,26 +507,8 @@ export default {
   align-items: center;
 }
 .p-btn:active { background-color: #2a2a2a; }
-.p-btn-sq { width: 26px;
-  width: 34px;
-  height: 24px;
-  background-color: #181818;
-  border-width: 1px;
-  border-color: #333;
-  border-radius: 3px;
-  justify-content: center;
-  align-items: center;
-}
-.p-btn-primary { width: 34px; background-color: #004d40; border-color: #00695c;
-  width: 34px;
-  height: 24px;
-  background-color: #181818;
-  border-width: 1px;
-  border-color: #333;
-  border-radius: 3px;
-  justify-content: center;
-  align-items: center;
-}
+.p-btn-sq { width: 26px; }
+.p-btn-primary { width: 34px; background-color: #004d40; border-color: #00695c; }
 
 .p-bt { color: #ccc; font-size: 11px; font-weight: bold; }
 
@@ -572,7 +554,7 @@ export default {
 /* ================= 右侧阅读区 ================= */
 .reader {
   flex: 1;
-  height: 260px;
+  height: 100%;
   background-color: #0c0c0c;
   flex-direction: column;
 }
@@ -591,7 +573,7 @@ export default {
 .r-top-title { color: #555; font-size: 11px; }
 .r-top-time { color: #00e676; font-size: 11px; font-weight: bold; }
 
-/* 内容区 */
+/* 🌟 内容区 (严格禁止滚动，固定尺寸) 🌟 */
 .r-content {
   flex: 1; 
   /* 这里的 padding 非常关键，左右减去的 40px 已算入 726px 内容宽 */
@@ -602,7 +584,7 @@ export default {
   overflow: hidden; 
 }
 
-/* 单行文本 (防换行防溢出) */
+/* 🌟 单行文本 (绝对防换行、防溢出) 🌟 */
 .r-line {
   color: #d0d0d0;
   lines: 1; /* Weex 专属截断属性，等同于 web 的 white-space: nowrap */

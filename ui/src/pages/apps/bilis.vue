@@ -57,6 +57,23 @@
       <div class="pn">
         <text class="p-title">{{ currentVideo.title }}</text>
         <text class="p-meta">{{ currentVideo.author }} · {{ currentVideo.bvid }} · {{ formatNum(currentVideo.play) }}</text>
+
+        <!-- 画质选择 -->
+        <div v-if="availableQualities.length > 0" class="p-quality-row">
+          <div class="q-btn" :style="{backgroundColor: selectedQuality === 0 ? '#0a84ff' : '#2c2c2e'}"
+               @click="selectedQuality = 0">
+            <text class="q-btn-t">自动</text>
+          </div>
+          <div v-for="(qid, qi) in availableQualities" :key="qi"
+               class="q-btn" :style="{backgroundColor: selectedQuality === qid ? '#0a84ff' : '#2c2c2e'}"
+               @click="selectedQuality = qid">
+            <text class="q-btn-t">{{ qualityLabel(qid) }}</text>
+          </div>
+        </div>
+        <div v-if="qualityLoading" class="p-quality-hint">
+          <text class="p-hint-t">查询可用画质...</text>
+        </div>
+
         <div class="p-btns">
           <div class="pb pb-w" @click="getVideoUrl">
             <text class="pb-t pb-dark">播放</text>
@@ -121,16 +138,15 @@
 </template>
 
 <script>
-import { DEFAULT_API_BASE, loadApiBase } from '../../utils/api-config.js';
-
 export default {
   data: function () {
     return {
       bridge: null, Fetch: null, Dbase: null,
-      baseUrl: DEFAULT_API_BASE,
+      baseUrl: 'https://api.loliyc.com',
       keyword: '', videos: [], isLoading: false,
       tipText: '...', tab: 'hot',
       showModal: false, currentVideo: {}, videoUrl: '',
+      availableQualities: [], qualityDescMap: {}, selectedQuality: 0, qualityLoading: false,
       showLoginModal: false, isLoggedIn: false,
       credentials: null, userInfo: {}, debugInfo: '',
       qrLoading: false, qrBase64: '', qrKey: '', qrError: '',
@@ -185,14 +201,6 @@ export default {
     }, 600);
   },
   methods: {
-    onShow: function () {
-      this.applyApiBaseConfig();
-    },
-
-    applyApiBaseConfig: function () {
-      this.baseUrl = loadApiBase(this.Dbase);
-    },
-
     tbs: function (t) {
       return { backgroundColor: this.tab === t ? '#ffffff' : '#2c2c2e' };
     },
@@ -231,9 +239,51 @@ export default {
       if (this.showModal || this.showLoginModal) return;
       this.currentVideo = v;
       this.videoUrl = '';
+      this.availableQualities = [];
+      this.selectedQuality = 0;
       this.showModal = true;
+      this.fetchQualityList(v.bvid);
     },
     closeVideoModal: function () { this.showModal = false; },
+
+    // 画质名称：优先用 API 返回的描述，否则用本地 map
+    qualityLabel: function(qid) {
+      if (this.qualityDescMap && this.qualityDescMap[qid]) return this.qualityDescMap[qid];
+      var map = { 127:'8K', 120:'4K', 116:'1080P60', 112:'1080P+', 80:'1080P', 64:'720P', 32:'480P', 16:'360P' };
+      return map[qid] || (qid + 'P');
+    },
+
+    // 先用无凭据请求拿到 accept_quality 列表，默认选最高可用画质
+    fetchQualityList: function(bvid) {
+      if (!this.Fetch || !bvid) return;
+      var self = this;
+      self.qualityLoading = true;
+      self.availableQualities = [];
+      self.qualityDescMap = {};
+      var p = self.Fetch.fetch(self.baseUrl + '/bili/video/url/' + bvid, {
+        method: 'GET', timeout: 15
+      });
+      p.then(function(res) {
+        self.qualityLoading = false;
+        if (!res.ok) return;
+        try {
+          var data = JSON.parse(self.resText(res));
+          if (data.code === 1 && data.data) {
+            var d = data.data;
+            var qualities = Array.isArray(d.accept_quality) ? d.accept_quality : [];
+            var descs = Array.isArray(d.accept_description) ? d.accept_description : [];
+            // 从高到低排序
+            self.availableQualities = qualities.slice().sort(function(a,b){return b-a;});
+            // 构建 id→描述 映射
+            var descMap = {};
+            for (var i = 0; i < qualities.length; i++) {
+              if (descs[i]) descMap[qualities[i]] = descs[i];
+            }
+            self.qualityDescMap = descMap;
+          }
+        } catch(e) {}
+      }).catch(function() { self.qualityLoading = false; });
+    },
 
     initBridge: function () {
       try {
@@ -250,7 +300,6 @@ export default {
             }
           }
           this.Dbase = M.Datas || M.Dbase || null;
-          this.applyApiBaseConfig();
         }
       } catch (e) {}
     },
@@ -610,29 +659,130 @@ export default {
       } catch (e) {}
     },
 
+    // 解析 B 站返回的 URL：支持拼接格式 "videoUrl|||audioUrl"、
+    // 独立 audio_url 字段、以及仅有 play_url 三种情况。
+    // 返回 { vurl, aurl } 与 Video.cpp setAudioTrack 逻辑对齐。
+    parseBiliUrls: function (data) {
+      var raw = (data && data.play_url) || '';
+      var vurl = raw, aurl = '';
+      var SEP = '|||';
+      var sepIdx = raw.indexOf(SEP);
+      if (sepIdx >= 0) {
+        vurl = raw.substring(0, sepIdx);
+        aurl = raw.substring(sepIdx + SEP.length);
+      } else {
+        aurl = (data && data.audio_url) || '';
+      }
+      return { vurl: vurl.trim(), aurl: aurl.trim() };
+    },
+
+    // ★ 判断是否为 DASH 分片（纯视频流，没有音轨）
+    isDashUrl: function(url) {
+      return url.indexOf('.m4s') >= 0 || url.indexOf('/upgcxcode/') >= 0 ||
+             url.indexOf('fmp4') >= 0 || url.indexOf('.mpd') >= 0;
+    },
+
+    // ★ 当 POST 返回 DASH m4s 且没有独立音轨时，
+    //   通过 GET 接口拿到合并 MP4 URL，作为 setAudioTrack 的音频源
+    fetchAudioFallback: function(bvid, callback) {
+      var self = this;
+      self.Fetch.fetch(self.baseUrl + '/bili/video/url/' + bvid, { method: 'GET', timeout: 15 })
+        .then(function(res) {
+          if (res.ok) {
+            try {
+              var d = JSON.parse(self.resText(res));
+              if (d.code === 1 && d.data && d.data.play_url) {
+                callback(d.data.play_url.trim()); return;
+              }
+            } catch(e) {}
+          }
+          callback('');
+        }).catch(function() { callback(''); });
+    },
+
+    // ★ 统一跳转视频页：DASH 无音轨时自动降级用 GET 合并 MP4 补音频
+    navToVideo: function(bvid, vurl, aurl) {
+      var self = this;
+      if (!aurl && self.isDashUrl(vurl)) {
+        self.videoUrl += ' (获取音轨...)';
+        self.fetchAudioFallback(bvid, function(fallbackAudio) {
+          $falcon.navTo('tools_video', { path: vurl, audio: fallbackAudio });
+        });
+      } else {
+        $falcon.navTo('tools_video', { path: vurl, audio: aurl });
+      }
+    },
+
     getVideoUrl: function () {
       if (!this.Fetch || !this.currentVideo.bvid) return;
       var self = this;
-      // 使用 GET 接口，后端返回可直接播放的合并流 URL
-      // ffmpeg 会从合并流中同时解出视频帧（→ fb0）和音频（→ FIFO → aplay）
       self.videoUrl = '获取中...';
-      var p = self.Fetch.fetch(
-        self.baseUrl + '/bili/video/url/' + self.currentVideo.bvid,
-        { method: 'GET', timeout: 20 }
-      );
+      var body = { bvid: self.currentVideo.bvid };
+      // selectedQuality=0 表示自动（不指定），让后端返回最高可用画质
+      if (self.selectedQuality > 0) body.force_quality = self.selectedQuality;
+      if (self.isLoggedIn && self.credentials) {
+        body.sessdata   = self.credentials.sessdata;
+        body.bili_jct   = self.credentials.bili_jct;
+        body.dedeuserid = self.credentials.dedeuserid;
+      }
+      var p = self.Fetch.fetch(self.baseUrl + '/bili/video/url', {
+        method: 'POST', timeout: 20,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
       p.then(function (res) {
+        var body = self.resText(res);
         if (res.ok) {
-          var data = JSON.parse(self.resText(res));
-          if (data.code === 1 && data.data && data.data.play_url) {
-            var vurl = data.data.play_url;
-            self.videoUrl = vurl;
-            self.saveWatchHistory(self.currentVideo, vurl);
-            $falcon.navTo('tools_video', { path: vurl });
-          } else {
-            self.videoUrl = data.error || '无播放地址';
+          try {
+            var data = JSON.parse(body);
+            if (data.code === 1 && data.data && data.data.play_url) {
+              var parsed = self.parseBiliUrls(data.data);
+              var vurl = parsed.vurl;
+              var aurl = parsed.aurl;
+              var actualQ = data.data.quality || self.selectedQuality;
+              self.videoUrl = '[' + self.qualityLabel(actualQ) + '] ' + vurl;
+              self.saveWatchHistory(self.currentVideo, vurl);
+              self.navToVideo(self.currentVideo.bvid, vurl, aurl);
+            } else {
+              self.videoUrl = data.error || '无播放地址';
+            }
+          } catch(e) {
+            self.videoUrl = '解析失败: ' + e.message;
           }
+        } else if (res.status === 500 && body.indexOf('force_quality') === -1 && self.selectedQuality > 0) {
+          // 后端暂不支持 force_quality，自动降级：去掉画质参数重试一次
+          self.videoUrl = '画质参数不支持，自动降级重试...';
+          var fallbackBody = { bvid: self.currentVideo.bvid };
+          if (self.isLoggedIn && self.credentials) {
+            fallbackBody.sessdata   = self.credentials.sessdata;
+            fallbackBody.bili_jct   = self.credentials.bili_jct;
+            fallbackBody.dedeuserid = self.credentials.dedeuserid;
+          }
+          self.Fetch.fetch(self.baseUrl + '/bili/video/url', {
+            method: 'POST', timeout: 20,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(fallbackBody)
+          }).then(function(r2) {
+            var b2 = self.resText(r2);
+            if (r2.ok) {
+              try {
+                var d2 = JSON.parse(b2);
+                if (d2.code === 1 && d2.data && d2.data.play_url) {
+                  var parsed2 = self.parseBiliUrls(d2.data);
+                  var actualQ2 = d2.data.quality || 0;
+                  self.videoUrl = '[降级-' + self.qualityLabel(actualQ2) + '] ' + parsed2.vurl;
+                  var aurl2 = parsed2.aurl;
+                  self.saveWatchHistory(self.currentVideo, parsed2.vurl);
+                  self.navToVideo(self.currentVideo.bvid, parsed2.vurl, aurl2);
+                } else { self.videoUrl = d2.error || '无播放地址'; }
+              } catch(e) { self.videoUrl = '解析失败: ' + e.message; }
+            } else { self.videoUrl = 'HTTP ' + r2.status + ' (降级亦失败)'; }
+          }).catch(function(e2) { self.videoUrl = e2.message || String(e2); });
         } else {
-          self.videoUrl = 'HTTP ' + res.status;
+          // 其他错误，展示详情
+          var errDetail = '';
+          try { errDetail = JSON.parse(body).error || body.substring(0, 200); } catch(e) { errDetail = body.substring(0, 200); }
+          self.videoUrl = 'HTTP ' + res.status + ': ' + errDetail;
         }
       }).catch(function (err) {
         self.videoUrl = err.message || String(err);
@@ -648,13 +798,11 @@ export default {
 
 <style scoped>
 .app {
-  width: 100vw;
-  height: 100vh;
-  box-sizing: border-box;
+  width: 640px;
+  height: 260px;
   background-color: #000000;
   flex-direction: row;
   padding: 4px;
-  overflow: hidden;
 }
 
 /* ===== 导航栏 ===== */
@@ -697,7 +845,6 @@ export default {
   flex: 1;
   background-color: #000000;
   border-radius: 12px;
-  overflow: hidden;
 }
 
 .scroll {
@@ -791,8 +938,8 @@ export default {
   position: absolute;
   top: 0;
   left: 0;
-  width: 100%;
-  height: 100%;
+  width: 640px;
+  height: 260px;
   background-color: #000000;
   z-index: 999;
   justify-content: center;
@@ -801,18 +948,14 @@ export default {
 
 /* ===== 面板 ===== */
 .pn {
-  width: 80vw;
-  max-width: 345px;
-  box-sizing: border-box;
+  width: 345px;
   background-color: #1c1c1e;
   border-radius: 14px;
   padding: 16px;
 }
 
 .pn-sm {
-  width: 72vw;
-  max-width: 252px;
-  box-sizing: border-box;
+  width: 252px;
 }
 
 .p-title {
@@ -899,6 +1042,13 @@ export default {
 }
 
 /* ===== 调试信息 ===== */
+.p-quality-row { flex-direction: row; flex-wrap: wrap; margin-bottom: 10px; }
+.q-btn { height: 24px; padding-left: 8px; padding-right: 8px; border-radius: 5px; justify-content: center; align-items: center; margin-right: 5px; margin-bottom: 4px; }
+.q-btn:active { opacity: 0.7; }
+.q-btn-t { color: #ffffff; font-size: 11px; font-weight: 500; }
+.p-quality-hint { margin-bottom: 8px; }
+.p-hint-t { color: #636366; font-size: 11px; }
+
 .dbg {
   background-color: #2c2c2e;
   border-radius: 8px;
