@@ -10,7 +10,7 @@
     <!-- 音频加载遮罩 -->
     <div class="audio-loading-mask" v-if="loadPhase === 'loading'">
       <div class="loading-card">
-        <text class="loading-title">正在缓冲音频</text>
+        <text class="loading-title">正在加载音频</text>
         <text class="loading-subtitle">{{ videoTitle || '视频加载中' }}</text>
         <div class="progress-track">
           <div class="progress-fill" :style="{ width: audioLoadPct + '%' }"></div>
@@ -394,8 +394,8 @@ export default {
 
 <style scoped>
 .page {
-  width: 640px;
-  height: 260px;
+  width: 100%;
+  height: 100%;
   background-color: #000000;
 }
 .video-hole {
@@ -430,8 +430,8 @@ export default {
   position: absolute;
   top: 0;
   left: 0;
-  width: 640px;
-  height: 260px;
+  width: 100%;
+  height: 100%;
   background-color: #07090f;
   z-index: 200;
   justify-content: center;
@@ -521,7 +521,7 @@ export default {
   position: absolute;
   bottom: 0;
   left: 0;
-  width: 640px;
+  width: 100%;
   height: 40px;
   background-color: #0d0d12;
   flex-direction: row;

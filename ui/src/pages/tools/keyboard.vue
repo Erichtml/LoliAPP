@@ -972,8 +972,8 @@ export default {
 <style scoped>
 .wrapper {
   background-color: #12121e;
-  width: 640px;
-  height: 260px; 
+  width: 100%;
+  height: 100%;
   flex-direction: row;
   border-width: 1px;
   border-color: #2a2a44;

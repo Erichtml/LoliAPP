@@ -785,7 +785,7 @@ export default {
 </script>
 
 <style scoped>
-.app { width: 640px; height: 260px; background-color: #000000; flex-direction: row; padding: 4px; }
+.app { width: 100%; height: 100%; background-color: #000000; flex-direction: row; padding: 4px; }
 
 .rail { width: 50px; background-color: #1c1c1e; border-radius: 10px; margin-right: 5px; padding: 6px 3px; align-items: center; }
 .rb { width: 44px; height: 28px; border-radius: 8px; justify-content: center; align-items: center; margin-bottom: 3px; }
@@ -897,7 +897,7 @@ export default {
 .dl-ticker { position: absolute; bottom: 26px; left: 54px; right: 0; height: 14px; background-color: #020a14; justify-content: center; align-items: center; }
 .dl-ticker-t { color: #0a84ff; font-size: 9px; }
 
-.ov { position: absolute; top: 0; left: 0; width: 640px; height: 260px; background-color: #000000; z-index: 999; justify-content: center; align-items: center; }
+.ov { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background-color: #000000; z-index: 999; justify-content: center; align-items: center; }
 .pn { width: 530px; background-color: #1c1c1e; border-radius: 14px; padding: 12px; }
 .p-title { color: #ffffff; font-size: 14px; font-weight: 600; margin-bottom: 8px; }
 .p-label { color: #8e8e93; font-size: 11px; margin-top: 5px; margin-bottom: 2px; }

@@ -78,6 +78,12 @@
           <div class="pb pb-w" @click="getVideoUrl">
             <text class="pb-t pb-dark">播放</text>
           </div>
+          <div class="pb pb-c" :style="cacheBusy ? { opacity: 0.5 } : {}" @click="cacheAndPlay">
+            <text class="pb-t">缓存后播放</text>
+          </div>
+          <div class="pb pb-c2" :style="cacheBusy ? { opacity: 0.5 } : {}" @click="cacheVideo(false)">
+            <text class="pb-t">缓存</text>
+          </div>
           <div class="pb pb-g" @click="closeVideoModal">
             <text class="pb-t">关闭</text>
           </div>
@@ -141,12 +147,13 @@
 export default {
   data: function () {
     return {
-      bridge: null, Fetch: null, Dbase: null,
+      bridge: null, Fetch: null, Dbase: null, Shell: null,
       baseUrl: 'https://api.loliyc.com',
       keyword: '', videos: [], isLoading: false,
       tipText: '...', tab: 'hot',
       showModal: false, currentVideo: {}, videoUrl: '',
       availableQualities: [], qualityDescMap: {}, selectedQuality: 0, qualityLoading: false,
+      cacheBusy: false, cacheTimer: null,
       showLoginModal: false, isLoggedIn: false,
       credentials: null, userInfo: {}, debugInfo: '',
       qrLoading: false, qrBase64: '', qrKey: '', qrError: '',
@@ -300,6 +307,7 @@ export default {
             }
           }
           this.Dbase = M.Datas || M.Dbase || null;
+          this.Shell = M.Shell || null;
         }
       } catch (e) {}
     },
@@ -713,6 +721,233 @@ export default {
       }
     },
 
+    sanitizeName: function (s) {
+      var t = (s || '').replace(/[\\/:*?"<>|]/g, '_').replace(/\s+/g, ' ').trim();
+      if (!t) t = 'bili_video';
+      if (t.length > 64) t = t.substring(0, 64);
+      return t;
+    },
+
+    cacheBaseDir: function () {
+      return '/userdisk/Videos/loli/bili';
+    },
+
+    ensureCacheDir: function () {
+      if (!this.Shell || !this.Shell.exec) throw new Error('Shell 不可用');
+      this.Shell.exec('mkdir -p "' + this.cacheBaseDir() + '"');
+    },
+
+    clearCacheTimer: function () {
+      if (this.cacheTimer) {
+        clearInterval(this.cacheTimer);
+        this.cacheTimer = null;
+      }
+    },
+
+    downloadWithProgress: function (url, dest, label) {
+      var self = this;
+      return new Promise(function (resolve, reject) {
+        if (!self.Fetch || typeof self.Fetch.downloadToFile !== 'function') {
+          reject(new Error('Fetch.downloadToFile 不可用'));
+          return;
+        }
+        var handle = null;
+        try {
+          handle = self.Fetch.downloadToFile(url, dest, { timeout: 300 });
+        } catch (e) {
+          reject(e);
+          return;
+        }
+        if (!handle || typeof handle.poll !== 'function') {
+          reject(new Error('下载句柄无效'));
+          return;
+        }
+        self.clearCacheTimer();
+        self.cacheTimer = setInterval(function () {
+          try {
+            var evts = handle.poll() || [];
+            for (var i = 0; i < evts.length; i++) {
+              var ev = evts[i] || {};
+              if (ev.type === 'progress') {
+                var done = Number(ev.downloaded || 0);
+                var total = Number(ev.total || 0);
+                if (total > 0) {
+                  var pct = Math.max(0, Math.min(100, Math.floor(done * 100 / total)));
+                  self.videoUrl = label + ' 下载中 ' + pct + '%';
+                } else {
+                  self.videoUrl = label + ' 下载中 ' + self.formatNum(done) + 'B';
+                }
+              } else if (ev.type === 'done') {
+                self.clearCacheTimer();
+                try { if (handle.destroy) handle.destroy(); } catch (e1) {}
+                resolve(dest);
+                return;
+              } else if (ev.type === 'error') {
+                self.clearCacheTimer();
+                try { if (handle.destroy) handle.destroy(); } catch (e2) {}
+                reject(new Error(ev.error || (label + ' 下载失败')));
+                return;
+              }
+            }
+          } catch (e) {
+            self.clearCacheTimer();
+            try { if (handle && handle.destroy) handle.destroy(); } catch (e3) {}
+            reject(e);
+          }
+        }, 180);
+      });
+    },
+
+    fetchPlayableUrls: function () {
+      var self = this;
+      return new Promise(function (resolve, reject) {
+        if (!self.Fetch || !self.currentVideo || !self.currentVideo.bvid) {
+          reject(new Error('无可用视频'));
+          return;
+        }
+        var resolveFromPayload = function (data, usedQuality) {
+          if (!(data && data.code === 1 && data.data && data.data.play_url)) {
+            reject(new Error((data && data.error) || '无播放地址'));
+            return;
+          }
+          var parsed = self.parseBiliUrls(data.data);
+          var vurl = parsed.vurl;
+          var aurl = parsed.aurl;
+          var actualQ = data.data.quality || usedQuality || 0;
+          if (!aurl && self.isDashUrl(vurl)) {
+            self.fetchAudioFallback(self.currentVideo.bvid, function (fallbackAudio) {
+              resolve({
+                vurl: vurl,
+                aurl: fallbackAudio || '',
+                quality: actualQ,
+                qualityLabel: self.qualityLabel(actualQ)
+              });
+            });
+          } else {
+            resolve({
+              vurl: vurl,
+              aurl: aurl,
+              quality: actualQ,
+              qualityLabel: self.qualityLabel(actualQ)
+            });
+          }
+        };
+
+        var body = { bvid: self.currentVideo.bvid };
+        if (self.selectedQuality > 0) body.force_quality = self.selectedQuality;
+        if (self.isLoggedIn && self.credentials) {
+          body.sessdata = self.credentials.sessdata;
+          body.bili_jct = self.credentials.bili_jct;
+          body.dedeuserid = self.credentials.dedeuserid;
+        }
+        self.Fetch.fetch(self.baseUrl + '/bili/video/url', {
+          method: 'POST', timeout: 20,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        }).then(function (res) {
+          var raw = self.resText(res);
+          if (res.ok) {
+            var data = JSON.parse(raw);
+            resolveFromPayload(data, self.selectedQuality);
+            return;
+          }
+
+          // 和播放分支保持一致：后端不支持 force_quality 时自动降级重试
+          if (res.status === 500 && self.selectedQuality > 0 && raw.indexOf('force_quality') === -1) {
+            var fbBody = { bvid: self.currentVideo.bvid };
+            if (self.isLoggedIn && self.credentials) {
+              fbBody.sessdata = self.credentials.sessdata;
+              fbBody.bili_jct = self.credentials.bili_jct;
+              fbBody.dedeuserid = self.credentials.dedeuserid;
+            }
+            self.Fetch.fetch(self.baseUrl + '/bili/video/url', {
+              method: 'POST', timeout: 20,
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(fbBody)
+            }).then(function (r2) {
+              if (!r2.ok) {
+                reject(new Error('HTTP ' + r2.status + ' (降级失败)'));
+                return;
+              }
+              var d2 = JSON.parse(self.resText(r2));
+              resolveFromPayload(d2, 0);
+            }).catch(function (e2) {
+              reject(e2);
+            });
+            return;
+          }
+
+          reject(new Error('HTTP ' + res.status));
+        }).catch(function (e) {
+          reject(e);
+        });
+      });
+    },
+
+    cacheVideo: function (playAfter) {
+      var self = this;
+      if (self.cacheBusy) return;
+      self.cacheBusy = true;
+      self.videoUrl = '准备缓存...';
+
+      Promise.resolve()
+        .then(function () {
+          self.ensureCacheDir();
+          return self.fetchPlayableUrls();
+        })
+        .then(function (u) {
+          if (!u.vurl) throw new Error('视频地址为空');
+          var ts = Date.now();
+          var title = self.sanitizeName(self.currentVideo.title || self.currentVideo.bvid);
+          var bvid = self.currentVideo.bvid || 'BV';
+          var base = self.cacheBaseDir() + '/' + title + '_' + bvid + '_' + ts;
+          var vPath = base + '_v.m4s';
+          var aPath = base + '_a.m4s';
+          var outPath = base + '.mp4';
+          self.videoUrl = '开始下载视频流...';
+          return self.downloadWithProgress(u.vurl, vPath, '视频流')
+            .then(function () {
+              if (!u.aurl) {
+                self.videoUrl = '未提供独立音轨，直接缓存视频';
+                self.Shell.exec('cp -f "' + vPath + '" "' + outPath + '"');
+                return { outPath: outPath, vurl: u.vurl, aurl: '' };
+              }
+              self.videoUrl = '开始下载音频流...';
+              return self.downloadWithProgress(u.aurl, aPath, '音频流')
+                .then(function () {
+                  self.videoUrl = '正在合并音视频...';
+                  var ff = 'ffmpeg -y -i "' + vPath + '" -i "' + aPath + '" -c copy -movflags +faststart "' + outPath + '"';
+                  var r = self.Shell.exec(ff);
+                  var out = (typeof r === 'object' ? (r.output || '') : String(r || ''));
+                  if (/error|invalid|failed/i.test(out)) {
+                    throw new Error('ffmpeg 合并失败: ' + out.substring(0, 120));
+                  }
+                  return { outPath: outPath, vurl: u.vurl, aurl: u.aurl };
+                });
+            });
+        })
+        .then(function (ret) {
+          self.videoUrl = '缓存完成: ' + ret.outPath;
+          self.saveWatchHistory(self.currentVideo, ret.outPath);
+          if (playAfter) {
+            $falcon.navTo('tools_video', { path: ret.outPath, audio: '' });
+          }
+        })
+        .then(function () {
+          self.cacheBusy = false;
+          self.clearCacheTimer();
+        })
+        .catch(function (e) {
+          self.videoUrl = (e && e.message) ? e.message : String(e);
+          self.cacheBusy = false;
+          self.clearCacheTimer();
+        });
+    },
+
+    cacheAndPlay: function () {
+      this.cacheVideo(true);
+    },
+
     getVideoUrl: function () {
       if (!this.Fetch || !this.currentVideo.bvid) return;
       var self = this;
@@ -792,14 +1027,15 @@ export default {
 
   beforeDestroy: function () {
     this.stopPolling();
+    this.clearCacheTimer();
   }
 };
 </script>
 
 <style scoped>
 .app {
-  width: 640px;
-  height: 260px;
+  width: 100%;
+  height: 100%;
   background-color: #000000;
   flex-direction: row;
   padding: 4px;
@@ -938,8 +1174,8 @@ export default {
   position: absolute;
   top: 0;
   left: 0;
-  width: 640px;
-  height: 260px;
+  width: 100%;
+  height: 100%;
   background-color: #000000;
   z-index: 999;
   justify-content: center;
@@ -988,6 +1224,14 @@ export default {
 
 .pb-w {
   background-color: #ffffff;
+}
+
+.pb-c {
+  background-color: #0a84ff;
+}
+
+.pb-c2 {
+  background-color: #1f6f4a;
 }
 
 .pb-g {

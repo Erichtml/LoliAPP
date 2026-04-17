@@ -265,31 +265,31 @@ export default {
 </script>
 
 <style scoped>
-.term-root { background-color: #000000; width: 640px; height: 260px; flex-direction: row; }
+.term-root { background-color: #000000; width: 100%; height: 100%; flex-direction: row; }
 
 /* 左侧终端预览 */
-.term-panel { width: 268px; height: 260px; flex-direction: column; background-color: #000000; border-right-width: 1px; border-right-color: #222; border-right-style: solid; }
+.term-panel { width: 42%; height: 100%; flex-direction: column; background-color: #000000; border-right-width: 1px; border-right-color: #222; border-right-style: solid; }
 .term-statusbar { height: 20px; background-color: #111; flex-direction: row; align-items: center; padding-left: 5px; padding-right: 4px; }
 .st-dot { width: 6px; height: 6px; border-radius: 3px; margin-right: 5px; }
 .st-label { color: #555; font-size: 9px; flex: 1; }
 .st-btn { width: 24px; height: 16px; background-color: #1e1e1e; border-radius: 3px; margin-left: 3px; justify-content: center; align-items: center; }
 .st-btn:active { background-color: #333; }
-.st-bt { font-size: 10px; }
+.st-bt { font-size: 11px; }
 .term-screen { flex: 1; background-color: #000; padding-left: 2px; }
-.term-row { height: 13px; overflow: hidden; }
-.term-line { font-size: 9px; line-height: 13px; color: #ccc; font-family: monospace; }
+.term-row { min-height: 14px; overflow: hidden; }
+.term-line { font-size: 10px; line-height: 14px; color: #ccc; font-family: monospace; }
 .input-preview { height: 20px; background-color: #0d1117; flex-direction: row; align-items: center; padding-left: 5px; padding-right: 3px; border-top-width: 1px; border-top-color: #1e2430; border-top-style: solid; }
-.input-prompt { color: #00e676; font-size: 10px; margin-right: 2px; }
-.input-text { color: #fff; font-size: 10px; flex: 1; }
+.input-prompt { color: #00e676; font-size: 11px; margin-right: 2px; }
+.input-text { color: #fff; font-size: 11px; flex: 1; }
 
 /* 右侧键盘 */
-.kb-panel { flex: 1; height: 260px; background-color: #111; flex-direction: column; padding-top: 3px; padding-bottom: 3px; padding-left: 3px; padding-right: 3px; }
+.kb-panel { flex: 1; height: 100%; background-color: #111; flex-direction: column; padding-top: 4px; padding-bottom: 4px; padding-left: 4px; padding-right: 4px; }
 .fn-row { flex-direction: row; height: 32px; margin-bottom: 3px; }
 .fn-key { flex: 1; height: 28px; background-color: #1c2a3a; border-radius: 5px; margin-right: 2px; justify-content: center; align-items: center; }
 .fn-key:active { background-color: #2a4060; }
 .fn-key-del { flex: 1; height: 28px; background-color: #2a1515; border-radius: 5px; margin-right: 2px; justify-content: center; align-items: center; }
 .fn-key-del:active { background-color: #4a2020; }
-.fn-t { color: #a0c4e8; font-size: 11px; font-weight: bold; }
+.fn-t { color: #a0c4e8; font-size: 12px; font-weight: bold; }
 .kb-row { flex-direction: row; height: 44px; margin-bottom: 2px; align-items: center; }
 .kb-key { flex: 1; height: 40px; background-color: #1e1e1e; border-radius: 5px; margin-right: 2px; justify-content: center; align-items: center; }
 .kb-key:active { background-color: #3a3a3a; }
@@ -306,7 +306,7 @@ export default {
 .kb-sym-char:active { background-color: #2e2e3e; }
 
 /* Claw AI 浮层 */
-.claw-overlay { position: absolute; top: 0; left: 0; width: 640px; height: 260px; background-color: #050a0a; z-index: 50; flex-direction: column; }
+.claw-overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background-color: #050a0a; z-index: 50; flex-direction: column; }
 .claw-panel { flex: 1; flex-direction: column; }
 .claw-header { height: 28px; background-color: #0a1a10; flex-direction: row; align-items: center; padding-left: 10px; padding-right: 8px; border-bottom-width: 1px; border-bottom-color: #1a3a20; border-bottom-style: solid; }
 .claw-title { color: #44ff88; font-size: 13px; font-weight: bold; flex: 1; }
@@ -317,14 +317,14 @@ export default {
 .claw-empty { padding-top: 16px; justify-content: center; align-items: center; }
 .claw-empty-t { color: #336644; font-size: 12px; }
 .claw-msg { margin-bottom: 7px; background-color: #0e1a10; border-radius: 4px; padding-top: 5px; padding-bottom: 5px; padding-left: 7px; padding-right: 7px; border-width: 1px; border-color: #1a3a20; border-style: solid; }
-.claw-role { color: #33aa44; font-size: 10px; margin-bottom: 2px; }
+.claw-role { color: #33aa44; font-size: 11px; margin-bottom: 2px; }
 .claw-content { font-size: 12px; }
 .claw-cmd-row { flex-direction: row; align-items: center; background-color: #090e09; border-radius: 3px; margin-top: 3px; padding-top: 3px; padding-bottom: 3px; padding-left: 6px; padding-right: 5px; border-width: 1px; border-color: #1e3e1e; border-style: solid; }
-.claw-cmd-txt { flex: 1; color: #88ffaa; font-size: 11px; font-family: monospace; }
+.claw-cmd-txt { flex: 1; color: #88ffaa; font-size: 12px; font-family: monospace; }
 .claw-cmd-btn { height: 24px; padding-left: 10px; padding-right: 10px; border-radius: 3px; background-color: #1a4a1a; justify-content: center; align-items: center; margin-left: 5px; }
 .claw-cmd-btn:active { background-color: #2a7a2a; }
-.claw-cmd-btn-t { color: #fff; font-size: 11px; }
-.claw-cmd-result { flex: 1; color: #666; font-size: 10px; margin-left: 5px; }
+.claw-cmd-btn-t { color: #fff; font-size: 12px; }
+.claw-cmd-result { flex: 1; color: #666; font-size: 11px; margin-left: 5px; }
 .claw-thinking { height: 24px; justify-content: center; align-items: center; }
 .claw-thinking-t { color: #44aa44; font-size: 12px; }
 .claw-bottom { height: 34px; flex-direction: row; align-items: center; padding-left: 8px; padding-right: 8px; background-color: #0a1208; border-top-width: 1px; border-top-color: #1a3020; border-top-style: solid; }

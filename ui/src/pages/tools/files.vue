@@ -101,26 +101,28 @@
 
         <!-- 右侧操作区 (针对矮屏重构) -->
         <div class="file-action-area">
-          <div v-if="selectedFile" class="action-content">
-            <text class="sel-info">已选: {{ selectedFile.name }}</text>
-            
-            <div class="big-btn primary" @click="handleOpenFile(selectedFile)">
-              <text class="big-btn-text">▶ {{ getActionText(selectedFile.type) }}</text>
-            </div>
-            
-            <div v-if="selectedFile.type !== 'folder' && !selectedFile.is_dir" class="big-btn secondary" style="margin-top: 8px;" @click="openWithReader(selectedFile)">
-              <text class="big-btn-text">用小说阅读器打开</text>
-            </div>
+          <scroller class="action-scroll">
+            <div v-if="selectedFile" class="action-content">
+              <text class="sel-info">已选: {{ selectedFile.name }}</text>
+              
+              <div class="big-btn primary" @click="handleOpenFile(selectedFile)">
+                <text class="big-btn-text">▶ {{ getActionText(selectedFile.type) }}</text>
+              </div>
+              
+              <div v-if="selectedFile.type !== 'folder' && !selectedFile.is_dir" class="big-btn secondary" style="margin-top: 8px;" @click="openWithReader(selectedFile)">
+                <text class="big-btn-text">用小说阅读器打开</text>
+              </div>
 
-            <div class="btn-grid" style="margin-top: 12px;">
-              <div class="square-btn" @click="actionRename"><text class="sq-text">重命名</text></div>
-              <div class="square-btn red-btn" @click="actionDelete"><text class="sq-text red-text">删除</text></div>
+              <div class="btn-grid" style="margin-top: 12px;">
+                <div class="square-btn" @click="actionRename"><text class="sq-text">重命名</text></div>
+                <div class="square-btn red-btn" @click="actionDelete"><text class="sq-text red-text">删除</text></div>
+              </div>
             </div>
-          </div>
-          
-          <div v-else class="empty-tip">
-            <text class="tip-text">请在左侧选择文件</text>
-          </div>
+            
+            <div v-else class="empty-tip">
+              <text class="tip-text">请在左侧选择文件</text>
+            </div>
+          </scroller>
 
           <!-- 全局操作放底部 -->
           <div class="global-actions">
@@ -640,7 +642,12 @@ export default {
   width: 260px; 
   padding: 16px; 
   background-color: #121216; 
+  flex-direction: column;
   justify-content: space-between; 
+}
+.action-scroll {
+  flex: 1;
+  min-height: 1px;
 }
 .action-content { flex: 1; }
 .sel-info { 

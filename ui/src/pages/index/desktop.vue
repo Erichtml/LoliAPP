@@ -292,13 +292,13 @@ export default {
 </script>
 
 <style scoped>
-.wrapper { background-color: #000000; width: 640px; height: 260px; position: relative; }
-.desktop-slider { width: 640px; height: 260px; }
-.page { width: 640px; height: 260px; justify-content: center; align-items: center; }
+.wrapper { background-color: #000000; width: 100%; height: 100%; position: relative; }
+.desktop-slider { width: 100%; height: 100%; }
+.page { width: 100%; height: 100%; justify-content: center; align-items: center; }
 
 /* ===== 第1页：应用列表 ===== */
-.apps-h-scroller { width: 640px; height: 260px; flex-direction: row; }
-.h-app-list { flex-direction: row; align-items: center; height: 260px; padding-left: 12px; padding-right: 12px; }
+.apps-h-scroller { width: 100%; height: 100%; flex-direction: row; }
+.h-app-list { flex-direction: row; align-items: center; height: 100%; padding-left: 16px; padding-right: 16px; }
 
 /* 系统信息卡片 */
 .sys-card {
@@ -329,12 +329,12 @@ export default {
 }
 .sys-version {
   color: rgba(255,255,255,0.65);
-  font-size: 11px;
+  font-size: 12px;
   margin-bottom: 14px;
 }
 .sys-hint {
   color: rgba(255,255,255,0.5);
-  font-size: 10px;
+  font-size: 11px;
   text-align: center;
 }
 
@@ -351,11 +351,11 @@ export default {
 .app-label { color: #e2e8f0; font-size: 12px; text-align: center; }
 
 /* ===== 第2页：消息+时钟 ===== */
-.screen2-container { flex-direction: row; width: 640px; height: 260px; }
+.screen2-container { flex-direction: row; width: 100%; height: 100%; }
 
 .messages-section {
   width: 410px;
-  height: 260px;
+  height: 100%;
   padding-top: 12px;
   padding-left: 12px;
   padding-bottom: 12px;
@@ -401,7 +401,7 @@ export default {
   margin-bottom: 3px;
 }
 .msg-title { color: #1e293b; font-size: 14px; font-weight: bold; }
-.msg-time { color: #94a3b8; font-size: 11px; }
+.msg-time { color: #94a3b8; font-size: 12px; }
 .msg-desc { color: #64748b; font-size: 12px; }
 .msg-avatar { width: 38px; height: 38px; border-radius: 19px; margin-right: 10px; background-color: #e5e5e7; }
 .msg-count-dot {
@@ -415,12 +415,12 @@ export default {
   padding-right: 5px;
   margin-left: 6px;
 }
-.msg-count-txt { color: #ffffff; font-size: 10px; font-weight: bold; }
+.msg-count-txt { color: #ffffff; font-size: 11px; font-weight: bold; }
 
 /* 时钟 */
 .clock-section {
   width: 230px;
-  height: 260px;
+  height: 100%;
   justify-content: center;
   align-items: center;
   padding-right: 18px;
@@ -433,9 +433,9 @@ export default {
 .date-text { color: #64748b; font-size: 13px; text-align: right; }
 
 /* ===== 第3页：音乐播控 ===== */
-.media-card { width: 640px; height: 260px; background-color: #080810; position: relative; overflow: hidden; }
-.bg-image { position: absolute; top: 0; left: 0; width: 640px; height: 260px; opacity: 0.4; }
-.bg-overlay { position: absolute; top: 0; left: 0; width: 640px; height: 260px; background-color: rgba(0,0,0,0.78); }
+.media-card { width: 100%; height: 100%; background-color: #080810; position: relative; overflow: hidden; }
+.bg-image { position: absolute; top: 0; left: 0; width: 100%; height: 100%; opacity: 0.4; }
+.bg-overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background-color: rgba(0,0,0,0.78); }
 .media-content {
   flex: 1;
   flex-direction: row;
@@ -463,7 +463,7 @@ export default {
 .progress-bar { height: 4px; background-color: rgba(255,255,255,0.1); border-radius: 2px; }
 .progress-current { height: 4px; background-color: #818cf8; border-radius: 2px; }
 .time-text-box { flex-direction: row; justify-content: space-between; margin-top: 5px; }
-.time-text-small { color: #475569; font-size: 11px; }
+.time-text-small { color: #475569; font-size: 12px; }
 
 .control-area { flex-direction: row; justify-content: space-between; align-items: center; }
 .btn-text { color: #94a3b8; font-size: 14px; }
