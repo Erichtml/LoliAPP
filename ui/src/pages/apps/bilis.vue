@@ -60,7 +60,7 @@
 
         <!-- 画质选择 -->
         <div v-if="availableQualities.length > 0" class="p-quality-row">
-          <div class="q-btn" :style="{backgroundColor: selectedQuality === 0 ? '#0a84ff' : '#2c2c2e'}"
+          <div v-if="!isLoggedIn" class="q-btn" :style="{backgroundColor: selectedQuality === 0 ? '#0a84ff' : '#2c2c2e'}"
                @click="selectedQuality = 0">
             <text class="q-btn-t">自动</text>
           </div>
@@ -270,15 +270,23 @@ export default {
       return map[qid] || (qid + 'P');
     },
 
-    // 先用无凭据请求拿到 accept_quality 列表，默认选最高可用画质
+    // 登录后优先用凭据 POST 获取可用画质，默认选择最高可用画质
     fetchQualityList: function(bvid) {
       if (!this.Fetch || !bvid || !this.isLoggedIn) return;
       var self = this;
       self.qualityLoading = true;
       self.availableQualities = [];
       self.qualityDescMap = {};
-      var p = self.Fetch.fetch(self.baseUrl + '/bili/video/url/' + bvid, {
-        method: 'GET', timeout: 15
+      var body = { bvid: bvid };
+      if (self.credentials) {
+        body.sessdata = self.credentials.sessdata;
+        body.bili_jct = self.credentials.bili_jct;
+        body.dedeuserid = self.credentials.dedeuserid;
+      }
+      var p = self.Fetch.fetch(self.baseUrl + '/bili/video/url', {
+        method: 'POST', timeout: 15,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
       });
       p.then(function(res) {
         self.qualityLoading = false;
@@ -297,9 +305,30 @@ export default {
               if (descs[i]) descMap[qualities[i]] = descs[i];
             }
             self.qualityDescMap = descMap;
+            if (self.availableQualities.length > 0) {
+              self.selectedQuality = self.availableQualities[0];
+            }
           }
         } catch(e) {}
       }).catch(function() { self.qualityLoading = false; });
+    },
+
+    ensureLoginQualityReady: function (actionName) {
+      if (!this.isLoggedIn) return true;
+      if (this.qualityLoading) {
+        this.videoUrl = '正在获取画质，请稍候...';
+        return false;
+      }
+      if (!this.availableQualities || this.availableQualities.length === 0) {
+        this.videoUrl = '请先选择画质';
+        this.fetchQualityList(this.currentVideo && this.currentVideo.bvid);
+        return false;
+      }
+      if (!(this.selectedQuality > 0)) {
+        this.selectedQuality = this.availableQualities[0];
+      }
+      this.videoUrl = '[' + this.qualityLabel(this.selectedQuality) + '] ' + actionName;
+      return true;
     },
 
     initBridge: function () {
@@ -808,7 +837,17 @@ export default {
         }
         var handle = null;
         try {
-          handle = self.Fetch.downloadToFile(url, dest, { timeout: 300 });
+          handle = self.Fetch.downloadToFile(url, dest, {
+            timeout: 300,
+            followRedirects: true,
+            verifySSL: false,
+            headers: {
+              'User-Agent': 'Mozilla/5.0 (X11; Linux armv7l) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+              'Referer': 'https://www.bilibili.com/',
+              'Origin': 'https://www.bilibili.com',
+              'Accept': '*/*'
+            }
+          });
           self.log('[Bili][cache][download] ' + label + ' start url=' + url.substring(0, 220) + ' -> ' + dest);
         } catch (e) {
           reject(e);
@@ -834,6 +873,14 @@ export default {
                   self.videoUrl = label + ' 下载中 ' + self.formatNum(done) + 'B';
                 }
               } else if (ev.type === 'done') {
+                var st = Number(ev.status || 0);
+                if (st <= 0 || st >= 400) {
+                  self.log('[Bili][cache][download] ' + label + ' bad-http=' + st + ' -> ' + dest);
+                  self.clearCacheTimer();
+                  try { if (handle.destroy) handle.destroy(); } catch (e1) {}
+                  reject(new Error('HTTP ' + st));
+                  return;
+                }
                 self.log('[Bili][cache][download] ' + label + ' done -> ' + dest);
                 self.clearCacheTimer();
                 try { if (handle.destroy) handle.destroy(); } catch (e1) {}
@@ -1007,6 +1054,7 @@ export default {
     cacheVideo: function (playAfter) {
       var self = this;
       if (self.cacheBusy) return;
+      if (!self.ensureLoginQualityReady(playAfter ? '缓存后播放' : '缓存')) return;
       self.cacheBusy = true;
       self.videoUrl = '准备缓存...';
 
@@ -1028,12 +1076,18 @@ export default {
           // 单路 MP4（无独立音轨）优先直存到最终文件
           if (!u.aurl && !self.isDashUrl(u.vurl) && u.vurl.indexOf('.mp4') >= 0) {
             self.videoUrl = '检测到单路MP4，直接缓存...';
-            return self.downloadWithRetry(u.vurl, outPath, '视频');
+            return self.downloadWithRetry(u.vurl, outPath, '视频')
+              .then(function () {
+                return { outPath: outPath, vurl: u.vurl, aurl: '' };
+              });
           }
           // 某些返回里 aurl 本身就是可播放 mp4，直接落盘
-          if (u.aurl && !self.isDashUrl(u.aurl) && u.aurl.indexOf('.mp4') >= 0) {
+          if (u.aurl && !self.isDashUrl(u.vurl) && !self.isDashUrl(u.aurl) && u.aurl.indexOf('.mp4') >= 0) {
             self.videoUrl = '检测到可直存地址，直接缓存...';
-            return self.downloadWithRetry(u.aurl, outPath, '视频');
+            return self.downloadWithRetry(u.aurl, outPath, '视频')
+              .then(function () {
+                return { outPath: outPath, vurl: u.vurl, aurl: u.aurl };
+              });
           }
           self.videoUrl = '开始下载视频流...';
           return self.downloadWithRetry(u.vurl, vPath, '视频流')
@@ -1056,7 +1110,10 @@ export default {
                     if (u.aurl && u.aurl.indexOf('.mp4') >= 0) {
                       self.videoUrl = 'ffmpeg 不可用，降级为直存...';
                       self.log('[Bili][cache][ffmpeg] fallback direct-save');
-                      return self.downloadWithRetry(u.aurl, outPath, '视频');
+                      return self.downloadWithRetry(u.aurl, outPath, '视频')
+                        .then(function () {
+                          return { outPath: outPath, vurl: u.vurl, aurl: u.aurl };
+                        });
                     }
                     throw new Error('ffmpeg 合并失败: ' + out.substring(0, 120));
                   }
@@ -1065,10 +1122,12 @@ export default {
             });
         })
         .then(function (ret) {
+          if (!ret || !ret.outPath) throw new Error('缓存结果无文件路径');
           self.videoUrl = '缓存完成: ' + ret.outPath;
           self.saveWatchHistory(self.currentVideo, ret.outPath);
           if (playAfter) {
-            $falcon.navTo('tools_video', { path: ret.outPath, audio: '' });
+            // 与文件管理本地播放保持一致
+            $falcon.navTo('tools_video', { path: ret.outPath });
           }
         })
         .then(function () {
@@ -1089,6 +1148,7 @@ export default {
     getVideoUrl: function () {
       if (!this.Fetch || !this.currentVideo.bvid) return;
       var self = this;
+      if (!self.ensureLoginQualityReady('播放')) return;
       self.videoUrl = '获取中...';
 
       if (!self.isLoggedIn) {

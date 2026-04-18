@@ -4,11 +4,11 @@
     <div class="left-panel">
       <!-- 顶部操作栏 -->
       <div class="action-bar">
-        <div class="action-btn-cancel" @click="cancelAndReturn">
+        <div class="action-btn action-btn-cancel" @click="cancelAndReturn">
           <text class="action-btn-text cancel-text">取消</text>
         </div>
         <div class="action-bar-spacer"></div>
-        <div class="action-btn-confirm" @click="confirmAndReturn">
+        <div class="action-btn action-btn-confirm" @click="confirmAndReturn">
           <text class="action-btn-text confirm-text">确认</text>
         </div>
       </div>
@@ -1028,9 +1028,9 @@ export default {
   margin-right: 0;
 }
 
-.nav-toolbar { height: 40px; background-color: #1a1a2e; border-top-width: 1px; border-top-color: #2a2a44; flex-direction: row; padding: 3px; }
-.nav-btn { flex: 1; background-color: #252525; margin: 2px; border-width: 1px; border-color: #333333; border-radius: 4px; justify-content: center; align-items: center; }
-.nav-icon { color: #aaaaaa; font-size: 14px; }
+.nav-toolbar { height: 52px; background-color: #1a1a2e; border-top-width: 1px; border-top-color: #2a2a44; flex-direction: row; padding: 4px; }
+.nav-btn { flex: 1; background-color: #252525; margin: 3px; border-width: 1px; border-color: #333333; border-radius: 6px; justify-content: center; align-items: center; }
+.nav-icon { color: #d0d0e8; font-size: 18px; font-weight: bold; }
 .keyboard-panel { flex: 1; background-color: #12121e; flex-direction: column; }
 .top-bar-container { height: 40px; background-color: #1a1a2e; border-bottom-width: 1px; border-bottom-color: #2a2a44; flex-direction: row; position: relative; }
 .tabs { flex: 1; flex-direction: row; }
@@ -1099,12 +1099,12 @@ export default {
 .edit-highlight { background-color: #38385a; }
 
 .action-bar {
-  height: 38px;
+  height: 52px;
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
-  padding-left: 6px;
-  padding-right: 6px;
+  padding-left: 8px;
+  padding-right: 8px;
   background-color: #1a1a2e;
   border-bottom-width: 1px;
   border-bottom-color: #2a2a44;
@@ -1113,18 +1113,18 @@ export default {
 .action-bar-spacer { flex: 1; }
 
 .action-btn {
-  padding-left: 8px;
-  padding-right: 8px;
-  padding-top: 6px;
-  padding-bottom: 6px;
-  border-radius: 6px;
+  min-width: 64px;
+  height: 38px;
+  padding-left: 14px;
+  padding-right: 14px;
+  border-radius: 8px;
   justify-content: center;
   align-items: center;
 }
 
 .action-btn-cancel { background-color: #333333; }
 .action-btn-confirm { background-color: #007bff; }
-.action-btn-text { font-size: 13px; color: #ffffff; }
+.action-btn-text { font-size: 16px; color: #ffffff; font-weight: bold; }
 .cancel-text { color: #aaaaaa; }
 .confirm-text { color: #ffffff; font-weight: bold; }
 

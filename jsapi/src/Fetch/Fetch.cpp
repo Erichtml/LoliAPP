@@ -596,12 +596,19 @@ void DownloadSession::Start(const std::string& url, const FetchOptionsData& opts
         if (res == CURLE_OK) {
             long httpCode = 0;
             curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &httpCode);
-            LOG_E("[Download] Done! HTTP %ld -> %s", httpCode, savePath.c_str());
+            LOG_E("[Download] HTTP %ld -> %s", httpCode, savePath.c_str());
 
-            DownloadEvent doneEvt;
-            doneEvt.type = DownloadEventType::DONE;
-            doneEvt.statusCode = httpCode;
-            PushEvent(std::move(doneEvt));
+            if (httpCode >= 200 && httpCode < 300) {
+                DownloadEvent doneEvt;
+                doneEvt.type = DownloadEventType::DONE;
+                doneEvt.statusCode = httpCode;
+                PushEvent(std::move(doneEvt));
+            } else {
+                remove(savePath.c_str());
+                std::string err = "HTTP " + std::to_string(httpCode);
+                LOG_E("[Download] Failed: %s", err.c_str());
+                PushEvent({DownloadEventType::ERROR, err, 0, -1, httpCode});
+            }
         } else if (res == CURLE_WRITE_ERROR && aborted.load()) {
             remove(savePath.c_str());
             LOG_E("[Download] Aborted by user");

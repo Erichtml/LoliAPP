@@ -367,7 +367,7 @@ export default {
 .app { flex: 1; height: 100%; background-color: #000000; flex-direction: row; }
 
 /* ========== 侧边栏 ========== */
-.sidebar { width: 240px; height: 100%; background-color: #1c1c1e; flex-direction: column; border-right-width: 1px; border-right-color: #38383a; }
+.sidebar { width: 200px; height: 100%; background-color: #1c1c1e; flex-direction: column; border-right-width: 1px; border-right-color: #38383a; }
 .side-header { height: 50px; flex-direction: row; align-items: center; justify-content: space-between; padding-left: 12px; padding-right: 12px; border-bottom-width: 1px; border-bottom-color: #38383a; flex-shrink: 0; background-color: #1c1c1e; }
 .user-row { flex-direction: row; align-items: center; flex: 1; }
 .avatar-wrap { width: 32px; height: 32px; margin-right: 10px; position: relative; }
@@ -419,7 +419,7 @@ export default {
 .msg-other { align-items: flex-start; }
 .msg-av-wrap { width: 32px; height: 32px; border-radius: 16px; margin-top: 4px; flex-shrink: 0; overflow: hidden; }
 .msg-av-img { width: 32px; height: 32px; border-radius: 16px; }
-.msg-content { margin-left: 8px; margin-right: 8px; max-width: 260px; }
+.msg-content { margin-left: 8px; margin-right: 8px; max-width: 420px; }
 .msg-content-self { align-items: flex-end; }
 .msg-content-other { align-items: flex-start; }
 .msg-sender { color: #8e8e93; font-size: 12px; margin-bottom: 4px; }
@@ -432,7 +432,7 @@ export default {
 .bubble-image-only { background-color: transparent; border-width: 0px; padding: 0px; }
 
 /* 消息内容文字全部强制白色 */
-.msg-text { color: #ffffff; font-size: 15px; line-height: 20px; }
+.msg-text { color: #ffffff; font-size: 16px; line-height: 22px; }
 .msg-text-other { color: #ffffff; }
 .msg-text-self { color: #ffffff; }
 
@@ -451,26 +451,26 @@ export default {
 .empty-action-txt { color: #ffffff; font-size: 15px; font-weight: 600; }
 
 /* ========== 右侧操作栏 ========== */
-.ops-panel { width: 280px; height: 100%; background-color: #1c1c1e; flex-direction: column; border-left-width: 1px; border-left-color: #38383a; }
+.ops-panel { width: 188px; height: 100%; background-color: #1c1c1e; flex-direction: column; border-left-width: 1px; border-left-color: #38383a; }
 .ops-content { flex: 1; flex-direction: column; }
-.ops-info { flex-direction: row; align-items: center; padding: 16px; }
+.ops-info { flex-direction: row; align-items: center; padding: 12px; }
 .ops-av { width: 44px; height: 44px; border-radius: 22px; margin-right: 12px; flex-shrink: 0; }
 .ops-info-text { flex: 1; flex-direction: column; justify-content: center; }
 .ops-name { color: #ffffff; font-size: 16px; font-weight: 600; margin-bottom: 3px; lines: 1; text-overflow: ellipsis; }
 .ops-sub { color: #8e8e93; font-size: 12px; lines: 1; text-overflow: ellipsis; }
 .ops-divider { height: 1px; background-color: #38383a; margin-left: 16px; margin-right: 16px; }
 
-.ops-default { flex: 1; justify-content: center; align-items: center; padding: 16px; }
-.ops-send-btn { width: 200px; height: 40px; background-color: #0a84ff; border-radius: 10px; justify-content: center; align-items: center; }
+.ops-default { flex: 1; justify-content: center; align-items: center; padding: 12px; }
+.ops-send-btn { width: 100%; height: 40px; background-color: #0a84ff; border-radius: 10px; justify-content: center; align-items: center; }
 .ops-send-txt { color: #ffffff; font-size: 16px; font-weight: 600; }
 
-.ops-selected { flex: 1; flex-direction: column; padding-left: 16px; padding-right: 16px; padding-top: 12px; }
+.ops-selected { flex: 1; flex-direction: column; padding-left: 12px; padding-right: 12px; padding-top: 12px; }
 .ops-sel-info { margin-bottom: 12px; }
 .ops-sel-name { color: #ffffff; font-size: 14px; font-weight: 600; margin-bottom: 4px; }
 .ops-sel-preview { color: #8e8e93; font-size: 13px; lines: 2; text-overflow: ellipsis; }
 .ops-sel-btns { flex-direction: row; margin-bottom: 12px; }
-.ops-action-btn { flex: 1; height: 36px; background-color: #2c2c2e; border-radius: 8px; justify-content: center; align-items: center; margin-right: 8px; }
-.ops-action-txt { color: #0a84ff; font-size: 14px; font-weight: 600; }
+.ops-action-btn { flex: 1; height: 36px; background-color: #2c2c2e; border-radius: 8px; justify-content: center; align-items: center; margin-right: 6px; }
+.ops-action-txt { color: #0a84ff; font-size: 13px; font-weight: 600; }
 .ops-cancel-row { height: 32px; justify-content: center; align-items: center; }
 .ops-cancel-txt { color: #8e8e93; font-size: 13px; }
 

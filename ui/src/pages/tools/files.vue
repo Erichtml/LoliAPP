@@ -109,14 +109,18 @@
                 <text class="big-btn-text">▶ {{ getActionText(selectedFile.type) }}</text>
               </div>
               
-              <div v-if="selectedFile.type !== 'folder' && !selectedFile.is_dir" class="big-btn secondary" style="margin-top: 8px;" @click="openWithReader(selectedFile)">
-                <text class="big-btn-text">用小说阅读器打开</text>
+              <div v-if="selectedFile.type !== 'folder' && !selectedFile.is_dir" class="reader-action-row">
+                <div class="reader-action-btn" @click="openWithReader(selectedFile)">
+                  <text class="reader-action-text">用小说阅读器打开</text>
+                </div>
               </div>
 
-              <div class="btn-grid" style="margin-top: 12px;">
-                <div class="square-btn" @click="actionRename"><text class="sq-text">重命名</text></div>
-                <div class="square-btn red-btn" @click="actionDelete"><text class="sq-text red-text">删除</text></div>
-              </div>
+              <scroller class="btn-grid-scroll" scroll-direction="horizontal" show-scrollbar="false">
+                <div class="btn-grid">
+                  <div class="square-btn op-btn" @click="actionRename"><text class="sq-text">重命名</text></div>
+                  <div class="square-btn op-btn red-btn" @click="actionDelete"><text class="sq-text red-text">删除</text></div>
+                </div>
+              </scroller>
             </div>
             
             <div v-else class="empty-tip">
@@ -646,13 +650,17 @@ export default {
   padding: 16px; 
   background-color: #121216; 
   flex-direction: column;
-  justify-content: space-between; 
+  justify-content: space-between;
+  overflow: hidden;
 }
 .action-scroll {
   flex: 1;
+  height: 1px;
   min-height: 1px;
 }
-.action-content { flex: 1; }
+.action-content {
+  padding-bottom: 16px;
+}
 .sel-info { 
   color: #1ECE9B; 
   font-size: 12px; 
@@ -662,7 +670,35 @@ export default {
   text-overflow: ellipsis; 
 }
 
+.reader-action-row {
+  margin-top: 8px;
+  margin-bottom: 4px;
+}
+.reader-action-btn {
+  height: 32px;
+  background-color: rgba(235, 235, 245, 0.12);
+  border-radius: 8px;
+  justify-content: center;
+  align-items: center;
+  padding: 0 10px;
+}
+.reader-action-text {
+  color: #EBEBF5;
+  font-size: 11px;
+  font-weight: bold;
+}
+
 .btn-grid { flex-direction: row; justify-content: space-between; }
+.btn-grid-scroll {
+  margin-top: 8px;
+  width: 100%;
+  height: 42px;
+}
+.btn-grid {
+  flex-direction: row;
+  min-width: 240px;
+  padding-right: 4px;
+}
 .square-btn { 
   flex: 1; 
   height: 36px; 
@@ -671,6 +707,9 @@ export default {
   justify-content: center; 
   align-items: center; 
   margin: 0 4px; 
+}
+.op-btn {
+  min-width: 112px;
 }
 .square-btn:active { background-color: #2C2C30; }
 .sq-text { color: #EBEBF5; font-size: 11px; font-weight: bold; }
@@ -681,7 +720,6 @@ export default {
 .big-btn { height: 40px; border-radius: 8px; justify-content: center; align-items: center; }
 .big-btn-text { color: #000000; font-size: 12px; font-weight: bold; }
 .primary { background-color: #1ECE9B; } 
-.secondary { background-color: #EBEBF5; } 
 
 .empty-tip { flex: 1; align-items: center; justify-content: center; }
 .tip-text { color: #636366; font-size: 11px; }
