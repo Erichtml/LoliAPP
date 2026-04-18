@@ -857,6 +857,14 @@ export default {
       });
     },
 
+    downloadWithRetry: function (url, dest, label) {
+      var self = this;
+      return self.downloadWithProgress(url, dest, label).catch(function (e1) {
+        self.log('[Bili][cache][download] ' + label + ' retry once, reason=' + String(e1 && e1.message ? e1.message : e1));
+        return self.downloadWithProgress(url, dest, label);
+      });
+    },
+
     fetchPlayableUrls: function () {
       var self = this;
       return new Promise(function (resolve, reject) {
@@ -1017,14 +1025,18 @@ export default {
           var vPath = base + '_v.m4s';
           var aPath = base + '_a.m4s';
           var outPath = base + '.mp4';
-          // 后端 fallback 给到的是可直播 mp4（含音视频）时，直接落盘，避免错误合并
-          var directPlayable = !!u.aurl && !self.isDashUrl(u.aurl) && u.aurl.indexOf('.mp4') >= 0;
-          if (directPlayable) {
+          // 单路 MP4（无独立音轨）优先直存到最终文件
+          if (!u.aurl && !self.isDashUrl(u.vurl) && u.vurl.indexOf('.mp4') >= 0) {
+            self.videoUrl = '检测到单路MP4，直接缓存...';
+            return self.downloadWithRetry(u.vurl, outPath, '视频');
+          }
+          // 某些返回里 aurl 本身就是可播放 mp4，直接落盘
+          if (u.aurl && !self.isDashUrl(u.aurl) && u.aurl.indexOf('.mp4') >= 0) {
             self.videoUrl = '检测到可直存地址，直接缓存...';
-            return self.downloadWithProgress(u.aurl, outPath, '视频');
+            return self.downloadWithRetry(u.aurl, outPath, '视频');
           }
           self.videoUrl = '开始下载视频流...';
-          return self.downloadWithProgress(u.vurl, vPath, '视频流')
+          return self.downloadWithRetry(u.vurl, vPath, '视频流')
             .then(function () {
               if (!u.aurl) {
                 self.videoUrl = '未提供独立音轨，直接缓存视频流';
@@ -1032,7 +1044,7 @@ export default {
                 return { outPath: outPath, vurl: u.vurl, aurl: '' };
               }
               self.videoUrl = '开始下载音频流...';
-              return self.downloadWithProgress(u.aurl, aPath, '音频流')
+              return self.downloadWithRetry(u.aurl, aPath, '音频流')
                 .then(function () {
                   self.videoUrl = '正在合并音视频...';
                   var ff = 'ffmpeg -y -i "' + vPath + '" -i "' + aPath + '" -c copy -movflags +faststart "' + outPath + '"';
@@ -1044,7 +1056,7 @@ export default {
                     if (u.aurl && u.aurl.indexOf('.mp4') >= 0) {
                       self.videoUrl = 'ffmpeg 不可用，降级为直存...';
                       self.log('[Bili][cache][ffmpeg] fallback direct-save');
-                      return self.downloadWithProgress(u.aurl, outPath, '视频');
+                      return self.downloadWithRetry(u.aurl, outPath, '视频');
                     }
                     throw new Error('ffmpeg 合并失败: ' + out.substring(0, 120));
                   }
