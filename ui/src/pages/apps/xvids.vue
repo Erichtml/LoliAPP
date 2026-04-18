@@ -100,12 +100,15 @@
 </template>
 
 <script>
+import { DEFAULT_API_BASE, loadApiBase } from '../../utils/api-config.js';
+
 export default {
   data: function () {
     return {
       bridge: null,
       Fetch: null,
-      baseUrl: 'https://api.loliyc.com',
+      Dbase: null,
+      baseUrl: DEFAULT_API_BASE,
       currentSource: 'xvideos',
       keyword: '',
       mainVideo: {},
@@ -175,6 +178,8 @@ export default {
               setInterval(function () { F.__update(); }, 16);
             }
           }
+          this.Dbase = M.Datas || M.Dbase || null;
+          this.baseUrl = loadApiBase(this.Dbase);
         }
       } catch (e) {}
     },

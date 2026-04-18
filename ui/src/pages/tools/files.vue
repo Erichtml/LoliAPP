@@ -202,6 +202,8 @@
 </template>
 
 <script>
+import { DEFAULT_API_BASE, loadApiBase } from '../../utils/api-config.js';
+
 export default {
   data() {
     return {
@@ -216,7 +218,7 @@ export default {
       sys: { isRW: false, fsType: '未知', uptime: '00:00:00' },
       fileList: [],
       
-      apiBase: 'http://192.168.1.66:8000',
+      apiBase: DEFAULT_API_BASE,
       cloudPath: '', 
       cloudList: [],
       downloadRegistry: {}, 
@@ -265,6 +267,7 @@ export default {
 
           if (Bridge.Datas) { this.Dbase = Bridge.Datas; }
           else if (Bridge.Dbase) { this.Dbase = Bridge.Dbase; }
+          this.apiBase = loadApiBase(this.Dbase);
 
           if (this.filesBridge) {
             // 修复核心：初始化时加载上次保存的路径！

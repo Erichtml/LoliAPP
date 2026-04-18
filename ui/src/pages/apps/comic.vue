@@ -125,7 +125,7 @@ export default {
       bridge: null,
       Fetch: null,
       Dbase: null,
-      baseUrl: 'https://api.loliyc.com',
+      baseUrl: DEFAULT_API_BASE,
       keyword: '',
       comics: [],
       tab: 'search',

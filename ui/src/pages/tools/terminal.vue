@@ -109,6 +109,8 @@
 </template>
 
 <script>
+import { DEFAULT_API_BASE, loadApiBase } from '../../utils/api-config.js';
+
 var COLS = 42;
 var ROWS = 12;
 var MAX_SCROLLBACK = 400;
@@ -164,7 +166,7 @@ export default {
   name: 'terminal',
   data() {
     return {
-      shell: null, Fetch: null, buf: null,
+      shell: null, Fetch: null, Dbase: null, buf: null,
       scrollbackLines: [], screenLines: [],
       cursorRow: 0, cursorCol: 0,
       statusText: '终端未启动', ptyRunning: false,
@@ -175,7 +177,7 @@ export default {
       row2: ['a','s','d','f','g','h','j','k','l'],
       row3: ['z','x','c','v','b','n','m'],
       clawMode: false, clawInput: '', clawMessages: [], clawLoading: false,
-      aiApiBase: 'https://api.loliyc.com',
+      aiApiBase: DEFAULT_API_BASE,
       aiApiKey: 'sk-57e2a88713ee49e44a5ef323f24ec609',
       aiModel: 'deepseek',
       _pendingInitPath: null, _lastPtyDataTime: 0, _tabSyncTimer: null
@@ -197,6 +199,8 @@ export default {
       if (!M && typeof bridge !== 'undefined') M = bridge;
       if (!M || !M.Shell || !M.Shell.openPty) { self.statusText = 'Bridge不可用'; self.addScrollback({ text: '[错误] Bridge不可用', fg: 1, bg: 0 }); self.refreshScreen(); return; }
       self.shell = M.Shell; if (M.Fetch) self.Fetch = M.Fetch;
+      self.Dbase = M.Datas || M.Dbase || null;
+      self.aiApiBase = loadApiBase(self.Dbase);
       var ok = false; try { ok = self.shell.openPty(COLS, ROWS); } catch(e) { self.addScrollback({ text: '[PTY错误] '+String(e), fg: 1, bg: 0 }); self.refreshScreen(); return; }
       if (!ok) { self.statusText = 'PTY失败'; self.addScrollback({ text: '[错误] openPty失败', fg: 1, bg: 0 }); self.refreshScreen(); return; }
       self.ptyRunning = true; self.statusText = 'PTY就绪'; self.startReadLoop(); self.startBlink();

@@ -447,7 +447,7 @@ export default {
       voiceRecordPath: '',
       voiceResult: '',
       voiceError: '',
-      voiceApiBase: 'https://api.loliyc.com',
+      voiceApiBase: DEFAULT_API_BASE,
       player: null,
       _useShellRecord: false
     };

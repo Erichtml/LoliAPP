@@ -1,8 +1,10 @@
+import { DEFAULT_API_BASE, loadApiBase } from '../utils/api-config.js';
+
 // music.js - 修复跳过歌曲导致封面/歌词错位
 export const musicMixin = {
   data() {
     return {
-      baseUrl: 'https://api.loliyc.com',
+      baseUrl: DEFAULT_API_BASE,
       
       playQueue: [], playQueueIdx: -1, playMode: 0, audioVolume: 1.0,
       nowPlaying: {},
@@ -65,6 +67,7 @@ export const musicMixin = {
           this.$Fetch = actualM.Fetch || actualM;
           this.$Dbase = actualM.Datas || actualM.Dbase || actualM;
           this.$videoPlayer = actualM.Video || actualM;
+          this.baseUrl = loadApiBase(this.$Dbase);
           this._bridgeReady = true;
           this.restoreState();
         }

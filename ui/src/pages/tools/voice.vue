@@ -54,6 +54,8 @@
 </template>
 
 <script>
+import { DEFAULT_API_BASE, loadApiBase } from '../../utils/api-config.js';
+
 export default {
   data() {
     return {
@@ -68,7 +70,8 @@ export default {
       logs: [],
       recordTimer: null,
       recordStartTime: 0,
-      apiBase: 'https://api.loliyc.com',
+      Dbase: null,
+      apiBase: DEFAULT_API_BASE,
       backIcon: require('./src/res/video/back.png'),
       $page: {}
     };
@@ -136,6 +139,9 @@ export default {
       } else {
         this.addLog('⚠ 无 Shell');
       }
+
+      this.Dbase = M.Datas || M.Dbase || null;
+      this.apiBase = loadApiBase(this.Dbase);
     },
 
     toggleRecord() {

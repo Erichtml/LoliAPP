@@ -18,13 +18,18 @@ export function normalizeApiBase(input) {
 }
 
 export function loadApiBase(Dbase) {
-  if (!Dbase || typeof Dbase.read !== 'function') return DEFAULT_API_BASE;
-
-  try {
-    return normalizeApiBase(Dbase.read(API_BASE_STORAGE_KEY));
-  } catch (e) {
-    return DEFAULT_API_BASE;
+  if (Dbase && typeof Dbase.read === 'function') {
+    try {
+      return normalizeApiBase(Dbase.read(API_BASE_STORAGE_KEY));
+    } catch (e) {}
   }
+  try {
+    if (typeof localStorage !== 'undefined') {
+      var localValue = localStorage.getItem(API_BASE_STORAGE_KEY);
+      if (localValue) return normalizeApiBase(localValue);
+    }
+  } catch (e) {}
+  return DEFAULT_API_BASE;
 }
 
 export function saveApiBase(Dbase, input) {
@@ -35,6 +40,11 @@ export function saveApiBase(Dbase, input) {
       Dbase.write(API_BASE_STORAGE_KEY, value);
     } catch (e) {}
   }
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(API_BASE_STORAGE_KEY, value);
+    }
+  } catch (e) {}
 
   return value;
 }

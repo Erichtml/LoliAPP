@@ -144,11 +144,13 @@
 </template>
 
 <script>
+import { DEFAULT_API_BASE, loadApiBase } from '../../utils/api-config.js';
+
 export default {
   data: function () {
     return {
       bridge: null, Fetch: null, Dbase: null, Shell: null,
-      baseUrl: 'https://api.loliyc.com',
+      baseUrl: DEFAULT_API_BASE,
       keyword: '', videos: [], isLoading: false,
       tipText: '...', tab: 'hot',
       showModal: false, currentVideo: {}, videoUrl: '',
@@ -307,6 +309,7 @@ export default {
             }
           }
           this.Dbase = M.Datas || M.Dbase || null;
+          this.baseUrl = loadApiBase(this.Dbase);
           this.Shell = M.Shell || null;
         }
       } catch (e) {}

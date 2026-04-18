@@ -876,9 +876,24 @@ export default {
         $falcon.navTo('tools_keyboard', { data: self.apiBase });
         var handler = function(e) {
           try { $falcon.off('tools_keyboard', handler); } catch(ex) {}
-          var val = e && (e.data || e.value || e.text || e);
+          var val = '';
+          if (typeof e === 'string') {
+            val = e;
+          } else if (e && typeof e === 'object') {
+            // 兼容不同事件封装：
+            // 1) { data: "xxx" }
+            // 2) { data: { data: "xxx" } }
+            // 3) { value: "xxx" } / { text: "xxx" }
+            if (typeof e.data === 'string') val = e.data;
+            else if (e.data && typeof e.data === 'object' && typeof e.data.data === 'string') val = e.data.data;
+            else if (typeof e.value === 'string') val = e.value;
+            else if (typeof e.text === 'string') val = e.text;
+          }
           if (typeof val === 'string' && val.trim()) {
             self.apiBase = saveApiBase(self.Dbase, val.trim());
+            self.log('API域名已更新: ' + self.apiBase, '#34C759');
+          } else {
+            self.log('API域名未变更（输入为空或取消）', '#FF9500');
           }
         };
         $falcon.on('tools_keyboard', handler);
