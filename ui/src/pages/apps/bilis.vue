@@ -230,6 +230,14 @@ export default {
     formatPlay: function (v) {
       return this.formatNum(v.play) + ' · ' + this.formatNum(v.danmaku);
     },
+    log: function (msg) {
+      var line = new Date().toISOString() + ' ' + msg + '\n';
+      if (this.Shell && typeof this.Shell.exec === 'function') {
+        var escaped = line.replace(/'/g, "'\\''");
+        this.Shell.exec("mkdir -p /userdisk/loli && printf '%s' '" + escaped + "' >> /userdisk/loli/network.log");
+      }
+      console.log(msg);
+    },
     resText: function (r) {
       if (r.text) return r.text();
       return r.body || r._body || '';
@@ -251,7 +259,7 @@ export default {
       this.availableQualities = [];
       this.selectedQuality = 0;
       this.showModal = true;
-      this.fetchQualityList(v.bvid);
+      if (this.isLoggedIn) this.fetchQualityList(v.bvid);
     },
     closeVideoModal: function () { this.showModal = false; },
 
@@ -264,7 +272,7 @@ export default {
 
     // 先用无凭据请求拿到 accept_quality 列表，默认选最高可用画质
     fetchQualityList: function(bvid) {
-      if (!this.Fetch || !bvid) return;
+      if (!this.Fetch || !bvid || !this.isLoggedIn) return;
       var self = this;
       self.qualityLoading = true;
       self.availableQualities = [];
@@ -670,27 +678,69 @@ export default {
       } catch (e) {}
     },
 
-    // 解析 B 站返回的 URL：支持拼接格式 "videoUrl|||audioUrl"、
-    // 独立 audio_url 字段、以及仅有 play_url 三种情况。
+    // 解析 B 站返回的 URL：
+    // 1. play_url / audio_url
+    // 2. "videoUrl|||audioUrl" 拼接格式
+    // 3. url / video_url / backup_urls[0]
+    // 4. dash.video[0].baseUrl + dash.audio[0].baseUrl
     // 返回 { vurl, aurl } 与 Video.cpp setAudioTrack 逻辑对齐。
     parseBiliUrls: function (data) {
-      var raw = (data && data.play_url) || '';
-      var vurl = raw, aurl = '';
+      var raw = '';
+      var vurl = '', aurl = '';
+      if (data && typeof data.play_url === 'string' && data.play_url) raw = data.play_url;
+      else if (data && typeof data.url === 'string' && data.url) raw = data.url;
+      else if (data && typeof data.video_url === 'string' && data.video_url) raw = data.video_url;
+      else if (data && Array.isArray(data.backup_urls) && data.backup_urls[0]) raw = data.backup_urls[0];
       var SEP = '|||';
       var sepIdx = raw.indexOf(SEP);
       if (sepIdx >= 0) {
         vurl = raw.substring(0, sepIdx);
         aurl = raw.substring(sepIdx + SEP.length);
       } else {
-        aurl = (data && data.audio_url) || '';
+        vurl = raw;
+        aurl = (data && data.audio_url) || (data && data.audioUrl) || '';
+      }
+
+      if ((!vurl || !aurl) && data && data.dash) {
+        var dash = data.dash || {};
+        var dv = Array.isArray(dash.video) ? dash.video[0] : null;
+        var da = Array.isArray(dash.audio) ? dash.audio[0] : null;
+        if (!vurl && dv) vurl = dv.baseUrl || dv.base_url || dv.url || '';
+        if (!aurl && da) aurl = da.baseUrl || da.base_url || da.url || '';
+      }
+
+      if (!vurl && data && Array.isArray(data.durl) && data.durl[0]) {
+        vurl = data.durl[0].url || '';
       }
       return { vurl: vurl.trim(), aurl: aurl.trim() };
     },
 
+    hasPlayableUrls: function (data) {
+      var parsed = this.parseBiliUrls(data || {});
+      return !!parsed.vurl;
+    },
+
+    shouldRetryWithoutQuality: function (data, raw, statusCode) {
+      var detail = '';
+      if (data && typeof data.error === 'string') detail += data.error;
+      if (typeof raw === 'string') detail += ' ' + raw;
+      if (detail.indexOf('force_quality') >= 0) return true;
+      if (detail.indexOf("unexpected keyword argument 'qn'") >= 0) return true;
+      if (detail.indexOf('unexpected keyword argument "qn"') >= 0) return true;
+      if (statusCode === 500) return true;
+      return false;
+    },
+
     // ★ 判断是否为 DASH 分片（纯视频流，没有音轨）
     isDashUrl: function(url) {
-      return url.indexOf('.m4s') >= 0 || url.indexOf('/upgcxcode/') >= 0 ||
-             url.indexOf('fmp4') >= 0 || url.indexOf('.mpd') >= 0;
+      if (!url || typeof url !== 'string') return false;
+      var u = url.toLowerCase();
+      // 仅根据明确特征判断 DASH，避免把普通 mp4 误判
+      if (u.indexOf('.m4s') >= 0) return true;
+      if (u.indexOf('.mpd') >= 0) return true;
+      if (u.indexOf('mime=video%2fmp4') >= 0 && u.indexOf('fnval=') >= 0) return true;
+      if (u.indexOf('dash') >= 0 && u.indexOf('qn=') >= 0 && u.indexOf('.mp4') < 0) return true;
+      return false;
     },
 
     // ★ 当 POST 返回 DASH m4s 且没有独立音轨时，
@@ -702,8 +752,10 @@ export default {
           if (res.ok) {
             try {
               var d = JSON.parse(self.resText(res));
-              if (d.code === 1 && d.data && d.data.play_url) {
-                callback(d.data.play_url.trim()); return;
+              if (d.code === 1 && d.data) {
+                var parsed = self.parseBiliUrls(d.data);
+                var fallback = parsed.aurl || parsed.vurl || '';
+                callback((fallback || '').trim()); return;
               }
             } catch(e) {}
           }
@@ -757,6 +809,7 @@ export default {
         var handle = null;
         try {
           handle = self.Fetch.downloadToFile(url, dest, { timeout: 300 });
+          self.log('[Bili][cache][download] ' + label + ' start url=' + url.substring(0, 220) + ' -> ' + dest);
         } catch (e) {
           reject(e);
           return;
@@ -781,11 +834,13 @@ export default {
                   self.videoUrl = label + ' 下载中 ' + self.formatNum(done) + 'B';
                 }
               } else if (ev.type === 'done') {
+                self.log('[Bili][cache][download] ' + label + ' done -> ' + dest);
                 self.clearCacheTimer();
                 try { if (handle.destroy) handle.destroy(); } catch (e1) {}
                 resolve(dest);
                 return;
               } else if (ev.type === 'error') {
+                self.log('[Bili][cache][download] ' + label + ' error=' + (ev.error || 'unknown'));
                 self.clearCacheTimer();
                 try { if (handle.destroy) handle.destroy(); } catch (e2) {}
                 reject(new Error(ev.error || (label + ' 下载失败')));
@@ -793,6 +848,7 @@ export default {
               }
             }
           } catch (e) {
+            self.log('[Bili][cache][download] ' + label + ' exception=' + String(e));
             self.clearCacheTimer();
             try { if (handle && handle.destroy) handle.destroy(); } catch (e3) {}
             reject(e);
@@ -809,7 +865,7 @@ export default {
           return;
         }
         var resolveFromPayload = function (data, usedQuality) {
-          if (!(data && data.code === 1 && data.data && data.data.play_url)) {
+          if (!(data && data.code === 1 && data.data && self.hasPlayableUrls(data.data))) {
             reject(new Error((data && data.error) || '无播放地址'));
             return;
           }
@@ -836,6 +892,28 @@ export default {
           }
         };
 
+        if (!self.isLoggedIn) {
+          self.log('[Bili][fetchPlayableUrls][GET] url=' + self.baseUrl + '/bili/video/url/' + self.currentVideo.bvid);
+          self.Fetch.fetch(self.baseUrl + '/bili/video/url/' + self.currentVideo.bvid, {
+            method: 'GET', timeout: 20
+          }).then(function (res0) {
+            self.log('[Bili][fetchPlayableUrls][GET] status=' + res0.status + ' body=' + self.resText(res0).substring(0, 400));
+            if (!res0.ok) {
+              reject(new Error('HTTP ' + res0.status));
+              return;
+            }
+            try {
+              var data0 = JSON.parse(self.resText(res0));
+              resolveFromPayload(data0, 0);
+            } catch (e0) {
+              reject(e0);
+            }
+          }).catch(function (e0) {
+            reject(e0);
+          });
+          return;
+        }
+
         var body = { bvid: self.currentVideo.bvid };
         if (self.selectedQuality > 0) body.force_quality = self.selectedQuality;
         if (self.isLoggedIn && self.credentials) {
@@ -843,15 +921,45 @@ export default {
           body.bili_jct = self.credentials.bili_jct;
           body.dedeuserid = self.credentials.dedeuserid;
         }
+        self.log('[Bili][fetchPlayableUrls][POST] body=' + JSON.stringify(body));
         self.Fetch.fetch(self.baseUrl + '/bili/video/url', {
           method: 'POST', timeout: 20,
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body)
         }).then(function (res) {
           var raw = self.resText(res);
+          self.log('[Bili][fetchPlayableUrls][POST] status=' + res.status + ' body=' + raw.substring(0, 600));
           if (res.ok) {
             var data = JSON.parse(raw);
-            resolveFromPayload(data, self.selectedQuality);
+            if (data && data.code === 1) {
+              resolveFromPayload(data, self.selectedQuality);
+              return;
+            }
+            if (self.selectedQuality > 0 && self.shouldRetryWithoutQuality(data, raw, res.status)) {
+              var fbBody0 = { bvid: self.currentVideo.bvid };
+              if (self.isLoggedIn && self.credentials) {
+                fbBody0.sessdata = self.credentials.sessdata;
+                fbBody0.bili_jct = self.credentials.bili_jct;
+                fbBody0.dedeuserid = self.credentials.dedeuserid;
+              }
+              self.Fetch.fetch(self.baseUrl + '/bili/video/url', {
+                method: 'POST', timeout: 20,
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(fbBody0)
+              }).then(function (r0) {
+                self.log('[Bili][fetchPlayableUrls][POST retry] status=' + r0.status + ' body=' + self.resText(r0).substring(0, 600));
+                if (!r0.ok) {
+                  reject(new Error('HTTP ' + r0.status + ' (降级失败)'));
+                  return;
+                }
+                var d0 = JSON.parse(self.resText(r0));
+                resolveFromPayload(d0, 0);
+              }).catch(function (e0) {
+                reject(e0);
+              });
+              return;
+            }
+            reject(new Error((data && data.error) || '无播放地址'));
             return;
           }
 
@@ -868,6 +976,7 @@ export default {
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify(fbBody)
             }).then(function (r2) {
+              self.log('[Bili][fetchPlayableUrls][POST fallback] status=' + r2.status + ' body=' + self.resText(r2).substring(0, 600));
               if (!r2.ok) {
                 reject(new Error('HTTP ' + r2.status + ' (降级失败)'));
                 return;
@@ -899,6 +1008,7 @@ export default {
           return self.fetchPlayableUrls();
         })
         .then(function (u) {
+          self.log('[Bili][cache] urls v=' + (u.vurl || '').substring(0, 180) + ' a=' + (u.aurl || '').substring(0, 180));
           if (!u.vurl) throw new Error('视频地址为空');
           var ts = Date.now();
           var title = self.sanitizeName(self.currentVideo.title || self.currentVideo.bvid);
@@ -907,11 +1017,17 @@ export default {
           var vPath = base + '_v.m4s';
           var aPath = base + '_a.m4s';
           var outPath = base + '.mp4';
+          // 后端 fallback 给到的是可直播 mp4（含音视频）时，直接落盘，避免错误合并
+          var directPlayable = !!u.aurl && !self.isDashUrl(u.aurl) && u.aurl.indexOf('.mp4') >= 0;
+          if (directPlayable) {
+            self.videoUrl = '检测到可直存地址，直接缓存...';
+            return self.downloadWithProgress(u.aurl, outPath, '视频');
+          }
           self.videoUrl = '开始下载视频流...';
           return self.downloadWithProgress(u.vurl, vPath, '视频流')
             .then(function () {
               if (!u.aurl) {
-                self.videoUrl = '未提供独立音轨，直接缓存视频';
+                self.videoUrl = '未提供独立音轨，直接缓存视频流';
                 self.Shell.exec('cp -f "' + vPath + '" "' + outPath + '"');
                 return { outPath: outPath, vurl: u.vurl, aurl: '' };
               }
@@ -922,7 +1038,14 @@ export default {
                   var ff = 'ffmpeg -y -i "' + vPath + '" -i "' + aPath + '" -c copy -movflags +faststart "' + outPath + '"';
                   var r = self.Shell.exec(ff);
                   var out = (typeof r === 'object' ? (r.output || '') : String(r || ''));
+                  self.log('[Bili][cache][ffmpeg] out=' + out.substring(0, 400));
                   if (/error|invalid|failed/i.test(out)) {
+                    // 某些设备 ffmpeg 缺失或不支持时，降级为直存可播放地址
+                    if (u.aurl && u.aurl.indexOf('.mp4') >= 0) {
+                      self.videoUrl = 'ffmpeg 不可用，降级为直存...';
+                      self.log('[Bili][cache][ffmpeg] fallback direct-save');
+                      return self.downloadWithProgress(u.aurl, outPath, '视频');
+                    }
                     throw new Error('ffmpeg 合并失败: ' + out.substring(0, 120));
                   }
                   return { outPath: outPath, vurl: u.vurl, aurl: u.aurl };
@@ -955,6 +1078,37 @@ export default {
       if (!this.Fetch || !this.currentVideo.bvid) return;
       var self = this;
       self.videoUrl = '获取中...';
+
+      if (!self.isLoggedIn) {
+        self.log('[Bili][getVideoUrl][GET] url=' + self.baseUrl + '/bili/video/url/' + self.currentVideo.bvid);
+        self.Fetch.fetch(self.baseUrl + '/bili/video/url/' + self.currentVideo.bvid, {
+          method: 'GET', timeout: 20
+        }).then(function (res0) {
+          var body0 = self.resText(res0);
+          self.log('[Bili][getVideoUrl][GET] status=' + res0.status + ' body=' + body0.substring(0, 400));
+          if (!res0.ok) {
+            self.videoUrl = 'HTTP ' + res0.status;
+            return;
+          }
+          try {
+            var data0 = JSON.parse(body0);
+            if (data0.code === 1 && data0.data && self.hasPlayableUrls(data0.data)) {
+              var parsed0 = self.parseBiliUrls(data0.data);
+              self.videoUrl = '[默认] ' + parsed0.vurl;
+              self.saveWatchHistory(self.currentVideo, parsed0.vurl);
+              $falcon.navTo('tools_video', { path: parsed0.vurl, audio: '' });
+            } else {
+              self.videoUrl = data0.error || '无播放地址';
+            }
+          } catch (e0) {
+            self.videoUrl = '解析失败: ' + e0.message;
+          }
+        }).catch(function (err0) {
+          self.videoUrl = err0.message || String(err0);
+        });
+        return;
+      }
+
       var body = { bvid: self.currentVideo.bvid };
       // selectedQuality=0 表示自动（不指定），让后端返回最高可用画质
       if (self.selectedQuality > 0) body.force_quality = self.selectedQuality;
@@ -963,6 +1117,7 @@ export default {
         body.bili_jct   = self.credentials.bili_jct;
         body.dedeuserid = self.credentials.dedeuserid;
       }
+      self.log('[Bili][getVideoUrl][POST] body=' + JSON.stringify(body));
       var p = self.Fetch.fetch(self.baseUrl + '/bili/video/url', {
         method: 'POST', timeout: 20,
         headers: { 'Content-Type': 'application/json' },
@@ -970,10 +1125,11 @@ export default {
       });
       p.then(function (res) {
         var body = self.resText(res);
+        self.log('[Bili][getVideoUrl][POST] status=' + res.status + ' body=' + body.substring(0, 600));
         if (res.ok) {
           try {
             var data = JSON.parse(body);
-            if (data.code === 1 && data.data && data.data.play_url) {
+            if (data.code === 1 && data.data && self.hasPlayableUrls(data.data)) {
               var parsed = self.parseBiliUrls(data.data);
               var vurl = parsed.vurl;
               var aurl = parsed.aurl;
@@ -981,6 +1137,34 @@ export default {
               self.videoUrl = '[' + self.qualityLabel(actualQ) + '] ' + vurl;
               self.saveWatchHistory(self.currentVideo, vurl);
               self.navToVideo(self.currentVideo.bvid, vurl, aurl);
+            } else if (self.selectedQuality > 0 && self.shouldRetryWithoutQuality(data, body, res.status)) {
+              self.videoUrl = '画质参数不兼容，自动降级重试...';
+              var fallbackBody00 = { bvid: self.currentVideo.bvid };
+              if (self.isLoggedIn && self.credentials) {
+                fallbackBody00.sessdata   = self.credentials.sessdata;
+                fallbackBody00.bili_jct   = self.credentials.bili_jct;
+                fallbackBody00.dedeuserid = self.credentials.dedeuserid;
+              }
+              self.Fetch.fetch(self.baseUrl + '/bili/video/url', {
+                method: 'POST', timeout: 20,
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(fallbackBody00)
+              }).then(function(r0) {
+                var b0 = self.resText(r0);
+                self.log('[Bili][getVideoUrl][POST retry] status=' + r0.status + ' body=' + b0.substring(0, 600));
+                if (r0.ok) {
+                  try {
+                    var d0 = JSON.parse(b0);
+                    if (d0.code === 1 && d0.data && self.hasPlayableUrls(d0.data)) {
+                      var parsed0 = self.parseBiliUrls(d0.data);
+                      var actualQ0 = d0.data.quality || 0;
+                      self.videoUrl = '[降级-' + self.qualityLabel(actualQ0) + '] ' + parsed0.vurl;
+                      self.saveWatchHistory(self.currentVideo, parsed0.vurl);
+                      self.navToVideo(self.currentVideo.bvid, parsed0.vurl, parsed0.aurl);
+                    } else { self.videoUrl = d0.error || '无播放地址'; }
+                  } catch(e0) { self.videoUrl = '解析失败: ' + e0.message; }
+                } else { self.videoUrl = 'HTTP ' + r0.status + ' (降级失败)'; }
+              }).catch(function(e0) { self.videoUrl = e0.message || String(e0); });
             } else {
               self.videoUrl = data.error || '无播放地址';
             }
@@ -1002,6 +1186,7 @@ export default {
             body: JSON.stringify(fallbackBody)
           }).then(function(r2) {
             var b2 = self.resText(r2);
+            self.log('[Bili][getVideoUrl][POST fallback] status=' + r2.status + ' body=' + b2.substring(0, 600));
             if (r2.ok) {
               try {
                 var d2 = JSON.parse(b2);
