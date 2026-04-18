@@ -6,3 +6,5 @@
 /ui/*.amr
 /tools/build_s6.sh
 /docs/
+.claude/
+.codex
