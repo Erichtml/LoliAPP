@@ -173,33 +173,7 @@ export const musicMixin = {
       this.syncStateToDbase(); 
       if (this.$videoPlayer) try { this.$videoPlayer.stopAudio(); } catch (e) {}
 
-      var creds = null;
-      if (this.$Dbase) try { creds = this.$Dbase.read('qqmusic_credentials'); } catch(e) {}
-      var qualities = creds ? ["F000|flac", "M800|mp3", "M500|mp3", "C400|m4a"] : ["M800|mp3", "M500|mp3", "C400|m4a"];
-      var body = { song_mid: song.song_mid, media_mid: song.media_mid || '', qualities: qualities };
-      if (creds) Object.assign(body, creds);
-
-      var self = this;
-      this.$Fetch.fetch(this.baseUrl + '/music/song/url/multi', {
-        method: 'POST', timeout: 12, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
-      }).then(function(res) {
-        // ★ 检查序列号：如果已经切歌了，丢弃这个过期的回调
-        if (self._playSeq !== mySeq) return;
-        if (!res.ok) return self.playSongFallback(song, 0, mySeq); 
-        var data = JSON.parse(self.resText(res));
-        if (data.code !== 1 || !data.data || !data.data.urls) return self.playSongFallback(song, 0, mySeq); 
-        var found = data.data.urls.find(function(u) { return u.has_url && u.play_url; });
-        if (found) {
-          var qMap = { 'F000|flac': 'flac', 'M800|mp3': '320', 'M500|mp3': '128', 'C400|m4a': 'm4a' };
-          self.nowPlaying.quality = qMap[found.quality] || '128';
-          self.nowPlaying.play_url = found.play_url;
-          self.skipCount = 0;
-          self.startAudioPlayback(found.play_url);
-        } else { self.playSongFallback(song, 0, mySeq); }
-      }).catch(function() { 
-        if (self._playSeq !== mySeq) return;
-        self.playSongFallback(song, 0, mySeq); 
-      });
+      this.playSongFallback(song, 0, mySeq);
     },
 
     playSongFallback(song, levelIdx, mySeq) {

@@ -104,7 +104,7 @@ export function fetchPlayUrl(Fetch, baseUrl, song, credentials) {
   }
   var body = {
     song_mid: song.song_mid,
-    quality: 'SQ'
+    quality: credentials && credentials.music_key ? 'flac' : '320'
   };
   if (credentials && credentials.music_key) {
     body.music_key  = credentials.music_key;

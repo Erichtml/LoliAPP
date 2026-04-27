@@ -2,7 +2,7 @@
   <div class="app">
     
     <!-- ================= 侧边栏 ================= -->
-    <div class="sidebar">
+    <div v-if="!pickerMode" class="sidebar">
       <div :class="['tab-item', currentTab === 'home' ? 'tab-active' : '']" @click="switchTab('home')">
         <text :class="['tab-text', currentTab === 'home' ? 'text-active' : '']">首页</text>
         <div class="tab-indicator" v-if="currentTab === 'home'"></div>
@@ -69,7 +69,7 @@
       </div>
 
       <!-- === TAB 2: 本地文件 === -->
-      <div v-show="currentTab === 'files'" class="panel-files">
+      <div v-show="currentTab === 'files'" :class="['panel-files', pickerMode ? 'panel-files-picker' : '']">
         
         <!-- 左侧列表区 -->
         <div class="file-list-area">
@@ -79,10 +79,16 @@
               <text class="path-txt">{{ currentPath }}</text>
             </div>
             <div class="nav-mini-btns">
+              <div v-if="pickerMode" class="mini-btn confirm-btn" @click="confirmCurrentDir"><text class="mini-btn-txt confirm-txt">选择此目录</text></div>
+              <div v-if="pickerMode" class="mini-btn cancel-btn" @click="closePicker"><text class="mini-btn-txt cancel-txt">取消</text></div>
               <div class="mini-btn" @click="navRoot"><text class="mini-btn-txt">根目录</text></div>
               <div class="mini-btn" @click="navUp"><text class="mini-btn-txt">上一级</text></div>
               <div class="mini-btn term-btn" @click="openTermHere"><text class="mini-btn-txt term-txt">▶TERM</text></div>
             </div>
+          </div>
+
+          <div v-if="pickerMode" class="picker-tip">
+            <text class="picker-tip-txt">{{ pickerTitle }}: 点击文件夹进入，确认当前路径即可</text>
           </div>
 
           <scroller class="file-scroller">
@@ -214,6 +220,10 @@ export default {
       currentTab: 'home',
       currentPath: '/userdisk/data',
       selectedFile: null,
+      pickerMode: false,
+      pickerEvent: 'folder_picker',
+      pickerTitle: '选择目录',
+      pickerInitialPath: '',
       
       filesBridge: null, Fetch: null, modal: null, Dbase: null,
 
@@ -234,9 +244,33 @@ export default {
   },
   mounted() {
     try { this.modal = weex.requireModule('modal'); } catch(e) {}
+    this.initPageMode();
     setTimeout(() => { this.initBridge(); }, 500);
   },
   methods: {
+    getPageOptions() {
+      try {
+        if (this.$page && this.$page.options) return this.$page.options;
+        if (this.$page && this.$page.loadOptions) return this.$page.loadOptions;
+      } catch (e) {}
+      return {};
+    },
+
+    initPageMode() {
+      const opt = this.getPageOptions() || {};
+      const mode = String(opt.mode || opt.pickerMode || '').toLowerCase();
+      if (mode === 'pick_dir' || mode === 'folder_picker') {
+        this.pickerMode = true;
+        this.currentTab = 'files';
+        if (opt.event) this.pickerEvent = String(opt.event);
+        if (opt.title) this.pickerTitle = String(opt.title);
+        if (opt.initialPath) {
+          this.pickerInitialPath = String(opt.initialPath);
+          this.currentPath = this.pickerInitialPath;
+        }
+      }
+    },
+
     toast(msg) {
       if (this.modal && this.modal.toast) { this.modal.toast({ message: msg, duration: 2 }); } 
       else { console.log('[TOAST] ' + msg); }
@@ -274,8 +308,11 @@ export default {
           this.apiBase = loadApiBase(this.Dbase);
 
           if (this.filesBridge) {
-            // 修复核心：初始化时加载上次保存的路径！
-            this.loadLastPath();
+            if (this.pickerMode) {
+              if (this.pickerInitialPath) this.currentPath = this.pickerInitialPath;
+            } else {
+              this.loadLastPath();
+            }
             
             this.refreshHome();
             this.refreshFiles();
@@ -377,7 +414,7 @@ export default {
       } catch(e) {}
     },
     saveLastPath() {
-      if (!this.Dbase) return;
+      if (!this.Dbase || this.pickerMode) return;
       try { this.Dbase.write('files_last_path', this.currentPath); } catch(e) {}
     },
 
@@ -466,12 +503,22 @@ export default {
     },
 
     switchTab(tab) {
+      if (this.pickerMode) {
+        this.currentTab = 'files';
+        return;
+      }
       this.currentTab = tab;
       if (tab === 'home') this.refreshHome();
       if (tab === 'cloud' && this.cloudList.length === 0) this.refreshCloud();
     },
     
-    onFileClick(file) { this.selectedFile = file; },
+    onFileClick(file) {
+      if (this.pickerMode && file && (file.type === 'folder' || file.is_dir)) {
+        this.enterDir(file.name);
+        return;
+      }
+      this.selectedFile = file;
+    },
     enterDir(name) {
       this.currentPath = (this.currentPath === '/' ? '' : this.currentPath) + '/' + name;
       this.refreshFiles();
@@ -485,6 +532,22 @@ export default {
     playCloudVideo(item) {
       const videoUrl = `${this.apiBase}/api/download?path=${encodeURIComponent(item.path)}`;
       $falcon.navTo('tools_video', { path: videoUrl });
+    },
+    confirmCurrentDir() {
+      try {
+        if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.trigger === 'function') {
+          $falcon.trigger(this.pickerEvent, {
+            path: this.currentPath,
+            type: 'folder'
+          });
+        }
+      } catch (e) {}
+      this.closePicker();
+    },
+    closePicker() {
+      try {
+        if (this.$page && typeof this.$page.finish === 'function') this.$page.finish();
+      } catch (e) {}
     },
 
     parseNum(str) { return (str || "0").split(' ')[0] || "0"; },
@@ -580,6 +643,7 @@ export default {
 
 /* --- TAB 2: 本地文件 --- */
 .panel-files { flex-direction: row; height: 100%; }
+.panel-files-picker { width: 100%; }
 .file-list-area { 
   flex: 1; 
   border-right-width: 1px; 
@@ -611,6 +675,20 @@ export default {
 .highlight-txt { color: #1ECE9B; }
 .term-btn { background-color: rgba(56,189,248,0.12); }
 .term-txt { color: #38bdf8; }
+.confirm-btn { background-color: rgba(30,206,155,0.16); }
+.confirm-txt { color: #1ECE9B; }
+.cancel-btn { background-color: rgba(255,69,58,0.12); }
+.cancel-txt { color: #FF453A; }
+.picker-tip {
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background-color: rgba(10,132,255,0.08);
+}
+.picker-tip-txt {
+  color: #9CCBFF;
+  font-size: 11px;
+}
 
 /* 列表项 */
 .file-item { 

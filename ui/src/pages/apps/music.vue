@@ -42,8 +42,38 @@
           </scroller>
           <div v-else class="top-title-area">
             <text class="content-title">{{ contentTitle }}</text>
-            <div v-if="tab === 'playlist_detail' && playlistSongs.length > 0" class="head-action" @click="playAllPlaylist">
-              <text class="head-action-txt">全部播放</text>
+            <div class="head-actions">
+              <template v-if="tab === 'mine_downloads'">
+                <div class="head-action head-action-muted" @click="openDownloadSettings">
+                  <text class="head-action-txt">设置</text>
+                </div>
+                <div v-if="failedDownloadCount > 0" class="head-action head-action-alt" @click="retryFailedDownloadTasks">
+                  <text class="head-action-txt">重试失败</text>
+                </div>
+                <div v-if="completedDownloadCount > 0" class="head-action head-action-muted" @click="clearCompletedDownloadTasks">
+                  <text class="head-action-txt">清已完成</text>
+                </div>
+              </template>
+              <div v-if="tab === 'playlist_detail' && playlistSongs.length > 0 && !batchSelectMode" class="head-action" @click="playAllPlaylist">
+                <text class="head-action-txt">全部播放</text>
+              </div>
+              <div v-if="tab !== 'mine_downloads' && canBatchOperate" class="head-action head-action-muted" @click="openDownloadSettings">
+                <text class="head-action-txt">设置</text>
+              </div>
+              <div v-if="canBatchOperate && !batchSelectMode" class="head-action head-action-alt" @click="enterBatchSelectMode">
+                <text class="head-action-txt">批量</text>
+              </div>
+              <template v-else-if="canBatchOperate && batchSelectMode">
+                <div class="head-action head-action-muted" @click="toggleSelectAllSongs">
+                  <text class="head-action-txt">{{ allDisplaySongsSelected ? '清空' : '全选' }}</text>
+                </div>
+                <div class="head-action" @click="startBatchDownload">
+                  <text class="head-action-txt">{{ batchDownloadRunning ? '下载中' : ('下载' + (selectedSongCount ? '(' + selectedSongCount + ')' : '')) }}</text>
+                </div>
+                <div class="head-action head-action-muted" @click="exitBatchSelectMode">
+                  <text class="head-action-txt">取消</text>
+                </div>
+              </template>
             </div>
           </div>
         </div>
@@ -86,19 +116,79 @@
           </div>
         </div>
 
+        <div v-else-if="tab === 'mine_downloads'" class="downloads-wrap">
+          <div class="download-summary-card">
+            <text class="download-summary-title">{{ downloadSummaryText }}</text>
+            <text class="download-summary-sub">进行中 {{ activeDownloadCount }} · 失败 {{ failedDownloadCount }} · 完成 {{ completedDownloadCount }}</text>
+            <div v-if="downloadTaskCount > 0" class="progress-block progress-block-summary">
+              <div class="progress-track">
+                <div class="progress-fill progress-fill-summary" :style="{ width: overallDownloadProgress + '%' }"></div>
+              </div>
+              <text class="progress-label">{{ overallDownloadProgressText }}</text>
+            </div>
+            <text class="download-summary-sub">自动退出多选：{{ batchAutoExit ? '开启' : '关闭' }}</text>
+          </div>
+
+          <div v-if="downloadTaskList.length === 0" class="empty empty-downloads">
+            <text class="empty-txt">还没有下载任务</text>
+            <text class="empty-sub">单首下载和批量下载都会出现在这里</text>
+          </div>
+
+          <template v-else>
+            <div v-for="task in downloadTaskList" :key="task.id" class="download-task-card">
+              <image class="download-task-cover" :src="task.cover" mode="aspectFill"></image>
+              <div class="download-task-main">
+                <text class="download-task-title">{{ task.title || '未命名歌曲' }}</text>
+                <text class="download-task-sub">{{ task.singer_text || '未知歌手' }}{{ task.quality ? ' · ' + task.quality.toUpperCase() : '' }}</text>
+                <text class="download-task-status" :style="{ color: getDownloadTaskStatusColor(task) }">{{ formatDownloadTaskStatus(task) }}</text>
+                <div class="progress-block">
+                  <div class="progress-track">
+                    <div class="progress-fill" :class="getDownloadTaskProgressClass(task)" :style="{ width: getDownloadTaskProgress(task) + '%' }"></div>
+                  </div>
+                  <text class="progress-label">{{ getDownloadTaskProgressLabel(task) }}</text>
+                </div>
+                <text v-if="task.dest" class="download-task-path">{{ task.dest }}</text>
+                <text v-else-if="task.error" class="download-task-path download-task-path-error">{{ task.error }}</text>
+                <text v-else-if="task.progress_text" class="download-task-path">{{ task.progress_text }}</text>
+              </div>
+              <div class="download-task-actions">
+                <div v-if="task.status === 'failed'" class="download-mini-btn download-mini-btn-primary" @click="retryDownloadTask(task.id)">
+                  <text class="download-mini-btn-txt">重试</text>
+                </div>
+                <div v-if="task.status !== 'downloading'" class="download-mini-btn" @click="removeDownloadTask(task.id)">
+                  <text class="download-mini-btn-txt">删除</text>
+                </div>
+              </div>
+            </div>
+          </template>
+        </div>
+
         <div v-else-if="displaySongs.length > 0">
+          <div v-if="batchSelectMode || batchDownloadRunning" class="batch-bar">
+            <text class="batch-bar-title">{{ batchBarText }}</text>
+            <text class="batch-bar-sub">音质 {{ batchDownloadQualityLabel }} · 同时下载 {{ batchDownloadConcurrency }} 首</text>
+          </div>
           <div v-for="(row, ri) in songRows" :key="'sr' + ri" class="content-row">
             <div
               v-for="(s, ci) in row"
               :key="'sc' + ci"
               class="content-cell"
             >
-              <div class="song-card" :class="{ 'song-card-active': nowPlaying.song_mid === s.song_mid }" @click="onSongClick(s)">
-                <image class="song-cover" :src="s.cover" mode="aspectFill"></image>
-                <div class="song-meta">
-                  <text class="song-name">{{ s.title }}</text>
-                  <text class="song-sub">{{ s.singer_text || '未知歌手' }}</text>
-                  <text class="song-sub song-album">{{ s.album_name || '' }}</text>
+              <div class="song-card-wrap">
+                <div
+                  class="song-card"
+                  :class="{ 'song-card-active': nowPlaying.song_mid === s.song_mid, 'song-card-selected': isSongSelected(s.song_mid) }"
+                  @click="onSongCardClick(s)"
+                >
+                  <image class="song-cover" :src="s.cover" mode="aspectFill"></image>
+                  <div class="song-meta">
+                    <text class="song-name">{{ s.title }}</text>
+                    <text class="song-sub">{{ s.singer_text || '未知歌手' }}</text>
+                    <text class="song-sub song-album">{{ s.album_name || '' }}</text>
+                  </div>
+                </div>
+                <div v-if="batchSelectMode" class="song-select-badge" :class="{ 'song-select-badge-active': isSongSelected(s.song_mid) }">
+                  <text class="song-select-badge-txt">{{ isSongSelected(s.song_mid) ? '已选' : '选择' }}</text>
                 </div>
               </div>
             </div>
@@ -125,52 +215,66 @@
 
     <div v-if="showSongModal" class="ov ov-soft" @click="closeSongModal">
       <div class="pn pn-song" @click.stop="eatEvent">
-        <div class="pm-head">
-          <image v-if="currentSong.cover" class="pm-cover" :src="currentSong.cover" mode="aspectFill"></image>
-          <div class="pm-info">
-            <text class="p-title">{{ currentSong.title }}</text>
-            <text class="p-meta">{{ currentSong.singer_text }}{{ currentSong.album_name ? ' · ' + currentSong.album_name : '' }}</text>
-            <text class="p-meta">{{ currentSong.song_mid }} · {{ formatDur(currentSong.duration) }}</text>
+        <div class="song-modal-grid">
+          <div class="song-modal-left">
+            <div class="pm-head pm-head-song">
+              <image v-if="currentSong.cover" class="pm-cover pm-cover-song" :src="currentSong.cover" mode="aspectFill"></image>
+              <div class="pm-info pm-info-song">
+                <text class="p-title">{{ currentSong.title }}</text>
+                <text class="p-meta">{{ currentSong.singer_text }}{{ currentSong.album_name ? ' · ' + currentSong.album_name : '' }}</text>
+                <text class="p-meta">{{ currentSong.song_mid }} · {{ formatDur(currentSong.duration) }}</text>
+              </div>
+            </div>
           </div>
-        </div>
 
-        <div class="q-row">
-          <div
-            v-for="(q, _ki) in qualities"
-            :key="q.key"
-            class="q-btn"
-            :style="selectedQuality === q.key ? { backgroundColor: '#ffffff' } : {}"
-            @click="selectQuality(q.key)"
-          >
-            <text class="q-txt" :style="selectedQuality === q.key ? { color: '#000000' } : {}">{{ q.label }}</text>
-          </div>
-        </div>
+          <div class="song-modal-right">
+            <div class="q-row q-row-song">
+              <div
+                v-for="(q, _ki) in qualities"
+                :key="q.key"
+                class="q-btn"
+                :style="selectedQuality === q.key ? { backgroundColor: '#ffffff' } : {}"
+                @click="selectQuality(q.key)"
+              >
+                <text class="q-txt" :style="selectedQuality === q.key ? { color: '#000000' } : {}">{{ q.label }}</text>
+              </div>
+            </div>
 
-        <div class="p-btns">
-          <div class="pb pb-w" @click="playSong">
-            <text class="pb-t pb-dark">播放</text>
-          </div>
-          <div class="pb pb-g" @click="downloadSong">
-            <text class="pb-t">下载</text>
-          </div>
-          <div class="pb pb-g" @click="showLyric">
-            <text class="pb-t">歌词</text>
-          </div>
-          <div class="pb pb-g" @click="closeSongModal">
-            <text class="pb-t">关闭</text>
-          </div>
-        </div>
+            <div class="p-btns p-btns-song">
+              <div class="pb pb-w" @click="playSong">
+                <text class="pb-t pb-dark">播放</text>
+              </div>
+              <div class="pb pb-g" @click="downloadSong">
+                <text class="pb-t">下载</text>
+              </div>
+              <div class="pb pb-g" @click="showLyric">
+                <text class="pb-t">歌词</text>
+              </div>
+              <div class="pb pb-g" @click="closeSongModal">
+                <text class="pb-t">关闭</text>
+              </div>
+            </div>
 
-        <div v-if="songUrl || lyricText" class="p-url">
-          <text v-if="songUrl && !lyricText" class="p-url-t">{{ songUrl }}</text>
-          <text v-if="lyricText" class="p-lyric-t">{{ lyricText }}</text>
+            <div class="dl-dir-row">
+              <text class="dl-dir-label">下载目录</text>
+              <text class="dl-dir-path">{{ downloadDir }}</text>
+              <div class="dl-dir-btn" @click="openDownloadDirPicker">
+                <text class="dl-dir-btn-txt">选择目录</text>
+              </div>
+            </div>
+
+            <div v-if="songUrl || lyricText" class="p-url p-url-song">
+              <text v-if="songUrl && !lyricText" class="p-url-t">{{ songUrl }}</text>
+              <text v-if="lyricText" class="p-lyric-t">{{ lyricText }}</text>
+            </div>
+          </div>
         </div>
       </div>
     </div>
 
     <!-- ===== 正在播放弹窗 ===== -->
     <div v-if="showNowModal" class="ov" @click="eatEvent">
-      <div class="pn">
+      <div class="pn pn-now">
         <div class="pm-head">
           <image v-if="nowPlaying.cover" class="pm-cover pm-cover-lg" :src="nowPlaying.cover" mode="aspectFill"></image>
           <div class="pm-info">
@@ -255,6 +359,73 @@
       </div>
     </div>
 
+    <div v-if="showDownloadSettingsModal" class="ov" @click="eatEvent">
+      <div class="pn pn-sm pn-settings">
+        <text class="p-title">下载设置</text>
+        <scroller class="settings-scroll" show-scrollbar="false">
+          <div class="dl-dir-row">
+            <text class="dl-dir-label">下载目录</text>
+            <text class="dl-dir-path">{{ downloadDir }}</text>
+            <div class="dl-dir-btn" @click="openDownloadDirPicker">
+              <text class="dl-dir-btn-txt">选择目录</text>
+            </div>
+          </div>
+
+          <div class="setting-card">
+            <text class="dl-dir-label">批量同时下载</text>
+            <div class="stepper-row">
+              <div class="stepper-btn" @click="changeBatchDownloadConcurrency(-1)">
+                <text class="stepper-btn-txt">-</text>
+              </div>
+              <div class="stepper-value">
+                <text class="stepper-value-txt">{{ batchDownloadConcurrency }}</text>
+              </div>
+              <div class="stepper-btn" @click="changeBatchDownloadConcurrency(1)">
+                <text class="stepper-btn-txt">+</text>
+              </div>
+            </div>
+            <text class="setting-tip">建议 1-3 首，同时过高可能导致下载失败或接口限速。</text>
+          </div>
+
+          <div class="setting-card">
+            <text class="dl-dir-label">批量下载音质</text>
+            <div class="q-row q-row-song q-row-setting">
+              <div
+                v-for="q in qualities"
+                :key="'bq-' + q.key"
+                class="q-btn"
+                :style="batchDownloadQuality === q.key ? { backgroundColor: '#ffffff' } : {}"
+                @click="setBatchDownloadQuality(q.key)"
+              >
+                <text class="q-txt" :style="batchDownloadQuality === q.key ? { color: '#000000' } : {}">{{ q.label }}</text>
+              </div>
+            </div>
+            <text class="setting-tip">批量下载会优先按这个音质排队；单首播放和单首下载仍使用歌曲详情里的音质。</text>
+          </div>
+
+          <div class="setting-card">
+            <text class="dl-dir-label">下载完成后自动退出多选</text>
+            <div class="toggle-row">
+              <div class="toggle-pill" :class="{ 'toggle-pill-active': batchAutoExit }" @click="toggleBatchAutoExit">
+                <text class="toggle-pill-txt">{{ batchAutoExit ? '已开启' : '已关闭' }}</text>
+              </div>
+            </div>
+            <text class="setting-tip">开启后，批量下载完成会自动退出多选模式；关闭后会保留当前多选状态。</text>
+          </div>
+
+          <div v-if="batchStatusText" class="dbg settings-dbg">
+            <text class="dbg-t">{{ batchStatusText }}</text>
+          </div>
+        </scroller>
+
+        <div class="p-btns">
+          <div class="pb pb-w" @click="closeDownloadSettings">
+            <text class="pb-t pb-dark">关闭</text>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <div v-if="toastMsg" class="toast-wrap">
       <text class="toast-txt">{{ toastMsg }}</text>
     </div>
@@ -286,7 +457,7 @@ export default {
         { key: '128', label: '标准' },
         { key: '320', label: 'HQ' },
         { key: 'flac', label: '无损' },
-        { key: 'ogg', label: 'OGG' }
+        { key: 'm4a', label: 'M4A' }
       ],
 
       prevTab: 'hot',
@@ -327,6 +498,23 @@ export default {
 
       currentPage: 1,
       favPage: 1,
+      downloadDir: '/userdisk/Music/loli',
+      showDownloadSettingsModal: false,
+      batchSelectMode: false,
+      selectedSongMap: {},
+      batchDownloadQuality: '320',
+      batchDownloadConcurrency: 2,
+      batchDownloadRunning: false,
+      batchDownloadStats: {
+        total: 0,
+        completed: 0,
+        success: 0,
+        failed: 0
+      },
+      batchAutoExit: true,
+      currentBatchRunId: '',
+      downloadTasks: [],
+      batchStatusText: '',
       toastMsg: '',
       toastTimer: null
     };
@@ -352,6 +540,121 @@ export default {
 
     displaySongs: function () {
       return this.tab === 'playlist_detail' ? this.playlistSongs : this.songs;
+    },
+
+    canBatchOperate: function () {
+      return this.displaySongs && this.displaySongs.length > 0;
+    },
+
+    downloadTaskList: function () {
+      var list = Array.isArray(this.downloadTasks) ? this.downloadTasks.slice() : [];
+      var rank = { downloading: 0, pending: 1, failed: 2, success: 3 };
+      list.sort(function (a, b) {
+        var ar = typeof rank[a.status] === 'number' ? rank[a.status] : 9;
+        var br = typeof rank[b.status] === 'number' ? rank[b.status] : 9;
+        if (ar !== br) return ar - br;
+        return (b.updated_at || 0) - (a.updated_at || 0);
+      });
+      return list;
+    },
+
+    downloadTaskCount: function () {
+      return this.downloadTasks ? this.downloadTasks.length : 0;
+    },
+
+    activeDownloadCount: function () {
+      var list = this.downloadTasks || [];
+      var count = 0;
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].status === 'downloading' || list[i].status === 'pending') count++;
+      }
+      return count;
+    },
+
+    failedDownloadCount: function () {
+      var list = this.downloadTasks || [];
+      var count = 0;
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].status === 'failed') count++;
+      }
+      return count;
+    },
+
+    completedDownloadCount: function () {
+      var list = this.downloadTasks || [];
+      var count = 0;
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].status === 'success') count++;
+      }
+      return count;
+    },
+
+    overallDownloadProgress: function () {
+      var list = this.downloadTasks || [];
+      if (!list.length) return 0;
+      var units = 0;
+      for (var i = 0; i < list.length; i++) {
+        var task = list[i] || {};
+        if (task.status === 'success' || task.status === 'failed') {
+          units += 100;
+          continue;
+        }
+        var pct = typeof task.progress_pct === 'number' ? task.progress_pct : 0;
+        if (pct < 0) pct = 0;
+        if (pct > 100) pct = 100;
+        units += pct;
+      }
+      return Math.max(0, Math.min(100, Math.floor(units / list.length)));
+    },
+
+    overallDownloadProgressText: function () {
+      if (!this.downloadTaskCount) return '0%';
+      return this.overallDownloadProgress + '%';
+    },
+
+    batchDownloadQualityLabel: function () {
+      for (var i = 0; i < this.qualities.length; i++) {
+        if (this.qualities[i].key === this.batchDownloadQuality) return this.qualities[i].label;
+      }
+      return this.batchDownloadQuality ? this.batchDownloadQuality.toUpperCase() : 'HQ';
+    },
+
+    downloadSummaryText: function () {
+      if (this.batchDownloadRunning && this.batchStatusText) return this.batchStatusText;
+      if (this.activeDownloadCount > 0) return '下载队列进行中';
+      if (this.failedDownloadCount > 0) return '有失败任务，支持一键重试';
+      if (this.completedDownloadCount > 0) return '下载已完成';
+      return '下载队列为空';
+    },
+
+    selectedSongCount: function () {
+      var list = this.displaySongs || [];
+      var count = 0;
+      for (var i = 0; i < list.length; i++) {
+        if (this.selectedSongMap && this.selectedSongMap[list[i].song_mid]) count++;
+      }
+      return count;
+    },
+
+    allDisplaySongsSelected: function () {
+      var list = this.displaySongs || [];
+      if (!list.length) return false;
+      for (var i = 0; i < list.length; i++) {
+        if (!this.selectedSongMap || !this.selectedSongMap[list[i].song_mid]) return false;
+      }
+      return true;
+    },
+
+    batchBarText: function () {
+      if (this.batchDownloadRunning) {
+        return this.batchStatusText || '批量下载进行中...';
+      }
+      if (this.batchSelectMode) {
+        return this.selectedSongCount > 0
+          ? ('已选择 ' + this.selectedSongCount + ' 首歌曲')
+          : '点击歌曲卡片选择要下载的歌曲';
+      }
+      return '';
     },
 
     songRows: function () {
@@ -383,6 +686,7 @@ export default {
       if (this.tab === 'mine') return '我的音乐';
       if (this.tab === 'mine_history') return '播放历史';
       if (this.tab === 'mine_playlists') return '我的歌单';
+      if (this.tab === 'mine_downloads') return '下载队列';
       if (this.tab === 'playlist_detail') return this.playlistDetail.title || '歌单详情';
       if (this.tab === 'daily') return '每日推荐';
       if (this.tab === 'rank') return this.currentRankName;
@@ -402,6 +706,7 @@ export default {
       if (this.tab === 'mine') return '四个入口卡片';
       if (this.tab === 'mine_playlists') return this.isLoggedIn ? '点击歌单查看歌曲' : '登录后同步';
       if (this.tab === 'mine_history') return '最近播放的歌曲';
+      if (this.tab === 'mine_downloads') return '查看下载进度与失败重试';
       return '';
     },
 
@@ -424,8 +729,8 @@ export default {
         {
           key: 'downloads',
           title: '我的下载',
-          main: '暂未实现',
-          sub: '后续接入本地下载管理',
+          main: this.activeDownloadCount > 0 ? ('下载中 ' + this.activeDownloadCount + ' 首') : (this.downloadTaskCount > 0 ? ('已记录 ' + this.downloadTaskCount + ' 条') : '队列为空'),
+          sub: this.failedDownloadCount > 0 ? ('失败 ' + this.failedDownloadCount + ' 首，点击查看') : '查看下载队列与下载设置',
           color: '#ff9f0a'
         },
         {
@@ -539,6 +844,14 @@ export default {
       this.playlistSongs = [];
       this.getUserPlaylists();
     },
+    goDownloads: function () {
+      this.prevTab = 'mine';
+      this.tab = 'mine_downloads';
+      this.songs = [];
+      this.playlists = [];
+      this.playlistSongs = [];
+      this.loadDownloadTasks();
+    },
     onMineCardClick: function (key) {
       if (key === 'history') {
         this.goHistory();
@@ -549,7 +862,7 @@ export default {
         return;
       }
       if (key === 'downloads') {
-        this.showToast('我的下载暂未实现');
+        this.goDownloads();
         return;
       }
       if (key === 'account') {
@@ -561,7 +874,7 @@ export default {
         this.closePlaylistDetail();
         return;
       }
-      if (this.tab === 'mine_history' || this.tab === 'mine_playlists') {
+      if (this.tab === 'mine_history' || this.tab === 'mine_playlists' || this.tab === 'mine_downloads') {
         this.goMine();
         return;
       }
@@ -581,6 +894,12 @@ export default {
     },
     openPlayerEntry: function () {
       this.showToast(this.nowPlaying.title ? '播放器界面暂未实现' : '播放器暂未实现');
+    },
+    openDownloadSettings: function () {
+      this.showDownloadSettingsModal = true;
+    },
+    closeDownloadSettings: function () {
+      this.showDownloadSettingsModal = false;
     },
     showToast: function (msg) {
       var self = this;
@@ -611,6 +930,9 @@ export default {
             this.shell = M.Shell;
             this.shellReady = true;
           }
+          this.loadDownloadDir();
+          this.loadBatchDownloadConfig();
+          this.loadDownloadTasks();
           this.applyApiBaseConfig();
         }
         this.log('[Music][initBridge] Fetch=' + !!this.Fetch + ' Dbase=' + !!this.Dbase + ' Shell=' + this.shellReady + ' baseUrl=' + this.baseUrl);
@@ -639,6 +961,98 @@ export default {
       if (this.Dbase) {
         try { this.Dbase.write('qqmusic_credentials', c); } catch (e) {}
       }
+    },
+    loadDownloadDir: function () {
+      if (!this.Dbase) return;
+      try {
+        var saved = this.Dbase.read('qqmusic_download_dir');
+        if (saved && typeof saved === 'string') this.downloadDir = saved;
+      } catch (e) {}
+    },
+    loadBatchDownloadConfig: function () {
+      if (!this.Dbase) return;
+      try {
+        var saved = this.Dbase.read('qqmusic_batch_download_concurrency');
+        this.batchDownloadConcurrency = this.normalizeBatchDownloadConcurrency(saved);
+        var quality = this.Dbase.read('qqmusic_batch_download_quality');
+        this.batchDownloadQuality = this.normalizeBatchDownloadQuality(quality);
+        var autoExit = this.Dbase.read('qqmusic_batch_download_auto_exit');
+        this.batchAutoExit = autoExit === false ? false : true;
+      } catch (e) {}
+    },
+    loadDownloadTasks: function () {
+      if (!this.Dbase) return;
+      try {
+        var saved = this.Dbase.read('qqmusic_download_tasks');
+        if (!Array.isArray(saved)) {
+          this.downloadTasks = [];
+          return;
+        }
+        this.downloadTasks = saved.map(function (item) {
+          var task = Object.assign({}, item || {});
+          if (typeof task.progress_pct !== 'number') task.progress_pct = 0;
+          if (typeof task.progress_downloaded !== 'number') task.progress_downloaded = 0;
+          if (typeof task.progress_total !== 'number') task.progress_total = 0;
+          if (task.status === 'downloading') {
+            task.status = 'failed';
+            task.error = task.error || '上次下载中断，请重试';
+            task.progress_text = '下载中断';
+          }
+          return task;
+        });
+        this.saveDownloadTasks();
+      } catch (e) {
+        this.downloadTasks = [];
+      }
+    },
+    saveDownloadTasks: function () {
+      if (!this.Dbase) return;
+      try { this.Dbase.write('qqmusic_download_tasks', this.downloadTasks || []); } catch (e) {}
+    },
+    saveDownloadDir: function (dir) {
+      if (!dir || typeof dir !== 'string') return;
+      this.downloadDir = dir;
+      if (this.Dbase) {
+        try { this.Dbase.write('qqmusic_download_dir', dir); } catch (e) {}
+      }
+    },
+    normalizeBatchDownloadConcurrency: function (value) {
+      var n = parseInt(value, 10);
+      if (!n || isNaN(n)) n = 2;
+      if (n < 1) n = 1;
+      if (n > 5) n = 5;
+      return n;
+    },
+    normalizeBatchDownloadQuality: function (value) {
+      var q = typeof value === 'string' ? value : '';
+      var allowed = ['128', '320', 'flac', 'm4a'];
+      if (allowed.indexOf(q) === -1) return '320';
+      return q;
+    },
+    saveBatchDownloadConcurrency: function (value) {
+      var normalized = this.normalizeBatchDownloadConcurrency(value);
+      this.batchDownloadConcurrency = normalized;
+      if (this.Dbase) {
+        try { this.Dbase.write('qqmusic_batch_download_concurrency', normalized); } catch (e) {}
+      }
+      this.pumpDownloadQueue();
+    },
+    setBatchDownloadQuality: function (value) {
+      var normalized = this.normalizeBatchDownloadQuality(value);
+      this.batchDownloadQuality = normalized;
+      if (this.Dbase) {
+        try { this.Dbase.write('qqmusic_batch_download_quality', normalized); } catch (e) {}
+      }
+    },
+    toggleBatchAutoExit: function () {
+      this.batchAutoExit = !this.batchAutoExit;
+      if (this.Dbase) {
+        try { this.Dbase.write('qqmusic_batch_download_auto_exit', this.batchAutoExit); } catch (e) {}
+      }
+    },
+    changeBatchDownloadConcurrency: function (delta) {
+      var next = this.normalizeBatchDownloadConcurrency((this.batchDownloadConcurrency || 2) + delta);
+      this.saveBatchDownloadConcurrency(next);
     },
     clearCredentials: function () {
       this.credentials = null;
@@ -1056,8 +1470,148 @@ export default {
       this.lyricText = '';
       this.showSongModal = true;
     },
+    onSongCardClick: function (s) {
+      if (this.batchSelectMode) {
+        this.toggleSongSelection(s);
+        return;
+      }
+      this.onSongClick(s);
+    },
     closeSongModal: function () { this.showSongModal = false; this.lyricText = ''; },
     selectQuality: function (q) { this.selectedQuality = q; },
+    enterBatchSelectMode: function () {
+      if (!this.displaySongs || this.displaySongs.length === 0) {
+        this.showToast('当前列表暂无可选择歌曲');
+        return;
+      }
+      this.batchSelectMode = true;
+      this.selectedSongMap = {};
+      if (!this.batchDownloadRunning) this.batchStatusText = '';
+    },
+    exitBatchSelectMode: function () {
+      if (this.batchDownloadRunning) {
+        this.showToast('批量下载进行中');
+        return;
+      }
+      this.batchSelectMode = false;
+      this.selectedSongMap = {};
+      this.batchStatusText = '';
+    },
+    isSongSelected: function (songMid) {
+      return !!(songMid && this.selectedSongMap && this.selectedSongMap[songMid]);
+    },
+    toggleSongSelection: function (song) {
+      if (!song || !song.song_mid) return;
+      if (this.batchDownloadRunning) {
+        this.showToast('批量下载进行中');
+        return;
+      }
+      var nextMap = Object.assign({}, this.selectedSongMap || {});
+      if (nextMap[song.song_mid]) delete nextMap[song.song_mid];
+      else nextMap[song.song_mid] = true;
+      this.selectedSongMap = nextMap;
+    },
+    toggleSelectAllSongs: function () {
+      if (this.batchDownloadRunning) {
+        this.showToast('批量下载进行中');
+        return;
+      }
+      var list = this.displaySongs || [];
+      if (!list.length) return;
+      if (this.allDisplaySongsSelected) {
+        this.selectedSongMap = {};
+        return;
+      }
+      var nextMap = {};
+      for (var i = 0; i < list.length; i++) {
+        if (list[i] && list[i].song_mid) nextMap[list[i].song_mid] = true;
+      }
+      this.selectedSongMap = nextMap;
+    },
+    getSelectedSongs: function () {
+      var list = this.displaySongs || [];
+      var result = [];
+      for (var i = 0; i < list.length; i++) {
+        if (list[i] && list[i].song_mid && this.selectedSongMap && this.selectedSongMap[list[i].song_mid]) {
+          result.push(list[i]);
+        }
+      }
+      return result;
+    },
+    getQualityFallbacks: function (preferred) {
+      var order = ['flac', '320', '128', 'm4a'];
+      var first = preferred || '128';
+      var result = [];
+      if (order.indexOf(first) === -1) first = '128';
+      result.push(first);
+      for (var i = 0; i < order.length; i++) {
+        if (order[i] !== first) result.push(order[i]);
+      }
+      return result;
+    },
+    fetchSongUrlWithFallbacks: function (song, preferredQuality) {
+      var self = this;
+      var qualities = self.getQualityFallbacks(preferredQuality);
+      var creds = (self.credentials && self.credentials.music_key) ? self.credentials : null;
+      var tryAt = function (idx) {
+        if (idx >= qualities.length) {
+          return Promise.resolve({ ok: false, quality: '', error: '无可用播放地址' });
+        }
+        var quality = qualities[idx];
+        var body = {
+          song_mid: song.song_mid,
+          media_mid: song.media_mid || song.song_mid,
+          quality: quality
+        };
+        if (creds) {
+          body.music_key = creds.music_key;
+          body.music_id = creds.music_id;
+          body.qq_number = creds.qq_number;
+          body.openid = creds.openid;
+        }
+        return self.Fetch.fetch(self.baseUrl + '/music/song/url', {
+          method: 'POST', timeout: 15,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        }).then(function (res) {
+          if (!res.ok) return tryAt(idx + 1);
+          var data = null;
+          try { data = JSON.parse(self.resText(res)); } catch (e) { return tryAt(idx + 1); }
+          if (data && data.code === 1 && data.data && data.data.has_url && data.data.play_url) {
+            return {
+              ok: true,
+              quality: quality,
+              play_url: data.data.play_url
+            };
+          }
+          return tryAt(idx + 1);
+        }).catch(function () {
+          return tryAt(idx + 1);
+        });
+      };
+      return tryAt(0);
+    },
+    openDownloadDirPicker: function () {
+      var self = this;
+      var eventName = 'music_folder_picker';
+      var handler = function (e) {
+        $falcon.off(eventName, handler);
+        var path = '';
+        if (e && e.data && e.data.path) path = e.data.path;
+        else if (e && e.path) path = e.path;
+        if (path) {
+          self.saveDownloadDir(String(path));
+          self.showToast('下载目录已切换');
+        }
+      };
+      $falcon.on(eventName, handler);
+      $falcon.navTo('tools_files', {
+        mode: 'pick_dir',
+        event: eventName,
+        title: '选择音乐下载目录',
+        initialPath: self.downloadDir
+      });
+    },
 
     // 触发实际播放（本地文件路径或远程 URL 均可）
     _doPlay: function (playUrl, isLocal) {
@@ -1070,7 +1624,7 @@ export default {
         singer_text: self.currentSong.singer_text,
         cover: self.currentSong.cover,
         duration: self.currentSong.duration,
-        quality: 'SQ',
+        quality: self.selectedQuality || '128',
         play_url: playUrl
       };
 
@@ -1103,37 +1657,18 @@ export default {
     playSong: function () {
       if (!this.Fetch || !this.currentSong.song_mid) return;
       var self = this;
-      self.songUrl = '获取 SQ 地址...';
+      self.songUrl = '获取播放地址...';
 
-      // 始终以 SQ 音质获取播放地址
-      var body = {
-        song_mid: self.currentSong.song_mid,
-        quality: 'SQ'
-      };
-      if (self.credentials && self.credentials.music_key) {
-        body.music_key = self.credentials.music_key;
-        body.music_id  = self.credentials.music_id;
-        body.qq_number = self.credentials.qq_number;
-        body.openid    = self.credentials.openid;
-      }
-
-      self.Fetch.fetch(self.baseUrl + '/music/song/url', {
-        method: 'POST', timeout: 15,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
-      }).then(function (res) {
-        if (!res.ok) { self.songUrl = 'HTTP ' + res.status; return; }
-        var data;
-        try { data = JSON.parse(self.resText(res)); } catch (e) { self.songUrl = '响应解析失败'; return; }
-
-        if (!data || data.code !== 1 || !data.data || !data.data.play_url) {
-          self.songUrl = (data && data.data && !data.data.has_url)
-            ? '需要VIP或该音质不可用'
-            : (data && data.error ? data.error : '无播放地址');
+      self.fetchSongUrlWithFallbacks(self.currentSong, self.selectedQuality).then(function (result) {
+        if (!result || !result.ok || !result.play_url) {
+          self.songUrl = (self.selectedQuality === 'flac' || self.selectedQuality === '320')
+            ? '当前音质不可用，且无可降级播放地址'
+            : '无播放地址';
           return;
         }
 
-        var remoteUrl = data.data.play_url;
+        var remoteUrl = result.play_url;
+        self.selectedQuality = result.quality;
 
         // 若无 downloadToFile，直接用远程 URL 播放
         if (!self.Fetch || typeof self.Fetch.downloadToFile !== 'function') {
@@ -1263,130 +1798,452 @@ export default {
         if (idx > 0) { var ext = u.substring(idx + 1).toLowerCase(); if (ext.length >= 2 && ext.length <= 5) return ext; }
       } catch (e) {} return 'mp3';
     },
-    downloadSong: function () {
-      if (!this.currentSong || !this.currentSong.song_mid) return;
-      // 优先使用 Fetch.downloadToFile，退化到 Shell
-      if (this.Fetch && typeof this.Fetch.downloadToFile === 'function') {
-        this.downloadSongNative();
+    formatDownloadTaskStatus: function (task) {
+      if (!task) return '';
+      if (task.status === 'downloading') return task.progress_text || '下载中...';
+      if (task.status === 'pending') return task.progress_text || '等待下载';
+      if (task.status === 'success') return '下载成功';
+      if (task.status === 'failed') return task.progress_text || '下载失败';
+      return task.status || '';
+    },
+    getDownloadTaskProgress: function (task) {
+      if (!task) return 0;
+      if (task.status === 'success') return 100;
+      var pct = typeof task.progress_pct === 'number' ? task.progress_pct : 0;
+      if (pct < 0) pct = 0;
+      if (pct > 100) pct = 100;
+      return pct;
+    },
+    getDownloadTaskProgressLabel: function (task) {
+      if (!task) return '0%';
+      if (task.status === 'pending') return '等待中';
+      if (task.status === 'success') return '100%';
+      if (task.status === 'failed') {
+        if (typeof task.progress_pct === 'number' && task.progress_pct > 0) {
+          return task.progress_pct + '%';
+        }
+        return '失败';
+      }
+      if (typeof task.progress_pct === 'number' && task.progress_pct > 0) {
+        return task.progress_pct + '%';
+      }
+      return '--';
+    },
+    getDownloadTaskProgressClass: function (task) {
+      if (!task) return '';
+      if (task.status === 'success') return 'progress-fill-success';
+      if (task.status === 'failed') return 'progress-fill-failed';
+      if (task.status === 'downloading') return 'progress-fill-active';
+      return 'progress-fill-pending';
+    },
+    getDownloadTaskStatusColor: function (task) {
+      if (!task) return '#7c8598';
+      if (task.status === 'success') return '#30d158';
+      if (task.status === 'failed') return '#ff453a';
+      if (task.status === 'downloading') return '#0a84ff';
+      return '#7c8598';
+    },
+    makeDownloadTaskId: function () {
+      return 'dl_' + Date.now() + '_' + Math.floor(Math.random() * 100000);
+    },
+    createDownloadTask: function (song, options) {
+      var opt = options || {};
+      return {
+        id: this.makeDownloadTaskId(),
+        song_mid: song.song_mid,
+        media_mid: song.media_mid || song.song_mid,
+        title: song.title || '',
+        singer_text: song.singer_text || '',
+        album_name: song.album_name || '',
+        cover: song.cover || '',
+        duration: song.duration || 0,
+        quality: opt.quality || this.selectedQuality,
+        source: opt.source || 'single',
+        status: 'pending',
+        progress_text: '等待下载',
+        progress_pct: 0,
+        progress_downloaded: 0,
+        progress_total: 0,
+        error: '',
+        dest: '',
+        created_at: Date.now(),
+        updated_at: Date.now(),
+        retry_count: 0,
+        priority: typeof opt.priority === 'number' ? opt.priority : 0,
+        batch_run_id: opt.batchRunId || ''
+      };
+    },
+    updateDownloadTask: function (taskId, patch, options) {
+      var opt = options || {};
+      var changed = false;
+      this.downloadTasks = (this.downloadTasks || []).map(function (task) {
+        if (task.id !== taskId) return task;
+        changed = true;
+        return Object.assign({}, task, patch || {}, { updated_at: Date.now() });
+      });
+      if (changed && opt.persist !== false) this.saveDownloadTasks();
+      if (changed && opt.pump) this.pumpDownloadQueue();
+    },
+    removeDownloadTask: function (taskId) {
+      var list = this.downloadTasks || [];
+      var next = [];
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].id !== taskId) next.push(list[i]);
+      }
+      this.downloadTasks = next;
+      this.saveDownloadTasks();
+      this.refreshBatchRunState();
+    },
+    clearCompletedDownloadTasks: function () {
+      var list = this.downloadTasks || [];
+      this.downloadTasks = list.filter(function (task) { return task.status !== 'success'; });
+      this.saveDownloadTasks();
+    },
+    retryDownloadTask: function (taskId) {
+      var list = this.downloadTasks || [];
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].id === taskId && list[i].status === 'failed') {
+          var retryCount = (list[i].retry_count || 0) + 1;
+          this.updateDownloadTask(taskId, {
+            status: 'pending',
+            progress_text: '等待重试',
+            progress_pct: 0,
+            progress_downloaded: 0,
+            progress_total: 0,
+            error: '',
+            dest: '',
+            retry_count: retryCount
+          });
+          break;
+        }
+      }
+      this.pumpDownloadQueue();
+    },
+    retryFailedDownloadTasks: function () {
+      var changed = false;
+      var list = this.downloadTasks || [];
+      this.downloadTasks = list.map(function (task) {
+        if (task.status !== 'failed') return task;
+        changed = true;
+        return Object.assign({}, task, {
+          status: 'pending',
+          progress_text: '等待重试',
+          progress_pct: 0,
+          progress_downloaded: 0,
+          progress_total: 0,
+          error: '',
+          dest: '',
+          retry_count: (task.retry_count || 0) + 1,
+          updated_at: Date.now()
+        });
+      });
+      if (changed) {
+        this.saveDownloadTasks();
+        this.pumpDownloadQueue();
+      }
+    },
+    queueSongsForDownload: function (songs, options) {
+      var list = Array.isArray(songs) ? songs : [];
+      var opt = options || {};
+      var created = [];
+      for (var i = 0; i < list.length; i++) {
+        if (!list[i] || !list[i].song_mid) continue;
+        created.push(this.createDownloadTask(list[i], opt));
+      }
+      if (!created.length) return [];
+      this.downloadTasks = (this.downloadTasks || []).concat(created);
+      this.saveDownloadTasks();
+      this.pumpDownloadQueue();
+      return created;
+    },
+    getNextPendingDownloadTask: function () {
+      var pending = (this.downloadTasks || []).filter(function (task) { return task.status === 'pending'; });
+      pending.sort(function (a, b) {
+        var ap = typeof a.priority === 'number' ? a.priority : 0;
+        var bp = typeof b.priority === 'number' ? b.priority : 0;
+        if (ap !== bp) return bp - ap;
+        return (a.created_at || 0) - (b.created_at || 0);
+      });
+      return pending.length ? pending[0] : null;
+    },
+    pumpDownloadQueue: function () {
+      var self = this;
+      var limit = self.normalizeBatchDownloadConcurrency(self.batchDownloadConcurrency);
+      var active = (self.downloadTasks || []).filter(function (task) { return task.status === 'downloading'; }).length;
+      while (active < limit) {
+        var next = self.getNextPendingDownloadTask();
+        if (!next) break;
+        active += 1;
+        self.runDownloadTask(next.id);
+      }
+      self.refreshBatchRunState();
+    },
+    runDownloadTask: function (taskId) {
+      var self = this;
+      var task = null;
+      var list = self.downloadTasks || [];
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].id === taskId) {
+          task = list[i];
+          break;
+        }
+      }
+      if (!task || task.status !== 'pending') return;
+      self.updateDownloadTask(taskId, {
+        status: 'downloading',
+        progress_text: '获取地址中...',
+        progress_pct: 0,
+        progress_downloaded: 0,
+        progress_total: 0,
+        error: ''
+      });
+      self.downloadSongAsset(task, task.quality, function (progress) {
+        var patch = {};
+        if (typeof progress === 'string') {
+          patch.progress_text = progress;
+        } else if (progress && typeof progress === 'object') {
+          if (progress.text) patch.progress_text = progress.text;
+          if (typeof progress.pct === 'number') patch.progress_pct = progress.pct;
+          if (typeof progress.downloaded === 'number') patch.progress_downloaded = progress.downloaded;
+          if (typeof progress.total === 'number') patch.progress_total = progress.total;
+        }
+        self.updateDownloadTask(taskId, patch, { persist: false });
+        if (self.showSongModal && self.currentSong && self.currentSong.song_mid === task.song_mid) {
+          self.songUrl = patch.progress_text || self.songUrl;
+        }
+      }).then(function (result) {
+        if (result && result.ok) {
+          self.updateDownloadTask(taskId, {
+            status: 'success',
+            progress_text: '下载成功',
+            progress_pct: 100,
+            error: '',
+            dest: result.dest || ''
+          });
+          if (self.showSongModal && self.currentSong && self.currentSong.song_mid === task.song_mid) {
+            self.songUrl = '下载成功: ' + (result.dest || '');
+          }
+        } else {
+          self.updateDownloadTask(taskId, {
+            status: 'failed',
+            progress_text: '下载失败',
+            error: result && result.error ? result.error : '下载失败'
+          });
+          if (self.showSongModal && self.currentSong && self.currentSong.song_mid === task.song_mid) {
+            self.songUrl = result && result.error ? result.error : '下载失败';
+          }
+        }
+        self.pumpDownloadQueue();
+      }).catch(function (err) {
+        self.updateDownloadTask(taskId, {
+          status: 'failed',
+          progress_text: '下载失败',
+          error: err && err.message ? err.message : String(err)
+        });
+        if (self.showSongModal && self.currentSong && self.currentSong.song_mid === task.song_mid) {
+          self.songUrl = err && err.message ? err.message : String(err);
+        }
+        self.pumpDownloadQueue();
+      });
+    },
+    refreshBatchRunState: function () {
+      if (!this.currentBatchRunId) return;
+      var runId = this.currentBatchRunId;
+      var runTasks = (this.downloadTasks || []).filter(function (task) { return task.batch_run_id === runId; });
+      if (!runTasks.length) {
+        this.currentBatchRunId = '';
+        this.batchDownloadRunning = false;
         return;
       }
-      if (!this.shellReady) { this.songUrl = '下载不可用（无 Shell/downloadToFile）'; return; }
-      var self = this;
-      var ensureUrl = function () {
-        if (self.songUrl && /^https?:\/\//.test(self.songUrl)) return Promise.resolve(self.songUrl);
-        var body = { song_mid: self.currentSong.song_mid, quality: self.selectedQuality };
-        if (self.credentials) Object.assign(body, self.credentials);
-        return new Promise(function (resolve) {
-          self.Fetch.fetch(self.baseUrl + '/music/song/url', {
-            method: 'POST', timeout: 15,
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body)
-          }).then(function (res) {
-            if (res.ok) { var data = JSON.parse(self.resText(res)); resolve(data.data && data.data.play_url ? data.data.play_url : ''); }
-            else resolve('');
-          }).catch(function () { resolve(''); });
-        });
+      var remaining = 0;
+      var success = 0;
+      var failed = 0;
+      for (var i = 0; i < runTasks.length; i++) {
+        if (runTasks[i].status === 'pending' || runTasks[i].status === 'downloading') remaining++;
+        if (runTasks[i].status === 'success') success++;
+        if (runTasks[i].status === 'failed') failed++;
+      }
+      var completed = runTasks.length - remaining;
+      this.batchDownloadStats = {
+        total: runTasks.length,
+        completed: completed,
+        success: success,
+        failed: failed
       };
-      self.songUrl = '获取地址并准备下载...';
-      ensureUrl().then(function (url) {
-        if (!url) { self.songUrl = '无播放地址，无法下载'; return; }
-        self.songUrl = '正在下载...';
-        var dir = '/userdisk/Music/loli';
-        var fileNameBase = self.getSafeName(self.currentSong.title, self.currentSong.singer_text);
-        var dest = dir + '/' + fileNameBase + '.' + self.getExtFromUrl(url);
-        self.asyncRunShell('mkdir -p "' + dir + '"').then(function () {
-          var dCmd = 'sh -c \'curl -L -k -s --retry 3 --connect-timeout 10 -o "' + dest + '" "' + url + '" || wget -q -t 3 -T 15 -O "' + dest + '" "' + url + '"; if [ -s "' + dest + '" ]; then echo "DL_SUCCESS"; else rm -f "' + dest + '"; echo "DL_FAILED"; fi\'';
-          self.asyncRunShell(dCmd).then(function (r) {
-            var out = r.output || '';
-            if (out.indexOf('DL_SUCCESS') > -1) {
-              self.songUrl = '下载成功: ' + dest;
-              self.downloadLyric(dir, fileNameBase);
-            } else {
-              self.songUrl = '下载失败，文件不完整或网络超时';
+      this.batchStatusText = '批量下载 ' + completed + '/' + runTasks.length + ' · 成功 ' + success + ' · 失败 ' + failed;
+      if (remaining > 0) {
+        this.batchDownloadRunning = true;
+        return;
+      }
+      this.batchDownloadRunning = false;
+      this.currentBatchRunId = '';
+      if (this.batchAutoExit) {
+        this.batchSelectMode = false;
+        this.selectedSongMap = {};
+      }
+      this.showToast('批量下载完成：成功 ' + success + ' 首，失败 ' + failed + ' 首');
+    },
+    buildSongUrlBody: function (song, quality) {
+      var body = {
+        song_mid: song.song_mid,
+        media_mid: song.media_mid || song.song_mid,
+        quality: quality || this.selectedQuality
+      };
+      if (this.credentials) Object.assign(body, this.credentials);
+      return body;
+    },
+    fetchDownloadUrl: function (song, quality) {
+      var self = this;
+      if (!self.Fetch || !song || !song.song_mid) {
+        return Promise.resolve({ ok: false, error: '网络模块不可用' });
+      }
+      return self.Fetch.fetch(self.baseUrl + '/music/song/url', {
+        method: 'POST', timeout: 15,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(self.buildSongUrlBody(song, quality))
+      }).then(function (res) {
+        if (!res.ok) return { ok: false, error: 'HTTP ' + res.status };
+        var data;
+        try { data = JSON.parse(self.resText(res)); } catch (e) { return { ok: false, error: '响应解析失败' }; }
+        if (!data || data.code !== 1 || !data.data || !data.data.play_url) {
+          return { ok: false, error: data && data.error ? data.error : '无播放地址，无法下载' };
+        }
+        return { ok: true, url: data.data.play_url };
+      }).catch(function (err) {
+        return { ok: false, error: err.message || String(err) };
+      });
+    },
+    ensureDownloadDir: function (dir) {
+      if (this.shellReady) {
+        return this.asyncRunShell('mkdir -p "' + dir + '"').then(function () { return true; });
+      }
+      return Promise.resolve(true);
+    },
+    downloadByShell: function (url, dest) {
+      var self = this;
+      if (!self.shellReady) return Promise.resolve({ ok: false, error: '下载不可用（无 Shell/downloadToFile）' });
+      var dCmd = 'sh -c \'curl -L -k -s --retry 3 --connect-timeout 10 -o "' + dest + '" "' + url + '" || wget -q -t 3 -T 15 -O "' + dest + '" "' + url + '"; if [ -s "' + dest + '" ]; then echo "DL_SUCCESS"; else rm -f "' + dest + '"; echo "DL_FAILED"; fi\'';
+      return self.asyncRunShell(dCmd).then(function (r) {
+        var out = r.output || '';
+        if (out.indexOf('DL_SUCCESS') > -1) return { ok: true };
+        return { ok: false, error: '下载失败，文件不完整或网络超时' };
+      });
+    },
+    downloadByNative: function (url, dest, onProgress) {
+      var self = this;
+      if (!self.Fetch || typeof self.Fetch.downloadToFile !== 'function') {
+        return Promise.resolve({ ok: false, error: 'downloadToFile 不可用' });
+      }
+      return new Promise(function (resolve) {
+        var handle = null;
+        var timer = null;
+        var finished = false;
+        var finish = function (result) {
+          if (finished) return;
+          finished = true;
+          if (timer) clearInterval(timer);
+          try { if (handle) handle.destroy(); } catch (e) {}
+          resolve(result);
+        };
+
+        try {
+          handle = self.Fetch.downloadToFile(url, dest, { timeout: 300 });
+        } catch (e) {
+          finish({ ok: false, error: e.message || String(e) });
+          return;
+        }
+
+        timer = setInterval(function () {
+          try {
+            var events = handle.poll();
+            for (var i = 0; i < events.length; i++) {
+              var evt = events[i];
+              if (evt.type === 'progress') {
+                if (onProgress) {
+                  if (evt.total > 0) {
+                    var pct = Math.floor(evt.downloaded / evt.total * 100);
+                    onProgress({
+                      text: '下载中(' + pct + '%)...',
+                      pct: pct,
+                      downloaded: evt.downloaded,
+                      total: evt.total
+                    });
+                  } else {
+                    var kb = Math.floor(evt.downloaded / 1024);
+                    onProgress({
+                      text: '下载中(' + kb + 'KB)...',
+                      pct: 0,
+                      downloaded: evt.downloaded,
+                      total: 0
+                    });
+                  }
+                }
+              } else if (evt.type === 'done') {
+                finish({ ok: true });
+                return;
+              } else if (evt.type === 'error') {
+                finish({ ok: false, error: evt.error || '未知错误' });
+                return;
+              }
             }
+            if (handle.isFinished()) finish({ ok: true });
+          } catch (e) {
+            finish({ ok: false, error: e.message || String(e) });
+          }
+        }, 500);
+      });
+    },
+    downloadSongAsset: function (song, quality, onProgress) {
+      var self = this;
+      if (!song || !song.song_mid) return Promise.resolve({ ok: false, error: '歌曲信息不完整' });
+      if (!self.Fetch) return Promise.resolve({ ok: false, error: '网络模块不可用' });
+
+      var dir = self.downloadDir || '/userdisk/Music/loli';
+      var fileNameBase = self.getSafeName(song.title, song.singer_text);
+
+      return self.fetchDownloadUrl(song, quality).then(function (info) {
+        if (!info.ok || !info.url) return info;
+        var ext = self.getExtFromUrl(info.url);
+        var dest = dir + '/' + fileNameBase + '.' + ext;
+        return self.ensureDownloadDir(dir).then(function () {
+          var downloader = (self.Fetch && typeof self.Fetch.downloadToFile === 'function')
+            ? self.downloadByNative(info.url, dest, onProgress)
+            : self.downloadByShell(info.url, dest);
+          return downloader.then(function (result) {
+            if (!result.ok) return result;
+            self.downloadLyricForSong(song, dir, fileNameBase);
+            return {
+              ok: true,
+              dest: dest,
+              play_url: info.url
+            };
           });
         });
+      });
+    },
+    downloadSong: function () {
+      if (!this.currentSong || !this.currentSong.song_mid) return;
+      this.songUrl = '已加入下载队列...';
+      this.queueSongsForDownload([this.currentSong], {
+        quality: this.selectedQuality,
+        source: 'single',
+        priority: 100
       });
     },
 
     // 使用 Fetch.downloadToFile 原生 API 下载，通过 poll() 拉取进度，不阻塞 JS 线程
     downloadSongNative: function () {
-      var self = this;
-      var body = { song_mid: self.currentSong.song_mid, quality: self.selectedQuality };
-      if (self.credentials) Object.assign(body, self.credentials);
-      self.songUrl = '获取地址中...';
-
-      self.Fetch.fetch(self.baseUrl + '/music/song/url', {
-        method: 'POST', timeout: 15,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
-      }).then(function (res) {
-        if (!res.ok) { self.songUrl = 'HTTP ' + res.status; return; }
-        var data;
-        try { data = JSON.parse(self.resText(res)); } catch (e) { self.songUrl = '响应解析失败'; return; }
-        if (!data || data.code !== 1 || !data.data || !data.data.play_url) {
-          self.songUrl = data && data.error ? data.error : '无播放地址，无法下载';
-          return;
-        }
-        var url = data.data.play_url;
-        var dir = '/userdisk/Music/loli';
-        var fileNameBase = self.getSafeName(self.currentSong.title, self.currentSong.singer_text);
-        var dest = dir + '/' + fileNameBase + '.' + self.getExtFromUrl(url);
-
-        // 先确保目录存在（如果 Shell 可用则先 mkdir，否则直接开始下载）
-        var startDownload = function () {
-          self.songUrl = '下载中(0%)...';
-          var handle = self.Fetch.downloadToFile(url, dest, { timeout: 300 });
-          var timer = setInterval(function () {
-            try {
-              var events = handle.poll();
-              for (var i = 0; i < events.length; i++) {
-                var evt = events[i];
-                if (evt.type === 'progress') {
-                  if (evt.total > 0) {
-                    var pct = Math.floor(evt.downloaded / evt.total * 100);
-                    self.songUrl = '下载中(' + pct + '%)...';
-                  } else {
-                    var kb = Math.floor(evt.downloaded / 1024);
-                    self.songUrl = '下载中(' + kb + 'KB)...';
-                  }
-                } else if (evt.type === 'done') {
-                  clearInterval(timer);
-                  handle.destroy();
-                  self.songUrl = '下载成功: ' + dest;
-                  self.downloadLyric(dir, fileNameBase);
-                } else if (evt.type === 'error') {
-                  clearInterval(timer);
-                  handle.destroy();
-                  self.songUrl = '下载失败: ' + (evt.error || '未知错误');
-                }
-              }
-              if (handle.isFinished()) {
-                clearInterval(timer);
-                handle.destroy();
-              }
-            } catch (e) {
-              clearInterval(timer);
-              self.songUrl = '下载异常: ' + (e.message || String(e));
-            }
-          }, 500);
-        };
-
-        if (self.shellReady) {
-          self.asyncRunShell('mkdir -p "' + dir + '"').then(startDownload);
-        } else {
-          startDownload();
-        }
-      }).catch(function (err) {
-        self.songUrl = '获取地址失败: ' + (err.message || String(err));
-      });
+      this.downloadSong();
     },
 
     downloadLyric: function (dir, fileNameBase) {
-      if (!this.currentSong || !this.currentSong.song_mid) return;
+      this.downloadLyricForSong(this.currentSong, dir, fileNameBase);
+    },
+    downloadLyricForSong: function (song, dir, fileNameBase) {
+      if (!song || !song.song_mid || !this.Fetch || !this.shellReady) return;
       var self = this;
       var lrcPath = dir + '/' + fileNameBase + '.lrc';
-      self.Fetch.fetch(self.baseUrl + '/music/lyric/' + self.currentSong.song_mid, { method: 'GET', timeout: 10 }).then(function(res) {
+      self.Fetch.fetch(self.baseUrl + '/music/lyric/' + song.song_mid, { method: 'GET', timeout: 10 }).then(function(res) {
          if (res.ok) {
            var data = null;
            try { data = JSON.parse(self.resText(res)); } catch(e){}
@@ -1409,6 +2266,36 @@ export default {
            }
          }
       });
+    },
+    startBatchDownload: function () {
+      if (this.batchDownloadRunning) {
+        this.showToast('批量下载进行中');
+        return;
+      }
+      var selectedSongs = this.getSelectedSongs();
+      if (!selectedSongs.length) {
+        this.showToast('先选择要下载的歌曲');
+        return;
+      }
+      var runId = 'batch_' + Date.now();
+      this.currentBatchRunId = runId;
+      this.batchDownloadRunning = true;
+      this.batchDownloadStats = {
+        total: selectedSongs.length,
+        completed: 0,
+        success: 0,
+        failed: 0
+      };
+      this.batchStatusText = '批量下载 0/' + selectedSongs.length + ' · 成功 0 · 失败 0';
+      this.queueSongsForDownload(selectedSongs, {
+        quality: this.batchDownloadQuality,
+        source: 'batch',
+        priority: 10,
+        batchRunId: runId
+      });
+      if (!this.batchAutoExit) {
+        this.showToast('已加入下载队列，完成后保留多选');
+      }
     },
 
     // ===== 歌单操作 =====
@@ -1753,6 +2640,12 @@ export default {
   justify-content: space-between;
 }
 
+.head-actions {
+  flex-direction: row;
+  align-items: center;
+  margin-left: 8px;
+}
+
 .content-title {
   color: #eef2fb;
   font-size: 14px;
@@ -1771,6 +2664,14 @@ export default {
   justify-content: center;
   align-items: center;
   margin-left: 8px;
+}
+
+.head-action-alt {
+  background-color: #30d158;
+}
+
+.head-action-muted {
+  background-color: #1b2431;
 }
 
 .head-action-txt {
@@ -1811,6 +2712,192 @@ export default {
 
 .content-scroll {
   flex: 1;
+}
+
+.batch-bar {
+  background-color: rgba(18, 25, 36, 0.92);
+  border-width: 1px;
+  border-color: #243247;
+  border-radius: 12px;
+  padding: 9px 10px;
+  margin-bottom: 10px;
+}
+
+.batch-bar-title {
+  color: #f2f6ff;
+  font-size: 11px;
+  font-weight: 600;
+  margin-bottom: 3px;
+}
+
+.batch-bar-sub {
+  color: #7c8598;
+  font-size: 10px;
+}
+
+.downloads-wrap {
+  padding-bottom: 6px;
+}
+
+.download-summary-card {
+  background-color: #11161f;
+  border-width: 1px;
+  border-color: #1f2734;
+  border-radius: 14px;
+  padding: 10px;
+  margin-bottom: 10px;
+}
+
+.download-summary-title {
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+
+.download-summary-sub {
+  color: #7c8598;
+  font-size: 10px;
+  margin-bottom: 2px;
+}
+
+.progress-block {
+  margin-top: 4px;
+  margin-bottom: 4px;
+}
+
+.progress-block-summary {
+  margin-top: 6px;
+  margin-bottom: 6px;
+}
+
+.progress-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background-color: #1b2431;
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background-color: #50627f;
+}
+
+.progress-fill-summary {
+  background-color: #30d158;
+}
+
+.progress-fill-active {
+  background-color: #0a84ff;
+}
+
+.progress-fill-success {
+  background-color: #30d158;
+}
+
+.progress-fill-failed {
+  background-color: #ff453a;
+}
+
+.progress-fill-pending {
+  background-color: #50627f;
+}
+
+.progress-label {
+  color: #9eabc1;
+  font-size: 9px;
+  margin-top: 4px;
+}
+
+.empty-downloads {
+  height: 120px;
+}
+
+.download-task-card {
+  flex-direction: row;
+  align-items: center;
+  background-color: #11161f;
+  border-width: 1px;
+  border-color: #1f2734;
+  border-radius: 14px;
+  padding: 10px;
+  margin-bottom: 10px;
+}
+
+.download-task-cover {
+  width: 58px;
+  height: 58px;
+  border-radius: 10px;
+  background-color: #262d3a;
+  margin-right: 10px;
+}
+
+.download-task-main {
+  flex: 1;
+  min-width: 0px;
+}
+
+.download-task-title {
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  lines: 1;
+  text-overflow: ellipsis;
+  margin-bottom: 3px;
+}
+
+.download-task-sub {
+  color: #7c8598;
+  font-size: 10px;
+  lines: 1;
+  text-overflow: ellipsis;
+  margin-bottom: 3px;
+}
+
+.download-task-status {
+  font-size: 10px;
+  font-weight: 600;
+  margin-bottom: 3px;
+}
+
+.download-task-path {
+  color: #97a3b8;
+  font-size: 9px;
+  lines: 2;
+  text-overflow: ellipsis;
+}
+
+.download-task-path-error {
+  color: #ff8b84;
+}
+
+.download-task-actions {
+  margin-left: 8px;
+  align-items: flex-end;
+}
+
+.download-mini-btn {
+  min-width: 54px;
+  height: 24px;
+  border-radius: 12px;
+  background-color: #1b2431;
+  justify-content: center;
+  align-items: center;
+  padding-left: 10px;
+  padding-right: 10px;
+  margin-bottom: 6px;
+}
+
+.download-mini-btn-primary {
+  background-color: #0a84ff;
+}
+
+.download-mini-btn-txt {
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 600;
 }
 
 .mine-row {
@@ -1948,8 +3035,17 @@ export default {
   align-items: center;
 }
 
+.song-card-wrap {
+  position: relative;
+}
+
 .song-card-active {
   border-color: #30d158;
+}
+
+.song-card-selected {
+  border-color: #0a84ff;
+  background-color: #162233;
 }
 
 .song-cover {
@@ -1984,6 +3080,33 @@ export default {
 
 .song-album {
   color: #4e5a6e;
+}
+
+.song-select-badge {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  height: 18px;
+  min-width: 32px;
+  padding-left: 7px;
+  padding-right: 7px;
+  border-radius: 9px;
+  justify-content: center;
+  align-items: center;
+  background-color: rgba(9, 14, 22, 0.92);
+  border-width: 1px;
+  border-color: #2a3547;
+}
+
+.song-select-badge-active {
+  background-color: #0a84ff;
+  border-color: #0a84ff;
+}
+
+.song-select-badge-txt {
+  color: #ffffff;
+  font-size: 9px;
+  font-weight: 600;
 }
 
 .empty {
@@ -2022,46 +3145,76 @@ export default {
   position: absolute;
   top: 0;
   left: 0;
+  right: 0;
+  bottom: 0;
   width: 100%;
   height: 100%;
-  background-color: #000000;
+  background-color: rgba(0,0,0,0.85);
   z-index: 999;
   justify-content: center;
   align-items: center;
 }
 
 .ov-soft {
-  background-color: rgba(3, 8, 16, 0.52);
-  padding: 18px;
+  background-color: rgba(0,0,0,0.72);
+  width: 100%;
+  height: 100%;
 }
 
 /* ===== 面板 ===== */
 .pn {
-  width: 82vw;
-  max-width: 520px;
+  width: 280px;
+  max-width: 92%;
+  max-height: 88%;
   box-sizing: border-box;
-  background-color: #121824;
-  border-radius: 18px;
+  background-color: #15151A;
+  border-radius: 12px;
   border-width: 1px;
-  border-color: #243043;
-  padding: 14px;
+  border-color: rgba(255,255,255,0.05);
+  padding: 16px;
+  overflow: hidden;
+}
+.pn-now {
+  width: 300px;
 }
 .pn-song {
-  width: 68vw;
-  max-width: 420px;
-  min-width: 320px;
-  padding: 16px;
-  background-color: rgba(18, 24, 36, 0.96);
-  border-color: #31415c;
-  box-shadow: 0px 18px 44px #000000;
+  width: 500px;
+  max-width: 94%;
+  max-height: 92%;
+  min-height: 248px;
+  padding: 14px;
+  background-color: #15151A;
+  border-radius: 12px;
+  box-shadow: 0px 10px 28px rgba(0,0,0,0.35);
+}
+.song-modal-grid {
+  flex-direction: row;
+  align-items: stretch;
+}
+.song-modal-left {
+  width: 190px;
+  margin-right: 14px;
+}
+.song-modal-right {
+  flex: 1;
+  min-width: 0px;
+  justify-content: flex-start;
 }
 .pn-sm {
-  width: 72vw;
-  max-width: 380px;
+  width: 280px;
+}
+.pn-settings {
+  height: 72%;
+  max-height: 460px;
+  min-height: 260px;
+}
+.settings-scroll {
+  flex: 1;
+  width: 100%;
+  min-height: 0px;
+  margin-bottom: 10px;
 }
 .pn-lg {
-  width: 92vw;
-  max-width: 620px;
   max-height: 240px;
 }
 .p-title {
@@ -2083,6 +3236,11 @@ export default {
   flex-direction: row;
   margin-bottom: 10px;
 }
+.pm-head-song {
+  flex-direction: column;
+  margin-bottom: 0;
+  align-items: stretch;
+}
 .pm-cover {
   width: 64px;
   height: 64px;
@@ -2094,15 +3252,47 @@ export default {
   width: 72px;
   height: 72px;
 }
+.pm-cover-song {
+  width: 150px;
+  height: 150px;
+  margin-right: 0;
+  margin-bottom: 10px;
+  align-self: center;
+  border-radius: 10px;
+}
 .pm-info {
   flex: 1;
   justify-content: center;
+  min-width: 0px;
+}
+.pm-info-song {
+  width: 100%;
+  flex: 0;
+  min-height: 56px;
+  justify-content: flex-start;
+  align-items: center;
+}
+.pm-info-song .p-title {
+  width: 100%;
+  text-align: center;
+}
+.pm-info-song .p-meta {
+  width: 100%;
+  text-align: center;
 }
 
 /* 音质选择 */
 .q-row {
   flex-direction: row;
   margin-bottom: 10px;
+}
+.q-row-song {
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.q-row-setting {
+  margin-top: 4px;
+  margin-bottom: 8px;
 }
 .q-btn {
   flex: 1;
@@ -2112,6 +3302,13 @@ export default {
   justify-content: center;
   align-items: center;
   margin-right: 6px;
+}
+.q-btn:last-child {
+  margin-right: 0;
+}
+.q-row-song .q-btn {
+  min-width: 64px;
+  margin-bottom: 6px;
 }
 .q-txt {
   color: #7c8598;
@@ -2123,6 +3320,9 @@ export default {
 .p-btns {
   flex-direction: row;
 }
+.p-btns-song {
+  flex-wrap: wrap;
+}
 .pb {
   height: 34px;
   justify-content: center;
@@ -2130,6 +3330,13 @@ export default {
   border-radius: 8px;
   flex: 1;
   margin-right: 6px;
+}
+.pb:last-child {
+  margin-right: 0;
+}
+.p-btns-song .pb {
+  min-width: 84px;
+  margin-bottom: 6px;
 }
 .pb-w {
   background-color: #ffffff;
@@ -2145,6 +3352,125 @@ export default {
 .pb-dark {
   color: #000000;
 }
+.dl-dir-row {
+  margin-top: 6px;
+  background-color: #1a2230;
+  border-width: 1px;
+  border-color: rgba(255,255,255,0.05);
+  border-radius: 10px;
+  padding: 9px 10px;
+}
+
+.setting-card {
+  margin-top: 8px;
+  background-color: #1a2230;
+  border-width: 1px;
+  border-color: rgba(255,255,255,0.05);
+  border-radius: 10px;
+  padding: 9px 10px;
+}
+
+.stepper-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  margin-top: 4px;
+  margin-bottom: 8px;
+}
+
+.stepper-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background-color: #111824;
+  justify-content: center;
+  align-items: center;
+}
+
+.stepper-btn-txt {
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.stepper-value {
+  min-width: 48px;
+  height: 32px;
+  border-radius: 8px;
+  margin-left: 8px;
+  margin-right: 8px;
+  background-color: #101722;
+  justify-content: center;
+  align-items: center;
+}
+
+.stepper-value-txt {
+  color: #f2f6ff;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.setting-tip {
+  color: #7c8598;
+  font-size: 10px;
+  line-height: 15px;
+}
+
+.toggle-row {
+  flex-direction: row;
+  align-items: center;
+  margin-top: 4px;
+  margin-bottom: 8px;
+}
+
+.toggle-pill {
+  height: 30px;
+  padding-left: 12px;
+  padding-right: 12px;
+  border-radius: 15px;
+  background-color: #111824;
+  justify-content: center;
+  align-items: center;
+}
+
+.toggle-pill-active {
+  background-color: rgba(48,209,88,0.18);
+}
+
+.toggle-pill-txt {
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+}
+.dl-dir-label {
+  color: #7c8598;
+  font-size: 10px;
+  margin-bottom: 4px;
+}
+.dl-dir-path {
+  color: #f2f6ff;
+  font-size: 11px;
+  font-family: monospace;
+  lines: 1;
+  text-overflow: ellipsis;
+  margin-bottom: 7px;
+}
+.dl-dir-btn {
+  align-self: flex-start;
+  background-color: rgba(48,209,88,0.14);
+  padding: 6px 10px;
+  border-radius: 8px;
+}
+.dl-dir-btn-txt {
+  color: #30d158;
+  font-size: 11px;
+  font-weight: 500;
+}
+.p-url-song {
+  margin-top: 6px;
+  min-height: 64px;
+  max-height: 132px;
+}
 
 /* URL / 歌词 */
 .p-url {
@@ -2159,7 +3485,7 @@ export default {
 .p-url-t {
   color: #0a84ff;
   font-size: 11px;
-  lines: 2;
+  lines: 4;
   text-overflow: ellipsis;
 }
 .p-lyric-t {
@@ -2199,7 +3525,7 @@ export default {
   justify-content: center;
   align-items: center;
   margin-bottom: 10px;
-  height: 110px;
+  min-height: 110px;
   background-color: #1a2230;
   border-radius: 10px;
 }
@@ -2222,6 +3548,9 @@ export default {
   padding: 6px;
   margin-bottom: 8px;
   max-height: 40px;
+}
+.settings-dbg {
+  margin-bottom: 0;
 }
 .dbg-t {
   color: #697286;
