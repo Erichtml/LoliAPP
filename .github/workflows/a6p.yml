@@ -79,20 +79,25 @@ jobs:
           github.event_name == 'workflow_dispatch' ||
           contains(github.event.head_commit.message, '[release]')
         run: |
-          TARGET_REPO="https://x-access-token:${{ secrets.RELEASE_TOKEN }}@github.com/penosext/youdao-pen-loli.git"
+          VERSION=$(grep -oP "nowVersion = '\\K[^']+" ui/src/res/version.js)
+          echo "version=$VERSION"
+          TARGET_REPO="https://github.com/penosext/youdao-pen-loli.git"
           TARGET_DIR="app/cvi-ffmpeg/a6-a7"
           TMP_DIR=$(mktemp -d)
           git clone --depth 1 "$TARGET_REPO" "$TMP_DIR"
           mkdir -p "$TMP_DIR/$TARGET_DIR"
-          cp ui/*.amr "$TMP_DIR/$TARGET_DIR/"
+          for f in ui/*.amr; do
+            cp "$f" "$TMP_DIR/$TARGET_DIR/loli_v${VERSION}.amr"
+          done
           cd "$TMP_DIR"
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
+          git config --local credential.helper '!f() { echo "username=x-access-token"; echo "password=${{ secrets.RELEASE_TOKEN }}"; }; f'
           git add "$TARGET_DIR/"
           if git diff --staged --quiet; then
             echo "No changes to commit"
           else
-            git commit -m "chore: update A6 AMR package [skip ci]"
-            git push "$TARGET_REPO" HEAD:main
+            git commit -m "chore: update A6 AMR to v${VERSION} [skip ci]"
+            git push
           fi
           rm -rf "$TMP_DIR"
