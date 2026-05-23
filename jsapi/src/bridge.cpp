@@ -26,14 +26,14 @@ static std::vector<std::string> exportList = {
 static int module_init(JSContext *ctx, JSModuleDef *m) {
     // 日志系统：所有模块运行时错误写入 /userdata/applog/loli_s6_dev.txt
     loli_log_init();
-    LOG_I("[bridge] module_init 开始，S6 版本");
+    LOG_E("[bridge] module_init 开始，S6 版本");
 
     auto env = JQUTIL_NS::JQModuleEnv::CreateModule(ctx, m, "bridge");
     
     env->setModuleExport("Shell", ShellBridge::CreateClass(env.get()));
     LOG_D("[bridge] Shell 模块注册完成");
     env->setModuleExport("Video", VideoBridge::CreateClass(env.get()));
-    LOG_D("[bridge] Video 模块注册完成");
+    LOG_E("[bridge] Video 模块注册完成");
     env->setModuleExport("Files", FilesBridge::CreateClass(env.get()));
     LOG_D("[bridge] Files 模块注册完成");
     env->setModuleExport("Fetch", FetchBridge::CreateClass(env.get()));
@@ -54,6 +54,6 @@ static int module_init(JSContext *ctx, JSModuleDef *m) {
 DEF_MODULE_LOAD_FUNC_EXPORT(bridge, module_init, exportList);
 
 extern "C" JQUICK_EXPORT void custom_init_jsapis() {
-    LOG_I("[bridge] custom_init_jsapis 注册 bridge 模块加载器");
+    LOG_E("[bridge] custom_init_jsapis 注册 bridge 模块加载器");
     registerCModuleLoader("bridge", &bridge_module_load); 
 }

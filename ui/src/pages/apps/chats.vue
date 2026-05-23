@@ -5,6 +5,9 @@
       <div class="side-header">
         <text class="side-title">Tavern</text>
         <div class="side-btns">
+          <div class="hdr-btn" @click="openSettings">
+            <text class="hdr-btn-t">⚙</text>
+          </div>
           <div class="hdr-btn" @click="createNewChat">
             <text class="hdr-btn-t">+</text>
           </div>
@@ -14,8 +17,29 @@
         </div>
       </div>
 
+      <!-- 设置面板 -->
+      <div v-if="showSettings" class="settings-panel">
+        <text class="settings-title">API 设置</text>
+        <div class="settings-row" @click="editApiBase">
+          <text class="settings-label">Base URL</text>
+          <text class="settings-val">{{ apiBase }}</text>
+        </div>
+        <div class="settings-row" @click="editApiKey">
+          <text class="settings-label">API Key</text>
+          <text class="settings-val">{{ apiKey.substring(0, 12) }}...</text>
+        </div>
+        <div class="settings-actions">
+          <div class="settings-btn" @click="resetAiConfig">
+            <text class="settings-btn-t">恢复默认</text>
+          </div>
+          <div class="settings-btn settings-btn-close" @click="closeSettings">
+            <text class="settings-btn-t">关闭</text>
+          </div>
+        </div>
+      </div>
+
       <!-- 模型选择器 -->
-      <div class="model-section">
+      <div v-if="!showSettings" class="model-section">
         <div class="model-cur" @click="showModelPanel = !showModelPanel">
           <div class="model-dot"></div>
           <text class="model-cur-t">{{ currentModelName }}</text>
@@ -41,7 +65,7 @@
         </div>
       </div>
 
-      <scroller class="side-scroll">
+      <scroller class="side-scroll" v-if="!showSettings">
         <div v-for="(chat, ci) in chatList" :key="'cl-'+chat.id"
              :class="['cl-item', isCurrentChat(chat) ? 'cl-active' : '']"
              @click="switchChat(chat)">
@@ -213,7 +237,7 @@
 </template>
 
 <script>
-import { DEFAULT_API_BASE, loadApiBase } from '../../utils/api-config.js';
+import { DEFAULT_API_BASE, loadApiBase, saveApiBase } from '../../utils/api-config.js';
 
 export default {
   data: function() {
@@ -223,9 +247,10 @@ export default {
       Dbase: null,
       shell: null,
 
-      apiKey: 'sk-4facb1ad18a77a6d0e076834f8fc6473',
+      apiKey: '',
       apiBase: DEFAULT_API_BASE,
       model: 'deepseek',
+      showSettings: false,
 
       messages: [],
       messageStore: {},
@@ -299,7 +324,8 @@ export default {
           }
           if (M.Datas) { this.Dbase = M.Datas; }
           else if (M.Dbase) { this.Dbase = M.Dbase; }
-          this.apiBase = loadApiBase(this.Dbase);
+          this.apiBase = this.loadAiApiBase();
+          this.apiKey = this.loadAiApiKey();
           if (M.Shell) { this.shell = M.Shell; }
         }
       } catch (e) {}
@@ -1011,6 +1037,94 @@ export default {
       if (last < s.length) result.push({ type: 'text', text: s.slice(last) });
       if (result.length === 0) result.push({ type: 'text', text: s });
       return result;
+    },
+
+    // ========== AI 配置管理 ==========
+    loadAiApiBase: function() {
+      if (!this.Dbase) return loadApiBase(null);
+      try {
+        var saved = this.Dbase.read('ai_api_base');
+        if (saved && typeof saved === 'string' && saved.trim()) return saved.trim();
+      } catch (e) {}
+      return loadApiBase(this.Dbase);
+    },
+    loadAiApiKey: function() {
+      if (!this.Dbase) return this.apiKey;
+      try {
+        var saved = this.Dbase.read('ai_api_key');
+        if (saved && typeof saved === 'string' && saved.trim()) return saved.trim();
+      } catch (e) {}
+      return this.apiKey;
+    },
+    saveAiConfig: function() {
+      if (!this.Dbase) return;
+      try {
+        this.Dbase.write('ai_api_base', this.apiBase);
+        this.Dbase.write('ai_api_key', this.apiKey);
+      } catch (e) {}
+    },
+    resetAiConfig: function() {
+      this.apiBase = loadApiBase(this.Dbase);
+      this.apiKey = '';
+      if (this.Dbase) {
+        try {
+          this.Dbase.write('ai_api_base', null);
+          this.Dbase.write('ai_api_key', null);
+        } catch (e) {}
+      }
+      this.fetchModels();
+    },
+    openSettings: function() {
+      this.showSettings = true;
+    },
+    closeSettings: function() {
+      this.showSettings = false;
+    },
+    editApiBase: function() {
+      var self = this;
+      try {
+        $falcon.navTo('tools_keyboard', { data: self.apiBase });
+        var handler = function(e) {
+          try { $falcon.off('tools_keyboard', handler); } catch (ex) {}
+          var val = '';
+          if (typeof e === 'string') { val = e; }
+          else if (e && typeof e === 'object') {
+            if (typeof e.data === 'string') val = e.data;
+            else if (e.data && typeof e.data === 'object' && typeof e.data.data === 'string') val = e.data.data;
+            else if (typeof e.value === 'string') val = e.value;
+            else if (typeof e.text === 'string') val = e.text;
+          }
+          if (typeof val === 'string' && val.trim()) {
+            self.apiBase = val.trim().replace(/\/+$/, '');
+            self.saveAiConfig();
+            self.fetchModels();
+          }
+        };
+        $falcon.on('tools_keyboard', handler);
+      } catch (e) {}
+    },
+    editApiKey: function() {
+      var self = this;
+      try {
+        $falcon.navTo('tools_keyboard', { data: self.apiKey });
+        var handler = function(e) {
+          try { $falcon.off('tools_keyboard', handler); } catch (ex) {}
+          var val = '';
+          if (typeof e === 'string') { val = e; }
+          else if (e && typeof e === 'object') {
+            if (typeof e.data === 'string') val = e.data;
+            else if (e.data && typeof e.data === 'object' && typeof e.data.data === 'string') val = e.data.data;
+            else if (typeof e.value === 'string') val = e.value;
+            else if (typeof e.text === 'string') val = e.text;
+          }
+          if (typeof val === 'string' && val.trim()) {
+            self.apiKey = val.trim();
+            self.saveAiConfig();
+            self.fetchModels();
+          }
+        };
+        $falcon.on('tools_keyboard', handler);
+      } catch (e) {}
     },
 
     // ========== 数据持久化 ==========
@@ -1944,6 +2058,73 @@ export default {
 
 .ops-bbtn-t {
   color: #9499b0;
+  font-size: 11px;
+  font-weight: bold;
+}
+
+/* ===== 设置面板 ===== */
+.settings-panel {
+  padding: 10px 12px;
+  flex-direction: column;
+}
+
+.settings-title {
+  color: #e0e0e0;
+  font-size: 13px;
+  font-weight: bold;
+  margin-bottom: 10px;
+}
+
+.settings-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  background-color: #1a1d27;
+  border-radius: 6px;
+  margin-bottom: 6px;
+  border-width: 1px;
+  border-color: rgba(255,255,255,0.06);
+}
+
+.settings-label {
+  color: #9499b0;
+  font-size: 11px;
+}
+
+.settings-val {
+  color: #e0e0e0;
+  font-size: 11px;
+  max-width: 100px;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+
+.settings-actions {
+  flex-direction: row;
+  margin-top: 8px;
+  justify-content: space-between;
+}
+
+.settings-btn {
+  flex: 1;
+  height: 28px;
+  background-color: #1a1d27;
+  border-radius: 6px;
+  justify-content: center;
+  align-items: center;
+  margin: 0 3px;
+  border-width: 1px;
+  border-color: rgba(255,255,255,0.06);
+}
+
+.settings-btn-close {
+  background-color: #7c4dff;
+  border-color: #7c4dff;
+}
+
+.settings-btn-t {
+  color: #e0e0e0;
   font-size: 11px;
   font-weight: bold;
 }

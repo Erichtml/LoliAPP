@@ -1,5 +1,33 @@
-export const DEFAULT_API_BASE = 'https://api.loliyc.com';
+export const ROUTE_BEIJING = 'beijing';
+export const ROUTE_HK = 'hk';
+export const ROUTE_CUSTOM = 'custom';
+
 export const API_BASE_STORAGE_KEY = 'global_api_base';
+export const API_ROUTE_STORAGE_KEY = 'global_api_route';
+
+export const API_ROUTE_OPTIONS = [
+  {
+    key: ROUTE_BEIJING,
+    label: '北京路线',
+    desc: '大陆节点，通常延迟更低',
+    url: 'http://117.50.76.17:7930'
+  },
+  {
+    key: ROUTE_HK,
+    label: 'HK路线',
+    desc: '香港节点，适合部分跨境网络环境',
+    url: 'https://api.loliyc.com'
+  },
+  {
+    key: ROUTE_CUSTOM,
+    label: '自定义路线',
+    desc: '手动输入自定义地址',
+    url: ''
+  }
+];
+
+export const DEFAULT_API_ROUTE = ROUTE_HK;
+export const DEFAULT_API_BASE = getRouteUrl(DEFAULT_API_ROUTE);
 
 export function normalizeApiBase(input) {
   var value = '';
@@ -17,34 +45,109 @@ export function normalizeApiBase(input) {
   return value || DEFAULT_API_BASE;
 }
 
-export function loadApiBase(Dbase) {
+export function getRouteOption(routeKey) {
+  for (var i = 0; i < API_ROUTE_OPTIONS.length; i++) {
+    if (API_ROUTE_OPTIONS[i].key === routeKey) return API_ROUTE_OPTIONS[i];
+  }
+  return null;
+}
+
+export function getRouteUrl(routeKey) {
+  var item = getRouteOption(routeKey);
+  if (!item || !item.url) return '';
+  return normalizeApiBase(item.url);
+}
+
+export function detectRouteByApiBase(input) {
+  var normalized = normalizeApiBase(input);
+  if (normalized === getRouteUrl(ROUTE_BEIJING)) return ROUTE_BEIJING;
+  if (normalized === getRouteUrl(ROUTE_HK)) return ROUTE_HK;
+  return ROUTE_CUSTOM;
+}
+
+function readStoredValue(Dbase, key) {
   if (Dbase && typeof Dbase.read === 'function') {
     try {
-      return normalizeApiBase(Dbase.read(API_BASE_STORAGE_KEY));
+      return Dbase.read(key);
     } catch (e) {}
   }
   try {
     if (typeof localStorage !== 'undefined') {
-      var localValue = localStorage.getItem(API_BASE_STORAGE_KEY);
-      if (localValue) return normalizeApiBase(localValue);
+      return localStorage.getItem(key);
     }
   } catch (e) {}
+  return null;
+}
+
+function writeStoredValue(Dbase, key, value) {
+  if (Dbase && typeof Dbase.write === 'function') {
+    try {
+      Dbase.write(key, value);
+    } catch (e) {}
+  }
+  try {
+    if (typeof localStorage !== 'undefined') {
+      if (value === null || value === undefined || value === '') localStorage.removeItem(key);
+      else localStorage.setItem(key, value);
+    }
+  } catch (e) {}
+}
+
+export function loadApiRoute(Dbase) {
+  var route = readStoredValue(Dbase, API_ROUTE_STORAGE_KEY);
+  if (route && getRouteOption(route)) {
+    return route;
+  }
+
+  var savedBase = readStoredValue(Dbase, API_BASE_STORAGE_KEY);
+  if (savedBase) {
+    return detectRouteByApiBase(savedBase);
+  }
+
+  return DEFAULT_API_ROUTE;
+}
+
+export function saveApiRoute(Dbase, routeKey, customBase) {
+  var route = getRouteOption(routeKey) ? routeKey : DEFAULT_API_ROUTE;
+  var base = '';
+
+  if (route === ROUTE_CUSTOM) {
+    base = normalizeApiBase(customBase || DEFAULT_API_BASE);
+  } else {
+    base = getRouteUrl(route);
+  }
+
+  writeStoredValue(Dbase, API_ROUTE_STORAGE_KEY, route);
+  writeStoredValue(Dbase, API_BASE_STORAGE_KEY, base);
+  return base;
+}
+
+export function loadApiBase(Dbase) {
+  var route = loadApiRoute(Dbase);
+  var savedBase = readStoredValue(Dbase, API_BASE_STORAGE_KEY);
+
+  if (route === ROUTE_CUSTOM) {
+    if (savedBase) return normalizeApiBase(savedBase);
+    return DEFAULT_API_BASE;
+  }
+
+  var builtIn = getRouteUrl(route);
+  if (builtIn) return builtIn;
+
+  if (savedBase) return normalizeApiBase(savedBase);
   return DEFAULT_API_BASE;
 }
 
 export function saveApiBase(Dbase, input) {
   var value = normalizeApiBase(input);
+  var route = detectRouteByApiBase(value);
 
-  if (Dbase && typeof Dbase.write === 'function') {
-    try {
-      Dbase.write(API_BASE_STORAGE_KEY, value);
-    } catch (e) {}
-  }
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(API_BASE_STORAGE_KEY, value);
-    }
-  } catch (e) {}
-
+  writeStoredValue(Dbase, API_BASE_STORAGE_KEY, value);
+  writeStoredValue(Dbase, API_ROUTE_STORAGE_KEY, route);
   return value;
+}
+
+export function getApiRouteLabel(routeKey) {
+  var item = getRouteOption(routeKey);
+  return item ? item.label : '未知路线';
 }

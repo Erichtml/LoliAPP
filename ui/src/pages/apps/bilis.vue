@@ -1,64 +1,198 @@
 <template>
   <div class="app">
     <div class="rail">
-      <div v-if="!isLoggedIn" class="rb" :style="tbs('hot')" @click="goHot">
-        <text class="rl" :style="tfs('hot')">热</text>
+      <!-- 主界面 -->
+      <div v-if="view === 'main'" class="rb rb-active" @click="goMain">
+        <text class="rl rl-active">热</text>
       </div>
-      <div v-if="isLoggedIn" class="rb" :style="tbs('rcmd')" @click="goRcmd">
-        <text class="rl" :style="tfs('rcmd')">推</text>
+      <div v-if="view === 'main'" class="rb" @click="openKeyboardForSearch">
+        <text class="rl">搜</text>
       </div>
-      <div class="rb" :style="tbs('search')" @click="goSearch">
-        <text class="rl" :style="tfs('search')">搜</text>
+      <div v-if="view === 'main' && isLoggedIn" class="rb" @click="goFeed">
+        <text class="rl">动</text>
       </div>
-      <div class="rb" :style="tbs('history')" @click="goHistory">
-        <text class="rl" :style="tfs('history')">历</text>
+      <div v-if="view === 'main'" class="rb" @click="goHistory">
+        <text class="rl">历</text>
       </div>
-      <div v-if="tab === 'history'" class="rb rb-danger" @click="clearHistory">
-        <text class="rl rl-danger">清</text>
+      <div v-if="view === 'main'" class="rb" @click="goMe">
+        <text class="rl">我</text>
+      </div>
+      <!-- 搜索结果 -->
+      <div v-if="view === 'search'" class="rb" @click="goMain">
+        <text class="rl">返</text>
+      </div>
+      <div v-if="view === 'search'" class="rb" :style="tbs('video')" @click="switchSearchType('video')">
+        <text class="rl" :style="tfs('video')">视</text>
+      </div>
+      <div v-if="view === 'search'" class="rb" :style="tbs('user')" @click="switchSearchType('user')">
+        <text class="rl" :style="tfs('user')">UP</text>
+      </div>
+      <div v-if="view === 'search'" class="rb" :style="tbs('bangumi')" @click="switchSearchType('bangumi')">
+        <text class="rl" :style="tfs('bangumi')">番</text>
+      </div>
+      <!-- UP视频 -->
+      <div v-if="view === 'up_videos'" class="rb" @click="goSearchResults">
+        <text class="rl">返</text>
+      </div>
+      <div v-if="view === 'up_videos'" class="rb rb-active">
+        <text class="rl rl-active">UP</text>
+      </div>
+      <!-- 我的 -->
+      <div v-if="view === 'me'" class="rb" @click="goMain">
+        <text class="rl">返</text>
+      </div>
+      <div v-if="view === 'me'" class="rb rb-active">
+        <text class="rl rl-active">我</text>
+      </div>
+      <!-- 动态 -->
+      <div v-if="view === 'feed'" class="rb" @click="goMain">
+        <text class="rl">返</text>
+      </div>
+      <div v-if="view === 'feed'" class="rb rb-active">
+        <text class="rl rl-active">动</text>
+      </div>
+      <!-- 收藏夹 -->
+      <div v-if="view === 'fav' || view === 'fav_videos'" class="rb" @click="goMe">
+        <text class="rl">返</text>
+      </div>
+      <div v-if="view === 'fav' || view === 'fav_videos'" class="rb rb-active">
+        <text class="rl rl-active">藏</text>
+      </div>
+      <!-- 历史 -->
+      <div v-if="view === 'history'" class="rb" @click="goMain">
+        <text class="rl">返</text>
+      </div>
+      <div v-if="view === 'history'" class="rb rb-active">
+        <text class="rl rl-active">历</text>
       </div>
       <div class="rail-sp"></div>
-      <div class="rb" :style="loginBtnStyle" @click="onLoginBtnClick">
-        <text class="rl" :style="loginTxtStyle">{{ loginChar }}</text>
-      </div>
       <div class="dot" :style="{ backgroundColor: statusColor }"></div>
     </div>
 
     <div class="main">
-      <scroller class="scroll">
-        <div v-if="videos.length === 0" class="empty">
-          <text class="empty-txt">{{ tipText }}</text>
+      <!-- 搜索结果：分类筛选 + 刷新 -->
+      <div v-if="view === 'search'" class="search-bar">
+        <text class="search-kw">{{ keyword }}</text>
+        <div class="search-actions">
+          <div class="mini-btn mini-btn-accent" @click="doSearchAll">
+            <text class="mini-btn-t">刷新</text>
+          </div>
         </div>
-        <div v-for="(row, ri) in videoRows" :key="ri" class="vrow">
-          <div
-            v-for="(v, ci) in row"
-            :key="ci"
-            class="vc"
-            @click="onCardClick(v)"
-          >
-            <image class="vi" :src="v.cover" mode="aspectFill"></image>
-            <div class="vb">
-              <text class="vt">{{ v.title }}</text>
-              <text class="va">{{ v.author || '' }}</text>
-              <text class="vs">{{ formatPlay(v) }}</text>
+      </div>
+
+      <!-- 我的：登录信息 -->
+      <div v-if="view === 'me'" class="me-panel">
+        <div v-if="isLoggedIn">
+          <text class="me-name">{{ userInfo.uname || 'User' }}</text>
+          <text class="me-meta">UID {{ userInfo.mid || '-' }} · Lv{{ userInfo.level || 0 }}</text>
+          <div class="me-actions">
+            <div class="pb pb-g" @click="testUserInfo">
+              <text class="pb-t">验证登录</text>
             </div>
-            <!-- 历史模式：显示单项删除按钮 -->
-            <div v-if="tab === 'history'" class="vc-del-btn" @click.stop="deleteHistoryItem(v.bvid)">
-              <text class="vc-del-txt">X</text>
+            <div class="pb pb-r" @click="doLogout">
+              <text class="pb-t">退出登录</text>
             </div>
           </div>
-          <div v-if="row.length <= 3" class="vc vph"></div>
-          <div v-if="row.length <= 2" class="vc vph"></div>
-          <div v-if="row.length <= 1" class="vc vph"></div>
         </div>
-      </scroller>
+        <div v-else>
+          <text class="me-name">未登录</text>
+          <div v-if="qrLoading" class="qr-zone">
+            <text class="empty-txt">...</text>
+          </div>
+          <div v-else-if="qrBase64" class="qr-zone">
+            <image class="qr-img" :src="qrBase64" mode="aspectFit"></image>
+            <text class="qr-st" :style="{ color: qrStatusColor }">{{ qrStatusText }}</text>
+          </div>
+          <div v-else class="qr-zone">
+            <text class="empty-txt">{{ qrError || '点击下方生成二维码' }}</text>
+          </div>
+          <div class="me-actions">
+            <div class="pb pb-w" @click="generateQrCode">
+              <text class="pb-t pb-dark">{{ qrBase64 ? '刷新二维码' : '生成二维码' }}</text>
+            </div>
+          </div>
+        </div>
+        <div v-if="debugInfo" class="dbg">
+          <text class="dbg-t">{{ debugInfo }}</text>
+        </div>
+        <div v-if="isLoggedIn" class="me-entry-row">
+          <div class="me-entry-btn" @click="goFav">
+            <text class="me-entry-t">收藏</text>
+          </div>
+          <div class="me-entry-btn" @click="goFeed">
+            <text class="me-entry-t">动态</text>
+          </div>
+        </div>
+      </div>
+
+      <!-- 主内容区 -->
+      <div v-if="view !== 'me'" class="main-body">
+        <div class="main-top">
+          <div class="main-top-copy">
+            <text class="main-title">{{ currentSectionTitle }}</text>
+            <text v-if="currentSectionSubtitle" class="main-sub">{{ currentSectionSubtitle }}</text>
+          </div>
+          <div class="main-top-actions">
+            <div v-if="showLoadMore" class="mini-btn mini-btn-warm" @click="loadMore">
+              <text class="mini-btn-t">更多</text>
+            </div>
+          </div>
+        </div>
+
+        <!-- 收藏夹列表 -->
+        <scroller v-if="view === 'fav'" class="scroll">
+          <div v-if="favFolders.length === 0" class="empty">
+            <text class="empty-txt">{{ tipText }}</text>
+          </div>
+          <div v-for="(folder, fi) in favFolders" :key="fi" class="fav-card" @click="openFavFolder(folder)">
+            <image v-if="folder.cover" class="fav-cover" :src="folder.cover" mode="aspectFill"></image>
+            <div v-else class="fav-cover fav-cover-empty"></div>
+            <div class="fav-info">
+              <text class="fav-title">{{ folder.title }}</text>
+              <text class="fav-count">{{ folder.media_count }} 个视频</text>
+            </div>
+          </div>
+        </scroller>
+
+        <!-- 视频列表（主界面/搜索/历史/动态/收藏夹视频/UP视频） -->
+        <scroller v-if="view !== 'fav'" class="scroll">
+          <!-- 历史：清空按钮 -->
+          <div v-if="view === 'history' && videos.length > 0" class="clear-bar" @click="clearHistory">
+            <text class="clear-bar-t">清空全部历史记录</text>
+          </div>
+          <div v-if="videos.length === 0" class="empty">
+            <text class="empty-txt">{{ tipText }}</text>
+          </div>
+          <div v-for="(row, ri) in videoRows" :key="ri" class="vrow">
+            <div
+              v-for="(v, ci) in row"
+              :key="ci"
+              :class="['vc', cardClassFor(v)]"
+              @click="onCardClick(v)"
+            >
+              <image class="vi" :src="v.cover" mode="aspectFill"></image>
+              <div class="vb">
+                <text class="vt">{{ v.title }}</text>
+                <text class="va">{{ cardAuthor(v) }}</text>
+                <text class="vs">{{ cardStats(v) }}</text>
+                <text v-if="cardExtra(v)" class="vx">{{ cardExtra(v) }}</text>
+              </div>
+              <div v-if="view === 'history'" class="vc-del-btn" @click.stop="deleteHistoryItem(v.bvid)">
+                <text class="vc-del-txt">X</text>
+              </div>
+            </div>
+            <div v-if="row.length <= 3" class="vc vph"></div>
+            <div v-if="row.length <= 2" class="vc vph"></div>
+            <div v-if="row.length <= 1" class="vc vph"></div>
+          </div>
+        </scroller>
+      </div>
     </div>
 
     <div v-if="showModal" class="ov" @click="eatEvent">
       <div class="pn">
         <text class="p-title">{{ currentVideo.title }}</text>
         <text class="p-meta">{{ currentVideo.author }} · {{ currentVideo.bvid }} · {{ formatNum(currentVideo.play) }}</text>
-
-        <!-- 画质选择 -->
         <div v-if="availableQualities.length > 0" class="p-quality-row">
           <div v-if="!isLoggedIn" class="q-btn" :style="{backgroundColor: selectedQuality === 0 ? '#0a84ff' : '#2c2c2e'}"
                @click="selectedQuality = 0">
@@ -73,7 +207,6 @@
         <div v-if="qualityLoading" class="p-quality-hint">
           <text class="p-hint-t">查询可用画质...</text>
         </div>
-
         <div class="p-btns">
           <div class="pb pb-w" @click="getVideoUrl">
             <text class="pb-t pb-dark">播放</text>
@@ -94,48 +227,33 @@
       </div>
     </div>
 
-    <div v-if="showLoginModal" class="ov" @click="eatEvent">
-      <div class="pn pn-sm">
-        <div v-if="!isLoggedIn">
-          <text class="p-title">Bilibili</text>
-          <div v-if="qrLoading" class="qr-zone">
-            <text class="empty-txt">...</text>
-          </div>
-          <div v-else-if="qrBase64" class="qr-zone">
-            <image class="qr-img" :src="qrBase64" mode="aspectFit"></image>
-            <text class="qr-st" :style="{ color: qrStatusColor }">{{ qrStatusText }}</text>
-          </div>
-          <div v-else class="qr-zone">
-            <text class="empty-txt">{{ qrError || '点击生成' }}</text>
-          </div>
-          <div v-if="debugInfo" class="dbg">
-            <text class="dbg-t">{{ debugInfo }}</text>
-          </div>
-          <div class="p-btns">
-            <div class="pb pb-w" @click="generateQrCode">
-              <text class="pb-t pb-dark">{{ qrBase64 ? '刷新' : '生成' }}</text>
-            </div>
-            <div class="pb pb-g" @click="closeLogin">
-              <text class="pb-t">关闭</text>
-            </div>
-          </div>
+    <div v-if="showBangumiModal" class="ov" @click="eatEvent">
+      <div class="pn pn-lg">
+        <text class="p-title">{{ bangumiDetail.title || '番剧详情' }}</text>
+        <text class="p-meta">{{ bangumiMetaText }}</text>
+        <div v-if="bangumiLoading" class="qr-zone">
+          <text class="empty-txt">...</text>
         </div>
         <div v-else>
-          <text class="p-title">{{ userInfo.uname || 'User' }}</text>
-          <text class="p-meta">UID {{ userInfo.mid || '-' }} · Lv{{ userInfo.level || 0 }}</text>
-          <div v-if="debugInfo" class="dbg">
-            <text class="dbg-t">{{ debugInfo }}</text>
+          <text v-if="bangumiDetail.desc" class="bangumi-desc">{{ bangumiDetail.desc }}</text>
+          <scroller class="episode-scroll">
+            <div
+              v-for="(ep, ei) in bangumiEpisodes"
+              :key="ei"
+              class="episode-item"
+              @click="playBangumiEpisode(ep)"
+            >
+              <text class="episode-title">{{ episodeTitle(ep, ei) }}</text>
+              <text class="episode-sub">{{ episodeSubtitle(ep) }}</text>
+            </div>
+          </scroller>
+          <div v-if="bangumiPlayText" class="p-url">
+            <text class="p-url-t">{{ bangumiPlayText }}</text>
           </div>
-          <div class="p-btns">
-            <div class="pb pb-g" @click="testUserInfo">
-              <text class="pb-t">验证</text>
-            </div>
-            <div class="pb pb-g" @click="doLogout">
-              <text class="pb-t">退出</text>
-            </div>
-            <div class="pb pb-g" @click="closeLogin">
-              <text class="pb-t">关闭</text>
-            </div>
+        </div>
+        <div class="p-btns">
+          <div class="pb pb-g" @click="closeBangumiModal">
+            <text class="pb-t">关闭</text>
           </div>
         </div>
       </div>
@@ -151,16 +269,27 @@ export default {
     return {
       bridge: null, Fetch: null, Dbase: null, Shell: null,
       baseUrl: DEFAULT_API_BASE,
+      view: 'main',
       keyword: '', videos: [], isLoading: false,
-      tipText: '...', tab: 'hot',
+      tipText: '...',
+      searchType: 'video',
+      searchResultsVideo: [], searchResultsUser: [], searchResultsBangumi: [],
       showModal: false, currentVideo: {}, videoUrl: '',
       availableQualities: [], qualityDescMap: {}, selectedQuality: 0, qualityLoading: false,
       cacheBusy: false, cacheTimer: null,
-      showLoginModal: false, isLoggedIn: false,
+      isLoggedIn: false,
       credentials: null, userInfo: {}, debugInfo: '',
       qrLoading: false, qrBase64: '', qrKey: '', qrError: '',
       qrStatusText: '', qrStatusColor: '#636366', pollTimer: null,
-      freshIdx: 1, followOffset: '', followPage: 1
+      pageIndex: 0,
+      upPage: 1, upPageSize: 24, currentUp: null, upHasMore: false,
+      favFolders: [], favCurrentFolder: null, favPage: 1, favHasMore: false,
+      feedPage: 1, feedOffset: '', feedHasMore: false,
+      showBangumiModal: false,
+      bangumiLoading: false,
+      bangumiDetail: {},
+      bangumiEpisodes: [],
+      bangumiPlayText: ''
     };
   },
   computed: {
@@ -180,46 +309,110 @@ export default {
       }
       return rows;
     },
-    loginChar: function () {
-      if (this.isLoggedIn && this.userInfo && this.userInfo.uname) {
-        return this.userInfo.uname.substring(0, 1);
+    currentSectionTitle: function () {
+      if (this.view === 'main') return this.isLoggedIn ? '推荐' : '热门';
+      if (this.view === 'search') {
+        if (this.searchType === 'video') return '视频';
+        if (this.searchType === 'user') return 'UP主';
+        if (this.searchType === 'bangumi') return '番剧';
       }
-      return '登录';
+      if (this.view === 'up_videos') return (this.currentUp && this.currentUp.title) || 'UP主视频';
+      if (this.view === 'history') return '播放历史';
+      if (this.view === 'fav') return '我的收藏';
+      if (this.view === 'fav_videos') return (this.favCurrentFolder && this.favCurrentFolder.title) || '收藏夹';
+      if (this.view === 'feed') return '动态';
+      return 'Bilibili';
     },
-    loginBtnStyle: function () {
-      return { backgroundColor: this.isLoggedIn ? '#ffffff' : '#2c2c2e' };
+    currentSectionSubtitle: function () {
+      if (this.view === 'main') return '';
+      if (this.view === 'search') return this.keyword || '';
+      if (this.view === 'up_videos' && this.currentUp) return (this.currentUp.sign || '') || ('UID ' + (this.currentUp.mid || '-'));
+      if (this.view === 'history') return '最近播放记录';
+      if (this.view === 'fav') return '选择收藏夹';
+      if (this.view === 'fav_videos' && this.favCurrentFolder) return this.favCurrentFolder.media_count + ' 个视频';
+      if (this.view === 'feed') return '关注的UP动态';
+      return '';
     },
-    loginTxtStyle: function () {
-      return { color: this.isLoggedIn ? '#000000' : '#636366' };
+    showLoadMore: function () {
+      if (this.view === 'up_videos') return !!this.upHasMore;
+      if (this.view === 'fav_videos') return !!this.favHasMore;
+      if (this.view === 'feed') return !!this.feedHasMore;
+      return false;
+    },
+    bangumiMetaText: function () {
+      var d = this.bangumiDetail || {};
+      var parts = [];
+      if (d.score) parts.push('评分 ' + d.score);
+      if (d.areas) parts.push(Array.isArray(d.areas) ? d.areas.join(' / ') : d.areas);
+      if (d.styles) parts.push(Array.isArray(d.styles) ? d.styles.join(' / ') : d.styles);
+      if (d.ep_size) parts.push('共 ' + d.ep_size + ' 话');
+      return parts.join(' · ');
     }
   },
   mounted: function () {
     var self = this;
+    if (self._mounted) { self.log('[Init] already mounted, skip'); return; }
+    self._mounted = true;
+    self.log('[Init] mounted start');
     setTimeout(function () {
       self.initBridge();
       setTimeout(function () {
         self.loadCredentials();
-        if (self.isLoggedIn) {
-          self.tab = 'rcmd';
-          self.getRecommend();
-        } else {
-          self.tab = 'hot';
-          self.getHot();
-        }
+        self.log('[Init] loadCredentials done, isLoggedIn=' + self.isLoggedIn);
+        self.view = 'main';
+        self.loadMainContent();
       }, 300);
     }, 600);
   },
   methods: {
     tbs: function (t) {
-      return { backgroundColor: this.tab === t ? '#ffffff' : '#2c2c2e' };
+      return { backgroundColor: this.searchType === t ? '#ff6b9d' : '#2c2c2e' };
     },
     tfs: function (t) {
-      return { color: this.tab === t ? '#000000' : '#636366' };
+      return { color: this.searchType === t ? '#ffffff' : '#636366' };
     },
-    goHot: function () { this.tab = 'hot'; this.getHot(); },
-    goSearch: function () { this.tab = 'search'; this.openKeyboardForSearch(); },
-    goRcmd: function () { this.tab = 'rcmd'; this.getRecommend(); },
-    goHistory: function () { this.tab = 'history'; this.loadHistory(); },
+    goMain: function () {
+      this.log('[Nav] goMain, isLoggedIn=' + this.isLoggedIn);
+      this.view = 'main';
+      this.loadMainContent();
+    },
+    goMe: function () {
+      this.view = 'me';
+      this.videos = [];
+      if (!this.isLoggedIn && !this.qrBase64) this.generateQrCode();
+    },
+    goHistory: function () {
+      this.view = 'history';
+      this.loadHistory();
+    },
+    goFav: function () {
+      if (!this.isLoggedIn) { this.goMe(); return; }
+      this.view = 'fav';
+      this.loadFavFolders();
+    },
+    goFeed: function () {
+      if (!this.isLoggedIn) { this.goMe(); return; }
+      this.view = 'feed';
+      this.getFollowing(true);
+    },
+    goSearchResults: function () {
+      this.view = 'search';
+      this.applySearchType();
+    },
+    switchSearchType: function (t) {
+      this.searchType = t;
+      this.applySearchType();
+    },
+    applySearchType: function () {
+      if (this.searchType === 'video') {
+        this.videos = this.searchResultsVideo;
+      } else if (this.searchType === 'user') {
+        this.videos = this.searchResultsUser;
+      } else if (this.searchType === 'bangumi') {
+        this.videos = this.searchResultsBangumi;
+      }
+      this.tipText = this.videos.length ? '' : '暂无结果';
+    },
 
     eatEvent: function () {},
     formatNum: function (n) {
@@ -230,17 +423,120 @@ export default {
     formatPlay: function (v) {
       return this.formatNum(v.play) + ' · ' + this.formatNum(v.danmaku);
     },
+    cardClassFor: function (v) {
+      if (v && v._kind === 'user') return 'vc-user';
+      if (v && v._kind === 'bangumi') return 'vc-bangumi';
+      return 'vc-video';
+    },
+    cardAuthor: function (v) {
+      if (!v) return '';
+      if (v._kind === 'user') return '粉丝 ' + this.formatNum(v.fans || 0);
+      if (v._kind === 'bangumi') {
+        if (Array.isArray(v.areas)) return v.areas.join(' / ');
+        return v.areas || v.cv || '';
+      }
+      return v.author || '';
+    },
+    cardStats: function (v) {
+      if (!v) return '';
+      if (v._kind === 'user') {
+        return '投稿 ' + this.formatNum(v.videos || 0) + ' · Lv' + (v.level || 0);
+      }
+      if (v._kind === 'bangumi') {
+        var score = v.score ? ('评分 ' + v.score) : '';
+        var eps = v.ep_size ? ('全 ' + v.ep_size + ' 话') : '';
+        return [score, eps].filter(Boolean).join(' · ');
+      }
+      return this.formatPlay(v);
+    },
+    cardExtra: function (v) {
+      if (!v) return '';
+      if (v._kind === 'user') return v.sign || '';
+      if (v._kind === 'bangumi') {
+        if (Array.isArray(v.styles)) return v.styles.join(' / ');
+        return v.styles || v.desc || '';
+      }
+      return v.rcmd_reason || '';
+    },
+    mapList: function (list, kind) {
+      var arr = Array.isArray(list) ? list : [];
+      return arr.map(function (item) {
+        var copy = {};
+        var k;
+        for (k in item) copy[k] = item[k];
+        copy._kind = kind;
+        if (!copy.cover && copy.face) copy.cover = copy.face;
+        return copy;
+      });
+    },
+    loadMore: function () {
+      if (this.view === 'up_videos') return this.loadUpVideos(false);
+      if (this.view === 'fav_videos') return this.loadFavVideos(false);
+      if (this.view === 'feed') return this.getFollowing(false);
+    },
     log: function (msg) {
       var line = new Date().toISOString() + ' ' + msg + '\n';
       if (this.Shell && typeof this.Shell.exec === 'function') {
         var escaped = line.replace(/'/g, "'\\''");
-        this.Shell.exec("mkdir -p /userdisk/loli && printf '%s' '" + escaped + "' >> /userdisk/loli/network.log");
+        this.Shell.exec("mkdir -p /userdata/applog && printf '%s' '" + escaped + "' >> /userdata/applog/loli_s6_dev.txt");
       }
       console.log(msg);
     },
     resText: function (r) {
       if (r.text) return r.text();
       return r.body || r._body || '';
+    },
+    normalizeCredentials: function (c) {
+      if (!c || typeof c !== 'object') return null;
+      var sessdata = c.sessdata || c.SESSDATA || '';
+      if (!sessdata) return null;
+      return {
+        sessdata: sessdata,
+        bili_jct: c.bili_jct || c.biliJct || '',
+        dedeuserid: c.dedeuserid || c.DedeUserID || ''
+      };
+    },
+    buildBiliCookie: function (cred) {
+      var c = this.normalizeCredentials(cred || this.credentials);
+      if (!c || !c.sessdata) return '';
+      var parts = ['SESSDATA=' + c.sessdata];
+      if (c.bili_jct) parts.push('bili_jct=' + c.bili_jct);
+      if (c.dedeuserid) parts.push('DedeUserID=' + c.dedeuserid);
+      return parts.join('; ');
+    },
+    buildAuthHeaders: function (extraHeaders, cred) {
+      var headers = {};
+      var k;
+      if (extraHeaders && typeof extraHeaders === 'object') {
+        for (k in extraHeaders) headers[k] = extraHeaders[k];
+      }
+      var cookie = this.buildBiliCookie(cred);
+      if (cookie) headers.Cookie = cookie;
+      return headers;
+    },
+    buildVideoUrlQuery: function (params) {
+      var out = [];
+      var pushKV = function (k, v) {
+        if (v === null || v === undefined || v === '') return;
+        out.push(encodeURIComponent(k) + '=' + encodeURIComponent(String(v)));
+      };
+      pushKV('page_index', typeof params.page_index === 'number' ? params.page_index : 0);
+      if (params.force_quality > 0) pushKV('force_quality', params.force_quality);
+      if (params.aid) pushKV('aid', params.aid);
+      if (params.bvid) pushKV('bvid', params.bvid);
+      return out.join('&');
+    },
+    buildProxyStreamUrl: function (url) {
+      if (!url || typeof url !== 'string') return '';
+      if (!/^https?:\/\//i.test(url)) return url;
+      return url;
+    },
+    extractActualQuality: function (d, fallbackQuality) {
+      if (!d || typeof d !== 'object') return fallbackQuality || 0;
+      var q = d.quality_id;
+      if (!(q > 0)) q = d.quality;
+      if (!(q > 0)) q = fallbackQuality || 0;
+      return q;
     },
     normalizeKbData: function (d) {
       if (typeof d === 'string') return d;
@@ -253,7 +549,15 @@ export default {
       return '';
     },
     onCardClick: function (v) {
-      if (this.showModal || this.showLoginModal) return;
+      if (this.showModal || this.showBangumiModal) return;
+      if (v && v._kind === 'user') {
+        this.openUpVideos(v);
+        return;
+      }
+      if (v && v._kind === 'bangumi') {
+        this.openBangumiDetail(v);
+        return;
+      }
       this.currentVideo = v;
       this.videoUrl = '';
       this.availableQualities = [];
@@ -277,15 +581,16 @@ export default {
       self.qualityLoading = true;
       self.availableQualities = [];
       self.qualityDescMap = {};
-      var body = { bvid: bvid };
-      if (self.credentials) {
-        body.sessdata = self.credentials.sessdata;
-        body.bili_jct = self.credentials.bili_jct;
-        body.dedeuserid = self.credentials.dedeuserid;
+      var body = { bvid: bvid, page_index: self.pageIndex || 0 };
+      var cred0 = self.normalizeCredentials(self.credentials);
+      if (cred0) {
+        body.sessdata = cred0.sessdata;
+        body.bili_jct = cred0.bili_jct;
+        body.dedeuserid = cred0.dedeuserid;
       }
       var p = self.Fetch.fetch(self.baseUrl + '/bili/video/url', {
         method: 'POST', timeout: 15,
-        headers: { 'Content-Type': 'application/json' },
+        headers: self.buildAuthHeaders({ 'Content-Type': 'application/json' }, cred0),
         body: JSON.stringify(body)
       });
       p.then(function(res) {
@@ -353,24 +658,36 @@ export default {
     },
 
     loadCredentials: function () {
-      if (!this.Dbase) return;
+      if (!this.Dbase) { this.log('[Auth] loadCredentials: Dbase null'); return; }
       try {
-        var c = this.Dbase.read('bili_credentials');
+        var raw = this.Dbase.read('bili_credentials');
+        this.log('[Auth] loadCredentials: read=' + JSON.stringify(raw).substring(0, 100));
+        var c = this.normalizeCredentials(raw);
         if (c && c.sessdata) {
           this.credentials = c;
           this.isLoggedIn = true;
+          this.log('[Auth] loadCredentials: restored, isLoggedIn=true');
           this.softVerify();
+        } else {
+          this.log('[Auth] loadCredentials: no valid credentials');
         }
-      } catch (e) {}
+      } catch (e) {
+        this.log('[Auth] loadCredentials: exception ' + e.message);
+      }
     },
     saveCredentials: function (c) {
-      this.credentials = c;
+      this.log('[Auth] saveCredentials input keys=' + Object.keys(c || {}).join(','));
+      var normalized = this.normalizeCredentials(c);
+      this.log('[Auth] normalized=' + JSON.stringify(normalized));
+      if (!normalized || !normalized.sessdata) { this.log('[Auth] normalize failed'); return; }
+      this.credentials = normalized;
       this.isLoggedIn = true;
       if (this.Dbase) {
-        try { this.Dbase.write('bili_credentials', c); } catch (e) {}
+        try { this.Dbase.write('bili_credentials', normalized); } catch (e) {}
       }
     },
     clearCredentials: function () {
+      this.log('[Auth] clearCredentials called!');
       this.credentials = null;
       this.isLoggedIn = false;
       this.userInfo = {};
@@ -380,47 +697,55 @@ export default {
       }
     },
     softVerify: function () {
-      if (!this.Fetch || !this.credentials) return;
       var self = this;
-      self.debugInfo = '...';
-      var p = self.Fetch.fetch(self.baseUrl + '/bili/user/info', {
+      if (!self.Fetch) { self.log('[Auth] softVerify: Fetch is null, skip'); return; }
+      if (!self.credentials) { self.log('[Auth] softVerify: credentials is null, skip'); return; }
+      self.log('[Auth] softVerify: start, isLoggedIn=' + self.isLoggedIn);
+      self.debugInfo = '验证中...';
+      var cred = self.normalizeCredentials(self.credentials);
+      if (!cred) {
+        self.log('[Auth] softVerify: normalize failed');
+        self.debugInfo = '凭据格式异常';
+        return;
+      }
+      var url = self.baseUrl + '/bili/user/info';
+      var body = { sessdata: cred.sessdata, bili_jct: cred.bili_jct, dedeuserid: cred.dedeuserid };
+      self.log('[Auth] softVerify: POST ' + url);
+      var p = self.Fetch.fetch(url, {
         method: 'POST', timeout: 10,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(self.credentials)
+        body: JSON.stringify(body)
       });
       p.then(function (res) {
         var raw = self.resText(res);
+        self.log('[Auth] softVerify response (' + res.status + '): ' + raw.substring(0, 200));
         try {
           var data = JSON.parse(raw);
           if (data.code === 1 && data.data && data.data.is_login) {
             self.userInfo = data.data;
             self.isLoggedIn = true;
             self.debugInfo = '';
+            self.log('[Auth] softVerify OK: ' + (data.data.uname || ''));
           } else {
-            self.isLoggedIn = false;
+            self.log('[Auth] softVerify: API returned non-login, keeping credentials');
             self.userInfo = {};
-            self.debugInfo = data.error || 'invalid';
+            self.debugInfo = data.error || '验证未通过';
           }
         } catch (e) {
-          self.isLoggedIn = false;
-          self.debugInfo = 'parse error';
+          self.log('[Auth] softVerify: JSON parse error');
+          self.debugInfo = '响应解析失败';
         }
       }).catch(function (err) {
-        self.debugInfo = err.message || String(err);
+        self.log('[Auth] softVerify: fetch error - ' + (err.message || String(err)));
+        self.debugInfo = '网络超时，凭据已保留';
       });
     },
     testUserInfo: function () { this.debugInfo = '...'; this.softVerify(); },
 
-    onLoginBtnClick: function () {
-      this.showLoginModal = true;
-      if (!this.isLoggedIn && !this.qrBase64) this.generateQrCode();
-    },
-    closeLogin: function () { this.showLoginModal = false; this.stopPolling(); },
-    doLogout: function () { 
-      this.clearCredentials(); 
-      this.showLoginModal = false;
-      this.tab = 'hot';
-      this.getHot();
+    doLogout: function () {
+      this.clearCredentials();
+      this.stopPolling();
+      this.goMain();
     },
 
     generateQrCode: function () {
@@ -478,10 +803,13 @@ export default {
         { method: 'GET', timeout: 10 }
       );
       p.then(function (res) {
-        if (!res.ok) return;
-        var data = JSON.parse(self.resText(res));
+        if (!res.ok) { self.log('[QR] poll HTTP ' + res.status); return; }
+        var raw = self.resText(res);
+        var data = JSON.parse(raw);
+        self.log('[QR] poll response code=' + data.code + ' raw=' + raw.substring(0, 300));
         if (data.code !== 1 || !data.data) return;
         var d = data.data;
+        self.log('[QR] poll status=' + d.status);
 
         if (d.status === 'waiting') {
           self.qrStatusText = '等待扫码';
@@ -495,20 +823,25 @@ export default {
           self.stopPolling();
         } else if (d.status === 'success') {
           self.stopPolling();
-          if (d.credentials && d.credentials.sessdata) {
-            self.saveCredentials(d.credentials);
+          var cred = d.credentials || d.data || d;
+          var hasSess = !!(cred && (cred.sessdata || cred.SESSDATA || cred.SESSIONDATA));
+          self.log('[QR] success! cred keys=' + Object.keys(cred || {}).join(',') + ' hasSess=' + hasSess);
+          self.log('[QR] full d=' + JSON.stringify(d).substring(0, 500));
+          if (hasSess) {
+            self.saveCredentials(cred);
+            self.log('[QR] saveCredentials done, isLoggedIn=' + self.isLoggedIn);
             self.qrStatusText = '成功';
             self.qrStatusColor = '#30d158';
             self.debugInfo = '';
-            setTimeout(function () { 
-              self.softVerify();
-              self.tab = 'rcmd';
-              self.getRecommend();
+            setTimeout(function () {
+              self.goMain();
+              // 延迟验证，不影响登录状态
+              setTimeout(function () { self.softVerify(); }, 2000);
             }, 500);
           } else {
-            self.qrStatusText = '失败';
-            self.qrStatusColor = '#ff453a';
-            self.debugInfo = JSON.stringify(d._debug || d, null, 2);
+            self.qrStatusText = '登录成功但凭据格式异常';
+            self.qrStatusColor = '#ff9f0a';
+            self.debugInfo = JSON.stringify(d, null, 2).substring(0, 200);
           }
         }
       }).catch(function () {});
@@ -564,41 +897,133 @@ export default {
       }
     },
 
-    getRecommend: function () {
-      if (!this.Fetch || this.isLoading) return;
-      if (!this.isLoggedIn || !this.credentials) {
-        this.tipText = '请先登录';
-        this.onLoginBtnClick();
-        return;
-      }
+    loadFavFolders: function () {
+      if (!this.Fetch || !this.isLoggedIn) return;
       var self = this;
       self.isLoading = true;
-      self.videos = [];
+      self.favFolders = [];
       self.tipText = '...';
-
-      var body = {
-        sessdata: self.credentials.sessdata,
-        bili_jct: self.credentials.bili_jct,
-        dedeuserid: self.credentials.dedeuserid,
-        fresh_idx: self.freshIdx,
-        ps: 20
-      };
-
-      var p = self.Fetch.fetch(self.baseUrl + '/bili/recommend', {
+      var cred = self.normalizeCredentials(self.credentials);
+      var body = {};
+      if (cred) {
+        body.sessdata = cred.sessdata;
+        body.bili_jct = cred.bili_jct;
+        body.dedeuserid = cred.dedeuserid;
+      }
+      self.Fetch.fetch(self.baseUrl + '/bili/fav/folders', {
         method: 'POST', timeout: 15,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body)
-      });
-
-      p.then(function (res) {
+      }).then(function (res) {
         if (res.ok) {
           var data = JSON.parse(self.resText(res));
           if (data.code === 1 && data.data) {
-            self.videos = data.data.videos || [];
-            self.freshIdx++;
-            if (!self.videos.length) self.tipText = '暂无推荐';
+            self.favFolders = data.data.folders || [];
+            if (!self.favFolders.length) self.tipText = '暂无收藏夹';
+            else self.tipText = '';
           } else {
-            self.tipText = data.error || '失败';
+            self.tipText = data.error || '获取失败';
+          }
+        } else {
+          self.tipText = 'HTTP ' + res.status;
+        }
+        self.isLoading = false;
+      }).catch(function (err) {
+        self.tipText = err.message || String(err);
+        self.isLoading = false;
+      });
+    },
+
+    openFavFolder: function (folder) {
+      this.favCurrentFolder = folder;
+      this.favPage = 1;
+      this.view = 'fav_videos';
+      this.loadFavVideos(true);
+    },
+
+    loadFavVideos: function (reset) {
+      if (!this.Fetch || !this.favCurrentFolder || this.isLoading) return;
+      var self = this;
+      if (reset) self.favPage = 1;
+      self.isLoading = true;
+      if (reset) { self.videos = []; self.tipText = '...'; }
+      var cred = self.normalizeCredentials(self.credentials);
+      var body = {
+        media_id: self.favCurrentFolder.id,
+        page: self.favPage,
+        page_size: 20
+      };
+      if (cred) {
+        body.sessdata = cred.sessdata;
+        body.bili_jct = cred.bili_jct;
+        body.dedeuserid = cred.dedeuserid;
+      }
+      self.Fetch.fetch(self.baseUrl + '/bili/fav/videos', {
+        method: 'POST', timeout: 15,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      }).then(function (res) {
+        if (res.ok) {
+          var data = JSON.parse(self.resText(res));
+          if (data.code === 1 && data.data) {
+            var list = self.mapList(data.data.videos || [], 'video');
+            self.videos = reset ? list : self.videos.concat(list);
+            self.favHasMore = !!data.data.has_more;
+            if (self.favHasMore) self.favPage += 1;
+            if (!self.videos.length) self.tipText = '收藏夹为空';
+            else self.tipText = '';
+          } else {
+            self.tipText = data.error || '获取失败';
+          }
+        } else {
+          self.tipText = 'HTTP ' + res.status;
+        }
+        self.isLoading = false;
+      }).catch(function (err) {
+        self.tipText = err.message || String(err);
+        self.isLoading = false;
+      });
+    },
+
+    getFollowing: function (reset) {
+      if (!this.Fetch || this.isLoading) return;
+      if (!this.isLoggedIn || !this.credentials) {
+        this.goMe();
+        return;
+      }
+      var self = this;
+      var cred = self.normalizeCredentials(self.credentials);
+      if (reset) {
+        self.feedPage = 1;
+        self.feedOffset = '';
+      }
+      self.isLoading = true;
+      if (reset) { self.videos = []; self.tipText = '...'; }
+      var body = {
+        sessdata: cred.sessdata,
+        bili_jct: cred.bili_jct,
+        dedeuserid: cred.dedeuserid,
+        page: self.feedPage,
+        offset: self.feedOffset || '',
+        ps: 20
+      };
+      self.Fetch.fetch(self.baseUrl + '/bili/feed/following', {
+        method: 'POST', timeout: 15,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      }).then(function (res) {
+        if (res.ok) {
+          var data = JSON.parse(self.resText(res));
+          if (data.code === 1 && data.data) {
+            var list = self.mapList(data.data.videos || [], 'video');
+            self.videos = reset ? list : self.videos.concat(list);
+            self.feedHasMore = !!data.data.has_more;
+            self.feedOffset = data.data.offset || '';
+            if (self.feedHasMore) self.feedPage += 1;
+            if (!self.videos.length) self.tipText = '动态里还没有视频';
+            else self.tipText = '';
+          } else {
+            self.tipText = data.error || '获取失败';
           }
         } else {
           self.tipText = 'HTTP ' + res.status;
@@ -616,31 +1041,87 @@ export default {
       var handler = function (e) {
         $falcon.off('tools_keyboard', handler);
         var kw = self.normalizeKbData(e.data);
-        self.keyword = kw;
-        if (kw && kw.trim && kw.trim().length > 0) self.doSearch();
+        if (kw && kw.trim && kw.trim().length > 0) {
+          self.keyword = kw;
+          self.doSearchAll();
+        }
       };
       $falcon.on('tools_keyboard', handler);
     },
 
-    doSearch: function () {
+    doSearchAll: function () {
       if (!this.Fetch || !this.keyword || this.isLoading) return;
       var self = this;
       self.isLoading = true;
+      self.searchResultsVideo = [];
+      self.searchResultsUser = [];
+      self.searchResultsBangumi = [];
       self.videos = [];
-      self.tipText = '...';
+      self.tipText = '搜索中...';
 
-      var p = self.Fetch.fetch(self.baseUrl + '/bili/search', {
+      var types = ['video', 'user', 'bangumi'];
+      var done = 0;
+      var total = types.length;
+
+      types.forEach(function (type) {
+        self.Fetch.fetch(self.baseUrl + '/bili/search', {
+          method: 'POST', timeout: 15,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ keyword: self.keyword, page: 1, type: type })
+        }).then(function (res) {
+          if (res.ok) {
+            var data = JSON.parse(self.resText(res));
+            if (data.code === 1 && data.data) {
+              if (type === 'video') self.searchResultsVideo = self.mapList(data.data.videos || [], 'video');
+              else if (type === 'user') self.searchResultsUser = self.mapList(data.data.users || [], 'user');
+              else if (type === 'bangumi') self.searchResultsBangumi = self.mapList(data.data.bangumis || [], 'bangumi');
+            }
+          }
+        }).catch(function () {}).finally(function () {
+          done++;
+          if (done >= total) {
+            self.isLoading = false;
+            self.view = 'search';
+            self.searchType = 'video';
+            self.applySearchType();
+          }
+        });
+      });
+    },
+
+    openUpVideos: function (user) {
+      this.currentUp = user || null;
+      if (this.currentUp && !this.currentUp.title) this.currentUp.title = this.currentUp.uname || 'UP主视频';
+      this.upPage = 1;
+      this.view = 'up_videos';
+      this.loadUpVideos(true);
+    },
+
+    loadUpVideos: function (reset) {
+      if (!this.Fetch || !this.currentUp || !(this.currentUp.mid > 0) || this.isLoading) return;
+      var self = this;
+      if (reset) self.upPage = 1;
+      self.isLoading = true;
+      if (reset) { self.videos = []; self.tipText = '...'; }
+      var body = {
+        mid: self.currentUp.mid,
+        page: self.upPage,
+        page_size: self.upPageSize
+      };
+      self.Fetch.fetch(self.baseUrl + '/bili/up/videos', {
         method: 'POST', timeout: 15,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ keyword: self.keyword, page: 1 })
-      });
-
-      p.then(function (res) {
+        body: JSON.stringify(body)
+      }).then(function (res) {
         if (res.ok) {
           var data = JSON.parse(self.resText(res));
           if (data.code === 1 && data.data) {
-            self.videos = data.data.videos || [];
-            if (!self.videos.length) self.tipText = '未找到';
+            var list = self.mapList(data.data.videos || [], 'video');
+            self.videos = reset ? list : self.videos.concat(list);
+            self.upHasMore = list.length >= self.upPageSize && self.videos.length < (data.data.total || 0);
+            if (self.upHasMore) self.upPage += 1;
+            if (!self.videos.length) self.tipText = '这个 UP 暂无视频';
+            else self.tipText = '';
           } else {
             self.tipText = data.error || '失败';
           }
@@ -685,6 +1166,170 @@ export default {
       });
     },
 
+    loadMainContent: function () {
+      if (this.isLoggedIn && this.credentials) {
+        this.getRecommend();
+      } else {
+        this.getHot();
+      }
+    },
+
+    getRecommend: function () {
+      if (!this.Fetch || this.isLoading) return;
+      if (!this.isLoggedIn || !this.credentials) {
+        this.getHot();
+        return;
+      }
+      var self = this;
+      self.isLoading = true;
+      self.videos = [];
+      self.keyword = '';
+      self.tipText = '...';
+      var cred = self.normalizeCredentials(self.credentials);
+      var body = { fresh_idx: self._freshIdx || 1, ps: 20 };
+      if (cred) {
+        body.sessdata = cred.sessdata;
+        body.bili_jct = cred.bili_jct;
+        body.dedeuserid = cred.dedeuserid;
+      }
+      self.Fetch.fetch(self.baseUrl + '/bili/recommend', {
+        method: 'POST', timeout: 15,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      }).then(function (res) {
+        if (res.ok) {
+          var data = JSON.parse(self.resText(res));
+          if (data.code === 1 && data.data) {
+            self.videos = data.data.videos || [];
+            self._freshIdx = (self._freshIdx || 1) + 1;
+            if (!self.videos.length) self.tipText = '暂无推荐';
+            else self.tipText = '';
+          } else {
+            self.tipText = data.error || '失败';
+          }
+        } else {
+          self.tipText = 'HTTP ' + res.status;
+        }
+        self.isLoading = false;
+      }).catch(function (err) {
+        self.tipText = err.message || String(err);
+        self.isLoading = false;
+      });
+    },
+
+    openBangumiDetail: function (item) {
+      this.showBangumiModal = true;
+      this.bangumiLoading = true;
+      this.bangumiDetail = item || {};
+      this.bangumiEpisodes = [];
+      this.bangumiPlayText = '';
+      this.loadBangumiDetail(item);
+    },
+    closeBangumiModal: function () {
+      this.showBangumiModal = false;
+      this.bangumiLoading = false;
+      this.bangumiPlayText = '';
+    },
+    loadBangumiDetail: function (item) {
+      if (!this.Fetch || !item) {
+        this.bangumiLoading = false;
+        return;
+      }
+      var self = this;
+      var body = {};
+      if (item.season_id) body.season_id = item.season_id;
+      else if (item.media_id) body.media_id = item.media_id;
+      var cred = self.normalizeCredentials(self.credentials);
+      if (cred) {
+        body.sessdata = cred.sessdata;
+        body.bili_jct = cred.bili_jct;
+        body.dedeuserid = cred.dedeuserid;
+      }
+      self.Fetch.fetch(self.baseUrl + '/bili/bangumi/detail', {
+        method: 'POST', timeout: 15,
+        headers: self.buildAuthHeaders({ 'Content-Type': 'application/json' }, cred),
+        body: JSON.stringify(body)
+      }).then(function (res) {
+        self.bangumiLoading = false;
+        if (res.ok) {
+          var data = JSON.parse(self.resText(res));
+          if (data.code === 1 && data.data) {
+            var d = data.data || {};
+            self.bangumiDetail = {
+              title: d.title || item.title || '番剧详情',
+              desc: d.desc || d.description || item.desc || '',
+              score: d.score || item.score || '',
+              areas: d.areas || item.areas || [],
+              styles: d.styles || item.styles || [],
+              ep_size: d.ep_size || d.total || item.ep_size || 0
+            };
+            self.bangumiEpisodes = d.episodes || [];
+          } else {
+            self.bangumiPlayText = data.error || '详情加载失败';
+          }
+        } else {
+          self.bangumiPlayText = 'HTTP ' + res.status;
+        }
+      }).catch(function (err) {
+        self.bangumiLoading = false;
+        self.bangumiPlayText = err.message || String(err);
+      });
+    },
+    episodeTitle: function (ep, idx) {
+      if (!ep) return '第 ' + (idx + 1) + ' 话';
+      return ep.title || ep.long_title || ('第 ' + (idx + 1) + ' 话');
+    },
+    episodeSubtitle: function (ep) {
+      if (!ep) return '';
+      var parts = [];
+      if (ep.share_copy) parts.push(ep.share_copy);
+      if (ep.badge) parts.push(ep.badge);
+      if (ep.duration) parts.push('时长 ' + ep.duration);
+      return parts.join(' · ');
+    },
+    playBangumiEpisode: function (ep) {
+      if (!this.Fetch || !ep) return;
+      var self = this;
+      self.bangumiPlayText = '解析中...';
+      var body = {};
+      if (ep.ep_id) body.ep_id = ep.ep_id;
+      else if (ep.id) body.ep_id = ep.id;
+      else if (ep.cid) body.cid = ep.cid;
+      var cred = self.normalizeCredentials(self.credentials);
+      if (cred) {
+        body.sessdata = cred.sessdata;
+        body.bili_jct = cred.bili_jct;
+        body.dedeuserid = cred.dedeuserid;
+      }
+      self.Fetch.fetch(self.baseUrl + '/bili/bangumi/url', {
+        method: 'POST', timeout: 20,
+        headers: self.buildAuthHeaders({ 'Content-Type': 'application/json' }, cred),
+        body: JSON.stringify(body)
+      }).then(function (res) {
+        if (!res.ok) {
+          self.bangumiPlayText = 'HTTP ' + res.status;
+          return;
+        }
+        var data = JSON.parse(self.resText(res));
+        if (!(data.code === 1 && data.data)) {
+          self.bangumiPlayText = data.error || '解析失败';
+          return;
+        }
+        var parsed = self.parseBiliUrls(data.data);
+        if (!parsed.vurl) {
+          self.bangumiPlayText = '无播放地址';
+          return;
+        }
+        self.bangumiPlayText = parsed.vurl;
+        $falcon.navTo('tools_video', {
+          path: self.buildProxyStreamUrl(parsed.vurl),
+          audio: self.buildProxyStreamUrl(parsed.aurl || '')
+        });
+      }).catch(function (err) {
+        self.bangumiPlayText = err.message || String(err);
+      });
+    },
+
     saveWatchHistory: function (v, url) {
       if (!this.Dbase || !v) return;
       try {
@@ -707,12 +1352,8 @@ export default {
       } catch (e) {}
     },
 
-    // 解析 B 站返回的 URL：
-    // 1. play_url / audio_url
-    // 2. "videoUrl|||audioUrl" 拼接格式
-    // 3. url / video_url / backup_urls[0]
-    // 4. dash.video[0].baseUrl + dash.audio[0].baseUrl
-    // 返回 { vurl, aurl } 与 Video.cpp setAudioTrack 逻辑对齐。
+    // 解析 B 站返回的 URL（当前后端主返回 MP4）。
+    // 返回 { vurl, aurl }，其中 aurl 通常为空。
     parseBiliUrls: function (data) {
       var raw = '';
       var vurl = '', aurl = '';
@@ -728,14 +1369,6 @@ export default {
       } else {
         vurl = raw;
         aurl = (data && data.audio_url) || (data && data.audioUrl) || '';
-      }
-
-      if ((!vurl || !aurl) && data && data.dash) {
-        var dash = data.dash || {};
-        var dv = Array.isArray(dash.video) ? dash.video[0] : null;
-        var da = Array.isArray(dash.audio) ? dash.audio[0] : null;
-        if (!vurl && dv) vurl = dv.baseUrl || dv.base_url || dv.url || '';
-        if (!aurl && da) aurl = da.baseUrl || da.base_url || da.url || '';
       }
 
       if (!vurl && data && Array.isArray(data.durl) && data.durl[0]) {
@@ -756,53 +1389,16 @@ export default {
       if (detail.indexOf('force_quality') >= 0) return true;
       if (detail.indexOf("unexpected keyword argument 'qn'") >= 0) return true;
       if (detail.indexOf('unexpected keyword argument "qn"') >= 0) return true;
-      if (statusCode === 500) return true;
+      if (statusCode === 400 && detail) return true;
       return false;
     },
 
-    // ★ 判断是否为 DASH 分片（纯视频流，没有音轨）
-    isDashUrl: function(url) {
-      if (!url || typeof url !== 'string') return false;
-      var u = url.toLowerCase();
-      // 仅根据明确特征判断 DASH，避免把普通 mp4 误判
-      if (u.indexOf('.m4s') >= 0) return true;
-      if (u.indexOf('.mpd') >= 0) return true;
-      if (u.indexOf('mime=video%2fmp4') >= 0 && u.indexOf('fnval=') >= 0) return true;
-      if (u.indexOf('dash') >= 0 && u.indexOf('qn=') >= 0 && u.indexOf('.mp4') < 0) return true;
-      return false;
-    },
-
-    // ★ 当 POST 返回 DASH m4s 且没有独立音轨时，
-    //   通过 GET 接口拿到合并 MP4 URL，作为 setAudioTrack 的音频源
-    fetchAudioFallback: function(bvid, callback) {
-      var self = this;
-      self.Fetch.fetch(self.baseUrl + '/bili/video/url/' + bvid, { method: 'GET', timeout: 15 })
-        .then(function(res) {
-          if (res.ok) {
-            try {
-              var d = JSON.parse(self.resText(res));
-              if (d.code === 1 && d.data) {
-                var parsed = self.parseBiliUrls(d.data);
-                var fallback = parsed.aurl || parsed.vurl || '';
-                callback((fallback || '').trim()); return;
-              }
-            } catch(e) {}
-          }
-          callback('');
-        }).catch(function() { callback(''); });
-    },
-
-    // ★ 统一跳转视频页：DASH 无音轨时自动降级用 GET 合并 MP4 补音频
+    // 统一跳转视频页：播放直接走真实 CDN，底层 VideoBridge 会自动补 B 站请求头
     navToVideo: function(bvid, vurl, aurl) {
       var self = this;
-      if (!aurl && self.isDashUrl(vurl)) {
-        self.videoUrl += ' (获取音轨...)';
-        self.fetchAudioFallback(bvid, function(fallbackAudio) {
-          $falcon.navTo('tools_video', { path: vurl, audio: fallbackAudio });
-        });
-      } else {
-        $falcon.navTo('tools_video', { path: vurl, audio: aurl });
-      }
+      var pv = self.buildProxyStreamUrl(vurl || '');
+      var pa = self.buildProxyStreamUrl(aurl || '');
+      $falcon.navTo('tools_video', { path: pv, audio: pa });
     },
 
     sanitizeName: function (s) {
@@ -837,18 +1433,19 @@ export default {
         }
         var handle = null;
         try {
-          handle = self.Fetch.downloadToFile(url, dest, {
+          var dlUrl = url;
+          handle = self.Fetch.downloadToFile(dlUrl, dest, {
             timeout: 300,
             followRedirects: true,
             verifySSL: false,
             headers: {
               'User-Agent': 'Mozilla/5.0 (X11; Linux armv7l) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-              'Referer': 'https://www.bilibili.com/',
+              'Referer': 'https://www.bilibili.com',
               'Origin': 'https://www.bilibili.com',
               'Accept': '*/*'
             }
           });
-          self.log('[Bili][cache][download] ' + label + ' start url=' + url.substring(0, 220) + ' -> ' + dest);
+          self.log('[Bili][cache][download] ' + label + ' start url=' + dlUrl.substring(0, 220) + ' -> ' + dest);
         } catch (e) {
           reject(e);
           return;
@@ -927,126 +1524,91 @@ export default {
           var parsed = self.parseBiliUrls(data.data);
           var vurl = parsed.vurl;
           var aurl = parsed.aurl;
-          var actualQ = data.data.quality || usedQuality || 0;
-          if (!aurl && self.isDashUrl(vurl)) {
-            self.fetchAudioFallback(self.currentVideo.bvid, function (fallbackAudio) {
-              resolve({
-                vurl: vurl,
-                aurl: fallbackAudio || '',
-                quality: actualQ,
-                qualityLabel: self.qualityLabel(actualQ)
-              });
-            });
-          } else {
-            resolve({
-              vurl: vurl,
-              aurl: aurl,
-              quality: actualQ,
-              qualityLabel: self.qualityLabel(actualQ)
-            });
-          }
-        };
-
-        if (!self.isLoggedIn) {
-          self.log('[Bili][fetchPlayableUrls][GET] url=' + self.baseUrl + '/bili/video/url/' + self.currentVideo.bvid);
-          self.Fetch.fetch(self.baseUrl + '/bili/video/url/' + self.currentVideo.bvid, {
-            method: 'GET', timeout: 20
-          }).then(function (res0) {
-            self.log('[Bili][fetchPlayableUrls][GET] status=' + res0.status + ' body=' + self.resText(res0).substring(0, 400));
-            if (!res0.ok) {
-              reject(new Error('HTTP ' + res0.status));
-              return;
-            }
-            try {
-              var data0 = JSON.parse(self.resText(res0));
-              resolveFromPayload(data0, 0);
-            } catch (e0) {
-              reject(e0);
-            }
-          }).catch(function (e0) {
-            reject(e0);
+          var actualQ = self.extractActualQuality(data.data, usedQuality);
+          resolve({
+            vurl: vurl,
+            aurl: aurl,
+            quality: actualQ,
+            qualityLabel: self.qualityLabel(actualQ)
           });
-          return;
+        };
+        var cred1 = self.normalizeCredentials(self.credentials);
+        var baseBody = { bvid: self.currentVideo.bvid, page_index: self.pageIndex || 0 };
+        if (cred1) {
+          baseBody.sessdata = cred1.sessdata;
+          baseBody.bili_jct = cred1.bili_jct;
+          baseBody.dedeuserid = cred1.dedeuserid;
         }
-
-        var body = { bvid: self.currentVideo.bvid };
-        if (self.selectedQuality > 0) body.force_quality = self.selectedQuality;
-        if (self.isLoggedIn && self.credentials) {
-          body.sessdata = self.credentials.sessdata;
-          body.bili_jct = self.credentials.bili_jct;
-          body.dedeuserid = self.credentials.dedeuserid;
-        }
-        self.log('[Bili][fetchPlayableUrls][POST] body=' + JSON.stringify(body));
+        var req1Body = JSON.parse(JSON.stringify(baseBody));
+        self.log('[Bili][fetchPlayableUrls][POST-1] body=' + JSON.stringify(req1Body));
         self.Fetch.fetch(self.baseUrl + '/bili/video/url', {
           method: 'POST', timeout: 20,
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body)
-        }).then(function (res) {
-          var raw = self.resText(res);
-          self.log('[Bili][fetchPlayableUrls][POST] status=' + res.status + ' body=' + raw.substring(0, 600));
-          if (res.ok) {
-            var data = JSON.parse(raw);
-            if (data && data.code === 1) {
-              resolveFromPayload(data, self.selectedQuality);
-              return;
-            }
-            if (self.selectedQuality > 0 && self.shouldRetryWithoutQuality(data, raw, res.status)) {
-              var fbBody0 = { bvid: self.currentVideo.bvid };
-              if (self.isLoggedIn && self.credentials) {
-                fbBody0.sessdata = self.credentials.sessdata;
-                fbBody0.bili_jct = self.credentials.bili_jct;
-                fbBody0.dedeuserid = self.credentials.dedeuserid;
-              }
-              self.Fetch.fetch(self.baseUrl + '/bili/video/url', {
-                method: 'POST', timeout: 20,
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(fbBody0)
-              }).then(function (r0) {
-                self.log('[Bili][fetchPlayableUrls][POST retry] status=' + r0.status + ' body=' + self.resText(r0).substring(0, 600));
-                if (!r0.ok) {
-                  reject(new Error('HTTP ' + r0.status + ' (降级失败)'));
-                  return;
-                }
-                var d0 = JSON.parse(self.resText(r0));
-                resolveFromPayload(d0, 0);
-              }).catch(function (e0) {
-                reject(e0);
-              });
-              return;
-            }
-            reject(new Error((data && data.error) || '无播放地址'));
+          headers: self.buildAuthHeaders({ 'Content-Type': 'application/json' }, cred1),
+          body: JSON.stringify(req1Body)
+        }).then(function (res1) {
+          var raw1 = self.resText(res1);
+          self.log('[Bili][fetchPlayableUrls][POST-1] status=' + res1.status + ' body=' + raw1.substring(0, 600));
+          if (!res1.ok) {
+            reject(new Error('HTTP ' + res1.status));
             return;
           }
-
-          // 和播放分支保持一致：后端不支持 force_quality 时自动降级重试
-          if (res.status === 500 && self.selectedQuality > 0 && raw.indexOf('force_quality') === -1) {
-            var fbBody = { bvid: self.currentVideo.bvid };
-            if (self.isLoggedIn && self.credentials) {
-              fbBody.sessdata = self.credentials.sessdata;
-              fbBody.bili_jct = self.credentials.bili_jct;
-              fbBody.dedeuserid = self.credentials.dedeuserid;
+          var data1 = JSON.parse(raw1);
+          if (!(data1 && data1.code === 1 && data1.data)) {
+            reject(new Error((data1 && data1.error) || '无播放地址'));
+            return;
+          }
+          var d = data1.data || {};
+          var qualities = Array.isArray(d.accept_quality) ? d.accept_quality : [];
+          var descs = Array.isArray(d.accept_description) ? d.accept_description : [];
+          if (qualities.length) {
+            self.availableQualities = qualities.slice().sort(function (a, b) { return b - a; });
+            var descMap = {};
+            for (var i = 0; i < qualities.length; i++) {
+              if (descs[i]) descMap[qualities[i]] = descs[i];
             }
-            self.Fetch.fetch(self.baseUrl + '/bili/video/url', {
-              method: 'POST', timeout: 20,
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(fbBody)
-            }).then(function (r2) {
-              self.log('[Bili][fetchPlayableUrls][POST fallback] status=' + r2.status + ' body=' + self.resText(r2).substring(0, 600));
-              if (!r2.ok) {
-                reject(new Error('HTTP ' + r2.status + ' (降级失败)'));
+            self.qualityDescMap = descMap;
+            if (!(self.selectedQuality > 0)) self.selectedQuality = self.availableQualities[0];
+          }
+          var finalQ = (self.selectedQuality > 0) ? self.selectedQuality : self.extractActualQuality(d, 0);
+          var body = JSON.parse(JSON.stringify(baseBody));
+          if (finalQ > 0) body.force_quality = finalQ;
+          self.log('[Bili][fetchPlayableUrls][POST-2] body=' + JSON.stringify(body));
+          self.Fetch.fetch(self.baseUrl + '/bili/video/url', {
+            method: 'POST', timeout: 20,
+            headers: self.buildAuthHeaders({ 'Content-Type': 'application/json' }, cred1),
+            body: JSON.stringify(body)
+          }).then(function (res) {
+            var raw = self.resText(res);
+            self.log('[Bili][fetchPlayableUrls][POST-2] status=' + res.status + ' body=' + raw.substring(0, 600));
+            if (res.ok) {
+              var data = JSON.parse(raw);
+              if (data && data.code === 1) {
+                resolveFromPayload(data, finalQ);
                 return;
               }
-              var d2 = JSON.parse(self.resText(r2));
-              resolveFromPayload(d2, 0);
-            }).catch(function (e2) {
-              reject(e2);
-            });
-            return;
-          }
-
-          reject(new Error('HTTP ' + res.status));
-        }).catch(function (e) {
-          reject(e);
+              if (finalQ > 0 && self.shouldRetryWithoutQuality(data, raw, res.status)) {
+                self.Fetch.fetch(self.baseUrl + '/bili/video/url', {
+                  method: 'POST', timeout: 20,
+                  headers: self.buildAuthHeaders({ 'Content-Type': 'application/json' }, cred1),
+                  body: JSON.stringify(baseBody)
+                }).then(function (r0) {
+                  self.log('[Bili][fetchPlayableUrls][POST retry] status=' + r0.status + ' body=' + self.resText(r0).substring(0, 600));
+                  if (!r0.ok) {
+                    reject(new Error('HTTP ' + r0.status + ' (降级失败)'));
+                    return;
+                  }
+                  var d0 = JSON.parse(self.resText(r0));
+                  resolveFromPayload(d0, 0);
+                }).catch(function (e0) { reject(e0); });
+                return;
+              }
+              reject(new Error((data && data.error) || '无播放地址'));
+              return;
+            }
+            reject(new Error('HTTP ' + res.status));
+          }).catch(function (e) { reject(e); });
+        }).catch(function (e1) {
+          reject(e1);
         });
       });
     },
@@ -1054,7 +1616,6 @@ export default {
     cacheVideo: function (playAfter) {
       var self = this;
       if (self.cacheBusy) return;
-      if (!self.ensureLoginQualityReady(playAfter ? '缓存后播放' : '缓存')) return;
       self.cacheBusy = true;
       self.videoUrl = '准备缓存...';
 
@@ -1074,7 +1635,7 @@ export default {
           var aPath = base + '_a.m4s';
           var outPath = base + '.mp4';
           // 单路 MP4（无独立音轨）优先直存到最终文件
-          if (!u.aurl && !self.isDashUrl(u.vurl) && u.vurl.indexOf('.mp4') >= 0) {
+          if (!u.aurl && u.vurl.indexOf('.mp4') >= 0) {
             self.videoUrl = '检测到单路MP4，直接缓存...';
             return self.downloadWithRetry(u.vurl, outPath, '视频')
               .then(function () {
@@ -1082,7 +1643,7 @@ export default {
               });
           }
           // 某些返回里 aurl 本身就是可播放 mp4，直接落盘
-          if (u.aurl && !self.isDashUrl(u.vurl) && !self.isDashUrl(u.aurl) && u.aurl.indexOf('.mp4') >= 0) {
+          if (u.aurl && u.aurl.indexOf('.mp4') >= 0) {
             self.videoUrl = '检测到可直存地址，直接缓存...';
             return self.downloadWithRetry(u.aurl, outPath, '视频')
               .then(function () {
@@ -1148,140 +1709,17 @@ export default {
     getVideoUrl: function () {
       if (!this.Fetch || !this.currentVideo.bvid) return;
       var self = this;
-      if (!self.ensureLoginQualityReady('播放')) return;
       self.videoUrl = '获取中...';
-
-      if (!self.isLoggedIn) {
-        self.log('[Bili][getVideoUrl][GET] url=' + self.baseUrl + '/bili/video/url/' + self.currentVideo.bvid);
-        self.Fetch.fetch(self.baseUrl + '/bili/video/url/' + self.currentVideo.bvid, {
-          method: 'GET', timeout: 20
-        }).then(function (res0) {
-          var body0 = self.resText(res0);
-          self.log('[Bili][getVideoUrl][GET] status=' + res0.status + ' body=' + body0.substring(0, 400));
-          if (!res0.ok) {
-            self.videoUrl = 'HTTP ' + res0.status;
-            return;
-          }
-          try {
-            var data0 = JSON.parse(body0);
-            if (data0.code === 1 && data0.data && self.hasPlayableUrls(data0.data)) {
-              var parsed0 = self.parseBiliUrls(data0.data);
-              self.videoUrl = '[默认] ' + parsed0.vurl;
-              self.saveWatchHistory(self.currentVideo, parsed0.vurl);
-              $falcon.navTo('tools_video', { path: parsed0.vurl, audio: '' });
-            } else {
-              self.videoUrl = data0.error || '无播放地址';
-            }
-          } catch (e0) {
-            self.videoUrl = '解析失败: ' + e0.message;
-          }
-        }).catch(function (err0) {
-          self.videoUrl = err0.message || String(err0);
+      self.fetchPlayableUrls()
+        .then(function (u) {
+          if (!u || !u.vurl) throw new Error('无播放地址');
+          self.videoUrl = '[' + (u.qualityLabel || '默认') + '] ' + u.vurl;
+          self.saveWatchHistory(self.currentVideo, u.vurl);
+          self.navToVideo(self.currentVideo.bvid, u.vurl, u.aurl || '');
+        })
+        .catch(function (err) {
+          self.videoUrl = (err && err.message) ? err.message : String(err);
         });
-        return;
-      }
-
-      var body = { bvid: self.currentVideo.bvid };
-      // selectedQuality=0 表示自动（不指定），让后端返回最高可用画质
-      if (self.selectedQuality > 0) body.force_quality = self.selectedQuality;
-      if (self.isLoggedIn && self.credentials) {
-        body.sessdata   = self.credentials.sessdata;
-        body.bili_jct   = self.credentials.bili_jct;
-        body.dedeuserid = self.credentials.dedeuserid;
-      }
-      self.log('[Bili][getVideoUrl][POST] body=' + JSON.stringify(body));
-      var p = self.Fetch.fetch(self.baseUrl + '/bili/video/url', {
-        method: 'POST', timeout: 20,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
-      });
-      p.then(function (res) {
-        var body = self.resText(res);
-        self.log('[Bili][getVideoUrl][POST] status=' + res.status + ' body=' + body.substring(0, 600));
-        if (res.ok) {
-          try {
-            var data = JSON.parse(body);
-            if (data.code === 1 && data.data && self.hasPlayableUrls(data.data)) {
-              var parsed = self.parseBiliUrls(data.data);
-              var vurl = parsed.vurl;
-              var aurl = parsed.aurl;
-              var actualQ = data.data.quality || self.selectedQuality;
-              self.videoUrl = '[' + self.qualityLabel(actualQ) + '] ' + vurl;
-              self.saveWatchHistory(self.currentVideo, vurl);
-              self.navToVideo(self.currentVideo.bvid, vurl, aurl);
-            } else if (self.selectedQuality > 0 && self.shouldRetryWithoutQuality(data, body, res.status)) {
-              self.videoUrl = '画质参数不兼容，自动降级重试...';
-              var fallbackBody00 = { bvid: self.currentVideo.bvid };
-              if (self.isLoggedIn && self.credentials) {
-                fallbackBody00.sessdata   = self.credentials.sessdata;
-                fallbackBody00.bili_jct   = self.credentials.bili_jct;
-                fallbackBody00.dedeuserid = self.credentials.dedeuserid;
-              }
-              self.Fetch.fetch(self.baseUrl + '/bili/video/url', {
-                method: 'POST', timeout: 20,
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(fallbackBody00)
-              }).then(function(r0) {
-                var b0 = self.resText(r0);
-                self.log('[Bili][getVideoUrl][POST retry] status=' + r0.status + ' body=' + b0.substring(0, 600));
-                if (r0.ok) {
-                  try {
-                    var d0 = JSON.parse(b0);
-                    if (d0.code === 1 && d0.data && self.hasPlayableUrls(d0.data)) {
-                      var parsed0 = self.parseBiliUrls(d0.data);
-                      var actualQ0 = d0.data.quality || 0;
-                      self.videoUrl = '[降级-' + self.qualityLabel(actualQ0) + '] ' + parsed0.vurl;
-                      self.saveWatchHistory(self.currentVideo, parsed0.vurl);
-                      self.navToVideo(self.currentVideo.bvid, parsed0.vurl, parsed0.aurl);
-                    } else { self.videoUrl = d0.error || '无播放地址'; }
-                  } catch(e0) { self.videoUrl = '解析失败: ' + e0.message; }
-                } else { self.videoUrl = 'HTTP ' + r0.status + ' (降级失败)'; }
-              }).catch(function(e0) { self.videoUrl = e0.message || String(e0); });
-            } else {
-              self.videoUrl = data.error || '无播放地址';
-            }
-          } catch(e) {
-            self.videoUrl = '解析失败: ' + e.message;
-          }
-        } else if (res.status === 500 && body.indexOf('force_quality') === -1 && self.selectedQuality > 0) {
-          // 后端暂不支持 force_quality，自动降级：去掉画质参数重试一次
-          self.videoUrl = '画质参数不支持，自动降级重试...';
-          var fallbackBody = { bvid: self.currentVideo.bvid };
-          if (self.isLoggedIn && self.credentials) {
-            fallbackBody.sessdata   = self.credentials.sessdata;
-            fallbackBody.bili_jct   = self.credentials.bili_jct;
-            fallbackBody.dedeuserid = self.credentials.dedeuserid;
-          }
-          self.Fetch.fetch(self.baseUrl + '/bili/video/url', {
-            method: 'POST', timeout: 20,
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(fallbackBody)
-          }).then(function(r2) {
-            var b2 = self.resText(r2);
-            self.log('[Bili][getVideoUrl][POST fallback] status=' + r2.status + ' body=' + b2.substring(0, 600));
-            if (r2.ok) {
-              try {
-                var d2 = JSON.parse(b2);
-                if (d2.code === 1 && d2.data && d2.data.play_url) {
-                  var parsed2 = self.parseBiliUrls(d2.data);
-                  var actualQ2 = d2.data.quality || 0;
-                  self.videoUrl = '[降级-' + self.qualityLabel(actualQ2) + '] ' + parsed2.vurl;
-                  var aurl2 = parsed2.aurl;
-                  self.saveWatchHistory(self.currentVideo, parsed2.vurl);
-                  self.navToVideo(self.currentVideo.bvid, parsed2.vurl, aurl2);
-                } else { self.videoUrl = d2.error || '无播放地址'; }
-              } catch(e) { self.videoUrl = '解析失败: ' + e.message; }
-            } else { self.videoUrl = 'HTTP ' + r2.status + ' (降级亦失败)'; }
-          }).catch(function(e2) { self.videoUrl = e2.message || String(e2); });
-        } else {
-          // 其他错误，展示详情
-          var errDetail = '';
-          try { errDetail = JSON.parse(body).error || body.substring(0, 200); } catch(e) { errDetail = body.substring(0, 200); }
-          self.videoUrl = 'HTTP ' + res.status + ': ' + errDetail;
-        }
-      }).catch(function (err) {
-        self.videoUrl = err.message || String(err);
-      });
     }
   },
 
@@ -1318,11 +1756,13 @@ export default {
   justify-content: center;
   align-items: center;
   margin-bottom: 6px;
+  background-color: #2c2c2e;
 }
 
 .rl {
   font-size: 13px;
   font-weight: 500;
+  color: #98989d;
 }
 
 .rail-sp {
@@ -1341,6 +1781,62 @@ export default {
   flex: 1;
   background-color: #000000;
   border-radius: 12px;
+}
+
+.main-top {
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 10px 4px 10px;
+}
+
+.main-top-copy {
+  flex: 1;
+  padding-right: 8px;
+}
+
+.main-title {
+  color: #f5f7fa;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.main-sub {
+  color: #7c8591;
+  font-size: 11px;
+  margin-top: 2px;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.main-top-actions {
+  flex-direction: row;
+  align-items: center;
+}
+
+.mini-btn {
+  min-width: 42px;
+  height: 26px;
+  padding-left: 8px;
+  padding-right: 8px;
+  border-radius: 13px;
+  background-color: #232a33;
+  justify-content: center;
+  align-items: center;
+  margin-left: 6px;
+}
+
+.mini-btn-accent {
+  background-color: #0f3a5f;
+}
+
+.mini-btn-warm {
+  background-color: #4c3417;
+}
+
+.mini-btn-t {
+  color: #dce6ef;
+  font-size: 11px;
 }
 
 .scroll {
@@ -1429,6 +1925,22 @@ export default {
   font-size: 10px;
 }
 
+.vx {
+  color: #9097a1;
+  font-size: 10px;
+  margin-top: 4px;
+  lines: 2;
+  text-overflow: ellipsis;
+}
+
+.vc-user {
+  background-color: #1b222a;
+}
+
+.vc-bangumi {
+  background-color: #271b1d;
+}
+
 /* ===== 弹窗遮罩 ===== */
 .ov {
   position: absolute;
@@ -1452,6 +1964,10 @@ export default {
 
 .pn-sm {
   width: 252px;
+}
+
+.pn-lg {
+  width: 370px;
 }
 
 .p-title {
@@ -1566,5 +2082,172 @@ export default {
   font-size: 10px;
   lines: 4;
   text-overflow: ellipsis;
+}
+
+.bangumi-desc {
+  color: #a8b0bb;
+  font-size: 11px;
+  lines: 4;
+  text-overflow: ellipsis;
+  margin-bottom: 10px;
+}
+
+.episode-scroll {
+  height: 180px;
+  background-color: #15181d;
+  border-radius: 10px;
+  padding: 6px;
+  margin-bottom: 10px;
+}
+
+.episode-item {
+  background-color: #20252d;
+  border-radius: 8px;
+  padding: 8px;
+  margin-bottom: 6px;
+}
+
+.episode-title {
+  color: #f3f6fa;
+  font-size: 12px;
+  font-weight: 500;
+  margin-bottom: 3px;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.episode-sub {
+  color: #7b8592;
+  font-size: 10px;
+  lines: 2;
+  text-overflow: ellipsis;
+}
+
+/* ===== 粉色高亮 ===== */
+.rb-active {
+  background-color: #ff6b9d;
+}
+.rl-active {
+  color: #ffffff;
+}
+
+/* ===== 搜索结果栏 ===== */
+.search-bar {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+}
+.search-kw {
+  color: #7c8591;
+  font-size: 12px;
+  flex: 1;
+  lines: 1;
+  text-overflow: ellipsis;
+  padding-right: 8px;
+}
+.search-actions {
+  flex-direction: row;
+  align-items: center;
+}
+
+/* ===== 主内容包裹 ===== */
+.main-body {
+  flex: 1;
+}
+
+/* ===== 清空历史按钮 ===== */
+.clear-bar {
+  background-color: #2c1010;
+  border-radius: 8px;
+  padding: 10px;
+  justify-content: center;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.clear-bar-t {
+  color: #ff3b30;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+/* ===== 我的页面 ===== */
+.me-panel {
+  flex: 1;
+  padding: 20px 16px;
+}
+.me-name {
+  color: #ffffff;
+  font-size: 20px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.me-meta {
+  color: #8e8e93;
+  font-size: 13px;
+  margin-bottom: 20px;
+}
+.me-actions {
+  flex-direction: row;
+  margin-bottom: 16px;
+}
+.me-entry-row {
+  flex-direction: row;
+  margin-top: 16px;
+}
+.me-entry-btn {
+  flex: 1;
+  background-color: #1c1c1e;
+  border-radius: 10px;
+  padding: 14px;
+  justify-content: center;
+  align-items: center;
+  margin-right: 8px;
+}
+.me-entry-btn:last-child {
+  margin-right: 0;
+}
+.me-entry-t {
+  color: #dce6ef;
+  font-size: 14px;
+  font-weight: 500;
+}
+.pb-r {
+  background-color: #3a1010;
+}
+
+/* ===== 收藏夹列表 ===== */
+.fav-card {
+  flex-direction: row;
+  background-color: #1c1c1e;
+  border-radius: 10px;
+  padding: 10px;
+  margin-bottom: 8px;
+  align-items: center;
+}
+.fav-cover {
+  width: 56px;
+  height: 56px;
+  border-radius: 8px;
+  background-color: #2c2c2e;
+  margin-right: 10px;
+}
+.fav-cover-empty {
+  background-color: #2c2c2e;
+}
+.fav-info {
+  flex: 1;
+}
+.fav-title {
+  color: #f5f7fa;
+  font-size: 14px;
+  font-weight: 500;
+  margin-bottom: 4px;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+.fav-count {
+  color: #7c8591;
+  font-size: 12px;
 }
 </style>

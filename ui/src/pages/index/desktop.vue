@@ -10,7 +10,7 @@
             <!-- 系统信息卡片（移除更新按钮） -->
             <div class="sys-card">
               <div class="sys-inner">
-                <text class="sys-logo">L</text>
+                <text class="sys-logo">计算器</text>
                 <text class="sys-title">LoliAPP</text>
                 <text class="sys-version">v{{ appVersion }}</text>
                 <text class="sys-hint">↑↓ 滑动切页</text>
@@ -23,7 +23,7 @@
             </div>
             <div class="h-app-item" @click="openApp('claude')">
               <image class="app-icon" :src="require('./src/res/desktop/claude.png')" />
-              <text class="app-label">Claude AI</text>
+              <text class="app-label">AI助手</text>
             </div>
             <div class="h-app-item" @click="openApp('music')">
               <image class="app-icon" :src="require('./src/res/desktop/music.png')" />
@@ -36,10 +36,6 @@
             <div class="h-app-item" @click="openApp('fanqie')">
               <image class="app-icon" :src="require('./src/res/desktop/fanqie.png')" />
               <text class="app-label">番茄小说</text>
-            </div>
-            <div class="h-app-item" @click="openApp('camera')">
-              <image class="app-icon" :src="require('./src/res/desktop/ios_camera.png')" />
-              <text class="app-label">拍照</text>
             </div>
             <div class="h-app-item" @click="openApp('gallery')">
               <image class="app-icon" :src="require('./src/res/desktop/ios_photos.png')" />
@@ -199,7 +195,7 @@
 <script>
 import { musicMixin } from '../../res/music.js';
 import { qqBgMixin } from '../../res/qqbot.js';
-import { nowVersion } from '../../res/version.js';
+import { nowVersion, buildCode } from '../../res/version.js';
 
 export default {
   name: 'desktop',
@@ -208,6 +204,7 @@ export default {
   data() {
     return {
       appVersion: nowVersion || '1.0.0',
+      appBuildCode: buildCode || 'dev',
       desktopMessages: [],
       time: '12:00',
       date: '10月24日 周四',
@@ -302,24 +299,27 @@ export default {
 
 /* 系统信息卡片 */
 .sys-card {
-  width: 120px;
-  height: 200px;
+  width: 160px;
+  height: 160px;
   margin-right: 20px;
-  background-color: #5b21b6;
-  border-radius: 24px;
-  padding: 4px;
+  background-color: #1976ff;
+  border-radius: 30px;
+  padding: 0;
+  border-width: 1px;
+  border-style: solid;
+  border-color: rgba(255,255,255,0.28);
 }
 .sys-inner {
   flex: 1;
   justify-content: center;
   align-items: center;
-  padding: 14px 10px;
+  padding: 18px 14px;
 }
 .sys-logo {
   color: #ffffff;
-  font-size: 36px;
+  font-size: 20px;
   font-weight: bold;
-  margin-bottom: 6px;
+  margin-bottom: 10px;
 }
 .sys-title {
   color: #ffffff;
@@ -328,26 +328,26 @@ export default {
   margin-bottom: 4px;
 }
 .sys-version {
-  color: rgba(255,255,255,0.65);
+  color: rgba(255,255,255,0.78);
   font-size: 12px;
-  margin-bottom: 14px;
+  margin-bottom: 12px;
 }
 .sys-hint {
-  color: rgba(255,255,255,0.5);
+  color: rgba(255,255,255,0.72);
   font-size: 11px;
   text-align: center;
 }
 
 /* 应用图标 */
 .h-app-item {
-  width: 96px;
+  width: 118px;
   height: 200px;
   justify-content: center;
   align-items: center;
   margin-right: 4px;
 }
 .h-app-item:active { opacity: 0.65; }
-.app-icon { width: 72px; height: 72px; margin-bottom: 10px; border-radius: 18px; }
+.app-icon { width: 100px; height: 100px; margin-bottom: 10px; }
 .app-label { color: #e2e8f0; font-size: 12px; text-align: center; }
 
 /* ===== 第2页：消息+时钟 ===== */
@@ -479,8 +479,8 @@ export default {
   position: absolute;
   top: 64px;
   transition-property: transform;
-  transition-duration: 0.4s;
-  transition-timing-function: ease-in-out;
+  transition-duration: 0.55s;
+  transition-timing-function: ease-out;
 }
 .lyric-line { width: 100%; height: 32px; line-height: 32px; text-align: center; color: rgba(255,255,255,0.28); font-size: 13px; }
 .lyric-active { color: #f8fafc; font-size: 15px; font-weight: bold; }

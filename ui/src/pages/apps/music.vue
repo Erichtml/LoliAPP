@@ -67,6 +67,12 @@
                 <div class="head-action head-action-muted" @click="toggleSelectAllSongs">
                   <text class="head-action-txt">{{ allDisplaySongsSelected ? '清空' : '全选' }}</text>
                 </div>
+                <div class="head-action" @click="batchPlaySelected">
+                  <text class="head-action-txt">播放{{ selectedSongCount ? '(' + selectedSongCount + ')' : '' }}</text>
+                </div>
+                <div class="head-action head-action-muted" @click="batchAppendSelected">
+                  <text class="head-action-txt">加入列表</text>
+                </div>
                 <div class="head-action" @click="startBatchDownload">
                   <text class="head-action-txt">{{ batchDownloadRunning ? '下载中' : ('下载' + (selectedSongCount ? '(' + selectedSongCount + ')' : '')) }}</text>
                 </div>
@@ -246,6 +252,12 @@
               </div>
               <div class="pb pb-g" @click="downloadSong">
                 <text class="pb-t">下载</text>
+              </div>
+              <div class="pb pb-g" @click="playNextSong">
+                <text class="pb-t">下一首</text>
+              </div>
+              <div class="pb pb-g" @click="addToQueue">
+                <text class="pb-t">加入列表</text>
               </div>
               <div class="pb pb-g" @click="showLyric">
                 <text class="pb-t">歌词</text>
@@ -553,7 +565,13 @@ export default {
         var ar = typeof rank[a.status] === 'number' ? rank[a.status] : 9;
         var br = typeof rank[b.status] === 'number' ? rank[b.status] : 9;
         if (ar !== br) return ar - br;
-        return (b.updated_at || 0) - (a.updated_at || 0);
+        var ap = typeof a.progress_pct === 'number' ? a.progress_pct : 0;
+        var bp = typeof b.progress_pct === 'number' ? b.progress_pct : 0;
+        if (ap !== bp) return bp - ap;
+        var ac = typeof a.created_at === 'number' ? a.created_at : 0;
+        var bc = typeof b.created_at === 'number' ? b.created_at : 0;
+        if (ac !== bc) return ac - bc;
+        return String(a.id || '').localeCompare(String(b.id || ''));
       });
       return list;
     },
@@ -766,6 +784,26 @@ export default {
         self.goMine();
       }, 300);
     }, 600);
+
+    // 监听 music_command（来自文件管理器等外部页面）
+    // 注意：本页面 _doPlay 只发 play_song，文件管理器只发 play_list
+    if (typeof $falcon !== 'undefined' && $falcon.on) {
+      this._musicCommandHandler = function (e) {
+        var payload = (e && e.data) ? e.data : e;
+        if (!payload || !payload.action) return;
+        var song = null;
+        if (payload.action === 'play_list' && payload.list && payload.list.length) {
+          var idx = (typeof payload.startIdx === 'number') ? payload.startIdx : 0;
+          if (idx < 0 || idx >= payload.list.length) idx = 0;
+          song = payload.list[idx];
+        } else {
+          return; // play_song 由桌面 musicMixin 处理，本页面不重复处理
+        }
+        if (!song) return;
+        self._handleExternalSong(song);
+      };
+      $falcon.on('music_command', this._musicCommandHandler);
+    }
   },
 
   methods: {
@@ -893,7 +931,10 @@ export default {
       }
     },
     openPlayerEntry: function () {
-      this.showToast(this.nowPlaying.title ? '播放器界面暂未实现' : '播放器暂未实现');
+      // 回到桌面播控页
+      if (this.$page && typeof this.$page.finish === 'function') {
+        this.$page.finish();
+      }
     },
     openDownloadSettings: function () {
       this.showDownloadSettingsModal = true;
@@ -990,14 +1031,11 @@ export default {
         }
         this.downloadTasks = saved.map(function (item) {
           var task = Object.assign({}, item || {});
+          if (typeof task.created_at !== 'number') task.created_at = typeof task.updated_at === 'number' ? task.updated_at : Date.now();
           if (typeof task.progress_pct !== 'number') task.progress_pct = 0;
           if (typeof task.progress_downloaded !== 'number') task.progress_downloaded = 0;
           if (typeof task.progress_total !== 'number') task.progress_total = 0;
-          if (task.status === 'downloading') {
-            task.status = 'failed';
-            task.error = task.error || '上次下载中断，请重试';
-            task.progress_text = '下载中断';
-          }
+          if (task.status === 'downloading' && !task.progress_text) task.progress_text = '下载中...';
           return task;
         });
         this.saveDownloadTasks();
@@ -1489,13 +1527,61 @@ export default {
       if (!this.batchDownloadRunning) this.batchStatusText = '';
     },
     exitBatchSelectMode: function () {
-      if (this.batchDownloadRunning) {
-        this.showToast('批量下载进行中');
-        return;
-      }
       this.batchSelectMode = false;
       this.selectedSongMap = {};
       this.batchStatusText = '';
+    },
+    batchPlaySelected: function () {
+      var self = this;
+      var songs = (this.displaySongs || []).filter(function (s) {
+        return s && s.song_mid && self.selectedSongMap && self.selectedSongMap[s.song_mid];
+      });
+      if (songs.length === 0) { this.showToast('请先选择歌曲'); return; }
+      try {
+        if (typeof $falcon !== 'undefined' && $falcon.trigger) {
+          $falcon.trigger('music_command', {
+            action: 'play_list',
+            list: songs.map(function (s) {
+              return {
+                song_mid: s.song_mid, media_mid: s.media_mid || '',
+                title: s.title || '', singer_text: s.singer_text || '',
+                cover: s.cover || '', duration: s.duration || 0,
+                play_url: s.play_url || ''
+              };
+            }),
+            startIdx: 0
+          });
+        }
+        this.showToast('正在播放 ' + songs.length + ' 首歌曲');
+        if (this.$page && typeof this.$page.finish === 'function') {
+          var self2 = this;
+          setTimeout(function () { self2.$page.finish(); }, 300);
+        }
+      } catch (e) { this.showToast('播放失败'); }
+    },
+    batchAppendSelected: function () {
+      var self = this;
+      var songs = (this.displaySongs || []).filter(function (s) {
+        return s && s.song_mid && self.selectedSongMap && self.selectedSongMap[s.song_mid];
+      });
+      if (songs.length === 0) { this.showToast('请先选择歌曲'); return; }
+      try {
+        if (typeof $falcon !== 'undefined' && $falcon.trigger) {
+          $falcon.trigger('music_command', {
+            action: 'append_queue',
+            songs: songs.map(function (s) {
+              return {
+                song_mid: s.song_mid, media_mid: s.media_mid || '',
+                title: s.title || '', singer_text: s.singer_text || '',
+                cover: s.cover || '', duration: s.duration || 0,
+                play_url: s.play_url || ''
+              };
+            })
+          });
+        }
+        this.showToast('已添加 ' + songs.length + ' 首到播放列表');
+        this.exitBatchSelectMode();
+      } catch (e) { this.showToast('添加失败'); }
     },
     isSongSelected: function (songMid) {
       return !!(songMid && this.selectedSongMap && this.selectedSongMap[songMid]);
@@ -1613,10 +1699,22 @@ export default {
       });
     },
 
-    // 触发实际播放（本地文件路径或远程 URL 均可）
-    _doPlay: function (playUrl, isLocal) {
+    // 外部页面（文件管理器等）发来的播放请求
+    _handleExternalSong: function (song) {
+      if (!song || !song.song_mid) return;
+      this.currentSong = song;
+      this.selectedQuality = song.quality || '128';
+      this.songUrl = '';
+      this.lyricText = '';
+      // 外部页面发来的 play_list / play_song 已由桌面 musicMixin 接管实际播放，
+      // 这里仅同步页面状态，避免重复触发一次播放导致本地首曲异常。
+    },
+
+    // 触发实际播放（远程 URL）
+    // 通过 music_command 事件委托给桌面 musicMixin
+    _doPlay: function (playUrl) {
       var self = this;
-      self.songUrl = isLocal ? ('本地: ' + playUrl) : playUrl;
+      self.songUrl = playUrl;
 
       self.nowPlaying = {
         song_mid: self.currentSong.song_mid,
@@ -1632,22 +1730,34 @@ export default {
 
       try {
         if (self.Dbase) {
-          try {
-            var pending = {
-              id: self.currentSong.song_mid || playUrl,
-              name: (self.currentSong.title || '') + (self.currentSong.singer_text ? (' - ' + self.currentSong.singer_text) : ''),
-              url: playUrl,
+          self.Dbase.write('system_current_song', {
+            id: self.currentSong.song_mid || playUrl,
+            name: (self.currentSong.title || '') + (self.currentSong.singer_text ? (' - ' + self.currentSong.singer_text) : ''),
+            url: playUrl,
+            cover: self.currentSong.cover || '',
+            duration: self.currentSong.duration || 0,
+            quality: self.selectedQuality || '128',
+            ts: Date.now()
+          });
+        }
+
+        // 发送播放命令给桌面 musicMixin
+        if (typeof $falcon !== 'undefined' && $falcon.trigger) {
+          $falcon.trigger('music_command', {
+            action: 'play_song',
+            replaceQueue: true,
+            song: {
+              song_mid: self.currentSong.song_mid,
+              media_mid: self.currentSong.media_mid || '',
+              title: self.currentSong.title || '',
+              singer_text: self.currentSong.singer_text || '',
               cover: self.currentSong.cover || '',
-              ts: Date.now()
-            };
-            self.Dbase.write('apps_music_pending', pending);
-          } catch (e) {}
+              duration: self.currentSong.duration || 0,
+              play_url: playUrl
+            }
+          });
         }
-        var vid = self.bridge && self.bridge.Video;
-        if (vid && typeof vid.playAudio === 'function') {
-          try { vid.stopAudio(); } catch (e2) {}
-          vid.playAudio(playUrl);
-        }
+
         if (self.$page && typeof self.$page.finish === 'function') {
           self.$page.finish();
         }
@@ -1667,70 +1777,70 @@ export default {
           return;
         }
 
-        var remoteUrl = result.play_url;
         self.selectedQuality = result.quality;
-
-        // 若无 downloadToFile，直接用远程 URL 播放
-        if (!self.Fetch || typeof self.Fetch.downloadToFile !== 'function') {
-          self._doPlay(remoteUrl, false);
-          return;
-        }
-
-        // ------- 先缓存到 /tmp/loli/music-tmp/ 再播放 -------
-        var tmpDir  = '/tmp/loli/music-tmp';
-        var tmpFile = tmpDir + '/' + self.currentSong.song_mid + '.' + self.getExtFromUrl(remoteUrl);
-
-        var startCache = function () {
-          self.songUrl = '缓存中(0%)...';
-          var handle = self.Fetch.downloadToFile(remoteUrl, tmpFile, { timeout: 120 });
-          var timer = setInterval(function () {
-            try {
-              var events = handle.poll();
-              for (var i = 0; i < events.length; i++) {
-                var evt = events[i];
-                if (evt.type === 'progress') {
-                  if (evt.total > 0) {
-                    var pct = Math.floor(evt.downloaded / evt.total * 100);
-                    self.songUrl = '缓存中(' + pct + '%)...';
-                  } else {
-                    var kb = Math.floor(evt.downloaded / 1024);
-                    self.songUrl = '缓存中(' + kb + 'KB)...';
-                  }
-                } else if (evt.type === 'done') {
-                  clearInterval(timer);
-                  handle.destroy();
-                  self._doPlay(tmpFile, true);
-                } else if (evt.type === 'error') {
-                  clearInterval(timer);
-                  handle.destroy();
-                  // 缓存失败，退回远程 URL 直接播放
-                  self.songUrl = '缓存失败，直接播放: ' + (evt.error || '');
-                  self._doPlay(remoteUrl, false);
-                }
-              }
-              if (handle.isFinished()) {
-                clearInterval(timer);
-                handle.destroy();
-              }
-            } catch (e) {
-              clearInterval(timer);
-              self.songUrl = '缓存异常，直接播放';
-              self._doPlay(remoteUrl, false);
-            }
-          }, 500);
-        };
-
-        // 确保目录存在
-        if (self.shellReady) {
-          self.asyncRunShell('mkdir -p "' + tmpDir + '"').then(startCache);
-        } else {
-          startCache();
-        }
+        self._doPlay(result.play_url);
       }).catch(function (err) {
         self.songUrl = err.message || String(err);
       });
     },
 
+    playNextSong: function () {
+      if (!this.Fetch || !this.currentSong.song_mid) return;
+      var self = this;
+      self.fetchSongUrlWithFallbacks(self.currentSong, self.selectedQuality).then(function (result) {
+        if (!result || !result.ok || !result.play_url) {
+          self.showToast('无可用播放地址');
+          return;
+        }
+        try {
+          if (typeof $falcon !== 'undefined' && $falcon.trigger) {
+            $falcon.trigger('music_command', {
+              action: 'insert_next',
+              song: {
+                song_mid: self.currentSong.song_mid,
+                media_mid: self.currentSong.media_mid || '',
+                title: self.currentSong.title || '',
+                singer_text: self.currentSong.singer_text || '',
+                cover: self.currentSong.cover || '',
+                duration: self.currentSong.duration || 0,
+                play_url: result.play_url
+              }
+            });
+          }
+          self.showToast('已插入下一首');
+          self.showSongModal = false;
+        } catch (e) { self.showToast('操作失败'); }
+      }).catch(function () { self.showToast('获取地址失败'); });
+    },
+
+    addToQueue: function () {
+      if (!this.Fetch || !this.currentSong.song_mid) return;
+      var self = this;
+      self.fetchSongUrlWithFallbacks(self.currentSong, self.selectedQuality).then(function (result) {
+        if (!result || !result.ok || !result.play_url) {
+          self.showToast('无可用播放地址');
+          return;
+        }
+        try {
+          if (typeof $falcon !== 'undefined' && $falcon.trigger) {
+            $falcon.trigger('music_command', {
+              action: 'append_queue',
+              songs: [{
+                song_mid: self.currentSong.song_mid,
+                media_mid: self.currentSong.media_mid || '',
+                title: self.currentSong.title || '',
+                singer_text: self.currentSong.singer_text || '',
+                cover: self.currentSong.cover || '',
+                duration: self.currentSong.duration || 0,
+                play_url: result.play_url
+              }]
+            });
+          }
+          self.showToast('已加入播放列表');
+          self.showSongModal = false;
+        } catch (e) { self.showToast('操作失败'); }
+      }).catch(function () { self.showToast('获取地址失败'); });
+    },
 
     showLyric: function () {
       if (!this.Fetch || !this.currentSong.song_mid) return;
@@ -2376,7 +2486,19 @@ export default {
       this.currentSong = this.playQueue[0];
       this.songUrl = '';
       this.lyricText = '';
-      this.showSongModal = true;
+      this.showSongModal = false;
+      try {
+        if (typeof $falcon !== 'undefined' && $falcon.trigger) {
+          $falcon.trigger('music_command', {
+            action: 'play_list',
+            list: this.playlistSongs.slice(),
+            startIdx: 0
+          });
+        }
+        if (this.$page && typeof this.$page.finish === 'function') {
+          this.$page.finish();
+        }
+      } catch (e) {}
     },
 
     // ===== 正在播放 =====
@@ -2387,31 +2509,18 @@ export default {
     replayCurrent: function () {
       if (!this.nowPlaying.play_url) return;
       try {
-        if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.trigger === 'function') {
-          var t = this.nowPlaying.title || '';
-          var s = this.nowPlaying.singer_text || '';
-          var name = t + (s ? (' - ' + s) : '');
-          $falcon.trigger('apps_music', {
-            action: 'play',
+        if (typeof $falcon !== 'undefined' && $falcon.trigger) {
+          $falcon.trigger('music_command', {
+            action: 'play_song',
             song: {
-              id: this.nowPlaying.song_mid || this.nowPlaying.play_url,
-              name: name || t || '音乐',
-              url: this.nowPlaying.play_url,
-              cover: this.nowPlaying.cover || ''
+              song_mid: this.nowPlaying.song_mid || this.nowPlaying.play_url,
+              title: this.nowPlaying.title || '',
+              singer_text: this.nowPlaying.singer_text || '',
+              cover: this.nowPlaying.cover || '',
+              duration: this.nowPlaying.duration || 0,
+              play_url: this.nowPlaying.play_url
             }
           });
-        }
-        if (this.Dbase) {
-          try {
-            var pending = {
-              id: this.nowPlaying.song_mid || this.nowPlaying.play_url,
-              name: (this.nowPlaying.title || '') + (this.nowPlaying.singer_text ? (' - ' + this.nowPlaying.singer_text) : ''),
-              url: this.nowPlaying.play_url,
-              cover: this.nowPlaying.cover || '',
-              ts: Date.now()
-            };
-            this.Dbase.write('apps_music_pending', pending);
-          } catch (e) {}
         }
         if (this.$page && typeof this.$page.finish === 'function') {
           this.$page.finish();
@@ -2514,6 +2623,9 @@ export default {
   beforeDestroy: function () {
     this.stopPolling();
     if (this.toastTimer) clearTimeout(this.toastTimer);
+    if (this._musicCommandHandler && typeof $falcon !== 'undefined' && $falcon.off) {
+      $falcon.off('music_command', this._musicCommandHandler);
+    }
   }
 };
 </script>

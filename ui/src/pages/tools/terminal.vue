@@ -69,7 +69,21 @@
       <div class="claw-panel">
         <div class="claw-header">
           <text class="claw-title">Claw AI</text>
+          <div class="claw-settings-btn" @click="showClawSettings = !showClawSettings"><text class="claw-close-t">⚙</text></div>
           <div class="claw-close" @click="clawMode = false"><text class="claw-close-t">X</text></div>
+        </div>
+        <div v-if="showClawSettings" class="claw-settings-panel">
+          <div class="claw-set-row" @click="editClawApiBase">
+            <text class="claw-set-label">Base URL</text>
+            <text class="claw-set-val">{{ aiApiBase }}</text>
+          </div>
+          <div class="claw-set-row" @click="editClawApiKey">
+            <text class="claw-set-label">API Key</text>
+            <text class="claw-set-val">{{ aiApiKey.substring(0, 12) }}...</text>
+          </div>
+          <div class="claw-set-actions">
+            <div class="claw-set-btn" @click="resetClawConfig"><text class="claw-set-btn-t">恢复默认</text></div>
+          </div>
         </div>
         <scroller class="claw-output">
           <div v-if="clawMessages.length === 0" class="claw-empty">
@@ -109,7 +123,7 @@
 </template>
 
 <script>
-import { DEFAULT_API_BASE, loadApiBase } from '../../utils/api-config.js';
+import { DEFAULT_API_BASE, loadApiBase, saveApiBase } from '../../utils/api-config.js';
 
 var COLS = 42;
 var ROWS = 12;
@@ -176,9 +190,9 @@ export default {
       row1: ['q','w','e','r','t','y','u','i','o','p'],
       row2: ['a','s','d','f','g','h','j','k','l'],
       row3: ['z','x','c','v','b','n','m'],
-      clawMode: false, clawInput: '', clawMessages: [], clawLoading: false,
+      clawMode: false, clawInput: '', clawMessages: [], clawLoading: false, showClawSettings: false,
       aiApiBase: DEFAULT_API_BASE,
-      aiApiKey: 'sk-57e2a88713ee49e44a5ef323f24ec609',
+      aiApiKey: '',
       aiModel: 'deepseek',
       _pendingInitPath: null, _lastPtyDataTime: 0, _tabSyncTimer: null
     };
@@ -200,7 +214,8 @@ export default {
       if (!M || !M.Shell || !M.Shell.openPty) { self.statusText = 'Bridge不可用'; self.addScrollback({ text: '[错误] Bridge不可用', fg: 1, bg: 0 }); self.refreshScreen(); return; }
       self.shell = M.Shell; if (M.Fetch) self.Fetch = M.Fetch;
       self.Dbase = M.Datas || M.Dbase || null;
-      self.aiApiBase = loadApiBase(self.Dbase);
+      self.aiApiBase = self.loadAiApiBase();
+      self.aiApiKey = self.loadAiApiKey();
       var ok = false; try { ok = self.shell.openPty(COLS, ROWS); } catch(e) { self.addScrollback({ text: '[PTY错误] '+String(e), fg: 1, bg: 0 }); self.refreshScreen(); return; }
       if (!ok) { self.statusText = 'PTY失败'; self.addScrollback({ text: '[错误] openPty失败', fg: 1, bg: 0 }); self.refreshScreen(); return; }
       self.ptyRunning = true; self.statusText = 'PTY就绪'; self.startReadLoop(); self.startBlink();
@@ -244,7 +259,44 @@ export default {
     getInputLineFromScreen() { try { var row = this.buf.screen[this.buf.curY]; if (!row) return ''; var text = ''; for (var c = 0; c < row.length; c++) text += (row[c] ? row[c].ch : ' '); text = text.replace(/\s+$/, ''); var prompts = ['$ ','# ','% ','> ']; for (var i = 0; i < prompts.length; i++) { var idx = text.lastIndexOf(prompts[i]); if (idx >= 0) return text.substring(idx + prompts[i].length); } return text; } catch(e) { return ''; } },
     goBack() { this.cleanup(); try { if (this.$page && typeof this.$page.finish === 'function') this.$page.finish(); else $falcon.navTo('desktop', {}); } catch(e) { $falcon.navTo('desktop', {}); } },
     cleanup() { if (this.readTimer) { clearTimeout(this.readTimer); this.readTimer = null; } if (this.blinkTimer) { clearInterval(this.blinkTimer); this.blinkTimer = null; } if (this._tabSyncTimer) { clearTimeout(this._tabSyncTimer); this._tabSyncTimer = null; } if (this.shell) { try { this.shell.closePty(); } catch(e) {} } this.ptyRunning = false; },
-    toggleClaw() { this.clawMode = !this.clawMode; },
+    // ========== AI 配置管理 ==========
+    loadAiApiBase() {
+      if (!this.Dbase) return loadApiBase(null);
+      try { var s = this.Dbase.read('ai_api_base'); if (s && typeof s === 'string' && s.trim()) return s.trim(); } catch (e) {}
+      return loadApiBase(this.Dbase);
+    },
+    loadAiApiKey() {
+      if (!this.Dbase) return this.aiApiKey;
+      try { var s = this.Dbase.read('ai_api_key'); if (s && typeof s === 'string' && s.trim()) return s.trim(); } catch (e) {}
+      return this.aiApiKey;
+    },
+    saveClawConfig() {
+      if (!this.Dbase) return;
+      try { this.Dbase.write('ai_api_base', this.aiApiBase); this.Dbase.write('ai_api_key', this.aiApiKey); } catch (e) {}
+    },
+    resetClawConfig() {
+      this.aiApiBase = loadApiBase(this.Dbase);
+      this.aiApiKey = '';
+      if (this.Dbase) { try { this.Dbase.write('ai_api_base', null); this.Dbase.write('ai_api_key', null); } catch (e) {} }
+    },
+    editClawApiBase() {
+      var self = this;
+      try {
+        $falcon.navTo('tools_keyboard', { data: self.aiApiBase });
+        var handler = function(e) { $falcon.off('tools_keyboard', handler); var val = ''; if (typeof e === 'string') val = e; else if (e && typeof e === 'object') { if (typeof e.data === 'string') val = e.data; else if (e.data && typeof e.data === 'object' && typeof e.data.data === 'string') val = e.data.data; else if (typeof e.value === 'string') val = e.value; else if (typeof e.text === 'string') val = e.text; } if (typeof val === 'string' && val.trim()) { self.aiApiBase = val.trim().replace(/\/+$/, ''); self.saveClawConfig(); } };
+        $falcon.on('tools_keyboard', handler);
+      } catch (e) {}
+    },
+    editClawApiKey() {
+      var self = this;
+      try {
+        $falcon.navTo('tools_keyboard', { data: self.aiApiKey });
+        var handler = function(e) { $falcon.off('tools_keyboard', handler); var val = ''; if (typeof e === 'string') val = e; else if (e && typeof e === 'object') { if (typeof e.data === 'string') val = e.data; else if (e.data && typeof e.data === 'object' && typeof e.data.data === 'string') val = e.data.data; else if (typeof e.value === 'string') val = e.value; else if (typeof e.text === 'string') val = e.text; } if (typeof val === 'string' && val.trim()) { self.aiApiKey = val.trim(); self.saveClawConfig(); } };
+        $falcon.on('tools_keyboard', handler);
+      } catch (e) {}
+    },
+
+    toggleClaw() { this.clawMode = !this.clawMode; this.showClawSettings = false; },
     openClawKeyboard() { var self = this; try { $falcon.navTo('tools_keyboard', { data: self.clawInput }); var handler = function(e) { $falcon.off('tools_keyboard', handler); var d = e && e.data !== undefined ? e.data : e; self.clawInput = (typeof d === 'string') ? d : (d && d.value) || ''; }; $falcon.on('tools_keyboard', handler); } catch(e) {} },
     getTermContext() { var lines = []; var start = Math.max(0, this.scrollbackLines.length - 10); for (var i = start; i < this.scrollbackLines.length; i++) lines.push(this.scrollbackLines[i].text); for (var j = 0; j < this.screenLines.length; j++) lines.push(this.screenLines[j].text); return lines.join('\n'); },
     buildClawHistory() { var msgs = []; var start = Math.max(0, this.clawMessages.length - 10); for (var i = start; i < this.clawMessages.length; i++) { var m = this.clawMessages[i]; if (m.role === 'user') { msgs.push({ role: 'user', content: m.text }); } else if (m.role === 'ai') { var content = m.text; if (m.cmds) for (var j = 0; j < m.cmds.length; j++) { var c = m.cmds[j]; content += '\n```shell\n'+c.cmd+'\n```'; if (c.state==='done'&&c.output) content += '\n'+c.output; } msgs.push({ role: 'assistant', content: content }); } } return msgs; },
@@ -340,4 +392,13 @@ export default {
 .claw-send { width: 48px; height: 26px; background-color: #1a4a1a; border-radius: 4px; justify-content: center; align-items: center; }
 .claw-send:active { background-color: #2a7a2a; }
 .claw-btn-t { color: #fff; font-size: 12px; font-weight: bold; }
+.claw-settings-btn { width: 24px; height: 22px; background-color: #1a2a1a; border-radius: 4px; justify-content: center; align-items: center; margin-right: 4px; }
+.claw-settings-btn:active { background-color: #2a4a2a; }
+.claw-settings-panel { padding: 8px 10px; flex-direction: column; border-bottom-width: 1px; border-bottom-color: #1a3a20; border-bottom-style: solid; background-color: #0d1a10; }
+.claw-set-row { flex-direction: row; align-items: center; justify-content: space-between; padding: 6px 8px; background-color: #1a2a1a; border-radius: 4px; margin-bottom: 4px; }
+.claw-set-label { color: #6a8a6a; font-size: 11px; }
+.claw-set-val { color: #ccffcc; font-size: 11px; max-width: 140px; text-overflow: ellipsis; overflow: hidden; }
+.claw-set-actions { flex-direction: row; margin-top: 4px; }
+.claw-set-btn { height: 24px; background-color: #1a2a1a; border-radius: 4px; justify-content: center; align-items: center; padding: 0 10px; }
+.claw-set-btn-t { color: #6a8a6a; font-size: 11px; }
 </style>

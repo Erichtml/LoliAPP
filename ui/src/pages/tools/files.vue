@@ -79,16 +79,23 @@
               <text class="path-txt">{{ currentPath }}</text>
             </div>
             <div class="nav-mini-btns">
-              <div v-if="pickerMode" class="mini-btn confirm-btn" @click="confirmCurrentDir"><text class="mini-btn-txt confirm-txt">选择此目录</text></div>
-              <div v-if="pickerMode" class="mini-btn cancel-btn" @click="closePicker"><text class="mini-btn-txt cancel-txt">取消</text></div>
-              <div class="mini-btn" @click="navRoot"><text class="mini-btn-txt">根目录</text></div>
-              <div class="mini-btn" @click="navUp"><text class="mini-btn-txt">上一级</text></div>
-              <div class="mini-btn term-btn" @click="openTermHere"><text class="mini-btn-txt term-txt">▶TERM</text></div>
+              <template v-if="pickerMode">
+                <div v-if="pickerType === 'dir'" class="mini-btn confirm-btn" @click="confirmCurrentDir"><text class="mini-btn-txt confirm-txt">选择此目录</text></div>
+                <div v-if="pickerType === 'file'" class="mini-btn confirm-btn" @click="confirmSelectedFile"><text class="mini-btn-txt confirm-txt">选择此文件</text></div>
+                <div class="mini-btn cancel-btn" @click="closePicker"><text class="mini-btn-txt cancel-txt">取消</text></div>
+                <div class="mini-btn" @click="navRoot"><text class="mini-btn-txt">根目录</text></div>
+                <div class="mini-btn" @click="navUp"><text class="mini-btn-txt">上一级</text></div>
+              </template>
+              <template v-else>
+                <div class="mini-btn" @click="navRoot"><text class="mini-btn-txt">根目录</text></div>
+                <div class="mini-btn" @click="navUp"><text class="mini-btn-txt">上一级</text></div>
+                <div class="mini-btn term-btn" @click="openTermHere"><text class="mini-btn-txt term-txt">▶TERM</text></div>
+              </template>
             </div>
           </div>
 
           <div v-if="pickerMode" class="picker-tip">
-            <text class="picker-tip-txt">{{ pickerTitle }}: 点击文件夹进入，确认当前路径即可</text>
+            <text class="picker-tip-txt">{{ pickerType === 'file' ? (pickerTitle + ': 点击文件夹进入，选择文件后确认') : (pickerTitle + ': 点击文件夹进入，确认当前路径即可') }}</text>
           </div>
 
           <scroller class="file-scroller">
@@ -108,14 +115,21 @@
         <!-- 右侧操作区 (针对矮屏重构) -->
         <div class="file-action-area">
           <scroller class="action-scroll">
-            <div v-if="selectedFile" class="action-content">
+            <!-- 普通模式：选中文件 -->
+            <div v-if="selectedFile && !pickerMode" class="action-content">
               <text class="sel-info">已选: {{ selectedFile.name }}</text>
-              
+
               <div class="big-btn primary" @click="handleOpenFile(selectedFile)">
                 <text class="big-btn-text">▶ {{ getActionText(selectedFile.type) }}</text>
               </div>
-              
-              <div v-if="selectedFile.type !== 'folder' && !selectedFile.is_dir" class="reader-action-row">
+
+              <div v-if="isAudioFile(selectedFile.name)" class="reader-action-row">
+                <div class="reader-action-btn" style="background-color: rgba(191,90,242,0.15);" @click="openAudioPlayer((currentPath === '/' ? '' : currentPath) + '/' + selectedFile.name)">
+                  <text class="reader-action-text" style="color: #BF5AF2;">用播放器播放</text>
+                </div>
+              </div>
+
+              <div v-if="selectedFile.type !== 'folder' && !selectedFile.is_dir && !isAudioFile(selectedFile.name)" class="reader-action-row">
                 <div class="reader-action-btn" @click="openWithReader(selectedFile)">
                   <text class="reader-action-text">用小说阅读器打开</text>
                 </div>
@@ -128,17 +142,29 @@
                 </div>
               </scroller>
             </div>
-            
-            <div v-else class="empty-tip">
-              <text class="tip-text">请在左侧选择文件</text>
+
+            <!-- 普通模式：未选中 -->
+            <div v-else-if="!pickerMode" class="action-content">
+              <div class="global-actions">
+                <div class="square-btn" @click="actionNewFile"><text class="sq-text">+ 文件</text></div>
+                <div class="square-btn" @click="actionNewDir"><text class="sq-text">+ 文件夹</text></div>
+              </div>
+            </div>
+
+            <!-- 选择器模式 -->
+            <div v-if="pickerMode" class="action-content">
+              <div v-if="selectedFile && (selectedFile.type === 'folder' || selectedFile.is_dir)" class="action-content">
+                <text class="sel-info">已选: {{ selectedFile.name }}</text>
+                <div class="big-btn primary" @click="enterDir(selectedFile.name)">
+                  <text class="big-btn-text">打开</text>
+                </div>
+              </div>
+              <div class="global-actions">
+                <div class="square-btn" @click="actionNewFile"><text class="sq-text">+ 文件</text></div>
+                <div class="square-btn" @click="actionNewDir"><text class="sq-text">+ 文件夹</text></div>
+              </div>
             </div>
           </scroller>
-
-          <!-- 全局操作放底部 -->
-          <div class="global-actions">
-            <div class="square-btn" @click="actionNewFile"><text class="sq-text">+ 文件</text></div>
-            <div class="square-btn" @click="actionNewDir"><text class="sq-text">+ 文件夹</text></div>
-          </div>
         </div>
       </div>
 
@@ -187,7 +213,10 @@
                 <div v-if="isVideoFile(item.name)" class="act-btn btn-play" @click="playCloudVideo(item)">
                   <text class="act-text">播放</text>
                 </div>
-                
+                <div v-if="isAudioFile(item.name)" class="act-btn btn-play" @click="playCloudAudio(item)">
+                  <text class="act-text">播放</text>
+                </div>
+
                 <div v-if="!isDownloaded(item)" class="act-btn btn-dl" @click="downloadFile(item)">
                   <text class="act-text">{{ item._downloading ? '下载中...' : '下载' }}</text>
                 </div>
@@ -221,6 +250,7 @@ export default {
       currentPath: '/userdisk/data',
       selectedFile: null,
       pickerMode: false,
+      pickerType: 'dir',
       pickerEvent: 'folder_picker',
       pickerTitle: '选择目录',
       pickerInitialPath: '',
@@ -261,6 +291,17 @@ export default {
       const mode = String(opt.mode || opt.pickerMode || '').toLowerCase();
       if (mode === 'pick_dir' || mode === 'folder_picker') {
         this.pickerMode = true;
+        this.pickerType = 'dir';
+        this.currentTab = 'files';
+        if (opt.event) this.pickerEvent = String(opt.event);
+        if (opt.title) this.pickerTitle = String(opt.title);
+        if (opt.initialPath) {
+          this.pickerInitialPath = String(opt.initialPath);
+          this.currentPath = this.pickerInitialPath;
+        }
+      } else if (mode === 'pick_file' || mode === 'file_picker') {
+        this.pickerMode = true;
+        this.pickerType = 'file';
         this.currentTab = 'files';
         if (opt.event) this.pickerEvent = String(opt.event);
         if (opt.title) this.pickerTitle = String(opt.title);
@@ -394,7 +435,8 @@ export default {
     openLocalDownload(item) {
       const localPath = this.downloadRegistry[item.path];
       if (localPath) {
-        if (this.isVideoFile(item.name)) this.openVideoPlayer(localPath);
+        if (this.isAudioFile(item.name)) this.openAudioPlayer(localPath);
+        else if (this.isVideoFile(item.name)) this.openVideoPlayer(localPath);
         else if (this.filesBridge && this.filesBridge.openFile) this.filesBridge.openFile(localPath);
       }
     },
@@ -493,7 +535,8 @@ export default {
         this.enterDir(file.name);
       } else {
         const fullPath = (this.currentPath === '/' ? '' : this.currentPath) + '/' + file.name;
-        if (this.isVideoFile(file.name)) this.openVideoPlayer(fullPath);
+        if (this.isAudioFile(file.name)) this.openAudioPlayer(fullPath);
+        else if (this.isVideoFile(file.name)) this.openVideoPlayer(fullPath);
         else if (file.name.toLowerCase().endsWith('.txt')) $falcon.navTo('tools_reader', { path: fullPath });
         else if (this.filesBridge && this.filesBridge.openFile) {
           this.toast("正在打开: " + file.name);
@@ -518,6 +561,9 @@ export default {
         return;
       }
       this.selectedFile = file;
+      if (this.pickerMode && this.pickerType === 'file' && file && file.type !== 'folder' && !file.is_dir) {
+        this.confirmSelectedFile();
+      }
     },
     enterDir(name) {
       this.currentPath = (this.currentPath === '/' ? '' : this.currentPath) + '/' + name;
@@ -528,10 +574,118 @@ export default {
       const exts = ['.mp4', '.avi', '.mkv', '.mov', '.wmv', '.flv', '.webm', '.m4v'];
       return exts.some(ext => (name || '').toLowerCase().endsWith(ext));
     },
+    isAudioFile(name) {
+      const exts = ['.mp3', '.flac', '.wav', '.ogg', '.aac', '.m4a', '.wma', '.ape', '.opus', '.mpc'];
+      return exts.some(ext => (name || '').toLowerCase().endsWith(ext));
+    },
+    normalizePath(path) {
+      const raw = String(path || '').trim();
+      if (!raw) return '';
+      const normalized = raw.replace(/\\/g, '/').replace(/\/+/g, '/');
+      if (normalized === '/') return '/';
+      return normalized.length > 1 ? normalized.replace(/\/$/, '') : normalized;
+    },
+    getDirname(path) {
+      const normalized = this.normalizePath(path);
+      if (!normalized || normalized === '/') return '/';
+      const idx = normalized.lastIndexOf('/');
+      if (idx <= 0) return '/';
+      return normalized.substring(0, idx) || '/';
+    },
+    getBasename(path) {
+      const normalized = this.normalizePath(path);
+      if (!normalized) return '';
+      const idx = normalized.lastIndexOf('/');
+      return idx >= 0 ? normalized.substring(idx + 1) : normalized;
+    },
+    finishAfterPlayback() {
+      try {
+        if (this.$page && typeof this.$page.finish === 'function') {
+          setTimeout(() => { this.$page.finish(); }, 60);
+        }
+      } catch (e) {}
+    },
     openVideoPlayer(videoPath) { $falcon.navTo('tools_video', { path: videoPath }); },
+    openAudioPlayer(audioPath) {
+      const normalizedAudioPath = this.normalizePath(audioPath);
+      const targetDir = this.getDirname(normalizedAudioPath);
+      const currentDir = this.normalizePath(this.currentPath);
+      let sourceList = Array.isArray(this.fileList) ? this.fileList : [];
+
+      if (this.filesBridge && this.filesBridge.listFiles && targetDir && targetDir !== currentDir) {
+        try {
+          const dirList = this.filesBridge.listFiles(targetDir);
+          if (Array.isArray(dirList) && dirList.length) sourceList = dirList;
+        } catch (e) {}
+      }
+
+      // 构建目标目录所有音频文件为歌单
+      var playlist = [];
+      var targetIdx = 0;
+      var foundTarget = false;
+      for (var i = 0; i < sourceList.length; i++) {
+        var f = sourceList[i];
+        if (f.type === 'folder' || f.is_dir) continue;
+        if (!this.isAudioFile(f.name)) continue;
+        var fpath = this.normalizePath((targetDir === '/' ? '' : targetDir) + '/' + f.name);
+        var dotIdx = f.name.lastIndexOf('.');
+        var title = dotIdx > 0 ? f.name.substring(0, dotIdx) : f.name;
+        if (fpath === normalizedAudioPath) {
+          targetIdx = playlist.length;
+          foundTarget = true;
+        }
+        playlist.push({ song_mid: fpath, title: title, singer_text: '', cover: '', duration: 0, play_url: fpath });
+      }
+
+      if (!foundTarget && normalizedAudioPath) {
+        var targetName = this.getBasename(normalizedAudioPath);
+        var targetDotIdx = targetName.lastIndexOf('.');
+        var targetTitle = targetDotIdx > 0 ? targetName.substring(0, targetDotIdx) : targetName;
+        targetIdx = 0;
+        playlist.unshift({
+          song_mid: normalizedAudioPath,
+          title: targetTitle,
+          singer_text: '',
+          cover: '',
+          duration: 0,
+          play_url: normalizedAudioPath
+        });
+      }
+
+      if (!playlist.length) {
+        this.toast('未找到可播放的音频文件');
+        return;
+      }
+
+      // 发送给桌面 musicMixin
+      if (typeof $falcon !== 'undefined' && $falcon.trigger) {
+        $falcon.trigger('music_command', {
+          action: 'play_list',
+          list: playlist,
+          startIdx: targetIdx
+        });
+        this.finishAfterPlayback();
+      }
+    },
     playCloudVideo(item) {
       const videoUrl = `${this.apiBase}/api/download?path=${encodeURIComponent(item.path)}`;
       $falcon.navTo('tools_video', { path: videoUrl });
+    },
+    playCloudAudio(item) {
+      const audioUrl = `${this.apiBase}/api/download?path=${encodeURIComponent(item.path)}`;
+      var name = item.name || '';
+      var dotIdx = name.lastIndexOf('.');
+      var title = dotIdx > 0 ? name.substring(0, dotIdx) : name;
+      if (typeof $falcon !== 'undefined' && $falcon.trigger) {
+        $falcon.trigger('music_command', {
+          action: 'play_list',
+          list: [
+            { song_mid: audioUrl, title: title, singer_text: '', cover: '', duration: 0, play_url: audioUrl }
+          ],
+          startIdx: 0
+        });
+        this.finishAfterPlayback();
+      }
     },
     confirmCurrentDir() {
       try {
@@ -539,6 +693,19 @@ export default {
           $falcon.trigger(this.pickerEvent, {
             path: this.currentPath,
             type: 'folder'
+          });
+        }
+      } catch (e) {}
+      this.closePicker();
+    },
+    confirmSelectedFile() {
+      if (!this.selectedFile || this.selectedFile.type === 'folder' || this.selectedFile.is_dir) return;
+      try {
+        if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.trigger === 'function') {
+          $falcon.trigger(this.pickerEvent, {
+            path: this.currentPath + '/' + this.selectedFile.name,
+            name: this.selectedFile.name,
+            type: 'file'
           });
         }
       } catch (e) {}
@@ -554,10 +721,14 @@ export default {
     parseUnit(str) { return (str || "").split(' ')[1] || ""; },
     safePercent(val) { return Math.min(Math.max(val || 0, 0), 100); },
     getTagText(type) {
-      const map = { 'folder':'目录', 'text':'文档', 'img':'图片', 'video':'视频', 'arm':'应用', 'file':'文件' };
+      const map = { 'folder':'目录', 'text':'文档', 'img':'图片', 'video':'视频', 'audio':'音频', 'arm':'应用', 'file':'文件' };
       return map[type] || '文件';
     },
-    getActionText(type) { return type === 'folder' ? '进入目录' : '打开文件'; }
+    getActionText(type) {
+      if (type === 'folder') return '进入目录';
+      if (type === 'audio') return '播放音频';
+      return '打开文件';
+    }
   }
 }
 </script>
@@ -712,10 +883,11 @@ export default {
 .type-tag { width: 36px; padding: 3px 0; border-radius: 4px; margin-right: 10px; align-items: center; }
 .tag-txt { font-size: 10px; font-weight: bold; color: #FFFFFF; }
 
-.tag-folder { background-color: #FF9F0A; } 
-.tag-text { background-color: #0A84FF; }   
-.tag-img { background-color: #32ADE6; }    
-.tag-video { background-color: #FF375F; }  
+.tag-folder { background-color: #FF9F0A; }
+.tag-text { background-color: #0A84FF; }
+.tag-img { background-color: #32ADE6; }
+.tag-video { background-color: #FF375F; }
+.tag-audio { background-color: #BF5AF2; }
 .tag-file { background-color: #8E8E93; }   
 
 .file-name { color: #EBEBF5; font-size: 12px; flex: 1; lines: 1; text-overflow: ellipsis; }
@@ -723,12 +895,11 @@ export default {
 .file-size { color: #8E8E93; font-size: 10px; width: 60px; text-align: right; font-family: monospace; }
 
 /* 右侧操作区 (紧凑型) */
-.file-action-area { 
-  width: 260px; 
-  padding: 16px; 
-  background-color: #121216; 
+.file-action-area {
+  width: 260px;
+  padding: 16px;
+  background-color: #121216;
   flex-direction: column;
-  justify-content: space-between;
   overflow: hidden;
 }
 .action-scroll {

@@ -7,26 +7,37 @@
     <!-- 夜间模式遮罩 -->
     <div class="dark-overlay" v-if="isDarkMode"></div>
 
-    <!-- 音频加载遮罩 -->
-    <div class="audio-loading-mask" v-if="loadPhase === 'loading'">
-      <div class="loading-card">
-        <text class="loading-title">正在加载音频</text>
-        <text class="loading-subtitle">{{ videoTitle || '视频加载中' }}</text>
-        <div class="progress-track">
-          <div class="progress-fill" :style="{ width: audioLoadPct + '%' }"></div>
+    <!-- 触摸区（点击显隐控制栏） -->
+    <div class="tap-area" @click="onScreenTap"></div>
+
+    <!-- 左侧竖向进度条面板 -->
+    <div class="left-bar">
+      <div class="jump-btn" @click="jump(-60)">
+        <text class="jump-txt">-1分</text>
+      </div>
+      <div class="jump-btn" @click="jump(-10)">
+        <text class="jump-txt">-10秒</text>
+      </div>
+      <text class="time-text">{{ fmt(currentTime) }}</text>
+      <div class="v-bar-wrap">
+        <div v-if="hasKnownDuration" class="v-bar-track">
+          <div class="v-bar-fill" :style="{height: progressPct + '%'}"></div>
         </div>
-        <text class="progress-label">{{ audioLoadPct }}%</text>
-        <div class="direct-play-btn" @click="startPlayback">
-          <text class="direct-play-txt">直接播放</text>
+        <div v-if="!hasKnownDuration" class="v-bar-track">
+          <div class="v-bar-fill stream-fill" :style="{height: streamProgressPct + '%'}"></div>
         </div>
+      </div>
+      <text class="time-text">{{ hasKnownDuration ? fmt(totalDuration) : '--:--' }}</text>
+      <div class="jump-btn" @click="jump(10)">
+        <text class="jump-txt">+10秒</text>
+      </div>
+      <div class="jump-btn" @click="jump(60)">
+        <text class="jump-txt">+1分</text>
       </div>
     </div>
 
-    <!-- 触摸区（点击显隐控制栏） -->
-    <div class="tap-area" @click="onScreenTap" v-if="loadPhase === 'playing'"></div>
-
     <!-- 右侧控制面板 -->
-    <div class="side-panel" v-if="showControls && loadPhase === 'playing'">
+    <div class="side-panel" v-if="showControls">
       <div class="side-btn" @click="toggleMute">
         <text class="side-icon">{{ muted ? '静音' : '开声' }}</text>
       </div>
@@ -50,39 +61,6 @@
       </div>
     </div>
 
-    <!-- 底部进度条 -->
-    <div class="bottom-bar" v-if="loadPhase === 'playing'">
-      <div class="jump-btn" @click="jump(-60)">
-        <text class="jump-txt">-1分</text>
-      </div>
-      <div class="jump-btn" @click="jump(-10)">
-        <text class="jump-txt">-10秒</text>
-      </div>
-      <text class="time-text">{{ fmt(currentDisplayTime) }}</text>
-      <seekbar
-        v-if="hasKnownDuration"
-        class="seekbar"
-        :min="0"
-        :max="totalDuration"
-        :value="currentDisplayTime"
-        active-color="#FF6699"
-        background-color="#333333"
-        @changing="onSeekChanging"
-        @change="onSeekChange"
-      />
-      <div v-if="!hasKnownDuration" class="seekbar-unknown">
-        <div class="stream-progress" :style="{width: streamProgressPct + '%'}"></div>
-        <text class="stream-text">直播</text>
-      </div>
-      <text class="time-text">{{ hasKnownDuration ? fmt(totalDuration) : '--:--' }}</text>
-      <div class="jump-btn" @click="jump(10)">
-        <text class="jump-txt">+10秒</text>
-      </div>
-      <div class="jump-btn" @click="jump(60)">
-        <text class="jump-txt">+1分</text>
-      </div>
-    </div>
-
   </div>
 </template>
 
@@ -102,29 +80,22 @@ export default {
       speedIdx: 1,
       currentTime: 0,
       totalDuration: 0,
-      isDragging: false,
-      isSeeking: false,
-      dragTime: 0,
       showControls: true,
       isDarkMode: false,
       videoPath: '',
       audioPath: '',
       videoTitle: '',
-      updateTimer: null,
-      seekResetTimer: null,
-      seekDebounceTimer: null,
-      loadPhase: 'loading',
-      audioLoadPct: 0,
-      audioLoadTimer: null
+      updateTimer: null
     };
   },
 
   computed: {
     speedLabel() { return SPEED_LABELS[this.speedIdx]; },
-    currentDisplayTime() {
-      return (this.isDragging || this.isSeeking) ? this.dragTime : this.currentTime;
-    },
     hasKnownDuration() { return this.totalDuration > 5000; },
+    progressPct() {
+      if (!this.totalDuration || this.totalDuration <= 0) return 0;
+      return Math.min(100, Math.max(0, (this.currentTime / this.totalDuration) * 100));
+    },
     streamProgressPct() {
       if (this.hasKnownDuration) return 0;
       var sec = Math.floor((this.currentTime || 0) / 1000);
@@ -188,15 +159,9 @@ export default {
       var M = null;
       try { M = require('bridge'); } catch (e) {}
       if (!M && typeof bridge !== 'undefined') M = bridge;
-      if (!M || !M.Video) {
-        this.loadPhase = 'playing';
-        return;
-      }
+      if (!M || !M.Video) return;
       this.player = M.Video;
-      if (!this.videoPath) {
-        this.loadPhase = 'playing';
-        return;
-      }
+      if (!this.videoPath) return;
 
       var combined = this.splitCombinedUrl(this.videoPath);
       if (combined) {
@@ -210,71 +175,32 @@ export default {
       try { this.player.setRotate(this.isLandscape ? 1 : 0); } catch (e) {}
       try { this.player.setScaleMode(this.keepAspect ? 1 : 0); } catch (e) {}
 
-      // 音轨只设置一次，避免反复触发 aplay 重启
       if (this.audioPath) {
         try { this.player.setAudioTrack(this.audioPath); } catch (e) {}
       } else {
         try { this.player.setAudioTrack(''); } catch (e) {}
       }
 
-      var lw = this.isLandscape ? 590 : 260;
       var ok = false;
-      try { ok = this.player.play(this.videoPath, 0, 0, lw, 220); } catch (e) {
+      try { ok = this.player.play(this.videoPath, 0, 0, 0, 0); } catch (e) {
         console.log('[video] play 异常: ' + String(e));
       }
 
       if (ok) {
-        // ffmpeg + aplay 已启动，先暂停，显示缓冲界面
-        try { this.player.pause(); } catch(e2) {}
-        this.isPlaying = false;
-        this.startAudioLoadProgress();
-      } else {
-        this.loadPhase = 'playing';
+        this.isPlaying = true;
+        this.startUpdateTimer();
       }
-    },
-
-    startAudioLoadProgress() {
-      var self = this;
-      // 本地文件快速（约1.5秒），网络流慢（约5秒）
-      var isLocal = this.videoPath && !this.videoPath.startsWith('http');
-      var totalMs = isLocal ? 1500 : 5000;
-      var stepMs  = 150;
-      var stepPct = 100 / (totalMs / stepMs);
-      var cur = 0;
-      this.audioLoadTimer = setInterval(function() {
-        cur += stepPct;
-        self.audioLoadPct = Math.min(100, Math.round(cur));
-        if (self.audioLoadPct >= 100) {
-          clearInterval(self.audioLoadTimer);
-          self.audioLoadTimer = null;
-          setTimeout(function() { self.startPlayback(); }, 400);
-        }
-      }, stepMs);
-    },
-
-    startPlayback() {
-      if (this.audioLoadTimer) { clearInterval(this.audioLoadTimer); this.audioLoadTimer = null; }
-      this.audioLoadPct = 100;
-      this.loadPhase = 'playing';
-      if (this.player) { try { this.player.resume(); } catch(e) {} }
-      this.isPlaying = true;
-      this.startUpdateTimer();
     },
 
     startUpdateTimer() {
       var self = this;
       if (this.updateTimer) clearInterval(this.updateTimer);
       this.updateTimer = setInterval(function() {
-        if (self.isDragging || self.isSeeking || !self.player) return;
+        if (!self.player) return;
         try {
           var info = self.player.getInfo();
           if (info) {
-            if (typeof info.position === 'number') {
-              var newPos = info.position;
-              var diff = newPos - self.currentTime;
-              if (diff > 200 || diff < 0) self.currentTime = newPos;
-              else if (diff > 0) self.currentTime = newPos;
-            }
+            if (typeof info.position === 'number') self.currentTime = info.position;
             if (typeof info.duration === 'number' && info.duration > 0)
               self.totalDuration = info.duration;
           }
@@ -322,43 +248,7 @@ export default {
       var t = this.currentTime + offsetSec * 1000;
       if (t < 0) t = 0;
       if (this.totalDuration > 0 && t > this.totalDuration) t = this.totalDuration;
-      this.onSeekChange({ value: t });
-    },
-
-    getVal(e) {
-      if (typeof e === 'number') return e;
-      if (e && typeof e.value === 'number') return e.value;
-      if (e && e.detail && typeof e.detail.value === 'number') return e.detail.value;
-      return -1;
-    },
-
-    onSeekChanging(e) {
-      var v = this.getVal(e);
-      if (v < 0) return;
-      this.isDragging = true;
-      this.isSeeking  = true;
-      this.dragTime   = v;
-    },
-
-    // Debounce 400ms —— 防止拖动时反复重启 ffmpeg/aplay 产生爆炸声
-    onSeekChange(e) {
-      var v = this.getVal(e);
-      if (v < 0) { this.isDragging = false; this.isSeeking = false; return; }
-      this.dragTime   = v;
-      this.isDragging = false;
-      this.isSeeking  = true;
-      if (this.seekDebounceTimer) clearTimeout(this.seekDebounceTimer);
-      var self = this;
-      this.seekDebounceTimer = setTimeout(function() {
-        if (self.player) {
-          try {
-            self.player.seek(v);
-            self.currentTime = v;
-          } catch (e2) {}
-        }
-        if (self.seekResetTimer) clearTimeout(self.seekResetTimer);
-        self.seekResetTimer = setTimeout(function() { self.isSeeking = false; }, 1200);
-      }, 400);
+      try { this.player.seek(t); this.currentTime = t; } catch (e) {}
     },
 
     goBack() {
@@ -382,10 +272,7 @@ export default {
     },
 
     cleanup() {
-      if (this.updateTimer)       clearInterval(this.updateTimer);
-      if (this.seekResetTimer)    clearTimeout(this.seekResetTimer);
-      if (this.seekDebounceTimer) clearTimeout(this.seekDebounceTimer);
-      if (this.audioLoadTimer)    clearInterval(this.audioLoadTimer);
+      if (this.updateTimer) clearInterval(this.updateTimer);
       if (this.player) { try { this.player.stop(); } catch (e) {} }
     }
   }
@@ -401,17 +288,17 @@ export default {
 .video-hole {
   position: absolute;
   top: 0;
-  left: 0;
-  width: 590px;
-  height: 220px;
+  left: 50px;
+  right: 60px;
+  bottom: 0;
   z-index: 1;
 }
 .dark-overlay {
   position: absolute;
   top: 0;
-  left: 0;
-  width: 590px;
-  height: 220px;
+  left: 50px;
+  right: 60px;
+  bottom: 0;
   background-color: #000000;
   opacity: 0.45;
   z-index: 5;
@@ -419,75 +306,50 @@ export default {
 .tap-area {
   position: absolute;
   top: 0;
-  left: 0;
-  width: 530px;
-  height: 195px;
+  left: 50px;
+  right: 60px;
+  bottom: 0;
   z-index: 6;
 }
 
-/* ===== 音频加载遮罩 ===== */
-.audio-loading-mask {
+/* ===== 左侧竖向进度条 ===== */
+.left-bar {
   position: absolute;
   top: 0;
   left: 0;
-  width: 100%;
-  height: 100%;
-  background-color: #07090f;
-  z-index: 200;
+  width: 50px;
+  bottom: 0;
+  background-color: #0d0d12;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  z-index: 20;
+}
+.v-bar-wrap {
+  flex: 1;
+  width: 50px;
+  align-items: center;
   justify-content: center;
-  align-items: center;
+  padding-top: 2px;
+  padding-bottom: 2px;
 }
-.loading-card {
-  width: 500px;
-  align-items: center;
-  padding-top: 10px;
-  padding-bottom: 10px;
-}
-.loading-title {
-  color: #f1f5f9;
-  font-size: 20px;
-  font-weight: bold;
-  text-align: center;
-  margin-bottom: 6px;
-}
-.loading-subtitle {
-  color: #475569;
-  font-size: 14px;
-  text-align: center;
-  margin-bottom: 18px;
-}
-.progress-track {
-  width: 420px;
-  height: 8px;
+.v-bar-track {
+  width: 8px;
+  flex: 1;
   background-color: #1e293b;
   border-radius: 4px;
   overflow: hidden;
-  margin-bottom: 8px;
+  justify-content: flex-end;
 }
-.progress-fill {
-  height: 8px;
-  background-color: #38bdf8;
+.v-bar-fill {
+  width: 8px;
+  background-color: #FF6699;
   border-radius: 4px;
 }
-.progress-label {
-  color: #64748b;
-  font-size: 16px;
-  text-align: center;
-  margin-bottom: 20px;
-}
-.direct-play-btn {
-  width: 200px;
-  height: 48px;
-  background-color: #1d4ed8;
-  border-radius: 10px;
-  justify-content: center;
-  align-items: center;
-}
-.direct-play-btn:active { opacity: 0.7; }
-.direct-play-txt {
-  color: #ffffff;
-  font-size: 18px;
-  font-weight: bold;
+.stream-fill {
+  opacity: 0.6;
 }
 
 /* ===== 右侧控制面板 ===== */
@@ -496,7 +358,7 @@ export default {
   top: 0;
   right: 0;
   width: 60px;
-  height: 220px;
+  bottom: 0;
   background-color: rgba(8, 8, 12, 0.92);
   flex-direction: column;
   justify-content: space-around;
@@ -516,45 +378,18 @@ export default {
 .back-btn:active { background-color: #7f1d1d; }
 .side-icon { color: #e2e8f0; font-size: 11px; text-align: center; }
 
-/* ===== 底部进度条 ===== */
-.bottom-bar {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  width: 100%;
-  height: 40px;
-  background-color: #0d0d12;
-  flex-direction: row;
-  align-items: center;
-  padding-left: 4px;
-  padding-right: 4px;
-  z-index: 20;
-}
+/* ===== 通用控件 ===== */
 .jump-btn {
-  width: 46px;
-  height: 32px;
+  width: 42px;
+  height: 28px;
   justify-content: center;
   align-items: center;
   background-color: #1e293b;
-  border-radius: 6px;
-  margin-left: 2px;
-  margin-right: 2px;
+  border-radius: 5px;
+  margin-top: 2px;
+  margin-bottom: 2px;
 }
 .jump-btn:active { background-color: #334155; }
-.jump-txt { color: #94a3b8; font-size: 11px; text-align: center; }
-.time-text { color: #cbd5e1; font-size: 13px; width: 40px; text-align: center; }
-.seekbar { flex: 1; height: 36px; margin-left: 2px; margin-right: 2px; }
-.seekbar-unknown {
-  flex: 1; height: 36px; margin-left: 4px; margin-right: 4px;
-  background-color: #1e293b; border-radius: 4px;
-  overflow: hidden; justify-content: center; align-items: center;
-}
-.stream-progress {
-  position: absolute;
-  top: 0; left: 0; height: 100%;
-  background-color: #FF6699;
-  opacity: 0.4;
-  border-radius: 4px;
-}
-.stream-text { color: #64748b; font-size: 12px; }
+.jump-txt { color: #94a3b8; font-size: 10px; text-align: center; }
+.time-text { color: #cbd5e1; font-size: 11px; text-align: center; }
 </style>

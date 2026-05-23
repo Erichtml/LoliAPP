@@ -77,26 +77,93 @@
               <div class="badge-orange"><text class="badge-text-orange">实验</text></div>
             </div>
           </div>
+
+          <text class="section-title">蓝牙编码</text>
+          <div class="card">
+            <div class="item">
+              <div class="item-body">
+                <text class="item-title">当前编码</text>
+                <text class="item-subtitle">bluealsa-cli 状态</text>
+              </div>
+              <text v-if="btInfoLoading" class="status-text">刷新中</text>
+              <text v-else-if="!btInfoLoaded" class="status-text">未刷新</text>
+              <text v-else-if="!btCliReady" class="status-text">未安装</text>
+              <text v-else-if="btCodecs.length === 0" class="status-text">未连接</text>
+              <text v-else class="status-text" style="color: #34C759">{{ btSelectedCodec }}</text>
+            </div>
+            <div v-for="(codec, ci) in btCodecItems" :key="codec.id || ('codec-' + ci)">
+              <div class="divider"></div>
+              <div class="item" @click="switchBtCodec(codec.name)">
+                <div class="item-body">
+                  <div class="codec-title-row">
+                    <text class="item-title">{{ codec.name }}</text>
+                    <text v-if="codec.active" class="codec-current-inline">当前</text>
+                  </div>
+                  <text class="item-subtitle">{{ codec.desc }}</text>
+                </div>
+                <text v-if="codec.active" class="status-text" style="color: #34C759">当前</text>
+                <text v-else class="arrow">›</text>
+              </div>
+            </div>
+            <div class="divider"></div>
+            <div class="item" @click="refreshBtInfo">
+              <div class="item-body">
+                <text class="item-title" style="color: #007aff;">刷新蓝牙信息</text>
+                <text class="item-subtitle">重新扫描 codec / 设备列表</text>
+              </div>
+              <text class="arrow">›</text>
+            </div>
+          </div>
         </div>
 
         <!-- ================= 1. 开发者选项 ================= -->
         <div v-if="activeNav === 1" class="page">
-          <text class="section-title">API 主域名</text>
+          <text class="section-title">路线选择</text>
           <div class="card">
             <div class="item">
               <div class="item-body">
-                <text class="item-title">{{ apiBase }}</text>
-                <text class="item-subtitle">影响漫画、Iwara、AI、音乐、B站</text>
+                <text class="item-title">{{ apiRouteLabel }}</text>
+                <text class="item-subtitle">{{ apiRouteDesc }} · 影响漫画、Iwara、AI、音乐、B站</text>
               </div>
             </div>
             <div class="divider"></div>
-            <div class="item" @click="editApiBase">
-              <div class="item-body"><text class="item-title" style="color: #007aff;">修改域名</text></div>
+            <div class="item" @click="selectApiRoute('beijing')">
+              <div class="item-body">
+                <div class="codec-title-row">
+                  <text class="item-title">北京路线</text>
+                  <text v-if="apiRouteKey === 'beijing'" class="codec-current-inline">当前</text>
+                </div>
+                <text class="item-subtitle">大陆节点，通常延迟更低</text>
+              </div>
+              <text v-if="apiRouteKey === 'beijing'" class="status-text" style="color: #34C759">已选</text>
+              <text v-else class="arrow">›</text>
+            </div>
+            <div class="divider"></div>
+            <div class="item" @click="selectApiRoute('hk')">
+              <div class="item-body">
+                <div class="codec-title-row">
+                  <text class="item-title">HK路线</text>
+                  <text v-if="apiRouteKey === 'hk'" class="codec-current-inline">当前</text>
+                </div>
+                <text class="item-subtitle">香港节点，适合部分跨境网络环境</text>
+              </div>
+              <text v-if="apiRouteKey === 'hk'" class="status-text" style="color: #34C759">已选</text>
+              <text v-else class="arrow">›</text>
+            </div>
+            <div class="divider"></div>
+            <div class="item" @click="editCustomApiRoute">
+              <div class="item-body">
+                <div class="codec-title-row">
+                  <text class="item-title">自定义路线</text>
+                  <text v-if="apiRouteKey === 'custom'" class="codec-current-inline">当前</text>
+                </div>
+                <text class="item-subtitle">{{ apiRouteKey === 'custom' ? '已启用自定义地址' : '手动输入自定义地址' }}</text>
+              </div>
               <text class="arrow">›</text>
             </div>
             <div class="divider"></div>
             <div class="item" @click="resetApiBase">
-              <div class="item-body"><text class="item-title" style="color: #8e8e93;">恢复默认</text></div>
+              <div class="item-body"><text class="item-title" style="color: #8e8e93;">恢复默认路线</text></div>
               <text class="arrow">›</text>
             </div>
           </div>
@@ -131,7 +198,6 @@
               <text class="status-text">{{ screenInfo }}</text>
             </div>
           </div>
-
           <text class="section-title">高级操作</text>
           <div class="card">
             <div class="item" @click="reloadDriver('network', '重载网卡')">
@@ -406,11 +472,86 @@
 
         <!-- ================= 3. 软件版本 ================= -->
         <div v-if="activeNav === 3" class="page">
-
           <div class="update-header">
             <text class="app-brand">LoliAPP</text>
             <text class="app-version">当前版本：v{{ currentVersion }}</text>
-            <text class="status-txt" style="margin-top: 10px; color: #34C759;">已是最新版本（自动更新已关闭）</text>
+            <text class="app-version">构建数字代码：{{ buildCode }}</text>
+            <text class="app-disclaimer">本APP的部分图标来自项目“补全计划-ONE”，部分图标采用 GPT-Image2 重绘。若侵权，请联系软件开发者。</text>
+            <text class="status-txt" :style="{ marginTop: '10px', color: updateStatusColor }">{{ updateStatusText }}</text>
+            <div class="update-btn" :style="updateActionDisabled ? { opacity: 0.55 } : {}" @click="refreshUpdateInfo">
+              <text class="update-btn-txt">{{ updateChecking ? '检查中...' : '刷新版本列表' }}</text>
+            </div>
+            <text class="update-note">数据源：GitHub `app/cvi-ffmpeg/{{ updateDir }}` · 设备型号：{{ deviceModel }}</text>
+          </div>
+
+          <text class="section-title">最新安装包</text>
+          <div class="card">
+            <div v-if="latestPackage" class="item" @click="confirmInstallPackage(latestPackage)">
+              <div class="item-body">
+                <text class="item-title">v{{ latestPackage.version }}</text>
+                <text class="item-subtitle">{{ latestPackage.name }} · {{ formatSize(latestPackage.size) }}</text>
+              </div>
+              <text class="arrow" style="font-size: 13px; color: #34C759;">{{ installActionLabel(latestPackage) }}</text>
+            </div>
+            <div v-else class="log-empty">
+              <text class="log-empty-text">{{ updateChecking ? '正在读取版本列表...' : '还没有拿到远端版本列表' }}</text>
+            </div>
+          </div>
+
+          <text class="section-title">可用安装包</text>
+          <div class="card">
+            <div v-if="remotePackages.length === 0" class="log-empty">
+              <text class="log-empty-text">{{ updateChecking ? '正在读取版本列表...' : '没有发现可安装的 .amr 包' }}</text>
+            </div>
+            <div v-for="(pkg, i) in remotePackages" :key="pkg.name">
+              <div class="item" @click="confirmInstallPackage(pkg)">
+                <div class="item-body">
+                  <text class="item-title">v{{ pkg.version }}</text>
+                  <text class="item-subtitle">{{ pkg.name }} · {{ formatSize(pkg.size) }}</text>
+                </div>
+                <text class="arrow" style="font-size: 13px; color: #FFA726;">{{ installActionLabel(pkg) }}</text>
+              </div>
+              <div class="divider" v-if="i < remotePackages.length - 1"></div>
+            </div>
+          </div>
+
+          <text class="section-title">下载加速</text>
+          <div class="card">
+            <div v-for="(item, i) in updateProxyOptions" :key="item.key">
+              <div class="item" @click="selectUpdateProxy(item.key)">
+                <div class="item-body">
+                  <div class="codec-title-row">
+                    <text class="item-title">{{ item.label }}</text>
+                    <text v-if="selectedUpdateProxy === item.key" class="codec-current-inline">当前</text>
+                  </div>
+                  <text class="item-subtitle">{{ item.desc }}</text>
+                </div>
+                <text v-if="selectedUpdateProxy === item.key" class="status-text" style="color: #34C759">已选</text>
+                <text v-else class="arrow">›</text>
+              </div>
+              <div class="divider" v-if="i < updateProxyOptions.length - 1"></div>
+            </div>
+          </div>
+
+          <text class="section-title">更新任务</text>
+          <div class="card">
+            <div class="item">
+              <div class="item-body">
+                <text class="item-title">{{ updateTaskTitle }}</text>
+                <text class="item-subtitle">{{ updateTaskDetail }}</text>
+              </div>
+            </div>
+            <div v-if="updateBusy" class="update-progress-box">
+              <div class="progress-track">
+                <div class="progress-bar" :style="{ width: updateProgress + '%' }"></div>
+              </div>
+              <text class="status-txt" style="margin-top: 8px;">{{ updateProgress }}%</text>
+            </div>
+            <div v-if="updateLastPackagePath" class="item">
+              <div class="item-body">
+                <text class="item-subtitle">本地包路径：{{ updateLastPackagePath }}</text>
+              </div>
+            </div>
           </div>
 
         </div>
@@ -479,12 +620,33 @@
       </div>
     </div>
 
+    <div v-if="showUpdateInstallModal" class="modal-overlay" @click="showUpdateInstallModal = false">
+      <div class="update-popup-card" @click.stop>
+        <text class="popup-title">安装更新</text>
+        <text class="popup-desc">{{ updateInstallDesc }}</text>
+        <div class="popup-actions">
+          <text class="popup-btn btn-later" @click="showUpdateInstallModal = false">取消</text>
+          <text class="popup-btn btn-now" @click="startInstallPackage">开始安装</text>
+        </div>
+      </div>
+    </div>
+
   </div>
 </template>
 
 <script>
-import { nowVersion } from '../../res/version.js';
-import { DEFAULT_API_BASE, loadApiBase, saveApiBase } from '../../utils/api-config.js';
+import { nowVersion, buildCode as generatedBuildCode, deviceModel, updateDir } from '../../res/version.js';
+import {
+  DEFAULT_API_BASE,
+  ROUTE_BEIJING,
+  ROUTE_HK,
+  ROUTE_CUSTOM,
+  loadApiBase,
+  saveApiBase,
+  loadApiRoute,
+  saveApiRoute,
+  getApiRouteLabel
+} from '../../utils/api-config.js';
 
 export default {
   data() {
@@ -496,6 +658,7 @@ export default {
       Dbase: null,
       activeNav: 0,
       apiBase: DEFAULT_API_BASE,
+      apiRouteKey: ROUTE_HK,
       
       navItems: [
         { label: '蓝牙', sub: '音频编码设置', icon: require('./src/res/imgs/bluetooth.png'), bg: '#3A9BFF' },
@@ -513,6 +676,14 @@ export default {
       btQuality: -1,
       btProcess: '未运行',
       btBusy: false,
+      btCliReady: false,
+      btPcmPath: '',
+      btCodecs: [],
+      btCodecItems: [],
+      btSelectedCodec: '',
+      btCodecBusy: false,
+      btInfoLoaded: false,
+      btInfoLoading: false,
       screenInfo: '获取中...',
       audioDriver: { ready: false, name: '获取中...' },
       videoDriver: { ready: false, name: '获取中...' },
@@ -552,6 +723,38 @@ export default {
 
       // ===== 软件版本 =====
       currentVersion: nowVersion || '1.0.0',
+      buildCode: generatedBuildCode || 'dev',
+      deviceModel: deviceModel || 's6',
+      updateDir: updateDir || 'x5-s6',
+      updateApiUrl: 'https://api.github.com/repos/penosext/youdao-pen-loli/contents/app/cvi-ffmpeg/' + updateDir + '?ref=main',
+      updateWorkDir: '/userdisk/Favorite/loli_update',
+      updateFeedFile: '/tmp/loli_update_feed.json',
+      updateFeedStatusFile: '/tmp/loli_update_feed.status',
+      updateDownloadStatusFile: '/tmp/loli_update_download.status',
+      updateInstallStatusFile: '/tmp/loli_update_install.status',
+      updateInstallLogFile: '/tmp/loli_update_install.log',
+      updateChecking: false,
+      updateDownloading: false,
+      updateInstalling: false,
+      updateProxyOptions: [
+        { key: 'direct', label: 'GitHub 直连', prefix: '', desc: '直接访问 GitHub 原始安装包地址' },
+        { key: 'gh_proxy', label: 'gh-proxy', prefix: 'https://gh-proxy.org/', desc: '通用加速线路' },
+        { key: 'hk_gh_proxy', label: 'hk.gh-proxy', prefix: 'https://hk.gh-proxy.org/', desc: '香港加速线路' },
+        { key: 'cdn_gh_proxy', label: 'cdn.gh-proxy', prefix: 'https://cdn.gh-proxy.org/', desc: 'CDN 加速线路' },
+        { key: 'v6_gh_proxy', label: 'v6.gh-proxy', prefix: 'https://v6.gh-proxy.org/', desc: 'IPv6 加速线路' }
+      ],
+      selectedUpdateProxy: 'direct',
+      updateProgress: 0,
+      updateStatusText: '未检查远端安装包',
+      updateStatusColor: '#8e8e93',
+      updateTaskTitle: '暂无任务',
+      updateTaskDetail: '点击“刷新版本列表”后可查看 GitHub 上的安装包',
+      remotePackages: [],
+      latestPackage: null,
+      pendingInstallPackage: null,
+      showUpdateInstallModal: false,
+      updateLastPackagePath: '',
+      updatePollTimer: null,
 
       // ===== 数据管理与适配选项 =====
       dbFiles: [],
@@ -567,13 +770,38 @@ export default {
     btQualityLabel() {
       if (this.btQuality < 0) return '未检测';
       return 'Level ' + this.btQuality;
+    },
+    apiRouteLabel() {
+      return getApiRouteLabel(this.apiRouteKey);
+    },
+    apiRouteDesc() {
+      if (this.apiRouteKey === ROUTE_BEIJING) return '大陆节点，通常延迟更低';
+      if (this.apiRouteKey === ROUTE_HK) return '香港节点，适合部分跨境网络环境';
+      return '已启用自定义地址，不显示具体域名';
+    },
+    updateBusy() {
+      return !!(this.updateChecking || this.updateDownloading || this.updateInstalling);
+    },
+    updateActionDisabled() {
+      return !!(this.updateChecking || this.updateDownloading || this.updateInstalling);
+    },
+    updateInstallDesc() {
+      if (!this.pendingInstallPackage) return '没有选中的安装包';
+      var pkg = this.pendingInstallPackage;
+      var relation = this.compareVersion(pkg.version, this.currentVersion);
+      var prefix = '将下载安装包 v' + pkg.version + ' 并执行 miniapp_cli install。';
+      var proxy = this.getSelectedUpdateProxy();
+      if (proxy && proxy.label) prefix += ' 当前线路：' + proxy.label + '。';
+      if (relation > 0) return prefix + ' 这是一次升级安装。';
+      if (relation < 0) return prefix + ' 这个版本低于当前版本，属于降级安装。';
+      return prefix + ' 这个版本与当前版本相同，会执行覆盖安装。';
     }
   },
   mounted() {
     setTimeout(() => this.init(), 400);
   },
   beforeDestroy() {
-    // 无需清理定时器
+    this.clearUpdatePoll();
   },
   methods: {
     init() {
@@ -587,7 +815,9 @@ export default {
           this.video = M.Video || (M.default && M.default.Video) || null;
           this.Dbase = M.Datas || M.Dbase || (M.default && (M.default.Datas || M.default.Dbase));
           this.apiBase = loadApiBase(this.Dbase);
+          this.apiRouteKey = loadApiRoute(this.Dbase);
           this.loadAdaptationConfigs();
+          this.loadUpdateProxyConfig();
           if (this.shell && typeof this.shell.exec === 'function') {
             this.bridgeReady = true;
             this.log('C++ 引擎就绪', '#34C759');
@@ -607,6 +837,327 @@ export default {
         var res = this.shell.exec(cmd);
         return (typeof res === 'object' ? res.output : res) || '';
       } catch(e) { return ''; }
+    },
+
+    shellQuote(value) {
+      return "'" + String(value).replace(/'/g, "'\\''") + "'";
+    },
+
+    runDetached(cmd) {
+      if (!this.shell || !this.shell.exec || !cmd) return '';
+      var wrapped = "trap '' HUP; " + cmd + " >/dev/null 2>&1 < /dev/null &";
+      return this.run('sh -c ' + this.shellQuote(wrapped));
+    },
+
+    clearUpdatePoll() {
+      if (this.updatePollTimer) {
+        clearTimeout(this.updatePollTimer);
+        this.updatePollTimer = null;
+      }
+    },
+
+    scheduleUpdatePoll(fn, delay) {
+      var self = this;
+      this.clearUpdatePoll();
+      this.updatePollTimer = setTimeout(function() {
+        self.updatePollTimer = null;
+        fn.call(self);
+      }, delay || 1000);
+    },
+
+    compareVersion(a, b) {
+      var pa = String(a || '').split('.');
+      var pb = String(b || '').split('.');
+      var len = Math.max(pa.length, pb.length);
+      for (var i = 0; i < len; i++) {
+        var na = parseInt(pa[i] || '0', 10);
+        var nb = parseInt(pb[i] || '0', 10);
+        if (na > nb) return 1;
+        if (na < nb) return -1;
+      }
+      return 0;
+    },
+
+    formatSize(size) {
+      var n = parseInt(size || 0, 10);
+      if (!n || n < 0) return '未知大小';
+      if (n < 1024) return n + ' B';
+      if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+      return (n / (1024 * 1024)).toFixed(1) + ' MB';
+    },
+
+    loadUpdateProxyConfig() {
+      if (!this.Dbase) return;
+      try {
+        var saved = this.Dbase.read('sys_update_proxy');
+        if (saved && this.findUpdateProxy(saved)) {
+          this.selectedUpdateProxy = saved;
+        }
+      } catch (e) {}
+    },
+
+    findUpdateProxy(key) {
+      var list = this.updateProxyOptions || [];
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].key === key) return list[i];
+      }
+      return null;
+    },
+
+    getSelectedUpdateProxy() {
+      return this.findUpdateProxy(this.selectedUpdateProxy) || this.findUpdateProxy('direct') || { key: 'direct', label: 'GitHub 直连', prefix: '' };
+    },
+
+    selectUpdateProxy(key) {
+      if (!this.findUpdateProxy(key)) return;
+      this.selectedUpdateProxy = key;
+      if (this.Dbase) {
+        try { this.Dbase.write('sys_update_proxy', key); } catch (e) {}
+      }
+      var proxy = this.getSelectedUpdateProxy();
+      this.log('更新下载线路已切换为: ' + proxy.label, '#34C759');
+      if (this.activeNav === 3 && !this.updateBusy) {
+        this.refreshUpdateInfo();
+      }
+    },
+
+    buildPackageSourceUrl(name) {
+      return 'https://github.com/penosext/youdao-pen-loli/raw/refs/heads/main/app/cvi-ffmpeg/' + this.updateDir + '/' + encodeURIComponent(name);
+    },
+
+    buildUpdateListUrl() {
+      var proxy = this.getSelectedUpdateProxy();
+      if (proxy && proxy.prefix) {
+        return proxy.prefix + this.updateApiUrl;
+      }
+      return this.updateApiUrl;
+    },
+
+    buildPackageDownloadUrl(pkg) {
+      var sourceUrl = (pkg && pkg.sourceUrl) ? String(pkg.sourceUrl) : this.buildPackageSourceUrl(pkg ? pkg.name : '');
+      var proxy = this.getSelectedUpdateProxy();
+      return (proxy && proxy.prefix) ? (proxy.prefix + sourceUrl) : sourceUrl;
+    },
+
+    installActionLabel(pkg) {
+      if (!pkg) return '安装';
+      var rel = this.compareVersion(pkg.version, this.currentVersion);
+      if (rel > 0) return '升级';
+      if (rel < 0) return '降级';
+      return '重装';
+    },
+
+    parseRemotePackages(raw) {
+      var list = [];
+      if (!Array.isArray(raw)) return list;
+      for (var i = 0; i < raw.length; i++) {
+        var item = raw[i] || {};
+        var name = String(item.name || '');
+        var m = name.match(/^loli_v(\d+(?:\.\d+)*)\.amr$/i);
+        if (!m) continue;
+        list.push({
+          name: name,
+          version: m[1],
+          size: parseInt(item.size || 0, 10) || 0,
+          sourceUrl: this.buildPackageSourceUrl(name),
+          url: item.download_url || ('https://raw.githubusercontent.com/penosext/youdao-pen-loli/main/app/cvi-ffmpeg/' + this.updateDir + '/' + name)
+        });
+      }
+      list.sort((a, b) => this.compareVersion(b.version, a.version));
+      return list;
+    },
+
+    refreshUpdateInfo() {
+      if (!this.bridgeReady || this.updateActionDisabled) return;
+      this.remotePackages = [];
+      this.latestPackage = null;
+      this.updateChecking = true;
+      this.updateStatusText = '正在读取远端安装包列表...';
+      this.updateStatusColor = '#0A84FF';
+      this.updateTaskTitle = '正在检查更新';
+      this.updateTaskDetail = '后台拉取目录清单，完成后会自动刷新列表';
+      this.updateProgress = 0;
+      this.log('开始刷新软件更新列表', '#0A84FF');
+      var proxy = this.getSelectedUpdateProxy();
+      var listUrl = this.buildUpdateListUrl();
+      var cmd = 'mkdir -p ' + this.shellQuote(this.updateWorkDir) +
+        ' && rm -f ' + this.shellQuote(this.updateFeedFile) +
+        ' ' + this.shellQuote(this.updateFeedStatusFile) +
+        ' && (curl -L -k -s --connect-timeout 10 --max-time 20 ' +
+        this.shellQuote(listUrl) +
+        ' -o ' + this.shellQuote(this.updateFeedFile) +
+        '; echo $? > ' + this.shellQuote(this.updateFeedStatusFile) +
+        ') >/dev/null 2>&1 &';
+      this.updateTaskDetail = '当前线路：' + proxy.label + '，后台拉取目录清单中';
+      this.run('sh -c ' + this.shellQuote(cmd));
+      this.scheduleUpdatePoll(this.pollUpdateFeed, 600);
+    },
+
+    pollUpdateFeed() {
+      if (!this.updateChecking) return;
+      var status = this.run('cat ' + this.shellQuote(this.updateFeedStatusFile) + ' 2>/dev/null').trim();
+      if (!status) {
+        this.scheduleUpdatePoll(this.pollUpdateFeed, 800);
+        return;
+      }
+      this.updateChecking = false;
+      if (status !== '0') {
+        this.updateStatusText = '远端版本列表读取失败';
+        this.updateStatusColor = '#FF3B30';
+        this.updateTaskTitle = '检查失败';
+        this.updateTaskDetail = 'GitHub 列表请求失败，请稍后重试';
+        this.log('软件更新列表读取失败，退出码=' + status, '#FF3B30');
+        return;
+      }
+      var text = this.run('cat ' + this.shellQuote(this.updateFeedFile) + ' 2>/dev/null');
+      try {
+        var parsed = JSON.parse(String(text || '').trim() || '[]');
+        var packages = this.parseRemotePackages(parsed);
+        this.remotePackages = packages;
+        this.latestPackage = packages.length ? packages[0] : null;
+        if (!packages.length) {
+          this.updateStatusText = '没有发现符合命名规则的安装包';
+          this.updateStatusColor = '#FF9500';
+          this.updateTaskTitle = '未发现安装包';
+          this.updateTaskDetail = '需要形如 loli_vx.x.amr 的文件名';
+          this.log('远端目录中没有匹配的 loli_vx.x.amr', '#FF9500');
+          return;
+        }
+        var rel = this.compareVersion(this.latestPackage.version, this.currentVersion);
+        if (rel > 0) {
+          this.updateStatusText = '发现新版本：v' + this.latestPackage.version;
+          this.updateStatusColor = '#34C759';
+        } else if (rel < 0) {
+          this.updateStatusText = 'GitHub 最新包为 v' + this.latestPackage.version + '，当前版本更高';
+          this.updateStatusColor = '#FF9500';
+        } else {
+          this.updateStatusText = '当前版本与 GitHub 最新安装包一致';
+          this.updateStatusColor = '#34C759';
+        }
+        this.updateTaskTitle = '版本列表已刷新';
+        this.updateTaskDetail = '共发现 ' + packages.length + ' 个安装包，最新为 v' + this.latestPackage.version;
+        this.log('软件更新列表已刷新，最新版本 v' + this.latestPackage.version, '#34C759');
+      } catch (e) {
+        this.updateStatusText = '远端版本列表解析失败';
+        this.updateStatusColor = '#FF3B30';
+        this.updateTaskTitle = '解析失败';
+        this.updateTaskDetail = '返回内容不是预期的 GitHub JSON';
+        this.log('软件更新列表解析失败: ' + (e.message || String(e)), '#FF3B30');
+      }
+    },
+
+    confirmInstallPackage(pkg) {
+      if (!pkg || this.updateBusy) return;
+      this.pendingInstallPackage = pkg;
+      this.showUpdateInstallModal = true;
+    },
+
+    startInstallPackage() {
+      if (!this.pendingInstallPackage || this.updateBusy) return;
+      var pkg = this.pendingInstallPackage;
+      var localPath = this.updateWorkDir + '/' + pkg.name;
+      this.showUpdateInstallModal = false;
+      this.updateDownloading = true;
+      this.updateInstalling = false;
+      this.updateProgress = 0;
+      this.updateLastPackagePath = localPath;
+      this.updateTaskTitle = '正在下载 v' + pkg.version;
+      this.updateTaskDetail = '下载完成后会自动执行 miniapp_cli install';
+      this.updateStatusText = '正在下载安装包...';
+      this.updateStatusColor = '#0A84FF';
+      this.log('开始下载更新包: ' + pkg.name, '#0A84FF');
+      var downloadUrl = this.buildPackageDownloadUrl(pkg);
+      var proxy = this.getSelectedUpdateProxy();
+      var partPath = localPath + '.part';
+      var cmd = 'mkdir -p ' + this.shellQuote(this.updateWorkDir) +
+        ' && rm -f ' + this.shellQuote(partPath) +
+        ' ' + this.shellQuote(this.updateDownloadStatusFile) +
+        ' && (curl -L -k --retry 2 --connect-timeout 15 --max-time 600 ' +
+        this.shellQuote(downloadUrl) +
+        ' -o ' + this.shellQuote(partPath) +
+        ' >/dev/null 2>&1; rc=$?; ' +
+        'if [ "$rc" = "0" ] && [ -s ' + this.shellQuote(partPath) + ' ]; then mv ' +
+        this.shellQuote(partPath) + ' ' + this.shellQuote(localPath) +
+        '; echo OK > ' + this.shellQuote(this.updateDownloadStatusFile) +
+        '; else rm -f ' + this.shellQuote(partPath) + ' ' + this.shellQuote(localPath) +
+        '; echo FAIL:$rc > ' + this.shellQuote(this.updateDownloadStatusFile) +
+        '; fi) >/dev/null 2>&1 &';
+      this.updateTaskDetail = '当前线路：' + proxy.label + '，下载完成后会自动执行 miniapp_cli install';
+      this.run('sh -c ' + this.shellQuote(cmd));
+      this.scheduleUpdatePoll(function() {
+        this.pollDownloadProgress(pkg, localPath);
+      }, 800);
+    },
+
+    pollDownloadProgress(pkg, localPath) {
+      if (!this.updateDownloading) return;
+      var status = this.run('cat ' + this.shellQuote(this.updateDownloadStatusFile) + ' 2>/dev/null').trim();
+      var partPath = localPath + '.part';
+      var sizeText = this.run('stat -c %s ' + this.shellQuote(partPath) + ' 2>/dev/null').trim();
+      var downloaded = parseInt(sizeText || '0', 10);
+      if (pkg && pkg.size > 0 && downloaded > 0) {
+        this.updateProgress = Math.max(1, Math.min(99, Math.floor(downloaded * 100 / pkg.size)));
+        this.updateTaskDetail = '已下载 ' + this.formatSize(downloaded) + ' / ' + this.formatSize(pkg.size);
+      }
+      if (!status) {
+        this.scheduleUpdatePoll(function() {
+          this.pollDownloadProgress(pkg, localPath);
+        }, 1000);
+        return;
+      }
+      if (status !== 'OK') {
+        this.updateDownloading = false;
+        this.updateProgress = 0;
+        this.updateStatusText = '安装包下载失败';
+        this.updateStatusColor = '#FF3B30';
+        this.updateTaskTitle = '下载失败';
+        this.updateTaskDetail = '下载 ' + pkg.name + ' 失败，状态=' + status;
+        this.log('更新包下载失败: ' + status, '#FF3B30');
+        return;
+      }
+      this.updateDownloading = false;
+      this.updateInstalling = true;
+      this.updateProgress = 100;
+      this.updateStatusText = '安装包下载完成，开始安装';
+      this.updateStatusColor = '#0A84FF';
+      this.updateTaskTitle = '正在安装 v' + pkg.version;
+      this.updateTaskDetail = '执行 miniapp_cli install ' + localPath;
+      this.log('更新包下载完成，开始安装: ' + localPath, '#34C759');
+      var installCmd = 'rm -f ' + this.shellQuote(this.updateInstallStatusFile) +
+        ' ' + this.shellQuote(this.updateInstallLogFile) +
+        ' && (miniapp_cli install ' + this.shellQuote(localPath) +
+        ' > ' + this.shellQuote(this.updateInstallLogFile) +
+        ' 2>&1; echo $? > ' + this.shellQuote(this.updateInstallStatusFile) +
+        ') >/dev/null 2>&1 &';
+      this.run('sh -c ' + this.shellQuote(installCmd));
+      this.scheduleUpdatePoll(this.pollInstallProgress, 1000);
+    },
+
+    pollInstallProgress() {
+      if (!this.updateInstalling) return;
+      var status = this.run('cat ' + this.shellQuote(this.updateInstallStatusFile) + ' 2>/dev/null').trim();
+      if (!status) {
+        var tail = this.run('tail -n 1 ' + this.shellQuote(this.updateInstallLogFile) + ' 2>/dev/null').trim();
+        if (tail) this.updateTaskDetail = tail.substring(0, 80);
+        this.scheduleUpdatePoll(this.pollInstallProgress, 1200);
+        return;
+      }
+      this.updateInstalling = false;
+      if (status === '0') {
+        this.updateStatusText = '安装命令执行完成';
+        this.updateStatusColor = '#34C759';
+        this.updateTaskTitle = '安装完成';
+        this.updateTaskDetail = 'miniapp_cli install 执行成功，必要时可手动重进应用';
+        this.log('软件更新安装完成', '#34C759');
+        this.showToast('安装完成，必要时请重新打开应用');
+      } else {
+        var logText = this.run('tail -n 5 ' + this.shellQuote(this.updateInstallLogFile) + ' 2>/dev/null').trim();
+        this.updateStatusText = '安装失败';
+        this.updateStatusColor = '#FF3B30';
+        this.updateTaskTitle = '安装失败';
+        this.updateTaskDetail = logText ? logText.substring(0, 120) : ('miniapp_cli 退出码=' + status);
+        this.log('软件更新安装失败，退出码=' + status, '#FF3B30');
+      }
     },
 
     checkAll() {
@@ -791,6 +1342,10 @@ export default {
       }
       if (i === 2) {
         this.$nextTick(() => this.scrollLogToBottom());
+      } else if (i === 3) {
+        if (!this.remotePackages.length && !this.updateChecking) {
+          this.refreshUpdateInfo();
+        }
       } else if (i === 4) {
         this.loadDbList();
       }
@@ -870,7 +1425,14 @@ export default {
       this.log(label + '已' + (this.adaptationConfigs[key] ? '开启' : '关闭'), '#34C759');
     },
 
-    editApiBase() {
+    selectApiRoute(routeKey) {
+      if (routeKey !== ROUTE_BEIJING && routeKey !== ROUTE_HK) return;
+      this.apiBase = saveApiRoute(this.Dbase, routeKey);
+      this.apiRouteKey = loadApiRoute(this.Dbase);
+      this.log('已切换到' + getApiRouteLabel(this.apiRouteKey), '#34C759');
+    },
+
+    editCustomApiRoute() {
       var self = this;
       try {
         $falcon.navTo('tools_keyboard', { data: self.apiBase });
@@ -891,9 +1453,10 @@ export default {
           }
           if (typeof val === 'string' && val.trim()) {
             self.apiBase = saveApiBase(self.Dbase, val.trim());
-            self.log('API域名已更新: ' + self.apiBase, '#34C759');
+            self.apiRouteKey = loadApiRoute(self.Dbase);
+            self.log('已切换到自定义路线', '#34C759');
           } else {
-            self.log('API域名未变更（输入为空或取消）', '#FF9500');
+            self.log('自定义路线未变更（输入为空或取消）', '#FF9500');
           }
         };
         $falcon.on('tools_keyboard', handler);
@@ -901,8 +1464,9 @@ export default {
     },
 
     resetApiBase() {
-      this.apiBase = saveApiBase(this.Dbase, DEFAULT_API_BASE);
-      this.log('API域名已恢复默认', '#34C759');
+      this.apiBase = saveApiRoute(this.Dbase, ROUTE_HK);
+      this.apiRouteKey = loadApiRoute(this.Dbase);
+      this.log('已恢复默认路线：' + getApiRouteLabel(this.apiRouteKey), '#34C759');
     },
 
     // ==========================================
@@ -947,6 +1511,94 @@ export default {
         }
         self.btBusy = false;
       }, 1500);
+    },
+
+    checkBtCodec() {
+      this.btCliReady = false;
+      this.btPcmPath = '';
+      this.btCodecs = [];
+      this.btCodecItems = [];
+      this.btSelectedCodec = '';
+      if (!this.bridgeReady) return;
+      this.btInfoLoaded = true;
+      try {
+        var cliPath = this.run('command -v bluealsa-cli 2>/dev/null');
+        if (!cliPath || !cliPath.trim() || cliPath.indexOf('bluealsa-cli') === -1) {
+          return;
+        }
+        this.btCliReady = true;
+        var pcms = this.run('bluealsa-cli list-pcms 2>/dev/null');
+        if (!pcms || !pcms.trim()) return;
+        var pcmLine = pcms.trim().split('\n')[0].trim();
+        if (!pcmLine || pcmLine.charAt(0) !== '/') return;
+        this.btPcmPath = pcmLine;
+        var info = this.run('bluealsa-cli info ' + this.shellQuote(pcmLine) + ' 2>/dev/null');
+        if (!info) return;
+        var availMatch = info.match(/Available codecs:\s*(.+)/);
+        var parsedCodecs = [];
+        if (availMatch) {
+          parsedCodecs = availMatch[1].trim().split(/\s+/);
+        }
+        var selMatch = info.match(/Selected codec:\s*(\S+)/);
+        var selected = '';
+        if (selMatch) {
+          selected = selMatch[1].trim();
+        }
+        this.btCodecs = parsedCodecs;
+        this.btSelectedCodec = selected;
+        this.btCodecItems = parsedCodecs.map((name, index) => ({
+          id: 'bt-codec-' + index,
+          name: String(name || ''),
+          desc: this.codecDesc(name),
+          active: name === selected
+        }));
+      } catch(e) {}
+    },
+
+    refreshBtInfo() {
+      if (!this.bridgeReady || this.btInfoLoading) return;
+      this.btInfoLoading = true;
+      var self = this;
+      setTimeout(function() {
+        try {
+          self.checkBtCodec();
+          self.log('蓝牙信息已刷新', '#34C759');
+        } catch (e) {
+          self.log('蓝牙信息刷新失败', '#FF3B30');
+        } finally {
+          self.btInfoLoading = false;
+        }
+      }, 0);
+    },
+
+    switchBtCodec(codec) {
+      if (!this.btCliReady || !this.btPcmPath || this.btCodecBusy) return;
+      if (codec === this.btSelectedCodec) return;
+      var self = this;
+      this.btCodecBusy = true;
+      this.log('切换蓝牙编码至 ' + codec + ' ...', '#007aff');
+      this.runDetached('bluealsa-cli codec ' + this.shellQuote(this.btPcmPath) + ' ' + this.shellQuote(codec));
+      setTimeout(function() {
+        self.checkBtCodec();
+        if (self.btSelectedCodec === codec) {
+          self.log('蓝牙编码已切换至 ' + codec, '#34C759');
+          self.showToast('切换编码可能会重置蓝牙音量。请注意检查');
+        } else {
+          self.log('编码切换失败', '#FF3B30');
+        }
+        self.btCodecBusy = false;
+      }, 1500);
+    },
+
+    codecDesc(codec) {
+      var map = { 'SBC': '标准编码 · 兼容性最好', 'AAC': '高质量 · Apple 设备常用', 'LDAC': '索尼高清 · 音质最佳', 'aptX': '高通低延迟', 'aptX-HD': '高通高清', 'aptX-TWS': '高通真无线' };
+      return map[codec] || codec;
+    },
+
+    showToast(msg) {
+      if (typeof $falcon !== 'undefined' && $falcon.showToast) {
+        $falcon.showToast({ title: msg, icon: 'none', duration: 4000 });
+      }
     },
 
     reloadDriver(type, title) {
@@ -1134,9 +1786,18 @@ export default {
   border-radius: 11px;
 }
 .badge-text-orange {
-  font-size: 9px; 
-  color: #FF9500; 
+  font-size: 9px;
+  color: #FF9500;
   font-weight: bold;
+}
+.codec-title-row {
+  flex-direction: row;
+  align-items: center;
+}
+.codec-current-inline {
+  color: #34C759;
+  font-size: 10px;
+  margin-left: 6px;
 }
 
 /* ===== 开关 Toggle ===== */
@@ -1207,6 +1868,16 @@ export default {
   color: #8e8e93;
   margin-bottom: 62px;
 }
+.app-disclaimer {
+  width: 300px;
+  color: #0A84FF;
+  font-size: 12px;
+  font-weight: bold;
+  text-align: center;
+  line-height: 17px;
+  margin-top: -48px;
+  margin-bottom: 18px;
+}
 .update-status {
   padding-top: 8px; padding-bottom: 8px;
   padding-left: 18px; padding-right: 18px;
@@ -1216,6 +1887,12 @@ export default {
 .status-txt {
   font-size: 13px;
   color: #8e8e93;
+}
+.update-note {
+  font-size: 11px;
+  color: #636366;
+  margin-top: 10px;
+  margin-bottom: 20px;
 }
 .update-btn {
   background-color: #2c2c2e;
@@ -1249,6 +1926,8 @@ export default {
 .update-progress-box {
   align-items: center;
   width: 260px;
+  margin-top: 6px;
+  margin-bottom: 16px;
 }
 .progress-track {
   width: 260px;

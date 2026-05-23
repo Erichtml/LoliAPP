@@ -19,6 +19,7 @@
 #define VIDEO_H
 
 #include "jqutil_v2/jqutil.h"
+#include "AudioOutputManager.h"
 
 #include <string>
 #include <vector>
@@ -36,7 +37,8 @@
 constexpr int VIDEO_DEFAULT_PHYS_W = 260;
 constexpr int VIDEO_DEFAULT_PHYS_H = 640;
 constexpr int VIDEO_SIDE_PANEL_W = 50;
-constexpr int VIDEO_BOTTOM_BAR_H = 40;
+constexpr int VIDEO_BOTTOM_BAR_H = 0;
+constexpr int VIDEO_LEFT_BAR_W = 50;
 #define PIXEL_BYTES 4
 
 // ============================================================
@@ -84,6 +86,7 @@ public:
     void listAudioDevices(JQUTIL_NS::JQFunctionInfo& info); // → [{name,type,label}]
     void setAudioOutput(JQUTIL_NS::JQFunctionInfo& info);   // (deviceName: str)
     void getAudioOutput(JQUTIL_NS::JQFunctionInfo& info);   // → deviceName: str
+    void CheckAudioOutputChange();  // 设备变化检测，变化时自动暂停播放
 
     // 日志等级控制（供开发者模式调用）
     void setLogLevel(JQUTIL_NS::JQFunctionInfo& info);  // (level: 0-3)
@@ -99,6 +102,7 @@ private:
         pid_t   pid    = -1;   // ffmpeg 统一进程（视频+音频通过FIFO）
         FILE*   fp     = nullptr;
         pid_t   apid   = -1;   // aplay/bluealsa-aplay 进程
+        std::string audioDevice; // 当前视频音频输出设备
         int lx=0, ly=0, lw=0, lh=0;
         int px=0, py=0, pw=0,  ph=0;
     } vctx_;
@@ -143,12 +147,19 @@ private:
     double playbackSpeed_ = 1.0;  // 播放倍速
     std::string audioOutputDevice_;   // 用户选择的音频输出设备（空=自动）
 
+    // ── 声卡检测（从 musicd 移植）─────────────────────────────
+    AudioOutputManager   audioOutputMgr_;
+    AudioOutputSnapshot  audioSnapshot_;
+    std::string          manualOutputName_;   // 用户手动选择的设备名
+
     bool    refreshDisplayGeometry();
     bool    openFb();
     void    closeFb();
     void    stopVideoPipeline(bool closeFramebuffer);
     bool    restartVideoAtCurrentPosition(bool preservePauseState);
+    bool    restartAudioAtCurrentPosition(bool preservePauseState);
     int64_t currentPlaybackPositionMs() const;
+    int64_t currentStandaloneAudioPositionMs() const;
     void    recalcVideoRectLocked();
     void    clearRegionOnAllPages(int px, int py, int pw, int ph);
     void    renderFrameToRegion(const uint8_t* frame, int px, int py, int pw, int ph);
@@ -156,7 +167,9 @@ private:
     void    stopVideoInternal();
     bool    startCombinedProcess(const std::string& path, double seekSec);
     void    startAudioPlayer();
-    void    stopAudioPlayer();
+    void    startAudioDrain();
+    void    stopAudioPlayer(bool removeFifo = true);
+    pid_t   spawnAudioConsumer(bool drain, const std::string& dev);
     int64_t probeDurationMs(const std::string& path);
     static  int64_t nowMs();
     static  bool    isHttpUrl(const std::string& path);
@@ -180,9 +193,12 @@ private:
         // 音频监控：定期 waitpid(WNOHANG) 检测播放结束
         bool    paused= false;
         int64_t seekMs= 0;   // 最近一次 seek 位置
+        int64_t durationMs = 0;
         int64_t startMs=0;
         int64_t pauseAcc=0;
         int64_t pauseAt =0;
+        std::string url;     // 当前播放的源URL，用于设备切换后重启
+        std::string outputDevice; // 当前独立音频绑定的输出设备
     } actx_;
 
     std::thread audioMonThread_;
