@@ -30,8 +30,8 @@ function makeBuildCode(date) {
 }
 
 const deviceModel = process.env.LOLIAPP_DEVICE || 's6';
-const updateDirMap = { s6: 'x5-s6', a6: 'a6-a7' };
-const updateDir = updateDirMap[deviceModel] || 'x5-s6';
+const updateDirMap = { s6: 'x5-s6-s7', a6: 'a6-a7' };
+const updateDir = updateDirMap[deviceModel] || 'x5-s6-s7';
 
 const nowVersion = readCurrentVersion(versionFile);
 const buildCode = makeBuildCode(new Date());

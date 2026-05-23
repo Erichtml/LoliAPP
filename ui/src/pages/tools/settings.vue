@@ -725,7 +725,7 @@ export default {
       currentVersion: nowVersion || '1.0.0',
       buildCode: generatedBuildCode || 'dev',
       deviceModel: deviceModel || 's6',
-      updateDir: updateDir || 'x5-s6',
+      updateDir: updateDir || 'x5-s6-s7',
       updateApiUrl: 'https://api.github.com/repos/penosext/youdao-pen-loli/contents/app/cvi-ffmpeg/' + updateDir + '?ref=main',
       updateWorkDir: '/userdisk/Favorite/loli_update',
       updateFeedFile: '/tmp/loli_update_feed.json',

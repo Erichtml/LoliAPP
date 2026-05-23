@@ -74,7 +74,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
-      - name: Push AMR to youdao-pen-loli (x5-s6)
+      - name: Push AMR to youdao-pen-loli (x5-s6-s7)
         if: |
           github.event_name == 'workflow_dispatch' ||
           contains(github.event.head_commit.message, '[release]')
@@ -82,7 +82,7 @@ jobs:
           VERSION=$(grep -oP "nowVersion = '\\K[^']+" ui/src/res/version.js)
           echo "version=$VERSION"
           TARGET_REPO="https://github.com/penosext/youdao-pen-loli.git"
-          TARGET_DIR="app/cvi-ffmpeg/x5-s6"
+          TARGET_DIR="app/cvi-ffmpeg/x5-s6-s7"
           TMP_DIR=$(mktemp -d)
           git clone --depth 1 "$TARGET_REPO" "$TMP_DIR"
           mkdir -p "$TMP_DIR/$TARGET_DIR"
