@@ -93,6 +93,6 @@ jobs:
             echo "No changes to commit"
           else
             git commit -m "chore: update S6 AMR package [skip ci]"
-            git push
+            git push "$TARGET_REPO" HEAD:main
           fi
           rm -rf "$TMP_DIR"
