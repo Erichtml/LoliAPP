@@ -116,33 +116,28 @@ std::vector<AudioOutput> AudioOutputManager::DetectAlsaOutputs() {
 
 std::vector<AudioOutput> AudioOutputManager::DetectBluetoothOutputs() {
     std::vector<AudioOutput> results;
-    const std::string output = RunCommand("bluealsa-cli list-pcms 2>/dev/null");
+    const std::string output = RunCommand("bluealsa-aplay -L 2>/dev/null");
     if (output.empty()) return results;
 
     std::istringstream stream(output);
     std::string line;
     while (std::getline(stream, line)) {
-        std::string pcmPath = Trim(line);
-        if (pcmPath.empty()) continue;
-        if (pcmPath.find("/org/bluealsa/") != 0) continue;
-        if (pcmPath.find("/a2dpsrc/") == std::string::npos) continue;
-        if (pcmPath.find("/sink") == std::string::npos) continue;
+        std::string dev = Trim(line);
+        if (dev.find("bluealsa:") != 0) continue;
 
-        const auto devPos = pcmPath.find("/dev_");
+        // 从设备字符串里提取 MAC
+        const auto devPos = dev.find("DEV=");
         if (devPos == std::string::npos) continue;
-        const auto macBegin = devPos + 5;
-        const auto macEnd = pcmPath.find('/', macBegin);
-        if (macEnd == std::string::npos || macEnd <= macBegin) continue;
-
-        std::string mac = pcmPath.substr(macBegin, macEnd - macBegin);
-        for (char& ch : mac) {
-            if (ch == '_') ch = ':';
-        }
+        const auto macBegin = devPos + 4;
+        const auto macEnd = dev.find(',', macBegin);
+        std::string mac = (macEnd == std::string::npos)
+            ? dev.substr(macBegin)
+            : dev.substr(macBegin, macEnd - macBegin);
         if (mac.size() != 17) continue;
 
         AudioOutput out;
         out.type = AudioOutputType::kBluetooth;
-        out.name = "bluealsa:SRV=org.bluealsa,DEV=" + mac + ",PROFILE=a2dp";
+        out.name = dev;
         out.label = "BT: " + mac;
         results.push_back(out);
     }
