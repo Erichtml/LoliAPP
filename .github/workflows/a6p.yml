@@ -98,6 +98,10 @@ jobs:
             echo "No changes to commit"
           else
             git commit -m "chore: update A6 AMR to v${VERSION} [skip ci]"
-            git push
+            for i in 1 2 3; do
+              git push && break
+              echo "Push failed, retrying ($i)..."
+              git pull --rebase origin main
+            done
           fi
           rm -rf "$TMP_DIR"
