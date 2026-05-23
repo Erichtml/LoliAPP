@@ -44,6 +44,12 @@
             <text class="content-title">{{ contentTitle }}</text>
             <div class="head-actions">
               <template v-if="tab === 'mine_downloads'">
+                <div v-if="activeDownloadCount > 0" class="head-action head-action-muted" @click="pauseAllDownloads">
+                  <text class="head-action-txt">暂停</text>
+                </div>
+                <div v-if="pausedDownloadCount > 0" class="head-action" @click="resumeAllDownloads">
+                  <text class="head-action-txt">继续</text>
+                </div>
                 <div class="head-action head-action-muted" @click="openDownloadSettings">
                   <text class="head-action-txt">设置</text>
                 </div>
@@ -172,7 +178,7 @@
         <div v-else-if="displaySongs.length > 0">
           <div v-if="batchSelectMode || batchDownloadRunning" class="batch-bar">
             <text class="batch-bar-title">{{ batchBarText }}</text>
-            <text class="batch-bar-sub">音质 {{ batchDownloadQualityLabel }} · 同时下载 {{ batchDownloadConcurrency }} 首</text>
+            <text class="batch-bar-sub">音质 {{ batchDownloadQualityLabel }} · 逐首下载</text>
           </div>
           <div v-for="(row, ri) in songRows" :key="'sr' + ri" class="content-row">
             <div
@@ -397,7 +403,7 @@
               </div>
             </div>
             <text class="setting-tip">建议 1-3 首，同时过高可能导致下载失败或接口限速。</text>
-          </div>
+          </div> 
 
           <div class="setting-card">
             <text class="dl-dir-label">批量下载音质</text>
@@ -528,7 +534,9 @@ export default {
       downloadTasks: [],
       batchStatusText: '',
       toastMsg: '',
-      toastTimer: null
+      _saveTasksTimer: null,
+      toastTimer: null,
+      _pauseDownloads: false
     };
   },
 
@@ -537,6 +545,14 @@ export default {
       if (!this.Fetch) return '#ff453a';
       if (this.isLoading) return '#ff9f0a';
       return '#30d158';
+    },
+    pausedDownloadCount: function () {
+      var list = this.downloadTasks || [];
+      var count = 0;
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].status === 'paused') count++;
+      }
+      return count;
     },
 
     playlistRows: function () {
@@ -560,7 +576,7 @@ export default {
 
     downloadTaskList: function () {
       var list = Array.isArray(this.downloadTasks) ? this.downloadTasks.slice() : [];
-      var rank = { downloading: 0, pending: 1, failed: 2, success: 3 };
+      var rank = { downloading: 0, pending: 1, paused: 2, failed: 3, success: 4 };
       list.sort(function (a, b) {
         var ar = typeof rank[a.status] === 'number' ? rank[a.status] : 9;
         var br = typeof rank[b.status] === 'number' ? rank[b.status] : 9;
@@ -807,6 +823,25 @@ export default {
   },
 
   methods: {
+    pauseAllDownloads: function () {
+      this.downloadTasks = (this.downloadTasks || []).map(function (task) {
+        if (task.status === 'pending' || task.status === 'downloading') {
+          return Object.assign({}, task, { status: 'paused', progress_text: '已暂停', updated_at: Date.now() });
+        }
+        return task;
+      });
+      this.saveDownloadTasks();
+    },
+    resumeAllDownloads: function () {
+      this.downloadTasks = (this.downloadTasks || []).map(function (task) {
+        if (task.status === 'paused') {
+          return Object.assign({}, task, { status: 'pending', progress_text: '等待下载', updated_at: Date.now() });
+        }
+        return task;
+      });
+      this.saveDownloadTasks();
+      this.pumpDownloadQueue();
+    },
     onShow: function () {
       this.applyApiBaseConfig();
     },
@@ -963,7 +998,7 @@ export default {
             this.Fetch = M.Fetch;
             if (this.Fetch.__update) {
               var F = this.Fetch;
-              setInterval(function () { F.__update(); }, 16);
+              setInterval(function () { F.__update(); }, 1000);
             }
           }
           this.Dbase = M.Datas || M.Dbase || null;
@@ -1044,15 +1079,13 @@ export default {
       }
     },
     saveDownloadTasks: function () {
-      if (!this.Dbase) return;
-      try { this.Dbase.write('qqmusic_download_tasks', this.downloadTasks || []); } catch (e) {}
-    },
-    saveDownloadDir: function (dir) {
-      if (!dir || typeof dir !== 'string') return;
-      this.downloadDir = dir;
-      if (this.Dbase) {
-        try { this.Dbase.write('qqmusic_download_dir', dir); } catch (e) {}
-      }
+      var self = this;
+      if (self._saveTasksTimer) return;  // 已经在等了，跳过
+      self._saveTasksTimer = setTimeout(function () {
+        self._saveTasksTimer = null;
+        if (!self.Dbase) return;
+        try { self.Dbase.write('qqmusic_download_tasks', self.downloadTasks || []); } catch (e) {}
+      }, 500);  // 最多每500ms写一次
     },
     normalizeBatchDownloadConcurrency: function (value) {
       var n = parseInt(value, 10);
@@ -1909,6 +1942,8 @@ export default {
       } catch (e) {} return 'mp3';
     },
     formatDownloadTaskStatus: function (task) {
+      if (task.status === 'paused') return '已暂停';
+      if (task.status === 'paused') return '#636366';
       if (!task) return '';
       if (task.status === 'downloading') return task.progress_text || '下载中...';
       if (task.status === 'pending') return task.progress_text || '等待下载';
@@ -1947,6 +1982,8 @@ export default {
       return 'progress-fill-pending';
     },
     getDownloadTaskStatusColor: function (task) {
+      if (task.status === 'paused') return '已暂停';
+      if (task.status === 'paused') return '#636366';
       if (!task) return '#7c8598';
       if (task.status === 'success') return '#30d158';
       if (task.status === 'failed') return '#ff453a';
@@ -2121,31 +2158,31 @@ export default {
         if (self.showSongModal && self.currentSong && self.currentSong.song_mid === task.song_mid) {
           self.songUrl = patch.progress_text || self.songUrl;
         }
-      }).then(function (result) {
-        if (result && result.ok) {
-          self.updateDownloadTask(taskId, {
-            status: 'success',
-            progress_text: '下载成功',
-            progress_pct: 100,
-            error: '',
-            dest: result.dest || ''
-          });
-          if (self.showSongModal && self.currentSong && self.currentSong.song_mid === task.song_mid) {
-            self.songUrl = '下载成功: ' + (result.dest || '');
+        }).then(function (result) {
+          if (result && result.ok) {
+            self.updateDownloadTask(taskId, {
+              status: 'success',
+              progress_text: '下载成功',
+              progress_pct: 100,
+              error: '',
+              dest: result.dest || ''
+            });
+            if (self.showSongModal && self.currentSong && self.currentSong.song_mid === task.song_mid) {
+              self.songUrl = '下载成功: ' + (result.dest || '');
+            }
+          } else {
+            self.updateDownloadTask(taskId, {
+              status: 'failed',
+              progress_text: '下载失败',
+              error: result && result.error ? result.error : '下载失败'
+            });
+            if (self.showSongModal && self.currentSong && self.currentSong.song_mid === task.song_mid) {
+              self.songUrl = result && result.error ? result.error : '下载失败';
+            }
           }
-        } else {
-          self.updateDownloadTask(taskId, {
-            status: 'failed',
-            progress_text: '下载失败',
-            error: result && result.error ? result.error : '下载失败'
-          });
-          if (self.showSongModal && self.currentSong && self.currentSong.song_mid === task.song_mid) {
-            self.songUrl = result && result.error ? result.error : '下载失败';
-          }
-        }
         self.pumpDownloadQueue();
-      }).catch(function (err) {
-        self.updateDownloadTask(taskId, {
+        }).catch(function (err) {
+          self.updateDownloadTask(taskId, {
           status: 'failed',
           progress_text: '下载失败',
           error: err && err.message ? err.message : String(err)
@@ -2154,6 +2191,7 @@ export default {
           self.songUrl = err && err.message ? err.message : String(err);
         }
         self.pumpDownloadQueue();
+      }).catch(function (err) {        
       });
     },
     refreshBatchRunState: function () {
