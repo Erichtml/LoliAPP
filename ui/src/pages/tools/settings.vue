@@ -541,7 +541,7 @@
                 <text class="item-subtitle">{{ updateTaskDetail }}</text>
               </div>
             </div>
-            <div v-if="updateBusy" class="update-progress-box">
+            <div v-if="updateBusy" class="update-progress-box" style="align-self: stretch;">
               <div class="progress-track">
                 <div class="progress-bar" :style="{ width: updateProgress + '%' }"></div>
               </div>
@@ -755,6 +755,7 @@ export default {
       showUpdateInstallModal: false,
       updateLastPackagePath: '',
       updatePollTimer: null,
+      logFilePath: '/userdata/applog/loli_s6_dev.txt',
 
       // ===== 数据管理与适配选项 =====
       dbFiles: [],
@@ -841,6 +842,15 @@ export default {
 
     shellQuote(value) {
       return "'" + String(value).replace(/'/g, "'\\''") + "'";
+    },
+
+    logToFile(msg) {
+      if (!this.shell || !this.shell.exec) return;
+      try {
+        var ts = new Date().toISOString().replace('T', ' ').substring(0, 19);
+        var line = '[' + ts + '] ' + String(msg).replace(/'/g, "'\\''");
+        this.shell.exec("mkdir -p /userdata/applog && echo '" + line + "' >> " + this.logFilePath);
+      } catch(e) {}
     },
 
     runDetached(cmd) {
@@ -978,8 +988,10 @@ export default {
       this.updateTaskDetail = '后台拉取目录清单，完成后会自动刷新列表';
       this.updateProgress = 0;
       this.log('开始刷新软件更新列表', '#0A84FF');
+      this.logToFile('[刷新列表] 开始');
       var proxy = this.getSelectedUpdateProxy();
       var listUrl = this.buildUpdateListUrl();
+      this.logToFile('[刷新列表] 线路=' + proxy.label + ' URL=' + listUrl);
       var cmd = 'mkdir -p ' + this.shellQuote(this.updateWorkDir) +
         ' && rm -f ' + this.shellQuote(this.updateFeedFile) +
         ' ' + this.shellQuote(this.updateFeedStatusFile) +
@@ -995,7 +1007,7 @@ export default {
 
     pollUpdateFeed() {
       if (!this.updateChecking) return;
-      var status = this.run('cat ' + this.shellQuote(this.updateFeedStatusFile) + ' 2>/dev/null').trim();
+      var status = this.run('[ -f ' + this.shellQuote(this.updateFeedStatusFile) + ' ] && cat ' + this.shellQuote(this.updateFeedStatusFile) + ' || echo ""').trim();
       if (!status) {
         this.scheduleUpdatePoll(this.pollUpdateFeed, 800);
         return;
@@ -1007,9 +1019,11 @@ export default {
         this.updateTaskTitle = '检查失败';
         this.updateTaskDetail = 'GitHub 列表请求失败，请稍后重试';
         this.log('软件更新列表读取失败，退出码=' + status, '#FF3B30');
+        this.logToFile('[刷新列表] 失败 curl退出码=' + status);
         return;
       }
       var text = this.run('cat ' + this.shellQuote(this.updateFeedFile) + ' 2>/dev/null');
+      this.logToFile('[刷新列表] 响应长度=' + (text ? text.length : 0) + ' 前200字符=' + String(text || '').substring(0, 200));
       try {
         var parsed = JSON.parse(String(text || '').trim() || '[]');
         var packages = this.parseRemotePackages(parsed);
@@ -1021,8 +1035,10 @@ export default {
           this.updateTaskTitle = '未发现安装包';
           this.updateTaskDetail = '需要形如 loli_vx.x.amr 的文件名';
           this.log('远端目录中没有匹配的 loli_vx.x.amr', '#FF9500');
+          this.logToFile('[刷新列表] 未匹配到安装包 目录=' + this.updateDir);
           return;
         }
+        this.logToFile('[刷新列表] 找到' + packages.length + '个包 最新=v' + packages[0].version);
         var rel = this.compareVersion(this.latestPackage.version, this.currentVersion);
         if (rel > 0) {
           this.updateStatusText = '发现新版本：v' + this.latestPackage.version;
@@ -1043,6 +1059,7 @@ export default {
         this.updateTaskTitle = '解析失败';
         this.updateTaskDetail = '返回内容不是预期的 GitHub JSON';
         this.log('软件更新列表解析失败: ' + (e.message || String(e)), '#FF3B30');
+        this.logToFile('[刷新列表] JSON解析失败 ' + (e.message || String(e)));
       }
     },
 
@@ -1066,8 +1083,10 @@ export default {
       this.updateStatusText = '正在下载安装包...';
       this.updateStatusColor = '#0A84FF';
       this.log('开始下载更新包: ' + pkg.name, '#0A84FF');
+      this.logToFile('[下载] 开始 包=' + pkg.name + ' 版本=v' + pkg.version + ' 大小=' + this.formatSize(pkg.size));
       var downloadUrl = this.buildPackageDownloadUrl(pkg);
       var proxy = this.getSelectedUpdateProxy();
+      this.logToFile('[下载] URL=' + downloadUrl + ' 线路=' + proxy.label);
       var partPath = localPath + '.part';
       var cmd = 'mkdir -p ' + this.shellQuote(this.updateWorkDir) +
         ' && rm -f ' + this.shellQuote(partPath) +
@@ -1091,7 +1110,7 @@ export default {
 
     pollDownloadProgress(pkg, localPath) {
       if (!this.updateDownloading) return;
-      var status = this.run('cat ' + this.shellQuote(this.updateDownloadStatusFile) + ' 2>/dev/null').trim();
+      var status = this.run('[ -f ' + this.shellQuote(this.updateDownloadStatusFile) + ' ] && cat ' + this.shellQuote(this.updateDownloadStatusFile) + ' || echo ""').trim();
       var partPath = localPath + '.part';
       var sizeText = this.run('stat -c %s ' + this.shellQuote(partPath) + ' 2>/dev/null').trim();
       var downloaded = parseInt(sizeText || '0', 10);
@@ -1100,9 +1119,10 @@ export default {
         this.updateTaskDetail = '已下载 ' + this.formatSize(downloaded) + ' / ' + this.formatSize(pkg.size);
       }
       if (!status) {
+        var self = this;
         this.scheduleUpdatePoll(function() {
-          this.pollDownloadProgress(pkg, localPath);
-        }, 1000);
+          self.pollDownloadProgress(pkg, localPath);
+        }, 800);
         return;
       }
       if (status !== 'OK') {
@@ -1113,6 +1133,7 @@ export default {
         this.updateTaskTitle = '下载失败';
         this.updateTaskDetail = '下载 ' + pkg.name + ' 失败，状态=' + status;
         this.log('更新包下载失败: ' + status, '#FF3B30');
+        this.logToFile('[下载] 失败 status=' + status + ' localPath=' + localPath);
         return;
       }
       this.updateDownloading = false;
@@ -1123,6 +1144,7 @@ export default {
       this.updateTaskTitle = '正在安装 v' + pkg.version;
       this.updateTaskDetail = '执行 miniapp_cli install ' + localPath;
       this.log('更新包下载完成，开始安装: ' + localPath, '#34C759');
+      this.logToFile('[下载] 完成 localPath=' + localPath);
       var installCmd = 'rm -f ' + this.shellQuote(this.updateInstallStatusFile) +
         ' ' + this.shellQuote(this.updateInstallLogFile) +
         ' && (miniapp_cli install ' + this.shellQuote(localPath) +
@@ -1135,7 +1157,7 @@ export default {
 
     pollInstallProgress() {
       if (!this.updateInstalling) return;
-      var status = this.run('cat ' + this.shellQuote(this.updateInstallStatusFile) + ' 2>/dev/null').trim();
+      var status = this.run('[ -f ' + this.shellQuote(this.updateInstallStatusFile) + ' ] && cat ' + this.shellQuote(this.updateInstallStatusFile) + ' || echo ""').trim();
       if (!status) {
         var tail = this.run('tail -n 1 ' + this.shellQuote(this.updateInstallLogFile) + ' 2>/dev/null').trim();
         if (tail) this.updateTaskDetail = tail.substring(0, 80);
@@ -1149,6 +1171,7 @@ export default {
         this.updateTaskTitle = '安装完成';
         this.updateTaskDetail = 'miniapp_cli install 执行成功，必要时可手动重进应用';
         this.log('软件更新安装完成', '#34C759');
+        this.logToFile('[安装] 成功');
         this.showToast('安装完成，必要时请重新打开应用');
       } else {
         var logText = this.run('tail -n 5 ' + this.shellQuote(this.updateInstallLogFile) + ' 2>/dev/null').trim();
@@ -1157,6 +1180,7 @@ export default {
         this.updateTaskTitle = '安装失败';
         this.updateTaskDetail = logText ? logText.substring(0, 120) : ('miniapp_cli 退出码=' + status);
         this.log('软件更新安装失败，退出码=' + status, '#FF3B30');
+        this.logToFile('[安装] 失败 退出码=' + status + ' 日志=' + (logText || '(无)'));
       }
     },
 
@@ -1925,12 +1949,14 @@ export default {
 }
 .update-progress-box {
   align-items: center;
-  width: 260px;
+  padding-left: 16px;
+  padding-right: 16px;
   margin-top: 6px;
   margin-bottom: 16px;
 }
 .progress-track {
-  width: 260px;
+  flex: 1;
+  align-self: stretch;
   height: 6px;
   background-color: #2c2c2e;
   border-radius: 3px;
