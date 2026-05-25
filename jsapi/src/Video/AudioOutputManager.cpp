@@ -24,7 +24,7 @@
 
 std::string AudioOutputManager::RunCommand(const std::string& command) {
     std::string result;
-    LOG_E("[AudioOutputManager] RunCommand begin: %s", command.c_str());
+    LOG_I("[AudioOutputManager] RunCommand begin: %s", command.c_str());
     FILE* fp = popen(command.c_str(), "r");
     if (!fp) return result;
 
@@ -33,7 +33,7 @@ std::string AudioOutputManager::RunCommand(const std::string& command) {
         result += buf;
     }
     int rc = pclose(fp);
-    LOG_E("[AudioOutputManager] RunCommand end: rc=%d bytes=%zu", rc, result.size());
+    LOG_I("[AudioOutputManager] RunCommand end: rc=%d bytes=%zu", rc, result.size());
     return result;
 }
 
@@ -181,7 +181,7 @@ std::string AudioOutputManager::BuildSignature(
 
 AudioOutputSnapshot AudioOutputManager::Scan() const {
     AudioOutputSnapshot snapshot;
-    LOG_E("[AudioOutputManager] Scan begin");
+    LOG_I("[AudioOutputManager] Scan begin");
 
     snapshot.outputs = DetectAlsaOutputs();
     const auto btOutputs = DetectBluetoothOutputs();
@@ -218,7 +218,7 @@ AudioOutputSnapshot AudioOutputManager::Scan() const {
         snapshot.preferred = snapshot.outputs.front();
     }
 
-    LOG_E("[AudioOutputManager] Scan end: outputs=%zu preferred=%s [%s]",
+    LOG_I("[AudioOutputManager] Scan end: outputs=%zu preferred=%s [%s]",
            snapshot.outputs.size(),
            snapshot.preferred.label.c_str(),
            snapshot.preferred.name.c_str());

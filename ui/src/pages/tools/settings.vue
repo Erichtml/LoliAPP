@@ -181,6 +181,60 @@
             </div>
           </div>
 
+          <text class="section-title">日志等级</text>
+          <div class="card">
+            <div class="item" @click="setLogLevel(0)">
+              <div class="item-body">
+                <text class="item-title">NET · 全部</text>
+                <text class="item-subtitle">记录所有日志（含网络请求）</text>
+              </div>
+              <text class="status-text" :style="{ color: logLevel === 0 ? '#34C759' : '#8e8e93' }">{{ logLevel === 0 ? '●' : '○' }}</text>
+            </div>
+            <div class="divider"></div>
+            <div class="item" @click="setLogLevel(1)">
+              <div class="item-body">
+                <text class="item-title">DEBUG · 调试</text>
+                <text class="item-subtitle">记录调试及以上级别</text>
+              </div>
+              <text class="status-text" :style="{ color: logLevel === 1 ? '#34C759' : '#8e8e93' }">{{ logLevel === 1 ? '●' : '○' }}</text>
+            </div>
+            <div class="divider"></div>
+            <div class="item" @click="setLogLevel(2)">
+              <div class="item-body">
+                <text class="item-title">INFO · 信息</text>
+                <text class="item-subtitle">记录普通信息及以上级别</text>
+              </div>
+              <text class="status-text" :style="{ color: logLevel === 2 ? '#007aff' : '#8e8e93' }">{{ logLevel === 2 ? '●' : '○' }}</text>
+            </div>
+            <div class="divider"></div>
+            <div class="item" @click="setLogLevel(3)">
+              <div class="item-body">
+                <text class="item-title">WARN · 警告</text>
+                <text class="item-subtitle">仅记录警告和错误</text>
+              </div>
+              <text class="status-text" :style="{ color: logLevel === 3 ? '#FF9500' : '#8e8e93' }">{{ logLevel === 3 ? '●' : '○' }}</text>
+            </div>
+            <div class="divider"></div>
+            <div class="item" @click="setLogLevel(4)">
+              <div class="item-body">
+                <text class="item-title">ERROR · 错误</text>
+                <text class="item-subtitle">仅记录错误（默认）</text>
+              </div>
+              <text class="status-text" :style="{ color: logLevel === 4 ? '#FF3B30' : '#8e8e93' }">{{ logLevel === 4 ? '●' : '○' }}</text>
+            </div>
+          </div>
+
+          <text class="section-title">日志操作</text>
+          <div class="card">
+            <div class="item" @click="copyLogToFavorite">
+              <div class="item-body">
+                <text class="item-title" style="color: #007aff;">复制日志到 Favorite</text>
+                <text class="item-subtitle">将 loli_s6_dev.txt 复制到 /userdisk/Favorite</text>
+              </div>
+              <text class="arrow">›</text>
+            </div>
+          </div>
+
           <text class="section-title">驱动状态</text>
           <div class="card">
             <div class="item">
@@ -672,7 +726,8 @@ export default {
 
       // ===== 系统状态数据 =====
       adbState: false,
-      adbFilePath: '/tmp/.adb_auth_verified', 
+      adbFilePath: '/tmp/.adb_auth_verified',
+      logLevel: -1, 
       btQuality: -1,
       btProcess: '未运行',
       btBusy: false,
@@ -1201,6 +1256,13 @@ export default {
         this.adbState = !!(adbOut && adbOut.trim() && adbOut.indexOf('No such file') === -1);
       } catch(e) { this.adbState = false; }
 
+      // 日志等级
+      try {
+        if (this.video && typeof this.video.getLogLevel === 'function') {
+          this.logLevel = this.video.getLogLevel();
+        }
+      } catch(e) { this.logLevel = -1; }
+
       // 音频驱动
       try {
         var audioOut = this.run('cat /proc/asound/cards 2>/dev/null | head -2');
@@ -1491,6 +1553,42 @@ export default {
       this.apiBase = saveApiRoute(this.Dbase, ROUTE_HK);
       this.apiRouteKey = loadApiRoute(this.Dbase);
       this.log('已恢复默认路线：' + getApiRouteLabel(this.apiRouteKey), '#34C759');
+    },
+
+    // ==========================================
+    // 日志等级切换
+    // ==========================================
+    setLogLevel(level) {
+      if (!this.video || typeof this.video.setLogLevel !== 'function') {
+        this.log('Video 桥接不可用，无法设置日志等级', '#FF3B30');
+        return;
+      }
+      var names = ['NET', 'DEBUG', 'INFO', 'WARN', 'ERROR'];
+      try {
+        this.video.setLogLevel(level);
+        this.logLevel = level;
+        this.log('日志等级已切换为 ' + (names[level] || level), '#34C759');
+      } catch(e) {
+        this.log('设置日志等级失败: ' + (e.message || String(e)), '#FF3B30');
+      }
+    },
+
+    // ==========================================
+    // 日志操作
+    // ==========================================
+    copyLogToFavorite() {
+      if (!this.bridgeReady || !this.shell) return;
+      var src = this.logFilePath;
+      var dst = '/userdisk/Favorite/loli_s6_dev.txt';
+      var cmd = "mkdir -p /userdisk/Favorite && cp '" + src + "' '" + dst + "'";
+      var out = this.run(cmd);
+      var verify = this.run("ls -la '" + dst + "' 2>/dev/null");
+      if (verify && verify.indexOf('No such file') === -1) {
+        this.log('日志已复制到 ' + dst, '#34C759');
+        this.logToFile('[日志操作] 复制成功: ' + src + ' → ' + dst);
+      } else {
+        this.log('日志复制失败，请检查磁盘空间', '#FF3B30');
+      }
     },
 
     // ==========================================

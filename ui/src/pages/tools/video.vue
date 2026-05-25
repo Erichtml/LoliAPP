@@ -155,13 +155,33 @@ export default {
       return null;
     },
 
+    log: function(msg) {
+      var line = new Date().toISOString() + ' [Video] ' + msg + '\n';
+      console.log(msg);
+      try {
+        var B = require('bridge');
+        if (B && B.Shell) {
+          var escaped = line.replace(/'/g, "'\\''");
+          B.Shell.exec("mkdir -p /userdata/applog && printf '%s' '" + escaped + "' >> /userdata/applog/loli_s6_dev.txt");
+        }
+      } catch (e) {}
+    },
+
     initPlayer() {
       var M = null;
       try { M = require('bridge'); } catch (e) {}
       if (!M && typeof bridge !== 'undefined') M = bridge;
-      if (!M || !M.Video) return;
+      if (!M || !M.Video) {
+        this.log('initPlayer 失败: bridge.Video 不可用');
+        return;
+      }
       this.player = M.Video;
-      if (!this.videoPath) return;
+      if (!this.videoPath) {
+        this.log('initPlayer 失败: videoPath 为空');
+        return;
+      }
+
+      this.log('initPlayer: ' + this.videoPath + (this.audioPath ? ' (含独立音轨)' : ''));
 
       var combined = this.splitCombinedUrl(this.videoPath);
       if (combined) {
@@ -183,12 +203,15 @@ export default {
 
       var ok = false;
       try { ok = this.player.play(this.videoPath, 0, 0, 0, 0); } catch (e) {
-        console.log('[video] play 异常: ' + String(e));
+        this.log('play 异常: ' + String(e));
       }
 
       if (ok) {
         this.isPlaying = true;
         this.startUpdateTimer();
+        this.log('play 成功');
+      } else {
+        this.log('play 返回 false');
       }
     },
 

@@ -1926,7 +1926,7 @@ export default {
       var line = new Date().toISOString() + ' ' + msg + '\n';
       if (this.shellReady) {
         var escaped = line.replace(/'/g, "'\\''");
-        this.shell.exec("mkdir -p /userdisk/loli && printf '%s' '" + escaped + "' >> /userdisk/loli/network.log");
+        this.shell.exec("mkdir -p /userdata/applog && printf '%s' '" + escaped + "' >> /userdata/applog/loli_s6_dev.txt");
       }
       console.log(msg);
     },

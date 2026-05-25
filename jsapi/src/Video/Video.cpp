@@ -49,6 +49,7 @@ static int        g_logLevel = LOG_ERROR;
 
 static const char* levelStr(int lv) {
     switch(lv) {
+        case LOG_NET:   return "N";
         case LOG_DEBUG: return "D";
         case LOG_INFO:  return "I";
         case LOG_WARN:  return "W";
@@ -69,7 +70,7 @@ void loli_log_init() {
     FILE* lf = fopen("/userdata/applog/loglevel", "r");
     if (lf) {
         int saved = LOG_ERROR;
-        if (fscanf(lf, "%d", &saved) == 1 && saved >= 0 && saved <= 3)
+        if (fscanf(lf, "%d", &saved) == 1 && saved >= 0 && saved <= 4)
             g_logLevel = saved;
         fclose(lf);
     }
@@ -99,7 +100,7 @@ void loli_log_l(int level, const char* fmt, ...) {
 
 void loli_set_log_level(int level) {
     if (level < 0) level = 0;
-    if (level > 3) level = 3;
+    if (level > 4) level = 4;
     { std::lock_guard<std::mutex> lk(g_logMtx); g_logLevel = level; }
     FILE* lf = fopen("/userdata/applog/loglevel", "w");
     if (lf) { fprintf(lf, "%d\n", level); fclose(lf); }
@@ -679,6 +680,13 @@ bool VideoBridge::startCombinedProcess(const std::string& path, double seekSec) 
         args.push_back(nullptr);
 
         execvp("ffmpeg", const_cast<char* const*>(args.data()));
+        // 子进程 fork 后不能使用带锁的 loli_log_l，直接用 write 写入日志文件
+        {
+            char ebuf[256];
+            int len = snprintf(ebuf, sizeof(ebuf), "[E] [Video] execvp ffmpeg 失败: %s\n", strerror(errno));
+            int fd = open("/userdata/applog/loli_s6_dev.txt", O_WRONLY | O_APPEND | O_CREAT, 0644);
+            if (fd >= 0) { write(fd, ebuf, (size_t)len); close(fd); }
+        }
         fprintf(stderr, "[Video] execvp ffmpeg 失败: %s\n", strerror(errno));
         _exit(1);
     }
@@ -747,6 +755,24 @@ void VideoBridge::startAudioPlayer() {
     std::string dev = getAlsaDevice();
     pid_t pid = spawnAudioConsumer(false, dev);
     if (pid <= 0) return;
+
+    // 检测 aplay 是否存活（蓝牙设备可能初始化失败）
+    usleep(100000);
+    int status = 0;
+    pid_t ret = waitpid(pid, &status, WNOHANG);
+    if (ret == pid) {
+        VLOG_W("startAudioPlayer: aplay 启动即退出(dev=%s) exit=%d，回退到静音排水",
+               dev.c_str(), WIFEXITED(status) ? WEXITSTATUS(status) : -1);
+        pid_t drainPid = spawnAudioConsumer(true, "");
+        if (drainPid > 0) {
+            vctx_.apid = drainPid;
+            vctx_.audioDevice = "__mute_drain__";
+            videoMuted_ = true;
+            VLOG_W("startAudioPlayer: 已回退到静音排水 pid=%d", (int)drainPid);
+        }
+        return;
+    }
+
     vctx_.apid = pid;
     vctx_.audioDevice = dev;
     VLOG_I("音频播放器 pid=%d dev=%s", (int)pid, dev.c_str());
@@ -929,11 +955,11 @@ bool VideoBridge::restartAudioAtCurrentPosition(bool preservePauseState) {
 // ============================================================
 VideoBridge::VideoBridge() {
     loli_log_init();
-    VLOG_E("VideoBridge 构造开始");
+    VLOG_I("VideoBridge 构造开始");
 
     // 首次扫描声卡
     audioSnapshot_ = audioOutputMgr_.Scan();
-    VLOG_E("声卡扫描: %zu 个设备, preferred=%s [%s]",
+    VLOG_I("声卡扫描: %zu 个设备, preferred=%s [%s]",
            audioSnapshot_.outputs.size(),
            audioSnapshot_.preferred.label.c_str(),
            audioSnapshot_.preferred.name.c_str());
@@ -957,12 +983,12 @@ VideoBridge::VideoBridge() {
         }
         fclose(f);
     }
-    VLOG_E("VideoBridge 构造完成，音频设备=%s",
+    VLOG_I("VideoBridge 构造完成，音频设备=%s",
            getAlsaDevice().c_str());
 }
 
 VideoBridge::~VideoBridge() {
-    VLOG_I("VideoBridge 析构");
+    VLOG_D("VideoBridge 析构");
     stopVideoInternal();
     cleanupRecord();
     stopAudioInternal();
@@ -989,6 +1015,24 @@ void VideoBridge::play(JQUTIL_NS::JQFunctionInfo& info) {
     stopVideoInternal();
     videoPath_ = path;
     tDuration_ = probeDurationMs(path);
+
+    // 探测源是否包含音频流
+    {
+        char cmd[2048];
+        snprintf(cmd, sizeof(cmd),
+            "ffprobe -v quiet -select_streams a -show_entries stream=codec_type -of csv=p=0 \"%s\" 2>/dev/null",
+            path.c_str());
+        FILE* afp = popen(cmd, "r");
+        bool hasAudio = false;
+        if (afp) {
+            char abuf[32] = {0};
+            if (fgets(abuf, sizeof(abuf), afp)) {
+                hasAudio = (strstr(abuf, "audio") != nullptr);
+            }
+            pclose(afp);
+        }
+        VLOG_I("音频流探测: %s", hasAudio ? "有音频流" : (isHttpUrl(path) ? "网络流(跳过探测)" : "无音频流(纯视频)"));
+    }
 
     if (!openFb()) { info.GetReturnValue().Set(JS_NewBool(ctx, false)); return; }
     {
@@ -1024,6 +1068,20 @@ void VideoBridge::play(JQUTIL_NS::JQFunctionInfo& info) {
     renderThread_ = std::thread(&VideoBridge::renderThreadFn, this);
 
     VLOG_I("play 成功 时长=%lldms 静音=%d", (long long)tDuration_, videoMuted_);
+
+    // 记录当前系统音量状态，便于排查无声问题
+    {
+        FILE* vfp = popen("amixer -M sget 'Speaker' 2>/dev/null || amixer -M sget 'Master' 2>/dev/null || amixer -M sget 'Headphone' 2>/dev/null", "r");
+        if (vfp) {
+            char vbuf[256] = {0};
+            if (fgets(vbuf, sizeof(vbuf), vfp)) {
+                size_t vlen = strlen(vbuf);
+                while (vlen > 0 && (vbuf[vlen-1] == '\n' || vbuf[vlen-1] == '\r')) vbuf[--vlen] = '\0';
+                VLOG_I("amixer 音量: %s", vbuf);
+            }
+            pclose(vfp);
+        }
+    }
     info.GetReturnValue().Set(JS_NewBool(ctx, true));
 }
 
@@ -1496,16 +1554,16 @@ void VideoBridge::setSpeed(JQUTIL_NS::JQFunctionInfo& info) {
 // ============================================================
 void VideoBridge::listAudioDevices(JQUTIL_NS::JQFunctionInfo& info) {
     JSContext* ctx = info.GetContext();
-    VLOG_E("listAudioDevices: begin");
+    VLOG_D("listAudioDevices: begin");
 
     // 每次查询时重新扫描，确保插拔后列表是最新的
     audioSnapshot_ = audioOutputMgr_.Scan();
-    VLOG_E("listAudioDevices: scan done outputs=%zu", audioSnapshot_.outputs.size());
+    VLOG_D("listAudioDevices: scan done outputs=%zu", audioSnapshot_.outputs.size());
 
     JSValue arr = JS_NewArray(ctx);
     int idx = 0;
     const std::string current = getAlsaDevice();
-    VLOG_E("listAudioDevices: current=%s", current.c_str());
+    VLOG_D("listAudioDevices: current=%s", current.c_str());
 
     for (const auto& out : audioSnapshot_.outputs) {
         JSValue obj = JS_NewObject(ctx);
@@ -1527,13 +1585,13 @@ void VideoBridge::listAudioDevices(JQUTIL_NS::JQFunctionInfo& info) {
         JS_DefinePropertyValueUint32(ctx, arr, (uint32_t)idx++, obj, JS_PROP_C_W_E);
     }
 
-    VLOG_E("listAudioDevices: end idx=%d", idx);
+    VLOG_D("listAudioDevices: end idx=%d", idx);
     info.GetReturnValue().Set(arr);
 }
 
 void VideoBridge::setAudioOutput(JQUTIL_NS::JQFunctionInfo& info) {
     JSContext* ctx = info.GetContext();
-    VLOG_E("setAudioOutput: begin");
+    VLOG_I("setAudioOutput: begin");
     if (info.Length() < 1) {
         info.GetReturnValue().Set(JS_NewBool(ctx, false));
         return;
@@ -1564,13 +1622,13 @@ void VideoBridge::setAudioOutput(JQUTIL_NS::JQFunctionInfo& info) {
     FILE* f = fopen("/userdata/applog/audio_device.cfg", "w");
     if (f) { fprintf(f, "%s\n", manualOutputName_.c_str()); fclose(f); }
 
-    VLOG_E("setAudioOutput: end device=%s", getAlsaDevice().c_str());
+    VLOG_I("setAudioOutput: end device=%s", getAlsaDevice().c_str());
     info.GetReturnValue().Set(JS_NewBool(ctx, true));
 }
 
 void VideoBridge::getAudioOutput(JQUTIL_NS::JQFunctionInfo& info) {
     const std::string current = getAlsaDevice();
-    VLOG_E("getAudioOutput: %s", current.c_str());
+    VLOG_D("getAudioOutput: %s", current.c_str());
     info.GetReturnValue().Set(JS_NewString(info.GetContext(), current.c_str()));
 }
 
