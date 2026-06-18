@@ -92,7 +92,7 @@ void DatasBridge::write(JQUTIL_NS::JQFunctionInfo &info) {
             fclose(logFp);
         }
         */
-        printf("[Datas] Wrote to %s (%lu bytes)\n", filePath.c_str(), jsonStr.length());
+        printf("[Datas] Wrote to %s (%zu bytes)\n", filePath.c_str(), jsonStr.length());
     } else {
         int err = errno;
         /*

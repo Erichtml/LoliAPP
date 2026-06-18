@@ -1,0 +1,35 @@
+# Debug Session: dual-bg-crossfeed
+
+- Status: OPEN
+- Started: 2026-05-24
+- Symptom:
+  - `qqbot` 和 `chaty` 同时开启后台运行时，桌面只显示 `qqbot` 在后台运行。
+  - 进入 `chaty` 页面后，`qqbot` 的消息会显示到 `chaty` 中。
+- Scope:
+  - `ui/src/res/chaty.js`
+  - `ui/src/res/qqbot.js`
+  - `ui/src/pages/index/desktop.vue`
+- Hypotheses:
+  - H1: `desktop.vue` 中 `chatyBgMixin` 与 `qqBgMixin` 的状态字段或计算属性被同名方法/事件覆盖，导致桌面只显示一个后台实例。
+  - H2: `chaty` 与 `qqbot` 复用了相同的前后台事件通道，导致 `qqbot` 的前台消息被 `chaty` 监听并写入自身消息流。
+  - H3: `chaty` 与 `qqbot` 的 DB key、前台同步 handler 或消息对象结构存在交叉，导致读取或推送时串台。
+  - H4: 桌面初始化顺序或 mixin 合并顺序导致 `chaty` 后台引擎未成功初始化，只有 `qqbot` 后台保持连接。
+  - H5: 本次对 `chaty` 的显示修复引入了前台优先解析 `raw` 的兼容路径，但后台推送对象未正确隔离，触发了错误消息源复用。
+- Evidence Log:
+  - User reproduction 1: 开启 `qqbot` / `chaty` 后台运行后，两边都无法连接，桌面无后台图标。
+  - Structural evidence 1: `desktop.vue` 同时混入 `qqBgMixin` 与 `chatyBgMixin`，且二者均定义 `_pushStateToFg` / `_pushMsgToFg` / `_pushListToFg`，存在同名覆盖风险。
+  - Structural evidence 2: `chaty.vue` 的后台模式切换未像 `qqbot.vue` 一样显式发送 `enable_bg` / `disable_bg`，会导致桌面侧 `chatyBgEnabled` 停留旧值。
+- Hypothesis Status:
+  - H1: CONFIRMED. `chatyBgMixin` 覆盖 `qqBgMixin` 同名私有方法，能解释 `qq` 状态/消息被推入 `chaty` 通道。
+  - H2: CONFIRMED. 串台根因是前后台事件推送辅助方法同名被覆盖，不是事件名本身重复。
+  - H3: REJECTED. 当前未发现 `qqbot` 与 `chaty` 的 DB key 交叉。
+  - H4: PARTIAL. `chaty` 后台启用状态同步确实不完整，但不是 `qq` 串台的唯一根因。
+  - H5: REJECTED. `raw` 显示兼容路径与后台串台无直接因果。
+- Fixes Applied:
+  - 将 `chatyBgMixin` 的 `_pushStateToFg` / `_pushMsgToFg` / `_pushListToFg` 改为带 `chaty` 前缀的私有方法，并修正全部内部调用。
+  - 为 `chaty.vue` 的后台切换补充 `enable_bg` / `disable_bg` 事件。
+  - 为 `chatyBgMixin` 的 `connect` 分支补充 `chatyBgEnabled` 状态自校正。
+  - 为 `qqbot` 的 `connect` 分支补充 `qqBgEnabled` 状态自校正。
+  - 将 `chaty.vue` 的后台切换流程对齐 `qqbot`，避免切后台时重入 `setupFixedConnection()` 造成的连接时序冲突。
+- Next Step:
+  - 让用户按相同路径再次验证后台连接、桌面图标与消息隔离是否恢复正常。

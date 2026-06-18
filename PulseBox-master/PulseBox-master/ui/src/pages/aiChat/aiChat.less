@@ -1,0 +1,395 @@
+@import '../styles/common.less';
+
+.container {
+    width: @screen-width;
+    height: @screen-height;
+    background-color: @bg-primary;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+}
+
+.chat-view,
+.history-view {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+}
+
+.chat-topbar,
+.history-topbar {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 12px 8px 12px;
+    background-color: @bg-secondary;
+    border-bottom-width: 1px;
+    border-bottom-color: @border-color;
+}
+
+.chat-topbar-main {
+    flex: 1;
+    padding-right: 8px;
+}
+
+.chat-title {
+    font-size: 16px;
+    color: @text-primary;
+    font-weight: bold;
+    lines: 1;
+}
+
+.chat-actions {
+    flex-direction: row;
+    align-items: center;
+}
+
+.top-btn {
+    font-size: 12px;
+    color: @text-primary;
+    background-color: @bg-tertiary;
+    border-radius: @radius-lg;
+    padding: 7px 10px;
+    margin-left: 6px;
+}
+
+.top-btn-primary {
+    color: #381e72;
+    background-color: @accent-primary;
+}
+
+.model-btn {
+    width: 168px;
+    margin-left: 6px;
+    padding: 6px 10px;
+    border-radius: @radius-lg;
+    background-color: @accent-primary;
+}
+
+.model-btn-label {
+    font-size: 10px;
+    color: rgba(56, 30, 114, 0.78);
+    lines: 1;
+}
+
+.model-btn-value {
+    margin-top: 2px;
+    font-size: 12px;
+    color: #381e72;
+    lines: 1;
+    text-overflow: ellipsis;
+}
+
+.messages,
+.history-list {
+    flex: 1;
+    padding: 10px 12px;
+}
+
+.empty {
+    align-items: center;
+    justify-content: center;
+    padding-top: 36px;
+}
+
+.empty-text {
+    font-size: 14px;
+    color: @text-primary;
+}
+
+.loading {
+    align-items: center;
+    justify-content: center;
+    padding-top: 30px;
+}
+
+.loading-text {
+    font-size: 13px;
+    color: @text-tertiary;
+}
+
+.msg-user {
+    margin-bottom: 12px;
+    align-items: flex-end;
+    padding-left: 220px;
+}
+
+.msg-assistant {
+    margin-bottom: 12px;
+    align-items: flex-start;
+    padding-right: 220px;
+}
+
+.msg-role {
+    font-size: 10px;
+    color: @text-tertiary;
+    margin-bottom: 4px;
+}
+
+.msg-bubble,
+.msg-bubble-user {
+    border-radius: @radius-lg;
+    padding: 10px 12px;
+    max-width: 100%;
+}
+
+.msg-bubble {
+    background-color: @bg-tertiary;
+}
+
+.msg-bubble-user {
+    background-color: @accent-primary;
+}
+
+.msg-content {
+    font-size: 13px;
+    color: @text-primary;
+    lines: 0;
+}
+
+.msg-content-user {
+    font-size: 13px;
+    color: #381e72;
+    lines: 0;
+}
+
+.msg-time {
+    font-size: 9px;
+    color: @text-muted;
+    margin-top: 4px;
+}
+
+.msg-loading {
+    font-size: 13px;
+    color: @text-tertiary;
+}
+
+.reasoning-box {
+    width: 100%;
+    background-color: @bg-card;
+    border-radius: @radius-md;
+    padding: 8px 10px;
+    margin-bottom: 8px;
+}
+
+.reasoning-title {
+    font-size: 11px;
+    color: @accent-primary;
+    margin-bottom: 4px;
+}
+
+.reasoning-text {
+    font-size: 11px;
+    color: @text-secondary;
+    lines: 0;
+}
+
+.reasoning-text-collapsed {
+    lines: 3;
+}
+
+.input-area {
+    flex-direction: row;
+    align-items: center;
+    padding: 8px 12px 10px 12px;
+    background-color: @bg-secondary;
+    border-top-width: 1px;
+    border-top-color: @border-color;
+}
+
+.input-box {
+    flex: 1;
+    font-size: 13px;
+    color: @text-primary;
+    background-color: @bg-tertiary;
+    padding: 10px 12px;
+    border-radius: @radius-pill;
+    margin-right: 10px;
+    lines: 1;
+}
+
+.send-btn {
+    font-size: 15px;
+    color: #381e72;
+    background-color: @accent-primary;
+    padding: 10px 20px;
+    border-radius: @radius-pill;
+}
+
+.status-bar {
+    position: absolute;
+    left: 50%;
+    bottom: 72px;
+    transform: translateX(-50%);
+    min-width: 140px;
+    max-width: 240px;
+    background-color: #e6e0e9;
+    border-radius: @radius-lg;
+    padding: 6px 12px;
+}
+
+.status-text {
+    font-size: 11px;
+    color: #1d1b20;
+    text-align: center;
+    lines: 1;
+}
+
+.conv-item {
+    flex-direction: row;
+    align-items: center;
+    background-color: @bg-secondary;
+    border-radius: @radius-md;
+    padding: 10px 12px;
+    margin-bottom: 8px;
+}
+
+.conv-main {
+    flex: 1;
+}
+
+.conv-title {
+    font-size: 13px;
+    color: @text-primary;
+    font-weight: bold;
+    margin-bottom: 2px;
+    lines: 1;
+    text-overflow: ellipsis;
+}
+
+.conv-preview {
+    font-size: 11px;
+    color: @text-tertiary;
+    margin-bottom: 2px;
+    lines: 1;
+    text-overflow: ellipsis;
+}
+
+.conv-meta {
+    flex-direction: row;
+    align-items: center;
+}
+
+.conv-time {
+    font-size: 10px;
+    color: @text-muted;
+}
+
+.conv-delete {
+    padding: 8px 10px;
+    background-color: @bg-tertiary;
+    border-radius: 8px;
+    margin-left: 8px;
+}
+
+.conv-delete-text {
+    font-size: 12px;
+    color: @accent-danger;
+}
+
+.modal-mask {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background-color: #e6e0e9;
+    justify-content: center;
+    align-items: center;
+}
+
+.modal-content {
+    width: 420px;
+    max-height: 220px;
+    background-color: @bg-secondary;
+    border-radius: 14px;
+    padding: 14px;
+}
+
+.modal-title {
+    font-size: 15px;
+    color: @text-primary;
+    font-weight: bold;
+    text-align: center;
+    margin-bottom: 10px;
+}
+
+.modal-msg {
+    font-size: 13px;
+    color: @text-tertiary;
+    text-align: center;
+    margin-bottom: 14px;
+}
+
+.modal-btns {
+    flex-direction: row;
+    justify-content: center;
+}
+
+.modal-confirm {
+    padding: 10px 18px;
+    background-color: @accent-danger;
+    border-radius: @radius-md;
+    margin-right: 12px;
+}
+
+.modal-btn-text {
+    font-size: 13px;
+    color: @text-primary;
+}
+
+.modal-cancel {
+    padding: 10px 18px;
+    background-color: @bg-tertiary;
+    border-radius: @radius-md;
+    align-items: center;
+    justify-content: center;
+}
+
+.modal-cancel-text {
+    font-size: 13px;
+    color: @text-primary;
+}
+
+.model-list {
+    max-height: 140px;
+}
+
+.model-row {
+    flex-direction: row;
+    align-items: center;
+    padding: 10px;
+    background-color: @bg-tertiary;
+    border-radius: 8px;
+    margin-bottom: 6px;
+}
+
+.model-name {
+    font-size: 12px;
+    color: @text-primary;
+    flex: 1;
+    lines: 1;
+    text-overflow: ellipsis;
+}
+
+.model-check {
+    font-size: 14px;
+    color: @accent-primary;
+}
+
+.menu-item {
+    padding: 10px;
+    background-color: @bg-tertiary;
+    border-radius: @radius-md;
+    margin-bottom: 6px;
+}
+
+.menu-text {
+    font-size: 13px;
+    color: @text-primary;
+    text-align: center;
+}
+
+.menu-delete {
+    background-color: @accent-danger;
+}

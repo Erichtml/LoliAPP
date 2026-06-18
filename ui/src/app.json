@@ -2,19 +2,39 @@
   "pages": {
     "index": "pages/index/index.vue",
     "desktop": "pages/index/desktop.vue",
-    "tools/files": "pages/tools/files.vue",
-    "tools/video": "pages/tools/video.vue",
-    "tools/update": "pages/tools/update.vue",
-    "tools/browser": "pages/tools/browser.vue",
-    "tools/keyboard": "pages/tools/keyboard.vue",
-    "tools/settings": "pages/tools/settings.vue",
-    "tools/reader": "pages/tools/reader.vue",
-    "apps/bilis": "pages/apps/bilis.vue",
-    "apps/qqbot": "pages/apps/qqbot.vue"
+    "tools_files": "pages/tools/files.vue",
+    "tools_video": "pages/tools/video.vue",
+    "tools_camera": "pages/tools/camera.vue",
+    "tools_keyboard": "pages/tools/keyboard.vue",
+    "tools_settings": "pages/tools/settings.vue",
+    "tools_reader": "pages/tools/reader.vue",
+    "tools_gallery": "pages/tools/gallery.vue",
+    "tools_admin": "pages/tools/admin.vue",
+    "apps_browser": "pages/apps/browser.vue",
+    "apps_webui": "pages/apps/webui.vue",
+    "apps_fanqie": "pages/apps/fanqie.vue",
+    "apps_assis": "pages/apps/assis.vue",
+    "apps_chaty": "pages/apps/chaty.vue",
+    "apps_music": "pages/apps/music.vue",
+    "apps_wyyyy": "pages/apps/wyyyy.vue",
+    "apps_chats": "pages/apps/chats.vue",
+    "apps_bilis": "pages/apps/bilis.vue",
+    "apps_qqbot": "pages/apps/qqbot.vue",
+    "apps_xvids": "pages/apps/xvids.vue",
+    "apps_comic": "pages/apps/comic.vue",
+    "apps_iwara": "pages/apps/iwara.vue",
+    "apps_games": "pages/apps/games.vue",
+    "apps_shop": "pages/apps/shop.vue",
+    "apps_wyyyy": "pages/apps/wyyyy.vue",
+    "game_wuziq": "pages/game/wuziq.vue",
+    "game_gamer": "pages/game/gamer.vue"
   },
   "options": {
       "style": {
           "lessPaths": ["styles"]
       }
+  },
+  "window": {
+    "screenOrientation": "landscape"
   }
 }

@@ -1,0 +1,238 @@
+@import '../styles/common.less';
+
+.container {
+    width: @screen-width;
+    height: @screen-height;
+    background-color: @bg-deep;
+    display: flex;
+    flex-direction: column;
+}
+
+.main-scroller {
+    flex: 1;
+}
+
+.section-card {
+    margin: @spacing-sm @spacing-md 0;
+    padding: @spacing-md;
+    background-color: @bg-card;
+    border-radius: @radius-lg;
+    border-width: 1px;
+    border-color: @border-light;
+}
+
+.section-title {
+    font-size: @font-md;
+    color: @text-primary;
+    font-weight: bold;
+    margin-bottom: @spacing-sm;
+}
+
+.song-head {
+    display: flex;
+    flex-direction: row;
+}
+
+.detail-cover {
+    width: 108px;
+    height: 108px;
+    border-radius: @radius-sm;
+    background-color: @bg-tertiary;
+}
+
+.detail-lines {
+    flex: 1;
+    margin-left: @spacing-md;
+    display: flex;
+    flex-direction: column;
+}
+
+.detail-name {
+    font-size: @font-md;
+    color: @text-primary;
+    font-weight: bold;
+}
+
+.detail-line,
+.status-text {
+    margin-top: 4px;
+    font-size: @font-xs;
+    color: @text-secondary;
+}
+
+.action-row {
+    display: flex;
+    flex-direction: row;
+    gap: 12px;
+}
+
+.action-btn {
+    padding: 14px 20px;
+    border-radius: @radius-pill;
+    font-size: @font-sm;
+    color: #10380c;
+}
+
+.action-primary {
+    background-color: @accent-success;
+}
+
+.action-secondary {
+    color: #381e72;
+    background-color: @accent-primary;
+}
+
+.action-third {
+    color: @text-primary;
+    background-color: @bg-tertiary;
+}
+
+.status-box {
+    padding: 20px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.bottom-gap {
+    height: 20px;
+}
+
+.modal-mask {
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    background-color: @bg-mask;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.modal-card {
+    width: 320px;
+    background-color: @bg-secondary;
+    border-radius: @radius-lg;
+    padding: @spacing-md;
+    border-width: 1px;
+    border-style: solid;
+    border-color: @border-light;
+}
+
+.modal-title {
+    font-size: @font-md;
+    color: @text-primary;
+    text-align: center;
+    margin-bottom: @spacing-md;
+}
+
+.quality-scroll {
+    max-height: 150px;
+}
+
+.quality-item {
+    height: 40px;
+    margin-bottom: @spacing-xs;
+    background-color: @bg-tertiary;
+    border-radius: @radius-sm;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 @spacing-md;
+}
+
+.quality-label {
+    font-size: @font-sm;
+    color: @text-primary;
+}
+
+.quality-size {
+    font-size: @font-xs;
+    color: @text-tertiary;
+}
+
+.modal-close {
+    margin-top: @spacing-md;
+    text-align: center;
+    font-size: @font-md;
+    color: @text-tertiary;
+    padding: 8px;
+}
+
+.comment-header {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.comment-total {
+    font-size: @font-xs;
+    color: @text-tertiary;
+}
+
+.comment-item {
+    padding: @spacing-sm 0;
+    border-bottom-width: 1px;
+    border-bottom-color: @border-color;
+    display: flex;
+    flex-direction: row;
+}
+
+.comment-avatar {
+    width: 32px;
+    height: 32px;
+    border-radius: 16px;
+    margin-right: 10px;
+    background-color: @bg-tertiary;
+}
+
+.comment-body {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+}
+
+.comment-top {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 4px;
+}
+
+.comment-user {
+    font-size: @font-xs;
+    color: @accent-primary;
+    font-weight: bold;
+}
+
+.comment-like,
+.comment-time {
+    font-size: @font-xs;
+    color: @text-tertiary;
+}
+
+.comment-content {
+    font-size: @font-sm;
+    color: @text-primary;
+    line-height: 20px;
+}
+
+.load-more-row {
+    height: 44px;
+    margin-top: @spacing-sm;
+    border-radius: @radius-pill;
+    background-color: @bg-tertiary;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.load-more-text {
+    font-size: @font-sm;
+    color: @accent-primary;
+    font-weight: bold;
+}

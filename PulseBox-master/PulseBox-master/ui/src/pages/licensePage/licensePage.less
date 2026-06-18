@@ -1,0 +1,299 @@
+@import '../../styles/common.less';
+
+.container {
+    width: @screen-width;
+    height: @screen-height;
+    background-color: @bg-deep;
+    display: flex;
+    flex-direction: column;
+}
+
+.header {
+    height: @header-height;
+    padding: 0 @spacing-lg;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    background-color: @bg-primary;
+    border-bottom-width: 1px;
+    border-bottom-color: @border-color;
+}
+
+.header-title {
+    font-size: @font-lg;
+    color: @accent-primary;
+    font-weight: bold;
+}
+
+.header-actions {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: @spacing-sm;
+}
+
+.header-btn-box {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    background-color: @bg-tertiary;
+    padding: 7px 12px;
+    border-radius: @radius-pill;
+}
+
+.header-btn-box:active {
+    background-color: @bg-elevated;
+}
+
+.header-btn-icon {
+    width: 18px;
+    height: 18px;
+    margin-right: 4px;
+}
+
+.header-btn {
+    font-size: @font-xs;
+    color: @text-secondary;
+}
+
+.main-scroll {
+    flex: 1;
+    padding: @spacing-md;
+}
+
+.section-card {
+    margin-bottom: @spacing-md;
+    padding: @spacing-lg;
+    background-color: @bg-card;
+    border-radius: @radius-xl;
+    border-width: 1px;
+    border-style: solid;
+    border-color: @border-light;
+}
+
+.status-card {
+    background-color: @accent-primary-soft;
+    border-color: @accent-primary;
+}
+
+.status-expired {
+    background-color: #FFCDD2;
+    border-color: #B3261E;
+}
+
+.status-active {
+    background-color: #C8E6C9;
+    border-color: #386A20;
+}
+
+.status-trial {
+    background-color: #E3F2FD;
+    border-color: #1976D2;
+}
+
+.status-header {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: @spacing-md;
+}
+
+.status-label {
+    font-size: @font-xl;
+    color: #1C1B1F;
+    font-weight: bold;
+}
+
+.status-time {
+    font-size: @font-sm;
+    color: #49454F;
+}
+
+.status-device {
+    background-color: rgba(255,255,255,0.6);
+    padding: @spacing-md;
+    border-radius: @radius-lg;
+}
+
+.status-device-label {
+    font-size: @font-xs;
+    color: #49454F;
+    margin-bottom: 4px;
+}
+
+.status-device-value {
+    font-size: @font-lg;
+    color: #1C1B1F;
+    font-weight: bold;
+    letter-spacing: 2px;
+}
+
+.section-title {
+    font-size: @font-md;
+    color: @text-primary;
+    font-weight: bold;
+    margin-bottom: @spacing-sm;
+}
+
+.section-desc {
+    font-size: @font-sm;
+    color: @text-secondary;
+    margin-bottom: @spacing-md;
+}
+
+.input-display {
+    height: 48px;
+    padding: 0 @spacing-md;
+    background-color: @bg-tertiary;
+    border-radius: @radius-lg;
+    border-width: 1px;
+    border-color: @border-light;
+    margin-bottom: @spacing-md;
+    display: flex;
+    align-items: center;
+}
+
+.input-display:active {
+    border-color: @accent-primary;
+}
+
+.input-display-text {
+    font-size: @font-sm;
+    color: @text-primary;
+}
+
+.action-btn {
+    height: 48px;
+    border-radius: @radius-lg;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.primary-btn {
+    background-color: @accent-primary;
+}
+
+.primary-btn:active {
+    background-color: #5a3f94;
+}
+
+.secondary-btn {
+    background-color: @bg-tertiary;
+}
+
+.secondary-btn:active {
+    background-color: @bg-elevated;
+}
+
+.primary-btn-text {
+    font-size: @font-sm;
+    font-weight: 600;
+    color: #ffffff;
+}
+
+.secondary-btn-text {
+    font-size: @font-sm;
+    font-weight: 600;
+    color: @text-primary;
+}
+
+.url-box {
+    height: 48px;
+    background-color: @bg-tertiary;
+    border-radius: @radius-lg;
+    border-width: 1px;
+    border-color: @accent-primary;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.url-box:active {
+    background-color: @accent-primary-soft;
+}
+
+.url-text {
+    font-size: @font-md;
+    color: @accent-primary;
+    font-weight: bold;
+    letter-spacing: 1px;
+}
+
+.status-box {
+    padding: @spacing-lg;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.status-text {
+    font-size: @font-sm;
+    color: @text-secondary;
+}
+
+.bottom-gap {
+    height: 40px;
+}
+
+.input-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: @spacing-sm;
+}
+
+.input-field {
+    flex: 1;
+    height: 44px;
+    padding: 0 @spacing-md;
+    background-color: @bg-tertiary;
+    border-radius: @radius-lg;
+    border-width: 1px;
+    border-color: @border-light;
+    font-size: @font-sm;
+    color: @text-primary;
+}
+
+.btn-small {
+    height: 44px;
+    padding: 0 @spacing-md;
+    border-radius: @radius-lg;
+    background-color: @bg-tertiary;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-width: 1px;
+    border-color: @border-light;
+}
+
+.btn-small:active {
+    background-color: @bg-elevated;
+}
+
+.btn-primary-small {
+    background-color: @accent-primary;
+    border-color: @accent-primary;
+}
+
+.btn-primary-small:active {
+    background-color: #5a3f94;
+}
+
+.btn-disabled {
+    opacity: 0.4;
+}
+
+.btn-small-text {
+    font-size: @font-sm;
+    color: @text-primary;
+    font-weight: 600;
+}
+
+.btn-primary-text {
+    font-size: @font-sm;
+    color: #ffffff;
+    font-weight: 600;
+}

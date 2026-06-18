@@ -1,0 +1,196 @@
+name: Build and Release PulseBox
+
+on:
+  push:
+    branches: [main, master]
+    paths-ignore:
+      - 'README.md'
+      - 'docs/**'
+      - 'AGENTS.md'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  APP_NAME: PulseBox
+
+jobs:
+  prepare-release:
+    name: Prepare release
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      notes: ${{ steps.meta.outputs.notes }}
+      upload_url: ${{ steps.release.outputs.upload_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read release metadata
+        id: meta
+        run: |
+          VERSION=$(node -p "require('./ui/package.json').version")
+          NOTES=$(node - <<'NODE'
+          const fs = require('fs');
+          const text = fs.readFileSync('./ui/src/pages/update/update.ts', 'utf8');
+          const match = text.match(/UPDATE_LOG\s*=\s*\[\s*(['\"])([\s\S]*?)\1\s*\]/);
+          const note = match ? match[2].replace(/\\'/g, "'").replace(/\\n/g, '\n') : `PulseBox ${process.env.VERSION || ''}`;
+          console.log(note);
+          NODE
+          )
+          {
+            echo "version=${VERSION}"
+            echo "tag=v${VERSION}"
+            echo "notes<<EOF"
+            echo "${NOTES}"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Create or update tag
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -f "${{ steps.meta.outputs.tag }}" "${GITHUB_SHA}"
+          git push -f origin "refs/tags/${{ steps.meta.outputs.tag }}:refs/tags/${{ steps.meta.outputs.tag }}"
+
+      - name: Create or update GitHub Release
+        id: release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: PulseBox ${{ steps.meta.outputs.version }}
+          body: ${{ steps.meta.outputs.notes }}
+          draft: false
+          prerelease: false
+          make_latest: true
+          overwrite_files: true
+
+  build:
+    name: Build ${{ matrix.device }}
+    needs: prepare-release
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - device: p5
+            toolchain_url: https://github.com/penosext/Cloudpan/releases/download/toolchains/aarch64--glibc--stable-2018.11-1.tar.bz2
+            version_url: https://github.com/penosext/Cloudpan/releases/download/PenP5/versionInfo_p5.tar.gz
+          - device: a6p
+            toolchain_url: https://github.com/penosext/Cloudpan/releases/download/toolchains/armv7-eabihf--uclibc--bleeding-edge-2018.11-1.tar.bz2
+            version_url: https://github.com/penosext/Cloudpan/releases/download/PenA6Pro/A6PversionInfo.tar.gz
+          - device: s6p
+            toolchain_url: https://github.com/penosext/Cloudpan/releases/download/toolchains/armv7-eabihf--uclibc--bleeding-edge-2018.11-1.tar.bz2
+            version_url: https://github.com/penosext/Cloudpan/releases/download/PenS6Pro/S6PversionInfo.tar.gz
+          - device: x5
+            toolchain_url: https://github.com/penosext/Cloudpan/releases/download/toolchains/armv7-eabihf--uclibc--bleeding-edge-2018.11-1.tar.bz2
+            version_url: https://github.com/penosext/Cloudpan/releases/download/PenX5/X5versionInfo.tar.gz
+          - device: x7
+            toolchain_url: https://github.com/penosext/Cloudpan/releases/download/toolchains/aarch64--glibc--stable-2018.11-1.tar.bz2
+            version_url: https://github.com/penosext/Cloudpan/releases/download/PenX7/X7versionInfo.tar.gz
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js 18
+        uses: actions/setup-node@v4
+        with:
+          node-version: 18
+          cache: ''
+
+      - name: Install dependencies, toolchain, and device libraries
+        run: |
+          set -e
+          npm install -g pnpm@latest-10
+          pnpm install --verbose -C ./ui
+          rm -rf ./jsapi/toolchains ./tmp-version-info
+          mkdir -p ./jsapi/toolchains ./tmp-version-info
+          node - <<'NODE'
+          const fs = require('fs');
+          const https = require('https');
+          const { URL } = require('url');
+
+          function download(url, output, redirects = 5) {
+            return new Promise((resolve, reject) => {
+              const target = new URL(url);
+              const transport = target.protocol === 'https:' ? https : require('http');
+              const req = transport.get(target, { headers: { 'User-Agent': 'PulseBox-GitHub-Actions' } }, (res) => {
+                if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+                  res.resume();
+                  if (redirects <= 0) return reject(new Error(`Too many redirects for ${url}`));
+                  return download(res.headers.location, output, redirects - 1).then(resolve, reject);
+                }
+                if (res.statusCode !== 200) return reject(new Error(`Request failed for ${url}: ${res.statusCode}`));
+                const file = fs.createWriteStream(output);
+                res.pipe(file);
+                file.on('finish', () => file.close(resolve));
+                file.on('error', reject);
+              });
+              req.on('error', reject);
+            });
+          }
+
+          async function downloadWithRetry(url, output) {
+            let lastError;
+            for (let attempt = 1; attempt <= 3; attempt += 1) {
+              try { await download(url, output); return; }
+              catch (error) {
+                lastError = error;
+                console.error(`download attempt ${attempt} failed: ${error.message}`);
+                try { fs.rmSync(output, { force: true }); } catch {}
+              }
+            }
+            throw lastError;
+          }
+
+          (async () => {
+            await downloadWithRetry(process.env.TOOLCHAIN_URL, 'toolchain.tar.bz2');
+            await downloadWithRetry(process.env.VERSION_URL, 'versionInfo.tar.gz');
+          })().catch((error) => {
+            console.error(error.message);
+            process.exit(1);
+          });
+          NODE
+          tar -xjf toolchain.tar.bz2 -C ./jsapi/toolchains
+          tar -xf versionInfo.tar.gz -C ./tmp-version-info
+          rm -rf ./jsapi/lib ./jsapi/include
+          cp -R ./tmp-version-info/lib ./jsapi/lib
+          cp -R ./tmp-version-info/include ./jsapi/include
+        env:
+          TOOLCHAIN_URL: ${{ matrix.toolchain_url }}
+          VERSION_URL: ${{ matrix.version_url }}
+
+      - name: Build AMR
+        run: |
+          sed -i "s/export const DEVICE_MODEL = '[^']*'/export const DEVICE_MODEL = '${{ matrix.device }}'/" ./ui/src/pages/update/update.ts
+          cd ./ui
+          sed -i "s/commonjs(),/commonjs(),require('@rollup\/plugin-typescript')(),/g" ./node_modules/aiot-vue-cli/src/libs/rollup.config.js || true
+          sed -i "s/compiler.parseComponent(content, { pad: 'line' })/compiler.parse(content, { pad: 'line' }).descriptor/g" ./node_modules/aiot-vue-cli/web-loaders/falcon-vue-loader/lib/parser.js || true
+          sed -i "s/path.resolve(__dirname, '.\/vue\/packages\/vue-template-compiler\/index.js')/'@vue\/compiler-sfc'/g" ./node_modules/aiot-vue-cli/cli-libs/index.js || true
+          sed -i "s/compiler.parseComponent(content, { pad: true })/compiler.parse(content, { pad: true }).descriptor/g" ./node_modules/aiot-vue-cli/src/libs/parser.js || true
+          sed -i "s/compiler.compile/compiler.compileTemplate/g" ./node_modules/aiot-vue-cli/web-loaders/falcon-vue-loader/lib/template-compiler/index.js || true
+          sed -i "s/const replaceValues = {}/const replaceValues = { 'defineComponent': '' }/g" ./node_modules/aiot-vue-cli/src/libs/rollup.config.js || true
+          cd ..
+          sed -i '/project(/a\set(CMAKE_DEPEND_INFO_SKIP 1)\nset(CMAKE_LINK_DEPENDS_USE_LINKER 0)' ./jsapi/CMakeLists.txt || true
+          node ./tools/fetch-md3-icons.js || true
+          ./tools/build.sh -a
+
+      - name: Rename artifact
+        run: |
+          mkdir -p artifacts
+          mv ./dist/*.amr ./artifacts/PulseBox-${{ matrix.device }}.amr || mv ./ui/*.amr ./artifacts/PulseBox-${{ matrix.device }}.amr
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PulseBox-${{ matrix.device }}
+          path: './artifacts/*.amr'
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload release asset
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.prepare-release.outputs.tag }}
+          files: ./artifacts/*.amr
+          overwrite_files: true

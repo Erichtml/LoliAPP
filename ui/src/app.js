@@ -52,7 +52,6 @@ try {
     cancelAnimationFrame
   }
 } catch (err) {
-  console.log(err)
 }
 
 try {
@@ -62,7 +61,6 @@ try {
     }
   }
 } catch (err) {
-  console.log(err)
 }
 
 export default App

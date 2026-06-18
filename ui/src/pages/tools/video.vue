@@ -2,7 +2,43 @@
   <div class="page">
     <hole class="video-hole" />
 
-    <div class="dark-overlay" v-if="isDarkMode" @click="onScreenTap"></div>
+    <div class="danmaku-layer" v-if="danmakuOn && hasDanmaku && !isDarkMode && !showEndScreen">
+      <text
+        v-for="dm in activeDanmakus"
+        :key="dm._id"
+        class="danmaku-item"
+        :style="{
+          top: dm._top + 'px',
+          left: dm._left + 'px',
+          color: dm.color || '#ffffff',
+          fontSize: dm._fontSize + 'px',
+          opacity: dm._opacity
+        }"
+      >{{ dm.text }}</text>
+    </div>
+
+    <!-- ★ 播放结束推荐画面 -->
+    <div class="end-screen" v-if="showEndScreen">
+      <scroller class="end-scroller" scroll-direction="horizontal" show-scrollbar="false">
+        <div class="end-cols">
+          <div v-for="(col, ci) in relatedCols" :key="ci" class="end-col">
+            <div v-for="(rv, ri) in col" :key="ri" class="end-card" @click="onRelatedClick(rv)">
+              <image class="end-cover" :src="rv.cover" mode="aspectFill"></image>
+              <div class="end-meta">
+                <text class="end-card-title">{{ rv.title }}</text>
+                <text class="end-card-author">{{ rv.author }}</text>
+              </div>
+            </div>
+          </div>
+        </div>
+      </scroller>
+      <div class="end-bottom">
+        <text class="end-txt-dim" @click="goBack">退出</text>
+        <text class="end-txt-white" @click="replayVideo">重播</text>
+      </div>
+    </div>
+
+    <div class="dark-overlay" v-if="isDarkMode && !showEndScreen" @click="onScreenTap"></div>
 
     <div class="loading-mask" v-if="loading">
       <div class="loading-content">
@@ -11,56 +47,71 @@
       </div>
     </div>
 
-    <div class="tap-area" @click="onScreenTap"></div>
-
-    <div class="top-bar" v-if="showControls">
-      <div class="top-left" @click="goBack">
-        <div class="back-arrow"></div>
-        <text class="back-text">返回</text>
-      </div>
-      
-      <text class="video-title">{{ videoName }}</text>
-      
-      <div class="top-right" @click="toggleNightMode">
-        <text class="night-label">夜间</text>
-        <div class="switch-track" :class="{ active: isDarkMode }">
-          <div class="switch-thumb"></div>
+    <div class="error-mask" v-if="errorPopup">
+      <div class="error-content">
+        <text class="error-title">系统播放器启动失败</text>
+        <scroller class="error-scroller" show-scrollbar="true">
+          <text class="error-text">{{ errorPopupText }}</text>
+        </scroller>
+        <div class="error-actions">
+          <text class="error-btn" @click="closeErrorPopup">确定</text>
         </div>
       </div>
     </div>
 
-    <div class="bottom-bar" v-if="showControls">
+    <div class="tap-area" v-if="!showEndScreen" @click="onScreenTap"></div>
+
+    <div class="top-bar" v-if="showControls && !showEndScreen">
+      <div class="top-left" @click="goBack">
+        <div class="icon-wrapper">
+          <image class="back-icon" :src="backIcon" resize="contain" />
+        </div>
+      </div>
+      <text class="video-title" v-if="videoTitle">{{ videoTitle }}</text>
+      <div class="top-right">
+        <div class="jump-buttons">
+          <div class="jump-btn" @click="jump(-600)"><text class="jump-text">-10m</text></div>
+          <div class="jump-btn" @click="jump(-60)"><text class="jump-text">-1m</text></div>
+          <div class="jump-btn" @click="jump(-10)"><text class="jump-text">-10s</text></div>
+          <div class="jump-btn" @click="jump(10)"><text class="jump-text">+10s</text></div>
+          <div class="jump-btn" @click="jump(60)"><text class="jump-text">+1m</text></div>
+          <div class="jump-btn" @click="jump(600)"><text class="jump-text">+10m</text></div>
+        </div>
+        <div class="action-btn" v-if="hasDanmaku" @click="toggleDanmaku">
+          <text class="action-text" :style="{ color: danmakuOn ? '#FF6699' : '#ffffff' }">弹幕</text>
+        </div>
+        <div class="action-btn" @click="toggleLoop">
+          <text class="action-text" :style="{ color: isLooping ? '#FF6699' : '#ffffff' }">循环</text>
+        </div>
+        <div class="action-btn" @click="toggleNightMode">
+          <text class="action-text" :style="{ color: isDarkMode ? '#FF6699' : '#ffffff' }">夜间</text>
+        </div>
+        <div class="action-btn" @click="toggleRotation">
+          <text class="action-text" :style="{ color: rotationEnabled ? '#FF6699' : '#ffffff' }">旋转</text>
+        </div>
+        <div class="action-btn" @click="cyclePlaybackRate">
+          <text class="action-text" :style="{ color: '#ffffff' }">{{ playbackRateLabel }}</text>
+        </div>
+      </div>
+    </div>
+
+    <div class="danmaku-badge" v-if="!showControls && !showEndScreen && danmakuOn && hasDanmaku">
+      <text class="danmaku-badge-txt">弹 {{ danmakuCount }}</text>
+    </div>
+
+    <div class="bottom-bar" v-if="showControls && !showEndScreen">
       <div class="play-btn" @click="togglePlay">
-        <!-- ⭐ 修正图片路径：使用 ../../ 回退到 src 目录 -->
-        <image class="play-icon-img" :src="isPlaying ? require('../../res/video/zt.png') : require('../../res/video/bf.png')" />
+        <div class="icon-wrapper">
+          <image class="play-icon-img" v-if="isPlaying" :src="playIconPlay" resize="contain" />
+          <image class="play-icon-img" v-else :src="playIconPause" resize="contain" />
+        </div>
       </div>
-
       <text class="time-current">{{ formatTime(currentDisplayTime) }}</text>
-
-      <seekbar
-        class="video-seekbar"
-        :min="0"
-        :max="totalDuration"
-        :value="currentDisplayTime"
-        active-color="#e54d42"
-        background-color="rgba(255,255,255,0.3)"
-        :track-size="4"
-        :handle-size="18"
-        handle-color="#ffffff"
-        @changing="onSeekChanging"
-        @change="onSeekChange"
-      />
-
+      <seekbar class="video-seekbar" :min="0" :max="totalDuration" :value="currentDisplayTime"
+        active-color="#FF6699" background-color="rgba(255,255,255,0.3)"
+        :track-size="4" :handle-size="18" handle-color="#ffffff"
+        @changing="onSeekChanging" @change="onSeekChange" />
       <text class="time-total">{{ formatTime(totalDuration) }}</text>
-
-      <div class="jump-buttons">
-        <div class="jump-btn" @click="jump(-600)"><text class="jump-text">-10m</text></div>
-        <div class="jump-btn" @click="jump(-60)"><text class="jump-text">-1m</text></div>
-        <div class="jump-btn" @click="jump(-10)"><text class="jump-text">-10s</text></div>
-        <div class="jump-btn" @click="jump(10)"><text class="jump-text">+10s</text></div>
-        <div class="jump-btn" @click="jump(60)"><text class="jump-text">+1m</text></div>
-        <div class="jump-btn" @click="jump(600)"><text class="jump-text">+10m</text></div>
-      </div>
     </div>
   </div>
 </template>
@@ -69,76 +120,454 @@
 export default {
   data() {
     return {
-      player: null,
-      isPlaying: false,
-      currentTime: 0,
-      totalDuration: 1, 
-      loading: true,
-      showControls: true,
-      isDarkMode: false,
-      isDragging: false,
-      isSeeking: false,
-      dragTime: 0,
-      videoPath: '',
-      updateTimer: null,
-      hideTimer: null,
-      seekResetTimer: null,
-      $page: {}
+      player: null, isPlaying: false, currentTime: 0, totalDuration: 1,
+      loading: true, showControls: true, isDarkMode: false, isLooping: false,
+      isDragging: false, isSeeking: false, dragTime: 0,
+      videoPath: '', playVideoPath: '', videoTitle: '',
+      updateTimer: null, hideTimer: null, seekResetTimer: null,
+      lastCheckTime: -1, stallCount: 0,
+      lastSeekAt: 0, lastSeekTarget: 0, seekResumeTimer: null,
+      playIconPlay: require('./src/res/video/bf.png'),
+      playIconPause: require('./src/res/video/play.png'),
+      backIcon: require('./src/res/video/back.png'),
+      $page: {},
+      screenWidth: 936, screenHeight: 280,
+      videoTop: 50, videoLeft: 0, videoWidth: 936, videoHeight: 180,
+      topBarPadding: 20, bottomBarPadding: 20,
+      isP5Mode: false, useSystemVideoPlayer: false,
+      systemPlayerLaunched: false, systemPlayerHiddenOnce: false,
+      isBiliMode: false,
+      danmakuOn: true, danmakuList: [], activeDanmakus: [],
+      danmakuTimer: null, danmakuNextIdx: 0, danmakuIdCounter: 0,
+      danmakuTrackCount: 6, danmakuTracks: [],
+      danmakuSpeed: 1.8, danmakuFontSize: 16, danmakuCharWidth: 12,
+      danmakuTrackHeight: 22, danmakuTopMargin: 6,
+      danmakuAreaWidth: 936, danmakuAreaHeight: 120, danmakuGap: 40,
+      relatedVideos: [], showEndScreen: false, videoEnded: false,
+      seekDebounceTimer: null,
+      seekInFlight: false,
+      positionZeroCount: 0,
+      errorPopup: false,
+      errorPopupText: '',
+      rotationEnabled: false,
+      playbackRates: [1.0, 1.5, 2.0, 3.0, 5.0, 0.5],
+      playbackRateIndex: 0,
+
+      // ★ 新增：播放启动检测相关
+      loadingTimeoutTimer: null,    // 加载超时定时器
+      playStartTime: 0,             // play() 调用时间戳
+      hasReceivedFrame: false,      // 是否收到过有效播放数据
+      errorCheckCount: 0,           // 启动阶段错误检查计数
     };
   },
 
   computed: {
-    videoName() {
-      if (!this.videoPath) return '视频播放';
-      var parts = this.videoPath.split('/');
-      return parts[parts.length - 1] || '视频播放';
+    currentDisplayTime() { return (this.isDragging || this.isSeeking) ? this.dragTime : this.currentTime; },
+    danmakuCount() { return this.danmakuList.length; },
+    hasDanmaku() { return this.danmakuList.length > 0; },
+    playbackRateLabel() {
+      return this.playbackRates[this.playbackRateIndex].toFixed(1) + 'x';
     },
-    currentDisplayTime() {
-      return (this.isDragging || this.isSeeking) ? this.dragTime : this.currentTime;
+    relatedCols() {
+      var cols = [];
+      for (var i = 0; i < this.relatedVideos.length; i += 2) {
+        var col = [this.relatedVideos[i]];
+        if (i + 1 < this.relatedVideos.length) col.push(this.relatedVideos[i + 1]);
+        cols.push(col);
+      }
+      return cols;
     }
   },
 
   mounted() {
     this.videoPath = this.getVideoPath();
+    this.playVideoPath = this.videoPath;
+    this.videoTitle = this.getVideoTitle();
+    this.loadAdaptationSetting();
+    this.loadPlayerContext();
+    this.preparePlaybackPath();
+    this.applyRuntimePlayerOptions();
+    if (this.useSystemVideoPlayer) {
+      this.loading = false; this.showControls = false;
+      var self = this;
+      setTimeout(function() { self.openSystemVideoPlayer(); }, 50);
+      return;
+    }
+    this.getScreenSize();
     var self = this;
-    setTimeout(function() {
-      self.initVideoPlayer();
-    }, 300);
+    setTimeout(function() { self.initVideoPlayer(); }, 300);
   },
 
-  beforeDestroy() {
-    this.cleanup();
-  },
+  beforeDestroy() { this.cleanup(); },
 
   methods: {
+    eatEvent() {},
+
+    toBool(val) {
+      if (val === true) return true;
+      if (val === false) return false;
+      if (typeof val === 'number') return val === 1;
+      if (typeof val !== 'string') return false;
+      var v = val.trim().toLowerCase();
+      return v === '1' || v === 'true' || v === 'yes' || v === 'on';
+    },
+
+    applyRuntimePlayerOptions() {
+      var opt = null;
+      if (this.$page && this.$page.loadOptions) opt = this.$page.loadOptions;
+      else if (this.$route && this.$route.query) opt = this.$route.query;
+      if (!opt) return;
+      var forceInternal = this.toBool(opt.internal || opt.forceInternal || opt.force_internal);
+      var forceSystem = this.toBool(opt.system || opt.useSystem || opt.useSystemPlayer || opt.forceSystem || opt.force_system);
+      if (forceInternal) this.useSystemVideoPlayer = false;
+      else if (forceSystem) this.useSystemVideoPlayer = true;
+    },
+
+    loadAdaptationSetting() {
+      try {
+        var M = null;
+        try { M = require('bridge'); } catch(e) {}
+        if (!M && typeof bridge !== 'undefined') M = bridge;
+        if (M) {
+          var Dbase = M.Datas || M.Dbase;
+          if (Dbase && typeof Dbase.read === 'function') {
+            var configs = Dbase.read('sys_adaptation_configs');
+            if (configs && typeof configs === 'object') {
+              this.isP5Mode = !!configs.p5VideoCoords;
+              this.useSystemVideoPlayer = !!configs.useSystemVideoPlayer;
+            } else { var val = Dbase.read('sys_p5_video'); this.isP5Mode = !!val; }
+          }
+        }
+      } catch(e) {}
+    },
+
+    loadPlayerContext() {
+      try {
+        var M = null;
+        try { M = require('bridge'); } catch(e) {}
+        if (!M && typeof bridge !== 'undefined') M = bridge;
+        if (!M) return;
+        var Dbase = M.Datas || M.Dbase;
+        if (!Dbase || typeof Dbase.read !== 'function') return;
+        var ctx = Dbase.read('bili_player_context');
+        try { Dbase.write('bili_player_context', null); } catch(e) {}
+        if (!ctx || typeof ctx !== 'object') { this.isBiliMode = false; return; }
+        this.isBiliMode = true;
+        if (Array.isArray(ctx.danmakus) && ctx.danmakus.length > 0) {
+          var sorted = [];
+          for (var i = 0; i < ctx.danmakus.length; i++) {
+            var dm = ctx.danmakus[i];
+            if (dm && dm.text) {
+              var txt = String(dm.text); if (txt.length > 40) txt = txt.substring(0, 40);
+              sorted.push({ text: txt, time: parseFloat(dm.time) || 0, color: dm.color || '#ffffff', mode: parseInt(dm.mode) || 1 });
+            }
+          }
+          sorted.sort(function(a, b) { return a.time - b.time; });
+          this.danmakuList = sorted;
+        }
+        if (Array.isArray(ctx.related) && ctx.related.length > 0) this.relatedVideos = ctx.related;
+      } catch(e) {}
+    },
+
+    isLocalVideoPath(path) {
+      if (!path || typeof path !== 'string') return true;
+      var p = path.trim(); if (!p) return true;
+      var m = p.match(/^([a-zA-Z][a-zA-Z0-9+.-]*):/); if (!m) return true;
+      var scheme = (m[1] || '').toLowerCase();
+      if (scheme === 'file') return true;
+      if (scheme === 'http' || scheme === 'https' || scheme === 'rtsp' || scheme === 'rtmp' || scheme === 'mms') return false;
+      return true;
+    },
+
+    closeSelfPage() {
+      if (this.$page && typeof this.$page.finish === 'function') this.$page.finish();
+      else if (this.$router && typeof this.$router.back === 'function') this.$router.back();
+    },
+
+    openSystemVideoPlayer() {
+      if (this.isLocalVideoPath(this.videoPath)) {
+        try {
+          var shell = null;
+          if (typeof bridge !== 'undefined' && bridge.Shell) shell = bridge.Shell;
+          else { try { var bm = require('bridge'); if (bm && bm.Shell) shell = bm.Shell; } catch(e) {} }
+          if (shell && typeof shell.openSystemVideo === 'function') {
+            var ok = false; var detail = ''; var targetUrl = '';
+            try {
+              var r = shell.openSystemVideo(this.videoPath, this.videoTitle || '');
+              if (r && typeof r === 'object' && typeof r.ok !== 'undefined') ok = !!r.ok; else ok = !!r;
+              if (r && typeof r === 'object') { if (r.url) detail += 'URL: ' + String(r.url) + '\n'; if (r.error) detail += 'ERROR: ' + String(r.error) + '\n'; if (r.url) targetUrl = String(r.url); }
+              else if (typeof r !== 'undefined') detail = String(r);
+            } catch(e2) { ok = false; }
+            if (ok) {
+              var falcon = this.$falcon || (typeof $falcon !== 'undefined' ? $falcon : null);
+              if (!falcon || typeof falcon.navTo !== 'function') { this.errorPopupText = '无法打开官方播放器：falcon.navTo 不可用'; this.errorPopup = true; }
+              else {
+                this.systemPlayerLaunched = true;
+                try { falcon.navTo('falcon://8001661999525016/index', { url: targetUrl || this.videoPath, title: this.videoTitle || '' }); var self = this; setTimeout(function () { self.closeSelfPage(); }, 200); return; }
+                catch(e3) { this.errorPopupText = '打开官方播放器异常：' + String(e3 && e3.message ? e3.message : e3); this.errorPopup = true; }
+              }
+            }
+            if (!ok) { this.errorPopupText = (detail && detail.trim && detail.trim()) ? detail : '启动系统播放器失败'; if (this.errorPopupText.length > 1600) this.errorPopupText = this.errorPopupText.substring(0, 1600); this.errorPopup = true; }
+          }
+        } catch(e) {}
+        this.useSystemVideoPlayer = false; this.showControls = true; this.loading = true;
+        this.getScreenSize(); var self = this;
+        setTimeout(function() { self.initVideoPlayer(); }, 50); return;
+      }
+      var falcon = this.$falcon || (typeof $falcon !== 'undefined' ? $falcon : null);
+      if (!falcon || typeof falcon.navTo !== 'function') { this.closeSelfPage(); return; }
+      this.systemPlayerLaunched = true;
+      try { falcon.navTo('falcon://8001661999525016/index', { url: this.playVideoPath || this.videoPath, title: this.videoTitle || '' }); this.closeSelfPage(); } catch(e) { this.closeSelfPage(); }
+    },
+
+    closeErrorPopup() {
+      this.errorPopup = false;
+      this.errorPopupText = '';
+      // ★ 关闭错误弹窗后返回上一页
+      this.goBack();
+    },
+
+    getScreenSize() {
+      try {
+        var shell = null;
+        if (typeof bridge !== 'undefined' && bridge.Shell) shell = bridge.Shell;
+        else { try { var bm = require('bridge'); if (bm && bm.Shell) shell = bm.Shell; } catch(e) {} }
+        if (shell && shell.getScreenSize) {
+          var size = shell.getScreenSize();
+          if (size && size.width && size.height) {
+            var w = Number(size.width) || 0; var h = Number(size.height) || 0;
+            this.screenWidth = Math.max(w, h); this.screenHeight = Math.min(w, h);
+          }
+        }
+      } catch(e) {}
+      this.calculateLayout();
+    },
+
+    calculateLayout() {
+      if (this.isP5Mode) { this.videoTop = 0; this.videoLeft = 20; this.videoWidth = 800; this.videoHeight = 248; }
+      else {
+        var is960 = (Math.abs(this.screenWidth - 960) < 10 && Math.abs(this.screenHeight - 266) < 10);
+        if (is960) { this.videoTop = 108; this.videoLeft = 244; this.videoHeight = 266; this.videoWidth = 472; }
+        else { this.videoTop = 0; this.videoLeft = 0; this.videoWidth = this.screenWidth; this.videoHeight = this.screenHeight; }
+      }
+      this.topBarPadding = Math.floor(this.videoWidth * 0.02);
+      this.bottomBarPadding = this.topBarPadding;
+      this.danmakuAreaWidth = this.videoWidth;
+      this.danmakuAreaHeight = Math.floor(this.videoHeight * 0.45);
+      this.danmakuTrackCount = Math.max(Math.floor((this.danmakuAreaHeight - this.danmakuTopMargin) / this.danmakuTrackHeight), 3);
+    },
+
     getVideoPath() {
-      if (this.$page && this.$page.loadOptions && this.$page.loadOptions.path) {
-        return this.$page.loadOptions.path;
-      }
-      if (this.$route && this.$route.query && this.$route.query.path) {
-        return decodeURIComponent(this.$route.query.path);
-      }
+      if (this.$page && this.$page.loadOptions && this.$page.loadOptions.path) return this.$page.loadOptions.path;
+      if (this.$route && this.$route.query && this.$route.query.path) return decodeURIComponent(this.$route.query.path);
       return '/userdisk/My/a.mp4';
     },
 
+    getVideoTitle() {
+      if (this.$page && this.$page.loadOptions && this.$page.loadOptions.title) return decodeURIComponent(this.$page.loadOptions.title);
+      if (this.$route && this.$route.query && this.$route.query.title) return decodeURIComponent(this.$route.query.title);
+      var path = this.videoPath || '';
+      if (path) { var parts = path.split('/'); var fn = parts[parts.length - 1] || ''; var di = fn.lastIndexOf('.'); if (di > 0) fn = fn.substring(0, di); if (fn) return fn; }
+      return '';
+    },
+
+    getBridgeModule() {
+      if (typeof bridge !== 'undefined') return bridge;
+      try { return require('bridge'); } catch (e) {}
+      return null;
+    },
+
+    isProxyPath(path) {
+      if (!path || typeof path !== 'string') return false;
+      return path.indexOf('/__video_proxy__/') >= 0 && path.indexOf('127.0.0.1:') >= 0;
+    },
+
+    isBiliVideoUrl(path) {
+      if (!path || typeof path !== 'string') return false;
+      var url = path.toLowerCase();
+      return url.indexOf('bilibili.com') >= 0
+        || url.indexOf('bilivideo.com') >= 0
+        || url.indexOf('mountaintoys.cn') >= 0
+        || url.indexOf('os=mcdn') >= 0
+        || url.indexOf('hdslb.com') >= 0;
+    },
+
+    shouldUseLocalProxy() {
+      return !this.isLocalVideoPath(this.videoPath) && !this.isProxyPath(this.videoPath);
+    },
+
+    buildLocalProxyPath(path) {
+      if (!path || typeof path !== 'string') return path;
+      try {
+        var M = this.getBridgeModule();
+        if (!M || !M.Video || typeof M.Video.getProxyUrl !== 'function') return path;
+        var isBiliVideo = this.isBiliVideoUrl(path);
+        if (isBiliVideo) {
+          return M.Video.getProxyUrl(
+            path,
+            'https://www.bilibili.com',
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36',
+            'https://www.bilibili.com'
+          );
+        }
+        return M.Video.getProxyUrl(path);
+      } catch (e) {}
+      return path;
+    },
+
+    preparePlaybackPath() {
+      this.playVideoPath = this.videoPath;
+      if (!this.shouldUseLocalProxy()) return;
+      this.playVideoPath = this.buildLocalProxyPath(this.videoPath);
+},
+
+    getRotateFlag() {
+      if (this.isP5Mode) return false;
+      return !this.rotationEnabled;
+    },
+
+    applyPlaybackRate() {
+      if (!this.player || typeof this.player.setPlaybackRate !== 'function') return;
+      try { this.player.setPlaybackRate(this.playbackRates[this.playbackRateIndex]); } catch (e) {}
+    },
+
+    cyclePlaybackRate() {
+      this.playbackRateIndex++;
+      if (this.playbackRateIndex >= this.playbackRates.length) this.playbackRateIndex = 0;
+      this.applyPlaybackRate();
+      this.scheduleHideControls();
+    },
+
+    restartPlayerWithState(targetMs, shouldResume) {
+      var self = this;
+      if (this.updateTimer) { clearInterval(this.updateTimer); this.updateTimer = null; }
+      if (this.loadingTimeoutTimer) { clearTimeout(this.loadingTimeoutTimer); this.loadingTimeoutTimer = null; }
+      if (this.player) {
+        try { this.player.stop(); } catch (e) {}
+        this.player = null;
+      }
+      this.loading = true;
+      this.showEndScreen = false;
+      this.videoEnded = false;
+      this.positionZeroCount = 0;
+      this.lastCheckTime = -1;
+      this.stallCount = 0;
+      this.hasReceivedFrame = false;
+      this.errorCheckCount = 0;
+      if (typeof targetMs === 'number' && targetMs > 0) this.seekDanmakuTo(targetMs);
+
+      setTimeout(function () {
+        self.initVideoPlayer();
+        setTimeout(function () {
+          if (!self.player) return;
+          if (typeof targetMs === 'number' && targetMs > 0) {
+            try { self.player.seek(targetMs); } catch (e) {}
+            self.currentTime = targetMs;
+          }
+          if (!shouldResume) {
+            try { self.player.pause(); } catch (e) {}
+            self.isPlaying = false;
+          }
+        }, 250);
+      }, 80);
+    },
+
+    toggleRotation() {
+      var targetMs = this.currentDisplayTime;
+      var shouldResume = this.isPlaying;
+      this.rotationEnabled = !this.rotationEnabled;
+      this.scheduleHideControls();
+      if (!this.player) return;
+      this.restartPlayerWithState(targetMs, shouldResume);
+    },
+
+    // ★ 显示播放错误弹窗
+    showPlayError(msg) {
+      this.loading = false;
+      this.isPlaying = false;
+      this.errorPopupText = msg || '视频播放失败';
+      this.errorPopup = true;
+      // 停止所有定时器
+      if (this.updateTimer) { clearInterval(this.updateTimer); this.updateTimer = null; }
+      if (this.loadingTimeoutTimer) { clearTimeout(this.loadingTimeoutTimer); this.loadingTimeoutTimer = null; }
+    },
+
+    // ★ 通过 C++ getState 接口检查管线错误
+    checkPipelineState() {
+      if (!this.player) return null;
+      try {
+        if (typeof this.player.getState === 'function') {
+          return this.player.getState();
+        }
+      } catch(e) {}
+      return null;
+    },
+
     initVideoPlayer() {
-      var videoModule = null;
-      if (typeof bridge !== 'undefined') {
-        videoModule = bridge;
-      } else {
-        try { videoModule = require('bridge'); } catch (e) {}
+      var vm = null;
+      vm = this.getBridgeModule();
+
+      if (!vm || !vm.Video) {
+        // ★ 播放器模块不存在
+        this.showPlayError('播放器模块未加载，无法播放视频');
+        return;
       }
 
-      if (videoModule && videoModule.Video) {
-        this.player = videoModule.Video;
-        var success = this.player.play(this.videoPath, 108, 244, 266, 472);
-        if (success) {
-          this.isPlaying = true;
-          this.startUpdateTimer();
-          this.scheduleHideControls();
-        }
+      this.player = vm.Video;
+      this.playStartTime = Date.now();
+      this.hasReceivedFrame = false;
+      this.errorCheckCount = 0;
+var ok;
+      if (this.isP5Mode)
+        ok = this.player.play(this.playVideoPath, this.videoTop, this.videoLeft, this.videoHeight, this.videoWidth, false);
+      else
+        ok = this.player.play(this.playVideoPath, this.videoTop, this.videoLeft, this.videoHeight, this.videoWidth, this.getRotateFlag());
+if (!ok) {
+// ★ play() 直接返回 false，立即弹窗
+        this.showPlayError('视频启动失败\n\n文件路径: ' + this.videoPath + '\n\n可能原因:\n• 文件不存在或路径错误\n• 视频格式不支持\n• 系统解码器未就绪');
+        return;
       }
-      this.loading = false;
+
+      this.isPlaying = true;
+      this.loading = true;  // ★ 保持 loading 状态，等确认播放正常后再关闭
+      this.applyPlaybackRate();
+      this.startUpdateTimer();
+      this.scheduleHideControls();
+      if (this.hasDanmaku) this.startDanmakuEngine();
+
+      // ★ 启动加载超时检测
+      this.startLoadingTimeout();
+    },
+
+    // ★ 加载超时检测：网络视频 20 秒，本地视频 10 秒
+    startLoadingTimeout() {
+      if (this.loadingTimeoutTimer) clearTimeout(this.loadingTimeoutTimer);
+
+      var isNetwork = !this.isLocalVideoPath(this.videoPath);
+      var timeoutMs = isNetwork ? 20000 : 10000;
+
+      var self = this;
+      this.loadingTimeoutTimer = setTimeout(function() {
+        self.loadingTimeoutTimer = null;
+
+        // 如果此时仍在 loading 且从未收到有效帧
+        if (self.loading && !self.hasReceivedFrame) {
+          // 再查一次管线状态
+          var stateInfo = self.checkPipelineState();
+var detail = '';
+          if (stateInfo && stateInfo.hasError) {
+            detail = stateInfo.error || '管线错误';
+          }
+
+          var msg = '视频加载超时（' + Math.round(timeoutMs / 1000) + '秒无响应）\n\n文件: ' + self.videoPath;
+          if (detail) msg += '\n\n错误信息: ' + detail;
+          else msg += '\n\n可能原因:\n• 视频编码格式不支持\n• 文件已损坏\n• 网络连接异常';
+
+          self.showPlayError(msg);
+          // 清理管线
+          try { self.player.stop(); } catch(e) {}
+        }
+      }, timeoutMs);
     },
 
     startUpdateTimer() {
@@ -146,62 +575,170 @@ export default {
       if (this.updateTimer) clearInterval(this.updateTimer);
       this.updateTimer = setInterval(function() {
         if (self.isDragging || self.isSeeking || !self.player) return;
+        if (self.seekInFlight) return;
+
         try {
-          var info = self.player.getInfo();
-          if (info) {
-            if (typeof info.position === 'number') self.currentTime = info.position;
-            if (typeof info.duration === 'number' && info.duration > 0) self.totalDuration = info.duration;
+          // ★ 每隔一段时间检查管线错误状态
+          self.errorCheckCount++;
+          if (self.errorCheckCount % 4 === 0) {  // 每 2 秒检查一次
+            var stateInfo = self.checkPipelineState();
+            if (stateInfo && stateInfo.hasError) {
+              var errMsg = stateInfo.error || '未知播放错误';
+              self.showPlayError('视频播放出错\n\n' + errMsg + '\n\n文件: ' + self.videoPath);
+              try { self.player.stop(); } catch(e) {}
+              return;
+            }
           }
-        } catch (e) {}
+
+          var info = self.player.getInfo();
+          if (!info) return;
+
+          // ★ 收到有效播放数据后，关闭 loading 并取消超时
+          if (!self.hasReceivedFrame) {
+            // position > 0 或 duration > 0 表示管线已经开始工作
+            if ((info.position && info.position > 0) || (info.duration && info.duration > 0)) {
+              self.hasReceivedFrame = true;
+              self.loading = false;
+if (self.loadingTimeoutTimer) {
+                clearTimeout(self.loadingTimeoutTimer);
+                self.loadingTimeoutTimer = null;
+              }
+            } else {
+              // ★ 仍在等待中，检查管线是否已经出错
+              // 如果 play 已经超过 3 秒但 getState 显示 null/error，提前报错
+              var elapsed = Date.now() - self.playStartTime;
+              if (elapsed > 3000 && self.errorCheckCount % 2 === 0) {
+                var earlyState = self.checkPipelineState();
+                if (earlyState && earlyState.hasError) {
+var earlyErr = earlyState.error || '管线启动失败';
+                  self.showPlayError('视频无法播放\n\n' + earlyErr + '\n\n文件: ' + self.videoPath);
+                  try { self.player.stop(); } catch(e) {}
+                  return;
+                }
+                // ★ 如果管线状态是 null（已崩溃），也报错
+                if (earlyState && earlyState.state === 'null') {
+self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + '\n\n可能原因: 视频格式不支持或文件损坏');
+                  try { self.player.stop(); } catch(e) {}
+                  return;
+                }
+              }
+              return;  // 还在等 loading，不更新进度条
+            }
+          }
+
+          // ★ position=0 保护
+          if (info.position === 0 && self.currentTime > 5000) {
+            self.positionZeroCount++;
+            if (self.positionZeroCount < 8) return;
+          } else {
+            self.positionZeroCount = 0;
+          }
+
+          if (typeof info.position === 'number') {
+            // ★ 播放结束检测
+            if (info.duration > 0 && info.position > 0
+                && info.position === self.lastCheckTime) {
+              if (info.position >= info.duration - 2000) {
+                self.stallCount++;
+                if (self.stallCount >= 4) {
+                  if (self.isLooping) {
+                    self.player.seek(0);
+                    self.player.resume();
+                    self.currentTime = 0;
+                    self.stallCount = 0;
+                    self.resetDanmakuState();
+                  } else {
+                    self.isPlaying = false;
+                    self.stallCount = 0;
+                    self.videoEnded = true;
+                    self.onVideoEnd();
+                  }
+                }
+              }
+            } else {
+              self.stallCount = 0;
+            }
+
+            self.lastCheckTime = info.position;
+            self.currentTime = info.position;
+          }
+          if (typeof info.duration === 'number' && info.duration > 0) {
+            self.totalDuration = info.duration;
+          }
+        } catch(e) {}
       }, 500);
     },
 
-    scheduleHideControls() {
+    onVideoEnd() {
+      if (this.isBiliMode && this.relatedVideos.length > 0) { this.showEndScreen = true; this.showControls = false; }
+    },
+
+    onRelatedClick(rv) {
+      if (!rv || !rv.bvid) return; this.showEndScreen = false;
+      try {
+        var M = null;
+        try { M = require('bridge'); } catch(e) {}
+        if (!M && typeof bridge !== 'undefined') M = bridge;
+        if (M) {
+          var Dbase = M.Datas || M.Dbase;
+          if (Dbase && typeof Dbase.write === 'function') {
+            Dbase.write('bili_pending_related', { bvid: rv.bvid, title: rv.title || '', author: rv.author || '', cover: rv.cover || '', play: rv.play || 0 });
+          }
+        }
+      } catch(e) {}
+      var falcon = this.$falcon || (typeof $falcon !== 'undefined' ? $falcon : null);
+      if (falcon && typeof falcon.emit === 'function') {
+        falcon.emit('tools_video', { action: 'play_related', bvid: rv.bvid, title: rv.title || '', author: rv.author || '', cover: rv.cover || '', play: rv.play || 0 });
+      }
+      this.cleanup();
       var self = this;
-      if (this.hideTimer) clearTimeout(this.hideTimer);
-      this.hideTimer = setTimeout(function() {
-        if (!self.isDragging) self.showControls = false;
-      }, 4000);
+      setTimeout(function () { self.closeSelfPage(); }, 30);
+    },
+
+    replayVideo() {
+      this.showEndScreen = false; this.videoEnded = false;
+      if (this.player) { this.player.seek(0); this.player.resume(); this.isPlaying = true; this.currentTime = 0; this.resetDanmakuState(); this.scheduleHideControls(); }
+    },
+
+    scheduleHideControls() {
+      var self = this; if (this.hideTimer) clearTimeout(this.hideTimer);
+      this.hideTimer = setTimeout(function() { if (!self.isDragging) self.showControls = false; }, 4000);
     },
 
     onScreenTap() {
+      if (this.showEndScreen) return;
       this.showControls = !this.showControls;
       if (this.showControls) this.scheduleHideControls();
     },
 
     goBack() {
       this.cleanup();
-      if (this.$page && this.$page.finish) {
-        this.$page.finish();
-      } else if (this.$router) {
-        this.$router.back();
-      }
+      if (this.$page && this.$page.finish) this.$page.finish();
+      else if (this.$router) this.$router.back();
     },
 
-    toggleNightMode() {
-      this.isDarkMode = !this.isDarkMode;
-    },
+    toggleNightMode() { this.isDarkMode = !this.isDarkMode; },
+    toggleLoop() { this.isLooping = !this.isLooping; },
+    toggleDanmaku() { this.danmakuOn = !this.danmakuOn; if (!this.danmakuOn) this.activeDanmakus = []; },
 
     togglePlay() {
       if (!this.player) return;
-      if (this.isPlaying) {
-        this.player.pause();
-      } else {
+      if (this.showEndScreen) { this.replayVideo(); return; }
+      if (this.isPlaying) { this.player.pause(); }
+      else {
+        if (this.videoEnded || this.currentTime >= this.totalDuration - 1000) { this.player.seek(0); this.resetDanmakuState(); this.videoEnded = false; }
         this.player.resume();
       }
-      this.isPlaying = !this.isPlaying;
-      this.scheduleHideControls();
+      this.isPlaying = !this.isPlaying; this.scheduleHideControls();
     },
-    
-    jump(offsetSeconds) {
+
+    jump(sec) {
       if (!this.player) return;
-      
-      var target = this.currentTime + offsetSeconds * 1000;
-      if (target < 0) target = 0;
-      if (target > this.totalDuration) target = this.totalDuration;
-      
-      this.onSeekChange({ value: target });
-      this.scheduleHideControls();
+      if (this.showEndScreen) { this.replayVideo(); return; }
+      var base = (this.isSeeking || this.isDragging) ? this.dragTime : this.currentTime;
+      var target = base + sec * 1000;
+      if (target < 0) target = 0; if (target > this.totalDuration) target = this.totalDuration;
+      this.performSeek(target);
     },
 
     getEventValue(e) {
@@ -212,57 +749,134 @@ export default {
     },
 
     onSeekChanging(e) {
-      var val = this.getEventValue(e);
-      if (val < 0) return;
-
-      this.isDragging = true;
-      this.isSeeking = true;
-      if (this.hideTimer) clearTimeout(this.hideTimer);
-      this.dragTime = val;
+      var val = this.getEventValue(e); if (val < 0) return;
+      this.isDragging = true; this.isSeeking = true;
+      if (this.hideTimer) clearTimeout(this.hideTimer); this.dragTime = val;
     },
 
     onSeekChange(e) {
       var val = this.getEventValue(e);
-      if (val < 0) {
-        this.isDragging = false;
-        this.isSeeking = false;
-        return;
-      }
-      
-      this.dragTime = val;
-      this.isDragging = false; 
-      this.isSeeking = true; 
+      if (val < 0) { this.isDragging = false; this.isSeeking = false; return; }
+      this.performSeek(val);
+    },
 
-      if (this.player) {
-        this.player.seek(this.dragTime);
-        this.player.resume();
-        this.isPlaying = true;
-        this.currentTime = this.dragTime; 
-      }
+    performSeek(targetMs) {
+      if (targetMs < 0) targetMs = 0;
+      if (targetMs > this.totalDuration) targetMs = this.totalDuration;
 
+      this.dragTime = targetMs;
+      this.isDragging = false;
+      this.isSeeking = true;
+      this.currentTime = targetMs;
+      this.videoEnded = false;
+      this.showEndScreen = false;
+      this.stallCount = 0;
+      this.lastCheckTime = -1;
+      this.positionZeroCount = 0;
+      this.lastSeekAt = Date.now();
+      this.lastSeekTarget = targetMs;
+      this.seekDanmakuTo(targetMs);
       this.scheduleHideControls();
 
+      if (this.seekDebounceTimer) clearTimeout(this.seekDebounceTimer);
+      if (this.seekResumeTimer) clearTimeout(this.seekResumeTimer);
       if (this.seekResetTimer) clearTimeout(this.seekResetTimer);
+
+      var capturedTarget = targetMs;
       var self = this;
+
+      this.seekDebounceTimer = setTimeout(function() {
+        if (!self.player) return;
+        self.seekInFlight = true;
+        try { self.player.seek(capturedTarget); } catch(e) {}
+        self.seekResumeTimer = setTimeout(function() {
+          if (!self.player) return;
+          try { self.player.resume(); } catch(e) {}
+          self.isPlaying = true;
+          self.seekInFlight = false;
+        }, 200);
+      }, 80);
+
       this.seekResetTimer = setTimeout(function() {
         self.isSeeking = false;
-      }, 1000);
+      }, 3000);
     },
 
     formatTime(ms) {
-      var s = Math.floor((ms || 0) / 1000);
-      var m = Math.floor(s / 60);
-      s = s % 60;
+      var s = Math.floor((ms || 0) / 1000); var m = Math.floor(s / 60); s = s % 60;
       return (m < 10 ? '0' + m : m) + ':' + (s < 10 ? '0' + s : s);
+    },
+
+    // ========== 弹幕引擎 ==========
+    startDanmakuEngine() {
+      if (this.danmakuList.length === 0) return; this.resetDanmakuState();
+      var self = this; if (this.danmakuTimer) clearInterval(this.danmakuTimer);
+      this.danmakuTimer = setInterval(function() { self.tickDanmaku(); }, 33);
+    },
+    resetDanmakuState() { this.danmakuNextIdx = 0; this.activeDanmakus = []; this.initTracks(); },
+    initTracks() { this.danmakuTracks = []; for (var i = 0; i < this.danmakuTrackCount; i++) this.danmakuTracks.push({ lastRight: -9999, lastSpeed: 0 }); },
+    seekDanmakuTo(timeMs) {
+      this.activeDanmakus = []; this.initTracks();
+      var timeSec = timeMs / 1000; var lo = 0, hi = this.danmakuList.length;
+      while (lo < hi) { var mid = (lo + hi) >> 1; if (this.danmakuList[mid].time < timeSec) lo = mid + 1; else hi = mid; }
+      this.danmakuNextIdx = lo;
+    },
+    measureText(text) { var w = 0; for (var i = 0; i < text.length; i++) w += (text.charCodeAt(i) > 0x7F) ? this.danmakuCharWidth : (this.danmakuCharWidth * 0.55); return Math.ceil(w); },
+    findScrollTrack(tw, sp) { var aW = this.danmakuAreaWidth; for (var i = 0; i < this.danmakuTrackCount; i++) { if (this.danmakuTracks[i].lastRight <= aW - this.danmakuGap) return i; } return -1; },
+    findFixedTrack(fromTop) {
+      var used = {}; for (var i = 0; i < this.activeDanmakus.length; i++) { var d = this.activeDanmakus[i]; if (d._mode === 4 || d._mode === 5) used[d._trackIdx] = true; }
+      for (var j = 0; j < this.danmakuTrackCount; j++) { var idx = fromTop ? j : (this.danmakuTrackCount - 1 - j); if (!used[idx]) return idx; } return -1;
+    },
+    tickDanmaku() {
+      if (!this.danmakuOn || !this.isPlaying || this.showEndScreen) return;
+      var timeSec = this.currentTime / 1000; var spawned = 0;
+      while (this.danmakuNextIdx < this.danmakuList.length && spawned < 4) {
+        var dm = this.danmakuList[this.danmakuNextIdx];
+        if (dm.time > timeSec + 0.3) break; if (dm.time < timeSec - 0.8) { this.danmakuNextIdx++; continue; }
+        this.spawnDanmaku(dm); this.danmakuNextIdx++; spawned++;
+      }
+      var alive = [];
+      for (var i = 0; i < this.activeDanmakus.length; i++) {
+        var d = this.activeDanmakus[i];
+        if (d._mode === 1 || d._mode === 6) { d._left -= d._speed; if (d._left < -(d._textWidth + 10)) continue; }
+        else { d._lifeMs += 33; if (d._lifeMs > 4000) continue; if (d._lifeMs > 3200) d._opacity = Math.max(0, 1.0 - (d._lifeMs - 3200) / 800); }
+        alive.push(d);
+      }
+      this.activeDanmakus = alive; this.updateTrackPositions();
+    },
+    updateTrackPositions() {
+      for (var i = 0; i < this.danmakuTrackCount; i++) { this.danmakuTracks[i].lastRight = -9999; this.danmakuTracks[i].lastSpeed = 0; }
+      for (var j = 0; j < this.activeDanmakus.length; j++) {
+        var d = this.activeDanmakus[j]; if (d._mode !== 1 && d._mode !== 6) continue;
+        var ti = d._trackIdx; if (ti < 0 || ti >= this.danmakuTrackCount) continue;
+        var right = d._left + d._textWidth;
+        if (right > this.danmakuTracks[ti].lastRight) { this.danmakuTracks[ti].lastRight = right; this.danmakuTracks[ti].lastSpeed = d._speed; }
+      }
+    },
+    spawnDanmaku(dm) {
+      var mode = dm.mode || 1; var text = dm.text; var tw = this.measureText(text);
+      var aW = this.danmakuAreaWidth; var sp = this.danmakuSpeed + (tw > 200 ? 0.3 : 0); var ti = -1;
+      if (mode === 4 || mode === 5) ti = this.findFixedTrack(mode === 5); else ti = this.findScrollTrack(tw, sp);
+      if (ti < 0) return; this.danmakuIdCounter++;
+      var entry = { _id: this.danmakuIdCounter, text: text, color: dm.color || '#ffffff', _fontSize: this.danmakuFontSize, _mode: mode, _speed: sp, _textWidth: tw, _trackIdx: ti, _top: this.danmakuTopMargin + ti * this.danmakuTrackHeight, _left: (mode === 4 || mode === 5) ? Math.max(0, Math.floor((aW - tw) / 2)) : aW + 5, _opacity: 1, _lifeMs: 0 };
+      if (mode === 1 || mode === 6) { this.danmakuTracks[ti].lastRight = aW + 5 + tw; this.danmakuTracks[ti].lastSpeed = sp; }
+      this.activeDanmakus.push(entry);
     },
 
     cleanup() {
       if (this.updateTimer) clearInterval(this.updateTimer);
       if (this.hideTimer) clearTimeout(this.hideTimer);
       if (this.seekResetTimer) clearTimeout(this.seekResetTimer);
-      if (this.player) { try { this.player.stop(); } catch(e){} }
+      if (this.seekResumeTimer) clearTimeout(this.seekResumeTimer);
+      if (this.seekDebounceTimer) clearTimeout(this.seekDebounceTimer);
+      if (this.loadingTimeoutTimer) clearTimeout(this.loadingTimeoutTimer);  // ★ 新增
+      if (this.danmakuTimer) clearInterval(this.danmakuTimer);
+      if (this.player) { try { this.player.stop(); } catch(e) {} }
     }
-  }
+  },
+
+  onShow() { if (this.useSystemVideoPlayer && this.systemPlayerLaunched && this.systemPlayerHiddenOnce) this.goBack(); },
+  onHide() { if (this.useSystemVideoPlayer && this.systemPlayerLaunched) this.systemPlayerHiddenOnce = true; }
 };
 </script>
 
@@ -270,79 +884,123 @@ export default {
 .page { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: #000000; }
 .video-hole { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 1; }
 
-.dark-overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(0,0,0,0.5); z-index: 5; }
+.danmaku-layer { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 4; overflow: hidden; }
+.danmaku-item { position: absolute; font-weight: bold; lines: 1; text-overflow: clip; }
+.danmaku-badge { position: absolute; top: 8px; right: 12px; background-color: rgba(0,0,0,0.5); border-radius: 10px; padding: 2px 8px; z-index: 8; }
+.danmaku-badge-txt { color: #FF6699; font-size: 10px; }
 
-.loading-mask { position: absolute; top: 0; left: 0; right: 0; bottom: 0; justify-content: center; align-items: center; z-index: 100; }
-.loading-content { width: 120px; height: 90px; background-color: rgba(0,0,0,0.8); border-radius: 10px; justify-content: center; align-items: center; }
-.loading-spinner { width: 24px; height: 24px; border-width: 3px; border-style: solid; border-color: #ffffff; border-top-color: transparent; border-radius: 12px; }
-.loading-text { color: #ffffff; font-size: 14px; margin-top: 10px; }
-
-.tap-area { position: absolute; top: 50px; bottom: 80px; left: 0; right: 0; z-index: 6; }
-
-.top-bar { position: absolute; top: 0; left: 0; right: 0; height: 50px; background-color: rgba(0,0,0,0.6); flex-direction: row; align-items: center; justify-content: space-between; padding-left: 10px; padding-right: 10px; z-index: 10; }
-.top-left { flex-direction: row; align-items: center; height: 40px; flex-shrink: 0; }
-.back-arrow { width: 12px; height: 12px; border-left-width: 2px; border-left-style: solid; border-left-color: #ffffff; border-bottom-width: 2px; border-bottom-style: solid; border-bottom-color: #ffffff; transform: rotate(45deg); margin-right: 5px; }
-.back-text { color: #ffffff; font-size: 16px; }
-
-.video-title { 
-  color: #ffffff; 
-  font-size: 14px; 
-  flex: 1; 
-  text-align: center; 
-  lines: 1; 
-  text-overflow: ellipsis; 
-  margin-left: 10px; 
-  margin-right: 10px; 
-}
-.top-right { flex-direction: row; align-items: center; height: 40px; flex-shrink: 0; }
-.night-label { color: #ffffff; font-size: 14px; margin-right: 5px; }
-
-.switch-track { width: 36px; height: 20px; background-color: #666666; border-radius: 10px; padding-left: 2px; padding-right: 2px; justify-content: center; }
-.switch-track.active { background-color: #4cd964; }
-.switch-thumb { width: 16px; height: 16px; background-color: #ffffff; border-radius: 8px; align-self: flex-start; }
-.switch-track.active .switch-thumb { align-self: flex-end; }
-
-.bottom-bar { 
-  position: absolute; 
-  bottom: 0; 
-  left: 0; 
-  right: 0; 
-  height: 80px; 
-  background-color: rgba(0,0,0,0.6); 
-  flex-direction: row; 
-  align-items: center; 
-  z-index: 10; 
-  padding-right: 10px;
+/* ★ 结束画面 */
+.end-screen {
+  position: absolute;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background-color: rgba(15, 15, 15, 0.9);
+  z-index: 20;
 }
 
-.play-btn { width: 40px; height: 40px; margin-left: 10px; justify-content: center; align-items: center; }
-.play-icon-img { width: 32px; height: 32px; }
+/* ★ 单个横向 scroller 占 80% */
+.end-scroller {
+  flex: 4;
+  padding-left: 16px;
+  padding-top: 6px;
+  height: 90%;
+}
 
-.time-current { width: 50px; color: #dddddd; font-size: 12px; text-align: center; }
-.time-total { width: 60px; color: #dddddd; font-size: 12px; text-align: center; margin-right: 5px; }
+/* ★ 横向排列的列 */
+.end-cols {
+  flex-direction: row;
+}
 
-.video-seekbar { flex: 1; height: 40px; }
+/* ★ 每列纵向堆叠2张卡片，间距紧凑 */
+.end-col {
+  flex-direction: column;
+  margin-right: 10px;
+}
 
-.jump-buttons {
+/* ★ 横版卡片 */
+.end-card {
   flex-direction: row;
   align-items: center;
-  height: 40px;
+  margin-bottom: 10px;
+  height: 45%; /* 防止10px间距导致超过显示区域 */
 }
-.jump-btn {
-  height: 30px;
-  justify-content: center;
-  align-items: center;
-  background-color: rgba(255,255,255,0.2);
+.end-cover {
+  width: 150px;
+  height: 100%;
   border-radius: 4px;
-  margin-left: 5px;
-  padding-left: 6px;
-  padding-right: 6px;
+  background-color: rgba(255,255,255,0.06);
+  flex-shrink: 0;
 }
-.jump-btn:active {
-  background-color: rgba(255,255,255,0.4);
+.end-meta {
+  width: 180px;
+  padding-left: 12px;
+  justify-content: center;
 }
-.jump-text {
+.end-card-title {
   color: #ffffff;
-  font-size: 10px; 
+  font-size: 14px;
+  font-weight: 500;
+  lines: 2;
+  text-overflow: ellipsis;
+  margin-bottom: 2px;
 }
+.end-card-author {
+  color: rgba(255,255,255,0.4);
+  font-size: 12px;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+/* ★ 底部 20%，靠左排列 */
+.end-bottom {
+  flex: 1;
+  flex-direction: row;
+  justify-content: flex-start;
+  align-items: center;
+  padding-left: 20px;
+}
+.end-txt-dim {
+  color: rgba(255,255,255,0.4);
+  font-size: 14px;
+  margin-right: 28px;
+}
+.end-txt-white {
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.dark-overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(0,0,0,0.5); z-index: 5; }
+.loading-mask { position: absolute; top: 0; left: 0; right: 0; bottom: 0; justify-content: center; align-items: center; z-index: 100; }
+.loading-content { width: 120px; height: 90px; background-color: rgba(0,0,0,0.8); border-radius: 10px; justify-content: center; align-items: center; }
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+.loading-spinner { width: 24px; height: 24px; border-width: 3px; border-style: solid; border-color: #ffffff; border-top-color: transparent; border-radius: 12px; animation: spin 0.8s linear infinite; }
+.loading-text { color: #ffffff; font-size: 14px; margin-top: 10px; }
+.error-mask { position: absolute; top: 0; left: 0; right: 0; bottom: 0; justify-content: center; align-items: center; background-color: rgba(0,0,0,0.55); z-index: 120; padding-left: 18px; padding-right: 18px; }
+.error-content { width: 100%; height: 60%; background-color: rgba(0,0,0,0.92); border-radius: 12px; padding: 14px; }
+.error-title { color: #ffffff; font-size: 15px; font-weight: 600; margin-bottom: 10px; }
+.error-scroller { flex: 1; width: 100%; }
+.error-text { color: rgba(255,255,255,0.85); font-size: 11px; line-height: 16px; }
+.error-actions { height: 44px; flex-direction: row; justify-content: flex-end; align-items: center; margin-top: 10px; }
+.error-btn { color: #FF6699; font-size: 14px; padding-left: 14px; padding-right: 14px; }
+.tap-area { position: absolute; top: 60px; bottom: 60px; left: 0; right: 0; z-index: 6; }
+.top-bar { position: absolute; top: 0; left: 0; right: 0; height: 60px; background-image: linear-gradient(to bottom, rgba(0,0,0,0.8), rgba(0,0,0,0)); flex-direction: row; align-items: center; justify-content: space-between; padding-top: 5px; z-index: 10; }
+.top-left { width: 40px; height: 60px; flex-direction: row; justify-content: flex-start; align-items: center; padding-left: 14px; flex-shrink: 0; }
+.icon-wrapper { width: 30px; height: 30px; justify-content: center; align-items: center; }
+.back-icon { width: 18px; height: 18px; }
+.video-title { color: #ffffff; font-size: 15px; flex: 1; text-align: left; lines: 1; text-overflow: ellipsis; margin-left: 8px; margin-right: 10px; }
+.top-right { flex-direction: row; align-items: center; height: 60px; padding-right: 18px; flex-shrink: 0; }
+.jump-buttons { flex-direction: row; align-items: center; height: 60px; margin-right: 10px; }
+.jump-btn { height: 60px; justify-content: center; align-items: center; background-color: transparent; margin-left: 3px; padding-left: 8px; padding-right: 8px; }
+.jump-text { color: #ffffff; font-size: 12px; }
+.action-btn { height: 60px; padding-left: 12px; padding-right: 12px; justify-content: center; align-items: center; }
+.action-text { font-size: 14px; }
+.bottom-bar { position: absolute; bottom: 0; left: 0; right: 0; height: 60px; background-image: linear-gradient(to top, rgba(0,0,0,0.8), rgba(0,0,0,0)); flex-direction: row; align-items: center; z-index: 10; padding-bottom: 10px; }
+.play-btn { width: 55px; height: 50px; flex-direction: row; justify-content: flex-start; align-items: center; padding-left: 18px; margin-right: 0; }
+.play-icon-img { width: 24px; height: 24px; }
+.time-current { width: 42px; color: #dddddd; font-size: 12px; text-align: center; margin-left: 4px; margin-right: 6px; }
+.time-total { width: 68px; color: #dddddd; font-size: 12px; text-align: center; margin-left: 5px; padding-right: 18px; }
+.video-seekbar { flex: 1; height: 40px; }
 </style>

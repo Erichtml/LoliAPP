@@ -1,501 +1,2540 @@
 <template>
-  <div class="bili-app">
-    <div class="sidebar">
-      <div class="nav-btn hot-btn" @click="getHot">
-        <text class="nav-icon">热</text>
+  <div class="app">
+    <!-- 启动动画罩子 -->
+    <div v-if="showCover" class="startup-cover" :style="{ opacity: coverOpacity }">
+      <image class="startup-icon" :src="require('../../res/desktop/bili4.png')" :style="{ transform: 'scale(' + iconScale + ')' }"></image>
+    </div>
+    
+    <div class="rail">
+      <div class="rail-sp"></div>
+
+      <!-- Home -->
+      <div class="nav-item" @click="goNav('home')" @tap="goNav('home')">
+        <div class="nav-icon-box">
+          <image class="nav-icon" :src="require('../../res/bilis/home.png')" :style="{ opacity: isNavActive('home') ? 0 : 1 }"></image>
+          <image class="nav-icon" :src="require('../../res/bilis/home_chose.png')" :style="{ opacity: isNavActive('home') ? 1 : 0 }"></image>
+        </div>
+        <div class="nav-text-box">
+          <text class="nav-text" :style="{ opacity: isNavActive('home') ? 0 : 1 }">首页</text>
+          <text class="nav-text nav-text-active" :style="{ opacity: isNavActive('home') ? 1 : 0 }">首页</text>
+        </div>
       </div>
-      <div class="nav-btn search-btn" @click="openKeyboardForSearch">
-        <text class="nav-icon">搜</text>
+
+      <!-- Search -->
+      <div class="nav-item" @click="goNav('search')" @tap="goNav('search')">
+        <div class="nav-icon-box">
+          <image class="nav-icon" :src="require('../../res/bilis/search.png')" :style="{ opacity: isNavActive('search') ? 0 : 1 }"></image>
+          <image class="nav-icon" :src="require('../../res/bilis/search_chose.png')" :style="{ opacity: isNavActive('search') ? 1 : 0 }"></image>
+        </div>
+        <div class="nav-text-box">
+          <text class="nav-text" :style="{ opacity: isNavActive('search') ? 0 : 1 }">搜索</text>
+          <text class="nav-text nav-text-active" :style="{ opacity: isNavActive('search') ? 1 : 0 }">搜索</text>
+        </div>
       </div>
-      <div class="status-dot" :style="{backgroundColor: statusColor}"></div>
+
+      <!-- Local (More) -->
+      <div class="nav-item" @click="goNav('local')" @tap="goNav('local')">
+        <div class="nav-icon-box">
+          <image class="nav-icon" :src="require('../../res/bilis/more.png')" :style="{ opacity: isNavActive('local') ? 0 : 1 }"></image>
+          <image class="nav-icon" :src="require('../../res/bilis/more_chose.png')" :style="{ opacity: isNavActive('local') ? 1 : 0 }"></image>
+        </div>
+        <div class="nav-text-box">
+          <text class="nav-text" :style="{ opacity: isNavActive('local') ? 0 : 1 }">本地</text>
+          <text class="nav-text nav-text-active" :style="{ opacity: isNavActive('local') ? 1 : 0 }">本地</text>
+        </div>
+      </div>
+
+      <!-- Mine -->
+      <div class="nav-item" @click="goNav('mine')" @tap="goNav('mine')">
+        <div class="nav-icon-box">
+          <image class="nav-icon" :src="require('../../res/bilis/mine.png')" :style="{ opacity: isNavActive('mine') ? 0 : 1 }"></image>
+          <image class="nav-icon" :src="require('../../res/bilis/mine_chose.png')" :style="{ opacity: isNavActive('mine') ? 1 : 0 }"></image>
+        </div>
+        <div class="nav-text-box">
+          <text class="nav-text" :style="{ opacity: isNavActive('mine') ? 0 : 1 }">我的</text>
+          <text class="nav-text nav-text-active" :style="{ opacity: isNavActive('mine') ? 1 : 0 }">我的</text>
+        </div>
+      </div>
+
+      <div class="rail-sp"></div>
     </div>
 
-    <div class="content-area">
-      <scroller class="scroller">
-        <div v-if="videos.length === 0" class="empty-tip">
-          <text class="tip-text">{{ tipText }}</text>
+    <div class="main">
+      <scroller v-if="tab === 'search_landing'" class="scroll">
+        <div class="s-header">
+          <div class="s-input-box" @click="openKeyboardForSearch" @tap="openKeyboardForSearch">
+            <text class="s-input-txt" :style="keyword ? { color: '#ffffff' } : {}">{{ keyword || '点击输入搜索内容...' }}</text>
+          </div>
+          <div class="s-types">
+            <div class="s-type-btn" :style="stbs('video')" @click="setSearchType('video')" @tap="setSearchType('video')">
+              <text class="s-type-txt" :style="stfs('video')">视频</text>
+            </div>
+            <div class="s-type-btn" :style="stbs('user')" @click="setSearchType('user')" @tap="setSearchType('user')">
+              <text class="s-type-txt" :style="stfs('user')">UP主</text>
+            </div>
+            <div class="s-type-btn" :style="stbs('bangumi')" @click="setSearchType('bangumi')" @tap="setSearchType('bangumi')">
+              <text class="s-type-txt" :style="stfs('bangumi')">番剧</text>
+            </div>
+            <div class="s-go-btn" @click="onSearchBtnClick" @tap="onSearchBtnClick">
+              <text class="s-go-txt">搜索</text>
+            </div>
+          </div>
         </div>
+        <div class="s-history" v-if="searchHistory.length > 0">
+          <div class="sh-head">
+            <text class="sh-title">搜索历史</text>
+            <text class="sh-clear" @click="clearSearchHistory" @tap="clearSearchHistory">清空</text>
+          </div>
+          <div class="sh-list">
+            <div class="sh-tag" v-for="(item, idx) in searchHistory" :key="idx" @click="onHistoryClick(idx)" @tap="onHistoryClick(idx)">
+              <text class="sh-tag-txt">{{ item }}</text>
+            </div>
+          </div>
+        </div>
+      </scroller>
 
-        <div v-for="(row, ri) in videoRows" :key="ri" class="video-row">
-          <div
-            v-for="(video, ci) in row"
-            :key="ci"
-            class="video-card"
-            @tap="showDetail(video)"
-            @click="showDetail(video)"
-          >
-            <image class="video-cover" :src="video.cover" mode="aspectFill"></image>
-            <div class="video-info">
-              <text class="video-title">{{ video.title }}</text>
-              <text class="video-author">UP: {{ video.author }}</text>
-              <div class="video-meta-row">
-                <text class="video-stat">{{ formatNum(video.play) }}播放</text>
-                <text class="video-stat">{{ formatNum(video.danmaku) }}弹幕</text>
+      <scroller v-else-if="tab === 'mine'" class="scroll mine-page">
+        <div class="mine-container">
+          <div v-if="!isLoggedIn" class="mine-unlogin">
+            <text class="mine-title">Bilibili 登录</text>
+            <div v-if="qrLoading" class="mine-qr-zone"><text class="empty-txt">...</text></div>
+            <div v-else-if="qrBase64" class="mine-qr-zone">
+              <image class="mine-qr-img" :src="qrBase64" mode="aspectFit"></image>
+              <text class="mine-qr-st" :style="{ color: qrStatusColor }">{{ qrStatusText }}</text>
+            </div>
+            <div v-else class="mine-qr-zone"><text class="empty-txt">{{ qrError || '点击生成二维码' }}</text></div>
+            <div v-if="debugInfo" class="dbg"><text class="dbg-t">{{ debugInfo }}</text></div>
+            <div class="mine-btns">
+              <div class="mine-btn mine-btn-primary" @click="generateQrCode" @tap="generateQrCode">
+                <text class="mine-btn-txt mine-btn-txt-dark">{{ qrBase64 ? '刷新二维码' : '生成二维码' }}</text>
               </div>
             </div>
           </div>
-          <div v-if="row.length === 1" class="video-card placeholder"></div>
+          <div v-else class="mine-userinfo">
+            <div class="mine-user-header">
+              <image class="mine-user-avatar" :src="userInfo.face || 'https://i0.hdslb.com/bfs/face/member/noface.jpg'" mode="aspectFill"></image>
+              <div class="mine-user-meta">
+                <text class="mine-user-name">{{ userInfo.uname || 'User' }}</text>
+                <text class="mine-user-uid">UID: {{ userInfo.mid || '-' }} · Lv: {{ userInfo.level || 0 }}</text>
+              </div>
+            </div>
+            <div v-if="debugInfo" class="dbg"><text class="dbg-t">{{ debugInfo }}</text></div>
+            
+            <div class="mine-menu">
+              <div class="mine-menu-item" @click="goHistory" @tap="goHistory">
+                <text class="mine-menu-txt">历史记录</text>
+                <text class="mine-menu-arrow">></text>
+              </div>
+              <div class="mine-menu-item" @click="goFav" @tap="goFav">
+                <text class="mine-menu-txt">我的收藏</text>
+                <text class="mine-menu-arrow">></text>
+              </div>
+              <div class="mine-menu-item" @click="goFeed" @tap="goFeed">
+                <text class="mine-menu-txt">我的动态</text>
+                <text class="mine-menu-arrow">></text>
+              </div>
+              <div class="mine-menu-item" @click="testUserInfo" @tap="testUserInfo">
+                <text class="mine-menu-txt">验证登录状态</text>
+                <text class="mine-menu-arrow">></text>
+              </div>
+            </div>
+            
+            <div class="mine-btns">
+              <div class="mine-btn mine-btn-danger" @click="doLogout" @tap="doLogout">
+                <text class="mine-btn-txt">退出登录</text>
+              </div>
+            </div>
+          </div>
+        </div>
+      </scroller>
+
+      <scroller
+        v-else
+        class="scroll"
+        scrollToBegin="false"
+        loadmoreoffset="240"
+        @loadmore="onMainLoadMore"
+      >
+        <div v-if="tab === 'up_space' && currentUp" class="up-head">
+          <image class="up-face" :src="currentUp.face" mode="aspectFill"></image>
+          <div class="up-info">
+            <text class="up-name">{{ currentUp.uname }}</text>
+            <text class="up-mid">UID: {{ currentUp.mid }}{{ currentUp.fans ? ' · ' + currentUp.fans : '' }}</text>
+            <text v-if="currentUp.sign" class="up-sign">{{ currentUp.sign }}</text>
+          </div>
+          <div class="up-back" @click="goSearchLanding" @tap="goSearchLanding">
+            <text class="up-back-txt">返回</text>
+          </div>
+        </div>
+
+        <div v-if="tab === 'bangumi_eps' && currentBangumi" class="up-head">
+          <div class="up-info">
+            <text class="up-name">{{ currentBangumi.title }}</text>
+            <text class="up-mid">共 {{ currentBangumi.total_ep || videos.length }} 集</text>
+          </div>
+          <div class="up-back" @click="closeBangumi" @tap="closeBangumi">
+            <text class="up-back-txt">返回</text>
+          </div>
+        </div>
+
+        <div v-if="tab === 'fav_videos' && currentFavFolder" class="up-head">
+          <div class="up-info">
+            <text class="up-name">{{ currentFavFolder.title }}</text>
+            <text class="up-mid">共 {{ currentFavFolder.media_count || 0 }} 个视频</text>
+          </div>
+          <div class="up-back" @click="goFav" @tap="goFav">
+            <text class="up-back-txt">返回</text>
+          </div>
+        </div>
+
+        <div v-if="tab === 'collection' && currentCollection" class="up-head">
+          <div class="up-info">
+            <text class="up-name">{{ currentCollection.season_title }}</text>
+            <text class="up-mid">合集 · {{ currentCollection.ep_count || 0 }} 集</text>
+          </div>
+          <div class="up-back" @click="closeCollection" @tap="closeCollection">
+            <text class="up-back-txt">返回</text>
+          </div>
+        </div>
+
+        <div v-if="tab === 'search_result'" class="sr-head">
+          <text class="sr-kw">「{{ keyword }}」</text>
+          <div class="up-back" @click="goSearchLanding" @tap="goSearchLanding">
+            <text class="up-back-txt">返回</text>
+          </div>
+        </div>
+
+        <div v-if="dlActive" class="dl-bar">
+          <text class="dl-bar-title">{{ dlFileName }}</text>
+          <div class="dl-bar-track">
+            <div class="dl-bar-fill" :style="{ width: dlPercent + '%' }"></div>
+          </div>
+          <text class="dl-bar-pct">{{ dlStatusText }}</text>
+        </div>
+
+        <div v-if="videos.length === 0" class="empty">
+          <text class="empty-txt">{{ tipText }}</text>
+        </div>
+
+        <div v-for="(row, ri) in videoRows" :key="ri" class="vrow">
+          <div v-for="(v, ci) in row" :key="ci" class="vc" :style="cardBoxStyle(ci)" @click="onCardClick(v)" @tap="onCardClick(v)">
+            <image v-if="v.is_user" class="vi-user" :src="v.cover" mode="aspectFill"></image>
+            <div v-else class="vi-box" :style="videoImgStyle">
+              <image v-if="v.is_local" class="vi" :src="v.localCover" mode="aspectFill"></image>
+              <image v-if="!v.is_local" class="vi" :src="v.cover" mode="aspectFill"></image>
+              <div class="vi-shadow"></div>
+              <div class="vi-stats">
+                <div class="vi-stat-item">
+                  <image class="vi-stat-icon" :src="require('../../res/bilis/watch_count.png')" mode="aspectFit"></image>
+                  <text class="vi-stat-txt">{{ v.is_local ? '本地' : formatPlay(v) }}</text>
+                </div>
+                <div v-if="!v.is_local && v.danmaku" class="vi-stat-item">
+                  <image class="vi-stat-icon" :src="require('../../res/bilis/comment_count.png')" mode="aspectFit"></image>
+                  <text class="vi-stat-txt">{{ formatNum(v.danmaku) }}</text>
+                </div>
+              </div>
+            </div>
+            <div class="vb">
+              <text class="vt">{{ v.title }}</text>
+              <text class="va">{{ v.author || '' }}</text>
+            </div>
+          </div>
+          <div v-if="row.length <= 3" class="vc vph" :style="cardBoxStyle(row.length)"></div>
+          <div v-if="row.length <= 2" class="vc vph" :style="cardBoxStyle(row.length + 1)"></div>
+          <div v-if="row.length <= 1" class="vc vph" :style="cardBoxStyle(row.length + 2)"></div>
+        </div>
+
+        <div v-if="bottomLoadText" class="loadmore-bar">
+          <text class="loadmore-txt">{{ bottomLoadText }}</text>
         </div>
       </scroller>
     </div>
 
     <!-- 视频详情弹窗 -->
-    <div v-if="showModal" class="full-overlay">
-      <div class="overlay-content">
-        <text class="overlay-title">{{ currentVideo.title }}</text>
-        <div class="detail-info">
-          <text class="detail-text">UP主: {{ currentVideo.author }}</text>
-          <text class="detail-text">BV号: {{ currentVideo.bvid }}</text>
-          <text class="detail-text">播放: {{ formatNum(currentVideo.play) }}</text>
-          <text class="detail-text">弹幕: {{ formatNum(currentVideo.danmaku) }}</text>
-        </div>
-        <div class="btn-row">
-          <div class="btn primary" @click="getVideoUrl">
-            <text class="btn-txt">播放</text>
+    <div v-if="showModal" class="ov" @click="eatEvent" @tap="eatEvent">
+      <div class="pn">
+        <text class="p-title">{{ currentVideo.title }}</text>
+        <text class="p-meta">{{ currentVideo.author }} · {{ currentVideo.bvid }} · {{ formatNum(currentVideo.play) }}</text>
+        <div class="p-btns">
+          <div class="pb pb-w" @click="getVideoUrl" @tap="getVideoUrl">
+            <text class="pb-t pb-dark">播放</text>
           </div>
-          <div class="btn cancel-btn" @click="showModal = false">
-            <text class="btn-txt">关闭</text>
+          <div v-if="!currentVideo.is_local" class="pb pb-b" @click="onDownloadClick" @tap="onDownloadClick">
+            <text class="pb-t">下载</text>
+          </div>
+          <div v-if="currentVideo.is_local" class="pb pb-r" @click="onDeleteLocal" @tap="onDeleteLocal">
+            <text class="pb-t">删除</text>
+          </div>
+          <div v-if="hasUpMid" class="pb pb-b" @click="onUpBtnClick" @tap="onUpBtnClick">
+            <text class="pb-t">UP主</text>
+          </div>
+          <div v-if="!currentVideo.is_local && currentVideo.bvid" class="pb pb-b" @click="onCollectionBtnClick" @tap="onCollectionBtnClick">
+            <text class="pb-t">合集</text>
+          </div>
+          <div class="pb pb-g" @click="closeVideoModal" @tap="closeVideoModal">
+            <text class="pb-t">关闭</text>
           </div>
         </div>
-        <div v-if="videoUrl" class="url-box">
-          <text class="url-text">{{ videoUrl }}</text>
+        <div v-if="isLoggedIn && !currentVideo.is_local && !currentVideo.is_bangumi_ep && currentVideo.aid" class="p-btns" style="margin-top: 8px;">
+          <div class="pb pb-g" @click="actionLike" @tap="actionLike">
+            <text class="pb-t">点赞</text>
+          </div>
+          <div class="pb pb-g" @click="actionCoin" @tap="actionCoin">
+            <text class="pb-t">投币</text>
+          </div>
+          <div class="pb pb-g" @click="actionTriple" @tap="actionTriple">
+            <text class="pb-t">三连</text>
+          </div>
+          <div v-if="hasUpMid" class="pb pb-g" @click="actionFollow" @tap="actionFollow">
+            <text class="pb-t">关注</text>
+          </div>
+          <div class="pb pb-g" @click="actionFavorite" @tap="actionFavorite">
+            <text class="pb-t">收藏</text>
+          </div>
+        </div>
+        <div v-if="videoUrl" class="p-url">
+          <text class="p-url-t">{{ sanitizeUrl(videoUrl) }}</text>
         </div>
       </div>
     </div>
+
+    <!-- 登录弹窗 (已移除) -->
   </div>
 </template>
 
 <script>
+import { BILI_API_URL, openKeyboard } from '../../res/base.js';
+import { clearDesktopActivity, markDesktopActivity } from '../../res/activity-status.js';
+import { acquireFetchUpdater, releaseFetchUpdater } from '../../base-page.js';
+
 export default {
-  data: function() {
+  onShow: function () {
+    markDesktopActivity(this, 'apps_bilis');
+  },
+  onHide: function () {
+    clearDesktopActivity(this, 'apps_bilis');
+  },
+  onUnload: function () {
+    clearDesktopActivity(this, 'apps_bilis');
+  },
+  data: function () {
     return {
-      bridge: null,
-      Fetch: null,
+      bridge: null, Fetch: null, Dbase: null, filesBridge: null,
+      fetchUpdateToken: null,
+      shell: null,
+      baseUrl: BILI_API_URL,
+      localBase: '/userdisk/Favorite/bili',
+      keyword: '', videos: [], isLoading: false,
+      tipText: '...', tab: 'hot',
+      showModal: false, currentVideo: {}, videoUrl: '',
+      isLoggedIn: false,
+      credentials: null, userInfo: {}, debugInfo: '',
+      qrLoading: false, qrBase64: '', qrKey: '', qrError: '',
+      qrStatusText: '', qrStatusColor: '#636366', pollTimer: null,
+      freshIdx: 1, followOffset: '', followPage: 1,
+      searchType: 'video', searchHistory: [],
+      currentUp: null,
+      dlActive: false, dlFileName: '', dlPercent: 0, dlStatusText: '',
+      dlCoverHandle: null, dlVideoHandle: null, dlPollTimer: null,
+      // ★ 播放器回调监听
+      playerEventHandler: null,
+      pendingRelatedVideo: null,
+      pendingRelatedTry: 0,
+      pendingRelatedTimer: null,
+      screenWidth: 0,
+      cardWidth: 0,
+      cardImgHeight: 130,
+      recommendNoMore: false,
+      recommendAutoRetry: 0,
+      // 收藏夹
+      favFolders: [],
+      currentFavFolder: null,
+      // 合集
+      currentCollection: null,
+      prevTabBeforeCollection: '',
+      prevVideosBeforeCollection: [],
 
-      baseUrl: 'https://api.loliyc.com',
-      keyword: '',
-      videos: [],
-      isLoading: false,
-      responseTime: 0,
-      resultCount: 0,
-      tipText: '加载中...',
+      hotLoadLimit: 20,
 
-      showModal: false,
-      currentVideo: {},
-      videoUrl: ''
-    }
+      pageMap: {
+        search_result: { page: 1, hasMore: true },
+        up_space:      { page: 1, hasMore: true },
+        fav_videos:    { page: 1, hasMore: true },
+        collection:    { page: 1, hasMore: true },
+        feed:          { page: 1, hasMore: true, offset: '' },
+        history:       { page: 1, hasMore: true, max: 0, view_at: 0 },
+      },
+      listNoMore: false,
+
+      // 番剧
+      currentBangumi: null,
+      prevTabBeforeBangumi: '',
+      prevVideosBeforeBangumi: [],
+
+      showCover: true,
+      coverOpacity: 1,
+      iconScale: 0.5,
+    };
   },
   computed: {
-    statusColor: function() {
-      if (!this.Fetch) return '#ff5252';
-      if (this.isLoading) return '#fb8c00';
-      return '#00e676';
-    },
-    videoRows: function() {
+    videoRows: function () {
       var rows = [];
-      for (var i = 0; i < this.videos.length; i += 2) {
+      for (var i = 0; i < this.videos.length; i += 4) {
         var row = [this.videos[i]];
-        if (i + 1 < this.videos.length) {
-          row.push(this.videos[i + 1]);
-        }
+        if (i + 1 < this.videos.length) row.push(this.videos[i + 1]);
+        if (i + 2 < this.videos.length) row.push(this.videos[i + 2]);
+        if (i + 3 < this.videos.length) row.push(this.videos[i + 3]);
         rows.push(row);
       }
       return rows;
+    },
+    loginChar: function () {
+      if (this.isLoggedIn && this.userInfo && this.userInfo.uname) return this.userInfo.uname.substring(0, 1);
+      return '登';
+    },
+    loginBtnStyle: function () { return { backgroundColor: this.isLoggedIn ? '#ffffff' : '#2c2c2e' }; },
+    loginTxtStyle: function () { return { color: this.isLoggedIn ? '#000000' : '#636366' }; },
+    hasUpMid: function () {
+      var v = this.currentVideo;
+      return v && !v.is_local && (v.author_mid || v.mid);
+    },
+    videoImgStyle: function () {
+      var h = Number(this.cardImgHeight) || 130;
+      return { height: h + 'px' };
+    },
+    recommendLoadText: function () {
+      if (this.tab !== 'rcmd' || this.videos.length === 0) return '';
+      if (this.isLoading) return '加载更多推荐中...';
+      if (this.recommendNoMore) return '没有更多推荐了';
+      return '继续下滑自动加载更多推荐';
+    },
+    bottomLoadText: function () {
+      var t = this.tab;
+      if (!['hot', 'rcmd', 'search_result', 'up_space', 'fav_videos', 'collection', 'bangumi_eps', 'feed', 'history'].includes(t)) return '';
+      if (this.videos.length === 0) return '';
+      if (this.isLoading) return '加载更多中...';
+      if (t === 'rcmd' && this.recommendNoMore) return '没有更多推荐了';
+      if (t !== 'rcmd' && this.listNoMore) return '— 到底了 —';
+      return '继续下滑加载更多';
     }
   },
-  mounted: function() {
+  mounted: function () {
     var self = this;
+    
+    // 启动动画逐渐隐藏 (提早执行，不等待 bridge 初始化)
     setTimeout(function() {
+      self.iconScale = 1;
+    }, 350); // 延迟0.3s (300ms + 原有50ms) 弹出图标
+
+    setTimeout(function() {
+      var fadeTimer = setInterval(function() {
+        self.coverOpacity -= 0.05;
+        if (self.coverOpacity <= 0) {
+          clearInterval(fadeTimer);
+          self.showCover = false;
+        }
+      }, 30);
+    }, 700); // 相应地把罩子隐藏时间也往后推迟 (400ms + 300ms)
+
+    setTimeout(function () {
       self.initBridge();
-      setTimeout(function() { self.getHot(); }, 300);
+      self.updateCardLayout();
+      setTimeout(function () {
+        self.updateCardLayout();
+        self.loadCredentials();
+        self.loadSearchHistory();
+        if (self.isLoggedIn) { self.tab = 'rcmd'; self.getRecommend(); }
+        else { self.tab = 'hot'; self.getHot(); }
+      }, 300);
     }, 600);
   },
   methods: {
-    initBridge: function() {
-      try {
-        var M = null;
-        try { M = require('bridge'); } catch(e){}
-        if (!M && typeof bridge !== 'undefined') M = bridge;
-
-        if (M && M.Fetch) {
-          this.bridge = M;
-          this.Fetch = M.Fetch;
-          if (this.Fetch.__update) {
-            var F = this.Fetch;
-            setInterval(function() { F.__update(); }, 16);
-          }
+    onShow: function () {
+      this.consumePendingRelated();
+      this.tryPlayPendingRelated();
+    },
+    
+    // UI Navigation Mapping
+    isNavActive: function (navKey) {
+      var t = this.tab;
+      if (navKey === 'home') return t === 'hot' || t === 'rcmd' || t === 'feed';
+      if (navKey === 'search') return t === 'search_landing' || t === 'search_result' || t === 'up_space' || t === 'bangumi_eps' || t === 'collection';
+      if (navKey === 'local') return t === 'local';
+      if (navKey === 'mine') return t === 'mine' || t === 'history' || t === 'fav_folders' || t === 'fav_videos';
+      return false;
+    },
+    goNav: function (navKey) {
+      if (navKey === 'home') {
+        if (this.isLoggedIn) {
+          // You could choose to go to feed or rcmd. Let's go to rcmd by default for home.
+          this.goRcmd();
+        } else {
+          this.goHot();
         }
-      } catch (e) {
-        console.log("Bridge Error: " + e.message);
+      } else if (navKey === 'search') {
+        this.goSearchLanding();
+      } else if (navKey === 'local') {
+        this.goLocal();
+      } else if (navKey === 'mine') {
+        this.tab = 'mine';
+        if (this.isLoggedIn) {
+          this.testUserInfo();
+        } else if (!this.qrBase64) {
+          this.generateQrCode();
+        }
       }
     },
 
-    formatNum: function(num) {
-      if (!num) return '0';
-      if (num >= 10000) return (num / 10000).toFixed(1) + '万';
-      return num.toString();
+    tbs: function (t) {
+      var isS = (t === 'search') && (
+        this.tab === 'search_landing' ||
+        this.tab === 'search_result' ||
+        this.tab === 'up_space' ||
+        this.tab === 'bangumi_eps'   // ← 加上
+      );
+      var isF = (t === 'fav') && (this.tab === 'fav_folders' || this.tab === 'fav_videos');
+      return { backgroundColor: (this.tab === t || isS || isF) ? '#ffffff' : '#2c2c2e' };
+    },
+    tfs: function (t) {
+      var isS = (t === 'search') && (
+        this.tab === 'search_landing' ||
+        this.tab === 'search_result' ||
+        this.tab === 'up_space' ||
+        this.tab === 'bangumi_eps'   // ← 加上
+      );
+      var isF = (t === 'fav') && (this.tab === 'fav_folders' || this.tab === 'fav_videos');
+      return { color: (this.tab === t || isS || isF) ? '#000000' : '#636366' };
+    },
+    stbs: function (t) { return { backgroundColor: this.searchType === t ? '#ffffff' : '#3a3a3c' }; },
+    stfs: function (t) { return { color: this.searchType === t ? '#000000' : '#8e8e93' }; },
+
+    goHot: function () { this.tab = 'hot'; this.getHot(); },
+    goRcmd: function () { this.tab = 'rcmd'; this.resetRecommendState(); this.getRecommend(); },
+    goHistory: function () { this.tab = 'history'; this.resetListPage('history'); this.pageMap.history.max = 0; this.pageMap.history.view_at = 0; this.loadHistory(); },
+    goLocal: function () { this.tab = 'local'; this.loadLocalVideos(); },
+    goSearchLanding: function () {
+      this.tab = 'search_landing'; this.videos = []; this.tipText = ''; this.loadSearchHistory();
+    },
+    goFeed: function () { this.tab = 'feed'; this.resetListPage('feed'); this.pageMap.feed.offset = ''; this.getFeed(); },
+
+    goHistoryFromModal: function () { this.goHistory(); },
+    goFavFromModal: function () { this.goFav(); },
+    goFeedFromModal: function () { this.goFeed(); },
+
+    // ===== Bilibili Direct API Helpers =====
+    getBiliCookies: function () {
+      if (!this.credentials) return '';
+      var c = this.credentials;
+      var parts = [];
+      if (c.sessdata) parts.push('SESSDATA=' + c.sessdata);
+      if (c.bili_jct) parts.push('bili_jct=' + c.bili_jct);
+      if (c.dedeuserid) parts.push('DedeUserID=' + c.dedeuserid);
+      if (c.buvid3) parts.push('buvid3=' + c.buvid3);
+      return parts.join('; ');
+    },
+    getBiliHeaders: function (extra) {
+      var h = {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        'Referer': 'https://www.bilibili.com'
+      };
+      var ck = this.getBiliCookies();
+      if (ck) h['Cookie'] = ck;
+      if (extra) for (var k in extra) h[k] = extra[k];
+      return h;
+    },
+    getCsrf: function () {
+      return (this.credentials && this.credentials.bili_jct) ? this.credentials.bili_jct : '';
     },
 
-    normalizeKbData: function(data) {
-      if (typeof data === 'string') return data;
-      if (data && typeof data === 'object') {
-        if (typeof data.value === 'string') return data.value;
-        if (typeof data.text === 'string') return data.text;
-        if (typeof data.data === 'string') return data.data;
-        if (typeof data.key === 'string') return data.key;
+    eatEvent: function () {},
+    clearPendingRelatedTimer: function () {
+      if (this.pendingRelatedTimer) { clearTimeout(this.pendingRelatedTimer); this.pendingRelatedTimer = null; }
+    },
+    setPendingRelated: function (v) {
+      if (!v || !v.bvid) return;
+      this.pendingRelatedVideo = v;
+      this.pendingRelatedTry = 0;
+      this.clearPendingRelatedTimer();
+      if (this.Dbase) {
+        try { this.Dbase.write('bili_pending_related', { bvid: v.bvid, title: v.title || '', author: v.author || '', cover: v.cover || '', play: v.play || 0 }); } catch (e) {}
+      }
+    },
+    consumePendingRelated: function () {
+      if (!this.Dbase || this.pendingRelatedVideo) return;
+      try {
+        var v = this.Dbase.read('bili_pending_related');
+        if (v && typeof v === 'object' && v.bvid) {
+          try { this.Dbase.write('bili_pending_related', null); } catch (e) {}
+          this.pendingRelatedVideo = { bvid: v.bvid, title: v.title || '', author: v.author || '', cover: v.cover || '', play: v.play || 0, danmaku: 0 };
+        }
+      } catch (e) {}
+    },
+    tryPlayPendingRelated: function () {
+      var self = this;
+      if (!self.pendingRelatedVideo) return;
+      if (!self.Fetch || self.isLoading) {
+        self.pendingRelatedTry++;
+        if (self.pendingRelatedTry > 25) { self.pendingRelatedVideo = null; self.pendingRelatedTry = 0; self.clearPendingRelatedTimer(); return; }
+        self.clearPendingRelatedTimer();
+        self.pendingRelatedTimer = setTimeout(function () { self.consumePendingRelated(); self.tryPlayPendingRelated(); }, 200);
+        return;
+      }
+      var v = self.pendingRelatedVideo;
+      self.pendingRelatedVideo = null;
+      self.pendingRelatedTry = 0;
+      self.clearPendingRelatedTimer();
+      self.playBiliVideo(v);
+    },
+    formatNum: function (n) {
+      if (!n) return '0';
+      if (n >= 10000) return (n / 10000).toFixed(1) + '万';
+      return n.toString();
+    },
+    formatPlay: function (v) {
+      if (!v || v.is_user) return '';
+      if (v.is_fav_folder) return '';
+      if (v.is_bangumi) return v.ep_size ? (v.ep_size + ' 集') : '';
+      return this.formatNum(v.play);
+    },
+    resText: function (r) {
+      if (r.text) return r.text();
+      return r.body || r._body || '';
+    },
+    normalizeKbData: function (d) {
+      if (typeof d === 'string') return d;
+      if (d && typeof d === 'object') {
+        if (typeof d.value === 'string') return d.value;
+        if (typeof d.text === 'string') return d.text;
+        if (typeof d.data === 'string') return d.data;
+        if (typeof d.key === 'string') return d.key;
       }
       return '';
     },
-
-    openKeyboardForSearch: function() {
-      var self = this;
-      $falcon.navTo('tools/keyboard', { data: self.keyword });
-
-      var handler = function(e) {
-        $falcon.off('tools/keyboard', handler);
-        var newKeyword = self.normalizeKbData(e.data);
-        self.keyword = newKeyword;
-        if (newKeyword && newKeyword.trim && newKeyword.trim().length > 0) {
-          self.doSearch();
+    safeName: function (s) {
+      if (!s) return 'untitled';
+      return s.replace(/[\/\\:*?"<>|]/g, '_').substring(0, 80);
+    },
+    sanitizeUrl: function (url) {
+      return url;
+    },
+    unwrapProxyUrl: function (url) {
+      if (!url || typeof url !== 'string') return '';
+      var current = url.trim();
+      for (var i = 0; i < 3; i++) {
+        var isProxyLike = /proxy|__video_proxy__/i.test(current) || /127\.0\.0\.1|localhost/i.test(current);
+        if (!isProxyLike) break;
+        var match = current.match(/[?&](?:url|target|target_url|video_url|play_url|download_url)=([^&]+)/i);
+        if (!match || !match[1]) break;
+        try {
+          var decoded = decodeURIComponent(match[1]);
+          if (!decoded || decoded === current) break;
+          current = decoded;
+        } catch (e) {
+          break;
         }
-      };
-      $falcon.on('tools/keyboard', handler);
+      }
+      return current;
+    },
+    pickDirectVideoUrl: function (payload) {
+      if (!payload || typeof payload !== 'object') return '';
+      var candidates = [
+        payload.download_url,
+        payload.direct_url,
+        payload.original_url,
+        payload.url,
+        payload.play_url
+      ];
+      if (Array.isArray(payload.urls)) {
+        for (var i = 0; i < payload.urls.length; i++) {
+          var item = payload.urls[i];
+          if (!item) continue;
+          candidates.push(item.download_url, item.direct_url, item.original_url, item.url, item.play_url);
+        }
+      }
+      if (Array.isArray(payload.durl)) {
+        for (var j = 0; j < payload.durl.length; j++) {
+          var d = payload.durl[j];
+          if (!d) continue;
+          candidates.push(d.url, d.backup_url);
+          if (Array.isArray(d.backup_url)) {
+            for (var k = 0; k < d.backup_url.length; k++) candidates.push(d.backup_url[k]);
+          }
+        }
+      }
+      for (var n = 0; n < candidates.length; n++) {
+        var raw = candidates[n];
+        if (Array.isArray(raw)) {
+          for (var m = 0; m < raw.length; m++) {
+            var nested = this.unwrapProxyUrl(raw[m]);
+            if (nested && nested.indexOf('http') === 0) return nested;
+          }
+          continue;
+        }
+        var direct = this.unwrapProxyUrl(raw);
+        if (direct && direct.indexOf('http') === 0) return direct;
+      }
+      return '';
+    },
+    buildBiliProxyDownloadUrl: function (url) {
+      if (!url || typeof url !== 'string') return '';
+      var bridgeModule = this.bridge;
+      if (!bridgeModule) {
+        try { bridgeModule = require('bridge'); } catch (e) {}
+      }
+      try {
+        if (bridgeModule && bridgeModule.Video && typeof bridgeModule.Video.getProxyUrl === 'function') {
+          return bridgeModule.Video.getProxyUrl(
+            url,
+            'https://www.bilibili.com',
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36',
+            'https://www.bilibili.com'
+          );
+        }
+      } catch (e) {}
+      return '';
+    },
+    fixCover: function (url) {
+      if (!url) return '';
+      if (url.indexOf('//') === 0) return 'https:' + url;
+      return url;
+    },
+    getVideoUniqueKey: function (v) {
+      if (!v || typeof v !== 'object') return '';
+      if (v.bvid) return 'bvid:' + v.bvid;
+      if (v.aid) return 'aid:' + v.aid;
+      if (v.is_user && v.mid) return 'user:' + v.mid;
+      if (v.is_fav_folder && v.media_id) return 'fav:' + v.media_id;
+      if (v.is_bangumi && v.url) return 'bgm:' + v.url;
+      if (v.title || v.author) return 'meta:' + (v.title || '') + '|' + (v.author || '');
+      return '';
+    },
+    mergeUniqueVideos: function (existing, incoming) {
+      var result = Array.isArray(existing) ? existing.slice() : [];
+      if (!Array.isArray(incoming) || incoming.length === 0) return { list: result, added: 0 };
+      var seen = {};
+      for (var i = 0; i < result.length; i++) {
+        var oldKey = this.getVideoUniqueKey(result[i]);
+        if (oldKey) seen[oldKey] = true;
+      }
+      var added = 0;
+      for (var j = 0; j < incoming.length; j++) {
+        var item = incoming[j];
+        var key = this.getVideoUniqueKey(item);
+        if (key && seen[key]) continue;
+        if (key) seen[key] = true;
+        result.push(item);
+        added++;
+      }
+      return { list: result, added: added };
+    },
+    resetRecommendState: function () {
+      this.recommendNoMore = false;
+      this.recommendAutoRetry = 0;
+      this.freshIdx = 1;
+      this.videos = [];
+      this.tipText = '...';
+    },
+    onMainLoadMore: function () {
+      if (this.isLoading) return;
+      switch (this.tab) {
+        case 'hot':
+          if (this.listNoMore) return;
+          this.getHot(true);
+          break;
+        case 'rcmd':
+          if (this.recommendNoMore) return;
+          this.getRecommend(true);
+          break;
+        case 'search_result':
+          if (this.pageMap.search_result.hasMore) this.doSearch(true);
+          break;
+        case 'up_space':
+          if (this.pageMap.up_space.hasMore) this.loadUpVideos(true);
+          break;
+        case 'fav_videos':
+          if (this.pageMap.fav_videos.hasMore && this.currentFavFolder)
+            this.loadFavVideos(this.currentFavFolder.media_id, true);
+          break;
+        case 'collection':
+          if (this.pageMap.collection.hasMore && this.currentCollection)
+            this.loadCollectionPage(true);
+          break;
+        case 'feed':
+          if (this.pageMap.feed.hasMore) this.getFeed(true);
+          break;
+        case 'history':
+          if (this.isLoggedIn && this.pageMap.history.hasMore) this.loadCloudHistory(true);
+          break;
+        case 'bangumi_eps': /* 不分页 */ break;
+      }
     },
 
-    doSearch: function() {
-      if (!this.Fetch) return;
-      if (!this.keyword || !this.keyword.trim()) return;
-      if (this.isLoading) return;
+    resetListPage: function (key) {
+      this.pageMap[key] = { page: 1, hasMore: true };
+      this.listNoMore = false;
+    },
 
+    setSearchType: function (t) { this.searchType = t; },
+    onSearchBtnClick: function () { this.doSearch(); },
+    onHistoryClick: function (idx) {
+      var kw = this.searchHistory[idx];
+      if (kw) { this.keyword = kw; this.doSearch(); }
+    },
+    onUpBtnClick: function () {
+      var v = this.currentVideo;
+      if (v) this.goToUpSpace(v.author_mid || v.mid, v.author, '');
+    },
+    onDownloadClick: function () { this.downloadVideo(); },
+    onDeleteLocal: function () { this.deleteLocalVideo(); },
+
+    actionLike: function () {
+      if (!this.Fetch || !this.currentVideo.aid) return;
       var self = this;
-      self.isLoading = true;
-      self.videos = [];
-      self.tipText = '搜索 "' + self.keyword + '" ...';
-
-      var startTime = Date.now();
-
-      var p = self.Fetch.fetch(self.baseUrl + '/bili/search', {
-        method: 'POST',
-        timeout: 15,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ keyword: self.keyword, page: 1 })
+      self.videoUrl = '点赞中...';
+      var csrf = self.getCsrf();
+      var body = 'aid=' + this.currentVideo.aid + '&like=1&csrf=' + csrf;
+      var url = 'https://api.bilibili.com/x/web-interface/archive/like';
+      var headers = self.getBiliHeaders({ 
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'Origin': 'https://www.bilibili.com',
+        'Referer': 'https://www.bilibili.com/video/' + (this.currentVideo.bvid || '')
       });
+      var p = self.Fetch.fetch(url, { 
+        method: 'POST', 
+        timeout: 10, 
+        headers: headers, 
+        body: body 
+      });
+      p.then(function (res) {
+        var raw = self.resText(res);
+        try {
+          var data = JSON.parse(raw);
+          if (data.code === 0) self.videoUrl = '点赞成功';
+          else self.videoUrl = '点赞失败: ' + (data.message || '账号异常');
+        } catch (e) { self.videoUrl = '解析失败'; }
+      }).catch(function (err) { self.videoUrl = err.message || String(err); });
+    },
+    actionCoin: function () {
+      if (!this.Fetch || !this.currentVideo.aid) return;
+      var self = this;
+      self.videoUrl = '投币中...';
+      var csrf = self.getCsrf();
+      var body = 'aid=' + this.currentVideo.aid + '&multiply=1&select_like=0&csrf=' + csrf;
+      var url = 'https://api.bilibili.com/x/web-interface/coin/add';
+      var headers = self.getBiliHeaders({ 
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'Origin': 'https://www.bilibili.com',
+        'Referer': 'https://www.bilibili.com/video/' + (this.currentVideo.bvid || '')
+      });
+      var p = self.Fetch.fetch(url, { 
+        method: 'POST', 
+        timeout: 10, 
+        headers: headers, 
+        body: body 
+      });
+      p.then(function (res) {
+        var raw = self.resText(res);
+        try {
+          var data = JSON.parse(raw);
+          if (data.code === 0) self.videoUrl = '投币成功';
+          else self.videoUrl = '投币失败: ' + (data.message || '账号异常');
+        } catch (e) { self.videoUrl = '解析失败'; }
+      }).catch(function (err) { self.videoUrl = err.message || String(err); });
+    },
+    actionTriple: function () {
+      if (!this.Fetch || !this.currentVideo.aid || !this.currentVideo.bvid) return;
+      var self = this;
+      self.videoUrl = '三连中...';
+      var csrf = self.getCsrf();
+      var body = 'aid=' + this.currentVideo.aid + '&bvid=' + this.currentVideo.bvid + '&eab_x=2&ramval=0&source=web_normal&ga=1&spmid=333.788.0.0&statistics={"appId":100,"platform":5}&csrf=' + csrf;
+      var url = 'https://api.bilibili.com/x/web-interface/archive/like/triple';
+      var headers = self.getBiliHeaders({ 
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'Origin': 'https://www.bilibili.com',
+        'Referer': 'https://www.bilibili.com/video/' + (this.currentVideo.bvid || '')
+      });
+      var p = self.Fetch.fetch(url, { 
+        method: 'POST', 
+        timeout: 10, 
+        headers: headers, 
+        body: body 
+      });
+      p.then(function (res) {
+        var raw = self.resText(res);
+        try {
+          var data = JSON.parse(raw);
+          if (data.code === 0) self.videoUrl = '三连成功';
+          else self.videoUrl = '三连失败: ' + (data.message || '账号异常');
+        } catch (e) { self.videoUrl = '解析失败'; }
+      }).catch(function (err) { self.videoUrl = err.message || String(err); });
+    },
+    actionFavorite: function () {
+      if (!this.Fetch || !this.currentVideo.aid) return;
+      var self = this;
+      self.videoUrl = '获取收藏夹...';
+      var mid = self.userInfo.mid || (self.credentials && self.credentials.dedeuserid);
+      if (!mid) { self.videoUrl = '未获取到用户信息'; return; }
+      var url = 'https://api.bilibili.com/x/v3/fav/folder/created/list-all?up_mid=' + mid;
+      var p = self.Fetch.fetch(url, { method: 'GET', timeout: 10, headers: self.getBiliHeaders() });
+      p.then(function (res) {
+        var raw = self.resText(res);
+        try {
+          var data = JSON.parse(raw);
+          if (data.code === 0 && data.data && data.data.list && data.data.list.length > 0) {
+            var folder = data.data.list[0];
+            self.doFavoriteTo(folder.id);
+          } else { self.videoUrl = '无收藏夹'; }
+        } catch (e) { self.videoUrl = '解析失败'; }
+      }).catch(function (err) { self.videoUrl = err.message || String(err); });
+    },
+    doFavoriteTo: function (folderId) {
+      var self = this;
+      self.videoUrl = '收藏中...';
+      var csrf = self.getCsrf();
+      var body = 'rid=' + self.currentVideo.aid + '&type=2&add_media_ids=' + folderId + '&del_media_ids=&csrf=' + csrf;
+      var url = 'https://api.bilibili.com/x/v3/fav/resource/deal';
+      var p = self.Fetch.fetch(url, { 
+        method: 'POST', 
+        timeout: 10, 
+        headers: self.getBiliHeaders({ 'Content-Type': 'application/x-www-form-urlencoded' }), 
+        body: body 
+      });
+      p.then(function (res) {
+        var raw = self.resText(res);
+        try {
+          var data = JSON.parse(raw);
+          if (data.code === 0) self.videoUrl = '收藏成功';
+          else self.videoUrl = '收藏失败: ' + (data.message || '');
+        } catch (e) { self.videoUrl = '解析失败'; }
+      }).catch(function (err) { self.videoUrl = err.message || String(err); });
+    },
+    actionFollow: function () {
+      var mid = this.currentVideo.author_mid || this.currentVideo.mid;
+      if (!this.Fetch || !mid) return;
+      var self = this;
+      self.videoUrl = '关注中...';
+      var csrf = self.getCsrf();
+      var body = 'fid=' + mid + '&act=1&re_src=11&csrf=' + csrf;
+      var url = 'https://api.bilibili.com/x/relation/modify';
+      var p = self.Fetch.fetch(url, { 
+        method: 'POST', 
+        timeout: 10, 
+        headers: self.getBiliHeaders({ 'Content-Type': 'application/x-www-form-urlencoded' }), 
+        body: body 
+      });
+      p.then(function (res) {
+        var raw = self.resText(res);
+        try {
+          var data = JSON.parse(raw);
+          if (data.code === 0) self.videoUrl = '关注成功';
+          else self.videoUrl = '关注失败: ' + (data.message || '');
+        } catch (e) { self.videoUrl = '解析失败'; }
+      }).catch(function (err) { self.videoUrl = err.message || String(err); });
+    },
 
-      p.then(function(res) {
-        self.responseTime = Date.now() - startTime;
+    onCardClick: function (v) {
+      if (this.showModal) return;
+      if (!v) return;
+      if (v.is_user) {
+        this.goToUpSpace(v.mid, v.title, v.cover);
+      } else if (v.is_fav_folder) {
+        this.openFavFolder(v);
+      } else if (v.is_bangumi) {
+        this.openBangumi(v);
+      } else if (v.is_bangumi_ep) {
+        // ★ 点击番剧某一集 → 直接播放
+        this.currentVideo = v;
+        this.videoUrl = '';
+        this.showModal = true;
+      } else {
+        this.currentVideo = v;
+        this.videoUrl = '';
+        this.showModal = true;
+      }
+    },
+    closeVideoModal: function () { this.showModal = false; },
+
+    initBridge: function () {
+      try {
+        var M = null;
+        try { M = require('bridge'); } catch (e) {}
+        if (!M && typeof bridge !== 'undefined') M = bridge;
+        if (M) {
+          this.bridge = M;
+          this.shell = M.Shell || (M.default && M.default.Shell) || M;
+          if (M.Fetch) {
+            this.Fetch = M.Fetch;
+            this.fetchUpdateToken = acquireFetchUpdater(this.Fetch, 32);
+          }
+          this.Dbase = M.Datas || M.Dbase || null;
+          try { this.filesBridge = new M.Files(); } catch (e) { this.filesBridge = M.Files || M; }
+        }
+      } catch (e) {}
+    },
+
+    updateCardLayout: function () {
+      var w = 0;
+      try {
+        var shell = this.shell || null;
+        if (!shell && this.bridge && this.bridge.Shell) shell = this.bridge.Shell;
+        if (!shell && typeof bridge !== 'undefined' && bridge.Shell) shell = bridge.Shell;
+        if (shell && shell.getScreenSize) {
+          var size = shell.getScreenSize();
+          if (size && size.width && size.height) {
+            var sw = Number(size.width) || 0;
+            var sh = Number(size.height) || 0;
+            w = Math.max(sw, sh);
+          }
+        }
+      } catch (e) {}
+
+      if (!w) {
+        try { if (typeof window !== 'undefined' && window.innerWidth) w = Number(window.innerWidth) || 0; } catch (e) {}
+      }
+      if (!w) w = 960;
+
+      this.screenWidth = w;
+
+      var columns = 4;
+      var appPaddingX = 8;
+      var railWidth = 56;
+      var railMarginRight = 6;
+      var scrollPaddingX = 12;
+      var cardGap = 8;
+      var gapsX = cardGap * (columns - 1);
+
+      var available = w - appPaddingX - railWidth - railMarginRight - scrollPaddingX - gapsX;
+      var cw = Math.floor(available / columns);
+      if (!cw || cw < 60) cw = 60;
+      this.cardWidth = cw;
+      this.cardImgHeight = Math.floor((cw * 9) / 16);
+    },
+
+    cardBoxStyle: function (idx) {
+      var i = Number(idx) || 0;
+      var w = Number(this.cardWidth) || 0;
+      if (!w) w = 200;
+      var cardGap = 8;
+      var mr = (i >= 3) ? 0 : cardGap;
+      return { width: w + 'px', marginRight: mr + 'px' };
+    },
+
+    loadCredentials: function () {
+      if (!this.Dbase) return;
+      try {
+        var c = this.Dbase.read('bili_credentials');
+        if (c && c.sessdata) { this.credentials = c; this.isLoggedIn = true; this.softVerify(); }
+      } catch (e) {}
+    },
+    saveCredentials: function (c) {
+      this.credentials = c; this.isLoggedIn = true;
+      if (this.Dbase) try { this.Dbase.write('bili_credentials', c); } catch (e) {}
+    },
+    clearCredentials: function () {
+      this.credentials = null; this.isLoggedIn = false; this.userInfo = {}; this.debugInfo = '';
+      if (this.Dbase) try { this.Dbase.write('bili_credentials', null); } catch (e) {}
+    },
+    softVerify: function () {
+      if (!this.Fetch || !this.credentials) return;
+      var self = this; self.debugInfo = '...';
+      var url = 'https://api.bilibili.com/x/web-interface/nav';
+      var p = self.Fetch.fetch(url, {
+        method: 'GET', timeout: 10, headers: self.getBiliHeaders()
+      });
+      p.then(function (res) {
+        var raw = self.resText(res);
+        try {
+          var data = JSON.parse(raw);
+          if (data.code === 0 && data.data && data.data.isLogin) {
+            var d = data.data;
+            self.userInfo = {
+              uname: d.uname,
+              mid: d.mid,
+              level: d.level_info ? d.level_info.current_level : 0,
+              face: d.face,
+              is_login: true
+            };
+            self.isLoggedIn = true; self.debugInfo = '';
+          } else { self.isLoggedIn = false; self.userInfo = {}; self.debugInfo = data.message || 'invalid'; }
+        } catch (e) { self.isLoggedIn = false; self.debugInfo = 'parse error'; }
+      }).catch(function (err) { self.isLoggedIn = false; self.debugInfo = err.message || String(err); });
+    },
+    testUserInfo: function () { this.debugInfo = '...'; this.softVerify(); },
+    closeLogin: function () { this.stopPolling(); },
+    doLogout: function () { this.clearCredentials(); this.tab = 'mine'; this.generateQrCode(); },
+
+    generateQrCode: function () {
+      if (!this.Fetch) return;
+      var self = this; self.stopPolling(); self.qrLoading = true; self.qrBase64 = ''; self.qrError = ''; self.debugInfo = '';
+      
+      var url = 'https://passport.bilibili.com/x/passport-login/web/qrcode/generate';
+      var p = self.Fetch.fetch(url, { 
+        method: 'GET', 
+        timeout: 10,
+        headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36' }
+      });
+      
+      p.then(function (res) {
+        self.qrLoading = false;
+        var raw = self.resText(res);
+        try {
+          var data = JSON.parse(raw);
+          if (data.code === 0 && data.data) {
+            self.qrKey = data.data.qrcode_key;
+            var qrUrl = data.data.url;
+            // 使用公共接口生成二维码图片
+            self.qrBase64 = 'https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=' + encodeURIComponent(qrUrl);
+            self.qrStatusText = '请扫码'; self.qrStatusColor = '#0a84ff'; self.startPolling();
+          } else { self.qrError = data.message || '失败'; }
+        } catch (e) { self.qrError = '解析失败'; }
+      }).catch(function (err) { self.qrLoading = false; self.qrError = err.message || String(err); });
+    },
+    startPolling: function () { var self = this; self.stopPolling(); self.pollTimer = setInterval(function () { self.pollQrCode(); }, 2500); },
+    stopPolling: function () { if (this.pollTimer) { clearInterval(this.pollTimer); this.pollTimer = null; } },
+    pollQrCode: function () {
+      if (!this.Fetch || !this.qrKey) return;
+      var self = this;
+      var url = 'https://passport.bilibili.com/x/passport-login/web/qrcode/poll?qrcode_key=' + encodeURIComponent(self.qrKey);
+      var p = self.Fetch.fetch(url, { 
+        method: 'GET', 
+        timeout: 10,
+        headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36' }
+      });
+      
+      p.then(function (res) {
+        var raw = self.resText(res);
+        try {
+          var data = JSON.parse(raw);
+          if (data.code !== 0 || !data.data) return;
+          var d = data.data;
+          var code = d.code;
+          if (code === 86101) { self.qrStatusText = '等待扫码'; self.qrStatusColor = '#636366'; }
+          else if (code === 86090) { self.qrStatusText = '已扫码'; self.qrStatusColor = '#ff9f0a'; }
+          else if (code === 86038) { self.qrStatusText = '已过期'; self.qrStatusColor = '#ff453a'; self.stopPolling(); }
+          else if (code === 0) {
+            self.stopPolling();
+            // 从 URL 中解析出凭据
+            var pollUrl = d.url || '';
+            var sessdata = '', bili_jct = '', dedeuserid = '', buvid3 = '';
+            var matchSess = pollUrl.match(/SESSDATA=([^&]+)/); if (matchSess) sessdata = matchSess[1];
+            var matchJct = pollUrl.match(/bili_jct=([^&]+)/); if (matchJct) bili_jct = matchJct[1];
+            var matchUid = pollUrl.match(/DedeUserID=([^&]+)/); if (matchUid) dedeuserid = matchUid[1];
+            
+            // buvid3 通常不在 poll 结果里，可以先留空或从其他地方获取
+            var creds = { sessdata: sessdata, bili_jct: bili_jct, dedeuserid: dedeuserid, buvid3: '' };
+            self.saveCredentials(creds);
+            self.qrStatusText = '成功'; self.qrStatusColor = '#30d158';
+            setTimeout(function () { self.softVerify(); self.tab = 'rcmd'; self.getRecommend(); }, 500);
+          }
+        } catch (e) {}
+      }).catch(function () {});
+    },
+
+    loadHistory: function () {
+      if (this.isLoggedIn && this.credentials) {
+        this.loadCloudHistory(false);
+        return;
+      }
+      this.listNoMore = true;
+      if (!this.Dbase) { this.tipText = '无历史记录'; this.videos = []; return; }
+      try {
+        var list = this.Dbase.read('bili_watch_history');
+        if (!Array.isArray(list) || list.length === 0) { this.tipText = '无历史记录'; this.videos = []; return; }
+        this.videos = list.map(function (item) {
+          return { bvid: item.bvid, title: item.title, author: item.author, author_mid: item.author_mid || '', cover: item.cover, play: item.play, danmaku: item.danmaku };
+        });
+        this.tipText = '';
+      } catch (e) { this.tipText = '读取失败'; this.videos = []; }
+    },
+
+    pickHistoryCover: function (item) {
+      if (!item || typeof item !== 'object') return '';
+      var cover = item.cover || '';
+      if (!cover && Array.isArray(item.covers) && item.covers.length > 0) cover = item.covers[0] || '';
+      if (!cover) cover = item.pic || '';
+      return this.fixCover(cover);
+    },
+
+    pickHistoryPlay: function (item) {
+      if (!item || typeof item !== 'object') return 0;
+      var stat = item.stat || item.cnt_info || {};
+      var play = stat.view;
+      if (play === undefined || play === null || play === '') play = stat.play;
+      if (play === undefined || play === null || play === '') play = item.play;
+      play = parseInt(play || 0, 10);
+      return isNaN(play) ? 0 : play;
+    },
+
+    enrichHistoryVideos: function (items) {
+      var self = this;
+      var list = Array.isArray(items) ? items : [];
+      if (!self.Fetch || list.length === 0) return Promise.resolve(list);
+      var tasks = [];
+      for (var i = 0; i < list.length; i++) {
+        (function (item) {
+          if (!item) return;
+          var needCover = !item.cover;
+          var needPlay = !item.play;
+          var needDanmaku = !item.danmaku;
+          if (!needCover && !needPlay && !needDanmaku) return;
+          if (!item.bvid && !item.aid) return;
+          var url = 'https://api.bilibili.com/x/web-interface/view';
+          if (item.bvid) url += '?bvid=' + encodeURIComponent(item.bvid);
+          else url += '?aid=' + encodeURIComponent(String(item.aid || '0'));
+          var task = self.Fetch.fetch(url, { method: 'GET', timeout: 10, headers: self.getBiliHeaders() })
+            .then(function (res) {
+              if (!res || !res.ok) return;
+              var raw = self.resText(res);
+              var data = JSON.parse(raw);
+              if (!data || data.code !== 0 || !data.data) return;
+              var detail = data.data;
+              if (needCover && !item.cover) item.cover = self.fixCover(detail.pic || detail.cover || '');
+              if (needPlay && !item.play) {
+                var play = detail.stat ? (detail.stat.view || detail.stat.play || 0) : 0;
+                item.play = parseInt(play || 0, 10) || 0;
+              }
+              if (needDanmaku && !item.danmaku) {
+                var danmaku = detail.stat ? (detail.stat.danmaku || 0) : 0;
+                item.danmaku = parseInt(danmaku || 0, 10) || 0;
+              }
+              if (!item.author) item.author = (detail.owner && detail.owner.name) || item.author || '';
+              if (!item.author_mid) item.author_mid = (detail.owner && detail.owner.mid) || item.author_mid || '';
+            })
+            .catch(function () {});
+          tasks.push(task);
+        })(list[i]);
+      }
+      if (tasks.length === 0) return Promise.resolve(list);
+      return Promise.all(tasks).then(function () { return list; });
+    },
+
+    loadCloudHistory: function (append) {
+      if (!this.Fetch) return;
+      var self = this;
+      var isAppend = !!append;
+      var st = self.pageMap.history;
+      self.isLoading = true;
+
+      if (!isAppend) {
+        self.videos = []; self.tipText = '...'; self.listNoMore = false;
+        st.page = 1; st.max = 0; st.view_at = 0; st.hasMore = true;
+      }
+
+      var url = 'https://api.bilibili.com/x/web-interface/history/cursor?ps=20&business=archive';
+      if (st.max > 0) url += '&max=' + st.max + '&view_at=' + st.view_at;
+
+      var p = self.Fetch.fetch(url, { method: 'GET', timeout: 15, headers: self.getBiliHeaders() });
+      p.then(function (res) {
+        var raw = self.resText(res);
+        try {
+          var data = JSON.parse(raw);
+          if (data.code === 0 && data.data) {
+            var list = data.data.list || [];
+            var incoming = list.map(function (v) {
+              return {
+                bvid: v.history ? v.history.bvid : '',
+                aid: v.history ? v.history.oid : 0,
+                title: v.title,
+                cover: self.pickHistoryCover(v),
+                author: v.author_name || '',
+                author_mid: v.author_mid || '',
+                play: self.pickHistoryPlay(v),
+                danmaku: v.stat ? (v.stat.danmaku || 0) : 0,
+                duration: v.duration || 0
+              };
+            });
+
+            self.enrichHistoryVideos(incoming).then(function (readyList) {
+              if (data.data.cursor) {
+                st.max = data.data.cursor.max;
+                st.view_at = data.data.cursor.view_at;
+              }
+              var hasMore = (list.length > 0) && (st.max > 0);
+
+              if (isAppend) {
+                var merged = self.mergeUniqueVideos(self.videos, readyList);
+                self.videos = merged.list;
+                if (!hasMore || merged.added === 0) { st.hasMore = false; self.listNoMore = true; }
+                else st.page++;
+              } else {
+                self.videos = readyList;
+                if (!readyList.length) { self.tipText = '暂无云端历史'; st.hasMore = false; self.listNoMore = true; }
+                else { self.tipText = ''; st.page = 2; if (!hasMore) { st.hasMore = false; self.listNoMore = true; } }
+              }
+              self.isLoading = false;
+            }).catch(function () {
+              if (data.data.cursor) {
+                st.max = data.data.cursor.max;
+                st.view_at = data.data.cursor.view_at;
+              }
+              var hasMore = (list.length > 0) && (st.max > 0);
+              if (isAppend) {
+                var merged = self.mergeUniqueVideos(self.videos, incoming);
+                self.videos = merged.list;
+                if (!hasMore || merged.added === 0) { st.hasMore = false; self.listNoMore = true; }
+                else st.page++;
+              } else {
+                self.videos = incoming;
+                if (!incoming.length) { self.tipText = '暂无云端历史'; st.hasMore = false; self.listNoMore = true; }
+                else { self.tipText = ''; st.page = 2; if (!hasMore) { st.hasMore = false; self.listNoMore = true; } }
+              }
+              self.isLoading = false;
+            });
+            return;
+          } else { if (!isAppend) self.tipText = data.message || '获取失败'; }
+        } catch (e) { if (!isAppend) self.tipText = '解析失败'; }
+        self.isLoading = false;
+      }).catch(function (err) { if (!isAppend) self.tipText = err.message || String(err); self.isLoading = false; });
+    },
+    getRecommend: function (append) {
+      if (!this.Fetch || this.isLoading) return;
+      if (!this.isLoggedIn || !this.credentials) { this.tipText = '请先登录'; this.goNav('mine'); return; }
+      var self = this;
+      var isAppend = !!append;
+      self.isLoading = true;
+      if (!isAppend) {
+        self.recommendNoMore = false;
+        self.recommendAutoRetry = 0;
+        self.videos = [];
+        self.tipText = '...';
+      }
+      var body = { sessdata: self.credentials.sessdata, bili_jct: self.credentials.bili_jct, dedeuserid: self.credentials.dedeuserid, fresh_idx: self.freshIdx, ps: 20 };
+      var p = self.Fetch.fetch(self.baseUrl + '/bili/recommend', { method: 'POST', timeout: 15, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      p.then(function (res) {
         if (res.ok) {
-          var text = '';
-          if (res.text) { text = res.text(); }
-          else { text = res.body || res._body || ''; }
-          var data = JSON.parse(text);
-
+          var data = JSON.parse(self.resText(res));
           if (data.code === 1 && data.data) {
-            self.videos = data.data.videos || [];
-            self.resultCount = self.videos.length;
-            if (self.videos.length === 0) {
-              self.tipText = '未找到相关视频';
+            var incoming = data.data.videos || [];
+            self.freshIdx++;
+            if (isAppend) {
+              var merged = self.mergeUniqueVideos(self.videos, incoming);
+              self.videos = merged.list;
+              if (merged.added > 0) {
+                self.recommendAutoRetry = 0;
+                self.tipText = '';
+              } else if (incoming.length > 0 && self.recommendAutoRetry < 2) {
+                self.recommendAutoRetry++;
+                self.isLoading = false;
+                self.getRecommend(true);
+                return;
+              } else {
+                self.recommendNoMore = true;
+                if (!self.videos.length) self.tipText = '暂无推荐';
+              }
+            } else {
+              self.videos = incoming;
+              self.tipText = self.videos.length ? '' : '暂无推荐';
             }
           } else {
-            self.tipText = data.error || '请求失败';
+            self.tipText = data.error || '失败';
+            if (!isAppend && self.tab === 'rcmd') { self.tab = 'hot'; self.getHot(); return; }
           }
         } else {
           self.tipText = 'HTTP ' + res.status;
+          if (!isAppend && self.tab === 'rcmd') { self.tab = 'hot'; self.getHot(); return; }
         }
         self.isLoading = false;
-      }).catch(function(err) {
+      }).catch(function (err) {
         self.tipText = err.message || String(err);
-        self.isLoading = false;
+        if (!isAppend && self.tab === 'rcmd') { self.tab = 'hot'; self.getHot(); }
+        else { self.isLoading = false; }
       });
     },
-
-    getHot: function() {
-      if (!this.Fetch) return;
-      if (this.isLoading) return;
-
+    getHot: function (append) {
+      if (!this.Fetch || this.isLoading) return;
       var self = this;
+      var isAppend = !!append;
       self.isLoading = true;
-      self.videos = [];
-      self.keyword = '';
-      self.tipText = '加载热门...';
-
-      var startTime = Date.now();
-
-      var p = self.Fetch.fetch(self.baseUrl + '/bili/hot?limit=20', {
-        method: 'GET',
-        timeout: 15,
-        headers: { "User-Agent": "Falcon-Bili/1.0" }
-      });
-
-      p.then(function(res) {
-        self.responseTime = Date.now() - startTime;
+      if (!isAppend) {
+        self.videos = []; self.keyword = ''; self.tipText = '...';
+        self.listNoMore = false;
+        self.hotLoadLimit = 20;
+      } else {
+        self.hotLoadLimit += 40;
+      }
+      var p = self.Fetch.fetch(self.baseUrl + '/bili/hot?limit=' + self.hotLoadLimit, { method: 'GET', timeout: 15 });
+      p.then(function (res) {
         if (res.ok) {
-          var text = '';
-          if (res.text) { text = res.text(); }
-          else { text = res.body || res._body || ''; }
-          var data = JSON.parse(text);
-
+          var data = JSON.parse(self.resText(res));
           if (data.code === 1 && data.data) {
-            self.videos = data.data.videos || [];
-            self.resultCount = self.videos.length;
-            if (self.videos.length === 0) {
-              self.tipText = '暂无热门视频';
+            var incoming = data.data.videos || [];
+            if (isAppend) {
+              var merged = self.mergeUniqueVideos(self.videos, incoming);
+              self.videos = merged.list;
+              if (merged.added === 0 || self.hotLoadLimit >= 100) self.listNoMore = true;
+            } else {
+              self.videos = incoming;
+              if (!self.videos.length) self.tipText = '暂无热门';
             }
-          } else {
-            self.tipText = data.error || '请求失败';
-          }
-        } else {
-          self.tipText = 'HTTP ' + res.status;
-        }
+          } else { if (!isAppend) self.tipText = data.error || '失败'; }
+        } else { if (!isAppend) self.tipText = 'HTTP ' + res.status; }
         self.isLoading = false;
-      }).catch(function(err) {
-        self.tipText = err.message || String(err);
-        self.isLoading = false;
-      });
+      }).catch(function (err) { if (!isAppend) self.tipText = err.message || String(err); self.isLoading = false; });
     },
 
-    showDetail: function(video) {
-      this.currentVideo = video;
-      this.videoUrl = '';
-      this.showModal = true;
-    },
-
-    getVideoUrl: function() {
-      if (!this.Fetch || !this.currentVideo.bvid) return;
+    getFeed: function (append) {
+      if (!this.Fetch || this.isLoading) return;
+      if (!this.isLoggedIn || !this.credentials) { this.tipText = '请先登录'; this.goNav('mine'); return; }
       var self = this;
+      var isAppend = !!append;
+      var st = self.pageMap.feed;
+      self.isLoading = true;
 
-      var p = self.Fetch.fetch(
-        self.baseUrl + '/bili/video/url/' + self.currentVideo.bvid,
-        { method: 'GET', timeout: 15 }
-      );
+      if (!isAppend) {
+        self.videos = []; self.tipText = '...'; self.listNoMore = false;
+        st.page = 1; st.offset = ''; st.hasMore = true;
+      }
 
-      p.then(function(res) {
+      var url = 'https://api.bilibili.com/x/polymer/web-dynamic/v1/feed/all?type=video';
+      if (st.offset) url += '&offset=' + encodeURIComponent(st.offset);
+
+      var p = self.Fetch.fetch(url, { method: 'GET', timeout: 15, headers: self.getBiliHeaders() });
+      p.then(function (res) {
+        var raw = self.resText(res);
+        try {
+          var data = JSON.parse(raw);
+          if (data.code === 0 && data.data) {
+            var items = data.data.items || [];
+            var incoming = [];
+            for (var i = 0; i < items.length; i++) {
+              var item = items[i];
+              if (!item || !item.modules || !item.modules.module_dynamic) continue;
+              var major = item.modules.module_dynamic.major;
+              if (!major || !major.archive) continue;
+              var v = major.archive;
+              var author = item.modules.module_author || {};
+              incoming.push({
+                bvid: v.bvid,
+                aid: v.aid,
+                title: v.title,
+                cover: self.fixCover(v.cover || ''),
+                author: author.name || '',
+                author_mid: author.mid || '',
+                play: v.stat ? v.stat.play : 0,
+                danmaku: v.stat ? v.stat.danmaku : 0,
+                duration: v.duration_text || ''
+              });
+            }
+            
+            if (data.data.offset) st.offset = data.data.offset;
+            var hasMore = !!data.data.has_more;
+
+            if (isAppend) {
+              var merged = self.mergeUniqueVideos(self.videos, incoming);
+              self.videos = merged.list;
+              if (!hasMore || merged.added === 0) { st.hasMore = false; self.listNoMore = true; }
+              else st.page++;
+            } else {
+              self.videos = incoming;
+              if (!incoming.length) { self.tipText = '暂无动态'; st.hasMore = false; self.listNoMore = true; }
+              else { self.tipText = ''; st.page = 2; if (!hasMore) { st.hasMore = false; self.listNoMore = true; } }
+            }
+          } else { if (!isAppend) self.tipText = data.message || '获取失败'; }
+        } catch (e) { if (!isAppend) self.tipText = '解析失败'; }
+        self.isLoading = false;
+      }).catch(function (err) { if (!isAppend) self.tipText = err.message || String(err); self.isLoading = false; });
+    },
+
+    loadSearchHistory: function () {
+      if (!this.Dbase) return;
+      try { var h = this.Dbase.read('bili_search_history'); if (Array.isArray(h)) this.searchHistory = h; } catch (e) {}
+    },
+    saveSearchHistory: function (kw) {
+      if (!this.Dbase || !kw) return;
+      try {
+        var idx = this.searchHistory.indexOf(kw); if (idx > -1) this.searchHistory.splice(idx, 1);
+        this.searchHistory.unshift(kw); if (this.searchHistory.length > 20) this.searchHistory = this.searchHistory.slice(0, 20);
+        this.Dbase.write('bili_search_history', this.searchHistory);
+      } catch (e) {}
+    },
+    clearSearchHistory: function () { this.searchHistory = []; if (this.Dbase) try { this.Dbase.write('bili_search_history', []); } catch (e) {} },
+    openKeyboardForSearch: async function () {
+      var kw = await openKeyboard(this.keyword);
+      if (kw !== null) this.keyword = kw;
+    },
+    doSearch: function (append) {
+      if (!this.Fetch || !this.keyword || this.isLoading) return;
+      var self = this;
+      var isAppend = !!append;
+
+      if (!isAppend) {
+        self.saveSearchHistory(self.keyword);
+        self.tab = 'search_result';
+        self.videos = [];
+        self.tipText = '搜索中...';
+        self.resetListPage('search_result');
+      }
+
+      var st = self.pageMap.search_result;
+      self.isLoading = true;
+
+      var p = self.Fetch.fetch(self.baseUrl + '/bili/search', { method: 'POST', timeout: 15, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ keyword: self.keyword, page: st.page, type: self.searchType }) });
+      p.then(function (res) {
         if (res.ok) {
-          var text = '';
-          if (res.text) { text = res.text(); }
-          else { text = res.body || res._body || ''; }
-          var data = JSON.parse(text);
+          var data = JSON.parse(self.resText(res));
+          if (data.code === 1 && data.data) {
+            var incoming = [];
+            if (self.searchType === 'user') {
+              incoming = (data.data.users || []).map(function (u) { return { is_user: true, mid: u.mid, cover: u.face, title: u.uname, author: '粉丝: ' + self.formatNum(u.fans) }; });
+            } else if (self.searchType === 'bangumi') {
+              incoming = (data.data.bangumis || []).map(function (b) {
+                return {
+                  is_bangumi: true,
+                  season_id: b.season_id,    // ← 补
+                  media_id: b.media_id,      // ← 补
+                  title: b.title,
+                  cover: self.fixCover(b.cover || ''),
+                  author: (b.areas || '') + (b.score ? ' · ★' + b.score : ''),
+                  play: 0,
+                  ep_size: b.ep_size,
+                  score: b.score,
+                  url: b.url,
+                  cv: b.cv
+                };
+              });
+            } else {
+              incoming = data.data.videos || [];
+            }
 
-          if (data.code === 1 && data.data && data.data.play_url) {
-            self.videoUrl = data.data.play_url;
-            $falcon.navTo('tools/video', { path: data.data.play_url });
-          } else {
-            self.videoUrl = '无可用播放地址';
+            if (isAppend) {
+              var merged = self.mergeUniqueVideos(self.videos, incoming);
+              self.videos = merged.list;
+              if (merged.added === 0 || incoming.length === 0) {
+                st.hasMore = false;
+                self.listNoMore = true;
+              } else {
+                st.page++;
+              }
+            } else {
+              self.videos = incoming;
+              if (incoming.length === 0) {
+                self.tipText = '未找到';
+                st.hasMore = false;
+                self.listNoMore = true;
+              } else {
+                self.tipText = '';
+                st.page = 2;
+              }
+            }
+            if (st.page > 50) { st.hasMore = false; self.listNoMore = true; }
+          } else { if (!isAppend) self.tipText = data.error || '失败'; }
+        } else { if (!isAppend) self.tipText = 'HTTP ' + res.status; }
+        self.isLoading = false;
+      }).catch(function (err) { if (!isAppend) self.tipText = err.message || String(err); self.isLoading = false; });
+    },
+
+    goToUpSpace: function (mid, uname, face) {
+      if (!mid || !this.Fetch) return;
+      this.closeVideoModal();
+      this.tab = 'up_space';
+      this.currentUp = { mid: mid, uname: uname || 'UP主', face: face || '', fans: '', sign: '' };
+      this.videos = [];
+      this.tipText = '加载中...';
+      this.resetListPage('up_space');
+      this.loadUpProfile(mid);
+      this.loadUpVideos(false);
+    },
+
+    loadUpProfile: function (mid) {
+      var self = this;
+      var url = 'https://api.bilibili.com/x/web-interface/card?mid=' + mid;
+      var p = self.Fetch.fetch(url, { method: 'GET', timeout: 10, headers: self.getBiliHeaders() });
+      p.then(function (res) {
+        var raw = self.resText(res);
+        try {
+          var data = JSON.parse(raw);
+          if (data.code === 0 && data.data) {
+            var card = data.data.card || {};
+            if (self.currentUp && self.currentUp.mid == mid) {
+              self.currentUp.uname = card.name || self.currentUp.uname;
+              self.currentUp.face = self.fixCover(card.face || self.currentUp.face);
+              self.currentUp.fans = self.formatNum(data.data.follower || 0) + ' 粉丝';
+              self.currentUp.sign = card.sign || '';
+            }
           }
+        } catch (e) {}
+      }).catch(function () {});
+    },
+
+    loadUpVideos: function (append) {
+      if (!this.Fetch || !this.currentUp || this.isLoading) return;
+      var self = this;
+      var isAppend = !!append;
+      var st = self.pageMap.up_space;
+      self.isLoading = true;
+
+      var body = { mid: Number(self.currentUp.mid), page: st.page, page_size: 50 };
+      if (self.credentials && self.credentials.sessdata) {
+        body.sessdata = self.credentials.sessdata;
+        body.bili_jct = self.credentials.bili_jct;
+        body.dedeuserid = self.credentials.dedeuserid;
+      }
+
+      var p = self.Fetch.fetch(self.baseUrl + '/bili/up/videos', {
+        method: 'POST', timeout: 15,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      p.then(function (res) {
+        if (res.ok) {
+          var data = JSON.parse(self.resText(res));
+          if (data.code === 1 && data.data) {
+            var incoming = data.data.videos || [];
+            var total = data.data.total || 0;
+
+            if (isAppend) {
+              var merged = self.mergeUniqueVideos(self.videos, incoming);
+              self.videos = merged.list;
+              if (merged.added === 0 || incoming.length === 0) {
+                st.hasMore = false; self.listNoMore = true;
+              } else { st.page++; }
+            } else {
+              self.videos = incoming;
+              if (!incoming.length) {
+                self.tipText = '暂无投稿'; st.hasMore = false; self.listNoMore = true;
+              } else {
+                self.tipText = ''; st.page = 2;
+              }
+            }
+            if (total > 0 && self.videos.length >= total) {
+              st.hasMore = false; self.listNoMore = true;
+            }
+          } else { if (!isAppend) self.tipText = data.error || '获取失败'; }
+        } else { if (!isAppend) self.tipText = 'HTTP ' + res.status; }
+        self.isLoading = false;
+      }).catch(function (err) { if (!isAppend) self.tipText = err.message || String(err); self.isLoading = false; });
+    },
+
+    // ===== 收藏夹 =====
+    goFav: function () {
+      if (!this.isLoggedIn || !this.credentials) {
+        this.tab = 'fav_folders'; this.tipText = '请先登录'; this.videos = [];
+        this.goNav('mine'); return;
+      }
+      this.tab = 'fav_folders';
+      this.currentFavFolder = null;
+      this.loadFavFolders();
+    },
+    loadFavFolders: function () {
+      if (!this.Fetch) return;
+      var self = this;
+      self.isLoading = true; self.videos = []; self.tipText = '加载收藏夹...';
+      
+      var mid = this.userInfo.mid || (this.credentials ? this.credentials.dedeuserid : '');
+      var url = 'https://api.bilibili.com/x/v3/fav/folder/created/list-all?up_mid=' + mid;
+      
+      var p = self.Fetch.fetch(url, { method: 'GET', timeout: 15, headers: self.getBiliHeaders() });
+      p.then(function (res) {
+        var raw = self.resText(res);
+        try {
+          var data = JSON.parse(raw);
+          if (data.code === 0 && data.data) {
+            var folders = data.data.list || [];
+            self.favFolders = folders;
+            self.videos = folders.map(function (f) {
+              return {
+                is_fav_folder: true,
+                media_id: f.id,
+                title: f.title,
+                cover: self.fixCover(f.cover || ''),
+                author: '共 ' + (f.media_count || 0) + ' 个视频',
+                play: 0
+              };
+            });
+            if (!self.videos.length) self.tipText = '暂无收藏夹';
+          } else { self.tipText = data.message || '失败'; }
+        } catch (e) { self.tipText = '解析失败'; }
+        self.isLoading = false;
+      }).catch(function (err) { self.tipText = err.message || String(err); self.isLoading = false; });
+    },
+    openFavFolder: function (folder) {
+      if (!folder || !folder.media_id) return;
+      this.tab = 'fav_videos';
+      this.currentFavFolder = { media_id: folder.media_id, title: folder.title, media_count: folder.author };
+      this.resetListPage('fav_videos');
+      this.loadFavVideos(folder.media_id, false);
+    },
+    loadFavVideos: function (media_id, append) {
+      if (!this.Fetch) return;
+      var self = this;
+      var isAppend = !!append;
+      var st = self.pageMap.fav_videos;
+      self.isLoading = true;
+
+      if (!isAppend) { self.videos = []; self.tipText = '加载中...'; }
+
+      var url = 'https://api.bilibili.com/x/v3/fav/resource/list?media_id=' + media_id + '&pn=' + st.page + '&ps=20&keyword=&order=mtime&type=0&tid=0&platform=web';
+      
+      var p = self.Fetch.fetch(url, { method: 'GET', timeout: 15, headers: self.getBiliHeaders() });
+      p.then(function (res) {
+        var raw = self.resText(res);
+        try {
+          var data = JSON.parse(raw);
+          if (data.code === 0 && data.data) {
+            var info = data.data.info || {};
+            if (self.currentFavFolder && info.title)
+              self.currentFavFolder.title = info.title;
+
+            var list = data.data.medias || [];
+            var incoming = list.map(function (v) {
+              var upper = v.upper || {};
+              return { bvid: v.bvid, aid: v.id, title: v.title,
+                       cover: self.fixCover(v.cover || ''),
+                       author: upper.name || '', author_mid: upper.mid || '',
+                       play: v.cnt_info ? v.cnt_info.play : 0, 
+                       danmaku: v.cnt_info ? v.cnt_info.danmaku : 0, 
+                       duration: v.duration };
+            });
+            var hasMore = !!data.data.has_more;
+
+            if (isAppend) {
+              var merged = self.mergeUniqueVideos(self.videos, incoming);
+              self.videos = merged.list;
+              if (!hasMore || merged.added === 0) { st.hasMore = false; self.listNoMore = true; }
+              else st.page++;
+            } else {
+              self.videos = incoming;
+              if (!incoming.length) { self.tipText = '收藏夹为空'; st.hasMore = false; self.listNoMore = true; }
+              else { self.tipText = ''; st.page = 2; if (!hasMore) { st.hasMore = false; self.listNoMore = true; } }
+            }
+          } else { if (!isAppend) self.tipText = data.message || '失败'; }
+        } catch (e) { if (!isAppend) self.tipText = '解析失败'; }
+        self.isLoading = false;
+      }).catch(function (err) { if (!isAppend) self.tipText = err.message || String(err); self.isLoading = false; });
+    },
+
+    // ===== 视频合集 =====
+    onCollectionBtnClick: function () {
+      var v = this.currentVideo;
+      if (!v || !v.bvid || !this.Fetch) return;
+      var self = this;
+      self.videoUrl = '获取合集中...';
+
+      var p = self.Fetch.fetch(self.baseUrl + '/bili/video/collection/' + v.bvid, { method: 'GET', timeout: 15 });
+      p.then(function (res) {
+        if (!res.ok) { self.videoUrl = 'HTTP ' + res.status; return; }
+        var data = JSON.parse(self.resText(res));
+        if (data.code !== 1 || !data.data) { self.videoUrl = '获取合集失败'; return; }
+        if (!data.data.is_collection) { self.videoUrl = '该视频不属于任何合集'; return; }
+
+        self.prevTabBeforeCollection = self.tab;
+        self.prevVideosBeforeCollection = self.videos.slice();
+        self.currentCollection = {
+          season_id: data.data.season_id,
+          mid: data.data.mid,
+          season_title: data.data.season_title,
+          ep_count: data.data.ep_count,
+          parent_bvid: v.bvid
+        };
+        self.tab = 'collection';
+        self.resetListPage('collection');
+
+        var allEps = [];
+        var sections = data.data.sections || [];
+        sections.forEach(function (sec) {
+          if (sec.episodes && Array.isArray(sec.episodes)) {
+            allEps = allEps.concat(sec.episodes);
+          }
+        });
+
+        if (allEps.length > 0) {
+          self.videos = allEps.map(function (ep) {
+            return {
+              bvid: ep.bvid,
+              aid: ep.aid,
+              title: ep.title,
+              cover: self.fixCover(ep.cover || ''),
+              author: v.author || '',
+              author_mid: v.author_mid || '',
+              play: ep.play,
+              danmaku: ep.danmaku,
+              duration: ep.duration,
+            };
+          });
+          self.pageMap.collection.hasMore = false;
+          self.listNoMore = true;
+        } else {
+          self.videos = [];
+          self.tipText = '合集为空';
+          self.pageMap.collection.hasMore = false;
+          self.listNoMore = true;
         }
-      }).catch(function(err) {
+
+        self.closeVideoModal();
+      }).catch(function (err) {
         self.videoUrl = err.message || String(err);
       });
+    },
+
+    loadCollectionPage: function (append) {
+      if (!this.Fetch || !this.currentCollection || this.isLoading) return;
+      var self = this;
+      var isAppend = !!append;
+      var st = self.pageMap.collection;
+      self.isLoading = true;
+
+      var parentBvid = self.currentCollection.parent_bvid;
+      if (!parentBvid) {
+        self.tipText = '合集已全部加载';
+        st.hasMore = false;
+        self.listNoMore = true;
+        self.isLoading = false;
+        return;
+      }
+
+      var body = {
+        bvid: parentBvid
+      };
+      var p = self.Fetch.fetch(self.baseUrl + '/bili/video/collection', {
+        method: 'POST', timeout: 15,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      p.then(function (res) {
+        if (res.ok) {
+          var data = JSON.parse(self.resText(res));
+          if (data.code === 1 && data.data) {
+            var allEps = data.data.episodes || [];
+            if (Array.isArray(allEps) && allEps.length) {
+              var incoming = allEps.map(function (ep) {
+                return { bvid: ep.bvid, aid: ep.aid, title: ep.title,
+                         cover: self.fixCover(ep.cover || ''),
+                         play: ep.play, danmaku: ep.danmaku, duration: ep.duration };
+              });
+              if (isAppend) {
+                var merged = self.mergeUniqueVideos(self.videos, incoming);
+                self.videos = merged.list;
+              } else {
+                self.videos = incoming;
+              }
+              if (self.currentCollection) {
+                self.currentCollection.ep_count = allEps.length;
+              }
+            } else {
+              if (!isAppend) { self.tipText = '合集为空'; self.videos = []; }
+            }
+          }
+        }
+        st.hasMore = false;
+        self.listNoMore = true;
+        self.isLoading = false;
+      }).catch(function () { st.hasMore = false; self.listNoMore = true; self.isLoading = false; });
+    },
+
+    closeCollection: function () {
+      this.currentCollection = null;
+      if (this.prevTabBeforeCollection) {
+        this.tab = this.prevTabBeforeCollection;
+        this.videos = this.prevVideosBeforeCollection || [];
+        this.prevTabBeforeCollection = '';
+        this.prevVideosBeforeCollection = [];
+      } else {
+        this.tab = 'hot'; this.getHot();
+      }
+    },
+
+    // ===== 番剧 =====
+    openBangumi: function (b) {
+      if (!b || !this.Fetch) return;
+      if (!b.season_id && !b.media_id) {
+        this.tipText = '番剧信息不全';
+        return;
+      }
+      var self = this;
+      // 保存当前列表，便于返回
+      self.prevTabBeforeBangumi = self.tab;
+      self.prevVideosBeforeBangumi = self.videos.slice();
+
+      self.tab = 'bangumi_eps';
+      self.currentBangumi = {
+        season_id: b.season_id,
+        media_id: b.media_id,
+        title: b.title,
+        cover: b.cover
+      };
+      self.videos = [];
+      self.tipText = '加载剧集中...';
+
+      var body = {};
+      if (b.season_id) body.season_id = Number(b.season_id);
+      else if (b.media_id) body.media_id = Number(b.media_id);
+      if (self.credentials && self.credentials.sessdata) {
+        body.sessdata = self.credentials.sessdata;
+        body.bili_jct = self.credentials.bili_jct;
+        body.dedeuserid = self.credentials.dedeuserid;
+      }
+
+      var p = self.Fetch.fetch(self.baseUrl + '/bili/bangumi/detail', {
+        method: 'POST', timeout: 15,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      p.then(function (res) {
+        if (!res.ok) { self.tipText = 'HTTP ' + res.status; return; }
+        var data = JSON.parse(self.resText(res));
+        if (data.code !== 1 || !data.data) { self.tipText = data.error || '加载失败'; return; }
+
+        var d = data.data;
+        if (self.currentBangumi) {
+          self.currentBangumi.title = d.title || self.currentBangumi.title;
+          self.currentBangumi.total_ep = d.total_ep;
+        }
+        var eps = d.episodes || [];
+        if (!eps.length) { self.tipText = '暂无剧集'; return; }
+
+        self.videos = eps.map(function (ep) {
+          return {
+            is_bangumi_ep: true,
+            ep_id: ep.ep_id,
+            cid: ep.cid,
+            bvid: ep.bvid,
+            aid: ep.aid,
+            title: (ep.title ? ('第' + ep.title + '话') : '') + (ep.long_title ? (' ' + ep.long_title) : ''),
+            cover: self.fixCover(ep.cover || d.cover || ''),
+            author: d.title || '',
+            play: 0,
+            danmaku: 0,
+            duration: ep.duration ? Math.round(ep.duration / 1000) : 0,
+            badge: ep.badge || ''
+          };
+        });
+        self.tipText = '';
+      }).catch(function (err) { self.tipText = err.message || String(err); });
+    },
+    
+    closeBangumi: function () {
+      this.currentBangumi = null;
+      if (this.prevTabBeforeBangumi) {
+        this.tab = this.prevTabBeforeBangumi;
+        this.videos = this.prevVideosBeforeBangumi || [];
+        this.prevTabBeforeBangumi = '';
+        this.prevVideosBeforeBangumi = [];
+      } else {
+        this.goSearchLanding();
+      }
+    },
+
+    // ===== 播放记录 =====
+    saveWatchHistory: function (v, url) {
+      if (!this.Dbase || !v) return;
+      try {
+        var key = 'bili_watch_history'; var list = this.Dbase.read(key);
+        if (!Array.isArray(list)) list = [];
+        var bvid = v.bvid || '';
+        if (bvid) { for (var i = 0; i < list.length; i++) { if (list[i] && list[i].bvid === bvid) { list.splice(i, 1); break; } } }
+        list.unshift({ bvid: bvid, title: v.title || '', author: v.author || '', author_mid: v.author_mid || v.mid || '', cover: v.cover || '', play: v.play || 0, danmaku: v.danmaku || 0, playUrl: url || '', time: Date.now() });
+        if (list.length > 200) list = list.slice(0, 200);
+        this.Dbase.write(key, list);
+      } catch (e) {}
+    },
+
+    // ===== ★ 核心：B站视频播放流程 =====
+
+    getVideoUrl: function () {
+      var v = this.currentVideo;
+      if (!v) return;
+
+      // 本地视频
+      if (v.is_local && v.localVideo) {
+        this.videoUrl = v.localVideo;
+        this.clearPlayerContext();
+        $falcon.navTo('tools_video', { path: v.localVideo, title: v.title || '' });
+        return;
+      }
+
+      // ★ 番剧分集
+      if (v.is_bangumi_ep) {
+        if (!this.Fetch) return;
+        this.videoUrl = '获取中...';
+        this.playBangumiEp(v);
+        return;
+      }
+
+      if (!this.Fetch || !v.bvid) return;
+      this.videoUrl = '获取中...';
+      this.playBiliVideo(v);
+    },
+
+    // ★ 新增：播放番剧分集
+    playBangumiEp: function (v) {
+      var self = this;
+      var body = {};
+      if (v.ep_id) body.ep_id = Number(v.ep_id);
+      if (v.cid) body.cid = Number(v.cid);
+      if (self.credentials && self.credentials.sessdata) {
+        body.sessdata = self.credentials.sessdata;
+        body.bili_jct = self.credentials.bili_jct;
+        body.dedeuserid = self.credentials.dedeuserid;
+      }
+
+      var p = self.Fetch.fetch(self.baseUrl + '/bili/bangumi/url', {
+        method: 'POST', timeout: 15,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      p.then(function (res) {
+        if (!res.ok) { self.videoUrl = 'HTTP ' + res.status; return; }
+        var data = JSON.parse(self.resText(res));
+        if (data.code !== 1 || !data.data || !data.data.play_url) {
+          self.videoUrl = data.error || '无播放地址（可能需要大会员或登录）';
+          return;
+        }
+        var playUrl = data.data.play_url;
+        self.videoUrl = playUrl;
+
+        // 番剧弹幕用 cid 取（复用已有 xml 接口）
+        var danmakus = [];
+        if (v.cid) {
+          // 复用 /bili/video/danmaku/{bvid} 不行，因为没有 bvid
+          // 用一个简单的 GET：直接请求 comment.bilibili.com，但前端有跨域问题
+          // 这里偷懒：番剧暂不加载弹幕（或后端再加一个 by_cid 接口）
+        }
+
+        self.writePlayerContext(v, danmakus, []);  // 番剧不展示推荐
+        self.closeVideoModal();
+        self.openPlayerWithCallback(v, playUrl);
+      }).catch(function (err) { self.videoUrl = err.message || String(err); });
+    },
+
+    // ===== Heartbeat =====
+    bv2av: function (bvid) {
+      if (!bvid || bvid.length !== 12) return 0;
+      var table = 'fZodR9XQDSUm21yCkr6zBqiveYah8bt4xsWpHnJE7jL5VG3guMTKNPAwcF';
+      var tr = {};
+      for (var i = 0; i < 58; i++) tr[table[i]] = i;
+      var s = [11, 10, 3, 8, 4, 6];
+      var xor = 177451812;
+      var add = 8728348608;
+      var r = 0;
+      for (var j = 0; j < 6; j++) r += tr[bvid[s[j]]] * Math.pow(58, j);
+      return (r - add) ^ xor;
+    },
+    reportHeartbeat: function (v) {
+      if (!this.Fetch || !this.isLoggedIn) return;
+      var self = this;
+      var bvid = v.bvid;
+      var aid = v.aid || (bvid ? self.bv2av(bvid) : 0);
+      
+      var p = self.Fetch.fetch('https://api.bilibili.com/x/player/pagelist?bvid=' + bvid, { method: 'GET', timeout: 5 });
+      p.then(function(res) {
+        var raw = self.resText(res);
+        var cid = 0;
+        try {
+          var d = JSON.parse(raw);
+          if (d.code === 0 && d.data && d.data.length > 0) {
+            cid = d.data[0].cid;
+          }
+        } catch(e) {}
+        
+        var csrf = self.getCsrf();
+        var hbBody = 'aid=' + aid + '&bvid=' + bvid + '&cid=' + cid + '&type=3&dt=2&played_time=1&real_played_time=1&realtime=1&play_type=1&csrf=' + csrf + '&spmid=333.788.0.0';
+        self.Fetch.fetch('https://api.bilibili.com/x/click-interface/web/heartbeat', {
+          method: 'POST',
+          timeout: 5,
+          headers: self.getBiliHeaders({ 'Content-Type': 'application/x-www-form-urlencoded', 'Origin': 'https://www.bilibili.com', 'Referer': 'https://www.bilibili.com/video/' + bvid }),
+          body: hbBody
+        }).catch(function() {});
+      }).catch(function() {});
+    },
+
+    // ★ 完整B站播放流程：获取地址 → 并行拉弹幕+推荐 → 写 context → 打开播放器 → 监听回调
+    playBiliVideo: function (v) {
+      var self = this;
+      var bvid = v.bvid;
+
+      self.reportHeartbeat(v);
+
+      var body = {
+        bvid: bvid,
+        page_index: 0,
+        force_quality: 16
+      };
+
+      var p = self.Fetch.fetch(self.baseUrl + '/bili/video/url', {
+        method: 'POST',
+        timeout: 15,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+
+      p.then(function (res) {
+        if (!res.ok) { self.videoUrl = 'HTTP ' + res.status; return; }
+        var data = JSON.parse(self.resText(res));
+        if (data.code !== 1 || !data.data || !data.data.play_url) {
+          self.videoUrl = '无播放地址';
+          return;
+        }
+
+        var originalUrl = data.data.play_url;
+        var playUrl = originalUrl;
+        self.videoUrl = playUrl;
+        self.saveWatchHistory(v, playUrl);
+
+        // 后续拉弹幕、推荐等逻辑不变...
+        var danmakus = [];
+        var related = [];
+        var done = 0;
+        var total = 2;
+
+        var onAllDone = function () {
+          self.writePlayerContext(v, danmakus, related);
+          self.closeVideoModal();
+          self.openPlayerWithCallback(v, playUrl);
+        };
+
+        var checkDone = function () {
+          done++;
+          if (done >= total) onAllDone();
+        };
+
+        // 拉弹幕
+        var dp = self.Fetch.fetch(self.baseUrl + '/bili/video/danmaku/' + bvid, { method: 'GET', timeout: 8 });
+        dp.then(function (r) {
+          if (r.ok) {
+            try {
+              var dd = JSON.parse(self.resText(r));
+              if (dd.code === 1 && dd.data && Array.isArray(dd.data.danmakus)) {
+                danmakus = dd.data.danmakus;
+              }
+            } catch (e) {}
+          }
+          checkDone();
+        }).catch(function () { checkDone(); });
+
+        // 拉推荐
+        var rp = self.Fetch.fetch(self.baseUrl + '/bili/video/related/' + bvid, { method: 'GET', timeout: 8 });
+        rp.then(function (r) {
+          if (r.ok) {
+            try {
+              var rd = JSON.parse(self.resText(r));
+              if (rd.code === 1 && rd.data && Array.isArray(rd.data.videos)) {
+                related = rd.data.videos.slice(0, 12);
+              }
+            } catch (e) {}
+          }
+          checkDone();
+        }).catch(function () { checkDone(); });
+
+      }).catch(function (err) { self.videoUrl = err.message || String(err); });
+    },
+
+    // ★ 写入播放器上下文
+    writePlayerContext: function (v, danmakus, related) {
+      if (!this.Dbase) return;
+      var self = this;
+      try {
+        // 精简推荐数据，只保留播放器需要的字段
+        var relatedList = [];
+        for (var i = 0; i < related.length; i++) {
+          var r = related[i];
+          if (!r || !r.bvid) continue;
+          relatedList.push({
+            bvid: r.bvid,
+            title: r.title || '',
+            cover: self.fixCover(r.cover || ''),
+            author: r.author || '',
+            play: r.play || 0,
+            duration: r.duration || 0
+          });
+        }
+        self.Dbase.write('bili_player_context', {
+          bvid: v.bvid,
+          danmakus: danmakus,
+          related: relatedList
+        });
+      } catch (e) {}
+    },
+
+    // ★ 清空播放器上下文（非B站视频时调用）
+    clearPlayerContext: function () {
+      if (!this.Dbase) return;
+      try { this.Dbase.write('bili_player_context', null); } catch (e) {}
+    },
+
+    // ★ 打开播放器并监听推荐回调
+    openPlayerWithCallback: function (v, playUrl) {
+      var self = this;
+
+      // 清除旧的监听
+      self.removePlayerListener();
+
+      // 注册一次性监听
+      self.playerEventHandler = function (e) {
+        self.removePlayerListener();
+        var rawData = (e && e.data !== undefined) ? e.data : e;
+        if (!rawData) return;
+        // 兼容：rawData 可能是对象或 JSON 字符串
+        var evtData = rawData;
+        if (typeof rawData === 'string') {
+          try { evtData = JSON.parse(rawData); } catch (ex) { return; }
+        }
+        if (evtData && evtData.action === 'play_related' && evtData.bvid) {
+          var newVideo = {
+            bvid: evtData.bvid,
+            title: evtData.title || '',
+            author: evtData.author || '',
+            cover: evtData.cover || '',
+            play: evtData.play || 0,
+            danmaku: 0
+          };
+          self.setPendingRelated(newVideo);
+        }
+      };
+      $falcon.on('tools_video', self.playerEventHandler);
+
+      // 打开播放器
+      $falcon.navTo('tools_video', { path: playUrl, title: v.title || '' });
+    },
+
+    // ★ 移除播放器事件监听
+    removePlayerListener: function () {
+      if (this.playerEventHandler) {
+        try { $falcon.off('tools_video', this.playerEventHandler); } catch (e) {}
+        this.playerEventHandler = null;
+      }
+    },
+
+    // ===== 下载 =====
+    downloadVideo: function () {
+      var v = this.currentVideo;
+      if (!v || !v.bvid || !this.Fetch || this.dlActive) return;
+      var self = this;
+      self.videoUrl = '获取下载地址...';
+      var p = self.Fetch.fetch(self.baseUrl + '/bili/video/url/' + v.bvid, { method: 'GET', timeout: 15 });
+      p.then(function (res) {
+        if (!res.ok) { self.videoUrl = 'HTTP ' + res.status; return; }
+        var data = JSON.parse(self.resText(res));
+        if (data.code !== 1 || !data.data) { self.videoUrl = '无法获取下载地址'; return; }
+        var directUrl = self.pickDirectVideoUrl(data.data);
+        if (!directUrl) { self.videoUrl = '无法获取直链下载地址'; return; }
+        var playUrl = self.buildBiliProxyDownloadUrl(directUrl) || directUrl;
+        var name = self.safeName(v.title || v.bvid);
+        var dir = self.localBase + '/' + v.bvid;
+        var coverUrl = self.fixCover(v.cover || '');
+        if (coverUrl.indexOf('http') !== 0) coverUrl = '';
+        self.closeVideoModal();
+        self.dlActive = true; self.dlFileName = name; self.dlPercent = 0; self.dlStatusText = '准备下载...';
+        self.saveLocalMeta(v, dir, name);
+        if (!self.Fetch.downloadFile) { self.dlActive = false; self.dlStatusText = '不支持下载'; return; }
+        self.dlCoverHandle = null;
+        if (coverUrl) { self.dlCoverHandle = self.Fetch.downloadFile(coverUrl, dir + '/' + name + '.jpg', { timeout: 30 }); }
+        self.dlVideoHandle = self.Fetch.downloadFile(playUrl, dir + '/' + name + '.mp4', { timeout: 600 });
+        self.startDlPoll(name);
+      }).catch(function (err) { self.videoUrl = err.message || String(err); });
+    },
+
+    saveLocalMeta: function (v, dir, name) {
+      if (!this.Dbase) return;
+      try {
+        var key = 'bili_local_videos'; var list = this.Dbase.read(key);
+        if (!Array.isArray(list)) list = [];
+        for (var i = 0; i < list.length; i++) { if (list[i] && list[i].bvid === v.bvid) { list.splice(i, 1); break; } }
+        list.unshift({ bvid: v.bvid, title: v.title || '', author: v.author || '', author_mid: v.author_mid || v.mid || '', cover: this.fixCover(v.cover || ''), play: v.play || 0, danmaku: v.danmaku || 0, dir: dir, name: name, videoFile: dir + '/' + name + '.mp4', coverFile: dir + '/' + name + '.jpg', time: Date.now() });
+        this.Dbase.write(key, list);
+      } catch (e) {}
+    },
+
+    startDlPoll: function (name) {
+      var self = this; self.stopDlPoll();
+      self.dlPollTimer = setInterval(function () {
+        var coverDone = true, videoDone = false, videoErr = false;
+        if (self.dlCoverHandle) { var cE = self.dlCoverHandle.poll(); for (var i = 0; i < cE.length; i++) { if (cE[i].type === 'done' || cE[i].type === 'error') coverDone = true; } if (self.dlCoverHandle.isFinished()) coverDone = true; }
+        if (self.dlVideoHandle) {
+          var vE = self.dlVideoHandle.poll();
+          for (var j = 0; j < vE.length; j++) {
+            var e = vE[j];
+            if (e.type === 'progress') { if (e.total > 0) { self.dlPercent = Math.round((e.downloaded / e.total) * 100); self.dlStatusText = (e.downloaded / 1048576).toFixed(1) + 'MB / ' + (e.total / 1048576).toFixed(1) + 'MB'; } else { self.dlStatusText = (e.downloaded / 1048576).toFixed(1) + 'MB 已下载'; } }
+            else if (e.type === 'done') { videoDone = true; }
+            else if (e.type === 'error') { videoDone = true; videoErr = true; self.dlStatusText = '下载失败: ' + (e.message || ''); }
+          }
+          if (self.dlVideoHandle.isFinished()) videoDone = true;
+        } else { videoDone = true; }
+        if (coverDone && videoDone) {
+          self.stopDlPoll();
+          if (!videoErr) { self.dlPercent = 100; self.dlStatusText = '下载完成'; }
+          setTimeout(function () { self.dlActive = false; if (self.dlCoverHandle) { try { self.dlCoverHandle.destroy(); } catch (e) {} self.dlCoverHandle = null; } if (self.dlVideoHandle) { try { self.dlVideoHandle.destroy(); } catch (e) {} self.dlVideoHandle = null; } }, 2000);
+        }
+      }, 200);
+    },
+    stopDlPoll: function () { if (this.dlPollTimer) { clearInterval(this.dlPollTimer); this.dlPollTimer = null; } },
+
+    loadLocalVideos: function () {
+      if (!this.Dbase) { this.tipText = '无本地视频'; this.videos = []; return; }
+      try {
+        var list = this.Dbase.read('bili_local_videos');
+        if (!Array.isArray(list) || list.length === 0) { this.tipText = '无本地视频'; this.videos = []; return; }
+        this.videos = list.map(function (item) {
+          var netCover = item.cover || ''; if (netCover.indexOf('//') === 0) netCover = 'https:' + netCover;
+          var localCover = ''; if (item.coverFile) localCover = 'file://' + item.coverFile;
+          return { is_local: true, bvid: item.bvid, title: item.title, author: item.author, cover: netCover, localCover: localCover, localVideo: item.videoFile, play: item.play, danmaku: item.danmaku, dir: item.dir, name: item.name };
+        });
+        this.tipText = '';
+      } catch (e) { this.tipText = '读取失败'; this.videos = []; }
+    },
+    deleteLocalVideo: function () {
+      var v = this.currentVideo; if (!v || !v.bvid || !this.Dbase) return;
+      try {
+        if (this.filesBridge && this.filesBridge.fsAction && v.dir) this.filesBridge.fsAction({ cmd: 'rm', path: v.dir });
+        var key = 'bili_local_videos'; var list = this.Dbase.read(key); if (!Array.isArray(list)) list = [];
+        for (var i = 0; i < list.length; i++) { if (list[i] && list[i].bvid === v.bvid) { list.splice(i, 1); break; } }
+        this.Dbase.write(key, list);
+      } catch (e) {}
+      this.closeVideoModal(); this.loadLocalVideos();
+    }
+  },
+  beforeDestroy: function () {
+    clearDesktopActivity(this, 'apps_bilis');
+    this.stopPolling();
+    this.stopDlPoll();
+    this.removePlayerListener();
+    this.clearPendingRelatedTimer();
+    if (this.fetchUpdateToken) {
+      releaseFetchUpdater(this.fetchUpdateToken);
+      this.fetchUpdateToken = null;
     }
   }
-}
+};
 </script>
 
 <style scoped>
-.bili-app {
-  width: 966px;
-  height: 280px;
-  background-color: #000000;
+.app { width: 100%; height: 100%; background-color: #000000; flex-direction: row; padding: 0 4px 0 0; }
+.startup-cover { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: #1c1c1e; z-index: 9999; justify-content: center; align-items: center; }
+.startup-icon { width: 80px; height: 80px; transition-property: transform; transition-duration: 300ms; transition-timing-function: cubic-bezier(0.175, 0.885, 0.32, 1.275); }
+.rail { width: 56px; background-color: #1c1c1e; margin-right: 6px; padding: 20px 0; align-items: center; justify-content: center; }
+.rail-sp { flex: 1; }
+
+.nav-item { width: 56px; height: 50px; justify-content: center; align-items: center; margin-bottom: 12px; }
+.nav-icon-box { width: 34px; height: 34px; position: relative; margin-bottom: 0px; }
+.nav-icon { width: 34px; height: 34px; position: absolute; top: 0; left: 0; transition-property: opacity; transition-duration: 300ms; transition-timing-function: ease-in-out; }
+.nav-text-box { position: relative; width: 56px; height: 14px; align-items: center; justify-content: center; }
+.nav-text { font-size: 10px; font-weight: 500; color: #9FA2AA; position: absolute; top: 0; transition-property: opacity; transition-duration: 300ms; transition-timing-function: ease-in-out; }
+.nav-text-active { color: #CE4E7B; }
+
+.main { flex: 1; background-color: #000000; border-radius: 12px; padding-top: 4px; padding-bottom: 4px; }
+.scroll { flex: 1; padding: 6px; }
+.empty { justify-content: center; align-items: center; height: 240px; }
+.empty-txt { color: #636366; font-size: 14px; }
+.s-header { background-color: #1c1c1e; border-radius: 10px; padding: 12px; margin-bottom: 12px; }
+.s-input-box { background-color: #2c2c2e; height: 44px; border-radius: 8px; justify-content: center; padding-left: 14px; margin-bottom: 12px; }
+.s-input-txt { color: #8e8e93; font-size: 14px; }
+.s-types { flex-direction: row; align-items: center; }
+.s-type-btn { padding: 6px 12px; border-radius: 6px; margin-right: 6px; }
+.s-type-txt { font-size: 13px; font-weight: 500; }
+.s-go-btn { flex: 1; background-color: #0a84ff; height: 34px; border-radius: 6px; justify-content: center; align-items: center; margin-left: 8px; }
+.s-go-txt { color: #ffffff; font-size: 13px; font-weight: bold; }
+.s-history { padding: 4px; }
+.sh-head { flex-direction: row; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.sh-title { color: #ffffff; font-size: 14px; font-weight: bold; }
+.sh-clear { color: #636366; font-size: 12px; padding: 4px; }
+.sh-list { flex-direction: row; flex-wrap: wrap; }
+.sh-tag { background-color: #2c2c2e; padding: 6px 12px; border-radius: 16px; margin-right: 8px; margin-bottom: 8px; }
+.sh-tag-txt { color: #d1d1d6; font-size: 12px; }
+.sr-head { flex-direction: row; align-items: center; justify-content: space-between; background-color: #1c1c1e; padding: 10px 14px; border-radius: 10px; margin-bottom: 10px; }
+.sr-kw { color: #ffffff; font-size: 14px; font-weight: bold; }
+.up-head { flex-direction: row; align-items: center; background-color: #1c1c1e; padding: 16px; border-radius: 10px; margin-bottom: 12px; }
+.up-face { width: 60px; height: 60px; border-radius: 30px; background-color: #2c2c2e; margin-right: 14px; }
+.up-info { flex: 1; justify-content: center; }
+.up-name { color: #ffffff; font-size: 18px; font-weight: bold; margin-bottom: 4px; }
+.up-mid { color: #8e8e93; font-size: 12px; margin-bottom: 2px; }
+.up-sign { color: #636366; font-size: 11px; lines: 1; text-overflow: ellipsis; }
+.up-back { background-color: #2c2c2e; padding: 6px 14px; border-radius: 6px; }
+.up-back-txt { color: #0a84ff; font-size: 12px; }
+.dl-bar { background-color: #1c1c1e; border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
+.dl-bar-title { color: #ffffff; font-size: 12px; margin-bottom: 6px; lines: 1; text-overflow: ellipsis; }
+.dl-bar-track { height: 6px; background-color: #2c2c2e; border-radius: 3px; overflow: hidden; margin-bottom: 4px; }
+.dl-bar-fill { height: 6px; background-color: #5e5ce6; border-radius: 3px; }
+.dl-bar-pct { color: #8e8e93; font-size: 11px; }
+.vrow {
   flex-direction: row;
-  padding: 6px;
-  position: relative;
-}
-
-/* 左侧窄栏 */
-.sidebar {
-  width: 48px;
-  background-color: #121212;
-  border-radius: 8px;
-  margin-right: 6px;
-  padding: 10px 4px;
-  align-items: center;
-}
-
-.nav-btn {
-  width: 40px;
-  height: 40px;
-  border-radius: 8px;
-  justify-content: center;
-  align-items: center;
   margin-bottom: 10px;
 }
 
-.hot-btn {
-  background-color: #fb7299;
-}
-
-.search-btn {
-  background-color: #333;
-  border-width: 1px;
-  border-color: #555;
-}
-
-.nav-icon {
-  color: #fff;
-  font-size: 17px;
-  font-weight: bold;
-}
-
-.status-dot {
-  width: 12px;
-  height: 12px;
-  border-radius: 6px;
-  margin-top: 14px;
-}
-
-/* 内容区 - 无边框 */
-.content-area {
-  flex: 1;
-  background-color: #0a0a0a;
-  border-radius: 8px;
-}
-
-.scroller {
-  flex: 1;
-  padding: 8px;
-}
-
-.empty-tip {
+.loadmore-bar {
   justify-content: center;
   align-items: center;
-  height: 220px;
+  padding: 16px 0 24px 0;
 }
 
-.tip-text {
-  color: #555;
-  font-size: 16px;
-}
-
-/* 两列行容器 */
-.video-row {
-  flex-direction: row;
-  margin-bottom: 8px;
-}
-
-/* 卡片样式 - 无边框 */
-.video-card {
-  flex: 1;
-  background-color: #1a1a1a;
-  border-radius: 8px;
-  margin-right: 8px;
-  padding: 8px;
-  flex-direction: row;
-}
-
-.placeholder {
-  background-color: transparent;
-}
-
-.video-cover {
-  width: 110px;
-  height: 70px;
-  border-radius: 6px;
-  background-color: #2a2a2a;
-}
-
-.video-info {
-  flex: 1;
-  margin-left: 10px;
-  justify-content: center;
-}
-
-.video-title {
-  color: #eee;
-  font-size: 15px;
-  lines: 2;
-  text-overflow: ellipsis;
-  margin-bottom: 4px;
-}
-
-.video-author {
-  color: #fb7299;
-  font-size: 13px;
-  margin-bottom: 3px;
-}
-
-.video-meta-row {
-  flex-direction: row;
-}
-
-.video-stat {
-  color: #666;
+.loadmore-txt {
+  color: #48484a;
   font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.5px;
+}
+
+.vc {
+  background-color: #161618;
+  border-radius: 6px;
+  margin-right: 0;
+  padding: 0;
+  overflow: hidden;
+  flex-shrink: 0;
+  opacity: 1;
+  transform: translateY(0);
+  animation: fadeInUp 0.4s ease-out 1;
+}
+
+@keyframes fadeInUp {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.vc:active {
+  opacity: 0.8;
+}
+
+.vph {
+  background-color: transparent;
+  border-width: 0;
+}
+
+.vi-box {
+  width: 100%;
+  position: relative;
+  background-color: #252528;
+}
+
+.vi {
+  width: 100%;
+  height: 100%;
+  border-top-left-radius: 6px;
+  border-top-right-radius: 6px;
+}
+
+.vi-shadow {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 48px;
+  background-image: linear-gradient(to top, rgba(0,0,0,0.8), rgba(0,0,0,0));
+  z-index: 10;
+}
+
+.vi-stats {
+  position: absolute;
+  bottom: 6px;
+  left: 8px;
+  right: 8px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  z-index: 11;
+}
+
+.vi-stat-item {
+  flex-direction: row;
+  align-items: center;
   margin-right: 12px;
 }
 
-/* 弹窗 */
-.full-overlay {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 966px;
-  height: 280px;
-  background-color: rgba(0,0,0,0.95);
-  z-index: 999;
-  justify-content: center;
-  align-items: center;
+.vi-stat-icon {
+  width: 26px;
+  height: 26px;
+  margin-right: 2px;
 }
 
-.overlay-content {
-  width: 620px;
-  background-color: #1a1a1a;
+.vi-stat-txt {
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.vi-user {
+  width: 80px;
+  height: 80px;
+  border-radius: 40px;
+  background-color: #252528;
+  margin-top: 24px;
+  margin-bottom: 10px;
+  margin-left: 45px;
   border-width: 1px;
-  border-color: #333;
-  border-radius: 12px;
-  padding: 18px;
+  border-color: rgba(255, 255, 255, 0.08);
 }
 
-.overlay-title {
-  color: #fff;
-  font-size: 17px;
-  font-weight: bold;
-  margin-bottom: 14px;
+.vb {
+  flex: 1;
+  padding: 10px 10px 12px 10px;
+}
+
+.vt {
+  color: #f5f5f7;
+  font-size: 13px;
+  font-weight: 600;
   lines: 2;
   text-overflow: ellipsis;
+  margin-bottom: 6px;
+  line-height: 18px;
+  letter-spacing: 0.2px;
 }
 
-.detail-info {
-  margin-bottom: 14px;
+.va {
+  color: #8e8e93;
+  font-size: 11px;
+  font-weight: 500;
+  margin-bottom: 3px;
 }
 
-.detail-text {
-  color: #999;
-  font-size: 14px;
-  margin-bottom: 5px;
+.vs {
+  color: #6e6e73;
+  font-size: 10px;
+  font-weight: 500;
 }
 
-.btn-row {
-  flex-direction: row;
-}
+.mine-page { flex: 1; }
+.mine-container { padding: 24px; align-items: center; }
+.mine-unlogin { width: 380px; background-color: #1c1c1e; border-radius: 14px; padding: 24px; align-items: center; }
+.mine-title { color: #ffffff; font-size: 18px; font-weight: 600; margin-bottom: 20px; }
+.mine-qr-zone { justify-content: center; align-items: center; width: 180px; height: 180px; background-color: #2c2c2e; border-radius: 12px; margin-bottom: 20px; }
+.mine-qr-img { width: 160px; height: 160px; border-radius: 8px; background-color: #ffffff; margin-bottom: 10px; }
+.mine-qr-st { font-size: 13px; font-weight: 500; text-align: center; }
+.mine-btns { width: 100%; flex-direction: row; justify-content: center; }
+.mine-btn { height: 44px; justify-content: center; align-items: center; border-radius: 10px; flex: 1; }
+.mine-btn:active { opacity: 0.8; }
+.mine-btn-primary { background-color: #ffffff; }
+.mine-btn-danger { background-color: #ff453a; }
+.mine-btn-txt { color: #ffffff; font-size: 15px; font-weight: 600; }
+.mine-btn-txt-dark { color: #000000; }
 
-.btn {
-  height: 38px;
-  justify-content: center;
-  align-items: center;
-  border-radius: 6px;
-  flex: 1;
-  margin-right: 8px;
-}
+.mine-userinfo { width: 420px; align-items: center; }
+.mine-user-header { flex-direction: row; background-color: #1c1c1e; border-radius: 14px; padding: 20px; width: 100%; align-items: center; margin-bottom: 20px; }
+.mine-user-avatar { width: 80px; height: 80px; border-radius: 40px; background-color: #2c2c2e; margin-right: 16px; border-width: 2px; border-color: rgba(255,255,255,0.1); }
+.mine-user-meta { flex: 1; justify-content: center; }
+.mine-user-name { color: #ffffff; font-size: 22px; font-weight: bold; margin-bottom: 6px; }
+.mine-user-uid { color: #8e8e93; font-size: 13px; }
 
-.primary { background-color: #fb7299; }
-.cancel-btn { background-color: #333; }
+.mine-menu { width: 100%; background-color: #1c1c1e; border-radius: 14px; padding: 8px 16px; margin-bottom: 24px; }
+.mine-menu-item { flex-direction: row; justify-content: space-between; align-items: center; height: 56px; border-bottom-width: 1px; border-bottom-color: #2c2c2e; }
+.mine-menu-item:active { opacity: 0.7; }
+.mine-menu-txt { color: #ffffff; font-size: 16px; font-weight: 500; }
+.mine-menu-arrow { color: #636366; font-size: 16px; font-weight: bold; }
 
-.btn-txt {
-  color: #fff;
-  font-size: 15px;
-  font-weight: bold;
-}
+.ov { position: fixed; top: 0; left: 0; right: 0; bottom: 0; width: 100%; background-color: rgba(0, 0, 0, 0.88); z-index: 9999; justify-content: center; align-items: center; }
 
-.url-box {
-  margin-top: 12px;
-  background-color: #222;
-  padding: 10px;
-  border-radius: 6px;
-}
-
-.url-text {
-  color: #4fc3f7;
-  font-size: 12px;
-  lines: 3;
-  text-overflow: ellipsis;
-}
+.pn { width: 520px; background-color: #1c1c1e; border-radius: 14px; padding: 16px; }
+.pn-sm { width: 380px; }
+.p-title { color: #ffffff; font-size: 16px; font-weight: 600; margin-bottom: 8px; lines: 2; text-overflow: ellipsis; }
+.p-meta { color: #8e8e93; font-size: 12px; margin-bottom: 12px; }
+.p-btns { flex-direction: row; }
+.pb { height: 36px; justify-content: center; align-items: center; border-radius: 8px; flex: 1; margin-right: 6px; }
+.pb:active { opacity: 0.7; }
+.pb-w { background-color: #ffffff; }
+.pb-g { background-color: #2c2c2e; }
+.pb-b { background-color: #0a84ff; }
+.pb-r { background-color: #ff453a; }
+.pb-t { color: #ffffff; font-size: 13px; font-weight: 500; }
+.pb-dark { color: #000000; }
+.p-url { margin-top: 10px; background-color: #2c2c2e; padding: 8px; border-radius: 8px; }
+.p-url-t { color: #0a84ff; font-size: 11px; lines: 2; text-overflow: ellipsis; }
+.qr-zone { justify-content: center; align-items: center; margin-bottom: 12px; height: 110px; background-color: #2c2c2e; border-radius: 10px; }
+.qr-img { width: 90px; height: 90px; border-radius: 8px; background-color: #ffffff; margin-bottom: 6px; }
+.qr-st { font-size: 11px; text-align: center; }
+.dbg { background-color: #2c2c2e; border-radius: 8px; padding: 6px; margin-bottom: 10px; max-height: 50px; }
+.dbg-t { color: #636366; font-size: 10px; lines: 4; text-overflow: ellipsis; }
 </style>

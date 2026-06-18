@@ -1,0 +1,807 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self';">
+    <link rel="icon" type="image/png" href="/favicon.png">
+    <title>PulseBox 授权管理</title>
+    <style>
+        *{margin:0;padding:0;box-sizing:border-box}
+        :root{--primary:#6750A4;--primary-light:#E8DEF8;--surface:#FFFBFE;--surface-variant:#E7E0EC;--on-surface:#1C1B1F;--on-surface-variant:#49454F;--error:#B3261E;--success:#386A20}
+        body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;background:var(--surface);color:var(--on-surface);min-height:100vh}
+        .container{max-width:520px;margin:0 auto;padding:16px}
+        .header{text-align:center;padding:20px 0;border-bottom:1px solid var(--surface-variant);margin-bottom:20px}
+        .header h1{font-size:22px;font-weight:600;color:var(--primary)}
+        .header p{font-size:13px;color:var(--on-surface-variant);margin-top:4px}
+        .tabs{display:flex;background:var(--surface-variant);border-radius:10px;padding:3px;margin-bottom:20px}
+        .tab{flex:1;padding:10px;text-align:center;font-size:13px;font-weight:500;cursor:pointer;border-radius:8px;transition:all .2s;color:var(--on-surface-variant);user-select:none}
+        .tab.active{background:var(--primary);color:#fff}
+        .card{background:var(--surface);border:1px solid var(--surface-variant);border-radius:14px;padding:18px;margin-bottom:14px}
+        .card-title{font-size:15px;font-weight:600;margin-bottom:10px;color:var(--on-surface)}
+        .input-group{margin-bottom:14px}
+        .input-group label{display:block;font-size:12px;font-weight:500;color:var(--on-surface-variant);margin-bottom:5px}
+        .input-group input,.input-group select{width:100%;padding:10px 14px;font-size:14px;border:1px solid var(--surface-variant);border-radius:8px;outline:none;transition:border-color .2s;background:#fff}
+        .input-group input:focus,.input-group select:focus{border-color:var(--primary)}
+        .input-row{display:flex;gap:10px}
+        .input-row .input-group{flex:1}
+        .btn{width:100%;padding:12px;font-size:14px;font-weight:600;border:none;border-radius:8px;cursor:pointer;transition:all .2s}
+        .btn:disabled{background:#a0a0a0!important;cursor:not-allowed}
+        .btn-primary{background:var(--primary);color:#fff}
+        .btn-primary:hover{background:#5a3f94}
+        .btn-secondary{background:var(--surface-variant);color:var(--on-surface)}
+        .btn-danger{background:#F9DEDC;color:var(--error)}
+        .btn-sm{width:auto;padding:6px 14px;font-size:12px;display:inline-block}
+        .status-card{background:var(--primary-light);border:none}
+        .status-item{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--surface-variant)}
+        .status-item:last-child{border-bottom:none}
+        .status-label{font-size:13px;color:var(--on-surface-variant)}
+        .status-value{font-size:13px;font-weight:500;color:var(--on-surface)}
+        .badge{display:inline-block;padding:3px 10px;font-size:11px;font-weight:600;border-radius:10px}
+        .badge-active{background:#C8E6C9;color:var(--success)}
+        .badge-expired{background:#FFCDD2;color:var(--error)}
+        .badge-new{background:#E3F2FD;color:#1976D2}
+        .badge-unused{background:#FFF9C4;color:#F57F17}
+        .badge-revoked{background:#E0E0E0;color:#616161}
+        .badge-grace{background:#FFE0B2;color:#E65100}
+        .badge-banned{background:#FFCDD2;color:#B3261E}
+        .hidden{display:none}
+        .success-msg{background:#C8E6C9;color:var(--success);padding:10px;border-radius:8px;margin-bottom:12px;font-size:13px;text-align:center}
+        .error-msg{background:#FFCDD2;color:var(--error);padding:10px;border-radius:8px;margin-bottom:12px;font-size:13px;text-align:center}
+        .footer{text-align:center;padding:20px;font-size:11px;color:var(--on-surface-variant)}
+        .warn-text{font-size:11px;color:var(--on-surface-variant);margin-top:10px;text-align:center}
+        .key-table{width:100%;border-collapse:collapse;font-size:12px;margin-top:10px}
+        .key-table th{text-align:left;padding:6px 4px;color:var(--on-surface-variant);font-weight:500;border-bottom:2px solid var(--surface-variant);font-size:11px}
+        .key-table td{padding:6px 4px;border-bottom:1px solid var(--surface-variant);vertical-align:middle}
+        .key-table .key-cell{font-family:monospace;font-size:11px;word-break:break-all;max-width:200px}
+        .key-table .actions{white-space:nowrap}
+        .stats-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}
+        .stat-card{background:var(--primary-light);border-radius:10px;padding:14px;text-align:center}
+        .stat-number{font-size:24px;font-weight:700;color:var(--primary)}
+        .stat-label{font-size:11px;color:var(--on-surface-variant);margin-top:2px}
+        .copy-btn{background:none;border:1px solid var(--surface-variant);border-radius:4px;padding:2px 6px;font-size:10px;cursor:pointer;color:var(--on-surface-variant)}
+        .copy-btn:hover{border-color:var(--primary);color:var(--primary)}
+        .key-export{width:100%;min-height:80px;padding:10px;font-family:monospace;font-size:12px;border:1px solid var(--surface-variant);border-radius:8px;resize:vertical;background:#fafafa}
+        .key-highlight{font-family:monospace;font-size:13px;word-break:break-all;background:#fff;border:1px solid var(--surface-variant);border-radius:8px;padding:10px;margin:10px 0}
+        .banned-list-item{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--surface-variant);font-size:12px}
+        .banned-list-item:last-child{border-bottom:none}
+    </style>
+</head>
+<body>
+    <div id="portal-view">
+        <div class="container">
+            <div class="header">
+                <h1>PulseBox</h1>
+                <p>授权管理中心</p>
+            </div>
+            <div class="tabs" id="portal-tabs">
+                <div class="tab active" data-tab="activate">购买激活</div>
+                <div class="tab" data-tab="status">状态查询</div>
+                <div class="tab" data-tab="unbind">解绑设备</div>
+            </div>
+            <div id="tab-activate">
+                <div class="card" id="qq-bind-card" style="display:none">
+                    <div class="card-title">绑定 QQ</div>
+                    <div id="qq-bind-msg"></div>
+                    <div class="input-group"><label>设备 ID</label><input type="text" id="bind-device-id" placeholder="输入应用显示的短 ID"></div>
+                    <div class="input-row">
+                        <div class="input-group"><label>QQ 号</label><input type="text" id="bind-qq" placeholder="输入 QQ 号"></div>
+                        <div class="input-group"><label>验证码</label><input type="text" id="bind-code" placeholder="6位验证码"></div>
+                    </div>
+                    <button class="btn btn-secondary" id="btn-send-code">发送验证码</button>
+                    <button class="btn btn-primary" id="btn-bind-qq" style="margin-top:8px">确认绑定</button>
+                </div>
+                <div class="card">
+                    <div class="card-title">购买 / 续费授权</div>
+                    <div id="pay-msg"></div>
+                    <div class="input-group"><label>设备 ID</label><input type="text" id="pay-device-id" placeholder="输入应用显示的短 ID"></div>
+                    <div id="pay-device-summary" class="warn-text" style="text-align:left;margin-bottom:10px">输入设备 ID 后可先检测状态；非永久套餐续费会自动叠加到当前到期时间。</div>
+                    <button class="btn btn-secondary" id="btn-check-pay-device" style="margin-bottom:10px">检测设备状态</button>
+                    <div class="input-group"><label>套餐</label><select id="pay-plan"><option value="week">周卡 7天 — ¥2</option><option value="month" selected>月卡 30天 — ¥8</option><option value="year">年卡 365天 — ¥30</option><option value="perm">永久 — ¥50</option></select></div>
+                    <div class="input-group"><label>支付方式</label><select id="pay-type"><option value="alipay">支付宝</option><option value="wxpay">微信支付</option><option value="qqpay">QQ钱包</option></select></div>
+                    <button class="btn btn-primary" id="btn-create-pay">创建订单并支付</button>
+                    <p class="warn-text" id="qq-bind-hint" style="display:none">当前服务端要求绑定 QQ，请先在本页面完成绑定；支付成功后回应用点刷新。</p>
+                </div>
+                <div id="pay-result" class="hidden">
+                    <div class="card status-card">
+                        <div class="card-title">支付订单</div>
+                        <div class="status-item"><span class="status-label">订单号</span><span id="pay-order-id" class="status-value">-</span></div>
+                        <div class="status-item"><span class="status-label">状态</span><span id="pay-order-status" class="status-value">待支付</span></div>
+                        <div id="pay-license-wrap" class="hidden"><div class="status-label" style="margin-top:10px">授权密钥</div><div class="key-highlight" id="pay-license-key">-</div><button class="copy-btn" id="btn-copy-pay-license">复制密钥</button></div>
+                        <button class="btn btn-secondary" id="btn-query-pay" style="margin-top:10px">查询支付结果</button>
+                    </div>
+                </div>
+                <div class="card">
+                    <div class="card-title">获取设备 ID</div>
+                    <p style="font-size:13px;color:var(--on-surface-variant);line-height:1.6">打开 PulseBox 应用，进入授权管理页面，查看 6 到 7 位设备短 ID。</p>
+                </div>
+                <div class="card">
+                    <div class="card-title">已有卡密激活</div>
+                    <div id="activate-msg"></div>
+                    <div class="input-group"><label>设备 ID</label><input type="text" id="device-id" placeholder="输入应用显示的短 ID"></div>
+                    <div class="input-group"><label>卡密</label><input type="text" id="license-key" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"></div>
+                    <button class="btn btn-secondary" id="btn-redeem">使用卡密激活</button>
+                </div>
+            </div>
+            <div id="tab-status" class="hidden">
+                <div class="card">
+                    <div class="card-title">查询授权状态</div>
+                    <div class="input-group"><label>设备 ID</label><input type="text" id="status-device-id" placeholder="输入设备 ID"></div>
+                    <button class="btn btn-secondary" id="btn-status">查询</button>
+                </div>
+                <div id="status-result" class="hidden">
+                    <div class="card status-card">
+                        <div class="card-title">授权信息</div>
+                        <div class="status-item"><span class="status-label">状态</span><span id="status-badge" class="status-value"></span></div>
+                        <div class="status-item"><span class="status-label">设备 ID</span><span id="status-device" class="status-value">-</span></div>
+                        <div class="status-item"><span class="status-label">激活码</span><span id="status-license" class="status-value">-</span></div>
+                        <div class="status-item"><span class="status-label">上次激活码</span><span id="status-last-license" class="status-value">-</span></div>
+                        <div class="status-item"><span class="status-label">激活时间</span><span id="status-activated" class="status-value">-</span></div>
+                        <div class="status-item"><span class="status-label">到期时间</span><span id="status-expires" class="status-value">-</span></div>
+                        <div class="status-item"><span class="status-label">绑定QQ</span><span id="status-account" class="status-value">-</span></div>
+                        <div class="input-row" style="margin-top:10px">
+                            <button class="btn btn-secondary" id="btn-status-use-pay">用此 ID 购买/续费</button>
+                            <button class="btn btn-secondary" id="btn-status-use-unbind">用此 ID 解绑</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div id="tab-unbind" class="hidden">
+                <div class="card">
+                    <div class="card-title">解绑设备</div>
+                    <div id="unbind-user-msg"></div>
+                    <div class="input-group"><label>设备 ID</label><input type="text" id="unbind-user-device-id" placeholder="输入应用显示的短 ID"></div>
+                    <div class="input-row">
+                        <div class="input-group"><label>绑定 QQ</label><input type="text" id="unbind-user-qq" placeholder="输入已绑定 QQ"></div>
+                        <div class="input-group"><label>验证码</label><input type="text" id="unbind-user-code" placeholder="6位验证码"></div>
+                    </div>
+                    <button class="btn btn-secondary" id="btn-unbind-send-code">发送验证码</button>
+                    <button class="btn btn-danger" id="btn-user-unbind" style="margin-top:8px">确认解绑</button>
+                    <div id="unbind-license-wrap" class="hidden"><div class="status-label" style="margin-top:10px">解绑前使用的密钥</div><div class="key-highlight" id="unbind-license-key">-</div><button class="copy-btn" id="btn-copy-unbind-license">复制密钥</button></div>
+                    <p class="warn-text">解绑需要 QQ 邮箱验证码；解绑后会保留原密钥，方便下次绑定。</p>
+                </div>
+            </div>
+            <div class="footer"><p>PulseBox 2024-2025 &middot; <a href="/admin" style="color:var(--primary);text-decoration:none">管理后台</a></p></div>
+        </div>
+    </div>
+
+    <div id="admin-view" class="hidden">
+        <div class="container">
+            <div class="header"><h1>PulseBox</h1><p>管理后台</p></div>
+            <div id="admin-login">
+                <div class="card">
+                    <div class="card-title">管理员登录</div>
+                    <div id="admin-login-msg"></div>
+                    <div class="input-group"><label>管理密钥</label><input type="password" id="admin-token-input" placeholder="输入管理密钥"></div>
+                    <button class="btn btn-primary" id="btn-admin-login">登录</button>
+                    <p class="warn-text">请输入配置文件中的管理密钥登录。</p>
+                </div>
+            </div>
+            <div id="admin-dashboard" class="hidden">
+                <div class="tabs" id="admin-tabs">
+                    <div class="tab active" data-tab="admin-stats">概览</div>
+                    <div class="tab" data-tab="admin-keys">卡密管理</div>
+                    <div class="tab" data-tab="admin-gen">生成卡密</div>
+                    <div class="tab" data-tab="admin-payments">支付订单</div>
+                    <div class="tab" data-tab="admin-test-pay">测试支付</div>
+                    <div class="tab" data-tab="admin-ban">封禁管理</div>
+                </div>
+                <div id="tab-admin-stats">
+                    <div class="stats-grid" id="stats-grid"></div>
+                    <div class="card"><div class="card-title">已激活设备</div><div id="devices-list" style="font-size:12px;color:var(--on-surface-variant)">加载中...</div></div>
+                </div>
+                <div id="tab-admin-keys" class="hidden">
+                    <div class="card">
+                        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><div class="card-title" style="margin-bottom:0">卡密列表</div><button class="btn btn-secondary btn-sm" id="btn-refresh-keys">刷新</button></div>
+                        <div id="keys-table-wrap" style="font-size:12px;color:var(--on-surface-variant)">加载中...</div>
+                    </div>
+                </div>
+                <div id="tab-admin-gen" class="hidden">
+                    <div class="card">
+                        <div class="card-title">批量生成兑换码</div>
+                        <div id="gen-msg"></div>
+                        <div class="input-row">
+                            <div class="input-group">
+                                <label>套餐</label>
+                                <select id="gen-plan" style="width:100%;padding:10px 14px;font-size:14px;border:1px solid var(--surface-variant);border-radius:8px;outline:none;background:#fff">
+                                    <option value="week">周卡 7天 — ¥2</option>
+                                    <option value="month" selected>月卡 30天 — ¥8</option>
+                                    <option value="year">年卡 365天 — ¥30</option>
+                                    <option value="perm">永久 — ¥50</option>
+                                </select>
+                            </div>
+                            <div class="input-group">
+                                <label>数量</label>
+                                <input type="number" id="gen-count" value="10" min="1" max="500">
+                            </div>
+                        </div>
+                        <button class="btn btn-primary" id="btn-gen">生成</button>
+                    </div>
+                    <div id="gen-result" class="hidden">
+                        <div class="card">
+                            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><div class="card-title" style="margin-bottom:0">生成结果</div><button class="copy-btn" id="btn-copy-keys">复制全部</button></div>
+                            <textarea class="key-export" id="gen-output" readonly></textarea>
+                        </div>
+                    </div>
+                </div>
+                <div id="tab-admin-payments" class="hidden">
+                    <div class="card">
+                        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><div class="card-title" style="margin-bottom:0">支付订单</div><button class="btn btn-secondary btn-sm" id="btn-refresh-payments">刷新</button></div>
+                        <button class="btn btn-primary" id="btn-open-test-pay" style="margin-bottom:10px">创建 0.1 元测试订单</button>
+                        <div id="payments-table-wrap" style="font-size:12px;color:var(--on-surface-variant)">加载中...</div>
+                    </div>
+                </div>
+                <div id="tab-admin-test-pay" class="hidden">
+                    <div class="card">
+                        <div class="card-title">0.1 元测试支付</div>
+                        <div id="test-pay-msg"></div>
+                        <div class="input-group"><label>设备 ID</label><input type="text" id="test-pay-device-id" placeholder="输入应用显示的短 ID"></div>
+                        <div class="input-group"><label>支付方式</label><select id="test-pay-type"><option value="alipay">支付宝</option><option value="wxpay">微信支付</option><option value="qqpay">QQ钱包</option></select></div>
+                        <button class="btn btn-primary" id="btn-test-pay">创建 0.1 元测试订单</button>
+                        <p class="warn-text">该入口仅管理员登录后可用，测试订单支付成功后授权 1 天。</p>
+                    </div>
+                    <div id="test-pay-result" class="hidden">
+                        <div class="card status-card">
+                            <div class="card-title">测试订单</div>
+                            <div class="status-item"><span class="status-label">订单号</span><span id="test-pay-order-id" class="status-value">-</span></div>
+                            <div class="status-item"><span class="status-label">状态</span><span id="test-pay-order-status" class="status-value">待支付</span></div>
+                            <button class="btn btn-secondary" id="btn-query-test-pay" style="margin-top:10px">查询支付结果</button>
+                        </div>
+                    </div>
+                </div>
+                <div id="tab-admin-ban" class="hidden">
+                    <div class="card">
+                        <div class="card-title">封禁设备</div>
+                        <div id="ban-msg"></div>
+                        <div class="input-group"><label>设备 ID</label><input type="text" id="ban-device-id" placeholder="输入要封禁的设备 ID"></div>
+                        <button class="btn btn-danger" id="btn-ban-device">封禁</button>
+                    </div>
+                    <div class="card">
+                        <div class="card-title">解封设备</div>
+                        <div id="unban-msg"></div>
+                        <div class="input-group"><label>设备 ID</label><input type="text" id="unban-device-id" placeholder="输入要解封的设备 ID"></div>
+                        <button class="btn btn-secondary" id="btn-unban-device">解封</button>
+                    </div>
+                    <div class="card">
+                        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><div class="card-title" style="margin-bottom:0">已封禁设备</div><button class="btn btn-secondary btn-sm" id="btn-refresh-banned">刷新</button></div>
+                        <div id="banned-list" style="font-size:12px;color:var(--on-surface-variant)">加载中...</div>
+                    </div>
+                </div>
+                <div class="footer"><p><a href="/" style="color:var(--primary);text-decoration:none">返回用户页面</a></p></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+    (function () {
+        var API = '/api';
+        var adminToken = '';
+        var bannedSet = {};
+        var currentPayOrder = '';
+        var currentTestPayOrder = '';
+        var requireQQBinding = false;
+        var accountSessionToken = '';
+        var accountQQ = '';
+
+        function setupTabs(containerId) {
+            var container = document.getElementById(containerId);
+            if (!container) return;
+            var tabs = container.querySelectorAll('.tab');
+            for (var i = 0; i < tabs.length; i++) {
+                (function (tab) {
+                    tab.addEventListener('click', function () {
+                        var siblings = container.querySelectorAll('.tab');
+                        for (var j = 0; j < siblings.length; j++) siblings[j].classList.remove('active');
+                        tab.classList.add('active');
+                        var panels = container.parentElement.querySelectorAll('[id^="tab-"]');
+                        for (var k = 0; k < panels.length; k++) panels[k].classList.add('hidden');
+                        var target = document.getElementById('tab-' + tab.getAttribute('data-tab'));
+                        if (target) target.classList.remove('hidden');
+                        var tabName = tab.getAttribute('data-tab');
+                        if (tabName === 'admin-stats') loadStats();
+                        if (tabName === 'admin-keys') loadKeys();
+                        if (tabName === 'admin-payments') loadPayments();
+                        if (tabName === 'admin-ban') loadBannedDevices();
+                    });
+                })(tabs[i]);
+            }
+        }
+
+        function showMsg(id, msg, type) {
+            var el = document.getElementById(id);
+            if (!el) return;
+            var div = document.createElement('div');
+            div.className = type === 'success' ? 'success-msg' : 'error-msg';
+            div.textContent = String(msg || '');
+            el.replaceChildren(div);
+            setTimeout(function () { el.replaceChildren(); }, 5000);
+        }
+
+        async function post(endpoint, data, token) {
+            var headers = { 'Content-Type': 'application/json' };
+            headers['X-PB-Key'] = 'web-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+            if (token) headers['X-Admin-Token'] = token;
+            var resp = await fetch(API + endpoint, { method: 'POST', headers: headers, body: JSON.stringify(data || {}) });
+            var body;
+            try { body = await resp.json(); } catch (e) { throw new Error('HTTP ' + resp.status); }
+            if (!resp.ok) throw new Error(body.error || 'HTTP ' + resp.status);
+            return body;
+        }
+
+        function initView() {
+            var qs = new URLSearchParams(location.search || '');
+            if (location.pathname === '/admin') {
+                document.getElementById('portal-view').classList.add('hidden');
+                document.getElementById('admin-view').classList.remove('hidden');
+                setupTabs('admin-tabs');
+                restoreLastDeviceId();
+                var saved = sessionStorage.getItem('pb_admin_token');
+                if (saved) { adminToken = saved; showAdminDashboard(); }
+            } else {
+                setupTabs('portal-tabs');
+                restoreLastDeviceId();
+                loadPortalSettings();
+                var orderNo = qs.get('out_trade_no') || '';
+                if (orderNo) {
+                    currentPayOrder = orderNo;
+                    document.getElementById('pay-result').classList.remove('hidden');
+                    document.getElementById('pay-order-id').textContent = currentPayOrder;
+                    window.setTimeout(queryPayOrder, 300);
+                }
+                if (qs.get('pay') === 'success') showMsg('pay-msg', '支付成功，正在刷新订单状态', 'success');
+                if (qs.get('pay') === 'failed') showMsg('pay-msg', '支付结果验证失败，请稍后查询订单或联系管理员');
+            }
+        }
+
+        function restoreLastDeviceId() {
+            var savedId = localStorage.getItem('pb_last_device_id') || '';
+            var ids = ['pay-device-id','status-device-id','unbind-user-device-id','bind-device-id','device-id','test-pay-device-id'];
+            for (var i = 0; i < ids.length; i++) {
+                var el = document.getElementById(ids[i]);
+                if (!el) continue;
+                if (savedId && !el.value) el.value = savedId;
+                el.addEventListener('change', saveLastDeviceId);
+                el.addEventListener('blur', saveLastDeviceId);
+            }
+        }
+
+        function saveLastDeviceId(ev) {
+            var v = ev && ev.target ? ev.target.value.trim() : '';
+            if (v) localStorage.setItem('pb_last_device_id', v);
+        }
+
+        function setDeviceIdEverywhere(deviceId) {
+            if (!deviceId) return;
+            localStorage.setItem('pb_last_device_id', deviceId);
+            var ids = ['pay-device-id','status-device-id','unbind-user-device-id','bind-device-id','device-id','test-pay-device-id'];
+            for (var i = 0; i < ids.length; i++) {
+                var el = document.getElementById(ids[i]);
+                if (el) el.value = deviceId;
+            }
+        }
+
+        async function loadPortalSettings() {
+            try {
+                var r = await post('/pay/plans', {});
+                requireQQBinding = !!r.require_qq_binding;
+                document.getElementById('qq-bind-card').style.display = requireQQBinding ? '' : 'none';
+                document.getElementById('qq-bind-hint').style.display = requireQQBinding ? '' : 'none';
+            } catch (_) {}
+        }
+
+        async function sendCode() {
+            var qq = document.getElementById('bind-qq').value.trim();
+            if (!qq) { showMsg('qq-bind-msg', '请输入 QQ 号'); return; }
+            var btn = document.getElementById('btn-send-code');
+            btn.disabled = true; btn.textContent = '发送中...';
+            try {
+                var r = await post('/send-code', { qq: qq });
+                showMsg('qq-bind-msg', r.dev_code ? '验证码: ' + r.dev_code : '验证码已发送到 ' + qq + '@qq.com', 'success');
+            } catch (e) { showMsg('qq-bind-msg', e.message); }
+            finally { btn.disabled = false; btn.textContent = '发送验证码'; }
+        }
+
+        async function bindQQ() {
+            var deviceId = document.getElementById('bind-device-id').value.trim();
+            var qq = document.getElementById('bind-qq').value.trim();
+            var code = document.getElementById('bind-code').value.trim();
+            if (!deviceId || !qq || !code) { showMsg('qq-bind-msg', '请填写设备 ID、QQ 和验证码'); return; }
+            var btn = document.getElementById('btn-bind-qq');
+            btn.disabled = true; btn.textContent = '绑定中...';
+            try {
+                var ch = await post('/challenge', {});
+                var r = await post('/bind-qq', { device_id: deviceId, qq: qq, code: code, nonce: ch.nonce, ts: ch.ts, signature: ch.signature });
+                if (r.success) showMsg('qq-bind-msg', '绑定成功，可以继续购买', 'success'); else showMsg('qq-bind-msg', r.error || '绑定失败');
+            } catch (e) { showMsg('qq-bind-msg', e.message); }
+            finally { btn.disabled = false; btn.textContent = '确认绑定'; }
+        }
+
+        async function sendUnbindCode() {
+            var qq = document.getElementById('unbind-user-qq').value.trim();
+            if (!qq) { showMsg('unbind-user-msg', '请输入绑定 QQ'); return; }
+            var btn = document.getElementById('btn-unbind-send-code');
+            btn.disabled = true; btn.textContent = '发送中...';
+            try {
+                var r = await post('/send-code', { qq: qq });
+                showMsg('unbind-user-msg', r.dev_code ? '验证码: ' + r.dev_code : '验证码已发送到 ' + qq + '@qq.com', 'success');
+            } catch (e) { showMsg('unbind-user-msg', e.message); }
+            finally { btn.disabled = false; btn.textContent = '发送验证码'; }
+        }
+
+        async function unbindUserDevice() {
+            var deviceId = document.getElementById('unbind-user-device-id').value.trim();
+            var qq = document.getElementById('unbind-user-qq').value.trim();
+            var code = document.getElementById('unbind-user-code').value.trim();
+            if (!deviceId || !qq || !code) { showMsg('unbind-user-msg', '请填写设备 ID、QQ 和验证码'); return; }
+            if (!confirm('确认解绑该设备？')) return;
+            var btn = document.getElementById('btn-user-unbind');
+            btn.disabled = true; btn.textContent = '解绑中...';
+            try {
+                var r = await post('/unbind-with-qq', { device_id: deviceId, qq: qq, code: code });
+                if (r.success) {
+                    showMsg('unbind-user-msg', '解绑成功，已保留原密钥', 'success');
+                    showLicenseBlock('unbind-license-wrap', 'unbind-license-key', r.license_key || '');
+                    if (r.license_key) document.getElementById('license-key').value = r.license_key;
+                } else showMsg('unbind-user-msg', r.error || '解绑失败');
+            } catch (e) { showMsg('unbind-user-msg', e.message); }
+            finally { btn.disabled = false; btn.textContent = '确认解绑'; }
+        }
+
+        async function redeemLicense() {
+            var deviceId = document.getElementById('device-id').value.trim();
+            var licenseKey = document.getElementById('license-key').value.trim();
+            if (!deviceId || !licenseKey) { showMsg('activate-msg', '请填写设备 ID 和卡密'); return; }
+            var btn = document.getElementById('btn-redeem');
+            btn.disabled = true; btn.textContent = '激活中...';
+            try {
+                var ch = await post('/challenge', {});
+                var r = await post('/redeem', { device_id: deviceId, license_key: licenseKey, nonce: ch.nonce, ts: ch.ts, signature: ch.signature });
+                if (r.success) showMsg('activate-msg', '激活成功，请回到设备点击刷新', 'success'); else showMsg('activate-msg', r.error || '激活失败');
+            } catch (e) { showMsg('activate-msg', e.message); }
+            finally { btn.disabled = false; btn.textContent = '使用卡密激活'; }
+        }
+
+        async function checkPayDeviceStatus() {
+            var deviceId = document.getElementById('pay-device-id').value.trim();
+            if (!deviceId) { showMsg('pay-msg', '请输入设备 ID'); return null; }
+            setDeviceIdEverywhere(deviceId);
+            var btn = document.getElementById('btn-check-pay-device');
+            btn.disabled = true; btn.textContent = '检测中...';
+            try {
+                var r = await post('/status', { device_id: deviceId });
+                var summary = document.getElementById('pay-device-summary');
+                var expires = r.expires_at ? (r.expires_at === -1 ? '永久' : new Date(r.expires_at).toLocaleString()) : '-';
+                var statusText = statusTextOf(r.status);
+                if (r.expires_at === -1) {
+                    summary.textContent = '当前设备已是永久授权，无需继续购买。';
+                    document.getElementById('btn-create-pay').disabled = true;
+                } else {
+                    summary.textContent = '当前状态：' + statusText + '；到期：' + expires + '。购买周/月/年卡会自动叠加有效期。';
+                    document.getElementById('btn-create-pay').disabled = false;
+                }
+                return r;
+            } catch (e) { showMsg('pay-msg', e.message); return null; }
+            finally { btn.disabled = false; btn.textContent = '检测设备状态'; }
+        }
+
+        async function createPayOrder() {
+            var deviceId = document.getElementById('pay-device-id').value.trim();
+            var plan = document.getElementById('pay-plan').value;
+            var payType = document.getElementById('pay-type').value;
+            if (!deviceId) { showMsg('pay-msg', '请输入设备 ID'); return; }
+            setDeviceIdEverywhere(deviceId);
+            var status = await checkPayDeviceStatus();
+            if (!status || status.expires_at === -1) return;
+            var btn = document.getElementById('btn-create-pay');
+            btn.disabled = true; btn.textContent = '创建中...';
+            try {
+                var r = await post('/pay/create', { device_id: deviceId, plan: plan, pay_type: payType });
+                currentPayOrder = r.order && r.order.out_trade_no ? r.order.out_trade_no : '';
+                document.getElementById('pay-result').classList.remove('hidden');
+                document.getElementById('pay-order-id').textContent = currentPayOrder || '-';
+                document.getElementById('pay-order-status').textContent = '待支付';
+                if (r.pay_info) location.href = String(r.pay_info);
+                else showMsg('pay-msg', '订单已创建，请根据支付平台提示完成付款', 'success');
+            } catch (e) { showMsg('pay-msg', e.message); }
+            finally { btn.disabled = false; btn.textContent = '创建订单并支付'; }
+        }
+
+        async function queryPayOrder() {
+            if (!currentPayOrder) { showMsg('pay-msg', '暂无订单'); return; }
+            var btn = document.getElementById('btn-query-pay');
+            btn.disabled = true; btn.textContent = '查询中...';
+            try {
+                var r = await post('/pay/query', { out_trade_no: currentPayOrder });
+                var paid = r.order && r.order.status === 'paid';
+                document.getElementById('pay-order-status').textContent = paid ? '已支付' : '待支付';
+                showLicenseBlock('pay-license-wrap', 'pay-license-key', paid && r.order ? r.order.license_key : '');
+                if (paid && r.order && r.order.license_key) document.getElementById('license-key').value = r.order.license_key;
+                showMsg('pay-msg', paid ? '支付已完成，密钥已显示，可复制保存后回到应用刷新授权状态' : '尚未支付', paid ? 'success' : 'error');
+            } catch (e) { showMsg('pay-msg', e.message); }
+            finally { btn.disabled = false; btn.textContent = '查询支付结果'; }
+        }
+
+        async function createTestPayOrder() {
+            var deviceId = document.getElementById('test-pay-device-id').value.trim();
+            var payType = document.getElementById('test-pay-type').value;
+            if (!deviceId) { showMsg('test-pay-msg', '请输入设备 ID'); return; }
+            var btn = document.getElementById('btn-test-pay');
+            btn.disabled = true; btn.textContent = '创建中...';
+            try {
+                var r = await post('/pay/create', { device_id: deviceId, plan: 'test', pay_type: payType }, adminToken);
+                currentTestPayOrder = r.order && r.order.out_trade_no ? r.order.out_trade_no : '';
+                document.getElementById('test-pay-result').classList.remove('hidden');
+                document.getElementById('test-pay-order-id').textContent = currentTestPayOrder || '-';
+                document.getElementById('test-pay-order-status').textContent = '待支付';
+                if (r.pay_info) location.href = String(r.pay_info);
+                else showMsg('test-pay-msg', '测试订单已创建，请根据支付平台提示完成付款', 'success');
+            } catch (e) { showMsg('test-pay-msg', e.message); }
+            finally { btn.disabled = false; btn.textContent = '创建 0.1 元测试订单'; }
+        }
+
+        async function queryTestPayOrder() {
+            if (!currentTestPayOrder) { showMsg('test-pay-msg', '暂无订单'); return; }
+            var btn = document.getElementById('btn-query-test-pay');
+            btn.disabled = true; btn.textContent = '查询中...';
+            try {
+                var r = await post('/pay/query', { out_trade_no: currentTestPayOrder });
+                var paid = r.order && r.order.status === 'paid';
+                document.getElementById('test-pay-order-status').textContent = paid ? '已支付' : '待支付';
+                showMsg('test-pay-msg', paid ? '支付已完成' : '尚未支付', paid ? 'success' : 'error');
+            } catch (e) { showMsg('test-pay-msg', e.message); }
+            finally { btn.disabled = false; btn.textContent = '查询支付结果'; }
+        }
+
+        function statusTextOf(status) {
+            var map = { active: '已激活', grace: '宽限期', new: '未激活', trial: '试用中', banned: '已封禁', expired: '已过期' };
+            return map[status] || status || '未知';
+        }
+
+        async function checkStatus() {
+            var did = document.getElementById('status-device-id').value.trim();
+            if (!did) return;
+            setDeviceIdEverywhere(did);
+            var btn = document.getElementById('btn-status');
+            btn.disabled = true; btn.textContent = '查询中...';
+            try {
+                var r = await post('/status', { device_id: did });
+                document.getElementById('status-result').classList.remove('hidden');
+                var badge = document.getElementById('status-badge');
+                var map = { active: ['badge-active', '已激活'], grace: ['badge-grace', '宽限期'], new: ['badge-new', '未激活'], trial: ['badge-new', '试用中'], banned: ['badge-banned', '已封禁'] };
+                var m = map[r.status] || ['badge-expired', '已过期'];
+                badge.className = 'status-value badge ' + m[0]; badge.textContent = m[1];
+                document.getElementById('status-device').textContent = r.device_id || '-';
+                document.getElementById('status-license').textContent = r.license_key || '-';
+                document.getElementById('status-last-license').textContent = r.last_license_key || '-';
+                if (r.license_key || r.last_license_key) document.getElementById('license-key').value = r.license_key || r.last_license_key;
+                document.getElementById('status-activated').textContent = r.activated_at && r.activated_at > 0 ? new Date(r.activated_at).toLocaleString() : '-';
+                document.getElementById('status-expires').textContent = r.expires_at ? (r.expires_at === -1 ? '永久' : new Date(r.expires_at).toLocaleString()) : '-';
+                document.getElementById('status-account').textContent = r.bound_qq || '未绑定';
+            } catch (e) { alert(e.message); }
+            finally { btn.disabled = false; btn.textContent = '查询'; }
+        }
+
+        function showAdminDashboard() {
+            document.getElementById('admin-login').classList.add('hidden');
+            document.getElementById('admin-dashboard').classList.remove('hidden');
+            loadStats();
+        }
+
+        async function adminLogin() {
+            var token = document.getElementById('admin-token-input').value.trim();
+            if (!token) { showMsg('admin-login-msg', '请输入管理密钥'); return; }
+            try { await post('/admin/stats', {}, token); adminToken = token; sessionStorage.setItem('pb_admin_token', token); showAdminDashboard(); }
+            catch (e) { showMsg('admin-login-msg', e.message || '登录失败'); }
+        }
+
+        async function loadBannedSet() {
+            try { var data = await post('/admin/list-banned', {}, adminToken); bannedSet = {}; if (data.banned) for (var i = 0; i < data.banned.length; i++) bannedSet[data.banned[i].device_id] = true; }
+            catch (e) { bannedSet = {}; }
+        }
+
+        async function loadStats() {
+            document.getElementById('devices-list').textContent = '加载中...';
+            try {
+                var result = await Promise.all([post('/admin/list-banned', {}, adminToken), post('/admin/stats', {}, adminToken), post('/admin/devices', { limit: 50 }, adminToken)]);
+                bannedSet = {};
+                if (result[0].banned) for (var b = 0; b < result[0].banned.length; b++) bannedSet[result[0].banned[b].device_id] = true;
+                var stats = result[1];
+                var devs = result[2];
+                var grid = document.getElementById('stats-grid'); grid.replaceChildren();
+                var items = [[stats.total_keys,'总卡密数'],[stats.active_keys,'已激活'],[stats.unused_keys,'未使用'],[stats.revoked_keys,'已撤销'],[stats.total_devices,'激活设备数'],[stats.banned_devices,'已封禁设备'],[stats.pending_payments,'待支付订单'],[stats.paid_payments,'已支付订单'],['¥' + (stats.paid_amount || '0.00'),'实收金额']];
+                for (var i = 0; i < items.length; i++) {
+                    var card = document.createElement('div'); card.className = 'stat-card';
+                    var num = document.createElement('div'); num.className = 'stat-number'; num.textContent = String(items[i][0]);
+                    var label = document.createElement('div'); label.className = 'stat-label'; label.textContent = items[i][1];
+                    card.appendChild(num); card.appendChild(label); grid.appendChild(card);
+                }
+                var dl = document.getElementById('devices-list');
+                if (!devs.devices || devs.devices.length === 0) { dl.textContent = '暂无激活设备'; }
+                else {
+                    dl.replaceChildren();
+                    for (var j = 0; j < devs.devices.length; j++) {
+                        var d = devs.devices[j]; var devId = d.device_id || '';
+                        var short = devId.length > 16 ? devId.substring(0, 16) + '...' : devId;
+                        var isBanned = !!bannedSet[devId];
+                        var row = document.createElement('div'); row.style.cssText = 'padding:6px 0;border-bottom:1px solid var(--surface-variant);display:flex;justify-content:space-between;align-items:center';
+                        var info = document.createElement('div'); info.style.cssText = 'flex:1;min-width:0';
+                        var titleHtml = '<strong>' + short + '</strong>';
+                        if (isBanned) titleHtml += ' <span class="badge badge-banned">已封禁</span>';
+                        titleHtml += '<br><span style="color:var(--on-surface-variant)">卡密: ' + (d.license_key || '-') + ' | QQ: ' + (d.bound_qq || '未绑定') + (d.activated_at ? ' | 激活: ' + new Date(d.activated_at).toLocaleString() : '') + '</span>';
+                        info.innerHTML = titleHtml; row.appendChild(info);
+                        var banBtnWrap = document.createElement('div'); banBtnWrap.style.cssText = 'margin-left:8px;flex-shrink:0';
+                        var editBtn = document.createElement('button'); editBtn.className = 'btn btn-secondary btn-sm'; editBtn.textContent = '修改'; editBtn.setAttribute('data-device-id', devId); editBtn.setAttribute('data-qq', d.bound_qq || ''); editBtn.setAttribute('data-license', d.license_key || ''); editBtn.addEventListener('click', function () { editDeviceById(this.getAttribute('data-device-id'), this.getAttribute('data-qq'), this.getAttribute('data-license')); }); banBtnWrap.appendChild(editBtn);
+                        if (!isBanned) {
+                            var banBtn = document.createElement('button'); banBtn.className = 'btn btn-danger btn-sm'; banBtn.textContent = '封禁';
+                            banBtn.setAttribute('data-device-id', devId);
+                            banBtn.addEventListener('click', function () { banDeviceById(this.getAttribute('data-device-id')); });
+                            banBtnWrap.appendChild(banBtn);
+                        } else {
+                            var unbanBtn = document.createElement('button'); unbanBtn.className = 'btn btn-secondary btn-sm'; unbanBtn.textContent = '解封';
+                            unbanBtn.setAttribute('data-device-id', devId);
+                            unbanBtn.addEventListener('click', function () { unbanDeviceById(this.getAttribute('data-device-id')); });
+                            banBtnWrap.appendChild(unbanBtn);
+                        }
+                        row.appendChild(banBtnWrap); dl.appendChild(row);
+                    }
+                }
+            } catch (e) {
+                document.getElementById('stats-grid').innerHTML = '<p class="error-msg">' + e.message + '</p>';
+                document.getElementById('devices-list').textContent = '加载失败: ' + e.message;
+            }
+        }
+
+        async function banDeviceById(deviceId) { if (!confirm('确定封禁 ' + deviceId + '？')) return; try { await post('/admin/ban', {device_id:deviceId}, adminToken); loadStats(); } catch(e){alert(e.message);} }
+        async function unbanDeviceById(deviceId) { if (!confirm('确定解封 ' + deviceId + '？')) return; try { await post('/admin/unban', {device_id:deviceId}, adminToken); loadStats(); } catch(e){alert(e.message);} }
+        async function editDeviceById(deviceId, qq, license) { var nextQQ = prompt('绑定 QQ（留空不改）', qq || ''); if (nextQQ === null) return; var nextLicense = prompt('授权码（留空不改）', license || ''); if (nextLicense === null) return; try { await post('/admin/update-device', {device_id:deviceId, bound_qq:nextQQ, license_key:nextLicense}, adminToken); loadStats(); } catch(e){alert(e.message);} }
+
+        async function banDevice() {
+            var did = document.getElementById('ban-device-id').value.trim();
+            if (!did) { showMsg('ban-msg', '请输入设备 ID'); return; }
+            if (!confirm('确定封禁 ' + did + '？')) return;
+            var btn = document.getElementById('btn-ban-device'); btn.disabled = true; btn.textContent = '封禁中...';
+            try { var r = await post('/admin/ban', {device_id:did}, adminToken); if (r.success) { showMsg('ban-msg', r.message, 'success'); document.getElementById('ban-device-id').value = ''; loadBannedDevices(); } else showMsg('ban-msg', r.error); }
+            catch(e){showMsg('ban-msg',e.message);} finally{btn.disabled=false;btn.textContent='封禁';}
+        }
+
+        async function unbanDevice() {
+            var did = document.getElementById('unban-device-id').value.trim();
+            if (!did) { showMsg('unban-msg', '请输入设备 ID'); return; }
+            if (!confirm('确定解封 ' + did + '？')) return;
+            var btn = document.getElementById('btn-unban-device'); btn.disabled = true; btn.textContent = '解封中...';
+            try { var r = await post('/admin/unban', {device_id:did}, adminToken); if (r.success) { showMsg('unban-msg', r.message, 'success'); document.getElementById('unban-device-id').value = ''; loadBannedDevices(); } else showMsg('unban-msg', r.error); }
+            catch(e){showMsg('unban-msg',e.message);} finally{btn.disabled=false;btn.textContent='解封';}
+        }
+
+        async function loadBannedDevices() {
+            var wrap = document.getElementById('banned-list'); wrap.textContent = '加载中...';
+            try {
+                var data = await post('/admin/list-banned', {}, adminToken); bannedSet = {};
+                if (!data.banned || data.banned.length === 0) { wrap.textContent = '暂无封禁设备'; return; }
+                wrap.replaceChildren();
+                for (var i = 0; i < data.banned.length; i++) {
+                    var b = data.banned[i]; bannedSet[b.device_id] = true;
+                    var item = document.createElement('div'); item.className = 'banned-list-item';
+                    var leftDiv = document.createElement('div');
+                    var idSpan = document.createElement('span'); idSpan.innerHTML = '<strong>' + (b.short_id || b.device_id) + '</strong> <span class="badge badge-banned">已封禁</span>';
+                    var timeSpan = document.createElement('span'); timeSpan.style.color = 'var(--on-surface-variant)'; timeSpan.textContent = b.banned_at ? new Date(b.banned_at).toLocaleString() : '-';
+                    leftDiv.appendChild(idSpan); leftDiv.appendChild(document.createElement('br')); leftDiv.appendChild(timeSpan);
+                    var unbanBtnEl = document.createElement('button'); unbanBtnEl.className = 'btn btn-secondary btn-sm'; unbanBtnEl.textContent = '解封';
+                    unbanBtnEl.setAttribute('data-device-id', b.device_id);
+                    unbanBtnEl.addEventListener('click', function () { var devId = this.getAttribute('data-device-id'); if (!confirm('确定解封 '+devId+'？')) return; post('/admin/unban',{device_id:devId},adminToken).then(loadBannedDevices).catch(function(e){alert(e.message)}); });
+                    item.appendChild(leftDiv); item.appendChild(unbanBtnEl); wrap.appendChild(item);
+                }
+            } catch (e) { wrap.textContent = '加载失败: ' + e.message; }
+        }
+
+        async function loadKeys() {
+            var wrap = document.getElementById('keys-table-wrap'); wrap.textContent = '加载中...';
+            try {
+                var data = await post('/admin/list-keys', { limit: 200 }, adminToken);
+                if (!data.keys || data.keys.length === 0) { wrap.textContent = '暂无卡密，请先生成'; return; }
+                wrap.replaceChildren();
+                var table = document.createElement('table'); table.className = 'key-table';
+                var thead = document.createElement('thead'); thead.innerHTML = '<tr><th>兑换码</th><th>套餐</th><th>状态</th><th>换绑</th><th>操作</th></tr>'; table.appendChild(thead);
+                var tbody = document.createElement('tbody');
+                for (var i = 0; i < data.keys.length; i++) {
+                    var k = data.keys[i]; var tr = document.createElement('tr');
+                    var tdKey = document.createElement('td'); tdKey.className = 'key-cell'; tdKey.textContent = k.key;
+                    var tdDur = document.createElement('td'); tdDur.textContent = planMap[k.plan_name] || (k.duration_days === -1 ? '永久' : k.duration_days + '天');
+                    var tdStatus = document.createElement('td'); var badge = document.createElement('span'); badge.className = 'badge badge-' + k.status;
+                    var statusMap = { active: '已激活', unused: '未使用', expired: '已过期', grace: '宽限期', revoked: '已撤销' }; badge.textContent = statusMap[k.status] || k.status; tdStatus.appendChild(badge);
+                    var tdDevs = document.createElement('td'); tdDevs.textContent = (k.swap_count || 0) + '/' + (k.max_swaps || 3);
+                    var tdAct = document.createElement('td'); tdAct.className = 'actions';
+                    if (!k.revoked && (!k.devices || k.devices.length === 0)) { var rb = document.createElement('button'); rb.className = 'btn btn-danger btn-sm'; rb.textContent = '撤销'; rb.setAttribute('data-key', k.key); rb.addEventListener('click', function(){revokeKey(this.getAttribute('data-key'));}); tdAct.appendChild(rb); }
+                    var cb = document.createElement('button'); cb.className = 'copy-btn'; cb.style.marginLeft = '4px'; cb.textContent = '复制'; cb.setAttribute('data-key', k.key); cb.addEventListener('click', function(){copyToClipboard(this.getAttribute('data-key'));}); tdAct.appendChild(cb);
+                    tr.appendChild(tdKey); tr.appendChild(tdDur); tr.appendChild(tdStatus); tr.appendChild(tdDevs); tr.appendChild(tdAct); tbody.appendChild(tr);
+                }
+                table.appendChild(tbody); wrap.appendChild(table);
+            } catch (e) { wrap.textContent = '加载失败: ' + e.message; }
+        }
+
+        async function revokeKey(key) { if (!confirm('确定撤销 '+key+'？')) return; try { await post('/admin/revoke',{key:key},adminToken); loadKeys(); } catch(e){alert(e.message);} }
+
+        async function loadPayments() {
+            var wrap = document.getElementById('payments-table-wrap'); wrap.textContent = '加载中...';
+            try {
+                var data = await post('/admin/payments', { limit: 200 }, adminToken);
+                if (!data.payments || data.payments.length === 0) { wrap.textContent = '暂无支付订单'; return; }
+                wrap.replaceChildren();
+                var table = document.createElement('table'); table.className = 'key-table';
+                var thead = document.createElement('thead'); thead.innerHTML = '<tr><th>订单</th><th>设备</th><th>套餐</th><th>金额</th><th>状态</th><th>时间</th><th>操作</th></tr>'; table.appendChild(thead);
+                var tbody = document.createElement('tbody');
+                for (var i = 0; i < data.payments.length; i++) {
+                    var p = data.payments[i]; var tr = document.createElement('tr');
+                    var status = p.status === 'paid' ? '已支付' : '待支付';
+                    var timeText = p.created_at ? new Date(p.created_at).toLocaleString() : '-';
+                    if (p.paid_at) timeText += '<br>支付: ' + new Date(p.paid_at).toLocaleString();
+                    tr.innerHTML = '<td class="key-cell">' + p.out_trade_no + (p.license_key ? '<br>卡密: ' + p.license_key : '') + '</td><td>' + (p.short_id || '-') + '</td><td>' + (planMap[p.plan_name] || p.plan_name || '-') + '</td><td>¥' + (p.money || '-') + '</td><td><span class="badge ' + (p.status === 'paid' ? 'badge-active' : 'badge-unused') + '">' + status + '</span></td><td>' + timeText + '</td><td class="actions"></td>';
+                    var actions = tr.querySelector('.actions');
+                    var copyBtn = document.createElement('button'); copyBtn.className = 'copy-btn'; copyBtn.textContent = '复制'; copyBtn.setAttribute('data-order', p.out_trade_no); copyBtn.addEventListener('click', function(){copyToClipboard(this.getAttribute('data-order'));}); actions.appendChild(copyBtn);
+                    if (p.status !== 'paid') {
+                        var delBtn = document.createElement('button'); delBtn.className = 'btn btn-danger btn-sm'; delBtn.style.marginLeft = '4px'; delBtn.textContent = '删除'; delBtn.setAttribute('data-order', p.out_trade_no); delBtn.addEventListener('click', function(){deletePayment(this.getAttribute('data-order'));}); actions.appendChild(delBtn);
+                    }
+                    tbody.appendChild(tr);
+                }
+                table.appendChild(tbody); wrap.appendChild(table);
+            } catch (e) { wrap.textContent = '加载失败: ' + e.message; }
+        }
+
+        async function deletePayment(orderNo) {
+            if (!confirm('确定删除待支付订单 ' + orderNo + '？')) return;
+            try { await post('/admin/delete-payment', { out_trade_no: orderNo }, adminToken); loadPayments(); loadStats(); }
+            catch (e) { alert(e.message); }
+        }
+
+        var planMap = { week: '周卡 7天 ¥2', month: '月卡 30天 ¥8', year: '年卡 365天 ¥30', perm: '永久 ¥50' };
+
+        async function generateKeys() {
+            var plan = document.getElementById('gen-plan').value;
+            var count = parseInt(document.getElementById('gen-count').value) || 10;
+            var btn = document.getElementById('btn-gen'); btn.disabled = true; btn.textContent = '生成中...';
+            try {
+                var r = await post('/admin/generate', { plan: plan, count: count }, adminToken);
+                if (r.success && r.keys) {
+                    var lines = []; for (var i = 0; i < r.keys.length; i++) { var k = r.keys[i]; lines.push(k.key + '  (' + (planMap[k.plan_name] || k.plan_name) + ', 换绑' + k.max_swaps + '次)'); }
+                    document.getElementById('gen-output').value = lines.join('\n'); document.getElementById('gen-result').classList.remove('hidden'); showMsg('gen-msg', '成功生成 ' + r.keys.length + ' 个兑换码', 'success');
+                }
+            } catch (e) { showMsg('gen-msg', e.message); }
+            finally { btn.disabled = false; btn.textContent = '生成'; }
+        }
+
+        function copyToClipboard(text) { if (navigator.clipboard) { navigator.clipboard.writeText(text); } else { var ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta); } }
+        function copyAllKeys() { copyToClipboard(document.getElementById('gen-output').value); var btn = document.getElementById('btn-copy-keys'); btn.textContent = '已复制!'; setTimeout(function(){btn.textContent='复制全部';},1500); }
+        function showLicenseBlock(wrapId, keyId, key) { var wrap = document.getElementById(wrapId); var el = document.getElementById(keyId); if (!wrap || !el) return; if (key) { el.textContent = key; wrap.classList.remove('hidden'); } else { el.textContent = '-'; wrap.classList.add('hidden'); } }
+
+        document.getElementById('btn-redeem').addEventListener('click', redeemLicense);
+        document.getElementById('btn-send-code').addEventListener('click', sendCode);
+        document.getElementById('btn-bind-qq').addEventListener('click', bindQQ);
+        document.getElementById('btn-unbind-send-code').addEventListener('click', sendUnbindCode);
+        document.getElementById('btn-user-unbind').addEventListener('click', unbindUserDevice);
+        document.getElementById('btn-check-pay-device').addEventListener('click', checkPayDeviceStatus);
+        document.getElementById('btn-create-pay').addEventListener('click', createPayOrder);
+        document.getElementById('btn-query-pay').addEventListener('click', queryPayOrder);
+        document.getElementById('btn-copy-pay-license').addEventListener('click', function () { copyToClipboard(document.getElementById('pay-license-key').textContent || ''); });
+        document.getElementById('btn-copy-unbind-license').addEventListener('click', function () { copyToClipboard(document.getElementById('unbind-license-key').textContent || ''); });
+        document.getElementById('btn-test-pay').addEventListener('click', createTestPayOrder);
+        document.getElementById('btn-query-test-pay').addEventListener('click', queryTestPayOrder);
+        document.getElementById('btn-status').addEventListener('click', checkStatus);
+        document.getElementById('btn-status-use-pay').addEventListener('click', function () { var did = document.getElementById('status-device-id').value.trim(); setDeviceIdEverywhere(did); var tab = document.querySelector('#portal-tabs .tab[data-tab="activate"]'); if (tab) tab.click(); });
+        document.getElementById('btn-status-use-unbind').addEventListener('click', function () { var did = document.getElementById('status-device-id').value.trim(); setDeviceIdEverywhere(did); var tab = document.querySelector('#portal-tabs .tab[data-tab="unbind"]'); if (tab) tab.click(); });
+        document.getElementById('btn-admin-login').addEventListener('click', adminLogin);
+        document.getElementById('btn-gen').addEventListener('click', generateKeys);
+        document.getElementById('btn-copy-keys').addEventListener('click', copyAllKeys);
+        document.getElementById('btn-refresh-keys').addEventListener('click', loadKeys);
+        document.getElementById('btn-refresh-payments').addEventListener('click', loadPayments);
+        document.getElementById('btn-open-test-pay').addEventListener('click', function () {
+            var tab = document.querySelector('#admin-tabs .tab[data-tab="admin-test-pay"]');
+            if (tab) tab.click();
+        });
+        document.getElementById('btn-ban-device').addEventListener('click', banDevice);
+        document.getElementById('btn-unban-device').addEventListener('click', unbanDevice);
+        document.getElementById('btn-refresh-banned').addEventListener('click', loadBannedDevices);
+        initView();
+    })();
+    </script>
+</body>
+</html>

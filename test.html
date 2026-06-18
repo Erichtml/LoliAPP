@@ -1,1474 +1,1150 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>OneBot IM Client</title>
-<style>
-  * {
-    margin: 0;
-    padding: 0;
-    box-sizing: border-box;
-  }
-
-  :root {
-    --bg-primary: #1a1a2e;
-    --bg-secondary: #16213e;
-    --bg-tertiary: #0f3460;
-    --bg-card: #1a1a3e;
-    --accent: #e94560;
-    --accent-hover: #ff6b81;
-    --text-primary: #eee;
-    --text-secondary: #aab;
-    --text-muted: #667;
-    --border: #2a2a4a;
-    --online: #2ed573;
-    --msg-self: #0f3460;
-    --msg-other: #1a1a3e;
-    --scrollbar-bg: #1a1a2e;
-    --scrollbar-thumb: #2a2a4a;
-  }
-
-  body {
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    background: var(--bg-primary);
-    color: var(--text-primary);
-    height: 100vh;
-    overflow: hidden;
-  }
-
-  /* 滚动条 */
-  ::-webkit-scrollbar { width: 6px; }
-  ::-webkit-scrollbar-track { background: var(--scrollbar-bg); }
-  ::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: 3px; }
-  ::-webkit-scrollbar-thumb:hover { background: #3a3a5a; }
-
-  /* 布局 */
-  .app {
-    display: flex;
-    height: 100vh;
-  }
-
-  /* 侧边栏 */
-  .sidebar {
-    width: 300px;
-    min-width: 300px;
-    background: var(--bg-secondary);
-    display: flex;
-    flex-direction: column;
-    border-right: 1px solid var(--border);
-  }
-
-  .sidebar-header {
-    padding: 16px;
-    border-bottom: 1px solid var(--border);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-  }
-
-  .sidebar-header h2 {
-    font-size: 16px;
-    font-weight: 600;
-    color: var(--accent);
-  }
-
-  .status-dot {
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    background: #e74c3c;
-    display: inline-block;
-    transition: background 0.3s;
-  }
-
-  .status-dot.connected {
-    background: var(--online);
-    box-shadow: 0 0 8px var(--online);
-  }
-
-  .header-actions {
-    display: flex;
-    gap: 6px;
-  }
-
-  .icon-btn {
-    background: var(--bg-tertiary);
-    border: 1px solid var(--border);
-    color: var(--text-primary);
-    width: 34px;
-    height: 34px;
-    border-radius: 8px;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 16px;
-    transition: all 0.2s;
-  }
-
-  .icon-btn:hover {
-    background: var(--accent);
-    border-color: var(--accent);
-  }
-
-  /* 标签页 */
-  .tabs {
-    display: flex;
-    border-bottom: 1px solid var(--border);
-  }
-
-  .tab {
-    flex: 1;
-    padding: 10px;
-    text-align: center;
-    cursor: pointer;
-    font-size: 13px;
-    color: var(--text-secondary);
-    transition: all 0.2s;
-    border-bottom: 2px solid transparent;
-    user-select: none;
-  }
-
-  .tab:hover {
-    color: var(--text-primary);
-  }
-
-  .tab.active {
-    color: var(--accent);
-    border-bottom-color: var(--accent);
-  }
-
-  /* 搜索 */
-  .search-box {
-    padding: 10px 16px;
-  }
-
-  .search-box input {
-    width: 100%;
-    padding: 8px 12px;
-    background: var(--bg-primary);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    color: var(--text-primary);
-    font-size: 13px;
-    outline: none;
-    transition: border-color 0.2s;
-  }
-
-  .search-box input:focus {
-    border-color: var(--accent);
-  }
-
-  .search-box input::placeholder {
-    color: var(--text-muted);
-  }
-
-  /* 联系人列表 */
-  .contact-list {
-    flex: 1;
-    overflow-y: auto;
-    padding: 4px 8px;
-  }
-
-  .contact-item {
-    display: flex;
-    align-items: center;
-    padding: 10px 12px;
-    border-radius: 10px;
-    cursor: pointer;
-    transition: all 0.15s;
-    gap: 12px;
-    margin-bottom: 2px;
-    position: relative;
-  }
-
-  .contact-item:hover {
-    background: rgba(233, 69, 96, 0.1);
-  }
-
-  .contact-item.active {
-    background: rgba(233, 69, 96, 0.2);
-  }
-
-  .avatar {
-    width: 42px;
-    height: 42px;
-    border-radius: 50%;
-    background: var(--bg-tertiary);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 16px;
-    font-weight: 600;
-    color: var(--accent);
-    flex-shrink: 0;
-    overflow: hidden;
-  }
-
-  .avatar img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-  }
-
-  .contact-info {
-    flex: 1;
-    min-width: 0;
-  }
-
-  .contact-name {
-    font-size: 14px;
-    font-weight: 500;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .contact-preview {
-    font-size: 12px;
-    color: var(--text-muted);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    margin-top: 2px;
-  }
-
-  .contact-meta {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 4px;
-  }
-
-  .contact-time {
-    font-size: 11px;
-    color: var(--text-muted);
-  }
-
-  .unread-badge {
-    background: var(--accent);
-    color: #fff;
-    font-size: 11px;
-    min-width: 18px;
-    height: 18px;
-    border-radius: 9px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0 5px;
-    font-weight: 600;
-  }
-
-  /* 聊天区 */
-  .chat-area {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    background: var(--bg-primary);
-  }
-
-  .chat-header {
-    padding: 16px 24px;
-    border-bottom: 1px solid var(--border);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-
-  .chat-header-info h3 {
-    font-size: 16px;
-    font-weight: 600;
-  }
-
-  .chat-header-info span {
-    font-size: 12px;
-    color: var(--text-muted);
-  }
-
-  /* 空状态 */
-  .empty-state {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    color: var(--text-muted);
-    gap: 12px;
-  }
-
-  .empty-state .icon {
-    font-size: 64px;
-    opacity: 0.3;
-  }
-
-  /* 消息列表 */
-  .messages {
-    flex: 1;
-    overflow-y: auto;
-    padding: 20px 24px;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .msg-wrapper {
-    display: flex;
-    gap: 10px;
-    max-width: 70%;
-    animation: fadeIn 0.2s ease;
-  }
-
-  @keyframes fadeIn {
-    from { opacity: 0; transform: translateY(8px); }
-    to { opacity: 1; transform: translateY(0); }
-  }
-
-  .msg-wrapper.self {
-    align-self: flex-end;
-    flex-direction: row-reverse;
-  }
-
-  .msg-avatar {
-    width: 36px;
-    height: 36px;
-    border-radius: 50%;
-    flex-shrink: 0;
-    overflow: hidden;
-    background: var(--bg-tertiary);
-  }
-
-  .msg-avatar img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-  }
-
-  .msg-content {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-  }
-
-  .msg-sender {
-    font-size: 12px;
-    color: var(--accent);
-    font-weight: 500;
-  }
-
-  .self .msg-sender {
-    text-align: right;
-  }
-
-  .msg-bubble {
-    padding: 10px 14px;
-    border-radius: 14px;
-    font-size: 14px;
-    line-height: 1.5;
-    word-break: break-word;
-    position: relative;
-  }
-
-  .msg-wrapper:not(.self) .msg-bubble {
-    background: var(--msg-other);
-    border: 1px solid var(--border);
-    border-top-left-radius: 4px;
-  }
-
-  .msg-wrapper.self .msg-bubble {
-    background: var(--msg-self);
-    border: 1px solid var(--bg-tertiary);
-    border-top-right-radius: 4px;
-  }
-
-  .msg-time {
-    font-size: 11px;
-    color: var(--text-muted);
-  }
-
-  .self .msg-time {
-    text-align: right;
-  }
-
-  .msg-image {
-    max-width: 300px;
-    max-height: 300px;
-    border-radius: 8px;
-    cursor: pointer;
-  }
-
-  /* 系统消息 */
-  .system-msg {
-    text-align: center;
-    font-size: 12px;
-    color: var(--text-muted);
-    padding: 8px 0;
-  }
-
-  /* 输入区 */
-  .input-area {
-    padding: 16px 24px;
-    border-top: 1px solid var(--border);
-    display: flex;
-    gap: 10px;
-    align-items: flex-end;
-  }
-
-  .input-area textarea {
-    flex: 1;
-    padding: 10px 16px;
-    background: var(--bg-secondary);
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    color: var(--text-primary);
-    font-size: 14px;
-    font-family: inherit;
-    resize: none;
-    outline: none;
-    max-height: 120px;
-    min-height: 42px;
-    line-height: 1.4;
-    transition: border-color 0.2s;
-  }
-
-  .input-area textarea:focus {
-    border-color: var(--accent);
-  }
-
-  .input-area textarea::placeholder {
-    color: var(--text-muted);
-  }
-
-  .send-btn {
-    padding: 10px 20px;
-    background: var(--accent);
-    color: #fff;
-    border: none;
-    border-radius: 12px;
-    cursor: pointer;
-    font-size: 14px;
-    font-weight: 600;
-    transition: all 0.2s;
-    white-space: nowrap;
-  }
-
-  .send-btn:hover {
-    background: var(--accent-hover);
-    transform: translateY(-1px);
-  }
-
-  .send-btn:active {
-    transform: translateY(0);
-  }
-
-  .send-btn:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-    transform: none;
-  }
-
-  /* 设置面板 */
-  .modal-overlay {
-    position: fixed;
-    inset: 0;
-    background: rgba(0,0,0,0.6);
-    backdrop-filter: blur(4px);
-    display: none;
-    align-items: center;
-    justify-content: center;
-    z-index: 100;
-    animation: fadeIn 0.2s;
-  }
-
-  .modal-overlay.show {
-    display: flex;
-  }
-
-  .modal {
-    background: var(--bg-secondary);
-    border: 1px solid var(--border);
-    border-radius: 16px;
-    padding: 24px;
-    width: 440px;
-    max-width: 90vw;
-    max-height: 80vh;
-    overflow-y: auto;
-    box-shadow: 0 20px 60px rgba(0,0,0,0.5);
-  }
-
-  .modal h3 {
-    font-size: 18px;
-    margin-bottom: 20px;
-    color: var(--accent);
-  }
-
-  .form-group {
-    margin-bottom: 16px;
-  }
-
-  .form-group label {
-    display: block;
-    font-size: 13px;
-    color: var(--text-secondary);
-    margin-bottom: 6px;
-  }
-
-  .form-group input, .form-group select {
-    width: 100%;
-    padding: 10px 14px;
-    background: var(--bg-primary);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    color: var(--text-primary);
-    font-size: 14px;
-    outline: none;
-    transition: border-color 0.2s;
-  }
-
-  .form-group input:focus, .form-group select:focus {
-    border-color: var(--accent);
-  }
-
-  .modal-actions {
-    display: flex;
-    gap: 10px;
-    margin-top: 20px;
-  }
-
-  .btn {
-    flex: 1;
-    padding: 10px;
-    border-radius: 10px;
-    border: none;
-    cursor: pointer;
-    font-size: 14px;
-    font-weight: 500;
-    transition: all 0.2s;
-  }
-
-  .btn-primary {
-    background: var(--accent);
-    color: #fff;
-  }
-
-  .btn-primary:hover {
-    background: var(--accent-hover);
-  }
-
-  .btn-secondary {
-    background: var(--bg-tertiary);
-    color: var(--text-primary);
-    border: 1px solid var(--border);
-  }
-
-  .btn-secondary:hover {
-    background: var(--border);
-  }
-
-  .btn-danger {
-    background: #c0392b;
-    color: #fff;
-  }
-
-  .btn-danger:hover {
-    background: #e74c3c;
-  }
-
-  /* 日志面板 */
-  .log-panel {
-    position: fixed;
-    bottom: 0;
-    right: 0;
-    width: 400px;
-    height: 300px;
-    background: var(--bg-secondary);
-    border: 1px solid var(--border);
-    border-radius: 12px 0 0 0;
-    display: none;
-    flex-direction: column;
-    z-index: 50;
-  }
-
-  .log-panel.show {
-    display: flex;
-  }
-
-  .log-header {
-    padding: 10px 16px;
-    border-bottom: 1px solid var(--border);
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    font-size: 13px;
-    font-weight: 600;
-  }
-
-  .log-content {
-    flex: 1;
-    overflow-y: auto;
-    padding: 8px 12px;
-    font-family: 'Consolas', 'Monaco', monospace;
-    font-size: 12px;
-  }
-
-  .log-entry {
-    padding: 3px 0;
-    border-bottom: 1px solid rgba(255,255,255,0.03);
-    color: var(--text-muted);
-  }
-
-  .log-entry.error { color: #e74c3c; }
-  .log-entry.success { color: #2ed573; }
-  .log-entry.info { color: #3498db; }
-
-  /* 通知 */
-  .toast-container {
-    position: fixed;
-    top: 20px;
-    right: 20px;
-    z-index: 200;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .toast {
-    padding: 12px 20px;
-    background: var(--bg-secondary);
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    font-size: 13px;
-    box-shadow: 0 8px 30px rgba(0,0,0,0.4);
-    animation: slideIn 0.3s ease, fadeOut 0.3s ease 2.7s;
-    max-width: 350px;
-  }
-
-  .toast.error { border-left: 3px solid #e74c3c; }
-  .toast.success { border-left: 3px solid #2ed573; }
-  .toast.info { border-left: 3px solid #3498db; }
-
-  @keyframes slideIn {
-    from { transform: translateX(100px); opacity: 0; }
-    to { transform: translateX(0); opacity: 1; }
-  }
-
-  @keyframes fadeOut {
-    from { opacity: 1; }
-    to { opacity: 0; }
-  }
-
-  /* 消息中的图片 */
-  .msg-bubble img.chat-img {
-    max-width: 250px;
-    max-height: 250px;
-    border-radius: 8px;
-    display: block;
-    margin: 4px 0;
-  }
-
-  /* 响应式 */
-  @media (max-width: 768px) {
-    .sidebar {
-      width: 260px;
-      min-width: 260px;
-    }
-    .msg-wrapper {
-      max-width: 85%;
-    }
-  }
-</style>
-</head>
-<body>
-
-<div class="app">
-  <!-- 侧边栏 -->
-  <div class="sidebar">
-    <div class="sidebar-header">
-      <div style="display:flex;align-items:center;gap:8px;">
-        <span class="status-dot" id="statusDot"></span>
-        <h2>OneBot IM</h2>
-      </div>
-      <div class="header-actions">
-        <button class="icon-btn" onclick="refreshLists()" title="刷新列表">🔄</button>
-        <button class="icon-btn" onclick="toggleLog()" title="日志">📋</button>
-        <button class="icon-btn" onclick="showSettings()" title="设置">⚙️</button>
-      </div>
-    </div>
-
-    <div class="tabs">
-      <div class="tab active" data-tab="recent" onclick="switchTab('recent')">最近</div>
-      <div class="tab" data-tab="friends" onclick="switchTab('friends')">好友</div>
-      <div class="tab" data-tab="groups" onclick="switchTab('groups')">群聊</div>
-    </div>
-
-    <div class="search-box">
-      <input type="text" id="searchInput" placeholder="搜索联系人..." oninput="filterContacts()">
-    </div>
-
-    <div class="contact-list" id="contactList">
-      <div class="empty-state">
-        <div class="icon">💬</div>
-        <div>连接 WebSocket 开始使用</div>
-      </div>
-    </div>
-  </div>
-
-  <!-- 聊天区 -->
-  <div class="chat-area">
-    <div id="chatPlaceholder" class="empty-state">
-      <div class="icon">💬</div>
-      <div>选择一个对话开始聊天</div>
-      <div style="font-size:12px;margin-top:4px;">点击右上角 ⚙️ 配置 WebSocket 连接</div>
-    </div>
-
-    <div id="chatView" style="display:none;flex:1;flex-direction:column;">
-      <div class="chat-header">
-        <div class="chat-header-info">
-          <h3 id="chatTitle">-</h3>
-          <span id="chatSubtitle"></span>
-        </div>
-      </div>
-
-      <div class="messages" id="messageList"></div>
-
-      <div class="input-area">
-        <textarea id="msgInput" rows="1" placeholder="输入消息... (Enter 发送, Shift+Enter 换行)"
-                  oninput="autoResize(this)" onkeydown="handleKeyDown(event)"></textarea>
-        <button class="send-btn" id="sendBtn" onclick="sendMessage()" disabled>发送</button>
-      </div>
-    </div>
-  </div>
-</div>
-
-<!-- 设置弹窗 -->
-<div class="modal-overlay" id="settingsModal">
-  <div class="modal">
-    <h3>⚙️ 连接设置</h3>
-    <div class="form-group">
-      <label>WebSocket 地址</label>
-      <input type="text" id="wsUrl" placeholder="ws://127.0.0.1:6700">
-    </div>
-    <div class="form-group">
-      <label>Access Token (可选)</label>
-      <input type="text" id="wsToken" placeholder="留空则不使用鉴权">
-    </div>
-    <div class="form-group">
-      <label>机器人 QQ 号 (用于识别自己发送的消息)</label>
-      <input type="text" id="selfId" placeholder="机器人QQ号">
-    </div>
-    <div class="modal-actions">
-      <button class="btn btn-secondary" onclick="hideSettings()">取消</button>
-      <button class="btn btn-danger" onclick="disconnect()">断开</button>
-      <button class="btn btn-primary" onclick="connectWS()">连接</button>
-    </div>
-  </div>
-</div>
-
-<!-- 日志面板 -->
-<div class="log-panel" id="logPanel">
-  <div class="log-header">
-    <span>📋 通信日志</span>
-    <button class="icon-btn" onclick="toggleLog()" style="width:24px;height:24px;font-size:12px;">✕</button>
-  </div>
-  <div class="log-content" id="logContent"></div>
-</div>
-
-<!-- Toast -->
-<div class="toast-container" id="toastContainer"></div>
-
-<script>
-// ==================== 状态管理 ====================
-const state = {
-  ws: null,
-  connected: false,
-  selfId: '',
-  currentChat: null, // { type: 'friend'|'group', id: number, name: string }
-  friends: [],
-  groups: [],
-  messages: {}, // key: 'friend_123' | 'group_456' => [msgs]
-  recentChats: [], // [{ type, id, name, lastMsg, lastTime, unread }]
-  pendingCallbacks: {}, // echo => callback
-  echoCounter: 0,
-  currentTab: 'recent'
-};
-
-// ==================== 工具函数 ====================
-function log(msg, type = '') {
-  const el = document.getElementById('logContent');
-  const entry = document.createElement('div');
-  entry.className = 'log-entry ' + type;
-  const time = new Date().toLocaleTimeString();
-  entry.textContent = `[${time}] ${msg}`;
-  el.appendChild(entry);
-  el.scrollTop = el.scrollHeight;
-}
-
-function toast(msg, type = 'info') {
-  const container = document.getElementById('toastContainer');
-  const t = document.createElement('div');
-  t.className = 'toast ' + type;
-  t.textContent = msg;
-  container.appendChild(t);
-  setTimeout(() => t.remove(), 3000);
-}
-
-function formatTime(ts) {
-  if (!ts) return '';
-  const d = new Date(ts * 1000);
-  const now = new Date();
-  const hm = d.toTimeString().slice(0, 5);
-  if (d.toDateString() === now.toDateString()) return hm;
-  return `${d.getMonth() + 1}/${d.getDate()} ${hm}`;
-}
-
-function chatKey(type, id) {
-  return `${type}_${id}`;
-}
-
-function getAvatar(type, id) {
-  if (type === 'friend' || type === 'user') {
-    return `https://q1.qlogo.cn/g?b=qq&nk=${id}&s=640`;
-  }
-  return `https://p.qlogo.cn/gh/${id}/${id}/640/`;
-}
-
-function escapeHtml(text) {
-  const div = document.createElement('div');
-  div.textContent = text;
-  return div.innerHTML;
-}
-
-// ==================== WebSocket ====================
-function connectWS() {
-  const url = document.getElementById('wsUrl').value.trim();
-  const token = document.getElementById('wsToken').value.trim();
-  state.selfId = document.getElementById('selfId').value.trim();
-
-  if (!url) {
-    toast('请输入 WebSocket 地址', 'error');
-    return;
-  }
-
-  // 保存设置
-  localStorage.setItem('ob_ws_url', url);
-  localStorage.setItem('ob_ws_token', token);
-  localStorage.setItem('ob_self_id', state.selfId);
-
-  if (state.ws) {
-    state.ws.close();
-  }
-
-  let wsUrl = url;
-  if (token) {
-    wsUrl += (url.includes('?') ? '&' : '?') + `access_token=${token}`;
-  }
-
-  log(`正在连接: ${url}`, 'info');
-  toast('正在连接...', 'info');
-
-  try {
-    state.ws = new WebSocket(wsUrl);
-  } catch (e) {
-    log(`连接失败: ${e.message}`, 'error');
-    toast('连接失败: ' + e.message, 'error');
-    return;
-  }
-
-  state.ws.onopen = () => {
-    state.connected = true;
-    document.getElementById('statusDot').classList.add('connected');
-    log('WebSocket 已连接', 'success');
-    toast('连接成功！', 'success');
-    hideSettings();
-    refreshLists();
-    updateSendBtn();
-  };
-
-  state.ws.onmessage = (event) => {
-    try {
-      const data = JSON.parse(event.data);
-      handleMessage(data);
-    } catch (e) {
-      log(`消息解析失败: ${e.message}`, 'error');
-    }
-  };
-
-  state.ws.onclose = (event) => {
-    state.connected = false;
-    document.getElementById('statusDot').classList.remove('connected');
-    log(`连接已断开 (code: ${event.code})`, 'error');
-    toast('连接已断开', 'error');
-    updateSendBtn();
-  };
-
-  state.ws.onerror = (error) => {
-    log('WebSocket 错误', 'error');
-    toast('连接错误', 'error');
-  };
-}
-
-function disconnect() {
-  if (state.ws) {
-    state.ws.close();
-    state.ws = null;
-  }
-  hideSettings();
-}
-
-function sendAPI(action, params = {}) {
-  return new Promise((resolve, reject) => {
-    if (!state.ws || !state.connected) {
-      reject(new Error('未连接'));
-      return;
-    }
-    const echo = `echo_${++state.echoCounter}`;
-    const msg = { action, params, echo };
-    state.pendingCallbacks[echo] = { resolve, reject };
-    state.ws.send(JSON.stringify(msg));
-    log(`→ ${action} ${JSON.stringify(params).slice(0, 100)}`, 'info');
-
-    setTimeout(() => {
-      if (state.pendingCallbacks[echo]) {
-        delete state.pendingCallbacks[echo];
-        reject(new Error('请求超时'));
-      }
-    }, 15000);
-  });
-}
-
-// ==================== 消息处理 ====================
-function handleMessage(data) {
-  // API 响应
-  if (data.echo && state.pendingCallbacks[data.echo]) {
-    const cb = state.pendingCallbacks[data.echo];
-    delete state.pendingCallbacks[data.echo];
-    if (data.status === 'ok' || data.retcode === 0) {
-      cb.resolve(data.data);
-    } else {
-      cb.reject(new Error(data.msg || data.wording || 'API 错误'));
-    }
-    log(`← 响应 [${data.echo}] status=${data.status}`, data.status === 'ok' ? 'success' : 'error');
-    return;
-  }
-
-  // 事件
-  if (data.post_type) {
-    handleEvent(data);
-  }
-}
-
-function handleEvent(data) {
-  switch (data.post_type) {
-    case 'message':
-      handleMsgEvent(data);
-      break;
-    case 'notice':
-      log(`通知事件: ${data.notice_type}`, 'info');
-      break;
-    case 'request':
-      log(`请求事件: ${data.request_type}`, 'info');
-      break;
-    case 'meta_event':
-      if (data.meta_event_type === 'heartbeat') {
-        // 心跳
-      } else if (data.meta_event_type === 'lifecycle') {
-        log(`生命周期: ${data.sub_type}`, 'info');
-        if (data.self_id && !state.selfId) {
-          state.selfId = String(data.self_id);
-          document.getElementById('selfId').value = state.selfId;
-          localStorage.setItem('ob_self_id', state.selfId);
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Candy Chat</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.7.0/styles/github-dark.min.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.7.0/highlight.min.js"></script>
+
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #f8fafc; }
+        
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+        .markdown-body { color: #334155; line-height: 1.7; font-size: 0.95rem; }
+        .code-block-wrapper { position: relative; margin: 1em 0; }
+        .markdown-body pre { 
+            background: #1e1e1e; 
+            padding: 1em; 
+            border-radius: 0.75rem; 
+            overflow-x: auto; 
+            overflow-y: auto;
+            max-height: 80vh;
+            margin: 0; 
+            border: 1px solid #334155; 
         }
-      }
-      break;
-  }
-}
+        
+        .markdown-body pre::-webkit-scrollbar { width: 8px; height: 8px; }
+        .markdown-body pre::-webkit-scrollbar-track { background: transparent; }
+        .markdown-body pre::-webkit-scrollbar-thumb { background: #475569; border-radius: 4px; }
+        .markdown-body pre::-webkit-scrollbar-thumb:hover { background: #64748b; }
 
-function handleMsgEvent(data) {
-  const isGroup = data.message_type === 'group';
-  const type = isGroup ? 'group' : 'friend';
-  const chatId = isGroup ? data.group_id : data.user_id;
-  const key = chatKey(type, chatId);
-  const isSelf = String(data.user_id) === String(state.selfId) || String(data.self_id) === String(state.selfId) && String(data.user_id) === String(data.self_id);
+        .markdown-body code { font-family: 'Menlo', 'Monaco', monospace; font-size: 0.85em; background-color: #f1f5f9; padding: 0.2em 0.4em; border-radius: 0.25em; color: #d946ef; }
+        .markdown-body pre code { background-color: transparent; color: #e5e7eb; padding: 0; }
+        .markdown-body p { margin-bottom: 0.8em; }
+        .markdown-body ul, .markdown-body ol { padding-left: 1.5em; margin-bottom: 0.8em; }
+        .markdown-body ul { list-style-type: disc; }
+        .markdown-body strong { color: #0f172a; font-weight: 700; }
+        .markdown-body blockquote { border-left: 4px solid #3b82f6; padding-left: 1em; color: #64748b; background: #f8fafc; padding: 0.5em; border-radius: 0 0.5rem 0.5rem 0; margin: 1em 0; }
+        
+        .copy-btn {
+            position: absolute;
+            top: 0.5rem;
+            right: 0.8rem;
+            padding: 0.35rem;
+            background-color: rgba(51, 65, 85, 0.85);
+            color: #e2e8f0;
+            border-radius: 0.375rem;
+            font-size: 0.75rem;
+            cursor: pointer;
+            opacity: 0;
+            transition: opacity 0.2s, background-color 0.2s;
+            border: none;
+            z-index: 10;
+        }
+        .code-block-wrapper:hover .copy-btn { opacity: 1; }
+        .copy-btn:hover { background-color: rgba(51, 65, 85, 1); color: white; }
 
-  // 解析消息内容
-  const content = parseMessageContent(data.message);
-  const senderName = data.sender?.card || data.sender?.nickname || String(data.user_id);
+        .thinking-process {
+            font-size: 0.85rem;
+            color: #64748b;
+            background-color: #f1f5f9;
+            border-left: 3px solid #94a3b8;
+            padding: 8px 12px;
+            border-radius: 4px;
+            margin-bottom: 12px;
+            white-space: pre-wrap;
+        }
+        details > summary { cursor: pointer; user-select: none; outline: none; font-weight: 500; color: #475569; display: flex; gap: 4px; }
+        details > summary:hover { color: #1e293b; }
+        details[open] > summary { margin-bottom: 8px; }
+        
+        .msg-enter { animation: fadeIn 0.3s ease-out forwards; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
 
-  const msgObj = {
-    id: data.message_id,
-    sender_id: data.user_id,
-    sender_name: senderName,
-    content: content,
-    raw_message: data.raw_message || content.text || '',
-    time: data.time || Math.floor(Date.now() / 1000),
-    self: isSelf
-  };
+        .sidebar-transition { transition: width 0.3s cubic-bezier(0.4, 0, 0.2, 1); }
+        
+        .toggle-switch {
+            position: relative;
+            display: inline-block;
+            width: 36px;
+            height: 20px;
+        }
+        .toggle-switch input { opacity: 0; width: 0; height: 0; }
+        .toggle-slider {
+            position: absolute;
+            cursor: pointer;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background-color: #cbd5e1;
+            transition: 0.3s;
+            border-radius: 20px;
+        }
+        .toggle-slider:before {
+            position: absolute;
+            content: "";
+            height: 14px; width: 14px;
+            left: 3px; bottom: 3px;
+            background-color: white;
+            transition: 0.3s;
+            border-radius: 50%;
+        }
+        input:checked + .toggle-slider { background-color: #3b82f6; }
+        input:checked + .toggle-slider:before { transform: translateX(16px); }
 
-  // 存储消息
-  if (!state.messages[key]) state.messages[key] = [];
-  state.messages[key].push(msgObj);
+        /* 图片与文件预览样式 */
+        .preview-bar {
+            display: flex;
+            gap: 8px;
+            padding: 8px 16px 0 16px;
+            flex-wrap: wrap;
+        }
+        .image-preview-item {
+            position: relative;
+            width: 64px;
+            height: 64px;
+            border-radius: 8px;
+            overflow: hidden;
+            border: 2px solid #e2e8f0;
+            flex-shrink: 0;
+        }
+        .image-preview-item img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+        .file-preview-item {
+            position: relative;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 10px;
+            background: #f1f5f9;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            font-size: 0.8rem;
+            color: #475569;
+            height: 32px;
+        }
+        .preview-del {
+            position: absolute;
+            top: 2px;
+            right: 2px;
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background: rgba(239, 68, 68, 0.9);
+            color: white;
+            font-size: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            line-height: 1;
+            font-weight: bold;
+            z-index: 10;
+        }
+        .file-preview-item .preview-del {
+            position: relative;
+            top: 0; right: 0;
+            background: transparent;
+            color: #ef4444;
+        }
+        .preview-del:hover { background: rgba(220, 38, 38, 1); }
+        .file-preview-item .preview-del:hover { background: #fee2e2; }
 
-  // 限制消息数量
-  if (state.messages[key].length > 500) {
-    state.messages[key] = state.messages[key].slice(-300);
-  }
+        .msg-image-grid {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-top: 6px;
+        }
+        .msg-image-grid img {
+            max-width: 200px;
+            max-height: 200px;
+            border-radius: 8px;
+            object-fit: cover;
+            cursor: pointer;
+            border: 1px solid #e2e8f0;
+            transition: transform 0.2s;
+        }
+        .msg-image-grid img:hover { transform: scale(1.02); }
 
-  // 更新最近会话
-  updateRecentChat(type, chatId, isGroup ? (getGroupName(chatId)) : senderName, msgObj);
+        .drop-overlay {
+            position: absolute;
+            inset: 0;
+            background: rgba(59, 130, 246, 0.08);
+            border: 3px dashed #3b82f6;
+            border-radius: 16px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 50;
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body class="h-screen flex overflow-hidden text-slate-800">
 
-  // 当前聊天 -> 渲染
-  if (state.currentChat && state.currentChat.type === type && state.currentChat.id === chatId) {
-    appendMessage(msgObj, isGroup);
-    // 清除未读
-    const rc = state.recentChats.find(c => c.type === type && c.id === chatId);
-    if (rc) rc.unread = 0;
-  }
+    <div id="app" class="flex w-full h-full">
+        
+        <aside 
+            class="bg-gray-50 border-r border-gray-200 flex flex-col sidebar-transition relative flex-shrink-0"
+            :class="sidebarOpen ? 'w-64' : 'w-0'"
+        >
+            <div class="p-4 flex flex-col h-full overflow-hidden w-64">
+                <button 
+                    @click="createNewChat"
+                    class="flex items-center gap-2 px-4 py-3 bg-white border border-gray-200 rounded-xl shadow-sm hover:shadow-md hover:border-blue-300 transition-all text-sm font-medium text-slate-700 mb-6 flex-shrink-0"
+                >
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                    <span>新对话</span>
+                </button>
 
-  renderContactList();
-  log(`消息 [${type}:${chatId}] ${senderName}: ${msgObj.raw_message.slice(0, 50)}`, 'info');
-}
+                <div class="flex-1 overflow-y-auto space-y-1 pr-1">
+                    <div class="text-xs font-semibold text-gray-400 mb-2 px-2">历史记录</div>
+                    <div 
+                        v-for="session in sessions" 
+                        :key="session.id"
+                        @click="switchSession(session.id)"
+                        class="group flex items-center justify-between px-3 py-2.5 rounded-lg text-sm cursor-pointer transition-colors relative"
+                        :class="currentSessionId === session.id ? 'bg-blue-100 text-blue-700 font-medium' : 'text-gray-600 hover:bg-gray-100'"
+                    >
+                        <div class="truncate max-w-[140px]">{{ session.title || '新对话' }}</div>
+                        
+                        <button 
+                            @click.stop="deleteSession(session.id)"
+                            class="opacity-0 group-hover:opacity-100 p-1 hover:bg-red-100 hover:text-red-500 rounded text-gray-400 transition-all"
+                        >
+                            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </aside>
 
-function parseMessageContent(message) {
-  const result = { text: '', segments: [] };
+        <main class="flex-1 flex flex-col h-full relative bg-white"
+              @dragover.prevent="isDragging = true"
+              @dragleave.prevent="isDragging = false"
+              @drop.prevent="handleDrop"
+        >
+            <div v-if="isDragging" class="drop-overlay">
+                <div class="text-blue-500 font-semibold text-lg">松开以添加文件/图片</div>
+            </div>
 
-  if (typeof message === 'string') {
-    // CQ 码格式
-    result.text = message.replace(/\[CQ:[^\]]+\]/g, '');
-    result.segments = parseCQString(message);
-  } else if (Array.isArray(message)) {
-    // 消息段格式
-    result.segments = message;
-    result.text = message.map(seg => {
-      if (seg.type === 'text') return seg.data?.text || '';
-      if (seg.type === 'face') return '[表情]';
-      if (seg.type === 'image') return '[图片]';
-      if (seg.type === 'at') return `@${seg.data?.qq || ''}`;
-      if (seg.type === 'reply') return '[回复]';
-      if (seg.type === 'record') return '[语音]';
-      if (seg.type === 'video') return '[视频]';
-      if (seg.type === 'json') return '[JSON消息]';
-      if (seg.type === 'xml') return '[XML消息]';
-      if (seg.type === 'forward') return '[转发消息]';
-      return `[${seg.type}]`;
-    }).join('');
-  }
+            <button 
+                @click="sidebarOpen = !sidebarOpen"
+                class="absolute top-4 left-4 z-20 p-2 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition-colors"
+                title="切换侧边栏"
+            >
+                <svg v-if="sidebarOpen" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><line x1="9" y1="3" x2="9" y2="21"></line></svg>
+                <svg v-else xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><line x1="3" y1="9" x2="21" y2="9"></line></svg>
+            </button>
 
-  return result;
-}
+            <div class="flex-1 overflow-y-auto px-4 pb-4 pt-14 scroll-smooth" ref="chatContainer">
+                <div class="max-w-3xl mx-auto space-y-6 pb-32">
+                    
+                    <div v-if="currentMessages.length === 0" class="flex flex-col items-center justify-center mt-12 text-center space-y-8 w-full">
+                        <div class="space-y-3">
+                            <h1 class="text-3xl font-extrabold text-slate-900 tracking-tight">欢迎使用 Candy Chat</h1>
+                            <p class="text-slate-500">选择一个模型开始对话</p>
+                        </div>
 
-function parseCQString(str) {
-  const segments = [];
-  const regex = /\[CQ:(\w+)((?:,[^,\]]+)*)\]|([^\[]+)/g;
-  let match;
-  while ((match = regex.exec(str)) !== null) {
-    if (match[3]) {
-      segments.push({ type: 'text', data: { text: match[3] } });
-    } else {
-      const type = match[1];
-      const data = {};
-      if (match[2]) {
-        match[2].slice(1).split(',').forEach(kv => {
-          const [k, ...v] = kv.split('=');
-          data[k] = v.join('=');
-        });
-      }
-      segments.push({ type, data });
-    }
-  }
-  return segments;
-}
+                        <div class="w-full max-w-2xl space-y-8">
+                            <div v-for="(models, owner) in groupedModels" :key="owner" class="space-y-4 text-left">
+                                <div class="flex items-center gap-2 px-2">
+                                    <div class="h-4 w-1 bg-blue-500 rounded-full"></div>
+                                    <h2 class="text-xs font-bold text-slate-400 uppercase tracking-widest">{{ owner }}</h2>
+                                </div>
+                                <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                    <div v-for="model in models" 
+                                         :key="model.id"
+                                         @click="selectedModel = model.id"
+                                         class="group relative bg-white border border-slate-200 rounded-xl p-4 transition-all hover:border-blue-500 hover:shadow-sm cursor-pointer"
+                                         :class="selectedModel === model.id ? 'border-blue-500 ring-2 ring-blue-50 bg-blue-50/10' : ''"
+                                    >
+                                        <div class="flex justify-between items-center gap-4">
+                                            <div class="flex items-center gap-3 overflow-hidden">
+                                                <div class="flex-shrink-0 bg-slate-100 text-slate-500 p-1.5 rounded-lg group-hover:bg-blue-600 group-hover:text-white transition-colors"
+                                                     :class="selectedModel === model.id ? 'bg-blue-600 text-white' : ''">
+                                                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                                                    </svg>
+                                                </div>
+                                                <span class="font-semibold text-slate-800 text-sm truncate" :title="model.name">{{ model.name }}</span>
+                                            </div>
+                                            <div class="flex-shrink-0 text-right">
+                                                <span class="text-blue-600 text-xs font-bold">{{ model.price }}</span>
+                                            </div>
+                                        </div>
+                                        <div v-if="selectedModel === model.id" class="absolute -top-1.5 -right-1.5">
+                                            <div class="bg-blue-600 text-white rounded-full p-0.5 shadow-md">
+                                                <svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3" viewBox="0 0 20 20" fill="currentColor">
+                                                    <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd" />
+                                                </svg>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div class="flex flex-col items-center gap-2 pt-4">
+                            <div class="animate-bounce text-slate-400">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 13l5 5 5-5M7 6l5 5 5-5"/></svg>
+                            </div>
+                            <p class="text-sm text-slate-400">在下方输入消息开始对话</p>
+                        </div>
+                    </div>
 
-function renderMessageContent(content) {
-  if (!content.segments || content.segments.length === 0) {
-    return escapeHtml(content.text || '');
-  }
+                    <div v-for="(msg, index) in currentMessages" 
+                     :key="index" 
+                     class="msg-enter flex gap-4 group relative" 
+                     :class="msg.role === 'user' ? 'flex-row-reverse' : ''"
+                     v-memo="[msg.content, msg.reasoning, msg.isStreaming, editingIndex === index]">
+                        
+                        <div class="flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-bold shadow-sm mt-1"
+                             :class="msg.role === 'user' ? 'bg-slate-700' : 'bg-gradient-to-tr from-blue-500 to-indigo-600'">
+                            <span v-if="msg.role === 'user'">U</span>
+                            <span v-else>AI</span>
+                        </div>
 
-  return content.segments.map(seg => {
-    switch (seg.type) {
-      case 'text':
-        return escapeHtml(seg.data?.text || '');
-      case 'image':
-        const url = seg.data?.url || seg.data?.file || '';
-        return `<img class="chat-img" src="${escapeHtml(url)}" onclick="window.open('${escapeHtml(url)}')" alt="图片" loading="lazy">`;
-      case 'face':
-        return `[表情:${seg.data?.id || ''}]`;
-      case 'at':
-        const qq = seg.data?.qq;
-        return `<span style="color:var(--accent);font-weight:500;">@${qq === 'all' ? '全体成员' : qq}</span>`;
-      case 'reply':
-        return `<span style="color:var(--text-muted);font-size:12px;">[回复]</span>`;
-      case 'record':
-        return '🎵 [语音消息]';
-      case 'video':
-        return '🎬 [视频消息]';
-      default:
-        return `[${seg.type}]`;
-    }
-  }).join('');
-}
+                        <div class="max-w-[90%] relative group-hover:z-10 w-full">
+                            <div class="absolute -top-5 flex gap-1 transition-opacity duration-200 opacity-0 group-hover:opacity-100 z-20" 
+                                 :class="msg.role === 'user' ? 'right-0' : 'left-0'">
+                                <button v-if="!msg.isStreaming" @click.stop="startEdit(index)" class="text-xs text-gray-400 hover:text-blue-600 px-1">编辑</button>
+                                <button @click.stop="deleteMessage(index)" class="text-xs text-gray-400 hover:text-red-500 px-1">删除</button>
+                            </div>
+                            
+                            <div v-if="editingIndex === index" class="w-full mt-1 relative z-10">
+                                <textarea 
+                                    v-model="editingContent" 
+                                    class="w-full h-[50vh] p-3 border border-blue-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-100 bg-white shadow-sm text-sm resize-none"
+                                    @click.stop
+                                ></textarea>
+                                <div class="flex justify-end gap-2 mt-2">
+                                    <button @click.stop="cancelEdit" class="px-3 py-1.5 text-xs text-gray-500 hover:bg-gray-100 rounded-md transition cursor-pointer">取消</button>
+                                    <button @click.stop="saveEdit(index)" class="px-3 py-1.5 text-xs bg-blue-600 text-white hover:bg-blue-700 rounded-md transition shadow-sm cursor-pointer">完成</button>
+                                </div>
+                            </div>
 
-// ==================== 最近会话 ====================
-function updateRecentChat(type, id, name, msgObj) {
-  let rc = state.recentChats.find(c => c.type === type && c.id === id);
-  if (!rc) {
-    rc = { type, id, name, lastMsg: '', lastTime: 0, unread: 0 };
-    state.recentChats.push(rc);
-  }
-  rc.name = name || rc.name;
-  rc.lastMsg = msgObj.raw_message || '';
-  rc.lastTime = msgObj.time;
-  if (!(state.currentChat && state.currentChat.type === type && state.currentChat.id === id)) {
-    rc.unread = (rc.unread || 0) + 1;
-  }
-  // 排序
-  state.recentChats.sort((a, b) => b.lastTime - a.lastTime);
-}
+                            <div v-else>
+                                <div v-if="msg.role === 'user'" class="inline-block float-right">
+                                    <div class="bg-[#eff6ff] px-5 py-3 rounded-2xl rounded-tr-sm text-slate-800 whitespace-pre-wrap leading-relaxed shadow-sm">
+                                        {{ getTextFromContent(msg.content) }}
+                                    </div>
+                                    <div v-if="getImagesFromContent(msg.content).length" class="msg-image-grid mt-2 justify-end">
+                                        <img v-for="(imgUrl, imgIdx) in getImagesFromContent(msg.content)" 
+                                             :key="imgIdx" 
+                                             :src="imgUrl" 
+                                             @click="openImagePreview(imgUrl)"
+                                             loading="lazy" />
+                                    </div>
+                                </div>
+                                
+                                <div v-else class="w-full">
+                                    <details v-if="msg.reasoning" class="mb-2" :open="msg.isStreaming && !msg.content">
+                                        <summary class="text-xs text-gray-400 hover:text-blue-500 transition-colors">
+                                            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
+                                            <span v-if="msg.isStreaming && !msg.content">正在思考...</span>
+                                            <span v-else>思考过程</span>
+                                        </summary>
+                                        <div class="thinking-process leading-relaxed mt-2 text-sm" v-text="msg.reasoning"></div>
+                                    </details>
 
-function getGroupName(gid) {
-  const g = state.groups.find(x => x.group_id === gid);
-  return g?.group_name || `群${gid}`;
-}
+                                    <div v-if="msg.content" class="prose prose-slate max-w-none markdown-body bg-white px-0 py-1" 
+                                         v-html="renderMarkdown(msg.content)">
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
 
-function getFriendName(uid) {
-  const f = state.friends.find(x => x.user_id === uid);
-  return f?.nickname || f?.remark || `用户${uid}`;
-}
+            <footer class="absolute bottom-0 w-full bg-gradient-to-t from-white via-white to-transparent pt-10 pb-6 px-4 z-10" style="padding-top: 0">
+                <div class="max-w-3xl mx-auto">
+                    
+                    <div class="relative bg-white rounded-2xl shadow-[0_0_20px_rgba(0,0,0,0.08)] border border-gray-200 transition-all focus-within:border-blue-400 focus-within:ring-4 focus-within:ring-blue-50/50">
+                        
+                        <div v-if="pendingImages.length > 0 || pendingFiles.length > 0" class="preview-bar">
+                            <div v-for="(img, idx) in pendingImages" :key="'img'+idx" class="image-preview-item">
+                                <img :src="img" />
+                                <div class="preview-del" @click="removePendingImage(idx)">×</div>
+                            </div>
+                            <div v-for="(file, idx) in pendingFiles" :key="'file'+idx" class="file-preview-item">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>
+                                <span class="max-w-[120px] truncate" :title="file.name">{{ file.name }}</span>
+                                <div class="preview-del" @click="removePendingFile(idx)">×</div>
+                            </div>
+                        </div>
 
-// ==================== 获取列表 ====================
-async function refreshLists() {
-  if (!state.connected) {
-    toast('请先连接 WebSocket', 'error');
-    return;
-  }
+                        <div class="flex items-end px-4 py-3">
+                            <button 
+                                @click="triggerImageUpload"
+                                class="mb-1 mr-1 p-2 text-gray-400 hover:text-blue-500 hover:bg-blue-50 rounded-lg transition-colors flex-shrink-0"
+                                title="上传图片"
+                                :disabled="isLoading"
+                            >
+                                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
+                            </button>
+                            <input type="file" ref="imageInput" @change="handleImageSelect" accept="image/*" multiple class="hidden" />
 
-  try {
-    const [friends, groups] = await Promise.allSettled([
-      sendAPI('get_friend_list'),
-      sendAPI('get_group_list')
-    ]);
+                            <button 
+                                @click="triggerFileUpload"
+                                class="mb-1 mr-2 p-2 text-gray-400 hover:text-blue-500 hover:bg-blue-50 rounded-lg transition-colors flex-shrink-0"
+                                title="上传文本文件"
+                                :disabled="isLoading"
+                            >
+                                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path></svg>
+                            </button>
+                            <input type="file" ref="fileInput" @change="handleFileSelect" multiple class="hidden" />
 
-    if (friends.status === 'fulfilled') {
-      state.friends = friends.value || [];
-      log(`获取好友列表: ${state.friends.length} 个好友`, 'success');
-    } else {
-      log(`获取好友列表失败: ${friends.reason}`, 'error');
-    }
+                            <textarea 
+                                ref="textarea"
+                                v-model="inputMessage" 
+                                @keydown="handleKeydown"
+                                @input="autoResize"
+                                @paste="handlePaste"
+                                placeholder="输入消息... (可粘贴或拖拽文件/图片)" 
+                                rows="1"
+                                class="w-full bg-transparent border-none focus:ring-0 resize-none py-2 max-h-48 overflow-y-auto outline-none text-slate-700 placeholder-slate-400 leading-relaxed"
+                                style="min-height: 44px;"
+                                :disabled="isLoading"
+                            ></textarea>
+                            
+                            <button 
+                                @click="sendMessage" 
+                                :disabled="isLoading"
+                                class="mb-1 ml-2 p-2 rounded-xl bg-slate-900 text-white disabled:bg-gray-200 disabled:text-gray-400 disabled:cursor-not-allowed transition-all transform hover:scale-105 active:scale-95 flex-shrink-0"
+                            >
+                                <svg v-if="!isLoading" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
+                                <svg v-else class="animate-spin h-5 w-5" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                                </svg>
+                            </button>
+                        </div>
+                    </div>
 
-    if (groups.status === 'fulfilled') {
-      state.groups = groups.value || [];
-      log(`获取群列表: ${state.groups.length} 个群`, 'success');
-    } else {
-      log(`获取群列表失败: ${groups.reason}`, 'error');
-    }
+                    <div class="flex justify-between items-center mt-3 px-2">
+                        <div class="flex items-center gap-4">
+                            <div class="flex items-center gap-2">
+                                <span class="text-xs text-gray-500">模型:</span>
+                                <select v-model="selectedModel" class="bg-transparent text-xs font-medium text-slate-700 border border-gray-200 rounded-lg px-2 py-1 outline-none hover:border-blue-400 focus:border-blue-500 cursor-pointer transition-colors">
+                                    <option v-for="model in modelList" :key="model.id" :value="model.id">
+                                        {{ model.name }}
+                                    </option>
+                                </select>
+                            </div>
+                            
+                            <div class="flex items-center gap-2">
+                                <span class="text-xs text-gray-500">思考上下文:</span>
+                                <label class="toggle-switch">
+                                    <input type="checkbox" v-model="currentSession.includeReasoning" @change="saveSessionSettings">
+                                    <span class="toggle-slider"></span>
+                                </label>
+                            </div>
+                        </div>
+                        <div class="text-xs text-gray-400">Shift + Enter 换行 · 支持粘贴/拖拽文件</div>
+                    </div>
 
-    // 获取登录信息
-    try {
-      const loginInfo = await sendAPI('get_login_info');
-      if (loginInfo) {
-        state.selfId = String(loginInfo.user_id);
-        document.getElementById('selfId').value = state.selfId;
-        localStorage.setItem('ob_self_id', state.selfId);
-        log(`登录账号: ${loginInfo.nickname} (${loginInfo.user_id})`, 'success');
-      }
-    } catch (e) { /* 忽略 */ }
+                </div>
+            </footer>
 
-    renderContactList();
-    toast('列表刷新完成', 'success');
-  } catch (e) {
-    toast('刷新失败: ' + e.message, 'error');
-  }
-}
-
-// ==================== 渲染联系人 ====================
-function renderContactList() {
-  const container = document.getElementById('contactList');
-  const search = document.getElementById('searchInput').value.toLowerCase();
-  container.innerHTML = '';
-
-  let items = [];
-
-  switch (state.currentTab) {
-    case 'recent':
-      items = state.recentChats.map(rc => ({
-        type: rc.type,
-        id: rc.id,
-        name: rc.name,
-        preview: rc.lastMsg,
-        time: rc.lastTime,
-        unread: rc.unread || 0
-      }));
-      break;
-
-    case 'friends':
-      items = state.friends.map(f => ({
-        type: 'friend',
-        id: f.user_id,
-        name: f.remark || f.nickname || `${f.user_id}`,
-        preview: '',
-        time: 0,
-        unread: 0
-      }));
-      break;
-
-    case 'groups':
-      items = state.groups.map(g => ({
-        type: 'group',
-        id: g.group_id,
-        name: g.group_name || `群${g.group_id}`,
-        preview: `${g.member_count || '?'} 人`,
-        time: 0,
-        unread: 0
-      }));
-      break;
-  }
-
-  // 搜索过滤
-  if (search) {
-    items = items.filter(i =>
-      i.name.toLowerCase().includes(search) ||
-      String(i.id).includes(search)
-    );
-  }
-
-  if (items.length === 0) {
-    container.innerHTML = `
-      <div class="empty-state" style="padding:40px 0;">
-        <div style="font-size:32px;opacity:0.3;">📭</div>
-        <div style="font-size:13px;">暂无数据</div>
-      </div>`;
-    return;
-  }
-
-  items.forEach(item => {
-    const el = document.createElement('div');
-    el.className = 'contact-item';
-    if (state.currentChat && state.currentChat.type === item.type && state.currentChat.id === item.id) {
-      el.classList.add('active');
-    }
-
-    el.innerHTML = `
-      <div class="avatar">
-        <img src="${getAvatar(item.type, item.id)}" onerror="this.style.display='none';this.parentElement.textContent='${item.type === 'group' ? '群' : item.name.charAt(0)}'">
-      </div>
-      <div class="contact-info">
-        <div class="contact-name">${escapeHtml(item.name)}</div>
-        <div class="contact-preview">${escapeHtml(item.preview || (item.type === 'group' ? '群聊' : ''))}</div>
-      </div>
-      <div class="contact-meta">
-        ${item.time ? `<span class="contact-time">${formatTime(item.time)}</span>` : ''}
-        ${item.unread > 0 ? `<span class="unread-badge">${item.unread > 99 ? '99+' : item.unread}</span>` : ''}
-      </div>
-    `;
-
-    el.onclick = () => openChat(item.type, item.id, item.name);
-    container.appendChild(el);
-  });
-}
-
-function filterContacts() {
-  renderContactList();
-}
-
-// ==================== 聊天 ====================
-function openChat(type, id, name) {
-  state.currentChat = { type, id, name };
-
-  // 清除未读
-  const rc = state.recentChats.find(c => c.type === type && c.id === id);
-  if (rc) rc.unread = 0;
-
-  // 确保在最近列表中
-  if (!rc) {
-    state.recentChats.unshift({ type, id, name, lastMsg: '', lastTime: 0, unread: 0 });
-  }
-
-  // UI
-  document.getElementById('chatPlaceholder').style.display = 'none';
-  const chatView = document.getElementById('chatView');
-  chatView.style.display = 'flex';
-  document.getElementById('chatTitle').textContent = name;
-  document.getElementById('chatSubtitle').textContent =
-    type === 'group' ? `群号: ${id}` : `QQ: ${id}`;
-
-  // 渲染历史消息
-  renderMessages();
-  renderContactList();
-  updateSendBtn();
-
-  document.getElementById('msgInput').focus();
-}
-
-function renderMessages() {
-  const container = document.getElementById('messageList');
-  container.innerHTML = '';
-
-  if (!state.currentChat) return;
-
-  const key = chatKey(state.currentChat.type, state.currentChat.id);
-  const msgs = state.messages[key] || [];
-  const isGroup = state.currentChat.type === 'group';
-
-  msgs.forEach(msg => {
-    appendMessage(msg, isGroup, false);
-  });
-
-  container.scrollTop = container.scrollHeight;
-}
-
-function appendMessage(msg, isGroup, scroll = true) {
-  const container = document.getElementById('messageList');
-  const isSelf = msg.self || String(msg.sender_id) === String(state.selfId);
-
-  const wrapper = document.createElement('div');
-  wrapper.className = `msg-wrapper ${isSelf ? 'self' : ''}`;
-
-  const avatarUrl = getAvatar('user', msg.sender_id);
-  const contentHtml = renderMessageContent(msg.content);
-
-  wrapper.innerHTML = `
-    <div class="msg-avatar">
-      <img src="${avatarUrl}" onerror="this.style.display='none'">
+        </main>
     </div>
-    <div class="msg-content">
-      ${isGroup && !isSelf ? `<div class="msg-sender">${escapeHtml(msg.sender_name)}</div>` : ''}
-      <div class="msg-bubble">${contentHtml}</div>
-      <div class="msg-time">${formatTime(msg.time)}</div>
-    </div>
-  `;
 
-  container.appendChild(wrapper);
+    <script>
+        window.copyToClipboard = function(btn) {
+            const wrapper = btn.closest('.code-block-wrapper');
+            const code = wrapper.querySelector('textarea').value;
+            
+            navigator.clipboard.writeText(code).then(() => {
+                const originalHtml = btn.innerHTML;
+                btn.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+                setTimeout(() => {
+                    btn.innerHTML = originalHtml;
+                }, 2000);
+            }).catch(err => {
+                console.error('Failed to copy', err);
+            });
+        };
+    </script>
 
-  if (scroll) {
-    requestAnimationFrame(() => {
-      container.scrollTop = container.scrollHeight;
-    });
-  }
-}
+    <script>
+        const { createApp, ref, nextTick, onMounted, watch, computed } = Vue;
 
-// ==================== 发送消息 ====================
-async function sendMessage() {
-  const input = document.getElementById('msgInput');
-  const text = input.value.trim();
+        createApp({
+            setup() {
+                const sessions = ref([]);
+                const currentSessionId = ref(null);
+                const sidebarOpen = ref(true);
+                const inputMessage = ref('');
+                const isLoading = ref(false);
+                
+                const pendingImages = ref([]);   
+                const pendingFiles = ref([]); 
+                const isDragging = ref(false);   
+                const imageInput = ref(null);    
+                const fileInput = ref(null);  
+                
+                const selectedModel = ref('gemini-3.1-pro');
+                const modelList = ref([
+                    { id: 'gpt-5.4', name: 'gpt-5.4', price: '5 砂糖/次', owned_by: 'OpenAi' },
+                    { id: '[kiro]claude-4.6-opus', name: '[kiro]claude-4.6-opus', price: '10 砂糖/次', owned_by: 'Anthropic' },
+                    { id: 'qwen3.5-flash', name: 'qwen3.5-flash', price: '1 砂糖/次', owned_by: '阿里' },
+                    { id: 'deepseek-thinking', name: 'deepseek-thinking', price: '2 砂糖/次', owned_by: 'Deepseek' },
+                    { id: 'gemini-3.1-pro', name: 'gemini-3.1-pro', price: '3 砂糖/次', owned_by: 'Google' }
+                ]);
+                
+                const fetchModels = async () => {
+                    const apiKey = getCookie('auth');
+                    if (!apiKey) return;
+                    try {
+                        const response = await fetch('https://api.loliyo.cc/v1/models', {
+                            headers: { 'Authorization': `Bearer ${apiKey}` }
+                        });
+                        if (response.ok) {
+                            const data = await response.json();
+                            if (data && data.data && Array.isArray(data.data)) {
+                                modelList.value = data.data.map(m => ({ 
+                                    id: m.id, 
+                                    name: m.id,
+                                    price: m.price + ' 砂糖/次',
+                                    owned_by: m.owned_by || '其他'
+                                }));
+                                if (modelList.value.length > 0 && !modelList.value.find(m => m.id === selectedModel.value)) {
+                                    selectedModel.value = modelList.value[0].id;
+                                }
+                            }
+                        }
+                    } catch (e) { console.error('Failed to fetch models', e); }
+                };
+                
+                const chatContainer = ref(null);
+                const textarea = ref(null);
+                
+                const editingIndex = ref(-1);
+                const editingContent = ref('');
 
-  if (!text || !state.currentChat || !state.connected) return;
+                const getCookie = (name) => {
+                    const value = `; ${document.cookie}`;
+                    const parts = value.split(`; ${name}=`);
+                    if (parts.length === 2) return parts.pop().split(';').shift();
+                    return null;
+                };
 
-  const { type, id, name } = state.currentChat;
+                onMounted(() => {
+                    if (!getCookie('auth')) {
+                        window.location.href = 'https://auth.loliyc.com';
+                        return;
+                    }
+                    fetchModels();
 
-  try {
-    const params = {
-      message: text
-    };
+                    const savedSessions = localStorage.getItem('chat_sessions_v2');
+                    if (savedSessions) {
+                        try { 
+                            sessions.value = JSON.parse(savedSessions);
+                            sessions.value.forEach(s => {
+                                if (s.includeReasoning === undefined) {
+                                    s.includeReasoning = false;
+                                }
+                            });
+                        } catch(e) {}
+                    }
+                    if (sessions.value.length === 0) createNewChat();
+                    else currentSessionId.value = sessions.value[0].id;
+                
+                    try {
+                        marked.use({
+                            async: false,
+                            pedantic: false,
+                            gfm: true,
+                            breaks: true,
+                            renderer: {
+                                code(payload) {
+                                    const text = typeof payload === 'string' ? payload : (payload.text || '');
+                                    let lang = typeof payload === 'string' ? arguments[1] : (payload.lang || '');
+                                    
+                                    if (lang === 'vue') lang = 'html';
+                                    
+                                    const validLang = !!(lang && hljs.getLanguage(lang));
+                                    const highlighted = validLang ? hljs.highlight(text, { language: lang }).value : text;
+                                    
+                                    return `
+                                    <div class="code-block-wrapper group">
+                                        <button class="copy-btn" onclick="window.copyToClipboard(this)">
+                                            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                                        </button>
+                                        <textarea class="hidden">${text.replace(/</g, '<')}</textarea>
+                                        <pre><code class="hljs ${lang || ''}">${highlighted}</code></pre>
+                                    </div>`;
+                                }
+                            }
+                        });
+                    } catch (e) {
+                        console.error("Marked configuration failed", e);
+                    }
+                
+                    if(textarea.value) autoResize({ target: textarea.value });
+                    scrollToBottom();
+                });
 
-    if (type === 'group') {
-      params.group_id = id;
-      await sendAPI('send_group_msg', params);
-    } else {
-      params.user_id = id;
-      await sendAPI('send_private_msg', params);
-    }
+                let saveTimeout = null;
+                watch(sessions, (newVal) => {
+                    if (saveTimeout) clearTimeout(saveTimeout);
+                    saveTimeout = setTimeout(() => {
+                        try {
+                            localStorage.setItem('chat_sessions_v2', JSON.stringify(newVal));
+                        } catch (e) {
+                            console.error('保存历史记录失败 (可能是容量超出限制):', e);
+                        }
+                    }, 1500); 
+                }, { deep: true });
 
-    // 如果bot没有echo回消息，手动添加
-    const key = chatKey(type, id);
-    const msgs = state.messages[key] || [];
-    const hasSelfMsg = msgs.length > 0 &&
-      msgs[msgs.length - 1].self &&
-      msgs[msgs.length - 1].raw_message === text &&
-      Date.now() / 1000 - msgs[msgs.length - 1].time < 3;
+                const selectedModelName = computed(() => {
+                    return modelList.value.find(m => m.id === selectedModel.value)?.name || selectedModel.value;
+                });
 
-    if (!hasSelfMsg) {
-      const msgObj = {
-        id: Date.now(),
-        sender_id: state.selfId || 0,
-        sender_name: '我',
-        content: { text, segments: [{ type: 'text', data: { text } }] },
-        raw_message: text,
-        time: Math.floor(Date.now() / 1000),
-        self: true
-      };
+                const currentMessages = computed(() => {
+                    const session = sessions.value.find(s => s.id === currentSessionId.value);
+                    return session ? session.messages : [];
+                });
 
-      if (!state.messages[key]) state.messages[key] = [];
-      state.messages[key].push(msgObj);
+                const currentSession = computed(() => {
+                    return sessions.value.find(s => s.id === currentSessionId.value) || { includeReasoning: false };
+                });
 
-      updateRecentChat(type, id, name, msgObj);
-      // 当前聊天则直接清0
-      const rc = state.recentChats.find(c => c.type === type && c.id === id);
-      if (rc) rc.unread = 0;
+                const groupedModels = computed(() => {
+                    const groups = {};
+                    modelList.value.forEach(model => {
+                        const owner = model.owned_by || '其他';
+                        if (!groups[owner]) groups[owner] = [];
+                        groups[owner].push(model);
+                    });
+                    return groups;
+                });
 
-      if (state.currentChat && state.currentChat.type === type && state.currentChat.id === id) {
-        appendMessage(msgObj, type === 'group');
-      }
-      renderContactList();
-    }
+                const createNewChat = () => {
+                    const newId = Date.now().toString();
+                    sessions.value.unshift({
+                        id: newId,
+                        title: '新对话',
+                        messages: [],
+                        includeReasoning: false
+                    });
+                    currentSessionId.value = newId;
+                    pendingImages.value = [];
+                    pendingFiles.value = [];
+                    if (window.innerWidth < 768) sidebarOpen.value = false;
+                };
 
-    input.value = '';
-    input.style.height = 'auto';
-    log(`发送成功 [${type}:${id}]`, 'success');
-  } catch (e) {
-    toast('发送失败: ' + e.message, 'error');
-    log(`发送失败: ${e.message}`, 'error');
-  }
-}
+                const switchSession = (id) => {
+                    currentSessionId.value = id;
+                    pendingImages.value = [];
+                    pendingFiles.value = [];
+                    sidebarOpen.value = window.innerWidth >= 768;
+                    scrollToBottom();
+                };
 
-function handleKeyDown(e) {
-  if (e.key === 'Enter' && !e.shiftKey) {
-    e.preventDefault();
-    sendMessage();
-  }
-}
+                const deleteSession = (id) => {
+                    if(!confirm('确定删除此对话吗？')) return;
+                    const index = sessions.value.findIndex(s => s.id === id);
+                    if (index !== -1) {
+                        sessions.value.splice(index, 1);
+                        if (sessions.value.length === 0) createNewChat();
+                        else if (currentSessionId.value === id) currentSessionId.value = sessions.value[0].id;
+                    }
+                };
 
-function autoResize(el) {
-  el.style.height = 'auto';
-  el.style.height = Math.min(el.scrollHeight, 120) + 'px';
-}
+                const saveSessionSettings = () => {
+                    sessions.value = [...sessions.value];
+                };
 
-function updateSendBtn() {
-  const btn = document.getElementById('sendBtn');
-  btn.disabled = !state.connected || !state.currentChat;
-}
+                const scrollToBottom = () => {
+                    nextTick(() => {
+                        if (chatContainer.value) {
+                            chatContainer.value.scrollTop = chatContainer.value.scrollHeight;
+                        }
+                    });
+                };
 
-// ==================== UI ====================
-function switchTab(tab) {
-  state.currentTab = tab;
-  document.querySelectorAll('.tab').forEach(t => {
-    t.classList.toggle('active', t.dataset.tab === tab);
-  });
-  renderContactList();
-}
+                const renderMarkdown = (text) => {
+                    if (!text) return '';
+                    try {
+                        return typeof marked.parse === 'function' ? marked.parse(text) : text;
+                    } catch (e) {
+                        console.error('Marked parse error:', e);
+                        return text;
+                    }
+                };
 
-function showSettings() {
-  document.getElementById('settingsModal').classList.add('show');
-}
+                const autoResize = (e) => {
+                    const el = e.target || textarea.value;
+                    if(!el) return;
+                    el.style.height = 'auto'; 
+                    el.style.height = Math.min(el.scrollHeight, 200) + 'px';
+                };
 
-function hideSettings() {
-  document.getElementById('settingsModal').classList.remove('show');
-}
+                const handleKeydown = (e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        sendMessage();
+                    }
+                };
 
-function toggleLog() {
-  document.getElementById('logPanel').classList.toggle('show');
-}
+                const startEdit = (index) => {
+                    const msg = currentMessages.value[index];
+                    editingIndex.value = index;
+                    editingContent.value = getTextFromContent(msg.content);
+                };
 
-// 点击遮罩关闭
-document.getElementById('settingsModal').addEventListener('click', (e) => {
-  if (e.target === e.currentTarget) hideSettings();
-});
+                const cancelEdit = () => {
+                    editingIndex.value = -1;
+                    editingContent.value = '';
+                };
 
-// ==================== 初始化 ====================
-function init() {
-  // 恢复设置
-  const url = localStorage.getItem('ob_ws_url');
-  const token = localStorage.getItem('ob_ws_token');
-  const selfId = localStorage.getItem('ob_self_id');
+                const saveEdit = (index) => {
+                    if (editingContent.value.trim()) {
+                        const session = sessions.value.find(s => s.id === currentSessionId.value);
+                        if(session && session.messages[index]) {
+                            const oldContent = session.messages[index].content;
+                            if (Array.isArray(oldContent)) {
+                                const newContent = oldContent.filter(p => p.type !== 'text');
+                                newContent.unshift({ type: 'text', text: editingContent.value });
+                                session.messages[index].content = newContent;
+                            } else {
+                                session.messages[index].content = editingContent.value;
+                            }
+                        }
+                    }
+                    cancelEdit();
+                };
 
-  if (url) document.getElementById('wsUrl').value = url;
-  if (token) document.getElementById('wsToken').value = token;
-  if (selfId) document.getElementById('selfId').value = selfId;
+                const deleteMessage = (index) => {
+                    const session = sessions.value.find(s => s.id === currentSessionId.value);
+                    if(session) session.messages.splice(index, 1);
+                };
 
-  log('OneBot IM Client 已就绪', 'success');
-}
+                const fileToBase64 = (file) => {
+                    return new Promise((resolve, reject) => {
+                        if (file.size > 20 * 1024 * 1024) {
+                            reject(new Error(`图片 ${file.name} 超过 20MB 限制`));
+                            return;
+                        }
+                        const reader = new FileReader();
+                        reader.onload = () => resolve(reader.result);
+                        reader.onerror = reject;
+                        reader.readAsDataURL(file);
+                    });
+                };
 
-init();
-</script>
+                const fileToText = (file) => {
+                    return new Promise((resolve, reject) => {
+                        if (file.size > 10 * 1024 * 1024) {
+                            reject(new Error(`文件 ${file.name} 超过 10MB 限制`));
+                            return;
+                        }
+                        const reader = new FileReader();
+                        reader.onload = () => resolve(reader.result);
+                        reader.onerror = reject;
+                        reader.readAsText(file);
+                    });
+                };
 
+                const processFiles = async (files) => {
+                    for (const file of files) {
+                        if (file.type.startsWith('image/')) {
+                            try {
+                                const base64 = await fileToBase64(file);
+                                pendingImages.value.push(base64);
+                            } catch (e) {
+                                console.error('Image conversion failed:', e);
+                                alert(e.message || '图片处理失败');
+                            }
+                        } else {
+                            try {
+                                const text = await fileToText(file);
+                                pendingFiles.value.push({ name: file.name, content: text });
+                            } catch (e) {
+                                console.error('File reading failed:', e);
+                                alert(e.message || '文件读取失败');
+                            }
+                        }
+                    }
+                };
+
+                const triggerImageUpload = () => { if (imageInput.value) imageInput.value.click(); };
+                const triggerFileUpload = () => { if (fileInput.value) fileInput.value.click(); };
+
+                const handleImageSelect = (e) => {
+                    if (e.target.files?.length) processFiles(Array.from(e.target.files));
+                    e.target.value = '';
+                };
+                const handleFileSelect = (e) => {
+                    if (e.target.files?.length) processFiles(Array.from(e.target.files));
+                    e.target.value = '';
+                };
+
+                const handlePaste = (e) => {
+                    const items = e.clipboardData?.items;
+                    if (!items) return;
+                    const filesToProcess = [];
+                    for (const item of items) {
+                        if (item.kind === 'file') {
+                            const file = item.getAsFile();
+                            if (file) filesToProcess.push(file);
+                        }
+                    }
+                    if (filesToProcess.length > 0) {
+                        e.preventDefault(); 
+                        processFiles(filesToProcess);
+                    }
+                };
+
+                const handleDrop = (e) => {
+                    isDragging.value = false;
+                    const files = e.dataTransfer?.files;
+                    if (files && files.length > 0) {
+                        processFiles(Array.from(files));
+                    }
+                };
+
+                const removePendingImage = (idx) => pendingImages.value.splice(idx, 1);
+                const removePendingFile = (idx) => pendingFiles.value.splice(idx, 1);
+
+                const buildUserContent = (text, images) => {
+                    if (!images || images.length === 0) return text; 
+                    const parts = [];
+                    if (text) parts.push({ type: 'text', text: text });
+                    for (const img of images) {
+                        parts.push({ type: 'image_url', image_url: { url: img } });
+                    }
+                    return parts;
+                };
+
+                const getTextFromContent = (content) => {
+                    if (!content) return '';
+                    if (typeof content === 'string') return content;
+                    if (Array.isArray(content)) {
+                        return content.filter(p => p.type === 'text').map(p => p.text || '').join('\n');
+                    }
+                    return String(content);
+                };
+
+                const getImagesFromContent = (content) => {
+                    if (!content || typeof content === 'string') return [];
+                    if (Array.isArray(content)) {
+                        return content.filter(p => p.type === 'image_url' && p.image_url?.url).map(p => p.image_url.url);
+                    }
+                    return [];
+                };
+
+                const openImagePreview = (url) => window.open(url, '_blank');
+
+                const sendMessage = async () => {
+                    const session = sessions.value.find(s => s.id === currentSessionId.value);
+                    if (!session) return;
+
+                    let text = inputMessage.value.trim();
+                    const images = [...pendingImages.value];
+                    const files = [...pendingFiles.value];
+
+                    if (files.length > 0) {
+                        let fileContext = '';
+                        for (const file of files) {
+                            const safeContent = file.content.replace(/```/g, '\\`\\`\\`');
+                            fileContext += `# ${file.name}\n\`\`\`file\n${safeContent}\n\`\`\`\n\n`;
+                        }
+                        text = fileContext + text;
+                    }
+
+                    const isEmptyInput = !text && images.length === 0;
+
+                    if (isLoading.value) return;
+
+                    const apiKey = getCookie('auth');
+                    if (!apiKey) {
+                        alert('未检测到登录信息 (Cookie "auth" 缺失)。请先登录或手动设置 Cookie。');
+                        return;
+                    }
+
+                    if (!isEmptyInput) {
+                        const userContent = buildUserContent(text, images);
+                        session.messages.push({ role: 'user', content: userContent });
+                        inputMessage.value = '';
+                        pendingImages.value = [];
+                        pendingFiles.value = [];
+                        
+                        if (session.messages.length === 1) {
+                            // ⭐ 修复点1：原代码使用了不存在的变量 titleSource 导致直接崩溃。改为正确的 text 变量。
+                            const displayTitle = text.replace(/^#\s.*?\n```file\n[\s\S]*?```\n\n/g, '').trim() 
+                                                 || (files.length > 0 ? files[0].name : '新对话');
+                            session.title = displayTitle.slice(0, 15) + (displayTitle.length > 15 ? '...' : '');
+                        }
+                    } else {
+                        if (session.messages.length === 0) {
+                            textarea.value.focus();
+                            return;
+                        }
+                    }
+                    
+                    nextTick(() => {
+                        if(textarea.value) textarea.value.style.height = '44px';
+                        scrollToBottom();
+                    });
+
+                    const aiMsgIndex = session.messages.push({ 
+                        role: 'assistant', 
+                        content: '', 
+                        reasoning: '', 
+                        isStreaming: true 
+                    }) - 1;
+                    
+                    isLoading.value = true;
+                    scrollToBottom();
+
+                    const controller = new AbortController();
+                    const timeoutId = setTimeout(() => controller.abort(), 300000); 
+
+                    try {
+                        const apiMessages = session.messages.slice(0, -1).map(m => {
+                            const msg = { role: m.role, content: m.content };
+                            if (session.includeReasoning && m.reasoning && m.role === 'assistant') {
+                                const textContent = getTextFromContent(m.content);
+                                msg.content = `[思考过程]\n${m.reasoning}\n\n[回答]\n${textContent}`;
+                            }
+                            return msg;
+                        });
+
+                        let hasVision = false;
+                        for (const msg of apiMessages) {
+                            if (Array.isArray(msg.content)) {
+                                for (const part of msg.content) {
+                                    if (part.type === 'image_url') {
+                                        hasVision = true;
+                                        break;
+                                    }
+                                }
+                            }
+                            if (hasVision) break;
+                        }
+
+                        const requestBody = {
+                            model: selectedModel.value,
+                            messages: apiMessages,
+                            stream: true,
+                            temperature: 0.7
+                        };
+
+                        if (hasVision) requestBody.max_tokens = 4096;
+
+                        const response = await fetch('https://api.loliyo.cc/v1/chat/completions', {
+                            method: 'POST',
+                            signal: controller.signal,
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Authorization': `Bearer ${apiKey}`
+                            },
+                            body: JSON.stringify(requestBody)
+                        });
+                        clearTimeout(timeoutId);
+
+                        if (!response.ok) {
+                            const errText = await response.text();
+                            let isPaymentError = false;
+                            try {
+                                const errJson = JSON.parse(errText);
+                                if (errJson?.error?.code === 'payment_required' || errJson?.error?.type === 'payment_error') {
+                                    isPaymentError = true;
+                                }
+                            } catch (e) {}
+
+                            if (isPaymentError) {
+                                session.messages[aiMsgIndex].content = `<div class="p-4 bg-red-50 border border-red-200 rounded-lg text-red-700 flex items-start gap-3"><svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg><div><h3 class="font-bold mb-1">额度不足</h3><p class="text-sm">您的账户余额已耗尽，无法完成本次请求。请前往控制台充值后继续使用。</p><a href="https://loliyc.com/billing" target="_blank" class="text-xs bg-red-600 text-white px-3 py-1 rounded mt-2 inline-block hover:bg-red-700 transition">立即充值</a></div></div>`;
+                                session.messages[aiMsgIndex].isStreaming = false;
+                                isLoading.value = false;
+                                scrollToBottom();
+                                return;
+                            }
+                            throw new Error(`Error ${response.status}: ${errText}`);
+                        }
+
+                        const reader = response.body.getReader();
+                        const decoder = new TextDecoder('utf-8');
+                        let buffer = '';
+
+                        // ⭐ 修复点2：引入渲染缓冲区，实现 100ms 渲染节流，彻底解决流式卡顿、假死问题
+                        let contentBuffer = '';
+                        let reasoningBuffer = '';
+                        let lastRenderTime = Date.now();
+                        let sseDataLines = [];
+                        let sawDone = false;
+
+                        const processSseEvent = (dataPayload) => {
+                            if (dataPayload === '[DONE]') { sawDone = true; return; }
+                            if (dataPayload === '[STOP]') return;
+                            if (!dataPayload) return;
+                            try {
+                                const json = JSON.parse(dataPayload);
+                                const choice = json?.choices?.[0];
+                                const delta = choice?.delta;
+                                if (delta?.reasoning_content) reasoningBuffer += delta.reasoning_content;
+                                if (delta?.content) contentBuffer += delta.content;
+                            } catch (e) {
+                                contentBuffer += dataPayload;
+                            }
+                        };
+
+                        while (true) {
+                            const { done, value } = await reader.read();
+                            if (done) break;
+
+                            const chunk = decoder.decode(value, { stream: true });
+                            buffer += chunk;
+                            const lines = buffer.split(/\r?\n/);
+                            buffer = lines.pop(); 
+
+                            for (const line of lines) {
+                                const raw = (line || '').replace(/\r$/, '');
+                                if (!raw) {
+                                    if (sseDataLines.length) {
+                                        processSseEvent(sseDataLines.join('\n'));
+                                        sseDataLines = [];
+                                        if (sawDone) break;
+                                    }
+                                    continue;
+                                }
+                                if (raw.startsWith('data:')) {
+                                    let payload = raw.slice(5);
+                                    if (payload.startsWith(' ')) payload = payload.slice(1);
+                                    sseDataLines.push(payload);
+                                }
+                            }
+                            if (sawDone) break;
+
+                            // 控制渲染频率，大幅度降低 Markdown 解析和 highlight.js 占用的主线程资源
+                            const now = Date.now();
+                            if (now - lastRenderTime > 100) {
+                                if (reasoningBuffer) {
+                                    if (session.messages[aiMsgIndex].reasoning === undefined) {
+                                        session.messages[aiMsgIndex].reasoning = '';
+                                    }
+                                    session.messages[aiMsgIndex].reasoning += reasoningBuffer;
+                                    reasoningBuffer = '';
+                                }
+                                if (contentBuffer) {
+                                    session.messages[aiMsgIndex].content += contentBuffer;
+                                    contentBuffer = '';
+                                }
+                                lastRenderTime = now;
+                                scrollToBottom();
+                            }
+                        }
+
+                        const tail = (buffer || '').replace(/\r$/, '');
+                        if (tail && tail.startsWith('data:')) {
+                            let payload = tail.slice(5);
+                            if (payload.startsWith(' ')) payload = payload.slice(1);
+                            sseDataLines.push(payload);
+                        }
+                        if (sseDataLines.length) {
+                            processSseEvent(sseDataLines.join('\n'));
+                            sseDataLines = [];
+                        }
+
+                        // 流结束时，清空并将剩余的 buffer 渲染出来
+                        if (reasoningBuffer) {
+                            if (session.messages[aiMsgIndex].reasoning === undefined) {
+                                session.messages[aiMsgIndex].reasoning = '';
+                            }
+                            session.messages[aiMsgIndex].reasoning += reasoningBuffer;
+                        }
+                        if (contentBuffer) {
+                            session.messages[aiMsgIndex].content += contentBuffer;
+                        }
+
+                    } catch (error) {
+                        if (error.name === 'AbortError') {
+                            session.messages[aiMsgIndex].content += `\n\n[错误: 请求超时 (超过5分钟)]`;
+                        } else {
+                            session.messages[aiMsgIndex].content += `\n\n[错误: ${error.message}]`;
+                        }
+                    } finally {
+                        clearTimeout(timeoutId);
+                        session.messages[aiMsgIndex].isStreaming = false;
+                        isLoading.value = false;
+                        scrollToBottom();
+                    }
+                };
+
+                return {
+                    sessions,
+                    currentSessionId,
+                    sidebarOpen,
+                    selectedModel,
+                    modelList,
+                    selectedModelName,
+                    inputMessage,
+                    isLoading,
+                    chatContainer,
+                    textarea,
+                    currentMessages,
+                    currentSession,
+                    groupedModels,
+                    editingIndex,
+                    editingContent,
+                    pendingImages,
+                    pendingFiles,
+                    isDragging,
+                    imageInput,
+                    fileInput,
+                    createNewChat,
+                    switchSession,
+                    deleteSession,
+                    saveSessionSettings,
+                    sendMessage,
+                    renderMarkdown,
+                    autoResize,
+                    handleKeydown,
+                    startEdit,
+                    cancelEdit,
+                    saveEdit,
+                    deleteMessage,
+                    triggerImageUpload,
+                    triggerFileUpload,
+                    handleImageSelect,
+                    handleFileSelect,
+                    handlePaste,
+                    handleDrop,
+                    removePendingImage,
+                    removePendingFile,
+                    getTextFromContent,
+                    getImagesFromContent,
+                    openImagePreview
+                };
+            }
+        }).mount('#app');
+    </script>
 </body>
 </html>

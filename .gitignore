@@ -1,16 +1,52 @@
-**/node_modules
+**/node_modules/
+**/__pycache__/
+*.py[cod]
+
+# Local app data and generated debug output
+data/
+.dbg/
+.uploads/
+*.log
+*.dmp
+
+# MiniApp build artifacts
 ui/.*
-ui/libs
+**/.falcon_/
+**/.falcon_tmp/
+**/.temp/
+ui/libs/
 **/*.amr
-jsapi/lib
-jsapi/include
-jsapi/build_aarch64
-jsapi/toolchains
+ui/dist/
+
+# Local environment and service configuration
+.env
+.env.*
+!.env.example
+**/server/config.json
+
+# Native build artifacts and local toolchains
+jsapi/lib/
+jsapi/include/
+jsapi/build/
+jsapi/build_aarch64/
+jsapi/toolchains/
+jsapi/produce/
+**/server/pulsebox-server
 versionInfo.tar
 jsapi/versions.txt
-.vscode
+
+# Local captures and temporary review assets
+*.avi
+test_rec_card*.wav
+trae-rgbframe-check.png
+ENI LIME*.docx
+
+# Editor and local assistant state
+.vscode/
+.idea/
+.claude/
+
+# Local helper scripts that may contain machine-specific paths
 tools/build.sh
 tools/up.sh
 tools/updata.sh
-ui/package.json
-ui/pnpm-lock.yaml

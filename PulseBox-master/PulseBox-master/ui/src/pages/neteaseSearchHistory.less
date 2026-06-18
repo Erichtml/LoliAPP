@@ -1,0 +1,54 @@
+@import '../styles/common.less';
+
+.container {
+    width: @screen-width;
+    height: @screen-height;
+    background-color: @bg-deep;
+}
+
+.main-scroller {
+    flex: 1;
+}
+
+.section-card {
+    margin: @spacing-sm @spacing-md 0;
+    padding: @spacing-md;
+    background-color: @bg-card;
+    border-radius: @radius-lg;
+    border-width: 1px;
+    border-color: @border-light;
+}
+
+.section-title {
+    font-size: @font-md;
+    color: @text-primary;
+    font-weight: bold;
+}
+
+.section-desc {
+    margin-top: 8px;
+    font-size: @font-xs;
+    color: @text-secondary;
+}
+
+.history-tags {
+    margin-top: @spacing-md;
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: @spacing-sm;
+}
+
+.history-tag {
+    padding: 4px 10px;
+    background-color: @bg-tertiary;
+    color: @text-secondary;
+    font-size: @font-xs;
+    border-radius: @radius-sm;
+}
+
+.history-clear {
+    padding: 4px 10px;
+    color: @accent-danger;
+    font-size: @font-xs;
+}

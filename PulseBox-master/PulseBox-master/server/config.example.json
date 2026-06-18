@@ -1,0 +1,45 @@
+{
+    "admin_token": "replace-with-random-admin-token",
+    "hmac_secret": "replace-with-random-hmac-secret",
+    "listen": ":8787",
+    "allowed_origin": "https://example.com",
+    "data_dir": "./data",
+    "trial_duration_hours": 48,
+    "grace_period_hours": 2,
+    "require_qq_binding": false,
+    "smtp": {
+        "host": "smtp.example.com",
+        "port": 465,
+        "user": "",
+        "password": "",
+        "from_name": "PulseBox"
+    },
+    "payment": {
+        "enabled": false,
+        "gateway": "https://example.com",
+        "pid": "",
+        "key": "",
+        "notify_url": "https://example.com/api/pay/notify",
+        "return_url": "https://example.com/api/pay/return"
+    },
+    "update": {
+        "enabled": true,
+        "latest_version": "",
+        "min_version": "",
+        "release_url": "",
+        "github_owner": "your-username",
+        "github_repo": "your-repo",
+        "github_tag": "latest",
+        "github_proxy": "",
+        "github_token": "",
+        "sync_all": true,
+        "notes": "",
+        "packages": {
+            "p5": { "asset_path": "updates/PulseBox-p5.amr" },
+            "a6p": { "asset_path": "updates/PulseBox-a6p.amr" },
+            "s6p": { "asset_path": "updates/PulseBox-s6p.amr" },
+            "x5": { "asset_path": "updates/PulseBox-x5.amr" },
+            "x7": { "asset_path": "updates/PulseBox-x7.amr" }
+        }
+    }
+}

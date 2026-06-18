@@ -1,704 +1,604 @@
 <template>
-  <div class="reader-app">
-    
-    <!-- 左侧工具栏 -->
-    <div class="sidebar-tools">
-      <!-- 书籍信息卡片 -->
-      <div class="book-info-card">
-        <text class="book-title">{{ bookTitle }}</text>
-        <text class="book-meta">{{ fileSize }} · {{ totalPages }} 页</text>
-        <div class="progress-bar-bg">
-          <div class="progress-bar-fill" :style="{ width: progressPercent + '%' }"></div>
+  <div class="app">
+
+    <!-- ===== 左侧控制面板 (固定宽 170px) ===== -->
+    <div class="panel">
+      <!-- 书籍信息 -->
+      <div class="p-header">
+        <text class="p-title">{{ bookTitle }}</text>
+        <div class="prog-bg">
+          <div class="prog-fill" :style="{width: progressPercent + '%'}"></div>
         </div>
-        <text class="progress-text">{{ currentPage }} / {{ totalPages }} ({{ progressPercent }}%)</text>
+        <text class="prog-info">{{ fileSize }}  ·  {{ progressPercent }}%</text>
       </div>
+
+      <div class="sep"></div>
 
       <!-- 翻页控制 -->
-      <div class="control-section">
-        <text class="section-title">翻页 / PAGE</text>
-        <div class="btn-row">
-          <div class="ctrl-btn" @click="prevPage">
-            <text class="ctrl-text">◀ PREV</text>
-          </div>
-          <div class="ctrl-btn" @click="nextPage">
-            <text class="ctrl-text">NEXT ▶</text>
-          </div>
+      <div class="p-row">
+        <div class="p-btn" @click="prevPage"><text class="p-bt">◀</text></div>
+        <text class="p-val" style="flex:1">{{ currentPage }}/{{ totalPages }}</text>
+        <div class="p-btn" @click="nextPage"><text class="p-bt">▶</text></div>
+      </div>
+
+      <!-- 跳转 -->
+      <div class="p-row mt6">
+        <div class="p-inp" @click="openJumpKeyboard">
+          <text class="p-inp-text" :class="[jumpInput ? 'p-inp-has' : 'p-inp-placeholder']">{{ jumpInput || '页码' }}</text>
         </div>
-        <div class="btn-row">
-          <div class="ctrl-btn secondary" @click="firstPage">
-            <text class="ctrl-text">⏮ FIRST</text>
-          </div>
-          <div class="ctrl-btn secondary" @click="lastPage">
-            <text class="ctrl-text">LAST ⏭</text>
-          </div>
+        <div class="p-btn primary" @click="jumpToPage">
+          <text class="p-bt">GO</text>
         </div>
       </div>
 
-      <!-- 跳转页数 -->
-      <div class="control-section">
-        <text class="section-title">跳转 / JUMP</text>
-        <div class="jump-input-box">
-          <text class="jump-label">页码:</text>
-          <input 
-            class="jump-input" 
-            type="number" 
-            :value="jumpPageInput"
-            @input="onJumpInput"
-            placeholder="1"
-          />
-        </div>
-        <div class="ctrl-btn primary" @click="jumpToPage">
-          <text class="ctrl-text">GO →</text>
-        </div>
+      <div class="sep"></div>
+
+      <!-- 字号设置 -->
+      <div class="p-row">
+        <text class="p-label">字号</text>
+        <div class="p-btn sq" @click="changeFontSize(-1)"><text class="p-bt">A-</text></div>
+        <text class="p-val">{{ fontSize }}</text>
+        <div class="p-btn sq" @click="changeFontSize(1)"><text class="p-bt">A+</text></div>
       </div>
 
-      <!-- 阅读设置 -->
-      <div class="control-section">
-        <text class="section-title">设置 / SETTINGS</text>
-        <div class="setting-row">
-          <text class="setting-label">字号:</text>
-          <div class="size-btns">
-            <div class="size-btn" @click="changeFontSize(-2)">
-              <text class="size-text">A-</text>
-            </div>
-            <text class="size-value">{{ fontSize }}</text>
-            <div class="size-btn" @click="changeFontSize(2)">
-              <text class="size-text">A+</text>
-            </div>
-          </div>
-        </div>
-        <div class="setting-row">
-          <text class="setting-label">行距:</text>
-          <div class="size-btns">
-            <div class="size-btn" @click="changeLineHeight(-2)">
-              <text class="size-text">-</text>
-            </div>
-            <text class="size-value">{{ lineHeight }}</text>
-            <div class="size-btn" @click="changeLineHeight(2)">
-              <text class="size-text">+</text>
-            </div>
-          </div>
-        </div>
+      <!-- 行距设置 -->
+      <div class="p-row mt6">
+        <text class="p-label">行距</text>
+        <div class="p-btn sq" @click="changeLineHeight(-2)"><text class="p-bt">-</text></div>
+        <text class="p-val">{{ lineHeight }}</text>
+        <div class="p-btn sq" @click="changeLineHeight(2)"><text class="p-bt">+</text></div>
       </div>
 
-      <!-- 底部操作 -->
-      <div class="bottom-actions">
-        <div class="action-btn" @click="goBack">
-          <text class="action-text">← 返回</text>
-        </div>
+      <div class="flex1"></div>
+
+      <!-- 底部返回 -->
+      <div class="p-back" @click="goBack">
+        <text class="p-bt">← 返回系统</text>
       </div>
     </div>
 
-    <!-- 右侧阅读区 -->
-    <div class="reading-area">
-      <!-- 顶部状态栏 -->
-      <div class="status-bar">
-        <text class="status-text">{{ bookTitle }}</text>
-        <text class="status-page">第 {{ currentPage }} 页</text>
+    <!-- ===== 右侧阅读区 (固定宽 766px) ===== -->
+    <div class="reader">
+      
+      <!-- 顶栏 -->
+      <div class="r-top">
+        <text class="r-top-title">{{ bookTitle }}</text>
+        <text class="r-top-time">{{ currentTime }}</text>
       </div>
 
-      <!-- 内容显示区 -->
-      <scroller class="content-scroller" @scroll="onScroll">
-        <div class="content-wrapper">
-          <text 
-            class="content-text" 
-            :style="{ fontSize: fontSize + 'px', lineHeight: lineHeight + 'px' }"
-          >{{ currentContent }}</text>
-        </div>
-        <div style="height: 40px;"></div>
-      </scroller>
-
-      <!-- 底部翻页提示 -->
-      <div class="page-hint">
-        <div class="hint-btn" @click="prevPage" v-if="currentPage > 1">
-          <text class="hint-text">◀ 上一页</text>
-        </div>
-        <div class="hint-spacer"></div>
-        <div class="hint-btn" @click="nextPage" v-if="currentPage < totalPages">
-          <text class="hint-text">下一页 ▶</text>
-        </div>
+      <!-- 内容区：绝对锁定高度，纯 div，干掉所有 scroller -->
+      <div class="r-content">
+        <!-- 核心：每一行独立渲染，强行锁死高度和单行显示，绝不越界 -->
+        <text 
+          class="r-line"
+          v-for="(line, index) in currentLines" 
+          :key="index"
+          :style="{
+            fontSize: fontSize + 'px', 
+            height: lineHeight + 'px', 
+            lineHeight: lineHeight + 'px'
+          }"
+        >{{ line }}</text>
       </div>
+
+      <!-- 底栏 -->
+      <div class="r-bot">
+        <div class="r-nbtn" @click="prevPage"><text class="r-nt">◀ 上一页</text></div>
+        <text class="r-pg">第 {{ currentPage }} 页  /  共 {{ totalPages }} 页</text>
+        <div class="r-nbtn" @click="nextPage"><text class="r-nt">下一页 ▶</text></div>
+      </div>
+
     </div>
-
   </div>
 </template>
 
 <script>
+import { openKeyboard } from '../../res/base.js';
+
 export default {
   data() {
     return {
-      // Bridge
       filesBridge: null,
       modal: null,
+      Dbase: null,
 
-      // 书籍信息
+      // 书籍元数据
       filePath: '',
       bookTitle: '加载中...',
       fileSize: '0 KB',
       fullContent: '',
       
-      // 分页数据
+      // 分页引擎数据
+      pages: [],          // 存放所有页的数据，二维数组： pages[页码][行数组]
+      currentLines: [],   // 当前页要显示的行数组
+      
+      // 阅读状态
       currentPage: 1,
       totalPages: 1,
-      charsPerPage: 120, // 每页字符数
-      currentContent: '',
-
-      // 阅读设置
+      jumpInput: '1',
+      
+      // 排版参数
       fontSize: 16,
       lineHeight: 28,
       
-      // 跳转输入
-      jumpPageInput: '1',
+      // 布局常量 (右侧阅读区实际可用尺寸)
+      contentWidth: 726,  // 766宽 - 左右各20 padding
+      contentHeight: 196, // 266总高 - 26顶 - 28底 - 上下各8 padding
 
-      lastLoadedPath: ''
-    }
+      currentTime: '00:00',
+      timeTimer: null,
+      lastLoadedPath: '',
+      progressSaveTimer: null
+    };
   },
+
   computed: {
     progressPercent() {
-      if (this.totalPages === 0) return 0;
+      if (this.totalPages <= 1) return 0;
       return Math.round((this.currentPage / this.totalPages) * 100);
     }
   },
-  mounted() {
-    // 加载 Modal
-    try { this.modal = weex.requireModule('modal'); } catch(e) {}
 
-    // 延时初始化
+  mounted() {
+    try { this.modal = weex.requireModule('modal'); } catch(e) {}
+    this.updateTime();
+    this.timeTimer = setInterval(this.updateTime, 60000); // 每分钟更新时间
+
     setTimeout(() => {
       this.initBridge();
       this.loadBookFromParams();
-    }, 300);
+    }, 200);
   },
+
+  destroyed() {
+    if (this.timeTimer) clearInterval(this.timeTimer);
+    if (this.progressSaveTimer) clearTimeout(this.progressSaveTimer);
+  },
+
   methods: {
     toast(msg) {
-      if (this.modal && this.modal.toast) {
-        this.modal.toast({ message: msg, duration: 1 });
-      } else {
-        console.log('[TOAST] ' + msg);
-      }
+      if (this.modal && this.modal.toast) this.modal.toast({ message: String(msg), duration: 1 });
+    },
+    
+    updateTime() {
+      let d = new Date();
+      let h = d.getHours() < 10 ? '0' + d.getHours() : d.getHours();
+      let m = d.getMinutes() < 10 ? '0' + d.getMinutes() : d.getMinutes();
+      this.currentTime = `${h}:${m}`;
     },
 
-    // 初始化 Bridge
+    // ================= 初始化与文件读取 =================
     initBridge() {
       try {
-        let Bridge = null;
-        try { Bridge = require('bridge'); } catch(e){}
-        if (!Bridge && typeof bridge !== 'undefined') Bridge = bridge;
-
-        if (Bridge) {
-          if (Bridge.Files) {
-            try { this.filesBridge = new Bridge.Files(); } 
-            catch(e) { this.filesBridge = Bridge.Files; }
+        let B = null;
+        try { B = require('bridge'); } catch(e){}
+        if (!B && typeof bridge !== 'undefined') B = bridge;
+        if (B) {
+          if (B.Files) {
+            try { this.filesBridge = new B.Files(); } catch(e) { this.filesBridge = B.Files; }
           } else {
-            this.filesBridge = Bridge;
+            this.filesBridge = B;
+          }
+          if (B.Datas) {
+            this.Dbase = B.Datas;
+          } else if (B.Dbase) {
+            this.Dbase = B.Dbase;
           }
         }
-      } catch (e) {
-        this.toast("Bridge Init Failed");
-      }
+      } catch(e) {}
     },
 
-    // 从路由参数加载书籍
     loadBookFromParams() {
-      const opt = (this.$page && (this.$page.options || this.$page.loadOptions)) ? (this.$page.options || this.$page.loadOptions) : null;
-      let incomingPath = '';
-
-      if (opt && typeof opt === 'object') {
-        incomingPath =
-          (typeof opt.path === 'string' && opt.path) ||
-          (typeof opt.filePath === 'string' && opt.filePath) ||
-          (typeof opt.uri === 'string' && opt.uri) ||
-          '';
+      let opt = this.$page && (this.$page.options || this.$page.loadOptions);
+      let path = '';
+      if (opt && typeof opt === 'object') path = opt.path || opt.filePath || '';
+      
+      if (!path && weex && weex.config && weex.config.bundleUrl) {
+        let m = String(weex.config.bundleUrl).match(/[?&]path=([^&#]+)/);
+        if (m) path = m[1];
       }
 
-      if (!incomingPath) {
-        const url = (weex && weex.config && weex.config.bundleUrl) ? String(weex.config.bundleUrl) : '';
-        const m = url.match(/[?&]path=([^&#]+)/);
-        if (m && m[1]) incomingPath = m[1];
+      if (path) {
+        try { this.filePath = decodeURIComponent(String(path).replace(/\+/g, '%20')); }
+        catch(e) { this.filePath = String(path); }
       }
 
-      if (incomingPath) {
-        try {
-          const decoded = decodeURIComponent(String(incomingPath).replace(/\+/g, '%20'));
-          this.filePath = decoded;
-        } catch (e) {
-          this.filePath = String(incomingPath);
-        }
-      }
-
-      if (!this.filePath) {
-        this.toast("未指定文件路径");
-        this.bookTitle = "错误";
-        return;
-      }
-
-      if (this.filePath === this.lastLoadedPath) return;
-      this.loadBook();
+      if (!this.filePath) { this.bookTitle = '未指定文件'; return; }
+      if (this.filePath !== this.lastLoadedPath) this.loadBook();
     },
 
-    // 加载书籍内容
     loadBook() {
       if (!this.filesBridge || !this.filesBridge.readFile) {
-        this.toast("读取功能不可用");
-        return;
+        this.toast('文件读取组件不可用'); return;
       }
-
       try {
-        const result = this.filesBridge.readFile(this.filePath);
-        
-        if (result.code === 0) {
-          this.fullContent = result.content || '';
-          this.bookTitle = this.extractFileName(this.filePath);
-          this.fileSize = this.formatSize(this.fullContent.length);
+        let r = this.filesBridge.readFile(this.filePath);
+        if (r.code === 0) {
+          // 清理可能导致排版混乱的特殊字符(如BOM头)
+          this.fullContent = (r.content || '').replace(/^\uFEFF/, '').replace(/\r/g, '');
+          this.bookTitle = this.filePath.split(/[\\/]/).pop() || '未命名';
+          let bytes = this.fullContent.length * 2;
+          this.fileSize = bytes < 1048576 ? (bytes/1024).toFixed(1) + ' KB' : (bytes/1048576).toFixed(1) + ' MB';
           this.lastLoadedPath = this.filePath;
-          
-          // 计算总页数
-          this.totalPages = Math.ceil(this.fullContent.length / this.charsPerPage) || 1;
-          
-          // 加载上次阅读进度
+
           this.loadProgress();
-          
-          // 显示第一页
-          this.renderPage();
-          
-          this.toast("加载成功");
+          this.paginateBook(); // 🌟 启动排版引擎
         } else {
-          this.toast("读取失败: " + result.msg);
-          this.bookTitle = "加载失败";
+          this.toast('读取失败: ' + r.msg);
         }
-      } catch (e) {
-        this.toast("读取异常: " + e.message);
-        this.bookTitle = "加载异常";
+      } catch(e) {
+        this.toast('系统异常');
       }
     },
 
-    // 渲染当前页内容
+    // ================= 🌟 核心：网格排版引擎 =================
+    paginateBook() {
+      if (!this.fullContent) return;
+
+      // 1. 计算容量 (以向下取整保证绝不溢出)
+      // 单行字数 = 宽度 / 字号
+      let charsPerLine = Math.floor(this.contentWidth / this.fontSize);
+      // 单页行数 = 高度 / 行高
+      let linesPerPage = Math.floor(this.contentHeight / this.lineHeight);
+
+      let allPages = [];
+      let currentPageLines = [];
+
+      // 2. 按真实回车拆分逻辑段落
+      let paragraphs = this.fullContent.split('\n');
+
+      // 3. 遍历段落，切片成行
+      for (let i = 0; i < paragraphs.length; i++) {
+        let p = paragraphs[i];
+
+        // 处理空行
+        if (!p || p.trim() === '') {
+          currentPageLines.push('');
+          if (currentPageLines.length >= linesPerPage) {
+            allPages.push(currentPageLines);
+            currentPageLines = [];
+          }
+          continue;
+        }
+
+        // 处理长段落：按 charsPerLine 强制切断
+        let pos = 0;
+        let pLen = p.length;
+        while (pos < pLen) {
+          let lineStr = p.substr(pos, charsPerLine);
+          currentPageLines.push(lineStr);
+          pos += charsPerLine;
+
+          // 这一页塞满了，推入大数组，开辟新页
+          if (currentPageLines.length >= linesPerPage) {
+            allPages.push(currentPageLines);
+            currentPageLines = [];
+          }
+        }
+      }
+
+      // 推入最后一页的剩余内容
+      if (currentPageLines.length > 0) {
+        allPages.push(currentPageLines);
+      }
+
+      this.pages = allPages;
+      this.totalPages = allPages.length || 1;
+
+      // 越界保护
+      if (this.currentPage > this.totalPages) {
+        this.currentPage = this.totalPages;
+      }
+
+      this.renderPage();
+    },
+
     renderPage() {
-      const start = (this.currentPage - 1) * this.charsPerPage;
-      const end = start + this.charsPerPage;
-      this.currentContent = this.fullContent.substring(start, end);
-      this.jumpPageInput = String(this.currentPage);
-      
-      // 保存进度
-      this.saveProgress();
+      // 提取当前页的行数组
+      this.currentLines = this.pages[this.currentPage - 1] || [];
+      this.jumpInput = String(this.currentPage);
+      this.scheduleSaveProgress();
     },
 
-    // 翻页操作
+    // ================= 翻页与设置操作 =================
     prevPage() {
-      if (this.currentPage > 1) {
-        this.currentPage--;
-        this.renderPage();
-      } else {
-        this.toast("已是第一页");
-      }
+      if (this.currentPage > 1) { this.currentPage--; this.renderPage(); }
+      else { this.toast('已是第一页'); }
     },
-
+    
     nextPage() {
-      if (this.currentPage < this.totalPages) {
-        this.currentPage++;
-        this.renderPage();
-      } else {
-        this.toast("已是最后一页");
-      }
+      if (this.currentPage < this.totalPages) { this.currentPage++; this.renderPage(); }
+      else { this.toast('已是最后一页'); }
     },
 
-    firstPage() {
-      this.currentPage = 1;
-      this.renderPage();
+    async openJumpKeyboard() {
+      const input = await openKeyboard(this.jumpInput || '');
+      if (input !== null) this.jumpInput = input;
     },
-
-    lastPage() {
-      this.currentPage = this.totalPages;
-      this.renderPage();
-    },
-
-    // 跳转到指定页
-    onJumpInput(e) {
-      this.jumpPageInput = e.value;
-    },
-
+    
     jumpToPage() {
-      const page = parseInt(this.jumpPageInput);
-      if (isNaN(page) || page < 1 || page > this.totalPages) {
-        this.toast(`请输入 1-${this.totalPages} 之间的页码`);
-        return;
+      let p = parseInt(this.jumpInput);
+      if (isNaN(p) || p < 1 || p > this.totalPages) {
+        this.toast(`请输入 1~${this.totalPages} 之间的页码`); return;
       }
-      this.currentPage = page;
+      this.currentPage = p;
       this.renderPage();
-      this.toast(`跳转到第 ${page} 页`);
     },
 
-    // 字体设置
+    // 调整字号与行距，必须重排版，并尽量保持阅读进度
     changeFontSize(delta) {
-      this.fontSize = Math.max(12, Math.min(28, this.fontSize + delta));
+      let newSize = Math.max(12, Math.min(26, this.fontSize + delta));
+      if (newSize === this.fontSize) return;
+      
+      let pct = this.currentPage / this.totalPages; // 记录当前进度百分比
+      this.fontSize = newSize;
+      this.paginateBook(); 
+      
+      this.currentPage = Math.max(1, Math.round(this.totalPages * pct));
+      this.renderPage();
     },
 
     changeLineHeight(delta) {
-      this.lineHeight = Math.max(20, Math.min(50, this.lineHeight + delta));
+      let newHeight = Math.max(20, Math.min(46, this.lineHeight + delta));
+      if (newHeight === this.lineHeight) return;
+
+      let pct = this.currentPage / this.totalPages;
+      this.lineHeight = newHeight;
+      this.paginateBook();
+      
+      this.currentPage = Math.max(1, Math.round(this.totalPages * pct));
+      this.renderPage();
     },
 
-    // 进度保存/加载
+    scheduleSaveProgress() {
+      if (this.progressSaveTimer) clearTimeout(this.progressSaveTimer);
+      this.progressSaveTimer = setTimeout(() => {
+        this.saveProgress();
+      }, 300);
+    },
+
+    // ================= 进度存储 =================
     saveProgress() {
       try {
-        const key = 'reader_progress_' + this.filePath;
-        const data = JSON.stringify({
-          page: this.currentPage,
-          fontSize: this.fontSize,
-          lineHeight: this.lineHeight
-        });
-        // 使用 localStorage 或其他持久化方案
+        if (this.Dbase && this.filePath) {
+          let all = this.Dbase.read('novel_reader_progress');
+          if (!all || typeof all !== 'object') all = {};
+          all[this.filePath] = { p: this.currentPage, fs: this.fontSize, lh: this.lineHeight };
+          this.Dbase.write('novel_reader_progress', all);
+        }
+      } catch(e) {}
+      try {
         if (typeof localStorage !== 'undefined') {
-          localStorage.setItem(key, data);
+          localStorage.setItem('nr_prog_' + this.filePath, JSON.stringify({
+            p: this.currentPage, fs: this.fontSize, lh: this.lineHeight
+          }));
         }
       } catch(e) {}
     },
 
     loadProgress() {
       try {
-        const key = 'reader_progress_' + this.filePath;
+        if (this.Dbase && this.filePath) {
+          let all = this.Dbase.read('novel_reader_progress');
+          if (all && typeof all === 'object' && all[this.filePath]) {
+            let o = all[this.filePath];
+            if (o.fs) this.fontSize = o.fs;
+            if (o.lh) this.lineHeight = o.lh;
+            if (o.p && o.p > 0) this.currentPage = o.p;
+            return;
+          }
+        }
+      } catch(e) {}
+      try {
         if (typeof localStorage !== 'undefined') {
-          const data = localStorage.getItem(key);
-          if (data) {
-            const progress = JSON.parse(data);
-            this.currentPage = progress.page || 1;
-            this.fontSize = progress.fontSize || 16;
-            this.lineHeight = progress.lineHeight || 28;
+          let d = localStorage.getItem('nr_prog_' + this.filePath);
+          if (d) {
+            let o = JSON.parse(d);
+            if (o.fs) this.fontSize = o.fs;
+            if (o.lh) this.lineHeight = o.lh;
+            if (o.p && o.p > 0) this.currentPage = o.p;
           }
         }
       } catch(e) {}
     },
 
-    // 工具函数
-    extractFileName(path) {
-      const parts = String(path || '').split(/[\\/]/);
-      return parts[parts.length - 1] || '未命名';
-    },
-
-    formatSize(bytes) {
-      if (bytes < 1024) return bytes + ' B';
-      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
-      return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
-    },
-
-    onScroll(e) {
-      // 可选：滚动事件处理
-    },
-
     goBack() {
-      // 返回上一页
       if (typeof $falcon !== 'undefined' && $falcon.navBack) {
         $falcon.navBack();
       } else {
-        this.toast("返回功能不可用");
+        this.toast('返回不可用');
       }
-    },
-
-    onShow() {
-      this.loadBookFromParams();
     }
   }
-}
+};
 </script>
 
 <style scoped>
-/* 全局布局 */
-.reader-app {
-  width: 936px;
-  height: 266px;
+/* ================= 全局 ================= */
+.app {
+  width: 100%;
+  height: 100%;
   background-color: #000;
   flex-direction: row;
 }
 
-/* === 左侧工具栏 === */
-.sidebar-tools {
-  width: 240px;
-  background-color: #0a0a0a;
+/* ================= 左侧面板 ================= */
+.panel {
+  width: 170px;
+  height: 100%;
+  background-color: #080808;
   border-right-width: 1px;
-  border-right-color: #222;
-  padding: 12px;
+  border-right-color: #1a1a1a;
+  padding: 10px;
+  flex-direction: column;
 }
 
-/* 书籍信息卡片 */
-.book-info-card {
-  background-color: #111;
-  border-radius: 6px;
-  padding: 12px;
-  margin-bottom: 12px;
-  border-width: 1px;
-  border-color: #222;
+/* 信息头部 */
+.p-header {
+  margin-bottom: 4px;
 }
-
-.book-title {
-  color: #fff;
-  font-size: 14px;
-  font-weight: bold;
-  margin-bottom: 6px;
-  lines: 2;
-  text-overflow: ellipsis;
-}
-
-.book-meta {
-  color: #666;
-  font-size: 11px;
-  margin-bottom: 10px;
-}
-
-.progress-bar-bg {
-  height: 6px;
-  background-color: #222;
-  border-radius: 3px;
-  margin-bottom: 6px;
-}
-
-.progress-bar-fill {
-  height: 6px;
-  background-color: #00e676;
-  border-radius: 3px;
-}
-
-.progress-text {
-  color: #888;
-  font-size: 10px;
-  text-align: center;
-}
-
-/* 控制区块 */
-.control-section {
-  margin-bottom: 12px;
-  padding-bottom: 12px;
-  border-bottom-width: 1px;
-  border-bottom-color: #1a1a1a;
-}
-
-.section-title {
-  color: #666;
-  font-size: 11px;
-  font-weight: bold;
-  margin-bottom: 8px;
-}
-
-.btn-row {
-  flex-direction: row;
-  justify-content: space-between;
-  margin-bottom: 6px;
-}
-
-.ctrl-btn {
-  width: 100px;
-  height: 32px;
-  background-color: #1a1a1a;
-  border-width: 1px;
-  border-color: #333;
-  border-radius: 4px;
-  justify-content: center;
-  align-items: center;
-}
-
-.ctrl-btn:active {
-  background-color: #2a2a2a;
-}
-
-.ctrl-btn.secondary {
-  background-color: #151515;
-  border-color: #282828;
-}
-
-.ctrl-btn.primary {
-  background-color: #00695c;
-  border-color: #00897b;
-  width: 100%;
-  margin-top: 6px;
-}
-
-.ctrl-text {
-  color: #ccc;
-  font-size: 12px;
-  font-weight: bold;
-}
-
-/* 跳转输入 */
-.jump-input-box {
-  flex-direction: row;
-  align-items: center;
-  background-color: #151515;
-  border-radius: 4px;
-  padding: 6px 10px;
-  margin-bottom: 6px;
-  border-width: 1px;
-  border-color: #282828;
-}
-
-.jump-label {
-  color: #888;
-  font-size: 12px;
-  margin-right: 8px;
-}
-
-.jump-input {
-  flex: 1;
-  color: #fff;
-  font-size: 14px;
-  background-color: transparent;
-  border-width: 0;
-  height: 24px;
-}
-
-/* 设置行 */
-.setting-row {
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 8px;
-}
-
-.setting-label {
-  color: #888;
-  font-size: 12px;
-}
-
-.size-btns {
-  flex-direction: row;
-  align-items: center;
-}
-
-.size-btn {
-  width: 28px;
-  height: 28px;
-  background-color: #1a1a1a;
-  border-width: 1px;
-  border-color: #333;
-  border-radius: 4px;
-  justify-content: center;
-  align-items: center;
-}
-
-.size-btn:active {
-  background-color: #2a2a2a;
-}
-
-.size-text {
-  color: #ccc;
-  font-size: 12px;
-  font-weight: bold;
-}
-
-.size-value {
-  color: #00e676;
+.p-title {
+  color: #e0e0e0;
   font-size: 13px;
   font-weight: bold;
-  margin: 0 10px;
-  width: 30px;
-  text-align: center;
-}
-
-/* 底部操作 */
-.bottom-actions {
-  position: absolute;
-  bottom: 12px;
-  left: 12px;
-  right: 12px;
-}
-
-.action-btn {
-  height: 36px;
-  background-color: #1a1a1a;
-  border-width: 1px;
-  border-color: #333;
-  border-radius: 4px;
-  justify-content: center;
-  align-items: center;
-}
-
-.action-btn:active {
-  background-color: #2a2a2a;
-}
-
-.action-text {
-  color: #ccc;
-  font-size: 13px;
-  font-weight: bold;
-}
-
-/* === 右侧阅读区 === */
-.reading-area {
-  width: 696px;
-  background-color: #0f0f0f;
-}
-
-/* 顶部状态栏 */
-.status-bar {
-  height: 36px;
-  background-color: #111;
-  border-bottom-width: 1px;
-  border-bottom-color: #222;
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 20px;
-}
-
-.status-text {
-  color: #888;
-  font-size: 12px;
-  flex: 1;
   lines: 1;
   text-overflow: ellipsis;
+  margin-bottom: 6px;
+}
+.prog-bg {
+  height: 4px;
+  background-color: #222;
+  border-radius: 2px;
+  margin-bottom: 4px;
+}
+.prog-fill {
+  height: 4px;
+  background-color: #00e676;
+  border-radius: 2px;
+}
+.prog-info {
+  color: #666;
+  font-size: 10px;
 }
 
-.status-page {
+/* 分隔线 */
+.sep {
+  height: 1px;
+  background-color: #1a1a1a;
+  margin-top: 6px;
+  margin-bottom: 6px;
+}
+
+/* 行内布局 */
+.p-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+.mt6 { margin-top: 6px; }
+.flex1 { flex: 1; }
+
+/* 控件 */
+.p-btn {
+  width: 34px;
+  height: 24px;
+  background-color: #181818;
+  border-width: 1px;
+  border-color: #333;
+  border-radius: 3px;
+  justify-content: center;
+  align-items: center;
+}
+.p-btn:active { background-color: #2a2a2a; }
+.sq { width: 26px; }
+.primary { width: 34px; background-color: #004d40; border-color: #00695c; }
+
+.p-bt { color: #ccc; font-size: 11px; font-weight: bold; }
+
+.p-val {
   color: #00e676;
   font-size: 12px;
   font-weight: bold;
+  text-align: center;
+  width: 30px;
 }
+.p-label { color: #888; font-size: 11px; width: 26px; }
 
-/* 内容滚动区 */
-.content-scroller {
-  height: 204px;
-}
-
-.content-wrapper {
-  padding: 20px 30px;
-}
-
-.content-text {
-  color: #ddd;
-  font-size: 16px;
-  line-height: 28px;
-  text-align: justify;
-}
-
-/* 底部翻页提示 */
-.page-hint {
-  height: 40px;
-  background-color: #0a0a0a;
-  border-top-width: 1px;
-  border-top-color: #222;
+/* 输入框 */
+.p-inp {
+  flex: 1;
+  height: 24px;
+  background-color: #111;
+  border-width: 1px;
+  border-color: #333;
+  border-radius: 3px;
+  padding: 0 4px;
+  margin-right: 6px;
   flex-direction: row;
+  justify-content: center;
   align-items: center;
-  padding: 0 20px;
 }
+.p-inp-text { font-size: 12px; }
+.p-inp-has { color: #fff; }
+.p-inp-placeholder { color: #666; }
 
-.hint-btn {
+/* 返回按钮 */
+.p-back {
   height: 28px;
-  padding: 0 16px;
-  background-color: #1a1a1a;
+  background-color: #181818;
   border-width: 1px;
   border-color: #333;
   border-radius: 4px;
   justify-content: center;
   align-items: center;
 }
+.p-back:active { background-color: #b71c1c; border-color: #d32f2f; }
 
-.hint-btn:active {
-  background-color: #2a2a2a;
-}
-
-.hint-text {
-  color: #aaa;
-  font-size: 12px;
-}
-
-.hint-spacer {
+/* ================= 右侧阅读区 ================= */
+.reader {
   flex: 1;
+  height: 100%;
+  background-color: #0c0c0c;
+  flex-direction: column;
+}
+
+/* 顶栏 (26px) */
+.r-top {
+  height: 26px;
+  background-color: #111;
+  border-bottom-width: 1px;
+  border-bottom-color: #1a1a1a;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 16px;
+}
+.r-top-title { color: #555; font-size: 11px; }
+.r-top-time { color: #00e676; font-size: 11px; font-weight: bold; }
+
+/* 🌟 内容区 (严格禁止滚动，固定尺寸) 🌟 */
+.r-content {
+  flex: 1; 
+  /* 这里的 padding 非常关键，左右减去的 40px 已算入 726px 内容宽 */
+  padding-top: 8px;
+  padding-bottom: 8px;
+  padding-left: 20px;
+  padding-right: 20px;
+  overflow: hidden; 
+}
+
+/* 🌟 单行文本 (绝对防换行、防溢出) 🌟 */
+.r-line {
+  color: #d0d0d0;
+  lines: 1; /* Weex 专属截断属性，等同于 web 的 white-space: nowrap */
+  text-overflow: clip; /* 不显示省略号，直接切断 */
+}
+
+/* 底栏 (28px) */
+.r-bot {
+  height: 28px;
+  background-color: #0a0a0a;
+  border-top-width: 1px;
+  border-top-color: #1a1a1a;
+  flex-direction: row;
+  align-items: center;
+  padding: 0 16px;
+}
+.r-nbtn {
+  height: 22px;
+  padding: 0 12px;
+  background-color: #181818;
+  border-radius: 3px;
+  justify-content: center;
+  align-items: center;
+}
+.r-nbtn:active { background-color: #333; }
+.r-nt { color: #888; font-size: 11px; }
+
+.r-pg {
+  flex: 1;
+  color: #555;
+  font-size: 11px;
+  text-align: center;
 }
 </style>

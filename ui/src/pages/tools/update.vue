@@ -87,6 +87,7 @@
 
 <script>
 // 这里逻辑部分完全不动，只改UI表现，保证功能正常
+import { APP_VERSION_JSON_URL, createLegacyAppDownloadUrl } from '../../res/base.js';
 import { nowVersion } from '../../res/version.js';
 
 export default {
@@ -119,7 +120,7 @@ export default {
       if (!this.Fetch) this.initBridge();
       this.step = 'checking'; this.isError = false; this.fakeProgress = 0;
       try {
-        const res = await this.Fetch.fetch('https://sq.loliyc.com/a/posc/version.json', { method: 'GET', timeout: 5000 });
+        const res = await this.Fetch.fetch(APP_VERSION_JSON_URL, { method: 'GET', timeout: 5000 });
         if (res.ok) {
           let json = JSON.parse(res.body || await res.text());
           if (json && json.version) {
@@ -133,7 +134,7 @@ export default {
       if (!this.Shell) return;
       const fileName = `loli_v${this.latestVersion}.amr`;
       this.downloadFileName = fileName;
-      this.downloadUrl = `https://sq.loliyc.com/a/posc/${fileName}`;
+      this.downloadUrl = createLegacyAppDownloadUrl(fileName);
       this.savedPath = `/userdisk/Favorite/${fileName}`;
       this.step = 'downloading';
       //this.Shell.exec('mkdir -p /userdisk/Favorite/');
@@ -165,8 +166,8 @@ export default {
 <style scoped>
 /* 背景 */
 .app {
-  width: 966px;
-  height: 280px;
+  width: 100%;
+  height: 100%;
   background-color: #0F172A; /* 暗蓝 */
   align-items: center;
   padding-top: 30px;

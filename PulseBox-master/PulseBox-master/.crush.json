@@ -1,0 +1,9 @@
+{
+  "$schema": "https://charm.land/crush.json",
+  "mcp": {
+    "mcp-icon": {
+      "type": "sse",
+      "url": "https://mcp.api-inference.modelscope.net/a3f6db7681a04c/sse"
+    }
+  }
+}

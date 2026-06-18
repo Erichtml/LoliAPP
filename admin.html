@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Chaty 绠＄悊椤?/title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0f1115;
+      --panel: #171a21;
+      --panel-2: #1f2430;
+      --text: #edf2f7;
+      --muted: #94a3b8;
+      --green: #22c55e;
+      --orange: #f97316;
+      --blue: #3b82f6;
+      --border: #2b3342;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    .page {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 24px;
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    .title {
+      font-size: 28px;
+      font-weight: 700;
+    }
+    .sub {
+      color: var(--muted);
+      margin-top: 6px;
+      font-size: 14px;
+    }
+    .actions {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+    }
+    .btn {
+      border: 0;
+      border-radius: 10px;
+      background: var(--blue);
+      color: #fff;
+      padding: 10px 14px;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+      margin-bottom: 20px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+    }
+    .card .label {
+      color: var(--muted);
+      font-size: 13px;
+      margin-bottom: 8px;
+    }
+    .card .value {
+      font-size: 28px;
+      font-weight: 700;
+    }
+    .table-wrap {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    thead {
+      background: var(--panel-2);
+    }
+    th, td {
+      text-align: left;
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border);
+      font-size: 14px;
+      vertical-align: middle;
+    }
+    tbody tr:hover {
+      background: rgba(255, 255, 255, 0.03);
+    }
+    .status {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 600;
+    }
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+    .online { background: var(--green); }
+    .offline { background: var(--orange); }
+    .battery {
+      font-weight: 600;
+    }
+    .muted { color: var(--muted); }
+    .error {
+      color: #fecaca;
+      background: rgba(127, 29, 29, 0.35);
+      border: 1px solid rgba(248, 113, 113, 0.35);
+      border-radius: 10px;
+      padding: 12px 14px;
+      margin-bottom: 16px;
+      display: none;
+    }
+    @media (max-width: 900px) {
+      .grid { grid-template-columns: 1fr; }
+      .header { flex-direction: column; align-items: flex-start; }
+      th, td { padding: 12px; font-size: 13px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <div class="header">
+      <div>
+        <div class="title">Chaty 绠＄悊椤?/div>
+        <div class="sub" id="subtitle">姝ｅ湪鍔犺浇璁惧鐘舵€?..</div>
+      </div>
+      <div class="actions">
+        <button class="btn" id="refreshBtn">绔嬪嵆鍒锋柊</button>
+      </div>
+    </div>
+
+    <div class="error" id="errorBox"></div>
+
+    <div class="grid">
+      <div class="card">
+        <div class="label">璁惧鎬绘暟</div>
+        <div class="value" id="totalCount">0</div>
+      </div>
+      <div class="card">
+        <div class="label">鍦ㄧ嚎璁惧</div>
+        <div class="value" id="onlineCount">0</div>
+      </div>
+      <div class="card">
+        <div class="label">蹇冭烦瓒呮椂闃堝€?/div>
+        <div class="value" id="timeoutVal">45s</div>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>鐘舵€?/th>
+            <th>璁惧鏄电О</th>
+            <th>璁惧 ID</th>
+            <th>鐢甸噺</th>
+            <th>鏈€鍚庡績璺?/th>
+            <th>涓婃涓婄嚎</th>
+            <th>涓婃绂荤嚎</th>
+            <th>宸插悓姝ュ簭鍙?/th>
+          </tr>
+        </thead>
+        <tbody id="deviceRows">
+          <tr><td colspan="8" class="muted">鏆傛棤鏁版嵁</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var params = new URLSearchParams(location.search);
+      var token = params.get('token') || '';
+      var errorBox = document.getElementById('errorBox');
+      var subtitle = document.getElementById('subtitle');
+      var rows = document.getElementById('deviceRows');
+      var totalCount = document.getElementById('totalCount');
+      var onlineCount = document.getElementById('onlineCount');
+      var timeoutVal = document.getElementById('timeoutVal');
+      var refreshBtn = document.getElementById('refreshBtn');
+
+      function escapeHtml(value) {
+        return String(value == null ? '' : value)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function formatTs(ts) {
+        if (!ts) return '<span class="muted">-</span>';
+        var d = new Date(ts * 1000);
+        var y = d.getFullYear();
+        var m = String(d.getMonth() + 1).padStart(2, '0');
+        var day = String(d.getDate()).padStart(2, '0');
+        var hh = String(d.getHours()).padStart(2, '0');
+        var mm = String(d.getMinutes()).padStart(2, '0');
+        var ss = String(d.getSeconds()).padStart(2, '0');
+        return y + '-' + m + '-' + day + ' ' + hh + ':' + mm + ':' + ss;
+      }
+
+      function setError(message) {
+        if (!message) {
+          errorBox.style.display = 'none';
+          errorBox.textContent = '';
+          return;
+        }
+        errorBox.style.display = 'block';
+        errorBox.textContent = message;
+      }
+
+      function renderDevices(payload) {
+        var data = payload && payload.data ? payload.data : {};
+        var devices = Array.isArray(data.devices) ? data.devices : [];
+        totalCount.textContent = String(data.total_count || devices.length || 0);
+        onlineCount.textContent = String(data.online_count || 0);
+        timeoutVal.textContent = String(data.heartbeat_timeout || 45) + 's';
+        subtitle.textContent = '鏈€杩戝埛鏂? ' + formatTs(data.now || 0);
+
+        if (devices.length === 0) {
+          rows.innerHTML = '<tr><td colspan="8" class="muted">鏆傛棤璁惧</td></tr>';
+          return;
+        }
+
+        rows.innerHTML = devices.map(function (item) {
+          var online = !!item.online;
+          var batteryStatus = item.battery_status ? '<div class="muted">' + escapeHtml(item.battery_status) + '</div>' : '';
+          var battery = (item.battery === undefined || item.battery === null || item.battery < 0)
+            ? '<span class="muted">鏈煡</span>'
+            : '<span class="battery">' + escapeHtml(item.battery) + '%</span>' + batteryStatus;
+          return [
+            '<tr>',
+            '<td><span class="status"><span class="dot ' + (online ? 'online' : 'offline') + '"></span>' + (online ? '鍦ㄧ嚎' : '绂荤嚎') + '</span></td>',
+            '<td>' + escapeHtml(item.nickname || item.token || '-') + '</td>',
+            '<td><span class="muted">' + escapeHtml(item.token || '-') + '</span></td>',
+            '<td>' + battery + '</td>',
+            '<td>' + formatTs(item.last_seen) + '</td>',
+            '<td>' + formatTs(item.last_online_at || item.connected_at) + '</td>',
+            '<td>' + formatTs(item.last_offline_at) + '</td>',
+            '<td>' + escapeHtml(item.last_seq || 0) + '</td>',
+            '</tr>'
+          ].join('');
+        }).join('');
+      }
+
+      function fetchDevices() {
+        if (!token) {
+          setError('缂哄皯 token锛屾纭湴鍧€搴斾负 /admin?token=<CHATY_ADMIN_TOKEN>');
+          return;
+        }
+        fetch('/admin/api/devices?token=' + encodeURIComponent(token), { cache: 'no-store' })
+          .then(function (resp) {
+            if (!resp.ok) throw new Error('HTTP ' + resp.status);
+            return resp.json();
+          })
+          .then(function (payload) {
+            if (!payload || payload.ok === false) {
+              throw new Error((payload && payload.error) || '鍔犺浇澶辫触');
+            }
+            setError('');
+            renderDevices(payload);
+          })
+          .catch(function (err) {
+            setError('鍔犺浇璁惧鍒楄〃澶辫触: ' + (err && err.message ? err.message : err));
+          });
+      }
+
+      refreshBtn.addEventListener('click', fetchDevices);
+      fetchDevices();
+      setInterval(fetchDevices, 5000);
+    })();
+  </script>
+</body>
+</html>
