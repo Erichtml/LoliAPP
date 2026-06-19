@@ -1,5 +1,0 @@
-aiohttp>=3.9
-bilibili-api-python>=16.0
-fastapi>=0.110
-requests>=2.31
-websockets>=12.0
