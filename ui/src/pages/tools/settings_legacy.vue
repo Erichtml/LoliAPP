@@ -1,6 +1,6 @@
 <template>
   <div class="root">
-    
+
     <scroller class="sidebar" show-scrollbar="false" over-scroll="60" over-fling="60">
       <div class="sidebar-content">
         <text class="header-title">设置</text>
@@ -25,7 +25,7 @@
 
     <scroller class="main-panel" show-scrollbar="false" ref="mainScroller" over-scroll="60" over-fling="60">
       <div class="main-content">
-        
+
         <!-- ================= 0. 蓝牙设置 ================= -->
         <div v-if="activeNav === 0" class="page">
           <text class="section-title">状态与信息</text>
@@ -701,7 +701,7 @@
               <div class="divider" v-if="i < logs.length - 1"></div>
             </div>
           </div>
-          
+
           <div class="card" style="margin-top: 14px;">
             <div class="item" @click="clearLogs">
               <div class="item-body"><text class="item-title" style="color: #FF3B30; text-align: center;">清空全部日志</text></div>
@@ -929,7 +929,7 @@
 
         <!-- ================= 6. 账号登录页 (新增) ================= -->
         <div v-if="activeNav === 6" class="page">
-          
+
           <!-- 未登录：登录表单 -->
           <div v-if="!isLoggedIn">
             <div class="login-hero">
@@ -1155,7 +1155,7 @@ import { nowVersion, isCvi, buildCode as generatedBuildCode, clib, appid, pstore
 export default {
   data() {
     return {
-      bridgeModule: null, 
+      bridgeModule: null,
       bridgeReady: false,
       shell: null,
       video: null,
@@ -1313,7 +1313,7 @@ export default {
       // ===== 更新相关 =====
       currentVersion: nowVersion || '1.0.0',
       latestVersion: '',
-      updateStep: 'idle', 
+      updateStep: 'idle',
       updateProgress: 0,
       updateTimer: null,
       dlHandle: null,
@@ -1527,7 +1527,7 @@ export default {
         let M = null;
         try { M = require('bridge'); } catch (e) {console.error(e)}
         if (!M && typeof bridge !== 'undefined') M = bridge;
-        
+
         if (M) {
           this.bridgeModule = M;
           this.systemManager = M.SystemManager || (M.default && M.default.SystemManager) || null;
@@ -2053,7 +2053,7 @@ export default {
     // ==========================================
     // 账号登录相关（全部新增）
     // ==========================================
-    
+
     /** 点击侧栏账号卡片 */
     onAccountCardClick() {
       this.selectNav(6);
@@ -2072,7 +2072,7 @@ export default {
           this.userInfo = Object.assign({}, this.userInfo, saved);
           this.isLoggedIn = true;
           this.log('已恢复登录: ' + saved.id, '#34C759');
-          
+
           // ★ 恢复后刷新用户数据
           setTimeout(() => this.fetchUserInfo(), 800);
         } else if (saved && saved.id && saved.pw) {
@@ -2184,7 +2184,7 @@ export default {
     /** 执行登录 */
     async doLogin() {
       if (this.loginLoading) return;
-      
+
       if (!this.loginForm.id || !this.loginForm.id.trim()) {
         this.loginError = '请输入账号（QQ号）';
         return;
@@ -2197,20 +2197,20 @@ export default {
         this.loginError = 'Fetch 模块不可用';
         return;
       }
-      
+
       this.loginError = '';
       this.loginLoading = true;
       this.log('正在登录...', '#007aff');
-      
+
       try {
         const requestBody = JSON.stringify({
           id: this.loginForm.id.trim(),
           pw: this.loginForm.pw
         });
-        
+
         this.log('发送请求: POST /api/login', '#8e8e93');
         this.log('Body: ' + requestBody, '#8e8e93');
-        
+
         const res = await this.bridgeModule.Fetch.fetch(
           AUTH_LOGIN_URL,
           {
@@ -2221,16 +2221,16 @@ export default {
             verifySSL: false
           }
         );
-        
+
         // ====== 逐步打印 res 的每个字段 ======
         this.log('[1] typeof res = ' + typeof res, '#FF9500');
         this.log('[2] res = ' + JSON.stringify(res), '#FF9500');
-        
+
         if (res) {
           this.log('[3] res.ok = ' + res.ok, '#FF9500');
           this.log('[4] res.status = ' + res.status, '#FF9500');
           this.log('[5] res.url = ' + res.url, '#FF9500');
-          
+
           // 尝试 text()
           let bodyText = '';
           try {
@@ -2239,7 +2239,7 @@ export default {
           } catch(e) {
             this.log('[6] res.text() 异常: ' + e.message, '#FF3B30');
           }
-          
+
           // 尝试 json()
           let data = null;
           try {
@@ -2257,12 +2257,12 @@ export default {
               }
             }
           }
-          
+
           // ====== 处理登录结果 ======
           if (data && data.code === 1) {
             let qqNumber = this.loginForm.id.trim();
             let password = this.loginForm.pw;
-            
+
             this.userInfo = {
               id: qqNumber + '@qq.com',
               nick: qqNumber,
@@ -2274,12 +2274,12 @@ export default {
               cookie: data.cookie || '',
               pw: password
             };
-            
+
             this.isLoggedIn = true;
             this.loginForm.pw = '';
             this.saveLoginSession();
             this.log('登录成功', '#34C759');
-            
+
             // ★ 立即拉取完整用户信息
             this.fetchUserInfo();
           } else if (data) {
@@ -2289,19 +2289,19 @@ export default {
             this.loginError = '响应解析失败 (ok=' + res.ok + ', status=' + res.status + ')';
             this.log('无法解析响应体', '#FF3B30');
           }
-          
+
         } else {
           this.loginError = 'fetch 返回 null';
           this.log('[!] res 为空', '#FF3B30');
         }
-        
+
       } catch(e) {
         // Promise reject 走这里
         this.loginError = '请求失败: ' + (e.message || e || '未知');
         this.log('catch: ' + (e.message || e), '#FF3B30');
         this.log('stack: ' + (e.stack || '无'), '#FF3B30');
       }
-      
+
       this.loginLoading = false;
     },
 
@@ -2312,9 +2312,9 @@ export default {
 
     async fetchUserInfo(retriedAfterRefresh) {
       if (!this.bridgeModule || !this.bridgeModule.Fetch || !this.userInfo.cookie) return;
-      
+
       this.log('正在获取用户信息...', '#8e8e93');
-      
+
       this.bridgeModule.Fetch.fetch(
         AUTH_GET_URL,
         {
@@ -2331,17 +2331,17 @@ export default {
         }
 
         this.log('用户接口返回: ' + JSON.stringify(result), '#8e8e93');
-        
+
         if (result && result.code === 1 && result.data) {
           let d = result.data;
-          
+
           this.userInfo.nick = d.nick || this.userInfo.nick;
           this.userInfo.id = d.id || this.userInfo.id;
           this.userInfo.money = d.money !== undefined ? d.money : this.userInfo.money;
           this.userInfo.point = d.point !== undefined ? d.point : this.userInfo.point;
           this.userInfo.power = d.power !== undefined ? d.power : this.userInfo.power;
           this.userInfo.powerText = ['普通用户', '管理员'][parseInt(this.userInfo.power)] || '普通用户';
-          
+
           // 头像：优先用服务器返回的，否则用QQ头像API
           if (d.avatar) {
             this.userInfo.avatar = d.avatar;
@@ -2352,7 +2352,7 @@ export default {
               this.userInfo.avatar = 'https://q1.qlogo.cn/g?b=qq&nk=' + qq + '&s=100';
             }
           }
-          
+
           this.saveLoginSession();
           this.log('用户信息已更新: ' + this.userInfo.nick, '#34C759');
           this.loginRefreshLoading = false;
@@ -2729,7 +2729,7 @@ export default {
       }
       this.updateStep = 'checking';
       this.log('正在获取版本信息...', '#007aff');
-      
+
       try {
         const res = await this.bridgeModule.Fetch.fetch(APP_VERSION2_URL, { method: 'GET', timeout: 5000 });
         if (res && res.ok) {
@@ -2793,8 +2793,8 @@ export default {
       this.updateProgress = 0;
       this.log(`开始下载: ${fileName}`, '#007aff');
 
-      this.updateTimer = setInterval(() => { 
-        if (this.updateProgress < 95) this.updateProgress += 2; 
+      this.updateTimer = setInterval(() => {
+        if (this.updateProgress < 95) this.updateProgress += 2;
       }, 100);
 
       if (this.bridgeModule && this.bridgeModule.Fetch && typeof this.bridgeModule.Fetch.downloadFile === 'function') {
@@ -2816,8 +2816,8 @@ export default {
         } else {
           this.shell.exec(`miniapp_cli install ${this.shellQuote(this.downloadSavedPath)} > /dev/null 2>&1 &`);
         }
-      } catch(e) { 
-        this.updateStep = 'ready'; 
+      } catch(e) {
+        this.updateStep = 'ready';
         this.log('安装指令执行失败', '#FF3B30');
       }
     },
@@ -2969,8 +2969,8 @@ export default {
 
     log(msg, color) {
       let now = new Date();
-      let timeStr = String(now.getHours()).padStart(2, '0') + ':' + 
-                    String(now.getMinutes()).padStart(2, '0') + ':' + 
+      let timeStr = String(now.getHours()).padStart(2, '0') + ':' +
+                    String(now.getMinutes()).padStart(2, '0') + ':' +
                     String(now.getSeconds()).padStart(2, '0');
       this.logs.push({ msg, color: color || '#8e8e93', time: timeStr });
       if (this.logs.length > 100) this.logs.splice(0, this.logs.length - 100);

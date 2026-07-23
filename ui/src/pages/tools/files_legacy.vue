@@ -1,6 +1,6 @@
 <template>
   <div class="app">
-    
+
     <!-- ================= 侧边栏 ================= -->
     <div class="sidebar">
       <div :class="['tab-item', currentTab === 'search' ? 'tab-active' : '']" @click="switchTab('search')">
@@ -11,7 +11,7 @@
 
     <!-- ================= 主内容区 ================= -->
     <div class="main-content">
-      
+
       <!-- === TAB 1: 首页 === -->
       <div v-if="false" class="panel-home">
         <!-- 存储卡片 -->
@@ -62,7 +62,7 @@
 
       <!-- === TAB 2: 本地文件 === -->
       <div v-if="false" class="panel-files">
-        
+
         <!-- 目录窗口竖栏 -->
         <div class="dirbar">
           <div class="dirbar-top">
@@ -93,7 +93,7 @@
           </div>
 
           <scroller class="file-scroller">
-            <div v-for="(item, index) in fileList" :key="index" 
+            <div v-for="(item, index) in fileList" :key="index"
                  :class="['file-item', selectedFile === item ? 'file-selected' : '']"
                  @click="onFileClick(item)">
               <div :class="['type-tag', 'tag-' + item.type]">
@@ -113,11 +113,11 @@
               <div v-if="selectedFile" class="action-content">
                 <text class="sel-info">已选: {{ selectedFile.name }}</text>
                 <text v-if="clipboard" class="clip-info">{{ clipboard.type === 'cut' ? '剪切' : '复制' }}: {{ clipboard.name }}</text>
-                
+
                 <div v-if="canOpenFile(selectedFile)" class="big-btn primary" @click="handleOpenFile(selectedFile)">
                   <text class="big-btn-text">▶ {{ getActionText(selectedFile) }}</text>
                 </div>
-                
+
                 <div v-if="canOpenWithReader(selectedFile)" class="big-btn secondary" style="margin-top: 8px;" @click="openWithReader(selectedFile)">
                   <text class="big-btn-text">用小说阅读器打开</text>
                 </div>
@@ -136,7 +136,7 @@
                   <div class="square-btn" @click="actionCut"><text class="sq-text">剪切</text></div>
                 </div>
               </div>
-              
+
               <div v-else class="empty-tip">
                 <text class="tip-text">请在左侧选择文件</text>
               </div>
@@ -174,20 +174,20 @@
           <text class="th th-date">修改时间</text>
           <text class="th th-act">操作</text>
         </div>
-        
+
         <scroller class="file-scroller">
           <div v-for="(item, idx) in cloudList" :key="idx" class="cloud-row">
-            
+
             <div class="td td-name-wrap" @click="onCloudItemClick(item)">
               <div :class="['type-tag', item.is_dir ? 'tag-folder' : 'tag-file']">
                 <text class="tag-txt">{{ item.is_dir ? '目录' : '文件' }}</text>
               </div>
               <text class="td-name">{{ item.name }}</text>
             </div>
-            
+
             <text class="td td-size">{{ item.size_readable || '-' }}</text>
             <text class="td td-date">{{ formatTime(item.modified) }}</text>
-            
+
             <!-- 操作按钮组 -->
             <div class="td-act-group">
               <div v-if="item.is_dir" class="act-btn btn-open" @click="enterCloudDir(item.name)">
@@ -198,7 +198,7 @@
                 <div v-if="isVideoFile(item.name)" class="act-btn btn-play" @click="playCloudVideo(item)">
                   <text class="act-text">播放</text>
                 </div>
-                
+
                 <div v-if="!isDownloaded(item)" class="act-btn btn-dl" @click="downloadFile(item)">
                   <text class="act-text">{{ item._downloading ? '下载中...' : '下载' }}</text>
                 </div>
@@ -413,7 +413,7 @@ export default {
       dirWindows: [],
       activeDirId: null,
       clipboard: null,
-      
+
       filesBridge: null, Fetch: null, modal: null, Dbase: null, shell: null,
       fetchUpdateToken: null,
 
@@ -421,11 +421,11 @@ export default {
       ram: { total: '0 MB', used: '0 MB', percent: 0 },
       sys: { isRW: false, fsType: '未知', uptime: '00:00:00' },
       fileList: [],
-      
+
       apiBase: FILES_CLOUD_API_BASE_URL,
-      cloudPath: '', 
+      cloudPath: '',
       cloudList: [],
-      downloadRegistry: {}, 
+      downloadRegistry: {},
       isFetchingCloud: false,
       showDeleteModal: false,
       deleteTargetPath: '',
@@ -527,7 +527,7 @@ export default {
     },
 
     toast(msg) {
-      if (this.modal && this.modal.toast) { this.modal.toast({ message: msg, duration: 2 }); } 
+      if (this.modal && this.modal.toast) { this.modal.toast({ message: msg, duration: 2 }); }
       else { console.log('[TOAST] ' + msg); }
     },
 
@@ -985,7 +985,7 @@ export default {
           this.toast(`云端错误: ${res.status}`);
           this.cloudList = [];
         }
-      } catch (e) { this.toast("网络异常"); } 
+      } catch (e) { this.toast("网络异常"); }
       finally { this.isFetchingCloud = false; }
     },
 
@@ -1031,7 +1031,7 @@ export default {
              this.markSearchIndexStale();
            } else { this.toast("保存失败"); }
         } else { this.toast(`下载失败 HTTP ${res.status}`); }
-      } catch (e) { this.toast("下载异常"); } 
+      } catch (e) { this.toast("下载异常"); }
       finally { item._downloading = false; }
     },
 
@@ -1211,7 +1211,7 @@ export default {
       this.currentPath = parts.join('/') || '/';
       this.refreshFiles();
     },
-    
+
     doAction(cmd, path, extra) {
       if (!this.filesBridge) return;
       const params = { cmd, path };
@@ -1325,7 +1325,7 @@ export default {
       this.currentTab = 'search';
       this.enterSearchTab();
     },
-    
+
     onFileClick(file) { this.selectedFile = file; },
     enterDir(name) {
       this.currentPath = (this.currentPath === '/' ? '' : this.currentPath) + '/' + name;
@@ -1389,10 +1389,10 @@ export default {
 <style scoped lang="less">
 /* ================= 全局 & 布局 ================= */
 .app {
-  width: 100%; 
+  width: 100%;
   height: 100%;
   background-color: #0B0B0E;
-  flex-direction: row; 
+  flex-direction: row;
   overflow: hidden;
 }
 
@@ -1400,50 +1400,50 @@ export default {
 .sidebar {
   width: 80px;
   background-color: #121216;
-  border-right-width: 1px; 
+  border-right-width: 1px;
   border-right-color: rgba(255,255,255,0.03);
   padding-top: 16px;
 }
-.tab-item { 
-  height: 48px; 
-  justify-content: center; 
-  align-items: center; 
-  margin-bottom: 8px; 
-  position: relative; 
+.tab-item {
+  height: 48px;
+  justify-content: center;
+  align-items: center;
+  margin-bottom: 8px;
+  position: relative;
 }
 .tab-text { color: #8E8E93; font-size: 13px; font-weight: bold; }
 .text-active { color: #FFFFFF; }
-.tab-indicator { 
-  position: absolute; 
-  left: 0; 
-  top: 12px; 
-  bottom: 12px; 
-  width: 3px; 
-  background-color: #1ECE9B; 
-  border-radius: 1.5px; 
+.tab-indicator {
+  position: absolute;
+  left: 0;
+  top: 12px;
+  bottom: 12px;
+  width: 3px;
+  background-color: #1ECE9B;
+  border-radius: 1.5px;
 }
 
 /* ================= 主内容区 ================= */
 .main-content { flex: 1; height: 100%; background-color: #0B0B0E; overflow: hidden; }
 
 /* --- TAB 1: 首页 --- */
-.panel-home { 
-  flex-direction: row; 
-  padding: 16px; 
+.panel-home {
+  flex-direction: row;
+  padding: 16px;
   /* 修复1：使用 stretch 让卡片自动撑满屏幕高度，不再缩在中间 */
-  align-items: stretch; 
-  height: 100%; 
+  align-items: stretch;
+  height: 100%;
 }
-.home-card { 
-  flex: 1; 
+.home-card {
+  flex: 1;
   /* 修复1：去掉固定的 height: 160px，让 flex 自动拉伸高度 */
-  background-color: #15151A; 
-  border-radius: 12px; 
-  padding: 16px; 
-  margin-right: 16px; 
-  border-width: 1px; 
-  border-color: rgba(255,255,255,0.05); 
-  justify-content: space-between; 
+  background-color: #15151A;
+  border-radius: 12px;
+  padding: 16px;
+  margin-right: 16px;
+  border-width: 1px;
+  border-color: rgba(255,255,255,0.05);
+  justify-content: space-between;
 }
 .card-title { color: #8E8E93; font-size: 12px; font-weight: bold; margin-bottom: 12px; }
 .chart-box { flex-direction: row; align-items: flex-end; margin-bottom: 8px; }
@@ -1454,13 +1454,13 @@ export default {
 .card-footer { color: #636366; font-size: 11px; }
 
 .kv-box { flex: 1; justify-content: center; }
-.kv-row { 
-  flex-direction: row; 
-  justify-content: space-between; 
-  margin-bottom: 8px; 
-  border-bottom-width: 1px; 
-  border-bottom-color: rgba(255,255,255,0.03); 
-  padding-bottom: 4px; 
+.kv-row {
+  flex-direction: row;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  border-bottom-width: 1px;
+  border-bottom-color: rgba(255,255,255,0.03);
+  padding-bottom: 4px;
 }
 .k { color: #8E8E93; font-size: 11px; }
 .v { color: #EBEBF5; font-size: 11px; font-weight: bold; }
@@ -1509,30 +1509,30 @@ export default {
 .dirbar-item-txt { color: #8E8E93; font-size: 10px; font-weight: bold; lines: 1; text-overflow: ellipsis; }
 .dirbar-item-txt-active { color: #1ECE9B; }
 
-.file-list-area { 
-  flex: 1; 
-  border-right-width: 1px; 
-  border-right-color: rgba(255,255,255,0.03); 
-  padding: 12px; 
+.file-list-area {
+  flex: 1;
+  border-right-width: 1px;
+  border-right-color: rgba(255,255,255,0.03);
+  padding: 12px;
 }
 .list-header { flex-direction: row; align-items: center; margin-bottom: 12px; }
-.path-box { 
-  flex: 1; 
-  background-color: #1C1C22; 
-  padding: 6px 10px; 
-  border-radius: 6px; 
-  margin-right: 10px; 
+.path-box {
+  flex: 1;
+  background-color: #1C1C22;
+  padding: 6px 10px;
+  border-radius: 6px;
+  margin-right: 10px;
 }
 .path-txt { color: #EBEBF5; font-size: 11px; lines: 1; text-overflow: ellipsis; font-family: monospace; }
 
 /* 小导航按钮 */
 .nav-mini-btns { flex-direction: row; }
-.mini-btn { 
-  background-color: #1C1C22; 
-  padding: 6px 12px; 
-  border-radius: 6px; 
-  margin-left: 6px; 
-  justify-content: center; 
+.mini-btn {
+  background-color: #1C1C22;
+  padding: 6px 12px;
+  border-radius: 6px;
+  margin-left: 6px;
+  justify-content: center;
 }
 .mini-btn:active { background-color: #2C2C30; }
 .mini-btn-txt { color: #8E8E93; font-size: 11px; font-weight: bold; }
@@ -1541,29 +1541,29 @@ export default {
 .terminal-btn { background-color: #0A84FF; }
 
 /* 列表项 */
-.file-item { 
-  flex-direction: row; 
-  align-items: center; 
-  padding: 8px 10px; 
-  border-radius: 8px; 
-  margin-bottom: 2px; 
+.file-item {
+  flex-direction: row;
+  align-items: center;
+  padding: 8px 10px;
+  border-radius: 8px;
+  margin-bottom: 2px;
   /* 修复2：默认加上透明边框，防止选中时高度发生跳动 */
   border-width: 1px;
   border-color: transparent;
 }
 .file-item:active { background-color: #1C1C22; }
-.file-selected { 
-  background-color: #15151A; 
+.file-selected {
+  background-color: #15151A;
   /* 修复2：只改变颜色，不改变宽度 */
-  border-color: rgba(30,206,155,0.3); 
+  border-color: rgba(30,206,155,0.3);
 }
 
 /* 文件图标高对比度 */
 .type-tag { width: 36px; padding: 3px 0; border-radius: 4px; margin-right: 10px; align-items: center; }
 .tag-txt { font-size: 10px; font-weight: bold; color: #FFFFFF; }
 
-.tag-folder { background-color: #FF9F0A; } 
-.tag-text { background-color: #0A84FF; }   
+.tag-folder { background-color: #FF9F0A; }
+.tag-text { background-color: #0A84FF; }
 .tag-img { background-color: #32ADE6; }
 .tag-video { background-color: #FF375F; }
 .tag-audio { background-color: #AF52DE; }
@@ -1589,13 +1589,13 @@ export default {
   padding-bottom: 12px;
 }
 .action-content { padding-bottom: 8px; }
-.sel-info { 
-  color: #1ECE9B; 
-  font-size: 12px; 
-  margin-bottom: 12px; 
-  font-weight: bold; 
-  lines: 2; 
-  text-overflow: ellipsis; 
+.sel-info {
+  color: #1ECE9B;
+  font-size: 12px;
+  margin-bottom: 12px;
+  font-weight: bold;
+  lines: 2;
+  text-overflow: ellipsis;
 }
 .clip-info {
   color: #8E8E93;
@@ -1607,16 +1607,16 @@ export default {
 }
 
 .btn-grid { flex-direction: row; justify-content: space-between; }
-.square-btn { 
-  flex: 1; 
-  height: 48px; 
-  background-color: #1C1C22; 
-  border-radius: 8px; 
+.square-btn {
+  flex: 1;
+  height: 48px;
+  background-color: #1C1C22;
+  border-radius: 8px;
   border-width: 1px;
   border-color: rgba(255,255,255,0.06);
-  justify-content: center; 
-  align-items: center; 
-  margin: 0 4px; 
+  justify-content: center;
+  align-items: center;
+  margin: 0 4px;
 }
 .square-btn:active { background-color: #2C2C30; }
 .sq-text { color: #EBEBF5; font-size: 11px; font-weight: bold; }
@@ -1628,19 +1628,19 @@ export default {
 /* 操作按钮高对比度 */
 .big-btn { height: 48px; border-radius: 8px; justify-content: center; align-items: center; }
 .big-btn-text { color: #000000; font-size: 12px; font-weight: bold; }
-.primary { background-color: #1ECE9B; } 
-.secondary { background-color: #EBEBF5; } 
+.primary { background-color: #1ECE9B; }
+.secondary { background-color: #EBEBF5; }
 
 .empty-tip { flex: 1; align-items: center; justify-content: center; }
 .tip-text { color: #636366; font-size: 11px; }
 
-.global-actions { 
-  flex-direction: row; 
-  justify-content: space-between; 
+.global-actions {
+  flex-direction: row;
+  justify-content: space-between;
   margin: 0 16px 16px 16px;
-  border-top-width: 1px; 
-  border-top-color: rgba(255,255,255,0.03); 
-  padding-top: 12px; 
+  border-top-width: 1px;
+  border-top-color: rgba(255,255,255,0.03);
+  padding-top: 12px;
   background-color: #121216;
 }
 
@@ -1817,22 +1817,22 @@ export default {
 
 /* --- TAB 3: 云端文件 --- */
 .panel-cloud { height: 100%; background-color: #0B0B0E; }
-.cloud-toolbar { 
-  flex-direction: row; 
-  padding: 12px 16px; 
-  background-color: #121216; 
-  align-items: center; 
-  border-bottom-width: 1px; 
-  border-bottom-color: rgba(255,255,255,0.03); 
+.cloud-toolbar {
+  flex-direction: row;
+  padding: 12px 16px;
+  background-color: #121216;
+  align-items: center;
+  border-bottom-width: 1px;
+  border-bottom-color: rgba(255,255,255,0.03);
 }
 .cloud-path-box { margin-right: 12px; background-color: #1C1C22; }
 
-.cloud-header { 
-  flex-direction: row; 
-  background-color: #15151A; 
-  padding: 8px 16px; 
-  border-bottom-width: 1px; 
-  border-bottom-color: rgba(255,255,255,0.03); 
+.cloud-header {
+  flex-direction: row;
+  background-color: #15151A;
+  padding: 8px 16px;
+  border-bottom-width: 1px;
+  border-bottom-color: rgba(255,255,255,0.03);
 }
 .th { color: #8E8E93; font-size: 10px; font-weight: bold; }
 .th-name { flex: 1; }
@@ -1840,12 +1840,12 @@ export default {
 .th-date { width: 120px; }
 .th-act { width: 140px; text-align: center; }
 
-.cloud-row { 
-  flex-direction: row; 
-  align-items: center; 
-  padding: 10px 16px; 
-  border-bottom-width: 1px; 
-  border-bottom-color: rgba(255,255,255,0.02); 
+.cloud-row {
+  flex-direction: row;
+  align-items: center;
+  padding: 10px 16px;
+  border-bottom-width: 1px;
+  border-bottom-color: rgba(255,255,255,0.02);
 }
 .cloud-row:active { background-color: #15151A; }
 .td-name-wrap { flex: 1; flex-direction: row; align-items: center; }
@@ -1856,13 +1856,13 @@ export default {
 
 .td-act-group { width: 140px; flex-direction: row; justify-content: center; }
 .file-actions { flex-direction: row; }
-.act-btn { 
-  height: 26px; 
-  padding: 0 12px; 
-  border-radius: 13px; 
-  justify-content: center; 
-  align-items: center; 
-  margin-left: 6px; 
+.act-btn {
+  height: 26px;
+  padding: 0 12px;
+  border-radius: 13px;
+  justify-content: center;
+  align-items: center;
+  margin-left: 6px;
 }
 .act-text { color: #FFFFFF; font-size: 10px; font-weight: bold; }
 
