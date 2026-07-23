@@ -1564,10 +1564,10 @@ export default {
 
 .tag-folder { background-color: #FF9F0A; } 
 .tag-text { background-color: #0A84FF; }   
-.tag-img { background-color: #32ADE6; }    
-.tag-video { background-color: #FF375F; }  
+.tag-img { background-color: #32ADE6; }
+.tag-video { background-color: #FF375F; }
 .tag-audio { background-color: #AF52DE; }
-.tag-file { background-color: #8E8E93; }   
+.tag-file { background-color: #8E8E93; }
 
 .file-name { color: #EBEBF5; font-size: 12px; flex: 1; lines: 1; text-overflow: ellipsis; }
 .text-selected { color: #1ECE9B; font-weight: bold; }

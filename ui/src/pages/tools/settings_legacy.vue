@@ -1161,7 +1161,7 @@ export default {
       video: null,
       Dbase: null,
       activeNav: 8,
-      
+
       navItems: [
         { id: 8, label: '电源管理', sub: '电池与耗电模式', icon: require('./src/res/imgs/settings.png'), bg: '#34C759' },
         { id: 9, label: '任务管理器', sub: '应用与进程占用', icon: require('./src/res/imgs/developer.png'), bg: '#0A84FF' }

@@ -177,12 +177,12 @@ build_target() {
   mkdir -p libs
   # 将编译好的 C++ 动态库放进 ui/libs，供打包机打包进最终 amr
   cp "$PRODUCE_DIR/$OUTPUT" libs/libjsapi_bridge.so
-  
+
   # 清理旧的 .amr 包，防止拿到缓存
   rm -f *.amr
-  
+
   npm run build:prod
-  
+
   local ui_amr=""
   local candidate
   for candidate in *.amr; do
