@@ -28,12 +28,22 @@ public:
     // Returns: [tableName1, tableName2, ...]
     void list(JQUTIL_NS::JQFunctionInfo &info);
 
+    // 5. 追加日志
+    // JS: Dbase.appendLog(channel, message)
+    // Returns: current log file path
+    void appendLog(JQUTIL_NS::JQFunctionInfo &info);
+
     // 静态工厂方法：用于注册到 JS 环境
     static JSValue CreateClass(JQUTIL_NS::JQModuleEnv* env);
 
+    // App 销毁时调用，立即落盘所有脏缓存数据
+    static void ForceReleaseAll();
+
 private:
     std::string getFilePath(const std::string& tableName);
+    std::string getLogFilePath(const std::string& channel);
     const std::string baseDir = "/userdisk/loli/datas/";
+    const std::string logBaseDir = "/userdisk/loli/logs/";
 };
 
 #endif // DATAS_H

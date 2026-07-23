@@ -1,477 +1,2402 @@
 <template>
-  <div class="app">
-    <!-- 左侧：日志区 -->
-    <div class="log-area">
-      <text class="log-title">SYSTEM LOGS</text>
-      <div class="log-box">
-        <text v-for="(item, i) in logs" :key="i" class="log-text" :style="{color: item.color}">> {{item.msg}}</text>
+  <div class="root">
+
+    <scroller class="sidebar" show-scrollbar="false" over-scroll="60" over-fling="60">
+      <div class="sidebar-content">
+        <text class="header-title">设置</text>
+
+        <div class="search-bar" @click="openKeyboard('search')">
+          <image class="search-icon" :src="require('./src/res/imgs/svg_search.png')"></image>
+          <text class="search-text">{{ searchText || '搜索系统设置项' }}</text>
+        </div>
+
+        <!-- ========== 新增：账号卡片（小米风格） ========== -->
+        <div class="account-card" @click="onAccountCardClick">
+          <!-- 未登录状态 -->
+          <div v-if="!isLoggedIn" class="account-row">
+            <div class="account-avatar-placeholder">
+              <text class="avatar-placeholder-text">未</text>
+            </div>
+            <div class="account-info">
+              <text class="account-name">登录砂糖云账号</text>
+              <text class="account-hint">查看余额、同步数据</text>
+            </div>
+            <text class="arrow" style="color: #555;">›</text>
+          </div>
+          <!-- 已登录状态 -->
+          <div v-else class="account-row">
+            <image class="account-avatar" :src="userInfo.avatar || ''" v-if="userInfo.avatar"></image>
+            <div class="account-avatar-placeholder" v-else style="background-color: #34C759;">
+              <text class="avatar-placeholder-text">{{ (userInfo.nick || '?')[0] }}</text>
+            </div>
+            <div class="account-info">
+              <text class="account-name">{{ userInfo.nick || '已登录' }}</text>
+              <text class="account-hint">{{ userInfo.id || '' }}</text>
+            </div>
+            <text class="arrow" style="color: #555;">›</text>
+          </div>
+        </div>
+        <!-- ========== 账号卡片结束 ========== -->
+
+        <div class="card">
+          <div v-for="(item, i) in visibleNavItems" :key="item.id">
+            <div class="item" @click="selectNav(item.id)" :style="{ backgroundColor: activeNav === item.id ? '#2c2c2e' : 'transparent' }">
+              <div class="icon-box" :style="{ backgroundColor: item.bg }">
+                <image class="icon-img" :src="item.icon" resize="contain"></image>
+              </div>
+              <div class="item-body">
+                <text class="item-title">{{ item.label }}</text>
+                <text class="item-subtitle" v-if="item.sub">{{ item.sub }}</text>
+              </div>
+              <div v-if="item.id === 1" class="mini-dot" :style="{ backgroundColor: bridgeReady ? '#34C759' : '#FF3B30' }"></div>
+            </div>
+            <div class="divider" v-if="i < visibleNavItems.length - 1"></div>
+          </div>
+        </div>
       </div>
-      
-      <!-- 系统信息栏 -->
-      <div class="info-bar">
-        <div class="info-item">
-          <text class="info-label">屏幕</text>
-          <text class="info-value">{{ screenInfo }}</text>
-        </div>
-        <div class="info-item">
-          <text class="info-label">音频</text>
-          <div class="driver-status">
-            <div class="mini-dot" :style="{backgroundColor: audioDriver.ready ? '#00e676':'#ff5252'}"></div>
-            <text class="info-value">{{ audioDriver.name }}</text>
+    </scroller>
+
+    <scroller class="main-panel" show-scrollbar="false" ref="mainScroller" over-scroll="60" over-fling="60">
+      <div class="main-content">
+
+        <!-- ================= 0. 蓝牙设置 ================= -->
+        <div v-if="activeNav === 0" class="page">
+          <text class="section-title">状态与信息</text>
+          <div class="card">
+            <div class="item">
+              <div class="item-body">
+                <text class="item-title">SBC Quality</text>
+                <text class="item-subtitle">当前蓝牙音频编码等级</text>
+              </div>
+              <text class="status-text" :style="{ color: btQuality >= 2 ? '#34C759' : '#8e8e93' }">{{ btQualityLabel }}</text>
+            </div>
+            <div class="divider"></div>
+            <div class="item">
+              <div class="item-body">
+                <text class="item-title">服务状态</text>
+              </div>
+              <text class="status-text">{{ btProcess }}</text>
+            </div>
+          </div>
+
+          <text class="section-title">切换音质</text>
+          <div class="card">
+            <div class="item" @click="setBtQuality(0)">
+              <div class="item-body">
+                <text class="item-title">以 Quality 0 启动</text>
+                <text class="item-subtitle">标准质量 · 默认参数</text>
+              </div>
+              <text class="arrow">›</text>
+            </div>
+            <div class="divider"></div>
+            <div class="item" @click="setBtQuality(2)">
+              <div class="item-body">
+                <text class="item-title">以 Quality 2 启动</text>
+                <text class="item-subtitle">高音质 · 推荐使用</text>
+              </div>
+              <div class="badge"><text class="badge-text">推荐</text></div>
+            </div>
+            <div class="divider"></div>
+            <div class="item" @click="setBtQuality(3)">
+              <div class="item-body">
+                <text class="item-title">以 Quality 3 启动</text>
+                <text class="item-subtitle">极高音质 · 实验性</text>
+              </div>
+              <div class="badge-orange"><text class="badge-text-orange">实验</text></div>
+            </div>
           </div>
         </div>
-        <div class="info-item">
-          <text class="info-label">视频</text>
-          <div class="driver-status">
-            <div class="mini-dot" :style="{backgroundColor: videoDriver.ready ? '#00e676':'#ff5252'}"></div>
-            <text class="info-value">{{ videoDriver.name }}</text>
+
+        <!-- ================= 9. 线路选择 ================= -->
+        <div v-if="activeNav === 9" class="page">
+          <text class="section-title">线路选择</text>
+          <div class="card">
+            <div v-for="(option, index) in networkRouteOptions" :key="option.value">
+              <div class="item" @click="selectNetworkRoute(option.value)">
+                <div class="item-body">
+                  <text class="item-title">{{ option.label }}</text>
+                  <text class="item-subtitle">{{ option.desc }}</text>
+                </div>
+                <div v-if="adaptationConfigs.networkRouteMode === option.value" class="mini-dot" style="background-color: #007AFF; width: 10px; height: 10px; border-radius: 5px;"></div>
+              </div>
+              <div v-if="index < networkRouteOptions.length - 1" class="divider"></div>
+            </div>
           </div>
+        </div>
+
+        <!-- ================= 8. 设备信息 ================= -->
+        <div v-if="activeNav === 8" class="page">
+          <div v-if="deviceInfoLoading" class="log-empty">
+            <text class="log-empty-text">正在加载设备信息... {{ deviceInfoLoadingStep }}</text>
+          </div>
+
+          <div v-else-if="deviceInfoError" class="card">
+            <div class="item">
+              <div class="item-body">
+                <text class="item-title" style="color: #FF3B30;">错误</text>
+                <text class="item-subtitle">{{ deviceInfoError }}</text>
+              </div>
+            </div>
+          </div>
+
+          <div v-else>
+            <text class="section-title">基本信息</text>
+            <div class="card">
+              <div class="item">
+                <div class="item-body">
+                  <text class="item-title">设备ID</text>
+                  <text class="item-subtitle">{{ deviceId || '未知' }}</text>
+                </div>
+              </div>
+              <div class="divider"></div>
+              <div class="item">
+                <div class="item-body">
+                  <text class="item-title">IP 地址</text>
+                  <text class="item-subtitle">{{ ipAddress || '未知' }}</text>
+                </div>
+              </div>
+              <div class="divider"></div>
+              <div class="item">
+                <div class="item-body">
+                  <text class="item-title">槽位信息</text>
+                  <text class="item-subtitle">{{ slotInfo || '未知' }}</text>
+                </div>
+              </div>
+            </div>
+
+            <text class="section-title">系统信息</text>
+            <div class="card">
+              <div class="item">
+                <div class="item-body">
+                  <text class="item-title">设备型号</text>
+                  <text class="item-subtitle">{{ systemInfo.model || '未知' }}</text>
+                </div>
+              </div>
+              <div class="divider"></div>
+              <div class="item">
+                <div class="item-body">
+                  <text class="item-title">内核版本</text>
+                  <text class="item-subtitle">{{ systemInfo.kernel || '未知' }}</text>
+                </div>
+              </div>
+              <div class="divider"></div>
+              <div class="item">
+                <div class="item-body">
+                  <text class="item-title">系统版本</text>
+                  <text class="item-subtitle">{{ systemInfo.version || '未知' }}</text>
+                </div>
+              </div>
+            </div>
+
+            <text class="section-title">电池与电源</text>
+            <div class="card">
+              <div class="item">
+                <div class="item-body">
+                  <text class="item-title">当前电量</text>
+                  <text class="item-subtitle">{{ batteryPercent }}</text>
+                </div>
+                <text class="status-text">{{ batteryStatus || '未知' }}</text>
+              </div>
+            </div>
+
+            <text class="section-title">根文件系统</text>
+            <div class="card">
+              <div class="item">
+                <div class="item-body">
+                  <text class="item-title">挂载类型</text>
+                  <text class="item-subtitle">{{ rootFilesystem.type || '未知' }}</text>
+                </div>
+                <text class="status-text">{{ rootFilesystem.readWrite || '未知' }}</text>
+              </div>
+              <div class="divider"></div>
+              <div class="item">
+                <div class="item-body">
+                  <text class="item-title">挂载选项</text>
+                  <text class="item-subtitle">{{ rootFilesystem.mountOptions || '未知' }}</text>
+                </div>
+              </div>
+            </div>
+
+            <text class="section-title">资源利用率</text>
+            <div class="card" style="padding: 14px 16px;">
+              <!-- 存储 -->
+              <div style="margin-bottom: 16px;">
+                <div style="flex-direction: row; justify-content: space-between; margin-bottom: 8px;">
+                  <text class="item-title">存储</text>
+                  <text class="status-text">{{ storageLine }}</text>
+                </div>
+                <div class="progress-track" style="width: 100%; height: 8px; margin-top: 0;">
+                  <div class="progress-bar" :style="{ width: safePercent(storageInfo.percent) + '%', backgroundColor: '#1ECE9B' }"></div>
+                </div>
+                <text class="item-subtitle" style="margin-top: 6px;">{{ storageSubLine }}</text>
+              </div>
+              <div class="divider" style="margin-left: -16px; margin-right: -16px; margin-bottom: 16px;"></div>
+              
+              <!-- 内存 -->
+              <div style="margin-bottom: 16px;">
+                <div style="flex-direction: row; justify-content: space-between; margin-bottom: 8px;">
+                  <text class="item-title">运行内存</text>
+                  <text class="status-text">{{ memoryLine }}</text>
+                </div>
+                <div class="progress-track" style="width: 100%; height: 8px; margin-top: 0;">
+                  <div class="progress-bar" :style="{ width: safePercent(memoryInfo.mem.percent) + '%', backgroundColor: '#ff9f0a' }"></div>
+                </div>
+                <text class="item-subtitle" style="margin-top: 6px;">{{ memorySubLine }}</text>
+              </div>
+              <div class="divider" style="margin-left: -16px; margin-right: -16px; margin-bottom: 16px;"></div>
+
+              <!-- Swap -->
+              <div>
+                <div style="flex-direction: row; justify-content: space-between; margin-bottom: 8px;">
+                  <text class="item-title">交换空间 (Swap)</text>
+                  <text class="status-text">{{ swapLine }}</text>
+                </div>
+                <div class="progress-track" style="width: 100%; height: 8px; margin-top: 0;">
+                  <div class="progress-bar" :style="{ width: safePercent(memoryInfo.swap.percent) + '%', backgroundColor: '#ff375f' }"></div>
+                </div>
+                <text class="item-subtitle" style="margin-top: 6px;">{{ swapSubLine }}</text>
+              </div>
+            </div>
+
+          </div>
+        </div>
+
+        <!-- ================= 1. 开发者选项 ================= -->
+        <div v-if="activeNav === 1" class="page">
+          <text class="section-title">系统调试</text>
+          <div class="card">
+            <div class="item" @click="toggleAdb">
+              <div class="item-body">
+                <text class="item-title">ADB 跳过密码</text>
+                <text class="item-subtitle">{{ adbState ? '验证文件已存在' : '验证文件不存在' }}</text>
+              </div>
+              <div class="toggle" :style="{ backgroundColor: adbState ? '#007aff' : '#39393d' }">
+                <div class="toggle-thumb" :style="{ transform: adbState ? 'translateX(18px)' : 'translateX(0px)' }"></div>
+              </div>
+            </div>
+            <div class="divider"></div>
+            <div class="item" @click="toggleAdaptationConfig('enableShell', '开启桌面终端')">
+              <div class="item-body">
+                <text class="item-title">开启桌面终端</text>
+                <text class="item-subtitle">允许在桌面直接进入终端环境</text>
+              </div>
+              <div class="toggle" :style="{ backgroundColor: adaptationConfigs.enableShell ? '#34C759' : '#39393d' }">
+                <div class="toggle-thumb" :style="{ transform: adaptationConfigs.enableShell ? 'translateX(18px)' : 'translateX(0px)' }"></div>
+              </div>
+            </div>
+          </div>
+
+          <text class="section-title">驱动状态</text>
+          <div class="card">
+            <div class="item">
+              <div class="item-body"><text class="item-title">音频驱动</text></div>
+              <text class="status-text">{{ audioDriver.name }}</text>
+            </div>
+            <div class="divider"></div>
+            <div class="item">
+              <div class="item-body"><text class="item-title">视频驱动</text></div>
+              <text class="status-text">{{ videoDriver.name }}</text>
+            </div>
+            <div class="divider"></div>
+            <div class="item">
+              <div class="item-body"><text class="item-title">屏幕分辨率</text></div>
+              <text class="status-text">{{ screenInfo }}</text>
+            </div>
+            <div class="divider"></div>
+            <div class="item">
+              <div class="item-body"><text class="item-title">旋转角度</text></div>
+              <text class="status-text">{{ screenRotation }}</text>
+            </div>
+          </div>
+
+          <text class="section-title">高级操作</text>
+          <div class="card">
+            <div class="item" @click="reloadDriver('network', '重载网卡')">
+              <div class="item-body">
+                <text class="item-title">重载网卡</text>
+                <text class="item-subtitle">insmod bes2600.ko</text>
+              </div>
+              <text class="arrow">›</text>
+            </div>
+            <div class="divider"></div>
+            <div class="item" @click="reloadDriver('audio', '重载音频')">
+              <div class="item-body">
+                <text class="item-title">重载音频</text>
+                <text class="item-subtitle">重启 audioserver</text>
+              </div>
+              <text class="arrow">›</text>
+            </div>
+            <div class="divider"></div>
+            <div class="item" @click="reloadDriver('video', '重载视频')">
+              <div class="item-body">
+                <text class="item-title">重载视频</text>
+                <text class="item-subtitle">重启 surfaceflinger</text>
+              </div>
+              <text class="arrow">›</text>
+            </div>
+          </div>
+        </div>
+
+        <!-- ================= 2. 操作日志 ================= -->
+        <div v-if="activeNav === 2" class="page">
+          <text class="section-title">实时日志</text>
+          <div class="card">
+            <div v-if="logs.length === 0" class="log-empty">
+              <text class="log-empty-text">暂无日志</text>
+            </div>
+            <div v-for="(item, i) in logs" :key="i">
+              <div class="log-item" :ref="'logRow' + i">
+                <text class="log-time">{{ item.time }}</text>
+                <div class="log-dot" :style="{ backgroundColor: item.color }"></div>
+                <text class="log-msg" :style="{ color: item.color }">{{ item.msg }}</text>
+              </div>
+              <div class="divider" v-if="i < logs.length - 1"></div>
+            </div>
+          </div>
+
+          <div class="card" style="margin-top: 14px;">
+            <div class="item" @click="clearLogs">
+              <div class="item-body"><text class="item-title" style="color: #FF3B30; text-align: center;">清空全部日志</text></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ================= 3. 软件版本 ================= -->
+        <div v-if="activeNav === 3" class="page">
+          <div class="update-header">
+            <text class="app-brand">LoliAPP</text>
+            <text class="app-version">当前版本：v{{ currentVersion }}</text>
+
+            <div v-if="updateStep === 'checking'" class="update-status">
+              <text class="status-txt">正在检查更新...</text>
+            </div>
+            <div v-if="updateStep === 'latest'" class="update-status">
+              <text class="status-txt">已是最新版本</text>
+            </div>
+            <div v-if="updateStep === 'found'" class="update-btn" @click="startDownload">
+              <text class="update-btn-txt">点击更新 v{{ latestVersion }}</text>
+            </div>
+            <div v-if="updateStep === 'downloading'" class="update-progress-box">
+              <text class="status-txt">正在下载新版本... {{ updateProgress }}%</text>
+              <div class="progress-track">
+                <div class="progress-bar" :style="{ width: updateProgress + '%' }"></div>
+              </div>
+            </div>
+            <div v-if="updateStep === 'ready'" class="update-btn ready-btn" @click="startInstall">
+              <text class="update-btn-txt">立即安装</text>
+            </div>
+            <div v-if="updateStep === 'installing'" class="update-status">
+              <text class="status-txt blink">正在安装，请稍候...</text>
+            </div>
+          </div>
+
+          <text class="section-title" v-if="changelogList.length > 0">版本更新记录</text>
+          <div class="card" v-for="(block, idx) in changelogList" :key="'log'+idx" style="margin-bottom: 14px; padding: 14px 16px;">
+            <text class="log-version-title">{{ block.version }}</text>
+            <text class="log-line" v-for="(line, lidx) in block.lines" :key="'line'+lidx">{{ line }}</text>
+          </div>
+        </div>
+
+        <!-- ================= 4. 数据管理 ================= -->
+        <div v-if="activeNav === 4" class="page">
+          <text class="section-title">本地数据库管理 ({{ dbFiles.length }})</text>
+          <div class="card">
+            <div v-if="dbFiles.length === 0" class="log-empty">
+              <text class="log-empty-text">暂无数据库文件</text>
+            </div>
+            <div v-for="(db, i) in dbFiles" :key="i">
+              <div class="item" @click="confirmDeleteDb(db)">
+                <div class="item-body">
+                  <text class="item-title">{{ db }}.db</text>
+                </div>
+                <text class="arrow" style="color: #FF3B30; font-size: 13px;">删除</text>
+              </div>
+              <div class="divider" v-if="i < dbFiles.length - 1"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ================= 5. 偏好设置 ================= -->
+        <div v-if="activeNav === 5" class="page">
+          <text class="section-title">个性化</text>
+          <div class="card">
+            <div class="item" @click="toggleAdaptationConfig('useDesktopImageBackground', '使用图片作为桌面背景')">
+              <div class="item-body">
+                <text class="item-title">使用图片作为桌面背景</text>
+                <text class="item-subtitle">开启后桌面将显示自定义图片背景</text>
+              </div>
+              <div class="toggle" :style="{ backgroundColor: adaptationConfigs.useDesktopImageBackground ? '#34C759' : '#39393d' }">
+                <div class="toggle-thumb" :style="{ transform: adaptationConfigs.useDesktopImageBackground ? 'translateX(18px)' : 'translateX(0px)' }"></div>
+              </div>
+            </div>
+            <div class="divider"></div>
+            <div class="item" @click="selectDesktopBackgroundImage">
+              <div class="item-body">
+                <text class="item-title">选择桌面背景图片</text>
+                <text class="item-subtitle">{{ adaptationConfigs.desktopBackgroundImagePath ? ('已选择：' + adaptationConfigs.desktopBackgroundImagePath) : '从相册选择一张图片' }}</text>
+              </div>
+              <text class="arrow">›</text>
+            </div>
+            <div class="divider"></div>
+            <div v-if="!adaptationConfigs.hidePasswordChangeEntry" class="item" @click="openKeyboard('desktopEntrySecret')">
+              <div class="item-body">
+                <text class="item-title">进入桌面暗号</text>
+                <text class="item-subtitle">纯数字，用于计算器页面进入桌面</text>
+              </div>
+              <div class="adapt-input-box">
+                <text class="adapt-input-text">{{ adaptationConfigs.desktopEntrySecret || '1999' }}</text>
+              </div>
+              <text class="arrow">›</text>
+            </div>
+            <div v-if="!adaptationConfigs.hidePasswordChangeEntry" class="divider"></div>
+            <div class="item" @click="toggleAdaptationConfig('pageTestSecretEnabled', '页面测试暗号入口')">
+              <div class="item-body">
+                <text class="item-title">页面测试暗号入口</text>
+                <text class="item-subtitle">关闭后，1998/1997 等暗号无法跳转页面</text>
+              </div>
+              <div class="toggle" :style="{ backgroundColor: adaptationConfigs.pageTestSecretEnabled ? '#34C759' : '#39393d' }">
+                <div class="toggle-thumb" :style="{ transform: adaptationConfigs.pageTestSecretEnabled ? 'translateX(18px)' : 'translateX(0px)' }"></div>
+              </div>
+            </div>
+          </div>
+
+          <text class="section-title">偏好设置</text>
+          <div class="card">
+            <div class="item" @click="toggleAdaptationConfig('nativeSoftKeyboard', '原生软键盘')">
+              <div class="item-body">
+                <text class="item-title">使用原生软键盘</text>
+                <text class="item-subtitle">在输入框获得焦点时调用系统的虚拟键盘</text>
+              </div>
+              <div class="toggle" :style="{ backgroundColor: adaptationConfigs.nativeSoftKeyboard ? '#34C759' : '#39393d' }">
+                <div class="toggle-thumb" :style="{ transform: adaptationConfigs.nativeSoftKeyboard ? 'translateX(18px)' : 'translateX(0px)' }"></div>
+              </div>
+            </div>
+            <div class="divider"></div>
+            <div class="item" @click="toggleAdaptationConfig('useSystemVideoPlayer', '系统视频播放器')">
+              <div class="item-body">
+                <text class="item-title">使用系统视频播放器</text>
+                <text class="item-subtitle">播放时跳转到系统播放器，支持倍速与缩放</text>
+              </div>
+              <div class="toggle" :style="{ backgroundColor: adaptationConfigs.useSystemVideoPlayer ? '#34C759' : '#39393d' }">
+                <div class="toggle-thumb" :style="{ transform: adaptationConfigs.useSystemVideoPlayer ? 'translateX(18px)' : 'translateX(0px)' }"></div>
+              </div>
+            </div>
+          </div>
+
+          <text class="section-title">适配选项</text>
+          <div class="card">
+            <div class="item" @click="toggleDisableSystemWhitelist()">
+              <div class="item-body">
+                <text class="item-title">禁用系统软件白名单</text>
+                <text class="item-subtitle">开启后可防止第三方软件被系统删除</text>
+              </div>
+              <div class="toggle" :style="{ backgroundColor: adaptationConfigs.disableSystemWhitelist ? '#34C759' : '#39393d' }">
+                <div class="toggle-thumb" :style="{ transform: adaptationConfigs.disableSystemWhitelist ? 'translateX(18px)' : 'translateX(0px)' }"></div>
+              </div>
+            </div>
+            <div class="divider"></div>
+            <div class="item" @click="toggleAdaptationConfig('p5VideoCoords', 'P5 视频坐标')">
+              <div class="item-body">
+                <text class="item-title">P5 视频坐标</text>
+                <text class="item-subtitle">针对特定屏幕比例修复视频画面偏移问题</text>
+              </div>
+              <div class="toggle" :style="{ backgroundColor: adaptationConfigs.p5VideoCoords ? '#34C759' : '#39393d' }">
+                <div class="toggle-thumb" :style="{ transform: adaptationConfigs.p5VideoCoords ? 'translateX(18px)' : 'translateX(0px)' }"></div>
+              </div>
+            </div>
+            <div class="divider"></div>
+            <div v-if="!adaptationConfigs.hidePasswordChangeEntry" class="item" @click="toggleHidePasswordChangeEntry">
+              <div class="item-body">
+                <text class="item-title">隐藏密码修改入口</text>
+                <text class="item-subtitle">在搜索框重复输入密码两次可再次显示</text>
+              </div>
+              <div class="toggle" :style="{ backgroundColor: adaptationConfigs.hidePasswordChangeEntry ? '#34C759' : '#39393d' }">
+                <div class="toggle-thumb" :style="{ transform: adaptationConfigs.hidePasswordChangeEntry ? 'translateX(18px)' : 'translateX(0px)' }"></div>
+              </div>
+            </div>
+            <div v-if="!adaptationConfigs.hidePasswordChangeEntry" class="divider"></div>
+            <div class="item" @click="openKeyboard('desktopLyricOffset')">
+              <div class="item-body">
+                <text class="item-title">桌面歌词时差同步值</text>
+                <text class="item-subtitle">单位秒：正数延迟，负数提前</text>
+              </div>
+              <div class="adapt-input-box">
+                <text class="adapt-input-text">{{ formatSeconds(adaptationConfigs.desktopLyricOffsetSeconds) }}</text>
+              </div>
+              <text class="arrow">›</text>
+            </div>
+          </div>
+        </div>
+
+        <!-- ================= 6. 账号登录页 (新增) ================= -->
+        <div v-if="activeNav === 6" class="page">
+
+          <!-- 未登录：登录表单 -->
+          <div v-if="!isLoggedIn">
+            <div class="login-hero">
+              <div class="login-logo-box">
+                <text class="login-logo-text">☁</text>
+              </div>
+              <text class="login-brand">砂糖云</text>
+              <text class="login-slogan">登录以同步数据与管理余额</text>
+            </div>
+
+            <text class="section-title">账号信息</text>
+            <div class="card">
+              <div class="item" @click="openKeyboard('loginId')">
+                <div class="item-body">
+                  <text class="item-title">账号</text>
+                </div>
+                <text class="login-input-display" :style="{ color: loginForm.id ? '#fff' : '#555' }">
+                  {{ loginForm.id || '请输入QQ号' }}
+                </text>
+              </div>
+              <div class="divider"></div>
+              <div class="item" @click="openKeyboard('loginPw')">
+                <div class="item-body">
+                  <text class="item-title">密码</text>
+                </div>
+                <text class="login-input-display" :style="{ color: loginForm.pw ? '#fff' : '#555' }">
+                  {{ loginForm.pw ? '••••••••' : '请输入密码' }}
+                </text>
+              </div>
+            </div>
+
+            <!-- 错误提示 -->
+            <text v-if="loginError" class="login-error">{{ loginError }}</text>
+
+            <!-- 登录按钮 -->
+            <div class="card" style="margin-top: 14px;">
+              <div class="login-btn-item" @click="doLogin" :style="{ opacity: loginLoading ? 0.5 : 1 }">
+                <text class="login-btn-text">{{ loginLoading ? '登录中...' : '登录' }}</text>
+              </div>
+            </div>
+
+            <text class="login-footer-hint">账号为QQ号，密码为砂糖云密码</text>
+          </div>
+
+          <!-- 已登录：账号详情 -->
+          <div v-else>
+            <div class="login-hero">
+              <image class="profile-avatar-lg" :src="userInfo.avatar" v-if="userInfo.avatar"></image>
+              <div class="login-logo-box" v-else style="background-color: #34C759;">
+                <text class="login-logo-text">{{ (userInfo.nick || '?')[0] }}</text>
+              </div>
+              <text class="login-brand">{{ userInfo.nick || '已登录' }}</text>
+              <text class="login-slogan">{{ userInfo.id || '' }}</text>
+            </div>
+
+            <text class="section-title">账号资产</text>
+            <div class="card">
+              <div class="item">
+                <div class="item-body">
+                  <text class="item-title">砂糖余额</text>
+                </div>
+                <text class="status-text">{{ userInfo.money || 0 }} g</text>
+              </div>
+              <div class="divider"></div>
+              <div class="item">
+                <div class="item-body">
+                  <text class="item-title">当前积分</text>
+                </div>
+                <text class="status-text">{{ userInfo.point || 0 }}</text>
+              </div>
+              <div class="divider"></div>
+              <div class="item">
+                <div class="item-body">
+                  <text class="item-title">用户等级</text>
+                </div>
+                <text class="status-text">{{ userInfo.powerText || '普通用户' }}</text>
+              </div>
+            </div>
+
+            <text class="section-title">会话管理</text>
+            <div class="card">
+              <div class="item" @click="copyCookieToClipboard">
+                <div class="item-body">
+                  <text class="item-title">登录凭证</text>
+                  <text class="item-subtitle">{{ userInfo.cookie ? (userInfo.cookie.substring(0, 12) + '...') : '无' }}</text>
+                </div>
+                <div class="mini-dot" style="background-color: #34C759;"></div>
+              </div>
+            </div>
+
+            <!-- 退出登录 -->
+            <div class="card" style="margin-top: 14px;">
+              <div class="login-btn-item" @click="doLogout" style="background-color: transparent;">
+                <text class="login-btn-text" style="color: #FF3B30;">退出登录</text>
+              </div>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- ================= 7. 鸣谢 ================= -->
+        <div v-if="activeNav === 7" class="page">
+          <text class="section-title">开发团队</text>
+          <div class="card">
+            <div v-for="(person, i) in devTeamList" :key="'dev'+i">
+              <div class="item">
+                <image class="account-avatar" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + person.qq + '&s=100'"></image>
+                <div class="item-body">
+                  <text class="item-title">{{ person.name }}</text>
+                  <text class="item-subtitle">{{ person.role }}</text>
+                </div>
+              </div>
+              <div class="divider" v-if="i < devTeamList.length - 1"></div>
+            </div>
+          </div>
+
+          <text class="section-title" style="margin-top: 20px;">鸣谢列表</text>
+          <div class="card">
+            <div v-for="(person, i) in thanksList" :key="'thanks'+i">
+              <div class="item">
+                <image class="account-avatar" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + person.qq + '&s=100'"></image>
+                <div class="item-body">
+                  <text class="item-title">{{ person.name }}</text>
+                  <text class="item-subtitle">{{ person.role }}</text>
+                </div>
+              </div>
+              <div class="divider" v-if="i < thanksList.length - 1"></div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </scroller>
+
+    <!-- 数据库删除确认弹窗 -->
+    <div v-if="showDbDeleteModal" class="modal-overlay" @click="showDbDeleteModal = false">
+      <div class="update-popup-card" @click.stop>
+        <text class="popup-title">确认删除</text>
+        <text class="popup-desc">确定要删除数据库 [{{ dbToDelete }}] 吗？此操作不可恢复。</text>
+        <div class="popup-actions">
+          <text class="popup-btn btn-later" @click="showDbDeleteModal = false">取消</text>
+          <text class="popup-btn btn-now" style="background-color: #FF3B30;" @click="executeDeleteDb">确认删除</text>
         </div>
       </div>
     </div>
 
-    <!-- 右侧：控制区 -->
-    <div class="ctrl-area">
-      <div class="status-row">
-        <div class="dot" :style="{backgroundColor: bridgeReady ? '#00e676':'#ff5252'}"></div>
-        <text class="status-txt">{{ bridgeReady ? 'Engine Ready' : 'Disconnected' }}</text>
-      </div>
-
-      <div class="btn" @click="toggleAdb">
-        <text class="btn-title">ADB: {{ adbState ? 'ON' : 'OFF' }}</text>
-        <text class="btn-sub">{{ adbState ? '点击关闭' : '点击开启' }}</text>
-      </div>
-
-      <div class="btn" @click="fixNetwork">
-        <text class="btn-title">修复网卡</text>
-        <text class="btn-sub">insmod bes2600</text>
-      </div>
-
-      <div class="btn-row">
-        <div class="btn half" @click="reloadAudio">
-          <text class="btn-title small-txt">重载音频</text>
+    <!-- 退出登录确认弹窗 -->
+    <div v-if="showLogoutModal" class="modal-overlay" @click="showLogoutModal = false">
+      <div class="update-popup-card" @click.stop>
+        <text class="popup-title">退出登录</text>
+        <text class="popup-desc">退出后将清除本地登录凭证，需要重新输入账号密码登录。</text>
+        <div class="popup-actions">
+          <text class="popup-btn btn-later" @click="showLogoutModal = false">取消</text>
+          <text class="popup-btn btn-now" style="background-color: #FF3B30;" @click="executeLogout">确认退出</text>
         </div>
-        <div class="btn half" @click="reloadVideo">
-          <text class="btn-title small-txt">重载视频</text>
-        </div>
-      </div>
-      
-      <div class="btn small" @click="refreshAll">
-        <text class="btn-title small-txt">刷新状态 / 清空日志</text>
       </div>
     </div>
   </div>
 </template>
 
 <script>
+import {
+  ACTIVE_NETWORK_ROUTE_MODE,
+  AUTH_GET_URL,
+  AUTH_LOGIN_URL,
+  APP_VERSION2_URL,
+  APP_VERSION_INFO_URL,
+  NETWORK_ROUTE_OPTIONS,
+  createAppDownloadUrl,
+  openKeyboard,
+  setActiveNetworkRoute
+} from '../../res/base.js';
+import { nowVersion, isCvi } from '../../res/version.js';
+
 export default {
   data() {
     return {
+      bridgeModule: null,
       bridgeReady: false,
       shell: null,
+      Dbase: null,
+      activeNav: 0,
+
+      navItems: [
+        { id: 0, label: '蓝牙', sub: '音频编码设置', icon: require('./src/res/imgs/bluetooth.png'), bg: '#3A9BFF' },
+        { id: 9, label: '线路选择', sub: '接口访问线路', icon: require('./src/res/imgs/route.png'), bg: '#007AFF' },
+        { id: 8, label: '设备信息', sub: '系统运行状态', icon: require('./src/res/imgs/device.png'), bg: '#007AFF' },
+        { id: 1, label: '开发者选项', sub: '底层驱动与调试', icon: require('./src/res/imgs/developer.png'), bg: '#7D7AFF' },
+        { id: 2, label: '操作日志', sub: '系统反馈记录', icon: require('./src/res/imgs/log.png'), bg: '#4CD964' },
+        { id: 3, label: '软件版本', sub: '检查更新', icon: require('./src/res/imgs/version.png'), bg: '#FFA726' },
+        { id: 4, label: '数据管理', sub: '本地存储与缓存', icon: require('./src/res/imgs/files.png'), bg: '#FF2D55' },
+        { id: 5, label: '偏好设置', sub: '设备兼容性与个性化', icon: require('./src/res/imgs/settings.png'), bg: '#5856D6' },
+        { id: 7, label: '鸣谢', sub: '致谢名单', icon: require('./src/res/imgs/thinks.png'), bg: '#FF9500' }
+      ],
+
+      // ===== 系统状态数据 =====
       adbState: false,
+      adbFilePath: '/tmp/.adb_auth_verified',
+      btQuality: -1,
+      btStartupQuality: null,
+      btProcess: '未运行',
+      btBusy: false,
+      screenInfo: '获取中...',
+      screenRotation: '获取中...',
+      audioDriver: { ready: false, name: '获取中...' },
+      videoDriver: { ready: false, name: '获取中...' },
       logs: [],
-      // 屏幕信息
-      screenInfo: '检测中...',
-      // 音频驱动
-      audioDriver: {
-        ready: false,
-        name: '检测中...'
+
+      // ===== 更新相关 =====
+      currentVersion: nowVersion || '1.0.0',
+      latestVersion: '',
+      updateStep: 'idle',
+      updateProgress: 0,
+      updateTimer: null,
+      dlHandle: null,
+      dlPollTimer: null,
+      dlShellPid: '',
+      downloadSavedPath: '',
+      changelogList: [],
+
+      // ===== 数据管理与适配 =====
+      dbFiles: [],
+      showDbDeleteModal: false,
+      dbToDelete: '',
+      searchText: '',
+      searchSecretRepeatCount: 0,
+      lastSearchSecretInput: '',
+      networkRouteOptions: NETWORK_ROUTE_OPTIONS.map(option => ({
+        value: option.value,
+        label: option.label,
+        desc: option.value === 'cdn_cn2' ? '适合电信 / CN2 网络环境' : (option.value === 'suqian_bgp' ? '国内直连访问节点' : '默认推荐，适合大多数网络环境')
+      })),
+      adaptationConfigs: {
+        networkRouteMode: ACTIVE_NETWORK_ROUTE_MODE,
+        p5VideoCoords: false,
+        nativeSoftKeyboard: false,
+        useSystemVideoPlayer: false,
+        disableSystemWhitelist: false,
+        desktopLyricOffsetSeconds: -1.1,
+        desktopEntrySecret: '1999',
+        pageTestSecretEnabled: true,
+        useDesktopImageBackground: false,
+        desktopBackgroundImagePath: '',
+        hidePasswordChangeEntry: false,
+        enableShell: false
       },
-      // 视频驱动
-      videoDriver: {
-        ready: false,
-        name: '检测中...'
-      }
+
+      // ===== 新增：登录相关 =====
+      isLoggedIn: false,
+      loginLoading: false,
+      loginRefreshLoading: false,
+      loginError: '',
+      loginForm: {
+        id: '',
+        pw: ''
+      },
+      userInfo: {
+        id: '',
+        nick: '',
+        avatar: '',
+        money: 0,
+        point: 0,
+        power: 0,
+        powerText: '普通用户',
+        cookie: '',
+        pw: '' // 保存密码用于自动重连
+      },
+      showLogoutModal: false,
+      
+      // ===== 设备信息数据 =====
+      deviceInfoLoading: true,
+      deviceInfoLoadingStep: '',
+      deviceInfoRefreshing: false,
+      deviceInfoError: '',
+      deviceId: '',
+      ipAddress: '',
+      slotInfo: '',
+      deviceInfoTimestamp: 0,
+      systemInfo: { model: '', kernel: '', version: '' },
+      storageInfo: { total: '未知', used: '未知', free: '未知', percent: 0, rootTotal: '未知', rootUsed: '未知', rootFree: '未知', mountCount: 0 },
+      memoryInfo: { mem: { total: '未知', used: '未知', free: '未知', available: '未知', percent: 0 }, swap: { total: '未知', used: '未知', free: '未知', percent: 0 } },
+      batteryLevel: -1,
+      batteryStatus: '',
+      rootFilesystem: { type: '', mountOptions: '', readWrite: '' },
+      networkInterfaces: '',
+
+      // ===== 鸣谢列表 =====
+      devTeamList: [
+        { name: '李子', qq: '3759823756', role: '框架奠基人' },
+        { name: '洛神赋', qq: '241898129', role: '全栈开发者' },
+        { name: '.', qq: '2779115061', role: 'Cvi开发者' },
+        { name: 'skylight', qq: '3505763475', role: 'Q音开发者' },
+        { name: 'KillerZ', qq: '3115216193', role: 'GST贡献者' },
+        { name: '小爱', qq: '1329253961', role: '功能辅助开发' },
+        { name: 'Huhu', qq: '3778463774', role: 'Android版 开发' }
+      ],
+      thanksList: [
+        { name: '四夕', qq: '2815730361', role: '网易云贡献者 / 哔哩贡献者' }
+      ]
+    };
+  },
+  computed: {
+    btQualityLabel() {
+      if (this.btQuality < 0) return '未检测';
+      return 'Level ' + this.btQuality;
+    },
+    developerUnlocked() {
+      return String(this.searchText || '').trim() === '喵！';
+    },
+    currentNetworkRouteLabel() {
+      return this.getNetworkRouteLabel(this.adaptationConfigs.networkRouteMode);
+    },
+    visibleNavItems() {
+      if (this.developerUnlocked) return this.navItems;
+      return this.navItems.filter(it => it.id !== 1);
+    },
+    batteryPercent() {
+      if (typeof this.batteryLevel !== 'number') return '未知';
+      if (this.batteryLevel < 0) return '未知';
+      return String(Math.min(100, Math.max(0, Math.round(this.batteryLevel)))) + '%';
+    },
+    storageLine() {
+      const p = this.safePercent(this.storageInfo.percent);
+      return (this.storageInfo.used || '未知') + ' / ' + (this.storageInfo.total || '未知') + ' (' + p + '%)';
+    },
+    storageSubLine() {
+      const n = this.storageInfo.mountCount ? String(this.storageInfo.mountCount) : '0';
+      return '挂载点: ' + n + '，根目录剩余: ' + (this.storageInfo.rootFree || '未知');
+    },
+    memoryLine() {
+      const p = this.safePercent(this.memoryInfo.mem.percent);
+      return (this.memoryInfo.mem.used || '未知') + ' / ' + (this.memoryInfo.mem.total || '未知') + ' (' + p + '%)';
+    },
+    memorySubLine() {
+      const a = this.memoryInfo.mem.available || this.memoryInfo.mem.free;
+      return '可用: ' + (a || '未知');
+    },
+    swapLine() {
+      const p = this.safePercent(this.memoryInfo.swap.percent);
+      return (this.memoryInfo.swap.used || '未知') + ' / ' + (this.memoryInfo.swap.total || '未知') + ' (' + p + '%)';
+    },
+    swapSubLine() {
+      return '空闲: ' + (this.memoryInfo.swap.free || '未知');
     }
   },
   mounted() {
-    setTimeout(() => { this.init(); }, 500);
+    setTimeout(() => this.init(), 400);
+  },
+  beforeDestroy() {
+    if (this.updateTimer) clearInterval(this.updateTimer);
+    this.killDlShellPid();
+    this.stopDlPoll();
+    if (this.dlHandle) {
+      try { this.dlHandle.abort(); } catch (e) {}
+      try { this.dlHandle.destroy(); } catch (e2) {}
+      this.dlHandle = null;
+    }
   },
   methods: {
     init() {
       try {
         let M = null;
-        try { M = require('bridge'); } catch(e){}
+        try { M = require('bridge'); } catch (e) {}
         if (!M && typeof bridge !== 'undefined') M = bridge;
-        
+
         if (M) {
+          this.bridgeModule = M;
           this.shell = M.Shell || (M.default && M.default.Shell) || M;
-          if (this.shell && this.shell.exec) {
+          this.Dbase = M.Datas || M.Dbase || (M.default && (M.default.Datas || M.default.Dbase));
+
+          this.loadAdaptationConfigs();
+          this.loadBtStartupQuality();
+          this.loadSavedLogin(); // 加载已保存的登录状态
+
+          if (this.shell && this.shell.getSystemStatus) {
             this.bridgeReady = true;
-            this.log("系统就绪", "#00e676");
+            this.rebuildSkipLoginSh();
+            this.log('C++ 引擎就绪', '#34C759');
             this.checkAll();
+            return;
           }
-        } else {
-          this.log("Bridge加载失败", "#ff5252");
-          this.setOfflineDefaults();
         }
-      } catch(e) {
-        this.log("Err: " + e.message, "#ff5252");
-        this.setOfflineDefaults();
+        this.log('Bridge 加载失败', '#FF3B30');
+      } catch (e) {
+        this.log('初始化异常: ' + e.message, '#FF3B30');
       }
     },
 
-    setOfflineDefaults() {
-      this.screenInfo = '936 × 280';
-      this.audioDriver = { ready: false, name: '未连接' };
-      this.videoDriver = { ready: false, name: '未连接' };
+    // ==========================================
+    // 账号登录相关（全部新增）
+    // ==========================================
+
+    /** 点击侧栏账号卡片 */
+    onAccountCardClick() {
+      this.activeNav = 6;
+      // ★ 如果已登录，点进来时刷新一下数据
+      if (this.isLoggedIn) {
+        this.fetchUserInfo();
+      }
     },
 
-    run(cmd) {
-      if (!this.bridgeReady) return null;
+    /** 从本地数据库恢复登录态 */
+    loadSavedLogin() {
+      if (!this.Dbase) return;
       try {
-        let res = this.shell.exec(cmd);
-        return (typeof res === 'object' ? res.output : res) || "";
-      } catch(e) { return null; }
+        let saved = this.Dbase.read('sys_login_session');
+        if (saved && saved.id && saved.cookie) {
+          this.userInfo = Object.assign({}, this.userInfo, saved);
+          this.isLoggedIn = true;
+          this.log('已恢复登录: ' + saved.id, '#34C759');
+
+          // ★ 恢复后刷新用户数据
+          setTimeout(() => this.fetchUserInfo(), 800);
+        } else if (saved && saved.id && saved.pw) {
+          this.userInfo = Object.assign({}, this.userInfo, saved);
+          this.log('检测到本地账号密码，正在恢复登录...', '#FF9500');
+          setTimeout(async () => {
+            const newCookie = await this.refreshCookieBySavedLogin();
+            this.loginRefreshLoading = false;
+            if (newCookie) this.fetchUserInfo(true);
+          }, 800);
+        }
+      } catch(e) {}
     },
+
+    /** 保存登录态到本地数据库 */
+    saveLoginSession() {
+      if (!this.Dbase) return;
+      try {
+        this.Dbase.write('sys_login_session', {
+          id: this.userInfo.id,
+          nick: this.userInfo.nick,
+          avatar: this.userInfo.avatar,
+          money: this.userInfo.money,
+          point: this.userInfo.point,
+          power: this.userInfo.power,
+          powerText: this.userInfo.powerText,
+          cookie: this.userInfo.cookie,
+          pw: this.userInfo.pw
+        });
+      } catch(e) {}
+    },
+
+    /** 清除本地登录态 */
+    clearLoginSession() {
+      if (!this.Dbase) return;
+      try {
+        this.Dbase.write('sys_login_session', null);
+      } catch(e) {}
+    },
+
+    /** 使用本地保存的账号密码刷新 cookie */
+    async refreshCookieBySavedLogin() {
+      if (this.loginRefreshLoading) return null;
+      if (!this.bridgeModule || !this.bridgeModule.Fetch) return null;
+
+      let session = null;
+      if (this.Dbase) {
+        try { session = this.Dbase.read('sys_login_session'); } catch (e) {}
+      }
+
+      let savedId = '';
+      let savedPw = '';
+
+      if (session && session.id && session.pw) {
+        savedId = String(session.id || '');
+        savedPw = String(session.pw || '');
+      } else if (this.userInfo.id && this.userInfo.pw) {
+        savedId = String(this.userInfo.id || '');
+        savedPw = String(this.userInfo.pw || '');
+      }
+
+      if (!savedId || !savedPw) {
+        this.log('本地未找到可用账号密码，无法自动刷新登录', '#FF9500');
+        return null;
+      }
+
+      const account = savedId.replace('@qq.com', '').trim();
+      if (!account) return null;
+
+      this.loginRefreshLoading = true;
+      this.log('检测到登录过期，正在自动刷新 cookie...', '#FF9500');
+
+      try {
+        const res = await this.bridgeModule.Fetch.fetch(
+          AUTH_LOGIN_URL,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: account, pw: savedPw }),
+            timeout: 15,
+            verifySSL: false
+          }
+        );
+
+        let data = null;
+        try { data = res.json(); } catch(e) {
+          try { data = JSON.parse(res.text()); } catch(e2) {}
+        }
+
+        if (data && data.code === 1 && data.cookie) {
+          this.userInfo.id = savedId;
+          this.userInfo.pw = savedPw;
+          this.userInfo.cookie = data.cookie;
+          this.isLoggedIn = true;
+          this.saveLoginSession();
+          this.log('cookie 已自动刷新', '#34C759');
+          return data.cookie;
+        }
+
+        this.log('自动刷新 cookie 失败: ' + ((data && data.msg) || '账号或密码错误'), '#FF3B30');
+      } catch (e) {
+        this.log('自动刷新 cookie 异常: ' + (e && e.message ? e.message : e), '#FF3B30');
+      }
+
+      this.loginRefreshLoading = false;
+      return null;
+    },
+
+    /** 执行登录 */
+    async doLogin() {
+      if (this.loginLoading) return;
+
+      if (!this.loginForm.id || !this.loginForm.id.trim()) {
+        this.loginError = '请输入账号（QQ号）';
+        return;
+      }
+      if (!this.loginForm.pw || !this.loginForm.pw.trim()) {
+        this.loginError = '请输入密码';
+        return;
+      }
+      if (!this.bridgeModule || !this.bridgeModule.Fetch) {
+        this.loginError = 'Fetch 模块不可用';
+        return;
+      }
+
+      this.loginError = '';
+      this.loginLoading = true;
+      this.log('正在登录...', '#007aff');
+
+      try {
+        const requestBody = JSON.stringify({
+          id: this.loginForm.id.trim(),
+          pw: this.loginForm.pw
+        });
+
+        this.log('发送请求: POST /api/login', '#8e8e93');
+        this.log('Body: ' + requestBody, '#8e8e93');
+
+        const res = await this.bridgeModule.Fetch.fetch(
+          AUTH_LOGIN_URL,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: requestBody,
+            timeout: 10,
+            verifySSL: false
+          }
+        );
+
+        // ====== 逐步打印 res 的每个字段 ======
+        this.log('[1] typeof res = ' + typeof res, '#FF9500');
+        this.log('[2] res = ' + JSON.stringify(res), '#FF9500');
+
+        if (res) {
+          this.log('[3] res.ok = ' + res.ok, '#FF9500');
+          this.log('[4] res.status = ' + res.status, '#FF9500');
+          this.log('[5] res.url = ' + res.url, '#FF9500');
+
+          // 尝试 text()
+          let bodyText = '';
+          try {
+            bodyText = res.text();
+            this.log('[6] res.text() = ' + bodyText, '#FF9500');
+          } catch(e) {
+            this.log('[6] res.text() 异常: ' + e.message, '#FF3B30');
+          }
+
+          // 尝试 json()
+          let data = null;
+          try {
+            data = res.json();
+            this.log('[7] res.json() = ' + JSON.stringify(data), '#FF9500');
+          } catch(e) {
+            this.log('[7] res.json() 异常: ' + e.message, '#FF3B30');
+            // 回退：手动解析 text
+            if (bodyText) {
+              try {
+                data = JSON.parse(bodyText);
+                this.log('[7b] JSON.parse 成功', '#FF9500');
+              } catch(e2) {
+                this.log('[7b] JSON.parse 也失败', '#FF3B30');
+              }
+            }
+          }
+
+          // ====== 处理登录结果 ======
+          if (data && data.code === 1) {
+            let qqNumber = this.loginForm.id.trim();
+            let password = this.loginForm.pw;
+
+            this.userInfo = {
+              id: qqNumber + '@qq.com',
+              nick: qqNumber,
+              avatar: 'https://q1.qlogo.cn/g?b=qq&nk=' + qqNumber + '&s=100',
+              money: 0,
+              point: 0,
+              power: 0,
+              powerText: '普通用户',
+              cookie: data.cookie || '',
+              pw: password
+            };
+
+            this.isLoggedIn = true;
+            this.loginForm.pw = '';
+            this.saveLoginSession();
+            this.log('登录成功', '#34C759');
+
+            // ★ 立即拉取完整用户信息
+            this.fetchUserInfo();
+          } else if (data) {
+            this.loginError = data.msg || '账号或密码错误';
+            this.log('业务失败: ' + this.loginError, '#FF3B30');
+          } else {
+            this.loginError = '响应解析失败 (ok=' + res.ok + ', status=' + res.status + ')';
+            this.log('无法解析响应体', '#FF3B30');
+          }
+
+        } else {
+          this.loginError = 'fetch 返回 null';
+          this.log('[!] res 为空', '#FF3B30');
+        }
+
+      } catch(e) {
+        // Promise reject 走这里
+        this.loginError = '请求失败: ' + (e.message || e || '未知');
+        this.log('catch: ' + (e.message || e), '#FF3B30');
+        this.log('stack: ' + (e.stack || '无'), '#FF3B30');
+      }
+
+      this.loginLoading = false;
+    },
+
+    /** 点击退出登录（弹确认框） */
+    doLogout() {
+      this.showLogoutModal = true;
+    },
+
+    async fetchUserInfo(retriedAfterRefresh) {
+      if (!this.bridgeModule || !this.bridgeModule.Fetch || !this.userInfo.cookie) return;
+
+      this.log('正在获取用户信息...', '#8e8e93');
+
+      this.bridgeModule.Fetch.fetch(
+        AUTH_GET_URL,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ cookie: this.userInfo.cookie }),
+          timeout: 10,
+          verifySSL: false
+        }
+      ).then(async res => {
+        let result = null;
+        try { result = res.json(); } catch(e) {
+          try { result = JSON.parse(res.text()); } catch(e2) {}
+        }
+
+        this.log('用户接口返回: ' + JSON.stringify(result), '#8e8e93');
+
+        if (result && result.code === 1 && result.data) {
+          let d = result.data;
+
+          this.userInfo.nick = d.nick || this.userInfo.nick;
+          this.userInfo.id = d.id || this.userInfo.id;
+          this.userInfo.money = d.money !== undefined ? d.money : this.userInfo.money;
+          this.userInfo.point = d.point !== undefined ? d.point : this.userInfo.point;
+          this.userInfo.power = d.power !== undefined ? d.power : this.userInfo.power;
+          this.userInfo.powerText = ['普通用户', '管理员'][parseInt(this.userInfo.power)] || '普通用户';
+
+          // 头像：优先用服务器返回的，否则用QQ头像API
+          if (d.avatar) {
+            this.userInfo.avatar = d.avatar;
+          } else {
+            // 从 id 中提取QQ号（去掉 @qq.com）
+            let qq = String(d.id || this.userInfo.id).replace('@qq.com', '');
+            if (qq && /^\d+$/.test(qq)) {
+              this.userInfo.avatar = 'https://q1.qlogo.cn/g?b=qq&nk=' + qq + '&s=100';
+            }
+          }
+
+          this.saveLoginSession();
+          this.log('用户信息已更新: ' + this.userInfo.nick, '#34C759');
+          this.loginRefreshLoading = false;
+        } else if (result && result.code === 0 && String(result.msg || '').indexOf('登录已过期') !== -1) {
+          if (retriedAfterRefresh) {
+            this.loginRefreshLoading = false;
+            this.log('cookie 刷新后仍获取失败，请重新登录', '#FF3B30');
+            return;
+          }
+
+          const newCookie = await this.refreshCookieBySavedLogin();
+          if (newCookie) {
+            this.loginRefreshLoading = false;
+            this.fetchUserInfo(true);
+            return;
+          }
+
+          this.loginRefreshLoading = false;
+          this.log('自动刷新 cookie 失败，请重新登录', '#FF3B30');
+        } else {
+          this.loginRefreshLoading = false;
+          this.log('获取用户信息失败', '#FF9500');
+        }
+      }).catch(err => {
+        this.loginRefreshLoading = false;
+        this.log('用户信息请求异常: ' + err, '#FF9500');
+      });
+    },
+
+    /** 确认退出登录 */
+    executeLogout() {
+      this.isLoggedIn = false;
+      this.userInfo = {
+        id: '', nick: '', avatar: '',
+        money: 0, point: 0, power: 0,
+        powerText: '普通用户', cookie: '', pw: ''
+      };
+      this.loginForm = { id: '', pw: '' };
+      this.showLogoutModal = false;
+      this.clearLoginSession();
+      this.log('已退出登录', '#FF9500');
+    },
+
+    copyCookieToClipboard() {
+      if (!this.userInfo.cookie) {
+        this.log('暂无登录凭证', '#FF9500');
+        return;
+      }
+      if (!this.Dbase) {
+        this.log('数据库模块不可用', '#FF3B30');
+        return;
+      }
+      try {
+        let history = this.Dbase.read('tools_clipboard_history');
+        if (!Array.isArray(history)) history = [];
+        
+        const cookieStr = String(this.userInfo.cookie);
+        const idx = history.indexOf(cookieStr);
+        if (idx >= 0) history.splice(idx, 1);
+        history.unshift(cookieStr);
+        
+        if (history.length > 50) {
+          history = history.slice(0, 50);
+        }
+        
+        this.Dbase.write('tools_clipboard_history', history);
+        this.log('Cookie 已复制到软键盘剪切板', '#34C759');
+      } catch (e) {
+        this.log('写入剪切板失败: ' + (e && e.message ? e.message : e), '#FF3B30');
+      }
+    },
+
+    // ==========================================
+    // 原有方法（保持不变）
+    // ==========================================
 
     checkAll() {
-      this.checkAdb();
-      this.checkScreen();
-      this.checkAudioDriver();
-      this.checkVideoDriver();
-    },
-
-    // 检测屏幕尺寸
-    checkScreen() {
+      if (!this.bridgeReady) return;
       try {
-        // 方法1: 通过 wm size 获取
-        let out = this.run("wm size 2>/dev/null | grep -oE '[0-9]+x[0-9]+'");
-        if (out && out.trim()) {
-          this.screenInfo = out.trim().replace('x', ' × ');
-          return;
-        }
-        
-        // 方法2: 通过 dumpsys display 获取
-        out = this.run("dumpsys display 2>/dev/null | grep -oE 'mDisplayWidth=[0-9]+' | head -1");
-        let width = out ? out.replace('mDisplayWidth=', '') : '';
-        out = this.run("dumpsys display 2>/dev/null | grep -oE 'mDisplayHeight=[0-9]+' | head -1");
-        let height = out ? out.replace('mDisplayHeight=', '') : '';
-        
-        if (width && height) {
-          this.screenInfo = `${width} × ${height}`;
-          return;
+        let status = this.shell.getSystemStatus();
+        let screenStr = '未知';
+        let rotationStr = '未知';
+        try {
+          let size = this.shell.getScreenSize();
+          if (size && size.width && size.height) {
+            let w = Number(size.width) || 0;
+            let h = Number(size.height) || 0;
+            let r = Number(size.rotation) || 0;
+            if ((r === 90 || r === 270) && w < h) {
+              let t = w; w = h; h = t;
+            }
+            screenStr = `${w} × ${h}`;
+          }
+          if (size && size.rotation !== undefined && size.rotation !== null && size.rotation !== '') {
+            rotationStr = `${size.rotation}°`;
+          }
+        } catch(e) {}
+        this.screenInfo = screenStr;
+        this.screenRotation = rotationStr;
+
+        try {
+          let checkAdb = this.shell.exec(`ls ${this.adbFilePath}`);
+          let out = (typeof checkAdb === 'object' ? checkAdb.output : checkAdb) || "";
+          this.adbState = out.indexOf('No such file') === -1 && out.trim() !== '';
+        } catch(e) {
+          this.adbState = false;
         }
 
-        // 方法3: 通过 /sys/class/graphics/fb0 获取
-        out = this.run("cat /sys/class/graphics/fb0/virtual_size 2>/dev/null");
-        if (out && out.includes(',')) {
-          let parts = out.trim().split(',');
-          this.screenInfo = `${parts[0]} × ${parts[1]}`;
-          return;
+        if (status) {
+          this.audioDriver = { ready: !!status.audioReady, name: status.audioName || '未加载' };
+          this.videoDriver = { ready: !!status.videoReady, name: status.videoName || '未加载' };
+          this.btQuality = typeof status.btQuality === 'number' ? status.btQuality : -1;
+          this.btProcess = this.btQuality >= 0 ? '运行中' : '未运行';
         }
-
-        // 默认值
-        this.screenInfo = '936 × 280';
-      } catch(e) {
-        this.screenInfo = '936 × 280';
+      } catch (e) {
+        this.log('状态读取失败', '#FF3B30');
       }
     },
 
-    // 检测音频驱动
-    checkAudioDriver() {
+    selectNav(i) {
+      this.activeNav = i;
+      if (i === 2) {
+        this.$nextTick(() => this.scrollLogToBottom());
+      } else if (i === 3 && this.updateStep === 'idle') {
+        this.checkUpdate();
+      } else if (i === 4) {
+        this.loadDbList();
+      } else if (i === 8) {
+        this.refreshDeviceInfo();
+      }
+    },
+
+    loadDbList() {
+      if (!this.Dbase || typeof this.Dbase.list !== 'function') {
+        this.log('数据库模块不可用', '#FF3B30');
+        return;
+      }
       try {
-        // 检查 ALSA 驱动
-        let out = this.run("cat /proc/asound/cards 2>/dev/null | head -2");
-        if (out && out.trim() && !out.includes('no soundcards')) {
-          // 提取声卡名称
-          let match = out.match(/\[([^\]]+)\]/);
-          let name = match ? match[1].trim() : 'ALSA';
-          this.audioDriver = { ready: true, name: name };
-          return;
+        let list = this.Dbase.list();
+        if (Array.isArray(list)) {
+          this.dbFiles = list.sort();
         }
-
-        // 检查音频服务
-        out = this.run("pgrep -x audioserver");
-        if (out && out.trim()) {
-          this.audioDriver = { ready: true, name: 'AudioServer' };
-          return;
-        }
-
-        // 检查 PulseAudio
-        out = this.run("pgrep pulseaudio");
-        if (out && out.trim()) {
-          this.audioDriver = { ready: true, name: 'PulseAudio' };
-          return;
-        }
-
-        // 检查内核模块
-        out = this.run("lsmod 2>/dev/null | grep -iE 'snd|audio|codec' | head -1 | awk '{print $1}'");
-        if (out && out.trim()) {
-          this.audioDriver = { ready: true, name: out.trim() };
-          return;
-        }
-
-        this.audioDriver = { ready: false, name: '未加载' };
       } catch(e) {
-        this.audioDriver = { ready: false, name: '检测失败' };
+        this.log('读取数据库列表失败', '#FF3B30');
       }
     },
 
-    // 检测视频驱动
-    checkVideoDriver() {
+    confirmDeleteDb(dbName) {
+      this.dbToDelete = dbName;
+      this.showDbDeleteModal = true;
+    },
+
+    executeDeleteDb() {
+      if (!this.Dbase || !this.dbToDelete) return;
       try {
-        // 检查 DRM 驱动
-        let out = this.run("cat /sys/class/drm/card0/device/driver/module/drivers 2>/dev/null | head -1");
-        if (out && out.trim()) {
-          let name = out.trim().split(':').pop() || 'DRM';
-          this.videoDriver = { ready: true, name: name };
-          return;
-        }
-
-        // 检查 framebuffer
-        out = this.run("cat /proc/fb 2>/dev/null | head -1");
-        if (out && out.trim()) {
-          let name = out.split(' ').pop() || 'Framebuffer';
-          this.videoDriver = { ready: true, name: name };
-          return;
-        }
-
-        // 检查 SurfaceFlinger
-        out = this.run("pgrep surfaceflinger");
-        if (out && out.trim()) {
-          this.videoDriver = { ready: true, name: 'SurfaceFlinger' };
-          return;
-        }
-
-        // 检查显示相关内核模块
-        out = this.run("lsmod 2>/dev/null | grep -iE 'drm|gpu|display|fb|hdmi' | head -1 | awk '{print $1}'");
-        if (out && out.trim()) {
-          this.videoDriver = { ready: true, name: out.trim() };
-          return;
-        }
-
-        // 检查 /dev/graphics
-        out = this.run("ls /dev/graphics/fb0 2>/dev/null");
-        if (out && out.includes('fb0')) {
-          this.videoDriver = { ready: true, name: 'FB0' };
-          return;
-        }
-
-        this.videoDriver = { ready: false, name: '未加载' };
+        this.Dbase.remove(this.dbToDelete);
+        this.log('已删除数据库: ' + this.dbToDelete, '#FF9500');
+        this.showDbDeleteModal = false;
+        this.dbToDelete = '';
+        this.loadDbList();
       } catch(e) {
-        this.videoDriver = { ready: false, name: '检测失败' };
+        this.log('删除数据库失败', '#FF3B30');
       }
     },
 
-    // 重载音频驱动
-    reloadAudio() {
-      this.log("重载音频驱动...", "#fa0");
-      
-      // 尝试多种方式重载
-      this.run("pkill audioserver 2>/dev/null");
-      
-      // 常见音频模块
-      let modules = ['snd_soc_core', 'snd_pcm', 'snd_hda_intel', 'snd_usb_audio'];
-      for (let mod of modules) {
-        this.run(`modprobe ${mod} 2>/dev/null`);
+    loadAdaptationConfigs() {
+      if (!this.Dbase) return;
+      try {
+        let configs = this.Dbase.read('sys_adaptation_configs');
+        let oldP5 = this.Dbase.read('sys_p5_video');
+        if (oldP5 !== undefined && oldP5 !== null) {
+          if (!configs || typeof configs !== 'object') configs = {};
+          configs.p5VideoCoords = !!oldP5;
+          this.Dbase.write('sys_adaptation_configs', configs);
+          this.Dbase.write('sys_p5_video', null);
+        }
+        if (configs && typeof configs === 'object') {
+          this.adaptationConfigs = Object.assign({}, this.adaptationConfigs, configs);
+        }
+        let v = this.adaptationConfigs.desktopLyricOffsetSeconds;
+        if (v === undefined || v === null || v === '') {
+          this.adaptationConfigs.desktopLyricOffsetSeconds = -1.1;
+        } else if (typeof v !== 'number') {
+          let n = parseFloat(String(v));
+          this.adaptationConfigs.desktopLyricOffsetSeconds = isNaN(n) ? -1.1 : n;
+        }
+
+        let secret = this.adaptationConfigs.desktopEntrySecret;
+        this.adaptationConfigs.desktopEntrySecret = this.normalizeDesktopEntrySecret(secret, '1999');
+
+        this.adaptationConfigs.pageTestSecretEnabled = !!this.adaptationConfigs.pageTestSecretEnabled;
+        this.adaptationConfigs.disableSystemWhitelist = !!this.adaptationConfigs.disableSystemWhitelist;
+        this.adaptationConfigs.useDesktopImageBackground = !!this.adaptationConfigs.useDesktopImageBackground;
+        this.adaptationConfigs.desktopBackgroundImagePath = String(this.adaptationConfigs.desktopBackgroundImagePath || '').replace(/^file:\/\//, '');
+        this.adaptationConfigs.hidePasswordChangeEntry = !!this.adaptationConfigs.hidePasswordChangeEntry;
+        this.adaptationConfigs.networkRouteMode = this.normalizeNetworkRouteMode(this.adaptationConfigs.networkRouteMode);
+        setActiveNetworkRoute(this.adaptationConfigs.networkRouteMode);
+      } catch(e) {}
+    },
+
+    selectDesktopBackgroundImage() {
+      var falcon = this.$falcon || (typeof $falcon !== 'undefined' ? $falcon : null);
+      if (!falcon || typeof falcon.navTo !== 'function' || typeof falcon.on !== 'function' || typeof falcon.off !== 'function') return;
+      if (this._selectingDesktopBgImage) return;
+
+      var self = this;
+      this._selectingDesktopBgImage = true;
+      try {
+        falcon.navTo('tools_gallery', { from: 'tools_settings' });
+        var handler = function(e) {
+          self._selectingDesktopBgImage = false;
+          try { falcon.off('tools_gallery', handler); } catch(err) {}
+
+          var p = '';
+          if (e && typeof e.data === 'string') p = e.data;
+          else if (e && typeof e.data === 'object') {
+            p = e.data.path || e.data.file || e.data.url || '';
+          }
+          p = String(p || '').replace(/^file:\/\//, '');
+          if (!p) return;
+
+          self.adaptationConfigs.desktopBackgroundImagePath = p;
+          if (self.Dbase) {
+            try { self.Dbase.write('sys_adaptation_configs', self.adaptationConfigs); } catch(writeErr) {}
+          }
+          self.log('桌面背景图片已设置', '#34C759');
+        };
+        falcon.on('tools_gallery', handler);
+      } catch(e) {
+        this._selectingDesktopBgImage = false;
       }
-      
-      // 重启音频服务
-      this.run("start audioserver 2>/dev/null");
-      
-      setTimeout(() => {
-        this.checkAudioDriver();
-        this.log("音频驱动: " + this.audioDriver.name, this.audioDriver.ready ? "#00e676" : "#ff5252");
-      }, 1500);
     },
 
-    // 重载视频驱动
-    reloadVideo() {
-      this.log("重载视频驱动...", "#fa0");
-      
-      // 重启 SurfaceFlinger
-      this.run("pkill surfaceflinger 2>/dev/null");
-      this.run("start surfaceflinger 2>/dev/null");
-      
-      setTimeout(() => {
-        this.checkVideoDriver();
-        this.log("视频驱动: " + this.videoDriver.name, this.videoDriver.ready ? "#00e676" : "#ff5252");
-      }, 1500);
+    toggleAdaptationConfig(key, label) {
+      if (!this.adaptationConfigs.hasOwnProperty(key)) return;
+      this.adaptationConfigs[key] = !this.adaptationConfigs[key];
+      if (this.Dbase) {
+        try { this.Dbase.write('sys_adaptation_configs', this.adaptationConfigs); } catch(e) {}
+      }
+      this.log(label + '已' + (this.adaptationConfigs[key] ? '开启' : '关闭'), '#34C759');
     },
 
-    checkAdb() {
-      let out = this.run("pgrep adbd");
-      this.adbState = (out && out.trim().length > 0);
+    toggleHidePasswordChangeEntry() {
+      this.adaptationConfigs.hidePasswordChangeEntry = !this.adaptationConfigs.hidePasswordChangeEntry;
+      if (this.Dbase) {
+        try { this.Dbase.write('sys_adaptation_configs', this.adaptationConfigs); } catch(e) {}
+      }
+      this.searchSecretRepeatCount = 0;
+      this.lastSearchSecretInput = '';
+      this.log(
+        this.adaptationConfigs.hidePasswordChangeEntry
+          ? '密码修改入口已隐藏，可在搜索框重复输入密码两次恢复显示'
+          : '密码修改入口已显示',
+        this.adaptationConfigs.hidePasswordChangeEntry ? '#FF9500' : '#34C759'
+      );
+    },
+
+
+    normalizeNetworkRouteMode(mode) {
+      if (mode === 'cdn_cn2') return 'cdn_cn2';
+      if (mode === 'suqian_bgp') return 'suqian_bgp';
+      return 'direct';
+    },
+
+    getNetworkRouteLabel(mode) {
+      let normalized = this.normalizeNetworkRouteMode(mode);
+      for (let i = 0; i < this.networkRouteOptions.length; i++) {
+        if (this.networkRouteOptions[i].value === normalized) {
+          return this.networkRouteOptions[i].label;
+        }
+      }
+      return '香港三网直连（CN2+CMI+CUG）';
+    },
+
+    selectNetworkRoute(mode) {
+      let nextMode = this.normalizeNetworkRouteMode(mode);
+      let currentMode = this.normalizeNetworkRouteMode(this.adaptationConfigs.networkRouteMode);
+
+      if (currentMode === nextMode) {
+        return;
+      }
+
+      this.adaptationConfigs.networkRouteMode = nextMode;
+      if (this.Dbase) {
+        try { this.Dbase.write('sys_adaptation_configs', this.adaptationConfigs); } catch(e) {}
+      }
+      setActiveNetworkRoute(nextMode);
+      this.log('线路已切换为 ' + this.getNetworkRouteLabel(nextMode) + '，重新打开相关页面后生效', '#34C759');
+    },
+    tryRevealHiddenPasswordEntry(rawInput) {
+      let raw = String(rawInput || '').trim();
+      if (!this.adaptationConfigs.hidePasswordChangeEntry) {
+        this.searchSecretRepeatCount = 0;
+        this.lastSearchSecretInput = raw;
+        return;
+      }
+
+      let secret = String(this.adaptationConfigs.desktopEntrySecret || '1999').trim();
+      if (!raw || raw !== secret) {
+        this.searchSecretRepeatCount = 0;
+        this.lastSearchSecretInput = raw;
+        return;
+      }
+
+      if (this.lastSearchSecretInput === raw) {
+        this.searchSecretRepeatCount += 1;
+      } else {
+        this.lastSearchSecretInput = raw;
+        this.searchSecretRepeatCount = 1;
+      }
+
+      if (this.searchSecretRepeatCount >= 2) {
+        this.adaptationConfigs.hidePasswordChangeEntry = false;
+        if (this.Dbase) {
+          try { this.Dbase.write('sys_adaptation_configs', this.adaptationConfigs); } catch(e) {}
+        }
+        this.searchSecretRepeatCount = 0;
+        this.lastSearchSecretInput = '';
+        this.log('密码修改入口已重新显示', '#34C759');
+      }
+    },
+
+    loadBtStartupQuality() {
+      if (!this.Dbase) return;
+      try {
+        let saved = this.Dbase.read('sys_bt_quality_startup');
+        if (saved === undefined || saved === null || saved === '') {
+          this.btStartupQuality = null;
+          return;
+        }
+        let level = parseInt(saved, 10);
+        this.btStartupQuality = isNaN(level) || level < 0 ? null : level;
+      } catch(e) {}
+    },
+
+    saveBtStartupQuality(level) {
+      this.btStartupQuality = typeof level === 'number' && level >= 0 ? level : null;
+      if (!this.Dbase) return;
+      try {
+        this.Dbase.write('sys_bt_quality_startup', this.btStartupQuality);
+      } catch(e) {}
+    },
+
+    escapeShellDoubleQuoted(text) {
+      return String(text)
+        .replace(/\\/g, '\\\\')
+        .replace(/"/g, '\\"')
+        .replace(/\$/g, '\\$')
+        .replace(/`/g, '\\`');
+    },
+
+    rebuildSkipLoginSh() {
+      if (!this.shell) return;
+
+      let lines = [];
+
+      if (this.adaptationConfigs.disableSystemWhitelist) {
+        lines.push('mount --bind /userdisk/myhosts /etc/hosts');
+      }
+
+      if (this.adbState) {
+        lines.push(`touch ${this.adbFilePath}`);
+      }
+
+      if (typeof this.btStartupQuality === 'number' && this.btStartupQuality >= 0) {
+        lines.push('mkdir -p /data/local/bluealsa_custom && chmod 700 /data/local/bluealsa_custom');
+        lines.push('umount /usr/bin/bluealsa 2>/dev/null');
+        lines.push('cp /usr/bin/bluealsa /data/local/bluealsa_custom/bluealsa_orig 2>/dev/null');
+        lines.push('chmod 755 /data/local/bluealsa_custom/bluealsa_orig');
+        lines.push(`printf "%s\\n%s\\n" "#!/bin/sh" "exec /data/local/bluealsa_custom/bluealsa_orig --profile=a2dp-source --profile=hfp-ag --a2dp-volume --sbc-quality=${this.btStartupQuality}" > /data/local/bluealsa_custom/bluealsa_proxy`);
+        lines.push('chmod 755 /data/local/bluealsa_custom/bluealsa_proxy');
+        lines.push('mount --bind /data/local/bluealsa_custom/bluealsa_proxy /usr/bin/bluealsa');
+        lines.push('killall -9 bluealsa bluealsa_orig 2>/dev/null');
+      }
+
+      if (lines.length === 0) {
+        try {
+          this.shell.exec(`sh -c 'rm -f /userdisk/skip_re/skip_login.sh'`);
+        } catch(e) {}
+        return;
+      }
+
+      let escapedLines = lines.map(line => this.escapeShellDoubleQuoted(line));
+
+      this.shell.exec(`sh -c 'mkdir -p /userdisk/skip_re && echo "${escapedLines[0]}" > /userdisk/skip_re/skip_login.sh'`);
+
+      for (let i = 1; i < escapedLines.length; i++) {
+        this.shell.exec(`sh -c 'echo "${escapedLines[i]}" >> /userdisk/skip_re/skip_login.sh'`);
+      }
+
+      this.shell.exec(`sh -c 'chmod +x /userdisk/skip_re/skip_login.sh'`);
+    },
+
+    toggleDisableSystemWhitelist() {
+      if (!this.shell) {
+        this.log('Shell 不可用，无法执行该操作', '#FF3B30');
+        return;
+      }
+
+      let nextState = !this.adaptationConfigs.disableSystemWhitelist;
+      this.adaptationConfigs.disableSystemWhitelist = nextState;
+
+      try {
+        if (nextState) {
+          this.log('正在应用 Hosts 覆盖规则...', '#007aff');
+
+          this.shell.exec(
+            `sh -c 'cp /etc/hosts /userdisk/myhosts; ` +
+              `grep -q "api-overmind.youdao.com" /userdisk/myhosts || echo "127.0.0.1 api-overmind.youdao.com" >> /userdisk/myhosts; ` +
+              `mount --bind /userdisk/myhosts /etc/hosts'`
+          );
+
+          this.rebuildSkipLoginSh();
+          this.log('禁用系统软件白名单已开启', '#34C759');
+        } else {
+          this.log('正在恢复 Hosts...', '#007aff');
+          try {
+            this.shell.exec(`sh -c 'umount /etc/hosts || umount -l /etc/hosts'`);
+          } catch(e) {}
+          this.rebuildSkipLoginSh();
+          this.log('禁用系统软件白名单已关闭', '#FF9500');
+        }
+
+        if (this.Dbase) {
+          try { this.Dbase.write('sys_adaptation_configs', this.adaptationConfigs); } catch(e) {}
+        }
+      } catch (e) {
+        this.adaptationConfigs.disableSystemWhitelist = !nextState;
+        if (this.Dbase) {
+          try { this.Dbase.write('sys_adaptation_configs', this.adaptationConfigs); } catch(err) {}
+        }
+        this.log('执行失败: ' + (e && e.message ? e.message : e), '#FF3B30');
+      }
     },
 
     toggleAdb() {
-      if (this.adbState) {
-        this.log("停止 ADB...", "#fa0");
-        this.run("pkill -9 adbd");
-        this.adbState = false;
-        setTimeout(() => this.checkAdb(), 1000);
-      } else {
-        this.log("启动 ADB...", "#fa0");
-        this.run("adbd &");
-        this.adbState = true;
-        setTimeout(() => this.checkAdb(), 1000);
+      if (!this.bridgeReady || !this.shell) return;
+      let nextState = !this.adbState;
+      this.adbState = nextState;
+
+      try {
+        if (nextState) {
+          this.shell.exec(`touch ${this.adbFilePath}`);
+          this.rebuildSkipLoginSh();
+          this.log('ADB 跳过密码已开启', '#34C759');
+        } else {
+          this.shell.exec(`rm -f ${this.adbFilePath}`);
+          this.rebuildSkipLoginSh();
+          this.log('ADB 跳过密码已关闭', '#FF9500');
+        }
+      } catch (e) {
+        this.adbState = !nextState;
+        this.log('执行失败: ' + (e && e.message ? e.message : e), '#FF3B30');
+      }
+
+      setTimeout(() => this.checkAll(), 300);
+    },
+
+    isNewerVersion(latest, current) {
+      let a = latest.replace(/[^\d.]/g, '').split('.');
+      let b = current.replace(/[^\d.]/g, '').split('.');
+      let len = Math.max(a.length, b.length);
+      for (let i = 0; i < len; i++) {
+        let numA = parseInt(a[i] || 0, 10);
+        let numB = parseInt(b[i] || 0, 10);
+        if (numA > numB) return true;
+        if (numA < numB) return false;
+      }
+      return false;
+    },
+
+    async checkUpdate() {
+      if (!this.bridgeModule || !this.bridgeModule.Fetch) {
+        this.log('Fetch 模块不可用，无法检查更新', '#FF3B30');
+        return;
+      }
+      this.updateStep = 'checking';
+      this.log('正在获取版本信息...', '#007aff');
+
+      try {
+        const res = await this.bridgeModule.Fetch.fetch(APP_VERSION2_URL, { method: 'GET', timeout: 5000 });
+        if (res && res.ok) {
+          let jsonStr = res.body || res.data;
+          if (!jsonStr && typeof res.text === 'function') jsonStr = await res.text();
+          let json = typeof jsonStr === 'string' ? JSON.parse(jsonStr) : jsonStr;
+          let latestVer = json ? (isCvi ? json.version_cvi : json.version) : null;
+          if (json && latestVer) {
+            this.latestVersion = latestVer;
+            if (this.isNewerVersion(this.latestVersion, this.currentVersion)) {
+              this.updateStep = 'found';
+              this.log(`发现新版本: v${this.latestVersion}`, '#34C759');
+            } else {
+              this.updateStep = 'latest';
+              this.log('当前已是最新版本', '#34C759');
+            }
+          }
+        } else {
+          this.updateStep = 'idle';
+          this.log('获取版本号失败', '#FF3B30');
+        }
+
+        const logRes = await this.bridgeModule.Fetch.fetch(APP_VERSION_INFO_URL, { method: 'GET', timeout: 5000 });
+        if (logRes && logRes.ok) {
+          let text = logRes.body || logRes.data;
+          if (!text && typeof logRes.text === 'function') text = await logRes.text();
+          if (text) this.parseChangelog(text);
+        }
+      } catch (e) {
+        this.updateStep = 'idle';
+        this.log('网络请求异常: ' + e.message, '#FF3B30');
       }
     },
 
-    fixNetwork() {
-      this.log("加载网卡驱动...", "#fff");
-      this.run("insmod /system/lib/modules/bes2600.ko");
-      this.log("指令已发送", "#00e676");
+    parseChangelog(text) {
+      if (!text || typeof text !== 'string') return;
+      let blocks = [];
+      let lines = text.split(/\r?\n/);
+      let currentBlock = null;
+      for (let i = 0; i < lines.length; i++) {
+        let line = lines[i].trim();
+        if (!line) continue;
+        if (line.match(/^#\s*v/i)) {
+          if (currentBlock) blocks.push(currentBlock);
+          currentBlock = { version: line.replace(/^#\s*/, ''), lines: [] };
+        } else {
+          if (!currentBlock) currentBlock = { version: '更新内容', lines: [] };
+          currentBlock.lines.push(line);
+        }
+      }
+      if (currentBlock) blocks.push(currentBlock);
+      this.changelogList = blocks;
     },
 
-    refreshAll() {
-      this.logs = [];
-      this.log("刷新中...", "#888");
-      this.checkAll();
-      setTimeout(() => {
-        this.log("状态已更新", "#00e676");
+    startDownload() {
+      if (!this.shell) return;
+      const fileName = isCvi ? `cvi_v${this.latestVersion}.amr` : `loli_v${this.latestVersion}.amr`;
+      const downloadUrl = createAppDownloadUrl(fileName);
+      this.downloadSavedPath = `/userdisk/Favorite/${fileName}`;
+      this.updateStep = 'downloading';
+      this.updateProgress = 0;
+      this.log(`开始下载: ${fileName}`, '#007aff');
+
+      this.updateTimer = setInterval(() => {
+        if (this.updateProgress < 95) this.updateProgress += 2;
+      }, 100);
+
+      if (this.bridgeModule && this.bridgeModule.Fetch && typeof this.bridgeModule.Fetch.downloadFile === 'function') {
+        this.dlHandle = this.bridgeModule.Fetch.downloadFile(downloadUrl, this.downloadSavedPath, { timeout: 600 });
+        this.startDlPoll(fileName);
+        return;
+      }
+
+      this.startShellDownload(downloadUrl, fileName);
+    },
+
+    startInstall() {
+      if (!this.shell) return;
+      this.updateStep = 'installing';
+      this.log('正在执行安装指令...', '#FF9500');
+      try {
+        if (typeof this.shell.execAsync === 'function') {
+          this.shell.execAsync(`miniapp_cli install "${this.downloadSavedPath}"`);
+        } else {
+          this.shell.exec(`miniapp_cli install "${this.downloadSavedPath}" > /dev/null 2>&1 &`);
+        }
+      } catch(e) {
+        this.updateStep = 'ready';
+        this.log('安装指令执行失败', '#FF3B30');
+      }
+    },
+    startShellDownload(downloadUrl, fileName) {
+      const cmd = `curl -k -L "${downloadUrl}" -o "${this.downloadSavedPath}"`;
+
+      if (typeof this.shell.execAsync === 'function') {
+        setTimeout(async () => {
+          try {
+            await this.shell.execAsync(`rm -f "${this.downloadSavedPath}"`);
+            await this.shell.execAsync(cmd);
+            const check = await this.shell.execAsync(`ls -l "${this.downloadSavedPath}"`);
+            const out = (typeof check === 'object' ? check.output : check) || "";
+            this.finishDownloadByCheck(out.indexOf(fileName) !== -1);
+          } catch (e) {
+            this.finishDownloadByCheck(false);
+          }
+        }, 0);
+        return;
+      }
+
+      try { this.shell.exec(`rm -f "${this.downloadSavedPath}"`); } catch (e) {}
+      try {
+        const res = this.shell.exec(`sh -c 'curl -k -L "${this.escapeShellDoubleQuoted(downloadUrl)}" -o "${this.escapeShellDoubleQuoted(this.downloadSavedPath)}" >/dev/null 2>&1 & echo $!'`);
+        const pid = ((typeof res === 'object' ? res.output : res) || '').trim();
+        if (!pid) throw new Error('no pid');
+        this.dlShellPid = pid;
+        this.startShellDlPoll(fileName);
+      } catch (e2) {
+        this.finishDownloadByCheck(false);
+      }
+    },
+    startDlPoll(fileName) {
+      this.stopDlPoll();
+      this.dlPollTimer = setInterval(() => {
+        if (!this.dlHandle) {
+          this.stopDlPoll();
+          return;
+        }
+        let events = [];
+        try {
+          events = this.dlHandle.poll();
+        } catch (e) {
+          this.finishDownloadByCheck(false);
+          return;
+        }
+        let done = false;
+        let hasErr = false;
+        for (let i = 0; i < events.length; i++) {
+          const event = events[i];
+          if (event.type === 'progress' && event.total > 0) {
+            this.updateProgress = Math.round((event.downloaded / event.total) * 100);
+          } else if (event.type === 'done') {
+            done = true;
+          } else if (event.type === 'error') {
+            done = true;
+            hasErr = true;
+          }
+        }
+        if (this.dlHandle.isFinished()) done = true;
+        if (!done) return;
+
+        if (this.dlHandle) {
+          try { this.dlHandle.destroy(); } catch (e2) {}
+          this.dlHandle = null;
+        }
+        this.stopDlPoll();
+        this.finishDownloadByCheck(!hasErr);
+      }, 200);
+    },
+    startShellDlPoll(fileName) {
+      this.stopDlPoll();
+      this.dlPollTimer = setInterval(() => {
+        if (!this.dlShellPid) {
+          this.stopDlPoll();
+          return;
+        }
+        let running = '0';
+        try {
+          const check = this.shell.exec(`sh -c "kill -0 ${this.dlShellPid} 2>/dev/null && echo 1 || echo 0"`);
+          running = ((typeof check === 'object' ? check.output : check) || '').trim();
+        } catch (e) {}
+        if (running === '1') return;
+
+        let out = '';
+        try {
+          const check = this.shell.exec(`ls -l "${this.downloadSavedPath}"`);
+          out = (typeof check === 'object' ? check.output : check) || "";
+        } catch (e2) {}
+        this.stopDlPoll();
+        this.finishDownloadByCheck(out.indexOf(fileName) !== -1);
       }, 500);
+    },
+    stopDlPoll() {
+      if (this.dlPollTimer) clearInterval(this.dlPollTimer);
+      this.dlPollTimer = null;
+      this.dlShellPid = '';
+    },
+    killDlShellPid() {
+      if (!this.shell || !this.dlShellPid) return;
+      try {
+        this.shell.exec(`sh -c "kill ${this.dlShellPid} >/dev/null 2>&1 || true"`);
+      } catch (e) {}
+      this.dlShellPid = '';
+    },
+    finishDownloadByCheck(ok) {
+      if (this.updateTimer) clearInterval(this.updateTimer);
+      this.updateTimer = null;
+      this.stopDlPoll();
+      if (ok) {
+        this.updateProgress = 100;
+        this.updateStep = 'ready';
+        this.log('下载完成，准备安装', '#34C759');
+      } else {
+        this.updateStep = 'found';
+        this.log('文件下载失败或未找到', '#FF3B30');
+      }
+    },
+    escapeShellDoubleQuoted(text) {
+      return String(text)
+        .replace(/\\/g, '\\\\')
+        .replace(/"/g, '\\"')
+        .replace(/\$/g, '\\$')
+        .replace(/`/g, '\\`');
+    },
+
+    setBtQuality(level) {
+      if (!this.bridgeReady || this.btBusy) return;
+      this.btBusy = true;
+      this.log(`请求注入 SBC Quality=${level} ...`, '#007aff');
+      this.shell.setBtQuality(level);
+      setTimeout(() => {
+        this.checkAll();
+        if (this.btQuality === level) {
+          this.saveBtStartupQuality(level);
+          this.rebuildSkipLoginSh();
+          this.log(`蓝牙已切换至 Quality=${level}`, '#34C759');
+        } else {
+          this.log('注入失败或服务未重启', '#FF3B30');
+        }
+        this.btBusy = false;
+      }, 1200);
+    },
+
+    safePercent(p) {
+      const n = typeof p === 'number' ? p : parseFloat(String(p));
+      if (isNaN(n)) return 0;
+      if (n < 0) return 0;
+      if (n > 100) return 100;
+      return Math.round(n);
+    },
+    getShellOutput(res) {
+      if (res === undefined || res === null) return '';
+      if (typeof res === 'string') return res;
+      if (typeof res === 'object') {
+        if (typeof res.output === 'string') return res.output;
+        if (typeof res.text === 'string') return res.text;
+        if (typeof res.body === 'string') return res.body;
+      }
+      return String(res);
+    },
+    execSafe(cmd) {
+      if (!this.shell || typeof this.shell.exec !== 'function') return '';
+      try {
+        const res = this.shell.exec(cmd);
+        return this.getShellOutput(res).trim();
+      } catch (e) {
+        return '';
+      }
+    },
+    async refreshDeviceInfo() {
+      if (this.deviceInfoRefreshing) return;
+      this.deviceInfoRefreshing = true;
+      this.deviceInfoLoading = true;
+      this.deviceInfoError = '';
+      try {
+        await this.loadDeviceInfo();
+      } catch (e) {
+        this.deviceInfoError = String(e && e.message ? e.message : e);
+      } finally {
+        this.deviceInfoLoading = false;
+        this.deviceInfoRefreshing = false;
+      }
+    },
+    parseRootFilesystem(mountLine) {
+      const trimmed = String(mountLine || '').trim();
+      if (!trimmed) return { type: '未知', mountOptions: '未知', readWrite: '未知' };
+      const parts = trimmed.split(/\s+/).filter(Boolean);
+      const type = parts[0] || '未知';
+      const mountOptions = parts[1] || '未知';
+      let readWrite = '未知';
+      if (mountOptions.indexOf('rw') >= 0) readWrite = '读写 (rw)';
+      else if (mountOptions.indexOf('ro') >= 0) readWrite = '只读 (ro)';
+      return { type, mountOptions, readWrite };
+    },
+    async loadDeviceInfo() {
+      if (!this.shell || typeof this.shell.exec !== 'function') throw new Error('Shell.exec 不可用');
+
+      this.deviceInfoLoadingStep = '(1/7) 获取设备标识';
+      const deviceIdOut = this.execSafe('sh -c "cat /etc/machine-id 2>/dev/null || cat /proc/sys/kernel/random/uuid 2>/dev/null"');
+      this.deviceId = deviceIdOut ? String(deviceIdOut).trim().substring(0, 32) : '';
+
+      this.deviceInfoLoadingStep = '(2/7) 获取网络地址';
+      const ipOut = this.execSafe('sh -c "ip addr show wlan0 2>/dev/null | awk \'/inet / {print $2}\' | head -n 1 | cut -d/ -f1"');
+      this.ipAddress = ipOut || this.execSafe('sh -c "ip -4 addr show 2>/dev/null | awk \'/inet / {print $2}\' | head -n 1 | cut -d/ -f1"');
+
+      const slotOut = this.execSafe('sh -c "cat /proc/cmdline 2>/dev/null | sed -n \\"s/.*slot_suffix=\\\\(\\\\S*\\\\).*/\\\\1/p\\""');
+      this.slotInfo = slotOut || '';
+
+      this.deviceInfoLoadingStep = '(3/7) 获取系统版本';
+      const modelOut = this.execSafe('uname -m');
+      const kernelOut = this.execSafe('uname -r');
+      const versionOut = this.execSafe('uname -s');
+      this.systemInfo = { model: modelOut || '', kernel: kernelOut || '', version: versionOut || '' };
+
+      this.deviceInfoLoadingStep = '(4/7) 获取根文件系统';
+      const rootFsOut = this.execSafe('sh -c "mount 2>/dev/null | awk \'$3==\\"/\\" {print $5, $6; exit}\'"');
+      this.rootFilesystem = this.parseRootFilesystem(rootFsOut);
+
+      this.deviceInfoLoadingStep = '(5/7) 获取存储状态';
+      try {
+        if (this.shell.getStorageInfo) {
+          const st = this.shell.getStorageInfo();
+          if (st && typeof st === 'object') this.storageInfo = st;
+        }
+      } catch (e) {}
+
+      this.deviceInfoLoadingStep = '(6/7) 获取内存状态';
+      try {
+        if (this.shell.getMemoryInfo) {
+          const mem = this.shell.getMemoryInfo();
+          if (mem && typeof mem === 'object') {
+            // 注意：C++ 返回的是 {total, used, free, percent}
+            this.memoryInfo.mem = Object.assign({}, this.memoryInfo.mem, mem);
+          }
+        }
+      } catch (e) {}
+
+      this.deviceInfoLoadingStep = '(7/7) 获取电池信息';
+      let level = -1;
+      let status = '';
+      try {
+        if (typeof this.shell.getBatteryInfoAsync === 'function') {
+          // 为防止 getBatteryInfoAsync 挂起，增加 3s 超时逻辑
+          const batteryPromise = this.shell.getBatteryInfoAsync();
+          const timeoutPromise = new Promise((resolve) => setTimeout(() => resolve({ level: -1, status: '超时' }), 3000));
+          const r = await Promise.race([batteryPromise, timeoutPromise]);
+          if (r && typeof r === 'object') {
+            if (typeof r.level === 'number') level = r.level;
+            if (typeof r.status === 'string') status = r.status;
+          }
+        }
+      } catch (e) {
+        console.error('getBatteryInfoAsync error:', e);
+      }
+      this.batteryLevel = level;
+      this.batteryStatus = status;
+
+      this.networkInterfaces = this.execSafe('sh -c "ip -4 addr show 2>/dev/null | head -n 120"');
+
+      this.deviceInfoTimestamp = Date.now();
+      this.deviceInfoLoadingStep = '';
+    },
+    formatTimestamp(ts) {
+      const t = typeof ts === 'number' ? ts : parseInt(String(ts), 10);
+      if (!t || isNaN(t)) return new Date().toLocaleString();
+      return new Date(t).toLocaleString();
+    },
+
+    reloadDriver(type, title) {
+      if (!this.bridgeReady) return;
+      this.log(`执行 ${title} ...`, '#FF9500');
+      let res = this.shell.reloadDriver(type);
+      setTimeout(() => {
+        this.checkAll();
+        this.log(`${title} 完成 (Code: ${res ? res.code : -1})`, res && res.code === 0 ? '#34C759' : '#FF3B30');
+      }, 1500);
     },
 
     log(msg, color) {
-      this.logs.push({ msg, color: color || '#ccc' });
-      if (this.logs.length > 5) this.logs.shift();
+      let now = new Date();
+      let timeStr = String(now.getHours()).padStart(2, '0') + ':' +
+                    String(now.getMinutes()).padStart(2, '0') + ':' +
+                    String(now.getSeconds()).padStart(2, '0');
+      this.logs.push({ msg, color: color || '#8e8e93', time: timeStr });
+      if (this.logs.length > 100) this.logs.splice(0, this.logs.length - 100);
+      this.$nextTick(() => this.scrollLogToBottom());
+    },
+
+    formatSeconds(v) {
+      let n = typeof v === 'number' ? v : parseFloat(String(v));
+      if (isNaN(n)) n = -1.1;
+      if (Math.abs(n - Math.round(n)) < 1e-6) return String(Math.round(n)) + 's';
+      return String(n) + 's';
+    },
+
+    normalizeDesktopEntrySecret(input, fallback) {
+      let secret = String(input === undefined || input === null ? '' : input)
+        .replace(/[^0-9]/g, '')
+        .substring(0, 12);
+
+      // 多位数字自动去除前导 0；单个 "0" 保持不变
+      if (secret.length >= 2) {
+        secret = secret.replace(/^0+/, '');
+        if (!secret) secret = '0';
+      }
+
+      if (!secret && fallback !== undefined) return fallback;
+      return secret;
+    },
+
+    async openKeyboard(mode) {
+      let initText = '';
+      if (mode === 'search') {
+        initText = this.searchText;
+      } else if (mode === 'loginId') {
+        initText = this.loginForm.id;
+      } else if (mode === 'loginPw') {
+        initText = this.loginForm.pw;
+      } else if (mode === 'desktopLyricOffset') {
+        initText = String(this.adaptationConfigs.desktopLyricOffsetSeconds);
+      } else if (mode === 'desktopEntrySecret') {
+        initText = String(this.adaptationConfigs.desktopEntrySecret || '');
+      }
+
+      const input = await openKeyboard(initText);
+      if (input === null) return;
+
+      if (mode === 'search') {
+        this.searchText = String(input || '').trim();
+        this.log('搜索: ' + this.searchText, '#007aff');
+        var raw = String(this.searchText || '').trim();
+        this.tryRevealHiddenPasswordEntry(raw);
+        if (raw === 'admin123456' || /^admin[0-9]{1,20}$/.test(raw)) {
+          var token = raw.replace(/^admin/, '') || '123456';
+          var falcon = this.$falcon || (typeof $falcon !== 'undefined' ? $falcon : null);
+          if (falcon && typeof falcon.navTo === 'function') {
+            falcon.navTo('tools_admin', { token: token, from: 'tools_settings' });
+          } else {
+            this.log('无法打开管理页：$falcon.navTo 不可用', '#FF3B30');
+          }
+        }
+        if (this.activeNav === 1 && !this.developerUnlocked) {
+          this.activeNav = 0;
+        }
+      } else if (mode === 'loginId') {
+        this.loginForm.id = String(input || '').replace(/[^0-9]/g, '').substring(0, 11);
+        this.loginError = '';
+      } else if (mode === 'loginPw') {
+        this.loginForm.pw = String(input || '');
+        this.loginError = '';
+      } else if (mode === 'desktopLyricOffset') {
+        let raw = String(input || '').trim();
+        let num = parseFloat(raw.replace(/[^0-9+\-\.]/g, ''));
+        if (isNaN(num)) num = -1.1;
+        if (num > 60) num = 60;
+        if (num < -60) num = -60;
+        this.adaptationConfigs.desktopLyricOffsetSeconds = num;
+        if (this.Dbase) {
+          try { this.Dbase.write('sys_adaptation_configs', this.adaptationConfigs); } catch(e) {}
+        }
+        this.log('桌面歌词时差同步值已设置为 ' + this.formatSeconds(num), '#34C759');
+      } else if (mode === 'desktopEntrySecret') {
+        let secret = this.normalizeDesktopEntrySecret(input, '1999');
+        this.adaptationConfigs.desktopEntrySecret = secret;
+        if (this.Dbase) {
+          try { this.Dbase.write('sys_adaptation_configs', this.adaptationConfigs); } catch(e) {}
+        }
+        this.log('进入桌面暗号已设置为 ' + this.adaptationConfigs.desktopEntrySecret, '#34C759');
+      }
+    },
+
+    scrollLogToBottom() {
+      if (this.activeNav !== 2) return;
+      let ref = this.$refs.mainScroller;
+      let lastRow = this.$refs['logRow' + (this.logs.length - 1)];
+      if (ref && lastRow) {
+        let el = Array.isArray(lastRow) ? lastRow[0] : lastRow;
+        try { ref.scrollToElement(el, { animated: true }); } catch (e) {}
+      }
+    },
+
+    clearLogs() {
+      this.logs = [];
     }
   }
-}
+};
 </script>
 
 <style scoped>
-.app {
+.root {
+  width: 100%;
+  height: 100%;
+  flex-direction: row;
   background-color: #000000;
-  width: 936px;
-  height: 280px;
+}
+
+/* ===== 左侧导航栏 ===== */
+.sidebar { width: 288px; height: 100%; }
+.sidebar-content { padding: 18px; padding-right: 9px; }
+.header-title { font-size: 25px; font-weight: bold; color: #ffffff; margin-bottom: 14px; }
+.search-bar { flex-direction: row; align-items: center; background-color: #1c1c1e; border-radius: 18px; padding: 9px 13px; margin-bottom: 14px; }
+.search-icon { width: 14px; height: 14px; margin-right: 6px; }
+.search-text { color: #8e8e93; font-size: 13px; }
+
+/* ===== 账号卡片（新增） ===== */
+.account-card {
+  background-color: #1c1c1e;
+  border-radius: 18px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+}
+.account-card:active {
+  background-color: #2c2c2e;
+}
+.account-row {
   flex-direction: row;
-  padding: 10px;
-  overflow: hidden;
+  align-items: center;
 }
-
-/* 左侧日志区 */
-.log-area {
-  width: 540px;
-  background-color: #111111;
-  border-radius: 10px;
-  padding: 10px;
-  margin-right: 10px;
-  border-width: 1px;
-  border-color: #222;
-  flex-shrink: 0;
-  flex-grow: 0;
+.account-avatar-placeholder {
+  width: 36px;
+  height: 36px;
+  border-radius: 18px;
+  background-color: #39393d;
+  align-items: center;
+  justify-content: center;
+  margin-right: 12px;
 }
-
-.log-title {
-  font-size: 11px;
-  color: #555;
-  margin-bottom: 4px;
-  border-bottom-width: 1px;
-  border-bottom-color: #333;
-  padding-bottom: 2px;
+.avatar-placeholder-text {
+  font-size: 15px;
+  color: #8e8e93;
+  font-weight: bold;
 }
-
-.log-box {
+.account-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 18px;
+  margin-right: 12px;
+  object-fit: cover;
+}
+.account-info {
   flex: 1;
-  justify-content: flex-end;
-}
-
-.log-text {
-  font-size: 13px;
-  font-family: monospace;
-  lines: 1;
-  text-overflow: ellipsis;
-  margin-bottom: 2px;
-}
-
-/* 底部信息栏 */
-.info-bar {
-  flex-direction: row;
-  justify-content: space-between;
-  border-top-width: 1px;
-  border-top-color: #333;
-  padding-top: 8px;
-  margin-top: 6px;
-}
-
-.info-item {
-  align-items: center;
-}
-
-.info-label {
-  font-size: 10px;
-  color: #555;
-  margin-bottom: 2px;
-}
-
-.info-value {
-  font-size: 12px;
-  color: #aaa;
-  font-family: monospace;
-}
-
-.driver-status {
-  flex-direction: row;
-  align-items: center;
-}
-
-.mini-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 3px;
-  margin-right: 4px;
-}
-
-/* 右侧控制区 */
-.ctrl-area {
-  width: 360px;
-  justify-content: space-between;
-  flex-shrink: 0;
-  flex-grow: 0;
-}
-
-.status-row {
-  flex-direction: row;
-  align-items: center;
-  justify-content: flex-end;
-  margin-bottom: 6px;
-  height: 18px;
-}
-
-.dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 5px;
-  margin-right: 8px;
-}
-
-.status-txt {
-  font-size: 13px;
-  color: #bbb;
-}
-
-.btn {
-  background-color: #1e1e1e;
-  border-radius: 8px;
-  padding: 6px 12px;
-  margin-bottom: 5px;
-  border-width: 1px;
-  border-color: #333;
   justify-content: center;
 }
-.btn:active { background-color: #333; }
-
-.btn-title { font-size: 15px; color: #fff; font-weight: bold; }
-.btn-sub { font-size: 11px; color: #666; margin-top: 1px; }
-
-/* 按钮行 */
-.btn-row {
-  flex-direction: row;
-  justify-content: space-between;
-  margin-bottom: 5px;
+.account-name {
+  font-size: 14px;
+  color: #ffffff;
+  font-weight: 600;
+}
+.account-hint {
+  font-size: 11px;
+  color: #8e8e93;
+  margin-top: 2px;
 }
 
-.half {
-  width: 172px;
-  margin-bottom: 0;
+/* ===== 右侧主面板 ===== */
+.main-panel { flex: 1; height: 100%; }
+.main-content { padding: 18px; padding-left: 9px; padding-bottom: 36px; }
+.page { flex-direction: column; }
+.section-title { font-size: 13px; color: #8e8e93; margin-left: 13px; margin-bottom: 7px; margin-top: 9px; }
+
+/* ===== 通用卡片与列表项 ===== */
+.card { background-color: #1c1c1e; border-radius: 22px; overflow: hidden; }
+.item { flex-direction: row; align-items: center; padding: 14px 16px; }
+.item:active { background-color: #2c2c2e; }
+.icon-box { width: 28px; height: 28px; border-radius: 7px; align-items: center; justify-content: center; margin-right: 14px; }
+.icon-img { width: 16px; height: 16px; }
+.item-body { flex: 1; justify-content: center; }
+.item-title { font-size: 14px; color: #ffffff; }
+.item-subtitle { font-size: 11px; color: #8e8e93; margin-top: 3px; }
+.divider { height: 1px; background-color: #222020; }
+.arrow { font-size: 18px; color: #555555; margin-left: 9px; }
+.status-text { font-size: 13px; color: #8e8e93; }
+.adapt-input-box {
+  min-width: 70px;
+  padding-left: 10px;
+  padding-right: 10px;
+  height: 28px;
+  border-radius: 8px;
+  background-color: #2c2c2e;
+  justify-content: center;
   align-items: center;
-  padding: 8px;
+  border-width: 1px;
+  border-color: rgba(255, 255, 255, 0.08);
 }
+.adapt-input-text { font-size: 13px; color: #d1d1d6; }
+.mini-dot { width: 7px; height: 7px; border-radius: 3.5px; margin-left: 9px; }
+.badge { background-color: #007aff; padding-top: 3px; padding-bottom: 3px; padding-left: 7px; padding-right: 7px; border-radius: 11px; }
+.badge-text { font-size: 9px; color: #ffffff; font-weight: bold; }
+.badge-orange { background-color: rgba(255, 149, 0, 0.2); padding-top: 3px; padding-bottom: 3px; padding-left: 7px; padding-right: 7px; border-radius: 11px; }
+.badge-text-orange { font-size: 9px; color: #FF9500; font-weight: bold; }
 
-.small { background-color: #000; border-color: #222; align-items: center; }
-.small-txt { font-size: 11px; color: #888; font-weight: normal; }
+/* ===== 开关 Toggle ===== */
+.toggle { width: 40px; height: 22px; border-radius: 11px; justify-content: center; padding: 2px; transition-property: background-color; transition-duration: 0.2s; }
+.toggle-thumb { width: 18px; height: 18px; border-radius: 9px; background-color: #ffffff; transition-property: transform; transition-duration: 0.2s; }
+
+/* ===== 日志列表 ===== */
+.log-empty { padding: 27px; align-items: center; }
+.log-empty-text { color: #8e8e93; font-size: 13px; }
+.log-item { flex-direction: row; align-items: center; padding: 11px 16px; }
+.log-time { font-size: 11px; color: #8e8e93; font-family: monospace; width: 58px; }
+.log-dot { width: 5px; height: 5px; border-radius: 2.5px; margin-right: 9px; }
+.log-msg { font-size: 13px; flex: 1; lines: 1; text-overflow: ellipsis; }
+
+/* ===== 设备信息专属样式 ===== */
+.update-time { padding-top: 12px; align-items: center; }
+.update-time-text { font-size: 11px; color: #8e8e93; opacity: 0.7; }
+
+/* ===== 软件更新 ===== */
+.update-header { align-items: center; }
+.app-brand { font-size: 28px; font-weight: bold; color: #D0B0FF; margin-top: 54px; margin-bottom: 8px; }
+.app-version { font-size: 12px; color: #8e8e93; margin-bottom: 62px; }
+.update-status { padding-top: 8px; padding-bottom: 8px; padding-left: 18px; padding-right: 18px; background-color: #1c1c1e; border-radius: 16px; }
+.status-txt { font-size: 13px; color: #8e8e93; }
+.update-btn { background-color: #2c2c2e; border-width: 1px; border-color: #48484a; border-style: solid; padding-top: 11px; padding-bottom: 11px; padding-left: 22px; padding-right: 22px; border-radius: 8px; box-shadow: 0px 4px 10px #000000; align-items: center; justify-content: center; }
+.update-btn:active { background-color: #3a3a3c; }
+.ready-btn { background-color: #34C759; border-color: #34C759; }
+.ready-btn:active { background-color: #248a3d; }
+.update-btn-txt { font-size: 12px; color: #d1d1d6; font-weight: bold; }
+.update-progress-box { align-items: center; width: 260px; }
+.progress-track { width: 260px; height: 6px; background-color: #2c2c2e; border-radius: 3px; margin-top: 10px; overflow: hidden; }
+.progress-bar { height: 6px; background-color: #007aff; }
+.blink { opacity: 0.7; }
+.log-version-title { font-size: 15px; font-weight: bold; color: #ffffff; margin-bottom: 8px; }
+.log-line { font-size: 13px; color: #8e8e93; margin-bottom: 4px; line-height: 18px; }
+
+/* ===== 弹窗 ===== */
+.update-popup-overlay, .modal-overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(0, 0, 0, 0.7); justify-content: center; align-items: center; }
+.update-popup-card { width: 320px; background-color: #1c1c1e; border-radius: 20px; padding: 24px; align-items: center; border: 1px solid rgba(255, 255, 255, 0.1); }
+.popup-title { color: #ffffff; font-size: 18px; font-weight: bold; margin-bottom: 12px; }
+.popup-desc { color: #8e8e93; font-size: 14px; text-align: center; margin-bottom: 24px; line-height: 20px; }
+.popup-actions { flex-direction: row; width: 100%; justify-content: space-between; }
+.popup-btn { flex: 1; text-align: center; padding: 12px 0; border-radius: 12px; font-size: 14px; font-weight: bold; }
+.btn-later { background-color: #2c2c2e; color: #ffffff; margin-right: 10px; }
+.btn-later:active { background-color: #3a3a3c; }
+.btn-now { background-color: #34C759; color: #ffffff; margin-left: 10px; }
+.btn-now:active { opacity: 0.8; }
+.modal-select-card { width: 100%; border-radius: 16px; }
+
+/* ===== 登录页专属样式（新增） ===== */
+.login-hero {
+  align-items: center;
+  padding-top: 20px;
+  padding-bottom: 8px;
+}
+.login-logo-box {
+  width: 52px;
+  height: 52px;
+  border-radius: 26px;
+  background-color: #007aff;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 10px;
+}
+.login-logo-text {
+  font-size: 24px;
+  color: #ffffff;
+}
+.login-brand {
+  font-size: 20px;
+  font-weight: bold;
+  color: #ffffff;
+  margin-bottom: 4px;
+}
+.login-slogan {
+  font-size: 12px;
+  color: #8e8e93;
+  margin-bottom: 8px;
+}
+.login-input-display {
+  font-size: 14px;
+  color: #555;
+  max-width: 200px;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+.login-error {
+  font-size: 12px;
+  color: #FF3B30;
+  margin-top: 8px;
+  margin-left: 16px;
+}
+.login-btn-item {
+  padding: 13px 16px;
+  align-items: center;
+  justify-content: center;
+  background-color: #007aff;
+  border-radius: 22px;
+}
+.login-btn-item:active {
+  opacity: 0.8;
+}
+.login-btn-text {
+  font-size: 15px;
+  color: #ffffff;
+  font-weight: 600;
+}
+.login-footer-hint {
+  font-size: 11px;
+  color: #555;
+  text-align: center;
+  margin-top: 14px;
+}
+.profile-avatar-lg {
+  width: 52px;
+  height: 52px;
+  border-radius: 26px;
+  margin-bottom: 10px;
+  object-fit: cover;
+}
 </style>

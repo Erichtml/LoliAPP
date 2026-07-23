@@ -2,16 +2,24 @@
 #include <algorithm>
 #include <iostream>
 #include <cstring>
+#include <cstdio>
 #include <random>
 #include <sstream>
 #include <iomanip>
+#include <memory>
+#include <chrono>
 
 #ifdef _WIN32
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#include <direct.h>
 #else
+#include <sys/socket.h>
 #include <sys/select.h>
+#include <sys/types.h>
+#include <sys/stat.h>
 #include <unistd.h>
+#include <poll.h>
 #endif
 
 // ============================================================
@@ -49,11 +57,9 @@ static std::string Base64Encode(const unsigned char* data, size_t len) {
     return ret;
 }
 
-// 生成 16 字节随机 WebSocket key
 static std::string GenerateWSKey() {
     unsigned char bytes[16];
-    std::random_device rd;
-    std::mt19937 gen(rd());
+    static thread_local std::mt19937 gen(std::random_device{}());
     std::uniform_int_distribution<> dis(0, 255);
     for (int i = 0; i < 16; i++) bytes[i] = (unsigned char)dis(gen);
     return Base64Encode(bytes, 16);
@@ -64,7 +70,7 @@ static std::string GenerateWSKey() {
 // ============================================================
 
 struct ParsedURL {
-    std::string scheme;  // "ws", "wss", "http", "https"
+    std::string scheme;
     std::string host;
     int port;
     std::string path;
@@ -77,7 +83,6 @@ static ParsedURL ParseWebSocketURL(const std::string& url) {
 
     std::string remaining = url;
 
-    // scheme
     size_t schemeEnd = remaining.find("://");
     if (schemeEnd != std::string::npos) {
         result.scheme = remaining.substr(0, schemeEnd);
@@ -90,14 +95,12 @@ static ParsedURL ParseWebSocketURL(const std::string& url) {
         result.port = 443;
     }
 
-    // path
     size_t pathStart = remaining.find('/');
     if (pathStart != std::string::npos) {
         result.path = remaining.substr(pathStart);
         remaining = remaining.substr(0, pathStart);
     }
 
-    // host:port
     size_t colonPos = remaining.find(':');
     if (colonPos != std::string::npos) {
         result.host = remaining.substr(0, colonPos);
@@ -108,6 +111,13 @@ static ParsedURL ParseWebSocketURL(const std::string& url) {
 
     return result;
 }
+
+// ============================================================
+// 前置声明辅助函数 (被多处使用)
+// ============================================================
+
+static FetchOptionsData SafeParseOptions(JSContext* ctx, JSValueConst jsOpts);
+static uint32_t GetSessionId(JSContext* ctx, JSValueConst this_val);
 
 // ============================================================
 // 1. LibCurl 核心执行逻辑 (同步，普通 fetch)
@@ -125,11 +135,20 @@ static size_t HeaderCallback(char* buffer, size_t size, size_t nitems, void* use
     if (colon != std::string::npos) {
         std::string key = line.substr(0, colon);
         std::string val = line.substr(colon + 1);
-        key.erase(0, key.find_first_not_of(" \t\r\n"));
-        key.erase(key.find_last_not_of(" \t\r\n") + 1);
-        val.erase(0, val.find_first_not_of(" \t\r\n"));
-        val.erase(val.find_last_not_of(" \t\r\n") + 1);
-        (*headers)[key] = val;
+
+        auto trim = [](std::string& s) {
+            size_t start = s.find_first_not_of(" \t\r\n");
+            if (start == std::string::npos) { s.clear(); return; }
+            size_t end = s.find_last_not_of(" \t\r\n");
+            s = s.substr(start, end - start + 1);
+        };
+
+        trim(key);
+        trim(val);
+
+        if (!key.empty()) {
+            (*headers)[key] = val;
+        }
     }
     return size * nitems;
 }
@@ -144,8 +163,13 @@ static FetchResponseData ExecuteCurlInternal(const std::string& url, const Fetch
         result.errorMsg = "Failed to initialize CURL";
         return result;
     }
-    std::unique_ptr<CURL, decltype(&curl_easy_cleanup)> curlGuard(curl, curl_easy_cleanup);
+
     struct curl_slist* headerList = nullptr;
+
+    auto cleanup = [&]() {
+        if (headerList) { curl_slist_free_all(headerList); headerList = nullptr; }
+        if (curl) { curl_easy_cleanup(curl); curl = nullptr; }
+    };
 
     curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, options.timeout);
@@ -162,18 +186,21 @@ static FetchResponseData ExecuteCurlInternal(const std::string& url, const Fetch
     for (const auto& [k, v] : options.headers) {
         headerList = curl_slist_append(headerList, (k + ": " + v).c_str());
     }
-    if (headerList) curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headerList);
-    std::unique_ptr<struct curl_slist, decltype(&curl_slist_free_all)> headerGuard(headerList, curl_slist_free_all);
+    if (headerList) {
+        curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headerList);
+    }
 
     std::string method = options.method;
     std::transform(method.begin(), method.end(), method.begin(), ::toupper);
 
     if (method == "POST" || method == "PUT" || method == "PATCH") {
-        if (method == "POST") curl_easy_setopt(curl, CURLOPT_POST, 1L);
-        else curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, method.c_str());
+        if (method == "POST") {
+            curl_easy_setopt(curl, CURLOPT_POST, 1L);
+        } else {
+            curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, method.c_str());
+        }
         if (!options.body.empty()) {
-            curl_easy_setopt(curl, CURLOPT_POSTFIELDS, options.body.c_str());
-            curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, (long)options.body.length());
+            curl_easy_setopt(curl, CURLOPT_COPYPOSTFIELDS, options.body.c_str());
         }
     } else if (method != "GET") {
         curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, method.c_str());
@@ -188,6 +215,7 @@ static FetchResponseData ExecuteCurlInternal(const std::string& url, const Fetch
         result.errorMsg = curl_easy_strerror(res);
     }
 
+    cleanup();
     return result;
 }
 
@@ -196,7 +224,13 @@ static FetchResponseData ExecuteCurlInternal(const std::string& url, const Fetch
 // ============================================================
 
 StreamSession::StreamSession(uint32_t id) : sessionId(id) {}
-StreamSession::~StreamSession() { Abort(); }
+
+StreamSession::~StreamSession() {
+    Abort();
+    if (workerThread.joinable()) {
+        workerThread.join();
+    }
+}
 
 void StreamSession::PushEvent(StreamEvent evt) {
     std::lock_guard<std::mutex> lock(eventMutex);
@@ -212,14 +246,20 @@ std::vector<StreamEvent> StreamSession::DrainEvents() {
 
 size_t StreamSession::StreamWriteCallback(void* contents, size_t size, size_t nmemb, void* userp) {
     auto* session = static_cast<StreamSession*>(userp);
-    if (session->aborted.load()) return 0;
+    if (session->aborted.load()) {
+        return 0;
+    }
 
     size_t totalSize = size * nmemb;
 
-    if (!session->headerSent && session->curlHandle) {
+    if (!session->headerSent) {
         session->headerSent = true;
+
         long code = 0;
-        curl_easy_getinfo(session->curlHandle, CURLINFO_RESPONSE_CODE, &code);
+        CURL* handle = session->GetCurlHandle();
+        if (handle) {
+            curl_easy_getinfo(handle, CURLINFO_RESPONSE_CODE, &code);
+        }
         session->currentStatus = code;
 
         StreamEvent hdrEvt;
@@ -240,30 +280,56 @@ size_t StreamSession::StreamWriteCallback(void* contents, size_t size, size_t nm
 size_t StreamSession::StreamHeaderCallback(char* buffer, size_t size, size_t nitems, void* userp) {
     auto* session = static_cast<StreamSession*>(userp);
     std::string line(buffer, size * nitems);
+
     size_t colon = line.find(':');
     if (colon != std::string::npos) {
         std::string key = line.substr(0, colon);
         std::string val = line.substr(colon + 1);
-        key.erase(0, key.find_first_not_of(" \t\r\n"));
-        key.erase(key.find_last_not_of(" \t\r\n") + 1);
-        val.erase(0, val.find_first_not_of(" \t\r\n"));
-        val.erase(val.find_last_not_of(" \t\r\n") + 1);
-        session->currentHeaders[key] = val;
+
+        auto trim = [](std::string& s) {
+            size_t start = s.find_first_not_of(" \t\r\n");
+            if (start == std::string::npos) { s.clear(); return; }
+            size_t end = s.find_last_not_of(" \t\r\n");
+            s = s.substr(start, end - start + 1);
+        };
+
+        trim(key);
+        trim(val);
+
+        if (!key.empty()) {
+            session->currentHeaders[key] = val;
+        }
     }
+
     return size * nitems;
 }
 
+CURL* StreamSession::GetCurlHandle() {
+    std::lock_guard<std::mutex> lock(curlMutex);
+    return curlHandle;
+}
+
+void StreamSession::SetCurlHandle(CURL* handle) {
+    std::lock_guard<std::mutex> lock(curlMutex);
+    curlHandle = handle;
+}
+
 void StreamSession::Start(const std::string& url, const FetchOptionsData& opts) {
-    std::thread([this, url, opts]() {
+    workerThread = std::thread([this, url, opts]() {
         CURL* curl = curl_easy_init();
         if (!curl) {
             PushEvent({StreamEventType::ERROR, "Failed to initialize CURL", 0, {}});
             finished.store(true);
             return;
         }
-        curlHandle = curl;
 
+        SetCurlHandle(curl);
         struct curl_slist* headerList = nullptr;
+
+        auto cleanup = [&]() {
+            if (headerList) { curl_slist_free_all(headerList); headerList = nullptr; }
+            if (curl) { curl_easy_cleanup(curl); SetCurlHandle(nullptr); }
+        };
 
         curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
         curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, opts.followRedirects ? 1L : 0L);
@@ -282,24 +348,27 @@ void StreamSession::Start(const std::string& url, const FetchOptionsData& opts) 
         for (const auto& [k, v] : opts.headers) {
             headerList = curl_slist_append(headerList, (k + ": " + v).c_str());
         }
-        if (headerList) curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headerList);
+        if (headerList) {
+            curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headerList);
+        }
 
         std::string method = opts.method;
         std::transform(method.begin(), method.end(), method.begin(), ::toupper);
+
         if (method == "POST" || method == "PUT" || method == "PATCH") {
-            if (method == "POST") curl_easy_setopt(curl, CURLOPT_POST, 1L);
-            else curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, method.c_str());
+            if (method == "POST") {
+                curl_easy_setopt(curl, CURLOPT_POST, 1L);
+            } else {
+                curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, method.c_str());
+            }
             if (!opts.body.empty()) {
-                curl_easy_setopt(curl, CURLOPT_POSTFIELDS, opts.body.c_str());
-                curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, (long)opts.body.length());
+                curl_easy_setopt(curl, CURLOPT_COPYPOSTFIELDS, opts.body.c_str());
             }
         } else if (method != "GET") {
             curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, method.c_str());
         }
 
         CURLcode res = curl_easy_perform(curl);
-
-        if (headerList) curl_slist_free_all(headerList);
 
         if (res == CURLE_OK || res == CURLE_WRITE_ERROR) {
             if (aborted.load()) {
@@ -311,10 +380,9 @@ void StreamSession::Start(const std::string& url, const FetchOptionsData& opts) 
             PushEvent({StreamEventType::ERROR, curl_easy_strerror(res), 0, {}});
         }
 
-        curl_easy_cleanup(curl);
-        curlHandle = nullptr;
+        cleanup();
         finished.store(true);
-    }).detach();
+    });
 }
 
 void StreamSession::Abort() {
@@ -322,12 +390,9 @@ void StreamSession::Abort() {
 }
 
 // ============================================================
-// 3. WebSocketSession 实现 (手动 WebSocket 帧协议)
-//    使用 CURLOPT_CONNECT_ONLY=1 建立 TCP/TLS 连接
-//    然后通过 curl_easy_send / curl_easy_recv 收发原始数据
+// 3. WebSocketSession 实现
 // ============================================================
 
-// WebSocket 操作码
 static const uint8_t WS_OPCODE_CONTINUATION = 0x0;
 static const uint8_t WS_OPCODE_TEXT   = 0x1;
 static const uint8_t WS_OPCODE_BINARY = 0x2;
@@ -335,17 +400,65 @@ static const uint8_t WS_OPCODE_CLOSE  = 0x8;
 static const uint8_t WS_OPCODE_PING   = 0x9;
 static const uint8_t WS_OPCODE_PONG   = 0xA;
 
+static bool WaitSocket(curl_socket_t fd, bool waitForRead, int timeoutMs) {
+    if (fd == CURL_SOCKET_BAD) return false;
+
+#ifndef _WIN32
+    if (fd >= FD_SETSIZE) {
+        struct pollfd pfd;
+        pfd.fd = fd;
+        pfd.events = waitForRead ? POLLIN : POLLOUT;
+        pfd.revents = 0;
+        int ret = poll(&pfd, 1, timeoutMs);
+        return ret > 0;
+    }
+#endif
+
+    fd_set fds;
+    FD_ZERO(&fds);
+    FD_SET(fd, &fds);
+
+    struct timeval tv;
+    tv.tv_sec = timeoutMs / 1000;
+    tv.tv_usec = (timeoutMs % 1000) * 1000;
+
+    int ret;
+    if (waitForRead) {
+        ret = select((int)fd + 1, &fds, nullptr, nullptr, &tv);
+    } else {
+        ret = select((int)fd + 1, nullptr, &fds, nullptr, &tv);
+    }
+    return ret > 0;
+}
+
+static void ShutdownSocket(curl_socket_t fd) {
+    if (fd == CURL_SOCKET_BAD) return;
+#ifdef _WIN32
+    shutdown(fd, SD_BOTH);
+#else
+    shutdown(fd, SHUT_RDWR);
+#endif
+}
+
 WebSocketSession::WebSocketSession(uint32_t id) : sessionId(id) {}
 
 WebSocketSession::~WebSocketSession() {
     shouldClose.store(true);
+    sendQueueCv.notify_all();
+    WakeSocket();
+    if (senderThread.joinable()) {
+        senderThread.join();
+    }
     if (recvThread.joinable()) {
         recvThread.join();
     }
+
+    std::lock_guard<std::mutex> lock(curlMutex);
     if (curlHandle) {
         curl_easy_cleanup(curlHandle);
         curlHandle = nullptr;
     }
+    sockfd = CURL_SOCKET_BAD;
 }
 
 void WebSocketSession::PushEvent(WSEvent evt) {
@@ -361,18 +474,48 @@ std::vector<WSEvent> WebSocketSession::DrainEvents() {
 }
 
 bool WebSocketSession::WaitReadable(int timeoutMs) {
-    if (sockfd == CURL_SOCKET_BAD) return false;
+    curl_socket_t fd = CURL_SOCKET_BAD;
+    {
+        std::lock_guard<std::mutex> lock(curlMutex);
+        fd = sockfd;
+    }
+    return WaitSocket(fd, true, timeoutMs);
+}
 
-    fd_set readfds;
-    FD_ZERO(&readfds);
-    FD_SET(sockfd, &readfds);
+void WebSocketSession::WakeSocket() {
+    curl_socket_t fd = CURL_SOCKET_BAD;
+    {
+        std::lock_guard<std::mutex> lock(curlMutex);
+        fd = sockfd;
+    }
+    ShutdownSocket(fd);
+}
 
-    struct timeval tv;
-    tv.tv_sec = timeoutMs / 1000;
-    tv.tv_usec = (timeoutMs % 1000) * 1000;
+bool WebSocketSession::QueueFrame(uint8_t opcode, std::string payload, bool prioritize) {
+    if (shouldClose.load()) return false;
 
-    int ret = select((int)sockfd + 1, &readfds, nullptr, nullptr, &tv);
-    return ret > 0;
+    {
+        std::lock_guard<std::mutex> lock(sendQueueMutex);
+        if (prioritize) {
+            if (closeFrameQueued) {
+                return false;
+            }
+            closeFrameQueued = true;
+
+            std::queue<PendingSendFrame> nextQueue;
+            nextQueue.push({opcode, std::move(payload)});
+            while (!sendQueue.empty()) {
+                nextQueue.push(std::move(sendQueue.front()));
+                sendQueue.pop();
+            }
+            sendQueue.swap(nextQueue);
+        } else {
+            sendQueue.push({opcode, std::move(payload)});
+        }
+    }
+
+    sendQueueCv.notify_one();
+    return true;
 }
 
 bool WebSocketSession::RawSend(const void* data, size_t len) {
@@ -381,14 +524,23 @@ bool WebSocketSession::RawSend(const void* data, size_t len) {
 
     while (remaining > 0) {
         size_t sent = 0;
-        CURLcode res = curl_easy_send(curlHandle, ptr, remaining, &sent);
+        CURLcode res;
+        curl_socket_t fd = CURL_SOCKET_BAD;
+
+        {
+            std::lock_guard<std::mutex> lock(curlMutex);
+            if (!curlHandle) return false;
+            fd = sockfd;
+            res = curl_easy_send(curlHandle, ptr, remaining, &sent);
+        }
 
         if (res == CURLE_OK) {
             ptr += sent;
             remaining -= sent;
         } else if (res == CURLE_AGAIN) {
-            // 等待可写
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            if (!WaitSocket(fd, false, 50)) {
+                if (shouldClose.load()) return false;
+            }
         } else {
             return false;
         }
@@ -401,29 +553,56 @@ bool WebSocketSession::RawRecv(void* buf, size_t len) {
     size_t remaining = len;
 
     while (remaining > 0) {
-        // 先从缓冲区取
-        if (!recvBuffer.empty()) {
-            size_t take = std::min(remaining, recvBuffer.size());
-            memcpy(ptr, recvBuffer.data(), take);
-            recvBuffer.erase(0, take);
-            ptr += take;
-            remaining -= take;
-            continue;
+        {
+            std::lock_guard<std::mutex> lock(recvBufferMutex);
+            size_t available = recvBuffer.size() > recvBufferOffset ? (recvBuffer.size() - recvBufferOffset) : 0;
+            if (available > 0) {
+                size_t take = std::min(remaining, available);
+                memcpy(ptr, recvBuffer.data() + recvBufferOffset, take);
+                recvBufferOffset += take;
+                if (recvBufferOffset >= recvBuffer.size()) {
+                    recvBuffer.clear();
+                    recvBufferOffset = 0;
+                } else if (recvBufferOffset > 65536 && recvBufferOffset * 2 >= recvBuffer.size()) {
+                    recvBuffer.erase(0, recvBufferOffset);
+                    recvBufferOffset = 0;
+                }
+                ptr += take;
+                remaining -= take;
+                continue;
+            }
         }
 
-        // 从 socket 读取
         char tmp[8192];
         size_t nread = 0;
-        CURLcode res = curl_easy_recv(curlHandle, tmp, sizeof(tmp), &nread);
 
-        if (res == CURLE_OK && nread > 0) {
-            recvBuffer.append(tmp, nread);
-        } else if (res == CURLE_AGAIN) {
-            if (!WaitReadable(100)) {
+        {
+            std::lock_guard<std::mutex> lock(curlMutex);
+            if (!curlHandle) return false;
+
+            CURLcode res = curl_easy_recv(curlHandle, tmp, sizeof(tmp), &nread);
+
+            if (res == CURLE_OK && nread > 0) {
+                std::lock_guard<std::mutex> bufLock(recvBufferMutex);
+                if (recvBufferOffset >= recvBuffer.size()) {
+                    recvBuffer.clear();
+                    recvBufferOffset = 0;
+                } else if (recvBufferOffset > 65536 && recvBufferOffset * 2 >= recvBuffer.size()) {
+                    recvBuffer.erase(0, recvBufferOffset);
+                    recvBufferOffset = 0;
+                }
+                recvBuffer.append(tmp, nread);
+            } else if (res == CURLE_AGAIN) {
+                // 需要等待
+            } else {
+                return false;
+            }
+        }
+
+        if (nread == 0) {
+            if (!WaitReadable(50)) {
                 if (shouldClose.load()) return false;
             }
-        } else {
-            return false;
         }
     }
     return true;
@@ -464,7 +643,6 @@ bool WebSocketSession::DoHandshake(const std::string& host, const std::string& p
         return false;
     }
 
-    // 读取响应头
     std::string response;
     while (true) {
         char c;
@@ -473,10 +651,9 @@ bool WebSocketSession::DoHandshake(const std::string& host, const std::string& p
         if (response.size() >= 4 && response.substr(response.size() - 4) == "\r\n\r\n") {
             break;
         }
-        if (response.size() > 16384) return false; // 防止无限读取
+        if (response.size() > 16384) return false;
     }
 
-    // 检查 101 响应
     if (response.find("101") == std::string::npos) {
         return false;
     }
@@ -486,11 +663,13 @@ bool WebSocketSession::DoHandshake(const std::string& host, const std::string& p
 
 bool WebSocketSession::SendFrame(uint8_t opcode, const void* data, size_t len) {
     std::vector<uint8_t> frame;
+    size_t headerSize = 2 + 4;
+    if (len >= 126 && len <= 65535) headerSize += 2;
+    else if (len > 65535) headerSize += 8;
+    frame.reserve(headerSize + len);
 
-    // 第一个字节: FIN + opcode
     frame.push_back(0x80 | opcode);
 
-    // 掩码位 + 长度 (客户端必须掩码)
     if (len < 126) {
         frame.push_back(0x80 | (uint8_t)len);
     } else if (len <= 65535) {
@@ -504,23 +683,63 @@ bool WebSocketSession::SendFrame(uint8_t opcode, const void* data, size_t len) {
         }
     }
 
-    // 4 字节掩码
     uint8_t mask[4];
-    std::random_device rd;
-    std::mt19937 gen(rd());
+    static thread_local std::mt19937 gen(std::random_device{}());
     std::uniform_int_distribution<> dis(0, 255);
     for (int i = 0; i < 4; i++) mask[i] = (uint8_t)dis(gen);
 
     frame.insert(frame.end(), mask, mask + 4);
 
-    // 掩码后的数据
     const uint8_t* src = (const uint8_t*)data;
+    size_t payloadOffset = frame.size();
+    frame.resize(payloadOffset + len);
     for (size_t i = 0; i < len; i++) {
-        frame.push_back(src[i] ^ mask[i % 4]);
+        frame[payloadOffset + i] = src[i] ^ mask[i % 4];
     }
 
     std::lock_guard<std::mutex> lock(sendMutex);
     return RawSend(frame.data(), frame.size());
+}
+
+void WebSocketSession::SenderLoop() {
+    senderThreadExited.store(false);
+
+    while (true) {
+        PendingSendFrame frame;
+        {
+            std::unique_lock<std::mutex> lock(sendQueueMutex);
+            sendQueueCv.wait(lock, [this]() {
+                return shouldClose.load() || !sendQueue.empty();
+            });
+
+            if (sendQueue.empty()) {
+                break;
+            }
+
+            frame = std::move(sendQueue.front());
+            sendQueue.pop();
+            if (frame.opcode == WS_OPCODE_CLOSE) {
+                closeFrameQueued = false;
+            }
+        }
+
+        if (!SendFrame(frame.opcode, frame.payload.data(), frame.payload.size())) {
+            if (!shouldClose.load()) {
+                PushEvent({WSEventType::ERROR, "WebSocket send error", 0});
+            }
+            shouldClose.store(true);
+            WakeSocket();
+            break;
+        }
+
+        if (frame.opcode == WS_OPCODE_CLOSE) {
+            shouldClose.store(true);
+            WakeSocket();
+            break;
+        }
+    }
+
+    senderThreadExited.store(true);
 }
 
 bool WebSocketSession::ReadFrame(uint8_t& opcode, std::string& payload) {
@@ -545,7 +764,6 @@ bool WebSocketSession::ReadFrame(uint8_t& opcode, std::string& payload) {
         }
     }
 
-    // 安全限制：单帧最大 64MB
     if (payloadLen > 64 * 1024 * 1024) return false;
 
     uint8_t mask[4] = {0};
@@ -563,14 +781,11 @@ bool WebSocketSession::ReadFrame(uint8_t& opcode, std::string& payload) {
         }
     }
 
-    // 处理分片（非 FIN 帧需要继续读取后续分片）
     if (!fin && opcode != WS_OPCODE_CLOSE && opcode != WS_OPCODE_PING && opcode != WS_OPCODE_PONG) {
-        // 继续读取后续分片
         while (!fin) {
             uint8_t contHeader[2];
             if (!RawRecv(contHeader, 2)) return false;
             fin = (contHeader[0] & 0x80) != 0;
-            // continuation frame opcode 应该是 0
 
             bool contMasked = (contHeader[1] & 0x80) != 0;
             uint64_t contLen = contHeader[1] & 0x7F;
@@ -613,11 +828,12 @@ void WebSocketSession::Connect(const std::string& url,
                                 const std::unordered_map<std::string, std::string>& headers,
                                 bool verifySSL) {
     readyState.store(WSReadyState::CONNECTING);
+    recvThreadExited.store(false);
+    senderThreadExited.store(true);
 
     recvThread = std::thread([this, url, protocols, headers, verifySSL]() {
         ParsedURL parsed = ParseWebSocketURL(url);
 
-        // 将 ws/wss 转换为 http/https 给 curl 使用
         std::string curlUrl;
         if (parsed.scheme == "wss") curlUrl = "https://";
         else curlUrl = "http://";
@@ -632,73 +848,91 @@ void WebSocketSession::Connect(const std::string& url,
         if (!curl) {
             PushEvent({WSEventType::ERROR, "Failed to initialize CURL", 0});
             readyState.store(WSReadyState::CLOSED);
+            recvThreadExited.store(true);
             return;
         }
-        curlHandle = curl;
 
         curl_easy_setopt(curl, CURLOPT_URL, curlUrl.c_str());
         curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, verifySSL ? 1L : 0L);
         curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, verifySSL ? 2L : 0L);
         curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
         curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 30L);
-
-        // CONNECT_ONLY=1: 只建立连接（包括 TLS），不发送 HTTP 请求
         curl_easy_setopt(curl, CURLOPT_CONNECT_ONLY, 1L);
 
+        curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+        curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION,
+            +[](void *clientp, curl_off_t, curl_off_t, curl_off_t, curl_off_t) -> int {
+                auto* ws = static_cast<WebSocketSession*>(clientp);
+                return ws->shouldClose.load() ? 1 : 0;
+            });
+        curl_easy_setopt(curl, CURLOPT_XFERINFODATA, this);
+
         CURLcode res = curl_easy_perform(curl);
-        if (res != CURLE_OK) {
-            std::string errMsg = "WebSocket TCP connect failed: ";
-            errMsg += curl_easy_strerror(res);
-            PushEvent({WSEventType::ERROR, errMsg, 0});
+
+        if (shouldClose.load() || res != CURLE_OK) {
+            if (res != CURLE_OK && res != CURLE_ABORTED_BY_CALLBACK) {
+                std::string errMsg = "WebSocket TCP connect failed: ";
+                errMsg += curl_easy_strerror(res);
+                PushEvent({WSEventType::ERROR, errMsg, 0});
+            }
             readyState.store(WSReadyState::CLOSED);
             curl_easy_cleanup(curl);
-            curlHandle = nullptr;
+            recvThreadExited.store(true);
             return;
         }
 
-        // 获取底层 socket fd（用于 select）
-        long sockLong = -1;
-        curl_easy_getinfo(curl, CURLINFO_LASTSOCKET, &sockLong);
-        sockfd = (curl_socket_t)sockLong;
+        {
+            std::lock_guard<std::mutex> lock(curlMutex);
+            curlHandle = curl;
 
-        if (sockfd == CURL_SOCKET_BAD) {
-            // 尝试新版 API
+            sockfd = CURL_SOCKET_BAD;
 #ifdef CURLINFO_ACTIVESOCKET
             curl_easy_getinfo(curl, CURLINFO_ACTIVESOCKET, &sockfd);
 #endif
+            if (sockfd == CURL_SOCKET_BAD) {
+                long sockLong = -1;
+                curl_easy_getinfo(curl, CURLINFO_LASTSOCKET, &sockLong);
+                sockfd = (curl_socket_t)sockLong;
+            }
+
+            if (sockfd == CURL_SOCKET_BAD) {
+                PushEvent({WSEventType::ERROR, "Failed to get socket", 0});
+                readyState.store(WSReadyState::CLOSED);
+                curlHandle = nullptr;
+                curl_easy_cleanup(curl);
+                recvThreadExited.store(true);
+                return;
+            }
         }
 
-        if (sockfd == CURL_SOCKET_BAD) {
-            PushEvent({WSEventType::ERROR, "Failed to get socket", 0});
-            readyState.store(WSReadyState::CLOSED);
-            curl_easy_cleanup(curl);
-            curlHandle = nullptr;
-            return;
-        }
-
-        // 手动发送 WebSocket 握手
         if (!DoHandshake(parsed.host, parsed.path, parsed.port, protocols, headers)) {
             PushEvent({WSEventType::ERROR, "WebSocket handshake failed", 0});
             readyState.store(WSReadyState::CLOSED);
+
+            std::lock_guard<std::mutex> lock(curlMutex);
             curl_easy_cleanup(curl);
             curlHandle = nullptr;
+            recvThreadExited.store(true);
             return;
         }
 
         readyState.store(WSReadyState::OPEN);
         PushEvent({WSEventType::OPEN, "", 0});
+        senderThreadExited.store(false);
+        senderThread = std::thread([this]() {
+            SenderLoop();
+        });
 
-        // 进入接收循环
         RecvLoop();
 
         readyState.store(WSReadyState::CLOSED);
-        // 注意：不在这里 cleanup curl，交给析构函数
+        sendQueueCv.notify_all();
+        recvThreadExited.store(true);
     });
 }
 
 void WebSocketSession::RecvLoop() {
     while (!shouldClose.load()) {
-        // 先检查 socket 是否可读
         if (!WaitReadable(50)) {
             continue;
         }
@@ -727,7 +961,6 @@ void WebSocketSession::RecvLoop() {
                     code = (uint16_t)((unsigned char)payload[0] << 8 | (unsigned char)payload[1]);
                     if (payload.size() > 2) reason = payload.substr(2);
                 }
-                // 回复关闭帧
                 if (readyState.load() != WSReadyState::CLOSING) {
                     SendFrame(WS_OPCODE_CLOSE, payload.data(), payload.size());
                 }
@@ -736,7 +969,6 @@ void WebSocketSession::RecvLoop() {
                 break;
             }
             case WS_OPCODE_PING:
-                // 自动回复 PONG
                 SendFrame(WS_OPCODE_PONG, payload.data(), payload.size());
                 break;
             case WS_OPCODE_PONG:
@@ -750,31 +982,256 @@ void WebSocketSession::RecvLoop() {
 
 void WebSocketSession::Send(const std::string& data, bool binary) {
     if (readyState.load() != WSReadyState::OPEN) return;
-    SendFrame(binary ? WS_OPCODE_BINARY : WS_OPCODE_TEXT, data.data(), data.size());
+    QueueFrame(binary ? WS_OPCODE_BINARY : WS_OPCODE_TEXT, data, false);
 }
 
 void WebSocketSession::Close(uint16_t code, const std::string& reason) {
-    if (readyState.load() == WSReadyState::CLOSED || readyState.load() == WSReadyState::CLOSING) return;
+    WSReadyState state = readyState.load();
+    if (state == WSReadyState::CONNECTING) {
+        readyState.store(WSReadyState::CLOSING);
+        shouldClose.store(true);
+        sendQueueCv.notify_all();
+        WakeSocket();
+        return;
+    }
 
-    readyState.store(WSReadyState::CLOSING);
+    WSReadyState expected = WSReadyState::OPEN;
+    if (!readyState.compare_exchange_strong(expected, WSReadyState::CLOSING)) {
+        return;
+    }
 
-    // 构建关闭帧载荷
     std::string closePayload;
     closePayload += (char)(code >> 8);
     closePayload += (char)(code & 0xFF);
     closePayload += reason;
 
-    SendFrame(WS_OPCODE_CLOSE, closePayload.data(), closePayload.size());
-    shouldClose.store(true);
+    if (!QueueFrame(WS_OPCODE_CLOSE, std::move(closePayload), true)) {
+        shouldClose.store(true);
+        sendQueueCv.notify_all();
+        WakeSocket();
+    }
 }
 
 void WebSocketSession::Ping(const std::string& data) {
     if (readyState.load() != WSReadyState::OPEN) return;
-    SendFrame(WS_OPCODE_PING, data.data(), data.size());
+    QueueFrame(WS_OPCODE_PING, data, false);
 }
 
 // ============================================================
-// 4. FetchAsyncManager 实现
+// 4. DownloadSession 实现
+// ============================================================
+
+DownloadSession::DownloadSession(uint32_t id) : sessionId(id) {
+    lastProgressTime = std::chrono::steady_clock::now();
+}
+
+DownloadSession::~DownloadSession() {
+    Abort();
+    if (workerThread.joinable()) {
+        workerThread.join();
+    }
+}
+
+void DownloadSession::PushEvent(DownloadEvent evt) {
+    std::lock_guard<std::mutex> lock(eventMutex);
+    pendingEvents.push_back(std::move(evt));
+}
+
+std::vector<DownloadEvent> DownloadSession::DrainEvents() {
+    std::lock_guard<std::mutex> lock(eventMutex);
+    std::vector<DownloadEvent> result;
+    result.swap(pendingEvents);
+    return result;
+}
+
+CURL* DownloadSession::GetCurlHandle() {
+    std::lock_guard<std::mutex> lock(curlMutex);
+    return curlHandle;
+}
+
+void DownloadSession::SetCurlHandle(CURL* handle) {
+    std::lock_guard<std::mutex> lock(curlMutex);
+    curlHandle = handle;
+}
+
+size_t DownloadSession::WriteCallback(void* ptr, size_t size, size_t nmemb, void* userdata) {
+    auto* session = static_cast<DownloadSession*>(userdata);
+    if (session->aborted.load()) {
+        return 0;
+    }
+
+    size_t written = 0;
+    if (session->fileHandle) {
+        written = fwrite(ptr, size, nmemb, session->fileHandle);
+    }
+    return written;
+}
+
+int DownloadSession::ProgressCallback(void* clientp, curl_off_t dltotal, curl_off_t dlnow,
+                                       curl_off_t /*ultotal*/, curl_off_t /*ulnow*/) {
+    auto* session = static_cast<DownloadSession*>(clientp);
+    if (session->aborted.load()) {
+        return 1;
+    }
+
+    // 节流：每 100ms 或下载完成时触发一次进度事件
+    auto now = std::chrono::steady_clock::now();
+    auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+        now - session->lastProgressTime).count();
+
+    if (elapsed >= 100 || (dltotal > 0 && dlnow == dltotal)) {
+        session->lastProgressTime = now;
+        DownloadEvent evt;
+        evt.type = DownloadEventType::PROGRESS;
+        evt.downloadedBytes = static_cast<double>(dlnow);
+        evt.totalBytes = static_cast<double>(dltotal);
+        session->PushEvent(std::move(evt));
+    }
+    return 0;
+}
+
+
+static bool MkdirRecursive(const std::string& path) {
+    if (path.empty()) return false;
+
+    std::string current;
+    for (size_t i = 0; i < path.size(); i++) {
+        current += path[i];
+        if (path[i] == '/' || path[i] == '\\' || i == path.size() - 1) {
+            if (current.size() > 1) {
+                struct stat st;
+                if (stat(current.c_str(), &st) != 0) {
+#ifdef _WIN32
+                    int ret = _mkdir(current.c_str());
+#else
+                    int ret = mkdir(current.c_str(), 0755);
+#endif
+                    if (ret != 0 && errno != EEXIST) {
+                        return false;
+                    }
+                }
+            }
+        }
+    }
+    return true;
+}
+
+
+void DownloadSession::Start(const std::string& url, const std::string& savePath, const FetchOptionsData& opts) {
+    workerThread = std::thread([this, url, savePath, opts]() {
+
+        // ★ 修复：自动创建目录 ★
+        {
+            std::string dir = savePath;
+            size_t lastSlash = dir.find_last_of("/\\");
+            if (lastSlash != std::string::npos) {
+                dir = dir.substr(0, lastSlash);
+                if (!MkdirRecursive(dir)) {
+                    DownloadEvent errEvt;
+                    errEvt.type = DownloadEventType::ERROR;
+                    errEvt.message = "Failed to create directory: " + dir;
+                    PushEvent(std::move(errEvt));
+                    finished.store(true);
+                    return;
+                }
+            }
+        }
+
+        fileHandle = fopen(savePath.c_str(), "wb");
+        if (!fileHandle) {
+            DownloadEvent errEvt;
+            errEvt.type = DownloadEventType::ERROR;
+            errEvt.message = "Failed to open file for writing: " + savePath;
+            PushEvent(std::move(errEvt));
+            finished.store(true);
+            return;
+        }
+
+        CURL* curl = curl_easy_init();
+        if (!curl) {
+            fclose(fileHandle);
+            fileHandle = nullptr;
+            DownloadEvent errEvt;
+            errEvt.type = DownloadEventType::ERROR;
+            errEvt.message = "Failed to initialize CURL";
+            PushEvent(std::move(errEvt));
+            finished.store(true);
+            return;
+        }
+
+        SetCurlHandle(curl);
+        struct curl_slist* headerList = nullptr;
+
+        auto cleanup = [&]() {
+            if (headerList) { curl_slist_free_all(headerList); headerList = nullptr; }
+            if (curl) { curl_easy_cleanup(curl); SetCurlHandle(nullptr); curl = nullptr; }
+            if (fileHandle) { fclose(fileHandle); fileHandle = nullptr; }
+        };
+
+        curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+        curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, opts.followRedirects ? 1L : 0L);
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, opts.verifySSL ? 1L : 0L);
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, opts.verifySSL ? 2L : 0L);
+        curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+        curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 30L);
+        curl_easy_setopt(curl, CURLOPT_BUFFERSIZE, 256L * 1024L);
+
+        if (opts.timeout > 0) {
+            curl_easy_setopt(curl, CURLOPT_TIMEOUT, opts.timeout);
+        }
+
+        curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, DownloadSession::WriteCallback);
+        curl_easy_setopt(curl, CURLOPT_WRITEDATA, this);
+
+        curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+        curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, DownloadSession::ProgressCallback);
+        curl_easy_setopt(curl, CURLOPT_XFERINFODATA, this);
+
+        for (const auto& [k, v] : opts.headers) {
+            headerList = curl_slist_append(headerList, (k + ": " + v).c_str());
+        }
+        if (headerList) {
+            curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headerList);
+        }
+
+        CURLcode res = curl_easy_perform(curl);
+
+        if (res == CURLE_OK) {
+            if (aborted.load()) {
+                DownloadEvent errEvt;
+                errEvt.type = DownloadEventType::ERROR;
+                errEvt.message = "Aborted";
+                PushEvent(std::move(errEvt));
+            } else {
+                DownloadEvent doneEvt;
+                doneEvt.type = DownloadEventType::DONE;
+                PushEvent(std::move(doneEvt));
+            }
+        } else if (res == CURLE_WRITE_ERROR || res == CURLE_ABORTED_BY_CALLBACK) {
+            DownloadEvent errEvt;
+            errEvt.type = DownloadEventType::ERROR;
+            errEvt.message = "Aborted";
+            PushEvent(std::move(errEvt));
+        } else {
+            DownloadEvent errEvt;
+            errEvt.type = DownloadEventType::ERROR;
+            errEvt.message = curl_easy_strerror(res);
+            PushEvent(std::move(errEvt));
+        }
+
+        cleanup();
+        finished.store(true);
+    });
+}
+
+void DownloadSession::Abort() {
+    aborted.store(true);
+}
+
+
+
+// ============================================================
+// 5. FetchAsyncManager 实现
 // ============================================================
 
 std::mutex FetchAsyncManager::queueMutex;
@@ -783,21 +1240,46 @@ std::mutex FetchAsyncManager::streamMutex;
 std::unordered_map<uint32_t, std::unique_ptr<StreamSession>> FetchAsyncManager::streams;
 std::mutex FetchAsyncManager::wsMutex;
 std::unordered_map<uint32_t, std::unique_ptr<WebSocketSession>> FetchAsyncManager::webSockets;
+std::mutex FetchAsyncManager::downloadMutex;
+std::unordered_map<uint32_t, std::unique_ptr<DownloadSession>> FetchAsyncManager::downloads;
 std::atomic<uint32_t> FetchAsyncManager::nextId{1};
+std::atomic<bool> FetchAsyncManager::shuttingDown{false};
+std::mutex FetchAsyncManager::pendingMutex;
+std::condition_variable FetchAsyncManager::pendingCv;
+int FetchAsyncManager::pendingFetchCount = 0;
 
 void FetchAsyncManager::EnqueueRequest(const std::string& url, const FetchOptionsData& opts,
                                        JSContext* ctx, JSValue resolveFunc, JSValue rejectFunc) {
+    shuttingDown = false;
+    {
+        std::lock_guard<std::mutex> lock(pendingMutex);
+        pendingFetchCount++;
+    }
     std::thread([=]() {
-        FetchResponseData data = ExecuteCurlInternal(url, opts);
-        std::lock_guard<std::mutex> lock(queueMutex);
-        resultQueue.push({ctx, resolveFunc, rejectFunc, data});
+        bool aborted = shuttingDown.load();
+        FetchResponseData data{};
+        if (!aborted) {
+            data = ExecuteCurlInternal(url, opts);
+            aborted = shuttingDown.load();
+        }
+        {
+            std::lock_guard<std::mutex> lock(queueMutex);
+            resultQueue.push({ctx, resolveFunc, rejectFunc, data, aborted});
+        }
+        {
+            std::lock_guard<std::mutex> lock(pendingMutex);
+            pendingFetchCount--;
+        }
+        pendingCv.notify_all();
     }).detach();
 }
 
 uint32_t FetchAsyncManager::CreateStream(const std::string& url, const FetchOptionsData& opts) {
+    shuttingDown = false;
     uint32_t id = nextId.fetch_add(1);
     auto session = std::make_unique<StreamSession>(id);
     session->Start(url, opts);
+
     std::lock_guard<std::mutex> lock(streamMutex);
     streams[id] = std::move(session);
     return id;
@@ -810,17 +1292,27 @@ StreamSession* FetchAsyncManager::GetStream(uint32_t id) {
 }
 
 void FetchAsyncManager::DestroyStream(uint32_t id) {
-    std::lock_guard<std::mutex> lock(streamMutex);
-    streams.erase(id);
+    std::unique_ptr<StreamSession> session;
+    {
+        std::lock_guard<std::mutex> lock(streamMutex);
+        auto it = streams.find(id);
+        if (it != streams.end()) {
+            session = std::move(it->second);
+            streams.erase(it);
+        }
+    }
+    session.reset();
 }
 
 uint32_t FetchAsyncManager::CreateWebSocket(const std::string& url,
                                              const std::vector<std::string>& protocols,
                                              const std::unordered_map<std::string, std::string>& headers,
                                              bool verifySSL) {
+    shuttingDown = false;
     uint32_t id = nextId.fetch_add(1);
     auto session = std::make_unique<WebSocketSession>(id);
     session->Connect(url, protocols, headers, verifySSL);
+
     std::lock_guard<std::mutex> lock(wsMutex);
     webSockets[id] = std::move(session);
     return id;
@@ -833,12 +1325,53 @@ WebSocketSession* FetchAsyncManager::GetWebSocket(uint32_t id) {
 }
 
 void FetchAsyncManager::DestroyWebSocket(uint32_t id) {
-    std::lock_guard<std::mutex> lock(wsMutex);
-    auto it = webSockets.find(id);
-    if (it != webSockets.end()) {
-        it->second->Close(1000, "");
-        webSockets.erase(it);
+    std::unique_ptr<WebSocketSession> session;
+    {
+        std::lock_guard<std::mutex> lock(wsMutex);
+        auto it = webSockets.find(id);
+        if (it != webSockets.end()) {
+            session = std::move(it->second);
+            webSockets.erase(it);
+        }
     }
+    if (session) {
+        session->Close(1000, "");
+        std::thread([session = std::move(session)]() mutable {
+            session.reset();
+        }).detach();
+    }
+}
+
+uint32_t FetchAsyncManager::CreateDownload(const std::string& url, const std::string& savePath,
+                                            const FetchOptionsData& opts) {
+    shuttingDown = false;
+    uint32_t id = nextId.fetch_add(1);
+    auto session = std::make_unique<DownloadSession>(id);
+    session->Start(url, savePath, opts);
+
+    std::lock_guard<std::mutex> lock(downloadMutex);
+    downloads[id] = std::move(session);
+    return id;
+}
+
+DownloadSession* FetchAsyncManager::GetDownload(uint32_t id) {
+    std::lock_guard<std::mutex> lock(downloadMutex);
+    auto it = downloads.find(id);
+    return (it != downloads.end()) ? it->second.get() : nullptr;
+}
+
+void FetchAsyncManager::DestroyDownload(uint32_t id) {
+    std::unique_ptr<DownloadSession> session;
+    {
+        std::lock_guard<std::mutex> lock(downloadMutex);
+        auto it = downloads.find(id);
+        if (it != downloads.end()) {
+            session = std::move(it->second);
+            downloads.erase(it);
+        }
+    }
+    // Abort 在析构函数中自动调用
+    session.reset();
 }
 
 void FetchAsyncManager::Update() {
@@ -848,6 +1381,12 @@ void FetchAsyncManager::Update() {
         resultQueue.pop();
 
         JSContext* ctx = task.ctx;
+
+        if (task.skipCallback) {
+            JS_FreeValue(ctx, task.resolveFunc);
+            JS_FreeValue(ctx, task.rejectFunc);
+            continue;
+        }
 
         if (task.data.success) {
             JSValue resObj = JS_NewObject(ctx);
@@ -887,8 +1426,50 @@ void FetchAsyncManager::Update() {
     }
 }
 
+void FetchAsyncManager::ReleaseAll() {
+    shuttingDown = true;
+    {
+        // 等待仍在执行 curl 的后台线程结束（有界等待，避免 App 销毁被慢请求无限期卡住）；
+        // 结束后这些线程要么已把结果推入队列（下面统一释放），要么在推入前发现 shuttingDown 已被置位而跳过回调。
+        std::unique_lock<std::mutex> lock(pendingMutex);
+        pendingCv.wait_for(lock, std::chrono::milliseconds(5000), [] {
+            return pendingFetchCount == 0;
+        });
+    }
+    {
+        std::lock_guard<std::mutex> lock(streamMutex);
+        for (auto& pair : streams) {
+            if (pair.second) pair.second->Abort();
+        }
+        streams.clear();
+    }
+    {
+        std::lock_guard<std::mutex> lock(wsMutex);
+        for (auto& pair : webSockets) {
+            if (pair.second) pair.second->Close(1000, "App Exiting");
+        }
+        webSockets.clear();
+    }
+    {
+        std::lock_guard<std::mutex> lock(downloadMutex);
+        for (auto& pair : downloads) {
+            if (pair.second) pair.second->Abort();
+        }
+        downloads.clear();
+    }
+    {
+        std::lock_guard<std::mutex> lock(queueMutex);
+        while (!resultQueue.empty()) {
+            TaskResult task = resultQueue.front();
+            resultQueue.pop();
+            JS_FreeValue(task.ctx, task.resolveFunc);
+            JS_FreeValue(task.ctx, task.rejectFunc);
+        }
+    }
+}
+
 // ============================================================
-// 5. 辅助函数
+// 6. 辅助函数
 // ============================================================
 
 static FetchOptionsData SafeParseOptions(JSContext* ctx, JSValueConst jsOpts) {
@@ -960,7 +1541,7 @@ static uint32_t GetSessionId(JSContext* ctx, JSValueConst this_val) {
 }
 
 // ============================================================
-// 6. FetchBridge 实现
+// 7. FetchBridge 实现
 // ============================================================
 
 JSValue FetchBridge::CreateClass(JQUTIL_NS::JQModuleEnv* env) {
@@ -977,16 +1558,23 @@ JSValue FetchBridge::CreateClass(JQUTIL_NS::JQModuleEnv* env) {
         JS_NewCFunction2(ctx, FetchBridge::JsWebSocketConstructor, "WebSocket", 3,
                          JS_CFUNC_constructor, 0));
 
+    JS_SetPropertyStr(ctx, obj, "downloadFile",
+        JS_NewCFunction(ctx, FetchBridge::JsDownloadFile, "downloadFile", 3));
+
     JS_SetPropertyStr(ctx, obj, "__update",
         JS_NewCFunction(ctx, [](JSContext*, JSValueConst, int, JSValueConst*) -> JSValue {
             FetchAsyncManager::Update();
             return JS_UNDEFINED;
         }, "__update", 0));
 
+    JS_SetPropertyStr(ctx, obj, "release",
+        JS_NewCFunction(ctx, [](JSContext*, JSValueConst, int, JSValueConst*) -> JSValue {
+            FetchAsyncManager::ReleaseAll();
+            return JS_UNDEFINED;
+        }, "release", 0));
+
     return obj;
 }
-
-// ---------- 普通 fetch ----------
 
 JSValue FetchBridge::JsFetch(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
     JSValue resolving_funcs[2];
@@ -1025,8 +1613,6 @@ JSValue FetchBridge::JsFetch(JSContext* ctx, JSValueConst this_val, int argc, JS
 
     return promise;
 }
-
-// ---------- 流式传输 ----------
 
 JSValue FetchBridge::JsFetchStream(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
     if (argc < 1) return JS_ThrowTypeError(ctx, "fetchStream: URL required");
@@ -1111,8 +1697,6 @@ JSValue FetchBridge::JsStreamIsFinished(JSContext* ctx, JSValueConst this_val, i
     if (!session) return JS_TRUE;
     return JS_NewBool(ctx, session->IsFinished());
 }
-
-// ---------- WebSocket ----------
 
 JSValue FetchBridge::JsWebSocketConstructor(JSContext* ctx, JSValueConst new_target,
                                              int argc, JSValueConst* argv) {
@@ -1282,7 +1866,7 @@ JSValue FetchBridge::JsWsPoll(JSContext* ctx, JSValueConst this_val, int argc, J
         }
 
         JS_SetPropertyStr(ctx, evt, "type", JS_NewString(ctx, typeStr));
-        JS_SetPropertyStr(ctx, evt, "data", JS_NewString(ctx, events[i].data.c_str()));
+        JS_SetPropertyStr(ctx, evt, "data", JS_NewStringLen(ctx, events[i].data.data(), events[i].data.size()));
         JS_SetPropertyStr(ctx, evt, "code", JS_NewInt32(ctx, events[i].closeCode));
 
         JS_SetPropertyUint32(ctx, arr, (uint32_t)i, evt);
@@ -1302,4 +1886,94 @@ JSValue FetchBridge::JsWsDestroy(JSContext* ctx, JSValueConst this_val, int argc
     uint32_t id = GetSessionId(ctx, this_val);
     FetchAsyncManager::DestroyWebSocket(id);
     return JS_UNDEFINED;
+}
+
+// ============================================================
+// 8. FetchBridge Download JS 绑定
+// ============================================================
+
+JSValue FetchBridge::JsDownloadFile(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
+    if (argc < 2) return JS_ThrowTypeError(ctx, "downloadFile: URL and savePath required");
+
+    const char* urlCStr = JS_ToCString(ctx, argv[0]);
+    if (!urlCStr) return JS_ThrowTypeError(ctx, "downloadFile: Invalid URL");
+    std::string url = urlCStr;
+    JS_FreeCString(ctx, urlCStr);
+
+    const char* pathCStr = JS_ToCString(ctx, argv[1]);
+    if (!pathCStr) return JS_ThrowTypeError(ctx, "downloadFile: Invalid savePath");
+    std::string savePath = pathCStr;
+    JS_FreeCString(ctx, pathCStr);
+
+    FetchOptionsData opts;
+    if (argc >= 3) opts = SafeParseOptions(ctx, argv[2]);
+
+    uint32_t id = FetchAsyncManager::CreateDownload(url, savePath, opts);
+
+    JSValue handle = JS_NewObject(ctx);
+    JS_SetPropertyStr(ctx, handle, "_sessionId", JS_NewInt32(ctx, (int32_t)id));
+
+    JS_SetPropertyStr(ctx, handle, "poll",
+        JS_NewCFunction(ctx, FetchBridge::JsDownloadPoll, "poll", 0));
+    JS_SetPropertyStr(ctx, handle, "abort",
+        JS_NewCFunction(ctx, FetchBridge::JsDownloadAbort, "abort", 0));
+    JS_SetPropertyStr(ctx, handle, "destroy",
+        JS_NewCFunction(ctx, FetchBridge::JsDownloadDestroy, "destroy", 0));
+    JS_SetPropertyStr(ctx, handle, "isFinished",
+        JS_NewCFunction(ctx, FetchBridge::JsDownloadIsFinished, "isFinished", 0));
+
+    return handle;
+}
+
+JSValue FetchBridge::JsDownloadPoll(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
+    uint32_t id = GetSessionId(ctx, this_val);
+    DownloadSession* session = FetchAsyncManager::GetDownload(id);
+    if (!session) return JS_NewArray(ctx);
+
+    auto events = session->DrainEvents();
+    JSValue arr = JS_NewArray(ctx);
+
+    for (size_t i = 0; i < events.size(); i++) {
+        JSValue evt = JS_NewObject(ctx);
+
+        const char* typeStr = "progress";
+        switch (events[i].type) {
+            case DownloadEventType::PROGRESS: typeStr = "progress"; break;
+            case DownloadEventType::DONE:     typeStr = "done";     break;
+            case DownloadEventType::ERROR:    typeStr = "error";    break;
+        }
+
+        JS_SetPropertyStr(ctx, evt, "type", JS_NewString(ctx, typeStr));
+
+        if (events[i].type == DownloadEventType::PROGRESS) {
+            JS_SetPropertyStr(ctx, evt, "downloaded", JS_NewFloat64(ctx, events[i].downloadedBytes));
+            JS_SetPropertyStr(ctx, evt, "total", JS_NewFloat64(ctx, events[i].totalBytes));
+        } else if (events[i].type == DownloadEventType::ERROR) {
+            JS_SetPropertyStr(ctx, evt, "message", JS_NewString(ctx, events[i].message.c_str()));
+        }
+
+        JS_SetPropertyUint32(ctx, arr, (uint32_t)i, evt);
+    }
+
+    return arr;
+}
+
+JSValue FetchBridge::JsDownloadAbort(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
+    uint32_t id = GetSessionId(ctx, this_val);
+    DownloadSession* session = FetchAsyncManager::GetDownload(id);
+    if (session) session->Abort();
+    return JS_UNDEFINED;
+}
+
+JSValue FetchBridge::JsDownloadDestroy(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
+    uint32_t id = GetSessionId(ctx, this_val);
+    FetchAsyncManager::DestroyDownload(id);
+    return JS_UNDEFINED;
+}
+
+JSValue FetchBridge::JsDownloadIsFinished(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
+    uint32_t id = GetSessionId(ctx, this_val);
+    DownloadSession* session = FetchAsyncManager::GetDownload(id);
+    if (!session) return JS_TRUE;
+    return JS_NewBool(ctx, session->IsFinished());
 }

@@ -1,254 +1,147 @@
 <template>
   <div class="app">
-    
-    <!-- 侧边栏 -->
-    <div class="sidebar">
-      <div :class="['tab-item', currentTab === 'home' ? 'tab-active' : '']" @click="switchTab('home')">
-        <text :class="['tab-text', currentTab === 'home' ? 'text-active' : '']">首页</text>
-        <div class="tab-indicator" v-if="currentTab === 'home'"></div>
-      </div>
-      <div :class="['tab-item', currentTab === 'files' ? 'tab-active' : '']" @click="switchTab('files')">
-        <text :class="['tab-text', currentTab === 'files' ? 'text-active' : '']">本地</text>
-        <div class="tab-indicator" v-if="currentTab === 'files'"></div>
-      </div>
-      <div :class="['tab-item', currentTab === 'cloud' ? 'tab-active' : '']" @click="switchTab('cloud')">
-        <text :class="['tab-text', currentTab === 'cloud' ? 'text-active' : '']">云端</text>
-        <div class="tab-indicator" v-if="currentTab === 'cloud'"></div>
-      </div>
-    </div>
-
-    <!-- 主内容区 -->
-    <div class="main-content">
-      
-      <!-- === TAB 1: 首页 === -->
-      <div v-show="currentTab === 'home'" class="panel-home">
-        <!-- 存储卡片 -->
-        <div class="home-card">
-          <text class="card-title">存储 / STORAGE</text>
-          <div class="chart-box">
-            <text class="chart-num">{{ parseNum(storage.used) }}</text>
-            <text class="chart-unit">{{ parseUnit(storage.used) }} Used</text>
-          </div>
-          <div class="bar-bg">
-            <div class="bar-fill" :style="{ width: (safePercent(storage.percent) * 2.3) + 'px', backgroundColor: '#00e676' }"></div>
-          </div>
-          <text class="card-footer">Total: {{ storage.total }} ({{ storage.percent }}%)</text>
+    <div class="panel-files">
+      <!-- 目录窗口竖栏 -->
+      <div class="dirbar">
+        <div class="dirbar-top">
+          <div class="dirbar-btn" @click="cloneActiveDirWindow"><text class="dirbar-btn-txt">新</text></div>
+          <div class="dirbar-btn" @click="closeActiveDirWindow"><text class="dirbar-btn-txt">关</text></div>
         </div>
-
-        <!-- 内存卡片 -->
-        <div class="home-card">
-          <text class="card-title">内存 / RAM</text>
-          <div class="chart-box">
-            <text class="chart-num" style="color:#ffb74d">{{ parseNum(ram.used) }}</text>
-            <text class="chart-unit">{{ parseUnit(ram.used) }} Used</text>
+        <scroller class="dirbar-list">
+          <div v-for="w in dirWindows" :key="w.id"
+               :class="['dirbar-item', activeDirId === w.id ? 'dirbar-item-active' : '']"
+               @click="switchDirWindow(w.id)">
+            <text :class="['dirbar-item-txt', activeDirId === w.id ? 'dirbar-item-txt-active' : '']">{{ getDirLabel(w.path) }}</text>
           </div>
-          <div class="bar-bg">
-            <div class="bar-fill" :style="{ width: (safePercent(ram.percent) * 2.3) + 'px', backgroundColor: '#ffb74d' }"></div>
-          </div>
-          <text class="card-footer">Total: {{ ram.total }} ({{ ram.percent }}%)</text>
-        </div>
-
-        <!-- 系统卡片 -->
-        <div class="home-card" style="margin-right: 0;">
-          <text class="card-title">系统 / SYSTEM</text>
-          <div class="kv-box">
-            <div class="kv-row">
-              <text class="k">ROOT:</text>
-              <text class="v" :style="{color: sys.isRW ? '#ff5252' : '#00e676'}">{{ sys.isRW ? 'RW (读写)' : 'RO (只读)' }}</text>
-            </div>
-            <div class="kv-row">
-              <text class="k">TYPE:</text>
-              <text class="v">{{ sys.fsType }}</text>
-            </div>
-            <div class="kv-row">
-              <text class="k">API:</text>
-              <text class="v">{{ apiStatus }}</text>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- === TAB 2: 本地文件 === -->
-      <div v-show="currentTab === 'files'" class="panel-files">
-        <div class="file-list-area">
-          <div class="list-header">
-            <text class="header-text">FILENAME</text>
-            <text class="header-text" style="text-align:right">SIZE</text>
-          </div>
-          <scroller class="file-scroller">
-            <div v-for="(item, index) in fileList" :key="index" 
-                 :class="['file-item', selectedFile === item ? 'file-selected' : '']"
-                 @click="onFileClick(item)">
-              <text :class="['type-tag', 'tag-' + item.type]">{{ getTagText(item.type) }}</text>
-              <text :class="['file-name', selectedFile === item ? 'text-selected' : '']">{{ item.name }}</text>
-              <text class="file-size">{{ item.size }}</text>
-            </div>
-            <div style="height: 40px;"></div>
-          </scroller>
-        </div>
-
-        <div class="file-action-area">
-          <div class="path-box">
-            <text class="path-txt">LOCAL: {{ currentPath }}</text>
-          </div>
-
-          <div class="btn-grid">
-            <div class="square-btn" @click="navRoot"><text class="sq-text">ROOT</text></div>
-            <div class="square-btn" @click="navUp"><text class="sq-text">UP ..</text></div>
-            <div class="square-btn" @click="actionNewFile"><text class="sq-text">+ FILE</text></div>
-            <div class="square-btn" @click="actionNewDir"><text class="sq-text">+ DIR</text></div>
-          </div>
-
-          <div class="divider"></div>
-
-          <div v-if="selectedFile">
-            <text class="sel-info">SELECTED: {{ selectedFile.name }}</text>
-            <div class="big-btn primary" @click="handleOpenFile(selectedFile)">
-              <text class="big-btn-text">>> {{ getActionText(selectedFile.type) }}</text>
-            </div>
-            <div class="btn-grid" style="margin-top: 10px;">
-              <div class="square-btn" style="width: 150px" @click="actionRename"><text class="sq-text">RENAME</text></div>
-              <div class="square-btn red-border" style="width: 150px" @click="actionDelete"><text class="sq-text red-text">DELETE</text></div>
-            </div>
-          </div>
-          <div v-else class="empty-tip"><text class="tip-text">- Select File -</text></div>
-        </div>
-      </div>
-
-      <!-- === TAB 3: 云端文件 (New) === -->
-      <div v-show="currentTab === 'cloud'" class="panel-cloud">
-        <!-- 顶部工具栏 -->
-        <div class="cloud-toolbar">
-           <div class="path-box cloud-path-box">
-             <text class="path-txt">CLOUD: /{{ cloudPath }}</text>
-           </div>
-           <div class="cloud-nav-btns">
-             <div class="square-btn small-btn" @click="navCloudRoot"><text class="sq-text">ROOT</text></div>
-             <div class="square-btn small-btn" @click="navCloudUp"><text class="sq-text">UP ..</text></div>
-             <div class="square-btn small-btn" @click="refreshCloud"><text class="sq-text">REFRESH</text></div>
-           </div>
-        </div>
-
-        <!-- 云端列表 -->
-        <div class="cloud-header">
-          <text class="th th-icon">T</text>
-          <text class="th th-name">Name</text>
-          <text class="th th-size">Size</text>
-          <text class="th th-date">Modified</text>
-          <text class="th th-act">Action</text>
-        </div>
-        
-        <scroller class="file-scroller">
-          <div v-for="(item, idx) in cloudList" :key="idx" class="cloud-row">
-            <!-- 图标 -->
-            <div class="td-icon-box">
-               <text :class="['type-tag', item.is_dir ? 'tag-folder' : 'tag-file']">{{ item.is_dir ? 'DIR' : 'FIL' }}</text>
-            </div>
-            
-            <!-- 名称 (点击进入文件夹) -->
-            <text class="td td-name" @click="onCloudItemClick(item)">{{ item.name }}</text>
-            
-            <!-- 大小 -->
-            <text class="td td-size">{{ item.size_readable || '-' }}</text>
-            
-            <!-- 时间 -->
-            <text class="td td-date">{{ formatTime(item.modified) }}</text>
-            
-            <!-- 操作按钮组 -->
-            <!-- 操作按钮组 -->
-            <div class="td-act-group">
-              
-              <!-- 文件夹：进入 -->
-              <div v-if="item.is_dir" class="act-btn btn-open" @click="enterCloudDir(item.name)">
-                <text class="act-text">OPEN</text>
-              </div>
-
-              <!-- 文件：下载/打开 -->
-              <div v-else class="file-actions">
-                <!-- 视频文件：显示在线播放按钮 -->
-                <div v-if="isVideoFile(item.name)" class="act-btn btn-play" @click="playCloudVideo(item)">
-                  <text class="act-text">PLAY</text>
-                </div>
-                
-                <!-- 状态 A: 未下载 -->
-                <div v-if="!isDownloaded(item)" class="act-btn btn-dl" @click="downloadFile(item)">
-                  <text class="act-text">{{ item._downloading ? 'WAIT...' : 'DL' }}</text>
-                </div>
-
-                <!-- 状态 B: 已下载 -->
-                <div v-else class="downloaded-group">
-                  <div class="act-btn btn-green" @click="openLocalDownload(item)">
-                    <text class="act-text">OPEN</text>
-                  </div>
-                  <div class="act-btn btn-gray" @click="downloadFile(item)">
-                    <text class="act-text">RE-DL</text>
-                  </div>
-                </div>
-              </div>
-
-            </div>
-          </div>
-          <!-- 底部垫高 -->
-          <div style="height: 60px;"></div>
+          <div style="height: 40px;"></div>
         </scroller>
       </div>
 
+      <!-- 左侧列表区 -->
+      <div class="file-list-area">
+        <div class="list-header">
+          <div class="path-box" @click="editCurrentPath">
+            <text class="path-txt">{{ currentPath }}</text>
+          </div>
+          <div class="nav-mini-btns">
+            <div class="mini-btn" @click="navRoot"><text class="mini-btn-txt">根目录</text></div>
+            <div class="mini-btn" @click="navUp"><text class="mini-btn-txt">上一级</text></div>
+          </div>
+        </div>
+
+        <scroller class="file-scroller">
+          <div v-for="(item, index) in fileList" :key="index"
+               :class="['file-item', selectedFile === item ? 'file-selected' : '']"
+               @click="onFileClick(item)">
+            <div :class="['type-tag', 'tag-' + item.type]">
+              <text class="tag-txt">{{ getTagText(item.type) }}</text>
+            </div>
+            <text :class="['file-name', selectedFile === item ? 'text-selected' : '']">{{ item.name }}</text>
+            <text class="file-size">{{ item.size }}</text>
+          </div>
+          <div style="height: 40px;"></div>
+        </scroller>
+      </div>
+
+      <!-- 右侧操作区 (整体可滚动，避免矮屏遮挡按钮) -->
+      <div class="file-action-shell">
+        <scroller class="file-action-area" scroll-y="true">
+          <div class="file-action-inner">
+            <div v-if="selectedFile" class="action-content">
+              <text class="sel-info">已选: {{ selectedFile.name }}</text>
+              <text v-if="clipboard" class="clip-info">{{ clipboard.type === 'cut' ? '剪切' : '复制' }}: {{ clipboard.name }}</text>
+
+              <div v-if="canOpenFile(selectedFile)" class="big-btn primary" @click="handleOpenFile(selectedFile)">
+                <text class="big-btn-text">▶ {{ getActionText(selectedFile) }}</text>
+              </div>
+
+              <div v-if="canOpenWithReader(selectedFile)" class="big-btn secondary" style="margin-top: 8px;" @click="openWithReader(selectedFile)">
+                <text class="big-btn-text">用小说阅读器打开</text>
+              </div>
+
+              <div v-if="selectedFile.type !== 'folder' && !selectedFile.is_dir && isAmrFile(selectedFile.name)" class="big-btn" style="margin-top: 8px; background-color: #0A84FF;" @click="installAmr(selectedFile)">
+                <text class="big-btn-text" style="color: #FFFFFF;">安装</text>
+              </div>
+
+              <image v-if="selectedFile.type !== 'folder' && !selectedFile.is_dir && isImageFile(selectedFile.name)" class="image-preview" :src="getImagePreviewUrl(selectedFile)" resize="contain"></image>
+
+              <div class="btn-grid" style="margin-top: 12px;">
+                <div class="square-btn" @click="actionRename"><text class="sq-text">重命名</text></div>
+                <div class="square-btn red-btn" @click="actionDelete"><text class="sq-text red-text">删除</text></div>
+              </div>
+
+              <div class="btn-grid" style="margin-top: 8px;">
+                <div class="square-btn" @click="actionCopy"><text class="sq-text">复制</text></div>
+                <div class="square-btn" @click="actionCut"><text class="sq-text">剪切</text></div>
+              </div>
+            </div>
+
+            <div v-else class="empty-tip">
+              <text class="tip-text">请在左侧选择文件</text>
+            </div>
+          </div>
+        </scroller>
+        <div class="global-actions">
+          <div class="square-btn" @click="actionNewFile"><text class="sq-text">+ 文件</text></div>
+          <div class="square-btn" @click="actionNewDir"><text class="sq-text">+ 文件夹</text></div>
+          <div :class="['square-btn', canPaste ? '' : 'btn-disabled']" @click="actionPaste">
+            <text :class="['sq-text', canPaste ? '' : 'text-disabled']">粘贴</text>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="showDeleteModal" class="confirm-mask">
+      <div class="confirm-box">
+        <text class="confirm-title">确认删除</text>
+        <text class="confirm-msg">{{ '确定删除 ' + deleteTargetName + ' 吗？' }}</text>
+        <div class="confirm-actions">
+          <div class="confirm-btn" @click="cancelDeleteModal"><text class="confirm-btn-text">取消</text></div>
+          <div class="confirm-btn confirm-btn-danger" @click="confirmDeleteModal"><text class="confirm-btn-text confirm-btn-danger-text">删除</text></div>
+        </div>
+      </div>
     </div>
   </div>
 </template>
 
 <script>
+import { openKeyboard } from '../../res/base.js';
+
 export default {
   data() {
     return {
-      currentTab: 'home',
       currentPath: '/userdisk/data',
       selectedFile: null,
-      lastClickTime: 0,
-      
-      // Bridges
-      filesBridge: null,
-      Fetch: null,
-      modal: null,
 
-      // 系统数据
-      storage: { total: '0 GB', used: '0 GB', percent: 0 },
-      ram: { total: '0 MB', used: '0 MB', percent: 0 },
-      sys: { isRW: false, fsType: 'UNK', uptime: '00:00:00' },
-      fileList: [],
+      dirWindows: [],
+      activeDirId: null,
+      clipboard: null,
       
-      // === Cloud Data ===
-      apiBase: 'http://192.168.1.66:8000', // 默认 API 地址
-      cloudPath: '', // 相对路径，API 默认为空
-      cloudList: [],
-      downloadRegistry: {}, // Map: cloud_path -> local_path
-      isFetchingCloud: false,
+      filesBridge: null, modal: null, Dbase: null, shell: null,
+      fileList: [],
+      showDeleteModal: false,
+      deleteTargetPath: '',
+      deleteTargetName: '',
     }
   },
   computed: {
-    apiStatus() {
-      return this.Fetch ? 'Ready' : 'No Bridge';
-    }
+    canPaste() { return !!(this.clipboard && this.clipboard.path && this.clipboard.name); }
   },
   mounted() {
-    // 1. 加载 Modal
     try { this.modal = weex.requireModule('modal'); } catch(e) {}
-
-    // 2. 延时加载 Bridge
-    setTimeout(() => {
-      this.initBridge();
-    }, 500);
+    setTimeout(() => { this.initBridge(); }, 500);
   },
   methods: {
     toast(msg) {
-      if (this.modal && this.modal.toast) {
-        this.modal.toast({ message: msg, duration: 1 });
-      } else {
-        console.log('[TOAST] ' + msg);
-      }
+      if (this.modal && this.modal.toast) { this.modal.toast({ message: msg, duration: 2 }); } 
+      else { console.log('[TOAST] ' + msg); }
     },
 
-    // --- 初始化 ---
+    async openKeyboardAsync(initialValue, callback) {
+      const input = await openKeyboard(initialValue);
+      if (input && String(input).trim()) callback(String(input).trim());
+    },
+
     initBridge() {
       try {
         let Bridge = null;
@@ -256,203 +149,149 @@ export default {
         if (!Bridge && typeof bridge !== 'undefined') Bridge = bridge;
 
         if (Bridge) {
-          // 1. Files Bridge
           if (Bridge.Files) {
-             try { this.filesBridge = new Bridge.Files(); } 
-             catch(e) { this.filesBridge = Bridge.Files; }
-          } else {
-             this.filesBridge = Bridge;
-          }
+             try { this.filesBridge = new Bridge.Files(); } catch(e) { this.filesBridge = Bridge.Files; }
+          } else { this.filesBridge = Bridge; }
 
-          // 2. Fetch Bridge (参考 browser.vue)
-          if (Bridge.Fetch) {
-            this.Fetch = Bridge.Fetch;
-            // 心跳检测 (可选)
-            if (this.Fetch.__update) setInterval(() => { this.Fetch.__update(); }, 16);
-          }
+          if (Bridge.Datas) { this.Dbase = Bridge.Datas; }
+          else if (Bridge.Dbase) { this.Dbase = Bridge.Dbase; }
 
-          // 3. 初始刷新
+          this.shell = Bridge.Shell || (Bridge.default && Bridge.default.Shell) || null;
+
           if (this.filesBridge) {
-            this.refreshHome();
+            // 修复核心：初始化时加载上次保存的路径！
+            this.loadLastPath();
+            this.initDirWindows();
             this.refreshFiles();
-            // 确保下载目录存在
-            this.ensureDownloadDir();
-            // 定时刷新首页
-            setInterval(() => { if(this.currentTab === 'home') this.refreshHome(); }, 5000);
           }
         }
       } catch (e) {
-        this.toast("Init Failed: " + e.message);
+        this.toast("初始化失败: " + e.message);
       }
     },
 
-    // --- Cloud 核心功能 ---
+    // 历史路径记录
+    loadLastPath() {
+      if (!this.Dbase) return;
+      try {
+        const lastPath = this.Dbase.read('files_last_path');
+        if (lastPath && typeof lastPath === 'string') this.currentPath = lastPath;
+      } catch(e) {}
+    },
+    saveLastPath() {
+      if (!this.Dbase) return;
+      try { this.Dbase.write('files_last_path', this.currentPath); } catch(e) {}
+    },
 
-    // 1. 获取文件列表
-    async fetchCloudFiles() {
-      if (!this.Fetch) {
-        this.toast("No Network Bridge");
+    normalizePath(p) {
+      let path = String(p || '').trim();
+      if (!path) return '/';
+      if (!path.startsWith('/')) path = '/' + path;
+      path = path.replace(/\/+/g, '/');
+      if (path.length > 1 && path.endsWith('/')) path = path.slice(0, -1);
+      return path || '/';
+    },
+    joinPath(dir, name) {
+      const base = this.normalizePath(dir);
+      const n = String(name || '').replace(/^\//, '');
+      if (!n) return base;
+      if (base === '/') return '/' + n;
+      return base + '/' + n;
+    },
+    getDirLabel(path) {
+      const p = this.normalizePath(path);
+      if (p === '/') return '根';
+      const parts = p.split('/').filter(Boolean);
+      return (parts[parts.length - 1] || '目录').slice(0, 6);
+    },
+
+    initDirWindows() {
+      const initialPath = this.normalizePath(this.currentPath);
+      let windows = null;
+      let activeId = null;
+      if (this.Dbase) {
+        try { windows = this.Dbase.read('files_dir_windows'); } catch(e) {}
+        try { activeId = this.Dbase.read('files_active_dir_id'); } catch(e) {}
+      }
+
+      if (!Array.isArray(windows) || windows.length === 0) {
+        const id = String(Date.now());
+        this.dirWindows = [{ id, path: initialPath }];
+        this.activeDirId = id;
+        this.currentPath = initialPath;
+        this.saveDirWindows();
         return;
       }
-      if (this.isFetchingCloud) return;
 
-      this.isFetchingCloud = true;
-      const url = `${this.apiBase}/api/files?path=${encodeURIComponent(this.cloudPath)}`;
+      const normalized = windows
+        .filter(w => w && typeof w === 'object' && w.path)
+        .map(w => ({ id: String(w.id || Date.now() + Math.random()), path: this.normalizePath(w.path) }));
 
-      try {
-        const res = await this.Fetch.fetch(url, { method: 'GET', timeout: 5 });
-        if (res.ok) {
-          let text = "";
-          if (res.text) text = res.text();
-          else if (res.body) text = res.body;
-
-          const data = JSON.parse(text);
-          // 适配 UI 数据
-          this.cloudList = data.items.map(item => ({
-             ...item,
-             _downloading: false // 内部状态
-          }));
-        } else {
-          this.toast(`Cloud Err: ${res.status}`);
-          this.cloudList = [];
-        }
-      } catch (e) {
-        this.toast("Net Error: " + e.message);
-        console.log(e);
-      } finally {
-        this.isFetchingCloud = false;
+      if (normalized.length === 0) {
+        const id = String(Date.now());
+        this.dirWindows = [{ id, path: initialPath }];
+        this.activeDirId = id;
+        this.currentPath = initialPath;
+        this.saveDirWindows();
+        return;
       }
+
+      this.dirWindows = normalized;
+      const found = normalized.find(w => w.id === String(activeId));
+      this.activeDirId = found ? found.id : normalized[0].id;
+      const active = normalized.find(w => w.id === this.activeDirId) || normalized[0];
+      this.currentPath = active ? active.path : initialPath;
+      this.saveDirWindows();
     },
-
-    refreshCloud() {
-      this.fetchCloudFiles();
+    saveDirWindows() {
+      if (!this.Dbase) return;
+      try { this.Dbase.write('files_dir_windows', this.dirWindows); } catch(e) {}
+      try { this.Dbase.write('files_active_dir_id', this.activeDirId); } catch(e) {}
     },
-
-    // 2. 导航
-    navCloudRoot() {
-      this.cloudPath = '';
-      this.refreshCloud();
+    syncActiveDirPath() {
+      const idx = this.dirWindows.findIndex(w => w.id === this.activeDirId);
+      if (idx < 0) return;
+      this.dirWindows[idx].path = this.normalizePath(this.currentPath);
+      this.saveDirWindows();
     },
-    navCloudUp() {
-      if (!this.cloudPath) return;
-      const parts = this.cloudPath.split('/');
-      parts.pop();
-      this.cloudPath = parts.join('/');
-      this.refreshCloud();
+    switchDirWindow(id) {
+      const target = this.dirWindows.find(w => w.id === id);
+      if (!target) return;
+      this.activeDirId = id;
+      this.currentPath = this.normalizePath(target.path);
+      this.selectedFile = null;
+      this.saveDirWindows();
+      this.refreshFiles();
     },
-    enterCloudDir(dirName) {
-      this.cloudPath = this.cloudPath ? `${this.cloudPath}/${dirName}` : dirName;
-      this.refreshCloud();
+    cloneActiveDirWindow() {
+      const path = this.normalizePath(this.currentPath);
+      const id = String(Date.now() + Math.floor(Math.random() * 10000));
+      this.dirWindows.push({ id, path });
+      this.activeDirId = id;
+      this.currentPath = path;
+      this.selectedFile = null;
+      this.saveDirWindows();
+      this.refreshFiles();
     },
-    onCloudItemClick(item) {
-      if (item.is_dir) {
-        this.enterCloudDir(item.name);
-      }
+    editCurrentPath() {
+      this.openKeyboardAsync(this.currentPath, (p) => {
+        const path = this.normalizePath(p);
+        this.currentPath = path;
+        this.selectedFile = null;
+        this.refreshFiles();
+      });
     },
-
-    // 3. 下载文件
-    ensureDownloadDir() {
-      if (!this.filesBridge) return;
-      // 尝试创建 Downloads 目录
-      this.filesBridge.fsAction({ cmd: 'mkdir', path: '/userdisk/data/Downloads' });
-    },
-
-    async downloadFile(item) {
-      if (!this.Fetch || !this.filesBridge) return;
-      if (item._downloading) return;
-
-      item._downloading = true;
-      this.toast(`Downloading ${item.name}...`);
-
-      const dlUrl = `${this.apiBase}/api/download?path=${encodeURIComponent(item.path)}`;
-      const localDir = '/userdisk/data/Downloads';
-      const localPath = `${localDir}/${item.name}`;
-
-      try {
-        const res = await this.Fetch.fetch(dlUrl, { method: 'GET', timeout: 30 });
-        if (res.ok) {
-          let content = null;
-          // 尝试获取二进制或文本
-          if (res.arrayBuffer) content = res.arrayBuffer(); // 如果支持
-          else if (res.text) content = res.text();
-          else content = res.body;
-
-          // 写入本地
-          let saved = false;
-          if (this.filesBridge.saveFile) {
-             saved = this.filesBridge.saveFile(localPath, content);
-          } else if (this.filesBridge.writeFile) {
-             saved = this.filesBridge.writeFile(localPath, content);
-          } else {
-             // Fallback: 尝试用 fsAction 写 (虽然通常不推荐写大文件)
-             // 假设有 write 命令接口
-             const r = this.filesBridge.fsAction({ cmd: 'write', path: localPath, data: content });
-             saved = (r && r.code === 0);
-          }
-
-          if (saved !== false) { // 宽松判断
-            this.toast("Download OK!");
-            // 注册到已下载列表
-            this.$set(this.downloadRegistry, item.path, localPath);
-          } else {
-            this.toast("Save Failed");
-          }
-        } else {
-          this.toast(`DL HTTP ${res.status}`);
-        }
-      } catch (e) {
-        this.toast("DL Err: " + e.message);
-      } finally {
-        item._downloading = false;
-      }
-    },
-
-    // 4. 判断与打开
-    isDownloaded(item) {
-      return !!this.downloadRegistry[item.path];
-    },
-
-    openLocalDownload(item) {
-      const localPath = this.downloadRegistry[item.path];
-      if (localPath) {
-        // 判断是否为视频文件
-        if (this.isVideoFile(item.name)) {
-          this.openVideoPlayer(localPath);
-          return;
-        }
-        
-        // 非视频文件的处理
-        this.toast(`Opening ${localPath}`);
-        if (this.filesBridge && this.filesBridge.openFile) {
-          this.filesBridge.openFile(localPath);
-        }
-      }
-    },
-
-    guessType(name) {
-      if (name.endsWith('.jpg') || name.endsWith('.png')) return 'img';
-      if (name.endsWith('.mp4')) return 'video';
-      if (name.endsWith('.txt')) return 'text';
-      return 'file';
-    },
-
-    formatTime(ts) {
-      if (!ts) return '-';
-      const d = new Date(ts * 1000);
-      return `${d.getMonth()+1}-${d.getDate()} ${d.getHours()}:${d.getMinutes()}`;
-    },
-
-    // --- 本地功能 (保持不变) ---
-    refreshHome() {
-      if (!this.filesBridge || !this.filesBridge.getSystemInfo) return;
-      try {
-        const info = this.filesBridge.getSystemInfo();
-        if (info) {
-          if (info.storage) this.storage = info.storage;
-          if (info.ram) this.ram = info.ram;
-          if (info.system) this.sys = info.system;
-        }
-      } catch(e) {}
+    closeActiveDirWindow() {
+      if (this.dirWindows.length <= 1) { this.toast('至少保留一个目录窗口'); return; }
+      const idx = this.dirWindows.findIndex(w => w.id === this.activeDirId);
+      if (idx < 0) return;
+      this.dirWindows.splice(idx, 1);
+      const next = this.dirWindows[idx] || this.dirWindows[idx - 1] || this.dirWindows[0];
+      this.activeDirId = next ? next.id : (this.dirWindows[0] && this.dirWindows[0].id);
+      this.currentPath = next ? this.normalizePath(next.path) : this.currentPath;
+      this.selectedFile = null;
+      this.saveDirWindows();
+      this.refreshFiles();
     },
 
     refreshFiles() {
@@ -461,6 +300,8 @@ export default {
         const list = this.filesBridge.listFiles(this.currentPath);
         this.fileList = list || [];
         this.selectedFile = null;
+        this.saveLastPath(); // 每次刷新目录时保存
+        this.syncActiveDirPath();
       } catch(e) {}
     },
 
@@ -473,209 +314,404 @@ export default {
       this.refreshFiles();
     },
     
-    // ... Action Helpers (doAction, delete, rename etc. omitted for brevity but kept in mind) ...
-    // 为了完整性，这里保留最基础的 Action 逻辑
-    doAction(cmd, path) {
-       if(this.filesBridge) this.filesBridge.fsAction({cmd, path});
-       this.refreshFiles();
+    doAction(cmd, path, extra) {
+      if (!this.filesBridge) return;
+      const params = { cmd, path };
+      if (extra) for (let k in extra) params[k] = extra[k];
+      const r = this.filesBridge.fsAction(params);
+      if (r === false || (r && typeof r === 'object' && r.code !== 0)) {
+        this.toast((r && r.msg) || (r && r.message) || '操作失败 (权限不足)');
+      }
+      this.refreshFiles();
     },
-    actionNewFile() { this.doAction('touch', this.currentPath + '/new.txt'); },
-    actionNewDir()  { this.doAction('mkdir', this.currentPath + '/NewDir'); },
-    actionDelete()  { if(this.selectedFile) this.doAction('rm', this.currentPath+'/'+this.selectedFile.name); },
-    actionRename()  { this.toast("Feature simplified"); },
+
+    actionNewFile() { this.openKeyboardAsync('新文件.txt', (name) => { this.doAction('touch', this.currentPath + '/' + name); }); },
+    actionNewDir() { this.openKeyboardAsync('新建文件夹', (name) => { this.doAction('mkdir', this.currentPath + '/' + name); }); },
+    actionDelete() {
+      if (!this.selectedFile) return;
+      this.deleteTargetPath = this.joinPath(this.currentPath, this.selectedFile.name);
+      this.deleteTargetName = this.selectedFile.name;
+      this.showDeleteModal = true;
+    },
+    cancelDeleteModal() {
+      this.showDeleteModal = false;
+      this.deleteTargetPath = '';
+      this.deleteTargetName = '';
+    },
+    confirmDeleteModal() {
+      if (!this.showDeleteModal) return;
+      const fullPath = this.deleteTargetPath;
+      this.cancelDeleteModal();
+      if (!fullPath) return;
+      this.doAction('rm', fullPath);
+    },
+    actionRename() {
+      if (!this.selectedFile) return;
+      const oldName = this.selectedFile.name;
+      this.openKeyboardAsync(oldName, (newName) => {
+        if (newName === oldName) return;
+        this.doAction('mv', this.joinPath(this.currentPath, oldName), { newPath: this.joinPath(this.currentPath, newName) });
+      });
+    },
+    actionCopy() {
+      if (!this.selectedFile) return;
+      const fullPath = this.joinPath(this.currentPath, this.selectedFile.name);
+      this.clipboard = { type: 'copy', path: fullPath, name: this.selectedFile.name };
+      this.toast('已复制: ' + this.selectedFile.name);
+    },
+    actionCut() {
+      if (!this.selectedFile) return;
+      const fullPath = this.joinPath(this.currentPath, this.selectedFile.name);
+      this.clipboard = { type: 'cut', path: fullPath, name: this.selectedFile.name };
+      this.toast('已剪切: ' + this.selectedFile.name);
+    },
+    actionPaste() {
+      if (!this.canPaste) return;
+      const dest = this.joinPath(this.currentPath, this.clipboard.name);
+      if (dest === this.clipboard.path) { this.toast('目标与来源相同'); return; }
+      const exists = (this.fileList || []).some(it => it && it.name === this.clipboard.name);
+      const doPaste = () => {
+        const cmd = this.clipboard.type === 'cut' ? 'mv' : 'cp';
+        this.doAction(cmd, this.clipboard.path, { newPath: dest });
+        if (this.clipboard.type === 'cut') this.clipboard = null;
+      };
+      if (exists && this.modal && this.modal.confirm) {
+        this.modal.confirm({ message: `目标已存在：覆盖 ${this.clipboard.name} 吗？`, okTitle: '覆盖', cancelTitle: '取消' }, (res) => {
+          if (res === 'OK' || res === 'ok' || res === true) doPaste();
+        });
+      } else if (exists) {
+        this.openKeyboardAsync('输入 OVERWRITE 覆盖', (v) => { if (String(v).trim().toUpperCase() === 'OVERWRITE') doPaste(); });
+      } else {
+        doPaste();
+      }
+    },
+
+    openWithReader(file) {
+      if (!file) return;
+      const fullPath = (this.currentPath === '/' ? '' : this.currentPath) + '/' + file.name;
+      $falcon.navTo('tools_reader', { path: fullPath });
+    },
+    canOpenFile(file) {
+      if (!file) return false;
+      if (file.type === 'folder' || file.is_dir) return true;
+      const name = (file.name || '').toLowerCase();
+      if (name.endsWith('.txt')) return true;
+      if (this.isVideoFile(name) || this.isImageFile(name)) return true;
+      return false;
+    },
+    canOpenWithReader(file) {
+      if (!file || file.type === 'folder' || file.is_dir) return false;
+      const name = (file.name || '').toLowerCase();
+      if (name.endsWith('.txt')) return false;
+      if (this.isVideoFile(name) || this.isImageFile(name) || this.isAmrFile(name)) return false;
+      return true;
+    },
 
     handleOpenFile(file) {
       if (file.type === 'folder' || file.is_dir) {
         this.enterDir(file.name);
       } else {
-        // 构建完整路径
         const fullPath = (this.currentPath === '/' ? '' : this.currentPath) + '/' + file.name;
-        
-        // 判断是否为视频文件
-        if (this.isVideoFile(file.name)) {
-          this.openVideoPlayer(fullPath);
+        if (this.isVideoFile(file.name)) this.openVideoPlayer(fullPath);
+        else if (file.name.toLowerCase().endsWith('.txt')) $falcon.navTo('tools_reader', { path: fullPath });
+        else if (this.filesBridge && this.filesBridge.openFile) {
+          this.toast("正在打开: " + file.name);
+          this.filesBridge.openFile(fullPath);
         }
-        // 判断是否为txt文件
-        else if (file.name.toLowerCase().endsWith('.txt')) {
-          // 只传路径，让 reader.vue 自己读取
-          $falcon.navTo('tools/reader', { path: fullPath });
-        } else {
-          this.toast("Open: " + file.name);
-          // 其他文件类型的处理逻辑...
-          if (this.filesBridge && this.filesBridge.openFile) {
-            this.filesBridge.openFile(fullPath);
-          }
-        }
-      }
-    },
-
-    switchTab(tab) {
-      this.currentTab = tab;
-      if (tab === 'home') this.refreshHome();
-      if (tab === 'cloud') {
-        if(this.cloudList.length === 0) this.refreshCloud();
       }
     },
     
     onFileClick(file) { this.selectedFile = file; },
-
     enterDir(name) {
       this.currentPath = (this.currentPath === '/' ? '' : this.currentPath) + '/' + name;
       this.refreshFiles();
     },
 
-    // 判断是否为视频文件
     isVideoFile(name) {
-      const videoExts = ['.mp4', '.avi', '.mkv', '.mov', '.wmv', '.flv', '.webm', '.m4v'];
-      const lowerName = (name || '').toLowerCase();
-      return videoExts.some(ext => lowerName.endsWith(ext));
+      const exts = ['.mp4', '.avi', '.mkv', '.mov', '.wmv', '.flv', '.webm', '.m4v'];
+      return exts.some(ext => (name || '').toLowerCase().endsWith(ext));
     },
-
-    // 打开视频播放器
-    openVideoPlayer(videoPath) {
-      // 使用 $falcon.navTo() 代替 router.push()
-      $falcon.navTo('tools/video', { path: videoPath });
+    isAmrFile(name) {
+      return (name || '').toLowerCase().endsWith('.amr');
     },
-    playCloudVideo(item) {
-      // 构建云端视频流URL（根据你的API调整）
-      const videoUrl = `${this.apiBase}/api/download?path=${encodeURIComponent(item.path)}`;
-      $falcon.navTo('tools/video', { path: videoUrl });
+    isImageFile(name) {
+      const exts = ['.png', '.jpg', '.jpeg', '.gif', '.bmp', '.webp', '.svg'];
+      return exts.some(ext => (name || '').toLowerCase().endsWith(ext));
     },
-
-    // Utils
-    parseNum(str) { return (str || "0").split(' ')[0] || "0"; },
-    parseUnit(str) { return (str || "").split(' ')[1] || ""; },
-    safePercent(val) { return Math.min(Math.max(val || 0, 0), 100); },
+    getImagePreviewUrl(file) {
+      if (!file) return '';
+      const fullPath = (this.currentPath === '/' ? '' : this.currentPath) + '/' + file.name;
+      return 'file://' + fullPath;
+    },
+    installAmr(file) {
+      if (!file) return;
+      const fullPath = (this.currentPath === '/' ? '' : this.currentPath) + '/' + file.name;
+      if (this.shell && this.shell.exec) {
+        this.shell.exec('miniapp_cli install "' + fullPath + '"');
+        this.toast('正在安装: ' + file.name);
+      } else {
+        this.toast('Shell 模块不可用');
+      }
+    },
+    openVideoPlayer(videoPath) { $falcon.navTo('tools_video', { path: videoPath }); },
     getTagText(type) {
-      const map = { 'folder':'DIR', 'text':'TXT', 'img':'IMG', 'video':'VID', 'arm':'APP', 'file':'BIN' };
-      return map[type] || 'FIL';
+      const map = { 'folder':'目录', 'text':'文档', 'img':'图片', 'video':'视频', 'arm':'应用', 'file':'文件' };
+      return map[type] || '文件';
     },
-    getActionText(type) { return type === 'folder' ? 'OPEN DIR' : 'OPEN'; }
+    getActionText(file) {
+      return file && (file.type === 'folder' || file.is_dir) ? '进入目录' : '打开文件';
+    }
   }
 }
 </script>
 
-<style scoped>
-/* 全局布局 */
+<style scoped lang="less">
+/* ================= 全局 & 布局 ================= */
 .app {
-  width: 936px;
-  height: 280px;
-  background-color: #000;
-  flex-direction: row;
+  width: 100%; 
+  height: 100%;
+  background-color: #0B0B0E;
   overflow: hidden;
 }
 
-/* 侧边栏 */
-.sidebar {
-  width: 90px;
-  background-color: #080808;
-  border-right-width: 1px; border-right-color: #222;
-  padding-top: 20px;
+/* --- TAB 2: 本地文件 --- */
+.panel-files {
+  flex-direction: row;
+  height: 100%;
+  overflow: hidden;
 }
-.tab-item { height: 50px; justify-content: center; align-items: center; margin-bottom: 5px; }
-.tab-text { color: #666; font-size: 14px; font-weight: bold; }
-.text-active { color: #fff; }
-.tab-indicator { position: absolute; left: 0; top: 12px; bottom: 12px; width: 4px; background-color: #00e676; border-radius: 2px; }
-
-/* 主内容 */
-.main-content { width: 846px; background-color: #000; }
-
-/* --- 首页样式 --- */
-.panel-home { flex-direction: row; padding: 15px; height: 280px; }
-.home-card { width: 260px; height: 250px; background-color: #111; border-radius: 8px; padding: 15px; margin-right: 18px; border-width: 1px; border-color: #222; }
-.card-title { color: #888; font-size: 12px; font-weight: bold; padding-bottom: 8px; border-bottom-width: 1px; border-bottom-color: #333; margin-bottom: 15px; }
-.chart-box { flex-direction: row; align-items: baseline; margin-bottom: 10px; }
-.chart-num { color: #fff; font-size: 32px; font-weight: bold; }
-.chart-unit { color: #660000; font-size: 12px; margin-left: 8px; }
-.bar-bg { height: 8px; background-color: #222; border-radius: 4px; width: 100%; margin-bottom: 10px; }
-.bar-fill { height: 8px; border-radius: 4px; }
-.card-footer { color: #555; font-size: 12px; }
-.kv-row { flex-direction: row; justify-content: space-between; margin-bottom: 10px; border-bottom-width: 1px; border-bottom-color: #1a1a1a; padding-bottom: 5px; }
-.k { color: #666; font-size: 12px; }
-.v { color: #ccc; font-size: 12px; font-weight: bold; }
-
-/* --- 本地文件样式 --- */
-.panel-files { flex-direction: row; height: 280px; }
-.file-list-area { width: 500px; border-right-width: 1px; border-right-color: #222; padding: 5px; }
-.list-header { flex-direction: row; padding: 5px 10px; border-bottom-width: 1px; border-bottom-color: #222; margin-bottom: 5px; }
-.header-text { color: #444; font-size: 10px; font-weight: bold; flex: 1; }
-.file-item { flex-direction: row; align-items: center; padding: 6px 5px; border-radius: 4px; }
-.file-selected { background-color: #1a1a1a; }
-.type-tag { font-size: 10px; padding: 2px 0; border-radius: 3px; margin-right: 8px; width: 36px; text-align: center; font-weight: bold; }
-.tag-folder { background-color: #3e2723; color: #ffca28; }
-.tag-text { background-color: #424242; color: #bdbdbd; }
-.tag-img { background-color: #1a237e; color: #42a5f5; }
-.tag-video { background-color: #311b92; color: #ab47bc; }
-.tag-file { background-color: #263238; color: #90a4ae; }
-.file-name { color: #aaa; font-size: 13px; flex: 1; lines: 1; text-overflow: ellipsis; }
-.text-selected { color: #fff; }
-.file-size { color: #555; font-size: 12px; width: 60px; text-align: right; font-family: monospace; }
-
-/* 操作区 */
-.file-action-area { width: 346px; padding: 12px; background-color: #0a0a0a; }
-.path-box { background-color: #151515; padding: 8px; border-radius: 4px; margin-bottom: 12px; border-width: 1px; border-color: #222; }
-.path-txt { color: #bbb; font-size: 12px; lines: 1; text-overflow: ellipsis; }
-.btn-grid { flex-direction: row; flex-wrap: wrap; justify-content: space-between; }
-.square-btn { width: 75px; height: 40px; background-color: #1a1a1a; border-width: 1px; border-color: #333; border-radius: 6px; justify-content: center; align-items: center; margin-bottom: 8px; }
-.square-btn:active { background-color: #333; }
-.sq-text { color: #ccc; font-size: 12px; font-weight: bold; }
-.red-border { border-color: #550000; background-color: #220505; }
-.red-text { color: #ff5252; }
-.divider { height: 1px; background-color: #222; margin: 8px 0; }
-.sel-info { color: #00e676; font-size: 12px; margin-bottom: 8px; text-align: center; font-weight: bold; }
-.big-btn { height: 44px; border-radius: 6px; justify-content: center; align-items: center; }
-.primary { background-color: #00695c; }
-.big-btn-text { color: #fff; font-size: 14px; font-weight: bold; }
-.empty-tip { align-items: center; margin-top: 40px; }
-.tip-text { color: #333; font-size: 12px; font-style: italic; }
-
-/* --- 云端 Tab 样式 (New) --- */
-.panel-cloud { height: 280px; background-color: #0505; }
-.cloud-toolbar {
-  flex-direction: row; padding: 10px; background-color: #111;
-  border-bottom-width: 1px; border-bottom-color: #222;
+.dirbar {
+  width: 64px;
+  background-color: #111115;
+  border-right-width: 1px;
+  border-right-color: rgba(255,255,255,0.03);
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+.dirbar-top { align-items: center; }
+.dirbar-btn {
+  width: 44px;
+  height: 34px;
+  background-color: #1C1C22;
+  border-radius: 10px;
+  justify-content: center;
   align-items: center;
+  margin-bottom: 8px;
 }
-.cloud-path-box { flex: 1; margin-bottom: 0; margin-right: 10px; }
-.cloud-nav-btns { flex-direction: row; width: 230px; justify-content: flex-end; }
-.small-btn { width: 70px; height: 32px; margin-bottom: 0; margin-left: 5px; }
-
-.cloud-header {
-  flex-direction: row; background-color: #1a1a1a; padding: 6px 10px;
-  border-bottom-width: 1px; border-bottom-color: #222;
+.dirbar-btn:active { background-color: #2C2C30; }
+.dirbar-btn-txt { color: #EBEBF5; font-size: 12px; font-weight: bold; }
+.dirbar-list { flex: 1; }
+.dirbar-item {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  justify-content: center;
+  align-items: center;
+  margin-left: 10px;
+  margin-bottom: 8px;
+  background-color: #1C1C22;
+  border-width: 1px;
+  border-color: transparent;
 }
-.th { color: #666; font-size: 11px; font-weight: bold; }
-.th-icon { width: 40px; text-align: center; }
-.th-name { width: 320px; }
-.th-size { width: 100px; text-align: right; padding-right: 10px; }
-.th-date { width: 150px; }
-.th-act { width: 200px; text-align: center; }
+.dirbar-item:active { background-color: #2C2C30; }
+.dirbar-item-active { border-color: rgba(30,206,155,0.5); background-color: rgba(30,206,155,0.08); }
+.dirbar-item-txt { color: #8E8E93; font-size: 10px; font-weight: bold; lines: 1; text-overflow: ellipsis; }
+.dirbar-item-txt-active { color: #1ECE9B; }
 
-.cloud-row {
-  flex-direction: row; align-items: center; padding: 8px 10px;
-  border-bottom-width: 1px; border-bottom-color: #111;
+.file-list-area { 
+  flex: 1; 
+  border-right-width: 1px; 
+  border-right-color: rgba(255,255,255,0.03); 
+  padding: 12px; 
 }
-.td-icon-box { width: 40px; align-items: center; }
-.td { color: #bbb; font-size: 13px; lines: 1; text-overflow: ellipsis; }
-.td-name { width: 320px; color: #ddd; }
-.td-size { width: 100px; text-align: right; padding-right: 10px; font-family: monospace; color: #666; }
-.td-date { width: 150px; font-size: 11px; color: #555; }
-
-.td-act-group { width: 200px; flex-direction: row; justify-content: center; }
-.file-actions { flex-direction: row; }
-.act-btn {
-  height: 24px; padding: 0 10px; border-radius: 4px;
-  justify-content: center; align-items: center;
-  background-color: #2196f3;
-  margin-left: 5px;
+.list-header { flex-direction: row; align-items: center; margin-bottom: 12px; }
+.path-box { 
+  flex: 1; 
+  background-color: #1C1C22; 
+  padding: 6px 10px; 
+  border-radius: 6px; 
+  margin-right: 10px; 
 }
-.act-btn:active { background-color: #1976d2; }
-.act-text { color: #fff; font-size: 10px; font-weight: bold; }
+.path-txt { color: #EBEBF5; font-size: 11px; lines: 1; text-overflow: ellipsis; font-family: monospace; }
 
-.btn-open { background-color: #333; border-width: 1px; border-color: #555; }
-.btn-dl { background-color: #0288d1; }
-.btn-green { background-color: #2e7d32; }
-.btn-gray { background-color: #424242; }
+/* 小导航按钮 */
+.nav-mini-btns { flex-direction: row; }
+.mini-btn { 
+  background-color: #1C1C22; 
+  padding: 6px 12px; 
+  border-radius: 6px; 
+  margin-left: 6px; 
+  justify-content: center; 
+}
+.mini-btn:active { background-color: #2C2C30; }
+.mini-btn-txt { color: #8E8E93; font-size: 11px; font-weight: bold; }
+.highlight-btn { background-color: rgba(30,206,155,0.1); }
+.highlight-txt { color: #1ECE9B; }
 
-.downloaded-group { flex-direction: row; }
+/* 列表项 */
+.file-item { 
+  flex-direction: row; 
+  align-items: center; 
+  padding: 8px 10px; 
+  border-radius: 8px; 
+  margin-bottom: 2px; 
+  /* 修复2：默认加上透明边框，防止选中时高度发生跳动 */
+  border-width: 1px;
+  border-color: transparent;
+}
+.file-item:active { background-color: #1C1C22; }
+.file-selected { 
+  background-color: #15151A; 
+  /* 修复2：只改变颜色，不改变宽度 */
+  border-color: rgba(30,206,155,0.3); 
+}
+
+/* 文件图标高对比度 */
+.type-tag { width: 36px; padding: 3px 0; border-radius: 4px; margin-right: 10px; align-items: center; }
+.tag-txt { font-size: 10px; font-weight: bold; color: #FFFFFF; }
+
+.tag-folder { background-color: #FF9F0A; } 
+.tag-text { background-color: #0A84FF; }   
+.tag-img { background-color: #32ADE6; }    
+.tag-video { background-color: #FF375F; }  
+.tag-file { background-color: #8E8E93; }   
+
+.file-name { color: #EBEBF5; font-size: 12px; flex: 1; lines: 1; text-overflow: ellipsis; }
+.text-selected { color: #1ECE9B; font-weight: bold; }
+.file-size { color: #8E8E93; font-size: 10px; width: 60px; text-align: right; font-family: monospace; }
+
+/* 右侧操作区 (紧凑型) */
+.file-action-shell {
+  width: 228px;
+  height: 100%;
+  background-color: #121216;
+  overflow: hidden;
+  flex-direction: column;
+}
+.file-action-area {
+  flex: 1;
+}
+.file-action-inner {
+  padding: 16px;
+  padding-bottom: 12px;
+}
+.action-content { padding-bottom: 8px; }
+.sel-info { 
+  color: #1ECE9B; 
+  font-size: 12px; 
+  margin-bottom: 12px; 
+  font-weight: bold; 
+  lines: 2; 
+  text-overflow: ellipsis; 
+}
+.clip-info {
+  color: #8E8E93;
+  font-size: 10px;
+  margin-bottom: 10px;
+  lines: 1;
+  text-overflow: ellipsis;
+  font-family: monospace;
+}
+
+.btn-grid { flex-direction: row; justify-content: space-between; }
+.square-btn { 
+  flex: 1; 
+  height: 36px; 
+  background-color: #1C1C22; 
+  border-radius: 8px; 
+  border-width: 1px;
+  border-color: rgba(255,255,255,0.06);
+  justify-content: center; 
+  align-items: center; 
+  margin: 0 4px; 
+}
+.square-btn:active { background-color: #2C2C30; }
+.sq-text { color: #EBEBF5; font-size: 11px; font-weight: bold; }
+.red-btn { background-color: rgba(255,69,58,0.1); }
+.red-text { color: #FF453A; }
+.btn-disabled { opacity: 0.35; }
+.text-disabled { color: #636366; }
+
+/* 操作按钮高对比度 */
+.big-btn { height: 40px; border-radius: 8px; justify-content: center; align-items: center; }
+.big-btn-text { color: #000000; font-size: 12px; font-weight: bold; }
+.primary { background-color: #1ECE9B; } 
+.secondary { background-color: #EBEBF5; } 
+
+.image-preview {
+  width: 228px;
+  height: 228px;
+  margin-top: 12px;
+  border-radius: 8px;
+  background-color: #1C1C22;
+}
+
+.empty-tip { flex: 1; align-items: center; justify-content: center; }
+.tip-text { color: #636366; font-size: 11px; }
+
+.global-actions { 
+  flex-direction: row; 
+  justify-content: space-between; 
+  margin: 0 16px 16px 16px;
+  border-top-width: 1px; 
+  border-top-color: rgba(255,255,255,0.03); 
+  padding-top: 12px; 
+  background-color: #121216;
+}
+
+.confirm-mask {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  background-color: rgba(0,0,0,0.55);
+  align-items: center;
+  justify-content: center;
+}
+.confirm-box {
+  width: 340px;
+  background-color: #1C1C22;
+  border-radius: 12px;
+  padding: 16px;
+  border-width: 1px;
+  border-color: rgba(255,255,255,0.08);
+}
+.confirm-title {
+  color: #FFFFFF;
+  font-size: 15px;
+  font-weight: bold;
+}
+.confirm-msg {
+  color: #EBEBF5;
+  font-size: 12px;
+  margin-top: 10px;
+  lines: 2;
+  text-overflow: ellipsis;
+}
+.confirm-actions {
+  flex-direction: row;
+  justify-content: space-between;
+  margin-top: 14px;
+}
+.confirm-btn {
+  flex: 1;
+  height: 36px;
+  border-radius: 8px;
+  background-color: #2C2C30;
+  align-items: center;
+  justify-content: center;
+  margin: 0 4px;
+}
+.confirm-btn-text {
+  color: #EBEBF5;
+  font-size: 12px;
+  font-weight: bold;
+}
+.confirm-btn-danger {
+  background-color: rgba(255,69,58,0.2);
+}
+.confirm-btn-danger-text {
+  color: #FF453A;
+}
 </style>

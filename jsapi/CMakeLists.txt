@@ -19,8 +19,20 @@ execute_process(
     OUTPUT_VARIABLE GCC_NATIVE_SYSROOT
     OUTPUT_STRIP_TRAILING_WHITESPACE
 )
+# 自动从编译器获取目标三元组（适配 x7/aarch64 和 s6/armv7，无需手动维护）
+execute_process(
+    COMMAND ${CMAKE_C_COMPILER} -dumpmachine
+    OUTPUT_VARIABLE GCC_TARGET_TRIPLE
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+)
+if(GCC_TARGET_TRIPLE MATCHES "^aarch64")
+    set(DETECTED_PROCESSOR "aarch64")
+else()
+    set(DETECTED_PROCESSOR "arm")
+endif()
+
 set(CMAKE_SYSTEM_NAME Linux)
-set(CMAKE_SYSTEM_PROCESSOR arm)
+set(CMAKE_SYSTEM_PROCESSOR "${DETECTED_PROCESSOR}")
 set(CMAKE_SYSROOT "${GCC_NATIVE_SYSROOT}")
 
 # 3. 强制给编译器传递sysroot参数，和系统gcc行为完全一致
@@ -34,16 +46,22 @@ set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
 
-# 额外库搜索路径（匹配你的工具链目录结构）
+# 额外库搜索路径（匹配工具链目录结构，TARGET_TRIPLE 自动检测）
 get_filename_component(TOOLCHAIN_BIN_DIR "${CMAKE_C_COMPILER}" DIRECTORY)
 get_filename_component(TOOLCHAIN_ROOT_DIR "${TOOLCHAIN_BIN_DIR}" DIRECTORY)
-set(TARGET_TRIPLE "arm-none-linux-gnueabihf")
+set(TARGET_TRIPLE "${GCC_TARGET_TRIPLE}")
 set(TOOLCHAIN_TARGET_DIR "${TOOLCHAIN_ROOT_DIR}/${TARGET_TRIPLE}")
+
+# DEPS_ROOT 由 build.sh 通过 -D 传入，指向 deps/x7 或 deps/s6
+if(NOT DEFINED DEPS_ROOT)
+    set(DEPS_ROOT "${CMAKE_SOURCE_DIR}/lib")
+endif()
+
 set(CMAKE_FIND_ROOT_PATH
     "${TOOLCHAIN_TARGET_DIR}/libc"
     "${TOOLCHAIN_TARGET_DIR}/sysroot"
     "${TOOLCHAIN_TARGET_DIR}"
-    "${CMAKE_SOURCE_DIR}/lib"
+    "${DEPS_ROOT}/lib"
 )
 
 # 5. 【修复红色高亮：用系统shell的echo -e，兼容所有cmake版本，无命令报错】
@@ -54,8 +72,10 @@ execute_process(COMMAND echo -e "\\033[31m1. 交叉编译器前缀: $ENV{CROSS_T
 execute_process(COMMAND echo -e "\\033[31m2. C编译器路径: ${CMAKE_C_COMPILER}\\033[0m")
 execute_process(COMMAND echo -e "\\033[31m3. C++编译器路径: ${CMAKE_CXX_COMPILER}\\033[0m")
 execute_process(COMMAND echo -e "\\033[31m4. 编译器原生SYSROOT: ${GCC_NATIVE_SYSROOT}\\033[0m")
-execute_process(COMMAND echo -e "\\033[31m5. 工具链目标目录: ${TOOLCHAIN_TARGET_DIR}\\033[0m")
-execute_process(COMMAND echo -e "\\033[31m6. 系统库搜索根路径: ${CMAKE_FIND_ROOT_PATH}\\033[0m")
+execute_process(COMMAND echo -e "\\033[31m5. 目标三元组(自动): ${GCC_TARGET_TRIPLE}\\033[0m")
+execute_process(COMMAND echo -e "\\033[31m6. 处理器架构(自动): ${DETECTED_PROCESSOR}\\033[0m")
+execute_process(COMMAND echo -e "\\033[31m7. 工具链目标目录: ${TOOLCHAIN_TARGET_DIR}\\033[0m")
+execute_process(COMMAND echo -e "\\033[31m8. 系统库搜索根路径: ${CMAKE_FIND_ROOT_PATH}\\033[0m")
 execute_process(COMMAND echo -e "\\033[31m==================================================\\033[0m")
 
 # ==============================================
@@ -71,15 +91,26 @@ set(MID_LIB_NAME iot_sdk_lib)
 
 set(IOT_UI_SDK_PATH "${CMAKE_SOURCE_DIR}/iot-miniapp-sdk")
 
-include_directories(
-    ${CMAKE_SOURCE_DIR}/src/
-    ${CMAKE_SOURCE_DIR}/include
-    ${CMAKE_SOURCE_DIR}/lib/nlohmann/include
-)
+# 根据目标架构选择源码/头文件目录
+#   aarch64 (x7/rk)  → src/
+#   arm     (a6/s6)  → src/ 打底 + src_s6/ 同名覆盖/追加
+if(DETECTED_PROCESSOR STREQUAL "aarch64")
+    set(JSAPI_SRC_DIR "${CMAKE_SOURCE_DIR}/src")
+    message("📁 源码目录: src/ (x7/rk, aarch64)")
+    include_directories(${JSAPI_SRC_DIR})
+else()
+    set(JSAPI_BASE_DIR "${CMAKE_SOURCE_DIR}/src")
+    set(JSAPI_S6_DIR   "${CMAKE_SOURCE_DIR}/src_s6")
+    message("📁 源码目录: src/ 打底 + src_s6/ 覆盖 (a6/s6, arm)")
+    # s6 头文件优先，确保 Video.h/Fetch.hpp 等覆盖 x7 版本
+    include_directories(${JSAPI_S6_DIR} ${JSAPI_BASE_DIR})
+endif()
+
+include_directories(${DEPS_ROOT}/include)
 
 # 项目本地库，只在项目目录找，不碰工具链系统库
-find_library(CURL_LIBRARY curl PATHS ${CMAKE_SOURCE_DIR}/lib NO_DEFAULT_PATH REQUIRED)
-find_library(SQLITE_LIBRARY sqlite3 PATHS ${CMAKE_SOURCE_DIR}/lib NO_DEFAULT_PATH REQUIRED)
+find_library(CURL_LIBRARY curl PATHS ${DEPS_ROOT}/lib NO_DEFAULT_PATH REQUIRED)
+find_library(SQLITE_LIBRARY sqlite3 PATHS ${DEPS_ROOT}/lib NO_DEFAULT_PATH REQUIRED)
 link_directories(${IOT_UI_SDK_PATH}/lib)
 
 message("CURL_LIBRARY: ${CURL_LIBRARY}")
@@ -107,7 +138,18 @@ set_target_properties(${MID_LIB_NAME} PROPERTIES POSITION_INDEPENDENT_CODE ON)
 # ==============================================
 # 最终动态库
 # ==============================================
-file(GLOB_RECURSE SOURCES src/*.cpp)
+if(DETECTED_PROCESSOR STREQUAL "aarch64")
+    file(GLOB_RECURSE SOURCES "${JSAPI_SRC_DIR}/*.cpp")
+else()
+    file(GLOB_RECURSE BASE_SOURCES "${JSAPI_BASE_DIR}/*.cpp")
+    file(GLOB_RECURSE S6_SOURCES  "${JSAPI_S6_DIR}/*.cpp")
+    # src_s6 同名文件覆盖 src 版本
+    foreach(S6_FILE ${S6_SOURCES})
+        file(RELATIVE_PATH REL_PATH "${JSAPI_S6_DIR}" "${S6_FILE}")
+        list(REMOVE_ITEM BASE_SOURCES "${JSAPI_BASE_DIR}/${REL_PATH}")
+    endforeach()
+    set(SOURCES ${BASE_SOURCES} ${S6_SOURCES})
+endif()
 add_library(${LIB_NAME} SHARED ${SOURCES})
 
 # 包含所有依赖库头文件
@@ -121,4 +163,10 @@ target_link_libraries(${LIB_NAME} PRIVATE
     pthread
     dl
     -Wl,-unresolved-symbols=ignore-all
+)
+
+# 交叉编译链接器参数：禁用 LTO 插件 + 指定 sysroot（-Wl, 确保透传到 ld）
+target_link_options(${LIB_NAME} PRIVATE
+    -fno-use-linker-plugin
+    -Wl,--sysroot=${CMAKE_SYSROOT}
 )

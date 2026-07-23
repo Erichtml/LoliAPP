@@ -1,0 +1,1966 @@
+<template>
+  <div class="app">
+    <div class="side-rail">
+      <div class="rail-btn" @click="downloadCurrentSong">
+        <text class="rail-btn-txt">下</text>
+      </div>
+      <div class="rail-btn rail-btn-mid" @click="goSearch">
+        <text class="rail-btn-txt">搜</text>
+      </div>
+      <div class="rail-btn rail-btn-queue" @click="openQueueDrawer">
+        <text class="rail-btn-txt">播</text>
+      </div>
+    </div>
+
+    <div class="main-shell">
+      <div class="top-bar">
+        <div class="top-tabs">
+          <div class="top-tab" :class="{ 'top-tab-active': activeTopTab === 'local' }" @click="goLocal">
+            <text class="top-tab-txt" :class="{ 'top-tab-txt-active': activeTopTab === 'local' }">本地</text>
+          </div>
+          <div class="top-tab" :class="{ 'top-tab-active': activeTopTab === 'mine' }" @click="isLoggedIn ? goFav() : onLoginBtnClick()">
+            <text class="top-tab-txt" :class="{ 'top-tab-txt-active': activeTopTab === 'mine' }">我的</text>
+          </div>
+          <div class="top-tab" :class="{ 'top-tab-active': activeTopTab === 'daily' }" @click="goHot">
+            <text class="top-tab-txt" :class="{ 'top-tab-txt-active': activeTopTab === 'daily' }">每日推荐</text>
+          </div>
+          <div class="top-tab" :class="{ 'top-tab-active': activeTopTab === 'rank' }" @click="goRank">
+            <text class="top-tab-txt" :class="{ 'top-tab-txt-active': activeTopTab === 'rank' }">热榜</text>
+          </div>
+        </div>
+
+        <div class="top-right">
+          <div v-if="activeTopTab === 'rank'" class="rank-top">
+            <scroller class="rank-strip" scroll-direction="horizontal" show-scrollbar="false">
+              <div class="rank-strip-inner">
+                <div
+                  v-for="(rk, ri) in rankList"
+                  :key="'rk-chip' + ri"
+                  class="rank-chip"
+                  :class="{ 'rank-chip-active': selectedRank === rk.id }"
+                  @click="loadRank(rk.id, rk.name)"
+                >
+                  <text class="rank-chip-txt" :class="{ 'rank-chip-txt-active': selectedRank === rk.id }">{{ rk.name }}</text>
+                </div>
+              </div>
+            </scroller>
+            <div v-if="displaySongs.length > 0" class="head-action rank-playall" @click="playAllCurrentView">
+              <text class="head-action-txt">全部播放</text>
+            </div>
+          </div>
+          <div v-else class="top-title-area">
+            <text class="content-title">{{ viewTitle }}</text>
+            <div class="head-actions">
+              <div v-if="activeTopTab !== 'mine' && activeTopTab !== 'local' && tab !== 'history'" class="head-action head-action-muted" @click="goHistory">
+                <text class="head-action-txt">历史</text>
+              </div>
+              <div v-if="activeTopTab !== 'mine' && activeTopTab !== 'local' && isLoggedIn && tab !== 'fav' && tab !== 'playlist_detail'" class="head-action head-action-muted" @click="goFav">
+                <text class="head-action-txt">收藏</text>
+              </div>
+              <div v-if="displaySongs.length > 0" class="head-action" @click="playAllCurrentView">
+                <text class="head-action-txt">全部播放</text>
+              </div>
+              <div v-if="tab === 'playlist_detail'" class="head-action head-action-muted" @click="closePlaylistDetail">
+                <text class="head-action-txt">返回</text>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <scroller class="content-scroll">
+        <div v-if="activeTopTab === 'mine'" class="mine-hero">
+          <div class="mine-hero-main">
+            <div class="mine-avatar">
+              <text class="mine-avatar-txt">{{ isLoggedIn ? ((userInfo.nick || 'Q').slice(0, 1)) : 'Q' }}</text>
+            </div>
+            <div class="mine-meta">
+              <text class="mine-name">{{ isLoggedIn ? (userInfo.nick || 'QQ 音乐用户') : '未登录 QQ 音乐' }}</text>
+              <text class="mine-sub">{{ isLoggedIn ? ('账号 ' + (credentials && credentials.qq_number ? credentials.qq_number : '已连接')) : '登录后可同步收藏歌单' }}</text>
+            </div>
+            <div v-if="isLoggedIn" class="mine-login-btn" style="background-color: rgba(30,206,155,0.15);" @click="manualRefreshCookie">
+              <text class="mine-login-btn-txt" style="color: #1ece9b;">刷新</text>
+            </div>
+            <div class="mine-login-btn" @click="onLoginBtnClick">
+              <text class="mine-login-btn-txt">{{ isLoggedIn ? '退出' : '登录' }}</text>
+            </div>
+          </div>
+          <div class="mine-shortcuts">
+            <div class="mine-shortcut" :class="{ 'mine-shortcut-active': tab === 'fav' }" @click="isLoggedIn ? goFav() : onLoginBtnClick()">
+              <text class="mine-shortcut-title">收藏</text>
+              <text class="mine-shortcut-sub">{{ isLoggedIn ? '查看我的歌单' : '登录后查看' }}</text>
+            </div>
+            <div class="mine-shortcut" :class="{ 'mine-shortcut-active': tab === 'history' }" @click="goHistory">
+              <text class="mine-shortcut-title">历史</text>
+              <text class="mine-shortcut-sub">最近播放记录</text>
+            </div>
+          </div>
+        </div>
+
+        <div v-if="tab === 'fav' && !isLoggedIn" class="empty">
+          <text class="empty-txt">请先登录 QQ 音乐</text>
+          <text class="empty-sub">账号信息卡片可进行登录</text>
+        </div>
+
+        <div v-else-if="tab !== 'playlist_detail' && playlists.length > 0">
+          <div v-for="(row, ri) in playlistRows" :key="'pl' + ri" class="content-row">
+            <div
+              v-for="(pl, ci) in row"
+              :key="'plc' + ci"
+              class="content-cell"
+            >
+              <div class="playlist-card" @click="onPlaylistClick(pl)">
+                <image class="playlist-cover" :src="pl.cover" mode="aspectFill"></image>
+                <div class="playlist-meta">
+                  <text class="playlist-title">{{ pl.title }}</text>
+                  <text class="playlist-sub">{{ pl.song_cnt ? pl.song_cnt + '首歌曲' : 'QQ音乐' }}</text>
+                </div>
+              </div>
+            </div>
+            <div v-if="row.length <= 2" class="content-cell content-cell-empty"></div>
+            <div v-if="row.length <= 1" class="content-cell content-cell-empty"></div>
+          </div>
+        </div>
+
+        <div v-else-if="displaySongs.length > 0">
+          <div v-if="totalSongPages > 1" class="pagination-wrap">
+            <div class="page-btn" :class="{ 'page-btn-disabled': currentSongPage <= 1 }" @click="setSongPage(currentSongPage - 1)">
+              <text class="page-btn-txt">上一页</text>
+            </div>
+            <div
+              v-for="(item, pi) in songPageItems"
+              :key="'song-page-top-' + pi"
+              class="page-chip"
+              :class="{ 'page-chip-active': item.type === 'page' && item.number === currentSongPage, 'page-chip-ellipsis': item.type !== 'page' }"
+              @click="item.type === 'page' && setSongPage(item.number)"
+            >
+              <text class="page-chip-txt" :class="{ 'page-chip-txt-active': item.type === 'page' && item.number === currentSongPage }">{{ item.label }}</text>
+            </div>
+            <div class="page-btn" :class="{ 'page-btn-disabled': currentSongPage >= totalSongPages }" @click="setSongPage(currentSongPage + 1)">
+              <text class="page-btn-txt">下一页</text>
+            </div>
+          </div>
+          <div v-for="(row, ri) in songRows" :key="'sr' + ri" class="content-row">
+            <div
+              v-for="(s, ci) in row"
+              :key="'sc' + ci"
+              class="content-cell"
+            >
+              <div
+                class="song-card"
+                :class="{ 'song-card-active': nowPlaying.song_mid === s.song_mid }"
+                @click="onSongClick(s)"
+                @tap="onSongClick(s)"
+              >
+                <image class="song-cover" :src="s.cover" mode="aspectFill"></image>
+                <div class="song-meta">
+                  <text class="song-name">{{ s.title }}</text>
+                  <text class="song-sub">{{ s.singer_text || '未知歌手' }}</text>
+                  <div class="song-bottom-row">
+                    <text class="song-sub song-album">{{ formatMs(getSongDurationMs(s)) }}</text>
+                    <div class="song-download-btn" @click.stop="downloadSong(s)" @tap.stop="downloadSong(s)">
+                      <text class="song-download-txt" style="pointer-events: none;">{{ isSongDownloading(s) ? '下载中' : '下载' }}</text>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div v-if="row.length <= 2" class="content-cell content-cell-empty"></div>
+            <div v-if="row.length <= 1" class="content-cell content-cell-empty"></div>
+          </div>
+          <div v-if="totalSongPages > 1" class="pagination-wrap pagination-wrap-bottom">
+            <div class="page-btn" :class="{ 'page-btn-disabled': currentSongPage <= 1 }" @click="setSongPage(currentSongPage - 1)">
+              <text class="page-btn-txt">上一页</text>
+            </div>
+            <div
+              v-for="(item, pi) in songPageItems"
+              :key="'song-page-bottom-' + pi"
+              class="page-chip"
+              :class="{ 'page-chip-active': item.type === 'page' && item.number === currentSongPage, 'page-chip-ellipsis': item.type !== 'page' }"
+              @click="item.type === 'page' && setSongPage(item.number)"
+            >
+              <text class="page-chip-txt" :class="{ 'page-chip-txt-active': item.type === 'page' && item.number === currentSongPage }">{{ item.label }}</text>
+            </div>
+            <div class="page-btn" :class="{ 'page-btn-disabled': currentSongPage >= totalSongPages }" @click="setSongPage(currentSongPage + 1)">
+              <text class="page-btn-txt">下一页</text>
+            </div>
+          </div>
+        </div>
+
+        <div v-else-if="isLoading" class="empty">
+          <text class="empty-txt">正在从QQ音乐加载...</text>
+        </div>
+
+        <div v-else class="empty">
+          <text class="empty-txt">{{ tipText || '暂无数据' }}</text>
+          <text v-if="tab === 'search'" class="empty-sub">使用左侧搜索按钮查找歌曲</text>
+        </div>
+      </scroller>
+
+      <div class="status-dot-wrap">
+        <div class="bottom-status-dot" :style="{ backgroundColor: statusColor }"></div>
+      </div>
+    </div>
+
+    <div class="player-panel">
+      <div class="now-playing-info">
+        <image class="cover-art" :src="nowPlaying.cover || 'https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=150&auto=format&fit=crop'" mode="aspectFill"></image>
+        <div class="track-details">
+          <text class="track-title">{{ nowPlaying.title || '听你想听的音乐' }}</text>
+          <text class="track-artist">{{ nowPlaying.singer_text || 'QQ音乐' }}</text>
+          <div class="tags">
+            <text class="tag-txt" :style="nowPlaying.quality === 'loading' ? { color: '#ff9f0a', borderColor: '#ff9f0a' } : {}">{{ qualityLabel }}</text>
+          </div>
+        </div>
+      </div>
+
+      <div class="progress-row">
+        <text class="time-txt">{{ formatMs(audioPosition) }}</text>
+        <div class="progress-bar">
+          <div class="progress-current" :style="{ width: progressPercent + '%' }"></div>
+        </div>
+        <text class="time-txt">{{ formatMs(audioDuration) }}</text>
+      </div>
+
+      <div class="controls-row">
+        <div class="ctrl-btn" @click="playPrev">
+          <image class="ctrl-icon-img" :src="require('./src/res/svg/front.png')" mode="aspectFit"></image>
+        </div>
+        <div class="play-pause-btn" @click="togglePlayPause">
+          <image class="play-pause-icon" :src="audioPlaying ? require('./src/res/svg/zt.png') : require('./src/res/svg/bf.png')" mode="aspectFit"></image>
+        </div>
+        <div class="ctrl-btn" @click="playNext">
+          <image class="ctrl-icon-img ctrl-icon-img-next" :src="require('./src/res/svg/front.png')" mode="aspectFit"></image>
+        </div>
+      </div>
+
+      <div class="bottom-actions">
+        <div class="action-item" @click="togglePlayMode">
+          <text class="action-icon">{{ playModeText }}</text>
+        </div>
+        <div class="volume-ctrl">
+          <div class="vol-btn" @click="volDown"><text class="vol-txt">-</text></div>
+          <text class="vol-val">{{ Math.round(audioVolume * 100) }}%</text>
+          <div class="vol-btn" @click="volUp"><text class="vol-txt">+</text></div>
+        </div>
+        <div class="action-item" @click="openQueueDrawer">
+          <text class="action-icon">队列</text>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================= 浮层组件 ================= -->
+    
+    <!-- 排行榜选择弹窗 -->
+    <div v-if="showRankModal" class="modal-overlay" @click="showRankModal = false">
+      <div class="modal-content" @click="eatEvent">
+        <text class="modal-title">选择排行榜</text>
+        <scroller class="modal-scroll">
+          <div v-for="(rk, ri) in rankList" :key="'rk' + ri" class="modal-list-item" @click="loadRank(rk.id, rk.name)">
+            <text class="modal-list-txt" :style="selectedRank === rk.id ? { color: '#1ece9b' } : {}">{{ rk.name }}</text>
+          </div>
+        </scroller>
+        <div class="modal-close-btn" @click="showRankModal = false"><text class="btn-txt">关闭</text></div>
+      </div>
+    </div>
+
+    <!-- 播放队列弹窗 -->
+    <div v-if="showQueueModal" class="queue-modal-overlay" :class="{'queue-modal-overlay-show': drawerVisible}" @click="closeQueueDrawer">
+      <div class="queue-drawer" :class="{'queue-drawer-show': drawerVisible}" @click.stop="">
+        <div class="queue-header">
+          <text class="queue-title">播放队列 ({{ playQueue.length }})</text>
+          <div class="queue-header-actions">
+            <text class="queue-clear" @click="clearQueue">清空</text>
+          </div>
+        </div>
+        <scroller ref="queueScroller" class="queue-scroll">
+          <div v-if="playQueue.length === 0" class="empty-state"><text class="empty-txt">队列为空</text></div>
+          <div
+            v-for="(qs, qi) in playQueue.slice(0, displayQueueLimit)"
+            :key="'q' + qi"
+            :ref="queueItemRef(qi)"
+            class="queue-item"
+            :class="{ 'queue-item-active': qi === playQueueIdx }"
+            @click="jumpToQueue(qi)"
+          >
+            <div class="queue-item-main">
+              <text class="queue-item-txt" :style="qi === playQueueIdx ? { color: '#1ece9b' } : {}">{{ qs.title || '未知歌曲' }}</text>
+              <text class="queue-item-sub">{{ qs.singer_text || '未知歌手' }}</text>
+            </div>
+            <div class="queue-remove-btn" @click.stop="removeQueueSong(qi)">
+              <text class="queue-remove-txt">移除</text>
+            </div>
+          </div>
+        </scroller>
+      </div>
+    </div>
+
+    <!-- 登录弹窗 -->
+    <div v-if="showLoginModal" class="modal-overlay" @click="closeLoginModal">
+      <div class="modal-content" @click="eatEvent">
+        <text class="modal-title">QQ 扫码登录</text>
+        <div v-if="qrcodeBase64" class="qrcode-wrap">
+          <image class="qrcode-img" :src="qrcodeBase64"></image>
+        </div>
+        <div v-else class="qrcode-wrap" style="justify-content:center; align-items:center;">
+          <text class="login-tip">加载二维码中...</text>
+        </div>
+        <text class="login-tip">{{ loginStatusText }}</text>
+        <div class="modal-close-btn" @click="closeLoginModal"><text class="btn-txt">取消</text></div>
+      </div>
+    </div>
+
+    <!-- 退出登录确认弹窗 (修复此处) -->
+    <div v-if="showLogoutModal" class="modal-overlay" @click="showLogoutModal = false">
+      <div class="modal-content" @click="eatEvent">
+        <text class="modal-title">退出登录</text>
+        <text class="login-tip" style="margin-bottom: 24px;">确定要退出当前账号吗？</text>
+        <div style="flex-direction: row; justify-content: space-around; width: 100%;">
+          <div class="modal-close-btn" style="background-color: rgba(255,69,58,0.2); margin-top:0;" @click="logout">
+            <text class="btn-txt" style="color: #ff453a;">确认退出</text>
+          </div>
+          <div class="modal-close-btn" style="margin-top:0;" @click="showLogoutModal = false">
+            <text class="btn-txt">取消</text>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toast 提示 -->
+    <div v-if="toastMsg" class="toast-wrap">
+      <text class="toast-txt">{{ toastMsg }}</text>
+    </div>
+
+  </div>
+</template>
+
+<script>
+import { MUSIC_API_URL, API_BASE_URL, openKeyboard } from '../../res/base.js';
+import { clearDesktopActivity, markDesktopActivity } from '../../res/activity-status.js';
+
+export default {
+  onShow() {
+    markDesktopActivity(this, 'apps_music');
+    if (this.tab === 'local') this.loadLocalSongs();
+  },
+  onHide() {
+    clearDesktopActivity(this, 'apps_music');
+  },
+  onUnload() {
+    clearDesktopActivity(this, 'apps_music');
+  },
+  data() {
+    return {
+      bridge: null, Fetch: null, Dbase: null, Shell: null,
+      baseUrl: MUSIC_API_URL,
+      
+      songs: [], playlists: [], playlistSongs: [], playlistDetail: {},
+      localSongs: [],
+      isLoading: false, tipText: '...',
+      tab: 'hot', prevTab: 'hot', viewTitle: '热门推荐', keyword: '',
+      
+      // 遥控器UI状态
+      nowPlaying: { song_mid: '', title: '听你想听的音乐', singer_text: 'QQ音乐', quality: '' }, 
+      audioPlaying: false, audioPaused: false,
+      audioPosition: 0, audioDuration: 0, audioVolume: 1.0,
+      playQueue: [], playQueueIdx: -1, playMode: 0,
+      syncTimer: null, 
+      displayQueueLimit: 20, drawerVisible: false, 
+      
+      showRankModal: false, showQueueModal: false, showLoginModal: false, showLogoutModal: false,
+      selectedRank: 26,
+      rankList: [ { id: 26, name: '热歌榜' }, { id: 27, name: '新歌榜' }, { id: 4, name: '流行指数' }, { id: 62, name: '飙升榜' }, { id: 57, name: '电音榜' }, { id: 28, name: '网络歌曲' } ],
+      
+      isLoggedIn: false, credentials: null, userInfo: {}, 
+      qrcodeBase64: '', loginStatusText: '请使用手机 QQ 扫码', qrsig: '', ptqrtoken: '', pollTimer: null,
+      toastMsg: '', toastTimer: null,
+      downloadingMap: {},
+      localDurationRepairing: false,
+      currentSongPage: 1,
+      songRowsPerPage: 10,
+      songColumnsPerRow: 3
+    };
+  },
+
+  watch: {
+    songs() {
+      this.resetSongPagination();
+    },
+    playlistSongs() {
+      this.resetSongPagination();
+    },
+    tab() {
+      this.resetSongPagination();
+    }
+  },
+
+  computed: {
+    statusColor() {
+      if (!this.Fetch) return '#ff453a';
+      if (this.isLoading) return '#ff9f0a';
+      return '#1ece9b';
+    },
+    displaySongs() {
+      return this.tab === 'playlist_detail' ? this.playlistSongs : this.songs;
+    },
+    paginatedSongs() {
+      let start = (this.currentSongPage - 1) * this.songPageSize;
+      return this.displaySongs.slice(start, start + this.songPageSize);
+    },
+    totalSongPages() {
+      return this.displaySongs.length ? Math.ceil(this.displaySongs.length / this.songPageSize) : 0;
+    },
+    songPageSize() {
+      return this.songRowsPerPage * this.songColumnsPerRow;
+    },
+    songPageItems() {
+      let total = this.totalSongPages;
+      let current = this.currentSongPage;
+      let items = [];
+      if (!total) return items;
+      if (total <= 7) {
+        for (let i = 1; i <= total; i++) items.push({ type: 'page', number: i, label: String(i) });
+        return items;
+      }
+      items.push({ type: 'page', number: 1, label: '1' });
+      let start = Math.max(2, current - 1);
+      let end = Math.min(total - 1, current + 1);
+      if (current <= 3) {
+        start = 2;
+        end = 4;
+      } else if (current >= total - 2) {
+        start = total - 3;
+        end = total - 1;
+      }
+      if (start > 2) items.push({ type: 'ellipsis', label: '...' });
+      for (let i = start; i <= end; i++) items.push({ type: 'page', number: i, label: String(i) });
+      if (end < total - 1) items.push({ type: 'ellipsis', label: '...' });
+      items.push({ type: 'page', number: total, label: String(total) });
+      return items;
+    },
+    playlistRows() {
+      let rows = [];
+      for (let i = 0; i < this.playlists.length; i += 3) {
+        let row = [this.playlists[i]];
+        if (i + 1 < this.playlists.length) row.push(this.playlists[i + 1]);
+        if (i + 2 < this.playlists.length) row.push(this.playlists[i + 2]);
+        rows.push(row);
+      }
+      return rows;
+    },
+    songRows() {
+      let rows = [];
+      for (let i = 0; i < this.paginatedSongs.length; i += 3) {
+        let row = [this.paginatedSongs[i]];
+        if (i + 1 < this.paginatedSongs.length) row.push(this.paginatedSongs[i + 1]);
+        if (i + 2 < this.paginatedSongs.length) row.push(this.paginatedSongs[i + 2]);
+        rows.push(row);
+      }
+      return rows;
+    },
+    activeTopTab() {
+      if (this.tab === 'local') return 'local';
+      if (this.showRankModal || this.tab === 'rank') return 'rank';
+      if (this.tab === 'fav' || this.tab === 'history' || (this.tab === 'playlist_detail' && this.prevTab === 'fav')) return 'mine';
+      return 'daily';
+    },
+    progressPercent() {
+      if (!this.audioDuration || this.audioDuration <= 0) return 0;
+      return Math.min(Math.max((this.audioPosition / this.audioDuration) * 100, 0), 100);
+    },
+    playModeText() {
+      if (this.playMode === 0) return '[列表]';
+      if (this.playMode === 1) return '[单曲]';
+      return '[随机]';
+    },
+    qualityLabel() {
+      let q = this.nowPlaying.quality || '';
+      if (q === 'loading') return '获取解析中...';
+      if (q === 'error') return '解析失败';
+      let m = { 'flac': 'FLAC 无损', '320': '320K', '128': '128K', 'm4a': 'M4A' };
+      return (m[q] || 'HQ') + ' 音质';
+    }
+  },
+
+  mounted() {
+    setTimeout(() => {
+      this.initBridge();
+      setTimeout(() => {
+        this.loadCredentials();
+        this.goHot();
+        // 核心：启动高频读取桌面状态
+        this.startSyncDesktopState(); 
+      }, 300);
+    }, 600);
+  },
+
+  methods: {
+    tbs(t) { let a = (this.tab === 'playlist_detail' || this.tab === 'search') ? this.prevTab : this.tab; return { backgroundColor: a === t ? 'rgba(255,255,255,0.1)' : 'transparent' }; },
+    tfs(t) { let a = (this.tab === 'playlist_detail' || this.tab === 'search') ? this.prevTab : this.tab; return { color: a === t ? '#1ece9b' : '#a0a0a0', fontWeight: a === t ? 'bold' : 'normal' }; },
+    eatEvent() {},
+    showToast(msg, duration) { this.toastMsg = msg; if (this.toastTimer) clearTimeout(this.toastTimer); this.toastTimer = setTimeout(() => { this.toastMsg = ''; }, duration || 2500); },
+    resetSongPagination() { this.currentSongPage = 1; },
+    setSongPage(page) {
+      if (page < 1 || page > this.totalSongPages || page === this.currentSongPage) return;
+      this.currentSongPage = page;
+    },
+    formatNum(n) { if (!n) return '0'; if (n >= 100000000) return (n / 100000000).toFixed(1) + '亿'; if (n >= 10000) return (n / 10000).toFixed(1) + '万'; return n.toString(); },
+    formatDur(sec) { if (!sec) return '00:00'; return Math.floor(sec / 60).toString().padStart(2, '0') + ':' + Math.floor(sec % 60).toString().padStart(2, '0'); },
+    formatMs(ms) { if (!ms || ms <= 0) return '00:00'; return this.formatDur(Math.floor(ms / 1000)); },
+    normalizeDurationToMs(duration) {
+      let value = Number(duration || 0);
+      if (!value || value <= 0) return 0;
+      if (value < 3600) return value * 1000;
+      return value;
+    },
+    getSongDurationMs(song) {
+      if (!song) return 0;
+      if (song.is_local || song.local_path || song.localPath) {
+        return Math.max(Number(song.duration_ms || song.duration || 0), 0);
+      }
+      return this.normalizeDurationToMs(song.duration);
+    },
+    normalizeKbData(d) { if (typeof d === 'string') return d; if (d && typeof d === 'object') { if (typeof d.data === 'string') return d.data; if (typeof d.value === 'string') return d.value; if (typeof d.text === 'string') return d.text; } return ''; },
+    resText(r) { return r.text ? r.text() : (r.body || r._body || ''); },
+
+    // ================= 导航 =================
+    goHot() { this.tab = 'hot'; this.prevTab = 'hot'; this.viewTitle = '热门推荐'; this.playlists = []; this.getHot(); },
+    async goSearch() {
+      this.prevTab = this.tab;
+      this.tab = 'search';
+      let kw = await openKeyboard(this.keyword);
+      if (kw === null) {
+        this.tab = this.prevTab;
+        return;
+      }
+      this.keyword = kw;
+      if (kw && kw.trim()) {
+        this.viewTitle = '搜索: ' + kw;
+        this.doSearch();
+      } else {
+        this.tab = this.prevTab;
+      }
+    },
+    goRank() { this.showRankModal = true; },
+    goHistory() { this.tab = 'history'; this.prevTab = 'history'; this.viewTitle = '播放历史'; this.playlists = []; this.loadHistory(); },
+    goFav() { this.tab = 'fav'; this.prevTab = 'fav'; this.viewTitle = '我的收藏歌单'; this.songs = []; this.getUserPlaylists(); },
+    goLocal() { this.tab = 'local'; this.prevTab = 'local'; this.viewTitle = '本地音乐'; this.playlists = []; this.loadLocalSongs(); },
+
+    // ================= 初始化 =================
+    initBridge() {
+      try {
+        let M = null; try { M = require('bridge'); } catch (e) {}
+        if (!M && typeof bridge !== 'undefined') M = bridge;
+        if (M) {
+          let actualM = M.default ? M.default : M;
+          this.bridge = actualM;
+          if (actualM.Fetch || M.Fetch) this.Fetch = actualM.Fetch || M.Fetch;
+          this.Dbase = actualM.Datas || actualM.Dbase || M.Datas || M.Dbase || null;
+          this.Shell = actualM.Shell || M.Shell || null;
+        }
+      } catch (e) {}
+    },
+    getLocalMusicKey() {
+      return 'qqmusic_local_songs';
+    },
+    getLocalMusicDir() {
+      return '/userdisk/loli/music/qqmusic';
+    },
+    getShellOutput(result) {
+      if (result === null || result === undefined) return '';
+      if (typeof result === 'string') return result;
+      if (result && typeof result.output === 'string') return result.output;
+      if (result && typeof result.text === 'string') return result.text;
+      return String(result || '');
+    },
+    async execShellText(cmd) {
+      if (!this.Shell) return '';
+      let result = '';
+      if (typeof this.Shell.execAsync === 'function') result = await this.Shell.execAsync(cmd);
+      else if (typeof this.Shell.exec === 'function') result = this.Shell.exec(cmd);
+      return this.getShellOutput(result).trim();
+    },
+    escapeShellDoubleQuoted(text) {
+      return String(text === null || text === undefined ? '' : text)
+        .replace(/\\/g, '\\\\')
+        .replace(/"/g, '\\"')
+        .replace(/\$/g, '\\$')
+        .replace(/`/g, '\\`');
+    },
+    parseDurationOutput(raw) {
+      const text = String(raw || '').trim();
+      if (!text) return 0;
+      if (/^\d+(\.\d+)?$/.test(text)) {
+        return Math.max(Math.round(parseFloat(text) * 1000), 0);
+      }
+      const match = text.match(/(\d{1,2}):(\d{2}):(\d{2})(?:\.(\d+))?/);
+      if (!match) return 0;
+      const h = parseInt(match[1], 10) || 0;
+      const m = parseInt(match[2], 10) || 0;
+      const s = parseInt(match[3], 10) || 0;
+      const ms = match[4] ? Math.round(parseFloat('0.' + match[4]) * 1000) : 0;
+      return (((h * 60) + m) * 60 + s) * 1000 + ms;
+    },
+    async probeLocalDurationMs(path) {
+      if (!path || !this.Shell) return 0;
+      try {
+        const escapedPath = this.escapeShellDoubleQuoted(path);
+        const raw = await this.execShellText(
+          'sh -c \'if [ ! -s "' + escapedPath + '" ]; then exit 0; fi; ' +
+          'if command -v ffprobe >/dev/null 2>&1; then ' +
+          'ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 "' + escapedPath + '" 2>/dev/null; ' +
+          'else ffmpeg -i "' + escapedPath + '" 2>&1 | sed -n "s/.*Duration: \\([0-9:.]*\\).*/\\1/p" | head -n 1; fi\''
+        );
+        return this.parseDurationOutput(raw);
+      } catch (e) {
+        return 0;
+      }
+    },
+    buildLocalSongRecord(entry) {
+      const durationMs = Math.max(Number(entry && entry.duration_ms || 0), 0);
+      return {
+        ...(entry || {}),
+        is_local: true,
+        duration_ms: durationMs,
+        duration: durationMs > 0 ? durationMs : 0
+      };
+    },
+    sanitizeFileName(name) {
+      return String(name || '未知歌曲')
+        .replace(/[<>:"/\\|?*\x00-\x1F]/g, '_')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 80);
+    },
+    setSongDownloading(songMid, loading) {
+      const next = { ...this.downloadingMap };
+      if (loading) next[songMid] = true;
+      else delete next[songMid];
+      this.downloadingMap = next;
+    },
+    isSongDownloading(song) {
+      return !!(song && song.song_mid && this.downloadingMap[song.song_mid]);
+    },
+    getCurrentDownloadSong() {
+      if (!this.nowPlaying || !this.nowPlaying.song_mid) return null;
+      let songMid = this.nowPlaying.song_mid;
+      let sources = []
+        .concat(Array.isArray(this.playQueue) ? this.playQueue : [])
+        .concat(Array.isArray(this.playlistSongs) ? this.playlistSongs : [])
+        .concat(Array.isArray(this.songs) ? this.songs : [])
+        .concat(Array.isArray(this.localSongs) ? this.localSongs : []);
+      let matched = sources.find(item => item && item.song_mid === songMid);
+      return Object.assign({}, matched || {}, this.nowPlaying);
+    },
+    async downloadCurrentSong() {
+      let song = this.getCurrentDownloadSong();
+      if (!song || !song.song_mid) {
+        this.showToast('当前没有可下载的歌曲');
+        return;
+      }
+      if (this.isSongDownloading(song)) {
+        this.showToast('当前歌曲正在下载');
+        return;
+      }
+      await this.downloadSong(song);
+    },
+    async repairLocalSongDurations(list) {
+      if (!this.Dbase || !Array.isArray(list) || !list.length || this.localDurationRepairing) return;
+      this.localDurationRepairing = true;
+      try {
+        const next = list.slice();
+        let changed = false;
+        for (let i = 0; i < next.length; i++) {
+          const entry = next[i];
+          if (!entry) continue;
+          const localPath = entry.local_path || entry.localPath || '';
+          if (!localPath) continue;
+          const durationMs = Math.max(Number(entry.duration_ms || 0), 0);
+          if (durationMs > 0) {
+            if (Number(entry.duration || 0) !== durationMs || !entry.is_local) {
+              next[i] = { ...entry, is_local: true, duration_ms: durationMs, duration: durationMs };
+              changed = true;
+            }
+            continue;
+          }
+          const probedDurationMs = await this.probeLocalDurationMs(localPath);
+          if (probedDurationMs > 0) {
+            next[i] = { ...entry, is_local: true, duration_ms: probedDurationMs, duration: probedDurationMs };
+            changed = true;
+          }
+        }
+        if (!changed) return;
+        this.Dbase.write(this.getLocalMusicKey(), next);
+        if (this.tab === 'local') {
+          this.localSongs = next.map(item => this.buildLocalSongRecord(item));
+          this.songs = this.localSongs.slice();
+          this.tipText = this.songs.length ? '' : '暂无本地音乐';
+        }
+      } catch (e) {
+      } finally {
+        this.localDurationRepairing = false;
+      }
+    },
+    loadLocalSongs() {
+      if (!this.Dbase) {
+        this.songs = [];
+        this.tipText = '本地数据库不可用';
+        return;
+      }
+      try {
+        let list = this.Dbase.read(this.getLocalMusicKey());
+        if (!Array.isArray(list)) list = [];
+        this.localSongs = list.map(item => this.buildLocalSongRecord(item));
+        this.songs = this.localSongs.slice();
+        this.tipText = this.songs.length ? '' : '暂无本地音乐';
+        this.repairLocalSongDurations(list);
+      } catch (e) {
+        this.localSongs = [];
+        this.songs = [];
+        this.tipText = '本地音乐读取失败';
+      }
+    },
+    async saveLocalSongMeta(song, savedPath, ext) {
+      if (!this.Dbase || !song || !savedPath) return;
+      let key = this.getLocalMusicKey();
+      let list = this.Dbase.read(key);
+      if (!Array.isArray(list)) list = [];
+      const durationMs = await this.probeLocalDurationMs(savedPath);
+      let item = {
+        song_mid: song.song_mid,
+        media_mid: song.media_mid || song.song_mid || '',
+        title: song.title || '未知歌曲',
+        singer_text: song.singer_text || '未知歌手',
+        cover: song.cover || '',
+        duration: durationMs > 0 ? durationMs : 0,
+        duration_ms: durationMs > 0 ? durationMs : 0,
+        local_path: savedPath,
+        file_ext: ext || 'mp3',
+        sourceType: 'qqmusic',
+        platform: 'qqmusic',
+        is_local: true,
+        downloaded_at: Date.now()
+      };
+      let idx = list.findIndex(entry => entry && (entry.local_path === savedPath || (entry.song_mid && entry.song_mid === item.song_mid)));
+      if (idx >= 0) list.splice(idx, 1);
+      list.unshift(item);
+      this.Dbase.write(key, list);
+      if (this.tab === 'local') this.loadLocalSongs();
+    },
+    waitForDownload(handle, song, savedPath, ext) {
+      return new Promise((resolve, reject) => {
+        let timer = setInterval(() => {
+          try {
+            let events = handle && typeof handle.poll === 'function' ? handle.poll() : [];
+            let done = false;
+            let errorMsg = '';
+            for (let i = 0; i < events.length; i++) {
+              let evt = events[i];
+              if (!evt) continue;
+              if (evt.type === 'done') done = true;
+              else if (evt.type === 'error') {
+                done = true;
+                errorMsg = String(evt.data || evt.message || 'download error');
+              }
+            }
+            if (!done && handle && typeof handle.isFinished === 'function' && handle.isFinished()) done = true;
+            if (!done) return;
+            clearInterval(timer);
+            if (handle && typeof handle.destroy === 'function') {
+              try { handle.destroy(); } catch (e) {}
+            }
+            if (errorMsg) {
+              reject(new Error(errorMsg));
+              return;
+            }
+            Promise.resolve(this.saveLocalSongMeta(song, savedPath, ext)).then(() => {
+              resolve();
+            }).catch(reject);
+          } catch (e) {
+            clearInterval(timer);
+            if (handle && typeof handle.destroy === 'function') {
+              try { handle.destroy(); } catch (e2) {}
+            }
+            reject(e);
+          }
+        }, 400);
+      });
+    },
+    async resolveDownloadUrl(song) {
+      if (!this.Fetch || !song || !song.song_mid) return null;
+      const creds = this.credentials || null;
+      const qualities = creds ? ['F000|flac', 'M800|mp3', 'M500|mp3', 'C400|m4a'] : ['M800|mp3', 'M500|mp3', 'C400|m4a'];
+      try {
+        const res = await this.Fetch.fetch(this.baseUrl + '/music/song/url/multi', {
+          method: 'POST',
+          timeout: 15,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(Object.assign({
+            song_mid: song.song_mid,
+            media_mid: song.media_mid || '',
+            qualities: qualities
+          }, creds || {}))
+        });
+        if (res && res.ok) {
+          const data = JSON.parse(this.resText(res));
+          const urls = data && data.data && Array.isArray(data.data.urls) ? data.data.urls : [];
+          const found = urls.find(item => item && item.has_url && item.play_url);
+          if (found) {
+            return {
+              url: found.play_url,
+              ext: found.quality === 'F000|flac' ? 'flac' : (found.quality === 'C400|m4a' ? 'm4a' : 'mp3')
+            };
+          }
+        }
+      } catch (e) {}
+
+      const fallbackQualities = creds ? ['flac', '320', '128', 'm4a'] : ['320', '128', 'm4a'];
+      for (let i = 0; i < fallbackQualities.length; i++) {
+        const quality = fallbackQualities[i];
+        try {
+          const res = await this.Fetch.fetch(this.baseUrl + '/music/song/url', {
+            method: 'POST',
+            timeout: 12,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(Object.assign({
+              song_mid: song.song_mid,
+              media_mid: song.media_mid || '',
+              quality: quality
+            }, creds || {}))
+          });
+          if (!res || !res.ok) continue;
+          const data = JSON.parse(this.resText(res));
+          if (data && data.code === 1 && data.data && data.data.has_url && data.data.play_url) {
+            return {
+              url: data.data.play_url,
+              ext: quality === 'flac' ? 'flac' : (quality === 'm4a' ? 'm4a' : 'mp3')
+            };
+          }
+        } catch (e) {}
+      }
+      return null;
+    },
+    async downloadSong(song) {
+      if (!song || !song.song_mid) return;
+      if (this.isSongDownloading(song)) {
+        this.showToast('当前歌曲正在下载');
+        return;
+      }
+      if (!this.Fetch && !this.Shell) {
+        this.showToast('下载环境不可用');
+        return;
+      }
+      this.setSongDownloading(song.song_mid, true);
+      try {
+        this.showToast('开始下载: ' + (song.title || '当前歌曲'));
+        const resolved = await this.resolveDownloadUrl(song);
+        if (!resolved || !resolved.url) {
+          this.showToast('无法获取下载地址');
+          return;
+        }
+        const dir = this.getLocalMusicDir();
+        const fileName = this.sanitizeFileName((song.title || '未知歌曲') + ' - ' + (song.singer_text || '未知歌手')) + '.' + (resolved.ext || 'mp3');
+        const savedPath = dir + '/' + fileName;
+        if (this.Fetch && typeof this.Fetch.downloadFile === 'function') {
+          let handle = this.Fetch.downloadFile(resolved.url, savedPath, { timeout: 1800 });
+          await this.waitForDownload(handle, song, savedPath, resolved.ext || 'mp3');
+        } else if (this.Shell && typeof this.Shell.execAsync === 'function') {
+          await this.Shell.execAsync('sh -c \'mkdir -p "' + this.escapeShellDoubleQuoted(dir) + '" && rm -f "' + this.escapeShellDoubleQuoted(savedPath) + '" && curl -k -L --connect-timeout 30 --max-time 1800 "' + this.escapeShellDoubleQuoted(resolved.url) + '" -o "' + this.escapeShellDoubleQuoted(savedPath) + '"\'');
+          await this.saveLocalSongMeta(song, savedPath, resolved.ext || 'mp3');
+        } else if (this.Shell && typeof this.Shell.exec === 'function') {
+          this.Shell.exec('sh -c \'mkdir -p "' + this.escapeShellDoubleQuoted(dir) + '" && rm -f "' + this.escapeShellDoubleQuoted(savedPath) + '" && curl -k -L --connect-timeout 30 --max-time 1800 "' + this.escapeShellDoubleQuoted(resolved.url) + '" -o "' + this.escapeShellDoubleQuoted(savedPath) + '"\'');
+          await this.saveLocalSongMeta(song, savedPath, resolved.ext || 'mp3');
+        } else {
+          throw new Error('download unavailable');
+        }
+        this.showToast('下载完成');
+      } catch (e) {
+        this.showToast('下载失败');
+      } finally {
+        this.setSongDownloading(song.song_mid, false);
+      }
+    },
+    loadCredentials() {
+      if (!this.Dbase) return;
+      try {
+        let c = this.Dbase.read('qqmusic_credentials');
+        if (c && c.music_key) { 
+          this.credentials = c; 
+          this.isLoggedIn = true; 
+          this.userInfo = { nick: c.nickname || c.qq_number || '' }; 
+          this.refreshCookie();
+        }
+      } catch (e) {}
+    },
+    manualRefreshCookie() {
+      this.showToast('正在刷新 Cookie...');
+      this.refreshCookie(true);
+    },
+    refreshCookie(manual = false) {
+      if (!this.Fetch || !this.credentials) return;
+      if (!manual) {
+        try {
+          let lastRefresh = this.Dbase ? (this.Dbase.read('qqmusic_last_refresh') || 0) : 0;
+          if (Date.now() - lastRefresh < 12 * 3600 * 1000) return; // 12小时内不重复刷新
+        } catch (e) {}
+      }
+
+      let payload = {
+        uin: String(this.credentials.qq_number || this.credentials.uin || ''),
+        musickey: String(this.credentials.music_key || this.credentials.musickey || '')
+      };
+      // 过期 cookie 刷新时需要携带 refresh_key / refresh_token
+      if (this.credentials.refresh_key) payload.refresh_key = this.credentials.refresh_key;
+      if (this.credentials.refresh_token) payload.refresh_token = this.credentials.refresh_token;
+
+      this.Fetch.fetch((typeof API_BASE_URL !== 'undefined' ? API_BASE_URL : 'https://api.loliyc.com') + '/music/cookie/refresh', {
+        method: 'POST',
+        timeout: 15,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      }).then(res => {
+        if (res.ok) {
+          let data = JSON.parse(this.resText(res));
+          if (data.code === 1 && data.data) {
+            // 兼容 data.data.credentials 和 data.data 直接是凭证两种格式
+            let creds = (data.data.credentials && data.data.credentials.music_key)
+              ? data.data.credentials
+              : (data.data.music_key ? data.data : null);
+            if (creds && creds.music_key) {
+              // 合并而非覆盖，保留 nickname / qq_number 等本地字段
+              this.credentials = Object.assign({}, this.credentials, creds);
+              if (this.Dbase) {
+                this.Dbase.write('qqmusic_credentials', this.credentials);
+                this.Dbase.write('qqmusic_last_refresh', Date.now());
+              }
+              if (manual) this.showToast('Cookie 刷新成功');
+            } else {
+              if (manual) this.showToast('刷新失败: 无效的凭证');
+            }
+          } else {
+            if (manual) this.showToast('刷新失败: ' + (data.error || '未知错误'));
+          }
+        } else {
+          let text = this.resText(res);
+          if (manual) this.showToast('请求异常: ' + res.status + ' ' + (text ? text.slice(0, 15) : ''));
+        }
+      }).catch((e) => {
+        if (manual) this.showToast('请求异常: ' + String(e.message || e).slice(0, 20));
+      });
+    },
+
+    // 核心：读取桌面引擎的实时状态，刷新UI
+    startSyncDesktopState() {
+      if (!this.Dbase) return;
+      this.syncTimer = setInterval(() => {
+        try {
+          let state = this.Dbase.read('desktop_player_state');
+          if (state) {
+            // 修复 1：绝对服从桌面的 nowPlaying 状态，解决闪烁问题
+            if (state.nowPlaying && state.nowPlaying.song_mid) {
+              this.nowPlaying = state.nowPlaying;
+            }
+            
+            this.audioPlaying = state.playing;
+            this.audioPaused = state.paused;
+            this.audioPosition = state.position;
+            this.audioDuration = this.normalizeDurationToMs(state.duration);
+            this.playMode = state.mode;
+            this.audioVolume = state.volume !== undefined ? state.volume : 1.0;
+          }
+
+          let queue = this.Dbase.read('desktop_play_queue');
+          if (Array.isArray(queue)) {
+            this.playQueue = queue;
+            this.playQueueIdx = this.nowPlaying.song_mid ? this.playQueue.findIndex(q => q.song_mid === this.nowPlaying.song_mid) : -1;
+          } else {
+            this.playQueue = [];
+            this.playQueueIdx = -1;
+          }
+        } catch(e) {}
+      }, 500); 
+    },
+
+    // ================= 登录及注销 =================
+    onLoginBtnClick() { if (this.isLoggedIn) { this.showLogoutModal = true; } else { this.showLoginModal = true; this.initLogin(); } },
+    logout() { this.isLoggedIn = false; this.credentials = null; this.userInfo = {}; this.showLogoutModal = false; if (this.Dbase) { this.Dbase.delete('qqmusic_credentials'); } this.showToast('已安全退出登录'); this.goHot(); },
+    initLogin() {
+      if (!this.Fetch) return; this.qrcodeBase64 = ''; this.loginStatusText = '正在获取二维码...';
+      this.Fetch.fetch(this.baseUrl + '/music/login/qrcode/generate', { method: 'GET', timeout: 15 }).then(res => {
+        if (res.ok) {
+          let data = JSON.parse(this.resText(res));
+          if (data.code === 1 && data.data) { this.qrcodeBase64 = data.data.qrcode_base64; this.qrsig = data.data.qrsig; this.ptqrtoken = data.data.ptqrtoken; this.loginStatusText = '请使用手机 QQ 扫码'; this.pollLoginStatus(); } else { this.loginStatusText = '获取二维码失败'; }
+        }
+      }).catch(() => { this.loginStatusText = '网络请求失败'; });
+    },
+    pollLoginStatus() {
+      this.stopPolling();
+      this.pollTimer = setInterval(() => {
+        if (!this.showLoginModal) { this.stopPolling(); return; }
+        this.Fetch.fetch(this.baseUrl + '/music/login/qrcode/poll?qrsig=' + this.qrsig + '&ptqrtoken=' + this.ptqrtoken, { method: 'GET', timeout: 10 }).then(res => {
+          if (res.ok) {
+            let data = JSON.parse(this.resText(res));
+            if (data.code === 1 && data.data) {
+              let status = data.data.status;
+              if (status === 'scanned') { this.loginStatusText = '已扫码，请在手机上确认'; }
+              else if (status === 'expired') { this.loginStatusText = '二维码已失效，请重新打开'; this.stopPolling(); }
+              else if (status === 'success') {
+                this.loginStatusText = '登录成功！正在加载...';
+                this.stopPolling();
+                let creds = data.data.credentials;
+                if (creds && creds.music_key) {
+                  this.credentials = creds;
+                  this.isLoggedIn = true;
+                  this.userInfo = { nick: creds.nickname || creds.qq_number };
+                  if (this.Dbase) this.Dbase.write('qqmusic_credentials', creds);
+                  // ⚠️ 修复重点：强制关闭登录弹窗
+                  this.showLoginModal = false;
+                  this.showToast('登录成功');
+                  this.goHot();
+                } else {
+                  this.loginStatusText = '授权失败，请重试';
+                }
+              }
+            }
+          }
+        });
+      }, 3000);
+    },
+    closeLoginModal() { this.showLoginModal = false; this.stopPolling(); },
+    stopPolling() { if (this.pollTimer) { clearInterval(this.pollTimer); this.pollTimer = null; } },
+
+    // ================= 数据请求 =================
+    getHot() {
+      if (!this.Fetch) return; this.isLoading = true; this.songs = []; this.tipText = '加载中...';
+      this.Fetch.fetch(this.baseUrl + '/music/hot?limit=30', { method: 'GET', timeout: 15 }).then(res => {
+        if (res.ok) { let data = JSON.parse(this.resText(res)); if (data.code === 1 && data.data) { this.songs = data.data.songs || []; } }
+        this.isLoading = false;
+      }).catch(() => { this.isLoading = false; });
+    },
+    doSearch() {
+      if (!this.Fetch || !this.keyword) return; this.isLoading = true; this.songs = []; this.playlists = []; this.tipText = '搜索中...';
+      let body = { keyword: this.keyword, page: 1, page_size: 30 }; if (this.credentials) Object.assign(body, this.credentials);
+      this.Fetch.fetch(this.baseUrl + '/music/search', { method: 'POST', timeout: 15, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(res => {
+        if (res.ok) { let data = JSON.parse(this.resText(res)); if (data.code === 1 && data.data) { this.songs = data.data.songs || []; if (this.songs.length === 0) this.tipText = '未搜索到相关歌曲'; } else { this.songs = []; this.tipText = data.error || '未搜索到结果'; } } else { this.tipText = '搜索请求失败'; }
+        this.isLoading = false;
+      }).catch(() => { this.isLoading = false; this.tipText = '网络请求异常，请重试'; });
+    },
+    loadRank(topId, name) {
+      if (!this.Fetch) return; this.selectedRank = topId; this.showRankModal = false; this.tab = 'rank'; this.prevTab = 'rank'; this.viewTitle = '榜单: ' + name; this.isLoading = true; this.songs = []; this.playlists = [];
+      this.Fetch.fetch(this.baseUrl + '/music/toplist?top_id=' + topId + '&num=50', { method: 'GET', timeout: 15 }).then(res => {
+        if (res.ok) { let data = JSON.parse(this.resText(res)); this.songs = data.data ? data.data.songs : []; } this.isLoading = false;
+      }).catch(() => { this.isLoading = false; });
+    },
+    getUserPlaylists() {
+      if (!this.Fetch || !this.isLoggedIn) return; this.isLoading = true; this.playlists = []; this.songs = [];
+      this.Fetch.fetch(this.baseUrl + '/music/user/playlists', { method: 'POST', timeout: 15, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(this.credentials) }).then(res => {
+        if (res.ok) { let data = JSON.parse(this.resText(res)); if (data.code === 1 && data.data) { this.playlists = (data.data.playlists || []).map(item => ({ playlist_id: item.tid, dir_id: item.dir_id, title: item.diss_name, cover: item.diss_cover || '', song_cnt: item.song_cnt })); } }
+        this.isLoading = false;
+      }).catch(() => { this.isLoading = false; });
+    },
+    onPlaylistClick(pl) {
+      if (!this.Fetch) return; this.prevTab = this.tab; this.tab = 'playlist_detail'; this.viewTitle = pl.title; this.isLoading = true; this.playlistDetail = pl; this.playlistSongs = [];
+      let isFav = (pl.dir_id === 201 && this.credentials); let url = isFav ? (this.baseUrl + '/music/user/favorites') : (this.baseUrl + '/music/playlist/' + (pl.playlist_id || pl.tid) + '?num=1000');
+      let opts = isFav ? { method: 'POST', timeout: 20, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({}, this.credentials, { page: 1, num: 1000 })) } : { method: 'GET', timeout: 15 };
+      this.Fetch.fetch(url, opts).then(res => { this.isLoading = false; if (res.ok) { let data = JSON.parse(this.resText(res)); if (data.code === 1 && data.data) this.playlistSongs = data.data.songs || []; } }).catch(() => { this.isLoading = false; });
+    },
+    closePlaylistDetail() { this.tab = this.prevTab; this.playlistSongs = []; let m = { hot: '热门推荐', fav: '我的收藏歌单', rank: '排行榜单', history: '播放历史' }; this.viewTitle = m[this.tab] || ''; },
+
+    // ================= 播放指令发送 (遥控器) =================
+    playAllCurrentView() {
+      let list = this.tab === 'playlist_detail' ? this.playlistSongs : this.songs;
+      if (!list || !list.length) return;
+      this.showToast('已发送完整列表至桌面播控');
+      this.sendMusicCommand({ action: 'play_list', list: list });
+    },
+    onSongClick(s) {
+      this.showToast('已发送至桌面播控: ' + s.title);
+      this.nowPlaying = { ...s, quality: 'loading' }; // 乐观UI：先变黄字转菊花
+      this.sendMusicCommand({ action: 'play_song', song: s });
+      this.saveListenHistory(s);
+    },
+    jumpToQueue(idx) {
+      if (idx < 0 || idx >= this.playQueue.length) return;
+      let s = this.playQueue[idx];
+      this.nowPlaying = { ...s, quality: 'loading' };
+      this.sendMusicCommand({ action: 'play_song', song: s });
+      this.showQueueModal = false;
+    },
+    sendMusicCommand(payload) {
+      if (typeof $falcon !== 'undefined') $falcon.trigger('music_command', payload);
+    },
+    queueItemRef(idx) {
+      return 'queueItem' + idx;
+    },
+    openQueueDrawer() {
+      this.showQueueModal = true;
+      this.displayQueueLimit = 20;
+      let self = this;
+      setTimeout(() => {
+        self.drawerVisible = true;
+        setTimeout(() => {
+          self.displayQueueLimit = 9999;
+          self.scrollQueueToCurrent();
+        }, 350);
+      }, 30);
+    },
+    closeQueueDrawer() {
+      this.drawerVisible = false;
+      let self = this;
+      setTimeout(() => {
+        self.showQueueModal = false;
+      }, 300);
+    },
+    scrollQueueToCurrent() {
+      if (this.playQueueIdx < 0) return;
+      let self = this;
+      let run = function() {
+        try {
+          let scroller = self.$refs.queueScroller;
+          let refs = self.$refs[self.queueItemRef(self.playQueueIdx)];
+          let el = Array.isArray(refs) ? refs[0] : refs;
+          if (scroller && el && scroller.scrollToElement) {
+            scroller.scrollToElement(el, { animated: true });
+          } else if (self.$page && self.$page.$dom && self.$page.$dom.scrollToElement && el) {
+            self.$page.$dom.scrollToElement(el, { offset: -60 });
+          }
+        } catch (e) {}
+      };
+      this.$nextTick(() => {
+        setTimeout(run, 30);
+        setTimeout(run, 90);
+      });
+    },
+    clearQueue() {
+      this.sendMusicCommand({ action: 'clear_queue' });
+      this.closeQueueDrawer();
+      this.showToast('播放队列已清空');
+    },
+    removeQueueSong(idx) {
+      if (idx < 0 || idx >= this.playQueue.length) return;
+      let song = this.playQueue[idx];
+      this.sendMusicCommand({ action: 'remove_queue_item', index: idx });
+      this.showToast('已移除: ' + (song.title || '歌曲'));
+    },
+
+    // 发送控制指令
+    togglePlayPause() { this.sendMusicCommand({ action: 'toggle' }); },
+    playPrev() { this.sendMusicCommand({ action: 'prev' }); },
+    playNext() { this.sendMusicCommand({ action: 'next' }); },
+    togglePlayMode() { this.sendMusicCommand({ action: 'toggle_mode' }); },
+    volUp() { this.sendMusicCommand({ action: 'vol_up' }); },
+    volDown() { this.sendMusicCommand({ action: 'vol_down' }); },
+
+    saveListenHistory(s) {
+      if (!this.Dbase || !s) return;
+      try {
+        let key = 'qqmusic_listen_history'; let list = this.Dbase.read(key) || []; let mid = s.song_mid;
+        if (mid) { let idx = list.findIndex(item => item.song_mid === mid); if (idx > -1) list.splice(idx, 1); }
+        list.unshift({ song_mid: mid, media_mid: s.media_mid || mid, title: s.title, singer_text: s.singer_text, cover: s.cover, duration: s.duration, time: Date.now() });
+        if (list.length > 200) list = list.slice(0, 200); this.Dbase.write(key, list);
+      } catch (e) {}
+    },
+    loadHistory() {
+      if (!this.Dbase) { this.tipText = '无记录'; return; }
+      try {
+        let list = this.Dbase.read('qqmusic_listen_history');
+        if (!list || !list.length) { this.tipText = '无记录'; this.songs = []; return; }
+        this.songs = list; this.tipText = '';
+      } catch (e) { this.tipText = '读取失败'; this.songs = []; }
+    }
+  },
+
+  beforeDestroy() {
+    clearDesktopActivity(this, 'apps_music');
+    this.stopPolling();
+    if (this.syncTimer) clearInterval(this.syncTimer);
+    if (this.toastTimer) clearTimeout(this.toastTimer);
+  }
+};
+</script>
+
+<style scoped lang="less">
+/* ================= 全局 & 布局 ================= */
+.app {
+  width: 100vw;
+  height: 100vh;
+  box-sizing: border-box;
+  background-color: #06080d;
+  background-image: linear-gradient(to bottom right, #0c1220, #000000);
+  flex-direction: row;
+  overflow: hidden;
+}
+
+.side-rail {
+  width: 46px;
+  justify-content: space-between;
+  align-items: center;
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+
+.rail-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  justify-content: center;
+  align-items: center;
+  background-color: #151b25;
+}
+
+.rail-btn:active {
+  background-color: #202938;
+}
+
+.rail-btn-queue {
+  width: 38px;
+  height: 44px;
+  border-radius: 12px;
+}
+
+.rail-btn-mid {
+  flex: 1;
+  margin-top: 6px;
+  margin-bottom: 6px;
+  justify-content: center;
+}
+
+.rail-btn-txt {
+  color: #d8e0f2;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.main-shell {
+  flex: 1;
+  background-color: rgba(8, 11, 17, 0.92);
+  margin-right: 8px;
+  padding-left: 10px;
+  padding-right: 10px;
+  padding-top: 8px;
+  padding-bottom: 0px;
+  overflow: hidden;
+  flex-direction: column;
+}
+
+.top-bar {
+  height: 34px;
+  flex-direction: row;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.top-tabs {
+  flex-direction: row;
+  align-items: center;
+  margin-right: 8px;
+}
+
+.top-tab {
+  height: 28px;
+  padding-left: 10px;
+  padding-right: 10px;
+  justify-content: center;
+  align-items: center;
+  border-radius: 14px;
+  margin-right: 4px;
+  background-color: transparent;
+}
+
+.top-tab-active {
+  background-color: #ffffff;
+}
+
+.top-tab-txt {
+  color: #70788b;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.top-tab-txt-active {
+  color: #000000;
+  font-weight: 700;
+}
+
+.top-right {
+  flex: 1;
+  height: 34px;
+  overflow: hidden;
+}
+
+.rank-top {
+  flex: 1;
+  height: 34px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.rank-strip {
+  flex: 1;
+  height: 34px;
+}
+
+.rank-strip-inner {
+  flex-direction: row;
+  align-items: center;
+}
+
+.rank-chip {
+  height: 24px;
+  padding-left: 10px;
+  padding-right: 10px;
+  border-radius: 12px;
+  background-color: #151b25;
+  justify-content: center;
+  align-items: center;
+  margin-right: 6px;
+}
+
+.rank-chip-active {
+  background-color: #203759;
+}
+
+.rank-chip-txt {
+  color: #7c8598;
+  font-size: 10px;
+}
+
+.rank-chip-txt-active {
+  color: #dce8ff;
+  font-weight: 600;
+}
+
+.top-title-area {
+  flex: 1;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.content-title {
+  color: #eef2fb;
+  font-size: 14px;
+  font-weight: 700;
+  lines: 1;
+  text-overflow: ellipsis;
+  flex: 1;
+}
+
+.head-actions {
+  flex-direction: row;
+  align-items: center;
+  margin-left: 8px;
+}
+
+.head-action {
+  height: 24px;
+  padding-left: 10px;
+  padding-right: 10px;
+  border-radius: 12px;
+  background-color: #1d7df2;
+  justify-content: center;
+  align-items: center;
+  margin-left: 8px;
+}
+
+.head-action-muted {
+  background-color: #1b2431;
+}
+
+.head-action-txt {
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.rank-playall {
+  margin-left: 8px;
+  background-color: #1d7df2;
+}
+
+.content-scroll {
+  flex: 1;
+}
+
+.mine-hero {
+  margin-bottom: 12px;
+}
+
+.mine-hero-main {
+  flex-direction: row;
+  align-items: center;
+  background-color: #11161f;
+  border-width: 1px;
+  border-color: #1f2734;
+  border-radius: 14px;
+  padding: 12px;
+  margin-bottom: 10px;
+}
+
+.mine-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background-color: #1d7df2;
+  justify-content: center;
+  align-items: center;
+  margin-right: 10px;
+}
+
+.mine-avatar-txt {
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.mine-meta {
+  flex: 1;
+  min-width: 0px;
+}
+
+.mine-name {
+  color: #eef2fb;
+  font-size: 13px;
+  font-weight: 700;
+  lines: 1;
+  text-overflow: ellipsis;
+  margin-bottom: 3px;
+}
+
+.mine-sub {
+  color: #7b8599;
+  font-size: 10px;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.mine-login-btn {
+  height: 28px;
+  min-width: 52px;
+  padding-left: 10px;
+  padding-right: 10px;
+  border-radius: 14px;
+  background-color: #1b2431;
+  justify-content: center;
+  align-items: center;
+  margin-left: 8px;
+}
+
+.mine-login-btn-txt {
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.mine-shortcuts {
+  flex-direction: row;
+}
+
+.mine-shortcut {
+  flex: 1;
+  background-color: #11161f;
+  border-width: 1px;
+  border-color: #1f2734;
+  border-radius: 14px;
+  padding: 12px;
+  margin-right: 10px;
+}
+
+.mine-shortcut:last-child {
+  margin-right: 0;
+}
+
+.mine-shortcut-active {
+  border-color: #2d8cff;
+  background-color: #131c2b;
+}
+
+.mine-shortcut-title {
+  color: #eef2fb;
+  font-size: 12px;
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+
+.mine-shortcut-sub {
+  color: #738096;
+  font-size: 10px;
+}
+
+.content-row {
+  flex-direction: row;
+  margin-bottom: 10px;
+}
+
+.content-cell {
+  flex: 1;
+  margin-right: 10px;
+}
+
+.content-cell:last-child {
+  margin-right: 0;
+}
+
+.content-cell-empty {
+  background-color: transparent;
+}
+
+.pagination-wrap {
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.pagination-wrap-bottom {
+  margin-top: 2px;
+}
+
+.page-btn,
+.page-chip {
+  height: 26px;
+  min-width: 26px;
+  padding-left: 8px;
+  padding-right: 8px;
+  border-radius: 13px;
+  justify-content: center;
+  align-items: center;
+  margin-left: 3px;
+  margin-right: 3px;
+  margin-bottom: 4px;
+  background-color: #151b25;
+}
+
+.page-btn-disabled {
+  opacity: 0.35;
+}
+
+.page-chip-active {
+  background-color: #1d7df2;
+}
+
+.page-chip-ellipsis {
+  background-color: transparent;
+}
+
+.page-btn-txt,
+.page-chip-txt {
+  color: #cfd8ea;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.page-chip-txt-active {
+  color: #ffffff;
+}
+
+.playlist-card,
+.song-card {
+  background-color: #11161f;
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+.playlist-card {
+  height: 82px;
+  flex-direction: row;
+  align-items: center;
+}
+
+.playlist-card:active,
+.song-card:active {
+  background-color: #182130;
+}
+
+.playlist-cover {
+  width: 82px;
+  height: 82px;
+  background-color: #262d3a;
+  flex-shrink: 0;
+}
+
+.playlist-meta {
+  flex: 1;
+  padding: 0 10px;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.playlist-title {
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  lines: 1;
+  text-overflow: ellipsis;
+  margin-bottom: 4px;
+}
+
+.playlist-sub {
+  color: #70798b;
+  font-size: 11px;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.song-card {
+  height: 82px;
+  flex-direction: row;
+  align-items: center;
+}
+
+.song-card-active {
+  border-color: #30d158;
+}
+
+.song-cover {
+  width: 82px;
+  height: 82px;
+  background-color: #262d3a;
+  flex-shrink: 0;
+}
+
+.song-meta {
+  flex: 1;
+  padding: 0 10px;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.song-bottom-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 4px;
+}
+
+.song-name {
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  lines: 1;
+  text-overflow: ellipsis;
+  margin-bottom: 4px;
+}
+
+.song-sub {
+  color: #758095;
+  font-size: 11px;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.song-album {
+  color: #4e5a6e;
+}
+
+.song-download-btn {
+  height: 22px;
+  min-width: 40px;
+  padding-left: 8px;
+  padding-right: 8px;
+  border-radius: 11px;
+  background-color: rgba(255,255,255,0.07);
+  justify-content: center;
+  align-items: center;
+  margin-left: 8px;
+}
+
+.song-download-txt {
+  color: #d8e0f2;
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.empty {
+  justify-content: center;
+  align-items: center;
+  height: 180px;
+}
+
+.empty-txt {
+  color: #8790a6;
+  font-size: 14px;
+  text-align: center;
+}
+
+.empty-sub {
+  color: #5b6375;
+  font-size: 10px;
+  margin-top: 6px;
+  text-align: center;
+}
+
+.player-panel {
+  width: 240px;
+  background-color: #121216;
+  border-left-width: 1px;
+  border-left-color: rgba(255,255,255,0.03);
+  padding: 12px;
+  justify-content: space-between;
+}
+
+.now-playing-info {
+  flex-direction: row;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.cover-art {
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  background-color: #2c2c2e;
+  margin-right: 10px;
+}
+
+.track-details {
+  flex: 1;
+  justify-content: center;
+}
+
+.track-title {
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: bold;
+  lines: 1;
+  text-overflow: ellipsis;
+  margin-bottom: 4px;
+}
+
+.track-artist {
+  color: #8e8e93;
+  font-size: 10px;
+  lines: 1;
+  text-overflow: ellipsis;
+  margin-bottom: 4px;
+}
+
+.tags {
+  flex-direction: row;
+}
+
+.tag-txt {
+  color: #1ece9b;
+  border-width: 1px;
+  border-color: rgba(30,206,155,0.3);
+  background-color: rgba(30,206,155,0.1);
+  font-size: 8px;
+  padding: 1px 4px;
+  border-radius: 3px;
+}
+
+.progress-row {
+  flex-direction: row;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.time-txt {
+  color: #8e8e93;
+  font-size: 9px;
+  width: 32px;
+  text-align: center;
+  font-family: monospace;
+}
+
+.progress-bar {
+  flex: 1;
+  height: 2px;
+  background-color: #2c2c30;
+  border-radius: 1px;
+  margin: 0 6px;
+  overflow: hidden;
+}
+
+.progress-current {
+  height: 2px;
+  background-color: #1ece9b;
+  border-radius: 1px;
+}
+
+.controls-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 10px;
+  opacity: 0.8;
+}
+
+.ctrl-btn {
+  width: 28px;
+  height: 28px;
+  justify-content: center;
+  align-items: center;
+}
+
+.ctrl-icon-img {
+  width: 25px;
+  height: 25px;
+}
+
+.ctrl-icon-img-next {
+  transform: rotate(180deg);
+}
+
+.play-pause-btn {
+  width: 40px;
+  height: 40px;
+  justify-content: center;
+  align-items: center;
+  margin: 0 20px;
+}
+
+.play-pause-icon {
+  width: 40px;
+  height: 40px;
+}
+
+.bottom-actions {
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0 2px;
+}
+
+.action-item {
+  width: 32px;
+  height: 24px;
+  justify-content: center;
+  align-items: center;
+  background-color: #1c1c22;
+  border-radius: 4px;
+}
+
+.action-icon {
+  color: #8e8e93;
+  font-size: 9px;
+  font-weight: bold;
+}
+
+.volume-ctrl {
+  flex-direction: row;
+  align-items: center;
+  background-color: #1c1c22;
+  border-radius: 4px;
+  padding: 2px;
+}
+
+.vol-btn {
+  width: 20px;
+  height: 20px;
+  justify-content: center;
+  align-items: center;
+}
+
+.vol-txt {
+  color: #8e8e93;
+  font-size: 12px;
+  font-weight: bold;
+}
+
+.vol-val {
+  color: #ebebf5;
+  font-size: 9px;
+  width: 26px;
+  text-align: center;
+  font-family: monospace;
+}
+
+.status-dot-wrap {
+  position: absolute;
+  right: 6px;
+  bottom: 4px;
+}
+
+.bottom-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 4px;
+}
+
+/* ================= 浮层组件 ================= */
+.modal-overlay { 
+  position: absolute; top: 0; left: 0; right: 0; bottom: 0; 
+  background-color: rgba(0,0,0,0.85); 
+  justify-content: center; 
+  align-items: center; 
+}
+.modal-content { 
+  width: 280px; 
+  background-color: #15151A; 
+  border-radius: 12px; 
+  padding: 16px; 
+  align-items: center; 
+  border-width: 1px;
+  border-color: rgba(255,255,255,0.05);
+}
+.modal-title { color: #FFFFFF; font-size: 13px; font-weight: bold; margin-bottom: 12px; }
+.modal-scroll { max-height: 130px; width: 100%; }
+.modal-list-item { padding: 10px; border-bottom-width: 1px; border-bottom-color: rgba(255,255,255,0.03); align-items: center; }
+.modal-list-txt { color: #EBEBF5; font-size: 11px; }
+.modal-close-btn { margin-top: 12px; padding: 6px 20px; background-color: #2C2C30; border-radius: 12px; }
+
+/* 登录弹窗 */
+.qrcode-wrap { width: 120px; height: 120px; background-color: #ffffff; border-radius: 6px; margin-bottom: 10px; overflow: hidden; }
+.qrcode-img { width: 120px; height: 120px; }
+.login-tip { color: #8E8E93; font-size: 11px; margin-bottom: 6px; text-align: center; }
+
+/* 播放队列 */
+.queue-modal-overlay { 
+  position: absolute; top: 0; left: 0; right: 0; bottom: 0; 
+  background-color: rgba(0,0,0,0); 
+  justify-content: center;
+  align-items: center;
+  transition-property: background-color;
+  transition-duration: 0.3s;
+}
+.queue-modal-overlay-show {
+  background-color: rgba(0,0,0,0.85);
+}
+.queue-drawer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 320px;
+  height: 100%;
+  background-color: #12161f;
+  padding: 16px 14px 12px;
+  border-left-width: 1px;
+  border-left-color: rgba(255,255,255,0.06);
+  transform: translateX(320px);
+  transition-property: transform;
+  transition-duration: 0.3s;
+  transition-timing-function: ease-out;
+}
+.queue-drawer-show {
+  transform: translateX(0);
+}
+.queue-header { flex-direction: row; justify-content: space-between; align-items: flex-start; margin-bottom: 10px; border-bottom-width: 1px; border-bottom-color: rgba(255,255,255,0.05); padding-bottom: 10px; }
+.queue-title { color: #FFFFFF; font-size: 13px; font-weight: bold; margin-top: 4px; }
+.queue-header-actions { flex-direction: row; align-items: center; }
+.queue-clear { color: #8E8E93; font-size: 11px; padding: 4px 8px; }
+.queue-clear:active { opacity: 0.6; }
+.queue-scroll { flex: 1; }
+.queue-item { flex-direction: row; align-items: center; padding: 10px 10px 10px 12px; border-radius: 12px; margin-bottom: 8px; background-color: rgba(255,255,255,0.03); border-width: 1px; border-color: transparent; }
+.queue-item-active { background-color: rgba(30,206,155,0.12); border-color: rgba(30,206,155,0.24); }
+.queue-item:active { background-color: #1C1C22; }
+.queue-item-main { flex: 1; min-width: 0px; }
+.queue-item-txt { color: #d8e0f2; font-size: 12px; font-weight: 600; lines: 1; text-overflow: ellipsis; }
+.queue-item-sub { color: #77839b; font-size: 10px; margin-top: 4px; lines: 1; text-overflow: ellipsis; }
+.queue-remove-btn { height: 28px; min-width: 44px; padding-left: 10px; padding-right: 10px; border-radius: 14px; justify-content: center; align-items: center; background-color: rgba(255,255,255,0.06); margin-left: 10px; }
+.queue-remove-txt { color: #f2f5fb; font-size: 10px; }
+
+/* Toast 提示 */
+.toast-wrap { 
+  position: absolute; 
+  bottom: 20px; 
+  left: 360px; 
+  background-color: #1ECE9B; 
+  border-radius: 12px; 
+  padding: 6px 16px;
+}
+.toast-txt { color: #000000; font-size: 11px; font-weight: bold; }
+</style>

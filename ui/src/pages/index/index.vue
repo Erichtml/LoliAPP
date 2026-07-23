@@ -1,301 +1,231 @@
 <template>
   <div class="wrapper">
-    <div class="calculator-container">
-      
-      <!-- 显示区域 -->
-      <div class="display-section">
-        <text class="formula-text">{{ formula }}</text>
-        <text class="result-text" :class="[isResultFinal ? 'final-color' : 'preview-color']">{{ result }}</text>
+    <div v-if="loading" class="loading-container">
+      <text class="loading">正在准备运算模块...</text>
+    </div>
+    <div v-else class="calculator-container">
+      <div class="display">
+        <div style="flex: 1;" />
+        <text :style="{ color: textColor }" class="display-text">{{ display }}</text>
       </div>
-
-      <!-- 键盘区域 -->
-      <div class="keypad-section">
-        <div class="row">
-          <!-- 注意：点击事件绑定在外层 btn 上 -->
-          <div class="btn" @click="clear"><div class="btn-inner btn-func"><text class="txt-func">AC</text></div></div>
-          <div class="btn" @click="deleteChar"><div class="btn-inner btn-func"><text class="txt-func">DEL</text></div></div>
-          <div class="btn" @click="appendSymbol('%')"><div class="btn-inner btn-func"><text class="txt-func">%</text></div></div>
-          <div class="btn" @click="appendSymbol('÷')"><div class="btn-inner btn-op"><text class="txt-op">÷</text></div></div>
+      <div class="keyboard">
+        <div class="line">
+          <Button v-for="(key, idx) in keyMap.line1" :key="key.text + '-' + idx" :text="key.text" :expr="key.expr"
+            :style="{ opacity: 0.8 }" :color="key.color" @click="click" />
         </div>
-        
-        <div class="row">
-          <div class="btn" @click="appendNumber('7')"><div class="btn-inner btn-num"><text class="txt-num">7</text></div></div>
-          <div class="btn" @click="appendNumber('8')"><div class="btn-inner btn-num"><text class="txt-num">8</text></div></div>
-          <div class="btn" @click="appendNumber('9')"><div class="btn-inner btn-num"><text class="txt-num">9</text></div></div>
-          <div class="btn" @click="appendSymbol('×')"><div class="btn-inner btn-op"><text class="txt-op">×</text></div></div>
+        <div class="line">
+          <Button v-for="(key, idx) in keyMap.line2" :key="key.text + '-' + idx" :text="key.text" :expr="key.expr"
+            :style="{ opacity: 0.8 }" :color="key.color" @click="click" />
         </div>
-        
-        <div class="row">
-          <div class="btn" @click="appendNumber('4')"><div class="btn-inner btn-num"><text class="txt-num">4</text></div></div>
-          <div class="btn" @click="appendNumber('5')"><div class="btn-inner btn-num"><text class="txt-num">5</text></div></div>
-          <div class="btn" @click="appendNumber('6')"><div class="btn-inner btn-num"><text class="txt-num">6</text></div></div>
-          <div class="btn" @click="appendSymbol('-')"><div class="btn-inner btn-op"><text class="txt-op">-</text></div></div>
-        </div>
-        
-        <div class="row">
-          <div class="btn" @click="appendNumber('1')"><div class="btn-inner btn-num"><text class="txt-num">1</text></div></div>
-          <div class="btn" @click="appendNumber('2')"><div class="btn-inner btn-num"><text class="txt-num">2</text></div></div>
-          <div class="btn" @click="appendNumber('3')"><div class="btn-inner btn-num"><text class="txt-num">3</text></div></div>
-          <div class="btn" @click="appendSymbol('+')"><div class="btn-inner btn-op"><text class="txt-op">+</text></div></div>
-        </div>
-        
-        <div class="row">
-          <div class="btn" @click="appendNumber('00')"><div class="btn-inner btn-num"><text class="txt-num">00</text></div></div>
-          <div class="btn" @click="appendNumber('0')"><div class="btn-inner btn-num"><text class="txt-num">0</text></div></div>
-          <div class="btn" @click="appendNumber('.')"><div class="btn-inner btn-num"><text class="txt-num">.</text></div></div>
-          <div class="btn" @click="finalize"><div class="btn-inner btn-equal"><text class="txt-equal">=</text></div></div>
+        <div class="line">
+          <Button v-for="(key, idx) in keyMap.line3" :key="key.text + '-' + idx" :text="key.text" :expr="key.expr"
+            :style="{ opacity: 0.8 }" :color="key.color" @click="click" />
+          <Button :style="{ flex: 2, opacity: 0.8 }" text="=" :expr="emptyObject" :color="c.lg" @click="evaluate" />
         </div>
       </div>
-    
     </div>
   </div>
 </template>
 
 <script>
+import Button from './calculator/button.vue';
+import CalculatorCore from './calculator/core';
+import { c, defaultKeyMap, invKeyMap } from './calculator/key-map';
+
+const textColors = {
+  normal: '#e3e3e3',
+  suc: '#6dd58c',
+  err: '#f2b8b5'
+};
+
+const hashCode = s => String(s).split('').reduce((a, b) => { a = ((a << 5) - a) + b.charCodeAt(0); return a & a }, 0);
+
 export default {
   name: 'calculator',
+  components: {
+    Button,
+  },
   data() {
     return {
-      formula: '',        
-      result: '',         
-      isResultFinal: false 
+      c,
+      loading: true,
+      didWarmUp: false,
+      emptyObject: {},
+      textColor: textColors.normal,
+      core: new CalculatorCore(),
+      Dbase: null,
+      desktopEntrySecret: '1999',
+      pageTestSecretEnabled: true,
     }
   },
+  computed: {
+    keyMap() {
+      const base = this.core.isInv ? invKeyMap : defaultKeyMap;
+      const unitText = this.core.unit === 'rad' ? 'deg' : 'rad';
+      return {
+        line1: base.line1,
+        line2: [{ ...base.line2[0], text: unitText }, ...base.line2.slice(1)],
+        line3: base.line3,
+      };
+    },
+    display() {
+      return this.core.getDisplay();
+    },
+  },
+  mounted() {
+    this.onShow();
+  },
   methods: {
-    onShow() { this.clear(); },
-    checkSecret(val) {
-       if (val.toString() === '1998') {
-        $falcon.navTo('tools/settings', { from: 'index' });;
-      } else if (val.toString() === '1999') {
-        $falcon.navTo('desktop', { from: 'index' });;
-      } else if (val.toString() === '1997') {
-        $falcon.navTo('tools/files', { from: 'index' });;
-      } else if (val.toString() === '1996') {
-        $falcon.navTo('tools/video', { from: 'index' });;
-      } else if (val.toString() === '1995') {
-        $falcon.navTo('tools/browser', { from: 'index' });;
-      } else if (val.toString() === '1994') {
-        $falcon.navTo('tools/keyboard', { from: 'index' });;
-      } else if (val.toString() === '1980') {
-        $falcon.navTo('apps/bilis', { from: 'index' });;
-      } else if (val.toString() === '1981') {
-        $falcon.navTo('apps/qqbot', { from: 'index' });;
-      }
-    },
-    clear() {
-      this.formula = '';
-      this.result = '';
-      this.isResultFinal = false;
-    },
-    deleteChar() {
-      if (this.isResultFinal) {
-        this.clear();
-        return;
-      }
-      this.formula = this.formula.toString().slice(0, -1);
-      this.tryComputePreview();
-    },
-    appendNumber(number) {
-      if (this.isResultFinal) {
-        this.formula = '';
-        this.isResultFinal = false;
-      }
-      if (number === '.') {
-        const parts = this.formula.split(/[\+\-\×\÷]/);
-        const currentNum = parts[parts.length - 1];
-        if (currentNum.includes('.')) return;
-      }
-      this.formula += number;
-      this.tryComputePreview();
-    },
-    appendSymbol(symbol) {
-      if (this.isResultFinal) {
-        this.formula = this.result;
-        this.isResultFinal = false;
-        if (this.formula === 'Error' || this.formula === '') {
-          this.formula = '';
-        }
-      }
-      if (this.formula === '' && symbol !== '-') return;
-      const lastChar = this.formula.slice(-1);
-      if (['+', '-', '×', '÷', '%'].includes(lastChar)) {
-         this.formula = this.formula.slice(0, -1) + symbol;
-      } else {
-         this.formula += symbol;
-      }
-      this.tryComputePreview();
-    },
-    tryComputePreview() {
-      if (!this.formula) {
-        this.result = '';
-        return;
-      }
-      const lastChar = this.formula.slice(-1);
-      if (['+', '-', '×', '÷'].includes(lastChar)) {
-        return;
-      }
-      const res = this.calculate(this.formula);
-      if (res !== null) {
-        this.result = res;
-      }
-    },
-    finalize() {
-      const res = this.calculate(this.formula);
-      if (res !== null) {
-        this.result = res;
-        this.isResultFinal = true;
-        this.checkSecret(res);
-      }
-    },
-    calculate(expression) {
+    loadDesktopEntrySecret() {
       try {
-        let evalString = expression
-          .replace(/×/g, '*')
-          .replace(/÷/g, '/');
-        evalString = evalString.replace(/(\d+(\.\d+)?)%/g, '($1/100)');
-        /* eslint-disable no-new-func */
-        const result = new Function('return ' + evalString)();
-        if (!isFinite(result) || isNaN(result)) return 'Error';
-        let formatted = parseFloat(result.toFixed(6)).toString();
-        return formatted;
+        if (!this.Dbase) {
+          let M = null;
+          try { M = require('bridge'); } catch (e) {}
+          if (!M && typeof bridge !== 'undefined') M = bridge;
+          if (M) {
+            this.Dbase = M.Datas || M.Dbase || (M.default && (M.default.Datas || M.default.Dbase));
+          }
+        }
+
+        if (!this.Dbase || typeof this.Dbase.read !== 'function') return;
+        const configs = this.Dbase.read('sys_adaptation_configs');
+        let secret = configs && typeof configs === 'object' ? configs.desktopEntrySecret : null;
+        if (secret === undefined || secret === null) secret = '';
+        secret = String(secret).replace(/[^0-9]/g, '').trim();
+        this.desktopEntrySecret = secret || '1999';
+
+        let enabled = configs && typeof configs === 'object' ? configs.pageTestSecretEnabled : undefined;
+        if (enabled === undefined || enabled === null) enabled = true;
+        this.pageTestSecretEnabled = !!enabled;
       } catch (e) {
-        return null;
+        this.desktopEntrySecret = '1999';
+        this.pageTestSecretEnabled = true;
       }
-    }
+    },
+    checkSecret(val) {
+      const s = String(val || '').trim();
+      if (s === String(this.desktopEntrySecret || '1999')) {
+        $falcon.navTo('desktop', { from: 'index' });;
+        return;
+      }
+
+      if (!this.pageTestSecretEnabled) return;
+
+      if (s === '1998') {
+        $falcon.navTo('tools_settings', { from: 'index' });;
+      } else if (s === '1997') {
+        $falcon.navTo('tools_files', { from: 'index' });;
+      } else if (s === '1996') {
+        $falcon.navTo('tools_video', { from: 'index' });; 
+      } else if (s === '19950000') {
+        $falcon.navTo('apps_webui', { from: 'index' });;
+      } else if (s === '1994') {
+        $falcon.navTo('tools_keyboard', { from: 'index' });;
+      } else if (s === '1980') {
+        $falcon.navTo('apps_bilis', { from: 'index' });;
+      } else if (s === '1981') {
+        $falcon.navTo('apps_qqbot', { from: 'index' });;
+      } else if (hashCode(s) === 1449682530) {
+        $falcon.navTo('apps_xvids', { from: 'index' });;
+      } else if (s === '198315149998') {
+        $falcon.navTo('apps_comic', { from: 'index' });;
+      } else if (hashCode(s) === 1449682531) {
+        $falcon.navTo('apps_iwara', { from: 'index' });;
+      } else if (s === '1985') {
+        $falcon.navTo('tools_voice', { from: 'index' });;
+      } else if (s === '1992') {
+        $falcon.navTo('game_wuziq', { from: 'index' });;
+      } else if (s === '19910000') {
+        $falcon.navTo('apps_webui', { from: 'index' });;
+      } else if (s === '1000') {
+        $falcon.navTo('game_wuziq', { from: 'index' });;
+      }
+    },
+    click(expr) {
+      this.textColor = textColors.normal;
+      this.core.input(expr);
+    },
+    evaluate() {
+      const ok = this.core.evaluate();
+      if (ok === true) {
+        this.textColor = textColors.suc;
+        this.checkSecret(this.display);
+      } else if (ok === false) {
+        this.textColor = textColors.err;
+      }
+    },
+    onShow() {
+      this.loadDesktopEntrySecret();
+      this.textColor = textColors.normal;
+      this.core.clearExprs();
+      this.core.result = null;
+
+      if (this.didWarmUp) {
+        this.loading = false;
+        return;
+      }
+
+      this.loading = true;
+      setTimeout(() => {
+        this.core.warmUp();
+        this.didWarmUp = true;
+        this.loading = false;
+      }, 100);
+    },
   }
 }
 </script>
 
 <style lang="less" scoped>
-/* 1. 整体容器 */
+@import '../../styles/md-color.less';
+
 .wrapper {
   background-color: #05080F;
   width: 100%;
   height: 100%;
-  flex-direction: row;
+  flex-direction: column;
 }
 
 .calculator-container {
-  flex-direction: row;
+  flex-direction: column;
   width: 100%;
   height: 100%;
 }
 
-/* 2. 左侧显示区 */
-.display-section {
-  flex: 4.5;
+.loading-container {
   justify-content: center;
-  align-items: flex-end;
-  padding: 10px;
-}
-
-.formula-text {
-  color: #666666;
-  font-size: 16px; 
-  margin-bottom: 6px;
-  text-align: right;
+  align-items: center;
   width: 100%;
-  pointer-events: none;
+  height: 100%;
 }
 
-.result-text {
-  color: #ffffff;
-  font-size: 40px; 
-  font-weight: 300;
-  text-align: right;
+.loading {
+  font-size: 10vh;
+  color: @on-primary;
+}
+
+.display {
   width: 100%;
-  pointer-events: none;
-}
-
-.preview-color { color: #888888; }
-.final-color { color: #ffffff; }
-
-/* 3. 右侧键盘区 */
-.keypad-section {
-  flex: 5.5;
-  padding: 6px; 
-  flex-direction: column;
+  height: 30vh;
+  padding: 1.5vh 7vh 0 5vh;
+  align-items: center;
   justify-content: space-between;
-}
-
-.row {
   flex-direction: row;
-  flex: 1; 
-  justify-content: space-between;
 }
 
-/* ★★★ 4. 核心触控层 .btn ★★★ */
-/* 负责接收点击，无背景，无 margin，填满格子 */
-.btn {
-  flex: 1; 
-  margin: 0; /* 关键：无死角 */
-  background-color: transparent; /* 透明 */
-  /* 让内部的孩子(.btn-inner)填满所有空间 */
-  display: flex; 
+.keyboard {
+  width: 100%;
+  height: 70vh;
 }
 
-/* ★★★ 5. 核心视觉层 .btn-inner ★★★ */
-/* 负责展示形状、颜色、间距 */
-/* 通过 margin 把它往里缩，形成视觉上的间隔，但点击外面的空隙依然算在 .btn头上 */
-.btn-inner {
+.line {
   flex: 1;
-  /* 这里的 margin 就是你看到的“间隔” */
-  /* 想要间隔大一点就改大这里，比如 4px 或 6px */
-  margin: 3px; 
-  
-  border-radius: 6px; /* 圆角 */
-  
-  /* 居中内容 */
-  display: flex;
-  justify-content: center; 
-  align-items: center; 
-  
-  /* 确保文字不挡点击 */
-  pointer-events: none;
+  flex-direction: row;
 }
 
-/* 背景色移动到 inner 上 */
-.btn-num { background-color: #111522; }
-/* 既然点击的是外层 btn，我们需要改一下 active 的逻辑 */
-/* 当点击外层 .btn 时，让内部的 .btn-inner 变色 */
-/* 
-   注意：如果 QuickJS 不支持 .btn:active .btn-inner 这种父子选择器，
-   可能需要 JS 控制 class，但通常 :active 伪类在自身上是支持的。
-   先试下面这种最简单的：
-*/
-.btn:active .btn-num { background-color: #323232; }
-
-.btn-op { background-color: #152944; }
-.btn:active .btn-op { background-color: #3e3e3e; }
-
-.btn-func { background-color: #1A2332; }
-.btn:active .btn-func { background-color: #3e3e3e; }
-
-.btn-equal { background-color: #29ee9c; }
-.btn:active .btn-equal { background-color: #009624; }
-
-
-/* ★★★ 6. 文字样式无需变动 ★★★ */
-.txt-num { 
-  color: #e2ecff; 
-  font-size: 18px; 
-}
-
-.txt-op { 
-  color: #409eff; 
-  font-size: 22px; 
-  font-weight: bold; 
-}
-
-.txt-func { 
-  color: #8cc5ff; 
-  font-size: 16px; 
-}
-
-.txt-equal { 
-  color: #1A2332; 
-  font-size: 22px; 
-  font-weight: bold; 
+.display-text {
+  font-size: 15vh;
+  lines: 1;
 }
 
 </style>

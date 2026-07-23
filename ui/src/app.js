@@ -1,4 +1,20 @@
 import { BasePage } from './base-page.js'
+
+function releaseNativeBridgeResources() {
+  let bridge = null
+  try { bridge = require('bridge') } catch (err) {}
+  if (!bridge) return
+  try {
+    if (bridge.Fetch && typeof bridge.Fetch.release === 'function') bridge.Fetch.release()
+  } catch (err) {}
+  try {
+    if (bridge.Video && typeof bridge.Video.release === 'function') bridge.Video.release()
+  } catch (err) {}
+  try {
+    if (bridge.Shell && typeof bridge.Shell.stopLocalHttpServer === 'function') bridge.Shell.stopLocalHttpServer()
+  } catch (err) {}
+}
+
 class App extends $falcon.App {
   /**
    * 构造函数,应用生命周期内只构造一次
@@ -14,6 +30,8 @@ class App extends $falcon.App {
   onLaunch(options) {
     super.onLaunch(options)
     // 屏幕分辨率适配机制:
+    // 按 960px 设计稿宽度作为基准, 让现有 px 布局随设备宽度等比缩放.
+    this.setViewPort(936)
     // 当 viewPort 设置750时, 所有元素尺寸可按照设计稿为 750px 宽度标准编写,
     // 最后系统会动态计算屏幕实际尺寸并显示.
     // this.setViewPort(750)
@@ -42,6 +60,7 @@ class App extends $falcon.App {
    * 应用生命周期:应用销毁前触发
    */
   onDestroy() {
+    releaseNativeBridgeResources()
     super.onDestroy()
   }
 }
@@ -52,7 +71,6 @@ try {
     cancelAnimationFrame
   }
 } catch (err) {
-  console.log(err)
 }
 
 try {
@@ -62,7 +80,6 @@ try {
     }
   }
 } catch (err) {
-  console.log(err)
 }
 
 export default App

@@ -1,0 +1,4 @@
+/mnt/c/Users/loliyc/Documents/Code/miniapp/LoliAPP/LoliAPP-main/jsapi/build_test/CMakeFiles/iot_sdk_lib.dir
+/mnt/c/Users/loliyc/Documents/Code/miniapp/LoliAPP/LoliAPP-main/jsapi/build_test/CMakeFiles/jsapi_bridge.dir
+/mnt/c/Users/loliyc/Documents/Code/miniapp/LoliAPP/LoliAPP-main/jsapi/build_test/CMakeFiles/edit_cache.dir
+/mnt/c/Users/loliyc/Documents/Code/miniapp/LoliAPP/LoliAPP-main/jsapi/build_test/CMakeFiles/rebuild_cache.dir

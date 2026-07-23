@@ -1,1 +1,2 @@
-export const nowVersion = '1.3';
+export const nowVersion = '1.12.20';
+export const isCvi = false;

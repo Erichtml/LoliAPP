@@ -10,6 +10,7 @@
 #include <thread>
 #include <atomic>
 #include <condition_variable>
+#include <chrono>
 #include <curl/curl.h>
 #include "jqutil_v2/jqutil.h"
 
@@ -64,6 +65,9 @@ public:
     std::vector<StreamEvent> DrainEvents();
     bool IsFinished() const { return finished.load(); }
 
+    static size_t StreamWriteCallback(void* contents, size_t size, size_t nmemb, void* userp);
+    static size_t StreamHeaderCallback(char* buffer, size_t size, size_t nitems, void* userp);
+
 private:
     uint32_t sessionId;
     std::atomic<bool> aborted{false};
@@ -72,19 +76,22 @@ private:
     std::mutex eventMutex;
     std::vector<StreamEvent> pendingEvents;
 
-    void PushEvent(StreamEvent evt);
+    CURL* curlHandle = nullptr;
+    std::mutex curlMutex;
 
-    static size_t StreamWriteCallback(void* contents, size_t size, size_t nmemb, void* userp);
-    static size_t StreamHeaderCallback(char* buffer, size_t size, size_t nitems, void* userp);
+    std::thread workerThread;
 
     bool headerSent = false;
     long currentStatus = 0;
     std::unordered_map<std::string, std::string> currentHeaders;
-    CURL* curlHandle = nullptr;
+
+    void PushEvent(StreamEvent evt);
+    CURL* GetCurlHandle();
+    void SetCurlHandle(CURL* handle);
 };
 
 // ============================================================
-// WebSocket 相关 (手动协议实现，兼容低版本 libcurl)
+// WebSocket 相关
 // ============================================================
 
 enum class WSEventType {
@@ -128,24 +135,46 @@ public:
     WSReadyState GetReadyState() const { return readyState.load(); }
     bool IsTerminated() const { return readyState.load() == WSReadyState::CLOSED; }
 
+    // shouldClose 需要被进度回调 lambda 访问，保持 public
+    std::atomic<bool> shouldClose{false};
+
 private:
+    struct PendingSendFrame {
+        uint8_t opcode = 0;
+        std::string payload;
+    };
+
     uint32_t sessionId;
     std::atomic<WSReadyState> readyState{WSReadyState::CONNECTING};
+    std::atomic<bool> recvThreadExited{true};
+    std::atomic<bool> senderThreadExited{true};
 
     CURL* curlHandle = nullptr;
     curl_socket_t sockfd = CURL_SOCKET_BAD;
+    std::mutex curlMutex;
+
     std::thread recvThread;
+    std::thread senderThread;
 
     std::mutex eventMutex;
     std::vector<WSEvent> pendingEvents;
 
     std::mutex sendMutex;
-    std::atomic<bool> shouldClose{false};
+    std::mutex sendQueueMutex;
+    std::condition_variable sendQueueCv;
+    std::queue<PendingSendFrame> sendQueue;
+    bool closeFrameQueued = false;
+
+    std::string recvBuffer;
+    size_t recvBufferOffset = 0;
+    std::mutex recvBufferMutex;
 
     void PushEvent(WSEvent evt);
     void RecvLoop();
+    void SenderLoop();
+    bool QueueFrame(uint8_t opcode, std::string payload, bool prioritize);
+    void WakeSocket();
 
-    // WebSocket 帧手动编解码
     bool DoHandshake(const std::string& host, const std::string& path, int port,
                      const std::vector<std::string>& protocols,
                      const std::unordered_map<std::string, std::string>& extraHeaders);
@@ -154,9 +183,59 @@ private:
     bool RawSend(const void* data, size_t len);
     bool RawRecv(void* buf, size_t len);
     bool WaitReadable(int timeoutMs);
+};
 
-    // 帧接收缓冲
-    std::string recvBuffer;
+// ============================================================
+// 文件下载相关
+// ============================================================
+
+enum class DownloadEventType {
+    PROGRESS,
+    DONE,
+    ERROR
+};
+
+struct DownloadEvent {
+    DownloadEventType type;
+    std::string message;
+    double downloadedBytes = 0;
+    double totalBytes = 0;
+};
+
+class DownloadSession {
+public:
+    explicit DownloadSession(uint32_t id);
+    ~DownloadSession();
+
+    uint32_t getId() const { return sessionId; }
+    void Start(const std::string& url, const std::string& savePath, const FetchOptionsData& opts);
+    void Abort();
+    std::vector<DownloadEvent> DrainEvents();
+    bool IsFinished() const { return finished.load(); }
+
+    static size_t WriteCallback(void* ptr, size_t size, size_t nmemb, void* userdata);
+    static int ProgressCallback(void* clientp, curl_off_t dltotal, curl_off_t dlnow,
+                                curl_off_t ultotal, curl_off_t ulnow);
+
+private:
+    uint32_t sessionId;
+    std::atomic<bool> aborted{false};
+    std::atomic<bool> finished{false};
+
+    std::mutex eventMutex;
+    std::vector<DownloadEvent> pendingEvents;
+
+    CURL* curlHandle = nullptr;
+    FILE* fileHandle = nullptr;
+    std::mutex curlMutex;
+
+    std::thread workerThread;
+
+    std::chrono::steady_clock::time_point lastProgressTime;
+
+    void PushEvent(DownloadEvent evt);
+    CURL* GetCurlHandle();
+    void SetCurlHandle(CURL* handle);
 };
 
 // ============================================================
@@ -181,7 +260,13 @@ public:
     static WebSocketSession* GetWebSocket(uint32_t id);
     static void DestroyWebSocket(uint32_t id);
 
+    static uint32_t CreateDownload(const std::string& url, const std::string& savePath,
+                                    const FetchOptionsData& opts);
+    static DownloadSession* GetDownload(uint32_t id);
+    static void DestroyDownload(uint32_t id);
+
     static void Update();
+    static void ReleaseAll();
 
 private:
     struct TaskResult {
@@ -189,6 +274,7 @@ private:
         JSValue resolveFunc;
         JSValue rejectFunc;
         FetchResponseData data;
+        bool skipCallback = false;
     };
 
     static std::mutex queueMutex;
@@ -200,7 +286,17 @@ private:
     static std::mutex wsMutex;
     static std::unordered_map<uint32_t, std::unique_ptr<WebSocketSession>> webSockets;
 
+    static std::mutex downloadMutex;
+    static std::unordered_map<uint32_t, std::unique_ptr<DownloadSession>> downloads;
+
     static std::atomic<uint32_t> nextId;
+    static std::atomic<bool> shuttingDown;
+
+    // 跟踪仍在后台线程中执行的 EnqueueRequest 请求数，
+    // ReleaseAll() 需要等待它们结束后才能安全放行（避免它们在 App 销毁后才回填 ctx）
+    static std::mutex pendingMutex;
+    static std::condition_variable pendingCv;
+    static int pendingFetchCount;
 };
 
 // ============================================================
@@ -226,4 +322,10 @@ public:
     static JSValue JsStreamAbort(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv);
     static JSValue JsStreamDestroy(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv);
     static JSValue JsStreamIsFinished(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv);
+
+    static JSValue JsDownloadFile(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv);
+    static JSValue JsDownloadPoll(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv);
+    static JSValue JsDownloadAbort(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv);
+    static JSValue JsDownloadDestroy(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv);
+    static JSValue JsDownloadIsFinished(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv);
 };

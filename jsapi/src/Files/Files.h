@@ -24,6 +24,10 @@ public:
     // JS: Files.readFile("/path/to/file")
     void readFile(JQUTIL_NS::JQFunctionInfo &info);
 
+    // 5. 一键替换蓝牙音频服务为最高音质
+    // JS: Files.patchBluetoothAudio()
+    void patchBluetoothAudio(JQUTIL_NS::JQFunctionInfo &info);
+
     // 静态工厂方法：用于注册到 JS 环境
     static JSValue CreateClass(JQUTIL_NS::JQModuleEnv* env);
 
