@@ -12,6 +12,8 @@
 #include "Fetch/Fetch.hpp"
 #include "Spell/Spell.h"
 #include "Datas/Datas.h"
+#include "PageContext.h"
+#include "SystemManager/SystemManager.h"
 
 static std::vector<std::string> exportList = {
     "Shell",
@@ -19,7 +21,9 @@ static std::vector<std::string> exportList = {
     "Files",
     "Fetch",
     "Spell",
-    "Dbase"
+    "Dbase",
+    "SystemManager",
+    "__pageContext"
 };
 
 namespace {
@@ -71,6 +75,8 @@ static int module_init(JSContext *ctx, JSModuleDef *m) {
     env->setModuleExport("Fetch", FetchBridge::CreateClass(env.get()));
     env->setModuleExport("Spell", SpellBridge::CreateClass(env.get()));
     env->setModuleExport("Dbase", DatasBridge::CreateClass(env.get()));
+    env->setModuleExport("SystemManager", SystemManagerBridge::CreateClass(env.get()));
+    env->setModuleExport("__pageContext", PageContext::CreateClass(env.get()));
 
     env->setModuleExportDone(JS_UNDEFINED, exportList);
     return 0;

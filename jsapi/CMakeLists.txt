@@ -139,8 +139,13 @@ set_target_properties(${MID_LIB_NAME} PROPERTIES POSITION_INDEPENDENT_CODE ON)
 # 最终动态库
 # ==============================================
 if(DETECTED_PROCESSOR STREQUAL "aarch64")
-    file(GLOB_RECURSE SOURCES "${JSAPI_SRC_DIR}/*.cpp")
+    # x7 logging is implemented in src/loli_log.c.
+    file(GLOB_RECURSE SOURCES
+        "${JSAPI_SRC_DIR}/*.cpp"
+        "${JSAPI_SRC_DIR}/*.c"
+    )
 else()
+    # Keep base C sources out of arm builds: src_s6/Video owns the S6 log ABI.
     file(GLOB_RECURSE BASE_SOURCES "${JSAPI_BASE_DIR}/*.cpp")
     file(GLOB_RECURSE S6_SOURCES  "${JSAPI_S6_DIR}/*.cpp")
     # src_s6 同名文件覆盖 src 版本
