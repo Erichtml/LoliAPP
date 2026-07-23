@@ -87,6 +87,7 @@
           <div :class="['square-btn', canPaste ? '' : 'btn-disabled']" @click="actionPaste">
             <text :class="['sq-text', canPaste ? '' : 'text-disabled']">粘贴</text>
           </div>
+          <div class="square-btn" @click="openFileSearch"><text class="sq-text">搜索</text></div>
         </div>
       </div>
     </div>
@@ -111,6 +112,7 @@ export default {
   data() {
     return {
       currentPath: '/userdisk/data',
+      initialPath: '',
       selectedFile: null,
 
       dirWindows: [],
@@ -128,10 +130,25 @@ export default {
     canPaste() { return !!(this.clipboard && this.clipboard.path && this.clipboard.name); }
   },
   mounted() {
+    this.applyInitialPathOptions();
     try { this.modal = weex.requireModule('modal'); } catch(e) {}
     setTimeout(() => { this.initBridge(); }, 500);
   },
+  onNewOptions(options) {
+    this.applyInitialPathOptions(options);
+  },
   methods: {
+    applyInitialPathOptions(options) {
+      const opts = options || (this.$page && (this.$page.options || this.$page.loadOptions)) || {};
+      if (typeof opts.initialPath !== 'string' || !opts.initialPath.trim()) return;
+      this.initialPath = this.normalizePath(opts.initialPath);
+      this.currentPath = this.initialPath;
+      if (this.filesBridge) {
+        this.initDirWindows();
+        this.refreshFiles();
+      }
+    },
+
     toast(msg) {
       if (this.modal && this.modal.toast) { this.modal.toast({ message: msg, duration: 2 }); } 
       else { console.log('[TOAST] ' + msg); }
@@ -161,6 +178,7 @@ export default {
           if (this.filesBridge) {
             // 修复核心：初始化时加载上次保存的路径！
             this.loadLastPath();
+            if (this.initialPath) this.currentPath = this.initialPath;
             this.initDirWindows();
             this.refreshFiles();
           }
@@ -454,6 +472,7 @@ export default {
       }
     },
     openVideoPlayer(videoPath) { $falcon.navTo('tools_video', { path: videoPath }); },
+    openFileSearch() { $falcon.navTo('tools_files_legacy', { initialTab: 'search' }); },
     getTagText(type) {
       const map = { 'folder':'目录', 'text':'文档', 'img':'图片', 'video':'视频', 'arm':'应用', 'file':'文件' };
       return map[type] || '文件';

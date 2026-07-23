@@ -182,6 +182,19 @@ export class BasePage extends PageRes {
    */
   constructor() {
     super()
+    this.pageKey = ''
+  }
+
+  updatePageIdentity(options) {
+    const nextPageKey = options && (options._pageKey || options.pageKey)
+    if (nextPageKey) this.pageKey = String(nextPageKey)
+    if (!this.pageKey) return
+    try {
+      const bridge = require('bridge')
+      if (bridge.__pageContext && typeof bridge.__pageContext.setPageId === 'function') {
+        bridge.__pageContext.setPageId(this.pageKey)
+      }
+    } catch (err) {}
   }
 
   // some Util
@@ -246,6 +259,7 @@ export class BasePage extends PageRes {
   onLoad(options) {
     super.onLoad(options)
     this.options = options
+    this.updatePageIdentity(options)
   }
 
   /**
@@ -256,6 +270,7 @@ export class BasePage extends PageRes {
   onNewOptions(options) {
     super.onNewOptions(options)
     this.options = options
+    this.updatePageIdentity(options)
     if (this.$root && this.$root.onNewOptions) {
       this.$root.onNewOptions(options)
     }
@@ -266,6 +281,7 @@ export class BasePage extends PageRes {
    */
   onShow() {
     super.onShow()
+    this.updatePageIdentity(this.options)
 
     //onshow以后组件才创建,可以调用组件的方法
     if (this.$root.onShow) {

@@ -1,8 +1,30 @@
 import { BasePage } from './base-page.js'
 
-function releaseNativeBridgeResources() {
+function getBridgeModule() {
   let bridge = null
   try { bridge = require('bridge') } catch (err) {}
+  return bridge
+}
+
+function setPageIdentity(pageKey) {
+  const bridge = getBridgeModule()
+  const context = bridge && bridge.__pageContext
+  if (!context || typeof context.setPageId !== 'function' || !pageKey) return
+  try { context.setPageId(String(pageKey)) } catch (err) {}
+}
+
+function notifyCalculatorVisibility(state) {
+  const bridge = getBridgeModule()
+  const manager = bridge && (bridge.SystemManager || (bridge.default && bridge.default.SystemManager))
+  if (!manager || typeof manager.notifyCalculatorVisibility !== 'function') return
+  try {
+    const result = manager.notifyCalculatorVisibility(state)
+    if (result && typeof result.catch === 'function') result.catch(function () {})
+  } catch (err) {}
+}
+
+function releaseNativeBridgeResources() {
+  const bridge = getBridgeModule()
   if (!bridge) return
   try {
     if (bridge.Fetch && typeof bridge.Fetch.release === 'function') bridge.Fetch.release()
@@ -29,6 +51,7 @@ class App extends $falcon.App {
    */
   onLaunch(options) {
     super.onLaunch(options)
+
     // 屏幕分辨率适配机制:
     // 按 960px 设计稿宽度作为基准, 让现有 px 布局随设备宽度等比缩放.
     this.setViewPort(936)
@@ -40,12 +63,23 @@ class App extends $falcon.App {
     // 继承自$falcon.Page的页面将继承自改基类.
     // 如页面未指定js,直接指向.vue文件,页面创建时会默认创建该类的实例
     $falcon.useDefaultBasePageClass(BasePage)
+
+    const originalNavTo = $falcon.navTo.bind($falcon)
+    $falcon.navTo = function (pageKey, navOptions) {
+      const nextOptions = navOptions || {}
+      nextOptions._pageKey = String(pageKey)
+      return originalNavTo(pageKey, nextOptions)
+    }
+
+    const initialPageKey = options && (options._pageKey || options.pageKey)
+    setPageIdentity(initialPageKey || 'index')
   }
 
   /**
    * 应用生命周期,应用启动或应用从后台切换到前台时触发
    */
   onShow() {
+    notifyCalculatorVisibility('foreground')
     super.onShow()
   }
 
@@ -53,6 +87,7 @@ class App extends $falcon.App {
    * 应用生命周期:应用退出前或者应用从前台切换到后台时触发
    */
   onHide() {
+    notifyCalculatorVisibility('background')
     super.onHide()
   }
 

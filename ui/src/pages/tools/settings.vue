@@ -718,6 +718,8 @@ export default {
         { id: 0, label: '蓝牙', sub: '音频编码设置', icon: require('./src/res/imgs/bluetooth.png'), bg: '#3A9BFF' },
         { id: 9, label: '线路选择', sub: '接口访问线路', icon: require('./src/res/imgs/route.png'), bg: '#007AFF' },
         { id: 8, label: '设备信息', sub: '系统运行状态', icon: require('./src/res/imgs/device.png'), bg: '#007AFF' },
+        { id: 10, label: '电源管理', sub: '电池与耗电模式', icon: require('./src/res/imgs/settings.png'), bg: '#34C759' },
+        { id: 11, label: '任务管理器', sub: '应用与进程占用', icon: require('./src/res/imgs/developer.png'), bg: '#0A84FF' },
         { id: 1, label: '开发者选项', sub: '底层驱动与调试', icon: require('./src/res/imgs/developer.png'), bg: '#7D7AFF' },
         { id: 2, label: '操作日志', sub: '系统反馈记录', icon: require('./src/res/imgs/log.png'), bg: '#4CD964' },
         { id: 3, label: '软件版本', sub: '检查更新', icon: require('./src/res/imgs/version.png'), bg: '#FFA726' },
@@ -1342,6 +1344,10 @@ export default {
     },
 
     selectNav(i) {
+      if (i === 10 || i === 11) {
+        $falcon.navTo('tools_settings_legacy', { initialNav: i === 10 ? 8 : 9 });
+        return;
+      }
       this.activeNav = i;
       if (i === 2) {
         this.$nextTick(() => this.scrollLogToBottom());
