@@ -44,7 +44,6 @@
             <div class="h-app-item" @click="openApp('assis')"><image class="app-icon" :src="require('./src/res/desktop/assis0.png')" /><text class="app-label">千问助手</text></div>
             <div class="h-app-item" @click="openApp('games')"><image class="app-icon" :src="require('./src/res/desktop/games1.png')" /><text class="app-label">游戏中心</text></div>
             <div class="h-app-item" @click="openApp('tools')"><image class="app-icon" :src="require('./src/res/desktop/tools0.png')" /><text class="app-label">工具箱</text></div>
-            <div class="h-app-item" @click="openApp('shell')"><image class="app-icon" :src="require('./src/res/desktop/shell1.png')" /><text class="app-label">终端</text></div>
             <div class="h-app-item" @click="openApp('camera')"><image class="app-icon" :src="require('./src/res/desktop/xj1.png')" /><text class="app-label">拍照</text></div>
             <div class="h-app-item" @click="openApp('gallery')"><image class="app-icon" :src="require('./src/res/desktop/xc1.png')" /><text class="app-label">相册</text></div>
             <div class="h-app-item" @click="openApp('files')"><image class="app-icon" :src="require('./src/res/desktop/files1.png')" /><text class="app-label">文件管理</text></div>
@@ -311,6 +310,7 @@ import {
   writeDesktopRuntimeStatus
 } from '../../res/activity-status.js';
 import { APP_VERSION2_URL, createAppDownloadUrl } from '../../res/base.js';
+import { isReducedMotionEnabled } from '../../res/reduced-motion.js';
 import { nowVersion, isCvi } from '../../res/version.js';
 
 export default {
@@ -318,6 +318,7 @@ export default {
   mixins: [musicMixin, qqBgMixin, chatyBgMixin, otherMixin],
   
   data() {
+    var reduceAnimations = isReducedMotionEnabled();
     return {
       appVersion: nowVersion || 'V1.2.0',
       desktopMessages: [],
@@ -328,7 +329,6 @@ export default {
       desktopLyricOffsetSeconds: 2,
       desktopImageBgEnabled: false,
       desktopImageBgPath: '',
-      enableShell: false,
 
       latestVersion: '',
       updateStep: 'idle',
@@ -338,9 +338,10 @@ export default {
       dlShellPid: '',
       downloadSavedPath: '',
       showUpdatePopup: false,
-      showStartupCover: true,
-      startupCoverOpacity: 1,
-      startupIconScale: 0.5,
+      reduceAnimations: reduceAnimations,
+      showStartupCover: !reduceAnimations,
+      startupCoverOpacity: reduceAnimations ? 0 : 1,
+      startupIconScale: reduceAnimations ? 1 : 0.5,
       startupStatusText: '正在启动...',
       startupScaleTimer: null,
       startupCheckTimer: null,
@@ -445,6 +446,7 @@ export default {
       try { M = require('bridge'); } catch(e) {}
       if (!M && typeof bridge !== 'undefined') M = bridge;
       this.logDesktopTrace('bridge_resolved', 'hasBridge=' + (!!M));
+      this.reduceAnimations = isReducedMotionEnabled(M);
 
       var self = this;
       this.startStartupSequence(function() {
@@ -520,7 +522,6 @@ export default {
         this.restoreState();
       }
       this.syncDesktopRuntimeStatus();
-      this.loadEnableShell();
     },
     resetDesktopTraceSession(reason) {
       var now = Date.now();
@@ -579,6 +580,14 @@ export default {
       var self = this;
       this.logDesktopTrace('startup_sequence_begin');
       this.clearStartupTimers();
+      if (this.reduceAnimations) {
+        this.showStartupCover = false;
+        this.startupCoverOpacity = 0;
+        this.startupIconScale = 1;
+        this.logDesktopTrace('startup_sequence_reduced');
+        if (typeof onDone === 'function') setTimeout(onDone, 0);
+        return;
+      }
       this.showStartupCover = true;
       this.startupCoverOpacity = 1;
       this.startupIconScale = 0.5;
@@ -720,13 +729,9 @@ export default {
     },
 
     openApp(type, payload) {
-      if (['browser', 'games', 'shell', 'comic'].indexOf(type) !== -1) {
-        if (type === 'shell' && this.enableShell) {
-          // pass
-        } else {
-          this.showBetaDialog = true;
-          return;
-        }
+      if (['browser', 'games', 'comic'].indexOf(type) !== -1) {
+        this.showBetaDialog = true;
+        return;
       }
       markDesktopActivity(this, type);
       var routes = { 
@@ -734,7 +739,7 @@ export default {
         'music': 'apps_music', 'bilibili': 'apps_bilis', 'shop': 'apps_shop', 'camera': 'tools_camera', 
         'comic': 'apps_comic', 'browser': 'apps_webui', 'assis': 'apps_assis', 'wyyyy': 'apps_wyyyy',
         'gallery': 'tools_gallery', 'settings': 'tools_settings', 'fanqie': 'apps_fanqie' , 'games': 'apps_games',
-        'tools': 'apps_tools', 'shell': 'tools_shell', 'onion': 'apps_onion'
+        'tools': 'apps_tools', 'onion': 'apps_onion'
       };
       if (routes[type] && typeof $falcon !== 'undefined') {
         if (type === 'qq' && this.clearQQDesktopMessages) {
@@ -767,7 +772,6 @@ export default {
       this.logDesktopTrace('loadDesktopImageBackground_begin');
       this.loadDesktopImageBackground();
       this.logDesktopTrace('loadDesktopImageBackground_end');
-      this.loadEnableShell();
       this.logDesktopTrace('loadDesktopMessages_begin');
       this.loadDesktopMessages();
       this.logDesktopTrace('loadDesktopMessages_end');
@@ -928,20 +932,6 @@ export default {
       this.desktopImageBgEnabled = enabled;
       this.desktopImageBgPath = path;
       this.logDesktopTrace('desktop_image_background_loaded', 'enabled=' + enabled + ', path=' + (path ? 'set' : 'empty'));
-    },
-
-    loadEnableShell() {
-      var enabled = false;
-      if (this.$Dbase) {
-        try {
-          var configs = this.$Dbase.read('sys_adaptation_configs');
-          if (configs && typeof configs === 'object') {
-            enabled = !!configs.enableShell;
-          }
-        } catch(e) {}
-      }
-      this.enableShell = enabled;
-      this.logDesktopTrace('enable_shell_loaded', 'enabled=' + enabled);
     },
 
     startAudioInfoPolling() {

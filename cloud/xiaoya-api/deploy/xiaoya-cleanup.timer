@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily Xiaoya API retention cleanup
+
+[Timer]
+OnCalendar=*-*-* 03:20:00 Asia/Shanghai
+Persistent=true
+RandomizedDelaySec=10m
+Unit=xiaoya-cleanup.service
+
+[Install]
+WantedBy=timers.target

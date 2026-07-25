@@ -1,0 +1,78 @@
+{
+  "name": "计算器",
+  "appid": "8001687764241341",
+  "version": "1.13.0",
+  "description": "词典笔计算器",
+  "quickjs": {
+    "version": "20200705",
+    "bigNum": false
+  },
+  "props": {
+    "page_rotation_sku": {
+      "y03": {
+        "index": 270,
+        "tools/video": 270
+      },
+      "y05": {
+        "index": 270,
+        "tools/video": 270
+      },
+      "y07": {
+        "index": 270,
+        "tools/video": 270
+      }
+    }
+  },
+  "icon": "res/ios_icon.png",
+  "single-js-bundle": false,
+  "scripts": {
+    "check:viewport": "node ../tools/check_ui_viewport.js",
+    "check:routes": "node ../tools/check_routes.js",
+    "check:upstream-ui": "node ../tools/check_upstream_ui.js",
+    "check:legacy-media": "node ../tools/check_legacy_media.js",
+    "check:terminal-removed": "node ../tools/check_terminal_removed.js",
+    "check:files-navigation": "node ../tools/check_files_navigation.js",
+    "check:settings-navigation": "node ../tools/check_settings_navigation.js",
+    "check:reduced-animations": "node ../tools/check_reduced_animations.js",
+    "check:guards": "npm run check:viewport && npm run check:routes && npm run check:upstream-ui && npm run check:legacy-media && npm run check:terminal-removed && npm run check:files-navigation && npm run check:settings-navigation && npm run check:reduced-animations",
+    "backup:major": "node ../tools/backup_major_update.js",
+    "test:xiaoya": "node ../tools/test_xiaoya_core.js && node ../tools/test_xiaoya_crypto.js && node ../tools/test_xiaoya_device_identity.js && node ../tools/test_xiaoya_assistant.js",
+    "test:xiaoai": "npm run test:xiaoya",
+    "gen:version": "node ../tools/generate_ui_version.js",
+    "patch:toolchain": "node ../tools/patch_crypto_js_falcon.js && mkdir -p libs && sed -i \"s|compiler.parseComponent(content, { pad: 'line' })|compiler.parse(content, { pad: 'line' }).descriptor|g\" node_modules/aiot-vue-cli/web-loaders/falcon-vue-loader/lib/parser.js && sed -i -E \"s#path\\.resolve\\(__dirname, './vue/packages/vue-template-compiler/(index|build)\\.js'\\)#'@vue/compiler-sfc'#g\" node_modules/aiot-vue-cli/cli-libs/index.js && sed -i \"s|compiler.parseComponent(content, { pad: true })|compiler.parse(content, { pad: true }).descriptor|g\" node_modules/aiot-vue-cli/src/libs/parser.js && sed -i -E \"s|compiler\\.compile(Template)*$|compiler.compileTemplate|g\" node_modules/aiot-vue-cli/web-loaders/falcon-vue-loader/lib/template-compiler/index.js && sed -i \"s|const replaceValues = {}|const replaceValues = { 'defineComponent': '' }|g\" node_modules/aiot-vue-cli/src/libs/rollup.config.js",
+    "patch:toolchain:web": "node ../tools/patch_crypto_js_falcon.js && sed -i \"s|compiler.parse(content, { pad: 'line' }).descriptor|compiler.parseComponent(content, { pad: 'line' })|g\" node_modules/aiot-vue-cli/web-loaders/falcon-vue-loader/lib/parser.js && sed -i \"s|path.resolve(__dirname, './vue/packages/vue-template-compiler/index.js')|path.resolve(__dirname, './vue/packages/vue-template-compiler/build.js')|g\" node_modules/aiot-vue-cli/cli-libs/index.js && sed -i \"s|'@vue/compiler-sfc'|path.resolve(__dirname, './vue/packages/vue-template-compiler/build.js')|g\" node_modules/aiot-vue-cli/cli-libs/index.js && sed -i \"s|compiler.parse(content, { pad: true }).descriptor|compiler.parseComponent(content, { pad: true })|g\" node_modules/aiot-vue-cli/src/libs/parser.js && sed -i -E \"s|compiler\\.compile(Template)*$|compiler.compile|g\" node_modules/aiot-vue-cli/web-loaders/falcon-vue-loader/lib/template-compiler/index.js && sed -i \"s|const replaceValues = { 'defineComponent': '' }|const replaceValues = {}|g\" node_modules/aiot-vue-cli/src/libs/rollup.config.js",
+    "start": "npm run patch:toolchain:web && node ../tools/with_generated_version.js aiot-cli preview",
+    "build": "npm run patch:toolchain && node ../tools/with_generated_version.js aiot-cli -p",
+    "build:dev": "npm run patch:toolchain && node ../tools/with_generated_version.js aiot-cli",
+    "build:bin": "npm run patch:toolchain && node ../tools/with_generated_version.js aiot-cli -q -p",
+    "build:prod": "npm run patch:toolchain && node ../tools/with_generated_version.js aiot-cli -c -q -p",
+    "build:major": "npm run backup:major && npm run build:prod",
+    "release:major": "npm run backup:major && npm version major --no-git-tag-version && npm run build:prod",
+    "build:bin-nopack": "npm run patch:toolchain && node ../tools/with_generated_version.js aiot-cli -q",
+    "build:web": "npm run patch:toolchain:web && node ../tools/with_generated_version.js aiot-cli build-web",
+    "build:simulator": "npm run patch:toolchain && node ../tools/with_generated_version.js aiot-cli simulator ./",
+    "upload": "npm run patch:toolchain && node ../tools/with_generated_version.js aiot-cli upload -n",
+    "check": "npm run patch:toolchain && node ../tools/with_generated_version.js aiot-cli check",
+    "check:beta": "npm run patch:toolchain && node ../tools/with_generated_version.js aiot-cli check -b"
+  },
+  "keywords": [
+    "iot",
+    "miniapp"
+  ],
+  "devDependencies": {
+    "@rollup/plugin-typescript": "^12.1.3",
+    "@vue/compiler-sfc": "^3.5.17",
+    "aiot-vue-cli": "^1.0.32",
+    "vue": "^3.5.17"
+  },
+  "dependencies": {
+    "crypto-js": "4.2.0",
+    "falcon-ui": "^2.0.2",
+    "typescript": "^5.9.3"
+  },
+  "engines": {
+    "node": "18.20.x",
+    "npm": ">=9"
+  },
+  "packageManager": "npm@9.2.0"
+}

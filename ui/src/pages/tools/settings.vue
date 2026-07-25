@@ -56,7 +56,14 @@
       </div>
     </scroller>
 
-    <scroller class="main-panel" show-scrollbar="false" ref="mainScroller" over-scroll="60" over-fling="60">
+    <settings-legacy
+      v-if="activeNav === 10 || activeNav === 11"
+      ref="settingsManagement"
+      :embedded="true"
+      :initial-nav="activeNav === 10 ? 8 : 9"
+    />
+
+    <scroller v-else class="main-panel" show-scrollbar="false" ref="mainScroller" over-scroll="60" over-fling="60">
       <div class="main-content">
 
         <!-- ================= 0. 蓝牙设置 ================= -->
@@ -146,6 +153,13 @@
                 <div class="item-body">
                   <text class="item-title">设备ID</text>
                   <text class="item-subtitle">{{ deviceId || '未知' }}</text>
+                </div>
+              </div>
+              <div class="divider"></div>
+              <div class="item">
+                <div class="item-body">
+                  <text class="item-title">设备身份来源</text>
+                  <text class="item-subtitle">{{ deviceIdentitySource || '未知' }}</text>
                 </div>
               </div>
               <div class="divider"></div>
@@ -272,16 +286,6 @@
               </div>
               <div class="toggle" :style="{ backgroundColor: adbState ? '#007aff' : '#39393d' }">
                 <div class="toggle-thumb" :style="{ transform: adbState ? 'translateX(18px)' : 'translateX(0px)' }"></div>
-              </div>
-            </div>
-            <div class="divider"></div>
-            <div class="item" @click="toggleAdaptationConfig('enableShell', '开启桌面终端')">
-              <div class="item-body">
-                <text class="item-title">开启桌面终端</text>
-                <text class="item-subtitle">允许在桌面直接进入终端环境</text>
-              </div>
-              <div class="toggle" :style="{ backgroundColor: adaptationConfigs.enableShell ? '#34C759' : '#39393d' }">
-                <div class="toggle-thumb" :style="{ transform: adaptationConfigs.enableShell ? 'translateX(18px)' : 'translateX(0px)' }"></div>
               </div>
             </div>
           </div>
@@ -462,6 +466,16 @@
 
           <text class="section-title">偏好设置</text>
           <div class="card">
+            <div class="item" @click="toggleReducedMotion">
+              <div class="item-body">
+                <text class="item-title">减少动画</text>
+                <text class="item-subtitle">削减桌面与各应用的启动缩放和淡出效果</text>
+              </div>
+              <div class="toggle" :style="{ backgroundColor: adaptationConfigs.reduceAnimations ? '#34C759' : '#39393d' }">
+                <div class="toggle-thumb" :style="{ transform: adaptationConfigs.reduceAnimations ? 'translateX(18px)' : 'translateX(0px)' }"></div>
+              </div>
+            </div>
+            <div class="divider"></div>
             <div class="item" @click="toggleAdaptationConfig('nativeSoftKeyboard', '原生软键盘')">
               <div class="item-body">
                 <text class="item-title">使用原生软键盘</text>
@@ -704,8 +718,14 @@ import {
   setActiveNetworkRoute
 } from '../../res/base.js';
 import { nowVersion, isCvi } from '../../res/version.js';
+import { REDUCE_ANIMATIONS_CONFIG_KEY } from '../../res/reduced-motion.js';
+import { resolveXiaoyaDeviceIdentity } from '../../res/device-identity.js';
+import SettingsLegacy from './settings_legacy.vue';
 
 export default {
+  components: {
+    SettingsLegacy,
+  },
   data() {
     return {
       bridgeModule: null,
@@ -718,6 +738,8 @@ export default {
         { id: 0, label: '蓝牙', sub: '音频编码设置', icon: require('./src/res/imgs/bluetooth.png'), bg: '#3A9BFF' },
         { id: 9, label: '线路选择', sub: '接口访问线路', icon: require('./src/res/imgs/route.png'), bg: '#007AFF' },
         { id: 8, label: '设备信息', sub: '系统运行状态', icon: require('./src/res/imgs/device.png'), bg: '#007AFF' },
+        { id: 10, label: '电源管理', sub: '电池与耗电模式', icon: require('./src/res/imgs/settings.png'), bg: '#34C759' },
+        { id: 11, label: '任务管理器', sub: '应用与进程占用', icon: require('./src/res/imgs/developer.png'), bg: '#0A84FF' },
         { id: 1, label: '开发者选项', sub: '底层驱动与调试', icon: require('./src/res/imgs/developer.png'), bg: '#7D7AFF' },
         { id: 2, label: '操作日志', sub: '系统反馈记录', icon: require('./src/res/imgs/log.png'), bg: '#4CD964' },
         { id: 3, label: '软件版本', sub: '检查更新', icon: require('./src/res/imgs/version.png'), bg: '#FFA726' },
@@ -768,14 +790,14 @@ export default {
         p5VideoCoords: false,
         nativeSoftKeyboard: false,
         useSystemVideoPlayer: false,
+        reduceAnimations: false,
         disableSystemWhitelist: false,
         desktopLyricOffsetSeconds: -1.1,
         desktopEntrySecret: '1999',
         pageTestSecretEnabled: true,
         useDesktopImageBackground: false,
         desktopBackgroundImagePath: '',
-        hidePasswordChangeEntry: false,
-        enableShell: false
+        hidePasswordChangeEntry: false
       },
 
       // ===== 新增：登录相关 =====
@@ -806,6 +828,7 @@ export default {
       deviceInfoRefreshing: false,
       deviceInfoError: '',
       deviceId: '',
+      deviceIdentitySource: '',
       ipAddress: '',
       slotInfo: '',
       deviceInfoTimestamp: 0,
@@ -879,6 +902,12 @@ export default {
   mounted() {
     setTimeout(() => this.init(), 400);
   },
+  onShow() {
+    this.forwardSettingsManagementLifecycle('onShow');
+  },
+  onHide() {
+    this.forwardSettingsManagementLifecycle('onHide');
+  },
   beforeDestroy() {
     if (this.updateTimer) clearInterval(this.updateTimer);
     this.killDlShellPid();
@@ -890,6 +919,10 @@ export default {
     }
   },
   methods: {
+    forwardSettingsManagementLifecycle(name) {
+      const panel = this.$refs && this.$refs.settingsManagement;
+      if (panel && typeof panel[name] === 'function') panel[name]();
+    },
     init() {
       try {
         let M = null;
@@ -1417,6 +1450,7 @@ export default {
         this.adaptationConfigs.useDesktopImageBackground = !!this.adaptationConfigs.useDesktopImageBackground;
         this.adaptationConfigs.desktopBackgroundImagePath = String(this.adaptationConfigs.desktopBackgroundImagePath || '').replace(/^file:\/\//, '');
         this.adaptationConfigs.hidePasswordChangeEntry = !!this.adaptationConfigs.hidePasswordChangeEntry;
+        this.adaptationConfigs.reduceAnimations = !!this.adaptationConfigs.reduceAnimations;
         this.adaptationConfigs.networkRouteMode = this.normalizeNetworkRouteMode(this.adaptationConfigs.networkRouteMode);
         setActiveNetworkRoute(this.adaptationConfigs.networkRouteMode);
       } catch(e) {}
@@ -1462,6 +1496,10 @@ export default {
         try { this.Dbase.write('sys_adaptation_configs', this.adaptationConfigs); } catch(e) {}
       }
       this.log(label + '已' + (this.adaptationConfigs[key] ? '开启' : '关闭'), '#34C759');
+    },
+
+    toggleReducedMotion() {
+      this.toggleAdaptationConfig(REDUCE_ANIMATIONS_CONFIG_KEY, '减少动画');
     },
 
     toggleHidePasswordChangeEntry() {
@@ -1988,8 +2026,19 @@ export default {
       if (!this.shell || typeof this.shell.exec !== 'function') throw new Error('Shell.exec 不可用');
 
       this.deviceInfoLoadingStep = '(1/7) 获取设备标识';
-      const deviceIdOut = this.execSafe('sh -c "cat /etc/machine-id 2>/dev/null || cat /proc/sys/kernel/random/uuid 2>/dev/null"');
-      this.deviceId = deviceIdOut ? String(deviceIdOut).trim().substring(0, 32) : '';
+      const identity = resolveXiaoyaDeviceIdentity({
+        bridge: this.bridgeModule,
+        Dbase: this.Dbase,
+        Shell: this.shell
+      });
+      this.deviceId = identity && identity.deviceId ? String(identity.deviceId) : '';
+      const sourceLabels = {
+        'cpu-serial': 'CPU Serial',
+        'device-tree': '设备树序列号',
+        'machine-id': 'machine-id',
+        'install-id': '本机安装 ID'
+      };
+      this.deviceIdentitySource = identity && identity.source ? (sourceLabels[identity.source] || identity.source) : '';
 
       this.deviceInfoLoadingStep = '(2/7) 获取网络地址';
       const ipOut = this.execSafe('sh -c "ip addr show wlan0 2>/dev/null | awk \'/inet / {print $2}\' | head -n 1 | cut -d/ -f1"');

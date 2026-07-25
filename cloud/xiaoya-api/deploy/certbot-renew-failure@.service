@@ -1,0 +1,10 @@
+[Unit]
+Description=Alert for failed Certbot renewal unit %i
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/touch /var/lib/xiaoya-api/cert-renewal-failed
+ExecStart=/usr/bin/logger -p authpriv.err -t certbot "Certificate renewal failed for unit %i on 43.162.107.52"
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/xiaoya-api

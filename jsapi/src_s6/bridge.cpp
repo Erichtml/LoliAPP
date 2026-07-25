@@ -12,6 +12,8 @@
 #include "Fetch/Fetch.hpp"
 #include "Spell/Spell.h"
 #include "Datas/Datas.h"
+#include "PageContext.h"
+#include "SystemManager/SystemManager.h"
 
 static std::vector<std::string> exportList = {
     "Shell",
@@ -19,7 +21,9 @@ static std::vector<std::string> exportList = {
     "Files",
     "Fetch",
     "Spell",
-    "Dbase"
+    "Dbase",
+    "SystemManager",
+    "__pageContext"
 };
 
 namespace {
@@ -32,6 +36,7 @@ void cleanupBridgeResources() {
     ShellBridge::ForceReleaseAll();
     VideoBridge::ForceReleaseAll();
     FetchAsyncManager::ReleaseAll();
+    DatasBridge::ForceReleaseAll();
 }
 
 void onBridgeLifecycle(JQuick::LifecycleState state, const std::string& appid) {
@@ -80,6 +85,10 @@ static int module_init(JSContext *ctx, JSModuleDef *m) {
     LOG_D("[bridge] Spell 模块注册完成");
     env->setModuleExport("Dbase", DatasBridge::CreateClass(env.get()));
     LOG_D("[bridge] Dbase 模块注册完成");
+    env->setModuleExport("SystemManager", SystemManagerBridge::CreateClass(env.get()));
+    LOG_D("[bridge] SystemManager 模块注册完成");
+    env->setModuleExport("__pageContext", PageContext::CreateClass(env.get()));
+    LOG_D("[bridge] __pageContext 模块注册完成");
 
     env->setModuleExportDone(JS_UNDEFINED, exportList);
     return 0;

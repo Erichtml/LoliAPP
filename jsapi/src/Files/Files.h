@@ -24,6 +24,15 @@ public:
     // JS: Files.readFile("/path/to/file")
     void readFile(JQUTIL_NS::JQFunctionInfo &info);
 
+    // JS: Files.getFileIndexStatusAsync()
+    void getFileIndexStatusAsync(JQUTIL_NS::JQAsyncInfo &info);
+
+    // JS: Files.buildFileIndexAsync()
+    void buildFileIndexAsync(JQUTIL_NS::JQAsyncInfo &info);
+
+    // JS: Files.searchFileIndexAsync({ query, root, type, maxResults })
+    void searchFileIndexAsync(JQUTIL_NS::JQAsyncInfo &info);
+
     // 5. 一键替换蓝牙音频服务为最高音质
     // JS: Files.patchBluetoothAudio()
     void patchBluetoothAudio(JQUTIL_NS::JQFunctionInfo &info);

@@ -1,0 +1,14 @@
+[Unit]
+Description=Clean expired Xiaoya API data
+
+[Service]
+Type=oneshot
+User=xiaoya-api
+Group=xiaoya-api
+WorkingDirectory=/opt/xiaoya-api
+Environment=DATABASE_PATH=/var/lib/xiaoya-api/xiaoya.db
+ExecStart=/opt/xiaoya-api/.venv/bin/python -m app.cleanup
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/xiaoya-api

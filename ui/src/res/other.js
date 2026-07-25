@@ -1,3 +1,12 @@
+import * as xiaoya from './xiaoya';
+import { resolveXiaoyaDeviceIdentity } from './device-identity';
+import {
+  clearXiaoyaCustomConfig,
+  loadXiaoyaCustomConfig,
+  saveXiaoyaCustomConfig
+} from './xiaoya-crypto';
+import { nowVersion } from './version';
+
 export function getOtherShell(ctx) {
   return (ctx && (ctx.otherShell || ctx.Shell || ctx.shell || ctx.$qqShell)) || null;
 }
@@ -368,6 +377,12 @@ var _aiAssis = {
   apiBase: 'https://api.loliyc.com/v1',
   flashModel: 'qwen3.6-plus',
   plusModel: 'qwen3.7-plus',
+  xiaoyaModel: xiaoya.XIAOYA_CHANNEL_ID,
+  xiaoyaIdentity: null,
+  xiaoyaCustomConfig: null,
+  xiaoyaCustomLoaded: false,
+  xiaoyaDeviceSession: null,
+  xiaoyaRegistrationPromise: null,
   state: null,
   rev: 0,
   persistTimer: null,
@@ -376,9 +391,15 @@ var _aiAssis = {
   tasks: {}
 };
 var AI_ASSIS_MAX_CHAT_HISTORY = 10;
+var AI_ASSIS_MODELS = ['qwen3.6-plus', 'qwen3.7-plus', 'xiaoya'];
+var AI_ASSIS_APP_ID = '8001687764241341';
 
 function _aiNowSec() { return Math.floor(Date.now() / 1000); }
 function _aiSafeStr(v) { return v === undefined || v === null ? '' : String(v); }
+
+function _aiIsSupportedModel(model) {
+  return AI_ASSIS_MODELS.indexOf(String(model || '')) >= 0;
+}
 
 function _aiPruneChatHistory() {
   if (!_aiAssis.state || !Array.isArray(_aiAssis.state.chatList)) return;
@@ -603,6 +624,125 @@ function _aiSyncDesktopMessages(dbase) {
   triggerOtherFalconEvent('desktop_notification_pushed', { allMessages: nextMessages });
 }
 
+function _aiGetXiaoyaIdentity() {
+  if (_aiAssis.xiaoyaIdentity) return _aiAssis.xiaoyaIdentity;
+  try {
+    _aiAssis.xiaoyaIdentity = resolveXiaoyaDeviceIdentity({
+      Dbase: _aiAssis.Dbase,
+      Shell: _aiAssis.Shell
+    });
+  } catch (e) {
+    _aiAssis.xiaoyaIdentity = null;
+  }
+  return _aiAssis.xiaoyaIdentity;
+}
+
+function _aiXiaoyaDeviceSecret(identity) {
+  if (!identity) return '';
+  return 'xiaoya-config-v1|' + _aiSafeStr(identity.deviceId) + '|' + _aiSafeStr(identity.installId);
+}
+
+function _aiCopyXiaoyaDeviceSession(session) {
+  var copy = {};
+  if (!session || typeof session !== 'object') return copy;
+  for (var key in session) {
+    if (Object.prototype.hasOwnProperty.call(session, key)) copy[key] = session[key];
+  }
+  return copy;
+}
+
+function _aiReadXiaoyaDeviceSession(identity) {
+  if (!_aiAssis.Dbase || typeof _aiAssis.Dbase.read !== 'function') return null;
+  try {
+    var saved = _aiAssis.Dbase.read(xiaoya.XIAOYA_DEVICE_SESSION_STORAGE_KEY);
+    if (!saved || typeof saved !== 'object' || (!saved.deviceToken && !saved.recoveryRequired)) return null;
+    if (identity && saved.deviceId && String(saved.deviceId) !== String(identity.deviceId)) {
+      var pending = _aiCopyXiaoyaDeviceSession(saved);
+      pending.needsRegistration = true;
+      delete pending.recoveryRequired;
+      delete pending.recoveryMessage;
+      return pending;
+    }
+    return saved;
+  } catch (e) {
+    return null;
+  }
+}
+
+function _aiWriteXiaoyaDeviceSession(session) {
+  _aiAssis.xiaoyaDeviceSession = session || null;
+  if (!_aiAssis.Dbase || typeof _aiAssis.Dbase.write !== 'function') return;
+  try { _aiAssis.Dbase.write(xiaoya.XIAOYA_DEVICE_SESSION_STORAGE_KEY, session || null); } catch (e) {}
+}
+
+function _aiRefreshXiaoyaPublicState() {
+  if (!_aiAssis.state) return;
+  var identity = _aiAssis.xiaoyaIdentity;
+  var config = _aiAssis.xiaoyaCustomConfig;
+  var session = _aiAssis.xiaoyaDeviceSession;
+  _aiAssis.state.xiaoyaCustomConfigured = !!config;
+  _aiAssis.state.xiaoyaCustomBaseUrl = config ? _aiSafeStr(config.baseUrl) : '';
+  _aiAssis.state.xiaoyaCustomModel = config ? _aiSafeStr(config.model) : xiaoya.XIAOYA_DEFAULT_MODEL;
+  _aiAssis.state.xiaoyaCustomApiKeyMasked = config ? xiaoya.maskXiaoyaApiKey(config.apiKey) : '';
+  _aiAssis.state.xiaoyaDeviceId = identity ? _aiSafeStr(identity.deviceId) : '';
+  _aiAssis.state.xiaoyaIdentitySource = identity ? _aiSafeStr(identity.source) : '';
+  _aiAssis.state.xiaoyaManagedRegistered = !!(session && session.deviceToken && !session.needsRegistration);
+  _aiAssis.state.xiaoyaManagedRecoveryRequired = !!(session && session.recoveryRequired);
+  _aiAssis.state.xiaoyaManagedRecoveryMessage = session && session.recoveryMessage ? _aiSafeStr(session.recoveryMessage) : '';
+}
+
+function _aiMarkXiaoyaSessionForRegistration(session) {
+  if (!session || !session.deviceToken) return null;
+  var pending = _aiCopyXiaoyaDeviceSession(session);
+  pending.needsRegistration = true;
+  delete pending.recoveryRequired;
+  delete pending.recoveryMessage;
+  _aiWriteXiaoyaDeviceSession(pending);
+  _aiRefreshXiaoyaPublicState();
+  _aiTouch();
+  return pending;
+}
+
+function _aiMarkXiaoyaManagedRecoveryRequired(session) {
+  var pending = _aiCopyXiaoyaDeviceSession(session);
+  var identity = _aiAssis.xiaoyaIdentity;
+  if (!pending.deviceId && identity) pending.deviceId = _aiSafeStr(identity.deviceId);
+  pending.needsRegistration = true;
+  pending.recoveryRequired = true;
+  pending.recoveryMessage = '设备凭证无法自动恢复，请联系服务端管理员重置此设备后重试。';
+  _aiWriteXiaoyaDeviceSession(pending);
+  _aiRefreshXiaoyaPublicState();
+  _aiTouch();
+  return pending;
+}
+
+function _aiLoadXiaoyaRuntime() {
+  if (_aiAssis.metaOnly || _aiAssis.xiaoyaCustomLoaded) {
+    _aiRefreshXiaoyaPublicState();
+    return;
+  }
+  _aiAssis.xiaoyaCustomLoaded = true;
+  var identity = _aiGetXiaoyaIdentity();
+  _aiAssis.xiaoyaDeviceSession = _aiReadXiaoyaDeviceSession(identity);
+  if (_aiAssis.xiaoyaDeviceSession && _aiAssis.xiaoyaDeviceSession.needsRegistration) {
+    _aiWriteXiaoyaDeviceSession(_aiAssis.xiaoyaDeviceSession);
+  }
+  _aiAssis.xiaoyaCustomConfig = null;
+  _aiAssis.state.xiaoyaConfigError = '';
+  if (_aiAssis.Dbase && identity) {
+    try {
+      var storedConfig = loadXiaoyaCustomConfig(_aiAssis.Dbase, _aiXiaoyaDeviceSecret(identity));
+      if (storedConfig) _aiAssis.xiaoyaCustomConfig = xiaoya.validateXiaoyaCustomConfig(storedConfig);
+    } catch (e) {
+      _aiAssis.state.xiaoyaConfigError = _aiSafeStr(e && e.message ? e.message : e);
+    }
+  }
+  if (_aiAssis.state.xiaoyaServiceMode === xiaoya.XIAOYA_MODE_CUSTOM && !_aiAssis.xiaoyaCustomConfig) {
+    _aiAssis.state.xiaoyaServiceMode = xiaoya.XIAOYA_MODE_MANAGED;
+  }
+  _aiRefreshXiaoyaPublicState();
+}
+
 function _aiEnsureState() {
   if (!_aiAssis.state || typeof _aiAssis.state !== 'object') {
     _aiAssis.state = {
@@ -613,6 +753,18 @@ function _aiEnsureState() {
       totalRetention: -1,
       cotRetention: -1,
       thinkingEnabled: false,
+      selectedModel: _aiAssis.flashModel,
+      xiaoyaServiceMode: xiaoya.XIAOYA_MODE_MANAGED,
+      xiaoyaCustomConfigured: false,
+      xiaoyaCustomBaseUrl: '',
+      xiaoyaCustomModel: xiaoya.XIAOYA_DEFAULT_MODEL,
+      xiaoyaCustomApiKeyMasked: '',
+      xiaoyaConfigError: '',
+      xiaoyaDeviceId: '',
+      xiaoyaIdentitySource: '',
+      xiaoyaManagedRegistered: false,
+      xiaoyaManagedRecoveryRequired: false,
+      xiaoyaManagedRecoveryMessage: '',
       reasoningDisplayEnabled: true,
       presets: [],
       currentPresetName: '',
@@ -628,7 +780,19 @@ function _aiEnsureState() {
   if (typeof _aiAssis.state.totalRetention !== 'number') _aiAssis.state.totalRetention = -1;
   if (typeof _aiAssis.state.cotRetention !== 'number') _aiAssis.state.cotRetention = -1;
   if (typeof _aiAssis.state.thinkingEnabled !== 'boolean') _aiAssis.state.thinkingEnabled = false;
+  if (_aiAssis.state.selectedModel === 'mimo-v2.5-pro' || _aiAssis.state.selectedModel === xiaoya.XIAOYA_DEFAULT_MODEL) {
+    _aiAssis.state.selectedModel = _aiAssis.xiaoyaModel;
+  }
+  if (!_aiIsSupportedModel(_aiAssis.state.selectedModel)) {
+    _aiAssis.state.selectedModel = _aiAssis.state.thinkingEnabled ? _aiAssis.plusModel : _aiAssis.flashModel;
+  }
+  if (_aiAssis.state.xiaoyaServiceMode !== xiaoya.XIAOYA_MODE_CUSTOM) {
+    _aiAssis.state.xiaoyaServiceMode = xiaoya.XIAOYA_MODE_MANAGED;
+  }
+  delete _aiAssis.state.xiaoaiTokenAvailable;
+  _aiAssis.state.thinkingEnabled = _aiAssis.state.selectedModel === _aiAssis.plusModel;
   if (typeof _aiAssis.state.reasoningDisplayEnabled !== 'boolean') _aiAssis.state.reasoningDisplayEnabled = true;
+  _aiRefreshXiaoyaPublicState();
 }
 
 function _aiLoadState() {
@@ -655,6 +819,7 @@ function _aiLoadState() {
     }
   } catch (e) {}
   _aiEnsureState();
+  _aiLoadXiaoyaRuntime();
   _aiPruneChatHistory();
   if (_aiAssis.metaOnly) return;
   if (!_aiAssis.state.currentChatId && _aiAssis.state.chatList.length > 0) {
@@ -834,7 +999,82 @@ function _aiDeleteMessage(chatId, index) {
 
 function _aiSetThinkingEnabled(enabled) {
   _aiAssis.state.thinkingEnabled = !!enabled;
+  _aiAssis.state.selectedModel = enabled ? _aiAssis.plusModel : _aiAssis.flashModel;
   _aiTouch();
+}
+
+function _aiSetSelectedModel(model) {
+  var next = String(model || '');
+  if (!_aiIsSupportedModel(next)) return false;
+  _aiAssis.state.selectedModel = next;
+  _aiAssis.state.thinkingEnabled = next === _aiAssis.plusModel;
+  _aiTouch();
+  return true;
+}
+
+function _aiSetXiaoyaServiceMode(mode) {
+  var next = mode === xiaoya.XIAOYA_MODE_CUSTOM ? xiaoya.XIAOYA_MODE_CUSTOM : xiaoya.XIAOYA_MODE_MANAGED;
+  if (next === xiaoya.XIAOYA_MODE_CUSTOM && !_aiAssis.xiaoyaCustomConfig) return false;
+  _aiAssis.state.xiaoyaServiceMode = next;
+  _aiRefreshXiaoyaPublicState();
+  _aiTouch();
+  return true;
+}
+
+function _aiMergeXiaoyaCustomConfig(config) {
+  var current = _aiAssis.xiaoyaCustomConfig || {};
+  var next = config || {};
+  return {
+    mode: xiaoya.XIAOYA_MODE_CUSTOM,
+    baseUrl: next.baseUrl !== undefined ? next.baseUrl : current.baseUrl,
+    apiKey: next.apiKey !== undefined && String(next.apiKey).trim() ? next.apiKey : current.apiKey,
+    model: next.model !== undefined ? next.model : current.model
+  };
+}
+
+function _aiSaveXiaoyaCustomService(config) {
+  if (!_aiAssis.Dbase) throw new Error('Dbase is unavailable');
+  var identity = _aiGetXiaoyaIdentity();
+  if (!identity) throw new Error('Xiaoya device identity is unavailable');
+  var normalized = xiaoya.validateXiaoyaCustomConfig(_aiMergeXiaoyaCustomConfig(config));
+  saveXiaoyaCustomConfig(
+    _aiAssis.Dbase,
+    normalized,
+    _aiXiaoyaDeviceSecret(identity),
+    { Shell: _aiAssis.Shell }
+  );
+  _aiAssis.xiaoyaCustomConfig = normalized;
+  _aiAssis.xiaoyaCustomLoaded = true;
+  _aiAssis.state.xiaoyaServiceMode = xiaoya.XIAOYA_MODE_CUSTOM;
+  _aiAssis.state.xiaoyaConfigError = '';
+  _aiRefreshXiaoyaPublicState();
+  _aiTouch();
+  return {
+    baseUrl: normalized.baseUrl,
+    model: normalized.model,
+    apiKeyMasked: xiaoya.maskXiaoyaApiKey(normalized.apiKey)
+  };
+}
+
+function _aiClearXiaoyaCustomService() {
+  if (_aiAssis.Dbase) clearXiaoyaCustomConfig(_aiAssis.Dbase);
+  _aiAssis.xiaoyaCustomConfig = null;
+  _aiAssis.xiaoyaCustomLoaded = true;
+  _aiAssis.state.xiaoyaServiceMode = xiaoya.XIAOYA_MODE_MANAGED;
+  _aiAssis.state.xiaoyaConfigError = '';
+  _aiRefreshXiaoyaPublicState();
+  _aiTouch();
+  return true;
+}
+
+function _aiTestXiaoyaCustomService(config) {
+  var normalized = xiaoya.validateXiaoyaCustomConfig(_aiMergeXiaoyaCustomConfig(config));
+  return xiaoya.testXiaoyaCustomConnection({
+    Fetch: _aiAssis.Fetch,
+    baseUrl: normalized.baseUrl,
+    apiKey: normalized.apiKey,
+    model: normalized.model
+  });
 }
 
 function _aiSetReasoningDisplayEnabled(enabled) {
@@ -946,13 +1186,196 @@ function _aiBuildApiMessagesForChat(chatId) {
   return filtered;
 }
 
+function _aiBuildTextOnlyMessages(messages) {
+  var result = [];
+  for (var i = 0; i < messages.length; i++) {
+    var message = messages[i] || {};
+    var content = message.content;
+    if (Array.isArray(content)) {
+      var texts = [];
+      for (var j = 0; j < content.length; j++) {
+        var part = content[j];
+        if (part && part.type === 'text' && part.text) texts.push(String(part.text));
+      }
+      content = texts.join('\n').trim() || '[历史图片已省略]';
+    }
+    result.push({ role: message.role, content: content });
+  }
+  return result;
+}
+
+function _aiCountRunningXiaoyaCustomTasks() {
+  var count = 0;
+  for (var chatId in _aiAssis.tasks) {
+    var task = _aiAssis.tasks[chatId];
+    if (task && task.isXiaoya && task.xiaoyaServiceMode === xiaoya.XIAOYA_MODE_CUSTOM) count++;
+  }
+  return count;
+}
+
+function _aiEnsureXiaoyaManagedSession() {
+  var identity = _aiGetXiaoyaIdentity();
+  if (!identity) return Promise.reject(new Error('Xiaoya device identity is unavailable'));
+  var session = _aiAssis.xiaoyaDeviceSession || _aiReadXiaoyaDeviceSession(identity);
+  if (session && session.deviceToken && !session.needsRegistration) {
+    _aiAssis.xiaoyaDeviceSession = session;
+    _aiRefreshXiaoyaPublicState();
+    return Promise.resolve(session);
+  }
+  if (_aiAssis.xiaoyaRegistrationPromise) return _aiAssis.xiaoyaRegistrationPromise;
+  var pending = xiaoya.registerXiaoyaDevice({
+    Fetch: _aiAssis.Fetch,
+    identity: identity,
+    appId: AI_ASSIS_APP_ID,
+    appVersion: nowVersion || '',
+    deviceToken: session && session.deviceToken
+  }).then(function (result) {
+    var saved = {
+      deviceToken: result.deviceToken,
+      deviceId: identity.deviceId,
+      serverDeviceId: result.device_id || result.deviceId || '',
+      registeredAt: _aiNowSec()
+    };
+    _aiWriteXiaoyaDeviceSession(saved);
+    _aiRefreshXiaoyaPublicState();
+    _aiTouch();
+    _aiAssis.xiaoyaRegistrationPromise = null;
+    return saved;
+  }, function (error) {
+    _aiAssis.xiaoyaRegistrationPromise = null;
+    if (error && Number(error.status) === 409) _aiMarkXiaoyaManagedRecoveryRequired(session);
+    else if (session && session.deviceToken) _aiMarkXiaoyaSessionForRegistration(session);
+    throw error;
+  });
+  _aiAssis.xiaoyaRegistrationPromise = pending;
+  return pending;
+}
+
+function _aiRecoverXiaoyaManagedService(recoveryCode) {
+  _aiEnsureState();
+  if (_aiAssis.state.xiaoyaServiceMode !== xiaoya.XIAOYA_MODE_MANAGED) {
+    return Promise.reject(new Error('Xiaoya device recovery is only available for the managed service'));
+  }
+  if (!_aiAssis.state.xiaoyaManagedRecoveryRequired) {
+    return Promise.reject(new Error('Xiaoya device recovery is not required'));
+  }
+  var identity = _aiGetXiaoyaIdentity();
+  if (!identity) return Promise.reject(new Error('Xiaoya device identity is unavailable'));
+  if (_aiAssis.xiaoyaRegistrationPromise) {
+    return Promise.reject(new Error('Xiaoya device operation is already running'));
+  }
+  var pending = xiaoya.recoverXiaoyaDevice({
+    Fetch: _aiAssis.Fetch,
+    identity: identity,
+    appId: AI_ASSIS_APP_ID,
+    appVersion: nowVersion || '',
+    recoveryCode: recoveryCode
+  }).then(function (result) {
+    var saved = {
+      deviceToken: result.deviceToken,
+      deviceId: identity.deviceId,
+      serverDeviceId: result.device_id || result.deviceId || '',
+      registeredAt: _aiNowSec(),
+      recoveredAt: _aiNowSec()
+    };
+    _aiWriteXiaoyaDeviceSession(saved);
+    _aiRefreshXiaoyaPublicState();
+    _aiTouch();
+    _aiAssis.xiaoyaRegistrationPromise = null;
+    return saved;
+  }, function (error) {
+    _aiAssis.xiaoyaRegistrationPromise = null;
+    throw error;
+  });
+  _aiAssis.xiaoyaRegistrationPromise = pending;
+  return pending.then(function (saved) {
+    return { ok: true, deviceId: _aiSafeStr(saved.deviceId) };
+  });
+}
+
+function _aiFormatXiaoyaError(error) {
+  var message = _aiSafeStr(error && error.message ? error.message : error) || '小娅服务请求失败';
+  if (error && Number(error.status) === 429) {
+    var quota = error.quota || {};
+    var dimensionLabels = {
+      minute: '每分钟请求额度',
+      hour: '每小时请求额度',
+      day: '今日请求额度',
+      token_day: '今日 token 额度'
+    };
+    message = '小娅额度已用尽';
+    if (quota.dimension && dimensionLabels[quota.dimension]) message += '（' + dimensionLabels[quota.dimension] + '）';
+    if (quota.remaining && (quota.remaining.day !== undefined || quota.remaining.token_day !== undefined)) {
+      var remainingParts = [];
+      if (quota.remaining.day !== undefined) remainingParts.push('今日剩余 ' + _aiSafeStr(quota.remaining.day) + ' 次');
+      if (quota.remaining.token_day !== undefined) remainingParts.push(_aiSafeStr(quota.remaining.token_day) + ' token');
+      if (remainingParts.length) message += '，' + remainingParts.join('，');
+    }
+  }
+  if (error && error.retryAfter) message += '，请在 ' + _aiSafeStr(error.retryAfter) + ' 秒后重试';
+  return message;
+}
+
+function _aiStartXiaoyaController(task, apiMessages, serviceMode, session) {
+  if (_aiAssis.tasks[task.chatId] !== task) return false;
+  var custom = serviceMode === xiaoya.XIAOYA_MODE_CUSTOM ? _aiAssis.xiaoyaCustomConfig : null;
+  if (serviceMode === xiaoya.XIAOYA_MODE_CUSTOM && !custom) {
+    _aiAppendToAssistant(task, '[小娅自定义服务尚未配置]', '');
+    _aiFinishTask(task, true, '小娅自定义服务尚未配置');
+    return false;
+  }
+  var controller = xiaoya.xiaoyaChatStream({
+    Fetch: _aiAssis.Fetch,
+    mode: serviceMode,
+    deviceToken: session && session.deviceToken,
+    baseUrl: custom && custom.baseUrl,
+    apiKey: custom && custom.apiKey,
+    model: custom ? custom.model : xiaoya.XIAOYA_DEFAULT_MODEL,
+    messages: apiMessages,
+    onTaskId: function (remoteTaskId) {
+      task.remoteTaskId = remoteTaskId;
+      var run = _aiEnsureRun(task.chatId);
+      if (run) run.taskId = remoteTaskId;
+      _aiTouch();
+    },
+    onMeta: function (meta) {
+      var run = _aiEnsureRun(task.chatId);
+      if (run && meta && meta.quota) run.quota = meta.quota;
+    },
+    onDelta: function (value) { _aiAppendToAssistant(task, value, ''); },
+    onReasoningDelta: function (value) { _aiAppendToAssistant(task, '', value); },
+    onDone: function () { _aiFinishTask(task, false, ''); },
+    onError: function (error) {
+      if (serviceMode === xiaoya.XIAOYA_MODE_MANAGED && error && Number(error.status) === 401) {
+        _aiMarkXiaoyaSessionForRegistration(session);
+      }
+      if (error && error.quota) {
+        var run = _aiEnsureRun(task.chatId);
+        if (run) run.quota = error.quota;
+      }
+      var message = _aiFormatXiaoyaError(error);
+      _aiAppendToAssistant(task, '[小娅服务错误: ' + message + ']', '');
+      _aiFinishTask(task, true, message);
+    }
+  });
+  if (_aiAssis.tasks[task.chatId] === task) {
+    task.handle = controller;
+    return true;
+  }
+  if (controller && controller.destroy) controller.destroy();
+  return false;
+}
+
 function _aiStartChatTask(chatId, apiMessages) {
   if (!_aiAssis.Fetch) return false;
   var sid = String(chatId || '');
   if (!sid) return false;
   if (_aiAssis.tasks[sid]) return false;
-  var auth = _aiBuildAuthHeaders();
-  if (!auth) {
+  var selectedModel = _aiAssis.state.selectedModel || (_aiAssis.state.thinkingEnabled ? _aiAssis.plusModel : _aiAssis.flashModel);
+  var useXiaoya = selectedModel === _aiAssis.xiaoyaModel;
+  if (useXiaoya) apiMessages = _aiBuildTextOnlyMessages(apiMessages);
+  var auth = useXiaoya ? null : _aiBuildAuthHeaders();
+  if (!useXiaoya && !auth) {
     var list = _aiAssis.state.messageStore[sid];
     if (!Array.isArray(list)) list = _aiAssis.state.messageStore[sid] = [];
     list.push(_aiBuildAssistantMessage('【系统提示】请先在设置中登录砂糖账号。', ''));
@@ -964,9 +1387,9 @@ function _aiStartChatTask(chatId, apiMessages) {
   for (var k = 0; k < apiMessages.length; k++) {
     if (Array.isArray(apiMessages[k].content)) { hasVision = true; break; }
   }
-  var model = _aiAssis.state.thinkingEnabled ? _aiAssis.plusModel : _aiAssis.flashModel;
+  var model = selectedModel;
   var body = { model: model, messages: apiMessages, stream: true };
-  if (_aiAssis.state.thinkingEnabled) body.reasoning = { enabled: true };
+  if (model === _aiAssis.plusModel) body.reasoning = { enabled: true };
   if (hasVision) body.max_tokens = 4096;
   var list2 = _aiAssis.state.messageStore[sid];
   if (!Array.isArray(list2)) list2 = _aiAssis.state.messageStore[sid] = [];
@@ -992,9 +1415,30 @@ function _aiStartChatTask(chatId, apiMessages) {
     hasContent: false,
     startedAt: Date.now(),
     handle: null,
-    timer: null
+    timer: null,
+    isXiaoya: useXiaoya,
+    xiaoyaServiceMode: useXiaoya ? _aiAssis.state.xiaoyaServiceMode : '',
+    remoteTaskId: ''
   };
   _aiAssis.tasks[sid] = task;
+  if (useXiaoya) {
+    _aiTouch();
+    _aiSyncDesktopMessages(_aiAssis.Dbase);
+    _aiNotifyStart(task);
+    if (task.xiaoyaServiceMode === xiaoya.XIAOYA_MODE_CUSTOM) {
+      _aiStartXiaoyaController(task, apiMessages, task.xiaoyaServiceMode, null);
+    } else {
+      _aiEnsureXiaoyaManagedSession().then(function (session) {
+        _aiStartXiaoyaController(task, apiMessages, xiaoya.XIAOYA_MODE_MANAGED, session);
+      }).catch(function (error) {
+        if (_aiAssis.tasks[sid] !== task) return;
+        var message = _aiFormatXiaoyaError(error);
+        _aiAppendToAssistant(task, '[小娅服务错误: ' + message + ']', '');
+        _aiFinishTask(task, true, message);
+      });
+    }
+    return true;
+  }
   if (_aiAssis.Fetch.fetchStream) {
     task.handle = _aiAssis.Fetch.fetchStream(_aiAssis.apiBase + '/chat/completions', {
       method: 'POST',
@@ -1225,6 +1669,10 @@ function _aiSend(chatId, text, images) {
   var sid = String(chatId || '');
   if (!sid) return false;
   if (_aiIsChatRunning(sid)) return false;
+  if (_aiAssis.state.selectedModel === _aiAssis.xiaoyaModel && Array.isArray(images) && images.length > 0) return false;
+  if (_aiAssis.state.selectedModel === _aiAssis.xiaoyaModel &&
+      _aiAssis.state.xiaoyaServiceMode === xiaoya.XIAOYA_MODE_CUSTOM &&
+      _aiCountRunningXiaoyaCustomTasks() >= 2) return false;
   var list = _aiAssis.state.messageStore[sid];
   if (!Array.isArray(list)) list = _aiAssis.state.messageStore[sid] = [];
   var content = _aiBuildUserContent(text, images);
@@ -1241,6 +1689,9 @@ function _aiRegenerate(chatId) {
   var sid = String(chatId || '');
   if (!sid) return false;
   if (_aiIsChatRunning(sid)) return false;
+  if (_aiAssis.state.selectedModel === _aiAssis.xiaoyaModel &&
+      _aiAssis.state.xiaoyaServiceMode === xiaoya.XIAOYA_MODE_CUSTOM &&
+      _aiCountRunningXiaoyaCustomTasks() >= 2) return false;
   var list = _aiAssis.state.messageStore[sid];
   if (!Array.isArray(list)) list = _aiAssis.state.messageStore[sid] = [];
   var lastUser = -1;
@@ -1283,6 +1734,7 @@ export function aiAssisInit(ctx, M, metaOnly) {
       _aiTouch();
     } else {
       _aiEnsureState();
+      _aiLoadXiaoyaRuntime();
     }
   }
 }
@@ -1353,6 +1805,23 @@ export function aiAssisCreateChatWithMessages(messages, name, switchTo) {
   return id;
 }
 export function aiAssisSetThinkingEnabled(enabled) { _aiSetThinkingEnabled(enabled); }
+export function aiAssisSetSelectedModel(model) { return _aiSetSelectedModel(model); }
+export function aiAssisSetXiaoyaServiceMode(mode) { return _aiSetXiaoyaServiceMode(mode); }
+export function aiAssisSaveXiaoyaCustomService(config) { return _aiSaveXiaoyaCustomService(config); }
+export function aiAssisClearXiaoyaCustomService() { return _aiClearXiaoyaCustomService(); }
+export function aiAssisTestXiaoyaCustomService(config) { return _aiTestXiaoyaCustomService(config); }
+export function aiAssisGetXiaoyaDeviceIdentity() {
+  var identity = _aiGetXiaoyaIdentity();
+  return identity ? JSON.parse(JSON.stringify(identity)) : null;
+}
+export function aiAssisGetXiaoyaQuota() {
+  return _aiEnsureXiaoyaManagedSession().then(function (session) {
+    return xiaoya.getXiaoyaQuota({ Fetch: _aiAssis.Fetch, deviceToken: session.deviceToken });
+  });
+}
+export function aiAssisRecoverXiaoyaManagedService(recoveryCode) {
+  return _aiRecoverXiaoyaManagedService(recoveryCode);
+}
 export function aiAssisSetReasoningDisplayEnabled(enabled) { _aiSetReasoningDisplayEnabled(enabled); }
 export function aiAssisSetRetention(totalRetention, cotRetention) { _aiSetRetention(totalRetention, cotRetention); }
 export function aiAssisSetCurrentPresetName(name) { _aiSetCurrentPresetName(name); }
@@ -1419,6 +1888,17 @@ export const aiAssisMixin = {
       this.totalRetention = typeof s.totalRetention === 'number' ? s.totalRetention : -1;
       this.cotRetention = typeof s.cotRetention === 'number' ? s.cotRetention : -1;
       this.thinkingEnabled = !!s.thinkingEnabled;
+      this.selectedModel = typeof s.selectedModel === 'string' ? s.selectedModel : _aiAssis.flashModel;
+      this.xiaoyaServiceMode = s.xiaoyaServiceMode === xiaoya.XIAOYA_MODE_CUSTOM ? xiaoya.XIAOYA_MODE_CUSTOM : xiaoya.XIAOYA_MODE_MANAGED;
+      this.xiaoyaCustomConfigured = !!s.xiaoyaCustomConfigured;
+      this.xiaoyaCustomBaseUrl = _aiSafeStr(s.xiaoyaCustomBaseUrl);
+      this.xiaoyaCustomModel = _aiSafeStr(s.xiaoyaCustomModel) || xiaoya.XIAOYA_DEFAULT_MODEL;
+      this.xiaoyaCustomApiKeyMasked = _aiSafeStr(s.xiaoyaCustomApiKeyMasked);
+      this.xiaoyaConfigError = _aiSafeStr(s.xiaoyaConfigError);
+      this.xiaoyaDeviceId = _aiSafeStr(s.xiaoyaDeviceId);
+      this.xiaoyaManagedRegistered = !!s.xiaoyaManagedRegistered;
+      this.xiaoyaManagedRecoveryRequired = !!s.xiaoyaManagedRecoveryRequired;
+      this.xiaoyaManagedRecoveryMessage = _aiSafeStr(s.xiaoyaManagedRecoveryMessage);
       if (this.reasoningDisplayEnabled !== undefined) this.reasoningDisplayEnabled = s.reasoningDisplayEnabled !== false;
       this.presets = Array.isArray(s.presets) ? s.presets : [];
       this.currentPresetName = typeof s.currentPresetName === 'string' ? s.currentPresetName : '';

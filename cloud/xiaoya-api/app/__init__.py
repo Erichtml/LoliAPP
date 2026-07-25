@@ -1,0 +1,1 @@
+"""Xiaoya API service."""
