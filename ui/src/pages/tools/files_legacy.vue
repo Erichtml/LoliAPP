@@ -3,6 +3,10 @@
 
     <!-- ================= 侧边栏 ================= -->
     <div class="sidebar">
+      <div :class="['tab-item', currentTab === 'files' ? 'tab-active' : '']" @click="switchTab('files')">
+        <text :class="['tab-text', currentTab === 'files' ? 'text-active' : '']">本地</text>
+        <div class="tab-indicator" v-if="currentTab === 'files'"></div>
+      </div>
       <div :class="['tab-item', currentTab === 'search' ? 'tab-active' : '']" @click="switchTab('search')">
         <text :class="['tab-text', currentTab === 'search' ? 'text-active' : '']">搜索</text>
         <div class="tab-indicator" v-if="currentTab === 'search'"></div>
@@ -61,7 +65,7 @@
       </div>
 
       <!-- === TAB 2: 本地文件 === -->
-      <div v-if="false" class="panel-files">
+      <div v-show="currentTab === 'files'" class="panel-files">
 
         <!-- 目录窗口竖栏 -->
         <div class="dirbar">
@@ -148,7 +152,6 @@
             <div :class="['square-btn', canPaste ? '' : 'btn-disabled']" @click="actionPaste">
               <text :class="['sq-text', canPaste ? '' : 'text-disabled']">粘贴</text>
             </div>
-            <div class="square-btn terminal-btn" @click="openTerminal"><text class="sq-text">终端</text></div>
           </div>
         </div>
       </div>
@@ -374,6 +377,11 @@
 
 <script>
 import { FILES_CLOUD_API_BASE_URL, openKeyboard } from '../../res/base.js';
+import {
+  isAudioFile as isSupportedAudioFile,
+  isImageFile as isSupportedImageFile,
+  isVideoFile as isSupportedVideoFile,
+} from '../../res/mediaFormats.js';
 import { acquireFetchUpdater, releaseFetchUpdater } from '../../base-page.js';
 
 export default {
@@ -784,10 +792,12 @@ export default {
       const name = String(item.name || '').toLowerCase();
       if (this.isVideoFile(name)) {
         this.openVideoPlayer(item.path, item.name);
-      } else if (name.endsWith('.txt')) {
-        $falcon.navTo('tools_reader', { path: item.path });
-      } else if (this.filesBridge && typeof this.filesBridge.openFile === 'function') {
-        this.filesBridge.openFile(item.path);
+      } else if (this.isAudioFile(name)) {
+        this.openAudioPlayer(item.path, item.name);
+      } else if (this.isImageFile(name)) {
+        this.openImageViewer(item.path, item.name);
+      } else if (item.type === 'text' || name.endsWith('.txt')) {
+        $falcon.navTo('tools_reader', { path: item.path, title: item.name || '' });
       } else {
         this.toast('当前文件类型无法直接打开');
       }
@@ -839,8 +849,12 @@ export default {
     },
     async searchResultExists(item) {
       if (!item || !item.path) return false;
+      // Search results already come from the native index. A missing optional
+      // shell must not turn a valid result into a dead-end action dialog.
+      if (!this.shell || !this.shell.exec) return true;
       const quotedPath = '"' + this.shellEscape(item.path) + '"';
       const result = await this.runSearchShellCommand('test -e ' + quotedPath + ' || test -L ' + quotedPath);
+      if (result.code < 0) return true;
       return result.code === 0;
     },
     async tryUninstallAmrApp(item) {
@@ -935,7 +949,25 @@ export default {
     locateSearchResult(item) {
       if (!item || !item.path) return;
       const targetPath = this.normalizePath(item.isDir ? item.path : (item.parentPath || '/'));
-      $falcon.navTo('tools_files', { initialPath: targetPath });
+      const targetName = item.isDir ? '' : String(item.name || item.path.split('/').pop() || '');
+
+      if (!Array.isArray(this.dirWindows) || this.dirWindows.length === 0) this.initDirWindows();
+      let activeIndex = this.dirWindows.findIndex((window) => window && window.id === this.activeDirId);
+      if (activeIndex < 0 && this.dirWindows.length > 0) {
+        activeIndex = 0;
+        this.activeDirId = this.dirWindows[0].id;
+      }
+      if (activeIndex < 0) {
+        const id = String(Date.now());
+        this.dirWindows = [{ id, path: targetPath }];
+        this.activeDirId = id;
+      } else {
+        this.dirWindows[activeIndex].path = targetPath;
+      }
+
+      this.currentPath = targetPath;
+      this.currentTab = 'files';
+      this.refreshFiles(targetName);
     },
 
     initBridge() {
@@ -960,6 +992,9 @@ export default {
           this.shell = Bridge.Shell || (Bridge.default && Bridge.default.Shell) || null;
 
           if (this.filesBridge) {
+            this.loadLastPath();
+            this.initDirWindows();
+            this.refreshFiles();
             this.currentTab = 'search';
             this.enterSearchTab();
           }
@@ -1192,12 +1227,15 @@ export default {
       } catch(e) {}
     },
 
-    refreshFiles() {
+    refreshFiles(selectedName) {
       if (!this.filesBridge || !this.filesBridge.listFiles) return;
       try {
         const list = this.filesBridge.listFiles(this.currentPath);
         this.fileList = list || [];
-        this.selectedFile = null;
+        const expectedName = String(selectedName || '');
+        this.selectedFile = expectedName
+          ? this.fileList.find((item) => item && item.name === expectedName) || null
+          : null;
         this.saveLastPath(); // 每次刷新目录时保存
         this.syncActiveDirPath();
       } catch(e) {}
@@ -1295,14 +1333,14 @@ export default {
       if (!file) return false;
       if (file.type === 'folder' || file.is_dir) return true;
       const name = (file.name || '').toLowerCase();
-      if (name.endsWith('.txt')) return true;
+      if (file.type === 'text' || name.endsWith('.txt')) return true;
       if (this.isVideoFile(name) || this.isAudioFile(name) || this.isImageFile(name)) return true;
       return false;
     },
     canOpenWithReader(file) {
       if (!file || file.type === 'folder' || file.is_dir) return false;
       const name = (file.name || '').toLowerCase();
-      if (name.endsWith('.txt')) return false;
+      if (file.type === 'text' || name.endsWith('.txt')) return false;
       if (this.isVideoFile(name) || this.isAudioFile(name) || this.isImageFile(name) || this.isAmrFile(name)) return false;
       return true;
     },
@@ -1315,15 +1353,16 @@ export default {
         if (this.isVideoFile(file.name)) this.openVideoPlayer(fullPath, file.name);
         else if (this.isAudioFile(file.name)) this.openAudioPlayer(fullPath, file.name);
         else if (this.isImageFile(file.name)) this.openImageViewer(fullPath, file.name);
-        else if (file.name.toLowerCase().endsWith('.txt')) $falcon.navTo('tools_reader', { path: fullPath });
+        else if (file.type === 'text' || file.name.toLowerCase().endsWith('.txt')) $falcon.navTo('tools_reader', { path: fullPath, title: file.name || '' });
         else this.toast('当前文件类型没有专用打开方式');
       }
     },
 
     switchTab(tab) {
-      if (tab !== 'search') return;
-      this.currentTab = 'search';
-      this.enterSearchTab();
+      if (tab !== 'files' && tab !== 'search') return;
+      this.currentTab = tab;
+      if (tab === 'search') this.enterSearchTab();
+      if (tab === 'files') this.refreshFiles();
     },
 
     onFileClick(file) { this.selectedFile = file; },
@@ -1333,19 +1372,16 @@ export default {
     },
 
     isVideoFile(name) {
-      const exts = ['.mp4', '.avi', '.mkv', '.mov', '.wmv', '.flv', '.webm', '.m4v'];
-      return exts.some((ext) => String(name || '').toLowerCase().endsWith(ext));
+      return isSupportedVideoFile(name);
     },
     isAudioFile(name) {
-      const exts = ['.mp3', '.wav', '.flac', '.aac', '.m4a', '.ogg', '.wma', '.opus'];
-      return exts.some((ext) => String(name || '').toLowerCase().endsWith(ext));
+      return isSupportedAudioFile(name);
     },
     isAmrFile(name) {
       return (name || '').toLowerCase().endsWith('.amr');
     },
     isImageFile(name) {
-      const exts = ['.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp'];
-      return exts.some((ext) => String(name || '').toLowerCase().endsWith(ext));
+      return isSupportedImageFile(name);
     },
     installAmr(file) {
       if (!file) return;
@@ -1358,15 +1394,8 @@ export default {
       }
     },
     openVideoPlayer(videoPath, title) { $falcon.navTo('tools_video', { path: videoPath, title: title || '' }); },
-    openAudioPlayer(audioPath) {
-      if (this.filesBridge && typeof this.filesBridge.openFile === 'function') this.filesBridge.openFile(audioPath);
-      else this.toast('当前文件类型无法直接打开');
-    },
-    openImageViewer(imagePath) {
-      if (this.filesBridge && typeof this.filesBridge.openFile === 'function') this.filesBridge.openFile(imagePath);
-      else this.toast('当前文件类型无法直接打开');
-    },
-    openTerminal() { this.toast('请从上游文件管理器使用相关功能'); },
+    openAudioPlayer(audioPath, title) { $falcon.navTo('tools_audio', { path: audioPath, title: title || '' }); },
+    openImageViewer(imagePath, title) { $falcon.navTo('tools_image', { path: imagePath, title: title || '' }); },
     playCloudVideo(item) {
       const videoUrl = `${this.apiBase}/api/download?path=${encodeURIComponent(item.path)}`;
       $falcon.navTo('tools_video', { path: videoUrl });
@@ -1538,8 +1567,6 @@ export default {
 .mini-btn-txt { color: #8E8E93; font-size: 11px; font-weight: bold; }
 .highlight-btn { background-color: rgba(30,206,155,0.1); }
 .highlight-txt { color: #1ECE9B; }
-.terminal-btn { background-color: #0A84FF; }
-
 /* 列表项 */
 .file-item {
   flex-direction: row;

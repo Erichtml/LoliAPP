@@ -10,7 +10,7 @@ static const char* kKnownPageKeys[] = {
     // Upstream app.json.
     "index", "desktop",
     "tools_files", "tools_video", "tools_camera", "tools_keyboard",
-    "tools_settings", "tools_reader", "tools_gallery", "tools_shell",
+    "tools_settings", "tools_reader", "tools_gallery",
     "tools_admin",
     "apps_browser", "apps_webui", "apps_fanqie", "apps_assis",
     "apps_chaty", "apps_music", "apps_chats", "apps_bilis",
@@ -41,6 +41,7 @@ static const char* kKnownPageKeys[] = {
 
     // Preserved local pages and hidden routes.
     "tools_settings_legacy", "tools_files_legacy",
+    "tools_audio", "tools_image",
 };
 
 static bool isKnownPage(const char* pageKey) {

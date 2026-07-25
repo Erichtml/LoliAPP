@@ -1,0 +1,13 @@
+[Unit]
+Description=Renew Xiaoya short-lived IP certificate
+OnFailure=certbot-renew-failure@%n.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/certbot/bin/certbot renew --quiet
+ExecStartPost=/usr/bin/systemctl reload nginx
+ExecStartPost=/usr/bin/rm -f /var/lib/xiaoya-api/cert-renewal-failed
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/etc/letsencrypt /var/lib/letsencrypt /var/log/letsencrypt /var/lib/xiaoya-api /var/www/certbot

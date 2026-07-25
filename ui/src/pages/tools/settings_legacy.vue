@@ -1,7 +1,7 @@
 <template>
-  <div class="root">
+  <div :class="['root', embedded ? 'embedded-root' : '']">
 
-    <scroller class="sidebar" show-scrollbar="false" over-scroll="60" over-fling="60">
+    <scroller v-if="!embedded" class="sidebar" show-scrollbar="false" over-scroll="60" over-fling="60">
       <div class="sidebar-content">
         <text class="header-title">设置</text>
 
@@ -23,7 +23,7 @@
       </div>
     </scroller>
 
-    <scroller class="main-panel" show-scrollbar="false" ref="mainScroller" over-scroll="60" over-fling="60">
+    <scroller :class="['main-panel', embedded ? 'embedded-main-panel' : '']" show-scrollbar="false" ref="mainScroller" over-scroll="60" over-fling="60">
       <div class="main-content">
 
         <!-- ================= 0. 蓝牙设置 ================= -->
@@ -1151,8 +1151,13 @@ import {
   openKeyboard
 } from '../../res/base.js';
 import { nowVersion, isCvi, buildCode as generatedBuildCode, clib, appid, pstoreBaseUrl } from '../../res/version.js';
+import { DEFAULT_API_BASE, ROUTE_BEIJING, ROUTE_HK, ROUTE_CUSTOM, loadApiBase, saveApiBase, loadApiRoute, saveApiRoute, getApiRouteLabel } from '../../utils/api-config.js';
 
 export default {
+  props: {
+    embedded: { type: Boolean, default: false },
+    initialNav: { type: Number, default: 8 },
+  },
   data() {
     return {
       bridgeModule: null,
@@ -1160,7 +1165,7 @@ export default {
       shell: null,
       video: null,
       Dbase: null,
-      activeNav: 8,
+      activeNav: Number(this.initialNav) === 9 ? 9 : 8,
 
       navItems: [
         { id: 8, label: '电源管理', sub: '电池与耗电模式', icon: require('./src/res/imgs/settings.png'), bg: '#34C759' },
@@ -1475,9 +1480,17 @@ export default {
       return '保持系统当前调度与计算器原有后台行为。';
     }
   },
+  watch: {
+    initialNav(value) {
+      if (this.embedded) {
+        this.activeNav = Number(value) === 9 ? 9 : 8;
+        this.updateSystemPolling();
+      }
+    }
+  },
   mounted() {
     this.applyInitialNavOptions();
-    try { var M = require('bridge'); if (M.__pageContext) M.__pageContext.setPageId('tools_settings_legacy'); } catch(e) {console.error(e)}
+    try { var M = require('bridge'); if (M.__pageContext) M.__pageContext.setPageId(this.embedded ? 'tools_settings' : 'tools_settings_legacy'); } catch(e) {console.error(e)}
     setTimeout(() => this.init(), 400);
   },
   onNewOptions(options) {
@@ -1487,7 +1500,7 @@ export default {
   onShow() {
     try {
       var M = this.bridgeModule || require('bridge');
-      if (M && M.__pageContext) M.__pageContext.setPageId('tools_settings_legacy');
+      if (M && M.__pageContext) M.__pageContext.setPageId(this.embedded ? 'tools_settings' : 'tools_settings_legacy');
     } catch (e) {}
     this.appVisible = true;
     this.updateSystemPolling();
@@ -1517,6 +1530,10 @@ export default {
   },
   methods: {
     applyInitialNavOptions(options) {
+      if (this.embedded) {
+        this.activeNav = Number(this.initialNav) === 9 ? 9 : 8;
+        return;
+      }
       var opts = options || (this.$page && (this.$page.options || this.$page.loadOptions)) || {};
       var nextNav = Number(opts.initialNav);
       this.activeNav = nextNav === 9 ? 9 : 8;
@@ -3679,6 +3696,13 @@ export default {
   height: 100%;
   flex-direction: row;
   background-color: #000000;
+}
+.embedded-root {
+  flex: 1;
+  width: auto;
+}
+.embedded-main-panel {
+  width: 100%;
 }
 
 /* ===== 左侧导航栏 ===== */

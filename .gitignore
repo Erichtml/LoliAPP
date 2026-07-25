@@ -22,3 +22,8 @@ ui/pnpm-lock.yaml
 ui/src/pages/apps/qqbot.py
 ui/src/pages/apps/chaty.py
 cloud/__pycache__/
+
+# Local debug artifacts and reference docs
+.dbg/
+weex*.md
+*文档*.md

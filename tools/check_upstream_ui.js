@@ -13,11 +13,27 @@ const allowedDifferences = new Map([
   ['src/app.js', 'changed'],
   ['src/app.json', 'changed'],
   ['src/base-page.js', 'changed'],
+  ['src/pages/index/desktop.vue', 'changed'],
+  ['src/pages/apps/bilis.vue', 'changed'],
+  ['src/pages/apps/assis.vue', 'changed'],
+  ['src/pages/apps/README_xiaoya.md', 'added'],
   ['src/pages/tools/settings.vue', 'changed'],
   ['src/pages/tools/files.vue', 'changed'],
   ['src/pages/tools/settings_legacy.vue', 'added'],
   ['src/pages/tools/files_legacy.vue', 'added'],
+  ['src/pages/tools/audio.vue', 'added'],
+  ['src/pages/tools/image.vue', 'added'],
+  ['src/pages/tools/shell.vue', 'missing'],
+  ['src/res/desktop/shell1.png', 'missing'],
+  ['src/res/mediaFormats.js', 'added'],
   ['src/res/playbackSettings.js', 'added'],
+  ['src/res/reduced-motion.js', 'added'],
+  ['src/res/device-identity.js', 'added'],
+  ['src/res/xiaoya-crypto.js', 'added'],
+  ['src/res/xiaoya-persona.js', 'added'],
+  ['src/res/xiaoya.js', 'added'],
+  ['src/res/other.js', 'changed'],
+  ['src/utils/api-config.js', 'added'],
 ]);
 
 function normalize(relativePath) {
@@ -25,7 +41,8 @@ function normalize(relativePath) {
 }
 
 function isIgnored(relativePath) {
-  return relativePath.split('/').includes('__pycache__') || /\.py[co]$/.test(relativePath);
+  return relativePath.split('/').includes('__pycache__') ||
+    /\.py[co]$/.test(relativePath);
 }
 
 function collect(root) {
@@ -47,7 +64,8 @@ function collect(root) {
 }
 
 function digest(filePath) {
-  return crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
+  const source = fs.readFileSync(filePath, 'utf8').replace(/\r\n/g, '\n');
+  return crypto.createHash('sha256').update(source, 'utf8').digest('hex');
 }
 
 if (!fs.existsSync(upstreamUiRoot)) {

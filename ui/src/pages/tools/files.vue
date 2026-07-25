@@ -107,6 +107,11 @@
 
 <script>
 import { openKeyboard } from '../../res/base.js';
+import {
+  isAudioFile as isSupportedAudioFile,
+  isImageFile as isSupportedImageFile,
+  isVideoFile as isSupportedVideoFile,
+} from '../../res/mediaFormats.js';
 
 export default {
   data() {
@@ -407,21 +412,21 @@ export default {
     openWithReader(file) {
       if (!file) return;
       const fullPath = (this.currentPath === '/' ? '' : this.currentPath) + '/' + file.name;
-      $falcon.navTo('tools_reader', { path: fullPath });
+      $falcon.navTo('tools_reader', { path: fullPath, title: file.name || '' });
     },
     canOpenFile(file) {
       if (!file) return false;
       if (file.type === 'folder' || file.is_dir) return true;
       const name = (file.name || '').toLowerCase();
-      if (name.endsWith('.txt')) return true;
-      if (this.isVideoFile(name) || this.isImageFile(name)) return true;
+      if (file.type === 'text' || name.endsWith('.txt')) return true;
+      if (this.isVideoFile(name) || this.isAudioFile(name) || this.isImageFile(name)) return true;
       return false;
     },
     canOpenWithReader(file) {
       if (!file || file.type === 'folder' || file.is_dir) return false;
       const name = (file.name || '').toLowerCase();
-      if (name.endsWith('.txt')) return false;
-      if (this.isVideoFile(name) || this.isImageFile(name) || this.isAmrFile(name)) return false;
+      if (file.type === 'text' || name.endsWith('.txt')) return false;
+      if (this.isVideoFile(name) || this.isAudioFile(name) || this.isImageFile(name) || this.isAmrFile(name)) return false;
       return true;
     },
 
@@ -430,12 +435,11 @@ export default {
         this.enterDir(file.name);
       } else {
         const fullPath = (this.currentPath === '/' ? '' : this.currentPath) + '/' + file.name;
-        if (this.isVideoFile(file.name)) this.openVideoPlayer(fullPath);
-        else if (file.name.toLowerCase().endsWith('.txt')) $falcon.navTo('tools_reader', { path: fullPath });
-        else if (this.filesBridge && this.filesBridge.openFile) {
-          this.toast("正在打开: " + file.name);
-          this.filesBridge.openFile(fullPath);
-        }
+        if (this.isVideoFile(file.name)) this.openVideoPlayer(fullPath, file.name);
+        else if (this.isAudioFile(file.name)) this.openAudioPlayer(fullPath, file.name);
+        else if (this.isImageFile(file.name)) this.openImageViewer(fullPath, file.name);
+        else if (file.type === 'text' || file.name.toLowerCase().endsWith('.txt')) $falcon.navTo('tools_reader', { path: fullPath, title: file.name || '' });
+        else this.toast('当前文件类型没有专用打开方式');
       }
     },
     
@@ -446,15 +450,16 @@ export default {
     },
 
     isVideoFile(name) {
-      const exts = ['.mp4', '.avi', '.mkv', '.mov', '.wmv', '.flv', '.webm', '.m4v'];
-      return exts.some(ext => (name || '').toLowerCase().endsWith(ext));
+      return isSupportedVideoFile(name);
+    },
+    isAudioFile(name) {
+      return isSupportedAudioFile(name);
     },
     isAmrFile(name) {
       return (name || '').toLowerCase().endsWith('.amr');
     },
     isImageFile(name) {
-      const exts = ['.png', '.jpg', '.jpeg', '.gif', '.bmp', '.webp', '.svg'];
-      return exts.some(ext => (name || '').toLowerCase().endsWith(ext));
+      return isSupportedImageFile(name);
     },
     getImagePreviewUrl(file) {
       if (!file) return '';
@@ -471,7 +476,9 @@ export default {
         this.toast('Shell 模块不可用');
       }
     },
-    openVideoPlayer(videoPath) { $falcon.navTo('tools_video', { path: videoPath }); },
+    openVideoPlayer(videoPath, title) { $falcon.navTo('tools_video', { path: videoPath, title: title || '' }); },
+    openAudioPlayer(audioPath, title) { $falcon.navTo('tools_audio', { path: audioPath, title: title || '' }); },
+    openImageViewer(imagePath, title) { $falcon.navTo('tools_image', { path: imagePath, title: title || '' }); },
     openFileSearch() { $falcon.navTo('tools_files_legacy', { initialTab: 'search' }); },
     getTagText(type) {
       const map = { 'folder':'目录', 'text':'文档', 'img':'图片', 'video':'视频', 'arm':'应用', 'file':'文件' };

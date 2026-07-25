@@ -245,51 +245,99 @@
     <!-- 视频详情弹窗 -->
     <div v-if="showModal" class="ov" @click="eatEvent" @tap="eatEvent">
       <div class="pn">
-        <text class="p-title">{{ currentVideo.title }}</text>
-        <text class="p-meta">{{ currentVideo.author }} · {{ currentVideo.bvid }} · {{ formatNum(currentVideo.play) }}</text>
-        <div class="p-btns">
-          <div class="pb pb-w" @click="getVideoUrl" @tap="getVideoUrl">
-            <text class="pb-t pb-dark">播放</text>
-          </div>
-          <div class="pb pb-g" @click="onBackgroundListenClick" @tap="onBackgroundListenClick">
-            <text class="pb-t">{{ backgroundListenButtonText() }}</text>
-          </div>
-          <div v-if="!currentVideo.is_local" class="pb pb-b" @click="onDownloadClick" @tap="onDownloadClick">
-            <text class="pb-t">下载</text>
-          </div>
-          <div v-if="currentVideo.is_local" class="pb pb-r" @click="onDeleteLocal" @tap="onDeleteLocal">
-            <text class="pb-t">删除</text>
-          </div>
-          <div v-if="hasUpMid" class="pb pb-b" @click="onUpBtnClick" @tap="onUpBtnClick">
-            <text class="pb-t">UP主</text>
-          </div>
-          <div v-if="!currentVideo.is_local && currentVideo.bvid" class="pb pb-b" @click="onCollectionBtnClick" @tap="onCollectionBtnClick">
-            <text class="pb-t">合集</text>
-          </div>
-          <div class="pb pb-g" @click="closeVideoModal" @tap="closeVideoModal">
-            <text class="pb-t">关闭</text>
+        <div class="p-cover-wrap">
+          <image
+            v-if="currentCoverUrl"
+            class="p-cover"
+            :src="currentCoverUrl"
+            @click="openCoverPreview"
+            @tap="openCoverPreview"
+            mode="aspectFill">
+          </image>
+          <div v-else class="p-cover-empty">
+            <text class="p-cover-empty-t">暂无封面</text>
           </div>
         </div>
-        <div v-if="isLoggedIn && !currentVideo.is_local && !currentVideo.is_bangumi_ep && currentVideo.aid" class="p-btns" style="margin-top: 8px;">
-          <div class="pb pb-g" @click="actionLike" @tap="actionLike">
-            <text class="pb-t">点赞</text>
+
+        <div class="pn-content">
+          <div class="p-head">
+            <div class="p-head-copy">
+              <text class="p-title">{{ currentVideo.title }}</text>
+              <text class="p-meta">{{ currentVideo.author }} · {{ currentVideo.bvid }} · {{ formatNum(currentVideo.play) }}</text>
+            </div>
+            <div class="p-close" @click="closeVideoModal" @tap="closeVideoModal">
+              <text class="p-close-t">关闭</text>
+            </div>
           </div>
-          <div class="pb pb-g" @click="actionCoin" @tap="actionCoin">
-            <text class="pb-t">投币</text>
+
+          <div class="p-btns p-primary-btns">
+            <div class="pb pb-w" @click="getVideoUrl" @tap="getVideoUrl">
+              <text class="pb-t pb-dark">播放</text>
+            </div>
+            <div class="pb pb-g" @click="onBackgroundListenClick" @tap="onBackgroundListenClick">
+              <text class="pb-t">{{ backgroundListenButtonText() }}</text>
+            </div>
+            <div v-if="!currentVideo.is_local" class="pb pb-b" @click="onDownloadClick" @tap="onDownloadClick">
+              <text class="pb-t">下载</text>
+            </div>
+            <div v-if="currentVideo.is_local" class="pb pb-r" @click="onDeleteLocal" @tap="onDeleteLocal">
+              <text class="pb-t">删除</text>
+            </div>
           </div>
-          <div class="pb pb-g" @click="actionTriple" @tap="actionTriple">
-            <text class="pb-t">三连</text>
+
+          <div v-if="isLoggedIn && !currentVideo.is_local && !currentVideo.is_bangumi_ep && currentVideo.aid" class="p-action-bar">
+            <div class="pb p-action-item" @click="actionLike" @tap="actionLike">
+              <div class="p-action-icon">
+                <text class="p-action-icon-t">+1</text>
+              </div>
+              <text class="p-action-t">点赞</text>
+            </div>
+            <div class="pb p-action-item" @click="actionFavorite" @tap="actionFavorite">
+              <div class="p-action-icon">
+                <text class="p-action-icon-t p-action-icon-star">★</text>
+              </div>
+              <text class="p-action-t">收藏</text>
+            </div>
+            <div v-if="hasUpMid" class="pb p-action-item" @click="actionFollow" @tap="actionFollow">
+              <div class="p-action-icon">
+                <text class="p-action-icon-t p-action-icon-plus">+</text>
+              </div>
+              <text class="p-action-t">关注</text>
+            </div>
+            <div class="pb p-action-item p-more-action" @click="toggleMoreActions" @tap="toggleMoreActions">
+              <div class="p-action-icon" :style="{ backgroundColor: showMoreActions ? '#0a84ff' : '#414145' }">
+                <text class="p-action-icon-t p-action-icon-more">...</text>
+              </div>
+              <text class="p-action-t">更多</text>
+            </div>
           </div>
-          <div v-if="hasUpMid" class="pb pb-g" @click="actionFollow" @tap="actionFollow">
-            <text class="pb-t">关注</text>
+
+          <div v-if="showMoreActions && isLoggedIn && !currentVideo.is_local && !currentVideo.is_bangumi_ep && currentVideo.aid" class="p-more-panel">
+            <div class="pb pb-g p-more-item" @click="actionCoin" @tap="actionCoin">
+              <text class="pb-t">投币</text>
+            </div>
+            <div class="pb pb-g p-more-item" @click="actionTriple" @tap="actionTriple">
+              <text class="pb-t">三连</text>
+            </div>
+            <div v-if="hasUpMid" class="pb pb-g p-more-item" @click="onUpBtnClick" @tap="onUpBtnClick">
+              <text class="pb-t">UP主</text>
+            </div>
+            <div v-if="!currentVideo.is_local && currentVideo.bvid" class="pb pb-g p-more-item" @click="onCollectionBtnClick" @tap="onCollectionBtnClick">
+              <text class="pb-t">合集</text>
+            </div>
           </div>
-          <div class="pb pb-g" @click="actionFavorite" @tap="actionFavorite">
-            <text class="pb-t">收藏</text>
+
+          <div v-if="videoUrl" class="p-url">
+            <text class="p-url-t">{{ sanitizeUrl(videoUrl) }}</text>
           </div>
         </div>
-        <div v-if="videoUrl" class="p-url">
-          <text class="p-url-t">{{ sanitizeUrl(videoUrl) }}</text>
-        </div>
+      </div>
+    </div>
+
+    <div v-if="showCoverPreview" class="p-cover-preview-ov" @click="eatEvent" @tap="eatEvent">
+      <image class="p-cover-preview-img" :src="currentCoverUrl" mode="aspectFit"></image>
+      <div class="p-cover-preview-close" @click="closeCoverPreview" @tap="closeCoverPreview">
+        <text class="p-cover-preview-close-t">关闭</text>
       </div>
     </div>
 
@@ -300,6 +348,7 @@
 <script>
 import { BILI_API_URL, openKeyboard } from '../../res/base.js';
 import { clearDesktopActivity, markDesktopActivity } from '../../res/activity-status.js';
+import { isReducedMotionEnabled } from '../../res/reduced-motion.js';
 import { acquireFetchUpdater, releaseFetchUpdater } from '../../base-page.js';
 
 export default {
@@ -314,6 +363,7 @@ export default {
     clearDesktopActivity(this, 'apps_bilis');
   },
   data: function () {
+    var reduceAnimations = isReducedMotionEnabled();
     return {
       bridge: null, Fetch: null, Dbase: null, filesBridge: null,
       fetchUpdateToken: null,
@@ -322,7 +372,7 @@ export default {
       localBase: '/userdisk/Favorite/bili',
       keyword: '', videos: [], isLoading: false,
       tipText: '...', tab: 'hot',
-      showModal: false, currentVideo: {}, videoUrl: '',
+      showModal: false, showMoreActions: false, showCoverPreview: false, currentVideo: {}, videoUrl: '',
       isLoggedIn: false,
       credentials: null, userInfo: {}, debugInfo: '',
       qrLoading: false, qrBase64: '', qrKey: '', qrError: '',
@@ -373,9 +423,10 @@ export default {
       prevTabBeforeBangumi: '',
       prevVideosBeforeBangumi: [],
 
-      showCover: true,
-      coverOpacity: 1,
-      iconScale: 0.5,
+      reduceAnimations: reduceAnimations,
+      showCover: !reduceAnimations,
+      coverOpacity: reduceAnimations ? 0 : 1,
+      iconScale: reduceAnimations ? 1 : 0.5,
     };
   },
   computed: {
@@ -396,6 +447,10 @@ export default {
     },
     loginBtnStyle: function () { return { backgroundColor: this.isLoggedIn ? '#ffffff' : '#2c2c2e' }; },
     loginTxtStyle: function () { return { color: this.isLoggedIn ? '#000000' : '#636366' }; },
+    currentCoverUrl: function () {
+      var v = this.currentVideo || {};
+      return v.is_local ? (v.localCover || v.cover || '') : (v.cover || '');
+    },
     hasUpMid: function () {
       var v = this.currentVideo;
       return v && !v.is_local && (v.author_mid || v.mid);
@@ -422,21 +477,28 @@ export default {
   },
   mounted: function () {
     var self = this;
-    
-    // 启动动画逐渐隐藏 (提早执行，不等待 bridge 初始化)
-    setTimeout(function() {
-      self.iconScale = 1;
-    }, 350); // 延迟0.3s (300ms + 原有50ms) 弹出图标
+    self.reduceAnimations = isReducedMotionEnabled();
 
-    setTimeout(function() {
-      var fadeTimer = setInterval(function() {
-        self.coverOpacity -= 0.05;
-        if (self.coverOpacity <= 0) {
-          clearInterval(fadeTimer);
-          self.showCover = false;
-        }
-      }, 30);
-    }, 700); // 相应地把罩子隐藏时间也往后推迟 (400ms + 300ms)
+    if (self.reduceAnimations) {
+      self.showCover = false;
+      self.coverOpacity = 0;
+      self.iconScale = 1;
+    } else {
+      // 启动动画逐渐隐藏 (提早执行，不等待 bridge 初始化)
+      setTimeout(function() {
+        self.iconScale = 1;
+      }, 350); // 延迟0.3s (300ms + 原有50ms) 弹出图标
+
+      setTimeout(function() {
+        var fadeTimer = setInterval(function() {
+          self.coverOpacity -= 0.05;
+          if (self.coverOpacity <= 0) {
+            clearInterval(fadeTimer);
+            self.showCover = false;
+          }
+        }, 30);
+      }, 700); // 相应地把罩子隐藏时间也往后推迟 (400ms + 300ms)
+    }
 
     setTimeout(function () {
       self.initBridge();
@@ -1429,6 +1491,8 @@ export default {
       if (this.showModal) return;
       if (!v) return;
       this.restoreBackgroundAudioState();
+      this.showMoreActions = false;
+      this.showCoverPreview = false;
       if (v.is_user) {
         this.goToUpSpace(v.mid, v.title, v.cover);
       } else if (v.is_fav_folder) {
@@ -1446,7 +1510,16 @@ export default {
         this.showModal = true;
       }
     },
-    closeVideoModal: function () { this.showModal = false; },
+    openCoverPreview: function () {
+      if (this.currentCoverUrl) this.showCoverPreview = true;
+    },
+    closeCoverPreview: function () { this.showCoverPreview = false; },
+    toggleMoreActions: function () { this.showMoreActions = !this.showMoreActions; },
+    closeVideoModal: function () {
+      this.showModal = false;
+      this.showMoreActions = false;
+      this.showCoverPreview = false;
+    },
 
     initBridge: function () {
       try {
@@ -3049,12 +3122,29 @@ export default {
 
 .ov { position: fixed; top: 0; left: 0; right: 0; bottom: 0; width: 100%; background-color: rgba(0, 0, 0, 0.88); z-index: 9999; justify-content: center; align-items: center; }
 
-.pn { width: 520px; background-color: #1c1c1e; border-radius: 14px; padding: 16px; }
+.pn { width: 680px; background-color: #1c1c1e; border-radius: 14px; padding: 12px; flex-direction: row; align-items: center; }
 .pn-sm { width: 380px; }
-.p-title { color: #ffffff; font-size: 16px; font-weight: 600; margin-bottom: 8px; lines: 2; text-overflow: ellipsis; }
-.p-meta { color: #8e8e93; font-size: 12px; margin-bottom: 12px; }
+.p-cover-wrap { width: 190px; height: 108px; flex-shrink: 0; border-radius: 6px; overflow: hidden; background-color: #2c2c2e; justify-content: center; align-items: center; }
+.p-cover { width: 190px; height: 108px; }
+.p-cover:active { opacity: 0.82; }
+.p-cover-empty { width: 190px; height: 108px; justify-content: center; align-items: center; }
+.p-cover-empty-t { color: #8e8e93; font-size: 12px; }
+.p-cover-preview-ov { position: fixed; top: 0; left: 0; right: 0; bottom: 0; width: 100%; background-color: rgba(0, 0, 0, 0.96); z-index: 10001; justify-content: center; align-items: center; }
+.p-cover-preview-img { width: 800px; height: 240px; }
+.p-cover-preview-close { position: fixed; top: 8px; right: 12px; width: 56px; height: 44px; z-index: 10002; border-radius: 8px; background-color: #2c2c2e; justify-content: center; align-items: center; }
+.p-cover-preview-close:active { background-color: #3a3a3c; }
+.p-cover-preview-close-t { color: #ffffff; font-size: 13px; font-weight: 600; }
+.pn-content { flex: 1; padding-left: 14px; }
+.p-head { flex-direction: row; justify-content: space-between; margin-bottom: 12px; }
+.p-head-copy { flex: 1; }
+.p-title { color: #ffffff; font-size: 16px; font-weight: 600; lines: 2; text-overflow: ellipsis; }
+.p-meta { color: #8e8e93; font-size: 12px; margin-top: 8px; lines: 1; text-overflow: ellipsis; }
+.p-close { width: 44px; align-items: flex-end; padding-top: 2px; }
+.p-close-t { color: #8e8e93; font-size: 13px; }
 .p-btns { flex-direction: row; }
-.pb { height: 36px; justify-content: center; align-items: center; border-radius: 8px; flex: 1; margin-right: 6px; }
+.p-primary-btns { margin-bottom: 10px; }
+.pb { height: 40px; justify-content: center; align-items: center; border-radius: 8px; flex: 1; margin-right: 8px; }
+.pb:last-child { margin-right: 0; }
 .pb:active { opacity: 0.7; }
 .pb-w { background-color: #ffffff; }
 .pb-g { background-color: #2c2c2e; }
@@ -3062,6 +3152,17 @@ export default {
 .pb-r { background-color: #ff453a; }
 .pb-t { color: #ffffff; font-size: 13px; font-weight: 500; }
 .pb-dark { color: #000000; }
+.p-action-bar { flex-direction: row; background-color: #242426; border-radius: 10px; padding: 6px; }
+.p-action-item { height: 38px; background-color: transparent; margin-right: 0; padding: 0 8px; flex-direction: row; }
+.p-action-item:active { background-color: #3a3a3c; opacity: 1; }
+.p-action-icon { width: 28px; height: 28px; flex-shrink: 0; border-radius: 7px; background-color: #414145; justify-content: center; align-items: center; margin-right: 7px; }
+.p-action-icon-t { color: #ffffff; font-size: 12px; font-weight: 600; }
+.p-action-icon-star { font-size: 15px; }
+.p-action-icon-plus { font-size: 18px; }
+.p-action-icon-more { font-size: 13px; }
+.p-action-t { color: #ffffff; font-size: 13px; font-weight: 600; }
+.p-more-panel { flex-direction: row; background-color: #242426; border-radius: 10px; padding: 6px 8px; margin-top: 8px; }
+.p-more-item { height: 34px; }
 .p-url { margin-top: 10px; background-color: #2c2c2e; padding: 8px; border-radius: 8px; }
 .p-url-t { color: #0a84ff; font-size: 11px; lines: 2; text-overflow: ellipsis; }
 .qr-zone { justify-content: center; align-items: center; margin-bottom: 12px; height: 110px; background-color: #2c2c2e; border-radius: 10px; }
