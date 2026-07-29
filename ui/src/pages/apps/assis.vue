@@ -414,6 +414,7 @@ export default {
       storageKey: 'ai_assis_history',
       loginSessionKey: 'sys_login_session',
       fixedApiBase: 'https://stc.loliyc.com/v1',
+      fixedSearchApiBase: 'https://api.loliyc.com',
       flashModel: 'qwen3.6-plus',
       plusModel: 'qwen3.7-plus',
       bridge: null,
@@ -1628,24 +1629,53 @@ export default {
         if (text !== null && text !== undefined) self.searchQuery = text;
       }).catch(function() {});
     },
+    getSearchUrls: function() {
+      var urls = [];
+      var addUrl = function(url) {
+        var next = String(url || '').trim();
+        if (!next) return;
+        if (urls.indexOf(next) !== -1) return;
+        urls.push(next);
+      };
+      addUrl(API_BASE_URL + '/search/web');
+      addUrl(this.fixedSearchApiBase + '/search/web');
+      return urls;
+    },
     doSearch: function() {
       var self = this;
       if (!self.searchQuery.trim() || self.searchLoading) return;
       if (!self.Fetch) return;
       self.searchLoading = true;
       self.searchResults = [];
-      var url = API_BASE_URL + '/search/web';
       var body = JSON.stringify({ query: self.searchQuery.trim(), count: 10 });
-      var p = self.Fetch.fetch(url, { method: 'POST', body: body, headers: { 'Content-Type': 'application/json' }, timeout: 20 });
-      p.then(function(res) {
-        self.searchLoading = false;
-        if (res.ok) {
-          var data = JSON.parse(self.resText(res));
-          if (data.code === 1 && data.data && data.data.results) {
-            self.searchResults = data.data.results;
-          }
+      var urls = self.getSearchUrls();
+      var tryIndex = 0;
+      var tryNext = function() {
+        if (tryIndex >= urls.length) {
+          self.searchLoading = false;
+          return;
         }
-      }).catch(function() { self.searchLoading = false; });
+        var url = urls[tryIndex++];
+        self.Fetch.fetch(url, { method: 'POST', body: body, headers: { 'Content-Type': 'application/json' }, timeout: 20 }).then(function(res) {
+          if (!res || !res.ok) {
+            tryNext();
+            return;
+          }
+          var data = null;
+          try {
+            data = JSON.parse(self.resText(res));
+          } catch (e) {}
+          if (data && data.code === 1 && data.data && Array.isArray(data.data.results)) {
+            self.searchResults = data.data.results;
+            self.searchLoading = false;
+            return;
+          }
+          tryNext();
+        }).catch(function() {
+          tryNext();
+        });
+      };
+      tryNext();
     },
     injectResult: function(item) {
       var text = '[\u641c\u7d22\u7ed3\u679c] ' + item.title + '\n' + (item.url || '') + '\n' + (item.snippet || item.summary || '');

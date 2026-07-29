@@ -176,6 +176,7 @@ static bool isHttpUrl(const std::string& path) {
 }
 
 static long long nowMs();
+static constexpr long long kAudioSinkTsOffsetNs = 1000000000LL;
 
 static void arm_audio_child_parent_death_sig() {
     prctl(PR_SET_PDEATHSIG, SIGKILL);
@@ -357,6 +358,31 @@ struct ProxyHeaderState {
     std::vector<std::string> finalHeaders;
 };
 
+static void resetProxyResponseState(ProxyHeaderState& state) {
+    state.currentStatusLine.clear();
+    state.currentHeaders.clear();
+    state.finalStatusLine.clear();
+    state.finalHeaders.clear();
+}
+
+static bool isRetryableProxyError(CURLcode code) {
+    switch (code) {
+        case CURLE_COULDNT_RESOLVE_PROXY:
+        case CURLE_COULDNT_RESOLVE_HOST:
+        case CURLE_COULDNT_CONNECT:
+        case CURLE_OPERATION_TIMEDOUT:
+        case CURLE_SEND_ERROR:
+        case CURLE_RECV_ERROR:
+        case CURLE_GOT_NOTHING:
+        case CURLE_PARTIAL_FILE:
+        case CURLE_HTTP2:
+        case CURLE_HTTP2_STREAM:
+            return true;
+        default:
+            return false;
+    }
+}
+
 static std::string normalizeStatusLine(const std::string& rawStatusLine, long fallbackStatusCode) {
     std::string line = trimString(rawStatusLine);
     if (!line.empty() && line.rfind("HTTP/", 0) == 0) {
@@ -502,17 +528,11 @@ static void handleProxyClient(int clientFd, VideoBridge* bridge) {
         return;
     }
 
-    CURL* curl = curl_easy_init();
-    if (!curl) {
-        sendAllToSocket(clientFd, buildSimpleHttpResponse("500 Internal Server Error", "text/plain; charset=utf-8", "curl init failed"));
-        close(clientFd);
-        return;
-    }
-
     struct curl_slist* headerList = nullptr;
     for (size_t i = 0; i < target.headers.size(); i++) {
         headerList = curl_slist_append(headerList, target.headers[i].c_str());
     }
+    headerList = curl_slist_append(headerList, "Accept-Encoding: identity");
     std::map<std::string, std::string>::const_iterator rangeIter = headers.find("range");
     if (rangeIter != headers.end() && !rangeIter->second.empty()) {
         headerList = curl_slist_append(headerList, ("Range: " + rangeIter->second).c_str());
@@ -522,33 +542,74 @@ static void handleProxyClient(int clientFd, VideoBridge* bridge) {
     state.clientFd = clientFd;
     state.headOnly = headOnly;
 
-    curl_easy_setopt(curl, CURLOPT_URL, target.url.c_str());
-    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
-    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
-    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
-    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 10L);
-    curl_easy_setopt(curl, CURLOPT_TIMEOUT, 0L);
-    curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
-    curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, proxyHeaderCallback);
-    curl_easy_setopt(curl, CURLOPT_HEADERDATA, &state);
-    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, proxyWriteCallback);
-    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &state);
-    if (headOnly) curl_easy_setopt(curl, CURLOPT_NOBODY, 1L);
-    if (headerList) curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headerList);
-
-    CURLcode result = curl_easy_perform(curl);
+    CURLcode result = CURLE_FAILED_INIT;
     long statusCode = 0;
-    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &statusCode);
+    std::string errorDetail = "curl init failed";
 
-    if (result != CURLE_OK && !state.sentResponseHeaders) {
-        std::string body = std::string("proxy error: ") + curl_easy_strerror(result);
+    for (int attempt = 1; attempt <= 2; ++attempt) {
+        CURL* curl = curl_easy_init();
+        if (!curl) break;
+
+        resetProxyResponseState(state);
+        char errorBuffer[CURL_ERROR_SIZE] = {0};
+        curl_easy_setopt(curl, CURLOPT_URL, target.url.c_str());
+        curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
+        curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 10L);
+        curl_easy_setopt(curl, CURLOPT_TIMEOUT, 0L);
+        curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, 1L);
+        curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, 30L);
+        curl_easy_setopt(curl, CURLOPT_TCP_KEEPALIVE, 1L);
+        curl_easy_setopt(curl, CURLOPT_TCP_KEEPIDLE, 30L);
+        curl_easy_setopt(curl, CURLOPT_TCP_KEEPINTVL, 15L);
+        curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+        curl_easy_setopt(curl, CURLOPT_ERRORBUFFER, errorBuffer);
+        curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, proxyHeaderCallback);
+        curl_easy_setopt(curl, CURLOPT_HEADERDATA, &state);
+        curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, proxyWriteCallback);
+        curl_easy_setopt(curl, CURLOPT_WRITEDATA, &state);
+        if (headOnly) curl_easy_setopt(curl, CURLOPT_NOBODY, 1L);
+        if (headerList) curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headerList);
+        if (attempt == 2) {
+            curl_easy_setopt(curl, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
+            curl_easy_setopt(curl, CURLOPT_FRESH_CONNECT, 1L);
+        }
+
+        result = curl_easy_perform(curl);
+        statusCode = 0;
+        double connectTime = 0.0;
+        double startTransferTime = 0.0;
+        double totalTime = 0.0;
+        curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &statusCode);
+        curl_easy_getinfo(curl, CURLINFO_CONNECT_TIME, &connectTime);
+        curl_easy_getinfo(curl, CURLINFO_STARTTRANSFER_TIME, &startTransferTime);
+        curl_easy_getinfo(curl, CURLINFO_TOTAL_TIME, &totalTime);
+        errorDetail = errorBuffer[0] ? errorBuffer : curl_easy_strerror(result);
+
+        fprintf(stderr,
+            "[Video Proxy] token=%s method=%s attempt=%d curl=%d error=%s http=%ld headers=%d sendFailed=%d connect=%.3f ttfb=%.3f total=%.3f\n",
+            token.c_str(), method.c_str(), attempt, static_cast<int>(result), errorDetail.c_str(),
+            statusCode, state.sentResponseHeaders ? 1 : 0, state.sendFailed ? 1 : 0,
+            connectTime, startTransferTime, totalTime);
+
+        curl_easy_cleanup(curl);
+
+        const bool canRetry = attempt == 1 && result != CURLE_OK &&
+                              isRetryableProxyError(result) &&
+                              !state.sentResponseHeaders && !state.sendFailed;
+        if (!canRetry) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    }
+
+    if (result != CURLE_OK && !state.sentResponseHeaders && !state.sendFailed) {
+        std::string body = std::string("proxy error: ") + errorDetail;
         sendAllToSocket(clientFd, buildSimpleHttpResponse("502 Bad Gateway", "text/plain; charset=utf-8", body));
-    } else if (!state.sentResponseHeaders) {
+    } else if (!state.sentResponseHeaders && !state.sendFailed) {
         sendProxyResponseHeaders(&state, statusCode);
     }
 
     if (headerList) curl_slist_free_all(headerList);
-    curl_easy_cleanup(curl);
     close(clientFd);
 }
 
@@ -915,8 +976,9 @@ void VideoBridge::play(JQUTIL_NS::JQFunctionInfo &info) {
     std::string alsaSinkSuffix = (audioDevice.find("bluealsa") != std::string::npos)
         ? " buffer-time=500000 latency-time=50000"
         : "";
-    // ts-offset=1000000000: 延迟音频1秒，补偿 mppvideodec 约1秒的硬件解码延迟，防止音频领先画面
-    std::string alsa_sink_str = "alsasink device=" + audioDevice + alsaSinkSuffix + " ts-offset=1000000000";
+    // mppvideodec 不报告完整硬解延迟，音频侧补偿设备实测约 1 秒。
+    std::string alsa_sink_str = "alsasink device=" + audioDevice + alsaSinkSuffix +
+                                " ts-offset=" + std::to_string(kAudioSinkTsOffsetNs);
     // 用于 outer decodebin 场景（d. 已是解码后 PCM，不需要再过 decodebin）
     std::string audio_tail = "queue max-size-buffers=0 max-size-time=1500000000 max-size-bytes=0 ! "
                              "audioconvert ! audioresample ! " + alsa_sink_str;
@@ -1027,7 +1089,7 @@ void VideoBridge::play(JQUTIL_NS::JQFunctionInfo &info) {
         std::string vs_bin = rotate
             ? "videoconvert ! videoflip video-direction=90l qos=false ! " + escaped_vs
             : escaped_vs;
-        std::string as_bin = "audioconvert ! audioresample ! alsasink device=" + audioDevice + alsaSinkSuffix + " ts-offset=1000000000";
+        std::string as_bin = "audioconvert ! audioresample ! " + alsa_sink_str;
         std::string pipeStr = "playbin3 uri=\"" + path + "\" "
                               "video-sink=\"" + vs_bin + "\" "
                               "audio-sink=\"" + as_bin + "\" "

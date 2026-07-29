@@ -335,7 +335,7 @@
 </template>
 
 <script>
-import { MUSIC_API_URL, API_BASE_URL, openKeyboard } from '../../res/base.js';
+import { MUSIC_API_URL, openKeyboard } from '../../res/base.js';
 import { clearDesktopActivity, markDesktopActivity } from '../../res/activity-status.js';
 
 export default {
@@ -880,14 +880,53 @@ export default {
         this.setSongDownloading(song.song_mid, false);
       }
     },
+    normalizeQqMusicCredentials(raw) {
+      if (!raw || typeof raw !== 'object') return null;
+      let musicKey = String(raw.music_key || raw.musickey || '').trim();
+      let refreshKey = String(raw.refresh_key || '').trim();
+      let refreshToken = String(raw.refresh_token || '').trim();
+      let uin = String(raw.qq_number || raw.uin || '').trim();
+      let nickname = String(raw.nickname || raw.nick || '').trim();
+      if (!musicKey) return null;
+      return Object.assign({}, raw, {
+        music_key: musicKey,
+        musickey: musicKey,
+        qq_number: uin || String(raw.qq_number || '').trim(),
+        uin: uin || String(raw.uin || '').trim(),
+        refresh_key: refreshKey,
+        refresh_token: refreshToken,
+        nickname: nickname || String(raw.nickname || '').trim()
+      });
+    },
+    extractRefreshCredentials(payload) {
+      if (!payload || typeof payload !== 'object') return null;
+      let data = payload.data && typeof payload.data === 'object' ? payload.data : null;
+      let candidates = [];
+      if (data) {
+        if (data.credentials && typeof data.credentials === 'object') candidates.push(data.credentials);
+        if (data.cookie && typeof data.cookie === 'object') candidates.push(data.cookie);
+        candidates.push(data);
+      }
+      candidates.push(payload);
+      for (let i = 0; i < candidates.length; i++) {
+        let normalized = this.normalizeQqMusicCredentials(candidates[i]);
+        if (normalized) return normalized;
+      }
+      return null;
+    },
+    getRefreshErrorMessage(payload) {
+      if (!payload || typeof payload !== 'object') return '未知错误';
+      return payload.error || payload.message || payload.msg || '未知错误';
+    },
     loadCredentials() {
       if (!this.Dbase) return;
       try {
-        let c = this.Dbase.read('qqmusic_credentials');
-        if (c && c.music_key) { 
-          this.credentials = c; 
+        let c = this.normalizeQqMusicCredentials(this.Dbase.read('qqmusic_credentials'));
+        if (c && c.music_key) {
+          this.credentials = c;
           this.isLoggedIn = true; 
           this.userInfo = { nick: c.nickname || c.qq_number || '' }; 
+          this.Dbase.write('qqmusic_credentials', c);
           this.refreshCookie();
         }
       } catch (e) {}
@@ -905,40 +944,44 @@ export default {
         } catch (e) {}
       }
 
-      let payload = {
-        uin: String(this.credentials.qq_number || this.credentials.uin || ''),
-        musickey: String(this.credentials.music_key || this.credentials.musickey || '')
-      };
-      // 过期 cookie 刷新时需要携带 refresh_key / refresh_token
-      if (this.credentials.refresh_key) payload.refresh_key = this.credentials.refresh_key;
-      if (this.credentials.refresh_token) payload.refresh_token = this.credentials.refresh_token;
+      let currentCreds = this.normalizeQqMusicCredentials(this.credentials);
+      let uin = String((currentCreds && (currentCreds.qq_number || currentCreds.uin)) || '').trim();
+      let musicKey = String((currentCreds && currentCreds.music_key) || '').trim();
+      if (!uin || !musicKey) {
+        if (manual) this.showToast('刷新失败: 缺少账号或 music_key');
+        return;
+      }
 
-      this.Fetch.fetch((typeof API_BASE_URL !== 'undefined' ? API_BASE_URL : 'https://api.loliyc.com') + '/music/cookie/refresh', {
-        method: 'POST',
-        timeout: 15,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
+      let query = [
+        'uin=' + encodeURIComponent(uin),
+        'music_key=' + encodeURIComponent(musicKey)
+      ];
+      // 文档要求失效 cookie 刷新时携带 refresh_key / refresh_token
+      if (currentCreds && currentCreds.refresh_key) query.push('refresh_key=' + encodeURIComponent(currentCreds.refresh_key));
+      if (currentCreds && currentCreds.refresh_token) query.push('refresh_token=' + encodeURIComponent(currentCreds.refresh_token));
+
+      this.Fetch.fetch(this.baseUrl + '/music/tencent/cookie/refresh?' + query.join('&'), {
+        method: 'GET',
+        timeout: 15
       }).then(res => {
         if (res.ok) {
           let data = JSON.parse(this.resText(res));
-          if (data.code === 1 && data.data) {
-            // 兼容 data.data.credentials 和 data.data 直接是凭证两种格式
-            let creds = (data.data.credentials && data.data.credentials.music_key)
-              ? data.data.credentials
-              : (data.data.music_key ? data.data : null);
+          if ((data.code === 1 || data.code === 200) && data.data) {
+            let creds = this.extractRefreshCredentials(data);
             if (creds && creds.music_key) {
               // 合并而非覆盖，保留 nickname / qq_number 等本地字段
-              this.credentials = Object.assign({}, this.credentials, creds);
+              this.credentials = this.normalizeQqMusicCredentials(Object.assign({}, currentCreds || {}, this.credentials || {}, creds));
               if (this.Dbase) {
                 this.Dbase.write('qqmusic_credentials', this.credentials);
                 this.Dbase.write('qqmusic_last_refresh', Date.now());
               }
+              this.userInfo = { nick: this.credentials.nickname || this.credentials.qq_number || '' };
               if (manual) this.showToast('Cookie 刷新成功');
             } else {
               if (manual) this.showToast('刷新失败: 无效的凭证');
             }
           } else {
-            if (manual) this.showToast('刷新失败: ' + (data.error || '未知错误'));
+            if (manual) this.showToast('刷新失败: ' + this.getRefreshErrorMessage(data));
           }
         } else {
           let text = this.resText(res);
@@ -1007,7 +1050,7 @@ export default {
               else if (status === 'success') {
                 this.loginStatusText = '登录成功！正在加载...';
                 this.stopPolling();
-                let creds = data.data.credentials;
+                let creds = this.normalizeQqMusicCredentials(data.data.credentials);
                 if (creds && creds.music_key) {
                   this.credentials = creds;
                   this.isLoggedIn = true;

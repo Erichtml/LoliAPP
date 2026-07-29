@@ -458,10 +458,47 @@ export default {
       }
       return parts.length ? ('?' + parts.join('&')) : '';
     },
+    walkJson: function (value, handler) {
+      var stack = [value];
+      while (stack.length) {
+        var current = stack.pop();
+        handler(current);
+        if (Array.isArray(current)) {
+          for (var i = current.length - 1; i >= 0; i--) stack.push(current[i]);
+        } else if (current && typeof current === 'object') {
+          for (var key in current) {
+            if (!Object.prototype.hasOwnProperty.call(current, key)) continue;
+            stack.push(current[key]);
+          }
+        }
+      }
+    },
     apiGet: function (path, params, timeout) {
       if (!this.Fetch) return Promise.reject(new Error('无网络模块'));
       var url = this.apiBase.replace(/\/+$/, '') + path + this.buildQuery(params);
       return this.Fetch.fetch(url, { method: 'GET', timeout: timeout || 20 });
+    },
+    apiGetCandidates: function (candidates, timeout) {
+      var self = this;
+      var idx = 0;
+      var lastErr = null;
+      var lastRes = null;
+      function runNext() {
+        if (idx >= candidates.length) {
+          if (lastErr) throw lastErr;
+          return lastRes;
+        }
+        var current = candidates[idx++] || {};
+        return self.apiGet(current.path, current.params || null, timeout).then(function (res) {
+          lastRes = res;
+          if (res && (res.ok || res.status !== 404)) return res;
+          return runNext();
+        }).catch(function (err) {
+          lastErr = err;
+          return runNext();
+        });
+      }
+      return runNext();
     },
     parseApiJson: function (res) {
       var txt = this.resText(res);
@@ -473,6 +510,8 @@ export default {
     },
     apiErrorMessage: function (payload) {
       if (!payload) return '请求失败';
+      if (payload.data && payload.data.error) return payload.data.error;
+      if (payload.data && payload.data.msg) return payload.data.msg;
       return payload.error || payload.msg || payload.detail || '请求失败';
     },
     formatChapterContent: function (rawText) {
@@ -493,15 +532,19 @@ export default {
 
     normalizeSearchResults: function (payload) {
       var list = [];
-      if (!this.apiOk(payload) || !payload.data || !Array.isArray(payload.data)) return list;
-      for (var i = 0; i < payload.data.length; i++) {
-        var b = payload.data[i] || {};
+      if (!this.apiOk(payload) || !payload.data) return list;
+      var sourceList = [];
+      if (Array.isArray(payload.data)) sourceList = payload.data;
+      else if (payload.data && Array.isArray(payload.data.books)) sourceList = payload.data.books;
+      if (!sourceList.length) return list;
+      for (var i = 0; i < sourceList.length; i++) {
+        var b = sourceList[i] || {};
         list.push({
-          id: String(b.book_id || ''),
-          name: String(b.title || ''),
+          id: String(b.book_id || b.bookId || b.id || ''),
+          name: String(b.title || b.book_name || b.bookName || b.name || ''),
           author: String(b.author || ''),
-          desc: String(b.description || ''),
-          cover: String(b.cover_url || ''),
+          desc: String(b.description || b.abstract || b.book_abstract_v2 || b.book_abstract || ''),
+          cover: String(b.cover_url || b.thumb_url || b.audio_thumb_url_hd || b.cover || ''),
           status: String(b.status || b.category || '')
         });
       }
@@ -558,6 +601,52 @@ export default {
       }
       return out;
     },
+    extractDirectoryRows: function (payload) {
+      var rows = [];
+      var base = payload && payload.data !== undefined ? payload.data : payload;
+      this.walkJson(base, function (node) {
+        if (!node || Array.isArray(node) || typeof node !== 'object') return;
+        var itemId = node.item_id || node.itemId || node.chapter_id || node.chapterId || '';
+        var title = node.title || node.chapter_title || node.item_title || node.name || '';
+        if (!itemId || !title) return;
+        var idx = parseInt(
+          node.index || node.chapter_index || node.order || node.seq || node.idx || node.chapter_order,
+          10
+        );
+        rows.push({
+          index: isNaN(idx) ? 0 : idx,
+          item_id: String(itemId),
+          title: String(title),
+          volume: String(node.volume || node.volume_name || node.volume_title || '')
+        });
+      });
+      var seen = {};
+      var normalized = [];
+      for (var i = 0; i < rows.length; i++) {
+        var key = rows[i].item_id;
+        if (!key || seen[key]) continue;
+        seen[key] = true;
+        normalized.push(rows[i]);
+      }
+      var hasRealIndex = normalized.some(function (item) { return item.index > 0; });
+      if (!hasRealIndex) {
+        for (var j = 0; j < normalized.length; j++) normalized[j].index = j + 1;
+      }
+      normalized.sort(function (a, b) { return a.index - b.index; });
+      return normalized;
+    },
+    extractChapterContentText: function (payload) {
+      if (!payload) return '';
+      if (payload.data && typeof payload.data.content === 'string') return payload.data.content;
+      var base = payload && payload.data !== undefined ? payload.data : payload;
+      var content = '';
+      this.walkJson(base, function (node) {
+        if (content || !node || Array.isArray(node) || typeof node !== 'object') return;
+        var value = node.content || node.chapter_content || node.text || node.body || node.article_content || '';
+        if (typeof value === 'string' && value.trim()) content = value;
+      });
+      return content;
+    },
 
     fetchBookCatalogs: function (bookId) {
       var self = this;
@@ -573,18 +662,30 @@ export default {
           self.extractCatalogRows(results[0], 'mcp'),
           self.extractCatalogRows(results[1], 'orz')
         );
-        if (!merged.length) throw new Error('目录为空');
-        return merged;
+        if (merged.length) return merged;
+        return self.apiGet('/novel/directory/' + encodeURIComponent(String(bookId)), null, 30).then(function (res) {
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          var payload = self.parseApiJson(res);
+          var rows = self.extractDirectoryRows(payload);
+          if (!rows.length) throw new Error(self.apiErrorMessage(payload) || '目录为空');
+          return self.mergeCatalogs(rows, rows);
+        });
       });
     },
     fetchChapterContent: function (itemId) {
       var self = this;
       if (!itemId) return Promise.reject(new Error('章节ID缺失'));
-      return self.apiGet('/api/content', { item_id: String(itemId) }, 25).then(function (res) {
+      return self.apiGetCandidates([
+        { path: '/api/content', params: { item_id: String(itemId) } },
+        { path: '/novel/chapter/' + encodeURIComponent(String(itemId)), params: null },
+        { path: '/novel/content', params: { tab: '小说', item_id: String(itemId) } }
+      ], 30).then(function (res) {
         if (!res.ok) throw new Error('HTTP ' + res.status);
         var payload = self.parseApiJson(res);
         if (!self.apiOk(payload) || !payload.data) throw new Error(self.apiErrorMessage(payload));
-        return self.formatChapterContent(payload.data.content || '');
+        var content = self.extractChapterContentText(payload);
+        if (!content) throw new Error(self.apiErrorMessage(payload) || '正文为空');
+        return self.formatChapterContent(content);
       });
     },
 
@@ -632,7 +733,10 @@ export default {
       self.searchTip = '';
       self.searchResults = [];
       self.view = 'search';
-      self.apiGet('/api/search', { key: self.keyword }, 20).then(function (res) {
+      self.apiGetCandidates([
+        { path: '/api/search', params: { key: self.keyword } },
+        { path: '/novel/search', params: { key: self.keyword } }
+      ], 30).then(function (res) {
         if (!res.ok) throw new Error('HTTP ' + res.status);
         var payload = self.parseApiJson(res);
         self.searchResults = self.normalizeSearchResults(payload);

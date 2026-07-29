@@ -1,6 +1,41 @@
 import { openKeyboard, pushDesktopNotification, clearDesktopNotifications } from './base.js';
 import { acquireFetchUpdater, releaseFetchUpdater } from '../base-page.js';
 
+const QQBOT_DB_KEY_POPUP_NOTICE = 'ob_popup_notice_enabled';
+
+function readQQBotPopupNoticeEnabled(dbase) {
+  if (!dbase || typeof dbase.read !== 'function') return false;
+  try {
+    return dbase.read(QQBOT_DB_KEY_POPUP_NOTICE) === true;
+  } catch (e) {
+    return false;
+  }
+}
+
+function readQQBotChatNoticeEnabled(dbase, chatType, chatId) {
+  if (!dbase || typeof dbase.read !== 'function') return false;
+  var type = String(chatType || '');
+  var id = String(chatId || '');
+  if (!type || !id) return false;
+  try {
+    var chatList = dbase.read('ob_chat_list') || [];
+    if (!Array.isArray(chatList)) return false;
+    for (var i = 0; i < chatList.length; i++) {
+      var item = chatList[i];
+      if (!item) continue;
+      if (item.type === type && String(item.id) === id) {
+        return item.noticeEnabled === true;
+      }
+    }
+  } catch (e) {}
+  return false;
+}
+
+function shouldPushQQBotNotice(dbase, chatType, chatId) {
+  if (!readQQBotPopupNoticeEnabled(dbase)) return false;
+  return readQQBotChatNoticeEnabled(dbase, chatType, chatId);
+}
+
 // qqbot.js - 前后台 QQ 连接逻辑
 
 // ============================================================================
@@ -289,6 +324,20 @@ export const qqbotMixin = {
 
       if (type === 'group_list') {
         if (Array.isArray(payload.data)) this.groupList = payload.data;
+        return;
+      }
+
+      if (type === 'custom_face_list' && payload.packet) {
+        if (typeof this.handleCustomFaceListResult === 'function') {
+          this.handleCustomFaceListResult(payload.packet);
+        }
+        return;
+      }
+
+      if (type === 'forward_msg_list' && payload.packet) {
+        if (typeof this.handleForwardResult === 'function') {
+          this.handleForwardResult(payload.packet);
+        }
         return;
       }
     },
@@ -603,13 +652,14 @@ export const qqbotMixin = {
         var time = msgData.time;
         var rawMsg = msgData.message;
         var textPreview = this.extractText(rawMsg);
-        var parts = this.parseMessageParts(rawMsg);
+        var parts = this.parseMessageParts(rawMsg, msgData);
         var isSelf = senderId === String(this.selfId);
 
         var msgObj = {
           msgId: msgData.message_id ? String(msgData.message_id) : null,
           senderName: senderName, senderId: senderId,
-          text: textPreview, parts: parts, time: time, isSelf: isSelf
+          text: textPreview, parts: parts, time: time, isSelf: isSelf,
+          rawMessage: rawMsg, rawPacket: msgData
         };
 
         var msgArray = this.getMessagesArray(chatType, chatId);
@@ -651,6 +701,18 @@ export const qqbotMixin = {
         this.handleSendAck(data);
         return;
       }
+      if (echo.indexOf('custom_faces_') === 0) {
+        if (typeof this.handleCustomFaceListResult === 'function') {
+          this.handleCustomFaceListResult(data);
+        }
+        return;
+      }
+      if (echo.indexOf('forward_msgs_') === 0) {
+        if (typeof this.handleForwardResult === 'function') {
+          this.handleForwardResult(data);
+        }
+        return;
+      }
       var d = data.data;
       if (!d) return;
       if (echo === 'e_login') {
@@ -687,13 +749,14 @@ export const qqbotMixin = {
 
       var rawMsg = data.message;
       var textPreview = this.extractText(rawMsg);
-      var parts = this.parseMessageParts(rawMsg);
+      var parts = this.parseMessageParts(rawMsg, data);
       var time = data.time || Math.floor(Date.now() / 1000);
 
       var msgObj = {
         msgId: msgId !== undefined && msgId !== null ? String(msgId) : null,
         senderName: senderName, senderId: senderId,
-        text: textPreview, parts: parts, time: time, isSelf: false
+        text: textPreview, parts: parts, time: time, isSelf: false,
+        rawMessage: rawMsg, rawPacket: data
       };
 
       var msgArray = this.getMessagesArray(chatType, chatId);
@@ -715,9 +778,11 @@ export const qqbotMixin = {
         return message
           .replace(/\[CQ:image,[^\]]*\]/g, '[图片]')
           .replace(/\[CQ:face,[^\]]*\]/g, '[表情]')
+          .replace(/\[CQ:mface,[^\]]*\]/g, '[表情包]')
           .replace(/\[CQ:at,qq=(\d+)[^\]]*\]/g, '@$1')
           .replace(/\[CQ:reply,[^\]]*\]/g, '[回复]')
           .replace(/\[CQ:record,[^\]]*\]/g, '[语音]')
+          .replace(/\[CQ:file,[^\]]*\]/g, '[文件]')
           .replace(/\[CQ:video,[^\]]*\]/g, '[视频]')
           .replace(/\[CQ:forward,[^\]]*\]/g, '[转发]')
           .replace(/\[CQ:json,[^\]]*\]/g, '[JSON]')
@@ -733,9 +798,12 @@ export const qqbotMixin = {
           if (t === 'text') parts.push(sd.text || '');
           else if (t === 'image') parts.push('[图片]');
           else if (t === 'face') parts.push('[表情]');
+          else if (t === 'mface') parts.push('[表情包]');
           else if (t === 'at') parts.push('@' + (sd.qq || ''));
           else if (t === 'reply') parts.push('[回复]');
           else if (t === 'record') parts.push('[语音]');
+          else if (t === 'file') parts.push('[文件]');
+          else if (t === 'forward') parts.push('[转发]');
           else if (t === 'video') parts.push('[视频]');
           else parts.push('[' + t + ']');
         }
@@ -882,7 +950,8 @@ export const qqbotMixin = {
         type: type,
         lastMsg: prev.lastMsg || '',
         lastTime: prev.lastTime || 0,
-        unread: prev.unread || 0
+        unread: prev.unread || 0,
+        noticeEnabled: prev.noticeEnabled === true
       };
 
       if (opts.name && opts.name !== sid) chat.name = opts.name;
@@ -982,7 +1051,7 @@ export const qqbotMixin = {
         if (String(this.chatList[i].id) === sid && this.chatList[i].type === type) { found = this.chatList[i]; break; }
       }
       if (!found) {
-        found = { id: sid, name: name, type: type, lastMsg: '', lastTime: 0, unread: 0 };
+        found = { id: sid, name: name, type: type, lastMsg: '', lastTime: 0, unread: 0, noticeEnabled: false };
         this.chatList.unshift(found);
         this.saveChatListToDB();
       }
@@ -1090,7 +1159,7 @@ export const qqbotMixin = {
           } else if (t === 'reply') {
             arr.push({ type: 'reply', id: String(sd.id || ''), text: sd.text || '' });
           } else {
-            var label = (t === 'face') ? '[表情]' : (t === 'record') ? '[语音]' : (t === 'video') ? '[视频]' : '[' + t + ']';
+            var label = (t === 'face') ? '[表情]' : (t === 'record') ? '[语音]' : (t === 'video') ? '[视频]' : (t === 'file') ? '[文件]' : '[' + t + ']';
             arr.push({ type: 'text', text: label });
           }
         }
@@ -1161,8 +1230,18 @@ export const qqbotMixin = {
     },
 
     getMsgParts: function(m) {
-      if (m && Array.isArray(m.parts) && m.parts.length > 0) return m.parts;
-      return this.parseMessageParts(m ? m.text : '');
+      if (m && Array.isArray(m.parts) && m.parts.length > 0) {
+        var needsReparse = false;
+        for (var i = 0; i < m.parts.length; i++) {
+          var part = m.parts[i];
+          if (part && part.type === 'forward' && !part.previewText && !part.altForwardId && m.rawPacket) {
+            needsReparse = true;
+            break;
+          }
+        }
+        if (!needsReparse) return m.parts;
+      }
+      return this.parseMessageParts(m ? (m.rawMessage !== undefined ? m.rawMessage : m.text) : '', m && m.rawPacket ? m.rawPacket : null);
     },
 
     isOnlyImage: function(m) {
@@ -1464,6 +1543,24 @@ export const qqBgMixin = {
           }
           return;
         }
+        if (data.echo && String(data.echo).indexOf('custom_faces_') === 0) {
+          if (this._qqFgActive && typeof $falcon !== 'undefined') {
+            $falcon.trigger('qqbot_bg_msg', {
+              type: 'custom_face_list',
+              packet: data
+            });
+          }
+          return;
+        }
+        if (data.echo && String(data.echo).indexOf('forward_msgs_') === 0) {
+          if (this._qqFgActive && typeof $falcon !== 'undefined') {
+            $falcon.trigger('qqbot_bg_msg', {
+              type: 'forward_msg_list',
+              packet: data
+            });
+          }
+          return;
+        }
         if (data.post_type === 'message') { this.handleQQBgMessage(data); return; }
         if (data.post_type === 'relay') { this.handleQQBgRelay(data); return; }
         if (data.echo) { this.handleQQBgEcho(data); return; }
@@ -1519,7 +1616,9 @@ export const qqBgMixin = {
         text: textPreview,
         parts: parts,
         time: time,
-        isSelf: false
+        isSelf: false,
+        rawMessage: rawMsg,
+        rawPacket: data
       };
 
       if (this.$qqBgDbase) {
@@ -1558,7 +1657,7 @@ export const qqBgMixin = {
           } else {
             chatList.unshift({
               id: chatId, name: chatName, type: chatType,
-              lastMsg: textPreview, lastTime: time, unread: 1
+              lastMsg: textPreview, lastTime: time, unread: 1, noticeEnabled: false
             });
           }
           this.$qqBgDbase.write('ob_chat_list', chatList);
@@ -1628,6 +1727,7 @@ export const qqBgMixin = {
     pushDesktopNotice: function (icon, color, title, desc, chatType, chatId) {
       // ★★★ 新增：前台QQ页面打开时，不往桌面推送通知 ★★★
       if (this._qqFgActive) return;
+      if (!shouldPushQQBotNotice(this.$qqBgDbase, chatType, chatId)) return;
 
       pushDesktopNotification(this, {
         icon: icon,
@@ -1646,10 +1746,13 @@ export const qqBgMixin = {
         return message
           .replace(/\[CQ:image,[^\]]*\]/g, '[图片]')
           .replace(/\[CQ:face,[^\]]*\]/g, '[表情]')
+          .replace(/\[CQ:mface,[^\]]*\]/g, '[表情包]')
           .replace(/\[CQ:at,qq=(\d+)[^\]]*\]/g, '@$1')
           .replace(/\[CQ:reply,[^\]]*\]/g, '[回复]')
           .replace(/\[CQ:record,[^\]]*\]/g, '[语音]')
+          .replace(/\[CQ:file,[^\]]*\]/g, '[文件]')
           .replace(/\[CQ:video,[^\]]*\]/g, '[视频]')
+          .replace(/\[CQ:forward,[^\]]*\]/g, '[转发]')
           .replace(/\[CQ:\w+,[^\]]*\]/g, '[消息]');
       }
       if (Array.isArray(message)) {
@@ -1659,7 +1762,12 @@ export const qqBgMixin = {
           if (t === 'text') return sd.text || '';
           if (t === 'image') return '[图片]';
           if (t === 'face') return '[表情]';
+          if (t === 'mface') return '[表情包]';
           if (t === 'at') return '@' + (sd.qq || '');
+          if (t === 'record') return '[语音]';
+          if (t === 'file') return '[文件]';
+          if (t === 'forward') return '[转发]';
+          if (t === 'video') return '[视频]';
           return '[' + t + ']';
         }).join('');
       }

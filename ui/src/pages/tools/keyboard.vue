@@ -489,6 +489,10 @@ export default {
     this.loadClipboardHistory();
   },
 
+  onShow() {
+    this.loadClipboardHistory();
+  },
+
   beforeDestroy() {
     if (this.clipboardSaveTimer) {
       clearTimeout(this.clipboardSaveTimer);

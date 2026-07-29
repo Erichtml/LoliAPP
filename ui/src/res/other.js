@@ -62,6 +62,7 @@ export const otherMixin = {
     return {
       otherShell: null,
       otherFetch: null,
+      otherFiles: null,
       biliDlTasks: [],
       biliDlPollTimer: null
     };
@@ -99,6 +100,12 @@ export const otherMixin = {
         var actualM = M.default ? M.default : M;
         this.otherShell = actualM.Shell || M.Shell || actualM;
         this.otherFetch = actualM.Fetch || M.Fetch || (actualM.downloadFile ? actualM : null);
+        try {
+          var FilesCtor = actualM.Files || M.Files;
+          this.otherFiles = FilesCtor ? new FilesCtor() : actualM;
+        } catch (e) {
+          this.otherFiles = actualM.Files || M.Files || actualM;
+        }
       }
       
       if (typeof $falcon !== 'undefined') {
@@ -167,35 +174,61 @@ export const otherMixin = {
         if (typeof $falcon !== 'undefined' && $falcon.toast) $falcon.toast('下载任务参数不完整');
         return;
       }
-      
+
+      var partVideoPath = task.partVideoPath || (task.dir + '/' + task.name + '.mp4.part');
+      var finalVideoPath = task.finalVideoPath || (task.dir + '/' + task.name + '.mp4');
+      for (var i = 0; i < this.biliDlTasks.length; i++) {
+        var activeTask = this.biliDlTasks[i];
+        if (activeTask && activeTask.status === 'downloading' && activeTask.finalVideoPath === finalVideoPath) {
+          if (typeof $falcon !== 'undefined' && $falcon.toast) $falcon.toast('该视频正在下载');
+          return;
+        }
+      }
+      var coverFilePath = task.dir + '/' + task.name + '.jpg';
+      var coverPartPath = coverFilePath + '.part';
       var coverHandle = null;
       if (task.coverUrl) {
-        coverHandle = fetcher.downloadFile(task.coverUrl, task.dir + '/' + task.name + '.jpg', { timeout: 30 });
+        coverHandle = fetcher.downloadFile(task.coverUrl, coverPartPath, { timeout: 30 });
       }
-      
-      var videoHandle = fetcher.downloadFile(task.playUrl, task.dir + '/' + task.name + '.mp4', { timeout: 600 });
-      
+
+      var videoHandle = fetcher.downloadFile(task.playUrl, partVideoPath, { timeout: 600 });
+
       var taskObj = {
         taskId: 'bili_' + Date.now() + '_' + Math.floor(Math.random() * 100000),
         name: task.name,
         dir: task.dir,
         coverHandle: coverHandle,
         videoHandle: videoHandle,
+        partVideoPath: partVideoPath,
+        finalVideoPath: finalVideoPath,
+        coverFilePath: coverFilePath,
+        coverPartPath: coverPartPath,
+        coverCandidateReady: false,
+        coverReady: false,
+        sawCoverDone: false,
+        sawCoverError: false,
+        localMeta: task.localMeta || task.v || {},
         progress: 0,
         status: 'downloading',
         coverUrl: task.coverUrl,
         errorMsg: '',
+        sawVideoDone: false,
+        sawVideoError: false,
+        lastDownloaded: 0,
+        lastTotal: 0,
+        terminalMissingTicks: 0,
+        finalizing: false,
         finishedAt: 0,
         createdAt: Date.now()
       };
       this.biliDlTasks.push(taskObj);
-      
+
       if (typeof $falcon !== 'undefined' && $falcon.toast) {
         $falcon.toast('开始下载: ' + task.name);
       }
-      
+
       this.updateBiliDownloadMessage();
-      
+
       if (typeof $falcon !== 'undefined') {
         triggerOtherFalconEvent('show_global_notification_modal', {
           title: '哔哩',
@@ -206,8 +239,168 @@ export const otherMixin = {
           replaceExisting: true
         });
       }
-      
+
       this.startBiliDlPoll();
+    },
+    removeBiliPartFile(task) {
+      var files = this.otherFiles;
+      if (!files || typeof files.fsAction !== 'function' || !task || !task.partVideoPath) return;
+      try { files.fsAction({ cmd: 'rm', path: task.partVideoPath }); } catch (e) {}
+    },
+    removeBiliCoverPartFile(task) {
+      var files = this.otherFiles;
+      if (!files || typeof files.fsAction !== 'function' || !task || !task.coverPartPath) return;
+      try { files.fsAction({ cmd: 'rm', path: task.coverPartPath }); } catch (e) {}
+    },
+    finishBiliDownloadTask(task, errorMsg) {
+      if (!task || task.status !== 'downloading') return;
+      task.status = errorMsg ? 'error' : 'done';
+      task.errorMsg = errorMsg || '';
+      task.finishedAt = Date.now();
+      task.finalizing = false;
+      if (task.coverHandle) {
+        try { task.coverHandle.destroy(); } catch(e) {}
+        task.coverHandle = null;
+        task.coverReady = false;
+      }
+      if (errorMsg || !task.coverReady) this.removeBiliCoverPartFile(task);
+      if (task.videoHandle) { try { task.videoHandle.destroy(); } catch(e){} task.videoHandle = null; }
+      triggerOtherFalconEvent('show_global_notification_modal', {
+        title: '哔哩',
+        desc: errorMsg
+          ? ('下载失败：' + task.name + ' (' + errorMsg + ')')
+          : ('下载已完成：' + task.name),
+        avatarUrl: this.getBiliDownloadAvatar(),
+        count: 1,
+        route: 'bilibili',
+        replaceExisting: true
+      });
+      this.updateBiliDownloadMessage();
+    },
+    saveCompletedBiliMeta(task) {
+      var dbase = getOtherDbase(this);
+      if (!dbase || typeof dbase.read !== 'function' || typeof dbase.write !== 'function') return false;
+      try {
+        var v = task.localMeta || {};
+        var list = dbase.read('bili_local_videos');
+        if (!Array.isArray(list)) list = [];
+        for (var i = 0; i < list.length; i++) {
+          if (list[i] && list[i].bvid === v.bvid) { list.splice(i, 1); break; }
+        }
+        list.unshift({
+          bvid: v.bvid || '',
+          title: v.title || task.name || '',
+          author: v.author || '',
+          author_mid: v.author_mid || v.mid || '',
+          cover: v.cover || task.coverUrl || '',
+          play: v.play || 0,
+          danmaku: v.danmaku || 0,
+          dir: task.dir,
+          name: task.name,
+          videoFile: task.finalVideoPath,
+          coverFile: task.coverReady ? task.coverFilePath : '',
+          complete: true,
+          time: Date.now()
+        });
+        dbase.write('bili_local_videos', list);
+        var saved = dbase.read('bili_local_videos');
+        if (!Array.isArray(saved)) return false;
+        for (var j = 0; j < saved.length; j++) {
+          if (saved[j] && saved[j].bvid === (v.bvid || '') && saved[j].videoFile === task.finalVideoPath) return true;
+        }
+        return false;
+      } catch (e) {
+        return false;
+      }
+    },
+    finalizeBiliDownload(task) {
+      if (!task || task.finalizing || task.status !== 'downloading') return;
+      task.finalizing = true;
+      var self = this;
+      var shell = getOtherShell(this);
+      if (!shell || typeof shell.getFileSizeAsync !== 'function') {
+        self.removeBiliPartFile(task);
+        self.finishBiliDownloadTask(task, '无法校验下载文件');
+        return;
+      }
+
+      var backupPath = task.finalVideoPath + '.backup.' + task.taskId;
+      var backedUp = false;
+      var published = false;
+      var committed = false;
+      var coverSizePromise = task.coverCandidateReady
+        ? Promise.resolve(shell.getFileSizeAsync(task.coverPartPath)).then(function(value) { return Number(value); }).catch(function() { return -1; })
+        : Promise.resolve(-1);
+
+      Promise.all([
+        Promise.resolve(shell.getFileSizeAsync(task.partVideoPath)),
+        Promise.resolve(shell.getFileSizeAsync(task.finalVideoPath)),
+        coverSizePromise
+      ]).then(function(values) {
+        var size = Number(values[0]);
+        var oldSize = Number(values[1]);
+        var coverSize = Number(values[2]);
+        if (!(size > 0)) throw new Error('下载文件为空');
+        if (task.lastTotal > 0 && size !== task.lastTotal) throw new Error('下载文件不完整');
+
+        var files = self.otherFiles;
+        if (!files || typeof files.fsAction !== 'function') throw new Error('文件模块未就绪');
+        if (oldSize >= 0) {
+          var backupResult = files.fsAction({ cmd: 'cp', path: task.finalVideoPath, newPath: backupPath });
+          if (!backupResult || Number(backupResult.code) !== 0) throw new Error('无法备份旧视频');
+          backedUp = true;
+        }
+
+        var renamed = files.fsAction({ cmd: 'rename', path: task.partVideoPath, newPath: task.finalVideoPath });
+        if (!renamed || Number(renamed.code) !== 0) throw new Error((renamed && renamed.msg) || '提交文件失败');
+        published = true;
+        task.coverReady = false;
+        if (!self.saveCompletedBiliMeta(task)) throw new Error('收藏记录写入失败');
+        committed = true;
+
+        if (backedUp) {
+          var backupRemoved = files.fsAction({ cmd: 'rm', path: backupPath });
+          if (backupRemoved && Number(backupRemoved.code) === 0) backedUp = false;
+        }
+
+        try {
+          if (task.coverCandidateReady && coverSize > 0) {
+            var coverRenamed = files.fsAction({ cmd: 'rename', path: task.coverPartPath, newPath: task.coverFilePath });
+            task.coverReady = !!coverRenamed && Number(coverRenamed.code) === 0;
+            if (task.coverReady) self.saveCompletedBiliMeta(task);
+          }
+        } catch (e) {
+          task.coverReady = false;
+        }
+        if (!task.coverReady) self.removeBiliCoverPartFile(task);
+        self.finishBiliDownloadTask(task, '');
+      }).catch(function(err) {
+        if (committed) {
+          self.removeBiliCoverPartFile(task);
+          self.finishBiliDownloadTask(task, '');
+          return;
+        }
+
+        var rollbackError = '';
+        var files = self.otherFiles;
+        if (files && typeof files.fsAction === 'function') {
+          if (published && backedUp) {
+            var restored = files.fsAction({ cmd: 'rename', path: backupPath, newPath: task.finalVideoPath });
+            if (restored && Number(restored.code) === 0) backedUp = false;
+            else rollbackError = '，且旧视频恢复失败';
+          } else if (published) {
+            var removed = files.fsAction({ cmd: 'rm', path: task.finalVideoPath });
+            if (!removed || Number(removed.code) !== 0) rollbackError = '，且新视频清理失败';
+          } else if (backedUp) {
+            var removedBackup = files.fsAction({ cmd: 'rm', path: backupPath });
+            if (removedBackup && Number(removedBackup.code) === 0) backedUp = false;
+          }
+        } else if (published || backedUp) {
+          rollbackError = '，且文件模块不可用，无法回滚';
+        }
+        self.removeBiliPartFile(task);
+        self.finishBiliDownloadTask(task, (err && err.message ? err.message : String(err)) + rollbackError);
+      });
     },
     updateBiliDownloadMessage() {
       var dbase = getOtherDbase(this);
@@ -238,75 +431,77 @@ export const otherMixin = {
       this.biliDlPollTimer = setInterval(function() {
         var allDone = true;
         var changed = false;
-        
+
         for (var i = 0; i < self.biliDlTasks.length; i++) {
           var task = self.biliDlTasks[i];
           if (task.status !== 'downloading') continue;
           allDone = false;
-          
-          var coverDone = true, videoDone = false, videoErr = false, errMsg = '';
+          if (task.finalizing) continue;
+
           if (task.coverHandle) {
-            var cE = task.coverHandle.poll();
+            var cE = [];
+            try { cE = task.coverHandle.poll(); } catch (e) {}
             for (var j = 0; j < cE.length; j++) {
-              if (cE[j].type === 'done' || cE[j].type === 'error') coverDone = true;
+              if (cE[j].type === 'done') task.sawCoverDone = true;
+              else if (cE[j].type === 'error') task.sawCoverError = true;
             }
-            if (task.coverHandle.isFinished()) coverDone = true;
+            var coverFinished = false;
+            try { coverFinished = !!task.coverHandle.isFinished(); } catch (e) {}
+            if (coverFinished) {
+              try { task.coverHandle.destroy(); } catch(e) {}
+              task.coverHandle = null;
+              task.coverCandidateReady = task.sawCoverDone && !task.sawCoverError;
+              if (!task.coverCandidateReady) self.removeBiliCoverPartFile(task);
+            }
           }
-          
-          if (task.videoHandle) {
-            var vE = task.videoHandle.poll();
-            for (var k = 0; k < vE.length; k++) {
-              var e = vE[k];
-              if (e.type === 'progress') {
-                if (e.total > 0) {
-                  var p = Math.round((e.downloaded / e.total) * 100);
-                  if (p !== task.progress) {
-                    task.progress = p;
-                    changed = true;
-                  }
+
+          if (!task.videoHandle) {
+            self.removeBiliPartFile(task);
+            self.finishBiliDownloadTask(task, '下载句柄无效');
+            continue;
+          }
+
+          var vE = task.videoHandle.poll();
+          for (var k = 0; k < vE.length; k++) {
+            var e = vE[k];
+            if (e.type === 'progress') {
+              task.lastDownloaded = Number(e.downloaded) || 0;
+              task.lastTotal = Number(e.total) || task.lastTotal || 0;
+              if (task.lastTotal > 0) {
+                var p = Math.round((task.lastDownloaded / task.lastTotal) * 100);
+                if (p !== task.progress) {
+                  task.progress = p;
+                  changed = true;
                 }
-              } else if (e.type === 'done') {
-                videoDone = true;
-              } else if (e.type === 'error') {
-                videoDone = true; videoErr = true; errMsg = e.message || '';
               }
+            } else if (e.type === 'done') {
+              task.sawVideoDone = true;
+            } else if (e.type === 'error') {
+              task.sawVideoError = true;
+              task.errorMsg = e.message || '下载失败';
             }
-            if (task.videoHandle.isFinished()) videoDone = true;
+          }
+
+          var finished = false;
+          try { finished = !!task.videoHandle.isFinished(); } catch (e) {}
+          if (!finished) continue;
+
+          if (task.sawVideoError) {
+            self.removeBiliPartFile(task);
+            self.finishBiliDownloadTask(task, task.errorMsg || '下载失败');
+          } else if (task.sawVideoDone) {
+            self.finalizeBiliDownload(task);
           } else {
-            videoDone = true;
-          }
-          
-          if (coverDone && videoDone) {
-            task.status = videoErr ? 'error' : 'done';
-            task.errorMsg = errMsg || '';
-            task.finishedAt = Date.now();
-            changed = true;
-            
-            if (task.coverHandle) { try { task.coverHandle.destroy(); } catch(e){} task.coverHandle = null; }
-            if (task.videoHandle) { try { task.videoHandle.destroy(); } catch(e){} task.videoHandle = null; }
-            
-            if (typeof $falcon !== 'undefined') {
-              triggerOtherFalconEvent('show_global_notification_modal', {
-                title: '哔哩',
-                desc: videoErr
-                  ? ('下载失败：' + task.name + (errMsg ? (' (' + errMsg + ')') : ''))
-                  : ('下载已完成：' + task.name),
-                avatarUrl: self.getBiliDownloadAvatar(),
-                count: 1,
-                route: 'bilibili',
-                replaceExisting: true
-              });
+            task.terminalMissingTicks++;
+            if (task.terminalMissingTicks >= 2) {
+              self.removeBiliPartFile(task);
+              self.finishBiliDownloadTask(task, '下载结束但缺少完成状态');
             }
           }
         }
-        
-        if (changed) {
-          self.updateBiliDownloadMessage();
-        }
-        
-        if (allDone) {
-          self.stopBiliDlPoll();
-        }
+
+        if (changed) self.updateBiliDownloadMessage();
+        if (allDone) self.stopBiliDlPoll();
       }, 500);
     },
     stopBiliDlPoll() {
@@ -365,7 +560,7 @@ var _aiAssis = {
   Shell: null,
   storageKey: 'ai_assis_history',
   loginSessionKey: 'sys_login_session',
-  apiBase: 'https://api.loliyc.com/v1',
+  apiBase: 'https://stc.loliyc.com/v1',
   flashModel: 'qwen3.6-plus',
   plusModel: 'qwen3.7-plus',
   state: null,
@@ -1266,10 +1461,16 @@ export function aiAssisInit(ctx, M, metaOnly) {
     _aiAssis.Fetch = actualM.Fetch || M.Fetch || _aiAssis.Fetch;
     _aiAssis.Dbase = actualM.Datas || actualM.Dbase || M.Datas || M.Dbase || _aiAssis.Dbase;
     _aiAssis.Shell = actualM.Shell || M.Shell || _aiAssis.Shell;
-  } else if (ctx) {
+  }
+  if (ctx) {
     _aiAssis.Fetch = ctx.Fetch || (ctx.bridge && ctx.bridge.Fetch) || _aiAssis.Fetch;
     _aiAssis.Dbase = ctx.Dbase || ctx.$Dbase || _aiAssis.Dbase;
     _aiAssis.Shell = ctx.shell || ctx.Shell || _aiAssis.Shell;
+    if (ctx.fixedApiBase || ctx.apiBase) _aiAssis.apiBase = ctx.fixedApiBase || ctx.apiBase;
+    if (ctx.flashModel) _aiAssis.flashModel = ctx.flashModel;
+    if (ctx.plusModel) _aiAssis.plusModel = ctx.plusModel;
+    if (ctx.storageKey) _aiAssis.storageKey = ctx.storageKey;
+    if (ctx.loginSessionKey) _aiAssis.loginSessionKey = ctx.loginSessionKey;
   }
   if (!_aiAssis.inited) {
     _aiAssis.inited = true;

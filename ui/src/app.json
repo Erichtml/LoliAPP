@@ -4,6 +4,7 @@
     "desktop": "pages/index/desktop.vue",
     "tools_files": "pages/tools/files.vue",
     "tools_video": "pages/tools/video.vue",
+    "tools_fmpeg": "pages/tools/fmpeg.vue",
     "tools_camera": "pages/tools/camera.vue",
     "tools_keyboard": "pages/tools/keyboard.vue",
     "tools_settings": "pages/tools/settings.vue",

@@ -38,7 +38,7 @@
       </div>
     </div>
 
-    <div class="dark-overlay" v-if="isDarkMode && !showEndScreen" @click="onScreenTap"></div>
+    <div class="dark-overlay" v-if="isDarkMode && !showEndScreen && !errorPopup && !showPagePicker" @click="onScreenTap"></div>
 
     <div class="loading-mask" v-if="loading">
       <div class="loading-content">
@@ -47,16 +47,20 @@
       </div>
     </div>
 
-    <div class="error-mask" v-if="errorPopup">
-      <div class="error-content">
+    <div class="error-mask" v-if="errorPopup" @click.stop="eatEvent">
+      <div class="error-content" @click.stop="eatEvent">
         <text class="error-title">系统播放器启动失败</text>
         <scroller class="error-scroller" show-scrollbar="true">
           <text class="error-text">{{ errorPopupText }}</text>
           <div style="height: 30px;"></div>
         </scroller>
         <div class="error-actions">
-          <text class="error-btn" @click="copyErrorLog">复制日志</text>
-          <text class="error-btn" @click="closeErrorPopup">确定</text>
+          <div class="error-btn-wrap" @click.stop="copyErrorLog">
+            <text class="error-btn">复制日志</text>
+          </div>
+          <div class="error-btn-wrap" @click.stop="closeErrorPopup">
+            <text class="error-btn">确定</text>
+          </div>
         </div>
       </div>
     </div>
@@ -81,9 +85,9 @@
       </div>
     </div>
 
-    <div class="tap-area" v-if="!showEndScreen" @click="onScreenTap"></div>
+    <div class="tap-area" v-if="!showEndScreen && !errorPopup && !showPagePicker" @click="onScreenTap"></div>
 
-    <div class="top-bar" v-if="showControls && !showEndScreen">
+    <div class="top-bar" v-if="showControls && !showEndScreen && !errorPopup">
       <div class="top-left" @click="goBack">
         <div class="icon-wrapper">
           <image class="back-icon" :src="backIcon" resize="contain" />
@@ -120,11 +124,11 @@
       </div>
     </div>
 
-    <div class="danmaku-badge" v-if="!showControls && !showEndScreen && danmakuOn && hasDanmaku">
+    <div class="danmaku-badge" v-if="!showControls && !showEndScreen && !errorPopup && danmakuOn && hasDanmaku">
       <text class="danmaku-badge-txt">弹 {{ danmakuCount }}</text>
     </div>
 
-    <div class="bottom-bar" v-if="showControls && !showEndScreen">
+    <div class="bottom-bar" v-if="showControls && !showEndScreen && !errorPopup">
       <div class="play-btn" @click="togglePlay">
         <div class="icon-wrapper">
           <image class="play-icon-img" v-if="isPlaying" :src="playIconPlay" resize="contain" />
@@ -179,6 +183,8 @@ export default {
       rotationEnabled: false,
       playbackRates: [1.0, 1.5, 2.0, 3.0, 5.0, 0.5],
       playbackRateIndex: 0,
+      videoValidationGeneration: 0,
+      playerPageDestroyed: false,
 
       // ★ 新增：播放启动检测相关
       loadingTimeoutTimer: null,    // 加载超时定时器
@@ -213,17 +219,15 @@ export default {
 
   mounted() {
     if (isCvi) {
-      var query = (this.$route && this.$route.query) ? this.$route.query : {};
-      var path = query.path || (this.$page && this.$page.loadOptions && this.$page.loadOptions.path) || '';
-      var title = query.title || (this.$page && this.$page.loadOptions && this.$page.loadOptions.title) || '';
-      var qs = '';
-      if (path) qs += 'path=' + encodeURIComponent(path);
-      if (title) qs += (qs ? '&' : '') + 'title=' + encodeURIComponent(title);
-      var target = '/pages/tools/fmpeg' + (qs ? '?' + qs : '');
-      if (this.$router && this.$router.replace) {
-        this.$router.replace({ path: '/pages/tools/fmpeg', query: { path: path, title: title } });
-      } else if (this.$page && this.$page.open) {
-        this.$page.open(target);
+      var opt = (this.$page && this.$page.loadOptions) ? this.$page.loadOptions : {};
+      var path = opt.path || '';
+      var title = opt.title || '';
+      var falcon = this.$falcon || (typeof $falcon !== 'undefined' ? $falcon : null);
+      if (falcon && typeof falcon.navTo === 'function') {
+        try {
+          falcon.navTo('tools_fmpeg', { path: path, title: title });
+          if (this.$page && typeof this.$page.finish === 'function') this.$page.finish();
+        } catch (e) {}
       }
       return;
     }
@@ -233,20 +237,15 @@ export default {
     this.videoTitle = this.getVideoTitle();
     this.loadAdaptationSetting();
     this.loadPlayerContext();
-    this.preparePlaybackPath();
     this.applyRuntimePlayerOptions();
-    if (this.useSystemVideoPlayer) {
-      this.loading = false; this.showControls = false;
-      var self = this;
-      setTimeout(function() { self.openSystemVideoPlayer(); }, 50);
-      return;
-    }
-    this.getScreenSize();
-    var self = this;
-    setTimeout(function() { self.initVideoPlayer(); }, 300);
+    this.validateLocalVideoAndStart();
   },
 
-  beforeDestroy() { this.cleanup(); },
+  beforeDestroy() {
+    this.playerPageDestroyed = true;
+    this.videoValidationGeneration++;
+    this.cleanup();
+  },
 
   methods: {
     eatEvent() {},
@@ -336,6 +335,55 @@ export default {
       return true;
     },
 
+    startSelectedVideoPlayer() {
+      this.preparePlaybackPath();
+      if (this.useSystemVideoPlayer) {
+        this.loading = false;
+        this.showControls = false;
+        var self = this;
+        setTimeout(function() { self.openSystemVideoPlayer(); }, 50);
+        return;
+      }
+      this.getScreenSize();
+      var self = this;
+      setTimeout(function() { self.initVideoPlayer(); }, 300);
+    },
+
+    validateLocalVideoAndStart() {
+      var generation = ++this.videoValidationGeneration;
+      var expectedPath = this.videoPath;
+      if (!this.isLocalVideoPath(expectedPath)) {
+        this.startSelectedVideoPlayer();
+        return;
+      }
+      var path = String(expectedPath || '').replace(/^file:\/\//i, '');
+      var shell = null;
+      try {
+        if (typeof bridge !== 'undefined' && bridge.Shell) shell = bridge.Shell;
+        else { var bm = require('bridge'); if (bm && bm.Shell) shell = bm.Shell; }
+      } catch (e) {}
+      if (!shell || typeof shell.getFileSizeAsync !== 'function') {
+        this.startSelectedVideoPlayer();
+        return;
+      }
+      var self = this;
+      Promise.resolve(shell.getFileSizeAsync(path)).then(function(sizeValue) {
+        if (self.playerPageDestroyed || generation !== self.videoValidationGeneration || self.videoPath !== expectedPath) return;
+        var size = Number(sizeValue);
+        if (size > 0) {
+          self.startSelectedVideoPlayer();
+          return;
+        }
+        self.loading = false;
+        self.errorPopupText = (size === 0 ? '视频文件为空，可能下载失败或尚未完成。' : '视频文件不存在。') +
+          '\n\n文件路径: ' + expectedPath + '\n\n请返回本地视频列表删除后重新下载。';
+        self.errorPopup = true;
+      }).catch(function() {
+        if (self.playerPageDestroyed || generation !== self.videoValidationGeneration || self.videoPath !== expectedPath) return;
+        self.startSelectedVideoPlayer();
+      });
+    },
+
     closeSelfPage() {
       if (this.$page && typeof this.$page.finish === 'function') this.$page.finish();
       else if (this.$router && typeof this.$router.back === 'function') this.$router.back();
@@ -390,10 +438,14 @@ export default {
         if (!M) return;
         var Dbase = M.Datas || M.Dbase;
         if (Dbase && typeof Dbase.read === 'function' && typeof Dbase.write === 'function') {
+          var text = String(this.errorPopupText || '');
+          if (!text) return;
           var arr = Dbase.read('tools_clipboard_history');
           if (!Array.isArray(arr)) arr = [];
-          arr.unshift(this.errorPopupText);
-          if (arr.length > 20) arr = arr.slice(0, 20);
+          var idx = arr.indexOf(text);
+          if (idx >= 0) arr.splice(idx, 1);
+          arr.unshift(text);
+          if (arr.length > 50) arr = arr.slice(0, 50);
           Dbase.write('tools_clipboard_history', arr);
           
           var modal = null;
@@ -1098,6 +1150,7 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
 .error-scroller { flex: 1; width: 100%; }
 .error-text { color: rgba(255,255,255,0.85); font-size: 11px; line-height: 16px; lines: 0; font-family: monospace; }
 .error-actions { height: 44px; flex-direction: row; justify-content: flex-end; align-items: center; margin-top: 10px; }
+.error-btn-wrap { min-width: 84px; height: 36px; justify-content: center; align-items: center; padding-left: 10px; padding-right: 10px; margin-left: 8px; border-radius: 8px; background-color: rgba(255,255,255,0.06); }
 .error-btn { color: #FF6699; font-size: 14px; padding-left: 14px; padding-right: 14px; }
 
 .page-picker-mask { position: absolute; top: 0; left: 0; right: 0; bottom: 0; justify-content: center; align-items: center; background-color: rgba(0,0,0,0.6); z-index: 115; padding-left: 20px; padding-right: 20px; }

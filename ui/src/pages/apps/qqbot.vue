@@ -116,28 +116,52 @@
                   ]"
                   @click="openMessageMenu($event, m)">
                 
-                <!-- 消息内容遍历（支持文本、图片、@、回复） -->
-                <template v-for="(p, pi) in getMsgParts(m)" :key="'p'+pi">
-                  
-                  <!-- 回复 -->
-                  <div v-if="p.type === 'reply'" class="msg-reply-box">
+                <template v-for="(p, pi) in getReplyParts(m)" :key="'reply_'+pi">
+                  <div class="msg-reply-box" @click.stop="openReplyPreview(p)">
                     <text class="msg-reply-txt">↪ {{ getReplyText(p) }}</text>
                   </div>
-
-                  <!-- @提到 -->
-                  <text v-if="p.type === 'at'" class="msg-at-txt">@{{ p.name || getAtName(p.qq) }} </text>
-
-                  <!-- 文本 -->
-                  <text v-if="p.type === 'text'" :class="['msg-text', m.isSelf ? 'msg-text-self' : 'msg-text-other']">{{ p.text }}</text>
-                  
-                  <!-- 图片 (点击放大) -->
-                  <image v-if="p.type === 'image'" class="msg-image" :src="p.src" resize="cover" @click="openImageViewer(p.src)"></image>
-
-                  <div v-if="p.type === 'video'" class="msg-video" @click="openVideoViewer(p.src)">
-                    <text class="msg-video-play">▶</text>
-                    <text class="msg-video-txt">视频</text>
-                  </div>
                 </template>
+
+                <div v-if="getBodyParts(m).length > 0" class="msg-bubble-body">
+                  <template v-for="(p, pi) in getBodyParts(m)" :key="'body_'+pi">
+                    <text v-if="p.type === 'at'" class="msg-at-txt">@{{ p.name || getAtName(p.qq) }} </text>
+                    <text v-if="p.type === 'text'" :class="['msg-text', m.isSelf ? 'msg-text-self' : 'msg-text-other']">{{ p.text }}</text>
+                    <image v-if="p.type === 'image'" class="msg-image" :src="p.src" resize="cover" @click="openImageViewer(p.src)"></image>
+                    <image v-if="p.type === 'mface' && p.src" class="msg-meme" :src="p.src" resize="cover" @click="openImageViewer(p.src)"></image>
+                    <div v-if="p.type === 'record'" :class="['msg-record', isPlayingRecordPart(p) ? 'msg-record-playing' : '', isLoadingRecordPart(p) ? 'msg-record-loading' : '']" @click="toggleRecordPartPlayback(p)">
+                      <text class="msg-record-icon">{{ isLoadingRecordPart(p) ? '…' : (isPlayingRecordPart(p) ? '■' : '▶') }}</text>
+                      <div class="msg-record-main">
+                        <text class="msg-record-title">{{ p.name || '语音消息' }}</text>
+                        <text class="msg-record-meta">{{ formatMediaDuration(p.durationMs) }}</text>
+                      </div>
+                    </div>
+                    <div v-if="p.type === 'file'" class="msg-file" @click="downloadFilePart(p)">
+                      <div class="msg-file-main">
+                        <text class="msg-file-name">{{ p.name || '文件' }}</text>
+                        <text class="msg-file-meta">{{ formatFileMeta(p) }}</text>
+                        <div v-if="isDownloadingFilePart(p)" class="msg-file-progress-box">
+                          <text class="msg-file-progress-text">下载中 {{ fileDownloadProgress }}%</text>
+                          <div class="msg-file-progress-track">
+                            <div class="msg-file-progress-bar" :style="{ width: fileDownloadProgress + '%' }"></div>
+                          </div>
+                        </div>
+                      </div>
+                      <text class="msg-file-action">{{ isDownloadingFilePart(p) ? '...' : '下载' }}</text>
+                    </div>
+                    <div v-if="p.type === 'forward'" class="msg-forward" @click="openForwardViewer(p)">
+                      <div class="msg-forward-main">
+                        <text class="msg-forward-title">{{ p.title || '转发聊天记录' }}</text>
+                        <text class="msg-forward-meta">{{ getForwardSummaryText(p) }}</text>
+                      </div>
+                      <text class="msg-forward-action">{{ isLoadingForwardPart(p) ? '...' : '查看' }}</text>
+                    </div>
+
+                    <div v-if="p.type === 'video'" class="msg-video" @click="openVideoViewer(p.src)">
+                      <text class="msg-video-play">▶</text>
+                      <text class="msg-video-txt">视频</text>
+                    </div>
+                  </template>
+                </div>
 
               </div>
               <div :class="['msg-meta', m.isSelf ? 'msg-meta-self' : 'msg-meta-other']">
@@ -168,10 +192,22 @@
             </div>
           </div>
           <div class="fab-row">
-            <div class="fab-btn-wrap" @click="openGallery">
-              <div class="fab-btn fab-img-icon"><image class="fab-icon" :src="require('../../res/svg/image.png')"></image></div>
+            <div class="chat-info-capsule" :style="{ width: getCurrentChatCapsuleWidth(currentChat) + 'px' }">
+              <div class="chat-info-capsule-text">
+                <text class="chat-info-capsule-title">{{ currentChat.name }}</text>
+                <text class="chat-info-capsule-sub">{{ formatCurrentChatSubtext(currentChat) }}</text>
+              </div>
+              <div class="chat-info-capsule-btn" @click="showChatSettings = true">
+                <image class="chat-info-capsule-icon" :src="require('../../res/svg/setting.png')"></image>
+              </div>
             </div>
-            <div class="fab-btn-wrap" @click="handleSendClick" style="margin-left: 12px;">
+            <div class="fab-btn fab-meme-icon" @click="openMemePicker">
+              <image class="fab-icon fab-icon-meme" resize="contain" :src="require('./chaty/face.png')"></image>
+            </div>
+            <div class="fab-btn-wrap" @click="openGallery">
+              <div class="fab-btn fab-img-icon"><image class="fab-icon fab-icon-image" :src="require('../../res/svg/image.png')"></image></div>
+            </div>
+            <div class="fab-btn-wrap" @click="handleSendClick">
               <div class="fab-btn fab-send-icon">
                 <image class="fab-icon-send" :src="require('../../res/svg/telegram.png')"></image>
               </div>
@@ -236,6 +272,15 @@
                 </div>
               </div>
             </div>
+            <div class="modal-field">
+              <text class="field-label">灵动岛消息提示</text>
+              <div class="field-input bg-toggle-row" @click="togglePopupNotice">
+                <text class="field-input-txt">{{ popupNoticeEnabled ? '已开启 (仍需逐会话手动开启)' : '已关闭 (全部会话不提示)' }}</text>
+                <div class="bg-toggle" :style="{ backgroundColor: popupNoticeEnabled ? '#32d74b' : '#39393d' }">
+                  <div class="bg-toggle-thumb" :style="{ transform: popupNoticeEnabled ? 'translateX(14px)' : 'translateX(0px)' }"></div>
+                </div>
+              </div>
+            </div>
             <div class="status-row">
               <div :class="['status-indicator', wsConnected ? 'status-connected' : 'status-disconnected']"></div>
               <text class="status-text">{{ wsConnected ? '已连接 · ' + selfNick : '未连接' }}</text>
@@ -257,15 +302,175 @@
       </div>
     </div>
 
-    <!-- 全屏图片查看器 - 只改结构，不改样式 -->
+    <div v-if="showChatSettings && currentChat" class="modal-overlay">
+      <div class="modal-box modal-box-small">
+        <text class="modal-title">会话提示设置</text>
+        <div class="modal-field">
+          <text class="field-label">当前会话</text>
+          <div class="field-input">
+            <text class="field-input-txt">{{ currentChat.name }}</text>
+          </div>
+        </div>
+        <div class="modal-field">
+          <text class="field-label">灵动岛消息提示</text>
+          <div class="field-input bg-toggle-row" @click="toggleCurrentChatNotice">
+            <text class="field-input-txt">{{ getCurrentChatNoticeText() }}</text>
+            <div class="bg-toggle" :style="{ backgroundColor: isCurrentChatNoticeEnabled() ? '#32d74b' : '#39393d' }">
+              <div class="bg-toggle-thumb" :style="{ transform: isCurrentChatNoticeEnabled() ? 'translateX(14px)' : 'translateX(0px)' }"></div>
+            </div>
+          </div>
+        </div>
+        <div class="status-row">
+          <div :class="['status-indicator', popupNoticeEnabled ? 'status-connected' : 'status-disconnected']"></div>
+          <text class="status-text">{{ popupNoticeEnabled ? '总开关已开启，当前按会话设置生效' : '总开关已关闭，当前会话即使开启也不会提示' }}</text>
+        </div>
+        <div class="modal-btns">
+          <div class="modal-btn modal-btn-secondary" @click="showChatSettings = false">
+            <text class="modal-btn-txt">关闭</text>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="showMemePicker" class="modal-overlay" @click="closeMemePicker">
+      <div class="modal-box meme-picker-modal" @click.stop="">
+        <text class="modal-title">发送表情包</text>
+        <div v-if="memePickerLoading && memeList.length === 0" class="empty-hint">
+          <text class="empty-t">正在获取收藏表情...</text>
+        </div>
+        <div v-else-if="memePickerError && memeList.length === 0" class="empty-hint">
+          <text class="empty-t">{{ memePickerError }}</text>
+        </div>
+        <scroller v-else class="meme-picker-scroll">
+          <div class="meme-picker-grid">
+            <div v-for="meme in memeList" :key="'meme_' + meme.id" class="meme-picker-item" @click="sendMeme(meme)">
+              <image class="meme-picker-image" :src="meme.src" resize="cover"></image>
+              <text class="meme-picker-label">{{ meme.label }}</text>
+              <text class="meme-picker-id">{{ meme.id }}</text>
+            </div>
+          </div>
+        </scroller>
+        <div class="modal-btns">
+          <div class="modal-btn modal-btn-primary" @click="refreshMemePicker">
+            <text class="modal-btn-txt">刷新</text>
+          </div>
+          <div class="modal-btn modal-btn-secondary" @click="closeMemePicker">
+            <text class="modal-btn-txt">关闭</text>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="replyPreviewVisible" class="modal-overlay" @click="closeReplyPreview">
+      <div class="modal-box reply-preview-modal" @click.stop="">
+        <text class="modal-title">引用全文</text>
+        <scroller class="reply-preview-scroll">
+          <text class="reply-preview-text">{{ replyPreviewText }}</text>
+        </scroller>
+        <div class="modal-btns">
+          <div class="modal-btn modal-btn-secondary" @click="closeReplyPreview">
+            <text class="modal-btn-txt">关闭</text>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="forwardPreviewVisible" class="modal-overlay" @click="closeForwardPreview">
+      <div class="modal-box forward-preview-modal" @click.stop="">
+        <text class="modal-title">{{ forwardPreviewTitle || '转发聊天记录' }}</text>
+        <div v-if="forwardPreviewLoading" class="empty-hint">
+          <text class="empty-t">正在获取转发聊天记录...</text>
+        </div>
+        <div v-else-if="forwardPreviewError" class="empty-hint">
+          <text class="empty-t">{{ forwardPreviewError }}</text>
+        </div>
+        <scroller v-else class="forward-preview-scroll">
+          <div v-for="(item, index) in forwardPreviewItems" :key="'forward_item_' + index" class="forward-item">
+            <div class="forward-item-head">
+              <text class="forward-item-sender">{{ item.senderName || item.senderId || '未知用户' }}</text>
+              <text class="forward-item-time">{{ item.timeText }}</text>
+            </div>
+            <template v-for="(p, pi) in getForwardItemReplyParts(item)" :key="'forward_reply_' + index + '_' + pi">
+              <div class="msg-reply-box forward-item-reply" @click.stop="openForwardReplyPreview(p)">
+                <text class="msg-reply-txt">{{ getForwardReplyText(p) }}</text>
+              </div>
+            </template>
+            <div v-if="getForwardItemBodyParts(item).length > 0" class="forward-item-body">
+              <template v-for="(p, pi) in getForwardItemBodyParts(item)" :key="'forward_body_' + index + '_' + pi">
+                <text v-if="p.type === 'at'" class="msg-at-txt">@{{ p.name || getAtName(p.qq) }} </text>
+                <text v-if="p.type === 'text'" class="msg-text msg-text-other forward-item-text-part">{{ p.text }}</text>
+                <image v-if="p.type === 'image'" class="msg-image" :src="p.src" resize="cover" @click="openImageViewer(p.src)"></image>
+                <image v-if="p.type === 'mface' && p.src" class="msg-meme" :src="p.src" resize="cover" @click="openImageViewer(p.src)"></image>
+                <div v-if="p.type === 'record'" :class="['msg-record', isPlayingRecordPart(p) ? 'msg-record-playing' : '', isLoadingRecordPart(p) ? 'msg-record-loading' : '']" @click="toggleRecordPartPlayback(p)">
+                  <text class="msg-record-icon">{{ isLoadingRecordPart(p) ? '…' : (isPlayingRecordPart(p) ? '■' : '▶') }}</text>
+                  <div class="msg-record-main">
+                    <text class="msg-record-title">{{ p.name || '语音消息' }}</text>
+                    <text class="msg-record-meta">{{ formatMediaDuration(p.durationMs) }}</text>
+                  </div>
+                </div>
+                <div v-if="p.type === 'file'" class="msg-file" @click="downloadFilePart(p)">
+                  <div class="msg-file-main">
+                    <text class="msg-file-name">{{ p.name || '文件' }}</text>
+                    <text class="msg-file-meta">{{ formatFileMeta(p) }}</text>
+                    <div v-if="isDownloadingFilePart(p)" class="msg-file-progress-box">
+                      <text class="msg-file-progress-text">下载中 {{ fileDownloadProgress }}%</text>
+                      <div class="msg-file-progress-track">
+                        <div class="msg-file-progress-bar" :style="{ width: fileDownloadProgress + '%' }"></div>
+                      </div>
+                    </div>
+                  </div>
+                  <text class="msg-file-action">{{ isDownloadingFilePart(p) ? '...' : '下载' }}</text>
+                </div>
+                <div v-if="p.type === 'forward'" class="msg-forward" @click="openForwardViewer(p)">
+                  <div class="msg-forward-main">
+                    <text class="msg-forward-title">{{ p.title || '转发聊天记录' }}</text>
+                    <text class="msg-forward-meta">{{ getForwardSummaryText(p) }}</text>
+                  </div>
+                  <text class="msg-forward-action">{{ isLoadingForwardPart(p) ? '...' : '查看' }}</text>
+                </div>
+                <div v-if="p.type === 'video'" class="msg-video" @click="openVideoViewer(p.src)">
+                  <text class="msg-video-play">▶</text>
+                  <text class="msg-video-txt">视频</text>
+                </div>
+              </template>
+            </div>
+            <text v-else class="forward-item-text">{{ item.previewText }}</text>
+          </div>
+        </scroller>
+        <div class="modal-btns">
+          <div class="modal-btn modal-btn-secondary" @click="closeForwardPreview">
+            <text class="modal-btn-txt">关闭</text>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 全屏图片查看器 -->
     <div v-if="viewerVisible" class="image-viewer-overlay">
-      <!-- 点击空白关闭的底层 -->
       <div class="iv-bg-layer" @click="closeImageViewer"></div>
-      <!-- 图片不绑定任何事件 -->
-      <image class="image-viewer-img" :src="viewerImageUrl" resize="contain"></image>
-      <!-- 按钮去掉 .stop，放在最后保证层级最高 -->
-      <div class="iv-close-btn" @click="closeImageViewer">
-        <text class="iv-close-txt">关闭</text>
+      <div class="iv-preview-area" :style="viewerViewportStyle" @click="closeImageViewer">
+        <scroller
+          class="iv-preview-scroll"
+          scroll-direction="vertical"
+          show-scrollbar="false"
+          :style="viewerScrollerStyle"
+          @click="eatImageViewerEvent"
+        >
+          <div class="iv-preview-canvas" :style="viewerCanvasStyle" @click="eatImageViewerEvent">
+            <image class="image-viewer-img" :style="viewerImageStyle" :src="viewerImageUrl" resize="contain"></image>
+          </div>
+        </scroller>
+      </div>
+      <div class="iv-controls-left">
+        <div class="iv-zoom-btn" @click="closeImageViewer">
+          <image class="iv-btn-icon" :src="require('../../res/svg/back.png')" resize="contain"></image>
+        </div>
+        <div class="iv-zoom-btn" @click="zoomInViewer">
+          <image class="iv-btn-icon" :src="require('../../res/svg/big.png')" resize="contain"></image>
+        </div>
+        <div class="iv-zoom-btn" @click="zoomOutViewer">
+          <image class="iv-btn-icon" :src="require('../../res/svg/small.png')" resize="contain"></image>
+        </div>
       </div>
       <div class="iv-save-btn" @click="saveViewerImage">
         <text class="iv-save-txt">保存到相册</text>
@@ -280,6 +485,17 @@ import { qqbotMixin } from '../../res/qqbot.js';
 import { acquireFetchUpdater, releaseFetchUpdater } from '../../base-page.js';
 
 const ALBUM_DIR = '/userdisk/Pictures';
+const QQBOT_DOWNLOAD_DIR = '/userdisk/Favorite/Down';
+const QQBOT_AUDIO_CACHE_DIR = QQBOT_DOWNLOAD_DIR + '/QQBotAudio';
+const QQBOT_DB_KEY_POPUP_NOTICE = 'ob_popup_notice_enabled';
+const QQBOT_DEBUG_SESSION_ID = 'qqbot-forward-file';
+const QQBOT_DEBUG_SERVER_URL = 'http://192.168.1.66:7777/event';
+const QQBOT_DEBUG_RUN_ID = 'pre-fix';
+const DEFAULT_SCREEN_WIDTH = 960;
+const DEFAULT_SCREEN_HEIGHT = 266;
+const VIEWER_SCALE_STEP = 0.5;
+const VIEWER_SCALE_MIN = 1;
+const VIEWER_SCALE_MAX = 3;
 
 export default {
   name: 'qqbot',
@@ -287,19 +503,51 @@ export default {
   data() {
     return {
       showSettings: false,
+      showChatSettings: false,
       viewerVisible: false,
       viewerImageUrl: '',
+      screenWidth: DEFAULT_SCREEN_WIDTH,
+      screenHeight: DEFAULT_SCREEN_HEIGHT,
+      viewerScale: VIEWER_SCALE_MIN,
       Fetch: null,
       modal: null,
       shell: null,
       _savingViewerImage: false,
       _saveHandle: null,
       _savePollTimer: null,
+      _fileDlHandle: null,
+      _fileDlPollTimer: null,
+      _audioDlHandle: null,
+      _audioDlPollTimer: null,
+      _audioStateTimer: null,
       _fetchUpdateToken: null,
       _galleryHandler: null,
       _lastGalleryClick: 0,
       messageContextMenu: { visible: false, msg: null, left: 280, top: 120 },
-      _suppressMsgMenuUntil: 0
+      _suppressMsgMenuUntil: 0,
+      popupNoticeEnabled: false,
+      replyPreviewVisible: false,
+      replyPreviewText: '',
+      forwardPreviewVisible: false,
+      forwardPreviewLoading: false,
+      forwardPreviewError: '',
+      forwardPreviewTitle: '',
+      forwardPreviewItems: [],
+      _pendingForwardEcho: '',
+      _pendingForwardAltId: '',
+      loadingForwardKey: '',
+      showMemePicker: false,
+      memeList: [],
+      memePickerLoading: false,
+      memePickerError: '',
+      _pendingCustomFaceEcho: '',
+      fileDownloadKey: '',
+      fileDownloadProgress: 0,
+      fileDownloadName: '',
+      _fileDlResetTimer: null,
+      _fileDlLastLoggedPercent: -1,
+      playingRecordKey: '',
+      loadingRecordKey: ''
     }
   },
   computed: {
@@ -308,11 +556,53 @@ export default {
       if (!message || !message.isSelf || !message.msgId || message.recalled) return false;
       // QQ 撤回通常限制在 2 分钟内
       return Math.floor(Date.now() / 1000) - Number(message.time || 0) <= 120;
+    },
+    viewerViewportWidth: function () {
+      return Math.max(Number(this.screenWidth) || DEFAULT_SCREEN_WIDTH, 1);
+    },
+    viewerViewportHeight: function () {
+      return Math.max(Number(this.screenHeight) || DEFAULT_SCREEN_HEIGHT, 1);
+    },
+    viewerViewportStyle: function () {
+      return {
+        width: this.viewerViewportWidth + 'px',
+        height: this.viewerViewportHeight + 'px'
+      };
+    },
+    viewerImageWidth: function () {
+      return this.viewerViewportWidth;
+    },
+    viewerImageHeight: function () {
+      return Math.max(Math.floor(this.viewerViewportHeight * this.viewerScale), 1);
+    },
+    viewerCanvasHeight: function () {
+      return Math.max(this.viewerViewportHeight, this.viewerImageHeight);
+    },
+    viewerScrollerStyle: function () {
+      return {
+        width: this.viewerViewportWidth + 'px',
+        height: this.viewerViewportHeight + 'px'
+      };
+    },
+    viewerCanvasStyle: function () {
+      return {
+        width: this.viewerViewportWidth + 'px',
+        height: this.viewerCanvasHeight + 'px'
+      };
+    },
+    viewerImageStyle: function () {
+      return {
+        width: this.viewerImageWidth + 'px',
+        height: this.viewerImageHeight + 'px'
+      };
     }
   },
   mounted: function () {
     var self = this;
     try { self.modal = weex.requireModule('modal'); } catch (e) {}
+    self._audioStateTimer = setInterval(function () {
+      self.handleAudioPlaybackTick();
+    }, 200);
     setTimeout(function () {
       var M = null;
       try { M = require('bridge'); } catch (e) {}
@@ -326,6 +616,7 @@ export default {
         self.Fetch = M.Fetch;
         self._fetchUpdateToken = acquireFetchUpdater(self.Fetch, 32);
       }
+      self.loadPopupNoticeMode();
     }, 500);
   },
   onShow: function () {
@@ -336,11 +627,172 @@ export default {
       releaseFetchUpdater(this._fetchUpdateToken);
       this._fetchUpdateToken = null;
     }
+    if (this._audioStateTimer) {
+      clearInterval(this._audioStateTimer);
+      this._audioStateTimer = null;
+    }
     this.cleanupGallerySelection();
+    this.cleanupFileDownload();
+    this.cleanupAudioDownload();
+    this.stopRecordPlayback();
     this.cleanupSaveHandle();
   },
 
   methods: {
+    reportDebugEvent: function (hypothesisId, location, msg, data) {
+      var payload = {
+        sessionId: QQBOT_DEBUG_SESSION_ID,
+        runId: QQBOT_DEBUG_RUN_ID,
+        hypothesisId: hypothesisId,
+        location: location,
+        msg: '[DEBUG] ' + String(msg || ''),
+        data: data || {},
+        ts: Date.now()
+      };
+      // #region debug-point A:report-debug-event
+      try {
+        if (typeof fetch === 'function') {
+          fetch(QQBOT_DEBUG_SERVER_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          }).catch(function () {});
+          return;
+        }
+      } catch (e) {}
+      try {
+        var stream = weex.requireModule('stream');
+        if (stream && typeof stream.fetch === 'function') {
+          stream.fetch({
+            method: 'POST',
+            url: QQBOT_DEBUG_SERVER_URL,
+            type: 'text',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          }, function () {}, function () {});
+        }
+      } catch (e2) {}
+      // #endregion
+    },
+    getVideoModule: function () {
+      if (typeof bridge !== 'undefined' && bridge && bridge.Video) return bridge.Video;
+      try {
+        var M = require('bridge');
+        if (M && M.Video) return M.Video;
+      } catch (e) {}
+      return null;
+    },
+    updateScreenSize: function () {
+      try {
+        if (this.shell && this.shell.getScreenSize) {
+          var size = this.shell.getScreenSize();
+          if (size && size.width && size.height) {
+            var w = Number(size.width) || 0;
+            var h = Number(size.height) || 0;
+            var r = Number(size.rotation) || 0;
+            if ((r === 90 || r === 270) && w < h) {
+              var t = w; w = h; h = t;
+            }
+            this.screenWidth = Math.max(w, h) || DEFAULT_SCREEN_WIDTH;
+            this.screenHeight = Math.min(w, h) || DEFAULT_SCREEN_HEIGHT;
+            return;
+          }
+        }
+      } catch (e) {}
+      this.screenWidth = DEFAULT_SCREEN_WIDTH;
+      this.screenHeight = DEFAULT_SCREEN_HEIGHT;
+    },
+    eatImageViewerEvent: function () {},
+    zoomInViewer: function () {
+      this.viewerScale = Math.min(this.viewerScale + VIEWER_SCALE_STEP, VIEWER_SCALE_MAX);
+    },
+    zoomOutViewer: function () {
+      this.viewerScale = Math.max(this.viewerScale - VIEWER_SCALE_STEP, VIEWER_SCALE_MIN);
+    },
+    handleAudioPlaybackTick: function () {
+      if (!this.playingRecordKey) return;
+      var video = this.getVideoModule();
+      if (!video || typeof video.isAudioPlaying !== 'function') return;
+      try {
+        if (!video.isAudioPlaying()) this.playingRecordKey = '';
+      } catch (e) {
+        this.playingRecordKey = '';
+      }
+    },
+    loadPopupNoticeMode: function () {
+      if (!this.$qqDbase) { this.popupNoticeEnabled = false; return; }
+      try {
+        this.popupNoticeEnabled = (this.$qqDbase.read(QQBOT_DB_KEY_POPUP_NOTICE) === true);
+      } catch (e) {
+        this.popupNoticeEnabled = false;
+      }
+      this.loadCachedCustomFaceList();
+    },
+    savePopupNoticeMode: function () {
+      if (!this.$qqDbase) return;
+      try { this.$qqDbase.write(QQBOT_DB_KEY_POPUP_NOTICE, this.popupNoticeEnabled === true); } catch (e) {}
+    },
+    togglePopupNotice: function () {
+      this.popupNoticeEnabled = !this.popupNoticeEnabled;
+      this.savePopupNoticeMode();
+    },
+    findChatEntry: function (chatType, chatId) {
+      var type = String(chatType || '');
+      var id = String(chatId || '');
+      for (var i = 0; i < this.chatList.length; i++) {
+        var item = this.chatList[i];
+        if (!item) continue;
+        if (item.type === type && String(item.id) === id) return item;
+      }
+      return null;
+    },
+    isChatNoticeEnabled: function (chatType, chatId) {
+      var entry = this.findChatEntry(chatType, chatId);
+      return !!(entry && entry.noticeEnabled === true);
+    },
+    isCurrentChatNoticeEnabled: function () {
+      if (!this.currentChat) return false;
+      return this.isChatNoticeEnabled(this.currentChat.type, this.currentChat.id);
+    },
+    getCurrentChatNoticeText: function () {
+      return this.isCurrentChatNoticeEnabled() ? '已开启 (仅此会话允许灵动岛提示)' : '已关闭 (默认不提示，需要手动开启)';
+    },
+    toggleCurrentChatNotice: function () {
+      if (!this.currentChat) return;
+      var entry = this.findChatEntry(this.currentChat.type, this.currentChat.id);
+      if (!entry) return;
+      entry.noticeEnabled = !(entry.noticeEnabled === true);
+      this.saveChatListToDB();
+      this.toast(entry.noticeEnabled ? '已开启当前会话灵动岛提示' : '已关闭当前会话灵动岛提示');
+    },
+    formatCurrentChatSubtext: function (chat) {
+      if (!chat) return '';
+      var typeText = chat.type === 'group' ? '群聊' : '私聊';
+      return typeText + ' · 灵动岛提示' + (this.isChatNoticeEnabled(chat.type, chat.id) ? '已开启' : '已关闭');
+    },
+    measureChatCapsuleTextUnits: function (text) {
+      var s = String(text || '');
+      var units = 0;
+      for (var i = 0; i < s.length; i++) {
+        var code = s.charCodeAt(i);
+        if (code <= 127) {
+          units += (s.charAt(i) === ' ' ? 0.5 : 1);
+        } else {
+          units += 1.8;
+        }
+      }
+      return units;
+    },
+    getCurrentChatCapsuleWidth: function (chat) {
+      if (!chat) return 188;
+      var titleUnits = this.measureChatCapsuleTextUnits(chat.name || '');
+      var subUnits = this.measureChatCapsuleTextUnits(this.formatCurrentChatSubtext(chat));
+      var textWidth = Math.max(titleUnits * 8.5, subUnits * 6.2);
+      var width = Math.round(68 + textWidth);
+      if (width < 180) width = 180;
+      if (width > 288) width = 288;
+      return width;
+    },
     resolveRealtimeMessageContext: function (data) {
       var isGroup = data.message_type === 'group';
       var chatType = data.relay_chat_type || (isGroup ? 'group' : 'private');
@@ -561,7 +1013,8 @@ export default {
               type: ctx.chatType,
               lastMsg: textPreview,
               lastTime: time,
-              unread: unreadInc
+              unread: unreadInc,
+              noticeEnabled: false
             });
           }
           this.$qqBgDbase.write('ob_chat_list', chatList);
@@ -620,6 +1073,32 @@ export default {
       if (u.indexOf('//') === 0) return 'https:' + u;
       return u;
     },
+    decodePartName: function (name) {
+      var s = String(name || '');
+      if (!s) return '';
+      try { return decodeURIComponent(s); } catch (e) {}
+      return s;
+    },
+    getPathBaseName: function (value) {
+      var s = String(value || '');
+      if (!s) return '';
+      s = s.replace(/[?#].*$/, '');
+      var parts = s.split('/');
+      var tail = parts[parts.length - 1] || '';
+      if (!tail && parts.length > 1) tail = parts[parts.length - 2] || '';
+      return this.decodePartName(tail);
+    },
+    sanitizeFileName: function (name, fallback) {
+      var s = this.decodePartName(name || '').replace(/[\\/:*?"<>|]/g, '_').trim();
+      if (!s) s = fallback || 'file.bin';
+      return s;
+    },
+    guessFileExt: function (value, fallback) {
+      var base = this.getPathBaseName(value || '');
+      var idx = base.lastIndexOf('.');
+      if (idx > -1 && idx < base.length - 1) return base.slice(idx);
+      return fallback || '';
+    },
     stripFilePrefix: function (url) {
       return String(url || '').replace(/^file:\/\//, '');
     },
@@ -627,8 +1106,32 @@ export default {
       if (!this.shell || !this.shell.exec) return null;
       try { return this.shell.exec(cmd); } catch (e) { return null; }
     },
+    ensureDir: function (path) {
+      if (!path) return;
+      this.execShell('mkdir -p "' + String(path) + '"');
+    },
     ensureAlbumDir: function () {
       this.execShell('mkdir -p "' + ALBUM_DIR + '"');
+    },
+    parseSizeValue: function (value) {
+      var n = parseInt(value, 10);
+      return isNaN(n) || n < 0 ? 0 : n;
+    },
+    formatFileSize: function (bytes) {
+      var size = this.parseSizeValue(bytes);
+      if (!size) return '未知大小';
+      if (size < 1024) return size + ' B';
+      if (size < 1024 * 1024) return (size / 1024).toFixed(size < 10 * 1024 ? 1 : 0) + ' KB';
+      if (size < 1024 * 1024 * 1024) return (size / (1024 * 1024)).toFixed(size < 10 * 1024 * 1024 ? 1 : 0) + ' MB';
+      return (size / (1024 * 1024 * 1024)).toFixed(1) + ' GB';
+    },
+    formatMediaDuration: function (ms) {
+      var totalMs = Math.max(0, parseInt(ms || 0, 10));
+      if (!totalMs) return '未知时长';
+      var totalSeconds = Math.floor(totalMs / 1000);
+      var minutes = Math.floor(totalSeconds / 60);
+      var seconds = totalSeconds % 60;
+      return String(minutes).padStart(2, '0') + ':' + String(seconds).padStart(2, '0');
     },
     stopSavePoll: function () {
       if (this._savePollTimer) { clearInterval(this._savePollTimer); this._savePollTimer = null; }
@@ -640,11 +1143,616 @@ export default {
       }
       this.stopSavePoll();
     },
+    stopFileDownloadPoll: function () {
+      if (this._fileDlPollTimer) { clearInterval(this._fileDlPollTimer); this._fileDlPollTimer = null; }
+    },
+    cleanupFileDownload: function () {
+      // #region debug-point C:file-download-cleanup
+      this.reportDebugEvent('C', 'qqbot.vue:cleanupFileDownload', 'cleanup file download state', {
+        fileDownloadKey: this.fileDownloadKey,
+        fileDownloadName: this.fileDownloadName,
+        fileDownloadProgress: this.fileDownloadProgress,
+        hasHandle: !!this._fileDlHandle
+      });
+      // #endregion
+      if (this._fileDlResetTimer) {
+        clearTimeout(this._fileDlResetTimer);
+        this._fileDlResetTimer = null;
+      }
+      if (this._fileDlHandle) {
+        try { this._fileDlHandle.destroy(); } catch (e) {}
+        this._fileDlHandle = null;
+      }
+      this.stopFileDownloadPoll();
+      this.fileDownloadKey = '';
+      this.fileDownloadProgress = 0;
+      this.fileDownloadName = '';
+      this._fileDlLastLoggedPercent = -1;
+    },
+    finishFileDownloadSuccess: function (savePath) {
+      var self = this;
+      self.stopFileDownloadPoll();
+      if (self._fileDlHandle) {
+        try { self._fileDlHandle.destroy(); } catch (e) {}
+        self._fileDlHandle = null;
+      }
+      self.fileDownloadProgress = 100;
+      if (self._fileDlResetTimer) {
+        clearTimeout(self._fileDlResetTimer);
+        self._fileDlResetTimer = null;
+      }
+      // #region debug-point C:file-download-success
+      self.reportDebugEvent('C', 'qqbot.vue:finishFileDownloadSuccess', 'file download finished', {
+        savePath: savePath,
+        fileDownloadKey: self.fileDownloadKey,
+        fileDownloadName: self.fileDownloadName
+      });
+      // #endregion
+      self._fileDlResetTimer = setTimeout(function () {
+        self.cleanupFileDownload();
+      }, 1200);
+      self.toast('文件已保存到 ' + savePath);
+    },
+    stopAudioDownloadPoll: function () {
+      if (this._audioDlPollTimer) { clearInterval(this._audioDlPollTimer); this._audioDlPollTimer = null; }
+    },
+    cleanupAudioDownload: function () {
+      if (this._audioDlHandle) {
+        try { this._audioDlHandle.destroy(); } catch (e) {}
+        this._audioDlHandle = null;
+      }
+      this.stopAudioDownloadPoll();
+      this.loadingRecordKey = '';
+    },
+    stopRecordPlayback: function () {
+      var video = this.getVideoModule();
+      if (video && typeof video.stopAudio === 'function') {
+        try { video.stopAudio(); } catch (e) {}
+      }
+      this.playingRecordKey = '';
+    },
     cleanupGallerySelection: function() {
       if (typeof $falcon !== 'undefined' && this._galleryHandler) {
         try { $falcon.off('tools_gallery', this._galleryHandler); } catch (e) {}
       }
       this._galleryHandler = null;
+    },
+    getRecordPartKey: function (part) {
+      if (!part) return '';
+      return String(part.src || '') + '|' + String(part.name || '');
+    },
+    getFilePartKey: function (part) {
+      if (!part) return '';
+      return [part.name || '', part.size || 0, part.src || ''].join('|');
+    },
+    isPlayingRecordPart: function (part) {
+      return this.getRecordPartKey(part) === this.playingRecordKey;
+    },
+    isLoadingRecordPart: function (part) {
+      return this.getRecordPartKey(part) === this.loadingRecordKey;
+    },
+    isDownloadingFilePart: function (part) {
+      return this.getFilePartKey(part) === this.fileDownloadKey;
+    },
+    formatFileMeta: function (part) {
+      var meta = [];
+      if (part && part.size) meta.push(this.formatFileSize(part.size));
+      else meta.push('未知大小');
+      if (part && part.src && (String(part.src).indexOf('file://') === 0 || String(part.src).indexOf('/userdisk/') === 0)) {
+        meta.push('本地文件');
+      }
+      return meta.join(' · ');
+    },
+    getForwardPartKey: function (part) {
+      if (!part) return '';
+      return String(part.forwardId || '') + '|' + String(part.title || '');
+    },
+    isLoadingForwardPart: function (part) {
+      return this.getForwardPartKey(part) === this.loadingForwardKey;
+    },
+    decodeXmlText: function (value) {
+      var text = String(value || '');
+      return text
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"')
+        .replace(/&apos;/g, "'")
+        .replace(/&amp;/g, '&');
+    },
+    extractXmlAttrValue: function (text, attr) {
+      var src = String(text || '');
+      var key = String(attr || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      if (!src || !key) return '';
+      var re = new RegExp(key + '="([^"]+)"');
+      var m = src.match(re);
+      return m && m[1] ? this.decodeXmlText(m[1]) : '';
+    },
+    extractForwardXmlMeta: function (xml) {
+      var text = String(xml || '');
+      var meta = {
+        title: '',
+        previewText: '',
+        sourceName: '',
+        resId: ''
+      };
+      if (!text) return meta;
+      meta.resId = this.extractXmlAttrValue(text, 'm_resid') || this.extractXmlAttrValue(text, 'resid') || '';
+      meta.sourceName = this.extractXmlAttrValue(text, 'name') || '';
+      var titles = [];
+      var titleRe = /<title\b[^>]*>([\s\S]*?)<\/title>/g;
+      var tm;
+      while ((tm = titleRe.exec(text)) !== null) {
+        var line = this.decodeXmlText(String(tm[1] || '').replace(/<[^>]+>/g, '').trim());
+        if (line) titles.push(line);
+      }
+      if (titles.length > 0) meta.title = titles[0];
+      if (titles.length > 1) meta.previewText = titles.slice(1, 4).join(' ');
+      if (!meta.previewText) {
+        var sm = text.match(/<summary\b[^>]*>([\s\S]*?)<\/summary>/);
+        if (sm && sm[1]) meta.previewText = this.decodeXmlText(String(sm[1]).replace(/<[^>]+>/g, '').trim());
+      }
+      return meta;
+    },
+    extractForwardRawMeta: function (packet) {
+      var empty = { title: '', previewText: '', sourceName: '', resId: '', fileName: '' };
+      var root = packet && typeof packet === 'object' ? packet : null;
+      if (!root) return empty;
+      var raw = root.raw && typeof root.raw === 'object' ? root.raw : root;
+      var elements = Array.isArray(raw.elements) ? raw.elements : [];
+      for (var i = 0; i < elements.length; i++) {
+        var item = elements[i] || {};
+        var mf = item.multiForwardMsgElement || item.forwardMsgElement || item.structLongMsgElement || null;
+        if (!mf) continue;
+        var meta = this.extractForwardXmlMeta(mf.xmlContent || '');
+        return {
+          title: meta.title || '',
+          previewText: meta.previewText || '',
+          sourceName: meta.sourceName || '',
+          resId: String(mf.resId || mf.resid || meta.resId || ''),
+          fileName: String(mf.fileName || mf.filename || '')
+        };
+      }
+      return empty;
+    },
+    createForwardPart: function (data, packet) {
+      var raw = data && typeof data === 'object' ? data : {};
+      var rawMeta = this.extractForwardRawMeta(packet);
+      var forwardId = raw.id;
+      if (forwardId === undefined || forwardId === null || forwardId === '') forwardId = raw.forward_id;
+      if (forwardId === undefined || forwardId === null || forwardId === '') forwardId = raw.forwardId;
+      if (forwardId === undefined || forwardId === null || forwardId === '') forwardId = raw.resid;
+      if (forwardId === undefined || forwardId === null || forwardId === '') forwardId = raw.res_id;
+      if (forwardId === undefined || forwardId === null || forwardId === '') forwardId = raw.file;
+      if (forwardId === undefined || forwardId === null || forwardId === '') forwardId = rawMeta.resId;
+      var altForwardId = rawMeta.resId || '';
+      var title = raw.title || raw.name || raw.summary || rawMeta.title || rawMeta.sourceName || '转发聊天记录';
+      var preview = raw.content || raw.desc || raw.preview || raw.text || rawMeta.previewText || '';
+      if (!forwardId) return { type: 'text', text: '[转发]' };
+      return {
+        type: 'forward',
+        forwardId: String(forwardId),
+        altForwardId: altForwardId && String(altForwardId) !== String(forwardId) ? String(altForwardId) : '',
+        title: String(title || '转发聊天记录'),
+        previewText: String(preview || '')
+      };
+    },
+    getForwardSummaryText: function (part) {
+      if (!part) return '点击查看聊天记录';
+      var preview = String(part.previewText || '').trim();
+      if (preview) return preview;
+      return '点击查看聊天记录';
+    },
+    normalizeForwardMessageTime: function (value) {
+      var n = parseInt(value, 10);
+      if (isNaN(n) || n <= 0) return '';
+      if (n > 9999999999) n = Math.floor(n / 1000);
+      return this.fmtMessageDate(n) + ' ' + this.fmtTime(n);
+    },
+    normalizeForwardItem: function (item, index) {
+      var raw = item && typeof item === 'object' ? item : {};
+      var content = raw.content || raw.data || raw.message || raw.raw_message || raw.rawMessage || raw.msg || '';
+      var parts = this.parseMessageParts(content, raw);
+      var previewText = this.getReplyMessageContent({ parts: parts, text: raw.content || raw.raw_message || raw.message || '' });
+      // #region debug-point A:normalize-forward-item
+      this.reportDebugEvent('A', 'qqbot.vue:normalizeForwardItem', 'normalize forward item', {
+        index: index,
+        senderId: String(raw.sender_id || raw.user_id || (raw.sender && raw.sender.user_id) || ''),
+        hasContent: !!content,
+        contentType: Array.isArray(content) ? 'array' : typeof content,
+        partsLength: Array.isArray(parts) ? parts.length : -1,
+        previewText: previewText || ''
+      });
+      // #endregion
+      return {
+        msgId: String(raw.message_id || raw.messageId || raw.id || raw.msg_id || ''),
+        senderName: raw.sender_name || raw.nickname || raw.name || (raw.sender && (raw.sender.nickname || raw.sender.card || raw.sender.user_id)) || '',
+        senderId: String(raw.sender_id || raw.user_id || (raw.sender && raw.sender.user_id) || ''),
+        timeText: this.normalizeForwardMessageTime(raw.time || raw.message_time || raw.messageTime),
+        previewText: previewText || '[消息]',
+        text: String(raw.content || raw.raw_message || raw.message || raw.msg || ''),
+        parts: parts,
+        raw: raw,
+        index: index
+      };
+    },
+    normalizeForwardItems: function (data) {
+      var list = data;
+      if (!Array.isArray(list) && list && typeof list === 'object') {
+        if (Array.isArray(list.messages)) list = list.messages;
+        else if (Array.isArray(list.message)) list = list.message;
+        else if (Array.isArray(list.data)) list = list.data;
+      }
+      var source = Array.isArray(list) ? list : [];
+      var out = [];
+      for (var i = 0; i < source.length; i++) {
+        out.push(this.normalizeForwardItem(source[i], i));
+      }
+      return out;
+    },
+    handleForwardResult: function (packet) {
+      if (!packet) return;
+      if (packet.echo && this._pendingForwardEcho && String(packet.echo) !== String(this._pendingForwardEcho)) return;
+      var ok = packet.status === undefined || packet.status === 'ok' || packet.status === 'success';
+      if (packet.retcode !== undefined && packet.retcode !== 0) ok = false;
+      // #region debug-point B:forward-result
+      this.reportDebugEvent('B', 'qqbot.vue:handleForwardResult', 'received forward result', {
+        echo: String(packet.echo || ''),
+        pendingEcho: String(this._pendingForwardEcho || ''),
+        pendingAltId: String(this._pendingForwardAltId || ''),
+        status: packet.status,
+        retcode: packet.retcode,
+        dataIsArray: Array.isArray(packet.data),
+        dataKeys: packet.data && !Array.isArray(packet.data) ? Object.keys(packet.data).slice(0, 12) : []
+      });
+      // #endregion
+      if (!ok && this._pendingForwardAltId) {
+        var retryId = this._pendingForwardAltId;
+        this._pendingForwardAltId = '';
+        this._pendingForwardEcho = 'forward_msgs_' + (++this.echoCounter);
+        this.wsSend({
+          action: 'get_forward_msg',
+          params: { id: retryId },
+          echo: this._pendingForwardEcho
+        });
+        return;
+      }
+      this._pendingForwardEcho = '';
+      this._pendingForwardAltId = '';
+      this.forwardPreviewLoading = false;
+      this.loadingForwardKey = '';
+      if (!ok) {
+        this.forwardPreviewItems = [];
+        this.forwardPreviewError = packet.wording || packet.message || '获取转发聊天记录失败';
+        return;
+      }
+      var list = this.normalizeForwardItems(packet.data);
+      this.forwardPreviewItems = list;
+      this.forwardPreviewError = list.length ? '' : '当前转发聊天记录为空';
+    },
+    openForwardViewer: function (part) {
+      if (!part || !part.forwardId) return;
+      if (!this.wsConnected) {
+        this.toast('当前未连接');
+        return;
+      }
+      // #region debug-point B:forward-request
+      this.reportDebugEvent('B', 'qqbot.vue:openForwardViewer', 'send forward request', {
+        forwardId: String(part.forwardId || ''),
+        altForwardId: String(part.altForwardId || ''),
+        title: String(part.title || ''),
+        previewText: String(part.previewText || ''),
+        wsConnected: this.wsConnected === true
+      });
+      // #endregion
+      this.forwardPreviewVisible = true;
+      this.forwardPreviewLoading = true;
+      this.forwardPreviewError = '';
+      this.forwardPreviewItems = [];
+      this.forwardPreviewTitle = part.title || '转发聊天记录';
+      this.loadingForwardKey = this.getForwardPartKey(part);
+      var echo = 'forward_msgs_' + (++this.echoCounter);
+      this._pendingForwardEcho = echo;
+      this._pendingForwardAltId = part.altForwardId || '';
+      this.wsSend({
+        action: 'get_forward_msg',
+        params: { id: part.forwardId },
+        echo: echo
+      });
+    },
+    closeForwardPreview: function () {
+      this.forwardPreviewVisible = false;
+      this.forwardPreviewLoading = false;
+      this.forwardPreviewError = '';
+      this.forwardPreviewItems = [];
+      this.forwardPreviewTitle = '';
+      this.loadingForwardKey = '';
+      this._pendingForwardEcho = '';
+      this._pendingForwardAltId = '';
+    },
+    getForwardItemReplyParts: function (item) {
+      var parts = item && Array.isArray(item.parts) ? item.parts : [];
+      var out = [];
+      for (var i = 0; i < parts.length; i++) {
+        if (parts[i] && parts[i].type === 'reply') out.push(parts[i]);
+      }
+      return out;
+    },
+    getForwardItemBodyParts: function (item) {
+      var parts = item && Array.isArray(item.parts) ? item.parts : [];
+      var out = [];
+      for (var i = 0; i < parts.length; i++) {
+        if (!parts[i] || parts[i].type === 'reply') continue;
+        out.push(parts[i]);
+      }
+      return out;
+    },
+    findForwardMessageById: function (replyId) {
+      var targetId = String(replyId || '');
+      if (!targetId) return null;
+      for (var i = this.forwardPreviewItems.length - 1; i >= 0; i--) {
+        var item = this.forwardPreviewItems[i];
+        if (item && String(item.msgId || '') === targetId) return item;
+      }
+      return null;
+    },
+    resolveForwardReplyFullText: function (p) {
+      if (!p) return '回复消息';
+      var original = this.findForwardMessageById(p.id);
+      if (original) {
+        var sender = original.senderName || original.senderId || '用户';
+        return sender + ':\n' + this.getReplyMessageContent(original);
+      }
+      if (p.text) return String(p.text);
+      return '回复消息';
+    },
+    getForwardReplyText: function (p) {
+      var full = this.resolveForwardReplyFullText(p);
+      return String(full || '').replace(/\r?\n/g, ' ');
+    },
+    openForwardReplyPreview: function (p) {
+      this.replyPreviewText = this.resolveForwardReplyFullText(p);
+      this.replyPreviewVisible = true;
+    },
+    createRecordPart: function (data) {
+      var raw = data && typeof data === 'object' ? data : {};
+      var src = raw.url || raw.file || raw.path || raw.record || raw.audio || raw.src || '';
+      var duration = raw.duration_ms;
+      if (duration === undefined || duration === null || duration === '') duration = raw.durationMs;
+      if (duration === undefined || duration === null || duration === '') duration = raw.length;
+      if (duration === undefined || duration === null || duration === '') duration = raw.time;
+      duration = this.parseSizeValue(duration);
+      if (duration > 0 && duration < 1000) duration = duration * 1000;
+      var name = raw.name || raw.title || '语音消息';
+      if (!src) return { type: 'text', text: '[语音]' };
+      return {
+        type: 'record',
+        src: this.cleanMediaUrl(src),
+        durationMs: duration,
+        name: String(name || '语音消息')
+      };
+    },
+    createFilePart: function (data) {
+      var raw = data && typeof data === 'object' ? data : {};
+      var src = raw.url || raw.file || raw.path || raw.file_url || raw.fileUrl || raw.download_url || raw.downloadUrl || raw.src || '';
+      var name = raw.name || raw.file_name || raw.fileName || raw.filename || this.getPathBaseName(src) || '文件';
+      var size = raw.size;
+      if (size === undefined || size === null || size === '') size = raw.file_size;
+      if (size === undefined || size === null || size === '') size = raw.fileSize;
+      if (size === undefined || size === null || size === '') size = raw.filesize;
+      return {
+        type: 'file',
+        src: this.cleanMediaUrl(src),
+        name: this.sanitizeFileName(name, '文件'),
+        size: this.parseSizeValue(size)
+      };
+    },
+    startFileDownloadPoll: function (savePath) {
+      var self = this;
+      self.stopFileDownloadPoll();
+      self._fileDlPollTimer = setInterval(function () {
+        if (!self._fileDlHandle) {
+          self.cleanupFileDownload();
+          return;
+        }
+        var done = false;
+        var hasErr = false;
+        try {
+          var events = self._fileDlHandle.poll() || [];
+          for (var i = 0; i < events.length; i++) {
+            var e = events[i] || {};
+            if (e.type === 'progress' && e.total > 0) {
+              self.fileDownloadProgress = Math.round((e.downloaded / e.total) * 100);
+              if (self.fileDownloadProgress !== self._fileDlLastLoggedPercent && (self.fileDownloadProgress === 0 || self.fileDownloadProgress === 100 || self.fileDownloadProgress % 25 === 0)) {
+                self._fileDlLastLoggedPercent = self.fileDownloadProgress;
+                // #region debug-point C:file-download-progress
+                self.reportDebugEvent('C', 'qqbot.vue:startFileDownloadPoll', 'file download progress', {
+                  savePath: savePath,
+                  progress: self.fileDownloadProgress,
+                  downloaded: e.downloaded,
+                  total: e.total
+                });
+                // #endregion
+              }
+            } else if (e.type === 'done') {
+              done = true;
+              // #region debug-point C:file-download-done-event
+              self.reportDebugEvent('C', 'qqbot.vue:startFileDownloadPoll', 'file download done event', {
+                savePath: savePath,
+                progress: self.fileDownloadProgress
+              });
+              // #endregion
+            } else if (e.type === 'error') {
+              done = true;
+              hasErr = true;
+              // #region debug-point D:file-download-error-event
+              self.reportDebugEvent('D', 'qqbot.vue:startFileDownloadPoll', 'file download error event', {
+                savePath: savePath,
+                progress: self.fileDownloadProgress,
+                error: String(e.error || e.message || '')
+              });
+              // #endregion
+            }
+          }
+          if (self._fileDlHandle.isFinished && self._fileDlHandle.isFinished()) done = true;
+        } catch (e2) {
+          done = true;
+          hasErr = true;
+          // #region debug-point D:file-download-poll-exception
+          self.reportDebugEvent('D', 'qqbot.vue:startFileDownloadPoll', 'file download poll exception', {
+            savePath: savePath,
+            error: String((e2 && e2.message) || e2 || '')
+          });
+          // #endregion
+        }
+        if (!done) return;
+        if (hasErr) {
+          self.cleanupFileDownload();
+          self.toast('文件下载失败');
+          return;
+        }
+        self.finishFileDownloadSuccess(savePath);
+      }, 200);
+    },
+    downloadFilePart: function (part) {
+      if (!part || !part.src) {
+        this.toast('这个文件暂时无法下载');
+        return;
+      }
+      var key = this.getFilePartKey(part);
+      if (this.fileDownloadKey && this.fileDownloadKey === key) return;
+      this.ensureDir('/userdisk/Favorite');
+      this.ensureDir(QQBOT_DOWNLOAD_DIR);
+      var fileName = this.sanitizeFileName(part.name, '文件' + this.guessFileExt(part.src, '.bin'));
+      var savePath = QQBOT_DOWNLOAD_DIR + '/' + fileName;
+      var src = String(part.src || '');
+      // #region debug-point D:file-download-start
+      this.reportDebugEvent('D', 'qqbot.vue:downloadFilePart', 'start file download', {
+        src: src,
+        savePath: savePath,
+        fileName: fileName,
+        isLocalFile: src.indexOf('file://') === 0 || src.indexOf('/userdisk/') === 0
+      });
+      // #endregion
+      if (src.indexOf('file://') === 0 || src.indexOf('/userdisk/') === 0) {
+        var realPath = this.stripFilePrefix(src);
+        if (realPath === savePath) {
+          this.toast('文件已在目标目录');
+          return;
+        }
+        this.execShell('cp -f "' + realPath + '" "' + savePath + '"');
+        this.fileDownloadKey = key;
+        this.fileDownloadName = fileName;
+        this.fileDownloadProgress = 100;
+        this.finishFileDownloadSuccess(savePath);
+        return;
+      }
+      if (!this.Fetch || !this.Fetch.downloadFile) {
+        this.toast('当前环境不支持下载文件');
+        return;
+      }
+      this.cleanupFileDownload();
+      this.fileDownloadKey = key;
+      this.fileDownloadName = fileName;
+      this.fileDownloadProgress = 0;
+      try {
+        this._fileDlHandle = this.Fetch.downloadFile(this.normalizeDownloadUrl(src), savePath, { timeout: 600 });
+      } catch (e) {
+        // #region debug-point D:file-download-create-exception
+        this.reportDebugEvent('D', 'qqbot.vue:downloadFilePart', 'create download handle failed', {
+          src: src,
+          savePath: savePath,
+          error: String((e && e.message) || e || '')
+        });
+        // #endregion
+        this.cleanupFileDownload();
+        this.toast('文件下载失败');
+        return;
+      }
+      this.startFileDownloadPoll(savePath);
+    },
+    playAudioPath: function (path, partKey) {
+      var video = this.getVideoModule();
+      if (!video || typeof video.playAudio !== 'function') {
+        this.toast('播放模块不可用');
+        return;
+      }
+      this.stopRecordPlayback();
+      try {
+        video.playAudio(path);
+      } catch (e) {
+        this.toast(e && e.message ? e.message : '语音播放失败');
+        return;
+      }
+      this.playingRecordKey = partKey;
+      this.loadingRecordKey = '';
+    },
+    startAudioDownloadPoll: function (savePath, partKey) {
+      var self = this;
+      self.stopAudioDownloadPoll();
+      self._audioDlPollTimer = setInterval(function () {
+        if (!self._audioDlHandle) {
+          self.cleanupAudioDownload();
+          return;
+        }
+        var done = false;
+        var hasErr = false;
+        try {
+          var events = self._audioDlHandle.poll() || [];
+          for (var i = 0; i < events.length; i++) {
+            var e = events[i] || {};
+            if (e.type === 'done') done = true;
+            else if (e.type === 'error') {
+              done = true;
+              hasErr = true;
+            }
+          }
+          if (self._audioDlHandle.isFinished && self._audioDlHandle.isFinished()) done = true;
+        } catch (e2) {
+          done = true;
+          hasErr = true;
+        }
+        if (!done) return;
+        self.cleanupAudioDownload();
+        if (hasErr) {
+          self.toast('语音下载失败');
+          return;
+        }
+        self.playAudioPath(savePath, partKey);
+      }, 200);
+    },
+    toggleRecordPartPlayback: function (part) {
+      if (!part || !part.src) {
+        this.toast('这个语音暂时无法播放');
+        return;
+      }
+      var key = this.getRecordPartKey(part);
+      if (this.playingRecordKey === key) {
+        this.stopRecordPlayback();
+        return;
+      }
+      var src = String(part.src || '');
+      if (src.indexOf('file://') === 0 || src.indexOf('/userdisk/') === 0) {
+        this.playAudioPath(this.stripFilePrefix(src), key);
+        return;
+      }
+      if (!this.Fetch || !this.Fetch.downloadFile) {
+        this.toast('当前环境不支持语音播放');
+        return;
+      }
+      this.ensureDir(QQBOT_AUDIO_CACHE_DIR);
+      this.cleanupAudioDownload();
+      this.loadingRecordKey = key;
+      var ext = this.guessFileExt(src, '.amr');
+      var ts = this.getTimestampParts();
+      var savePath = QQBOT_AUDIO_CACHE_DIR + '/VOICE_' + ts.date + '_' + ts.time + '_' + ts.ms + ext;
+      try {
+        this._audioDlHandle = this.Fetch.downloadFile(this.normalizeDownloadUrl(src), savePath, { timeout: 120 });
+      } catch (e) {
+        this.cleanupAudioDownload();
+        this.toast('语音下载失败');
+        return;
+      }
+      this.startAudioDownloadPoll(savePath, key);
     },
     saveViewerImage: function () {
       var self = this;
@@ -763,6 +1871,248 @@ export default {
       } catch(e) {
         this.cleanupGallerySelection();
       }
+    },
+    loadCachedCustomFaceList: function () {
+      if (!this.$qqDbase) return;
+      try {
+        var saved = this.$qqDbase.read('ob_custom_face_list');
+        if (Array.isArray(saved) && saved.length > 0) {
+          this.memeList = saved;
+        }
+      } catch (e) {}
+    },
+    saveCustomFaceList: function (list) {
+      if (!this.$qqDbase) return;
+      try { this.$qqDbase.write('ob_custom_face_list', Array.isArray(list) ? list : []); } catch (e) {}
+    },
+    normalizeCustomFaceItem: function (item, index) {
+      var raw = item && typeof item === 'object' ? item : {};
+      var packageId = raw.emoji_package_id;
+      if (packageId === undefined || packageId === null || packageId === '') packageId = raw.emojiPackageId;
+      if (packageId === undefined || packageId === null || packageId === '') packageId = raw.package_id;
+      if (packageId === undefined || packageId === null || packageId === '') packageId = raw.packageId;
+      if (packageId === undefined || packageId === null || packageId === '') packageId = raw.packId;
+      if (packageId === undefined || packageId === null || packageId === '') packageId = raw.tab_id;
+      if (packageId === undefined || packageId === null || packageId === '') packageId = raw.tabId;
+
+      var emojiId = raw.emoji_id;
+      if (emojiId === undefined || emojiId === null || emojiId === '') emojiId = raw.emojiId;
+      if (emojiId === undefined || emojiId === null || emojiId === '') emojiId = raw.id;
+      if (emojiId === undefined || emojiId === null || emojiId === '') emojiId = raw.face_id;
+      if (emojiId === undefined || emojiId === null || emojiId === '') emojiId = raw.faceId;
+      if (emojiId === undefined || emojiId === null || emojiId === '') emojiId = raw.emoticon_id;
+      if (emojiId === undefined || emojiId === null || emojiId === '') emojiId = raw.emoticonId;
+
+      var key = raw.key;
+      if (key === undefined || key === null || key === '') key = raw.download_key;
+      if (key === undefined || key === null || key === '') key = raw.file_id;
+      if (key === undefined || key === null || key === '') key = raw.fileId;
+      if (key === undefined || key === null || key === '') key = raw.file_key;
+      if (key === undefined || key === null || key === '') key = raw.fileKey;
+      if (key === undefined || key === null || key === '') key = raw.md5;
+
+      var src = raw.url || raw.image || raw.imageUrl || raw.thumb || raw.thumbUrl || raw.thumbnail || raw.thumbnailUrl || raw.preview || raw.previewUrl || raw.download_url || raw.downloadUrl || raw.path || raw.file || raw.pic || '';
+      if (!src && raw.file_info && typeof raw.file_info === 'object') {
+        src = raw.file_info.url || raw.file_info.thumb || raw.file_info.preview || '';
+      }
+      if (!src && raw.img && typeof raw.img === 'object') {
+        src = raw.img.url || raw.img.src || '';
+      }
+      var label = raw.summary || raw.name || raw.label || raw.title || raw.face_name || raw.faceName || raw.emoji_name || raw.emojiName || raw.brief || raw.text || '表情包';
+      var id = String(emojiId || ('custom_' + index));
+      var numericPackageId = parseInt(packageId, 10);
+      return {
+        id: id,
+        label: String(label || '表情包'),
+        src: String(src || ''),
+        emojiPackageId: isNaN(numericPackageId) ? 0 : numericPackageId,
+        emojiId: String(emojiId || ''),
+        key: String(key || ''),
+        summary: String(label || '表情包')
+      };
+    },
+    normalizeCustomFaceList: function (rawData) {
+      var source = rawData;
+      if (!Array.isArray(source) && source && typeof source === 'object') {
+        if (Array.isArray(source.faces)) source = source.faces;
+        else if (Array.isArray(source.list)) source = source.list;
+        else if (Array.isArray(source.data)) source = source.data;
+        else if (Array.isArray(source.items)) source = source.items;
+        else if (Array.isArray(source.records)) source = source.records;
+      }
+      var list = Array.isArray(source) ? source : [];
+      var out = [];
+      var seen = {};
+      for (var i = 0; i < list.length; i++) {
+        var normalized = this.normalizeCustomFaceItem(list[i], i);
+        if (!normalized.src || !normalized.emojiId || !normalized.emojiPackageId || !normalized.key) continue;
+        var cacheKey = [normalized.emojiPackageId, normalized.emojiId, normalized.key].join('_');
+        if (seen[cacheKey]) continue;
+        seen[cacheKey] = true;
+        out.push(normalized);
+      }
+      return out;
+    },
+    handleCustomFaceListResult: function (packet) {
+      if (!packet) return;
+      if (packet.echo && this._pendingCustomFaceEcho && String(packet.echo) !== String(this._pendingCustomFaceEcho)) return;
+      this._pendingCustomFaceEcho = '';
+      this.memePickerLoading = false;
+
+      var ok = packet.status === undefined || packet.status === 'ok' || packet.status === 'success';
+      if (packet.retcode !== undefined && packet.retcode !== 0) ok = false;
+      var list = ok ? this.normalizeCustomFaceList(packet.data) : [];
+      if (list.length > 0) {
+        this.memeList = list;
+        this.memePickerError = '';
+        this.saveCustomFaceList(list);
+        return;
+      }
+      if (!ok) {
+        this.memePickerError = packet.wording || packet.message || '当前 OneBot 不支持获取收藏表情';
+      } else {
+        this.memeList = [];
+        this.saveCustomFaceList([]);
+        this.memePickerError = '当前账号没有可用的收藏表情';
+      }
+    },
+    createCustomFacePreviewSrc: function (raw) {
+      if (!raw || typeof raw !== 'object') return '';
+      var src = (
+        raw.url ||
+        raw.image ||
+        raw.imageUrl ||
+        raw.thumb ||
+        raw.thumbUrl ||
+        raw.thumbnail ||
+        raw.thumbnailUrl ||
+        raw.preview ||
+        raw.previewUrl ||
+        raw.download_url ||
+        raw.downloadUrl ||
+        raw.path ||
+        raw.file ||
+        raw.pic ||
+        ''
+      );
+      if (!src && raw.file_info && typeof raw.file_info === 'object') {
+        src = raw.file_info.url || raw.file_info.thumb || raw.file_info.preview || '';
+      }
+      if (!src && raw.img && typeof raw.img === 'object') {
+        src = raw.img.url || raw.img.src || '';
+      }
+      return String(src || '');
+    },
+    createCustomFaceSummary: function (raw) {
+      if (!raw || typeof raw !== 'object') return '表情包';
+      return String(
+        raw.summary ||
+        raw.name ||
+        raw.label ||
+        raw.face_name ||
+        raw.faceName ||
+        raw.emoji_name ||
+        raw.emojiName ||
+        raw.brief ||
+        raw.text ||
+        '表情包'
+      );
+    },
+    createCustomFaceIds: function (raw) {
+      var data = raw && typeof raw === 'object' ? raw : {};
+      var packageId = data.emoji_package_id;
+      if (packageId === undefined || packageId === null || packageId === '') packageId = data.emojiPackageId;
+      if (packageId === undefined || packageId === null || packageId === '') packageId = data.package_id;
+      if (packageId === undefined || packageId === null || packageId === '') packageId = data.packageId;
+      if (packageId === undefined || packageId === null || packageId === '') packageId = data.tab_id;
+      if (packageId === undefined || packageId === null || packageId === '') packageId = data.tabId;
+
+      var emojiId = data.emoji_id;
+      if (emojiId === undefined || emojiId === null || emojiId === '') emojiId = data.emojiId;
+      if (emojiId === undefined || emojiId === null || emojiId === '') emojiId = data.id;
+      if (emojiId === undefined || emojiId === null || emojiId === '') emojiId = data.face_id;
+      if (emojiId === undefined || emojiId === null || emojiId === '') emojiId = data.faceId;
+      if (emojiId === undefined || emojiId === null || emojiId === '') emojiId = data.emoticon_id;
+      if (emojiId === undefined || emojiId === null || emojiId === '') emojiId = data.emoticonId;
+
+      var key = data.key;
+      if (key === undefined || key === null || key === '') key = data.download_key;
+      if (key === undefined || key === null || key === '') key = data.file_id;
+      if (key === undefined || key === null || key === '') key = data.fileId;
+      if (key === undefined || key === null || key === '') key = data.file_key;
+      if (key === undefined || key === null || key === '') key = data.fileKey;
+      if (key === undefined || key === null || key === '') key = data.md5;
+
+      return {
+        packageId: packageId,
+        emojiId: emojiId,
+        key: key
+      };
+    },
+    requestCustomFaceList: function (forceRefresh) {
+      if (!this.currentChat) return;
+      if (!this.wsConnected) {
+        this.memePickerLoading = false;
+        this.memePickerError = '当前未连接';
+        this.toast('当前未连接');
+        return;
+      }
+      if (!forceRefresh && this.memeList.length > 0) {
+        this.memePickerError = '';
+      }
+      this.memePickerLoading = true;
+      this.memePickerError = '';
+      var echo = 'custom_faces_' + (++this.echoCounter);
+      this._pendingCustomFaceEcho = echo;
+      this.wsSend({
+        action: 'fetch_custom_face',
+        echo: echo
+      });
+    },
+    openMemePicker: function () {
+      if (!this.currentChat) return;
+      if (this.memeList.length === 0) this.loadCachedCustomFaceList();
+      this.showMemePicker = true;
+      this.requestCustomFaceList(false);
+    },
+    refreshMemePicker: function () {
+      this.requestCustomFaceList(true);
+    },
+    closeMemePicker: function () {
+      this.showMemePicker = false;
+      this.memePickerLoading = false;
+      this._pendingCustomFaceEcho = '';
+    },
+    buildCustomFaceMessageSegment: function (meme) {
+      if (!meme) return null;
+      var packageId = parseInt(meme.emojiPackageId, 10);
+      var emojiId = String(meme.emojiId || '');
+      var key = String(meme.key || '');
+      if (isNaN(packageId) || packageId <= 0 || !emojiId || !key) return null;
+      return {
+        type: 'mface',
+        data: {
+          emoji_package_id: packageId,
+          emoji_id: emojiId,
+          key: key,
+          summary: meme.summary || meme.label || '表情包',
+          url: meme.src || ''
+        }
+      };
+    },
+    sendMeme: function (meme) {
+      if (!this.currentChat) return;
+      if (!this.wsConnected) {
+        this.toast('当前未连接');
+        return;
+      }
+      var segment = this.buildCustomFaceMessageSegment(meme);
+      if (!segment) {
+        this.toast('这个表情缺少必要字段，暂时不能发送');
+        return;
+      }
+      this.showMemePicker = false;
+      this.doSend([segment]);
     },
 
     uploadImageToPending: function(localPath) {
@@ -906,6 +2256,8 @@ export default {
 
     openImageViewer: function(url) {
       if(url) {
+        this.updateScreenSize();
+        this.viewerScale = VIEWER_SCALE_MIN;
         this.viewerImageUrl = url;
         this.viewerVisible = true;
       }
@@ -943,6 +2295,7 @@ export default {
     },
     
     closeImageViewer: function() {
+      this.viewerScale = VIEWER_SCALE_MIN;
       this.viewerVisible = false;
       this.viewerImageUrl = '';
     },
@@ -966,21 +2319,100 @@ export default {
 
     // ========== 新增：获取被回复消息的真实内容 ==========
     getReplyText: function(p) {
-      if (p.text) return p.text; // 兼容某些直接传递了 text 的后端
-      if (!p.id) return '回复消息';
-      if (!this.messages || this.messages.length === 0) return '回复消息';
-      
-      // 倒序查找当前会话中的历史消息，提高匹配效率
-      for (var i = this.messages.length - 1; i >= 0; i--) {
-        if (this.messages[i].msgId === String(p.id)) {
-          var txt = this.messages[i].text || '[多媒体消息]';
-          return this.messages[i].senderName + ': ' + txt;
-        }
+      var full = this.resolveReplyFullText(p);
+      return String(full || '').replace(/\r?\n/g, ' ');
+    },
+    getReplyParts: function (m) {
+      var parts = this.getMsgParts(m);
+      var out = [];
+      for (var i = 0; i < parts.length; i++) {
+        if (parts[i] && parts[i].type === 'reply') out.push(parts[i]);
       }
-      return '回复消息'; // 历史记录太久远找不到时兜底
+      return out;
+    },
+    getBodyParts: function (m) {
+      var parts = this.getMsgParts(m);
+      var out = [];
+      for (var i = 0; i < parts.length; i++) {
+        if (!parts[i] || parts[i].type === 'reply') continue;
+        out.push(parts[i]);
+      }
+      return out;
+    },
+    getReplySourceMessages: function () {
+      var source = this.messages || [];
+      if (this.currentChat) {
+        source = this.getMessagesArray(this.currentChat.type, this.currentChat.id) || source;
+      }
+      return Array.isArray(source) ? source : [];
+    },
+    findReplyMessageById: function (replyId) {
+      var targetId = String(replyId || '');
+      if (!targetId) return null;
+      var source = this.getReplySourceMessages();
+      for (var i = source.length - 1; i >= 0; i--) {
+        var item = source[i];
+        if (item && String(item.msgId || '') === targetId) return item;
+      }
+      return null;
+    },
+    getReplyMessageContent: function (message) {
+      if (!message) return '';
+      if (message.text) return String(message.text);
+      var parts = Array.isArray(message.parts) ? message.parts : [];
+      var out = [];
+      for (var i = 0; i < parts.length; i++) {
+        var part = parts[i] || {};
+        if (part.type === 'text') out.push(part.text || '');
+        else if (part.type === 'at') out.push('@' + (part.name || this.getAtName(part.qq) || part.qq || '用户'));
+        else if (part.type === 'image') out.push('[图片]');
+        else if (part.type === 'mface') out.push('[表情包]');
+        else if (part.type === 'record') out.push('[语音]');
+        else if (part.type === 'file') out.push('[文件]');
+        else if (part.type === 'forward') out.push('[转发聊天记录]');
+        else if (part.type === 'video') out.push('[视频]');
+        else if (part.type === 'reply') out.push('[引用消息]');
+      }
+      var text = out.join('');
+      return text || '[多媒体消息]';
+    },
+    resolveReplyFullText: function (p) {
+      if (!p) return '回复消息';
+      var original = this.findReplyMessageById(p.id);
+      if (original) {
+        var sender = original.senderName || original.senderId || '用户';
+        return sender + ':\n' + this.getReplyMessageContent(original);
+      }
+      if (p.text) return String(p.text);
+      return '回复消息';
+    },
+    openReplyPreview: function (p) {
+      this.replyPreviewText = this.resolveReplyFullText(p);
+      this.replyPreviewVisible = true;
+    },
+    closeReplyPreview: function () {
+      this.replyPreviewVisible = false;
+      this.replyPreviewText = '';
+    },
+    createMfacePart: function (data) {
+      var raw = data && typeof data === 'object' ? data : {};
+      var ids = this.createCustomFaceIds(raw);
+      var src = this.createCustomFacePreviewSrc(raw);
+      var summary = this.createCustomFaceSummary(raw);
+      if (!src) {
+        return { type: 'text', text: '[' + summary + ']' };
+      }
+      return {
+        type: 'mface',
+        src: String(src),
+        summary: String(summary),
+        emojiPackageId: String(ids.packageId || ''),
+        emojiId: String(ids.emojiId || ''),
+        key: String(ids.key || '')
+      };
     },
 
-    parseMessageParts: function(message) {
+    parseMessageParts: function(message, packet) {
       if (Array.isArray(message)) {
         var arr = [];
         for (var i = 0; i < message.length; i++) {
@@ -991,7 +2423,7 @@ export default {
           if (t === 'text') {
             var ts = String(sd.text || '');
             if (!ts) continue;
-            var ps = this.parseTextParts(ts);
+            var ps = this.parseTextParts(ts, packet);
             for (var j = 0; j < ps.length; j++) arr.push(ps[j]);
           } else if (t === 'image') {
             var u = sd.url || sd.file || '';
@@ -1005,24 +2437,32 @@ export default {
             var v = sd.url || sd.file || sd.path || sd.video || '';
             if (v) arr.push({ type: 'video', src: this.cleanMediaUrl(v) });
             else arr.push({ type: 'text', text: '[视频]' });
+          } else if (t === 'record') {
+            arr.push(this.createRecordPart(sd));
+          } else if (t === 'file') {
+            arr.push(this.createFilePart(sd));
+          } else if (t === 'forward') {
+            arr.push(this.createForwardPart(sd, packet));
+          } else if (t === 'mface') {
+            arr.push(this.createMfacePart(sd));
           } else if (t === 'at') {
             arr.push({ type: 'at', qq: String(sd.qq || ''), name: sd.name || sd.text || '' });
           } else if (t === 'reply') {
             arr.push({ type: 'reply', id: String(sd.id || ''), text: sd.text || '' });
           } else {
-            var label = (t === 'face') ? '[表情]' : (t === 'record') ? '[语音]' : (t === 'video') ? '[视频]' : '[' + t + ']';
+            var label = (t === 'face') ? '[表情]' : (t === 'record') ? '[语音]' : (t === 'video') ? '[视频]' : (t === 'file') ? '[文件]' : (t === 'forward') ? '[转发]' : (t === 'mface') ? '[表情包]' : '[' + t + ']';
             arr.push({ type: 'text', text: label });
           }
         }
         return arr;
       }
       var s = String(message || '');
-      return this.parseTextParts(s);
+      return this.parseTextParts(s, packet);
     },
 
-    parseTextParts: function(s) {
+    parseTextParts: function(s, packet) {
       var parts = [];
-      var reCQ = /\[CQ:(image|at|reply|video),([^\]]+)\]/g;
+      var reCQ = /\[CQ:(image|at|reply|video|mface|record|file|forward),([^\]]+)\]/g;
       var last = 0;
       var m;
       while ((m = reCQ.exec(s)) !== null) {
@@ -1051,6 +2491,35 @@ export default {
           var v = (params.url || params.file || params.path || params.video || '');
           if (v) parts.push({ type: 'video', src: this.cleanMediaUrl(v) });
           else parts.push({ type: 'text', text: '[视频]' });
+        } else if (type === 'record') {
+          parts.push(this.createRecordPart({
+            url: params.url || '',
+            file: params.file || '',
+            path: params.path || '',
+            duration_ms: params.duration_ms || params.duration || params.time || ''
+          }));
+        } else if (type === 'file') {
+          parts.push(this.createFilePart({
+            url: params.url || '',
+            file: params.file || '',
+            path: params.path || '',
+            name: params.name || params.file_name || params.filename || '',
+            size: params.size || params.file_size || params.filesize || ''
+          }));
+        } else if (type === 'forward') {
+          parts.push(this.createForwardPart({
+            id: params.id || params.forward_id || params.forwardId || params.resid || params.res_id || '',
+            title: params.title || params.name || '',
+            preview: params.content || params.preview || params.desc || ''
+          }, packet));
+        } else if (type === 'mface') {
+          parts.push(this.createMfacePart({
+            url: params.url || params.image || '',
+            summary: params.summary || params.name || '',
+            emoji_package_id: params.emoji_package_id || params.package_id || params.emojiPackageId || '',
+            emoji_id: params.emoji_id || params.id || params.emojiId || '',
+            key: params.key || ''
+          }));
         } else if (type === 'at') {
           parts.push({ type: 'at', qq: params.qq || '', name: params.name || params.text || '' });
         } else if (type === 'reply') {
@@ -1203,21 +2672,44 @@ export default {
 .msg-sender { color: #8c929c; font-size: 12px; margin-bottom: 4px; }
 
 /* 气泡布局 */
-.msg-bubble { padding-top: 8px; padding-bottom: 8px; padding-left: 12px; padding-right: 12px; border-width: 0px; border-color: transparent; flex-direction: row; flex-wrap: wrap; align-items: center; }
+.msg-bubble { padding-top: 8px; padding-bottom: 8px; padding-left: 12px; padding-right: 12px; border-width: 0px; border-color: transparent; flex-direction: column; align-items: stretch; }
 .bubble-other { background-color: #26292f; border-top-left-radius: 0px; border-top-right-radius: 18px; border-bottom-right-radius: 18px; border-bottom-left-radius: 18px; }
 .bubble-self { background-color: #2f6fe4; border-top-left-radius: 18px; border-top-right-radius: 0px; border-bottom-right-radius: 18px; border-bottom-left-radius: 18px; }
 .bubble-selected { background-color: #353942; }
 .bubble-image-only { background-color: transparent; border-width: 0px; padding: 0px; }
+.msg-bubble-body { max-width: 100%; flex-direction: row; flex-wrap: wrap; align-items: center; align-self: flex-start; }
 
 .msg-text { color: #f3f4f6; font-size: 15px; line-height: 20px; }
 .msg-text-other { color: #f3f4f6; }
 .msg-text-self { color: #ffffff; }
 
-.msg-reply-box { width: 100%; background-color: rgba(255,255,255,0.08); border-radius: 6px; padding: 6px; margin-bottom: 6px; border-left-width: 0px; border-left-color: transparent; }
-.msg-reply-txt { color: #c4cad3; font-size: 12px; lines: 1; text-overflow: ellipsis; }
+.msg-reply-box { max-width: 100%; align-self: flex-start; background-color: rgba(255,255,255,0.08); border-radius: 6px; padding: 6px; margin-bottom: 6px; border-left-width: 0px; border-left-color: transparent; }
+.msg-reply-txt { max-width: 100%; color: #c4cad3; font-size: 12px; line-height: 16px; flex-wrap: wrap; }
 .msg-at-txt { color: #facc15; font-size: 15px; font-weight: bold; margin-right: 4px; }
 
 .msg-image { width: 160px; height: 160px; border-radius: 8px; margin-top: 6px; margin-bottom: 6px; background-color: #23262c; }
+.msg-meme { width: 108px; height: 108px; border-radius: 10px; margin-top: 6px; margin-bottom: 6px; background-color: #23262c; }
+.msg-record { min-width: 156px; max-width: 260px; height: 52px; border-radius: 12px; padding-left: 12px; padding-right: 12px; margin-top: 6px; margin-bottom: 6px; background-color: rgba(255,255,255,0.10); flex-direction: row; align-items: center; }
+.msg-record-playing { background-color: rgba(56, 189, 248, 0.22); }
+.msg-record-loading { opacity: 0.8; }
+.msg-record-icon { color: #ffffff; font-size: 16px; width: 18px; margin-right: 10px; text-align: center; }
+.msg-record-main { flex: 1; }
+.msg-record-title { color: #f3f4f6; font-size: 14px; font-weight: 600; lines: 1; text-overflow: ellipsis; }
+.msg-record-meta { color: #aeb4bd; font-size: 11px; margin-top: 4px; }
+.msg-file { min-width: 188px; max-width: 320px; border-radius: 12px; padding: 12px; margin-top: 6px; margin-bottom: 6px; background-color: rgba(255,255,255,0.10); flex-direction: row; align-items: center; }
+.msg-file-main { flex: 1; }
+.msg-file-name { color: #f3f4f6; font-size: 14px; font-weight: 600; lines: 1; text-overflow: ellipsis; }
+.msg-file-meta { color: #aeb4bd; font-size: 11px; margin-top: 4px; }
+.msg-file-action { color: #7dd3fc; font-size: 13px; font-weight: 600; margin-left: 12px; }
+.msg-file-progress-box { margin-top: 8px; width: 100%; }
+.msg-file-progress-text { color: #dbeafe; font-size: 11px; margin-bottom: 4px; }
+.msg-file-progress-track { width: 100%; height: 6px; background-color: rgba(0,0,0,0.3); border-radius: 3px; overflow: hidden; }
+.msg-file-progress-bar { height: 6px; background-color: #38bdf8; border-radius: 3px; }
+.msg-forward { min-width: 188px; max-width: 320px; border-radius: 12px; padding: 12px; margin-top: 6px; margin-bottom: 6px; background-color: rgba(255,255,255,0.10); flex-direction: row; align-items: center; }
+.msg-forward-main { flex: 1; }
+.msg-forward-title { color: #f3f4f6; font-size: 14px; font-weight: 600; lines: 1; text-overflow: ellipsis; }
+.msg-forward-meta { color: #aeb4bd; font-size: 11px; margin-top: 4px; lines: 2; text-overflow: ellipsis; }
+.msg-forward-action { color: #7dd3fc; font-size: 13px; font-weight: 600; margin-left: 12px; }
 .msg-video { flex-direction: row; align-items: center; height: 40px; border-radius: 10px; padding-left: 12px; padding-right: 12px; margin-top: 6px; margin-bottom: 6px; background-color: rgba(255,255,255,0.10); }
 .msg-video-play { color: #ffffff; font-size: 16px; margin-right: 8px; }
 .msg-video-txt { color: #f3f4f6; font-size: 14px; font-weight: 600; }
@@ -1237,10 +2729,13 @@ export default {
 /* ========== 悬浮输入操作区 (FAB) ========== */
 .fab-container { position: absolute; top: 10px; right: 16px; z-index: 20; flex-direction: column; align-items: flex-end; }
 .fab-row { flex-direction: row; align-items: center; justify-content: flex-end; }
-.fab-btn-wrap { position: relative; }
+.fab-btn-wrap { position: relative; margin-left: 8px; }
 .fab-btn { width: 50px; height: 50px; border-radius: 25px; justify-content: center; align-items: center; background-color: #2a2d33; }
+.fab-meme-icon { margin-left: 8px; }
 .fab-send-icon { background-color: #2f6fe4; }
 .fab-icon { width: 24px; height: 24px; }
+.fab-icon-meme { width: 30px; height: 16px; }
+.fab-icon-image { width: 28px; height: 28px; }
 .fab-icon-send { width: 22px; height: 22px; }
 .img-pending-row-fab { flex-direction: row; flex-wrap: wrap; justify-content: flex-end; margin-bottom: 8px; max-width: 132px; }
 .img-pending-item-fab { width: 36px; height: 36px; margin-left: 8px; position: relative; }
@@ -1249,6 +2744,12 @@ export default {
 .img-pending-del-t-fab { color: #ffffff; font-size: 12px; font-weight: bold; }
 .fab-clear-images { height: 22px; margin-left: 8px; padding-left: 8px; padding-right: 8px; border-radius: 11px; background-color: #3a3f47; justify-content: center; align-items: center; }
 .fab-clear-images-txt { color: #d7d9de; font-size: 12px; }
+.chat-info-capsule { height: 50px; border-radius: 25px; background-color: rgba(42, 45, 51, 0.92); flex-direction: row; align-items: center; padding-left: 16px; padding-right: 10px; margin-right: 0px; flex-shrink: 0; box-shadow: 0px 10px 28px rgba(0, 0, 0, 0.42); }
+.chat-info-capsule-text { flex: 1; flex-direction: column; justify-content: center; align-items: flex-start; margin-right: 8px; overflow: hidden; }
+.chat-info-capsule-title { width: 100%; color: #f3f4f6; font-size: 14px; font-weight: 600; text-overflow: ellipsis; lines: 1; }
+.chat-info-capsule-sub { width: 100%; color: #aeb4bd; font-size: 11px; margin-top: 2px; text-overflow: ellipsis; lines: 1; }
+.chat-info-capsule-btn { width: 28px; height: 28px; border-radius: 14px; background-color: #3a3f47; justify-content: center; align-items: center; flex-shrink: 0; }
+.chat-info-capsule-icon { width: 14px; height: 14px; opacity: 0.8; }
 
 /* ========== 消息悬浮菜单 (Context Menu) ========== */
 .msg-menu-layer { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 999; background-color: rgba(6, 7, 10, 0.14); }
@@ -1290,12 +2791,36 @@ export default {
 .modal-btn-danger { background-color: #ef4444; }
 .modal-btn-secondary { background-color: #3a3f47; margin-right: 0; }
 .modal-btn-txt { color: #ffffff; font-size: 14px; font-weight: 600; }
+.meme-picker-modal { width: 456px; height: 100%; max-height: 100%; padding: 18px; flex-direction: column; }
+.meme-picker-scroll { flex: 1; min-height: 0; width: 100%; }
+.meme-picker-grid { flex-direction: row; flex-wrap: wrap; }
+.meme-picker-item { width: 120px; margin: 8px; padding: 8px; border-radius: 10px; background-color: #2c3036; align-items: center; }
+.meme-picker-image { width: 96px; height: 96px; border-radius: 8px; background-color: #23262c; }
+.meme-picker-label { color: #f3f4f6; font-size: 12px; font-weight: 600; margin-top: 8px; lines: 1; text-overflow: ellipsis; }
+.meme-picker-id { color: #8f949d; font-size: 10px; margin-top: 4px; lines: 1; text-overflow: ellipsis; }
+.reply-preview-modal { width: 420px; padding: 18px; }
+.reply-preview-scroll { max-height: 260px; background-color: #2c3036; border-radius: 8px; padding: 12px; }
+.reply-preview-text { color: #f3f4f6; font-size: 13px; line-height: 20px; flex-wrap: wrap; }
+.forward-preview-modal { width: 460px; padding: 18px; max-height: 100%; }
+.forward-preview-scroll { flex: 1; min-height: 0; max-height: 360px; }
+.forward-item { background-color: #2c3036; border-radius: 10px; padding: 12px; margin-bottom: 10px; }
+.forward-item-head { flex-direction: row; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.forward-item-sender { color: #f3f4f6; font-size: 13px; font-weight: 600; flex: 1; lines: 1; text-overflow: ellipsis; }
+.forward-item-time { color: #9da3ad; font-size: 11px; margin-left: 12px; }
+.forward-item-reply { margin-top: 2px; margin-bottom: 8px; }
+.forward-item-body { max-width: 100%; flex-direction: row; flex-wrap: wrap; align-items: center; }
+.forward-item-text-part { line-height: 20px; margin-top: 2px; margin-bottom: 2px; }
+.forward-item-text { color: #d7d9de; font-size: 12px; line-height: 18px; flex-wrap: wrap; }
 
 /* ========== 全屏图片查看器 ========== */
 .image-viewer-overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(10, 11, 14, 0.94); justify-content: center; align-items: center; z-index: 1000; }
-.image-viewer-img { width: 100%; height: 100%; }
-.iv-close-btn { position: absolute; top: 40px; right: 40px; width: 60px; height: 32px; background-color: rgba(52, 56, 63, 0.92); border-radius: 16px; justify-content: center; align-items: center; }
-.iv-close-txt { color: #ffffff; font-size: 14px; font-weight: bold; }
+.iv-preview-area { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 1; justify-content: center; align-items: center; }
+.iv-preview-scroll { justify-content: flex-start; align-items: center; }
+.iv-preview-canvas { justify-content: flex-start; align-items: center; }
+.image-viewer-img { background-color: transparent; }
+.iv-controls-left { position: absolute; top: 0; bottom: 0; left: 8px; width: 64px; z-index: 2; flex-direction: column; align-items: center; justify-content: flex-start; padding-top: 14px; }
+.iv-zoom-btn { width: 48px; height: 48px; border-radius: 12px; justify-content: center; align-items: center; margin-top: 8px; margin-bottom: 8px; background-color: #1a1b1f; }
+.iv-btn-icon { width: 22px; height: 22px; }
 .iv-save-btn { position: absolute; right: 40px; bottom: 40px; height: 32px; background-color: #2c3036; padding-left: 14px; padding-right: 14px; border-radius: 6px; justify-content: center; align-items: center; }
 .iv-save-txt { color: #f3f4f6; font-size: 12px; }
 .iv-bg-layer {
@@ -1304,5 +2829,6 @@ export default {
   left: 0;
   right: 0;
   bottom: 0;
+  z-index: 0;
 }
 </style>

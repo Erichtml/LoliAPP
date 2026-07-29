@@ -23,6 +23,19 @@ const CHATY_TRANSPORT_PREFIX = 'data:image/jpeg;base64,';
 const CHATY_TRANSPORT_NONCE_SIZE = 8;
 const CHATY_TRANSPORT_TAG_SIZE = 4;
 const CHATY_BATTERY_SPLIT = '__CHATY_SPLIT__';
+const CHATY_MEME_LABEL_MAP = {
+  scared: '吓一跳',
+  sob: '呜呜',
+  wow: '哇',
+  hmph: '哼',
+  shy: '害羞',
+  hug: '抱抱',
+  speechless: '无语',
+  peek: '暗中观察',
+  angry: '生气',
+  confused: '疑惑',
+  awkward: '额'
+};
 
 function limitChatyPreviewText(text) {
   var s = String(text || '');
@@ -32,13 +45,21 @@ function limitChatyPreviewText(text) {
 
 function hasChatyRichTextMarkers(text) {
   var s = String(text || '');
-  return s.indexOf('[CQ:') >= 0 || s.indexOf('http://') >= 0 || s.indexOf('https://') >= 0;
+  return s.indexOf('[CQ:') >= 0 || /\[chaty_meme:/i.test(s) || s.indexOf('http://') >= 0 || s.indexOf('https://') >= 0;
 }
 
 function limitChatyPopupDesc(text) {
   var s = String(text || '');
   if (s.length <= CHATY_POPUP_NOTICE_MAX_DESC) return s;
   return s.slice(0, CHATY_POPUP_NOTICE_MAX_DESC) + '…';
+}
+
+function getChatyMemePartById(id) {
+  var key = String(id || '').trim().toLowerCase();
+  if (!key) return null;
+  var label = CHATY_MEME_LABEL_MAP[key];
+  if (!label) return null;
+  return { type: 'meme', id: key, label: label };
 }
 
 function chatyMessageHasMention(message, selfId) {
@@ -1774,8 +1795,9 @@ export const chatyMixin = {
 
     extractText: function (message) {
       if (typeof message === 'string') {
-        if (message.indexOf('[CQ:') < 0) return limitChatyPreviewText(message);
+        if (message.indexOf('[CQ:') < 0 && !/\[chaty_meme:/i.test(message)) return limitChatyPreviewText(message);
         return limitChatyPreviewText(message
+          .replace(/\[CHATY_MEME:[^\]]+\]/ig, '[表情包]')
           .replace(/\[CQ:image,[^\]]*\]/g, '[图片]')
           .replace(/\[CQ:face,[^\]]*\]/g, '[表情]')
           .replace(/\[CQ:at,qq=([^,\]]+)[^\]]*\]/g, function (_, qq) {
@@ -2112,7 +2134,7 @@ export const chatyMixin = {
       if (!s) return [];
       if (!hasChatyRichTextMarkers(s)) return [{ type: 'text', text: s }];
       var parts = [];
-      var reCQ = /\[CQ:(image|at|reply),([^\]]+)\]/g;
+      var reCQ = /\[CHATY_MEME:([a-z0-9_-]+)\]|\[CQ:(image|at|reply),([^\]]+)\]/ig;
       var last = 0;
       var m;
       while ((m = reCQ.exec(s)) !== null) {
@@ -2123,8 +2145,16 @@ export const chatyMixin = {
           for (var k = 0; k < p2.length; k++) parts.push(p2[k]);
         }
         
-        var type = m[1];
-        var paramsStr = m[2];
+        if (m[1]) {
+          var meme = getChatyMemePartById(m[1]);
+          if (meme) parts.push(meme);
+          else parts.push({ type: 'text', text: m[0] });
+          last = idx + m[0].length;
+          continue;
+        }
+
+        var type = m[2];
+        var paramsStr = m[3];
         var params = {};
         paramsStr.split(',').forEach(function(kv) {
           var arr = kv.split('=');
@@ -2188,7 +2218,7 @@ export const chatyMixin = {
     isOnlyImage: function(m) {
       var parts = this.getMsgParts(m);
       if (!parts || parts.length !== 1) return false;
-      return parts[0].type === 'image';
+      return parts[0].type === 'image' || parts[0].type === 'meme';
     }
   }
 };
@@ -3947,7 +3977,7 @@ export const chatyBgMixin = {
       if (!s) return [];
       if (!hasChatyRichTextMarkers(s)) return [{ type: 'text', text: s }];
       var parts = [];
-      var reCQ = /\[CQ:(image|at|reply),([^\]]+)\]/g;
+      var reCQ = /\[CHATY_MEME:([a-z0-9_-]+)\]|\[CQ:(image|at|reply),([^\]]+)\]/ig;
       var last = 0;
       var m;
       while ((m = reCQ.exec(s)) !== null) {
@@ -3958,8 +3988,16 @@ export const chatyBgMixin = {
           for (var i = 0; i < midParts.length; i++) parts.push(midParts[i]);
         }
 
-        var type = m[1];
-        var paramsStr = m[2];
+        if (m[1]) {
+          var meme = getChatyMemePartById(m[1]);
+          if (meme) parts.push(meme);
+          else parts.push({ type: 'text', text: m[0] });
+          last = idx + m[0].length;
+          continue;
+        }
+
+        var type = m[2];
+        var paramsStr = m[3];
         var params = {};
         paramsStr.split(',').forEach(function(kv) {
           var arr = kv.split('=');

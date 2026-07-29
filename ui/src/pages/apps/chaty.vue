@@ -124,21 +124,19 @@
                   @longpress="openMessageMenu(m, $event)">
                 
                 <text v-if="m.recalled" :class="['msg-text', m.isSelf ? 'msg-text-self' : 'msg-text-other']">消息已撤回</text>
-                <template v-else v-for="(p, pi) in getMsgParts(m)" :key="'p'+pi">
-                  
-                  <!-- 回复 (修改：调用 getReplyText 动态获取内容) -->
-                  <div v-if="p.type === 'reply'" class="msg-reply-box">
+                <template v-else>
+                  <div v-for="(p, pi) in getReplyParts(m)" :key="'reply_'+pi" class="msg-reply-box" @click.stop="openReplyPreview(p)">
                     <text class="msg-reply-txt">{{ getReplyText(p) }}</text>
                   </div>
 
-                  <!-- @提到 (修改：调用 getAtName 动态获取昵称) -->
-                  <text v-if="p.type === 'at'" class="msg-at-txt">@{{ p.name || getAtName(p.qq, m) }} </text>
-
-                  <!-- 文本 -->
-                  <text v-if="p.type === 'text'" :class="['msg-text', m.isSelf ? 'msg-text-self' : 'msg-text-other']">{{ p.text }}</text>
-                  
-                  <!-- 图片 (点击放大) -->
-                  <image v-if="p.type === 'image'" class="msg-image" :src="p.src" resize="cover" @click="openImageViewer(p.src)"></image>
+                  <div v-if="getBodyParts(m).length > 0" class="msg-bubble-body">
+                    <template v-for="(p, pi) in getBodyParts(m)" :key="'body_'+pi">
+                      <text v-if="p.type === 'at'" class="msg-at-txt">@{{ p.name || getAtName(p.qq, m) }} </text>
+                      <text v-if="p.type === 'text'" :class="['msg-text', m.isSelf ? 'msg-text-self' : 'msg-text-other']">{{ p.text }}</text>
+                      <image v-if="p.type === 'image'" class="msg-image" :src="p.src" resize="cover" @click="openImageViewer(p.src)"></image>
+                      <image v-if="p.type === 'meme' && getMemeSrc(p.id)" class="msg-meme" :src="getMemeSrc(p.id)" resize="cover" @click="openImageViewer(getMemeSrc(p.id))"></image>
+                    </template>
+                  </div>
                 </template>
 
               </div>
@@ -163,7 +161,7 @@
             <div class="fab-clear-images" @click="pendingImages = []"><text class="fab-clear-images-txt">清空</text></div>
           </div>
           <div class="fab-row">
-            <div class="chat-info-capsule" v-if="!selectedGroupMember">
+            <div class="chat-info-capsule" v-if="!selectedGroupMember" :style="{ width: getCurrentChatCapsuleWidth(currentChat) + 'px' }">
               <div class="chat-info-capsule-text">
                 <text class="chat-info-capsule-title">{{ currentChat.name }}</text>
                 <text class="chat-info-capsule-sub">{{ formatCurrentChatSubtext(currentChat) }}</text>
@@ -172,7 +170,8 @@
                 <image class="chat-info-capsule-icon" :src="require('../../res/svg/setting.png')"></image>
               </div>
             </div>
-            <div class="fab-btn fab-img-icon" @click="openGallery"><image class="fab-icon" :src="require('../../res/svg/image.png')"></image></div>
+            <div class="fab-btn fab-meme-icon" @click="openMemePicker"><image class="fab-icon fab-icon-meme" resize="contain" :src="require('./chaty/face.png')"></image></div>
+            <div class="fab-btn fab-img-icon" @click="openGallery"><image class="fab-icon fab-icon-image" :src="require('../../res/svg/image.png')"></image></div>
             <div class="fab-btn-wrap" @click="handleSendClick">
               <div class="fab-btn fab-send-icon"><image class="fab-icon-send" :src="require('../../res/svg/telegram.png')"></image></div>
               <div class="fab-badge" v-if="pendingImages.length > 0"><text class="fab-badge-txt">{{ pendingImages.length }}</text></div>
@@ -221,15 +220,32 @@
 
 
 
-    <!-- 全屏图片查看器 - 只改结构，不改样式 -->
+    <!-- 全屏图片查看器 -->
     <div v-if="viewerVisible" class="image-viewer-overlay">
-      <!-- 点击空白关闭的底层 -->
       <div class="iv-bg-layer" @click="closeImageViewer"></div>
-      <!-- 图片不绑定任何事件 -->
-      <image class="image-viewer-img" :src="viewerImageUrl" resize="contain"></image>
-      <!-- 按钮去掉 .stop，放在最后保证层级最高 -->
-      <div class="iv-close-btn" @click="closeImageViewer">
-        <text class="iv-close-txt">关闭</text>
+      <div class="iv-preview-area" :style="viewerViewportStyle" @click="closeImageViewer">
+        <scroller
+          class="iv-preview-scroll"
+          scroll-direction="vertical"
+          show-scrollbar="false"
+          :style="viewerScrollerStyle"
+          @click="eatImageViewerEvent"
+        >
+          <div class="iv-preview-canvas" :style="viewerCanvasStyle" @click="eatImageViewerEvent">
+            <image class="image-viewer-img" :style="viewerImageStyle" :src="viewerImageUrl" resize="contain"></image>
+          </div>
+        </scroller>
+      </div>
+      <div class="iv-controls-left">
+        <div class="iv-zoom-btn" @click="closeImageViewer">
+          <image class="iv-btn-icon" :src="require('../../res/svg/back.png')" resize="contain"></image>
+        </div>
+        <div class="iv-zoom-btn" @click="zoomInViewer">
+          <image class="iv-btn-icon" :src="require('../../res/svg/big.png')" resize="contain"></image>
+        </div>
+        <div class="iv-zoom-btn" @click="zoomOutViewer">
+          <image class="iv-btn-icon" :src="require('../../res/svg/small.png')" resize="contain"></image>
+        </div>
       </div>
       <div class="iv-save-btn" @click="saveViewerImage">
         <text class="iv-save-txt">保存到相册</text>
@@ -309,6 +325,40 @@
       </div>
     </div>
 
+    <div v-if="showMemePicker" class="modal-overlay" @click="closeMemePicker">
+      <div class="modal-box meme-picker-modal" @click.stop="">
+        <text class="modal-title">发送表情包</text>
+        <scroller class="meme-picker-scroll">
+          <div class="meme-picker-grid">
+            <div v-for="meme in memeList" :key="'meme_' + meme.id" class="meme-picker-item" @click="sendMeme(meme)">
+              <image class="meme-picker-image" :src="meme.src" resize="cover"></image>
+              <text class="meme-picker-label">{{ meme.label }}</text>
+              <text class="meme-picker-id">{{ meme.id }}</text>
+            </div>
+          </div>
+        </scroller>
+        <div class="modal-btns">
+          <div class="modal-btn modal-btn-secondary" @click="closeMemePicker">
+            <text class="modal-btn-txt">关闭</text>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="replyPreviewVisible" class="modal-overlay" @click="closeReplyPreview">
+      <div class="modal-box reply-preview-modal" @click.stop="">
+        <text class="modal-title">引用全文</text>
+        <scroller class="reply-preview-scroll">
+          <text class="reply-preview-text">{{ replyPreviewText }}</text>
+        </scroller>
+        <div class="modal-btns">
+          <div class="modal-btn modal-btn-secondary" @click="closeReplyPreview">
+            <text class="modal-btn-txt">关闭</text>
+          </div>
+        </div>
+      </div>
+    </div>
+
   </div>
 </template>
 
@@ -317,6 +367,26 @@ import { CHATY_AVATAR_URL, CHATY_WS_URL } from '../../res/base.js';
 import { clearDesktopActivity, markDesktopActivity } from '../../res/activity-status.js';
 
 import { chatyMixin } from '../../res/chaty.js';
+
+var CHATY_MEME_TOKEN_PREFIX = '[CHATY_MEME:';
+var CHATY_MEMES = [
+  { id: 'scared', label: '吓一跳', src: require('./chaty/memes/scared.jpg') },
+  { id: 'sob', label: '呜呜', src: require('./chaty/memes/sob.jpg') },
+  { id: 'wow', label: '哇', src: require('./chaty/memes/wow.jpg') },
+  { id: 'hmph', label: '哼', src: require('./chaty/memes/hmph.jpg') },
+  { id: 'shy', label: '害羞', src: require('./chaty/memes/shy.jpg') },
+  { id: 'hug', label: '抱抱', src: require('./chaty/memes/hug.jpg') },
+  { id: 'speechless', label: '无语', src: require('./chaty/memes/speechless.jpg') },
+  { id: 'peek', label: '暗中观察', src: require('./chaty/memes/peek.jpg') },
+  { id: 'angry', label: '生气', src: require('./chaty/memes/angry.jpg') },
+  { id: 'confused', label: '疑惑', src: require('./chaty/memes/confused.jpg') },
+  { id: 'awkward', label: '额', src: require('./chaty/memes/awkward.jpg') }
+];
+
+function buildChatyMemeToken(id) {
+  var key = String(id || '').trim();
+  return key ? (CHATY_MEME_TOKEN_PREFIX + key + ']') : '';
+}
 
 const ALBUM_DIR = '/userdisk/Pictures';
 const DEFAULT_WS_URL = 'ws://loli.tesbin.top:66/';
@@ -330,6 +400,11 @@ const CHATY_DB_KEY_MSG_META_SUFFIX = '__meta';
 const CHATY_DB_KEY_MSG_PART_PREFIX = '__part_';
 const CHATY_DB_SHARD_SIZE = 200;
 const CHATY_DB_WINDOW_SHARDS = 2;
+const DEFAULT_SCREEN_WIDTH = 960;
+const DEFAULT_SCREEN_HEIGHT = 266;
+const VIEWER_SCALE_STEP = 0.5;
+const VIEWER_SCALE_MIN = 1;
+const VIEWER_SCALE_MAX = 3;
 
 function getChatyPageMsgBaseKey(chatType, chatId) {
   return CHATY_DB_KEY_MSG_PREFIX + chatType + '_' + chatId;
@@ -469,6 +544,9 @@ export default {
       showChatSettings: false,
       viewerVisible: false,
       viewerImageUrl: '',
+      screenWidth: DEFAULT_SCREEN_WIDTH,
+      screenHeight: DEFAULT_SCREEN_HEIGHT,
+      viewerScale: VIEWER_SCALE_MIN,
       Fetch: null,
       modal: null,
       shell: null,
@@ -479,6 +557,10 @@ export default {
       _lastGalleryClick: 0,
       _pendingNickEcho: '',
       _pendingNickValue: '',
+      showMemePicker: false,
+      memeList: CHATY_MEMES,
+      replyPreviewVisible: false,
+      replyPreviewText: '',
       selectedGroupMember: null,
       selectedContact: null,
       desktopNoticeEnabled: true,
@@ -490,6 +572,7 @@ export default {
   watch: {
     currentChat: function(val) {
       this.selectedGroupMember = null;
+      this.showMemePicker = false;
       if (val) {
         this.selectedContact = null;
       }
@@ -523,6 +606,45 @@ export default {
       var message = this.messageContextMenu.msg;
       if (!message || !message.isSelf || !message.msgId || message.recalled || message.sendStatus === 'sending') return false;
       return Math.floor(Date.now() / 1000) - Number(message.time || 0) <= 120;
+    },
+    viewerViewportWidth: function () {
+      return Math.max(Number(this.screenWidth) || DEFAULT_SCREEN_WIDTH, 1);
+    },
+    viewerViewportHeight: function () {
+      return Math.max(Number(this.screenHeight) || DEFAULT_SCREEN_HEIGHT, 1);
+    },
+    viewerViewportStyle: function () {
+      return {
+        width: this.viewerViewportWidth + 'px',
+        height: this.viewerViewportHeight + 'px'
+      };
+    },
+    viewerImageWidth: function () {
+      return this.viewerViewportWidth;
+    },
+    viewerImageHeight: function () {
+      return Math.max(Math.floor(this.viewerViewportHeight * this.viewerScale), 1);
+    },
+    viewerCanvasHeight: function () {
+      return Math.max(this.viewerViewportHeight, this.viewerImageHeight);
+    },
+    viewerScrollerStyle: function () {
+      return {
+        width: this.viewerViewportWidth + 'px',
+        height: this.viewerViewportHeight + 'px'
+      };
+    },
+    viewerCanvasStyle: function () {
+      return {
+        width: this.viewerViewportWidth + 'px',
+        height: this.viewerCanvasHeight + 'px'
+      };
+    },
+    viewerImageStyle: function () {
+      return {
+        width: this.viewerImageWidth + 'px',
+        height: this.viewerImageHeight + 'px'
+      };
     }
   },
   mounted: function () {
@@ -561,6 +683,33 @@ export default {
 
   methods: {
     noop: function () {},
+    updateScreenSize: function () {
+      try {
+        if (this.shell && this.shell.getScreenSize) {
+          var size = this.shell.getScreenSize();
+          if (size && size.width && size.height) {
+            var w = Number(size.width) || 0;
+            var h = Number(size.height) || 0;
+            var r = Number(size.rotation) || 0;
+            if ((r === 90 || r === 270) && w < h) {
+              var t = w; w = h; h = t;
+            }
+            this.screenWidth = Math.max(w, h) || DEFAULT_SCREEN_WIDTH;
+            this.screenHeight = Math.min(w, h) || DEFAULT_SCREEN_HEIGHT;
+            return;
+          }
+        }
+      } catch (e) {}
+      this.screenWidth = DEFAULT_SCREEN_WIDTH;
+      this.screenHeight = DEFAULT_SCREEN_HEIGHT;
+    },
+    eatImageViewerEvent: function () {},
+    zoomInViewer: function () {
+      this.viewerScale = Math.min(this.viewerScale + VIEWER_SCALE_STEP, VIEWER_SCALE_MAX);
+    },
+    zoomOutViewer: function () {
+      this.viewerScale = Math.max(this.viewerScale - VIEWER_SCALE_STEP, VIEWER_SCALE_MIN);
+    },
     isUserOnline: function (userId) {
       var info = this.onlineUsers[String(userId)];
       return !!(info && info.online);
@@ -623,6 +772,90 @@ export default {
       var info = this.getOnlineUserInfo(chat.id);
       var statusText = this.formatOnlineStatusText(info);
       return statusText ? ('私聊 · ' + statusText) : '私聊';
+    },
+    getMemeSrc: function (id) {
+      var key = String(id || '').trim();
+      if (!key || !Array.isArray(this.memeList)) return '';
+      for (var i = 0; i < this.memeList.length; i++) {
+        var meme = this.memeList[i];
+        if (meme && meme.id === key) return meme.src || '';
+      }
+      return '';
+    },
+    getReplySourceMessages: function () {
+      var source = this.messages || [];
+      if (this.currentChat) {
+        source = this.getMessagesArray(this.currentChat.type, this.currentChat.id) || source;
+      }
+      return Array.isArray(source) ? source : [];
+    },
+    findReplyMessageById: function (replyId) {
+      var targetId = String(replyId || '');
+      if (!targetId) return null;
+      var source = this.getReplySourceMessages();
+      for (var i = source.length - 1; i >= 0; i--) {
+        var item = source[i];
+        if (item && String(item.msgId || '') === targetId) return item;
+      }
+      return null;
+    },
+    getReplyMessageContent: function (message) {
+      if (!message) return '';
+      if (message.text) return String(message.text);
+      var parts = Array.isArray(message.parts) ? message.parts : [];
+      var out = [];
+      for (var i = 0; i < parts.length; i++) {
+        var part = parts[i] || {};
+        if (part.type === 'text') out.push(part.text || '');
+        else if (part.type === 'at') out.push('@' + (part.name || this.getAtName(part.qq, message) || part.qq || '用户'));
+        else if (part.type === 'image') out.push('[图片]');
+        else if (part.type === 'meme') out.push('[表情包]');
+        else if (part.type === 'video') out.push('[视频]');
+        else if (part.type === 'reply') out.push('[引用消息]');
+      }
+      var text = out.join('');
+      return text || '[多媒体消息]';
+    },
+    resolveReplyFullText: function (p) {
+      if (!p) return '回复消息';
+      var original = this.findReplyMessageById(p.id);
+      if (original) {
+        var sender = original.senderName || original.senderId || '用户';
+        return sender + ':\n' + this.getReplyMessageContent(original);
+      }
+      if (p.text) return String(p.text);
+      return '回复消息';
+    },
+    openReplyPreview: function (p) {
+      this.replyPreviewText = this.resolveReplyFullText(p);
+      this.replyPreviewVisible = true;
+    },
+    closeReplyPreview: function () {
+      this.replyPreviewVisible = false;
+      this.replyPreviewText = '';
+    },
+    measureChatCapsuleTextUnits: function (text) {
+      var s = String(text || '');
+      var units = 0;
+      for (var i = 0; i < s.length; i++) {
+        var code = s.charCodeAt(i);
+        if (code <= 127) {
+          units += (s.charAt(i) === ' ' ? 0.5 : 1);
+        } else {
+          units += 1.8;
+        }
+      }
+      return units;
+    },
+    getCurrentChatCapsuleWidth: function (chat) {
+      if (!chat) return 180;
+      var titleUnits = this.measureChatCapsuleTextUnits(chat.name || '');
+      var subUnits = this.measureChatCapsuleTextUnits(this.formatCurrentChatSubtext(chat));
+      var textWidth = Math.max(titleUnits * 8.5, subUnits * 6.2);
+      var width = Math.round(68 + textWidth);
+      if (width < 156) width = 156;
+      if (width > 280) width = 280;
+      return width;
     },
     resetForegroundSessionState: function () {
       this.currentChat = null;
@@ -1185,6 +1418,25 @@ export default {
       } catch(e) {
       }
     },
+    openMemePicker: function () {
+      if (!this.currentChat) return;
+      this.showMemePicker = true;
+    },
+    closeMemePicker: function () {
+      this.showMemePicker = false;
+    },
+    sendMeme: function (meme) {
+      if (!meme || !meme.id) return;
+      if (!this.currentChat) return;
+      if (!this.wsConnected) {
+        this.toast('当前未连接');
+        return;
+      }
+      var token = buildChatyMemeToken(meme.id);
+      if (!token) return;
+      this.showMemePicker = false;
+      this.doSend(token);
+    },
 
     uploadImageToPending: function(localPath) {
       var self = this;
@@ -1246,12 +1498,15 @@ export default {
 
     openImageViewer: function(url) {
       if(url) {
+        this.updateScreenSize();
+        this.viewerScale = VIEWER_SCALE_MIN;
         this.viewerImageUrl = url;
         this.viewerVisible = true;
       }
     },
     
     closeImageViewer: function() {
+      this.viewerScale = VIEWER_SCALE_MIN;
       this.viewerVisible = false;
       this.viewerImageUrl = '';
     },
@@ -1284,22 +1539,25 @@ export default {
 
     // ========== 新增：获取被回复消息的真实内容 ==========
     getReplyText: function(p) {
-      if (p.text) return p.text; // 兼容某些直接传递了 text 的后端
-      if (!p.id) return '回复消息';
-
-      var targetId = String(p.id);
-      var source = this.messages || [];
-      if (this.currentChat) {
-        source = this.getMessagesArray(this.currentChat.type, this.currentChat.id) || source;
+      var full = this.resolveReplyFullText(p);
+      return String(full || '').replace(/\r?\n/g, ' ');
+    },
+    getReplyParts: function (m) {
+      var parts = this.getMsgParts(m);
+      var out = [];
+      for (var i = 0; i < parts.length; i++) {
+        if (parts[i] && parts[i].type === 'reply') out.push(parts[i]);
       }
-      for (var i = source.length - 1; i >= 0; i--) {
-        var item = source[i];
-        if (item && String(item.msgId || '') === targetId) {
-          var txt = item.text || '[多媒体消息]';
-          return (item.senderName || item.senderId || '用户') + ': ' + txt;
-        }
+      return out;
+    },
+    getBodyParts: function (m) {
+      var parts = this.getMsgParts(m);
+      var out = [];
+      for (var i = 0; i < parts.length; i++) {
+        if (!parts[i] || parts[i].type === 'reply') continue;
+        out.push(parts[i]);
       }
-      return '回复消息'; // 历史记录太久远找不到时兜底
+      return out;
     },
 
     messageRenderKey: function(m, i) {
@@ -1608,21 +1866,23 @@ export default {
 .msg-content-other { align-items: flex-start; }
 .msg-sender { color: #8c929c; font-size: 12px; margin-bottom: 4px; }
 
-.msg-bubble { padding-top: 8px; padding-bottom: 8px; padding-left: 12px; padding-right: 12px; border-width: 0px; border-color: transparent; flex-direction: row; flex-wrap: wrap; align-items: center; }
+.msg-bubble { padding-top: 8px; padding-bottom: 8px; padding-left: 12px; padding-right: 12px; border-width: 0px; border-color: transparent; flex-direction: column; align-items: stretch; }
 .bubble-other { background-color: #26292f; border-top-left-radius: 0px; border-top-right-radius: 18px; border-bottom-right-radius: 18px; border-bottom-left-radius: 18px; }
 .bubble-self { background-color: #2f6fe4; border-top-left-radius: 18px; border-top-right-radius: 0px; border-bottom-right-radius: 18px; border-bottom-left-radius: 18px; }
 .bubble-selected { background-color: #353942; }
 .bubble-image-only { background-color: transparent; border-width: 0px; padding: 0px; }
+.msg-bubble-body { max-width: 100%; flex-direction: row; flex-wrap: wrap; align-items: center; align-self: flex-start; }
 
 .msg-text { color: #f3f4f6; font-size: 15px; line-height: 20px; }
 .msg-text-other { color: #f3f4f6; }
 .msg-text-self { color: #ffffff; }
 
-.msg-reply-box { width: 100%; background-color: rgba(255,255,255,0.08); border-radius: 6px; padding: 6px; margin-bottom: 6px; border-left-width: 0px; border-left-color: transparent; }
-.msg-reply-txt { color: #c4cad3; font-size: 12px; lines: 1; text-overflow: ellipsis; }
+.msg-reply-box { max-width: 100%; align-self: flex-start; background-color: rgba(255,255,255,0.08); border-radius: 6px; padding: 6px; margin-bottom: 6px; border-left-width: 0px; border-left-color: transparent; }
+.msg-reply-txt { max-width: 100%; color: #c4cad3; font-size: 12px; line-height: 16px; flex-wrap: wrap; }
 .msg-at-txt { color: #facc15; font-size: 15px; font-weight: bold; margin-right: 4px; }
 
 .msg-image { width: 160px; height: 160px; border-radius: 8px; margin-top: 6px; margin-bottom: 6px; background-color: #23262c; }
+.msg-meme { width: 108px; height: 108px; border-radius: 10px; margin-top: 6px; margin-bottom: 6px; background-color: #23262c; }
 .msg-time { color: #818791; font-size: 11px; margin-top: 4px; }
 
 .chat-empty { flex: 1; justify-content: center; align-items: center; background-color: #14161a; }
@@ -1636,9 +1896,11 @@ export default {
 .fab-row { flex-direction: row; align-items: center; justify-content: flex-end; }
 .fab-btn-wrap { position: relative; margin-left: 8px; }
 .fab-btn { width: 50px; height: 50px; border-radius: 25px; justify-content: center; align-items: center; background-color: #2a2d33; }
+.fab-meme-icon { margin-left: 8px; }
 .fab-img-icon { margin-left: 8px; }
 .fab-send-icon { background-color: #2f6fe4; }
 .fab-icon { width: 24px; height: 24px; }
+.fab-icon-image { width: 28px; height: 28px; }
 .fab-icon-send { width: 22px; height: 22px; margin-right: 2px; margin-top: 2px; }
 .fab-badge { position: absolute; top: 0px; right: 0px; width: 18px; height: 18px; border-radius: 9px; background-color: #ef4444; justify-content: center; align-items: center; border-width: 1px; border-color: #14161a; }
 .fab-badge-txt { color: #ffffff; font-size: 10px; font-weight: bold; }
@@ -1660,10 +1922,10 @@ export default {
 .quick-card-actions { flex-direction: row; }
 .quick-card-btn { height: 30px; min-width: 52px; margin-right: 6px; padding-left: 10px; padding-right: 10px; border-radius: 8px; background-color: #3a3f47; justify-content: center; align-items: center; }
 .quick-card-btn-txt { color: #f3f4f6; font-size: 13px; font-weight: 600; }
-.chat-info-capsule { height: 42px; border-radius: 21px; background-color: rgba(42, 45, 51, 0.92); flex-direction: row; align-items: center; padding-left: 14px; padding-right: 10px; margin-right: 8px; max-width: 220px; }
-.chat-info-capsule-text { flex: 1; flex-direction: column; justify-content: center; margin-right: 8px; }
-.chat-info-capsule-title { color: #f3f4f6; font-size: 14px; font-weight: 600; text-overflow: ellipsis; lines: 1; }
-.chat-info-capsule-sub { color: #aeb4bd; font-size: 11px; margin-top: 2px; text-overflow: ellipsis; lines: 1; }
+.chat-info-capsule { height: 50px; border-radius: 25px; background-color: rgba(42, 45, 51, 0.92); flex-direction: row; align-items: center; padding-left: 16px; padding-right: 10px; margin-right: 0px; flex-shrink: 0; box-shadow: 0px 10px 28px rgba(0, 0, 0, 0.42); }
+.chat-info-capsule-text { flex: 1; flex-direction: column; justify-content: center; align-items: flex-start; margin-right: 8px; overflow: hidden; }
+.chat-info-capsule-title { width: 100%; color: #f3f4f6; font-size: 14px; font-weight: 600; text-overflow: ellipsis; lines: 1; }
+.chat-info-capsule-sub { width: 100%; color: #aeb4bd; font-size: 11px; margin-top: 2px; text-overflow: ellipsis; lines: 1; }
 .chat-info-capsule-btn { width: 28px; height: 28px; border-radius: 14px; background-color: #3a3f47; justify-content: center; align-items: center; flex-shrink: 0; }
 .chat-info-capsule-icon { width: 14px; height: 14px; opacity: 0.8; }
 
@@ -1703,12 +1965,27 @@ export default {
 .modal-btn-danger { background-color: #ef4444; }
 .modal-btn-secondary { background-color: #3a3f47; margin-right: 0; }
 .modal-btn-txt { color: #ffffff; font-size: 14px; font-weight: 600; }
+.meme-picker-modal { width: 456px; height: 100%; max-height: 100%; padding: 18px; flex-direction: column; }
+.meme-picker-scroll { flex: 1; min-height: 0; width: 100%; }
+.meme-picker-grid { flex-direction: row; flex-wrap: wrap; }
+.meme-picker-item { width: 120px; margin: 8px; padding: 8px; border-radius: 10px; background-color: #2c3036; align-items: center; }
+.meme-picker-image { width: 96px; height: 96px; border-radius: 8px; background-color: #23262c; }
+.meme-picker-label { color: #f3f4f6; font-size: 12px; font-weight: 600; margin-top: 8px; lines: 1; text-overflow: ellipsis; }
+.meme-picker-id { color: #8f949d; font-size: 10px; margin-top: 4px; lines: 1; text-overflow: ellipsis; }
+.fab-icon-meme { width: 30px; height: 16px; }
+.reply-preview-modal { width: 420px; padding: 18px; }
+.reply-preview-scroll { max-height: 260px; background-color: #2c3036; border-radius: 8px; padding: 12px; }
+.reply-preview-text { color: #f3f4f6; font-size: 13px; line-height: 20px; flex-wrap: wrap; }
 
 /* ========== Image Viewer ========== */
 .image-viewer-overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(10, 11, 14, 0.94); justify-content: center; align-items: center; z-index: 1000; }
-.image-viewer-img { width: 100%; height: 100%; }
-.iv-close-btn { position: absolute; top: 40px; right: 40px; width: 60px; height: 32px; background-color: rgba(52, 56, 63, 0.92); border-radius: 16px; justify-content: center; align-items: center; }
-.iv-close-txt { color: #ffffff; font-size: 14px; font-weight: bold; }
+.iv-preview-area { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 1; justify-content: center; align-items: center; }
+.iv-preview-scroll { justify-content: flex-start; align-items: center; }
+.iv-preview-canvas { justify-content: flex-start; align-items: center; }
+.image-viewer-img { background-color: transparent; }
+.iv-controls-left { position: absolute; top: 0; bottom: 0; left: 8px; width: 64px; z-index: 2; flex-direction: column; align-items: center; justify-content: flex-start; padding-top: 14px; }
+.iv-zoom-btn { width: 48px; height: 48px; border-radius: 12px; justify-content: center; align-items: center; margin-top: 8px; margin-bottom: 8px; background-color: #1a1b1f; }
+.iv-btn-icon { width: 22px; height: 22px; }
 .iv-save-btn { position: absolute; right: 40px; bottom: 40px; height: 32px; background-color: #2c3036; padding-left: 14px; padding-right: 14px; border-radius: 6px; justify-content: center; align-items: center; }
 .iv-save-txt { color: #f3f4f6; font-size: 12px; }
 .iv-bg-layer {
@@ -1717,5 +1994,6 @@ export default {
   left: 0;
   right: 0;
   bottom: 0;
+  z-index: 0;
 }
 </style>

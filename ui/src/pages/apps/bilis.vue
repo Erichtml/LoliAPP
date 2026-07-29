@@ -376,6 +376,7 @@ export default {
       showCover: true,
       coverOpacity: 1,
       iconScale: 0.5,
+      localVideosLoadGeneration: 0,
     };
   },
   computed: {
@@ -547,6 +548,37 @@ export default {
     },
     getCsrf: function () {
       return (this.credentials && this.credentials.bili_jct) ? this.credentials.bili_jct : '';
+    },
+    ensureBuvid3: function (done) {
+      var cb = (typeof done === 'function') ? done : function () {};
+      if (!this.Fetch || !this.credentials) { cb(false); return; }
+      if (this.credentials.buvid3) { cb(true); return; }
+      var self = this;
+      self.Fetch.fetch('https://api.bilibili.com/x/frontend/finger/spi', {
+        method: 'GET',
+        timeout: 10,
+        headers: self.getBiliHeaders({
+          'Referer': 'https://www.bilibili.com'
+        })
+      }).then(function (res) {
+        var raw = self.resText(res);
+        try {
+          var data = JSON.parse(raw);
+          var buvid3 = data && data.data ? (data.data.b_3 || data.data.buvid || '') : '';
+          if (buvid3) {
+            self.credentials.buvid3 = buvid3;
+            if (self.Dbase) try { self.Dbase.write('bili_credentials', self.credentials); } catch (e) {}
+            cb(true);
+            return;
+          }
+        } catch (e) {}
+        cb(false);
+      }).catch(function () { cb(false); });
+    },
+    formatBiliActionError: function (prefix, data, fallback) {
+      var code = (data && typeof data.code !== 'undefined') ? data.code : '';
+      var msg = (data && data.message) ? data.message : (fallback || '请求失败');
+      return prefix + ': ' + msg + (code !== '' ? ' (code=' + code + ')' : '');
     },
 
     eatEvent: function () {},
@@ -1284,82 +1316,88 @@ export default {
       if (!this.Fetch || !this.currentVideo.aid) return;
       var self = this;
       self.videoUrl = '点赞中...';
-      var csrf = self.getCsrf();
-      var body = 'aid=' + this.currentVideo.aid + '&like=1&csrf=' + csrf;
-      var url = 'https://api.bilibili.com/x/web-interface/archive/like';
-      var headers = self.getBiliHeaders({ 
-        'Content-Type': 'application/x-www-form-urlencoded',
-        'Origin': 'https://www.bilibili.com',
-        'Referer': 'https://www.bilibili.com/video/' + (this.currentVideo.bvid || '')
+      self.ensureBuvid3(function () {
+        var csrf = self.getCsrf();
+        var body = 'aid=' + self.currentVideo.aid + '&like=1&csrf=' + csrf;
+        var url = 'https://api.bilibili.com/x/web-interface/archive/like';
+        var headers = self.getBiliHeaders({
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'Origin': 'https://www.bilibili.com',
+          'Referer': 'https://www.bilibili.com/video/' + (self.currentVideo.bvid || '')
+        });
+        var p = self.Fetch.fetch(url, {
+          method: 'POST',
+          timeout: 10,
+          headers: headers,
+          body: body
+        });
+        p.then(function (res) {
+          var raw = self.resText(res);
+          try {
+            var data = JSON.parse(raw);
+            if (data.code === 0) self.videoUrl = '点赞成功';
+            else self.videoUrl = self.formatBiliActionError('点赞失败', data, '账号异常');
+          } catch (e) { self.videoUrl = '解析失败'; }
+        }).catch(function (err) { self.videoUrl = err.message || String(err); });
       });
-      var p = self.Fetch.fetch(url, { 
-        method: 'POST', 
-        timeout: 10, 
-        headers: headers, 
-        body: body 
-      });
-      p.then(function (res) {
-        var raw = self.resText(res);
-        try {
-          var data = JSON.parse(raw);
-          if (data.code === 0) self.videoUrl = '点赞成功';
-          else self.videoUrl = '点赞失败: ' + (data.message || '账号异常');
-        } catch (e) { self.videoUrl = '解析失败'; }
-      }).catch(function (err) { self.videoUrl = err.message || String(err); });
     },
     actionCoin: function () {
       if (!this.Fetch || !this.currentVideo.aid) return;
       var self = this;
       self.videoUrl = '投币中...';
-      var csrf = self.getCsrf();
-      var body = 'aid=' + this.currentVideo.aid + '&multiply=1&select_like=0&csrf=' + csrf;
-      var url = 'https://api.bilibili.com/x/web-interface/coin/add';
-      var headers = self.getBiliHeaders({ 
-        'Content-Type': 'application/x-www-form-urlencoded',
-        'Origin': 'https://www.bilibili.com',
-        'Referer': 'https://www.bilibili.com/video/' + (this.currentVideo.bvid || '')
+      self.ensureBuvid3(function () {
+        var csrf = self.getCsrf();
+        var body = 'aid=' + self.currentVideo.aid + '&multiply=1&select_like=0&csrf=' + csrf;
+        var url = 'https://api.bilibili.com/x/web-interface/coin/add';
+        var headers = self.getBiliHeaders({
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'Origin': 'https://www.bilibili.com',
+          'Referer': 'https://www.bilibili.com/video/' + (self.currentVideo.bvid || '')
+        });
+        var p = self.Fetch.fetch(url, {
+          method: 'POST',
+          timeout: 10,
+          headers: headers,
+          body: body
+        });
+        p.then(function (res) {
+          var raw = self.resText(res);
+          try {
+            var data = JSON.parse(raw);
+            if (data.code === 0) self.videoUrl = '投币成功';
+            else self.videoUrl = self.formatBiliActionError('投币失败', data, '账号异常');
+          } catch (e) { self.videoUrl = '解析失败'; }
+        }).catch(function (err) { self.videoUrl = err.message || String(err); });
       });
-      var p = self.Fetch.fetch(url, { 
-        method: 'POST', 
-        timeout: 10, 
-        headers: headers, 
-        body: body 
-      });
-      p.then(function (res) {
-        var raw = self.resText(res);
-        try {
-          var data = JSON.parse(raw);
-          if (data.code === 0) self.videoUrl = '投币成功';
-          else self.videoUrl = '投币失败: ' + (data.message || '账号异常');
-        } catch (e) { self.videoUrl = '解析失败'; }
-      }).catch(function (err) { self.videoUrl = err.message || String(err); });
     },
     actionTriple: function () {
       if (!this.Fetch || !this.currentVideo.aid || !this.currentVideo.bvid) return;
       var self = this;
       self.videoUrl = '三连中...';
-      var csrf = self.getCsrf();
-      var body = 'aid=' + this.currentVideo.aid + '&bvid=' + this.currentVideo.bvid + '&eab_x=2&ramval=0&source=web_normal&ga=1&spmid=333.788.0.0&statistics={"appId":100,"platform":5}&csrf=' + csrf;
-      var url = 'https://api.bilibili.com/x/web-interface/archive/like/triple';
-      var headers = self.getBiliHeaders({ 
-        'Content-Type': 'application/x-www-form-urlencoded',
-        'Origin': 'https://www.bilibili.com',
-        'Referer': 'https://www.bilibili.com/video/' + (this.currentVideo.bvid || '')
+      self.ensureBuvid3(function () {
+        var csrf = self.getCsrf();
+        var body = 'aid=' + self.currentVideo.aid + '&bvid=' + self.currentVideo.bvid + '&eab_x=2&ramval=0&source=web_normal&ga=1&spmid=333.788.0.0&statistics={"appId":100,"platform":5}&csrf=' + csrf;
+        var url = 'https://api.bilibili.com/x/web-interface/archive/like/triple';
+        var headers = self.getBiliHeaders({
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'Origin': 'https://www.bilibili.com',
+          'Referer': 'https://www.bilibili.com/video/' + (self.currentVideo.bvid || '')
+        });
+        var p = self.Fetch.fetch(url, {
+          method: 'POST',
+          timeout: 10,
+          headers: headers,
+          body: body
+        });
+        p.then(function (res) {
+          var raw = self.resText(res);
+          try {
+            var data = JSON.parse(raw);
+            if (data.code === 0) self.videoUrl = '三连成功';
+            else self.videoUrl = self.formatBiliActionError('三连失败', data, '账号异常');
+          } catch (e) { self.videoUrl = '解析失败'; }
+        }).catch(function (err) { self.videoUrl = err.message || String(err); });
       });
-      var p = self.Fetch.fetch(url, { 
-        method: 'POST', 
-        timeout: 10, 
-        headers: headers, 
-        body: body 
-      });
-      p.then(function (res) {
-        var raw = self.resText(res);
-        try {
-          var data = JSON.parse(raw);
-          if (data.code === 0) self.videoUrl = '三连成功';
-          else self.videoUrl = '三连失败: ' + (data.message || '账号异常');
-        } catch (e) { self.videoUrl = '解析失败'; }
-      }).catch(function (err) { self.videoUrl = err.message || String(err); });
     },
     actionFavorite: function () {
       if (!this.Fetch || !this.currentVideo.aid) return;
@@ -1524,12 +1562,16 @@ export default {
       if (!this.Dbase) return;
       try {
         var c = this.Dbase.read('bili_credentials');
-        if (c && c.sessdata) { this.credentials = c; this.isLoggedIn = true; this.softVerify(); }
+        if (c && c.sessdata) {
+          this.credentials = c; this.isLoggedIn = true; this.softVerify();
+          if (!c.buvid3) this.ensureBuvid3();
+        }
       } catch (e) {}
     },
     saveCredentials: function (c) {
       this.credentials = c; this.isLoggedIn = true;
       if (this.Dbase) try { this.Dbase.write('bili_credentials', c); } catch (e) {}
+      if (!c.buvid3) this.ensureBuvid3();
     },
     clearCredentials: function () {
       this.credentials = null; this.isLoggedIn = false; this.userInfo = {}; this.debugInfo = '';
@@ -2742,14 +2784,23 @@ export default {
         try { coverUrl = self.fixCover(v.cover || ''); } catch (e) {}
         if (coverUrl && coverUrl.indexOf('http') !== 0) coverUrl = '';
         
-        try { self.saveLocalMeta(v, dir, name); } catch (e) {}
-        
         var taskPayload = {
           v: v,
+          localMeta: {
+            bvid: v.bvid,
+            title: v.title || '',
+            author: v.author || '',
+            author_mid: v.author_mid || v.mid || '',
+            cover: coverUrl,
+            play: v.play || 0,
+            danmaku: v.danmaku || 0
+          },
           playUrl: playUrl,
           coverUrl: coverUrl,
           dir: dir,
-          name: name
+          name: name,
+          partVideoPath: dir + '/' + name + '.mp4.part',
+          finalVideoPath: dir + '/' + name + '.mp4'
         };
         var dispatched = false;
         if (typeof $falcon !== 'undefined') {
@@ -2779,29 +2830,63 @@ export default {
       });
     },
 
-    saveLocalMeta: function (v, dir, name) {
-      if (!this.Dbase) return;
-      try {
-        var key = 'bili_local_videos'; var list = this.Dbase.read(key);
-        if (!Array.isArray(list)) list = [];
-        for (var i = 0; i < list.length; i++) { if (list[i] && list[i].bvid === v.bvid) { list.splice(i, 1); break; } }
-        list.unshift({ bvid: v.bvid, title: v.title || '', author: v.author || '', author_mid: v.author_mid || v.mid || '', cover: this.fixCover(v.cover || ''), play: v.play || 0, danmaku: v.danmaku || 0, dir: dir, name: name, videoFile: dir + '/' + name + '.mp4', coverFile: dir + '/' + name + '.jpg', time: Date.now() });
-        this.Dbase.write(key, list);
-      } catch (e) {}
-    },
-
     loadLocalVideos: function () {
+      var generation = ++this.localVideosLoadGeneration;
       if (!this.Dbase) { this.tipText = '无本地视频'; this.videos = []; return; }
-      try {
-        var list = this.Dbase.read('bili_local_videos');
-        if (!Array.isArray(list) || list.length === 0) { this.tipText = '无本地视频'; this.videos = []; return; }
-        this.videos = list.map(function (item) {
-          var netCover = item.cover || ''; if (netCover.indexOf('//') === 0) netCover = 'https:' + netCover;
-          var localCover = ''; if (item.coverFile) localCover = 'file://' + item.coverFile;
-          return { is_local: true, bvid: item.bvid, title: item.title, author: item.author, cover: netCover, localCover: localCover, localVideo: item.videoFile, play: item.play, danmaku: item.danmaku, dir: item.dir, name: item.name };
-        });
+      var list = null;
+      try { list = this.Dbase.read('bili_local_videos'); } catch (e) {}
+      if (!Array.isArray(list) || list.length === 0) { this.tipText = '无本地视频'; this.videos = []; return; }
+      var shell = this.shell;
+      if (!shell || typeof shell.getFileSizeAsync !== 'function') {
+        this.videos = this.mapLocalVideoItems(list);
         this.tipText = '';
-      } catch (e) { this.tipText = '读取失败'; this.videos = []; }
+        return;
+      }
+
+      var self = this;
+      this.tipText = '检查本地视频...';
+      Promise.all(list.map(function(item) {
+        if (!item || !item.videoFile) return Promise.resolve({ item: item, size: -1 });
+        return Promise.resolve(shell.getFileSizeAsync(item.videoFile))
+          .then(function(size) { return { item: item, size: Number(size) }; })
+          .catch(function() { return { item: item, size: null }; });
+      })).then(function(results) {
+        if (generation !== self.localVideosLoadGeneration || self.tab !== 'local') return;
+        var invalid = [];
+        for (var i = 0; i < results.length; i++) {
+          var size = results[i].size;
+          if (size !== null && isFinite(size) && size <= 0 && results[i].item) invalid.push(results[i].item);
+        }
+
+        var displayList = list;
+        try {
+          var latest = self.Dbase.read('bili_local_videos');
+          if (Array.isArray(latest)) displayList = latest;
+          if (invalid.length > 0) {
+            var cleaned = displayList.filter(function(item) {
+              for (var j = 0; j < invalid.length; j++) {
+                if (item && item.bvid === invalid[j].bvid && item.videoFile === invalid[j].videoFile) return false;
+              }
+              return true;
+            });
+            if (cleaned.length !== displayList.length) self.Dbase.write('bili_local_videos', cleaned);
+            displayList = cleaned;
+          }
+        } catch (e) {}
+        self.videos = self.mapLocalVideoItems(displayList);
+        self.tipText = displayList.length ? '' : '无本地视频';
+      }).catch(function() {
+        if (generation !== self.localVideosLoadGeneration || self.tab !== 'local') return;
+        self.tipText = '读取失败';
+        self.videos = [];
+      });
+    },
+    mapLocalVideoItems: function (list) {
+      return list.map(function (item) {
+        var netCover = item.cover || ''; if (netCover.indexOf('//') === 0) netCover = 'https:' + netCover;
+        var localCover = ''; if (item.coverFile) localCover = 'file://' + item.coverFile;
+        return { is_local: true, bvid: item.bvid, title: item.title, author: item.author, cover: netCover, localCover: localCover, localVideo: item.videoFile, play: item.play, danmaku: item.danmaku, dir: item.dir, name: item.name };
+      });
     },
     deleteLocalVideo: function () {
       var v = this.currentVideo; if (!v || !v.bvid || !this.Dbase) return;
