@@ -1877,8 +1877,8 @@ export default {
 .msg-text-other { color: #f3f4f6; }
 .msg-text-self { color: #ffffff; }
 
-.msg-reply-box { max-width: 100%; align-self: flex-start; background-color: rgba(255,255,255,0.08); border-radius: 6px; padding: 6px; margin-bottom: 6px; border-left-width: 0px; border-left-color: transparent; }
-.msg-reply-txt { max-width: 100%; color: #c4cad3; font-size: 12px; line-height: 16px; flex-wrap: wrap; }
+.msg-reply-box { max-width: 100%; align-self: stretch; background-color: rgba(255,255,255,0.08); border-radius: 6px; padding: 6px; margin-bottom: 6px; border-left-width: 0px; border-left-color: transparent; }
+.msg-reply-txt { max-width: 100%; width: 100%; color: #c4cad3; font-size: 12px; line-height: 16px; flex-wrap: wrap; }
 .msg-at-txt { color: #facc15; font-size: 15px; font-weight: bold; margin-right: 4px; }
 
 .msg-image { width: 160px; height: 160px; border-radius: 8px; margin-top: 6px; margin-bottom: 6px; background-color: #23262c; }
