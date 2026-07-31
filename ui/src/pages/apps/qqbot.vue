@@ -491,6 +491,8 @@ const QQBOT_DB_KEY_POPUP_NOTICE = 'ob_popup_notice_enabled';
 const QQBOT_DEBUG_SESSION_ID = 'qqbot-forward-file';
 const QQBOT_DEBUG_SERVER_URL = 'http://192.168.1.66:7777/event';
 const QQBOT_DEBUG_RUN_ID = 'pre-fix';
+const QQBOT_DEBUG_LOCAL_DIR = '/userdisk/Favorite';
+const QQBOT_DEBUG_LOCAL_LOG_PATH = QQBOT_DEBUG_LOCAL_DIR + '/trae-debug-log-qqbot-forward-file.ndjson';
 const DEFAULT_SCREEN_WIDTH = 960;
 const DEFAULT_SCREEN_HEIGHT = 266;
 const VIEWER_SCALE_STEP = 0.5;
@@ -639,6 +641,17 @@ export default {
   },
 
   methods: {
+    quoteShellSingle: function (value) {
+      return "'" + String(value || '').replace(/'/g, "'\\''") + "'";
+    },
+    appendLocalDebugEvent: function (payload) {
+      if (!payload) return;
+      try {
+        this.ensureDir(QQBOT_DEBUG_LOCAL_DIR);
+        var line = JSON.stringify(payload);
+        this.execShell("printf '%s\\n' " + this.quoteShellSingle(line) + " >> " + this.quoteShellSingle(QQBOT_DEBUG_LOCAL_LOG_PATH));
+      } catch (e) {}
+    },
     reportDebugEvent: function (hypothesisId, location, msg, data) {
       var payload = {
         sessionId: QQBOT_DEBUG_SESSION_ID,
@@ -650,6 +663,7 @@ export default {
         ts: Date.now()
       };
       // #region debug-point A:report-debug-event
+      this.appendLocalDebugEvent(payload);
       try {
         if (typeof fetch === 'function') {
           fetch(QQBOT_DEBUG_SERVER_URL, {
