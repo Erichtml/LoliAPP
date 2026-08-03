@@ -77,7 +77,6 @@ export default {
       busy: false,
       cleaning: false,
       reinstalling: false,
-      launchedBrowser: false,
       statusText: '准备检查浏览器运行环境...',
       progress: 0,
       logs: [],
@@ -85,7 +84,6 @@ export default {
       fetchUpdateToken: null,
       downloadHandle: null,
       downloadPollTimer: null,
-      launchResetTimer: null,
     }
   },
   mounted() {
@@ -95,10 +93,6 @@ export default {
   beforeDestroy() {
     this.stopDownloadPoll()
     this.stopFetchPump()
-    if (this.launchResetTimer) {
-      clearTimeout(this.launchResetTimer)
-      this.launchResetTimer = null
-    }
   },
   methods: {
     toast(message) {
@@ -549,36 +543,8 @@ export default {
     },
 
     openBrowser() {
-      if (this.launchedBrowser || this.cleaning) return
-      this.log(`准备打开浏览器: launched=${this.launchedBrowser ? 1 : 0}, busy=${this.busy ? 1 : 0}, cleaning=${this.cleaning ? 1 : 0}`)
-      this.launchedBrowser = true
-      try {
-        this.statusText = '打开前正在清理残留进程...'
-        this.cleanupBrowserProcesses('before_launch')
-        if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.navTo === 'function') {
-          if (this.launchResetTimer) {
-            clearTimeout(this.launchResetTimer)
-            this.launchResetTimer = null
-          }
-          const self = this
-          this.launchResetTimer = setTimeout(function() {
-            self.launchedBrowser = false
-            self.launchResetTimer = null
-          }, 800)
-          const openToken = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
-          this.log(`执行 navTo(apps_browser), openToken=${openToken}`)
-          $falcon.navTo('apps_browser', { from: 'apps_webui', openToken: openToken })
-          return
-        }
-      } catch (e) {
-        this.launchedBrowser = false
-        this.statusText = `打开浏览器失败: ${e}`
-        this.log(this.statusText)
-        return
-      }
-      this.launchedBrowser = false
-      this.statusText = '当前环境不支持打开 browser.vue'
-      this.log(this.statusText)
+      this.log('浏览器功能已移除，仅保留安装器')
+      this.toast('浏览器已移除，仅保留安装器')
     },
   },
 }

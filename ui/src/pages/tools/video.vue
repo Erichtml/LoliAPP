@@ -47,19 +47,19 @@
       </div>
     </div>
 
-    <div class="error-mask" v-if="errorPopup" @click.stop="eatEvent">
-      <div class="error-content" @click.stop="eatEvent">
+    <div class="error-mask" v-if="errorPopup" @click.stop="eatEvent" @tap.stop="eatEvent">
+      <div class="error-content" @click.stop="eatEvent" @tap.stop="eatEvent">
         <text class="error-title">系统播放器启动失败</text>
         <scroller class="error-scroller" show-scrollbar="true">
           <text class="error-text">{{ errorPopupText }}</text>
           <div style="height: 30px;"></div>
         </scroller>
         <div class="error-actions">
-          <div class="error-btn-wrap" @click.stop="copyErrorLog">
-            <text class="error-btn">复制日志</text>
+          <div class="error-btn-wrap" @click.stop="copyErrorLog" @tap.stop="copyErrorLog">
+            <text class="error-btn" style="pointer-events: none;">复制日志</text>
           </div>
-          <div class="error-btn-wrap" @click.stop="closeErrorPopup">
-            <text class="error-btn">确定</text>
+          <div class="error-btn-wrap" @click.stop="closeErrorPopup" @tap.stop="closeErrorPopup">
+            <text class="error-btn" style="pointer-events: none;">确定</text>
           </div>
         </div>
       </div>
@@ -517,9 +517,11 @@ export default {
       var url = path.toLowerCase();
       return url.indexOf('bilibili.com') >= 0
         || url.indexOf('bilivideo.com') >= 0
+        || url.indexOf('akamaized.net') >= 0
         || url.indexOf('mountaintoys.cn') >= 0
+        || url.indexOf('hdslb.com') >= 0
         || url.indexOf('os=mcdn') >= 0
-        || url.indexOf('hdslb.com') >= 0;
+        || url.indexOf('bvc=vod') >= 0;
     },
 
     shouldUseLocalProxy() {
@@ -1150,8 +1152,8 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
 .error-scroller { flex: 1; width: 100%; }
 .error-text { color: rgba(255,255,255,0.85); font-size: 11px; line-height: 16px; lines: 0; font-family: monospace; }
 .error-actions { height: 44px; flex-direction: row; justify-content: flex-end; align-items: center; margin-top: 10px; }
-.error-btn-wrap { min-width: 84px; height: 36px; justify-content: center; align-items: center; padding-left: 10px; padding-right: 10px; margin-left: 8px; border-radius: 8px; background-color: rgba(255,255,255,0.06); }
-.error-btn { color: #FF6699; font-size: 14px; padding-left: 14px; padding-right: 14px; }
+.error-btn-wrap { min-width: 84px; height: 36px; justify-content: center; align-items: center; padding-left: 10px; padding-right: 10px; margin-left: 8px; border-radius: 8px; background-color: rgba(255,255,255,0.06); pointer-events: auto; }
+.error-btn { color: #FF6699; font-size: 14px; padding-left: 14px; padding-right: 14px; pointer-events: none; }
 
 .page-picker-mask { position: absolute; top: 0; left: 0; right: 0; bottom: 0; justify-content: center; align-items: center; background-color: rgba(0,0,0,0.6); z-index: 115; padding-left: 20px; padding-right: 20px; }
 .page-picker-content { width: 100%; max-height: 70%; background-color: rgba(0,0,0,0.95); border-radius: 12px; padding: 16px; }

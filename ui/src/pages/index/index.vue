@@ -133,12 +133,8 @@ export default {
         $falcon.navTo('apps_iwara', { from: 'index' });;
       } else if (s === '1985') {
         $falcon.navTo('tools_voice', { from: 'index' });;
-      } else if (s === '1992') {
-        $falcon.navTo('game_wuziq', { from: 'index' });;
       } else if (s === '19910000') {
         $falcon.navTo('apps_webui', { from: 'index' });;
-      } else if (s === '1000') {
-        $falcon.navTo('game_wuziq', { from: 'index' });;
       }
     },
     click(expr) {

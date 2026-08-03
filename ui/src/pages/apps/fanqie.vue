@@ -1,23 +1,23 @@
 <template>
   <div class="app">
     <div v-if="view === 'shelf'" class="page">
-      <div class="page-head">
-        <text class="page-title">书 架</text>
-        <text class="page-sub">{{ shelfBooks.length ? shelfBooks.length + ' 本' : '' }}</text>
-        <div class="search-bar" style="margin-left: 20px" @click="openSearch" @tap="openSearch">
-          <text class="search-bar-icon" style="pointer-events: none;">搜</text>
-          <text class="search-bar-kw" style="pointer-events: none;">点击输入书名...</text>
-        </div>
-      </div>
       <scroller class="shelf-scroll" scroll-direction="horizontal" show-scrollbar="false">
         <div class="shelf-row">
+          <div class="shelf-card shelf-card--search" :style="shelfSearchCardStyle" @click="openSearch" @tap="openSearch">
+            <div class="search-card-inner">
+              <text class="search-card-icon" style="pointer-events: none;">搜</text>
+              <text class="search-card-txt" style="pointer-events: none;">搜索书籍</text>
+              <text class="search-card-sub" style="pointer-events: none;">点击查找新书</text>
+            </div>
+          </div>
           <div
             v-for="(book, idx) in shelfBooks"
             :key="'sb-' + idx"
             class="shelf-card"
+            :style="shelfCardStyle"
             @click="openBookChapters(book, $event)"
           >
-            <image class="shelf-cover" :src="book.cover" mode="aspectFit" resize="contain"></image>
+            <image class="shelf-cover" :src="book.cover" :style="shelfCoverStyle" mode="aspectFit" resize="contain"></image>
             <div class="shelf-card-info">
               <text class="shelf-card-name">{{ book.name }}</text>
               <text class="shelf-card-author">{{ book.author }}</text>
@@ -35,7 +35,7 @@
             </div>
           </div>
           <div v-if="shelfBooks.length === 0" class="shelf-empty">
-            <text class="shelf-empty-txt">还没有书，点击上方搜索添加</text>
+            <text class="shelf-empty-txt">还没有书，点击左侧蓝色卡片搜索添加</text>
           </div>
         </div>
       </scroller>
@@ -320,6 +320,27 @@ export default {
     readBodyStyle: function () {
       return { height: (this.screenH - 48 - 3) + 'px' };
     },
+    shelfCoverStyle: function () {
+      var h = this.screenH - 36;
+      var w = Math.round(h * 0.72);
+      if (w < 100) w = 100;
+      if (w > 220) w = 220;
+      return { width: w + 'px', height: '100%' };
+    },
+    shelfCardStyle: function () {
+      var h = this.screenH - 36;
+      var w = Math.round(h * 0.72);
+      if (w < 100) w = 100;
+      if (w > 220) w = 220;
+      return { width: (w + 176) + 'px', height: '100%' };
+    },
+    shelfSearchCardStyle: function () {
+      var h = this.screenH - 36;
+      var w = Math.round(h * 0.72);
+      if (w < 100) w = 100;
+      if (w > 220) w = 220;
+      return { width: w + 'px', height: '100%' };
+    },
     toneLabel: function () {
       for (var i = 0; i < this.audioToneOptions.length; i++) {
         if (this.audioToneOptions[i].id === this.audioToneId) return this.audioToneOptions[i].label;
@@ -516,7 +537,19 @@ export default {
     },
     formatChapterContent: function (rawText) {
       if (!rawText) return '（空白章节）';
-      var lines = String(rawText).split('\n');
+      var text = String(rawText);
+      text = text.replace(/\r\n?/g, '\n');
+      text = text.replace(/<br\s*\/?\s*>/gi, '\n');
+      text = text.replace(/<\/p\s*>/gi, '\n\n');
+      text = text.replace(/<p(?:\s[^>]*)?>/gi, '');
+      text = text.replace(/<[^>]+>/g, '');
+      text = text.replace(/&nbsp;/gi, ' ');
+      text = text.replace(/&quot;/gi, '"');
+      text = text.replace(/&#39;/g, "'");
+      text = text.replace(/&lt;/gi, '<');
+      text = text.replace(/&gt;/gi, '>');
+      text = text.replace(/&amp;/gi, '&');
+      var lines = text.split('\n');
       var result = [];
       for (var i = 0; i < lines.length; i++) {
         var line = lines[i].trim();
@@ -1312,13 +1345,13 @@ export default {
 
 .shelf-row {
   flex-direction: row;
-  align-items: flex-start;
+  align-items: stretch;
+  height: 100%;
 }
 
-/* 卡片高度：屏高 - 页头36 - 上下padding16 ≈ 220 (260屏) 或 228 (280屏) */
+/* 卡片：高度撑满，宽度按封面比例动态计算 */
 .shelf-card {
-  width: 300px;
-  height: 220px;
+  height: 100%;
   flex-direction: row;
   margin-right: 10px;
   background-color: #131316;
@@ -1329,9 +1362,47 @@ export default {
   border-color: rgba(255, 255, 255, 0.04);
 }
 
+.shelf-card--search {
+  background-color: #1d3a8f;
+  border-color: rgba(255, 255, 255, 0.1);
+  align-items: center;
+  justify-content: center;
+}
+
+.search-card-inner {
+  align-items: center;
+  justify-content: center;
+}
+
+.search-card-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 22px;
+  background-color: rgba(255, 255, 255, 0.14);
+  color: #dbe6ff;
+  font-size: 18px;
+  font-weight: 700;
+  text-align: center;
+  line-height: 44px;
+}
+
+.search-card-txt {
+  color: #f4f7ff;
+  font-size: 13px;
+  font-weight: 700;
+  margin-top: 10px;
+  letter-spacing: 1px;
+}
+
+.search-card-sub {
+  color: rgba(219, 230, 255, 0.6);
+  font-size: 10px;
+  margin-top: 4px;
+  font-weight: 500;
+}
+
 .shelf-cover {
-  width: 130px;
-  height: 200px;
+  height: 100%;
   background-color: #1c1c20;
   flex-shrink: 0;
   border-radius: 8px;

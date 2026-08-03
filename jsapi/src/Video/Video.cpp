@@ -175,8 +175,18 @@ static bool isHttpUrl(const std::string& path) {
     return (path.rfind("http://", 0) == 0 || path.rfind("https://", 0) == 0);
 }
 
+// 判断是否为 B 站 CDN 直链（需携带 Referer 防盗链头，否则返回 403）
+static bool needBiliHeader(const std::string& path) {
+    return path.find("bilivideo.com") != std::string::npos
+        || path.find("bilibili.com")  != std::string::npos
+        || path.find("akamaized.net") != std::string::npos
+        || path.find("mountaintoys.cn") != std::string::npos
+        || path.find("hdslb.com")    != std::string::npos
+        || path.find("bvc=vod")      != std::string::npos
+        || path.find("os=mcdn")      != std::string::npos;
+}
+
 static long long nowMs();
-static constexpr long long kAudioSinkTsOffsetNs = 1000000000LL;
 
 static void arm_audio_child_parent_death_sig() {
     prctl(PR_SET_PDEATHSIG, SIGKILL);
@@ -976,9 +986,7 @@ void VideoBridge::play(JQUTIL_NS::JQFunctionInfo &info) {
     std::string alsaSinkSuffix = (audioDevice.find("bluealsa") != std::string::npos)
         ? " buffer-time=500000 latency-time=50000"
         : "";
-    // mppvideodec 不报告完整硬解延迟，音频侧补偿设备实测约 1 秒。
-    std::string alsa_sink_str = "alsasink device=" + audioDevice + alsaSinkSuffix +
-                                " ts-offset=" + std::to_string(kAudioSinkTsOffsetNs);
+    std::string alsa_sink_str = "alsasink device=" + audioDevice + alsaSinkSuffix;
     // 用于 outer decodebin 场景（d. 已是解码后 PCM，不需要再过 decodebin）
     std::string audio_tail = "queue max-size-buffers=0 max-size-time=1500000000 max-size-bytes=0 ! "
                              "audioconvert ! audioresample ! " + alsa_sink_str;
@@ -1011,9 +1019,16 @@ void VideoBridge::play(JQUTIL_NS::JQFunctionInfo &info) {
 
     auto buildPipeStr = [&](bool includeAudio, bool forceDecodebin) -> std::string {
         std::string pipeStr;
+        // B站防盗链兜底：直连 CDN（未走本地代理）时给 souphttpsrc 附加 Referer 头
+        std::string httpExtra;
+        if (isHttpUrl(path) && needBiliHeader(path)) {
+            httpExtra = " extra-headers=\"Referer: https://www.bilibili.com\\r\\n"
+                        "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36\\r\\n"
+                        "Origin: https://www.bilibili.com\"";
+        }
         if (localAvi || dashM4s) {
             if (isHttpUrl(path)) {
-                pipeStr = "souphttpsrc location=\"" + path + "\" blocksize=65536 "
+                pipeStr = "souphttpsrc location=\"" + path + "\" blocksize=65536 " + httpExtra +
                           "! decodebin name=d "
                           "d. ! queue max-size-buffers=50 max-size-time=2500000000 max-size-bytes=0 "
                           + generic_rotate_filter + "! " + video_sink;
@@ -1027,7 +1042,7 @@ void VideoBridge::play(JQUTIL_NS::JQFunctionInfo &info) {
 
         if (!rotate || forceDecodebin) {
             if (isHttpUrl(path)) {
-                pipeStr = "souphttpsrc location=\"" + path + "\" blocksize=65536 "
+                pipeStr = "souphttpsrc location=\"" + path + "\" blocksize=65536 " + httpExtra +
                           "! decodebin name=d "
                           "d. ! queue max-size-buffers=50 max-size-time=2500000000 max-size-bytes=0 "
                           + generic_rotate_filter + "! " + video_sink;
@@ -1042,7 +1057,7 @@ void VideoBridge::play(JQUTIL_NS::JQFunctionInfo &info) {
 
         if (isHttpUrl(path)) {
             pipeStr = "souphttpsrc location=\"" + path + "\" "
-                      "blocksize=65536 "
+                      "blocksize=65536 " + httpExtra +
                       "! queue max-size-buffers=0 max-size-time=2500000000 max-size-bytes=0 "
                       "! qtdemux name=d "
                       "d.video_0 ! queue max-size-buffers=50 max-size-time=2500000000 max-size-bytes=0 "

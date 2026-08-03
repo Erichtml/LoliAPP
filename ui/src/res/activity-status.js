@@ -9,7 +9,6 @@ export const DESKTOP_ACTIVITY_PRESETS = {
   apps_chaty: { scene: 'chaty', label: '水群ing', priority: 114, kind: 'software' },
   apps_bilis: { scene: 'bilibili', label: '哔哩ing', priority: 112, kind: 'software' },
   apps_fanqie: { scene: 'novel', label: '小说ing', priority: 110, kind: 'software' },
-  game_wuziq: { scene: 'wuziq', label: '五子棋ing', priority: 108, kind: 'software' },
   tools_camera: { scene: 'tool', label: '摸鱼ing', priority: 60, kind: 'tool' },
   tools_settings: { scene: 'tool', label: '摸鱼ing', priority: 60, kind: 'tool' },
   miniapp_tools: { scene: 'tool', label: '摸鱼ing', priority: 60, kind: 'tool' }
@@ -23,7 +22,6 @@ export const DESKTOP_ACTIVITY_ALIASES = {
   chaty: 'apps_chaty',
   bilibili: 'apps_bilis',
   fanqie: 'apps_fanqie',
-  wuziq: 'game_wuziq',
   camera: 'tools_camera',
   settings: 'tools_settings',
   tools: 'miniapp_tools'

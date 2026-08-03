@@ -5,6 +5,45 @@
 #include <algorithm>
 #include <iostream>
 #include <cctype>
+#include <unordered_set>
+#include <unordered_map>
+
+// 标准拼音集合（用于输入串切分），来源: spell/ime.js 的 PY 键
+static const char* kValidPinyins[] = {
+    "a","ai","an","ang","ao","ba","bai","ban","bang","bao","bei","ben","beng","bi",
+    "bian","biao","bie","bin","bing","bo","bu","ca","cai","can","cang","cao","ce",
+    "cen","ceng","cha","chai","chan","chang","chao","che","chen","cheng","chi",
+    "chong","chou","chu","chuai","chuan","chuang","chui","chun","chuo","ci","cong",
+    "cou","cu","cuan","cui","cun","cuo","da","dai","dan","dang","dao","de","dei",
+    "den","deng","di","dian","diao","die","ding","diu","dong","dou","du","duan",
+    "dui","dun","duo","e","ei","en","eng","er","fa","fan","fang","fei","fen","feng",
+    "fo","fou","fu","ga","gai","gan","gang","gao","ge","gei","gen","geng","gong",
+    "gou","gu","gua","guai","guan","guang","gui","gun","guo","ha","hai","han","hang",
+    "hao","he","hei","hen","heng","hong","hou","hu","hua","huai","huan","huang",
+    "hui","hun","huo","ji","jia","jian","jiang","jiao","jie","jin","jing","jiong",
+    "jiu","ju","juan","jue","jun","ka","kai","kan","kang","kao","ke","ken","keng",
+    "kong","kou","ku","kua","kuai","kuan","kuang","kui","kun","kuo","la","lai","lan",
+    "lang","lao","le","lei","leng","li","lia","lian","liang","liao","lie","lin",
+    "ling","liu","long","lou","lu","lv","luan","lve","lun","luo","ma","mai","man",
+    "mang","mao","me","mei","men","meng","mi","mian","miao","mie","min","ming","miu",
+    "mo","mou","mu","na","nai","nan","nang","nao","ne","nei","nen","neng","ni",
+    "nian","niang","niao","nie","nin","ning","niu","nong","nou","nu","nv","nuan",
+    "nve","nuo","o","ou","pa","pai","pan","pang","pao","pei","pen","peng","pi",
+    "pian","piao","pie","pin","ping","po","pou","pu","qi","qia","qian","qiang",
+    "qiao","qie","qin","qing","qiong","qiu","qu","quan","que","qun","ran","rang",
+    "rao","re","ren","reng","ri","rong","rou","ru","ruan","rui","run","ruo","sa",
+    "sai","san","sang","sao","se","sen","seng","sha","shai","shan","shang","shao",
+    "she","shei","shen","sheng","shi","shou","shu","shua","shuai","shuan","shuang",
+    "shui","shun","shuo","si","song","sou","su","suan","sui","sun","suo","ta","tai",
+    "tan","tang","tao","te","teng","ti","tian","tiao","tie","ting","tong","tou",
+    "tu","tuan","tui","tun","tuo","wa","wai","wan","wang","wei","wen","weng","wo",
+    "wu","xi","xia","xian","xiang","xiao","xie","xin","xing","xiong","xiu","xu",
+    "xuan","xue","xun","ya","yan","yang","yao","ye","yi","yin","ying","yo","yong",
+    "you","yu","yuan","yue","yun","za","zai","zan","zang","zao","ze","zei","zen",
+    "zeng","zha","zhai","zhan","zhang","zhao","zhe","zhei","zhen","zheng","zhi",
+    "zhong","zhou","zhu","zhua","zhuai","zhuan","zhuang","zhui","zhun","zhuo","zi",
+    "zong","zou","zu","zuan","zui","zun","zuo"
+};
 
 struct DictEntry {
     std::string pinyin;
@@ -118,6 +157,11 @@ public:
         while (!searchInput.empty()) {
             results = SearchInternal(searchInput, isT9, limit);
             if (!results.empty()) break;
+            // 【新增】前缀匹配无结果时，尝试按拼音切分组合（如 "wode" 切为 wo+de）
+            if (!isT9) {
+                results = SearchSegmented(searchInput, limit);
+                if (!results.empty()) break;
+            }
             searchInput.pop_back();  // 去掉最后一个字符重试
         }
         
@@ -145,6 +189,70 @@ private:
     std::string lastError;
     std::string firstWord;
     std::string firstPinyin;
+
+    // 【新增】拼音集合与单字索引（用于切分组合搜索）
+    std::unordered_set<std::string> validSet_;
+    std::unordered_map<std::string, const DictEntry*> singleCharBest_;
+
+    void EnsurePinyinData() {
+        if (!validSet_.empty()) return;
+        size_t n = sizeof(kValidPinyins) / sizeof(kValidPinyins[0]);
+        for (size_t i = 0; i < n; i++) {
+            validSet_.insert(kValidPinyins[i]);
+        }
+        for (const auto& e : entries) {
+            if (e.charCount == 1) {
+                auto it = singleCharBest_.find(e.pinyin);
+                if (it == singleCharBest_.end() || e.freq > it->second->freq) {
+                    singleCharBest_[e.pinyin] = &e;
+                }
+            }
+        }
+    }
+
+    // 【新增】DP 拼音切分组合：输入串切分为多个合法拼音，逐音节取最高频单字拼接
+    std::vector<std::string> SearchSegmented(const std::string& input, int limit) {
+        EnsurePinyinData();
+        int n = (int)input.size();
+        if (n < 2) return {};
+
+        // dp[i] 记录从起点切分到 i 的所有音节组合
+        std::vector<std::vector<std::vector<std::string> > > dp(n + 1);
+        dp[0].push_back({});
+        for (int i = 0; i < n; i++) {
+            if (dp[i].empty()) continue;
+            int maxJ = std::min(i + 6, n);
+            for (int j = i + 1; j <= maxJ; j++) {
+                std::string sub = input.substr(i, j - i);
+                if (validSet_.count(sub) == 0) continue;
+                for (size_t si = 0; si < dp[i].size() && dp[j].size() < 40; si++) {
+                    std::vector<std::string> nsegs = dp[i][si];
+                    nsegs.push_back(sub);
+                    dp[j].push_back(nsegs);
+                }
+            }
+        }
+        if (dp[n].empty()) return {};
+
+        std::vector<std::string> out;
+        std::unordered_set<std::string> seen;
+        for (size_t si = 0; si < dp[n].size() && (int)out.size() < limit; si++) {
+            const std::vector<std::string>& segs = dp[n][si];
+            if (segs.size() < 2) continue;  // 单音节交给前缀匹配处理
+            std::string combined;
+            bool ok = true;
+            for (size_t k = 0; k < segs.size(); k++) {
+                auto it = singleCharBest_.find(segs[k]);
+                if (it == singleCharBest_.end()) { ok = false; break; }
+                combined += it->second->word;
+            }
+            if (ok && !combined.empty() && seen.count(combined) == 0) {
+                seen.insert(combined);
+                out.push_back(combined);
+            }
+        }
+        return out;
+    }
 
     // 【新增】计算UTF-8字符串中的字符数量
     size_t countChars(const std::string& str) {

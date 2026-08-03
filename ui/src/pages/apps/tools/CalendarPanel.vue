@@ -178,17 +178,34 @@ export default {
   created() {
     this.initDbase();
     this.loadState();
-    this.todayUpdateTimer = setInterval(() => {
-      this.todayKey = this.formatDateKey(new Date());
-    }, 60000);
+    if (this.active) this.startTodayTimer();
   },
-  beforeDestroy() {
-    if (this.todayUpdateTimer) {
-      clearInterval(this.todayUpdateTimer);
-      this.todayUpdateTimer = null;
+  watch: {
+    active(newVal) {
+      if (newVal) {
+        this.todayKey = this.formatDateKey(new Date());
+        this.startTodayTimer();
+      } else {
+        this.stopTodayTimer();
+      }
     }
   },
+  beforeDestroy() {
+    this.stopTodayTimer();
+  },
   methods: {
+    startTodayTimer() {
+      if (this.todayUpdateTimer) return;
+      this.todayUpdateTimer = setInterval(() => {
+        this.todayKey = this.formatDateKey(new Date());
+      }, 60000);
+    },
+    stopTodayTimer() {
+      if (this.todayUpdateTimer) {
+        clearInterval(this.todayUpdateTimer);
+        this.todayUpdateTimer = null;
+      }
+    },
     initDbase() {
       try {
         var M = null;

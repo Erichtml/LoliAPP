@@ -378,6 +378,9 @@
         <div v-if="searchLoading" class="search-loading">
           <text class="search-loading-t">搜索中...</text>
         </div>
+        <div v-if="!searchLoading && searchError" class="search-error">
+          <text class="search-error-t">{{ searchError }}</text>
+        </div>
         <scroller class="search-list" v-if="searchResults.length > 0">
           <div v-for="(item, si) in searchResults" :key="'sr'+si" class="search-item">
             <text class="search-item-title">{{ item.title }}</text>
@@ -459,7 +462,8 @@ export default {
       showSearchPanel: false,
       searchQuery: '',
       searchResults: [],
-      searchLoading: false
+      searchLoading: false,
+      searchError: ''
     }
   },
 
@@ -1522,8 +1526,8 @@ export default {
     },
 
     openLink: function(url) {
-      if (!url || typeof $falcon === 'undefined' || !$falcon.navTo) return;
-      $falcon.navTo('apps_browser', { url: url });
+      if (!url) return;
+      console.log('Open link (browser removed):', url);
     },
 
     parseContent: function(content, enableLatex, role) {
@@ -1637,14 +1641,25 @@ export default {
         if (urls.indexOf(next) !== -1) return;
         urls.push(next);
       };
-      addUrl(API_BASE_URL + '/search/web');
+      // 稳定可用的搜索接口优先，避免网络路由模式(CDN/宿迁)下 API_BASE_URL 指向未实现该接口的后端
       addUrl(this.fixedSearchApiBase + '/search/web');
+      addUrl(API_BASE_URL + '/search/web');
+      addUrl('https://api.loliyc.com/search/web');
       return urls;
     },
     doSearch: function() {
       var self = this;
-      if (!self.searchQuery.trim() || self.searchLoading) return;
-      if (!self.Fetch) return;
+      self.searchError = '';
+      if (!self.searchQuery.trim()) {
+        self.searchError = '请输入搜索词';
+        return;
+      }
+      if (self.searchLoading) return;
+      var fetcher = self.Fetch || (self.bridge && self.bridge.Fetch) || self.$Fetch || null;
+      if (!fetcher || typeof fetcher.fetch !== 'function') {
+        self.searchError = '网络模块初始化失败，请重进页面后重试';
+        return;
+      }
       self.searchLoading = true;
       self.searchResults = [];
       var body = JSON.stringify({ query: self.searchQuery.trim(), count: 10 });
@@ -1653,10 +1668,11 @@ export default {
       var tryNext = function() {
         if (tryIndex >= urls.length) {
           self.searchLoading = false;
+          self.searchError = '搜索失败，请检查网络后重试';
           return;
         }
         var url = urls[tryIndex++];
-        self.Fetch.fetch(url, { method: 'POST', body: body, headers: { 'Content-Type': 'application/json' }, timeout: 20 }).then(function(res) {
+        fetcher.fetch(url, { method: 'POST', body: body, headers: { 'Content-Type': 'application/json' }, timeout: 8 }).then(function(res) {
           if (!res || !res.ok) {
             tryNext();
             return;
@@ -3066,6 +3082,14 @@ export default {
 .search-loading-t {
   color: #80d8ff;
   font-size: 14px;
+}
+.search-error {
+  align-items: center;
+  padding: 10px;
+}
+.search-error-t {
+  color: #ff8a80;
+  font-size: 13px;
 }
 .search-list {
   flex: 1;

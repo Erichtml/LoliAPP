@@ -222,32 +222,33 @@
 
     <!-- 全屏图片查看器 -->
     <div v-if="viewerVisible" class="image-viewer-overlay">
-      <div class="iv-bg-layer" @click="closeImageViewer"></div>
-      <div class="iv-preview-area" :style="viewerViewportStyle" @click="closeImageViewer">
+      <div class="iv-bg-layer" @click="closeImageViewer" @tap="closeImageViewer"></div>
+      <div class="iv-preview-area" :style="viewerViewportStyle">
         <scroller
           class="iv-preview-scroll"
           scroll-direction="vertical"
           show-scrollbar="false"
           :style="viewerScrollerStyle"
           @click="eatImageViewerEvent"
+          @tap="eatImageViewerEvent"
         >
-          <div class="iv-preview-canvas" :style="viewerCanvasStyle" @click="eatImageViewerEvent">
+          <div class="iv-preview-canvas" :style="viewerCanvasStyle" @click="eatImageViewerEvent" @tap="eatImageViewerEvent">
             <image class="image-viewer-img" :style="viewerImageStyle" :src="viewerImageUrl" resize="contain"></image>
           </div>
         </scroller>
       </div>
       <div class="iv-controls-left">
-        <div class="iv-zoom-btn" @click="closeImageViewer">
+        <div class="iv-zoom-btn" @click="closeImageViewer" @tap="closeImageViewer">
           <image class="iv-btn-icon" :src="require('../../res/svg/back.png')" resize="contain"></image>
         </div>
-        <div class="iv-zoom-btn" @click="zoomInViewer">
+        <div class="iv-zoom-btn" @click="zoomInViewer" @tap="zoomInViewer">
           <image class="iv-btn-icon" :src="require('../../res/svg/big.png')" resize="contain"></image>
         </div>
-        <div class="iv-zoom-btn" @click="zoomOutViewer">
+        <div class="iv-zoom-btn" @click="zoomOutViewer" @tap="zoomOutViewer">
           <image class="iv-btn-icon" :src="require('../../res/svg/small.png')" resize="contain"></image>
         </div>
       </div>
-      <div class="iv-save-btn" @click="saveViewerImage">
+      <div class="iv-save-btn" @click="saveViewerImage" @tap="saveViewerImage">
         <text class="iv-save-txt">保存到相册</text>
       </div>
     </div>
@@ -1978,22 +1979,23 @@ export default {
 .reply-preview-text { color: #f3f4f6; font-size: 13px; line-height: 20px; flex-wrap: wrap; }
 
 /* ========== Image Viewer ========== */
-.image-viewer-overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(10, 11, 14, 0.94); justify-content: center; align-items: center; z-index: 1000; }
-.iv-preview-area { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 1; justify-content: center; align-items: center; }
+.image-viewer-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; justify-content: center; align-items: center; z-index: 9999; }
+.iv-preview-area { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 10; justify-content: center; align-items: center; }
 .iv-preview-scroll { justify-content: flex-start; align-items: center; }
 .iv-preview-canvas { justify-content: flex-start; align-items: center; }
 .image-viewer-img { background-color: transparent; }
-.iv-controls-left { position: absolute; top: 0; bottom: 0; left: 8px; width: 64px; z-index: 2; flex-direction: column; align-items: center; justify-content: flex-start; padding-top: 14px; }
+.iv-controls-left { position: absolute; top: 0; bottom: 0; left: 8px; width: 64px; z-index: 20; flex-direction: column; align-items: center; justify-content: flex-start; padding-top: 14px; }
 .iv-zoom-btn { width: 48px; height: 48px; border-radius: 12px; justify-content: center; align-items: center; margin-top: 8px; margin-bottom: 8px; background-color: #1a1b1f; }
 .iv-btn-icon { width: 22px; height: 22px; }
-.iv-save-btn { position: absolute; right: 40px; bottom: 40px; height: 32px; background-color: #2c3036; padding-left: 14px; padding-right: 14px; border-radius: 6px; justify-content: center; align-items: center; }
+.iv-save-btn { position: absolute; right: 40px; bottom: 40px; height: 32px; background-color: #2c3036; padding-left: 14px; padding-right: 14px; border-radius: 6px; justify-content: center; align-items: center; z-index: 20; }
 .iv-save-txt { color: #f3f4f6; font-size: 12px; }
 .iv-bg-layer {
-  position: absolute;
+  position: fixed;
   top: 0;
   left: 0;
   right: 0;
   bottom: 0;
-  z-index: 0;
+  z-index: 1;
+  background-color: rgba(10, 11, 14, 0.94);
 }
 </style>

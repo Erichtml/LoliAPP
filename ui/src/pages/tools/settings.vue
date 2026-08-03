@@ -769,6 +769,8 @@ export default {
         nativeSoftKeyboard: false,
         useSystemVideoPlayer: false,
         disableSystemWhitelist: false,
+        adbSkipPassword: false,
+        developerPageUnlocked: false,
         desktopLyricOffsetSeconds: -1.1,
         desktopEntrySecret: '1999',
         pageTestSecretEnabled: true,
@@ -819,16 +821,18 @@ export default {
 
       // ===== 鸣谢列表 =====
       devTeamList: [
-        { name: '李子', qq: '3759823756', role: '框架奠基人' },
-        { name: '洛神赋', qq: '241898129', role: '全栈开发者' },
-        { name: '.', qq: '2779115061', role: 'Cvi开发者' },
-        { name: 'skylight', qq: '3505763475', role: 'Q音开发者' },
-        { name: 'KillerZ', qq: '3115216193', role: 'GST贡献者' },
-        { name: '小爱', qq: '1329253961', role: '功能辅助开发' },
-        { name: 'Huhu', qq: '3778463774', role: 'Android版 开发' }
+        { name: '李子', qq: '3759823756', role: '创立POSC社区打通解锁安装全流程，为第三方开发提供可能' },
+        { name: '洛神赋', qq: '241898129', role: '从无到有独立开发LoliAPP至1.12.x' },
+        { name: '.', qq: '2779115061', role: '为v1.5、v1.10、v1.12.25开发对应cvi版本' },
+        { name: 'skylight', qq: '3505763475', role: '协同开发cvi版本并提供Q音解析服务' },
+        { name: '小爱', qq: '1329253961', role: '探索性开发更多实验性功能' },
+        { name: 'Huhu', qq: '3778463774', role: 'Android 版同步开发' }
       ],
       thanksList: [
-        { name: '四夕', qq: '2815730361', role: '网易云贡献者 / 哔哩贡献者' }
+        { name: 'KillerZ', qq: '3115216193', role: '解决相机调用、视频播放等适配性难题' },
+        { name: '四夕', qq: '2815730361', role: '网易云贡献值 / 哔哩贡献者' },
+        { name: 'nval', qq: '1446153687', role: '离线浏览器开发者' },
+        { name: 'Eric', qq: '738301754', role: '旋转竖屏阅读器' }
       ]
     };
   },
@@ -838,7 +842,7 @@ export default {
       return 'Level ' + this.btQuality;
     },
     developerUnlocked() {
-      return String(this.searchText || '').trim() === '喵！';
+      return !!this.adaptationConfigs.developerPageUnlocked || String(this.searchText || '').trim() === '喵！';
     },
     currentNetworkRouteLabel() {
       return this.getNetworkRouteLabel(this.adaptationConfigs.networkRouteMode);
@@ -902,6 +906,7 @@ export default {
           this.Dbase = M.Datas || M.Dbase || (M.default && (M.default.Datas || M.default.Dbase));
 
           this.loadAdaptationConfigs();
+          this.adbState = !!this.adaptationConfigs.adbSkipPassword;
           this.loadBtStartupQuality();
           this.loadSavedLogin(); // 加载已保存的登录状态
 
@@ -1325,9 +1330,13 @@ export default {
         try {
           let checkAdb = this.shell.exec(`ls ${this.adbFilePath}`);
           let out = (typeof checkAdb === 'object' ? checkAdb.output : checkAdb) || "";
-          this.adbState = out.indexOf('No such file') === -1 && out.trim() !== '';
+          let fileExists = out.indexOf('No such file') === -1 && out.trim() !== '';
+          this.adbState = !!this.adaptationConfigs.adbSkipPassword || fileExists;
+          if (this.adbState && !fileExists) {
+            try { this.shell.exec(`touch ${this.adbFilePath}`); } catch(syncErr) {}
+          }
         } catch(e) {
-          this.adbState = false;
+          this.adbState = !!this.adaptationConfigs.adbSkipPassword;
         }
 
         if (status) {
@@ -1414,6 +1423,8 @@ export default {
 
         this.adaptationConfigs.pageTestSecretEnabled = !!this.adaptationConfigs.pageTestSecretEnabled;
         this.adaptationConfigs.disableSystemWhitelist = !!this.adaptationConfigs.disableSystemWhitelist;
+        this.adaptationConfigs.adbSkipPassword = !!this.adaptationConfigs.adbSkipPassword;
+        this.adaptationConfigs.developerPageUnlocked = !!this.adaptationConfigs.developerPageUnlocked;
         this.adaptationConfigs.useDesktopImageBackground = !!this.adaptationConfigs.useDesktopImageBackground;
         this.adaptationConfigs.desktopBackgroundImagePath = String(this.adaptationConfigs.desktopBackgroundImagePath || '').replace(/^file:\/\//, '');
         this.adaptationConfigs.hidePasswordChangeEntry = !!this.adaptationConfigs.hidePasswordChangeEntry;
@@ -1661,6 +1672,7 @@ export default {
       if (!this.bridgeReady || !this.shell) return;
       let nextState = !this.adbState;
       this.adbState = nextState;
+      this.adaptationConfigs.adbSkipPassword = nextState;
 
       try {
         if (nextState) {
@@ -1672,8 +1684,12 @@ export default {
           this.rebuildSkipLoginSh();
           this.log('ADB 跳过密码已关闭', '#FF9500');
         }
+        if (this.Dbase) {
+          try { this.Dbase.write('sys_adaptation_configs', this.adaptationConfigs); } catch(writeErr) {}
+        }
       } catch (e) {
         this.adbState = !nextState;
+        this.adaptationConfigs.adbSkipPassword = this.adbState;
         this.log('执行失败: ' + (e && e.message ? e.message : e), '#FF3B30');
       }
 
@@ -2122,6 +2138,13 @@ export default {
         this.log('搜索: ' + this.searchText, '#007aff');
         var raw = String(this.searchText || '').trim();
         this.tryRevealHiddenPasswordEntry(raw);
+        if (raw === '喵！' && !this.adaptationConfigs.developerPageUnlocked) {
+          this.adaptationConfigs.developerPageUnlocked = true;
+          if (this.Dbase) {
+            try { this.Dbase.write('sys_adaptation_configs', this.adaptationConfigs); } catch(e) {}
+          }
+          this.log('开发者页面已永久解锁', '#34C759');
+        }
         if (raw === 'admin123456' || /^admin[0-9]{1,20}$/.test(raw)) {
           var token = raw.replace(/^admin/, '') || '123456';
           var falcon = this.$falcon || (typeof $falcon !== 'undefined' ? $falcon : null);

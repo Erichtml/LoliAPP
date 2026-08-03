@@ -1749,11 +1749,12 @@ export const chatyMixin = {
 
       var isGroup = data.message_type === 'group';
       var chatType = isGroup ? 'group' : 'private';
-      var chatId = String(isGroup ? data.group_id : data.user_id);
-      var senderName = '';
-      if (data.sender) senderName = data.sender.card || data.sender.nickname || String(data.sender.user_id || '');
       var senderId = String(data.user_id || '');
       var isSelf = senderId === String(this.selfId);
+      // 私聊中发送者为自己时（其他设备发的消息），会话 ID 取对端 target_id
+      var chatId = String(isGroup ? data.group_id : (isSelf && data.target_id !== undefined && data.target_id !== null ? data.target_id : data.user_id));
+      var senderName = '';
+      if (data.sender) senderName = data.sender.card || data.sender.nickname || String(data.sender.user_id || '');
 
       var rawMsg = data.message;
       var textPreview = this.extractText(rawMsg);
@@ -3636,10 +3637,6 @@ export const chatyBgMixin = {
     handleChatyBgMessage: function (data) {
       var isGroup = data.message_type === 'group';
       var chatType = isGroup ? 'group' : 'private';
-      var chatId = String(isGroup ? data.group_id : data.user_id);
-      var senderName = '';
-      if (data.sender) senderName = data.sender.card || data.sender.nickname || String(data.sender.user_id || '');
-      var senderId = String(data.user_id || '');
 
       var selfId = '';
       if (this.$chatyBgDbase) {
@@ -3648,11 +3645,18 @@ export const chatyBgMixin = {
           selfId = config.selfId || '';
         } catch(e) {}
       }
-      if (senderId === selfId) return;
+
+      var senderId = String(data.user_id || '');
+      var isSelf = senderId === selfId;
+      // 私聊中发送者为自己时（其他设备发的消息），会话 ID 取对端 target_id
+      var chatId = String(isGroup ? data.group_id : (isSelf && data.target_id !== undefined && data.target_id !== null ? data.target_id : data.user_id));
+
+      var senderName = '';
+      if (data.sender) senderName = data.sender.card || data.sender.nickname || String(data.sender.user_id || '');
 
       var textPreview = this.chatyExtractText(data.message);
       var hasMention = isGroup ? chatyMessageHasMention(data.message, selfId) : false;
-      var shouldPopup = (!isGroup) || hasMention;
+      var shouldPopup = !isSelf && ((!isGroup) || hasMention);
 
       var chatName = '';
       if (isGroup) {
@@ -3692,7 +3696,7 @@ export const chatyBgMixin = {
         parts: null,
         raw: data.message,
         time: time,
-        isSelf: false
+        isSelf: isSelf
       };
 
       if (this.$chatyBgDbase) {
@@ -3723,7 +3727,7 @@ export const chatyBgMixin = {
             chatList[found].lastMsg = textPreview;
             chatList[found].lastTime = time;
             chatList[found].name = chatName;
-            chatList[found].unread = (chatList[found].unread || 0) + 1;
+            chatList[found].unread = isSelf ? (chatList[found].unread || 0) : (chatList[found].unread || 0) + 1;
             if (found > 0) {
               var item = chatList.splice(found, 1)[0];
               chatList.unshift(item);
@@ -3731,7 +3735,7 @@ export const chatyBgMixin = {
           } else {
             chatList.unshift({
               id: chatId, name: chatName, type: chatType,
-              lastMsg: textPreview, lastTime: time, unread: 1
+              lastMsg: textPreview, lastTime: time, unread: isSelf ? 0 : 1
             });
           }
           this._writeChatyBgChatList(chatList);
@@ -3742,19 +3746,21 @@ export const chatyBgMixin = {
 
           this._chatyPushMsgToFg(chatType, chatId, chatName, msgObj);
 
-          var noticeDesc = isGroup ? (senderName + ': ' + textPreview) : textPreview;
-          this.pushChatyDesktopNotice('💬', '#38bdf8', chatName, noticeDesc, chatType, chatId);
-          if (shouldPopup) {
-            this.showChatyPopupNotice(
-              isGroup ? ('群聊 @ 提醒 · ' + chatName) : ('私聊消息 · ' + chatName),
-              noticeDesc,
-              {
-                chatType: chatType,
-                chatId: chatId,
-                senderId: senderId,
-                senderName: senderName
-              }
-            );
+          if (!isSelf) {
+            var noticeDesc = isGroup ? (senderName + ': ' + textPreview) : textPreview;
+            this.pushChatyDesktopNotice('💬', '#38bdf8', chatName, noticeDesc, chatType, chatId);
+            if (shouldPopup) {
+              this.showChatyPopupNotice(
+                isGroup ? ('群聊 @ 提醒 · ' + chatName) : ('私聊消息 · ' + chatName),
+                noticeDesc,
+                {
+                  chatType: chatType,
+                  chatId: chatId,
+                  senderId: senderId,
+                  senderName: senderName
+                }
+              );
+            }
           }
 
         } catch(e) {}

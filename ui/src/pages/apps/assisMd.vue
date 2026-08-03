@@ -61,11 +61,7 @@ export default {
   },
   methods: {
     openLink: function(url) {
-      if (typeof $falcon !== 'undefined' && $falcon.navTo) {
-        $falcon.navTo('apps_browser', { url: url });
-      } else {
-        console.log('Open link:', url);
-      }
+      console.log('Open link (browser removed):', url);
     }
   }
 }

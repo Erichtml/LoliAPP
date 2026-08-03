@@ -135,18 +135,18 @@
                         <text class="msg-record-meta">{{ formatMediaDuration(p.durationMs) }}</text>
                       </div>
                     </div>
-                    <div v-if="p.type === 'file'" class="msg-file" @click="downloadFilePart(p)">
+                    <div v-if="p.type === 'file'" class="msg-file" @click="downloadFilePart(p)" @tap="downloadFilePart(p)">
                       <div class="msg-file-main">
                         <text class="msg-file-name">{{ p.name || '文件' }}</text>
                         <text class="msg-file-meta">{{ formatFileMeta(p) }}</text>
                         <div v-if="isDownloadingFilePart(p)" class="msg-file-progress-box">
-                          <text class="msg-file-progress-text">下载中 {{ fileDownloadProgress }}%</text>
+                          <text class="msg-file-progress-text">{{ getFileDownloadStatusText() }}</text>
                           <div class="msg-file-progress-track">
                             <div class="msg-file-progress-bar" :style="{ width: fileDownloadProgress + '%' }"></div>
                           </div>
                         </div>
                       </div>
-                      <text class="msg-file-action">{{ isDownloadingFilePart(p) ? '...' : '下载' }}</text>
+                      <text class="msg-file-action">{{ getFileActionText(p) }}</text>
                     </div>
                     <div v-if="p.type === 'forward'" class="msg-forward" @click="openForwardViewer(p)">
                       <div class="msg-forward-main">
@@ -408,18 +408,18 @@
                     <text class="msg-record-meta">{{ formatMediaDuration(p.durationMs) }}</text>
                   </div>
                 </div>
-                <div v-if="p.type === 'file'" class="msg-file" @click="downloadFilePart(p)">
+                  <div v-if="p.type === 'file'" class="msg-file" @click="downloadFilePart(p)" @tap="downloadFilePart(p)">
                   <div class="msg-file-main">
                     <text class="msg-file-name">{{ p.name || '文件' }}</text>
                     <text class="msg-file-meta">{{ formatFileMeta(p) }}</text>
                     <div v-if="isDownloadingFilePart(p)" class="msg-file-progress-box">
-                      <text class="msg-file-progress-text">下载中 {{ fileDownloadProgress }}%</text>
+                      <text class="msg-file-progress-text">{{ getFileDownloadStatusText() }}</text>
                       <div class="msg-file-progress-track">
                         <div class="msg-file-progress-bar" :style="{ width: fileDownloadProgress + '%' }"></div>
                       </div>
                     </div>
                   </div>
-                  <text class="msg-file-action">{{ isDownloadingFilePart(p) ? '...' : '下载' }}</text>
+                  <text class="msg-file-action">{{ getFileActionText(p) }}</text>
                 </div>
                 <div v-if="p.type === 'forward'" class="msg-forward" @click="openForwardViewer(p)">
                   <div class="msg-forward-main">
@@ -447,32 +447,33 @@
 
     <!-- 全屏图片查看器 -->
     <div v-if="viewerVisible" class="image-viewer-overlay">
-      <div class="iv-bg-layer" @click="closeImageViewer"></div>
-      <div class="iv-preview-area" :style="viewerViewportStyle" @click="closeImageViewer">
+      <div class="iv-mask" @click="closeImageViewer" @tap="closeImageViewer"></div>
+      <div class="iv-preview-area" :style="viewerViewportStyle">
         <scroller
           class="iv-preview-scroll"
           scroll-direction="vertical"
           show-scrollbar="false"
           :style="viewerScrollerStyle"
           @click="eatImageViewerEvent"
+          @tap="eatImageViewerEvent"
         >
-          <div class="iv-preview-canvas" :style="viewerCanvasStyle" @click="eatImageViewerEvent">
+          <div class="iv-preview-canvas" :style="viewerCanvasStyle" @click="eatImageViewerEvent" @tap="eatImageViewerEvent">
             <image class="image-viewer-img" :style="viewerImageStyle" :src="viewerImageUrl" resize="contain"></image>
           </div>
         </scroller>
       </div>
       <div class="iv-controls-left">
-        <div class="iv-zoom-btn" @click="closeImageViewer">
+        <div class="iv-zoom-btn" @click="closeImageViewer" @tap="closeImageViewer">
           <image class="iv-btn-icon" :src="require('../../res/svg/back.png')" resize="contain"></image>
         </div>
-        <div class="iv-zoom-btn" @click="zoomInViewer">
+        <div class="iv-zoom-btn" @click="zoomInViewer" @tap="zoomInViewer">
           <image class="iv-btn-icon" :src="require('../../res/svg/big.png')" resize="contain"></image>
         </div>
-        <div class="iv-zoom-btn" @click="zoomOutViewer">
+        <div class="iv-zoom-btn" @click="zoomOutViewer" @tap="zoomOutViewer">
           <image class="iv-btn-icon" :src="require('../../res/svg/small.png')" resize="contain"></image>
         </div>
       </div>
-      <div class="iv-save-btn" @click="saveViewerImage">
+      <div class="iv-save-btn" @click="saveViewerImage" @tap="saveViewerImage">
         <text class="iv-save-txt">保存到相册</text>
       </div>
     </div>
@@ -546,8 +547,15 @@ export default {
       fileDownloadKey: '',
       fileDownloadProgress: 0,
       fileDownloadName: '',
+      fileDownloadStatus: '',
       _fileDlResetTimer: null,
       _fileDlLastLoggedPercent: -1,
+      _pendingFileResolve: null,
+      _fileResolveTriedFallback: false,
+      _fileResolveSeq: 0,
+      _fileResolveFallbackTimer: null,
+      _fileResolveTimeoutTimer: null,
+      _fileExistsCache: {},
       playingRecordKey: '',
       loadingRecordKey: ''
     }
@@ -1178,10 +1186,38 @@ export default {
         this._fileDlHandle = null;
       }
       this.stopFileDownloadPoll();
+      if (this._fileResolveFallbackTimer) {
+        clearTimeout(this._fileResolveFallbackTimer);
+        this._fileResolveFallbackTimer = null;
+      }
+      if (this._fileResolveTimeoutTimer) {
+        clearTimeout(this._fileResolveTimeoutTimer);
+        this._fileResolveTimeoutTimer = null;
+      }
+      this._pendingFileResolve = null;
+      this._fileResolveTriedFallback = false;
       this.fileDownloadKey = '';
       this.fileDownloadProgress = 0;
       this.fileDownloadName = '';
+      this.fileDownloadStatus = '';
       this._fileDlLastLoggedPercent = -1;
+    },
+    finishFileDownloadFailure: function (reason) {
+      var self = this;
+      self.stopFileDownloadPoll();
+      if (self._fileDlHandle) {
+        try { self._fileDlHandle.destroy(); } catch (e) {}
+        self._fileDlHandle = null;
+      }
+      self.fileDownloadStatus = 'failed';
+      if (self._fileDlResetTimer) {
+        clearTimeout(self._fileDlResetTimer);
+        self._fileDlResetTimer = null;
+      }
+      self._fileDlResetTimer = setTimeout(function () {
+        self.cleanupFileDownload();
+      }, 1200);
+      self.toast(reason || '文件下载失败');
     },
     finishFileDownloadSuccess: function (savePath) {
       var self = this;
@@ -1190,7 +1226,9 @@ export default {
         try { self._fileDlHandle.destroy(); } catch (e) {}
         self._fileDlHandle = null;
       }
+      self.fileDownloadStatus = 'done';
       self.fileDownloadProgress = 100;
+      if (savePath) self._fileExistsCache[savePath] = true;
       if (self._fileDlResetTimer) {
         clearTimeout(self._fileDlResetTimer);
         self._fileDlResetTimer = null;
@@ -1237,7 +1275,7 @@ export default {
     },
     getFilePartKey: function (part) {
       if (!part) return '';
-      return [part.name || '', part.size || 0, part.src || ''].join('|');
+      return [part.name || '', part.size || 0, part.src || '', part.fileId || ''].join('|');
     },
     isPlayingRecordPart: function (part) {
       return this.getRecordPartKey(part) === this.playingRecordKey;
@@ -1247,6 +1285,37 @@ export default {
     },
     isDownloadingFilePart: function (part) {
       return this.getFilePartKey(part) === this.fileDownloadKey;
+    },
+    getFileDownloadStatusText: function () {
+      if (this.fileDownloadStatus === 'failed') return '下载失败';
+      if (this.fileDownloadStatus === 'pending') return '准备下载...';
+      if (this.fileDownloadStatus === 'done') return '下载完成 100%';
+      return '下载中 ' + this.fileDownloadProgress + '%';
+    },
+    getFileDownloadActionText: function () {
+      if (this.fileDownloadStatus === 'failed') return '失败';
+      if (this.fileDownloadStatus === 'done') return '完成';
+      return '...';
+    },
+    getFileSavePath: function (part) {
+      if (!part) return '';
+      var fileName = this.sanitizeFileName(part.name, '文件' + this.guessFileExt(part.src, '.bin'));
+      return QQBOT_DOWNLOAD_DIR + '/' + fileName;
+    },
+    fileExistsOnDevice: function (path) {
+      if (!path) return false;
+      if (this._fileExistsCache[path] !== undefined) return this._fileExistsCache[path];
+      var r = this.execShell('test -f "' + String(path).replace(/"/g, '\\"') + '" && echo 1 || echo 0');
+      var exists = String(r || '').indexOf('1') === 0;
+      this._fileExistsCache[path] = exists;
+      return exists;
+    },
+    getFileActionText: function (part) {
+      if (!part) return '下载';
+      if (this.isDownloadingFilePart(part)) return this.getFileDownloadActionText();
+      var savePath = this.getFileSavePath(part);
+      if (savePath && this.fileExistsOnDevice(savePath)) return '重下';
+      return '下载';
     },
     formatFileMeta: function (part) {
       var meta = [];
@@ -1545,19 +1614,58 @@ export default {
         name: String(name || '语音消息')
       };
     },
-    createFilePart: function (data) {
+    pickDownloadUrl: function (candidates) {
+      // NapCat/后端可能把直链放在 url/downloadUrl 等不同字段；容器内路径(file://、/app/...)
+      // 设备无法直接访问，所以 http(s) 直链必须优先于本地路径字段。
+      var httpVal = '';
+      var base64Val = '';
+      var fallback = '';
+      var i;
+      for (i = 0; i < candidates.length; i++) {
+        var v = this.cleanMediaUrl(candidates[i]);
+        if (!v) continue;
+        if (!fallback) fallback = v;
+        if (v.indexOf('http://') === 0 || v.indexOf('https://') === 0) {
+          if (!httpVal) httpVal = v;
+        } else if (v.indexOf('base64://') === 0) {
+          if (!base64Val) base64Val = v;
+        }
+      }
+      return httpVal || base64Val || fallback;
+    },
+    createFilePart: function (data, packet) {
       var raw = data && typeof data === 'object' ? data : {};
-      var src = raw.url || raw.file || raw.path || raw.file_url || raw.fileUrl || raw.download_url || raw.downloadUrl || raw.src || '';
-      var name = raw.name || raw.file_name || raw.fileName || raw.filename || this.getPathBaseName(src) || '文件';
+      var src = this.pickDownloadUrl([raw.url, raw.download_url, raw.downloadUrl, raw.file_url, raw.fileUrl, raw.file, raw.path, raw.src]);
+      // 文件名优先取消息自带的 file（真实文件名），群文件事件 url 的 fname= 常为空、从 url 提取不到名称
+      var name = raw.name || raw.file_name || raw.fileName || raw.filename || this.getPathBaseName(raw.file || raw.path || src) || '文件';
       var size = raw.size;
       if (size === undefined || size === null || size === '') size = raw.file_size;
       if (size === undefined || size === null || size === '') size = raw.fileSize;
       if (size === undefined || size === null || size === '') size = raw.filesize;
+      // NapCat 文件事件通常只有 file_id（+ file 文件名），无 url 直链；
+      // 保存 file_id/群号/QQ号/busid，下载时可用 get_group_file_url / get_private_file_url / get_file 换取 CDN 直链。
+      var fileId = raw.file_id || raw.fileId || '';
+      var busid = raw.busid !== undefined && raw.busid !== null ? String(raw.busid) : '';
+      var groupId = '';
+      var userId = '';
+      if (packet && typeof packet === 'object') {
+        if (packet.group_id !== undefined && packet.group_id !== null) groupId = String(packet.group_id);
+        var uid = packet.user_id !== undefined && packet.user_id !== null ? String(packet.user_id) : '';
+        // 私聊中 bot 自己发送的消息：对端在 target_id，而非 user_id(self)
+        if (packet.target_id !== undefined && packet.target_id !== null && String(packet.target_id) !== '' && uid === String(packet.self_id || '')) {
+          uid = String(packet.target_id);
+        }
+        userId = uid;
+      }
       return {
         type: 'file',
         src: this.cleanMediaUrl(src),
         name: this.sanitizeFileName(name, '文件'),
-        size: this.parseSizeValue(size)
+        size: this.parseSizeValue(size),
+        fileId: fileId,
+        busid: busid,
+        groupId: groupId,
+        userId: userId
       };
     },
     startFileDownloadPoll: function (savePath) {
@@ -1565,17 +1673,21 @@ export default {
       self.stopFileDownloadPoll();
       self._fileDlPollTimer = setInterval(function () {
         if (!self._fileDlHandle) {
-          self.cleanupFileDownload();
+          self.finishFileDownloadFailure('文件下载失败');
           return;
         }
         var done = false;
         var hasErr = false;
+        var errorMessage = '';
         try {
           var events = self._fileDlHandle.poll() || [];
           for (var i = 0; i < events.length; i++) {
             var e = events[i] || {};
-            if (e.type === 'progress' && e.total > 0) {
-              self.fileDownloadProgress = Math.round((e.downloaded / e.total) * 100);
+            if (e.type === 'progress') {
+              if (e.total > 0) {
+                self.fileDownloadStatus = 'running';
+                self.fileDownloadProgress = Math.round((e.downloaded / e.total) * 100);
+              }
               if (self.fileDownloadProgress !== self._fileDlLastLoggedPercent && (self.fileDownloadProgress === 0 || self.fileDownloadProgress === 100 || self.fileDownloadProgress % 25 === 0)) {
                 self._fileDlLastLoggedPercent = self.fileDownloadProgress;
                 // #region debug-point C:file-download-progress
@@ -1598,11 +1710,12 @@ export default {
             } else if (e.type === 'error') {
               done = true;
               hasErr = true;
+              errorMessage = String(e.error || e.message || '');
               // #region debug-point D:file-download-error-event
               self.reportDebugEvent('D', 'qqbot.vue:startFileDownloadPoll', 'file download error event', {
                 savePath: savePath,
                 progress: self.fileDownloadProgress,
-                error: String(e.error || e.message || '')
+                error: errorMessage
               });
               // #endregion
             }
@@ -1611,24 +1724,24 @@ export default {
         } catch (e2) {
           done = true;
           hasErr = true;
+          errorMessage = String((e2 && e2.message) || e2 || '');
           // #region debug-point D:file-download-poll-exception
           self.reportDebugEvent('D', 'qqbot.vue:startFileDownloadPoll', 'file download poll exception', {
             savePath: savePath,
-            error: String((e2 && e2.message) || e2 || '')
+            error: errorMessage
           });
           // #endregion
         }
         if (!done) return;
         if (hasErr) {
-          self.cleanupFileDownload();
-          self.toast('文件下载失败');
+          self.finishFileDownloadFailure(errorMessage ? ('文件下载失败: ' + errorMessage) : '文件下载失败');
           return;
         }
         self.finishFileDownloadSuccess(savePath);
       }, 200);
     },
     downloadFilePart: function (part) {
-      if (!part || !part.src) {
+      if (!part || (!part.src && !part.fileId)) {
         this.toast('这个文件暂时无法下载');
         return;
       }
@@ -1644,6 +1757,9 @@ export default {
         src: src,
         savePath: savePath,
         fileName: fileName,
+        fileId: part.fileId,
+        groupId: part.groupId,
+        userId: part.userId,
         isLocalFile: src.indexOf('file://') === 0 || src.indexOf('/userdisk/') === 0
       });
       // #endregion
@@ -1660,6 +1776,19 @@ export default {
         this.finishFileDownloadSuccess(savePath);
         return;
       }
+      // http(s)/base64 直链：直接下载
+      if (src.indexOf('http://') === 0 || src.indexOf('https://') === 0 || src.indexOf('base64://') === 0) {
+        this.startFetchFileDownload(src, savePath, key, fileName);
+        return;
+      }
+      // 仅有 file_id（NapCat 容器内文件，事件无 url 直链）：先换取 CDN 直链再下载
+      if (part.fileId) {
+        this.resolveFileDirectUrl(part, savePath, key, fileName);
+        return;
+      }
+      this.toast('这个文件暂时无法下载');
+    },
+    startFetchFileDownload: function (src, savePath, key, fileName) {
       if (!this.Fetch || !this.Fetch.downloadFile) {
         this.toast('当前环境不支持下载文件');
         return;
@@ -1667,22 +1796,95 @@ export default {
       this.cleanupFileDownload();
       this.fileDownloadKey = key;
       this.fileDownloadName = fileName;
+      this.fileDownloadStatus = 'pending';
       this.fileDownloadProgress = 0;
       try {
         this._fileDlHandle = this.Fetch.downloadFile(this.normalizeDownloadUrl(src), savePath, { timeout: 600 });
       } catch (e) {
         // #region debug-point D:file-download-create-exception
-        this.reportDebugEvent('D', 'qqbot.vue:downloadFilePart', 'create download handle failed', {
+        this.reportDebugEvent('D', 'qqbot.vue:startFetchFileDownload', 'create download handle failed', {
           src: src,
           savePath: savePath,
           error: String((e && e.message) || e || '')
         });
         // #endregion
-        this.cleanupFileDownload();
-        this.toast('文件下载失败');
+        this.finishFileDownloadFailure('文件下载失败');
         return;
       }
       this.startFileDownloadPoll(savePath);
+    },
+    resolveFileDirectUrl: function (part, savePath, key, fileName) {
+      var self = this;
+      if (!this.wsConnected) {
+        this.toast('未连接 WebSocket，无法获取文件直链');
+        return;
+      }
+      this.cleanupFileDownload();
+      this.fileDownloadKey = key;
+      this.fileDownloadName = fileName;
+      this.fileDownloadStatus = 'pending';
+      this.fileDownloadProgress = 0;
+      this._pendingFileResolve = { savePath: savePath, key: key, fileName: fileName, fileId: part.fileId };
+      this._fileResolveTriedFallback = false;
+      this._fileResolveSeq = (this._fileResolveSeq || 0) + 1;
+      var echo = 'file_url_' + this._fileResolveSeq + '_' + Date.now();
+      // #region debug-point D:file-resolve-url-request
+      this.reportDebugEvent('D', 'qqbot.vue:resolveFileDirectUrl', 'request file CDN url', {
+        fileId: part.fileId,
+        groupId: part.groupId,
+        userId: part.userId,
+        busid: part.busid,
+        savePath: savePath
+      });
+      // #endregion
+      if (part.groupId) {
+        this.wsSend({ action: 'get_group_file_url', params: { group_id: Number(part.groupId), file_id: part.fileId, busid: Number(part.busid || 0) }, echo: echo });
+      } else {
+        this.wsSend({ action: 'get_private_file_url', params: { user_id: Number(part.userId || 0), file_id: part.fileId }, echo: echo });
+      }
+      // 主接口超时后兜底 get_file
+      if (this._fileResolveFallbackTimer) { clearTimeout(this._fileResolveFallbackTimer); this._fileResolveFallbackTimer = null; }
+      this._fileResolveFallbackTimer = setTimeout(function () {
+        if (!self._pendingFileResolve || self._fileResolveTriedFallback) return;
+        self._fileResolveTriedFallback = true;
+        self.wsSend({ action: 'get_file', params: { file_id: self._pendingFileResolve.fileId }, echo: 'file_url_fb_' + Date.now() });
+      }, 8000);
+      // 总超时
+      if (this._fileResolveTimeoutTimer) { clearTimeout(this._fileResolveTimeoutTimer); this._fileResolveTimeoutTimer = null; }
+      this._fileResolveTimeoutTimer = setTimeout(function () {
+        if (!self._pendingFileResolve) return;
+        self._pendingFileResolve = null;
+        self.finishFileDownloadFailure('获取文件直链超时');
+      }, 25000);
+    },
+    handleFileUrlResult: function (data) {
+      var pending = this._pendingFileResolve;
+      if (!pending) return;
+      var ok = data.status === undefined || data.status === 'ok' || data.status === 'success';
+      if (data.retcode !== undefined && data.retcode !== 0) ok = false;
+      var url = '';
+      if (ok && data.data) {
+        // 严格只接受 http(s) 直链：get_file 对群文件返回的 url 是容器内路径(/app/...)，设备无法访问，不能当作下载地址
+        var u0 = data.data.url || data.data.download_url || data.data.file_url || data.data.fileUrl || '';
+        u0 = this.cleanMediaUrl(u0);
+        if (u0.indexOf('http://') === 0 || u0.indexOf('https://') === 0) url = u0;
+      }
+      if (url) {
+        this._pendingFileResolve = null;
+        if (this._fileResolveFallbackTimer) { clearTimeout(this._fileResolveFallbackTimer); this._fileResolveFallbackTimer = null; }
+        if (this._fileResolveTimeoutTimer) { clearTimeout(this._fileResolveTimeoutTimer); this._fileResolveTimeoutTimer = null; }
+        this.startFetchFileDownload(url, pending.savePath, pending.key, pending.fileName);
+        return;
+      }
+      if (this._fileResolveTriedFallback) {
+        this._pendingFileResolve = null;
+        if (this._fileResolveTimeoutTimer) { clearTimeout(this._fileResolveTimeoutTimer); this._fileResolveTimeoutTimer = null; }
+        this.finishFileDownloadFailure('获取文件直链失败');
+        return;
+      }
+      // 主接口无直链/失败 → 用 get_file 兜底
+      this._fileResolveTriedFallback = true;
+      this.wsSend({ action: 'get_file', params: { file_id: pending.fileId }, echo: 'file_url_fb_' + Date.now() });
     },
     playAudioPath: function (path, partKey) {
       var video = this.getVideoModule();
@@ -2454,7 +2656,7 @@ export default {
           } else if (t === 'record') {
             arr.push(this.createRecordPart(sd));
           } else if (t === 'file') {
-            arr.push(this.createFilePart(sd));
+            arr.push(this.createFilePart(sd, packet));
           } else if (t === 'forward') {
             arr.push(this.createForwardPart(sd, packet));
           } else if (t === 'mface') {
@@ -2515,11 +2717,14 @@ export default {
         } else if (type === 'file') {
           parts.push(this.createFilePart({
             url: params.url || '',
+            download_url: params.download_url || params.downloadUrl || params.durl || '',
             file: params.file || '',
             path: params.path || '',
+            file_id: params.file_id || params.fileId || '',
+            busid: params.busid || '',
             name: params.name || params.file_name || params.filename || '',
             size: params.size || params.file_size || params.filesize || ''
-          }));
+          }, packet));
         } else if (type === 'forward') {
           parts.push(this.createForwardPart({
             id: params.id || params.forward_id || params.forwardId || params.resid || params.res_id || '',
@@ -2827,22 +3032,15 @@ export default {
 .forward-item-text { color: #d7d9de; font-size: 12px; line-height: 18px; flex-wrap: wrap; }
 
 /* ========== 全屏图片查看器 ========== */
-.image-viewer-overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(10, 11, 14, 0.94); justify-content: center; align-items: center; z-index: 1000; }
-.iv-preview-area { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 1; justify-content: center; align-items: center; }
+.image-viewer-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; justify-content: center; align-items: center; z-index: 9999; }
+.iv-mask { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(10, 11, 14, 0.98); z-index: 1; }
+.iv-preview-area { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 2; justify-content: center; align-items: center; }
 .iv-preview-scroll { justify-content: flex-start; align-items: center; }
 .iv-preview-canvas { justify-content: flex-start; align-items: center; }
 .image-viewer-img { background-color: transparent; }
-.iv-controls-left { position: absolute; top: 0; bottom: 0; left: 8px; width: 64px; z-index: 2; flex-direction: column; align-items: center; justify-content: flex-start; padding-top: 14px; }
+.iv-controls-left { position: absolute; top: 0; bottom: 0; left: 8px; width: 64px; z-index: 3; flex-direction: column; align-items: center; justify-content: flex-start; padding-top: 14px; }
 .iv-zoom-btn { width: 48px; height: 48px; border-radius: 12px; justify-content: center; align-items: center; margin-top: 8px; margin-bottom: 8px; background-color: #1a1b1f; }
 .iv-btn-icon { width: 22px; height: 22px; }
-.iv-save-btn { position: absolute; right: 40px; bottom: 40px; height: 32px; background-color: #2c3036; padding-left: 14px; padding-right: 14px; border-radius: 6px; justify-content: center; align-items: center; }
+.iv-save-btn { position: absolute; right: 40px; bottom: 40px; height: 32px; background-color: #2c3036; padding-left: 14px; padding-right: 14px; border-radius: 6px; justify-content: center; align-items: center; z-index: 3; }
 .iv-save-txt { color: #f3f4f6; font-size: 12px; }
-.iv-bg-layer {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 0;
-}
 </style>

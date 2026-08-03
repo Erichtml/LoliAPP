@@ -56,12 +56,25 @@ export default {
   created() {
     this.initDbase();
     this.loadState();
-    this.tickTimer = setInterval(this.handleTick, 50);
+    if (this.active) this.startTickTimer();
+  },
+  watch: {
+    active(newVal) {
+      if (newVal) this.startTickTimer();
+      else this.stopTickTimer();
+    }
   },
   beforeDestroy() {
-    if (this.tickTimer) clearInterval(this.tickTimer);
+    this.stopTickTimer();
   },
   methods: {
+    startTickTimer() {
+      if (this.tickTimer) return;
+      this.tickTimer = setInterval(this.handleTick, 50);
+    },
+    stopTickTimer() {
+      if (this.tickTimer) { clearInterval(this.tickTimer); this.tickTimer = null; }
+    },
     initDbase() {
       try {
         var M = null;

@@ -713,6 +713,13 @@ export const qqbotMixin = {
         }
         return;
       }
+      if (echo.indexOf('file_url_') === 0) {
+        // 文件 CDN 直链换取结果（get_group_file_url / get_private_file_url / get_file）
+        if (typeof this.handleFileUrlResult === 'function') {
+          this.handleFileUrlResult(data);
+        }
+        return;
+      }
       var d = data.data;
       if (!d) return;
       if (echo === 'e_login') {
@@ -740,12 +747,12 @@ export const qqbotMixin = {
 
       var isGroup = data.message_type === 'group';
       var chatType = isGroup ? 'group' : 'private';
-      var chatId = String(isGroup ? data.group_id : data.user_id);
-      var senderName = '';
-      if (data.sender) senderName = data.sender.card || data.sender.nickname || String(data.sender.user_id || '');
       var senderId = String(data.user_id || '');
       var isSelf = senderId === String(this.selfId);
-      if (isSelf) return;
+      // 私聊中发送者为自己时（其他设备发的消息），会话 ID 取对端 target_id
+      var chatId = String(isGroup ? data.group_id : (isSelf && data.target_id !== undefined && data.target_id !== null ? data.target_id : data.user_id));
+      var senderName = '';
+      if (data.sender) senderName = data.sender.card || data.sender.nickname || String(data.sender.user_id || '');
 
       var rawMsg = data.message;
       var textPreview = this.extractText(rawMsg);
@@ -755,7 +762,7 @@ export const qqbotMixin = {
       var msgObj = {
         msgId: msgId !== undefined && msgId !== null ? String(msgId) : null,
         senderName: senderName, senderId: senderId,
-        text: textPreview, parts: parts, time: time, isSelf: false,
+        text: textPreview, parts: parts, time: time, isSelf: isSelf,
         rawMessage: rawMsg, rawPacket: data
       };
 
@@ -764,7 +771,7 @@ export const qqbotMixin = {
       this.saveChatMessagesToDB(chatType, chatId);
 
       var chatName = isGroup ? this.findGroupName(chatId) : (senderName || this.findFriendName(chatId) || chatId);
-      this.touchChat(chatType, chatId, chatName, textPreview, time, false);
+      this.touchChat(chatType, chatId, chatName, textPreview, time, isSelf);
 
       if (this.currentChat && String(this.currentChat.id) === chatId && this.currentChat.type === chatType) {
         this.messages = msgArray;
@@ -1570,10 +1577,6 @@ export const qqBgMixin = {
     handleQQBgMessage: function (data) {
       var isGroup = data.message_type === 'group';
       var chatType = isGroup ? 'group' : 'private';
-      var chatId = String(isGroup ? data.group_id : data.user_id);
-      var senderName = '';
-      if (data.sender) senderName = data.sender.card || data.sender.nickname || String(data.sender.user_id || '');
-      var senderId = String(data.user_id || '');
 
       var selfId = '';
       if (this.$qqBgDbase) {
@@ -1582,7 +1585,14 @@ export const qqBgMixin = {
           selfId = config.selfId || '';
         } catch(e) {}
       }
-      if (senderId === selfId) return;
+
+      var senderId = String(data.user_id || '');
+      var isSelf = senderId === selfId;
+      // 私聊中发送者为自己时（其他设备发的消息），会话 ID 取对端 target_id
+      var chatId = String(isGroup ? data.group_id : (isSelf && data.target_id !== undefined && data.target_id !== null ? data.target_id : data.user_id));
+
+      var senderName = '';
+      if (data.sender) senderName = data.sender.card || data.sender.nickname || String(data.sender.user_id || '');
 
       var textPreview = this.qqExtractText(data.message);
       var parts = this.qqParseMessageParts(data.message);
@@ -1608,6 +1618,7 @@ export const qqBgMixin = {
 
       var msgId = data.message_id;
       var time = data.time || Math.floor(Date.now() / 1000);
+      var rawMsg = data.raw_message || '';
 
       var msgObj = {
         msgId: msgId !== undefined ? String(msgId) : null,
@@ -1616,7 +1627,7 @@ export const qqBgMixin = {
         text: textPreview,
         parts: parts,
         time: time,
-        isSelf: false,
+        isSelf: isSelf,
         rawMessage: rawMsg,
         rawPacket: data
       };
@@ -1649,7 +1660,7 @@ export const qqBgMixin = {
             chatList[found].lastMsg = textPreview;
             chatList[found].lastTime = time;
             chatList[found].name = chatName;
-            chatList[found].unread = (chatList[found].unread || 0) + 1;
+            chatList[found].unread = isSelf ? (chatList[found].unread || 0) : (chatList[found].unread || 0) + 1;
             if (found > 0) {
               var item = chatList.splice(found, 1)[0];
               chatList.unshift(item);
@@ -1657,19 +1668,21 @@ export const qqBgMixin = {
           } else {
             chatList.unshift({
               id: chatId, name: chatName, type: chatType,
-              lastMsg: textPreview, lastTime: time, unread: 1, noticeEnabled: false
+              lastMsg: textPreview, lastTime: time, unread: isSelf ? 0 : 1, noticeEnabled: false
             });
           }
           this.$qqBgDbase.write('ob_chat_list', chatList);
 
-          this.qqBgUnread++;
+          if (!isSelf) this.qqBgUnread++;
 
           if (!isDup) {
             this._pushMsgToFg(chatType, chatId, chatName, msgObj);
           }
 
-          var noticeDesc = isGroup ? (senderName + ': ' + textPreview) : textPreview;
-          this.pushDesktopNotice('💬', '#38bdf8', chatName, noticeDesc, chatType, chatId);
+          if (!isSelf) {
+            var noticeDesc = isGroup ? (senderName + ': ' + textPreview) : textPreview;
+            this.pushDesktopNotice('💬', '#38bdf8', chatName, noticeDesc, chatType, chatId);
+          }
 
         } catch(e) {}
       }

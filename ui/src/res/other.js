@@ -1135,7 +1135,7 @@ function _aiBuildApiMessagesForChat(chatId) {
   }
   var systemPrompt = {
     role: 'system',
-    content: '你是一个智能学习助手。请始终使用标准的Markdown和LaTeX语法进行回复。\n\n如果你需要出选择题，请严格使用以下格式：\n[MCQ]\n题目：这里是题目内容\nA. 选项A\nB. 选项B\nC. 选项C\nD. 选项D\n[/MCQ]\n\n如果你想提供推荐回复供用户快捷点击，请在回复的最后使用以下格式：\n[SUGGEST]\n- 推荐回复1\n- 推荐回复2\n- 推荐回复3\n[/SUGGEST]'
+    content: '你是一个智能学习助手。请始终使用标准的Markdown和LaTeX语法进行回复。\n\n如果你需要出选择题，请严格使用以下格式：\n[MCQ]\n题目：这里是题目内容\nA. 选项A\nB. 选项B\nC. 选项C\nD. 选项D\n[/MCQ]\n\n如果你想提供推荐回复供用户快捷点击，请在回复的最后使用以下格式：\n[SUGGEST]\n- 推荐回复1\n- 推荐回复2\n- 推荐回复3\n[/SUGGEST]\n\n当你需要获取实时信息、最新新闻或用户明确要求查询的资料时，请单独输出一行：[SEARCH]搜索关键词[/SEARCH]，然后停止输出，等待搜索结果。收到搜索结果后，基于搜索结果继续回答，不要再输出[SEARCH]标记。'
   };
   filtered.unshift(systemPrompt);
   return filtered;
@@ -1187,7 +1187,9 @@ function _aiStartChatTask(chatId, apiMessages) {
     hasContent: false,
     startedAt: Date.now(),
     handle: null,
-    timer: null
+    timer: null,
+    _searchPending: [],
+    _searchRounds: 0
   };
   _aiAssis.tasks[sid] = task;
   if (_aiAssis.Fetch.fetchStream) {
@@ -1230,7 +1232,7 @@ function _aiStartChatTask(chatId, apiMessages) {
     } else {
       _aiAppendToAssistant(task, '[HTTP ' + String(task.status || (res ? res.status : 0)) + ']', '');
     }
-    _aiFinishTask(task, false, '');
+    _aiHandleStreamDone(task);
   }).catch(function (err) {
     _aiAppendToAssistant(task, '[网络错误: ' + _aiSafeStr(err && err.message ? err.message : err) + ']', '');
     _aiFinishTask(task, true, _aiSafeStr(err && err.message ? err.message : err));
@@ -1270,6 +1272,7 @@ function _aiAppendToAssistant(task, contentDelta, reasoningDelta) {
     if (!loc.msg.content) loc.msg.content = '';
     loc.msg.content += contentDelta;
     task.hasContent = true;
+    _aiPurgeSearchMarkers(task);
   }
   var run = _aiEnsureRun(task.chatId);
   if (run) run.hasContent = !!task.hasContent;
@@ -1286,7 +1289,7 @@ function _aiConsumeChunk(task, chunk) {
     if (!line) continue;
     if (line.indexOf('data:') === 0) {
       var payload = line.slice(5).trim();
-      if (payload === '[DONE]') { _aiFinishTask(task, false, ''); return; }
+      if (payload === '[DONE]') { _aiHandleStreamDone(task); return; }
       try {
         var data = JSON.parse(payload);
         var parts = _aiExtractDelta(data);
@@ -1297,8 +1300,17 @@ function _aiConsumeChunk(task, chunk) {
   }
 }
 
+// native fetchStream 无总传输超时(CURLOPT_TIMEOUT 未设置)，仅 CONNECTTIMEOUT 120s + LOW_SPEED 300s。
+// 服务器连接成功后若静默挂起，30ms 空轮询最长空转 300s。这里加首字节兜底，早于 native 超时结束。
+var _aiStreamFirstByteTimeoutMs = 240000;
+
 function _aiPollTask(task) {
   if (!task || !task.handle) return;
+  if (!task.hasContent && Date.now() - task.startedAt > _aiStreamFirstByteTimeoutMs) {
+    _aiAppendToAssistant(task, '[响应超时]', '');
+    _aiFinishTask(task, true, '响应超时');
+    return;
+  }
   try {
     var events = task.handle.poll();
     if (events && events.length > 0) {
@@ -1313,12 +1325,12 @@ function _aiPollTask(task) {
           _aiFinishTask(task, true, _aiSafeStr(evt.data || 'error'));
           return;
         } else if (evt.type === 'done') {
-          _aiFinishTask(task, false, '');
+          _aiHandleStreamDone(task);
           return;
         }
       }
     } else if (task.handle.isFinished && task.handle.isFinished()) {
-      _aiFinishTask(task, false, '');
+      _aiHandleStreamDone(task);
       return;
     }
   } catch (e2) {
@@ -1394,6 +1406,159 @@ function _aiFinishTask(task, isError, errMsg) {
   _aiTouch();
   _aiSyncDesktopMessages(_aiAssis.Dbase);
   _aiNotifyDone(task, !!isError, errMsg || '');
+}
+
+// ============================================================
+// [SEARCH] 格式化输出搜索（上游不支持工具调用，改用标记协议）
+// 模型按 system prompt 约定输出 [SEARCH]关键词[/SEARCH]，
+// 前端流式剔除标记、执行 /search/web、把结果回灌给模型续答。
+// ============================================================
+var _aiSearchApiUrl = 'https://api.loliyc.com/search/web';
+var _aiSearchMaxRounds = 2;
+var _aiSearchMaxQueryLen = 60;
+
+function _aiPurgeSearchMarkers(task) {
+  if (!task) return;
+  var loc = _aiLocateAssistantMessage(task);
+  if (!loc || !loc.msg || !loc.msg.content) return;
+  if (loc.msg.content.indexOf('[SEARCH]') === -1) return;
+  var pending = task._searchPending || (task._searchPending = []);
+  var content = loc.msg.content;
+  var re = /\[SEARCH\]([\s\S]*?)\[\/SEARCH\]/g;
+  var cleaned = '';
+  var last = 0;
+  var m;
+  while ((m = re.exec(content)) !== null) {
+    var q = String(m[1] || '').replace(/\s+/g, ' ').trim();
+    if (q) pending.push(q.slice(0, _aiSearchMaxQueryLen));
+    cleaned += content.slice(last, m.index);
+    last = m.index + m[0].length;
+  }
+  cleaned += content.slice(last);
+  if (cleaned !== content) {
+    loc.msg.content = cleaned;
+    _aiTouch();
+  }
+}
+
+function _aiHandleStreamDone(task) {
+  if (!task) return;
+  if (_aiAssis.tasks[task.chatId] !== task) return;
+  _aiPurgeSearchMarkers(task);
+  var pending = task._searchPending || [];
+  var rounds = task._searchRounds || 0;
+  if (pending.length > 0 && rounds < _aiSearchMaxRounds) {
+    var query = pending.shift();
+    task._searchRounds = rounds + 1;
+    _aiExecSearch(task, query);
+    return;
+  }
+  _aiFinishTask(task, false, '');
+}
+
+function _aiExecSearch(task, query) {
+  if (!task || !_aiAssis.Fetch) {
+    _aiFinishTask(task, true, '搜索失败');
+    return;
+  }
+  var placeholder = '\n[正在搜索: ' + query + '...]';
+  _aiAppendToAssistant(task, placeholder, '');
+  var auth = _aiBuildAuthHeaders();
+  _aiAssis.Fetch.fetch(_aiSearchApiUrl, {
+    method: 'POST',
+    timeout: 8,
+    headers: Object.assign({ "Content-Type": "application/json" }, auth || {}),
+    body: JSON.stringify({ query: query, count: 5 })
+  }).then(function (res) {
+    var resultsText = '';
+    if (res && res.ok) {
+      var text = '';
+      try { text = res.text ? res.text() : res.body || res._body || ''; } catch (e) {}
+      try {
+        var data = JSON.parse(text);
+        if (data && data.code === 1 && data.data && Array.isArray(data.data.results)) {
+          resultsText = _aiFormatSearchResults(data.data.results);
+        }
+      } catch (e2) {}
+    }
+    _aiApplySearchOutcome(task, query, placeholder, resultsText);
+  }).catch(function () {
+    _aiApplySearchOutcome(task, query, placeholder, '');
+  });
+}
+
+function _aiFormatSearchResults(results) {
+  var parts = [];
+  var n = Math.min(results.length, 5);
+  for (var i = 0; i < n; i++) {
+    var item = results[i] || {};
+    var title = _aiSafeStr(item.title).trim() || '无标题';
+    var url = _aiSafeStr(item.url).trim();
+    var snip = _aiSafeStr(item.snippet || item.summary || '').trim();
+    if (snip.length > 200) snip = snip.slice(0, 200) + '…';
+    var line = (i + 1) + '. ' + title;
+    if (url) line += '\n   ' + url;
+    if (snip) line += '\n   ' + snip;
+    parts.push(line);
+  }
+  return parts.join('\n');
+}
+
+function _aiApplySearchOutcome(task, query, placeholder, resultsText) {
+  if (!task) return;
+  if (_aiAssis.tasks[task.chatId] !== task) return;
+  var loc = _aiLocateAssistantMessage(task);
+  if (loc && loc.msg && loc.msg.content && placeholder) {
+    var c = loc.msg.content;
+    if (c.indexOf(placeholder) !== -1) {
+      c = c.replace(placeholder, '\n【搜索结果】' + (resultsText ? '\n' + resultsText : '\n（没有找到相关结果）'));
+      loc.msg.content = c;
+      _aiTouch();
+    }
+  }
+  var resume = _aiBuildSearchResumeMessages(task, query, resultsText);
+  if (!resume) { _aiFinishTask(task, false, ''); return; }
+  _aiStartResumeStream(task, resume);
+}
+
+function _aiBuildSearchResumeMessages(task, query, resultsText) {
+  if (!task) return null;
+  var base = _aiBuildApiMessagesForChat(task.chatId);
+  if (!Array.isArray(base) || base.length === 0) return null;
+  var api = [];
+  for (var i = 0; i < base.length; i++) api.push(base[i]);
+  var guide = '这是针对搜索词「' + query + '」的实时搜索结果：\n'
+    + (resultsText || '（没有找到相关结果）')
+    + '\n\n请基于以上搜索结果直接回答用户的问题，并在回答中适当引用搜索结果。不要再输出[SEARCH]标记。';
+  api.push({ role: 'system', content: guide });
+  return api;
+}
+
+function _aiStartResumeStream(task, apiMessages) {
+  if (!task || !_aiAssis.Fetch) { _aiFinishTask(task, true, '续答失败'); return; }
+  var auth = _aiBuildAuthHeaders();
+  var hasVision = false;
+  for (var k = 0; k < apiMessages.length; k++) {
+    if (Array.isArray(apiMessages[k].content)) { hasVision = true; break; }
+  }
+  var model = _aiAssis.state.thinkingEnabled ? _aiAssis.plusModel : _aiAssis.flashModel;
+  var body = { model: model, messages: apiMessages, stream: true };
+  if (_aiAssis.state.thinkingEnabled) body.reasoning = { enabled: true };
+  if (hasVision) body.max_tokens = 4096;
+  task.handle = _aiAssis.Fetch.fetchStream(_aiAssis.apiBase + '/chat/completions', {
+    method: 'POST',
+    timeout: 120,
+    headers: Object.assign({ "Content-Type": "application/json" }, auth || {}),
+    body: JSON.stringify(body)
+  });
+  if (!task.timer) {
+    task.timer = setInterval(function () { _aiPollTask(task); }, 30);
+  }
+  task.startedAt = Date.now();
+  task.status = 0;
+  task.buffer = '';
+  _aiTouch();
+  _aiSyncDesktopMessages(_aiAssis.Dbase);
 }
 
 function _aiStopChat(chatId) {

@@ -42,9 +42,8 @@
             <div class="h-app-item" @click="openApp('wyyyy')"><image class="app-icon" :src="require('./src/res/desktop/wyyyy0.png')" /><text class="app-label">网易云</text></div>
             <div class="h-app-item" @click="openApp('shop')"><image class="app-icon" :src="require('./src/res/desktop/shop2.png')" /><text class="app-label">应用商店</text></div>
             <div class="h-app-item" @click="openApp('assis')"><image class="app-icon" :src="require('./src/res/desktop/assis0.png')" /><text class="app-label">千问助手</text></div>
-            <div class="h-app-item" @click="openApp('games')"><image class="app-icon" :src="require('./src/res/desktop/games1.png')" /><text class="app-label">游戏中心</text></div>
             <div class="h-app-item" @click="openApp('tools')"><image class="app-icon" :src="require('./src/res/desktop/tools0.png')" /><text class="app-label">工具箱</text></div>
-            <div class="h-app-item" @click="openApp('shell')"><image class="app-icon" :src="require('./src/res/desktop/shell1.png')" /><text class="app-label">终端</text></div>
+            <div v-if="enableShell" class="h-app-item" @click="openApp('shell')"><image class="app-icon" :src="require('./src/res/desktop/shell1.png')" /><text class="app-label">终端</text></div>
             <div class="h-app-item" @click="openApp('camera')"><image class="app-icon" :src="require('./src/res/desktop/xj1.png')" /><text class="app-label">拍照</text></div>
             <div class="h-app-item" @click="openApp('gallery')"><image class="app-icon" :src="require('./src/res/desktop/xc1.png')" /><text class="app-label">相册</text></div>
             <div class="h-app-item" @click="openApp('files')"><image class="app-icon" :src="require('./src/res/desktop/files1.png')" /><text class="app-label">文件管理</text></div>
@@ -720,7 +719,7 @@ export default {
     },
 
     openApp(type, payload) {
-      if (['browser', 'games', 'shell', 'comic'].indexOf(type) !== -1) {
+      if (['browser', 'shell', 'comic'].indexOf(type) !== -1) {
         if (type === 'shell' && this.enableShell) {
           // pass
         } else {
@@ -733,7 +732,7 @@ export default {
         'files': 'tools_files', 'qq': 'apps_qqbot', 'claude': 'apps_chats', 'chaty': 'apps_chaty', 
         'music': 'apps_music', 'bilibili': 'apps_bilis', 'shop': 'apps_shop', 'camera': 'tools_camera', 
         'comic': 'apps_comic', 'browser': 'apps_webui', 'assis': 'apps_assis', 'wyyyy': 'apps_wyyyy',
-        'gallery': 'tools_gallery', 'settings': 'tools_settings', 'fanqie': 'apps_fanqie' , 'games': 'apps_games',
+        'gallery': 'tools_gallery', 'settings': 'tools_settings', 'fanqie': 'apps_fanqie',
         'tools': 'apps_tools', 'shell': 'tools_shell', 'onion': 'apps_onion'
       };
       if (routes[type] && typeof $falcon !== 'undefined') {

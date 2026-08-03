@@ -150,7 +150,10 @@ bool VideoBridge::needBiliHeader(const std::string& path) {
     return path.find("bilivideo.com") != std::string::npos
         || path.find("bilibili.com")  != std::string::npos
         || path.find("akamaized.net") != std::string::npos
-        || path.find("bvc=vod")       != std::string::npos;
+        || path.find("mountaintoys.cn") != std::string::npos
+        || path.find("hdslb.com")    != std::string::npos
+        || path.find("bvc=vod")      != std::string::npos
+        || path.find("os=mcdn")      != std::string::npos;
 }
 
 bool VideoBridge::queryFramebufferGeometry(int& physW, int& physH, int& virtW, int& virtH) {
