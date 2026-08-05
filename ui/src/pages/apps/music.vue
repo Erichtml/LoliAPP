@@ -960,7 +960,8 @@ export default {
       if (currentCreds && currentCreds.refresh_key) query.push('refresh_key=' + encodeURIComponent(currentCreds.refresh_key));
       if (currentCreds && currentCreds.refresh_token) query.push('refresh_token=' + encodeURIComponent(currentCreds.refresh_token));
 
-      this.Fetch.fetch(this.baseUrl + '/music/tencent/cookie/refresh?' + query.join('&'), {
+      // 该接口仅 api.loliyc.com（direct 节点）有部署，宿迁等节点旧版后端无此路由，固定域名避免随路由模式漂移
+      this.Fetch.fetch('https://api.loliyc.com/music/cookie/refresh?' + query.join('&'), {
         method: 'GET',
         timeout: 15
       }).then(res => {

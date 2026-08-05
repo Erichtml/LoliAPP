@@ -222,7 +222,7 @@
 
     <!-- 全屏图片查看器 -->
     <div v-if="viewerVisible" class="image-viewer-overlay">
-      <div class="iv-bg-layer" @click="closeImageViewer" @tap="closeImageViewer"></div>
+      <div class="iv-bg-layer"></div>
       <div class="iv-preview-area" :style="viewerViewportStyle">
         <scroller
           class="iv-preview-scroll"

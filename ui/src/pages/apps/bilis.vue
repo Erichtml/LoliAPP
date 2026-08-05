@@ -197,6 +197,16 @@
           </div>
         </div>
 
+        <div v-if="tab === 'pages'" class="up-head">
+          <div class="up-info">
+            <text class="up-name">分P列表</text>
+            <text class="up-mid">共 {{ currentPages.length || 0 }} 个分P</text>
+          </div>
+          <div class="up-back" @click="closePages" @tap="closePages">
+            <text class="up-back-txt">返回</text>
+          </div>
+        </div>
+
         <div v-if="tab === 'search_result'" class="sr-head">
           <text class="sr-kw">「{{ keyword }}」</text>
           <div class="up-back" @click="goSearchLanding" @tap="goSearchLanding">
@@ -204,11 +214,23 @@
           </div>
         </div>
 
-        <div v-if="videos.length === 0" class="empty">
+        <div v-if="tab !== 'pages' && videos.length === 0" class="empty">
           <text class="empty-txt">{{ tipText }}</text>
         </div>
 
-        <div v-for="(row, ri) in videoRows" :key="ri" class="vrow">
+        <!-- 分P列表 -->
+        <div v-if="tab === 'pages'" class="pages-list">
+          <div v-for="(p, pi) in currentPages" :key="pi" class="pg-item" @click="playBiliVideoAt(pi)" @tap="playBiliVideoAt(pi)">
+            <text class="pg-idx">P{{ p.page }}</text>
+            <text class="pg-title">{{ p.title }}</text>
+            <text class="pg-dur">{{ formatDuration(p.duration) }}</text>
+          </div>
+          <div v-if="!currentPages.length" class="empty">
+            <text class="empty-txt">{{ tipText }}</text>
+          </div>
+        </div>
+
+        <div v-if="tab !== 'pages'" v-for="(row, ri) in videoRows" :key="ri" class="vrow">
           <div v-for="(v, ci) in row" :key="ci" class="vc" :style="cardBoxStyle(ci)" @click="onCardClick(v)" @tap="onCardClick(v)">
             <image v-if="v.is_user" class="vi-user" :src="v.cover" mode="aspectFill"></image>
             <div v-else class="vi-box" :style="videoImgStyle">
@@ -236,59 +258,129 @@
           <div v-if="row.length <= 1" class="vc vph" :style="cardBoxStyle(row.length + 2)"></div>
         </div>
 
-        <div v-if="bottomLoadText" class="loadmore-bar">
+        <div v-if="tab !== 'pages' && bottomLoadText" class="loadmore-bar">
           <text class="loadmore-txt">{{ bottomLoadText }}</text>
         </div>
       </scroller>
     </div>
 
-    <!-- 视频详情弹窗 -->
+    <!-- 视频详情弹窗（全屏：左列信息+按钮，右列滚动评论区） -->
     <div v-if="showModal" class="ov" @click="eatEvent" @tap="eatEvent">
-      <div class="pn">
-        <text class="p-title">{{ currentVideo.title }}</text>
-        <text class="p-meta">{{ currentVideo.author }} · {{ currentVideo.bvid }} · {{ formatNum(currentVideo.play) }}</text>
-        <div class="p-btns">
-          <div class="pb pb-w" @click="getVideoUrl" @tap="getVideoUrl">
-            <text class="pb-t pb-dark">播放</text>
+      <div class="pn pn-full">
+        <div class="dt-left">
+          <image v-if="detailCover" class="dt-cover" :src="detailCover" mode="aspectFill"></image>
+          <text class="p-title p-title-l">{{ currentVideo.title }}</text>
+          <text class="p-meta p-meta-s">{{ currentVideo.author }} · {{ currentVideo.bvid }} · {{ formatNum(currentVideo.play) }}</text>
+          <div class="p-btns">
+            <div class="pb pb-w" @click="getVideoUrl" @tap="getVideoUrl">
+              <text class="pb-t pb-dark">播放</text>
+            </div>
+            <div class="pb pb-g" @click="onBackgroundListenClick" @tap="onBackgroundListenClick">
+              <text class="pb-t">{{ backgroundListenButtonText() }}</text>
+            </div>
+            <div v-if="!currentVideo.is_local" class="pb pb-b" @click="onDownloadClick" @tap="onDownloadClick">
+              <text class="pb-t">下载</text>
+            </div>
+            <div v-if="currentVideo.is_local" class="pb pb-r" @click="onDeleteLocal" @tap="onDeleteLocal">
+              <text class="pb-t">删除</text>
+            </div>
+            <div v-if="hasUpMid" class="pb pb-b" @click="onUpBtnClick" @tap="onUpBtnClick">
+              <text class="pb-t">UP主</text>
+            </div>
+            <div class="pb pb-g" @click="closeVideoModal" @tap="closeVideoModal">
+              <text class="pb-t">关闭</text>
+            </div>
           </div>
-          <div class="pb pb-g" @click="onBackgroundListenClick" @tap="onBackgroundListenClick">
-            <text class="pb-t">{{ backgroundListenButtonText() }}</text>
+          <div class="p-btns" style="margin-top: 4px;">
+            <div v-if="!currentVideo.is_local && currentVideo.bvid" class="pb pb-b" @click="onCollectionBtnClick" @tap="onCollectionBtnClick">
+              <text class="pb-t">合集</text>
+            </div>
+            <div v-if="!currentVideo.is_local && currentVideo.bvid" class="pb pb-b" @click="onPagesBtnClick" @tap="onPagesBtnClick">
+              <text class="pb-t">分P</text>
+            </div>
+            <div v-if="isLoggedIn && !currentVideo.is_local && !currentVideo.is_bangumi_ep && currentVideo.aid" class="pb pb-g" @click="actionLike" @tap="actionLike">
+              <text class="pb-t">点赞</text>
+            </div>
+            <div v-if="isLoggedIn && !currentVideo.is_local && !currentVideo.is_bangumi_ep && currentVideo.aid" class="pb pb-g" @click="actionCoin" @tap="actionCoin">
+              <text class="pb-t">投币</text>
+            </div>
+            <div v-if="isLoggedIn && !currentVideo.is_local && !currentVideo.is_bangumi_ep && currentVideo.aid" class="pb pb-g" @click="actionTriple" @tap="actionTriple">
+              <text class="pb-t">三连</text>
+            </div>
+            <div v-if="hasUpMid" class="pb pb-g" @click="actionFollow" @tap="actionFollow">
+              <text class="pb-t">关注</text>
+            </div>
+            <div v-if="isLoggedIn && !currentVideo.is_local && !currentVideo.is_bangumi_ep && currentVideo.aid" class="pb pb-g" @click="actionFavorite" @tap="actionFavorite">
+              <text class="pb-t">收藏</text>
+            </div>
           </div>
-          <div v-if="!currentVideo.is_local" class="pb pb-b" @click="onDownloadClick" @tap="onDownloadClick">
-            <text class="pb-t">下载</text>
-          </div>
-          <div v-if="currentVideo.is_local" class="pb pb-r" @click="onDeleteLocal" @tap="onDeleteLocal">
-            <text class="pb-t">删除</text>
-          </div>
-          <div v-if="hasUpMid" class="pb pb-b" @click="onUpBtnClick" @tap="onUpBtnClick">
-            <text class="pb-t">UP主</text>
-          </div>
-          <div v-if="!currentVideo.is_local && currentVideo.bvid" class="pb pb-b" @click="onCollectionBtnClick" @tap="onCollectionBtnClick">
-            <text class="pb-t">合集</text>
-          </div>
-          <div class="pb pb-g" @click="closeVideoModal" @tap="closeVideoModal">
-            <text class="pb-t">关闭</text>
+          <div v-if="videoUrl" class="p-url">
+            <text class="p-url-t">{{ sanitizeUrl(videoUrl) }}</text>
           </div>
         </div>
-        <div v-if="isLoggedIn && !currentVideo.is_local && !currentVideo.is_bangumi_ep && currentVideo.aid" class="p-btns" style="margin-top: 8px;">
-          <div class="pb pb-g" @click="actionLike" @tap="actionLike">
-            <text class="pb-t">点赞</text>
+        <div class="dt-right">
+          <div class="cm-head">
+            <text class="cm-head-title">评论</text>
+            <div class="cm-mode cm-mode-a" :style="commentsMode === 3 ? modeActiveStyle() : {}" @click="switchCommentsMode(3)" @tap="switchCommentsMode(3)">
+              <text class="cm-mode-txt" :style="commentsMode === 3 ? { color: '#FF6699' } : {}">热度</text>
+            </div>
+            <div class="cm-mode" :style="commentsMode === 2 ? modeActiveStyle() : {}" @click="switchCommentsMode(2)" @tap="switchCommentsMode(2)">
+              <text class="cm-mode-txt" :style="commentsMode === 2 ? { color: '#FF6699' } : {}">最新</text>
+            </div>
+            <div class="cm-close" @click="closeVideoModal" @tap="closeVideoModal">
+              <text class="cm-close-txt">关闭</text>
+            </div>
           </div>
-          <div class="pb pb-g" @click="actionCoin" @tap="actionCoin">
-            <text class="pb-t">投币</text>
+          <div v-if="commentsMsg" class="cm-tip">
+            <text class="cm-tip-txt">{{ commentsMsg }}</text>
           </div>
-          <div class="pb pb-g" @click="actionTriple" @tap="actionTriple">
-            <text class="pb-t">三连</text>
-          </div>
-          <div v-if="hasUpMid" class="pb pb-g" @click="actionFollow" @tap="actionFollow">
-            <text class="pb-t">关注</text>
-          </div>
-          <div class="pb pb-g" @click="actionFavorite" @tap="actionFavorite">
-            <text class="pb-t">收藏</text>
-          </div>
-        </div>
-        <div v-if="videoUrl" class="p-url">
-          <text class="p-url-t">{{ sanitizeUrl(videoUrl) }}</text>
+          <scroller class="cm-scroll" scroll-direction="vertical">
+            <div v-for="c in commentsTop" class="cm-item">
+              <div class="cm-row">
+                <image class="cm-avatar" :src="c.avatar"></image>
+                <div class="cm-body">
+                  <div class="cm-meta">
+                    <text class="cm-uname cm-uname-top">【置顶】{{ c.uname }}</text>
+                    <text class="cm-time">{{ c.timeText }}</text>
+                  </div>
+                  <text class="cm-msg">{{ c.message }}</text>
+                  <div class="cm-sub">
+                    <text class="cm-like">赞 {{ c.likeText }}</text>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div v-for="c in comments" class="cm-item">
+              <div class="cm-row">
+                <image class="cm-avatar" :src="c.avatar"></image>
+                <div class="cm-body">
+                  <div class="cm-meta">
+                    <text class="cm-uname">{{ c.uname }}</text>
+                    <text class="cm-time">{{ c.timeText }}</text>
+                  </div>
+                  <text class="cm-msg">{{ c.message }}</text>
+                  <div class="cm-sub">
+                    <text class="cm-like">赞 {{ c.likeText }}</text>
+                    <text v-if="c.rcount > 0" class="cm-rcount">{{ c.rcount }} 回复</text>
+                  </div>
+                  <div v-if="c.replies && c.replies.length" class="cm-children">
+                    <div v-for="r in c.replies" class="cm-child">
+                      <text class="cm-child-txt">{{ r.uname }}：{{ r.message }}</text>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div v-if="commentsLoading" class="cm-foot">
+              <text class="cm-foot-txt">加载中...</text>
+            </div>
+            <div v-else-if="!commentsEnd" class="cm-foot cm-more" @click="loadComments(false)" @tap="loadComments(false)">
+              <text class="cm-foot-txt cm-more-txt">加载更多</text>
+            </div>
+            <div v-else-if="comments.length > 0 || commentsTop.length > 0" class="cm-foot">
+              <text class="cm-foot-txt">已显示全部评论</text>
+            </div>
+          </scroller>
         </div>
       </div>
     </div>
@@ -323,6 +415,15 @@ export default {
       keyword: '', videos: [], isLoading: false,
       tipText: '...', tab: 'hot',
       showModal: false, currentVideo: {}, videoUrl: '',
+      // ★ 评论区（内嵌于详情弹窗右列）
+      commentsMode: 3,
+      commentsOid: 0,
+      comments: [],
+      commentsTop: [],
+      commentsNext: 0,
+      commentsEnd: false,
+      commentsLoading: false,
+      commentsMsg: '',
       isLoggedIn: false,
       credentials: null, userInfo: {}, debugInfo: '',
       qrLoading: false, qrBase64: '', qrKey: '', qrError: '',
@@ -330,6 +431,11 @@ export default {
       freshIdx: 1, followOffset: '', followPage: 1,
       searchType: 'video', searchHistory: [],
       currentUp: null,
+      // ★ 分P列表
+      currentPages: [],
+      prevTabBeforePages: '',
+      prevVideosBeforePages: [],
+      pendingPageIndex: 0,
       // ★ 播放器回调监听
       playerEventHandler: null,
       videoPlayer: null,
@@ -1478,13 +1584,42 @@ export default {
         this.currentVideo = v;
         this.videoUrl = '';
         this.showModal = true;
+        this.prepareComments(v);
       } else {
         this.currentVideo = v;
         this.videoUrl = '';
         this.showModal = true;
+        this.prepareComments(v);
       }
     },
-    closeVideoModal: function () { this.showModal = false; },
+    closeVideoModal: function () {
+      this.showModal = false;
+      this.resetComments();
+    },
+    // ★ 打开详情时预载评论区
+    prepareComments: function (v) {
+      var oid = (v && v.aid) || (v && v.bvid ? this.bv2av(v.bvid) : 0);
+      this.commentsOid = oid;
+      if (oid && this.Fetch) {
+        this.loadComments(true);
+      } else {
+        this.comments = [];
+        this.commentsTop = [];
+        this.commentsEnd = true;
+        this.commentsLoading = false;
+        this.commentsMsg = oid ? '' : '该视频暂无评论';
+      }
+    },
+    resetComments: function () {
+      this.comments = [];
+      this.commentsTop = [];
+      this.commentsNext = 0;
+      this.commentsEnd = false;
+      this.commentsLoading = false;
+      this.commentsMsg = '';
+      this.commentsMode = 3;
+      this.commentsOid = 0;
+    },
 
     initBridge: function () {
       try {
@@ -2376,6 +2511,81 @@ export default {
       }
     },
 
+    // ===== 分P列表（类似合集） =====
+    onPagesBtnClick: function () {
+      var v = this.currentVideo;
+      if (!v || !v.bvid || !this.Fetch) return;
+      var self = this;
+      self.tipText = '获取分P列表中...';
+      self.isLoading = true;
+      self.currentPages = [];
+      self.prevTabBeforePages = self.tab;
+      self.prevVideosBeforePages = self.videos.slice();
+      self.tab = 'pages';
+
+      var p = self.Fetch.fetch('https://api.bilibili.com/x/player/pagelist?bvid=' + v.bvid, { method: 'GET', timeout: 8 });
+      p.then(function (res) {
+        self.isLoading = false;
+        if (!res.ok) { self.tipText = '分P列表加载失败'; self.closeVideoModal(); return; }
+        var d = null;
+        try { d = JSON.parse(self.resText(res)); } catch (e) {}
+        if (!d || d.code !== 0 || !Array.isArray(d.data)) { self.tipText = '分P列表加载失败'; self.closeVideoModal(); return; }
+        var arr = [];
+        for (var i = 0; i < d.data.length; i++) {
+          var pg = d.data[i];
+          if (!pg || !pg.cid) continue;
+          arr.push({
+            cid: pg.cid,
+            page: pg.page || (i + 1),
+            title: pg.part || ('P' + (pg.page || (i + 1))),
+            duration: pg.duration || 0
+          });
+        }
+        if (arr.length <= 1) {
+          self.tipText = '该视频为单P';
+          self.currentPages = [];
+        } else {
+          self.currentPages = arr;
+          self.tipText = '';
+        }
+        self.closeVideoModal();
+      }).catch(function () {
+        self.isLoading = false;
+        self.tipText = '分P列表加载失败';
+        self.closeVideoModal();
+      });
+    },
+
+    closePages: function () {
+      this.currentPages = [];
+      this.pendingPageIndex = 0;
+      if (this.prevTabBeforePages) {
+        this.tab = this.prevTabBeforePages;
+        this.videos = this.prevVideosBeforePages || [];
+        this.prevTabBeforePages = '';
+        this.prevVideosBeforePages = [];
+      } else {
+        this.tab = 'hot'; this.getHot();
+      }
+    },
+
+    playBiliVideoAt: function (pi) {
+      var pg = this.currentPages[pi];
+      if (!pg || !this.currentVideo) return;
+      this.pendingPageIndex = pi;
+      this.playBiliVideo(this.currentVideo);
+    },
+
+    formatDuration: function (sec) {
+      if (!sec) return '';
+      var s = Math.floor(sec % 60);
+      var m = Math.floor(sec / 60) % 60;
+      var h = Math.floor(sec / 3600);
+      var sStr = s < 10 ? '0' + s : '' + s;
+      if (h > 0) return h + ':' + (m < 10 ? '0' + m : m) + ':' + sStr;
+      return m + ':' + sStr;
+    },
+
     // ===== 番剧 =====
     openBangumi: function (b) {
       if (!b || !this.Fetch) return;
@@ -2553,9 +2763,10 @@ export default {
       for (var j = 0; j < 6; j++) r += tr[bvid[s[j]]] * Math.pow(58, j);
       return (r - add) ^ xor;
     },
-    reportHeartbeat: function (v) {
+    reportHeartbeat: function (v, pageIndex) {
       if (!this.Fetch || !this.isLoggedIn) return;
       var self = this;
+      var pi = pageIndex || 0;
       var bvid = v.bvid;
       var aid = v.aid || (bvid ? self.bv2av(bvid) : 0);
       
@@ -2566,7 +2777,8 @@ export default {
         try {
           var d = JSON.parse(raw);
           if (d.code === 0 && d.data && d.data.length > 0) {
-            cid = d.data[0].cid;
+            var pg = d.data[pi] || d.data[0];
+            cid = pg ? pg.cid : 0;
           }
         } catch(e) {}
         
@@ -2585,12 +2797,14 @@ export default {
     playBiliVideo: function (v) {
       var self = this;
       var bvid = v.bvid;
+      var pageIndex = self.pendingPageIndex || 0;
+      self.pendingPageIndex = 0;  // 用后即重置，避免后续普通播放沿用分P索引
 
-      self.reportHeartbeat(v);
+      self.reportHeartbeat(v, pageIndex);
 
       var body = {
         bvid: bvid,
-        page_index: 0,
+        page_index: pageIndex,
         force_quality: 16
       };
 
@@ -2617,11 +2831,12 @@ export default {
         // 后续拉弹幕、推荐等逻辑不变...
         var danmakus = [];
         var related = [];
+        var pages = [];
         var done = 0;
-        var total = 2;
+        var total = 3;
 
         var onAllDone = function () {
-          self.writePlayerContext(v, danmakus, related);
+          self.writePlayerContext(v, danmakus, related, pages, pageIndex, playUrl);
           self.closeVideoModal();
           self.openPlayerWithCallback(v, playUrl);
         };
@@ -2659,13 +2874,39 @@ export default {
           checkDone();
         }).catch(function () { checkDone(); });
 
+        // 拉分P列表（多P视频供播放器切换）
+        var pp = self.Fetch.fetch('https://api.bilibili.com/x/player/pagelist?bvid=' + bvid, { method: 'GET', timeout: 8 });
+        pp.then(function (r) {
+          if (r.ok) {
+            try {
+              var pd = JSON.parse(self.resText(r));
+              if (pd.code === 0 && Array.isArray(pd.data)) {
+                var arr = [];
+                for (var pi = 0; pi < pd.data.length; pi++) {
+                  var pg = pd.data[pi];
+                  if (!pg || !pg.cid) continue;
+                  arr.push({
+                    cid: pg.cid,
+                    page: pg.page || (pi + 1),
+                    title: pg.part || ('P' + (pg.page || (pi + 1))),
+                    duration: pg.duration || 0
+                  });
+                }
+                pages = arr;
+              }
+            } catch (e) {}
+          }
+          checkDone();
+        }).catch(function () { checkDone(); });
+
       }).catch(function (err) { self.videoUrl = err.message || String(err); });
     },
 
     // ★ 写入播放器上下文
-    writePlayerContext: function (v, danmakus, related) {
+    writePlayerContext: function (v, danmakus, related, pages, pageIndex, playUrl) {
       if (!this.Dbase) return;
       var self = this;
+      var pi = pageIndex || 0;
       try {
         // 精简推荐数据，只保留播放器需要的字段
         var relatedList = [];
@@ -2681,12 +2922,130 @@ export default {
             duration: r.duration || 0
           });
         }
+        // 精简分P数据（url 由播放器按需向后端拉取，避免为全部P预取播放地址）
+        var pageList = [];
+        if (Array.isArray(pages)) {
+          for (var j = 0; j < pages.length; j++) {
+            var pg = pages[j];
+            if (!pg || !pg.cid) continue;
+            pageList.push({
+              cid: pg.cid,
+              page: pg.page || (j + 1),
+              title: pg.title || ('P' + (pg.page || (j + 1))),
+              duration: pg.duration || 0
+            });
+          }
+        }
+        // 当前播放分P的地址直接带进 context，播放器以此开播
+        if (playUrl && pageList[pi]) {
+          pageList[pi].url = playUrl;
+        }
         self.Dbase.write('bili_player_context', {
           bvid: v.bvid,
+          aid: v.aid || 0,
           danmakus: danmakus,
-          related: relatedList
+          related: relatedList,
+          pages: pageList,
+          currentPageIndex: pi
         });
       } catch (e) {}
+    },
+
+    // ===== 评论区（只读+翻页，直连 B 站主评论接口） =====
+    detailCover: function () {
+      var v = this.currentVideo;
+      if (!v) return '';
+      var c = v.cover || v.localCover || '';
+      return this.fixCover(c);
+    },
+    modeActiveStyle: function () {
+      return { backgroundColor: 'rgba(255, 102, 153, 0.16)' };
+    },
+    switchCommentsMode: function (mode) {
+      if (this.commentsMode === mode) return;
+      this.commentsMode = mode;
+      this.loadComments(true);
+    },
+    loadComments: function (reset) {
+      if (!this.Fetch || !this.commentsOid) return;
+      var self = this;
+      if (reset) {
+        this.commentsNext = 0;
+        this.comments = [];
+        this.commentsTop = [];
+        this.commentsEnd = false;
+        this.commentsMsg = '';
+      }
+      if (this.commentsEnd || this.commentsLoading) return;
+      this.commentsLoading = true;
+      var url = 'https://api.bilibili.com/x/v2/reply/main?type=1&oid=' + this.commentsOid +
+        '&mode=' + this.commentsMode + '&plat=1&next=' + this.commentsNext;
+      this.Fetch.fetch(url, { method: 'GET', timeout: 10, headers: self.getBiliHeaders() })
+        .then(function (res) {
+          self.commentsLoading = false;
+          if (!res.ok) { self.commentsMsg = '评论加载失败'; return; }
+          var d = null;
+          try { d = JSON.parse(self.resText(res)); } catch (e) {}
+          if (!d || d.code !== 0 || !d.data) { self.commentsMsg = '评论加载失败'; return; }
+          if (reset && Array.isArray(d.data.top_replies)) {
+            for (var i = 0; i < d.data.top_replies.length; i++) {
+              self.commentsTop.push(self.normalizeComment(d.data.top_replies[i], true));
+            }
+          }
+          var arr = Array.isArray(d.data.replies) ? d.data.replies : [];
+          for (var j = 0; j < arr.length; j++) {
+            self.comments.push(self.normalizeComment(arr[j], false));
+          }
+          var cursor = d.data.cursor || {};
+          if (typeof cursor.next === 'number') self.commentsNext = cursor.next;
+          self.commentsEnd = !!(cursor.is_end || typeof cursor.next !== 'number');
+        }).catch(function () {
+          self.commentsLoading = false;
+          self.commentsMsg = '评论加载失败';
+        });
+    },
+    normalizeComment: function (c, isTop) {
+      var member = (c && c.member) || {};
+      var content = (c && c.content) || {};
+      var msg = String(content.message || '');
+      var replies = [];
+      if (c && Array.isArray(c.replies)) {
+        for (var i = 0; i < c.replies.length; i++) {
+          var r = c.replies[i] || {};
+          var rm = r.member || {};
+          var rc = r.content || {};
+          var rmsg = String(rc.message || '');
+          if (rmsg.length > 120) rmsg = rmsg.substring(0, 120);
+          replies.push({ uname: rm.uname || '', message: rmsg });
+        }
+      }
+      if (msg.length > 500) msg = msg.substring(0, 500);
+      return {
+        isTop: !!isTop,
+        avatar: (member.avatar || '').replace(/^http:\/\//i, 'https://'),
+        uname: member.uname || '',
+        message: msg,
+        like: c.like || 0,
+        likeText: this.formatNum(c.like || 0),
+        rcount: c.rcount || 0,
+        ctime: c.ctime || 0,
+        timeText: this.formatCommentTime(c.ctime || 0),
+        replies: replies
+      };
+    },
+    formatCommentTime: function (ts) {
+      if (!ts) return '';
+      var now = Date.now() / 1000;
+      var diff = now - ts;
+      if (diff < 60) return '刚刚';
+      if (diff < 3600) return Math.floor(diff / 60) + '分钟前';
+      if (diff < 86400) return Math.floor(diff / 3600) + '小时前';
+      if (diff < 2592000) return Math.floor(diff / 86400) + '天前';
+      var d = new Date(ts * 1000);
+      var y = d.getFullYear();
+      var m = d.getMonth() + 1;
+      var day = d.getDate();
+      return y + '-' + (m < 10 ? '0' + m : m) + '-' + (day < 10 ? '0' + day : day);
     },
 
     // ★ 清空播放器上下文（非B站视频时调用）
@@ -3136,6 +3495,13 @@ export default {
 
 .pn { width: 520px; background-color: #1c1c1e; border-radius: 14px; padding: 16px; }
 .pn-sm { width: 380px; }
+/* 全屏详情弹窗：左信息右评论 */
+.pn-full { width: 100%; height: 100%; border-radius: 0; padding: 10px; flex-direction: row; }
+.dt-left { width: 320px; padding-right: 10px; border-right-width: 1px; border-right-color: #2c2c2e; }
+.dt-cover { width: 100%; height: 100px; border-radius: 8px; background-color: #2c2c2e; margin-bottom: 5px; }
+.p-title-l { font-size: 14px; margin-bottom: 2px; lines: 2; text-overflow: ellipsis; }
+.p-meta-s { color: #8e8e93; font-size: 11px; margin-bottom: 6px; }
+.dt-right { flex: 1; padding-left: 10px; }
 .p-title { color: #ffffff; font-size: 16px; font-weight: 600; margin-bottom: 8px; lines: 2; text-overflow: ellipsis; }
 .p-meta { color: #8e8e93; font-size: 12px; margin-bottom: 12px; }
 .p-btns { flex-direction: row; }
@@ -3154,4 +3520,42 @@ export default {
 .qr-st { font-size: 11px; text-align: center; }
 .dbg { background-color: #2c2c2e; border-radius: 8px; padding: 6px; margin-bottom: 10px; max-height: 50px; }
 .dbg-t { color: #636366; font-size: 10px; lines: 4; text-overflow: ellipsis; }
+
+/* ===== 评论区 ===== */
+.cm-head { flex-direction: row; align-items: center; margin-bottom: 10px; }
+.cm-head-title { flex: 1; color: #ffffff; font-size: 15px; font-weight: 600; }
+.cm-mode { padding: 5px 12px; border-radius: 14px; margin-left: 8px; justify-content: center; align-items: center; }
+.cm-mode-a { margin-left: 0; }
+.cm-mode-txt { color: #8e8e93; font-size: 12px; font-weight: 500; }
+.cm-close { padding: 5px 12px; border-radius: 14px; margin-left: 8px; background-color: #2c2c2e; justify-content: center; align-items: center; }
+.cm-close-txt { color: #ffffff; font-size: 12px; font-weight: 500; }
+.cm-tip { background-color: rgba(255, 102, 153, 0.12); border-radius: 8px; padding: 8px; margin-bottom: 8px; }
+.cm-tip-txt { color: #FF6699; font-size: 12px; }
+.cm-scroll { flex: 1; }
+.cm-item { padding: 10px 4px; border-bottom-width: 1px; border-bottom-color: #2c2c2e; }
+.cm-row { flex-direction: row; }
+.cm-avatar { width: 34px; height: 34px; border-radius: 17px; background-color: #2c2c2e; margin-right: 10px; }
+.cm-body { flex: 1; }
+.cm-meta { flex-direction: row; align-items: center; }
+.cm-uname { color: #8e8e93; font-size: 12px; font-weight: 500; }
+.cm-uname-top { color: #FF6699; }
+.cm-time { color: #636366; font-size: 11px; margin-left: 8px; }
+.cm-msg { color: #ffffff; font-size: 13px; margin-top: 5px; lines: 6; text-overflow: ellipsis; }
+.cm-sub { flex-direction: row; align-items: center; margin-top: 5px; }
+.cm-like { color: #636366; font-size: 11px; }
+.cm-rcount { color: #0a84ff; font-size: 11px; margin-left: 12px; }
+.cm-children { background-color: #2c2c2e; border-radius: 8px; padding: 6px 8px; margin-top: 6px; }
+.cm-child { margin-bottom: 3px; }
+.cm-child-txt { color: #b0b0b5; font-size: 12px; lines: 3; text-overflow: ellipsis; }
+.cm-foot { height: 40px; justify-content: center; align-items: center; }
+.cm-foot-txt { color: #636366; font-size: 12px; }
+.cm-more { background-color: #2c2c2e; border-radius: 8px; margin-top: 8px; }
+.cm-more-txt { color: #0a84ff; font-weight: 500; }
+
+/* ===== 分P列表 ===== */
+.pages-list { padding-bottom: 6px; }
+.pg-item { flex-direction: row; align-items: center; background-color: #1c1c1e; border-radius: 8px; padding: 10px 12px; margin-bottom: 6px; }
+.pg-idx { width: 48px; color: #FF6699; font-size: 13px; font-weight: 600; }
+.pg-title { flex: 1; color: #ffffff; font-size: 13px; lines: 1; text-overflow: ellipsis; margin-right: 8px; }
+.pg-dur { color: #636366; font-size: 11px; }
 </style>

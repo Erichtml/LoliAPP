@@ -1166,7 +1166,7 @@ export const qqbotMixin = {
           } else if (t === 'reply') {
             arr.push({ type: 'reply', id: String(sd.id || ''), text: sd.text || '' });
           } else {
-            var label = (t === 'face') ? '[表情]' : (t === 'record') ? '[语音]' : (t === 'video') ? '[视频]' : (t === 'file') ? '[文件]' : '[' + t + ']';
+            var label = (t === 'face') ? '[表情]' : (t === 'record') ? '[语音]' : (t === 'video') ? '[视频]' : (t === 'file') ? '[文件]' : (t === 'forward') ? '[转发]' : (t === 'mface') ? '[表情包]' : '[' + t + ']';
             arr.push({ type: 'text', text: label });
           }
         }
@@ -1241,14 +1241,21 @@ export const qqbotMixin = {
         var needsReparse = false;
         for (var i = 0; i < m.parts.length; i++) {
           var part = m.parts[i];
-          if (part && part.type === 'forward' && !part.previewText && !part.altForwardId && m.rawPacket) {
+          if (!part) continue;
+          if (part.type === 'forward' && !part.previewText && !part.altForwardId && m.rawPacket) {
+            needsReparse = true;
+            break;
+          }
+          // 兜底：历史数据里后台引擎产生的英文占位（[video]/[file]/[forward]/[mface]），有原始包时重解析
+          if (part.type === 'text' && part.text && /^\[(video|file|forward|mface|record)\]$/.test(part.text) && (m.rawPacket || m.rawMessage)) {
             needsReparse = true;
             break;
           }
         }
         if (!needsReparse) return m.parts;
       }
-      return this.parseMessageParts(m ? (m.rawMessage !== undefined ? m.rawMessage : m.text) : '', m && m.rawPacket ? m.rawPacket : null);
+      var rawMsg = m ? (m.rawPacket && m.rawPacket.message !== undefined ? m.rawPacket.message : (m.rawMessage !== undefined ? m.rawMessage : m.text)) : '';
+      return this.parseMessageParts(rawMsg, m && m.rawPacket ? m.rawPacket : null);
     },
 
     isOnlyImage: function(m) {
@@ -1795,13 +1802,43 @@ export const qqBgMixin = {
           if (!seg) continue;
           var t = seg.type || '', sd = seg.data || {};
           if (t === 'text') { arr.push({ type: 'text', text: sd.text || '' }); }
-          else if (t === 'image') { arr.push({ type: 'image', src: sd.url || sd.file || '' }); }
-          else if (t === 'at') { 
-            arr.push({ type: 'at', qq: String(sd.qq || ''), name: sd.name || sd.text || '' }); 
+          else if (t === 'image') {
+            var u = sd.url || sd.file || '';
+            if (u.indexOf('base64://') === 0) u = 'data:image/jpeg;base64,' + u.slice(9);
+            arr.push({ type: 'image', src: u });
           }
-          else if (t === 'reply') { 
-            arr.push({ type: 'reply', id: String(sd.id || ''), text: sd.text || '' }); 
+          else if (t === 'at') {
+            arr.push({ type: 'at', qq: String(sd.qq || ''), name: sd.name || sd.text || '' });
           }
+          else if (t === 'reply') {
+            arr.push({ type: 'reply', id: String(sd.id || ''), text: sd.text || '' });
+          }
+          else if (t === 'video') {
+            var v = sd.url || sd.file || sd.path || sd.video || '';
+            if (v) arr.push({ type: 'video', src: v });
+            else arr.push({ type: 'text', text: '[视频]' });
+          }
+          else if (t === 'file') {
+            arr.push({
+              type: 'file',
+              name: String(sd.name || sd.file_name || sd.filename || '文件'),
+              size: sd.size || sd.file_size || sd.filesize || '',
+              fileId: String(sd.file_id || sd.fileId || ''),
+              url: sd.url || sd.file || ''
+            });
+          }
+          else if (t === 'forward') {
+            var fid = sd.id || sd.forward_id || sd.forwardId || sd.resid || sd.res_id || '';
+            arr.push({
+              type: 'forward',
+              forwardId: String(fid || ''),
+              title: String(sd.title || sd.name || sd.summary || '转发聊天记录'),
+              previewText: String(sd.content || sd.preview || sd.desc || sd.text || '')
+            });
+          }
+          else if (t === 'mface') { arr.push({ type: 'text', text: '[表情包]' }); }
+          else if (t === 'face') { arr.push({ type: 'text', text: '[表情]' }); }
+          else if (t === 'record') { arr.push({ type: 'text', text: '[语音]' }); }
           else { arr.push({ type: 'text', text: '[' + t + ']' }); }
         }
         return arr;

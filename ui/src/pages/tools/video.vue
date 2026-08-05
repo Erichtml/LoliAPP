@@ -147,6 +147,7 @@
 
 <script>
 import { isCvi } from '@/res/version.js';
+import { BILI_API_URL } from '@/res/base.js';
 
 export default {
   data() {
@@ -196,6 +197,10 @@ export default {
       videoPages: [],               // 分P列表 [{cid, page, title, url}, ...]
       currentPageIndex: 0,          // 当前分P索引
       showPagePicker: false,        // 是否显示分P选择器
+      // ★ 分P切换辅助
+      pageSwitching: false,         // 分P地址获取中
+      ctxBvid: '',                  // 所属视频 bvid（拉取分P地址用）
+      danmakuCid: 0,                // 当前弹幕所属 cid（用于判断切P后是否重拉弹幕）
     };
   },
 
@@ -300,6 +305,7 @@ export default {
         try { Dbase.write('bili_player_context', null); } catch(e) {}
         if (!ctx || typeof ctx !== 'object') { this.isBiliMode = false; return; }
         this.isBiliMode = true;
+        this.ctxBvid = ctx.bvid || '';
         if (Array.isArray(ctx.danmakus) && ctx.danmakus.length > 0) {
           var sorted = [];
           for (var i = 0; i < ctx.danmakus.length; i++) {
@@ -320,6 +326,17 @@ export default {
           this.currentPageIndex = parseInt(ctx.currentPageIndex) || 0;
           if (this.currentPageIndex < 0 || this.currentPageIndex >= this.videoPages.length) {
             this.currentPageIndex = 0;
+          }
+        }
+        // 指定分P开播：从该P开播（url 由 bilis 端随 context 带入），并拉取该P弹幕
+        if (this.videoPages.length > 0) {
+          var cp = this.currentPageIndex;
+          var curPg = this.videoPages[cp] || this.videoPages[0];
+          this.danmakuCid = parseInt(curPg.cid) || 0;
+          if (cp > 0 && curPg && curPg.url) {
+            this.videoPath = curPg.url;
+            this.playVideoPath = curPg.url;
+            this.fetchPageDanmaku(this.danmakuCid);
           }
         }
       } catch(e) {}
@@ -863,10 +880,19 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
       if (idx < 0 || idx >= this.videoPages.length) return;
 
       var targetPage = this.videoPages[idx];
-      if (!targetPage || !targetPage.url) { this.showPagePicker = false; return; }
-
-      this.currentPageIndex = idx;
+      if (!targetPage) { this.showPagePicker = false; return; }
       this.showPagePicker = false;
+
+      if (targetPage.url) {
+        this.applyPageSwitch(idx, targetPage);
+      } else {
+        this.fetchPageVideoUrl(idx, targetPage);
+      }
+    },
+
+    // ★ 实际应用分P切换（地址已就绪）
+    applyPageSwitch(idx, targetPage) {
+      this.currentPageIndex = idx;
       this.videoPath = targetPage.url;
       this.playVideoPath = targetPage.url;
 
@@ -887,6 +913,109 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
 
       // 重启播放器
       this.restartPlayerWithState(0, true);
+
+      // 弹幕：目标P的 cid 与当前弹幕不一致时，按 cid 重新拉取该P弹幕
+      var cid = parseInt(targetPage.cid) || 0;
+      if (cid && cid !== this.danmakuCid) {
+        this.danmakuCid = cid;
+        this.fetchPageDanmaku(cid);
+      }
+    },
+
+    // ★ 分P地址不存在时，向后端按 page_index 拉取播放地址
+    fetchPageVideoUrl(idx, targetPage) {
+      var self = this;
+      var M = this.getBridgeModule();
+      var Fetch = (M && M.Fetch && typeof M.Fetch.fetch === 'function') ? M.Fetch : null;
+      if (!Fetch || !this.ctxBvid) { this.notifyPageSwitchError(); return; }
+      if (this.pageSwitching) return;
+      this.pageSwitching = true;
+      var body = { bvid: this.ctxBvid, page_index: idx, force_quality: 16 };
+      Fetch.fetch(this.getBiliApiBase() + '/bili/video/url', {
+        method: 'POST',
+        timeout: 15,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      }).then(function (res) {
+        self.pageSwitching = false;
+        var url = '';
+        try {
+          var d = JSON.parse(self.bridgeFetchText(res));
+          if (d && d.code === 1 && d.data && d.data.play_url) url = d.data.play_url;
+        } catch (e) {}
+        if (!url) { self.notifyPageSwitchError(); return; }
+        targetPage.url = url;
+        self.applyPageSwitch(idx, targetPage);
+      }).catch(function () {
+        self.pageSwitching = false;
+        self.notifyPageSwitchError();
+      });
+    },
+
+    // ★ 按 cid 直连拉取该分P弹幕（xml 接口，匿名可用）
+    fetchPageDanmaku(cid) {
+      var self = this;
+      var M = this.getBridgeModule();
+      var Fetch = (M && M.Fetch && typeof M.Fetch.fetch === 'function') ? M.Fetch : null;
+      this.danmakuList = [];
+      this.resetDanmakuState();
+      if (!Fetch || !cid) return;
+      Fetch.fetch('https://comment.bilibili.com/' + cid + '.xml', { method: 'GET', timeout: 8 })
+        .then(function (res) {
+          var xml = '';
+          try { xml = self.bridgeFetchText(res); } catch (e) {}
+          var list = self.parseDanmakuXml(xml);
+          if (list.length > 0) {
+            list.sort(function (a, b) { return a.time - b.time; });
+            self.danmakuList = list;
+          }
+          self.resetDanmakuState();
+        }).catch(function () {
+          self.resetDanmakuState();
+        });
+    },
+
+    // ★ 解析 comment.bilibili.com 弹幕 xml
+    parseDanmakuXml(xml) {
+      var list = [];
+      if (!xml || typeof xml !== 'string') return list;
+      var re = /<d\s+p="([^"]*)"\s*>([\s\S]*?)<\/d>/g;
+      var m;
+      while ((m = re.exec(xml)) !== null) {
+        try {
+          var attr = (m[1] || '').split(',');
+          var text = String(m[2] || '')
+            .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+            .replace(/&quot;/g, '"').replace(/&#39;/g, "'").trim();
+          if (!text) continue;
+          var time = parseFloat(attr[0]) || 0;
+          var mode = parseInt(attr[1]) || 1;
+          var colorDec = parseInt(attr[3]) || 16777215;
+          var color = '#' + ('000000' + (colorDec & 0xFFFFFF).toString(16)).slice(-6);
+          if (text.length > 40) text = text.substring(0, 40);
+          list.push({ text: text, time: time, color: color, mode: mode });
+        } catch (e) {}
+      }
+      return list;
+    },
+
+    getBiliApiBase() {
+      if (BILI_API_URL) return BILI_API_URL;
+      return 'https://api.loliyc.com';
+    },
+
+    bridgeFetchText(r) {
+      if (!r) return '';
+      if (typeof r.data === 'object' && r.data !== null) return JSON.stringify(r.data);
+      if (typeof r.text === 'function') return r.text();
+      return r.text || r.body || r._body || r.data || '';
+    },
+
+    notifyPageSwitchError() {
+      try {
+        var modal = weex.requireModule('modal');
+        if (modal && modal.toast) modal.toast({ message: '分P地址获取失败，请重试', duration: 2 });
+      } catch (e) {}
     },
 
     togglePlay() {

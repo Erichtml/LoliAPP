@@ -169,7 +169,7 @@
                 <text class="msg-time">{{ fmtTime(m.time) }}</text>
               </div>
             </div>
-            <div class="msg-av-wrap" v-if="m.isSelf">
+            <div class="msg-av-wrap" v-if="m.isSelf" @click="recallImageMessage(m)">
               <image class="msg-av-img" :src="selfId ? 'https://q1.qlogo.cn/g?b=qq&nk=' + selfId + '&s=640' : ''"></image>
             </div>
           </div>
@@ -447,7 +447,7 @@
 
     <!-- 全屏图片查看器 -->
     <div v-if="viewerVisible" class="image-viewer-overlay">
-      <div class="iv-mask" @click="closeImageViewer" @tap="closeImageViewer"></div>
+      <div class="iv-mask"></div>
       <div class="iv-preview-area" :style="viewerViewportStyle">
         <scroller
           class="iv-preview-scroll"
@@ -2371,6 +2371,11 @@ export default {
 
     removePendingImage: function(index) {
       this.pendingImages.splice(index, 1);
+    },
+    recallImageMessage: function(m) {
+      if (!this.isOnlyImage(m)) return;
+      this.selectedMsg = m;
+      this.recallSelectedMessage();
     },
     canRecallMessage: function(msg) {
       return !!(msg && msg.isSelf && msg.msgId && !msg.isRecalled);
