@@ -270,13 +270,33 @@
             </div>
           </scroller>
         </div>
-      
+
+        <!-- 扫词键盘 -->
+        <div class="keys-area scan-area" v-if="currentLayout === 'scan'">
+          <scroller class="scan-result-scroll" scroll-direction="vertical" show-scrollbar="true">
+            <text class="scan-result-text">{{ scanText || '把笔头对准文字，按下笔尖扫描' }}</text>
+          </scroller>
+          <div class="scan-insert-row">
+            <div class="scan-multiline-btn" @click="startMultiLineScan">
+              <text class="scan-multiline-text">多行扫描</text>
+            </div>
+            <div class="scan-insert-btn" @click="insertScanText">
+              <text class="scan-insert-text">插入</text>
+            </div>
+            <div class="scan-clear-btn" @click="clearScanText">
+              <text class="scan-clear-text">清空</text>
+            </div>
+          </div>
+        </div>
+
       </div>
     </div>
   </div>
 </template>
 
 <script>
+import { createScans, SCAN_METHOD_WORD, SCAN_METHOD_MULTI_LINE } from '../../res/scans.js';
+
 // 模块级单例，避免每次调用重复构造
 var _gm = null;
 function getGlobalModule() {
@@ -389,8 +409,15 @@ export default {
         { id: 'num', name: '数' },
         { id: 'sym', name: '符' },
         { id: 'edit', name: '编' },
-        { id: 'clip', name: '贴' }
+        { id: 'clip', name: '贴' },
+        { id: 'scan', name: '扫' }
       ],
+
+      scans: null,
+      scanEnabled: false,
+      scanning: false,
+      scanText: "",
+      scanHint: "",
 
       isShifted: false,
       isFilterOn: false,
@@ -517,6 +544,7 @@ export default {
     t9KeysSlice3() { return this.t9AllKeys.slice(5, 8); },
     currentSymbolSet() { return this.isSymEn ? this.enSyms : this.cnSyms; },
     symRows() { var all = this.currentSymbolSet; return [all.slice(0, 5), all.slice(5, 10), all.slice(10, 15)]; },
+
   },
 
   mounted() {
@@ -535,10 +563,14 @@ export default {
     
     this.cursorIdx = this.content.length;
     this.loadClipboardHistory();
+    this.startWordScan();
   },
 
   onShow() {
     this.loadClipboardHistory();
+    if (this.scanEnabled && this.scans) {
+      this.scans.refresh();
+    }
   },
 
   beforeDestroy() {
@@ -559,7 +591,14 @@ export default {
         clearTimeout(this.userWordDictSaveTimer);
         this.userWordDictSaveTimer = null;
       }
+      try {
+        if (this.Dbase && typeof this.Dbase.write === 'function') {
+          this.Dbase.write('tools_keyboard_user_freq', this.userWordFreq);
+          this.Dbase.write('tools_keyboard_user_dict', this.userWordDict);
+        }
+      } catch(e) {}
     this.closeSysKeyboard();
+    this.releaseScans();
   },
 
   methods: {
@@ -753,6 +792,26 @@ export default {
       }
       return out;
     },
+    derivePinyinInitials(pinyin, word) {
+      var normalized = this.normalizePinyinInput(pinyin, false);
+      if (!normalized || !word) return '';
+      var segResults = this.segPinyinFull(normalized);
+      var best = null;
+      var bestScore = -1;
+      for (var i = 0; i < segResults.length; i++) {
+        var result = segResults[i];
+        if (!result.complete || !result.segs || result.segs.length !== word.length) continue;
+        var score = this.scoreSeg(result);
+        if (score > bestScore) {
+          best = result.segs;
+          bestScore = score;
+        }
+      }
+      if (!best) return '';
+      var initials = '';
+      for (var j = 0; j < best.length; j++) initials += best[j].slice(0, 1);
+      return initials;
+    },
     normalizeUserWordDict(rawList) {
       var list = Array.isArray(rawList) ? rawList : [];
       var normalized = [];
@@ -763,8 +822,9 @@ export default {
         var pinyin = this.normalizePinyinInput(item.pinyin, true);
         var initials = this.normalizePinyinInput(item.initials, true);
         if (!word || !pinyin) continue;
-        if (!initials) initials = pinyin.slice(0, 1);
         var isT9 = /^\d+$/.test(pinyin);
+        if (!isT9) initials = this.derivePinyinInitials(pinyin, word) || initials;
+        if (!initials) initials = pinyin.slice(0, 1);
         var key = word + '\u0000' + pinyin;
         if (seen[key]) continue;
         seen[key] = true;
@@ -818,6 +878,7 @@ export default {
         fullPinyin += pinyin;
         initials += pinyin.slice(0, 1);
       }
+      if (!isT9) initials = this.derivePinyinInitials(fullPinyin, fullWord) || initials;
       if (fullWord && fullWord.length >= 1 && fullWord.length <= 6 && fullPinyin.length >= 1) {
         this.recordUserWord(fullWord, fullPinyin, initials);
       }
@@ -864,7 +925,6 @@ export default {
           this.userWordDict = this.userWordDict.slice(0, 500);
         }
       }
-      this.recordWordFrequency(word);
       this.scheduleUserWordDictSave();
     },
     buildUserCandidates(buffer) {
@@ -885,8 +945,12 @@ export default {
         for (var j = 0; j < keys.length; j++) {
           var keyInfo = keys[j];
           var keyValue = keyInfo.value || '';
+          if (keyInfo.type === 'initials' && item.word.length > 1 && keyValue.length < 2) continue;
           var isMatch = false;
           var matchLength = 0;
+          var isExact = keyValue === query;
+          var isPrefix = keyValue.indexOf(query) === 0;
+          if (isPrefix && !isExact && item.word.length > 1 && query.length < 2) continue;
           if (keyValue.indexOf(query) === 0) {
             isMatch = true;
             matchLength = query.length;
@@ -906,7 +970,8 @@ export default {
           }
           if (keyInfo.type === 'full') baseRank += 20;
           
-          var freqScore = Math.min(200, (this.userWordFreq[item.word] || 0) * 10);
+          var freqMultiplier = isExact ? 10 : 2;
+          var freqScore = Math.min(isExact ? 200 : 40, (this.userWordFreq[item.word] || 0) * freqMultiplier);
           rank = baseRank + freqScore;
           
           var prev = resultMap[item.word];
@@ -1086,7 +1151,8 @@ export default {
             w = sysList[i];
             if (!w || seenTxt[w]) continue;
             seenTxt[w] = true;
-            results.push({ word: w, rank: 420 - i, source: 'system', matchType: 'full' });
+            var sysFreqScore = Math.min(200, (this.userWordFreq[w] || 0) * 10);
+            results.push({ word: w, rank: 420 - i + sysFreqScore, source: 'system', matchType: 'full' });
           }
         }
       }
@@ -1244,34 +1310,29 @@ export default {
 
       // 26 键：拼音切分 + 单字/组合/简拼（移植 spell/ime.js）
       var merged = [];
-      var seen = {};
+      var mergedByWord = {};
       var raw = this.pinyinBuffer.toLowerCase();
       var self = this;
       var pushCands = function (cands, extra) {
         var offset = (extra && extra.rankOffset) ? extra.rankOffset : 0;
         for (var i = 0; i < cands.length; i++) {
           var c = cands[i];
-          if (!c || !c.word || seen[c.word]) continue;
-          seen[c.word] = true;
+          if (!c || !c.word) continue;
           var copy = {
             word: c.word,
             source: c.source || 'sys',
             rank: c.rank + offset,
-            consumeLength: extra ? extra.consumeLength : raw.length
+            consumeLength: extra && extra.consumeLength ? extra.consumeLength : (c.consumeLength || raw.length)
           };
           if (extra && extra.matchType) copy.matchType = extra.matchType;
-          merged.push(copy);
+          var prev = mergedByWord[copy.word];
+          if (!prev || copy.rank > prev.rank) mergedByWord[copy.word] = copy;
         }
       };
 
       // 1) 用户候选（简拼/全拼前缀）
       var userCandidates = this.buildUserCandidates(raw);
-      for (var ui = 0; ui < userCandidates.length; ui++) {
-        var uc = userCandidates[ui];
-        if (seen[uc.word]) continue;
-        seen[uc.word] = true;
-        merged.push(uc);
-      }
+      pushCands(userCandidates);
 
       // 2) 拼音切分候选
       var segResults = this.segPinyinFull(raw);
@@ -1299,10 +1360,9 @@ export default {
           if (!Object.prototype.hasOwnProperty.call(PY_TABLE, kk)) continue;
           if (kk.indexOf(sr2.tail) === 0 && kk !== sr2.tail) {
             var firstCh = PY_TABLE[kk][0];
-            if (!hintSeen[firstCh] && !seen[firstCh]) {
+            if (!hintSeen[firstCh] && !mergedByWord[firstCh]) {
               hintSeen[firstCh] = true;
-              seen[firstCh] = true;
-              merged.push({ word: firstCh, source: 'hint', rank: 15, consumeLength: raw.length });
+              pushCands([{ word: firstCh, source: 'hint', rank: 15 }], { consumeLength: raw.length });
             }
             extMatches.push(kk);
           }
@@ -1318,14 +1378,11 @@ export default {
             for (var pi3 = 0; pi3 < extSegs.length; pi3++) cLen += extSegs[pi3].length;
             for (var pi4 = 0; pi4 < Math.min(pcands.length, 3); pi4++) {
               var pc = pcands[pi4];
-              if (seen[pc.word]) continue;
-              seen[pc.word] = true;
-              merged.push({
+              pushCands([{
                 word: pc.word,
                 source: 'predict',
-                rank: pc.rank - 50,
-                consumeLength: cLen
-              });
+                rank: pc.rank - 50
+              }], { consumeLength: cLen });
             }
           }
         }
@@ -1346,6 +1403,9 @@ export default {
         }
       }
 
+      for (var mergedWord in mergedByWord) {
+        merged.push(mergedByWord[mergedWord]);
+      }
       merged.sort(function (a, b) { return b.rank - a.rank; });
       this.candidateList = merged.slice(0, 30);
     },
@@ -1450,6 +1510,79 @@ export default {
     switchLayout(id) {
       this.resetPinyinState(); this.exitSelectionMode();
       this.currentLayout = id;
+    },
+
+    ensureScans() {
+      if (this.scans) return this.scans;
+      var s = createScans();
+      if (!s.available()) {
+        this.scanHint = 'global 模块不可用，无法扫词';
+        return null;
+      }
+      var self = this;
+      s.on('ocrStart', function () {
+        self.scanning = true;
+        self.scanHint = '';
+      });
+      // OCR 原文优先，查词结果只在没拿到原文时兜底
+      s.on('ocrResult', function (text) {
+        self.scanning = false;
+        self.scanText = text;
+        self.scanHint = '';
+      });
+      s.on('wordResult', function (text) {
+        self.scanning = false;
+        if (!self.scanText) self.scanText = text;
+      });
+      s.on('error', function (msg) {
+        self.scanning = false;
+        self.scanHint = '扫描异常: ' + msg;
+      });
+      this.scans = s;
+      return s;
+    },
+
+    startScanWith(scanMethod) {
+      var s = this.ensureScans();
+      if (!s) return;
+      this.scanText = "";
+      this.scanHint = '';
+      if (!s.start(scanMethod)) {
+        this.scanEnabled = false;
+        if (!this.scanHint) this.scanHint = '启用扫词失败';
+        return;
+      }
+      this.scanEnabled = true;
+      this.scanning = true;
+    },
+
+    startWordScan() { this.startScanWith(SCAN_METHOD_WORD); },
+    startMultiLineScan() { this.startScanWith(SCAN_METHOD_MULTI_LINE); },
+
+    closeScan() {
+      if (this.scans) this.scans.disable();
+      this.scanEnabled = false;
+      this.scanning = false;
+      this.scanHint = '';
+    },
+
+    insertScanText() {
+      if (!this.scanText) return;
+      this.insertLogic(this.scanText);
+      this.scanText = "";
+    },
+
+    clearScanText() {
+      this.scanText = "";
+      this.scanHint = '';
+    },
+
+    releaseScans() {
+      if (!this.scans) return;
+      try { this.scans.release(); } catch(e) {}
+      this.scans = null;
+      this.scanEnabled = false;
+      this.scanning = false;
     },
 
     loadClipboardHistory() {
@@ -1899,4 +2032,89 @@ export default {
 }
 .sys-kb-hint { color: #44cc88; font-size: 14px; margin-bottom: 10px; text-align: center; }
 .sys-kb-preview { color: #cccccc; font-size: 16px; text-align: center; }
+
+/* ========== 扫词样式 ========== */
+.scan-area {
+  flex-direction: column;
+  padding-left: 8px;
+  padding-right: 8px;
+  padding-top: 6px;
+}
+
+.scan-result-scroll {
+  flex: 1;
+  background-color: #000000;
+  border-width: 1px;
+  border-color: #333333;
+  border-radius: 4px;
+  padding: 8px;
+}
+
+.scan-result-text {
+  color: #e0e0e0;
+  font-size: 16px;
+  line-height: 24px;
+}
+
+.scan-insert-row {
+  flex-direction: row;
+  height: 40px;
+  min-height: 40px;
+  max-height: 40px;
+  margin-top: 6px;
+  margin-bottom: 6px;
+}
+
+.scan-multiline-btn {
+  flex: 1;
+  margin-right: 6px;
+  background-color: #1a2f3a;
+  border-radius: 6px;
+  justify-content: center;
+  align-items: center;
+}
+
+.scan-multiline-btn:active {
+  background-color: #2a4a5a;
+}
+
+.scan-multiline-text {
+  color: #66bbee;
+  font-size: 14px;
+}
+
+.scan-insert-btn {
+  flex: 1;
+  margin-right: 6px;
+  background-color: #1a3a2a;
+  border-radius: 6px;
+  justify-content: center;
+  align-items: center;
+}
+
+.scan-insert-btn:active {
+  background-color: #2a5a3a;
+}
+
+.scan-insert-text {
+  color: #44cc88;
+  font-size: 14px;
+}
+
+.scan-clear-btn {
+  width: 80px;
+  background-color: #2a2a2a;
+  border-radius: 6px;
+  justify-content: center;
+  align-items: center;
+}
+
+.scan-clear-btn:active {
+  background-color: #3a3a3a;
+}
+
+.scan-clear-text {
+  color: #888888;
+  font-size: 13px;
+}
 </style>

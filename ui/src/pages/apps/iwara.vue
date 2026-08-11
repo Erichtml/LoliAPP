@@ -103,14 +103,12 @@
 
 <script>
 import { IWARA_API_URL, openKeyboard } from '../../res/base.js';
-import { acquireFetchUpdater, releaseFetchUpdater } from '../../base-page.js';
 
 export default {
   data: function () {
     return {
       bridge: null,
       Fetch: null,
-      fetchUpdateToken: null,
       Dbase: null,
       baseUrl: IWARA_API_URL,
       keyword: '',
@@ -172,13 +170,6 @@ export default {
       }, 300);
     }, 600);
   },
-  beforeDestroy: function () {
-    if (this.fetchUpdateToken) {
-      releaseFetchUpdater(this.fetchUpdateToken);
-      this.fetchUpdateToken = null;
-    }
-  },
-
   methods: {
     /* ===== 样式工具 ===== */
     tbs: function (t) {
@@ -239,7 +230,6 @@ export default {
           this.bridge = M;
           if (M.Fetch) {
             this.Fetch = M.Fetch;
-            this.fetchUpdateToken = acquireFetchUpdater(this.Fetch, 32);
           }
           this.Dbase = M.Datas || M.Dbase || null;
         }

@@ -82,14 +82,12 @@
 
 <script>
 import { XVIDS_API_URL, openKeyboard } from '../../res/base.js';
-import { acquireFetchUpdater, releaseFetchUpdater } from '../../base-page.js';
 
 export default {
   data: function () {
     return {
       bridge: null,
       Fetch: null,
-      fetchUpdateToken: null,
       baseUrl: XVIDS_API_URL,
       currentSource: 'xvideos',
       keyword: '',
@@ -147,12 +145,6 @@ export default {
     var self = this;
     setTimeout(function () { self.initBridge(); }, 600);
   },
-  beforeDestroy: function () {
-    if (this.fetchUpdateToken) {
-      releaseFetchUpdater(this.fetchUpdateToken);
-      this.fetchUpdateToken = null;
-    }
-  },
   methods: {
     resText: function (r) {
       if (r.text) return r.text();
@@ -178,7 +170,6 @@ export default {
           this.bridge = M;
           if (M.Fetch) {
             this.Fetch = M.Fetch;
-            this.fetchUpdateToken = acquireFetchUpdater(this.Fetch, 32);
           }
         }
       } catch (e) {}

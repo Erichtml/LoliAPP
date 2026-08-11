@@ -1877,26 +1877,42 @@ export default {
     },
     startShellDlPoll(fileName) {
       this.stopDlPoll();
-      this.dlPollTimer = setInterval(() => {
+      this._dlPollBusy = false;
+      this.dlPollTimer = setInterval(async () => {
         if (!this.dlShellPid) {
           this.stopDlPoll();
           return;
         }
-        let running = '0';
+        // exec 会 popen 后等子进程退出，下载期间每 500ms 冻结一次 JS 线程
+        if (this._dlPollBusy) return;
+        this._dlPollBusy = true;
         try {
-          const check = this.shell.exec(`sh -c "kill -0 ${this.dlShellPid} 2>/dev/null && echo 1 || echo 0"`);
-          running = ((typeof check === 'object' ? check.output : check) || '').trim();
-        } catch (e) {}
-        if (running === '1') return;
+          let running = '0';
+          try {
+            const check = await this.shellExecMaybeAsync(`sh -c "kill -0 ${this.dlShellPid} 2>/dev/null && echo 1 || echo 0"`);
+            running = ((typeof check === 'object' ? check.output : check) || '').trim();
+          } catch (e) {}
+          if (running === '1') return;
+          if (!this.dlPollTimer) return;
 
-        let out = '';
-        try {
-          const check = this.shell.exec(`ls -l "${this.downloadSavedPath}"`);
-          out = (typeof check === 'object' ? check.output : check) || "";
-        } catch (e2) {}
-        this.stopDlPoll();
-        this.finishDownloadByCheck(out.indexOf(fileName) !== -1);
+          let out = '';
+          try {
+            const check = await this.shellExecMaybeAsync(`ls -l "${this.downloadSavedPath}"`);
+            out = (typeof check === 'object' ? check.output : check) || "";
+          } catch (e2) {}
+          this.stopDlPoll();
+          this.finishDownloadByCheck(out.indexOf(fileName) !== -1);
+        } finally {
+          this._dlPollBusy = false;
+        }
       }, 500);
+    },
+    shellExecMaybeAsync(cmd) {
+      // 旧 .so 没有 execAsync，退回同步 exec，保证装机顺序无关
+      if (this.shell && typeof this.shell.execAsync === 'function') {
+        return this.shell.execAsync(cmd);
+      }
+      return Promise.resolve(this.shell.exec(cmd));
     },
     stopDlPoll() {
       if (this.dlPollTimer) clearInterval(this.dlPollTimer);

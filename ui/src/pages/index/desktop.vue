@@ -312,6 +312,9 @@ import {
 import { APP_VERSION2_URL, createAppDownloadUrl } from '../../res/base.js';
 import { nowVersion, isCvi } from '../../res/version.js';
 
+// Dbase.appendLog 是同步落盘（ensure_directory + fopen/fwrite/fclose），排查启动耗时才打开
+const DESKTOP_TRACE = false;
+
 export default {
   name: 'desktop',
   mixins: [musicMixin, qqBgMixin, chatyBgMixin, otherMixin],
@@ -544,6 +547,7 @@ export default {
       }
     },
     logDesktopTrace(step, detail) {
+      if (!DESKTOP_TRACE) return;
       try {
         var now = Date.now();
         if (!this.desktopTraceStartAt) this.desktopTraceStartAt = now;
@@ -890,8 +894,12 @@ export default {
     },
 
     syncDesktopRuntimeStatus() {
-      var runtime = this.buildDesktopRuntimeStatus();
-      var nextStr = JSON.stringify(runtime || {});
+      var runtime = this.buildDesktopRuntimeStatus() || {};
+      // updatedAt 每次都变，不能进比较键，否则去重永远不生效
+      var nextStr = JSON.stringify([
+        runtime.status, runtime.scene, runtime.source, runtime.priority,
+        runtime.pageKey, runtime.songTitle, runtime.songArtist
+      ]);
       if (nextStr === this.lastDesktopRuntimeStatusStr) return;
       this.lastDesktopRuntimeStatusStr = nextStr;
       writeDesktopRuntimeStatus(this, runtime);

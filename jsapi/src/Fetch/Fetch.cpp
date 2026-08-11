@@ -440,7 +440,9 @@ static void ShutdownSocket(curl_socket_t fd) {
 #endif
 }
 
-WebSocketSession::WebSocketSession(uint32_t id) : sessionId(id) {}
+WebSocketSession::WebSocketSession(uint32_t id) : sessionId(id) {
+    callbackFunc = JS_UNDEFINED;
+}
 
 WebSocketSession::~WebSocketSession() {
     shouldClose.store(true);
@@ -462,8 +464,33 @@ WebSocketSession::~WebSocketSession() {
 }
 
 void WebSocketSession::PushEvent(WSEvent evt) {
-    std::lock_guard<std::mutex> lock(eventMutex);
-    pendingEvents.push_back(std::move(evt));
+    {
+        std::lock_guard<std::mutex> lock(eventMutex);
+        pendingEvents.push_back(std::move(evt));
+    }
+    ScheduleDispatch();
+}
+
+void WebSocketSession::SetEventCallback(JSContext* ctx, JSValue func) {
+    {
+        std::lock_guard<std::mutex> lock(callbackMutex);
+        if (callbackCtx && !JS_IsUndefined(callbackFunc)) {
+            JS_FreeValue(callbackCtx, callbackFunc);
+        }
+        callbackCtx = ctx;
+        callbackFunc = func;
+    }
+    // 注册前 recv 线程可能已经攒下事件，补投一次，避免首批消息要等下一帧才被看到
+    ScheduleDispatch();
+}
+
+void WebSocketSession::ClearEventCallback() {
+    std::lock_guard<std::mutex> lock(callbackMutex);
+    if (callbackCtx && !JS_IsUndefined(callbackFunc)) {
+        JS_FreeValue(callbackCtx, callbackFunc);
+    }
+    callbackCtx = nullptr;
+    callbackFunc = JS_UNDEFINED;
 }
 
 std::vector<WSEvent> WebSocketSession::DrainEvents() {
@@ -471,6 +498,74 @@ std::vector<WSEvent> WebSocketSession::DrainEvents() {
     std::vector<WSEvent> result;
     result.swap(pendingEvents);
     return result;
+}
+
+static JSValue BuildWSEventArray(JSContext* ctx, const std::vector<WSEvent>& events) {
+    JSValue arr = JS_NewArray(ctx);
+    for (size_t i = 0; i < events.size(); i++) {
+        JSValue evt = JS_NewObject(ctx);
+
+        const char* typeStr = "message";
+        switch (events[i].type) {
+            case WSEventType::OPEN:    typeStr = "open";    break;
+            case WSEventType::MESSAGE: typeStr = "message"; break;
+            case WSEventType::BINARY:  typeStr = "binary";  break;
+            case WSEventType::CLOSE:   typeStr = "close";   break;
+            case WSEventType::ERROR:   typeStr = "error";   break;
+            case WSEventType::PONG:    typeStr = "pong";    break;
+        }
+
+        JS_SetPropertyStr(ctx, evt, "type", JS_NewString(ctx, typeStr));
+        JS_SetPropertyStr(ctx, evt, "data",
+                          JS_NewStringLen(ctx, events[i].data.data(), events[i].data.size()));
+        JS_SetPropertyStr(ctx, evt, "code", JS_NewInt32(ctx, events[i].closeCode));
+
+        JS_SetPropertyUint32(ctx, arr, (uint32_t)i, evt);
+    }
+    return arr;
+}
+
+void WebSocketSession::ScheduleDispatch() {
+    {
+        // 没注册回调时保持老行为：事件留在队列里等 poll() 取
+        std::lock_guard<std::mutex> lock(callbackMutex);
+        if (!callbackCtx || JS_IsUndefined(callbackFunc)) return;
+    }
+
+    if (dispatchScheduled.exchange(true)) return;
+
+    JQuick::sp<JQUTIL_NS::JQTemplateEnv> env = FetchAsyncManager::GetEnv();
+    if (env == NULL) {
+        dispatchScheduled.store(false);
+        return;
+    }
+
+    uint32_t id = sessionId;
+    // 只捕 sessionId：投递在途期间 session 可能已被 destroy，回到 JS 线程后重新查表才安全
+    env->postJSThread([id]() {
+        WebSocketSession* self = FetchAsyncManager::GetWebSocket(id);
+        if (!self) return;
+        self->dispatchScheduled.store(false);
+        if (FetchAsyncManager::IsShuttingDown()) return;
+
+        JSContext* ctx = nullptr;
+        JSValue func = JS_UNDEFINED;
+        {
+            std::lock_guard<std::mutex> lock(self->callbackMutex);
+            ctx = self->callbackCtx;
+            if (!ctx || JS_IsUndefined(self->callbackFunc)) return;
+            func = JS_DupValue(ctx, self->callbackFunc);
+        }
+
+        std::vector<WSEvent> events = self->DrainEvents();
+        if (!events.empty()) {
+            JSValue arr = BuildWSEventArray(ctx, events);
+            JSValue ret = JS_Call(ctx, func, JS_UNDEFINED, 1, &arr);
+            JS_FreeValue(ctx, ret);
+            JS_FreeValue(ctx, arr);
+        }
+        JS_FreeValue(ctx, func);
+    });
 }
 
 bool WebSocketSession::WaitReadable(int timeoutMs) {
@@ -1234,8 +1329,8 @@ void DownloadSession::Abort() {
 // 5. FetchAsyncManager 实现
 // ============================================================
 
-std::mutex FetchAsyncManager::queueMutex;
-std::queue<FetchAsyncManager::TaskResult> FetchAsyncManager::resultQueue;
+std::mutex FetchAsyncManager::envMutex;
+JQuick::sp<JQUTIL_NS::JQTemplateEnv> FetchAsyncManager::jsEnv;
 std::mutex FetchAsyncManager::streamMutex;
 std::unordered_map<uint32_t, std::unique_ptr<StreamSession>> FetchAsyncManager::streams;
 std::mutex FetchAsyncManager::wsMutex;
@@ -1247,6 +1342,16 @@ std::atomic<bool> FetchAsyncManager::shuttingDown{false};
 std::mutex FetchAsyncManager::pendingMutex;
 std::condition_variable FetchAsyncManager::pendingCv;
 int FetchAsyncManager::pendingFetchCount = 0;
+
+void FetchAsyncManager::SetEnv(JQUTIL_NS::JQTemplateEnv* env) {
+    std::lock_guard<std::mutex> lock(envMutex);
+    jsEnv = env;
+}
+
+JQuick::sp<JQUTIL_NS::JQTemplateEnv> FetchAsyncManager::GetEnv() {
+    std::lock_guard<std::mutex> lock(envMutex);
+    return jsEnv;
+}
 
 void FetchAsyncManager::EnqueueRequest(const std::string& url, const FetchOptionsData& opts,
                                        JSContext* ctx, JSValue resolveFunc, JSValue rejectFunc) {
@@ -1262,10 +1367,26 @@ void FetchAsyncManager::EnqueueRequest(const std::string& url, const FetchOption
             data = ExecuteCurlInternal(url, opts);
             aborted = shuttingDown.load();
         }
+
+        JQuick::sp<JQUTIL_NS::JQTemplateEnv> env;
         {
-            std::lock_guard<std::mutex> lock(queueMutex);
-            resultQueue.push({ctx, resolveFunc, rejectFunc, data, aborted});
+            std::lock_guard<std::mutex> lock(envMutex);
+            env = jsEnv;
         }
+
+        // 所有 JSValue 操作都必须回到 JS 线程执行；env 为空只可能出现在模块销毁后，
+        // 此时进程即将退出，放弃这两个句柄比在非 JS 线程上释放更安全。
+        if (env != NULL) {
+            env->postJSThread([ctx, resolveFunc, rejectFunc, data, aborted]() {
+                if (aborted || shuttingDown.load()) {
+                    JS_FreeValue(ctx, resolveFunc);
+                    JS_FreeValue(ctx, rejectFunc);
+                    return;
+                }
+                DeliverFetchResult(ctx, resolveFunc, rejectFunc, data);
+            });
+        }
+
         {
             std::lock_guard<std::mutex> lock(pendingMutex);
             pendingFetchCount--;
@@ -1374,56 +1495,43 @@ void FetchAsyncManager::DestroyDownload(uint32_t id) {
     session.reset();
 }
 
-void FetchAsyncManager::Update() {
-    std::lock_guard<std::mutex> lock(queueMutex);
-    while (!resultQueue.empty()) {
-        TaskResult task = resultQueue.front();
-        resultQueue.pop();
+void FetchAsyncManager::DeliverFetchResult(JSContext* ctx, JSValue resolveFunc, JSValue rejectFunc,
+                                           const FetchResponseData& data) {
+    if (data.success) {
+        JSValue resObj = JS_NewObject(ctx);
+        JS_SetPropertyStr(ctx, resObj, "status", JS_NewInt32(ctx, data.status));
+        JS_SetPropertyStr(ctx, resObj, "ok",
+            JS_NewBool(ctx, data.status >= 200 && data.status < 300));
+        JS_SetPropertyStr(ctx, resObj, "url", JS_NewString(ctx, data.url.c_str()));
+        JS_SetPropertyStr(ctx, resObj, "_body", JS_NewString(ctx, data.body.c_str()));
 
-        JSContext* ctx = task.ctx;
+        JS_SetPropertyStr(ctx, resObj, "text", JS_NewCFunction(ctx,
+            [](JSContext* ctx, JSValueConst this_val, int, JSValueConst*) -> JSValue {
+                return JS_GetPropertyStr(ctx, this_val, "_body");
+            }, "text", 0));
 
-        if (task.skipCallback) {
-            JS_FreeValue(ctx, task.resolveFunc);
-            JS_FreeValue(ctx, task.rejectFunc);
-            continue;
-        }
+        JS_SetPropertyStr(ctx, resObj, "json", JS_NewCFunction(ctx,
+            [](JSContext* ctx, JSValueConst this_val, int, JSValueConst*) -> JSValue {
+                JSValue bodyVal = JS_GetPropertyStr(ctx, this_val, "_body");
+                const char* cstr = JS_ToCString(ctx, bodyVal);
+                JSValue jsonVal = JS_ParseJSON(ctx, cstr, strlen(cstr), "<fetch>");
+                JS_FreeCString(ctx, cstr);
+                JS_FreeValue(ctx, bodyVal);
+                return jsonVal;
+            }, "json", 0));
 
-        if (task.data.success) {
-            JSValue resObj = JS_NewObject(ctx);
-            JS_SetPropertyStr(ctx, resObj, "status", JS_NewInt32(ctx, task.data.status));
-            JS_SetPropertyStr(ctx, resObj, "ok",
-                JS_NewBool(ctx, task.data.status >= 200 && task.data.status < 300));
-            JS_SetPropertyStr(ctx, resObj, "url", JS_NewString(ctx, task.data.url.c_str()));
-            JS_SetPropertyStr(ctx, resObj, "_body", JS_NewString(ctx, task.data.body.c_str()));
-
-            JS_SetPropertyStr(ctx, resObj, "text", JS_NewCFunction(ctx,
-                [](JSContext* ctx, JSValueConst this_val, int, JSValueConst*) -> JSValue {
-                    return JS_GetPropertyStr(ctx, this_val, "_body");
-                }, "text", 0));
-
-            JS_SetPropertyStr(ctx, resObj, "json", JS_NewCFunction(ctx,
-                [](JSContext* ctx, JSValueConst this_val, int, JSValueConst*) -> JSValue {
-                    JSValue bodyVal = JS_GetPropertyStr(ctx, this_val, "_body");
-                    const char* cstr = JS_ToCString(ctx, bodyVal);
-                    JSValue jsonVal = JS_ParseJSON(ctx, cstr, strlen(cstr), "<fetch>");
-                    JS_FreeCString(ctx, cstr);
-                    JS_FreeValue(ctx, bodyVal);
-                    return jsonVal;
-                }, "json", 0));
-
-            JSValue ret = JS_Call(ctx, task.resolveFunc, JS_UNDEFINED, 1, &resObj);
-            JS_FreeValue(ctx, ret);
-            JS_FreeValue(ctx, resObj);
-        } else {
-            JSValue errorMsg = JS_NewString(ctx, task.data.errorMsg.c_str());
-            JSValue ret = JS_Call(ctx, task.rejectFunc, JS_UNDEFINED, 1, &errorMsg);
-            JS_FreeValue(ctx, ret);
-            JS_FreeValue(ctx, errorMsg);
-        }
-
-        JS_FreeValue(ctx, task.resolveFunc);
-        JS_FreeValue(ctx, task.rejectFunc);
+        JSValue ret = JS_Call(ctx, resolveFunc, JS_UNDEFINED, 1, &resObj);
+        JS_FreeValue(ctx, ret);
+        JS_FreeValue(ctx, resObj);
+    } else {
+        JSValue errorMsg = JS_NewString(ctx, data.errorMsg.c_str());
+        JSValue ret = JS_Call(ctx, rejectFunc, JS_UNDEFINED, 1, &errorMsg);
+        JS_FreeValue(ctx, ret);
+        JS_FreeValue(ctx, errorMsg);
     }
+
+    JS_FreeValue(ctx, resolveFunc);
+    JS_FreeValue(ctx, rejectFunc);
 }
 
 void FetchAsyncManager::ReleaseAll() {
@@ -1446,7 +1554,10 @@ void FetchAsyncManager::ReleaseAll() {
     {
         std::lock_guard<std::mutex> lock(wsMutex);
         for (auto& pair : webSockets) {
-            if (pair.second) pair.second->Close(1000, "App Exiting");
+            if (!pair.second) continue;
+            // ReleaseAll 由 JS 侧 release() 触发，仍在 JS 线程上，这里正是释放回调句柄的时机
+            pair.second->ClearEventCallback();
+            pair.second->Close(1000, "App Exiting");
         }
         webSockets.clear();
     }
@@ -1456,15 +1567,6 @@ void FetchAsyncManager::ReleaseAll() {
             if (pair.second) pair.second->Abort();
         }
         downloads.clear();
-    }
-    {
-        std::lock_guard<std::mutex> lock(queueMutex);
-        while (!resultQueue.empty()) {
-            TaskResult task = resultQueue.front();
-            resultQueue.pop();
-            JS_FreeValue(task.ctx, task.resolveFunc);
-            JS_FreeValue(task.ctx, task.rejectFunc);
-        }
     }
 }
 
@@ -1548,6 +1650,8 @@ JSValue FetchBridge::CreateClass(JQUTIL_NS::JQModuleEnv* env) {
     JSContext* ctx = env->getContext();
     JSValue obj = JS_NewObject(ctx);
 
+    FetchAsyncManager::SetEnv(env);
+
     JS_SetPropertyStr(ctx, obj, "fetch",
         JS_NewCFunction(ctx, FetchBridge::JsFetch, "fetch", 2));
 
@@ -1560,12 +1664,6 @@ JSValue FetchBridge::CreateClass(JQUTIL_NS::JQModuleEnv* env) {
 
     JS_SetPropertyStr(ctx, obj, "downloadFile",
         JS_NewCFunction(ctx, FetchBridge::JsDownloadFile, "downloadFile", 3));
-
-    JS_SetPropertyStr(ctx, obj, "__update",
-        JS_NewCFunction(ctx, [](JSContext*, JSValueConst, int, JSValueConst*) -> JSValue {
-            FetchAsyncManager::Update();
-            return JS_UNDEFINED;
-        }, "__update", 0));
 
     JS_SetPropertyStr(ctx, obj, "release",
         JS_NewCFunction(ctx, [](JSContext*, JSValueConst, int, JSValueConst*) -> JSValue {
@@ -1773,6 +1871,8 @@ JSValue FetchBridge::JsWebSocketConstructor(JSContext* ctx, JSValueConst new_tar
         JS_NewCFunction(ctx, FetchBridge::JsWsPing, "ping", 1));
     JS_SetPropertyStr(ctx, wsObj, "poll",
         JS_NewCFunction(ctx, FetchBridge::JsWsPoll, "poll", 0));
+    JS_SetPropertyStr(ctx, wsObj, "setEventCallback",
+        JS_NewCFunction(ctx, FetchBridge::JsWsSetEventCallback, "setEventCallback", 1));
     JS_SetPropertyStr(ctx, wsObj, "getReadyState",
         JS_NewCFunction(ctx, FetchBridge::JsWsGetReadyState, "getReadyState", 0));
     JS_SetPropertyStr(ctx, wsObj, "destroy",
@@ -1849,30 +1949,23 @@ JSValue FetchBridge::JsWsPoll(JSContext* ctx, JSValueConst this_val, int argc, J
     WebSocketSession* ws = FetchAsyncManager::GetWebSocket(id);
     if (!ws) return JS_NewArray(ctx);
 
-    auto events = ws->DrainEvents();
-    JSValue arr = JS_NewArray(ctx);
+    std::vector<WSEvent> events = ws->DrainEvents();
+    return BuildWSEventArray(ctx, events);
+}
 
-    for (size_t i = 0; i < events.size(); i++) {
-        JSValue evt = JS_NewObject(ctx);
+JSValue FetchBridge::JsWsSetEventCallback(JSContext* ctx, JSValueConst this_val,
+                                          int argc, JSValueConst* argv) {
+    uint32_t id = GetSessionId(ctx, this_val);
+    WebSocketSession* ws = FetchAsyncManager::GetWebSocket(id);
+    if (!ws) return JS_UNDEFINED;
 
-        const char* typeStr = "message";
-        switch (events[i].type) {
-            case WSEventType::OPEN:    typeStr = "open";    break;
-            case WSEventType::MESSAGE: typeStr = "message"; break;
-            case WSEventType::BINARY:  typeStr = "binary";  break;
-            case WSEventType::CLOSE:   typeStr = "close";   break;
-            case WSEventType::ERROR:   typeStr = "error";   break;
-            case WSEventType::PONG:    typeStr = "pong";    break;
-        }
-
-        JS_SetPropertyStr(ctx, evt, "type", JS_NewString(ctx, typeStr));
-        JS_SetPropertyStr(ctx, evt, "data", JS_NewStringLen(ctx, events[i].data.data(), events[i].data.size()));
-        JS_SetPropertyStr(ctx, evt, "code", JS_NewInt32(ctx, events[i].closeCode));
-
-        JS_SetPropertyUint32(ctx, arr, (uint32_t)i, evt);
+    if (argc < 1 || !JS_IsFunction(ctx, argv[0])) {
+        ws->ClearEventCallback();
+        return JS_UNDEFINED;
     }
 
-    return arr;
+    ws->SetEventCallback(ctx, JS_DupValue(ctx, argv[0]));
+    return JS_UNDEFINED;
 }
 
 JSValue FetchBridge::JsWsGetReadyState(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
@@ -1884,6 +1977,9 @@ JSValue FetchBridge::JsWsGetReadyState(JSContext* ctx, JSValueConst this_val, in
 
 JSValue FetchBridge::JsWsDestroy(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
     uint32_t id = GetSessionId(ctx, this_val);
+    // 回调句柄必须在 JS 线程释放；DestroyWebSocket 会把 session 挪到 detached 线程上销毁
+    WebSocketSession* ws = FetchAsyncManager::GetWebSocket(id);
+    if (ws) ws->ClearEventCallback();
     FetchAsyncManager::DestroyWebSocket(id);
     return JS_UNDEFINED;
 }

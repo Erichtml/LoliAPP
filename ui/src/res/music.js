@@ -163,9 +163,14 @@ export const musicMixin = {
           mode: this.playMode, volume: this.audioVolume, speed: this.audioPlaybackRate,
           nowPlaying: nowPlaying
         };
-        var newStateStr = JSON.stringify(newState);
-        if (this._lastSavedStateStr === newStateStr) return;
-        this._lastSavedStateStr = newStateStr;
+        // position 每 500ms 都在变，不能进比较键，否则播放时每 tick 都要落盘一次；
+        // 没有消费方读取 position，写入的 newState 仍带着当前值
+        var newStateKey = JSON.stringify([
+          newState.playing, newState.paused, newState.duration,
+          newState.mode, newState.volume, newState.speed, newState.nowPlaying
+        ]);
+        if (this._lastSavedStateStr === newStateKey) return;
+        this._lastSavedStateStr = newStateKey;
         this.$Dbase.write('desktop_player_state', newState);
       } catch(e) {}
     },

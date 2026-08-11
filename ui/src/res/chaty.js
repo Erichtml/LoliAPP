@@ -1,7 +1,6 @@
 // chaty.js - Chaty 专用前后台 Mixin
 import { CHATY_AVATAR_URL, CHATY_WS_URL, openKeyboard, pushDesktopNotification, clearDesktopNotifications } from './base.js';
 import { readDesktopActivity, readDesktopRuntimeStatus } from './activity-status.js';
-import { acquireFetchUpdater, releaseFetchUpdater } from '../base-page.js';
 
 const CHATY_HEARTBEAT_INTERVAL = 15000;
 const CHATY_STATUS_CACHE_TTL = 5000;
@@ -784,10 +783,6 @@ export const chatyMixin = {
 
   beforeDestroy: function () {
     this._stopBgSync();
-    if (this._fetchUpdateToken) {
-      releaseFetchUpdater(this._fetchUpdateToken);
-      this._fetchUpdateToken = null;
-    }
   },
 
   methods: {
@@ -807,8 +802,6 @@ export const chatyMixin = {
         this.$qqShell = (actualM.Shell && typeof actualM.Shell.exec === 'function') ? actualM.Shell : null;
         this.$qqDbase = (actualM.Datas && typeof actualM.Datas.read === 'function') ? actualM.Datas
                       : (actualM.Dbase && typeof actualM.Dbase.read === 'function') ? actualM.Dbase : null;
-
-        this._fetchUpdateToken = acquireFetchUpdater(this.$qqFetch, 32);
       }
 
       this.initDatabase();
@@ -3071,6 +3064,7 @@ export const chatyBgMixin = {
         }
       }
       this._chatyBgInitialSyncTimers = [];
+      this._chatyBgPushBound = false;
       this._chatyBgAuthSent = false;
       this._chatyBgAuthSending = false;
       this._chatyBgHbSending = false;
@@ -3098,10 +3092,6 @@ export const chatyBgMixin = {
         try { this.chatyBgWs.close(); } catch(e) {}
         try { this.chatyBgWs.destroy(); } catch(e) {}
         this.chatyBgWs = null;
-      }
-      if (this._chatyBgFetchToken) {
-        releaseFetchUpdater(this._chatyBgFetchToken);
-        this._chatyBgFetchToken = null;
       }
     },
 
@@ -3389,6 +3379,7 @@ export const chatyBgMixin = {
         this._chatyBgConnecting = true;
         this.chatyBgWs = new this.$chatyBgFetch.WebSocket(url, [], { verifySSL: false });
         this.chatyBgConnected = false;
+        this._chatyBgPushBound = false;
         this.chatyBgNick = config.selfNick || '';
         if (typeof this.logDesktopTrace === 'function') this.logDesktopTrace('chaty_startChatyBackground_socket_created');
 
@@ -3420,24 +3411,35 @@ export const chatyBgMixin = {
 
     _resetChatyBgLoopTimers: function () {
       if (this.chatyBgWsTimer) { clearInterval(this.chatyBgWsTimer); this.chatyBgWsTimer = null; }
-      if (this._chatyBgFetchToken) {
-        releaseFetchUpdater(this._chatyBgFetchToken);
-        this._chatyBgFetchToken = null;
+      if (!this.chatyBgWs) {
+        this._chatyBgPushBound = false;
+        return;
       }
-      if (!this.chatyBgWs) return;
+
+      // 原生推送下前后台不再需要区分间隔，这里整个调用退化成空操作
+      if (typeof this.chatyBgWs.setEventCallback === 'function') {
+        if (this._chatyBgPushBound) return;
+        var that = this;
+        this.chatyBgWs.setEventCallback(function (events) { that._consumeChatyBgEvents(events); });
+        this._chatyBgPushBound = true;
+        return;
+      }
 
       var pollMs = this._chatyFgActive ? 100 : 500;
-      var updateMs = this._chatyFgActive ? 50 : 250;
       var self = this;
       this.chatyBgWsTimer = setInterval(function () { self.pollChatyBg(); }, pollMs);
-
-      this._chatyBgFetchToken = acquireFetchUpdater(this.$chatyBgFetch, updateMs);
     },
 
     pollChatyBg: function () {
       if (!this.chatyBgWs) return;
+      var events = null;
+      try { events = this.chatyBgWs.poll(); } catch (e) { this.handleChatyBgDisconnect(); return; }
+      this._consumeChatyBgEvents(events);
+    },
+
+    _consumeChatyBgEvents: function (events) {
+      if (!this.chatyBgWs) return;
       try {
-        var events = this.chatyBgWs.poll();
         if (events && events.length > 0) {
           for (var i = 0; i < events.length; i++) {
             var ev = events[i] || {};

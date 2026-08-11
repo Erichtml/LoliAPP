@@ -1,5 +1,4 @@
 import { openKeyboard, pushDesktopNotification, clearDesktopNotifications } from './base.js';
-import { acquireFetchUpdater, releaseFetchUpdater } from '../base-page.js';
 
 const QQBOT_DB_KEY_POPUP_NOTICE = 'ob_popup_notice_enabled';
 
@@ -99,10 +98,6 @@ export const qqbotMixin = {
     if (!this.backgroundMode) {
       this.disconnectWS();
     }
-    if (this._qqFetchUpdateToken) {
-      releaseFetchUpdater(this._qqFetchUpdateToken);
-      this._qqFetchUpdateToken = null;
-    }
   },
 
   methods: {
@@ -121,8 +116,6 @@ export const qqbotMixin = {
         this.$qqFetch = (actualM.Fetch && typeof actualM.Fetch.fetch === 'function') ? actualM.Fetch : null;
         this.$qqDbase = (actualM.Datas && typeof actualM.Datas.read === 'function') ? actualM.Datas
                       : (actualM.Dbase && typeof actualM.Dbase.read === 'function') ? actualM.Dbase : null;
-
-        this._qqFetchUpdateToken = acquireFetchUpdater(this.$qqFetch, 32);
       }
 
       this.initDatabase();
@@ -356,7 +349,7 @@ export const qqbotMixin = {
 
     getMessagesArray: function (chatType, chatId) {
       var key = chatType + '_' + chatId;
-      if (!this.messageStore[key]) {
+      if (!Array.isArray(this.messageStore[key])) {
         var dbMessages = this.loadMessagesFromDB(chatType, chatId);
         this.messageStore[key] = dbMessages || [];
       }
@@ -365,7 +358,43 @@ export const qqbotMixin = {
 
     loadMessagesFromDB: function (chatType, chatId) {
       if (!this.$qqDbase || !this.dbInitialized) return [];
-      try { return this.$qqDbase.read('ob_msg_' + chatType + '_' + chatId) || []; } catch (e) { return []; }
+      try {
+        var stored = this.$qqDbase.read('ob_msg_' + chatType + '_' + chatId);
+        if (!Array.isArray(stored)) return [];
+        var messages = [];
+        for (var i = 0; i < stored.length; i++) {
+          var message = this.normalizeStoredMessage(stored[i]);
+          if (message) messages.push(message);
+        }
+        return messages;
+      } catch (e) { return []; }
+    },
+
+    normalizeStoredMessage: function (message) {
+      if (!message || typeof message !== 'object' || Array.isArray(message)) return null;
+      var normalized = {
+        senderName: this.qqSafeString(message.senderName || message.senderId || ''),
+        senderId: this.qqSafeString(message.senderId || ''),
+        text: this.qqSafeString(message.text || ''),
+        msgId: message.msgId === undefined || message.msgId === null ? null : this.qqSafeString(message.msgId),
+        localId: this.qqSafeString(message.localId || ''),
+        sendStatus: this.qqSafeString(message.sendStatus || ''),
+        time: Number(message.time) || 0,
+        isSelf: message.isSelf === true
+      };
+      if (Array.isArray(message.parts)) {
+        var parts = [];
+        for (var j = 0; j < message.parts.length && j < 200; j++) {
+          var part = this.normalizeMessagePart(message.parts[j]);
+          if (part) parts.push(part);
+        }
+        normalized.parts = parts;
+      } else {
+        normalized.parts = [];
+      }
+      if (this.qqIsSafeRawPayload(message.rawMessage)) normalized.rawMessage = message.rawMessage;
+      if (this.qqIsSafeRawPayload(message.rawPacket)) normalized.rawPacket = message.rawPacket;
+      return normalized;
     },
 
     saveChatMessagesToDB: function (chatType, chatId) {
@@ -515,8 +544,32 @@ export const qqbotMixin = {
         this.ws = new this.$qqFetch.WebSocket(url, [], { verifySSL: false });
         this.wsConnected = false;
         this._wsIdleTicks = 0;
-        this._resetWsLoop(80);
+        this._attachWsEvents();
         this.showSettings = false;
+      } catch (e) {}
+    },
+
+    _attachWsEvents: function () {
+      if (!this.ws) return;
+      var self = this;
+      // 旧版 libjsapi_bridge.so 没有 setEventCallback，退回原来的轮询
+      if (typeof this.ws.setEventCallback === 'function') {
+        this.ws.setEventCallback(function (events) { self._consumeWsEvents(events); });
+        return;
+      }
+      this._resetWsLoop(80);
+    },
+
+    _consumeWsEvents: function (events) {
+      if (!this.ws) return;
+      try {
+        for (var i = 0; i < (events ? events.length : 0); i++) {
+          this.handleWSEvent(events[i]);
+        }
+        // 沿用轮询时的判定，不依赖 open/close 事件与 readyState 的先后顺序
+        var st = this.ws.getReadyState();
+        if (st === 1 && !this.wsConnected) { this.wsConnected = true; this.onConnected(); }
+        else if (st === 3 && this.wsConnected) { this.wsConnected = false; }
       } catch (e) {}
     },
 
@@ -1154,7 +1207,7 @@ export const qqbotMixin = {
             var ps = this.parseTextParts(ts);
             for (var j = 0; j < ps.length; j++) arr.push(ps[j]);
           } else if (t === 'image') {
-            var u = sd.url || sd.file || '';
+            var u = this.qqSafeMediaUrl(sd.url || sd.file || '');
             if (u) {
               if (u.indexOf('base64://') === 0) {
                 u = 'data:image/jpeg;base64,' + u.slice(9);
@@ -1236,26 +1289,107 @@ export const qqbotMixin = {
       return parts;
     },
 
-    getMsgParts: function(m) {
-      if (m && Array.isArray(m.parts) && m.parts.length > 0) {
-        var needsReparse = false;
-        for (var i = 0; i < m.parts.length; i++) {
-          var part = m.parts[i];
-          if (!part) continue;
-          if (part.type === 'forward' && !part.previewText && !part.altForwardId && m.rawPacket) {
-            needsReparse = true;
-            break;
-          }
-          // 兜底：历史数据里后台引擎产生的英文占位（[video]/[file]/[forward]/[mface]），有原始包时重解析
-          if (part.type === 'text' && part.text && /^\[(video|file|forward|mface|record)\]$/.test(part.text) && (m.rawPacket || m.rawMessage)) {
-            needsReparse = true;
-            break;
-          }
-        }
-        if (!needsReparse) return m.parts;
+    qqSafeString: function (value) {
+      if (value === undefined || value === null) return '';
+      if (typeof value === 'string') return value;
+      if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+      return '';
+    },
+
+    qqSafeMediaUrl: function (value) {
+      if (value && typeof value === 'object' && !Array.isArray(value)) {
+        value = value.url || value.src || value.file || value.path || '';
       }
-      var rawMsg = m ? (m.rawPacket && m.rawPacket.message !== undefined ? m.rawPacket.message : (m.rawMessage !== undefined ? m.rawMessage : m.text)) : '';
-      return this.parseMessageParts(rawMsg, m && m.rawPacket ? m.rawPacket : null);
+      var url = this.qqSafeString(value).replace(/[\r\n]/g, ' ').trim();
+      if (url.length > 2097152) return '';
+      if (url.length > 8192 && url.indexOf('data:') !== 0 && url.indexOf('base64://') !== 0) return '';
+      return url;
+    },
+
+    qqIsSafeRawPayload: function (value) {
+      if (value === undefined || value === null) return false;
+      try {
+        return JSON.stringify(value).length <= 262144;
+      } catch (e) {
+        return false;
+      }
+    },
+
+    normalizeMessagePart: function (part) {
+      if (!part || typeof part !== 'object' || Array.isArray(part)) return null;
+      var type = this.qqSafeString(part.type);
+      if (type === 'text') {
+        var text = this.qqSafeString(part.text);
+        return text ? { type: 'text', text: text } : null;
+      }
+      if (type === 'at') return { type: 'at', qq: this.qqSafeString(part.qq), name: this.qqSafeString(part.name || part.text) };
+      if (type === 'reply') return { type: 'reply', id: this.qqSafeString(part.id), text: this.qqSafeString(part.text) };
+      if (type === 'image' || type === 'mface' || type === 'video' || type === 'record') {
+        var src = this.qqSafeMediaUrl(part.src || part.url || part.file || part.path);
+        if (!src) {
+          var labels = { image: '[图片解析失败]', mface: '[表情包解析失败]', video: '[视频解析失败]', record: '[语音解析失败]' };
+          return { type: 'text', text: labels[type] };
+        }
+        var mediaPart = { type: type, src: src };
+        if (type === 'mface') mediaPart.summary = this.qqSafeString(part.summary);
+        if (type === 'record') {
+          mediaPart.name = this.qqSafeString(part.name || '语音消息');
+          mediaPart.durationMs = Number(part.durationMs) || 0;
+        }
+        return mediaPart;
+      }
+      if (type === 'file') {
+        return {
+          type: 'file',
+          src: this.qqSafeMediaUrl(part.src || part.url || part.file || part.path),
+          name: this.qqSafeString(part.name || '文件'),
+          size: Number(part.size) || 0,
+          fileId: this.qqSafeString(part.fileId || part.file_id),
+          busid: this.qqSafeString(part.busid),
+          groupId: this.qqSafeString(part.groupId || part.group_id),
+          userId: this.qqSafeString(part.userId || part.user_id)
+        };
+      }
+      if (type === 'forward') {
+        return {
+          type: 'forward',
+          forwardId: this.qqSafeString(part.forwardId || part.forward_id || part.id),
+          altForwardId: this.qqSafeString(part.altForwardId),
+          title: this.qqSafeString(part.title || '转发聊天记录'),
+          previewText: this.qqSafeString(part.previewText || part.preview || part.text)
+        };
+      }
+      return { type: 'text', text: type ? '[' + type + ']' : '[消息解析失败]' };
+    },
+
+    getMsgParts: function(m) {
+      try {
+        if (m && Array.isArray(m.parts) && m.parts.length > 0) {
+          var validParts = [];
+          var needsReparse = false;
+          for (var i = 0; i < m.parts.length; i++) {
+            var part = m.parts[i];
+            if (!part || typeof part !== 'object') continue;
+            var normalizedPart = this.normalizeMessagePart(part);
+            if (normalizedPart) validParts.push(normalizedPart);
+            if (part.type === 'forward' && !part.previewText && !part.altForwardId && m.rawPacket) {
+              needsReparse = true;
+              break;
+            }
+            if (part.type === 'text' && part.text && /^\[(video|file|forward|mface|record)\]$/.test(part.text) && (m.rawPacket || m.rawMessage)) {
+              needsReparse = true;
+              break;
+            }
+          }
+          if (!needsReparse && validParts.length > 0) return validParts;
+        }
+        var rawMsg = m ? (m.rawPacket && m.rawPacket.message !== undefined ? m.rawPacket.message : (m.rawMessage !== undefined ? m.rawMessage : m.text)) : '';
+        var parsed = this.parseMessageParts(rawMsg, m && m.rawPacket ? m.rawPacket : null);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      } catch (e) {}
+      var fallback = m && m.text !== undefined && m.text !== null ? String(m.text) : '[消息解析失败]';
+      if (!fallback) fallback = '[消息解析失败]';
+      return [{ type: 'text', text: fallback }];
     },
 
     isOnlyImage: function(m) {
@@ -1448,6 +1582,7 @@ export const qqBgMixin = {
         this.qqBgConnected = false;
         this.qqBgNick = config.selfNick || '';
         this._qqBgIdleTicks = 0;
+        this._qqBgPushBound = false;
         this._resetQQBgLoopTimers();
         if (typeof this.logDesktopTrace === 'function') this.logDesktopTrace('qq_startQQBackground_socket_created');
       } catch(e) {}
@@ -1455,36 +1590,38 @@ export const qqBgMixin = {
 
     _resetQQBgLoopTimers: function () {
       if (this.qqBgWsTimer) { clearInterval(this.qqBgWsTimer); this.qqBgWsTimer = null; }
-      if (this._qqBgFetchToken) {
-        releaseFetchUpdater(this._qqBgFetchToken);
-        this._qqBgFetchToken = null;
-      }
       if (!this.qqBgWs) {
         this._qqBgPollMs = 0;
         this._qqBgIdleTicks = 0;
+        this._qqBgPushBound = false;
+        return;
+      }
+
+      // 原生推送下前后台不再需要区分间隔，这里整个调用退化成空操作
+      if (typeof this.qqBgWs.setEventCallback === 'function') {
+        if (this._qqBgPushBound) return;
+        var that = this;
+        this.qqBgWs.setEventCallback(function (events) { that._consumeQQBgEvents(events); });
+        this._qqBgPushBound = true;
+        this._qqBgPollMs = 0;
         return;
       }
 
       var pollMs = this._qqFgActive ? 120 : 400;
-      var updateMs = this._qqFgActive ? 80 : 200;
       this._qqBgPollMs = pollMs;
       var self = this;
       this.qqBgWsTimer = setInterval(function() { self.pollQQBg(); }, pollMs);
-      this._qqBgFetchToken = acquireFetchUpdater(this.$qqBgFetch, updateMs);
     },
 
     stopQQBackground: function () {
       if (this.qqBgWsTimer) { clearInterval(this.qqBgWsTimer); this.qqBgWsTimer = null; }
       this._qqBgPollMs = 0;
       this._qqBgIdleTicks = 0;
+      this._qqBgPushBound = false;
       if (this.qqBgWs) {
         try { this.qqBgWs.close(); } catch(e) {}
         try { this.qqBgWs.destroy(); } catch(e) {}
         this.qqBgWs = null;
-      }
-      if (this._qqBgFetchToken) {
-        releaseFetchUpdater(this._qqBgFetchToken);
-        this._qqBgFetchToken = null;
       }
       this.qqBgConnected = false;
       this.syncQQBgState();
@@ -1493,18 +1630,21 @@ export const qqBgMixin = {
 
     pollQQBg: function () {
       if (!this.qqBgWs) return;
+      var events = [];
+      try { events = this.qqBgWs.poll() || []; } catch (e) { return; }
+      if (events.length > 0) this._qqBgIdleTicks = 0;
+      else this._qqBgIdleTicks += 1;
+      var shouldCheckState = events.length > 0 || !this.qqBgConnected || (this._qqBgIdleTicks % 4 === 0);
+      this._consumeQQBgEvents(events, shouldCheckState);
+    },
+
+    _consumeQQBgEvents: function (events, checkState) {
+      if (!this.qqBgWs) return;
       try {
-        var events = this.qqBgWs.poll() || [];
-        if (events && events.length > 0) {
-          this._qqBgIdleTicks = 0;
-          for (var i = 0; i < events.length; i++) {
-            this.handleQQBgEvent(events[i]);
-          }
-        } else {
-          this._qqBgIdleTicks += 1;
+        for (var i = 0; i < (events ? events.length : 0); i++) {
+          this.handleQQBgEvent(events[i]);
         }
-        var shouldCheckState = events.length > 0 || !this.qqBgConnected || (this._qqBgIdleTicks % 4 === 0);
-        if (!shouldCheckState) return;
+        if (checkState === false) return;
         var st = this.qqBgWs.getReadyState();
         if (st === 1 && !this.qqBgConnected) {
           this.qqBgConnected = true;
@@ -1602,7 +1742,7 @@ export const qqBgMixin = {
       if (data.sender) senderName = data.sender.card || data.sender.nickname || String(data.sender.user_id || '');
 
       var textPreview = this.qqExtractText(data.message);
-      var parts = this.qqParseMessageParts(data.message);
+      var parts = this.qqParseMessageParts(data.message, data);
 
       var chatName = '';
       if (isGroup) {
@@ -1778,7 +1918,7 @@ export const qqBgMixin = {
       if (Array.isArray(message)) {
         return message.map(function(seg) {
           if (!seg) return '';
-          var t = seg.type || '', sd = seg.data || {};
+          var t = seg.type || '', sd = seg.data && typeof seg.data === 'object' ? seg.data : {};
           if (t === 'text') return sd.text || '';
           if (t === 'image') return '[图片]';
           if (t === 'face') return '[表情]';
@@ -1794,7 +1934,7 @@ export const qqBgMixin = {
       return String(message || '');
     },
 
-    qqParseMessageParts: function (message) {
+    qqParseMessageParts: function (message, packet) {
       if (Array.isArray(message)) {
         var arr = [];
         for (var i = 0; i < message.length; i++) {
@@ -1803,9 +1943,14 @@ export const qqBgMixin = {
           var t = seg.type || '', sd = seg.data || {};
           if (t === 'text') { arr.push({ type: 'text', text: sd.text || '' }); }
           else if (t === 'image') {
-            var u = sd.url || sd.file || '';
+            var rawImageUrl = sd.url || sd.file || '';
+            if (rawImageUrl && typeof rawImageUrl === 'object' && !Array.isArray(rawImageUrl)) {
+              rawImageUrl = rawImageUrl.url || rawImageUrl.src || rawImageUrl.file || rawImageUrl.path || '';
+            }
+            var u = typeof rawImageUrl === 'string' ? rawImageUrl.replace(/[\r\n]/g, ' ').trim() : '';
             if (u.indexOf('base64://') === 0) u = 'data:image/jpeg;base64,' + u.slice(9);
-            arr.push({ type: 'image', src: u });
+            if (u) arr.push({ type: 'image', src: u });
+            else arr.push({ type: 'text', text: '[图片]' });
           }
           else if (t === 'at') {
             arr.push({ type: 'at', qq: String(sd.qq || ''), name: sd.name || sd.text || '' });
@@ -1814,7 +1959,11 @@ export const qqBgMixin = {
             arr.push({ type: 'reply', id: String(sd.id || ''), text: sd.text || '' });
           }
           else if (t === 'video') {
-            var v = sd.url || sd.file || sd.path || sd.video || '';
+            var rawVideoUrl = sd.url || sd.file || sd.path || sd.video || '';
+            if (rawVideoUrl && typeof rawVideoUrl === 'object' && !Array.isArray(rawVideoUrl)) {
+              rawVideoUrl = rawVideoUrl.url || rawVideoUrl.src || rawVideoUrl.file || rawVideoUrl.path || '';
+            }
+            var v = typeof rawVideoUrl === 'string' ? rawVideoUrl.replace(/[\r\n]/g, ' ').trim() : '';
             if (v) arr.push({ type: 'video', src: v });
             else arr.push({ type: 'text', text: '[视频]' });
           }
@@ -1824,7 +1973,10 @@ export const qqBgMixin = {
               name: String(sd.name || sd.file_name || sd.filename || '文件'),
               size: sd.size || sd.file_size || sd.filesize || '',
               fileId: String(sd.file_id || sd.fileId || ''),
-              url: sd.url || sd.file || ''
+              src: sd.url || sd.download_url || sd.downloadUrl || sd.file_url || sd.fileUrl || sd.file || sd.path || '',
+              busid: sd.busid !== undefined && sd.busid !== null ? String(sd.busid) : '',
+              groupId: packet && packet.group_id !== undefined && packet.group_id !== null ? String(packet.group_id) : '',
+              userId: packet && packet.user_id !== undefined && packet.user_id !== null ? String(packet.user_id) : ''
             });
           }
           else if (t === 'forward') {

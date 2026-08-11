@@ -212,7 +212,6 @@
 
 <script>
 import { SHOP_LIST_URL, openKeyboard } from '../../res/base.js';
-import { acquireFetchUpdater, releaseFetchUpdater } from '../../base-page.js';
 
 export default {
   data: function () {
@@ -238,7 +237,6 @@ export default {
       dlPollTimer: null,
       dlTimeoutTimer: null,
       deviceReloadTimer: null,
-      fetchUpdateToken: null,
       dlShellPid: '',
       dlActive: false,
       dlProgress: 0,
@@ -273,10 +271,6 @@ export default {
       try { this.dlHandle.abort(); } catch (e) {}
       try { this.dlHandle.destroy(); } catch (e) {}
       this.dlHandle = null;
-    }
-    if (this.fetchUpdateToken) {
-      releaseFetchUpdater(this.fetchUpdateToken);
-      this.fetchUpdateToken = null;
     }
     if (this.deviceReloadTimer) {
       clearTimeout(this.deviceReloadTimer);
@@ -329,7 +323,6 @@ export default {
           this.Shell = M.Shell || (M.default && M.default.Shell) || this.Shell;
           if (M.Fetch) {
             this.Fetch = M.Fetch;
-            this.fetchUpdateToken = acquireFetchUpdater(this.Fetch, 32);
           }
           this.Dbase = M.Datas || M.Dbase || null;
         }
@@ -1001,6 +994,7 @@ export default {
         self._cleanDownloadState(ch);
         self.closeDetail();
       }, 120000);
+      self._dlPollBusy = false;
       self.dlPollTimer = setInterval(function () {
         if (!self.dlShellPid) {
           self.stopDlPoll();
@@ -1008,32 +1002,49 @@ export default {
           return;
         }
         if (self.dlProgress < 95) self.dlProgress += 3;
-        var running = '0';
-        try {
-          running = self.getShellOutput(shell.exec('sh -c "kill -0 ' + self.dlShellPid + ' 2>/dev/null && echo 1 || echo 0"')).trim();
-        } catch (e2) {}
-        if (running === '1') return;
-
-        self.stopDlPoll();
-        self.stopDlTimeout();
-        try {
-          var check = shell.exec('ls -l "' + savedPath + '"');
-          var out = self.getShellOutput(check);
-          if (out.indexOf(fileName) === -1) {
-            self.toast('下载失败');
-            self._cleanDownloadState(ch);
-            self.closeDetail();
-            return;
-          }
-          self.dlProgress = 100;
-          self.toast('下载完成，开始安装');
-          self._finishInstall(savedPath, app, ch);
-        } catch (e3) {
-          self.toast('下载失败');
-          self._cleanDownloadState(ch);
-          self.closeDetail();
-        }
+        // exec 会 popen 后等子进程退出，下载期间每 500ms 冻结一次 JS 线程
+        if (self._dlPollBusy) return;
+        self._dlPollBusy = true;
+        self.shellExecMaybeAsync('sh -c "kill -0 ' + self.dlShellPid + ' 2>/dev/null && echo 1 || echo 0"')
+          .then(function (res) {
+            return self.getShellOutput(res).trim();
+          }, function () {
+            return '0';
+          })
+          .then(function (running) {
+            self._dlPollBusy = false;
+            if (running === '1') return;
+            if (!self.dlPollTimer) return;
+            self._onShellDlFinished(fileName, savedPath, app, ch);
+          });
       }, 500);
+    },
+    shellExecMaybeAsync: function (cmd) {
+      // 旧 .so 没有 execAsync，退回同步 exec，保证装机顺序无关
+      var shell = this.getShell();
+      if (shell && typeof shell.execAsync === 'function') {
+        return shell.execAsync(cmd);
+      }
+      return Promise.resolve(shell.exec(cmd));
+    },
+    _onShellDlFinished: function (fileName, savedPath, app, ch) {
+      var self = this;
+      self.stopDlPoll();
+      self.stopDlTimeout();
+      var fail = function () {
+        self.toast('下载失败');
+        self._cleanDownloadState(ch);
+        self.closeDetail();
+      };
+      self.shellExecMaybeAsync('ls -l "' + savedPath + '"').then(function (check) {
+        if (self.getShellOutput(check).indexOf(fileName) === -1) {
+          fail();
+          return;
+        }
+        self.dlProgress = 100;
+        self.toast('下载完成，开始安装');
+        self._finishInstall(savedPath, app, ch);
+      }, fail);
     },
     startDlPoll: function (fileName, savedPath, app, ch) {
       var self = this;

@@ -397,8 +397,7 @@
 <script>
 import { openKeyboard, API_BASE_URL } from '../../res/base.js';
 import { clearDesktopActivity, markDesktopActivity } from '../../res/activity-status.js';
-import { acquireFetchUpdater, releaseFetchUpdater } from '../../base-page.js';
-import { aiAssisMixin, aiAssisEditMessage, aiAssisDeleteMessage, aiAssisSetThinkingEnabled, aiAssisSetReasoningDisplayEnabled, aiAssisSetRetention, aiAssisSetCurrentPresetName, aiAssisSavePresetFromChat, aiAssisDeletePresetByIndex, aiAssisCreateChatWithMessages, aiAssisHasRunningTasks, aiAssisGetState, aiAssisGetRev, aiAssisGetChatRun } from '../../res/other.js';
+import { aiAssisMixin, aiAssisEditMessage, aiAssisDeleteMessage, aiAssisSetThinkingEnabled, aiAssisSetReasoningDisplayEnabled, aiAssisSetRetention, aiAssisSetCurrentPresetName, aiAssisSavePresetFromChat, aiAssisDeletePresetByIndex, aiAssisCreateChatWithMessages, aiAssisGetState, aiAssisGetRev, aiAssisGetChatRun } from '../../res/other.js';
 
 export default {
   mixins: [aiAssisMixin],
@@ -422,7 +421,6 @@ export default {
       plusModel: 'qwen3.7-plus',
       bridge: null,
       Fetch: null,
-      fetchUpdateToken: null,
       Dbase: null,
       shell: null,
 
@@ -513,12 +511,6 @@ export default {
       clearTimeout(this.aiAssisPullTimer);
       this.aiAssisPullTimer = null;
     }
-    if (this.fetchUpdateToken) {
-      if (!aiAssisHasRunningTasks()) {
-        releaseFetchUpdater(this.fetchUpdateToken);
-        this.fetchUpdateToken = null;
-      }
-    }
   },
 
   methods: {
@@ -597,7 +589,6 @@ export default {
           this.bridge = actualM;
           if (actualM.Fetch || M.Fetch) {
             this.Fetch = actualM.Fetch || M.Fetch;
-            this.fetchUpdateToken = acquireFetchUpdater(this.Fetch, 32);
           }
           if (actualM.Datas || M.Datas) { this.Dbase = actualM.Datas || M.Datas; }
           else if (actualM.Dbase || M.Dbase) { this.Dbase = actualM.Dbase || M.Dbase; }

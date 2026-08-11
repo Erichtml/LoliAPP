@@ -283,7 +283,6 @@
 <script>
 import { CHATS_API_URL, createChatImageUrl, openKeyboard } from '../../res/base.js';
 import { clearDesktopActivity, markDesktopActivity } from '../../res/activity-status.js';
-import { acquireFetchUpdater, releaseFetchUpdater } from '../../base-page.js';
 
 export default {
   onShow: function() {
@@ -300,7 +299,6 @@ export default {
     return {
       bridge: null,
       Fetch: null,
-      fetchUpdateToken: null,
       Dbase: null,
       shell: null,
 
@@ -419,10 +417,6 @@ export default {
     try { this.stopStream(); } catch(e) {}
     this.stopReasoningSummaryTimer();
     if (this.streamCleanupTimer) { clearInterval(this.streamCleanupTimer); this.streamCleanupTimer = null; }
-    if (this.fetchUpdateToken) {
-      releaseFetchUpdater(this.fetchUpdateToken);
-      this.fetchUpdateToken = null;
-    }
     this.cleanupGallerySelection();
   },
 
@@ -457,7 +451,6 @@ export default {
           this.bridge = M;
           if (M.Fetch) {
             this.Fetch = M.Fetch;
-            this.fetchUpdateToken = acquireFetchUpdater(this.Fetch, 32);
           }
           if (M.Datas) { this.Dbase = M.Datas; }
           else if (M.Dbase) { this.Dbase = M.Dbase; }

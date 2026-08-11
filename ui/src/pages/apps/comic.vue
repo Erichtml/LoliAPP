@@ -172,7 +172,6 @@
 
 <script>
 import { API_BASE_URL } from '../../res/base';
-import { acquireFetchUpdater, releaseFetchUpdater } from '../../base-page.js';
 
 const env = $falcon ? $falcon.env : null;
 const w = env ? env.deviceWidth : 1080;
@@ -191,7 +190,6 @@ export default {
     return {
       bridge: null,
       Fetch: null,
-      fetchUpdateToken: null,
       Dbase: null,
       shell: null,
       baseUrl: API_BASE_URL,
@@ -273,13 +271,6 @@ export default {
       self.initBridge();
     }, 600);
   },
-  beforeDestroy: function () {
-    if (this.fetchUpdateToken) {
-      releaseFetchUpdater(this.fetchUpdateToken);
-      this.fetchUpdateToken = null;
-    }
-  },
-
   methods: {
     eatEvent: function () {},
 
@@ -533,7 +524,6 @@ export default {
           this.bridge = M;
           if (M.Fetch) {
             this.Fetch = M.Fetch;
-            this.fetchUpdateToken = acquireFetchUpdater(this.Fetch, 32);
           }
           this.Dbase = M.Datas || M.Dbase || null;
           this.shell = M.Shell || (M.default && M.default.Shell) || null;

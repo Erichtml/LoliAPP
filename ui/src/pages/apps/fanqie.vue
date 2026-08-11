@@ -227,7 +227,6 @@
 <script>
 import { FANQIE_API_URL, openKeyboard } from '../../res/base.js';
 import { clearDesktopActivity, markDesktopActivity } from '../../res/activity-status.js';
-import { acquireFetchUpdater, releaseFetchUpdater } from '../../base-page.js';
 
 export default {
   onShow: function () {
@@ -244,7 +243,6 @@ export default {
     return {
       bridge: null,
       Fetch: null,
-      fetchUpdateToken: null,
       Dbase: null,
       apiBase: FANQIE_API_URL,
 
@@ -391,10 +389,6 @@ export default {
   },
   beforeDestroy: function () {
     clearDesktopActivity(this, 'apps_fanqie');
-    if (this.fetchUpdateToken) {
-      releaseFetchUpdater(this.fetchUpdateToken);
-      this.fetchUpdateToken = null;
-    }
     if (this._preloadTimer) {
       clearTimeout(this._preloadTimer);
       this._preloadTimer = null;
@@ -430,7 +424,6 @@ export default {
           this.bridge = M;
           if (M.Fetch) {
             this.Fetch = M.Fetch;
-            this.fetchUpdateToken = acquireFetchUpdater(this.Fetch, 32);
           }
           this.Dbase = M.Datas || M.Dbase || null;
         }

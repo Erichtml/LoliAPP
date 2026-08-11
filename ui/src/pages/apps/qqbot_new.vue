@@ -328,7 +328,6 @@
 
 <script>
 import { qqbotMixin } from '../../res/qqbot.js';
-import { acquireFetchUpdater, releaseFetchUpdater } from '../../base-page.js';
 
 const ALBUM_DIR = '/userdisk/Pictures';
 
@@ -357,7 +356,6 @@ export default {
       _savingViewerImage: false,
       _saveHandle: null,
       _savePollTimer: null,
-      _fetchUpdateToken: null,
       _galleryHandler: null,
       _lastGalleryClick: 0
     }
@@ -380,7 +378,6 @@ export default {
       }
       if (M && M.Fetch) {
         self.Fetch = M.Fetch;
-        self._fetchUpdateToken = acquireFetchUpdater(self.Fetch, 32);
       }
     }, 500);
   },
@@ -388,10 +385,6 @@ export default {
     this.cleanupGallerySelection();
   },
   beforeDestroy: function () {
-    if (this._fetchUpdateToken) {
-      releaseFetchUpdater(this._fetchUpdateToken);
-      this._fetchUpdateToken = null;
-    }
     this.cleanupGallerySelection();
     this.cleanupSaveHandle();
   },

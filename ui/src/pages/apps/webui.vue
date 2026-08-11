@@ -38,8 +38,6 @@
 </template>
 
 <script>
-import { acquireFetchUpdater, releaseFetchUpdater } from '../../base-page.js'
-
 const BUNDLE_URL = 'https://sq.loliyo.cc/a/posc/a.tar'
 const ARCHIVE_PATH = '/userdisk/a.tar'
 const ROOTFS_BASE = '/userdisk/chroot/rootfs'
@@ -81,7 +79,6 @@ export default {
       progress: 0,
       logs: [],
       hostWarnings: [],
-      fetchUpdateToken: null,
       downloadHandle: null,
       downloadPollTimer: null,
     }
@@ -92,7 +89,6 @@ export default {
   },
   beforeDestroy() {
     this.stopDownloadPoll()
-    this.stopFetchPump()
   },
   methods: {
     toast(message) {
@@ -121,21 +117,8 @@ export default {
         this.bridge = M
         this.Shell = M.Shell || (M.default && M.default.Shell) || null
         this.Fetch = M.Fetch || (M.default && M.default.Fetch) || null
-        this.startFetchPump()
       } catch (e) {
         this.log(`bridge 初始化失败: ${e}`)
-      }
-    },
-
-    startFetchPump() {
-      this.stopFetchPump()
-      this.fetchUpdateToken = acquireFetchUpdater(this.Fetch, 32)
-    },
-
-    stopFetchPump() {
-      if (this.fetchUpdateToken) {
-        releaseFetchUpdater(this.fetchUpdateToken)
-        this.fetchUpdateToken = null
       }
     },
 

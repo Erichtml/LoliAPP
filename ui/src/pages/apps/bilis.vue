@@ -299,7 +299,7 @@
               <text class="pb-t">分P</text>
             </div>
             <div v-if="isLoggedIn && !currentVideo.is_local && !currentVideo.is_bangumi_ep && currentVideo.aid" class="pb pb-g" @click="actionLike" @tap="actionLike">
-              <text class="pb-t">点赞</text>
+              <text class="pb-t">{{ videoLikeLoading ? '处理中' : (videoLiked ? '取消赞' : '点赞') }}</text>
             </div>
             <div v-if="isLoggedIn && !currentVideo.is_local && !currentVideo.is_bangumi_ep && currentVideo.aid" class="pb pb-g" @click="actionCoin" @tap="actionCoin">
               <text class="pb-t">投币</text>
@@ -344,8 +344,11 @@
                     <text class="cm-time">{{ c.timeText }}</text>
                   </div>
                   <text class="cm-msg">{{ c.message }}</text>
+                  <div v-if="c.pictures && c.pictures.length" class="cm-pictures">
+                    <image v-for="pic in c.pictures" class="cm-picture" :src="pic.url" mode="aspectFit"></image>
+                  </div>
                   <div class="cm-sub">
-                    <text class="cm-like">赞 {{ c.likeText }}</text>
+                    <text class="cm-like" @click="likeComment(c)" @tap="likeComment(c)">赞 {{ c.likeText }}</text>
                   </div>
                 </div>
               </div>
@@ -359,13 +362,20 @@
                     <text class="cm-time">{{ c.timeText }}</text>
                   </div>
                   <text class="cm-msg">{{ c.message }}</text>
+                  <div v-if="c.pictures && c.pictures.length" class="cm-pictures">
+                    <image v-for="pic in c.pictures" class="cm-picture" :src="pic.url" mode="aspectFill"></image>
+                  </div>
                   <div class="cm-sub">
-                    <text class="cm-like">赞 {{ c.likeText }}</text>
+                    <text class="cm-like" @click="likeComment(c)" @tap="likeComment(c)">赞 {{ c.likeText }}</text>
                     <text v-if="c.rcount > 0" class="cm-rcount">{{ c.rcount }} 回复</text>
                   </div>
                   <div v-if="c.replies && c.replies.length" class="cm-children">
                     <div v-for="r in c.replies" class="cm-child">
                       <text class="cm-child-txt">{{ r.uname }}：{{ r.message }}</text>
+                      <text class="cm-child-like" @click="likeComment(r)" @tap="likeComment(r)">赞 {{ r.likeText }}</text>
+                      <div v-if="r.pictures && r.pictures.length" class="cm-child-pictures">
+                        <image v-for="pic in r.pictures" class="cm-child-picture" :src="pic.url" mode="aspectFit"></image>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -392,7 +402,6 @@
 <script>
 import { BILI_API_URL, openKeyboard } from '../../res/base.js';
 import { clearDesktopActivity, markDesktopActivity } from '../../res/activity-status.js';
-import { acquireFetchUpdater, releaseFetchUpdater } from '../../base-page.js';
 
 export default {
   onShow: function () {
@@ -408,13 +417,14 @@ export default {
   data: function () {
     return {
       bridge: null, Fetch: null, Dbase: null, filesBridge: null,
-      fetchUpdateToken: null,
       shell: null,
       baseUrl: BILI_API_URL,
       localBase: '/userdisk/Favorite/bili',
       keyword: '', videos: [], isLoading: false,
       tipText: '...', tab: 'hot',
       showModal: false, currentVideo: {}, videoUrl: '',
+      videoLiked: false,
+      videoLikeLoading: false,
       // ★ 评论区（内嵌于详情弹窗右列）
       commentsMode: 3,
       commentsOid: 0,
@@ -651,6 +661,42 @@ export default {
       if (ck) h['Cookie'] = ck;
       if (extra) for (var k in extra) h[k] = extra[k];
       return h;
+    },
+    // 回调 URL 里 SESSDATA 的编码层数不固定，先解到底再按 Cookie 规范重新转义。
+    // 裸逗号在 Cookie 头里非法，B站 CDN 会直接返回 400。
+    normalizeSessdata: function (raw) {
+      if (!raw) return '';
+      var v = String(raw);
+      for (var i = 0; i < 3; i++) {
+        var d;
+        try { d = decodeURIComponent(v); } catch (e) { break; }
+        if (d === v) break;
+        v = d;
+      }
+      return v.replace(/%/g, '%25').replace(/,/g, '%2C').replace(/\*/g, '%2A');
+    },
+    extractLoginCredentials: function (d) {
+      if (!d) return { sessdata: '', bili_jct: '', dedeuserid: '', buvid3: '' };
+      var c = d.credentials || d.cookies || d;
+      var sessdata = c.sessdata || c.SESSDATA || d.sessdata || d.SESSDATA || '';
+      var bili_jct = c.bili_jct || d.bili_jct || '';
+      var dedeuserid = c.dedeuserid || c.DedeUserID || d.dedeuserid || d.DedeUserID || '';
+      if (!sessdata && typeof c === 'string') {
+        var pick = function (key) {
+          var m = c.match(new RegExp('(?:^|;\\s*)' + key + '=([^;]*)'));
+          return m ? m[1] : '';
+        };
+        sessdata = pick('SESSDATA'); bili_jct = pick('bili_jct'); dedeuserid = pick('DedeUserID');
+      }
+      return { sessdata: this.normalizeSessdata(sessdata), bili_jct: bili_jct, dedeuserid: dedeuserid, buvid3: '' };
+    },
+    // 扫码登录不能带旧 Cookie，否则会拿到上一个账号的会话
+    getLoginHeaders: function () {
+      return {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        'Referer': 'https://passport.bilibili.com/login',
+        'Origin': 'https://passport.bilibili.com'
+      };
     },
     getCsrf: function () {
       return (this.credentials && this.credentials.bili_jct) ? this.credentials.bili_jct : '';
@@ -1327,7 +1373,7 @@ export default {
     fixCover: function (url) {
       if (!url) return '';
       if (url.indexOf('//') === 0) return 'https:' + url;
-      return url;
+      return String(url).replace(/^http:\/\//i, 'https://');
     },
     getVideoUniqueKey: function (v) {
       if (!v || typeof v !== 'object') return '';
@@ -1418,33 +1464,67 @@ export default {
     onDownloadClick: function () { this.downloadVideo(); },
     onDeleteLocal: function () { this.deleteLocalVideo(); },
 
-    actionLike: function () {
-      if (!this.Fetch || !this.currentVideo.aid) return;
+    loadVideoRelation: function () {
+      if (!this.Fetch || !this.isLoggedIn || !this.currentVideo.aid) {
+        this.videoLiked = false;
+        return;
+      }
       var self = this;
-      self.videoUrl = '点赞中...';
+      var aid = this.currentVideo.aid;
+      var url = 'https://api.bilibili.com/x/web-interface/archive/relation?aid=' + encodeURIComponent(aid);
+      this.Fetch.fetch(url, {
+        method: 'GET',
+        timeout: 10,
+        headers: this.getBiliHeaders({
+          'Referer': 'https://www.bilibili.com/video/' + (this.currentVideo.bvid || '')
+        })
+      }).then(function (res) {
+        var data = null;
+        try { data = JSON.parse(self.resText(res)); } catch (e) {}
+        if (data && data.code === 0 && data.data) self.videoLiked = !!data.data.like;
+      }).catch(function () {});
+    },
+    actionLike: function () {
+      if (!this.Fetch || !this.currentVideo.aid || this.videoLikeLoading) return;
+      var self = this;
+      var targetLiked = !this.videoLiked;
+      self.videoLikeLoading = true;
+      self.videoUrl = targetLiked ? '点赞中...' : '取消点赞中...';
       self.ensureBuvid3(function () {
         var csrf = self.getCsrf();
-        var body = 'aid=' + self.currentVideo.aid + '&like=1&csrf=' + csrf;
+        if (!csrf) {
+          self.videoLikeLoading = false;
+          self.videoUrl = '点赞失败: 登录凭据缺少 bili_jct';
+          return;
+        }
+        var body = 'aid=' + encodeURIComponent(self.currentVideo.aid) + '&like=' + (targetLiked ? '1' : '2') + '&csrf=' + encodeURIComponent(csrf);
         var url = 'https://api.bilibili.com/x/web-interface/archive/like';
         var headers = self.getBiliHeaders({
           'Content-Type': 'application/x-www-form-urlencoded',
           'Origin': 'https://www.bilibili.com',
           'Referer': 'https://www.bilibili.com/video/' + (self.currentVideo.bvid || '')
         });
-        var p = self.Fetch.fetch(url, {
+        self.Fetch.fetch(url, {
           method: 'POST',
           timeout: 10,
           headers: headers,
           body: body
-        });
-        p.then(function (res) {
+        }).then(function (res) {
+          self.videoLikeLoading = false;
           var raw = self.resText(res);
           try {
             var data = JSON.parse(raw);
-            if (data.code === 0) self.videoUrl = '点赞成功';
-            else self.videoUrl = self.formatBiliActionError('点赞失败', data, '账号异常');
+            if (data.code === 0 || (targetLiked && data.code === 65006)) {
+              self.videoLiked = targetLiked;
+              self.videoUrl = targetLiked ? '点赞成功' : '已取消点赞';
+            } else {
+              self.videoUrl = self.formatBiliActionError(targetLiked ? '点赞失败' : '取消点赞失败', data, '账号异常');
+            }
           } catch (e) { self.videoUrl = '解析失败'; }
-        }).catch(function (err) { self.videoUrl = err.message || String(err); });
+        }).catch(function (err) {
+          self.videoLikeLoading = false;
+          self.videoUrl = err.message || String(err);
+        });
       });
     },
     actionCoin: function () {
@@ -1588,12 +1668,17 @@ export default {
       } else {
         this.currentVideo = v;
         this.videoUrl = '';
+        this.videoLiked = false;
+        this.videoLikeLoading = false;
         this.showModal = true;
         this.prepareComments(v);
+        this.loadVideoRelation();
       }
     },
     closeVideoModal: function () {
       this.showModal = false;
+      this.videoLiked = false;
+      this.videoLikeLoading = false;
       this.resetComments();
     },
     // ★ 打开详情时预载评论区
@@ -1632,7 +1717,6 @@ export default {
           this.shell = actualM.Shell || M.Shell || actualM;
           if (actualM.Fetch || M.Fetch) {
             this.Fetch = actualM.Fetch || M.Fetch;
-            this.fetchUpdateToken = acquireFetchUpdater(this.Fetch, 32);
           }
           this.Dbase = actualM.Datas || actualM.Dbase || M.Datas || M.Dbase || null;
           this.videoPlayer = actualM.Video || M.Video || null;
@@ -1698,15 +1782,16 @@ export default {
       try {
         var c = this.Dbase.read('bili_credentials');
         if (c && c.sessdata) {
+          c.sessdata = this.normalizeSessdata(c.sessdata);
           this.credentials = c; this.isLoggedIn = true; this.softVerify();
           if (!c.buvid3) this.ensureBuvid3();
         }
       } catch (e) {}
     },
-    saveCredentials: function (c) {
+    saveCredentials: function (c, done) {
       this.credentials = c; this.isLoggedIn = true;
       if (this.Dbase) try { this.Dbase.write('bili_credentials', c); } catch (e) {}
-      if (!c.buvid3) this.ensureBuvid3();
+      this.ensureBuvid3(done);
     },
     clearCredentials: function () {
       this.credentials = null; this.isLoggedIn = false; this.userInfo = {}; this.debugInfo = '';
@@ -1745,25 +1830,21 @@ export default {
       if (!this.Fetch) return;
       var self = this; self.stopPolling(); self.qrLoading = true; self.qrBase64 = ''; self.qrError = ''; self.debugInfo = '';
       
-      var url = 'https://passport.bilibili.com/x/passport-login/web/qrcode/generate';
-      var p = self.Fetch.fetch(url, { 
-        method: 'GET', 
-        timeout: 10,
-        headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36' }
-      });
+      var url = self.baseUrl + '/bili/login/qrcode/generate';
+      var p = self.Fetch.fetch(url, { method: 'GET', timeout: 15 });
       
       p.then(function (res) {
         self.qrLoading = false;
+        if (!res.ok) { self.qrError = 'HTTP ' + res.status; return; }
         var raw = self.resText(res);
         try {
           var data = JSON.parse(raw);
-          if (data.code === 0 && data.data) {
+          if (data.code === 1 && data.data) {
             self.qrKey = data.data.qrcode_key;
-            var qrUrl = data.data.url;
-            // 使用公共接口生成二维码图片
-            self.qrBase64 = 'https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=' + encodeURIComponent(qrUrl);
+            var qrUrl = data.data.url || '';
+            self.qrBase64 = data.data.qrcode_base64 || ('https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=' + encodeURIComponent(qrUrl));
             self.qrStatusText = '请扫码'; self.qrStatusColor = '#0a84ff'; self.startPolling();
-          } else { self.qrError = data.message || '失败'; }
+          } else { self.qrError = data.error || data.message || '获取二维码失败'; }
         } catch (e) { self.qrError = '解析失败'; }
       }).catch(function (err) { self.qrLoading = false; self.qrError = err.message || String(err); });
     },
@@ -1772,40 +1853,31 @@ export default {
     pollQrCode: function () {
       if (!this.Fetch || !this.qrKey) return;
       var self = this;
-      var url = 'https://passport.bilibili.com/x/passport-login/web/qrcode/poll?qrcode_key=' + encodeURIComponent(self.qrKey);
-      var p = self.Fetch.fetch(url, { 
-        method: 'GET', 
-        timeout: 10,
-        headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36' }
-      });
-      
+      var url = self.baseUrl + '/bili/login/qrcode/poll?qrcode_key=' + encodeURIComponent(self.qrKey);
+      var p = self.Fetch.fetch(url, { method: 'GET', timeout: 10 });
+
       p.then(function (res) {
+        if (!res.ok) { self.debugInfo = 'poll: HTTP ' + res.status; return; }
         var raw = self.resText(res);
         try {
           var data = JSON.parse(raw);
-          if (data.code !== 0 || !data.data) return;
+          if (data.code !== 1 || !data.data) { self.debugInfo = 'poll: ' + (data.error || data.message || data.code); return; }
           var d = data.data;
+          var status = d.status;
           var code = d.code;
-          if (code === 86101) { self.qrStatusText = '等待扫码'; self.qrStatusColor = '#636366'; }
-          else if (code === 86090) { self.qrStatusText = '已扫码'; self.qrStatusColor = '#ff9f0a'; }
-          else if (code === 86038) { self.qrStatusText = '已过期'; self.qrStatusColor = '#ff453a'; self.stopPolling(); }
-          else if (code === 0) {
+          if (status === 'waiting' || code === 86101) { self.qrStatusText = '等待扫码'; self.qrStatusColor = '#636366'; }
+          else if (status === 'scanned' || code === 86090) { self.qrStatusText = '已扫码'; self.qrStatusColor = '#ff9f0a'; }
+          else if (status === 'expired' || code === 86038) { self.qrStatusText = '已过期'; self.qrStatusColor = '#ff453a'; self.stopPolling(); }
+          else if (status === 'success' || code === 0) {
             self.stopPolling();
-            // 从 URL 中解析出凭据
-            var pollUrl = d.url || '';
-            var sessdata = '', bili_jct = '', dedeuserid = '', buvid3 = '';
-            var matchSess = pollUrl.match(/SESSDATA=([^&]+)/); if (matchSess) sessdata = matchSess[1];
-            var matchJct = pollUrl.match(/bili_jct=([^&]+)/); if (matchJct) bili_jct = matchJct[1];
-            var matchUid = pollUrl.match(/DedeUserID=([^&]+)/); if (matchUid) dedeuserid = matchUid[1];
-            
-            // buvid3 通常不在 poll 结果里，可以先留空或从其他地方获取
-            var creds = { sessdata: sessdata, bili_jct: bili_jct, dedeuserid: dedeuserid, buvid3: '' };
-            self.saveCredentials(creds);
+            var creds = self.extractLoginCredentials(d);
+            if (!creds.sessdata) { self.qrStatusText = '登录失败'; self.qrStatusColor = '#ff453a'; self.debugInfo = '回调缺少 SESSDATA'; return; }
             self.qrStatusText = '成功'; self.qrStatusColor = '#30d158';
-            setTimeout(function () { self.softVerify(); self.tab = 'rcmd'; self.getRecommend(); }, 500);
+            self.saveCredentials(creds, function () { self.softVerify(); self.tab = 'rcmd'; self.getRecommend(); });
           }
-        } catch (e) {}
-      }).catch(function () {});
+          else { self.qrStatusText = '状态 ' + code; self.qrStatusColor = '#ff9f0a'; self.debugInfo = d.message || ''; }
+        } catch (e) { self.debugInfo = 'poll 解析失败'; }
+      }).catch(function (err) { self.debugInfo = 'poll: ' + (err.message || String(err)); });
     },
 
     loadHistory: function () {
@@ -2005,17 +2077,17 @@ export default {
             }
           } else {
             self.tipText = data.error || '失败';
-            if (!isAppend && self.tab === 'rcmd') { self.tab = 'hot'; self.getHot(); return; }
+            if (!isAppend && self.tab === 'rcmd') { self.isLoading = false; self.tab = 'hot'; self.getHot(); return; }
           }
         } else {
           self.tipText = 'HTTP ' + res.status;
-          if (!isAppend && self.tab === 'rcmd') { self.tab = 'hot'; self.getHot(); return; }
+          if (!isAppend && self.tab === 'rcmd') { self.isLoading = false; self.tab = 'hot'; self.getHot(); return; }
         }
         self.isLoading = false;
       }).catch(function (err) {
+        self.isLoading = false;
         self.tipText = err.message || String(err);
         if (!isAppend && self.tab === 'rcmd') { self.tab = 'hot'; self.getHot(); }
-        else { self.isLoading = false; }
       });
     },
     getHot: function (append) {
@@ -3004,6 +3076,59 @@ export default {
           self.commentsMsg = '评论加载失败';
         });
     },
+    likeComment: function (comment) {
+      if (!this.Fetch || !this.commentsOid || !comment || !comment.rpid || comment.likeLoading) return;
+      var self = this;
+      comment.likeLoading = true;
+      var csrf = this.getCsrf();
+      if (!csrf) {
+        comment.likeLoading = false;
+        this.commentsMsg = '评论点赞失败: 登录凭据缺少 bili_jct';
+        return;
+      }
+      var body = 'type=1&oid=' + encodeURIComponent(this.commentsOid) + '&rpid=' + encodeURIComponent(comment.rpid) + '&action=1&csrf=' + encodeURIComponent(csrf);
+      this.Fetch.fetch('https://api.bilibili.com/x/v2/reply/action', {
+        method: 'POST',
+        timeout: 10,
+        headers: this.getBiliHeaders({
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'Origin': 'https://www.bilibili.com',
+          'Referer': 'https://www.bilibili.com/video/' + (this.currentVideo.bvid || '')
+        }),
+        body: body
+      }).then(function (res) {
+        comment.likeLoading = false;
+        var data = null;
+        try { data = JSON.parse(self.resText(res)); } catch (e) {}
+        if (data && data.code === 0) {
+          comment.like = Number(comment.like || 0) + 1;
+          comment.likeText = self.formatNum(comment.like);
+          self.commentsMsg = '评论已点赞';
+        } else {
+          self.commentsMsg = self.formatBiliActionError('评论点赞失败', data, '账号异常');
+        }
+      }).catch(function (err) {
+        comment.likeLoading = false;
+        self.commentsMsg = err.message || '评论点赞失败';
+      });
+    },
+    normalizeCommentPictures: function (content) {
+      var source = content && Array.isArray(content.pictures) ? content.pictures : [];
+      var pictures = [];
+      for (var i = 0; i < source.length; i++) {
+        var item = source[i] || {};
+        var url = String(item.img_src || item.src || item.url || '');
+        if (!url) continue;
+        if (url.indexOf('//') === 0) url = 'https:' + url;
+        else url = url.replace(/^http:\/\//i, 'https://');
+        pictures.push({
+          url: url,
+          width: Number(item.img_width || item.width || 0),
+          height: Number(item.img_height || item.height || 0)
+        });
+      }
+      return pictures;
+    },
     normalizeComment: function (c, isTop) {
       var member = (c && c.member) || {};
       var content = (c && c.content) || {};
@@ -3016,15 +3141,28 @@ export default {
           var rc = r.content || {};
           var rmsg = String(rc.message || '');
           if (rmsg.length > 120) rmsg = rmsg.substring(0, 120);
-          replies.push({ uname: rm.uname || '', message: rmsg });
+          replies.push({
+            rpid: Number(r.rpid || 0),
+            rootId: Number(r.root || c.rpid || 0),
+            parentId: Number(r.parent || r.root || c.rpid || 0),
+            uname: rm.uname || '',
+            message: rmsg,
+            like: Number(r.like || 0),
+            likeText: this.formatNum(r.like || 0),
+            pictures: this.normalizeCommentPictures(rc)
+          });
         }
       }
       if (msg.length > 500) msg = msg.substring(0, 500);
       return {
         isTop: !!isTop,
-        avatar: (member.avatar || '').replace(/^http:\/\//i, 'https://'),
+        rpid: Number(c && c.rpid || 0),
+        rootId: Number(c && (c.root || c.rpid) || 0),
+        parentId: Number(c && (c.parent || c.rpid) || 0),
+        avatar: this.fixCover(member.avatar || ''),
         uname: member.uname || '',
         message: msg,
+        pictures: this.normalizeCommentPictures(content),
         like: c.like || 0,
         likeText: this.formatNum(c.like || 0),
         rcount: c.rcount || 0,
@@ -3264,10 +3402,6 @@ export default {
     this.stopBackgroundAudioInfoPolling();
     this.removePlayerListener();
     this.clearPendingRelatedTimer();
-    if (this.fetchUpdateToken) {
-      releaseFetchUpdater(this.fetchUpdateToken);
-      this.fetchUpdateToken = null;
-    }
   }
 };
 </script>
@@ -3541,12 +3675,17 @@ export default {
 .cm-uname-top { color: #FF6699; }
 .cm-time { color: #636366; font-size: 11px; margin-left: 8px; }
 .cm-msg { color: #ffffff; font-size: 13px; margin-top: 5px; lines: 6; text-overflow: ellipsis; }
+.cm-pictures { flex-direction: row; flex-wrap: wrap; margin-top: 6px; }
+.cm-picture { width: 96px; height: 96px; border-radius: 6px; background-color: #2c2c2e; margin-right: 6px; margin-bottom: 6px; }
 .cm-sub { flex-direction: row; align-items: center; margin-top: 5px; }
 .cm-like { color: #636366; font-size: 11px; }
 .cm-rcount { color: #0a84ff; font-size: 11px; margin-left: 12px; }
 .cm-children { background-color: #2c2c2e; border-radius: 8px; padding: 6px 8px; margin-top: 6px; }
 .cm-child { margin-bottom: 3px; }
 .cm-child-txt { color: #b0b0b5; font-size: 12px; lines: 3; text-overflow: ellipsis; }
+.cm-child-like { color: #636366; font-size: 11px; margin-top: 3px; }
+.cm-child-pictures { flex-direction: row; flex-wrap: wrap; margin-top: 4px; }
+.cm-child-picture { width: 72px; height: 72px; border-radius: 5px; background-color: #1c1c1e; margin-right: 5px; margin-bottom: 5px; }
 .cm-foot { height: 40px; justify-content: center; align-items: center; }
 .cm-foot-txt { color: #636366; font-size: 12px; }
 .cm-more { background-color: #2c2c2e; border-radius: 8px; margin-top: 8px; }

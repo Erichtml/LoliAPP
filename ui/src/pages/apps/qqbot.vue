@@ -483,7 +483,6 @@
 
 <script>
 import { qqbotMixin } from '../../res/qqbot.js';
-import { acquireFetchUpdater, releaseFetchUpdater } from '../../base-page.js';
 
 const ALBUM_DIR = '/userdisk/Pictures';
 const QQBOT_DOWNLOAD_DIR = '/userdisk/Favorite/Down';
@@ -523,7 +522,6 @@ export default {
       _audioDlHandle: null,
       _audioDlPollTimer: null,
       _audioStateTimer: null,
-      _fetchUpdateToken: null,
       _galleryHandler: null,
       _lastGalleryClick: 0,
       messageContextMenu: { visible: false, msg: null, left: 280, top: 120 },
@@ -555,7 +553,7 @@ export default {
       _fileResolveSeq: 0,
       _fileResolveFallbackTimer: null,
       _fileResolveTimeoutTimer: null,
-      _fileExistsCache: {},
+      fileExistsCache: {},
       playingRecordKey: '',
       loadingRecordKey: ''
     }
@@ -624,7 +622,6 @@ export default {
       }
       if (M && M.Fetch) {
         self.Fetch = M.Fetch;
-        self._fetchUpdateToken = acquireFetchUpdater(self.Fetch, 32);
       }
       self.loadPopupNoticeMode();
     }, 500);
@@ -633,10 +630,6 @@ export default {
     this.cleanupGallerySelection();
   },
   beforeDestroy: function () {
-    if (this._fetchUpdateToken) {
-      releaseFetchUpdater(this._fetchUpdateToken);
-      this._fetchUpdateToken = null;
-    }
     if (this._audioStateTimer) {
       clearInterval(this._audioStateTimer);
       this._audioStateTimer = null;
@@ -885,7 +878,7 @@ export default {
         var time = msgData.time;
         var rawMsg = msgData.message;
         var textPreview = this.extractText(rawMsg);
-        var parts = this.parseMessageParts(rawMsg);
+        var parts = this.parseMessageParts(rawMsg, msgData);
 
         var msgObj = {
           msgId: msgData.message_id ? String(msgData.message_id) : null,
@@ -894,7 +887,9 @@ export default {
           text: textPreview,
           parts: parts,
           time: time,
-          isSelf: ctx.isSelf
+          isSelf: ctx.isSelf,
+          rawMessage: rawMsg,
+          rawPacket: msgData
         };
 
         var msgArray = this.getMessagesArray(ctx.chatType, ctx.chatId);
@@ -931,7 +926,7 @@ export default {
 
       var rawMsg = data.message;
       var textPreview = this.extractText(rawMsg);
-      var parts = this.parseMessageParts(rawMsg);
+      var parts = this.parseMessageParts(rawMsg, data);
       var time = data.time || Math.floor(Date.now() / 1000);
 
       var msgObj = {
@@ -941,7 +936,9 @@ export default {
         text: textPreview,
         parts: parts,
         time: time,
-        isSelf: ctx.isSelf
+        isSelf: ctx.isSelf,
+        rawMessage: rawMsg,
+        rawPacket: data
       };
 
       var msgArray = this.getMessagesArray(ctx.chatType, ctx.chatId);
@@ -967,7 +964,7 @@ export default {
       if (ctx.isSelf && ctx.selfOrigin === 'same_client') return;
 
       var textPreview = this.qqExtractText(data.message);
-      var parts = this.qqParseMessageParts(data.message);
+      var parts = this.qqParseMessageParts(data.message, data);
       var msgId = data.message_id;
       var time = data.time || Math.floor(Date.now() / 1000);
 
@@ -997,7 +994,9 @@ export default {
         text: textPreview,
         parts: parts,
         time: time,
-        isSelf: ctx.isSelf
+        isSelf: ctx.isSelf,
+        rawMessage: data.message,
+        rawPacket: data
       };
 
       if (this.$qqBgDbase) {
@@ -1228,7 +1227,7 @@ export default {
       }
       self.fileDownloadStatus = 'done';
       self.fileDownloadProgress = 100;
-      if (savePath) self._fileExistsCache[savePath] = true;
+      if (savePath) self.fileExistsCache[savePath] = true;
       if (self._fileDlResetTimer) {
         clearTimeout(self._fileDlResetTimer);
         self._fileDlResetTimer = null;
@@ -1304,10 +1303,10 @@ export default {
     },
     fileExistsOnDevice: function (path) {
       if (!path) return false;
-      if (this._fileExistsCache[path] !== undefined) return this._fileExistsCache[path];
+      if (this.fileExistsCache[path] !== undefined) return this.fileExistsCache[path];
       var r = this.execShell('test -f "' + String(path).replace(/"/g, '\\"') + '" && echo 1 || echo 0');
       var exists = String(r || '').indexOf('1') === 0;
-      this._fileExistsCache[path] = exists;
+      this.fileExistsCache[path] = exists;
       return exists;
     },
     getFileActionText: function (part) {
@@ -2640,14 +2639,14 @@ export default {
           var seg = message[i];
           if (!seg) continue;
           var t = seg.type || '';
-          var sd = seg.data || {};
+          var sd = seg.data && typeof seg.data === 'object' ? seg.data : {};
           if (t === 'text') {
             var ts = String(sd.text || '');
             if (!ts) continue;
             var ps = this.parseTextParts(ts, packet);
             for (var j = 0; j < ps.length; j++) arr.push(ps[j]);
           } else if (t === 'image') {
-            var u = sd.url || sd.file || '';
+            var u = this.qqSafeMediaUrl(sd.url || sd.file || '');
             if (u) {
               if (u.indexOf('base64://') === 0) {
                 u = 'data:image/jpeg;base64,' + u.slice(9);
@@ -2655,7 +2654,7 @@ export default {
               arr.push({ type: 'image', src: this.cleanMediaUrl(u) });
             } else arr.push({ type: 'text', text: '[图片]' });
           } else if (t === 'video') {
-            var v = sd.url || sd.file || sd.path || sd.video || '';
+            var v = this.qqSafeMediaUrl(sd.url || sd.file || sd.path || sd.video || '');
             if (v) arr.push({ type: 'video', src: this.cleanMediaUrl(v) });
             else arr.push({ type: 'text', text: '[视频]' });
           } else if (t === 'record') {
