@@ -235,25 +235,24 @@
           show-scrollbar="false"
           :style="viewerScrollerStyle"
           @click="eatImageViewerEvent"
-          @tap="eatImageViewerEvent"
         >
-          <div class="iv-preview-canvas" :style="viewerCanvasStyle" @click="eatImageViewerEvent" @tap="eatImageViewerEvent">
+          <div class="iv-preview-canvas" :style="viewerCanvasStyle" @click="eatImageViewerEvent">
             <image class="image-viewer-img" :style="viewerImageStyle" :src="viewerImageUrl" resize="contain"></image>
           </div>
         </scroller>
       </div>
       <div class="iv-controls-left">
-        <div class="iv-zoom-btn" @click="closeImageViewer" @tap="closeImageViewer">
+        <div class="iv-zoom-btn" @click="closeImageViewer">
           <image class="iv-btn-icon" :src="require('../../res/svg/back.png')" resize="contain"></image>
         </div>
-        <div class="iv-zoom-btn" @click="zoomInViewer" @tap="zoomInViewer">
+        <div class="iv-zoom-btn" @click="zoomInViewer">
           <image class="iv-btn-icon" :src="require('../../res/svg/big.png')" resize="contain"></image>
         </div>
-        <div class="iv-zoom-btn" @click="zoomOutViewer" @tap="zoomOutViewer">
+        <div class="iv-zoom-btn" @click="zoomOutViewer">
           <image class="iv-btn-icon" :src="require('../../res/svg/small.png')" resize="contain"></image>
         </div>
       </div>
-      <div class="iv-save-btn" @click="saveViewerImage" @tap="saveViewerImage">
+      <div class="iv-save-btn" @click="saveViewerImage">
         <text class="iv-save-txt">保存到相册</text>
       </div>
     </div>

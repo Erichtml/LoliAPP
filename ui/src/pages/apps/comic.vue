@@ -1,11 +1,11 @@
 <template>
   <div class="container">
     <div class="button-col">
-      <div class="icon-btn" :class="{ active: tab === 'search' }" @click="goSearch" @tap="goSearch">
+      <div class="icon-btn" :class="{ active: tab === 'search' }" @click="goSearch">
         <image class="icon-img" :src="require('../../assets/folder.png?base64')" />
         <text :class="['icon-label', tab === 'search' ? 'icon-label-active' : '']">搜索</text>
       </div>
-      <div class="icon-btn" :class="{ active: tab === 'history' }" @click="goHistory" @tap="goHistory">
+      <div class="icon-btn" :class="{ active: tab === 'history' }" @click="goHistory">
         <image class="icon-img" :src="require('../../assets/history.png?base64')" />
         <text :class="['icon-label', tab === 'history' ? 'icon-label-active' : '']">历史</text>
       </div>
@@ -25,7 +25,6 @@
           class="comic-card"
           :style="{ width: coverWidth, height: coverHeight }"
           @click="onComicClick(c)"
-          @tap="onComicClick(c)"
         >
           <image class="card-cover" :src="coverUrl(c)" mode="aspectFill" @error="onImageError(c)"></image>
           <div class="card-body">
@@ -36,7 +35,7 @@
       </div>
     </scroller>
 
-    <div v-if="showAlbum && !showReader" class="overlay" @click="eatEvent" @tap="eatEvent">
+    <div v-if="showAlbum && !showReader" class="overlay" @click="eatEvent">
       <div class="panel">
         <text class="panel-title">{{ album.title || '加载中...' }}</text>
         <text class="panel-meta">{{ albumMeta }}</text>
@@ -46,7 +45,6 @@
             :key="ci"
             class="chapter-item"
             @click="readChapter(ch, ci)"
-            @tap="readChapter(ch, ci)"
           >
             <text class="chapter-num">{{ ci + 1 }}</text>
             <text class="chapter-name">{{ ch.title || ('第' + (ci + 1) + '话') }}</text>
@@ -64,27 +62,26 @@
             v-if="album.chapters && album.chapters.length"
             class="panel-btn panel-btn-primary"
             @click="readFirst"
-            @tap="readFirst"
           >
             <text class="panel-btn-text panel-btn-dark">开始阅读</text>
           </div>
-          <div class="panel-btn" @click="closeAlbum" @tap="closeAlbum">
+          <div class="panel-btn" @click="closeAlbum">
             <text class="panel-btn-text">关闭</text>
           </div>
         </div>
       </div>
     </div>
 
-    <div v-if="showReader" class="reader" @click="eatEvent" @tap="eatEvent">
+    <div v-if="showReader" class="reader" @click="eatEvent">
       <div v-show="rShowSidebar" class="reader-sidebar">
         <div class="reader-sidebar-inner">
-          <div class="reader-icon-button" @click="closeReader" @tap="closeReader">
+          <div class="reader-icon-button" @click="closeReader">
             <image class="reader-icon-image" :src="require('../../assets/back.png?base64')" />
           </div>
-          <div class="reader-icon-button" @click="love" @tap="love">
+          <div class="reader-icon-button" @click="love">
             <image class="reader-icon-image" :src="require('../../assets/love.png?base64')" />
           </div>
-          <div class="reader-icon-button" @click="toggleReaderSettings" @tap="toggleReaderSettings">
+          <div class="reader-icon-button" @click="toggleReaderSettings">
             <image class="reader-icon-image" :src="require('../../assets/menu.png?base64')" />
           </div>
         </div>
@@ -106,7 +103,6 @@
                 v-if="rChapterIdx > 0"
                 class="reader-turning"
                 @click="prevChapter"
-                @tap="prevChapter"
               >
                 <image class="reader-turning-icon" :src="require('../../assets/back.png?base64')" />
                 <text class="reader-turning-text">上一话</text>
@@ -124,7 +120,6 @@
                 v-if="rChapterIdx < rChapters.length - 1"
                 class="reader-turning"
                 @click="nextChapter"
-                @tap="nextChapter"
               >
                 <image class="reader-turning-icon" :src="require('../../assets/next.png?base64')" />
                 <text class="reader-turning-text">下一话</text>
@@ -134,8 +129,8 @@
         </scroller>
       </div>
 
-      <div v-if="rShowSettings" class="settings-mask" @click="toggleReaderSettings" @tap="toggleReaderSettings">
-        <div class="settings-panel" @click="eatEvent" @tap="eatEvent">
+      <div v-if="rShowSettings" class="settings-mask" @click="toggleReaderSettings">
+        <div class="settings-panel" @click="eatEvent">
           <text class="settings-title">阅读设置</text>
           <div class="settings-card">
             <div class="settings-card-head">
@@ -157,10 +152,10 @@
             />
           </div>
           <div class="settings-actions">
-            <div class="settings-action" @click="zoomOut" @tap="zoomOut">
+            <div class="settings-action" @click="zoomOut">
               <text class="settings-action-text">缩小</text>
             </div>
-            <div class="settings-action settings-action-spaced" @click="zoomIn" @tap="zoomIn">
+            <div class="settings-action settings-action-spaced" @click="zoomIn">
               <text class="settings-action-text">放大</text>
             </div>
           </div>

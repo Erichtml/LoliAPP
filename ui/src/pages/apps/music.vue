@@ -150,7 +150,6 @@
                 class="song-card"
                 :class="{ 'song-card-active': nowPlaying.song_mid === s.song_mid }"
                 @click="onSongClick(s)"
-                @tap="onSongClick(s)"
               >
                 <image class="song-cover" :src="s.cover" mode="aspectFill"></image>
                 <div class="song-meta">

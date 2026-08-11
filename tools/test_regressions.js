@@ -31,6 +31,17 @@ const settingsPage = read('ui/src/pages/tools/settings.vue');
 const xvidsPage = read('ui/src/pages/apps/xvids.vue');
 const desktopPage = read('ui/src/pages/index/desktop.vue');
 
+function listVueFiles(dir) {
+  const result = [];
+  fs.readdirSync(dir).forEach(function (name) {
+    const full = path.join(dir, name);
+    const stat = fs.statSync(full);
+    if (stat.isDirectory()) result.push.apply(result, listVueFiles(full));
+    else if (/\.vue$/.test(name)) result.push(full);
+  });
+  return result;
+}
+
 // Novel: both modes, bounded speeds, one-shot scheduling and overlap.
 assert(fanqie.includes("autoReadMode: 'off'"));
 assert(fanqie.includes("['off', 'page', 'scroll']"));
@@ -153,6 +164,18 @@ assert(!xvidsPage.includes('@tap='));
 assert(xvidsPage.includes('mode="aspectFill"'));
 assert(settingsPage.includes('class="account-avatar" :src="userInfo.avatar || \'\'" mode="aspectFill"'));
 assert(settingsPage.includes('class="profile-avatar-lg" :src="userInfo.avatar" mode="aspectFill"'));
+const tapVueFiles = listVueFiles(path.join(root, 'ui/src'))
+  .filter(function (file) { return fs.readFileSync(file, 'utf8').includes('@tap='); })
+  .map(function (file) { return path.relative(root, file).split(path.sep).join('/'); })
+  .sort();
+assert.deepStrictEqual(tapVueFiles, [
+  'ui/src/pages/apps/bilis.vue',
+  'ui/src/pages/tools/keyboard.vue',
+  'ui/src/pages/tools/video.vue'
+]);
+assert(bilis.includes('acceptInlineControlEvent'));
+assert(keyboard.includes('onCandidateTap'));
+assert(video.includes('gesturePrimaryEventType'));
 
 // Bilibili covers, owner row, comment image viewer and bounded action requests.
 assert(bilis.includes(':src="detailCoverUrl"'));
