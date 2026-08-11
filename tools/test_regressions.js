@@ -30,6 +30,8 @@ const onionPage = read('ui/src/pages/apps/onion.vue');
 const settingsPage = read('ui/src/pages/tools/settings.vue');
 const xvidsPage = read('ui/src/pages/apps/xvids.vue');
 const desktopPage = read('ui/src/pages/index/desktop.vue');
+const iwaraPage = read('ui/src/pages/apps/iwara.vue');
+const comicPage = read('ui/src/pages/apps/comic.vue');
 
 function listVueFiles(dir) {
   const result = [];
@@ -190,6 +192,18 @@ assert(!allVueSources.includes('@tap="eatEvent"'));
 assert(read('ui/src/pages/apps/music.vue').includes('class="modal-content" @click.stop="eatEvent"'));
 assert(read('ui/src/pages/apps/wyyyy.vue').includes('class="modal-content" @click.stop="eatEvent"'));
 assert(read('ui/src/pages/tools/gallery.vue').includes('class="video-card" @click.stop="eatEvent"'));
+// Delayed page startup must not outlive a page or initialize the bridge twice.
+[iwaraPage, comicPage, xvidsPage].forEach(function (source) {
+  assert(source.includes('this._pageAlive = false'));
+  assert(source.includes('clearTimeout(this._bridgeInitTimer)'));
+  assert(source.includes('if (!self._pageAlive) return') || source.includes('if (self._pageAlive) self.initBridge()'));
+});
+const onionCreated = onionPage.slice(onionPage.indexOf('created()'), onionPage.indexOf('mounted()'));
+assert(!onionCreated.includes('initBridge()'));
+assert(onionPage.includes('schedulePageTask(fn, delay)'));
+assert(onionPage.includes('this._pageAlive = false'));
+assert(onionPage.includes('clearTimeout(timers[i])'));
+assert(!onionPage.includes('self.$nextTick(function() { setTimeout(run'));
 
 // Bilibili covers, owner row, comment image viewer and bounded action requests.
 assert(bilis.includes(':src="detailCoverUrl"'));

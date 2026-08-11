@@ -159,13 +159,25 @@ export default {
 
   mounted: function () {
     var self = this;
-    setTimeout(function () {
+    this._pageAlive = true;
+    this._bridgeInitTimer = setTimeout(function () {
+      self._bridgeInitTimer = null;
+      if (!self._pageAlive) return;
       self.initBridge();
-      setTimeout(function () {
+      self._initialLoadTimer = setTimeout(function () {
+        self._initialLoadTimer = null;
+        if (!self._pageAlive) return;
         self.tab = 'trending';
         self.loadVideos('trending');
       }, 300);
     }, 600);
+  },
+  beforeDestroy: function () {
+    this._pageAlive = false;
+    if (this._bridgeInitTimer) clearTimeout(this._bridgeInitTimer);
+    if (this._initialLoadTimer) clearTimeout(this._initialLoadTimer);
+    this._bridgeInitTimer = null;
+    this._initialLoadTimer = null;
   },
   methods: {
     /* ===== 样式工具 ===== */

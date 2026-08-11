@@ -282,31 +282,31 @@ export default {
   },
 
   created() {
-    this.initBridge();
-    this.refreshScreenSize();
+    this._pageAlive = true;
+    this._pageTimers = [];
   },
 
   mounted() {
     var self = this;
     
     // 启动开屏动画
-    setTimeout(function() {
+    this.schedulePageTask(function() {
       self.splashBgAnimating = true; // 黑色遮罩逐渐隐藏，露出网格背景
-      setTimeout(function() {
+      self.schedulePageTask(function() {
         self.splashAnimating = true; // 图标放大
-        setTimeout(function() {
+        self.schedulePageTask(function() {
           self.splashFading = true; // 整个开屏层淡出
-          setTimeout(function() {
+          self.schedulePageTask(function() {
             self.showSplash = false; // 移除开屏层
           }, 600); // 等待淡出结束
         }, 1000); // 图标停留时间
       }, 200); // 等待黑色遮罩隐藏 (由500ms缩短到200ms)
     }, 50);
 
-    setTimeout(function() {
+    this.schedulePageTask(function() {
       self.initBridge();
       self.refreshScreenSize();
-      setTimeout(function() {
+      self.schedulePageTask(function() {
         self.loadPreferences();
         self.loadAuthInfo();
         self.loadLevelOptions(0, '');
@@ -320,7 +320,29 @@ export default {
     }, 100);
   },
 
+  beforeDestroy() {
+    this._pageAlive = false;
+    var timers = Array.isArray(this._pageTimers) ? this._pageTimers : [];
+    for (var i = 0; i < timers.length; i++) clearTimeout(timers[i]);
+    this._pageTimers = [];
+  },
+
   methods: {
+    schedulePageTask(fn, delay) {
+      if (!this._pageAlive || typeof fn !== 'function') return null;
+      var self = this;
+      var timer = setTimeout(function() {
+        var timers = Array.isArray(self._pageTimers) ? self._pageTimers : [];
+        var next = [];
+        for (var i = 0; i < timers.length; i++) {
+          if (timers[i] !== timer) next.push(timers[i]);
+        }
+        self._pageTimers = next;
+        if (self._pageAlive) fn();
+      }, Math.max(0, Number(delay) || 0));
+      this._pageTimers.push(timer);
+      return timer;
+    },
     fullVideoName(name) {
       if (!name) return '';
       return String(name).replace(/\.[^/.]+$/, '');
@@ -374,9 +396,9 @@ export default {
       };
 
       if (typeof self.$nextTick === 'function') {
-        self.$nextTick(function() { setTimeout(run, 60); });
+        self.$nextTick(function() { self.schedulePageTask(run, 60); });
       } else {
-        setTimeout(run, 90);
+        self.schedulePageTask(run, 90);
       }
     },
     scrollToVideoByPath(path) {
@@ -398,9 +420,9 @@ export default {
       };
 
       if (typeof self.$nextTick === 'function') {
-        self.$nextTick(function() { setTimeout(run, 60); });
+        self.$nextTick(function() { self.schedulePageTask(run, 60); });
       } else {
-        setTimeout(run, 90);
+        self.schedulePageTask(run, 90);
       }
     },
     selectSidebarVideo(video) {

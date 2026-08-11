@@ -141,7 +141,16 @@ export default {
   },
   mounted: function () {
     var self = this;
-    setTimeout(function () { self.initBridge(); }, 600);
+    this._pageAlive = true;
+    this._bridgeInitTimer = setTimeout(function () {
+      self._bridgeInitTimer = null;
+      if (self._pageAlive) self.initBridge();
+    }, 600);
+  },
+  beforeDestroy: function () {
+    this._pageAlive = false;
+    if (this._bridgeInitTimer) clearTimeout(this._bridgeInitTimer);
+    this._bridgeInitTimer = null;
   },
   methods: {
     resText: function (r) {
