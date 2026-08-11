@@ -52,7 +52,8 @@ async function testBili() {
     openKeyboard: function () {},
     clearDesktopActivity: function () {},
     markDesktopActivity: function () {},
-    qrcode: qrGenerator
+    qrcode: qrGenerator,
+    VideoPlayerSurface: {}
   });
   const methods = bili.methods;
   const parser = instance(bili);

@@ -83,6 +83,8 @@ private:
     int32_t cfg_width = 280;
     int32_t cfg_height = 936;
     int32_t cfg_rotation = 0;
+    int32_t cfg_xoffset = 0;
+    int32_t cfg_yoffset = 0;
     void loadConfig();
 
     std::mutex ptyMutex;

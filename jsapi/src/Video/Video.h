@@ -161,6 +161,7 @@ public:
     void resume(JQUTIL_NS::JQFunctionInfo &info);
     void stop(JQUTIL_NS::JQFunctionInfo &info);
     void seek(JQUTIL_NS::JQFunctionInfo &info);
+    void setRenderRect(JQUTIL_NS::JQFunctionInfo &info);
     void setPlaybackRate(JQUTIL_NS::JQFunctionInfo &info);
     void getInfo(JQUTIL_NS::JQFunctionInfo &info);
     void getState(JQUTIL_NS::JQFunctionInfo &info);

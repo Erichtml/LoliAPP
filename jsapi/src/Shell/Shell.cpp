@@ -570,7 +570,8 @@ static void RunHttpServerLoop(int serverFd, const std::string& rootPath, ShellBr
 } // namespace
 
 // --- ShellBridge 构造函数 ---
-ShellBridge::ShellBridge() : cfg_width(280), cfg_height(936), cfg_rotation(0), httpServerFd(-1) {
+ShellBridge::ShellBridge()
+    : cfg_width(280), cfg_height(936), cfg_rotation(0), cfg_xoffset(0), cfg_yoffset(0), httpServerFd(-1) {
     loadConfig();  // 构造时加载配置
     std::lock_guard<std::mutex> lock(g_shellBridgeRegistryMutex);
     g_shellBridgeRegistry.insert(this);
@@ -735,8 +736,12 @@ void ShellBridge::loadConfig() {
     int w = parseVal("width");
     int h = parseVal("height");
     int d = parseVal("direction");
+    int xoffset = parseVal("xoffset");
+    int yoffset = parseVal("yoffset");
 
     if (d >= 0) cfg_rotation = d;
+    if (xoffset >= 0) cfg_xoffset = xoffset;
+    if (yoffset >= 0) cfg_yoffset = yoffset;
     if (w > 0 && h > 0) {
         if ((cfg_rotation == 90 || cfg_rotation == 270) && w > h) {
             cfg_width = h;
@@ -745,7 +750,8 @@ void ShellBridge::loadConfig() {
             cfg_width = w;
             cfg_height = h;
         }
-        printf("[Shell] Config loaded: %d x %d (Rotation: %d)\n", cfg_width, cfg_height, cfg_rotation);
+        printf("[Shell] Config loaded: %d x %d (Rotation: %d, Offset: %d,%d)\n",
+               cfg_width, cfg_height, cfg_rotation, cfg_xoffset, cfg_yoffset);
     }
 }
 
@@ -756,6 +762,8 @@ void ShellBridge::getScreenSize(JQUTIL_NS::JQFunctionInfo &info) {
     JS_SetPropertyStr(ctx, obj, "width", JS_NewInt32(ctx, cfg_width));
     JS_SetPropertyStr(ctx, obj, "height", JS_NewInt32(ctx, cfg_height));
     JS_SetPropertyStr(ctx, obj, "rotation", JS_NewInt32(ctx, cfg_rotation));
+    JS_SetPropertyStr(ctx, obj, "xoffset", JS_NewInt32(ctx, cfg_xoffset));
+    JS_SetPropertyStr(ctx, obj, "yoffset", JS_NewInt32(ctx, cfg_yoffset));
     info.GetReturnValue().Set(obj);
 }
 

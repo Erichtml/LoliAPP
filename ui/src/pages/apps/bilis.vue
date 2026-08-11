@@ -232,10 +232,12 @@
 
         <div v-if="tab !== 'pages'" v-for="(row, ri) in videoRows" :key="ri" class="vrow">
           <div v-for="(v, ci) in row" :key="ci" class="vc" :style="cardBoxStyle(ci)" @click="onCardClick(v)" @tap="onCardClick(v)">
-            <image v-if="v.is_user" class="vi-user" :src="v.cover" mode="aspectFill"></image>
+            <image v-if="v.is_user && getBiliCoverUrl(v, 'user')" class="vi-user" :src="getBiliCoverUrl(v, 'user')" mode="aspectFill" @error="onBiliCoverError(v, 'user')"></image>
+            <div v-else-if="v.is_user" class="vi-user vi-placeholder"><text class="vi-placeholder-txt">暂无头像</text></div>
             <div v-else class="vi-box" :style="videoImgStyle">
               <image v-if="v.is_local" class="vi" :src="v.localCover" mode="aspectFill"></image>
-              <image v-if="!v.is_local" class="vi" :src="v.cover" mode="aspectFill"></image>
+              <image v-if="!v.is_local && getBiliCoverUrl(v, 'list')" class="vi" :src="getBiliCoverUrl(v, 'list')" mode="aspectFill" @error="onBiliCoverError(v, 'list')"></image>
+              <div v-else-if="!v.is_local" class="vi vi-placeholder"><text class="vi-placeholder-txt">暂无封面</text></div>
               <div class="vi-shadow"></div>
               <div class="vi-stats">
                 <div class="vi-stat-item">
@@ -267,14 +269,54 @@
     <!-- 视频详情弹窗（全屏：左列信息+按钮，右列滚动评论区） -->
     <div v-if="showModal" class="ov" @click="eatEvent" @tap="eatEvent">
       <div class="pn pn-full">
-        <div class="dt-left">
-          <image v-if="detailCover" class="dt-cover" :src="detailCover" mode="aspectFill"></image>
+        <scroller class="dt-left" scroll-direction="vertical" show-scrollbar="true" :scrollable="!inlinePlayerLocksScroll">
+          <div class="dt-cover-wrap" :style="detailCoverStyle" @click="onDetailCoverActivate" @tap="onDetailCoverActivate">
+            <VideoPlayerSurface ref="inlineVideoPlayer" v-if="inlinePlayerSession" :embedded-session="inlinePlayerSession" :inline-rect="inlinePlayerRect" @player-state="onInlinePlayerState" @embedded-close="stopInlinePlayer"></VideoPlayerSurface>
+            <div v-if="inlinePlayerSession" class="bili-player-interaction" :style="inlineInteractionStyle" @click="onInlineSurfaceGesture('click')" @tap="onInlineSurfaceGesture('tap')">
+              <div v-if="inlineControlsVisible && inlinePlayerFullscreen" class="bili-player-topbar" @click.stop="eatEvent" @tap.stop="eatEvent">
+                <div class="bili-player-small-btn" @click.stop="exitInlineFullscreen" @tap.stop="exitInlineFullscreen"><text class="bili-player-small-txt">返回</text></div>
+                <text class="bili-player-title">{{ currentVideo.title }}</text>
+                <div class="bili-player-small-btn" @click.stop="inlinePlayerAction('jumpBack')" @tap.stop="inlinePlayerAction('jumpBack')"><text class="bili-player-small-txt">-10s</text></div>
+                <div class="bili-player-small-btn" @click.stop="inlinePlayerAction('jumpForward')" @tap.stop="inlinePlayerAction('jumpForward')"><text class="bili-player-small-txt">+10s</text></div>
+                <div class="bili-player-small-btn" @click.stop="inlinePlayerAction('pages')" @tap.stop="inlinePlayerAction('pages')"><text class="bili-player-small-txt">分P</text></div>
+                <div class="bili-player-small-btn" @click.stop="inlinePlayerAction('danmaku')" @tap.stop="inlinePlayerAction('danmaku')"><text class="bili-player-small-txt">弹幕</text></div>
+                <div class="bili-player-small-btn" @click.stop="inlinePlayerAction('loop')" @tap.stop="inlinePlayerAction('loop')"><text class="bili-player-small-txt">循环</text></div>
+                <div class="bili-player-small-btn" @click.stop="inlinePlayerAction('night')" @tap.stop="inlinePlayerAction('night')"><text class="bili-player-small-txt">夜间</text></div>
+                <div class="bili-player-small-btn" @click.stop="inlinePlayerAction('rotate')" @tap.stop="inlinePlayerAction('rotate')"><text class="bili-player-small-txt">旋转</text></div>
+                <div class="bili-player-small-btn" @click.stop="inlinePlayerAction('rate')" @tap.stop="inlinePlayerAction('rate')"><text class="bili-player-small-txt">倍速</text></div>
+              </div>
+              <div v-if="inlineControlsVisible" class="bili-player-bottombar" :style="{ width: (inlinePlayerFullscreen ? 960 : detailCoverWidth) + 'px' }" @click.stop="eatEvent" @tap.stop="eatEvent">
+                <div class="bili-player-play-btn" @click.stop="toggleInlinePlayback" @tap.stop="toggleInlinePlayback"><text class="bili-player-play-txt">{{ inlinePlayerState === 'paused' ? '播放' : '暂停' }}</text></div>
+                <text class="bili-player-time">{{ formatInlinePlayerTime(inlinePlayerPosition) }}</text>
+                <seekbar class="bili-player-seek" :min="0" :max="inlinePlayerDuration || 1" :value="inlinePlayerPosition" active-color="#FF6699" background-color="rgba(255,255,255,0.3)" :track-size="4" :handle-size="16" handle-color="#ffffff" @changing="onInlineSeekChanging" @change="onInlineSeekChange"></seekbar>
+                <text class="bili-player-time">{{ formatInlinePlayerTime(inlinePlayerDuration) }}</text>
+                <div v-if="!inlinePlayerFullscreen" class="bili-player-full-btn" @click.stop="enterInlineFullscreen" @tap.stop="enterInlineFullscreen"><text class="bili-player-play-txt">全屏</text></div>
+              </div>
+              <div v-if="inlineControlsVisible" class="bili-player-control-hotzone" :style="{ left: '0px', bottom: '0px' }" @click.stop="toggleInlinePlayback(false)" @tap.stop="toggleInlinePlayback(false)"></div>
+              <div v-if="inlineControlsVisible && !inlinePlayerFullscreen" class="bili-player-control-hotzone" :style="{ left: (detailCoverWidth - 55) + 'px', bottom: '0px' }" @click.stop="enterInlineFullscreen" @tap.stop="enterInlineFullscreen"></div>
+              <div v-if="inlineControlsVisible && inlinePlayerFullscreen" class="bili-player-control-hotzone" :style="{ left: '0px', top: '0px' }" @click.stop="exitInlineFullscreen" @tap.stop="exitInlineFullscreen"></div>
+            </div>
+            <image v-else-if="detailCoverUrl" :key="detailCoverUrl" class="dt-cover-image" :style="detailCoverStyle" :src="detailCoverUrl" mode="aspectFit" @load="onDetailCoverLoad" @error="onBiliCoverError(currentVideo, 'detail')"></image>
+            <div v-else-if="!inlinePlayerSession" class="dt-cover-image cover-placeholder" :style="detailCoverStyle"><text class="cover-placeholder-txt">暂无封面</text></div>
+            <div v-if="!inlinePlayerSession && inlinePlayerState !== 'resolving'" class="bili-cover-play" :style="detailCoverStyle">
+              <div class="bili-tv-antenna bili-tv-antenna-l"></div><div class="bili-tv-antenna bili-tv-antenna-r"></div>
+              <div class="bili-tv-body"><text class="bili-tv-play">▶</text></div>
+            </div>
+            <div v-if="!inlinePlayerSession && inlinePlayerState === 'resolving'" class="bili-cover-loading" :style="detailCoverStyle"><text class="bili-cover-loading-txt">获取视频中...</text></div>
+          </div>
+          <div v-if="hasVideoOwner" class="dt-owner-row">
+            <div class="dt-owner-identity" @click="onVideoOwnerClick" @tap="onVideoOwnerClick">
+              <image v-if="videoOwnerFaceUrl" class="dt-owner-avatar" :src="videoOwnerFaceUrl" mode="aspectFill" @error="onVideoOwnerAvatarError"></image>
+              <div v-else class="dt-owner-avatar dt-owner-avatar-placeholder"><text class="dt-owner-avatar-txt">{{ videoOwnerInitial }}</text></div>
+              <text class="dt-owner-name">{{ videoOwnerName }}</text>
+            </div>
+            <div v-if="isLoggedIn && videoOwnerMid" class="dt-follow-btn" :class="{ 'dt-follow-btn-active': videoFollowed }" @click="actionFollow" @tap="actionFollow">
+              <text class="dt-follow-btn-txt">{{ actionLocks.follow ? '处理中' : (videoFollowed ? '已关注' : '关注') }}</text>
+            </div>
+          </div>
           <text class="p-title p-title-l">{{ currentVideo.title }}</text>
           <text class="p-meta p-meta-s">{{ currentVideo.author }} · {{ currentVideo.bvid }} · {{ formatNum(currentVideo.play) }}</text>
           <div class="p-btns">
-            <div class="pb pb-w" @click="getVideoUrl" @tap="getVideoUrl">
-              <text class="pb-t pb-dark">播放</text>
-            </div>
             <div class="pb pb-g" @click="onBackgroundListenClick" @tap="onBackgroundListenClick">
               <text class="pb-t">{{ backgroundListenButtonText() }}</text>
             </div>
@@ -283,9 +325,6 @@
             </div>
             <div v-if="currentVideo.is_local" class="pb pb-r" @click="onDeleteLocal" @tap="onDeleteLocal">
               <text class="pb-t">删除</text>
-            </div>
-            <div v-if="hasUpMid" class="pb pb-b" @click="onUpBtnClick" @tap="onUpBtnClick">
-              <text class="pb-t">UP主</text>
             </div>
             <div class="pb pb-g" @click="closeVideoModal" @tap="closeVideoModal">
               <text class="pb-t">关闭</text>
@@ -302,22 +341,20 @@
               <text class="pb-t">{{ videoLikeLoading ? '处理中' : (videoLiked ? '取消赞' : '点赞') }}</text>
             </div>
             <div v-if="isLoggedIn && !currentVideo.is_local && !currentVideo.is_bangumi_ep && currentVideo.aid" class="pb pb-g" @click="actionCoin" @tap="actionCoin">
-              <text class="pb-t">投币</text>
+              <text class="pb-t">{{ actionLocks.coin ? '处理中' : '投币' }}</text>
             </div>
             <div v-if="isLoggedIn && !currentVideo.is_local && !currentVideo.is_bangumi_ep && currentVideo.aid" class="pb pb-g" @click="actionTriple" @tap="actionTriple">
-              <text class="pb-t">三连</text>
-            </div>
-            <div v-if="hasUpMid" class="pb pb-g" @click="actionFollow" @tap="actionFollow">
-              <text class="pb-t">关注</text>
+              <text class="pb-t">{{ actionLocks.triple ? '处理中' : '三连' }}</text>
             </div>
             <div v-if="isLoggedIn && !currentVideo.is_local && !currentVideo.is_bangumi_ep && currentVideo.aid" class="pb pb-g" @click="actionFavorite" @tap="actionFavorite">
-              <text class="pb-t">收藏</text>
+              <text class="pb-t">{{ actionLocks.favorite ? '处理中' : '收藏' }}</text>
             </div>
           </div>
           <div v-if="videoUrl" class="p-url">
             <text class="p-url-t">{{ sanitizeUrl(videoUrl) }}</text>
           </div>
-        </div>
+          <div class="dt-left-bottom-space"></div>
+        </scroller>
         <div class="dt-right">
           <div class="cm-head">
             <text class="cm-head-title">评论</text>
@@ -345,7 +382,7 @@
                   </div>
                   <text class="cm-msg">{{ c.message }}</text>
                   <div v-if="c.pictures && c.pictures.length" class="cm-pictures">
-                    <image v-for="pic in c.pictures" class="cm-picture" :src="pic.url" mode="aspectFit"></image>
+                    <image v-for="pic in c.pictures" class="cm-picture" :src="pic.url" mode="aspectFit" @click.stop="openCommentImage(pic.url)" @tap.stop="openCommentImage(pic.url)"></image>
                   </div>
                   <div class="cm-sub">
                     <text class="cm-like" @click="likeComment(c)" @tap="likeComment(c)">赞 {{ c.likeText }}</text>
@@ -363,7 +400,7 @@
                   </div>
                   <text class="cm-msg">{{ c.message }}</text>
                   <div v-if="c.pictures && c.pictures.length" class="cm-pictures">
-                    <image v-for="pic in c.pictures" class="cm-picture" :src="pic.url" mode="aspectFill"></image>
+                    <image v-for="pic in c.pictures" class="cm-picture" :src="pic.url" mode="aspectFill" @click.stop="openCommentImage(pic.url)" @tap.stop="openCommentImage(pic.url)"></image>
                   </div>
                   <div class="cm-sub">
                     <text class="cm-like" @click="likeComment(c)" @tap="likeComment(c)">赞 {{ c.likeText }}</text>
@@ -374,7 +411,7 @@
                       <text class="cm-child-txt">{{ r.uname }}：{{ r.message }}</text>
                       <text class="cm-child-like" @click="likeComment(r)" @tap="likeComment(r)">赞 {{ r.likeText }}</text>
                       <div v-if="r.pictures && r.pictures.length" class="cm-child-pictures">
-                        <image v-for="pic in r.pictures" class="cm-child-picture" :src="pic.url" mode="aspectFit"></image>
+                        <image v-for="pic in r.pictures" class="cm-child-picture" :src="pic.url" mode="aspectFit" @click.stop="openCommentImage(pic.url)" @tap.stop="openCommentImage(pic.url)"></image>
                       </div>
                     </div>
                   </div>
@@ -395,6 +432,13 @@
       </div>
     </div>
 
+    <div v-if="commentImageViewerUrl" class="comment-image-viewer" @click="closeCommentImage" @tap="closeCommentImage">
+      <image class="comment-image-viewer-img" :src="commentImageViewerUrl" mode="aspectFit" @click.stop="eatEvent" @tap.stop="eatEvent"></image>
+      <div class="comment-image-viewer-close" @click.stop="closeCommentImage" @tap.stop="closeCommentImage">
+        <text class="comment-image-viewer-close-txt">关闭</text>
+      </div>
+    </div>
+
     <!-- 登录弹窗 (已移除) -->
   </div>
 </template>
@@ -403,8 +447,10 @@
 import { BILI_API_URL, openKeyboard } from '../../res/base.js';
 import { clearDesktopActivity, markDesktopActivity } from '../../res/activity-status.js';
 import qrcode from 'qrcode-generator';
+import VideoPlayerSurface from '../tools/video.vue';
 
 export default {
+  components: { VideoPlayerSurface: VideoPlayerSurface },
   onShow: function () {
     markDesktopActivity(this, 'apps_bilis');
     if (this.restoreBackgroundAudioState) this.restoreBackgroundAudioState();
@@ -426,6 +472,10 @@ export default {
       showModal: false, currentVideo: {}, videoUrl: '',
       videoLiked: false,
       videoLikeLoading: false,
+      videoFollowed: false,
+      currentVideoOwner: {},
+      ownerLoadGeneration: 0,
+      actionLocks: { like: false, coin: false, triple: false, favorite: false, follow: false },
       // ★ 评论区（内嵌于详情弹窗右列）
       commentsMode: 3,
       commentsOid: 0,
@@ -435,6 +485,26 @@ export default {
       commentsEnd: false,
       commentsLoading: false,
       commentsMsg: '',
+      commentImageViewerUrl: '',
+      coverFailures: {},
+      detailCoverWidth: 300,
+      detailCoverHeight: 169,
+      inlinePlayerSession: null,
+      inlinePlayerState: 'idle',
+      inlinePlayerGeneration: 0,
+      inlineCoverEventAt: 0,
+      detailOpenedAt: 0,
+      inlinePlayerFullscreen: false,
+      inlineControlsVisible: true,
+      inlinePlayerPosition: 0,
+      inlinePlayerDuration: 1,
+      inlineSurfaceGestureAt: 0,
+      inlineSurfaceGestureTimer: null,
+      inlineSurfacePrimaryType: '',
+      inlineControlsTimer: null,
+      inlineProgressTimer: null,
+      inlineControlKey: '',
+      inlineControlAt: 0,
       isLoggedIn: false,
       credentials: null, userInfo: {}, debugInfo: '',
       qrLoading: false, qrBase64: '', qrKey: '', qrError: '',
@@ -517,11 +587,63 @@ export default {
     loginTxtStyle: function () { return { color: this.isLoggedIn ? '#000000' : '#636366' }; },
     hasUpMid: function () {
       var v = this.currentVideo;
-      return v && !v.is_local && (v.author_mid || v.mid);
+      return v && !v.is_local && (this.videoOwnerMid || v.author_mid || v.mid);
     },
     videoImgStyle: function () {
       var h = Number(this.cardImgHeight) || 130;
       return { height: h + 'px' };
+    },
+    detailCoverUrl: function () {
+      if (this.currentVideo && this.currentVideo.is_local && this.currentVideo.localCover) return this.currentVideo.localCover;
+      return this.getBiliCoverUrl(this.currentVideo, 'detail');
+    },
+    detailCoverStyle: function () {
+      return {
+        width: (Number(this.detailCoverWidth) || 300) + 'px',
+        height: (Number(this.detailCoverHeight) || 169) + 'px'
+      };
+    },
+    inlinePlayerRect: function () {
+      return { left: 10, top: 10, width: Number(this.detailCoverWidth) || 300, height: Number(this.detailCoverHeight) || 169 };
+    },
+    inlinePlayerLocksScroll: function () {
+      return ['resolving', 'loading', 'playing', 'paused'].indexOf(this.inlinePlayerState) >= 0;
+    },
+    inlineInteractionStyle: function () {
+      if (this.inlinePlayerFullscreen) {
+        return { position: 'fixed', top: '0px', left: '0px', width: '960px', height: '266px', zIndex: 30020 };
+      }
+      return {
+        position: 'absolute', top: '0px', left: '0px',
+        width: (Number(this.detailCoverWidth) || 300) + 'px',
+        height: (Number(this.detailCoverHeight) || 169) + 'px', zIndex: 80
+      };
+    },
+    hasVideoOwner: function () {
+      var owner = this.currentVideoOwner || {};
+      var v = this.currentVideo || {};
+      if (v.is_local) return false;
+      return !!(owner.mid || owner.name || owner.uname || owner.face || v.author_mid || v.mid || v.author || v.author_face || v.face);
+    },
+    videoOwnerMid: function () {
+      var owner = this.currentVideoOwner || {};
+      var v = this.currentVideo || {};
+      return String(owner.mid || v.author_mid || v.mid || '');
+    },
+    videoOwnerName: function () {
+      var owner = this.currentVideoOwner || {};
+      var v = this.currentVideo || {};
+      return String(owner.name || owner.uname || v.author || 'UP主');
+    },
+    videoOwnerFaceUrl: function () {
+      var owner = this.currentVideoOwner || {};
+      var v = this.currentVideo || {};
+      var item = { mid: owner.mid || v.author_mid || v.mid || '', cover: owner.face || v.author_face || v.face || '' };
+      return this.getBiliCoverUrl(item, 'owner');
+    },
+    videoOwnerInitial: function () {
+      var name = this.videoOwnerName;
+      return name ? name.substring(0, 1) : '?';
     },
     recommendLoadText: function () {
       if (this.tab !== 'rcmd' || this.videos.length === 0) return '';
@@ -574,6 +696,340 @@ export default {
     onShow: function () {
       this.consumePendingRelated();
       this.tryPlayPendingRelated();
+    },
+
+    normalizeBiliCoverUrl: function (value) {
+      if (typeof value !== 'string') return '';
+      var url = value.trim();
+      if (!url) return '';
+      if (url.indexOf('//') === 0) url = 'https:' + url;
+      else if (/^http:\/\//i.test(url)) url = url.replace(/^http:\/\//i, 'https://');
+      if (!/^https:\/\//i.test(url)) return '';
+      return url;
+    },
+    biliCoverKey: function (item, location) {
+      var v = item || {};
+      var identity = v.bvid || v.ep_id || v.media_id || v.mid || v.cover || '';
+      return String(location || 'cover') + ':' + String(identity);
+    },
+    getBiliCoverUrl: function (item, location) {
+      var v = item || {};
+      var url = this.normalizeBiliCoverUrl(v.cover || '');
+      if (!url) return '';
+      var key = this.biliCoverKey(v, location);
+      var failed = this.coverFailures[key];
+      return failed && failed.url === url ? '' : url;
+    },
+    onBiliCoverError: function (item, location) {
+      var v = item || {};
+      var url = this.normalizeBiliCoverUrl(v.cover || '');
+      if (!url) return;
+      var next = {};
+      var old = this.coverFailures || {};
+      for (var k in old) {
+        if (Object.prototype.hasOwnProperty.call(old, k)) next[k] = old[k];
+      }
+      var failureKey = this.biliCoverKey(v, location);
+      next[failureKey] = { url: url, at: Date.now() };
+      this.coverFailures = next;
+      this.recordBiliImageLog('cover_error', location, url);
+      var self = this;
+      setTimeout(function () {
+        var current = self.coverFailures && self.coverFailures[failureKey];
+        if (!current || current.url !== url) return;
+        var refreshed = {};
+        var failures = self.coverFailures || {};
+        for (var key in failures) {
+          if (Object.prototype.hasOwnProperty.call(failures, key) && key !== failureKey) refreshed[key] = failures[key];
+        }
+        self.coverFailures = refreshed;
+      }, 10000);
+    },
+    resetDetailCoverSize: function () {
+      this.detailCoverWidth = 300;
+      this.detailCoverHeight = 169;
+    },
+    onDetailCoverLoad: function (event) {
+      if (this.inlinePlayerSession) return;
+      var size = event && event.size ? event.size : {};
+      var naturalWidth = Number(size.naturalWidth || size.width || 0);
+      var naturalHeight = Number(size.naturalHeight || size.height || 0);
+      if (!(naturalWidth > 0) || !(naturalHeight > 0)) {
+        this.detailCoverHeight = Math.round(this.detailCoverWidth * 9 / 16);
+        return;
+      }
+      this.detailCoverHeight = Math.max(1, Math.round(this.detailCoverWidth * naturalHeight / naturalWidth));
+    },
+    onDetailCoverActivate: function () {
+      var now = Date.now();
+      // The card tap that creates the detail modal can deliver its trailing
+      // tap/click to the newly-mounted cover on X7. Require a deliberate
+      // second touch so merely opening a detail never starts playback.
+      if (now - this.detailOpenedAt < 450) return;
+      if (now - this.inlineCoverEventAt < 100) return;
+      this.inlineCoverEventAt = now;
+      if (this.inlinePlayerSession || this.inlinePlayerState === 'resolving' || this.inlinePlayerState === 'loading') return;
+      this.inlinePlayerState = 'resolving';
+      this.inlinePlayerGeneration++;
+      this.getVideoUrl();
+    },
+    onInlinePlayerState: function (payload) {
+      var state = payload && payload.state ? String(payload.state) : '';
+      if (!state) return;
+      this.inlinePlayerState = state;
+      if (payload && Number(payload.position) >= 0) this.inlinePlayerPosition = Number(payload.position);
+      if (payload && Number(payload.duration) > 0) this.inlinePlayerDuration = Number(payload.duration);
+      this.inlinePlayerFullscreen = !!(payload && payload.fullscreen);
+      if (['loading', 'playing', 'paused'].indexOf(state) >= 0) this.startInlineProgressTimer();
+      if (state === 'playing' || state === 'paused') this.scheduleInlineControlsHide();
+      if (state === 'error') {
+        this.videoUrl = (payload && payload.message) ? String(payload.message).split('\n')[0] : '视频播放失败，请点击封面重试';
+        this.inlinePlayerSession = null;
+      }
+    },
+    getInlinePlayerRef: function () {
+      return this.$refs && this.$refs.inlineVideoPlayer ? this.$refs.inlineVideoPlayer : null;
+    },
+    acceptInlineControlEvent: function (key) {
+      var now = Date.now();
+      var normalized = String(key || 'control');
+      if (this.inlineControlKey === normalized && now - this.inlineControlAt < 360) return false;
+      this.inlineControlKey = normalized;
+      this.inlineControlAt = now;
+      return true;
+    },
+    startInlineProgressTimer: function () {
+      if (this.inlineProgressTimer) return;
+      var self = this;
+      this.inlineProgressTimer = setInterval(function () {
+        var player = self.getInlinePlayerRef();
+        if (!player || !self.inlinePlayerSession) return;
+        var position = Number(player.currentDisplayTime);
+        var duration = Number(player.totalDuration);
+        if (position >= 0) self.inlinePlayerPosition = position;
+        if (duration > 0) self.inlinePlayerDuration = duration;
+        self.inlinePlayerState = player.isPlaying ? 'playing' : 'paused';
+        self.inlinePlayerFullscreen = !!player.isFullscreen;
+      }, 500);
+    },
+    stopInlineProgressTimer: function () {
+      if (this.inlineProgressTimer) clearInterval(this.inlineProgressTimer);
+      this.inlineProgressTimer = null;
+    },
+    scheduleInlineControlsHide: function () {
+      if (this.inlineControlsTimer) clearTimeout(this.inlineControlsTimer);
+      var self = this;
+      this.inlineControlsTimer = setTimeout(function () { self.inlineControlsVisible = false; }, 4000);
+    },
+    onInlineSurfaceGesture: function (eventType) {
+      var source = String(eventType || 'tap');
+      if (!this.inlineSurfacePrimaryType) this.inlineSurfacePrimaryType = source;
+      if (source !== this.inlineSurfacePrimaryType) return;
+      var now = Date.now();
+      if (this.inlineSurfaceGestureAt && now - this.inlineSurfaceGestureAt <= 300) {
+        this.inlineSurfaceGestureAt = 0;
+        if (this.inlineSurfaceGestureTimer) clearTimeout(this.inlineSurfaceGestureTimer);
+        this.inlineSurfaceGestureTimer = null;
+        this.toggleInlinePlayback(true);
+        return;
+      }
+      this.inlineSurfaceGestureAt = now;
+      var self = this;
+      if (this.inlineSurfaceGestureTimer) clearTimeout(this.inlineSurfaceGestureTimer);
+      this.inlineSurfaceGestureTimer = setTimeout(function () {
+        self.inlineSurfaceGestureTimer = null;
+        self.inlineSurfaceGestureAt = 0;
+        self.inlineControlsVisible = !self.inlineControlsVisible;
+        if (self.inlineControlsVisible) self.scheduleInlineControlsHide();
+      }, 280);
+    },
+    toggleInlinePlayback: function (fromGesture) {
+      if (!fromGesture && !this.acceptInlineControlEvent('play')) return;
+      var player = this.getInlinePlayerRef();
+      if (!player || typeof player.togglePlay !== 'function') return;
+      player.togglePlay();
+      this.inlinePlayerState = player.isPlaying ? 'playing' : 'paused';
+      this.inlineControlsVisible = true;
+      this.scheduleInlineControlsHide();
+    },
+    enterInlineFullscreen: function () {
+      if (!this.acceptInlineControlEvent('fullscreen')) return;
+      var player = this.getInlinePlayerRef();
+      if (!player || typeof player.enterFullscreen !== 'function') return;
+      player.enterFullscreen();
+      this.inlinePlayerFullscreen = true;
+      this.inlineControlsVisible = true;
+      this.scheduleInlineControlsHide();
+    },
+    exitInlineFullscreen: function () {
+      if (!this.acceptInlineControlEvent('back')) return;
+      var player = this.getInlinePlayerRef();
+      if (!player || typeof player.exitFullscreen !== 'function') return;
+      player.exitFullscreen();
+      this.inlinePlayerFullscreen = false;
+      this.inlineControlsVisible = true;
+      this.scheduleInlineControlsHide();
+    },
+    inlinePlayerAction: function (action) {
+      if (!this.acceptInlineControlEvent(action)) return;
+      var player = this.getInlinePlayerRef();
+      if (!player) return;
+      if (action === 'jumpBack' && player.jump) player.jump(-10);
+      else if (action === 'jumpForward' && player.jump) player.jump(10);
+      else if (action === 'pages' && player.togglePagePicker) player.togglePagePicker();
+      else if (action === 'danmaku' && player.toggleDanmaku) player.toggleDanmaku();
+      else if (action === 'loop' && player.toggleLoop) player.toggleLoop();
+      else if (action === 'night' && player.toggleNightMode) player.toggleNightMode();
+      else if (action === 'rotate' && player.toggleRotation) player.toggleRotation();
+      else if (action === 'rate' && player.cyclePlaybackRate) player.cyclePlaybackRate();
+      this.inlineControlsVisible = true;
+      this.scheduleInlineControlsHide();
+    },
+    onInlineSeekChanging: function (event) {
+      var value = Number(event && event.value);
+      if (!(value >= 0)) return;
+      this.inlinePlayerPosition = value;
+      var player = this.getInlinePlayerRef();
+      if (player && player.onSeekChanging) player.onSeekChanging({ value: value });
+    },
+    onInlineSeekChange: function (event) {
+      var value = Number(event && event.value);
+      if (!(value >= 0)) return;
+      this.inlinePlayerPosition = value;
+      var player = this.getInlinePlayerRef();
+      if (player && player.onSeekChange) player.onSeekChange({ value: value });
+      this.inlineControlsVisible = true;
+      this.scheduleInlineControlsHide();
+    },
+    formatInlinePlayerTime: function (ms) {
+      var total = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
+      var minutes = Math.floor(total / 60);
+      var seconds = total % 60;
+      return minutes + ':' + (seconds < 10 ? '0' : '') + seconds;
+    },
+    stopInlinePlayer: function () {
+      this.inlinePlayerGeneration++;
+      this.stopInlineProgressTimer();
+      if (this.inlineControlsTimer) clearTimeout(this.inlineControlsTimer);
+      if (this.inlineSurfaceGestureTimer) clearTimeout(this.inlineSurfaceGestureTimer);
+      this.inlineControlsTimer = null;
+      this.inlineSurfaceGestureTimer = null;
+      this.inlinePlayerSession = null;
+      this.inlinePlayerState = 'idle';
+      this.inlinePlayerFullscreen = false;
+      this.inlineControlsVisible = true;
+      this.inlinePlayerPosition = 0;
+      this.inlinePlayerDuration = 1;
+      this.inlineSurfacePrimaryType = '';
+    },
+    failInlinePlayer: function (message) {
+      this.inlinePlayerSession = null;
+      this.inlinePlayerState = 'error';
+      this.videoUrl = message || '视频播放失败，请点击封面重试';
+    },
+    startInlinePlayer: function (v, playUrl, context) {
+      if (!this.showModal || !v || !playUrl) return;
+      this.stopBiliBackgroundAudio();
+      this.inlinePlayerSession = {
+        id: String(v.bvid || v.ep_id || v.localVideo || Date.now()),
+        path: playUrl,
+        title: v.title || '',
+        context: context || null
+      };
+      this.inlinePlayerState = 'loading';
+      this.inlineControlsVisible = true;
+      this.inlinePlayerFullscreen = false;
+      this.inlinePlayerPosition = 0;
+      this.inlinePlayerDuration = 1;
+    },
+    onVideoOwnerAvatarError: function () {
+      var owner = this.currentVideoOwner || {};
+      this.onBiliCoverError({ mid: owner.mid || this.videoOwnerMid, cover: owner.face || '' }, 'owner');
+    },
+    recordBiliImageLog: function (stage, location, url) {
+      if (!this.Dbase || typeof this.Dbase.appendLog !== 'function') return;
+      var hostClass = 'other';
+      if (/^https:\/\/i[0-9]+\.hdslb\.com\//i.test(url)) hostClass = 'hdslb';
+      else if (/bilibili\.com/i.test(url)) hostClass = 'bilibili';
+      try {
+        this.Dbase.appendLog('bili_image', JSON.stringify({
+          stage: String(stage || '').slice(0, 24),
+          location: String(location || '').slice(0, 16),
+          host: hostClass,
+          length: String(url || '').length
+        }));
+      } catch(e) {}
+    },
+    openCommentImage: function (url) {
+      var normalized = this.normalizeBiliCoverUrl(url);
+      if (!normalized) return;
+      this.commentImageViewerUrl = normalized;
+    },
+    closeCommentImage: function () {
+      this.commentImageViewerUrl = '';
+    },
+    setBiliActionLock: function (name, value) {
+      var next = {};
+      var old = this.actionLocks || {};
+      var keys = ['like', 'coin', 'triple', 'favorite', 'follow'];
+      for (var i = 0; i < keys.length; i++) next[keys[i]] = !!old[keys[i]];
+      next[name] = !!value;
+      this.actionLocks = next;
+      if (name === 'like') this.videoLikeLoading = !!value;
+    },
+    beginBiliAction: function (name, pendingText) {
+      if (!this.Fetch || !this.isLoggedIn || !this.credentials) {
+        this.videoUrl = '请先登录';
+        return false;
+      }
+      if (this.actionLocks && this.actionLocks[name]) return false;
+      if (!this.getCsrf()) {
+        this.videoUrl = '操作失败: 登录凭据缺少 bili_jct';
+        return false;
+      }
+      this.setBiliActionLock(name, true);
+      this.videoUrl = pendingText || '处理中...';
+      return true;
+    },
+    finishBiliAction: function (name, message) {
+      this.setBiliActionLock(name, false);
+      if (message) this.videoUrl = message;
+    },
+    loadVideoOwner: function (video) {
+      var v = video || {};
+      var generation = ++this.ownerLoadGeneration;
+      this.currentVideoOwner = {
+        mid: v.author_mid || v.mid || '',
+        name: v.author || '',
+        face: v.author_face || v.face || ''
+      };
+      if (!this.Fetch || !v.bvid || v.is_local) return;
+      var self = this;
+      var url = 'https://api.bilibili.com/x/web-interface/view?bvid=' + encodeURIComponent(v.bvid);
+      this.Fetch.fetch(url, {
+        method: 'GET',
+        timeout: 10,
+        headers: this.getBiliHeaders({ 'Referer': 'https://www.bilibili.com/video/' + v.bvid })
+      }).then(function (res) {
+        if (generation !== self.ownerLoadGeneration || !self.showModal) return;
+        var data = null;
+        try { data = JSON.parse(self.resText(res)); } catch (e) {}
+        var owner = data && data.code === 0 && data.data ? data.data.owner : null;
+        if (!owner) return;
+        self.currentVideoOwner = {
+          mid: owner.mid || self.currentVideoOwner.mid || '',
+          name: owner.name || self.currentVideoOwner.name || '',
+          face: self.fixCover(owner.face || self.currentVideoOwner.face || '')
+        };
+      }).catch(function () {});
+    },
+    onVideoOwnerClick: function () {
+      var mid = this.videoOwnerMid;
+      if (!mid) return;
+      var name = this.videoOwnerName;
+      var face = this.videoOwnerFaceUrl;
+      this.closeVideoModal();
+      this.goToUpSpace(mid, name, face);
     },
     
     // UI Navigation Mapping
@@ -1477,9 +1933,7 @@ export default {
       return '';
     },
     fixCover: function (url) {
-      if (!url) return '';
-      if (url.indexOf('//') === 0) return 'https:' + url;
-      return String(url).replace(/^http:\/\//i, 'https://');
+      return this.normalizeBiliCoverUrl(url);
     },
     getVideoUniqueKey: function (v) {
       if (!v || typeof v !== 'object') return '';
@@ -1587,20 +2041,20 @@ export default {
       }).then(function (res) {
         var data = null;
         try { data = JSON.parse(self.resText(res)); } catch (e) {}
-        if (data && data.code === 0 && data.data) self.videoLiked = !!data.data.like;
+        if (data && data.code === 0 && data.data) {
+          self.videoLiked = !!data.data.like;
+          self.videoFollowed = !!data.data.attention;
+        }
       }).catch(function () {});
     },
     actionLike: function () {
-      if (!this.Fetch || !this.currentVideo.aid || this.videoLikeLoading) return;
+      if (!this.currentVideo.aid || !this.beginBiliAction('like', this.videoLiked ? '取消点赞中...' : '点赞中...')) return;
       var self = this;
       var targetLiked = !this.videoLiked;
-      self.videoLikeLoading = true;
-      self.videoUrl = targetLiked ? '点赞中...' : '取消点赞中...';
       self.ensureBuvid3(function () {
         var csrf = self.getCsrf();
         if (!csrf) {
-          self.videoLikeLoading = false;
-          self.videoUrl = '点赞失败: 登录凭据缺少 bili_jct';
+          self.finishBiliAction('like', '点赞失败: 登录凭据缺少 bili_jct');
           return;
         }
         var body = 'aid=' + encodeURIComponent(self.currentVideo.aid) + '&like=' + (targetLiked ? '1' : '2') + '&csrf=' + encodeURIComponent(csrf);
@@ -1616,30 +2070,25 @@ export default {
           headers: headers,
           body: body
         }).then(function (res) {
-          self.videoLikeLoading = false;
           var raw = self.resText(res);
           try {
             var data = JSON.parse(raw);
             if (data.code === 0 || (targetLiked && data.code === 65006)) {
               self.videoLiked = targetLiked;
-              self.videoUrl = targetLiked ? '点赞成功' : '已取消点赞';
+              self.finishBiliAction('like', targetLiked ? '点赞成功' : '已取消点赞');
             } else {
-              self.videoUrl = self.formatBiliActionError(targetLiked ? '点赞失败' : '取消点赞失败', data, '账号异常');
+              self.finishBiliAction('like', self.formatBiliActionError(targetLiked ? '点赞失败' : '取消点赞失败', data, '账号异常'));
             }
-          } catch (e) { self.videoUrl = '解析失败'; }
-        }).catch(function (err) {
-          self.videoLikeLoading = false;
-          self.videoUrl = err.message || String(err);
-        });
+          } catch (e) { self.finishBiliAction('like', '点赞失败: 响应解析失败'); }
+        }).catch(function () { self.finishBiliAction('like', '点赞失败: 网络错误'); });
       });
     },
     actionCoin: function () {
-      if (!this.Fetch || !this.currentVideo.aid) return;
+      if (!this.currentVideo.aid || !this.beginBiliAction('coin', '投币中...')) return;
       var self = this;
-      self.videoUrl = '投币中...';
       self.ensureBuvid3(function () {
         var csrf = self.getCsrf();
-        var body = 'aid=' + self.currentVideo.aid + '&multiply=1&select_like=0&csrf=' + csrf;
+        var body = 'aid=' + encodeURIComponent(self.currentVideo.aid) + '&multiply=1&select_like=0&csrf=' + encodeURIComponent(csrf);
         var url = 'https://api.bilibili.com/x/web-interface/coin/add';
         var headers = self.getBiliHeaders({
           'Content-Type': 'application/x-www-form-urlencoded',
@@ -1656,19 +2105,18 @@ export default {
           var raw = self.resText(res);
           try {
             var data = JSON.parse(raw);
-            if (data.code === 0) self.videoUrl = '投币成功';
-            else self.videoUrl = self.formatBiliActionError('投币失败', data, '账号异常');
-          } catch (e) { self.videoUrl = '解析失败'; }
-        }).catch(function (err) { self.videoUrl = err.message || String(err); });
+            if (data.code === 0) self.finishBiliAction('coin', '投币成功');
+            else self.finishBiliAction('coin', self.formatBiliActionError('投币失败', data, '账号异常'));
+          } catch (e) { self.finishBiliAction('coin', '投币失败: 响应解析失败'); }
+        }).catch(function () { self.finishBiliAction('coin', '投币失败: 网络错误'); });
       });
     },
     actionTriple: function () {
-      if (!this.Fetch || !this.currentVideo.aid || !this.currentVideo.bvid) return;
+      if (!this.currentVideo.aid || !this.currentVideo.bvid || !this.beginBiliAction('triple', '三连中...')) return;
       var self = this;
-      self.videoUrl = '三连中...';
       self.ensureBuvid3(function () {
         var csrf = self.getCsrf();
-        var body = 'aid=' + self.currentVideo.aid + '&bvid=' + self.currentVideo.bvid + '&eab_x=2&ramval=0&source=web_normal&ga=1&spmid=333.788.0.0&statistics={"appId":100,"platform":5}&csrf=' + csrf;
+        var body = 'aid=' + encodeURIComponent(self.currentVideo.aid) + '&bvid=' + encodeURIComponent(self.currentVideo.bvid) + '&eab_x=2&ramval=0&source=web_normal&ga=1&spmid=333.788.0.0&statistics=' + encodeURIComponent('{"appId":100,"platform":5}') + '&csrf=' + encodeURIComponent(csrf);
         var url = 'https://api.bilibili.com/x/web-interface/archive/like/triple';
         var headers = self.getBiliHeaders({
           'Content-Type': 'application/x-www-form-urlencoded',
@@ -1685,19 +2133,20 @@ export default {
           var raw = self.resText(res);
           try {
             var data = JSON.parse(raw);
-            if (data.code === 0) self.videoUrl = '三连成功';
-            else self.videoUrl = self.formatBiliActionError('三连失败', data, '账号异常');
-          } catch (e) { self.videoUrl = '解析失败'; }
-        }).catch(function (err) { self.videoUrl = err.message || String(err); });
+            if (data.code === 0) {
+              self.videoLiked = true;
+              self.finishBiliAction('triple', '三连成功');
+            } else self.finishBiliAction('triple', self.formatBiliActionError('三连失败', data, '账号异常'));
+          } catch (e) { self.finishBiliAction('triple', '三连失败: 响应解析失败'); }
+        }).catch(function () { self.finishBiliAction('triple', '三连失败: 网络错误'); });
       });
     },
     actionFavorite: function () {
-      if (!this.Fetch || !this.currentVideo.aid) return;
+      if (!this.currentVideo.aid || !this.beginBiliAction('favorite', '获取收藏夹...')) return;
       var self = this;
-      self.videoUrl = '获取收藏夹...';
       var mid = self.userInfo.mid || (self.credentials && self.credentials.dedeuserid);
-      if (!mid) { self.videoUrl = '未获取到用户信息'; return; }
-      var url = 'https://api.bilibili.com/x/v3/fav/folder/created/list-all?up_mid=' + mid;
+      if (!mid) { self.finishBiliAction('favorite', '收藏失败: 未获取到用户信息'); return; }
+      var url = 'https://api.bilibili.com/x/v3/fav/folder/created/list-all?up_mid=' + encodeURIComponent(mid);
       var p = self.Fetch.fetch(url, { method: 'GET', timeout: 10, headers: self.getBiliHeaders() });
       p.then(function (res) {
         var raw = self.resText(res);
@@ -1706,53 +2155,55 @@ export default {
           if (data.code === 0 && data.data && data.data.list && data.data.list.length > 0) {
             var folder = data.data.list[0];
             self.doFavoriteTo(folder.id);
-          } else { self.videoUrl = '无收藏夹'; }
-        } catch (e) { self.videoUrl = '解析失败'; }
-      }).catch(function (err) { self.videoUrl = err.message || String(err); });
+          } else { self.finishBiliAction('favorite', self.formatBiliActionError('收藏失败', data, '无可用收藏夹')); }
+        } catch (e) { self.finishBiliAction('favorite', '收藏失败: 响应解析失败'); }
+      }).catch(function () { self.finishBiliAction('favorite', '收藏失败: 网络错误'); });
     },
     doFavoriteTo: function (folderId) {
       var self = this;
       self.videoUrl = '收藏中...';
       var csrf = self.getCsrf();
-      var body = 'rid=' + self.currentVideo.aid + '&type=2&add_media_ids=' + folderId + '&del_media_ids=&csrf=' + csrf;
+      var body = 'rid=' + encodeURIComponent(self.currentVideo.aid) + '&type=2&add_media_ids=' + encodeURIComponent(folderId) + '&del_media_ids=&csrf=' + encodeURIComponent(csrf);
       var url = 'https://api.bilibili.com/x/v3/fav/resource/deal';
       var p = self.Fetch.fetch(url, { 
         method: 'POST', 
         timeout: 10, 
-        headers: self.getBiliHeaders({ 'Content-Type': 'application/x-www-form-urlencoded' }), 
+        headers: self.getBiliHeaders({ 'Content-Type': 'application/x-www-form-urlencoded', 'Origin': 'https://www.bilibili.com', 'Referer': 'https://www.bilibili.com/video/' + (self.currentVideo.bvid || '') }),
         body: body 
       });
       p.then(function (res) {
         var raw = self.resText(res);
         try {
           var data = JSON.parse(raw);
-          if (data.code === 0) self.videoUrl = '收藏成功';
-          else self.videoUrl = '收藏失败: ' + (data.message || '');
-        } catch (e) { self.videoUrl = '解析失败'; }
-      }).catch(function (err) { self.videoUrl = err.message || String(err); });
+          if (data.code === 0) self.finishBiliAction('favorite', '收藏成功');
+          else self.finishBiliAction('favorite', self.formatBiliActionError('收藏失败', data, '账号异常'));
+        } catch (e) { self.finishBiliAction('favorite', '收藏失败: 响应解析失败'); }
+      }).catch(function () { self.finishBiliAction('favorite', '收藏失败: 网络错误'); });
     },
     actionFollow: function () {
-      var mid = this.currentVideo.author_mid || this.currentVideo.mid;
-      if (!this.Fetch || !mid) return;
+      var mid = this.videoOwnerMid;
+      if (!mid || !this.beginBiliAction('follow', this.videoFollowed ? '取消关注中...' : '关注中...')) return;
       var self = this;
-      self.videoUrl = '关注中...';
       var csrf = self.getCsrf();
-      var body = 'fid=' + mid + '&act=1&re_src=11&csrf=' + csrf;
+      var targetFollowed = !self.videoFollowed;
+      var body = 'fid=' + encodeURIComponent(mid) + '&act=' + (targetFollowed ? '1' : '2') + '&re_src=11&csrf=' + encodeURIComponent(csrf);
       var url = 'https://api.bilibili.com/x/relation/modify';
       var p = self.Fetch.fetch(url, { 
         method: 'POST', 
         timeout: 10, 
-        headers: self.getBiliHeaders({ 'Content-Type': 'application/x-www-form-urlencoded' }), 
+        headers: self.getBiliHeaders({ 'Content-Type': 'application/x-www-form-urlencoded', 'Origin': 'https://www.bilibili.com', 'Referer': 'https://space.bilibili.com/' }),
         body: body 
       });
       p.then(function (res) {
         var raw = self.resText(res);
         try {
           var data = JSON.parse(raw);
-          if (data.code === 0) self.videoUrl = '关注成功';
-          else self.videoUrl = '关注失败: ' + (data.message || '');
-        } catch (e) { self.videoUrl = '解析失败'; }
-      }).catch(function (err) { self.videoUrl = err.message || String(err); });
+          if (data.code === 0) {
+            self.videoFollowed = targetFollowed;
+            self.finishBiliAction('follow', targetFollowed ? '关注成功' : '已取消关注');
+          } else self.finishBiliAction('follow', self.formatBiliActionError(targetFollowed ? '关注失败' : '取消关注失败', data, '账号异常'));
+        } catch (e) { self.finishBiliAction('follow', '关注失败: 响应解析失败'); }
+      }).catch(function () { self.finishBiliAction('follow', '关注失败: 网络错误'); });
     },
 
     onCardClick: function (v) {
@@ -1768,23 +2219,39 @@ export default {
       } else if (v.is_bangumi_ep) {
         // ★ 点击番剧某一集 → 直接播放
         this.currentVideo = v;
+        this.stopInlinePlayer();
+        this.resetDetailCoverSize();
+        this.videoFollowed = false;
         this.videoUrl = '';
+        this.detailOpenedAt = Date.now();
         this.showModal = true;
+        this.loadVideoOwner(v);
         this.prepareComments(v);
       } else {
         this.currentVideo = v;
+        this.stopInlinePlayer();
+        this.resetDetailCoverSize();
         this.videoUrl = '';
         this.videoLiked = false;
+        this.videoFollowed = false;
         this.videoLikeLoading = false;
+        this.detailOpenedAt = Date.now();
         this.showModal = true;
+        this.loadVideoOwner(v);
         this.prepareComments(v);
         this.loadVideoRelation();
       }
     },
     closeVideoModal: function () {
+      this.closeCommentImage();
+      this.stopInlinePlayer();
+      this.ownerLoadGeneration++;
       this.showModal = false;
       this.videoLiked = false;
+      this.videoFollowed = false;
       this.videoLikeLoading = false;
+      this.currentVideoOwner = {};
+      this.actionLocks = { like: false, coin: false, triple: false, favorite: false, follow: false };
       this.resetComments();
     },
     // ★ 打开详情时预载评论区
@@ -2997,26 +3464,26 @@ export default {
 
     getVideoUrl: function () {
       var v = this.currentVideo;
-      if (!v) return;
+      if (!v) { this.failInlinePlayer('未选择视频'); return; }
 
       // 本地视频
       if (v.is_local && v.localVideo) {
         this.videoUrl = v.localVideo;
         this.clearPlayerContext();
         this.stopBiliBackgroundAudio();
-        $falcon.navTo('tools_video', { path: v.localVideo, title: v.title || '' });
+        this.startInlinePlayer(v, v.localVideo, null);
         return;
       }
 
       // ★ 番剧分集
       if (v.is_bangumi_ep) {
-        if (!this.Fetch) return;
+        if (!this.Fetch) { this.failInlinePlayer('网络组件未就绪'); return; }
         this.videoUrl = '获取中...';
         this.playBangumiEp(v);
         return;
       }
 
-      if (!this.Fetch || !v.bvid) return;
+      if (!this.Fetch || !v.bvid) { this.failInlinePlayer('视频信息不完整'); return; }
       this.videoUrl = '获取中...';
       this.playBiliVideo(v);
     },
@@ -3024,6 +3491,7 @@ export default {
     // ★ 新增：播放番剧分集
     playBangumiEp: function (v) {
       var self = this;
+      var generation = self.inlinePlayerGeneration;
       var body = {};
       if (v.ep_id) body.ep_id = Number(v.ep_id);
       if (v.cid) body.cid = Number(v.cid);
@@ -3039,10 +3507,12 @@ export default {
         body: JSON.stringify(body)
       });
       p.then(function (res) {
-        if (!res.ok) { self.videoUrl = 'HTTP ' + res.status; return; }
-        var data = JSON.parse(self.resText(res));
+        if (generation !== self.inlinePlayerGeneration || !self.showModal) return;
+        if (!res.ok) { self.failInlinePlayer('获取播放地址失败: HTTP ' + res.status); return; }
+        var data = null;
+        try { data = JSON.parse(self.resText(res)); } catch (e) { self.failInlinePlayer('播放地址响应解析失败'); return; }
         if (data.code !== 1 || !data.data || !data.data.play_url) {
-          self.videoUrl = data.error || '无播放地址（可能需要大会员或登录）';
+          self.failInlinePlayer(data.error || '无播放地址（可能需要大会员或登录）');
           return;
         }
         var playUrl = data.data.play_url;
@@ -3056,10 +3526,9 @@ export default {
           // 这里偷懒：番剧暂不加载弹幕（或后端再加一个 by_cid 接口）
         }
 
-        self.writePlayerContext(v, danmakus, []);  // 番剧不展示推荐
-        self.closeVideoModal();
-        self.openPlayerWithCallback(v, playUrl);
-      }).catch(function (err) { self.videoUrl = err.message || String(err); });
+        var context = self.writePlayerContext(v, danmakus, []);  // 番剧不展示推荐
+        self.openPlayerWithCallback(v, playUrl, context);
+      }).catch(function (err) { if (generation === self.inlinePlayerGeneration) self.failInlinePlayer(err && err.message ? err.message : '获取播放地址失败'); });
     },
 
     // ===== Heartbeat =====
@@ -3108,6 +3577,7 @@ export default {
     // ★ 完整B站播放流程：获取地址 → 并行拉弹幕+推荐 → 写 context → 打开播放器 → 监听回调
     playBiliVideo: function (v) {
       var self = this;
+      var generation = self.inlinePlayerGeneration;
       var bvid = v.bvid;
       var pageIndex = self.pendingPageIndex || 0;
       self.pendingPageIndex = 0;  // 用后即重置，避免后续普通播放沿用分P索引
@@ -3128,10 +3598,12 @@ export default {
       });
 
       p.then(function (res) {
-        if (!res.ok) { self.videoUrl = 'HTTP ' + res.status; return; }
-        var data = JSON.parse(self.resText(res));
+        if (generation !== self.inlinePlayerGeneration || !self.showModal) return;
+        if (!res.ok) { self.failInlinePlayer('获取播放地址失败: HTTP ' + res.status); return; }
+        var data = null;
+        try { data = JSON.parse(self.resText(res)); } catch (e) { self.failInlinePlayer('播放地址响应解析失败'); return; }
         if (data.code !== 1 || !data.data || !data.data.play_url) {
-          self.videoUrl = '无播放地址';
+          self.failInlinePlayer('无播放地址');
           return;
         }
 
@@ -3148,9 +3620,9 @@ export default {
         var total = 3;
 
         var onAllDone = function () {
-          self.writePlayerContext(v, danmakus, related, pages, pageIndex, playUrl);
-          self.closeVideoModal();
-          self.openPlayerWithCallback(v, playUrl);
+          if (generation !== self.inlinePlayerGeneration || !self.showModal) return;
+          var context = self.writePlayerContext(v, danmakus, related, pages, pageIndex, playUrl);
+          self.openPlayerWithCallback(v, playUrl, context);
         };
 
         var checkDone = function () {
@@ -3211,12 +3683,11 @@ export default {
           checkDone();
         }).catch(function () { checkDone(); });
 
-      }).catch(function (err) { self.videoUrl = err.message || String(err); });
+      }).catch(function (err) { if (generation === self.inlinePlayerGeneration) self.failInlinePlayer(err && err.message ? err.message : '获取播放地址失败'); });
     },
 
     // ★ 写入播放器上下文
     writePlayerContext: function (v, danmakus, related, pages, pageIndex, playUrl) {
-      if (!this.Dbase) return;
       var self = this;
       var pi = pageIndex || 0;
       try {
@@ -3252,24 +3723,20 @@ export default {
         if (playUrl && pageList[pi]) {
           pageList[pi].url = playUrl;
         }
-        self.Dbase.write('bili_player_context', {
+        var context = {
           bvid: v.bvid,
           aid: v.aid || 0,
           danmakus: danmakus,
           related: relatedList,
           pages: pageList,
           currentPageIndex: pi
-        });
-      } catch (e) {}
+        };
+        if (self.Dbase) self.Dbase.write('bili_player_context', context);
+        return context;
+      } catch (e) { return null; }
     },
 
     // ===== 评论区（只读+翻页，直连 B 站主评论接口） =====
-    detailCover: function () {
-      var v = this.currentVideo;
-      if (!v) return '';
-      var c = v.cover || v.localCover || '';
-      return this.fixCover(c);
-    },
     modeActiveStyle: function () {
       return { backgroundColor: 'rgba(255, 102, 153, 0.16)' };
     },
@@ -3433,7 +3900,7 @@ export default {
     },
 
     // ★ 打开播放器并监听推荐回调
-    openPlayerWithCallback: function (v, playUrl) {
+    openPlayerWithCallback: function (v, playUrl, context) {
       var self = this;
       self.stopBiliBackgroundAudio();
 
@@ -3464,8 +3931,8 @@ export default {
       };
       $falcon.on('tools_video', self.playerEventHandler);
 
-      // 打开播放器
-      $falcon.navTo('tools_video', { path: playUrl, title: v.title || '' });
+      // 在详情封面区域启动同一个播放器实例，全屏只切换其矩形。
+      self.startInlinePlayer(v, playUrl, context);
     },
 
     // ★ 移除播放器事件监听
@@ -3638,6 +4105,7 @@ export default {
   },
   beforeDestroy: function () {
     clearDesktopActivity(this, 'apps_bilis');
+    this.stopInlinePlayer();
     this.stopPolling();
     this.stopBackgroundAudioInfoPolling();
     this.removePlayerListener();
@@ -3756,6 +4224,8 @@ export default {
   border-top-left-radius: 6px;
   border-top-right-radius: 6px;
 }
+.vi-placeholder { justify-content: center; align-items: center; background-color: #252528; }
+.vi-placeholder-txt { color: #636366; font-size: 12px; }
 
 .vi-shadow {
   position: absolute;
@@ -3871,8 +4341,41 @@ export default {
 .pn-sm { width: 380px; }
 /* 全屏详情弹窗：左信息右评论 */
 .pn-full { width: 100%; height: 100%; border-radius: 0; padding: 10px; flex-direction: row; }
-.dt-left { width: 320px; padding-right: 10px; border-right-width: 1px; border-right-color: #2c2c2e; }
-.dt-cover { width: 100%; height: 100px; border-radius: 8px; background-color: #2c2c2e; margin-bottom: 5px; }
+.dt-left { width: 320px; height: 100%; padding-right: 10px; border-right-width: 1px; border-right-color: #2c2c2e; }
+.dt-cover-wrap { position: relative; width: 300px; height: 169px; border-radius: 8px; background-color: #000000; margin-bottom: 5px; }
+.dt-cover-image { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border-radius: 8px; background-color: #2c2c2e; }
+.bili-cover-play { position: absolute; top: 0; left: 0; right: 0; bottom: 0; justify-content: center; align-items: center; }
+.bili-tv-body { width: 68px; height: 50px; border-radius: 14px; background-color: rgba(255,255,255,0.88); justify-content: center; align-items: center; }
+.bili-tv-play { color: #18181a; font-size: 29px; margin-left: 4px; }
+.bili-tv-antenna { position: absolute; top: 48px; width: 5px; height: 18px; border-radius: 3px; background-color: rgba(255,255,255,0.88); }
+.bili-tv-antenna-l { left: 132px; transform: rotate(-38deg); }
+.bili-tv-antenna-r { left: 161px; transform: rotate(38deg); }
+.bili-cover-loading { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(0,0,0,0.48); justify-content: center; align-items: center; border-radius: 8px; }
+.bili-cover-loading-txt { color: #ffffff; font-size: 13px; font-weight: 600; }
+.bili-player-interaction { background-color: rgba(0,0,0,0.01); }
+.bili-player-topbar { position: absolute; top: 0; left: 0; width: 960px; height: 54px; z-index: 30030; flex-direction: row; align-items: center; background-color: rgba(0,0,0,0.72); padding-left: 8px; padding-right: 8px; }
+.bili-player-title { flex: 1; color: #ffffff; font-size: 13px; lines: 1; text-overflow: ellipsis; margin-left: 8px; margin-right: 6px; }
+.bili-player-small-btn { height: 38px; min-width: 45px; padding-left: 7px; padding-right: 7px; justify-content: center; align-items: center; }
+.bili-player-small-txt { color: #ffffff; font-size: 11px; }
+.bili-player-bottombar { position: absolute; bottom: 0; left: 0; width: 100%; height: 54px; z-index: 30030; flex-direction: row; align-items: center; background-color: rgba(0,0,0,0.72); padding-left: 8px; padding-right: 8px; }
+.bili-player-play-btn { width: 45px; height: 38px; justify-content: center; align-items: center; }
+.bili-player-full-btn { width: 45px; height: 38px; border-radius: 5px; background-color: rgba(255,255,255,0.12); justify-content: center; align-items: center; }
+.bili-player-play-txt { color: #ffffff; font-size: 11px; }
+.bili-player-time { width: 42px; color: #ffffff; font-size: 10px; text-align: center; }
+.bili-player-seek { flex: 1; height: 38px; }
+.bili-player-control-hotzone { position: absolute; width: 55px; height: 54px; z-index: 30060; background-color: rgba(0,0,0,0.01); }
+.dt-left-bottom-space { width: 300px; height: 12px; }
+.cover-placeholder { justify-content: center; align-items: center; }
+.cover-placeholder-txt { color: #636366; font-size: 13px; }
+.dt-owner-row { height: 38px; flex-direction: row; align-items: center; margin-bottom: 5px; }
+.dt-owner-identity { flex: 1; height: 38px; flex-direction: row; align-items: center; min-width: 0; }
+.dt-owner-avatar { width: 32px; height: 32px; border-radius: 16px; background-color: #2c2c2e; margin-right: 8px; flex-shrink: 0; }
+.dt-owner-avatar-placeholder { justify-content: center; align-items: center; }
+.dt-owner-avatar-txt { color: #ffffff; font-size: 13px; font-weight: 600; }
+.dt-owner-name { flex: 1; color: #ffffff; font-size: 13px; font-weight: 600; lines: 1; text-overflow: ellipsis; }
+.dt-follow-btn { height: 30px; min-width: 72px; padding-left: 12px; padding-right: 12px; border-radius: 15px; background-color: #FF6699; justify-content: center; align-items: center; margin-left: 8px; }
+.dt-follow-btn-active { background-color: #3a3a3c; }
+.dt-follow-btn-txt { color: #ffffff; font-size: 12px; font-weight: 600; }
 .p-title-l { font-size: 14px; margin-bottom: 2px; lines: 2; text-overflow: ellipsis; }
 .p-meta-s { color: #8e8e93; font-size: 11px; margin-bottom: 6px; }
 .dt-right { flex: 1; padding-left: 10px; }
@@ -3926,6 +4429,10 @@ export default {
 .cm-child-like { color: #636366; font-size: 11px; margin-top: 3px; }
 .cm-child-pictures { flex-direction: row; flex-wrap: wrap; margin-top: 4px; }
 .cm-child-picture { width: 72px; height: 72px; border-radius: 5px; background-color: #1c1c1e; margin-right: 5px; margin-bottom: 5px; }
+.comment-image-viewer { position: fixed; top: 0; left: 0; right: 0; bottom: 0; width: 100%; height: 100%; background-color: rgba(0,0,0,0.94); z-index: 10050; justify-content: center; align-items: center; }
+.comment-image-viewer-img { width: 88%; height: 88%; }
+.comment-image-viewer-close { position: absolute; top: 10px; right: 14px; height: 36px; min-width: 72px; padding-left: 14px; padding-right: 14px; border-radius: 18px; background-color: rgba(44,44,46,0.92); justify-content: center; align-items: center; }
+.comment-image-viewer-close-txt { color: #ffffff; font-size: 13px; font-weight: 500; }
 .cm-foot { height: 40px; justify-content: center; align-items: center; }
 .cm-foot-txt { color: #636366; font-size: 12px; }
 .cm-more { background-color: #2c2c2e; border-radius: 8px; margin-top: 8px; }

@@ -9,6 +9,9 @@ const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
 
 const fanqie = read('ui/src/pages/apps/fanqie.vue');
 const video = read('ui/src/pages/tools/video.vue');
+const bilis = read('ui/src/pages/apps/bilis.vue');
+const shellCpp = read('jsapi/src/Shell/Shell.cpp');
+const shellHeader = read('jsapi/src/Shell/Shell.h');
 const keyboard = read('ui/src/pages/tools/keyboard.vue');
 const memo = read('ui/src/pages/apps/tools/MemoPanel.vue');
 const reader = read('ui/src/pages/tools/reader.vue');
@@ -41,6 +44,140 @@ assert(video.includes('this.videoWidth = this.screenWidth'));
 assert(video.includes('this.videoHeight = this.screenHeight'));
 assert(video.includes('playerRestartGeneration'));
 assert(video.includes("write('video_pipeline', records.slice(-60))"));
+assert(video.includes('calculateNativeVideoRect()'));
+assert(video.includes('this.nativeVideoX = yoffset + top'));
+assert(video.includes('this.nativeVideoY = xoffset + Math.max(0, this.screenWidth - left - width)'));
+assert(video.includes('this.nativeVideoWidth = height'));
+assert(video.includes('this.nativeVideoHeight = width'));
+assert(video.includes('var playX = (this.embeddedMode && isCvi) ? this.videoLeft : this.nativeVideoX'));
+assert(video.includes('var playY = (this.embeddedMode && isCvi) ? this.videoTop : this.nativeVideoY'));
+assert(video.includes('var playW = (this.embeddedMode && isCvi) ? this.videoWidth : this.nativeVideoWidth'));
+assert(video.includes('var playH = (this.embeddedMode && isCvi) ? this.videoHeight : this.nativeVideoHeight'));
+assert(shellHeader.includes('int32_t cfg_xoffset = 0'));
+assert(shellHeader.includes('int32_t cfg_yoffset = 0'));
+assert(shellCpp.includes('"xoffset", JS_NewInt32(ctx, cfg_xoffset)'));
+assert(shellCpp.includes('"yoffset", JS_NewInt32(ctx, cfg_yoffset)'));
+assert(video.includes('embeddedSession'));
+assert(video.includes('onScreenGesture'));
+assert(video.includes("onScreenGesture('click')"));
+assert(video.includes("onScreenGesture('tap')"));
+assert(video.includes('@click.stop="eatEvent" @tap.stop="eatEvent"'));
+assert(video.includes('source !== this.gesturePrimaryEventType'));
+assert(video.includes("recordVideoPipeline('gesture', 'input_' + source, 0)"));
+assert(video.includes(':style="tapAreaStyle"'));
+assert(video.includes('background-color: rgba(0,0,0,0.01)'));
+assert(video.includes(':style="bottomBarStyle"'));
+assert(video.includes(':style="topBarStyle"'));
+assert(video.includes("position: this.isFullscreen ? 'fixed' : 'absolute'"));
+assert(video.includes("width: width + 'px', height: height + 'px'"));
+assert(video.includes('now - this.lastGestureAt <= 300'));
+assert(video.includes('}, 280)'));
+assert(video.includes('enterFullscreen()'));
+assert(video.includes('exitFullscreen()'));
+assert(video.includes('applyEmbeddedRenderRect()'));
+assert(video.includes("typeof this.player.setRenderRect === 'function'"));
+assert(video.includes("if (this.embeddedMode && this.isFullscreen) { this.exitFullscreen(); return; }"));
+assert(read('jsapi/src/Video/Video.h').includes('setRenderRect'));
+assert(read('jsapi/src/Video/Video.cpp').includes('name=loli_video_sink'));
+assert(read('jsapi/src/Video/Video.cpp').includes('"render-rectangle", rect.c_str()'));
+assert(read('jsapi/src_s6/Video/Video.h').includes('setRenderRect'));
+assert(read('jsapi/src_s6/Video/Video.cpp').includes('restartVideoAtCurrentPosition(true)'));
+
+function mapNativeRect(config, rect) {
+  const rotation = config.rotation || 0;
+  const xoffset = config.xoffset || 0;
+  const yoffset = config.yoffset || 0;
+  if (rotation === 270) {
+    return [
+      yoffset + rect.top,
+      xoffset + Math.max(0, config.logicalWidth - rect.left - rect.width),
+      rect.height,
+      rect.width
+    ];
+  }
+  return [xoffset + rect.left, yoffset + rect.top, rect.width, rect.height];
+}
+assert.deepStrictEqual(
+  mapNativeRect(
+    { logicalWidth: 960, logicalHeight: 266, rotation: 270, xoffset: 0, yoffset: 107 },
+    { top: 0, left: 0, width: 960, height: 266 }
+  ),
+  [107, 0, 266, 960]
+);
+assert.deepStrictEqual(
+  mapNativeRect(
+    { logicalWidth: 960, logicalHeight: 266, rotation: 270 },
+    { top: 0, left: 0, width: 960, height: 266 }
+  ),
+  [0, 0, 266, 960]
+);
+
+// Bilibili covers, owner row, comment image viewer and bounded action requests.
+assert(bilis.includes(':src="detailCoverUrl"'));
+assert(!bilis.includes(':src="detailCover"'));
+assert(bilis.includes('<scroller class="dt-left" scroll-direction="vertical" show-scrollbar="true" :scrollable="!inlinePlayerLocksScroll">'));
+assert(bilis.includes('mode="aspectFit" @load="onDetailCoverLoad"'));
+assert(bilis.includes(':style="detailCoverStyle"'));
+assert(bilis.includes('detailCoverWidth: 300'));
+assert(bilis.includes('detailCoverHeight: 169'));
+assert(bilis.includes('Math.round(this.detailCoverWidth * naturalHeight / naturalWidth)'));
+assert(!bilis.includes('.dt-cover { width: 100%; height: 100px;'));
+assert(bilis.includes('class="bili-cover-play"'));
+assert(bilis.includes('class="bili-cover-play" :style="detailCoverStyle"'));
+assert(bilis.includes('class="bili-cover-loading" :style="detailCoverStyle"'));
+assert(bilis.includes('@click="onDetailCoverActivate" @tap="onDetailCoverActivate"'));
+assert(bilis.includes('now - this.detailOpenedAt < 450'));
+assert(bilis.includes('<VideoPlayerSurface ref="inlineVideoPlayer" v-if="inlinePlayerSession"'));
+assert(bilis.includes('ref="inlineVideoPlayer"'));
+assert(bilis.includes('class="bili-player-interaction"'));
+assert(bilis.includes('onInlineSurfaceGesture'));
+assert(bilis.includes('enterInlineFullscreen'));
+assert(bilis.includes('exitInlineFullscreen'));
+assert(bilis.includes('inlinePlayerAction'));
+assert(bilis.includes('onInlineSeekChange'));
+assert(bilis.includes('class="bili-player-control-hotzone"'));
+assert(bilis.includes('inlineProgressTimer'));
+assert(bilis.includes('background-color: rgba(0,0,0,0.01)'));
+assert(!bilis.includes('<text class="pb-t pb-dark">播放</text>'));
+assert(bilis.includes("['resolving', 'loading', 'playing', 'paused']"));
+assert(bilis.includes('inlinePlayerGeneration'));
+assert(bilis.includes('normalizeBiliCoverUrl: function'));
+assert(bilis.includes("return this.getBiliCoverUrl(this.currentVideo, 'detail')"));
+assert(bilis.includes('comment-image-viewer'));
+assert(bilis.includes('@click.stop="openCommentImage(pic.url)"'));
+assert(bilis.includes('@tap.stop="openCommentImage(pic.url)"'));
+assert(bilis.includes('loadVideoOwner: function'));
+assert(bilis.indexOf('dt-owner-row') > bilis.indexOf('detailCoverUrl'));
+assert(bilis.indexOf('dt-owner-row') < bilis.indexOf('p-title p-title-l'));
+assert(bilis.includes("beginBiliAction('like'"));
+assert(bilis.includes("beginBiliAction('coin'"));
+assert(bilis.includes("beginBiliAction('triple'"));
+assert(bilis.includes("beginBiliAction('favorite'"));
+assert(bilis.includes("beginBiliAction('follow'"));
+assert(bilis.includes("'&act=' + (targetFollowed ? '1' : '2')"));
+assert(bilis.includes("encodeURIComponent('{\"appId\":100,\"platform\":5}')"));
+
+function normalizeCover(value) {
+  if (typeof value !== 'string') return '';
+  let url = value.trim();
+  if (!url) return '';
+  if (url.startsWith('//')) url = 'https:' + url;
+  else if (/^http:\/\//i.test(url)) url = url.replace(/^http:\/\//i, 'https://');
+  return /^https:\/\//i.test(url) ? url : '';
+}
+assert.strictEqual(normalizeCover('//i0.example.invalid/a.jpg'), 'https://i0.example.invalid/a.jpg');
+assert.strictEqual(normalizeCover('http://i1.example.invalid/a.jpg'), 'https://i1.example.invalid/a.jpg');
+assert.strictEqual(normalizeCover('https://i2.example.invalid/a.jpg'), 'https://i2.example.invalid/a.jpg');
+assert.strictEqual(normalizeCover('file:///tmp/a.jpg'), '');
+assert.strictEqual(normalizeCover(null), '');
+
+function proportionalCoverHeight(fixedWidth, naturalWidth, naturalHeight) {
+  if (!(naturalWidth > 0) || !(naturalHeight > 0)) return Math.round(fixedWidth * 9 / 16);
+  return Math.max(1, Math.round(fixedWidth * naturalHeight / naturalWidth));
+}
+assert.strictEqual(proportionalCoverHeight(300, 1920, 1080), 169);
+assert.strictEqual(proportionalCoverHeight(300, 1200, 1600), 400);
+assert.strictEqual(proportionalCoverHeight(300, 0, 0), 169);
 
 // Keyboard: repeatable sessions, lazy scanner and bounded asynchronous candidates.
 assert(keyboard.includes('onNewOptions(options)'));

@@ -1434,10 +1434,13 @@ void VideoBridge::play(JQUTIL_NS::JQFunctionInfo& info) {
     std::string path = pc;
     JS_FreeCString(ctx, pc);
 
-    // 强制自动布局：完全忽略前端传入的手动尺寸
     int lx = 0, ly = 0, lw = 0, lh = 0;
-    autoLayout_ = true;
-    VLOG_I("play: \"%s\" (强制自动布局，忽略手动尺寸)", path.c_str());
+    if (info.Length() >= 5) {
+        JS_ToInt32(ctx, &lx, info[1]); JS_ToInt32(ctx, &ly, info[2]);
+        JS_ToInt32(ctx, &lw, info[3]); JS_ToInt32(ctx, &lh, info[4]);
+    }
+    autoLayout_ = !(lw > 0 && lh > 0);
+    VLOG_I("play: manual=%d rect=(%d,%d,%d,%d)", autoLayout_ ? 0 : 1, lx, ly, lw, lh);
 
     stopVideoInternal();
     videoPath_ = path;
@@ -1523,6 +1526,25 @@ void VideoBridge::pause(JQUTIL_NS::JQFunctionInfo& info) {
     if (vctx_.pid  > 0) kill(vctx_.pid,  SIGSTOP);
     if (vctx_.apid > 0) kill(vctx_.apid, SIGSTOP);
     VLOG_I("pause");
+}
+
+void VideoBridge::setRenderRect(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext();
+    if (info.Length() < 4 || !renderRunning_.load()) {
+        info.GetReturnValue().Set(JS_NewBool(ctx, false)); return;
+    }
+    int32_t lx=0, ly=0, lw=0, lh=0;
+    JS_ToInt32(ctx, &lx, info[0]); JS_ToInt32(ctx, &ly, info[1]);
+    JS_ToInt32(ctx, &lw, info[2]); JS_ToInt32(ctx, &lh, info[3]);
+    if (lx < 0 || ly < 0 || lw <= 0 || lh <= 0 || lw > 10000 || lh > 10000) {
+        info.GetReturnValue().Set(JS_NewBool(ctx, false)); return;
+    }
+    {
+        std::lock_guard<std::mutex> lk(videoMtx_);
+        autoLayout_ = false;
+        vctx_.lx = lx; vctx_.ly = ly; vctx_.lw = lw; vctx_.lh = lh;
+    }
+    info.GetReturnValue().Set(JS_NewBool(ctx, restartVideoAtCurrentPosition(true)));
 }
 
 void VideoBridge::resume(JQUTIL_NS::JQFunctionInfo& info) {
@@ -2551,6 +2573,7 @@ JSValue VideoBridge::CreateClass(JQUTIL_NS::JQModuleEnv* env) {
     tpl->SetProtoMethod("resume",     &VideoBridge::resume);
     tpl->SetProtoMethod("stop",       &VideoBridge::stop);
     tpl->SetProtoMethod("seek",       &VideoBridge::seek);
+    tpl->SetProtoMethod("setRenderRect", &VideoBridge::setRenderRect);
     tpl->SetProtoMethod("getInfo",    &VideoBridge::getInfo);
     tpl->SetProtoMethod("getState",   &VideoBridge::getState);
     tpl->SetProtoMethod("setPlaybackRate", &VideoBridge::setPlaybackRate);

@@ -1012,7 +1012,7 @@ void VideoBridge::play(JQUTIL_NS::JQFunctionInfo &info) {
                                   + std::to_string(w) + ","
                                   + std::to_string(h) + ">";
 
-    std::string video_sink = "kmssink plane-id=75 driver-name=rockchip "
+    std::string video_sink = "kmssink name=loli_video_sink plane-id=75 driver-name=rockchip "
                              "sync=true force-aspect-ratio=true "
                              "render-rectangle=\"" + render_rect + "\"";
 
@@ -1257,6 +1257,38 @@ void VideoBridge::pause(JQUTIL_NS::JQFunctionInfo &info) {
 void VideoBridge::resume(JQUTIL_NS::JQFunctionInfo &info) {
     if (pipeline && GstLib::get().loaded)
         GstLib::get().gst_element_set_state(pipeline, GST_STATE_PLAYING);
+}
+
+void VideoBridge::setRenderRect(JQUTIL_NS::JQFunctionInfo &info) {
+    JSContext* ctx = info.GetContext();
+    if (!pipeline || !GstLib::get().loaded || info.Length() < 4) {
+        info.GetReturnValue().Set(JS_NewBool(ctx, false));
+        return;
+    }
+    int32_t x = 0, y = 0, w = 0, h = 0;
+    JS_ToInt32(ctx, &x, info[0]);
+    JS_ToInt32(ctx, &y, info[1]);
+    JS_ToInt32(ctx, &w, info[2]);
+    JS_ToInt32(ctx, &h, info[3]);
+    if (x < 0 || y < 0 || w <= 0 || h <= 0 || w > 10000 || h > 10000) {
+        info.GetReturnValue().Set(JS_NewBool(ctx, false));
+        return;
+    }
+    auto& gst = GstLib::get();
+    if (!gst.gst_bin_get_by_name || !gst.g_object_set) {
+        info.GetReturnValue().Set(JS_NewBool(ctx, false));
+        return;
+    }
+    void* sink = gst.gst_bin_get_by_name(pipeline, "loli_video_sink");
+    if (!sink) {
+        info.GetReturnValue().Set(JS_NewBool(ctx, false));
+        return;
+    }
+    std::string rect = "<" + std::to_string(x) + "," + std::to_string(y) + "," +
+                       std::to_string(w) + "," + std::to_string(h) + ">";
+    gst.g_object_set(sink, "render-rectangle", rect.c_str(), nullptr);
+    gst.gst_object_unref(sink);
+    info.GetReturnValue().Set(JS_NewBool(ctx, true));
 }
 
 void VideoBridge::stop(JQUTIL_NS::JQFunctionInfo &info) {
@@ -2351,6 +2383,7 @@ JSValue VideoBridge::CreateClass(JQUTIL_NS::JQModuleEnv* env) {
     tpl->SetProtoMethod("resume",   &VideoBridge::resume);
     tpl->SetProtoMethod("stop",     &VideoBridge::stop);
     tpl->SetProtoMethod("seek",     &VideoBridge::seek);
+    tpl->SetProtoMethod("setRenderRect", &VideoBridge::setRenderRect);
     tpl->SetProtoMethod("setPlaybackRate", &VideoBridge::setPlaybackRate);
     tpl->SetProtoMethod("getInfo",  &VideoBridge::getInfo);
     tpl->SetProtoMethod("getState", &VideoBridge::getState);

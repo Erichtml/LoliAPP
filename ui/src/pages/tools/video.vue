@@ -1,5 +1,5 @@
 <template>
-  <div class="page">
+  <div class="page" :class="{ 'page-embedded': embeddedMode, 'page-embedded-full': embeddedMode && isFullscreen }" :style="playerPageStyle" @click="onScreenGesture('click')" @tap="onScreenGesture('tap')">
     <hole class="video-hole" />
 
     <div class="danmaku-layer" v-if="danmakuOn && hasDanmaku && !isDarkMode && !showEndScreen">
@@ -18,12 +18,13 @@
     </div>
 
     <!-- ★ 播放结束推荐画面 -->
-    <div class="end-screen" v-if="showEndScreen">
+    <div class="end-screen" v-if="showEndScreen && (!embeddedMode || isFullscreen)">
       <scroller class="end-scroller" scroll-direction="horizontal" show-scrollbar="false">
         <div class="end-cols">
           <div v-for="(col, ci) in relatedCols" :key="ci" class="end-col">
             <div v-for="(rv, ri) in col" :key="ri" class="end-card" @click="onRelatedClick(rv)">
-              <image class="end-cover" :src="rv.cover" mode="aspectFill"></image>
+              <image v-if="getRelatedCoverUrl(rv)" class="end-cover" :src="getRelatedCoverUrl(rv)" mode="aspectFill" @error="onRelatedCoverError(rv)"></image>
+              <div v-else class="end-cover end-cover-placeholder"><text class="end-cover-placeholder-txt">暂无封面</text></div>
               <div class="end-meta">
                 <text class="end-card-title">{{ rv.title }}</text>
                 <text class="end-card-author">{{ rv.author }}</text>
@@ -38,7 +39,12 @@
       </div>
     </div>
 
-    <div class="dark-overlay" v-if="isDarkMode && !showEndScreen && !errorPopup && !showPagePicker" @click="onScreenTap"></div>
+    <div class="inline-end-screen" v-if="showEndScreen && embeddedMode && !isFullscreen" @click.stop="replayVideo" @tap.stop="replayVideo">
+      <image class="inline-replay-icon" :src="playIconPause" resize="contain" />
+      <text class="inline-replay-text">重新播放</text>
+    </div>
+
+    <div class="dark-overlay" v-if="isDarkMode && !showEndScreen && !errorPopup && !showPagePicker" @click="onScreenGesture('click')" @tap="onScreenGesture('tap')"></div>
 
     <div class="loading-mask" v-if="loading">
       <div class="loading-content">
@@ -85,9 +91,9 @@
       </div>
     </div>
 
-    <div class="tap-area" v-if="!showEndScreen && !errorPopup && !showPagePicker" @click="onScreenTap"></div>
+    <div class="tap-area" :style="tapAreaStyle" v-if="!showEndScreen && !errorPopup && !showPagePicker" @click="onScreenGesture('click')" @tap="onScreenGesture('tap')"></div>
 
-    <div class="top-bar" v-if="showControls && !showEndScreen && !errorPopup">
+    <div class="top-bar" :style="topBarStyle" v-if="showControls && !showEndScreen && !errorPopup && (!embeddedMode || isFullscreen)" @click.stop="eatEvent" @tap.stop="eatEvent">
       <div class="top-left" @click="goBack">
         <div class="icon-wrapper">
           <image class="back-icon" :src="backIcon" resize="contain" />
@@ -128,7 +134,7 @@
       <text class="danmaku-badge-txt">弹 {{ danmakuCount }}</text>
     </div>
 
-    <div class="bottom-bar" v-if="showControls && !showEndScreen && !errorPopup">
+    <div class="bottom-bar" :style="bottomBarStyle" v-if="showControls && !showEndScreen && !errorPopup" @click.stop="eatEvent" @tap.stop="eatEvent">
       <div class="play-btn" @click="togglePlay">
         <div class="icon-wrapper">
           <image class="play-icon-img" v-if="isPlaying" :src="playIconPlay" resize="contain" />
@@ -141,6 +147,9 @@
         :track-size="4" :handle-size="18" handle-color="#ffffff"
         @changing="onSeekChanging" @change="onSeekChange" />
       <text class="time-total">{{ formatTime(totalDuration) }}</text>
+      <div v-if="embeddedMode && !isFullscreen" class="inline-fullscreen-btn" @click.stop="enterFullscreen" @tap.stop="enterFullscreen">
+        <text class="inline-fullscreen-text">全屏</text>
+      </div>
     </div>
   </div>
 </template>
@@ -150,6 +159,10 @@ import { isCvi } from '@/res/version.js';
 import { BILI_API_URL } from '@/res/base.js';
 
 export default {
+  props: {
+    embeddedSession: { type: Object, default: null },
+    inlineRect: { type: Object, default: null }
+  },
   data() {
     return {
       player: null, isPlaying: false, currentTime: 0, totalDuration: 1,
@@ -164,7 +177,9 @@ export default {
       backIcon: require('./src/res/video/back.png'),
       $page: {},
       screenWidth: 936, screenHeight: 280,
+      screenRotation: 0, screenXOffset: 0, screenYOffset: 0,
       videoTop: 50, videoLeft: 0, videoWidth: 936, videoHeight: 180,
+      nativeVideoX: 0, nativeVideoY: 0, nativeVideoWidth: 936, nativeVideoHeight: 280,
       topBarPadding: 20, bottomBarPadding: 20,
       isP5Mode: false, useSystemVideoPlayer: false,
       systemPlayerLaunched: false, systemPlayerHiddenOnce: false,
@@ -176,6 +191,7 @@ export default {
       danmakuTrackHeight: 22, danmakuTopMargin: 6,
       danmakuAreaWidth: 936, danmakuAreaHeight: 120, danmakuGap: 40,
       relatedVideos: [], showEndScreen: false, videoEnded: false,
+      relatedCoverFailures: {},
       seekDebounceTimer: null,
       seekInFlight: false,
       positionZeroCount: 0,
@@ -186,6 +202,13 @@ export default {
       playbackRateIndex: 0,
       videoValidationGeneration: 0,
       playerPageDestroyed: false,
+      embeddedMode: false,
+      isFullscreen: false,
+      gestureTimer: null,
+      lastGestureAt: 0,
+      lastGestureEventAt: 0,
+      gesturePrimaryEventType: '',
+      lastEmittedState: '',
 
       // ★ 新增：播放启动检测相关
       loadingTimeoutTimer: null,    // 加载超时定时器
@@ -213,6 +236,40 @@ export default {
     playbackRateLabel() {
       return this.playbackRates[this.playbackRateIndex].toFixed(1) + 'x';
     },
+    playerPageStyle() {
+      if (!this.embeddedMode) return {};
+      var width = this.isFullscreen ? this.screenWidth : (Number(this.videoWidth) || 300);
+      var height = this.isFullscreen ? this.screenHeight : (Number(this.videoHeight) || 169);
+      return {
+        position: this.isFullscreen ? 'fixed' : 'absolute',
+        top: '0px', left: '0px', width: width + 'px', height: height + 'px',
+        zIndex: this.isFullscreen ? 30000 : 30, backgroundColor: '#000000'
+      };
+    },
+    bottomBarStyle() {
+      var width = Number(this.videoWidth) || Number(this.screenWidth) || 960;
+      return {
+        position: 'absolute', left: '0px', bottom: '0px', width: width + 'px', height: '60px',
+        flexDirection: 'row', alignItems: 'center', zIndex: 10,
+        paddingBottom: '10px', backgroundColor: 'rgba(0,0,0,0.68)'
+      };
+    },
+    topBarStyle() {
+      var width = Number(this.videoWidth) || Number(this.screenWidth) || 960;
+      return {
+        position: 'absolute', left: '0px', top: '0px', width: width + 'px', height: '60px',
+        flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+        zIndex: 10, paddingTop: '5px', backgroundColor: 'rgba(0,0,0,0.68)'
+      };
+    },
+    tapAreaStyle() {
+      var width = Number(this.videoWidth) || Number(this.screenWidth) || 960;
+      var height = Math.max(1, (Number(this.videoHeight) || Number(this.screenHeight) || 266) - 120);
+      return {
+        position: 'absolute', top: '60px', left: '0px', width: width + 'px', height: height + 'px',
+        zIndex: 6, backgroundColor: 'rgba(0,0,0,0.01)'
+      };
+    },
     relatedCols() {
       var cols = [];
       for (var i = 0; i < this.relatedVideos.length; i += 2) {
@@ -225,6 +282,17 @@ export default {
   },
 
   mounted() {
+    if (this.embeddedSession && this.embeddedSession.path) {
+      this.embeddedMode = true;
+      this.videoPath = String(this.embeddedSession.path || '');
+      this.playVideoPath = this.videoPath;
+      this.videoTitle = String(this.embeddedSession.title || '');
+      this.loadAdaptationSetting();
+      this.loadPlayerContext();
+      this.applyRuntimePlayerOptions();
+      this.validateLocalVideoAndStart();
+      return;
+    }
     if (isCvi) {
       var opt = (this.$page && this.$page.loadOptions) ? this.$page.loadOptions : {};
       var path = opt.path || '';
@@ -256,6 +324,51 @@ export default {
 
   methods: {
     eatEvent() {},
+
+    normalizeRemoteImageUrl(value) {
+      if (typeof value !== 'string') return '';
+      var url = value.trim();
+      if (!url) return '';
+      if (url.indexOf('//') === 0) url = 'https:' + url;
+      else if (/^http:\/\//i.test(url)) url = url.replace(/^http:\/\//i, 'https://');
+      return /^https:\/\//i.test(url) ? url : '';
+    },
+
+    relatedCoverKey(item) {
+      var v = item || {};
+      return String(v.bvid || v.cover || '');
+    },
+
+    getRelatedCoverUrl(item) {
+      var v = item || {};
+      var url = this.normalizeRemoteImageUrl(v.cover || '');
+      if (!url) return '';
+      var failed = this.relatedCoverFailures[this.relatedCoverKey(v)];
+      return failed && failed.url === url ? '' : url;
+    },
+
+    onRelatedCoverError(item) {
+      var v = item || {};
+      var url = this.normalizeRemoteImageUrl(v.cover || '');
+      if (!url) return;
+      var next = {};
+      var old = this.relatedCoverFailures || {};
+      for (var key in old) if (Object.prototype.hasOwnProperty.call(old, key)) next[key] = old[key];
+      var failureKey = this.relatedCoverKey(v);
+      next[failureKey] = { url: url, at: Date.now() };
+      this.relatedCoverFailures = next;
+      var self = this;
+      setTimeout(function () {
+        var current = self.relatedCoverFailures && self.relatedCoverFailures[failureKey];
+        if (!current || current.url !== url) return;
+        var refreshed = {};
+        var failures = self.relatedCoverFailures || {};
+        for (var key in failures) {
+          if (Object.prototype.hasOwnProperty.call(failures, key) && key !== failureKey) refreshed[key] = failures[key];
+        }
+        self.relatedCoverFailures = refreshed;
+      }, 10000);
+    },
 
     toBool(val) {
       if (val === true) return true;
@@ -297,6 +410,10 @@ export default {
     },
 
     loadPlayerContext() {
+      if (this.embeddedMode && this.embeddedSession && this.embeddedSession.context) {
+        this.applyBiliPlayerContext(this.embeddedSession.context);
+        return;
+      }
       try {
         var M = null;
         try { M = require('bridge'); } catch(e) {}
@@ -306,6 +423,13 @@ export default {
         if (!Dbase || typeof Dbase.read !== 'function') return;
         var ctx = Dbase.read('bili_player_context');
         try { Dbase.write('bili_player_context', null); } catch(e) {}
+        if (!ctx || typeof ctx !== 'object') { this.isBiliMode = false; return; }
+        this.applyBiliPlayerContext(ctx);
+      } catch(e) {}
+    },
+
+    applyBiliPlayerContext(ctx) {
+      try {
         if (!ctx || typeof ctx !== 'object') { this.isBiliMode = false; return; }
         this.isBiliMode = true;
         this.ctxBvid = ctx.bvid || '';
@@ -487,6 +611,12 @@ export default {
           if (size && size.width && size.height) {
             var w = Number(size.width) || 0; var h = Number(size.height) || 0;
             this.screenWidth = Math.max(w, h); this.screenHeight = Math.min(w, h);
+            var rotation = Number(size.rotation);
+            this.screenRotation = (rotation === 90 || rotation === 180 || rotation === 270) ? rotation : 0;
+            var xoffset = Number(size.xoffset);
+            var yoffset = Number(size.yoffset);
+            this.screenXOffset = isFinite(xoffset) && xoffset >= 0 && xoffset < 10000 ? Math.floor(xoffset) : 0;
+            this.screenYOffset = isFinite(yoffset) && yoffset >= 0 && yoffset < 10000 ? Math.floor(yoffset) : 0;
           }
         }
       } catch(e) {}
@@ -494,16 +624,20 @@ export default {
     },
 
     calculateLayout() {
-      if (this.isP5Mode) { this.videoTop = 0; this.videoLeft = 20; this.videoWidth = 800; this.videoHeight = 248; }
+      if (this.embeddedMode) {
+        var r = this.isFullscreen ? { top: 0, left: 0, width: this.screenWidth, height: this.screenHeight } : (this.inlineRect || {});
+        this.videoTop = Math.max(0, Number(r.top) || 0);
+        this.videoLeft = Math.max(0, Number(r.left) || 0);
+        this.videoWidth = Math.max(1, Number(r.width) || 300);
+        this.videoHeight = Math.max(1, Number(r.height) || 169);
+      } else if (this.isP5Mode) { this.videoTop = 0; this.videoLeft = 20; this.videoWidth = 800; this.videoHeight = 248; }
       else {
-        // Video.play 接收 KMS framebuffer 坐标。X7 的物理 framebuffer 是
-        // 266x960，而页面逻辑尺寸是 960x266，因此这里完整覆盖逻辑屏幕，
-        // 调用 play 时再按既有参数顺序转换为 0,0,266,960。
         this.videoTop = 0;
         this.videoLeft = 0;
         this.videoWidth = this.screenWidth;
         this.videoHeight = this.screenHeight;
       }
+      this.calculateNativeVideoRect();
       this.topBarPadding = Math.floor(this.videoWidth * 0.02);
       this.bottomBarPadding = this.topBarPadding;
       this.danmakuAreaWidth = this.videoWidth;
@@ -512,13 +646,57 @@ export default {
       this.recordVideoPipeline('layout', 'ready', 0);
     },
 
+    calculateNativeVideoRect() {
+      var top = Number(this.videoTop) || 0;
+      var left = Number(this.videoLeft) || 0;
+      var width = Math.max(1, Number(this.videoWidth) || 1);
+      var height = Math.max(1, Number(this.videoHeight) || 1);
+      if (this.isP5Mode) {
+        // Preserve the established P5 argument mapping.
+        this.nativeVideoX = top;
+        this.nativeVideoY = left;
+        this.nativeVideoWidth = height;
+        this.nativeVideoHeight = width;
+        return;
+      }
+
+      var rotation = Number(this.screenRotation) || 0;
+      var xoffset = Number(this.screenXOffset) || 0;
+      var yoffset = Number(this.screenYOffset) || 0;
+      if (rotation === 270) {
+        // cfg.json offsets are expressed before the 270 degree framebuffer transform.
+        // X7: logical 0,0,960,266 + yoffset 107 -> native 107,0,266,960.
+        this.nativeVideoX = yoffset + top;
+        this.nativeVideoY = xoffset + Math.max(0, this.screenWidth - left - width);
+        this.nativeVideoWidth = height;
+        this.nativeVideoHeight = width;
+      } else if (rotation === 90) {
+        this.nativeVideoX = yoffset + Math.max(0, this.screenHeight - top - height);
+        this.nativeVideoY = xoffset + left;
+        this.nativeVideoWidth = height;
+        this.nativeVideoHeight = width;
+      } else if (rotation === 180) {
+        this.nativeVideoX = xoffset + Math.max(0, this.screenWidth - left - width);
+        this.nativeVideoY = yoffset + Math.max(0, this.screenHeight - top - height);
+        this.nativeVideoWidth = width;
+        this.nativeVideoHeight = height;
+      } else {
+        this.nativeVideoX = xoffset + left;
+        this.nativeVideoY = yoffset + top;
+        this.nativeVideoWidth = width;
+        this.nativeVideoHeight = height;
+      }
+    },
+
     getVideoPath() {
+      if (this.embeddedMode && this.embeddedSession) return String(this.embeddedSession.path || '');
       if (this.$page && this.$page.loadOptions && this.$page.loadOptions.path) return this.$page.loadOptions.path;
       if (this.$route && this.$route.query && this.$route.query.path) return decodeURIComponent(this.$route.query.path);
       return '/userdisk/My/a.mp4';
     },
 
     getVideoTitle() {
+      if (this.embeddedMode && this.embeddedSession) return String(this.embeddedSession.title || '');
       if (this.$page && this.$page.loadOptions && this.$page.loadOptions.title) return decodeURIComponent(this.$page.loadOptions.title);
       if (this.$route && this.$route.query && this.$route.query.title) return decodeURIComponent(this.$route.query.title);
       var path = this.videoPath || '';
@@ -648,6 +826,7 @@ export default {
       this.errorPopupText = msg || '视频播放失败';
       this.errorPopup = true;
       this.recordVideoPipeline('pipeline', 'error', this.playStartTime || 0);
+      this.emitPlayerState('error', msg || '视频播放失败');
       // 停止所有定时器
       if (this.updateTimer) { clearInterval(this.updateTimer); this.updateTimer = null; }
       if (this.loadingTimeoutTimer) { clearTimeout(this.loadingTimeoutTimer); this.loadingTimeoutTimer = null; }
@@ -680,10 +859,15 @@ export default {
       this.hasReceivedFrame = false;
       this.errorCheckCount = 0;
 var ok;
-      if (this.isP5Mode)
-        ok = this.player.play(this.playVideoPath, this.videoTop, this.videoLeft, this.videoHeight, this.videoWidth, false);
-      else
-        ok = this.player.play(this.playVideoPath, this.videoTop, this.videoLeft, this.videoHeight, this.videoWidth, this.getRotateFlag());
+      var playX = (this.embeddedMode && isCvi) ? this.videoLeft : this.nativeVideoX;
+      var playY = (this.embeddedMode && isCvi) ? this.videoTop : this.nativeVideoY;
+      var playW = (this.embeddedMode && isCvi) ? this.videoWidth : this.nativeVideoWidth;
+      var playH = (this.embeddedMode && isCvi) ? this.videoHeight : this.nativeVideoHeight;
+      ok = this.player.play(
+        this.playVideoPath,
+        playX, playY, playW, playH,
+        this.isP5Mode ? false : this.getRotateFlag()
+      );
 if (!ok) {
 // ★ play() 直接返回 false，立即弹窗
         this.showPlayError('视频启动失败\n\n文件路径: ' + this.videoPath + '\n\n可能原因:\n• 文件不存在或路径错误\n• 视频格式不支持\n• 系统解码器未就绪');
@@ -692,6 +876,7 @@ if (!ok) {
 
       this.isPlaying = true;
       this.loading = true;  // ★ 保持 loading 状态，等确认播放正常后再关闭
+      this.emitPlayerState('loading');
       this.applyPlaybackRate();
       this.startUpdateTimer();
       this.scheduleHideControls();
@@ -761,6 +946,7 @@ var detail = '';
             if ((info.position && info.position > 0) || (info.duration && info.duration > 0)) {
               self.hasReceivedFrame = true;
               self.loading = false;
+              self.emitPlayerState('playing');
               self.recordVideoPipeline('pipeline', 'playing', self.playStartTime || 0);
 if (self.loadingTimeoutTimer) {
                 clearTimeout(self.loadingTimeoutTimer);
@@ -843,7 +1029,7 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
           state: String(state || '').slice(0, 20),
           screen: [Number(this.screenWidth) || 0, Number(this.screenHeight) || 0],
           logical: [Number(this.videoTop) || 0, Number(this.videoLeft) || 0, Number(this.videoWidth) || 0, Number(this.videoHeight) || 0],
-          native: [Number(this.videoTop) || 0, Number(this.videoLeft) || 0, Number(this.videoHeight) || 0, Number(this.videoWidth) || 0],
+          native: [Number(this.nativeVideoX) || 0, Number(this.nativeVideoY) || 0, Number(this.nativeVideoWidth) || 0, Number(this.nativeVideoHeight) || 0],
           rotation: this.getRotateFlag() ? 270 : 0,
           elapsed: startedAt ? Math.max(0, Date.now() - Number(startedAt)) : 0
         });
@@ -852,7 +1038,8 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
     },
 
     onVideoEnd() {
-      if (this.isBiliMode && this.relatedVideos.length > 0) { this.showEndScreen = true; this.showControls = false; }
+      if (this.embeddedMode || (this.isBiliMode && this.relatedVideos.length > 0)) { this.showEndScreen = true; this.showControls = false; }
+      this.emitPlayerState('ended');
     },
 
     onRelatedClick(rv) {
@@ -879,7 +1066,7 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
 
     replayVideo() {
       this.showEndScreen = false; this.videoEnded = false;
-      if (this.player) { this.player.seek(0); this.player.resume(); this.isPlaying = true; this.currentTime = 0; this.resetDanmakuState(); this.scheduleHideControls(); }
+      if (this.player) { this.player.seek(0); this.player.resume(); this.isPlaying = true; this.currentTime = 0; this.resetDanmakuState(); this.scheduleHideControls(); this.emitPlayerState('playing'); }
     },
 
     scheduleHideControls() {
@@ -887,13 +1074,73 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
       this.hideTimer = setTimeout(function() { if (!self.isDragging) self.showControls = false; }, 4000);
     },
 
-    onScreenTap() {
+    emitPlayerState(state, message) {
+      if (!this.embeddedMode) return;
+      var marker = String(state || '') + ':' + String(message || '') + ':' + (this.isFullscreen ? 'full' : 'inline');
+      if (marker === this.lastEmittedState) return;
+      this.lastEmittedState = marker;
+      this.$emit('player-state', { state: state, message: message || '', position: this.currentTime, duration: this.totalDuration, fullscreen: this.isFullscreen });
+    },
+
+    onScreenGesture(eventType) {
       if (this.showEndScreen) return;
-      this.showControls = !this.showControls;
-      if (this.showControls) this.scheduleHideControls();
+      var source = String(eventType || 'tap');
+      this.recordVideoPipeline('gesture', 'input_' + source, 0);
+      if (!this.gesturePrimaryEventType) this.gesturePrimaryEventType = source;
+      if (source !== this.gesturePrimaryEventType) return;
+      var now = Date.now();
+      if (now - this.lastGestureEventAt < 80) return;
+      this.lastGestureEventAt = now;
+      if (this.lastGestureAt && now - this.lastGestureAt <= 300) {
+        this.lastGestureAt = 0;
+        if (this.gestureTimer) { clearTimeout(this.gestureTimer); this.gestureTimer = null; }
+        this.togglePlay();
+        return;
+      }
+      this.lastGestureAt = now;
+      var self = this;
+      if (this.gestureTimer) clearTimeout(this.gestureTimer);
+      this.gestureTimer = setTimeout(function () {
+        self.gestureTimer = null;
+        self.lastGestureAt = 0;
+        self.showControls = !self.showControls;
+        if (self.showControls) self.scheduleHideControls();
+      }, 280);
+    },
+
+    applyEmbeddedRenderRect() {
+      if (!this.embeddedMode || !this.player) return;
+      this.calculateLayout();
+      var x = isCvi ? this.videoLeft : this.nativeVideoX;
+      var y = isCvi ? this.videoTop : this.nativeVideoY;
+      var w = isCvi ? this.videoWidth : this.nativeVideoWidth;
+      var h = isCvi ? this.videoHeight : this.nativeVideoHeight;
+      var ok = false;
+      try { if (typeof this.player.setRenderRect === 'function') ok = !!this.player.setRenderRect(x, y, w, h); } catch (e) {}
+      this.recordVideoPipeline('layout', ok ? (this.isFullscreen ? 'fullscreen' : 'inline') : 'rect_fallback', 0);
+      if (!ok) this.restartPlayerWithState(this.currentDisplayTime, this.isPlaying);
+      this.emitPlayerState(this.isPlaying ? 'playing' : 'paused');
+    },
+
+    enterFullscreen() {
+      if (!this.embeddedMode || this.isFullscreen) return;
+      this.isFullscreen = true;
+      this.showControls = true;
+      var self = this;
+      this.$nextTick(function () { self.applyEmbeddedRenderRect(); self.scheduleHideControls(); });
+    },
+
+    exitFullscreen() {
+      if (!this.embeddedMode || !this.isFullscreen) return;
+      this.isFullscreen = false;
+      this.showControls = true;
+      var self = this;
+      this.$nextTick(function () { self.applyEmbeddedRenderRect(); self.scheduleHideControls(); });
     },
 
     goBack() {
+      if (this.embeddedMode && this.isFullscreen) { this.exitFullscreen(); return; }
+      if (this.embeddedMode) { this.$emit('embedded-close'); return; }
       this.cleanup();
       if (this.$page && this.$page.finish) this.$page.finish();
       else if (this.$router) this.$router.back();
@@ -1060,6 +1307,7 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
         this.player.resume();
       }
       this.isPlaying = !this.isPlaying; this.scheduleHideControls();
+      this.emitPlayerState(this.isPlaying ? 'playing' : 'paused');
     },
 
     jump(sec) {
@@ -1200,6 +1448,7 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
       if (this.seekResumeTimer) clearTimeout(this.seekResumeTimer);
       if (this.seekDebounceTimer) clearTimeout(this.seekDebounceTimer);
       if (this.loadingTimeoutTimer) clearTimeout(this.loadingTimeoutTimer);  // ★ 新增
+      if (this.gestureTimer) clearTimeout(this.gestureTimer);
       if (this.danmakuTimer) clearInterval(this.danmakuTimer);
       if (this.player) { try { this.player.stop(); } catch(e) {} }
     }
@@ -1212,12 +1461,19 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
 
 <style scoped>
 .page { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: #000000; }
+.page-embedded { position: absolute; top: 0; left: 0; right: 0; bottom: 0; width: 100%; height: 100%; z-index: 30; }
+.page-embedded-full { position: fixed; top: 0; left: 0; right: auto; bottom: auto; z-index: 30000; background-color: #000000; }
 .video-hole { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 1; }
 
 .danmaku-layer { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 4; overflow: hidden; }
 .danmaku-item { position: absolute; font-weight: bold; lines: 1; text-overflow: clip; }
 .danmaku-badge { position: absolute; top: 8px; right: 12px; background-color: rgba(0,0,0,0.5); border-radius: 10px; padding: 2px 8px; z-index: 8; }
 .danmaku-badge-txt { color: #FF6699; font-size: 10px; }
+.inline-fullscreen-btn { width: 44px; height: 30px; border-radius: 6px; background-color: rgba(0,0,0,0.55); justify-content: center; align-items: center; margin-left: 4px; }
+.inline-fullscreen-text { color: #ffffff; font-size: 11px; }
+.inline-end-screen { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 21; background-color: rgba(0,0,0,0.62); justify-content: center; align-items: center; }
+.inline-replay-icon { width: 34px; height: 34px; margin-bottom: 4px; }
+.inline-replay-text { color: #ffffff; font-size: 12px; }
 
 /* ★ 结束画面 */
 .end-screen {
@@ -1260,6 +1516,8 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
   background-color: rgba(255,255,255,0.06);
   flex-shrink: 0;
 }
+.end-cover-placeholder { justify-content: center; align-items: center; }
+.end-cover-placeholder-txt { color: rgba(255,255,255,0.35); font-size: 12px; }
 .end-meta {
   width: 180px;
   padding-left: 12px;
@@ -1326,7 +1584,7 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
 .page-picker-item-text { color: #ffffff; font-size: 14px; lines: 1; text-overflow: ellipsis; }
 .page-picker-close { width: 100%; height: 44px; justify-content: center; align-items: center; margin-top: 12px; }
 .page-picker-close-text { color: #FF6699; font-size: 15px; font-weight: 500; }
-.tap-area { position: absolute; top: 60px; bottom: 60px; left: 0; right: 0; z-index: 6; }
+.tap-area { position: absolute; top: 60px; bottom: 60px; left: 0; right: 0; z-index: 6; background-color: rgba(0,0,0,0.01); }
 .top-bar { position: absolute; top: 0; left: 0; right: 0; height: 60px; background-image: linear-gradient(to bottom, rgba(0,0,0,0.8), rgba(0,0,0,0)); flex-direction: row; align-items: center; justify-content: space-between; padding-top: 5px; z-index: 10; }
 .top-left { width: 40px; height: 60px; flex-direction: row; justify-content: flex-start; align-items: center; padding-left: 14px; flex-shrink: 0; }
 .icon-wrapper { width: 30px; height: 30px; justify-content: center; align-items: center; }
