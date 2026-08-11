@@ -408,12 +408,19 @@ export default {
 
   mounted: function() {
     var self = this;
+    this._pageAlive = true;
     this.updateReasoningSummaryTimer();
-    setTimeout(function() { self.initBridge(); }, 600);
+    this._bridgeInitTimer = setTimeout(function() {
+      self._bridgeInitTimer = null;
+      if (self._pageAlive) self.initBridge();
+    }, 600);
   },
 
   beforeDestroy: function() {
+    this._pageAlive = false;
     clearDesktopActivity(this, 'apps_chats');
+    if (this._bridgeInitTimer) clearTimeout(this._bridgeInitTimer);
+    this._bridgeInitTimer = null;
     try { this.stopStream(); } catch(e) {}
     this.stopReasoningSummaryTimer();
     if (this.streamCleanupTimer) { clearInterval(this.streamCleanupTimer); this.streamCleanupTimer = null; }

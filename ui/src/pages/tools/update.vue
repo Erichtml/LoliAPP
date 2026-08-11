@@ -103,9 +103,22 @@ export default {
     }
   },
   mounted() {
-    setTimeout(() => { this.initBridge(); this.checkUpdate(); }, 500);
+    this._pageAlive = true;
+    this._bridgeInitTimer = setTimeout(() => {
+      this._bridgeInitTimer = null;
+      if (!this._pageAlive) return;
+      this.initBridge();
+      this.checkUpdate();
+    }, 500);
   },
-  beforeDestroy() { if (this.progressTimer) clearInterval(this.progressTimer); },
+  beforeDestroy() {
+    this._pageAlive = false;
+    if (this._bridgeInitTimer) clearTimeout(this._bridgeInitTimer);
+    if (this._errorTimer) clearTimeout(this._errorTimer);
+    this._bridgeInitTimer = null;
+    this._errorTimer = null;
+    if (this.progressTimer) clearInterval(this.progressTimer);
+  },
   methods: {
     initBridge() {
       try {
@@ -114,7 +127,15 @@ export default {
         if (M) { this.bridge = M; this.Fetch = M.Fetch; this.Shell = M.Shell || (M.default && M.default.Shell) || M; }
       } catch (e) { this.error("环境加载失败"); }
     },
-    error(msg) { this.isError = true; this.errorMsg = msg; setTimeout(() => { this.isError = false; }, 3000); },
+    error(msg) {
+      this.isError = true;
+      this.errorMsg = msg;
+      if (this._errorTimer) clearTimeout(this._errorTimer);
+      this._errorTimer = setTimeout(() => {
+        this._errorTimer = null;
+        if (this._pageAlive) this.isError = false;
+      }, 3000);
+    },
     refreshPage() { this.checkUpdate(); },
     isNewerVersion(latest, current) {
       const a = String(latest || '').replace(/[^\d.]/g, '').split('.');

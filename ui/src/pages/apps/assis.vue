@@ -496,13 +496,20 @@ export default {
 
   mounted: function() {
     var self = this;
+    this._pageAlive = true;
     this.reasoningSummaryTimer = setInterval(function() {
       self.reasoningSummaryNowSec = Math.floor(Date.now() / 1000);
     }, 1000);
-    setTimeout(function() { self.initBridge(); }, 600);
+    this._bridgeInitTimer = setTimeout(function() {
+      self._bridgeInitTimer = null;
+      if (self._pageAlive) self.initBridge();
+    }, 600);
   },
   beforeDestroy: function() {
+    this._pageAlive = false;
     clearDesktopActivity(this, 'apps_assis');
+    if (this._bridgeInitTimer) clearTimeout(this._bridgeInitTimer);
+    this._bridgeInitTimer = null;
     if (this.reasoningSummaryTimer) {
       clearInterval(this.reasoningSummaryTimer);
       this.reasoningSummaryTimer = null;

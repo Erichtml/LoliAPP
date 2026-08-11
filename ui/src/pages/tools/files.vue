@@ -355,11 +355,18 @@ export default {
     }
   },
   mounted() {
+    this._pageAlive = true;
     this.applyInitialPathOptions();
     try { this.modal = weex.requireModule('modal'); } catch(e) {}
-    setTimeout(() => { this.initBridge(); }, 500);
+    this._bridgeInitTimer = setTimeout(() => {
+      this._bridgeInitTimer = null;
+      if (this._pageAlive) this.initBridge();
+    }, 500);
   },
   beforeDestroy() {
+    this._pageAlive = false;
+    if (this._bridgeInitTimer) clearTimeout(this._bridgeInitTimer);
+    this._bridgeInitTimer = null;
     this.cancelSearchLongPress();
   },
   onNewOptions(options) {

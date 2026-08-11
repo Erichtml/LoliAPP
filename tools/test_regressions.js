@@ -32,6 +32,10 @@ const xvidsPage = read('ui/src/pages/apps/xvids.vue');
 const desktopPage = read('ui/src/pages/index/desktop.vue');
 const iwaraPage = read('ui/src/pages/apps/iwara.vue');
 const comicPage = read('ui/src/pages/apps/comic.vue');
+const chatsPage = read('ui/src/pages/apps/chats.vue');
+const filesPage = read('ui/src/pages/tools/files.vue');
+const updatePage = read('ui/src/pages/tools/update.vue');
+const galleryPage = read('ui/src/pages/tools/gallery.vue');
 
 function listVueFiles(dir) {
   const result = [];
@@ -216,6 +220,13 @@ const neteasePage = read('ui/src/pages/apps/wyyyy.vue');
   assert(source.includes('clearTimeout(this._initialLoadTimer)'));
 });
 assert(!allVueSources.includes('pointer-events'));
+[assisPage, chatsPage, filesPage, updatePage, galleryPage].forEach(function (source) {
+  assert(source.includes('this._pageAlive = false'));
+  assert(source.includes('clearTimeout(this._bridgeInitTimer)'));
+  assert(source.includes('if (this._pageAlive)') || source.includes('if (self._pageAlive)') || source.includes('if (!this._pageAlive) return'));
+});
+assert(updatePage.includes('clearTimeout(this._errorTimer)'));
+assert(updatePage.includes('if (this._pageAlive) this.isError = false'));
 
 // Bilibili covers, owner row, comment image viewer and bounded action requests.
 assert(bilis.includes(':src="detailCoverUrl"'));
