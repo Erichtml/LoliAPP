@@ -94,15 +94,43 @@ assert.strictEqual(vm.getAvatarUrl('private', 'friend', primaryB), primaryB, 'ma
 assert.strictEqual(vm.getChatyAvatarInitial(' 测试'), '测');
 assert.strictEqual(vm.getChatyAvatarInitial(''), '?');
 
+const sharedVm = makeForegroundVm({
+  onlineUsers: {
+    first: { avatar: primaryA },
+    second: { avatar: primaryA }
+  },
+  friendList: [
+    { user_id: 'first', avatar: primaryA },
+    { user_id: 'second', avatar: primaryA }
+  ],
+  groupList: [{ group_id: 'unique-group', avatar: primaryB }]
+});
+assert.strictEqual(sharedVm.getAvatarUrl('private', 'first', primaryA), base.createChatyAvatarProxyUrl('first'), 'one URL shared by different users must use the per-user proxy');
+assert.strictEqual(sharedVm.getAvatarUrl('private', 'second', ''), base.createChatyAvatarProxyUrl('second'), 'cached shared avatars must not override the per-user proxy');
+assert.strictEqual(sharedVm.getAvatarUrl('group', 'unique-group', primaryB), primaryB, 'a unique group avatar must remain authoritative');
+
 const bg = {
   _chatyBgFriendsCache: [{ user_id: 'friend', avatar: primaryA }],
   _chatyBgGroupsCache: [{ group_id: 'group', group_avatar: primaryB }]
 };
+bg.isChatyBgAvatarShared = mixins.chatyBgMixin.methods.isChatyBgAvatarShared.bind(bg);
 bg.getChatyBgAvatarCandidate = mixins.chatyBgMixin.methods.getChatyBgAvatarCandidate.bind(bg);
 bg.getChatyAvatarUrl = mixins.chatyBgMixin.methods.getChatyAvatarUrl.bind(bg);
 assert.strictEqual(bg.getChatyAvatarUrl('private', 'friend'), primaryA, 'background notification must use friend cache');
 assert.strictEqual(bg.getChatyAvatarUrl('group', 'group'), primaryB, 'background notification must use group cache');
 assert.strictEqual(bg.getChatyAvatarUrl('private', testId), proxy, 'background and foreground must share direct fallback');
+
+const sharedBg = {
+  _chatyBgFriendsCache: [
+    { user_id: 'first', avatar: primaryA },
+    { user_id: 'second', avatar: primaryA }
+  ],
+  _chatyBgGroupsCache: []
+};
+sharedBg.isChatyBgAvatarShared = mixins.chatyBgMixin.methods.isChatyBgAvatarShared.bind(sharedBg);
+sharedBg.getChatyBgAvatarCandidate = mixins.chatyBgMixin.methods.getChatyBgAvatarCandidate.bind(sharedBg);
+sharedBg.getChatyAvatarUrl = mixins.chatyBgMixin.methods.getChatyAvatarUrl.bind(sharedBg);
+assert.strictEqual(sharedBg.getChatyAvatarUrl('private', 'first', primaryA), base.createChatyAvatarProxyUrl('first'), 'background notifications must reject cross-user shared avatars');
 
 const combinedRuntimeSource = baseSource + '\n' + chatySource + '\n' + pageSource;
 assert.ok(!combinedRuntimeSource.includes(oldAvatarUrl + '?cache='), 'runtime source must not construct the retired endpoint');

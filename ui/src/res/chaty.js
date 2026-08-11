@@ -759,7 +759,8 @@ export const chatyMixin = {
       onlineUsers: {},
       onlineCount: 0,
       totalCount: 0,
-      avatarLoadState: {}
+      avatarLoadState: {},
+      avatarSourceUsage: null
     };
   },
 
@@ -950,6 +951,8 @@ export const chatyMixin = {
         var onlineStatus = this.$qqDbase.read('chaty_bg_online_status');
         if (onlineStatus && Array.isArray(onlineStatus.users)) {
           this.handleOnlineStatus(onlineStatus);
+        } else {
+          this.rebuildChatyAvatarUsage();
         }
 
         if (this.currentChat) {
@@ -1022,6 +1025,7 @@ export const chatyMixin = {
       if (type === 'friend_list') {
         if (Array.isArray(payload.data)) {
           this.friendList = payload.data;
+          this.rebuildChatyAvatarUsage();
           this.saveFriendListToDB(payload.data);
         }
         return;
@@ -1030,6 +1034,7 @@ export const chatyMixin = {
       if (type === 'group_list') {
         if (Array.isArray(payload.data)) {
           this.groupList = payload.data;
+          this.rebuildChatyAvatarUsage();
           this.saveGroupListToDB(payload.data);
         }
         return;
@@ -1331,27 +1336,86 @@ export const chatyMixin = {
       try { this.$qqDbase.write('chaty_chat_list', this.chatList); } catch (e) {}
     },
 
+    rebuildChatyAvatarUsage: function () {
+      var owners = { private: {}, group: {} };
+      var addOwner = function (target, avatar, id) {
+        var normalized = normalizeChatyAvatarUrl(avatar);
+        var sid = String(id === undefined || id === null ? '' : id);
+        if (!normalized || !sid) return;
+        var urlKey = 'url:' + normalized;
+        var idKey = 'id:' + sid;
+        if (!target[urlKey]) target[urlKey] = {};
+        target[urlKey][idKey] = true;
+      };
+
+      var online = this.onlineUsers || {};
+      for (var onlineId in online) {
+        if (!online.hasOwnProperty(onlineId)) continue;
+        addOwner(owners.private, online[onlineId] && online[onlineId].avatar, onlineId);
+      }
+
+      var friends = Array.isArray(this.friendList) ? this.friendList : [];
+      for (var i = 0; i < friends.length; i++) {
+        addOwner(owners.private, friends[i] && friends[i].avatar, friends[i] && friends[i].user_id);
+      }
+
+      var groups = Array.isArray(this.groupList) ? this.groupList : [];
+      for (var g = 0; g < groups.length; g++) {
+        var groupAvatar = normalizeChatyAvatarUrl(groups[g] && groups[g].avatar) || normalizeChatyAvatarUrl(groups[g] && groups[g].group_avatar);
+        addOwner(owners.group, groupAvatar, groups[g] && groups[g].group_id);
+      }
+
+      var usage = { private: {}, group: {} };
+      var copyOwners = function (source, target) {
+        for (var key in source) {
+          if (!source.hasOwnProperty(key)) continue;
+          target[key] = source[key];
+        }
+      };
+      copyOwners(owners.private, usage.private);
+      copyOwners(owners.group, usage.group);
+      this.avatarSourceUsage = usage;
+      return usage;
+    },
+
+    isChatyAvatarShared: function (type, id, avatar) {
+      var normalized = normalizeChatyAvatarUrl(avatar);
+      if (!normalized) return false;
+      var usage = this.avatarSourceUsage || this.rebuildChatyAvatarUsage();
+      var bucket = type === 'group' ? usage.group : usage.private;
+      var owners = bucket['url:' + normalized] || {};
+      var currentIdKey = 'id:' + String(id === undefined || id === null ? '' : id);
+      for (var ownerKey in owners) {
+        if (owners.hasOwnProperty(ownerKey) && ownerKey !== currentIdKey) return true;
+      }
+      return false;
+    },
+
     findChatyAvatarCandidate: function (type, id, explicitAvatar) {
       var sid = String(id === undefined || id === null ? '' : id);
       var direct = normalizeChatyAvatarUrl(explicitAvatar);
-      if (direct) return direct;
+      if (direct && !this.isChatyAvatarShared(type, sid, direct)) return direct;
 
       if (type === 'group') {
         var groups = Array.isArray(this.groupList) ? this.groupList : [];
         for (var g = 0; g < groups.length; g++) {
           if (String(groups[g].group_id) !== sid) continue;
-          return normalizeChatyAvatarUrl(groups[g].avatar) || normalizeChatyAvatarUrl(groups[g].group_avatar);
+          var groupAvatar = normalizeChatyAvatarUrl(groups[g].avatar) || normalizeChatyAvatarUrl(groups[g].group_avatar);
+          return this.isChatyAvatarShared('group', sid, groupAvatar) ? '' : groupAvatar;
         }
         return '';
       }
 
       var online = this.onlineUsers && this.onlineUsers[sid];
       var onlineAvatar = normalizeChatyAvatarUrl(online && online.avatar);
-      if (onlineAvatar) return onlineAvatar;
+      if (onlineAvatar && !this.isChatyAvatarShared('private', sid, onlineAvatar)) return onlineAvatar;
 
       var friends = Array.isArray(this.friendList) ? this.friendList : [];
       for (var i = 0; i < friends.length; i++) {
-        if (String(friends[i].user_id) === sid) return normalizeChatyAvatarUrl(friends[i].avatar);
+        if (String(friends[i].user_id) === sid) {
+          var friendAvatar = normalizeChatyAvatarUrl(friends[i].avatar);
+          return this.isChatyAvatarShared('private', sid, friendAvatar) ? '' : friendAvatar;
+        }
       }
       return '';
     },
@@ -1590,6 +1654,7 @@ export const chatyMixin = {
       }
       
       this.friendList = newList;
+      this.rebuildChatyAvatarUsage();
       this.saveFriendListToDB(this.friendList);
     },
 
@@ -1786,12 +1851,14 @@ export const chatyMixin = {
         var friends = this.normalizeListPayload(d, ['friends', 'friend_list', 'list', 'data']);
         if (friends.length > 0 || Array.isArray(d)) {
           this.friendList = friends;
+          this.rebuildChatyAvatarUsage();
           this.saveFriendListToDB(friends);
         }
       } else if (echo === 'e_groups') {
         var groups = this.normalizeListPayload(d, ['groups', 'group_list', 'list', 'data']);
         if (groups.length > 0 || Array.isArray(d)) {
           this.groupList = groups;
+          this.rebuildChatyAvatarUsage();
           this.saveGroupListToDB(groups);
         }
       }
@@ -3962,17 +4029,36 @@ export const chatyBgMixin = {
       } catch(e) {}
     },
 
+    isChatyBgAvatarShared: function (type, id, avatar) {
+      var sid = String(id === undefined || id === null ? '' : id);
+      var normalized = normalizeChatyAvatarUrl(avatar);
+      if (!normalized) return false;
+      var list = type === 'group' ? this._chatyBgGroupsCache : this._chatyBgFriendsCache;
+      list = Array.isArray(list) ? list : [];
+      for (var i = 0; i < list.length; i++) {
+        var itemId = type === 'group' ? list[i].group_id : list[i].user_id;
+        if (String(itemId) === sid) continue;
+        var itemAvatar = type === 'group'
+          ? (normalizeChatyAvatarUrl(list[i].avatar) || normalizeChatyAvatarUrl(list[i].group_avatar))
+          : normalizeChatyAvatarUrl(list[i].avatar);
+        if (itemAvatar === normalized) return true;
+      }
+      return false;
+    },
+
     getChatyBgAvatarCandidate: function (type, id, explicitAvatar) {
       var sid = String(id === undefined || id === null ? '' : id);
       var direct = normalizeChatyAvatarUrl(explicitAvatar);
-      if (direct) return direct;
+      if (direct && !this.isChatyBgAvatarShared(type, sid, direct)) return direct;
       var list = type === 'group' ? this._chatyBgGroupsCache : this._chatyBgFriendsCache;
       list = Array.isArray(list) ? list : [];
       for (var i = 0; i < list.length; i++) {
         var itemId = type === 'group' ? list[i].group_id : list[i].user_id;
         if (String(itemId) !== sid) continue;
-        if (type === 'group') return normalizeChatyAvatarUrl(list[i].avatar) || normalizeChatyAvatarUrl(list[i].group_avatar);
-        return normalizeChatyAvatarUrl(list[i].avatar);
+        var itemAvatar = type === 'group'
+          ? (normalizeChatyAvatarUrl(list[i].avatar) || normalizeChatyAvatarUrl(list[i].group_avatar))
+          : normalizeChatyAvatarUrl(list[i].avatar);
+        return this.isChatyBgAvatarShared(type, sid, itemAvatar) ? '' : itemAvatar;
       }
       return '';
     },
