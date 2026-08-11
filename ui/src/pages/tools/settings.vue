@@ -25,7 +25,7 @@
           </div>
           <!-- 已登录状态 -->
           <div v-else class="account-row">
-            <image class="account-avatar" :src="userInfo.avatar || ''" v-if="userInfo.avatar"></image>
+            <image class="account-avatar" :src="userInfo.avatar || ''" mode="aspectFill" v-if="userInfo.avatar"></image>
             <div class="account-avatar-placeholder" v-else style="background-color: #34C759;">
               <text class="avatar-placeholder-text">{{ (userInfo.nick || '?')[0] }}</text>
             </div>
@@ -578,7 +578,7 @@
           <!-- 已登录：账号详情 -->
           <div v-else>
             <div class="login-hero">
-              <image class="profile-avatar-lg" :src="userInfo.avatar" v-if="userInfo.avatar"></image>
+              <image class="profile-avatar-lg" :src="userInfo.avatar" mode="aspectFill" v-if="userInfo.avatar"></image>
               <div class="login-logo-box" v-else style="background-color: #34C759;">
                 <text class="login-logo-text">{{ (userInfo.nick || '?')[0] }}</text>
               </div>
@@ -637,7 +637,7 @@
           <div class="card">
             <div v-for="(person, i) in devTeamList" :key="'dev'+i">
               <div class="item">
-                <image class="account-avatar" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + person.qq + '&s=100'"></image>
+                <image class="account-avatar" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + person.qq + '&s=100'" mode="aspectFill"></image>
                 <div class="item-body">
                   <text class="item-title">{{ person.name }}</text>
                   <text class="item-subtitle">{{ person.role }}</text>
@@ -651,7 +651,7 @@
           <div class="card">
             <div v-for="(person, i) in thanksList" :key="'thanks'+i">
               <div class="item">
-                <image class="account-avatar" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + person.qq + '&s=100'"></image>
+                <image class="account-avatar" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + person.qq + '&s=100'" mode="aspectFill"></image>
                 <div class="item-body">
                   <text class="item-title">{{ person.name }}</text>
                   <text class="item-subtitle">{{ person.role }}</text>
@@ -2266,7 +2266,6 @@ export default {
   height: 36px;
   border-radius: 18px;
   margin-right: 12px;
-  object-fit: cover;
 }
 .account-info {
   flex: 1;
@@ -2356,7 +2355,7 @@ export default {
 
 /* ===== 弹窗 ===== */
 .update-popup-overlay, .modal-overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(0, 0, 0, 0.7); justify-content: center; align-items: center; }
-.update-popup-card { width: 320px; background-color: #1c1c1e; border-radius: 20px; padding: 24px; align-items: center; border: 1px solid rgba(255, 255, 255, 0.1); }
+.update-popup-card { width: 320px; background-color: #1c1c1e; border-radius: 20px; padding: 24px; align-items: center; border-width: 1px; border-style: solid; border-color: rgba(255, 255, 255, 0.1); }
 .popup-title { color: #ffffff; font-size: 18px; font-weight: bold; margin-bottom: 12px; }
 .popup-desc { color: #8e8e93; font-size: 14px; text-align: center; margin-bottom: 24px; line-height: 20px; }
 .popup-actions { flex-direction: row; width: 100%; justify-content: space-between; }
@@ -2436,6 +2435,5 @@ export default {
   height: 52px;
   border-radius: 26px;
   margin-bottom: 10px;
-  object-fit: cover;
 }
 </style>

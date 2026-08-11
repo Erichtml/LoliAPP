@@ -27,6 +27,9 @@ const timePanel = read('ui/src/pages/apps/tools/TimePanel.vue');
 const chatyPage = read('ui/src/pages/apps/chaty.vue');
 const assisPage = read('ui/src/pages/apps/assis.vue');
 const onionPage = read('ui/src/pages/apps/onion.vue');
+const settingsPage = read('ui/src/pages/tools/settings.vue');
+const xvidsPage = read('ui/src/pages/apps/xvids.vue');
+const desktopPage = read('ui/src/pages/index/desktop.vue');
 
 // Novel: both modes, bounded speeds, one-shot scheduling and overlap.
 assert(fanqie.includes("autoReadMode: 'off'"));
@@ -141,6 +144,15 @@ assert(!weexStyleSources.includes('transform-origin: center'));
 assert(!weexStyleSources.includes('align-items: baseline'));
 assert(timePanel.includes('transform-origin: 1px 58px'));
 assert(timePanel.includes('align-items: flex-end'));
+const warningStyleSources = [fanqie, video, settingsPage, xvidsPage, onionPage, desktopPage].join('\n');
+['pointer-events', 'object-fit', 'resize-mode', 'text-shadow', 'backdrop-filter', 'white-space:', 'outline:'].forEach(function (unsupported) {
+  assert(!warningStyleSources.includes(unsupported));
+});
+assert(!/\bborder:\s/.test(warningStyleSources));
+assert(!xvidsPage.includes('@tap='));
+assert(xvidsPage.includes('mode="aspectFill"'));
+assert(settingsPage.includes('class="account-avatar" :src="userInfo.avatar || \'\'" mode="aspectFill"'));
+assert(settingsPage.includes('class="profile-avatar-lg" :src="userInfo.avatar" mode="aspectFill"'));
 
 // Bilibili covers, owner row, comment image viewer and bounded action requests.
 assert(bilis.includes(':src="detailCoverUrl"'));

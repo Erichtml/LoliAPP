@@ -2,17 +2,16 @@
   <div class="app">
     <!-- ===== 侧边栏 ===== -->
     <div class="sidebar">
-      <div class="sb-btn sb-search" @click="goSearch" @tap="goSearch">
+      <div class="sb-btn sb-search" @click="goSearch">
         <text class="sb-txt sb-txt-dark">搜</text>
       </div>
       <div
         :class="['sb-btn', 'sb-source', sourceClass]"
         @click="toggleSource"
-        @tap="toggleSource"
       >
         <text :class="['sb-txt', sourceTextClass]">{{ sourceLabel }}</text>
       </div>
-      <div v-if="navStack.length" class="sb-btn sb-back" @click="goBack" @tap="goBack">
+      <div v-if="navStack.length" class="sb-btn sb-back" @click="goBack">
         <text class="sb-txt sb-txt-blue">反{{ navStack.length > 1 ? navStack.length : '' }}</text>
       </div>
       <div class="sb-spacer"></div>
@@ -32,7 +31,7 @@
       <div v-else class="main-view">
         <!-- 左: 播放器面板 -->
         <div v-if="mainVideo.src" class="player-panel">
-          <div class="player-wrap" @click="playVideo" @tap="playVideo">
+          <div class="player-wrap" @click="playVideo">
             <image class="player-thumb" :src="mainVideo.poster || ''" mode="aspectFill"></image>
             <div class="player-overlay">
               <div class="play-circle">
@@ -58,7 +57,6 @@
               :key="ci"
               class="card"
               @click="onCardClick(v)"
-              @tap="onCardClick(v)"
             >
               <div class="card-thumb-wrap">
                 <image class="card-thumb" :src="v.thumbnail || ''" mode="aspectFill"></image>
@@ -425,8 +423,6 @@ export default {
 .player-thumb {
   width: 100%;
   height: 259px;
-  resize-mode: cover;
-  object-fit: cover;
 }
 
 .player-overlay {
@@ -530,8 +526,6 @@ export default {
 .card-thumb {
   width: 100%;
   height: 120px;
-  resize-mode: cover;
-  object-fit: cover;
 }
 
 /* 时长角标 */

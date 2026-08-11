@@ -972,7 +972,6 @@ export default {
   color: #333333;
   lines: 1;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .sidebar-title-last {
@@ -983,7 +982,6 @@ export default {
   text-align: left;
   lines: 1;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .header-arrow {
@@ -1030,7 +1028,6 @@ export default {
   color: #333333;
   lines: 1;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .sv-txt-active {
@@ -1085,7 +1082,6 @@ export default {
   color: #333333;
   background-color: transparent;
   border-width: 0;
-  outline: none;
 }
 
 .auth-btn {
@@ -1153,7 +1149,6 @@ export default {
   color: #333333;
   lines: 1;
   text-overflow: ellipsis;
-  white-space: nowrap;
   line-height: 18px;
 }
 
