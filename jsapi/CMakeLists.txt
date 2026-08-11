@@ -34,6 +34,8 @@ endif()
 set(CMAKE_SYSTEM_NAME Linux)
 set(CMAKE_SYSTEM_PROCESSOR "${DETECTED_PROCESSOR}")
 set(CMAKE_SYSROOT "${GCC_NATIVE_SYSROOT}")
+# 产物由 miniapp 在设备端加载，禁止把 macOS 工作区依赖路径写进 DT_RPATH。
+set(CMAKE_SKIP_RPATH TRUE CACHE BOOL "Do not embed host paths in target ELF" FORCE)
 
 # 3. 强制给编译器传递sysroot参数，和系统gcc行为完全一致
 set(CMAKE_SYSROOT_FLAG "--sysroot=${CMAKE_SYSROOT}")
@@ -170,3 +172,16 @@ target_link_options(${LIB_NAME} PRIVATE
     -fno-use-linker-plugin
     -Wl,--sysroot=${CMAKE_SYSROOT}
 )
+
+# S6 ships libstdc++.so.6.0.22 (GLIBCXX <= 3.4.22), while the pinned
+# macOS cross-toolchain is GCC 11 and emits newer GLIBCXX references for
+# the Fetch thread-delivery implementation. Carry the C++ runtime inside
+# the S6 bridge so the plugin does not depend on a newer device libstdc++.
+# curl/sqlite/SDK and libc remain dynamically linked and are still checked
+# against the device ABI.
+if(DETECTED_PROCESSOR STREQUAL "arm")
+    target_link_options(${LIB_NAME} PRIVATE
+        -static-libstdc++
+        -static-libgcc
+    )
+endif()

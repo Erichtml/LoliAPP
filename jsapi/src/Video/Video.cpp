@@ -193,15 +193,48 @@ static void arm_audio_child_parent_death_sig() {
     if (getppid() == 1) _exit(1);
 }
 
-static std::string getAudioSinkDevice() {
-    static std::string cached_device;
-    static time_t last_check = 0;
-    time_t now = time(nullptr);
+static bool fileExists(const char* path) {
+    struct stat st;
+    return path && stat(path, &st) == 0;
+}
 
-    if (!cached_device.empty() && (now - last_check) < 10) {
-        return cached_device;
+static bool isTypecHeadphoneInserted() {
+    for (int index = 0; index < 32; ++index) {
+        char path[64] = {0};
+        snprintf(path, sizeof(path), "/dev/input/event%d", index);
+        int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+        if (fd < 0) continue;
+        char name[128] = {0};
+        const int nameResult = ioctl(fd, EVIOCGNAME(sizeof(name)), name);
+        if (nameResult >= 0 && strstr(name, "Typec_Headphone") != nullptr) {
+            constexpr size_t kBitsPerLong = sizeof(unsigned long) * 8;
+            unsigned long switchBits[(SW_MAX / kBitsPerLong) + 1] = {0};
+            const int stateResult = ioctl(fd, EVIOCGSW(sizeof(switchBits)), switchBits);
+            close(fd);
+            if (stateResult < 0) return false;
+            return (switchBits[SW_HEADPHONE_INSERT / kBitsPerLong] &
+                    (1UL << (SW_HEADPHONE_INSERT % kBitsPerLong))) != 0;
+        }
+        close(fd);
     }
-    last_check = now;
+    return false;
+}
+
+static std::string getAudioSinkDevice() {
+    static std::string cachedDevice;
+    static long long lastCheckMs = 0;
+    const long long checkMs = nowMs();
+    if (!cachedDevice.empty() && checkMs - lastCheckMs < 1000) return cachedDevice;
+    lastCheckMs = checkMs;
+    auto remember = [&](const std::string& device) -> std::string {
+        cachedDevice = device;
+        return cachedDevice;
+    };
+
+    if (fileExists("/sys/class/sound/card1")) {
+        printf("[Video] Using Type-C digital audio: tc_digital\n");
+        return remember("tc_digital");
+    }
 
     FILE* fp = popen(
         "bluealsa-aplay -L 2>/dev/null | grep 'PROFILE=a2dp' | head -1 "
@@ -213,19 +246,20 @@ static std::string getAudioSinkDevice() {
             char* p = strchr(buf, '\n');
             if (p) *p = '\0';
             if (strlen(buf) == 17) {
-                cached_device = "bluealsa:DEV=";
-                cached_device += buf;
-                cached_device += ",PROFILE=a2dp";
-                printf("[Video] Using Bluetooth audio: %s\n", cached_device.c_str());
-                return cached_device;
+                std::string device = "bluealsa:DEV=";
+                device += buf;
+                device += ",PROFILE=a2dp";
+                printf("[Video] Using Bluetooth audio: %s\n", device.c_str());
+                return remember(device);
             }
         } else {
             pclose(fp);
         }
     }
-    printf("[Video] Using local audio: default\n");
-    cached_device = "default";
-    return cached_device;
+    const bool headsetInserted = isTypecHeadphoneInserted();
+    printf("[Video] Using local audio: %s (typec_headphone=%d)\n",
+           headsetInserted ? "speaker" : "default", headsetInserted ? 1 : 0);
+    return remember(headsetInserted ? "speaker" : "default");
 }
 
 static std::string trimString(const std::string& value) {
@@ -691,6 +725,7 @@ void VideoBridge::cleanup() {
         GstLib::get().gst_object_unref(pipeline);
         pipeline = nullptr;
     }
+    videoAudioOutputDevice_.clear();
     current_playback_rate = 1.0;
 }
 
@@ -986,7 +1021,7 @@ void VideoBridge::play(JQUTIL_NS::JQFunctionInfo &info) {
     std::string alsaSinkSuffix = (audioDevice.find("bluealsa") != std::string::npos)
         ? " buffer-time=500000 latency-time=50000"
         : "";
-    std::string alsa_sink_str = "alsasink device=" + audioDevice + alsaSinkSuffix;
+    std::string alsa_sink_str = "alsasink name=loli_audio_sink device=" + audioDevice + alsaSinkSuffix;
     // 用于 outer decodebin 场景（d. 已是解码后 PCM，不需要再过 decodebin）
     std::string audio_tail = "queue max-size-buffers=0 max-size-time=1500000000 max-size-bytes=0 ! "
                              "audioconvert ! audioresample ! " + alsa_sink_str;
@@ -1119,6 +1154,7 @@ void VideoBridge::play(JQUTIL_NS::JQFunctionInfo &info) {
         if (!ok) ok = launchAndPlay(buildPipeStr(false, true));
         if (!ok && rotate) ok = launchAndPlay(buildPipeStr(false, false));
     }
+    videoAudioOutputDevice_ = ok ? audioDevice : "";
     info.GetReturnValue().Set(JS_NewBool(ctx, ok));
 }
 
@@ -1365,7 +1401,50 @@ void VideoBridge::setPlaybackRate(JQUTIL_NS::JQFunctionInfo &info) {
     info.GetReturnValue().Set(JS_NewBool(ctx, ret));
 }
 
+void VideoBridge::refreshVideoAudioOutput() {
+    if (!pipeline || !GstLib::get().loaded) return;
+    const std::string nextDevice = getAudioSinkDevice();
+    if (videoAudioOutputDevice_.empty()) {
+        videoAudioOutputDevice_ = nextDevice;
+        return;
+    }
+    if (nextDevice == videoAudioOutputDevice_) return;
+
+    auto& gst = GstLib::get();
+    if (!gst.gst_bin_get_by_name || !gst.g_object_set) return;
+    void* sink = gst.gst_bin_get_by_name(pipeline, "loli_audio_sink");
+    if (!sink) {
+        videoAudioOutputDevice_ = nextDevice;
+        return;
+    }
+    GstState oldState = GST_STATE_PLAYING;
+    GstState pendingState = GST_STATE_NULL;
+    if (gst.gst_element_get_state) gst.gst_element_get_state(pipeline, &oldState, &pendingState, 0);
+    long long positionNs = 0;
+    if (gst.gst_element_query_position) gst.gst_element_query_position(pipeline, GST_FORMAT_TIME, &positionNs);
+    gst.gst_element_set_state(pipeline, GST_STATE_READY);
+    gst.g_object_set(sink, "device", nextDevice.c_str(), nullptr);
+    gst.gst_object_unref(sink);
+    gst.gst_element_set_state(pipeline, GST_STATE_PAUSED);
+    if (gst.gst_element_get_state) {
+        GstState currentState = GST_STATE_NULL;
+        GstState currentPending = GST_STATE_NULL;
+        gst.gst_element_get_state(pipeline, &currentState, &currentPending, 500LL * GST_MSECOND);
+    }
+    if (positionNs > 0 && gst.gst_element_seek_simple) {
+        gst.gst_element_seek_simple(pipeline, GST_FORMAT_TIME,
+            (GstSeekFlags)(GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_KEY_UNIT), positionNs);
+    }
+    if (oldState == GST_STATE_PLAYING || pendingState == GST_STATE_PLAYING) {
+        gst.gst_element_set_state(pipeline, GST_STATE_PLAYING);
+    }
+    printf("[Video] Audio output switched: %s -> %s\n",
+           videoAudioOutputDevice_.c_str(), nextDevice.c_str());
+    videoAudioOutputDevice_ = nextDevice;
+}
+
 void VideoBridge::getInfo(JQUTIL_NS::JQFunctionInfo &info) {
+    refreshVideoAudioOutput();
     JSContext* ctx = info.GetContext();
     JSValue obj = JS_NewObject(ctx);
     long long pos = 0, dur = 0;
@@ -1677,6 +1756,13 @@ void VideoBridge::seekAudio(JQUTIL_NS::JQFunctionInfo &info) {
 }
 
 void VideoBridge::getAudioInfo(JQUTIL_NS::JQFunctionInfo &info) {
+    if (audioPid_ > 0) {
+        const std::string nextDevice = getAudioSinkDevice();
+        if (!audioOutputDevice_.empty() && nextDevice != audioOutputDevice_) {
+            const bool wasPaused = audioPaused;
+            restartStandaloneAudio(wasPaused);
+        }
+    }
     JSContext* ctx = info.GetContext();
     JSValue obj = JS_NewObject(ctx);
 

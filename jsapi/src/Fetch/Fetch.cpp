@@ -1,5 +1,6 @@
 #include "Fetch.hpp"
 #include <algorithm>
+#include <cctype>
 #include <iostream>
 #include <cstring>
 #include <cstdio>
@@ -147,7 +148,29 @@ static size_t HeaderCallback(char* buffer, size_t size, size_t nitems, void* use
         trim(val);
 
         if (!key.empty()) {
-            (*headers)[key] = val;
+            std::string lowerKey = key;
+            std::transform(lowerKey.begin(), lowerKey.end(), lowerKey.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+
+            // HTTP may return more than one Set-Cookie line. A plain map
+            // assignment used to keep only the last one, which can discard
+            // SESSDATA when it is not the final cookie.
+            auto existing = headers->end();
+            for (auto it = headers->begin(); it != headers->end(); ++it) {
+                std::string existingKey = it->first;
+                std::transform(existingKey.begin(), existingKey.end(), existingKey.begin(),
+                               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                if (existingKey == lowerKey) { existing = it; break; }
+            }
+            if (existing != headers->end()) {
+                if (lowerKey == "set-cookie" && !existing->second.empty() && !val.empty()) {
+                    existing->second.append("\n").append(val);
+                } else {
+                    existing->second = val;
+                }
+            } else {
+                (*headers)[key] = val;
+            }
         }
     }
     return size * nitems;
@@ -1504,6 +1527,12 @@ void FetchAsyncManager::DeliverFetchResult(JSContext* ctx, JSValue resolveFunc, 
             JS_NewBool(ctx, data.status >= 200 && data.status < 300));
         JS_SetPropertyStr(ctx, resObj, "url", JS_NewString(ctx, data.url.c_str()));
         JS_SetPropertyStr(ctx, resObj, "_body", JS_NewString(ctx, data.body.c_str()));
+
+        JSValue headersObj = JS_NewObject(ctx);
+        for (const auto& [key, value] : data.headers) {
+            JS_SetPropertyStr(ctx, headersObj, key.c_str(), JS_NewString(ctx, value.c_str()));
+        }
+        JS_SetPropertyStr(ctx, resObj, "headers", headersObj);
 
         JS_SetPropertyStr(ctx, resObj, "text", JS_NewCFunction(ctx,
             [](JSContext* ctx, JSValueConst this_val, int, JSValueConst*) -> JSValue {

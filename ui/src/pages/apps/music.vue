@@ -76,7 +76,7 @@
             </div>
             <div class="mine-meta">
               <text class="mine-name">{{ isLoggedIn ? (userInfo.nick || 'QQ 音乐用户') : '未登录 QQ 音乐' }}</text>
-              <text class="mine-sub">{{ isLoggedIn ? ('账号 ' + (credentials && credentials.qq_number ? credentials.qq_number : '已连接')) : '登录后可同步收藏歌单' }}</text>
+              <text class="mine-sub">{{ isLoggedIn ? ('账号 ' + (credentials && credentials.qq_number ? credentials.qq_number : '已连接') + qqCredentialStatusText) : '登录后可同步收藏歌单' }}</text>
             </div>
             <div v-if="isLoggedIn" class="mine-login-btn" style="background-color: rgba(30,206,155,0.15);" @click="manualRefreshCookie">
               <text class="mine-login-btn-txt" style="color: #1ece9b;">刷新</text>
@@ -371,7 +371,8 @@ export default {
       selectedRank: 26,
       rankList: [ { id: 26, name: '热歌榜' }, { id: 27, name: '新歌榜' }, { id: 4, name: '流行指数' }, { id: 62, name: '飙升榜' }, { id: 57, name: '电音榜' }, { id: 28, name: '网络歌曲' } ],
       
-      isLoggedIn: false, credentials: null, userInfo: {}, 
+      isLoggedIn: false, credentials: null, userInfo: {},
+      credentialStatus: 'none', cookieRefreshPromise: null,
       qrcodeBase64: '', loginStatusText: '请使用手机 QQ 扫码', qrsig: '', ptqrtoken: '', pollTimer: null,
       toastMsg: '', toastTimer: null,
       downloadingMap: {},
@@ -399,6 +400,13 @@ export default {
       if (!this.Fetch) return '#ff453a';
       if (this.isLoading) return '#ff9f0a';
       return '#1ece9b';
+    },
+    qqCredentialStatusText() {
+      if (this.credentialStatus === 'refreshing') return ' · 验证中';
+      if (this.credentialStatus === 'network_error') return ' · 暂未验证';
+      if (this.credentialStatus === 'valid') return ' · 已验证';
+      if (this.credentialStatus === 'invalid') return ' · 已失效';
+      return '';
     },
     displaySongs() {
       return this.tab === 'playlist_detail' ? this.playlistSongs : this.songs;
@@ -918,38 +926,74 @@ export default {
       if (!payload || typeof payload !== 'object') return '未知错误';
       return payload.error || payload.message || payload.msg || '未知错误';
     },
+    getQqRefreshState(uin) {
+      if (!this.Dbase || !uin) return null;
+      try {
+        let state = this.Dbase.read('qqmusic_last_refresh_v2');
+        if (!state || typeof state !== 'object') return null;
+        if (String(state.uin || '') !== String(uin)) return null;
+        let refreshedAt = Number(state.refreshed_at || 0);
+        return refreshedAt > 0 ? { uin: String(uin), refreshed_at: refreshedAt } : null;
+      } catch (e) { return null; }
+    },
+    saveQqRefreshState(uin, refreshedAt) {
+      if (!this.Dbase || !uin) return;
+      try {
+        this.Dbase.write('qqmusic_last_refresh_v2', {
+          uin: String(uin),
+          refreshed_at: Number(refreshedAt || Date.now())
+        });
+      } catch (e) {}
+    },
+    clearQqRefreshState() {
+      if (!this.Dbase) return;
+      try { this.Dbase.delete('qqmusic_last_refresh'); } catch (e) {}
+      try { this.Dbase.delete('qqmusic_last_refresh_v2'); } catch (e) {}
+    },
+    isConfirmedQqCredentialError(payload) {
+      let message = this.getRefreshErrorMessage(payload).toLowerCase();
+      return /cookie|music.?key|credential|token|登录|失效|过期|无效|凭证/.test(message);
+    },
     loadCredentials() {
       if (!this.Dbase) return;
       try {
         let c = this.normalizeQqMusicCredentials(this.Dbase.read('qqmusic_credentials'));
         if (c && c.music_key) {
           this.credentials = c;
-          this.isLoggedIn = true; 
-          this.userInfo = { nick: c.nickname || c.qq_number || '' }; 
+          this.isLoggedIn = true;
+          this.credentialStatus = 'refreshing';
+          this.userInfo = { nick: c.nickname || c.qq_number || '' };
           this.Dbase.write('qqmusic_credentials', c);
           this.refreshCookie();
         }
       } catch (e) {}
     },
     manualRefreshCookie() {
+      if (this.cookieRefreshPromise) {
+        this.showToast('Cookie 正在刷新，请稍候');
+        return this.cookieRefreshPromise;
+      }
       this.showToast('正在刷新 Cookie...');
-      this.refreshCookie(true);
+      return this.refreshCookie(true);
     },
     refreshCookie(manual = false) {
-      if (!this.Fetch || !this.credentials) return;
-      if (!manual) {
-        try {
-          let lastRefresh = this.Dbase ? (this.Dbase.read('qqmusic_last_refresh') || 0) : 0;
-          if (Date.now() - lastRefresh < 12 * 3600 * 1000) return; // 12小时内不重复刷新
-        } catch (e) {}
-      }
-
+      if (!this.Fetch || !this.credentials) return Promise.resolve(false);
+      if (this.cookieRefreshPromise) return this.cookieRefreshPromise;
       let currentCreds = this.normalizeQqMusicCredentials(this.credentials);
       let uin = String((currentCreds && (currentCreds.qq_number || currentCreds.uin)) || '').trim();
       let musicKey = String((currentCreds && currentCreds.music_key) || '').trim();
       if (!uin || !musicKey) {
+        this.credentialStatus = 'invalid';
+        this.isLoggedIn = false;
         if (manual) this.showToast('刷新失败: 缺少账号或 music_key');
-        return;
+        return Promise.resolve(false);
+      }
+      if (!manual) {
+        let refreshState = this.getQqRefreshState(uin);
+        if (refreshState && Date.now() - refreshState.refreshed_at < 12 * 3600 * 1000) {
+          this.credentialStatus = 'valid';
+          return Promise.resolve(true);
+        }
       }
 
       let query = [
@@ -961,36 +1005,51 @@ export default {
       if (currentCreds && currentCreds.refresh_token) query.push('refresh_token=' + encodeURIComponent(currentCreds.refresh_token));
 
       // 该接口仅 api.loliyc.com（direct 节点）有部署，宿迁等节点旧版后端无此路由，固定域名避免随路由模式漂移
-      this.Fetch.fetch('https://api.loliyc.com/music/cookie/refresh?' + query.join('&'), {
+      this.credentialStatus = 'refreshing';
+      let task = this.Fetch.fetch('https://api.loliyc.com/music/cookie/refresh?' + query.join('&'), {
         method: 'GET',
         timeout: 15
       }).then(res => {
-        if (res.ok) {
-          let data = JSON.parse(this.resText(res));
-          if ((data.code === 1 || data.code === 200) && data.data) {
-            let creds = this.extractRefreshCredentials(data);
-            if (creds && creds.music_key) {
-              // 合并而非覆盖，保留 nickname / qq_number 等本地字段
-              this.credentials = this.normalizeQqMusicCredentials(Object.assign({}, currentCreds || {}, this.credentials || {}, creds));
-              if (this.Dbase) {
-                this.Dbase.write('qqmusic_credentials', this.credentials);
-                this.Dbase.write('qqmusic_last_refresh', Date.now());
-              }
-              this.userInfo = { nick: this.credentials.nickname || this.credentials.qq_number || '' };
-              if (manual) this.showToast('Cookie 刷新成功');
-            } else {
-              if (manual) this.showToast('刷新失败: 无效的凭证');
-            }
-          } else {
-            if (manual) this.showToast('刷新失败: ' + this.getRefreshErrorMessage(data));
-          }
-        } else {
-          let text = this.resText(res);
-          if (manual) this.showToast('请求异常: ' + res.status + ' ' + (text ? text.slice(0, 15) : ''));
+        if (!res || !res.ok) throw new Error('HTTP ' + (res ? res.status : 0));
+        let data = JSON.parse(this.resText(res));
+        let creds = this.extractRefreshCredentials(data);
+        if ((data.code === 1 || data.code === 200 || data.code === 0) && creds && creds.music_key) {
+          if (!creds.nickname && currentCreds && currentCreds.nickname) creds.nickname = currentCreds.nickname;
+          if (!creds.qq_number && currentCreds && currentCreds.qq_number) creds.qq_number = currentCreds.qq_number;
+          if (!creds.uin && currentCreds && currentCreds.uin) creds.uin = currentCreds.uin;
+          if (!creds.refresh_key && currentCreds && currentCreds.refresh_key) creds.refresh_key = currentCreds.refresh_key;
+          if (!creds.refresh_token && currentCreds && currentCreds.refresh_token) creds.refresh_token = currentCreds.refresh_token;
+          this.credentials = this.normalizeQqMusicCredentials(Object.assign({}, currentCreds || {}, this.credentials || {}, creds));
+          this.isLoggedIn = true;
+          this.credentialStatus = 'valid';
+          if (this.Dbase) this.Dbase.write('qqmusic_credentials', this.credentials);
+          this.saveQqRefreshState(uin, Date.now());
+          this.userInfo = { nick: this.credentials.nickname || this.credentials.qq_number || '' };
+          if (manual) this.showToast('Cookie 刷新成功');
+          return true;
         }
+        let message = this.getRefreshErrorMessage(data);
+        if (this.isConfirmedQqCredentialError(data)) {
+          this.credentialStatus = 'invalid';
+          this.isLoggedIn = false;
+        } else {
+          this.credentialStatus = 'network_error';
+        }
+        if (manual || this.credentialStatus === 'invalid') this.showToast('Cookie 刷新失败: ' + message);
+        return false;
       }).catch((e) => {
-        if (manual) this.showToast('请求异常: ' + String(e.message || e).slice(0, 20));
+        this.credentialStatus = 'network_error';
+        if (manual) this.showToast('请求异常: ' + String(e.message || e).slice(0, 30));
+        return false;
       });
+      this.cookieRefreshPromise = task.then((result) => {
+        this.cookieRefreshPromise = null;
+        return result;
+      }, (error) => {
+        this.cookieRefreshPromise = null;
+        throw error;
+      });
+      return this.cookieRefreshPromise;
     },
 
     // 核心：读取桌面引擎的实时状态，刷新UI
@@ -1027,7 +1086,7 @@ export default {
 
     // ================= 登录及注销 =================
     onLoginBtnClick() { if (this.isLoggedIn) { this.showLogoutModal = true; } else { this.showLoginModal = true; this.initLogin(); } },
-    logout() { this.isLoggedIn = false; this.credentials = null; this.userInfo = {}; this.showLogoutModal = false; if (this.Dbase) { this.Dbase.delete('qqmusic_credentials'); } this.showToast('已安全退出登录'); this.goHot(); },
+    logout() { this.isLoggedIn = false; this.credentials = null; this.userInfo = {}; this.credentialStatus = 'none'; this.showLogoutModal = false; if (this.Dbase) { this.Dbase.delete('qqmusic_credentials'); } this.clearQqRefreshState(); this.showToast('已安全退出登录'); this.goHot(); },
     initLogin() {
       if (!this.Fetch) return; this.qrcodeBase64 = ''; this.loginStatusText = '正在获取二维码...';
       this.Fetch.fetch(this.baseUrl + '/music/login/qrcode/generate', { method: 'GET', timeout: 15 }).then(res => {
@@ -1053,8 +1112,10 @@ export default {
                 this.stopPolling();
                 let creds = this.normalizeQqMusicCredentials(data.data.credentials);
                 if (creds && creds.music_key) {
+                  this.clearQqRefreshState();
                   this.credentials = creds;
                   this.isLoggedIn = true;
+                  this.credentialStatus = 'valid';
                   this.userInfo = { nick: creds.nickname || creds.qq_number };
                   if (this.Dbase) this.Dbase.write('qqmusic_credentials', creds);
                   // ⚠️ 修复重点：强制关闭登录弹窗

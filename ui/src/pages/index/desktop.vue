@@ -1032,12 +1032,17 @@ export default {
         try {
           var pending = this.$Dbase.read('desktop_pending_update');
           if (pending && pending.path) {
-            this.downloadSavedPath = pending.path;
             this.$Dbase.write('desktop_pending_update', null);
-            this.startupStatusText = '正在安装更新...';
-            this.logDesktopTrace('checkPendingUpdate_pending_install', this.downloadSavedPath);
-            this.startInstall();
-            return true;
+            var pendingVersion = pending.version || this.getUpdateVersionFromPath(pending.path);
+            if (!pendingVersion || this.isNewerVersion(pendingVersion, this.appVersion)) {
+              this.downloadSavedPath = pending.path;
+              this.startupStatusText = '正在安装更新...';
+              this.logDesktopTrace('checkPendingUpdate_pending_install', this.downloadSavedPath);
+              this.startInstall();
+              return true;
+            }
+            this.logDesktopTrace('checkPendingUpdate_rejected_downgrade',
+              'pending=' + pendingVersion + ' current=' + this.appVersion);
           }
         } catch(e) {}
       }
@@ -1046,9 +1051,14 @@ export default {
       return false;
     },
 
+    getUpdateVersionFromPath(path) {
+      var match = String(path || '').match(/(?:loli|cvi)_v([0-9]+(?:\.[0-9]+)*)\.amr(?:$|[?#])/i);
+      return match ? match[1] : '';
+    },
+
     isNewerVersion(latest, current) {
-      var a = latest.replace(/[^\d.]/g, '').split('.');
-      var b = current.replace(/[^\d.]/g, '').split('.');
+      var a = String(latest || '').replace(/[^\d.]/g, '').split('.');
+      var b = String(current || '').replace(/[^\d.]/g, '').split('.');
       var len = Math.max(a.length, b.length);
       for (var i = 0; i < len; i++) {
         var numA = parseInt(a[i] || 0, 10);

@@ -689,7 +689,8 @@ bool VideoBridge::startCombinedProcess(const std::string& path, double seekSec) 
             args.push_back("-af"); args.push_back(af);
             args.push_back("-c:a"); args.push_back("pcm_s16le");
             args.push_back("-f"); args.push_back("s16le");
-            args.push_back("-ar"); args.push_back("44100");
+            // aplay 端固定按 48 kHz 读取；ffmpeg 必须输出相同采样率，否则会变速变调。
+            args.push_back("-ar"); args.push_back("48000");
             args.push_back("-ac"); args.push_back("2");
             args.push_back("-vn");          // 此输出仅音频
             args.push_back(AUDIO_FIFO);
@@ -1593,22 +1594,23 @@ void VideoBridge::CheckAudioOutputChange() {
 
     audioSnapshot_ = next;
 
-    // 设备变化 → 自动暂停视频播放
-    if (renderRunning_.load() && !renderPaused_.load()) {
-        renderPaused_.store(true);
-        tPauseAt_ = nowMs();
-        if (vctx_.pid  > 0) kill(vctx_.pid,  SIGSTOP);
-        if (vctx_.apid > 0) kill(vctx_.apid, SIGSTOP);
-        VLOG_I("声卡变化，视频播放已暂停");
+    // 自动模式下按当前位置重启管线，使新插入的耳机立即接管输出；保留原暂停态。
+    if (manualOutputName_.empty() && renderRunning_.load() && !videoPath_.empty()) {
+        const bool wasPaused = renderPaused_.load();
+        if (restartVideoAtCurrentPosition(wasPaused)) {
+            VLOG_I("声卡变化，视频已切换到 %s", getAlsaDevice().c_str());
+        } else {
+            VLOG_E("声卡变化后视频音频输出重启失败");
+        }
     }
 
-    // 设备变化 → 自动暂停独立音频播放
-    if (actx_.pid > 0 && !actx_.paused) {
-        // 独立音频是 shell + ffmpeg + aplay 的进程组，必须暂停整个进程组
-        kill(-actx_.pid, SIGSTOP);
-        actx_.paused = true;
-        actx_.pauseAt = nowMs();
-        VLOG_I("声卡变化，音频播放已暂停");
+    if (manualOutputName_.empty() && actx_.pid > 0 && !actx_.url.empty()) {
+        const bool wasPaused = actx_.paused;
+        if (restartAudioAtCurrentPosition(wasPaused)) {
+            VLOG_I("声卡变化，独立音频已切换到 %s", getAlsaDevice().c_str());
+        } else {
+            VLOG_E("声卡变化后独立音频输出重启失败");
+        }
     }
 }
 

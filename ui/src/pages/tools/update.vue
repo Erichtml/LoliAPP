@@ -116,6 +116,18 @@ export default {
     },
     error(msg) { this.isError = true; this.errorMsg = msg; setTimeout(() => { this.isError = false; }, 3000); },
     refreshPage() { this.checkUpdate(); },
+    isNewerVersion(latest, current) {
+      const a = String(latest || '').replace(/[^\d.]/g, '').split('.');
+      const b = String(current || '').replace(/[^\d.]/g, '').split('.');
+      const len = Math.max(a.length, b.length);
+      for (let i = 0; i < len; i++) {
+        const numA = parseInt(a[i] || 0, 10);
+        const numB = parseInt(b[i] || 0, 10);
+        if (numA > numB) return true;
+        if (numA < numB) return false;
+      }
+      return false;
+    },
     async checkUpdate() {
       if (!this.Fetch) this.initBridge();
       this.step = 'checking'; this.isError = false; this.fakeProgress = 0;
@@ -125,7 +137,7 @@ export default {
           let json = JSON.parse(res.body || await res.text());
           if (json && json.version) {
             this.latestVersion = json.version;
-            this.step = (this.latestVersion !== this.currentTabs) ? 'found' : 'latest';
+            this.step = this.isNewerVersion(this.latestVersion, this.currentTabs) ? 'found' : 'latest';
           } else { this.step = 'latest'; this.error("版本信息无效"); }
         } else { this.step = 'latest'; this.error("请求失败"); }
       } catch (e) { this.step = 'latest'; this.error("网络连接超时"); }

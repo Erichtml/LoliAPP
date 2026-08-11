@@ -202,6 +202,7 @@ private:
     int64_t audioPauseAt_ = 0;
     std::string currentAudioPath;
     std::string audioOutputDevice_;
+    std::string videoAudioOutputDevice_;
     double audioPlaybackRate_ = 1.0;
     std::thread audioMonThread_;
     std::atomic<bool> audioMonRunning_{false};
@@ -209,6 +210,7 @@ private:
     void stopAudioInternal();
     void audioMonitorFn();
     bool restartStandaloneAudio(bool preservePauseState, int64_t explicitSeekMs = -1);
+    void refreshVideoAudioOutput();
     int64_t currentStandaloneAudioPositionMs() const;
     int64_t probeAudioDurationMs(const std::string& path, bool allowNetwork = false);
 
