@@ -137,11 +137,20 @@
           <div class="nav-arrow" @click="listenDockCollapsed = !listenDockCollapsed" @tap="listenDockCollapsed = !listenDockCollapsed">
             <text class="nav-arrow-txt" style="pointer-events: none;">{{ listenDockCollapsed ? '听书' : '收起' }}</text>
           </div>
+          <div class="nav-arrow" @click="cycleAutoReadMode" @tap="cycleAutoReadMode">
+            <text class="nav-arrow-txt" style="pointer-events: none;">{{ autoReadModeLabel }}</text>
+          </div>
+          <div class="nav-arrow" v-if="autoReadMode !== 'off'" @click="cycleAutoReadSpeed" @tap="cycleAutoReadSpeed">
+            <text class="nav-arrow-txt" style="pointer-events: none;">{{ autoReadSpeedLabel }}</text>
+          </div>
+          <div class="nav-arrow" v-if="autoReadMode !== 'off'" @click="toggleAutoReading" @tap="toggleAutoReading">
+            <text class="nav-arrow-txt" style="pointer-events: none;">{{ autoReadPaused ? '继续' : '暂停' }}</text>
+          </div>
           <div
             class="nav-arrow"
             :style="activeChapIdx <= 0 ? { opacity: '0.25' } : {}"
-            @click="prevChapter"
-            @tap="prevChapter"
+            @click="manualPrevChapter"
+            @tap="manualPrevChapter"
           >
             <text class="nav-arrow-txt" style="pointer-events: none;">‹ 上一章</text>
           </div>
@@ -158,8 +167,8 @@
           <div
             class="nav-arrow"
             :style="activeChapIdx >= chapterList.length - 1 ? { opacity: '0.25' } : {}"
-            @click="nextChapter"
-            @tap="nextChapter"
+            @click="manualNextChapter"
+            @tap="manualNextChapter"
           >
             <text class="nav-arrow-txt" style="pointer-events: none;">下一章 ›</text>
           </div>
@@ -194,8 +203,9 @@
       <div class="listen-progress-track" v-if="!listenDockCollapsed">
         <div class="listen-progress-fill" :style="{ width: audioProgressPercent + '%' }"></div>
       </div>
-      <scroller class="read-body" show-scrollbar="false" ref="readBody">
-        <div class="read-body-inner">
+      <scroller class="read-body" show-scrollbar="false" ref="readBody"
+        :scroll-top="readScrollTop" @scroll="onReadScroll" @touchstart="onReadTouchStart">
+        <div class="read-body-inner" @click="onReadBodyTap" @tap="onReadBodyTap">
           <div ref="readTop"></div>
           <text class="read-text" :style="{ fontSize: fontSize + 'px', lineHeight: Math.round(fontSize * 1.7) + 'px' }">{{ currentChap.content }}</text>
           <div class="read-end-nav">
@@ -209,8 +219,8 @@
             <div
               class="end-btn"
               :style="activeChapIdx >= chapterList.length - 1 ? { opacity: '0.25' } : {}"
-              @click="nextChapter"
-              @tap="nextChapter"
+              @click="manualNextChapter"
+              @tap="manualNextChapter"
             >
               <text class="end-btn-txt" style="pointer-events: none;">下一章 →</text>
             </div>
@@ -232,9 +242,11 @@ export default {
   onShow: function () {
     markDesktopActivity(this, 'apps_fanqie');
     this.startSyncDesktopState();
+    this.scheduleAutoRead();
   },
   onHide: function () {
     clearDesktopActivity(this, 'apps_fanqie');
+    this.cancelAutoReadTimer();
   },
   onUnload: function () {
     clearDesktopActivity(this, 'apps_fanqie');
@@ -262,6 +274,9 @@ export default {
       currentChap: {},
 
       _preloadTimer: null,
+      _autoReadTimer: null,
+      _autoReadGeneration: 0,
+      _progressTimer: null,
       syncTimer: null,
       toastMsg: '',
       toastTimer: null,
@@ -288,7 +303,16 @@ export default {
       playQueueIdx: -1,
 
       screenW: 936,
-      screenH: 280
+      screenH: 280,
+      autoReadMode: 'off',
+      autoReadPaused: true,
+      autoPageSeconds: 8,
+      autoScrollSpeed: 18,
+      readScrollTop: 0,
+      readScrollHeight: 0,
+      readClientHeight: 0,
+      _autoScrollApplyingUntil: 0,
+      _lastReadTapAt: 0
     };
   },
 
@@ -296,6 +320,14 @@ export default {
     readPercent: function () {
       if (!this.chapterList.length) return 0;
       return Math.round(((this.activeChapIdx + 1) / this.chapterList.length) * 100);
+    },
+    autoReadModeLabel: function () {
+      if (this.autoReadMode === 'page') return '整屏';
+      if (this.autoReadMode === 'scroll') return '滚动';
+      return '自动';
+    },
+    autoReadSpeedLabel: function () {
+      return this.autoReadMode === 'page' ? (this.autoPageSeconds + '秒') : (this.autoScrollSpeed + 'px/s');
     },
     chapterColumns: function () {
       var cols = [];
@@ -401,10 +433,13 @@ export default {
       clearTimeout(this.toastTimer);
       this.toastTimer = null;
     }
+    this.cancelAutoReadTimer();
+    if (this._progressTimer) clearTimeout(this._progressTimer);
   },
 
   methods: {
     changeFontSize: function (delta) {
+      this.pauseAutoReading();
       var newSize = this.fontSize + delta;
       if (newSize < 10) newSize = 10;
       if (newSize > 40) newSize = 40;
@@ -426,8 +461,130 @@ export default {
             this.Fetch = M.Fetch;
           }
           this.Dbase = M.Datas || M.Dbase || null;
+          this.loadAutoReadSettings();
         }
       } catch (e) {}
+    },
+    loadAutoReadSettings: function () {
+      if (!this.Dbase) return;
+      try {
+        var saved = this.Dbase.read('fq_reader_auto_settings_v1') || {};
+        if (saved.mode === 'off' || saved.mode === 'page' || saved.mode === 'scroll') this.autoReadMode = saved.mode;
+        if ([3, 5, 8, 12, 20].indexOf(Number(saved.pageSeconds)) >= 0) this.autoPageSeconds = Number(saved.pageSeconds);
+        if ([8, 12, 18, 26, 36].indexOf(Number(saved.scrollSpeed)) >= 0) this.autoScrollSpeed = Number(saved.scrollSpeed);
+        this.autoReadPaused = this.autoReadMode === 'off';
+      } catch (e) {}
+    },
+    saveAutoReadSettings: function () {
+      if (!this.Dbase) return;
+      try {
+        this.Dbase.write('fq_reader_auto_settings_v1', {
+          mode: this.autoReadMode,
+          pageSeconds: this.autoPageSeconds,
+          scrollSpeed: this.autoScrollSpeed
+        });
+      } catch (e) {}
+    },
+    cycleAutoReadMode: function () {
+      var modes = ['off', 'page', 'scroll'];
+      var idx = modes.indexOf(this.autoReadMode);
+      this.autoReadMode = modes[(idx + 1) % modes.length];
+      this.autoReadPaused = this.autoReadMode === 'off';
+      this.saveAutoReadSettings();
+      this.cancelAutoReadTimer();
+      if (!this.autoReadPaused) this.scheduleAutoRead();
+    },
+    cycleAutoReadSpeed: function () {
+      var list = this.autoReadMode === 'page' ? [3, 5, 8, 12, 20] : [8, 12, 18, 26, 36];
+      var value = this.autoReadMode === 'page' ? this.autoPageSeconds : this.autoScrollSpeed;
+      var idx = list.indexOf(value);
+      value = list[(idx + 1) % list.length];
+      if (this.autoReadMode === 'page') this.autoPageSeconds = value;
+      else this.autoScrollSpeed = value;
+      this.saveAutoReadSettings();
+      this.cancelAutoReadTimer();
+      this.scheduleAutoRead();
+    },
+    toggleAutoReading: function () {
+      if (this.autoReadMode === 'off') this.autoReadMode = 'page';
+      this.autoReadPaused = !this.autoReadPaused;
+      this.saveAutoReadSettings();
+      if (this.autoReadPaused) this.cancelAutoReadTimer();
+      else this.scheduleAutoRead();
+    },
+    pauseAutoReading: function () {
+      if (this.autoReadMode === 'off') return;
+      this.autoReadPaused = true;
+      this.cancelAutoReadTimer();
+    },
+    cancelAutoReadTimer: function () {
+      this._autoReadGeneration++;
+      if (this._autoReadTimer) clearTimeout(this._autoReadTimer);
+      this._autoReadTimer = null;
+    },
+    scheduleAutoRead: function () {
+      if (this.view !== 'read' || this.autoReadMode === 'off' || this.autoReadPaused || this.isLoading) return;
+      if (this._autoReadTimer) clearTimeout(this._autoReadTimer);
+      var generation = ++this._autoReadGeneration;
+      var delay = this.autoReadMode === 'page' ? this.autoPageSeconds * 1000 : 100;
+      var self = this;
+      this._autoReadTimer = setTimeout(function () {
+        self._autoReadTimer = null;
+        if (generation !== self._autoReadGeneration || self.view !== 'read' || self.autoReadPaused) return;
+        self.advanceAutoRead();
+      }, delay);
+    },
+    advanceAutoRead: function () {
+      var client = this.readClientHeight || Math.max(80, this.screenH - 54);
+      var maxTop = Math.max(0, (this.readScrollHeight || 0) - client);
+      if (maxTop > 0 && this.readScrollTop >= maxTop - 6) {
+        if (this.activeChapIdx >= this.chapterList.length - 1) {
+          this.autoReadPaused = true;
+          this.toast('已读完整本书，自动阅读已停止');
+          return;
+        }
+        this.readChapter(this.chapterList[this.activeChapIdx + 1], this.activeChapIdx + 1, true);
+        return;
+      }
+      var delta = this.autoReadMode === 'page'
+        ? Math.max(48, client - 32)
+        : Math.max(1, this.autoScrollSpeed / 10);
+      this._autoScrollApplyingUntil = Date.now() + 180;
+      this.readScrollTop = Math.min(maxTop || this.readScrollTop + delta, this.readScrollTop + delta);
+      this.scheduleAutoRead();
+    },
+    onReadScroll: function (e) {
+      if (!e) return;
+      var top = Number(e.scrollTop || 0);
+      this.readScrollTop = top;
+      this.readScrollHeight = Number(e.scrollHeight || this.readScrollHeight || 0);
+      this.readClientHeight = Number(e.clientHeight || this.readClientHeight || 0);
+      this.scheduleProgressSave();
+    },
+    onReadTouchStart: function () {
+      if (Date.now() > this._autoScrollApplyingUntil) this.pauseAutoReading();
+    },
+    onReadBodyTap: function () {
+      var now = Date.now();
+      if (now - this._lastReadTapAt < 250) return;
+      this._lastReadTapAt = now;
+      if (this.autoReadMode !== 'off') this.toggleAutoReading();
+    },
+    scheduleProgressSave: function () {
+      var self = this;
+      if (this._progressTimer) clearTimeout(this._progressTimer);
+      this._progressTimer = setTimeout(function () {
+        self._progressTimer = null;
+        self.saveProgress(self.activeChapIdx);
+      }, 300);
+    },
+    manualPrevChapter: function () {
+      this.pauseAutoReading();
+      this.prevChapter();
+    },
+    manualNextChapter: function () {
+      this.pauseAutoReading();
+      this.nextChapter();
     },
 
     initScreenSize: function () {
@@ -1034,9 +1191,10 @@ export default {
         self.isLoading = false;
       });
     },
-    readChapter: function (chap, idx) {
+    readChapter: function (chap, idx, autoContinue) {
       if (this.isLoading) return;
       var self = this;
+      self.cancelAutoReadTimer();
       self.activeChapIdx = idx;
       self.lastReadIdx = idx;
       self.view = 'read';
@@ -1047,7 +1205,7 @@ export default {
         self.currentChap = { title: chap.title, content: chap.content };
         self.saveProgress(idx);
         self.schedulePreloadNext();
-        self.scrollToTop();
+        self.restoreChapterScroll(idx, autoContinue === true);
         return;
       }
       var cached = self.getChapterFromCache(self.currentBook.id, idx);
@@ -1056,7 +1214,7 @@ export default {
         self.currentChap = { title: cached.title, content: cached.content };
         self.saveProgress(idx);
         self.schedulePreloadNext();
-        self.scrollToTop();
+        self.restoreChapterScroll(idx, autoContinue === true);
         return;
       }
       if (!chap.id) {
@@ -1072,16 +1230,34 @@ export default {
         self.saveProgress(idx);
         self.isLoading = false;
         self.schedulePreloadNext();
-        self.scrollToTop();
+        self.restoreChapterScroll(idx, autoContinue === true);
       }).catch(function (err) {
         self.currentChap = { title: chap.title, content: err.message || String(err) };
         self.isLoading = false;
         self.schedulePreloadNext();
-        self.scrollToTop();
+        self.restoreChapterScroll(idx, autoContinue === true);
       });
+    },
+    restoreChapterScroll: function (idx, autoContinue) {
+      var top = 0;
+      if (this.Dbase && this.currentBook && this.currentBook.id) {
+        try {
+          var p = this.Dbase.read('fq_progress_' + this.currentBook.id);
+          if (p && Number(p.chap_idx) === Number(idx)) top = Math.max(0, Number(p.scroll_top) || 0);
+        } catch (e) {}
+      }
+      this.readScrollTop = top;
+      this._autoScrollApplyingUntil = Date.now() + 200;
+      var self = this;
+      if (typeof this.$nextTick === 'function') this.$nextTick(function () { setTimeout(function () {
+        if (autoContinue) self.autoReadPaused = false;
+        self.scheduleAutoRead();
+      }, 40); });
+      else setTimeout(function () { if (autoContinue) self.autoReadPaused = false; self.scheduleAutoRead(); }, 50);
     },
     scrollToTop: function () {
       var self = this;
+      self.readScrollTop = 0;
       var run = function () {
         try {
           var el = self.$refs.readTop;
@@ -1105,7 +1281,11 @@ export default {
     saveProgress: function (idx) {
       if (!this.Dbase || !this.currentBook.id) return;
       try {
-        this.Dbase.write('fq_progress_' + this.currentBook.id, { chap_idx: idx, time: Date.now() });
+        this.Dbase.write('fq_progress_' + this.currentBook.id, {
+          chap_idx: idx,
+          scroll_top: Math.max(0, Number(this.readScrollTop) || 0),
+          time: Date.now()
+        });
       } catch (e) {}
     },
 

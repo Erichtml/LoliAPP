@@ -96,10 +96,18 @@ static ParsedURL ParseWebSocketURL(const std::string& url) {
         result.port = 443;
     }
 
-    size_t pathStart = remaining.find('/');
-    if (pathStart != std::string::npos) {
-        result.path = remaining.substr(pathStart);
-        remaining = remaining.substr(0, pathStart);
+    // A query is part of the WebSocket request target even when the caller
+    // omits the slash (for example ws://host:port?access_token=...).  The old
+    // parser treated that suffix as part of the authority and silently sent
+    // only "/", dropping OneBot authentication tokens.
+    size_t targetStart = remaining.find_first_of("/?#");
+    if (targetStart != std::string::npos) {
+        std::string target = remaining.substr(targetStart);
+        remaining = remaining.substr(0, targetStart);
+        size_t fragmentStart = target.find('#');
+        if (fragmentStart != std::string::npos) target.erase(fragmentStart);
+        if (!target.empty() && target[0] == '?') target.insert(target.begin(), '/');
+        if (!target.empty() && target[0] == '/') result.path = target;
     }
 
     size_t colonPos = remaining.find(':');

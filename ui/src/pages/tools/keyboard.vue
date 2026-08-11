@@ -70,8 +70,8 @@
         </div>
 
         <!-- 候选词遮罩 -->
-        <div class="candidate-box" v-if="pinyinBuffer.length > 0">
-          <div class="pinyin-preview">
+        <div class="candidate-box" v-if="pinyinBuffer.length > 0 || predictionList.length > 0">
+          <div class="pinyin-preview" v-if="pinyinBuffer.length > 0">
             <text class="pinyin-text">{{ pinyinBuffer }}</text>
           </div>
           <scroller class="candidate-scroll" scroll-direction="horizontal" show-scrollbar="false">
@@ -80,6 +80,8 @@
                   v-for="(candidate, index) in candidates" 
                   :key="index"
                   class="candidate-word"
+                  @click="onCandidateTap($event, candidate)"
+                  @tap="onCandidateTap($event, candidate)"
                   @touchend="onCandidateTap($event, candidate)"
                 >
                 <text class="candidate-text">{{ candidate.word }}</text>
@@ -340,14 +342,22 @@ var PY_TABLE = {
 // 合法拼音集合 + 前缀集合
 var VALID_PINYIN = {};
 var PY_PREFIXES = {};
+var PY_PREFIX_INDEX = {};
 (function () {
   for (var k in PY_TABLE) {
     if (!Object.prototype.hasOwnProperty.call(PY_TABLE, k)) continue;
     VALID_PINYIN[k] = true;
     // 与 ime.js 一致：前缀集合包含完整拼音自身（i <= len）
     for (var i = 1; i <= k.length; i++) {
-      PY_PREFIXES[k.slice(0, i)] = true;
+      var prefix = k.slice(0, i);
+      PY_PREFIXES[prefix] = true;
+      if (!PY_PREFIX_INDEX[prefix]) PY_PREFIX_INDEX[prefix] = [];
+      PY_PREFIX_INDEX[prefix].push(k);
     }
+  }
+  for (var prefixKey in PY_PREFIX_INDEX) {
+    if (!Object.prototype.hasOwnProperty.call(PY_PREFIX_INDEX, prefixKey)) continue;
+    PY_PREFIX_INDEX[prefixKey].sort(function (a, b) { return PY_TABLE[b].length - PY_TABLE[a].length; });
   }
 })();
 
@@ -372,10 +382,18 @@ export default {
       clipboardSaveTimer: null,
       maxRenderChars: 1200,
       userWordFreq: {},
+      userBigramFreq: {},
+      lastCommittedWord: '',
       userWordDict: [],
       clearConfirmTimer: null,
       freqSaveTimer: null,
       userWordDictSaveTimer: null,
+      candidateTimer: null,
+      candidateGeneration: 0,
+      candidateCache: {},
+      _sessionOptions: null,
+      _sessionSettled: false,
+      _lastCandidateTapAt: 0,
 
       composingOriginalBuffer: "",
       composingCommittedText: "",
@@ -401,6 +419,7 @@ export default {
       
       pinyinBuffer: "",
       candidateList: [],
+      predictionList: [],
 
       tabs: [
         { id: 'en', name: '英' },
@@ -455,7 +474,7 @@ export default {
   
   computed: {
     candidates() {
-      return this.candidateList;
+      return this.pinyinBuffer.length > 0 ? this.candidateList : this.predictionList;
     },
 
     renderLines() {
@@ -554,16 +573,12 @@ export default {
       }
     } catch(e) {}
     this.init();
-    
-    if (this.$page && this.$page.loadOptions && this.$page.loadOptions.data) {
-      this.content = this.$page.loadOptions.data;
-    } else if (this.pageData && this.pageData.data) {
-      this.content = this.pageData.data;
-    }
-    
-    this.cursorIdx = this.content.length;
+    this.startSession(this.$page && this.$page.loadOptions ? this.$page.loadOptions : this.pageData);
     this.loadClipboardHistory();
-    this.startWordScan();
+  },
+
+  onNewOptions(options) {
+    this.startSession(options || {});
   },
 
   onShow() {
@@ -583,6 +598,8 @@ export default {
       clearTimeout(this.clipboardSaveTimer);
       this.clipboardSaveTimer = null;
     }
+    if (this.candidateTimer) clearTimeout(this.candidateTimer);
+    this.candidateGeneration++;
       if (this.freqSaveTimer) {
         clearTimeout(this.freqSaveTimer);
         this.freqSaveTimer = null;
@@ -594,6 +611,7 @@ export default {
       try {
         if (this.Dbase && typeof this.Dbase.write === 'function') {
           this.Dbase.write('tools_keyboard_user_freq', this.userWordFreq);
+          this.Dbase.write('tools_keyboard_bigram_freq', this.userBigramFreq);
           this.Dbase.write('tools_keyboard_user_dict', this.userWordDict);
         }
       } catch(e) {}
@@ -602,7 +620,32 @@ export default {
   },
 
   methods: {
+    startSession(options) {
+      this.closeSysKeyboard();
+      if (this.candidateTimer) clearTimeout(this.candidateTimer);
+      this.candidateTimer = null;
+      this.candidateGeneration++;
+      this._sessionOptions = options && typeof options === 'object' ? options : {};
+      this._sessionSettled = false;
+      this.content = this._sessionOptions.data === undefined || this._sessionOptions.data === null
+        ? '' : String(this._sessionOptions.data);
+      this.cursorIdx = this.content.length;
+      this.selectionActive = false;
+      this.selectionAnchor = -1;
+      this.currentLayout = 'en';
+      this.lastCommittedWord = '';
+      this.resetPinyinState(false);
+      this.closeScan();
+      if (this.adaptationConfigs.nativeSoftKeyboard) {
+        this.useSysKb = true;
+        var self = this;
+        setTimeout(function () { if (!self._sessionSettled) self.openSysKeyboard(); }, 50);
+      } else {
+        this.useSysKb = false;
+      }
+    },
     getLoadOption(key, fallbackValue) {
+      if (this._sessionOptions && this._sessionOptions[key] !== undefined) return this._sessionOptions[key];
       if (this.$page && this.$page.loadOptions && this.$page.loadOptions[key] !== undefined) {
         return this.$page.loadOptions[key];
       }
@@ -613,6 +656,8 @@ export default {
     },
 
     emitKeyboardResult(value, cancelled) {
+      if (this._sessionSettled) return;
+      this._sessionSettled = true;
       var eventName = this.getLoadOption('eventName', 'tools_keyboard');
       if (this.$falcon && typeof this.$falcon.trigger === 'function') {
         this.$falcon.trigger(eventName, {
@@ -663,6 +708,7 @@ export default {
                 setTimeout(function() { self.openSysKeyboard(); }, 100);
               }
               this.userWordFreq = this.Dbase.read('tools_keyboard_user_freq') || {};
+              this.userBigramFreq = this.Dbase.read('tools_keyboard_bigram_freq') || {};
               this.userWordDict = this.normalizeUserWordDict(this.Dbase.read('tools_keyboard_user_dict'));
             }
           } catch(e) {}
@@ -764,6 +810,7 @@ export default {
 
     handlePinyinInput(char) {
       if (this.selectionActive) this.exitSelectionMode();
+      this.predictionList = [];
       char = char.toLowerCase();
       if (this.currentLayout === '9') {
         var digit = this.charToT9Digit(char);
@@ -1192,15 +1239,8 @@ export default {
       var seenKey = {};
       var n = raw.length;
       if (n < 2 || n > 12) return out;
-      var vkeys = [];
-      for (var k in PY_TABLE) { if (Object.prototype.hasOwnProperty.call(PY_TABLE, k)) vkeys.push(k); }
       var matchesFor = function (part) {
-        var m = [];
-        for (var vi = 0; vi < vkeys.length; vi++) {
-          if (vkeys[vi].indexOf(part) === 0) m.push(vkeys[vi]);
-        }
-        m.sort(function (a, b) { return PY_TABLE[b].length - PY_TABLE[a].length; });
-        return m.slice(0, 8);
+        return (PY_PREFIX_INDEX[part] || []).slice(0, 8);
       };
       var emit = function (pys, weight) {
         var key = pys.join('|');
@@ -1289,7 +1329,27 @@ export default {
       return out.slice(0, 24);
     },
     updateCandidates() {
+      if (this.candidateTimer) clearTimeout(this.candidateTimer);
+      this.candidateTimer = null;
+      var buffer = this.pinyinBuffer;
+      var key = this.currentLayout + ':' + buffer;
+      var generation = ++this.candidateGeneration;
+      if (!buffer) { this.candidateList = []; return; }
+      if (this.candidateCache[key]) {
+        this.candidateList = this.candidateCache[key].slice(0, 20);
+        this.recordCandidatePerf(buffer.length, this.candidateList.length, 0);
+        return;
+      }
+      var self = this;
+      this.candidateTimer = setTimeout(function () {
+        self.candidateTimer = null;
+        if (generation !== self.candidateGeneration || self.pinyinBuffer !== buffer) return;
+        self.computeCandidatesNow(key, generation);
+      }, 16);
+    },
+    computeCandidatesNow(cacheKey, generation) {
       if (!this.pinyinBuffer) { this.candidateList = []; return; }
+      var candidateStartedAt = Date.now();
       if (this.currentLayout === '9') {
         // 9 键：保持原有搜索
         var mergedOld = [];
@@ -1304,7 +1364,10 @@ export default {
           seenOld[oiItem.word] = true;
           mergedOld.push(oiItem);
         }
-        this.candidateList = mergedOld;
+        if (generation !== this.candidateGeneration) return;
+        this.candidateCache[cacheKey] = mergedOld.slice(0, 20);
+        this.candidateList = this.candidateCache[cacheKey];
+        this.recordCandidatePerf(this.pinyinBuffer.length, this.candidateList.length, candidateStartedAt);
         return;
       }
 
@@ -1337,7 +1400,7 @@ export default {
       // 2) 拼音切分候选
       var segResults = this.segPinyinFull(raw);
       segResults.sort(function (a, b) { return self.scoreSeg(b) - self.scoreSeg(a); });
-      var segLimit = Math.min(segResults.length, 6);
+      var segLimit = Math.min(segResults.length, 4);
       var hasCompleteSeg = false;
       for (var sri = 0; sri < segLimit; sri++) {
         var sr = segResults[sri];
@@ -1355,10 +1418,11 @@ export default {
         var sr2 = segResults[sri2];
         if (!sr2 || !sr2.tail) continue;
         var hintSeen = {};
+        var indexedMatches = PY_PREFIX_INDEX[sr2.tail] || [];
         var extMatches = [];
-        for (var kk in PY_TABLE) {
-          if (!Object.prototype.hasOwnProperty.call(PY_TABLE, kk)) continue;
-          if (kk.indexOf(sr2.tail) === 0 && kk !== sr2.tail) {
+        for (var extIdx = 0; extIdx < indexedMatches.length; extIdx++) {
+          var kk = indexedMatches[extIdx];
+          if (kk !== sr2.tail) {
             var firstCh = PY_TABLE[kk][0];
             if (!hintSeen[firstCh] && !mergedByWord[firstCh]) {
               hintSeen[firstCh] = true;
@@ -1369,7 +1433,6 @@ export default {
         }
         // 多字预测：tail 补全为更长拼音，生成后续词
         if (sr2.segs && sr2.segs.length > 0 && extMatches.length > 0) {
-          extMatches.sort(function (a, b) { return PY_TABLE[b].length - PY_TABLE[a].length; });
           var extLimit = Math.min(extMatches.length, 5);
           for (var ei3 = 0; ei3 < extLimit; ei3++) {
             var extSegs = sr2.segs.concat([extMatches[ei3]]);
@@ -1391,7 +1454,7 @@ export default {
       // 3) 无完整切分时做简拼/混合展开
       if (!hasCompleteSeg && raw.length >= 2 && this.isAllPrefixes(raw)) {
         var expanded = this.expandAbbrevLight(raw);
-        for (var ei = 0; ei < Math.min(expanded.length, 24); ei++) {
+        for (var ei = 0; ei < Math.min(expanded.length, 12); ei++) {
           var ep = expanded[ei];
           var consumeLen2 = 0;
           for (var ei2 = 0; ei2 < ep.pys.length; ei2++) consumeLen2 += ep.pys[ei2].length;
@@ -1407,7 +1470,28 @@ export default {
         merged.push(mergedByWord[mergedWord]);
       }
       merged.sort(function (a, b) { return b.rank - a.rank; });
-      this.candidateList = merged.slice(0, 30);
+      if (generation !== this.candidateGeneration) return;
+      this.candidateCache[cacheKey] = merged.slice(0, 20);
+      var keys = Object.keys(this.candidateCache);
+      if (keys.length > 120) {
+        for (var ci = 0; ci < keys.length - 80; ci++) delete this.candidateCache[keys[ci]];
+      }
+      this.candidateList = this.candidateCache[cacheKey];
+      this.recordCandidatePerf(this.pinyinBuffer.length, this.candidateList.length, candidateStartedAt);
+    },
+
+    recordCandidatePerf(inputLength, candidateCount, startedAt) {
+      if (!this.Dbase || typeof this.Dbase.write !== 'function') return;
+      try {
+        var records = this.Dbase.read('tools_keyboard_perf');
+        if (!Array.isArray(records)) records = [];
+        records.push({
+          inputLength: Math.max(0, Number(inputLength) || 0),
+          candidateCount: Math.max(0, Number(candidateCount) || 0),
+          elapsed: startedAt ? Math.max(0, Date.now() - Number(startedAt)) : 0
+        });
+        this.Dbase.write('tools_keyboard_perf', records.slice(-60));
+      } catch(e) {}
     },
 
     charToT9Digit(c) {
@@ -1448,6 +1532,12 @@ export default {
       if (!candidate) return;
       var item = typeof candidate === 'string' ? { word: candidate, source: 'system' } : candidate;
       var word = item.word;
+      if (item.prediction === true) {
+        this.insertLogic(word);
+        this.recordWordFrequency(word);
+        this.predictionList = this.buildNextWordPredictions(word);
+        return;
+      }
       var originalBuffer = this.pinyinBuffer;
       if (!word || !originalBuffer) return;
       var consumeLength = this.resolveCandidateConsumeLength(item, originalBuffer);
@@ -1462,10 +1552,41 @@ export default {
         this.updateCandidates();
       } else {
         this.resetPinyinState(true);
+        this.predictionList = this.buildNextWordPredictions(word);
       }
+    },
+    buildNextWordPredictions(word) {
+      var map = {
+        '你': ['好', '们', '的'], '你好': ['啊', '，', '！'], '我': ['们', '的', '是'],
+        '我们': ['一起', '可以', '去'], '中国': ['人', '的', '文化'], '今天': ['天气', '晚上', '可以'],
+        '谢谢': ['你', '大家', '！'], '可以': ['的', '吗', '了'], '好的': ['，', '谢谢', '。']
+      };
+      var list = [];
+      var learned = [];
+      var prefix = String(word || '') + '\u0001';
+      for (var bigramKey in this.userBigramFreq) {
+        if (!Object.prototype.hasOwnProperty.call(this.userBigramFreq, bigramKey) || bigramKey.indexOf(prefix) !== 0) continue;
+        learned.push({ word: bigramKey.slice(prefix.length), count: Number(this.userBigramFreq[bigramKey]) || 0 });
+      }
+      learned.sort(function (a, b) { return b.count - a.count; });
+      for (var learnedIdx = 0; learnedIdx < Math.min(learned.length, 5); learnedIdx++) list.push(learned[learnedIdx].word);
+      list = list.concat(map[word] || []);
+      var out = [];
+      var seen = {};
+      for (var i = 0; i < list.length && out.length < 8; i++) {
+        if (!list[i] || seen[list[i]]) continue;
+        seen[list[i]] = true;
+        out.push({ word: list[i], prediction: true, rank: 100 - out.length });
+      }
+      return out;
     },
     recordWordFrequency(word) {
       this.userWordFreq[word] = (this.userWordFreq[word] || 0) + 1;
+      if (this.lastCommittedWord && word) {
+        var bigramKey = this.lastCommittedWord + '\u0001' + word;
+        this.userBigramFreq[bigramKey] = (this.userBigramFreq[bigramKey] || 0) + 1;
+      }
+      this.lastCommittedWord = word || '';
       
       if (this.freqSaveTimer) clearTimeout(this.freqSaveTimer);
       this.freqSaveTimer = setTimeout(() => {
@@ -1479,8 +1600,17 @@ export default {
             entries.forEach(e => newFreq[e.w] = e.f);
             this.userWordFreq = newFreq;
           }
+          let bigramKeys = Object.keys(this.userBigramFreq);
+          if (bigramKeys.length > 400) {
+            let bigrams = bigramKeys.map(k => ({ k: k, f: this.userBigramFreq[k] }));
+            bigrams.sort((a, b) => b.f - a.f);
+            let nextBigrams = {};
+            bigrams.slice(0, 300).forEach(e => nextBigrams[e.k] = e.f);
+            this.userBigramFreq = nextBigrams;
+          }
           if (this.Dbase && typeof this.Dbase.write === 'function') {
             this.Dbase.write('tools_keyboard_user_freq', this.userWordFreq);
+            this.Dbase.write('tools_keyboard_bigram_freq', this.userBigramFreq);
           }
         } catch(e) {}
       }, 1000);
@@ -1488,10 +1618,16 @@ export default {
     resetPinyinState(shouldLearnCurrentWord) {
       this.pinyinBuffer = "";
       this.candidateList = [];
+      this.predictionList = [];
       if (shouldLearnCurrentWord === true) this.finalizeCompositionSession();
       else this.clearCompositionSession();
     },
-    onCandidateTap(event, candidate) { if (event && event.changedTouches && event.changedTouches.length > 0) this.selectCandidate(candidate); },
+    onCandidateTap(event, candidate) {
+      var now = Date.now();
+      if (now - this._lastCandidateTapAt < 220) return;
+      this._lastCandidateTapAt = now;
+      this.selectCandidate(candidate);
+    },
     handleCNSpace() { if (this.pinyinBuffer.length > 0 && this.candidates.length > 0) { this.selectCandidate(this.candidates[0]); } else { this.insert(' '); } },
     handleCNEnter() {
       if (this.pinyinBuffer.length > 0) {
@@ -1509,7 +1645,9 @@ export default {
 
     switchLayout(id) {
       this.resetPinyinState(); this.exitSelectionMode();
+      if (this.currentLayout === 'scan' && id !== 'scan') this.closeScan();
       this.currentLayout = id;
+      if (id === 'scan' && !this.scanEnabled) this.startWordScan();
     },
 
     ensureScans() {

@@ -2,6 +2,12 @@
   <div class="app">
     <div class="reader-page-shell" :style="pageBrightnessStyle">
 
+    <div v-if="readerInitError" class="reader-init-error">
+      <text class="reader-init-title">文件组件未就绪</text>
+      <text class="reader-init-desc">请稍后重试，当前文件尚未读取</text>
+      <div class="reader-init-retry" @click="retryReaderLoad"><text class="reader-init-retry-text">重试</text></div>
+    </div>
+
     <!-- ===== 默认隐藏的覆盖控制栏 ===== -->
     <div v-if="false && controlsVisible"
       :class="['panel-shell', handMode === 'left' ? 'panel-left' : handMode === 'full' ? 'panel-full' : 'panel-right']">
@@ -205,6 +211,7 @@
           <div class="p-header">
             <div class="panel-title-row">
               <text class="panel-kicker">阅读设置</text>
+              <div class="p-close" :style="!fileEditable ? { opacity: '0.35' } : {}" @click="editCurrentPage"><text class="p-bt">编辑本页</text></div>
               <div class="p-close" @click="hideControls"><text class="p-bt">收起</text></div>
             </div>
             <text class="p-title">{{ bookTitle }}</text>
@@ -523,6 +530,16 @@ export default {
       returnPath: '',
       fileSize: '0 KB',
       fullContent: '',
+      fileVersion: '',
+      fileHadBom: false,
+      fileNewlineStyle: 'lf',
+      fileEditable: true,
+      editPending: false,
+      pendingReaderOptions: null,
+      readerInitAttempts: 0,
+      readerInitError: false,
+      readerInitTimer: null,
+      readerLoadGeneration: 0,
       
       // 分页引擎数据
       pages: [],          // 存放所有页的数据，二维数组： pages[页码][行数组]
@@ -617,7 +634,7 @@ export default {
       return idx >= 0 ? idx : AUTO_PAGE_SPEEDS.indexOf(AUTO_PAGE_DEFAULT_SECONDS);
     },
     autoPageSpeedLabel() {
-      return this.autoPageSeconds + '?/?';
+      return this.autoPageSeconds + '秒/页';
     },
     currentChapterIndex() {
       if (!this.chapterIndex || !this.chapterIndex.length) return -1;
@@ -711,14 +728,11 @@ export default {
     setTimeout(() => {
       this.rotationMode = readRotationMode();
       this.initBridge();
-      this.readerLoadTimer = setTimeout(() => {
-        this.readerLoadTimer = null;
-        this.loadBookFromParams();
-      }, READER_LOAD_DELAY_MS);
+      this.queueReaderLoad(this.$page && (this.$page.options || this.$page.loadOptions));
     }, 200);
   },
   onNewOptions(options) {
-    this.loadBookFromParams(options);
+    this.queueReaderLoad(options);
   },
 
   destroyed() {
@@ -729,6 +743,8 @@ export default {
     if (this.paginationNoticeTimer) clearTimeout(this.paginationNoticeTimer);
     if (this.paginationCacheSaveTimer) clearTimeout(this.paginationCacheSaveTimer);
     if (this.readerLoadTimer) clearTimeout(this.readerLoadTimer);
+    if (this.readerInitTimer) clearTimeout(this.readerInitTimer);
+    this.readerLoadGeneration += 1;
     if (this.chapterScanTimer) clearTimeout(this.chapterScanTimer);
     if (this.paginationClockTimer) clearInterval(this.paginationClockTimer);
   },
@@ -808,6 +824,44 @@ export default {
         }
       } catch(e) {}
       this.loadPlaybackSettings();
+    },
+
+    queueReaderLoad(options) {
+      this.pendingReaderOptions = options || this.pendingReaderOptions || null;
+      this.readerInitAttempts = 0;
+      this.readerInitError = false;
+      this.readerLoadGeneration += 1;
+      this.tryReaderLoad(this.readerLoadGeneration);
+    },
+
+    tryReaderLoad(generation) {
+      if (generation !== this.readerLoadGeneration) return;
+      if (!this.filesBridge || typeof this.filesBridge.readFile !== 'function') this.initBridge();
+      if (this.filesBridge && typeof this.filesBridge.readFile === 'function') {
+        this.readerInitAttempts = 0;
+        this.readerInitError = false;
+        this.loadBookFromParams(this.pendingReaderOptions);
+        return;
+      }
+      this.readerInitAttempts += 1;
+      if (this.readerInitAttempts >= 20) {
+        this.bookTitle = '文件组件未就绪';
+        this.readerInitError = true;
+        this.toast('文件组件未就绪，请返回后重试');
+        return;
+      }
+      var self = this;
+      if (this.readerInitTimer) clearTimeout(this.readerInitTimer);
+      this.readerInitTimer = setTimeout(function () {
+        self.readerInitTimer = null;
+        self.tryReaderLoad(generation);
+      }, READER_LOAD_DELAY_MS);
+    },
+
+    retryReaderLoad() {
+      this.readerInitError = false;
+      this.initBridge();
+      this.queueReaderLoad(this.pendingReaderOptions);
     },
 
     loadPlaybackSettings() {
@@ -908,10 +962,16 @@ export default {
         let r = this.filesBridge.readFile(this.filePath);
         if (r.code === 0) {
           this.resetPaginationState();
-          // 清理可能导致排版混乱的特殊字符(如BOM头)
-          this.fullContent = (r.content || '').replace(/^\uFEFF/, '').replace(/\r/g, '');
+          let rawContent = String(r.content || '');
+          this.fileVersion = String(r.version || '');
+          this.fileHadBom = rawContent.charCodeAt(0) === 0xFEFF;
+          if (this.fileHadBom) rawContent = rawContent.substring(1);
+          this.fileNewlineStyle = rawContent.indexOf('\r\n') >= 0 ? 'crlf' : 'lf';
+          let binaryControls = rawContent.match(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g) || [];
+          this.fileEditable = rawContent.indexOf('\u0000') < 0 && binaryControls.length <= Math.max(2, Math.floor(rawContent.length * 0.01));
+          this.fullContent = rawContent.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
           this.bookTitle = this.routeBookTitle || this.filePath.split(/[\/]/).pop() || '未命名';
-          let bytes = this.fullContent.length * 2;
+          let bytes = Number(r.size) || this.fullContent.length * 2;
           this.fileSize = bytes < 1048576 ? (bytes/1024).toFixed(1) + ' KB' : (bytes/1048576).toFixed(1) + ' MB';
           this.lastLoadedPath = this.filePath;
 
@@ -1377,6 +1437,50 @@ export default {
     
     nextPage() {
       this.goToAdjacentPage(1, 'button');
+    },
+
+    async editCurrentPage() {
+      if (this.editPending) return;
+      if (!this.fileEditable) { this.toast('检测到二进制内容，仅支持阅读'); return; }
+      if (!this.filesBridge || typeof this.filesBridge.fsAction !== 'function') { this.toast('文件写入组件不可用'); return; }
+      var pageIndex = Math.max(0, this.currentPage - 1);
+      var start = Number(this.pageOffsets[pageIndex]);
+      if (!Number.isFinite(start)) start = 0;
+      var end = pageIndex + 1 < this.pageOffsets.length ? Number(this.pageOffsets[pageIndex + 1]) : this.fullContent.length;
+      if (!Number.isFinite(end) || end < start) end = this.fullContent.length;
+      var original = this.fullContent.substring(start, end);
+      this.editPending = true;
+      try {
+        var edited = await openKeyboard(original, { loadOptions: { editorMode: 'reader_page' } });
+        if (edited === null || edited === original) return;
+        edited = String(edited);
+        var nextContent = this.fullContent.substring(0, start) + edited + this.fullContent.substring(end);
+        var diskContent = this.fileNewlineStyle === 'crlf' ? nextContent.replace(/\n/g, '\r\n') : nextContent;
+        if (this.fileHadBom) diskContent = '\uFEFF' + diskContent;
+        var result = this.filesBridge.fsAction({
+          cmd: 'write_atomic',
+          path: this.filePath,
+          data: diskContent,
+          expectedVersion: this.fileVersion
+        });
+        if (!result || Number(result.code) !== 0) {
+          if (result && Number(result.code) === 3) this.toast('文件已在外部变化，请重新打开后再编辑');
+          else this.toast('保存失败，原文件未修改');
+          return;
+        }
+        this.fullContent = nextContent;
+        this.fileVersion = String(result.version || '');
+        var bytes = Number(result.size) || diskContent.length;
+        this.fileSize = bytes < 1048576 ? (bytes / 1024).toFixed(1) + ' KB' : (bytes / 1048576).toFixed(1) + ' MB';
+        this.currentPage = Math.max(1, this.findPageByOffset(start));
+        this.startPagination(true);
+        this.scheduleChapterExtraction();
+        this.toast('本页已保存');
+      } catch (e) {
+        this.toast('保存失败，原文件未修改');
+      } finally {
+        this.editPending = false;
+      }
     },
 
     async openJumpKeyboard() {
@@ -2460,6 +2564,29 @@ export default {
   font-size: 8px;
   margin-top: 1px;
 }
+.reader-init-error {
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 500;
+  background-color: #101114;
+  justify-content: center;
+  align-items: center;
+}
+.reader-init-title { color: #f3f4f6; font-size: 18px; }
+.reader-init-desc { color: #8b93a1; font-size: 11px; margin-top: 8px; }
+.reader-init-retry {
+  width: 92px;
+  height: 34px;
+  margin-top: 18px;
+  border-radius: 8px;
+  background-color: #00b86b;
+  justify-content: center;
+  align-items: center;
+}
+.reader-init-retry-text { color: #ffffff; font-size: 13px; }
 /* 🌟 单行文本 (绝对防换行、防溢出) 🌟 */
 .r-line {
   color: #d0d0d0;

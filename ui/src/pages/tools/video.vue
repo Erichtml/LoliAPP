@@ -189,6 +189,8 @@ export default {
 
       // ★ 新增：播放启动检测相关
       loadingTimeoutTimer: null,    // 加载超时定时器
+      videoDbase: null,
+      playerRestartGeneration: 0,
       playStartTime: 0,             // play() 调用时间戳
       hasReceivedFrame: false,      // 是否收到过有效播放数据
       errorCheckCount: 0,           // 启动阶段错误检查计数
@@ -282,6 +284,7 @@ export default {
         if (!M && typeof bridge !== 'undefined') M = bridge;
         if (M) {
           var Dbase = M.Datas || M.Dbase;
+          this.videoDbase = Dbase || this.videoDbase;
           if (Dbase && typeof Dbase.read === 'function') {
             var configs = Dbase.read('sys_adaptation_configs');
             if (configs && typeof configs === 'object') {
@@ -493,15 +496,20 @@ export default {
     calculateLayout() {
       if (this.isP5Mode) { this.videoTop = 0; this.videoLeft = 20; this.videoWidth = 800; this.videoHeight = 248; }
       else {
-        var is960 = (Math.abs(this.screenWidth - 960) < 10 && Math.abs(this.screenHeight - 266) < 10);
-        if (is960) { this.videoTop = 108; this.videoLeft = 244; this.videoHeight = 266; this.videoWidth = 472; }
-        else { this.videoTop = 0; this.videoLeft = 0; this.videoWidth = this.screenWidth; this.videoHeight = this.screenHeight; }
+        // Video.play 接收 KMS framebuffer 坐标。X7 的物理 framebuffer 是
+        // 266x960，而页面逻辑尺寸是 960x266，因此这里完整覆盖逻辑屏幕，
+        // 调用 play 时再按既有参数顺序转换为 0,0,266,960。
+        this.videoTop = 0;
+        this.videoLeft = 0;
+        this.videoWidth = this.screenWidth;
+        this.videoHeight = this.screenHeight;
       }
       this.topBarPadding = Math.floor(this.videoWidth * 0.02);
       this.bottomBarPadding = this.topBarPadding;
       this.danmakuAreaWidth = this.videoWidth;
       this.danmakuAreaHeight = Math.floor(this.videoHeight * 0.45);
       this.danmakuTrackCount = Math.max(Math.floor((this.danmakuAreaHeight - this.danmakuTopMargin) / this.danmakuTrackHeight), 3);
+      this.recordVideoPipeline('layout', 'ready', 0);
     },
 
     getVideoPath() {
@@ -589,6 +597,7 @@ export default {
 
     restartPlayerWithState(targetMs, shouldResume) {
       var self = this;
+      var restartGeneration = ++this.playerRestartGeneration;
       if (this.updateTimer) { clearInterval(this.updateTimer); this.updateTimer = null; }
       if (this.loadingTimeoutTimer) { clearTimeout(this.loadingTimeoutTimer); this.loadingTimeoutTimer = null; }
       if (this.player) {
@@ -606,8 +615,10 @@ export default {
       if (typeof targetMs === 'number' && targetMs > 0) this.seekDanmakuTo(targetMs);
 
       setTimeout(function () {
+        if (restartGeneration !== self.playerRestartGeneration || self.playerPageDestroyed) return;
         self.initVideoPlayer();
         setTimeout(function () {
+          if (restartGeneration !== self.playerRestartGeneration || self.playerPageDestroyed) return;
           if (!self.player) return;
           if (typeof targetMs === 'number' && targetMs > 0) {
             try { self.player.seek(targetMs); } catch (e) {}
@@ -636,6 +647,7 @@ export default {
       this.isPlaying = false;
       this.errorPopupText = msg || '视频播放失败';
       this.errorPopup = true;
+      this.recordVideoPipeline('pipeline', 'error', this.playStartTime || 0);
       // 停止所有定时器
       if (this.updateTimer) { clearInterval(this.updateTimer); this.updateTimer = null; }
       if (this.loadingTimeoutTimer) { clearTimeout(this.loadingTimeoutTimer); this.loadingTimeoutTimer = null; }
@@ -664,6 +676,7 @@ export default {
 
       this.player = vm.Video;
       this.playStartTime = Date.now();
+      this.recordVideoPipeline('pipeline', 'starting', 0);
       this.hasReceivedFrame = false;
       this.errorCheckCount = 0;
 var ok;
@@ -748,6 +761,7 @@ var detail = '';
             if ((info.position && info.position > 0) || (info.duration && info.duration > 0)) {
               self.hasReceivedFrame = true;
               self.loading = false;
+              self.recordVideoPipeline('pipeline', 'playing', self.playStartTime || 0);
 if (self.loadingTimeoutTimer) {
                 clearTimeout(self.loadingTimeoutTimer);
                 self.loadingTimeoutTimer = null;
@@ -816,6 +830,25 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
           }
         } catch(e) {}
       }, 500);
+    },
+
+    recordVideoPipeline(stage, state, startedAt) {
+      var Dbase = this.videoDbase;
+      if (!Dbase || typeof Dbase.write !== 'function') return;
+      try {
+        var records = Dbase.read('video_pipeline');
+        if (!Array.isArray(records)) records = [];
+        records.push({
+          stage: String(stage || '').slice(0, 20),
+          state: String(state || '').slice(0, 20),
+          screen: [Number(this.screenWidth) || 0, Number(this.screenHeight) || 0],
+          logical: [Number(this.videoTop) || 0, Number(this.videoLeft) || 0, Number(this.videoWidth) || 0, Number(this.videoHeight) || 0],
+          native: [Number(this.videoTop) || 0, Number(this.videoLeft) || 0, Number(this.videoHeight) || 0, Number(this.videoWidth) || 0],
+          rotation: this.getRotateFlag() ? 270 : 0,
+          elapsed: startedAt ? Math.max(0, Date.now() - Number(startedAt)) : 0
+        });
+        Dbase.write('video_pipeline', records.slice(-60));
+      } catch(e) {}
     },
 
     onVideoEnd() {

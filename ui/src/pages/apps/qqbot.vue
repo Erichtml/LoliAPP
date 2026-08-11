@@ -257,7 +257,7 @@
             <div class="modal-field">
               <text class="field-label">Access Token</text>
               <div class="field-input" @click="editField('wsToken')">
-                <text class="field-input-txt">{{ wsToken || '可选' }}</text>
+                <text class="field-input-txt">{{ wsToken ? '••••••••' : '可选' }}</text>
               </div>
             </div>
           </div>
@@ -283,7 +283,7 @@
             </div>
             <div class="status-row">
               <div :class="['status-indicator', wsConnected ? 'status-connected' : 'status-disconnected']"></div>
-              <text class="status-text">{{ wsConnected ? '已连接 · ' + selfNick : '未连接' }}</text>
+              <text class="status-text">{{ wsConnected ? '已连接 · ' + selfNick : wsStatusText }}</text>
             </div>
           </div>
         </div>
@@ -482,17 +482,21 @@
 </template>
 
 <script>
-import { qqbotMixin } from '../../res/qqbot.js';
+import {
+  qqbotMixin,
+  normalizeMessageParts,
+  normalizeForwardResponse,
+  normalizeCustomFaceResponse,
+  buildCustomFaceSendSegment,
+  isOneBotSuccess,
+  isOneBotParameterError,
+  oneBotMessageFingerprint
+} from '../../res/qqbot.js';
 
 const ALBUM_DIR = '/userdisk/Pictures';
 const QQBOT_DOWNLOAD_DIR = '/userdisk/Favorite/Down';
 const QQBOT_AUDIO_CACHE_DIR = QQBOT_DOWNLOAD_DIR + '/QQBotAudio';
 const QQBOT_DB_KEY_POPUP_NOTICE = 'ob_popup_notice_enabled';
-const QQBOT_DEBUG_SESSION_ID = 'qqbot-forward-file';
-const QQBOT_DEBUG_SERVER_URL = 'http://192.168.1.66:7777/event';
-const QQBOT_DEBUG_RUN_ID = 'pre-fix';
-const QQBOT_DEBUG_LOCAL_DIR = '/userdisk/Favorite';
-const QQBOT_DEBUG_LOCAL_LOG_PATH = QQBOT_DEBUG_LOCAL_DIR + '/trae-debug-log-qqbot-forward-file.ndjson';
 const DEFAULT_SCREEN_WIDTH = 960;
 const DEFAULT_SCREEN_HEIGHT = 266;
 const VIEWER_SCALE_STEP = 0.5;
@@ -536,12 +540,22 @@ export default {
       forwardPreviewItems: [],
       _pendingForwardEcho: '',
       _pendingForwardAltId: '',
+      _pendingForwardId: '',
+      _pendingForwardParam: 'message_id',
+      _forwardGeneration: 0,
+      _forwardAttemptKeys: {},
+      _forwardTimeoutTimer: null,
+      _forwardStartedAt: 0,
       loadingForwardKey: '',
       showMemePicker: false,
       memeList: [],
       memePickerLoading: false,
       memePickerError: '',
       _pendingCustomFaceEcho: '',
+      _customFaceGeneration: 0,
+      _customFaceTimeoutTimer: null,
+      _customFaceStartedAt: 0,
+      _pendingMemeSendEcho: '',
       fileDownloadKey: '',
       fileDownloadProgress: 0,
       fileDownloadName: '',
@@ -639,6 +653,8 @@ export default {
     this.cleanupAudioDownload();
     this.stopRecordPlayback();
     this.cleanupSaveHandle();
+    this.cancelForwardRequest();
+    this.cancelCustomFaceRequest();
   },
 
   methods: {
@@ -646,48 +662,33 @@ export default {
       return "'" + String(value || '').replace(/'/g, "'\\''") + "'";
     },
     appendLocalDebugEvent: function (payload) {
-      if (!payload) return;
-      try {
-        this.ensureDir(QQBOT_DEBUG_LOCAL_DIR);
-        var line = JSON.stringify(payload);
-        this.execShell("printf '%s\\n' " + this.quoteShellSingle(line) + " >> " + this.quoteShellSingle(QQBOT_DEBUG_LOCAL_LOG_PATH));
-      } catch (e) {}
+      // Production builds intentionally do not persist message or download payloads.
     },
     reportDebugEvent: function (hypothesisId, location, msg, data) {
-      var payload = {
-        sessionId: QQBOT_DEBUG_SESSION_ID,
-        runId: QQBOT_DEBUG_RUN_ID,
-        hypothesisId: hypothesisId,
-        location: location,
-        msg: '[DEBUG] ' + String(msg || ''),
-        data: data || {},
-        ts: Date.now()
-      };
-      // #region debug-point A:report-debug-event
-      this.appendLocalDebugEvent(payload);
+      // Kept as a compatibility hook for old call sites; never records payload data.
+    },
+    recordQQPayload: function (stage, action, detail) {
+      if (!this.$qqDbase) return;
       try {
-        if (typeof fetch === 'function') {
-          fetch(QQBOT_DEBUG_SERVER_URL, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload)
-          }).catch(function () {});
-          return;
-        }
+        var records = this.$qqDbase.read('qqbot_payload');
+        if (!Array.isArray(records)) records = [];
+        var raw = detail && typeof detail === 'object' ? detail : {};
+        records.push({
+          stage: String(stage || '').slice(0, 32),
+          action: String(action || '').slice(0, 24),
+          channel: this.backgroundMode ? 'background' : 'foreground',
+          status: String(raw.status === undefined ? '' : raw.status).slice(0, 16),
+          code: String(raw.code === undefined ? '' : raw.code).slice(0, 16),
+          error: String(raw.error || '').slice(0, 24),
+          path: String(raw.path || '').replace(/[^a-zA-Z0-9_.-]/g, '').slice(0, 48),
+          input: Math.max(0, Number(raw.input) || 0),
+          output: Math.max(0, Number(raw.output) || 0),
+          filtered: Math.max(0, Number(raw.filtered) || 0),
+          retry: Math.max(0, Number(raw.retry) || 0),
+          elapsed: Math.max(0, Number(raw.elapsed) || 0)
+        });
+        this.$qqDbase.write('qqbot_payload', records.slice(-80));
       } catch (e) {}
-      try {
-        var stream = weex.requireModule('stream');
-        if (stream && typeof stream.fetch === 'function') {
-          stream.fetch({
-            method: 'POST',
-            url: QQBOT_DEBUG_SERVER_URL,
-            type: 'text',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload)
-          }, function () {}, function () {});
-        }
-      } catch (e2) {}
-      // #endregion
     },
     getVideoModule: function () {
       if (typeof bridge !== 'undefined' && bridge && bridge.Video) return bridge.Video;
@@ -859,7 +860,8 @@ export default {
       for (var j = msgArray.length - 1; j >= Math.max(0, msgArray.length - 20); j--) {
         var ex = msgArray[j];
         if (!ex) continue;
-        if (ex.time === msgObj.time && ex.senderId === msgObj.senderId && ex.text === msgObj.text) return true;
+        var oldFingerprint = ex.fingerprint || oneBotMessageFingerprint(ex.rawMessage !== undefined ? ex.rawMessage : ex.parts);
+        if (Number(ex.time || 0) === Number(msgObj.time || 0) && String(ex.senderId || '') === String(msgObj.senderId || '') && oldFingerprint === msgObj.fingerprint) return true;
       }
       return false;
     },
@@ -881,7 +883,8 @@ export default {
         var parts = this.parseMessageParts(rawMsg, msgData);
 
         var msgObj = {
-          msgId: msgData.message_id ? String(msgData.message_id) : null,
+          schemaVersion: 2,
+          msgId: msgData.message_id !== undefined && msgData.message_id !== null ? String(msgData.message_id) : null,
           senderName: ctx.senderName,
           senderId: ctx.senderId,
           text: textPreview,
@@ -889,7 +892,8 @@ export default {
           time: time,
           isSelf: ctx.isSelf,
           rawMessage: rawMsg,
-          rawPacket: msgData
+          rawPacket: msgData,
+          fingerprint: oneBotMessageFingerprint(rawMsg)
         };
 
         var msgArray = this.getMessagesArray(ctx.chatType, ctx.chatId);
@@ -930,6 +934,7 @@ export default {
       var time = data.time || Math.floor(Date.now() / 1000);
 
       var msgObj = {
+        schemaVersion: 2,
         msgId: msgId !== undefined && msgId !== null ? String(msgId) : null,
         senderName: ctx.senderName,
         senderId: ctx.senderId,
@@ -938,7 +943,8 @@ export default {
         time: time,
         isSelf: ctx.isSelf,
         rawMessage: rawMsg,
-        rawPacket: data
+        rawPacket: data,
+        fingerprint: oneBotMessageFingerprint(rawMsg)
       };
 
       var msgArray = this.getMessagesArray(ctx.chatType, ctx.chatId);
@@ -988,6 +994,7 @@ export default {
       }
 
       var msgObj = {
+        schemaVersion: 2,
         msgId: msgId !== undefined ? String(msgId) : null,
         senderName: ctx.senderName,
         senderId: ctx.senderId,
@@ -996,7 +1003,8 @@ export default {
         time: time,
         isSelf: ctx.isSelf,
         rawMessage: data.message,
-        rawPacket: data
+        rawPacket: data,
+        fingerprint: oneBotMessageFingerprint(data.message)
       };
 
       if (this.$qqBgDbase) {
@@ -1397,26 +1405,8 @@ export default {
       return empty;
     },
     createForwardPart: function (data, packet) {
-      var raw = data && typeof data === 'object' ? data : {};
-      var rawMeta = this.extractForwardRawMeta(packet);
-      var forwardId = raw.id;
-      if (forwardId === undefined || forwardId === null || forwardId === '') forwardId = raw.forward_id;
-      if (forwardId === undefined || forwardId === null || forwardId === '') forwardId = raw.forwardId;
-      if (forwardId === undefined || forwardId === null || forwardId === '') forwardId = raw.resid;
-      if (forwardId === undefined || forwardId === null || forwardId === '') forwardId = raw.res_id;
-      if (forwardId === undefined || forwardId === null || forwardId === '') forwardId = raw.file;
-      if (forwardId === undefined || forwardId === null || forwardId === '') forwardId = rawMeta.resId;
-      var altForwardId = rawMeta.resId || '';
-      var title = raw.title || raw.name || raw.summary || rawMeta.title || rawMeta.sourceName || '转发聊天记录';
-      var preview = raw.content || raw.desc || raw.preview || raw.text || rawMeta.previewText || '';
-      if (!forwardId) return { type: 'text', text: '[转发]' };
-      return {
-        type: 'forward',
-        forwardId: String(forwardId),
-        altForwardId: altForwardId && String(altForwardId) !== String(forwardId) ? String(altForwardId) : '',
-        title: String(title || '转发聊天记录'),
-        previewText: String(preview || '')
-      };
+      var parts = normalizeMessageParts([{ type: 'forward', data: data || {} }], packet || null);
+      return parts[0] || { type: 'text', text: '[转发记录解析失败]' };
     },
     getForwardSummaryText: function (part) {
       if (!part) return '点击查看聊天记录';
@@ -1431,85 +1421,113 @@ export default {
       return this.fmtMessageDate(n) + ' ' + this.fmtTime(n);
     },
     normalizeForwardItem: function (item, index) {
-      var raw = item && typeof item === 'object' ? item : {};
-      var content = raw.content || raw.data || raw.message || raw.raw_message || raw.rawMessage || raw.msg || '';
-      var parts = this.parseMessageParts(content, raw);
-      var previewText = this.getReplyMessageContent({ parts: parts, text: raw.content || raw.raw_message || raw.message || '' });
-      // #region debug-point A:normalize-forward-item
-      this.reportDebugEvent('A', 'qqbot.vue:normalizeForwardItem', 'normalize forward item', {
-        index: index,
-        senderId: String(raw.sender_id || raw.user_id || (raw.sender && raw.sender.user_id) || ''),
-        hasContent: !!content,
-        contentType: Array.isArray(content) ? 'array' : typeof content,
-        partsLength: Array.isArray(parts) ? parts.length : -1,
-        previewText: previewText || ''
-      });
-      // #endregion
-      return {
-        msgId: String(raw.message_id || raw.messageId || raw.id || raw.msg_id || ''),
-        senderName: raw.sender_name || raw.nickname || raw.name || (raw.sender && (raw.sender.nickname || raw.sender.card || raw.sender.user_id)) || '',
-        senderId: String(raw.sender_id || raw.user_id || (raw.sender && raw.sender.user_id) || ''),
-        timeText: this.normalizeForwardMessageTime(raw.time || raw.message_time || raw.messageTime),
-        previewText: previewText || '[消息]',
-        text: String(raw.content || raw.raw_message || raw.message || raw.msg || ''),
-        parts: parts,
-        raw: raw,
-        index: index
-      };
+      var result = normalizeForwardResponse([item]);
+      var normalized = result.items[0] || { msgId: null, senderName: '', senderId: '', text: '[消息解析失败]', parts: [{ type: 'text', text: '[消息解析失败]' }], time: 0 };
+      normalized.timeText = this.normalizeForwardMessageTime(normalized.time);
+      normalized.previewText = normalized.text || '[消息]';
+      normalized.index = index;
+      return normalized;
     },
     normalizeForwardItems: function (data) {
-      var list = data;
-      if (!Array.isArray(list) && list && typeof list === 'object') {
-        if (Array.isArray(list.messages)) list = list.messages;
-        else if (Array.isArray(list.message)) list = list.message;
-        else if (Array.isArray(list.data)) list = list.data;
+      var result = normalizeForwardResponse(data);
+      for (var i = 0; i < result.items.length; i++) {
+        result.items[i].timeText = this.normalizeForwardMessageTime(result.items[i].time);
+        result.items[i].previewText = result.items[i].text || '[消息]';
+        result.items[i].index = i;
       }
-      var source = Array.isArray(list) ? list : [];
-      var out = [];
-      for (var i = 0; i < source.length; i++) {
-        out.push(this.normalizeForwardItem(source[i], i));
-      }
-      return out;
+      return result.items;
     },
     handleForwardResult: function (packet) {
       if (!packet) return;
-      if (packet.echo && this._pendingForwardEcho && String(packet.echo) !== String(this._pendingForwardEcho)) return;
-      var ok = packet.status === undefined || packet.status === 'ok' || packet.status === 'success';
-      if (packet.retcode !== undefined && packet.retcode !== 0) ok = false;
-      // #region debug-point B:forward-result
-      this.reportDebugEvent('B', 'qqbot.vue:handleForwardResult', 'received forward result', {
-        echo: String(packet.echo || ''),
-        pendingEcho: String(this._pendingForwardEcho || ''),
-        pendingAltId: String(this._pendingForwardAltId || ''),
+      if (!this._pendingForwardEcho || String(packet.echo || '') !== String(this._pendingForwardEcho)) return;
+      if (this._forwardTimeoutTimer) {
+        clearTimeout(this._forwardTimeoutTimer);
+        this._forwardTimeoutTimer = null;
+      }
+      var ok = isOneBotSuccess(packet);
+      var parsed = ok ? normalizeForwardResponse(packet.data) : { valid: false, path: 'none', inputCount: 0, filteredCount: 0, items: [] };
+      this.recordQQPayload('response', 'forward', {
         status: packet.status,
-        retcode: packet.retcode,
-        dataIsArray: Array.isArray(packet.data),
-        dataKeys: packet.data && !Array.isArray(packet.data) ? Object.keys(packet.data).slice(0, 12) : []
+        code: packet.retcode !== undefined ? packet.retcode : packet.code,
+        error: ok ? '' : (isOneBotParameterError(packet) ? 'parameter' : 'business'),
+        path: parsed.path,
+        input: parsed.inputCount,
+        output: parsed.items.length,
+        filtered: parsed.filteredCount,
+        retry: Object.keys(this._forwardAttemptKeys || {}).length - 1,
+        elapsed: Date.now() - this._forwardStartedAt
       });
-      // #endregion
-      if (!ok && this._pendingForwardAltId) {
-        var retryId = this._pendingForwardAltId;
+      if (!ok && isOneBotParameterError(packet) && this._pendingForwardParam === 'message_id') {
+        if (this.sendForwardAttempt(this._pendingForwardId, 'id')) return;
+      }
+      if ((!ok || !parsed.valid || parsed.items.length === 0) && this._pendingForwardAltId && String(this._pendingForwardAltId) !== String(this._pendingForwardId)) {
+        var alt = this._pendingForwardAltId;
         this._pendingForwardAltId = '';
-        this._pendingForwardEcho = 'forward_msgs_' + (++this.echoCounter);
-        this.wsSend({
-          action: 'get_forward_msg',
-          params: { id: retryId },
-          echo: this._pendingForwardEcho
-        });
-        return;
+        if (this.sendForwardAttempt(alt, 'message_id')) return;
       }
       this._pendingForwardEcho = '';
-      this._pendingForwardAltId = '';
       this.forwardPreviewLoading = false;
       this.loadingForwardKey = '';
       if (!ok) {
         this.forwardPreviewItems = [];
-        this.forwardPreviewError = packet.wording || packet.message || '获取转发聊天记录失败';
+        var code = packet.retcode !== undefined ? packet.retcode : packet.code;
+        this.forwardPreviewError = '获取转发聊天记录失败' + (code !== undefined ? '（状态 ' + code + '）' : '');
         return;
       }
-      var list = this.normalizeForwardItems(packet.data);
-      this.forwardPreviewItems = list;
-      this.forwardPreviewError = list.length ? '' : '当前转发聊天记录为空';
+      if (!parsed.valid) {
+        this.forwardPreviewItems = [];
+        this.forwardPreviewError = '转发聊天记录结构暂不支持';
+        return;
+      }
+      for (var i = 0; i < parsed.items.length; i++) {
+        parsed.items[i].timeText = this.normalizeForwardMessageTime(parsed.items[i].time);
+        parsed.items[i].previewText = parsed.items[i].text || '[消息]';
+        parsed.items[i].index = i;
+      }
+      this.forwardPreviewItems = parsed.items;
+      this.forwardPreviewError = parsed.items.length ? '' : '当前转发聊天记录为空';
+    },
+    sendForwardAttempt: function (forwardId, paramName) {
+      var id = String(forwardId || '');
+      var param = paramName === 'id' ? 'id' : 'message_id';
+      if (!id || !this.forwardPreviewVisible) return false;
+      var attemptKey = param + '\u0001' + id;
+      if (this._forwardAttemptKeys[attemptKey]) return false;
+      this._forwardAttemptKeys[attemptKey] = true;
+      var generation = this._forwardGeneration;
+      var echo = 'forward_msgs_' + generation + '_' + (++this.echoCounter);
+      this._pendingForwardEcho = echo;
+      this._pendingForwardId = id;
+      this._pendingForwardParam = param;
+      var params = {};
+      params[param] = id;
+      this.wsSend({ action: 'get_forward_msg', params: params, echo: echo });
+      var self = this;
+      if (this._forwardTimeoutTimer) clearTimeout(this._forwardTimeoutTimer);
+      this._forwardTimeoutTimer = setTimeout(function () {
+        if (self._forwardGeneration !== generation || self._pendingForwardEcho !== echo) return;
+        self._forwardTimeoutTimer = null;
+        self._pendingForwardEcho = '';
+        self.forwardPreviewLoading = false;
+        self.loadingForwardKey = '';
+        self.forwardPreviewItems = [];
+        self.forwardPreviewError = '获取转发聊天记录超时';
+        self.recordQQPayload('timeout', 'forward', {
+          error: 'timeout', retry: Object.keys(self._forwardAttemptKeys || {}).length - 1,
+          elapsed: Date.now() - self._forwardStartedAt
+        });
+      }, 10000);
+      return true;
+    },
+    cancelForwardRequest: function () {
+      this._forwardGeneration += 1;
+      if (this._forwardTimeoutTimer) clearTimeout(this._forwardTimeoutTimer);
+      this._forwardTimeoutTimer = null;
+      this._pendingForwardEcho = '';
+      this._pendingForwardId = '';
+      this._pendingForwardAltId = '';
+      this._pendingForwardParam = 'message_id';
+      this._forwardAttemptKeys = {};
     },
     openForwardViewer: function (part) {
       if (!part || !part.forwardId) return;
@@ -1517,39 +1535,25 @@ export default {
         this.toast('当前未连接');
         return;
       }
-      // #region debug-point B:forward-request
-      this.reportDebugEvent('B', 'qqbot.vue:openForwardViewer', 'send forward request', {
-        forwardId: String(part.forwardId || ''),
-        altForwardId: String(part.altForwardId || ''),
-        title: String(part.title || ''),
-        previewText: String(part.previewText || ''),
-        wsConnected: this.wsConnected === true
-      });
-      // #endregion
+      this.cancelForwardRequest();
       this.forwardPreviewVisible = true;
       this.forwardPreviewLoading = true;
       this.forwardPreviewError = '';
       this.forwardPreviewItems = [];
       this.forwardPreviewTitle = part.title || '转发聊天记录';
       this.loadingForwardKey = this.getForwardPartKey(part);
-      var echo = 'forward_msgs_' + (++this.echoCounter);
-      this._pendingForwardEcho = echo;
       this._pendingForwardAltId = part.altForwardId || '';
-      this.wsSend({
-        action: 'get_forward_msg',
-        params: { id: part.forwardId },
-        echo: echo
-      });
+      this._forwardStartedAt = Date.now();
+      this.sendForwardAttempt(part.forwardId, 'message_id');
     },
     closeForwardPreview: function () {
+      this.cancelForwardRequest();
       this.forwardPreviewVisible = false;
       this.forwardPreviewLoading = false;
       this.forwardPreviewError = '';
       this.forwardPreviewItems = [];
       this.forwardPreviewTitle = '';
       this.loadingForwardKey = '';
-      this._pendingForwardEcho = '';
-      this._pendingForwardAltId = '';
     },
     getForwardItemReplyParts: function (item) {
       var parts = item && Array.isArray(item.parts) ? item.parts : [];
@@ -1837,9 +1841,9 @@ export default {
       });
       // #endregion
       if (part.groupId) {
-        this.wsSend({ action: 'get_group_file_url', params: { group_id: Number(part.groupId), file_id: part.fileId, busid: Number(part.busid || 0) }, echo: echo });
+        this.wsSend({ action: 'get_group_file_url', params: { group_id: String(part.groupId), file_id: part.fileId, busid: Number(part.busid || 0) }, echo: echo });
       } else {
-        this.wsSend({ action: 'get_private_file_url', params: { user_id: Number(part.userId || 0), file_id: part.fileId }, echo: echo });
+        this.wsSend({ action: 'get_private_file_url', params: { user_id: String(part.userId || ''), file_id: part.fileId }, echo: echo });
       }
       // 主接口超时后兜底 get_file
       if (this._fileResolveFallbackTimer) { clearTimeout(this._fileResolveFallbackTimer); this._fileResolveFallbackTimer = null; }
@@ -2091,8 +2095,9 @@ export default {
       if (!this.$qqDbase) return;
       try {
         var saved = this.$qqDbase.read('ob_custom_face_list');
-        if (Array.isArray(saved) && saved.length > 0) {
-          this.memeList = saved;
+        var parsed = normalizeCustomFaceResponse(saved);
+        if (parsed.valid && parsed.items.length > 0) {
+          this.memeList = parsed.items;
         }
       } catch (e) {}
     },
@@ -2101,90 +2106,42 @@ export default {
       try { this.$qqDbase.write('ob_custom_face_list', Array.isArray(list) ? list : []); } catch (e) {}
     },
     normalizeCustomFaceItem: function (item, index) {
-      var raw = item && typeof item === 'object' ? item : {};
-      var packageId = raw.emoji_package_id;
-      if (packageId === undefined || packageId === null || packageId === '') packageId = raw.emojiPackageId;
-      if (packageId === undefined || packageId === null || packageId === '') packageId = raw.package_id;
-      if (packageId === undefined || packageId === null || packageId === '') packageId = raw.packageId;
-      if (packageId === undefined || packageId === null || packageId === '') packageId = raw.packId;
-      if (packageId === undefined || packageId === null || packageId === '') packageId = raw.tab_id;
-      if (packageId === undefined || packageId === null || packageId === '') packageId = raw.tabId;
-
-      var emojiId = raw.emoji_id;
-      if (emojiId === undefined || emojiId === null || emojiId === '') emojiId = raw.emojiId;
-      if (emojiId === undefined || emojiId === null || emojiId === '') emojiId = raw.id;
-      if (emojiId === undefined || emojiId === null || emojiId === '') emojiId = raw.face_id;
-      if (emojiId === undefined || emojiId === null || emojiId === '') emojiId = raw.faceId;
-      if (emojiId === undefined || emojiId === null || emojiId === '') emojiId = raw.emoticon_id;
-      if (emojiId === undefined || emojiId === null || emojiId === '') emojiId = raw.emoticonId;
-
-      var key = raw.key;
-      if (key === undefined || key === null || key === '') key = raw.download_key;
-      if (key === undefined || key === null || key === '') key = raw.file_id;
-      if (key === undefined || key === null || key === '') key = raw.fileId;
-      if (key === undefined || key === null || key === '') key = raw.file_key;
-      if (key === undefined || key === null || key === '') key = raw.fileKey;
-      if (key === undefined || key === null || key === '') key = raw.md5;
-
-      var src = raw.url || raw.image || raw.imageUrl || raw.thumb || raw.thumbUrl || raw.thumbnail || raw.thumbnailUrl || raw.preview || raw.previewUrl || raw.download_url || raw.downloadUrl || raw.path || raw.file || raw.pic || '';
-      if (!src && raw.file_info && typeof raw.file_info === 'object') {
-        src = raw.file_info.url || raw.file_info.thumb || raw.file_info.preview || '';
-      }
-      if (!src && raw.img && typeof raw.img === 'object') {
-        src = raw.img.url || raw.img.src || '';
-      }
-      var label = raw.summary || raw.name || raw.label || raw.title || raw.face_name || raw.faceName || raw.emoji_name || raw.emojiName || raw.brief || raw.text || '表情包';
-      var id = String(emojiId || ('custom_' + index));
-      var numericPackageId = parseInt(packageId, 10);
-      return {
-        id: id,
-        label: String(label || '表情包'),
-        src: String(src || ''),
-        emojiPackageId: isNaN(numericPackageId) ? 0 : numericPackageId,
-        emojiId: String(emojiId || ''),
-        key: String(key || ''),
-        summary: String(label || '表情包')
-      };
+      var parsed = normalizeCustomFaceResponse([item]);
+      return parsed.items[0] || null;
     },
     normalizeCustomFaceList: function (rawData) {
-      var source = rawData;
-      if (!Array.isArray(source) && source && typeof source === 'object') {
-        if (Array.isArray(source.faces)) source = source.faces;
-        else if (Array.isArray(source.list)) source = source.list;
-        else if (Array.isArray(source.data)) source = source.data;
-        else if (Array.isArray(source.items)) source = source.items;
-        else if (Array.isArray(source.records)) source = source.records;
-      }
-      var list = Array.isArray(source) ? source : [];
-      var out = [];
-      var seen = {};
-      for (var i = 0; i < list.length; i++) {
-        var normalized = this.normalizeCustomFaceItem(list[i], i);
-        if (!normalized.src || !normalized.emojiId || !normalized.emojiPackageId || !normalized.key) continue;
-        var cacheKey = [normalized.emojiPackageId, normalized.emojiId, normalized.key].join('_');
-        if (seen[cacheKey]) continue;
-        seen[cacheKey] = true;
-        out.push(normalized);
-      }
-      return out;
+      return normalizeCustomFaceResponse(rawData).items;
     },
     handleCustomFaceListResult: function (packet) {
       if (!packet) return;
-      if (packet.echo && this._pendingCustomFaceEcho && String(packet.echo) !== String(this._pendingCustomFaceEcho)) return;
+      if (!this._pendingCustomFaceEcho || String(packet.echo || '') !== String(this._pendingCustomFaceEcho)) return;
+      if (this._customFaceTimeoutTimer) clearTimeout(this._customFaceTimeoutTimer);
+      this._customFaceTimeoutTimer = null;
       this._pendingCustomFaceEcho = '';
       this.memePickerLoading = false;
 
-      var ok = packet.status === undefined || packet.status === 'ok' || packet.status === 'success';
-      if (packet.retcode !== undefined && packet.retcode !== 0) ok = false;
-      var list = ok ? this.normalizeCustomFaceList(packet.data) : [];
-      if (list.length > 0) {
-        this.memeList = list;
+      var ok = isOneBotSuccess(packet);
+      var parsed = ok ? normalizeCustomFaceResponse(packet.data) : { valid: false, path: 'none', inputCount: 0, filteredCount: 0, items: [] };
+      this.recordQQPayload('response', 'custom_face', {
+        status: packet.status,
+        code: packet.retcode !== undefined ? packet.retcode : packet.code,
+        error: ok ? '' : 'business',
+        path: parsed.path,
+        input: parsed.inputCount,
+        output: parsed.items.length,
+        filtered: parsed.filteredCount,
+        elapsed: Date.now() - this._customFaceStartedAt
+      });
+      if (ok && parsed.valid && parsed.items.length > 0) {
+        this.memeList = parsed.items;
         this.memePickerError = '';
-        this.saveCustomFaceList(list);
+        this.saveCustomFaceList(parsed.items);
         return;
       }
       if (!ok) {
-        this.memePickerError = packet.wording || packet.message || '当前 OneBot 不支持获取收藏表情';
+        this.memePickerError = '收藏表情刷新失败，请重试';
+      } else if (!parsed.valid || parsed.inputCount > 0) {
+        this.memePickerError = '收藏表情返回结构暂不支持';
       } else {
         this.memeList = [];
         this.saveCustomFaceList([]);
@@ -2277,12 +2234,26 @@ export default {
       }
       this.memePickerLoading = true;
       this.memePickerError = '';
-      var echo = 'custom_faces_' + (++this.echoCounter);
+      this.cancelCustomFaceRequest();
+      this.memePickerLoading = true;
+      var generation = this._customFaceGeneration;
+      var echo = 'custom_faces_' + generation + '_' + (++this.echoCounter);
       this._pendingCustomFaceEcho = echo;
+      this._customFaceStartedAt = Date.now();
       this.wsSend({
         action: 'fetch_custom_face',
+        params: { count: 48 },
         echo: echo
       });
+      var self = this;
+      this._customFaceTimeoutTimer = setTimeout(function () {
+        if (self._customFaceGeneration !== generation || self._pendingCustomFaceEcho !== echo) return;
+        self._customFaceTimeoutTimer = null;
+        self._pendingCustomFaceEcho = '';
+        self.memePickerLoading = false;
+        self.memePickerError = '收藏表情刷新超时，请重试';
+        self.recordQQPayload('timeout', 'custom_face', { error: 'timeout', elapsed: Date.now() - self._customFaceStartedAt });
+      }, 10000);
     },
     openMemePicker: function () {
       if (!this.currentChat) return;
@@ -2294,26 +2265,18 @@ export default {
       this.requestCustomFaceList(true);
     },
     closeMemePicker: function () {
+      this.cancelCustomFaceRequest();
       this.showMemePicker = false;
       this.memePickerLoading = false;
+    },
+    cancelCustomFaceRequest: function () {
+      this._customFaceGeneration += 1;
+      if (this._customFaceTimeoutTimer) clearTimeout(this._customFaceTimeoutTimer);
+      this._customFaceTimeoutTimer = null;
       this._pendingCustomFaceEcho = '';
     },
     buildCustomFaceMessageSegment: function (meme) {
-      if (!meme) return null;
-      var packageId = parseInt(meme.emojiPackageId, 10);
-      var emojiId = String(meme.emojiId || '');
-      var key = String(meme.key || '');
-      if (isNaN(packageId) || packageId <= 0 || !emojiId || !key) return null;
-      return {
-        type: 'mface',
-        data: {
-          emoji_package_id: packageId,
-          emoji_id: emojiId,
-          key: key,
-          summary: meme.summary || meme.label || '表情包',
-          url: meme.src || ''
-        }
-      };
+      return buildCustomFaceSendSegment(meme);
     },
     sendMeme: function (meme) {
       if (!this.currentChat) return;
@@ -2327,7 +2290,8 @@ export default {
         return;
       }
       this.showMemePicker = false;
-      this.doSend([segment]);
+      this.memePickerError = '';
+      this._pendingMemeSendEcho = this.doSend([segment]) || '';
     },
 
     uploadImageToPending: function(localPath) {
@@ -2391,10 +2355,9 @@ export default {
       }
 
       var msgId = String(this.selectedMsg.msgId || '');
-      var numMsgId = parseInt(msgId, 10);
       var payload = {
         action: 'delete_msg',
-        params: { message_id: isNaN(numMsgId) ? msgId : numMsgId },
+        params: { message_id: msgId },
         echo: 'delete_' + (++this.echoCounter)
       };
       this.wsSend(payload);
@@ -2615,148 +2578,16 @@ export default {
       this.replyPreviewText = '';
     },
     createMfacePart: function (data) {
-      var raw = data && typeof data === 'object' ? data : {};
-      var ids = this.createCustomFaceIds(raw);
-      var src = this.createCustomFacePreviewSrc(raw);
-      var summary = this.createCustomFaceSummary(raw);
-      if (!src) {
-        return { type: 'text', text: '[' + summary + ']' };
-      }
-      return {
-        type: 'mface',
-        src: String(src),
-        summary: String(summary),
-        emojiPackageId: String(ids.packageId || ''),
-        emojiId: String(ids.emojiId || ''),
-        key: String(ids.key || '')
-      };
+      var parts = normalizeMessageParts([{ type: 'mface', data: data || {} }], null);
+      return parts[0] || { type: 'text', text: '[表情包解析失败]' };
     },
 
     parseMessageParts: function(message, packet) {
-      if (Array.isArray(message)) {
-        var arr = [];
-        for (var i = 0; i < message.length; i++) {
-          var seg = message[i];
-          if (!seg) continue;
-          var t = seg.type || '';
-          var sd = seg.data && typeof seg.data === 'object' ? seg.data : {};
-          if (t === 'text') {
-            var ts = String(sd.text || '');
-            if (!ts) continue;
-            var ps = this.parseTextParts(ts, packet);
-            for (var j = 0; j < ps.length; j++) arr.push(ps[j]);
-          } else if (t === 'image') {
-            var u = this.qqSafeMediaUrl(sd.url || sd.file || '');
-            if (u) {
-              if (u.indexOf('base64://') === 0) {
-                u = 'data:image/jpeg;base64,' + u.slice(9);
-              }
-              arr.push({ type: 'image', src: this.cleanMediaUrl(u) });
-            } else arr.push({ type: 'text', text: '[图片]' });
-          } else if (t === 'video') {
-            var v = this.qqSafeMediaUrl(sd.url || sd.file || sd.path || sd.video || '');
-            if (v) arr.push({ type: 'video', src: this.cleanMediaUrl(v) });
-            else arr.push({ type: 'text', text: '[视频]' });
-          } else if (t === 'record') {
-            arr.push(this.createRecordPart(sd));
-          } else if (t === 'file') {
-            arr.push(this.createFilePart(sd, packet));
-          } else if (t === 'forward') {
-            arr.push(this.createForwardPart(sd, packet));
-          } else if (t === 'mface') {
-            arr.push(this.createMfacePart(sd));
-          } else if (t === 'at') {
-            arr.push({ type: 'at', qq: String(sd.qq || ''), name: sd.name || sd.text || '' });
-          } else if (t === 'reply') {
-            arr.push({ type: 'reply', id: String(sd.id || ''), text: sd.text || '' });
-          } else {
-            var label = (t === 'face') ? '[表情]' : (t === 'record') ? '[语音]' : (t === 'video') ? '[视频]' : (t === 'file') ? '[文件]' : (t === 'forward') ? '[转发]' : (t === 'mface') ? '[表情包]' : '[' + t + ']';
-            arr.push({ type: 'text', text: label });
-          }
-        }
-        return arr;
-      }
-      var s = String(message || '');
-      return this.parseTextParts(s, packet);
+      return normalizeMessageParts(message, packet || null);
     },
 
     parseTextParts: function(s, packet) {
-      var parts = [];
-      var reCQ = /\[CQ:(image|at|reply|video|mface|record|file|forward),([^\]]+)\]/g;
-      var last = 0;
-      var m;
-      while ((m = reCQ.exec(s)) !== null) {
-        var idx = m.index;
-        if (idx > last) {
-          var mid = s.slice(last, idx);
-          var p2 = this.splitUrls(mid);
-          for (var k = 0; k < p2.length; k++) parts.push(p2[k]);
-        }
-
-        var type = m[1];
-        var paramsStr = m[2];
-        var params = {};
-        paramsStr.split(',').forEach(function(kv) {
-          var arr = kv.split('=');
-          if(arr.length >= 2) params[arr[0]] = arr.slice(1).join('=');
-        });
-
-        if (type === 'image') {
-          var u = (params.url || params.file || '').replace(/&/g, '&');
-          if (u.indexOf('base64://') === 0) {
-            u = 'data:image/jpeg;base64,' + u.slice(9);
-          }
-          parts.push({ type: 'image', src: this.cleanMediaUrl(u) });
-        } else if (type === 'video') {
-          var v = (params.url || params.file || params.path || params.video || '');
-          if (v) parts.push({ type: 'video', src: this.cleanMediaUrl(v) });
-          else parts.push({ type: 'text', text: '[视频]' });
-        } else if (type === 'record') {
-          parts.push(this.createRecordPart({
-            url: params.url || '',
-            file: params.file || '',
-            path: params.path || '',
-            duration_ms: params.duration_ms || params.duration || params.time || ''
-          }));
-        } else if (type === 'file') {
-          parts.push(this.createFilePart({
-            url: params.url || '',
-            download_url: params.download_url || params.downloadUrl || params.durl || '',
-            file: params.file || '',
-            path: params.path || '',
-            file_id: params.file_id || params.fileId || '',
-            busid: params.busid || '',
-            name: params.name || params.file_name || params.filename || '',
-            size: params.size || params.file_size || params.filesize || ''
-          }, packet));
-        } else if (type === 'forward') {
-          parts.push(this.createForwardPart({
-            id: params.id || params.forward_id || params.forwardId || params.resid || params.res_id || '',
-            title: params.title || params.name || '',
-            preview: params.content || params.preview || params.desc || ''
-          }, packet));
-        } else if (type === 'mface') {
-          parts.push(this.createMfacePart({
-            url: params.url || params.image || '',
-            summary: params.summary || params.name || '',
-            emoji_package_id: params.emoji_package_id || params.package_id || params.emojiPackageId || '',
-            emoji_id: params.emoji_id || params.id || params.emojiId || '',
-            key: params.key || ''
-          }));
-        } else if (type === 'at') {
-          parts.push({ type: 'at', qq: params.qq || '', name: params.name || params.text || '' });
-        } else if (type === 'reply') {
-          parts.push({ type: 'reply', id: params.id || '', text: params.text || '' });
-        }
-
-        last = idx + m[0].length;
-      }
-      if (last < s.length) {
-        var tail = s.slice(last);
-        var p3 = this.splitUrls(tail);
-        for (var t = 0; t < p3.length; t++) parts.push(p3[t]);
-      }
-      return parts;
+      return normalizeMessageParts(String(s || ''), packet || null);
     },
 
     qqParseMessageParts: function (message) {
@@ -3024,7 +2855,7 @@ export default {
 .reply-preview-modal { width: 420px; padding: 18px; }
 .reply-preview-scroll { max-height: 260px; background-color: #2c3036; border-radius: 8px; padding: 12px; }
 .reply-preview-text { color: #f3f4f6; font-size: 13px; line-height: 20px; flex-wrap: wrap; }
-.forward-preview-modal { width: 460px; padding: 18px; max-height: 100%; }
+.forward-preview-modal { width: 460px; height: 240px; padding: 18px; flex-direction: column; }
 .forward-preview-scroll { flex: 1; min-height: 0; max-height: 360px; }
 .forward-item { background-color: #2c3036; border-radius: 10px; padding: 12px; margin-bottom: 10px; }
 .forward-item-head { flex-direction: row; justify-content: space-between; align-items: center; margin-bottom: 6px; }

@@ -38,7 +38,7 @@
     </div>
     
     <!-- 悬浮添加按钮 (固定到屏幕右下角) -->
-    <div class="memo-fab-apple" @click="addMemo">
+    <div class="memo-fab-apple" :class="{'memo-fab-disabled': keyboardPending}" @click="addMemo">
       <text class="memo-fab-icon-apple">+</text>
     </div>
   </div>
@@ -62,7 +62,9 @@ export default {
     return {
       memoDraft: '',
       memoItems: [],
-      selectedMemoId: null
+      selectedMemoId: null,
+      keyboardPending: false,
+      memoIdSeed: 0
     };
   },
   computed: {
@@ -119,21 +121,29 @@ export default {
       return this.formatDateKey(date) + ' ' + String(date.getHours()).padStart(2, '0') + ':' + String(date.getMinutes()).padStart(2, '0');
     },
     async addMemo() {
-      var input = await openKeyboard('');
-      if (input === null) return;
-      var text = String(input || '').trim();
-      var nowText = this.formatDateTime(new Date());
-      var newMemo = {
-        id: Date.now(),
-        title: '新备忘录',
-        text: text,
-        done: false,
-        createdAt: nowText,
-        updatedAt: nowText
-      };
-      this.memoItems.unshift(newMemo);
-      this.selectedMemoId = newMemo.id;
-      this.saveState();
+      if (this.keyboardPending) return;
+      this.keyboardPending = true;
+      try {
+        var input = await openKeyboard('');
+        if (input === null) return;
+        var text = String(input || '').trim();
+        var now = Date.now();
+        var nowText = this.formatDateTime(new Date(now));
+        this.memoIdSeed = (this.memoIdSeed + 1) % 1000;
+        var newMemo = {
+          id: String(now) + '-' + String(this.memoIdSeed),
+          title: '新备忘录',
+          text: text,
+          done: false,
+          createdAt: nowText,
+          updatedAt: nowText
+        };
+        this.memoItems.unshift(newMemo);
+        this.selectedMemoId = newMemo.id;
+        this.saveState();
+      } finally {
+        this.keyboardPending = false;
+      }
     },
     getMemoDesc(text) {
       if (!text) return '暂无内容';
@@ -146,19 +156,27 @@ export default {
       this.saveState();
     },
     async editMemoTitle(item) {
-      var input = await openKeyboard(item.title || '新备忘录');
-      if (input === null) return;
-      var title = String(input || '').trim();
-      item.title = title || '无标题';
-      item.updatedAt = this.formatDateTime(new Date());
-      this.saveState();
+      if (this.keyboardPending) return;
+      this.keyboardPending = true;
+      try {
+        var input = await openKeyboard(item.title || '新备忘录');
+        if (input === null) return;
+        var title = String(input || '').trim();
+        item.title = title || '无标题';
+        item.updatedAt = this.formatDateTime(new Date());
+        this.saveState();
+      } finally { this.keyboardPending = false; }
     },
     async editMemoContent(item) {
-      var input = await openKeyboard(item.text || '');
-      if (input === null) return;
-      item.text = String(input || '').trim();
-      item.updatedAt = this.formatDateTime(new Date());
-      this.saveState();
+      if (this.keyboardPending) return;
+      this.keyboardPending = true;
+      try {
+        var input = await openKeyboard(item.text || '');
+        if (input === null) return;
+        item.text = String(input || '').trim();
+        item.updatedAt = this.formatDateTime(new Date());
+        this.saveState();
+      } finally { this.keyboardPending = false; }
     },
     deleteSelectedMemo() {
       if (!this.selectedMemoId) return;
@@ -260,6 +278,7 @@ export default {
   opacity: 0.8;
   transform: scale(0.9);
 }
+.memo-fab-disabled { opacity: 0.45; }
 .memo-fab-icon-apple {
   color: #000000;
   font-size: 32px;

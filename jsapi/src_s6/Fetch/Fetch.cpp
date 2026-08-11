@@ -96,11 +96,16 @@ static ParsedURL ParseWebSocketURL(const std::string& url) {
         result.port = 443;
     }
 
-    // path
-    size_t pathStart = remaining.find('/');
-    if (pathStart != std::string::npos) {
-        result.path = remaining.substr(pathStart);
-        remaining = remaining.substr(0, pathStart);
+    // Preserve a request query even if the URL omits the slash after the
+    // authority (ws://host:port?access_token=...).
+    size_t targetStart = remaining.find_first_of("/?#");
+    if (targetStart != std::string::npos) {
+        std::string target = remaining.substr(targetStart);
+        remaining = remaining.substr(0, targetStart);
+        size_t fragmentStart = target.find('#');
+        if (fragmentStart != std::string::npos) target.erase(fragmentStart);
+        if (!target.empty() && target[0] == '?') target.insert(target.begin(), '/');
+        if (!target.empty() && target[0] == '/') result.path = target;
     }
 
     // host:port
