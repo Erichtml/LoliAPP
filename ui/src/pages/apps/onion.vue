@@ -82,7 +82,7 @@
 
     <!-- 级联选择悬浮卡片 -->
     <div v-if="showCascader" class="modal-overlay" @click="closeCascader">
-      <div class="cascader-card" @click.stop @tap.stop>
+      <div class="cascader-card" @click.stop>
         <div class="cascader-cols">
           <!-- 学段列 (1) -->
           <scroller class="cascader-col" style="width:11.1%">
@@ -130,7 +130,7 @@
 
     <!-- 订阅计划/Token配置弹窗 -->
     <div v-if="showAuthModal" class="modal-overlay" @click="closeAuthModal">
-      <div class="auth-modal" @click.stop @tap.stop>
+      <div class="auth-modal" @click.stop>
         <div class="auth-modal-left">
           <image class="auth-qrcode" :src="require('./onion/url0.png')" mode="aspectFit"></image>
         </div>

@@ -39,7 +39,7 @@
       </div>
     </div>
 
-    <div class="inline-end-screen" v-if="showEndScreen && embeddedMode && !isFullscreen" @click.stop="replayVideo" @tap.stop="replayVideo">
+    <div class="inline-end-screen" v-if="showEndScreen && embeddedMode && !isFullscreen" @click.stop="replayVideo">
       <image class="inline-replay-icon" :src="playIconPause" resize="contain" />
       <text class="inline-replay-text">重新播放</text>
     </div>
@@ -53,18 +53,18 @@
       </div>
     </div>
 
-    <div class="error-mask" v-if="errorPopup" @click.stop="eatEvent" @tap.stop="eatEvent">
-      <div class="error-content" @click.stop="eatEvent" @tap.stop="eatEvent">
+    <div class="error-mask" v-if="errorPopup" @click.stop="eatEvent">
+      <div class="error-content" @click.stop="eatEvent">
         <text class="error-title">系统播放器启动失败</text>
         <scroller class="error-scroller" show-scrollbar="true">
           <text class="error-text">{{ errorPopupText }}</text>
           <div style="height: 30px;"></div>
         </scroller>
         <div class="error-actions">
-          <div class="error-btn-wrap" @click.stop="copyErrorLog" @tap.stop="copyErrorLog">
+          <div class="error-btn-wrap" @click.stop="copyErrorLog">
             <text class="error-btn">复制日志</text>
           </div>
-          <div class="error-btn-wrap" @click.stop="closeErrorPopup" @tap.stop="closeErrorPopup">
+          <div class="error-btn-wrap" @click.stop="closeErrorPopup">
             <text class="error-btn">确定</text>
           </div>
         </div>
@@ -92,7 +92,7 @@
 
     <div class="tap-area" :style="tapAreaStyle" v-if="!showEndScreen && !errorPopup && !showPagePicker" @click="onScreenGesture('click')" @tap="onScreenGesture('tap')"></div>
 
-    <div class="top-bar" :style="topBarStyle" v-if="showControls && !showEndScreen && !errorPopup && (!embeddedMode || isFullscreen)" @click.stop="eatEvent" @tap.stop="eatEvent">
+    <div class="top-bar" :style="topBarStyle" v-if="showControls && !showEndScreen && !errorPopup && (!embeddedMode || isFullscreen)" @click.stop="eatEvent">
       <div class="top-left" @click="goBack">
         <div class="icon-wrapper">
           <image class="back-icon" :src="backIcon" resize="contain" />
@@ -133,7 +133,7 @@
       <text class="danmaku-badge-txt">弹 {{ danmakuCount }}</text>
     </div>
 
-    <div class="bottom-bar" :style="bottomBarStyle" v-if="showControls && !showEndScreen && !errorPopup" @click.stop="eatEvent" @tap.stop="eatEvent">
+    <div class="bottom-bar" :style="bottomBarStyle" v-if="showControls && !showEndScreen && !errorPopup" @click.stop="eatEvent">
       <div class="play-btn" @click="togglePlay">
         <div class="icon-wrapper">
           <image class="play-icon-img" v-if="isPlaying" :src="playIconPlay" resize="contain" />
@@ -146,7 +146,7 @@
         :track-size="4" :handle-size="18" handle-color="#ffffff"
         @changing="onSeekChanging" @change="onSeekChange" />
       <text class="time-total">{{ formatTime(totalDuration) }}</text>
-      <div v-if="embeddedMode && !isFullscreen" class="inline-fullscreen-btn" @click.stop="enterFullscreen" @tap.stop="enterFullscreen">
+      <div v-if="embeddedMode && !isFullscreen" class="inline-fullscreen-btn" @click.stop="enterFullscreen">
         <text class="inline-fullscreen-text">全屏</text>
       </div>
     </div>

@@ -157,7 +157,7 @@
                   <text class="song-sub">{{ s.singer_text || '未知歌手' }}</text>
                   <div class="song-bottom-row">
                     <text class="song-sub song-album">{{ formatMs(getSongDurationMs(s)) }}</text>
-                    <div class="song-download-btn" @click.stop="downloadSong(s)" @tap.stop="downloadSong(s)">
+                    <div class="song-download-btn" @click.stop="downloadSong(s)">
                       <text class="song-download-txt" style="pointer-events: none;">{{ isSongDownloading(s) ? '下载中' : '下载' }}</text>
                     </div>
                   </div>

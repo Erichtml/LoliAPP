@@ -88,7 +88,8 @@ assert(video.includes('embeddedSession'));
 assert(video.includes('onScreenGesture'));
 assert(video.includes("onScreenGesture('click')"));
 assert(video.includes("onScreenGesture('tap')"));
-assert(video.includes('@click.stop="eatEvent" @tap.stop="eatEvent"'));
+assert(video.includes('@click.stop="eatEvent"'));
+assert(!video.includes('@click.stop="eatEvent" @tap.stop="eatEvent"'));
 assert(video.includes('source !== this.gesturePrimaryEventType'));
 assert(video.includes("recordVideoPipeline('gesture', 'input_' + source, 0)"));
 assert(video.includes(':style="tapAreaStyle"'));
@@ -165,7 +166,7 @@ assert(xvidsPage.includes('mode="aspectFill"'));
 assert(settingsPage.includes('class="account-avatar" :src="userInfo.avatar || \'\'" mode="aspectFill"'));
 assert(settingsPage.includes('class="profile-avatar-lg" :src="userInfo.avatar" mode="aspectFill"'));
 const tapVueFiles = listVueFiles(path.join(root, 'ui/src'))
-  .filter(function (file) { return fs.readFileSync(file, 'utf8').includes('@tap='); })
+  .filter(function (file) { return fs.readFileSync(file, 'utf8').includes('@tap'); })
   .map(function (file) { return path.relative(root, file).split(path.sep).join('/'); })
   .sort();
 assert.deepStrictEqual(tapVueFiles, [
@@ -176,6 +177,11 @@ assert.deepStrictEqual(tapVueFiles, [
 assert(bilis.includes('acceptInlineControlEvent'));
 assert(keyboard.includes('onCandidateTap'));
 assert(video.includes('gesturePrimaryEventType'));
+assert.strictEqual((keyboard.match(/@tap/g) || []).length, 1);
+assert.strictEqual((video.match(/@tap/g) || []).length, 3);
+assert(!read('ui/src/pages/apps/music.vue').includes('@tap'));
+assert(!read('ui/src/pages/apps/wyyyy.vue').includes('@tap'));
+assert(!read('ui/src/pages/apps/onion.vue').includes('@tap'));
 const allVueSources = listVueFiles(path.join(root, 'ui/src'))
   .map(function (file) { return fs.readFileSync(file, 'utf8'); })
   .join('\n');
