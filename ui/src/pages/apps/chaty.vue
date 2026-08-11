@@ -5,9 +5,9 @@
       <div class="side-header">
         <div class="user-row">
           <div class="avatar-wrap">
-            <image class="avatar-img-s" v-if="selfId" :src="avatarBaseUrl + '?cache=' + selfId"></image>
+            <image class="avatar-img-s" v-if="getAvatarUrl('private', selfId, '')" :src="getAvatarUrl('private', selfId, '')" @error="onChatyAvatarError('private', selfId, '')"></image>
             <div class="avatar-small" v-else>
-              <text class="av-char">?</text>
+              <text class="av-char">{{ getChatyAvatarInitial(selfNick) }}</text>
             </div>
             <div :class="['status-dot', wsConnected ? 'status-online' : 'status-offline']"></div>
           </div>
@@ -29,7 +29,8 @@
                :class="['c-item', isCurrent(c) ? 'c-active' : '']"
                @click="selectChat(c)">
             <div class="c-av-wrap">
-              <image class="c-av-img" :src="avatarBaseUrl + '?cache=' + c.id"></image>
+              <image class="c-av-img" v-if="getAvatarUrl(c.type, c.id, c.avatar)" :src="getAvatarUrl(c.type, c.id, c.avatar)" @error="onChatyAvatarError(c.type, c.id, c.avatar)"></image>
+              <div class="c-av-placeholder" v-else><text class="c-av-placeholder-text">{{ getChatyAvatarInitial(c.name) }}</text></div>
               <div class="online-dot-c" v-if="c.type === 'private' && isUserOnline(c.id)"></div>
             </div>
             <div class="c-body">
@@ -51,7 +52,8 @@
         <div v-if="activeTab === 'groups'">
           <div v-for="(g, i) in groupList" :key="'group_' + g.group_id" class="c-item" @click="openGroup(g)">
             <div class="c-av-wrap">
-              <image class="c-av-img" :src="avatarBaseUrl + '?cache=' + g.group_id"></image>
+              <image class="c-av-img" v-if="getAvatarUrl('group', g.group_id, g.avatar || g.group_avatar)" :src="getAvatarUrl('group', g.group_id, g.avatar || g.group_avatar)" @error="onChatyAvatarError('group', g.group_id, g.avatar || g.group_avatar)"></image>
+              <div class="c-av-placeholder" v-else><text class="c-av-placeholder-text">{{ getChatyAvatarInitial(g.group_name) }}</text></div>
             </div>
             <div class="c-body">
               <text class="c-name">{{ g.group_name || g.group_id }}</text>
@@ -69,7 +71,8 @@
           </div>
           <div v-for="(f, i) in sortedFriendList" :key="'friend_' + f.user_id" :class="['c-item', selectedContact && selectedContact.user_id === f.user_id ? 'c-active' : '']" @click="selectContact(f)" :style="{ opacity: f._online ? 1 : 0.7 }">
             <div class="c-av-wrap">
-              <image class="c-av-img" :src="avatarBaseUrl + '?cache=' + f.user_id"></image>
+              <image class="c-av-img" v-if="getAvatarUrl('private', f.user_id, f.avatar)" :src="getAvatarUrl('private', f.user_id, f.avatar)" @error="onChatyAvatarError('private', f.user_id, f.avatar)"></image>
+              <div class="c-av-placeholder" v-else><text class="c-av-placeholder-text">{{ getChatyAvatarInitial(f.remark || f.nickname) }}</text></div>
               <div class="online-dot-c" v-if="f._online"></div>
             </div>
             <div class="c-body">
@@ -110,7 +113,8 @@
                :ref="messageDomRef(m)"
                :class="['msg-wrapper', m.isSelf ? 'msg-self' : 'msg-other']">
             <div class="msg-av-wrap" v-if="!m.isSelf" @click="onAvatarClick(m)">
-              <image class="msg-av-img" :src="avatarBaseUrl + '?cache=' + m.senderId"></image>
+              <image class="msg-av-img" v-if="getAvatarUrl('private', m.senderId, m.senderAvatar)" :src="getAvatarUrl('private', m.senderId, m.senderAvatar)" @error="onChatyAvatarError('private', m.senderId, m.senderAvatar)"></image>
+              <div class="msg-av-placeholder" v-else><text class="msg-av-placeholder-text">{{ getChatyAvatarInitial(m.senderName) }}</text></div>
             </div>
             <div :class="['msg-content', m.isSelf ? 'msg-content-self' : 'msg-content-other']">
               <text class="msg-sender" v-if="!m.isSelf && currentChat.type === 'group'">{{ m.senderName }}</text>
@@ -143,7 +147,8 @@
               <text class="msg-time">{{ getMessageMetaText(m) }}</text>
             </div>
             <div class="msg-av-wrap" v-if="m.isSelf">
-              <image class="msg-av-img" :src="selfId ? avatarBaseUrl + '?cache=' + selfId : ''"></image>
+              <image class="msg-av-img" v-if="getAvatarUrl('private', selfId, m.senderAvatar)" :src="getAvatarUrl('private', selfId, m.senderAvatar)" @error="onChatyAvatarError('private', selfId, m.senderAvatar)"></image>
+              <div class="msg-av-placeholder" v-else><text class="msg-av-placeholder-text">{{ getChatyAvatarInitial(selfNick) }}</text></div>
             </div>
           </div>
 
@@ -364,7 +369,7 @@
 </template>
 
 <script>
-import { CHATY_AVATAR_URL, CHATY_WS_URL } from '../../res/base.js';
+import { CHATY_WS_URL } from '../../res/base.js';
 import { clearDesktopActivity, markDesktopActivity } from '../../res/activity-status.js';
 
 import { chatyMixin } from '../../res/chaty.js';
@@ -566,7 +571,6 @@ export default {
       selectedContact: null,
       desktopNoticeEnabled: true,
       popupNoticeEnabled: true,
-      avatarBaseUrl: CHATY_AVATAR_URL,
       messageContextMenu: { visible: false, msg: null, left: 280, top: 120 }
     }
   },
@@ -1027,6 +1031,7 @@ export default {
       try { this.$qqDbase.write(CHATY_DB_KEY_CHAT_LIST, this.chatList); } catch (e) {}
     },
     refreshData: function () {
+      this.resetChatyAvatarFailures();
       this.resetForegroundSessionState();
       this.loadAllChatsFromDB();
       this.loadCachedListsFromDB();
@@ -1836,6 +1841,8 @@ export default {
 .c-active { background-color: #252930; }
 .c-av-wrap { width: 40px; height: 40px; margin-right: 12px; flex-shrink: 0; position: relative; }
 .c-av-img { width: 40px; height: 40px; border-radius: 20px; }
+.c-av-placeholder { width: 40px; height: 40px; border-radius: 20px; background-color: #343943; justify-content: center; align-items: center; }
+.c-av-placeholder-text { color: #f3f4f6; font-size: 17px; font-weight: 600; }
 .online-dot-c { position: absolute; bottom: -1px; right: -1px; width: 12px; height: 12px; border-radius: 6px; background-color: #22c55e; border-width: 2px; border-color: #1b1d22; }
 .c-body { flex: 1; justify-content: center; }
 .c-row1 { flex-direction: row; justify-content: space-between; align-items: center; margin-bottom: 4px; }
@@ -1862,6 +1869,8 @@ export default {
 .msg-other { align-items: flex-start; }
 .msg-av-wrap { width: 32px; height: 32px; border-radius: 16px; margin-top: 4px; flex-shrink: 0; overflow: hidden; }
 .msg-av-img { width: 32px; height: 32px; border-radius: 16px; }
+.msg-av-placeholder { width: 32px; height: 32px; border-radius: 16px; background-color: #343943; justify-content: center; align-items: center; }
+.msg-av-placeholder-text { color: #f3f4f6; font-size: 14px; font-weight: 600; }
 .msg-content { margin-left: 8px; margin-right: 8px; max-width: 72%; }
 .msg-content-self { align-items: flex-end; }
 .msg-content-other { align-items: flex-start; }

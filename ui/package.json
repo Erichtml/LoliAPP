@@ -1,7 +1,7 @@
 {
   "name": "计算器",
   "appid": "8001687764241341",
-  "version": "1.12.57",
+  "version": "1.12.58",
   "description": "词典笔计算器",
   "quickjs": {
     "version": "20200705",
@@ -20,7 +20,8 @@
     "patch:toolchain": "mkdir -p libs && node ../tools/patch_aiot_toolchain.js",
     "build:prod": "npm run patch:toolchain && node ../tools/with_generated_version.js aiot-cli -c -q -p",
     "check": "npm run patch:toolchain && node ../tools/with_generated_version.js aiot-cli check",
-    "test:auth": "node ../tools/test_auth_state_machines.js"
+    "test:auth": "node ../tools/test_auth_state_machines.js",
+    "test:chatty": "node ../tools/test_chatty_avatar_resolution.js"
   },
   "devDependencies": {
     "@rollup/plugin-typescript": "^12.1.3",

@@ -140,9 +140,36 @@ export let IWARA_API_URL = '';
 
 // Chat / websocket URLs
 export let CHATY_API_URL = '';
-export const CHATY_AVATAR_URL = 'http://103.40.14.174:27447/avatar';
+export const CHATY_AVATAR_URL = 'https://api.loliyc.com/avatar';
 export let CHATY_WS_URL = '';
 export const WUZIQ_WS_URL = 'ws://103.40.14.174:27448/ws';
+
+export function normalizeChatyAvatarUrl(candidate) {
+  var value = typeof candidate === 'string' ? candidate.trim() : '';
+  if (!value || /\s/.test(value)) return '';
+  var authorityMatch = value.match(/^https:\/\/([^/?#]+)(?:[/?#]|$)/i);
+  if (!authorityMatch) return '';
+  var authority = authorityMatch[1];
+  if (authority.indexOf('@') >= 0 || authority.indexOf('..') >= 0) return '';
+  if (!/^(?:\[[0-9a-f:.]+\]|[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?)(?::[0-9]{1,5})?$/i.test(authority)) return '';
+  if (/^https:\/\/103\.40\.14\.174(?::27447)?\/avatar(?:[/?#]|$)/i.test(value)) return '';
+  return value;
+}
+
+export function createChatyAvatarProxyUrl(id) {
+  var safeId = String(id === undefined || id === null ? '' : id).trim();
+  if (!safeId) return '';
+  return CHATY_AVATAR_URL + '?cache=' + encodeURIComponent(safeId);
+}
+
+export function resolveChatyAvatarUrl(candidates, id) {
+  var list = Array.isArray(candidates) ? candidates : [candidates];
+  for (var i = 0; i < list.length; i++) {
+    var normalized = normalizeChatyAvatarUrl(list[i]);
+    if (normalized) return normalized;
+  }
+  return createChatyAvatarProxyUrl(id);
+}
 
 // Auth URLs
 export const AUTH_LOGIN_URL = joinUrl(AUTH_API_BASE_URL, '/login');
