@@ -49,7 +49,7 @@
     </div>
 
     <!-- ===== 视频详情 / 播放弹窗 ===== -->
-    <div v-if="showModal" class="ov" @click="eatEvent">
+    <div v-if="showModal" class="ov" @click.stop="eatEvent">
       <div class="pn">
         <text class="p-title">{{ currentVideo.title }}</text>
         <text class="p-meta">{{ detailMeta }}</text>

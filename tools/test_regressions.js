@@ -176,6 +176,14 @@ assert.deepStrictEqual(tapVueFiles, [
 assert(bilis.includes('acceptInlineControlEvent'));
 assert(keyboard.includes('onCandidateTap'));
 assert(video.includes('gesturePrimaryEventType'));
+const allVueSources = listVueFiles(path.join(root, 'ui/src'))
+  .map(function (file) { return fs.readFileSync(file, 'utf8'); })
+  .join('\n');
+assert(!allVueSources.includes('@click="eatEvent"'));
+assert(!allVueSources.includes('@tap="eatEvent"'));
+assert(read('ui/src/pages/apps/music.vue').includes('class="modal-content" @click.stop="eatEvent"'));
+assert(read('ui/src/pages/apps/wyyyy.vue').includes('class="modal-content" @click.stop="eatEvent"'));
+assert(read('ui/src/pages/tools/gallery.vue').includes('class="video-card" @click.stop="eatEvent"'));
 
 // Bilibili covers, owner row, comment image viewer and bounded action requests.
 assert(bilis.includes(':src="detailCoverUrl"'));

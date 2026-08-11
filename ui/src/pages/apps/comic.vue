@@ -35,7 +35,7 @@
       </div>
     </scroller>
 
-    <div v-if="showAlbum && !showReader" class="overlay" @click="eatEvent">
+    <div v-if="showAlbum && !showReader" class="overlay" @click.stop="eatEvent">
       <div class="panel">
         <text class="panel-title">{{ album.title || '加载中...' }}</text>
         <text class="panel-meta">{{ albumMeta }}</text>
@@ -72,7 +72,7 @@
       </div>
     </div>
 
-    <div v-if="showReader" class="reader" @click="eatEvent">
+    <div v-if="showReader" class="reader" @click.stop="eatEvent">
       <div v-show="rShowSidebar" class="reader-sidebar">
         <div class="reader-sidebar-inner">
           <div class="reader-icon-button" @click="closeReader">
@@ -130,7 +130,7 @@
       </div>
 
       <div v-if="rShowSettings" class="settings-mask" @click="toggleReaderSettings">
-        <div class="settings-panel" @click="eatEvent">
+        <div class="settings-panel" @click.stop="eatEvent">
           <text class="settings-title">阅读设置</text>
           <div class="settings-card">
             <div class="settings-card-head">

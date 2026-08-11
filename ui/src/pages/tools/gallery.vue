@@ -59,7 +59,7 @@
 
     <!-- 视频操作卡片 -->
     <div v-if="selectedVideo" class="overlay" @click="closeVideoCard">
-      <div class="video-card" @click="eatEvent">
+      <div class="video-card" @click.stop="eatEvent">
         <div class="video-card-thumb">
           <image
             v-if="selectedVideo.thumbReady && selectedVideo.thumbPath"
@@ -95,9 +95,9 @@
           scroll-direction="vertical"
           show-scrollbar="false"
           :style="previewVScrollerStyle"
-          @click="eatEvent"
+          @click.stop="eatEvent"
         >
-          <div class="preview-canvas" :style="previewCanvasStyle" @click="eatEvent">
+          <div class="preview-canvas" :style="previewCanvasStyle" @click.stop="eatEvent">
             <image
               class="preview"
               :style="previewImageStyle"

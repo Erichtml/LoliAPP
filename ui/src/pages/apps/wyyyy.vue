@@ -258,7 +258,7 @@
     </div>
 
     <div v-if="showLoginModal" class="modal-overlay" @click="closeLoginModal">
-      <div class="modal-content" @click="eatEvent">
+      <div class="modal-content" @click.stop="eatEvent">
         <text class="modal-title">网易云登录</text>
         <div v-if="qrImage" class="qrcode-wrap">
           <image class="qrcode-img" :src="qrImage"></image>
@@ -287,7 +287,7 @@
     </div>
 
     <div v-if="showLogoutModal" class="modal-overlay" @click="showLogoutModal = false">
-      <div class="modal-content" @click="eatEvent">
+      <div class="modal-content" @click.stop="eatEvent">
         <text class="modal-title">退出登录</text>
         <text class="login-tip" style="margin-bottom: 24px;">确定要退出当前网易云账号吗？</text>
         <div class="login-actions">
@@ -302,7 +302,7 @@
     </div>
 
     <div v-if="showSearchHistoryModal" class="modal-overlay" @click="showSearchHistoryModal = false">
-      <div class="modal-content" @click="eatEvent">
+      <div class="modal-content" @click.stop="eatEvent">
         <text class="modal-title">搜索记录</text>
         <scroller class="modal-scroll">
           <div v-if="searchHistory.length === 0" class="empty-state">

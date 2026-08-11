@@ -267,7 +267,7 @@
     </div>
 
     <!-- 视频详情弹窗（全屏：左列信息+按钮，右列滚动评论区） -->
-    <div v-if="showModal" class="ov" @click="eatEvent" @tap="eatEvent">
+    <div v-if="showModal" class="ov" @click.stop="eatEvent" @tap.stop="eatEvent">
       <div class="pn pn-full">
         <scroller class="dt-left" scroll-direction="vertical" show-scrollbar="true" :scrollable="!inlinePlayerLocksScroll">
           <div class="dt-cover-wrap" :style="detailCoverStyle" @click="onDetailCoverActivate" @tap="onDetailCoverActivate">

@@ -252,7 +252,7 @@
     
     <!-- 排行榜选择弹窗 -->
     <div v-if="showRankModal" class="modal-overlay" @click="showRankModal = false">
-      <div class="modal-content" @click="eatEvent">
+      <div class="modal-content" @click.stop="eatEvent">
         <text class="modal-title">选择排行榜</text>
         <scroller class="modal-scroll">
           <div v-for="(rk, ri) in rankList" :key="'rk' + ri" class="modal-list-item" @click="loadRank(rk.id, rk.name)">
@@ -296,7 +296,7 @@
 
     <!-- 登录弹窗 -->
     <div v-if="showLoginModal" class="modal-overlay" @click="closeLoginModal">
-      <div class="modal-content" @click="eatEvent">
+      <div class="modal-content" @click.stop="eatEvent">
         <text class="modal-title">QQ 扫码登录</text>
         <div v-if="qrcodeBase64" class="qrcode-wrap">
           <image class="qrcode-img" :src="qrcodeBase64"></image>
@@ -311,7 +311,7 @@
 
     <!-- 退出登录确认弹窗 (修复此处) -->
     <div v-if="showLogoutModal" class="modal-overlay" @click="showLogoutModal = false">
-      <div class="modal-content" @click="eatEvent">
+      <div class="modal-content" @click.stop="eatEvent">
         <text class="modal-title">退出登录</text>
         <text class="login-tip" style="margin-bottom: 24px;">确定要退出当前账号吗？</text>
         <div style="flex-direction: row; justify-content: space-around; width: 100%;">
