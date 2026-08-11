@@ -59,7 +59,7 @@
             <text class="cl-preview">{{ chat.lastMsg || '...' }}</text>
           </div>
           <div class="cl-del" @click="deleteChat(chat)">
-            <text class="cl-del-t" style="pointer-events: none;">×</text>
+            <text class="cl-del-t">×</text>
           </div>
         </div>
         <div v-if="chatList.length === 0" class="side-empty">
@@ -263,7 +263,7 @@
               <text :class="['mdl-name', currentPresetName === p.name ? 'text-accent' : '']">{{ p.name }}</text>
             </div>
             <div class="cl-del" @click="deletePreset(pi)">
-              <text class="cl-del-t" style="pointer-events: none;">×</text>
+              <text class="cl-del-t">×</text>
             </div>
           </div>
           <div v-if="presets.length === 0" style="padding: 20px; align-items: center;">

@@ -204,6 +204,18 @@ assert(onionPage.includes('schedulePageTask(fn, delay)'));
 assert(onionPage.includes('this._pageAlive = false'));
 assert(onionPage.includes('clearTimeout(timers[i])'));
 assert(!onionPage.includes('self.$nextTick(function() { setTimeout(run'));
+const musicPage = read('ui/src/pages/apps/music.vue');
+const neteasePage = read('ui/src/pages/apps/wyyyy.vue');
+[musicPage, neteasePage].forEach(function (source) {
+  assert(source.includes('this._activeDownloadTasks = []'));
+  assert(source.includes('cancelActiveDownloads()'));
+  assert(source.includes('task.handle.abort()'));
+  assert(source.includes("task.reject(new Error('page closed'))"));
+  assert(source.includes('if (this._pageAlive) this.showToast'));
+  assert(source.includes('clearTimeout(this._bridgeInitTimer)'));
+  assert(source.includes('clearTimeout(this._initialLoadTimer)'));
+});
+assert(!allVueSources.includes('pointer-events'));
 
 // Bilibili covers, owner row, comment image viewer and bounded action requests.
 assert(bilis.includes(':src="detailCoverUrl"'));

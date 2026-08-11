@@ -158,7 +158,7 @@
                   <div class="song-bottom-row">
                     <text class="song-sub song-album">{{ formatMs(getSongDurationMs(s)) }}</text>
                     <div class="song-download-btn" @click.stop="downloadSong(s)">
-                      <text class="song-download-txt" style="pointer-events: none;">{{ isSongDownloading(s) ? '下载中' : '下载' }}</text>
+                      <text class="song-download-txt">{{ isSongDownloading(s) ? '下载中' : '下载' }}</text>
                     </div>
                   </div>
                 </div>
@@ -490,9 +490,15 @@ export default {
   },
 
   mounted() {
-    setTimeout(() => {
+    this._pageAlive = true;
+    this._activeDownloadTasks = [];
+    this._bridgeInitTimer = setTimeout(() => {
+      this._bridgeInitTimer = null;
+      if (!this._pageAlive) return;
       this.initBridge();
-      setTimeout(() => {
+      this._initialLoadTimer = setTimeout(() => {
+        this._initialLoadTimer = null;
+        if (!this._pageAlive) return;
         this.loadCredentials();
         this.goHot();
         // 核心：启动高频读取桌面状态
@@ -756,7 +762,21 @@ export default {
     },
     waitForDownload(handle, song, savedPath, ext) {
       return new Promise((resolve, reject) => {
-        let timer = setInterval(() => {
+        const task = { timer: null, handle: handle, reject: reject, settled: false };
+        if (!Array.isArray(this._activeDownloadTasks)) this._activeDownloadTasks = [];
+        this._activeDownloadTasks.push(task);
+        const finishTask = (error) => {
+          if (task.settled) return;
+          task.settled = true;
+          if (task.timer) clearInterval(task.timer);
+          this._activeDownloadTasks = (this._activeDownloadTasks || []).filter(item => item !== task);
+          if (handle && typeof handle.destroy === 'function') {
+            try { handle.destroy(); } catch (e) {}
+          }
+          if (error) reject(error);
+          else Promise.resolve(this.saveLocalSongMeta(song, savedPath, ext)).then(resolve).catch(reject);
+        };
+        task.timer = setInterval(() => {
           try {
             let events = handle && typeof handle.poll === 'function' ? handle.poll() : [];
             let done = false;
@@ -772,25 +792,31 @@ export default {
             }
             if (!done && handle && typeof handle.isFinished === 'function' && handle.isFinished()) done = true;
             if (!done) return;
-            clearInterval(timer);
-            if (handle && typeof handle.destroy === 'function') {
-              try { handle.destroy(); } catch (e) {}
-            }
             if (errorMsg) {
-              reject(new Error(errorMsg));
+              finishTask(new Error(errorMsg));
               return;
             }
-            Promise.resolve(this.saveLocalSongMeta(song, savedPath, ext)).then(() => {
-              resolve();
-            }).catch(reject);
+            finishTask(null);
           } catch (e) {
-            clearInterval(timer);
-            if (handle && typeof handle.destroy === 'function') {
-              try { handle.destroy(); } catch (e2) {}
-            }
-            reject(e);
+            finishTask(e);
           }
         }, 400);
+      });
+    },
+    cancelActiveDownloads() {
+      const tasks = Array.isArray(this._activeDownloadTasks) ? this._activeDownloadTasks.slice() : [];
+      this._activeDownloadTasks = [];
+      tasks.forEach(task => {
+        if (!task || task.settled) return;
+        task.settled = true;
+        if (task.timer) clearInterval(task.timer);
+        if (task.handle && typeof task.handle.abort === 'function') {
+          try { task.handle.abort(); } catch (e) {}
+        }
+        if (task.handle && typeof task.handle.destroy === 'function') {
+          try { task.handle.destroy(); } catch (e) {}
+        }
+        if (typeof task.reject === 'function') task.reject(new Error('page closed'));
       });
     },
     async resolveDownloadUrl(song) {
@@ -880,11 +906,11 @@ export default {
         } else {
           throw new Error('download unavailable');
         }
-        this.showToast('下载完成');
+        if (this._pageAlive) this.showToast('下载完成');
       } catch (e) {
-        this.showToast('下载失败');
+        if (this._pageAlive) this.showToast('下载失败');
       } finally {
-        this.setSongDownloading(song.song_mid, false);
+        if (this._pageAlive) this.setSongDownloading(song.song_mid, false);
       }
     },
     normalizeQqMusicCredentials(raw) {
@@ -1351,7 +1377,13 @@ export default {
   },
 
   beforeDestroy() {
+    this._pageAlive = false;
     clearDesktopActivity(this, 'apps_music');
+    if (this._bridgeInitTimer) clearTimeout(this._bridgeInitTimer);
+    if (this._initialLoadTimer) clearTimeout(this._initialLoadTimer);
+    this._bridgeInitTimer = null;
+    this._initialLoadTimer = null;
+    this.cancelActiveDownloads();
     this.stopPolling();
     if (this.syncTimer) clearInterval(this.syncTimer);
     if (this.toastTimer) clearTimeout(this.toastTimer);
