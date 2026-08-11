@@ -926,6 +926,54 @@ export default {
       if (!payload || typeof payload !== 'object') return '未知错误';
       return payload.error || payload.message || payload.msg || '未知错误';
     },
+    describeQqRefreshPayload(payload) {
+      let fields = [];
+      const safeName = (name) => {
+        let text = String(name || '').replace(/[^a-zA-Z0-9_.\[\]-]/g, '_');
+        return text.slice(0, 48) || 'field';
+      };
+      const walk = (value, path, depth) => {
+        if (fields.length >= 48 || depth > 5) return;
+        if (Array.isArray(value)) {
+          fields.push({ path: path || '$', type: 'array', length: value.length });
+          for (let i = 0; i < value.length && i < 8; i++) walk(value[i], (path || '$') + '[' + i + ']', depth + 1);
+          return;
+        }
+        if (value && typeof value === 'object') {
+          fields.push({ path: path || '$', type: 'object', length: Object.keys(value).length });
+          Object.keys(value).slice(0, 24).forEach((key) => {
+            walk(value[key], (path ? path + '.' : '') + safeName(key), depth + 1);
+          });
+          return;
+        }
+        fields.push({
+          path: path || '$',
+          type: value === null ? 'null' : typeof value,
+          length: typeof value === 'string' ? value.length : 0
+        });
+      };
+      walk(payload, '', 0);
+      return fields;
+    },
+    appendQqRefreshLog(stage, res, payload, result) {
+      if (!this.Dbase || typeof this.Dbase.appendLog !== 'function') return;
+      try {
+        let rawCode = payload && typeof payload === 'object' ? payload.code : null;
+        let numericCode = rawCode === null || rawCode === undefined || rawCode === '' ? null : Number(rawCode);
+        this.Dbase.appendLog('qqmusic_refresh', JSON.stringify({
+          time: new Date().toISOString(),
+          stage: String(stage || 'unknown').slice(0, 32),
+          http: res && Number.isFinite(Number(res.status)) ? Number(res.status) : 0,
+          code: Number.isFinite(numericCode) ? numericCode : null,
+          result: String(result || '').slice(0, 32),
+          fields: this.describeQqRefreshPayload(payload)
+        }));
+      } catch (e) {}
+    },
+    isQqInPlaceRefreshSuccess(payload) {
+      if (!payload || typeof payload !== 'object' || Number(payload.code) !== 0) return false;
+      return String(payload.error || payload.message || payload.msg || '').trim() === '访问成功';
+    },
     getQqRefreshState(uin) {
       if (!this.Dbase || !uin) return null;
       try {
@@ -996,22 +1044,32 @@ export default {
         }
       }
 
-      let query = [
-        'uin=' + encodeURIComponent(uin),
-        'music_key=' + encodeURIComponent(musicKey)
-      ];
-      // 文档要求失效 cookie 刷新时携带 refresh_key / refresh_token
-      if (currentCreds && currentCreds.refresh_key) query.push('refresh_key=' + encodeURIComponent(currentCreds.refresh_key));
-      if (currentCreds && currentCreds.refresh_token) query.push('refresh_token=' + encodeURIComponent(currentCreds.refresh_token));
+      let requestBody = {
+        uin: uin,
+        musickey: musicKey,
+        music_key: musicKey
+      };
+      // 兼容未来返回 refresh material 的服务端；空字段不发送。
+      if (currentCreds && currentCreds.refresh_key) requestBody.refresh_key = currentCreds.refresh_key;
+      if (currentCreds && currentCreds.refresh_token) requestBody.refresh_token = currentCreds.refresh_token;
 
       // 该接口仅 api.loliyc.com（direct 节点）有部署，宿迁等节点旧版后端无此路由，固定域名避免随路由模式漂移
       this.credentialStatus = 'refreshing';
-      let task = this.Fetch.fetch('https://api.loliyc.com/music/cookie/refresh?' + query.join('&'), {
-        method: 'GET',
+      let task = this.Fetch.fetch('https://api.loliyc.com/music/cookie/refresh', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(requestBody),
         timeout: 15
       }).then(res => {
-        if (!res || !res.ok) throw new Error('HTTP ' + (res ? res.status : 0));
-        let data = JSON.parse(this.resText(res));
+        let data = null;
+        try {
+          data = JSON.parse(this.resText(res));
+        } catch (e) {
+          this.credentialStatus = 'network_error';
+          this.appendQqRefreshLog('json_error', res, null, 'temporary_failure');
+          if (manual) this.showToast('刷新服务返回异常');
+          return false;
+        }
         let creds = this.extractRefreshCredentials(data);
         if ((data.code === 1 || data.code === 200 || data.code === 0) && creds && creds.music_key) {
           if (!creds.nickname && currentCreds && currentCreds.nickname) creds.nickname = currentCreds.nickname;
@@ -1025,21 +1083,39 @@ export default {
           if (this.Dbase) this.Dbase.write('qqmusic_credentials', this.credentials);
           this.saveQqRefreshState(uin, Date.now());
           this.userInfo = { nick: this.credentials.nickname || this.credentials.qq_number || '' };
+          this.appendQqRefreshLog('response', res, data, 'success_credentials');
           if (manual) this.showToast('Cookie 刷新成功');
           return true;
         }
-        let message = this.getRefreshErrorMessage(data);
+        // 当前代理会把 vkeys 的就地续期成功包装成 HTTP 500/code=0/“访问成功”，
+        // 且不会返回新 musickey。此时保留原 key 即为正确结果。
+        if (this.isQqInPlaceRefreshSuccess(data)) {
+          this.credentials = this.normalizeQqMusicCredentials(Object.assign({}, currentCreds || {}, this.credentials || {}));
+          this.isLoggedIn = true;
+          this.credentialStatus = 'valid';
+          if (this.Dbase) this.Dbase.write('qqmusic_credentials', this.credentials);
+          this.saveQqRefreshState(uin, Date.now());
+          this.userInfo = { nick: this.credentials.nickname || this.credentials.qq_number || '' };
+          this.appendQqRefreshLog('response', res, data, 'success_in_place');
+          if (manual) this.showToast('Cookie 刷新成功');
+          return true;
+        }
         if (this.isConfirmedQqCredentialError(data)) {
           this.credentialStatus = 'invalid';
           this.isLoggedIn = false;
         } else {
           this.credentialStatus = 'network_error';
         }
-        if (manual || this.credentialStatus === 'invalid') this.showToast('Cookie 刷新失败: ' + message);
+        this.appendQqRefreshLog(res && res.ok ? 'business_error' : 'http_error', res, data,
+          this.credentialStatus === 'invalid' ? 'credential_invalid' : 'temporary_failure');
+        if (manual || this.credentialStatus === 'invalid') {
+          this.showToast(this.credentialStatus === 'invalid' ? 'Cookie 已失效，请重新登录' : '刷新服务暂时不可用');
+        }
         return false;
       }).catch((e) => {
         this.credentialStatus = 'network_error';
-        if (manual) this.showToast('请求异常: ' + String(e.message || e).slice(0, 30));
+        this.appendQqRefreshLog('network_error', null, null, 'temporary_failure');
+        if (manual) this.showToast('刷新服务暂时不可用');
         return false;
       });
       this.cookieRefreshPromise = task.then((result) => {

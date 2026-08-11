@@ -214,11 +214,13 @@ async function testQq() {
     MUSIC_API_URL: 'https://music.invalid', openKeyboard() {}, clearDesktopActivity() {}, markDesktopActivity() {}
   });
   const store = {};
+  const qqLogs = [];
+  const requests = [];
   let resolveFetch;
   let calls = 0;
   const vm = instance(music, {
-    Fetch: { fetch() { calls++; return new Promise(resolve => { resolveFetch = resolve; }); } },
-    Dbase: { read(k) { return store[k]; }, write(k, v) { store[k] = v; }, delete(k) { delete store[k]; } },
+    Fetch: { fetch(url, options) { calls++; requests.push({ url, options }); return new Promise(resolve => { resolveFetch = resolve; }); } },
+    Dbase: { read(k) { return store[k]; }, write(k, v) { store[k] = v; }, delete(k) { delete store[k]; }, appendLog(k, v) { qqLogs.push(k + ':' + v); } },
     credentials: { music_key: 'old-key', musickey: 'old-key', qq_number: '10001', uin: '10001', nickname: 'Nick', refresh_key: 'keep-rk', refresh_token: 'keep-rt' },
     isLoggedIn: true, credentialStatus: 'valid', cookieRefreshPromise: null, userInfo: {}, toastMsg: '', toastTimer: null,
     showToast() {}
@@ -227,6 +229,11 @@ async function testQq() {
   const second = vm.refreshCookie(false);
   assert.strictEqual(first, second);
   assert.strictEqual(calls, 1, 'manual and automatic refresh must share one request');
+  assert.strictEqual(requests[0].url, 'https://api.loliyc.com/music/cookie/refresh');
+  assert.strictEqual(requests[0].options.method, 'POST');
+  assert(!requests[0].url.includes('old-key'), 'credential must not appear in refresh URL');
+  assert.deepStrictEqual(Object.keys(JSON.parse(requests[0].options.body)).sort(),
+    ['music_key', 'musickey', 'refresh_key', 'refresh_token', 'uin'].sort());
   resolveFetch(response({ code: 1, data: { credentials: { music_key: 'new-key' } } }));
   assert.strictEqual(await first, true);
   assert.strictEqual(vm.credentials.music_key, 'new-key');
@@ -234,6 +241,32 @@ async function testQq() {
   assert.strictEqual(vm.credentials.refresh_key, 'keep-rk');
   assert.strictEqual(vm.credentials.refresh_token, 'keep-rt');
   assert.strictEqual(store.qqmusic_last_refresh_v2.uin, '10001');
+  ['old-key', 'new-key', '10001', 'keep-rk', 'keep-rt'].forEach(secret => {
+    assert(!qqLogs.join('\n').includes(secret), 'redacted QQ refresh log leaked: ' + secret);
+  });
+
+  const inPlaceStore = {};
+  const inPlaceLogs = [];
+  const inPlace = instance(music, {
+    Fetch: { fetch(url, options) {
+      assert.strictEqual(url, 'https://api.loliyc.com/music/cookie/refresh');
+      assert.strictEqual(options.method, 'POST');
+      return Promise.resolve(response({ code: 0, error: '访问成功' }, 500));
+    } },
+    Dbase: { read(k) { return inPlaceStore[k]; }, write(k, v) { inPlaceStore[k] = v; }, delete(k) { delete inPlaceStore[k]; }, appendLog(k, v) { inPlaceLogs.push(k + ':' + v); } },
+    credentials: { music_key: 'in-place-secret', musickey: 'in-place-secret', qq_number: '998877', uin: '998877', nickname: 'Saved' },
+    isLoggedIn: true, credentialStatus: 'valid', cookieRefreshPromise: null, userInfo: {}, toastMsg: '', toastTimer: null,
+    showToast() {}
+  });
+  assert.strictEqual(await inPlace.refreshCookie(true), true, 'HTTP 500/code=0 access-success must be accepted as in-place renewal');
+  assert.strictEqual(inPlace.credentials.music_key, 'in-place-secret');
+  assert.strictEqual(inPlace.isLoggedIn, true);
+  assert.strictEqual(inPlace.credentialStatus, 'valid');
+  assert.strictEqual(inPlaceStore.qqmusic_last_refresh_v2.uin, '998877');
+  assert(inPlaceLogs.join('\n').includes('success_in_place'));
+  ['in-place-secret', '998877'].forEach(secret => {
+    assert(!inPlaceLogs.join('\n').includes(secret), 'in-place refresh log leaked: ' + secret);
+  });
 
   calls = 0;
   assert.strictEqual(await vm.refreshCookie(false), true);
@@ -245,7 +278,7 @@ async function testQq() {
   assert.strictEqual(vm.isLoggedIn, true);
   assert.strictEqual(vm.credentialStatus, 'network_error');
 
-  vm.Fetch = { fetch() { return Promise.resolve(response({ code: 500, message: 'Cookie 已过期' })); } };
+  vm.Fetch = { fetch() { return Promise.resolve(response({ code: 0, message: 'Cookie 已过期' }, 500)); } };
   assert.strictEqual(await vm.refreshCookie(true), false);
   assert.strictEqual(vm.isLoggedIn, false);
   assert.strictEqual(vm.credentialStatus, 'invalid');
