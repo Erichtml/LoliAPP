@@ -3,7 +3,7 @@
     <div v-if="view === 'shelf'" class="page">
       <scroller class="shelf-scroll" scroll-direction="horizontal" show-scrollbar="false">
         <div class="shelf-row">
-          <div class="shelf-card shelf-card--search" :style="shelfSearchCardStyle" @click="openSearch" @tap="openSearch">
+          <div class="shelf-card shelf-card--search" :style="shelfSearchCardStyle" @click="openSearch">
             <div class="search-card-inner">
               <text class="search-card-icon" style="pointer-events: none;">搜</text>
               <text class="search-card-txt" style="pointer-events: none;">搜索书籍</text>
@@ -43,10 +43,10 @@
 
     <div v-if="view === 'search'" class="page">
       <div class="page-head">
-        <div class="head-back" @click="showShelf" @tap="showShelf">
+        <div class="head-back" @click="showShelf">
           <text class="head-back-icon" style="pointer-events: none;">‹</text>
         </div>
-        <div class="search-bar" @click="openKeyboard" @tap="openKeyboard">
+        <div class="search-bar" @click="openKeyboard">
           <text class="search-bar-icon" style="pointer-events: none;">搜</text>
           <text class="search-bar-kw" :style="keyword ? { color: '#e4e4e7' } : {}" style="pointer-events: none;">
             {{ keyword || '点击输入书名...' }}
@@ -62,7 +62,6 @@
             :key="'sr-' + idx"
             class="shelf-card"
             @click="openBookChapters(book)"
-            @tap="openBookChapters(book)"
           >
             <image class="shelf-cover" :src="book.cover" mode="aspectFit" resize="contain"></image>
             <div class="shelf-card-info">
@@ -77,20 +76,20 @@
 
     <div v-if="view === 'chapters'" class="page">
       <div class="page-head">
-        <div class="head-back" @click="goBack" @tap="goBack">
+        <div class="head-back" @click="goBack">
           <text class="head-back-icon" style="pointer-events: none;">‹</text>
         </div>
         <div class="head-book-info">
           <text class="head-book-name">{{ currentBook.name }}</text>
         </div>
         <div class="head-spacer"></div>
-        <div class="jump-btn" @click="resumeAudiobookFromProgress" @tap="resumeAudiobookFromProgress">
+        <div class="jump-btn" @click="resumeAudiobookFromProgress">
           <text class="jump-btn-txt" style="pointer-events: none;">听书</text>
         </div>
-        <div class="jump-btn" @click="cycleTone" @tap="cycleTone">
+        <div class="jump-btn" @click="cycleTone">
           <text class="jump-btn-txt" style="pointer-events: none;">{{ toneLabel }}</text>
         </div>
-        <div class="jump-btn" @click="openJumpInput" @tap="openJumpInput">
+        <div class="jump-btn" @click="openJumpInput">
           <text class="jump-btn-txt" style="pointer-events: none;">跳转</text>
         </div>
         <text class="page-sub" v-if="isLoading" style="color: #ff9f0a; margin-left: 8px">加载中</text>
@@ -105,7 +104,6 @@
               class="chap-cell"
               :style="item.idx === lastReadIdx ? { backgroundColor: '#27272a', borderColor: '#3f3f46' } : {}"
               @click="readChapter(item.chap, item.idx)"
-              @tap="readChapter(item.chap, item.idx)"
             >
               <text class="chap-cell-num" style="pointer-events: none;">{{ item.idx + 1 }}</text>
               <text
@@ -122,45 +120,43 @@
     <div v-if="view === 'read'" class="page">
       <div class="read-bar">
         <div class="read-bar-left">
-          <div class="head-back" @click="backToChapters" @tap="backToChapters">
+          <div class="head-back" @click="backToChapters">
             <text class="head-back-icon" style="pointer-events: none;">‹</text>
           </div>
           <text class="read-bar-title">{{ currentChap.title }}</text>
         </div>
         <div class="read-bar-right">
-          <div class="nav-arrow" @click="changeFontSize(-2)" @tap="changeFontSize(-2)">
+          <div class="nav-arrow" @click="changeFontSize(-2)">
             <text class="nav-arrow-txt" style="pointer-events: none;">A-</text>
           </div>
-          <div class="nav-arrow" @click="changeFontSize(2)" @tap="changeFontSize(2)">
+          <div class="nav-arrow" @click="changeFontSize(2)">
             <text class="nav-arrow-txt" style="pointer-events: none;">A+</text>
           </div>
-          <div class="nav-arrow" @click="listenDockCollapsed = !listenDockCollapsed" @tap="listenDockCollapsed = !listenDockCollapsed">
+          <div class="nav-arrow" @click="listenDockCollapsed = !listenDockCollapsed">
             <text class="nav-arrow-txt" style="pointer-events: none;">{{ listenDockCollapsed ? '听书' : '收起' }}</text>
           </div>
-          <div class="nav-arrow" @click="cycleAutoReadMode" @tap="cycleAutoReadMode">
+          <div class="nav-arrow" @click="cycleAutoReadMode">
             <text class="nav-arrow-txt" style="pointer-events: none;">{{ autoReadModeLabel }}</text>
           </div>
-          <div class="nav-arrow" v-if="autoReadMode !== 'off'" @click="cycleAutoReadSpeed" @tap="cycleAutoReadSpeed">
+          <div class="nav-arrow" v-if="autoReadMode !== 'off'" @click="cycleAutoReadSpeed">
             <text class="nav-arrow-txt" style="pointer-events: none;">{{ autoReadSpeedLabel }}</text>
           </div>
-          <div class="nav-arrow" v-if="autoReadMode !== 'off'" @click="toggleAutoReading" @tap="toggleAutoReading">
+          <div class="nav-arrow" v-if="autoReadMode !== 'off'" @click="toggleAutoReading">
             <text class="nav-arrow-txt" style="pointer-events: none;">{{ autoReadPaused ? '继续' : '暂停' }}</text>
           </div>
           <div
             class="nav-arrow"
             :style="activeChapIdx <= 0 ? { opacity: '0.25' } : {}"
             @click="manualPrevChapter"
-            @tap="manualPrevChapter"
           >
             <text class="nav-arrow-txt" style="pointer-events: none;">‹ 上一章</text>
           </div>
-          <div class="jump-btn" @click="openJumpInput" @tap="openJumpInput">
+          <div class="jump-btn" @click="openJumpInput">
             <text class="jump-btn-txt" style="pointer-events: none;">{{ activeChapIdx + 1 }}/{{ chapterList.length }}</text>
           </div>
           <div
             class="nav-arrow nav-arrow--refresh"
             @click="refreshCurrentChapter"
-            @tap="refreshCurrentChapter"
           >
             <text class="nav-arrow-txt" style="pointer-events: none;">刷新本章</text>
           </div>
@@ -168,7 +164,6 @@
             class="nav-arrow"
             :style="activeChapIdx >= chapterList.length - 1 ? { opacity: '0.25' } : {}"
             @click="manualNextChapter"
-            @tap="manualNextChapter"
           >
             <text class="nav-arrow-txt" style="pointer-events: none;">下一章 ›</text>
           </div>
@@ -178,24 +173,24 @@
         <div class="read-progress-fill" :style="{ width: readPercent + '%' }"></div>
       </div>
       <div class="listen-dock" v-if="!listenDockCollapsed">
-        <div class="listen-info" @click="toggleChapterAudiobook" @tap="toggleChapterAudiobook">
+        <div class="listen-info" @click="toggleChapterAudiobook">
           <text class="listen-title">{{ currentAudioLabel }}</text>
           <text class="listen-sub">{{ currentAudioStatus }}</text>
         </div>
         <div class="listen-actions">
-          <div class="listen-btn" @click="playPrevAudio" @tap="playPrevAudio">
+          <div class="listen-btn" @click="playPrevAudio">
             <text class="listen-btn-txt" style="pointer-events: none;">上一集</text>
           </div>
-          <div class="listen-btn listen-btn--primary" @click="toggleChapterAudiobook" @tap="toggleChapterAudiobook">
+          <div class="listen-btn listen-btn--primary" @click="toggleChapterAudiobook">
             <text class="listen-btn-txt" style="pointer-events: none;">{{ audiobookActive && audioPlaying ? '暂停' : '播放' }}</text>
           </div>
-          <div class="listen-btn" @click="playNextAudio" @tap="playNextAudio">
+          <div class="listen-btn" @click="playNextAudio">
             <text class="listen-btn-txt" style="pointer-events: none;">下一集</text>
           </div>
-          <div class="listen-btn" @click="cycleTone" @tap="cycleTone">
+          <div class="listen-btn" @click="cycleTone">
             <text class="listen-btn-txt" style="pointer-events: none;">{{ toneLabel }}</text>
           </div>
-          <div class="listen-btn" @click="cycleAudioSpeed" @tap="cycleAudioSpeed">
+          <div class="listen-btn" @click="cycleAudioSpeed">
             <text class="listen-btn-txt" style="pointer-events: none;">{{ speedLabel }}</text>
           </div>
         </div>
@@ -205,14 +200,13 @@
       </div>
       <scroller class="read-body" show-scrollbar="false" ref="readBody"
         :scroll-top="readScrollTop" @scroll="onReadScroll" @touchstart="onReadTouchStart">
-        <div class="read-body-inner" @click="onReadBodyTap" @tap="onReadBodyTap">
+        <div class="read-body-inner" @click="onReadBodyTap">
           <div ref="readTop"></div>
           <text class="read-text" :style="{ fontSize: fontSize + 'px', lineHeight: Math.round(fontSize * 1.7) + 'px' }">{{ currentChap.content }}</text>
           <div class="read-end-nav">
             <div
               class="end-btn end-btn--refresh"
               @click="refreshCurrentChapter"
-              @tap="refreshCurrentChapter"
             >
               <text class="end-btn-txt" style="pointer-events: none;">刷新本章</text>
             </div>
@@ -220,7 +214,6 @@
               class="end-btn"
               :style="activeChapIdx >= chapterList.length - 1 ? { opacity: '0.25' } : {}"
               @click="manualNextChapter"
-              @tap="manualNextChapter"
             >
               <text class="end-btn-txt" style="pointer-events: none;">下一章 →</text>
             </div>
@@ -399,12 +392,6 @@ export default {
       if (this.audioPlaying) return this.formatMs(this.audioPosition) + ' / ' + this.formatMs(this.audioDuration);
       if (this.audioPaused) return '已暂停 · ' + this.formatMs(this.audioPosition);
       return '等待播放';
-    },
-    normalizeDurationToMs: function (duration) {
-      var value = Number(duration || 0);
-      if (!value || value <= 0) return 0;
-      if (value < 3600) return value * 1000;
-      return value;
     }
   },
 
@@ -438,6 +425,12 @@ export default {
   },
 
   methods: {
+    normalizeDurationToMs: function (duration) {
+      var value = Number(duration || 0);
+      if (!value || value <= 0) return 0;
+      if (value < 3600) return value * 1000;
+      return value;
+    },
     changeFontSize: function (delta) {
       this.pauseAutoReading();
       var newSize = this.fontSize + delta;

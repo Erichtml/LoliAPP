@@ -29,6 +29,12 @@ assert(fanqie.includes('[8, 12, 18, 26, 36]'));
 assert(fanqie.includes('client - 32'));
 assert(fanqie.includes('this._autoReadTimer = setTimeout'));
 assert(fanqie.includes('scroll_top:'));
+assert(!fanqie.includes('@tap='));
+const fanqieComputed = fanqie.slice(fanqie.indexOf('computed:'), fanqie.indexOf('mounted:'));
+const fanqieMethods = fanqie.slice(fanqie.indexOf('methods:'));
+assert(!fanqieComputed.includes('normalizeDurationToMs'));
+assert(fanqieMethods.includes('normalizeDurationToMs: function (duration)'));
+assert(fanqie.includes('this.normalizeDurationToMs(state.duration)'));
 
 function pageStep(top, client, height) {
   return Math.min(Math.max(0, height - client), top + Math.max(48, client - 32));
