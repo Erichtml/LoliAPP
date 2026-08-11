@@ -78,8 +78,7 @@
           <div
             v-for="(page, idx) in videoPages"
             :key="idx"
-            class="page-picker-item"
-            :class="{ active: idx === currentPageIndex }"
+            :class="idx === currentPageIndex ? 'page-picker-item-active' : 'page-picker-item'"
             @click="switchToPage(idx)"
           >
             <text class="page-picker-item-text">P{{ page.page || (idx + 1) }}: {{ page.title || '未命名' }}</text>
@@ -1580,7 +1579,7 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
 .page-picker-title { color: #ffffff; font-size: 16px; font-weight: 600; margin-bottom: 12px; text-align: center; }
 .page-picker-scroller { flex: 1; width: 100%; max-height: 400px; }
 .page-picker-item { width: 100%; padding: 12px; margin-bottom: 8px; background-color: rgba(255,255,255,0.1); border-radius: 8px; }
-.page-picker-item.active { background-color: rgba(255,102,153,0.3); }
+.page-picker-item-active { width: 100%; padding: 12px; margin-bottom: 8px; background-color: rgba(255,102,153,0.3); border-radius: 8px; }
 .page-picker-item-text { color: #ffffff; font-size: 14px; lines: 1; text-overflow: ellipsis; }
 .page-picker-close { width: 100%; height: 44px; justify-content: center; align-items: center; margin-top: 12px; }
 .page-picker-close-text { color: #FF6699; font-size: 15px; font-weight: 500; }

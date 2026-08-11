@@ -2798,7 +2798,7 @@ export default {
 .img-pending-del-t-fab { color: #ffffff; font-size: 12px; font-weight: bold; }
 .fab-clear-images { height: 22px; margin-left: 8px; padding-left: 8px; padding-right: 8px; border-radius: 11px; background-color: #3a3f47; justify-content: center; align-items: center; }
 .fab-clear-images-txt { color: #d7d9de; font-size: 12px; }
-.chat-info-capsule { height: 50px; border-radius: 25px; background-color: rgba(42, 45, 51, 0.92); flex-direction: row; align-items: center; padding-left: 16px; padding-right: 10px; margin-right: 0px; flex-shrink: 0; box-shadow: 0px 10px 28px rgba(0, 0, 0, 0.42); }
+.chat-info-capsule { height: 50px; border-radius: 25px; background-color: rgba(42, 45, 51, 0.92); flex-direction: row; align-items: center; padding-left: 16px; padding-right: 10px; margin-right: 0px; flex-shrink: 0; border-width: 1px; border-color: #4b5563; }
 .chat-info-capsule-text { flex: 1; flex-direction: column; justify-content: center; align-items: flex-start; margin-right: 8px; overflow: hidden; }
 .chat-info-capsule-title { width: 100%; color: #f3f4f6; font-size: 14px; font-weight: 600; text-overflow: ellipsis; lines: 1; }
 .chat-info-capsule-sub { width: 100%; color: #aeb4bd; font-size: 11px; margin-top: 2px; text-overflow: ellipsis; lines: 1; }

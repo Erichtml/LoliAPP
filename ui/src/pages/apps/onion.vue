@@ -955,10 +955,9 @@ export default {
   height: 100%;
   background-color: #ffffff;
   border-right-width: 1px;
-  border-right-color: rgba(0, 0, 0, 0.05);
   padding: 20px 16px;
-  /* 阴影效果 */
-  box-shadow: 2px 0 8px rgba(0,0,0,0.02);
+  /* 运行时不支持 box-shadow，用边框保持分隔层级 */
+  border-right-color: rgba(0, 0, 0, 0.08);
 }
 
 .sidebar-header {
@@ -1122,7 +1121,6 @@ export default {
   border-radius: 6px;
   border-width: 1px;
   border-color: rgba(0, 0, 0, 0.45);
-  box-shadow: 0 0 8px rgba(0,0,0,0.1);
   overflow: hidden;
 }
 
@@ -1134,7 +1132,6 @@ export default {
 .vph {
   background-color: transparent;
   border-width: 0;
-  box-shadow: none;
 }
 
 .vi {
@@ -1207,7 +1204,8 @@ export default {
   height: 80%;
   background-color: #ffffff;
   border-radius: 0px;
-  box-shadow: 0 8px 30px rgba(0,0,0,0.15);
+  border-width: 1px;
+  border-color: rgba(0, 0, 0, 0.12);
   overflow: hidden;
 }
 

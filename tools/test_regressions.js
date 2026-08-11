@@ -20,6 +20,13 @@ const fetchCpp = read('jsapi/src/Fetch/Fetch.cpp');
 const fetchS6Cpp = read('jsapi/src_s6/Fetch/Fetch.cpp');
 const qq = read('ui/src/res/qqbot.js');
 const qqPage = read('ui/src/pages/apps/qqbot.vue');
+const camera = read('ui/src/pages/tools/camera.vue');
+const terminalShell = read('ui/src/pages/tools/shell.vue');
+const recordPanel = read('ui/src/pages/apps/tools/RecordPanel.vue');
+const timePanel = read('ui/src/pages/apps/tools/TimePanel.vue');
+const chatyPage = read('ui/src/pages/apps/chaty.vue');
+const assisPage = read('ui/src/pages/apps/assis.vue');
+const onionPage = read('ui/src/pages/apps/onion.vue');
 
 // Novel: both modes, bounded speeds, one-shot scheduling and overlap.
 assert(fanqie.includes("autoReadMode: 'off'"));
@@ -117,6 +124,23 @@ assert.deepStrictEqual(
   ),
   [0, 0, 266, 960]
 );
+
+// Weex drops compound state selectors and several browser-only style values.
+assert(!video.includes('.page-picker-item.active'));
+assert(video.includes("idx === currentPageIndex ? 'page-picker-item-active' : 'page-picker-item'"));
+assert(!camera.includes('.btn-rotate-wrapper.btn-disabled'));
+assert(camera.includes("'btn-rotate-wrapper-disabled' : 'btn-rotate-wrapper'"));
+assert(!terminalShell.includes('.term-shortcut-btn.danger'));
+assert(terminalShell.includes('class="term-shortcut-btn-danger"'));
+assert(!recordPanel.includes('.memo-fab-recording .memo-fab-icon'));
+assert(recordPanel.includes("'memo-fab-icon-recording' : 'memo-fab-icon'"));
+const weexStyleSources = [video, camera, terminalShell, recordPanel, memo, timePanel, chatyPage, qqPage, assisPage, onionPage].join('\n');
+assert(!weexStyleSources.includes('box-shadow:'));
+assert(!weexStyleSources.includes('transition-property: none'));
+assert(!weexStyleSources.includes('transform-origin: center'));
+assert(!weexStyleSources.includes('align-items: baseline'));
+assert(timePanel.includes('transform-origin: 1px 58px'));
+assert(timePanel.includes('align-items: flex-end'));
 
 // Bilibili covers, owner row, comment image viewer and bounded action requests.
 assert(bilis.includes(':src="detailCoverUrl"'));

@@ -1932,7 +1932,7 @@ export default {
 .quick-card-actions { flex-direction: row; }
 .quick-card-btn { height: 30px; min-width: 52px; margin-right: 6px; padding-left: 10px; padding-right: 10px; border-radius: 8px; background-color: #3a3f47; justify-content: center; align-items: center; }
 .quick-card-btn-txt { color: #f3f4f6; font-size: 13px; font-weight: 600; }
-.chat-info-capsule { height: 50px; border-radius: 25px; background-color: rgba(42, 45, 51, 0.92); flex-direction: row; align-items: center; padding-left: 16px; padding-right: 10px; margin-right: 0px; flex-shrink: 0; box-shadow: 0px 10px 28px rgba(0, 0, 0, 0.42); }
+.chat-info-capsule { height: 50px; border-radius: 25px; background-color: rgba(42, 45, 51, 0.92); flex-direction: row; align-items: center; padding-left: 16px; padding-right: 10px; margin-right: 0px; flex-shrink: 0; border-width: 1px; border-color: #4b5563; }
 .chat-info-capsule-text { flex: 1; flex-direction: column; justify-content: center; align-items: flex-start; margin-right: 8px; overflow: hidden; }
 .chat-info-capsule-title { width: 100%; color: #f3f4f6; font-size: 14px; font-weight: 600; text-overflow: ellipsis; lines: 1; }
 .chat-info-capsule-sub { width: 100%; color: #aeb4bd; font-size: 11px; margin-top: 2px; text-overflow: ellipsis; lines: 1; }

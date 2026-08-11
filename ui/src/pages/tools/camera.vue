@@ -19,7 +19,7 @@
         </div>
       </div>
 
-      <div :class="['btn-rotate-wrapper', (isCapturing || isRecording) ? 'btn-disabled' : '']" @click="cycleCaptureRotation">
+      <div :class="(isCapturing || isRecording) ? 'btn-rotate-wrapper-disabled' : 'btn-rotate-wrapper'" @click="cycleCaptureRotation">
         <text :class="['btn-rotate-label', { 'btn-rotate-label-disabled': (isCapturing || isRecording) }]">{{ getCaptureRotationLabel() }}</text>
       </div>
     </div>
@@ -592,7 +592,15 @@ export default {
   background-color: #666666;
 }
 
-.btn-rotate-wrapper.btn-disabled {
+.btn-rotate-wrapper-disabled {
+  width: 70px;
+  height: 36px;
+  margin-top: 12px;
+  justify-content: center;
+  align-items: center;
+  border-width: 1px;
+  border-style: solid;
+  border-radius: 18px;
   border-color: rgba(102, 102, 102, 0.8);
   background-color: rgba(102, 102, 102, 0.15);
 }

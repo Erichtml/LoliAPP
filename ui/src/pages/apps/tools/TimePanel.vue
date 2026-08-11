@@ -405,7 +405,7 @@ export default {
   background-color: rgba(255, 255, 255, 0.3);
   top: 2px;
   left: 59px;
-  transform-origin: center 58px;
+  transform-origin: 1px 58px;
   border-radius: 1px;
 }
 .hand-container {
@@ -484,7 +484,7 @@ export default {
 }
 .stopwatch-time-row {
   flex-direction: row;
-  align-items: baseline;
+  align-items: flex-end;
   margin-bottom: 6px;
 }
 .stopwatch-main {

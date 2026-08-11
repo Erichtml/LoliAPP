@@ -269,8 +269,9 @@ export default {
   justify-content: center;
   align-items: center;
   z-index: 50;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
-  transition-property: transform, opacity, background-color, box-shadow;
+  border-width: 1px;
+  border-color: #374151;
+  transition-property: transform, opacity, background-color;
   transition-duration: 300ms;
   transition-timing-function: cubic-bezier(0.25, 0.1, 0.25, 1);
 }

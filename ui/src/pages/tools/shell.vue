@@ -83,7 +83,7 @@
         <div class="term-shortcut-btn" @click="handleTerminalShortcut('tab')"><text class="term-shortcut-text">TAB</text></div>
         <div class="term-shortcut-btn" @click="handleTerminalShortcut('up')"><text class="term-shortcut-text">UP</text></div>
         <div class="term-shortcut-btn" @click="handleTerminalShortcut('down')"><text class="term-shortcut-text">DN</text></div>
-        <div class="term-shortcut-btn danger" @click="handleTerminalShortcut('del')"><text class="term-shortcut-text">DEL</text></div>
+        <div class="term-shortcut-btn-danger" @click="handleTerminalShortcut('del')"><text class="term-shortcut-text">DEL</text></div>
       </div>
 
       <div class="keys-container">
@@ -1640,7 +1640,7 @@ export default {
 .tab-text-active { color: #ffffff; font-weight: bold; }
 .term-shortcut-row { height: 36px; min-height: 36px; background-color: #1a1a1a; border-bottom-width: 1px; border-bottom-color: #2f2f2f; flex-direction: row; padding-left: 3px; padding-right: 3px; align-items: center; }
 .term-shortcut-btn { flex: 1; height: 28px; margin-left: 2px; margin-right: 2px; background-color: #243040; border-radius: 5px; justify-content: center; align-items: center; }
-.term-shortcut-btn.danger { background-color: #3a2222; }
+.term-shortcut-btn-danger { flex: 1; height: 28px; margin-left: 2px; margin-right: 2px; background-color: #3a2222; border-radius: 5px; justify-content: center; align-items: center; }
 .term-shortcut-text { color: #cfe3ff; font-size: 12px; font-weight: bold; }
 .candidate-box { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: #2d2d2d; flex-direction: row; align-items: center; z-index: 100; }
 .pinyin-preview { padding-left: 10px; padding-right: 10px; background-color: #f0f0f0; height: 100%; justify-content: center; border-right-width: 1px; border-right-color: #cccccc; }
