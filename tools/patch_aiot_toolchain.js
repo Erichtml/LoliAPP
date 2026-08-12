@@ -25,6 +25,38 @@ patch('node_modules/aiot-vue-cli/web-loaders/falcon-vue-loader/lib/template-comp
 patch('node_modules/aiot-vue-cli/src/libs/rollup.config.js', source =>
   source.replace('const replaceValues = {}', "const replaceValues = { 'defineComponent': '' }")
 );
+patch('node_modules/aiot-vue-cli/src/steps/manifest.js', source => {
+  const marker = '  let files = await helper.walk(DIST_DIR)';
+  if (source.includes('LOLIAPP_RIME_RUNTIME')) {
+    if (source.includes('LOLIAPP_RIME_LICENSES')) return source;
+    const copyMarker = '  fs.cpSync(rimeSource, rimeTarget, { recursive: true });';
+    if (!source.includes(copyMarker)) throw new Error('Unable to extend Rime runtime packaging step');
+    return source.replace(copyMarker, [
+      copyMarker,
+      '  // LOLIAPP_RIME_LICENSES: ship notices and full license texts with the binary data.',
+      "  const rimeProject = path.resolve(appInfo.getAppRoot(), '..', 'rime');",
+      "  fs.cpSync(path.resolve(rimeProject, 'licenses'), path.resolve(rimeTarget, 'licenses'), { recursive: true });",
+      "  fs.copyFileSync(path.resolve(rimeProject, 'THIRD_PARTY_NOTICES.md'), path.resolve(rimeTarget, 'THIRD_PARTY_NOTICES.md'));",
+    ].join('\n'));
+  }
+  if (!source.includes(marker)) throw new Error('Unable to patch Rime runtime packaging step');
+  return source.replace(marker, [
+    '  // LOLIAPP_RIME_RUNTIME: copy offline, host-prebuilt Rime data before',
+    '  // manifest hashing so every resource is covered by the AMR certificate.',
+    "  const rimeSource = path.resolve(appInfo.getAppRoot(), '..', 'rime', 'runtime');",
+    "  const rimeTarget = path.resolve(DIST_DIR, 'rime');",
+    "  if (!fs.existsSync(path.resolve(rimeSource, 'manifest.json'))) {",
+    "    throw new Error('Missing prebuilt Rime runtime manifest: ' + rimeSource);",
+    '  }',
+    '  fs.rmSync(rimeTarget, { recursive: true, force: true });',
+    '  fs.cpSync(rimeSource, rimeTarget, { recursive: true });',
+    '  // LOLIAPP_RIME_LICENSES: ship notices and full license texts with the binary data.',
+    "  const rimeProject = path.resolve(appInfo.getAppRoot(), '..', 'rime');",
+    "  fs.cpSync(path.resolve(rimeProject, 'licenses'), path.resolve(rimeTarget, 'licenses'), { recursive: true });",
+    "  fs.copyFileSync(path.resolve(rimeProject, 'THIRD_PARTY_NOTICES.md'), path.resolve(rimeTarget, 'THIRD_PARTY_NOTICES.md'));",
+    marker,
+  ].join('\n'));
+});
 
 const requestedNativeTarget = String(
   process.env.LOLIAPP_NATIVE_TARGET ||

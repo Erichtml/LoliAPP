@@ -10,7 +10,7 @@
 #include "Video/Video.h"
 #include "Files/Files.h"
 #include "Fetch/Fetch.hpp"
-#include "Spell/Spell.h"
+#include "RimeIme/RimeIme.h"
 #include "Datas/Datas.h"
 
 static std::vector<std::string> exportList = {
@@ -18,7 +18,7 @@ static std::vector<std::string> exportList = {
     "Video",
     "Files",
     "Fetch",
-    "Spell",
+    "RimeIme",
     "Dbase"
 };
 
@@ -32,6 +32,7 @@ void cleanupBridgeResources() {
     ShellBridge::ForceReleaseAll();
     VideoBridge::ForceReleaseAll();
     FetchAsyncManager::ReleaseAll();
+    RimeImeBridge::ForceReleaseAll();
     DatasBridge::ForceReleaseAll();
 }
 
@@ -69,7 +70,7 @@ static int module_init(JSContext *ctx, JSModuleDef *m) {
     env->setModuleExport("Video", VideoBridge::CreateClass(env.get()));
     env->setModuleExport("Files", FilesBridge::CreateClass(env.get()));
     env->setModuleExport("Fetch", FetchBridge::CreateClass(env.get()));
-    env->setModuleExport("Spell", SpellBridge::CreateClass(env.get()));
+    env->setModuleExport("RimeIme", RimeImeBridge::CreateClass(env.get()));
     env->setModuleExport("Dbase", DatasBridge::CreateClass(env.get()));
 
     env->setModuleExportDone(JS_UNDEFINED, exportList);

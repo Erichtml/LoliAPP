@@ -73,6 +73,11 @@ public:
     void stop(JQUTIL_NS::JQFunctionInfo& info);
     void seek(JQUTIL_NS::JQFunctionInfo& info);   // (position_ms)
     void setRenderRect(JQUTIL_NS::JQFunctionInfo& info); // (logical x,y,w,h)
+    void getRenderGeometry(JQUTIL_NS::JQFunctionInfo& info);
+    void configureDanmakuOverlay(JQUTIL_NS::JQFunctionInfo& info);
+    void renderDanmakuFrame(JQUTIL_NS::JQFunctionInfo& info);
+    void clearDanmakuOverlay(JQUTIL_NS::JQFunctionInfo& info);
+    void setRenderViewport(JQUTIL_NS::JQFunctionInfo& info);
     void getInfo(JQUTIL_NS::JQFunctionInfo& info);// → {position, duration}
     void getState(JQUTIL_NS::JQFunctionInfo& info);// → {state, error, message}
 

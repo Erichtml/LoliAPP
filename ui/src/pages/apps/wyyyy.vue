@@ -1125,9 +1125,9 @@ export default {
       if (!(await this.checkApiAvailability(true))) {
         return;
       }
-      const phone = await openKeyboard('', { loadOptions: { placeholder: '请输入网易云手机号' } });
+      const phone = await openKeyboard('', { loadOptions: { placeholder: '请输入网易云手机号', inputMode: 'number' } });
       if (phone === null || !String(phone).trim()) return;
-      const password = await openKeyboard('', { loadOptions: { placeholder: '请输入网易云密码' } });
+      const password = await openKeyboard('', { loadOptions: { placeholder: '请输入网易云密码', inputMode: 'password' } });
       if (password === null || !String(password).trim()) return;
       this.loginStatusText = '正在登录...';
       const session = await loginWithCellphone(this.Fetch, this.Dbase, String(phone).trim(), String(password).trim());

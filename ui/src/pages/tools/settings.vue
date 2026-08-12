@@ -660,6 +660,20 @@
               <div class="divider" v-if="i < thanksList.length - 1"></div>
             </div>
           </div>
+
+          <text class="section-title" style="margin-top: 20px;">开源使用声明</text>
+          <div class="card">
+            <div v-for="(project, i) in thirdPartyNotices" :key="'oss'+i">
+              <div class="item">
+                <div class="item-body">
+                  <text class="item-title">{{ project.name }} · {{ project.license }}</text>
+                  <text class="item-subtitle">{{ project.notice }}</text>
+                  <text class="item-subtitle">{{ project.url }}</text>
+                </div>
+              </div>
+              <div class="divider" v-if="i < thirdPartyNotices.length - 1"></div>
+            </div>
+          </div>
         </div>
 
       </div>
@@ -833,6 +847,50 @@ export default {
         { name: '四夕', qq: '2815730361', role: '网易云贡献值 / 哔哩贡献者' },
         { name: 'nval', qq: '1446153687', role: '离线浏览器开发者' },
         { name: 'Eric', qq: '738301754', role: '旋转竖屏阅读器' }
+      ],
+      thirdPartyNotices: [
+        {
+          name: 'librime 1.16.1',
+          license: 'BSD-3-Clause',
+          notice: '离线中文输入引擎；本项目针对 X7/S6 静态构建。',
+          url: 'https://github.com/rime/librime'
+        },
+        {
+          name: '万象拼音 Pure 17.2.5',
+          license: 'CC BY 4.0',
+          notice: '使用 Pure 词库；移除语法模型与 Lua 依赖，并增加项目九键方案。',
+          url: 'https://github.com/amzxyz/rime-wanxiang'
+        },
+        {
+          name: 'Boost 1.89.0',
+          license: 'Boost Software License 1.0',
+          notice: 'librime 静态依赖。',
+          url: 'https://www.boost.org/'
+        },
+        {
+          name: 'LevelDB',
+          license: 'BSD-3-Clause',
+          notice: 'librime 用户词典存储依赖；版本提交已锁定。',
+          url: 'https://github.com/google/leveldb'
+        },
+        {
+          name: 'OpenCC',
+          license: 'Apache-2.0',
+          notice: 'librime 字形转换依赖；版本提交已锁定。',
+          url: 'https://github.com/BYVoid/OpenCC'
+        },
+        {
+          name: 'yaml-cpp',
+          license: 'MIT',
+          notice: 'librime 配置解析依赖；版本提交已锁定。',
+          url: 'https://github.com/jbeder/yaml-cpp'
+        },
+        {
+          name: 'marisa-trie',
+          license: 'BSD-2-Clause OR LGPL-2.1-or-later',
+          notice: 'librime/OpenCC 词典索引依赖；本项目采用兼容的 BSD-2-Clause 条款。',
+          url: 'https://github.com/s-yata/marisa-trie'
+        }
       ]
     };
   },
@@ -2146,7 +2204,11 @@ export default {
         initText = String(this.adaptationConfigs.desktopEntrySecret || '');
       }
 
-      const input = await openKeyboard(initText);
+      var keyboardOptions = { loadOptions: { inputMode: 'text' } };
+      if (mode === 'loginPw' || mode === 'desktopEntrySecret') keyboardOptions.loadOptions.inputMode = 'password';
+      else if (mode === 'desktopLyricOffset') keyboardOptions.loadOptions.inputMode = 'number';
+      else if (mode === 'loginId') keyboardOptions.loadOptions.inputMode = 'english';
+      const input = await openKeyboard(initText, keyboardOptions);
       if (input === null) return;
 
       if (mode === 'search') {

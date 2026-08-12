@@ -1,48 +1,63 @@
 <template>
-  <div class="app">
+  <div ref="appRoot" class="app">
     <!--
       X7 only exposes the native KMS plane through a hole owned by the page
       root.  Keeping this outside the detail scroller avoids an opaque modal
       ancestor covering a correctly playing video plane.
     -->
-    <div v-if="inlinePlayerFullscreen && inlinePlayerSession" class="bili-fullscreen-underlay"></div>
-    <hole v-for="(holeStyle, holeIndex) in inlineVideoHoleStyles" :key="'bili-video-hole-' + holeIndex" class="bili-inline-video-hole" :style="holeStyle" @click.stop="onInlineSurfaceGesture('click')" @tap.stop="onInlineSurfaceGesture('tap')" @touchend.stop="onInlineSurfaceGesture('touchend')"></hole>
-    <div v-if="inlinePlayerFullscreen && !inlinePlayerHasFrame && (inlinePlayerState === 'resolving' || inlinePlayerState === 'loading')" class="bili-fullscreen-loading">
+    <div v-if="inlinePlayerFullscreen && inlinePlayerSession" class="bili-fullscreen-underlay" :style="inlineFullscreenStageStyle"></div>
+    <VideoPlayerSurface ref="inlineVideoPlayer" v-if="inlinePlayerSession" :embedded-session="inlinePlayerSession" :inline-rect="inlinePlayerRect" :ui-viewport-width="uiViewportWidth" :ui-viewport-height="uiViewportHeight" :render-hole="false" :danmaku-mode="inlineDanmakuMode" @player-state="onInlinePlayerState" @render-geometry="onInlineRenderGeometry" @native-hole-touch="onInlineNativeHoleTouch" @seek-result="onInlineSeekResult" @embedded-close="stopInlinePlayer"></VideoPlayerSurface>
+    <hole v-for="(holeStyle, holeIndex) in inlineVideoHoleStyles" :key="'bili-video-hole-' + holeIndex" class="bili-inline-video-hole" :style="holeStyle" @click="onInlineSurfaceGesture('click')" @tap="onInlineSurfaceGesture('tap')"></hole>
+    <div v-if="inlinePlayerFullscreen && !inlinePlayerHasFrame && (inlinePlayerState === 'resolving' || inlinePlayerState === 'loading')" class="bili-fullscreen-loading" :style="inlineFullscreenLoadingStyle">
       <div class="bili-fullscreen-loading-spinner"></div><text class="bili-fullscreen-loading-txt">加载中...</text>
     </div>
     <!-- Keep every interactive control above the root-owned hole.  Placing
          these controls inside the detail scroller makes X7 route touches to
          the hole/scroller instead of the buttons. -->
     <div v-if="inlinePlayerSession" class="bili-player-interaction" :style="inlineInteractionStyle">
-      <div class="bili-player-gesture-layer" @click.stop="onInlineSurfaceGesture('click')" @tap.stop="onInlineSurfaceGesture('tap')" @touchend.stop="onInlineSurfaceGesture('touchend')"></div>
-      <div v-if="!inlinePlayerFullscreen && inlineControlsVisible" class="bili-player-window-back bili-player-icon-btn" @click.stop="leaveInlinePlayerDetail" @tap.stop="leaveInlinePlayerDetail" @touchend.stop="leaveInlinePlayerDetail"><image class="bili-player-back-icon" :src="inlineBackIcon" mode="aspectFit"></image></div>
-      <div v-if="inlineControlsVisible && inlinePlayerFullscreen" class="bili-player-topbar" @click.stop="eatEvent" @tap.stop="eatEvent">
-        <div class="bili-player-small-btn bili-player-icon-btn" @click.stop="exitInlineFullscreen" @tap.stop="exitInlineFullscreen" @touchend.stop="exitInlineFullscreen"><image class="bili-player-back-icon" :src="inlineBackIcon" mode="aspectFit"></image></div>
-        <text class="bili-player-title">{{ currentVideo.title }}</text>
-        <div class="bili-player-small-btn" @click.stop="inlinePlayerAction('jumpBack')" @tap.stop="inlinePlayerAction('jumpBack')" @touchend.stop="inlinePlayerAction('jumpBack')"><text class="bili-player-small-txt">-10s</text></div>
-        <div class="bili-player-small-btn" @click.stop="inlinePlayerAction('jumpForward')" @tap.stop="inlinePlayerAction('jumpForward')" @touchend.stop="inlinePlayerAction('jumpForward')"><text class="bili-player-small-txt">+10s</text></div>
-        <div class="bili-player-small-btn" @click.stop="inlinePlayerAction('pages')" @tap.stop="inlinePlayerAction('pages')" @touchend.stop="inlinePlayerAction('pages')"><text class="bili-player-small-txt">分P</text></div>
-        <div class="bili-player-small-btn" @click.stop="inlinePlayerAction('danmaku')" @tap.stop="inlinePlayerAction('danmaku')" @touchend.stop="inlinePlayerAction('danmaku')"><text class="bili-player-small-txt">弹幕</text></div>
-        <div class="bili-player-small-btn" @click.stop="inlinePlayerAction('loop')" @tap.stop="inlinePlayerAction('loop')" @touchend.stop="inlinePlayerAction('loop')"><text class="bili-player-small-txt">循环</text></div>
-        <div class="bili-player-small-btn" @click.stop="inlinePlayerAction('night')" @tap.stop="inlinePlayerAction('night')" @touchend.stop="inlinePlayerAction('night')"><text class="bili-player-small-txt">夜间</text></div>
-        <div class="bili-player-small-btn" @click.stop="inlinePlayerAction('rotate')" @tap.stop="inlinePlayerAction('rotate')" @touchend.stop="inlinePlayerAction('rotate')"><text class="bili-player-small-txt">旋转</text></div>
-        <div class="bili-player-small-btn" @click.stop="inlinePlayerAction('rate')" @tap.stop="inlinePlayerAction('rate')" @touchend.stop="inlinePlayerAction('rate')"><text class="bili-player-small-txt">倍速</text></div>
+      <div class="bili-player-gesture-layer" @click="onInlineSurfaceGesture('click')" @tap="onInlineSurfaceGesture('tap')" @touchstart="onInlineDomTouch('down', $event)" @touchmove="onInlineDomTouch('move', $event)" @touchend="onInlineDomTouch('up', $event)" @touchcancel="onInlineDomTouch('cancel', $event)"></div>
+      <div v-if="inlineSwipeState.phase === 'swiping'" class="bili-player-swipe-preview">
+        <text class="bili-player-swipe-arrow">{{ inlineSwipeDelta >= 0 ? '▶▶' : '◀◀' }}</text>
+        <text class="bili-player-swipe-delta">{{ inlineSwipeDelta >= 0 ? '+' : '' }}{{ Math.round(inlineSwipeDelta / 1000) }}秒</text>
+        <text class="bili-player-swipe-time">{{ formatInlinePlayerTime(inlineSwipeTarget) }} / {{ formatInlinePlayerTime(inlinePlayerDuration) }}</text>
       </div>
-      <div v-if="inlineControlsVisible" class="bili-player-bottombar" :style="{ width: (inlinePlayerFullscreen ? 960 : detailCoverWidth) + 'px' }" @click.stop="eatEvent" @tap.stop="eatEvent">
-        <div class="bili-player-play-btn bili-player-icon-btn" @click.stop="toggleInlinePlayback" @tap.stop="toggleInlinePlayback" @touchend.stop="toggleInlinePlayback"><image class="bili-player-play-icon" :src="inlinePlayerState === 'playing' ? inlinePauseIcon : inlinePlayIcon" mode="aspectFit"></image></div>
-        <text class="bili-player-time">{{ formatInlinePlayerTime(inlinePlayerPosition) }}</text>
-        <seekbar class="bili-player-seek" :min="0" :max="inlinePlayerDuration || 1" :value="inlinePlayerPosition" active-color="#FF6699" background-color="rgba(255,255,255,0.3)" :track-size="4" :handle-size="16" handle-color="#ffffff" @changing="onInlineSeekChanging" @change="onInlineSeekChange"></seekbar>
-        <text class="bili-player-time">{{ formatInlinePlayerTime(inlinePlayerDuration) }}</text>
-        <div v-if="!inlinePlayerFullscreen" class="bili-player-full-btn bili-player-icon-btn" @click.stop="enterInlineFullscreen" @tap.stop="enterInlineFullscreen" @touchend.stop="enterInlineFullscreen">
-          <div class="bili-fullscreen-icon">
-            <div class="bili-fullscreen-corner bili-fullscreen-tl"></div><div class="bili-fullscreen-corner bili-fullscreen-tr"></div>
-            <div class="bili-fullscreen-corner bili-fullscreen-bl"></div><div class="bili-fullscreen-corner bili-fullscreen-br"></div>
-          </div>
+      <div v-if="inlineSwipeState.phase === 'adjusting'" class="bili-player-system-preview">
+        <text class="bili-player-system-icon">{{ inlineSystemGestureKind === 'brightness' ? '☀' : '♪' }}</text>
+        <text class="bili-player-system-label">{{ inlineSystemGestureKind === 'brightness' ? '亮度' : '音量' }}</text>
+        <text class="bili-player-system-value">{{ inlineSystemGestureValue }}%</text>
+        <div class="bili-player-system-track"><div class="bili-player-system-fill" :style="{ width: Math.max(0, Math.min(100, inlineSystemGestureValue)) + '%' }"></div></div>
+      </div>
+      <div v-if="!inlinePlayerFullscreen && inlineControlsVisible" class="bili-player-window-back bili-player-icon-btn" @click="leaveInlinePlayerDetail" @tap="leaveInlinePlayerDetail" @touchend="leaveInlinePlayerDetail"><image class="bili-player-back-icon" :src="inlineBackIcon" mode="aspectFit"></image></div>
+      <div v-if="inlineControlsVisible && inlinePlayerFullscreen" class="bili-player-topbar" :style="inlineFullscreenBarStyle">
+        <div class="bili-player-bar-content" :style="inlineFullscreenBarContentStyle">
+          <div class="bili-player-small-btn bili-player-icon-btn" @click="exitInlineFullscreen" @tap="exitInlineFullscreen" @touchend="exitInlineFullscreen"><image class="bili-player-back-icon" :src="inlineBackIcon" mode="aspectFit"></image></div>
+          <text class="bili-player-title">{{ currentVideo.title }}</text>
+          <div class="bili-player-small-btn" @click="inlinePlayerAction('jumpBack')" @tap="inlinePlayerAction('jumpBack')" @touchend="inlinePlayerAction('jumpBack')"><text class="bili-player-small-txt">-10s</text></div>
+          <div class="bili-player-small-btn" @click="inlinePlayerAction('jumpForward')" @tap="inlinePlayerAction('jumpForward')" @touchend="inlinePlayerAction('jumpForward')"><text class="bili-player-small-txt">+10s</text></div>
+          <div class="bili-player-small-btn" @click="inlinePlayerAction('pages')" @tap="inlinePlayerAction('pages')" @touchend="inlinePlayerAction('pages')"><text class="bili-player-small-txt">分P</text></div>
+          <div class="bili-player-small-btn" :style="inlineDanmakuButtonStyle" @click="inlinePlayerAction('danmaku')" @tap="inlinePlayerAction('danmaku')" @touchend="inlinePlayerAction('danmaku')"><text class="bili-player-small-txt">{{ inlineDanmakuLabel }}</text></div>
+          <div class="bili-player-small-btn" @click="inlinePlayerAction('loop')" @tap="inlinePlayerAction('loop')" @touchend="inlinePlayerAction('loop')"><text class="bili-player-small-txt">循环</text></div>
+          <div class="bili-player-small-btn" @click="inlinePlayerAction('night')" @tap="inlinePlayerAction('night')" @touchend="inlinePlayerAction('night')"><text class="bili-player-small-txt">夜间</text></div>
+          <div class="bili-player-small-btn" @click="inlinePlayerAction('rotate')" @tap="inlinePlayerAction('rotate')" @touchend="inlinePlayerAction('rotate')"><text class="bili-player-small-txt">旋转</text></div>
+          <div class="bili-player-small-btn" @click="inlinePlayerAction('rate')" @tap="inlinePlayerAction('rate')" @touchend="inlinePlayerAction('rate')"><text class="bili-player-small-txt">倍速</text></div>
         </div>
       </div>
-      <div v-if="inlineControlsVisible" class="bili-player-control-hotzone" :style="{ left: '0px', bottom: '0px' }" @click.stop="toggleInlinePlayback(false)" @tap.stop="toggleInlinePlayback(false)" @touchend.stop="toggleInlinePlayback(false)"></div>
-      <div v-if="inlineControlsVisible && !inlinePlayerFullscreen" class="bili-player-control-hotzone" :style="{ left: (detailCoverWidth - 55) + 'px', bottom: '0px' }" @click.stop="enterInlineFullscreen" @tap.stop="enterInlineFullscreen" @touchend.stop="enterInlineFullscreen"></div>
-      <div v-if="inlineControlsVisible && inlinePlayerFullscreen" class="bili-player-control-hotzone" :style="{ left: '0px', top: '0px' }" @click.stop="exitInlineFullscreen" @tap.stop="exitInlineFullscreen" @touchend.stop="exitInlineFullscreen"></div>
+      <div v-if="inlineControlsVisible && inlinePlayerFullscreen" class="bili-player-bottombar" :style="inlineFullscreenBarStyle">
+        <div class="bili-player-bar-content" :style="inlineFullscreenBarContentStyle">
+          <div class="bili-player-play-btn bili-player-icon-btn" @click="toggleInlinePlayback(false)" @tap="toggleInlinePlayback(false)" @touchend="toggleInlinePlayback(false)"><image class="bili-player-play-icon" :src="inlinePlayerState === 'playing' ? inlinePauseIcon : inlinePlayIcon" mode="aspectFit"></image></div>
+          <text class="bili-player-time">{{ formatInlinePlayerTime(inlinePlayerPosition) }}</text>
+          <seekbar class="bili-player-seek" :min="0" :max="inlinePlayerDuration || 1" :value="inlinePlayerPosition" active-color="#FF6699" background-color="rgba(255,255,255,0.3)" :track-size="4" :handle-size="16" handle-color="#ffffff" @changing="onInlineSeekChanging" @change="onInlineSeekChange"></seekbar>
+          <text class="bili-player-time">{{ formatInlinePlayerTime(inlinePlayerDuration) }}</text>
+        </div>
+      </div>
+      <div v-if="inlineControlsVisible && !inlinePlayerFullscreen" class="bili-window-play-float bili-player-icon-btn" @click="toggleInlinePlayback(false)" @tap="toggleInlinePlayback(false)" @touchend="toggleInlinePlayback(false)"><image class="bili-player-play-icon" :src="inlinePlayerState === 'playing' ? inlinePauseIcon : inlinePlayIcon" mode="aspectFit"></image></div>
+      <div v-if="inlineControlsVisible && !inlinePlayerFullscreen" class="bili-window-progress-float" :style="inlineWindowProgressStyle">
+        <div class="bili-window-time-row"><text class="bili-window-time-pill">{{ formatInlinePlayerTime(inlinePlayerPosition) }}</text><text class="bili-window-time-pill">{{ formatInlinePlayerTime(inlinePlayerDuration) }}</text></div>
+        <seekbar class="bili-window-seek" :min="0" :max="inlinePlayerDuration || 1" :value="inlinePlayerPosition" active-color="#FF6699" background-color="rgba(255,255,255,0.42)" :track-size="3" :handle-size="14" handle-color="#ffffff" @changing="onInlineSeekChanging" @change="onInlineSeekChange"></seekbar>
+      </div>
+      <div v-if="inlineControlsVisible && !inlinePlayerFullscreen" class="bili-window-full-float bili-player-icon-btn" @click="enterInlineFullscreen" @tap="enterInlineFullscreen" @touchend="enterInlineFullscreen">
+        <div class="bili-fullscreen-icon"><div class="bili-fullscreen-corner bili-fullscreen-tl"></div><div class="bili-fullscreen-corner bili-fullscreen-tr"></div><div class="bili-fullscreen-corner bili-fullscreen-bl"></div><div class="bili-fullscreen-corner bili-fullscreen-br"></div></div>
+      </div>
     </div>
     <!-- 启动动画罩子 -->
     <div v-if="showCover" class="startup-cover" :style="{ opacity: coverOpacity }">
@@ -276,11 +291,11 @@
 
         <div v-if="tab !== 'pages'" v-for="(row, ri) in videoRows" :key="ri" class="vrow">
           <div v-for="(v, ci) in row" :key="ci" class="vc" :style="cardBoxStyle(ci)" @click="onCardClick(v)" @tap="onCardClick(v)">
-            <image v-if="v.is_user && getBiliCoverUrl(v, 'user')" class="vi-user" :src="getBiliCoverUrl(v, 'user')" mode="aspectFill" @error="onBiliCoverError(v, 'user')"></image>
+            <image v-if="v.is_user && getBiliCoverUrl(v, 'user')" class="vi-user" :src="getBiliCoverUrl(v, 'user')" resize="cover" mode="aspectFill" @error="onBiliCoverError(v, 'user')"></image>
             <div v-else-if="v.is_user" class="vi-user vi-placeholder"><text class="vi-placeholder-txt">暂无头像</text></div>
             <div v-else class="vi-box" :style="videoImgStyle">
-              <image v-if="v.is_local" class="vi" :src="v.localCover" mode="aspectFill"></image>
-              <image v-if="!v.is_local && getBiliCoverUrl(v, 'list')" class="vi" :src="getBiliCoverUrl(v, 'list')" mode="aspectFill" @error="onBiliCoverError(v, 'list')"></image>
+              <image v-if="v.is_local" class="vi" :src="v.localCover" resize="cover" mode="aspectFill"></image>
+              <image v-if="!v.is_local && getBiliCoverUrl(v, 'list')" class="vi" :src="getBiliCoverUrl(v, 'list')" resize="cover" mode="aspectFill" @error="onBiliCoverError(v, 'list')"></image>
               <div v-else-if="!v.is_local" class="vi vi-placeholder"><text class="vi-placeholder-txt">暂无封面</text></div>
               <div class="vi-shadow"></div>
               <div class="vi-stats">
@@ -311,16 +326,15 @@
     </div>
 
     <!-- 视频详情弹窗（全屏：左列信息+按钮，右列滚动评论区） -->
-    <div v-if="showModal" class="ov" @click.stop="eatEvent" @tap.stop="eatEvent">
-      <div class="pn pn-full">
-        <scroller class="dt-left" scroll-direction="vertical" show-scrollbar="true" :scrollable="!inlinePlayerLocksScroll">
+    <div v-if="showModal" class="ov">
+      <div class="pn pn-full" :style="detailPanelStyle">
+        <scroller class="dt-left" :style="detailLeftStyle" scroll-direction="vertical" show-scrollbar="true" :scrollable="!inlinePlayerFullscreen" :scrollEventInterval="34" @scroll="onDetailLeftScroll" @scrollstart="onDetailLeftScrollStart" @scrollend="onDetailLeftScrollEnd">
           <div class="dt-cover-wrap" :style="detailCoverStyle" @click="onDetailCoverActivate" @tap="onDetailCoverActivate">
-            <VideoPlayerSurface ref="inlineVideoPlayer" v-if="inlinePlayerSession" :embedded-session="inlinePlayerSession" :inline-rect="inlinePlayerRect" :render-hole="false" @player-state="onInlinePlayerState" @native-hole-touch="onInlineNativeHoleTouch" @embedded-close="stopInlinePlayer"></VideoPlayerSurface>
-            <image v-if="(!inlinePlayerSession || !inlinePlayerHoleVisible) && detailCoverUrl" :key="detailCoverUrl" class="dt-cover-image" :style="detailCoverStyle" :src="detailCoverUrl" mode="aspectFit" @load="onDetailCoverLoad" @error="onBiliCoverError(currentVideo, 'detail')"></image>
+            <image v-if="(!inlinePlayerSession || !inlinePlayerHoleVisible) && detailCoverUrl" :key="detailCoverUrl" class="dt-cover-image" :style="detailCoverStyle" :src="detailCoverUrl" resize="contain" mode="aspectFit" @load="onDetailCoverLoad" @error="onDetailCoverError"></image>
             <div v-else-if="!inlinePlayerSession || !inlinePlayerHoleVisible" class="dt-cover-image cover-placeholder" :style="detailCoverStyle"><text class="cover-placeholder-txt">暂无封面</text></div>
+            <div v-if="!inlinePlayerSession && detailCoverUrl && !detailCoverLoaded" class="dt-cover-pending" :style="detailCoverStyle"><text class="dt-cover-pending-txt">封面加载中</text></div>
             <div v-if="(!inlinePlayerSession && inlinePlayerState !== 'resolving') || inlinePlayerState === 'ended'" class="bili-cover-play" :style="detailCoverStyle">
-              <div class="bili-tv-antenna bili-tv-antenna-l"></div><div class="bili-tv-antenna bili-tv-antenna-r"></div>
-              <div class="bili-tv-body"><text class="bili-tv-play">▶</text></div>
+              <image class="bili-cover-play-image" :src="require('../../res/bilis/bili_tv_play.png')" resize="contain" mode="aspectFit"></image>
             </div>
             <div v-if="!inlinePlayerFullscreen && ((!inlinePlayerSession && inlinePlayerState === 'resolving') || (inlinePlayerSession && !inlinePlayerHoleVisible && inlinePlayerState !== 'ended'))" class="bili-cover-loading" :style="detailCoverStyle"><text class="bili-cover-loading-txt">{{ inlinePlayerSession ? '加载视频中...' : '获取视频中...' }}</text></div>
           </div>
@@ -402,7 +416,7 @@
                   </div>
                   <text class="cm-msg">{{ c.message }}</text>
                   <div v-if="c.pictures && c.pictures.length" class="cm-pictures">
-                    <image v-for="pic in c.pictures" class="cm-picture" :src="pic.url" mode="aspectFit" @click.stop="openCommentImage(pic.url)" @tap.stop="openCommentImage(pic.url)"></image>
+                    <image v-for="pic in c.pictures" class="cm-picture" :src="getCommentImageUrl(pic.url, 'thumb')" mode="aspectFit" @click="openCommentImage(pic.url, 'click')" @tap="openCommentImage(pic.url, 'tap')" @touchstart="onCommentImageTouch('down', pic.url, $event)" @touchmove="onCommentImageTouch('move', pic.url, $event)" @touchend="onCommentImageTouch('up', pic.url, $event)" @touchcancel="onCommentImageTouch('cancel', pic.url, $event)"></image>
                   </div>
                   <div class="cm-sub">
                     <text class="cm-like" @click="likeComment(c)" @tap="likeComment(c)">赞 {{ c.likeText }}</text>
@@ -420,7 +434,7 @@
                   </div>
                   <text class="cm-msg">{{ c.message }}</text>
                   <div v-if="c.pictures && c.pictures.length" class="cm-pictures">
-                    <image v-for="pic in c.pictures" class="cm-picture" :src="pic.url" mode="aspectFill" @click.stop="openCommentImage(pic.url)" @tap.stop="openCommentImage(pic.url)"></image>
+                    <image v-for="pic in c.pictures" class="cm-picture" :src="getCommentImageUrl(pic.url, 'thumb')" mode="aspectFill" @click="openCommentImage(pic.url, 'click')" @tap="openCommentImage(pic.url, 'tap')" @touchstart="onCommentImageTouch('down', pic.url, $event)" @touchmove="onCommentImageTouch('move', pic.url, $event)" @touchend="onCommentImageTouch('up', pic.url, $event)" @touchcancel="onCommentImageTouch('cancel', pic.url, $event)"></image>
                   </div>
                   <div class="cm-sub">
                     <text class="cm-like" @click="likeComment(c)" @tap="likeComment(c)">赞 {{ c.likeText }}</text>
@@ -431,7 +445,7 @@
                       <text class="cm-child-txt">{{ r.uname }}：{{ r.message }}</text>
                       <text class="cm-child-like" @click="likeComment(r)" @tap="likeComment(r)">赞 {{ r.likeText }}</text>
                       <div v-if="r.pictures && r.pictures.length" class="cm-child-pictures">
-                        <image v-for="pic in r.pictures" class="cm-child-picture" :src="pic.url" mode="aspectFit" @click.stop="openCommentImage(pic.url)" @tap.stop="openCommentImage(pic.url)"></image>
+                        <image v-for="pic in r.pictures" class="cm-child-picture" :src="getCommentImageUrl(pic.url, 'thumb')" mode="aspectFit" @click="openCommentImage(pic.url, 'click')" @tap="openCommentImage(pic.url, 'tap')" @touchstart="onCommentImageTouch('down', pic.url, $event)" @touchmove="onCommentImageTouch('move', pic.url, $event)" @touchend="onCommentImageTouch('up', pic.url, $event)" @touchcancel="onCommentImageTouch('cancel', pic.url, $event)"></image>
                       </div>
                     </div>
                   </div>
@@ -452,10 +466,12 @@
       </div>
     </div>
 
-    <div v-if="commentImageViewerUrl" class="comment-image-viewer" @click="closeCommentImage" @tap="closeCommentImage">
-      <image class="comment-image-viewer-img" :src="commentImageViewerUrl" mode="aspectFit" @click.stop="eatEvent" @tap.stop="eatEvent"></image>
-      <div class="comment-image-viewer-close" @click.stop="closeCommentImage" @tap.stop="closeCommentImage">
-        <text class="comment-image-viewer-close-txt">关闭</text>
+    <div v-if="commentImageViewerUrl" class="comment-image-viewer" :style="inlineFullscreenStageStyle">
+      <div class="comment-image-viewer-backdrop" :style="inlineFullscreenStageStyle" @click="closeCommentImage('backdrop')" @tap="closeCommentImage('backdrop')"></div>
+      <image v-if="!commentImageViewerError" class="comment-image-viewer-img" :style="commentImageViewerStyle" :src="commentImageViewerUrl" resize="contain" mode="aspectFit" @load="onCommentImageViewerLoad" @error="onCommentImageViewerError" @click="acceptCommentViewerImage" @tap="acceptCommentViewerImage"></image>
+      <div v-else class="comment-image-viewer-error"><text class="comment-image-viewer-error-txt">图片加载失败</text></div>
+      <div class="comment-image-viewer-close" @click="closeCommentImage('button')" @tap="closeCommentImage('button')">
+        <text class="comment-image-viewer-close-txt">×</text>
       </div>
     </div>
 
@@ -466,8 +482,46 @@
 <script>
 import { BILI_API_URL, openKeyboard } from '../../res/base.js';
 import { clearDesktopActivity, markDesktopActivity } from '../../res/activity-status.js';
-import qrcode from 'qrcode-generator';
+import { isValidQrDataUrl, makeQrDataUrlAsync } from '../../res/qr_async.js';
 import VideoPlayerSurface from '../tools/video.vue';
+import { calculateSwipeSeek, swipeActivationThreshold } from '../../res/video_geometry.js';
+import { isCvi } from '../../res/version.js';
+import brightnessNative from 'brightness';
+import * as volumeNative from 'volume';
+
+function pickNativeManager(source, names) {
+  if (!source) return null;
+  var candidates = [source, source.default];
+  for (var c = 0; c < candidates.length; c++) {
+    var candidateSource = candidates[c];
+    if (!candidateSource) continue;
+    for (var i = 0; i < names.length; i++) {
+      if (candidateSource[names[i]]) {
+        var exported = candidateSource[names[i]];
+        try { return typeof exported === 'function' ? new exported() : exported; } catch (e) { return exported; }
+      }
+    }
+  }
+  try { return typeof source === 'function' ? new source() : source; } catch (e) { return source; }
+}
+
+function clampSystemPercent(value) {
+  if (value === null || value === undefined || value === '') return null;
+  var number = Math.round(Number(value));
+  if (!isFinite(number)) return null;
+  return Math.max(0, Math.min(100, number));
+}
+
+function nativePercent(value, keys) {
+  if (value && typeof value === 'object') {
+    var names = keys || [];
+    for (var i = 0; i < names.length; i++) {
+      if (value[names[i]] !== undefined) return clampSystemPercent(value[names[i]]);
+    }
+    if (value.data !== undefined) return nativePercent(value.data, keys);
+  }
+  return clampSystemPercent(value);
+}
 
 export default {
   components: { VideoPlayerSurface: VideoPlayerSurface },
@@ -480,6 +534,9 @@ export default {
   },
   onUnload: function () {
     clearDesktopActivity(this, 'apps_bilis');
+    if (this.cleanupInlineSystemControls) this.cleanupInlineSystemControls();
+    if (this.stopPolling) this.stopPolling();
+    if (this.closeCommentImage) this.closeCommentImage('unload');
   },
   data: function () {
     return {
@@ -506,7 +563,18 @@ export default {
       commentsLoading: false,
       commentsMsg: '',
       commentImageViewerUrl: '',
+      commentImageViewerError: false,
+      commentImageViewerNaturalWidth: 0,
+      commentImageViewerNaturalHeight: 0,
+      commentImageEventKey: '',
+      commentImageEventAt: 0,
+      commentImageTouchState: null,
+      commentImageSuppressUntil: 0,
       coverFailures: {},
+      detailCoverSnapshot: '',
+      detailCoverFallback: '',
+      detailCoverRetryCount: 0,
+      detailCoverLoaded: false,
       detailCoverWidth: 300,
       detailCoverHeight: 169,
       inlinePlayerSession: null,
@@ -531,6 +599,37 @@ export default {
       inlineControlAt: 0,
       inlineFullscreenTransitionAt: 0,
       inlineFullscreenTransitionTarget: '',
+      inlineRenderGeometry: null,
+      inlineSwipeState: { phase: 'idle' },
+      inlineSwipeTarget: 0,
+      inlineSwipeDelta: 0,
+      inlineLastPointerAt: 0,
+      inlineLastPointerSource: '',
+      inlineDomPointerId: 1,
+      inlinePendingSeekLog: null,
+      inlineBrightnessManager: null,
+      inlineVolumeManager: null,
+      inlineBrightnessValue: null,
+      inlineVolumeValue: null,
+      inlineSystemGestureKind: '',
+      inlineSystemGestureValue: 0,
+      inlineSystemGestureLastApplyAt: 0,
+      inlineVolumeSignal: null,
+      inlineVolumeSignalHandler: null,
+      inlineDanmakuEnabled: true,
+      inlineDanmakuMode: 'full',
+      inlineDanmakuBackend: 'dom',
+      inlineDanmakuError: '',
+      inlineRotationGeneration: 0,
+      inlineRotationLocked: false,
+      inlineRotationFullscreen: false,
+      detailScrollOffsetY: 0,
+      detailScrollRawOffsetY: 0,
+      detailScrollCommittedOffsetY: 0,
+      detailScrollTimer: null,
+      detailScrollPending: false,
+      detailScrollUpdateCount: 0,
+      detailScrollCoalescedCount: 0,
       isLoggedIn: false,
       credentials: null, userInfo: {}, debugInfo: '',
       qrLoading: false, qrBase64: '', qrKey: '', qrError: '',
@@ -558,6 +657,9 @@ export default {
       pendingRelatedTry: 0,
       pendingRelatedTimer: null,
       screenWidth: 0,
+      screenHeight: 0,
+      uiViewportWidth: 0,
+      uiViewportHeight: 0,
       cardWidth: 0,
       cardImgHeight: 130,
       recommendNoMore: false,
@@ -621,7 +723,8 @@ export default {
     },
     detailCoverUrl: function () {
       if (this.currentVideo && this.currentVideo.is_local && this.currentVideo.localCover) return this.currentVideo.localCover;
-      return this.getBiliCoverUrl(this.currentVideo, 'detail');
+      if (this.detailCoverRetryCount >= 2) return '';
+      return this.detailCoverSnapshot || this.getBiliCoverUrl(this.currentVideo, 'detail');
     },
     detailCoverStyle: function () {
       return {
@@ -630,24 +733,59 @@ export default {
         backgroundColor: this.inlinePlayerHoleVisible ? 'transparent' : '#000000'
       };
     },
+    detailPanelStyle: function () {
+      return {
+        width: this.fullscreenLogicalWidth + 'px',
+        height: this.fullscreenLogicalHeight + 'px'
+      };
+    },
+    detailLeftStyle: function () {
+      return { width: Math.max(220, (Number(this.detailCoverWidth) || 300) + 20) + 'px' };
+    },
     inlinePlayerRect: function () {
-      return { left: 10, top: 10, width: Number(this.detailCoverWidth) || 300, height: Number(this.detailCoverHeight) || 169 };
+      var pausedTop = this.inlinePlayerState === 'paused' ? 10 - Math.max(0, Number(this.detailScrollCommittedOffsetY) || 0) : 10;
+      return { left: 10, top: pausedTop, width: Number(this.detailCoverWidth) || 300, height: Number(this.detailCoverHeight) || 169 };
     },
     inlinePlayerLocksScroll: function () {
-      return ['resolving', 'loading', 'playing', 'paused'].indexOf(this.inlinePlayerState) >= 0;
+      return !!this.inlinePlayerFullscreen;
     },
     inlinePlayerHoleVisible: function () {
-      return !!this.inlinePlayerSession && !!this.inlinePlayerHasFrame &&
+      var rect = this.inlinePlayerRect;
+      var inViewport = this.inlinePlayerFullscreen || (Number(rect.top) + Number(rect.height) > 0 && Number(rect.top) < this.fullscreenLogicalHeight);
+      return !!this.inlinePlayerSession && !!this.inlinePlayerHasFrame && inViewport &&
         ['playing', 'paused'].indexOf(this.inlinePlayerState) >= 0;
+    },
+    inlinePlayerVisibleRect: function () {
+      var geometry = this.inlineRenderGeometry;
+      var expectedFullscreen = !!this.inlinePlayerFullscreen;
+      var geometryFullscreen = geometry && geometry.logicalTarget && Number(geometry.logicalTarget.width) > 500;
+      if (!expectedFullscreen) {
+        var target = this.inlinePlayerRect;
+        var local = geometry && geometry.logicalVisibleLocal;
+        if (local) {
+          return {
+            left: Number(target.left) + (Number(local.left) || 0),
+            top: Number(target.top) + (Number(local.top) || 0),
+            width: Math.max(1, Number(local.width) || Number(target.width) || 1),
+            height: Math.max(1, Number(local.height) || Number(target.height) || 1)
+          };
+        }
+        return target;
+      }
+      if (geometry && geometry.logicalVisible && expectedFullscreen === geometryFullscreen && Number(geometry.sessionGeneration) === Number(this.inlinePlayerSession && this.inlinePlayerSession.generation)) {
+        return geometry.logicalVisible;
+      }
+      if (this.inlinePlayerFullscreen) return this.inlineFullscreenContentRect;
+      return this.inlinePlayerRect;
     },
     inlineVideoHoleStyles: function () {
       if (!this.inlinePlayerHoleVisible) return [];
       var full = !!this.inlinePlayerFullscreen;
-      var fullRect = this.inlineFullscreenContentRect;
-      var left = full ? fullRect.left : 10;
-      var top = full ? fullRect.top : 10;
-      var width = full ? fullRect.width : (Number(this.detailCoverWidth) || 300);
-      var height = full ? fullRect.height : (Number(this.detailCoverHeight) || 169);
+      var visibleRect = this.inlinePlayerVisibleRect;
+      var left = Number(visibleRect.left) || 0;
+      var top = Number(visibleRect.top) || 0;
+      var width = Math.max(1, Number(visibleRect.width) || 1);
+      var height = Math.max(1, Number(visibleRect.height) || 1);
       var makeHole = function (x, y, w, h) {
         return {
           position: 'fixed', left: x + 'px', top: y + 'px',
@@ -659,21 +797,24 @@ export default {
         // Fullscreen top and bottom bars are opaque and remain outside the
         // hole so every control receives touch directly.
         var visibleTop = Math.max(top, 54);
-        var visibleBottom = Math.min(top + height, 266 - 54);
+        var visibleBottom = Math.min(top + height, this.fullscreenLogicalHeight - 54);
         return visibleBottom > visibleTop ? [makeHole(left, visibleTop, width, visibleBottom - visibleTop)] : [];
       }
-      // Keep the video visible underneath the round back button. Native touch
-      // routing handles the button, so excluding a 48x48 square here would
-      // leave a conspicuous rectangular patch over the picture.
-      var contentHeight = Math.max(1, height - 54);
-      return [makeHole(left, top, width, contentHeight)];
+      // Window controls are independent floating elements. Keep the full KMS
+      // picture visible beneath them instead of carving out a black bottom bar.
+      return [makeHole(left, top, width, height)];
     },
     inlineFullscreenContentRect: function () {
+      var geometry = this.inlineRenderGeometry;
+      var geometryFullscreen = geometry && geometry.logicalTarget && Number(geometry.logicalTarget.width) > 500;
+      if (geometry && geometry.logicalVisible && geometryFullscreen && Number(geometry.sessionGeneration) === Number(this.inlinePlayerSession && this.inlinePlayerSession.generation)) {
+        return geometry.logicalVisible;
+      }
       var sourceWidth = Math.max(1, Number(this.detailCoverWidth) || 300);
       var sourceHeight = Math.max(1, Number(this.detailCoverHeight) || 169);
       var sourceAspect = sourceWidth / sourceHeight;
-      var targetWidth = 960;
-      var targetHeight = 266;
+      var targetWidth = this.fullscreenLogicalWidth;
+      var targetHeight = this.fullscreenLogicalHeight;
       var width = targetWidth;
       var height = Math.round(width / sourceAspect);
       if (height > targetHeight) {
@@ -689,12 +830,67 @@ export default {
     },
     inlineInteractionStyle: function () {
       if (this.inlinePlayerFullscreen) {
-        return { position: 'fixed', top: '0px', left: '0px', width: '960px', height: '266px', zIndex: 30020 };
+        return { position: 'fixed', top: '0px', left: '0px', width: this.fullscreenLogicalWidth + 'px', height: this.fullscreenLogicalHeight + 'px', zIndex: 30020 };
       }
       return {
-        position: 'fixed', top: '10px', left: '10px',
+        position: 'fixed', top: this.inlinePlayerRect.top + 'px', left: this.inlinePlayerRect.left + 'px',
         width: (Number(this.detailCoverWidth) || 300) + 'px',
         height: (Number(this.detailCoverHeight) || 169) + 'px', zIndex: 10020
+      };
+    },
+    fullscreenLogicalWidth: function () {
+      return Math.max(1, Number(this.uiViewportWidth) || Number(this.screenWidth) || 960);
+    },
+    fullscreenLogicalHeight: function () {
+      return Math.max(1, Number(this.uiViewportHeight) || Number(this.screenHeight) || 266);
+    },
+    inlineDanmakuLabel: function () {
+      if (this.inlineDanmakuBackend === 'unsupported') return '弹幕不可用';
+      if (this.inlineDanmakuMode === 'half') return '弹幕半屏';
+      if (this.inlineDanmakuMode === 'full') return '弹幕全屏';
+      return '弹幕关';
+    },
+    inlineDanmakuButtonStyle: function () {
+      return this.inlineDanmakuMode !== 'off' && this.inlineDanmakuBackend !== 'unsupported' ? { backgroundColor: 'rgba(255,102,153,0.32)' } : {};
+    },
+    inlineFullscreenStageStyle: function () {
+      return { width: this.fullscreenLogicalWidth + 'px', height: this.fullscreenLogicalHeight + 'px' };
+    },
+    inlineFullscreenLoadingStyle: function () {
+      var rect = this.inlinePlayerVisibleRect || { left: 0, top: 0, width: this.fullscreenLogicalWidth, height: this.fullscreenLogicalHeight };
+      return {
+        left: Math.max(0, Number(rect.left) || 0) + 'px',
+        top: Math.max(0, Number(rect.top) || 0) + 'px',
+        width: Math.max(1, Number(rect.width) || this.fullscreenLogicalWidth) + 'px',
+        height: Math.max(1, Number(rect.height) || this.fullscreenLogicalHeight) + 'px'
+      };
+    },
+    inlineFullscreenBarStyle: function () {
+      return { width: this.fullscreenLogicalWidth + 'px' };
+    },
+    inlineFullscreenBarContentStyle: function () {
+      return { width: Math.max(1, this.fullscreenLogicalWidth - 16) + 'px' };
+    },
+    inlineWindowProgressStyle: function () {
+      return { width: Math.max(1, (Number(this.detailCoverWidth) || 300) - 104) + 'px' };
+    },
+    commentImageViewerStyle: function () {
+      var availableWidth = Math.max(1, this.fullscreenLogicalWidth - 32);
+      var availableHeight = Math.max(1, this.fullscreenLogicalHeight - 24);
+      var naturalWidth = Number(this.commentImageViewerNaturalWidth) || 0;
+      var naturalHeight = Number(this.commentImageViewerNaturalHeight) || 0;
+      var width = availableWidth;
+      var height = availableHeight;
+      if (naturalWidth > 0 && naturalHeight > 0) {
+        var scale = Math.min(availableWidth / naturalWidth, availableHeight / naturalHeight);
+        width = Math.max(1, Math.round(naturalWidth * scale));
+        height = Math.max(1, Math.round(naturalHeight * scale));
+      }
+      return {
+        width: width + 'px',
+        height: height + 'px',
+        left: Math.max(0, Math.round((this.fullscreenLogicalWidth - width) / 2)) + 'px',
+        top: Math.max(0, Math.round((this.fullscreenLogicalHeight - height) / 2)) + 'px'
       };
     },
     hasVideoOwner: function () {
@@ -741,6 +937,7 @@ export default {
   },
   mounted: function () {
     var self = this;
+    this.initInlineSystemControls();
     
     // 启动动画逐渐隐藏 (提早执行，不等待 bridge 初始化)
     setTimeout(function() {
@@ -759,10 +956,18 @@ export default {
 
     setTimeout(function () {
       self.initBridge();
+      // onShow can run before the native bridge is ready.  Consume a pending
+      // related item again after Datas/Fetch have been initialized so a page
+      // recreated by the runtime cannot silently lose the requested video.
+      self.consumePendingRelated();
+      self.tryPlayPendingRelated();
+      self.loadDanmakuMode();
       self.restoreBackgroundAudioState();
       self.updateCardLayout();
+      self.measureUiViewport();
       setTimeout(function () {
         self.updateCardLayout();
+        self.measureUiViewport();
         self.loadCredentials();
         self.loadSearchHistory();
         if (self.isLoggedIn) { self.tab = 'rcmd'; self.getRecommend(); }
@@ -785,6 +990,22 @@ export default {
       if (!/^https:\/\//i.test(url)) return '';
       return url;
     },
+    buildBiliImageVariant: function (value, width) {
+      var url = this.normalizeBiliCoverUrl(value);
+      if (!url) return '';
+      var targetWidth = Math.max(64, Math.min(1600, Math.floor(Number(width) || 600)));
+      if (!/^https:\/\/i[0-9]+\.hdslb\.com\/bfs\//i.test(url)) return url;
+      var slash = url.lastIndexOf('/');
+      var at = url.indexOf('@', slash >= 0 ? slash : 0);
+      if (at >= 0) url = url.substring(0, at);
+      return url + '@' + targetWidth + 'w_1c.jpg';
+    },
+    biliImageWidthForLocation: function (location) {
+      if (location === 'owner' || location === 'user') return 160;
+      if (location === 'comment_thumb') return 360;
+      if (location === 'comment_viewer') return 1280;
+      return 600;
+    },
     biliCoverKey: function (item, location) {
       var v = item || {};
       var identity = v.bvid || v.ep_id || v.media_id || v.mid || v.cover || '';
@@ -792,7 +1013,7 @@ export default {
     },
     getBiliCoverUrl: function (item, location) {
       var v = item || {};
-      var url = this.normalizeBiliCoverUrl(v.cover || '');
+      var url = this.buildBiliImageVariant(v.cover || '', this.biliImageWidthForLocation(location));
       if (!url) return '';
       var key = this.biliCoverKey(v, location);
       var failed = this.coverFailures[key];
@@ -800,7 +1021,7 @@ export default {
     },
     onBiliCoverError: function (item, location) {
       var v = item || {};
-      var url = this.normalizeBiliCoverUrl(v.cover || '');
+      var url = this.buildBiliImageVariant(v.cover || '', this.biliImageWidthForLocation(location));
       if (!url) return;
       var next = {};
       var old = this.coverFailures || {};
@@ -824,26 +1045,67 @@ export default {
       }, 10000);
     },
     resetDetailCoverSize: function () {
-      this.detailCoverWidth = 300;
-      this.detailCoverHeight = 169;
+      var width = 300;
+      if (isCvi) {
+        var viewport = Math.max(1, Number(this.uiViewportWidth) || 960);
+        width = Math.max(300, Math.min(450, Math.floor(viewport * 0.47) - 20));
+      }
+      this.detailCoverWidth = width;
+      this.detailCoverHeight = this.clampDetailCoverHeight(Math.round(width * 9 / 16));
+    },
+    clampDetailCoverHeight: function (height) {
+      var candidate = Math.max(1, Math.round(Number(height) || 1));
+      var width = Math.max(1, Number(this.detailCoverWidth) || 300);
+      // Keep the requested fixed width while deriving height from the decoded
+      // bitmap.  Falcon's image mode is not consistent across X7/S6, so a
+      // forced 16:9 box visibly stretches non-16:9 covers on some runtimes.
+      // The generous upper bound only rejects corrupt decoder dimensions.
+      return Math.max(64, Math.min(candidate, Math.round(width * 1.5)));
+    },
+    prepareDetailCover: function (video) {
+      var v = video || {};
+      this.detailCoverRetryCount = 0;
+      this.detailCoverLoaded = false;
+      this.detailCoverSnapshot = v.is_local && v.localCover ? String(v.localCover) : this.buildBiliImageVariant(v.cover || '', 600);
+      this.detailCoverFallback = v.is_local ? '' : this.buildBiliImageVariant(v.cover || '', 360);
+      var key = this.biliCoverKey(v, 'detail');
+      if (this.coverFailures && this.coverFailures[key]) {
+        var next = {};
+        for (var k in this.coverFailures) if (Object.prototype.hasOwnProperty.call(this.coverFailures, k) && k !== key) next[k] = this.coverFailures[k];
+        this.coverFailures = next;
+      }
+    },
+    onDetailCoverError: function () {
+      var failed = this.detailCoverSnapshot;
+      this.detailCoverLoaded = false;
+      if (this.detailCoverRetryCount === 0 && this.detailCoverFallback && this.detailCoverFallback !== failed) {
+        this.detailCoverRetryCount = 1;
+        this.detailCoverSnapshot = this.detailCoverFallback;
+        this.recordBiliImageLog('cover_retry', 'detail', failed);
+        return;
+      }
+      this.detailCoverRetryCount = 2;
+      this.recordBiliImageLog('cover_error', 'detail', failed);
+      this.detailCoverSnapshot = '';
     },
     onDetailCoverLoad: function (event) {
       if (this.inlinePlayerSession) return;
+      this.detailCoverLoaded = true;
       var size = event && event.size ? event.size : {};
       var naturalWidth = Number(size.naturalWidth || size.width || 0);
       var naturalHeight = Number(size.naturalHeight || size.height || 0);
       if (!(naturalWidth > 0) || !(naturalHeight > 0)) {
-        this.detailCoverHeight = Math.round(this.detailCoverWidth * 9 / 16);
+        this.detailCoverHeight = this.clampDetailCoverHeight(Math.round(this.detailCoverWidth * 9 / 16));
         return;
       }
-      this.detailCoverHeight = Math.max(1, Math.round(this.detailCoverWidth * naturalHeight / naturalWidth));
+      this.detailCoverHeight = this.clampDetailCoverHeight(Math.round(this.detailCoverWidth * naturalHeight / naturalWidth));
     },
     onDetailCoverActivate: function () {
       var now = Date.now();
       // The card tap that creates the detail modal can deliver its trailing
       // tap/click to the newly-mounted cover on X7. Require a deliberate
       // second touch so merely opening a detail never starts playback.
-      if (now - this.detailOpenedAt < 450) return;
+      if (now - this.detailOpenedAt < 900) return;
       if (now - this.inlineCoverEventAt < 100) return;
       this.inlineCoverEventAt = now;
       if (this.inlinePlayerSession && this.inlinePlayerState === 'ended') {
@@ -867,7 +1129,22 @@ export default {
       if (payload && Number(payload.position) >= 0) this.inlinePlayerPosition = Number(payload.position);
       if (payload && Number(payload.duration) > 0) this.inlinePlayerDuration = Number(payload.duration);
       if (payload && payload.hasFrame === true) this.inlinePlayerHasFrame = true;
-      this.inlinePlayerFullscreen = !!(payload && payload.fullscreen);
+      var payloadRotationGeneration = Number(payload && payload.rotationGeneration) || 0;
+      var payloadRotationTransition = !!(payload && payload.rotationTransition);
+      if (!this.inlineRotationLocked || payloadRotationGeneration >= this.inlineRotationGeneration) {
+        this.inlinePlayerFullscreen = this.inlineRotationLocked ? this.inlineRotationFullscreen : !!(payload && payload.fullscreen);
+      }
+      if (this.inlineRotationLocked && !payloadRotationTransition && payloadRotationGeneration >= this.inlineRotationGeneration && payload && payload.hasFrame === true) {
+        this.inlineRotationLocked = false;
+        this.inlinePlayerFullscreen = this.inlineRotationFullscreen;
+      }
+      if (payload && payload.danmakuEnabled !== undefined) this.inlineDanmakuEnabled = !!payload.danmakuEnabled;
+      if (payload && ['off', 'half', 'full'].indexOf(payload.danmakuMode) >= 0) {
+        this.inlineDanmakuMode = payload.danmakuMode;
+        this.inlineDanmakuEnabled = payload.danmakuMode !== 'off';
+      }
+      if (payload && payload.danmakuBackend) this.inlineDanmakuBackend = String(payload.danmakuBackend);
+      this.inlineDanmakuError = payload && payload.danmakuError ? String(payload.danmakuError).slice(0, 40) : '';
       if (['loading', 'playing', 'paused'].indexOf(state) >= 0) this.startInlineProgressTimer();
       if (state === 'playing' || state === 'paused') this.scheduleInlineControlsHide();
       if (state === 'error') {
@@ -875,6 +1152,87 @@ export default {
         this.inlinePlayerSession = null;
         this.inlinePlayerHasFrame = false;
       }
+      if (state === 'paused') this.scheduleInlineViewportUpdate(true);
+      else if (state === 'playing') this.commitInlinePlayerAtFixedPosition();
+    },
+    detailScrollValue: function (event) {
+      var offset = event && event.contentOffset ? event.contentOffset : event;
+      var raw = Number(offset && offset.y);
+      if (!isFinite(raw)) raw = Number(event && event.scrollTop);
+      if (!isFinite(raw)) return this.detailScrollOffsetY;
+      return Math.max(0, raw < 0 ? -raw : raw);
+    },
+    onDetailLeftScroll: function (event) {
+      var value = this.detailScrollValue(event);
+      this.detailScrollOffsetY = value;
+      this.detailScrollRawOffsetY = value;
+      if (this.inlinePlayerState === 'paused') this.scheduleInlineViewportUpdate(false);
+    },
+    onDetailLeftScrollStart: function (event) {
+      var value = this.detailScrollValue(event);
+      this.detailScrollOffsetY = value;
+      this.detailScrollRawOffsetY = value;
+      this.detailScrollPending = true;
+      this.detailScrollUpdateCount = 0;
+      this.detailScrollCoalescedCount = 0;
+      if (this.inlinePlayerState === 'paused') {
+        var player = this.getInlinePlayerRef();
+        if (player && typeof player.beginEmbeddedScroll === 'function') player.beginEmbeddedScroll();
+        this.scheduleInlineViewportUpdate(true, false);
+      }
+    },
+    onDetailLeftScrollEnd: function (event) {
+      var value = this.detailScrollValue(event);
+      this.detailScrollOffsetY = value;
+      this.detailScrollRawOffsetY = value;
+      this.detailScrollPending = false;
+      if (this.inlinePlayerState === 'paused') this.scheduleInlineViewportUpdate(true, true);
+      this.recordInlineScroll('end');
+    },
+    scheduleInlineViewportUpdate: function (immediate, finalSync) {
+      if (!this.inlinePlayerSession || this.inlinePlayerFullscreen || this.inlinePlayerState !== 'paused') return;
+      var self = this;
+      var apply = function () {
+        self.detailScrollTimer = null;
+        var nextOffset = Math.max(0, Number(self.detailScrollRawOffsetY) || 0);
+        if (!finalSync && Math.abs(nextOffset - Number(self.detailScrollCommittedOffsetY || 0)) < 1) return;
+        self.detailScrollCommittedOffsetY = nextOffset;
+        self.detailScrollUpdateCount++;
+        var player = self.getInlinePlayerRef();
+        if (player && typeof player.applyEmbeddedViewport === 'function') {
+          try { player.applyEmbeddedViewport({ final: !!finalSync, generation: self.inlinePlayerGeneration }); } catch (e) {}
+        } else if (player && typeof player.applyEmbeddedRenderRect === 'function') {
+          try { player.applyEmbeddedRenderRect(); } catch (e2) {}
+        }
+      };
+      if (this.detailScrollTimer) {
+        if (!immediate) { this.detailScrollCoalescedCount++; return; }
+        clearTimeout(this.detailScrollTimer); this.detailScrollTimer = null;
+      }
+      if (immediate) this.$nextTick(apply);
+      else this.detailScrollTimer = setTimeout(apply, 33);
+    },
+    commitInlinePlayerAtFixedPosition: function () {
+      if (!this.inlinePlayerSession || this.inlinePlayerFullscreen) return;
+      if (this.detailScrollTimer) clearTimeout(this.detailScrollTimer);
+      this.detailScrollTimer = null;
+      this.detailScrollCommittedOffsetY = 0;
+      var player = this.getInlinePlayerRef();
+      if (player && typeof player.applyEmbeddedViewport === 'function') {
+        try { player.applyEmbeddedViewport({ final: true, fixed: true, generation: this.inlinePlayerGeneration }); } catch (e) {}
+      } else if (player && typeof player.applyEmbeddedRenderRect === 'function') {
+        try { player.applyEmbeddedRenderRect(); } catch (e2) {}
+      }
+    },
+    recordInlineScroll: function (stage) {
+      try {
+        var M = null; try { M = require('bridge'); } catch (e) {}
+        var Dbase = M && (M.Dbase || M.Datas);
+        if (!Dbase || typeof Dbase.appendLog !== 'function') return;
+        var offset = Math.max(0, Number(this.detailScrollCommittedOffsetY) || 0);
+        var height = Math.max(1, Number(this.detailCoverHeight) || 169);
+        Dbase.appendLog('video_inline_scroll', JSON.stringify({ stage: String(stage || '').slice(0, 12), state: String(this.inlinePlayerState || '').slice(0, 12), offset: offset >= height ? 'offscreen' : (offset > 0 ? 'partial' : 'top'), visible: offset < height, updates: Math.max(0, Number(this.detailScrollUpdateCount) || 0), coalesced: Math.max(0, Number(this.detailScrollCoalescedCount) || 0), generation: Math.max(0, Number(this.inlinePlayerGeneration) || 0) }));
+      } catch (e) {}
     },
     getInlinePlayerRef: function () {
       return this.$refs && this.$refs.inlineVideoPlayer ? this.$refs.inlineVideoPlayer : null;
@@ -906,7 +1264,7 @@ export default {
         if (!player || !self.inlinePlayerSession) return;
         var position = Number(player.currentDisplayTime);
         var duration = Number(player.totalDuration);
-        if (position >= 0) self.inlinePlayerPosition = position;
+        if (position >= 0 && (!self.inlineSwipeState || self.inlineSwipeState.phase !== 'swiping')) self.inlinePlayerPosition = position;
         if (duration > 0) self.inlinePlayerDuration = duration;
         if (player.hasReceivedFrame) {
           self.inlinePlayerHasFrame = true;
@@ -928,6 +1286,7 @@ export default {
     },
     onInlineSurfaceGesture: function (eventType) {
       var source = String(eventType || 'tap');
+      if (source !== 'native' && Date.now() - Number(this.inlineLastPointerAt || 0) < 450) return;
       if (source !== 'native') {
         if (!this.inlineSurfacePrimaryType) this.inlineSurfacePrimaryType = source;
         if (source !== this.inlineSurfacePrimaryType) return;
@@ -950,49 +1309,371 @@ export default {
         if (self.inlineControlsVisible) self.scheduleInlineControlsHide();
       }, 280);
     },
+    onInlineRenderGeometry: function (geometry) {
+      if (!geometry || !this.inlinePlayerSession) return;
+      if (Number(geometry.sessionGeneration) !== Number(this.inlinePlayerSession.generation)) return;
+      var generation = Number(geometry.geometryGeneration) || 0;
+      if (this.inlineRenderGeometry && generation < Number(this.inlineRenderGeometry.geometryGeneration || 0)) return;
+      this.inlineRenderGeometry = geometry;
+    },
+    getInlineTargetRect: function () {
+      return this.inlinePlayerFullscreen
+        ? { left: 0, top: 0, width: this.fullscreenLogicalWidth, height: this.fullscreenLogicalHeight }
+        : this.inlinePlayerRect;
+    },
+    pointInsideRect: function (x, y, rect) {
+      return !!rect && x >= Number(rect.left) && y >= Number(rect.top) &&
+        x < Number(rect.left) + Number(rect.width) && y < Number(rect.top) + Number(rect.height);
+    },
+    getInlineControlHit: function (x, y) {
+      if (!this.inlineControlsVisible) return '';
+      var rect = this.getInlineTargetRect();
+      if (!this.pointInsideRect(x, y, rect)) return '';
+      var localX = x - rect.left;
+      var localY = y - rect.top;
+      if (!this.inlinePlayerFullscreen) {
+        if (localX >= 6 && localX < 44 && localY >= 6 && localY < 44) return 'close_detail';
+        var windowButtonTop = rect.height - 44;
+        var windowButtonBottom = rect.height - 6;
+        if (localY >= windowButtonTop && localY < windowButtonBottom) {
+          if (localX >= 6 && localX < 46) return 'play';
+          if (localX >= rect.width - 46 && localX < rect.width - 6) return 'fullscreen';
+        }
+        if (localX >= 52 && localX <= rect.width - 52 && localY >= rect.height - 48 && localY < rect.height - 4) return 'seekbar';
+        return '';
+      }
+      if (localY < 54) {
+        if (localX < 55) return 'exit_fullscreen';
+        return 'topbar';
+      }
+      if (localY >= rect.height - 54) {
+        if (localX < 58) return 'play';
+        var seekStart = 95;
+        var seekEnd = rect.width - 52;
+        if (localX >= seekStart && localX <= seekEnd && seekEnd > seekStart) return 'seekbar';
+        return 'bottombar';
+      }
+      return '';
+    },
+    runInlineControlHit: function (action, x) {
+      if (action === 'exit_fullscreen') this.exitInlineFullscreen();
+      else if (action === 'close_detail') this.leaveInlinePlayerDetail();
+      else if (action === 'play') this.toggleInlinePlayback(false);
+      else if (action === 'fullscreen') this.enterInlineFullscreen();
+      else if (action === 'seekbar') {
+        var rect = this.getInlineTargetRect();
+        var seekStart = rect.left + (this.inlinePlayerFullscreen ? 95 : 52);
+        var seekEnd = rect.left + rect.width - 52;
+        if (seekEnd > seekStart && this.inlinePlayerDuration > 0) {
+          var seekValue = this.inlinePlayerDuration * (x - seekStart) / (seekEnd - seekStart);
+          this.onInlineSeekChange({ value: Math.max(0, Math.min(this.inlinePlayerDuration, seekValue)) });
+        }
+      }
+    },
+    initInlineSystemControls: function () {
+      this.inlineBrightnessManager = pickNativeManager(brightnessNative, ['Brightness', 'brightness']);
+      this.inlineVolumeManager = pickNativeManager(volumeNative, ['Volume', 'volume']);
+      try {
+        var brightnessRaw = this.inlineBrightnessManager && typeof this.inlineBrightnessManager.getBrightness === 'function'
+          ? this.inlineBrightnessManager.getBrightness() : null;
+        this.inlineBrightnessValue = nativePercent(brightnessRaw, ['brightness', 'brightnessValue', 'percent']);
+      } catch (e) { this.inlineBrightnessValue = null; }
+      try {
+        var custom = this.$falcon && this.$falcon.env && this.$falcon.env.custom;
+        this.inlineVolumeValue = nativePercent(custom && custom.volumeValue, ['volume', 'volumeValue', 'percent']);
+      } catch (e) { this.inlineVolumeValue = null; }
+      var manager = this.inlineVolumeManager;
+      var signal = manager && (manager.callBackVolumeValue || manager.volumeChanged);
+      if (signal && typeof signal.on === 'function') {
+        var self = this;
+        this.inlineVolumeSignal = signal;
+        this.inlineVolumeSignalHandler = function (payload) {
+          var value = nativePercent(payload, ['volume', 'volumeValue', 'percent', 'value']);
+          if (value !== null) self.inlineVolumeValue = value;
+        };
+        try { signal.on(this.inlineVolumeSignalHandler); } catch (e) {}
+      }
+      try { if (manager && typeof manager.getVolume === 'function') manager.getVolume(); } catch (e) {}
+    },
+    cleanupInlineSystemControls: function () {
+      if (this.inlineVolumeSignal && this.inlineVolumeSignalHandler && typeof this.inlineVolumeSignal.off === 'function') {
+        try { this.inlineVolumeSignal.off(this.inlineVolumeSignalHandler); } catch (e) {}
+      }
+      this.inlineVolumeSignal = null;
+      this.inlineVolumeSignalHandler = null;
+    },
+    readInlineSystemValue: function (kind) {
+      if (kind === 'brightness') {
+        try {
+          var raw = this.inlineBrightnessManager && typeof this.inlineBrightnessManager.getBrightness === 'function'
+            ? this.inlineBrightnessManager.getBrightness() : null;
+          var current = nativePercent(raw, ['brightness', 'brightnessValue', 'percent']);
+          if (current !== null) this.inlineBrightnessValue = current;
+        } catch (e) {}
+        return this.inlineBrightnessValue;
+      }
+      try {
+        var custom = this.$falcon && this.$falcon.env && this.$falcon.env.custom;
+        var environmentValue = nativePercent(custom && custom.volumeValue, ['volume', 'volumeValue', 'percent']);
+        if (environmentValue !== null) this.inlineVolumeValue = environmentValue;
+      } catch (e) {}
+      return this.inlineVolumeValue;
+    },
+    applyInlineSystemValue: function (kind, value) {
+      var normalized = clampSystemPercent(value);
+      if (normalized === null) return false;
+      var manager = kind === 'brightness' ? this.inlineBrightnessManager : this.inlineVolumeManager;
+      var method = kind === 'brightness' ? 'setBrightness' : 'setVolume';
+      if (!manager || typeof manager[method] !== 'function') return false;
+      try {
+        manager[method](normalized);
+        if (kind === 'brightness') this.inlineBrightnessValue = normalized;
+        else {
+          this.inlineVolumeValue = normalized;
+          try {
+            var custom = this.$falcon && this.$falcon.env && this.$falcon.env.custom;
+            if (custom) custom.volumeValue = normalized;
+          } catch (e) {}
+        }
+        return true;
+      } catch (e) { return false; }
+    },
+    recordInlineSystemGesture: function (stage, state, result) {
+      if (!this.Dbase || typeof this.Dbase.appendLog !== 'function') return;
+      var bucket = function (value) {
+        var number = clampSystemPercent(value);
+        if (number === null) return 'unknown';
+        if (number === 0) return 'zero';
+        if (number <= 25) return 'low';
+        if (number <= 75) return 'medium';
+        return 'high';
+      };
+      try {
+        this.Dbase.appendLog('video_gesture', JSON.stringify({
+          mode: this.inlinePlayerFullscreen ? 'fullscreen' : 'inline',
+          stage: String(stage || '').slice(0, 16), result: String(result || '').slice(0, 16),
+          control: state && state.systemKind === 'brightness' ? 'brightness' : 'volume',
+          origin: state && state.startedInsideVisible ? 'content' : 'letterbox',
+          from: bucket(state && state.systemStartValue), to: bucket(state && state.systemValue),
+          direction: Number(state && state.systemValue) >= Number(state && state.systemStartValue) ? 'up' : 'down',
+          generation: Number(state && state.geometryGeneration) || 0
+        }));
+      } catch (e) {}
+    },
+    updateInlineSystemPreview: function (state, y, timestamp, force) {
+      var height = Math.max(1, Number(state && state.targetRect && state.targetRect.height) || Number(state && state.visibleRect && state.visibleRect.height) || 1);
+      var value = clampSystemPercent(Number(state.systemStartValue) - ((Number(y) - Number(state.startY)) / height) * 100);
+      if (value === null) return;
+      state.systemValue = value;
+      state.lastY = y;
+      this.inlineSwipeState = Object.assign({}, state);
+      this.inlineSystemGestureKind = state.systemKind;
+      this.inlineSystemGestureValue = value;
+      if (force || timestamp - Number(this.inlineSystemGestureLastApplyAt || 0) >= 33) {
+        this.inlineSystemGestureLastApplyAt = timestamp;
+        this.applyInlineSystemValue(state.systemKind, value);
+      }
+    },
+    clearInlineSwipe: function (restorePlayback) {
+      var state = this.inlineSwipeState || { phase: 'idle' };
+      var player = this.getInlinePlayerRef();
+      if (restorePlayback && state.pausedForGesture && state.wasPlaying && player && player.resumeAfterGesture) {
+        player.resumeAfterGesture();
+      }
+      this.inlineSwipeState = { phase: 'idle' };
+      this.inlineSwipeTarget = 0;
+      this.inlineSwipeDelta = 0;
+      this.inlineSystemGestureKind = '';
+      this.inlineSystemGestureLastApplyAt = 0;
+    },
+    updateInlineSwipePreview: function (state, x, timestamp) {
+      var samples = Array.isArray(state.samples) ? state.samples.slice() : [];
+      samples.push({ x: x, time: timestamp });
+      while (samples.length > 2 && timestamp - samples[0].time > 120) samples.shift();
+      if (samples.length > 8) samples = samples.slice(samples.length - 8);
+      var first = samples[0] || { x: state.startX, time: state.startedAt };
+      var result = calculateSwipeSeek({
+        duration: Number(this.inlinePlayerDuration) || 0,
+        width: Number(state.visibleRect && state.visibleRect.width) || 1,
+        start: Number(state.startPosition) || 0,
+        dx: x - state.startX,
+        elapsedMs: timestamp - state.startedAt,
+        velocityDx: x - first.x,
+        velocityElapsedMs: timestamp - first.time
+      });
+      state.samples = samples;
+      state.target = result.target;
+      state.delta = result.delta;
+      state.speedFactor = result.speedFactor;
+      this.inlineSwipeState = Object.assign({}, state);
+      this.inlineSwipeTarget = result.target;
+      this.inlineSwipeDelta = result.delta;
+      this.inlinePlayerPosition = result.target;
+    },
+    onInlinePointerEvent: function (payload, source) {
+      if (!this.inlinePlayerSession || !this.inlinePlayerHoleVisible) return;
+      var phase = String(payload && payload.phase || '');
+      var x = Number(payload && payload.x);
+      var y = Number(payload && payload.y);
+      var timestamp = Number(payload && payload.timestamp) || Date.now();
+      var pointerId = Number(payload && payload.pointerId) || 1;
+      if (!isFinite(x) || !isFinite(y) || !phase) return;
+      this.inlineLastPointerAt = Date.now();
+      this.inlineLastPointerSource = source || '';
+      var state = this.inlineSwipeState || { phase: 'idle' };
+
+      if (phase === 'down') {
+        if (state.phase !== 'idle') return;
+        var geometry = this.inlineRenderGeometry;
+        var expectedGeneration = Number(geometry && geometry.geometryGeneration) || 0;
+        if (source === 'native' && expectedGeneration && Number(payload.generation) !== expectedGeneration) return;
+        var visibleRect = geometry && geometry.logicalVisible ? geometry.logicalVisible : this.inlinePlayerVisibleRect;
+        var targetRect = geometry && geometry.logicalTarget ? geometry.logicalTarget : (this.inlinePlayerFullscreen ? { left: 0, top: 0, width: this.fullscreenLogicalWidth, height: this.fullscreenLogicalHeight } : this.inlinePlayerRect);
+        var insideVisible = source === 'native' ? payload.insideVisible === true : this.pointInsideRect(x, y, visibleRect);
+        var insideTarget = this.pointInsideRect(x, y, targetRect);
+        var control = this.getInlineControlHit(x, y);
+        if (!insideTarget && !control) return;
+        this.inlineSwipeState = {
+          phase: control ? 'control' : 'pending', pointerId: pointerId,
+          source: source || '', generation: Number(payload.generation) || expectedGeneration,
+          geometryGeneration: expectedGeneration, visibleRect: Object.assign({}, visibleRect), targetRect: Object.assign({}, targetRect), startedInsideVisible: !!insideVisible,
+          startX: x, startY: y, lastX: x, lastY: y, startedAt: timestamp,
+          startPosition: Number(this.inlinePlayerPosition) || 0,
+          wasPlaying: this.inlinePlayerState === 'playing', pausedForGesture: false,
+          control: control, samples: [{ x: x, time: timestamp }]
+        };
+        return;
+      }
+      if (state.phase === 'idle' || state.pointerId !== pointerId || state.source !== (source || '')) return;
+      if (phase === 'cancel') { this.clearInlineSwipe(true); return; }
+      if (phase === 'move') {
+        state.lastX = x; state.lastY = y;
+        if (state.phase === 'control' || state.phase === 'cancelled') { this.inlineSwipeState = Object.assign({}, state); return; }
+        var dx = x - state.startX;
+        var dy = y - state.startY;
+        var threshold = swipeActivationThreshold(Number(state.visibleRect && state.visibleRect.width) || 1);
+        if (state.phase === 'pending') {
+          var verticalThreshold = swipeActivationThreshold(Number(state.targetRect && state.targetRect.height) || 1);
+          if (Math.abs(dy) >= verticalThreshold && Math.abs(dy) >= Math.abs(dx) * 1.25) {
+            var targetMidpoint = Number(state.targetRect.left) + Number(state.targetRect.width) / 2;
+            var systemKind = state.startX < targetMidpoint ? 'brightness' : 'volume';
+            var systemStartValue = this.readInlineSystemValue(systemKind);
+            if (systemStartValue === null || systemStartValue === undefined) {
+              state.phase = 'cancelled';
+              state.systemKind = systemKind;
+              this.inlineSwipeState = Object.assign({}, state);
+              this.recordInlineSystemGesture('adjust', state, 'unavailable');
+              return;
+            }
+            state.phase = 'adjusting';
+            state.systemKind = systemKind;
+            state.systemStartValue = systemStartValue;
+            state.systemValue = systemStartValue;
+            if (this.inlineSurfaceGestureTimer) clearTimeout(this.inlineSurfaceGestureTimer);
+            this.inlineSurfaceGestureTimer = null;
+            this.inlineSurfaceGestureAt = 0;
+            this.inlineSystemGestureLastApplyAt = 0;
+            this.inlineSystemGestureKind = systemKind;
+            this.inlineSystemGestureValue = systemStartValue;
+            this.recordInlineSystemGesture('adjust_start', state, 'accepted');
+            this.updateInlineSystemPreview(state, y, timestamp, false);
+            return;
+          }
+          if (Math.abs(dx) < threshold || Math.abs(dx) < Math.abs(dy) * 1.25) return;
+          if (!state.startedInsideVisible) { state.phase = 'cancelled'; this.inlineSwipeState = Object.assign({}, state); return; }
+          if (!(Number(this.inlinePlayerDuration) > 1)) { state.phase = 'cancelled'; this.inlineSwipeState = Object.assign({}, state); return; }
+          state.phase = 'swiping';
+          if (this.inlineSurfaceGestureTimer) clearTimeout(this.inlineSurfaceGestureTimer);
+          this.inlineSurfaceGestureTimer = null;
+          this.inlineSurfaceGestureAt = 0;
+          if (this.inlineControlsTimer) clearTimeout(this.inlineControlsTimer);
+          var player = this.getInlinePlayerRef();
+          if (state.wasPlaying && player && player.pauseForGesture) {
+            player.pauseForGesture();
+            state.pausedForGesture = true;
+          }
+          this.inlineControlsVisible = true;
+          this.recordVideoGesture('start', 'accepted', state, dx, timestamp);
+        }
+        if (state.phase === 'swiping') this.updateInlineSwipePreview(state, x, timestamp);
+        else if (state.phase === 'adjusting') this.updateInlineSystemPreview(state, y, timestamp, false);
+        return;
+      }
+      if (phase === 'up') {
+        if (state.phase === 'control') {
+          this.clearInlineSwipe(false);
+          this.runInlineControlHit(state.control, x);
+          return;
+        }
+        if (state.phase === 'pending') {
+          this.clearInlineSwipe(false);
+          if (state.startedInsideVisible) this.onInlineSurfaceGesture('native');
+          return;
+        }
+        if (state.phase === 'swiping') {
+          this.updateInlineSwipePreview(state, x, timestamp);
+          var target = Number(this.inlineSwipeTarget) || 0;
+          var wasPlaying = !!state.wasPlaying;
+          var playerRef = this.getInlinePlayerRef();
+          this.recordVideoGesture('release', 'seek', state, x - state.startX, timestamp);
+          this.inlinePendingSeekLog = Object.assign({}, state, { visibleRect: Object.assign({}, state.visibleRect || {}) });
+          this.inlineSwipeState = { phase: 'idle' };
+          this.inlineSwipeDelta = 0;
+          this.inlinePlayerPosition = target;
+          if (playerRef && playerRef.performSeek) playerRef.performSeek(target, { resumeAfterSeek: wasPlaying });
+          this.inlinePlayerState = wasPlaying ? 'playing' : 'paused';
+          this.inlineControlsVisible = true;
+          this.scheduleInlineControlsHide();
+          return;
+        }
+        if (state.phase === 'adjusting') {
+          this.updateInlineSystemPreview(state, y, timestamp, true);
+          this.recordInlineSystemGesture('adjust_end', state, 'applied');
+          var controlsWereVisible = this.inlineControlsVisible;
+          this.clearInlineSwipe(false);
+          if (controlsWereVisible) this.scheduleInlineControlsHide();
+          return;
+        }
+        this.clearInlineSwipe(false);
+      }
+    },
+    extractInlineTouchPoint: function (event, phase) {
+      var source = null;
+      if (phase === 'up' || phase === 'cancel') source = event && event.changedTouches && event.changedTouches[0];
+      if (!source) source = event && event.touches && event.touches[0];
+      if (!source && event && event.detail) source = event.detail;
+      if (!source) source = event;
+      if (!source) return null;
+      var x = source.pageX !== undefined ? Number(source.pageX) : (source.clientX !== undefined ? Number(source.clientX) : Number(source.x));
+      var y = source.pageY !== undefined ? Number(source.pageY) : (source.clientY !== undefined ? Number(source.clientY) : Number(source.y));
+      if (!isFinite(x) || !isFinite(y)) return null;
+      return { x: x, y: y };
+    },
+    onInlineDomTouch: function (phase, event) {
+      if (Date.now() - Number(this.inlineLastPointerAt || 0) < 80 && this.inlineLastPointerSource === 'native') return;
+      var point = this.extractInlineTouchPoint(event, phase);
+      if (!point) return;
+      this.onInlinePointerEvent({
+        version: 2, phase: phase, pointerId: this.inlineDomPointerId,
+        x: point.x, y: point.y, timestamp: Date.now(), generation: Number(this.inlineRenderGeometry && this.inlineRenderGeometry.geometryGeneration) || 0,
+        insideVisible: this.pointInsideRect(point.x, point.y, this.inlinePlayerVisibleRect)
+      }, 'dom');
+      if (phase === 'up' || phase === 'cancel') this.inlineDomPointerId++;
+    },
     onInlineNativeHoleTouch: function (payload) {
       if (!this.inlinePlayerSession || !this.inlinePlayerHoleVisible) return;
+      if (Number(payload && payload.version) === 2 && payload.phase) {
+        this.onInlinePointerEvent(payload, 'native');
+        return;
+      }
       var x = Number(payload && payload.x);
       var y = Number(payload && payload.y);
       if (!isFinite(x) || !isFinite(y)) return;
-      var full = !!this.inlinePlayerFullscreen;
-      var rectLeft = full ? 0 : 10;
-      var rectTop = full ? 0 : 10;
-      var rectWidth = full ? 960 : (Number(this.detailCoverWidth) || 300);
-      var rectHeight = full ? 266 : (Number(this.detailCoverHeight) || 169);
-      var localX = x - rectLeft;
-      var localY = y - rectTop;
-      if (localX < 0 || localY < 0 || localX >= rectWidth || localY >= rectHeight) return;
-
-      // X7's native video plane can swallow touches even where an opaque Vue
-      // control is drawn. Route only the known control hit boxes; the native
-      // side has already restricted observations to this video rectangle.
-      if (this.inlineControlsVisible) {
-        if (localY < 54 && localX < 55) {
-          if (full) this.exitInlineFullscreen();
-          else this.leaveInlinePlayerDetail();
-          return;
-        }
-        if (localY >= rectHeight - 54) {
-          if (localX < 58) {
-            this.toggleInlinePlayback(false);
-            return;
-          }
-          if (!full && localX >= rectWidth - 58) {
-            this.enterInlineFullscreen();
-            return;
-          }
-          var seekStart = 95;
-          var seekEnd = full ? rectWidth - 52 : rectWidth - 92;
-          if (localX >= seekStart && localX <= seekEnd && seekEnd > seekStart && this.inlinePlayerDuration > 0) {
-            if (!this.acceptInlineControlEvent('native_seek')) return;
-            var seekValue = this.inlinePlayerDuration * (localX - seekStart) / (seekEnd - seekStart);
-            this.onInlineSeekChange({ value: Math.max(0, Math.min(this.inlinePlayerDuration, seekValue)) });
-            return;
-          }
-          return;
-        }
-        if (full && localY < 54) return;
+      var controlHit = this.getInlineControlHit(x, y);
+      if (controlHit) {
+        if (controlHit === 'seekbar' && !this.acceptInlineControlEvent('native_seek')) return;
+        this.runInlineControlHit(controlHit, x);
+        return;
       }
       var holes = this.inlineVideoHoleStyles || [];
       for (var i = 0; i < holes.length; i++) {
@@ -1007,26 +1688,64 @@ export default {
         }
       }
     },
+    onInlineSeekResult: function (payload) {
+      if (!payload) return;
+      var logState = this.inlinePendingSeekLog || { geometryGeneration: Number(this.inlineRenderGeometry && this.inlineRenderGeometry.geometryGeneration) || 0 };
+      this.inlinePendingSeekLog = null;
+      if (payload.ok === false) {
+        var player = this.getInlinePlayerRef();
+        if (player && Number(player.currentTime) >= 0) this.inlinePlayerPosition = Number(player.currentTime);
+        this.recordVideoGesture('seek', 'failed', logState, 0, Date.now());
+      } else {
+        this.recordVideoGesture('seek', 'success', logState, Number(logState.lastX) - Number(logState.startX), Date.now());
+      }
+    },
+    recordVideoGesture: function (stage, result, state, dx, timestamp) {
+      if (!this.Dbase || typeof this.Dbase.appendLog !== 'function') return;
+      var visibleWidth = Math.max(1, Number(state && state.visibleRect && state.visibleRect.width) || 1);
+      var distanceRatio = Math.abs(Number(dx) || 0) / visibleWidth;
+      var distanceBucket = distanceRatio < 0.15 ? 'short' : (distanceRatio < 0.5 ? 'medium' : 'long');
+      var speedFactor = Number(state && state.speedFactor) || 0;
+      var speedBucket = speedFactor < 1 ? 'slow' : (speedFactor < 1.45 ? 'normal' : 'fast');
+      var deltaSeconds = Math.abs(Number(state && state.delta) || 0) / 1000;
+      var deltaBucket = deltaSeconds < 10 ? 'under10' : (deltaSeconds < 60 ? 'under60' : 'over60');
+      try {
+        this.Dbase.appendLog('video_gesture', JSON.stringify({
+          mode: this.inlinePlayerFullscreen ? 'fullscreen' : 'inline',
+          stage: String(stage || '').slice(0, 16), result: String(result || '').slice(0, 16),
+          logicalSize: [Number(state && state.visibleRect && state.visibleRect.width) || 0, Number(state && state.visibleRect && state.visibleRect.height) || 0],
+          distance: distanceBucket, speed: speedBucket, delta: deltaBucket,
+          generation: Number(state && state.geometryGeneration) || 0,
+          elapsed: Math.max(0, Date.now() - Number(state && state.startedAt || timestamp || Date.now()))
+        }));
+      } catch (e) {}
+    },
     toggleInlinePlayback: function (fromGesture) {
       if (!fromGesture && !this.acceptInlineControlEvent('play')) return;
       var player = this.getInlinePlayerRef();
       if (!player || typeof player.togglePlay !== 'function') return;
       player.togglePlay();
       this.inlinePlayerState = player.isPlaying ? 'playing' : 'paused';
+      if (this.inlinePlayerState === 'playing') this.commitInlinePlayerAtFixedPosition();
+      else this.scheduleInlineViewportUpdate(true);
       this.inlineControlsVisible = true;
       this.scheduleInlineControlsHide();
     },
     enterInlineFullscreen: function () {
+      if (this.inlineSwipeState && this.inlineSwipeState.phase !== 'idle') { this.clearInlineSwipe(true); return; }
       if (!this.acceptInlineControlEvent('fullscreen')) return;
       if (!this.acceptInlineFullscreenTransition('fullscreen')) return;
       var player = this.getInlinePlayerRef();
       if (!player || typeof player.enterFullscreen !== 'function') return;
+      if (this.detailScrollTimer) clearTimeout(this.detailScrollTimer);
+      this.detailScrollTimer = null;
       player.enterFullscreen();
       this.inlinePlayerFullscreen = true;
       this.inlineControlsVisible = true;
       this.scheduleInlineControlsHide();
     },
     exitInlineFullscreen: function () {
+      if (this.inlineSwipeState && this.inlineSwipeState.phase !== 'idle') { this.clearInlineSwipe(true); return; }
       if (!this.acceptInlineControlEvent('back')) return;
       if (!this.acceptInlineFullscreenTransition('inline')) return;
       var player = this.getInlinePlayerRef();
@@ -1034,6 +1753,8 @@ export default {
       player.exitFullscreen();
       this.inlinePlayerFullscreen = false;
       this.inlineControlsVisible = true;
+      if (this.inlinePlayerState === 'paused') this.scheduleInlineViewportUpdate(true, true);
+      else this.commitInlinePlayerAtFixedPosition();
       this.scheduleInlineControlsHide();
     },
     leaveInlinePlayerDetail: function () {
@@ -1047,10 +1768,19 @@ export default {
       if (action === 'jumpBack' && player.jump) player.jump(-10);
       else if (action === 'jumpForward' && player.jump) player.jump(10);
       else if (action === 'pages' && player.togglePagePicker) player.togglePagePicker();
-      else if (action === 'danmaku' && player.toggleDanmaku) player.toggleDanmaku();
+      else if (action === 'danmaku') {
+        var mode = this.nextDanmakuMode();
+        if (player.setDanmakuMode) player.setDanmakuMode(mode);
+      }
       else if (action === 'loop' && player.toggleLoop) player.toggleLoop();
       else if (action === 'night' && player.toggleNightMode) player.toggleNightMode();
-      else if (action === 'rotate' && player.toggleRotation) player.toggleRotation();
+      else if (action === 'rotate' && player.toggleRotation) {
+        if (this.inlineRotationLocked) return;
+        this.inlineRotationGeneration++;
+        this.inlineRotationLocked = true;
+        this.inlineRotationFullscreen = !!this.inlinePlayerFullscreen;
+        player.toggleRotation(this.inlineRotationGeneration);
+      }
       else if (action === 'rate' && player.cyclePlaybackRate) player.cyclePlaybackRate();
       this.inlineControlsVisible = true;
       this.scheduleInlineControlsHide();
@@ -1079,6 +1809,7 @@ export default {
     },
     stopInlinePlayer: function () {
       this.inlinePlayerGeneration++;
+      this.clearInlineSwipe(false);
       this.stopInlineProgressTimer();
       if (this.inlineControlsTimer) clearTimeout(this.inlineControlsTimer);
       if (this.inlineSurfaceGestureTimer) clearTimeout(this.inlineSurfaceGestureTimer);
@@ -1094,6 +1825,21 @@ export default {
       this.inlineSurfacePrimaryType = '';
       this.inlineFullscreenTransitionAt = 0;
       this.inlineFullscreenTransitionTarget = '';
+      this.inlineRotationLocked = false;
+      this.inlineRotationFullscreen = false;
+      this.inlineRenderGeometry = null;
+      this.inlinePendingSeekLog = null;
+      this.detailScrollOffsetY = 0;
+      this.detailScrollRawOffsetY = 0;
+      this.detailScrollCommittedOffsetY = 0;
+      this.detailScrollPending = false;
+      this.detailScrollUpdateCount = 0;
+      this.detailScrollCoalescedCount = 0;
+      if (this.detailScrollTimer) clearTimeout(this.detailScrollTimer);
+      this.detailScrollTimer = null;
+      this.inlineDanmakuEnabled = this.inlineDanmakuMode !== 'off';
+      this.inlineDanmakuBackend = 'dom';
+      this.inlineDanmakuError = '';
     },
     failInlinePlayer: function (message) {
       this.inlinePlayerSession = null;
@@ -1108,7 +1854,8 @@ export default {
         id: String(v.bvid || v.ep_id || v.localVideo || Date.now()),
         path: playUrl,
         title: v.title || '',
-        context: context || null
+        context: context || null,
+        generation: ++this.inlinePlayerGeneration
       };
       this.inlinePlayerHasFrame = false;
       this.inlinePlayerState = 'loading';
@@ -1118,6 +1865,9 @@ export default {
       this.inlinePlayerDuration = 1;
       this.inlineFullscreenTransitionAt = 0;
       this.inlineFullscreenTransitionTarget = '';
+      this.inlineRenderGeometry = null;
+      this.inlinePendingSeekLog = null;
+      this.clearInlineSwipe(false);
     },
     onVideoOwnerAvatarError: function () {
       var owner = this.currentVideoOwner || {};
@@ -1137,13 +1887,81 @@ export default {
         }));
       } catch(e) {}
     },
-    openCommentImage: function (url) {
-      var normalized = this.normalizeBiliCoverUrl(url);
-      if (!normalized) return;
-      this.commentImageViewerUrl = normalized;
+    getCommentImageUrl: function (url, mode) {
+      return this.buildBiliImageVariant(url, mode === 'viewer' ? 1280 : 360);
     },
-    closeCommentImage: function () {
+    commentImageTouchPoint: function (event) {
+      var touches = event && event.changedTouches && event.changedTouches.length ? event.changedTouches : (event && event.touches);
+      var source = touches && touches.length ? touches[0] : event;
+      if (!source) return null;
+      var x = Number(source.pageX !== undefined ? source.pageX : (source.clientX !== undefined ? source.clientX : source.x));
+      var y = Number(source.pageY !== undefined ? source.pageY : (source.clientY !== undefined ? source.clientY : source.y));
+      return isFinite(x) && isFinite(y) ? { x: x, y: y } : null;
+    },
+    onCommentImageTouch: function (phase, url, event) {
+      var point = this.commentImageTouchPoint(event);
+      if (phase === 'down') {
+        this.commentImageTouchState = point ? { url: String(url || ''), x: point.x, y: point.y, moved: false } : null;
+        return;
+      }
+      var state = this.commentImageTouchState;
+      if (!state || state.url !== String(url || '')) return;
+      if (point && (Math.abs(point.x - state.x) > 10 || Math.abs(point.y - state.y) > 10)) state.moved = true;
+      if (phase === 'up') {
+        this.commentImageTouchState = null;
+        if (!state.moved) this.openCommentImage(url, 'touch');
+        else this.commentImageSuppressUntil = Date.now() + 500;
+      } else if (phase === 'cancel') {
+        this.commentImageTouchState = null;
+        if (state.moved) this.commentImageSuppressUntil = Date.now() + 500;
+      }
+    },
+    openCommentImage: function (url, source) {
+      var normalized = this.getCommentImageUrl(url, 'viewer');
+      if (!normalized) return;
+      var now = Date.now();
+      if (now < Number(this.commentImageSuppressUntil || 0)) return;
+      var key = 'open:' + String(url || '').length;
+      if (this.commentImageEventKey === key && now - this.commentImageEventAt < 360) return;
+      if ((source === 'click' || source === 'tap') && now - this.commentImageEventAt < 360 && this.commentImageEventKey === key) return;
+      this.commentImageEventKey = key;
+      this.commentImageEventAt = now;
+      this.commentImageViewerError = false;
+      this.commentImageViewerNaturalWidth = 0;
+      this.commentImageViewerNaturalHeight = 0;
+      this.commentImageViewerUrl = normalized;
+      this.recordBiliImageLog('viewer_open', 'comment', normalized);
+    },
+    acceptCommentViewerImage: function () {
+      this.commentImageEventKey = 'viewer_image';
+      this.commentImageEventAt = Date.now();
+    },
+    onCommentImageViewerLoad: function (event) {
+      this.commentImageViewerError = false;
+      var size = event && event.size ? event.size : {};
+      var naturalWidth = Number(size.naturalWidth || size.width || 0);
+      var naturalHeight = Number(size.naturalHeight || size.height || 0);
+      if (naturalWidth > 0 && naturalHeight > 0) {
+        this.commentImageViewerNaturalWidth = naturalWidth;
+        this.commentImageViewerNaturalHeight = naturalHeight;
+      }
+      this.recordBiliImageLog('viewer_loaded', 'comment', this.commentImageViewerUrl);
+    },
+    onCommentImageViewerError: function () {
+      this.commentImageViewerError = true;
+      this.recordBiliImageLog('viewer_error', 'comment', this.commentImageViewerUrl);
+    },
+    closeCommentImage: function (source) {
+      var now = Date.now();
+      var key = 'close:' + String(source || 'direct');
+      if (this.commentImageEventKey === key && now - this.commentImageEventAt < 300) return;
+      this.commentImageEventKey = key;
+      this.commentImageEventAt = now;
       this.commentImageViewerUrl = '';
+      this.commentImageViewerError = false;
+      this.commentImageViewerNaturalWidth = 0;
+      this.commentImageViewerNaturalHeight = 0;
+      this.commentImageTouchState = null;
     },
     setBiliActionLock: function (name, value) {
       var next = {};
@@ -1509,7 +2327,13 @@ export default {
       self.pendingRelatedVideo = null;
       self.pendingRelatedTry = 0;
       self.clearPendingRelatedTimer();
-      self.playBiliVideo(v);
+      // A pending related item is consumed after the standalone player returns
+      // or when the Bili page is recreated.  In both cases there may be no
+      // active detail modal/currentVideo yet.  Open the normal detail flow
+      // first so the async play response is owned by a live player session.
+      self.onCardClick(v);
+      if (!self.showModal || self.currentVideo !== v) return;
+      self.getVideoUrl();
     },
     formatNum: function (n) {
       if (!n) return '0';
@@ -2398,6 +3222,7 @@ export default {
         this.currentVideo = v;
         this.stopInlinePlayer();
         this.resetDetailCoverSize();
+        this.prepareDetailCover(v);
         this.videoFollowed = false;
         this.videoUrl = '';
         this.detailOpenedAt = Date.now();
@@ -2408,6 +3233,7 @@ export default {
         this.currentVideo = v;
         this.stopInlinePlayer();
         this.resetDetailCoverSize();
+        this.prepareDetailCover(v);
         this.videoUrl = '';
         this.videoLiked = false;
         this.videoFollowed = false;
@@ -2428,6 +3254,10 @@ export default {
       this.videoFollowed = false;
       this.videoLikeLoading = false;
       this.currentVideoOwner = {};
+      this.detailCoverSnapshot = '';
+      this.detailCoverFallback = '';
+      this.detailCoverRetryCount = 0;
+      this.detailCoverLoaded = false;
       this.actionLocks = { like: false, coin: false, triple: false, favorite: false, follow: false };
       this.resetComments();
     },
@@ -2480,7 +3310,98 @@ export default {
       } catch (e) {}
     },
 
-    updateCardLayout: function () {
+    loadDanmakuMode: function () {
+      var mode = 'full';
+      if (this.Dbase && typeof this.Dbase.read === 'function') {
+        try {
+          var stored = this.Dbase.read('bili_danmaku_mode_v1');
+          if (stored === false || stored === 'off') mode = 'off';
+          else if (stored === 'half') mode = 'half';
+          else if (stored === true || stored === 'full') mode = 'full';
+        } catch (e) {}
+      }
+      this.inlineDanmakuMode = mode;
+      this.inlineDanmakuEnabled = mode !== 'off';
+    },
+    saveDanmakuMode: function (mode) {
+      if (['off', 'half', 'full'].indexOf(mode) < 0) return;
+      this.inlineDanmakuMode = mode;
+      this.inlineDanmakuEnabled = mode !== 'off';
+      if (this.Dbase && typeof this.Dbase.write === 'function') {
+        try { this.Dbase.write('bili_danmaku_mode_v1', mode); } catch (e) {}
+      }
+    },
+    nextDanmakuMode: function () {
+      if (this.inlineDanmakuBackend === 'unsupported') return this.inlineDanmakuMode;
+      var next = this.inlineDanmakuMode === 'off' ? 'half' : (this.inlineDanmakuMode === 'half' ? 'full' : 'off');
+      this.saveDanmakuMode(next);
+      return next;
+    },
+
+    applyUiViewport: function (width, height) {
+      var w = Math.round(Number(width) || 0);
+      var h = Math.round(Number(height) || 0);
+      if (w < 1 || h < 1) return false;
+      if (w < h) { var swap = w; w = h; h = swap; }
+      this.uiViewportWidth = w;
+      this.uiViewportHeight = h;
+      if (isCvi) {
+        // The S6 page and native player both use the rotated 640x260 logical
+        // viewport. Keep roughly half of it for the detail/player column.
+        var oldCoverWidth = Math.max(1, Number(this.detailCoverWidth) || 300);
+        var coverWidth = Math.floor(w * 0.47) - 20;
+        this.detailCoverWidth = Math.max(300, Math.min(450, coverWidth));
+        if (!this.detailCoverLoaded || !(this.detailCoverHeight > 0)) {
+          this.detailCoverHeight = this.clampDetailCoverHeight(Math.round(this.detailCoverWidth * 9 / 16));
+        } else {
+          var currentAspect = Number(this.detailCoverHeight) / oldCoverWidth;
+          if (!(currentAspect > 0.3 && currentAspect < 2.5)) currentAspect = 9 / 16;
+          this.detailCoverHeight = this.clampDetailCoverHeight(Math.round(this.detailCoverWidth * currentAspect));
+        }
+      }
+      return true;
+    },
+
+    measureUiViewport: function () {
+      var self = this;
+      // Keep UI layout in Falcon's design coordinate space. S6 uses a known
+      // 1.5x design canvas; X7 uses appRoot/window (the app globally declares
+      // a 936px viewport). VideoPlayerSurface owns the separate conversion to
+      // Shell/cfg native coordinates.
+      if (isCvi && self.screenWidth > 0 && self.screenHeight > 0) {
+        if (self.applyUiViewport(self.screenWidth * 1.5, self.screenHeight * 1.5)) self.updateCardLayout(true);
+        return;
+      }
+      var measured = false;
+      try {
+        var dom = self.$page && self.$page.$dom;
+        var root = self.$refs && self.$refs.appRoot;
+        if (dom && typeof dom.getComponentRect === 'function' && root) {
+          dom.getComponentRect(root, function (rect) {
+            var size = rect && rect.size ? rect.size : rect;
+            var width = size && Number(size.width);
+            var height = size && Number(size.height);
+            if (!(width > 0) && size) width = Number(size.right) - Number(size.left);
+            if (!(height > 0) && size) height = Number(size.bottom) - Number(size.top);
+            if (self.applyUiViewport(width, height)) self.updateCardLayout(true);
+          });
+          measured = true;
+        }
+      } catch (e) {}
+      if (measured) return;
+      var windowWidth = 0;
+      var windowHeight = 0;
+      try {
+        if (typeof window !== 'undefined') {
+          windowWidth = Number(window.innerWidth) || 0;
+          windowHeight = Number(window.innerHeight) || 0;
+        }
+      } catch (e2) {}
+      if (this.applyUiViewport(windowWidth, windowHeight)) return;
+      this.applyUiViewport(this.screenWidth || 936, this.screenHeight || 266);
+    },
+
+    updateCardLayout: function (keepMeasuredViewport) {
       var w = 0;
       try {
         var shell = this.shell || null;
@@ -2502,6 +3423,20 @@ export default {
       if (!w) w = 960;
 
       this.screenWidth = w;
+      var logicalHeight = 0;
+      try {
+        var layoutShell = this.shell || (this.bridge && this.bridge.Shell) || null;
+        if (layoutShell && layoutShell.getScreenSize) {
+          var layoutSize = layoutShell.getScreenSize();
+          if (layoutSize && layoutSize.width && layoutSize.height) logicalHeight = Math.min(Number(layoutSize.width) || 0, Number(layoutSize.height) || 0);
+        }
+      } catch (e) {}
+      this.screenHeight = logicalHeight || 266;
+
+      if (!keepMeasuredViewport && !(this.uiViewportWidth > 0 && this.uiViewportHeight > 0)) {
+        if (isCvi) this.applyUiViewport(this.screenWidth * 1.5, this.screenHeight * 1.5);
+        else this.applyUiViewport(this.screenWidth, this.screenHeight);
+      }
 
       var columns = 4;
       var appPaddingX = 8;
@@ -2511,7 +3446,8 @@ export default {
       var cardGap = 8;
       var gapsX = cardGap * (columns - 1);
 
-      var available = w - appPaddingX - railWidth - railMarginRight - scrollPaddingX - gapsX;
+      var layoutWidth = Math.max(1, Number(this.uiViewportWidth) || w);
+      var available = layoutWidth - appPaddingX - railWidth - railMarginRight - scrollPaddingX - gapsX;
       var cw = Math.floor(available / columns);
       if (!cw || cw < 60) cw = 60;
       this.cardWidth = cw;
@@ -2670,33 +3606,53 @@ export default {
       var p = self.Fetch.fetch(url, { method: 'GET', timeout: 15, headers: self.getLoginHeaders() });
       p.then(function (res) {
         if (generation !== self.pollGeneration) return;
-        self.qrLoading = false;
-        if (!res || !res.ok) { self.qrError = '获取二维码失败（HTTP ' + (res ? res.status : 0) + '）'; return; }
+        if (!res || !res.ok) { self.qrLoading = false; self.qrError = '获取二维码失败（HTTP ' + (res ? res.status : 0) + '）'; return; }
         var raw = self.resText(res);
         try {
           var data = JSON.parse(raw);
           var qrData = data && data.data ? data.data : {};
           var qrUrl = String(qrData.url || '');
           var qrKey = String(qrData.qrcode_key || '');
-          if (!data || Number(data.code) !== 0 || !qrUrl || !qrKey) { self.qrError = '登录服务未返回完整二维码'; return; }
-          try {
-            var qr = qrcode(0, 'M');
-            qr.addData(qrUrl);
-            qr.make();
-            self.qrBase64 = qr.createDataURL(4, 4);
-          } catch (qrError) {
-            self.qrBase64 = '';
-          }
-          if (!/^data:image\/gif;base64,/.test(self.qrBase64)) {
-            self.qrError = '二维码本地生成失败'; self.qrStatusText = '生成失败'; self.qrStatusColor = '#ff453a'; return;
-          }
-          self.qrKey = qrKey;
-          self.qrStatusText = '请扫码'; self.qrStatusColor = '#0a84ff'; self.startPolling(generation);
-        } catch (e) { self.qrError = '二维码响应解析失败'; }
+          if (!data || Number(data.code) !== 0 || !qrUrl || !qrKey) { self.qrLoading = false; self.qrError = '登录服务未返回完整二维码'; return; }
+          self.qrStatusText = '正在生成二维码'; self.qrStatusColor = '#636366';
+          self.$nextTick(function () {
+            makeQrDataUrlAsync(qrUrl, {
+              errorCorrection: 'M', moduleSize: 4, margin: 4, sliceBudgetMs: 6,
+              generation: generation,
+              isCancelled: function (value) { return Number(value) !== Number(self.pollGeneration); }
+            }).then(function (result) {
+              if (generation !== self.pollGeneration) return;
+              self.qrLoading = false;
+              self.qrBase64 = result && result.dataUrl ? result.dataUrl : '';
+              self.recordQrPerformance('complete', result && result.stats);
+              if (!isValidQrDataUrl(self.qrBase64)) {
+                self.qrBase64 = ''; self.qrError = '二维码本地生成失败'; self.qrStatusText = '生成失败'; self.qrStatusColor = '#ff453a'; return;
+              }
+              self.qrKey = qrKey;
+              self.qrStatusText = '请扫码'; self.qrStatusColor = '#0a84ff'; self.startPolling(generation);
+            }).catch(function (qrError) {
+              if (generation !== self.pollGeneration || (qrError && qrError.message === 'cancelled')) return;
+              self.qrLoading = false; self.qrBase64 = ''; self.qrError = '二维码本地生成失败'; self.qrStatusText = '生成失败'; self.qrStatusColor = '#ff453a';
+              self.recordQrPerformance('failed', null);
+            });
+          });
+        } catch (e) { self.qrLoading = false; self.qrError = '二维码响应解析失败'; }
       }).catch(function () {
         if (generation !== self.pollGeneration) return;
         self.qrLoading = false; self.qrError = '获取二维码网络失败';
       });
+    },
+    recordQrPerformance: function (stage, stats) {
+      if (!this.Dbase || typeof this.Dbase.appendLog !== 'function') return;
+      var maxSlice = Math.max(0, Number(stats && stats.maxSliceMs) || 0);
+      var matrix = Math.max(0, Number(stats && stats.matrixMs) || 0);
+      var bucket = function (value) { return value <= 6 ? 'under6' : (value <= 16 ? 'under16' : 'over16'); };
+      try {
+        this.Dbase.appendLog('bili_qr_perf', JSON.stringify({
+          stage: String(stage || '').slice(0, 16), slices: Math.max(0, Number(stats && stats.slices) || 0),
+          maxSlice: bucket(maxSlice), matrix: bucket(matrix), elapsed: Math.max(0, Number(stats && stats.elapsedMs) || 0)
+        }));
+      } catch (e) {}
     },
     scheduleQrPoll: function (generation, delay) {
       var self = this;
@@ -2714,6 +3670,7 @@ export default {
       this.pollGeneration += 1;
       if (this.pollTimer) { clearTimeout(this.pollTimer); this.pollTimer = null; }
       this.pollInFlight = false;
+      this.qrLoading = false;
     },
     pollQrCode: function (generation) {
       if (!this.Fetch || !this.qrKey || generation !== this.pollGeneration || this.pollInFlight) return;
@@ -4282,6 +5239,7 @@ export default {
   },
   beforeDestroy: function () {
     clearDesktopActivity(this, 'apps_bilis');
+    this.cleanupInlineSystemControls();
     this.stopInlinePlayer();
     this.stopPolling();
     this.stopBackgroundAudioInfoPolling();
@@ -4521,32 +5479,47 @@ export default {
 .dt-left { width: 320px; height: 100%; padding-right: 10px; border-right-width: 1px; border-right-color: #2c2c2e; }
 .dt-cover-wrap { position: relative; width: 300px; height: 169px; border-radius: 8px; background-color: #000000; margin-bottom: 5px; }
 .dt-cover-image { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border-radius: 8px; background-color: #2c2c2e; }
+.dt-cover-pending { position: absolute; top: 0; left: 0; justify-content: flex-end; align-items: center; padding-bottom: 10px; }
+.dt-cover-pending-txt { color: #d1d1d6; font-size: 11px; background-color: rgba(0,0,0,0.58); border-radius: 9px; padding: 2px 8px; }
 .bili-cover-play { position: absolute; top: 0; left: 0; right: 0; bottom: 0; justify-content: center; align-items: center; }
-.bili-tv-body { width: 68px; height: 50px; border-radius: 14px; background-color: rgba(255,255,255,0.88); justify-content: center; align-items: center; }
-.bili-tv-play { color: #18181a; font-size: 29px; margin-left: 4px; }
-.bili-tv-antenna { position: absolute; top: 48px; width: 5px; height: 18px; border-radius: 3px; background-color: rgba(255,255,255,0.88); }
-.bili-tv-antenna-l { left: 132px; transform: rotate(-38deg); }
-.bili-tv-antenna-r { left: 161px; transform: rotate(38deg); }
+.bili-cover-play-image { width: 82px; height: 68px; }
 .bili-cover-loading { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(0,0,0,0.48); justify-content: center; align-items: center; border-radius: 8px; }
 .bili-cover-loading-txt { color: #ffffff; font-size: 13px; font-weight: 600; }
 .bili-player-interaction { background-color: rgba(0,0,0,0.01); }
-.bili-fullscreen-underlay { position: fixed; top: 0; left: 0; width: 960px; height: 266px; z-index: 10000; background-color: #000000; }
-.bili-fullscreen-loading { position: fixed; top: 0; left: 0; width: 960px; height: 266px; z-index: 30050; justify-content: center; align-items: center; background-color: #000000; }
+.bili-fullscreen-underlay { position: fixed; top: 0; left: 0; z-index: 10000; background-color: #000000; }
+.bili-fullscreen-loading { position: fixed; top: 0; left: 0; z-index: 30050; justify-content: center; align-items: center; background-color: #000000; }
 .bili-fullscreen-loading-spinner { width: 24px; height: 24px; border-width: 3px; border-style: solid; border-color: #ffffff; border-top-color: transparent; border-radius: 12px; animation: biliFullscreenSpin 0.8s linear infinite; }
 .bili-fullscreen-loading-txt { color: #ffffff; font-size: 13px; margin-top: 8px; }
 @keyframes biliFullscreenSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 .bili-player-gesture-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 5; background-color: rgba(0,0,0,0.01); }
-.bili-player-topbar { position: absolute; top: 0; left: 0; width: 960px; height: 54px; z-index: 30030; flex-direction: row; align-items: center; background-color: rgba(0,0,0,0.72); padding-left: 8px; padding-right: 8px; }
-.bili-player-title { flex: 1; color: #ffffff; font-size: 13px; lines: 1; text-overflow: ellipsis; margin-left: 8px; margin-right: 6px; }
-.bili-player-small-btn { height: 38px; min-width: 45px; padding-left: 7px; padding-right: 7px; justify-content: center; align-items: center; }
+.bili-player-swipe-preview { position: absolute; left: 50%; top: 50%; width: 190px; height: 82px; margin-left: -95px; margin-top: -41px; z-index: 30045; border-radius: 12px; background-color: rgba(0,0,0,0.78); justify-content: center; align-items: center; }
+.bili-player-swipe-arrow { color: #ffffff; font-size: 16px; line-height: 20px; }
+.bili-player-swipe-delta { color: #ffffff; font-size: 17px; font-weight: 600; line-height: 24px; }
+.bili-player-swipe-time { color: #d1d1d6; font-size: 12px; line-height: 18px; }
+.bili-player-system-preview { position: absolute; left: 50%; top: 50%; width: 132px; height: 82px; margin-left: -66px; margin-top: -41px; z-index: 30045; border-radius: 12px; background-color: rgba(0,0,0,0.76); justify-content: center; align-items: center; }
+.bili-player-system-icon { color: #ffffff; font-size: 18px; line-height: 20px; }
+.bili-player-system-label { color: #ffffff; font-size: 12px; line-height: 18px; }
+.bili-player-system-value { color: #ffffff; font-size: 15px; font-weight: 600; line-height: 20px; }
+.bili-player-system-track { width: 104px; height: 4px; border-radius: 2px; background-color: rgba(255,255,255,0.28); overflow: hidden; }
+.bili-player-system-fill { height: 4px; border-radius: 2px; background-color: #ffffff; }
+.bili-player-topbar { position: absolute; top: 0; left: 0; height: 54px; z-index: 30030; background-color: rgba(0,0,0,0.72); }
+.bili-player-bar-content { position: absolute; top: 0; left: 8px; height: 54px; flex-direction: row; align-items: center; }
+.bili-player-title { flex: 1; min-width: 0; color: #ffffff; font-size: 13px; lines: 1; text-overflow: ellipsis; margin-left: 8px; margin-right: 6px; }
+.bili-player-small-btn { height: 38px; min-width: 45px; padding-left: 7px; padding-right: 7px; justify-content: center; align-items: center; flex-shrink: 0; }
 .bili-player-small-txt { color: #ffffff; font-size: 11px; }
-.bili-player-bottombar { position: absolute; bottom: 0; left: 0; width: 100%; height: 54px; z-index: 30030; flex-direction: row; align-items: center; background-color: rgba(0,0,0,0.72); padding-left: 8px; padding-right: 8px; }
+.bili-player-bottombar { position: absolute; bottom: 0; left: 0; height: 54px; z-index: 30030; background-color: rgba(0,0,0,0.72); }
 .bili-player-play-btn { width: 45px; height: 38px; justify-content: center; align-items: center; }
 .bili-player-full-btn { width: 45px; height: 38px; border-radius: 5px; background-color: rgba(255,255,255,0.12); justify-content: center; align-items: center; }
 .bili-player-icon-btn { justify-content: center; align-items: center; }
 .bili-player-play-icon { width: 18px; height: 18px; }
 .bili-player-back-icon { width: 18px; height: 18px; }
 .bili-player-window-back { position: absolute; top: 6px; left: 6px; width: 36px; height: 36px; border-radius: 18px; z-index: 30040; background-color: rgba(0,0,0,0.62); }
+.bili-window-play-float { position: absolute; left: 8px; bottom: 8px; width: 36px; height: 36px; border-radius: 18px; z-index: 30040; background-color: rgba(0,0,0,0.58); }
+.bili-window-full-float { position: absolute; right: 8px; bottom: 8px; width: 36px; height: 36px; border-radius: 18px; z-index: 30040; background-color: rgba(0,0,0,0.58); }
+.bili-window-progress-float { position: absolute; left: 52px; bottom: 6px; height: 40px; z-index: 30040; background-color: transparent; }
+.bili-window-time-row { width: 100%; height: 16px; flex-direction: row; align-items: center; justify-content: space-between; }
+.bili-window-time-pill { min-width: 32px; height: 14px; padding-left: 4px; padding-right: 4px; border-radius: 7px; background-color: rgba(0,0,0,0.52); color: #ffffff; font-size: 9px; line-height: 14px; text-align: center; }
+.bili-window-seek { width: 100%; height: 24px; }
 .bili-fullscreen-icon { position: relative; width: 19px; height: 15px; }
 .bili-fullscreen-corner { position: absolute; width: 7px; height: 6px; border-color: #ffffff; }
 .bili-fullscreen-tl { top: 0; left: 0; border-top-width: 2px; border-left-width: 2px; }
@@ -4556,7 +5529,6 @@ export default {
 .bili-player-play-txt { color: #ffffff; font-size: 11px; }
 .bili-player-time { width: 42px; color: #ffffff; font-size: 10px; text-align: center; }
 .bili-player-seek { flex: 1; height: 38px; }
-.bili-player-control-hotzone { position: absolute; width: 55px; height: 54px; z-index: 30060; background-color: rgba(0,0,0,0.01); }
 .dt-left-bottom-space { width: 300px; height: 12px; }
 .cover-placeholder { justify-content: center; align-items: center; }
 .cover-placeholder-txt { color: #636366; font-size: 13px; }
@@ -4622,10 +5594,13 @@ export default {
 .cm-child-like { color: #636366; font-size: 11px; margin-top: 3px; }
 .cm-child-pictures { flex-direction: row; flex-wrap: wrap; margin-top: 4px; }
 .cm-child-picture { width: 72px; height: 72px; border-radius: 5px; background-color: #1c1c1e; margin-right: 5px; margin-bottom: 5px; }
-.comment-image-viewer { position: fixed; top: 0; left: 0; right: 0; bottom: 0; width: 100%; height: 100%; background-color: rgba(0,0,0,0.94); z-index: 10050; justify-content: center; align-items: center; }
-.comment-image-viewer-img { width: 88%; height: 88%; }
-.comment-image-viewer-close { position: absolute; top: 10px; right: 14px; height: 36px; min-width: 72px; padding-left: 14px; padding-right: 14px; border-radius: 18px; background-color: rgba(44,44,46,0.92); justify-content: center; align-items: center; }
-.comment-image-viewer-close-txt { color: #ffffff; font-size: 13px; font-weight: 500; }
+.comment-image-viewer { position: fixed; top: 0; left: 0; background-color: transparent; z-index: 40000; justify-content: center; align-items: center; }
+.comment-image-viewer-backdrop { position: absolute; top: 0; left: 0; background-color: rgba(0,0,0,0.94); z-index: 40001; }
+.comment-image-viewer-img { position: absolute; z-index: 40002; }
+.comment-image-viewer-error { position: absolute; left: 0; right: 0; top: 0; bottom: 0; z-index: 40002; justify-content: center; align-items: center; }
+.comment-image-viewer-error-txt { color: #ffffff; font-size: 15px; }
+.comment-image-viewer-close { position: absolute; top: 10px; right: 14px; width: 36px; height: 36px; border-radius: 18px; background-color: rgba(44,44,46,0.92); justify-content: center; align-items: center; z-index: 40003; }
+.comment-image-viewer-close-txt { color: #ffffff; font-size: 24px; font-weight: 500; }
 .cm-foot { height: 40px; justify-content: center; align-items: center; }
 .cm-foot-txt { color: #636366; font-size: 12px; }
 .cm-more { background-color: #2c2c2e; border-radius: 8px; margin-top: 8px; }

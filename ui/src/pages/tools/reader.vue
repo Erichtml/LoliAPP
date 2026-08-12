@@ -1484,7 +1484,7 @@ export default {
     },
 
     async openJumpKeyboard() {
-      const input = await openKeyboard(this.jumpInput || '');
+      const input = await openKeyboard(this.jumpInput || '', { loadOptions: { inputMode: 'number', placeholder: '输入页码' } });
       if (input !== null) this.jumpInput = input;
     },
 

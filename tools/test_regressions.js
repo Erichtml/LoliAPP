@@ -10,6 +10,8 @@ const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
 const fanqie = read('ui/src/pages/apps/fanqie.vue');
 const video = read('ui/src/pages/tools/video.vue');
 const bilis = read('ui/src/pages/apps/bilis.vue');
+const videoGeometrySource = read('ui/src/res/video_geometry.js');
+const qrAsync = read('ui/src/res/qr_async.js');
 const shellCpp = read('jsapi/src/Shell/Shell.cpp');
 const shellHeader = read('jsapi/src/Shell/Shell.h');
 const keyboard = read('ui/src/pages/tools/keyboard.vue');
@@ -82,10 +84,48 @@ assert(video.includes('this.nativeVideoX = yoffset + top'));
 assert(video.includes('this.nativeVideoY = xoffset + Math.max(0, this.screenWidth - left - width)'));
 assert(video.includes('this.nativeVideoWidth = height'));
 assert(video.includes('this.nativeVideoHeight = width'));
-assert(video.includes('var playX = (this.embeddedMode && isCvi) ? this.videoLeft : this.nativeVideoX'));
-assert(video.includes('var playY = (this.embeddedMode && isCvi) ? this.videoTop : this.nativeVideoY'));
-assert(video.includes('var playW = (this.embeddedMode && isCvi) ? this.videoWidth : this.nativeVideoWidth'));
-assert(video.includes('var playH = (this.embeddedMode && isCvi) ? this.videoHeight : this.nativeVideoHeight'));
+assert(video.includes('cviNativeLogicalRect(rect)'));
+assert(video.includes('var evenSize = function (value)'));
+assert(video.includes('var width = evenSize(rawWidth)'));
+assert(video.includes('var height = evenSize(rawHeight)'));
+assert(video.includes('var cviPlayRect = (this.embeddedMode && isCvi)'));
+assert(video.includes('var playX = cviPlayRect ? cviPlayRect.x : this.nativeVideoX'));
+assert(video.includes('var playY = cviPlayRect ? cviPlayRect.y : this.nativeVideoY'));
+assert(video.includes('var playW = cviPlayRect ? cviPlayRect.width : this.nativeVideoWidth'));
+assert(video.includes('var playH = cviPlayRect ? cviPlayRect.height : this.nativeVideoHeight'));
+assert(video.includes('uiViewportWidth: { type: Number, default: 0 }'));
+assert(video.includes('uiScreenWidth()'));
+assert(video.includes("this.danmakuBackend = result && result.backend === 'unsupported' && !isCvi ? 'unsupported' : 'dom'"));
+assert(video.includes('var spawnLimit = isCvi ? 2 : 4'));
+assert(bilis.includes('ref="appRoot"'));
+assert(bilis.includes(':ui-viewport-width="uiViewportWidth"'));
+assert(bilis.includes('measureUiViewport: function ()'));
+assert(bilis.includes("dom.getComponentRect(root"));
+assert(bilis.includes('this.applyUiViewport(this.screenWidth * 1.5, this.screenHeight * 1.5)'));
+assert(bilis.includes('if (isCvi && self.screenWidth > 0 && self.screenHeight > 0)'));
+assert(bilis.indexOf('if (isCvi && self.screenWidth > 0 && self.screenHeight > 0)') < bilis.indexOf("dom.getComponentRect(root"));
+assert(bilis.includes('detailLeftStyle'));
+assert(bilis.includes('self.onCardClick(v);'));
+assert(bilis.includes('if (!self.showModal || self.currentVideo !== v) return;'));
+assert(bilis.indexOf('self.onCardClick(v);') < bilis.indexOf('self.getVideoUrl();', bilis.indexOf('self.onCardClick(v);')));
+const bridgeInitAt = bilis.indexOf('self.initBridge();');
+assert(bridgeInitAt >= 0);
+assert(bilis.indexOf('self.consumePendingRelated();', bridgeInitAt) > bridgeInitAt);
+assert(bilis.indexOf('self.tryPlayPendingRelated();', bridgeInitAt) > bridgeInitAt);
+
+function cviRect(rect, nativeWidth, nativeHeight, uiWidth, uiHeight) {
+  const sx = nativeWidth / uiWidth;
+  const sy = nativeHeight / uiHeight;
+  return {
+    x: Math.round(rect.left * sx), y: Math.round(rect.top * sy),
+    width: Math.max(1, Math.round(rect.width * sx)),
+    height: Math.max(1, Math.round(rect.height * sy))
+  };
+}
+assert.deepStrictEqual(cviRect({ left: 0, top: 0, width: 960, height: 390 }, 640, 260, 960, 390), { x: 0, y: 0, width: 640, height: 260 });
+assert.deepStrictEqual(cviRect({ left: 10, top: 10, width: 450, height: 253 }, 640, 260, 960, 390), { x: 7, y: 7, width: 300, height: 169 });
+function evenCviSize(value) { const rounded = Math.max(2, Math.round(value)); return rounded % 2 === 0 ? rounded : rounded - 1; }
+assert.deepStrictEqual({ width: evenCviSize(431 * 640 / 960), height: evenCviSize(370 * 260 / 390) }, { width: 286, height: 246 });
 assert(shellHeader.includes('int32_t cfg_xoffset = 0'));
 assert(shellHeader.includes('int32_t cfg_yoffset = 0'));
 assert(shellCpp.includes('"xoffset", JS_NewInt32(ctx, cfg_xoffset)'));
@@ -103,7 +143,8 @@ assert(video.includes(':style="tapAreaStyle"'));
 assert(video.includes('background-color: rgba(0,0,0,0.01)'));
 assert(video.includes(':style="bottomBarStyle"'));
 assert(video.includes(':style="topBarStyle"'));
-assert(video.includes("position: this.isFullscreen ? 'fixed' : 'absolute'"));
+assert(video.includes("position: 'fixed'"));
+assert(video.includes("zIndex: this.isFullscreen ? 30000 : 10015"));
 assert(video.includes("width: width + 'px', height: height + 'px'"));
 assert(video.includes('now - this.lastGestureAt <= 300'));
 assert(video.includes('}, 280)'));
@@ -117,6 +158,12 @@ assert(read('jsapi/src/Video/Video.cpp').includes('name=loli_video_sink'));
 assert(read('jsapi/src/Video/Video.cpp').includes('gst_video_overlay_set_render_rectangle(sink, x, y, w, h)'));
 assert(read('jsapi/src_s6/Video/Video.h').includes('setRenderRect'));
 assert(read('jsapi/src_s6/Video/Video.cpp').includes('restartVideoAtCurrentPosition(true)'));
+
+const loadVideoGeometry = new Function(
+  videoGeometrySource.replace(/export function /g, 'function ') +
+  '\nreturn { containVideoRect, logicalToNativeVideoRect, nativeToLogicalVideoRect, buildVideoGeometry, calculateSwipeSeek, swipeActivationThreshold };'
+);
+const videoGeometry = loadVideoGeometry();
 
 function mapNativeRect(config, rect) {
   const rotation = config.rotation || 0;
@@ -146,6 +193,45 @@ assert.deepStrictEqual(
   ),
   [0, 0, 266, 960]
 );
+assert.deepStrictEqual(
+  videoGeometry.logicalToNativeVideoRect(
+    { left: 0, top: 0, width: 960, height: 266 },
+    { width: 960, height: 266, rotation: 270, xoffset: 0, yoffset: 107 }
+  ),
+  { x: 107, y: 0, width: 266, height: 960 }
+);
+assert.deepStrictEqual(
+  videoGeometry.logicalToNativeVideoRect(
+    { left: 0, top: 0, width: 936, height: 280 },
+    { width: 936, height: 280, rotation: 270, xoffset: 0, yoffset: 0 }
+  ),
+  { x: 0, y: 0, width: 280, height: 936 }
+);
+const geometry169 = videoGeometry.buildVideoGeometry({
+  logicalTarget: { left: 0, top: 0, width: 960, height: 266 },
+  screen: { width: 960, height: 266, rotation: 270, xoffset: 0, yoffset: 107 },
+  nativeGeometry: {
+    valid: true, revision: 3, frameWidth: 1920, frameHeight: 1080,
+    nativeVisible: { x: 107, y: 244, width: 266, height: 472 }
+  }
+});
+assert.deepStrictEqual(geometry169.logicalVisible, { left: 244, top: 0, width: 472, height: 266 });
+assert.deepStrictEqual(geometry169.nativeVisible, { x: 107, y: 244, width: 266, height: 472 });
+const x72ReferenceGeometry = videoGeometry.buildVideoGeometry({
+  logicalTarget: { left: 0, top: 0, width: 936, height: 280 },
+  screen: { width: 936, height: 280, rotation: 270, xoffset: 0, yoffset: 0 },
+  nativeGeometry: {
+    valid: true, revision: 5, frameWidth: 1920, frameHeight: 1080,
+    pixelAspectNumerator: 1, pixelAspectDenominator: 1,
+    nativeVisible: { x: 0, y: 389, width: 280, height: 157 }
+  },
+  fallbackWidth: 300, fallbackHeight: 169, preferReferenceAspect: true
+});
+assert.deepStrictEqual(x72ReferenceGeometry.logicalVisible, { left: 219, top: 0, width: 497, height: 280 });
+assert.deepStrictEqual(x72ReferenceGeometry.nativeVisible, { x: 0, y: 220, width: 280, height: 497 });
+assert.strictEqual(x72ReferenceGeometry.source, 'frame_reference');
+assert.deepStrictEqual(videoGeometry.containVideoRect({ left: 0, top: 0, width: 960, height: 266 }, 4, 3, 1, 1), { left: 303, top: 0, width: 354, height: 266 });
+assert.deepStrictEqual(videoGeometry.containVideoRect({ left: 0, top: 0, width: 960, height: 266 }, 9, 16, 1, 1), { left: 405, top: 0, width: 149, height: 266 });
 
 // Weex drops compound state selectors and several browser-only style values.
 assert(!video.includes('.page-picker-item.active'));
@@ -178,13 +264,12 @@ const tapVueFiles = listVueFiles(path.join(root, 'ui/src'))
   .sort();
 assert.deepStrictEqual(tapVueFiles, [
   'ui/src/pages/apps/bilis.vue',
-  'ui/src/pages/tools/keyboard.vue',
   'ui/src/pages/tools/video.vue'
 ]);
 assert(bilis.includes('acceptInlineControlEvent'));
 assert(keyboard.includes('onCandidateTap'));
 assert(video.includes('gesturePrimaryEventType'));
-assert.strictEqual((keyboard.match(/@tap/g) || []).length, 1);
+assert.strictEqual((keyboard.match(/@tap/g) || []).length, 0);
 assert.strictEqual((video.match(/@tap/g) || []).length, 2);
 assert(!read('ui/src/pages/apps/music.vue').includes('@tap'));
 assert(!read('ui/src/pages/apps/wyyyy.vue').includes('@tap'));
@@ -232,58 +317,86 @@ assert(updatePage.includes('if (this._pageAlive) this.isError = false'));
 // Bilibili covers, owner row, comment image viewer and bounded action requests.
 assert(bilis.includes(':src="detailCoverUrl"'));
 assert(!bilis.includes(':src="detailCover"'));
-assert(bilis.includes('<scroller class="dt-left" scroll-direction="vertical" show-scrollbar="true" :scrollable="!inlinePlayerLocksScroll">'));
+assert(bilis.includes('<scroller class="dt-left" :style="detailLeftStyle" scroll-direction="vertical" show-scrollbar="true" :scrollable="!inlinePlayerFullscreen"'));
+assert(bilis.includes('@scroll="onDetailLeftScroll"'));
 assert(bilis.includes('mode="aspectFit" @load="onDetailCoverLoad"'));
 assert(bilis.includes(':style="detailCoverStyle"'));
 assert(bilis.includes('detailCoverWidth: 300'));
 assert(bilis.includes('detailCoverHeight: 169'));
 assert(bilis.includes('Math.round(this.detailCoverWidth * naturalHeight / naturalWidth)'));
+assert(bilis.includes('clampDetailCoverHeight: function (height)'));
+assert(bilis.includes('Math.min(candidate, Math.round(width * 1.5))'));
+assert(!bilis.includes('if (!isCvi) return candidate'));
+assert(bilis.includes('this.clampDetailCoverHeight(Math.round(this.detailCoverWidth * naturalHeight / naturalWidth))'));
+assert(bilis.includes(':src="detailCoverUrl" resize="contain"'));
+assert(bilis.includes(':src="commentImageViewerUrl" resize="contain"'));
+assert(bilis.includes('commentImageViewerNaturalWidth'));
+assert(bilis.includes('Math.min(availableWidth / naturalWidth, availableHeight / naturalHeight)'));
+assert(bilis.includes('Math.round((this.fullscreenLogicalWidth - width) / 2)'));
+assert(bilis.includes("require('../../res/bilis/bili_tv_play.png')"));
+assert(!bilis.includes('bili-tv-antenna'));
+assert(fs.existsSync(path.join(root, 'ui/src/res/bilis/bili_tv_play.png')));
 assert(!bilis.includes('.dt-cover { width: 100%; height: 100px;'));
 assert(bilis.includes('class="bili-cover-play"'));
 assert(bilis.includes('class="bili-cover-play" :style="detailCoverStyle"'));
 assert(bilis.includes('class="bili-cover-loading" :style="detailCoverStyle"'));
 assert(bilis.includes('@click="onDetailCoverActivate" @tap="onDetailCoverActivate"'));
-assert(bilis.includes('now - this.detailOpenedAt < 450'));
+assert(bilis.includes('now - this.detailOpenedAt < 900'));
 assert(bilis.includes('<VideoPlayerSurface ref="inlineVideoPlayer" v-if="inlinePlayerSession"'));
 assert(bilis.includes('v-for="(holeStyle, holeIndex) in inlineVideoHoleStyles"'));
-assert(bilis.includes('@touchend.stop="onInlineSurfaceGesture(\'touchend\')"'));
+assert(bilis.indexOf('<VideoPlayerSurface ref="inlineVideoPlayer"') < bilis.indexOf('v-for="(holeStyle, holeIndex) in inlineVideoHoleStyles"'));
 assert(bilis.indexOf('v-for="(holeStyle, holeIndex) in inlineVideoHoleStyles"') < bilis.indexOf('<div v-if="inlinePlayerSession" class="bili-player-interaction"'));
-assert(bilis.includes('@touchend.stop="onInlineSurfaceGesture(\'touchend\')"'));
+assert(bilis.includes("@touchstart=\"onInlineDomTouch('down', $event)\""));
+assert(bilis.includes("@touchmove=\"onInlineDomTouch('move', $event)\""));
 assert(bilis.includes('.bili-player-gesture-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%;'));
-assert(bilis.includes('@touchend.stop="enterInlineFullscreen"'));
-assert(bilis.includes('@touchend.stop="toggleInlinePlayback"'));
+assert(bilis.includes('@touchend="enterInlineFullscreen"'));
+assert(bilis.includes('@touchend="toggleInlinePlayback(false)"'));
 assert(bilis.includes('@native-hole-touch="onInlineNativeHoleTouch"'));
+assert(bilis.includes('@render-geometry="onInlineRenderGeometry"'));
 assert(bilis.includes('onInlineNativeHoleTouch: function'));
 assert(bilis.includes("if (source !== 'native')"));
-assert(bilis.includes("this.acceptInlineControlEvent('native_seek')"));
-assert(bilis.includes('if (full) this.exitInlineFullscreen()'));
-assert(bilis.includes('else this.leaveInlinePlayerDetail()'));
+assert(bilis.includes("action === 'seekbar'"));
+assert(bilis.includes("action === 'exit_fullscreen'"));
+assert(bilis.includes("action === 'close_detail'"));
 assert(bilis.includes('this.enterInlineFullscreen()'));
-assert(bilis.includes('return [makeHole(left, top, width, contentHeight)]'));
+assert(bilis.includes('return [makeHole(left, top, width, height)]'));
 assert(!bilis.includes('backWidth = Math.min(48, width)'));
 assert(video.includes('startNativeHoleTouchObserver()'));
 assert(video.includes("typeof this.player.startHoleTouch !== 'function'"));
+assert(video.includes('generation: Number(geometry.geometryGeneration)'));
+assert(video.includes('visibleRect: touchVisible'));
+assert(video.includes('touchTarget = { left: nativeTarget.x'));
+assert(video.includes("phase: String(event.phase)"));
 assert(video.includes("this.$emit('native-hole-touch'"));
 assert(video.includes('this.stopNativeHoleTouchObserver();'));
 assert(read('jsapi/src/Video/Video.h').includes('void startHoleTouch(JQUTIL_NS::JQFunctionInfo &info)'));
-assert(read('jsapi/src/Video/Video.cpp').includes('startHoleTouchMonitor(int x, int y, int w, int h)'));
+assert(read('jsapi/src/Video/Video.cpp').includes('startHoleTouchMonitor(const HoleTouchConfig& config)'));
 assert(read('jsapi/src/Video/Video.cpp').includes('tpl->SetProtoMethod("pollHoleTouches"'));
-assert(read('jsapi/src/Video/Video.cpp').includes('if (!inside) continue'));
+assert(read('jsapi/src/Video/Video.cpp').includes('publishV2("down"'));
+assert(read('jsapi/src/Video/Video.cpp').includes('publishV2("move"'));
+assert(read('jsapi/src/Video/Video.cpp').includes('publishV2("up"'));
+assert(read('jsapi/src/Video/Video.cpp').includes('holeTouchQueue_.size() >= 64'));
 assert(read('jsapi/src/Video/Video.cpp').includes('gst_video_overlay_set_render_rectangle(sink, x, y, w, h)'));
 assert(!read('jsapi/src/Video/Video.cpp').includes('g_object_set(sink, "render-rectangle"'));
 assert(bilis.includes(':render-hole="false"'));
-assert(bilis.includes("position: 'fixed', top: '10px', left: '10px'"));
+assert(bilis.includes("top: this.inlinePlayerRect.top + 'px'"));
 assert(bilis.includes('inlineVideoHoleStyles: function'));
 assert(bilis.includes('if (!this.inlineControlsVisible) return [makeHole(left, top, width, height)]'));
 assert(bilis.includes('inlineFullscreenContentRect: function'));
+assert(bilis.includes('fullscreenLogicalWidth: function'));
+assert(bilis.includes('fullscreenLogicalHeight: function'));
+assert(bilis.includes("width: this.fullscreenLogicalWidth + 'px'"));
+assert(bilis.includes("height: this.fullscreenLogicalHeight + 'px'"));
 assert(!bilis.includes('inlineFullscreenMaskStyles: function'));
 assert(!bilis.includes('bili-fullscreen-letterbox'));
 assert(bilis.includes('class="bili-fullscreen-underlay"'));
 assert(bilis.indexOf('class="bili-fullscreen-underlay"') < bilis.indexOf('v-for="(holeStyle, holeIndex) in inlineVideoHoleStyles"'));
-assert(bilis.includes("width: 960px; height: 266px; z-index: 10000; background-color: #000000"));
+assert(!bilis.includes('width: 960px; height: 266px'));
+assert(bilis.includes('inlineFullscreenBarContentStyle: function'));
+assert(bilis.includes('this.fullscreenLogicalWidth - 16'));
 assert(bilis.includes("height: Math.max(1, h) + 'px', zIndex: 10010"));
 assert(bilis.includes('visibleBottom > visibleTop'));
-assert(bilis.includes('return [makeHole(left, top, width, contentHeight)]'));
+assert(bilis.includes('return [makeHole(left, top, width, height)]'));
 assert(bilis.includes("backgroundColor: this.inlinePlayerHoleVisible ? 'transparent' : '#000000'"));
 assert(bilis.includes("inlinePlayerSession && !inlinePlayerHoleVisible && inlinePlayerState !== 'ended'"));
 assert(bilis.includes('inlinePlayerHasFrame: false'));
@@ -297,7 +410,7 @@ assert(bilis.includes('leaveInlinePlayerDetail: function'));
 assert(bilis.includes("acceptInlineControlEvent('window_back')"));
 assert(bilis.includes('this.closeVideoModal();'));
 assert(bilis.indexOf('class="bili-player-interaction"') < bilis.indexOf('<!-- 启动动画罩子 -->'));
-assert(bilis.includes("position: 'fixed', top: '10px', left: '10px'"));
+assert(bilis.includes('pausedTop = this.inlinePlayerState === \'paused\''));
 assert(bilis.includes('height: (Number(this.detailCoverHeight) || 169) + \'px\', zIndex: 10020'));
 assert(!bilis.includes('<text class="bili-player-play-txt">全屏</text>'));
 assert(bilis.includes('ref="inlineVideoPlayer"'));
@@ -307,7 +420,12 @@ assert(bilis.includes('enterInlineFullscreen'));
 assert(bilis.includes('exitInlineFullscreen'));
 assert(bilis.includes('inlinePlayerAction'));
 assert(bilis.includes('onInlineSeekChange'));
-assert(bilis.includes('class="bili-player-control-hotzone"'));
+assert(!bilis.includes('class="bili-player-control-hotzone"'));
+assert(bilis.includes('class="bili-window-play-float'));
+assert(bilis.includes('class="bili-window-progress-float"'));
+assert(bilis.includes('class="bili-window-full-float'));
+assert(bilis.includes('background-color: rgba(0,0,0,0.58)'));
+assert(!bilis.includes('.bili-player-bottombar { position: absolute; bottom: 0; left: 0; width: 100%'));
 assert(bilis.includes('inlineProgressTimer'));
 assert(bilis.includes('acceptInlineFullscreenTransition: function'));
 assert(bilis.includes('now - this.inlineFullscreenTransitionAt < 500'));
@@ -318,13 +436,93 @@ assert(!video.includes("@click=\"onScreenGesture('click')\" @tap=\"onScreenGestu
 assert(video.includes('ensureDanmakuTracks()'));
 assert(video.includes('this.seekDanmakuTo(Number(this.currentDisplayTime)'));
 assert(video.includes('if (tracks[ti] && right > tracks[ti].lastRight)'));
+assert(video.includes("Dbase.appendLog('video_danmaku'"));
+assert(video.includes("recordDanmakuState('geometry', 'rebuilt')"));
+assert(video.includes("recordDanmakuState('render', 'first_spawn')"));
 assert(video.includes('if (this.hasReceivedFrame)'));
 assert(video.includes('this.loadingTimeoutTimer = null'));
 assert(bilis.includes('background-color: rgba(0,0,0,0.01)'));
 assert(!bilis.includes('<text class="pb-t pb-dark">播放</text>'));
-assert(bilis.includes("['resolving', 'loading', 'playing', 'paused']"));
+assert(bilis.includes('return !!this.inlinePlayerFullscreen'));
 assert(bilis.includes('inlinePlayerGeneration'));
+const playerOverlayTemplate = bilis.slice(bilis.indexOf('<div v-if="inlinePlayerFullscreen'), bilis.indexOf('<!-- 启动动画罩子 -->'));
+assert(!playerOverlayTemplate.includes('.stop='));
+assert(bilis.includes("import brightnessNative from 'brightness'"));
+assert(bilis.includes("import * as volumeNative from 'volume'"));
+assert(bilis.includes("systemKind = state.startX < targetMidpoint ? 'brightness' : 'volume'"));
+assert(bilis.includes('startedInsideVisible: !!insideVisible'));
+assert(bilis.includes('if (!state.startedInsideVisible)'));
+assert(bilis.includes("state.phase = 'adjusting'"));
+assert(bilis.includes('Math.abs(dy) >= Math.abs(dx) * 1.25'));
+assert(bilis.includes('this.applyInlineSystemValue(state.systemKind, value)'));
+assert(bilis.includes('custom.volumeValue = normalized'));
+assert(bilis.includes("this.Dbase.appendLog('video_gesture'"));
+assert(bilis.includes('class="bili-player-system-preview"'));
 assert(video.includes('<hole v-if="renderHole" class="video-hole"'));
+assert(video.includes('getRenderGeometry'));
+assert(video.includes("danmakuBackend !== 'drm_overlay'"));
+assert(video.includes('configureNativeDanmaku(geometry'));
+assert(video.includes("this.recordVideoPipeline('layout', 'rect_retry'"));
+assert(video.includes('this.renderRectRetryCount < 3'));
+assert(video.includes('renderDanmakuFrame({ generation: this.danmakuBackendGeneration'));
+assert(video.includes("backend: String(this.danmakuBackend || 'dom')"));
+assert(bilis.includes("return '弹幕不可用'"));
+assert(bilis.includes("return '弹幕半屏'"));
+assert(bilis.includes("return '弹幕全屏'"));
+assert(bilis.includes("return '弹幕关'"));
+assert(bilis.includes("var next = this.inlineDanmakuMode === 'off' ? 'half' : (this.inlineDanmakuMode === 'half' ? 'full' : 'off')"));
+assert(bilis.includes("this.Dbase.write('bili_danmaku_mode_v1', mode)"));
+assert(video.includes("danmakuMode: { type: String, default: 'full' }"));
+assert(video.includes("this.activeDanmakuMode === 'half' ? Math.max(1, Math.floor(screenHeight / 2)) : screenHeight"));
+assert(video.includes('logicalViewport: { left: nativeViewport.x'));
+assert(read('jsapi/src/Video/Video.cpp').includes('JS_GetPropertyStr(ctx, info[0], "logicalViewport")'));
+assert(read('jsapi/src/Video/Video.cpp').includes('tpl->SetProtoMethod("configureDanmakuOverlay"'));
+assert(read('jsapi/src/Video/Video.cpp').includes('tpl->SetProtoMethod("renderDanmakuFrame"'));
+assert(read('jsapi/src/Video/Video.cpp').includes('x < -10000 || y < -10000'));
+assert(read('jsapi/src/Video/DanmakuOverlay.cpp').includes('DRM_IOCTL_MODE_CREATE_DUMB'));
+assert(read('jsapi/src/Video/DanmakuOverlay.cpp').includes('the next scheduled frame'));
+assert(read('jsapi/src/Video/DanmakuOverlay.cpp').includes('overlay_plane_unavailable'));
+assert(read('jsapi/src/Video/Video.cpp').includes('gst_pad_get_current_caps'));
+assert(read('jsapi/src/Video/Video.cpp').includes('pixel-aspect-ratio'));
+assert(read('jsapi/src/Video/Video.cpp').includes('info.GetReturnValue().Set(JS_NewBool(ctx, ret != 0))'));
+
+// Swipe seeking is bounded by duration, reacts monotonically to distance and
+// speed, and commits only after an UP event in the Bilibili state machine.
+function swipe(duration, width, dx, elapsed, velocityDx, velocityElapsed) {
+  return videoGeometry.calculateSwipeSeek({
+    duration, width, dx, elapsedMs: elapsed, velocityDx, velocityElapsedMs: velocityElapsed,
+    start: duration / 2
+  });
+}
+function verticalPercent(start, dy, height) {
+  return Math.max(0, Math.min(100, Math.round(start - (dy / height) * 100)));
+}
+assert.strictEqual(verticalPercent(40, -42, 169), 65);
+assert.strictEqual(verticalPercent(60, 84, 169), 10);
+assert.strictEqual(verticalPercent(95, -280, 280), 100);
+assert.strictEqual(verticalPercent(5, 280, 280), 0);
+const shortClip = swipe(30000, 300, 300, 500, 300, 120);
+assert(shortClip.delta <= 7500 && shortClip.delta > 0);
+const twoMinutes = swipe(120000, 300, 150, 500, 60, 120);
+const tenMinutes = swipe(600000, 300, 150, 500, 60, 120);
+const oneHour = swipe(3600000, 300, 300, 500, 300, 120);
+assert(twoMinutes.delta > 0 && tenMinutes.delta > twoMinutes.delta);
+assert(oneHour.delta <= 180000);
+assert(swipe(600000, 300, -150, 500, -60, 120).delta < 0);
+const slow = swipe(600000, 300, 120, 800, 20, 120);
+const fast = swipe(600000, 300, 120, 200, 120, 60);
+assert(fast.delta > slow.delta);
+assert.strictEqual(videoGeometry.swipeActivationThreshold(300), 12);
+assert.strictEqual(videoGeometry.swipeActivationThreshold(960), 24);
+assert(bilis.includes("state.phase = 'swiping'"));
+assert(bilis.includes("if (state.phase === 'swiping') this.updateInlineSwipePreview"));
+const swipeMoveBlock = bilis.slice(bilis.indexOf("if (phase === 'move')"), bilis.indexOf("if (phase === 'up')"));
+assert(!swipeMoveBlock.includes('performSeek('));
+const swipeUpBlock = bilis.slice(bilis.indexOf("if (phase === 'up')"), bilis.indexOf('extractInlineTouchPoint'));
+assert.strictEqual((swipeUpBlock.match(/performSeek\(/g) || []).length, 1);
+assert(bilis.includes('{ resumeAfterSeek: wasPlaying }'));
+assert(video.includes('seekResumeAfterDrag'));
+assert(video.includes('resumeAfterSeek: resumeAfterSeek'));
 
 // Danmaku geometry changes rebuild tracks and discard only invalid active rows.
 function rebuildDanmaku(trackCount, active, currentMs, list) {
@@ -355,10 +553,19 @@ assert(video.includes('hasFrame: !!this.hasReceivedFrame'));
 assert(video.includes('class="inline-fullscreen-icon"'));
 assert(!video.includes('<text class="inline-fullscreen-text">全屏</text>'));
 assert(bilis.includes('normalizeBiliCoverUrl: function'));
-assert(bilis.includes("return this.getBiliCoverUrl(this.currentVideo, 'detail')"));
+assert(bilis.includes('return this.detailCoverSnapshot || this.getBiliCoverUrl'));
+assert(bilis.includes('prepareDetailCover: function'));
+assert(bilis.includes("return url + '@' + targetWidth + 'w_1c.jpg'"));
+assert(bilis.includes('detailCoverLoaded'));
+assert(bilis.includes('封面加载中'));
 assert(bilis.includes('comment-image-viewer'));
-assert(bilis.includes('@click.stop="openCommentImage(pic.url)"'));
-assert(bilis.includes('@tap.stop="openCommentImage(pic.url)"'));
+assert(!bilis.includes('@click.stop="openCommentImage'));
+assert(!bilis.includes('@tap.stop="openCommentImage'));
+assert(bilis.includes("@touchstart=\"onCommentImageTouch('down', pic.url, $event)\""));
+assert(bilis.includes("@touchcancel=\"onCommentImageTouch('cancel', pic.url, $event)\""));
+assert(bilis.includes('commentImageSuppressUntil'));
+assert(bilis.includes('comment-image-viewer-backdrop'));
+assert(bilis.includes('commentImageViewerError'));
 assert(bilis.includes('loadVideoOwner: function'));
 assert(bilis.indexOf('dt-owner-row') > bilis.indexOf('detailCoverUrl'));
 assert(bilis.indexOf('dt-owner-row') < bilis.indexOf('p-title p-title-l'));
@@ -389,25 +596,77 @@ function proportionalCoverHeight(fixedWidth, naturalWidth, naturalHeight) {
   return Math.max(1, Math.round(fixedWidth * naturalHeight / naturalWidth));
 }
 assert.strictEqual(proportionalCoverHeight(300, 1920, 1080), 169);
+assert.strictEqual(proportionalCoverHeight(300, 800, 1200), 450);
+
+// Falcon UI coordinates and Shell/cfg video coordinates remain separate.
+const measureViewportBlock = bilis.slice(bilis.indexOf('measureUiViewport: function ()'), bilis.indexOf('updateCardLayout: function'));
+assert(measureViewportBlock.includes('getComponentRect'));
+assert(measureViewportBlock.includes('self.screenWidth * 1.5'));
+assert(video.includes('screenWidth: 960, screenHeight: 266'));
+assert(video.includes('uiToScreenLogicalRect(rect, alignEven)'));
+assert(video.includes('screenLogicalRectToUi(rect)'));
+assert(video.includes('if (this.embeddedMode) {'));
+
+// QR generation remains local and yields while raster/base64 work proceeds.
+assert(qrAsync.includes("import qrcode from 'qrcode-generator'"));
+assert(qrAsync.includes('export function makeQrDataUrlAsync'));
+assert(qrAsync.includes('sliceBudgetMs'));
+assert(qrAsync.includes('setTimeout(work, 0)'));
+assert(qrAsync.includes("'data:image/gif;base64,'"));
+assert(qrAsync.includes("new Error('cancelled')"));
+assert(!qrAsync.includes('qrserver'));
+assert(bilis.includes('makeQrDataUrlAsync(qrUrl'));
+assert(bilis.includes('generation !== self.pollGeneration'));
+assert(bilis.includes("Dbase.appendLog('bili_qr_perf'"));
+
+// Rotation keeps fullscreen ownership at the Bilibili root while the child
+// restarts only the native pipeline and reports a generation-qualified state.
+assert(bilis.includes('inlineRotationLocked'));
+assert(bilis.includes('inlineRotationFullscreen'));
+assert(bilis.includes('payloadRotationGeneration >= this.inlineRotationGeneration'));
+assert(video.includes('rotationTransition'));
+assert(video.includes('rotationRollbackAttempted'));
+assert(video.includes('this.rotationPreviousEnabled = this.rotationEnabled'));
+assert(video.includes("this.recordVideoPipeline('rotation', 'rollback'"));
+assert(video.includes('rotationGeneration: this.rotationGeneration'));
+
+// Playing scroll performs no viewport work; paused scroll is coalesced to one
+// 33ms task and uses the lightweight viewport bridge until final sync.
+const detailScrollBlock = bilis.slice(bilis.indexOf('onDetailLeftScroll: function'), bilis.indexOf('recordInlineScroll: function'));
+assert(detailScrollBlock.includes("if (this.inlinePlayerState === 'paused') this.scheduleInlineViewportUpdate(false)"));
+assert(detailScrollBlock.includes('this.detailScrollTimer = setTimeout(apply, 33)'));
+assert(detailScrollBlock.includes('player.applyEmbeddedViewport'));
+assert(video.includes('beginEmbeddedScroll()'));
+assert(video.includes('applyEmbeddedViewport(options)'));
+assert(video.includes('this.player.setRenderViewport({ generation: expectedGeneration'));
+const viewportCpp = read('jsapi/src/Video/Video.cpp').slice(read('jsapi/src/Video/Video.cpp').indexOf('void VideoBridge::setRenderViewport'), read('jsapi/src/Video/Video.cpp').indexOf('// ---------------------------------------------------------\n// Module Registration'));
+assert(viewportCpp.includes('JS_GetPropertyStr(ctx, info[0], "targetRect")'));
+assert(!viewportCpp.includes('visible ? "clipRect" : "targetRect"'));
+assert(viewportCpp.includes('x = -9999; y = -9999'));
 assert.strictEqual(proportionalCoverHeight(300, 1200, 1600), 400);
 assert.strictEqual(proportionalCoverHeight(300, 0, 0), 169);
 
-// Keyboard: repeatable sessions, lazy scanner and bounded asynchronous candidates.
+// Keyboard: repeatable sessions, lazy scanner and librime-owned candidates.
 assert(keyboard.includes('onNewOptions(options)'));
 assert(keyboard.includes('startSession(options)'));
 const mounted = keyboard.slice(keyboard.indexOf('mounted()'), keyboard.indexOf('onShow()'));
 assert(!mounted.includes('startWordScan()'));
 assert(keyboard.includes("if (id === 'scan' && !this.scanEnabled) this.startWordScan()"));
-assert(keyboard.includes('candidateGeneration'));
-assert(keyboard.includes('PY_PREFIX_INDEX'));
-assert(keyboard.includes('return (PY_PREFIX_INDEX[part] || []).slice(0, 8)'));
-assert(keyboard.includes('Math.min(segResults.length, 4)'));
-assert(keyboard.includes('Math.min(expanded.length, 12)'));
+assert(keyboard.includes('M.RimeIme'));
+assert(keyboard.includes("schema: schema"));
+assert(keyboard.includes('this.rime.processKey(this.rimeSessionId'));
+assert(keyboard.includes('normalizeRimeState(state)'));
+assert(!keyboard.includes('PY_PREFIX_INDEX'));
+assert(!keyboard.includes('Spell.search'));
 assert(keyboard.includes("'你好': ['啊', '，', '！']"));
 assert(keyboard.includes("'中国': ['人', '的', '文化']"));
 assert(keyboard.includes("tools_keyboard_bigram_freq"));
 assert(keyboard.includes("this.lastCommittedWord + '\\u0001' + word"));
-assert(keyboard.includes("write('tools_keyboard_perf', records.slice(-60))"));
+assert(keyboard.includes("write('tools_keyboard_perf', oldRecords.concat(this.candidatePerfBuffer).slice(-80))"));
+assert(keyboard.includes('key-preview-bubble'));
+assert(keyboard.includes('onVirtualKeyTouch'));
+assert(keyboard.includes("this._suppressedClicks[String(id || '')] = Date.now() + 700"));
+assert(keyboard.includes("tools_keyboard_preferences_v1"));
 
 // Memo: every keyboard operation unlocks through finally and IDs cannot collide in one ms.
 assert(memo.includes('keyboardPending'));

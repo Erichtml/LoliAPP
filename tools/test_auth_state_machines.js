@@ -52,7 +52,11 @@ async function testBili() {
     openKeyboard: function () {},
     clearDesktopActivity: function () {},
     markDesktopActivity: function () {},
-    qrcode: qrGenerator,
+    makeQrDataUrlAsync: function (text) {
+      const qr = qrGenerator(0, 'M'); qr.addData(text); qr.make();
+      return Promise.resolve({ dataUrl: qr.createDataURL(4, 4), stats: { slices: 3, maxSliceMs: 1, matrixMs: 1, elapsedMs: 3 } });
+    },
+    isValidQrDataUrl: function (value) { return typeof value === 'string' && value.indexOf('data:image/gif;base64,') === 0; },
     VideoPlayerSurface: {}
   });
   const methods = bili.methods;
@@ -101,7 +105,8 @@ async function testBili() {
       return Promise.resolve(response({ code: 0, data: { url: qrUrl, qrcode_key: 'never-log-this-key' } }));
     } },
     pollGeneration: 0, pollInFlight: false, pollTimer: null,
-    qrLoading: false, qrBase64: '', qrKey: '', qrError: '', debugInfo: '', qrStatusText: '', qrStatusColor: ''
+    qrLoading: false, qrBase64: '', qrKey: '', qrError: '', debugInfo: '', qrStatusText: '', qrStatusColor: '',
+    $nextTick(fn) { fn(); }
   });
   generated.generateQrCode();
   await tick(); await tick();

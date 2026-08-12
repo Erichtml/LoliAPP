@@ -316,6 +316,7 @@
 </template>
 
 <script>
+import { normalizeRimeState } from '../../res/rime_keyboard_core.js';
 var _gm = null;
 function getGlobalModule() {
   if (_gm) return _gm;
@@ -545,7 +546,11 @@ export default {
       shell: null,
       Fetch: null,
       Dbase: null,
-      spell: null,
+      rime: null,
+      rimeEngineState: 'idle',
+      rimeSessionId: '',
+      rimeSessionSchema: '',
+      rimeStatusTimer: null,
       buf: null,
       scrollbackLines: [],
       screenLines: [],
@@ -644,8 +649,14 @@ export default {
     try {
       var M = require('bridge');
       if (M.__pageContext) M.__pageContext.setPageId('tools_shell');
-      this.spell = M.Spell || (M.default && M.default.Spell) || null;
-      if (this.spell && this.spell.init) this.spell.init();
+      this.rime = M.RimeIme || (M.default && M.default.RimeIme) || null;
+      if (this.rime) {
+        try {
+          var rimeStatus = this.rime.start({ fullSchema: 'loli_wanxiang_pure', t9Schema: 'loli_wanxiang_t9' }) || {};
+          this.rimeEngineState = String(rimeStatus.state || 'starting');
+          this.pollRimeStatus();
+        } catch (rimeError) { this.rimeEngineState = 'error'; }
+      }
       this.Dbase = M.Datas || M.Dbase || null;
       this.loadClipboardHistory();
       this.userWordFreq = (this.Dbase && this.Dbase.read) ? (this.Dbase.read('tools_keyboard_user_freq') || {}) : {};
@@ -674,6 +685,8 @@ export default {
     } catch (e) { console.error(e); }
   },
   beforeDestroy() {
+    this.destroyRimeSession(true);
+    if (this.rimeStatusTimer) clearTimeout(this.rimeStatusTimer);
     this.closeSysKeyboard();
     if (this.clipboardSaveTimer) clearTimeout(this.clipboardSaveTimer);
     if (this.freqSaveTimer) clearTimeout(this.freqSaveTimer);
@@ -1152,83 +1165,58 @@ export default {
       this.recordWordFrequency(word);
       this.scheduleUserWordDictSave();
     },
-    buildUserCandidates(buffer) {
-      var query = this.normalizePinyinInput(buffer, this.currentLayout === '9');
-      if (!query) return [];
-      var resultMap = {};
-      for (var i = 0; i < this.userWordDict.length; i++) {
-        var item = this.userWordDict[i];
-        var keys = this.currentLayout === '9'
-          ? [{ value: item.t9, type: 'full' }, { value: item.t9Initials, type: 'initials' }]
-          : [{ value: item.pinyin, type: 'full' }, { value: item.initials, type: 'initials' }];
-        for (var j = 0; j < keys.length; j++) {
-          var keyInfo = keys[j];
-          var keyValue = keyInfo.value || '';
-          var isMatch = false;
-          var matchLength = 0;
-          if (keyValue.indexOf(query) === 0) { isMatch = true; matchLength = query.length; }
-          else if (query.indexOf(keyValue) === 0) { isMatch = true; matchLength = keyValue.length; }
-          if (!keyValue || !isMatch) continue;
-          var baseRank = 0;
-          if (keyValue === query) baseRank = query.length * 100 + 50;
-          else if (query.indexOf(keyValue) === 0) baseRank = keyValue.length * 100 + 40;
-          if (keyInfo.type === 'full') baseRank += 20;
-          var freqScore = Math.min(500, (this.userWordFreq[item.word] || 0) * 10);
-          var rank = baseRank + freqScore;
-          var prev = resultMap[item.word];
-          if (!prev || rank > prev.rank) {
-            resultMap[item.word] = { word: item.word, source: 'user', matchType: keyInfo.type, consumeLength: matchLength, order: i, rank: rank };
-          }
-        }
-      }
-      var list = [];
-      for (var word in resultMap) list.push(resultMap[word]);
-      list.sort(function (a, b) {
-        if (a.rank !== b.rank) return b.rank - a.rank;
-        return a.order - b.order;
-      });
-      return list.slice(0, 30);
+    pollRimeStatus() {
+      if (!this.rime || this.rimeEngineState === 'ready') return;
+      if (this.rimeStatusTimer) clearTimeout(this.rimeStatusTimer);
+      var self = this;
+      this.rimeStatusTimer = setTimeout(function () {
+        self.rimeStatusTimer = null;
+        try {
+          var status = self.rime.getStatus() || {};
+          self.rimeEngineState = String(status.state || 'starting');
+          if (self.rimeEngineState === 'ready') self.ensureRimeSession();
+          else if (self.rimeEngineState === 'starting') self.pollRimeStatus();
+        } catch(e) { self.rimeEngineState = 'error'; }
+      }, 150);
     },
-    buildSystemCandidates(buffer) {
-      if (!this.spell) return [];
-      var query = this.normalizePinyinInput(buffer, this.currentLayout === '9');
-      if (!query) return [];
-      var searchFunc = this.currentLayout === '9' ? this.spell.searchT9.bind(this.spell) : this.spell.search.bind(this.spell);
-      var list = [];
-      var seenSystem = {};
-      for (var len = query.length; len >= 1; len--) {
-        var partial = query.slice(0, len);
-        var partialList = searchFunc(partial);
-        if (!partialList || partialList.length === 0) continue;
-        var limit = len === query.length ? partialList.length : Math.min(15, partialList.length);
-        for (var i = 0; i < limit; i++) {
-          var word = partialList[i];
-          if (seenSystem[word]) continue;
-          seenSystem[word] = true;
-          var freq = this.userWordFreq[word] || 0;
-          var lengthScore = len * 100;
-          var orderScore = Math.max(0, 30 - i);
-          var freqScore = Math.min(200, freq * 5);
-          list.push({ word: word, source: 'system', order: list.length, rank: lengthScore + orderScore + freqScore, consumeLength: len });
-        }
-      }
-      list.sort(function (a, b) { return b.rank - a.rank; });
-      return list.slice(0, 60);
+    destroyRimeSession(sync) {
+      var id = this.rimeSessionId;
+      this.rimeSessionId = '';
+      this.rimeSessionSchema = '';
+      if (!this.rime) return;
+      if (id) { try { this.rime.destroySession(id); } catch(e) {} }
+      if (sync === true) { try { this.rime.syncUserData(); } catch(e) {} }
     },
-    updateCandidates() {
-      if (!this.pinyinBuffer) { this.candidateList = []; return; }
-      var merged = [];
-      var seen = {};
-      var all = this.buildUserCandidates(this.pinyinBuffer).concat(this.buildSystemCandidates(this.pinyinBuffer));
-      all.sort(function (a, b) { return b.rank - a.rank; });
-      for (var i = 0; i < all.length; i++) {
-        var item = all[i];
-        if (!item || seen[item.word]) continue;
-        seen[item.word] = true;
-        merged.push(item);
-      }
-      this.candidateList = merged;
+    ensureRimeSession() {
+      if (this.currentLayout !== 'cn' && this.currentLayout !== '9') return false;
+      if (!this.rime || this.rimeEngineState !== 'ready') return false;
+      var schema = this.currentLayout === '9' ? 't9' : 'full';
+      if (this.rimeSessionId && this.rimeSessionSchema === schema) return true;
+      this.destroyRimeSession(false);
+      try {
+        var result = this.rime.createSession({ schema: schema }) || {};
+        if (!result.ok || !result.sessionId) return false;
+        this.rimeSessionId = String(result.sessionId);
+        this.rimeSessionSchema = schema;
+        return true;
+      } catch(e) { return false; }
     },
+    applyRimeState(state) {
+      var normalized = normalizeRimeState(state);
+      this.pinyinBuffer = normalized.composition;
+      this.candidateList = normalized.candidates;
+      if (normalized.commit) {
+        var committed = normalized.commit;
+        this.insertLogic(committed);
+        this.recordWordFrequency(committed);
+      }
+    },
+    processRimeKey(code) {
+      if (!this.ensureRimeSession()) return false;
+      try { this.applyRimeState(this.rime.processKey(this.rimeSessionId, code, 0)); return true; }
+      catch(e) { return false; }
+    },
+    updateCandidates() {},
     charToT9Digit(c) {
       if (['a','b','c'].indexOf(c) >= 0) return '2';
       if (['d','e','f'].indexOf(c) >= 0) return '3';
@@ -1244,23 +1232,15 @@ export default {
       if (this.selectionActive) this.exitSelectionMode();
       char = char.toLowerCase();
       if (this.currentLayout === '9') {
-        this.pinyinBuffer += this.charToT9Digit(char);
-        this.updateCandidates();
+        var digit = this.charToT9Digit(char);
+        this.processRimeKey(digit.charCodeAt(0));
         return;
       }
-      if (this.isFilterOn) {
-        if (this.pinyinBuffer.length > 0 && this.pinyinBuffer.slice(-1) === char) {
-          if (['a','e','i','o','u','n','g'].indexOf(char) < 0) return;
-        }
-      }
-      this.pinyinBuffer += char;
-      this.updateCandidates();
+      if (char && char.length === 1) this.processRimeKey(char.charCodeAt(0));
     },
     handleCNBackspace() {
       if (this.pinyinBuffer.length > 0) {
-        if (this.composingSegments.length > 0) this.clearCompositionSession();
-        this.pinyinBuffer = this.pinyinBuffer.slice(0, -1);
-        this.updateCandidates();
+        this.processRimeKey(0xff08);
       } else {
         this.backspace();
       }
@@ -1272,23 +1252,9 @@ export default {
     },
     selectCandidate(candidate) {
       if (!candidate) return;
-      var item = typeof candidate === 'string' ? { word: candidate, source: 'system' } : candidate;
-      var word = item.word;
-      var originalBuffer = this.pinyinBuffer;
-      if (!word || !originalBuffer) return;
-      var consumeLength = this.resolveCandidateConsumeLength(item, originalBuffer);
-      consumeLength = Math.max(1, Math.min(consumeLength, originalBuffer.length));
-      var consumedKey = originalBuffer.slice(0, consumeLength);
-      var remainingBuffer = originalBuffer.slice(consumeLength);
-      this.insertLogic(word);
-      this.recordWordFrequency(word);
-      this.appendCompositionSegment(word, consumedKey, originalBuffer);
-      if (remainingBuffer.length > 0) {
-        this.pinyinBuffer = remainingBuffer;
-        this.updateCandidates();
-      } else {
-        this.resetPinyinState(true);
-      }
+      var item = typeof candidate === 'string' ? null : candidate;
+      if (!item || item.source !== 'rime' || !this.rimeSessionId) return;
+      try { this.applyRimeState(this.rime.selectCandidate(this.rimeSessionId, Number(item.rimeIndex || 0))); } catch(e) {}
     },
     recordWordFrequency(word) {
       this.userWordFreq[word] = (this.userWordFreq[word] || 0) + 1;
@@ -1310,6 +1276,7 @@ export default {
       }, 1000);
     },
     resetPinyinState(shouldLearnCurrentWord) {
+      if (this.rime && this.rimeSessionId) { try { this.rime.clearComposition(this.rimeSessionId); } catch(e) {} }
       this.pinyinBuffer = '';
       this.candidateList = [];
       if (shouldLearnCurrentWord === true) this.finalizeCompositionSession();
@@ -1319,13 +1286,15 @@ export default {
       if (event && event.changedTouches && event.changedTouches.length > 0) this.selectCandidate(candidate);
     },
     handleCNSpace() {
-      if (this.pinyinBuffer.length > 0 && this.candidates.length > 0) this.selectCandidate(this.candidates[0]);
+      if (this.pinyinBuffer.length > 0) this.processRimeKey(0x20);
       else this.insert(' ');
     },
     switchLayout(id) {
       this.resetPinyinState();
+      this.destroyRimeSession(false);
       this.exitSelectionMode();
       this.currentLayout = id;
+      this.ensureRimeSession();
     },
     loadClipboardHistory() {
       try {

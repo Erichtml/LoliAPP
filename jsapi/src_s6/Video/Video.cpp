@@ -1547,6 +1547,34 @@ void VideoBridge::setRenderRect(JQUTIL_NS::JQFunctionInfo& info) {
     info.GetReturnValue().Set(JS_NewBool(ctx, restartVideoAtCurrentPosition(true)));
 }
 
+void VideoBridge::getRenderGeometry(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext();
+    JSValue result = JS_NewObject(ctx);
+    int x = 0, y = 0, width = 0, height = 0;
+    {
+        std::lock_guard<std::mutex> lk(videoMtx_);
+        x = vctx_.lx; y = vctx_.ly; width = vctx_.lw; height = vctx_.lh;
+    }
+    auto makeRect = [&](int rx, int ry, int rw, int rh) {
+        JSValue rect = JS_NewObject(ctx);
+        JS_SetPropertyStr(ctx, rect, "x", JS_NewInt32(ctx, rx));
+        JS_SetPropertyStr(ctx, rect, "y", JS_NewInt32(ctx, ry));
+        JS_SetPropertyStr(ctx, rect, "width", JS_NewInt32(ctx, rw));
+        JS_SetPropertyStr(ctx, rect, "height", JS_NewInt32(ctx, rh));
+        return rect;
+    };
+    JS_SetPropertyStr(ctx, result, "valid", JS_NewBool(ctx, false));
+    JS_SetPropertyStr(ctx, result, "revision", JS_NewInt32(ctx, 0));
+    JS_SetPropertyStr(ctx, result, "fit", JS_NewString(ctx, "contain"));
+    JS_SetPropertyStr(ctx, result, "frameWidth", JS_NewInt32(ctx, 0));
+    JS_SetPropertyStr(ctx, result, "frameHeight", JS_NewInt32(ctx, 0));
+    JS_SetPropertyStr(ctx, result, "pixelAspectNumerator", JS_NewInt32(ctx, 1));
+    JS_SetPropertyStr(ctx, result, "pixelAspectDenominator", JS_NewInt32(ctx, 1));
+    JS_SetPropertyStr(ctx, result, "nativeEnvelope", makeRect(x, y, width, height));
+    JS_SetPropertyStr(ctx, result, "nativeVisible", makeRect(x, y, width, height));
+    info.GetReturnValue().Set(result);
+}
+
 void VideoBridge::resume(JQUTIL_NS::JQFunctionInfo& info) {
     if (!renderRunning_.load()) return;
     if (!videoMuted_ && !vctx_.audioDevice.empty()) {
@@ -1575,24 +1603,24 @@ void VideoBridge::stop(JQUTIL_NS::JQFunctionInfo& info) {
 // ============================================================
 void VideoBridge::seek(JQUTIL_NS::JQFunctionInfo& info) {
     JSContext* ctx = info.GetContext();
-    if (info.Length() < 1) return;
+    if (info.Length() < 1) { info.GetReturnValue().Set(JS_NewBool(ctx, false)); return; }
     int32_t ms = 0; JS_ToInt32(ctx, &ms, info[0]);
     if (ms < 0) ms = 0;
     VLOG_I("seek(%dms)", ms);
-    if (videoPath_.empty()) return;
+    if (videoPath_.empty()) { info.GetReturnValue().Set(JS_NewBool(ctx, false)); return; }
 
     bool wasRunning = renderRunning_.load();
     stopVideoInternal();
-    if (!wasRunning) return;
+    if (!wasRunning) { info.GetReturnValue().Set(JS_NewBool(ctx, false)); return; }
 
     double sec = ms / 1000.0;
-    if (!openFb()) return;
+    if (!openFb()) { info.GetReturnValue().Set(JS_NewBool(ctx, false)); return; }
     {
         std::lock_guard<std::mutex> lk(videoMtx_);
         recalcVideoRectLocked();
         clearRegionOnAllPages(vctx_.px, vctx_.py, vctx_.pw, vctx_.ph);
     }
-    if (!startCombinedProcess(videoPath_, sec)) { closeFb(); return; }
+    if (!startCombinedProcess(videoPath_, sec)) { closeFb(); info.GetReturnValue().Set(JS_NewBool(ctx, false)); return; }
     usleep(100000);
     startAudioPlayer();
 
@@ -1601,6 +1629,7 @@ void VideoBridge::seek(JQUTIL_NS::JQFunctionInfo& info) {
     renderPaused_.store(false);
     renderThread_ = std::thread(&VideoBridge::renderThreadFn, this);
     VLOG_I("seek(%dms) 完成", ms);
+    info.GetReturnValue().Set(JS_NewBool(ctx, true));
 }
 
 // ============================================================
@@ -2561,6 +2590,22 @@ void VideoBridge::pollMediaKeys(JQUTIL_NS::JQFunctionInfo& info) {
     info.GetReturnValue().Set(arr);
 }
 
+void VideoBridge::configureDanmakuOverlay(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext(); JSValue result = JS_NewObject(ctx);
+    JS_SetPropertyStr(ctx, result, "ok", JS_NewBool(ctx, false));
+    JS_SetPropertyStr(ctx, result, "backend", JS_NewString(ctx, "unsupported"));
+    JS_SetPropertyStr(ctx, result, "maxItems", JS_NewInt32(ctx, 0));
+    JS_SetPropertyStr(ctx, result, "error", JS_NewString(ctx, "drm_overlay_unsupported"));
+    info.GetReturnValue().Set(result);
+}
+void VideoBridge::renderDanmakuFrame(JQUTIL_NS::JQFunctionInfo& info) { info.GetReturnValue().Set(JS_NewBool(info.GetContext(), false)); }
+void VideoBridge::clearDanmakuOverlay(JQUTIL_NS::JQFunctionInfo& info) { info.GetReturnValue().Set(JS_NewBool(info.GetContext(), true)); }
+void VideoBridge::setRenderViewport(JQUTIL_NS::JQFunctionInfo& info) {
+    // S6's framebuffer renderer keeps the same public ABI and uses the
+    // existing render-rectangle restart path when a viewport is requested.
+    info.GetReturnValue().Set(JS_NewBool(info.GetContext(), false));
+}
+
 // ============================================================
 //  模块注册
 // ============================================================
@@ -2574,6 +2619,11 @@ JSValue VideoBridge::CreateClass(JQUTIL_NS::JQModuleEnv* env) {
     tpl->SetProtoMethod("stop",       &VideoBridge::stop);
     tpl->SetProtoMethod("seek",       &VideoBridge::seek);
     tpl->SetProtoMethod("setRenderRect", &VideoBridge::setRenderRect);
+    tpl->SetProtoMethod("getRenderGeometry", &VideoBridge::getRenderGeometry);
+    tpl->SetProtoMethod("configureDanmakuOverlay", &VideoBridge::configureDanmakuOverlay);
+    tpl->SetProtoMethod("renderDanmakuFrame", &VideoBridge::renderDanmakuFrame);
+    tpl->SetProtoMethod("clearDanmakuOverlay", &VideoBridge::clearDanmakuOverlay);
+    tpl->SetProtoMethod("setRenderViewport", &VideoBridge::setRenderViewport);
     tpl->SetProtoMethod("getInfo",    &VideoBridge::getInfo);
     tpl->SetProtoMethod("getState",   &VideoBridge::getState);
     tpl->SetProtoMethod("setPlaybackRate", &VideoBridge::setPlaybackRate);
