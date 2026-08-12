@@ -1,5 +1,5 @@
 <template>
-  <div class="page" :class="{ 'page-embedded': embeddedMode, 'page-embedded-full': embeddedMode && isFullscreen }" :style="playerPageStyle" @click="onScreenGesture('click')" @tap="onScreenGesture('tap')">
+  <div class="page" :class="{ 'page-embedded': embeddedMode, 'page-embedded-full': embeddedMode && isFullscreen }" :style="playerPageStyle">
     <hole v-if="renderHole" class="video-hole" />
 
     <div class="danmaku-layer" v-if="danmakuOn && hasDanmaku && !isDarkMode && !showEndScreen">
@@ -44,9 +44,9 @@
       <text class="inline-replay-text">重新播放</text>
     </div>
 
-    <div class="dark-overlay" v-if="isDarkMode && !showEndScreen && !errorPopup && !showPagePicker" @click="onScreenGesture('click')" @tap="onScreenGesture('tap')"></div>
+    <div class="dark-overlay" :style="darkOverlayStyle" v-if="isDarkMode && !showEndScreen && !errorPopup && !showPagePicker" @click="onOwnedScreenGesture('click')" @tap="onOwnedScreenGesture('tap')"></div>
 
-    <div class="loading-mask" v-if="loading">
+    <div class="loading-mask" v-if="loading && !embeddedMode">
       <div class="loading-content">
         <div class="loading-spinner"></div>
         <text class="loading-text">加载中...</text>
@@ -90,9 +90,9 @@
       </div>
     </div>
 
-    <div class="tap-area" :style="tapAreaStyle" v-if="!showEndScreen && !errorPopup && !showPagePicker" @click="onScreenGesture('click')" @tap="onScreenGesture('tap')"></div>
+    <div class="tap-area" :style="tapAreaStyle" v-if="!embeddedMode && !showEndScreen && !errorPopup && !showPagePicker" @click="onOwnedScreenGesture('click')" @tap="onOwnedScreenGesture('tap')"></div>
 
-    <div class="top-bar" :style="topBarStyle" v-if="showControls && !showEndScreen && !errorPopup && (!embeddedMode || isFullscreen)" @click.stop="eatEvent">
+    <div class="top-bar" :style="topBarStyle" v-if="!embeddedMode && showControls && !showEndScreen && !errorPopup" @click.stop="eatEvent">
       <div class="top-left" @click="goBack">
         <div class="icon-wrapper">
           <image class="back-icon" :src="backIcon" resize="contain" />
@@ -129,11 +129,11 @@
       </div>
     </div>
 
-    <div class="danmaku-badge" v-if="!showControls && !showEndScreen && !errorPopup && danmakuOn && hasDanmaku">
+    <div class="danmaku-badge" v-if="!embeddedMode && !showControls && !showEndScreen && !errorPopup && danmakuOn && hasDanmaku">
       <text class="danmaku-badge-txt">弹 {{ danmakuCount }}</text>
     </div>
 
-    <div class="bottom-bar" :style="bottomBarStyle" v-if="showControls && !showEndScreen && !errorPopup" @click.stop="eatEvent">
+    <div class="bottom-bar" :style="bottomBarStyle" v-if="!embeddedMode && showControls && !showEndScreen && !errorPopup" @click.stop="eatEvent">
       <div class="play-btn" @click="togglePlay">
         <div class="icon-wrapper">
           <image class="play-icon-img" v-if="isPlaying" :src="playIconPlay" resize="contain" />
@@ -277,6 +277,23 @@ export default {
       return {
         position: 'absolute', top: '60px', left: '0px', width: width + 'px', height: height + 'px',
         zIndex: 6, backgroundColor: 'rgba(0,0,0,0.01)'
+      };
+    },
+    darkOverlayStyle() {
+      if (!this.embeddedMode || !this.isFullscreen) return {};
+      var sourceWidth = Math.max(1, Number(this.inlineRect && this.inlineRect.width) || 300);
+      var sourceHeight = Math.max(1, Number(this.inlineRect && this.inlineRect.height) || 169);
+      var width = Number(this.screenWidth) || 960;
+      var height = Math.round(width * sourceHeight / sourceWidth);
+      var targetHeight = Number(this.screenHeight) || 266;
+      if (height > targetHeight) {
+        height = targetHeight;
+        width = Math.round(height * sourceWidth / sourceHeight);
+      }
+      return {
+        left: Math.max(0, Math.floor(((Number(this.screenWidth) || 960) - width) / 2)) + 'px',
+        top: Math.max(0, Math.floor((targetHeight - height) / 2)) + 'px',
+        width: width + 'px', height: height + 'px'
       };
     },
     relatedCols() {
@@ -633,6 +650,8 @@ export default {
     },
 
     calculateLayout() {
+      var previousDanmakuWidth = Number(this.danmakuAreaWidth) || 0;
+      var previousTrackCount = Number(this.danmakuTrackCount) || 0;
       if (this.embeddedMode) {
         var r = this.isFullscreen ? { top: 0, left: 0, width: this.screenWidth, height: this.screenHeight } : (this.inlineRect || {});
         this.videoTop = Math.max(0, Number(r.top) || 0);
@@ -652,6 +671,11 @@ export default {
       this.danmakuAreaWidth = this.videoWidth;
       this.danmakuAreaHeight = Math.floor(this.videoHeight * 0.45);
       this.danmakuTrackCount = Math.max(Math.floor((this.danmakuAreaHeight - this.danmakuTopMargin) / this.danmakuTrackHeight), 3);
+      if (previousDanmakuWidth !== this.danmakuAreaWidth || previousTrackCount !== this.danmakuTrackCount || this.danmakuTracks.length !== this.danmakuTrackCount) {
+        // A window/fullscreen geometry change invalidates every cached track.
+        // Resume from the current media time so old comments are not replayed.
+        this.seekDanmakuTo(Number(this.currentDisplayTime) || Number(this.currentTime) || 0);
+      }
       this.recordVideoPipeline('layout', 'ready', 0);
     },
 
@@ -1173,6 +1197,11 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
       }, 280);
     },
 
+    onOwnedScreenGesture(eventType) {
+      if (this.embeddedMode) return;
+      this.onScreenGesture(eventType);
+    },
+
     applyEmbeddedRenderRect() {
       if (!this.embeddedMode || !this.player) return;
       this.calculateLayout();
@@ -1182,7 +1211,16 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
       var h = isCvi ? this.videoHeight : this.nativeVideoHeight;
       var ok = false;
       try { if (typeof this.player.setRenderRect === 'function') ok = !!this.player.setRenderRect(x, y, w, h); } catch (e) {}
-      if (ok) this.startNativeHoleTouchObserver();
+      if (ok) {
+        this.startNativeHoleTouchObserver();
+        // A successful GstVideoOverlay rectangle update does not restart the
+        // pipeline.  Never resurrect a stale loading layer after first frame.
+        if (this.hasReceivedFrame) {
+          this.loading = false;
+          if (this.loadingTimeoutTimer) clearTimeout(this.loadingTimeoutTimer);
+          this.loadingTimeoutTimer = null;
+        }
+      }
       this.recordVideoPipeline('layout', ok ? (this.isFullscreen ? 'fullscreen' : 'inline') : 'rect_fallback', 0);
       if (!ok) this.restartPlayerWithState(this.currentDisplayTime, this.isPlaying);
       this.emitPlayerState(this.isPlaying ? 'playing' : 'paused');
@@ -1458,7 +1496,25 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
       this.danmakuTimer = setInterval(function() { self.tickDanmaku(); }, 33);
     },
     resetDanmakuState() { this.danmakuNextIdx = 0; this.activeDanmakus = []; this.initTracks(); },
-    initTracks() { this.danmakuTracks = []; for (var i = 0; i < this.danmakuTrackCount; i++) this.danmakuTracks.push({ lastRight: -9999, lastSpeed: 0 }); },
+    ensureDanmakuTracks() {
+      var count = Math.max(1, Math.floor(Number(this.danmakuTrackCount) || 1));
+      this.danmakuTrackCount = count;
+      if (!Array.isArray(this.danmakuTracks)) this.danmakuTracks = [];
+      while (this.danmakuTracks.length < count) this.danmakuTracks.push({ lastRight: -9999, lastSpeed: 0 });
+      if (this.danmakuTracks.length > count) this.danmakuTracks = this.danmakuTracks.slice(0, count);
+      var safe = [];
+      for (var i = 0; i < this.activeDanmakus.length; i++) {
+        var dm = this.activeDanmakus[i];
+        var trackIndex = Number(dm && dm._trackIdx);
+        if (!dm || trackIndex !== Math.floor(trackIndex) || trackIndex < 0 || trackIndex >= count) continue;
+        dm._trackIdx = trackIndex;
+        dm._top = this.danmakuTopMargin + trackIndex * this.danmakuTrackHeight;
+        safe.push(dm);
+      }
+      this.activeDanmakus = safe;
+      return this.danmakuTracks;
+    },
+    initTracks() { this.danmakuTracks = []; this.ensureDanmakuTracks(); },
     seekDanmakuTo(timeMs) {
       this.activeDanmakus = []; this.initTracks();
       var timeSec = timeMs / 1000; var lo = 0, hi = this.danmakuList.length;
@@ -1466,8 +1522,9 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
       this.danmakuNextIdx = lo;
     },
     measureText(text) { var w = 0; for (var i = 0; i < text.length; i++) w += (text.charCodeAt(i) > 0x7F) ? this.danmakuCharWidth : (this.danmakuCharWidth * 0.55); return Math.ceil(w); },
-    findScrollTrack(tw, sp) { var aW = this.danmakuAreaWidth; for (var i = 0; i < this.danmakuTrackCount; i++) { if (this.danmakuTracks[i].lastRight <= aW - this.danmakuGap) return i; } return -1; },
+    findScrollTrack(tw, sp) { var tracks = this.ensureDanmakuTracks(); var aW = this.danmakuAreaWidth; for (var i = 0; i < this.danmakuTrackCount; i++) { if (tracks[i] && tracks[i].lastRight <= aW - this.danmakuGap) return i; } return -1; },
     findFixedTrack(fromTop) {
+      this.ensureDanmakuTracks();
       var used = {}; for (var i = 0; i < this.activeDanmakus.length; i++) { var d = this.activeDanmakus[i]; if (d._mode === 4 || d._mode === 5) used[d._trackIdx] = true; }
       for (var j = 0; j < this.danmakuTrackCount; j++) { var idx = fromTop ? j : (this.danmakuTrackCount - 1 - j); if (!used[idx]) return idx; } return -1;
     },
@@ -1489,21 +1546,26 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
       this.activeDanmakus = alive; this.updateTrackPositions();
     },
     updateTrackPositions() {
-      for (var i = 0; i < this.danmakuTrackCount; i++) { this.danmakuTracks[i].lastRight = -9999; this.danmakuTracks[i].lastSpeed = 0; }
+      var tracks = this.ensureDanmakuTracks();
+      for (var i = 0; i < this.danmakuTrackCount; i++) { tracks[i].lastRight = -9999; tracks[i].lastSpeed = 0; }
       for (var j = 0; j < this.activeDanmakus.length; j++) {
         var d = this.activeDanmakus[j]; if (d._mode !== 1 && d._mode !== 6) continue;
         var ti = d._trackIdx; if (ti < 0 || ti >= this.danmakuTrackCount) continue;
         var right = d._left + d._textWidth;
-        if (right > this.danmakuTracks[ti].lastRight) { this.danmakuTracks[ti].lastRight = right; this.danmakuTracks[ti].lastSpeed = d._speed; }
+        if (tracks[ti] && right > tracks[ti].lastRight) { tracks[ti].lastRight = right; tracks[ti].lastSpeed = d._speed; }
       }
     },
     spawnDanmaku(dm) {
+      var tracks = this.ensureDanmakuTracks();
       var mode = dm.mode || 1; var text = dm.text; var tw = this.measureText(text);
       var aW = this.danmakuAreaWidth; var sp = this.danmakuSpeed + (tw > 200 ? 0.3 : 0); var ti = -1;
       if (mode === 4 || mode === 5) ti = this.findFixedTrack(mode === 5); else ti = this.findScrollTrack(tw, sp);
       if (ti < 0) return; this.danmakuIdCounter++;
       var entry = { _id: this.danmakuIdCounter, text: text, color: dm.color || '#ffffff', _fontSize: this.danmakuFontSize, _mode: mode, _speed: sp, _textWidth: tw, _trackIdx: ti, _top: this.danmakuTopMargin + ti * this.danmakuTrackHeight, _left: (mode === 4 || mode === 5) ? Math.max(0, Math.floor((aW - tw) / 2)) : aW + 5, _opacity: 1, _lifeMs: 0 };
-      if (mode === 1 || mode === 6) { this.danmakuTracks[ti].lastRight = aW + 5 + tw; this.danmakuTracks[ti].lastSpeed = sp; }
+      if (mode === 1 || mode === 6) {
+        if (!tracks[ti]) return;
+        tracks[ti].lastRight = aW + 5 + tw; tracks[ti].lastSpeed = sp;
+      }
       this.activeDanmakus.push(entry);
     },
 
@@ -1629,7 +1691,7 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
   font-weight: 600;
 }
 
-.dark-overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(0,0,0,0.5); z-index: 5; }
+.dark-overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background-color: rgba(0,0,0,0.5); z-index: 5; }
 .loading-mask { position: absolute; top: 0; left: 0; right: 0; bottom: 0; justify-content: center; align-items: center; z-index: 100; }
 .loading-content { width: 120px; height: 90px; background-color: rgba(0,0,0,0.8); border-radius: 10px; justify-content: center; align-items: center; }
 @keyframes spin {

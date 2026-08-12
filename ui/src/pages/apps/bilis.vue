@@ -5,8 +5,11 @@
       root.  Keeping this outside the detail scroller avoids an opaque modal
       ancestor covering a correctly playing video plane.
     -->
+    <div v-if="inlinePlayerFullscreen && inlinePlayerSession" class="bili-fullscreen-underlay"></div>
     <hole v-for="(holeStyle, holeIndex) in inlineVideoHoleStyles" :key="'bili-video-hole-' + holeIndex" class="bili-inline-video-hole" :style="holeStyle" @click.stop="onInlineSurfaceGesture('click')" @tap.stop="onInlineSurfaceGesture('tap')" @touchend.stop="onInlineSurfaceGesture('touchend')"></hole>
-    <div v-for="(maskStyle, maskIndex) in inlineFullscreenMaskStyles" :key="'bili-full-mask-' + maskIndex" class="bili-fullscreen-letterbox" :style="maskStyle"></div>
+    <div v-if="inlinePlayerFullscreen && !inlinePlayerHasFrame && (inlinePlayerState === 'resolving' || inlinePlayerState === 'loading')" class="bili-fullscreen-loading">
+      <div class="bili-fullscreen-loading-spinner"></div><text class="bili-fullscreen-loading-txt">加载中...</text>
+    </div>
     <!-- Keep every interactive control above the root-owned hole.  Placing
          these controls inside the detail scroller makes X7 route touches to
          the hole/scroller instead of the buttons. -->
@@ -319,7 +322,7 @@
               <div class="bili-tv-antenna bili-tv-antenna-l"></div><div class="bili-tv-antenna bili-tv-antenna-r"></div>
               <div class="bili-tv-body"><text class="bili-tv-play">▶</text></div>
             </div>
-            <div v-if="(!inlinePlayerSession && inlinePlayerState === 'resolving') || (inlinePlayerSession && !inlinePlayerHoleVisible && inlinePlayerState !== 'ended')" class="bili-cover-loading" :style="detailCoverStyle"><text class="bili-cover-loading-txt">{{ inlinePlayerSession ? '加载视频中...' : '获取视频中...' }}</text></div>
+            <div v-if="!inlinePlayerFullscreen && ((!inlinePlayerSession && inlinePlayerState === 'resolving') || (inlinePlayerSession && !inlinePlayerHoleVisible && inlinePlayerState !== 'ended'))" class="bili-cover-loading" :style="detailCoverStyle"><text class="bili-cover-loading-txt">{{ inlinePlayerSession ? '加载视频中...' : '获取视频中...' }}</text></div>
           </div>
           <div v-if="hasVideoOwner" class="dt-owner-row">
             <div class="dt-owner-identity" @click="onVideoOwnerClick" @tap="onVideoOwnerClick">
@@ -526,6 +529,8 @@ export default {
       inlineProgressTimer: null,
       inlineControlKey: '',
       inlineControlAt: 0,
+      inlineFullscreenTransitionAt: 0,
+      inlineFullscreenTransitionTarget: '',
       isLoggedIn: false,
       credentials: null, userInfo: {}, debugInfo: '',
       qrLoading: false, qrBase64: '', qrKey: '', qrError: '',
@@ -646,7 +651,7 @@ export default {
       var makeHole = function (x, y, w, h) {
         return {
           position: 'fixed', left: x + 'px', top: y + 'px',
-          width: Math.max(1, w) + 'px', height: Math.max(1, h) + 'px', zIndex: 10000
+          width: Math.max(1, w) + 'px', height: Math.max(1, h) + 'px', zIndex: 10010
         };
       };
       if (!this.inlineControlsVisible) return [makeHole(left, top, width, height)];
@@ -681,20 +686,6 @@ export default {
         width: Math.max(1, width),
         height: Math.max(1, height)
       };
-    },
-    inlineFullscreenMaskStyles: function () {
-      if (!this.inlinePlayerFullscreen || !this.inlinePlayerHoleVisible) return [];
-      var r = this.inlineFullscreenContentRect;
-      var masks = [];
-      var add = function (left, top, width, height) {
-        if (width <= 0 || height <= 0) return;
-        masks.push({ position: 'fixed', left: left + 'px', top: top + 'px', width: width + 'px', height: height + 'px', zIndex: 10010 });
-      };
-      add(0, 0, r.left, 266);
-      add(r.left + r.width, 0, 960 - r.left - r.width, 266);
-      add(r.left, 0, r.width, r.top);
-      add(r.left, r.top + r.height, r.width, 266 - r.top - r.height);
-      return masks;
     },
     inlineInteractionStyle: function () {
       if (this.inlinePlayerFullscreen) {
@@ -896,6 +887,17 @@ export default {
       this.inlineControlAt = now;
       return true;
     },
+    acceptInlineFullscreenTransition: function (target) {
+      var normalized = String(target || '');
+      var now = Date.now();
+      if (!normalized) return false;
+      if (now - this.inlineFullscreenTransitionAt < 500) return false;
+      if (normalized === 'fullscreen' && this.inlinePlayerFullscreen) return false;
+      if (normalized === 'inline' && !this.inlinePlayerFullscreen) return false;
+      this.inlineFullscreenTransitionAt = now;
+      this.inlineFullscreenTransitionTarget = normalized;
+      return true;
+    },
     startInlineProgressTimer: function () {
       if (this.inlineProgressTimer) return;
       var self = this;
@@ -1016,6 +1018,7 @@ export default {
     },
     enterInlineFullscreen: function () {
       if (!this.acceptInlineControlEvent('fullscreen')) return;
+      if (!this.acceptInlineFullscreenTransition('fullscreen')) return;
       var player = this.getInlinePlayerRef();
       if (!player || typeof player.enterFullscreen !== 'function') return;
       player.enterFullscreen();
@@ -1025,6 +1028,7 @@ export default {
     },
     exitInlineFullscreen: function () {
       if (!this.acceptInlineControlEvent('back')) return;
+      if (!this.acceptInlineFullscreenTransition('inline')) return;
       var player = this.getInlinePlayerRef();
       if (!player || typeof player.exitFullscreen !== 'function') return;
       player.exitFullscreen();
@@ -1088,6 +1092,8 @@ export default {
       this.inlinePlayerPosition = 0;
       this.inlinePlayerDuration = 1;
       this.inlineSurfacePrimaryType = '';
+      this.inlineFullscreenTransitionAt = 0;
+      this.inlineFullscreenTransitionTarget = '';
     },
     failInlinePlayer: function (message) {
       this.inlinePlayerSession = null;
@@ -1110,6 +1116,8 @@ export default {
       this.inlinePlayerFullscreen = false;
       this.inlinePlayerPosition = 0;
       this.inlinePlayerDuration = 1;
+      this.inlineFullscreenTransitionAt = 0;
+      this.inlineFullscreenTransitionTarget = '';
     },
     onVideoOwnerAvatarError: function () {
       var owner = this.currentVideoOwner || {};
@@ -4522,7 +4530,11 @@ export default {
 .bili-cover-loading { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(0,0,0,0.48); justify-content: center; align-items: center; border-radius: 8px; }
 .bili-cover-loading-txt { color: #ffffff; font-size: 13px; font-weight: 600; }
 .bili-player-interaction { background-color: rgba(0,0,0,0.01); }
-.bili-fullscreen-letterbox { background-color: #000000; }
+.bili-fullscreen-underlay { position: fixed; top: 0; left: 0; width: 960px; height: 266px; z-index: 10000; background-color: #000000; }
+.bili-fullscreen-loading { position: fixed; top: 0; left: 0; width: 960px; height: 266px; z-index: 30050; justify-content: center; align-items: center; background-color: #000000; }
+.bili-fullscreen-loading-spinner { width: 24px; height: 24px; border-width: 3px; border-style: solid; border-color: #ffffff; border-top-color: transparent; border-radius: 12px; animation: biliFullscreenSpin 0.8s linear infinite; }
+.bili-fullscreen-loading-txt { color: #ffffff; font-size: 13px; margin-top: 8px; }
+@keyframes biliFullscreenSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 .bili-player-gesture-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 5; background-color: rgba(0,0,0,0.01); }
 .bili-player-topbar { position: absolute; top: 0; left: 0; width: 960px; height: 54px; z-index: 30030; flex-direction: row; align-items: center; background-color: rgba(0,0,0,0.72); padding-left: 8px; padding-right: 8px; }
 .bili-player-title { flex: 1; color: #ffffff; font-size: 13px; lines: 1; text-overflow: ellipsis; margin-left: 8px; margin-right: 6px; }
