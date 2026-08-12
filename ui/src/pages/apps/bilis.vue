@@ -920,6 +920,45 @@ export default {
       var x = Number(payload && payload.x);
       var y = Number(payload && payload.y);
       if (!isFinite(x) || !isFinite(y)) return;
+      var full = !!this.inlinePlayerFullscreen;
+      var rectLeft = full ? 0 : 10;
+      var rectTop = full ? 0 : 10;
+      var rectWidth = full ? 960 : (Number(this.detailCoverWidth) || 300);
+      var rectHeight = full ? 266 : (Number(this.detailCoverHeight) || 169);
+      var localX = x - rectLeft;
+      var localY = y - rectTop;
+      if (localX < 0 || localY < 0 || localX >= rectWidth || localY >= rectHeight) return;
+
+      // X7's native video plane can swallow touches even where an opaque Vue
+      // control is drawn. Route only the known control hit boxes; the native
+      // side has already restricted observations to this video rectangle.
+      if (this.inlineControlsVisible) {
+        if (localY < 54 && localX < 55) {
+          if (full) this.exitInlineFullscreen();
+          else this.leaveInlinePlayerDetail();
+          return;
+        }
+        if (localY >= rectHeight - 54) {
+          if (localX < 58) {
+            this.toggleInlinePlayback(false);
+            return;
+          }
+          if (!full && localX >= rectWidth - 58) {
+            this.enterInlineFullscreen();
+            return;
+          }
+          var seekStart = 95;
+          var seekEnd = full ? rectWidth - 52 : rectWidth - 92;
+          if (localX >= seekStart && localX <= seekEnd && seekEnd > seekStart && this.inlinePlayerDuration > 0) {
+            if (!this.acceptInlineControlEvent('native_seek')) return;
+            var seekValue = this.inlinePlayerDuration * (localX - seekStart) / (seekEnd - seekStart);
+            this.onInlineSeekChange({ value: Math.max(0, Math.min(this.inlinePlayerDuration, seekValue)) });
+            return;
+          }
+          return;
+        }
+        if (full && localY < 54) return;
+      }
       var holes = this.inlineVideoHoleStyles || [];
       for (var i = 0; i < holes.length; i++) {
         var style = holes[i] || {};
