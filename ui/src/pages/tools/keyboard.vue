@@ -24,8 +24,23 @@
       </div>
 
       <!-- 改用 scroller 组件恢复文本滚动能力 -->
-      <scroller v-if="!useSysKb" class="display-screen" scroll-direction="vertical">
-        <div class="display-inner" @click="onDisplayTap">
+      <scroller
+        v-if="!useSysKb"
+        class="display-screen"
+        :class="[cursorDrag.active ? 'display-screen-dragging' : '']"
+        scroll-direction="vertical"
+        :scrollable="!cursorDrag.active"
+        @scroll="onDisplayScroll"
+      >
+        <div
+          class="display-inner"
+          @touchstart="onDisplayCursorTouch('down', $event)"
+          @touchmove="onDisplayCursorTouch('move', $event)"
+          @touchend="onDisplayCursorTouch('up', $event)"
+          @touchcancel="onDisplayCursorTouch('cancel', $event)"
+          @longpress="onDisplayLongPress($event)"
+          @click="onDisplayTap"
+        >
           <div
             v-for="(line, lineIndex) in renderLines"
             :key="'line-' + lineIndex"
@@ -36,7 +51,7 @@
               :key="lineIndex + '-' + index"
               class="char-box"
               :class="[item.isSelect ? 'bg-select' : '']"
-              @click="onCharTap(item)"
+              @click="onCharTap(item, $event)"
             >
               <div v-if="item.type === 'cursor'" class="cursor-caret"></div>
               <text v-else-if="item.type === 'marker'" class="marker-text">{{ item.char }}</text>
@@ -57,7 +72,10 @@
     <!-- 右侧：键盘区 -->
     <div v-if="!useSysKb" class="keyboard-panel" :style="keyboardPanelStyle">
       <div v-if="keyPreviewVisible" class="key-preview-bubble" :style="keyPreviewStyle">
-        <text class="key-preview-text">{{ keyPress.label }}</text>
+        <div class="key-preview-cap">
+          <text class="key-preview-text">{{ keyPress.label }}</text>
+        </div>
+        <div class="key-preview-bridge"></div>
       </div>
       <div class="top-bar-container">
         <div class="tabs">
@@ -316,6 +334,9 @@ import {
   beginKeyPress,
   moveKeyPress,
   finishKeyPress,
+  extractKeyboardTouchPoint,
+  buildKeyboardDisplayLayout,
+  cursorIndexFromDisplayPoint,
   moveCursorByVisualLine,
   trimFrequencyMap
 } from '../../res/keyboard_core.js';
@@ -379,6 +400,18 @@ export default {
       screenWidth: 960,
       screenHeight: 266,
       keyPress: { id: '', label: '', character: false, cancelled: false, x: 0, y: 0 },
+      cursorDrag: {
+        pending: false,
+        active: false,
+        startX: 0,
+        startY: 0,
+        lastX: 0,
+        lastY: 0,
+        layoutCursor: 0,
+        generation: 0
+      },
+      displayScrollOffsetY: 0,
+      displayClickSuppressedUntil: 0,
       userWordIndex: { cn: {}, t9: {} },
 
       composingOriginalBuffer: "",
@@ -488,10 +521,21 @@ export default {
     },
     keyPreviewStyle() {
       var keyboardWidth = this.keyboardLayout.styleKeyboardWidth;
-      var localX = Number(this.keyPress.x || 0) - this.keyboardLayout.styleLeftWidth;
-      var left = Math.max(6, Math.min(keyboardWidth - 58, localX - 26));
-      var top = Math.max(42, Number(this.keyPress.y || 0) - 62);
-      return { left: left + 'px', top: top + 'px' };
+      var labelLength = String(this.keyPress.label || '').length;
+      var bubbleWidth = this.keyPress.id.indexOf('candidate-') === 0
+        ? Math.max(58, Math.min(118, 30 + labelLength * 18))
+        : 58;
+      var centerX = this.resolveKeyPreviewCenterX();
+      var anchorY = Number(this.keyPress.startY || this.keyPress.y || 0);
+      var bubbleHeight = 78;
+      var left = Math.max(4, Math.min(keyboardWidth - bubbleWidth - 4, centerX - bubbleWidth / 2));
+      var top = Math.max(2, Math.min(this.screenHeight - bubbleHeight - 2, anchorY - bubbleHeight + 25));
+      return {
+        left: Math.round(left) + 'px',
+        top: Math.round(top) + 'px',
+        width: Math.round(bubbleWidth) + 'px',
+        transformOrigin: Math.round(bubbleWidth / 2) + 'px ' + bubbleHeight + 'px'
+      };
     },
     candidates() {
       return this.pinyinBuffer.length > 0 ? this.candidateList : this.predictionList;
@@ -509,70 +553,68 @@ export default {
       return '正在准备万象拼音';
     },
 
+    displayLayout() {
+      var layoutCursor = this.cursorDrag.active ? this.cursorDrag.layoutCursor : this.cursorIdx;
+      return buildKeyboardDisplayLayout(this.displayContent || '', layoutCursor, {
+        maxChars: this.maxRenderChars,
+        width: Math.max(80, this.keyboardLayout.styleLeftWidth - 38),
+        fontSize: 16,
+        markerWidth: 28
+      });
+    },
+
     renderLines() {
       var lines = [];
-      var currentLine = [];
-      var content = this.displayContent || "";
-      var totalLen = content.length;
-      var sliceStart = 0;
-      if (totalLen > this.maxRenderChars) {
-        sliceStart = Math.max(0, this.cursorIdx - Math.floor(this.maxRenderChars / 2));
-        sliceStart = Math.min(sliceStart, totalLen - this.maxRenderChars);
-      }
-      var sliceEnd = Math.min(totalLen, sliceStart + this.maxRenderChars);
-      var viewContent = content.slice(sliceStart, sliceEnd);
-      var len = viewContent.length;
-      var cursorPos = Math.max(sliceStart, Math.min(totalLen, this.cursorIdx)) - sliceStart;
-      
+      var layout = this.displayLayout;
+      var rows = layout.rows || [];
+      var cursor = Math.max(layout.sliceStart, Math.min(layout.sliceEnd, this.cursorIdx));
       var selectStart = -1;
       var selectEnd = -1;
       if (this.selectionActive) {
         selectStart = Math.min(this.selectionAnchor, this.cursorIdx);
         selectEnd = Math.max(this.selectionAnchor, this.cursorIdx);
       }
-
-      if (sliceStart > 0) {
-        currentLine.push({ type: 'marker', char: '...', pos: -1, isSelect: false });
-      }
-      
-      var pendingText = '';
-      var pendingStart = -1;
-      var pendingSelected = false;
-      var flushPending = function () {
-        if (!pendingText) return;
-        currentLine.push({ type: 'text', char: pendingText, isSelect: pendingSelected, pos: pendingStart + pendingText.length });
-        pendingText = '';
-        pendingStart = -1;
-      };
-      for (var i = 0; i < len; i++) {
-        if (i === cursorPos) {
-          flushPending();
-          currentLine.push({ type: 'cursor', pos: sliceStart + i, isSelect: false });
-        }
-        var absolutePos = sliceStart + i;
-        var isSelect = this.selectionActive && absolutePos >= selectStart && absolutePos < selectEnd;
-        var isNewline = viewContent[i] === '\n';
-        
-        if (isNewline) {
-          flushPending();
-          lines.push(currentLine);
-          currentLine = [];
-        } else {
+      for (var rowIndex = 0; rowIndex < rows.length; rowIndex++) {
+        var row = rows[rowIndex];
+        var currentLine = [];
+        if (row.prefixMarker) currentLine.push({ type: 'marker', char: '...', pos: -1, isSelect: false });
+        var pendingText = '';
+        var pendingStart = -1;
+        var pendingSelected = false;
+        var flushPending = function () {
+          if (!pendingText) return;
+          currentLine.push({
+            type: 'text',
+            char: pendingText,
+            isSelect: pendingSelected,
+            start: pendingStart,
+            pos: pendingStart + pendingText.length
+          });
+          pendingText = '';
+          pendingStart = -1;
+        };
+        for (var glyphIndex = 0; glyphIndex < row.glyphs.length; glyphIndex++) {
+          var glyph = row.glyphs[glyphIndex];
+          if (cursor === glyph.start) {
+            flushPending();
+            currentLine.push({ type: 'cursor', pos: cursor, isSelect: false });
+          }
+          var isSelect = this.selectionActive && glyph.start >= selectStart && glyph.start < selectEnd;
           if (pendingText && (pendingSelected !== isSelect || pendingText.length >= 24)) flushPending();
-          if (!pendingText) { pendingStart = absolutePos; pendingSelected = isSelect; }
-          pendingText += viewContent[i];
+          if (!pendingText) { pendingStart = glyph.start; pendingSelected = isSelect; }
+          pendingText += glyph.text;
         }
+        flushPending();
+        var cursorAtRowEnd = cursor === row.end
+          && (row.breakType !== 'wrap' || rowIndex === rows.length - 1);
+        if (cursorAtRowEnd && !currentLine.some(function (item) { return item.type === 'cursor'; })) {
+          currentLine.push({ type: 'cursor', pos: cursor, isSelect: false });
+        }
+        if (rowIndex === rows.length - 1 && layout.hasSuffixMarker) {
+          currentLine.push({ type: 'marker', char: '...', pos: -1, isSelect: false });
+        }
+        lines.push(currentLine);
       }
-      flushPending();
-      
-      if (cursorPos >= len) {
-        currentLine.push({ type: 'cursor', pos: sliceEnd, isSelect: false });
-      }
-      if (sliceEnd < totalLen) {
-        currentLine.push({ type: 'marker', char: '...', pos: -1, isSelect: false });
-      }
-      lines.push(currentLine);
-      
       return lines;
     },
     
@@ -645,6 +687,7 @@ export default {
     if (this.candidateTimer) clearTimeout(this.candidateTimer);
     if (this.candidateEnrichTimer) clearTimeout(this.candidateEnrichTimer);
     if (this.candidatePerfTimer) clearTimeout(this.candidatePerfTimer);
+    this.clearCursorDrag(false);
     this.clearPendingClickFallbacks();
     this.candidateGeneration++;
       if (this.freqSaveTimer) {
@@ -699,6 +742,8 @@ export default {
       this._lastClickFallbackAt = {};
       this._candidateTouch = null;
       this.clearKeyPress();
+      this.clearCursorDrag(false);
+      this.displayScrollOffsetY = 0;
       this._sessionOptions = options && typeof options === 'object' ? options : {};
       this._lastSessionSignature = this.sessionOptionsSignature(this._sessionOptions);
       this._sessionStartedAt = Date.now();
@@ -748,6 +793,139 @@ export default {
       this.keyPress = { id: '', label: '', character: false, cancelled: false, x: 0, y: 0 };
       this._candidateTouch = null;
     },
+    clearCursorDrag(suppressClick) {
+      if (this._cursorLongPressTimer) {
+        clearTimeout(this._cursorLongPressTimer);
+        this._cursorLongPressTimer = null;
+      }
+      if (this._cursorDragFrameTimer) {
+        clearTimeout(this._cursorDragFrameTimer);
+        this._cursorDragFrameTimer = null;
+      }
+      if (suppressClick && this.cursorDrag && this.cursorDrag.active) {
+        this.displayClickSuppressedUntil = Date.now() + 500;
+      }
+      this.cursorDrag = {
+        pending: false,
+        active: false,
+        startX: 0,
+        startY: 0,
+        lastX: 0,
+        lastY: 0,
+        layoutCursor: this.cursorIdx,
+        generation: this.sessionGeneration
+      };
+    },
+    displayScrollValue(event) {
+      var offset = event && event.contentOffset ? event.contentOffset : event;
+      var value = Number(offset && offset.y);
+      if (!isFinite(value)) value = Number(event && event.scrollTop);
+      if (!isFinite(value)) return this.displayScrollOffsetY;
+      return Math.max(0, value < 0 ? -value : value);
+    },
+    onDisplayScroll(event) {
+      if (this.cursorDrag.active) return;
+      this.displayScrollOffsetY = this.displayScrollValue(event);
+    },
+    displayCursorIndexForPoint(point, layout) {
+      var source = point || { x: 0, y: 0 };
+      // action bar (44px), display margin/border and inner padding are stable
+      // design-space dimensions on both X7 and S6 Falcon viewports.
+      var contentOriginX = 19;
+      var contentOriginY = 63;
+      return cursorIndexFromDisplayPoint(layout || this.displayLayout,
+        Number(source.x || 0) - contentOriginX,
+        Number(source.y || 0) - contentOriginY,
+        { lineHeight: 22, scrollTop: this.displayScrollOffsetY });
+    },
+    applyDisplayCursorDragPoint() {
+      if (!this.cursorDrag.active || this.cursorDrag.generation !== this.sessionGeneration) return;
+      var next = this.displayCursorIndexForPoint({
+        x: this.cursorDrag.lastX,
+        y: this.cursorDrag.lastY
+      }, this.displayLayout);
+      this.cursorIdx = Math.max(0, Math.min(this.content.length, next));
+    },
+    scheduleDisplayCursorDragPoint() {
+      if (this._cursorDragFrameTimer || !this.cursorDrag.active) return;
+      var self = this;
+      this._cursorDragFrameTimer = setTimeout(function () {
+        self._cursorDragFrameTimer = null;
+        self.applyDisplayCursorDragPoint();
+      }, 16);
+    },
+    beginDisplayCursorDrag(point) {
+      if (this.cursorDrag.active || !this.cursorDrag.pending
+          || this.cursorDrag.generation !== this.sessionGeneration) return;
+      if (this._cursorLongPressTimer) {
+        clearTimeout(this._cursorLongPressTimer);
+        this._cursorLongPressTimer = null;
+      }
+      var latest = point || { x: this.cursorDrag.lastX, y: this.cursorDrag.lastY };
+      this.cursorDrag = Object.assign({}, this.cursorDrag, {
+        pending: false,
+        active: true,
+        lastX: Number(latest.x || this.cursorDrag.lastX),
+        lastY: Number(latest.y || this.cursorDrag.lastY),
+        layoutCursor: this.cursorIdx
+      });
+      this.displayClickSuppressedUntil = Date.now() + 700;
+      this.exitSelectionMode();
+      this.applyDisplayCursorDragPoint();
+    },
+    onDisplayCursorTouch(phase, event) {
+      var point = extractKeyboardTouchPoint(event);
+      if (phase === 'down') {
+        this.clearCursorDrag(false);
+        this.cursorDrag = {
+          pending: true,
+          active: false,
+          startX: point.x,
+          startY: point.y,
+          lastX: point.x,
+          lastY: point.y,
+          layoutCursor: this.cursorIdx,
+          generation: this.sessionGeneration
+        };
+        var self = this;
+        this._cursorLongPressTimer = setTimeout(function () {
+          self._cursorLongPressTimer = null;
+          self.beginDisplayCursorDrag();
+        }, 420);
+        return;
+      }
+      if (!this.cursorDrag.pending && !this.cursorDrag.active) return;
+      if (this.cursorDrag.generation !== this.sessionGeneration) {
+        this.clearCursorDrag(false);
+        return;
+      }
+      if (phase === 'move') {
+        var dx = point.x - this.cursorDrag.startX;
+        var dy = point.y - this.cursorDrag.startY;
+        if (this.cursorDrag.pending && Math.sqrt(dx * dx + dy * dy) > 10) {
+          this.clearCursorDrag(false);
+          return;
+        }
+        this.cursorDrag = Object.assign({}, this.cursorDrag, { lastX: point.x, lastY: point.y });
+        if (this.cursorDrag.active) this.scheduleDisplayCursorDragPoint();
+        return;
+      }
+      if (phase === 'up' && this.cursorDrag.active) {
+        if (point.x !== 0 || point.y !== 0) {
+          this.cursorDrag = Object.assign({}, this.cursorDrag, { lastX: point.x, lastY: point.y });
+        }
+        this.applyDisplayCursorDragPoint();
+        this.clearCursorDrag(true);
+        return;
+      }
+      this.clearCursorDrag(phase === 'cancel' && this.cursorDrag.active);
+    },
+    onDisplayLongPress(event) {
+      if (!this.cursorDrag.pending || this.cursorDrag.active) return;
+      var point = extractKeyboardTouchPoint(event);
+      var hasCoordinate = point.x !== 0 || point.y !== 0;
+      this.beginDisplayCursorDrag(hasCoordinate ? point : null);
+    },
     clearPendingClickFallbacks() {
       var pending = this._pendingClickFallbacks || {};
       for (var id in pending) {
@@ -782,6 +960,46 @@ export default {
     },
     isKeyPressed(id) {
       return !!(this.keyPress && this.keyPress.id === String(id || '') && !this.keyPress.cancelled);
+    },
+    resolveKeyPreviewCenterX() {
+      var id = String(this.keyPress && this.keyPress.id || '');
+      var width = this.keyboardLayout.styleKeyboardWidth;
+      var fallback = Number(this.keyPress && (this.keyPress.startX || this.keyPress.x) || 0)
+        - this.keyboardLayout.styleLeftWidth;
+      var center = function (column, columns, inset) {
+        var padding = Number(inset || 0);
+        return padding + (Number(column) + 0.5) * ((width - padding * 2) / columns);
+      };
+      var prefix = id.slice(0, 3);
+      if (prefix === 'en-' || prefix === 'cn-') {
+        var letter = id.slice(3).toLowerCase();
+        var row = this.keysRow1.indexOf(letter);
+        if (row >= 0) return center(row, 10, 0);
+        row = this.keysRow2.indexOf(letter);
+        if (row >= 0) return center(row, 9, 15);
+        row = this.keysRow3.indexOf(letter);
+        if (row >= 0) return center(row + 1, 9, 0);
+      }
+      if (id.indexOf('t9-') === 0) {
+        var t9Columns = { '2': 2, '3': 3, '4': 1, '5': 2, '6': 3, '7': 1, '8': 2, '9': 3 };
+        var digit = id.slice(3);
+        if (t9Columns[digit] !== undefined) return center(t9Columns[digit], 4, 0);
+      }
+      if (id.indexOf('num-') === 0) {
+        var numberLabel = id.slice(4);
+        for (var numberRow = 0; numberRow < this.numPadRows.length; numberRow++) {
+          for (var numberColumn = 0; numberColumn < this.numPadRows[numberRow].length; numberColumn++) {
+            if (String(this.numPadRows[numberRow][numberColumn].label) === numberLabel) {
+              return center(numberColumn, 5, 0);
+            }
+          }
+        }
+      }
+      if (id.indexOf('sym-') === 0) {
+        var symbolIndex = this.currentSymbolSet.indexOf(id.slice(4));
+        if (symbolIndex >= 0) return center(symbolIndex % 5, 5, 0);
+      }
+      return Math.max(0, Math.min(width, fallback));
     },
     performVirtualKeyAction(kind, value) {
       if (kind === 'insert') this.insert(String(value === undefined ? '' : value));
@@ -1731,20 +1949,20 @@ export default {
       if (this.$page && typeof this.$page.finish === 'function') this.$page.finish();
     },
 
-    onCharTap(item) {
+    onCharTap(item, event) {
+      this._charTapped = true;
+      var self = this;
+      setTimeout(function () { self._charTapped = false; }, 0);
+      if (Date.now() < this.displayClickSuppressedUntil) return;
       if (item.type === 'cursor') {
-        this._charTapped = true;
         return;
       }
       if (typeof item.pos !== 'number' || item.pos < 0) return;
-      
-      this._charTapped = true;
-      
-      if (this.selectionActive) {
-        this.cursorIdx = item.pos;
-      } else {
-        this.cursorIdx = item.pos;
-      }
+      var point = extractKeyboardTouchPoint(event);
+      var hasCoordinate = point.x !== 0 || point.y !== 0;
+      this.cursorIdx = hasCoordinate
+        ? this.displayCursorIndexForPoint(point, this.displayLayout)
+        : item.pos;
     },
 
     onDisplayTap() {
@@ -1752,6 +1970,7 @@ export default {
         this._charTapped = false;
         return;
       }
+      if (Date.now() < this.displayClickSuppressedUntil) return;
       this.cursorIdx = this.content.length;
       this.exitSelectionMode();
     }
@@ -1784,6 +2003,11 @@ export default {
   border-width: 1px;
   border-color: #333333;
   border-radius: 4px;
+}
+
+.display-screen-dragging {
+  border-color: #00aaff;
+  background-color: #03090d;
 }
 
 .display-inner {
@@ -1837,21 +2061,42 @@ export default {
 .keyboard-panel { flex: 1; background-color: #1e1e1e; flex-direction: column; }
 .key-preview-bubble {
   position: absolute;
-  width: 52px;
-  height: 52px;
-  border-radius: 12px;
-  background-color: #f4f4f6;
-  border-width: 1px;
-  border-color: #ffffff;
-  justify-content: center;
+  height: 78px;
+  flex-direction: column;
   align-items: center;
   z-index: 500;
-  transform: translateY(-8px) scale(1.06);
-  transition-property: transform;
-  transition-duration: 70ms;
-  transition-timing-function: ease-out;
+  animation-name: keyPreviewExpandFromKey;
+  animation-duration: 90ms;
+  animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation-fill-mode: both;
 }
-.key-preview-text { color: #111111; font-size: 28px; font-weight: bold; }
+.key-preview-cap {
+  width: 100%;
+  height: 58px;
+  border-radius: 7px;
+  background-color: #4b4b4f;
+  border-width: 1px;
+  border-color: #66666c;
+  justify-content: center;
+  align-items: center;
+}
+.key-preview-bridge {
+  width: 32px;
+  height: 20px;
+  margin-top: -2px;
+  background-color: #4b4b4f;
+  border-left-width: 1px;
+  border-right-width: 1px;
+  border-bottom-width: 1px;
+  border-color: #66666c;
+  border-bottom-left-radius: 4px;
+  border-bottom-right-radius: 4px;
+}
+.key-preview-text { color: #f2f2f4; font-size: 28px; font-weight: bold; }
+@keyframes keyPreviewExpandFromKey {
+  from { opacity: 0.35; transform: translateY(12px) scaleX(0.88) scaleY(0.35); }
+  to { opacity: 1; transform: translateY(-3px) scaleX(1) scaleY(1); }
+}
 .top-bar-container { height: 40px; background-color: #252525; border-bottom-width: 1px; border-bottom-color: #333333; flex-direction: row; position: relative; }
 .tabs { flex: 1; flex-direction: row; }
 .tab-item { flex: 1; justify-content: center; align-items: center; background-color: #222222; border-right-width: 1px; border-right-color: #2f2f2f; }
@@ -1895,6 +2140,8 @@ export default {
 }
 .key-pressed {
   background-color: #4b4b4f;
+  border-width: 1px;
+  border-color: #66666c;
   transform: translateY(-2px);
   transition-property: transform;
   transition-duration: 55ms;

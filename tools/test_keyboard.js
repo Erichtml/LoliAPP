@@ -10,7 +10,7 @@ const vm = require('vm');
 const root = path.resolve(__dirname, '..');
 let coreSource = fs.readFileSync(path.join(root, 'ui/src/res/keyboard_core.js'), 'utf8');
 coreSource = coreSource.replace(/export function /g, 'function ');
-coreSource += '\nmodule.exports={normalizeKeyboardInputMode,chooseKeyboardLayout,calculateKeyboardLayout,normalizeKeyboardScreen,extractKeyboardTouchPoint,beginKeyPress,moveKeyPress,finishKeyPress,moveCursorByVisualLine,trimFrequencyMap};';
+coreSource += '\nmodule.exports={normalizeKeyboardInputMode,chooseKeyboardLayout,calculateKeyboardLayout,normalizeKeyboardScreen,extractKeyboardTouchPoint,beginKeyPress,moveKeyPress,finishKeyPress,moveCursorByVisualLine,buildKeyboardDisplayLayout,cursorIndexFromDisplayPoint,trimFrequencyMap};';
 const sandboxModule = { exports: {} };
 vm.runInNewContext(coreSource, {
   module: sandboxModule,
@@ -74,6 +74,43 @@ const up = core.moveCursorByVisualLine(multiline, secondLinePos, 'up', 20);
 assert.strictEqual(up, 4);
 const down = core.moveCursorByVisualLine(multiline, secondLinePos, 'down', 20);
 assert.strictEqual(down, multiline.indexOf('third') + 4);
+
+const simpleDisplay = core.buildKeyboardDisplayLayout('abcd', 2, {
+  maxChars: 360, width: 120, fontSize: 16, markerWidth: 28
+});
+assert.strictEqual(simpleDisplay.rows.length, 1);
+assert.strictEqual(core.cursorIndexFromDisplayPoint(simpleDisplay, 0, 0, { lineHeight: 22 }), 0);
+assert.strictEqual(core.cursorIndexFromDisplayPoint(simpleDisplay, 11, 0, { lineHeight: 22 }), 1);
+assert.strictEqual(core.cursorIndexFromDisplayPoint(simpleDisplay, 38, 0, { lineHeight: 22 }), 4);
+
+const newlineDisplay = core.buildKeyboardDisplayLayout('ab\ncd', 0, {
+  maxChars: 360, width: 120, fontSize: 16
+});
+assert.strictEqual(newlineDisplay.rows.length, 2);
+assert.strictEqual(core.cursorIndexFromDisplayPoint(newlineDisplay, 0, 24, { lineHeight: 22 }), 3);
+assert.strictEqual(core.cursorIndexFromDisplayPoint(newlineDisplay, 20, 24, { lineHeight: 22 }), 5);
+
+const wrappedDisplay = core.buildKeyboardDisplayLayout('abcdefg', 0, {
+  maxChars: 360, width: 20, fontSize: 16
+});
+assert.strictEqual(wrappedDisplay.rows.length, 3);
+assert.strictEqual(wrappedDisplay.rows[0].breakType, 'wrap');
+assert.strictEqual(core.cursorIndexFromDisplayPoint(wrappedDisplay, 0, 23, { lineHeight: 22 }), 3);
+const cjkDisplay = core.buildKeyboardDisplayLayout('你好中国', 0, {
+  maxChars: 360, width: 32, fontSize: 16
+});
+assert.strictEqual(cjkDisplay.rows.length, 2);
+assert.strictEqual(core.cursorIndexFromDisplayPoint(cjkDisplay, 0, 23, { lineHeight: 22 }), 2);
+
+const longDisplay = core.buildKeyboardDisplayLayout('x'.repeat(500), 250, {
+  maxChars: 100, width: 120, fontSize: 16, markerWidth: 28
+});
+assert.strictEqual(longDisplay.sliceStart, 200);
+assert.strictEqual(longDisplay.sliceEnd, 300);
+assert.strictEqual(longDisplay.hasPrefixMarker, true);
+assert.strictEqual(longDisplay.hasSuffixMarker, true);
+assert.strictEqual(core.cursorIndexFromDisplayPoint(longDisplay, -100, -100, { lineHeight: 22 }), 200);
+assert(core.cursorIndexFromDisplayPoint(longDisplay, 1000, 1000, { lineHeight: 22 }) <= 300);
 assert.deepStrictEqual(JSON.parse(JSON.stringify(core.trimFrequencyMap({ a: 1, b: 5, c: 3 }, 2))), { b: 5, c: 3 });
 
 const normalizedRime = rimeCore.normalizeRimeState({
@@ -107,6 +144,20 @@ assert(keyboard.includes('this._suppressedClicks = {}'));
 assert(keyboard.includes('scheduleClickFallback(id, callback)'));
 assert(keyboard.includes('this.cancelPendingClickFallback(finished.id)'));
 assert(keyboard.includes('key-preview-bubble'));
+assert(keyboard.includes('key-preview-cap'));
+assert(keyboard.includes('key-preview-bridge'));
+assert(keyboard.includes('keyPreviewExpandFromKey'));
+assert(keyboard.includes("transformOrigin: Math.round(bubbleWidth / 2) + 'px ' + bubbleHeight + 'px'"));
+assert(keyboard.includes('background-color: #4b4b4f'));
+assert(keyboard.includes('this.keyPress.startY || this.keyPress.y'));
+assert(keyboard.includes('resolveKeyPreviewCenterX()'));
+assert(keyboard.includes("@longpress=\"onDisplayLongPress($event)\""));
+assert(keyboard.includes("@touchcancel=\"onDisplayCursorTouch('cancel', $event)\""));
+assert(keyboard.includes(':scrollable="!cursorDrag.active"'));
+assert(keyboard.includes('cursorIndexFromDisplayPoint'));
+assert(keyboard.includes('this.displayClickSuppressedUntil = Date.now() + 500'));
+assert(keyboard.includes('this.clearCursorDrag(false)'));
+assert(!keyboard.includes('background-color: #f4f4f6'));
 assert(keyboard.includes("@touchcancel=\"onVirtualKeyTouch('cancel'"));
 assert(keyboard.includes("this.rime.processKey(this.rimeSessionId"));
 assert(keyboard.includes("this.rime.selectCandidate(this.rimeSessionId"));
