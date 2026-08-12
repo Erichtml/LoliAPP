@@ -5,11 +5,11 @@
       root.  Keeping this outside the detail scroller avoids an opaque modal
       ancestor covering a correctly playing video plane.
     -->
+    <hole v-if="inlinePlayerHoleVisible" class="bili-inline-video-hole" :style="inlineVideoHoleStyle"></hole>
     <!-- Keep every interactive control above the root-owned hole.  Placing
          these controls inside the detail scroller makes X7 route touches to
          the hole/scroller instead of the buttons. -->
     <div v-if="inlinePlayerSession" class="bili-player-interaction" :style="inlineInteractionStyle">
-      <hole v-if="inlinePlayerHoleVisible" class="bili-inline-video-hole" :style="inlineVideoHoleStyle"></hole>
       <div class="bili-player-gesture-layer" @click.stop="onInlineSurfaceGesture('click')" @tap.stop="onInlineSurfaceGesture('tap')" @touchend.stop="onInlineSurfaceGesture('touchend')"></div>
       <div v-if="!inlinePlayerFullscreen && inlineControlsVisible" class="bili-player-window-back bili-player-icon-btn" @click.stop="leaveInlinePlayerDetail" @tap.stop="leaveInlinePlayerDetail" @touchend.stop="leaveInlinePlayerDetail"><image class="bili-player-back-icon" :src="inlineBackIcon" mode="aspectFit"></image></div>
       <div v-if="inlineControlsVisible && inlinePlayerFullscreen" class="bili-player-topbar" @click.stop="eatEvent" @tap.stop="eatEvent">
@@ -635,9 +635,16 @@ export default {
         ['playing', 'paused'].indexOf(this.inlinePlayerState) >= 0;
     },
     inlineVideoHoleStyle: function () {
+      if (this.inlinePlayerFullscreen) {
+        return {
+          position: 'fixed', top: '0px', left: '0px',
+          width: '960px', height: '266px', zIndex: 10000
+        };
+      }
       return {
-        position: 'absolute', top: '0px', left: '0px',
-        width: '100%', height: '100%', zIndex: 1
+        position: 'fixed', top: '10px', left: '10px',
+        width: (Number(this.detailCoverWidth) || 300) + 'px',
+        height: (Number(this.detailCoverHeight) || 169) + 'px', zIndex: 10000
       };
     },
     inlineInteractionStyle: function () {
