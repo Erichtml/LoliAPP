@@ -11,7 +11,7 @@ expected="797135afdf8b6c1d13256ac85d39cc03169ea38d310805c3ec04535d6c82906d"
 
 test -x "$deployer" || { echo "missing rime_deployer: $deployer" >&2; exit 1; }
 if [[ ! -f "$archive" ]]; then
-  curl -fL 'https://github.com/amzxyz/rime-wanxiang/releases/download/v17.2.5/wanxiang-pure.zip' -o "$archive"
+  curl -fL 'https://github.com/amzxyz/rime-wanxiang/releases/download/v17.2.5/rime-wanxiang-pure.zip' -o "$archive"
 fi
 echo "$expected  $archive" | shasum -a 256 -c -
 
@@ -43,4 +43,5 @@ for file in \
 done
 
 node "$repo_root/tools/rime/write_runtime_manifest.js"
-echo "Wanxiang runtime prebuilt at $runtime"
+node "$repo_root/tools/rime/package_runtime.js"
+echo "Wanxiang runtime package prebuilt under $repo_root/rime/packages"

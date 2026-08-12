@@ -73,6 +73,9 @@
             <text class="close-icon">x</text>
           </div>
         </div>
+        <div class="candidate-box" v-else-if="(currentLayout === 'cn' || currentLayout === '9') && rimeEngineState !== 'ready'">
+          <text class="pinyin-text">{{ rimeResourceText() }}</text>
+        </div>
       </div>
 
       <div class="term-shortcut-row">
@@ -548,6 +551,9 @@ export default {
       Dbase: null,
       rime: null,
       rimeEngineState: 'idle',
+      rimeResourceState: 'checking',
+      rimeResourceProgress: 0,
+      rimeRepairReason: '',
       rimeSessionId: '',
       rimeSessionSchema: '',
       rimeStatusTimer: null,
@@ -653,7 +659,7 @@ export default {
       if (this.rime) {
         try {
           var rimeStatus = this.rime.start({ fullSchema: 'loli_wanxiang_pure', t9Schema: 'loli_wanxiang_t9' }) || {};
-          this.rimeEngineState = String(rimeStatus.state || 'starting');
+          this.applyRimeStatus(rimeStatus);
           this.pollRimeStatus();
         } catch (rimeError) { this.rimeEngineState = 'error'; }
       }
@@ -1173,11 +1179,26 @@ export default {
         self.rimeStatusTimer = null;
         try {
           var status = self.rime.getStatus() || {};
-          self.rimeEngineState = String(status.state || 'starting');
+          self.applyRimeStatus(status);
           if (self.rimeEngineState === 'ready') self.ensureRimeSession();
           else if (self.rimeEngineState === 'starting') self.pollRimeStatus();
         } catch(e) { self.rimeEngineState = 'error'; }
       }, 150);
+    },
+    applyRimeStatus(status) {
+      status = status && typeof status === 'object' ? status : {};
+      this.rimeEngineState = String(status.state || 'starting');
+      this.rimeResourceState = String(status.resourceState || 'checking');
+      this.rimeResourceProgress = Math.max(0, Math.min(100, Number(status.resourceProgress || 0)));
+      this.rimeRepairReason = String(status.repairReason || '');
+    },
+    rimeResourceText() {
+      if (this.rimeEngineState === 'error') return '万象拼音资源不可用';
+      if (this.rimeResourceState === 'extracting' || this.rimeResourceState === 'activating') {
+        var prefix = this.rimeRepairReason === 'corrupt' ? '正在修复万象拼音' : '正在安装万象拼音';
+        return prefix + (this.rimeResourceProgress > 0 ? ' ' + this.rimeResourceProgress + '%' : '');
+      }
+      return '正在检查万象拼音';
     },
     destroyRimeSession(sync) {
       var id = this.rimeSessionId;

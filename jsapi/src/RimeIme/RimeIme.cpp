@@ -1,4 +1,5 @@
 #include "RimeIme/RimeIme.h"
+#include "RimeIme/RimeResources.h"
 
 #include <rime_api.h>
 
@@ -19,7 +20,6 @@
 #include <thread>
 #include <unordered_map>
 #include <vector>
-#include <array>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -84,89 +84,6 @@ void setInt(JSContext* ctx, JSValue object, const char* key, int value) {
     JS_SetPropertyStr(ctx, object, key, JS_NewInt32(ctx, value));
 }
 
-class Sha256 {
-public:
-    Sha256() { Reset(); }
-    void Update(const unsigned char* data, size_t length) {
-        total_ += length;
-        while (length) {
-            size_t take = std::min(length, block_.size() - used_);
-            std::memcpy(block_.data() + used_, data, take);
-            used_ += take; data += take; length -= take;
-            if (used_ == block_.size()) { Transform(block_.data()); used_ = 0; }
-        }
-    }
-    std::string Finish() {
-        uint64_t bitLength = static_cast<uint64_t>(total_) * 8;
-        block_[used_++] = 0x80;
-        if (used_ > 56) {
-            std::fill(block_.begin() + used_, block_.end(), 0);
-            Transform(block_.data()); used_ = 0;
-        }
-        std::fill(block_.begin() + used_, block_.begin() + 56, 0);
-        for (int i = 0; i < 8; ++i) block_[63 - i] = static_cast<unsigned char>(bitLength >> (i * 8));
-        Transform(block_.data());
-        static const char* digits = "0123456789abcdef";
-        std::string out; out.reserve(64);
-        for (uint32_t word : state_) {
-            for (int shift = 28; shift >= 0; shift -= 4) out.push_back(digits[(word >> shift) & 15]);
-        }
-        return out;
-    }
-private:
-    static uint32_t Rotate(uint32_t x, int n) { return (x >> n) | (x << (32 - n)); }
-    void Reset() {
-        state_ = {0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19};
-        used_ = total_ = 0;
-    }
-    void Transform(const unsigned char* input) {
-        static const uint32_t constants[64] = {
-            0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
-            0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
-            0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
-            0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
-            0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
-            0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
-            0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
-            0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2};
-        uint32_t words[64] = {};
-        for (int i = 0; i < 16; ++i)
-            words[i] = (uint32_t(input[i*4]) << 24) | (uint32_t(input[i*4+1]) << 16) |
-                       (uint32_t(input[i*4+2]) << 8) | uint32_t(input[i*4+3]);
-        for (int i = 16; i < 64; ++i) {
-            uint32_t s0 = Rotate(words[i-15],7) ^ Rotate(words[i-15],18) ^ (words[i-15] >> 3);
-            uint32_t s1 = Rotate(words[i-2],17) ^ Rotate(words[i-2],19) ^ (words[i-2] >> 10);
-            words[i] = words[i-16] + s0 + words[i-7] + s1;
-        }
-        uint32_t a=state_[0],b=state_[1],c=state_[2],d=state_[3],e=state_[4],f=state_[5],g=state_[6],h=state_[7];
-        for (int i = 0; i < 64; ++i) {
-            uint32_t s1=Rotate(e,6)^Rotate(e,11)^Rotate(e,25), ch=(e&f)^((~e)&g);
-            uint32_t temp1=h+s1+ch+constants[i]+words[i];
-            uint32_t s0=Rotate(a,2)^Rotate(a,13)^Rotate(a,22), maj=(a&b)^(a&c)^(b&c);
-            uint32_t temp2=s0+maj;
-            h=g; g=f; f=e; e=d+temp1; d=c; c=b; b=a; a=temp1+temp2;
-        }
-        state_[0]+=a; state_[1]+=b; state_[2]+=c; state_[3]+=d;
-        state_[4]+=e; state_[5]+=f; state_[6]+=g; state_[7]+=h;
-    }
-    std::array<uint32_t,8> state_{};
-    std::array<unsigned char,64> block_{};
-    size_t used_ = 0, total_ = 0;
-};
-
-std::string fileSha256(const fs::path& path) {
-    std::ifstream input(path, std::ios::binary);
-    if (!input) return {};
-    Sha256 hash;
-    std::array<unsigned char, 64 * 1024> buffer{};
-    while (input) {
-        input.read(reinterpret_cast<char*>(buffer.data()), buffer.size());
-        std::streamsize count = input.gcount();
-        if (count > 0) hash.Update(buffer.data(), static_cast<size_t>(count));
-    }
-    return hash.Finish();
-}
-
 bool isHanWord(const std::string& text) {
     if (text.empty() || text.size() > 96) return false;
     for (size_t i = 0; i < text.size();) {
@@ -220,7 +137,9 @@ public:
         std::lock_guard<std::mutex> lock(mutex_);
         if (state_ == EngineState::Starting || state_ == EngineState::Ready) return;
         if (worker_.joinable()) worker_.join();
+        cancelRequested_.store(false);
         errorCategory_.clear();
+        resourceStatus_ = {};
         state_ = EngineState::Starting;
         worker_ = std::thread([this]() { Initialize(); });
     }
@@ -238,6 +157,11 @@ public:
     int ActiveSessions() const {
         std::lock_guard<std::mutex> lock(mutex_);
         return static_cast<int>(sessions_.size());
+    }
+
+    loli::rime::ResourceStatus Resources() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return resourceStatus_;
     }
 
     bool CreateSession(const std::string& kind, std::string* opaqueId, std::string* error) {
@@ -389,6 +313,7 @@ public:
     }
 
     void ReleaseAll() {
+        cancelRequested_.store(true);
         std::thread joiner;
         {
             std::lock_guard<std::mutex> lock(mutex_);
@@ -418,13 +343,25 @@ private:
     void Initialize() {
         std::string error;
         fs::path slotRoot = ResolveSlotRoot(error);
-        fs::path shared = slotRoot / "rime" / "shared";
-        fs::path prebuilt = slotRoot / "rime" / "build";
-        fs::path manifest = slotRoot / "rime" / "manifest.json";
+        loli::rime::ResourcePaths resources;
         fs::path user = "/userdisk/loliapp/rime/user";
         fs::path staging = "/userdisk/loliapp/rime/staging";
 
-        if (error.empty() && !ValidateResources(shared, prebuilt, manifest)) error = "resource_invalid";
+        if (error.empty()) {
+            bool prepared = loli::rime::PrepareBundledResources(
+                slotRoot, kDataVersion, cancelRequested_,
+                [this](const loli::rime::ResourceStatus& status) {
+                    std::fprintf(stderr,
+                                 "[RimeResources] source=%s state=%s progress=%d reason=%s error=%s\n",
+                                 status.source.c_str(), status.state.c_str(), status.progress,
+                                 status.repairReason.empty() ? "none" : status.repairReason.c_str(),
+                                 status.errorCategory.empty() ? "none" : status.errorCategory.c_str());
+                    std::lock_guard<std::mutex> lock(mutex_);
+                    resourceStatus_ = status;
+                },
+                &resources, &error);
+            if (!prepared && error.empty()) error = "resource_unavailable";
+        }
         std::error_code ec;
         if (error.empty()) {
             fs::create_directories(user, ec);
@@ -443,8 +380,8 @@ private:
         if (error.empty()) {
             RimeTraits traits = {};
             RIME_STRUCT_INIT(RimeTraits, traits);
-            std::string sharedStr = shared.string();
-            std::string prebuiltStr = prebuilt.string();
+            std::string sharedStr = resources.shared.string();
+            std::string prebuiltStr = resources.prebuilt.string();
             std::string userStr = user.string();
             std::string stagingStr = staging.string();
             traits.shared_data_dir = sharedStr.c_str();
@@ -453,7 +390,7 @@ private:
             traits.staging_dir = stagingStr.c_str();
             traits.distribution_name = "LoliAPP";
             traits.distribution_code_name = "LoliAPP";
-            traits.distribution_version = "1.12.93";
+            traits.distribution_version = "1.12.94";
             traits.app_name = "rime.loliapp";
             traits.min_log_level = 3;
             traits.log_dir = "";
@@ -473,6 +410,8 @@ private:
         } else {
             api_ = nullptr;
             errorCategory_ = error;
+            resourceStatus_.state = "error";
+            resourceStatus_.errorCategory = error;
             state_ = EngineState::Error;
         }
     }
@@ -487,29 +426,6 @@ private:
         fs::path root = library.parent_path().parent_path();
         if (root.empty()) error = "slot_path";
         return root;
-    }
-
-    bool ValidateResources(const fs::path& shared, const fs::path& prebuilt,
-                           const fs::path& manifest) const {
-        std::ifstream input(manifest);
-        std::string contents((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
-        if (contents.find(kDataVersion) == std::string::npos) return false;
-        struct Required { fs::path path; uintmax_t size; const char* sha256; };
-        const std::vector<Required> required = {
-            {shared / "default.yaml", 318, "b6a47fb6a0a963c64121fdbaf4d34769d4db47e8597ef402706cecc1b5c225f9"},
-            {prebuilt / "loli_wanxiang_pure.schema.yaml", 4384, "79c29c2ffde128a05b0513e8c8338aecd6ae2571ec71df8d05506c94654b8ed4"},
-            {prebuilt / "loli_wanxiang_pure.prism.bin", 177384, "dfe295cb43165e0ee03b6c43d677fac084b007534cdfd40566e00c3a33a419ab"},
-            {prebuilt / "loli_wanxiang_t9.schema.yaml", 1573, "0e5c0fd8328a8cc85fbfb0c3dc2eb33fe69966c0900ac12f665f175a7dd03112"},
-            {prebuilt / "loli_wanxiang_t9.prism.bin", 57520, "cdee6b1bad3e2ff15655cccb9c4f4b3e8c7f44b0bdfbcf5caee888c6783033b9"},
-            {prebuilt / "wanxiang_pure.table.bin", 76639900, "eba387e405e5aff8c2f92a7c78e0167af336ebe7b14e5d56a01ace9c8066b57f"},
-            {prebuilt / "wanxiang_pure.reverse.bin", 275120, "0bb700b9b5ef339ca35e29d9086c02e70d19aa6d9a93f750592dc9082ea3e66d"},
-        };
-        std::error_code ec;
-        for (const auto& item : required) {
-            if (!fs::is_regular_file(item.path, ec) || fs::file_size(item.path, ec) != item.size) return false;
-            if (fileSha256(item.path) != item.sha256) return false;
-        }
-        return true;
     }
 
     JSValue StateObjectLocked(JSContext* ctx, const std::string& token, bool handled,
@@ -570,8 +486,10 @@ private:
     }
 
     mutable std::mutex mutex_;
+    std::atomic<bool> cancelRequested_{false};
     EngineState state_ = EngineState::Idle;
     std::string errorCategory_;
+    loli::rime::ResourceStatus resourceStatus_;
     RimeApi* api_ = nullptr;
     std::thread worker_;
     fs::path userDir_;
@@ -585,6 +503,11 @@ JSValue statusObject(JSContext* ctx) {
     setString(ctx, object, "state", stateName(state));
     setString(ctx, object, "dataVersion", kDataVersion);
     setInt(ctx, object, "activeSessions", engine.ActiveSessions());
+    loli::rime::ResourceStatus resources = engine.Resources();
+    setString(ctx, object, "resourceState", resources.state);
+    setString(ctx, object, "resourceSource", resources.source);
+    setInt(ctx, object, "resourceProgress", resources.progress);
+    if (!resources.repairReason.empty()) setString(ctx, object, "repairReason", resources.repairReason);
     std::string error = engine.ErrorCategory();
     if (!error.empty()) setString(ctx, object, "errorCategory", error);
     return object;

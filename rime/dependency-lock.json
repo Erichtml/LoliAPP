@@ -12,8 +12,14 @@
   },
   "wanxiangPure": {
     "version": "17.2.5",
-    "url": "https://github.com/amzxyz/rime-wanxiang/releases/download/v17.2.5/wanxiang-pure.zip",
+    "url": "https://github.com/amzxyz/rime-wanxiang/releases/download/v17.2.5/rime-wanxiang-pure.zip",
     "sha256": "797135afdf8b6c1d13256ac85d39cc03169ea38d310805c3ec04535d6c82906d"
+  },
+  "miniz": {
+    "version": "3.1.2",
+    "url": "https://github.com/richgel999/miniz/archive/refs/tags/3.1.2.tar.gz",
+    "commit": "77d0dce8627735138c51770d1799a1ef48f2117d",
+    "licenseSha256": "0115478d567121238cf6cc1c0c361926cf07a49d9e4c9e66da97fac6a01646b3"
   },
   "submodules": {
     "glog": "7b134a5c82c0c0b5698bb6bf7a835b230c5638e4",

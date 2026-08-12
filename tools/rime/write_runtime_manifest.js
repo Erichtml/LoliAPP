@@ -28,6 +28,7 @@ const files = relativeFiles.map((relativePath) => {
 });
 
 const manifest = {
+  packageId: 'wanxiang-pure-17.2.5-loli.1',
   dataVersion: 'wanxiang-pure-17.2.5+loli.1',
   librimeVersion: '1.16.1',
   schemes: ['loli_wanxiang_pure', 'loli_wanxiang_t9'],

@@ -21,6 +21,10 @@ tools/rime/prebuild_wanxiang.sh /tmp/rime-host-prefix/bin/rime_deployer \
 
 Then pass the matching target prefix to the bridge build as
 `-DRIME_DEPS_ROOT=/tmp/rime-x7-prefix` or
-`-DRIME_DEPS_ROOT=/tmp/rime-s6-prefix`. The AMR packaging patch copies
-`rime/runtime`, third-party notices and complete license texts before the
-manifest is hashed.
+`-DRIME_DEPS_ROOT=/tmp/rime-s6-prefix`. The prebuild step creates a
+deterministic package under `rime/packages` and a bootstrap descriptor at
+`rime/package.json`. The AMR packaging patch copies only that archive,
+descriptor, third-party notices and complete license texts before the manifest
+is hashed. At runtime the native bridge validates and extracts the package
+into `/userdisk/loliapp/rime/resources`; librime never opens loose dictionary
+files from the miniapp slot.

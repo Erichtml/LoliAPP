@@ -10,8 +10,11 @@ project-specific `loli_wanxiang_t9` schema. It must not be represented as the
 full desktop Wanxiang Base/Pro distribution.
 
 Static target builds also include Boost.Regex 1.89.0, LevelDB, marisa-trie,
-OpenCC and yaml-cpp. Their exact locked revisions are recorded in
+OpenCC, yaml-cpp and miniz 3.1.2. miniz provides the embedded ZIP extraction
+used to restore the read-only Rime package into the miniapp data directory.
+Their exact locked revisions are recorded in
 `dependency-lock.json`; license texts are retained in `rime/licenses`.
 
-No Rime scheme, dictionary, grammar model or executable is downloaded by the
-application at runtime.
+Version 1.12.94 uses only the bundled, verified Rime resource package. The
+resource-provider interface reserves a future downloaded-package source, but
+this release contains no dictionary URL and performs no runtime download.

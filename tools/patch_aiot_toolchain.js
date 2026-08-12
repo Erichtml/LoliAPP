@@ -28,30 +28,39 @@ patch('node_modules/aiot-vue-cli/src/libs/rollup.config.js', source =>
 patch('node_modules/aiot-vue-cli/src/steps/manifest.js', source => {
   const marker = '  let files = await helper.walk(DIST_DIR)';
   if (source.includes('LOLIAPP_RIME_RUNTIME')) {
-    if (source.includes('LOLIAPP_RIME_LICENSES')) return source;
-    const copyMarker = '  fs.cpSync(rimeSource, rimeTarget, { recursive: true });';
-    if (!source.includes(copyMarker)) throw new Error('Unable to extend Rime runtime packaging step');
-    return source.replace(copyMarker, [
-      copyMarker,
-      '  // LOLIAPP_RIME_LICENSES: ship notices and full license texts with the binary data.',
+    const blockStart = source.indexOf('  // LOLIAPP_RIME_RUNTIME:');
+    const blockEnd = source.indexOf(marker, blockStart);
+    if (blockStart < 0 || blockEnd < 0) throw new Error('Unable to replace Rime packaging step');
+    return source.slice(0, blockStart) + [
+      '  // LOLIAPP_RIME_RUNTIME: ship one verified archive instead of loose dictionaries.',
       "  const rimeProject = path.resolve(appInfo.getAppRoot(), '..', 'rime');",
+      "  const rimeTarget = path.resolve(DIST_DIR, 'rime');",
+      "  const rimePackage = JSON.parse(fs.readFileSync(path.resolve(rimeProject, 'package.json'), 'utf8'));",
+      "  const rimeArchive = path.resolve(rimeProject, rimePackage.archive.path);",
+      "  if (!fs.existsSync(rimeArchive)) throw new Error('Missing packaged Rime archive: ' + rimeArchive);",
+      '  fs.rmSync(rimeTarget, { recursive: true, force: true });',
+      "  fs.mkdirSync(path.resolve(rimeTarget, 'packages'), { recursive: true });",
+      "  fs.copyFileSync(path.resolve(rimeProject, 'package.json'), path.resolve(rimeTarget, 'package.json'));",
+      "  fs.copyFileSync(rimeArchive, path.resolve(rimeTarget, rimePackage.archive.path));",
+      '  // LOLIAPP_RIME_LICENSES: ship notices and full license texts with the archive.',
       "  fs.cpSync(path.resolve(rimeProject, 'licenses'), path.resolve(rimeTarget, 'licenses'), { recursive: true });",
       "  fs.copyFileSync(path.resolve(rimeProject, 'THIRD_PARTY_NOTICES.md'), path.resolve(rimeTarget, 'THIRD_PARTY_NOTICES.md'));",
-    ].join('\n'));
+      ''
+    ].join('\n') + source.slice(blockEnd);
   }
   if (!source.includes(marker)) throw new Error('Unable to patch Rime runtime packaging step');
   return source.replace(marker, [
-    '  // LOLIAPP_RIME_RUNTIME: copy offline, host-prebuilt Rime data before',
-    '  // manifest hashing so every resource is covered by the AMR certificate.',
-    "  const rimeSource = path.resolve(appInfo.getAppRoot(), '..', 'rime', 'runtime');",
-    "  const rimeTarget = path.resolve(DIST_DIR, 'rime');",
-    "  if (!fs.existsSync(path.resolve(rimeSource, 'manifest.json'))) {",
-    "    throw new Error('Missing prebuilt Rime runtime manifest: ' + rimeSource);",
-    '  }',
-    '  fs.rmSync(rimeTarget, { recursive: true, force: true });',
-    '  fs.cpSync(rimeSource, rimeTarget, { recursive: true });',
-    '  // LOLIAPP_RIME_LICENSES: ship notices and full license texts with the binary data.',
+    '  // LOLIAPP_RIME_RUNTIME: ship one verified archive before manifest hashing.',
     "  const rimeProject = path.resolve(appInfo.getAppRoot(), '..', 'rime');",
+    "  const rimeTarget = path.resolve(DIST_DIR, 'rime');",
+    "  const rimePackage = JSON.parse(fs.readFileSync(path.resolve(rimeProject, 'package.json'), 'utf8'));",
+    "  const rimeArchive = path.resolve(rimeProject, rimePackage.archive.path);",
+    "  if (!fs.existsSync(rimeArchive)) throw new Error('Missing packaged Rime archive: ' + rimeArchive);",
+    '  fs.rmSync(rimeTarget, { recursive: true, force: true });',
+    "  fs.mkdirSync(path.resolve(rimeTarget, 'packages'), { recursive: true });",
+    "  fs.copyFileSync(path.resolve(rimeProject, 'package.json'), path.resolve(rimeTarget, 'package.json'));",
+    "  fs.copyFileSync(rimeArchive, path.resolve(rimeTarget, rimePackage.archive.path));",
+    '  // LOLIAPP_RIME_LICENSES: ship notices and full license texts with the archive.',
     "  fs.cpSync(path.resolve(rimeProject, 'licenses'), path.resolve(rimeTarget, 'licenses'), { recursive: true });",
     "  fs.copyFileSync(path.resolve(rimeProject, 'THIRD_PARTY_NOTICES.md'), path.resolve(rimeTarget, 'THIRD_PARTY_NOTICES.md'));",
     marker,

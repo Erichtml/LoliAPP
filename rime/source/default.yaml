@@ -1,7 +1,7 @@
 # LoliAPP embedded Rime defaults.
 # The device UI renders and selects candidates itself, so a larger page is
 # useful and number keys remain available to the T9 speller.
-config_version: "1.12.93"
+config_version: "1.12.94"
 
 schema_list:
   - schema: loli_wanxiang_pure

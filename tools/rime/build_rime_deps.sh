@@ -72,6 +72,15 @@ verify_commit "$source_dir/deps/marisa-trie" "3e87d53b78e15f2f43783d5e376561a8c9
 verify_commit "$source_dir/deps/opencc" "556ed22496d650bd0b13b6c163be9814637970ae"
 verify_commit "$source_dir/deps/yaml-cpp" "2f86d13775d119edbb69af52e5f566fd65c6953b"
 
+miniz_commit="77d0dce8627735138c51770d1799a1ef48f2117d"
+miniz_source="$work_dir/miniz"
+if [[ ! -d "$miniz_source/.git" ]]; then
+  git clone https://github.com/richgel999/miniz.git "$miniz_source"
+fi
+git -C "$miniz_source" fetch --tags --force
+git -C "$miniz_source" checkout --detach "$miniz_commit"
+verify_commit "$miniz_source" "$miniz_commit"
+
 boost_tar="$work_dir/$boost_archive"
 if [[ ! -f "$boost_tar" ]]; then
   curl -fL "https://archives.boost.io/release/${boost_version}/source/${boost_archive}" -o "$boost_tar"
@@ -140,6 +149,9 @@ build_install yaml-cpp "$source_dir/deps/yaml-cpp" \
 build_install opencc "$source_dir/deps/opencc" \
   -DUSE_SYSTEM_MARISA=OFF -DENABLE_GTEST=OFF -DENABLE_BENCHMARK=OFF \
   -DBUILD_DOCUMENTATION=OFF -DBUILD_PYTHON=OFF
+build_install miniz "$miniz_source" \
+  -DBUILD_EXAMPLES=OFF -DBUILD_FUZZERS=OFF -DBUILD_TESTS=OFF \
+  -DBUILD_SHARED_LIBS=OFF -DINSTALL_PROJECT=ON
 
 rime_build="$work_dir/build-librime"
 cmake -S "$source_dir" -B "$rime_build" "${cmake_common[@]}" \
@@ -149,7 +161,7 @@ cmake -S "$source_dir" -B "$rime_build" "${cmake_common[@]}" \
 cmake --build "$rime_build" --parallel
 cmake --install "$rime_build"
 
-for library in librime.a libboost_regex.a libleveldb.a libmarisa.a libopencc.a libyaml-cpp.a; do
+for library in librime.a libboost_regex.a libleveldb.a libmarisa.a libopencc.a libyaml-cpp.a libminiz.a; do
   test -s "$install_prefix/lib/$library" || { echo "missing output: $library" >&2; exit 1; }
 done
 

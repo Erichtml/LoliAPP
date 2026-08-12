@@ -862,6 +862,12 @@ export default {
           url: 'https://github.com/amzxyz/rime-wanxiang'
         },
         {
+          name: 'miniz 3.1.2',
+          license: 'MIT',
+          notice: '用于校验并解压 miniapp 内置的 Rime 离线资源包。',
+          url: 'https://github.com/richgel999/miniz'
+        },
+        {
           name: 'Boost 1.89.0',
           license: 'Boost Software License 1.0',
           notice: 'librime 静态依赖。',

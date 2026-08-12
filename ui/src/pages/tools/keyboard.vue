@@ -99,7 +99,7 @@
           </div>
         </div>
         <div class="rime-status-box" v-else-if="isChineseLayout && rimeEngineState !== 'ready'">
-          <text class="rime-status-text">{{ rimeEngineState === 'error' ? '万象拼音初始化失败' : '正在准备万象拼音' }}</text>
+          <text class="rime-status-text">{{ rimeStatusText }}</text>
           <div v-if="rimeEngineState === 'error'" class="rime-retry" @click="retryRime"><text class="rime-retry-text">重试</text></div>
         </div>
       </div>
@@ -397,6 +397,9 @@ export default {
       rimeEngineState: 'idle',
       rimeErrorCategory: '',
       rimeDataVersion: '',
+      rimeResourceState: 'checking',
+      rimeResourceProgress: 0,
+      rimeRepairReason: '',
       rimeSessionId: '',
       rimeSessionSchema: '',
       rimeStatusTimer: null,
@@ -495,6 +498,15 @@ export default {
     },
     isChineseLayout() {
       return this.currentLayout === 'cn' || this.currentLayout === '9';
+    },
+    rimeStatusText() {
+      if (this.rimeEngineState === 'error') return '万象拼音资源不可用';
+      if (this.rimeResourceState === 'checking' || this.rimeResourceState === 'validating') return '正在检查万象拼音';
+      if (this.rimeResourceState === 'extracting' || this.rimeResourceState === 'activating') {
+        var prefix = this.rimeRepairReason === 'corrupt' ? '正在修复万象拼音' : '正在安装万象拼音';
+        return prefix + (this.rimeResourceProgress > 0 ? ' ' + this.rimeResourceProgress + '%' : '');
+      }
+      return '正在准备万象拼音';
     },
 
     renderLines() {
@@ -888,6 +900,9 @@ export default {
       status = status && typeof status === 'object' ? status : {};
       this.rimeEngineState = String(status.state || 'starting');
       this.rimeDataVersion = String(status.dataVersion || '');
+      this.rimeResourceState = String(status.resourceState || 'checking');
+      this.rimeResourceProgress = Math.max(0, Math.min(100, Number(status.resourceProgress || 0)));
+      this.rimeRepairReason = String(status.repairReason || '');
       this.rimeErrorCategory = String(status.errorCategory || '');
       if (this.rimeEngineState === 'ready') {
         this.ensureRimeSessionForLayout();

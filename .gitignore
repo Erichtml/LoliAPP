@@ -19,3 +19,4 @@ ui/package.json
 ui/pnpm-lock.yaml
 ui/src/pages/apps/qqbot.py
 ui/src/pages/apps/chaty.py
+rime/runtime/

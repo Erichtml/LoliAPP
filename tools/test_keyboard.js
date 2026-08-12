@@ -1,6 +1,8 @@
 'use strict';
 
 const assert = require('assert');
+const crypto = require('crypto');
+const childProcess = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
@@ -97,6 +99,8 @@ const nativeBridge = fs.readFileSync(path.join(root, 'jsapi/src/bridge.cpp'), 'u
 const shellKeyboard = fs.readFileSync(path.join(root, 'ui/src/pages/tools/shell.vue'), 'utf8');
 const settings = fs.readFileSync(path.join(root, 'ui/src/pages/tools/settings.vue'), 'utf8');
 const packagingPatch = fs.readFileSync(path.join(root, 'tools/patch_aiot_toolchain.js'), 'utf8');
+const resourceManager = fs.readFileSync(path.join(root, 'jsapi/src/RimeIme/RimeResources.cpp'), 'utf8');
+const resourceHeader = fs.readFileSync(path.join(root, 'jsapi/src/RimeIme/RimeResources.h'), 'utf8');
 assert(keyboard.includes("inputMode: 'text'"));
 assert(keyboard.includes('signature === this._lastSessionSignature'));
 assert(keyboard.includes('this._suppressedClicks = {}'));
@@ -129,13 +133,28 @@ assert(!shellKeyboard.includes('M.Spell'));
 
 const pureSchema = fs.readFileSync(path.join(root, 'rime/source/loli_wanxiang_pure.schema.yaml'), 'utf8');
 const t9Schema = fs.readFileSync(path.join(root, 'rime/source/loli_wanxiang_t9.schema.yaml'), 'utf8');
-const manifest = JSON.parse(fs.readFileSync(path.join(root, 'rime/runtime/manifest.json'), 'utf8'));
+const packageManifest = JSON.parse(fs.readFileSync(path.join(root, 'rime/package.json'), 'utf8'));
+const archivePath = path.join(root, 'rime', packageManifest.archive.path);
 assert(pureSchema.includes('dictionary: wanxiang_pure'));
 assert(!pureSchema.includes('lua_'));
 assert(!pureSchema.includes('grammar:'));
 assert(t9Schema.includes('xlit/abcdefghijklmnopqrstuvwxyz/22233344455566677778889999/'));
-assert.strictEqual(manifest.dataVersion, 'wanxiang-pure-17.2.5+loli.1');
-assert(manifest.files.some(file => file.path === 'build/wanxiang_pure.table.bin' && file.size > 70000000));
+assert.strictEqual(packageManifest.dataVersion, 'wanxiang-pure-17.2.5+loli.1');
+assert.strictEqual(packageManifest.packageId, 'wanxiang-pure-17.2.5-loli.1');
+assert.strictEqual(packageManifest.archive.format, 'zip');
+assert(packageManifest.files.some(file => file.path === 'build/wanxiang_pure.table.bin' && file.size > 70000000));
+assert(fs.statSync(archivePath).isFile());
+assert.strictEqual(fs.statSync(archivePath).size, packageManifest.archive.size);
+assert.strictEqual(crypto.createHash('sha256').update(fs.readFileSync(archivePath)).digest('hex'), packageManifest.archive.sha256);
+const archiveEntries = childProcess.execFileSync('unzip', ['-Z1', archivePath], { encoding: 'utf8' })
+  .trim().split(/\r?\n/).filter(Boolean).sort();
+assert.deepStrictEqual(archiveEntries, packageManifest.files.map(file => file.path).sort());
+assert(!archiveEntries.some(file => file.includes('lua') || file.includes('grammar') || file.includes('__MACOSX')));
+const trackedRuntimeFiles = childProcess.execFileSync('git', ['ls-files', 'rime/runtime'], {
+  cwd: root,
+  encoding: 'utf8'
+}).trim();
+assert.strictEqual(trackedRuntimeFiles, '', 'loose runtime files must not remain tracked');
 assert(!fs.existsSync(path.join(root, 'jsapi/src/Spell/Spell.cpp')));
 assert(!fs.existsSync(path.join(root, 'jsapi/src/Spell/DictData.h')));
 assert(settings.includes('开源使用声明'));
@@ -147,9 +166,23 @@ assert(settings.includes("name: 'LevelDB'"));
 assert(settings.includes("name: 'OpenCC'"));
 assert(settings.includes("name: 'yaml-cpp'"));
 assert(settings.includes("name: 'marisa-trie'"));
+assert(settings.includes("name: 'miniz 3.1.2'"));
 assert(packagingPatch.includes('LOLIAPP_RIME_LICENSES'));
 assert(packagingPatch.includes("THIRD_PARTY_NOTICES.md"));
+assert(packagingPatch.includes("rimePackage.archive.path"));
+assert(resourceHeader.includes('class ResourcePackageProvider'));
+assert(resourceHeader.includes('class DownloadedArchiveProvider'));
+assert(resourceManager.includes('class BundledArchiveProvider'));
+assert(resourceManager.includes('/userdisk/loliapp/rime'));
+assert(resourceManager.includes('mz_zip_reader_extract_to_file'));
+assert(resourceManager.includes('IsSafeRelativePath'));
+assert(resourceManager.includes('archive_invalid'));
+assert(resourceManager.includes('CleanupChildrenExcept(resources, descriptor.packageId)'));
+assert(rimeBridge.includes('resourceState'));
+assert(rimeBridge.includes('resourceSource'));
+assert(rimeBridge.includes('resourceProgress'));
 assert(fs.existsSync(path.join(root, 'rime/licenses/librime-BSD-3-Clause.txt')));
 assert(fs.existsSync(path.join(root, 'rime/licenses/wanxiang-pinyin-CC-BY-4.0.txt')));
+assert(fs.existsSync(path.join(root, 'rime/licenses/miniz-MIT.txt')));
 
 console.log('keyboard behavior tests passed');
