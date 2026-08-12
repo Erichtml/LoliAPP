@@ -5,11 +5,12 @@
       root.  Keeping this outside the detail scroller avoids an opaque modal
       ancestor covering a correctly playing video plane.
     -->
-    <hole v-if="inlinePlayerHoleVisible" class="bili-inline-video-hole" :style="inlineVideoHoleStyle"></hole>
     <!-- Keep every interactive control above the root-owned hole.  Placing
          these controls inside the detail scroller makes X7 route touches to
          the hole/scroller instead of the buttons. -->
-    <div v-if="inlinePlayerSession" class="bili-player-interaction" :style="inlineInteractionStyle" @click="onInlineSurfaceGesture('click')" @tap="onInlineSurfaceGesture('tap')">
+    <div v-if="inlinePlayerSession" class="bili-player-interaction" :style="inlineInteractionStyle">
+      <hole v-if="inlinePlayerHoleVisible" class="bili-inline-video-hole" :style="inlineVideoHoleStyle"></hole>
+      <div class="bili-player-gesture-layer" @click.stop="onInlineSurfaceGesture('click')" @tap.stop="onInlineSurfaceGesture('tap')"></div>
       <div v-if="!inlinePlayerFullscreen && inlineControlsVisible" class="bili-player-window-back bili-player-icon-btn" @click.stop="leaveInlinePlayerDetail" @tap.stop="leaveInlinePlayerDetail"><image class="bili-player-back-icon" :src="inlineBackIcon" mode="aspectFit"></image></div>
       <div v-if="inlineControlsVisible && inlinePlayerFullscreen" class="bili-player-topbar" @click.stop="eatEvent" @tap.stop="eatEvent">
         <div class="bili-player-small-btn bili-player-icon-btn" @click.stop="exitInlineFullscreen" @tap.stop="exitInlineFullscreen"><image class="bili-player-back-icon" :src="inlineBackIcon" mode="aspectFit"></image></div>
@@ -634,16 +635,9 @@ export default {
         ['playing', 'paused'].indexOf(this.inlinePlayerState) >= 0;
     },
     inlineVideoHoleStyle: function () {
-      if (this.inlinePlayerFullscreen) {
-        return {
-          position: 'fixed', top: '0px', left: '0px',
-          width: '960px', height: '266px', zIndex: 30000
-        };
-      }
       return {
-        position: 'fixed', top: '10px', left: '10px',
-        width: (Number(this.detailCoverWidth) || 300) + 'px',
-        height: (Number(this.detailCoverHeight) || 169) + 'px', zIndex: 10000
+        position: 'absolute', top: '0px', left: '0px',
+        width: '100%', height: '100%', zIndex: 1
       };
     },
     inlineInteractionStyle: function () {
@@ -4413,6 +4407,7 @@ export default {
 .bili-cover-loading { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(0,0,0,0.48); justify-content: center; align-items: center; border-radius: 8px; }
 .bili-cover-loading-txt { color: #ffffff; font-size: 13px; font-weight: 600; }
 .bili-player-interaction { background-color: rgba(0,0,0,0.01); }
+.bili-player-gesture-layer { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 5; background-color: rgba(0,0,0,0.01); }
 .bili-player-topbar { position: absolute; top: 0; left: 0; width: 960px; height: 54px; z-index: 30030; flex-direction: row; align-items: center; background-color: rgba(0,0,0,0.72); padding-left: 8px; padding-right: 8px; }
 .bili-player-title { flex: 1; color: #ffffff; font-size: 13px; lines: 1; text-overflow: ellipsis; margin-left: 8px; margin-right: 6px; }
 .bili-player-small-btn { height: 38px; min-width: 45px; padding-left: 7px; padding-right: 7px; justify-content: center; align-items: center; }

@@ -245,9 +245,11 @@ assert(bilis.includes('@click="onDetailCoverActivate" @tap="onDetailCoverActivat
 assert(bilis.includes('now - this.detailOpenedAt < 450'));
 assert(bilis.includes('<VideoPlayerSurface ref="inlineVideoPlayer" v-if="inlinePlayerSession"'));
 assert(bilis.includes('<hole v-if="inlinePlayerHoleVisible" class="bili-inline-video-hole" :style="inlineVideoHoleStyle"'));
+assert(bilis.indexOf('<div v-if="inlinePlayerSession" class="bili-player-interaction"') < bilis.indexOf('<hole v-if="inlinePlayerHoleVisible"'));
+assert(bilis.includes('class="bili-player-gesture-layer" @click.stop="onInlineSurfaceGesture(\'click\')"'));
 assert(bilis.includes(':render-hole="false"'));
 assert(bilis.includes("position: 'fixed', top: '10px', left: '10px'"));
-assert(bilis.includes("width: '960px', height: '266px', zIndex: 30000"));
+assert(bilis.includes("width: '100%', height: '100%', zIndex: 1"));
 assert(bilis.includes("backgroundColor: this.inlinePlayerHoleVisible ? 'transparent' : '#000000'"));
 assert(bilis.includes("inlinePlayerSession && !inlinePlayerHoleVisible && inlinePlayerState !== 'ended'"));
 assert(bilis.includes('inlinePlayerHasFrame: false'));
