@@ -6,6 +6,39 @@
       ancestor covering a correctly playing video plane.
     -->
     <hole v-if="inlinePlayerHoleVisible" class="bili-inline-video-hole" :style="inlineVideoHoleStyle"></hole>
+    <!-- Keep every interactive control above the root-owned hole.  Placing
+         these controls inside the detail scroller makes X7 route touches to
+         the hole/scroller instead of the buttons. -->
+    <div v-if="inlinePlayerSession" class="bili-player-interaction" :style="inlineInteractionStyle" @click="onInlineSurfaceGesture('click')" @tap="onInlineSurfaceGesture('tap')">
+      <div v-if="!inlinePlayerFullscreen && inlineControlsVisible" class="bili-player-window-back bili-player-icon-btn" @click.stop="leaveInlinePlayerDetail" @tap.stop="leaveInlinePlayerDetail"><image class="bili-player-back-icon" :src="inlineBackIcon" mode="aspectFit"></image></div>
+      <div v-if="inlineControlsVisible && inlinePlayerFullscreen" class="bili-player-topbar" @click.stop="eatEvent" @tap.stop="eatEvent">
+        <div class="bili-player-small-btn bili-player-icon-btn" @click.stop="exitInlineFullscreen" @tap.stop="exitInlineFullscreen"><image class="bili-player-back-icon" :src="inlineBackIcon" mode="aspectFit"></image></div>
+        <text class="bili-player-title">{{ currentVideo.title }}</text>
+        <div class="bili-player-small-btn" @click.stop="inlinePlayerAction('jumpBack')" @tap.stop="inlinePlayerAction('jumpBack')"><text class="bili-player-small-txt">-10s</text></div>
+        <div class="bili-player-small-btn" @click.stop="inlinePlayerAction('jumpForward')" @tap.stop="inlinePlayerAction('jumpForward')"><text class="bili-player-small-txt">+10s</text></div>
+        <div class="bili-player-small-btn" @click.stop="inlinePlayerAction('pages')" @tap.stop="inlinePlayerAction('pages')"><text class="bili-player-small-txt">分P</text></div>
+        <div class="bili-player-small-btn" @click.stop="inlinePlayerAction('danmaku')" @tap.stop="inlinePlayerAction('danmaku')"><text class="bili-player-small-txt">弹幕</text></div>
+        <div class="bili-player-small-btn" @click.stop="inlinePlayerAction('loop')" @tap.stop="inlinePlayerAction('loop')"><text class="bili-player-small-txt">循环</text></div>
+        <div class="bili-player-small-btn" @click.stop="inlinePlayerAction('night')" @tap.stop="inlinePlayerAction('night')"><text class="bili-player-small-txt">夜间</text></div>
+        <div class="bili-player-small-btn" @click.stop="inlinePlayerAction('rotate')" @tap.stop="inlinePlayerAction('rotate')"><text class="bili-player-small-txt">旋转</text></div>
+        <div class="bili-player-small-btn" @click.stop="inlinePlayerAction('rate')" @tap.stop="inlinePlayerAction('rate')"><text class="bili-player-small-txt">倍速</text></div>
+      </div>
+      <div v-if="inlineControlsVisible" class="bili-player-bottombar" :style="{ width: (inlinePlayerFullscreen ? 960 : detailCoverWidth) + 'px' }" @click.stop="eatEvent" @tap.stop="eatEvent">
+        <div class="bili-player-play-btn bili-player-icon-btn" @click.stop="toggleInlinePlayback" @tap.stop="toggleInlinePlayback"><image class="bili-player-play-icon" :src="inlinePlayerState === 'playing' ? inlinePauseIcon : inlinePlayIcon" mode="aspectFit"></image></div>
+        <text class="bili-player-time">{{ formatInlinePlayerTime(inlinePlayerPosition) }}</text>
+        <seekbar class="bili-player-seek" :min="0" :max="inlinePlayerDuration || 1" :value="inlinePlayerPosition" active-color="#FF6699" background-color="rgba(255,255,255,0.3)" :track-size="4" :handle-size="16" handle-color="#ffffff" @changing="onInlineSeekChanging" @change="onInlineSeekChange"></seekbar>
+        <text class="bili-player-time">{{ formatInlinePlayerTime(inlinePlayerDuration) }}</text>
+        <div v-if="!inlinePlayerFullscreen" class="bili-player-full-btn bili-player-icon-btn" @click.stop="enterInlineFullscreen" @tap.stop="enterInlineFullscreen">
+          <div class="bili-fullscreen-icon">
+            <div class="bili-fullscreen-corner bili-fullscreen-tl"></div><div class="bili-fullscreen-corner bili-fullscreen-tr"></div>
+            <div class="bili-fullscreen-corner bili-fullscreen-bl"></div><div class="bili-fullscreen-corner bili-fullscreen-br"></div>
+          </div>
+        </div>
+      </div>
+      <div v-if="inlineControlsVisible" class="bili-player-control-hotzone" :style="{ left: '0px', bottom: '0px' }" @click.stop="toggleInlinePlayback(false)" @tap.stop="toggleInlinePlayback(false)"></div>
+      <div v-if="inlineControlsVisible && !inlinePlayerFullscreen" class="bili-player-control-hotzone" :style="{ left: (detailCoverWidth - 55) + 'px', bottom: '0px' }" @click.stop="enterInlineFullscreen" @tap.stop="enterInlineFullscreen"></div>
+      <div v-if="inlineControlsVisible && inlinePlayerFullscreen" class="bili-player-control-hotzone" :style="{ left: '0px', top: '0px' }" @click.stop="exitInlineFullscreen" @tap.stop="exitInlineFullscreen"></div>
+    </div>
     <!-- 启动动画罩子 -->
     <div v-if="showCover" class="startup-cover" :style="{ opacity: coverOpacity }">
       <image class="startup-icon" :src="require('../../res/desktop/bili5.png')" :style="{ transform: 'scale(' + iconScale + ')' }"></image>
@@ -278,36 +311,6 @@
         <scroller class="dt-left" scroll-direction="vertical" show-scrollbar="true" :scrollable="!inlinePlayerLocksScroll">
           <div class="dt-cover-wrap" :style="detailCoverStyle" @click="onDetailCoverActivate" @tap="onDetailCoverActivate">
             <VideoPlayerSurface ref="inlineVideoPlayer" v-if="inlinePlayerSession" :embedded-session="inlinePlayerSession" :inline-rect="inlinePlayerRect" :render-hole="false" @player-state="onInlinePlayerState" @embedded-close="stopInlinePlayer"></VideoPlayerSurface>
-            <div v-if="inlinePlayerSession" class="bili-player-interaction" :style="inlineInteractionStyle" @click="onInlineSurfaceGesture('click')" @tap="onInlineSurfaceGesture('tap')">
-              <div v-if="!inlinePlayerFullscreen" class="bili-player-window-back bili-player-icon-btn" @click.stop="leaveInlinePlayerDetail" @tap.stop="leaveInlinePlayerDetail"><image class="bili-player-back-icon" :src="inlineBackIcon" mode="aspectFit"></image></div>
-              <div v-if="inlineControlsVisible && inlinePlayerFullscreen" class="bili-player-topbar" @click.stop="eatEvent" @tap.stop="eatEvent">
-                <div class="bili-player-small-btn bili-player-icon-btn" @click.stop="exitInlineFullscreen" @tap.stop="exitInlineFullscreen"><image class="bili-player-back-icon" :src="inlineBackIcon" mode="aspectFit"></image></div>
-                <text class="bili-player-title">{{ currentVideo.title }}</text>
-                <div class="bili-player-small-btn" @click.stop="inlinePlayerAction('jumpBack')" @tap.stop="inlinePlayerAction('jumpBack')"><text class="bili-player-small-txt">-10s</text></div>
-                <div class="bili-player-small-btn" @click.stop="inlinePlayerAction('jumpForward')" @tap.stop="inlinePlayerAction('jumpForward')"><text class="bili-player-small-txt">+10s</text></div>
-                <div class="bili-player-small-btn" @click.stop="inlinePlayerAction('pages')" @tap.stop="inlinePlayerAction('pages')"><text class="bili-player-small-txt">分P</text></div>
-                <div class="bili-player-small-btn" @click.stop="inlinePlayerAction('danmaku')" @tap.stop="inlinePlayerAction('danmaku')"><text class="bili-player-small-txt">弹幕</text></div>
-                <div class="bili-player-small-btn" @click.stop="inlinePlayerAction('loop')" @tap.stop="inlinePlayerAction('loop')"><text class="bili-player-small-txt">循环</text></div>
-                <div class="bili-player-small-btn" @click.stop="inlinePlayerAction('night')" @tap.stop="inlinePlayerAction('night')"><text class="bili-player-small-txt">夜间</text></div>
-                <div class="bili-player-small-btn" @click.stop="inlinePlayerAction('rotate')" @tap.stop="inlinePlayerAction('rotate')"><text class="bili-player-small-txt">旋转</text></div>
-                <div class="bili-player-small-btn" @click.stop="inlinePlayerAction('rate')" @tap.stop="inlinePlayerAction('rate')"><text class="bili-player-small-txt">倍速</text></div>
-              </div>
-              <div v-if="inlineControlsVisible" class="bili-player-bottombar" :style="{ width: (inlinePlayerFullscreen ? 960 : detailCoverWidth) + 'px' }" @click.stop="eatEvent" @tap.stop="eatEvent">
-                <div class="bili-player-play-btn bili-player-icon-btn" @click.stop="toggleInlinePlayback" @tap.stop="toggleInlinePlayback"><image class="bili-player-play-icon" :src="inlinePlayerState === 'playing' ? inlinePauseIcon : inlinePlayIcon" mode="aspectFit"></image></div>
-                <text class="bili-player-time">{{ formatInlinePlayerTime(inlinePlayerPosition) }}</text>
-                <seekbar class="bili-player-seek" :min="0" :max="inlinePlayerDuration || 1" :value="inlinePlayerPosition" active-color="#FF6699" background-color="rgba(255,255,255,0.3)" :track-size="4" :handle-size="16" handle-color="#ffffff" @changing="onInlineSeekChanging" @change="onInlineSeekChange"></seekbar>
-                <text class="bili-player-time">{{ formatInlinePlayerTime(inlinePlayerDuration) }}</text>
-                <div v-if="!inlinePlayerFullscreen" class="bili-player-full-btn bili-player-icon-btn" @click.stop="enterInlineFullscreen" @tap.stop="enterInlineFullscreen">
-                  <div class="bili-fullscreen-icon">
-                    <div class="bili-fullscreen-corner bili-fullscreen-tl"></div><div class="bili-fullscreen-corner bili-fullscreen-tr"></div>
-                    <div class="bili-fullscreen-corner bili-fullscreen-bl"></div><div class="bili-fullscreen-corner bili-fullscreen-br"></div>
-                  </div>
-                </div>
-              </div>
-              <div v-if="inlineControlsVisible" class="bili-player-control-hotzone" :style="{ left: '0px', bottom: '0px' }" @click.stop="toggleInlinePlayback(false)" @tap.stop="toggleInlinePlayback(false)"></div>
-              <div v-if="inlineControlsVisible && !inlinePlayerFullscreen" class="bili-player-control-hotzone" :style="{ left: (detailCoverWidth - 55) + 'px', bottom: '0px' }" @click.stop="enterInlineFullscreen" @tap.stop="enterInlineFullscreen"></div>
-              <div v-if="inlineControlsVisible && inlinePlayerFullscreen" class="bili-player-control-hotzone" :style="{ left: '0px', top: '0px' }" @click.stop="exitInlineFullscreen" @tap.stop="exitInlineFullscreen"></div>
-            </div>
             <image v-if="(!inlinePlayerSession || !inlinePlayerHoleVisible) && detailCoverUrl" :key="detailCoverUrl" class="dt-cover-image" :style="detailCoverStyle" :src="detailCoverUrl" mode="aspectFit" @load="onDetailCoverLoad" @error="onBiliCoverError(currentVideo, 'detail')"></image>
             <div v-else-if="!inlinePlayerSession || !inlinePlayerHoleVisible" class="dt-cover-image cover-placeholder" :style="detailCoverStyle"><text class="cover-placeholder-txt">暂无封面</text></div>
             <div v-if="(!inlinePlayerSession && inlinePlayerState !== 'resolving') || inlinePlayerState === 'ended'" class="bili-cover-play" :style="detailCoverStyle">
@@ -648,9 +651,9 @@ export default {
         return { position: 'fixed', top: '0px', left: '0px', width: '960px', height: '266px', zIndex: 30020 };
       }
       return {
-        position: 'absolute', top: '0px', left: '0px',
+        position: 'fixed', top: '10px', left: '10px',
         width: (Number(this.detailCoverWidth) || 300) + 'px',
-        height: (Number(this.detailCoverHeight) || 169) + 'px', zIndex: 80
+        height: (Number(this.detailCoverHeight) || 169) + 'px', zIndex: 10020
       };
     },
     hasVideoOwner: function () {
