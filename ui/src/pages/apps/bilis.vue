@@ -311,7 +311,7 @@
       <div class="pn pn-full">
         <scroller class="dt-left" scroll-direction="vertical" show-scrollbar="true" :scrollable="!inlinePlayerLocksScroll">
           <div class="dt-cover-wrap" :style="detailCoverStyle" @click="onDetailCoverActivate" @tap="onDetailCoverActivate">
-            <VideoPlayerSurface ref="inlineVideoPlayer" v-if="inlinePlayerSession" :embedded-session="inlinePlayerSession" :inline-rect="inlinePlayerRect" :render-hole="false" @player-state="onInlinePlayerState" @embedded-close="stopInlinePlayer"></VideoPlayerSurface>
+            <VideoPlayerSurface ref="inlineVideoPlayer" v-if="inlinePlayerSession" :embedded-session="inlinePlayerSession" :inline-rect="inlinePlayerRect" :render-hole="false" @player-state="onInlinePlayerState" @native-hole-touch="onInlineNativeHoleTouch" @embedded-close="stopInlinePlayer"></VideoPlayerSurface>
             <image v-if="(!inlinePlayerSession || !inlinePlayerHoleVisible) && detailCoverUrl" :key="detailCoverUrl" class="dt-cover-image" :style="detailCoverStyle" :src="detailCoverUrl" mode="aspectFit" @load="onDetailCoverLoad" @error="onBiliCoverError(currentVideo, 'detail')"></image>
             <div v-else-if="!inlinePlayerSession || !inlinePlayerHoleVisible" class="dt-cover-image cover-placeholder" :style="detailCoverStyle"><text class="cover-placeholder-txt">暂无封面</text></div>
             <div v-if="(!inlinePlayerSession && inlinePlayerState !== 'resolving') || inlinePlayerState === 'ended'" class="bili-cover-play" :style="detailCoverStyle">
@@ -893,8 +893,10 @@ export default {
     },
     onInlineSurfaceGesture: function (eventType) {
       var source = String(eventType || 'tap');
-      if (!this.inlineSurfacePrimaryType) this.inlineSurfacePrimaryType = source;
-      if (source !== this.inlineSurfacePrimaryType) return;
+      if (source !== 'native') {
+        if (!this.inlineSurfacePrimaryType) this.inlineSurfacePrimaryType = source;
+        if (source !== this.inlineSurfacePrimaryType) return;
+      }
       var now = Date.now();
       if (this.inlineSurfaceGestureAt && now - this.inlineSurfaceGestureAt <= 300) {
         this.inlineSurfaceGestureAt = 0;
@@ -912,6 +914,24 @@ export default {
         self.inlineControlsVisible = !self.inlineControlsVisible;
         if (self.inlineControlsVisible) self.scheduleInlineControlsHide();
       }, 280);
+    },
+    onInlineNativeHoleTouch: function (payload) {
+      if (!this.inlinePlayerSession || !this.inlinePlayerHoleVisible) return;
+      var x = Number(payload && payload.x);
+      var y = Number(payload && payload.y);
+      if (!isFinite(x) || !isFinite(y)) return;
+      var holes = this.inlineVideoHoleStyles || [];
+      for (var i = 0; i < holes.length; i++) {
+        var style = holes[i] || {};
+        var left = parseFloat(style.left) || 0;
+        var top = parseFloat(style.top) || 0;
+        var width = parseFloat(style.width) || 0;
+        var height = parseFloat(style.height) || 0;
+        if (x >= left && y >= top && x < left + width && y < top + height) {
+          this.onInlineSurfaceGesture('native');
+          return;
+        }
+      }
     },
     toggleInlinePlayback: function (fromGesture) {
       if (!fromGesture && !this.acceptInlineControlEvent('play')) return;

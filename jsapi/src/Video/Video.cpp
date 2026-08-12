@@ -720,6 +720,7 @@ VideoBridge::~VideoBridge() {
 }
 
 void VideoBridge::cleanup() {
+    stopHoleTouchMonitor();
     if (pipeline && GstLib::get().loaded) {
         GstLib::get().gst_element_set_state(pipeline, GST_STATE_NULL);
         GstLib::get().gst_object_unref(pipeline);
@@ -2365,6 +2366,162 @@ void VideoBridge::pollMediaKeys(JQUTIL_NS::JQFunctionInfo& info) {
     info.GetReturnValue().Set(arr);
 }
 
+bool VideoBridge::startHoleTouchMonitor(int x, int y, int w, int h) {
+    if (x < 0 || y < 0 || w <= 0 || h <= 0 || w > 10000 || h > 10000) return false;
+    // A read/poll failure can end the worker before the JS side notices. Reap
+    // that finished thread before attempting to create a replacement.
+    if (!holeTouchRunning_.load() && holeTouchThread_.joinable()) {
+        stopHoleTouchMonitor();
+    }
+    {
+        std::lock_guard<std::mutex> lock(holeTouchMutex_);
+        holeTouchX_ = x;
+        holeTouchY_ = y;
+        holeTouchW_ = w;
+        holeTouchH_ = h;
+        while (!holeTouchQueue_.empty()) holeTouchQueue_.pop();
+    }
+    if (holeTouchRunning_.load()) return true;
+
+    DIR* dir = opendir("/dev/input");
+    if (!dir) return false;
+    struct dirent* entry;
+    while ((entry = readdir(dir)) != nullptr) {
+        if (strncmp(entry->d_name, "event", 5) != 0) continue;
+        const std::string path = std::string("/dev/input/") + entry->d_name;
+        int fd = open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+        if (fd < 0) continue;
+        struct input_absinfo xInfo;
+        struct input_absinfo yInfo;
+        memset(&xInfo, 0, sizeof(xInfo));
+        memset(&yInfo, 0, sizeof(yInfo));
+        const bool hasX = ioctl(fd, EVIOCGABS(ABS_MT_POSITION_X), &xInfo) == 0;
+        const bool hasY = ioctl(fd, EVIOCGABS(ABS_MT_POSITION_Y), &yInfo) == 0;
+        if (hasX && hasY && xInfo.maximum > xInfo.minimum && yInfo.maximum > yInfo.minimum) {
+            holeTouchFd_ = fd;
+            holeTouchMaxX_ = xInfo.maximum;
+            holeTouchMaxY_ = yInfo.maximum;
+            break;
+        }
+        close(fd);
+    }
+    closedir(dir);
+
+    if (holeTouchFd_ < 0) return false;
+    if (pipe(holeTouchWakeupFd_) < 0) {
+        close(holeTouchFd_);
+        holeTouchFd_ = -1;
+        return false;
+    }
+    holeTouchRunning_.store(true);
+    holeTouchThread_ = std::thread(&VideoBridge::holeTouchMonitorFn, this);
+    return true;
+}
+
+void VideoBridge::stopHoleTouchMonitor() {
+    if (holeTouchRunning_.exchange(false) && holeTouchWakeupFd_[1] >= 0) {
+        write(holeTouchWakeupFd_[1], "q", 1);
+    }
+    if (holeTouchThread_.joinable()) holeTouchThread_.join();
+    if (holeTouchFd_ >= 0) { close(holeTouchFd_); holeTouchFd_ = -1; }
+    if (holeTouchWakeupFd_[0] >= 0) { close(holeTouchWakeupFd_[0]); holeTouchWakeupFd_[0] = -1; }
+    if (holeTouchWakeupFd_[1] >= 0) { close(holeTouchWakeupFd_[1]); holeTouchWakeupFd_[1] = -1; }
+    holeTouchMaxX_ = 0;
+    holeTouchMaxY_ = 0;
+    std::lock_guard<std::mutex> lock(holeTouchMutex_);
+    while (!holeTouchQueue_.empty()) holeTouchQueue_.pop();
+}
+
+void VideoBridge::holeTouchMonitorFn() {
+    int currentX = 0;
+    int currentY = 0;
+    bool released = true;
+    struct input_event events[16];
+
+    while (holeTouchRunning_.load()) {
+        struct pollfd fds[2];
+        memset(fds, 0, sizeof(fds));
+        fds[0].fd = holeTouchFd_;
+        fds[0].events = POLLIN;
+        fds[1].fd = holeTouchWakeupFd_[0];
+        fds[1].events = POLLIN;
+        const int result = poll(fds, 2, -1);
+        if (result < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        if (fds[1].revents & POLLIN) break;
+        if (!(fds[0].revents & POLLIN)) continue;
+
+        const ssize_t bytes = read(holeTouchFd_, events, sizeof(events));
+        if (bytes <= 0) {
+            if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK) continue;
+            break;
+        }
+        const size_t count = static_cast<size_t>(bytes) / sizeof(struct input_event);
+        for (size_t index = 0; index < count; ++index) {
+            const struct input_event& event = events[index];
+            if (event.type == EV_ABS && event.code == ABS_MT_POSITION_X) currentX = event.value;
+            else if (event.type == EV_ABS && event.code == ABS_MT_POSITION_Y) currentY = event.value;
+            else if ((event.type == EV_KEY && event.code == BTN_TOUCH && event.value == 1) ||
+                     (event.type == EV_ABS && event.code == ABS_MT_TRACKING_ID && event.value >= 0)) {
+                released = false;
+            } else if ((event.type == EV_KEY && event.code == BTN_TOUCH && event.value == 0) ||
+                       (event.type == EV_ABS && event.code == ABS_MT_TRACKING_ID && event.value < 0)) {
+                if (released) continue;
+                released = true;
+                std::lock_guard<std::mutex> lock(holeTouchMutex_);
+                const bool inside = currentX >= holeTouchX_ && currentY >= holeTouchY_ &&
+                    currentX < holeTouchX_ + holeTouchW_ && currentY < holeTouchY_ + holeTouchH_;
+                if (!inside) continue;
+                if (holeTouchQueue_.size() >= 32) holeTouchQueue_.pop();
+                holeTouchQueue_.push(HoleTouchEvent{
+                    currentX, currentY, holeTouchMaxX_, holeTouchMaxY_, nowMs()
+                });
+            }
+        }
+    }
+    holeTouchRunning_.store(false);
+}
+
+void VideoBridge::startHoleTouch(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext();
+    if (!pipeline || info.Length() < 4) {
+        info.GetReturnValue().Set(JS_NewBool(ctx, false));
+        return;
+    }
+    int32_t x = 0, y = 0, w = 0, h = 0;
+    JS_ToInt32(ctx, &x, info[0]);
+    JS_ToInt32(ctx, &y, info[1]);
+    JS_ToInt32(ctx, &w, info[2]);
+    JS_ToInt32(ctx, &h, info[3]);
+    info.GetReturnValue().Set(JS_NewBool(ctx, startHoleTouchMonitor(x, y, w, h)));
+}
+
+void VideoBridge::stopHoleTouch(JQUTIL_NS::JQFunctionInfo& info) {
+    stopHoleTouchMonitor();
+    info.GetReturnValue().Set(JS_UNDEFINED);
+}
+
+void VideoBridge::pollHoleTouches(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext();
+    JSValue array = JS_NewArray(ctx);
+    uint32_t index = 0;
+    std::lock_guard<std::mutex> lock(holeTouchMutex_);
+    while (!holeTouchQueue_.empty()) {
+        const HoleTouchEvent event = holeTouchQueue_.front();
+        holeTouchQueue_.pop();
+        JSValue value = JS_NewObject(ctx);
+        JS_SetPropertyStr(ctx, value, "x", JS_NewInt32(ctx, event.x));
+        JS_SetPropertyStr(ctx, value, "y", JS_NewInt32(ctx, event.y));
+        JS_SetPropertyStr(ctx, value, "maxX", JS_NewInt32(ctx, event.maxX));
+        JS_SetPropertyStr(ctx, value, "maxY", JS_NewInt32(ctx, event.maxY));
+        JS_SetPropertyStr(ctx, value, "timestamp", JS_NewInt64(ctx, event.timestampMs));
+        JS_DefinePropertyValueUint32(ctx, array, index++, value, JS_PROP_C_W_E);
+    }
+    info.GetReturnValue().Set(array);
+}
+
 // ---------------------------------------------------------
 // Module Registration
 // ---------------------------------------------------------
@@ -2390,6 +2547,9 @@ JSValue VideoBridge::CreateClass(JQUTIL_NS::JQModuleEnv* env) {
     tpl->SetProtoMethod("getProxyUrl", &VideoBridge::getProxyUrl);
     tpl->SetProtoMethod("getAudioProxyUrl", &VideoBridge::getAudioProxyUrl);
     tpl->SetProtoMethod("pollMediaKeys", &VideoBridge::pollMediaKeys);
+    tpl->SetProtoMethod("startHoleTouch", &VideoBridge::startHoleTouch);
+    tpl->SetProtoMethod("stopHoleTouch", &VideoBridge::stopHoleTouch);
+    tpl->SetProtoMethod("pollHoleTouches", &VideoBridge::pollHoleTouches);
 
     // 音频播放
     tpl->SetProtoMethod("playAudio",       &VideoBridge::playAudio);

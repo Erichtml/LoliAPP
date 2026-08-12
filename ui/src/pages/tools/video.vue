@@ -219,6 +219,7 @@ export default {
 
       // ★ 新增：播放启动检测相关
       loadingTimeoutTimer: null,    // 加载超时定时器
+      nativeHoleTouchTimer: null,
       videoDbase: null,
       playerRestartGeneration: 0,
       playStartTime: 0,             // play() 调用时间戳
@@ -786,6 +787,7 @@ export default {
       var restartGeneration = ++this.playerRestartGeneration;
       if (this.updateTimer) { clearInterval(this.updateTimer); this.updateTimer = null; }
       if (this.loadingTimeoutTimer) { clearTimeout(this.loadingTimeoutTimer); this.loadingTimeoutTimer = null; }
+      this.stopNativeHoleTouchObserver();
       if (this.player) {
         try { this.player.stop(); } catch (e) {}
         this.player = null;
@@ -887,6 +889,7 @@ if (!ok) {
       this.emitPlayerState('loading');
       this.applyPlaybackRate();
       this.startUpdateTimer();
+      this.startNativeHoleTouchObserver();
       this.scheduleHideControls();
       if (this.hasDanmaku) this.startDanmakuEngine();
 
@@ -1026,6 +1029,60 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
       }, 500);
     },
 
+    startNativeHoleTouchObserver() {
+      if (!this.embeddedMode || !this.player || typeof this.player.startHoleTouch !== 'function' || typeof this.player.pollHoleTouches !== 'function') return;
+      var x = isCvi ? this.videoLeft : this.nativeVideoX;
+      var y = isCvi ? this.videoTop : this.nativeVideoY;
+      var w = isCvi ? this.videoWidth : this.nativeVideoWidth;
+      var h = isCvi ? this.videoHeight : this.nativeVideoHeight;
+      var started = false;
+      try { started = !!this.player.startHoleTouch(x, y, w, h); } catch (e) { started = false; }
+      if (!started || this.nativeHoleTouchTimer) return;
+      var self = this;
+      this.nativeHoleTouchTimer = setInterval(function () { self.pollNativeHoleTouches(); }, 40);
+    },
+
+    stopNativeHoleTouchObserver() {
+      if (this.nativeHoleTouchTimer) clearInterval(this.nativeHoleTouchTimer);
+      this.nativeHoleTouchTimer = null;
+      if (this.player && typeof this.player.stopHoleTouch === 'function') {
+        try { this.player.stopHoleTouch(); } catch (e) {}
+      }
+    },
+
+    pollNativeHoleTouches() {
+      if (!this.embeddedMode || !this.player || typeof this.player.pollHoleTouches !== 'function') return;
+      var events = [];
+      try { events = this.player.pollHoleTouches() || []; } catch (e) { events = []; }
+      if (!Array.isArray(events)) return;
+      for (var i = 0; i < events.length && i < 16; i++) {
+        var event = events[i] || {};
+        var rawX = Number(event.x);
+        var rawY = Number(event.y);
+        var maxX = Number(event.maxX) || 480;
+        var maxY = Number(event.maxY) || 960;
+        if (!isFinite(rawX) || !isFinite(rawY) || maxX <= 0 || maxY <= 0) continue;
+        var logicalX = rawX;
+        var logicalY = rawY;
+        if (Number(this.screenRotation) === 270) {
+          var physicalWidth = Number(this.screenHeight) + 2 * Number(this.screenYOffset || 0);
+          if (!(physicalWidth > 0)) physicalWidth = maxX;
+          var physicalX = rawX * physicalWidth / maxX;
+          var physicalY = rawY * Number(this.screenWidth || maxY) / maxY;
+          logicalX = Number(this.screenWidth || maxY) - physicalY;
+          logicalY = physicalX - Number(this.screenYOffset || 0);
+        } else {
+          logicalX = rawX * Number(this.screenWidth || maxX) / maxX;
+          logicalY = rawY * Number(this.screenHeight || maxY) / maxY;
+        }
+        this.$emit('native-hole-touch', {
+          x: logicalX,
+          y: logicalY,
+          timestamp: Number(event.timestamp) || Date.now()
+        });
+      }
+    },
+
     recordVideoPipeline(stage, state, startedAt) {
       var Dbase = this.videoDbase;
       if (!Dbase || typeof Dbase.write !== 'function') return;
@@ -1125,6 +1182,7 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
       var h = isCvi ? this.videoHeight : this.nativeVideoHeight;
       var ok = false;
       try { if (typeof this.player.setRenderRect === 'function') ok = !!this.player.setRenderRect(x, y, w, h); } catch (e) {}
+      if (ok) this.startNativeHoleTouchObserver();
       this.recordVideoPipeline('layout', ok ? (this.isFullscreen ? 'fullscreen' : 'inline') : 'rect_fallback', 0);
       if (!ok) this.restartPlayerWithState(this.currentDisplayTime, this.isPlaying);
       this.emitPlayerState(this.isPlaying ? 'playing' : 'paused');
@@ -1450,6 +1508,7 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
     },
 
     cleanup() {
+      this.stopNativeHoleTouchObserver();
       if (this.updateTimer) clearInterval(this.updateTimer);
       if (this.hideTimer) clearTimeout(this.hideTimer);
       if (this.seekResetTimer) clearTimeout(this.seekResetTimer);

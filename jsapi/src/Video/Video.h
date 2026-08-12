@@ -152,6 +152,14 @@ public:
         std::string action;  // "toggle", "next", "prev"
     };
 
+    struct HoleTouchEvent {
+        int x;
+        int y;
+        int maxX;
+        int maxY;
+        long long timestampMs;
+    };
+
     VideoBridge();
     virtual ~VideoBridge();
 
@@ -168,6 +176,9 @@ public:
     void getProxyUrl(JQUTIL_NS::JQFunctionInfo &info);
     void getAudioProxyUrl(JQUTIL_NS::JQFunctionInfo &info);
     void pollMediaKeys(JQUTIL_NS::JQFunctionInfo &info);
+    void startHoleTouch(JQUTIL_NS::JQFunctionInfo &info);
+    void stopHoleTouch(JQUTIL_NS::JQFunctionInfo &info);
+    void pollHoleTouches(JQUTIL_NS::JQFunctionInfo &info);
 
     // JS API - 音频播放
     void playAudio(JQUTIL_NS::JQFunctionInfo &info);
@@ -278,6 +289,26 @@ private:
     void startMediaKeyMonitor();
     void stopMediaKeyMonitor();
     void mediaKeyMonitorFn();
+
+    // Explicit, playback-scoped observer for touches that land on a <hole>.
+    // The evdev fd is opened only after startHoleTouch(), never grabbed, and
+    // closed by stop/cleanup/release/destruction.
+    int  holeTouchFd_ = -1;
+    int  holeTouchWakeupFd_[2] = {-1, -1};
+    int  holeTouchMaxX_ = 0;
+    int  holeTouchMaxY_ = 0;
+    int  holeTouchX_ = 0;
+    int  holeTouchY_ = 0;
+    int  holeTouchW_ = 0;
+    int  holeTouchH_ = 0;
+    std::thread holeTouchThread_;
+    std::atomic<bool> holeTouchRunning_{false};
+    std::mutex holeTouchMutex_;
+    std::queue<HoleTouchEvent> holeTouchQueue_;
+
+    bool startHoleTouchMonitor(int x, int y, int w, int h);
+    void stopHoleTouchMonitor();
+    void holeTouchMonitorFn();
 };
 
 #endif // VIDEO_H
