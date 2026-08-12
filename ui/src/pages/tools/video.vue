@@ -1,6 +1,6 @@
 <template>
   <div class="page" :class="{ 'page-embedded': embeddedMode, 'page-embedded-full': embeddedMode && isFullscreen }" :style="playerPageStyle" @click="onScreenGesture('click')" @tap="onScreenGesture('tap')">
-    <hole class="video-hole" />
+    <hole v-if="renderHole" class="video-hole" />
 
     <div class="danmaku-layer" v-if="danmakuOn && hasDanmaku && !isDarkMode && !showEndScreen">
       <text
@@ -160,7 +160,12 @@ import { BILI_API_URL } from '@/res/base.js';
 export default {
   props: {
     embeddedSession: { type: Object, default: null },
-    inlineRect: { type: Object, default: null }
+    inlineRect: { type: Object, default: null },
+    // A hole nested below a scroller/modal does not punch through the page's
+    // root render layer on X7.  Embedded hosts can therefore own the hole at
+    // their page root while this component keeps the default for standalone
+    // tools_video usage.
+    renderHole: { type: Boolean, default: true }
   },
   data() {
     return {
@@ -242,7 +247,8 @@ export default {
       return {
         position: this.isFullscreen ? 'fixed' : 'absolute',
         top: '0px', left: '0px', width: width + 'px', height: height + 'px',
-        zIndex: this.isFullscreen ? 30000 : 30, backgroundColor: '#000000'
+        zIndex: this.isFullscreen ? 30000 : 30,
+        backgroundColor: this.renderHole ? '#000000' : 'transparent'
       };
     },
     bottomBarStyle() {

@@ -1,5 +1,11 @@
 <template>
   <div class="app">
+    <!--
+      X7 only exposes the native KMS plane through a hole owned by the page
+      root.  Keeping this outside the detail scroller avoids an opaque modal
+      ancestor covering a correctly playing video plane.
+    -->
+    <hole v-if="inlinePlayerSession" class="bili-inline-video-hole" :style="inlineVideoHoleStyle"></hole>
     <!-- 启动动画罩子 -->
     <div v-if="showCover" class="startup-cover" :style="{ opacity: coverOpacity }">
       <image class="startup-icon" :src="require('../../res/desktop/bili5.png')" :style="{ transform: 'scale(' + iconScale + ')' }"></image>
@@ -271,7 +277,7 @@
       <div class="pn pn-full">
         <scroller class="dt-left" scroll-direction="vertical" show-scrollbar="true" :scrollable="!inlinePlayerLocksScroll">
           <div class="dt-cover-wrap" :style="detailCoverStyle" @click="onDetailCoverActivate" @tap="onDetailCoverActivate">
-            <VideoPlayerSurface ref="inlineVideoPlayer" v-if="inlinePlayerSession" :embedded-session="inlinePlayerSession" :inline-rect="inlinePlayerRect" @player-state="onInlinePlayerState" @embedded-close="stopInlinePlayer"></VideoPlayerSurface>
+            <VideoPlayerSurface ref="inlineVideoPlayer" v-if="inlinePlayerSession" :embedded-session="inlinePlayerSession" :inline-rect="inlinePlayerRect" :render-hole="false" @player-state="onInlinePlayerState" @embedded-close="stopInlinePlayer"></VideoPlayerSurface>
             <div v-if="inlinePlayerSession" class="bili-player-interaction" :style="inlineInteractionStyle" @click="onInlineSurfaceGesture('click')" @tap="onInlineSurfaceGesture('tap')">
               <div v-if="inlineControlsVisible && inlinePlayerFullscreen" class="bili-player-topbar" @click.stop="eatEvent" @tap.stop="eatEvent">
                 <div class="bili-player-small-btn" @click.stop="exitInlineFullscreen" @tap.stop="exitInlineFullscreen"><text class="bili-player-small-txt">返回</text></div>
@@ -600,7 +606,8 @@ export default {
     detailCoverStyle: function () {
       return {
         width: (Number(this.detailCoverWidth) || 300) + 'px',
-        height: (Number(this.detailCoverHeight) || 169) + 'px'
+        height: (Number(this.detailCoverHeight) || 169) + 'px',
+        backgroundColor: this.inlinePlayerSession ? 'transparent' : '#000000'
       };
     },
     inlinePlayerRect: function () {
@@ -608,6 +615,19 @@ export default {
     },
     inlinePlayerLocksScroll: function () {
       return ['resolving', 'loading', 'playing', 'paused'].indexOf(this.inlinePlayerState) >= 0;
+    },
+    inlineVideoHoleStyle: function () {
+      if (this.inlinePlayerFullscreen) {
+        return {
+          position: 'fixed', top: '0px', left: '0px',
+          width: '960px', height: '266px', zIndex: 30000
+        };
+      }
+      return {
+        position: 'fixed', top: '10px', left: '10px',
+        width: (Number(this.detailCoverWidth) || 300) + 'px',
+        height: (Number(this.detailCoverHeight) || 169) + 'px', zIndex: 10000
+      };
     },
     inlineInteractionStyle: function () {
       if (this.inlinePlayerFullscreen) {
