@@ -147,7 +147,10 @@
         @changing="onSeekChanging" @change="onSeekChange" />
       <text class="time-total">{{ formatTime(totalDuration) }}</text>
       <div v-if="embeddedMode && !isFullscreen" class="inline-fullscreen-btn" @click.stop="enterFullscreen">
-        <text class="inline-fullscreen-text">全屏</text>
+        <div class="inline-fullscreen-icon">
+          <div class="inline-fullscreen-corner inline-fullscreen-tl"></div><div class="inline-fullscreen-corner inline-fullscreen-tr"></div>
+          <div class="inline-fullscreen-corner inline-fullscreen-bl"></div><div class="inline-fullscreen-corner inline-fullscreen-br"></div>
+        </div>
       </div>
     </div>
   </div>
@@ -1084,7 +1087,7 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
       var marker = String(state || '') + ':' + String(message || '') + ':' + (this.isFullscreen ? 'full' : 'inline');
       if (marker === this.lastEmittedState) return;
       this.lastEmittedState = marker;
-      this.$emit('player-state', { state: state, message: message || '', position: this.currentTime, duration: this.totalDuration, fullscreen: this.isFullscreen });
+      this.$emit('player-state', { state: state, message: message || '', position: this.currentTime, duration: this.totalDuration, fullscreen: this.isFullscreen, hasFrame: !!this.hasReceivedFrame });
     },
 
     onScreenGesture(eventType) {
@@ -1475,7 +1478,12 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
 .danmaku-badge { position: absolute; top: 8px; right: 12px; background-color: rgba(0,0,0,0.5); border-radius: 10px; padding: 2px 8px; z-index: 8; }
 .danmaku-badge-txt { color: #FF6699; font-size: 10px; }
 .inline-fullscreen-btn { width: 44px; height: 30px; border-radius: 6px; background-color: rgba(0,0,0,0.55); justify-content: center; align-items: center; margin-left: 4px; }
-.inline-fullscreen-text { color: #ffffff; font-size: 11px; }
+.inline-fullscreen-icon { position: relative; width: 19px; height: 15px; }
+.inline-fullscreen-corner { position: absolute; width: 7px; height: 6px; border-color: #ffffff; }
+.inline-fullscreen-tl { top: 0; left: 0; border-top-width: 2px; border-left-width: 2px; }
+.inline-fullscreen-tr { top: 0; right: 0; border-top-width: 2px; border-right-width: 2px; }
+.inline-fullscreen-bl { bottom: 0; left: 0; border-bottom-width: 2px; border-left-width: 2px; }
+.inline-fullscreen-br { bottom: 0; right: 0; border-bottom-width: 2px; border-right-width: 2px; }
 .inline-end-screen { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 21; background-color: rgba(0,0,0,0.62); justify-content: center; align-items: center; }
 .inline-replay-icon { width: 34px; height: 34px; margin-bottom: 4px; }
 .inline-replay-text { color: #ffffff; font-size: 12px; }

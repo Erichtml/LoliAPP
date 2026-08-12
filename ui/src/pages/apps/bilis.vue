@@ -5,7 +5,7 @@
       root.  Keeping this outside the detail scroller avoids an opaque modal
       ancestor covering a correctly playing video plane.
     -->
-    <hole v-if="inlinePlayerSession" class="bili-inline-video-hole" :style="inlineVideoHoleStyle"></hole>
+    <hole v-if="inlinePlayerHoleVisible" class="bili-inline-video-hole" :style="inlineVideoHoleStyle"></hole>
     <!-- 启动动画罩子 -->
     <div v-if="showCover" class="startup-cover" :style="{ opacity: coverOpacity }">
       <image class="startup-icon" :src="require('../../res/desktop/bili5.png')" :style="{ transform: 'scale(' + iconScale + ')' }"></image>
@@ -280,7 +280,7 @@
             <VideoPlayerSurface ref="inlineVideoPlayer" v-if="inlinePlayerSession" :embedded-session="inlinePlayerSession" :inline-rect="inlinePlayerRect" :render-hole="false" @player-state="onInlinePlayerState" @embedded-close="stopInlinePlayer"></VideoPlayerSurface>
             <div v-if="inlinePlayerSession" class="bili-player-interaction" :style="inlineInteractionStyle" @click="onInlineSurfaceGesture('click')" @tap="onInlineSurfaceGesture('tap')">
               <div v-if="inlineControlsVisible && inlinePlayerFullscreen" class="bili-player-topbar" @click.stop="eatEvent" @tap.stop="eatEvent">
-                <div class="bili-player-small-btn" @click.stop="exitInlineFullscreen" @tap.stop="exitInlineFullscreen"><text class="bili-player-small-txt">返回</text></div>
+                <div class="bili-player-small-btn bili-player-icon-btn" @click.stop="exitInlineFullscreen" @tap.stop="exitInlineFullscreen"><image class="bili-player-back-icon" :src="inlineBackIcon" mode="aspectFit"></image></div>
                 <text class="bili-player-title">{{ currentVideo.title }}</text>
                 <div class="bili-player-small-btn" @click.stop="inlinePlayerAction('jumpBack')" @tap.stop="inlinePlayerAction('jumpBack')"><text class="bili-player-small-txt">-10s</text></div>
                 <div class="bili-player-small-btn" @click.stop="inlinePlayerAction('jumpForward')" @tap.stop="inlinePlayerAction('jumpForward')"><text class="bili-player-small-txt">+10s</text></div>
@@ -292,23 +292,28 @@
                 <div class="bili-player-small-btn" @click.stop="inlinePlayerAction('rate')" @tap.stop="inlinePlayerAction('rate')"><text class="bili-player-small-txt">倍速</text></div>
               </div>
               <div v-if="inlineControlsVisible" class="bili-player-bottombar" :style="{ width: (inlinePlayerFullscreen ? 960 : detailCoverWidth) + 'px' }" @click.stop="eatEvent" @tap.stop="eatEvent">
-                <div class="bili-player-play-btn" @click.stop="toggleInlinePlayback" @tap.stop="toggleInlinePlayback"><text class="bili-player-play-txt">{{ inlinePlayerState === 'paused' ? '播放' : '暂停' }}</text></div>
+                <div class="bili-player-play-btn bili-player-icon-btn" @click.stop="toggleInlinePlayback" @tap.stop="toggleInlinePlayback"><image class="bili-player-play-icon" :src="inlinePlayerState === 'playing' ? inlinePauseIcon : inlinePlayIcon" mode="aspectFit"></image></div>
                 <text class="bili-player-time">{{ formatInlinePlayerTime(inlinePlayerPosition) }}</text>
                 <seekbar class="bili-player-seek" :min="0" :max="inlinePlayerDuration || 1" :value="inlinePlayerPosition" active-color="#FF6699" background-color="rgba(255,255,255,0.3)" :track-size="4" :handle-size="16" handle-color="#ffffff" @changing="onInlineSeekChanging" @change="onInlineSeekChange"></seekbar>
                 <text class="bili-player-time">{{ formatInlinePlayerTime(inlinePlayerDuration) }}</text>
-                <div v-if="!inlinePlayerFullscreen" class="bili-player-full-btn" @click.stop="enterInlineFullscreen" @tap.stop="enterInlineFullscreen"><text class="bili-player-play-txt">全屏</text></div>
+                <div v-if="!inlinePlayerFullscreen" class="bili-player-full-btn bili-player-icon-btn" @click.stop="enterInlineFullscreen" @tap.stop="enterInlineFullscreen">
+                  <div class="bili-fullscreen-icon">
+                    <div class="bili-fullscreen-corner bili-fullscreen-tl"></div><div class="bili-fullscreen-corner bili-fullscreen-tr"></div>
+                    <div class="bili-fullscreen-corner bili-fullscreen-bl"></div><div class="bili-fullscreen-corner bili-fullscreen-br"></div>
+                  </div>
+                </div>
               </div>
               <div v-if="inlineControlsVisible" class="bili-player-control-hotzone" :style="{ left: '0px', bottom: '0px' }" @click.stop="toggleInlinePlayback(false)" @tap.stop="toggleInlinePlayback(false)"></div>
               <div v-if="inlineControlsVisible && !inlinePlayerFullscreen" class="bili-player-control-hotzone" :style="{ left: (detailCoverWidth - 55) + 'px', bottom: '0px' }" @click.stop="enterInlineFullscreen" @tap.stop="enterInlineFullscreen"></div>
               <div v-if="inlineControlsVisible && inlinePlayerFullscreen" class="bili-player-control-hotzone" :style="{ left: '0px', top: '0px' }" @click.stop="exitInlineFullscreen" @tap.stop="exitInlineFullscreen"></div>
             </div>
-            <image v-else-if="detailCoverUrl" :key="detailCoverUrl" class="dt-cover-image" :style="detailCoverStyle" :src="detailCoverUrl" mode="aspectFit" @load="onDetailCoverLoad" @error="onBiliCoverError(currentVideo, 'detail')"></image>
-            <div v-else-if="!inlinePlayerSession" class="dt-cover-image cover-placeholder" :style="detailCoverStyle"><text class="cover-placeholder-txt">暂无封面</text></div>
-            <div v-if="!inlinePlayerSession && inlinePlayerState !== 'resolving'" class="bili-cover-play" :style="detailCoverStyle">
+            <image v-if="(!inlinePlayerSession || !inlinePlayerHoleVisible) && detailCoverUrl" :key="detailCoverUrl" class="dt-cover-image" :style="detailCoverStyle" :src="detailCoverUrl" mode="aspectFit" @load="onDetailCoverLoad" @error="onBiliCoverError(currentVideo, 'detail')"></image>
+            <div v-else-if="!inlinePlayerSession || !inlinePlayerHoleVisible" class="dt-cover-image cover-placeholder" :style="detailCoverStyle"><text class="cover-placeholder-txt">暂无封面</text></div>
+            <div v-if="(!inlinePlayerSession && inlinePlayerState !== 'resolving') || inlinePlayerState === 'ended'" class="bili-cover-play" :style="detailCoverStyle">
               <div class="bili-tv-antenna bili-tv-antenna-l"></div><div class="bili-tv-antenna bili-tv-antenna-r"></div>
               <div class="bili-tv-body"><text class="bili-tv-play">▶</text></div>
             </div>
-            <div v-if="!inlinePlayerSession && inlinePlayerState === 'resolving'" class="bili-cover-loading" :style="detailCoverStyle"><text class="bili-cover-loading-txt">获取视频中...</text></div>
+            <div v-if="(!inlinePlayerSession && inlinePlayerState === 'resolving') || (inlinePlayerSession && !inlinePlayerHoleVisible && inlinePlayerState !== 'ended')" class="bili-cover-loading" :style="detailCoverStyle"><text class="bili-cover-loading-txt">{{ inlinePlayerSession ? '加载视频中...' : '获取视频中...' }}</text></div>
           </div>
           <div v-if="hasVideoOwner" class="dt-owner-row">
             <div class="dt-owner-identity" @click="onVideoOwnerClick" @tap="onVideoOwnerClick">
@@ -496,7 +501,11 @@ export default {
       detailCoverWidth: 300,
       detailCoverHeight: 169,
       inlinePlayerSession: null,
+      inlinePlayerHasFrame: false,
       inlinePlayerState: 'idle',
+      inlinePauseIcon: require('../../res/video/bf.png'),
+      inlinePlayIcon: require('../../res/video/play.png'),
+      inlineBackIcon: require('../../res/video/back.png'),
       inlinePlayerGeneration: 0,
       inlineCoverEventAt: 0,
       detailOpenedAt: 0,
@@ -607,7 +616,7 @@ export default {
       return {
         width: (Number(this.detailCoverWidth) || 300) + 'px',
         height: (Number(this.detailCoverHeight) || 169) + 'px',
-        backgroundColor: this.inlinePlayerSession ? 'transparent' : '#000000'
+        backgroundColor: this.inlinePlayerHoleVisible ? 'transparent' : '#000000'
       };
     },
     inlinePlayerRect: function () {
@@ -615,6 +624,10 @@ export default {
     },
     inlinePlayerLocksScroll: function () {
       return ['resolving', 'loading', 'playing', 'paused'].indexOf(this.inlinePlayerState) >= 0;
+    },
+    inlinePlayerHoleVisible: function () {
+      return !!this.inlinePlayerSession && !!this.inlinePlayerHasFrame &&
+        ['playing', 'paused'].indexOf(this.inlinePlayerState) >= 0;
     },
     inlineVideoHoleStyle: function () {
       if (this.inlinePlayerFullscreen) {
@@ -788,6 +801,15 @@ export default {
       if (now - this.detailOpenedAt < 450) return;
       if (now - this.inlineCoverEventAt < 100) return;
       this.inlineCoverEventAt = now;
+      if (this.inlinePlayerSession && this.inlinePlayerState === 'ended') {
+        var existingPlayer = this.getInlinePlayerRef();
+        if (existingPlayer && typeof existingPlayer.replayVideo === 'function') {
+          this.inlinePlayerHasFrame = false;
+          this.inlinePlayerState = 'loading';
+          existingPlayer.replayVideo();
+        }
+        return;
+      }
       if (this.inlinePlayerSession || this.inlinePlayerState === 'resolving' || this.inlinePlayerState === 'loading') return;
       this.inlinePlayerState = 'resolving';
       this.inlinePlayerGeneration++;
@@ -799,12 +821,14 @@ export default {
       this.inlinePlayerState = state;
       if (payload && Number(payload.position) >= 0) this.inlinePlayerPosition = Number(payload.position);
       if (payload && Number(payload.duration) > 0) this.inlinePlayerDuration = Number(payload.duration);
+      if (payload && payload.hasFrame === true) this.inlinePlayerHasFrame = true;
       this.inlinePlayerFullscreen = !!(payload && payload.fullscreen);
       if (['loading', 'playing', 'paused'].indexOf(state) >= 0) this.startInlineProgressTimer();
       if (state === 'playing' || state === 'paused') this.scheduleInlineControlsHide();
       if (state === 'error') {
         this.videoUrl = (payload && payload.message) ? String(payload.message).split('\n')[0] : '视频播放失败，请点击封面重试';
         this.inlinePlayerSession = null;
+        this.inlinePlayerHasFrame = false;
       }
     },
     getInlinePlayerRef: function () {
@@ -828,7 +852,12 @@ export default {
         var duration = Number(player.totalDuration);
         if (position >= 0) self.inlinePlayerPosition = position;
         if (duration > 0) self.inlinePlayerDuration = duration;
-        self.inlinePlayerState = player.isPlaying ? 'playing' : 'paused';
+        if (player.hasReceivedFrame) {
+          self.inlinePlayerHasFrame = true;
+          self.inlinePlayerState = player.isPlaying ? 'playing' : 'paused';
+        } else if (!self.inlinePlayerHasFrame) {
+          self.inlinePlayerState = 'loading';
+        }
         self.inlinePlayerFullscreen = !!player.isFullscreen;
       }, 500);
     },
@@ -935,6 +964,7 @@ export default {
       this.inlineControlsTimer = null;
       this.inlineSurfaceGestureTimer = null;
       this.inlinePlayerSession = null;
+      this.inlinePlayerHasFrame = false;
       this.inlinePlayerState = 'idle';
       this.inlinePlayerFullscreen = false;
       this.inlineControlsVisible = true;
@@ -944,6 +974,7 @@ export default {
     },
     failInlinePlayer: function (message) {
       this.inlinePlayerSession = null;
+      this.inlinePlayerHasFrame = false;
       this.inlinePlayerState = 'error';
       this.videoUrl = message || '视频播放失败，请点击封面重试';
     },
@@ -956,6 +987,7 @@ export default {
         title: v.title || '',
         context: context || null
       };
+      this.inlinePlayerHasFrame = false;
       this.inlinePlayerState = 'loading';
       this.inlineControlsVisible = true;
       this.inlinePlayerFullscreen = false;
@@ -4380,6 +4412,15 @@ export default {
 .bili-player-bottombar { position: absolute; bottom: 0; left: 0; width: 100%; height: 54px; z-index: 30030; flex-direction: row; align-items: center; background-color: rgba(0,0,0,0.72); padding-left: 8px; padding-right: 8px; }
 .bili-player-play-btn { width: 45px; height: 38px; justify-content: center; align-items: center; }
 .bili-player-full-btn { width: 45px; height: 38px; border-radius: 5px; background-color: rgba(255,255,255,0.12); justify-content: center; align-items: center; }
+.bili-player-icon-btn { justify-content: center; align-items: center; }
+.bili-player-play-icon { width: 18px; height: 18px; }
+.bili-player-back-icon { width: 18px; height: 18px; }
+.bili-fullscreen-icon { position: relative; width: 19px; height: 15px; }
+.bili-fullscreen-corner { position: absolute; width: 7px; height: 6px; border-color: #ffffff; }
+.bili-fullscreen-tl { top: 0; left: 0; border-top-width: 2px; border-left-width: 2px; }
+.bili-fullscreen-tr { top: 0; right: 0; border-top-width: 2px; border-right-width: 2px; }
+.bili-fullscreen-bl { bottom: 0; left: 0; border-bottom-width: 2px; border-left-width: 2px; }
+.bili-fullscreen-br { bottom: 0; right: 0; border-bottom-width: 2px; border-right-width: 2px; }
 .bili-player-play-txt { color: #ffffff; font-size: 11px; }
 .bili-player-time { width: 42px; color: #ffffff; font-size: 10px; text-align: center; }
 .bili-player-seek { flex: 1; height: 38px; }
