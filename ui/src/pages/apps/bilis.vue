@@ -6,6 +6,7 @@
       ancestor covering a correctly playing video plane.
     -->
     <hole v-for="(holeStyle, holeIndex) in inlineVideoHoleStyles" :key="'bili-video-hole-' + holeIndex" class="bili-inline-video-hole" :style="holeStyle" @click.stop="onInlineSurfaceGesture('click')" @tap.stop="onInlineSurfaceGesture('tap')" @touchend.stop="onInlineSurfaceGesture('touchend')"></hole>
+    <div v-for="(maskStyle, maskIndex) in inlineFullscreenMaskStyles" :key="'bili-full-mask-' + maskIndex" class="bili-fullscreen-letterbox" :style="maskStyle"></div>
     <!-- Keep every interactive control above the root-owned hole.  Placing
          these controls inside the detail scroller makes X7 route touches to
          the hole/scroller instead of the buttons. -->
@@ -637,10 +638,11 @@ export default {
     inlineVideoHoleStyles: function () {
       if (!this.inlinePlayerHoleVisible) return [];
       var full = !!this.inlinePlayerFullscreen;
-      var left = full ? 0 : 10;
-      var top = full ? 0 : 10;
-      var width = full ? 960 : (Number(this.detailCoverWidth) || 300);
-      var height = full ? 266 : (Number(this.detailCoverHeight) || 169);
+      var fullRect = this.inlineFullscreenContentRect;
+      var left = full ? fullRect.left : 10;
+      var top = full ? fullRect.top : 10;
+      var width = full ? fullRect.width : (Number(this.detailCoverWidth) || 300);
+      var height = full ? fullRect.height : (Number(this.detailCoverHeight) || 169);
       var makeHole = function (x, y, w, h) {
         return {
           position: 'fixed', left: x + 'px', top: y + 'px',
@@ -651,13 +653,48 @@ export default {
       if (full) {
         // Fullscreen top and bottom bars are opaque and remain outside the
         // hole so every control receives touch directly.
-        return [makeHole(left, top + 54, width, Math.max(1, height - 108))];
+        var visibleTop = Math.max(top, 54);
+        var visibleBottom = Math.min(top + height, 266 - 54);
+        return visibleBottom > visibleTop ? [makeHole(left, visibleTop, width, visibleBottom - visibleTop)] : [];
       }
       // Keep the video visible underneath the round back button. Native touch
       // routing handles the button, so excluding a 48x48 square here would
       // leave a conspicuous rectangular patch over the picture.
       var contentHeight = Math.max(1, height - 54);
       return [makeHole(left, top, width, contentHeight)];
+    },
+    inlineFullscreenContentRect: function () {
+      var sourceWidth = Math.max(1, Number(this.detailCoverWidth) || 300);
+      var sourceHeight = Math.max(1, Number(this.detailCoverHeight) || 169);
+      var sourceAspect = sourceWidth / sourceHeight;
+      var targetWidth = 960;
+      var targetHeight = 266;
+      var width = targetWidth;
+      var height = Math.round(width / sourceAspect);
+      if (height > targetHeight) {
+        height = targetHeight;
+        width = Math.round(height * sourceAspect);
+      }
+      return {
+        left: Math.max(0, Math.floor((targetWidth - width) / 2)),
+        top: Math.max(0, Math.floor((targetHeight - height) / 2)),
+        width: Math.max(1, width),
+        height: Math.max(1, height)
+      };
+    },
+    inlineFullscreenMaskStyles: function () {
+      if (!this.inlinePlayerFullscreen || !this.inlinePlayerHoleVisible) return [];
+      var r = this.inlineFullscreenContentRect;
+      var masks = [];
+      var add = function (left, top, width, height) {
+        if (width <= 0 || height <= 0) return;
+        masks.push({ position: 'fixed', left: left + 'px', top: top + 'px', width: width + 'px', height: height + 'px', zIndex: 10010 });
+      };
+      add(0, 0, r.left, 266);
+      add(r.left + r.width, 0, 960 - r.left - r.width, 266);
+      add(r.left, 0, r.width, r.top);
+      add(r.left, r.top + r.height, r.width, 266 - r.top - r.height);
+      return masks;
     },
     inlineInteractionStyle: function () {
       if (this.inlinePlayerFullscreen) {
@@ -4485,6 +4522,7 @@ export default {
 .bili-cover-loading { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(0,0,0,0.48); justify-content: center; align-items: center; border-radius: 8px; }
 .bili-cover-loading-txt { color: #ffffff; font-size: 13px; font-weight: 600; }
 .bili-player-interaction { background-color: rgba(0,0,0,0.01); }
+.bili-fullscreen-letterbox { background-color: #000000; }
 .bili-player-gesture-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 5; background-color: rgba(0,0,0,0.01); }
 .bili-player-topbar { position: absolute; top: 0; left: 0; width: 960px; height: 54px; z-index: 30030; flex-direction: row; align-items: center; background-color: rgba(0,0,0,0.72); padding-left: 8px; padding-right: 8px; }
 .bili-player-title { flex: 1; color: #ffffff; font-size: 13px; lines: 1; text-overflow: ellipsis; margin-left: 8px; margin-right: 6px; }
