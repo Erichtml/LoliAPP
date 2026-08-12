@@ -279,6 +279,7 @@
           <div class="dt-cover-wrap" :style="detailCoverStyle" @click="onDetailCoverActivate" @tap="onDetailCoverActivate">
             <VideoPlayerSurface ref="inlineVideoPlayer" v-if="inlinePlayerSession" :embedded-session="inlinePlayerSession" :inline-rect="inlinePlayerRect" :render-hole="false" @player-state="onInlinePlayerState" @embedded-close="stopInlinePlayer"></VideoPlayerSurface>
             <div v-if="inlinePlayerSession" class="bili-player-interaction" :style="inlineInteractionStyle" @click="onInlineSurfaceGesture('click')" @tap="onInlineSurfaceGesture('tap')">
+              <div v-if="!inlinePlayerFullscreen" class="bili-player-window-back bili-player-icon-btn" @click.stop="leaveInlinePlayerDetail" @tap.stop="leaveInlinePlayerDetail"><image class="bili-player-back-icon" :src="inlineBackIcon" mode="aspectFit"></image></div>
               <div v-if="inlineControlsVisible && inlinePlayerFullscreen" class="bili-player-topbar" @click.stop="eatEvent" @tap.stop="eatEvent">
                 <div class="bili-player-small-btn bili-player-icon-btn" @click.stop="exitInlineFullscreen" @tap.stop="exitInlineFullscreen"><image class="bili-player-back-icon" :src="inlineBackIcon" mode="aspectFit"></image></div>
                 <text class="bili-player-title">{{ currentVideo.title }}</text>
@@ -918,6 +919,10 @@ export default {
       this.inlinePlayerFullscreen = false;
       this.inlineControlsVisible = true;
       this.scheduleInlineControlsHide();
+    },
+    leaveInlinePlayerDetail: function () {
+      if (!this.acceptInlineControlEvent('window_back')) return;
+      this.closeVideoModal();
     },
     inlinePlayerAction: function (action) {
       if (!this.acceptInlineControlEvent(action)) return;
@@ -4415,6 +4420,7 @@ export default {
 .bili-player-icon-btn { justify-content: center; align-items: center; }
 .bili-player-play-icon { width: 18px; height: 18px; }
 .bili-player-back-icon { width: 18px; height: 18px; }
+.bili-player-window-back { position: absolute; top: 6px; left: 6px; width: 36px; height: 36px; border-radius: 18px; z-index: 30040; background-color: rgba(0,0,0,0.62); }
 .bili-fullscreen-icon { position: relative; width: 19px; height: 15px; }
 .bili-fullscreen-corner { position: absolute; width: 7px; height: 6px; border-color: #ffffff; }
 .bili-fullscreen-tl { top: 0; left: 0; border-top-width: 2px; border-left-width: 2px; }
