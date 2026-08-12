@@ -121,6 +121,23 @@ GstLib::GstLib() {
         }
     }
 
+    const char* gstvideo_paths[] = {
+        "libgstvideo-1.0.so.0", "libgstvideo-1.0.so", NULL
+    };
+    gst_video_overlay_set_render_rectangle =
+        (decltype(gst_video_overlay_set_render_rectangle))dlsym(
+            RTLD_DEFAULT, "gst_video_overlay_set_render_rectangle");
+    if (!gst_video_overlay_set_render_rectangle) {
+        for (int i = 0; gstvideo_paths[i]; i++) {
+            gstvideo_handle = dlopen(gstvideo_paths[i], RTLD_LAZY);
+            if (!gstvideo_handle) continue;
+            gst_video_overlay_set_render_rectangle =
+                (decltype(gst_video_overlay_set_render_rectangle))dlsym(
+                    gstvideo_handle, "gst_video_overlay_set_render_rectangle");
+            if (gst_video_overlay_set_render_rectangle) break;
+        }
+    }
+
     if (gst_init) {
         gst_init(nullptr, nullptr);
         loaded = true;
@@ -1276,7 +1293,7 @@ void VideoBridge::setRenderRect(JQUTIL_NS::JQFunctionInfo &info) {
         return;
     }
     auto& gst = GstLib::get();
-    if (!gst.gst_bin_get_by_name || !gst.g_object_set) {
+    if (!gst.gst_bin_get_by_name || !gst.gst_video_overlay_set_render_rectangle) {
         info.GetReturnValue().Set(JS_NewBool(ctx, false));
         return;
     }
@@ -1285,9 +1302,7 @@ void VideoBridge::setRenderRect(JQUTIL_NS::JQFunctionInfo &info) {
         info.GetReturnValue().Set(JS_NewBool(ctx, false));
         return;
     }
-    std::string rect = "<" + std::to_string(x) + "," + std::to_string(y) + "," +
-                       std::to_string(w) + "," + std::to_string(h) + ">";
-    gst.g_object_set(sink, "render-rectangle", rect.c_str(), nullptr);
+    gst.gst_video_overlay_set_render_rectangle(sink, x, y, w, h);
     gst.gst_object_unref(sink);
     info.GetReturnValue().Set(JS_NewBool(ctx, true));
 }

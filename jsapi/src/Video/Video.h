@@ -87,6 +87,7 @@ struct GstLib {
     void* handle = nullptr;
     void* gobject_handle = nullptr;
     void* glib_handle = nullptr;
+    void* gstvideo_handle = nullptr;
     bool loaded = false;
 
     // 基础函数
@@ -117,6 +118,12 @@ struct GstLib {
 
     // Bin 操作
     void* (*gst_bin_get_by_name)(GstElement *bin, const char *name) = nullptr;
+
+    // GstVideoOverlay. kmssink's render-rectangle property is a
+    // GstValueArray, so it must not be written through g_object_set as a
+    // string vararg.
+    void (*gst_video_overlay_set_render_rectangle)(void *overlay, int x, int y,
+                                                   int width, int height) = nullptr;
 
     // GObject
     void (*g_object_set)(void *object, const char *first_property_name, ...) = nullptr;

@@ -653,15 +653,11 @@ export default {
         // hole so every control receives touch directly.
         return [makeHole(left, top + 54, width, Math.max(1, height - 108))];
       }
-      // Window controls: reserve the bottom bar plus the back-button square.
-      // Two root-level holes keep the rest of the video continuously visible.
+      // Keep the video visible underneath the round back button. Native touch
+      // routing handles the button, so excluding a 48x48 square here would
+      // leave a conspicuous rectangular patch over the picture.
       var contentHeight = Math.max(1, height - 54);
-      var backWidth = Math.min(48, width);
-      var backHeight = Math.min(48, contentHeight);
-      var holes = [];
-      if (width > backWidth) holes.push(makeHole(left + backWidth, top, width - backWidth, contentHeight));
-      if (contentHeight > backHeight) holes.push(makeHole(left, top + backHeight, backWidth, contentHeight - backHeight));
-      return holes;
+      return [makeHole(left, top, width, contentHeight)];
     },
     inlineInteractionStyle: function () {
       if (this.inlinePlayerFullscreen) {
