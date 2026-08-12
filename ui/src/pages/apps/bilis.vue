@@ -5,7 +5,7 @@
       root.  Keeping this outside the detail scroller avoids an opaque modal
       ancestor covering a correctly playing video plane.
     -->
-    <hole v-if="inlinePlayerHoleVisible" class="bili-inline-video-hole" :style="inlineVideoHoleStyle"></hole>
+    <hole v-for="(holeStyle, holeIndex) in inlineVideoHoleStyles" :key="'bili-video-hole-' + holeIndex" class="bili-inline-video-hole" :style="holeStyle" @click.stop="onInlineSurfaceGesture('click')" @tap.stop="onInlineSurfaceGesture('tap')" @touchend.stop="onInlineSurfaceGesture('touchend')"></hole>
     <!-- Keep every interactive control above the root-owned hole.  Placing
          these controls inside the detail scroller makes X7 route touches to
          the hole/scroller instead of the buttons. -->
@@ -634,18 +634,34 @@ export default {
       return !!this.inlinePlayerSession && !!this.inlinePlayerHasFrame &&
         ['playing', 'paused'].indexOf(this.inlinePlayerState) >= 0;
     },
-    inlineVideoHoleStyle: function () {
-      if (this.inlinePlayerFullscreen) {
+    inlineVideoHoleStyles: function () {
+      if (!this.inlinePlayerHoleVisible) return [];
+      var full = !!this.inlinePlayerFullscreen;
+      var left = full ? 0 : 10;
+      var top = full ? 0 : 10;
+      var width = full ? 960 : (Number(this.detailCoverWidth) || 300);
+      var height = full ? 266 : (Number(this.detailCoverHeight) || 169);
+      var makeHole = function (x, y, w, h) {
         return {
-          position: 'fixed', top: '0px', left: '0px',
-          width: '960px', height: '266px', zIndex: 10000
+          position: 'fixed', left: x + 'px', top: y + 'px',
+          width: Math.max(1, w) + 'px', height: Math.max(1, h) + 'px', zIndex: 10000
         };
-      }
-      return {
-        position: 'fixed', top: '10px', left: '10px',
-        width: (Number(this.detailCoverWidth) || 300) + 'px',
-        height: (Number(this.detailCoverHeight) || 169) + 'px', zIndex: 10000
       };
+      if (!this.inlineControlsVisible) return [makeHole(left, top, width, height)];
+      if (full) {
+        // Fullscreen top and bottom bars are opaque and remain outside the
+        // hole so every control receives touch directly.
+        return [makeHole(left, top + 54, width, Math.max(1, height - 108))];
+      }
+      // Window controls: reserve the bottom bar plus the back-button square.
+      // Two root-level holes keep the rest of the video continuously visible.
+      var contentHeight = Math.max(1, height - 54);
+      var backWidth = Math.min(48, width);
+      var backHeight = Math.min(48, contentHeight);
+      var holes = [];
+      if (width > backWidth) holes.push(makeHole(left + backWidth, top, width - backWidth, contentHeight));
+      if (contentHeight > backHeight) holes.push(makeHole(left, top + backHeight, backWidth, contentHeight - backHeight));
+      return holes;
     },
     inlineInteractionStyle: function () {
       if (this.inlinePlayerFullscreen) {
