@@ -6,6 +6,7 @@
 #define VIDEO_H
 
 #include "jqutil_v2/jqutil.h"
+#include "jqutil_v2/JQSignal.h"
 #include <atomic>
 #include <condition_variable>
 #include <deque>
@@ -202,8 +203,14 @@ public:
         std::string touchDevice;
     };
 
+    struct SurfaceRect { int x = 0; int y = 0; int width = 0; int height = 0; };
+
     VideoBridge();
     virtual ~VideoBridge();
+
+    // Native RGB window output.  The signal carries
+    // generation, sequence, buffer index and PTS (ms).
+    JQUTIL_NS::JQSignal<int64_t, int64_t, int, int64_t> onRgbFrame;
 
     // JS API - 视频
     void play(JQUTIL_NS::JQFunctionInfo &info);
@@ -226,6 +233,18 @@ public:
     void renderDanmakuFrame(JQUTIL_NS::JQFunctionInfo &info);
     void clearDanmakuOverlay(JQUTIL_NS::JQFunctionInfo &info);
     void setRenderViewport(JQUTIL_NS::JQFunctionInfo &info);
+    void getSurfaceCapabilities(JQUTIL_NS::JQFunctionInfo &info);
+    void openSurface(JQUTIL_NS::JQFunctionInfo &info);
+    void updateSurface(JQUTIL_NS::JQFunctionInfo &info);
+    void suspendSurface(JQUTIL_NS::JQFunctionInfo &info);
+    void resumeSurface(JQUTIL_NS::JQFunctionInfo &info);
+    void pollSurfaceEvents(JQUTIL_NS::JQFunctionInfo &info);
+    void closeSurface(JQUTIL_NS::JQFunctionInfo &info);
+    void bindRgbSurface(JQUTIL_NS::JQFunctionInfo &info);
+    void ackRgbFrame(JQUTIL_NS::JQFunctionInfo &info);
+    void unbindRgbSurface(JQUTIL_NS::JQFunctionInfo &info);
+    void switchSurfaceMode(JQUTIL_NS::JQFunctionInfo &info);
+    void getSurfaceStatus(JQUTIL_NS::JQFunctionInfo &info);
 
     // JS API - 音频播放
     void playAudio(JQUTIL_NS::JQFunctionInfo &info);
@@ -257,6 +276,37 @@ private:
     std::mutex renderGeometryMutex_;
     std::unique_ptr<DanmakuOverlay> danmakuOverlay_;
     void cleanup();
+
+    struct RgbBufferSlot {
+        uint8_t* data = nullptr;
+        size_t size = 0;
+        enum State { Free, Writing, Ready, Drawing } state = Free;
+        int64_t sequence = 0;
+    };
+    std::mutex rgbMutex_;
+    RgbBufferSlot rgbBuffers_[2];
+    uint32_t rgbGeneration_ = 0;
+    int rgbWidth_ = 0;
+    int rgbHeight_ = 0;
+    int rgbStride_ = 0;
+    int rgbFps_ = 20;
+    bool rgbBound_ = false;
+    bool rgbInlineMode_ = false;
+    std::atomic<bool> rgbPullRunning_{false};
+    std::thread rgbPullThread_;
+    int64_t rgbSequence_ = 0;
+    int64_t rgbDelivered_ = 0;
+    int64_t rgbDropped_ = 0;
+    int64_t rgbPending_ = 0;
+    std::string decoderBackend_ = "software";
+    std::string decoderCodec_ = "unknown";
+    std::string decoderFallbackReason_;
+    bool decoderHardware_ = false;
+    void startRgbPullThread();
+    void stopRgbPullThread();
+    void rgbPullLoop();
+    void resetRgbSlotsLocked();
+    bool setPipelineOutputMode(bool inlineRgb);
 
     // 音频播放相关（ffmpeg 子进程 + aplay，支持 atempo 变速不变调）
     pid_t audioPid_ = -1;
@@ -364,6 +414,15 @@ private:
     std::mutex holeTouchMutex_;
     std::deque<HoleTouchEvent> holeTouchQueue_;
     HoleTouchConfig holeTouchConfig_;
+
+    std::mutex surfaceMutex_;
+    uint32_t surfaceGeneration_ = 0;
+    bool surfaceActive_ = false;
+    bool surfaceSuspended_ = false;
+    bool surfacePausedBeforeSuspend_ = false;
+    SurfaceRect surfaceTargetRect_;
+    std::vector<SurfaceRect> surfaceExcludedRects_;
+    HoleTouchConfig surfaceTouchConfig_;
 
     bool startHoleTouchMonitor(const HoleTouchConfig& config);
     void stopHoleTouchMonitor();

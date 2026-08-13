@@ -17,6 +17,22 @@ export function normalizeVideoRect(rect) {
   };
 }
 
+export function calculateFalconDesignViewport(screenWidth, screenHeight, designWidth) {
+  var physicalWidth = Math.max(1, finiteNumber(screenWidth, 936));
+  var physicalHeight = Math.max(1, finiteNumber(screenHeight, 266));
+  if (physicalWidth < physicalHeight) {
+    var swap = physicalWidth;
+    physicalWidth = physicalHeight;
+    physicalHeight = swap;
+  }
+  var width = Math.max(1, Math.round(finiteNumber(designWidth, 936)));
+  return {
+    width: width,
+    height: Math.max(1, Math.round(physicalHeight * width / physicalWidth)),
+    scale: physicalWidth / width
+  };
+}
+
 export function containVideoRect(targetRect, sourceWidth, sourceHeight, pixelAspectNumerator, pixelAspectDenominator) {
   var target = normalizeVideoRect(targetRect);
   var frameWidth = Math.max(0, finiteNumber(sourceWidth, 0));

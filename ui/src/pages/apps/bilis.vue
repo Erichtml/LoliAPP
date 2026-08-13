@@ -6,15 +6,19 @@
       ancestor covering a correctly playing video plane.
     -->
     <div v-if="inlinePlayerFullscreen && inlinePlayerSession" class="bili-fullscreen-underlay" :style="inlineFullscreenStageStyle"></div>
-    <VideoPlayerSurface ref="inlineVideoPlayer" v-if="inlinePlayerSession" :embedded-session="inlinePlayerSession" :inline-rect="inlinePlayerRect" :ui-viewport-width="uiViewportWidth" :ui-viewport-height="uiViewportHeight" :render-hole="false" :danmaku-mode="inlineDanmakuMode" @player-state="onInlinePlayerState" @render-geometry="onInlineRenderGeometry" @native-hole-touch="onInlineNativeHoleTouch" @seek-result="onInlineSeekResult" @embedded-close="stopInlinePlayer"></VideoPlayerSurface>
-    <hole v-for="(holeStyle, holeIndex) in inlineVideoHoleStyles" :key="'bili-video-hole-' + holeIndex" class="bili-inline-video-hole" :style="holeStyle" @click="onInlineSurfaceGesture('click')" @tap="onInlineSurfaceGesture('tap')"></hole>
+    <!-- Falcon only punches a KMS window when the literal hole belongs to the
+         page SFC.  A hole rendered from a child component compiles but is
+         swallowed by the parent's UI plane on X7/S6.  Keep these holes passive
+         and let VideoSurface own every lifecycle, control and touch decision. -->
+    <hole v-for="(holeStyle, holeIndex) in inlineVideoHoleStyles" :key="'video-surface-hole-' + holeIndex" :style="holeStyle"></hole>
+    <VideoPlayerSurface :key="'bili-player-' + inlinePlayerGeneration" ref="inlineVideoPlayer" v-if="inlinePlayerSession" :embedded-session="inlinePlayerSession" :inline-rect="inlinePlayerRect" :ui-viewport-width="uiViewportWidth" :ui-viewport-height="uiViewportHeight" :render-hole="false" :use-rgb-surface="false" :danmaku-mode="inlineDanmakuMode" @player-state="onInlinePlayerState" @render-geometry="onInlineRenderGeometry" @native-hole-touch="onInlineNativeHoleTouch" @seek-result="onInlineSeekResult" @placeholder-state="onInlinePlaceholderState" @embedded-close="stopInlinePlayer"></VideoPlayerSurface>
     <div v-if="inlinePlayerFullscreen && !inlinePlayerHasFrame && (inlinePlayerState === 'resolving' || inlinePlayerState === 'loading')" class="bili-fullscreen-loading" :style="inlineFullscreenLoadingStyle">
       <div class="bili-fullscreen-loading-spinner"></div><text class="bili-fullscreen-loading-txt">加载中...</text>
     </div>
     <!-- Keep every interactive control above the root-owned hole.  Placing
          these controls inside the detail scroller makes X7 route touches to
          the hole/scroller instead of the buttons. -->
-    <div v-if="inlinePlayerSession" class="bili-player-interaction" :style="inlineInteractionStyle">
+    <div v-if="false && inlinePlayerSession" class="bili-player-interaction" :style="inlineInteractionStyle">
       <div class="bili-player-gesture-layer" @click="onInlineSurfaceGesture('click')" @tap="onInlineSurfaceGesture('tap')" @touchstart="onInlineDomTouch('down', $event)" @touchmove="onInlineDomTouch('move', $event)" @touchend="onInlineDomTouch('up', $event)" @touchcancel="onInlineDomTouch('cancel', $event)"></div>
       <div v-if="inlineSwipeState.phase === 'swiping'" class="bili-player-swipe-preview">
         <text class="bili-player-swipe-arrow">{{ inlineSwipeDelta >= 0 ? '▶▶' : '◀◀' }}</text>
@@ -330,8 +334,9 @@
       <div class="pn pn-full" :style="detailPanelStyle">
         <scroller class="dt-left" :style="detailLeftStyle" scroll-direction="vertical" show-scrollbar="true" :scrollable="!inlinePlayerFullscreen" :scrollEventInterval="34" @scroll="onDetailLeftScroll" @scrollstart="onDetailLeftScrollStart" @scrollend="onDetailLeftScrollEnd">
           <div class="dt-cover-wrap" :style="detailCoverStyle" @click="onDetailCoverActivate" @tap="onDetailCoverActivate">
-            <image v-if="(!inlinePlayerSession || !inlinePlayerHoleVisible) && detailCoverUrl" :key="detailCoverUrl" class="dt-cover-image" :style="detailCoverStyle" :src="detailCoverUrl" resize="contain" mode="aspectFit" @load="onDetailCoverLoad" @error="onDetailCoverError"></image>
-            <div v-else-if="!inlinePlayerSession || !inlinePlayerHoleVisible" class="dt-cover-image cover-placeholder" :style="detailCoverStyle"><text class="cover-placeholder-txt">暂无封面</text></div>
+            <VideoSurfacePlaceholder v-if="inlinePlaceholderSuspended" :width="detailCoverWidth" :height="detailCoverHeight" :cover="detailCoverUrl" :snapshot="inlinePlaceholderSnapshot" :paused="true" @resume="resumeInlinePlaceholder"></VideoSurfacePlaceholder>
+            <image v-else-if="(!inlinePlayerSession || !inlinePlayerHoleVisible || inlineNativeScrollHidden) && detailCoverUrl" :key="detailCoverUrl" class="dt-cover-image" :style="detailCoverStyle" :src="detailCoverUrl" resize="contain" mode="aspectFit" @load="onDetailCoverLoad" @error="onDetailCoverError"></image>
+            <div v-else-if="!inlinePlayerSession || !inlinePlayerHoleVisible || inlineNativeScrollHidden" class="dt-cover-image cover-placeholder" :style="detailCoverStyle"><text class="cover-placeholder-txt">暂无封面</text></div>
             <div v-if="!inlinePlayerSession && detailCoverUrl && !detailCoverLoaded" class="dt-cover-pending" :style="detailCoverStyle"><text class="dt-cover-pending-txt">封面加载中</text></div>
             <div v-if="(!inlinePlayerSession && inlinePlayerState !== 'resolving') || inlinePlayerState === 'ended'" class="bili-cover-play" :style="detailCoverStyle">
               <image class="bili-cover-play-image" :src="require('../../res/bilis/bili_tv_play.png')" resize="contain" mode="aspectFit"></image>
@@ -416,7 +421,7 @@
                   </div>
                   <text class="cm-msg">{{ c.message }}</text>
                   <div v-if="c.pictures && c.pictures.length" class="cm-pictures">
-                    <image v-for="pic in c.pictures" class="cm-picture" :src="getCommentImageUrl(pic.url, 'thumb')" mode="aspectFit" @click="openCommentImage(pic.url, 'click')" @tap="openCommentImage(pic.url, 'tap')" @touchstart="onCommentImageTouch('down', pic.url, $event)" @touchmove="onCommentImageTouch('move', pic.url, $event)" @touchend="onCommentImageTouch('up', pic.url, $event)" @touchcancel="onCommentImageTouch('cancel', pic.url, $event)"></image>
+                    <image v-for="pic in c.pictures" class="cm-picture" :src="getCommentImageUrl(pic.url, 'thumb')" mode="aspectFit" @click="openCommentImage(pic, 'click')" @tap="openCommentImage(pic, 'tap')" @touchstart="onCommentImageTouch('down', pic, $event)" @touchmove="onCommentImageTouch('move', pic, $event)" @touchend="onCommentImageTouch('up', pic, $event)" @touchcancel="onCommentImageTouch('cancel', pic, $event)"></image>
                   </div>
                   <div class="cm-sub">
                     <text class="cm-like" @click="likeComment(c)" @tap="likeComment(c)">赞 {{ c.likeText }}</text>
@@ -434,7 +439,7 @@
                   </div>
                   <text class="cm-msg">{{ c.message }}</text>
                   <div v-if="c.pictures && c.pictures.length" class="cm-pictures">
-                    <image v-for="pic in c.pictures" class="cm-picture" :src="getCommentImageUrl(pic.url, 'thumb')" mode="aspectFill" @click="openCommentImage(pic.url, 'click')" @tap="openCommentImage(pic.url, 'tap')" @touchstart="onCommentImageTouch('down', pic.url, $event)" @touchmove="onCommentImageTouch('move', pic.url, $event)" @touchend="onCommentImageTouch('up', pic.url, $event)" @touchcancel="onCommentImageTouch('cancel', pic.url, $event)"></image>
+                    <image v-for="pic in c.pictures" class="cm-picture" :src="getCommentImageUrl(pic.url, 'thumb')" mode="aspectFit" @click="openCommentImage(pic, 'click')" @tap="openCommentImage(pic, 'tap')" @touchstart="onCommentImageTouch('down', pic, $event)" @touchmove="onCommentImageTouch('move', pic, $event)" @touchend="onCommentImageTouch('up', pic, $event)" @touchcancel="onCommentImageTouch('cancel', pic, $event)"></image>
                   </div>
                   <div class="cm-sub">
                     <text class="cm-like" @click="likeComment(c)" @tap="likeComment(c)">赞 {{ c.likeText }}</text>
@@ -445,7 +450,7 @@
                       <text class="cm-child-txt">{{ r.uname }}：{{ r.message }}</text>
                       <text class="cm-child-like" @click="likeComment(r)" @tap="likeComment(r)">赞 {{ r.likeText }}</text>
                       <div v-if="r.pictures && r.pictures.length" class="cm-child-pictures">
-                        <image v-for="pic in r.pictures" class="cm-child-picture" :src="getCommentImageUrl(pic.url, 'thumb')" mode="aspectFit" @click="openCommentImage(pic.url, 'click')" @tap="openCommentImage(pic.url, 'tap')" @touchstart="onCommentImageTouch('down', pic.url, $event)" @touchmove="onCommentImageTouch('move', pic.url, $event)" @touchend="onCommentImageTouch('up', pic.url, $event)" @touchcancel="onCommentImageTouch('cancel', pic.url, $event)"></image>
+                        <image v-for="pic in r.pictures" class="cm-child-picture" :src="getCommentImageUrl(pic.url, 'thumb')" mode="aspectFit" @click="openCommentImage(pic, 'click')" @tap="openCommentImage(pic, 'tap')" @touchstart="onCommentImageTouch('down', pic, $event)" @touchmove="onCommentImageTouch('move', pic, $event)" @touchend="onCommentImageTouch('up', pic, $event)" @touchcancel="onCommentImageTouch('cancel', pic, $event)"></image>
                       </div>
                     </div>
                   </div>
@@ -468,7 +473,7 @@
 
     <div v-if="commentImageViewerUrl" class="comment-image-viewer" :style="inlineFullscreenStageStyle">
       <div class="comment-image-viewer-backdrop" :style="inlineFullscreenStageStyle" @click="closeCommentImage('backdrop')" @tap="closeCommentImage('backdrop')"></div>
-      <image v-if="!commentImageViewerError" class="comment-image-viewer-img" :style="commentImageViewerStyle" :src="commentImageViewerUrl" resize="contain" mode="aspectFit" @load="onCommentImageViewerLoad" @error="onCommentImageViewerError" @click="acceptCommentViewerImage" @tap="acceptCommentViewerImage"></image>
+      <image v-if="!commentImageViewerError" :key="'comment-viewer-' + commentImageLoadGeneration" class="comment-image-viewer-img" :style="commentImageViewerStyle" :src="commentImageViewerUrl" resize="contain" mode="aspectFit" @load="onCommentImageViewerLoad" @error="onCommentImageViewerError" @click="acceptCommentViewerImage" @tap="acceptCommentViewerImage"></image>
       <div v-else class="comment-image-viewer-error"><text class="comment-image-viewer-error-txt">图片加载失败</text></div>
       <div class="comment-image-viewer-close" @click="closeCommentImage('button')" @tap="closeCommentImage('button')">
         <text class="comment-image-viewer-close-txt">×</text>
@@ -483,8 +488,9 @@
 import { BILI_API_URL, openKeyboard } from '../../res/base.js';
 import { clearDesktopActivity, markDesktopActivity } from '../../res/activity-status.js';
 import { isValidQrDataUrl, makeQrDataUrlAsync } from '../../res/qr_async.js';
-import VideoPlayerSurface from '../tools/video.vue';
-import { calculateSwipeSeek, swipeActivationThreshold } from '../../res/video_geometry.js';
+import VideoPlayerSurface from '../../components/video/VideoSurface.vue';
+import VideoSurfacePlaceholder from '../../components/video/VideoSurfacePlaceholder.vue';
+import { calculateFalconDesignViewport, calculateSwipeSeek, containVideoRect, swipeActivationThreshold } from '../../res/video_geometry.js';
 import { isCvi } from '../../res/version.js';
 import brightnessNative from 'brightness';
 import * as volumeNative from 'volume';
@@ -524,7 +530,7 @@ function nativePercent(value, keys) {
 }
 
 export default {
-  components: { VideoPlayerSurface: VideoPlayerSurface },
+  components: { VideoPlayerSurface: VideoPlayerSurface, VideoSurfacePlaceholder: VideoSurfacePlaceholder },
   onShow: function () {
     markDesktopActivity(this, 'apps_bilis');
     if (this.restoreBackgroundAudioState) this.restoreBackgroundAudioState();
@@ -562,6 +568,7 @@ export default {
       commentsEnd: false,
       commentsLoading: false,
       commentsMsg: '',
+      commentsGeneration: 0,
       commentImageViewerUrl: '',
       commentImageViewerError: false,
       commentImageViewerNaturalWidth: 0,
@@ -570,6 +577,7 @@ export default {
       commentImageEventAt: 0,
       commentImageTouchState: null,
       commentImageSuppressUntil: 0,
+      commentImageLoadGeneration: 0,
       coverFailures: {},
       detailCoverSnapshot: '',
       detailCoverFallback: '',
@@ -580,6 +588,9 @@ export default {
       inlinePlayerSession: null,
       inlinePlayerHasFrame: false,
       inlinePlayerState: 'idle',
+      inlinePlaceholderSuspended: false,
+      inlinePlaceholderSnapshot: null,
+      inlineNativeScrollHidden: false,
       inlinePauseIcon: require('../../res/video/bf.png'),
       inlinePlayIcon: require('../../res/video/play.png'),
       inlineBackIcon: require('../../res/video/back.png'),
@@ -743,8 +754,8 @@ export default {
       return { width: Math.max(220, (Number(this.detailCoverWidth) || 300) + 20) + 'px' };
     },
     inlinePlayerRect: function () {
-      var pausedTop = this.inlinePlayerState === 'paused' ? 10 - Math.max(0, Number(this.detailScrollCommittedOffsetY) || 0) : 10;
-      return { left: 10, top: pausedTop, width: Number(this.detailCoverWidth) || 300, height: Number(this.detailCoverHeight) || 169 };
+      var scrolledTop = 10 - Math.max(0, Number(this.detailScrollOffsetY) || 0);
+      return { left: 10, top: scrolledTop, width: Number(this.detailCoverWidth) || 300, height: Number(this.detailCoverHeight) || 169 };
     },
     inlinePlayerLocksScroll: function () {
       return !!this.inlinePlayerFullscreen;
@@ -752,7 +763,7 @@ export default {
     inlinePlayerHoleVisible: function () {
       var rect = this.inlinePlayerRect;
       var inViewport = this.inlinePlayerFullscreen || (Number(rect.top) + Number(rect.height) > 0 && Number(rect.top) < this.fullscreenLogicalHeight);
-      return !!this.inlinePlayerSession && !!this.inlinePlayerHasFrame && inViewport &&
+      return !!this.inlinePlayerSession && !this.inlineNativeScrollHidden && !!this.inlinePlayerHasFrame && inViewport &&
         ['playing', 'paused'].indexOf(this.inlinePlayerState) >= 0;
     },
     inlinePlayerVisibleRect: function () {
@@ -779,7 +790,16 @@ export default {
       return this.inlinePlayerRect;
     },
     inlineVideoHoleStyles: function () {
-      if (!this.inlinePlayerHoleVisible) return [];
+      // Mount the page-owned hole as soon as the native surface session starts.
+      // Waiting for getInfo() to report a duration/position creates a deadlock
+      // on Falcon: the first KMS frame exists, but the opaque UI plane still
+      // hides it, so users observe audio with a permanently black cover area.
+      // S6 draws directly to the framebuffer and does not support Falcon
+      // holes. X7 needs a root-owned hole in both inline and fullscreen mode.
+      if (isCvi || !this.inlinePlayerSession || this.inlinePlaceholderSuspended || this.inlineNativeScrollHidden) return [];
+      var targetRect = this.inlinePlayerRect;
+      var inViewport = this.inlinePlayerFullscreen || (Number(targetRect.top) + Number(targetRect.height) > 0 && Number(targetRect.top) < this.fullscreenLogicalHeight);
+      if (!inViewport) return [];
       var full = !!this.inlinePlayerFullscreen;
       var visibleRect = this.inlinePlayerVisibleRect;
       var left = Number(visibleRect.left) || 0;
@@ -800,9 +820,33 @@ export default {
         var visibleBottom = Math.min(top + height, this.fullscreenLogicalHeight - 54);
         return visibleBottom > visibleTop ? [makeHole(left, visibleTop, width, visibleBottom - visibleTop)] : [];
       }
-      // Window controls are independent floating elements. Keep the full KMS
-      // picture visible beneath them instead of carving out a black bottom bar.
-      return [makeHole(left, top, width, height)];
+      // Falcon punches every UI pixel covered by a hole, regardless of Vue
+      // z-index. Subtract only the small floating controls so they stay
+      // clickable without restoring the old full-width black bar.
+      var pieces = [{ left: left, top: top, right: left + width, bottom: top + height }];
+      var excluded = [
+        { left: left + 6, top: top + 6, right: Math.min(left + width, left + 42), bottom: Math.min(top + height, top + 42) },
+        { left: left + 8, top: Math.max(top, top + height - 44), right: Math.min(left + width, left + 44), bottom: top + height - 8 },
+        { left: left + 52, top: Math.max(top, top + height - 30), right: Math.max(left + 52, left + width - 52), bottom: top + height - 6 },
+        { left: left + 52, top: Math.max(top, top + height - 46), right: Math.min(left + width, left + 94), bottom: top + height - 30 },
+        { left: Math.max(left, left + width - 94), top: Math.max(top, top + height - 46), right: left + width - 52, bottom: top + height - 30 },
+        { left: Math.max(left, left + width - 44), top: Math.max(top, top + height - 44), right: left + width - 8, bottom: top + height - 8 }
+      ];
+      excluded.forEach(function (cut) {
+        var next = [];
+        pieces.forEach(function (p) {
+          var ix1 = Math.max(p.left, cut.left), iy1 = Math.max(p.top, cut.top);
+          var ix2 = Math.min(p.right, cut.right), iy2 = Math.min(p.bottom, cut.bottom);
+          if (ix2 <= ix1 || iy2 <= iy1) { next.push(p); return; }
+          if (p.top < iy1) next.push({ left: p.left, top: p.top, right: p.right, bottom: iy1 });
+          if (iy2 < p.bottom) next.push({ left: p.left, top: iy2, right: p.right, bottom: p.bottom });
+          if (p.left < ix1) next.push({ left: p.left, top: iy1, right: ix1, bottom: iy2 });
+          if (ix2 < p.right) next.push({ left: ix2, top: iy1, right: p.right, bottom: iy2 });
+        });
+        pieces = next;
+      });
+      return pieces.filter(function (p) { return p.right - p.left >= 1 && p.bottom - p.top >= 1; })
+        .map(function (p) { return makeHole(p.left, p.top, p.right - p.left, p.bottom - p.top); });
     },
     inlineFullscreenContentRect: function () {
       var geometry = this.inlineRenderGeometry;
@@ -879,18 +923,12 @@ export default {
       var availableHeight = Math.max(1, this.fullscreenLogicalHeight - 24);
       var naturalWidth = Number(this.commentImageViewerNaturalWidth) || 0;
       var naturalHeight = Number(this.commentImageViewerNaturalHeight) || 0;
-      var width = availableWidth;
-      var height = availableHeight;
-      if (naturalWidth > 0 && naturalHeight > 0) {
-        var scale = Math.min(availableWidth / naturalWidth, availableHeight / naturalHeight);
-        width = Math.max(1, Math.round(naturalWidth * scale));
-        height = Math.max(1, Math.round(naturalHeight * scale));
-      }
+      var fitted = containVideoRect({ left: 16, top: 12, width: availableWidth, height: availableHeight }, naturalWidth, naturalHeight, 1, 1);
       return {
-        width: width + 'px',
-        height: height + 'px',
-        left: Math.max(0, Math.round((this.fullscreenLogicalWidth - width) / 2)) + 'px',
-        top: Math.max(0, Math.round((this.fullscreenLogicalHeight - height) / 2)) + 'px'
+        width: fitted.width + 'px',
+        height: fitted.height + 'px',
+        left: fitted.left + 'px',
+        top: fitted.top + 'px'
       };
     },
     hasVideoOwner: function () {
@@ -998,7 +1036,10 @@ export default {
       var slash = url.lastIndexOf('/');
       var at = url.indexOf('@', slash >= 0 ? slash : 0);
       if (at >= 0) url = url.substring(0, at);
-      return url + '@' + targetWidth + 'w_1c.jpg';
+      // Width-only resizing preserves the source aspect ratio.  The previous
+      // `_1c` crop mode is interpreted inconsistently by older S6 image
+      // decoders and could stretch or crop the first detail cover.
+      return url + '@' + targetWidth + 'w.jpg';
     },
     biliImageWidthForLocation: function (location) {
       if (location === 'owner' || location === 'user') return 160;
@@ -1062,12 +1103,23 @@ export default {
       // The generous upper bound only rejects corrupt decoder dimensions.
       return Math.max(64, Math.min(candidate, Math.round(width * 1.5)));
     },
+    detailCoverAspect: function (video) {
+      var v = video || {};
+      var dimension = v.dimension && typeof v.dimension === 'object' ? v.dimension : {};
+      var width = Number(dimension.width || v.cover_width || v.pic_width || 0);
+      var height = Number(dimension.height || v.cover_height || v.pic_height || 0);
+      if (!(width > 0) || !(height > 0)) return 0;
+      var aspect = height / width;
+      return aspect > 0.1 && aspect < 4 ? aspect : 0;
+    },
     prepareDetailCover: function (video) {
       var v = video || {};
       this.detailCoverRetryCount = 0;
       this.detailCoverLoaded = false;
       this.detailCoverSnapshot = v.is_local && v.localCover ? String(v.localCover) : this.buildBiliImageVariant(v.cover || '', 600);
       this.detailCoverFallback = v.is_local ? '' : this.buildBiliImageVariant(v.cover || '', 360);
+      var knownAspect = this.detailCoverAspect(v);
+      if (knownAspect > 0) this.detailCoverHeight = this.clampDetailCoverHeight(Math.round(this.detailCoverWidth * knownAspect));
       var key = this.biliCoverKey(v, 'detail');
       if (this.coverFailures && this.coverFailures[key]) {
         var next = {};
@@ -1123,6 +1175,9 @@ export default {
       this.getVideoUrl();
     },
     onInlinePlayerState: function (payload) {
+      if (!this.inlinePlayerSession) return;
+      var sessionGeneration = Number(payload && payload.sessionGeneration) || 0;
+      if (sessionGeneration && sessionGeneration !== Number(this.inlinePlayerSession.generation)) return;
       var state = payload && payload.state ? String(payload.state) : '';
       if (!state) return;
       this.inlinePlayerState = state;
@@ -1152,8 +1207,20 @@ export default {
         this.inlinePlayerSession = null;
         this.inlinePlayerHasFrame = false;
       }
-      if (state === 'paused') this.scheduleInlineViewportUpdate(true);
+      if (state === 'paused' && !this.inlinePlaceholderSuspended) this.scheduleInlineViewportUpdate(true);
       else if (state === 'playing') this.commitInlinePlayerAtFixedPosition();
+    },
+    onInlinePlaceholderState: function (payload) {
+      var generation = Number(payload && payload.sessionGeneration) || 0;
+      if (!this.inlinePlayerSession || (generation && generation !== Number(this.inlinePlayerSession.generation))) return;
+      this.inlinePlaceholderSuspended = !!(payload && payload.suspended);
+      this.inlinePlaceholderSnapshot = this.inlinePlaceholderSuspended && payload && payload.snapshot ? payload.snapshot : null;
+      if (payload && Number(payload.position) >= 0) this.inlinePlayerPosition = Number(payload.position);
+    },
+    resumeInlinePlaceholder: function () {
+      var player = this.getInlinePlayerRef();
+      if (!player || typeof player.togglePlay !== 'function') return;
+      player.togglePlay();
     },
     detailScrollValue: function (event) {
       var offset = event && event.contentOffset ? event.contentOffset : event;
@@ -1166,7 +1233,6 @@ export default {
       var value = this.detailScrollValue(event);
       this.detailScrollOffsetY = value;
       this.detailScrollRawOffsetY = value;
-      if (this.inlinePlayerState === 'paused') this.scheduleInlineViewportUpdate(false);
     },
     onDetailLeftScrollStart: function (event) {
       var value = this.detailScrollValue(event);
@@ -1175,10 +1241,10 @@ export default {
       this.detailScrollPending = true;
       this.detailScrollUpdateCount = 0;
       this.detailScrollCoalescedCount = 0;
-      if (this.inlinePlayerState === 'paused') {
+      if (this.inlinePlayerSession && !this.inlinePlayerFullscreen && !this.inlinePlaceholderSuspended && ['playing', 'paused'].indexOf(this.inlinePlayerState) >= 0) {
+        this.inlineNativeScrollHidden = true;
         var player = this.getInlinePlayerRef();
         if (player && typeof player.beginEmbeddedScroll === 'function') player.beginEmbeddedScroll();
-        this.scheduleInlineViewportUpdate(true, false);
       }
     },
     onDetailLeftScrollEnd: function (event) {
@@ -1186,11 +1252,20 @@ export default {
       this.detailScrollOffsetY = value;
       this.detailScrollRawOffsetY = value;
       this.detailScrollPending = false;
-      if (this.inlinePlayerState === 'paused') this.scheduleInlineViewportUpdate(true, true);
+      if (this.inlinePlayerSession && !this.inlinePlayerFullscreen && !this.inlinePlaceholderSuspended && ['playing', 'paused'].indexOf(this.inlinePlayerState) >= 0) {
+        var player = this.getInlinePlayerRef();
+        if (player && typeof player.applyEmbeddedViewport === 'function') {
+          try { player.applyEmbeddedViewport({ final: true, generation: this.inlinePlayerGeneration }); } catch (e) {}
+        }
+        var self = this;
+        this.$nextTick(function () { self.inlineNativeScrollHidden = false; });
+      } else {
+        this.inlineNativeScrollHidden = false;
+      }
       this.recordInlineScroll('end');
     },
     scheduleInlineViewportUpdate: function (immediate, finalSync) {
-      if (!this.inlinePlayerSession || this.inlinePlayerFullscreen || this.inlinePlayerState !== 'paused') return;
+      if (!this.inlinePlayerSession || this.inlinePlayerFullscreen || this.inlinePlayerState !== 'paused' || this.inlinePlaceholderSuspended) return;
       var self = this;
       var apply = function () {
         self.detailScrollTimer = null;
@@ -1282,7 +1357,11 @@ export default {
     scheduleInlineControlsHide: function () {
       if (this.inlineControlsTimer) clearTimeout(this.inlineControlsTimer);
       var self = this;
-      this.inlineControlsTimer = setTimeout(function () { self.inlineControlsVisible = false; }, 4000);
+      this.inlineControlsTimer = setTimeout(function () {
+        self.inlineControlsVisible = false;
+        var player = self.getInlinePlayerRef();
+        if (player && typeof player.setControlsVisible === 'function') player.setControlsVisible(false);
+      }, 4000);
     },
     onInlineSurfaceGesture: function (eventType) {
       var source = String(eventType || 'tap');
@@ -1306,6 +1385,8 @@ export default {
         self.inlineSurfaceGestureTimer = null;
         self.inlineSurfaceGestureAt = 0;
         self.inlineControlsVisible = !self.inlineControlsVisible;
+        var player = self.getInlinePlayerRef();
+        if (player && typeof player.setControlsVisible === 'function') player.setControlsVisible(self.inlineControlsVisible);
         if (self.inlineControlsVisible) self.scheduleInlineControlsHide();
       }, 280);
     },
@@ -1525,18 +1606,21 @@ export default {
       if (phase === 'down') {
         if (state.phase !== 'idle') return;
         var geometry = this.inlineRenderGeometry;
-        var expectedGeneration = Number(geometry && geometry.geometryGeneration) || 0;
+        var expectedGeneration = Number(this.inlinePlayerSession && this.inlinePlayerSession.generation) || 0;
         if (source === 'native' && expectedGeneration && Number(payload.generation) !== expectedGeneration) return;
         var visibleRect = geometry && geometry.logicalVisible ? geometry.logicalVisible : this.inlinePlayerVisibleRect;
         var targetRect = geometry && geometry.logicalTarget ? geometry.logicalTarget : (this.inlinePlayerFullscreen ? { left: 0, top: 0, width: this.fullscreenLogicalWidth, height: this.fullscreenLogicalHeight } : this.inlinePlayerRect);
-        var insideVisible = source === 'native' ? payload.insideVisible === true : this.pointInsideRect(x, y, visibleRect);
+        // 窗口态的原生观察器故意覆盖完整逻辑屏幕，避免 scroller 滚动时
+        // 更新/重启触摸线程；命中必须按当前随 scroller 移动的 Canvas 计算。
+        var insideVisible = source === 'native' && this.inlinePlayerFullscreen
+          ? payload.insideVisible === true : this.pointInsideRect(x, y, visibleRect);
         var insideTarget = this.pointInsideRect(x, y, targetRect);
         var control = this.getInlineControlHit(x, y);
         if (!insideTarget && !control) return;
         this.inlineSwipeState = {
           phase: control ? 'control' : 'pending', pointerId: pointerId,
           source: source || '', generation: Number(payload.generation) || expectedGeneration,
-          geometryGeneration: expectedGeneration, visibleRect: Object.assign({}, visibleRect), targetRect: Object.assign({}, targetRect), startedInsideVisible: !!insideVisible,
+          geometryGeneration: Number(geometry && geometry.geometryGeneration) || 0, visibleRect: Object.assign({}, visibleRect), targetRect: Object.assign({}, targetRect), startedInsideVisible: !!insideVisible,
           startX: x, startY: y, lastX: x, lastY: y, startedAt: timestamp,
           startPosition: Number(this.inlinePlayerPosition) || 0,
           wasPlaying: this.inlinePlayerState === 'playing', pausedForGesture: false,
@@ -1555,6 +1639,12 @@ export default {
         if (state.phase === 'pending') {
           var verticalThreshold = swipeActivationThreshold(Number(state.targetRect && state.targetRect.height) || 1);
           if (Math.abs(dy) >= verticalThreshold && Math.abs(dy) >= Math.abs(dx) * 1.25) {
+            if (!this.inlinePlayerFullscreen) {
+              state.phase = 'cancelled';
+              this.inlineSwipeState = Object.assign({}, state);
+              this.recordInlineSystemGesture('scroll', state, 'delegated');
+              return;
+            }
             var targetMidpoint = Number(state.targetRect.left) + Number(state.targetRect.width) / 2;
             var systemKind = state.startX < targetMidpoint ? 'brightness' : 'volume';
             var systemStartValue = this.readInlineSystemValue(systemKind);
@@ -1690,6 +1780,8 @@ export default {
     },
     onInlineSeekResult: function (payload) {
       if (!payload) return;
+      var sessionGeneration = Number(payload.sessionGeneration) || 0;
+      if (!this.inlinePlayerSession || (sessionGeneration && sessionGeneration !== Number(this.inlinePlayerSession.generation))) return;
       var logState = this.inlinePendingSeekLog || { geometryGeneration: Number(this.inlineRenderGeometry && this.inlineRenderGeometry.geometryGeneration) || 0 };
       this.inlinePendingSeekLog = null;
       if (payload.ok === false) {
@@ -1818,6 +1910,9 @@ export default {
       this.inlinePlayerSession = null;
       this.inlinePlayerHasFrame = false;
       this.inlinePlayerState = 'idle';
+      this.inlinePlaceholderSuspended = false;
+      this.inlinePlaceholderSnapshot = null;
+      this.inlineNativeScrollHidden = false;
       this.inlinePlayerFullscreen = false;
       this.inlineControlsVisible = true;
       this.inlinePlayerPosition = 0;
@@ -1859,6 +1954,7 @@ export default {
       };
       this.inlinePlayerHasFrame = false;
       this.inlinePlayerState = 'loading';
+      this.inlineNativeScrollHidden = false;
       this.inlineControlsVisible = true;
       this.inlinePlayerFullscreen = false;
       this.inlinePlayerPosition = 0;
@@ -1890,6 +1986,25 @@ export default {
     getCommentImageUrl: function (url, mode) {
       return this.buildBiliImageVariant(url, mode === 'viewer' ? 1280 : 360);
     },
+    normalizeCommentImageInput: function (input) {
+      var source = input && typeof input === 'object' ? input : { url: input };
+      var url = String(source.url || source.img_src || source.src || '');
+      return {
+        url: url,
+        width: Math.max(0, Number(source.width || source.img_width || 0)),
+        height: Math.max(0, Number(source.height || source.img_height || 0))
+      };
+    },
+    commentImageIdentity: function (input) {
+      var descriptor = this.normalizeCommentImageInput(input);
+      var value = descriptor.url;
+      var hash = 2166136261;
+      for (var i = 0; i < value.length; i++) {
+        hash ^= value.charCodeAt(i);
+        hash = Math.imul ? Math.imul(hash, 16777619) : ((hash * 16777619) >>> 0);
+      }
+      return (hash >>> 0).toString(16) + ':' + value.length;
+    },
     commentImageTouchPoint: function (event) {
       var touches = event && event.changedTouches && event.changedTouches.length ? event.changedTouches : (event && event.touches);
       var source = touches && touches.length ? touches[0] : event;
@@ -1898,37 +2013,41 @@ export default {
       var y = Number(source.pageY !== undefined ? source.pageY : (source.clientY !== undefined ? source.clientY : source.y));
       return isFinite(x) && isFinite(y) ? { x: x, y: y } : null;
     },
-    onCommentImageTouch: function (phase, url, event) {
+    onCommentImageTouch: function (phase, input, event) {
+      var descriptor = this.normalizeCommentImageInput(input);
+      var identity = this.commentImageIdentity(descriptor);
       var point = this.commentImageTouchPoint(event);
       if (phase === 'down') {
-        this.commentImageTouchState = point ? { url: String(url || ''), x: point.x, y: point.y, moved: false } : null;
+        this.commentImageTouchState = point ? { identity: identity, picture: descriptor, x: point.x, y: point.y, moved: false } : null;
         return;
       }
       var state = this.commentImageTouchState;
-      if (!state || state.url !== String(url || '')) return;
+      if (!state || state.identity !== identity) return;
       if (point && (Math.abs(point.x - state.x) > 10 || Math.abs(point.y - state.y) > 10)) state.moved = true;
       if (phase === 'up') {
         this.commentImageTouchState = null;
-        if (!state.moved) this.openCommentImage(url, 'touch');
+        if (!state.moved) this.openCommentImage(state.picture, 'touch');
         else this.commentImageSuppressUntil = Date.now() + 500;
       } else if (phase === 'cancel') {
         this.commentImageTouchState = null;
         if (state.moved) this.commentImageSuppressUntil = Date.now() + 500;
       }
     },
-    openCommentImage: function (url, source) {
-      var normalized = this.getCommentImageUrl(url, 'viewer');
+    openCommentImage: function (input, source) {
+      var descriptor = this.normalizeCommentImageInput(input);
+      var normalized = this.getCommentImageUrl(descriptor.url, 'viewer');
       if (!normalized) return;
       var now = Date.now();
       if (now < Number(this.commentImageSuppressUntil || 0)) return;
-      var key = 'open:' + String(url || '').length;
+      var key = 'open:' + this.commentImageIdentity(descriptor);
       if (this.commentImageEventKey === key && now - this.commentImageEventAt < 360) return;
       if ((source === 'click' || source === 'tap') && now - this.commentImageEventAt < 360 && this.commentImageEventKey === key) return;
       this.commentImageEventKey = key;
       this.commentImageEventAt = now;
       this.commentImageViewerError = false;
-      this.commentImageViewerNaturalWidth = 0;
-      this.commentImageViewerNaturalHeight = 0;
+      this.commentImageViewerNaturalWidth = descriptor.width;
+      this.commentImageViewerNaturalHeight = descriptor.height;
+      this.commentImageLoadGeneration++;
       this.commentImageViewerUrl = normalized;
       this.recordBiliImageLog('viewer_open', 'comment', normalized);
     },
@@ -1941,7 +2060,11 @@ export default {
       var size = event && event.size ? event.size : {};
       var naturalWidth = Number(size.naturalWidth || size.width || 0);
       var naturalHeight = Number(size.naturalHeight || size.height || 0);
-      if (naturalWidth > 0 && naturalHeight > 0) {
+      // The Bilibili reply payload already carries the source dimensions.  On
+      // older Falcon image implementations the load event can report the
+      // resized bitmap dimensions instead; do not let that distort the viewer.
+      if (!(this.commentImageViewerNaturalWidth > 0 && this.commentImageViewerNaturalHeight > 0)
+          && naturalWidth > 0 && naturalHeight > 0) {
         this.commentImageViewerNaturalWidth = naturalWidth;
         this.commentImageViewerNaturalHeight = naturalHeight;
       }
@@ -1958,6 +2081,7 @@ export default {
       this.commentImageEventKey = key;
       this.commentImageEventAt = now;
       this.commentImageViewerUrl = '';
+      this.commentImageLoadGeneration++;
       this.commentImageViewerError = false;
       this.commentImageViewerNaturalWidth = 0;
       this.commentImageViewerNaturalHeight = 0;
@@ -2793,21 +2917,36 @@ export default {
       }
       if (payload.dash && typeof payload.dash === 'object') {
         var dashAudio = payload.dash.audio;
-        if (Array.isArray(dashAudio)) {
+        var appendDashAudio = function () {
+          if (!Array.isArray(dashAudio)) return;
           for (var k = 0; k < dashAudio.length; k++) {
             var audioItem = dashAudio[k] || {};
             this.appendPlayableUrlCandidate(urls, audioItem.base_url || audioItem.baseUrl || audioItem.url);
             this.appendPlayableUrlCandidate(urls, audioItem.backup_url || audioItem.backupUrl);
           }
-        }
+        }.bind(this);
         var dashVideo = payload.dash.video;
-        if (Array.isArray(dashVideo)) {
-          for (var m = 0; m < dashVideo.length; m++) {
-            var videoItem = dashVideo[m] || {};
+        var appendDashVideo = function () {
+          if (!Array.isArray(dashVideo)) return;
+          // 同清晰度优先 AVC/H.264（B站 codecid=7），避免低内存设备
+          // 因 HEVC/AV1 走软件解码。保持服务端原顺序作为稳定次级排序。
+          var ordered = dashVideo.map(function (item, index) { return { item: item || {}, index: index }; });
+          ordered.sort(function (a, b) {
+            var avcA = Number(a.item.codecid) === 7 || /avc1|h264/i.test(String(a.item.codecs || ''));
+            var avcB = Number(b.item.codecid) === 7 || /avc1|h264/i.test(String(b.item.codecs || ''));
+            var qualityA = Number(a.item.id || a.item.quality || 0);
+            var qualityB = Number(b.item.id || b.item.quality || 0);
+            if (qualityA === qualityB && avcA !== avcB) return avcA ? -1 : 1;
+            return a.index - b.index;
+          });
+          for (var m = 0; m < ordered.length; m++) {
+            var videoItem = ordered[m].item;
             this.appendPlayableUrlCandidate(urls, videoItem.base_url || videoItem.baseUrl || videoItem.url);
             this.appendPlayableUrlCandidate(urls, videoItem.backup_url || videoItem.backupUrl);
           }
-        }
+        }.bind(this);
+        if (preferAudio) { appendDashAudio(); appendDashVideo(); }
+        else { appendDashVideo(); appendDashAudio(); }
       }
       if (Array.isArray(payload.urls)) {
         for (var n = 0; n < payload.urls.length; n++) {
@@ -3263,6 +3402,7 @@ export default {
     },
     // ★ 打开详情时预载评论区
     prepareComments: function (v) {
+      this.commentsGeneration++;
       var oid = (v && v.aid) || (v && v.bvid ? this.bv2av(v.bvid) : 0);
       this.commentsOid = oid;
       if (oid && this.Fetch) {
@@ -3276,6 +3416,7 @@ export default {
       }
     },
     resetComments: function () {
+      this.commentsGeneration++;
       this.comments = [];
       this.commentsTop = [];
       this.commentsNext = 0;
@@ -3364,12 +3505,14 @@ export default {
 
     measureUiViewport: function () {
       var self = this;
-      // Keep UI layout in Falcon's design coordinate space. S6 uses a known
-      // 1.5x design canvas; X7 uses appRoot/window (the app globally declares
-      // a 936px viewport). VideoPlayerSurface owns the separate conversion to
-      // Shell/cfg native coordinates.
+      // Keep UI layout in Falcon's global 936px design coordinate space.  A
+      // hard-coded 1.5 multiplier made the S6 canvas 960px wide although the
+      // app declares 936px, pushing the right column and fullscreen controls
+      // beyond the visible edge. VideoPlayerSurface owns the separate mapping
+      // from these design coordinates to Shell/cfg native coordinates.
       if (isCvi && self.screenWidth > 0 && self.screenHeight > 0) {
-        if (self.applyUiViewport(self.screenWidth * 1.5, self.screenHeight * 1.5)) self.updateCardLayout(true);
+        var cviViewport = calculateFalconDesignViewport(self.screenWidth, self.screenHeight, 936);
+        if (self.applyUiViewport(cviViewport.width, cviViewport.height)) self.updateCardLayout(true);
         return;
       }
       var measured = false;
@@ -3434,7 +3577,10 @@ export default {
       this.screenHeight = logicalHeight || 266;
 
       if (!keepMeasuredViewport && !(this.uiViewportWidth > 0 && this.uiViewportHeight > 0)) {
-        if (isCvi) this.applyUiViewport(this.screenWidth * 1.5, this.screenHeight * 1.5);
+        if (isCvi) {
+          var cviViewport = calculateFalconDesignViewport(this.screenWidth, this.screenHeight, 936);
+          this.applyUiViewport(cviViewport.width, cviViewport.height);
+        }
         else this.applyUiViewport(this.screenWidth, this.screenHeight);
       }
 
@@ -4882,19 +5028,26 @@ export default {
     loadComments: function (reset) {
       if (!this.Fetch || !this.commentsOid) return;
       var self = this;
+      var generation = reset ? ++this.commentsGeneration : this.commentsGeneration;
+      var requestOid = this.commentsOid;
+      var requestMode = this.commentsMode;
       if (reset) {
         this.commentsNext = 0;
         this.comments = [];
         this.commentsTop = [];
         this.commentsEnd = false;
         this.commentsMsg = '';
+        // A reset supersedes any in-flight request. Its completion is guarded
+        // by generation, so it must not block the replacement request.
+        this.commentsLoading = false;
       }
       if (this.commentsEnd || this.commentsLoading) return;
       this.commentsLoading = true;
-      var url = 'https://api.bilibili.com/x/v2/reply/main?type=1&oid=' + this.commentsOid +
-        '&mode=' + this.commentsMode + '&plat=1&next=' + this.commentsNext;
+      var url = 'https://api.bilibili.com/x/v2/reply/main?type=1&oid=' + requestOid +
+        '&mode=' + requestMode + '&plat=1&next=' + this.commentsNext;
       this.Fetch.fetch(url, { method: 'GET', timeout: 10, headers: self.getBiliHeaders() })
         .then(function (res) {
+          if (generation !== self.commentsGeneration || requestOid !== self.commentsOid || requestMode !== self.commentsMode) return;
           self.commentsLoading = false;
           if (!res.ok) { self.commentsMsg = '评论加载失败'; return; }
           var d = null;
@@ -4913,6 +5066,7 @@ export default {
           if (typeof cursor.next === 'number') self.commentsNext = cursor.next;
           self.commentsEnd = !!(cursor.is_end || typeof cursor.next !== 'number');
         }).catch(function () {
+          if (generation !== self.commentsGeneration || requestOid !== self.commentsOid || requestMode !== self.commentsMode) return;
           self.commentsLoading = false;
           self.commentsMsg = '评论加载失败';
         });

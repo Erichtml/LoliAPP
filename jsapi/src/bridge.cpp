@@ -12,6 +12,8 @@
 #include "Fetch/Fetch.hpp"
 #include "RimeIme/RimeIme.h"
 #include "Datas/Datas.h"
+#include "FalconSurfaceProbe/FalconSurfaceProbeBridge.h"
+#include "FalconSurfaceProbe/FalconSurfaceProbe.h"
 
 static std::vector<std::string> exportList = {
     "Shell",
@@ -19,7 +21,8 @@ static std::vector<std::string> exportList = {
     "Files",
     "Fetch",
     "RimeIme",
-    "Dbase"
+    "Dbase",
+    "FalconSurfaceProbe"
 };
 
 namespace {
@@ -34,6 +37,7 @@ void cleanupBridgeResources() {
     FetchAsyncManager::ReleaseAll();
     RimeImeBridge::ForceReleaseAll();
     DatasBridge::ForceReleaseAll();
+    FalconSurfaceProbe::instance().stop();
 }
 
 void onBridgeLifecycle(JQuick::LifecycleState state, const std::string& appid) {
@@ -72,6 +76,7 @@ static int module_init(JSContext *ctx, JSModuleDef *m) {
     env->setModuleExport("Fetch", FetchBridge::CreateClass(env.get()));
     env->setModuleExport("RimeIme", RimeImeBridge::CreateClass(env.get()));
     env->setModuleExport("Dbase", DatasBridge::CreateClass(env.get()));
+    env->setModuleExport("FalconSurfaceProbe", FalconSurfaceProbeBridge::CreateClass(env.get()));
 
     env->setModuleExportDone(JS_UNDEFINED, exportList);
     return 0;

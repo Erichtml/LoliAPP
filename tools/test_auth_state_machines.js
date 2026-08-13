@@ -57,7 +57,8 @@ async function testBili() {
       return Promise.resolve({ dataUrl: qr.createDataURL(4, 4), stats: { slices: 3, maxSliceMs: 1, matrixMs: 1, elapsedMs: 3 } });
     },
     isValidQrDataUrl: function (value) { return typeof value === 'string' && value.indexOf('data:image/gif;base64,') === 0; },
-    VideoPlayerSurface: {}
+    VideoPlayerSurface: {},
+    VideoSurfacePlaceholder: {}
   });
   const methods = bili.methods;
   const parser = instance(bili);

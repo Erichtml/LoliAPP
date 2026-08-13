@@ -16,8 +16,11 @@ function pad2(value) { return String(value).padStart(2, '0'); }
 
 const buildCode = (date => `${date.getFullYear()}${pad2(date.getMonth() + 1)}${pad2(date.getDate())}${pad2(date.getHours())}${pad2(date.getMinutes())}`)(new Date());
 const clib = process.env.LOLIAPP_CLIB || process.env.CLIB || readValue(versionFile, /export const clib = '([^']+)'/, 'glibc');
+const nativeTarget = String(process.env.LOLIAPP_NATIVE_TARGET || '').trim().toLowerCase();
 const isCvi = process.env.ISCVI !== undefined
   ? process.env.ISCVI === 'true'
+  : nativeTarget === 's6'
+    ? true
   : readValue(versionFile, /export const isCvi = (true|false)/, 'false') === 'true';
 
 const output =
@@ -30,4 +33,4 @@ const output =
   `export const isCvi = ${isCvi};\n`;
 
 fs.writeFileSync(versionFile, output, 'utf8');
-process.stdout.write(`Generated ui version: version=${pkg.version} buildCode=${buildCode} appid=${pkg.appid}\n`);
+process.stdout.write(`Generated ui version: version=${pkg.version} buildCode=${buildCode} appid=${pkg.appid} target=${nativeTarget || 'default'} isCvi=${isCvi}\n`);

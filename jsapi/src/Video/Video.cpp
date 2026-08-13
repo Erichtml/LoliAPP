@@ -42,6 +42,43 @@ struct RealGError {
     char* message;
 };
 
+struct GstSample;
+struct GstBuffer;
+struct GstMemory;
+struct GstMapInfo {
+    GstMemory* memory;
+    int flags;
+    unsigned char* data;
+    size_t size;
+    size_t maxsize;
+    void* user_data[4];
+    void* reserved[4];
+};
+
+struct GstAppRuntime {
+    void* appHandle = nullptr;
+    GstSample* (*tryPullSample)(void*, unsigned long long) = nullptr;
+    GstBuffer* (*sampleGetBuffer)(GstSample*) = nullptr;
+    int (*bufferMap)(GstBuffer*, GstMapInfo*, int) = nullptr;
+    void (*bufferUnmap)(GstBuffer*, GstMapInfo*) = nullptr;
+    bool ready = false;
+
+    static GstAppRuntime& get() {
+        static GstAppRuntime runtime;
+        static std::once_flag once;
+        std::call_once(once, [&]() {
+            const char* paths[] = { "libgstapp-1.0.so.0", "libgstapp-1.0.so", nullptr };
+            for (int i = 0; paths[i] && !runtime.appHandle; ++i) runtime.appHandle = dlopen(paths[i], RTLD_LAZY | RTLD_LOCAL);
+            if (runtime.appHandle) runtime.tryPullSample = reinterpret_cast<decltype(runtime.tryPullSample)>(dlsym(runtime.appHandle, "gst_app_sink_try_pull_sample"));
+            runtime.sampleGetBuffer = reinterpret_cast<decltype(runtime.sampleGetBuffer)>(dlsym(RTLD_DEFAULT, "gst_sample_get_buffer"));
+            runtime.bufferMap = reinterpret_cast<decltype(runtime.bufferMap)>(dlsym(RTLD_DEFAULT, "gst_buffer_map"));
+            runtime.bufferUnmap = reinterpret_cast<decltype(runtime.bufferUnmap)>(dlsym(RTLD_DEFAULT, "gst_buffer_unmap"));
+            runtime.ready = runtime.tryPullSample && runtime.sampleGetBuffer && runtime.bufferMap && runtime.bufferUnmap;
+        });
+        return runtime;
+    }
+};
+
 // ---------------------------------------------------------
 // GstLib Implementation
 // ---------------------------------------------------------
@@ -746,6 +783,7 @@ VideoBridge::~VideoBridge() {
 }
 
 void VideoBridge::cleanup() {
+    stopRgbPullThread();
     stopHoleTouchMonitor();
     if (danmakuOverlay_) danmakuOverlay_->release();
     if (pipeline && GstLib::get().loaded) {
@@ -755,6 +793,8 @@ void VideoBridge::cleanup() {
     }
     videoAudioOutputDevice_.clear();
     current_playback_rate = 1.0;
+    std::lock_guard<std::mutex> surfaceLock(surfaceMutex_);
+    surfaceActive_ = false; surfaceSuspended_ = false; surfaceGeneration_ = 0; surfaceExcludedRects_.clear();
 }
 
 void VideoBridge::cleanupAudio() {
@@ -1052,9 +1092,26 @@ void VideoBridge::play(JQUTIL_NS::JQFunctionInfo &info) {
                                   + std::to_string(w) + ","
                                   + std::to_string(h) + ">";
 
-    std::string video_sink = "kmssink name=loli_video_sink plane-id=75 driver-name=rockchip "
-                             "sync=true force-aspect-ratio=true "
-                             "render-rectangle=\"" + render_rect + "\"";
+    bool rgbRequested = false;
+    int rgbWidth = 0, rgbHeight = 0, rgbFps = 20;
+    {
+        std::lock_guard<std::mutex> lock(rgbMutex_);
+        rgbRequested = rgbBound_ && rgbInlineMode_ && GstAppRuntime::get().ready;
+        rgbWidth = rgbWidth_; rgbHeight = rgbHeight_; rgbFps = rgbFps_;
+    }
+    const std::string kmsSink = "kmssink name=loli_video_sink plane-id=75 driver-name=rockchip "
+                                "sync=true force-aspect-ratio=true render-rectangle=\"" + render_rect + "\"";
+    std::string video_sink = kmsSink;
+    if (rgbRequested) {
+        const std::string fullRotate = rotate ? "videoflip video-direction=90l qos=false ! " : "";
+        video_sink = "tee name=loli_video_tee "
+                     "loli_video_tee. ! queue leaky=downstream max-size-buffers=1 ! "
+                     "valve name=loli_rgb_valve drop=false ! videorate drop-only=true ! "
+                     "video/x-raw,framerate=" + std::to_string(std::max(1, std::min(20, rgbFps))) + "/1 ! "
+                     "videoscale ! videoconvert ! video/x-raw,format=BGRA,width=" + std::to_string(rgbWidth) + ",height=" + std::to_string(rgbHeight) + " ! "
+                     "appsink name=loli_rgb_sink max-buffers=1 drop=true sync=false emit-signals=false "
+                     "loli_video_tee. ! queue leaky=downstream max-size-buffers=2 ! valve name=loli_kms_valve drop=true ! " + fullRotate + kmsSink;
+    }
 
     // 设备缺少 scaletempo 等保调插件，这里保持基础音频链路，优先保证可播放。
     // BlueALSA A2DP 需要更大的缓冲防止分片切换时欠载卡顿
@@ -1069,10 +1126,9 @@ void VideoBridge::play(JQUTIL_NS::JQFunctionInfo &info) {
     std::string audio_tail_encoded = "queue max-size-buffers=0 max-size-time=1500000000 max-size-bytes=0 ! "
                                      "decodebin ! audioconvert ! audioresample ! " + alsa_sink_str;
 
-    std::string rotation_str = rotate ? "rotation=270 " : "";
-    std::string generic_rotate_filter = rotate ? "! videoflip video-direction=90l qos=false " : "";
+    std::string rotation_str = (rotate && !rgbRequested) ? "rotation=270 " : "";
+    std::string generic_rotate_filter = (rotate && !rgbRequested) ? "! videoflip video-direction=90l qos=false " : "";
     bool localAvi = isLocalAviPath(path);
-    const bool dashM4s = isLikelyDashM4sPath(path);
     bool isHls = path.find(".m3u8") != std::string::npos ||
                  path.find(".m3u")  != std::string::npos ||
                  path.find("mpegurl") != std::string::npos;
@@ -1101,7 +1157,7 @@ void VideoBridge::play(JQUTIL_NS::JQFunctionInfo &info) {
                         "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36\\r\\n"
                         "Origin: https://www.bilibili.com\"";
         }
-        if (localAvi || dashM4s) {
+        if (localAvi) {
             if (isHttpUrl(path)) {
                 pipeStr = "souphttpsrc location=\"" + path + "\" blocksize=65536 " + httpExtra +
                           "! decodebin name=d "
@@ -1115,7 +1171,7 @@ void VideoBridge::play(JQUTIL_NS::JQFunctionInfo &info) {
             return pipeStr;
         }
 
-        if (!rotate || forceDecodebin) {
+        if ((!rotate && !rgbRequested && !isLikelyDashM4sPath(path)) || forceDecodebin) {
             if (isHttpUrl(path)) {
                 pipeStr = "souphttpsrc location=\"" + path + "\" blocksize=65536 " + httpExtra +
                           "! decodebin name=d "
@@ -1136,11 +1192,11 @@ void VideoBridge::play(JQUTIL_NS::JQFunctionInfo &info) {
                       "! queue max-size-buffers=0 max-size-time=2500000000 max-size-bytes=0 "
                       "! qtdemux name=d "
                       "d.video_0 ! queue max-size-buffers=50 max-size-time=2500000000 max-size-bytes=0 "
-                      "! h264parse ! mppvideodec " + rotation_str +
+                      "! h264parse ! mppvideodec name=loli_video_decoder " + rotation_str +
                       "! " + video_sink;
         } else {
             pipeStr = "filesrc location=\"" + path + "\" ! qtdemux name=d "
-                      "d.video_0 ! queue max-size-buffers=50 max-size-time=1500000000 max-size-bytes=0 ! h264parse ! mppvideodec " + rotation_str +
+                      "d.video_0 ! queue max-size-buffers=50 max-size-time=1500000000 max-size-bytes=0 ! h264parse ! mppvideodec name=loli_video_decoder " + rotation_str +
                       "! " + video_sink;
         }
         if (includeAudio) pipeStr += " d.audio_0 ! " + audio_tail_encoded;
@@ -1176,7 +1232,7 @@ void VideoBridge::play(JQUTIL_NS::JQFunctionInfo &info) {
             escaped_vs.replace(p, 1, "\\\"");
             p += 2;
         }
-        std::string vs_bin = rotate
+        std::string vs_bin = (rotate && !rgbRequested)
             ? "videoconvert ! videoflip video-direction=90l qos=false ! " + escaped_vs
             : escaped_vs;
         std::string as_bin = "audioconvert ! audioresample ! " + alsa_sink_str;
@@ -1186,15 +1242,21 @@ void VideoBridge::play(JQUTIL_NS::JQFunctionInfo &info) {
                               "flags=0x17";
         printf("[Video] HLS detected, using playbin3\n");
         ok = launchAndPlay(pipeStr);
-    } else if (localAvi || dashM4s) {
+    } else if (localAvi) {
         ok = launchAndPlay(buildPipeStr(false, true));
     } else {
-        if (rotate) ok = launchAndPlay(buildPipeStr(true, false));
+        bool explicitMpp = false;
+        if (rotate || rgbRequested || isLikelyDashM4sPath(path)) { ok = launchAndPlay(buildPipeStr(true, false)); explicitMpp = ok; }
         if (!ok) ok = launchAndPlay(buildPipeStr(true, true));
         if (!ok) ok = launchAndPlay(buildPipeStr(false, true));
-        if (!ok && rotate) ok = launchAndPlay(buildPipeStr(false, false));
+        if (!ok && (rotate || rgbRequested || isLikelyDashM4sPath(path))) { ok = launchAndPlay(buildPipeStr(false, false)); explicitMpp = ok; }
+        decoderBackend_ = explicitMpp ? "rockchip-mpp" : "software";
+        decoderHardware_ = explicitMpp;
+        decoderCodec_ = explicitMpp || isLikelyDashM4sPath(path) ? "h264" : "unknown";
+        decoderFallbackReason_ = explicitMpp ? "" : "decodebin_selected";
     }
     videoAudioOutputDevice_ = ok ? audioDevice : "";
+    if (ok && rgbRequested) startRgbPullThread();
     info.GetReturnValue().Set(JS_NewBool(ctx, ok));
 }
 
@@ -2997,6 +3059,371 @@ void VideoBridge::setRenderViewport(JQUTIL_NS::JQFunctionInfo& info) {
     info.GetReturnValue().Set(JS_NewBool(ctx, ok));
 }
 
+static VideoBridge::SurfaceRect readSurfaceRect(JSContext* ctx, JSValueConst owner, const char* property) {
+    VideoBridge::SurfaceRect result;
+    JSValue rect = property ? JS_GetPropertyStr(ctx, owner, property) : JS_DupValue(ctx, owner);
+    if (JS_IsObject(rect)) {
+        result.x = jsObjectInt(ctx, rect, "x", jsObjectInt(ctx, rect, "left"));
+        result.y = jsObjectInt(ctx, rect, "y", jsObjectInt(ctx, rect, "top"));
+        result.width = jsObjectInt(ctx, rect, "width");
+        result.height = jsObjectInt(ctx, rect, "height");
+    }
+    JS_FreeValue(ctx, rect);
+    return result;
+}
+
+static bool validSurfaceRect(const VideoBridge::SurfaceRect& rect) {
+    return rect.x >= -10000 && rect.y >= -10000 && rect.x <= 10000 && rect.y <= 10000 &&
+           rect.width > 0 && rect.height > 0 && rect.width <= 10000 && rect.height <= 10000;
+}
+
+static JSValue surfaceSnapshotResult(JSContext* ctx, bool ok, long long position) {
+    JSValue result = JS_NewObject(ctx);
+    JS_SetPropertyStr(ctx, result, "ok", JS_NewBool(ctx, ok));
+    JS_SetPropertyStr(ctx, result, "position", JS_NewInt64(ctx, position));
+    JSValue snapshot = JS_NewObject(ctx);
+    JS_SetPropertyStr(ctx, snapshot, "available", JS_NewBool(ctx, false));
+    JS_SetPropertyStr(ctx, snapshot, "format", JS_NewString(ctx, "none"));
+    JS_SetPropertyStr(ctx, result, "snapshot", snapshot);
+    return result;
+}
+
+void VideoBridge::getSurfaceCapabilities(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext();
+    JSValue result = JS_NewObject(ctx);
+    JS_SetPropertyStr(ctx, result, "continuousTouch", JS_NewBool(ctx, true));
+    JS_SetPropertyStr(ctx, result, "snapshot", JS_NewBool(ctx, false));
+    JS_SetPropertyStr(ctx, result, "hotRect", JS_NewBool(ctx, true));
+    JS_SetPropertyStr(ctx, result, "viewportCrop", JS_NewBool(ctx, true));
+    JS_SetPropertyStr(ctx, result, "danmakuOverlay", JS_NewBool(ctx, true));
+    info.GetReturnValue().Set(result);
+}
+
+void VideoBridge::openSurface(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext();
+    JSValue result = JS_NewObject(ctx);
+    bool ok = false;
+    if (info.Length() >= 1 && JS_IsObject(info[0])) {
+        const uint32_t generation = static_cast<uint32_t>(std::max(0, jsObjectInt(ctx, info[0], "generation")));
+        const SurfaceRect target = readSurfaceRect(ctx, info[0], "targetRect");
+        HoleTouchConfig touch;
+        touch.streamV2 = true;
+        touch.generation = generation;
+        JSValue touchValue = JS_GetPropertyStr(ctx, info[0], "touch");
+        JSValue logicalRect = JS_IsObject(touchValue) ? JS_GetPropertyStr(ctx, touchValue, "logicalRect") : JS_UNDEFINED;
+        JSValue visibleRect = JS_IsObject(touchValue) ? JS_GetPropertyStr(ctx, touchValue, "visibleRect") : JS_UNDEFINED;
+        JSValue screen = JS_GetPropertyStr(ctx, info[0], "screen");
+        if (JS_IsObject(logicalRect)) {
+            touch.logicalX = jsObjectInt(ctx, logicalRect, "x", jsObjectInt(ctx, logicalRect, "left"));
+            touch.logicalY = jsObjectInt(ctx, logicalRect, "y", jsObjectInt(ctx, logicalRect, "top"));
+            touch.logicalW = jsObjectInt(ctx, logicalRect, "width");
+            touch.logicalH = jsObjectInt(ctx, logicalRect, "height");
+        } else {
+            touch.logicalX = target.x; touch.logicalY = target.y; touch.logicalW = target.width; touch.logicalH = target.height;
+        }
+        if (JS_IsObject(visibleRect)) {
+            touch.visibleX = jsObjectInt(ctx, visibleRect, "x", jsObjectInt(ctx, visibleRect, "left"));
+            touch.visibleY = jsObjectInt(ctx, visibleRect, "y", jsObjectInt(ctx, visibleRect, "top"));
+            touch.visibleW = jsObjectInt(ctx, visibleRect, "width");
+            touch.visibleH = jsObjectInt(ctx, visibleRect, "height");
+        } else {
+            touch.visibleX = touch.logicalX; touch.visibleY = touch.logicalY; touch.visibleW = touch.logicalW; touch.visibleH = touch.logicalH;
+        }
+        touch.screenW = JS_IsObject(screen) ? jsObjectInt(ctx, screen, "width") : touch.logicalW;
+        touch.screenH = JS_IsObject(screen) ? jsObjectInt(ctx, screen, "height") : touch.logicalH;
+        touch.touchRotation = JS_IsObject(touchValue) ? jsObjectInt(ctx, touchValue, "rotation") : 0;
+        touch.touchOffsetX = JS_IsObject(touchValue) ? jsObjectInt(ctx, touchValue, "offsetX") : 0;
+        touch.touchOffsetY = JS_IsObject(touchValue) ? jsObjectInt(ctx, touchValue, "offsetY") : 0;
+        touch.touchDevice = JS_IsObject(touchValue) ? jsObjectString(ctx, touchValue, "device") : std::string();
+        JS_FreeValue(ctx, logicalRect); JS_FreeValue(ctx, visibleRect); JS_FreeValue(ctx, touchValue); JS_FreeValue(ctx, screen);
+        if (generation > 0 && validSurfaceRect(target) && pipeline) {
+            std::lock_guard<std::mutex> lock(surfaceMutex_);
+            surfaceGeneration_ = generation;
+            surfaceTargetRect_ = target;
+            surfaceTouchConfig_ = touch;
+            surfaceActive_ = true;
+            surfaceSuspended_ = false;
+            surfaceExcludedRects_.clear();
+            JSValue excluded = JS_GetPropertyStr(ctx, info[0], "excludedRects");
+            if (JS_IsArray(ctx, excluded)) {
+                JSValue lengthValue = JS_GetPropertyStr(ctx, excluded, "length"); int32_t length = 0; JS_ToInt32(ctx, &length, lengthValue); JS_FreeValue(ctx, lengthValue);
+                for (int32_t i = 0; i < std::min(length, 32); ++i) {
+                    JSValue item = JS_GetPropertyUint32(ctx, excluded, static_cast<uint32_t>(i));
+                    SurfaceRect rect = readSurfaceRect(ctx, item, nullptr); JS_FreeValue(ctx, item);
+                    if (validSurfaceRect(rect)) surfaceExcludedRects_.push_back(rect);
+                }
+            }
+            JS_FreeValue(ctx, excluded);
+            ok = startHoleTouchMonitor(surfaceTouchConfig_);
+            // A missing touch device must not make video opening fail. The UI
+            // can select its DOM fallback from inputBackend.
+            if (!ok) ok = true;
+        }
+    }
+    JS_SetPropertyStr(ctx, result, "ok", JS_NewBool(ctx, ok));
+    JS_SetPropertyStr(ctx, result, "inputBackend", JS_NewString(ctx, holeTouchRunning_.load() ? "native" : "dom"));
+    JS_SetPropertyStr(ctx, result, "snapshotBackend", JS_NewString(ctx, "none"));
+    info.GetReturnValue().Set(result);
+}
+
+void VideoBridge::updateSurface(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext(); bool ok = false;
+    if (info.Length() >= 1 && JS_IsObject(info[0])) {
+        const uint32_t generation = static_cast<uint32_t>(std::max(0, jsObjectInt(ctx, info[0], "generation")));
+        const SurfaceRect target = readSurfaceRect(ctx, info[0], "targetRect");
+        JSValue visibleValue = JS_GetPropertyStr(ctx, info[0], "visible");
+        const bool visible = JS_IsUndefined(visibleValue) || JS_ToBool(ctx, visibleValue) == 1;
+        JS_FreeValue(ctx, visibleValue);
+        HoleTouchConfig updatedTouch;
+        bool hasTouch = false;
+        std::vector<SurfaceRect> updatedExcluded;
+        JSValue touchValue = JS_GetPropertyStr(ctx, info[0], "touch");
+        if (JS_IsObject(touchValue)) {
+            JSValue logicalRect = JS_GetPropertyStr(ctx, touchValue, "logicalRect");
+            JSValue visibleRect = JS_GetPropertyStr(ctx, touchValue, "visibleRect");
+            if (JS_IsObject(logicalRect)) {
+                updatedTouch.streamV2 = true; updatedTouch.generation = generation;
+                updatedTouch.logicalX = jsObjectInt(ctx, logicalRect, "x", jsObjectInt(ctx, logicalRect, "left"));
+                updatedTouch.logicalY = jsObjectInt(ctx, logicalRect, "y", jsObjectInt(ctx, logicalRect, "top"));
+                updatedTouch.logicalW = jsObjectInt(ctx, logicalRect, "width"); updatedTouch.logicalH = jsObjectInt(ctx, logicalRect, "height");
+                if (JS_IsObject(visibleRect)) {
+                    updatedTouch.visibleX = jsObjectInt(ctx, visibleRect, "x", jsObjectInt(ctx, visibleRect, "left"));
+                    updatedTouch.visibleY = jsObjectInt(ctx, visibleRect, "y", jsObjectInt(ctx, visibleRect, "top"));
+                    updatedTouch.visibleW = jsObjectInt(ctx, visibleRect, "width"); updatedTouch.visibleH = jsObjectInt(ctx, visibleRect, "height");
+                } else {
+                    updatedTouch.visibleX = updatedTouch.logicalX; updatedTouch.visibleY = updatedTouch.logicalY; updatedTouch.visibleW = updatedTouch.logicalW; updatedTouch.visibleH = updatedTouch.logicalH;
+                }
+                updatedTouch.touchRotation = jsObjectInt(ctx, touchValue, "rotation");
+                updatedTouch.touchOffsetX = jsObjectInt(ctx, touchValue, "offsetX"); updatedTouch.touchOffsetY = jsObjectInt(ctx, touchValue, "offsetY");
+                updatedTouch.touchDevice = jsObjectString(ctx, touchValue, "device"); hasTouch = updatedTouch.logicalW > 0 && updatedTouch.logicalH > 0;
+                updatedTouch.screenW = jsObjectInt(ctx, touchValue, "screenWidth", updatedTouch.logicalW);
+                updatedTouch.screenH = jsObjectInt(ctx, touchValue, "screenHeight", updatedTouch.logicalH);
+            }
+            JS_FreeValue(ctx, logicalRect); JS_FreeValue(ctx, visibleRect);
+        }
+        JS_FreeValue(ctx, touchValue);
+        JSValue excluded = JS_GetPropertyStr(ctx, info[0], "excludedRects");
+        if (JS_IsArray(ctx, excluded)) {
+            JSValue lengthValue = JS_GetPropertyStr(ctx, excluded, "length"); int32_t length = 0; JS_ToInt32(ctx, &length, lengthValue); JS_FreeValue(ctx, lengthValue);
+            for (int32_t i = 0; i < std::min(length, 32); ++i) {
+                JSValue item = JS_GetPropertyUint32(ctx, excluded, static_cast<uint32_t>(i)); SurfaceRect rect = readSurfaceRect(ctx, item, nullptr); JS_FreeValue(ctx, item);
+                if (validSurfaceRect(rect)) updatedExcluded.push_back(rect);
+            }
+        }
+        JS_FreeValue(ctx, excluded);
+        std::lock_guard<std::mutex> lock(surfaceMutex_);
+        if (surfaceActive_ && generation == surfaceGeneration_ && validSurfaceRect(target)) {
+            SurfaceRect applied = target;
+            if (!visible) { applied.x = -9999; applied.y = -9999; applied.width = 1; applied.height = 1; }
+            auto& gst = GstLib::get();
+            void* sink = pipeline && gst.gst_bin_get_by_name ? gst.gst_bin_get_by_name(pipeline, "loli_video_sink") : nullptr;
+            if (sink && gst.gst_video_overlay_set_render_rectangle) {
+                gst.gst_video_overlay_set_render_rectangle(sink, applied.x, applied.y, applied.width, applied.height);
+                surfaceTargetRect_ = target;
+                surfaceExcludedRects_ = updatedExcluded;
+                { std::lock_guard<std::mutex> geometryLock(renderGeometryMutex_); renderRectX_ = applied.x; renderRectY_ = applied.y; renderRectW_ = applied.width; renderRectH_ = applied.height; ++renderGeometryRevision_; }
+                ok = true;
+            }
+            if (sink && gst.gst_object_unref) gst.gst_object_unref(sink);
+            if (ok && visible && hasTouch) { surfaceTouchConfig_ = updatedTouch; startHoleTouchMonitor(surfaceTouchConfig_); }
+            else if (ok && !visible) stopHoleTouchMonitor();
+        }
+    }
+    info.GetReturnValue().Set(JS_NewBool(ctx, ok));
+}
+
+void VideoBridge::suspendSurface(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext(); bool ok = false; long long position = 0;
+    if (info.Length() >= 1 && JS_IsObject(info[0])) {
+        const uint32_t generation = static_cast<uint32_t>(std::max(0, jsObjectInt(ctx, info[0], "generation")));
+        std::lock_guard<std::mutex> lock(surfaceMutex_);
+        if (surfaceActive_ && generation == surfaceGeneration_ && pipeline) {
+            auto& gst = GstLib::get(); GstState state = GST_STATE_NULL, pending = GST_STATE_NULL;
+            if (gst.gst_element_get_state) gst.gst_element_get_state(pipeline, &state, &pending, 0);
+            surfacePausedBeforeSuspend_ = state == GST_STATE_PAUSED;
+            long long ns = 0; if (gst.gst_element_query_position && gst.gst_element_query_position(pipeline, GST_FORMAT_TIME, &ns)) position = ns / GST_MSECOND;
+            gst.gst_element_set_state(pipeline, GST_STATE_PAUSED);
+            stopHoleTouchMonitor();
+            if (danmakuOverlay_) { danmakuOverlay_->clear(); danmakuOverlay_->release(); }
+            void* sink = gst.gst_bin_get_by_name ? gst.gst_bin_get_by_name(pipeline, "loli_video_sink") : nullptr;
+            if (sink && gst.gst_video_overlay_set_render_rectangle) gst.gst_video_overlay_set_render_rectangle(sink, -9999, -9999, 1, 1);
+            if (sink && gst.gst_object_unref) gst.gst_object_unref(sink);
+            surfaceSuspended_ = true; ok = true;
+        }
+    }
+    info.GetReturnValue().Set(surfaceSnapshotResult(ctx, ok, position));
+}
+
+void VideoBridge::resumeSurface(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext(); bool ok = false;
+    if (info.Length() >= 1 && JS_IsObject(info[0])) {
+        const uint32_t generation = static_cast<uint32_t>(std::max(0, jsObjectInt(ctx, info[0], "generation")));
+        const SurfaceRect target = readSurfaceRect(ctx, info[0], "targetRect");
+        JSValue pausedValue = JS_GetPropertyStr(ctx, info[0], "paused"); const bool paused = JS_ToBool(ctx, pausedValue) == 1; JS_FreeValue(ctx, pausedValue);
+        std::lock_guard<std::mutex> lock(surfaceMutex_);
+        if (surfaceActive_ && generation == surfaceGeneration_ && pipeline && validSurfaceRect(target)) {
+            auto& gst = GstLib::get(); void* sink = gst.gst_bin_get_by_name ? gst.gst_bin_get_by_name(pipeline, "loli_video_sink") : nullptr;
+            if (sink && gst.gst_video_overlay_set_render_rectangle) {
+                gst.gst_video_overlay_set_render_rectangle(sink, target.x, target.y, target.width, target.height);
+                surfaceTargetRect_ = target; surfaceTouchConfig_.generation = generation;
+                startHoleTouchMonitor(surfaceTouchConfig_);
+                gst.gst_element_set_state(pipeline, paused ? GST_STATE_PAUSED : GST_STATE_PLAYING);
+                surfaceSuspended_ = false; ok = true;
+            }
+            if (sink && gst.gst_object_unref) gst.gst_object_unref(sink);
+        }
+    }
+    info.GetReturnValue().Set(JS_NewBool(ctx, ok));
+}
+
+void VideoBridge::pollSurfaceEvents(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext(); JSValue array = JS_NewArray(ctx); uint32_t index = 0;
+    uint32_t generation = 0; bool active = false; std::vector<SurfaceRect> excludedRects;
+    {
+        std::lock_guard<std::mutex> surfaceLock(surfaceMutex_);
+        generation = surfaceGeneration_; active = surfaceActive_ && !surfaceSuspended_; excludedRects = surfaceExcludedRects_;
+    }
+    std::lock_guard<std::mutex> touchLock(holeTouchMutex_);
+    while (!holeTouchQueue_.empty()) {
+        const HoleTouchEvent event = holeTouchQueue_.front(); holeTouchQueue_.pop_front();
+        if (!active || event.generation != generation) continue;
+        bool excluded = false;
+        for (const SurfaceRect& rect : excludedRects) if (event.x >= rect.x && event.y >= rect.y && event.x < rect.x + rect.width && event.y < rect.y + rect.height) { excluded = true; break; }
+        JSValue object = JS_NewObject(ctx);
+        JS_SetPropertyStr(ctx, object, "version", JS_NewInt32(ctx, 2));
+        JS_SetPropertyStr(ctx, object, "generation", JS_NewInt32(ctx, static_cast<int32_t>(event.generation)));
+        JS_SetPropertyStr(ctx, object, "phase", JS_NewString(ctx, event.phase.c_str()));
+        JS_SetPropertyStr(ctx, object, "pointerId", JS_NewInt32(ctx, event.pointerId));
+        JS_SetPropertyStr(ctx, object, "x", JS_NewInt32(ctx, event.x)); JS_SetPropertyStr(ctx, object, "y", JS_NewInt32(ctx, event.y));
+        JS_SetPropertyStr(ctx, object, "timestamp", JS_NewInt64(ctx, event.timestampMs));
+        JS_SetPropertyStr(ctx, object, "insideVisible", JS_NewBool(ctx, event.insideVisible));
+        // Falcon's page-root hole may consume the Vue button touch even when
+        // the button is visually above it.  Preserve excluded touches and let
+        // VideoSurface route them to the precise control hit boxes; they are
+        // excluded from *video gestures*, not from the event stream itself.
+        JS_SetPropertyStr(ctx, object, "excluded", JS_NewBool(ctx, excluded));
+        JS_DefinePropertyValueUint32(ctx, array, index++, object, JS_PROP_C_W_E);
+    }
+    info.GetReturnValue().Set(array);
+}
+
+void VideoBridge::closeSurface(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext(); bool ok = false;
+    if (info.Length() >= 1 && JS_IsObject(info[0])) {
+        const uint32_t generation = static_cast<uint32_t>(std::max(0, jsObjectInt(ctx, info[0], "generation")));
+        {
+            std::lock_guard<std::mutex> lock(surfaceMutex_);
+            if (surfaceActive_ && generation == surfaceGeneration_) {
+                surfaceActive_ = false; surfaceSuspended_ = false; surfaceGeneration_ = 0; surfaceExcludedRects_.clear(); ok = true;
+            }
+        }
+        if (ok) cleanup();
+    }
+    info.GetReturnValue().Set(JS_NewBool(ctx, ok));
+}
+
+void VideoBridge::resetRgbSlotsLocked() {
+    for (auto& slot : rgbBuffers_) { slot.data = nullptr; slot.size = 0; slot.state = RgbBufferSlot::Free; slot.sequence = 0; }
+    rgbSequence_ = rgbDelivered_ = rgbDropped_ = rgbPending_ = 0;
+}
+
+void VideoBridge::startRgbPullThread() {
+    if (rgbPullRunning_.exchange(true)) return;
+    rgbPullThread_ = std::thread(&VideoBridge::rgbPullLoop, this);
+}
+
+void VideoBridge::stopRgbPullThread() {
+    if (!rgbPullRunning_.exchange(false)) return;
+    if (rgbPullThread_.joinable()) rgbPullThread_.join();
+}
+
+void VideoBridge::rgbPullLoop() {
+    auto& gst = GstLib::get(); auto& app = GstAppRuntime::get();
+    void* sink = pipeline && gst.gst_bin_get_by_name ? gst.gst_bin_get_by_name(pipeline, "loli_rgb_sink") : nullptr;
+    while (rgbPullRunning_.load() && sink && app.ready) {
+        GstSample* sample = app.tryPullSample(sink, 100000000ULL);
+        if (!sample) continue;
+        GstBuffer* buffer = app.sampleGetBuffer(sample); GstMapInfo map{};
+        if (buffer && app.bufferMap(buffer, &map, 1)) {
+            int index = -1; int64_t sequence = 0; uint32_t generation = 0;
+            {
+                std::lock_guard<std::mutex> lock(rgbMutex_);
+                if (rgbBound_ && rgbInlineMode_) {
+                    for (int i = 0; i < 2; ++i) if (rgbBuffers_[i].state == RgbBufferSlot::Free) { index = i; break; }
+                    size_t required = static_cast<size_t>(rgbStride_) * rgbHeight_;
+                    if (index >= 0 && rgbBuffers_[index].data && rgbBuffers_[index].size >= required && map.size >= required) {
+                        rgbBuffers_[index].state = RgbBufferSlot::Writing;
+                        std::memcpy(rgbBuffers_[index].data, map.data, required);
+                        sequence = ++rgbSequence_; rgbBuffers_[index].sequence = sequence; rgbBuffers_[index].state = RgbBufferSlot::Ready;
+                        generation = rgbGeneration_; ++rgbDelivered_; ++rgbPending_;
+                    } else { index = -1; ++rgbDropped_; }
+                }
+            }
+            app.bufferUnmap(buffer, &map);
+            if (index >= 0) onRgbFrame.emit(static_cast<int64_t>(generation), sequence, index, 0);
+        }
+        if (gst.gst_mini_object_unref) gst.gst_mini_object_unref(sample);
+    }
+    if (sink && gst.gst_object_unref) gst.gst_object_unref(sink);
+    rgbPullRunning_.store(false);
+}
+
+bool VideoBridge::setPipelineOutputMode(bool inlineRgb) {
+    auto& gst = GstLib::get(); if (!pipeline || !gst.gst_bin_get_by_name || !gst.g_object_set) return false;
+    void* rgbValve = gst.gst_bin_get_by_name(pipeline, "loli_rgb_valve"); void* kmsValve = gst.gst_bin_get_by_name(pipeline, "loli_kms_valve");
+    if (!rgbValve || !kmsValve) { if (rgbValve) gst.gst_object_unref(rgbValve); if (kmsValve) gst.gst_object_unref(kmsValve); return false; }
+    gst.g_object_set(rgbValve, "drop", inlineRgb ? 0 : 1, nullptr); gst.g_object_set(kmsValve, "drop", inlineRgb ? 1 : 0, nullptr);
+    gst.gst_object_unref(rgbValve); gst.gst_object_unref(kmsValve);
+    { std::lock_guard<std::mutex> lock(rgbMutex_); rgbInlineMode_ = inlineRgb; }
+    if (inlineRgb) startRgbPullThread(); else stopRgbPullThread();
+    return true;
+}
+
+void VideoBridge::bindRgbSurface(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext(); JSValue result = JS_NewObject(ctx); bool ok = false;
+    if (info.Length() >= 3 && JS_IsObject(info[0])) {
+        int width = jsObjectInt(ctx, info[0], "width"), height = jsObjectInt(ctx, info[0], "height"), stride = jsObjectInt(ctx, info[0], "stride", width * 4);
+        int fps = std::max(1, std::min(20, jsObjectInt(ctx, info[0], "fps", 20))); uint32_t generation = static_cast<uint32_t>(std::max(0, jsObjectInt(ctx, info[0], "generation")));
+        size_t sizes[2] = {0, 0}; uint8_t* buffers[2] = { JS_GetArrayBuffer(ctx, &sizes[0], info[1]), JS_GetArrayBuffer(ctx, &sizes[1], info[2]) };
+        size_t required = width > 0 && height > 0 && stride >= width * 4 ? static_cast<size_t>(stride) * height : 0;
+        if (generation && required && buffers[0] && buffers[1] && sizes[0] >= required && sizes[1] >= required && width <= 1920 && height <= 1080) {
+            std::lock_guard<std::mutex> lock(rgbMutex_); resetRgbSlotsLocked(); rgbGeneration_ = generation; rgbWidth_ = width; rgbHeight_ = height; rgbStride_ = stride; rgbFps_ = fps; rgbBound_ = true; rgbInlineMode_ = true;
+            for (int i = 0; i < 2; ++i) { rgbBuffers_[i].data = buffers[i]; rgbBuffers_[i].size = sizes[i]; } ok = true;
+        }
+    }
+    JS_SetPropertyStr(ctx, result, "ok", JS_NewBool(ctx, ok)); JS_SetPropertyStr(ctx, result, "pixelFormat", JS_NewString(ctx, "BGRA8888")); JS_SetPropertyStr(ctx, result, "width", JS_NewInt32(ctx, rgbWidth_)); JS_SetPropertyStr(ctx, result, "height", JS_NewInt32(ctx, rgbHeight_)); JS_SetPropertyStr(ctx, result, "fps", JS_NewInt32(ctx, rgbFps_)); info.GetReturnValue().Set(result);
+}
+
+void VideoBridge::ackRgbFrame(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext(); bool ok = false;
+    if (info.Length() >= 1 && JS_IsObject(info[0])) {
+        uint32_t generation = static_cast<uint32_t>(std::max(0, jsObjectInt(ctx, info[0], "generation"))); int index = jsObjectInt(ctx, info[0], "bufferIndex", -1); int64_t sequence = 0; JSValue v = JS_GetPropertyStr(ctx, info[0], "sequence"); JS_ToInt64(ctx, &sequence, v); JS_FreeValue(ctx, v);
+        std::lock_guard<std::mutex> lock(rgbMutex_); if (rgbBound_ && generation == rgbGeneration_ && index >= 0 && index < 2 && rgbBuffers_[index].sequence == sequence && rgbBuffers_[index].state == RgbBufferSlot::Ready) { rgbBuffers_[index].state = RgbBufferSlot::Free; rgbPending_ = std::max<int64_t>(0, rgbPending_ - 1); ok = true; }
+    }
+    info.GetReturnValue().Set(JS_NewBool(ctx, ok));
+}
+
+void VideoBridge::unbindRgbSurface(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext(); uint32_t generation = info.Length() && JS_IsObject(info[0]) ? static_cast<uint32_t>(std::max(0, jsObjectInt(ctx, info[0], "generation"))) : 0; bool ok = false;
+    stopRgbPullThread(); { std::lock_guard<std::mutex> lock(rgbMutex_); if (rgbBound_ && (!generation || generation == rgbGeneration_)) { rgbBound_ = false; rgbInlineMode_ = false; rgbGeneration_ = 0; resetRgbSlotsLocked(); ok = true; } }
+    info.GetReturnValue().Set(JS_NewBool(ctx, ok));
+}
+
+void VideoBridge::switchSurfaceMode(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext(); JSValue result = JS_NewObject(ctx); bool ok = false; bool restarted = false; long long position = 0;
+    if (info.Length() && JS_IsObject(info[0])) {
+        uint32_t generation = static_cast<uint32_t>(std::max(0, jsObjectInt(ctx, info[0], "generation"))); std::string mode = jsObjectString(ctx, info[0], "mode"); SurfaceRect target = readSurfaceRect(ctx, info[0], "targetRect");
+        { std::lock_guard<std::mutex> lock(rgbMutex_); ok = rgbBound_ && generation == rgbGeneration_ && (mode == "inline-rgb" || mode == "fullscreen-native"); }
+        if (ok && pipeline) { long long ns = 0; GstLib::get().gst_element_query_position(pipeline, GST_FORMAT_TIME, &ns); position = ns / GST_MSECOND; ok = setPipelineOutputMode(mode == "inline-rgb"); if (ok && mode == "fullscreen-native" && validSurfaceRect(target)) { void* sink = GstLib::get().gst_bin_get_by_name(pipeline, "loli_video_sink"); if (sink && GstLib::get().gst_video_overlay_set_render_rectangle) GstLib::get().gst_video_overlay_set_render_rectangle(sink, target.x, target.y, target.width, target.height); if (sink) GstLib::get().gst_object_unref(sink); } }
+    }
+    JS_SetPropertyStr(ctx, result, "ok", JS_NewBool(ctx, ok)); JS_SetPropertyStr(ctx, result, "restarted", JS_NewBool(ctx, restarted)); JS_SetPropertyStr(ctx, result, "position", JS_NewInt64(ctx, position)); info.GetReturnValue().Set(result);
+}
+
+void VideoBridge::getSurfaceStatus(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext(); JSValue result = JS_NewObject(ctx); std::lock_guard<std::mutex> lock(rgbMutex_);
+    JS_SetPropertyStr(ctx, result, "mode", JS_NewString(ctx, rgbInlineMode_ ? "inline-rgb" : "fullscreen-native")); JS_SetPropertyStr(ctx, result, "decoderBackend", JS_NewString(ctx, decoderBackend_.c_str())); JS_SetPropertyStr(ctx, result, "decoderHardware", JS_NewBool(ctx, decoderHardware_)); JS_SetPropertyStr(ctx, result, "codec", JS_NewString(ctx, decoderCodec_.c_str())); if (!decoderFallbackReason_.empty()) JS_SetPropertyStr(ctx, result, "fallbackReason", JS_NewString(ctx, decoderFallbackReason_.c_str())); JS_SetPropertyStr(ctx, result, "deliveredFps", JS_NewInt32(ctx, rgbFps_)); JS_SetPropertyStr(ctx, result, "droppedFrames", JS_NewInt64(ctx, rgbDropped_)); JS_SetPropertyStr(ctx, result, "pendingFrames", JS_NewInt64(ctx, rgbPending_)); info.GetReturnValue().Set(result);
+}
+
 // ---------------------------------------------------------
 // Module Registration
 // ---------------------------------------------------------
@@ -3030,6 +3457,19 @@ JSValue VideoBridge::CreateClass(JQUTIL_NS::JQModuleEnv* env) {
     tpl->SetProtoMethod("renderDanmakuFrame", &VideoBridge::renderDanmakuFrame);
     tpl->SetProtoMethod("clearDanmakuOverlay", &VideoBridge::clearDanmakuOverlay);
     tpl->SetProtoMethod("setRenderViewport", &VideoBridge::setRenderViewport);
+    tpl->SetProtoMethod("getSurfaceCapabilities", &VideoBridge::getSurfaceCapabilities);
+    tpl->SetProtoMethod("openSurface", &VideoBridge::openSurface);
+    tpl->SetProtoMethod("updateSurface", &VideoBridge::updateSurface);
+    tpl->SetProtoMethod("suspendSurface", &VideoBridge::suspendSurface);
+    tpl->SetProtoMethod("resumeSurface", &VideoBridge::resumeSurface);
+    tpl->SetProtoMethod("pollSurfaceEvents", &VideoBridge::pollSurfaceEvents);
+    tpl->SetProtoMethod("closeSurface", &VideoBridge::closeSurface);
+    tpl->SetProtoMethod("bindRgbSurface", &VideoBridge::bindRgbSurface);
+    tpl->SetProtoMethod("ackRgbFrame", &VideoBridge::ackRgbFrame);
+    tpl->SetProtoMethod("unbindRgbSurface", &VideoBridge::unbindRgbSurface);
+    tpl->SetProtoMethod("switchSurfaceMode", &VideoBridge::switchSurfaceMode);
+    tpl->SetProtoMethod("getSurfaceStatus", &VideoBridge::getSurfaceStatus);
+    tpl->InstanceTemplate()->Set("onRgbFrame", &VideoBridge::onRgbFrame);
 
     // 音频播放
     tpl->SetProtoMethod("playAudio",       &VideoBridge::playAudio);

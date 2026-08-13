@@ -19,12 +19,14 @@
 #define VIDEO_H
 
 #include "jqutil_v2/jqutil.h"
+#include "jqutil_v2/JQSignal.h"
 #include "AudioOutputManager.h"
 
 #include <string>
 #include <vector>
 #include <unordered_map>
 #include <queue>
+#include <deque>
 #include <thread>
 #include <atomic>
 #include <condition_variable>
@@ -54,6 +56,18 @@ constexpr int VIDEO_LEFT_BAR_W = 50;
 // ============================================================
 class VideoBridge : public JQUTIL_NS::JQBaseObject {
 public:
+    struct SurfaceRect { int x = 0; int y = 0; int width = 0; int height = 0; };
+    struct SurfaceTouchEvent {
+        std::string phase; int pointerId = 0; int x = 0; int y = 0;
+        int64_t timestampMs = 0; uint32_t generation = 0; bool insideVisible = false;
+    };
+    struct SurfaceTouchConfig {
+        uint32_t generation = 0;
+        int logicalX = 0, logicalY = 0, logicalW = 0, logicalH = 0;
+        int visibleX = 0, visibleY = 0, visibleW = 0, visibleH = 0;
+        int screenW = 0, screenH = 0, rotation = 0, offsetX = 0, offsetY = 0;
+        std::string device;
+    };
     struct ProxyTarget {
         std::string url;
         std::vector<std::string> headers;
@@ -65,6 +79,8 @@ public:
 
     VideoBridge();
     ~VideoBridge() override;
+
+    JQUTIL_NS::JQSignal<int64_t, int64_t, int, int64_t> onRgbFrame;
 
     // 视频播放接口（ffmpeg→/dev/fb0 子区域）
     void play(JQUTIL_NS::JQFunctionInfo& info);   // (path, lx, ly, lw, lh)
@@ -78,6 +94,18 @@ public:
     void renderDanmakuFrame(JQUTIL_NS::JQFunctionInfo& info);
     void clearDanmakuOverlay(JQUTIL_NS::JQFunctionInfo& info);
     void setRenderViewport(JQUTIL_NS::JQFunctionInfo& info);
+    void getSurfaceCapabilities(JQUTIL_NS::JQFunctionInfo& info);
+    void openSurface(JQUTIL_NS::JQFunctionInfo& info);
+    void updateSurface(JQUTIL_NS::JQFunctionInfo& info);
+    void suspendSurface(JQUTIL_NS::JQFunctionInfo& info);
+    void resumeSurface(JQUTIL_NS::JQFunctionInfo& info);
+    void pollSurfaceEvents(JQUTIL_NS::JQFunctionInfo& info);
+    void closeSurface(JQUTIL_NS::JQFunctionInfo& info);
+    void bindRgbSurface(JQUTIL_NS::JQFunctionInfo& info);
+    void ackRgbFrame(JQUTIL_NS::JQFunctionInfo& info);
+    void unbindRgbSurface(JQUTIL_NS::JQFunctionInfo& info);
+    void switchSurfaceMode(JQUTIL_NS::JQFunctionInfo& info);
+    void getSurfaceStatus(JQUTIL_NS::JQFunctionInfo& info);
     void getInfo(JQUTIL_NS::JQFunctionInfo& info);// → {position, duration}
     void getState(JQUTIL_NS::JQFunctionInfo& info);// → {state, error, message}
 
@@ -155,6 +183,51 @@ private:
     std::atomic<bool> renderRunning_{false};
     std::atomic<bool> renderPaused_{false};
     std::mutex        videoMtx_;
+
+    struct RgbBufferSlot {
+        uint8_t* data = nullptr;
+        size_t size = 0;
+        enum State { Free, Writing, Ready, Drawing } state = Free;
+        int64_t sequence = 0;
+    };
+    std::mutex rgbMutex_;
+    RgbBufferSlot rgbBuffers_[2];
+    uint32_t rgbGeneration_ = 0;
+    int rgbWidth_ = 0, rgbHeight_ = 0, rgbStride_ = 0, rgbFps_ = 20;
+    bool rgbBound_ = false;
+    bool rgbInlineMode_ = false;
+    int64_t rgbSequence_ = 0, rgbDelivered_ = 0, rgbDropped_ = 0, rgbPending_ = 0;
+    std::string decoderBackend_ = "software";
+    std::string decoderCodec_ = "unknown";
+    std::string decoderFallbackReason_;
+    bool decoderHardware_ = false;
+    void resetRgbSlotsLocked();
+    bool copyFrameToRgbSurface(const uint8_t* frame, size_t bytes, int64_t ptsMs);
+    bool restartForSurfaceMode(bool inlineRgb, const SurfaceRect& target, bool paused, int64_t& positionMs);
+
+    std::mutex surfaceMutex_;
+    uint32_t surfaceGeneration_ = 0;
+    bool surfaceActive_ = false;
+    std::atomic<bool> surfaceVisible_{true};
+    bool surfaceSuspended_ = false;
+    bool surfacePausedBeforeSuspend_ = false;
+    SurfaceRect surfaceTargetRect_;
+    std::vector<SurfaceRect> surfaceExcludedRects_;
+    SurfaceTouchConfig surfaceTouchConfig_;
+    int surfaceTouchFd_ = -1;
+    int surfaceTouchWakeup_[2] = {-1, -1};
+    int surfaceTouchMinX_ = 0, surfaceTouchMaxX_ = 0, surfaceTouchMinY_ = 0, surfaceTouchMaxY_ = 0;
+    int surfaceTouchXCode_ = 0, surfaceTouchYCode_ = 0;
+    std::thread surfaceTouchThread_;
+    std::atomic<bool> surfaceTouchRunning_{false};
+    std::mutex surfaceTouchMutex_;
+    std::deque<SurfaceTouchEvent> surfaceTouchQueue_;
+
+    bool startSurfaceTouch(const SurfaceTouchConfig& config);
+    void stopSurfaceTouch();
+    void surfaceTouchLoop();
+    bool openSurfaceTouchDevice(const std::string& path);
+    void enqueueSurfaceTouch(const SurfaceTouchEvent& event);
 
     // fb0 双缓冲
     int       fbFd_       = -1;

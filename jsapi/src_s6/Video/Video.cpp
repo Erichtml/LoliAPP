@@ -30,6 +30,8 @@
 #include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <linux/fb.h>
+#include <linux/videodev2.h>
+#include <dlfcn.h>
 #include <time.h>
 
 #include <string>
@@ -69,6 +71,66 @@ static void arm_child_parent_death_sig() {
     if (getppid() == 1) _exit(1);
 }
 static int        g_logLevel = LOG_ERROR;
+
+struct S6DecoderProbeResult {
+    bool v4l2H264M2m = false;
+    bool cviPublicApi = false;
+    std::string reason = "no_m2m_h264";
+};
+
+static const S6DecoderProbeResult& probeS6DecoderOnce() {
+    static S6DecoderProbeResult result;
+    static std::once_flag once;
+    std::call_once(once, []() {
+        for (int index = 0; index < 128 && !result.v4l2H264M2m; ++index) {
+            char path[32]; snprintf(path, sizeof(path), "/dev/video%d", index);
+            int fd = open(path, O_RDWR | O_NONBLOCK | O_CLOEXEC);
+            if (fd < 0) continue;
+            struct v4l2_capability capability; memset(&capability, 0, sizeof(capability));
+            if (ioctl(fd, VIDIOC_QUERYCAP, &capability) == 0) {
+                uint32_t caps = (capability.capabilities & V4L2_CAP_DEVICE_CAPS)
+                    ? capability.device_caps : capability.capabilities;
+                bool m2m = (caps & V4L2_CAP_VIDEO_M2M) || (caps & V4L2_CAP_VIDEO_M2M_MPLANE);
+                bool h264Input = false;
+                if (m2m) {
+                    const enum v4l2_buf_type types[] = { V4L2_BUF_TYPE_VIDEO_OUTPUT, V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE };
+                    for (size_t typeIndex = 0; typeIndex < sizeof(types) / sizeof(types[0]); ++typeIndex) {
+                        struct v4l2_fmtdesc format; memset(&format, 0, sizeof(format)); format.type = types[typeIndex];
+                        while (ioctl(fd, VIDIOC_ENUM_FMT, &format) == 0) {
+                            if (format.pixelformat == V4L2_PIX_FMT_H264) { h264Input = true; break; }
+                            ++format.index;
+                        }
+                        if (h264Input) break;
+                    }
+                }
+                result.v4l2H264M2m = m2m && h264Input;
+            }
+            close(fd);
+        }
+
+        // CV1826固件上的底层codec库不等于可调用的MPI接口。这里只在隔离
+        // 子进程核验公开入口是否真实导出；没有完整、匹配的API时坚决不在
+        // miniapp主进程内猜结构体ABI。
+        pid_t child = fork();
+        if (child == 0) {
+            arm_child_parent_death_sig();
+            void* handle = dlopen("/usr/lib/libcvi_vcodec.so", RTLD_NOW | RTLD_LOCAL);
+            bool available = handle && dlsym(handle, "CVI_VDEC_CreateChn") &&
+                dlsym(handle, "CVI_VDEC_SendStream") && dlsym(handle, "CVI_VDEC_GetFrame") &&
+                dlsym(handle, "CVI_VDEC_ReleaseFrame") && dlsym(handle, "CVI_VDEC_DestroyChn");
+            if (handle) dlclose(handle);
+            _exit(available ? 0 : 2);
+        }
+        if (child > 0) {
+            int status = 0; pid_t waited = waitpid(child, &status, 0);
+            result.cviPublicApi = waited == child && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+        }
+        if (result.v4l2H264M2m) result.reason = "v4l2_candidate_unverified";
+        else if (result.cviPublicApi) result.reason = "cvi_abi_unverified";
+        else result.reason = "no_m2m_or_cvi_mpi";
+    });
+    return result;
+}
 
 static const char* levelStr(int lv) {
     switch(lv) {
@@ -280,12 +342,17 @@ void VideoBridge::recalcVideoRectLocked() {
     int lw = vctx_.lw;
     int lh = vctx_.lh;
 
-    const int maxLw = std::max(1, logicW_ - VIDEO_LEFT_BAR_W - VIDEO_SIDE_PANEL_W);
-    const int maxLh = std::max(1, logicH_ - VIDEO_BOTTOM_BAR_H);
+    // Surface callers already reserve their own controls.  The historical
+    // 50px bars belonged to tools_fmpeg and must not shrink VideoSurface's
+    // explicit full-screen rectangle.
+    const int maxLw = autoLayout_ ? std::max(1, logicW_ - VIDEO_LEFT_BAR_W - VIDEO_SIDE_PANEL_W)
+                                  : std::max(1, logicW_);
+    const int maxLh = autoLayout_ ? std::max(1, logicH_ - VIDEO_BOTTOM_BAR_H)
+                                  : std::max(1, logicH_);
     if (autoLayout_ || lw <= 0 || lh <= 0) {
         lw = maxLw;
         lh = maxLh;
-        // 左侧进度条区域留空
+        // Legacy auto-layout keeps the old tools_fmpeg control gutters.
         lx = VIDEO_LEFT_BAR_W;
         ly = 0;
     } else {
@@ -474,41 +541,52 @@ void VideoBridge::renderFrameToRegion(const uint8_t* frame, int px, int py, int 
     if (cw <= 0 || ch <= 0) return;
 
     const size_t srcRowBytes = (size_t)pw * fbBytesPerPixel_;
-    const size_t copyRowBytes = (size_t)cw * fbBytesPerPixel_;
-
-    // 自适应双缓冲：能翻页时写“后台页”并PAN；失败时自动退回旧方案（多页镜像写）
-    if (fbCanPan_ && fbPageCount_ >= 2 && fbPageH_ > 0) {
-        int writePage = (fbActivePage_ + 1) % fbPageCount_;
-        uint8_t* base = fbBuf_ + (size_t)writePage * (size_t)fbPageH_ * (size_t)fbLineBytes_;
-        for (int row = 0; row < ch; ++row) {
-            memcpy(base + (size_t)(py + row) * (size_t)fbLineBytes_ + (size_t)px * (size_t)fbBytesPerPixel_,
-                   frame + (size_t)row * srcRowBytes, copyRowBytes);
-        }
-
-        struct fb_var_screeninfo var;
-        if (ioctl(fbFd_, FBIOGET_VSCREENINFO, &var) == 0) {
-            var.yoffset = (unsigned)(writePage * fbPageH_);
-            if (ioctl(fbFd_, FBIOPAN_DISPLAY, &var) == 0) {
-                fbActivePage_ = writePage;
-                // 不同驱动可能不支持VSYNC，失败可忽略
-                ioctl(fbFd_, FBIO_WAITFORVSYNC, 0);
-                return;
-            } else {
-                VLOG_W("FBIOPAN_DISPLAY失败: %s，回退旧方案", strerror(errno));
-                fbCanPan_ = false;
-                fbActivePage_ = 0;
-            }
-        } else {
-            fbCanPan_ = false;
-            fbActivePage_ = 0;
-        }
+    std::vector<SurfaceRect> logicalExcluded;
+    {
+        std::lock_guard<std::mutex> lock(surfaceMutex_);
+        logicalExcluded = surfaceExcludedRects_;
     }
+    std::vector<SurfaceRect> physicalExcluded;
+    physicalExcluded.reserve(logicalExcluded.size());
+    for (const auto& logical : logicalExcluded) {
+        SurfaceRect physical;
+        logicToPhys(logical.x, logical.y, logical.width, logical.height,
+                    physical.x, physical.y, physical.width, physical.height);
+        if (physical.width > 0 && physical.height > 0) physicalExcluded.push_back(physical);
+    }
+
+    // Falcon owns framebuffer page flipping. The video writer mirrors only
+    // the pixels it owns into every page and never calls FBIOPAN_DISPLAY.
+    // This prevents full-screen video from racing Falcon and exposing a half
+    // updated page. Small control rectangles are skipped so the video copy
+    // cannot overwrite the Vue controls on the same framebuffer.
 
     for (int page = 0; page < fbPageCount_; ++page) {
         uint8_t* base = fbBuf_ + (size_t)page * (size_t)std::max(1, fbPageH_) * (size_t)fbLineBytes_;
         for (int row = 0; row < ch; ++row) {
-            memcpy(base + (size_t)(py + row) * (size_t)fbLineBytes_ + (size_t)px * (size_t)fbBytesPerPixel_,
-                   frame + (size_t)row * srcRowBytes, copyRowBytes);
+            const int destY = py + row;
+            std::vector<std::pair<int, int> > blocked;
+            for (const auto& excluded : physicalExcluded) {
+                if (destY < excluded.y || destY >= excluded.y + excluded.height) continue;
+                const int begin = std::max(px, excluded.x);
+                const int end = std::min(px + cw, excluded.x + excluded.width);
+                if (end > begin) blocked.push_back(std::make_pair(begin, end));
+            }
+            std::sort(blocked.begin(), blocked.end());
+            int cursor = px;
+            for (const auto& span : blocked) {
+                if (span.first > cursor) {
+                    const size_t count = (size_t)(span.first - cursor) * fbBytesPerPixel_;
+                    memcpy(base + (size_t)destY * fbLineBytes_ + (size_t)cursor * fbBytesPerPixel_,
+                           frame + (size_t)row * srcRowBytes + (size_t)(cursor - px) * fbBytesPerPixel_, count);
+                }
+                cursor = std::max(cursor, span.second);
+            }
+            if (cursor < px + cw) {
+                const size_t count = (size_t)(px + cw - cursor) * fbBytesPerPixel_;
+                memcpy(base + (size_t)destY * fbLineBytes_ + (size_t)cursor * fbBytesPerPixel_,
+                       frame + (size_t)row * srcRowBytes + (size_t)(cursor - px) * fbBytesPerPixel_, count);
+            }
         }
     }
 }
@@ -539,21 +617,23 @@ bool VideoBridge::startCombinedProcess(const std::string& path, double seekSec) 
     const int pw = vctx_.pw;
     const int ph = vctx_.ph;
     double spd = playbackSpeed_;
+    bool useRgb = false;
+    { std::lock_guard<std::mutex> lock(rgbMutex_); useRgb = rgbBound_ && rgbInlineMode_; }
     const char* rawPixFmt = "bgra";
-    if (fbBytesPerPixel_ == 2) rawPixFmt = "rgb565le";
-    else if (fbBytesPerPixel_ == 3) rawPixFmt = "bgr24";
+    if (!useRgb && fbBytesPerPixel_ == 2) rawPixFmt = "rgb565le";
+    else if (!useRgb && fbBytesPerPixel_ == 3) rawPixFmt = "bgr24";
 
     char vf[512], af[256], sizeStr[32];
     snprintf(sizeStr, sizeof(sizeStr), "%dx%d", pw, ph);
 
     if (spd < 0.99 || spd > 1.01) {
         double pts_factor = 1.0 / spd;
-        if (videoRotate_) {
+        if (videoRotate_ && !useRgb) {
             if (videoKeepAspect_) {
                 snprintf(vf, sizeof(vf),
-                    "scale=%d:%d:force_original_aspect_ratio=decrease:flags=fast_bilinear,"
+                    "scale=w='max(2,trunc(min(%d,iw*%d/ih)/2)*2)':h='max(2,trunc(min(%d,ih*%d/iw)/2)*2)':flags=fast_bilinear,"
                     "pad=%d:%d:(ow-iw)/2:(oh-ih)/2:black,setpts=%.6f*PTS,transpose=2",
-                    ph, pw, ph, pw, pts_factor);
+                    ph, pw, pw, ph, ph, pw, pts_factor);
             } else {
                 snprintf(vf, sizeof(vf),
                     "scale=%d:%d:flags=fast_bilinear,setpts=%.6f*PTS,transpose=2",
@@ -562,9 +642,9 @@ bool VideoBridge::startCombinedProcess(const std::string& path, double seekSec) 
         } else {
             if (videoKeepAspect_) {
                 snprintf(vf, sizeof(vf),
-                    "scale=%d:%d:force_original_aspect_ratio=decrease:flags=fast_bilinear,"
+                    "scale=w='max(2,trunc(min(%d,iw*%d/ih)/2)*2)':h='max(2,trunc(min(%d,ih*%d/iw)/2)*2)':flags=fast_bilinear,"
                     "pad=%d:%d:(ow-iw)/2:(oh-ih)/2:black,setpts=%.6f*PTS",
-                    pw, ph, pw, ph, pts_factor);
+                    pw, ph, ph, pw, pw, ph, pts_factor);
             } else {
                 snprintf(vf, sizeof(vf),
                     "scale=%d:%d:flags=fast_bilinear,setpts=%.6f*PTS",
@@ -580,12 +660,12 @@ bool VideoBridge::startCombinedProcess(const std::string& path, double seekSec) 
             snprintf(af, sizeof(af), "aresample=48000,atempo=0.5,atempo=%.4f", spd/0.5);
         }
     } else {
-        if (videoRotate_) {
+        if (videoRotate_ && !useRgb) {
             if (videoKeepAspect_) {
                 snprintf(vf, sizeof(vf),
-                    "scale=%d:%d:force_original_aspect_ratio=decrease:flags=fast_bilinear,"
+                    "scale=w='max(2,trunc(min(%d,iw*%d/ih)/2)*2)':h='max(2,trunc(min(%d,ih*%d/iw)/2)*2)':flags=fast_bilinear,"
                     "pad=%d:%d:(ow-iw)/2:(oh-ih)/2:black,transpose=2",
-                    ph, pw, ph, pw);
+                    ph, pw, pw, ph, ph, pw);
             } else {
                 snprintf(vf, sizeof(vf),
                     "scale=%d:%d:flags=fast_bilinear,transpose=2", ph, pw);
@@ -593,9 +673,9 @@ bool VideoBridge::startCombinedProcess(const std::string& path, double seekSec) 
         } else {
             if (videoKeepAspect_) {
                 snprintf(vf, sizeof(vf),
-                    "scale=%d:%d:force_original_aspect_ratio=decrease:flags=fast_bilinear,"
+                    "scale=w='max(2,trunc(min(%d,iw*%d/ih)/2)*2)':h='max(2,trunc(min(%d,ih*%d/iw)/2)*2)':flags=fast_bilinear,"
                     "pad=%d:%d:(ow-iw)/2:(oh-ih)/2:black",
-                    pw, ph, pw, ph);
+                    pw, ph, ph, pw, pw, ph);
             } else {
                 snprintf(vf, sizeof(vf),
                     "scale=%d:%d:flags=fast_bilinear", pw, ph);
@@ -698,7 +778,9 @@ bool VideoBridge::startCombinedProcess(const std::string& path, double seekSec) 
 
         // ── 输出2：视频 → stdout (pipe:1) ──
         args.push_back("-map"); args.push_back("0:v:0");
-        args.push_back("-vf"); args.push_back(vf);
+        std::string videoFilter = vf;
+        if (useRgb) videoFilter = "fps=" + std::to_string(std::max(1, std::min(20, rgbFps_))) + "," + videoFilter;
+        args.push_back("-vf"); args.push_back(videoFilter.c_str());
         args.push_back("-f"); args.push_back("rawvideo");
         args.push_back("-pix_fmt"); args.push_back(rawPixFmt);
         args.push_back("-s"); args.push_back(sizeStr);
@@ -843,7 +925,10 @@ void VideoBridge::renderThreadFn() {
             else VLOG_I("视频结束，共%llu帧", (unsigned long long)cnt);
             break;
         }
-        renderFrameToRegion(buf.data(), vctx_.px, vctx_.py, vctx_.pw, vctx_.ph);
+        bool toRgb = false;
+        { std::lock_guard<std::mutex> lock(rgbMutex_); toRgb = rgbBound_ && rgbInlineMode_; }
+        if (toRgb) copyFrameToRgbSurface(buf.data(), frameBytes, currentPlaybackPositionMs());
+        else if (surfaceVisible_.load()) renderFrameToRegion(buf.data(), vctx_.px, vctx_.py, vctx_.pw, vctx_.ph);
         ++cnt;
     }
     renderRunning_.store(false);
@@ -872,6 +957,7 @@ void VideoBridge::stopVideoPipeline(bool closeFramebuffer) {
 }
 
 void VideoBridge::stopVideoInternal() {
+    stopSurfaceTouch();
     stopVideoPipeline(true);
     VLOG_I("视频已停止");
 }
@@ -882,13 +968,19 @@ bool VideoBridge::restartVideoAtCurrentPosition(bool preservePauseState) {
     const bool wasPaused = renderPaused_.load();
     const int64_t posMs = currentPlaybackPositionMs();
     const double sec = posMs / 1000.0;
+    bool useRgb = false;
+    { std::lock_guard<std::mutex> rgbLock(rgbMutex_); useRgb = rgbBound_ && rgbInlineMode_; }
 
     stopVideoPipeline(false);
-    if (!openFb()) return false;
+    if (!useRgb && !openFb()) return false;
     {
         std::lock_guard<std::mutex> lk(videoMtx_);
-        recalcVideoRectLocked();
-        clearRegionOnAllPages(vctx_.px, vctx_.py, vctx_.pw, vctx_.ph);
+        if (useRgb) {
+            vctx_.px = 0; vctx_.py = 0; vctx_.pw = rgbWidth_; vctx_.ph = rgbHeight_;
+        } else {
+            recalcVideoRectLocked();
+            clearRegionOnAllPages(vctx_.px, vctx_.py, vctx_.pw, vctx_.ph);
+        }
     }
     if (!startCombinedProcess(videoPath_, sec)) return false;
     usleep(100000);
@@ -1445,6 +1537,16 @@ void VideoBridge::play(JQUTIL_NS::JQFunctionInfo& info) {
     stopVideoInternal();
     videoPath_ = path;
     tDuration_ = probeDurationMs(path);
+    const S6DecoderProbeResult& decoderProbe = probeS6DecoderOnce();
+    decoderBackend_ = "software";
+    decoderHardware_ = false;
+    decoderFallbackReason_ = decoderProbe.reason;
+    if (path.find("hevc") != std::string::npos || path.find("h265") != std::string::npos) decoderCodec_ = "hevc";
+    else if (path.find("vp9") != std::string::npos) decoderCodec_ = "vp9";
+    else if (path.find(".mp4") != std::string::npos || path.find(".m4s") != std::string::npos || isHttpUrl(path)) decoderCodec_ = "h264";
+    else decoderCodec_ = "unknown";
+    VLOG_I("decoder backend=%s hardware=%d codec=%s fallback=%s",
+           decoderBackend_.c_str(), (int)decoderHardware_, decoderCodec_.c_str(), decoderFallbackReason_.c_str());
 
     // 探测源是否包含音频流
     {
@@ -1464,15 +1566,24 @@ void VideoBridge::play(JQUTIL_NS::JQFunctionInfo& info) {
         VLOG_I("音频流探测: %s", hasAudio ? "有音频流" : (isHttpUrl(path) ? "网络流(跳过探测)" : "无音频流(纯视频)"));
     }
 
-    if (!openFb()) { info.GetReturnValue().Set(JS_NewBool(ctx, false)); return; }
+    bool useRgb = false;
+    {
+        std::lock_guard<std::mutex> rgbLock(rgbMutex_);
+        useRgb = rgbBound_ && rgbInlineMode_ && rgbWidth_ > 0 && rgbHeight_ > 0;
+    }
+    if (!useRgb && !openFb()) { info.GetReturnValue().Set(JS_NewBool(ctx, false)); return; }
     {
         std::lock_guard<std::mutex> lk(videoMtx_);
         vctx_.lx = lx;
         vctx_.ly = ly;
         vctx_.lw = lw;
         vctx_.lh = lh;
-        recalcVideoRectLocked();
-        clearRegionOnAllPages(vctx_.px, vctx_.py, vctx_.pw, vctx_.ph);
+        if (useRgb) {
+            vctx_.px = 0; vctx_.py = 0; vctx_.pw = rgbWidth_; vctx_.ph = rgbHeight_;
+        } else {
+            recalcVideoRectLocked();
+            clearRegionOnAllPages(vctx_.px, vctx_.py, vctx_.pw, vctx_.ph);
+        }
     }
     VLOG_I("物理坐标: (%d,%d,%d,%d)", vctx_.px, vctx_.py, vctx_.pw, vctx_.ph);
 
@@ -1485,7 +1596,9 @@ void VideoBridge::play(JQUTIL_NS::JQFunctionInfo& info) {
     // 但 FIFO open 会阻塞直到两端都打开，所以先 fork ffmpeg，再 fork aplay
     // 通过非阻塞方式处理：先创建 FIFO，ffmpeg 异步写，aplay 异步读
     if (!startCombinedProcess(path, 0.0)) {
-        closeFb(); info.GetReturnValue().Set(JS_NewBool(ctx, false)); return;
+        if (!useRgb) closeFb();
+        info.GetReturnValue().Set(JS_NewBool(ctx, false));
+        return;
     }
 
     // 稍等 ffmpeg 启动后再启动播放器（避免 FIFO 两端时序问题）
@@ -1614,13 +1727,19 @@ void VideoBridge::seek(JQUTIL_NS::JQFunctionInfo& info) {
     if (!wasRunning) { info.GetReturnValue().Set(JS_NewBool(ctx, false)); return; }
 
     double sec = ms / 1000.0;
-    if (!openFb()) { info.GetReturnValue().Set(JS_NewBool(ctx, false)); return; }
+    bool useRgb = false;
+    { std::lock_guard<std::mutex> rgbLock(rgbMutex_); useRgb = rgbBound_ && rgbInlineMode_; }
+    if (!useRgb && !openFb()) { info.GetReturnValue().Set(JS_NewBool(ctx, false)); return; }
     {
         std::lock_guard<std::mutex> lk(videoMtx_);
-        recalcVideoRectLocked();
-        clearRegionOnAllPages(vctx_.px, vctx_.py, vctx_.pw, vctx_.ph);
+        if (useRgb) {
+            vctx_.px = 0; vctx_.py = 0; vctx_.pw = rgbWidth_; vctx_.ph = rgbHeight_;
+        } else {
+            recalcVideoRectLocked();
+            clearRegionOnAllPages(vctx_.px, vctx_.py, vctx_.pw, vctx_.ph);
+        }
     }
-    if (!startCombinedProcess(videoPath_, sec)) { closeFb(); info.GetReturnValue().Set(JS_NewBool(ctx, false)); return; }
+    if (!startCombinedProcess(videoPath_, sec)) { if (!useRgb) closeFb(); info.GetReturnValue().Set(JS_NewBool(ctx, false)); return; }
     usleep(100000);
     startAudioPlayer();
 
@@ -1701,6 +1820,8 @@ void VideoBridge::getState(JQUTIL_NS::JQFunctionInfo& info) {
             state = "paused";
         else
             state = "playing";
+    } else if (!videoPath_.empty()) {
+        state = "ended";
     }
 
     JS_SetPropertyStr(ctx, obj, "state",   JS_NewString(ctx, state));
@@ -2606,6 +2727,479 @@ void VideoBridge::setRenderViewport(JQUTIL_NS::JQFunctionInfo& info) {
     info.GetReturnValue().Set(JS_NewBool(info.GetContext(), false));
 }
 
+static int surfaceObjectInt(JSContext* ctx, JSValueConst object, const char* name, int fallback = 0) {
+    JSValue value = JS_GetPropertyStr(ctx, object, name); int32_t result = fallback;
+    if (!JS_IsUndefined(value) && !JS_IsNull(value)) JS_ToInt32(ctx, &result, value);
+    JS_FreeValue(ctx, value); return result;
+}
+
+static std::string surfaceObjectString(JSContext* ctx, JSValueConst object, const char* name) {
+    JSValue value = JS_GetPropertyStr(ctx, object, name); std::string result;
+    if (JS_IsString(value)) { const char* raw = JS_ToCString(ctx, value); if (raw) { result = raw; JS_FreeCString(ctx, raw); } }
+    JS_FreeValue(ctx, value); return result;
+}
+
+static VideoBridge::SurfaceRect readS6SurfaceRect(JSContext* ctx, JSValueConst owner, const char* property) {
+    VideoBridge::SurfaceRect result;
+    JSValue rect = property ? JS_GetPropertyStr(ctx, owner, property) : JS_DupValue(ctx, owner);
+    if (JS_IsObject(rect)) {
+        result.x = surfaceObjectInt(ctx, rect, "x", surfaceObjectInt(ctx, rect, "left"));
+        result.y = surfaceObjectInt(ctx, rect, "y", surfaceObjectInt(ctx, rect, "top"));
+        result.width = surfaceObjectInt(ctx, rect, "width"); result.height = surfaceObjectInt(ctx, rect, "height");
+    }
+    JS_FreeValue(ctx, rect); return result;
+}
+
+static bool validS6SurfaceRect(const VideoBridge::SurfaceRect& rect) {
+    return rect.x >= -10000 && rect.y >= -10000 && rect.x <= 10000 && rect.y <= 10000 && rect.width > 0 && rect.height > 0 && rect.width <= 10000 && rect.height <= 10000;
+}
+
+bool VideoBridge::openSurfaceTouchDevice(const std::string& path) {
+    if (path.empty() || path.size() >= PATH_MAX || path.rfind("/dev/input/", 0) != 0) return false;
+    char resolved[PATH_MAX] = {0};
+    if (!realpath(path.c_str(), resolved) || strncmp(resolved, "/dev/input/", 11) != 0) return false;
+    struct stat st; if (stat(resolved, &st) != 0 || !S_ISCHR(st.st_mode)) return false;
+    int fd = open(resolved, O_RDONLY | O_NONBLOCK | O_CLOEXEC); if (fd < 0) return false;
+    struct input_absinfo xi, yi; memset(&xi, 0, sizeof(xi)); memset(&yi, 0, sizeof(yi));
+    int xc = ABS_MT_POSITION_X, yc = ABS_MT_POSITION_Y;
+    bool valid = ioctl(fd, EVIOCGABS(xc), &xi) == 0 && ioctl(fd, EVIOCGABS(yc), &yi) == 0;
+    if (!valid) { xc = ABS_X; yc = ABS_Y; valid = ioctl(fd, EVIOCGABS(xc), &xi) == 0 && ioctl(fd, EVIOCGABS(yc), &yi) == 0; }
+    if (!valid || xi.maximum <= xi.minimum || yi.maximum <= yi.minimum) { close(fd); return false; }
+    surfaceTouchFd_ = fd; surfaceTouchMinX_ = xi.minimum; surfaceTouchMaxX_ = xi.maximum;
+    surfaceTouchMinY_ = yi.minimum; surfaceTouchMaxY_ = yi.maximum; surfaceTouchXCode_ = xc; surfaceTouchYCode_ = yc;
+    return true;
+}
+
+void VideoBridge::enqueueSurfaceTouch(const SurfaceTouchEvent& event) {
+    std::lock_guard<std::mutex> lock(surfaceTouchMutex_);
+    if (event.phase == "move" && !surfaceTouchQueue_.empty() && surfaceTouchQueue_.back().phase == "move" && surfaceTouchQueue_.back().pointerId == event.pointerId) {
+        surfaceTouchQueue_.back() = event; return;
+    }
+    if (surfaceTouchQueue_.size() >= 64) {
+        auto move = std::find_if(surfaceTouchQueue_.begin(), surfaceTouchQueue_.end(), [](const SurfaceTouchEvent& item) { return item.phase == "move"; });
+        if (move != surfaceTouchQueue_.end()) surfaceTouchQueue_.erase(move);
+        else if (event.phase == "move") return;
+        else surfaceTouchQueue_.pop_front();
+    }
+    surfaceTouchQueue_.push_back(event);
+}
+
+bool VideoBridge::startSurfaceTouch(const SurfaceTouchConfig& config) {
+    if (config.logicalW <= 0 || config.logicalH <= 0) return false;
+    if (!surfaceTouchRunning_.load() && surfaceTouchThread_.joinable()) stopSurfaceTouch();
+    { std::lock_guard<std::mutex> lock(surfaceTouchMutex_); surfaceTouchConfig_ = config; if (!surfaceTouchRunning_.load()) surfaceTouchQueue_.clear(); }
+    if (surfaceTouchRunning_.load()) return true;
+    bool opened = openSurfaceTouchDevice(config.device);
+    if (!opened) {
+        DIR* dir = opendir("/dev/input"); if (dir) { struct dirent* entry;
+            while ((entry = readdir(dir)) != nullptr) { if (strncmp(entry->d_name, "event", 5) == 0 && openSurfaceTouchDevice(std::string("/dev/input/") + entry->d_name)) break; }
+            closedir(dir);
+        }
+    }
+    if (surfaceTouchFd_ < 0 || pipe(surfaceTouchWakeup_) < 0) { if (surfaceTouchFd_ >= 0) close(surfaceTouchFd_); surfaceTouchFd_ = -1; return false; }
+    surfaceTouchRunning_.store(true); surfaceTouchThread_ = std::thread(&VideoBridge::surfaceTouchLoop, this); return true;
+}
+
+void VideoBridge::stopSurfaceTouch() {
+    if (surfaceTouchRunning_.exchange(false) && surfaceTouchWakeup_[1] >= 0) write(surfaceTouchWakeup_[1], "q", 1);
+    if (surfaceTouchThread_.joinable()) surfaceTouchThread_.join();
+    if (surfaceTouchFd_ >= 0) close(surfaceTouchFd_);
+    surfaceTouchFd_ = -1;
+    if (surfaceTouchWakeup_[0] >= 0) close(surfaceTouchWakeup_[0]);
+    surfaceTouchWakeup_[0] = -1;
+    if (surfaceTouchWakeup_[1] >= 0) close(surfaceTouchWakeup_[1]);
+    surfaceTouchWakeup_[1] = -1;
+    std::lock_guard<std::mutex> lock(surfaceTouchMutex_); surfaceTouchQueue_.clear();
+}
+
+void VideoBridge::surfaceTouchLoop() {
+    int x = 0, y = 0, slot = 0, pointer = 0; bool active = false, down = false, up = false, dirty = false, emitted = false, insideVisible = false;
+    SurfaceTouchConfig frozen; struct input_event events[16];
+    auto mapPoint = [&](const SurfaceTouchConfig& cfg, int rawX, int rawY, int& outX, int& outY) {
+        int minX = std::max(surfaceTouchMinX_, std::min(surfaceTouchMaxX_ - 1, surfaceTouchMinX_ + cfg.offsetX));
+        int minY = std::max(surfaceTouchMinY_, std::min(surfaceTouchMaxY_ - 1, surfaceTouchMinY_ + cfg.offsetY));
+        double nx = std::max(0.0, std::min(1.0, double(rawX - minX) / std::max(1, surfaceTouchMaxX_ - minX)));
+        double ny = std::max(0.0, std::min(1.0, double(rawY - minY) / std::max(1, surfaceTouchMaxY_ - minY)));
+        double tx = nx, ty = ny; if (cfg.rotation == 90) { tx = ny; ty = 1.0 - nx; } else if (cfg.rotation == 180) { tx = 1.0 - nx; ty = 1.0 - ny; } else if (cfg.rotation == 270) { tx = 1.0 - ny; ty = nx; }
+        outX = int(std::lround(tx * std::max(0, cfg.screenW - 1))); outY = int(std::lround(ty * std::max(0, cfg.screenH - 1)));
+    };
+    auto inside = [](int px, int py, int rx, int ry, int rw, int rh) { return rw > 0 && rh > 0 && px >= rx && py >= ry && px < rx + rw && py < ry + rh; };
+    auto publish = [&](const char* phase) { int lx = 0, ly = 0; mapPoint(frozen, x, y, lx, ly); SurfaceTouchEvent event; event.phase = phase; event.pointerId = pointer; event.x = lx; event.y = ly; event.timestampMs = nowMs(); event.generation = frozen.generation; event.insideVisible = insideVisible; enqueueSurfaceTouch(event); };
+    while (surfaceTouchRunning_.load()) {
+        struct pollfd fds[2] = {{surfaceTouchFd_, POLLIN, 0}, {surfaceTouchWakeup_[0], POLLIN, 0}};
+        int pr = poll(fds, 2, -1); if (pr < 0) { if (errno == EINTR) continue; break; } if (fds[1].revents & POLLIN) break; if (!(fds[0].revents & POLLIN)) continue;
+        ssize_t bytes = read(surfaceTouchFd_, events, sizeof(events)); if (bytes <= 0) { if (errno == EAGAIN || errno == EINTR) continue; break; }
+        for (size_t i = 0; i < size_t(bytes) / sizeof(struct input_event); ++i) { const struct input_event& ev = events[i];
+            if (ev.type == EV_ABS && ev.code == ABS_MT_SLOT) slot = ev.value;
+            else if (ev.type == EV_ABS && slot == 0 && ev.code == surfaceTouchXCode_) { x = ev.value; dirty = true; }
+            else if (ev.type == EV_ABS && slot == 0 && ev.code == surfaceTouchYCode_) { y = ev.value; dirty = true; }
+            else if (slot == 0 && ((ev.type == EV_KEY && ev.code == BTN_TOUCH && ev.value == 1) || (ev.type == EV_ABS && ev.code == ABS_MT_TRACKING_ID && ev.value >= 0))) { if (!active) { active = true; down = true; pointer = ev.type == EV_ABS ? ev.value : pointer + 1; } }
+            else if (slot == 0 && ((ev.type == EV_KEY && ev.code == BTN_TOUCH && ev.value == 0) || (ev.type == EV_ABS && ev.code == ABS_MT_TRACKING_ID && ev.value < 0))) { if (active) up = true; }
+            else if (ev.type == EV_SYN && ev.code == SYN_REPORT) {
+                if (down) { { std::lock_guard<std::mutex> lock(surfaceTouchMutex_); frozen = surfaceTouchConfig_; } int lx = 0, ly = 0; mapPoint(frozen, x, y, lx, ly); emitted = inside(lx, ly, frozen.logicalX, frozen.logicalY, frozen.logicalW, frozen.logicalH); insideVisible = inside(lx, ly, frozen.visibleX, frozen.visibleY, frozen.visibleW, frozen.visibleH); if (emitted) publish("down"); down = false; dirty = false; }
+                else if (dirty && active && emitted && !up) { publish("move"); dirty = false; }
+                if (up) { if (emitted) publish("up"); active = false; up = false; dirty = false; emitted = false; insideVisible = false; }
+            }
+        }
+    }
+    if (emitted) publish("cancel");
+    surfaceTouchRunning_.store(false);
+}
+
+void VideoBridge::getSurfaceCapabilities(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext(); JSValue result = JS_NewObject(ctx);
+    JS_SetPropertyStr(ctx, result, "continuousTouch", JS_NewBool(ctx, true));
+    JS_SetPropertyStr(ctx, result, "snapshot", JS_NewBool(ctx, false));
+    JS_SetPropertyStr(ctx, result, "hotRect", JS_NewBool(ctx, false));
+    JS_SetPropertyStr(ctx, result, "viewportCrop", JS_NewBool(ctx, true));
+    JS_SetPropertyStr(ctx, result, "danmakuOverlay", JS_NewBool(ctx, false));
+    info.GetReturnValue().Set(result);
+}
+
+void VideoBridge::openSurface(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext(); JSValue result = JS_NewObject(ctx); bool ok = false;
+    if (info.Length() >= 1 && JS_IsObject(info[0])) {
+        const uint32_t generation = static_cast<uint32_t>(std::max(0, surfaceObjectInt(ctx, info[0], "generation")));
+        const SurfaceRect target = readS6SurfaceRect(ctx, info[0], "targetRect");
+        SurfaceTouchConfig touch; touch.generation = generation;
+        JSValue touchValue = JS_GetPropertyStr(ctx, info[0], "touch");
+        JSValue logicalRect = JS_IsObject(touchValue) ? JS_GetPropertyStr(ctx, touchValue, "logicalRect") : JS_UNDEFINED;
+        JSValue visibleRect = JS_IsObject(touchValue) ? JS_GetPropertyStr(ctx, touchValue, "visibleRect") : JS_UNDEFINED;
+        if (JS_IsObject(logicalRect)) {
+            touch.logicalX = surfaceObjectInt(ctx, logicalRect, "x", surfaceObjectInt(ctx, logicalRect, "left")); touch.logicalY = surfaceObjectInt(ctx, logicalRect, "y", surfaceObjectInt(ctx, logicalRect, "top"));
+            touch.logicalW = surfaceObjectInt(ctx, logicalRect, "width"); touch.logicalH = surfaceObjectInt(ctx, logicalRect, "height");
+        } else { touch.logicalX = target.x; touch.logicalY = target.y; touch.logicalW = target.width; touch.logicalH = target.height; }
+        if (JS_IsObject(visibleRect)) {
+            touch.visibleX = surfaceObjectInt(ctx, visibleRect, "x", surfaceObjectInt(ctx, visibleRect, "left")); touch.visibleY = surfaceObjectInt(ctx, visibleRect, "y", surfaceObjectInt(ctx, visibleRect, "top")); touch.visibleW = surfaceObjectInt(ctx, visibleRect, "width"); touch.visibleH = surfaceObjectInt(ctx, visibleRect, "height");
+        } else { touch.visibleX = touch.logicalX; touch.visibleY = touch.logicalY; touch.visibleW = touch.logicalW; touch.visibleH = touch.logicalH; }
+        touch.screenW = JS_IsObject(touchValue) ? surfaceObjectInt(ctx, touchValue, "screenWidth", logicW_) : logicW_;
+        touch.screenH = JS_IsObject(touchValue) ? surfaceObjectInt(ctx, touchValue, "screenHeight", logicH_) : logicH_;
+        touch.rotation = JS_IsObject(touchValue) ? surfaceObjectInt(ctx, touchValue, "rotation") : 0;
+        touch.offsetX = JS_IsObject(touchValue) ? surfaceObjectInt(ctx, touchValue, "offsetX") : 0; touch.offsetY = JS_IsObject(touchValue) ? surfaceObjectInt(ctx, touchValue, "offsetY") : 0;
+        touch.device = JS_IsObject(touchValue) ? surfaceObjectString(ctx, touchValue, "device") : std::string();
+        JS_FreeValue(ctx, logicalRect); JS_FreeValue(ctx, visibleRect); JS_FreeValue(ctx, touchValue);
+        std::vector<SurfaceRect> excludedRects;
+        JSValue excluded = JS_GetPropertyStr(ctx, info[0], "excludedRects");
+        if (JS_IsArray(ctx, excluded)) {
+            JSValue lengthValue = JS_GetPropertyStr(ctx, excluded, "length"); int32_t length = 0;
+            JS_ToInt32(ctx, &length, lengthValue); JS_FreeValue(ctx, lengthValue);
+            for (int32_t i = 0; i < std::min(length, 32); ++i) {
+                JSValue item = JS_GetPropertyUint32(ctx, excluded, static_cast<uint32_t>(i));
+                SurfaceRect rect = readS6SurfaceRect(ctx, item, nullptr); JS_FreeValue(ctx, item);
+                if (validS6SurfaceRect(rect)) excludedRects.push_back(rect);
+            }
+        }
+        JS_FreeValue(ctx, excluded);
+        if (generation > 0 && validS6SurfaceRect(target) && renderRunning_.load()) {
+            bool shouldRestart = false;
+            {
+                std::lock_guard<std::mutex> lock(surfaceMutex_);
+                surfaceGeneration_ = generation;
+                surfaceTargetRect_ = target;
+                surfaceTouchConfig_ = touch;
+                surfaceActive_ = true;
+                surfaceVisible_.store(true);
+                surfaceSuspended_ = false;
+                surfaceExcludedRects_ = excludedRects;
+            }
+            {
+                std::lock_guard<std::mutex> videoLock(videoMtx_);
+                shouldRestart = autoLayout_ || vctx_.lx != target.x || vctx_.ly != target.y ||
+                                vctx_.lw != target.width || vctx_.lh != target.height;
+                vctx_.lx = target.x;
+                vctx_.ly = target.y;
+                vctx_.lw = target.width;
+                vctx_.lh = target.height;
+                autoLayout_ = false;
+            }
+            // play() starts the legacy pipeline before the JS surface can be
+            // opened.  Apply the explicit surface rectangle immediately so
+            // the first visible S6 frame does not remain in the old
+            // tools_fmpeg side-gutter layout.  The bounded restart preserves
+            // the current position and paused state.
+            bool inlineRgb = false;
+            { std::lock_guard<std::mutex> rgbLock(rgbMutex_); inlineRgb = rgbBound_ && rgbInlineMode_; }
+            ok = inlineRgb || !shouldRestart || restartVideoAtCurrentPosition(true);
+            if (ok) ok = startSurfaceTouch(touch);
+        }
+    }
+    JS_SetPropertyStr(ctx, result, "ok", JS_NewBool(ctx, ok));
+    JS_SetPropertyStr(ctx, result, "inputBackend", JS_NewString(ctx, surfaceTouchRunning_.load() ? "native" : "dom"));
+    JS_SetPropertyStr(ctx, result, "snapshotBackend", JS_NewString(ctx, "none"));
+    info.GetReturnValue().Set(result);
+}
+
+void VideoBridge::updateSurface(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext(); bool ok = false;
+    if (info.Length() >= 1 && JS_IsObject(info[0])) {
+        const uint32_t generation = static_cast<uint32_t>(std::max(0, surfaceObjectInt(ctx, info[0], "generation")));
+        const SurfaceRect target = readS6SurfaceRect(ctx, info[0], "targetRect");
+        JSValue visibleValue = JS_GetPropertyStr(ctx, info[0], "visible"); const bool visible = JS_IsUndefined(visibleValue) || JS_ToBool(ctx, visibleValue) == 1; JS_FreeValue(ctx, visibleValue);
+        std::vector<SurfaceRect> updatedExcluded;
+        JSValue excluded = JS_GetPropertyStr(ctx, info[0], "excludedRects");
+        if (JS_IsArray(ctx, excluded)) {
+            JSValue lengthValue = JS_GetPropertyStr(ctx, excluded, "length"); int32_t length = 0;
+            JS_ToInt32(ctx, &length, lengthValue); JS_FreeValue(ctx, lengthValue);
+            for (int32_t i = 0; i < std::min(length, 32); ++i) {
+                JSValue item = JS_GetPropertyUint32(ctx, excluded, static_cast<uint32_t>(i));
+                SurfaceRect rect = readS6SurfaceRect(ctx, item, nullptr); JS_FreeValue(ctx, item);
+                if (validS6SurfaceRect(rect)) updatedExcluded.push_back(rect);
+            }
+        }
+        JS_FreeValue(ctx, excluded);
+        bool shouldRestart = false;
+        SurfaceTouchConfig updatedTouch;
+        {
+            std::lock_guard<std::mutex> lock(surfaceMutex_);
+            if (surfaceActive_ && generation == surfaceGeneration_ && validS6SurfaceRect(target)) {
+                surfaceTargetRect_ = target;
+                surfaceExcludedRects_ = updatedExcluded;
+                surfaceTouchConfig_.logicalX = target.x; surfaceTouchConfig_.logicalY = target.y; surfaceTouchConfig_.logicalW = target.width; surfaceTouchConfig_.logicalH = target.height;
+                surfaceTouchConfig_.visibleX = target.x; surfaceTouchConfig_.visibleY = target.y; surfaceTouchConfig_.visibleW = target.width; surfaceTouchConfig_.visibleH = target.height;
+                updatedTouch = surfaceTouchConfig_;
+                if (!visible) {
+                    surfaceVisible_.store(false);
+                    std::lock_guard<std::mutex> videoLock(videoMtx_); clearRegionOnAllPages(vctx_.px, vctx_.py, vctx_.pw, vctx_.ph); ok = true;
+                } else {
+                    surfaceVisible_.store(true);
+                    std::lock_guard<std::mutex> videoLock(videoMtx_);
+                    shouldRestart = vctx_.lx != target.x || vctx_.ly != target.y || vctx_.lw != target.width || vctx_.lh != target.height;
+                    vctx_.lx = target.x; vctx_.ly = target.y; vctx_.lw = target.width; vctx_.lh = target.height; autoLayout_ = false;
+                    ok = true;
+                }
+            }
+        }
+        if (ok && shouldRestart) ok = restartVideoAtCurrentPosition(true);
+        if (ok && visible) startSurfaceTouch(updatedTouch); else if (ok) stopSurfaceTouch();
+    }
+    info.GetReturnValue().Set(JS_NewBool(ctx, ok));
+}
+
+void VideoBridge::suspendSurface(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext(); bool ok = false; int64_t position = 0;
+    if (info.Length() >= 1 && JS_IsObject(info[0])) {
+        const uint32_t generation = static_cast<uint32_t>(std::max(0, surfaceObjectInt(ctx, info[0], "generation")));
+        std::lock_guard<std::mutex> lock(surfaceMutex_);
+            if (surfaceActive_ && generation == surfaceGeneration_ && renderRunning_.load()) {
+                surfaceVisible_.store(false);
+            surfacePausedBeforeSuspend_ = renderPaused_.load(); position = currentPlaybackPositionMs();
+            renderPaused_.store(true); tPauseAt_ = nowMs();
+            if (vctx_.pid > 0) kill(vctx_.pid, SIGSTOP);
+            if (vctx_.apid > 0) kill(vctx_.apid, SIGSTOP);
+            { std::lock_guard<std::mutex> videoLock(videoMtx_); clearRegionOnAllPages(vctx_.px, vctx_.py, vctx_.pw, vctx_.ph); }
+            surfaceSuspended_ = true; ok = true;
+        }
+    }
+    if (ok) stopSurfaceTouch();
+    JSValue result = JS_NewObject(ctx); JS_SetPropertyStr(ctx, result, "ok", JS_NewBool(ctx, ok)); JS_SetPropertyStr(ctx, result, "position", JS_NewInt64(ctx, position));
+    JSValue snapshot = JS_NewObject(ctx); JS_SetPropertyStr(ctx, snapshot, "available", JS_NewBool(ctx, false)); JS_SetPropertyStr(ctx, snapshot, "format", JS_NewString(ctx, "none")); JS_SetPropertyStr(ctx, result, "snapshot", snapshot);
+    info.GetReturnValue().Set(result);
+}
+
+void VideoBridge::resumeSurface(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext(); bool ok = false;
+    if (info.Length() >= 1 && JS_IsObject(info[0])) {
+        const uint32_t generation = static_cast<uint32_t>(std::max(0, surfaceObjectInt(ctx, info[0], "generation")));
+        const SurfaceRect target = readS6SurfaceRect(ctx, info[0], "targetRect");
+        JSValue pausedValue = JS_GetPropertyStr(ctx, info[0], "paused"); const bool paused = JS_ToBool(ctx, pausedValue) == 1; JS_FreeValue(ctx, pausedValue);
+        {
+            std::lock_guard<std::mutex> lock(surfaceMutex_);
+            if (surfaceActive_ && generation == surfaceGeneration_ && validS6SurfaceRect(target)) {
+                surfaceTargetRect_ = target; surfaceVisible_.store(true); surfaceSuspended_ = false;
+                { std::lock_guard<std::mutex> videoLock(videoMtx_); vctx_.lx = target.x; vctx_.ly = target.y; vctx_.lw = target.width; vctx_.lh = target.height; autoLayout_ = false; }
+                ok = true;
+            }
+        }
+        if (ok) {
+            ok = restartVideoAtCurrentPosition(true);
+            if (ok && paused) {
+                renderPaused_.store(true); tPauseAt_ = nowMs();
+                if (vctx_.pid > 0) kill(vctx_.pid, SIGSTOP);
+                if (vctx_.apid > 0) kill(vctx_.apid, SIGSTOP);
+            } else if (ok) {
+                if (tPauseAt_ > 0) { tPausedAcc_ += nowMs() - tPauseAt_; tPauseAt_ = 0; }
+                if (vctx_.pid > 0) kill(vctx_.pid, SIGCONT);
+                if (vctx_.apid > 0) kill(vctx_.apid, SIGCONT);
+                renderPaused_.store(false);
+            }
+            if (ok) startSurfaceTouch(surfaceTouchConfig_);
+        }
+    }
+    info.GetReturnValue().Set(JS_NewBool(ctx, ok));
+}
+
+void VideoBridge::pollSurfaceEvents(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext(); JSValue array = JS_NewArray(ctx); uint32_t index = 0; uint32_t generation = 0; bool active = false;
+    { std::lock_guard<std::mutex> lock(surfaceMutex_); generation = surfaceGeneration_; active = surfaceActive_ && !surfaceSuspended_; }
+    std::lock_guard<std::mutex> lock(surfaceTouchMutex_);
+    while (!surfaceTouchQueue_.empty()) {
+        SurfaceTouchEvent event = surfaceTouchQueue_.front(); surfaceTouchQueue_.pop_front();
+        if (!active || event.generation != generation) continue;
+        JSValue object = JS_NewObject(ctx);
+        JS_SetPropertyStr(ctx, object, "version", JS_NewInt32(ctx, 2));
+        JS_SetPropertyStr(ctx, object, "generation", JS_NewInt32(ctx, event.generation));
+        JS_SetPropertyStr(ctx, object, "phase", JS_NewString(ctx, event.phase.c_str()));
+        JS_SetPropertyStr(ctx, object, "pointerId", JS_NewInt32(ctx, event.pointerId));
+        JS_SetPropertyStr(ctx, object, "x", JS_NewInt32(ctx, event.x)); JS_SetPropertyStr(ctx, object, "y", JS_NewInt32(ctx, event.y));
+        JS_SetPropertyStr(ctx, object, "timestamp", JS_NewInt64(ctx, event.timestampMs)); JS_SetPropertyStr(ctx, object, "insideVisible", JS_NewBool(ctx, event.insideVisible));
+        JS_DefinePropertyValueUint32(ctx, array, index++, object, JS_PROP_C_W_E);
+    }
+    info.GetReturnValue().Set(array);
+}
+
+void VideoBridge::closeSurface(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext(); bool ok = false;
+    if (info.Length() >= 1 && JS_IsObject(info[0])) {
+        const uint32_t generation = static_cast<uint32_t>(std::max(0, surfaceObjectInt(ctx, info[0], "generation")));
+        { std::lock_guard<std::mutex> lock(surfaceMutex_); if (surfaceActive_ && generation == surfaceGeneration_) { surfaceActive_ = false; surfaceVisible_.store(false); surfaceSuspended_ = false; surfaceGeneration_ = 0; surfaceExcludedRects_.clear(); ok = true; } }
+        if (ok) { stopSurfaceTouch(); stopVideoInternal(); }
+    }
+    info.GetReturnValue().Set(JS_NewBool(ctx, ok));
+}
+
+void VideoBridge::resetRgbSlotsLocked() {
+    for (auto& slot : rgbBuffers_) {
+        slot.data = nullptr;
+        slot.size = 0;
+        slot.state = RgbBufferSlot::Free;
+        slot.sequence = 0;
+    }
+    rgbSequence_ = rgbDelivered_ = rgbDropped_ = rgbPending_ = 0;
+}
+
+bool VideoBridge::copyFrameToRgbSurface(const uint8_t* frame, size_t bytes, int64_t ptsMs) {
+    int index = -1;
+    int64_t sequence = 0;
+    uint32_t generation = 0;
+    {
+        std::lock_guard<std::mutex> lock(rgbMutex_);
+        if (!rgbBound_ || !rgbInlineMode_ || !frame || bytes < static_cast<size_t>(rgbStride_) * rgbHeight_) return false;
+        for (int i = 0; i < 2; ++i) {
+            if (rgbBuffers_[i].state == RgbBufferSlot::Free) { index = i; break; }
+        }
+        if (index < 0) { ++rgbDropped_; return false; }
+        RgbBufferSlot& slot = rgbBuffers_[index];
+        slot.state = RgbBufferSlot::Writing;
+        const size_t required = static_cast<size_t>(rgbStride_) * rgbHeight_;
+        if (!slot.data || slot.size < required) { slot.state = RgbBufferSlot::Free; ++rgbDropped_; return false; }
+        std::memcpy(slot.data, frame, required);
+        sequence = ++rgbSequence_;
+        slot.sequence = sequence;
+        slot.state = RgbBufferSlot::Ready;
+        generation = rgbGeneration_;
+        ++rgbDelivered_;
+        ++rgbPending_;
+    }
+    onRgbFrame.emit(static_cast<int64_t>(generation), sequence, index, ptsMs);
+    return true;
+}
+
+void VideoBridge::bindRgbSurface(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext();
+    JSValue result = JS_NewObject(ctx); bool ok = false;
+    if (info.Length() >= 3 && JS_IsObject(info[0])) {
+        int width = surfaceObjectInt(ctx, info[0], "width");
+        int height = surfaceObjectInt(ctx, info[0], "height");
+        int stride = surfaceObjectInt(ctx, info[0], "stride", width * 4);
+        int fps = std::max(1, std::min(20, surfaceObjectInt(ctx, info[0], "fps", 20)));
+        uint32_t generation = static_cast<uint32_t>(std::max(0, surfaceObjectInt(ctx, info[0], "generation")));
+        size_t sizes[2] = {0, 0};
+        uint8_t* buffers[2] = { JS_GetArrayBuffer(ctx, &sizes[0], info[1]), JS_GetArrayBuffer(ctx, &sizes[1], info[2]) };
+        size_t required = width > 0 && height > 0 && stride >= width * 4 ? static_cast<size_t>(stride) * height : 0;
+        if (generation > 0 && width > 0 && height > 0 && width <= 1920 && height <= 1080 && required > 0 && buffers[0] && buffers[1] && sizes[0] >= required && sizes[1] >= required) {
+            std::lock_guard<std::mutex> lock(rgbMutex_);
+            resetRgbSlotsLocked();
+            rgbGeneration_ = generation; rgbWidth_ = width; rgbHeight_ = height; rgbStride_ = stride; rgbFps_ = fps;
+            for (int i = 0; i < 2; ++i) { rgbBuffers_[i].data = buffers[i]; rgbBuffers_[i].size = sizes[i]; }
+            rgbBound_ = true; rgbInlineMode_ = true; ok = true;
+        }
+    }
+    JS_SetPropertyStr(ctx, result, "ok", JS_NewBool(ctx, ok));
+    JS_SetPropertyStr(ctx, result, "pixelFormat", JS_NewString(ctx, "BGRA8888"));
+    JS_SetPropertyStr(ctx, result, "width", JS_NewInt32(ctx, rgbWidth_));
+    JS_SetPropertyStr(ctx, result, "height", JS_NewInt32(ctx, rgbHeight_));
+    JS_SetPropertyStr(ctx, result, "fps", JS_NewInt32(ctx, rgbFps_));
+    info.GetReturnValue().Set(result);
+}
+
+void VideoBridge::ackRgbFrame(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext(); bool ok = false;
+    if (info.Length() >= 1 && JS_IsObject(info[0])) {
+        uint32_t generation = static_cast<uint32_t>(std::max(0, surfaceObjectInt(ctx, info[0], "generation")));
+        int index = surfaceObjectInt(ctx, info[0], "bufferIndex", -1);
+        int64_t sequence = 0; JSValue sv = JS_GetPropertyStr(ctx, info[0], "sequence"); JS_ToInt64(ctx, &sequence, sv); JS_FreeValue(ctx, sv);
+        std::lock_guard<std::mutex> lock(rgbMutex_);
+        if (rgbBound_ && generation == rgbGeneration_ && index >= 0 && index < 2 && rgbBuffers_[index].sequence == sequence && (rgbBuffers_[index].state == RgbBufferSlot::Ready || rgbBuffers_[index].state == RgbBufferSlot::Drawing)) {
+            rgbBuffers_[index].state = RgbBufferSlot::Free; rgbPending_ = std::max<int64_t>(0, rgbPending_ - 1); ok = true;
+        }
+    }
+    info.GetReturnValue().Set(JS_NewBool(ctx, ok));
+}
+
+void VideoBridge::unbindRgbSurface(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext(); bool ok = false;
+    uint32_t generation = 0;
+    if (info.Length() >= 1 && JS_IsObject(info[0])) generation = static_cast<uint32_t>(std::max(0, surfaceObjectInt(ctx, info[0], "generation")));
+    {
+        std::lock_guard<std::mutex> lock(rgbMutex_);
+        if (rgbBound_ && (!generation || generation == rgbGeneration_)) { rgbBound_ = false; rgbInlineMode_ = false; rgbGeneration_ = 0; resetRgbSlotsLocked(); ok = true; }
+    }
+    info.GetReturnValue().Set(JS_NewBool(ctx, ok));
+}
+
+bool VideoBridge::restartForSurfaceMode(bool inlineRgb, const SurfaceRect& target, bool paused, int64_t& positionMs) {
+    positionMs = currentPlaybackPositionMs();
+    if (videoPath_.empty()) return false;
+    stopVideoPipeline(true);
+    rgbInlineMode_ = inlineRgb;
+    {
+        std::lock_guard<std::mutex> lock(videoMtx_);
+        vctx_.lx = target.x; vctx_.ly = target.y; vctx_.lw = target.width; vctx_.lh = target.height; autoLayout_ = false;
+        if (inlineRgb) { vctx_.px = 0; vctx_.py = 0; vctx_.pw = rgbWidth_; vctx_.ph = rgbHeight_; }
+        else recalcVideoRectLocked();
+    }
+    if (!inlineRgb && !openFb()) return false;
+    if (!startCombinedProcess(videoPath_, positionMs / 1000.0)) return false;
+    usleep(100000); startAudioPlayer();
+    tStart_ = nowMs(); tPausedAcc_ = 0; tPauseAt_ = 0; tSeekBase_ = positionMs;
+    renderRunning_.store(true); renderPaused_.store(false); renderThread_ = std::thread(&VideoBridge::renderThreadFn, this);
+    if (paused) {
+        renderPaused_.store(true); tPauseAt_ = nowMs();
+        if (vctx_.pid > 0) kill(vctx_.pid, SIGSTOP);
+        if (vctx_.apid > 0) kill(vctx_.apid, SIGSTOP);
+    }
+    return true;
+}
+
+void VideoBridge::switchSurfaceMode(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext(); JSValue result = JS_NewObject(ctx); bool ok = false; bool restarted = false; int64_t position = currentPlaybackPositionMs();
+    if (info.Length() >= 1 && JS_IsObject(info[0])) {
+        uint32_t generation = static_cast<uint32_t>(std::max(0, surfaceObjectInt(ctx, info[0], "generation")));
+        std::string mode = surfaceObjectString(ctx, info[0], "mode"); SurfaceRect target = readS6SurfaceRect(ctx, info[0], "targetRect");
+        JSValue pv = JS_GetPropertyStr(ctx, info[0], "paused"); bool paused = JS_ToBool(ctx, pv) == 1; JS_FreeValue(ctx, pv);
+        bool inlineRgb = mode == "inline-rgb";
+        { std::lock_guard<std::mutex> lock(rgbMutex_); ok = rgbBound_ && generation == rgbGeneration_ && (inlineRgb || mode == "fullscreen-native"); }
+        if (ok && validS6SurfaceRect(target)) { ok = restartForSurfaceMode(inlineRgb, target, paused, position); restarted = ok; }
+        else ok = false;
+    }
+    JS_SetPropertyStr(ctx, result, "ok", JS_NewBool(ctx, ok)); JS_SetPropertyStr(ctx, result, "restarted", JS_NewBool(ctx, restarted)); JS_SetPropertyStr(ctx, result, "position", JS_NewInt64(ctx, position));
+    info.GetReturnValue().Set(result);
+}
+
+void VideoBridge::getSurfaceStatus(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext(); JSValue result = JS_NewObject(ctx);
+    std::lock_guard<std::mutex> lock(rgbMutex_);
+    JS_SetPropertyStr(ctx, result, "mode", JS_NewString(ctx, rgbInlineMode_ ? "inline-rgb" : "fullscreen-native"));
+    JS_SetPropertyStr(ctx, result, "decoderBackend", JS_NewString(ctx, decoderBackend_.c_str()));
+    JS_SetPropertyStr(ctx, result, "decoderHardware", JS_NewBool(ctx, decoderHardware_));
+    JS_SetPropertyStr(ctx, result, "codec", JS_NewString(ctx, decoderCodec_.c_str()));
+    if (!decoderFallbackReason_.empty()) JS_SetPropertyStr(ctx, result, "fallbackReason", JS_NewString(ctx, decoderFallbackReason_.c_str()));
+    JS_SetPropertyStr(ctx, result, "deliveredFps", JS_NewInt32(ctx, rgbFps_));
+    JS_SetPropertyStr(ctx, result, "droppedFrames", JS_NewInt64(ctx, rgbDropped_));
+    JS_SetPropertyStr(ctx, result, "pendingFrames", JS_NewInt64(ctx, rgbPending_));
+    info.GetReturnValue().Set(result);
+}
+
 // ============================================================
 //  模块注册
 // ============================================================
@@ -2624,6 +3218,19 @@ JSValue VideoBridge::CreateClass(JQUTIL_NS::JQModuleEnv* env) {
     tpl->SetProtoMethod("renderDanmakuFrame", &VideoBridge::renderDanmakuFrame);
     tpl->SetProtoMethod("clearDanmakuOverlay", &VideoBridge::clearDanmakuOverlay);
     tpl->SetProtoMethod("setRenderViewport", &VideoBridge::setRenderViewport);
+    tpl->SetProtoMethod("getSurfaceCapabilities", &VideoBridge::getSurfaceCapabilities);
+    tpl->SetProtoMethod("openSurface", &VideoBridge::openSurface);
+    tpl->SetProtoMethod("updateSurface", &VideoBridge::updateSurface);
+    tpl->SetProtoMethod("suspendSurface", &VideoBridge::suspendSurface);
+    tpl->SetProtoMethod("resumeSurface", &VideoBridge::resumeSurface);
+    tpl->SetProtoMethod("pollSurfaceEvents", &VideoBridge::pollSurfaceEvents);
+    tpl->SetProtoMethod("closeSurface", &VideoBridge::closeSurface);
+    tpl->SetProtoMethod("bindRgbSurface", &VideoBridge::bindRgbSurface);
+    tpl->SetProtoMethod("ackRgbFrame", &VideoBridge::ackRgbFrame);
+    tpl->SetProtoMethod("unbindRgbSurface", &VideoBridge::unbindRgbSurface);
+    tpl->SetProtoMethod("switchSurfaceMode", &VideoBridge::switchSurfaceMode);
+    tpl->SetProtoMethod("getSurfaceStatus", &VideoBridge::getSurfaceStatus);
+    tpl->InstanceTemplate()->Set("onRgbFrame", &VideoBridge::onRgbFrame);
     tpl->SetProtoMethod("getInfo",    &VideoBridge::getInfo);
     tpl->SetProtoMethod("getState",   &VideoBridge::getState);
     tpl->SetProtoMethod("setPlaybackRate", &VideoBridge::setPlaybackRate);
