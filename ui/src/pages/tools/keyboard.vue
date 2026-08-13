@@ -25,20 +25,22 @@
 
       <!-- 改用 scroller 组件恢复文本滚动能力 -->
       <scroller
+        ref="displayScreen"
         v-if="!useSysKb"
         class="display-screen"
         :class="[cursorDrag.active ? 'display-screen-dragging' : '']"
         scroll-direction="vertical"
         :scrollable="!cursorDrag.active"
         @scroll="onDisplayScroll"
+        @touchstart="onDisplayCursorTouch('down', $event)"
+        @touchmove="onDisplayCursorTouch('move', $event)"
+        @touchend="onDisplayCursorTouch('up', $event)"
+        @touchcancel="onDisplayCursorTouch('cancel', $event)"
+        @longpress="onDisplayLongPress($event)"
       >
         <div
+          ref="displayInner"
           class="display-inner"
-          @touchstart="onDisplayCursorTouch('down', $event)"
-          @touchmove="onDisplayCursorTouch('move', $event)"
-          @touchend="onDisplayCursorTouch('up', $event)"
-          @touchcancel="onDisplayCursorTouch('cancel', $event)"
-          @longpress="onDisplayLongPress($event)"
           @click="onDisplayTap"
         >
           <div
@@ -411,6 +413,7 @@ export default {
         generation: 0
       },
       displayScrollOffsetY: 0,
+      displayContentRect: null,
       displayClickSuppressedUntil: 0,
       userWordIndex: { cn: {}, t9: {} },
 
@@ -658,6 +661,7 @@ export default {
     this.init();
     this.startSession(this.$page && this.$page.loadOptions ? this.$page.loadOptions : this.pageData);
     this.loadClipboardHistory();
+    this.$nextTick(this.refreshDisplayContentRect);
   },
 
   onNewOptions(options) {
@@ -744,6 +748,7 @@ export default {
       this.clearKeyPress();
       this.clearCursorDrag(false);
       this.displayScrollOffsetY = 0;
+      this.displayContentRect = null;
       this._sessionOptions = options && typeof options === 'object' ? options : {};
       this._lastSessionSignature = this.sessionOptionsSignature(this._sessionOptions);
       this._sessionStartedAt = Date.now();
@@ -770,6 +775,7 @@ export default {
         this.useSysKb = false;
       }
       if (this.rimeEngineState === 'starting') this.scheduleRimeStatusPoll();
+      this.$nextTick(this.refreshDisplayContentRect);
     },
     getLoadOption(key, fallbackValue) {
       if (this._sessionOptions && this._sessionOptions[key] !== undefined) return this._sessionOptions[key];
@@ -825,16 +831,44 @@ export default {
     },
     onDisplayScroll(event) {
       if (this.cursorDrag.active) return;
+      if (this.cursorDrag.pending) this.clearCursorDrag(false);
       this.displayScrollOffsetY = this.displayScrollValue(event);
+    },
+    refreshDisplayContentRect() {
+      var self = this;
+      try {
+        var dom = this.$page && this.$page.$dom;
+        var target = this.$refs && (this.$refs.displayInner || this.$refs.displayScreen);
+        if (!dom || typeof dom.getComponentRect !== 'function' || !target) return;
+        dom.getComponentRect(target, function (rect) {
+          var size = rect && rect.size ? rect.size : rect;
+          if (!size) return;
+          var left = Number(size.left);
+          var top = Number(size.top);
+          var width = Number(size.width);
+          var height = Number(size.height);
+          if (!(width > 0)) width = Number(size.right) - left;
+          if (!(height > 0)) height = Number(size.bottom) - top;
+          if (!isFinite(left)) left = 0;
+          if (!isFinite(top)) top = 0;
+          if (width > 0 && height > 0) self.displayContentRect = { left: left, top: top, width: width, height: height };
+        });
+      } catch(e) {}
     },
     displayCursorIndexForPoint(point, layout) {
       var source = point || { x: 0, y: 0 };
-      // action bar (44px), display margin/border and inner padding are stable
-      // design-space dimensions on both X7 and S6 Falcon viewports.
-      var contentOriginX = 19;
-      var contentOriginY = 63;
+      var currentLayout = layout || this.displayLayout;
+      var rect = this.displayContentRect;
+      var contentOriginX = rect ? Number(rect.left) || 0 : 19;
+      var contentOriginY = rect ? Number(rect.top) || 0 : 63;
+      var localX = Number(source.x || 0) - contentOriginX;
+      // getComponentRect and touch coordinates share a coordinate system, but
+      // the text layout uses the fixed Falcon design width. Scale only within
+      // the measured content box so X7 and S6 hit the same character boundary.
+      var layoutWidth = Math.max(80, this.keyboardLayout.styleLeftWidth - 38);
+      if (rect && Number(rect.width) > 0) localX *= layoutWidth / Number(rect.width);
       return cursorIndexFromDisplayPoint(layout || this.displayLayout,
-        Number(source.x || 0) - contentOriginX,
+        localX,
         Number(source.y || 0) - contentOriginY,
         { lineHeight: 22, scrollTop: this.displayScrollOffsetY });
     },
@@ -877,6 +911,7 @@ export default {
       var point = extractKeyboardTouchPoint(event);
       if (phase === 'down') {
         this.clearCursorDrag(false);
+        this.refreshDisplayContentRect();
         this.cursorDrag = {
           pending: true,
           active: false,
@@ -891,7 +926,7 @@ export default {
         this._cursorLongPressTimer = setTimeout(function () {
           self._cursorLongPressTimer = null;
           self.beginDisplayCursorDrag();
-        }, 420);
+        }, 360);
         return;
       }
       if (!this.cursorDrag.pending && !this.cursorDrag.active) return;
@@ -902,7 +937,7 @@ export default {
       if (phase === 'move') {
         var dx = point.x - this.cursorDrag.startX;
         var dy = point.y - this.cursorDrag.startY;
-        if (this.cursorDrag.pending && Math.sqrt(dx * dx + dy * dy) > 10) {
+        if (this.cursorDrag.pending && Math.sqrt(dx * dx + dy * dy) > 28) {
           this.clearCursorDrag(false);
           return;
         }
@@ -945,18 +980,10 @@ export default {
       var key = String(id || '');
       var now = Date.now();
       if (!key || Number((this._suppressedClicks || {})[key]) > now) return;
-      if (!this._pendingClickFallbacks) this._pendingClickFallbacks = {};
-      if (this._pendingClickFallbacks[key]) return;
-      var self = this;
-      this._pendingClickFallbacks[key] = setTimeout(function () {
-        delete self._pendingClickFallbacks[key];
-        var firedAt = Date.now();
-        if (Number((self._suppressedClicks || {})[key]) > firedAt) return;
-        if (firedAt - Number((self._lastClickFallbackAt || {})[key] || 0) < 80) return;
-        if (!self._lastClickFallbackAt) self._lastClickFallbackAt = {};
-        self._lastClickFallbackAt[key] = firedAt;
-        callback();
-      }, 140);
+      if (!this._lastClickFallbackAt) this._lastClickFallbackAt = {};
+      if (now - Number(this._lastClickFallbackAt[key] || 0) < 80) return;
+      this._lastClickFallbackAt[key] = now;
+      callback();
     },
     isKeyPressed(id) {
       return !!(this.keyPress && this.keyPress.id === String(id || '') && !this.keyPress.cancelled);
@@ -1013,6 +1040,22 @@ export default {
       else if (kind === 'filter') this.toggleFilter();
       else if (kind === 'layout') this.switchLayout(String(value || 'en'));
     },
+    deferVirtualKeyAction(kind, value) {
+      var self = this;
+      var generation = this.sessionGeneration;
+      setTimeout(function () {
+        if (generation !== self.sessionGeneration || self._sessionSettled) return;
+        self.performVirtualKeyAction(kind, value);
+      }, 0);
+    },
+    updateKeyPressMovement(event, cancelDistance) {
+      var current = this.keyPress;
+      var next = moveKeyPress(current, event, cancelDistance);
+      // The preview is anchored to the key-down position, so stationary touch
+      // samples do not need to invalidate the whole keyboard tree. Only the
+      // transition to cancelled changes anything visible or semantic.
+      if (!!next.cancelled !== !!current.cancelled) this.keyPress = next;
+    },
     onVirtualKeyTouch(phase, id, label, kind, value, event, character) {
       if (phase === 'down') {
         this.cancelPendingClickFallback(id);
@@ -1022,14 +1065,14 @@ export default {
       }
       if (!this.keyPress || this.keyPress.id !== String(id || '')) return;
       if (phase === 'move') {
-        this.keyPress = moveKeyPress(this.keyPress, event, 34);
+        this.updateKeyPressMovement(event, 34);
         return;
       }
       var finished = finishKeyPress(this.keyPress, phase === 'cancel');
       this.cancelPendingClickFallback(finished.id);
       this._suppressedClicks[finished.id] = Date.now() + 420;
       this.clearKeyPress();
-      if (finished.commit) this.performVirtualKeyAction(kind, value);
+      if (finished.commit) this.deferVirtualKeyAction(kind, value);
     },
     onVirtualKeyClick(id, kind, value) {
       var key = String(id || '');
@@ -1050,7 +1093,7 @@ export default {
       }
       if (!this.keyPress || this.keyPress.id !== id) return;
       if (phase === 'move') {
-        this.keyPress = moveKeyPress(this.keyPress, event, 38);
+        this.updateKeyPressMovement(event, 38);
         return;
       }
       var finished = finishKeyPress(this.keyPress, phase === 'cancel');
@@ -1058,7 +1101,13 @@ export default {
       this._suppressedClicks[id] = Date.now() + 420;
       var selected = this._candidateTouch;
       this.clearKeyPress();
-      if (finished.commit) this.selectCandidate(selected);
+      if (finished.commit) {
+        var self = this;
+        var generation = this.sessionGeneration;
+        setTimeout(function () {
+          if (generation === self.sessionGeneration && !self._sessionSettled) self.selectCandidate(selected);
+        }, 0);
+      }
     },
 
     rebuildUserWordIndexes() {

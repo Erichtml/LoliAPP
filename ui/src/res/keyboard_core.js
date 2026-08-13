@@ -19,10 +19,10 @@ export function calculateKeyboardLayout(screenWidth) {
   var left = Math.round(width * 0.38);
   left = Math.max(220, Math.min(380, left));
   if (left >= width - 240) left = Math.max(180, width - 240);
-  // Falcon compiles this app against a 960px design viewport, then scales it
+  // Falcon compiles this app against a 936px design viewport, then scales it
   // to the actual framebuffer. Keep the sizing rule in physical logical
   // pixels, but convert the result back into design coordinates for styles.
-  var designWidth = 960;
+  var designWidth = 936;
   var scale = designWidth / width;
   var styleLeft = Math.round(left * scale);
   return {
