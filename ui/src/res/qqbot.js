@@ -1,6 +1,393 @@
 import { openKeyboard, pushDesktopNotification, clearDesktopNotifications } from './base.js';
 
 const QQBOT_DB_KEY_POPUP_NOTICE = 'ob_popup_notice_enabled';
+const QQBOT_MESSAGE_SCHEMA_VERSION = 2;
+const QQBOT_MAX_MESSAGE_PARTS = 200;
+const QQBOT_MAX_CUSTOM_FACES = 96;
+
+function qqString(value) {
+  if (value === undefined || value === null) return '';
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  return '';
+}
+
+function qqFirstValue(source, keys) {
+  var raw = source && typeof source === 'object' ? source : {};
+  for (var i = 0; i < keys.length; i++) {
+    var value = raw[keys[i]];
+    if (value !== undefined && value !== null && value !== '') return value;
+  }
+  return '';
+}
+
+function qqSafeMediaUrl(value) {
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    value = value.url || value.src || value.file || value.path || '';
+  }
+  var url = qqString(value).replace(/[\r\n]/g, ' ').trim();
+  if (!url || url.length > 2097152) return '';
+  if (url.length > 8192 && url.indexOf('data:') !== 0 && url.indexOf('base64://') !== 0) return '';
+  if (url.indexOf('base64://') === 0) return 'data:image/jpeg;base64,' + url.slice(9);
+  if (/^(https?:\/\/|file:\/\/|data:image\/|\/userdisk\/)/i.test(url)) return url;
+  return '';
+}
+
+function qqDecodeCqValue(value) {
+  return qqString(value)
+    .replace(/&#44;/g, ',')
+    .replace(/&#91;/g, '[')
+    .replace(/&#93;/g, ']')
+    .replace(/&amp;/g, '&');
+}
+
+function qqParseCqParams(text) {
+  var source = qqString(text);
+  var out = {};
+  var pieces = source.split(',');
+  for (var i = 0; i < pieces.length; i++) {
+    var eq = pieces[i].indexOf('=');
+    if (eq <= 0) continue;
+    out[pieces[i].slice(0, eq)] = qqDecodeCqValue(pieces[i].slice(eq + 1));
+  }
+  return out;
+}
+
+function qqStableHash(value) {
+  var text = qqString(value);
+  var hash = 2166136261;
+  for (var i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36);
+}
+
+function qqExtractForwardRawMeta(packet) {
+  var result = { title: '', previewText: '', sourceName: '', resId: '', fileName: '' };
+  var root = packet && typeof packet === 'object' ? packet : null;
+  if (!root) return result;
+  var raw = root.raw && typeof root.raw === 'object' ? root.raw : root;
+  var elements = Array.isArray(raw.elements) ? raw.elements : [];
+  for (var i = 0; i < elements.length; i++) {
+    var item = elements[i] || {};
+    var forward = item.multiForwardMsgElement || item.forwardMsgElement || item.structLongMsgElement;
+    if (!forward) continue;
+    var xml = qqString(forward.xmlContent);
+    var idMatch = xml.match(/(?:m_resid|resid)="([^"]+)"/);
+    var nameMatch = xml.match(/\bname="([^"]+)"/);
+    var titles = [];
+    var titleRe = /<title\b[^>]*>([\s\S]*?)<\/title>/g;
+    var match;
+    while ((match = titleRe.exec(xml)) !== null && titles.length < 4) {
+      var line = qqDecodeCqValue(qqString(match[1]).replace(/<[^>]+>/g, '').trim());
+      if (line) titles.push(line);
+    }
+    result.resId = qqString(forward.resId || forward.resid || (idMatch && idMatch[1]));
+    result.fileName = qqString(forward.fileName || forward.filename);
+    result.sourceName = qqDecodeCqValue(nameMatch && nameMatch[1]);
+    result.title = titles[0] || '';
+    result.previewText = titles.slice(1).join(' ');
+    if (!result.previewText) {
+      var summary = xml.match(/<summary\b[^>]*>([\s\S]*?)<\/summary>/);
+      if (summary) result.previewText = qqDecodeCqValue(qqString(summary[1]).replace(/<[^>]+>/g, '').trim());
+    }
+    break;
+  }
+  return result;
+}
+
+function qqCreateMediaPart(type, data) {
+  var raw = data && typeof data === 'object' ? data : {};
+  var sourceKeys = type === 'video'
+    ? ['url', 'file', 'path', 'video', 'src']
+    : type === 'record'
+      ? ['url', 'file', 'path', 'record', 'src']
+      : ['url', 'file', 'path', 'image', 'src'];
+  var src = qqSafeMediaUrl(qqFirstValue(raw, sourceKeys));
+  if (!src) return { type: 'text', text: type === 'video' ? '[视频]' : type === 'record' ? '[语音]' : '[图片]' };
+  var result = { type: type, src: src };
+  if (type === 'record') {
+    result.name = qqString(qqFirstValue(raw, ['name', 'file_name', 'filename']) || '语音消息');
+    result.durationMs = Number(qqFirstValue(raw, ['duration_ms', 'durationMs', 'duration', 'time'])) || 0;
+    if (result.durationMs > 0 && result.durationMs < 1000) result.durationMs *= 1000;
+  }
+  return result;
+}
+
+function qqCreateFilePart(data, packet) {
+  var raw = data && typeof data === 'object' ? data : {};
+  return {
+    type: 'file',
+    name: qqString(qqFirstValue(raw, ['name', 'file_name', 'filename']) || '文件'),
+    size: Number(qqFirstValue(raw, ['size', 'file_size', 'filesize'])) || 0,
+    fileId: qqString(qqFirstValue(raw, ['file_id', 'fileId', 'id'])),
+    src: qqSafeMediaUrl(qqFirstValue(raw, ['url', 'download_url', 'downloadUrl', 'file_url', 'fileUrl', 'file', 'path'])),
+    busid: qqString(raw.busid),
+    groupId: qqString((packet && packet.group_id) || raw.groupId || raw.group_id),
+    userId: qqString((packet && packet.user_id) || raw.userId || raw.user_id)
+  };
+}
+
+function qqCreateForwardPart(data, packet) {
+  var raw = data && typeof data === 'object' ? data : {};
+  var meta = qqExtractForwardRawMeta(packet);
+  var forwardId = qqFirstValue(raw, ['forwardId', 'id', 'message_id', 'forward_id', 'resid', 'res_id', 'file']) || meta.resId;
+  if (!forwardId) return { type: 'text', text: '[转发记录解析失败]' };
+  var altId = qqFirstValue(raw, ['altForwardId', 'alt_forward_id']) || (meta.resId && qqString(meta.resId) !== qqString(forwardId) ? meta.resId : '');
+  return {
+    type: 'forward',
+    forwardId: qqString(forwardId),
+    altForwardId: qqString(altId),
+    title: qqString(qqFirstValue(raw, ['title', 'name', 'summary']) || meta.title || meta.sourceName || '转发聊天记录'),
+    previewText: qqString(qqFirstValue(raw, ['content', 'desc', 'preview', 'text']) || meta.previewText)
+  };
+}
+
+function qqCreateMfacePart(data) {
+  var raw = data && typeof data === 'object' ? data : {};
+  var nested = raw.file_info && typeof raw.file_info === 'object' ? raw.file_info : {};
+  var image = raw.img && typeof raw.img === 'object' ? raw.img : {};
+  var src = qqSafeMediaUrl(qqFirstValue(raw, ['src', 'url', 'image', 'imageUrl', 'thumb', 'thumbUrl', 'thumbnail', 'thumbnailUrl', 'preview', 'previewUrl', 'download_url', 'downloadUrl', 'path', 'file', 'pic']) || nested.url || nested.thumb || nested.preview || image.url || image.src);
+  var summary = qqString(qqFirstValue(raw, ['summary', 'name', 'label', 'title', 'face_name', 'faceName', 'emoji_name', 'emojiName', 'brief', 'text']) || '表情包');
+  var result = {
+    type: 'mface',
+    src: src,
+    summary: summary,
+    emojiPackageId: qqString(qqFirstValue(raw, ['emoji_package_id', 'emojiPackageId', 'package_id', 'packageId', 'packId', 'tab_id', 'tabId'])),
+    emojiId: qqString(qqFirstValue(raw, ['emoji_id', 'emojiId', 'id', 'face_id', 'faceId', 'emoticon_id', 'emoticonId'])),
+    key: qqString(qqFirstValue(raw, ['key', 'download_key', 'file_id', 'fileId', 'file_key', 'fileKey', 'md5']))
+  };
+  if (!result.src) return { type: 'text', text: '[' + summary + ']' };
+  return result;
+}
+
+function qqSegmentToPart(segment, packet) {
+  if (!segment || typeof segment !== 'object' || Array.isArray(segment)) return null;
+  var type = qqString(segment.type);
+  var data = segment.data && typeof segment.data === 'object' ? segment.data : segment;
+  if (type === 'text') {
+    var text = qqString(data.text !== undefined ? data.text : segment.text);
+    return text ? { type: 'text', text: text } : null;
+  }
+  if (type === 'image' || type === 'video' || type === 'record') return qqCreateMediaPart(type, data);
+  if (type === 'mface') return qqCreateMfacePart(data);
+  if (type === 'file') return qqCreateFilePart(data, packet);
+  if (type === 'forward') return qqCreateForwardPart(data, packet);
+  if (type === 'at') return { type: 'at', qq: qqString(data.qq), name: qqString(data.name || data.text) };
+  if (type === 'reply') return { type: 'reply', id: qqString(data.id || data.message_id), text: qqString(data.text) };
+  if (type === 'face') return { type: 'text', text: '[表情]' };
+  return { type: 'text', text: type ? '[' + type + ']' : '[消息解析失败]' };
+}
+
+function qqPushPlainTextParts(out, value) {
+  var text = qqDecodeCqValue(value);
+  var urlRe = /https?:\/\/[^\s]+/g;
+  var last = 0;
+  var match;
+  while ((match = urlRe.exec(text)) !== null && out.length < QQBOT_MAX_MESSAGE_PARTS) {
+    if (match.index > last) out.push({ type: 'text', text: text.slice(last, match.index) });
+    var url = match[0];
+    if (/\.(png|jpe?g|gif|webp|bmp)(?:[?#].*)?$/i.test(url)) out.push({ type: 'image', src: url });
+    else out.push({ type: 'text', text: url });
+    last = match.index + url.length;
+  }
+  if (last < text.length && out.length < QQBOT_MAX_MESSAGE_PARTS) out.push({ type: 'text', text: text.slice(last) });
+}
+
+function qqParseTextParts(value, packet) {
+  var text = qqString(value);
+  var out = [];
+  var re = /\[CQ:([a-zA-Z0-9_.-]+)(?:,([^\]]*))?\]/g;
+  var last = 0;
+  var match;
+  while ((match = re.exec(text)) !== null && out.length < QQBOT_MAX_MESSAGE_PARTS) {
+    if (match.index > last) qqPushPlainTextParts(out, text.slice(last, match.index));
+    var part = qqSegmentToPart({ type: match[1], data: qqParseCqParams(match[2] || '') }, packet);
+    if (part) out.push(part);
+    last = match.index + match[0].length;
+  }
+  if (last < text.length && out.length < QQBOT_MAX_MESSAGE_PARTS) qqPushPlainTextParts(out, text.slice(last));
+  if (!out.length && text) qqPushPlainTextParts(out, text);
+  return out;
+}
+
+export function normalizeMessageParts(message, packet) {
+  if (Array.isArray(message)) {
+    var out = [];
+    for (var i = 0; i < message.length && out.length < QQBOT_MAX_MESSAGE_PARTS; i++) {
+      var segment = message[i];
+      if (segment && segment.type === 'text') {
+        var textParts = qqParseTextParts(segment.data && segment.data.text, packet);
+        for (var j = 0; j < textParts.length && out.length < QQBOT_MAX_MESSAGE_PARTS; j++) out.push(textParts[j]);
+      } else {
+        var part = qqSegmentToPart(segment, packet);
+        if (part) out.push(part);
+      }
+    }
+    return out;
+  }
+  return qqParseTextParts(message, packet);
+}
+
+export function getOneBotTextPreview(message, packet) {
+  var parts = normalizeMessageParts(message, packet);
+  var out = [];
+  for (var i = 0; i < parts.length; i++) {
+    var part = parts[i] || {};
+    if (part.type === 'text') out.push(part.text || '');
+    else if (part.type === 'at') out.push('@' + (part.name || part.qq || ''));
+    else if (part.type === 'reply') out.push('[回复]');
+    else if (part.type === 'image') out.push('[图片]');
+    else if (part.type === 'mface') out.push('[表情包]');
+    else if (part.type === 'record') out.push('[语音]');
+    else if (part.type === 'video') out.push('[视频]');
+    else if (part.type === 'file') out.push('[文件]');
+    else if (part.type === 'forward') out.push('[转发聊天记录]');
+  }
+  return out.join('') || '[消息]';
+}
+
+export function normalizeOneBotMessage(input, context) {
+  var raw = input && typeof input === 'object' ? input : {};
+  if (raw.type === 'node' && raw.data && typeof raw.data === 'object') raw = raw.data;
+  if (raw.node && typeof raw.node === 'object') raw = raw.node.data && typeof raw.node.data === 'object' ? raw.node.data : raw.node;
+  var sender = raw.sender && typeof raw.sender === 'object' ? raw.sender : {};
+  var content = qqFirstValue(raw, ['content', 'message', 'raw_message', 'rawMessage', 'msg']);
+  if (content === '' && raw.data !== undefined && (Array.isArray(raw.data) || typeof raw.data === 'string')) content = raw.data;
+  var parts = normalizeMessageParts(content, raw);
+  var messageId = qqFirstValue(raw, ['message_id', 'messageId', 'id', 'msg_id']);
+  var senderId = qqFirstValue(raw, ['sender_id', 'user_id', 'uin']) || sender.user_id || sender.uin;
+  var senderName = qqFirstValue(raw, ['sender_name', 'nickname', 'name']) || sender.card || sender.nickname || sender.name || senderId;
+  var time = Number(qqFirstValue(raw, ['time', 'message_time', 'messageTime'])) || 0;
+  if (time > 9999999999) time = Math.floor(time / 1000);
+  return {
+    schemaVersion: QQBOT_MESSAGE_SCHEMA_VERSION,
+    msgId: messageId === '' ? null : qqString(messageId),
+    senderName: qqString(senderName),
+    senderId: qqString(senderId),
+    text: getOneBotTextPreview(content, raw),
+    parts: parts,
+    time: time,
+    isSelf: context && context.selfId !== undefined ? qqString(senderId) === qqString(context.selfId) : raw.isSelf === true || raw.is_self === true,
+    rawMessage: content,
+    rawPacket: raw
+  };
+}
+
+function qqFindArrayContainer(value, paths, prefix) {
+  if (Array.isArray(value)) return { found: true, path: prefix || 'direct', list: value };
+  if (!value || typeof value !== 'object') return { found: false, path: '', list: [] };
+  for (var i = 0; i < paths.length; i++) {
+    var key = paths[i];
+    if (Array.isArray(value[key])) return { found: true, path: (prefix ? prefix + '.' : '') + key, list: value[key] };
+  }
+  if (value.data && typeof value.data === 'object' && !Array.isArray(value.data)) {
+    return qqFindArrayContainer(value.data, paths, (prefix ? prefix + '.' : '') + 'data');
+  }
+  return { found: false, path: '', list: [] };
+}
+
+export function normalizeForwardResponse(data) {
+  var container = qqFindArrayContainer(data, ['messages', 'message', 'nodes', 'data'], '');
+  var out = [];
+  for (var i = 0; i < container.list.length; i++) {
+    try {
+      var normalized = normalizeOneBotMessage(container.list[i], {});
+      if (!normalized.parts.length) normalized.parts = [{ type: 'text', text: '[消息解析失败]' }];
+      if (!normalized.text) normalized.text = '[消息]';
+      out.push(normalized);
+    } catch (e) {
+      out.push({ schemaVersion: QQBOT_MESSAGE_SCHEMA_VERSION, msgId: null, senderName: '', senderId: '', text: '[消息解析失败]', parts: [{ type: 'text', text: '[消息解析失败]' }], time: 0, isSelf: false });
+    }
+  }
+  return { valid: container.found, path: container.path || 'none', inputCount: container.list.length, filteredCount: Math.max(0, container.list.length - out.length), items: out };
+}
+
+function qqNormalizeCustomFaceItem(item, index) {
+  var raw = item && typeof item === 'object' ? item : {};
+  var src = typeof item === 'string' ? qqSafeMediaUrl(item) : qqCreateMfacePart(raw).src;
+  if (!src) return null;
+  var packageId = qqString(qqFirstValue(raw, ['emoji_package_id', 'emojiPackageId', 'package_id', 'packageId', 'packId', 'tab_id', 'tabId']));
+  var emojiId = qqString(qqFirstValue(raw, ['emoji_id', 'emojiId', 'id', 'face_id', 'faceId', 'emoticon_id', 'emoticonId']));
+  var key = qqString(qqFirstValue(raw, ['key', 'download_key', 'file_id', 'fileId', 'file_key', 'fileKey', 'md5']));
+  var summary = typeof item === 'string' ? '收藏表情' : qqString(qqFirstValue(raw, ['summary', 'name', 'label', 'title', 'face_name', 'faceName', 'emoji_name', 'emojiName', 'brief', 'text']) || '收藏表情');
+  var nativeMface = !!(packageId && emojiId && key);
+  return {
+    id: nativeMface ? 'mface_' + qqStableHash(packageId + '\u0001' + emojiId + '\u0001' + key) : 'image_' + qqStableHash(src || String(index)),
+    label: summary,
+    src: src,
+    sendMode: nativeMface ? 'mface' : 'image',
+    emojiPackageId: packageId,
+    emojiId: emojiId,
+    key: key,
+    summary: summary
+  };
+}
+
+export function normalizeCustomFaceResponse(data) {
+  var container = qqFindArrayContainer(data, ['faces', 'list', 'items', 'records', 'data'], '');
+  var out = [];
+  var seen = {};
+  var limit = Math.min(container.list.length, QQBOT_MAX_CUSTOM_FACES);
+  for (var i = 0; i < limit; i++) {
+    var face = qqNormalizeCustomFaceItem(container.list[i], i);
+    if (!face) continue;
+    var dedupe = face.sendMode === 'mface'
+      ? 'm:' + face.emojiPackageId + ':' + face.emojiId + ':' + face.key
+      : 'i:' + face.src;
+    if (seen[dedupe]) continue;
+    seen[dedupe] = true;
+    out.push(face);
+  }
+  return { valid: container.found, path: container.path || 'none', inputCount: container.list.length, filteredCount: Math.max(0, container.list.length - out.length), items: out };
+}
+
+export function buildCustomFaceSendSegment(face) {
+  if (!face || typeof face !== 'object') return null;
+  var src = qqSafeMediaUrl(face.src);
+  var packageId = qqString(face.emojiPackageId);
+  var emojiId = qqString(face.emojiId);
+  var key = qqString(face.key);
+  if (face.sendMode === 'mface' && packageId && emojiId && key) {
+    return {
+      type: 'mface',
+      data: {
+        emoji_package_id: packageId,
+        emoji_id: emojiId,
+        key: key,
+        summary: qqString(face.summary || face.label || '表情包'),
+        url: src
+      }
+    };
+  }
+  if (!src) return null;
+  return { type: 'image', data: { file: src } };
+}
+
+export function isOneBotSuccess(packet) {
+  if (!packet || typeof packet !== 'object') return false;
+  if (packet.retcode !== undefined && Number(packet.retcode) !== 0) return false;
+  if (packet.code !== undefined && Number(packet.code) !== 0) return false;
+  if (packet.status !== undefined && packet.status !== 'ok' && packet.status !== 'success') return false;
+  return true;
+}
+
+export function isOneBotParameterError(packet) {
+  if (isOneBotSuccess(packet)) return false;
+  var wording = qqString((packet && (packet.wording || packet.message)) || '').toLowerCase();
+  return wording.indexOf('param') >= 0 || wording.indexOf('message_id') >= 0 || wording.indexOf('参数') >= 0 || Number(packet && packet.retcode) === 1400;
+}
+
+export function oneBotMessageFingerprint(message) {
+  var normalized = normalizeMessageParts(message, null);
+  var compact = [];
+  for (var i = 0; i < normalized.length; i++) {
+    var part = normalized[i] || {};
+    compact.push([part.type || '', part.text || '', part.src || '', part.forwardId || '', part.emojiId || '', part.key || ''].join('\u0001'));
+  }
+  return qqStableHash(compact.join('\u0002'));
+}
 
 function readQQBotPopupNoticeEnabled(dbase) {
   if (!dbase || typeof dbase.read !== 'function') return false;
@@ -47,6 +434,14 @@ export const qqbotMixin = {
       wsUrl: '',
       wsToken: '',
       wsConnected: false,
+      wsState: 'idle',
+      wsStatusMessage: '',
+      wsConnectTimer: null,
+      wsReconnectTimer: null,
+      wsRetryIndex: 0,
+      wsGeneration: 0,
+      wsManualStop: false,
+      wsAttemptStartedAt: 0,
       selfId: '',
       selfNick: '',
 
@@ -83,6 +478,14 @@ export const qqbotMixin = {
   },
 
   computed: {
+    wsStatusText: function () {
+      var labels = {
+        idle: '未连接', connecting: '连接中', connected: '已连接', reconnecting: '正在重连',
+        config_error: '地址格式错误', timeout: '连接超时', network_error: '网络连接失败',
+        auth_error: '令牌无效', stopped: '已手动断开'
+      };
+      return labels[this.wsState] || '未连接';
+    },
     displayedMessages: function () {
       if (!this.messages || this.messages.length === 0) return [];
       if (this.messages.length <= this.displayCount) return this.messages;
@@ -127,8 +530,8 @@ export const qqbotMixin = {
       if (!this.$qqDbase || this.dbInitialized) return;
       try {
         var testRead = this.$qqDbase.read('ob_db_init');
-        if (!testRead) {
-          this.$qqDbase.write('ob_db_init', { initialized: true, version: 1 });
+        if (!testRead || Number(testRead.version || 0) < QQBOT_MESSAGE_SCHEMA_VERSION) {
+          this.$qqDbase.write('ob_db_init', { initialized: true, version: QQBOT_MESSAGE_SCHEMA_VERSION });
         }
         this.dbInitialized = true;
       } catch (e) {}
@@ -235,9 +638,10 @@ export const qqbotMixin = {
     _fullSyncFromDB: function () {
       if (!this.$qqDbase) return;
       try {
-        var bgState = this.$qqDbase.read('ob_bg_state');
+        var bgState = this.$qqDbase.read('ob_bg_state') || this.$qqDbase.read('qqbot_bg_state');
         if (bgState) {
           this.wsConnected = bgState.connected || false;
+          this.wsState = bgState.state || (this.wsConnected ? 'connected' : 'idle');
           this.selfNick = bgState.nick || this.selfNick;
         }
 
@@ -338,7 +742,9 @@ export const qqbotMixin = {
     _handleBgStateChange: function (payload) {
       if (payload.connected !== undefined) {
         this.wsConnected = payload.connected;
+        this.wsState = payload.state || (payload.connected ? 'connected' : (this.wsManualStop ? 'stopped' : 'reconnecting'));
       }
+      if (payload.statusMessage !== undefined) this.wsStatusMessage = payload.statusMessage || '';
       if (payload.nick) {
         this.selfNick = payload.nick;
       }
@@ -362,36 +768,49 @@ export const qqbotMixin = {
         var stored = this.$qqDbase.read('ob_msg_' + chatType + '_' + chatId);
         if (!Array.isArray(stored)) return [];
         var messages = [];
+        var migrated = false;
         for (var i = 0; i < stored.length; i++) {
           var message = this.normalizeStoredMessage(stored[i]);
-          if (message) messages.push(message);
+          if (message) {
+            messages.push(message);
+            if (Number((stored[i] && stored[i].schemaVersion) || 0) < QQBOT_MESSAGE_SCHEMA_VERSION) migrated = true;
+          }
         }
+        if (migrated && messages.length > 0) this.$qqDbase.write('ob_msg_' + chatType + '_' + chatId, messages);
         return messages;
       } catch (e) { return []; }
     },
 
     normalizeStoredMessage: function (message) {
       if (!message || typeof message !== 'object' || Array.isArray(message)) return null;
+      var rawPacket = message.rawPacket && typeof message.rawPacket === 'object' ? message.rawPacket : null;
+      var rawSource = rawPacket && rawPacket.message !== undefined
+        ? rawPacket.message
+        : message.rawMessage !== undefined
+          ? message.rawMessage
+          : message.parts;
+      var parsedParts = normalizeMessageParts(rawSource, rawPacket || message);
+      var parsedPreview = rawSource !== undefined && rawSource !== null
+        ? getOneBotTextPreview(rawSource, rawPacket || message)
+        : '';
+      if (!parsedParts.length && Array.isArray(message.parts)) {
+        parsedParts = normalizeMessageParts(message.parts, rawPacket || message);
+      }
       var normalized = {
+        schemaVersion: QQBOT_MESSAGE_SCHEMA_VERSION,
         senderName: this.qqSafeString(message.senderName || message.senderId || ''),
         senderId: this.qqSafeString(message.senderId || ''),
-        text: this.qqSafeString(message.text || ''),
+        text: parsedPreview && parsedPreview !== '[消息]' ? parsedPreview : this.qqSafeString(message.text || '') || parsedPreview,
         msgId: message.msgId === undefined || message.msgId === null ? null : this.qqSafeString(message.msgId),
         localId: this.qqSafeString(message.localId || ''),
         sendStatus: this.qqSafeString(message.sendStatus || ''),
         time: Number(message.time) || 0,
-        isSelf: message.isSelf === true
+        isSelf: message.isSelf === true,
+        parts: parsedParts
       };
-      if (Array.isArray(message.parts)) {
-        var parts = [];
-        for (var j = 0; j < message.parts.length && j < 200; j++) {
-          var part = this.normalizeMessagePart(message.parts[j]);
-          if (part) parts.push(part);
-        }
-        normalized.parts = parts;
-      } else {
-        normalized.parts = [];
-      }
+      if (message.isRecalled === true || message.recalled === true) normalized.isRecalled = true;
+      if (message.sendError) normalized.sendError = this.qqSafeString(message.sendError);
+      if (message.fingerprint) normalized.fingerprint = this.qqSafeString(message.fingerprint);
       if (this.qqIsSafeRawPayload(message.rawMessage)) normalized.rawMessage = message.rawMessage;
       if (this.qqIsSafeRawPayload(message.rawPacket)) normalized.rawPacket = message.rawPacket;
       return normalized;
@@ -525,7 +944,17 @@ export const qqbotMixin = {
     },
 
     connectWS: function () {
+      var normalizedUrl = String(this.wsUrl || '').trim();
+      if (!/^wss?:\/\//i.test(normalizedUrl)) {
+        this.wsState = 'config_error';
+        this.wsStatusMessage = '地址必须以 ws:// 或 wss:// 开头';
+        this.recordQQConnection('foreground_validate', 'config_error', 0);
+        return;
+      }
+      this.wsUrl = normalizedUrl;
+      this.saveSettings();
       if (this.backgroundMode) {
+        this.wsState = 'connecting';
         this._notifyBgEngine('connect', {
           wsUrl: this.wsUrl,
           wsToken: this.wsToken
@@ -535,18 +964,40 @@ export const qqbotMixin = {
         return;
       }
       
-      if (!this.$qqFetch || !this.$qqFetch.WebSocket) return;
-      this.disconnectWS();
+      if (!this.$qqFetch || !this.$qqFetch.WebSocket) {
+        this.wsState = 'network_error';
+        this.wsStatusMessage = 'WebSocket 组件不可用';
+        return;
+      }
+      this.disconnectWS(false);
       var url = this.wsUrl;
-      if (!url) return;
-      if (this.wsToken) url += (url.indexOf('?') > -1 ? '&' : '?') + 'access_token=' + this.wsToken;
+      if (this.wsToken && !/[?&]access_token=/i.test(url)) url += (url.indexOf('?') > -1 ? '&' : '?') + 'access_token=' + encodeURIComponent(this.wsToken);
+      this.wsManualStop = false;
+      this.wsState = this.wsRetryIndex > 0 ? 'reconnecting' : 'connecting';
+      this.wsAttemptStartedAt = Date.now();
+      this.recordQQConnection('foreground_connect', '', 0);
+      var generation = ++this.wsGeneration;
       try {
         this.ws = new this.$qqFetch.WebSocket(url, [], { verifySSL: false });
         this.wsConnected = false;
         this._wsIdleTicks = 0;
         this._attachWsEvents();
         this.showSettings = false;
-      } catch (e) {}
+        var self = this;
+        this.wsConnectTimer = setTimeout(function () {
+          self.wsConnectTimer = null;
+          if (generation !== self.wsGeneration || self.wsConnected) return;
+          self.wsState = 'timeout';
+          self.wsStatusMessage = '连接超过 10 秒未完成';
+          self.recordQQConnection('foreground_timeout', 'timeout', self.wsAttemptStartedAt);
+          self.disconnectWS(false);
+          self.scheduleWSReconnect();
+        }, 10000);
+      } catch (e) {
+        this.wsState = 'network_error';
+        this.wsStatusMessage = '无法创建连接';
+        this.scheduleWSReconnect();
+      }
     },
 
     _attachWsEvents: function () {
@@ -568,8 +1019,8 @@ export const qqbotMixin = {
         }
         // 沿用轮询时的判定，不依赖 open/close 事件与 readyState 的先后顺序
         var st = this.ws.getReadyState();
-        if (st === 1 && !this.wsConnected) { this.wsConnected = true; this.onConnected(); }
-        else if (st === 3 && this.wsConnected) { this.wsConnected = false; }
+        if (st === 1 && !this.wsConnected) { this.markWSConnected(); }
+        else if (st === 3 && this.wsConnected) { this.wsConnected = false; this.handleWSClosed(); }
       } catch (e) {}
     },
 
@@ -583,7 +1034,14 @@ export const qqbotMixin = {
       this.wsTimer = setInterval(function () { self.pollWS(); }, nextMs);
     },
 
-    disconnectWS: function () {
+    disconnectWS: function (manual) {
+      if (manual !== false) {
+        this.wsManualStop = true;
+        this.wsState = 'stopped';
+        this.wsGeneration++;
+      }
+      if (this.wsConnectTimer) { clearTimeout(this.wsConnectTimer); this.wsConnectTimer = null; }
+      if (this.wsReconnectTimer) { clearTimeout(this.wsReconnectTimer); this.wsReconnectTimer = null; }
       if (this.backgroundMode) {
         this._notifyBgEngine('disconnect', {});
         return;
@@ -598,6 +1056,38 @@ export const qqbotMixin = {
         this.ws = null;
       }
       this.wsConnected = false;
+    },
+
+    markWSConnected: function () {
+      if (this.wsConnectTimer) { clearTimeout(this.wsConnectTimer); this.wsConnectTimer = null; }
+      this.wsConnected = true;
+      this.wsState = 'connected';
+      this.wsStatusMessage = '';
+      this.wsRetryIndex = 0;
+      this.recordQQConnection('foreground_connected', '', this.wsAttemptStartedAt);
+      this.onConnected();
+    },
+
+    handleWSClosed: function () {
+      if (this.wsManualStop) return;
+      if (this.wsState !== 'auth_error') this.wsState = 'network_error';
+      this.scheduleWSReconnect();
+    },
+
+    scheduleWSReconnect: function () {
+      if (this.wsManualStop || this.backgroundMode || !this.wsUrl || this.wsReconnectTimer) return;
+      var delays = [1000, 2000, 5000, 10000, 30000];
+      var delay = delays[Math.min(this.wsRetryIndex, delays.length - 1)];
+      this.wsRetryIndex += 1;
+      this.wsState = 'reconnecting';
+      this.recordQQConnection('foreground_reconnect', this.wsStatusMessage ? 'network_error' : '', 0);
+      var generation = this.wsGeneration;
+      var self = this;
+      this.wsReconnectTimer = setTimeout(function () {
+        self.wsReconnectTimer = null;
+        if (generation !== self.wsGeneration || self.wsManualStop) return;
+        self.connectWS();
+      }, delay);
     },
 
     pollWS: function () {
@@ -617,15 +1107,48 @@ export const qqbotMixin = {
         var shouldCheckState = events.length > 0 || !this.wsConnected || (this._wsIdleTicks % 4 === 0);
         if (!shouldCheckState) return;
         var st = this.ws.getReadyState();
-        if (st === 1 && !this.wsConnected) { this.wsConnected = true; this.onConnected(); }
-        else if (st === 3 && this.wsConnected) { this.wsConnected = false; }
+        if (st === 1 && !this.wsConnected) { this.markWSConnected(); }
+        else if (st === 3 && this.wsConnected) { this.wsConnected = false; this.handleWSClosed(); }
       } catch (e) {}
     },
 
     handleWSEvent: function (evt) {
+      if (!evt) return;
+      if (evt.type === 'open') { if (!this.wsConnected) this.markWSConnected(); return; }
+      if (evt.type === 'error') {
+        this.wsStatusMessage = 'WebSocket 握手或网络错误';
+        this.wsState = 'network_error';
+        return;
+      }
+      if (evt.type === 'close') {
+        this.wsConnected = false;
+        if (Number(evt.code) === 1008 || Number(evt.code) === 4001 || Number(evt.code) === 4003) {
+          this.wsState = 'auth_error';
+          this.wsStatusMessage = '服务端拒绝令牌';
+          this.wsManualStop = true;
+          this.recordQQConnection('foreground_closed', 'auth_error', this.wsAttemptStartedAt);
+        } else this.handleWSClosed();
+        return;
+      }
       if (evt.type === 'message' && evt.data) {
         try { this.onData(JSON.parse(evt.data)); } catch (e) {}
       }
+    },
+
+    recordQQConnection: function (stage, errorCategory, startedAt) {
+      if (!this.$qqDbase) return;
+      try {
+        var records = this.$qqDbase.read('qqbot_connection');
+        if (!Array.isArray(records)) records = [];
+        records.push({
+          stage: String(stage || '').slice(0, 32),
+          state: String(this.wsState || 'idle').slice(0, 20),
+          error: String(errorCategory || '').slice(0, 20),
+          retry: Math.max(0, Number(this.wsRetryIndex) || 0),
+          elapsed: startedAt ? Math.max(0, Date.now() - Number(startedAt)) : 0
+        });
+        this.$qqDbase.write('qqbot_connection', records.slice(-80));
+      } catch(e) {}
     },
 
     wsSend: function (obj) {
@@ -709,10 +1232,12 @@ export const qqbotMixin = {
         var isSelf = senderId === String(this.selfId);
 
         var msgObj = {
-          msgId: msgData.message_id ? String(msgData.message_id) : null,
+          schemaVersion: QQBOT_MESSAGE_SCHEMA_VERSION,
+          msgId: msgData.message_id !== undefined && msgData.message_id !== null ? String(msgData.message_id) : null,
           senderName: senderName, senderId: senderId,
           text: textPreview, parts: parts, time: time, isSelf: isSelf,
-          rawMessage: rawMsg, rawPacket: msgData
+          rawMessage: rawMsg, rawPacket: msgData,
+          fingerprint: oneBotMessageFingerprint(rawMsg)
         };
 
         var msgArray = this.getMessagesArray(chatType, chatId);
@@ -813,10 +1338,12 @@ export const qqbotMixin = {
       var time = data.time || Math.floor(Date.now() / 1000);
 
       var msgObj = {
+        schemaVersion: QQBOT_MESSAGE_SCHEMA_VERSION,
         msgId: msgId !== undefined && msgId !== null ? String(msgId) : null,
         senderName: senderName, senderId: senderId,
         text: textPreview, parts: parts, time: time, isSelf: isSelf,
-        rawMessage: rawMsg, rawPacket: data
+        rawMessage: rawMsg, rawPacket: data,
+        fingerprint: oneBotMessageFingerprint(rawMsg)
       };
 
       var msgArray = this.getMessagesArray(chatType, chatId);
@@ -834,42 +1361,7 @@ export const qqbotMixin = {
     },
 
     extractText: function (message) {
-      if (typeof message === 'string') {
-        return message
-          .replace(/\[CQ:image,[^\]]*\]/g, '[图片]')
-          .replace(/\[CQ:face,[^\]]*\]/g, '[表情]')
-          .replace(/\[CQ:mface,[^\]]*\]/g, '[表情包]')
-          .replace(/\[CQ:at,qq=(\d+)[^\]]*\]/g, '@$1')
-          .replace(/\[CQ:reply,[^\]]*\]/g, '[回复]')
-          .replace(/\[CQ:record,[^\]]*\]/g, '[语音]')
-          .replace(/\[CQ:file,[^\]]*\]/g, '[文件]')
-          .replace(/\[CQ:video,[^\]]*\]/g, '[视频]')
-          .replace(/\[CQ:forward,[^\]]*\]/g, '[转发]')
-          .replace(/\[CQ:json,[^\]]*\]/g, '[JSON]')
-          .replace(/\[CQ:\w+,[^\]]*\]/g, '[消息]');
-      }
-      if (Array.isArray(message)) {
-        var parts = [];
-        for (var i = 0; i < message.length; i++) {
-          var seg = message[i];
-          if (!seg) continue;
-          var t = seg.type || '';
-          var sd = seg.data || {};
-          if (t === 'text') parts.push(sd.text || '');
-          else if (t === 'image') parts.push('[图片]');
-          else if (t === 'face') parts.push('[表情]');
-          else if (t === 'mface') parts.push('[表情包]');
-          else if (t === 'at') parts.push('@' + (sd.qq || ''));
-          else if (t === 'reply') parts.push('[回复]');
-          else if (t === 'record') parts.push('[语音]');
-          else if (t === 'file') parts.push('[文件]');
-          else if (t === 'forward') parts.push('[转发]');
-          else if (t === 'video') parts.push('[视频]');
-          else parts.push('[' + t + ']');
-        }
-        return parts.join('');
-      }
-      return String(message || '');
+      return getOneBotTextPreview(message, null);
     },
 
     findMessageIndexById: function (msgArray, msgId) {
@@ -901,8 +1393,7 @@ export const qqbotMixin = {
       var pending = this.pendingOutgoingByEcho[echo];
       if (!pending) return true;
 
-      var ok = !packet || packet.status === undefined || packet.status === 'ok' || packet.status === 'success';
-      if (packet && packet.retcode !== undefined && packet.retcode !== 0) ok = false;
+      var ok = isOneBotSuccess(packet || {});
 
       var payload = (packet && packet.data) ? packet.data : {};
       var messageId = this.extractSendAckMessageId(payload);
@@ -929,6 +1420,13 @@ export const qqbotMixin = {
         break;
       }
 
+      if (this._pendingMemeSendEcho === echo) {
+        if (!ok) {
+          this.showMemePicker = true;
+          this.memePickerError = '表情发送失败，请重试';
+        }
+        this._pendingMemeSendEcho = '';
+      }
       if (!ok && this.toast) this.toast('发送失败');
       delete this.pendingOutgoingByEcho[echo];
       return true;
@@ -1125,12 +1623,11 @@ export const qqbotMixin = {
       
       var type = this.currentChat.type;
       var id = this.currentChat.id;
-      var numId = parseInt(id, 10) || 0;
       var echo = 'send_' + (++this.echoCounter);
       var localId = this.nextLocalMessageId();
       var payload = {};
       if (type === 'group') {
-        payload = { action: 'send_group_msg', params: { group_id: numId, message: text }, echo: echo, client_msg_id: localId };
+        payload = { action: 'send_group_msg', params: { group_id: String(id), message: text }, echo: echo, client_msg_id: localId };
       } else {
         payload = { action: 'send_private_msg', params: { user_id: id, message: text }, echo: echo, client_msg_id: localId };
       }
@@ -1141,11 +1638,13 @@ export const qqbotMixin = {
       var parts = this.parseMessageParts(text);
 
       var msgObj = {
+        schemaVersion: QQBOT_MESSAGE_SCHEMA_VERSION,
         msgId: null,
         localId: localId,
         senderName: this.selfNick || this.selfId || 'Me',
         senderId: String(this.selfId),
-        text: textPreview, parts: parts, raw: text, time: time, isSelf: true,
+        text: textPreview, parts: parts, raw: text, rawMessage: text, time: time, isSelf: true,
+        fingerprint: oneBotMessageFingerprint(text),
         sendStatus: 'sending'
       };
 
@@ -1162,6 +1661,7 @@ export const qqbotMixin = {
       this.clearUnread(type, id);
       this.selectedMsg = null;
       this.scrollToBottom();
+      return echo;
     },
 
     scrollToBottom: function () {
@@ -1194,82 +1694,11 @@ export const qqbotMixin = {
     },
 
     parseMessageParts: function(message) {
-      if (Array.isArray(message)) {
-        var arr = [];
-        for (var i = 0; i < message.length; i++) {
-          var seg = message[i];
-          if (!seg) continue;
-          var t = seg.type || '';
-          var sd = seg.data || {};
-          if (t === 'text') {
-            var ts = String(sd.text || '');
-            if (!ts) continue;
-            var ps = this.parseTextParts(ts);
-            for (var j = 0; j < ps.length; j++) arr.push(ps[j]);
-          } else if (t === 'image') {
-            var u = this.qqSafeMediaUrl(sd.url || sd.file || '');
-            if (u) {
-              if (u.indexOf('base64://') === 0) {
-                u = 'data:image/jpeg;base64,' + u.slice(9);
-              }
-              arr.push({ type: 'image', src: u });
-            } else arr.push({ type: 'text', text: '[图片]' });
-          } else if (t === 'at') {
-            arr.push({ type: 'at', qq: String(sd.qq || ''), name: sd.name || sd.text || '' });
-          } else if (t === 'reply') {
-            arr.push({ type: 'reply', id: String(sd.id || ''), text: sd.text || '' });
-          } else {
-            var label = (t === 'face') ? '[表情]' : (t === 'record') ? '[语音]' : (t === 'video') ? '[视频]' : (t === 'file') ? '[文件]' : (t === 'forward') ? '[转发]' : (t === 'mface') ? '[表情包]' : '[' + t + ']';
-            arr.push({ type: 'text', text: label });
-          }
-        }
-        return arr;
-      }
-      var s = String(message || '');
-      return this.parseTextParts(s);
+      return normalizeMessageParts(message, null);
     },
 
     parseTextParts: function(s) {
-      var parts = [];
-      var reCQ = /\[CQ:(image|at|reply),([^\]]+)\]/g;
-      var last = 0;
-      var m;
-      while ((m = reCQ.exec(s)) !== null) {
-        var idx = m.index;
-        if (idx > last) {
-          var mid = s.slice(last, idx);
-          var p2 = this.splitUrls(mid);
-          for (var k = 0; k < p2.length; k++) parts.push(p2[k]);
-        }
-        
-        var type = m[1];
-        var paramsStr = m[2];
-        var params = {};
-        paramsStr.split(',').forEach(function(kv) {
-          var arr = kv.split('=');
-          if(arr.length >= 2) params[arr[0]] = arr.slice(1).join('=');
-        });
-
-        if (type === 'image') {
-          var u = (params.url || params.file || '').replace(/&/g, '&');
-          if (u.indexOf('base64://') === 0) {
-            u = 'data:image/jpeg;base64,' + u.slice(9);
-          }
-          parts.push({ type: 'image', src: u });
-        } else if (type === 'at') {
-          parts.push({ type: 'at', qq: params.qq || '', name: params.name || params.text || '' });
-        } else if (type === 'reply') {
-          parts.push({ type: 'reply', id: params.id || '', text: params.text || '' });
-        }
-        
-        last = idx + m[0].length;
-      }
-      if (last < s.length) {
-        var tail = s.slice(last);
-        var p3 = this.splitUrls(tail);
-        for (var t = 0; t < p3.length; t++) parts.push(p3[t]);
-      }
-      return parts;
+      return normalizeMessageParts(qqString(s), null);
     },
 
     splitUrls: function(s) {
@@ -1290,20 +1719,11 @@ export const qqbotMixin = {
     },
 
     qqSafeString: function (value) {
-      if (value === undefined || value === null) return '';
-      if (typeof value === 'string') return value;
-      if (typeof value === 'number' || typeof value === 'boolean') return String(value);
-      return '';
+      return qqString(value);
     },
 
     qqSafeMediaUrl: function (value) {
-      if (value && typeof value === 'object' && !Array.isArray(value)) {
-        value = value.url || value.src || value.file || value.path || '';
-      }
-      var url = this.qqSafeString(value).replace(/[\r\n]/g, ' ').trim();
-      if (url.length > 2097152) return '';
-      if (url.length > 8192 && url.indexOf('data:') !== 0 && url.indexOf('base64://') !== 0) return '';
-      return url;
+      return qqSafeMediaUrl(value);
     },
 
     qqIsSafeRawPayload: function (value) {
@@ -1316,76 +1736,18 @@ export const qqbotMixin = {
     },
 
     normalizeMessagePart: function (part) {
-      if (!part || typeof part !== 'object' || Array.isArray(part)) return null;
-      var type = this.qqSafeString(part.type);
-      if (type === 'text') {
-        var text = this.qqSafeString(part.text);
-        return text ? { type: 'text', text: text } : null;
-      }
-      if (type === 'at') return { type: 'at', qq: this.qqSafeString(part.qq), name: this.qqSafeString(part.name || part.text) };
-      if (type === 'reply') return { type: 'reply', id: this.qqSafeString(part.id), text: this.qqSafeString(part.text) };
-      if (type === 'image' || type === 'mface' || type === 'video' || type === 'record') {
-        var src = this.qqSafeMediaUrl(part.src || part.url || part.file || part.path);
-        if (!src) {
-          var labels = { image: '[图片解析失败]', mface: '[表情包解析失败]', video: '[视频解析失败]', record: '[语音解析失败]' };
-          return { type: 'text', text: labels[type] };
-        }
-        var mediaPart = { type: type, src: src };
-        if (type === 'mface') mediaPart.summary = this.qqSafeString(part.summary);
-        if (type === 'record') {
-          mediaPart.name = this.qqSafeString(part.name || '语音消息');
-          mediaPart.durationMs = Number(part.durationMs) || 0;
-        }
-        return mediaPart;
-      }
-      if (type === 'file') {
-        return {
-          type: 'file',
-          src: this.qqSafeMediaUrl(part.src || part.url || part.file || part.path),
-          name: this.qqSafeString(part.name || '文件'),
-          size: Number(part.size) || 0,
-          fileId: this.qqSafeString(part.fileId || part.file_id),
-          busid: this.qqSafeString(part.busid),
-          groupId: this.qqSafeString(part.groupId || part.group_id),
-          userId: this.qqSafeString(part.userId || part.user_id)
-        };
-      }
-      if (type === 'forward') {
-        return {
-          type: 'forward',
-          forwardId: this.qqSafeString(part.forwardId || part.forward_id || part.id),
-          altForwardId: this.qqSafeString(part.altForwardId),
-          title: this.qqSafeString(part.title || '转发聊天记录'),
-          previewText: this.qqSafeString(part.previewText || part.preview || part.text)
-        };
-      }
-      return { type: 'text', text: type ? '[' + type + ']' : '[消息解析失败]' };
+      return qqSegmentToPart(part, null);
     },
 
     getMsgParts: function(m) {
       try {
-        if (m && Array.isArray(m.parts) && m.parts.length > 0) {
-          var validParts = [];
-          var needsReparse = false;
-          for (var i = 0; i < m.parts.length; i++) {
-            var part = m.parts[i];
-            if (!part || typeof part !== 'object') continue;
-            var normalizedPart = this.normalizeMessagePart(part);
-            if (normalizedPart) validParts.push(normalizedPart);
-            if (part.type === 'forward' && !part.previewText && !part.altForwardId && m.rawPacket) {
-              needsReparse = true;
-              break;
-            }
-            if (part.type === 'text' && part.text && /^\[(video|file|forward|mface|record)\]$/.test(part.text) && (m.rawPacket || m.rawMessage)) {
-              needsReparse = true;
-              break;
-            }
-          }
-          if (!needsReparse && validParts.length > 0) return validParts;
-        }
-        var rawMsg = m ? (m.rawPacket && m.rawPacket.message !== undefined ? m.rawPacket.message : (m.rawMessage !== undefined ? m.rawMessage : m.text)) : '';
-        var parsed = this.parseMessageParts(rawMsg, m && m.rawPacket ? m.rawPacket : null);
+        var rawMsg = m ? (m.rawPacket && m.rawPacket.message !== undefined ? m.rawPacket.message : (m.rawMessage !== undefined ? m.rawMessage : m.parts)) : '';
+        var parsed = normalizeMessageParts(rawMsg, m && m.rawPacket ? m.rawPacket : null);
         if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (m && Array.isArray(m.parts)) {
+          parsed = normalizeMessageParts(m.parts, m.rawPacket || null);
+          if (parsed.length > 0) return parsed;
+        }
       } catch (e) {}
       var fallback = m && m.text !== undefined && m.text !== null ? String(m.text) : '[消息解析失败]';
       if (!fallback) fallback = '[消息解析失败]';
@@ -1409,6 +1771,14 @@ export const qqBgMixin = {
     return {
       qqBgEnabled: false,
       qqBgConnected: false,
+      qqBgState: 'idle',
+      qqBgStatusMessage: '',
+      qqBgConnectTimer: null,
+      qqBgReconnectTimer: null,
+      qqBgRetryIndex: 0,
+      qqBgGeneration: 0,
+      qqBgManualStop: false,
+      qqBgAttemptStartedAt: 0,
       qqBgNick: '',
       qqBgUnread: 0,
       
@@ -1535,6 +1905,9 @@ export const qqBgMixin = {
 
       $falcon.trigger('qqbot_bg_state', {
         connected: this.qqBgConnected,
+        state: this.qqBgState,
+        statusMessage: this.qqBgStatusMessage,
+        retryCount: this.qqBgRetryIndex,
         nick: this.qqBgNick,
         selfId: this.$qqBgDbase ? (this.$qqBgDbase.read('ob_ws_config') || {}).selfId || '' : ''
       });
@@ -1565,27 +1938,63 @@ export const qqBgMixin = {
 
     startQQBackground: function () {
       if (typeof this.logDesktopTrace === 'function') this.logDesktopTrace('qq_startQQBackground_enter');
-      if (!this.$qqBgFetch || !this.$qqBgDbase) return;
-      this.stopQQBackground();
+      if (!this.$qqBgFetch || !this.$qqBgDbase) {
+        this.qqBgState = 'network_error';
+        this.qqBgStatusMessage = '后台连接组件不可用';
+        return;
+      }
+      this.stopQQBackground(false);
 
       try {
         var config = this.$qqBgDbase.read('ob_ws_config');
-        if (!config || !config.wsUrl) return;
-
-        var url = config.wsUrl;
-        if (config.wsToken) {
-          url += (url.indexOf('?') > -1 ? '&' : '?') + 'access_token=' + config.wsToken;
+        if (!config || !/^wss?:\/\//i.test(String(config.wsUrl || '').trim())) {
+          this.qqBgState = 'config_error';
+          this.qqBgStatusMessage = '地址必须以 ws:// 或 wss:// 开头';
+          this.syncQQBgState();
+          this._pushStateToFg();
+          return;
         }
 
-        if (!this.$qqBgFetch.WebSocket) return;
+        var url = String(config.wsUrl).trim();
+        if (config.wsToken) {
+          if (!/[?&]access_token=/i.test(url)) url += (url.indexOf('?') > -1 ? '&' : '?') + 'access_token=' + encodeURIComponent(config.wsToken);
+        }
+
+        if (!this.$qqBgFetch.WebSocket) {
+          this.qqBgState = 'network_error';
+          this.qqBgStatusMessage = 'WebSocket 组件不可用';
+          return;
+        }
+        this.qqBgManualStop = false;
+        this.qqBgState = this.qqBgRetryIndex > 0 ? 'reconnecting' : 'connecting';
+        this.qqBgStatusMessage = '';
+        this.qqBgAttemptStartedAt = Date.now();
+        this.recordQQBgConnection('background_connect', '', 0);
+        var generation = ++this.qqBgGeneration;
         this.qqBgWs = new this.$qqBgFetch.WebSocket(url, [], { verifySSL: false });
         this.qqBgConnected = false;
         this.qqBgNick = config.selfNick || '';
         this._qqBgIdleTicks = 0;
         this._qqBgPushBound = false;
         this._resetQQBgLoopTimers();
+        var self = this;
+        this.qqBgConnectTimer = setTimeout(function () {
+          self.qqBgConnectTimer = null;
+          if (generation !== self.qqBgGeneration || self.qqBgConnected || self.qqBgManualStop) return;
+          self.qqBgState = 'timeout';
+          self.qqBgStatusMessage = '后台连接超过 10 秒未完成';
+          self.recordQQBgConnection('background_timeout', 'timeout', self.qqBgAttemptStartedAt);
+          self.stopQQBackground(false);
+          self.scheduleQQBgReconnect();
+        }, 10000);
+        this.syncQQBgState();
+        this._pushStateToFg();
         if (typeof this.logDesktopTrace === 'function') this.logDesktopTrace('qq_startQQBackground_socket_created');
-      } catch(e) {}
+      } catch(e) {
+        this.qqBgState = 'network_error';
+        this.qqBgStatusMessage = '后台连接创建失败';
+        this.scheduleQQBgReconnect();
+      }
     },
 
     _resetQQBgLoopTimers: function () {
@@ -1613,7 +2022,14 @@ export const qqBgMixin = {
       this.qqBgWsTimer = setInterval(function() { self.pollQQBg(); }, pollMs);
     },
 
-    stopQQBackground: function () {
+    stopQQBackground: function (manual) {
+      if (manual !== false) {
+        this.qqBgManualStop = true;
+        this.qqBgState = 'stopped';
+        this.qqBgGeneration += 1;
+      }
+      if (this.qqBgConnectTimer) { clearTimeout(this.qqBgConnectTimer); this.qqBgConnectTimer = null; }
+      if (this.qqBgReconnectTimer) { clearTimeout(this.qqBgReconnectTimer); this.qqBgReconnectTimer = null; }
       if (this.qqBgWsTimer) { clearInterval(this.qqBgWsTimer); this.qqBgWsTimer = null; }
       this._qqBgPollMs = 0;
       this._qqBgIdleTicks = 0;
@@ -1624,6 +2040,40 @@ export const qqBgMixin = {
         this.qqBgWs = null;
       }
       this.qqBgConnected = false;
+      this.syncQQBgState();
+      this._pushStateToFg();
+    },
+
+    scheduleQQBgReconnect: function () {
+      if (!this.qqBgEnabled || this.qqBgManualStop || this.qqBgState === 'auth_error' || this.qqBgReconnectTimer) return;
+      var delays = [1000, 2000, 5000, 10000, 30000];
+      var delay = delays[Math.min(this.qqBgRetryIndex, delays.length - 1)];
+      this.qqBgRetryIndex += 1;
+      this.qqBgState = 'reconnecting';
+      this.recordQQBgConnection('background_reconnect', this.qqBgStatusMessage ? 'network_error' : '', 0);
+      var generation = this.qqBgGeneration;
+      var self = this;
+      this.qqBgReconnectTimer = setTimeout(function () {
+        self.qqBgReconnectTimer = null;
+        if (generation !== self.qqBgGeneration || self.qqBgManualStop || !self.qqBgEnabled) return;
+        self.startQQBackground();
+      }, delay);
+      this.syncQQBgState();
+      this._pushStateToFg();
+    },
+
+    markQQBgConnected: function () {
+      if (this.qqBgConnectTimer) { clearTimeout(this.qqBgConnectTimer); this.qqBgConnectTimer = null; }
+      this.qqBgConnected = true;
+      this.qqBgState = 'connected';
+      this.qqBgStatusMessage = '';
+      this.qqBgRetryIndex = 0;
+      this.recordQQBgConnection('background_connected', '', this.qqBgAttemptStartedAt);
+      try {
+        this.qqBgWs.send(JSON.stringify({ action: 'get_login_info', echo: 'bg_login' }));
+        this.qqBgWs.send(JSON.stringify({ action: 'get_friend_list', echo: 'e_friends' }));
+        this.qqBgWs.send(JSON.stringify({ action: 'get_group_list', echo: 'e_groups' }));
+      } catch(e) {}
       this.syncQQBgState();
       this._pushStateToFg();
     },
@@ -1647,29 +2097,39 @@ export const qqBgMixin = {
         if (checkState === false) return;
         var st = this.qqBgWs.getReadyState();
         if (st === 1 && !this.qqBgConnected) {
-          this.qqBgConnected = true;
-          try {
-            this.qqBgWs.send(JSON.stringify({ action: 'get_login_info', echo: 'bg_login' }));
-            this.qqBgWs.send(JSON.stringify({ action: 'get_friend_list', echo: 'e_friends' }));
-            this.qqBgWs.send(JSON.stringify({ action: 'get_group_list', echo: 'e_groups' }));
-          } catch(e) {}
-          this.syncQQBgState();
-          this._pushStateToFg();
-          // ★改动: 不再推送连接通知到桌面
-        } else if (st === 3 && this.qqBgConnected) {
+          this.markQQBgConnected();
+        } else if (st === 3) {
           this.qqBgConnected = false;
           this.syncQQBgState();
           this._pushStateToFg();
-          // ★改动: 不再推送断开通知，改为自动重连
-          var self = this;
-          setTimeout(function() {
-            if (self.qqBgEnabled && !self.qqBgConnected) self.startQQBackground();
-          }, 5000);
+          this.scheduleQQBgReconnect();
         }
       } catch(e) {}
     },
 
     handleQQBgEvent: function (evt) {
+      if (!evt) return;
+      if (evt.type === 'open') { if (!this.qqBgConnected) this.markQQBgConnected(); return; }
+      if (evt.type === 'error') {
+        this.qqBgState = 'network_error';
+        this.qqBgStatusMessage = '后台 WebSocket 握手或网络错误';
+        return;
+      }
+      if (evt.type === 'close') {
+        this.qqBgConnected = false;
+        if (Number(evt.code) === 1008 || Number(evt.code) === 4001 || Number(evt.code) === 4003) {
+          this.qqBgState = 'auth_error';
+          this.qqBgStatusMessage = '服务端拒绝令牌';
+          this.qqBgManualStop = true;
+          this.recordQQBgConnection('background_closed', 'auth_error', this.qqBgAttemptStartedAt);
+        } else {
+          this.qqBgState = 'network_error';
+          this.scheduleQQBgReconnect();
+        }
+        this.syncQQBgState();
+        this._pushStateToFg();
+        return;
+      }
       if (evt.type !== 'message' || !evt.data) return;
       try {
         var data = JSON.parse(evt.data);
@@ -1765,9 +2225,10 @@ export const qqBgMixin = {
 
       var msgId = data.message_id;
       var time = data.time || Math.floor(Date.now() / 1000);
-      var rawMsg = data.raw_message || '';
+      var rawMsg = data.message !== undefined ? data.message : (data.raw_message || '');
 
       var msgObj = {
+        schemaVersion: QQBOT_MESSAGE_SCHEMA_VERSION,
         msgId: msgId !== undefined ? String(msgId) : null,
         senderName: senderName,
         senderId: senderId,
@@ -1776,7 +2237,8 @@ export const qqBgMixin = {
         time: time,
         isSelf: isSelf,
         rawMessage: rawMsg,
-        rawPacket: data
+        rawPacket: data,
+        fingerprint: oneBotMessageFingerprint(rawMsg)
       };
 
       if (this.$qqBgDbase) {
@@ -1788,6 +2250,15 @@ export const qqBgMixin = {
           if (msgId !== undefined && msgId !== null) {
             for (var k = msgs.length - 1; k >= Math.max(0, msgs.length - 50); k--) {
               if (msgs[k].msgId === String(msgId)) { isDup = true; break; }
+            }
+          } else {
+            for (var m = msgs.length - 1; m >= Math.max(0, msgs.length - 50); m--) {
+              var existing = msgs[m];
+              if (!existing) continue;
+              if (String(existing.senderId || '') === senderId && Number(existing.time || 0) === Number(time || 0) && String(existing.fingerprint || '') === msgObj.fingerprint) {
+                isDup = true;
+                break;
+              }
             }
           }
 
@@ -1869,13 +2340,32 @@ export const qqBgMixin = {
         var newState = {
           enabled: this.qqBgEnabled,
           connected: this.qqBgConnected,
+          state: this.qqBgState,
+          errorCategory: this.qqBgState === 'auth_error' || this.qqBgState === 'network_error' || this.qqBgState === 'timeout' || this.qqBgState === 'config_error' ? this.qqBgState : '',
+          retryCount: this.qqBgRetryIndex,
           nick: this.qqBgNick,
           unread: this.qqBgUnread
         };
         var newStateStr = JSON.stringify(newState);
         if (this._qqLastSavedStateStr === newStateStr) return;
         this._qqLastSavedStateStr = newStateStr;
-        this.$qqBgDbase.write('qqbot_bg_state', newState);
+        this.$qqBgDbase.write('ob_bg_state', newState);
+      } catch(e) {}
+    },
+
+    recordQQBgConnection: function (stage, errorCategory, startedAt) {
+      if (!this.$qqBgDbase) return;
+      try {
+        var records = this.$qqBgDbase.read('qqbot_connection');
+        if (!Array.isArray(records)) records = [];
+        records.push({
+          stage: String(stage || '').slice(0, 32),
+          state: String(this.qqBgState || 'idle').slice(0, 20),
+          error: String(errorCategory || '').slice(0, 20),
+          retry: Math.max(0, Number(this.qqBgRetryIndex) || 0),
+          elapsed: startedAt ? Math.max(0, Date.now() - Number(startedAt)) : 0
+        });
+        this.$qqBgDbase.write('qqbot_connection', records.slice(-80));
       } catch(e) {}
     },
 
@@ -1902,101 +2392,11 @@ export const qqBgMixin = {
 
 
     qqExtractText: function (message) {
-      if (typeof message === 'string') {
-        return message
-          .replace(/\[CQ:image,[^\]]*\]/g, '[图片]')
-          .replace(/\[CQ:face,[^\]]*\]/g, '[表情]')
-          .replace(/\[CQ:mface,[^\]]*\]/g, '[表情包]')
-          .replace(/\[CQ:at,qq=(\d+)[^\]]*\]/g, '@$1')
-          .replace(/\[CQ:reply,[^\]]*\]/g, '[回复]')
-          .replace(/\[CQ:record,[^\]]*\]/g, '[语音]')
-          .replace(/\[CQ:file,[^\]]*\]/g, '[文件]')
-          .replace(/\[CQ:video,[^\]]*\]/g, '[视频]')
-          .replace(/\[CQ:forward,[^\]]*\]/g, '[转发]')
-          .replace(/\[CQ:\w+,[^\]]*\]/g, '[消息]');
-      }
-      if (Array.isArray(message)) {
-        return message.map(function(seg) {
-          if (!seg) return '';
-          var t = seg.type || '', sd = seg.data && typeof seg.data === 'object' ? seg.data : {};
-          if (t === 'text') return sd.text || '';
-          if (t === 'image') return '[图片]';
-          if (t === 'face') return '[表情]';
-          if (t === 'mface') return '[表情包]';
-          if (t === 'at') return '@' + (sd.qq || '');
-          if (t === 'record') return '[语音]';
-          if (t === 'file') return '[文件]';
-          if (t === 'forward') return '[转发]';
-          if (t === 'video') return '[视频]';
-          return '[' + t + ']';
-        }).join('');
-      }
-      return String(message || '');
+      return getOneBotTextPreview(message, null);
     },
 
     qqParseMessageParts: function (message, packet) {
-      if (Array.isArray(message)) {
-        var arr = [];
-        for (var i = 0; i < message.length; i++) {
-          var seg = message[i];
-          if (!seg) continue;
-          var t = seg.type || '', sd = seg.data || {};
-          if (t === 'text') { arr.push({ type: 'text', text: sd.text || '' }); }
-          else if (t === 'image') {
-            var rawImageUrl = sd.url || sd.file || '';
-            if (rawImageUrl && typeof rawImageUrl === 'object' && !Array.isArray(rawImageUrl)) {
-              rawImageUrl = rawImageUrl.url || rawImageUrl.src || rawImageUrl.file || rawImageUrl.path || '';
-            }
-            var u = typeof rawImageUrl === 'string' ? rawImageUrl.replace(/[\r\n]/g, ' ').trim() : '';
-            if (u.indexOf('base64://') === 0) u = 'data:image/jpeg;base64,' + u.slice(9);
-            if (u) arr.push({ type: 'image', src: u });
-            else arr.push({ type: 'text', text: '[图片]' });
-          }
-          else if (t === 'at') {
-            arr.push({ type: 'at', qq: String(sd.qq || ''), name: sd.name || sd.text || '' });
-          }
-          else if (t === 'reply') {
-            arr.push({ type: 'reply', id: String(sd.id || ''), text: sd.text || '' });
-          }
-          else if (t === 'video') {
-            var rawVideoUrl = sd.url || sd.file || sd.path || sd.video || '';
-            if (rawVideoUrl && typeof rawVideoUrl === 'object' && !Array.isArray(rawVideoUrl)) {
-              rawVideoUrl = rawVideoUrl.url || rawVideoUrl.src || rawVideoUrl.file || rawVideoUrl.path || '';
-            }
-            var v = typeof rawVideoUrl === 'string' ? rawVideoUrl.replace(/[\r\n]/g, ' ').trim() : '';
-            if (v) arr.push({ type: 'video', src: v });
-            else arr.push({ type: 'text', text: '[视频]' });
-          }
-          else if (t === 'file') {
-            arr.push({
-              type: 'file',
-              name: String(sd.name || sd.file_name || sd.filename || '文件'),
-              size: sd.size || sd.file_size || sd.filesize || '',
-              fileId: String(sd.file_id || sd.fileId || ''),
-              src: sd.url || sd.download_url || sd.downloadUrl || sd.file_url || sd.fileUrl || sd.file || sd.path || '',
-              busid: sd.busid !== undefined && sd.busid !== null ? String(sd.busid) : '',
-              groupId: packet && packet.group_id !== undefined && packet.group_id !== null ? String(packet.group_id) : '',
-              userId: packet && packet.user_id !== undefined && packet.user_id !== null ? String(packet.user_id) : ''
-            });
-          }
-          else if (t === 'forward') {
-            var fid = sd.id || sd.forward_id || sd.forwardId || sd.resid || sd.res_id || '';
-            arr.push({
-              type: 'forward',
-              forwardId: String(fid || ''),
-              title: String(sd.title || sd.name || sd.summary || '转发聊天记录'),
-              previewText: String(sd.content || sd.preview || sd.desc || sd.text || '')
-            });
-          }
-          else if (t === 'mface') { arr.push({ type: 'text', text: '[表情包]' }); }
-          else if (t === 'face') { arr.push({ type: 'text', text: '[表情]' }); }
-          else if (t === 'record') { arr.push({ type: 'text', text: '[语音]' }); }
-          else { arr.push({ type: 'text', text: '[' + t + ']' }); }
-        }
-        return arr;
-      }
-      // 字符串直接返回文本part，不调用前台的parseTextParts
-      return [{ type: 'text', text: this.qqExtractText(message) }];
+      return normalizeMessageParts(message, packet || null);
     }
   }
 };

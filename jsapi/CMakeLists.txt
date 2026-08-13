@@ -34,6 +34,8 @@ endif()
 set(CMAKE_SYSTEM_NAME Linux)
 set(CMAKE_SYSTEM_PROCESSOR "${DETECTED_PROCESSOR}")
 set(CMAKE_SYSROOT "${GCC_NATIVE_SYSROOT}")
+# 产物由 miniapp 在设备端加载，禁止把 macOS 工作区依赖路径写进 DT_RPATH。
+set(CMAKE_SKIP_RPATH TRUE CACHE BOOL "Do not embed host paths in target ELF" FORCE)
 
 # 3. 强制给编译器传递sysroot参数，和系统gcc行为完全一致
 set(CMAKE_SYSROOT_FLAG "--sysroot=${CMAKE_SYSROOT}")
@@ -55,6 +57,13 @@ set(TOOLCHAIN_TARGET_DIR "${TOOLCHAIN_ROOT_DIR}/${TARGET_TRIPLE}")
 # DEPS_ROOT 由 build.sh 通过 -D 传入，指向 deps/x7 或 deps/s6
 if(NOT DEFINED DEPS_ROOT)
     set(DEPS_ROOT "${CMAKE_SOURCE_DIR}/lib")
+endif()
+
+# librime and its dependencies are built reproducibly by
+# tools/rime/build_rime_deps.sh.  Keep them outside the repository build tree
+# and link them statically so X7/S6 do not gain new DT_NEEDED entries.
+if(NOT DEFINED RIME_DEPS_ROOT)
+    set(RIME_DEPS_ROOT "${DEPS_ROOT}/rime")
 endif()
 
 set(CMAKE_FIND_ROOT_PATH
@@ -107,14 +116,37 @@ else()
 endif()
 
 include_directories(${DEPS_ROOT}/include)
+include_directories(${RIME_DEPS_ROOT}/include)
+
+# The X7 danmaku renderer loads FreeType dynamically on-device so the bridge
+# does not gain a new DT_NEEDED dependency.  Only the portable declarations
+# are needed while cross compiling.  Homebrew exposes them in this location on
+# macOS; regular Linux development machines are covered by the default search.
+execute_process(COMMAND brew --prefix freetype OUTPUT_VARIABLE FREETYPE_BREW_PREFIX OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+find_path(FREETYPE2_INCLUDE_DIR ft2build.h
+    PATH_SUFFIXES freetype2
+    PATHS "${FREETYPE_BREW_PREFIX}/include" /opt/homebrew/include /usr/local/include /usr/include
+    NO_CMAKE_FIND_ROOT_PATH)
+if(FREETYPE2_INCLUDE_DIR)
+    include_directories(${FREETYPE2_INCLUDE_DIR})
+    add_compile_definitions(LOLI_HAVE_FREETYPE_HEADERS=1)
+endif()
 
 # 项目本地库，只在项目目录找，不碰工具链系统库
 find_library(CURL_LIBRARY curl PATHS ${DEPS_ROOT}/lib NO_DEFAULT_PATH REQUIRED)
 find_library(SQLITE_LIBRARY sqlite3 PATHS ${DEPS_ROOT}/lib NO_DEFAULT_PATH REQUIRED)
+find_library(RIME_LIBRARY rime PATHS ${RIME_DEPS_ROOT}/lib NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+find_library(RIME_BOOST_REGEX_LIBRARY boost_regex PATHS ${RIME_DEPS_ROOT}/lib NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+find_library(RIME_LEVELDB_LIBRARY leveldb PATHS ${RIME_DEPS_ROOT}/lib NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+find_library(RIME_MARISA_LIBRARY marisa PATHS ${RIME_DEPS_ROOT}/lib NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+find_library(RIME_OPENCC_LIBRARY opencc PATHS ${RIME_DEPS_ROOT}/lib NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+find_library(RIME_YAML_LIBRARY yaml-cpp PATHS ${RIME_DEPS_ROOT}/lib NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+find_library(RIME_MINIZ_LIBRARY miniz PATHS ${RIME_DEPS_ROOT}/lib NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
 link_directories(${IOT_UI_SDK_PATH}/lib)
 
 message("CURL_LIBRARY: ${CURL_LIBRARY}")
 message("SQLITE_LIBRARY: ${SQLITE_LIBRARY}")
+message("RIME_LIBRARY: ${RIME_LIBRARY}")
 
 set(CMAKE_CXX_STANDARD 17)
 add_compile_options(-Wall -Werror=return-type -Wno-psabi)
@@ -140,9 +172,16 @@ set_target_properties(${MID_LIB_NAME} PROPERTIES POSITION_INDEPENDENT_CODE ON)
 # ==============================================
 if(DETECTED_PROCESSOR STREQUAL "aarch64")
     file(GLOB_RECURSE SOURCES "${JSAPI_SRC_DIR}/*.cpp")
+    file(GLOB_RECURSE LEGACY_SPELL_SOURCES "${JSAPI_SRC_DIR}/Spell/*.cpp")
+    list(REMOVE_ITEM SOURCES ${LEGACY_SPELL_SOURCES})
 else()
     file(GLOB_RECURSE BASE_SOURCES "${JSAPI_BASE_DIR}/*.cpp")
     file(GLOB_RECURSE S6_SOURCES  "${JSAPI_S6_DIR}/*.cpp")
+    # S6 exposes compatibility stubs from src_s6/Video/Video.cpp and must not
+    # pull in the X7 DRM overlay backend.
+    list(REMOVE_ITEM BASE_SOURCES "${JSAPI_BASE_DIR}/Video/DanmakuOverlay.cpp")
+    file(GLOB_RECURSE LEGACY_SPELL_SOURCES "${JSAPI_BASE_DIR}/Spell/*.cpp")
+    list(REMOVE_ITEM BASE_SOURCES ${LEGACY_SPELL_SOURCES})
     # src_s6 同名文件覆盖 src 版本
     foreach(S6_FILE ${S6_SOURCES})
         file(RELATIVE_PATH REL_PATH "${JSAPI_S6_DIR}" "${S6_FILE}")
@@ -160,6 +199,13 @@ target_link_libraries(${LIB_NAME} PRIVATE
     ${MID_LIB_NAME}
     ${CURL_LIBRARY}
     ${SQLITE_LIBRARY}
+    ${RIME_LIBRARY}
+    ${RIME_BOOST_REGEX_LIBRARY}
+    ${RIME_LEVELDB_LIBRARY}
+    ${RIME_MARISA_LIBRARY}
+    ${RIME_OPENCC_LIBRARY}
+    ${RIME_YAML_LIBRARY}
+    ${RIME_MINIZ_LIBRARY}
     pthread
     dl
     -Wl,-unresolved-symbols=ignore-all
@@ -170,3 +216,16 @@ target_link_options(${LIB_NAME} PRIVATE
     -fno-use-linker-plugin
     -Wl,--sysroot=${CMAKE_SYSROOT}
 )
+
+# S6 ships libstdc++.so.6.0.22 (GLIBCXX <= 3.4.22), while the pinned
+# macOS cross-toolchain is GCC 11 and emits newer GLIBCXX references for
+# the Fetch thread-delivery implementation. Carry the C++ runtime inside
+# the S6 bridge so the plugin does not depend on a newer device libstdc++.
+# curl/sqlite/SDK and libc remain dynamically linked and are still checked
+# against the device ABI.
+if(DETECTED_PROCESSOR STREQUAL "arm")
+    target_link_options(${LIB_NAME} PRIVATE
+        -static-libstdc++
+        -static-libgcc
+    )
+endif()

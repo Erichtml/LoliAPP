@@ -1032,12 +1032,17 @@ export default {
         try {
           var pending = this.$Dbase.read('desktop_pending_update');
           if (pending && pending.path) {
-            this.downloadSavedPath = pending.path;
             this.$Dbase.write('desktop_pending_update', null);
-            this.startupStatusText = '正在安装更新...';
-            this.logDesktopTrace('checkPendingUpdate_pending_install', this.downloadSavedPath);
-            this.startInstall();
-            return true;
+            var pendingVersion = pending.version || this.getUpdateVersionFromPath(pending.path);
+            if (!pendingVersion || this.isNewerVersion(pendingVersion, this.appVersion)) {
+              this.downloadSavedPath = pending.path;
+              this.startupStatusText = '正在安装更新...';
+              this.logDesktopTrace('checkPendingUpdate_pending_install', this.downloadSavedPath);
+              this.startInstall();
+              return true;
+            }
+            this.logDesktopTrace('checkPendingUpdate_rejected_downgrade',
+              'pending=' + pendingVersion + ' current=' + this.appVersion);
           }
         } catch(e) {}
       }
@@ -1046,9 +1051,14 @@ export default {
       return false;
     },
 
+    getUpdateVersionFromPath(path) {
+      var match = String(path || '').match(/(?:loli|cvi)_v([0-9]+(?:\.[0-9]+)*)\.amr(?:$|[?#])/i);
+      return match ? match[1] : '';
+    },
+
     isNewerVersion(latest, current) {
-      var a = latest.replace(/[^\d.]/g, '').split('.');
-      var b = current.replace(/[^\d.]/g, '').split('.');
+      var a = String(latest || '').replace(/[^\d.]/g, '').split('.');
+      var b = String(current || '').replace(/[^\d.]/g, '').split('.');
       var len = Math.max(a.length, b.length);
       for (var i = 0; i < len; i++) {
         var numA = parseInt(a[i] || 0, 10);
@@ -1433,7 +1443,7 @@ export default {
 .progress-track { width: 100%; height: 6px; background-color: rgba(0,0,0,0.3); border-radius: 3px; overflow: hidden; }
 .h-app-item { width: 140px; height: 180px; justify-content: center; align-items: center; margin-right: 16px;  transform: scale(1); transition: transform 200ms ease; }
 .h-app-item:active { opacity: 0.8; transform: scale(0.92); }
-.app-icon { width: 120px; height: 120px; margin-bottom: 12px; border-radius: 18px; object-fit: cover; }
+.app-icon { width: 120px; height: 120px; margin-bottom: 12px; border-radius: 18px; }
 .app-label { color: #e2e8f0; font-size: 14px; }
 
 .screen2-container { flex-direction: row; width: 100%; height: 100%; padding: 0; }
@@ -1454,7 +1464,7 @@ export default {
 
 .clock-section { flex: 1; justify-content: center; align-items: center; margin-right: 30px; }
 .clock-widget { align-items: flex-end; width: 100%; }
-.time-text { color: #e9d5ff; font-size: 96px; font-weight: 200; line-height: 100px; text-shadow: 0 0 20px rgba(139, 92, 246, 0.4); text-align: right; }
+.time-text { color: #e9d5ff; font-size: 96px; font-weight: 200; line-height: 100px; text-align: right; }
 .date-row { flex-direction: row; align-items: center; justify-content: flex-end; margin-top: 10px; }
 .qq-status-icon { width: 22px; height: 22px; border-radius: 5px; margin-right: 10px; }
 .qq-status-icon:active { opacity: 0.6; }
@@ -1491,7 +1501,7 @@ export default {
 .empty-lyric { justify-content: center; align-items: center; }
 .lyric-wrapper { width: 100%; position: absolute; top: 72px; transition-property: transform; transition-duration: 0.4s; transition-timing-function: ease-in-out; }
 .lyric-line { width: 100%; height: 36px; line-height: 36px; text-align: center; color: rgba(255, 255, 255, 0.3); font-size: 15px; lines: 1; text-overflow: ellipsis; transition-property: color, font-size; transition-duration: 0.3s; }
-.lyric-active { color: #f8fafc; font-size: 19px; font-weight: bold; text-shadow: 0 0 15px rgba(56, 189, 248, 0.4); }
+.lyric-active { color: #f8fafc; font-size: 19px; font-weight: bold; }
 
 .queue-overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(0,0,0,0); justify-content: center; align-items: center; transition-property: background-color; transition-duration: 0.3s; }
 .queue-overlay-show { background-color: rgba(0,0,0,0.6); }
@@ -1515,7 +1525,7 @@ export default {
 
 .update-popup-overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(0, 0, 0, 0.7); justify-content: center; align-items: center; z-index: 999; }
 .update-popup-overlay-topmost { z-index: 1100; }
-.update-popup-card { width: 320px; background-color: #1c1c1e; border-radius: 20px; padding: 24px; align-items: center; border: 1px solid rgba(255, 255, 255, 0.1); }
+.update-popup-card { width: 320px; background-color: #1c1c1e; border-radius: 20px; padding: 24px; align-items: center; border-width: 1px; border-style: solid; border-color: rgba(255, 255, 255, 0.1); }
 .popup-title { color: #ffffff; font-size: 18px; font-weight: bold; margin-bottom: 12px; }
 .popup-desc { color: #8e8e93; font-size: 14px; text-align: center; margin-bottom: 24px; line-height: 20px; }
 .popup-actions { flex-direction: row; width: 100%; justify-content: space-between; }
@@ -1575,7 +1585,7 @@ export default {
 
 .cp-modal { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 1050; }
 .cp-overlay { width: 100%; height: 100%; background-color: rgba(0, 0, 0, 0.6); justify-content: flex-start; align-items: center; }
-.cp-panel { width: 90%; max-width: 800px; height: 360px; background-color: rgba(28, 28, 30, 0.85); border-radius: 32px; margin-top: 40px; padding: 24px; border-width: 1px; border-color: rgba(255,255,255,0.1); backdrop-filter: blur(20px); overflow: hidden; }
+.cp-panel { width: 90%; max-width: 800px; height: 360px; background-color: rgba(28, 28, 30, 0.96); border-radius: 32px; margin-top: 40px; padding: 24px; border-width: 1px; border-color: rgba(255,255,255,0.1); overflow: hidden; }
 
 .panel-enter { transform: translateY(-40px); opacity: 0; animation-name: cpEnter; animation-duration: 0.3s; animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1); animation-fill-mode: forwards; }
 .panel-leave { animation-name: cpLeave; animation-duration: 0.3s; animation-timing-function: ease-in; animation-fill-mode: forwards; }

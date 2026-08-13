@@ -214,7 +214,7 @@
             <text class="cl-preview">{{ chat.lastMsg || '...' }}</text>
           </div>
           <div class="cl-del" @click="deleteChat(chat)">
-            <text class="cl-del-t" style="pointer-events: none;">×</text>
+            <text class="cl-del-t">×</text>
           </div>
         </div>
         <div v-if="chatList.length === 0" class="side-empty">
@@ -339,7 +339,7 @@
               <text :class="['mdl-name', currentPresetName === p.name ? 'text-accent' : '']">{{ p.name }}</text>
             </div>
             <div class="cl-del" @click="deletePreset(pi)">
-              <text class="cl-del-t" style="pointer-events: none;">×</text>
+              <text class="cl-del-t">×</text>
             </div>
           </div>
           <div v-if="presets.length === 0" style="padding: 20px; align-items: center;">
@@ -496,13 +496,20 @@ export default {
 
   mounted: function() {
     var self = this;
+    this._pageAlive = true;
     this.reasoningSummaryTimer = setInterval(function() {
       self.reasoningSummaryNowSec = Math.floor(Date.now() / 1000);
     }, 1000);
-    setTimeout(function() { self.initBridge(); }, 600);
+    this._bridgeInitTimer = setTimeout(function() {
+      self._bridgeInitTimer = null;
+      if (self._pageAlive) self.initBridge();
+    }, 600);
   },
   beforeDestroy: function() {
+    this._pageAlive = false;
     clearDesktopActivity(this, 'apps_assis');
+    if (this._bridgeInitTimer) clearTimeout(this._bridgeInitTimer);
+    this._bridgeInitTimer = null;
     if (this.reasoningSummaryTimer) {
       clearInterval(this.reasoningSummaryTimer);
       this.reasoningSummaryTimer = null;
@@ -2465,7 +2472,8 @@ export default {
   border-width: 1px;
   border-color: rgba(255,255,255,0.08);
   border-radius: 24px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
+  border-width: 1px;
+  border-color: #3a3d45;
 }
 
 /* 图片预览栏 */

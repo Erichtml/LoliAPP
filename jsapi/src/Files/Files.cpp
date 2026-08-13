@@ -4,6 +4,7 @@
 #include <sys/sysinfo.h>
 #include <sys/wait.h>
 #include <dirent.h>
+#include <fcntl.h>
 #include <unistd.h>
 #include <fstream>
 #include <sstream>
@@ -26,6 +27,52 @@ static const char* kFileIndexDir = "/userdisk/loli/indexes";
 static const int kFileIndexSchemaVersion = 1;
 static const int kDefaultFileIndexLimit = 500;
 static const int kMaxFileIndexLimit = 1000;
+
+static std::string buildFileVersion(const std::string& path) {
+    struct stat st{};
+    if (stat(path.c_str(), &st) != 0) return "";
+    std::ifstream file(path, std::ios::binary);
+    if (!file.is_open()) return "";
+    uint64_t hash = 1469598103934665603ULL;
+    char buffer[8192];
+    while (file.good()) {
+        file.read(buffer, sizeof(buffer));
+        const std::streamsize count = file.gcount();
+        for (std::streamsize i = 0; i < count; ++i) {
+            hash ^= static_cast<unsigned char>(buffer[i]);
+            hash *= 1099511628211ULL;
+        }
+    }
+    std::ostringstream out;
+    out << static_cast<unsigned long long>(st.st_size) << '-' << std::hex << hash;
+    return out.str();
+}
+
+static bool writeFileAtomically(const std::string& path, const char* data, size_t size) {
+    const size_t slash = path.find_last_of('/');
+    const std::string dir = slash == std::string::npos ? "." : (slash == 0 ? "/" : path.substr(0, slash));
+    const std::string base = slash == std::string::npos ? path : path.substr(slash + 1);
+    if (base.empty()) return false;
+    const std::string temp = dir + "/." + base + ".loliapp-" + std::to_string(getpid()) + ".tmp";
+    int fd = open(temp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) return false;
+    size_t written = 0;
+    bool ok = true;
+    while (written < size) {
+        const ssize_t count = write(fd, data + written, size - written);
+        if (count <= 0) { ok = false; break; }
+        written += static_cast<size_t>(count);
+    }
+    if (ok && fsync(fd) != 0) ok = false;
+    if (close(fd) != 0) ok = false;
+    if (ok && rename(temp.c_str(), path.c_str()) != 0) ok = false;
+    if (!ok) unlink(temp.c_str());
+    if (ok) {
+        int dirFd = open(dir.c_str(), O_RDONLY | O_DIRECTORY);
+        if (dirFd >= 0) { fsync(dirFd); close(dirFd); }
+    }
+    return ok;
+}
 
 // Execute fixed argv without a shell so file names cannot inject commands.
 static int runCommandNoShell(const std::vector<std::string>& args) {
@@ -511,6 +558,33 @@ void FilesBridge::fsAction(JQUTIL_NS::JQFunctionInfo &info) {
             if (res != 0) { code = 1; msg = "Copy failed"; }
         }
     }
+    else if (cmd == "write_atomic") {
+        JSValue dataVal = JS_GetPropertyStr(ctx, params, "data");
+        JSValue expectedVal = JS_GetPropertyStr(ctx, params, "expectedVersion");
+        const char* expectedC = JS_IsString(expectedVal) ? JS_ToCString(ctx, expectedVal) : nullptr;
+        const std::string expected = expectedC ? expectedC : "";
+        if (expectedC) JS_FreeCString(ctx, expectedC);
+        JS_FreeValue(ctx, expectedVal);
+
+        const std::string currentVersion = buildFileVersion(path);
+        if (!expected.empty() && expected != currentVersion) {
+            code = 3;
+            msg = "File changed";
+        } else {
+            size_t strLen = 0;
+            const char* str = JS_ToCStringLen(ctx, &strLen, dataVal);
+            if (!str || !writeFileAtomically(path, str, strLen)) {
+                code = 1;
+                msg = "Atomic write failed";
+            } else {
+                const std::string nextVersion = buildFileVersion(path);
+                JS_SetPropertyStr(ctx, ret, "size", JS_NewInt64(ctx, static_cast<int64_t>(strLen)));
+                JS_SetPropertyStr(ctx, ret, "version", JS_NewString(ctx, nextVersion.c_str()));
+            }
+            if (str) JS_FreeCString(ctx, str);
+        }
+        JS_FreeValue(ctx, dataVal);
+    }
     else if (cmd == "write") {
         JSValue dataVal = JS_GetPropertyStr(ctx, params, "data");
         size_t bufLen = 0;
@@ -581,7 +655,10 @@ void FilesBridge::readFile(JQUTIL_NS::JQFunctionInfo &info) {
 
     JS_SetPropertyStr(ctx, ret, "code", JS_NewInt32(ctx, 0));
     JS_SetPropertyStr(ctx, ret, "msg", JS_NewString(ctx, "Success"));
-    JS_SetPropertyStr(ctx, ret, "content", JS_NewString(ctx, content.c_str()));
+    const std::string version = buildFileVersion(path);
+    JS_SetPropertyStr(ctx, ret, "content", JS_NewStringLen(ctx, content.data(), content.size()));
+    JS_SetPropertyStr(ctx, ret, "size", JS_NewInt64(ctx, static_cast<int64_t>(content.size())));
+    JS_SetPropertyStr(ctx, ret, "version", JS_NewString(ctx, version.c_str()));
     
     info.GetReturnValue().Set(ret);
 }

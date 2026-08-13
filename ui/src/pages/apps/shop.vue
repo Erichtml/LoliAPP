@@ -18,7 +18,7 @@
           <text class="empty-txt">暂无应用</text>
         </div>
         <div v-for="(row, ri) in appRows" :key="ri" class="card-row">
-          <div v-for="(app, ai) in row" :key="ai" class="card" @click="showDetail(app)" @tap="showDetail(app)">
+          <div v-for="(app, ai) in row" :key="ai" class="card" @click="showDetail(app)">
             <div class="card-icon">
               <image v-if="app.img" class="card-icon-img" :src="app.img"></image>
               <text v-else class="card-icon-txt">{{ app.icon }}</text>
@@ -36,14 +36,14 @@
       <scroller v-if="tab === 'search_result'" class="scroll">
         <div class="sr-header">
           <text class="sr-kw">搜索: {{ keyword }}</text>
-          <div class="sr-close" @click="closeSearch" @tap="closeSearch">
+          <div class="sr-close" @click="closeSearch">
             <text class="sr-close-txt">清除并返回</text>
           </div>
         </div>
 
         <div v-if="searchResults.length > 0">
           <div v-for="(row, ri) in searchRows" :key="ri" class="card-row">
-            <div v-for="(app, ai) in row" :key="ai" class="card" @click="showDetail(app)" @tap="showDetail(app)">
+            <div v-for="(app, ai) in row" :key="ai" class="card" @click="showDetail(app)">
               <div class="card-icon">
                 <image v-if="app.img" class="card-icon-img" :src="app.img"></image>
                 <text v-else class="card-icon-txt">{{ app.icon }}</text>
@@ -70,7 +70,7 @@
             <text class="sr-sub" v-if="deviceAppsLoaded">设备 {{ deviceApps.length }} 个 · 商店匹配 {{ installedShopCount }} 个</text>
             <text class="sr-sub" v-else>从设备软件列表读取安装状态</text>
           </div>
-          <div class="sr-close" @click="reloadDeviceApps" @tap="reloadDeviceApps">
+          <div class="sr-close" @click="reloadDeviceApps">
             <text class="sr-close-txt">{{ isLoadingDeviceApps ? '刷新中' : '刷新设备' }}</text>
           </div>
         </div>
@@ -85,7 +85,7 @@
 
         <div v-else-if="installedApps.length > 0">
           <div v-for="(row, ri) in installedRows" :key="ri" class="card-row">
-            <div v-for="(app, ai) in row" :key="ai" class="card" @click="showDetail(app)" @tap="showDetail(app)">
+            <div v-for="(app, ai) in row" :key="ai" class="card" @click="showDetail(app)">
               <div class="card-icon">
                 <image v-if="app.img" class="card-icon-img" :src="app.img"></image>
                 <text v-else class="card-icon-txt">{{ app.icon }}</text>
@@ -160,10 +160,10 @@
             <div class="dr-block" v-if="canOperateApp(currentApp)">
               <text class="dr-sec-title">操作</text>
               <div class="dr-actions">
-                <div v-if="canOpenApp(currentApp)" class="dr-action-btn" @click="onOpenCurrent" @tap="onOpenCurrent">
+                <div v-if="canOpenApp(currentApp)" class="dr-action-btn" @click="onOpenCurrent">
                   <text class="dr-action-txt">打开</text>
                 </div>
-                <div v-if="canUninstallApp(currentApp)" class="dr-action-btn dr-action-danger" @click="onUninstallCurrent" @tap="onUninstallCurrent">
+                <div v-if="canUninstallApp(currentApp)" class="dr-action-btn dr-action-danger" @click="onUninstallCurrent">
                   <text class="dr-action-txt dr-action-txt-danger">卸载</text>
                 </div>
               </div>
@@ -178,14 +178,14 @@
                     <text class="dr-list-dl-txt">{{ dlProgress }}%</text>
                     <div class="dr-list-dl-track"><div class="dr-list-dl-fill" :style="{ width: dlProgress + '%' }"></div></div>
                   </div>
-                  <div v-else class="dr-list-btn" @click="onDownload(ch)" @tap="onDownload(ch)">
+                  <div v-else class="dr-list-btn" @click="onDownload(ch)">
                     <text class="dr-list-btn-txt">{{ ch._downloading ? '下载中' : '获取' }}</text>
                   </div>
                 </div>
               </div>
             </div>
 
-            <div class="dr-close-btn" @click="closeDetail" @tap="closeDetail">
+            <div class="dr-close-btn" @click="closeDetail">
               <text class="dr-close-txt">返回</text>
             </div>
           </scroller>
@@ -196,13 +196,13 @@
     <!-- 右侧选项卡栏：包裹内容 + 竖直居中 -->
     <div class="rail">
       <div class="rail-inner">
-        <div class="rb" :style="tbs('featured')" @click="goFeatured" @tap="goFeatured">
+        <div class="rb" :style="tbs('featured')" @click="goFeatured">
           <text class="rl" :style="tfs('featured')">荐</text>
         </div>
-        <div class="rb" :style="tbs('search')" @click="goSearch" @tap="goSearch">
+        <div class="rb" :style="tbs('search')" @click="goSearch">
           <text class="rl" :style="tfs('search')">搜</text>
         </div>
-        <div class="rb" :style="tbs('manage')" @click="goManage" @tap="goManage">
+        <div class="rb" :style="tbs('manage')" @click="goManage">
           <text class="rl" :style="tfs('manage')">管</text>
         </div>
       </div>

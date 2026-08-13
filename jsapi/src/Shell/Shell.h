@@ -83,6 +83,12 @@ private:
     int32_t cfg_width = 280;
     int32_t cfg_height = 936;
     int32_t cfg_rotation = 0;
+    int32_t cfg_xoffset = 0;
+    int32_t cfg_yoffset = 0;
+    int32_t cfg_touch_rotation = 0;
+    int32_t cfg_touch_xoffset = 0;
+    int32_t cfg_touch_yoffset = 0;
+    std::string cfg_touch_device;
     void loadConfig();
 
     std::mutex ptyMutex;

@@ -2,19 +2,19 @@
   <div class="app">
     <!-- ===== 左侧导航栏 ===== -->
     <div class="rail">
-      <div class="rb" :style="tbs('trending')" @click="goTrending" @tap="goTrending">
+      <div class="rb" :style="tbs('trending')" @click="goTrending">
         <text class="rl" :style="tfs('trending')">推</text>
       </div>
-      <div class="rb" :style="tbs('hot')" @click="goHot" @tap="goHot">
+      <div class="rb" :style="tbs('hot')" @click="goHot">
         <text class="rl" :style="tfs('hot')">热</text>
       </div>
-      <div class="rb" :style="tbs('new')" @click="goNew" @tap="goNew">
+      <div class="rb" :style="tbs('new')" @click="goNew">
         <text class="rl" :style="tfs('new')">新</text>
       </div>
-      <div class="rb" :style="tbs('search')" @click="goSearch" @tap="goSearch">
+      <div class="rb" :style="tbs('search')" @click="goSearch">
         <text class="rl" :style="tfs('search')">搜</text>
       </div>
-      <div class="rb" :style="tbs('history')" @click="goHistory" @tap="goHistory">
+      <div class="rb" :style="tbs('history')" @click="goHistory">
         <text class="rl" :style="tfs('history')">历</text>
       </div>
       <div class="rail-sp"></div>
@@ -33,7 +33,6 @@
             :key="ci"
             class="vc"
             @click="onCardClick(v)"
-            @tap="onCardClick(v)"
           >
             <image class="vi" :src="thumbProxy(v)" mode="aspectFill"></image>
             <div class="vb">
@@ -50,7 +49,7 @@
     </div>
 
     <!-- ===== 视频详情 / 播放弹窗 ===== -->
-    <div v-if="showModal" class="ov" @click="eatEvent" @tap="eatEvent">
+    <div v-if="showModal" class="ov" @click.stop="eatEvent">
       <div class="pn">
         <text class="p-title">{{ currentVideo.title }}</text>
         <text class="p-meta">{{ detailMeta }}</text>
@@ -62,7 +61,6 @@
             :key="si"
             class="src-btn"
             @click="playSource(s)"
-            @tap="playSource(s)"
           >
             <text class="src-txt">▶ {{ s.quality || 'Source' }}</text>
           </div>
@@ -80,7 +78,6 @@
               :key="ri"
               class="rel-card"
               @click="openRelated(rv)"
-              @tap="openRelated(rv)"
             >
               <image class="rel-img" :src="thumbProxy(rv)" mode="aspectFill"></image>
               <text class="rel-name">{{ rv.title }}</text>
@@ -89,10 +86,10 @@
         </div>
 
         <div class="p-btns">
-          <div class="pb pb-w" @click="fetchSources" @tap="fetchSources">
+          <div class="pb pb-w" @click="fetchSources">
             <text class="pb-t pb-dark">{{ sourceBtnText }}</text>
           </div>
-          <div class="pb pb-g" @click="closeModal" @tap="closeModal">
+          <div class="pb pb-g" @click="closeModal">
             <text class="pb-t">关闭</text>
           </div>
         </div>
@@ -162,13 +159,25 @@ export default {
 
   mounted: function () {
     var self = this;
-    setTimeout(function () {
+    this._pageAlive = true;
+    this._bridgeInitTimer = setTimeout(function () {
+      self._bridgeInitTimer = null;
+      if (!self._pageAlive) return;
       self.initBridge();
-      setTimeout(function () {
+      self._initialLoadTimer = setTimeout(function () {
+        self._initialLoadTimer = null;
+        if (!self._pageAlive) return;
         self.tab = 'trending';
         self.loadVideos('trending');
       }, 300);
     }, 600);
+  },
+  beforeDestroy: function () {
+    this._pageAlive = false;
+    if (this._bridgeInitTimer) clearTimeout(this._bridgeInitTimer);
+    if (this._initialLoadTimer) clearTimeout(this._initialLoadTimer);
+    this._bridgeInitTimer = null;
+    this._initialLoadTimer = null;
   },
   methods: {
     /* ===== 样式工具 ===== */

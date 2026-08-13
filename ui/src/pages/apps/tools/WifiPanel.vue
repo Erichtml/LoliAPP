@@ -244,13 +244,13 @@ export default {
 
       var ssid = net.ssid;
       if (ssid === '[隐藏网络]') {
-        ssid = await openKeyboard('', { eventName: 'wifi_hidden_ssid' });
+        ssid = await openKeyboard('', { eventName: 'wifi_hidden_ssid', loadOptions: { inputMode: 'english', placeholder: '请输入 Wi-Fi 名称' } });
         if (!ssid) return;
       }
 
       var psk = '';
       if (net.flags.indexOf('WPA') !== -1 || net.flags.indexOf('WEP') !== -1) {
-        psk = await openKeyboard('', { eventName: 'wifi_psk' });
+        psk = await openKeyboard('', { eventName: 'wifi_psk', loadOptions: { inputMode: 'password', placeholder: '请输入 Wi-Fi 密码' } });
         if (!psk && net.flags.indexOf('NONE') === -1) return;
       }
 
@@ -258,9 +258,9 @@ export default {
     },
 
     connectHidden: async function () {
-      var ssid = await openKeyboard('', { eventName: 'wifi_hidden_ssid' });
+      var ssid = await openKeyboard('', { eventName: 'wifi_hidden_ssid', loadOptions: { inputMode: 'english', placeholder: '请输入 Wi-Fi 名称' } });
       if (!ssid) return;
-      var psk = await openKeyboard('', { eventName: 'wifi_psk' });
+      var psk = await openKeyboard('', { eventName: 'wifi_psk', loadOptions: { inputMode: 'password', placeholder: '请输入 Wi-Fi 密码' } });
       await this.connectAsync(ssid, psk, true);
     },
 

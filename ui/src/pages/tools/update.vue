@@ -103,9 +103,22 @@ export default {
     }
   },
   mounted() {
-    setTimeout(() => { this.initBridge(); this.checkUpdate(); }, 500);
+    this._pageAlive = true;
+    this._bridgeInitTimer = setTimeout(() => {
+      this._bridgeInitTimer = null;
+      if (!this._pageAlive) return;
+      this.initBridge();
+      this.checkUpdate();
+    }, 500);
   },
-  beforeDestroy() { if (this.progressTimer) clearInterval(this.progressTimer); },
+  beforeDestroy() {
+    this._pageAlive = false;
+    if (this._bridgeInitTimer) clearTimeout(this._bridgeInitTimer);
+    if (this._errorTimer) clearTimeout(this._errorTimer);
+    this._bridgeInitTimer = null;
+    this._errorTimer = null;
+    if (this.progressTimer) clearInterval(this.progressTimer);
+  },
   methods: {
     initBridge() {
       try {
@@ -114,8 +127,28 @@ export default {
         if (M) { this.bridge = M; this.Fetch = M.Fetch; this.Shell = M.Shell || (M.default && M.default.Shell) || M; }
       } catch (e) { this.error("环境加载失败"); }
     },
-    error(msg) { this.isError = true; this.errorMsg = msg; setTimeout(() => { this.isError = false; }, 3000); },
+    error(msg) {
+      this.isError = true;
+      this.errorMsg = msg;
+      if (this._errorTimer) clearTimeout(this._errorTimer);
+      this._errorTimer = setTimeout(() => {
+        this._errorTimer = null;
+        if (this._pageAlive) this.isError = false;
+      }, 3000);
+    },
     refreshPage() { this.checkUpdate(); },
+    isNewerVersion(latest, current) {
+      const a = String(latest || '').replace(/[^\d.]/g, '').split('.');
+      const b = String(current || '').replace(/[^\d.]/g, '').split('.');
+      const len = Math.max(a.length, b.length);
+      for (let i = 0; i < len; i++) {
+        const numA = parseInt(a[i] || 0, 10);
+        const numB = parseInt(b[i] || 0, 10);
+        if (numA > numB) return true;
+        if (numA < numB) return false;
+      }
+      return false;
+    },
     async checkUpdate() {
       if (!this.Fetch) this.initBridge();
       this.step = 'checking'; this.isError = false; this.fakeProgress = 0;
@@ -125,7 +158,7 @@ export default {
           let json = JSON.parse(res.body || await res.text());
           if (json && json.version) {
             this.latestVersion = json.version;
-            this.step = (this.latestVersion !== this.currentTabs) ? 'found' : 'latest';
+            this.step = this.isNewerVersion(this.latestVersion, this.currentTabs) ? 'found' : 'latest';
           } else { this.step = 'latest'; this.error("版本信息无效"); }
         } else { this.step = 'latest'; this.error("请求失败"); }
       } catch (e) { this.step = 'latest'; this.error("网络连接超时"); }

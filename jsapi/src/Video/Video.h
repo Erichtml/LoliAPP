@@ -8,6 +8,7 @@
 #include "jqutil_v2/jqutil.h"
 #include <atomic>
 #include <condition_variable>
+#include <deque>
 #include <mutex>
 #include <queue>
 #include <string>
@@ -17,6 +18,8 @@
 #include <vector>
 #include <sys/types.h>
 
+class DanmakuOverlay;
+
 // ---------------------------------------------------------
 // GStreamer ABI Defines
 // ---------------------------------------------------------
@@ -24,6 +27,9 @@
 typedef struct _GstElement GstElement;
 typedef struct _GstBus GstBus;
 typedef struct _GstMessage GstMessage;
+typedef struct _GstPad GstPad;
+typedef struct _GstCaps GstCaps;
+typedef struct _GstStructure GstStructure;
 typedef struct _GError GError;
 
 typedef enum {
@@ -87,6 +93,7 @@ struct GstLib {
     void* handle = nullptr;
     void* gobject_handle = nullptr;
     void* glib_handle = nullptr;
+    void* gstvideo_handle = nullptr;
     bool loaded = false;
 
     // 基础函数
@@ -117,6 +124,17 @@ struct GstLib {
 
     // Bin 操作
     void* (*gst_bin_get_by_name)(GstElement *bin, const char *name) = nullptr;
+    GstPad* (*gst_element_get_static_pad)(GstElement *element, const char *name) = nullptr;
+    GstCaps* (*gst_pad_get_current_caps)(GstPad *pad) = nullptr;
+    const GstStructure* (*gst_caps_get_structure)(const GstCaps *caps, unsigned int index) = nullptr;
+    int (*gst_structure_get_int)(const GstStructure *structure, const char *fieldname, int *value) = nullptr;
+    int (*gst_structure_get_fraction)(const GstStructure *structure, const char *fieldname, int *value_numerator, int *value_denominator) = nullptr;
+
+    // GstVideoOverlay. kmssink's render-rectangle property is a
+    // GstValueArray, so it must not be written through g_object_set as a
+    // string vararg.
+    void (*gst_video_overlay_set_render_rectangle)(void *overlay, int x, int y,
+                                                   int width, int height) = nullptr;
 
     // GObject
     void (*g_object_set)(void *object, const char *first_property_name, ...) = nullptr;
@@ -152,6 +170,38 @@ public:
         std::string action;  // "toggle", "next", "prev"
     };
 
+    struct HoleTouchEvent {
+        int version = 1;
+        std::string phase;
+        int pointerId = 0;
+        int x;
+        int y;
+        int maxX;
+        int maxY;
+        long long timestampMs;
+        uint32_t generation = 0;
+        bool insideVisible = false;
+    };
+
+    struct HoleTouchConfig {
+        bool streamV2 = false;
+        uint32_t generation = 0;
+        int logicalX = 0;
+        int logicalY = 0;
+        int logicalW = 0;
+        int logicalH = 0;
+        int visibleX = 0;
+        int visibleY = 0;
+        int visibleW = 0;
+        int visibleH = 0;
+        int screenW = 0;
+        int screenH = 0;
+        int touchRotation = 0;
+        int touchOffsetX = 0;
+        int touchOffsetY = 0;
+        std::string touchDevice;
+    };
+
     VideoBridge();
     virtual ~VideoBridge();
 
@@ -161,12 +211,21 @@ public:
     void resume(JQUTIL_NS::JQFunctionInfo &info);
     void stop(JQUTIL_NS::JQFunctionInfo &info);
     void seek(JQUTIL_NS::JQFunctionInfo &info);
+    void setRenderRect(JQUTIL_NS::JQFunctionInfo &info);
+    void getRenderGeometry(JQUTIL_NS::JQFunctionInfo &info);
     void setPlaybackRate(JQUTIL_NS::JQFunctionInfo &info);
     void getInfo(JQUTIL_NS::JQFunctionInfo &info);
     void getState(JQUTIL_NS::JQFunctionInfo &info);
     void getProxyUrl(JQUTIL_NS::JQFunctionInfo &info);
     void getAudioProxyUrl(JQUTIL_NS::JQFunctionInfo &info);
     void pollMediaKeys(JQUTIL_NS::JQFunctionInfo &info);
+    void startHoleTouch(JQUTIL_NS::JQFunctionInfo &info);
+    void stopHoleTouch(JQUTIL_NS::JQFunctionInfo &info);
+    void pollHoleTouches(JQUTIL_NS::JQFunctionInfo &info);
+    void configureDanmakuOverlay(JQUTIL_NS::JQFunctionInfo &info);
+    void renderDanmakuFrame(JQUTIL_NS::JQFunctionInfo &info);
+    void clearDanmakuOverlay(JQUTIL_NS::JQFunctionInfo &info);
+    void setRenderViewport(JQUTIL_NS::JQFunctionInfo &info);
 
     // JS API - 音频播放
     void playAudio(JQUTIL_NS::JQFunctionInfo &info);
@@ -190,6 +249,13 @@ private:
     GstElement *pipeline;
     long long last_duration_ms;
     double current_playback_rate;
+    int renderRectX_ = 0;
+    int renderRectY_ = 0;
+    int renderRectW_ = 0;
+    int renderRectH_ = 0;
+    uint32_t renderGeometryRevision_ = 0;
+    std::mutex renderGeometryMutex_;
+    std::unique_ptr<DanmakuOverlay> danmakuOverlay_;
     void cleanup();
 
     // 音频播放相关（ffmpeg 子进程 + aplay，支持 atempo 变速不变调）
@@ -202,6 +268,7 @@ private:
     int64_t audioPauseAt_ = 0;
     std::string currentAudioPath;
     std::string audioOutputDevice_;
+    std::string videoAudioOutputDevice_;
     double audioPlaybackRate_ = 1.0;
     std::thread audioMonThread_;
     std::atomic<bool> audioMonRunning_{false};
@@ -209,6 +276,7 @@ private:
     void stopAudioInternal();
     void audioMonitorFn();
     bool restartStandaloneAudio(bool preservePauseState, int64_t explicitSeekMs = -1);
+    void refreshVideoAudioOutput();
     int64_t currentStandaloneAudioPositionMs() const;
     int64_t probeAudioDurationMs(const std::string& path, bool allowNetwork = false);
 
@@ -275,6 +343,33 @@ private:
     void startMediaKeyMonitor();
     void stopMediaKeyMonitor();
     void mediaKeyMonitorFn();
+
+    // Explicit, playback-scoped observer for touches that land on a <hole>.
+    // The evdev fd is opened only after startHoleTouch(), never grabbed, and
+    // closed by stop/cleanup/release/destruction.
+    int  holeTouchFd_ = -1;
+    int  holeTouchWakeupFd_[2] = {-1, -1};
+    int  holeTouchMaxX_ = 0;
+    int  holeTouchMaxY_ = 0;
+    int  holeTouchMinX_ = 0;
+    int  holeTouchMinY_ = 0;
+    int  holeTouchXCode_ = 0;
+    int  holeTouchYCode_ = 0;
+    int  holeTouchX_ = 0;
+    int  holeTouchY_ = 0;
+    int  holeTouchW_ = 0;
+    int  holeTouchH_ = 0;
+    std::thread holeTouchThread_;
+    std::atomic<bool> holeTouchRunning_{false};
+    std::mutex holeTouchMutex_;
+    std::deque<HoleTouchEvent> holeTouchQueue_;
+    HoleTouchConfig holeTouchConfig_;
+
+    bool startHoleTouchMonitor(const HoleTouchConfig& config);
+    void stopHoleTouchMonitor();
+    void holeTouchMonitorFn();
+    bool openConfiguredTouchDevice(const std::string& path);
+    void enqueueHoleTouchEvent(const HoleTouchEvent& event);
 };
 
 #endif // VIDEO_H

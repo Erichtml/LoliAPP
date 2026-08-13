@@ -1,0 +1,45 @@
+{
+  "name": "计算器",
+  "appid": "8001687764241341",
+  "version": "1.12.94",
+  "description": "词典笔计算器",
+  "quickjs": {
+    "version": "20200705",
+    "bigNum": false
+  },
+  "props": {
+    "page_rotation_sku": {
+      "y03": { "index": 270, "tools/video": 270 },
+      "y05": { "index": 270, "tools/video": 270 },
+      "y07": { "index": 270, "tools/video": 270 }
+    }
+  },
+  "icon": "res/ios_icon.png",
+  "single-js-bundle": false,
+  "scripts": {
+    "patch:toolchain": "mkdir -p libs && node ../tools/patch_aiot_toolchain.js",
+    "build:prod": "npm run patch:toolchain && node ../tools/with_generated_version.js aiot-cli -c -q -p",
+    "check": "npm run patch:toolchain && node ../tools/with_generated_version.js aiot-cli check",
+    "test:auth": "node ../tools/test_auth_state_machines.js",
+    "test:chatty": "node ../tools/test_chatty_avatar_resolution.js",
+    "test:qqbot": "node ../tools/test_qqbot_payloads.js",
+    "test:keyboard": "node ../tools/test_keyboard.js",
+    "test:regressions": "node ../tools/test_regressions.js && node ../tools/test_qr_async.js"
+  },
+  "devDependencies": {
+    "@rollup/plugin-typescript": "^12.1.3",
+    "@vue/compiler-sfc": "^3.5.17",
+    "aiot-vue-cli": "^1.0.32",
+    "vue": "^3.5.17"
+  },
+  "dependencies": {
+    "falcon-ui": "^2.0.2",
+    "qrcode-generator": "2.0.4",
+    "typescript": "^5.9.3"
+  },
+  "engines": {
+    "node": "18.20.x",
+    "npm": ">=9"
+  },
+  "packageManager": "npm@9.2.0"
+}

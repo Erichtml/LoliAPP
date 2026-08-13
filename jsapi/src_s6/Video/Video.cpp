@@ -689,7 +689,8 @@ bool VideoBridge::startCombinedProcess(const std::string& path, double seekSec) 
             args.push_back("-af"); args.push_back(af);
             args.push_back("-c:a"); args.push_back("pcm_s16le");
             args.push_back("-f"); args.push_back("s16le");
-            args.push_back("-ar"); args.push_back("44100");
+            // aplay 端固定按 48 kHz 读取；ffmpeg 必须输出相同采样率，否则会变速变调。
+            args.push_back("-ar"); args.push_back("48000");
             args.push_back("-ac"); args.push_back("2");
             args.push_back("-vn");          // 此输出仅音频
             args.push_back(AUDIO_FIFO);
@@ -1433,10 +1434,13 @@ void VideoBridge::play(JQUTIL_NS::JQFunctionInfo& info) {
     std::string path = pc;
     JS_FreeCString(ctx, pc);
 
-    // 强制自动布局：完全忽略前端传入的手动尺寸
     int lx = 0, ly = 0, lw = 0, lh = 0;
-    autoLayout_ = true;
-    VLOG_I("play: \"%s\" (强制自动布局，忽略手动尺寸)", path.c_str());
+    if (info.Length() >= 5) {
+        JS_ToInt32(ctx, &lx, info[1]); JS_ToInt32(ctx, &ly, info[2]);
+        JS_ToInt32(ctx, &lw, info[3]); JS_ToInt32(ctx, &lh, info[4]);
+    }
+    autoLayout_ = !(lw > 0 && lh > 0);
+    VLOG_I("play: manual=%d rect=(%d,%d,%d,%d)", autoLayout_ ? 0 : 1, lx, ly, lw, lh);
 
     stopVideoInternal();
     videoPath_ = path;
@@ -1524,6 +1528,53 @@ void VideoBridge::pause(JQUTIL_NS::JQFunctionInfo& info) {
     VLOG_I("pause");
 }
 
+void VideoBridge::setRenderRect(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext();
+    if (info.Length() < 4 || !renderRunning_.load()) {
+        info.GetReturnValue().Set(JS_NewBool(ctx, false)); return;
+    }
+    int32_t lx=0, ly=0, lw=0, lh=0;
+    JS_ToInt32(ctx, &lx, info[0]); JS_ToInt32(ctx, &ly, info[1]);
+    JS_ToInt32(ctx, &lw, info[2]); JS_ToInt32(ctx, &lh, info[3]);
+    if (lx < 0 || ly < 0 || lw <= 0 || lh <= 0 || lw > 10000 || lh > 10000) {
+        info.GetReturnValue().Set(JS_NewBool(ctx, false)); return;
+    }
+    {
+        std::lock_guard<std::mutex> lk(videoMtx_);
+        autoLayout_ = false;
+        vctx_.lx = lx; vctx_.ly = ly; vctx_.lw = lw; vctx_.lh = lh;
+    }
+    info.GetReturnValue().Set(JS_NewBool(ctx, restartVideoAtCurrentPosition(true)));
+}
+
+void VideoBridge::getRenderGeometry(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext();
+    JSValue result = JS_NewObject(ctx);
+    int x = 0, y = 0, width = 0, height = 0;
+    {
+        std::lock_guard<std::mutex> lk(videoMtx_);
+        x = vctx_.lx; y = vctx_.ly; width = vctx_.lw; height = vctx_.lh;
+    }
+    auto makeRect = [&](int rx, int ry, int rw, int rh) {
+        JSValue rect = JS_NewObject(ctx);
+        JS_SetPropertyStr(ctx, rect, "x", JS_NewInt32(ctx, rx));
+        JS_SetPropertyStr(ctx, rect, "y", JS_NewInt32(ctx, ry));
+        JS_SetPropertyStr(ctx, rect, "width", JS_NewInt32(ctx, rw));
+        JS_SetPropertyStr(ctx, rect, "height", JS_NewInt32(ctx, rh));
+        return rect;
+    };
+    JS_SetPropertyStr(ctx, result, "valid", JS_NewBool(ctx, false));
+    JS_SetPropertyStr(ctx, result, "revision", JS_NewInt32(ctx, 0));
+    JS_SetPropertyStr(ctx, result, "fit", JS_NewString(ctx, "contain"));
+    JS_SetPropertyStr(ctx, result, "frameWidth", JS_NewInt32(ctx, 0));
+    JS_SetPropertyStr(ctx, result, "frameHeight", JS_NewInt32(ctx, 0));
+    JS_SetPropertyStr(ctx, result, "pixelAspectNumerator", JS_NewInt32(ctx, 1));
+    JS_SetPropertyStr(ctx, result, "pixelAspectDenominator", JS_NewInt32(ctx, 1));
+    JS_SetPropertyStr(ctx, result, "nativeEnvelope", makeRect(x, y, width, height));
+    JS_SetPropertyStr(ctx, result, "nativeVisible", makeRect(x, y, width, height));
+    info.GetReturnValue().Set(result);
+}
+
 void VideoBridge::resume(JQUTIL_NS::JQFunctionInfo& info) {
     if (!renderRunning_.load()) return;
     if (!videoMuted_ && !vctx_.audioDevice.empty()) {
@@ -1552,24 +1603,24 @@ void VideoBridge::stop(JQUTIL_NS::JQFunctionInfo& info) {
 // ============================================================
 void VideoBridge::seek(JQUTIL_NS::JQFunctionInfo& info) {
     JSContext* ctx = info.GetContext();
-    if (info.Length() < 1) return;
+    if (info.Length() < 1) { info.GetReturnValue().Set(JS_NewBool(ctx, false)); return; }
     int32_t ms = 0; JS_ToInt32(ctx, &ms, info[0]);
     if (ms < 0) ms = 0;
     VLOG_I("seek(%dms)", ms);
-    if (videoPath_.empty()) return;
+    if (videoPath_.empty()) { info.GetReturnValue().Set(JS_NewBool(ctx, false)); return; }
 
     bool wasRunning = renderRunning_.load();
     stopVideoInternal();
-    if (!wasRunning) return;
+    if (!wasRunning) { info.GetReturnValue().Set(JS_NewBool(ctx, false)); return; }
 
     double sec = ms / 1000.0;
-    if (!openFb()) return;
+    if (!openFb()) { info.GetReturnValue().Set(JS_NewBool(ctx, false)); return; }
     {
         std::lock_guard<std::mutex> lk(videoMtx_);
         recalcVideoRectLocked();
         clearRegionOnAllPages(vctx_.px, vctx_.py, vctx_.pw, vctx_.ph);
     }
-    if (!startCombinedProcess(videoPath_, sec)) { closeFb(); return; }
+    if (!startCombinedProcess(videoPath_, sec)) { closeFb(); info.GetReturnValue().Set(JS_NewBool(ctx, false)); return; }
     usleep(100000);
     startAudioPlayer();
 
@@ -1578,6 +1629,7 @@ void VideoBridge::seek(JQUTIL_NS::JQFunctionInfo& info) {
     renderPaused_.store(false);
     renderThread_ = std::thread(&VideoBridge::renderThreadFn, this);
     VLOG_I("seek(%dms) 完成", ms);
+    info.GetReturnValue().Set(JS_NewBool(ctx, true));
 }
 
 // ============================================================
@@ -1593,22 +1645,23 @@ void VideoBridge::CheckAudioOutputChange() {
 
     audioSnapshot_ = next;
 
-    // 设备变化 → 自动暂停视频播放
-    if (renderRunning_.load() && !renderPaused_.load()) {
-        renderPaused_.store(true);
-        tPauseAt_ = nowMs();
-        if (vctx_.pid  > 0) kill(vctx_.pid,  SIGSTOP);
-        if (vctx_.apid > 0) kill(vctx_.apid, SIGSTOP);
-        VLOG_I("声卡变化，视频播放已暂停");
+    // 自动模式下按当前位置重启管线，使新插入的耳机立即接管输出；保留原暂停态。
+    if (manualOutputName_.empty() && renderRunning_.load() && !videoPath_.empty()) {
+        const bool wasPaused = renderPaused_.load();
+        if (restartVideoAtCurrentPosition(wasPaused)) {
+            VLOG_I("声卡变化，视频已切换到 %s", getAlsaDevice().c_str());
+        } else {
+            VLOG_E("声卡变化后视频音频输出重启失败");
+        }
     }
 
-    // 设备变化 → 自动暂停独立音频播放
-    if (actx_.pid > 0 && !actx_.paused) {
-        // 独立音频是 shell + ffmpeg + aplay 的进程组，必须暂停整个进程组
-        kill(-actx_.pid, SIGSTOP);
-        actx_.paused = true;
-        actx_.pauseAt = nowMs();
-        VLOG_I("声卡变化，音频播放已暂停");
+    if (manualOutputName_.empty() && actx_.pid > 0 && !actx_.url.empty()) {
+        const bool wasPaused = actx_.paused;
+        if (restartAudioAtCurrentPosition(wasPaused)) {
+            VLOG_I("声卡变化，独立音频已切换到 %s", getAlsaDevice().c_str());
+        } else {
+            VLOG_E("声卡变化后独立音频输出重启失败");
+        }
     }
 }
 
@@ -2537,6 +2590,22 @@ void VideoBridge::pollMediaKeys(JQUTIL_NS::JQFunctionInfo& info) {
     info.GetReturnValue().Set(arr);
 }
 
+void VideoBridge::configureDanmakuOverlay(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext(); JSValue result = JS_NewObject(ctx);
+    JS_SetPropertyStr(ctx, result, "ok", JS_NewBool(ctx, false));
+    JS_SetPropertyStr(ctx, result, "backend", JS_NewString(ctx, "unsupported"));
+    JS_SetPropertyStr(ctx, result, "maxItems", JS_NewInt32(ctx, 0));
+    JS_SetPropertyStr(ctx, result, "error", JS_NewString(ctx, "drm_overlay_unsupported"));
+    info.GetReturnValue().Set(result);
+}
+void VideoBridge::renderDanmakuFrame(JQUTIL_NS::JQFunctionInfo& info) { info.GetReturnValue().Set(JS_NewBool(info.GetContext(), false)); }
+void VideoBridge::clearDanmakuOverlay(JQUTIL_NS::JQFunctionInfo& info) { info.GetReturnValue().Set(JS_NewBool(info.GetContext(), true)); }
+void VideoBridge::setRenderViewport(JQUTIL_NS::JQFunctionInfo& info) {
+    // S6's framebuffer renderer keeps the same public ABI and uses the
+    // existing render-rectangle restart path when a viewport is requested.
+    info.GetReturnValue().Set(JS_NewBool(info.GetContext(), false));
+}
+
 // ============================================================
 //  模块注册
 // ============================================================
@@ -2549,6 +2618,12 @@ JSValue VideoBridge::CreateClass(JQUTIL_NS::JQModuleEnv* env) {
     tpl->SetProtoMethod("resume",     &VideoBridge::resume);
     tpl->SetProtoMethod("stop",       &VideoBridge::stop);
     tpl->SetProtoMethod("seek",       &VideoBridge::seek);
+    tpl->SetProtoMethod("setRenderRect", &VideoBridge::setRenderRect);
+    tpl->SetProtoMethod("getRenderGeometry", &VideoBridge::getRenderGeometry);
+    tpl->SetProtoMethod("configureDanmakuOverlay", &VideoBridge::configureDanmakuOverlay);
+    tpl->SetProtoMethod("renderDanmakuFrame", &VideoBridge::renderDanmakuFrame);
+    tpl->SetProtoMethod("clearDanmakuOverlay", &VideoBridge::clearDanmakuOverlay);
+    tpl->SetProtoMethod("setRenderViewport", &VideoBridge::setRenderViewport);
     tpl->SetProtoMethod("getInfo",    &VideoBridge::getInfo);
     tpl->SetProtoMethod("getState",   &VideoBridge::getState);
     tpl->SetProtoMethod("setPlaybackRate", &VideoBridge::setPlaybackRate);

@@ -3,11 +3,12 @@
  *
  * 检测顺序：
  *   1. Type-C Digital (/sys/class/sound/card4) → hw:4,0
- *   2. Type-C Analog  (gpio-463 电平)          → hw:3,0
+ *   2. Type-C Analog  (EV_SW input / gpio-463) → tc_analog
  *   3. Bluetooth A2DP (bluealsa-aplay -L)      → bluealsa:DEV=XX,PROFILE=a2dp
  *   4. 内置扬声器 (speaker)                       → hw:1,0
  *
- * 硬件变化指纹包含 gpio-463 / card4 / h2w 状态，主循环可定期对比。
+ * 硬件变化指纹包含 Type-C input switch / gpio-463 / card4 / h2w 状态，
+ * 主循环可定期对比。
  */
 
 #include "AudioOutputManager.h"
@@ -15,8 +16,13 @@
 
 #include <cstdio>
 #include <cstring>
+#include <dirent.h>
+#include <fcntl.h>
+#include <linux/input.h>
 #include <sstream>
 #include <sys/stat.h>
+#include <sys/ioctl.h>
+#include <unistd.h>
 
 // ============================================================
 //  工具函数
@@ -67,6 +73,49 @@ static std::string ReadFileTrimmed(const char* path) {
     return s;
 }
 
+// Return 1 when inserted, 0 when explicitly not inserted, and -1 when the
+// current firmware does not expose a readable Type-C analog switch.
+static int ReadTypecAnalogSwitchState() {
+    DIR* dir = opendir("/sys/class/input");
+    if (!dir) return -1;
+
+    int result = -1;
+    struct dirent* entry = nullptr;
+    while ((entry = readdir(dir)) != nullptr) {
+        if (strncmp(entry->d_name, "event", 5) != 0) continue;
+
+        const std::string eventName(entry->d_name);
+        const std::string namePath = "/sys/class/input/" + eventName + "/device/name";
+        if (ReadFileTrimmed(namePath.c_str()) != "Typec_Analog_Headphone") continue;
+
+        const std::string devicePath = "/dev/input/" + eventName;
+        const int fd = open(devicePath.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+        if (fd < 0) break;
+
+        constexpr size_t kBitsPerWord = sizeof(unsigned long) * 8;
+        unsigned long switchBits[(SW_MAX / kBitsPerWord) + 1] = {};
+        if (ioctl(fd, EVIOCGSW(sizeof(switchBits)), switchBits) >= 0) {
+            result = (switchBits[SW_HEADPHONE_INSERT / kBitsPerWord] &
+                      (1UL << (SW_HEADPHONE_INSERT % kBitsPerWord))) ? 1 : 0;
+        }
+        close(fd);
+        break;
+    }
+    closedir(dir);
+    return result;
+}
+
+static int DetectTypecAnalogInserted() {
+    const int inputState = ReadTypecAnalogSwitchState();
+    if (inputState >= 0) return inputState;
+
+    // Compatibility fallback for older S6/A6 firmware.
+    const std::string gpio = ReadFileTrimmed("/sys/class/gpio/gpio463/value");
+    if (gpio == "0" || gpio == "lo") return 1;
+    if (gpio == "1" || gpio == "hi") return 0;
+    return -1;
+}
+
 std::vector<AudioOutput> AudioOutputManager::DetectAlsaOutputs() {
     std::vector<AudioOutput> results;
 
@@ -79,17 +128,15 @@ std::vector<AudioOutput> AudioOutputManager::DetectAlsaOutputs() {
         results.push_back(out);
     }
 
-    // ── Type-C Analog 耳机 (gpio-463) ──
-    // lo = 插入, hi = 未插入
-    if (FileExists("/sys/class/gpio/gpio463/value")) {
-        const std::string value = ReadFileTrimmed("/sys/class/gpio/gpio463/value");
-        if (value == "lo") {
-            AudioOutput out;
-            out.type = AudioOutputType::kAlsa;
-            out.name = "tc_analog";
-            out.label = "USB Analog Headset";
-            results.push_back(out);
-        }
+    // ── Type-C Analog 耳机 ──
+    // Current Plum firmware exposes an EV_SW input named
+    // Typec_Analog_Headphone. Older firmware may expose active-low gpio463.
+    if (DetectTypecAnalogInserted() == 1) {
+        AudioOutput out;
+        out.type = AudioOutputType::kAlsa;
+        out.name = "tc_analog";
+        out.label = "USB Analog Headset";
+        results.push_back(out);
     }
 
     // ── 内置扬声器 (speaker) ──
@@ -151,7 +198,11 @@ std::vector<AudioOutput> AudioOutputManager::DetectBluetoothOutputs() {
 std::string AudioOutputManager::DetectHardwareStateFingerprint() {
     std::string f;
 
-    // gpio-463 (Type-C 模拟耳机检测)
+    const int analogState = DetectTypecAnalogInserted();
+    f += "typec_analog=" +
+         std::string(analogState < 0 ? "na" : (analogState == 1 ? "1" : "0")) + ";";
+
+    // Legacy gpio-463 remains in the fingerprint for older firmware.
     const std::string gpio463 = ReadFileTrimmed("/sys/class/gpio/gpio463/value");
     f += "gpio463=" + (gpio463.empty() ? "na" : gpio463) + ";";
 

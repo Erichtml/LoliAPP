@@ -1,5 +1,5 @@
 // chaty.js - Chaty 专用前后台 Mixin
-import { CHATY_AVATAR_URL, CHATY_WS_URL, openKeyboard, pushDesktopNotification, clearDesktopNotifications } from './base.js';
+import { CHATY_WS_URL, normalizeChatyAvatarUrl, createChatyAvatarProxyUrl, resolveChatyAvatarUrl, openKeyboard, pushDesktopNotification, clearDesktopNotifications } from './base.js';
 import { readDesktopActivity, readDesktopRuntimeStatus } from './activity-status.js';
 
 const CHATY_HEARTBEAT_INTERVAL = 15000;
@@ -758,7 +758,9 @@ export const chatyMixin = {
       pendingImages: [],
       onlineUsers: {},
       onlineCount: 0,
-      totalCount: 0
+      totalCount: 0,
+      avatarLoadState: {},
+      avatarSourceUsage: null
     };
   },
 
@@ -949,6 +951,8 @@ export const chatyMixin = {
         var onlineStatus = this.$qqDbase.read('chaty_bg_online_status');
         if (onlineStatus && Array.isArray(onlineStatus.users)) {
           this.handleOnlineStatus(onlineStatus);
+        } else {
+          this.rebuildChatyAvatarUsage();
         }
 
         if (this.currentChat) {
@@ -1021,6 +1025,7 @@ export const chatyMixin = {
       if (type === 'friend_list') {
         if (Array.isArray(payload.data)) {
           this.friendList = payload.data;
+          this.rebuildChatyAvatarUsage();
           this.saveFriendListToDB(payload.data);
         }
         return;
@@ -1029,6 +1034,7 @@ export const chatyMixin = {
       if (type === 'group_list') {
         if (Array.isArray(payload.data)) {
           this.groupList = payload.data;
+          this.rebuildChatyAvatarUsage();
           this.saveGroupListToDB(payload.data);
         }
         return;
@@ -1162,6 +1168,7 @@ export const chatyMixin = {
       merged.msgId = msgObj.msgId || merged.msgId || null;
       merged.senderName = msgObj.senderName || merged.senderName;
       merged.senderId = msgObj.senderId || merged.senderId;
+      merged.senderAvatar = normalizeChatyAvatarUrl(msgObj.senderAvatar) || normalizeChatyAvatarUrl(merged.senderAvatar);
       merged.text = msgObj.text || merged.text;
       merged.parts = msgObj.parts || merged.parts;
       merged.raw = msgObj.raw || merged.raw;
@@ -1173,7 +1180,7 @@ export const chatyMixin = {
 
       if (merged.msgId) markProcessedMsgId(this.processedMsgIds, merged.msgId);
       this.saveChatMessagesToDB(chatType, chatId);
-      this.touchChat(chatType, chatId, chatName, merged.text, merged.time, true);
+      this.touchChat(chatType, chatId, chatName, merged.text, merged.time, true, this.findChatyAvatarCandidate(chatType, chatId, ''));
 
       if (this.currentChat && String(this.currentChat.id) === String(chatId) && this.currentChat.type === chatType) {
         this.messages = msgArray;
@@ -1329,8 +1336,126 @@ export const chatyMixin = {
       try { this.$qqDbase.write('chaty_chat_list', this.chatList); } catch (e) {}
     },
 
-    getAvatarUrl: function (type, id) {
-      return CHATY_AVATAR_URL + '?cache=' + id;
+    rebuildChatyAvatarUsage: function () {
+      var owners = { private: {}, group: {} };
+      var addOwner = function (target, avatar, id) {
+        var normalized = normalizeChatyAvatarUrl(avatar);
+        var sid = String(id === undefined || id === null ? '' : id);
+        if (!normalized || !sid) return;
+        var urlKey = 'url:' + normalized;
+        var idKey = 'id:' + sid;
+        if (!target[urlKey]) target[urlKey] = {};
+        target[urlKey][idKey] = true;
+      };
+
+      var online = this.onlineUsers || {};
+      for (var onlineId in online) {
+        if (!online.hasOwnProperty(onlineId)) continue;
+        addOwner(owners.private, online[onlineId] && online[onlineId].avatar, onlineId);
+      }
+
+      var friends = Array.isArray(this.friendList) ? this.friendList : [];
+      for (var i = 0; i < friends.length; i++) {
+        addOwner(owners.private, friends[i] && friends[i].avatar, friends[i] && friends[i].user_id);
+      }
+
+      var groups = Array.isArray(this.groupList) ? this.groupList : [];
+      for (var g = 0; g < groups.length; g++) {
+        var groupAvatar = normalizeChatyAvatarUrl(groups[g] && groups[g].avatar) || normalizeChatyAvatarUrl(groups[g] && groups[g].group_avatar);
+        addOwner(owners.group, groupAvatar, groups[g] && groups[g].group_id);
+      }
+
+      var usage = { private: {}, group: {} };
+      var copyOwners = function (source, target) {
+        for (var key in source) {
+          if (!source.hasOwnProperty(key)) continue;
+          target[key] = source[key];
+        }
+      };
+      copyOwners(owners.private, usage.private);
+      copyOwners(owners.group, usage.group);
+      this.avatarSourceUsage = usage;
+      return usage;
+    },
+
+    isChatyAvatarShared: function (type, id, avatar) {
+      var normalized = normalizeChatyAvatarUrl(avatar);
+      if (!normalized) return false;
+      var usage = this.avatarSourceUsage || this.rebuildChatyAvatarUsage();
+      var bucket = type === 'group' ? usage.group : usage.private;
+      var owners = bucket['url:' + normalized] || {};
+      var currentIdKey = 'id:' + String(id === undefined || id === null ? '' : id);
+      for (var ownerKey in owners) {
+        if (owners.hasOwnProperty(ownerKey) && ownerKey !== currentIdKey) return true;
+      }
+      return false;
+    },
+
+    findChatyAvatarCandidate: function (type, id, explicitAvatar) {
+      var sid = String(id === undefined || id === null ? '' : id);
+      var direct = normalizeChatyAvatarUrl(explicitAvatar);
+      if (direct && !this.isChatyAvatarShared(type, sid, direct)) return direct;
+
+      if (type === 'group') {
+        var groups = Array.isArray(this.groupList) ? this.groupList : [];
+        for (var g = 0; g < groups.length; g++) {
+          if (String(groups[g].group_id) !== sid) continue;
+          var groupAvatar = normalizeChatyAvatarUrl(groups[g].avatar) || normalizeChatyAvatarUrl(groups[g].group_avatar);
+          return this.isChatyAvatarShared('group', sid, groupAvatar) ? '' : groupAvatar;
+        }
+        return '';
+      }
+
+      var online = this.onlineUsers && this.onlineUsers[sid];
+      var onlineAvatar = normalizeChatyAvatarUrl(online && online.avatar);
+      if (onlineAvatar && !this.isChatyAvatarShared('private', sid, onlineAvatar)) return onlineAvatar;
+
+      var friends = Array.isArray(this.friendList) ? this.friendList : [];
+      for (var i = 0; i < friends.length; i++) {
+        if (String(friends[i].user_id) === sid) {
+          var friendAvatar = normalizeChatyAvatarUrl(friends[i].avatar);
+          return this.isChatyAvatarShared('private', sid, friendAvatar) ? '' : friendAvatar;
+        }
+      }
+      return '';
+    },
+
+    getAvatarUrl: function (type, id, explicitAvatar) {
+      var sid = String(id === undefined || id === null ? '' : id);
+      var key = String(type || 'private') + ':' + sid;
+      var primary = this.findChatyAvatarCandidate(type, sid, explicitAvatar);
+      var state = this.avatarLoadState && this.avatarLoadState[key];
+      if (!state || state.primary !== primary) return primary || createChatyAvatarProxyUrl(sid);
+      if (state.stage === 'fallback') return createChatyAvatarProxyUrl(sid);
+      if (state.stage === 'failed') return '';
+      return primary || createChatyAvatarProxyUrl(sid);
+    },
+
+    onChatyAvatarError: function (type, id, explicitAvatar) {
+      var sid = String(id === undefined || id === null ? '' : id);
+      var key = String(type || 'private') + ':' + sid;
+      var primary = this.findChatyAvatarCandidate(type, sid, explicitAvatar);
+      var current = this.avatarLoadState && this.avatarLoadState[key];
+      var nextStage = primary && (!current || current.primary !== primary || current.stage !== 'fallback') ? 'fallback' : 'failed';
+      var nextState = Object.assign({}, this.avatarLoadState || {});
+      nextState[key] = { primary: primary, stage: nextStage };
+      this.avatarLoadState = nextState;
+    },
+
+    resetChatyAvatarFailures: function (type, id) {
+      if (type === undefined || id === undefined) {
+        this.avatarLoadState = {};
+        return;
+      }
+      var key = String(type || 'private') + ':' + String(id);
+      var nextState = Object.assign({}, this.avatarLoadState || {});
+      delete nextState[key];
+      this.avatarLoadState = nextState;
+    },
+
+    getChatyAvatarInitial: function (name) {
+      var text = String(name || '').trim();
+      return text ? Array.from(text)[0] : '?';
     },
 
     isCurrent: function (c) {
@@ -1520,6 +1645,7 @@ export const chatyMixin = {
         
         var info = map[uid];
         newList.push(Object.assign({}, f, {
+          avatar: normalizeChatyAvatarUrl(user.avatar) || normalizeChatyAvatarUrl(f.avatar) || '',
           _online: !!(info && info.online),
           _battery: info ? info.battery : -1,
           _batteryStatus: info ? info.batteryStatus : '',
@@ -1528,6 +1654,7 @@ export const chatyMixin = {
       }
       
       this.friendList = newList;
+      this.rebuildChatyAvatarUsage();
       this.saveFriendListToDB(this.friendList);
     },
 
@@ -1617,6 +1744,7 @@ export const chatyMixin = {
           var msgObj = {
             msgId: msgId,
             senderName: senderName, senderId: senderId,
+            senderAvatar: normalizeChatyAvatarUrl(msgData.sender_avatar || msgData.avatar || (msgData.sender && msgData.sender.avatar)),
             text: msgData.recalled ? '消息已撤回' : textPreview,
             parts: null, raw: msgData.recalled ? '' : rawMsg, time: time, isSelf: isSelf,
             recalled: msgData.recalled === true
@@ -1638,6 +1766,7 @@ export const chatyMixin = {
           touched[chatType + '_' + chatId] = {
             chatType: chatType,
             chatId: chatId,
+            avatar: normalizeChatyAvatarUrl(msgData.chat_avatar || msgData.group_avatar || (chatType === 'private' ? msgObj.senderAvatar : '')),
             senderName: senderName,
             textPreview: textPreview,
             time: time,
@@ -1660,7 +1789,8 @@ export const chatyMixin = {
             chatName,
             lastMsg ? lastMsg.text : meta.textPreview,
             lastMsg ? lastMsg.time : meta.time,
-            lastMsg ? lastMsg.isSelf : meta.isSelf
+            lastMsg ? lastMsg.isSelf : meta.isSelf,
+            meta.avatar
           );
 
           if (this.currentChat && String(this.currentChat.id) === String(meta.chatId) && this.currentChat.type === meta.chatType) {
@@ -1675,13 +1805,14 @@ export const chatyMixin = {
       } catch (e) {}
     },
 
-    touchChatSilent: function (type, id, name, lastMsg, lastTime, isSelf) {
+    touchChatSilent: function (type, id, name, lastMsg, lastTime, isSelf, avatar) {
       var sid = String(id);
       var isCur = this.currentChat && String(this.currentChat.id) === sid && this.currentChat.type === type;
       this.updateChatEntry(type, sid, {
         name: name,
         lastMsg: lastMsg,
         lastTime: lastTime,
+        avatar: avatar,
         incrementUnread: !isSelf && !isCur,
         moveToTop: false
       });
@@ -1720,12 +1851,14 @@ export const chatyMixin = {
         var friends = this.normalizeListPayload(d, ['friends', 'friend_list', 'list', 'data']);
         if (friends.length > 0 || Array.isArray(d)) {
           this.friendList = friends;
+          this.rebuildChatyAvatarUsage();
           this.saveFriendListToDB(friends);
         }
       } else if (echo === 'e_groups') {
         var groups = this.normalizeListPayload(d, ['groups', 'group_list', 'list', 'data']);
         if (groups.length > 0 || Array.isArray(d)) {
           this.groupList = groups;
+          this.rebuildChatyAvatarUsage();
           this.saveGroupListToDB(groups);
         }
       }
@@ -1757,6 +1890,7 @@ export const chatyMixin = {
       var msgObj = {
         msgId: msgId !== undefined && msgId !== null ? String(msgId) : null,
         senderName: senderName, senderId: senderId,
+        senderAvatar: normalizeChatyAvatarUrl((data.sender && data.sender.avatar) || data.sender_avatar || data.avatar),
         text: textPreview, parts: null, raw: rawMsg, time: time, isSelf: false
       };
       if (isSelf) {
@@ -1778,7 +1912,7 @@ export const chatyMixin = {
       msgArray.push(msgObj);
       this.saveChatMessagesToDB(chatType, chatId);
 
-      this.touchChat(chatType, chatId, chatName, textPreview, time, msgObj.isSelf);
+      this.touchChat(chatType, chatId, chatName, textPreview, time, msgObj.isSelf, this.findChatyAvatarCandidate(chatType, chatId, isGroup ? (data.group_avatar || '') : msgObj.senderAvatar));
 
       if (this.currentChat && String(this.currentChat.id) === chatId && this.currentChat.type === chatType) {
         this.messages = msgArray;
@@ -1876,12 +2010,15 @@ export const chatyMixin = {
         id: sid,
         name: prev.name || sid,
         type: type,
+        avatar: normalizeChatyAvatarUrl(prev.avatar),
         lastMsg: prev.lastMsg || '',
         lastTime: prev.lastTime || 0,
         unread: prev.unread || 0
       };
 
       if (opts.name && opts.name !== sid) chat.name = opts.name;
+      var nextAvatar = normalizeChatyAvatarUrl(opts.avatar);
+      if (nextAvatar) chat.avatar = nextAvatar;
 
       var nextTime = opts.lastTime || 0;
       var shouldRefreshPreview = false;
@@ -1917,13 +2054,14 @@ export const chatyMixin = {
       return chat;
     },
 
-    touchChat: function (type, id, name, lastMsg, lastTime, isSelf) {
+    touchChat: function (type, id, name, lastMsg, lastTime, isSelf, avatar) {
       var sid = String(id);
       var isCurrentChat = this.currentChat && String(this.currentChat.id) === sid && this.currentChat.type === type;
       this.updateChatEntry(type, sid, {
         name: name,
         lastMsg: lastMsg,
         lastTime: lastTime,
+        avatar: avatar,
         incrementUnread: !isCurrentChat && !isSelf,
         moveToTop: true,
         forcePreviewUpdate: true
@@ -1946,7 +2084,7 @@ export const chatyMixin = {
       var type = chat.type;
       this.selectedMsg = null;
       this.pendingImages = [];
-      this.currentChat = { id: sid, name: chat.name, type: type };
+      this.currentChat = { id: sid, name: chat.name, type: type, avatar: normalizeChatyAvatarUrl(chat.avatar) };
       this.displayCount = 50;
       this.clearUnread(type, sid);
       this.messages = this.getMessagesArray(type, sid);
@@ -1973,7 +2111,7 @@ export const chatyMixin = {
         if (String(this.chatList[i].id) === sid && this.chatList[i].type === type) { found = this.chatList[i]; break; }
       }
       if (!found) {
-        found = { id: sid, name: name, type: type, lastMsg: '', lastTime: 0, unread: 0 };
+        found = { id: sid, name: name, type: type, avatar: this.findChatyAvatarCandidate(type, sid, ''), lastMsg: '', lastTime: 0, unread: 0 };
         this.chatList.unshift(found);
         this.saveChatListToDB();
       }
@@ -2006,6 +2144,7 @@ export const chatyMixin = {
         localId: localId,
         senderName: this.selfNick || this.selfId || 'Me',
         senderId: String(this.selfId),
+        senderAvatar: this.findChatyAvatarCandidate('private', this.selfId, ''),
         text: textPreview, parts: null, raw: text, time: time, isSelf: true,
         sendStatus: 'sending'
       };
@@ -2020,7 +2159,7 @@ export const chatyMixin = {
       };
       this.saveChatMessagesToDB(type, id);
       this.messages = msgArray;
-      this.touchChat(type, id, this.currentChat.name, textPreview, time, true);
+      this.touchChat(type, id, this.currentChat.name, textPreview, time, true, this.currentChat.avatar);
       this.clearUnread(type, id);
       this.selectedMsg = null;
       this.scrollToBottom(true);
@@ -2615,6 +2754,7 @@ export const chatyBgMixin = {
           msgId: msgId,
           senderName: item.sender_name || senderId,
           senderId: senderId,
+          senderAvatar: normalizeChatyAvatarUrl(item.sender_avatar || item.avatar || (item.sender && item.sender.avatar)),
           text: textPreview,
           parts: null,
           raw: item.message,
@@ -2669,12 +2809,14 @@ export const chatyBgMixin = {
           }
         }
         var chatName = chatType2 === 'group' ? ('群' + chatId2) : (lastMsg.senderName || chatId2);
+        var chatAvatar = this.getChatyBgAvatarCandidate(chatType2, chatId2, chatType2 === 'private' ? lastMsg.senderAvatar : '');
         if (found >= 0) {
           if (!chatList[found].lastTime || lastMsg.time >= chatList[found].lastTime) {
             chatList[found].lastMsg = lastMsg.text;
             chatList[found].lastTime = lastMsg.time;
             if (!chatList[found].name) chatList[found].name = chatName;
           }
+          if (chatAvatar) chatList[found].avatar = chatAvatar;
           if (extra.unreadCount > 0) {
             chatList[found].unread = (parseInt(chatList[found].unread, 10) || 0) + extra.unreadCount;
           }
@@ -2683,6 +2825,7 @@ export const chatyBgMixin = {
             id: chatId2,
             name: chatName,
             type: chatType2,
+            avatar: chatAvatar,
             lastMsg: lastMsg.text,
             lastTime: lastMsg.time,
             unread: extra.unreadCount > 0 ? extra.unreadCount : 0
@@ -3661,6 +3804,7 @@ export const chatyBgMixin = {
       var shouldPopup = !isSelf && ((!isGroup) || hasMention);
 
       var chatName = '';
+      var chatAvatar = '';
       if (isGroup) {
         var groups = Array.isArray(this._chatyBgGroupsCache) && this._chatyBgGroupsCache.length > 0 ? this._chatyBgGroupsCache : [];
         if (groups.length === 0) {
@@ -3670,7 +3814,11 @@ export const chatyBgMixin = {
           } catch(e) {}
         }
         for (var i = 0; i < groups.length; i++) {
-          if (String(groups[i].group_id) === chatId) { chatName = groups[i].group_name || ''; break; }
+          if (String(groups[i].group_id) === chatId) {
+            chatName = groups[i].group_name || '';
+            chatAvatar = normalizeChatyAvatarUrl(groups[i].avatar) || normalizeChatyAvatarUrl(groups[i].group_avatar);
+            break;
+          }
         }
         if (!chatName) chatName = '群' + chatId;
       } else {
@@ -3682,7 +3830,11 @@ export const chatyBgMixin = {
           } catch(e) {}
         }
         for (var j = 0; j < friends.length; j++) {
-          if (String(friends[j].user_id) === chatId) { chatName = friends[j].remark || friends[j].nickname || ''; break; }
+          if (String(friends[j].user_id) === chatId) {
+            chatName = friends[j].remark || friends[j].nickname || '';
+            chatAvatar = normalizeChatyAvatarUrl(friends[j].avatar);
+            break;
+          }
         }
         if (!chatName) chatName = senderName || chatId;
       }
@@ -3694,6 +3846,7 @@ export const chatyBgMixin = {
         msgId: msgId !== undefined ? String(msgId) : null,
         senderName: senderName,
         senderId: senderId,
+        senderAvatar: this.getChatyBgAvatarCandidate('private', senderId, (data.sender && data.sender.avatar) || data.sender_avatar || data.avatar),
         text: textPreview,
         parts: null,
         raw: data.message,
@@ -3729,6 +3882,7 @@ export const chatyBgMixin = {
             chatList[found].lastMsg = textPreview;
             chatList[found].lastTime = time;
             chatList[found].name = chatName;
+            if (chatAvatar) chatList[found].avatar = chatAvatar;
             chatList[found].unread = isSelf ? (chatList[found].unread || 0) : (chatList[found].unread || 0) + 1;
             if (found > 0) {
               var item = chatList.splice(found, 1)[0];
@@ -3737,6 +3891,7 @@ export const chatyBgMixin = {
           } else {
             chatList.unshift({
               id: chatId, name: chatName, type: chatType,
+              avatar: chatAvatar,
               lastMsg: textPreview, lastTime: time, unread: isSelf ? 0 : 1
             });
           }
@@ -3874,8 +4029,42 @@ export const chatyBgMixin = {
       } catch(e) {}
     },
 
-    getChatyAvatarUrl: function (type, id) {
-      return CHATY_AVATAR_URL + '?cache=' + id;
+    isChatyBgAvatarShared: function (type, id, avatar) {
+      var sid = String(id === undefined || id === null ? '' : id);
+      var normalized = normalizeChatyAvatarUrl(avatar);
+      if (!normalized) return false;
+      var list = type === 'group' ? this._chatyBgGroupsCache : this._chatyBgFriendsCache;
+      list = Array.isArray(list) ? list : [];
+      for (var i = 0; i < list.length; i++) {
+        var itemId = type === 'group' ? list[i].group_id : list[i].user_id;
+        if (String(itemId) === sid) continue;
+        var itemAvatar = type === 'group'
+          ? (normalizeChatyAvatarUrl(list[i].avatar) || normalizeChatyAvatarUrl(list[i].group_avatar))
+          : normalizeChatyAvatarUrl(list[i].avatar);
+        if (itemAvatar === normalized) return true;
+      }
+      return false;
+    },
+
+    getChatyBgAvatarCandidate: function (type, id, explicitAvatar) {
+      var sid = String(id === undefined || id === null ? '' : id);
+      var direct = normalizeChatyAvatarUrl(explicitAvatar);
+      if (direct && !this.isChatyBgAvatarShared(type, sid, direct)) return direct;
+      var list = type === 'group' ? this._chatyBgGroupsCache : this._chatyBgFriendsCache;
+      list = Array.isArray(list) ? list : [];
+      for (var i = 0; i < list.length; i++) {
+        var itemId = type === 'group' ? list[i].group_id : list[i].user_id;
+        if (String(itemId) !== sid) continue;
+        var itemAvatar = type === 'group'
+          ? (normalizeChatyAvatarUrl(list[i].avatar) || normalizeChatyAvatarUrl(list[i].group_avatar))
+          : normalizeChatyAvatarUrl(list[i].avatar);
+        return this.isChatyBgAvatarShared(type, sid, itemAvatar) ? '' : itemAvatar;
+      }
+      return '';
+    },
+
+    getChatyAvatarUrl: function (type, id, explicitAvatar) {
+      return resolveChatyAvatarUrl([this.getChatyBgAvatarCandidate(type, id, explicitAvatar)], id);
     },
 
     pushChatyDesktopNotice: function (icon, color, title, desc, chatType, chatId, incrementCount) {

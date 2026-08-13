@@ -10,7 +10,7 @@
 #include "Video/Video.h"
 #include "Files/Files.h"
 #include "Fetch/Fetch.hpp"
-#include "Spell/Spell.h"
+#include "RimeIme/RimeIme.h"
 #include "Datas/Datas.h"
 
 static std::vector<std::string> exportList = {
@@ -18,7 +18,7 @@ static std::vector<std::string> exportList = {
     "Video",
     "Files",
     "Fetch",
-    "Spell",
+    "RimeIme",
     "Dbase"
 };
 
@@ -32,6 +32,7 @@ void cleanupBridgeResources() {
     ShellBridge::ForceReleaseAll();
     VideoBridge::ForceReleaseAll();
     FetchAsyncManager::ReleaseAll();
+    RimeImeBridge::ForceReleaseAll();
 }
 
 void onBridgeLifecycle(JQuick::LifecycleState state, const std::string& appid) {
@@ -76,8 +77,8 @@ static int module_init(JSContext *ctx, JSModuleDef *m) {
     LOG_D("[bridge] Files 模块注册完成");
     env->setModuleExport("Fetch", FetchBridge::CreateClass(env.get()));
     LOG_D("[bridge] Fetch 模块注册完成");
-    env->setModuleExport("Spell", SpellBridge::CreateClass(env.get()));
-    LOG_D("[bridge] Spell 模块注册完成");
+    env->setModuleExport("RimeIme", RimeImeBridge::CreateClass(env.get()));
+    LOG_D("[bridge] RimeIme 模块注册完成");
     env->setModuleExport("Dbase", DatasBridge::CreateClass(env.get()));
     LOG_D("[bridge] Dbase 模块注册完成");
 

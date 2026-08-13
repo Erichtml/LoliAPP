@@ -19,16 +19,16 @@
         </scroller>
 
         <div class="actions">
-          <div class="btn btn-primary" @click="startBootstrap(true)" @tap="startBootstrap(true)">
+          <div class="btn btn-primary" @click="startBootstrap(true)">
             <text class="btn-text">{{ busy ? '处理中...' : '重试' }}</text>
           </div>
-          <div class="btn btn-reinstall" @click="reinstall" @tap="reinstall">
+          <div class="btn btn-reinstall" @click="reinstall">
             <text class="btn-text">{{ reinstalling ? '重新安装中...' : '重新安装' }}</text>
           </div>
-          <div class="btn btn-secondary" @click="openBrowser" @tap="openBrowser">
+          <div class="btn btn-secondary" @click="openBrowser">
             <text class="btn-text">直接打开</text>
           </div>
-          <div class="btn btn-danger" @click="forceCloseBrowser" @tap="forceCloseBrowser">
+          <div class="btn btn-danger" @click="forceCloseBrowser">
             <text class="btn-text">{{ cleaning ? '清理中...' : '关闭并清理' }}</text>
           </div>
         </div>

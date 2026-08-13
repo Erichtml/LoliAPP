@@ -12,7 +12,7 @@
     <div class="main-layout">
       <!-- 左侧目录栏 -->
       <div class="sidebar">
-        <div class="sidebar-header" @click="openCascader" @tap="openCascader">
+        <div class="sidebar-header" @click="openCascader">
           <template v-if="selectedPaths.length > 0">
             <text class="sidebar-title">{{ headerPathFirst }}</text>
             <image class="header-arrow" :src="require('./onion/xiala.png')" mode="aspectFit"></image>
@@ -39,7 +39,7 @@
             <text class="sv-empty-txt">该目录暂无视频</text>
           </div>
           <div v-for="(v, vi) in videos" :key="v.path || vi" class="sv-item" :class="{'sv-item-active': selectedVideoPath === v.path}"
-               @click="selectSidebarVideo(v)" @tap="selectSidebarVideo(v)">
+               @click="selectSidebarVideo(v)">
             <text class="sv-txt" :class="{'sv-txt-active': selectedVideoPath === v.path}">{{ fullVideoName(v.name) }}</text>
           </div>
         </scroller>
@@ -51,14 +51,14 @@
           <div class="search-box">
             <input class="search-input" type="text" placeholder="搜索视频..." :value="searchKeyword" @input="onSearchInput" />
           </div>
-          <div class="auth-btn" @click="openAuthModal" @tap="openAuthModal">
+          <div class="auth-btn" @click="openAuthModal">
             <text class="auth-btn-txt">订阅计划</text>
           </div>
         </div>
 
         <scroller ref="videoScroller" class="video-scroller" show-scrollbar="false" over-scroll="30" over-fling="30">
           <div class="vrow" v-for="(row, ri) in videoRows" :key="ri">
-            <div class="vc" v-for="(v, ci) in row" :key="ci" :ref="videoRefKey(v)" :style="cardBoxStyle(ci)" @click="playVideo(v)" @tap="playVideo(v)">
+            <div class="vc" v-for="(v, ci) in row" :key="ci" :ref="videoRefKey(v)" :style="cardBoxStyle(ci)" @click="playVideo(v)">
               <div class="vi-box">
                 <image class="vi" :src="previewUrl(v)" mode="aspectFill" :style="{ height: viHeight + 'px' }"></image>
                 <div class="last-watched-badge" v-if="isLastWatched(v)">
@@ -81,14 +81,14 @@
     </div>
 
     <!-- 级联选择悬浮卡片 -->
-    <div v-if="showCascader" class="modal-overlay" @click="closeCascader" @tap="closeCascader">
-      <div class="cascader-card" @click.stop @tap.stop>
+    <div v-if="showCascader" class="modal-overlay" @click="closeCascader">
+      <div class="cascader-card" @click.stop>
         <div class="cascader-cols">
           <!-- 学段列 (1) -->
           <scroller class="cascader-col" style="width:11.1%">
             <div class="cascader-item" v-for="(item, i) in optionsLevel0" :key="i" 
                  :class="{'item-active': tempSelected[0] === item.name}" 
-                 @click="selectTempLevel(0, item.name)" @tap="selectTempLevel(0, item.name)">
+                 @click="selectTempLevel(0, item.name)">
               <text class="item-txt" :class="{'txt-active': tempSelected[0] === item.name}">{{ item.name }}</text>
             </div>
             <div v-if="optionsLevel0.length === 0" class="cascader-empty"><text class="c-empty-txt">加载中...</text></div>
@@ -98,7 +98,7 @@
           <scroller class="cascader-col" style="width:11.1%">
             <div class="cascader-item" v-for="(item, i) in optionsLevel1" :key="i" 
                  :class="{'item-active': tempSelected[1] === item.name}" 
-                 @click="selectTempLevel(1, item.name)" @tap="selectTempLevel(1, item.name)">
+                 @click="selectTempLevel(1, item.name)">
               <text class="item-txt" :class="{'txt-active': tempSelected[1] === item.name}">{{ item.name }}</text>
             </div>
             <div v-if="optionsLevel1.length === 0 && tempSelected[0]" class="cascader-empty"><text class="c-empty-txt">加载中...</text></div>
@@ -108,7 +108,7 @@
           <scroller class="cascader-col" style="width:22.2%">
             <div class="cascader-item" v-for="(item, i) in optionsLevel2" :key="i" 
                  :class="{'item-active': tempSelected[2] === item.name}" 
-                 @click="selectTempLevel(2, item.name)" @tap="selectTempLevel(2, item.name)">
+                 @click="selectTempLevel(2, item.name)">
               <text class="item-txt" :class="{'txt-active': tempSelected[2] === item.name}">{{ item.name }}</text>
             </div>
             <div v-if="optionsLevel2.length === 0 && tempSelected[1]" class="cascader-empty"><text class="c-empty-txt">加载中...</text></div>
@@ -118,7 +118,7 @@
           <scroller class="cascader-col" style="width:55.6%">
             <div class="cascader-item" v-for="(item, i) in optionsLevel3" :key="i" 
                  :class="{'item-active': tempSelected[3] === item.name}" 
-                 @click="selectTempLevel(3, item.name)" @tap="selectTempLevel(3, item.name)">
+                 @click="selectTempLevel(3, item.name)">
               <text class="item-txt" :class="{'txt-active': tempSelected[3] === item.name}">{{ item.name }}</text>
             </div>
             <div v-if="optionsLevel3.length === 0 && tempSelected[2]" class="cascader-empty"><text class="c-empty-txt">加载中...</text></div>
@@ -129,8 +129,8 @@
 
 
     <!-- 订阅计划/Token配置弹窗 -->
-    <div v-if="showAuthModal" class="modal-overlay" @click="closeAuthModal" @tap="closeAuthModal">
-      <div class="auth-modal" @click.stop @tap.stop>
+    <div v-if="showAuthModal" class="modal-overlay" @click="closeAuthModal">
+      <div class="auth-modal" @click.stop>
         <div class="auth-modal-left">
           <image class="auth-qrcode" :src="require('./onion/url0.png')" mode="aspectFit"></image>
         </div>
@@ -141,16 +141,16 @@
           </div>
           <div class="auth-input-box">
             <text class="auth-label">激活码</text>
-            <div class="auth-input" @click="openTokenKeyboard" @tap="openTokenKeyboard">
+            <div class="auth-input" @click="openTokenKeyboard">
               <text class="auth-input-txt" :class="{'auth-placeholder': !token}">{{ token ? maskToken(token) : '点击输入激活码' }}</text>
             </div>
           </div>
           <text class="auth-tip" v-if="authTipText">{{ authTipText }}</text>
           <div class="auth-actions">
-            <div class="auth-btn-cancel" @click="closeAuthModal" @tap="closeAuthModal">
+            <div class="auth-btn-cancel" @click="closeAuthModal">
               <text class="auth-btn-txt-cancel">取消</text>
             </div>
-            <div class="auth-btn-save" @click="activateAndSaveKey" @tap="activateAndSaveKey">
+            <div class="auth-btn-save" @click="activateAndSaveKey">
               <text class="auth-btn-txt-save">{{ isVerifying ? '激活中...' : '激活并保存' }}</text>
             </div>
           </div>
@@ -282,31 +282,31 @@ export default {
   },
 
   created() {
-    this.initBridge();
-    this.refreshScreenSize();
+    this._pageAlive = true;
+    this._pageTimers = [];
   },
 
   mounted() {
     var self = this;
     
     // 启动开屏动画
-    setTimeout(function() {
+    this.schedulePageTask(function() {
       self.splashBgAnimating = true; // 黑色遮罩逐渐隐藏，露出网格背景
-      setTimeout(function() {
+      self.schedulePageTask(function() {
         self.splashAnimating = true; // 图标放大
-        setTimeout(function() {
+        self.schedulePageTask(function() {
           self.splashFading = true; // 整个开屏层淡出
-          setTimeout(function() {
+          self.schedulePageTask(function() {
             self.showSplash = false; // 移除开屏层
           }, 600); // 等待淡出结束
         }, 1000); // 图标停留时间
       }, 200); // 等待黑色遮罩隐藏 (由500ms缩短到200ms)
     }, 50);
 
-    setTimeout(function() {
+    this.schedulePageTask(function() {
       self.initBridge();
       self.refreshScreenSize();
-      setTimeout(function() {
+      self.schedulePageTask(function() {
         self.loadPreferences();
         self.loadAuthInfo();
         self.loadLevelOptions(0, '');
@@ -320,7 +320,29 @@ export default {
     }, 100);
   },
 
+  beforeDestroy() {
+    this._pageAlive = false;
+    var timers = Array.isArray(this._pageTimers) ? this._pageTimers : [];
+    for (var i = 0; i < timers.length; i++) clearTimeout(timers[i]);
+    this._pageTimers = [];
+  },
+
   methods: {
+    schedulePageTask(fn, delay) {
+      if (!this._pageAlive || typeof fn !== 'function') return null;
+      var self = this;
+      var timer = setTimeout(function() {
+        var timers = Array.isArray(self._pageTimers) ? self._pageTimers : [];
+        var next = [];
+        for (var i = 0; i < timers.length; i++) {
+          if (timers[i] !== timer) next.push(timers[i]);
+        }
+        self._pageTimers = next;
+        if (self._pageAlive) fn();
+      }, Math.max(0, Number(delay) || 0));
+      this._pageTimers.push(timer);
+      return timer;
+    },
     fullVideoName(name) {
       if (!name) return '';
       return String(name).replace(/\.[^/.]+$/, '');
@@ -374,9 +396,9 @@ export default {
       };
 
       if (typeof self.$nextTick === 'function') {
-        self.$nextTick(function() { setTimeout(run, 60); });
+        self.$nextTick(function() { self.schedulePageTask(run, 60); });
       } else {
-        setTimeout(run, 90);
+        self.schedulePageTask(run, 90);
       }
     },
     scrollToVideoByPath(path) {
@@ -398,9 +420,9 @@ export default {
       };
 
       if (typeof self.$nextTick === 'function') {
-        self.$nextTick(function() { setTimeout(run, 60); });
+        self.$nextTick(function() { self.schedulePageTask(run, 60); });
       } else {
-        setTimeout(run, 90);
+        self.schedulePageTask(run, 90);
       }
     },
     selectSidebarVideo(video) {
@@ -955,10 +977,9 @@ export default {
   height: 100%;
   background-color: #ffffff;
   border-right-width: 1px;
-  border-right-color: rgba(0, 0, 0, 0.05);
   padding: 20px 16px;
-  /* 阴影效果 */
-  box-shadow: 2px 0 8px rgba(0,0,0,0.02);
+  /* 运行时不支持 box-shadow，用边框保持分隔层级 */
+  border-right-color: rgba(0, 0, 0, 0.08);
 }
 
 .sidebar-header {
@@ -973,7 +994,6 @@ export default {
   color: #333333;
   lines: 1;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .sidebar-title-last {
@@ -984,7 +1004,6 @@ export default {
   text-align: left;
   lines: 1;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .header-arrow {
@@ -1031,7 +1050,6 @@ export default {
   color: #333333;
   lines: 1;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .sv-txt-active {
@@ -1086,7 +1104,6 @@ export default {
   color: #333333;
   background-color: transparent;
   border-width: 0;
-  outline: none;
 }
 
 .auth-btn {
@@ -1122,7 +1139,6 @@ export default {
   border-radius: 6px;
   border-width: 1px;
   border-color: rgba(0, 0, 0, 0.45);
-  box-shadow: 0 0 8px rgba(0,0,0,0.1);
   overflow: hidden;
 }
 
@@ -1134,7 +1150,6 @@ export default {
 .vph {
   background-color: transparent;
   border-width: 0;
-  box-shadow: none;
 }
 
 .vi {
@@ -1156,7 +1171,6 @@ export default {
   color: #333333;
   lines: 1;
   text-overflow: ellipsis;
-  white-space: nowrap;
   line-height: 18px;
 }
 
@@ -1207,7 +1221,8 @@ export default {
   height: 80%;
   background-color: #ffffff;
   border-radius: 0px;
-  box-shadow: 0 8px 30px rgba(0,0,0,0.15);
+  border-width: 1px;
+  border-color: rgba(0, 0, 0, 0.12);
   overflow: hidden;
 }
 

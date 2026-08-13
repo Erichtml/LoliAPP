@@ -76,7 +76,7 @@
             </div>
             <div class="mine-meta">
               <text class="mine-name">{{ isLoggedIn ? (userInfo.nick || 'QQ 音乐用户') : '未登录 QQ 音乐' }}</text>
-              <text class="mine-sub">{{ isLoggedIn ? ('账号 ' + (credentials && credentials.qq_number ? credentials.qq_number : '已连接')) : '登录后可同步收藏歌单' }}</text>
+              <text class="mine-sub">{{ isLoggedIn ? ('账号 ' + (credentials && credentials.qq_number ? credentials.qq_number : '已连接') + qqCredentialStatusText) : '登录后可同步收藏歌单' }}</text>
             </div>
             <div v-if="isLoggedIn" class="mine-login-btn" style="background-color: rgba(30,206,155,0.15);" @click="manualRefreshCookie">
               <text class="mine-login-btn-txt" style="color: #1ece9b;">刷新</text>
@@ -150,7 +150,6 @@
                 class="song-card"
                 :class="{ 'song-card-active': nowPlaying.song_mid === s.song_mid }"
                 @click="onSongClick(s)"
-                @tap="onSongClick(s)"
               >
                 <image class="song-cover" :src="s.cover" mode="aspectFill"></image>
                 <div class="song-meta">
@@ -158,8 +157,8 @@
                   <text class="song-sub">{{ s.singer_text || '未知歌手' }}</text>
                   <div class="song-bottom-row">
                     <text class="song-sub song-album">{{ formatMs(getSongDurationMs(s)) }}</text>
-                    <div class="song-download-btn" @click.stop="downloadSong(s)" @tap.stop="downloadSong(s)">
-                      <text class="song-download-txt" style="pointer-events: none;">{{ isSongDownloading(s) ? '下载中' : '下载' }}</text>
+                    <div class="song-download-btn" @click.stop="downloadSong(s)">
+                      <text class="song-download-txt">{{ isSongDownloading(s) ? '下载中' : '下载' }}</text>
                     </div>
                   </div>
                 </div>
@@ -253,7 +252,7 @@
     
     <!-- 排行榜选择弹窗 -->
     <div v-if="showRankModal" class="modal-overlay" @click="showRankModal = false">
-      <div class="modal-content" @click="eatEvent">
+      <div class="modal-content" @click.stop="eatEvent">
         <text class="modal-title">选择排行榜</text>
         <scroller class="modal-scroll">
           <div v-for="(rk, ri) in rankList" :key="'rk' + ri" class="modal-list-item" @click="loadRank(rk.id, rk.name)">
@@ -297,7 +296,7 @@
 
     <!-- 登录弹窗 -->
     <div v-if="showLoginModal" class="modal-overlay" @click="closeLoginModal">
-      <div class="modal-content" @click="eatEvent">
+      <div class="modal-content" @click.stop="eatEvent">
         <text class="modal-title">QQ 扫码登录</text>
         <div v-if="qrcodeBase64" class="qrcode-wrap">
           <image class="qrcode-img" :src="qrcodeBase64"></image>
@@ -312,7 +311,7 @@
 
     <!-- 退出登录确认弹窗 (修复此处) -->
     <div v-if="showLogoutModal" class="modal-overlay" @click="showLogoutModal = false">
-      <div class="modal-content" @click="eatEvent">
+      <div class="modal-content" @click.stop="eatEvent">
         <text class="modal-title">退出登录</text>
         <text class="login-tip" style="margin-bottom: 24px;">确定要退出当前账号吗？</text>
         <div style="flex-direction: row; justify-content: space-around; width: 100%;">
@@ -371,7 +370,8 @@ export default {
       selectedRank: 26,
       rankList: [ { id: 26, name: '热歌榜' }, { id: 27, name: '新歌榜' }, { id: 4, name: '流行指数' }, { id: 62, name: '飙升榜' }, { id: 57, name: '电音榜' }, { id: 28, name: '网络歌曲' } ],
       
-      isLoggedIn: false, credentials: null, userInfo: {}, 
+      isLoggedIn: false, credentials: null, userInfo: {},
+      credentialStatus: 'none', cookieRefreshPromise: null,
       qrcodeBase64: '', loginStatusText: '请使用手机 QQ 扫码', qrsig: '', ptqrtoken: '', pollTimer: null,
       toastMsg: '', toastTimer: null,
       downloadingMap: {},
@@ -399,6 +399,13 @@ export default {
       if (!this.Fetch) return '#ff453a';
       if (this.isLoading) return '#ff9f0a';
       return '#1ece9b';
+    },
+    qqCredentialStatusText() {
+      if (this.credentialStatus === 'refreshing') return ' · 验证中';
+      if (this.credentialStatus === 'network_error') return ' · 暂未验证';
+      if (this.credentialStatus === 'valid') return ' · 已验证';
+      if (this.credentialStatus === 'invalid') return ' · 已失效';
+      return '';
     },
     displaySongs() {
       return this.tab === 'playlist_detail' ? this.playlistSongs : this.songs;
@@ -483,9 +490,15 @@ export default {
   },
 
   mounted() {
-    setTimeout(() => {
+    this._pageAlive = true;
+    this._activeDownloadTasks = [];
+    this._bridgeInitTimer = setTimeout(() => {
+      this._bridgeInitTimer = null;
+      if (!this._pageAlive) return;
       this.initBridge();
-      setTimeout(() => {
+      this._initialLoadTimer = setTimeout(() => {
+        this._initialLoadTimer = null;
+        if (!this._pageAlive) return;
         this.loadCredentials();
         this.goHot();
         // 核心：启动高频读取桌面状态
@@ -749,7 +762,21 @@ export default {
     },
     waitForDownload(handle, song, savedPath, ext) {
       return new Promise((resolve, reject) => {
-        let timer = setInterval(() => {
+        const task = { timer: null, handle: handle, reject: reject, settled: false };
+        if (!Array.isArray(this._activeDownloadTasks)) this._activeDownloadTasks = [];
+        this._activeDownloadTasks.push(task);
+        const finishTask = (error) => {
+          if (task.settled) return;
+          task.settled = true;
+          if (task.timer) clearInterval(task.timer);
+          this._activeDownloadTasks = (this._activeDownloadTasks || []).filter(item => item !== task);
+          if (handle && typeof handle.destroy === 'function') {
+            try { handle.destroy(); } catch (e) {}
+          }
+          if (error) reject(error);
+          else Promise.resolve(this.saveLocalSongMeta(song, savedPath, ext)).then(resolve).catch(reject);
+        };
+        task.timer = setInterval(() => {
           try {
             let events = handle && typeof handle.poll === 'function' ? handle.poll() : [];
             let done = false;
@@ -765,25 +792,31 @@ export default {
             }
             if (!done && handle && typeof handle.isFinished === 'function' && handle.isFinished()) done = true;
             if (!done) return;
-            clearInterval(timer);
-            if (handle && typeof handle.destroy === 'function') {
-              try { handle.destroy(); } catch (e) {}
-            }
             if (errorMsg) {
-              reject(new Error(errorMsg));
+              finishTask(new Error(errorMsg));
               return;
             }
-            Promise.resolve(this.saveLocalSongMeta(song, savedPath, ext)).then(() => {
-              resolve();
-            }).catch(reject);
+            finishTask(null);
           } catch (e) {
-            clearInterval(timer);
-            if (handle && typeof handle.destroy === 'function') {
-              try { handle.destroy(); } catch (e2) {}
-            }
-            reject(e);
+            finishTask(e);
           }
         }, 400);
+      });
+    },
+    cancelActiveDownloads() {
+      const tasks = Array.isArray(this._activeDownloadTasks) ? this._activeDownloadTasks.slice() : [];
+      this._activeDownloadTasks = [];
+      tasks.forEach(task => {
+        if (!task || task.settled) return;
+        task.settled = true;
+        if (task.timer) clearInterval(task.timer);
+        if (task.handle && typeof task.handle.abort === 'function') {
+          try { task.handle.abort(); } catch (e) {}
+        }
+        if (task.handle && typeof task.handle.destroy === 'function') {
+          try { task.handle.destroy(); } catch (e) {}
+        }
+        if (typeof task.reject === 'function') task.reject(new Error('page closed'));
       });
     },
     async resolveDownloadUrl(song) {
@@ -873,11 +906,11 @@ export default {
         } else {
           throw new Error('download unavailable');
         }
-        this.showToast('下载完成');
+        if (this._pageAlive) this.showToast('下载完成');
       } catch (e) {
-        this.showToast('下载失败');
+        if (this._pageAlive) this.showToast('下载失败');
       } finally {
-        this.setSongDownloading(song.song_mid, false);
+        if (this._pageAlive) this.setSongDownloading(song.song_mid, false);
       }
     },
     normalizeQqMusicCredentials(raw) {
@@ -918,79 +951,206 @@ export default {
       if (!payload || typeof payload !== 'object') return '未知错误';
       return payload.error || payload.message || payload.msg || '未知错误';
     },
+    describeQqRefreshPayload(payload) {
+      let fields = [];
+      const safeName = (name) => {
+        let text = String(name || '').replace(/[^a-zA-Z0-9_.\[\]-]/g, '_');
+        return text.slice(0, 48) || 'field';
+      };
+      const walk = (value, path, depth) => {
+        if (fields.length >= 48 || depth > 5) return;
+        if (Array.isArray(value)) {
+          fields.push({ path: path || '$', type: 'array', length: value.length });
+          for (let i = 0; i < value.length && i < 8; i++) walk(value[i], (path || '$') + '[' + i + ']', depth + 1);
+          return;
+        }
+        if (value && typeof value === 'object') {
+          fields.push({ path: path || '$', type: 'object', length: Object.keys(value).length });
+          Object.keys(value).slice(0, 24).forEach((key) => {
+            walk(value[key], (path ? path + '.' : '') + safeName(key), depth + 1);
+          });
+          return;
+        }
+        fields.push({
+          path: path || '$',
+          type: value === null ? 'null' : typeof value,
+          length: typeof value === 'string' ? value.length : 0
+        });
+      };
+      walk(payload, '', 0);
+      return fields;
+    },
+    appendQqRefreshLog(stage, res, payload, result) {
+      if (!this.Dbase || typeof this.Dbase.appendLog !== 'function') return;
+      try {
+        let rawCode = payload && typeof payload === 'object' ? payload.code : null;
+        let numericCode = rawCode === null || rawCode === undefined || rawCode === '' ? null : Number(rawCode);
+        this.Dbase.appendLog('qqmusic_refresh', JSON.stringify({
+          time: new Date().toISOString(),
+          stage: String(stage || 'unknown').slice(0, 32),
+          http: res && Number.isFinite(Number(res.status)) ? Number(res.status) : 0,
+          code: Number.isFinite(numericCode) ? numericCode : null,
+          result: String(result || '').slice(0, 32),
+          fields: this.describeQqRefreshPayload(payload)
+        }));
+      } catch (e) {}
+    },
+    isQqInPlaceRefreshSuccess(payload) {
+      if (!payload || typeof payload !== 'object' || Number(payload.code) !== 0) return false;
+      return String(payload.error || payload.message || payload.msg || '').trim() === '访问成功';
+    },
+    getQqRefreshState(uin) {
+      if (!this.Dbase || !uin) return null;
+      try {
+        let state = this.Dbase.read('qqmusic_last_refresh_v2');
+        if (!state || typeof state !== 'object') return null;
+        if (String(state.uin || '') !== String(uin)) return null;
+        let refreshedAt = Number(state.refreshed_at || 0);
+        return refreshedAt > 0 ? { uin: String(uin), refreshed_at: refreshedAt } : null;
+      } catch (e) { return null; }
+    },
+    saveQqRefreshState(uin, refreshedAt) {
+      if (!this.Dbase || !uin) return;
+      try {
+        this.Dbase.write('qqmusic_last_refresh_v2', {
+          uin: String(uin),
+          refreshed_at: Number(refreshedAt || Date.now())
+        });
+      } catch (e) {}
+    },
+    clearQqRefreshState() {
+      if (!this.Dbase) return;
+      try { this.Dbase.delete('qqmusic_last_refresh'); } catch (e) {}
+      try { this.Dbase.delete('qqmusic_last_refresh_v2'); } catch (e) {}
+    },
+    isConfirmedQqCredentialError(payload) {
+      let message = this.getRefreshErrorMessage(payload).toLowerCase();
+      return /cookie|music.?key|credential|token|登录|失效|过期|无效|凭证/.test(message);
+    },
     loadCredentials() {
       if (!this.Dbase) return;
       try {
         let c = this.normalizeQqMusicCredentials(this.Dbase.read('qqmusic_credentials'));
         if (c && c.music_key) {
           this.credentials = c;
-          this.isLoggedIn = true; 
-          this.userInfo = { nick: c.nickname || c.qq_number || '' }; 
+          this.isLoggedIn = true;
+          this.credentialStatus = 'refreshing';
+          this.userInfo = { nick: c.nickname || c.qq_number || '' };
           this.Dbase.write('qqmusic_credentials', c);
           this.refreshCookie();
         }
       } catch (e) {}
     },
     manualRefreshCookie() {
+      if (this.cookieRefreshPromise) {
+        this.showToast('Cookie 正在刷新，请稍候');
+        return this.cookieRefreshPromise;
+      }
       this.showToast('正在刷新 Cookie...');
-      this.refreshCookie(true);
+      return this.refreshCookie(true);
     },
     refreshCookie(manual = false) {
-      if (!this.Fetch || !this.credentials) return;
-      if (!manual) {
-        try {
-          let lastRefresh = this.Dbase ? (this.Dbase.read('qqmusic_last_refresh') || 0) : 0;
-          if (Date.now() - lastRefresh < 12 * 3600 * 1000) return; // 12小时内不重复刷新
-        } catch (e) {}
-      }
-
+      if (!this.Fetch || !this.credentials) return Promise.resolve(false);
+      if (this.cookieRefreshPromise) return this.cookieRefreshPromise;
       let currentCreds = this.normalizeQqMusicCredentials(this.credentials);
       let uin = String((currentCreds && (currentCreds.qq_number || currentCreds.uin)) || '').trim();
       let musicKey = String((currentCreds && currentCreds.music_key) || '').trim();
       if (!uin || !musicKey) {
+        this.credentialStatus = 'invalid';
+        this.isLoggedIn = false;
         if (manual) this.showToast('刷新失败: 缺少账号或 music_key');
-        return;
+        return Promise.resolve(false);
+      }
+      if (!manual) {
+        let refreshState = this.getQqRefreshState(uin);
+        if (refreshState && Date.now() - refreshState.refreshed_at < 12 * 3600 * 1000) {
+          this.credentialStatus = 'valid';
+          return Promise.resolve(true);
+        }
       }
 
-      let query = [
-        'uin=' + encodeURIComponent(uin),
-        'music_key=' + encodeURIComponent(musicKey)
-      ];
-      // 文档要求失效 cookie 刷新时携带 refresh_key / refresh_token
-      if (currentCreds && currentCreds.refresh_key) query.push('refresh_key=' + encodeURIComponent(currentCreds.refresh_key));
-      if (currentCreds && currentCreds.refresh_token) query.push('refresh_token=' + encodeURIComponent(currentCreds.refresh_token));
+      let requestBody = {
+        uin: uin,
+        musickey: musicKey,
+        music_key: musicKey
+      };
+      // 兼容未来返回 refresh material 的服务端；空字段不发送。
+      if (currentCreds && currentCreds.refresh_key) requestBody.refresh_key = currentCreds.refresh_key;
+      if (currentCreds && currentCreds.refresh_token) requestBody.refresh_token = currentCreds.refresh_token;
 
       // 该接口仅 api.loliyc.com（direct 节点）有部署，宿迁等节点旧版后端无此路由，固定域名避免随路由模式漂移
-      this.Fetch.fetch('https://api.loliyc.com/music/cookie/refresh?' + query.join('&'), {
-        method: 'GET',
+      this.credentialStatus = 'refreshing';
+      let task = this.Fetch.fetch('https://api.loliyc.com/music/cookie/refresh', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(requestBody),
         timeout: 15
       }).then(res => {
-        if (res.ok) {
-          let data = JSON.parse(this.resText(res));
-          if ((data.code === 1 || data.code === 200) && data.data) {
-            let creds = this.extractRefreshCredentials(data);
-            if (creds && creds.music_key) {
-              // 合并而非覆盖，保留 nickname / qq_number 等本地字段
-              this.credentials = this.normalizeQqMusicCredentials(Object.assign({}, currentCreds || {}, this.credentials || {}, creds));
-              if (this.Dbase) {
-                this.Dbase.write('qqmusic_credentials', this.credentials);
-                this.Dbase.write('qqmusic_last_refresh', Date.now());
-              }
-              this.userInfo = { nick: this.credentials.nickname || this.credentials.qq_number || '' };
-              if (manual) this.showToast('Cookie 刷新成功');
-            } else {
-              if (manual) this.showToast('刷新失败: 无效的凭证');
-            }
-          } else {
-            if (manual) this.showToast('刷新失败: ' + this.getRefreshErrorMessage(data));
-          }
-        } else {
-          let text = this.resText(res);
-          if (manual) this.showToast('请求异常: ' + res.status + ' ' + (text ? text.slice(0, 15) : ''));
+        let data = null;
+        try {
+          data = JSON.parse(this.resText(res));
+        } catch (e) {
+          this.credentialStatus = 'network_error';
+          this.appendQqRefreshLog('json_error', res, null, 'temporary_failure');
+          if (manual) this.showToast('刷新服务返回异常');
+          return false;
         }
+        let creds = this.extractRefreshCredentials(data);
+        if ((data.code === 1 || data.code === 200 || data.code === 0) && creds && creds.music_key) {
+          if (!creds.nickname && currentCreds && currentCreds.nickname) creds.nickname = currentCreds.nickname;
+          if (!creds.qq_number && currentCreds && currentCreds.qq_number) creds.qq_number = currentCreds.qq_number;
+          if (!creds.uin && currentCreds && currentCreds.uin) creds.uin = currentCreds.uin;
+          if (!creds.refresh_key && currentCreds && currentCreds.refresh_key) creds.refresh_key = currentCreds.refresh_key;
+          if (!creds.refresh_token && currentCreds && currentCreds.refresh_token) creds.refresh_token = currentCreds.refresh_token;
+          this.credentials = this.normalizeQqMusicCredentials(Object.assign({}, currentCreds || {}, this.credentials || {}, creds));
+          this.isLoggedIn = true;
+          this.credentialStatus = 'valid';
+          if (this.Dbase) this.Dbase.write('qqmusic_credentials', this.credentials);
+          this.saveQqRefreshState(uin, Date.now());
+          this.userInfo = { nick: this.credentials.nickname || this.credentials.qq_number || '' };
+          this.appendQqRefreshLog('response', res, data, 'success_credentials');
+          if (manual) this.showToast('Cookie 刷新成功');
+          return true;
+        }
+        // 当前代理会把 vkeys 的就地续期成功包装成 HTTP 500/code=0/“访问成功”，
+        // 且不会返回新 musickey。此时保留原 key 即为正确结果。
+        if (this.isQqInPlaceRefreshSuccess(data)) {
+          this.credentials = this.normalizeQqMusicCredentials(Object.assign({}, currentCreds || {}, this.credentials || {}));
+          this.isLoggedIn = true;
+          this.credentialStatus = 'valid';
+          if (this.Dbase) this.Dbase.write('qqmusic_credentials', this.credentials);
+          this.saveQqRefreshState(uin, Date.now());
+          this.userInfo = { nick: this.credentials.nickname || this.credentials.qq_number || '' };
+          this.appendQqRefreshLog('response', res, data, 'success_in_place');
+          if (manual) this.showToast('Cookie 刷新成功');
+          return true;
+        }
+        if (this.isConfirmedQqCredentialError(data)) {
+          this.credentialStatus = 'invalid';
+          this.isLoggedIn = false;
+        } else {
+          this.credentialStatus = 'network_error';
+        }
+        this.appendQqRefreshLog(res && res.ok ? 'business_error' : 'http_error', res, data,
+          this.credentialStatus === 'invalid' ? 'credential_invalid' : 'temporary_failure');
+        if (manual || this.credentialStatus === 'invalid') {
+          this.showToast(this.credentialStatus === 'invalid' ? 'Cookie 已失效，请重新登录' : '刷新服务暂时不可用');
+        }
+        return false;
       }).catch((e) => {
-        if (manual) this.showToast('请求异常: ' + String(e.message || e).slice(0, 20));
+        this.credentialStatus = 'network_error';
+        this.appendQqRefreshLog('network_error', null, null, 'temporary_failure');
+        if (manual) this.showToast('刷新服务暂时不可用');
+        return false;
       });
+      this.cookieRefreshPromise = task.then((result) => {
+        this.cookieRefreshPromise = null;
+        return result;
+      }, (error) => {
+        this.cookieRefreshPromise = null;
+        throw error;
+      });
+      return this.cookieRefreshPromise;
     },
 
     // 核心：读取桌面引擎的实时状态，刷新UI
@@ -1027,7 +1187,7 @@ export default {
 
     // ================= 登录及注销 =================
     onLoginBtnClick() { if (this.isLoggedIn) { this.showLogoutModal = true; } else { this.showLoginModal = true; this.initLogin(); } },
-    logout() { this.isLoggedIn = false; this.credentials = null; this.userInfo = {}; this.showLogoutModal = false; if (this.Dbase) { this.Dbase.delete('qqmusic_credentials'); } this.showToast('已安全退出登录'); this.goHot(); },
+    logout() { this.isLoggedIn = false; this.credentials = null; this.userInfo = {}; this.credentialStatus = 'none'; this.showLogoutModal = false; if (this.Dbase) { this.Dbase.delete('qqmusic_credentials'); } this.clearQqRefreshState(); this.showToast('已安全退出登录'); this.goHot(); },
     initLogin() {
       if (!this.Fetch) return; this.qrcodeBase64 = ''; this.loginStatusText = '正在获取二维码...';
       this.Fetch.fetch(this.baseUrl + '/music/login/qrcode/generate', { method: 'GET', timeout: 15 }).then(res => {
@@ -1053,8 +1213,10 @@ export default {
                 this.stopPolling();
                 let creds = this.normalizeQqMusicCredentials(data.data.credentials);
                 if (creds && creds.music_key) {
+                  this.clearQqRefreshState();
                   this.credentials = creds;
                   this.isLoggedIn = true;
+                  this.credentialStatus = 'valid';
                   this.userInfo = { nick: creds.nickname || creds.qq_number };
                   if (this.Dbase) this.Dbase.write('qqmusic_credentials', creds);
                   // ⚠️ 修复重点：强制关闭登录弹窗
@@ -1215,7 +1377,13 @@ export default {
   },
 
   beforeDestroy() {
+    this._pageAlive = false;
     clearDesktopActivity(this, 'apps_music');
+    if (this._bridgeInitTimer) clearTimeout(this._bridgeInitTimer);
+    if (this._initialLoadTimer) clearTimeout(this._initialLoadTimer);
+    this._bridgeInitTimer = null;
+    this._initialLoadTimer = null;
+    this.cancelActiveDownloads();
     this.stopPolling();
     if (this.syncTimer) clearInterval(this.syncTimer);
     if (this.toastTimer) clearTimeout(this.toastTimer);

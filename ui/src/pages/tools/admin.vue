@@ -6,7 +6,7 @@
         <text class="sub">{{ subtitle }}</text>
       </div>
       <div class="actions">
-        <div class="btn" @click="fetchDevices" @tap="fetchDevices">
+        <div class="btn" @click="fetchDevices">
           <text class="btn-text">立即刷新</text>
         </div>
       </div>

@@ -59,7 +59,7 @@
             <text class="cl-preview">{{ chat.lastMsg || '...' }}</text>
           </div>
           <div class="cl-del" @click="deleteChat(chat)">
-            <text class="cl-del-t" style="pointer-events: none;">×</text>
+            <text class="cl-del-t">×</text>
           </div>
         </div>
         <div v-if="chatList.length === 0" class="side-empty">
@@ -263,7 +263,7 @@
               <text :class="['mdl-name', currentPresetName === p.name ? 'text-accent' : '']">{{ p.name }}</text>
             </div>
             <div class="cl-del" @click="deletePreset(pi)">
-              <text class="cl-del-t" style="pointer-events: none;">×</text>
+              <text class="cl-del-t">×</text>
             </div>
           </div>
           <div v-if="presets.length === 0" style="padding: 20px; align-items: center;">
@@ -408,12 +408,19 @@ export default {
 
   mounted: function() {
     var self = this;
+    this._pageAlive = true;
     this.updateReasoningSummaryTimer();
-    setTimeout(function() { self.initBridge(); }, 600);
+    this._bridgeInitTimer = setTimeout(function() {
+      self._bridgeInitTimer = null;
+      if (self._pageAlive) self.initBridge();
+    }, 600);
   },
 
   beforeDestroy: function() {
+    this._pageAlive = false;
     clearDesktopActivity(this, 'apps_chats');
+    if (this._bridgeInitTimer) clearTimeout(this._bridgeInitTimer);
+    this._bridgeInitTimer = null;
     try { this.stopStream(); } catch(e) {}
     this.stopReasoningSummaryTimer();
     if (this.streamCleanupTimer) { clearInterval(this.streamCleanupTimer); this.streamCleanupTimer = null; }

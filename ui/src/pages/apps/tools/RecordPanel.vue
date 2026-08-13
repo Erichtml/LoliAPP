@@ -24,8 +24,8 @@
         </div>
       </div>
     </scroller>
-    <div class="memo-fab" :class="{ 'memo-fab-recording': isRecording }" @click="toggleRecord">
-      <text class="memo-fab-icon">{{ isRecording ? '■' : '●' }}</text>
+    <div :class="isRecording ? 'memo-fab-recording' : 'memo-fab'" @click="toggleRecord">
+      <text :class="isRecording ? 'memo-fab-icon-recording' : 'memo-fab-icon'">{{ isRecording ? '■' : '●' }}</text>
     </div>
   </div>
 </template>
@@ -304,7 +304,8 @@ export default {
   justify-content: center;
   align-items: center;
   z-index: 100;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  border-width: 1px;
+  border-color: #d1d5db;
   transition-property: transform, opacity, background-color;
   transition-duration: 300ms;
   transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
@@ -314,22 +315,34 @@ export default {
   opacity: 0.9;
 }
 .memo-fab-recording {
+  position: absolute;
+  right: 22px;
+  bottom: 22px;
+  width: 56px;
+  height: 56px;
+  border-radius: 28px;
+  justify-content: center;
+  align-items: center;
+  z-index: 100;
   background-color: #F87171; /* Softer red */
   transform: scale(1.1);
-  box-shadow: 0 0 20px rgba(248, 113, 113, 0.6);
+  border-width: 2px;
+  border-color: #fecaca;
   animation-name: pulse;
   animation-duration: 1.5s;
   animation-iteration-count: infinite;
   animation-timing-function: ease-in-out;
-  transition-property: none;
 }
 @keyframes pulse {
-  0% { transform: scale(1.1); box-shadow: 0 0 10px rgba(248, 113, 113, 0.4); }
-  50% { transform: scale(1.2); box-shadow: 0 0 25px rgba(248, 113, 113, 0.8); }
-  100% { transform: scale(1.1); box-shadow: 0 0 10px rgba(248, 113, 113, 0.4); }
+  0% { transform: scale(1.1); opacity: 0.85; }
+  50% { transform: scale(1.2); opacity: 1; }
+  100% { transform: scale(1.1); opacity: 0.85; }
 }
-.memo-fab-recording .memo-fab-icon {
+.memo-fab-icon-recording {
   color: #ffffff;
+  font-size: 24px;
+  line-height: 24px;
+  text-align: center;
 }
 .memo-fab-icon {
   color: #1F2937;

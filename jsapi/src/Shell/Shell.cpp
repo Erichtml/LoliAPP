@@ -570,7 +570,9 @@ static void RunHttpServerLoop(int serverFd, const std::string& rootPath, ShellBr
 } // namespace
 
 // --- ShellBridge 构造函数 ---
-ShellBridge::ShellBridge() : cfg_width(280), cfg_height(936), cfg_rotation(0), httpServerFd(-1) {
+ShellBridge::ShellBridge()
+    : cfg_width(280), cfg_height(936), cfg_rotation(0), cfg_xoffset(0), cfg_yoffset(0),
+      cfg_touch_rotation(0), cfg_touch_xoffset(0), cfg_touch_yoffset(0), httpServerFd(-1) {
     loadConfig();  // 构造时加载配置
     std::lock_guard<std::mutex> lock(g_shellBridgeRegistryMutex);
     g_shellBridgeRegistry.insert(this);
@@ -726,17 +728,43 @@ void ShellBridge::loadConfig() {
         if (pos == std::string::npos) return -1;
         size_t colonPos = content.find(":", pos);
         if (colonPos == std::string::npos) return -1;
-        size_t start = content.find_first_of("0123456789", colonPos);
+        size_t start = content.find_first_of("-0123456789", colonPos);
         if (start == std::string::npos) return -1;
-        size_t end = content.find_first_not_of("0123456789", start);
-        return std::stoi(content.substr(start, end - start));
+        size_t end = content.find_first_not_of("-0123456789", start);
+        try { return std::stoi(content.substr(start, end - start)); }
+        catch (...) { return -1; }
+    };
+    auto parseStringVal = [&](const std::string& key) -> std::string {
+        size_t pos = content.find("\"" + key + "\"");
+        if (pos == std::string::npos) return "";
+        size_t colonPos = content.find(":", pos);
+        if (colonPos == std::string::npos) return "";
+        size_t start = content.find('"', colonPos + 1);
+        if (start == std::string::npos) return "";
+        size_t end = content.find('"', start + 1);
+        if (end == std::string::npos) return "";
+        return content.substr(start + 1, end - start - 1);
     };
 
     int w = parseVal("width");
     int h = parseVal("height");
     int d = parseVal("direction");
+    int xoffset = parseVal("xoffset");
+    int yoffset = parseVal("yoffset");
+    int touchRotation = parseVal("tp_direction");
+    int touchXOffset = parseVal("tp_xoffset");
+    int touchYOffset = parseVal("tp_yoffset");
+    std::string touchDevice = parseStringVal("tp");
 
     if (d >= 0) cfg_rotation = d;
+    if (xoffset >= 0) cfg_xoffset = xoffset;
+    if (yoffset >= 0) cfg_yoffset = yoffset;
+    cfg_touch_rotation = (touchRotation == 0 || touchRotation == 90 || touchRotation == 180 || touchRotation == 270)
+        ? touchRotation : cfg_rotation;
+    if (touchXOffset >= 0) cfg_touch_xoffset = touchXOffset;
+    if (touchYOffset >= 0) cfg_touch_yoffset = touchYOffset;
+    if (touchDevice.rfind("/dev/input/", 0) == 0 && touchDevice.size() < 256)
+        cfg_touch_device = touchDevice;
     if (w > 0 && h > 0) {
         if ((cfg_rotation == 90 || cfg_rotation == 270) && w > h) {
             cfg_width = h;
@@ -745,7 +773,10 @@ void ShellBridge::loadConfig() {
             cfg_width = w;
             cfg_height = h;
         }
-        printf("[Shell] Config loaded: %d x %d (Rotation: %d)\n", cfg_width, cfg_height, cfg_rotation);
+        printf("[Shell] Config loaded: %d x %d (Rotation: %d, Offset: %d,%d, Touch: %d,%d,%d,%s)\n",
+               cfg_width, cfg_height, cfg_rotation, cfg_xoffset, cfg_yoffset,
+               cfg_touch_rotation, cfg_touch_xoffset, cfg_touch_yoffset,
+               cfg_touch_device.empty() ? "scan" : "configured");
     }
 }
 
@@ -756,6 +787,12 @@ void ShellBridge::getScreenSize(JQUTIL_NS::JQFunctionInfo &info) {
     JS_SetPropertyStr(ctx, obj, "width", JS_NewInt32(ctx, cfg_width));
     JS_SetPropertyStr(ctx, obj, "height", JS_NewInt32(ctx, cfg_height));
     JS_SetPropertyStr(ctx, obj, "rotation", JS_NewInt32(ctx, cfg_rotation));
+    JS_SetPropertyStr(ctx, obj, "xoffset", JS_NewInt32(ctx, cfg_xoffset));
+    JS_SetPropertyStr(ctx, obj, "yoffset", JS_NewInt32(ctx, cfg_yoffset));
+    JS_SetPropertyStr(ctx, obj, "touchRotation", JS_NewInt32(ctx, cfg_touch_rotation));
+    JS_SetPropertyStr(ctx, obj, "touchOffsetX", JS_NewInt32(ctx, cfg_touch_xoffset));
+    JS_SetPropertyStr(ctx, obj, "touchOffsetY", JS_NewInt32(ctx, cfg_touch_yoffset));
+    JS_SetPropertyStr(ctx, obj, "touchDevice", JS_NewString(ctx, cfg_touch_device.c_str()));
     info.GetReturnValue().Set(obj);
 }
 

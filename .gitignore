@@ -5,6 +5,8 @@ ui/libs
 jsapi/lib
 jsapi/include
 jsapi/build_aarch64
+jsapi/build_x7_macos
+jsapi/build_s6_macos
 jsapi/toolchains
 versionInfo.tar
 jsapi/versions.txt
@@ -17,3 +19,4 @@ ui/package.json
 ui/pnpm-lock.yaml
 ui/src/pages/apps/qqbot.py
 ui/src/pages/apps/chaty.py
+rime/runtime/

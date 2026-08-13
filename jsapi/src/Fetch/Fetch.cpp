@@ -1,5 +1,6 @@
 #include "Fetch.hpp"
 #include <algorithm>
+#include <cctype>
 #include <iostream>
 #include <cstring>
 #include <cstdio>
@@ -95,10 +96,18 @@ static ParsedURL ParseWebSocketURL(const std::string& url) {
         result.port = 443;
     }
 
-    size_t pathStart = remaining.find('/');
-    if (pathStart != std::string::npos) {
-        result.path = remaining.substr(pathStart);
-        remaining = remaining.substr(0, pathStart);
+    // A query is part of the WebSocket request target even when the caller
+    // omits the slash (for example ws://host:port?access_token=...).  The old
+    // parser treated that suffix as part of the authority and silently sent
+    // only "/", dropping OneBot authentication tokens.
+    size_t targetStart = remaining.find_first_of("/?#");
+    if (targetStart != std::string::npos) {
+        std::string target = remaining.substr(targetStart);
+        remaining = remaining.substr(0, targetStart);
+        size_t fragmentStart = target.find('#');
+        if (fragmentStart != std::string::npos) target.erase(fragmentStart);
+        if (!target.empty() && target[0] == '?') target.insert(target.begin(), '/');
+        if (!target.empty() && target[0] == '/') result.path = target;
     }
 
     size_t colonPos = remaining.find(':');
@@ -147,7 +156,29 @@ static size_t HeaderCallback(char* buffer, size_t size, size_t nitems, void* use
         trim(val);
 
         if (!key.empty()) {
-            (*headers)[key] = val;
+            std::string lowerKey = key;
+            std::transform(lowerKey.begin(), lowerKey.end(), lowerKey.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+
+            // HTTP may return more than one Set-Cookie line. A plain map
+            // assignment used to keep only the last one, which can discard
+            // SESSDATA when it is not the final cookie.
+            auto existing = headers->end();
+            for (auto it = headers->begin(); it != headers->end(); ++it) {
+                std::string existingKey = it->first;
+                std::transform(existingKey.begin(), existingKey.end(), existingKey.begin(),
+                               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                if (existingKey == lowerKey) { existing = it; break; }
+            }
+            if (existing != headers->end()) {
+                if (lowerKey == "set-cookie" && !existing->second.empty() && !val.empty()) {
+                    existing->second.append("\n").append(val);
+                } else {
+                    existing->second = val;
+                }
+            } else {
+                (*headers)[key] = val;
+            }
         }
     }
     return size * nitems;
@@ -1504,6 +1535,12 @@ void FetchAsyncManager::DeliverFetchResult(JSContext* ctx, JSValue resolveFunc, 
             JS_NewBool(ctx, data.status >= 200 && data.status < 300));
         JS_SetPropertyStr(ctx, resObj, "url", JS_NewString(ctx, data.url.c_str()));
         JS_SetPropertyStr(ctx, resObj, "_body", JS_NewString(ctx, data.body.c_str()));
+
+        JSValue headersObj = JS_NewObject(ctx);
+        for (const auto& [key, value] : data.headers) {
+            JS_SetPropertyStr(ctx, headersObj, key.c_str(), JS_NewString(ctx, value.c_str()));
+        }
+        JS_SetPropertyStr(ctx, resObj, "headers", headersObj);
 
         JS_SetPropertyStr(ctx, resObj, "text", JS_NewCFunction(ctx,
             [](JSContext* ctx, JSValueConst this_val, int, JSValueConst*) -> JSValue {

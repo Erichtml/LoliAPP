@@ -10,7 +10,6 @@
               class="grid-cell"
               :style="gridCellStyle"
               @click="onMediaClick(item)"
-              @tap="onMediaClick(item)"
             >
               <div
                 v-if="item.kind === 'camera-entry'"
@@ -59,8 +58,8 @@
     </scroller>
 
     <!-- 视频操作卡片 -->
-    <div v-if="selectedVideo" class="overlay" @click="closeVideoCard" @tap="closeVideoCard">
-      <div class="video-card" @click="eatEvent" @tap="eatEvent">
+    <div v-if="selectedVideo" class="overlay" @click="closeVideoCard">
+      <div class="video-card" @click.stop="eatEvent">
         <div class="video-card-thumb">
           <image
             v-if="selectedVideo.thumbReady && selectedVideo.thumbPath"
@@ -78,10 +77,10 @@
         </div>
         <text class="video-card-name">{{ selectedVideo.name }}</text>
         <div class="video-card-actions">
-          <div class="video-card-btn video-card-btn-play" @click="playVideo" @tap="playVideo">
+          <div class="video-card-btn video-card-btn-play" @click="playVideo">
             <text class="video-card-btn-text">播放</text>
           </div>
-          <div class="video-card-btn video-card-btn-delete" @click="confirmDeleteVideo" @tap="confirmDeleteVideo">
+          <div class="video-card-btn video-card-btn-delete" @click="confirmDeleteVideo">
             <text class="video-card-btn-text">删除</text>
           </div>
         </div>
@@ -90,16 +89,15 @@
 
     <!-- 大图预览遮罩 -->
     <div v-if="previewImg" class="overlay">
-      <div class="preview-area" :style="previewViewportStyle" @click="closePreview" @tap="closePreview">
+      <div class="preview-area" :style="previewViewportStyle" @click="closePreview">
         <scroller
           class="preview-v-scroll"
           scroll-direction="vertical"
           show-scrollbar="false"
           :style="previewVScrollerStyle"
-          @click="eatEvent"
-          @tap="eatEvent"
+          @click.stop="eatEvent"
         >
-          <div class="preview-canvas" :style="previewCanvasStyle" @click="eatEvent" @tap="eatEvent">
+          <div class="preview-canvas" :style="previewCanvasStyle" @click.stop="eatEvent">
             <image
               class="preview"
               :style="previewImageStyle"
@@ -111,22 +109,22 @@
       </div>
 
       <div class="preview-controls preview-controls-right">
-        <div v-if="showSelectButton" class="action-btn select-btn" @click="confirmSelect" @tap="confirmSelect">
+        <div v-if="showSelectButton" class="action-btn select-btn" @click="confirmSelect">
           <image class="btn-icon" :src="require('../../res/svg/choose.png')" resize="contain"></image>
         </div>
-        <div class="action-btn delete-btn" @click="confirmDelete" @tap="confirmDelete">
+        <div class="action-btn delete-btn" @click="confirmDelete">
           <image class="btn-icon" :src="require('../../res/svg/delete.png')" resize="contain"></image>
         </div>
       </div>
 
       <div class="preview-controls preview-controls-left">
-        <div class="zoom-btn close-btn" @click="closePreview" @tap="closePreview">
+        <div class="zoom-btn close-btn" @click="closePreview">
           <image class="btn-icon" :src="require('../../res/svg/back.png')" resize="contain"></image>
         </div>
-        <div class="zoom-btn" @click="zoomIn" @tap="zoomIn">
+        <div class="zoom-btn" @click="zoomIn">
           <image class="btn-icon" :src="require('../../res/svg/big.png')" resize="contain"></image>
         </div>
-        <div class="zoom-btn" @click="zoomOut" @tap="zoomOut">
+        <div class="zoom-btn" @click="zoomOut">
           <image class="btn-icon" :src="require('../../res/svg/small.png')" resize="contain"></image>
         </div>
       </div>
@@ -139,7 +137,7 @@
     </div>
 
     <!-- 右下角刷新按钮 -->
-    <div class="fab" @click="refresh" @tap="refresh">
+    <div class="fab" @click="refresh">
       <image class="fab-icon" :src="require('../../res/svg/refresh.png')" resize="contain"></image>
     </div>
   </div>
@@ -281,8 +279,17 @@ export default {
     },
   },
   mounted() {
+    this._pageAlive = true;
     try { this.modal = weex.requireModule('modal'); } catch (e) {}
-    setTimeout(() => { this.initBridge(); }, 500);
+    this._bridgeInitTimer = setTimeout(() => {
+      this._bridgeInitTimer = null;
+      if (this._pageAlive) this.initBridge();
+    }, 500);
+  },
+  beforeDestroy() {
+    this._pageAlive = false;
+    if (this._bridgeInitTimer) clearTimeout(this._bridgeInitTimer);
+    this._bridgeInitTimer = null;
   },
   methods: {
     toast(msg) {
