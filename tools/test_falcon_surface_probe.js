@@ -21,16 +21,18 @@ assert(hostSource.includes('_ZN6JQuick10CanvasView9postFrame'), 'frames must use
 assert(hostSource.includes('dl_iterate_phdr') && hostSource.includes('mprotect'), 'runtime hook must inspect ELF relocations and protect RELRO');
 assert(hostSource.includes('postDelayed') && hostSource.includes('800'), 'Canvas capture must have an 800ms bounded timeout');
 assert(hostSource.includes('bool FalconVideoSurfaceHost::pump') && hostSource.includes('exactly like the device-proven probe'), 'frame presentation must synchronously enter postFrame from a JS bridge call');
-assert(hostSource.includes('presentTaskPending_') && hostSource.includes('schedulePresentationLocked'), 'decoder arrivals must coalesce to at most one Falcon-looper presentation task');
-assert(hostSource.includes('host.pump(pendingGeneration, pendingToken)'), 'producer-triggered work must reuse the generation-checked synchronous postFrame hand-off');
+assert(!hostSource.includes('presentTaskPending_') && !hostSource.includes('schedulePresentationLocked'), 'decoder arrivals must not consume prepared frames from an ineffective background Handler task');
+assert((hostSource.match(/gCanvasPostFrame\(view_, falconBitmap_\)/g) || []).length === 1, 'CanvasView postFrame must only run inside the generation-checked JS bridge pump');
 assert(hostSource.includes('Selection is deliberately deferred') && canvasHost.includes('self.pumpAfter = Date.now() + 48'), 'constructor capture must defer candidate selection and the self-test until Falcon finishes mounting the Canvas');
 assert(hostHeader.includes('void* falconBitmap_') && hostHeader.includes('uint8_t* falconPixels_'), 'formal host must own one stable Falcon hand-off Bitmap');
 assert(hostSource.includes('postFrame synchronously copies this Bitmap') && hostSource.includes('gCanvasPostFrame(view_, falconBitmap_)'), 'Falcon hand-off must follow the verified synchronous-copy postFrame contract');
 assert(hostSource.includes('frameReady_') && hostSource.includes('droppedFrames_'), 'backpressure must replace a stale pending frame instead of queueing');
+assert(hostHeader.includes('handoffFrame_') && hostSource.includes('captureHandoffFrameLocked') && hostSource.includes('restoreHandoffFrameLocked'), 'Canvas mode switches must preserve the last visible frame for paused sessions');
+assert(hostSource.includes('handoffGeneration_ != generation') && hostSource.includes('handoffGeneration_ != generation_'), 'a preserved frame must never cross playback generations');
+assert(hostSource.includes('if (!restoreHandoffFrameLocked())') && hostSource.includes('a genuinely new playback session'), 'opaque-black self-test must only be used when no same-session frame can be handed over');
 assert(hostSource.includes('if (presentedFrames_ > 0 && !frameReady_) return false;'), 'idle pumps must be no-ops while decoder backpressure retains only the latest ready frame');
 assert(hostSource.includes('only submit genuinely new decoder frames'), 'Falcon must not synchronously recopy an unchanged Bitmap at display cadence');
-assert(hostSource.includes('width_ <= 480 && height_ <= 320') && hostSource.includes('intervalNs = 41666667LL'), 'only inline-size Falcon surfaces may use the measured 24 fps UI-protection cadence');
-assert(hostSource.includes('if (!inlineSurface)') && hostSource.includes('nextInlineFrameNs_ = 0'), 'fullscreen and large Falcon surfaces must remain source-rate instead of inheriting the inline cadence');
+assert(hostSource.includes('Do not impose a synthetic presentation frame rate') && !hostSource.includes('intervalNs = 41666667LL'), 'Falcon surfaces must remain source-rate and rely on latest-frame backpressure instead of a fixed frame cap');
 assert(!hostSource.includes('putImageData') && !hostSource.includes('base64'), 'native video frames must never cross the JS pixel path');
 
 for (const source of [x7Video, s6Video]) {
@@ -38,6 +40,7 @@ for (const source of [x7Video, s6Video]) {
   assert(source.includes('getFalconSurfaceStatus'), 'both native backends must expose surface status');
   assert(source.includes('pumpFalconSurface') && source.includes('FalconVideoSurfaceHost::instance().pump'), 'both native backends must synchronously pump Canvas frames from the JS call context');
   assert(source.includes('submitBgra'), 'both native backends must submit decoded BGRA directly to Falcon');
+  assert(source.includes('SetProtoMethod("startHoleTouch"') && source.includes('SetProtoMethod("pollHoleTouches"'), 'both native backends must expose input-only Falcon touch observation');
   assert(source.includes('"wire"') && source.includes('"attachOk"') && source.includes('JS_IsString(info[0])'), 'both firmware bridges must expose a direct string status transport when object properties are lost');
 }
 assert(!x7Video.includes('videorate drop-only=true'), 'formal X7 Canvas output must not impose the former fixed frame-rate branch');
@@ -49,23 +52,44 @@ assert(!s6Video.includes('fps=" + std::to_string(rgbFps'), 'formal S6 Canvas out
 assert(s6Video.includes('args.push_back("-re")'), 'S6 FFmpeg must follow the source clock instead of decoding network streams as fast as possible');
 
 assert(canvasHost.includes('attachFalconSurface'), 'Vue host must arm native capture before mounting Canvas');
+assert(canvasHost.includes('position: relative') && !canvasHost.includes('z-index: 2'), 'Falcon Canvas must stay in the normal layout/composition tree instead of an absolute z-index layer');
 assert(canvasHost.indexOf('attachFalconSurface') < canvasHost.indexOf('this.canvasMounted = true'), 'capture must be armed before the Canvas is mounted');
 assert(canvasHost.includes('getFalconSurfaceStatus'), 'Vue host must wait for native ready and first-frame states');
-assert(canvasHost.includes('pumpFalconSurface') && canvasHost.includes('self.firstFrameEmitted ? 100 : 16'), 'Vue host must retain a fast attach pump and throttle the compatibility bridge wakeup after producer-driven presentation starts');
+assert(canvasHost.includes('pumpFalconSurface') && canvasHost.includes('var delay = 16') && !canvasHost.includes('firstFrameEmitted ? 100 : 16'), 'Vue host must keep the probe-proven JS/Falcon pump cadence after first frame instead of relying on producer-side presentation');
 assert(canvasHost.includes('normalizeStatus') && canvasHost.includes("status.wire.split('|')") && canvasHost.includes('getFalconSurfaceStatus(wireIdentity)'), 'Vue host must reconstruct first-frame state from the direct string transport');
 assert(canvasHost.includes('self.pumpAfter = Date.now() + 48') && canvasHost.includes('status.attached && Number(status.presentedFrames) > 0') && !canvasHost.includes('mount_grace'), 'controls and decode must wait for a delayed synchronous Canvas self-test, not constructor capture or a blind mount grace');
 assert(!videoSurface.includes("state: 'mount_grace'") && !bili.includes("state: 'mount_grace'"), 'embedded and fullscreen hosts must not bypass native Canvas capture confirmation');
 assert(canvasHost.includes("appendLog('video_surface'") && !canvasHost.includes('hostToken: String(status'), 'status transition diagnostics must remain low-frequency and omit host tokens');
+assert(!canvasHost.includes("stage: 'falcon_perf'") && !canvasHost.includes('recordPerformance(status'), 'production playback must not write periodic performance logs on the Falcon UI thread');
 assert(canvasHost.includes('beforeDestroy: function') && canvasHost.includes('this.detachBeforeCanvasDestroy()'), 'native submissions must stop before CanvasView destruction');
+assert(canvasHost.includes('Number(this.surfaceWidth) / Number(status.viewWidth)') && canvasHost.includes('scaleX: this.coordinateScaleX'), 'Falcon touch coordinates must be normalized from the measured CanvasView into Falcon design coordinates even when native output uses a smaller physical backing');
+assert(hostSource.includes('width_ > viewWidth * 6 / 5') && hostSource.includes('width_ = viewWidth'), 'substantially scaled Falcon layouts must render into the real CanvasView backing instead of wasting pixels at design resolution');
+assert(s6Video.includes('FalconVideoSurfaceHost::instance().width()') && s6Video.includes('rgbWidth_ = hostWidth'), 'S6 FFmpeg output must adopt the resolved physical Canvas backing before playback starts');
+assert(videoSurface.includes('x *= scaleX') && videoSurface.includes('y *= scaleY'), 'manual video gesture hit-testing must consume normalized Falcon coordinates');
+assert(videoSurface.includes('falconNativeTouchActive') && videoSurface.includes('configureFalconNativeTouch'), 'formal Falcon playback must retain input when CanvasView drops DOM touch events');
+assert(videoSurface.includes('touchDevice: String(this.touchDevice') && videoSurface.includes('this.player.pollHoleTouches()'), 'Falcon input observer must use the configured evdev device and native continuous events');
+assert(videoSurface.indexOf('this.startNativeHoleTouchObserver();', videoSurface.indexOf('onFalconFirstFrame: function')) > 0, 'the input observer must retry after an asynchronously started decoder produces its first frame');
+assert(videoSurface.includes('logicalRect: { left: 0, top: 0, width: screenWidth, height: screenHeight }'), 'the observer must remain stable while an inline Canvas scrolls and delegate exact hit-testing to JS');
 assert(!canvasHost.includes('detachAfterCanvasDestroy'), 'production host must not retain a stale CanvasView window after destruction');
 assert(videoSurface.includes('<FalconVideoCanvasHost'), 'shared VideoSurface must own the standalone/fullscreen Falcon host');
 assert(videoSurface.includes('falcon-inline-request'), 'embedded playback must request the Canvas located in the parent scroller');
-assert(videoSurface.includes('falconFallbackFullscreen && isFullscreen && !isCviDevice'), 'X7 hole must be restricted to explicit fullscreen failure fallback');
+assert(videoSurface.includes('isCurrentFalconHostPayload') && videoSurface.includes('currentFalconHostToken'), 'all ready/first-frame/error callbacks must be scoped to the active host token');
+assert(videoSurface.includes('self.falconHandoffTimer = setTimeout') && videoSurface.includes('}, 64);'), 'inline and fullscreen Canvas hosts must be detached and attached in separate bounded Falcon render turns');
+assert(videoSurface.includes('falconFallbackFullscreen && isFullscreen'), 'a passive hole must only mount for an explicit native fullscreen backend');
+assert(videoSurface.includes("mode: 'fullscreen-native'") && videoSurface.includes('this.isCviDevice && this.player'), 'S6 fullscreen must deliberately switch from Falcon Canvas to its native VO backend');
+assert(s6Video.includes('open("/dev/video109"') && s6Video.includes('V4L2_MEMORY_USERPTR'), 'S6 native fullscreen must use the device-proven CVI display USERPTR transport');
+assert(s6Video.includes('findLoliCarveoutHeap') && s6Video.includes('LOLI_ION_IOC_ALLOC'), 'S6 native fullscreen must allocate physically contiguous display buffers without vendor SYS init');
+assert(s6Video.includes('renderToNativeVo') && s6Video.includes('submitNativeVoFrame'), 'S6 fullscreen frames must be isolated from the Falcon BGRA submission path');
+assert(!s6Video.includes('CVI_SYS_Init') && !s6Video.includes('CVI_SYS_Exit'), 'S6 display output must not mutate global CVI firmware state');
+assert(videoSurface.includes("v-if=\"!embeddedMode && falconSurfaceReady && showControls"), 'standalone controls must remain owned by VideoSurface');
+assert(videoSurface.includes("this.$emit('fullscreen-surface-ready'"), 'embedded fullscreen must notify its page after CanvasView capture');
+assert(bili.includes('inlinePlayerFullscreen && inlineFullscreenControlsMounted'), 'Bili fullscreen controls must mount only after the fullscreen CanvasView');
+assert(videoSurface.includes('self.falconSurfaceReady = true') && videoSurface.includes('self.falconHostTransition = false'), 'fullscreen fallback activation must leave the control state machine interactive');
 assert(videoSurface.includes("if (this.player && typeof this.player.stop === 'function') this.player.stop()") && videoSurface.includes('this.falconPlaybackStarted = false'), 'failed inline Canvas playback must stop its decoder until explicit fullscreen fallback');
 assert(hostSource.includes('submitNv12') && hostSource.includes('imresize_t'), 'X7 fast path must scale and convert NV12 into Falcon bitmaps through runtime RGA');
 assert(!hostSource.includes('dlsym(handle_, "imcvtcolor_t")'), 'differently-sized RGA buffers must not use colour-only imcvtcolor');
 assert(hostSource.includes("+ 3U] = 0xff"), 'RGA video pixels must be explicitly opaque for alpha-aware Falcon bitmaps');
-assert(x7Video.includes('video/x-raw,format=NV12') && x7Video.includes('rgaAvailable'), 'X7 pipeline must select NV12 appsink only after the RGA self-test');
+assert(x7Video.includes('rgbNv12 = false') && x7Video.includes('video/x-raw,format=BGRA'), 'X7 Falcon output must keep MPP decode but normalize firmware-specific NV12 plane layout to packed BGRA before submission');
 assert(!videoSurface.includes('v-if="useRgbSurface && embeddedMode'), 'production VideoSurface must not render the JS ImageData Canvas path');
 assert(!videoSurface.includes('player.bindRgbSurface') && !videoSurface.includes('player.ackRgbFrame'), 'production bundle must not call the legacy JS ArrayBuffer RGB path');
 assert(videoSurface.includes("backgroundColor: inline ? 'transparent' : 'rgba(0,0,0,0.68)'") && videoSurface.includes("height: inline ? '50px' : '60px'"), 'inline controls must float without an opaque full-width bar while fullscreen keeps its control bars');

@@ -59,6 +59,58 @@
 
 #include "Fetch/CurlRuntime.hpp"
 
+// CV1826's display node accepts V4L2 USERPTR buffers whose userptr field is
+// the physical address of an ION carveout allocation.  The S6 cross sysroot
+// does not ship linux/ion.h, so keep the small, stable new-ION ABI local to
+// this translation unit instead of taking a runtime dependency on vendor SDK
+// libraries (whose global SYS init/exit affects unrelated firmware blocks).
+namespace {
+struct LoliIonAllocationData {
+    uint64_t len;
+    uint32_t heap_id_mask;
+    uint32_t flags;
+    uint32_t fd;
+    uint32_t unused;
+    uint64_t paddr;
+    char name[32];
+};
+
+struct LoliIonHeapData {
+    char name[32];
+    uint32_t type;
+    uint32_t heap_id;
+    uint32_t reserved0;
+    uint32_t reserved1;
+    uint32_t reserved2;
+};
+
+struct LoliIonHeapQuery {
+    uint32_t cnt;
+    uint32_t reserved0;
+    uint64_t heaps;
+    uint32_t reserved1;
+    uint32_t reserved2;
+};
+
+#define LOLI_ION_IOC_ALLOC _IOWR('I', 0, LoliIonAllocationData)
+#define LOLI_ION_IOC_HEAP_QUERY _IOWR('I', 8, LoliIonHeapQuery)
+
+static bool findLoliCarveoutHeap(int fd, uint32_t& heapId) {
+    LoliIonHeapQuery query = {};
+    if (ioctl(fd, LOLI_ION_IOC_HEAP_QUERY, &query) != 0 || query.cnt == 0 || query.cnt > 32) return false;
+    std::vector<LoliIonHeapData> heaps(query.cnt);
+    query.heaps = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(heaps.data()));
+    if (ioctl(fd, LOLI_ION_IOC_HEAP_QUERY, &query) != 0) return false;
+    for (const auto& heap : heaps) {
+        if (std::strncmp(heap.name, "carveout", sizeof(heap.name)) == 0) {
+            heapId = heap.heap_id;
+            return heapId < 32;
+        }
+    }
+    return false;
+}
+}
+
 // ============================================================
 //  日志系统（带等级）
 // ============================================================
@@ -493,6 +545,222 @@ void VideoBridge::closeFb() {
     if (fbFd_ >= 0) { close(fbFd_); fbFd_ = -1; }
 }
 
+bool VideoBridge::openNativeVo(int px, int py, int width, int height) {
+    closeNativeVo();
+    if (width <= 0 || height <= 0 || px < 0 || py < 0) return false;
+
+    nativeVoIonFd_ = open("/dev/ion", O_RDWR | O_DSYNC | O_CLOEXEC);
+    if (nativeVoIonFd_ < 0) {
+        VLOG_W("S6 VO: ion_open_failed errno=%d", errno);
+        closeNativeVo();
+        return false;
+    }
+    uint32_t heapId = 0;
+    if (!findLoliCarveoutHeap(nativeVoIonFd_, heapId)) {
+        VLOG_W("S6 VO: carveout_heap_unavailable errno=%d", errno);
+        closeNativeVo();
+        return false;
+    }
+
+    nativeVoFd_ = open("/dev/video109", O_RDWR | O_NONBLOCK | O_CLOEXEC);
+    if (nativeVoFd_ < 0) {
+        VLOG_W("S6 VO: display_open_failed errno=%d", errno);
+        closeNativeVo();
+        return false;
+    }
+
+    const v4l2_buf_type type = V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE;
+    v4l2_format fmt = {};
+    fmt.type = type;
+    fmt.fmt.pix_mp.width = static_cast<uint32_t>(width);
+    fmt.fmt.pix_mp.height = static_cast<uint32_t>(height);
+    fmt.fmt.pix_mp.pixelformat = V4L2_PIX_FMT_BGR24;
+    fmt.fmt.pix_mp.field = V4L2_FIELD_NONE;
+    fmt.fmt.pix_mp.num_planes = 1;
+    if (ioctl(nativeVoFd_, VIDIOC_S_FMT, &fmt) != 0 || fmt.fmt.pix_mp.num_planes != 1 ||
+        fmt.fmt.pix_mp.width != static_cast<uint32_t>(width) ||
+        fmt.fmt.pix_mp.height != static_cast<uint32_t>(height) ||
+        fmt.fmt.pix_mp.plane_fmt[0].bytesperline < static_cast<uint32_t>(width * 3) ||
+        fmt.fmt.pix_mp.plane_fmt[0].sizeimage == 0) {
+        VLOG_W("S6 VO: format_rejected errno=%d", errno);
+        closeNativeVo();
+        return false;
+    }
+
+    v4l2_selection selection = {};
+    selection.type = type;
+    selection.target = V4L2_SEL_TGT_COMPOSE;
+    selection.r.left = px;
+    selection.r.top = py;
+    selection.r.width = static_cast<uint32_t>(width);
+    selection.r.height = static_cast<uint32_t>(height);
+    if (ioctl(nativeVoFd_, VIDIOC_S_SELECTION, &selection) != 0) {
+        VLOG_W("S6 VO: compose_rejected errno=%d", errno);
+        closeNativeVo();
+        return false;
+    }
+
+    v4l2_requestbuffers req = {};
+    req.type = type;
+    req.memory = V4L2_MEMORY_USERPTR;
+    req.count = 3;
+    if (ioctl(nativeVoFd_, VIDIOC_REQBUFS, &req) != 0 || req.count == 0) {
+        VLOG_W("S6 VO: reqbufs_failed errno=%d count=%u", errno, req.count);
+        closeNativeVo();
+        return false;
+    }
+
+    nativeVoWidth_ = width;
+    nativeVoHeight_ = height;
+    nativeVoStride_ = static_cast<int>(fmt.fmt.pix_mp.plane_fmt[0].bytesperline);
+    nativeVoFrameSize_ = static_cast<size_t>(fmt.fmt.pix_mp.plane_fmt[0].sizeimage);
+    nativeVoBuffers_.resize(std::min<uint32_t>(req.count, 3));
+    for (size_t i = 0; i < nativeVoBuffers_.size(); ++i) {
+        LoliIonAllocationData allocation = {};
+        allocation.len = nativeVoFrameSize_;
+        allocation.heap_id_mask = 1u << heapId;
+        std::snprintf(allocation.name, sizeof(allocation.name), "loli_vo_%u", static_cast<unsigned>(i));
+        if (ioctl(nativeVoIonFd_, LOLI_ION_IOC_ALLOC, &allocation) != 0 ||
+            allocation.fd > static_cast<uint32_t>(INT_MAX) || allocation.paddr == 0 ||
+            allocation.paddr > static_cast<uint64_t>(ULONG_MAX)) {
+            VLOG_W("S6 VO: ion_alloc_failed errno=%d index=%u", errno, static_cast<unsigned>(i));
+            closeNativeVo();
+            return false;
+        }
+        NativeVoBuffer& slot = nativeVoBuffers_[i];
+        slot.dmaFd = static_cast<int>(allocation.fd);
+        slot.length = static_cast<size_t>(allocation.len);
+        slot.physical = allocation.paddr;
+        slot.data = static_cast<uint8_t*>(mmap(nullptr, slot.length, PROT_READ | PROT_WRITE,
+                                               MAP_SHARED, slot.dmaFd, 0));
+        if (slot.data == MAP_FAILED) {
+            slot.data = nullptr;
+            VLOG_W("S6 VO: ion_mmap_failed errno=%d index=%u", errno, static_cast<unsigned>(i));
+            closeNativeVo();
+            return false;
+        }
+        std::memset(slot.data, 0, slot.length);
+    }
+
+    nativeVoPresented_ = 0;
+    nativeVoDropped_ = 0;
+    nativeVoStreaming_ = false;
+    nativeVoActive_ = true;
+    VLOG_I("S6 VO: ready format=bgr24 size=%dx%d stride=%d buffers=%u compose=%d,%d,%dx%d",
+           nativeVoWidth_, nativeVoHeight_, nativeVoStride_,
+           static_cast<unsigned>(nativeVoBuffers_.size()), px, py, width, height);
+    return true;
+}
+
+void VideoBridge::reclaimNativeVoBuffers() {
+    if (nativeVoFd_ < 0 || !nativeVoStreaming_) return;
+    for (;;) {
+        v4l2_buffer buffer = {};
+        v4l2_plane plane = {};
+        buffer.type = V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE;
+        buffer.memory = V4L2_MEMORY_USERPTR;
+        buffer.length = 1;
+        buffer.m.planes = &plane;
+        if (ioctl(nativeVoFd_, VIDIOC_DQBUF, &buffer) != 0) {
+            if (errno != EAGAIN && errno != EINTR) VLOG_W("S6 VO: dqbuf_failed errno=%d", errno);
+            break;
+        }
+        if (buffer.index < nativeVoBuffers_.size()) nativeVoBuffers_[buffer.index].queued = false;
+    }
+}
+
+bool VideoBridge::submitNativeVoFrame(const uint8_t* frame, int width, int height) {
+    if (!nativeVoActive_ || nativeVoFd_ < 0 || !frame || width != nativeVoWidth_ || height != nativeVoHeight_) return false;
+    reclaimNativeVoBuffers();
+    size_t index = nativeVoBuffers_.size();
+    for (size_t i = 0; i < nativeVoBuffers_.size(); ++i) {
+        if (!nativeVoBuffers_[i].queued) { index = i; break; }
+    }
+    if (index >= nativeVoBuffers_.size()) {
+        ++nativeVoDropped_;
+        return false;
+    }
+
+    NativeVoBuffer& slot = nativeVoBuffers_[index];
+    const size_t sourceStride = static_cast<size_t>(width) * 3u;
+    for (int row = 0; row < height; ++row) {
+        uint8_t* destination = slot.data + static_cast<size_t>(row) * nativeVoStride_;
+        std::memcpy(destination, frame + static_cast<size_t>(row) * sourceStride, sourceStride);
+        if (static_cast<size_t>(nativeVoStride_) > sourceStride) {
+            std::memset(destination + sourceStride, 0, static_cast<size_t>(nativeVoStride_) - sourceStride);
+        }
+    }
+    // CV1826's carveout heap is DMA coherent for cvi-disp.  Its dma-buf mmap
+    // rejects msync(EINVAL); the USERPTR consumer observes writes directly.
+
+    v4l2_buffer buffer = {};
+    v4l2_plane plane = {};
+    buffer.type = V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE;
+    buffer.memory = V4L2_MEMORY_USERPTR;
+    buffer.index = static_cast<uint32_t>(index);
+    buffer.length = 1;
+    buffer.m.planes = &plane;
+    plane.m.userptr = static_cast<unsigned long>(slot.physical);
+    plane.length = static_cast<uint32_t>(slot.length);
+    plane.bytesused = static_cast<uint32_t>(nativeVoStride_ * nativeVoHeight_);
+    if (ioctl(nativeVoFd_, VIDIOC_QBUF, &buffer) != 0) {
+        VLOG_W("S6 VO: qbuf_failed errno=%d index=%u", errno, static_cast<unsigned>(index));
+        ++nativeVoDropped_;
+        return false;
+    }
+    slot.queued = true;
+    if (!nativeVoStreaming_) {
+        v4l2_buf_type type = V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE;
+        if (ioctl(nativeVoFd_, VIDIOC_STREAMON, &type) != 0) {
+            VLOG_W("S6 VO: streamon_failed errno=%d", errno);
+            slot.queued = false;
+            ++nativeVoDropped_;
+            return false;
+        }
+        nativeVoStreaming_ = true;
+        VLOG_I("S6 VO: first_frame");
+    }
+    ++nativeVoPresented_;
+    return true;
+}
+
+void VideoBridge::closeNativeVo() {
+    if (nativeVoFd_ >= 0 && nativeVoStreaming_) {
+        v4l2_buf_type type = V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE;
+        if (ioctl(nativeVoFd_, VIDIOC_STREAMOFF, &type) != 0) VLOG_W("S6 VO: streamoff_failed errno=%d", errno);
+    }
+    nativeVoStreaming_ = false;
+    if (nativeVoFd_ >= 0) {
+        v4l2_requestbuffers req = {};
+        req.type = V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE;
+        req.memory = V4L2_MEMORY_USERPTR;
+        req.count = 0;
+        ioctl(nativeVoFd_, VIDIOC_REQBUFS, &req);
+    }
+    for (auto& slot : nativeVoBuffers_) {
+        if (slot.data) munmap(slot.data, slot.length);
+        if (slot.dmaFd >= 0) close(slot.dmaFd);
+        slot = NativeVoBuffer();
+    }
+    nativeVoBuffers_.clear();
+    if (nativeVoFd_ >= 0) close(nativeVoFd_);
+    if (nativeVoIonFd_ >= 0) close(nativeVoIonFd_);
+    if (nativeVoActive_ || nativeVoPresented_ || nativeVoDropped_) {
+        VLOG_I("S6 VO: closed presented=%llu dropped=%llu",
+               static_cast<unsigned long long>(nativeVoPresented_),
+               static_cast<unsigned long long>(nativeVoDropped_));
+    }
+    nativeVoFd_ = -1;
+    nativeVoIonFd_ = -1;
+    nativeVoWidth_ = 0;
+    nativeVoHeight_ = 0;
+    nativeVoStride_ = 0;
+    nativeVoFrameSize_ = 0;
+    nativeVoActive_ = false;
+    nativeVoPresented_ = 0;
+    nativeVoDropped_ = 0;
+}
+
 void VideoBridge::renderFrameToRegion(const uint8_t* frame, int px, int py, int pw, int ph) {
     if (!fbBuf_ || fbFd_ < 0 || fbLineBytes_ <= 0 || fbBytesPerPixel_ <= 0) return;
     int cw = std::min(pw, physW_ - px);
@@ -579,7 +847,8 @@ bool VideoBridge::startCombinedProcess(const std::string& path, double seekSec) 
     bool useRgb = false;
     { std::lock_guard<std::mutex> lock(rgbMutex_); useRgb = rgbBound_ && rgbInlineMode_; }
     const char* rawPixFmt = "bgra";
-    if (!useRgb && fbBytesPerPixel_ == 2) rawPixFmt = "rgb565le";
+    if (nativeVoActive_) rawPixFmt = "bgr24";
+    else if (!useRgb && fbBytesPerPixel_ == 2) rawPixFmt = "rgb565le";
     else if (!useRgb && fbBytesPerPixel_ == 3) rawPixFmt = "bgr24";
 
     char vf[512], af[256], sizeStr[32];
@@ -875,7 +1144,16 @@ void VideoBridge::stopAudioPlayer(bool removeFifo) {
 // ============================================================
 void VideoBridge::renderThreadFn() {
     VLOG_I("渲染线程启动 帧=%dx%d", vctx_.pw, vctx_.ph);
-    const size_t frameBytes = (size_t)vctx_.pw * vctx_.ph * fbBytesPerPixel_;
+    const bool renderToNativeVo = nativeVoActive_;
+    bool renderToFalcon = false;
+    uint32_t renderGeneration = 0;
+    {
+        std::lock_guard<std::mutex> lock(rgbMutex_);
+        renderToFalcon = !renderToNativeVo && rgbBound_ && rgbInlineMode_;
+        renderGeneration = rgbGeneration_;
+    }
+    const int framePixelBytes = renderToNativeVo ? 3 : fbBytesPerPixel_;
+    const size_t frameBytes = (size_t)vctx_.pw * vctx_.ph * framePixelBytes;
     std::vector<uint8_t> buf(frameBytes);
     uint64_t cnt = 0;
     while (renderRunning_.load()) {
@@ -887,12 +1165,11 @@ void VideoBridge::renderThreadFn() {
             else VLOG_I("视频结束，共%llu帧", (unsigned long long)cnt);
             break;
         }
-        bool toRgb = false;
-        { std::lock_guard<std::mutex> lock(rgbMutex_); toRgb = rgbBound_ && rgbInlineMode_; }
-        if (toRgb && FalconVideoSurfaceHost::instance().accepts(rgbGeneration_)) {
+        if (renderToFalcon && FalconVideoSurfaceHost::instance().accepts(renderGeneration)) {
             if (!FalconVideoSurfaceHost::instance().submitBgra(buf.data(), vctx_.pw, vctx_.ph, vctx_.pw * 4)) ++rgbDropped_;
             else ++rgbDelivered_;
         }
+        else if (renderToNativeVo) submitNativeVoFrame(buf.data(), vctx_.pw, vctx_.ph);
         else if (surfaceVisible_.load()) renderFrameToRegion(buf.data(), vctx_.px, vctx_.py, vctx_.pw, vctx_.ph);
         ++cnt;
     }
@@ -918,6 +1195,7 @@ void VideoBridge::stopVideoPipeline(bool closeFramebuffer) {
         if (vctx_.fp) { fclose(vctx_.fp); vctx_.fp = nullptr; }
     }
     stopAudioPlayer();
+    closeNativeVo();
     if (closeFramebuffer) closeFb();
 }
 
@@ -935,17 +1213,27 @@ bool VideoBridge::restartVideoAtCurrentPosition(bool preservePauseState) {
     const double sec = posMs / 1000.0;
     bool useRgb = false;
     { std::lock_guard<std::mutex> rgbLock(rgbMutex_); useRgb = rgbBound_ && rgbInlineMode_; }
+    const bool useNativeVo = !useRgb && nativeVoMode_;
 
     stopVideoPipeline(false);
-    if (!useRgb && !openFb()) return false;
+    if (!useRgb) refreshDisplayGeometry();
     {
         std::lock_guard<std::mutex> lk(videoMtx_);
         if (useRgb) {
             vctx_.px = 0; vctx_.py = 0; vctx_.pw = rgbWidth_; vctx_.ph = rgbHeight_;
         } else {
             recalcVideoRectLocked();
+        }
+    }
+    if (useNativeVo) {
+        if (!openNativeVo(vctx_.px, vctx_.py, vctx_.pw, vctx_.ph)) {
+            if (!openFb()) return false;
+            nativeVoMode_ = false;
             clearRegionOnAllPages(vctx_.px, vctx_.py, vctx_.pw, vctx_.ph);
         }
+    } else if (!useRgb) {
+        if (!openFb()) return false;
+        clearRegionOnAllPages(vctx_.px, vctx_.py, vctx_.pw, vctx_.ph);
     }
     if (!startCombinedProcess(videoPath_, sec)) return false;
     usleep(100000);
@@ -1535,8 +1823,23 @@ void VideoBridge::play(JQUTIL_NS::JQFunctionInfo& info) {
     {
         std::lock_guard<std::mutex> rgbLock(rgbMutex_);
         useRgb = rgbBound_ && rgbInlineMode_ && rgbWidth_ > 0 && rgbHeight_ > 0;
+        if (useRgb && FalconVideoSurfaceHost::instance().active()) {
+            // FalconVideoSurfaceHost resolves the real CanvasView backing
+            // size after the constructor hook captures it.  On S6 that is
+            // 640x260 fullscreen (not the 936x380 design coordinate space).
+            // Feed FFmpeg the real backing size so it does not scale 2.1x as
+            // many BGRA pixels only for Falcon to shrink them immediately.
+            const int hostWidth = FalconVideoSurfaceHost::instance().width();
+            const int hostHeight = FalconVideoSurfaceHost::instance().height();
+            if (hostWidth >= 2 && hostHeight >= 2) {
+                rgbWidth_ = hostWidth;
+                rgbHeight_ = hostHeight;
+                rgbStride_ = hostWidth * 4;
+            }
+        }
     }
-    if (!useRgb && !openFb()) { info.GetReturnValue().Set(JS_NewBool(ctx, false)); return; }
+    nativeVoMode_ = !useRgb;
+    if (!useRgb) refreshDisplayGeometry();
     {
         std::lock_guard<std::mutex> lk(videoMtx_);
         vctx_.lx = lx;
@@ -1547,8 +1850,12 @@ void VideoBridge::play(JQUTIL_NS::JQFunctionInfo& info) {
             vctx_.px = 0; vctx_.py = 0; vctx_.pw = rgbWidth_; vctx_.ph = rgbHeight_;
         } else {
             recalcVideoRectLocked();
-            clearRegionOnAllPages(vctx_.px, vctx_.py, vctx_.pw, vctx_.ph);
         }
+    }
+    if (!useRgb && !openNativeVo(vctx_.px, vctx_.py, vctx_.pw, vctx_.ph)) {
+        VLOG_W("S6 VO: unavailable, using framebuffer fullscreen fallback");
+        if (!openFb()) { info.GetReturnValue().Set(JS_NewBool(ctx, false)); return; }
+        clearRegionOnAllPages(vctx_.px, vctx_.py, vctx_.pw, vctx_.ph);
     }
     VLOG_I("物理坐标: (%d,%d,%d,%d)", vctx_.px, vctx_.py, vctx_.pw, vctx_.ph);
 
@@ -1561,7 +1868,7 @@ void VideoBridge::play(JQUTIL_NS::JQFunctionInfo& info) {
     // 但 FIFO open 会阻塞直到两端都打开，所以先 fork ffmpeg，再 fork aplay
     // 通过非阻塞方式处理：先创建 FIFO，ffmpeg 异步写，aplay 异步读
     if (!startCombinedProcess(path, 0.0)) {
-        if (!useRgb) closeFb();
+        if (!useRgb) { closeNativeVo(); closeFb(); }
         info.GetReturnValue().Set(JS_NewBool(ctx, false));
         return;
     }
@@ -1694,17 +2001,27 @@ void VideoBridge::seek(JQUTIL_NS::JQFunctionInfo& info) {
     double sec = ms / 1000.0;
     bool useRgb = false;
     { std::lock_guard<std::mutex> rgbLock(rgbMutex_); useRgb = rgbBound_ && rgbInlineMode_; }
-    if (!useRgb && !openFb()) { info.GetReturnValue().Set(JS_NewBool(ctx, false)); return; }
+    const bool useNativeVo = !useRgb && nativeVoMode_;
+    if (!useRgb) refreshDisplayGeometry();
     {
         std::lock_guard<std::mutex> lk(videoMtx_);
         if (useRgb) {
             vctx_.px = 0; vctx_.py = 0; vctx_.pw = rgbWidth_; vctx_.ph = rgbHeight_;
         } else {
             recalcVideoRectLocked();
-            clearRegionOnAllPages(vctx_.px, vctx_.py, vctx_.pw, vctx_.ph);
         }
     }
-    if (!startCombinedProcess(videoPath_, sec)) { if (!useRgb) closeFb(); info.GetReturnValue().Set(JS_NewBool(ctx, false)); return; }
+    if (useNativeVo) {
+        if (!openNativeVo(vctx_.px, vctx_.py, vctx_.pw, vctx_.ph)) {
+            if (!openFb()) { info.GetReturnValue().Set(JS_NewBool(ctx, false)); return; }
+            nativeVoMode_ = false;
+            clearRegionOnAllPages(vctx_.px, vctx_.py, vctx_.pw, vctx_.ph);
+        }
+    } else if (!useRgb) {
+        if (!openFb()) { info.GetReturnValue().Set(JS_NewBool(ctx, false)); return; }
+        clearRegionOnAllPages(vctx_.px, vctx_.py, vctx_.pw, vctx_.ph);
+    }
+    if (!startCombinedProcess(videoPath_, sec)) { if (!useRgb) { closeNativeVo(); closeFb(); } info.GetReturnValue().Set(JS_NewBool(ctx, false)); return; }
     usleep(100000);
     startAudioPlayer();
 
@@ -3013,6 +3330,64 @@ void VideoBridge::pollSurfaceEvents(JQUTIL_NS::JQFunctionInfo& info) {
     info.GetReturnValue().Set(array);
 }
 
+// Input-only compatibility API used by Falcon Canvas playback.  Unlike
+// openSurface(), this never changes the video rectangle or restarts FFmpeg;
+// it merely observes the configured evdev stream without EVIOCGRAB.
+void VideoBridge::startHoleTouch(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext();
+    bool ok = false;
+    if (info.Length() >= 1 && JS_IsObject(info[0]) && renderRunning_.load()) {
+        SurfaceTouchConfig touch;
+        touch.generation = static_cast<uint32_t>(std::max(0, surfaceObjectInt(ctx, info[0], "generation")));
+        JSValue logical = JS_GetPropertyStr(ctx, info[0], "logicalRect");
+        JSValue visible = JS_GetPropertyStr(ctx, info[0], "visibleRect");
+        SurfaceRect logicalRect = readS6SurfaceRect(ctx, logical, nullptr);
+        SurfaceRect visibleRect = readS6SurfaceRect(ctx, visible, nullptr);
+        JS_FreeValue(ctx, logical); JS_FreeValue(ctx, visible);
+        touch.logicalX = logicalRect.x; touch.logicalY = logicalRect.y;
+        touch.logicalW = logicalRect.width; touch.logicalH = logicalRect.height;
+        if (validS6SurfaceRect(visibleRect)) {
+            touch.visibleX = visibleRect.x; touch.visibleY = visibleRect.y;
+            touch.visibleW = visibleRect.width; touch.visibleH = visibleRect.height;
+        } else {
+            touch.visibleX = touch.logicalX; touch.visibleY = touch.logicalY;
+            touch.visibleW = touch.logicalW; touch.visibleH = touch.logicalH;
+        }
+        touch.screenW = surfaceObjectInt(ctx, info[0], "screenWidth", logicW_);
+        touch.screenH = surfaceObjectInt(ctx, info[0], "screenHeight", logicH_);
+        touch.rotation = surfaceObjectInt(ctx, info[0], "touchRotation");
+        touch.offsetX = std::max(0, surfaceObjectInt(ctx, info[0], "touchOffsetX"));
+        touch.offsetY = std::max(0, surfaceObjectInt(ctx, info[0], "touchOffsetY"));
+        touch.device = surfaceObjectString(ctx, info[0], "touchDevice");
+        if (touch.generation > 0 && validS6SurfaceRect(logicalRect)) ok = startSurfaceTouch(touch);
+    }
+    info.GetReturnValue().Set(JS_NewBool(ctx, ok));
+}
+
+void VideoBridge::stopHoleTouch(JQUTIL_NS::JQFunctionInfo& info) {
+    stopSurfaceTouch();
+    info.GetReturnValue().Set(JS_UNDEFINED);
+}
+
+void VideoBridge::pollHoleTouches(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext(); JSValue array = JS_NewArray(ctx); uint32_t index = 0;
+    std::lock_guard<std::mutex> lock(surfaceTouchMutex_);
+    while (!surfaceTouchQueue_.empty()) {
+        SurfaceTouchEvent event = surfaceTouchQueue_.front(); surfaceTouchQueue_.pop_front();
+        JSValue object = JS_NewObject(ctx);
+        JS_SetPropertyStr(ctx, object, "version", JS_NewInt32(ctx, 2));
+        JS_SetPropertyStr(ctx, object, "generation", JS_NewInt32(ctx, event.generation));
+        JS_SetPropertyStr(ctx, object, "phase", JS_NewString(ctx, event.phase.c_str()));
+        JS_SetPropertyStr(ctx, object, "pointerId", JS_NewInt32(ctx, event.pointerId));
+        JS_SetPropertyStr(ctx, object, "x", JS_NewInt32(ctx, event.x));
+        JS_SetPropertyStr(ctx, object, "y", JS_NewInt32(ctx, event.y));
+        JS_SetPropertyStr(ctx, object, "timestamp", JS_NewInt64(ctx, event.timestampMs));
+        JS_SetPropertyStr(ctx, object, "insideVisible", JS_NewBool(ctx, event.insideVisible));
+        JS_DefinePropertyValueUint32(ctx, array, index++, object, JS_PROP_C_W_E);
+    }
+    info.GetReturnValue().Set(array);
+}
+
 void VideoBridge::closeSurface(JQUTIL_NS::JQFunctionInfo& info) {
     JSContext* ctx = info.GetContext(); bool ok = false;
     if (info.Length() >= 1 && JS_IsObject(info[0])) {
@@ -3117,15 +3492,28 @@ bool VideoBridge::restartForSurfaceMode(bool inlineRgb, const SurfaceRect& targe
     positionMs = currentPlaybackPositionMs();
     if (videoPath_.empty()) return false;
     stopVideoPipeline(true);
-    rgbInlineMode_ = inlineRgb;
+    {
+        std::lock_guard<std::mutex> lock(rgbMutex_);
+        rgbInlineMode_ = inlineRgb;
+    }
+    nativeVoMode_ = !inlineRgb;
+    if (!inlineRgb) refreshDisplayGeometry();
     {
         std::lock_guard<std::mutex> lock(videoMtx_);
         vctx_.lx = target.x; vctx_.ly = target.y; vctx_.lw = target.width; vctx_.lh = target.height; autoLayout_ = false;
         if (inlineRgb) { vctx_.px = 0; vctx_.py = 0; vctx_.pw = rgbWidth_; vctx_.ph = rgbHeight_; }
         else recalcVideoRectLocked();
     }
-    if (!inlineRgb && !openFb()) return false;
-    if (!startCombinedProcess(videoPath_, positionMs / 1000.0)) return false;
+    if (!inlineRgb && !openNativeVo(vctx_.px, vctx_.py, vctx_.pw, vctx_.ph)) {
+        VLOG_W("S6 VO: mode_switch_fallback_framebuffer");
+        nativeVoMode_ = false;
+        if (!openFb()) return false;
+        clearRegionOnAllPages(vctx_.px, vctx_.py, vctx_.pw, vctx_.ph);
+    }
+    if (!startCombinedProcess(videoPath_, positionMs / 1000.0)) {
+        if (!inlineRgb) { closeNativeVo(); closeFb(); }
+        return false;
+    }
     usleep(100000); startAudioPlayer();
     tStart_ = nowMs(); tPausedAcc_ = 0; tPauseAt_ = 0; tSeekBase_ = positionMs;
     renderRunning_.store(true); renderPaused_.store(false); renderThread_ = std::thread(&VideoBridge::renderThreadFn, this);
@@ -3144,7 +3532,11 @@ void VideoBridge::switchSurfaceMode(JQUTIL_NS::JQFunctionInfo& info) {
         std::string mode = surfaceObjectString(ctx, info[0], "mode"); SurfaceRect target = readS6SurfaceRect(ctx, info[0], "targetRect");
         JSValue pv = JS_GetPropertyStr(ctx, info[0], "paused"); bool paused = JS_ToBool(ctx, pv) == 1; JS_FreeValue(ctx, pv);
         bool inlineRgb = mode == "inline-rgb";
-        { std::lock_guard<std::mutex> lock(rgbMutex_); ok = rgbBound_ && generation == rgbGeneration_ && (inlineRgb || mode == "fullscreen-native"); }
+        {
+            std::lock_guard<std::mutex> lock(rgbMutex_);
+            ok = generation == rgbGeneration_ &&
+                 ((inlineRgb && rgbBound_) || (mode == "fullscreen-native" && !videoPath_.empty()));
+        }
         if (ok && validS6SurfaceRect(target)) { ok = restartForSurfaceMode(inlineRgb, target, paused, position); restarted = ok; }
         else ok = false;
     }
@@ -3336,6 +3728,9 @@ JSValue VideoBridge::CreateClass(JQUTIL_NS::JQModuleEnv* env) {
     tpl->SetProtoMethod("resumeSurface", &VideoBridge::resumeSurface);
     tpl->SetProtoMethod("pollSurfaceEvents", &VideoBridge::pollSurfaceEvents);
     tpl->SetProtoMethod("closeSurface", &VideoBridge::closeSurface);
+    tpl->SetProtoMethod("startHoleTouch", &VideoBridge::startHoleTouch);
+    tpl->SetProtoMethod("stopHoleTouch", &VideoBridge::stopHoleTouch);
+    tpl->SetProtoMethod("pollHoleTouches", &VideoBridge::pollHoleTouches);
     tpl->SetProtoMethod("bindRgbSurface", &VideoBridge::bindRgbSurface);
     tpl->SetProtoMethod("ackRgbFrame", &VideoBridge::ackRgbFrame);
     tpl->SetProtoMethod("unbindRgbSurface", &VideoBridge::unbindRgbSurface);

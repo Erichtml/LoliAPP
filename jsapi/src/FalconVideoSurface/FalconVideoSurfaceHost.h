@@ -3,7 +3,6 @@
 #include "looper/Handler.h"
 #include "utils/StrongPtr.h"
 
-#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -93,9 +92,11 @@ private:
     bool installHooksLocked();
     bool allocateBitmapLocked();
     void destroyBitmapLocked();
+    void captureHandoffFrameLocked(uint32_t generation);
+    bool restoreHandoffFrameLocked();
+    void clearHandoffFrameLocked();
     void samplePixelsLocked();
     bool acceptFrameTimingLocked();
-    void schedulePresentationLocked();
     void expirePendingAttach(uint32_t generation, const std::string& hostToken);
     bool selectMatchingCandidateLocked();
     void failLocked(const char* category);
@@ -104,6 +105,14 @@ private:
     JQuick::sp<JQuick::Handler> jsHandler_;
     void* falconBitmap_ = nullptr;
     uint8_t* falconPixels_ = nullptr;
+    // A mode switch replaces the CanvasView even when the decoder is paused.
+    // Keep one bounded copy of the last composited frame so the new host can
+    // paint immediately without briefly resuming playback or showing the
+    // opaque-black self-test forever.
+    std::vector<uint8_t> handoffFrame_;
+    uint32_t handoffGeneration_ = 0;
+    int handoffWidth_ = 0;
+    int handoffHeight_ = 0;
     void* view_ = nullptr;
     std::vector<void*> candidates_;
     uint32_t generation_ = 0;
@@ -125,7 +134,6 @@ private:
     bool visible_ = true;
     bool firstFrame_ = false;
     bool frameReady_ = false;
-    std::atomic<bool> presentTaskPending_{false};
     std::string state_ = "unchecked";
     std::string errorCategory_;
 };

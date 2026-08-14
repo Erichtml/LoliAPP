@@ -67,8 +67,8 @@ export default {
       pumpAfter: 0,
       lastRecordedStatus: '',
       nextStatusPollAt: 0,
-      nextPerfLogAt: 0,
-      perfBaseline: null
+      coordinateScaleX: 1,
+      coordinateScaleY: 1
     };
   },
   computed: {
@@ -105,7 +105,16 @@ export default {
       this.$emit('surface-click', { type: type, event: event });
     },
     forwardTouch: function (phase, event) {
-      this.$emit('surface-touch', { phase: phase, event: event });
+      this.$emit('surface-touch', {
+        phase: phase,
+        event: event,
+        // Falcon reports touch coordinates in the laid-out CanvasView space.
+        // S6 scales a 419x236 logical Canvas to roughly 286x161, so forwarding
+        // raw values makes the right-side fullscreen/seek controls impossible
+        // to hit. Map back to the requested logical backing space.
+        scaleX: this.coordinateScaleX,
+        scaleY: this.coordinateScaleY
+      });
     },
     armAndMount: function () {
       this.player = bridgeVideo();
@@ -153,17 +162,13 @@ export default {
       // Bitmap to CanvasView. Pixels never cross JS, and idle pumps are no-ops.
       // A display-frame cadence preserves the source rate without building a
       // queue; decoder-side latest-frame-wins backpressure remains authoritative.
-      // Decoder arrivals schedule a coalesced native task on Falcon's owning
-      // looper. Keep this display-cadence pump as a bounded compatibility
-      // fallback for firmware that rejects producer-triggered looper work.
+      // Decoder threads only publish the newest prepared Bitmap. This
+      // display-cadence bridge call is the authoritative postFrame path: it
+      // matches the device-proven probe while native pump() remains a no-op
+      // whenever no new frame is ready.
       var schedule = function () {
         if (self.destroyedHost) return;
-        // Before the first frame, preserve the probe-proven display cadence.
-        // Afterwards decoder arrivals already schedule a coalesced native
-        // Falcon-looper task, so a 100 ms compatibility pump is sufficient.
-        // Avoiding a 60 Hz JS/native bridge call materially improves controls
-        // and scrolling without limiting decoder-side presentation cadence.
-        var delay = self.firstFrameEmitted ? 100 : 16;
+        var delay = 16;
         self.pollTimer = setTimeout(function () {
           self.pollTimer = null;
           self.pollStatus();
@@ -200,8 +205,17 @@ export default {
         return;
       }
       status = this.normalizeStatus(status);
+      if (status && Number(status.viewWidth) > 0 && Number(status.outputWidth) > 0) {
+        // Touch coordinates belong to the laid-out CanvasView while controls
+        // use the requested Falcon design space.  The native output backing
+        // may intentionally be reduced to the physical View size on S6, so
+        // it must not be used as the coordinate scale source.
+        this.coordinateScaleX = Number(this.surfaceWidth) / Number(status.viewWidth);
+      }
+      if (status && Number(status.viewHeight) > 0 && Number(status.outputHeight) > 0) {
+        this.coordinateScaleY = Number(this.surfaceHeight) / Number(status.viewHeight);
+      }
       this.recordStatusTransition(status);
-      this.recordPerformance(status, now);
       if (!status || Number(status.generation) !== Math.max(1, Number(this.generation) || 1)) return;
       if (status.hostToken && String(status.hostToken) !== String(this.hostToken || '')) return;
       if (status.state === 'error') {
@@ -282,44 +296,6 @@ export default {
         }));
       } catch (ignore) {}
     },
-    recordPerformance: function (status, now) {
-      if (!status || !status.firstFrame) return;
-      now = Number(now) || Date.now();
-      var current = {
-        at: now,
-        pulled: Math.max(0, Number(status.pulledSamples) || 0),
-        converted: Math.max(0, Number(status.convertedFrames) || 0),
-        presented: Math.max(0, Number(status.presentedFrames) || 0),
-        dropped: Math.max(0, Number(status.droppedFrames) || 0)
-      };
-      if (!this.perfBaseline) {
-        this.perfBaseline = current;
-        this.nextPerfLogAt = now + 2000;
-        return;
-      }
-      if (now < this.nextPerfLogAt) return;
-      var elapsed = Math.max(1, now - this.perfBaseline.at);
-      var rate = function (value, oldValue) {
-        return Math.max(0, Math.round((value - oldValue) * 10000 / elapsed) / 10);
-      };
-      try {
-        var moduleValue = require('bridge');
-        var Dbase = moduleValue && (moduleValue.Datas || moduleValue.Dbase);
-        if (Dbase && typeof Dbase.appendLog === 'function') {
-          Dbase.appendLog('video_surface', JSON.stringify({
-            stage: 'falcon_perf',
-            intervalMs: elapsed,
-            fps: [rate(current.pulled, this.perfBaseline.pulled),
-              rate(current.converted, this.perfBaseline.converted),
-              rate(current.presented, this.perfBaseline.presented)],
-            droppedDelta: Math.max(0, current.dropped - this.perfBaseline.dropped),
-            viewDrawn: !!status.viewDrawn
-          }));
-        }
-      } catch (ignore) {}
-      this.perfBaseline = current;
-      this.nextPerfLogAt = now + 2000;
-    },
     statusPayload: function (status) {
       return {
         generation: Math.max(1, Number(this.generation) || 1),
@@ -360,9 +336,7 @@ export default {
 
 <style scoped>
 .falcon-video-canvas {
-  position: absolute;
-  left: 0;
-  top: 0;
+  position: relative;
   width: 100%;
   height: 100%;
   background-color: #000000;

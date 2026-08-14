@@ -1106,7 +1106,16 @@ void VideoBridge::play(JQUTIL_NS::JQFunctionInfo &info) {
     {
         std::lock_guard<std::mutex> lock(rgbMutex_);
         rgbRequested = rgbBound_ && rgbInlineMode_ && GstAppRuntime::get().ready && FalconVideoSurfaceHost::instance().accepts(rgbGeneration_);
-        rgbNv12 = rgbRequested && FalconVideoSurfaceHost::instance().rgaAvailable();
+        // Keep Rockchip MPP hardware decode, but let GStreamer normalize the
+        // decoded frame into packed BGRA before Falcon submission. Several X7
+        // firmware revisions expose MPP NV12 with a hidden plane offset or
+        // vertical padding that is not represented by map.size; treating the
+        // mapping as a tight single-plane buffer produces the coloured strip
+        // seen at the top of the inline picture. The BGRA path preserves the
+        // hardware decoder while making stride/plane interpretation GStreamer's
+        // responsibility. RGA remains available for a future video-meta-aware
+        // path instead of risking visible corruption today.
+        rgbNv12 = false;
         rgbNv12_ = rgbNv12;
     }
     const std::string kmsSink = "kmssink name=loli_video_sink plane-id=75 driver-name=rockchip "

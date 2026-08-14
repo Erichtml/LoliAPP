@@ -11,8 +11,10 @@
       @ready="onFalconHostReady"
       @first-frame="onFalconFirstFrame"
       @error="onFalconHostError"
+      @surface-click="onFalconInternalClick"
+      @surface-touch="onFalconInternalTouch"
     ></FalconVideoCanvasHost>
-    <hole v-if="falconFallbackFullscreen && isFullscreen && !isCviDevice" class="video-hole"></hole>
+    <hole v-if="falconFallbackFullscreen && isFullscreen" class="video-hole"></hole>
 
     <div class="danmaku-layer" :style="danmakuLayerStyle" v-if="danmakuBackend !== 'drm_overlay' && danmakuOn && hasDanmaku && !isDarkMode && !showEndScreen">
       <text
@@ -97,9 +99,9 @@
       </div>
     </div>
 
-    <div class="tap-area" :style="tapAreaStyle" v-if="falconSurfaceReady && surfaceInputBackend !== 'native' && (!embeddedMode || isFullscreen) && !showEndScreen && !errorPopup && !showPagePicker" @click="onOwnedScreenGesture('click')" @tap="onOwnedScreenGesture('tap')" @touchstart="onFallbackSurfaceTouch('down', $event)" @touchmove="onFallbackSurfaceTouch('move', $event)" @touchend="onFallbackSurfaceTouch('up', $event)" @touchcancel="onFallbackSurfaceTouch('cancel', $event)"></div>
+    <div class="tap-area" :style="tapAreaStyle" v-if="!embeddedMode && falconSurfaceReady && surfaceInputBackend !== 'native' && !showEndScreen && !errorPopup && !showPagePicker" @click="onOwnedScreenGesture('click')" @tap="onOwnedScreenGesture('tap')" @touchstart="onFallbackSurfaceTouch('down', $event)" @touchmove="onFallbackSurfaceTouch('move', $event)" @touchend="onFallbackSurfaceTouch('up', $event)" @touchcancel="onFallbackSurfaceTouch('cancel', $event)"></div>
 
-    <div class="top-bar" :style="topBarStyle" v-if="falconSurfaceReady && showControls && (!embeddedMode || isFullscreen) && !showEndScreen && !errorPopup">
+    <div class="top-bar" :style="topBarStyle" v-if="!embeddedMode && falconSurfaceReady && showControls && !showEndScreen && !errorPopup">
       <div class="top-left" @click="goBack">
         <div class="icon-wrapper">
           <image class="back-icon" :src="backIcon" resize="contain" />
@@ -140,7 +142,7 @@
       <text class="danmaku-badge-txt">弹 {{ danmakuCount }}</text>
     </div>
 
-    <div class="bottom-bar" :style="bottomBarStyle" v-if="falconSurfaceReady && showControls && (!embeddedMode || isFullscreen) && !showEndScreen && !errorPopup && !surfaceSuspended">
+    <div class="bottom-bar" :style="bottomBarStyle" v-if="!embeddedMode && falconSurfaceReady && showControls && !showEndScreen && !errorPopup && !surfaceSuspended">
       <div class="play-btn" @click="togglePlay">
         <div class="icon-wrapper">
           <image class="play-icon-img" v-if="isPlaying" :src="playIconPlay" resize="contain" />
@@ -148,7 +150,17 @@
         </div>
       </div>
       <text class="time-current">{{ formatTime(currentDisplayTime) }}</text>
-      <seekbar class="video-seekbar" :min="0" :max="totalDuration" :value="currentDisplayTime"
+      <div v-if="isCviDevice" class="cvi-seekbar-shell" :style="videoSeekbarStyle">
+        <div class="cvi-seekbar-track">
+          <div class="cvi-seekbar-active" :style="cviSeekbarActiveStyle"></div>
+          <div class="cvi-seekbar-handle" :style="cviSeekbarHandleStyle"></div>
+        </div>
+        <seekbar class="cvi-seekbar-input" :style="videoSeekbarInputStyle" :min="0" :max="totalDuration" :value="currentDisplayTime"
+          active-color="rgba(255,255,255,0)" background-color="rgba(255,255,255,0)"
+          :track-size="18" :handle-size="22" handle-color="rgba(255,255,255,0)"
+          @changing="onSeekChanging" @change="onSeekChange" />
+      </div>
+      <seekbar v-else class="video-seekbar" :style="videoSeekbarStyle" :min="0" :max="totalDuration" :value="currentDisplayTime"
         active-color="#FF6699" background-color="rgba(255,255,255,0.3)"
         :track-size="4" :handle-size="18" handle-color="#ffffff"
         @changing="onSeekChanging" @change="onSeekChange" />
@@ -216,6 +228,9 @@ export default {
       falconExternalHostToken: '',
       falconFallbackFullscreen: false,
       falconHostTransition: false,
+      falconHandoffTimer: null,
+      s6ConfiguredHostToken: '',
+      s6RestartAwaitingPipeline: false,
       surfacePointer: null, surfaceBrightnessManager: null, surfaceVolumeManager: null,
       surfaceBrightnessValue: 50, surfaceVolumeValue: 50,
       loading: true, showControls: true, isDarkMode: false, isLooping: false,
@@ -279,6 +294,7 @@ export default {
       // ★ 新增：播放启动检测相关
       loadingTimeoutTimer: null,    // 加载超时定时器
       nativeHoleTouchTimer: null,
+      falconNativeTouchActive: false,
       videoDbase: null,
       playerRestartGeneration: 0,
       renderRectRetryTimer: null,
@@ -352,6 +368,32 @@ export default {
         flexDirection: 'row', alignItems: 'center', zIndex: 10,
         paddingBottom: inline ? '4px' : '10px', backgroundColor: inline ? 'transparent' : 'rgba(0,0,0,0.68)'
       };
+    },
+    videoSeekbarStyle() {
+      // Falcon's older flex implementation can report a zero/overflowing
+      // width for native seekbar inside the scaled S6 fullscreen row. Reserve
+      // the fixed play/time controls explicitly and give seekbar a concrete
+      // width in the same design coordinate space.
+      var width = Number(this.videoWidth) || Number(this.uiScreenWidth) || 960;
+      return { width: Math.max(80, Math.floor(width - 198)) + 'px', flex: 0, flexShrink: 0 };
+    },
+    videoSeekbarInputStyle() {
+      var width = Math.max(80, Math.floor((Number(this.videoWidth) || Number(this.uiScreenWidth) || 960) - 198));
+      return { position: 'absolute', left: '0px', top: '0px', width: width + 'px', height: '40px', opacity: 0 };
+    },
+    cviSeekbarRatio() {
+      var duration = Math.max(0, Number(this.totalDuration) || 0);
+      if (!duration) return 0;
+      return Math.max(0, Math.min(1, (Number(this.currentDisplayTime) || 0) / duration));
+    },
+    cviSeekbarActiveStyle() {
+      var width = Math.max(80, Math.floor((Number(this.videoWidth) || Number(this.uiScreenWidth) || 960) - 198));
+      return { width: Math.max(0, Math.floor(width * this.cviSeekbarRatio)) + 'px' };
+    },
+    cviSeekbarHandleStyle() {
+      var width = Math.max(80, Math.floor((Number(this.videoWidth) || Number(this.uiScreenWidth) || 960) - 198));
+      var left = Math.max(0, Math.min(width - 14, Math.floor(width * this.cviSeekbarRatio) - 7));
+      return { left: left + 'px' };
     },
     topBarStyle() {
       var width = Number(this.videoWidth) || Number(this.uiScreenWidth) || 960;
@@ -437,6 +479,9 @@ export default {
       this.videoPath = String(suppliedSession.path || '');
       this.playVideoPath = this.videoPath;
       this.videoTitle = String(suppliedSession.title || '');
+      if (Number(suppliedSession.duration) > 0) {
+        this.totalDuration = Math.max(1, Number(suppliedSession.duration));
+      }
       this.loadAdaptationSetting();
       this.loadPlayerContext();
       this.applyRuntimePlayerOptions();
@@ -491,14 +536,64 @@ export default {
 
     onFalconHostReady: function (payload) {
       if (!payload || Number(payload.generation) !== this.surfaceGeneration()) return;
-      if (this.embeddedMode && !this.isFullscreen && this.falconExternalHostToken && String(payload.hostToken || '') !== this.falconExternalHostToken) return;
+      if (!this.isCurrentFalconHostPayload(payload)) return;
       this.falconSurfaceReady = true;
       this.falconSurfaceError = '';
+      this.falconHostTransition = false;
       this.surfaceInputBackend = 'dom';
+      if (this.embeddedMode && this.isFullscreen) {
+        // Falcon native views are painted in construction order rather than
+        // web z-index order. Tell the Bili page to mount its control views
+        // only after the fullscreen CanvasView has been captured, so the
+        // subsequently-created controls stay above every video frame.
+        this.$emit('fullscreen-surface-ready', {
+          generation: this.surfaceGeneration(),
+          hostToken: this.currentFalconHostToken()
+        });
+      }
       if (!this.falconPlaybackStarted) {
+        if (this.isCviDevice) this.s6ConfiguredHostToken = this.currentFalconHostToken();
         this.falconPlaybackStarted = true;
         this.validateLocalVideoAndStart();
       } else {
+        if (this.isCviDevice && this.falconFallbackFullscreen && !this.isFullscreen && this.player &&
+            typeof this.player.switchSurfaceMode === 'function') {
+          var inlineResult = null;
+          try {
+            inlineResult = this.player.switchSurfaceMode({
+              generation: this.surfaceGeneration(), mode: 'inline-rgb',
+              targetRect: this.surfaceTarget(), paused: !this.isPlaying
+            });
+          } catch (switchError) { inlineResult = null; }
+          if (inlineResult && inlineResult.ok) {
+            this.falconFallbackFullscreen = false;
+            this.s6ConfiguredHostToken = this.currentFalconHostToken();
+            this.s6RestartAwaitingPipeline = true;
+            this.loading = true;
+            this.showControls = true;
+            this.startNativeHoleTouchObserver();
+            this.emitPlayerState(this.isPlaying ? 'playing' : 'paused');
+            return;
+          }
+        }
+        // S6's software FFmpeg path writes directly at the active Falcon
+        // Canvas backing size. A host hand-off (inline <-> fullscreen) must
+        // therefore restart only the video output once, preserving position
+        // and pause state, instead of scaling every old-size frame in the
+        // Falcon host. X7 keeps its single MPP pipeline and never enters this
+        // bounded S6-only restart path.
+        var currentToken = this.currentFalconHostToken();
+        if (this.isCviDevice && currentToken && currentToken !== this.s6ConfiguredHostToken) {
+          this.s6ConfiguredHostToken = currentToken;
+          // The new fullscreen Canvas is initially painted with the handoff
+          // frame from the inline host.  That frame keeps the transition
+          // visually stable, but it is not proof that the restarted S6
+          // FFmpeg output is producing frames at the new size yet.
+          this.s6RestartAwaitingPipeline = true;
+          this.restartPlayerWithState(Number(this.currentDisplayTime) || 0, !!this.isPlaying);
+          return;
+        }
+        this.startNativeHoleTouchObserver();
         this.loading = !this.hasReceivedFrame;
         this.emitPlayerState(this.isPlaying ? 'playing' : 'paused');
       }
@@ -506,18 +601,44 @@ export default {
 
     onFalconFirstFrame: function (payload) {
       if (!payload || Number(payload.generation) !== this.surfaceGeneration()) return;
-      if (this.embeddedMode && !this.isFullscreen && this.falconExternalHostToken && String(payload.hostToken || '') !== this.falconExternalHostToken) return;
+      if (!this.isCurrentFalconHostPayload(payload)) return;
       this.falconFirstFrame = true;
+      if (this.isCviDevice && this.s6RestartAwaitingPipeline) {
+        // A same-generation host handoff is a placeholder only.  The regular
+        // getInfo() loop clears this state after the restarted pipeline has a
+        // real duration/position, then starts the control auto-hide timer.
+        this.loading = true;
+        this.showControls = true;
+        return;
+      }
       this.hasReceivedFrame = true;
       this.loading = false;
+      // S6 starts its FFmpeg render worker asynchronously after play().  The
+      // input-only observer intentionally refuses to open before that worker
+      // is live, so retry exactly at the first confirmed video frame.
+      this.startNativeHoleTouchObserver();
       if (this.loadingTimeoutTimer) clearTimeout(this.loadingTimeoutTimer);
       this.loadingTimeoutTimer = null;
       this.emitPlayerState(this.isPlaying ? 'playing' : 'paused');
       this.recordVideoPipeline('falcon_surface', 'first_frame', this.playStartTime || 0);
+      this.scheduleHideControls();
+    },
+
+    onFalconInternalClick: function (payload) {
+      if (!this.embeddedMode || !this.isFullscreen) return;
+      this.onFallbackSurfaceTouch('up', payload && payload.event);
+    },
+
+    onFalconInternalTouch: function (payload) {
+      if (!this.embeddedMode || !this.isFullscreen) return;
+      this.onFallbackSurfaceTouch(String(payload && payload.phase || ''), payload && payload.event,
+        payload && payload.scaleX, payload && payload.scaleY);
     },
 
     onFalconHostError: function (payload) {
       if (payload && Number(payload.generation) && Number(payload.generation) !== this.surfaceGeneration()) return;
+      if (payload && !this.isCurrentFalconHostPayload(payload)) return;
+      this.falconHostTransition = false;
       this.falconSurfaceReady = false;
       this.falconSurfaceError = String(payload && payload.category || 'surface_error').slice(0, 48);
       this.loading = false;
@@ -538,6 +659,17 @@ export default {
         this.errorPopup = true;
         this.emitPlayerState('error', this.errorPopupText);
       }
+    },
+
+    currentFalconHostToken: function () {
+      if (this.embeddedMode && !this.isFullscreen) return String(this.falconExternalHostToken || '');
+      return String(this.falconInternalHostToken || '');
+    },
+
+    isCurrentFalconHostPayload: function (payload) {
+      if (!payload) return false;
+      var expected = this.currentFalconHostToken();
+      return !expected || String(payload.hostToken || '') === expected;
     },
 
     eatEvent() {},
@@ -638,12 +770,16 @@ export default {
       else if (this.hideTimer) { clearTimeout(this.hideTimer); this.hideTimer = null; }
     },
 
-    onFallbackSurfaceTouch: function (phase, event) {
+    onFallbackSurfaceTouch: function (phase, event, scaleX, scaleY) {
       if (this.surfaceInputBackend === 'native' || this.surfaceSuspended) return;
       var source = event && event.changedTouches && event.changedTouches[0] ? event.changedTouches[0] : (event && event.touches && event.touches[0] ? event.touches[0] : event || {});
       var x = Number(source.pageX !== undefined ? source.pageX : source.clientX);
       var y = Number(source.pageY !== undefined ? source.pageY : source.clientY);
       if (!isFinite(x) || !isFinite(y)) return;
+      scaleX = Number(scaleX);
+      scaleY = Number(scaleY);
+      if (isFinite(scaleX) && scaleX > 0.25 && scaleX < 4) x *= scaleX;
+      if (isFinite(scaleY) && scaleY > 0.25 && scaleY < 4) y *= scaleY;
       var geometry = this.renderGeometry || this.updateRenderGeometry(null);
       var visible = geometry && geometry.logicalVisible ? geometry.logicalVisible : { left: this.videoLeft, top: this.videoTop, width: this.videoWidth, height: this.videoHeight };
       var inside = x >= Number(visible.left) && y >= Number(visible.top) && x < Number(visible.left) + Number(visible.width) && y < Number(visible.top) + Number(visible.height);
@@ -1292,6 +1428,8 @@ export default {
       var restartGeneration = ++this.playerRestartGeneration;
       if (this.updateTimer) { clearInterval(this.updateTimer); this.updateTimer = null; }
       if (this.loadingTimeoutTimer) { clearTimeout(this.loadingTimeoutTimer); this.loadingTimeoutTimer = null; }
+      if (this.hideTimer) { clearTimeout(this.hideTimer); this.hideTimer = null; }
+      this.showControls = true;
       this.stopNativeHoleTouchObserver();
       if (this.surfaceController && this.surfaceController.isOpen()) {
         try { this.surfaceController.close(this.surfaceGeneration()); } catch (e) {}
@@ -1421,6 +1559,11 @@ if (!ok) {
       this.surfaceOpened = false;
       this.surfaceInputBackend = 'dom';
       this.applyPlaybackRate();
+      // Some Falcon firmware stops dispatching Canvas DOM touch events once
+      // native postFrame() presentation begins. Observe evdev without
+      // EVIOCGRAB so video controls remain usable while the parent scroller
+      // continues receiving the same physical gesture normally.
+      this.startNativeHoleTouchObserver();
       this.startUpdateTimer();
       this.scheduleHideControls();
       if (this.hasDanmaku) this.startDanmakuEngine();
@@ -1497,6 +1640,7 @@ var detail = '';
             if ((info.position && info.position > 0) || (info.duration && info.duration > 0)) {
               self.hasReceivedFrame = true;
               self.loading = false;
+              self.s6RestartAwaitingPipeline = false;
               if (self.rotationTransition) {
                 self.rotationTransition = false;
                 self.rotationRollbackAttempted = false;
@@ -1508,6 +1652,7 @@ var detail = '';
               }
               self.emitPlayerState(self.isPlaying ? 'playing' : 'paused');
               self.recordVideoPipeline('pipeline', 'playing', self.playStartTime || 0);
+              self.scheduleHideControls();
 if (self.loadingTimeoutTimer) {
                 clearTimeout(self.loadingTimeoutTimer);
                 self.loadingTimeoutTimer = null;
@@ -1579,20 +1724,68 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
     },
 
     startNativeHoleTouchObserver() {
-      if (!this.surfaceController || this.surfaceInputBackend !== 'native' || this.nativeHoleTouchTimer) return;
+      if (this.nativeHoleTouchTimer) {
+        if (this.falconNativeTouchActive) this.configureFalconNativeTouch();
+        return;
+      }
+      if (this.falconSurfaceReady && this.player && typeof this.player.startHoleTouch === 'function'
+          && typeof this.player.pollHoleTouches === 'function') {
+        if (!this.configureFalconNativeTouch()) return;
+        this.falconNativeTouchActive = true;
+        this.surfaceInputBackend = 'native';
+      } else if (!this.surfaceController || this.surfaceInputBackend !== 'native') {
+        return;
+      }
       var self = this;
       this.nativeHoleTouchTimer = setInterval(function () { self.pollNativeHoleTouches(); }, 20);
+    },
+
+    configureFalconNativeTouch() {
+      if (!this.player || typeof this.player.startHoleTouch !== 'function') return false;
+      var geometry = this.renderGeometry || this.updateRenderGeometry(null);
+      var target = geometry && geometry.logicalTarget ? geometry.logicalTarget
+        : { left: this.videoLeft, top: this.videoTop, width: this.videoWidth, height: this.videoHeight };
+      var visible = geometry && geometry.logicalVisible ? geometry.logicalVisible : target;
+      var screenWidth = Math.max(1, Number(this.screenWidth) || 960);
+      var screenHeight = Math.max(1, Number(this.screenHeight) || 266);
+      try {
+        return this.player.startHoleTouch({
+          generation: this.surfaceGeneration(),
+          // Observe the whole screen, then let the shared JS hit-test use the
+          // current Canvas geometry. This avoids reopening evdev while an
+          // inline Canvas scrolls and tolerates firmware touch offsets near
+          // the physical display edges without consuming those touches.
+          logicalRect: { left: 0, top: 0, width: screenWidth, height: screenHeight },
+          visibleRect: visible,
+          screenWidth: screenWidth,
+          screenHeight: screenHeight,
+          touchRotation: Number(this.touchRotation) || 0,
+          touchOffsetX: Math.max(0, Number(this.touchOffsetX) || 0),
+          touchOffsetY: Math.max(0, Number(this.touchOffsetY) || 0),
+          touchDevice: String(this.touchDevice || '')
+        }) === true;
+      } catch (e) { return false; }
     },
 
     stopNativeHoleTouchObserver() {
       if (this.nativeHoleTouchTimer) clearInterval(this.nativeHoleTouchTimer);
       this.nativeHoleTouchTimer = null;
+      if (this.falconNativeTouchActive && this.player && typeof this.player.stopHoleTouch === 'function') {
+        try { this.player.stopHoleTouch(); } catch (e) {}
+      }
+      this.falconNativeTouchActive = false;
     },
 
     pollNativeHoleTouches() {
-      if (!this.surfaceController || this.surfaceInputBackend !== 'native') return;
+      if (this.surfaceInputBackend !== 'native') return;
       var events = [];
-      try { events = this.surfaceController.poll() || []; } catch (e) { events = []; }
+      try {
+        if (this.falconNativeTouchActive && this.player && typeof this.player.pollHoleTouches === 'function') {
+          events = this.player.pollHoleTouches() || [];
+        } else if (this.surfaceController) {
+          events = this.surfaceController.poll() || [];
+        }
+      } catch (e) { events = []; }
       if (!Array.isArray(events)) return;
       for (var i = 0; i < events.length && i < 64; i++) {
         var event = events[i] || {};
@@ -1868,6 +2061,48 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
 
     enterFullscreen() {
       if (!this.embeddedMode || this.isFullscreen || this.falconHostTransition) return;
+      if (this.isCviDevice && this.player && this.falconPlaybackStarted &&
+          typeof this.player.switchSurfaceMode === 'function') {
+        this.falconHostTransition = true;
+        this.showControls = true;
+        this.calculateLayout();
+        var fullTarget = this.cviNativeLogicalRect({
+          left: 0, top: 0, width: this.uiScreenWidth, height: this.uiScreenHeight
+        });
+        var nativeResult = null;
+        try {
+          nativeResult = this.player.switchSurfaceMode({
+            generation: this.surfaceGeneration(), mode: 'fullscreen-native',
+            targetRect: fullTarget, paused: !this.isPlaying
+          });
+        } catch (nativeError) { nativeResult = null; }
+        if (nativeResult && nativeResult.ok) {
+          this.falconFallbackFullscreen = true;
+          this.falconSurfaceReady = true;
+          this.falconInternalHostVisible = false;
+          this.isFullscreen = true;
+          this.falconHostNonce++;
+          this.surfaceInputBackend = 'dom';
+          this.falconHostTransition = false;
+          this.loading = false;
+          this.hasReceivedFrame = true;
+          this.$emit('fullscreen-change', { generation: this.surfaceGeneration(), fullscreen: true });
+          var cviSelf = this;
+          this.$nextTick(function () {
+            if (!cviSelf.isFullscreen || cviSelf.playerPageDestroyed) return;
+            cviSelf.calculateLayout();
+            cviSelf.startNativeHoleTouchObserver();
+            cviSelf.$emit('fullscreen-surface-ready', {
+              generation: cviSelf.surfaceGeneration(), hostToken: 's6-native-vo'
+            });
+            cviSelf.scheduleHideControls();
+            cviSelf.emitPlayerState(cviSelf.isPlaying ? 'playing' : 'paused');
+          });
+          return;
+        }
+        this.falconHostTransition = false;
+        this.recordVideoPipeline('s6_native_vo', 'switch_failed', this.playStartTime || 0);
+      }
       this.falconHostTransition = true;
       this.falconSurfaceReady = false;
       this.falconHostNonce++;
@@ -1877,13 +2112,26 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
       var self = this;
       this.$nextTick(function () {
         self.calculateLayout();
-        setTimeout(function () {
+        if (self.falconHandoffTimer) clearTimeout(self.falconHandoffTimer);
+        // The parent-owned inline Canvas must finish beforeDestroy/detach
+        // before the process-wide constructor hook is armed for fullscreen.
+        // Falcon destroys native views after Vue's render turn, so leave one
+        // short, bounded hand-off window instead of racing both CanvasViews.
+        self.falconHandoffTimer = setTimeout(function () {
+          self.falconHandoffTimer = null;
           if (self.playerPageDestroyed || !self.isFullscreen) return;
           if (self.falconSurfaceError) {
             // Window Canvas failures are never hidden behind a legacy window
             // renderer. Fullscreen remains usable through the established X7
             // KMS / S6 framebuffer path.
             self.falconFallbackFullscreen = true;
+            // Native KMS/framebuffer fallback is a fully interactive
+            // fullscreen backend. Do not gate its Vue controls and tap layer
+            // on Falcon Canvas readiness, otherwise the video plays while
+            // return/play/seek controls can never be shown.
+            self.falconSurfaceReady = true;
+            self.falconHostTransition = false;
+            self.showControls = true;
             self.falconInternalHostVisible = false;
             if (!self.falconPlaybackStarted) {
               self.falconPlaybackStarted = true;
@@ -1906,10 +2154,9 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
             self.falconInternalHostVisible = true;
           }
           self.surfaceInputBackend = 'dom';
-          self.falconHostTransition = false;
           self.scheduleHideControls();
           self.emitPlayerState(self.isPlaying ? 'playing' : 'paused');
-        }, 0);
+        }, 64);
       });
     },
 
@@ -1921,20 +2168,24 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
       this.showControls = true;
       var self = this;
       this.$nextTick(function () {
-        self.isFullscreen = false;
-        self.falconHostNonce++;
-        self.calculateLayout();
-        self.falconExternalHostToken = 'bili-inline-' + self.surfaceGeneration() + '-' + self.falconHostNonce;
-        self.$emit('fullscreen-change', { generation: self.surfaceGeneration(), fullscreen: false });
-        self.$emit('falcon-inline-request', {
-          generation: self.surfaceGeneration(), hostToken: self.falconExternalHostToken,
-          width: Math.max(2, Math.floor(Number(self.videoWidth) || 300)),
-          height: Math.max(2, Math.floor(Number(self.videoHeight) || 169))
-        });
-        self.falconHostTransition = false;
-        self.surfaceInputBackend = 'dom';
-        self.scheduleHideControls();
-        self.emitPlayerState(self.isPlaying ? 'playing' : 'paused');
+        if (self.falconHandoffTimer) clearTimeout(self.falconHandoffTimer);
+        self.falconHandoffTimer = setTimeout(function () {
+          self.falconHandoffTimer = null;
+          if (self.playerPageDestroyed || !self.isFullscreen) return;
+          self.isFullscreen = false;
+          self.falconHostNonce++;
+          self.calculateLayout();
+          self.falconExternalHostToken = 'bili-inline-' + self.surfaceGeneration() + '-' + self.falconHostNonce;
+          self.$emit('fullscreen-change', { generation: self.surfaceGeneration(), fullscreen: false });
+          self.$emit('falcon-inline-request', {
+            generation: self.surfaceGeneration(), hostToken: self.falconExternalHostToken,
+            width: Math.max(2, Math.floor(Number(self.videoWidth) || 300)),
+            height: Math.max(2, Math.floor(Number(self.videoHeight) || 169))
+          });
+          self.surfaceInputBackend = 'dom';
+          self.scheduleHideControls();
+          self.emitPlayerState(self.isPlaying ? 'playing' : 'paused');
+        }, 64);
       });
     },
 
@@ -2411,6 +2662,7 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
       if (this.loadingTimeoutTimer) clearTimeout(this.loadingTimeoutTimer);  // ★ 新增
       if (this.renderRectRetryTimer) clearTimeout(this.renderRectRetryTimer);
       if (this.gestureTimer) clearTimeout(this.gestureTimer);
+      if (this.falconHandoffTimer) clearTimeout(this.falconHandoffTimer);
       if (this.danmakuTimer) clearInterval(this.danmakuTimer);
       if (this.surfaceController && this.surfaceController.isOpen()) {
         try { this.surfaceController.close(this.surfaceGeneration()); } catch (e) {}
@@ -2575,5 +2827,10 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
 .play-icon-img { width: 24px; height: 24px; }
 .time-current { width: 42px; color: #dddddd; font-size: 12px; text-align: center; margin-left: 4px; margin-right: 6px; }
 .time-total { width: 68px; color: #dddddd; font-size: 12px; text-align: center; margin-left: 5px; padding-right: 18px; }
-.video-seekbar { flex: 1; height: 40px; }
+.video-seekbar { height: 40px; flex-shrink: 0; }
+.cvi-seekbar-shell { position: relative; height: 40px; flex-shrink: 0; justify-content: center; }
+.cvi-seekbar-track { position: relative; width: 100%; height: 4px; border-radius: 2px; background-color: rgba(255,255,255,0.30); overflow: visible; }
+.cvi-seekbar-active { position: absolute; left: 0; top: 0; height: 4px; border-radius: 2px; background-color: #FF6699; }
+.cvi-seekbar-handle { position: absolute; top: -5px; width: 14px; height: 14px; border-radius: 7px; background-color: #ffffff; }
+.cvi-seekbar-input { position: absolute; left: 0; top: 0; height: 40px; opacity: 0; }
 </style>

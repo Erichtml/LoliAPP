@@ -361,6 +361,8 @@ bool FalconVideoSurfaceHost::attach(uint32_t generation, const std::string& host
     if (width < 2 || height < 2 || width > 1920 || height > 1080) { failLocked("invalid_dimensions"); return false; }
     if (!jsHandler_.get()) { failLocked("js_handler_unavailable"); return false; }
     if (!installHooksLocked()) return false;
+    if (handoffGeneration_ && handoffGeneration_ != generation) clearHandoffFrameLocked();
+    if (generation_ == generation && firstFrame_ && falconPixels_) captureHandoffFrameLocked(generation);
     destroyBitmapLocked();
     view_ = nullptr; candidates_.clear(); generation_ = generation; hostToken_ = hostToken;
     width_ = width; height_ = height; sourceWidth_ = sourceHeight_ = 0;
@@ -369,7 +371,6 @@ bool FalconVideoSurfaceHost::attach(uint32_t generation, const std::string& host
     sampledNonBlack_ = sampledOpaque_ = 0;
     sequence_ = 0;
     attached_ = false; firstFrame_ = false; frameReady_ = false; visible_ = true;
-    presentTaskPending_.store(false);
     armed_ = true;
     state_ = "waiting_for_canvas"; errorCategory_.clear();
     const uint32_t pendingGeneration = generation_;
@@ -395,6 +396,7 @@ bool FalconVideoSurfaceHost::update(uint32_t generation, const std::string& host
 bool FalconVideoSurfaceHost::detach(uint32_t generation, const std::string& hostToken) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (generation != generation_ || hostToken != hostToken_) return false;
+    if (firstFrame_ && falconPixels_) captureHandoffFrameLocked(generation);
     armed_ = false; attached_ = false; visible_ = false; view_ = nullptr; candidates_.clear();
     generation_ = 0; hostToken_.clear(); state_ = hooksInstalled_ ? "ready" : "unchecked";
     errorCategory_.clear();
@@ -407,8 +409,8 @@ void FalconVideoSurfaceHost::releaseAll() {
     armed_ = false; attached_ = false; visible_ = false; view_ = nullptr; candidates_.clear();
     generation_ = 0; hostToken_.clear();
     nextInlineFrameNs_ = 0;
-    presentTaskPending_.store(false);
     destroyBitmapLocked();
+    clearHandoffFrameLocked();
     state_ = hooksInstalled_ ? "ready" : "unchecked";
     errorCategory_.clear();
 }
@@ -492,6 +494,59 @@ void FalconVideoSurfaceHost::destroyBitmapLocked() {
     frameReady_ = false;
 }
 
+void FalconVideoSurfaceHost::captureHandoffFrameLocked(uint32_t generation) {
+    if (!generation || !falconPixels_ || width_ < 2 || height_ < 2) return;
+    const size_t bytes = static_cast<size_t>(width_) * height_ * 4U;
+    try {
+        handoffFrame_.assign(falconPixels_, falconPixels_ + bytes);
+        handoffGeneration_ = generation;
+        handoffWidth_ = width_;
+        handoffHeight_ = height_;
+    } catch (...) {
+        clearHandoffFrameLocked();
+    }
+}
+
+void FalconVideoSurfaceHost::clearHandoffFrameLocked() {
+    handoffFrame_.clear();
+    handoffFrame_.shrink_to_fit();
+    handoffGeneration_ = 0;
+    handoffWidth_ = 0;
+    handoffHeight_ = 0;
+}
+
+bool FalconVideoSurfaceHost::restoreHandoffFrameLocked() {
+    if (!falconPixels_ || handoffGeneration_ != generation_ || handoffWidth_ < 2 || handoffHeight_ < 2) return false;
+    const size_t expected = static_cast<size_t>(handoffWidth_) * handoffHeight_ * 4U;
+    if (handoffFrame_.size() != expected) {
+        clearHandoffFrameLocked();
+        return false;
+    }
+    std::memset(falconPixels_, 0, static_cast<size_t>(width_) * height_ * 4U);
+    const double scale = std::min(static_cast<double>(width_) / handoffWidth_,
+                                  static_cast<double>(height_) / handoffHeight_);
+    const int fittedWidth = std::max(1, std::min(width_, static_cast<int>(handoffWidth_ * scale + 0.5)));
+    const int fittedHeight = std::max(1, std::min(height_, static_cast<int>(handoffHeight_ * scale + 0.5)));
+    const int offsetX = (width_ - fittedWidth) / 2;
+    const int offsetY = (height_ - fittedHeight) / 2;
+    for (int y = 0; y < fittedHeight; ++y) {
+        const int sy = std::min(handoffHeight_ - 1,
+                                static_cast<int>((static_cast<int64_t>(y) * handoffHeight_) / fittedHeight));
+        uint32_t* dst = reinterpret_cast<uint32_t*>(falconPixels_ + static_cast<size_t>(y + offsetY) * width_ * 4U) + offsetX;
+        const uint32_t* src = reinterpret_cast<const uint32_t*>(handoffFrame_.data() + static_cast<size_t>(sy) * handoffWidth_ * 4U);
+        for (int x = 0; x < fittedWidth; ++x) {
+            dst[x] = src[std::min(handoffWidth_ - 1,
+                                  static_cast<int>((static_cast<int64_t>(x) * handoffWidth_) / fittedWidth))] | 0xff000000U;
+        }
+    }
+    clearHandoffFrameLocked();
+    samplePixelsLocked();
+    ++sequence_;
+    ++convertedFrames_;
+    frameReady_ = true;
+    return true;
+}
+
 void FalconVideoSurfaceHost::samplePixelsLocked() {
     sampledNonBlack_ = sampledOpaque_ = 0;
     if (!falconPixels_ || width_ <= 0 || height_ <= 0) return;
@@ -506,59 +561,12 @@ void FalconVideoSurfaceHost::samplePixelsLocked() {
 }
 
 bool FalconVideoSurfaceHost::acceptFrameTimingLocked() {
-    // A small Falcon Canvas invalidates and recomposites the surrounding Vue
-    // tree for every postFrame. On X7 this saturated the UI looper at ~92%:
-    // a 30 fps source was displayed with irregular 23-27 fps cadence and made
-    // controls/scrolling visibly stutter. Shape only inline-size presentation
-    // to a 24 fps cadence and skip before RGA/CPU conversion. 20 fps protected
-    // the UI but was itself visibly choppy on camera pans; 24 fps keeps the
-    // Falcon looper below saturation while preserving cinematic source motion.
-    // Fullscreen and larger standalone surfaces remain source-rate and uncapped.
-    const bool inlineSurface = width_ <= 480 && height_ <= 320;
-    if (!inlineSurface) {
-        nextInlineFrameNs_ = 0;
-        return true;
-    }
-    constexpr int64_t intervalNs = 41666667LL;
-    const int64_t nowNs = std::chrono::duration_cast<std::chrono::nanoseconds>(
-        std::chrono::steady_clock::now().time_since_epoch()).count();
-    if (!nextInlineFrameNs_) {
-        nextInlineFrameNs_ = nowNs + intervalNs;
-        return true;
-    }
-    if (nowNs < nextInlineFrameNs_) return false;
-    // Preserve the ideal cadence rather than setting next=now+interval. For a
-    // 30 fps source this yields a stable 24 fps cadence instead of drifting
-    // toward a lower integer divisor.
-    nextInlineFrameNs_ += intervalNs;
-    if (nextInlineFrameNs_ < nowNs - intervalNs * 2) {
-        nextInlineFrameNs_ = nowNs + intervalNs;
-    }
+    // Do not impose a synthetic presentation frame rate. Decoder timestamps
+    // remain authoritative. Decoder threads only publish the latest prepared
+    // frame; the JS/Falcon bridge pump provides bounded backpressure when UI
+    // composition is slower than the media source.
+    nextInlineFrameNs_ = 0;
     return true;
-}
-
-void FalconVideoSurfaceHost::schedulePresentationLocked() {
-    if (!frameReady_ || !attached_ || !visible_ || !view_ || !jsHandler_.get()) return;
-    if (presentTaskPending_.exchange(true)) return;
-    const uint32_t pendingGeneration = generation_;
-    const std::string pendingToken = hostToken_;
-    JQuick::sp<JQuick::Handler> handler = jsHandler_;
-    auto* task = new JQuick::std::FunctionalTask([pendingGeneration, pendingToken]() {
-        FalconVideoSurfaceHost& host = FalconVideoSurfaceHost::instance();
-        // This task runs on the same QuickJS/Falcon looper as bridge calls.
-        // pump() performs the synchronous postFrame hand-off and validates the
-        // captured generation/token before touching CanvasView.
-        host.pump(pendingGeneration, pendingToken);
-        std::lock_guard<std::mutex> lock(host.mutex_);
-        host.presentTaskPending_.store(false);
-        // If a decoder frame arrived while this task was queued or presenting,
-        // schedule exactly one follow-up for the newest frame.
-        host.schedulePresentationLocked();
-    });
-    if (!handler->post(task)) {
-        presentTaskPending_.store(false);
-        delete task;
-    }
 }
 
 bool FalconVideoSurfaceHost::submitBgra(const uint8_t* pixels, int width, int height, int stride) {
@@ -602,7 +610,9 @@ bool FalconVideoSurfaceHost::submitBgra(const uint8_t* pixels, int width, int he
     ++sequence_;
     frameReady_ = true;
     ++convertedFrames_;
-    schedulePresentationLocked();
+    // CanvasView invalidation is reliable only when postFrame runs inside the
+    // JS bridge call context used by the device-proven probe. The decoder is
+    // therefore publication-only and must not consume frameReady_ itself.
     return true;
 }
 
@@ -625,7 +635,9 @@ bool FalconVideoSurfaceHost::submitNv12(const uint8_t* pixels, int width, int he
     ++sequence_;
     frameReady_ = true;
     ++convertedFrames_;
-    schedulePresentationLocked();
+    // The JS display pump consumes this newest frame. This prevents an
+    // ineffective decoder-triggered Handler task from clearing frameReady_
+    // before Falcon repaints the Canvas in the real UI tree.
     return true;
 }
 
@@ -643,10 +655,12 @@ bool FalconVideoSurfaceHost::pump(uint32_t generation, const std::string& hostTo
     // Decoder-side latest-frame-wins backpressure remains authoritative.
     if (!falconBitmap_ && !allocateBitmapLocked()) return false;
     if (presentedFrames_ == 0 && !frameReady_) {
-        // Opaque black is the production self-test. It verifies that Falcon
-        // can retain the Bitmap without exposing a diagnostic checkerboard.
-        uint32_t* pixels = reinterpret_cast<uint32_t*>(falconPixels_);
-        std::fill(pixels, pixels + static_cast<size_t>(width_) * height_, 0xff000000U);
+        if (!restoreHandoffFrameLocked()) {
+            // Opaque black is the production self-test when there is no prior
+            // frame to hand over (a genuinely new playback session).
+            uint32_t* pixels = reinterpret_cast<uint32_t*>(falconPixels_);
+            std::fill(pixels, pixels + static_cast<size_t>(width_) * height_, 0xff000000U);
+        }
     }
     if (presentedFrames_ > 0 && !frameReady_) return false;
     // postFrame synchronously copies this Bitmap into CanvasView's private
@@ -674,6 +688,19 @@ bool FalconVideoSurfaceHost::selectMatchingCandidateLocked() {
     // layout scale.
     if (candidates_.size() == 1U && candidates_.front()) {
         view_ = candidates_.front();
+        // S6 lays out the 936px Falcon design canvas at 640 physical pixels.
+        // Converting every software-decoded frame to the design size and then
+        // asking CanvasView to shrink it again wastes more than half of the
+        // pixel work, which is especially visible in fullscreen.  Use the
+        // actual CanvasView backing size when the layout scale is substantial;
+        // X7's small 300->308 rounding stays on the requested dimensions.
+        const int viewWidth = gViewGetWidth ? gViewGetWidth(view_) : 0;
+        const int viewHeight = gViewGetHeight ? gViewGetHeight(view_) : 0;
+        if (viewWidth >= 2 && viewHeight >= 2 &&
+            (width_ > viewWidth * 6 / 5 || height_ > viewHeight * 6 / 5)) {
+            width_ = viewWidth;
+            height_ = viewHeight;
+        }
         attached_ = true;
         armed_ = false;
         state_ = "canvas_captured";
