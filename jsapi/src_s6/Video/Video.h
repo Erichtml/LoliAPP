@@ -106,6 +106,12 @@ public:
     void unbindRgbSurface(JQUTIL_NS::JQFunctionInfo& info);
     void switchSurfaceMode(JQUTIL_NS::JQFunctionInfo& info);
     void getSurfaceStatus(JQUTIL_NS::JQFunctionInfo& info);
+    void getFalconSurfaceCapabilities(JQUTIL_NS::JQFunctionInfo& info);
+    void attachFalconSurface(JQUTIL_NS::JQFunctionInfo& info);
+    void getFalconSurfaceStatus(JQUTIL_NS::JQFunctionInfo& info);
+    void pumpFalconSurface(JQUTIL_NS::JQFunctionInfo& info);
+    void updateFalconSurface(JQUTIL_NS::JQFunctionInfo& info);
+    void detachFalconSurface(JQUTIL_NS::JQFunctionInfo& info);
     void getInfo(JQUTIL_NS::JQFunctionInfo& info);// → {position, duration}
     void getState(JQUTIL_NS::JQFunctionInfo& info);// → {state, error, message}
 

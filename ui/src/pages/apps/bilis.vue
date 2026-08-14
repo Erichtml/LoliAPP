@@ -1,17 +1,7 @@
 <template>
   <div ref="appRoot" class="app">
-    <!--
-      X7 only exposes the native KMS plane through a hole owned by the page
-      root.  Keeping this outside the detail scroller avoids an opaque modal
-      ancestor covering a correctly playing video plane.
-    -->
     <div v-if="inlinePlayerFullscreen && inlinePlayerSession" class="bili-fullscreen-underlay" :style="inlineFullscreenStageStyle"></div>
-    <!-- Falcon only punches a KMS window when the literal hole belongs to the
-         page SFC.  A hole rendered from a child component compiles but is
-         swallowed by the parent's UI plane on X7/S6.  Keep these holes passive
-         and let VideoSurface own every lifecycle, control and touch decision. -->
-    <hole v-for="(holeStyle, holeIndex) in inlineVideoHoleStyles" :key="'video-surface-hole-' + holeIndex" :style="holeStyle"></hole>
-    <VideoPlayerSurface :key="'bili-player-' + inlinePlayerGeneration" ref="inlineVideoPlayer" v-if="inlinePlayerSession" :embedded-session="inlinePlayerSession" :inline-rect="inlinePlayerRect" :ui-viewport-width="uiViewportWidth" :ui-viewport-height="uiViewportHeight" :render-hole="false" :use-rgb-surface="false" :danmaku-mode="inlineDanmakuMode" @player-state="onInlinePlayerState" @render-geometry="onInlineRenderGeometry" @native-hole-touch="onInlineNativeHoleTouch" @seek-result="onInlineSeekResult" @placeholder-state="onInlinePlaceholderState" @embedded-close="stopInlinePlayer"></VideoPlayerSurface>
+    <VideoPlayerSurface :key="'bili-player-' + inlinePlayerGeneration" ref="inlineVideoPlayer" v-if="inlinePlayerSession" :embedded-session="inlinePlayerSession" :inline-rect="inlinePlayerRect" :ui-viewport-width="uiViewportWidth" :ui-viewport-height="uiViewportHeight" :render-hole="false" :danmaku-mode="inlineDanmakuMode" @falcon-inline-request="onFalconInlineRequest" @fullscreen-change="onInlineFullscreenChange" @player-state="onInlinePlayerState" @render-geometry="onInlineRenderGeometry" @native-hole-touch="onInlineNativeHoleTouch" @seek-result="onInlineSeekResult" @embedded-close="stopInlinePlayer"></VideoPlayerSurface>
     <div v-if="inlinePlayerFullscreen && !inlinePlayerHasFrame && (inlinePlayerState === 'resolving' || inlinePlayerState === 'loading')" class="bili-fullscreen-loading" :style="inlineFullscreenLoadingStyle">
       <div class="bili-fullscreen-loading-spinner"></div><text class="bili-fullscreen-loading-txt">加载中...</text>
     </div>
@@ -334,14 +324,30 @@
       <div class="pn pn-full" :style="detailPanelStyle">
         <scroller class="dt-left" :style="detailLeftStyle" scroll-direction="vertical" show-scrollbar="true" :scrollable="!inlinePlayerFullscreen" :scrollEventInterval="34" @scroll="onDetailLeftScroll" @scrollstart="onDetailLeftScrollStart" @scrollend="onDetailLeftScrollEnd">
           <div class="dt-cover-wrap" :style="detailCoverStyle" @click="onDetailCoverActivate" @tap="onDetailCoverActivate">
-            <VideoSurfacePlaceholder v-if="inlinePlaceholderSuspended" :width="detailCoverWidth" :height="detailCoverHeight" :cover="detailCoverUrl" :snapshot="inlinePlaceholderSnapshot" :paused="true" @resume="resumeInlinePlaceholder"></VideoSurfacePlaceholder>
-            <image v-else-if="(!inlinePlayerSession || !inlinePlayerHoleVisible || inlineNativeScrollHidden) && detailCoverUrl" :key="detailCoverUrl" class="dt-cover-image" :style="detailCoverStyle" :src="detailCoverUrl" resize="contain" mode="aspectFit" @load="onDetailCoverLoad" @error="onDetailCoverError"></image>
-            <div v-else-if="!inlinePlayerSession || !inlinePlayerHoleVisible || inlineNativeScrollHidden" class="dt-cover-image cover-placeholder" :style="detailCoverStyle"><text class="cover-placeholder-txt">暂无封面</text></div>
-            <div v-if="!inlinePlayerSession && detailCoverUrl && !detailCoverLoaded" class="dt-cover-pending" :style="detailCoverStyle"><text class="dt-cover-pending-txt">封面加载中</text></div>
-            <div v-if="(!inlinePlayerSession && inlinePlayerState !== 'resolving') || inlinePlayerState === 'ended'" class="bili-cover-play" :style="detailCoverStyle">
+            <FalconVideoCanvasHost v-if="inlineFalconHostVisible" :key="inlineFalconHostRequest.hostToken" class="bili-inline-falcon-canvas" :generation="inlineFalconHostRequest.generation" :host-token="inlineFalconHostRequest.hostToken" :width="inlineFalconHostRequest.width" :height="inlineFalconHostRequest.height" :visible="true" :capture-move="false" :canvas-style="inlineFalconCanvasStyle" @ready="onInlineFalconReady" @first-frame="onInlineFalconFirstFrame" @error="onInlineFalconError" @surface-click="onInlineFalconClick" @surface-touch="onInlineFalconTouch"></FalconVideoCanvasHost>
+            <image v-if="!inlinePlayerHasFrame && detailCoverUrl" :key="detailCoverUrl" class="dt-cover-image" :style="detailCoverStyle" :src="detailCoverUrl" resize="contain" mode="aspectFit" @load="onDetailCoverLoad" @error="onDetailCoverError"></image>
+            <div v-else-if="!inlinePlayerHasFrame && !detailCoverUrl" class="dt-cover-image cover-placeholder" :style="detailCoverStyle"><text class="cover-placeholder-txt">暂无封面</text></div>
+            <div v-if="!inlinePlayerSession && detailCoverUrl && !detailCoverLoaded" class="dt-cover-pending" :style="detailCoverOverlayStyle"><text class="dt-cover-pending-txt">封面加载中</text></div>
+            <div v-if="(!inlinePlayerSession && inlinePlayerState !== 'resolving') || inlinePlayerState === 'ended'" class="bili-cover-play" :style="detailCoverOverlayStyle">
               <image class="bili-cover-play-image" :src="require('../../res/bilis/bili_tv_play.png')" resize="contain" mode="aspectFit"></image>
             </div>
-            <div v-if="!inlinePlayerFullscreen && ((!inlinePlayerSession && inlinePlayerState === 'resolving') || (inlinePlayerSession && !inlinePlayerHoleVisible && inlinePlayerState !== 'ended'))" class="bili-cover-loading" :style="detailCoverStyle"><text class="bili-cover-loading-txt">{{ inlinePlayerSession ? '加载视频中...' : '获取视频中...' }}</text></div>
+            <div v-if="!inlinePlayerFullscreen && ((!inlinePlayerSession && inlinePlayerState === 'resolving') || (inlinePlayerSession && !inlinePlayerHoleVisible && inlinePlayerState !== 'ended' && !inlinePlayerHasFrame))" class="bili-cover-loading" :style="detailCoverLoadingStyle"><text class="bili-cover-loading-txt">{{ inlinePlayerSession ? '加载视频中...' : '获取视频中...' }}</text></div>
+            <div v-if="inlinePlayerSession && inlineFalconHostReady && !inlinePlayerFullscreen && inlineControlsVisible && inlinePlayerState !== 'ended'" class="bili-inline-controls-local">
+              <div class="bili-player-window-back bili-player-icon-btn" @click="leaveInlinePlayerDetail" @tap="leaveInlinePlayerDetail"><image class="bili-player-back-icon" :src="inlineBackIcon" mode="aspectFit"></image></div>
+              <div class="bili-window-play-float bili-player-icon-btn" @click="toggleInlinePlayback(false)" @tap="toggleInlinePlayback(false)"><image class="bili-player-play-icon" :src="inlinePlayerState === 'playing' ? inlinePauseIcon : inlinePlayIcon" mode="aspectFit"></image></div>
+              <div class="bili-window-progress-float" :style="inlineWindowProgressStyle">
+                <div class="bili-window-time-row"><text class="bili-window-time-pill">{{ formatInlinePlayerTime(inlinePlayerPosition) }}</text><text class="bili-window-time-pill">{{ formatInlinePlayerTime(inlinePlayerDuration) }}</text></div>
+                <seekbar class="bili-window-seek" :min="0" :max="inlinePlayerDuration || 1" :value="inlinePlayerPosition" active-color="#FF6699" background-color="rgba(255,255,255,0.42)" :track-size="3" :handle-size="14" handle-color="#ffffff" @changing="onInlineSeekChanging" @change="onInlineSeekChange"></seekbar>
+              </div>
+              <div class="bili-window-full-float bili-player-icon-btn" @click="enterInlineFullscreen" @tap="enterInlineFullscreen">
+                <div class="bili-fullscreen-icon"><div class="bili-fullscreen-corner bili-fullscreen-tl"></div><div class="bili-fullscreen-corner bili-fullscreen-tr"></div><div class="bili-fullscreen-corner bili-fullscreen-bl"></div><div class="bili-fullscreen-corner bili-fullscreen-br"></div></div>
+              </div>
+            </div>
+            <div v-if="inlinePlayerSession && !inlinePlayerFullscreen && inlineSwipeState.phase === 'swiping'" class="bili-player-swipe-preview bili-inline-preview-local">
+              <text class="bili-player-swipe-arrow">{{ inlineSwipeDelta >= 0 ? '▶▶' : '◀◀' }}</text>
+              <text class="bili-player-swipe-delta">{{ inlineSwipeDelta >= 0 ? '+' : '' }}{{ Math.round(inlineSwipeDelta / 1000) }}秒</text>
+              <text class="bili-player-swipe-time">{{ formatInlinePlayerTime(inlineSwipeTarget) }} / {{ formatInlinePlayerTime(inlinePlayerDuration) }}</text>
+            </div>
           </div>
           <div v-if="hasVideoOwner" class="dt-owner-row">
             <div class="dt-owner-identity" @click="onVideoOwnerClick" @tap="onVideoOwnerClick">
@@ -489,7 +495,7 @@ import { BILI_API_URL, openKeyboard } from '../../res/base.js';
 import { clearDesktopActivity, markDesktopActivity } from '../../res/activity-status.js';
 import { isValidQrDataUrl, makeQrDataUrlAsync } from '../../res/qr_async.js';
 import VideoPlayerSurface from '../../components/video/VideoSurface.vue';
-import VideoSurfacePlaceholder from '../../components/video/VideoSurfacePlaceholder.vue';
+import FalconVideoCanvasHost from '../../components/video/FalconVideoCanvasHost.vue';
 import { calculateFalconDesignViewport, calculateSwipeSeek, containVideoRect, swipeActivationThreshold } from '../../res/video_geometry.js';
 import { isCvi } from '../../res/version.js';
 import brightnessNative from 'brightness';
@@ -530,7 +536,7 @@ function nativePercent(value, keys) {
 }
 
 export default {
-  components: { VideoPlayerSurface: VideoPlayerSurface, VideoSurfacePlaceholder: VideoSurfacePlaceholder },
+  components: { VideoPlayerSurface: VideoPlayerSurface, FalconVideoCanvasHost: FalconVideoCanvasHost },
   onShow: function () {
     markDesktopActivity(this, 'apps_bilis');
     if (this.restoreBackgroundAudioState) this.restoreBackgroundAudioState();
@@ -586,10 +592,10 @@ export default {
       detailCoverWidth: 300,
       detailCoverHeight: 169,
       inlinePlayerSession: null,
+      inlineFalconHostRequest: null,
+      inlineFalconHostReady: false,
       inlinePlayerHasFrame: false,
       inlinePlayerState: 'idle',
-      inlinePlaceholderSuspended: false,
-      inlinePlaceholderSnapshot: null,
       inlineNativeScrollHidden: false,
       inlinePauseIcon: require('../../res/video/bf.png'),
       inlinePlayIcon: require('../../res/video/play.png'),
@@ -744,6 +750,20 @@ export default {
         backgroundColor: this.inlinePlayerHoleVisible ? 'transparent' : '#000000'
       };
     },
+    detailCoverOverlayStyle: function () {
+      return {
+        width: (Number(this.detailCoverWidth) || 300) + 'px',
+        height: (Number(this.detailCoverHeight) || 169) + 'px',
+        backgroundColor: 'transparent'
+      };
+    },
+    detailCoverLoadingStyle: function () {
+      return {
+        width: (Number(this.detailCoverWidth) || 300) + 'px',
+        height: (Number(this.detailCoverHeight) || 169) + 'px',
+        backgroundColor: 'rgba(0,0,0,0.48)'
+      };
+    },
     detailPanelStyle: function () {
       return {
         width: this.fullscreenLogicalWidth + 'px',
@@ -765,6 +785,27 @@ export default {
       var inViewport = this.inlinePlayerFullscreen || (Number(rect.top) + Number(rect.height) > 0 && Number(rect.top) < this.fullscreenLogicalHeight);
       return !!this.inlinePlayerSession && !this.inlineNativeScrollHidden && !!this.inlinePlayerHasFrame && inViewport &&
         ['playing', 'paused'].indexOf(this.inlinePlayerState) >= 0;
+    },
+    inlineFalconHostVisible: function () {
+      var request = this.inlineFalconHostRequest;
+      return !!(request && this.inlinePlayerSession && !this.inlinePlayerFullscreen &&
+        Number(request.generation) === Number(this.inlinePlayerSession.generation));
+    },
+    inlineFalconCanvasStyle: function () {
+      return {
+        // Device-proven CanvasView::postFrame only repaints a Canvas that
+        // participates in Falcon's normal layout tree. Keep the video Canvas
+        // in flow; cover/loading/control siblings remain absolutely overlaid.
+        position: 'relative',
+        width: (Number(this.detailCoverWidth) || 300) + 'px',
+        height: (Number(this.detailCoverHeight) || 169) + 'px',
+        // Falcon's native CanvasView does not reliably repaint when a Vue
+        // opacity transition changes it from 0 to 1. Keep the native view
+        // visible from construction and place the cover/loading layers above
+        // it until the first decoded frame is confirmed instead.
+        opacity: 1,
+        backgroundColor: '#000000'
+      };
     },
     inlinePlayerVisibleRect: function () {
       var geometry = this.inlineRenderGeometry;
@@ -796,7 +837,7 @@ export default {
       // hides it, so users observe audio with a permanently black cover area.
       // S6 draws directly to the framebuffer and does not support Falcon
       // holes. X7 needs a root-owned hole in both inline and fullscreen mode.
-      if (isCvi || !this.inlinePlayerSession || this.inlinePlaceholderSuspended || this.inlineNativeScrollHidden) return [];
+      if (isCvi || !this.inlinePlayerSession || this.inlineNativeScrollHidden) return [];
       var targetRect = this.inlinePlayerRect;
       var inViewport = this.inlinePlayerFullscreen || (Number(targetRect.top) + Number(targetRect.height) > 0 && Number(targetRect.top) < this.fullscreenLogicalHeight);
       if (!inViewport) return [];
@@ -1174,6 +1215,57 @@ export default {
       this.inlinePlayerGeneration++;
       this.getVideoUrl();
     },
+    onFalconInlineRequest: function (payload) {
+      if (!this.inlinePlayerSession || !payload) return;
+      if (Number(payload.generation) !== Number(this.inlinePlayerSession.generation)) return;
+      this.inlineFalconHostRequest = {
+        generation: Number(payload.generation),
+        hostToken: String(payload.hostToken || ''),
+        width: Math.max(2, Number(payload.width) || Number(this.detailCoverWidth) || 300),
+        height: Math.max(2, Number(payload.height) || Number(this.detailCoverHeight) || 169)
+      };
+      // Falcon seekbar is Canvas-backed too. Keep all progress controls
+      // unmounted while the process-wide constructor hook is armed so the
+      // next CanvasView can only be the video host created above.
+      this.inlineFalconHostReady = false;
+    },
+    onInlineFalconReady: function (payload) {
+      if (!this.inlinePlayerSession || Number(payload && payload.generation) !== Number(this.inlinePlayerSession.generation)) return;
+      if (!this.inlineFalconHostRequest || String(payload && payload.hostToken || '') !== String(this.inlineFalconHostRequest.hostToken || '')) return;
+      this.inlineFalconHostReady = true;
+      var player = this.getInlinePlayerRef();
+      if (!player || typeof player.onFalconHostReady !== 'function') return;
+      player.onFalconHostReady(payload);
+    },
+    onInlineFalconFirstFrame: function (payload) {
+      if (!this.inlinePlayerSession || Number(payload && payload.generation) !== Number(this.inlinePlayerSession.generation)) return;
+      this.inlinePlayerHasFrame = true;
+      var player = this.getInlinePlayerRef();
+      if (player && typeof player.onFalconFirstFrame === 'function') player.onFalconFirstFrame(payload);
+    },
+    onInlineFalconError: function (payload) {
+      if (!this.inlinePlayerSession || Number(payload && payload.generation) !== Number(this.inlinePlayerSession.generation)) return;
+      this.videoUrl = '当前固件不支持窗口播放，可进入全屏播放';
+      this.inlineFalconHostReady = false;
+      var player = this.getInlinePlayerRef();
+      if (player && typeof player.onFalconHostError === 'function') player.onFalconHostError(payload);
+    },
+    onInlineFalconClick: function (payload) {
+      // Inline Canvas input belongs to the Bili page gesture state machine.
+      // VideoSurface.onOwnedScreenGesture intentionally ignores embedded
+      // sessions, so forwarding there made every click/tap disappear.
+      this.onInlineSurfaceGesture(String(payload && payload.type || 'click'));
+    },
+    onInlineFalconTouch: function (payload) {
+      var player = this.getInlinePlayerRef();
+      if (!player || typeof player.onFallbackSurfaceTouch !== 'function') return;
+      player.onFallbackSurfaceTouch(String(payload && payload.phase || ''), payload && payload.event);
+    },
+    onInlineFullscreenChange: function (payload) {
+      if (!this.inlinePlayerSession || Number(payload && payload.generation) !== Number(this.inlinePlayerSession.generation)) return;
+      this.inlinePlayerFullscreen = !!(payload && payload.fullscreen);
+      if (this.inlinePlayerFullscreen) this.inlineFalconHostRequest = null;
+    },
     onInlinePlayerState: function (payload) {
       if (!this.inlinePlayerSession) return;
       var sessionGeneration = Number(payload && payload.sessionGeneration) || 0;
@@ -1205,22 +1297,9 @@ export default {
       if (state === 'error') {
         this.videoUrl = (payload && payload.message) ? String(payload.message).split('\n')[0] : '视频播放失败，请点击封面重试';
         this.inlinePlayerSession = null;
+        this.inlineFalconHostReady = false;
         this.inlinePlayerHasFrame = false;
       }
-      if (state === 'paused' && !this.inlinePlaceholderSuspended) this.scheduleInlineViewportUpdate(true);
-      else if (state === 'playing') this.commitInlinePlayerAtFixedPosition();
-    },
-    onInlinePlaceholderState: function (payload) {
-      var generation = Number(payload && payload.sessionGeneration) || 0;
-      if (!this.inlinePlayerSession || (generation && generation !== Number(this.inlinePlayerSession.generation))) return;
-      this.inlinePlaceholderSuspended = !!(payload && payload.suspended);
-      this.inlinePlaceholderSnapshot = this.inlinePlaceholderSuspended && payload && payload.snapshot ? payload.snapshot : null;
-      if (payload && Number(payload.position) >= 0) this.inlinePlayerPosition = Number(payload.position);
-    },
-    resumeInlinePlaceholder: function () {
-      var player = this.getInlinePlayerRef();
-      if (!player || typeof player.togglePlay !== 'function') return;
-      player.togglePlay();
     },
     detailScrollValue: function (event) {
       var offset = event && event.contentOffset ? event.contentOffset : event;
@@ -1241,31 +1320,21 @@ export default {
       this.detailScrollPending = true;
       this.detailScrollUpdateCount = 0;
       this.detailScrollCoalescedCount = 0;
-      if (this.inlinePlayerSession && !this.inlinePlayerFullscreen && !this.inlinePlaceholderSuspended && ['playing', 'paused'].indexOf(this.inlinePlayerState) >= 0) {
-        this.inlineNativeScrollHidden = true;
-        var player = this.getInlinePlayerRef();
-        if (player && typeof player.beginEmbeddedScroll === 'function') player.beginEmbeddedScroll();
-      }
+      // The Falcon Canvas is a real scroller child.  Scrolling moves and clips
+      // it in the normal UI tree; no native rectangle or decoder update is
+      // allowed on scroll start.
     },
     onDetailLeftScrollEnd: function (event) {
       var value = this.detailScrollValue(event);
       this.detailScrollOffsetY = value;
       this.detailScrollRawOffsetY = value;
       this.detailScrollPending = false;
-      if (this.inlinePlayerSession && !this.inlinePlayerFullscreen && !this.inlinePlaceholderSuspended && ['playing', 'paused'].indexOf(this.inlinePlayerState) >= 0) {
-        var player = this.getInlinePlayerRef();
-        if (player && typeof player.applyEmbeddedViewport === 'function') {
-          try { player.applyEmbeddedViewport({ final: true, generation: this.inlinePlayerGeneration }); } catch (e) {}
-        }
-        var self = this;
-        this.$nextTick(function () { self.inlineNativeScrollHidden = false; });
-      } else {
-        this.inlineNativeScrollHidden = false;
-      }
+      this.inlineNativeScrollHidden = false;
+      this.detailScrollCommittedOffsetY = value;
       this.recordInlineScroll('end');
     },
     scheduleInlineViewportUpdate: function (immediate, finalSync) {
-      if (!this.inlinePlayerSession || this.inlinePlayerFullscreen || this.inlinePlayerState !== 'paused' || this.inlinePlaceholderSuspended) return;
+      if (!this.inlinePlayerSession || this.inlinePlayerFullscreen || this.inlinePlayerState !== 'paused') return;
       var self = this;
       var apply = function () {
         self.detailScrollTimer = null;
@@ -1273,12 +1342,6 @@ export default {
         if (!finalSync && Math.abs(nextOffset - Number(self.detailScrollCommittedOffsetY || 0)) < 1) return;
         self.detailScrollCommittedOffsetY = nextOffset;
         self.detailScrollUpdateCount++;
-        var player = self.getInlinePlayerRef();
-        if (player && typeof player.applyEmbeddedViewport === 'function') {
-          try { player.applyEmbeddedViewport({ final: !!finalSync, generation: self.inlinePlayerGeneration }); } catch (e) {}
-        } else if (player && typeof player.applyEmbeddedRenderRect === 'function') {
-          try { player.applyEmbeddedRenderRect(); } catch (e2) {}
-        }
       };
       if (this.detailScrollTimer) {
         if (!immediate) { this.detailScrollCoalescedCount++; return; }
@@ -1291,13 +1354,7 @@ export default {
       if (!this.inlinePlayerSession || this.inlinePlayerFullscreen) return;
       if (this.detailScrollTimer) clearTimeout(this.detailScrollTimer);
       this.detailScrollTimer = null;
-      this.detailScrollCommittedOffsetY = 0;
-      var player = this.getInlinePlayerRef();
-      if (player && typeof player.applyEmbeddedViewport === 'function') {
-        try { player.applyEmbeddedViewport({ final: true, fixed: true, generation: this.inlinePlayerGeneration }); } catch (e) {}
-      } else if (player && typeof player.applyEmbeddedRenderRect === 'function') {
-        try { player.applyEmbeddedRenderRect(); } catch (e2) {}
-      }
+      this.detailScrollCommittedOffsetY = Math.max(0, Number(this.detailScrollRawOffsetY) || 0);
     },
     recordInlineScroll: function (stage) {
       try {
@@ -1696,6 +1753,25 @@ export default {
           return;
         }
         if (state.phase === 'pending') {
+          var pendingDx = x - state.startX;
+          var pendingDy = y - state.startY;
+          var pendingThreshold = swipeActivationThreshold(Number(state.visibleRect && state.visibleRect.width) || 1);
+          var pendingVerticalThreshold = swipeActivationThreshold(Number(state.targetRect && state.targetRect.height) || 1);
+          // Inline Canvas intentionally has no touchmove listener, allowing
+          // Falcon's parent scroller to own vertical MOVE events. Reconstruct
+          // a horizontal gesture once from DOWN/UP so seek remains available
+          // without stealing vertical scrolling.
+          if (!this.inlinePlayerFullscreen && Math.abs(pendingDy) >= pendingVerticalThreshold && Math.abs(pendingDy) >= Math.abs(pendingDx) * 1.25) {
+            this.recordInlineSystemGesture('scroll', state, 'delegated');
+            this.clearInlineSwipe(false);
+            return;
+          }
+          if (!this.inlinePlayerFullscreen && state.startedInsideVisible && Number(this.inlinePlayerDuration) > 1 &&
+              Math.abs(pendingDx) >= pendingThreshold && Math.abs(pendingDx) >= Math.abs(pendingDy) * 1.25) {
+            this.onInlinePointerEvent(Object.assign({}, payload, { phase: 'move' }), source);
+            this.onInlinePointerEvent(payload, source);
+            return;
+          }
           this.clearInlineSwipe(false);
           if (state.startedInsideVisible) this.onInlineSurfaceGesture('native');
           return;
@@ -1908,10 +1984,10 @@ export default {
       this.inlineControlsTimer = null;
       this.inlineSurfaceGestureTimer = null;
       this.inlinePlayerSession = null;
+      this.inlineFalconHostRequest = null;
+      this.inlineFalconHostReady = false;
       this.inlinePlayerHasFrame = false;
       this.inlinePlayerState = 'idle';
-      this.inlinePlaceholderSuspended = false;
-      this.inlinePlaceholderSnapshot = null;
       this.inlineNativeScrollHidden = false;
       this.inlinePlayerFullscreen = false;
       this.inlineControlsVisible = true;
@@ -1938,6 +2014,8 @@ export default {
     },
     failInlinePlayer: function (message) {
       this.inlinePlayerSession = null;
+      this.inlineFalconHostRequest = null;
+      this.inlineFalconHostReady = false;
       this.inlinePlayerHasFrame = false;
       this.inlinePlayerState = 'error';
       this.videoUrl = message || '视频播放失败，请点击封面重试';
@@ -1945,6 +2023,7 @@ export default {
     startInlinePlayer: function (v, playUrl, context) {
       if (!this.showModal || !v || !playUrl) return;
       this.stopBiliBackgroundAudio();
+      this.inlineFalconHostReady = false;
       this.inlinePlayerSession = {
         id: String(v.bvid || v.ep_id || v.localVideo || Date.now()),
         path: playUrl,
@@ -1952,6 +2031,7 @@ export default {
         context: context || null,
         generation: ++this.inlinePlayerGeneration
       };
+      this.inlineFalconHostRequest = null;
       this.inlinePlayerHasFrame = false;
       this.inlinePlayerState = 'loading';
       this.inlineNativeScrollHidden = false;
@@ -5632,14 +5712,17 @@ export default {
 .pn-full { width: 100%; height: 100%; border-radius: 0; padding: 10px; flex-direction: row; }
 .dt-left { width: 320px; height: 100%; padding-right: 10px; border-right-width: 1px; border-right-color: #2c2c2e; }
 .dt-cover-wrap { position: relative; width: 300px; height: 169px; border-radius: 8px; background-color: #000000; margin-bottom: 5px; }
-.dt-cover-image { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border-radius: 8px; background-color: #2c2c2e; }
-.dt-cover-pending { position: absolute; top: 0; left: 0; justify-content: flex-end; align-items: center; padding-bottom: 10px; }
+.bili-inline-falcon-canvas { width: 100%; height: 100%; }
+.dt-cover-image { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 3; border-radius: 8px; background-color: #2c2c2e; }
+.dt-cover-pending { position: absolute; top: 0; left: 0; z-index: 4; justify-content: flex-end; align-items: center; padding-bottom: 10px; }
 .dt-cover-pending-txt { color: #d1d1d6; font-size: 11px; background-color: rgba(0,0,0,0.58); border-radius: 9px; padding: 2px 8px; }
-.bili-cover-play { position: absolute; top: 0; left: 0; right: 0; bottom: 0; justify-content: center; align-items: center; }
+.bili-cover-play { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 4; justify-content: center; align-items: center; }
 .bili-cover-play-image { width: 82px; height: 68px; }
-.bili-cover-loading { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(0,0,0,0.48); justify-content: center; align-items: center; border-radius: 8px; }
+.bili-cover-loading { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 4; background-color: rgba(0,0,0,0.48); justify-content: center; align-items: center; border-radius: 8px; }
 .bili-cover-loading-txt { color: #ffffff; font-size: 13px; font-weight: 600; }
 .bili-player-interaction { background-color: rgba(0,0,0,0.01); }
+.bili-inline-controls-local { position: absolute; left: 0; top: 0; width: 100%; height: 100%; z-index: 8; background-color: transparent; }
+.bili-inline-preview-local { z-index: 9; }
 .bili-fullscreen-underlay { position: fixed; top: 0; left: 0; z-index: 10000; background-color: #000000; }
 .bili-fullscreen-loading { position: fixed; top: 0; left: 0; z-index: 30050; justify-content: center; align-items: center; background-color: #000000; }
 .bili-fullscreen-loading-spinner { width: 24px; height: 24px; border-width: 3px; border-style: solid; border-color: #ffffff; border-top-color: transparent; border-radius: 12px; animation: biliFullscreenSpin 0.8s linear infinite; }

@@ -245,6 +245,12 @@ public:
     void unbindRgbSurface(JQUTIL_NS::JQFunctionInfo &info);
     void switchSurfaceMode(JQUTIL_NS::JQFunctionInfo &info);
     void getSurfaceStatus(JQUTIL_NS::JQFunctionInfo &info);
+    void getFalconSurfaceCapabilities(JQUTIL_NS::JQFunctionInfo &info);
+    void attachFalconSurface(JQUTIL_NS::JQFunctionInfo &info);
+    void getFalconSurfaceStatus(JQUTIL_NS::JQFunctionInfo &info);
+    void pumpFalconSurface(JQUTIL_NS::JQFunctionInfo &info);
+    void updateFalconSurface(JQUTIL_NS::JQFunctionInfo &info);
+    void detachFalconSurface(JQUTIL_NS::JQFunctionInfo &info);
 
     // JS API - 音频播放
     void playAudio(JQUTIL_NS::JQFunctionInfo &info);
@@ -292,7 +298,11 @@ private:
     int rgbFps_ = 20;
     bool rgbBound_ = false;
     bool rgbInlineMode_ = false;
+    bool rgbNv12_ = false;
     std::atomic<bool> rgbPullRunning_{false};
+    std::atomic<bool> rgbPullSinkFound_{false};
+    std::atomic<uint64_t> rgbPulledSamples_{0};
+    std::atomic<uint64_t> rgbMappedFrames_{0};
     std::thread rgbPullThread_;
     int64_t rgbSequence_ = 0;
     int64_t rgbDelivered_ = 0;

@@ -1,7 +1,18 @@
 <template>
   <div class="page" :class="{ 'page-embedded': embeddedMode, 'page-embedded-full': embeddedMode && isFullscreen }" :style="playerPageStyle">
-    <canvas v-if="useRgbSurface && embeddedMode && !externalRgbCanvas && !isFullscreen && !surfaceSuspended" ref="rgbCanvas" class="video-rgb-canvas" :width="rgbWidth" :height="rgbHeight"></canvas>
-    <hole v-if="renderHole && (!embeddedMode || isFullscreen) && !surfaceSuspended" class="video-hole"></hole>
+    <FalconVideoCanvasHost
+      v-if="falconInternalHostVisible"
+      :key="falconInternalHostToken"
+      :generation="surfaceGeneration()"
+      :host-token="falconInternalHostToken"
+      :width="falconHostWidth"
+      :height="falconHostHeight"
+      :visible="true"
+      @ready="onFalconHostReady"
+      @first-frame="onFalconFirstFrame"
+      @error="onFalconHostError"
+    ></FalconVideoCanvasHost>
+    <hole v-if="falconFallbackFullscreen && isFullscreen && !isCviDevice" class="video-hole"></hole>
 
     <div class="danmaku-layer" :style="danmakuLayerStyle" v-if="danmakuBackend !== 'drm_overlay' && danmakuOn && hasDanmaku && !isDarkMode && !showEndScreen">
       <text
@@ -40,12 +51,7 @@
       </div>
     </div>
 
-    <div class="inline-end-screen" v-if="showEndScreen && embeddedMode && !isFullscreen" @click="replayVideo">
-      <image class="inline-replay-icon" :src="playIconPause" resize="contain" />
-      <text class="inline-replay-text">重新播放</text>
-    </div>
-
-    <div class="dark-overlay" :style="darkOverlayStyle" v-if="isDarkMode && !showEndScreen && !errorPopup && !showPagePicker" @click="onOwnedScreenGesture('click')" @tap="onOwnedScreenGesture('tap')"></div>
+    <div class="dark-overlay" :style="darkOverlayStyle" v-if="isDarkMode && (!embeddedMode || isFullscreen) && !showEndScreen && !errorPopup && !showPagePicker" @click="onOwnedScreenGesture('click')" @tap="onOwnedScreenGesture('tap')"></div>
 
     <div class="loading-mask" v-if="loading && !embeddedMode">
       <div class="loading-content">
@@ -91,9 +97,9 @@
       </div>
     </div>
 
-    <div class="tap-area" :style="tapAreaStyle" v-if="surfaceInputBackend !== 'native' && !showEndScreen && !errorPopup && !showPagePicker" @click="onOwnedScreenGesture('click')" @tap="onOwnedScreenGesture('tap')" @touchstart="onFallbackSurfaceTouch('down', $event)" @touchmove="onFallbackSurfaceTouch('move', $event)" @touchend="onFallbackSurfaceTouch('up', $event)" @touchcancel="onFallbackSurfaceTouch('cancel', $event)"></div>
+    <div class="tap-area" :style="tapAreaStyle" v-if="falconSurfaceReady && surfaceInputBackend !== 'native' && (!embeddedMode || isFullscreen) && !showEndScreen && !errorPopup && !showPagePicker" @click="onOwnedScreenGesture('click')" @tap="onOwnedScreenGesture('tap')" @touchstart="onFallbackSurfaceTouch('down', $event)" @touchmove="onFallbackSurfaceTouch('move', $event)" @touchend="onFallbackSurfaceTouch('up', $event)" @touchcancel="onFallbackSurfaceTouch('cancel', $event)"></div>
 
-    <div :class="embeddedMode && !isFullscreen ? 'top-bar top-bar-inline' : 'top-bar'" :style="topBarStyle" v-if="showControls && !showEndScreen && !errorPopup">
+    <div class="top-bar" :style="topBarStyle" v-if="falconSurfaceReady && showControls && (!embeddedMode || isFullscreen) && !showEndScreen && !errorPopup">
       <div class="top-left" @click="goBack">
         <div class="icon-wrapper">
           <image class="back-icon" :src="backIcon" resize="contain" />
@@ -134,25 +140,19 @@
       <text class="danmaku-badge-txt">弹 {{ danmakuCount }}</text>
     </div>
 
-    <div :class="embeddedMode && !isFullscreen ? 'bottom-bar bottom-bar-inline' : 'bottom-bar'" :style="bottomBarStyle" v-if="showControls && !showEndScreen && !errorPopup && !surfaceSuspended">
-      <div :class="embeddedMode && !isFullscreen ? 'play-btn play-btn-inline' : 'play-btn'" @click="togglePlay">
+    <div class="bottom-bar" :style="bottomBarStyle" v-if="falconSurfaceReady && showControls && (!embeddedMode || isFullscreen) && !showEndScreen && !errorPopup && !surfaceSuspended">
+      <div class="play-btn" @click="togglePlay">
         <div class="icon-wrapper">
           <image class="play-icon-img" v-if="isPlaying" :src="playIconPlay" resize="contain" />
           <image class="play-icon-img" v-else :src="playIconPause" resize="contain" />
         </div>
       </div>
-      <text :class="embeddedMode && !isFullscreen ? 'time-current time-inline' : 'time-current'">{{ formatTime(currentDisplayTime) }}</text>
+      <text class="time-current">{{ formatTime(currentDisplayTime) }}</text>
       <seekbar class="video-seekbar" :min="0" :max="totalDuration" :value="currentDisplayTime"
         active-color="#FF6699" background-color="rgba(255,255,255,0.3)"
         :track-size="4" :handle-size="18" handle-color="#ffffff"
         @changing="onSeekChanging" @change="onSeekChange" />
-      <text :class="embeddedMode && !isFullscreen ? 'time-total time-inline' : 'time-total'">{{ formatTime(totalDuration) }}</text>
-      <div v-if="embeddedMode && !isFullscreen" class="inline-fullscreen-btn" @click="enterFullscreen">
-        <div class="inline-fullscreen-icon">
-          <div class="inline-fullscreen-corner inline-fullscreen-tl"></div><div class="inline-fullscreen-corner inline-fullscreen-tr"></div>
-          <div class="inline-fullscreen-corner inline-fullscreen-bl"></div><div class="inline-fullscreen-corner inline-fullscreen-br"></div>
-        </div>
-      </div>
+      <text class="time-total">{{ formatTime(totalDuration) }}</text>
     </div>
   </div>
 </template>
@@ -162,6 +162,7 @@ import { isCvi } from '@/res/version.js';
 import { BILI_API_URL } from '@/res/base.js';
 import { buildVideoGeometry, calculateSwipeSeek, swipeActivationThreshold } from '@/res/video_geometry.js';
 import { createVideoSurfaceController } from '@/res/video_surface_controller.js';
+import FalconVideoCanvasHost from './FalconVideoCanvasHost.vue';
 import brightnessNative from 'brightness';
 import * as volumeNative from 'volume';
 
@@ -179,6 +180,7 @@ function surfaceNativeManager(moduleValue, names) {
 
 export default {
   name: 'VideoSurface',
+  components: { FalconVideoCanvasHost: FalconVideoCanvasHost },
   props: {
     session: { type: Object, default: null },
     mode: { type: String, default: 'inline' },
@@ -194,13 +196,6 @@ export default {
     uiViewportWidth: { type: Number, default: 0 },
     uiViewportHeight: { type: Number, default: 0 },
     danmakuMode: { type: String, default: 'full' },
-    // Native RGB remains an explicit experimental capability. Falcon builds
-    // do not reliably present a Canvas backed by native ArrayBuffers, so the
-    // production Bili path keeps this disabled and uses KMS/framebuffer.
-    useRgbSurface: { type: Boolean, default: false },
-    // B站将窗口 Canvas 放在详情 scroller 的封面位置。播放器只持有
-    // Canvas context / ArrayBuffer，避免固定根层遮断 scroller 的纵向手势。
-    externalRgbCanvas: { type: Boolean, default: false },
     // A hole nested below a scroller/modal does not punch through the page's
     // root render layer on X7.  Embedded hosts can therefore own the hole at
     // their page root while this component keeps the default for standalone
@@ -212,10 +207,15 @@ export default {
       player: null, isPlaying: false, currentTime: 0, totalDuration: 1,
       surfaceController: null, surfaceCapabilities: {}, surfaceInputBackend: 'dom',
       surfaceOpened: false, surfaceSuspended: false, surfaceSnapshot: null,
-      rgbWidth: 300, rgbHeight: 168, rgbContexts: [], rgbImageData: [], rgbDrawHandler: null,
-      rgbBound: false, rgbVisible: true, rgbLastSequence: 0,
-      rgbStartupStarted: false,
-      rgbStatusLogged: false,
+      falconInternalHostVisible: false,
+      falconSurfaceReady: false,
+      falconFirstFrame: false,
+      falconPlaybackStarted: false,
+      falconSurfaceError: '',
+      falconHostNonce: 1,
+      falconExternalHostToken: '',
+      falconFallbackFullscreen: false,
+      falconHostTransition: false,
       surfacePointer: null, surfaceBrightnessManager: null, surfaceVolumeManager: null,
       surfaceBrightnessValue: 50, surfaceVolumeValue: 50,
       loading: true, showControls: true, isDarkMode: false, isLooping: false,
@@ -300,6 +300,7 @@ export default {
   },
 
   computed: {
+    isCviDevice() { return !!isCvi; },
     uiScreenWidth() { return Math.max(1, Number(this.uiViewportWidth) || Number(this.screenWidth) || 960); },
     uiScreenHeight() { return Math.max(1, Number(this.uiViewportHeight) || Number(this.screenHeight) || 266); },
     currentDisplayTime() { return (this.isDragging || this.isSeeking) ? this.dragTime : this.currentTime; },
@@ -307,6 +308,16 @@ export default {
     hasDanmaku() { return this.danmakuList.length > 0; },
     playbackRateLabel() {
       return this.playbackRates[this.playbackRateIndex].toFixed(1) + 'x';
+    },
+    falconInternalHostToken() {
+      var mode = this.embeddedMode ? (this.isFullscreen ? 'fullscreen' : 'inline') : 'standalone';
+      return 'video-' + mode + '-' + this.surfaceGeneration() + '-' + this.falconHostNonce;
+    },
+    falconHostWidth() {
+      return Math.max(2, Math.floor(this.isFullscreen || !this.embeddedMode ? this.uiScreenWidth : (Number(this.videoWidth) || 300)));
+    },
+    falconHostHeight() {
+      return Math.max(2, Math.floor(this.isFullscreen || !this.embeddedMode ? this.uiScreenHeight : (Number(this.videoHeight) || 169)));
     },
     danmakuLayerStyle() {
       return {
@@ -335,18 +346,20 @@ export default {
     },
     bottomBarStyle() {
       var width = Number(this.videoWidth) || Number(this.uiScreenWidth) || 960;
+      var inline = this.embeddedMode && !this.isFullscreen;
       return {
-        position: 'absolute', left: '0px', bottom: '0px', width: width + 'px', height: '60px',
+        position: 'absolute', left: '0px', bottom: '0px', width: width + 'px', height: inline ? '50px' : '60px',
         flexDirection: 'row', alignItems: 'center', zIndex: 10,
-        paddingBottom: '10px', backgroundColor: 'rgba(0,0,0,0.68)'
+        paddingBottom: inline ? '4px' : '10px', backgroundColor: inline ? 'transparent' : 'rgba(0,0,0,0.68)'
       };
     },
     topBarStyle() {
       var width = Number(this.videoWidth) || Number(this.uiScreenWidth) || 960;
+      var inline = this.embeddedMode && !this.isFullscreen;
       return {
         position: 'absolute', left: '0px', top: '0px', width: width + 'px', height: '60px',
         flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-        zIndex: 10, paddingTop: '5px', backgroundColor: 'rgba(0,0,0,0.68)'
+        zIndex: 10, paddingTop: '5px', backgroundColor: inline ? 'transparent' : 'rgba(0,0,0,0.68)'
       };
     },
     tapAreaStyle() {
@@ -409,7 +422,6 @@ export default {
         if (!this.embeddedMode || this.isFullscreen || !value) return;
         this.videoTop = Number(value.top) || 0; this.videoLeft = Number(value.left) || 0;
         this.videoWidth = Math.max(1, Number(value.width) || 300); this.videoHeight = Math.max(1, Number(value.height) || 169);
-        this.rgbVisible = this.videoTop + this.videoHeight > 0 && this.videoTop < (Number(this.uiScreenHeight) || 266);
       }
     }
   },
@@ -430,13 +442,7 @@ export default {
       this.applyRuntimePlayerOptions();
       var self = this;
       this.$nextTick(function () {
-        if (self.useRgbSurface && self.externalRgbCanvas) {
-          self.$emit('rgb-surface-request', { generation: self.surfaceGeneration() });
-          return;
-        }
-        if (self.useRgbSurface) self.prepareInlineRgbSurface();
-        self.rgbStartupStarted = !!self.useRgbSurface;
-        self.validateLocalVideoAndStart();
+        self.prepareFalconSurfaceHost();
       });
       return;
     }
@@ -446,7 +452,7 @@ export default {
     this.loadAdaptationSetting();
     this.loadPlayerContext();
     this.applyRuntimePlayerOptions();
-    this.validateLocalVideoAndStart();
+    this.prepareFalconSurfaceHost();
   },
 
   beforeDestroy() {
@@ -456,93 +462,90 @@ export default {
   },
 
   methods: {
-    prepareInlineRgbSurface: function (externalCanvas) {
-      if (!this.embeddedMode || this.isFullscreen) return false;
-      var player = this.getBridgeModule(); player = player && player.Video;
-      var canvas = externalCanvas || this.$refs.rgbCanvas;
-      if (!player || !canvas || typeof player.bindRgbSurface !== 'function') return false;
-      var width = Math.max(2, Math.floor((Number(this.inlineRect && this.inlineRect.width) || 300) / 2) * 2);
-      var height = Math.max(2, Math.floor((Number(this.inlineRect && this.inlineRect.height) || 168) / 2) * 2);
-      this.rgbWidth = width; this.rgbHeight = height;
-      var ctx = typeof createCanvasContext === 'function' ? createCanvasContext(canvas) : (canvas.getContext && canvas.getContext('2d'));
-      if (!ctx || typeof ctx.getImageData !== 'function') return false;
-      var images = [ctx.getImageData(0, 0, width, height), ctx.getImageData(0, 0, width, height)];
-      var buffers = [images[0].buffer || (images[0].data && images[0].data.buffer), images[1].buffer || (images[1].data && images[1].data.buffer)];
-      if (!buffers[0] || !buffers[1]) return false;
-      var result = player.bindRgbSurface({ generation: this.surfaceGeneration(), width: width, height: height, stride: width * 4, fps: 20 }, buffers[0], buffers[1]);
-      if (!result || !result.ok) return false;
-      this.rgbContexts = [ctx, ctx]; this.rgbImageData = images; this.rgbBound = true;
-      var self = this;
-      this.rgbDrawHandler = function (generation, sequence, bufferIndex) {
-        var gen = Number(generation) || 0; var seq = Number(sequence) || 0; var index = Number(bufferIndex);
-        if (!self.rgbBound || gen !== self.surfaceGeneration() || index < 0 || index > 1) return;
-        if (self.rgbVisible && self.rgbContexts[index] && self.rgbImageData[index]) {
-          try { self.rgbContexts[index].putImageData(self.rgbImageData[index], 0, 0); self.rgbLastSequence = seq; } catch (e) {}
-        }
-        try { player.ackRgbFrame({ generation: gen, sequence: seq, bufferIndex: index }); } catch (e2) {}
-        if (!self.rgbStatusLogged) {
-          self.rgbStatusLogged = true;
-          setTimeout(function () { self.recordRgbSurfaceStatus('first_frame'); }, 0);
-        }
-      };
-      if (player.onRgbFrame && typeof player.onRgbFrame.on === 'function') player.onRgbFrame.on(this.rgbDrawHandler);
-      return true;
-    },
-
-    attachInlineRgbCanvas: function (canvas) {
-      if (!this.embeddedMode || this.playerPageDestroyed || this.rgbStartupStarted) return this.rgbBound;
-      var ok = this.prepareInlineRgbSurface(canvas);
-      this.rgbStartupStarted = true;
-      if (!ok) {
-        this.loading = false;
-        this.errorPopup = true;
-        this.errorPopupText = '窗口视频画布初始化失败';
-        this.$emit('error', { category: 'rgb_canvas_init', generation: this.surfaceGeneration() });
+    prepareFalconSurfaceHost: function () {
+      var moduleValue = this.getBridgeModule();
+      this.player = moduleValue && moduleValue.Video;
+      if (!this.player || typeof this.player.attachFalconSurface !== 'function') {
+        this.onFalconHostError({ generation: this.surfaceGeneration(), category: 'surface_api_missing' });
         return false;
       }
-      this.validateLocalVideoAndStart();
+      this.getScreenSize();
+      this.calculateLayout();
+      this.falconSurfaceReady = false;
+      this.falconFirstFrame = false;
+      this.falconSurfaceError = '';
+      this.surfaceInputBackend = 'dom';
+      if (this.embeddedMode && !this.isFullscreen) {
+        this.falconExternalHostToken = 'bili-inline-' + this.surfaceGeneration() + '-' + this.falconHostNonce;
+        this.$emit('falcon-inline-request', {
+          generation: this.surfaceGeneration(),
+          hostToken: this.falconExternalHostToken,
+          width: Math.max(2, Math.floor(Number(this.videoWidth) || 300)),
+          height: Math.max(2, Math.floor(Number(this.videoHeight) || 169))
+        });
+      } else {
+        this.falconInternalHostVisible = true;
+      }
       return true;
     },
 
-    releaseInlineRgbSurface: function () {
-      var player = this.player || (this.getBridgeModule() && this.getBridgeModule().Video);
-      if (player && player.onRgbFrame && this.rgbDrawHandler && typeof player.onRgbFrame.off === 'function') { try { player.onRgbFrame.off(this.rgbDrawHandler); } catch (e) {} }
-      if (player && this.rgbBound && typeof player.unbindRgbSurface === 'function') { try { player.unbindRgbSurface({ generation: this.surfaceGeneration() }); } catch (e2) {} }
-      this.rgbDrawHandler = null; this.rgbBound = false; this.rgbContexts = []; this.rgbImageData = [];
+    onFalconHostReady: function (payload) {
+      if (!payload || Number(payload.generation) !== this.surfaceGeneration()) return;
+      if (this.embeddedMode && !this.isFullscreen && this.falconExternalHostToken && String(payload.hostToken || '') !== this.falconExternalHostToken) return;
+      this.falconSurfaceReady = true;
+      this.falconSurfaceError = '';
+      this.surfaceInputBackend = 'dom';
+      if (!this.falconPlaybackStarted) {
+        this.falconPlaybackStarted = true;
+        this.validateLocalVideoAndStart();
+      } else {
+        this.loading = !this.hasReceivedFrame;
+        this.emitPlayerState(this.isPlaying ? 'playing' : 'paused');
+      }
     },
 
-    switchNativeSurfaceMode: function (mode, paused) {
-      if (!this.player || typeof this.player.switchSurfaceMode !== 'function') return false;
-      var result = null;
-      try { result = this.player.switchSurfaceMode({ generation: this.surfaceGeneration(), mode: mode, targetRect: this.surfaceTarget(), paused: !!paused }); } catch (e) {}
-      var ok = !!(result && result.ok);
-      if (ok) this.recordRgbSurfaceStatus(mode);
-      return ok;
+    onFalconFirstFrame: function (payload) {
+      if (!payload || Number(payload.generation) !== this.surfaceGeneration()) return;
+      if (this.embeddedMode && !this.isFullscreen && this.falconExternalHostToken && String(payload.hostToken || '') !== this.falconExternalHostToken) return;
+      this.falconFirstFrame = true;
+      this.hasReceivedFrame = true;
+      this.loading = false;
+      if (this.loadingTimeoutTimer) clearTimeout(this.loadingTimeoutTimer);
+      this.loadingTimeoutTimer = null;
+      this.emitPlayerState(this.isPlaying ? 'playing' : 'paused');
+      this.recordVideoPipeline('falcon_surface', 'first_frame', this.playStartTime || 0);
     },
-    recordRgbSurfaceStatus: function (stage) {
-      var status = null;
-      try { if (this.player && typeof this.player.getSurfaceStatus === 'function') status = this.player.getSurfaceStatus({ generation: this.surfaceGeneration() }); } catch (e) {}
-      var Dbase = this.videoDbase;
-      if (!status || !Dbase || typeof Dbase.appendLog !== 'function') return;
-      try {
-        Dbase.appendLog('rgb_surface', JSON.stringify({
-          stage: String(stage || '').slice(0, 24),
-          mode: String(status.mode || '').slice(0, 24),
-          backend: String(status.decoderBackend || '').slice(0, 24),
-          hardware: !!status.decoderHardware,
-          codec: String(status.codec || 'unknown').slice(0, 12),
-          fallback: String(status.fallbackReason || '').slice(0, 32),
-          fps: Math.max(0, Number(status.deliveredFps) || 0),
-          dropped: Math.max(0, Number(status.droppedFrames) || 0),
-          pending: Math.max(0, Number(status.pendingFrames) || 0),
-          generation: this.surfaceGeneration()
-        }));
-      } catch (e2) {}
+
+    onFalconHostError: function (payload) {
+      if (payload && Number(payload.generation) && Number(payload.generation) !== this.surfaceGeneration()) return;
+      this.falconSurfaceReady = false;
+      this.falconSurfaceError = String(payload && payload.category || 'surface_error').slice(0, 48);
+      this.loading = false;
+      this.recordVideoPipeline('falcon_surface', this.falconSurfaceError, this.playStartTime || 0);
+      if (this.embeddedMode) {
+        // A failed inline Canvas must not leave a decoder/converter running
+        // behind the cover. Fullscreen fallback starts a fresh bounded native
+        // session only when the user explicitly enters fullscreen.
+        try { if (this.player && typeof this.player.stop === 'function') this.player.stop(); } catch (ignore) {}
+        this.player = null;
+        this.falconPlaybackStarted = false;
+        this.isPlaying = false;
+        this.showControls = true;
+        this.emitPlayerState('paused', '当前固件不支持窗口播放，可进入全屏播放');
+        this.$emit('error', { category: this.falconSurfaceError, fullscreenFallback: true, generation: this.surfaceGeneration() });
+      } else {
+        this.errorPopupText = 'Falcon 视频画布初始化失败：' + this.falconSurfaceError;
+        this.errorPopup = true;
+        this.emitPlayerState('error', this.errorPopupText);
+      }
     },
+
     eatEvent() {},
 
     surfaceGeneration: function () {
-      return Math.max(1, Number(this.embeddedSession && this.embeddedSession.generation) || Number(this.session && this.session.generation) || Number(this.playerRestartGeneration) || 1);
+      var raw = Number(this.embeddedSession && this.embeddedSession.generation) || Number(this.session && this.session.generation) || Number(this.playerRestartGeneration) || 1;
+      raw = Math.floor(Math.abs(raw));
+      return ((Math.max(1, raw) - 1) % 2147483646) + 1;
     },
 
     surfaceTarget: function () {
@@ -554,14 +557,6 @@ export default {
       var geometry = this.renderGeometry || this.updateRenderGeometry(null);
       var target = geometry && geometry.logicalTarget ? geometry.logicalTarget : { left: this.videoLeft, top: this.videoTop, width: this.videoWidth, height: this.videoHeight };
       var visible = geometry && geometry.logicalVisible ? geometry.logicalVisible : target;
-      // 窗口 Canvas 属于详情 scroller，滚动时不能为了移动触摸设备窗口而
-      // 重启 evdev 线程。窗口态一次监听完整逻辑屏幕，B站父页面再用当前
-      // Canvas 矩形做精确命中；观察器不 EVIOCGRAB，因此纵滑仍由 scroller
-      // 自然消费。
-      if (this.embeddedMode && !this.isFullscreen && this.rgbBound) {
-        target = { left: 0, top: 0, width: Number(this.uiScreenWidth) || 960, height: Number(this.uiScreenHeight) || 266 };
-        visible = target;
-      }
       return {
         logicalRect: target, visibleRect: visible, rotation: Number(this.touchRotation) || 0,
         offsetX: Number(this.touchOffsetX) || 0, offsetY: Number(this.touchOffsetY) || 0,
@@ -871,38 +866,17 @@ export default {
     },
 
     validateLocalVideoAndStart() {
-      var generation = ++this.videoValidationGeneration;
-      var expectedPath = this.videoPath;
-      if (!this.isLocalVideoPath(expectedPath)) {
-        this.startSelectedVideoPlayer();
+      this.videoValidationGeneration++;
+      if (!String(this.videoPath || '')) {
+        this.showPlayError('视频路径为空');
         return;
       }
-      var path = String(expectedPath || '').replace(/^file:\/\//i, '');
-      var shell = null;
-      try {
-        if (typeof bridge !== 'undefined' && bridge.Shell) shell = bridge.Shell;
-        else { var bm = require('bridge'); if (bm && bm.Shell) shell = bm.Shell; }
-      } catch (e) {}
-      if (!shell || typeof shell.getFileSizeAsync !== 'function') {
-        this.startSelectedVideoPlayer();
-        return;
-      }
-      var self = this;
-      Promise.resolve(shell.getFileSizeAsync(path)).then(function(sizeValue) {
-        if (self.playerPageDestroyed || generation !== self.videoValidationGeneration || self.videoPath !== expectedPath) return;
-        var size = Number(sizeValue);
-        if (size > 0) {
-          self.startSelectedVideoPlayer();
-          return;
-        }
-        self.loading = false;
-        self.errorPopupText = (size === 0 ? '视频文件为空，可能下载失败或尚未完成。' : '视频文件不存在。') +
-          '\n\n文件路径: ' + expectedPath + '\n\n请返回本地视频列表删除后重新下载。';
-        self.errorPopup = true;
-      }).catch(function() {
-        if (self.playerPageDestroyed || generation !== self.videoValidationGeneration || self.videoPath !== expectedPath) return;
-        self.startSelectedVideoPlayer();
-      });
+      // File-size probing is diagnostic only.  Promise callbacks from native
+      // async methods can be lost during a Falcon route transition on S6,
+      // which previously left the player at 00:00 forever.  Video.play() is
+      // the authoritative bounded validation and already reports a clear
+      // error for missing, empty or unsupported files.
+      this.startSelectedVideoPlayer();
     },
 
     closeSelfPage() {
@@ -1406,6 +1380,10 @@ export default {
     },
 
     initVideoPlayer() {
+      if (!this.falconSurfaceReady && !this.falconFallbackFullscreen) {
+        this.falconPlaybackStarted = false;
+        return;
+      }
       var vm = null;
       vm = this.getBridgeModule();
 
@@ -1420,12 +1398,11 @@ export default {
       this.recordVideoPipeline('pipeline', 'starting', 0);
       this.hasReceivedFrame = false;
       this.errorCheckCount = 0;
-var ok;
-      var cviPlayRect = isCvi ? this.cviNativeLogicalRect({ left: this.videoLeft, top: this.videoTop, width: this.videoWidth, height: this.videoHeight }) : null;
-      var playX = cviPlayRect ? cviPlayRect.x : this.nativeVideoX;
-      var playY = cviPlayRect ? cviPlayRect.y : this.nativeVideoY;
-      var playW = cviPlayRect ? cviPlayRect.width : this.nativeVideoWidth;
-      var playH = cviPlayRect ? cviPlayRect.height : this.nativeVideoHeight;
+      var ok;
+      var playX = 0;
+      var playY = 0;
+      var playW = Math.max(2, Number(this.falconHostWidth) || Number(this.videoWidth) || 300);
+      var playH = Math.max(2, Number(this.falconHostHeight) || Number(this.videoHeight) || 169);
       ok = this.player.play(
         this.playVideoPath,
         playX, playY, playW, playH,
@@ -1440,10 +1417,11 @@ if (!ok) {
       this.isPlaying = true;
       this.loading = true;  // ★ 保持 loading 状态，等确认播放正常后再关闭
       this.emitPlayerState('loading');
-      this.openNativeSurface();
+      this.surfaceController = null;
+      this.surfaceOpened = false;
+      this.surfaceInputBackend = 'dom';
       this.applyPlaybackRate();
       this.startUpdateTimer();
-      this.startNativeHoleTouchObserver();
       this.scheduleHideControls();
       if (this.hasDanmaku) this.startDanmakuEngine();
 
@@ -1889,33 +1867,74 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
     },
 
     enterFullscreen() {
-      if (!this.embeddedMode || this.isFullscreen) return;
-      if (this.surfaceSuspended && !this.resumeInlineSurface(true)) return;
-      this.stopNativeHoleTouchObserver();
+      if (!this.embeddedMode || this.isFullscreen || this.falconHostTransition) return;
+      this.falconHostTransition = true;
+      this.falconSurfaceReady = false;
+      this.falconHostNonce++;
       this.isFullscreen = true;
       this.showControls = true;
+      this.$emit('fullscreen-change', { generation: this.surfaceGeneration(), fullscreen: true });
       var self = this;
       this.$nextTick(function () {
         self.calculateLayout();
-        if (!(self.rgbBound && self.switchNativeSurfaceMode('fullscreen-native', !self.isPlaying))) self.applyEmbeddedRenderRect();
-        self.surfaceInputBackend = self.surfaceCapabilities.continuousTouch ? 'native' : 'dom';
-        if (self.surfaceInputBackend === 'native') self.startNativeHoleTouchObserver();
-        self.scheduleHideControls();
+        setTimeout(function () {
+          if (self.playerPageDestroyed || !self.isFullscreen) return;
+          if (self.falconSurfaceError) {
+            // Window Canvas failures are never hidden behind a legacy window
+            // renderer. Fullscreen remains usable through the established X7
+            // KMS / S6 framebuffer path.
+            self.falconFallbackFullscreen = true;
+            self.falconInternalHostVisible = false;
+            if (!self.falconPlaybackStarted) {
+              self.falconPlaybackStarted = true;
+              self.validateLocalVideoAndStart();
+            } else if (self.player) {
+              var keepPosition = Number(self.currentDisplayTime) || 0;
+              var keepPlaying = !!self.isPlaying;
+              try { self.player.stop(); } catch (e) {}
+              self.player = null;
+              self.initVideoPlayer();
+              if (keepPosition > 0 && self.player) {
+                try { self.player.seek(keepPosition); } catch (e2) {}
+              }
+              if (!keepPlaying && self.player) {
+                try { self.player.pause(); } catch (e3) {}
+                self.isPlaying = false;
+              }
+            }
+          } else {
+            self.falconInternalHostVisible = true;
+          }
+          self.surfaceInputBackend = 'dom';
+          self.falconHostTransition = false;
+          self.scheduleHideControls();
+          self.emitPlayerState(self.isPlaying ? 'playing' : 'paused');
+        }, 0);
       });
     },
 
     exitFullscreen() {
-      if (!this.embeddedMode || !this.isFullscreen) return;
-      this.isFullscreen = false;
+      if (!this.embeddedMode || !this.isFullscreen || this.falconHostTransition) return;
+      this.falconHostTransition = true;
+      this.falconSurfaceReady = false;
+      this.falconInternalHostVisible = false;
       this.showControls = true;
       var self = this;
       this.$nextTick(function () {
+        self.isFullscreen = false;
+        self.falconHostNonce++;
         self.calculateLayout();
-        if (!(self.rgbBound && self.switchNativeSurfaceMode('inline-rgb', !self.isPlaying))) self.applyEmbeddedRenderRect();
-        self.surfaceInputBackend = self.surfaceCapabilities.continuousTouch ? 'native' : 'dom';
-        if (self.surfaceInputBackend === 'native') self.startNativeHoleTouchObserver();
-        else self.stopNativeHoleTouchObserver();
+        self.falconExternalHostToken = 'bili-inline-' + self.surfaceGeneration() + '-' + self.falconHostNonce;
+        self.$emit('fullscreen-change', { generation: self.surfaceGeneration(), fullscreen: false });
+        self.$emit('falcon-inline-request', {
+          generation: self.surfaceGeneration(), hostToken: self.falconExternalHostToken,
+          width: Math.max(2, Math.floor(Number(self.videoWidth) || 300)),
+          height: Math.max(2, Math.floor(Number(self.videoHeight) || 169))
+        });
+        self.falconHostTransition = false;
+        self.surfaceInputBackend = 'dom';
         self.scheduleHideControls();
+        self.emitPlayerState(self.isPlaying ? 'playing' : 'paused');
       });
     },
 
@@ -2110,11 +2129,10 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
       if (this.isPlaying) {
         this.player.pause();
         this.isPlaying = false;
-        if (this.embeddedMode && !this.isFullscreen) this.suspendInlineSurface();
       }
       else {
         if (this.videoEnded || this.currentTime >= this.totalDuration - 1000) { this.player.seek(0); this.resetDanmakuState(); this.videoEnded = false; }
-        if (!this.resumeInlineSurface(false)) this.player.resume();
+        this.player.resume();
         this.isPlaying = true;
       }
       this.scheduleHideControls();
@@ -2243,6 +2261,11 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
 
     // ========== 弹幕引擎 ==========
     configureNativeDanmaku(geometry, force) {
+      if (!this.falconFallbackFullscreen) {
+        this.danmakuBackend = 'dom';
+        this.danmakuBackendError = '';
+        return false;
+      }
       if (!this.embeddedMode || !this.player || typeof this.player.configureDanmakuOverlay !== 'function') { this.danmakuBackend = 'dom'; return false; }
       var g = geometry || this.renderGeometry;
       if (!g || !g.logicalVisible || !this.danmakuOn || this.activeDanmakuMode === 'off') return false;
@@ -2378,7 +2401,6 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
     },
 
     cleanup() {
-      this.releaseInlineRgbSurface();
       this.clearNativeDanmaku();
       this.stopNativeHoleTouchObserver();
       if (this.updateTimer) clearInterval(this.updateTimer);
@@ -2407,7 +2429,6 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
 .page-embedded { position: fixed; top: 0; left: 0; z-index: 10015; }
 .page-embedded-full { position: fixed; top: 0; left: 0; right: auto; bottom: auto; z-index: 30000; background-color: #000000; }
 .video-hole { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 1; }
-.video-rgb-canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 1; background-color: #000000; }
 .top-bar-inline { background-color: transparent; background-image: none; }
 .bottom-bar-inline { background-color: transparent; background-image: none; height: 50px; padding-bottom: 4px; }
 .play-btn-inline { width: 42px; height: 36px; margin-left: 6px; padding-left: 9px; border-radius: 18px; background-color: rgba(0,0,0,0.58); }

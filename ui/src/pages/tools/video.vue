@@ -12,7 +12,9 @@ export default {
   mounted: function () {
     var options = this.$page && this.$page.loadOptions ? this.$page.loadOptions : {};
     this.session = {
-      generation: Date.now(),
+      // The native surface ABI intentionally uses a non-zero uint32 token.
+      // Keep the JS session inside that range on both 32-bit S6 and 64-bit X7.
+      generation: (Date.now() % 2147483646) + 1,
       source: String(options.path || ''),
       title: String(options.title || ''),
       initialPosition: Math.max(0, Number(options.position) || 0),

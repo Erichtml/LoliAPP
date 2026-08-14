@@ -58,8 +58,8 @@
     </scroller>
 
     <!-- 视频操作卡片 -->
-    <div v-if="selectedVideo" class="overlay" @click="closeVideoCard">
-      <div class="video-card" @click.stop="eatEvent">
+    <div v-if="selectedVideo" class="overlay">
+      <div class="video-card">
         <div class="video-card-thumb">
           <image
             v-if="selectedVideo.thumbReady && selectedVideo.thumbPath"
@@ -83,21 +83,23 @@
           <div class="video-card-btn video-card-btn-delete" @click="confirmDeleteVideo">
             <text class="video-card-btn-text">删除</text>
           </div>
+          <div class="video-card-btn video-card-btn-cancel" @click="closeVideoCard">
+            <text class="video-card-btn-text">取消</text>
+          </div>
         </div>
       </div>
     </div>
 
     <!-- 大图预览遮罩 -->
     <div v-if="previewImg" class="overlay">
-      <div class="preview-area" :style="previewViewportStyle" @click="closePreview">
+      <div class="preview-area" :style="previewViewportStyle">
         <scroller
           class="preview-v-scroll"
           scroll-direction="vertical"
           show-scrollbar="false"
           :style="previewVScrollerStyle"
-          @click.stop="eatEvent"
         >
-          <div class="preview-canvas" :style="previewCanvasStyle" @click.stop="eatEvent">
+          <div class="preview-canvas" :style="previewCanvasStyle">
             <image
               class="preview"
               :style="previewImageStyle"
@@ -601,8 +603,6 @@ export default {
       this.previewImg = null;
     },
 
-    eatEvent() {},
-
     zoomIn() {
       this.previewScale = Math.min(this.previewScale + PREVIEW_SCALE_STEP, PREVIEW_SCALE_MAX);
     },
@@ -1001,7 +1001,7 @@ export default {
 }
 
 .video-card-btn {
-  width: 110px;
+  width: 76px;
   height: 40px;
   border-radius: 8px;
   justify-content: center;
@@ -1014,7 +1014,12 @@ export default {
 
 .video-card-btn-delete {
   background-color: #ff453a;
-  margin-left: 16px;
+  margin-left: 10px;
+}
+
+.video-card-btn-cancel {
+  margin-left: 10px;
+  background-color: #5b5b60;
 }
 
 .video-card-btn:active {

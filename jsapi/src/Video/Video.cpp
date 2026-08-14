@@ -1,5 +1,6 @@
 #include "Video/Video.h"
 #include "Video/DanmakuOverlay.h"
+#include "FalconVideoSurface/FalconVideoSurfaceHost.h"
 #include <algorithm>
 #include <arpa/inet.h>
 #include <cctype>
@@ -59,6 +60,9 @@ struct GstAppRuntime {
     void* appHandle = nullptr;
     GstSample* (*tryPullSample)(void*, unsigned long long) = nullptr;
     GstBuffer* (*sampleGetBuffer)(GstSample*) = nullptr;
+    GstCaps* (*sampleGetCaps)(GstSample*) = nullptr;
+    void* (*capsGetStructure)(const GstCaps*, unsigned int) = nullptr;
+    int (*structureGetInt)(const void*, const char*, int*) = nullptr;
     int (*bufferMap)(GstBuffer*, GstMapInfo*, int) = nullptr;
     void (*bufferUnmap)(GstBuffer*, GstMapInfo*) = nullptr;
     bool ready = false;
@@ -71,9 +75,13 @@ struct GstAppRuntime {
             for (int i = 0; paths[i] && !runtime.appHandle; ++i) runtime.appHandle = dlopen(paths[i], RTLD_LAZY | RTLD_LOCAL);
             if (runtime.appHandle) runtime.tryPullSample = reinterpret_cast<decltype(runtime.tryPullSample)>(dlsym(runtime.appHandle, "gst_app_sink_try_pull_sample"));
             runtime.sampleGetBuffer = reinterpret_cast<decltype(runtime.sampleGetBuffer)>(dlsym(RTLD_DEFAULT, "gst_sample_get_buffer"));
+            runtime.sampleGetCaps = reinterpret_cast<decltype(runtime.sampleGetCaps)>(dlsym(RTLD_DEFAULT, "gst_sample_get_caps"));
+            runtime.capsGetStructure = reinterpret_cast<decltype(runtime.capsGetStructure)>(dlsym(RTLD_DEFAULT, "gst_caps_get_structure"));
+            runtime.structureGetInt = reinterpret_cast<decltype(runtime.structureGetInt)>(dlsym(RTLD_DEFAULT, "gst_structure_get_int"));
             runtime.bufferMap = reinterpret_cast<decltype(runtime.bufferMap)>(dlsym(RTLD_DEFAULT, "gst_buffer_map"));
             runtime.bufferUnmap = reinterpret_cast<decltype(runtime.bufferUnmap)>(dlsym(RTLD_DEFAULT, "gst_buffer_unmap"));
-            runtime.ready = runtime.tryPullSample && runtime.sampleGetBuffer && runtime.bufferMap && runtime.bufferUnmap;
+            runtime.ready = runtime.tryPullSample && runtime.sampleGetBuffer && runtime.sampleGetCaps &&
+                runtime.capsGetStructure && runtime.structureGetInt && runtime.bufferMap && runtime.bufferUnmap;
         });
         return runtime;
     }
@@ -908,6 +916,7 @@ void VideoBridge::ForceReleaseAll() {
         bridge->stopProxyServer();
         bridge->stopMediaKeyMonitor();
     }
+    FalconVideoSurfaceHost::instance().releaseAll();
 }
 
 void VideoBridge::onProxyClientStart() {
@@ -1093,24 +1102,30 @@ void VideoBridge::play(JQUTIL_NS::JQFunctionInfo &info) {
                                   + std::to_string(h) + ">";
 
     bool rgbRequested = false;
-    int rgbWidth = 0, rgbHeight = 0, rgbFps = 20;
+    bool rgbNv12 = false;
     {
         std::lock_guard<std::mutex> lock(rgbMutex_);
-        rgbRequested = rgbBound_ && rgbInlineMode_ && GstAppRuntime::get().ready;
-        rgbWidth = rgbWidth_; rgbHeight = rgbHeight_; rgbFps = rgbFps_;
+        rgbRequested = rgbBound_ && rgbInlineMode_ && GstAppRuntime::get().ready && FalconVideoSurfaceHost::instance().accepts(rgbGeneration_);
+        rgbNv12 = rgbRequested && FalconVideoSurfaceHost::instance().rgaAvailable();
+        rgbNv12_ = rgbNv12;
     }
     const std::string kmsSink = "kmssink name=loli_video_sink plane-id=75 driver-name=rockchip "
                                 "sync=true force-aspect-ratio=true render-rectangle=\"" + render_rect + "\"";
     std::string video_sink = kmsSink;
     if (rgbRequested) {
-        const std::string fullRotate = rotate ? "videoflip video-direction=90l qos=false ! " : "";
-        video_sink = "tee name=loli_video_tee "
-                     "loli_video_tee. ! queue leaky=downstream max-size-buffers=1 ! "
-                     "valve name=loli_rgb_valve drop=false ! videorate drop-only=true ! "
-                     "video/x-raw,framerate=" + std::to_string(std::max(1, std::min(20, rgbFps))) + "/1 ! "
-                     "videoscale ! videoconvert ! video/x-raw,format=BGRA,width=" + std::to_string(rgbWidth) + ",height=" + std::to_string(rgbHeight) + " ! "
-                     "appsink name=loli_rgb_sink max-buffers=1 drop=true sync=false emit-signals=false "
-                     "loli_video_tee. ! queue leaky=downstream max-size-buffers=2 ! valve name=loli_kms_valve drop=true ! " + fullRotate + kmsSink;
+        const std::string rgbOutput = rgbNv12
+            ? "videoconvert ! video/x-raw,format=NV12 ! "
+            : "videoconvert ! video/x-raw,format=BGRA ! ";
+        // Falcon Canvas is the only normal video sink.  Keeping a closed KMS
+        // branch behind a valve prevents the pipeline from completing preroll
+        // on the shipping X7 firmware, so no appsink frame ever arrives.
+        // Preserve the decoded frame size here; RGA/CPU contain-converts it to
+        // whichever inline/fullscreen Canvas host is currently attached.
+        // Keep the sink clock-synchronised to source timestamps. sync=true is
+        // not a fixed FPS limit; it prevents a video-only DASH pipeline from
+        // decoding and posting every frame as fast as MPP/RGA can run.
+        video_sink = rgbOutput +
+                     "appsink name=loli_rgb_sink max-buffers=1 drop=true sync=true emit-signals=false ";
     }
 
     // 设备缺少 scaletempo 等保调插件，这里保持基础音频链路，优先保证可播放。
@@ -3329,6 +3344,9 @@ void VideoBridge::resetRgbSlotsLocked() {
 
 void VideoBridge::startRgbPullThread() {
     if (rgbPullRunning_.exchange(true)) return;
+    rgbPullSinkFound_.store(false);
+    rgbPulledSamples_.store(0);
+    rgbMappedFrames_.store(0);
     rgbPullThread_ = std::thread(&VideoBridge::rgbPullLoop, this);
 }
 
@@ -3340,27 +3358,47 @@ void VideoBridge::stopRgbPullThread() {
 void VideoBridge::rgbPullLoop() {
     auto& gst = GstLib::get(); auto& app = GstAppRuntime::get();
     void* sink = pipeline && gst.gst_bin_get_by_name ? gst.gst_bin_get_by_name(pipeline, "loli_rgb_sink") : nullptr;
+    rgbPullSinkFound_.store(sink != nullptr);
     while (rgbPullRunning_.load() && sink && app.ready) {
         GstSample* sample = app.tryPullSample(sink, 100000000ULL);
         if (!sample) continue;
+        rgbPulledSamples_.fetch_add(1);
         GstBuffer* buffer = app.sampleGetBuffer(sample); GstMapInfo map{};
         if (buffer && app.bufferMap(buffer, &map, 1)) {
-            int index = -1; int64_t sequence = 0; uint32_t generation = 0;
+            rgbMappedFrames_.fetch_add(1);
+            bool submittedToFalcon = false;
+            uint32_t generation = 0; int width = 0; int height = 0; int stride = 0; bool nv12 = false;
             {
                 std::lock_guard<std::mutex> lock(rgbMutex_);
-                if (rgbBound_ && rgbInlineMode_) {
-                    for (int i = 0; i < 2; ++i) if (rgbBuffers_[i].state == RgbBufferSlot::Free) { index = i; break; }
-                    size_t required = static_cast<size_t>(rgbStride_) * rgbHeight_;
-                    if (index >= 0 && rgbBuffers_[index].data && rgbBuffers_[index].size >= required && map.size >= required) {
-                        rgbBuffers_[index].state = RgbBufferSlot::Writing;
-                        std::memcpy(rgbBuffers_[index].data, map.data, required);
-                        sequence = ++rgbSequence_; rgbBuffers_[index].sequence = sequence; rgbBuffers_[index].state = RgbBufferSlot::Ready;
-                        generation = rgbGeneration_; ++rgbDelivered_; ++rgbPending_;
-                    } else { index = -1; ++rgbDropped_; }
-                }
+                if (rgbBound_ && rgbInlineMode_) { generation = rgbGeneration_; nv12 = rgbNv12_; }
+            }
+            GstCaps* caps = app.sampleGetCaps(sample);
+            void* structure = caps ? app.capsGetStructure(caps, 0) : nullptr;
+            if (structure) {
+                app.structureGetInt(structure, "width", &width);
+                app.structureGetInt(structure, "height", &height);
+            }
+            if (width > 0 && height > 0) {
+                // Rockchip MPP pads the vertical allocation (for example a
+                // 640x360 frame occupies 640x384 NV12 bytes). Deriving the
+                // horizontal stride from the total mapped size therefore
+                // produces a bogus value such as 682 and makes RGA reject
+                // every real frame. MPP's 8-bit raster output uses a 16-pixel
+                // horizontal stride; the map-size check below still rejects
+                // truncated buffers before RGA sees them.
+                stride = nv12 ? ((width + 15) & ~15)
+                              : static_cast<int>(map.size / static_cast<size_t>(height));
+            }
+            const size_t required = width > 0 && height > 0
+                ? (nv12 ? static_cast<size_t>(stride) * height * 3U / 2U : static_cast<size_t>(stride) * height)
+                : 0;
+            if (required && map.size >= required && FalconVideoSurfaceHost::instance().accepts(generation)) {
+                submittedToFalcon = nv12
+                    ? FalconVideoSurfaceHost::instance().submitNv12(map.data, width, height, stride)
+                    : FalconVideoSurfaceHost::instance().submitBgra(map.data, width, height, stride);
             }
             app.bufferUnmap(buffer, &map);
-            if (index >= 0) onRgbFrame.emit(static_cast<int64_t>(generation), sequence, index, 0);
+            if (!submittedToFalcon && generation) { std::lock_guard<std::mutex> lock(rgbMutex_); ++rgbDropped_; }
         }
         if (gst.gst_mini_object_unref) gst.gst_mini_object_unref(sample);
     }
@@ -3424,11 +3462,181 @@ void VideoBridge::getSurfaceStatus(JQUTIL_NS::JQFunctionInfo& info) {
     JS_SetPropertyStr(ctx, result, "mode", JS_NewString(ctx, rgbInlineMode_ ? "inline-rgb" : "fullscreen-native")); JS_SetPropertyStr(ctx, result, "decoderBackend", JS_NewString(ctx, decoderBackend_.c_str())); JS_SetPropertyStr(ctx, result, "decoderHardware", JS_NewBool(ctx, decoderHardware_)); JS_SetPropertyStr(ctx, result, "codec", JS_NewString(ctx, decoderCodec_.c_str())); if (!decoderFallbackReason_.empty()) JS_SetPropertyStr(ctx, result, "fallbackReason", JS_NewString(ctx, decoderFallbackReason_.c_str())); JS_SetPropertyStr(ctx, result, "deliveredFps", JS_NewInt32(ctx, rgbFps_)); JS_SetPropertyStr(ctx, result, "droppedFrames", JS_NewInt64(ctx, rgbDropped_)); JS_SetPropertyStr(ctx, result, "pendingFrames", JS_NewInt64(ctx, rgbPending_)); info.GetReturnValue().Set(result);
 }
 
+static std::string falconSurfaceStatusWire(const FalconVideoSurfaceHost::Status& status) {
+    char wire[640] = {};
+    std::snprintf(wire, sizeof(wire),
+                  "v1|%u|%s|%s|%d|%d|%d|%d|%d|%d|%llu|%llu|%llu|%s",
+                  status.generation, status.hostToken.c_str(), status.state.c_str(),
+                  status.attached ? 1 : 0, status.firstFrame ? 1 : 0,
+                  status.width, status.height, status.sourceWidth, status.sourceHeight,
+                  static_cast<unsigned long long>(status.convertedFrames),
+                  static_cast<unsigned long long>(status.presentedFrames),
+                  static_cast<unsigned long long>(status.droppedFrames),
+                  status.errorCategory.c_str());
+    return wire;
+}
+
+static JSValue falconSurfaceStatusObject(JSContext* ctx, const FalconVideoSurfaceHost::Status& status) {
+    JSValue result = JS_NewObject(ctx);
+    // Falcon's native-module trampoline on the shipping X7/S6 firmware can
+    // drop boolean/integer object properties while preserving strings.  Keep
+    // the documented fields and add a bounded string transport so UI state
+    // never gets stuck behind a cover after the first frame was presented.
+    JS_SetPropertyStr(ctx, result, "wire", JS_NewString(ctx, falconSurfaceStatusWire(status).c_str()));
+    JS_SetPropertyStr(ctx, result, "supported", JS_NewBool(ctx, status.supported));
+    JS_SetPropertyStr(ctx, result, "attached", JS_NewBool(ctx, status.attached));
+    JS_SetPropertyStr(ctx, result, "firstFrame", JS_NewBool(ctx, status.firstFrame));
+    JS_SetPropertyStr(ctx, result, "state", JS_NewString(ctx, status.state.c_str()));
+    JS_SetPropertyStr(ctx, result, "backend", JS_NewString(ctx, status.backend.c_str()));
+    JS_SetPropertyStr(ctx, result, "generation", JS_NewInt32(ctx, static_cast<int32_t>(status.generation)));
+    JS_SetPropertyStr(ctx, result, "hostToken", JS_NewString(ctx, status.hostToken.c_str()));
+    JS_SetPropertyStr(ctx, result, "outputWidth", JS_NewInt32(ctx, status.width));
+    JS_SetPropertyStr(ctx, result, "outputHeight", JS_NewInt32(ctx, status.height));
+    JS_SetPropertyStr(ctx, result, "sourceWidth", JS_NewInt32(ctx, status.sourceWidth));
+    JS_SetPropertyStr(ctx, result, "sourceHeight", JS_NewInt32(ctx, status.sourceHeight));
+    JS_SetPropertyStr(ctx, result, "viewWidth", JS_NewInt32(ctx, status.viewWidth));
+    JS_SetPropertyStr(ctx, result, "viewHeight", JS_NewInt32(ctx, status.viewHeight));
+    JS_SetPropertyStr(ctx, result, "sampledNonBlack", JS_NewInt32(ctx, static_cast<int32_t>(status.sampledNonBlack)));
+    JS_SetPropertyStr(ctx, result, "sampledOpaque", JS_NewInt32(ctx, static_cast<int32_t>(status.sampledOpaque)));
+    JS_SetPropertyStr(ctx, result, "decoderBackend", JS_NewString(ctx, "rockchip-mpp"));
+    JS_SetPropertyStr(ctx, result, "decoderHardware", JS_NewBool(ctx, true));
+    JS_SetPropertyStr(ctx, result, "convertedFrames", JS_NewInt64(ctx, static_cast<int64_t>(status.convertedFrames)));
+    JS_SetPropertyStr(ctx, result, "presentedFrames", JS_NewInt64(ctx, static_cast<int64_t>(status.presentedFrames)));
+    JS_SetPropertyStr(ctx, result, "droppedFrames", JS_NewInt64(ctx, static_cast<int64_t>(status.droppedFrames)));
+    if (!status.errorCategory.empty()) JS_SetPropertyStr(ctx, result, "errorCategory", JS_NewString(ctx, status.errorCategory.c_str()));
+    return result;
+}
+
+void VideoBridge::getFalconSurfaceCapabilities(JQUTIL_NS::JQFunctionInfo& info) {
+    auto status = FalconVideoSurfaceHost::instance().status();
+    JSValue result = falconSurfaceStatusObject(info.GetContext(), status);
+    JS_SetPropertyStr(info.GetContext(), result, "rga", JS_NewBool(info.GetContext(), status.rga));
+    info.GetReturnValue().Set(result);
+}
+
+void VideoBridge::attachFalconSurface(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext(); bool ok = false;
+    FalconVideoSurfaceHost::instance().ensureJsHandler(ctx);
+    if (info.Length()) {
+        const bool objectForm = JS_IsObject(info[0]);
+        uint32_t generation = static_cast<uint32_t>(std::max(0, objectForm ? jsObjectInt(ctx, info[0], "generation") : 0));
+        std::string token = objectForm ? jsObjectString(ctx, info[0], "hostToken") : std::string();
+        int width = objectForm ? jsObjectInt(ctx, info[0], "width") : 0;
+        int height = objectForm ? jsObjectInt(ctx, info[0], "height") : 0;
+        if (JS_IsString(info[0])) { const char* raw = JS_ToCString(ctx, info[0]); char parsedToken[160] = {}; unsigned parsedGeneration = 0; if (raw && std::sscanf(raw, "v1:%u:%159[^:]:%d:%d", &parsedGeneration, parsedToken, &width, &height) == 4) { generation = parsedGeneration; token = parsedToken; } if (raw) JS_FreeCString(ctx, raw); }
+        int32_t scalar = 0;
+        const int base = objectForm ? 1 : 0;
+        if (!generation && info.Length() > static_cast<size_t>(base) && JS_ToInt32(ctx, &scalar, info[base]) == 0) generation = static_cast<uint32_t>(std::max(0, scalar));
+        if (token.empty() && info.Length() > static_cast<size_t>(base + 1)) { const char* raw = JS_ToCString(ctx, info[base + 1]); if (raw) { token = raw; JS_FreeCString(ctx, raw); } }
+        if (width < 2 && info.Length() > static_cast<size_t>(base + 2) && JS_ToInt32(ctx, &scalar, info[base + 2]) == 0) width = scalar;
+        if (height < 2 && info.Length() > static_cast<size_t>(base + 3) && JS_ToInt32(ctx, &scalar, info[base + 3]) == 0) height = scalar;
+        ok = FalconVideoSurfaceHost::instance().attach(generation, token, width, height);
+        if (ok) {
+            std::lock_guard<std::mutex> lock(rgbMutex_);
+            rgbGeneration_ = generation; rgbWidth_ = width; rgbHeight_ = height; rgbStride_ = width * 4;
+            rgbBound_ = true; rgbInlineMode_ = true;
+        }
+    }
+    JSValue result = falconSurfaceStatusObject(ctx, FalconVideoSurfaceHost::instance().status());
+    JS_SetPropertyStr(ctx, result, "ok", JS_NewBool(ctx, ok));
+    JS_SetPropertyStr(ctx, result, "attachOk", JS_NewString(ctx, ok ? "1" : "0"));
+    info.GetReturnValue().Set(result);
+}
+
+void VideoBridge::getFalconSurfaceStatus(JQUTIL_NS::JQFunctionInfo& info) {
+    const auto status = FalconVideoSurfaceHost::instance().status();
+    if (info.Length() && JS_IsString(info[0])) {
+        std::string wire = falconSurfaceStatusWire(status);
+        wire += "|" + std::to_string(rgbPullRunning_.load() ? 1 : 0)
+             + "|" + std::to_string(rgbPullSinkFound_.load() ? 1 : 0)
+             + "|" + std::to_string(rgbPulledSamples_.load())
+             + "|" + std::to_string(rgbMappedFrames_.load())
+             + "|" + std::to_string(status.viewWidth)
+             + "|" + std::to_string(status.viewHeight)
+             + "|" + std::to_string(status.sampledNonBlack)
+             + "|" + std::to_string(status.sampledOpaque)
+             + "|" + status.candidateDimensions
+             + "|" + std::to_string(status.viewHasBitmap ? 1 : 0)
+             + "|" + std::to_string(status.viewDrawn ? 1 : 0);
+        info.GetReturnValue().Set(JS_NewString(info.GetContext(), wire.c_str()));
+        return;
+    }
+    JSValue result = falconSurfaceStatusObject(info.GetContext(), status);
+    JS_SetPropertyStr(info.GetContext(), result, "pullRunning", JS_NewBool(info.GetContext(), rgbPullRunning_.load()));
+    JS_SetPropertyStr(info.GetContext(), result, "sinkFound", JS_NewBool(info.GetContext(), rgbPullSinkFound_.load()));
+    JS_SetPropertyStr(info.GetContext(), result, "pulledSamples", JS_NewInt64(info.GetContext(), static_cast<int64_t>(rgbPulledSamples_.load())));
+    JS_SetPropertyStr(info.GetContext(), result, "mappedFrames", JS_NewInt64(info.GetContext(), static_cast<int64_t>(rgbMappedFrames_.load())));
+    info.GetReturnValue().Set(result);
+}
+
+void VideoBridge::pumpFalconSurface(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext();
+    uint32_t generation = 0;
+    std::string token;
+    if (info.Length()) {
+        const bool objectForm = JS_IsObject(info[0]);
+        generation = static_cast<uint32_t>(std::max(0, objectForm ? jsObjectInt(ctx, info[0], "generation") : 0));
+        token = objectForm ? jsObjectString(ctx, info[0], "hostToken") : std::string();
+        if (JS_IsString(info[0])) {
+            const char* raw = JS_ToCString(ctx, info[0]);
+            char parsedToken[160] = {};
+            unsigned parsedGeneration = 0;
+            if (raw && std::sscanf(raw, "v1:%u:%159[^:]", &parsedGeneration, parsedToken) == 2) {
+                generation = parsedGeneration;
+                token = parsedToken;
+            }
+            if (raw) JS_FreeCString(ctx, raw);
+        }
+    }
+    info.GetReturnValue().Set(JS_NewBool(ctx, FalconVideoSurfaceHost::instance().pump(generation, token)));
+}
+
+void VideoBridge::updateFalconSurface(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext(); bool ok = false;
+    if (info.Length()) {
+        const bool objectForm = JS_IsObject(info[0]);
+        uint32_t generation = static_cast<uint32_t>(std::max(0, objectForm ? jsObjectInt(ctx, info[0], "generation") : 0));
+        std::string token = objectForm ? jsObjectString(ctx, info[0], "hostToken") : std::string();
+        int width = objectForm ? jsObjectInt(ctx, info[0], "width") : 0; int height = objectForm ? jsObjectInt(ctx, info[0], "height") : 0; int32_t scalar = 0;
+        int stringVisible = 1;
+        if (JS_IsString(info[0])) { const char* raw = JS_ToCString(ctx, info[0]); char parsedToken[160] = {}; unsigned parsedGeneration = 0; if (raw && std::sscanf(raw, "v1:%u:%159[^:]:%d:%d:%d", &parsedGeneration, parsedToken, &width, &height, &stringVisible) == 5) { generation = parsedGeneration; token = parsedToken; } if (raw) JS_FreeCString(ctx, raw); }
+        const int base = objectForm ? 1 : 0;
+        if (!generation && info.Length() > static_cast<size_t>(base) && JS_ToInt32(ctx, &scalar, info[base]) == 0) generation = static_cast<uint32_t>(std::max(0, scalar));
+        if (token.empty() && info.Length() > static_cast<size_t>(base + 1)) { const char* raw = JS_ToCString(ctx, info[base + 1]); if (raw) { token = raw; JS_FreeCString(ctx, raw); } }
+        if (width < 2 && info.Length() > static_cast<size_t>(base + 2) && JS_ToInt32(ctx, &scalar, info[base + 2]) == 0) width = scalar;
+        if (height < 2 && info.Length() > static_cast<size_t>(base + 3) && JS_ToInt32(ctx, &scalar, info[base + 3]) == 0) height = scalar;
+        JSValue visibleValue = objectForm ? JS_GetPropertyStr(ctx, info[0], "visible") : JS_UNDEFINED;
+        bool visible = JS_IsUndefined(visibleValue) || JS_ToBool(ctx, visibleValue) == 1;
+        if (JS_IsString(info[0])) visible = stringVisible != 0;
+        if (!objectForm && info.Length() > static_cast<size_t>(base + 4)) visible = JS_ToBool(ctx, info[base + 4]) == 1;
+        if (objectForm) JS_FreeValue(ctx, visibleValue);
+        ok = FalconVideoSurfaceHost::instance().update(generation, token, width, height, visible);
+        if (ok) { std::lock_guard<std::mutex> lock(rgbMutex_); rgbWidth_ = width; rgbHeight_ = height; rgbStride_ = width * 4; }
+    }
+    info.GetReturnValue().Set(JS_NewBool(ctx, ok));
+}
+
+void VideoBridge::detachFalconSurface(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext(); bool ok = false;
+    if (info.Length()) {
+        const bool objectForm = JS_IsObject(info[0]);
+        uint32_t generation = static_cast<uint32_t>(std::max(0, objectForm ? jsObjectInt(ctx, info[0], "generation") : 0));
+        std::string token = objectForm ? jsObjectString(ctx, info[0], "hostToken") : std::string(); int32_t scalar = 0; const int base = objectForm ? 1 : 0;
+        if (JS_IsString(info[0])) { const char* raw = JS_ToCString(ctx, info[0]); char parsedToken[160] = {}; unsigned parsedGeneration = 0; if (raw && std::sscanf(raw, "v1:%u:%159[^:]", &parsedGeneration, parsedToken) == 2) { generation = parsedGeneration; token = parsedToken; } if (raw) JS_FreeCString(ctx, raw); }
+        if (!generation && info.Length() > static_cast<size_t>(base) && JS_ToInt32(ctx, &scalar, info[base]) == 0) generation = static_cast<uint32_t>(std::max(0, scalar));
+        if (token.empty() && info.Length() > static_cast<size_t>(base + 1)) { const char* raw = JS_ToCString(ctx, info[base + 1]); if (raw) { token = raw; JS_FreeCString(ctx, raw); } }
+        ok = FalconVideoSurfaceHost::instance().detach(generation, token);
+        if (ok) { std::lock_guard<std::mutex> lock(rgbMutex_); rgbBound_ = false; rgbInlineMode_ = false; }
+    }
+    info.GetReturnValue().Set(JS_NewBool(ctx, ok));
+}
+
 // ---------------------------------------------------------
 // Module Registration
 // ---------------------------------------------------------
 
 JSValue VideoBridge::CreateClass(JQUTIL_NS::JQModuleEnv* env) {
+    FalconVideoSurfaceHost::instance().setJsHandler(env->jsHandler());
     JQUTIL_NS::JQFunctionTemplateRef tpl =
         JQUTIL_NS::JQFunctionTemplate::New(env, "Video");
 
@@ -3469,6 +3677,12 @@ JSValue VideoBridge::CreateClass(JQUTIL_NS::JQModuleEnv* env) {
     tpl->SetProtoMethod("unbindRgbSurface", &VideoBridge::unbindRgbSurface);
     tpl->SetProtoMethod("switchSurfaceMode", &VideoBridge::switchSurfaceMode);
     tpl->SetProtoMethod("getSurfaceStatus", &VideoBridge::getSurfaceStatus);
+    tpl->SetProtoMethod("getFalconSurfaceCapabilities", &VideoBridge::getFalconSurfaceCapabilities);
+    tpl->SetProtoMethod("attachFalconSurface", &VideoBridge::attachFalconSurface);
+    tpl->SetProtoMethod("getFalconSurfaceStatus", &VideoBridge::getFalconSurfaceStatus);
+    tpl->SetProtoMethod("pumpFalconSurface", &VideoBridge::pumpFalconSurface);
+    tpl->SetProtoMethod("updateFalconSurface", &VideoBridge::updateFalconSurface);
+    tpl->SetProtoMethod("detachFalconSurface", &VideoBridge::detachFalconSurface);
     tpl->InstanceTemplate()->Set("onRgbFrame", &VideoBridge::onRgbFrame);
 
     // 音频播放

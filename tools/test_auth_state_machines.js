@@ -58,7 +58,8 @@ async function testBili() {
     },
     isValidQrDataUrl: function (value) { return typeof value === 'string' && value.indexOf('data:image/gif;base64,') === 0; },
     VideoPlayerSurface: {},
-    VideoSurfacePlaceholder: {}
+    VideoSurfacePlaceholder: {},
+    FalconVideoCanvasHost: {}
   });
   const methods = bili.methods;
   const parser = instance(bili);
