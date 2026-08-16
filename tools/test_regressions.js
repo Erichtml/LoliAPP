@@ -34,6 +34,7 @@ const chatyPage = read('ui/src/pages/apps/chaty.vue');
 const assisPage = read('ui/src/pages/apps/assis.vue');
 const onionPage = read('ui/src/pages/apps/onion.vue');
 const settingsPage = read('ui/src/pages/tools/settings.vue');
+const startupHookManager = read('jsapi/src/Shell/StartupHookManager.cpp');
 const xvidsPage = read('ui/src/pages/apps/xvids.vue');
 const desktopPage = read('ui/src/pages/index/desktop.vue');
 const iwaraPage = read('ui/src/pages/apps/iwara.vue');
@@ -268,6 +269,20 @@ assert(!xvidsPage.includes('@tap='));
 assert(xvidsPage.includes('mode="aspectFill"'));
 assert(settingsPage.includes('class="account-avatar"') && settingsPage.includes(':src="userInfo.avatar || \'\'" mode="aspectFill"'));
 assert(settingsPage.includes('class="profile-avatar-lg"') && settingsPage.includes(':src="userInfo.avatar" mode="aspectFill"'));
+// Startup persistence must coexist with firmware/user-owned skip_login.sh.
+assert(settingsPage.includes('this.shell.reconcileStartupHook(this.startupHookOptions(overrides))'));
+assert(settingsPage.includes('开机配置保存失败，原启动脚本未修改'));
+assert(settingsPage.includes("this.Dbase.writeAtomic(tableName, value) === true"));
+assert(settingsPage.includes('this.applyHostsRuntime(oldState)'));
+assert(settingsPage.includes('this.shell.toggleAdb(oldState)'));
+assert(!settingsPage.includes("rm -f /userdisk/skip_re/skip_login.sh"));
+assert(!settingsPage.includes("echo \"${escapedLines[0]}\" > /userdisk/skip_re/skip_login.sh"));
+assert(startupHookManager.includes('# >>> LOLIAPP MANAGED STARTUP v1 >>>'));
+assert(startupHookManager.includes('/userdisk/skip_re/loliapp_startup.sh || true'));
+assert(startupHookManager.includes('.loliapp-backups'));
+assert(startupHookManager.includes('O_NOFOLLOW'));
+assert(startupHookManager.includes('fsync(fd)'));
+assert(startupHookManager.includes('rename(temp.c_str(), path.c_str())'));
 const tapVueFiles = listVueFiles(path.join(root, 'ui/src'))
   .filter(function (file) { return fs.readFileSync(file, 'utf8').includes('@tap'); })
   .map(function (file) { return path.relative(root, file).split(path.sep).join('/'); })

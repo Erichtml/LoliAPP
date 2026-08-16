@@ -45,6 +45,8 @@ public:
     void setBtQuality(JQUTIL_NS::JQFunctionInfo &info);
     void toggleAdb(JQUTIL_NS::JQFunctionInfo &info);
     void reloadDriver(JQUTIL_NS::JQFunctionInfo &info);
+    void getStartupHookStatus(JQUTIL_NS::JQFunctionInfo &info);
+    void reconcileStartupHook(JQUTIL_NS::JQFunctionInfo &info);
 
     void getScreenSize(JQUTIL_NS::JQFunctionInfo &info);
 

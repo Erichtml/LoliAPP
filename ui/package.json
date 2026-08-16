@@ -1,7 +1,7 @@
 {
   "name": "计算器",
   "appid": "8001687764241341",
-  "version": "1.12.109",
+  "version": "1.12.110",
   "description": "词典笔计算器",
   "quickjs": {
     "version": "20200705",
@@ -29,6 +29,7 @@
     "test:s6-vpu": "node ../tools/test_s6_vpu.js",
     "test:y07": "node ../tools/test_y07_platform.js",
     "test:falcon-surface": "node ../tools/test_falcon_surface_probe.js",
+    "test:startup-hook": "c++ -std=c++17 -pthread -I../jsapi/src ../tools/test_startup_hook_manager.cpp ../jsapi/src/Shell/StartupHookManager.cpp -o /tmp/loli_test_startup_hook_manager && /tmp/loli_test_startup_hook_manager",
     "test:regressions": "node ../tools/test_regressions.js && node ../tools/test_qr_async.js"
   },
   "devDependencies": {

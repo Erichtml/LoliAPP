@@ -1,5 +1,6 @@
 // Shell.cpp (修复版)
 #include "Shell/Shell.h"
+#include "Shell/StartupHookManager.h"
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -1586,7 +1587,56 @@ void ShellBridge::toggleAdb(JQUTIL_NS::JQFunctionInfo &info) {
     } else {
         ShellExecutor::Execute("pkill -9 adbd 2>/dev/null; rm -f /tmp/.adb_auth_verified 2>/dev/null");
     }
-    info.GetReturnValue().Set(JS_NewBool(ctx, true));
+    const bool stateMatches = enable > 0
+        ? access("/tmp/.adb_auth_verified", F_OK) == 0
+        : access("/tmp/.adb_auth_verified", F_OK) != 0;
+    info.GetReturnValue().Set(JS_NewBool(ctx, stateMatches));
+}
+
+void ShellBridge::getStartupHookStatus(JQUTIL_NS::JQFunctionInfo &info) {
+    JSContext* ctx = info.GetContext();
+    const loli::startup::StartupHookStatus status = loli::startup::StartupHookManager().Inspect();
+    JSValue obj = JS_NewObject(ctx);
+    JS_SetPropertyStr(ctx, obj, "state", JS_NewString(ctx, status.state.c_str()));
+    JS_SetPropertyStr(ctx, obj, "managed", JS_NewBool(ctx, status.managed));
+    JS_SetPropertyStr(ctx, obj, "backupAvailable", JS_NewBool(ctx, status.backupAvailable));
+    if (!status.errorCategory.empty()) {
+        JS_SetPropertyStr(ctx, obj, "errorCategory", JS_NewString(ctx, status.errorCategory.c_str()));
+    }
+    info.GetReturnValue().Set(obj);
+}
+
+void ShellBridge::reconcileStartupHook(JQUTIL_NS::JQFunctionInfo &info) {
+    JSContext* ctx = info.GetContext();
+    if (info.Length() < 1 || !JS_IsObject(info[0])) {
+        JS_ThrowTypeError(ctx, "reconcileStartupHook: options object required");
+        return;
+    }
+
+    loli::startup::StartupHookConfig config;
+    JSValue value = JS_GetPropertyStr(ctx, info[0], "adbVerified");
+    if (!JS_IsUndefined(value) && !JS_IsNull(value)) config.adbVerified = JS_ToBool(ctx, value) > 0;
+    JS_FreeValue(ctx, value);
+    value = JS_GetPropertyStr(ctx, info[0], "disableSystemWhitelist");
+    if (!JS_IsUndefined(value) && !JS_IsNull(value)) config.disableSystemWhitelist = JS_ToBool(ctx, value) > 0;
+    JS_FreeValue(ctx, value);
+    value = JS_GetPropertyStr(ctx, info[0], "bluetoothQuality");
+    if (JS_IsNumber(value)) {
+        int32_t quality = -1;
+        if (JS_ToInt32(ctx, &quality, value) == 0 && quality >= 0 && quality <= 255) config.bluetoothQuality = quality;
+    }
+    JS_FreeValue(ctx, value);
+
+    const loli::startup::StartupHookResult result = loli::startup::StartupHookManager().Reconcile(config);
+    JSValue obj = JS_NewObject(ctx);
+    JS_SetPropertyStr(ctx, obj, "ok", JS_NewBool(ctx, result.ok));
+    JS_SetPropertyStr(ctx, obj, "result", JS_NewString(ctx, result.result.c_str()));
+    JS_SetPropertyStr(ctx, obj, "originalPreserved", JS_NewBool(ctx, result.originalPreserved));
+    JS_SetPropertyStr(ctx, obj, "backupCreated", JS_NewBool(ctx, result.backupCreated));
+    if (!result.errorCategory.empty()) {
+        JS_SetPropertyStr(ctx, obj, "errorCategory", JS_NewString(ctx, result.errorCategory.c_str()));
+    }
+    info.GetReturnValue().Set(obj);
 }
 
 // 4. 重载驱动
@@ -1895,6 +1945,8 @@ JSValue ShellBridge::CreateClass(JQUTIL_NS::JQModuleEnv* env) {
     tpl->SetProtoMethod("setBtQuality", &ShellBridge::setBtQuality);
     tpl->SetProtoMethod("toggleAdb", &ShellBridge::toggleAdb);
     tpl->SetProtoMethod("reloadDriver", &ShellBridge::reloadDriver);
+    tpl->SetProtoMethod("getStartupHookStatus", &ShellBridge::getStartupHookStatus);
+    tpl->SetProtoMethod("reconcileStartupHook", &ShellBridge::reconcileStartupHook);
 
     tpl->SetProtoMethod("getScreenSize", &ShellBridge::getScreenSize);
 

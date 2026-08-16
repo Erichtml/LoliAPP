@@ -126,7 +126,7 @@ assert(packageJson.scripts['build:prod'].includes('with_target_app_config.js'));
 assert(falconHost.includes('supportsFalconSurfaceDimensions(width, height)'));
 assert(falconHost.includes('kMaxFalconSurfacePixels = 1920LL * 1080LL'));
 assert(!falconHost.includes('width > 1920 || height > 1080'));
-assert.strictEqual(packageJson.version, '1.12.109');
+assert.strictEqual(packageJson.version, '1.12.110');
 assert(uiProfile.includes("formFactor: 'compact-portrait'"));
 assert(uiProfile.includes('designWidth: PORTRAIT_DESIGN_WIDTH'));
 assert(uiProfile.includes('safeTop: 32') && uiProfile.includes('safeBottom: 32'));

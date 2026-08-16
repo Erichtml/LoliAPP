@@ -390,7 +390,7 @@ private:
             traits.staging_dir = stagingStr.c_str();
             traits.distribution_name = "LoliAPP";
             traits.distribution_code_name = "LoliAPP";
-            traits.distribution_version = "1.12.109";
+            traits.distribution_version = "1.12.110";
             traits.app_name = "rime.loliapp";
             traits.min_log_level = 3;
             traits.log_dir = "";

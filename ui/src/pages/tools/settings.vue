@@ -1026,7 +1026,7 @@ export default {
 
           if (this.shell && this.shell.getSystemStatus) {
             this.bridgeReady = true;
-            this.rebuildSkipLoginSh();
+            this.reconcileStartupHookState(null, { silent: true, initialization: true });
             this.log('C++ 引擎就绪', '#34C759');
             this.checkAll();
             return;
@@ -1684,62 +1684,84 @@ export default {
       } catch(e) {}
     },
 
-    saveBtStartupQuality(level) {
-      this.btStartupQuality = typeof level === 'number' && level >= 0 ? level : null;
-      if (!this.Dbase) return;
+    writeSettingAtomic(tableName, value) {
+      if (!this.Dbase) return false;
       try {
-        this.Dbase.write('sys_bt_quality_startup', this.btStartupQuality);
-      } catch(e) {}
+        if (typeof this.Dbase.writeAtomic === 'function') {
+          return this.Dbase.writeAtomic(tableName, value) === true;
+        }
+        this.Dbase.write(tableName, value);
+        return true;
+      } catch (e) {
+        return false;
+      }
     },
 
-    escapeShellDoubleQuoted(text) {
-      return String(text)
-        .replace(/\\/g, '\\\\')
-        .replace(/"/g, '\\"')
-        .replace(/\$/g, '\\$')
-        .replace(/`/g, '\\`');
+    saveBtStartupQuality(level) {
+      const nextValue = typeof level === 'number' && level >= 0 ? level : null;
+      if (!this.writeSettingAtomic('sys_bt_quality_startup', nextValue)) return false;
+      this.btStartupQuality = nextValue;
+      return true;
     },
 
-    rebuildSkipLoginSh() {
-      if (!this.shell) return;
-
-      let lines = [];
-
-      if (this.adaptationConfigs.disableSystemWhitelist) {
-        lines.push('mount --bind /userdisk/myhosts /etc/hosts');
+    applyHostsRuntime(enabled) {
+      if (!this.shell) return false;
+      try {
+        const result = enabled
+          ? this.shell.exec(
+              `sh -c 'cp /etc/hosts /userdisk/myhosts; ` +
+                `grep -q "api-overmind.youdao.com" /userdisk/myhosts || echo "127.0.0.1 api-overmind.youdao.com" >> /userdisk/myhosts; ` +
+                `mount --bind /userdisk/myhosts /etc/hosts; ` +
+                `grep -q " /etc/hosts " /proc/mounts'`
+            )
+          : this.shell.exec(
+              `sh -c '(umount /etc/hosts || umount -l /etc/hosts) 2>/dev/null; ` +
+                `! grep -q " /etc/hosts " /proc/mounts'`
+            );
+        return !!result && result.code === 0;
+      } catch (e) {
+        return false;
       }
+    },
 
-      if (this.adbState) {
-        lines.push(`touch ${this.adbFilePath}`);
+    startupHookOptions(overrides) {
+      const source = overrides || {};
+      const qualityValue = Object.prototype.hasOwnProperty.call(source, 'bluetoothQuality')
+        ? source.bluetoothQuality
+        : this.btStartupQuality;
+      return {
+        adbVerified: Object.prototype.hasOwnProperty.call(source, 'adbVerified')
+          ? !!source.adbVerified
+          : !!this.adbState,
+        disableSystemWhitelist: Object.prototype.hasOwnProperty.call(source, 'disableSystemWhitelist')
+          ? !!source.disableSystemWhitelist
+          : !!this.adaptationConfigs.disableSystemWhitelist,
+        bluetoothQuality: typeof qualityValue === 'number' && qualityValue >= 0
+          ? Math.min(255, Math.floor(qualityValue))
+          : null
+      };
+    },
+
+    reconcileStartupHookState(overrides, behavior) {
+      const opts = behavior || {};
+      if (!this.shell || typeof this.shell.reconcileStartupHook !== 'function') {
+        if (!opts.silent) this.log('开机配置保存失败，原启动脚本未修改', '#FF3B30');
+        return { ok: false, result: 'error', errorCategory: 'bridge_unavailable' };
       }
-
-      if (typeof this.btStartupQuality === 'number' && this.btStartupQuality >= 0) {
-        lines.push('mkdir -p /data/local/bluealsa_custom && chmod 700 /data/local/bluealsa_custom');
-        lines.push('umount /usr/bin/bluealsa 2>/dev/null');
-        lines.push('cp /usr/bin/bluealsa /data/local/bluealsa_custom/bluealsa_orig 2>/dev/null');
-        lines.push('chmod 755 /data/local/bluealsa_custom/bluealsa_orig');
-        lines.push(`printf "%s\\n%s\\n" "#!/bin/sh" "exec /data/local/bluealsa_custom/bluealsa_orig --profile=a2dp-source --profile=hfp-ag --a2dp-volume --sbc-quality=${this.btStartupQuality}" > /data/local/bluealsa_custom/bluealsa_proxy`);
-        lines.push('chmod 755 /data/local/bluealsa_custom/bluealsa_proxy');
-        lines.push('mount --bind /data/local/bluealsa_custom/bluealsa_proxy /usr/bin/bluealsa');
-        lines.push('killall -9 bluealsa bluealsa_orig 2>/dev/null');
+      let result = null;
+      try {
+        result = this.shell.reconcileStartupHook(this.startupHookOptions(overrides));
+      } catch (e) {
+        result = { ok: false, result: 'error', errorCategory: 'bridge_exception' };
       }
-
-      if (lines.length === 0) {
-        try {
-          this.shell.exec(`sh -c 'rm -f /userdisk/skip_re/skip_login.sh'`);
-        } catch(e) {}
-        return;
+      if (!result || result.ok !== true) {
+        if (!opts.silent) this.log('开机配置保存失败，原启动脚本未修改', '#FF3B30');
+        return result || { ok: false, result: 'error', errorCategory: 'empty_result' };
       }
-
-      let escapedLines = lines.map(line => this.escapeShellDoubleQuoted(line));
-
-      this.shell.exec(`sh -c 'mkdir -p /userdisk/skip_re && echo "${escapedLines[0]}" > /userdisk/skip_re/skip_login.sh'`);
-
-      for (let i = 1; i < escapedLines.length; i++) {
-        this.shell.exec(`sh -c 'echo "${escapedLines[i]}" >> /userdisk/skip_re/skip_login.sh'`);
+      if (result.result === 'legacy_migrated') {
+        this.log('检测到旧版启动脚本，已备份并迁移；更早被覆盖的内容无法自动恢复', '#FF9500');
       }
-
-      this.shell.exec(`sh -c 'chmod +x /userdisk/skip_re/skip_login.sh'`);
+      return result;
     },
 
     toggleDisableSystemWhitelist() {
@@ -1748,64 +1770,59 @@ export default {
         return;
       }
 
-      let nextState = !this.adaptationConfigs.disableSystemWhitelist;
-      this.adaptationConfigs.disableSystemWhitelist = nextState;
+      const oldConfigs = Object.assign({}, this.adaptationConfigs);
+      const oldState = !!oldConfigs.disableSystemWhitelist;
+      const nextState = !oldState;
+      const persisted = this.reconcileStartupHookState({ disableSystemWhitelist: nextState });
+      if (!persisted.ok) return;
 
       try {
+        if (!this.applyHostsRuntime(nextState)) throw new Error('runtime_apply_failed');
+        this.adaptationConfigs.disableSystemWhitelist = nextState;
+        if (!this.writeSettingAtomic('sys_adaptation_configs', this.adaptationConfigs)) {
+          throw new Error('config_commit_failed');
+        }
         if (nextState) {
-          this.log('正在应用 Hosts 覆盖规则...', '#007aff');
-
-          this.shell.exec(
-            `sh -c 'cp /etc/hosts /userdisk/myhosts; ` +
-              `grep -q "api-overmind.youdao.com" /userdisk/myhosts || echo "127.0.0.1 api-overmind.youdao.com" >> /userdisk/myhosts; ` +
-              `mount --bind /userdisk/myhosts /etc/hosts'`
-          );
-
-          this.rebuildSkipLoginSh();
           this.log('禁用系统软件白名单已开启', '#34C759');
         } else {
-          this.log('正在恢复 Hosts...', '#007aff');
-          try {
-            this.shell.exec(`sh -c 'umount /etc/hosts || umount -l /etc/hosts'`);
-          } catch(e) {}
-          this.rebuildSkipLoginSh();
           this.log('禁用系统软件白名单已关闭', '#FF9500');
         }
-
-        if (this.Dbase) {
-          try { this.Dbase.write('sys_adaptation_configs', this.adaptationConfigs); } catch(e) {}
-        }
       } catch (e) {
-        this.adaptationConfigs.disableSystemWhitelist = !nextState;
-        if (this.Dbase) {
-          try { this.Dbase.write('sys_adaptation_configs', this.adaptationConfigs); } catch(err) {}
-        }
+        this.applyHostsRuntime(oldState);
+        this.reconcileStartupHookState({ disableSystemWhitelist: oldState }, { silent: true });
+        this.adaptationConfigs = oldConfigs;
         this.log('执行失败: ' + (e && e.message ? e.message : e), '#FF3B30');
       }
     },
 
     toggleAdb() {
       if (!this.bridgeReady || !this.shell) return;
-      let nextState = !this.adbState;
-      this.adbState = nextState;
-      this.adaptationConfigs.adbSkipPassword = nextState;
+      const oldConfigs = Object.assign({}, this.adaptationConfigs);
+      const oldState = !!this.adbState;
+      const nextState = !oldState;
+      const persisted = this.reconcileStartupHookState({ adbVerified: nextState });
+      if (!persisted.ok) return;
 
       try {
+        let applied = typeof this.shell.toggleAdb === 'function'
+          ? this.shell.toggleAdb(nextState)
+          : null;
+        if (applied !== true) throw new Error('runtime_apply_failed');
+        this.adbState = nextState;
+        this.adaptationConfigs.adbSkipPassword = nextState;
+        if (!this.writeSettingAtomic('sys_adaptation_configs', this.adaptationConfigs)) {
+          throw new Error('config_commit_failed');
+        }
         if (nextState) {
-          this.shell.exec(`touch ${this.adbFilePath}`);
-          this.rebuildSkipLoginSh();
           this.log('ADB 跳过密码已开启', '#34C759');
         } else {
-          this.shell.exec(`rm -f ${this.adbFilePath}`);
-          this.rebuildSkipLoginSh();
           this.log('ADB 跳过密码已关闭', '#FF9500');
         }
-        if (this.Dbase) {
-          try { this.Dbase.write('sys_adaptation_configs', this.adaptationConfigs); } catch(writeErr) {}
-        }
       } catch (e) {
-        this.adbState = !nextState;
-        this.adaptationConfigs.adbSkipPassword = this.adbState;
+        try { this.shell.toggleAdb(oldState); } catch (restoreError) {}
+        this.reconcileStartupHookState({ adbVerified: oldState }, { silent: true });
+        this.adbState = oldState;
+        this.adaptationConfigs = oldConfigs;
         this.log('执行失败: ' + (e && e.message ? e.message : e), '#FF3B30');
       }
 
@@ -2066,15 +2083,43 @@ export default {
     setBtQuality(level) {
       if (!this.bridgeReady || this.btBusy) return;
       this.btBusy = true;
+      const oldQuality = this.btStartupQuality;
+      const oldRuntimeQuality = this.btQuality;
+      const persisted = this.reconcileStartupHookState({ bluetoothQuality: level });
+      if (!persisted.ok) {
+        this.btBusy = false;
+        return;
+      }
       this.log(`请求注入 SBC Quality=${level} ...`, '#007aff');
-      this.shell.setBtQuality(level);
+      let applyResult = null;
+      try { applyResult = this.shell.setBtQuality(level); } catch (applyError) {}
+      // setBtQuality restarts BlueALSA asynchronously; its shell status may be
+      // non-zero merely because no old process existed for killall.  Treat a
+      // missing bridge result as dispatch failure, then use checkAll() below as
+      // the authoritative runtime verification.
+      if (!applyResult || typeof applyResult !== 'object') {
+        this.reconcileStartupHookState({ bluetoothQuality: oldQuality }, { silent: true });
+        this.btBusy = false;
+        this.log('注入失败或服务未重启', '#FF3B30');
+        return;
+      }
       setTimeout(() => {
         this.checkAll();
         if (this.btQuality === level) {
-          this.saveBtStartupQuality(level);
-          this.rebuildSkipLoginSh();
-          this.log(`蓝牙已切换至 Quality=${level}`, '#34C759');
+          if (this.saveBtStartupQuality(level)) {
+            this.log(`蓝牙已切换至 Quality=${level}`, '#34C759');
+          } else {
+            this.reconcileStartupHookState({ bluetoothQuality: oldQuality }, { silent: true });
+            if (typeof oldRuntimeQuality === 'number' && oldRuntimeQuality >= 0) {
+              try { this.shell.setBtQuality(oldRuntimeQuality); } catch (restoreError) {}
+            }
+            this.log('开机配置保存失败，原启动脚本未修改', '#FF3B30');
+          }
         } else {
+          this.reconcileStartupHookState({ bluetoothQuality: oldQuality }, { silent: true });
+          if (typeof oldRuntimeQuality === 'number' && oldRuntimeQuality >= 0) {
+            try { this.shell.setBtQuality(oldRuntimeQuality); } catch (restoreError) {}
+          }
           this.log('注入失败或服务未重启', '#FF3B30');
         }
         this.btBusy = false;
