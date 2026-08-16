@@ -17,10 +17,10 @@ export function normalizeVideoRect(rect) {
   };
 }
 
-export function calculateFalconDesignViewport(screenWidth, screenHeight, designWidth) {
+export function calculateFalconDesignViewport(screenWidth, screenHeight, designWidth, preserveOrientation) {
   var physicalWidth = Math.max(1, finiteNumber(screenWidth, 936));
   var physicalHeight = Math.max(1, finiteNumber(screenHeight, 266));
-  if (physicalWidth < physicalHeight) {
+  if (!preserveOrientation && physicalWidth < physicalHeight) {
     var swap = physicalWidth;
     physicalWidth = physicalHeight;
     physicalHeight = swap;
@@ -30,6 +30,19 @@ export function calculateFalconDesignViewport(screenWidth, screenHeight, designW
     width: width,
     height: Math.max(1, Math.round(physicalHeight * width / physicalWidth)),
     scale: physicalWidth / width
+  };
+}
+
+// The Y07 app remains portrait while its fullscreen video surface is rotated
+// clockwise into a landscape-local coordinate system. Falcon reports DOM
+// touches in the unrotated portrait viewport, so invert the same transform
+// used by the fullscreen surface.
+export function portraitPointToLandscape(point, landscapeHeight) {
+  var source = point || {};
+  var height = Math.max(1, finiteNumber(landscapeHeight, 1));
+  return {
+    x: finiteNumber(source.y, 0),
+    y: clampNumber(height - finiteNumber(source.x, 0), 0, height - 1)
   };
 }
 
@@ -54,6 +67,38 @@ export function containVideoRect(targetRect, sourceWidth, sourceHeight, pixelAsp
     width: fittedWidth,
     height: fittedHeight
   };
+}
+
+export function logicalToNativePoint(point, screen) {
+  var source = point || {};
+  var config = screen || {};
+  var x = finiteNumber(source.x !== undefined ? source.x : source.left, 0);
+  var y = finiteNumber(source.y !== undefined ? source.y : source.top, 0);
+  var screenWidth = Math.max(1, finiteNumber(config.width, 960));
+  var screenHeight = Math.max(1, finiteNumber(config.height, 266));
+  var rotation = Math.round(finiteNumber(config.rotation, 0));
+  var xoffset = Math.max(0, finiteNumber(config.xoffset, 0));
+  var yoffset = Math.max(0, finiteNumber(config.yoffset, 0));
+  if (rotation === 90) return { x: yoffset + screenHeight - y, y: xoffset + x };
+  if (rotation === 270) return { x: yoffset + y, y: xoffset + screenWidth - x };
+  if (rotation === 180) return { x: xoffset + screenWidth - x, y: yoffset + screenHeight - y };
+  return { x: xoffset + x, y: yoffset + y };
+}
+
+export function nativeToLogicalPoint(point, screen) {
+  var source = point || {};
+  var config = screen || {};
+  var x = finiteNumber(source.x !== undefined ? source.x : source.left, 0);
+  var y = finiteNumber(source.y !== undefined ? source.y : source.top, 0);
+  var screenWidth = Math.max(1, finiteNumber(config.width, 960));
+  var screenHeight = Math.max(1, finiteNumber(config.height, 266));
+  var rotation = Math.round(finiteNumber(config.rotation, 0));
+  var xoffset = Math.max(0, finiteNumber(config.xoffset, 0));
+  var yoffset = Math.max(0, finiteNumber(config.yoffset, 0));
+  if (rotation === 90) return { x: y - xoffset, y: screenHeight - (x - yoffset) };
+  if (rotation === 270) return { x: screenWidth - (y - xoffset), y: x - yoffset };
+  if (rotation === 180) return { x: screenWidth - (x - xoffset), y: screenHeight - (y - yoffset) };
+  return { x: x - xoffset, y: y - yoffset };
 }
 
 export function logicalToNativeVideoRect(rect, screen) {

@@ -1,5 +1,6 @@
 #include "Video/Video.h"
 #include "Video/DanmakuOverlay.h"
+#include "Video/BluetoothAudioRoute.h"
 #include "FalconVideoSurface/FalconVideoSurfaceHost.h"
 #include <algorithm>
 #include <arpa/inet.h>
@@ -263,11 +264,6 @@ static void arm_audio_child_parent_death_sig() {
     if (getppid() == 1) _exit(1);
 }
 
-static bool fileExists(const char* path) {
-    struct stat st;
-    return path && stat(path, &st) == 0;
-}
-
 static bool isTypecHeadphoneInserted() {
     for (int index = 0; index < 32; ++index) {
         char path[64] = {0};
@@ -290,6 +286,28 @@ static bool isTypecHeadphoneInserted() {
     return false;
 }
 
+static std::string readPcmListing(const char* command) {
+    FILE* fp = popen(command, "r");
+    if (!fp) return std::string();
+    std::string listing;
+    char buf[256] = {0};
+    while (fgets(buf, sizeof(buf), fp)) listing += buf;
+    pclose(fp);
+    return listing;
+}
+
+static bool pcmListingHasName(const std::string& listing, const std::string& name) {
+    size_t cursor = 0;
+    while (cursor < listing.size()) {
+        const size_t end = listing.find('\n', cursor);
+        const std::string line = listing.substr(cursor, end == std::string::npos ? std::string::npos : end - cursor);
+        if (line == name || line.rfind(name + " ", 0) == 0) return true;
+        if (end == std::string::npos) break;
+        cursor = end + 1;
+    }
+    return false;
+}
+
 static std::string getAudioSinkDevice() {
     static std::string cachedDevice;
     static long long lastCheckMs = 0;
@@ -301,35 +319,31 @@ static std::string getAudioSinkDevice() {
         return cachedDevice;
     };
 
-    if (fileExists("/sys/class/sound/card1")) {
-        printf("[Video] Using Type-C digital audio: tc_digital\n");
-        return remember("tc_digital");
+    const std::string bluetoothListing = readPcmListing("bluealsa-aplay -L 2>/dev/null");
+    if (loli_audio::HasA2dpPlaybackPcm(bluetoothListing)) {
+        printf("[Video] Using Bluetooth audio: bluetooth_a2dp\n");
+        return remember(loli_audio::CanonicalA2dpPcm());
     }
 
-    FILE* fp = popen(
-        "bluealsa-aplay -L 2>/dev/null | grep 'PROFILE=a2dp' | head -1 "
-        "| sed 's/.*DEV=\\([^,]*\\).*/\\1/'", "r");
-    if (fp) {
-        char buf[64] = {0};
-        if (fgets(buf, sizeof(buf), fp)) {
-            pclose(fp);
-            char* p = strchr(buf, '\n');
-            if (p) *p = '\0';
-            if (strlen(buf) == 17) {
-                std::string device = "bluealsa:DEV=";
-                device += buf;
-                device += ",PROFILE=a2dp";
-                printf("[Video] Using Bluetooth audio: %s\n", device.c_str());
-                return remember(device);
-            }
-        } else {
-            pclose(fp);
-        }
-    }
+    const std::string pcmListing = readPcmListing("aplay -L 2>/dev/null");
     const bool headsetInserted = isTypecHeadphoneInserted();
-    printf("[Video] Using local audio: %s (typec_headphone=%d)\n",
-           headsetInserted ? "speaker" : "default", headsetInserted ? 1 : 0);
-    return remember(headsetInserted ? "speaker" : "default");
+    if (headsetInserted && pcmListingHasName(pcmListing, "tc_digital")) {
+        printf("[Video] Using Type-C digital audio: typec_digital\n");
+        return remember("tc_digital");
+    }
+    if (headsetInserted && pcmListingHasName(pcmListing, "speaker")) {
+        printf("[Video] Using local audio: typec_analog\n");
+        return remember("speaker");
+    }
+    // Y07 exposes card1 as a capture-only PDM device.  Presence of card1 is
+    // therefore not evidence of a Type-C playback route.  Prefer the actual
+    // AW883xx playback PCM advertised by ALSA on this board.
+    if (pcmListingHasName(pcmListing, "sysdefault:CARD=rockchipaw883xx")) {
+        printf("[Video] Using local audio: rockchip_aw883xx\n");
+        return remember("sysdefault:CARD=rockchipaw883xx");
+    }
+    printf("[Video] Using local audio: default (typec_headphone=%d)\n", headsetInserted ? 1 : 0);
+    return remember("default");
 }
 
 static std::string trimString(const std::string& value) {
@@ -1142,7 +1156,13 @@ void VideoBridge::play(JQUTIL_NS::JQFunctionInfo &info) {
     std::string alsaSinkSuffix = (audioDevice.find("bluealsa") != std::string::npos)
         ? " buffer-time=500000 latency-time=50000"
         : "";
-    std::string alsa_sink_str = "alsasink name=loli_audio_sink device=" + audioDevice + alsaSinkSuffix;
+    char pipelineVolumeText[32] = {0};
+    snprintf(pipelineVolumeText, sizeof(pipelineVolumeText), "%.4f",
+             std::max(0.0, std::min(2.0, audioVolume_.load())));
+    std::string alsa_sink_str = "volume name=loli_audio_volume volume=" +
+                                std::string(pipelineVolumeText) +
+                                " ! alsasink name=loli_audio_sink device=" +
+                                audioDevice + alsaSinkSuffix;
     // 用于 outer decodebin 场景（d. 已是解码后 PCM，不需要再过 decodebin）
     std::string audio_tail = "queue max-size-buffers=0 max-size-time=1500000000 max-size-bytes=0 ! "
                              "audioconvert ! audioresample ! " + alsa_sink_str;
@@ -1653,6 +1673,14 @@ void VideoBridge::setPlaybackRate(JQUTIL_NS::JQFunctionInfo &info) {
     info.GetReturnValue().Set(JS_NewBool(ctx, ret));
 }
 
+void VideoBridge::setSourceInfo(JQUTIL_NS::JQFunctionInfo &info) {
+    // Source metadata is consumed by the S6 CV1826 backend.  Keep the same
+    // public method on X7 so shared Vue code does not branch by architecture;
+    // X7 continues to validate/select its decoder from negotiated GStreamer
+    // caps and never probes or loads S6 resources.
+    info.GetReturnValue().Set(JS_NewBool(info.GetContext(), true));
+}
+
 void VideoBridge::refreshVideoAudioOutput() {
     if (!pipeline || !GstLib::get().loaded) return;
     const std::string nextDevice = getAudioSinkDevice();
@@ -1724,7 +1752,7 @@ void VideoBridge::getInfo(JQUTIL_NS::JQFunctionInfo &info) {
 // =========================================================
 
 int64_t VideoBridge::currentStandaloneAudioPositionMs() const {
-    if (audioPid_ <= 0) return 0;
+    if (audioPid_ <= 0) return audioLastPositionMs_.load();
     int64_t elapsed = nowMs() - audioStartMs_;
     int64_t paused = audioPauseAcc_;
     if (audioPauseAt_ > 0) paused += nowMs() - audioPauseAt_;
@@ -1786,10 +1814,24 @@ void VideoBridge::audioMonitorFn() {
         // 方式1：进程退出检测
         int st;
         if (waitpid(audioPid_, &st, WNOHANG) > 0) {
-            printf("[Audio] pid=%d 自然结束\n", (int)audioPid_);
+            const int64_t lastPosition = currentStandaloneAudioPositionMs();
+            const bool reachedEnd = audioDurationMs_ > 0 &&
+                lastPosition >= std::max<int64_t>(0, audioDurationMs_ - 2000);
+            printf("[Audio] process_exit route=%s result=%s\n",
+                   loli_audio::RedactedRouteKind(audioOutputDevice_),
+                   reachedEnd ? "ended" : "failed");
             audioPid_ = -1;
             audioPaused = false;
-            continue;
+            audioLastPositionMs_.store(lastPosition);
+            audioExitState_.store(reachedEnd ? 1 : 2);
+            if (!reachedEnd && loli_audio::IsBluetoothPcm(audioOutputDevice_) &&
+                audioRecoveryAttempts_ < 3) {
+                audioRecoveryAttempts_++;
+                audioNextRecoveryMs_ = nowMs() + 500LL * audioRecoveryAttempts_;
+                audioRecoveryPending_.store(true);
+            }
+            audioMonRunning_.store(false);
+            return;
         }
 
         // 方式2：基于时长的兜底检测（aplay 可能因 snd_pcm_drain 阻塞而不退出）
@@ -1804,6 +1846,11 @@ void VideoBridge::audioMonitorFn() {
                 waitpid(audioPid_, nullptr, 0);
                 audioPid_ = -1;
                 audioPaused = false;
+                audioLastPositionMs_.store(audioDurationMs_);
+                audioExitState_.store(1);
+                audioRecoveryPending_.store(false);
+                audioMonRunning_.store(false);
+                return;
             }
         }
     }
@@ -1826,9 +1873,14 @@ void VideoBridge::stopAudioInternal() {
     audioPauseAt_ = 0;
     currentAudioPath.clear();
     audioOutputDevice_.clear();
+    audioExitState_.store(0);
+    audioRecoveryPending_.store(false);
+    audioLastPositionMs_.store(0);
+    audioRecoveryAttempts_ = 0;
+    audioNextRecoveryMs_ = 0;
 }
 
-static std::string buildAudioAtempoFilter(double rate) {
+static std::string buildAudioAtempoFilter(double rate, double volume) {
     std::string filter = "aresample=48000";
     if (rate != 1.0) {
         double r = rate;
@@ -1840,17 +1892,22 @@ static std::string buildAudioAtempoFilter(double rate) {
             filter += b;
         }
     }
+    char volumeFilter[40] = {0};
+    snprintf(volumeFilter, sizeof(volumeFilter), ",volume=%.4f",
+             std::max(0.0, std::min(2.0, volume)));
+    filter += volumeFilter;
     return filter;
 }
 
 bool VideoBridge::restartStandaloneAudio(bool preservePauseState, int64_t explicitSeekMs) {
-    if (audioPid_ <= 0 || currentAudioPath.empty()) return false;
+    if (currentAudioPath.empty()) return false;
 
     const int64_t posMs = (explicitSeekMs >= 0) ? explicitSeekMs : currentStandaloneAudioPositionMs();
     const double sec = posMs / 1000.0;
     const std::string path = currentAudioPath;
     const std::string dev = getAudioSinkDevice();
     const int64_t durationMs = audioDurationMs_;
+    const int recoveryAttempts = audioRecoveryAttempts_;
 
     stopAudioInternal();
 
@@ -1869,7 +1926,7 @@ bool VideoBridge::restartStandaloneAudio(bool preservePauseState, int64_t explic
         char ssArg[32] = {0};
         if (sec > 0.0) snprintf(ssArg, sizeof(ssArg), "%.3f", sec);
 
-        std::string filter = buildAudioAtempoFilter(audioPlaybackRate_);
+        std::string filter = buildAudioAtempoFilter(audioPlaybackRate_, audioVolume_.load());
         std::string cmd = "ffmpeg -nostdin -hide_banner -loglevel error ";
         if (ssArg[0]) { cmd += "-ss "; cmd += ssArg; cmd += " "; }
         cmd += "-i '" + path + "' -vn -af " + filter +
@@ -1888,6 +1945,11 @@ bool VideoBridge::restartStandaloneAudio(bool preservePauseState, int64_t explic
     audioPauseAt_ = 0;
     audioOutputDevice_ = dev;
     audioDurationMs_ = durationMs;
+    audioExitState_.store(0);
+    audioRecoveryPending_.store(false);
+    audioLastPositionMs_.store(posMs);
+    audioRecoveryAttempts_ = recoveryAttempts;
+    audioNextRecoveryMs_ = 0;
     audioMonRunning_.store(true);
     audioMonThread_ = std::thread(&VideoBridge::audioMonitorFn, this);
 
@@ -1897,8 +1959,9 @@ bool VideoBridge::restartStandaloneAudio(bool preservePauseState, int64_t explic
         audioPauseAt_ = nowMs();
     }
 
-    printf("[Audio] 已按位置重启 pos=%lldms dev=%s paused=%d\n",
-           (long long)posMs, dev.c_str(), preservePauseState ? 1 : 0);
+    printf("[Audio] restart pos=%lldms route=%s paused=%d attempt=%d\n",
+           (long long)posMs, loli_audio::RedactedRouteKind(dev),
+           preservePauseState ? 1 : 0, recoveryAttempts);
     return true;
 }
 
@@ -1940,7 +2003,7 @@ void VideoBridge::playAudio(JQUTIL_NS::JQFunctionInfo &info) {
         close(STDIN_FILENO);
         close(STDOUT_FILENO);
 
-        std::string filter = buildAudioAtempoFilter(audioPlaybackRate_);
+        std::string filter = buildAudioAtempoFilter(audioPlaybackRate_, audioVolume_.load());
         std::string cmd = "ffmpeg -nostdin -hide_banner -loglevel error -i '" + path +
             "' -vn -af " + filter + " -c:a pcm_s16le -f s16le -ar 48000 -ac 2 - 2>/dev/null"
             " | aplay -q -f S16_LE -r 48000 -c 2 -D '" + dev + "' -";
@@ -1957,11 +2020,16 @@ void VideoBridge::playAudio(JQUTIL_NS::JQFunctionInfo &info) {
     audioPauseAcc_ = 0;
     audioPauseAt_ = 0;
     audioOutputDevice_ = dev;
+    audioExitState_.store(0);
+    audioRecoveryPending_.store(false);
+    audioLastPositionMs_.store(0);
+    audioRecoveryAttempts_ = 0;
+    audioNextRecoveryMs_ = 0;
     audioMonRunning_.store(true);
     audioMonThread_ = std::thread(&VideoBridge::audioMonitorFn, this);
 
-    printf("[Audio] playAudio 启动 pid=%d durationMs=%lld dev=%s\n",
-           (int)pid, (long long)durationMs, dev.c_str());
+    printf("[Audio] playAudio pid=%d durationMs=%lld route=%s\n",
+           (int)pid, (long long)durationMs, loli_audio::RedactedRouteKind(dev));
     info.GetReturnValue().Set(JS_NewBool(ctx, true));
 }
 
@@ -1978,8 +2046,9 @@ void VideoBridge::resumeAudio(JQUTIL_NS::JQFunctionInfo &info) {
     if (audioPid_ > 0 && audioPaused) {
         std::string nextDev = getAudioSinkDevice();
         if (!audioOutputDevice_.empty() && nextDev != audioOutputDevice_) {
-            printf("[Audio] resumeAudio: 输出设备变化 %s -> %s，重启音频\n",
-                   audioOutputDevice_.c_str(), nextDev.c_str());
+            printf("[Audio] resumeAudio route_change %s -> %s\n",
+                   loli_audio::RedactedRouteKind(audioOutputDevice_),
+                   loli_audio::RedactedRouteKind(nextDev));
             restartStandaloneAudio(false);
             return;
         }
@@ -2014,6 +2083,12 @@ void VideoBridge::getAudioInfo(JQUTIL_NS::JQFunctionInfo &info) {
             const bool wasPaused = audioPaused;
             restartStandaloneAudio(wasPaused);
         }
+    } else if (audioRecoveryPending_.load() && !currentAudioPath.empty() &&
+               nowMs() >= audioNextRecoveryMs_) {
+        // BlueALSA can briefly withdraw the PCM while an A2DP transport is
+        // reconnecting. Retry from the last confirmed position with bounded
+        // backoff instead of reporting a false end-of-track event.
+        restartStandaloneAudio(false, audioLastPositionMs_.load());
     }
     JSContext* ctx = info.GetContext();
     JSValue obj = JS_NewObject(ctx);
@@ -2026,6 +2101,14 @@ void VideoBridge::getAudioInfo(JQUTIL_NS::JQFunctionInfo &info) {
     JS_SetPropertyStr(ctx, obj, "duration", JS_NewInt64(ctx, audioDurationMs_));
     JS_SetPropertyStr(ctx, obj, "playing",  JS_NewBool(ctx, playing));
     JS_SetPropertyStr(ctx, obj, "paused",   JS_NewBool(ctx, paused));
+    const int exitState = audioExitState_.load();
+    JS_SetPropertyStr(ctx, obj, "ended", JS_NewBool(ctx, exitState == 1));
+    JS_SetPropertyStr(ctx, obj, "failed", JS_NewBool(ctx, exitState == 2));
+    JS_SetPropertyStr(ctx, obj, "routeState", JS_NewString(ctx,
+        audioRecoveryPending_.load() ? "recovering" :
+        (exitState == 2 ? "error" : (playing || paused ? "ready" : "idle"))));
+    JS_SetPropertyStr(ctx, obj, "outputType", JS_NewString(ctx,
+        loli_audio::RedactedRouteKind(audioOutputDevice_)));
 
     info.GetReturnValue().Set(obj);
 }
@@ -2043,15 +2126,21 @@ void VideoBridge::setAudioVolume(JQUTIL_NS::JQFunctionInfo &info) {
     JS_ToFloat64(ctx, &vol, info[0]);
     if (vol < 0.0) vol = 0.0;
     if (vol > 2.0) vol = 2.0;
+    audioVolume_.store(vol);
 
-    int pct = (int)(vol * 100.0);
-    char cmd[128];
-    snprintf(cmd, sizeof(cmd), "amixer -c 0 -q sset Master %d%% 2>/dev/null", pct);
-    if (system(cmd) != 0) {
-        fprintf(stderr, "[Audio] amixer failed, volume may not apply\n");
-    } else {
-        printf("[Audio] Volume set to %.2f (%d%%)\n", vol, pct);
+    // The Y07 AW883xx PCM is a direct route: changing Falcon's mixer does not
+    // attenuate samples already flowing through alsasink.  Keep a named
+    // software volume element in the GStreamer pipeline and update it live.
+    // This also avoids guessing board-specific/inverted amplifier controls.
+    if (pipeline && GstLib::get().loaded && GstLib::get().gst_bin_get_by_name &&
+        GstLib::get().g_object_set) {
+        void* volumeElement = GstLib::get().gst_bin_get_by_name(pipeline, "loli_audio_volume");
+        if (volumeElement) {
+            GstLib::get().g_object_set(volumeElement, "volume", vol, nullptr);
+            GstLib::get().gst_object_unref(volumeElement);
+        }
     }
+    printf("[Audio] Pipeline volume synchronized: %d%%\n", (int)(vol * 100.0 + 0.5));
 }
 
 // ---------------------------------------------------------
@@ -2480,10 +2569,9 @@ void VideoBridge::startMediaKeyMonitor() {
 }
 
 void VideoBridge::stopMediaKeyMonitor() {
-    if (!mediaKeyRunning_.load()) return;
-    mediaKeyRunning_.store(false);
+    const bool wasRunning = mediaKeyRunning_.exchange(false);
     
-    if (mediaKeyWakeupFd_[1] >= 0) {
+    if (wasRunning && mediaKeyWakeupFd_[1] >= 0) {
         write(mediaKeyWakeupFd_[1], "q", 1);
     }
 
@@ -2530,6 +2618,10 @@ void VideoBridge::mediaKeyMonitorFn() {
             break;
         }
 
+        if (pfd[0].revents & (POLLERR | POLLHUP | POLLNVAL)) {
+            mediaKeyRunning_.store(false);
+            break;
+        }
         if (!(pfd[0].revents & POLLIN)) {
             continue;
         }
@@ -2570,6 +2662,14 @@ void VideoBridge::mediaKeyMonitorFn() {
 }
 
 void VideoBridge::pollMediaKeys(JQUTIL_NS::JQFunctionInfo& info) {
+    const int64_t scanNow = nowMs();
+    if (!mediaKeyRunning_.load() && scanNow >= mediaKeyNextScanMs_) {
+        // AVRCP input devices are often created after the miniapp starts.
+        // Reap a disconnected listener and rescan at a low frequency.
+        stopMediaKeyMonitor();
+        mediaKeyNextScanMs_ = scanNow + 3000;
+        startMediaKeyMonitor();
+    }
     JSContext* ctx = info.GetContext();
     JSValue arr = JS_NewArray(ctx);
     int idx = 0;
@@ -3662,6 +3762,7 @@ JSValue VideoBridge::CreateClass(JQUTIL_NS::JQModuleEnv* env) {
     tpl->SetProtoMethod("setRenderRect", &VideoBridge::setRenderRect);
     tpl->SetProtoMethod("getRenderGeometry", &VideoBridge::getRenderGeometry);
     tpl->SetProtoMethod("setPlaybackRate", &VideoBridge::setPlaybackRate);
+    tpl->SetProtoMethod("setSourceInfo", &VideoBridge::setSourceInfo);
     tpl->SetProtoMethod("getInfo",  &VideoBridge::getInfo);
     tpl->SetProtoMethod("getState", &VideoBridge::getState);
     tpl->SetProtoMethod("getProxyUrl", &VideoBridge::getProxyUrl);

@@ -1,198 +1,199 @@
 <template>
-  <div ref="appRoot" class="app">
+  <div ref="appRoot" class="app" :class="isY07Portrait ? 'bili-y07-portrait' : ''">
     <VideoPlayerSurface :key="'bili-player-' + inlinePlayerGeneration" ref="inlineVideoPlayer" v-if="inlinePlayerSession" :embedded-session="inlinePlayerSession" :inline-rect="inlinePlayerRect" :ui-viewport-width="uiViewportWidth" :ui-viewport-height="uiViewportHeight" :render-hole="false" :danmaku-mode="inlineDanmakuMode" @falcon-inline-request="onFalconInlineRequest" @fullscreen-surface-ready="onInlineFullscreenSurfaceReady" @fullscreen-change="onInlineFullscreenChange" @player-state="onInlinePlayerState" @render-geometry="onInlineRenderGeometry" @native-hole-touch="onInlineNativeHoleTouch" @seek-result="onInlineSeekResult" @embedded-close="stopInlinePlayer"></VideoPlayerSurface>
-    <div v-if="inlinePlayerFullscreen && !inlinePlayerHasFrame && (inlinePlayerState === 'resolving' || inlinePlayerState === 'loading')" class="bili-fullscreen-loading" :style="inlineFullscreenLoadingStyle">
-      <div class="bili-fullscreen-loading-spinner"></div><text class="bili-fullscreen-loading-txt">加载中...</text>
+    <div v-if="inlinePlayerFullscreen && !inlinePlayerHasFrame && (inlinePlayerState === 'resolving' || inlinePlayerState === 'loading')" class="bili-fullscreen-loading" :style="inlineFullscreenLoadingStyle" :class="y07Classes('bili-fullscreen-loading')">
+      <div class="bili-fullscreen-loading-spinner" :class="y07Classes('bili-fullscreen-loading-spinner')"></div><text class="bili-fullscreen-loading-txt" :class="y07Classes('bili-fullscreen-loading-txt')">加载中...</text>
     </div>
     <!-- Keep every interactive control above the root-owned hole.  Placing
          these controls inside the detail scroller makes X7 route touches to
          the hole/scroller instead of the buttons. -->
-    <div v-if="inlinePlayerSession && inlinePlayerFullscreen && inlineFullscreenControlsMounted" class="bili-player-interaction" :style="inlineInteractionStyle">
-      <div v-if="inlineSwipeState.phase === 'swiping'" class="bili-player-swipe-preview">
-        <text class="bili-player-swipe-arrow">{{ inlineSwipeDelta >= 0 ? '▶▶' : '◀◀' }}</text>
-        <text class="bili-player-swipe-delta">{{ inlineSwipeDelta >= 0 ? '+' : '' }}{{ Math.round(inlineSwipeDelta / 1000) }}秒</text>
-        <text class="bili-player-swipe-time">{{ formatInlinePlayerTime(inlineSwipeTarget) }} / {{ formatInlinePlayerTime(inlinePlayerDuration) }}</text>
+    <div v-if="inlinePlayerSession && inlinePlayerFullscreen && inlineFullscreenControlsMounted" class="bili-player-interaction" :style="inlineInteractionStyle" :class="y07Classes('bili-player-interaction')">
+      <div class="bili-player-gesture-layer" @click="onInlineSurfaceGesture('click')" @tap="onInlineSurfaceGesture('tap')" @touchstart="onInlineDomTouch('down', $event)" @touchmove="onInlineDomTouch('move', $event)" @touchend="onInlineDomTouch('up', $event)" @touchcancel="onInlineDomTouch('cancel', $event)" :class="y07Classes('bili-player-gesture-layer')"></div>
+      <div v-if="inlineSwipeState.phase === 'swiping'" class="bili-player-swipe-preview" :class="y07Classes('bili-player-swipe-preview')">
+        <text class="bili-player-swipe-arrow" :class="y07Classes('bili-player-swipe-arrow')">{{ inlineSwipeDelta >= 0 ? '▶▶' : '◀◀' }}</text>
+        <text class="bili-player-swipe-delta" :class="y07Classes('bili-player-swipe-delta')">{{ inlineSwipeDelta >= 0 ? '+' : '' }}{{ Math.round(inlineSwipeDelta / 1000) }}秒</text>
+        <text class="bili-player-swipe-time" :class="y07Classes('bili-player-swipe-time')">{{ formatInlinePlayerTime(inlineSwipeTarget) }} / {{ formatInlinePlayerTime(inlinePlayerDuration) }}</text>
       </div>
-      <div v-if="inlineSwipeState.phase === 'adjusting'" class="bili-player-system-preview">
-        <text class="bili-player-system-icon">{{ inlineSystemGestureKind === 'brightness' ? '☀' : '♪' }}</text>
-        <text class="bili-player-system-label">{{ inlineSystemGestureKind === 'brightness' ? '亮度' : '音量' }}</text>
-        <text class="bili-player-system-value">{{ inlineSystemGestureValue }}%</text>
-        <div class="bili-player-system-track"><div class="bili-player-system-fill" :style="{ width: Math.max(0, Math.min(100, inlineSystemGestureValue)) + '%' }"></div></div>
+      <div v-if="inlineSwipeState.phase === 'adjusting'" class="bili-player-system-preview" :class="y07Classes('bili-player-system-preview')">
+        <text class="bili-player-system-icon" :class="y07Classes('bili-player-system-icon')">{{ inlineSystemGestureKind === 'brightness' ? '☀' : '♪' }}</text>
+        <text class="bili-player-system-label" :class="y07Classes('bili-player-system-label')">{{ inlineSystemGestureKind === 'brightness' ? '亮度' : '音量' }}</text>
+        <text class="bili-player-system-value" :class="y07Classes('bili-player-system-value')">{{ inlineSystemGestureValue }}%</text>
+        <div class="bili-player-system-track" :class="y07Classes('bili-player-system-track')"><div class="bili-player-system-fill" :style="{ width: Math.max(0, Math.min(100, inlineSystemGestureValue)) + '%' }" :class="y07Classes('bili-player-system-fill')"></div></div>
       </div>
-      <div v-if="!inlinePlayerFullscreen && inlineControlsVisible" class="bili-player-window-back bili-player-icon-btn" @click="leaveInlinePlayerDetail" @tap="leaveInlinePlayerDetail" @touchend="leaveInlinePlayerDetail"><image class="bili-player-back-icon" :src="inlineBackIcon" mode="aspectFit"></image></div>
-      <div v-if="inlineControlsVisible && inlinePlayerFullscreen" class="bili-player-topbar" :style="inlineFullscreenBarStyle">
-        <div class="bili-player-bar-content" :style="inlineFullscreenBarContentStyle">
-          <div class="bili-player-small-btn bili-player-icon-btn" @click="exitInlineFullscreen" @tap="exitInlineFullscreen" @touchend="exitInlineFullscreen"><image class="bili-player-back-icon" :src="inlineBackIcon" mode="aspectFit"></image></div>
-          <text class="bili-player-title">{{ currentVideo.title }}</text>
-          <div class="bili-player-small-btn" @click="inlinePlayerAction('jumpBack')" @tap="inlinePlayerAction('jumpBack')" @touchend="inlinePlayerAction('jumpBack')"><text class="bili-player-small-txt">-10s</text></div>
-          <div class="bili-player-small-btn" @click="inlinePlayerAction('jumpForward')" @tap="inlinePlayerAction('jumpForward')" @touchend="inlinePlayerAction('jumpForward')"><text class="bili-player-small-txt">+10s</text></div>
-          <div class="bili-player-small-btn" @click="inlinePlayerAction('pages')" @tap="inlinePlayerAction('pages')" @touchend="inlinePlayerAction('pages')"><text class="bili-player-small-txt">分P</text></div>
-          <div class="bili-player-small-btn" :style="inlineDanmakuButtonStyle" @click="inlinePlayerAction('danmaku')" @tap="inlinePlayerAction('danmaku')" @touchend="inlinePlayerAction('danmaku')"><text class="bili-player-small-txt">{{ inlineDanmakuLabel }}</text></div>
-          <div class="bili-player-small-btn" @click="inlinePlayerAction('loop')" @tap="inlinePlayerAction('loop')" @touchend="inlinePlayerAction('loop')"><text class="bili-player-small-txt">循环</text></div>
-          <div class="bili-player-small-btn" @click="inlinePlayerAction('night')" @tap="inlinePlayerAction('night')" @touchend="inlinePlayerAction('night')"><text class="bili-player-small-txt">夜间</text></div>
-          <div class="bili-player-small-btn" @click="inlinePlayerAction('rotate')" @tap="inlinePlayerAction('rotate')" @touchend="inlinePlayerAction('rotate')"><text class="bili-player-small-txt">旋转</text></div>
-          <div class="bili-player-small-btn" @click="inlinePlayerAction('rate')" @tap="inlinePlayerAction('rate')" @touchend="inlinePlayerAction('rate')"><text class="bili-player-small-txt">倍速</text></div>
+      <div v-if="!inlinePlayerFullscreen && inlineControlsVisible" class="bili-player-window-back bili-player-icon-btn" @click="leaveInlinePlayerDetail" @tap="leaveInlinePlayerDetail" @touchend="leaveInlinePlayerDetail" :class="y07Classes('bili-player-window-back bili-player-icon-btn')"><image class="bili-player-back-icon" :src="inlineBackIcon" mode="aspectFit" :class="y07Classes('bili-player-back-icon')"></image></div>
+      <div v-if="inlineControlsVisible && inlinePlayerFullscreen" class="bili-player-topbar" :style="inlineFullscreenBarStyle" :class="y07Classes('bili-player-topbar')">
+        <div class="bili-player-bar-content" :style="inlineFullscreenBarContentStyle" :class="y07Classes('bili-player-bar-content')">
+          <div class="bili-player-small-btn bili-player-icon-btn" @touchstart="exitInlineFullscreen" @click="exitInlineFullscreen" :class="y07Classes('bili-player-small-btn bili-player-icon-btn')"><image class="bili-player-back-icon" :src="inlineBackIcon" resize="contain" :class="y07Classes('bili-player-back-icon')"></image></div>
+          <text class="bili-player-title" :class="y07Classes('bili-player-title')">{{ currentVideo.title }}</text>
+          <div class="bili-player-small-btn" @click="inlinePlayerAction('jumpBack')" @tap="inlinePlayerAction('jumpBack')" @touchend="inlinePlayerAction('jumpBack')" :class="y07Classes('bili-player-small-btn')"><text class="bili-player-small-txt" :class="y07Classes('bili-player-small-txt')">-10s</text></div>
+          <div class="bili-player-small-btn" @click="inlinePlayerAction('jumpForward')" @tap="inlinePlayerAction('jumpForward')" @touchend="inlinePlayerAction('jumpForward')" :class="y07Classes('bili-player-small-btn')"><text class="bili-player-small-txt" :class="y07Classes('bili-player-small-txt')">+10s</text></div>
+          <div class="bili-player-small-btn" @click="inlinePlayerAction('pages')" @tap="inlinePlayerAction('pages')" @touchend="inlinePlayerAction('pages')" :class="y07Classes('bili-player-small-btn')"><text class="bili-player-small-txt" :class="y07Classes('bili-player-small-txt')">分P</text></div>
+          <div class="bili-player-small-btn" :style="inlineDanmakuButtonStyle" @click="inlinePlayerAction('danmaku')" @tap="inlinePlayerAction('danmaku')" @touchend="inlinePlayerAction('danmaku')" :class="y07Classes('bili-player-small-btn')"><text class="bili-player-small-txt" :class="y07Classes('bili-player-small-txt')">{{ inlineDanmakuLabel }}</text></div>
+          <div class="bili-player-small-btn" @click="inlinePlayerAction('loop')" @tap="inlinePlayerAction('loop')" @touchend="inlinePlayerAction('loop')" :class="y07Classes('bili-player-small-btn')"><text class="bili-player-small-txt" :class="y07Classes('bili-player-small-txt')">循环</text></div>
+          <div class="bili-player-small-btn" @click="inlinePlayerAction('night')" @tap="inlinePlayerAction('night')" @touchend="inlinePlayerAction('night')" :class="y07Classes('bili-player-small-btn')"><text class="bili-player-small-txt" :class="y07Classes('bili-player-small-txt')">夜间</text></div>
+          <div class="bili-player-small-btn" @click="inlinePlayerAction('rotate')" @tap="inlinePlayerAction('rotate')" @touchend="inlinePlayerAction('rotate')" :class="y07Classes('bili-player-small-btn')"><text class="bili-player-small-txt" :class="y07Classes('bili-player-small-txt')">旋转</text></div>
+          <div class="bili-player-small-btn" @click="inlinePlayerAction('rate')" @tap="inlinePlayerAction('rate')" @touchend="inlinePlayerAction('rate')" :class="y07Classes('bili-player-small-btn')"><text class="bili-player-small-txt" :class="y07Classes('bili-player-small-txt')">倍速</text></div>
         </div>
       </div>
-      <div v-if="inlineControlsVisible && inlinePlayerFullscreen" class="bili-player-bottombar" :style="inlineFullscreenBarStyle">
-        <div class="bili-player-bar-content" :style="inlineFullscreenBarContentStyle">
-          <div class="bili-player-play-btn bili-player-icon-btn" @click="toggleInlinePlayback(false)" @tap="toggleInlinePlayback(false)" @touchend="toggleInlinePlayback(false)"><image class="bili-player-play-icon" :src="inlinePlayerState === 'playing' ? inlinePauseIcon : inlinePlayIcon" mode="aspectFit"></image></div>
-          <text class="bili-player-time">{{ formatInlinePlayerTime(inlinePlayerPosition) }}</text>
-          <seekbar class="bili-player-seek" :min="0" :max="inlinePlayerDuration || 1" :value="inlinePlayerPosition" active-color="#FF6699" background-color="rgba(255,255,255,0.3)" :track-size="4" :handle-size="16" handle-color="#ffffff" @changing="onInlineSeekChanging" @change="onInlineSeekChange"></seekbar>
-          <text class="bili-player-time">{{ formatInlinePlayerTime(inlinePlayerDuration) }}</text>
+      <div v-if="inlineControlsVisible && inlinePlayerFullscreen" class="bili-player-bottombar" :style="inlineFullscreenBarStyle" :class="y07Classes('bili-player-bottombar')">
+        <div class="bili-player-bar-content" :style="inlineFullscreenBarContentStyle" :class="y07Classes('bili-player-bar-content')">
+          <div class="bili-player-play-btn bili-player-icon-btn" @touchstart="toggleInlinePlayback(false)" @click="toggleInlinePlayback(false)" :class="y07Classes('bili-player-play-btn bili-player-icon-btn')"><image class="bili-player-play-icon" :src="inlinePlayerState === 'playing' ? inlinePauseIcon : inlinePlayIcon" resize="contain" :class="y07Classes('bili-player-play-icon')"></image></div>
+          <text class="bili-player-time" :class="y07Classes('bili-player-time')">{{ formatInlinePlayerTime(inlinePlayerPosition) }}</text>
+          <seekbar class="bili-player-seek" :min="0" :max="inlinePlayerDuration || 1" :value="inlinePlayerPosition" active-color="#FF6699" background-color="rgba(255,255,255,0.3)" :track-size="4" :handle-size="16" handle-color="#ffffff" @changing="onInlineSeekChanging" @change="onInlineSeekChange" :class="y07Classes('bili-player-seek')"></seekbar>
+          <text class="bili-player-time" :class="y07Classes('bili-player-time')">{{ formatInlinePlayerTime(inlinePlayerDuration) }}</text>
         </div>
       </div>
-      <div v-if="inlineControlsVisible && !inlinePlayerFullscreen" class="bili-window-play-float bili-player-icon-btn" @click="toggleInlinePlayback(false)" @tap="toggleInlinePlayback(false)" @touchend="toggleInlinePlayback(false)"><image class="bili-player-play-icon" :src="inlinePlayerState === 'playing' ? inlinePauseIcon : inlinePlayIcon" mode="aspectFit"></image></div>
-      <div v-if="inlineControlsVisible && !inlinePlayerFullscreen" class="bili-window-progress-float" :style="inlineWindowProgressStyle">
-        <div class="bili-window-time-row"><text class="bili-window-time-pill">{{ formatInlinePlayerTime(inlinePlayerPosition) }}</text><text class="bili-window-time-pill">{{ formatInlinePlayerTime(inlinePlayerDuration) }}</text></div>
-        <seekbar class="bili-window-seek" :min="0" :max="inlinePlayerDuration || 1" :value="inlinePlayerPosition" active-color="#FF6699" background-color="rgba(255,255,255,0.42)" :track-size="3" :handle-size="14" handle-color="#ffffff" @changing="onInlineSeekChanging" @change="onInlineSeekChange"></seekbar>
+      <div v-if="inlineControlsVisible && !inlinePlayerFullscreen" class="bili-window-play-float bili-player-icon-btn" @touchstart="toggleInlinePlayback(false)" @click="toggleInlinePlayback(false)" :class="y07Classes('bili-window-play-float bili-player-icon-btn')"><image class="bili-player-play-icon" :src="inlinePlayerState === 'playing' ? inlinePauseIcon : inlinePlayIcon" resize="contain" :class="y07Classes('bili-player-play-icon')"></image></div>
+      <div v-if="inlineControlsVisible && !inlinePlayerFullscreen" class="bili-window-progress-float" :style="inlineWindowProgressStyle" :class="y07Classes('bili-window-progress-float')">
+        <div class="bili-window-time-row" :class="y07Classes('bili-window-time-row')"><text class="bili-window-time-pill" :class="y07Classes('bili-window-time-pill')">{{ formatInlinePlayerTime(inlinePlayerPosition) }}</text><text class="bili-window-time-pill" :class="y07Classes('bili-window-time-pill')">{{ formatInlinePlayerTime(inlinePlayerDuration) }}</text></div>
+        <seekbar class="bili-window-seek" :min="0" :max="inlinePlayerDuration || 1" :value="inlinePlayerPosition" active-color="#FF6699" background-color="rgba(255,255,255,0.42)" :track-size="3" :handle-size="14" handle-color="#ffffff" @changing="onInlineSeekChanging" @change="onInlineSeekChange" :class="y07Classes('bili-window-seek')"></seekbar>
       </div>
-      <div v-if="inlineControlsVisible && !inlinePlayerFullscreen" class="bili-window-full-float bili-player-icon-btn" @click="enterInlineFullscreen" @tap="enterInlineFullscreen" @touchend="enterInlineFullscreen">
-        <div class="bili-fullscreen-icon"><div class="bili-fullscreen-corner bili-fullscreen-tl"></div><div class="bili-fullscreen-corner bili-fullscreen-tr"></div><div class="bili-fullscreen-corner bili-fullscreen-bl"></div><div class="bili-fullscreen-corner bili-fullscreen-br"></div></div>
+      <div v-if="inlineControlsVisible && !inlinePlayerFullscreen" class="bili-window-full-float bili-player-icon-btn" @touchstart="enterInlineFullscreen" @click="enterInlineFullscreen" :class="y07Classes('bili-window-full-float bili-player-icon-btn')">
+        <div class="bili-fullscreen-icon" :class="y07Classes('bili-fullscreen-icon')"><div class="bili-fullscreen-corner bili-fullscreen-tl" :class="y07Classes('bili-fullscreen-corner bili-fullscreen-tl')"></div><div class="bili-fullscreen-corner bili-fullscreen-tr" :class="y07Classes('bili-fullscreen-corner bili-fullscreen-tr')"></div><div class="bili-fullscreen-corner bili-fullscreen-bl" :class="y07Classes('bili-fullscreen-corner bili-fullscreen-bl')"></div><div class="bili-fullscreen-corner bili-fullscreen-br" :class="y07Classes('bili-fullscreen-corner bili-fullscreen-br')"></div></div>
       </div>
     </div>
     <!-- 启动动画罩子 -->
-    <div v-if="showCover" class="startup-cover" :style="{ opacity: coverOpacity }">
-      <image class="startup-icon" :src="require('../../res/desktop/bili5.png')" :style="{ transform: 'scale(' + iconScale + ')' }"></image>
+    <div v-if="showCover" class="startup-cover" :style="{ opacity: coverOpacity }" :class="y07Classes('startup-cover')">
+      <image class="startup-icon" :src="require('../../res/desktop/bili5.png')" :style="{ transform: 'scale(' + iconScale + ')' }" :class="y07Classes('startup-icon')"></image>
     </div>
     
-    <div v-if="!inlinePlayerFullscreen" class="rail">
-      <div class="rail-sp"></div>
+    <div v-if="!inlinePlayerFullscreen" class="rail" :class="y07Classes('rail')">
+      <div v-if="!isY07Portrait" class="rail-sp" :class="y07Classes('rail-sp')"></div>
 
       <!-- Home -->
-      <div class="nav-item" @click="goNav('home')" @tap="goNav('home')">
-        <div class="nav-icon-box">
-          <image class="nav-icon" :src="require('../../res/bilis/home.png')" :style="{ opacity: isNavActive('home') ? 0 : 1 }"></image>
-          <image class="nav-icon" :src="require('../../res/bilis/home_chose.png')" :style="{ opacity: isNavActive('home') ? 1 : 0 }"></image>
+      <div class="nav-item" @click="goNav('home')" @tap="goNav('home')" :class="y07Classes('nav-item')">
+        <div class="nav-icon-box" :class="y07Classes('nav-icon-box')">
+          <image class="nav-icon" :src="require('../../res/bilis/home.png')" :style="{ opacity: isNavActive('home') ? 0 : 1 }" :class="y07Classes('nav-icon')"></image>
+          <image class="nav-icon" :src="require('../../res/bilis/home_chose.png')" :style="{ opacity: isNavActive('home') ? 1 : 0 }" :class="y07Classes('nav-icon')"></image>
         </div>
-        <div class="nav-text-box">
-          <text class="nav-text" :style="{ opacity: isNavActive('home') ? 0 : 1 }">首页</text>
-          <text class="nav-text nav-text-active" :style="{ opacity: isNavActive('home') ? 1 : 0 }">首页</text>
+        <div class="nav-text-box" :class="y07Classes('nav-text-box')">
+          <text class="nav-text" :style="{ opacity: isNavActive('home') ? 0 : 1 }" :class="y07Classes('nav-text')">首页</text>
+          <text class="nav-text nav-text-active" :style="{ opacity: isNavActive('home') ? 1 : 0 }" :class="y07Classes('nav-text nav-text-active')">首页</text>
         </div>
       </div>
 
       <!-- Search -->
-      <div class="nav-item" @click="goNav('search')" @tap="goNav('search')">
-        <div class="nav-icon-box">
-          <image class="nav-icon" :src="require('../../res/bilis/search.png')" :style="{ opacity: isNavActive('search') ? 0 : 1 }"></image>
-          <image class="nav-icon" :src="require('../../res/bilis/search_chose.png')" :style="{ opacity: isNavActive('search') ? 1 : 0 }"></image>
+      <div class="nav-item" @click="goNav('search')" @tap="goNav('search')" :class="y07Classes('nav-item')">
+        <div class="nav-icon-box" :class="y07Classes('nav-icon-box')">
+          <image class="nav-icon" :src="require('../../res/bilis/search.png')" :style="{ opacity: isNavActive('search') ? 0 : 1 }" :class="y07Classes('nav-icon')"></image>
+          <image class="nav-icon" :src="require('../../res/bilis/search_chose.png')" :style="{ opacity: isNavActive('search') ? 1 : 0 }" :class="y07Classes('nav-icon')"></image>
         </div>
-        <div class="nav-text-box">
-          <text class="nav-text" :style="{ opacity: isNavActive('search') ? 0 : 1 }">搜索</text>
-          <text class="nav-text nav-text-active" :style="{ opacity: isNavActive('search') ? 1 : 0 }">搜索</text>
+        <div class="nav-text-box" :class="y07Classes('nav-text-box')">
+          <text class="nav-text" :style="{ opacity: isNavActive('search') ? 0 : 1 }" :class="y07Classes('nav-text')">搜索</text>
+          <text class="nav-text nav-text-active" :style="{ opacity: isNavActive('search') ? 1 : 0 }" :class="y07Classes('nav-text nav-text-active')">搜索</text>
         </div>
       </div>
 
       <!-- Local (More) -->
-      <div class="nav-item" @click="goNav('local')" @tap="goNav('local')">
-        <div class="nav-icon-box">
-          <image class="nav-icon" :src="require('../../res/bilis/more.png')" :style="{ opacity: isNavActive('local') ? 0 : 1 }"></image>
-          <image class="nav-icon" :src="require('../../res/bilis/more_chose.png')" :style="{ opacity: isNavActive('local') ? 1 : 0 }"></image>
+      <div class="nav-item" @click="goNav('local')" @tap="goNav('local')" :class="y07Classes('nav-item')">
+        <div class="nav-icon-box" :class="y07Classes('nav-icon-box')">
+          <image class="nav-icon" :src="require('../../res/bilis/more.png')" :style="{ opacity: isNavActive('local') ? 0 : 1 }" :class="y07Classes('nav-icon')"></image>
+          <image class="nav-icon" :src="require('../../res/bilis/more_chose.png')" :style="{ opacity: isNavActive('local') ? 1 : 0 }" :class="y07Classes('nav-icon')"></image>
         </div>
-        <div class="nav-text-box">
-          <text class="nav-text" :style="{ opacity: isNavActive('local') ? 0 : 1 }">本地</text>
-          <text class="nav-text nav-text-active" :style="{ opacity: isNavActive('local') ? 1 : 0 }">本地</text>
+        <div class="nav-text-box" :class="y07Classes('nav-text-box')">
+          <text class="nav-text" :style="{ opacity: isNavActive('local') ? 0 : 1 }" :class="y07Classes('nav-text')">本地</text>
+          <text class="nav-text nav-text-active" :style="{ opacity: isNavActive('local') ? 1 : 0 }" :class="y07Classes('nav-text nav-text-active')">本地</text>
         </div>
       </div>
 
       <!-- Mine -->
-      <div class="nav-item" @click="goNav('mine')" @tap="goNav('mine')">
-        <div class="nav-icon-box">
-          <image class="nav-icon" :src="require('../../res/bilis/mine.png')" :style="{ opacity: isNavActive('mine') ? 0 : 1 }"></image>
-          <image class="nav-icon" :src="require('../../res/bilis/mine_chose.png')" :style="{ opacity: isNavActive('mine') ? 1 : 0 }"></image>
+      <div class="nav-item" @click="goNav('mine')" @tap="goNav('mine')" :class="y07Classes('nav-item')">
+        <div class="nav-icon-box" :class="y07Classes('nav-icon-box')">
+          <image class="nav-icon" :src="require('../../res/bilis/mine.png')" :style="{ opacity: isNavActive('mine') ? 0 : 1 }" :class="y07Classes('nav-icon')"></image>
+          <image class="nav-icon" :src="require('../../res/bilis/mine_chose.png')" :style="{ opacity: isNavActive('mine') ? 1 : 0 }" :class="y07Classes('nav-icon')"></image>
         </div>
-        <div class="nav-text-box">
-          <text class="nav-text" :style="{ opacity: isNavActive('mine') ? 0 : 1 }">我的</text>
-          <text class="nav-text nav-text-active" :style="{ opacity: isNavActive('mine') ? 1 : 0 }">我的</text>
+        <div class="nav-text-box" :class="y07Classes('nav-text-box')">
+          <text class="nav-text" :style="{ opacity: isNavActive('mine') ? 0 : 1 }" :class="y07Classes('nav-text')">我的</text>
+          <text class="nav-text nav-text-active" :style="{ opacity: isNavActive('mine') ? 1 : 0 }" :class="y07Classes('nav-text nav-text-active')">我的</text>
         </div>
       </div>
 
-      <div class="rail-sp"></div>
+      <div v-if="!isY07Portrait" class="rail-sp" :class="y07Classes('rail-sp')"></div>
     </div>
 
-    <div v-if="!inlinePlayerFullscreen" class="main">
-      <scroller v-if="tab === 'search_landing'" class="scroll">
-        <div class="s-header">
-          <div class="s-input-box" @click="openKeyboardForSearch" @tap="openKeyboardForSearch">
-            <text class="s-input-txt" :style="keyword ? { color: '#ffffff' } : {}">{{ keyword || '点击输入搜索内容...' }}</text>
+    <div v-if="!inlinePlayerFullscreen" class="main" :class="y07Classes('main')">
+      <scroller v-if="tab === 'search_landing'" class="scroll" :class="y07Classes('scroll')">
+        <div class="s-header" :class="y07Classes('s-header')">
+          <div class="s-input-box" @click="openKeyboardForSearch" @tap="openKeyboardForSearch" :class="y07Classes('s-input-box')">
+            <text class="s-input-txt" :style="keyword ? { color: '#ffffff' } : {}" :class="y07Classes('s-input-txt')">{{ keyword || '点击输入搜索内容...' }}</text>
           </div>
-          <div class="s-types">
-            <div class="s-type-btn" :style="stbs('video')" @click="setSearchType('video')" @tap="setSearchType('video')">
-              <text class="s-type-txt" :style="stfs('video')">视频</text>
+          <div class="s-types" :class="y07Classes('s-types')">
+            <div class="s-type-btn" :style="stbs('video')" @click="setSearchType('video')" @tap="setSearchType('video')" :class="y07Classes('s-type-btn')">
+              <text class="s-type-txt" :style="stfs('video')" :class="y07Classes('s-type-txt')">视频</text>
             </div>
-            <div class="s-type-btn" :style="stbs('user')" @click="setSearchType('user')" @tap="setSearchType('user')">
-              <text class="s-type-txt" :style="stfs('user')">UP主</text>
+            <div class="s-type-btn" :style="stbs('user')" @click="setSearchType('user')" @tap="setSearchType('user')" :class="y07Classes('s-type-btn')">
+              <text class="s-type-txt" :style="stfs('user')" :class="y07Classes('s-type-txt')">UP主</text>
             </div>
-            <div class="s-type-btn" :style="stbs('bangumi')" @click="setSearchType('bangumi')" @tap="setSearchType('bangumi')">
-              <text class="s-type-txt" :style="stfs('bangumi')">番剧</text>
+            <div class="s-type-btn" :style="stbs('bangumi')" @click="setSearchType('bangumi')" @tap="setSearchType('bangumi')" :class="y07Classes('s-type-btn')">
+              <text class="s-type-txt" :style="stfs('bangumi')" :class="y07Classes('s-type-txt')">番剧</text>
             </div>
-            <div class="s-go-btn" @click="onSearchBtnClick" @tap="onSearchBtnClick">
-              <text class="s-go-txt">搜索</text>
+            <div class="s-go-btn" @click="onSearchBtnClick" @tap="onSearchBtnClick" :class="y07Classes('s-go-btn')">
+              <text class="s-go-txt" :class="y07Classes('s-go-txt')">搜索</text>
             </div>
           </div>
         </div>
-        <div class="s-history" v-if="searchHistory.length > 0">
-          <div class="sh-head">
-            <text class="sh-title">搜索历史</text>
-            <text class="sh-clear" @click="clearSearchHistory" @tap="clearSearchHistory">清空</text>
+        <div class="s-history" v-if="searchHistory.length > 0" :class="y07Classes('s-history')">
+          <div class="sh-head" :class="y07Classes('sh-head')">
+            <text class="sh-title" :class="y07Classes('sh-title')">搜索历史</text>
+            <text class="sh-clear" @click="clearSearchHistory" @tap="clearSearchHistory" :class="y07Classes('sh-clear')">清空</text>
           </div>
-          <div class="sh-list">
-            <div class="sh-tag" v-for="(item, idx) in searchHistory" :key="idx" @click="onHistoryClick(idx)" @tap="onHistoryClick(idx)">
-              <text class="sh-tag-txt">{{ item }}</text>
+          <div class="sh-list" :class="y07Classes('sh-list')">
+            <div class="sh-tag" v-for="(item, idx) in searchHistory" :key="idx" @click="onHistoryClick(idx)" @tap="onHistoryClick(idx)" :class="y07Classes('sh-tag')">
+              <text class="sh-tag-txt" :class="y07Classes('sh-tag-txt')">{{ item }}</text>
             </div>
           </div>
         </div>
       </scroller>
 
-      <scroller v-else-if="tab === 'mine'" class="scroll mine-page">
-        <div class="mine-container">
-          <div v-if="!isLoggedIn" class="mine-unlogin">
-            <text class="mine-title">Bilibili 登录</text>
-            <div v-if="qrLoading" class="mine-qr-zone"><text class="empty-txt">...</text></div>
-            <div v-else-if="qrBase64" class="mine-qr-zone">
-              <image class="mine-qr-img" :src="qrBase64" mode="aspectFit"></image>
-              <text class="mine-qr-st" :style="{ color: qrStatusColor }">{{ qrStatusText }}</text>
+      <scroller v-else-if="tab === 'mine'" class="scroll mine-page" :class="y07Classes('scroll mine-page')">
+        <div class="mine-container" :class="y07Classes('mine-container')">
+          <div v-if="!isLoggedIn" class="mine-unlogin" :class="y07Classes('mine-unlogin')">
+            <text class="mine-title" :class="y07Classes('mine-title')">Bilibili 登录</text>
+            <div v-if="qrLoading" class="mine-qr-zone" :class="y07Classes('mine-qr-zone')"><text class="empty-txt" :class="y07Classes('empty-txt')">...</text></div>
+            <div v-else-if="qrBase64" class="mine-qr-zone" :class="y07Classes('mine-qr-zone')">
+              <image class="mine-qr-img" :src="qrBase64" mode="aspectFit" :class="y07Classes('mine-qr-img')"></image>
+              <text class="mine-qr-st" :style="{ color: qrStatusColor }" :class="y07Classes('mine-qr-st')">{{ qrStatusText }}</text>
             </div>
-            <div v-else class="mine-qr-zone"><text class="empty-txt">{{ qrError || '点击生成二维码' }}</text></div>
-            <div v-if="debugInfo" class="dbg"><text class="dbg-t">{{ debugInfo }}</text></div>
-            <div class="mine-btns">
-              <div class="mine-btn mine-btn-primary" @click="generateQrCode" @tap="generateQrCode">
-                <text class="mine-btn-txt mine-btn-txt-dark">{{ qrBase64 ? '刷新二维码' : '生成二维码' }}</text>
+            <div v-else class="mine-qr-zone" :class="y07Classes('mine-qr-zone')"><text class="empty-txt" :class="y07Classes('empty-txt')">{{ qrError || '点击生成二维码' }}</text></div>
+            <div v-if="debugInfo" class="dbg" :class="y07Classes('dbg')"><text class="dbg-t" :class="y07Classes('dbg-t')">{{ debugInfo }}</text></div>
+            <div class="mine-btns" :class="y07Classes('mine-btns')">
+              <div class="mine-btn mine-btn-primary" @click="generateQrCode" @tap="generateQrCode" :class="y07Classes('mine-btn mine-btn-primary')">
+                <text class="mine-btn-txt mine-btn-txt-dark" :class="y07Classes('mine-btn-txt mine-btn-txt-dark')">{{ qrBase64 ? '刷新二维码' : '生成二维码' }}</text>
               </div>
             </div>
           </div>
-          <div v-else class="mine-userinfo">
-            <div class="mine-user-header">
-              <image class="mine-user-avatar" :src="userInfo.face || 'https://i0.hdslb.com/bfs/face/member/noface.jpg'" mode="aspectFill"></image>
-              <div class="mine-user-meta">
-                <text class="mine-user-name">{{ userInfo.uname || 'User' }}</text>
-                <text class="mine-user-uid">UID: {{ userInfo.mid || '-' }} · Lv: {{ userInfo.level || 0 }}</text>
+          <div v-else class="mine-userinfo" :class="y07Classes('mine-userinfo')">
+            <div class="mine-user-header" :class="y07Classes('mine-user-header')">
+              <image class="mine-user-avatar" :src="userInfo.face || 'https://i0.hdslb.com/bfs/face/member/noface.jpg'" mode="aspectFill" :class="y07Classes('mine-user-avatar')"></image>
+              <div class="mine-user-meta" :class="y07Classes('mine-user-meta')">
+                <text class="mine-user-name" :class="y07Classes('mine-user-name')">{{ userInfo.uname || 'User' }}</text>
+                <text class="mine-user-uid" :class="y07Classes('mine-user-uid')">UID: {{ userInfo.mid || '-' }} · Lv: {{ userInfo.level || 0 }}</text>
               </div>
             </div>
-            <div v-if="debugInfo" class="dbg"><text class="dbg-t">{{ debugInfo }}</text></div>
+            <div v-if="debugInfo" class="dbg" :class="y07Classes('dbg')"><text class="dbg-t" :class="y07Classes('dbg-t')">{{ debugInfo }}</text></div>
             
-            <div class="mine-menu">
-              <div class="mine-menu-item" @click="goHistory" @tap="goHistory">
-                <text class="mine-menu-txt">历史记录</text>
-                <text class="mine-menu-arrow">></text>
+            <div class="mine-menu" :class="y07Classes('mine-menu')">
+              <div class="mine-menu-item" @click="goHistory" @tap="goHistory" :class="y07Classes('mine-menu-item')">
+                <text class="mine-menu-txt" :class="y07Classes('mine-menu-txt')">历史记录</text>
+                <text class="mine-menu-arrow" :class="y07Classes('mine-menu-arrow')">></text>
               </div>
-              <div class="mine-menu-item" @click="goFav" @tap="goFav">
-                <text class="mine-menu-txt">我的收藏</text>
-                <text class="mine-menu-arrow">></text>
+              <div class="mine-menu-item" @click="goFav" @tap="goFav" :class="y07Classes('mine-menu-item')">
+                <text class="mine-menu-txt" :class="y07Classes('mine-menu-txt')">我的收藏</text>
+                <text class="mine-menu-arrow" :class="y07Classes('mine-menu-arrow')">></text>
               </div>
-              <div class="mine-menu-item" @click="goFeed" @tap="goFeed">
-                <text class="mine-menu-txt">我的动态</text>
-                <text class="mine-menu-arrow">></text>
+              <div class="mine-menu-item" @click="goFeed" @tap="goFeed" :class="y07Classes('mine-menu-item')">
+                <text class="mine-menu-txt" :class="y07Classes('mine-menu-txt')">我的动态</text>
+                <text class="mine-menu-arrow" :class="y07Classes('mine-menu-arrow')">></text>
               </div>
-              <div class="mine-menu-item" @click="testUserInfo" @tap="testUserInfo">
-                <text class="mine-menu-txt">验证登录状态</text>
-                <text class="mine-menu-arrow">></text>
+              <div class="mine-menu-item" @click="testUserInfo" @tap="testUserInfo" :class="y07Classes('mine-menu-item')">
+                <text class="mine-menu-txt" :class="y07Classes('mine-menu-txt')">验证登录状态</text>
+                <text class="mine-menu-arrow" :class="y07Classes('mine-menu-arrow')">></text>
               </div>
             </div>
             
-            <div class="mine-btns">
-              <div class="mine-btn mine-btn-danger" @click="doLogout" @tap="doLogout">
-                <text class="mine-btn-txt">退出登录</text>
+            <div class="mine-btns" :class="y07Classes('mine-btns')">
+              <div class="mine-btn mine-btn-danger" @click="doLogout" @tap="doLogout" :class="y07Classes('mine-btn mine-btn-danger')">
+                <text class="mine-btn-txt" :class="y07Classes('mine-btn-txt')">退出登录</text>
               </div>
             </div>
           </div>
@@ -205,287 +206,288 @@
         scrollToBegin="false"
         loadmoreoffset="240"
         @loadmore="onMainLoadMore"
-      >
-        <div v-if="tab === 'up_space' && currentUp" class="up-head">
-          <image class="up-face" :src="currentUp.face" mode="aspectFill"></image>
-          <div class="up-info">
-            <text class="up-name">{{ currentUp.uname }}</text>
-            <text class="up-mid">UID: {{ currentUp.mid }}{{ currentUp.fans ? ' · ' + currentUp.fans : '' }}</text>
-            <text v-if="currentUp.sign" class="up-sign">{{ currentUp.sign }}</text>
+       :class="y07Classes('scroll')">
+        <div v-if="tab === 'up_space' && currentUp" class="up-head" :class="y07Classes('up-head')">
+          <image class="up-face" :src="currentUp.face" mode="aspectFill" :class="y07Classes('up-face')"></image>
+          <div class="up-info" :class="y07Classes('up-info')">
+            <text class="up-name" :class="y07Classes('up-name')">{{ currentUp.uname }}</text>
+            <text class="up-mid" :class="y07Classes('up-mid')">UID: {{ currentUp.mid }}{{ currentUp.fans ? ' · ' + currentUp.fans : '' }}</text>
+            <text v-if="currentUp.sign" class="up-sign" :class="y07Classes('up-sign')">{{ currentUp.sign }}</text>
           </div>
-          <div class="up-back" @click="goSearchLanding" @tap="goSearchLanding">
-            <text class="up-back-txt">返回</text>
-          </div>
-        </div>
-
-        <div v-if="tab === 'bangumi_eps' && currentBangumi" class="up-head">
-          <div class="up-info">
-            <text class="up-name">{{ currentBangumi.title }}</text>
-            <text class="up-mid">共 {{ currentBangumi.total_ep || videos.length }} 集</text>
-          </div>
-          <div class="up-back" @click="closeBangumi" @tap="closeBangumi">
-            <text class="up-back-txt">返回</text>
+          <div class="up-back" @click="goSearchLanding" @tap="goSearchLanding" :class="y07Classes('up-back')">
+            <text class="up-back-txt" :class="y07Classes('up-back-txt')">返回</text>
           </div>
         </div>
 
-        <div v-if="tab === 'fav_videos' && currentFavFolder" class="up-head">
-          <div class="up-info">
-            <text class="up-name">{{ currentFavFolder.title }}</text>
-            <text class="up-mid">共 {{ currentFavFolder.media_count || 0 }} 个视频</text>
+        <div v-if="tab === 'bangumi_eps' && currentBangumi" class="up-head" :class="y07Classes('up-head')">
+          <div class="up-info" :class="y07Classes('up-info')">
+            <text class="up-name" :class="y07Classes('up-name')">{{ currentBangumi.title }}</text>
+            <text class="up-mid" :class="y07Classes('up-mid')">共 {{ currentBangumi.total_ep || videos.length }} 集</text>
           </div>
-          <div class="up-back" @click="goFav" @tap="goFav">
-            <text class="up-back-txt">返回</text>
-          </div>
-        </div>
-
-        <div v-if="tab === 'collection' && currentCollection" class="up-head">
-          <div class="up-info">
-            <text class="up-name">{{ currentCollection.season_title }}</text>
-            <text class="up-mid">合集 · {{ currentCollection.ep_count || 0 }} 集</text>
-          </div>
-          <div class="up-back" @click="closeCollection" @tap="closeCollection">
-            <text class="up-back-txt">返回</text>
+          <div class="up-back" @click="closeBangumi" @tap="closeBangumi" :class="y07Classes('up-back')">
+            <text class="up-back-txt" :class="y07Classes('up-back-txt')">返回</text>
           </div>
         </div>
 
-        <div v-if="tab === 'pages'" class="up-head">
-          <div class="up-info">
-            <text class="up-name">分P列表</text>
-            <text class="up-mid">共 {{ currentPages.length || 0 }} 个分P</text>
+        <div v-if="tab === 'fav_videos' && currentFavFolder" class="up-head" :class="y07Classes('up-head')">
+          <div class="up-info" :class="y07Classes('up-info')">
+            <text class="up-name" :class="y07Classes('up-name')">{{ currentFavFolder.title }}</text>
+            <text class="up-mid" :class="y07Classes('up-mid')">共 {{ currentFavFolder.media_count || 0 }} 个视频</text>
           </div>
-          <div class="up-back" @click="closePages" @tap="closePages">
-            <text class="up-back-txt">返回</text>
-          </div>
-        </div>
-
-        <div v-if="tab === 'search_result'" class="sr-head">
-          <text class="sr-kw">「{{ keyword }}」</text>
-          <div class="up-back" @click="goSearchLanding" @tap="goSearchLanding">
-            <text class="up-back-txt">返回</text>
+          <div class="up-back" @click="goFav" @tap="goFav" :class="y07Classes('up-back')">
+            <text class="up-back-txt" :class="y07Classes('up-back-txt')">返回</text>
           </div>
         </div>
 
-        <div v-if="tab !== 'pages' && videos.length === 0" class="empty">
-          <text class="empty-txt">{{ tipText }}</text>
+        <div v-if="tab === 'collection' && currentCollection" class="up-head" :class="y07Classes('up-head')">
+          <div class="up-info" :class="y07Classes('up-info')">
+            <text class="up-name" :class="y07Classes('up-name')">{{ currentCollection.season_title }}</text>
+            <text class="up-mid" :class="y07Classes('up-mid')">合集 · {{ currentCollection.ep_count || 0 }} 集</text>
+          </div>
+          <div class="up-back" @click="closeCollection" @tap="closeCollection" :class="y07Classes('up-back')">
+            <text class="up-back-txt" :class="y07Classes('up-back-txt')">返回</text>
+          </div>
+        </div>
+
+        <div v-if="tab === 'pages'" class="up-head" :class="y07Classes('up-head')">
+          <div class="up-info" :class="y07Classes('up-info')">
+            <text class="up-name" :class="y07Classes('up-name')">分P列表</text>
+            <text class="up-mid" :class="y07Classes('up-mid')">共 {{ currentPages.length || 0 }} 个分P</text>
+          </div>
+          <div class="up-back" @click="closePages" @tap="closePages" :class="y07Classes('up-back')">
+            <text class="up-back-txt" :class="y07Classes('up-back-txt')">返回</text>
+          </div>
+        </div>
+
+        <div v-if="tab === 'search_result'" class="sr-head" :class="y07Classes('sr-head')">
+          <text class="sr-kw" :class="y07Classes('sr-kw')">「{{ keyword }}」</text>
+          <div class="up-back" @click="goSearchLanding" @tap="goSearchLanding" :class="y07Classes('up-back')">
+            <text class="up-back-txt" :class="y07Classes('up-back-txt')">返回</text>
+          </div>
+        </div>
+
+        <div v-if="tab !== 'pages' && videos.length === 0" class="empty" :class="y07Classes('empty')">
+          <text class="empty-txt" :class="y07Classes('empty-txt')">{{ tipText }}</text>
         </div>
 
         <!-- 分P列表 -->
-        <div v-if="tab === 'pages'" class="pages-list">
-          <div v-for="(p, pi) in currentPages" :key="pi" class="pg-item" @click="playBiliVideoAt(pi)" @tap="playBiliVideoAt(pi)">
-            <text class="pg-idx">P{{ p.page }}</text>
-            <text class="pg-title">{{ p.title }}</text>
-            <text class="pg-dur">{{ formatDuration(p.duration) }}</text>
+        <div v-if="tab === 'pages'" class="pages-list" :class="y07Classes('pages-list')">
+          <div v-for="(p, pi) in currentPages" :key="pi" class="pg-item" @click="playBiliVideoAt(pi)" @tap="playBiliVideoAt(pi)" :class="y07Classes('pg-item')">
+            <text class="pg-idx" :class="y07Classes('pg-idx')">P{{ p.page }}</text>
+            <text class="pg-title" :class="y07Classes('pg-title')">{{ p.title }}</text>
+            <text class="pg-dur" :class="y07Classes('pg-dur')">{{ formatDuration(p.duration) }}</text>
           </div>
-          <div v-if="!currentPages.length" class="empty">
-            <text class="empty-txt">{{ tipText }}</text>
+          <div v-if="!currentPages.length" class="empty" :class="y07Classes('empty')">
+            <text class="empty-txt" :class="y07Classes('empty-txt')">{{ tipText }}</text>
           </div>
         </div>
 
-        <div v-if="tab !== 'pages'" v-for="(row, ri) in videoRows" :key="ri" class="vrow">
-          <div v-for="(v, ci) in row" :key="ci" class="vc" :style="cardBoxStyle(ci)" @click="onCardClick(v)" @tap="onCardClick(v)">
-            <image v-if="v.is_user && getBiliCoverUrl(v, 'user')" class="vi-user" :src="getBiliCoverUrl(v, 'user')" resize="cover" mode="aspectFill" @error="onBiliCoverError(v, 'user')"></image>
-            <div v-else-if="v.is_user" class="vi-user vi-placeholder"><text class="vi-placeholder-txt">暂无头像</text></div>
-            <div v-else class="vi-box" :style="videoImgStyle">
-              <image v-if="v.is_local" class="vi" :src="v.localCover" resize="cover" mode="aspectFill"></image>
-              <image v-if="!v.is_local && getBiliCoverUrl(v, 'list')" class="vi" :src="getBiliCoverUrl(v, 'list')" resize="cover" mode="aspectFill" @error="onBiliCoverError(v, 'list')"></image>
-              <div v-else-if="!v.is_local" class="vi vi-placeholder"><text class="vi-placeholder-txt">暂无封面</text></div>
-              <div class="vi-shadow"></div>
-              <div class="vi-stats">
-                <div class="vi-stat-item">
-                  <image class="vi-stat-icon" :src="require('../../res/bilis/watch_count.png')" mode="aspectFit"></image>
-                  <text class="vi-stat-txt">{{ v.is_local ? '本地' : formatPlay(v) }}</text>
+        <div v-if="tab !== 'pages'" v-for="(row, ri) in videoRows" :key="ri" class="vrow" :class="y07Classes('vrow')">
+          <div v-for="(v, ci) in row" :key="ci" class="vc" :style="cardBoxStyle(ci)" @click="onCardClick(v)" @tap="onCardClick(v)" :class="y07Classes('vc')">
+            <image v-if="v.is_user && getBiliCoverUrl(v, 'user')" class="vi-user" :src="getBiliCoverUrl(v, 'user')" resize="cover" mode="aspectFill" @error="onBiliCoverError(v, 'user')" :class="y07Classes('vi-user')"></image>
+            <div v-else-if="v.is_user" class="vi-user vi-placeholder" :class="y07Classes('vi-user vi-placeholder')"><text class="vi-placeholder-txt" :class="y07Classes('vi-placeholder-txt')">暂无头像</text></div>
+            <div v-else class="vi-box" :style="videoImgStyle" :class="y07Classes('vi-box')">
+              <image v-if="v.is_local" class="vi" :src="v.localCover" resize="cover" mode="aspectFill" :class="y07Classes('vi')"></image>
+              <image v-if="!v.is_local && getBiliCoverUrl(v, 'list')" class="vi" :src="getBiliCoverUrl(v, 'list')" resize="cover" mode="aspectFill" @error="onBiliCoverError(v, 'list')" :class="y07Classes('vi')"></image>
+              <div v-else-if="!v.is_local" class="vi vi-placeholder" :class="y07Classes('vi vi-placeholder')"><text class="vi-placeholder-txt" :class="y07Classes('vi-placeholder-txt')">暂无封面</text></div>
+              <div class="vi-shadow" :class="y07Classes('vi-shadow')"></div>
+              <div class="vi-stats" :class="y07Classes('vi-stats')">
+                <div class="vi-stat-item" :class="y07Classes('vi-stat-item')">
+                  <image class="vi-stat-icon" :src="require('../../res/bilis/watch_count.png')" mode="aspectFit" :class="y07Classes('vi-stat-icon')"></image>
+                  <text class="vi-stat-txt" :class="y07Classes('vi-stat-txt')">{{ v.is_local ? '本地' : formatPlay(v) }}</text>
                 </div>
-                <div v-if="!v.is_local && v.danmaku" class="vi-stat-item">
-                  <image class="vi-stat-icon" :src="require('../../res/bilis/comment_count.png')" mode="aspectFit"></image>
-                  <text class="vi-stat-txt">{{ formatNum(v.danmaku) }}</text>
+                <div v-if="!v.is_local && v.danmaku" class="vi-stat-item" :class="y07Classes('vi-stat-item')">
+                  <image class="vi-stat-icon" :src="require('../../res/bilis/comment_count.png')" mode="aspectFit" :class="y07Classes('vi-stat-icon')"></image>
+                  <text class="vi-stat-txt" :class="y07Classes('vi-stat-txt')">{{ formatNum(v.danmaku) }}</text>
                 </div>
               </div>
             </div>
-            <div class="vb">
-              <text class="vt">{{ v.title }}</text>
-              <text class="va">{{ v.author || '' }}</text>
+            <div class="vb" :class="y07Classes('vb')">
+              <text class="vt" :class="y07Classes('vt')">{{ v.title }}</text>
+              <text class="va" :class="y07Classes('va')">{{ v.author || '' }}</text>
             </div>
           </div>
-          <div v-if="row.length <= 3" class="vc vph" :style="cardBoxStyle(row.length)"></div>
-          <div v-if="row.length <= 2" class="vc vph" :style="cardBoxStyle(row.length + 1)"></div>
-          <div v-if="row.length <= 1" class="vc vph" :style="cardBoxStyle(row.length + 2)"></div>
+          <div v-if="isY07Portrait && row.length === 1" class="vc vph" :class="y07Classes('vc vph')" :style="cardBoxStyle(1)"></div>
+          <div v-if="!isY07Portrait && row.length <= 3" class="vc vph" :class="y07Classes('vc vph')" :style="cardBoxStyle(row.length)"></div>
+          <div v-if="!isY07Portrait && row.length <= 2" class="vc vph" :class="y07Classes('vc vph')" :style="cardBoxStyle(row.length + 1)"></div>
+          <div v-if="!isY07Portrait && row.length <= 1" class="vc vph" :class="y07Classes('vc vph')" :style="cardBoxStyle(row.length + 2)"></div>
         </div>
 
-        <div v-if="tab !== 'pages' && bottomLoadText" class="loadmore-bar">
-          <text class="loadmore-txt">{{ bottomLoadText }}</text>
+        <div v-if="tab !== 'pages' && bottomLoadText" class="loadmore-bar" :class="y07Classes('loadmore-bar')">
+          <text class="loadmore-txt" :class="y07Classes('loadmore-txt')">{{ bottomLoadText }}</text>
         </div>
       </scroller>
     </div>
 
     <!-- 视频详情弹窗（全屏：左列信息+按钮，右列滚动评论区） -->
-    <div v-if="showModal && !inlinePlayerFullscreen" class="ov">
-      <div class="pn pn-full" :style="detailPanelStyle">
-        <scroller class="dt-left" :style="detailLeftStyle" scroll-direction="vertical" show-scrollbar="true" :scrollable="!inlinePlayerFullscreen" :scrollEventInterval="34" @scroll="onDetailLeftScroll" @scrollstart="onDetailLeftScrollStart" @scrollend="onDetailLeftScrollEnd">
-          <div class="dt-cover-wrap" :style="detailCoverStyle" @click="onDetailCoverActivate" @tap="onDetailCoverActivate">
-            <image v-if="!inlinePlayerHasFrame && detailCoverUrl" :key="detailCoverUrl" class="dt-cover-image" :style="detailCoverStyle" :src="detailCoverUrl" resize="contain" mode="aspectFit" @load="onDetailCoverLoad" @error="onDetailCoverError"></image>
-            <div v-else-if="!inlinePlayerHasFrame && !detailCoverUrl" class="dt-cover-image cover-placeholder" :style="detailCoverStyle"><text class="cover-placeholder-txt">暂无封面</text></div>
-            <div v-if="!inlinePlayerSession && detailCoverUrl && !detailCoverLoaded" class="dt-cover-pending" :style="detailCoverOverlayStyle"><text class="dt-cover-pending-txt">封面加载中</text></div>
-            <div v-if="(!inlinePlayerSession && inlinePlayerState !== 'resolving') || inlinePlayerState === 'ended'" class="bili-cover-play" :style="detailCoverOverlayStyle">
-              <image class="bili-cover-play-image" :src="require('../../res/bilis/bili_tv_play.png')" resize="contain" mode="aspectFit"></image>
+    <div v-if="showModal && !inlinePlayerFullscreen" class="ov" :class="y07Classes('ov')">
+      <div class="pn pn-full" :style="detailPanelStyle" :class="y07Classes('pn pn-full')">
+        <scroller class="dt-left" :style="detailLeftStyle" scroll-direction="vertical" show-scrollbar="true" :scrollable="!inlinePlayerFullscreen" :scrollEventInterval="34" @scroll="onDetailLeftScroll" @scrollstart="onDetailLeftScrollStart" @scrollend="onDetailLeftScrollEnd" :class="y07Classes('dt-left')">
+          <div class="dt-cover-wrap" :style="detailCoverStyle" @click="onDetailCoverActivate" :class="y07Classes('dt-cover-wrap')">
+            <image v-if="!inlinePlayerHasFrame && detailCoverUrl" :key="detailCoverUrl" class="dt-cover-image" :style="detailCoverStyle" :src="detailCoverUrl" resize="contain" mode="aspectFit" @load="onDetailCoverLoad" @error="onDetailCoverError" :class="y07Classes('dt-cover-image')"></image>
+            <div v-else-if="!inlinePlayerHasFrame && !detailCoverUrl" class="dt-cover-image cover-placeholder" :style="detailCoverStyle" :class="y07Classes('dt-cover-image cover-placeholder')"><text class="cover-placeholder-txt" :class="y07Classes('cover-placeholder-txt')">暂无封面</text></div>
+            <div v-if="!inlinePlayerSession && detailCoverUrl && !detailCoverLoaded" class="dt-cover-pending" :style="detailCoverOverlayStyle" :class="y07Classes('dt-cover-pending')"><text class="dt-cover-pending-txt" :class="y07Classes('dt-cover-pending-txt')">封面加载中</text></div>
+            <div v-if="(!inlinePlayerSession && inlinePlayerState !== 'resolving') || inlinePlayerState === 'ended'" class="bili-cover-play" :style="detailCoverOverlayStyle" :class="y07Classes('bili-cover-play')">
+              <image class="bili-cover-play-image" :src="biliCoverPlayIcon" resize="contain" :class="y07Classes('bili-cover-play-image')"></image>
             </div>
             <!-- Falcon paints sibling native views in tree order and does not
                  reliably honor web-style z-index/alpha composition. Mount the
                  video Canvas after the cover layers so a decoded frame can
                  never remain hidden behind a stale cover node. -->
-            <FalconVideoCanvasHost v-if="inlineFalconHostVisible" :key="inlineFalconHostRequest.hostToken" class="bili-inline-falcon-canvas" :generation="inlineFalconHostRequest.generation" :host-token="inlineFalconHostRequest.hostToken" :width="inlineFalconHostRequest.width" :height="inlineFalconHostRequest.height" :visible="true" :capture-move="false" :canvas-style="inlineFalconCanvasStyle" @ready="onInlineFalconReady" @first-frame="onInlineFalconFirstFrame" @error="onInlineFalconError" @surface-click="onInlineFalconClick" @surface-touch="onInlineFalconTouch"></FalconVideoCanvasHost>
-            <div v-if="!inlinePlayerFullscreen && ((!inlinePlayerSession && inlinePlayerState === 'resolving') || (inlinePlayerSession && !inlinePlayerHoleVisible && inlinePlayerState !== 'ended' && !inlinePlayerHasFrame))" class="bili-cover-loading" :style="detailCoverLoadingStyle"><text class="bili-cover-loading-txt">{{ inlinePlayerSession ? '加载视频中...' : '获取视频中...' }}</text></div>
+            <FalconVideoCanvasHost v-if="inlineFalconHostVisible" :key="inlineFalconHostRequest.hostToken" class="bili-inline-falcon-canvas" :generation="inlineFalconHostRequest.generation" :host-token="inlineFalconHostRequest.hostToken" :width="inlineFalconHostRequest.width" :height="inlineFalconHostRequest.height" :visible="true" :capture-move="false" :canvas-style="inlineFalconCanvasStyle" @ready="onInlineFalconReady" @first-frame="onInlineFalconFirstFrame" @error="onInlineFalconError" @surface-click="onInlineFalconClick" @surface-touch="onInlineFalconTouch" :class="y07Classes('bili-inline-falcon-canvas')"></FalconVideoCanvasHost>
+            <div v-if="!inlinePlayerFullscreen && ((!inlinePlayerSession && inlinePlayerState === 'resolving') || (inlinePlayerSession && !inlinePlayerHoleVisible && inlinePlayerState !== 'ended' && !inlinePlayerHasFrame))" class="bili-cover-loading" :style="detailCoverLoadingStyle" :class="y07Classes('bili-cover-loading')"><text class="bili-cover-loading-txt" :class="y07Classes('bili-cover-loading-txt')">{{ inlinePlayerSession ? '加载视频中...' : '获取视频中...' }}</text></div>
             <!-- Falcon treats a full-size transparent sibling as a real paint
                  layer on X7. Keep every control as its own small overlay so
                  no invisible 300xN rectangle can cover the video Canvas. -->
-            <div v-if="inlinePlayerSession && inlineFalconHostReady && !inlinePlayerFullscreen && inlineControlsVisible && inlinePlayerState !== 'ended'" class="bili-player-window-back bili-player-icon-btn" @click="leaveInlinePlayerDetail" @tap="leaveInlinePlayerDetail"><image class="bili-player-back-icon" :src="inlineBackIcon" mode="aspectFit"></image></div>
-            <div v-if="inlinePlayerSession && inlineFalconHostReady && !inlinePlayerFullscreen && inlineControlsVisible && inlinePlayerState !== 'ended'" class="bili-window-play-float bili-player-icon-btn" @click="toggleInlinePlayback(false)" @tap="toggleInlinePlayback(false)"><image class="bili-player-play-icon" :src="inlinePlayerState === 'playing' ? inlinePauseIcon : inlinePlayIcon" mode="aspectFit"></image></div>
-            <div v-if="inlinePlayerSession && inlineFalconHostReady && !inlinePlayerFullscreen && inlineControlsVisible && inlinePlayerState !== 'ended'" class="bili-window-progress-float" :style="inlineWindowProgressStyle">
-              <div class="bili-window-time-row"><text class="bili-window-time-pill">{{ formatInlinePlayerTime(inlinePlayerPosition) }}</text><text class="bili-window-time-pill">{{ formatInlinePlayerTime(inlinePlayerDuration) }}</text></div>
-              <seekbar class="bili-window-seek" :min="0" :max="inlinePlayerDuration || 1" :value="inlinePlayerPosition" active-color="#FF6699" background-color="rgba(255,255,255,0.42)" :track-size="3" :handle-size="14" handle-color="#ffffff" @changing="onInlineSeekChanging" @change="onInlineSeekChange"></seekbar>
+            <div v-if="inlinePlayerSession && inlineFalconHostReady && !inlinePlayerFullscreen && inlineControlsVisible && inlinePlayerState !== 'ended'" class="bili-player-window-back bili-player-icon-btn" @touchstart="leaveInlinePlayerDetail" @click="leaveInlinePlayerDetail" :class="y07Classes('bili-player-window-back bili-player-icon-btn')"><image class="bili-player-back-icon" :src="inlineBackIcon" resize="contain" :class="y07Classes('bili-player-back-icon')"></image></div>
+            <div v-if="inlinePlayerSession && inlineFalconHostReady && !inlinePlayerFullscreen && inlineControlsVisible && inlinePlayerState !== 'ended'" class="bili-window-play-float bili-player-icon-btn" @touchstart="toggleInlinePlayback(false)" @click="toggleInlinePlayback(false)" :class="y07Classes('bili-window-play-float bili-player-icon-btn')"><image class="bili-player-play-icon" :src="inlinePlayerState === 'playing' ? inlinePauseIcon : inlinePlayIcon" resize="contain" :class="y07Classes('bili-player-play-icon')"></image></div>
+            <div v-if="inlinePlayerSession && inlineFalconHostReady && !inlinePlayerFullscreen && inlineControlsVisible && inlinePlayerState !== 'ended'" class="bili-window-progress-float" :style="inlineWindowProgressStyle" :class="y07Classes('bili-window-progress-float')">
+              <div class="bili-window-time-row" :class="y07Classes('bili-window-time-row')"><text class="bili-window-time-pill" :class="y07Classes('bili-window-time-pill')">{{ formatInlinePlayerTime(inlinePlayerPosition) }}</text><text class="bili-window-time-pill" :class="y07Classes('bili-window-time-pill')">{{ formatInlinePlayerTime(inlinePlayerDuration) }}</text></div>
+              <seekbar class="bili-window-seek" :min="0" :max="inlinePlayerDuration || 1" :value="inlinePlayerPosition" active-color="#FF6699" background-color="rgba(255,255,255,0.42)" :track-size="3" :handle-size="14" handle-color="#ffffff" @changing="onInlineSeekChanging" @change="onInlineSeekChange" :class="y07Classes('bili-window-seek')"></seekbar>
             </div>
-            <div v-if="inlinePlayerSession && inlineFalconHostReady && !inlinePlayerFullscreen && inlineControlsVisible && inlinePlayerState !== 'ended'" class="bili-window-full-float bili-player-icon-btn" @click="enterInlineFullscreen" @tap="enterInlineFullscreen">
-              <div class="bili-fullscreen-icon"><div class="bili-fullscreen-corner bili-fullscreen-tl"></div><div class="bili-fullscreen-corner bili-fullscreen-tr"></div><div class="bili-fullscreen-corner bili-fullscreen-bl"></div><div class="bili-fullscreen-corner bili-fullscreen-br"></div></div>
+            <div v-if="inlinePlayerSession && inlineFalconHostReady && !inlinePlayerFullscreen && inlineControlsVisible && inlinePlayerState !== 'ended'" class="bili-window-full-float bili-player-icon-btn" @touchstart="enterInlineFullscreen" @click="enterInlineFullscreen" :class="y07Classes('bili-window-full-float bili-player-icon-btn')">
+              <div class="bili-fullscreen-icon" :class="y07Classes('bili-fullscreen-icon')"><div class="bili-fullscreen-corner bili-fullscreen-tl" :class="y07Classes('bili-fullscreen-corner bili-fullscreen-tl')"></div><div class="bili-fullscreen-corner bili-fullscreen-tr" :class="y07Classes('bili-fullscreen-corner bili-fullscreen-tr')"></div><div class="bili-fullscreen-corner bili-fullscreen-bl" :class="y07Classes('bili-fullscreen-corner bili-fullscreen-bl')"></div><div class="bili-fullscreen-corner bili-fullscreen-br" :class="y07Classes('bili-fullscreen-corner bili-fullscreen-br')"></div></div>
             </div>
-            <div v-if="inlinePlayerSession && !inlinePlayerFullscreen && inlineSwipeState.phase === 'swiping'" class="bili-player-swipe-preview bili-inline-preview-local">
-              <text class="bili-player-swipe-arrow">{{ inlineSwipeDelta >= 0 ? '▶▶' : '◀◀' }}</text>
-              <text class="bili-player-swipe-delta">{{ inlineSwipeDelta >= 0 ? '+' : '' }}{{ Math.round(inlineSwipeDelta / 1000) }}秒</text>
-              <text class="bili-player-swipe-time">{{ formatInlinePlayerTime(inlineSwipeTarget) }} / {{ formatInlinePlayerTime(inlinePlayerDuration) }}</text>
+            <div v-if="inlinePlayerSession && !inlinePlayerFullscreen && inlineSwipeState.phase === 'swiping'" class="bili-player-swipe-preview bili-inline-preview-local" :class="y07Classes('bili-player-swipe-preview bili-inline-preview-local')">
+              <text class="bili-player-swipe-arrow" :class="y07Classes('bili-player-swipe-arrow')">{{ inlineSwipeDelta >= 0 ? '▶▶' : '◀◀' }}</text>
+              <text class="bili-player-swipe-delta" :class="y07Classes('bili-player-swipe-delta')">{{ inlineSwipeDelta >= 0 ? '+' : '' }}{{ Math.round(inlineSwipeDelta / 1000) }}秒</text>
+              <text class="bili-player-swipe-time" :class="y07Classes('bili-player-swipe-time')">{{ formatInlinePlayerTime(inlineSwipeTarget) }} / {{ formatInlinePlayerTime(inlinePlayerDuration) }}</text>
             </div>
           </div>
-          <div v-if="hasVideoOwner" class="dt-owner-row">
-            <div class="dt-owner-identity" @click="onVideoOwnerClick" @tap="onVideoOwnerClick">
-              <image v-if="videoOwnerFaceUrl" class="dt-owner-avatar" :src="videoOwnerFaceUrl" mode="aspectFill" @error="onVideoOwnerAvatarError"></image>
-              <div v-else class="dt-owner-avatar dt-owner-avatar-placeholder"><text class="dt-owner-avatar-txt">{{ videoOwnerInitial }}</text></div>
-              <text class="dt-owner-name">{{ videoOwnerName }}</text>
+          <div v-if="hasVideoOwner" class="dt-owner-row" :class="y07Classes('dt-owner-row')">
+            <div class="dt-owner-identity" @click="onVideoOwnerClick" @tap="onVideoOwnerClick" :class="y07Classes('dt-owner-identity')">
+              <image v-if="videoOwnerFaceUrl" class="dt-owner-avatar" :src="videoOwnerFaceUrl" mode="aspectFill" @error="onVideoOwnerAvatarError" :class="y07Classes('dt-owner-avatar')"></image>
+              <div v-else class="dt-owner-avatar dt-owner-avatar-placeholder" :class="y07Classes('dt-owner-avatar dt-owner-avatar-placeholder')"><text class="dt-owner-avatar-txt" :class="y07Classes('dt-owner-avatar-txt')">{{ videoOwnerInitial }}</text></div>
+              <text class="dt-owner-name" :class="y07Classes('dt-owner-name')">{{ videoOwnerName }}</text>
             </div>
             <div v-if="isLoggedIn && videoOwnerMid" class="dt-follow-btn" :class="{ 'dt-follow-btn-active': videoFollowed }" @click="actionFollow" @tap="actionFollow">
-              <text class="dt-follow-btn-txt">{{ actionLocks.follow ? '处理中' : (videoFollowed ? '已关注' : '关注') }}</text>
+              <text class="dt-follow-btn-txt" :class="y07Classes('dt-follow-btn-txt')">{{ actionLocks.follow ? '处理中' : (videoFollowed ? '已关注' : '关注') }}</text>
             </div>
           </div>
-          <text class="p-title p-title-l">{{ currentVideo.title }}</text>
-          <text class="p-meta p-meta-s">{{ currentVideo.author }} · {{ currentVideo.bvid }} · {{ formatNum(currentVideo.play) }}</text>
-          <div class="p-btns">
-            <div class="pb pb-g" @click="onBackgroundListenClick" @tap="onBackgroundListenClick">
-              <text class="pb-t">{{ backgroundListenButtonText() }}</text>
+          <text class="p-title p-title-l" :class="y07Classes('p-title p-title-l')">{{ currentVideo.title }}</text>
+          <text class="p-meta p-meta-s" :class="y07Classes('p-meta p-meta-s')">{{ currentVideo.author }} · {{ currentVideo.bvid }} · {{ formatNum(currentVideo.play) }}</text>
+          <div class="p-btns" :class="y07Classes('p-btns')">
+            <div class="pb pb-g" @click="onBackgroundListenClick" @tap="onBackgroundListenClick" :class="y07Classes('pb pb-g')">
+              <text class="pb-t" :class="y07Classes('pb-t')">{{ backgroundListenButtonText() }}</text>
             </div>
-            <div v-if="!currentVideo.is_local" class="pb pb-b" @click="onDownloadClick" @tap="onDownloadClick">
-              <text class="pb-t">下载</text>
+            <div v-if="!currentVideo.is_local" class="pb pb-b" @click="onDownloadClick" @tap="onDownloadClick" :class="y07Classes('pb pb-b')">
+              <text class="pb-t" :class="y07Classes('pb-t')">下载</text>
             </div>
-            <div v-if="currentVideo.is_local" class="pb pb-r" @click="onDeleteLocal" @tap="onDeleteLocal">
-              <text class="pb-t">删除</text>
+            <div v-if="currentVideo.is_local" class="pb pb-r" @click="onDeleteLocal" @tap="onDeleteLocal" :class="y07Classes('pb pb-r')">
+              <text class="pb-t" :class="y07Classes('pb-t')">删除</text>
             </div>
-            <div class="pb pb-g" @click="closeVideoModal" @tap="closeVideoModal">
-              <text class="pb-t">关闭</text>
-            </div>
-          </div>
-          <div class="p-btns" style="margin-top: 4px;">
-            <div v-if="!currentVideo.is_local && currentVideo.bvid" class="pb pb-b" @click="onCollectionBtnClick" @tap="onCollectionBtnClick">
-              <text class="pb-t">合集</text>
-            </div>
-            <div v-if="!currentVideo.is_local && currentVideo.bvid" class="pb pb-b" @click="onPagesBtnClick" @tap="onPagesBtnClick">
-              <text class="pb-t">分P</text>
-            </div>
-            <div v-if="isLoggedIn && !currentVideo.is_local && !currentVideo.is_bangumi_ep && currentVideo.aid" class="pb pb-g" @click="actionLike" @tap="actionLike">
-              <text class="pb-t">{{ videoLikeLoading ? '处理中' : (videoLiked ? '取消赞' : '点赞') }}</text>
-            </div>
-            <div v-if="isLoggedIn && !currentVideo.is_local && !currentVideo.is_bangumi_ep && currentVideo.aid" class="pb pb-g" @click="actionCoin" @tap="actionCoin">
-              <text class="pb-t">{{ actionLocks.coin ? '处理中' : '投币' }}</text>
-            </div>
-            <div v-if="isLoggedIn && !currentVideo.is_local && !currentVideo.is_bangumi_ep && currentVideo.aid" class="pb pb-g" @click="actionTriple" @tap="actionTriple">
-              <text class="pb-t">{{ actionLocks.triple ? '处理中' : '三连' }}</text>
-            </div>
-            <div v-if="isLoggedIn && !currentVideo.is_local && !currentVideo.is_bangumi_ep && currentVideo.aid" class="pb pb-g" @click="actionFavorite" @tap="actionFavorite">
-              <text class="pb-t">{{ actionLocks.favorite ? '处理中' : '收藏' }}</text>
+            <div class="pb pb-g" @click="closeVideoModal" @tap="closeVideoModal" :class="y07Classes('pb pb-g')">
+              <text class="pb-t" :class="y07Classes('pb-t')">关闭</text>
             </div>
           </div>
-          <div v-if="videoUrl" class="p-url">
-            <text class="p-url-t">{{ sanitizeUrl(videoUrl) }}</text>
+          <div class="p-btns" style="margin-top: 4px;" :class="y07Classes('p-btns')">
+            <div v-if="!currentVideo.is_local && currentVideo.bvid" class="pb pb-b" @click="onCollectionBtnClick" @tap="onCollectionBtnClick" :class="y07Classes('pb pb-b')">
+              <text class="pb-t" :class="y07Classes('pb-t')">合集</text>
+            </div>
+            <div v-if="!currentVideo.is_local && currentVideo.bvid" class="pb pb-b" @click="onPagesBtnClick" @tap="onPagesBtnClick" :class="y07Classes('pb pb-b')">
+              <text class="pb-t" :class="y07Classes('pb-t')">分P</text>
+            </div>
+            <div v-if="isLoggedIn && !currentVideo.is_local && !currentVideo.is_bangumi_ep && currentVideo.aid" class="pb pb-g" @click="actionLike" @tap="actionLike" :class="y07Classes('pb pb-g')">
+              <text class="pb-t" :class="y07Classes('pb-t')">{{ videoLikeLoading ? '处理中' : (videoLiked ? '取消赞' : '点赞') }}</text>
+            </div>
+            <div v-if="isLoggedIn && !currentVideo.is_local && !currentVideo.is_bangumi_ep && currentVideo.aid" class="pb pb-g" @click="actionCoin" @tap="actionCoin" :class="y07Classes('pb pb-g')">
+              <text class="pb-t" :class="y07Classes('pb-t')">{{ actionLocks.coin ? '处理中' : '投币' }}</text>
+            </div>
+            <div v-if="isLoggedIn && !currentVideo.is_local && !currentVideo.is_bangumi_ep && currentVideo.aid" class="pb pb-g" @click="actionTriple" @tap="actionTriple" :class="y07Classes('pb pb-g')">
+              <text class="pb-t" :class="y07Classes('pb-t')">{{ actionLocks.triple ? '处理中' : '三连' }}</text>
+            </div>
+            <div v-if="isLoggedIn && !currentVideo.is_local && !currentVideo.is_bangumi_ep && currentVideo.aid" class="pb pb-g" @click="actionFavorite" @tap="actionFavorite" :class="y07Classes('pb pb-g')">
+              <text class="pb-t" :class="y07Classes('pb-t')">{{ actionLocks.favorite ? '处理中' : '收藏' }}</text>
+            </div>
           </div>
-          <div class="dt-left-bottom-space"></div>
+          <div v-if="videoUrl" class="p-url" :class="y07Classes('p-url')">
+            <text class="p-url-t" :class="y07Classes('p-url-t')">{{ sanitizeUrl(videoUrl) }}</text>
+          </div>
+          <div class="dt-left-bottom-space" :class="y07Classes('dt-left-bottom-space')"></div>
         </scroller>
-        <div class="dt-right">
-          <div class="cm-head">
-            <text class="cm-head-title">评论</text>
-            <div class="cm-mode cm-mode-a" :style="commentsMode === 3 ? modeActiveStyle() : {}" @click="switchCommentsMode(3)" @tap="switchCommentsMode(3)">
-              <text class="cm-mode-txt" :style="commentsMode === 3 ? { color: '#FF6699' } : {}">热度</text>
+        <div class="dt-right" :class="y07Classes('dt-right')">
+          <div class="cm-head" :class="y07Classes('cm-head')">
+            <text class="cm-head-title" :class="y07Classes('cm-head-title')">评论</text>
+            <div class="cm-mode cm-mode-a" :style="commentsMode === 3 ? modeActiveStyle() : {}" @click="switchCommentsMode(3)" @tap="switchCommentsMode(3)" :class="y07Classes('cm-mode cm-mode-a')">
+              <text class="cm-mode-txt" :style="commentsMode === 3 ? { color: '#FF6699' } : {}" :class="y07Classes('cm-mode-txt')">热度</text>
             </div>
-            <div class="cm-mode" :style="commentsMode === 2 ? modeActiveStyle() : {}" @click="switchCommentsMode(2)" @tap="switchCommentsMode(2)">
-              <text class="cm-mode-txt" :style="commentsMode === 2 ? { color: '#FF6699' } : {}">最新</text>
+            <div class="cm-mode" :style="commentsMode === 2 ? modeActiveStyle() : {}" @click="switchCommentsMode(2)" @tap="switchCommentsMode(2)" :class="y07Classes('cm-mode')">
+              <text class="cm-mode-txt" :style="commentsMode === 2 ? { color: '#FF6699' } : {}" :class="y07Classes('cm-mode-txt')">最新</text>
             </div>
-            <div class="cm-close" @click="closeVideoModal" @tap="closeVideoModal">
-              <text class="cm-close-txt">关闭</text>
+            <div class="cm-close" @click="closeVideoModal" @tap="closeVideoModal" :class="y07Classes('cm-close')">
+              <text class="cm-close-txt" :class="y07Classes('cm-close-txt')">关闭</text>
             </div>
           </div>
-          <div v-if="commentsMsg" class="cm-tip">
-            <text class="cm-tip-txt">{{ commentsMsg }}</text>
+          <div v-if="commentsMsg" class="cm-tip" :class="y07Classes('cm-tip')">
+            <text class="cm-tip-txt" :class="y07Classes('cm-tip-txt')">{{ commentsMsg }}</text>
           </div>
-          <scroller class="cm-scroll" scroll-direction="vertical">
-            <div v-for="c in commentsTop" class="cm-item">
-              <div class="cm-row">
-                <image class="cm-avatar" :src="c.avatar"></image>
-                <div class="cm-body">
-                  <div class="cm-meta">
-                    <text class="cm-uname cm-uname-top">【置顶】{{ c.uname }}</text>
-                    <text class="cm-time">{{ c.timeText }}</text>
+          <scroller class="cm-scroll" scroll-direction="vertical" :class="y07Classes('cm-scroll')">
+            <div v-for="c in commentsTop" class="cm-item" :class="y07Classes('cm-item')">
+              <div class="cm-row" :class="y07Classes('cm-row')">
+                <image class="cm-avatar" :src="c.avatar" :class="y07Classes('cm-avatar')"></image>
+                <div class="cm-body" :class="y07Classes('cm-body')">
+                  <div class="cm-meta" :class="y07Classes('cm-meta')">
+                    <text class="cm-uname cm-uname-top" :class="y07Classes('cm-uname cm-uname-top')">【置顶】{{ c.uname }}</text>
+                    <text class="cm-time" :class="y07Classes('cm-time')">{{ c.timeText }}</text>
                   </div>
-                  <text class="cm-msg">{{ c.message }}</text>
-                  <div v-if="c.pictures && c.pictures.length" class="cm-pictures">
-                    <image v-for="pic in c.pictures" class="cm-picture" :src="getCommentImageUrl(pic.url, 'thumb')" mode="aspectFit" @click="openCommentImage(pic, 'click')" @tap="openCommentImage(pic, 'tap')" @touchstart="onCommentImageTouch('down', pic, $event)" @touchmove="onCommentImageTouch('move', pic, $event)" @touchend="onCommentImageTouch('up', pic, $event)" @touchcancel="onCommentImageTouch('cancel', pic, $event)"></image>
+                  <text class="cm-msg" :class="y07Classes('cm-msg')">{{ c.message }}</text>
+                  <div v-if="c.pictures && c.pictures.length" class="cm-pictures" :class="y07Classes('cm-pictures')">
+                    <image v-for="pic in c.pictures" class="cm-picture" :src="getCommentImageUrl(pic.url, 'thumb')" mode="aspectFit" @click="openCommentImage(pic, 'click')" @tap="openCommentImage(pic, 'tap')" @touchstart="onCommentImageTouch('down', pic, $event)" @touchmove="onCommentImageTouch('move', pic, $event)" @touchend="onCommentImageTouch('up', pic, $event)" @touchcancel="onCommentImageTouch('cancel', pic, $event)" :class="y07Classes('cm-picture')"></image>
                   </div>
-                  <div class="cm-sub">
-                    <text class="cm-like" @click="likeComment(c)" @tap="likeComment(c)">赞 {{ c.likeText }}</text>
+                  <div class="cm-sub" :class="y07Classes('cm-sub')">
+                    <text class="cm-like" @click="likeComment(c)" @tap="likeComment(c)" :class="y07Classes('cm-like')">赞 {{ c.likeText }}</text>
                   </div>
                 </div>
               </div>
             </div>
-            <div v-for="c in comments" class="cm-item">
-              <div class="cm-row">
-                <image class="cm-avatar" :src="c.avatar"></image>
-                <div class="cm-body">
-                  <div class="cm-meta">
-                    <text class="cm-uname">{{ c.uname }}</text>
-                    <text class="cm-time">{{ c.timeText }}</text>
+            <div v-for="c in comments" class="cm-item" :class="y07Classes('cm-item')">
+              <div class="cm-row" :class="y07Classes('cm-row')">
+                <image class="cm-avatar" :src="c.avatar" :class="y07Classes('cm-avatar')"></image>
+                <div class="cm-body" :class="y07Classes('cm-body')">
+                  <div class="cm-meta" :class="y07Classes('cm-meta')">
+                    <text class="cm-uname" :class="y07Classes('cm-uname')">{{ c.uname }}</text>
+                    <text class="cm-time" :class="y07Classes('cm-time')">{{ c.timeText }}</text>
                   </div>
-                  <text class="cm-msg">{{ c.message }}</text>
-                  <div v-if="c.pictures && c.pictures.length" class="cm-pictures">
-                    <image v-for="pic in c.pictures" class="cm-picture" :src="getCommentImageUrl(pic.url, 'thumb')" mode="aspectFit" @click="openCommentImage(pic, 'click')" @tap="openCommentImage(pic, 'tap')" @touchstart="onCommentImageTouch('down', pic, $event)" @touchmove="onCommentImageTouch('move', pic, $event)" @touchend="onCommentImageTouch('up', pic, $event)" @touchcancel="onCommentImageTouch('cancel', pic, $event)"></image>
+                  <text class="cm-msg" :class="y07Classes('cm-msg')">{{ c.message }}</text>
+                  <div v-if="c.pictures && c.pictures.length" class="cm-pictures" :class="y07Classes('cm-pictures')">
+                    <image v-for="pic in c.pictures" class="cm-picture" :src="getCommentImageUrl(pic.url, 'thumb')" mode="aspectFit" @click="openCommentImage(pic, 'click')" @tap="openCommentImage(pic, 'tap')" @touchstart="onCommentImageTouch('down', pic, $event)" @touchmove="onCommentImageTouch('move', pic, $event)" @touchend="onCommentImageTouch('up', pic, $event)" @touchcancel="onCommentImageTouch('cancel', pic, $event)" :class="y07Classes('cm-picture')"></image>
                   </div>
-                  <div class="cm-sub">
-                    <text class="cm-like" @click="likeComment(c)" @tap="likeComment(c)">赞 {{ c.likeText }}</text>
-                    <text v-if="c.rcount > 0" class="cm-rcount">{{ c.rcount }} 回复</text>
+                  <div class="cm-sub" :class="y07Classes('cm-sub')">
+                    <text class="cm-like" @click="likeComment(c)" @tap="likeComment(c)" :class="y07Classes('cm-like')">赞 {{ c.likeText }}</text>
+                    <text v-if="c.rcount > 0" class="cm-rcount" :class="y07Classes('cm-rcount')">{{ c.rcount }} 回复</text>
                   </div>
-                  <div v-if="c.replies && c.replies.length" class="cm-children">
-                    <div v-for="r in c.replies" class="cm-child">
-                      <text class="cm-child-txt">{{ r.uname }}：{{ r.message }}</text>
-                      <text class="cm-child-like" @click="likeComment(r)" @tap="likeComment(r)">赞 {{ r.likeText }}</text>
-                      <div v-if="r.pictures && r.pictures.length" class="cm-child-pictures">
-                        <image v-for="pic in r.pictures" class="cm-child-picture" :src="getCommentImageUrl(pic.url, 'thumb')" mode="aspectFit" @click="openCommentImage(pic, 'click')" @tap="openCommentImage(pic, 'tap')" @touchstart="onCommentImageTouch('down', pic, $event)" @touchmove="onCommentImageTouch('move', pic, $event)" @touchend="onCommentImageTouch('up', pic, $event)" @touchcancel="onCommentImageTouch('cancel', pic, $event)"></image>
+                  <div v-if="c.replies && c.replies.length" class="cm-children" :class="y07Classes('cm-children')">
+                    <div v-for="r in c.replies" class="cm-child" :class="y07Classes('cm-child')">
+                      <text class="cm-child-txt" :class="y07Classes('cm-child-txt')">{{ r.uname }}：{{ r.message }}</text>
+                      <text class="cm-child-like" @click="likeComment(r)" @tap="likeComment(r)" :class="y07Classes('cm-child-like')">赞 {{ r.likeText }}</text>
+                      <div v-if="r.pictures && r.pictures.length" class="cm-child-pictures" :class="y07Classes('cm-child-pictures')">
+                        <image v-for="pic in r.pictures" class="cm-child-picture" :src="getCommentImageUrl(pic.url, 'thumb')" mode="aspectFit" @click="openCommentImage(pic, 'click')" @tap="openCommentImage(pic, 'tap')" @touchstart="onCommentImageTouch('down', pic, $event)" @touchmove="onCommentImageTouch('move', pic, $event)" @touchend="onCommentImageTouch('up', pic, $event)" @touchcancel="onCommentImageTouch('cancel', pic, $event)" :class="y07Classes('cm-child-picture')"></image>
                       </div>
                     </div>
                   </div>
                 </div>
               </div>
             </div>
-            <div v-if="commentsLoading" class="cm-foot">
-              <text class="cm-foot-txt">加载中...</text>
+            <div v-if="commentsLoading" class="cm-foot" :class="y07Classes('cm-foot')">
+              <text class="cm-foot-txt" :class="y07Classes('cm-foot-txt')">加载中...</text>
             </div>
-            <div v-else-if="!commentsEnd" class="cm-foot cm-more" @click="loadComments(false)" @tap="loadComments(false)">
-              <text class="cm-foot-txt cm-more-txt">加载更多</text>
+            <div v-else-if="!commentsEnd" class="cm-foot cm-more" @click="loadComments(false)" @tap="loadComments(false)" :class="y07Classes('cm-foot cm-more')">
+              <text class="cm-foot-txt cm-more-txt" :class="y07Classes('cm-foot-txt cm-more-txt')">加载更多</text>
             </div>
-            <div v-else-if="comments.length > 0 || commentsTop.length > 0" class="cm-foot">
-              <text class="cm-foot-txt">已显示全部评论</text>
+            <div v-else-if="comments.length > 0 || commentsTop.length > 0" class="cm-foot" :class="y07Classes('cm-foot')">
+              <text class="cm-foot-txt" :class="y07Classes('cm-foot-txt')">已显示全部评论</text>
             </div>
           </scroller>
         </div>
       </div>
     </div>
 
-    <div v-if="commentImageViewerUrl && !inlinePlayerFullscreen" class="comment-image-viewer" :style="inlineFullscreenStageStyle">
-      <div class="comment-image-viewer-backdrop" :style="inlineFullscreenStageStyle" @click="closeCommentImage('backdrop')" @tap="closeCommentImage('backdrop')"></div>
-      <image v-if="!commentImageViewerError" :key="'comment-viewer-' + commentImageLoadGeneration" class="comment-image-viewer-img" :style="commentImageViewerStyle" :src="commentImageViewerUrl" resize="contain" mode="aspectFit" @load="onCommentImageViewerLoad" @error="onCommentImageViewerError" @click="acceptCommentViewerImage" @tap="acceptCommentViewerImage"></image>
-      <div v-else class="comment-image-viewer-error"><text class="comment-image-viewer-error-txt">图片加载失败</text></div>
-      <div class="comment-image-viewer-close" @click="closeCommentImage('button')" @tap="closeCommentImage('button')">
-        <text class="comment-image-viewer-close-txt">×</text>
+    <div v-if="commentImageViewerUrl && !inlinePlayerFullscreen" class="comment-image-viewer" :style="inlineFullscreenStageStyle" :class="y07Classes('comment-image-viewer')">
+      <div class="comment-image-viewer-backdrop" :style="inlineFullscreenStageStyle" @click="closeCommentImage('backdrop')" @tap="closeCommentImage('backdrop')" :class="y07Classes('comment-image-viewer-backdrop')"></div>
+      <image v-if="!commentImageViewerError" :key="'comment-viewer-' + commentImageLoadGeneration" class="comment-image-viewer-img" :style="commentImageViewerStyle" :src="commentImageViewerUrl" resize="contain" mode="aspectFit" @load="onCommentImageViewerLoad" @error="onCommentImageViewerError" @click="acceptCommentViewerImage" @tap="acceptCommentViewerImage" :class="y07Classes('comment-image-viewer-img')"></image>
+      <div v-else class="comment-image-viewer-error" :class="y07Classes('comment-image-viewer-error')"><text class="comment-image-viewer-error-txt" :class="y07Classes('comment-image-viewer-error-txt')">图片加载失败</text></div>
+      <div class="comment-image-viewer-close" @click="closeCommentImage('button')" @tap="closeCommentImage('button')" :class="y07Classes('comment-image-viewer-close')">
+        <text class="comment-image-viewer-close-txt" :class="y07Classes('comment-image-viewer-close-txt')">×</text>
       </div>
     </div>
 
@@ -499,8 +501,8 @@ import { clearDesktopActivity, markDesktopActivity } from '../../res/activity-st
 import { isValidQrDataUrl, makeQrDataUrlAsync } from '../../res/qr_async.js';
 import VideoPlayerSurface from '../../components/video/VideoSurface.vue';
 import FalconVideoCanvasHost from '../../components/video/FalconVideoCanvasHost.vue';
-import { calculateFalconDesignViewport, calculateSwipeSeek, containVideoRect, swipeActivationThreshold } from '../../res/video_geometry.js';
-import { isCvi } from '../../res/version.js';
+import { calculateFalconDesignViewport, calculateSwipeSeek, containVideoRect, portraitPointToLandscape, swipeActivationThreshold } from '../../res/video_geometry.js';
+import { isCvi, nativeTarget } from '../../res/version.js';
 import brightnessNative from 'brightness';
 import * as volumeNative from 'volume';
 
@@ -555,6 +557,7 @@ export default {
   },
   data: function () {
     return {
+      isY07Portrait: nativeTarget === 'y07',
       bridge: null, Fetch: null, Dbase: null, filesBridge: null,
       shell: null,
       baseUrl: BILI_API_URL,
@@ -603,8 +606,11 @@ export default {
       inlinePauseIcon: require('../../res/video/bf.png'),
       inlinePlayIcon: require('../../res/video/play.png'),
       inlineBackIcon: require('../../res/video/back.png'),
+      biliCoverPlayIcon: require('../../res/bilis/bili_tv_play.png'),
       inlinePlayerGeneration: 0,
       inlineCoverEventAt: 0,
+      inlinePlayerFirstFrameAt: 0,
+      inlinePostFramePointerReady: false,
       detailOpenedAt: 0,
       inlinePlayerFullscreen: false,
       inlineControlsVisible: true,
@@ -627,6 +633,7 @@ export default {
       inlineLastPointerAt: 0,
       inlineLastPointerSource: '',
       inlineDomPointerId: 1,
+      inlineDomControlPointerIgnored: false,
       inlinePendingSeekLog: null,
       inlineBrightnessManager: null,
       inlineVolumeManager: null,
@@ -679,6 +686,7 @@ export default {
       pendingRelatedTimer: null,
       screenWidth: 0,
       screenHeight: 0,
+      screenPlatform: 'unknown',
       uiViewportWidth: 0,
       uiViewportHeight: 0,
       cardWidth: 0,
@@ -714,16 +722,20 @@ export default {
       coverOpacity: 1,
       iconScale: 0.5,
       localVideosLoadGeneration: 0,
+      initialContentStarted: false,
+      initialContentTimer: null,
+      initialContentAttempt: 0,
     };
   },
   computed: {
     videoRows: function () {
       var rows = [];
-      for (var i = 0; i < this.videos.length; i += 4) {
+      var columns = this.isY07Portrait ? 2 : 4;
+      for (var i = 0; i < this.videos.length; i += columns) {
         var row = [this.videos[i]];
         if (i + 1 < this.videos.length) row.push(this.videos[i + 1]);
-        if (i + 2 < this.videos.length) row.push(this.videos[i + 2]);
-        if (i + 3 < this.videos.length) row.push(this.videos[i + 3]);
+        if (columns > 2 && i + 2 < this.videos.length) row.push(this.videos[i + 2]);
+        if (columns > 3 && i + 3 < this.videos.length) row.push(this.videos[i + 3]);
         rows.push(row);
       }
       return rows;
@@ -781,11 +793,14 @@ export default {
       };
     },
     detailLeftStyle: function () {
+      if (this.isY07Portrait) return { width: this.fullscreenLogicalWidth + 'px' };
       return { width: Math.max(220, (Number(this.detailCoverWidth) || 300) + 20) + 'px' };
     },
     inlinePlayerRect: function () {
-      var scrolledTop = 10 - Math.max(0, Number(this.detailScrollOffsetY) || 0);
-      return { left: 10, top: scrolledTop, width: Number(this.detailCoverWidth) || 300, height: Number(this.detailCoverHeight) || 169 };
+      var insetLeft = this.isY07Portrait ? 42 : 10;
+      var insetTop = this.isY07Portrait ? 83 : 10;
+      var scrolledTop = insetTop - Math.max(0, Number(this.detailScrollOffsetY) || 0);
+      return { left: insetLeft, top: scrolledTop, width: Number(this.detailCoverWidth) || 300, height: Number(this.detailCoverHeight) || 169 };
     },
     inlinePlayerLocksScroll: function () {
       return !!this.inlinePlayerFullscreen;
@@ -925,7 +940,12 @@ export default {
     },
     inlineInteractionStyle: function () {
       if (this.inlinePlayerFullscreen) {
-        return { position: 'fixed', top: '0px', left: '0px', width: this.fullscreenLogicalWidth + 'px', height: this.fullscreenLogicalHeight + 'px', zIndex: 30020 };
+        var style = { position: 'fixed', top: '0px', left: '0px', width: this.fullscreenLogicalWidth + 'px', height: this.fullscreenLogicalHeight + 'px', zIndex: 30020 };
+        if (this.isY07Portrait) {
+          style.transformOrigin = '0px 0px';
+          style.transform = 'translateX(' + this.fullscreenLogicalHeight + 'px) rotate(90deg)';
+        }
+        return style;
       }
       return {
         position: 'fixed', top: this.inlinePlayerRect.top + 'px', left: this.inlinePlayerRect.left + 'px',
@@ -934,10 +954,14 @@ export default {
       };
     },
     fullscreenLogicalWidth: function () {
-      return Math.max(1, Number(this.uiViewportWidth) || Number(this.screenWidth) || 960);
+      var width = Math.max(1, Number(this.uiViewportWidth) || Number(this.screenWidth) || 960);
+      var height = Math.max(1, Number(this.uiViewportHeight) || Number(this.screenHeight) || 266);
+      return this.isY07Portrait && this.inlinePlayerFullscreen ? Math.max(width, height) : width;
     },
     fullscreenLogicalHeight: function () {
-      return Math.max(1, Number(this.uiViewportHeight) || Number(this.screenHeight) || 266);
+      var width = Math.max(1, Number(this.uiViewportWidth) || Number(this.screenWidth) || 960);
+      var height = Math.max(1, Number(this.uiViewportHeight) || Number(this.screenHeight) || 266);
+      return this.isY07Portrait && this.inlinePlayerFullscreen ? Math.min(width, height) : height;
     },
     inlineDanmakuLabel: function () {
       if (this.inlineDanmakuBackend === 'unsupported') return '弹幕不可用';
@@ -953,28 +977,36 @@ export default {
     },
     inlineFullscreenLoadingStyle: function () {
       var rect = this.inlinePlayerVisibleRect || { left: 0, top: 0, width: this.fullscreenLogicalWidth, height: this.fullscreenLogicalHeight };
-      return {
+      var style = {
         left: Math.max(0, Number(rect.left) || 0) + 'px',
         top: Math.max(0, Number(rect.top) || 0) + 'px',
         width: Math.max(1, Number(rect.width) || this.fullscreenLogicalWidth) + 'px',
         height: Math.max(1, Number(rect.height) || this.fullscreenLogicalHeight) + 'px'
       };
+      if (this.isY07Portrait && this.inlinePlayerFullscreen) {
+        style.transformOrigin = '0px 0px';
+        style.transform = 'translateX(' + this.fullscreenLogicalHeight + 'px) rotate(90deg)';
+      }
+      return style;
     },
     inlineFullscreenBarStyle: function () {
-      return { width: this.fullscreenLogicalWidth + 'px' };
+      return { width: this.fullscreenLogicalWidth + 'px', height: (this.isY07Portrait ? 146 : 54) + 'px' };
     },
     inlineFullscreenBarContentStyle: function () {
+      if (this.isY07Portrait) return { left: '83px', width: Math.max(1, this.fullscreenLogicalWidth - 166) + 'px', height: '146px' };
       return { width: Math.max(1, this.fullscreenLogicalWidth - 16) + 'px' };
     },
     inlineWindowProgressStyle: function () {
       return { width: Math.max(1, (Number(this.detailCoverWidth) || 300) - 104) + 'px' };
     },
     commentImageViewerStyle: function () {
-      var availableWidth = Math.max(1, this.fullscreenLogicalWidth - 32);
-      var availableHeight = Math.max(1, this.fullscreenLogicalHeight - 24);
+      var safeX = this.isY07Portrait ? 42 : 16;
+      var safeY = this.isY07Portrait ? 83 : 12;
+      var availableWidth = Math.max(1, this.fullscreenLogicalWidth - safeX * 2);
+      var availableHeight = Math.max(1, this.fullscreenLogicalHeight - safeY * 2);
       var naturalWidth = Number(this.commentImageViewerNaturalWidth) || 0;
       var naturalHeight = Number(this.commentImageViewerNaturalHeight) || 0;
-      var fitted = containVideoRect({ left: 16, top: 12, width: availableWidth, height: availableHeight }, naturalWidth, naturalHeight, 1, 1);
+      var fitted = containVideoRect({ left: safeX, top: safeY, width: availableWidth, height: availableHeight }, naturalWidth, naturalHeight, 1, 1);
       return {
         width: fitted.width + 'px',
         height: fitted.height + 'px',
@@ -1054,20 +1086,47 @@ export default {
       self.restoreBackgroundAudioState();
       self.updateCardLayout();
       self.measureUiViewport();
-      setTimeout(function () {
-        self.updateCardLayout();
-        self.measureUiViewport();
-        self.loadCredentials();
-        self.loadSearchHistory();
-        if (self.isLoggedIn) { self.tab = 'rcmd'; self.getRecommend(); }
-        else { self.tab = 'hot'; self.getHot(); }
-      }, 300);
+      setTimeout(function () { self.startInitialContentLoad(0); }, 300);
     }, 600);
   },
   methods: {
+    y07Classes: function (classNames) {
+      if (!this.isY07Portrait) return '';
+      return String(classNames || '').split(/\s+/).filter(Boolean).map(function (name) { return 'y07-' + name; }).join(' ');
+    },
     onShow: function () {
       this.consumePendingRelated();
       this.tryPlayPendingRelated();
+      if (!this.initialContentStarted && !this.initialContentTimer) this.startInitialContentLoad(this.initialContentAttempt || 0);
+    },
+    startInitialContentLoad: function (attempt) {
+      if (this.initialContentStarted) return;
+      if (this.initialContentTimer) {
+        clearTimeout(this.initialContentTimer);
+        this.initialContentTimer = null;
+      }
+      this.initialContentAttempt = Math.max(0, Number(attempt) || 0);
+      this.initBridge();
+      this.updateCardLayout();
+      this.measureUiViewport();
+      if (!this.Fetch || typeof this.Fetch.fetch !== 'function') {
+        this.tipText = '正在初始化网络组件...';
+        if (this.initialContentAttempt < 16) {
+          var self = this;
+          this.initialContentTimer = setTimeout(function () {
+            self.initialContentTimer = null;
+            self.startInitialContentLoad(self.initialContentAttempt + 1);
+          }, 250);
+        } else {
+          this.tipText = '网络组件初始化失败，请返回后重试';
+        }
+        return;
+      }
+      this.initialContentStarted = true;
+      this.loadCredentials();
+      this.loadSearchHistory();
+      if (this.isLoggedIn) { this.tab = 'rcmd'; this.getRecommend(); }
+      else { this.tab = 'hot'; this.getHot(); }
     },
 
     normalizeBiliCoverUrl: function (value) {
@@ -1138,7 +1197,9 @@ export default {
     },
     resetDetailCoverSize: function () {
       var width = 300;
-      if (isCvi) {
+      if (this.isY07Portrait) {
+        width = Math.max(300, (Number(this.uiViewportWidth) || 936) - 84);
+      } else if (isCvi) {
         var viewport = Math.max(1, Number(this.uiViewportWidth) || 960);
         width = Math.max(300, Math.min(450, Math.floor(viewport * 0.47) - 20));
       }
@@ -1251,6 +1312,8 @@ export default {
       if (!this.inlinePlayerSession || Number(payload && payload.generation) !== Number(this.inlinePlayerSession.generation)) return;
       if (this.inlinePlayerFullscreen || !this.inlineFalconHostRequest || String(payload && payload.hostToken || '') !== String(this.inlineFalconHostRequest.hostToken || '')) return;
       this.inlinePlayerHasFrame = true;
+      this.inlinePlayerFirstFrameAt = Date.now();
+      this.inlinePostFramePointerReady = false;
       // Fetch/proxy startup on the embedded devices can take longer than the
       // normal four-second controls timeout.  Keep the controls available
       // until a real frame has arrived, then start the timeout from that
@@ -1272,6 +1335,11 @@ export default {
       // Inline Canvas input belongs to the Bili page gesture state machine.
       // VideoSurface.onOwnedScreenGesture intentionally ignores embedded
       // sessions, so forwarding there made every click/tap disappear.
+      // A click synthesized from the cover touch can arrive only after the
+      // slow S6 VPU/Falcon first-frame hand-off.  Never accept a click-only
+      // event until this Canvas has observed a fresh post-frame DOWN; the
+      // normal touch UP path already owns that physical gesture.
+      if (!this.inlinePostFramePointerReady) return;
       this.onInlineSurfaceGesture(String(payload && payload.type || 'click'));
     },
     onInlineFalconTouch: function (payload) {
@@ -1573,7 +1641,10 @@ export default {
         this.inlineVolumeSignal = signal;
         this.inlineVolumeSignalHandler = function (payload) {
           var value = nativePercent(payload, ['volume', 'volumeValue', 'percent', 'value']);
-          if (value !== null) self.inlineVolumeValue = value;
+          if (value !== null) {
+            self.inlineVolumeValue = value;
+            self.syncInlinePlayerVolume(value);
+          }
         };
         try { signal.on(this.inlineVolumeSignalHandler); } catch (e) {}
       }
@@ -1614,6 +1685,7 @@ export default {
         if (kind === 'brightness') this.inlineBrightnessValue = normalized;
         else {
           this.inlineVolumeValue = normalized;
+          this.syncInlinePlayerVolume(normalized);
           try {
             var custom = this.$falcon && this.$falcon.env && this.$falcon.env.custom;
             if (custom) custom.volumeValue = normalized;
@@ -1621,6 +1693,12 @@ export default {
         }
         return true;
       } catch (e) { return false; }
+    },
+    syncInlinePlayerVolume: function (value) {
+      var normalized = clampSystemPercent(value);
+      var player = this.getInlinePlayerRef();
+      if (normalized === null || !player || !player.player || typeof player.player.setAudioVolume !== 'function') return false;
+      try { player.player.setAudioVolume(normalized / 100); return true; } catch (e) { return false; }
     },
     recordInlineSystemGesture: function (stage, state, result) {
       if (!this.Dbase || typeof this.Dbase.appendLog !== 'function') return;
@@ -1708,15 +1786,20 @@ export default {
 
       if (phase === 'down') {
         if (state.phase !== 'idle') return;
+        if (!this.inlinePlayerHasFrame || !this.inlinePlayerFirstFrameAt ||
+            Date.now() - this.inlinePlayerFirstFrameAt < 600) return;
+        this.inlinePostFramePointerReady = true;
         var geometry = this.inlineRenderGeometry;
         var expectedGeneration = Number(this.inlinePlayerSession && this.inlinePlayerSession.generation) || 0;
         if (source === 'native' && expectedGeneration && Number(payload.generation) !== expectedGeneration) return;
         var visibleRect = geometry && geometry.logicalVisible ? geometry.logicalVisible : this.inlinePlayerVisibleRect;
         var targetRect = geometry && geometry.logicalTarget ? geometry.logicalTarget : (this.inlinePlayerFullscreen ? { left: 0, top: 0, width: this.fullscreenLogicalWidth, height: this.fullscreenLogicalHeight } : this.inlinePlayerRect);
-        // 窗口态的原生观察器故意覆盖完整逻辑屏幕，避免 scroller 滚动时
-        // 更新/重启触摸线程；命中必须按当前随 scroller 移动的 Canvas 计算。
-        var insideVisible = source === 'native' && this.inlinePlayerFullscreen
-          ? payload.insideVisible === true : this.pointInsideRect(x, y, visibleRect);
+        // Fullscreen gestures own the complete control viewport, including
+        // letterbox areas. Inline clicks, double-clicks and seeks remain
+        // limited to the decoded video pixels so page scrolling stays natural.
+        var insideVisible = this.inlinePlayerFullscreen
+          ? this.pointInsideRect(x, y, targetRect)
+          : this.pointInsideRect(x, y, visibleRect);
         var insideTarget = this.pointInsideRect(x, y, targetRect);
         var control = this.getInlineControlHit(x, y);
         if (!insideTarget && !control) return;
@@ -1865,10 +1948,23 @@ export default {
       if (Date.now() - Number(this.inlineLastPointerAt || 0) < 80 && this.inlineLastPointerSource === 'native') return;
       var point = this.extractInlineTouchPoint(event, phase);
       if (!point) return;
+      if (this.isY07Portrait && this.inlinePlayerFullscreen) {
+        point = portraitPointToLandscape(point, this.fullscreenLogicalHeight);
+      }
+      if (phase === 'down') {
+        // Buttons are small Vue siblings above this root gesture surface. Let
+        // their own click/touch dispatcher own those touches exactly once.
+        this.inlineDomControlPointerIgnored = !!this.getInlineControlHit(point.x, point.y);
+      }
+      if (this.inlineDomControlPointerIgnored) {
+        if (phase === 'up' || phase === 'cancel') this.inlineDomControlPointerIgnored = false;
+        return;
+      }
+      var gestureRect = this.inlinePlayerFullscreen ? this.getInlineTargetRect() : this.inlinePlayerVisibleRect;
       this.onInlinePointerEvent({
         version: 2, phase: phase, pointerId: this.inlineDomPointerId,
-        x: point.x, y: point.y, timestamp: Date.now(), generation: Number(this.inlineRenderGeometry && this.inlineRenderGeometry.geometryGeneration) || 0,
-        insideVisible: this.pointInsideRect(point.x, point.y, this.inlinePlayerVisibleRect)
+        x: point.x, y: point.y, timestamp: Date.now(), generation: Number(this.inlinePlayerSession && this.inlinePlayerSession.generation) || 0,
+        insideVisible: this.pointInsideRect(point.x, point.y, gestureRect)
       }, 'dom');
       if (phase === 'up' || phase === 'cancel') this.inlineDomPointerId++;
     },
@@ -1936,6 +2032,14 @@ export default {
     },
     toggleInlinePlayback: function (fromGesture) {
       if (!fromGesture && !this.acceptInlineControlEvent('play')) return;
+      // Native play/probe is synchronous on the embedded runtime. A physical
+      // cover tap may therefore leave a delayed click/tap in Falcon's queue;
+      // once the loading tree is replaced that stale event can land on the
+      // newly-mounted pause button. Never let an input toggle playback before
+      // the first real frame, and leave one short render turn after it so the
+      // initiating touch sequence is fully drained.
+      if (!this.inlinePlayerHasFrame || !this.inlinePlayerFirstFrameAt ||
+          Date.now() - this.inlinePlayerFirstFrameAt < 600) return;
       var player = this.getInlinePlayerRef();
       if (!player || typeof player.togglePlay !== 'function') return;
       player.togglePlay();
@@ -2035,6 +2139,8 @@ export default {
       this.inlineFalconHostRequest = null;
       this.inlineFalconHostReady = false;
       this.inlinePlayerHasFrame = false;
+      this.inlinePlayerFirstFrameAt = 0;
+      this.inlinePostFramePointerReady = false;
       this.inlinePlayerState = 'idle';
       this.inlineNativeScrollHidden = false;
       this.inlinePlayerFullscreen = false;
@@ -2066,19 +2172,23 @@ export default {
       this.inlineFalconHostRequest = null;
       this.inlineFalconHostReady = false;
       this.inlinePlayerHasFrame = false;
+      this.inlinePostFramePointerReady = false;
       this.inlinePlayerState = 'error';
       this.videoUrl = message || '视频播放失败，请点击封面重试';
     },
-    startInlinePlayer: function (v, playUrl, context) {
+    startInlinePlayer: function (v, playUrl, context, sourceInfo) {
       if (!this.showModal || !v || !playUrl) return;
       this.stopBiliBackgroundAudio();
       this.inlineFalconHostReady = false;
+      this.inlinePlayerFirstFrameAt = 0;
+      this.inlinePostFramePointerReady = false;
       this.inlinePlayerSession = {
         id: String(v.bvid || v.ep_id || v.localVideo || Date.now()),
         path: playUrl,
         title: v.title || '',
         duration: this.videoDurationToMs(v.duration || (context && context.pages && context.pages[context.currentPageIndex || 0] && context.pages[context.currentPageIndex || 0].duration)),
         context: context || null,
+        sourceInfo: sourceInfo || null,
         generation: ++this.inlinePlayerGeneration
       };
       this.inlineFalconHostRequest = null;
@@ -3120,6 +3230,46 @@ export default {
       }
       return urls;
     },
+    extractVideoSourceInfo: function (payload, selectedUrl, quality16Fallback) {
+      payload = payload && typeof payload === 'object' ? payload : {};
+      var selected = payload;
+      var videos = payload.dash && Array.isArray(payload.dash.video) ? payload.dash.video : [];
+      for (var i = 0; i < videos.length; i++) {
+        var item = videos[i] || {};
+        var urls = [item.base_url, item.baseUrl, item.url].concat(item.backup_url || item.backupUrl || []);
+        if (selectedUrl && urls.indexOf(selectedUrl) !== -1) { selected = item; break; }
+      }
+      var codecid = Number(selected.codecid !== undefined ? selected.codecid : payload.codecid);
+      var rawCodec = String(selected.codecs || selected.codec || payload.codecs || payload.codec || '').toLowerCase();
+      var codec = codecid === 7 || /avc1|h264|h\.264/.test(rawCodec) ? 'h264' :
+        (codecid === 12 || /hev1|hvc1|hevc|h265/.test(rawCodec) ? 'hevc' :
+          (/vp9/.test(rawCodec) ? 'vp9' : (/mpeg4|mp4v/.test(rawCodec) ? 'mpeg4' : '')));
+      var width = Number(selected.width || payload.width || 0);
+      var height = Number(selected.height || payload.height || 0);
+      var fpsRaw = selected.frameRate || selected.frame_rate || selected.fps ||
+        payload.frameRate || payload.frame_rate || payload.fps || '';
+      var fpsN = 0;
+      var fpsD = 1;
+      var fpsMatch = String(fpsRaw).match(/^\s*(\d+)(?:\s*\/\s*(\d+))?/);
+      if (fpsMatch) {
+        fpsN = Number(fpsMatch[1]) || 0;
+        fpsD = Math.max(1, Number(fpsMatch[2]) || 1);
+      }
+      // The legacy /bili/video/url quality-16 response only contains play_url.
+      // That endpoint is the app's bounded AVC compatibility stream; use a
+      // 640x360 decoder envelope so S6 can start its isolated VDEC worker
+      // without synchronously probing the network on QuickJS's UI thread.
+      // The worker still validates the real H.264 bitstream and publishes the
+      // decoded frame's actual width/height, so this is not treated as exact
+      // display geometry (notably 640x290 sources remain aspect-correct).
+      if (quality16Fallback) {
+        if (!codec) codec = 'h264';
+        if (width < 16) width = 640;
+        if (height < 16) height = 360;
+      }
+      if (!codec || width < 16 || height < 16) return null;
+      return { codec: codec, width: width, height: height, fpsNumerator: fpsN || 25, fpsDenominator: fpsD || 1 };
+    },
     buildBackgroundAudioCandidates: function (urls) {
       var list = Array.isArray(urls) ? urls : [urls];
       var expanded = [];
@@ -3631,7 +3781,7 @@ export default {
       var w = Math.round(Number(width) || 0);
       var h = Math.round(Number(height) || 0);
       if (w < 1 || h < 1) return false;
-      if (w < h) { var swap = w; w = h; h = swap; }
+      if (this.screenPlatform !== 'rk3562-y07' && w < h) { var swap = w; w = h; h = swap; }
       this.uiViewportWidth = w;
       this.uiViewportHeight = h;
       if (isCvi) {
@@ -3658,8 +3808,8 @@ export default {
       // app declares 936px, pushing the right column and fullscreen controls
       // beyond the visible edge. VideoPlayerSurface owns the separate mapping
       // from these design coordinates to Shell/cfg native coordinates.
-      if (isCvi && self.screenWidth > 0 && self.screenHeight > 0) {
-        var cviViewport = calculateFalconDesignViewport(self.screenWidth, self.screenHeight, 936);
+      if ((isCvi || self.screenPlatform === 'rk3562-y07') && self.screenWidth > 0 && self.screenHeight > 0) {
+        var cviViewport = calculateFalconDesignViewport(self.screenWidth, self.screenHeight, 936, self.screenPlatform === 'rk3562-y07');
         if (self.applyUiViewport(cviViewport.width, cviViewport.height)) self.updateCardLayout(true);
         return;
       }
@@ -3694,6 +3844,7 @@ export default {
 
     updateCardLayout: function (keepMeasuredViewport) {
       var w = 0;
+      var logicalHeight = 0;
       try {
         var shell = this.shell || null;
         if (!shell && this.bridge && this.bridge.Shell) shell = this.bridge.Shell;
@@ -3703,7 +3854,14 @@ export default {
           if (size && size.width && size.height) {
             var sw = Number(size.width) || 0;
             var sh = Number(size.height) || 0;
-            w = Math.max(sw, sh);
+            this.screenPlatform = typeof size.platform === 'string' ? size.platform : 'unknown';
+            if (this.screenPlatform === 'rk3562-y07') {
+              w = sw;
+              logicalHeight = sh;
+            } else {
+              w = Math.max(sw, sh);
+              logicalHeight = Math.min(sw, sh);
+            }
           }
         }
       } catch (e) {}
@@ -3714,30 +3872,22 @@ export default {
       if (!w) w = 960;
 
       this.screenWidth = w;
-      var logicalHeight = 0;
-      try {
-        var layoutShell = this.shell || (this.bridge && this.bridge.Shell) || null;
-        if (layoutShell && layoutShell.getScreenSize) {
-          var layoutSize = layoutShell.getScreenSize();
-          if (layoutSize && layoutSize.width && layoutSize.height) logicalHeight = Math.min(Number(layoutSize.width) || 0, Number(layoutSize.height) || 0);
-        }
-      } catch (e) {}
       this.screenHeight = logicalHeight || 266;
 
       if (!keepMeasuredViewport && !(this.uiViewportWidth > 0 && this.uiViewportHeight > 0)) {
-        if (isCvi) {
-          var cviViewport = calculateFalconDesignViewport(this.screenWidth, this.screenHeight, 936);
+        if (isCvi || this.screenPlatform === 'rk3562-y07') {
+          var cviViewport = calculateFalconDesignViewport(this.screenWidth, this.screenHeight, 936, this.screenPlatform === 'rk3562-y07');
           this.applyUiViewport(cviViewport.width, cviViewport.height);
         }
         else this.applyUiViewport(this.screenWidth, this.screenHeight);
       }
 
-      var columns = 4;
+      var columns = this.isY07Portrait ? 2 : 4;
       var appPaddingX = 8;
-      var railWidth = 56;
-      var railMarginRight = 6;
-      var scrollPaddingX = 12;
-      var cardGap = 8;
+      var railWidth = this.isY07Portrait ? 0 : 56;
+      var railMarginRight = this.isY07Portrait ? 0 : 6;
+      var scrollPaddingX = this.isY07Portrait ? 84 : 12;
+      var cardGap = this.isY07Portrait ? 24 : 8;
       var gapsX = cardGap * (columns - 1);
 
       var layoutWidth = Math.max(1, Number(this.uiViewportWidth) || w);
@@ -3752,8 +3902,8 @@ export default {
       var i = Number(idx) || 0;
       var w = Number(this.cardWidth) || 0;
       if (!w) w = 200;
-      var cardGap = 8;
-      var mr = (i >= 3) ? 0 : cardGap;
+      var cardGap = this.isY07Portrait ? 24 : 8;
+      var mr = this.isY07Portrait ? (i % 2 === 0 ? cardGap : 0) : ((i >= 3) ? 0 : cardGap);
       return { width: w + 'px', marginRight: mr + 'px' };
     },
 
@@ -4944,6 +5094,7 @@ export default {
           return;
         }
         var playUrl = data.data.play_url;
+        var sourceInfo = self.extractVideoSourceInfo(data.data, playUrl, false);
         self.videoUrl = playUrl;
 
         // 番剧弹幕用 cid 取（复用已有 xml 接口）
@@ -4955,7 +5106,7 @@ export default {
         }
 
         var context = self.writePlayerContext(v, danmakus, []);  // 番剧不展示推荐
-        self.openPlayerWithCallback(v, playUrl, context);
+        self.openPlayerWithCallback(v, playUrl, context, sourceInfo);
       }).catch(function (err) { if (generation === self.inlinePlayerGeneration) self.failInlinePlayer(err && err.message ? err.message : '获取播放地址失败'); });
     },
 
@@ -5036,6 +5187,7 @@ export default {
         }
 
         var originalUrl = data.data.play_url;
+        var sourceInfo = self.extractVideoSourceInfo(data.data, originalUrl, true);
         var playUrl = originalUrl;
         self.videoUrl = playUrl;
         self.saveWatchHistory(v, playUrl);
@@ -5050,7 +5202,7 @@ export default {
         var onAllDone = function () {
           if (generation !== self.inlinePlayerGeneration || !self.showModal) return;
           var context = self.writePlayerContext(v, danmakus, related, pages, pageIndex, playUrl);
-          self.openPlayerWithCallback(v, playUrl, context);
+          self.openPlayerWithCallback(v, playUrl, context, sourceInfo);
         };
 
         var checkDone = function () {
@@ -5336,7 +5488,7 @@ export default {
     },
 
     // ★ 打开播放器并监听推荐回调
-    openPlayerWithCallback: function (v, playUrl, context) {
+    openPlayerWithCallback: function (v, playUrl, context, sourceInfo) {
       var self = this;
       self.stopBiliBackgroundAudio();
 
@@ -5368,7 +5520,7 @@ export default {
       $falcon.on('tools_video', self.playerEventHandler);
 
       // 在详情封面区域启动同一个播放器实例，全屏只切换其矩形。
-      self.startInlinePlayer(v, playUrl, context);
+      self.startInlinePlayer(v, playUrl, context, sourceInfo);
     },
 
     // ★ 移除播放器事件监听
@@ -5540,6 +5692,10 @@ export default {
     }
   },
   beforeDestroy: function () {
+    if (this.initialContentTimer) {
+      clearTimeout(this.initialContentTimer);
+      this.initialContentTimer = null;
+    }
     clearDesktopActivity(this, 'apps_bilis');
     this.cleanupInlineSystemControls();
     this.stopInlinePlayer();
@@ -5916,4 +6072,96 @@ export default {
 .pg-idx { width: 48px; color: #FF6699; font-size: 13px; font-weight: 600; }
 .pg-title { flex: 1; color: #ffffff; font-size: 13px; lines: 1; text-overflow: ellipsis; margin-right: 8px; }
 .pg-dur { color: #636366; font-size: 11px; }
+
+/* Y07 compact portrait.  Full-bleed media remains edge-to-edge; interactive
+ * controls use the 42px/83px Falcon equivalents of the 16dp/32dp safe area. */
+.bili-y07-portrait { flex-direction: column; padding: 0; }
+.y07-rail {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 8000;
+  width: 100%; height: 249px; margin: 0; padding: 10px 42px 83px;
+  flex-direction: row; align-items: center; justify-content: space-around;
+  background-color: rgba(28,28,30,0.97);
+}
+.y07-nav-item { width: 190px; height: 146px; margin: 0; }
+.y07-nav-icon-box { width: 76px; height: 76px; }
+.y07-nav-icon { width: 76px; height: 76px; }
+.y07-nav-text-box { width: 190px; height: 48px; }
+.y07-nav-text { font-size: 36px; }
+.y07-main { width: 100%; flex: 1; border-radius: 0; padding: 0 0 249px; }
+.y07-scroll { padding: 83px 42px 42px; }
+.y07-vrow { flex-wrap: wrap; margin-bottom: 0; }
+.y07-vc { margin-bottom: 24px; border-radius: 20px; }
+.y07-vi { border-top-left-radius: 20px; border-top-right-radius: 20px; }
+.y07-vb { padding: 20px 18px 24px; }
+.y07-vt { font-size: 34px; line-height: 46px; margin-bottom: 12px; }
+.y07-va { font-size: 34px; }
+.y07-vs { font-size: 32px; }
+.y07-vi-stat-icon { width: 44px; height: 44px; }
+.y07-vi-stat-txt { font-size: 34px; }
+.y07-s-header { padding: 30px; border-radius: 26px; }
+.y07-s-input-box { height: 125px; border-radius: 24px; padding-left: 34px; }
+.y07-s-input-txt { font-size: 36px; }
+.y07-s-type-btn,
+.y07-s-go-btn { min-height: 125px; border-radius: 22px; justify-content: center; align-items: center; }
+.y07-s-type-txt,
+.y07-s-go-txt { font-size: 38px; }
+.y07-mine-container { padding: 83px 42px 249px; }
+.y07-mine-unlogin,
+.y07-mine-userinfo { width: 100%; border-radius: 36px; }
+.y07-mine-title { font-size: 48px; }
+.y07-mine-qr-zone { width: 520px; height: 600px; border-radius: 32px; }
+.y07-mine-qr-img { width: 470px; height: 470px; }
+.y07-mine-qr-st { font-size: 36px; }
+.y07-mine-btn,
+.y07-mine-menu-item { min-height: 125px; }
+.y07-mine-btn-txt,
+.y07-mine-menu-txt { font-size: 36px; }
+
+.y07-pn-full { flex-direction: column; padding: 0; background-color: #111113; }
+.y07-dt-left {
+  width: 100%; height: 1180px; flex-shrink: 0;
+  padding: 83px 42px 30px; border-right-width: 0;
+  border-bottom-width: 2px; border-bottom-color: #2c2c2e;
+}
+.y07-dt-cover-wrap { border-radius: 28px; margin-bottom: 22px; }
+.y07-dt-cover-image { border-radius: 28px; }
+.y07-bili-cover-play-image { width: 180px; height: 149px; }
+.y07-dt-owner-row { height: 125px; margin-bottom: 12px; }
+.y07-dt-owner-identity { height: 125px; }
+.y07-dt-owner-avatar { width: 94px; height: 94px; border-radius: 47px; margin-right: 22px; }
+.y07-dt-owner-name { font-size: 36px; }
+.y07-dt-follow-btn { min-width: 190px; height: 104px; border-radius: 52px; }
+.y07-dt-follow-btn-txt { font-size: 38px; }
+.y07-p-title-l { font-size: 42px; line-height: 54px; margin-bottom: 12px; }
+.y07-p-meta-s { font-size: 34px; margin-bottom: 20px; }
+.y07-p-btns { flex-wrap: wrap; }
+.y07-pb { min-width: 190px; height: 104px; border-radius: 24px; margin: 6px; }
+.y07-pb-t { font-size: 38px; }
+.y07-dt-right { width: 100%; min-height: 900px; flex: 1; padding: 30px 42px 83px; }
+.y07-cm-head { min-height: 125px; }
+.y07-cm-head-title { font-size: 42px; }
+.y07-cm-mode,
+.y07-cm-close { min-width: 125px; min-height: 94px; border-radius: 47px; }
+.y07-cm-mode-txt,
+.y07-cm-close-txt { font-size: 29px; }
+.y07-cm-item { padding: 26px 0; }
+.y07-cm-avatar { width: 94px; height: 94px; border-radius: 47px; margin-right: 22px; }
+.y07-cm-uname { font-size: 31px; }
+.y07-cm-time { font-size: 26px; }
+.y07-cm-msg { font-size: 34px; line-height: 48px; }
+.y07-cm-picture { width: 250px; height: 250px; border-radius: 18px; }
+.y07-cm-child-picture { width: 190px; height: 190px; }
+.y07-comment-image-viewer-close { top: 83px; right: 42px; width: 125px; height: 125px; border-radius: 63px; }
+.y07-comment-image-viewer-close-txt { font-size: 70px; }
+.y07-bili-player-topbar,
+.y07-bili-player-bottombar { height: 146px; }
+.y07-bili-player-bar-content { height: 146px; }
+.y07-bili-player-small-btn,
+.y07-bili-player-play-btn { min-width: 125px; height: 125px; }
+.y07-bili-player-small-txt { font-size: 29px; }
+.y07-bili-player-title { font-size: 34px; }
+.y07-bili-player-play-icon,
+.y07-bili-player-back-icon { width: 52px; height: 52px; }
+.y07-bili-player-time { width: 110px; font-size: 28px; }
+.y07-bili-player-seek { height: 100px; }
 </style>

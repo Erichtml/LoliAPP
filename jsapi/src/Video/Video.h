@@ -221,6 +221,7 @@ public:
     void setRenderRect(JQUTIL_NS::JQFunctionInfo &info);
     void getRenderGeometry(JQUTIL_NS::JQFunctionInfo &info);
     void setPlaybackRate(JQUTIL_NS::JQFunctionInfo &info);
+    void setSourceInfo(JQUTIL_NS::JQFunctionInfo &info);
     void getInfo(JQUTIL_NS::JQFunctionInfo &info);
     void getState(JQUTIL_NS::JQFunctionInfo &info);
     void getProxyUrl(JQUTIL_NS::JQFunctionInfo &info);
@@ -329,6 +330,16 @@ private:
     std::string currentAudioPath;
     std::string audioOutputDevice_;
     std::string videoAudioOutputDevice_;
+    // Falcon owns the user-facing system volume.  Direct ALSA PCMs on newer
+    // RK3562 firmware bypass that mixer, so mirror the same 0..1 value into
+    // the media pipeline instead of letting alsasink play at unity gain.
+    std::atomic<double> audioVolume_{1.0};
+    // 0=active/stopped, 1=ended normally, 2=output/decode failure.
+    std::atomic<int> audioExitState_{0};
+    std::atomic<bool> audioRecoveryPending_{false};
+    std::atomic<int64_t> audioLastPositionMs_{0};
+    int audioRecoveryAttempts_ = 0;
+    int64_t audioNextRecoveryMs_ = 0;
     double audioPlaybackRate_ = 1.0;
     std::thread audioMonThread_;
     std::atomic<bool> audioMonRunning_{false};
@@ -397,6 +408,7 @@ private:
     int  mediaKeyWakeupFd_[2] = {-1, -1};
     std::thread mediaKeyThread_;
     std::atomic<bool> mediaKeyRunning_{false};
+    int64_t mediaKeyNextScanMs_ = 0;
     std::mutex mediaKeyMutex_;
     std::queue<MediaKeyEvent> mediaKeyQueue_;
 

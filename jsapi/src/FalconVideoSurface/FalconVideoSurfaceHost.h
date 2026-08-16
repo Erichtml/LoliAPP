@@ -71,6 +71,11 @@ public:
     // remains ABI-compatible on S6. NV12 is converted, scaled and letterboxed
     // directly into the Falcon-owned BGRA bitmap without crossing JS.
     bool submitNv12(const uint8_t* pixels, int width, int height, int stride);
+    // S6 VDEC frames expose separate NV12 planes and strides. Convert and
+    // contain-scale directly into Falcon's Bitmap; no pixels cross QuickJS.
+    bool submitNv12Planes(const uint8_t* yPlane, int yStride,
+                          const uint8_t* uvPlane, int uvStride,
+                          int width, int height);
     bool rgaAvailable() const;
     // Must be called by a JS-facing bridge method.  The shipping Falcon
     // CanvasView only invalidates reliably when postFrame() runs in the same

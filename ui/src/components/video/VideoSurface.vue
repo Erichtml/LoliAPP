@@ -170,7 +170,7 @@
 </template>
 
 <script>
-import { isCvi } from '@/res/version.js';
+import { isCvi, nativeTarget } from '@/res/version.js';
 import { BILI_API_URL } from '@/res/base.js';
 import { buildVideoGeometry, calculateSwipeSeek, swipeActivationThreshold } from '@/res/video_geometry.js';
 import { createVideoSurfaceController } from '@/res/video_surface_controller.js';
@@ -188,6 +188,19 @@ function surfaceNativeManager(moduleValue, names) {
     if (typeof value === 'object') return value;
   }
   return null;
+}
+
+function surfaceVolumePercent(value) {
+  if (value === null || value === undefined || value === '') return null;
+  if (typeof value === 'object') {
+    var keys = ['volume', 'volumeValue', 'percent', 'value'];
+    for (var i = 0; i < keys.length; i++) {
+      if (value[keys[i]] !== undefined) return surfaceVolumePercent(value[keys[i]]);
+    }
+    return null;
+  }
+  var number = Math.round(Number(value));
+  return isFinite(number) ? Math.max(0, Math.min(100, number)) : null;
 }
 
 export default {
@@ -232,6 +245,7 @@ export default {
       s6ConfiguredHostToken: '',
       s6RestartAwaitingPipeline: false,
       surfacePointer: null, surfaceBrightnessManager: null, surfaceVolumeManager: null,
+      surfaceVolumeSignal: null, surfaceVolumeSignalHandler: null,
       surfaceBrightnessValue: 50, surfaceVolumeValue: 50,
       loading: true, showControls: true, isDarkMode: false, isLooping: false,
       isDragging: false, isSeeking: false, dragTime: 0,
@@ -245,7 +259,9 @@ export default {
       backIcon: require('../../res/svg/back.png'),
       $page: {},
       screenWidth: 960, screenHeight: 266,
-      screenRotation: 0, screenXOffset: 0, screenYOffset: 0,
+      screenRotation: 0, screenVideoRotation: 0,
+      screenPhysicalWidth: 480, screenPhysicalHeight: 960, screenPlatform: 'unknown',
+      screenXOffset: 0, screenYOffset: 0,
       touchRotation: 0, touchOffsetX: 0, touchOffsetY: 0, touchDevice: '',
       videoTop: 50, videoLeft: 0, videoWidth: 960, videoHeight: 166,
       nativeVideoX: 0, nativeVideoY: 0, nativeVideoWidth: 266, nativeVideoHeight: 960,
@@ -317,8 +333,17 @@ export default {
 
   computed: {
     isCviDevice() { return !!isCvi; },
+    isY07Device() { return nativeTarget === 'y07' || this.screenPlatform === 'rk3562-y07'; },
     uiScreenWidth() { return Math.max(1, Number(this.uiViewportWidth) || Number(this.screenWidth) || 960); },
     uiScreenHeight() { return Math.max(1, Number(this.uiViewportHeight) || Number(this.screenHeight) || 266); },
+    surfaceScreenWidth() {
+      return this.isY07Device && (this.isFullscreen || !this.embeddedMode)
+        ? Math.max(this.uiScreenWidth, this.uiScreenHeight) : this.uiScreenWidth;
+    },
+    surfaceScreenHeight() {
+      return this.isY07Device && (this.isFullscreen || !this.embeddedMode)
+        ? Math.min(this.uiScreenWidth, this.uiScreenHeight) : this.uiScreenHeight;
+    },
     currentDisplayTime() { return (this.isDragging || this.isSeeking) ? this.dragTime : this.currentTime; },
     danmakuCount() { return this.danmakuList.length; },
     hasDanmaku() { return this.danmakuList.length > 0; },
@@ -330,10 +355,10 @@ export default {
       return 'video-' + mode + '-' + this.surfaceGeneration() + '-' + this.falconHostNonce;
     },
     falconHostWidth() {
-      return Math.max(2, Math.floor(this.isFullscreen || !this.embeddedMode ? this.uiScreenWidth : (Number(this.videoWidth) || 300)));
+      return Math.max(2, Math.floor(this.isFullscreen || !this.embeddedMode ? this.surfaceScreenWidth : (Number(this.videoWidth) || 300)));
     },
     falconHostHeight() {
-      return Math.max(2, Math.floor(this.isFullscreen || !this.embeddedMode ? this.uiScreenHeight : (Number(this.videoHeight) || 169)));
+      return Math.max(2, Math.floor(this.isFullscreen || !this.embeddedMode ? this.surfaceScreenHeight : (Number(this.videoHeight) || 169)));
     },
     danmakuLayerStyle() {
       return {
@@ -345,20 +370,26 @@ export default {
       };
     },
     playerPageStyle() {
-      if (!this.embeddedMode) return {};
+      if (!this.embeddedMode && !this.isY07Device) return {};
       if (this.surfaceSuspended && !this.isFullscreen) {
         return { position: 'fixed', top: '-10000px', left: '-10000px', width: '1px', height: '1px', zIndex: 1, backgroundColor: 'transparent' };
       }
-      var width = this.isFullscreen ? this.uiScreenWidth : (Number(this.videoWidth) || 300);
-      var height = this.isFullscreen ? this.uiScreenHeight : (Number(this.videoHeight) || 169);
-      return {
+      var fullscreenLike = this.isFullscreen || !this.embeddedMode;
+      var width = fullscreenLike ? this.surfaceScreenWidth : (Number(this.videoWidth) || 300);
+      var height = fullscreenLike ? this.surfaceScreenHeight : (Number(this.videoHeight) || 169);
+      var style = {
         position: 'fixed',
-        top: (this.isFullscreen ? 0 : (Number(this.videoTop) || 0)) + 'px',
-        left: (this.isFullscreen ? 0 : (Number(this.videoLeft) || 0)) + 'px',
+        top: (fullscreenLike ? 0 : (Number(this.videoTop) || 0)) + 'px',
+        left: (fullscreenLike ? 0 : (Number(this.videoLeft) || 0)) + 'px',
         width: width + 'px', height: height + 'px',
-        zIndex: this.isFullscreen ? 30000 : 10015,
+        zIndex: fullscreenLike ? 30000 : 10015,
         backgroundColor: this.renderHole ? '#000000' : 'transparent'
       };
+      if (this.isY07Device && fullscreenLike) {
+        style.transformOrigin = '0px 0px';
+        style.transform = 'translateX(' + height + 'px) rotate(90deg)';
+      }
+      return style;
     },
     bottomBarStyle() {
       var width = Number(this.videoWidth) || Number(this.uiScreenWidth) || 960;
@@ -471,6 +502,7 @@ export default {
   mounted() {
     this.surfaceBrightnessManager = surfaceNativeManager(brightnessNative, ['Brightness', 'brightness']);
     this.surfaceVolumeManager = surfaceNativeManager(volumeNative, ['Volume', 'volume']);
+    this.initSurfaceVolumeBridge();
     this.activeDanmakuMode = this.normalizeDanmakuMode(this.danmakuMode);
     this.danmakuOn = this.activeDanmakuMode !== 'off';
     var suppliedSession = this.session && this.session.source ? Object.assign({}, this.session, { path: this.session.source }) : this.embeddedSession;
@@ -503,6 +535,7 @@ export default {
   beforeDestroy() {
     this.playerPageDestroyed = true;
     this.videoValidationGeneration++;
+    this.cleanupSurfaceVolumeBridge();
     this.cleanup();
   },
 
@@ -514,6 +547,7 @@ export default {
         this.onFalconHostError({ generation: this.surfaceGeneration(), category: 'surface_api_missing' });
         return false;
       }
+      this.syncPlayerSoftwareVolume(this.surfaceVolumeValue);
       this.getScreenSize();
       this.calculateLayout();
       this.falconSurfaceReady = false;
@@ -732,7 +766,7 @@ export default {
       this.surfaceCapabilities = this.surfaceController.capabilities();
       var result = this.surfaceController.open({
         generation: this.surfaceGeneration(), path: this.playVideoPath,
-        targetRect: this.surfaceTarget(), rotation: this.getRotateFlag() ? 270 : 0,
+        targetRect: this.surfaceTarget(), rotation: Number(this.screenVideoRotation) || 0,
         screen: { width: Number(this.screenWidth) || 960, height: Number(this.screenHeight) || 266 },
         touch: this.surfaceTouch(), excludedRects: this.surfaceExcludedRects()
       });
@@ -793,7 +827,49 @@ export default {
       var manager = kind === 'brightness' ? this.surfaceBrightnessManager : this.surfaceVolumeManager;
       var method = kind === 'brightness' ? 'setBrightness' : 'setVolume';
       if (!manager || typeof manager[method] !== 'function') return false;
-      try { manager[method](normalized); if (kind === 'brightness') this.surfaceBrightnessValue = normalized; else this.surfaceVolumeValue = normalized; return true; } catch (e) { return false; }
+      try {
+        manager[method](normalized);
+        if (kind === 'brightness') this.surfaceBrightnessValue = normalized;
+        else { this.surfaceVolumeValue = normalized; this.syncPlayerSoftwareVolume(normalized); }
+        return true;
+      } catch (e) { return false; }
+    },
+
+    syncPlayerSoftwareVolume: function (value) {
+      var normalized = surfaceVolumePercent(value);
+      if (normalized === null || !this.player || typeof this.player.setAudioVolume !== 'function') return false;
+      try { this.player.setAudioVolume(normalized / 100); return true; } catch (e) { return false; }
+    },
+
+    initSurfaceVolumeBridge: function () {
+      var initial = null;
+      try {
+        var custom = this.$falcon && this.$falcon.env && this.$falcon.env.custom;
+        initial = surfaceVolumePercent(custom && custom.volumeValue);
+      } catch (e) {}
+      if (initial !== null) this.surfaceVolumeValue = initial;
+      var manager = this.surfaceVolumeManager;
+      var signal = manager && (manager.callBackVolumeValue || manager.volumeChanged);
+      if (signal && typeof signal.on === 'function') {
+        var self = this;
+        this.surfaceVolumeSignal = signal;
+        this.surfaceVolumeSignalHandler = function (payload) {
+          var next = surfaceVolumePercent(payload);
+          if (next === null) return;
+          self.surfaceVolumeValue = next;
+          self.syncPlayerSoftwareVolume(next);
+        };
+        try { signal.on(this.surfaceVolumeSignalHandler); } catch (e) {}
+      }
+      try { if (manager && typeof manager.getVolume === 'function') manager.getVolume(); } catch (e) {}
+    },
+
+    cleanupSurfaceVolumeBridge: function () {
+      if (this.surfaceVolumeSignal && this.surfaceVolumeSignalHandler && typeof this.surfaceVolumeSignal.off === 'function') {
+        try { this.surfaceVolumeSignal.off(this.surfaceVolumeSignalHandler); } catch (e) {}
+      }
+      this.surfaceVolumeSignal = null;
+      this.surfaceVolumeSignalHandler = null;
     },
 
     handleStandaloneSurfacePointer: function (payload) {
@@ -1097,9 +1173,23 @@ export default {
           var size = shell.getScreenSize();
           if (size && size.width && size.height) {
             var w = Number(size.width) || 0; var h = Number(size.height) || 0;
-            this.screenWidth = Math.max(w, h); this.screenHeight = Math.min(w, h);
+            this.screenPlatform = typeof size.platform === 'string' ? size.platform : 'unknown';
+            if (this.screenPlatform === 'rk3562-y07') {
+              this.screenWidth = w;
+              this.screenHeight = h;
+            } else {
+              this.screenWidth = Math.max(w, h);
+              this.screenHeight = Math.min(w, h);
+            }
             var rotation = Number(size.rotation);
             this.screenRotation = (rotation === 90 || rotation === 180 || rotation === 270) ? rotation : 0;
+            var videoRotation = Number(size.videoRotation);
+            this.screenVideoRotation = (videoRotation === 90 || videoRotation === 180 || videoRotation === 270) ? videoRotation :
+              (videoRotation === 0 ? 0 : this.screenRotation);
+            var physicalWidth = Number(size.physicalWidth);
+            var physicalHeight = Number(size.physicalHeight);
+            this.screenPhysicalWidth = isFinite(physicalWidth) && physicalWidth > 0 ? Math.floor(physicalWidth) : Math.min(w, h);
+            this.screenPhysicalHeight = isFinite(physicalHeight) && physicalHeight > 0 ? Math.floor(physicalHeight) : Math.max(w, h);
             var xoffset = Number(size.xoffset);
             var yoffset = Number(size.yoffset);
             this.screenXOffset = isFinite(xoffset) && xoffset >= 0 && xoffset < 10000 ? Math.floor(xoffset) : 0;
@@ -1121,7 +1211,7 @@ export default {
       var previousDanmakuWidth = Number(this.danmakuAreaWidth) || 0;
       var previousTrackCount = Number(this.danmakuTrackCount) || 0;
       if (this.embeddedMode) {
-        var r = this.isFullscreen ? { top: 0, left: 0, width: this.uiScreenWidth, height: this.uiScreenHeight } : (this.inlineRect || {});
+        var r = this.isFullscreen ? { top: 0, left: 0, width: this.surfaceScreenWidth, height: this.surfaceScreenHeight } : (this.inlineRect || {});
         this.videoTop = Number(r.top) || 0;
         this.videoLeft = Number(r.left) || 0;
         this.videoWidth = Math.max(1, Number(r.width) || 300);
@@ -1130,8 +1220,8 @@ export default {
       else {
         this.videoTop = 0;
         this.videoLeft = 0;
-        this.videoWidth = this.screenWidth;
-        this.videoHeight = this.screenHeight;
+        this.videoWidth = this.isY07Device ? this.surfaceScreenWidth : this.screenWidth;
+        this.videoHeight = this.isY07Device ? this.surfaceScreenHeight : this.screenHeight;
       }
       if (isCvi) {
         this.danmakuFontSize = this.isFullscreen ? 14 : 12;
@@ -1218,7 +1308,20 @@ export default {
         left = screenRect.x; top = screenRect.y; width = screenRect.width; height = screenRect.height;
       }
 
-      var rotation = Number(this.screenRotation) || 0;
+      // Y07's Falcon UI and physical DRM target are both portrait.  Its
+      // video_direction describes video content orientation, not a request to
+      // swap the destination rectangle into a landscape framebuffer.
+      if (this.screenPlatform === 'rk3562-y07') {
+        this.nativeVideoX = Math.max(0, Math.round(left));
+        this.nativeVideoY = Math.max(0, Math.round(top));
+        this.nativeVideoWidth = Math.max(1, Math.min(Math.round(width), Math.max(1, this.screenPhysicalWidth - this.nativeVideoX)));
+        this.nativeVideoHeight = Math.max(1, Math.min(Math.round(height), Math.max(1, this.screenPhysicalHeight - this.nativeVideoY)));
+        return;
+      }
+
+      // Falcon UI, video scan-out and touch may use three independent
+      // rotations (Y07 is display=180, video=90, touch=180).
+      var rotation = Number(this.screenVideoRotation) || 0;
       var xoffset = Number(this.screenXOffset) || 0;
       var yoffset = Number(this.screenYOffset) || 0;
       if (rotation === 270) {
@@ -1250,7 +1353,7 @@ export default {
       var target = { left: this.videoLeft, top: this.videoTop, width: this.videoWidth, height: this.videoHeight };
       var physicalTarget = this.embeddedMode ? this.uiToScreenLogicalRect(target, false) : { x: target.left, y: target.top, width: target.width, height: target.height };
       var screen = {
-        width: this.screenWidth, height: this.screenHeight, rotation: this.screenRotation,
+        width: this.screenWidth, height: this.screenHeight, rotation: this.screenVideoRotation,
         xoffset: this.screenXOffset, yoffset: this.screenYOffset
       };
       var fallbackWidth = Number(this.inlineRect && this.inlineRect.width) || this.videoWidth;
@@ -1532,6 +1635,11 @@ export default {
       }
 
       this.player = vm.Video;
+      if (typeof this.player.setSourceInfo === 'function') {
+        var sourceInfo = this.embeddedMode && this.embeddedSession ? this.embeddedSession.sourceInfo :
+          (this.session && this.session.sourceInfo ? this.session.sourceInfo : null);
+        try { this.player.setSourceInfo(sourceInfo || {}); } catch (sourceInfoError) {}
+      }
       this.playStartTime = Date.now();
       this.recordVideoPipeline('pipeline', 'starting', 0);
       this.hasReceivedFrame = false;
@@ -1724,6 +1832,17 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
     },
 
     startNativeHoleTouchObserver() {
+      // S6's normal Falcon Canvas path already receives correctly calibrated
+      // DOM touch coordinates from CanvasView.  Its raw evdev observer uses a
+      // different panel transform on this firmware (a centre tap can be
+      // reported at the screen corner), which makes visible controls miss
+      // their hit boxes.  Keep the raw observer only for native fullscreen
+      // fallback; the composed Falcon path must have exactly one input owner.
+      if ((this.isCviDevice || this.isY07Device) && this.falconSurfaceReady && !this.falconFallbackFullscreen) {
+        this.stopNativeHoleTouchObserver();
+        this.surfaceInputBackend = 'dom';
+        return;
+      }
       if (this.nativeHoleTouchTimer) {
         if (this.falconNativeTouchActive) this.configureFalconNativeTouch();
         return;
@@ -1817,7 +1936,7 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
         if (!isFinite(rawX) || !isFinite(rawY) || maxX <= 0 || maxY <= 0) continue;
         var logicalX = rawX;
         var logicalY = rawY;
-        if (Number(this.screenRotation) === 270) {
+        if (Number(this.touchRotation) === 270) {
           var physicalWidth = Number(this.screenHeight) + 2 * Number(this.screenYOffset || 0);
           if (!(physicalWidth > 0)) physicalWidth = maxX;
           var physicalX = rawX * physicalWidth / maxX;
@@ -1825,8 +1944,18 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
           logicalX = Number(this.screenWidth || maxY) - physicalY;
           logicalY = physicalX - Number(this.screenYOffset || 0);
         } else {
-          logicalX = rawX * Number(this.screenWidth || maxX) / maxX;
-          logicalY = rawY * Number(this.screenHeight || maxY) / maxY;
+          var normalizedX = rawX * Number(this.screenWidth || maxX) / maxX;
+          var normalizedY = rawY * Number(this.screenHeight || maxY) / maxY;
+          if (Number(this.touchRotation) === 180) {
+            logicalX = Number(this.screenWidth || maxX) - normalizedX;
+            logicalY = Number(this.screenHeight || maxY) - normalizedY;
+          } else if (Number(this.touchRotation) === 90) {
+            logicalX = normalizedY;
+            logicalY = Number(this.screenHeight || maxY) - normalizedX;
+          } else {
+            logicalX = normalizedX;
+            logicalY = normalizedY;
+          }
         }
         var legacyUiPoint = this.screenLogicalPointToUi(logicalX, logicalY);
         logicalX = legacyUiPoint.x;
@@ -1851,7 +1980,7 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
           screen: [Number(this.screenWidth) || 0, Number(this.screenHeight) || 0],
           logical: [Number(this.videoTop) || 0, Number(this.videoLeft) || 0, Number(this.videoWidth) || 0, Number(this.videoHeight) || 0],
           native: [Number(this.nativeVideoX) || 0, Number(this.nativeVideoY) || 0, Number(this.nativeVideoWidth) || 0, Number(this.nativeVideoHeight) || 0],
-          rotation: this.getRotateFlag() ? 270 : 0,
+          rotation: Number(this.screenVideoRotation) || 0,
           elapsed: startedAt ? Math.max(0, Date.now() - Number(startedAt)) : 0
         });
         Dbase.write('video_pipeline', records.slice(-60));
@@ -1986,8 +2115,10 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
       var target = isCvi
         ? this.cviNativeLogicalRect({ left: this.videoLeft, top: this.videoTop, width: this.videoWidth, height: this.videoHeight })
         : { x: this.nativeVideoX, y: this.nativeVideoY, width: this.nativeVideoWidth, height: this.nativeVideoHeight };
-      var nativeScreenWidth = isCvi ? this.screenWidth : (this.screenRotation === 90 || this.screenRotation === 270 ? this.screenHeight + this.screenYOffset * 2 : this.screenWidth + this.screenXOffset * 2);
-      var nativeScreenHeight = isCvi ? this.screenHeight : (this.screenRotation === 90 || this.screenRotation === 270 ? this.screenWidth + this.screenXOffset * 2 : this.screenHeight + this.screenYOffset * 2);
+      var nativeScreenWidth = isCvi ? this.screenWidth : Math.max(1, Number(this.screenPhysicalWidth) ||
+        (this.screenVideoRotation === 90 || this.screenVideoRotation === 270 ? this.screenHeight + this.screenYOffset * 2 : this.screenWidth + this.screenXOffset * 2));
+      var nativeScreenHeight = isCvi ? this.screenHeight : Math.max(1, Number(this.screenPhysicalHeight) ||
+        (this.screenVideoRotation === 90 || this.screenVideoRotation === 270 ? this.screenWidth + this.screenXOffset * 2 : this.screenHeight + this.screenYOffset * 2));
       var clipLeft = Math.max(0, target.x);
       var clipTop = Math.max(0, target.y);
       var clipRight = Math.min(nativeScreenWidth, target.x + target.width);
@@ -2377,6 +2508,10 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
     togglePlay() {
       if (!this.player) return;
       if (this.showEndScreen) { this.replayVideo(); return; }
+      // Ignore stale cover/control input while play() is still waiting for a
+      // first presentable frame. On Falcon the synchronous native startup can
+      // delay a trailing event until the pause control has already mounted.
+      if (this.isPlaying && (!this.hasReceivedFrame || this.loading)) return;
       if (this.isPlaying) {
         this.player.pause();
         this.isPlaying = false;
@@ -2391,7 +2526,7 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
     },
 
     pauseForGesture() {
-      if (!this.player || !this.isPlaying) return false;
+      if (!this.player || !this.isPlaying || !this.hasReceivedFrame || this.loading) return false;
       try { this.player.pause(); } catch (e) { return false; }
       this.isPlaying = false;
       this.emitPlayerState('paused');
@@ -2527,7 +2662,7 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
       try {
         var nativeVisible = this.uiToScreenLogicalRect(g.logicalVisible, false);
         var nativeViewport = this.uiToScreenLogicalRect(viewport.global, false);
-        result = this.player.configureDanmakuOverlay({ generation: generation, enabled: true, screenWidth: Number(this.screenWidth) || 960, screenHeight: Number(this.screenHeight) || 266, rotation: Number(this.screenRotation) || 0, logicalVisible: { left: nativeVisible.x, top: nativeVisible.y, width: nativeVisible.width, height: nativeVisible.height }, logicalViewport: { left: nativeViewport.x, top: nativeViewport.y, width: nativeViewport.width, height: nativeViewport.height } });
+        result = this.player.configureDanmakuOverlay({ generation: generation, enabled: true, screenWidth: Number(this.screenWidth) || 960, screenHeight: Number(this.screenHeight) || 266, rotation: Number(this.screenVideoRotation) || 0, logicalVisible: { left: nativeVisible.x, top: nativeVisible.y, width: nativeVisible.width, height: nativeVisible.height }, logicalViewport: { left: nativeViewport.x, top: nativeViewport.y, width: nativeViewport.width, height: nativeViewport.height } });
       } catch (e) { result = null; }
       if (result && result.ok && result.backend === 'drm_overlay') {
         this.danmakuBackend = 'drm_overlay'; this.danmakuBackendError = ''; this.danmakuBackendGeneration = generation;

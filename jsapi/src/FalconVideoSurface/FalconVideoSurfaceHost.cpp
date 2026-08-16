@@ -37,6 +37,19 @@ constexpr const char* kViewGetHeightSymbol = "_ZNK7greenui4View9getHeightEv";
 constexpr const char* kViewGetMeasuredWidthSymbol = "_ZNK7greenui4View16getMeasuredWidthEv";
 constexpr const char* kViewGetMeasuredHeightSymbol = "_ZNK7greenui4View17getMeasuredHeightEv";
 constexpr size_t kBitmapStorageBytes = 512;
+constexpr int kMaxFalconSurfaceDimension = 4096;
+constexpr int64_t kMaxFalconSurfacePixels = 1920LL * 1080LL;
+
+// Do not encode a landscape-only 1920x1080 bound here.  Y07 exposes a
+// portrait 568x1210 Falcon viewport, which is substantially smaller in total
+// pixels than Full HD but has a height greater than 1080.  Bound both axes and
+// the allocation size independently so portrait firmware remains valid
+// without allowing an unexpectedly large Bitmap allocation.
+bool supportsFalconSurfaceDimensions(int width, int height) {
+    return width >= 2 && height >= 2 &&
+           width <= kMaxFalconSurfaceDimension && height <= kMaxFalconSurfaceDimension &&
+           static_cast<int64_t>(width) * static_cast<int64_t>(height) <= kMaxFalconSurfacePixels;
+}
 
 CanvasCtor gOriginalCanvasCtor = nullptr;
 CanvasDtor gOriginalCanvasDtor = nullptr;
@@ -358,7 +371,7 @@ bool FalconVideoSurfaceHost::attach(uint32_t generation, const std::string& host
     std::lock_guard<std::mutex> lock(mutex_);
     if (!generation) { failLocked("invalid_generation"); return false; }
     if (hostToken.empty()) { failLocked("invalid_host_token"); return false; }
-    if (width < 2 || height < 2 || width > 1920 || height > 1080) { failLocked("invalid_dimensions"); return false; }
+    if (!supportsFalconSurfaceDimensions(width, height)) { failLocked("invalid_dimensions"); return false; }
     if (!jsHandler_.get()) { failLocked("js_handler_unavailable"); return false; }
     if (!installHooksLocked()) return false;
     if (handoffGeneration_ && handoffGeneration_ != generation) clearHandoffFrameLocked();
@@ -386,7 +399,7 @@ bool FalconVideoSurfaceHost::update(uint32_t generation, const std::string& host
     if (generation != generation_ || hostToken != hostToken_ || !attached_) return false;
     visible_ = visible;
     if (width == width_ && height == height_) return true;
-    if (width < 2 || height < 2 || width > 1920 || height > 1080) return false;
+    if (!supportsFalconSurfaceDimensions(width, height)) return false;
     // CanvasView allocates its own backing Bitmap on the first post. Surface
     // size changes must therefore use the normal host hand-off (new Canvas +
     // new token) so the internal byte count remains exact.
@@ -571,7 +584,13 @@ bool FalconVideoSurfaceHost::acceptFrameTimingLocked() {
 
 bool FalconVideoSurfaceHost::submitBgra(const uint8_t* pixels, int width, int height, int stride) {
     if (!pixels || width <= 0 || height <= 0 || stride < width * 4) return false;
-    std::lock_guard<std::mutex> lock(mutex_);
+    // The Falcon/UI pump holds this mutex while postFrame synchronously copies
+    // the current bitmap. A decoder thread must never wait behind that UI
+    // operation: blocking here propagates through the frame pipe into CVI
+    // VDEC and eventually makes SendStream fail. Dropping this display frame
+    // is safe because the next decoded frame remains authoritative.
+    std::unique_lock<std::mutex> lock(mutex_, std::try_to_lock);
+    if (!lock.owns_lock()) return true;
     if (!attached_ || !visible_ || !view_ || width_ <= 0 || height_ <= 0) return false;
     if (!acceptFrameTimingLocked()) { ++droppedFrames_; return true; }
     if (!falconBitmap_ && !allocateBitmapLocked()) return false;
@@ -638,6 +657,56 @@ bool FalconVideoSurfaceHost::submitNv12(const uint8_t* pixels, int width, int he
     // The JS display pump consumes this newest frame. This prevents an
     // ineffective decoder-triggered Handler task from clearing frameReady_
     // before Falcon repaints the Canvas in the real UI tree.
+    return true;
+}
+
+bool FalconVideoSurfaceHost::submitNv12Planes(const uint8_t* yPlane, int yStride,
+                                               const uint8_t* uvPlane, int uvStride,
+                                               int width, int height) {
+    if (!yPlane || !uvPlane || width < 2 || height < 2 || (width & 1) || (height & 1) ||
+        yStride < width || uvStride < width) return false;
+    std::unique_lock<std::mutex> lock(mutex_, std::try_to_lock);
+    if (!lock.owns_lock()) return true;
+    if (!attached_ || !visible_ || !view_ || width_ <= 0 || height_ <= 0) return false;
+    if (!acceptFrameTimingLocked()) { ++droppedFrames_; return true; }
+    if (!falconBitmap_ && !allocateBitmapLocked()) return false;
+    if (frameReady_) ++droppedFrames_;
+
+    std::memset(falconPixels_, 0, static_cast<size_t>(width_) * height_ * 4U);
+    for (size_t i = 0, count = static_cast<size_t>(width_) * height_; i < count; ++i)
+        falconPixels_[i * 4U + 3U] = 0xff;
+    const double scale = std::min(static_cast<double>(width_) / width,
+                                  static_cast<double>(height_) / height);
+    int fittedWidth = std::max(2, std::min(width_, static_cast<int>(width * scale + 0.5)));
+    int fittedHeight = std::max(2, std::min(height_, static_cast<int>(height * scale + 0.5)));
+    const int offsetX = (width_ - fittedWidth) / 2;
+    const int offsetY = (height_ - fittedHeight) / 2;
+    for (int dy = 0; dy < fittedHeight; ++dy) {
+        const int sy = std::min(height - 1, static_cast<int>(static_cast<int64_t>(dy) * height / fittedHeight));
+        uint8_t* dst = falconPixels_ + (static_cast<size_t>(dy + offsetY) * width_ + offsetX) * 4U;
+        const uint8_t* yRow = yPlane + static_cast<size_t>(sy) * yStride;
+        const uint8_t* uvRow = uvPlane + static_cast<size_t>(sy / 2) * uvStride;
+        for (int dx = 0; dx < fittedWidth; ++dx) {
+            const int sx = std::min(width - 1, static_cast<int>(static_cast<int64_t>(dx) * width / fittedWidth));
+            const int yy = static_cast<int>(yRow[sx]) - 16;
+            const int uu = static_cast<int>(uvRow[sx & ~1]) - 128;
+            const int vv = static_cast<int>(uvRow[(sx & ~1) + 1]) - 128;
+            const int c = std::max(0, yy);
+            const int r = (298 * c + 409 * vv + 128) >> 8;
+            const int g = (298 * c - 100 * uu - 208 * vv + 128) >> 8;
+            const int b = (298 * c + 516 * uu + 128) >> 8;
+            dst[dx * 4 + 0] = static_cast<uint8_t>(std::max(0, std::min(255, b)));
+            dst[dx * 4 + 1] = static_cast<uint8_t>(std::max(0, std::min(255, g)));
+            dst[dx * 4 + 2] = static_cast<uint8_t>(std::max(0, std::min(255, r)));
+            dst[dx * 4 + 3] = 0xff;
+        }
+    }
+    samplePixelsLocked();
+    sourceWidth_ = width;
+    sourceHeight_ = height;
+    ++sequence_;
+    frameReady_ = true;
+    ++convertedFrames_;
     return true;
 }
 
