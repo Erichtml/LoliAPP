@@ -23,6 +23,12 @@ public:
     // JS: Dbase.remove(tableName)
     void remove(JQUTIL_NS::JQFunctionInfo &info);
 
+    // Synchronously and atomically persist/remove one table.
+    // JS: Dbase.writeAtomic(tableName, data) -> boolean
+    // JS: Dbase.removeAtomic(tableName) -> boolean
+    void writeAtomic(JQUTIL_NS::JQFunctionInfo &info);
+    void removeAtomic(JQUTIL_NS::JQFunctionInfo &info);
+
     // 4. 列出所有数据表
     // JS: Dbase.list()
     // Returns: [tableName1, tableName2, ...]

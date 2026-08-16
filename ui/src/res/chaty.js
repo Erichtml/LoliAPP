@@ -1,6 +1,18 @@
 // chaty.js - Chaty 专用前后台 Mixin
 import { CHATY_WS_URL, normalizeChatyAvatarUrl, createChatyAvatarProxyUrl, resolveChatyAvatarUrl, openKeyboard, pushDesktopNotification, clearDesktopNotifications } from './base.js';
 import { readDesktopActivity, readDesktopRuntimeStatus } from './activity-status.js';
+import {
+  CHATY_OUTBOX_LIMIT,
+  CHATY_OUTBOX_ACK_TIMEOUT_MS,
+  listChatyOutboxRecords,
+  readChatyOutboxRecord,
+  writeChatyOutboxRecord,
+  removeChatyOutboxRecord,
+  recoverChatyOutboxRecord,
+  mergeChatyOutboxMessages,
+  outboxStateToMessageStatus,
+  appendChatyOutboxLog
+} from './chaty_outbox.js';
 
 const CHATY_HEARTBEAT_INTERVAL = 15000;
 const CHATY_STATUS_CACHE_TTL = 5000;
@@ -657,6 +669,27 @@ function persistChatyLoadedMessageWindow(dbase, chatType, chatId, startShard, me
   });
 }
 
+function persistChatyLoadedMessageWindowAtomic(dbase, chatType, chatId, startShard, messages) {
+  if (!dbase || typeof dbase.writeAtomic !== 'function') return false;
+  var start = parseInt(startShard, 10);
+  if (isNaN(start) || start < 0) start = 0;
+  var list = Array.isArray(messages) ? messages : [];
+  var chunks = splitChatyMessageShards(list);
+  try {
+    for (var i = 0; i < chunks.length; i++) {
+      if (dbase.writeAtomic(buildChatyMessageShardKey(chatType, chatId, start + i), chunks[i]) !== true) return false;
+    }
+    var meta = normalizeChatyMessageMeta({
+      latestShard: chunks.length > 0 ? (start + chunks.length - 1) : (start - 1),
+      totalMessages: start * CHATY_MESSAGE_SHARD_SIZE + list.length,
+      updatedAt: Date.now()
+    });
+    return dbase.writeAtomic(buildChatyMessageMetaKey(chatType, chatId), meta) === true;
+  } catch (e) {
+    return false;
+  }
+}
+
 function ensureChatyClientPassword(config) {
   var next = config && typeof config === 'object' ? config : {};
   if (typeof next.clientPassword === 'string' && next.clientPassword.length === 32) return false;
@@ -746,6 +779,7 @@ export const chatyMixin = {
       echoCounter: 0,
       processedMsgIds: {},
       pendingOutgoingByEcho: {},
+      outboxRecords: [],
       localMessageSeed: 0,
 
       dbInitialized: false,
@@ -756,6 +790,7 @@ export const chatyMixin = {
       
       _bgSyncActive: false,
       pendingImages: [],
+      pendingDraftText: '',
       onlineUsers: {},
       onlineCount: 0,
       totalCount: 0,
@@ -819,7 +854,44 @@ export const chatyMixin = {
           this.$qqDbase.write('chaty_db_init', { initialized: true, version: 1 });
         }
         this.dbInitialized = true;
+        this.reloadChatyOutboxRecords(true);
       } catch (e) {}
+    },
+
+    reloadChatyOutboxRecords: function (repair) {
+      if (!this.$qqDbase) return [];
+      var records = listChatyOutboxRecords(this.$qqDbase);
+      var now = Date.now();
+      for (var i = 0; i < records.length; i++) {
+        var recovered = repair === true ? recoverChatyOutboxRecord(records[i], now) : records[i];
+        if (repair === true && JSON.stringify(recovered) !== JSON.stringify(records[i])) {
+          writeChatyOutboxRecord(this.$qqDbase, recovered);
+        }
+        records[i] = recovered;
+      }
+      this.outboxRecords = records;
+      return records;
+    },
+
+    mergeChatyOutboxForChat: function (messages, chatType, chatId) {
+      var records = this.reloadChatyOutboxRecords(false);
+      return mergeChatyOutboxMessages(messages, records, chatType, chatId);
+    },
+
+    syncLocalMessageFromOutbox: function (localId) {
+      var record = readChatyOutboxRecord(this.$qqDbase, localId);
+      if (!record) {
+        this.reloadChatyOutboxRecords(false);
+        return false;
+      }
+      var key = record.chatType + '_' + record.chatId;
+      var messages = this.messageStore[key] || this.loadMessagesFromDB(record.chatType, record.chatId);
+      this.messageStore[key] = mergeChatyOutboxMessages(messages, [record], record.chatType, record.chatId);
+      if (this.currentChat && this.currentChat.type === record.chatType && String(this.currentChat.id) === record.chatId) {
+        this.messages = this.messageStore[key];
+      }
+      this.reloadChatyOutboxRecords(false);
+      return true;
     },
 
     saveDesktopNoticeMode: function () {
@@ -942,6 +1014,7 @@ export const chatyMixin = {
           this.selfNick = config.selfNick || this.selfNick;
         }
 
+        this.reloadChatyOutboxRecords(true);
         this._syncChatListFromDB();
 
         var friends = this.$qqDbase.read('chaty_bg_friends');
@@ -996,6 +1069,16 @@ export const chatyMixin = {
 
       if (type === 'send_ack') {
         this.handleSendAck(payload.data || payload);
+        return;
+      }
+
+      if (type === 'outbox_update') {
+        var update = payload.data || payload;
+        var synced = update.localId ? this.syncLocalMessageFromOutbox(update.localId) : false;
+        if (!synced && update.chatType && update.chatId !== undefined && update.chatId !== null) {
+          this._syncChatMessagesFromDB(update.chatType, String(update.chatId));
+          this._syncChatListFromDB();
+        } else if (!update.localId) this._fullSyncFromDB();
         return;
       }
 
@@ -1067,9 +1150,6 @@ export const chatyMixin = {
     _handleBgStateChange: function (payload) {
       if (payload.connected !== undefined) {
         this.wsConnected = payload.connected;
-        if (payload.connected === false) {
-          this.failPendingOutgoingMessages('网络已断开');
-        }
       }
       if (payload.nick) {
         this.selfNick = payload.nick;
@@ -1191,81 +1271,22 @@ export const chatyMixin = {
     },
 
     handleSendAck: function (packet) {
-      var echo = String((packet && packet.echo) || '');
-      if (echo.indexOf('send_') !== 0) return false;
-
-      var pending = this.pendingOutgoingByEcho[echo];
-      if (!pending) return true;
-
-      var ok = !packet || packet.status === undefined || packet.status === 'ok' || packet.status === 'success';
-      if (packet && packet.retcode !== undefined && packet.retcode !== 0) ok = false;
-
-      var payload = (packet && packet.data) ? packet.data : {};
-      var messageId = this.extractSendAckMessageId(payload);
-      var msgArray = this.getMessagesArray(pending.chatType, pending.chatId);
-      var idx = -1;
-
-      for (var i = msgArray.length - 1; i >= 0; i--) {
-        var item = msgArray[i];
-        if (item && String(item.localId || '') === String(pending.localId || '')) {
-          idx = i;
-          break;
-        }
+      var data = packet && packet.data ? packet.data : packet || {};
+      var chatType = packet && packet.chatType ? packet.chatType : data.chatType;
+      var chatId = packet && packet.chatId !== undefined ? packet.chatId : data.chatId;
+      if (chatType && chatId !== undefined && chatId !== null) {
+        this._syncChatMessagesFromDB(chatType, String(chatId));
+        this._syncChatListFromDB();
+      } else {
+        this._fullSyncFromDB();
       }
-
-      if (idx >= 0) {
-        var msg = msgArray[idx];
-        if (messageId) {
-          msg.msgId = messageId;
-          markProcessedMsgId(this.processedMsgIds, messageId);
-        }
-        if (payload.time) msg.time = payload.time;
-        msg.sendStatus = ok ? 'sent' : 'failed';
-        if (ok) delete msg.sendError;
-        else msg.sendError = packet && (packet.wording || packet.message) ? String(packet.wording || packet.message) : '发送失败';
-        msg.senderName = this.selfNick || msg.senderName || this.selfId || 'Me';
-        msg.senderId = String(this.selfId || msg.senderId || '');
-        msgArray.splice(idx, 1, msg);
-        this.saveChatMessagesToDB(pending.chatType, pending.chatId);
-
-        if (this.currentChat && String(this.currentChat.id) === String(pending.chatId) && this.currentChat.type === pending.chatType) {
-          this.messages = msgArray;
-        }
-      }
-
-      if (!ok && this.toast) this.toast('发送失败');
-      delete this.pendingOutgoingByEcho[echo];
       return true;
     },
 
     failPendingOutgoingMessages: function (reason) {
-      var errText = String(reason || '发送失败');
-      var pendings = this.pendingOutgoingByEcho || {};
-      var changedChats = {};
-      for (var echo in pendings) {
-        if (!pendings.hasOwnProperty(echo)) continue;
-        var pending = pendings[echo];
-        if (!pending) continue;
-        var msgArray = this.getMessagesArray(pending.chatType, pending.chatId);
-        for (var i = msgArray.length - 1; i >= 0; i--) {
-          var item = msgArray[i];
-          if (item && String(item.localId || '') === String(pending.localId || '')) {
-            item.sendStatus = 'failed';
-            item.sendError = errText;
-            msgArray.splice(i, 1, item);
-            this.saveChatMessagesToDB(pending.chatType, pending.chatId);
-            changedChats[pending.chatType + '_' + pending.chatId] = true;
-            break;
-          }
-        }
-        delete pendings[echo];
-      }
-      if (this.currentChat) {
-        var activeKey = this.currentChat.type + '_' + this.currentChat.id;
-        if (changedChats[activeKey]) {
-          this.messages = this.getMessagesArray(this.currentChat.type, this.currentChat.id);
-        }
-      }
+      // Connectivity loss is not a business failure. The background outbox
+      // classifies queued versus socket-written records durably.
+      this.reloadChatyOutboxRecords(false);
     },
 
     loadMessagesFromDB: function (chatType, chatId) {
@@ -1278,7 +1299,7 @@ export const chatyMixin = {
         state.latestShard = window.latestShard;
         state.totalMessages = window.totalMessages;
         state.hasOlder = window.hasOlder;
-        return window.messages || [];
+        return this.mergeChatyOutboxForChat(window.messages || [], chatType, chatId);
       } catch (e) {
         return [];
       }
@@ -1491,12 +1512,14 @@ export const chatyMixin = {
 
     openInputKB: function () {
       if (!this.currentChat) return;
-      if (!this.wsConnected) return;
-      
+
       var self = this;
-      self.callKeyboard('', function (val) {
+      self.callKeyboard(self.pendingDraftText || '', function (val) {
         var text = (val || '').trim();
-        if (text.length > 0) self.doSend(text);
+        if (text.length > 0) {
+          if (self.doSend(text) === true) self.pendingDraftText = '';
+          else self.pendingDraftText = text;
+        }
       });
     },
 
@@ -1545,8 +1568,7 @@ export const chatyMixin = {
 
     quoteMessage: function () {
       if (!this.selectedMsg || !this.currentChat) return;
-      if (!this.wsConnected) return;
-      
+
       var prefix = this.selectedMsg.msgId ? '[CQ:reply,id=' + this.selectedMsg.msgId + ']' : '';
       var self = this;
       self.selectedMsg = null;
@@ -1558,8 +1580,7 @@ export const chatyMixin = {
 
     atUser: function () {
       if (!this.selectedMsg || !this.currentChat) return;
-      if (!this.wsConnected) return;
-      
+
       var prefix = '[CQ:at,qq=' + this.selectedMsg.senderId + '] ';
       var self = this;
       self.selectedMsg = null;
@@ -2121,24 +2142,12 @@ export const chatyMixin = {
 
     doSend: function (text) {
       if (!this.currentChat || !text) return;
-      if (!this.wsConnected) return;
-      
-      var type = this.currentChat.type;
-      var id = this.currentChat.id;
-      var numId = parseInt(id, 10) || 0;
-      var echo = 'send_' + (++this.echoCounter);
-      var localId = this.nextLocalMessageId();
-      var payload = {};
-      if (type === 'group') {
-        payload = { action: 'send_group_msg', params: { group_id: numId, message: text }, echo: echo, client_msg_id: localId };
-      } else {
-        payload = { action: 'send_private_msg', params: { user_id: id, message: text }, echo: echo, client_msg_id: localId };
-      }
-      this.wsSend(payload);
 
+      var type = this.currentChat.type;
+      var id = String(this.currentChat.id);
+      var localId = this.nextLocalMessageId();
       var time = Math.floor(Date.now() / 1000);
       var textPreview = this.extractText(text);
-
       var msgObj = {
         msgId: null,
         localId: localId,
@@ -2146,23 +2155,109 @@ export const chatyMixin = {
         senderId: String(this.selfId),
         senderAvatar: this.findChatyAvatarCandidate('private', this.selfId, ''),
         text: textPreview, parts: null, raw: text, time: time, isSelf: true,
-        sendStatus: 'sending'
+        sendStatus: 'queued'
       };
 
-      var msgArray = this.getMessagesArray(type, id);
-      msgArray.push(msgObj);
-      this.pendingOutgoingByEcho[echo] = {
+      var records = this.reloadChatyOutboxRecords(false);
+      var activeCount = 0;
+      for (var r = 0; r < records.length; r++) {
+        if (records[r].state !== 'sent' && records[r].state !== 'cancelled') activeCount += 1;
+      }
+      if (activeCount >= CHATY_OUTBOX_LIMIT) {
+        if (this.toast) this.toast('待发消息过多，请稍后再试');
+        return false;
+      }
+
+      var record = {
+        schemaVersion: 1,
+        localId: localId,
+        clientMsgId: localId,
         chatType: type,
-        chatId: String(id),
-        chatName: this.currentChat.name || String(id),
-        localId: localId
+        chatId: id,
+        chatName: this.currentChat.name || id,
+        rawMessage: String(text),
+        preparedMessage: '',
+        displayMessage: msgObj,
+        state: 'queued',
+        attempt: 0,
+        echo: '',
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        socketWrittenAt: 0,
+        ackDeadline: 0,
+        errorCategory: '',
+        errorText: ''
       };
+      if (!writeChatyOutboxRecord(this.$qqDbase, record)) {
+        appendChatyOutboxLog(this.$qqDbase, 'enqueue', {
+          channel: 'foreground', state: 'failed', result: 'storage_failed', queueCount: activeCount
+        });
+        if (this.toast) this.toast('消息保存失败，内容已保留');
+        return false;
+      }
+
+      var msgArray = this.getMessagesArray(type, id);
+      var alreadyVisible = false;
+      for (var mi = msgArray.length - 1; mi >= 0; mi--) {
+        if (msgArray[mi] && String(msgArray[mi].localId || '') === localId) { alreadyVisible = true; break; }
+      }
+      if (!alreadyVisible) msgArray.push(msgObj);
       this.saveChatMessagesToDB(type, id);
       this.messages = msgArray;
       this.touchChat(type, id, this.currentChat.name, textPreview, time, true, this.currentChat.avatar);
       this.clearUnread(type, id);
       this.selectedMsg = null;
       this.scrollToBottom(true);
+      this.reloadChatyOutboxRecords(false);
+      appendChatyOutboxLog(this.$qqDbase, 'enqueue', {
+        channel: 'foreground', state: 'queued', offline: !this.wsConnected, result: 'accepted', queueCount: activeCount + 1
+      });
+      this._notifyBgEngine('outbox_enqueue', { localId: localId });
+      return true;
+    },
+
+    retryOutgoingMessage: function (message) {
+      if (!message || !message.localId || !this.$qqDbase) return false;
+      var record = readChatyOutboxRecord(this.$qqDbase, message.localId);
+      if (!record || (record.state !== 'uncertain' && record.state !== 'failed')) return false;
+      record.state = 'queued';
+      record.echo = '';
+      record.socketWrittenAt = 0;
+      record.ackDeadline = 0;
+      record.errorCategory = '';
+      record.errorText = '';
+      if (!writeChatyOutboxRecord(this.$qqDbase, record)) {
+        if (this.toast) this.toast('重试状态保存失败');
+        return false;
+      }
+      message.sendStatus = 'queued';
+      delete message.sendError;
+      this.saveChatMessagesToDB(record.chatType, record.chatId);
+      this.syncLocalMessageFromOutbox(record.localId);
+      this._notifyBgEngine('outbox_retry', { localId: record.localId });
+      appendChatyOutboxLog(this.$qqDbase, 'manual_retry', {
+        channel: 'foreground', state: 'queued', attempt: record.attempt, result: 'accepted'
+      });
+      return true;
+    },
+
+    cancelChatyOutboxForChat: function (chatType, chatId) {
+      var records = this.reloadChatyOutboxRecords(false);
+      var id = String(chatId);
+      for (var i = 0; i < records.length; i++) {
+        var record = records[i];
+        if (record.chatType !== chatType || record.chatId !== id) continue;
+        if (record.state === 'queued' || record.state === 'preparing' || record.state === 'sending') {
+          removeChatyOutboxRecord(this.$qqDbase, record.localId);
+        } else if (record.state === 'awaiting_ack' || record.state === 'uncertain') {
+          record.state = 'cancelled';
+          record.errorCategory = 'history_cleared';
+          record.errorText = '可能已送达';
+          writeChatyOutboxRecord(this.$qqDbase, record);
+        }
+      }
+      this.reloadChatyOutboxRecords(false);
+      this._notifyBgEngine('outbox_cancel_chat', { chatType: chatType, chatId: id });
     },
 
     scrollToBottom: function (force) {
@@ -2385,6 +2480,9 @@ export const chatyBgMixin = {
       _chatyPendingNickEcho: '',
       _chatyPendingNickValue: '',
       _chatyPendingWsSends: [],
+      _chatyBgOutboxInFlight: {},
+      _chatyBgOutboxByEcho: {},
+      _chatyBgOutboxAckTimers: {},
       _chatyBgHeartbeatTimer: null,
       _chatyBgHbFailCount: 0,
       _chatyBgLastAttemptTime: 0,
@@ -2419,6 +2517,308 @@ export const chatyBgMixin = {
     }
   },
   methods: {
+    _loadChatyBgOutbox: function () {
+      return listChatyOutboxRecords(this.$chatyBgDbase);
+    },
+
+    _writeChatyBgOutbox: function (record, stage, fields) {
+      var ok = writeChatyOutboxRecord(this.$chatyBgDbase, record);
+      appendChatyOutboxLog(this.$chatyBgDbase, stage, Object.assign({
+        channel: 'background', state: record && record.state, attempt: record && record.attempt,
+        socketWritten: !!(record && record.socketWrittenAt), result: ok ? 'saved' : 'storage_failed'
+      }, fields || {}));
+      return ok;
+    },
+
+    _recoverChatyBgOutbox: function () {
+      var records = this._loadChatyBgOutbox();
+      var now = Date.now();
+      for (var i = 0; i < records.length; i++) {
+        var recovered = recoverChatyOutboxRecord(records[i], now);
+        if (recovered.state === 'sent') {
+          var restored = this._persistChatyBgFinalMessage(recovered, true, {
+            status: 'ok',
+            retcode: 0,
+            data: { message_id: recovered.serverMessageId, time: recovered.serverTime }
+          });
+          if (restored) {
+            removeChatyOutboxRecord(this.$chatyBgDbase, recovered.localId);
+            continue;
+          }
+        }
+        if (recovered.state === 'awaiting_ack') {
+          recovered.state = 'uncertain';
+          recovered.errorCategory = 'session_restarted';
+          recovered.errorText = '连接已重建，送达状态未知';
+        }
+        if (JSON.stringify(recovered) !== JSON.stringify(records[i])) this._writeChatyBgOutbox(recovered, 'recover');
+        records[i] = recovered;
+      }
+      return records;
+    },
+
+    _clearChatyBgOutboxAckTimer: function (localId) {
+      var key = String(localId || '');
+      if (this._chatyBgOutboxAckTimers[key]) {
+        clearTimeout(this._chatyBgOutboxAckTimers[key]);
+        delete this._chatyBgOutboxAckTimers[key];
+      }
+    },
+
+    _scheduleChatyBgOutboxAckTimeout: function (record) {
+      var self = this;
+      var localId = String(record.localId || '');
+      this._clearChatyBgOutboxAckTimer(localId);
+      var delay = Math.max(1, Number(record.ackDeadline || 0) - Date.now());
+      this._chatyBgOutboxAckTimers[localId] = setTimeout(function () {
+        delete self._chatyBgOutboxAckTimers[localId];
+        var current = readChatyOutboxRecord(self.$chatyBgDbase, localId);
+        if (!current || current.state !== 'awaiting_ack') return;
+        if (current.echo) delete self._chatyBgOutboxByEcho[current.echo];
+        current.state = 'uncertain';
+        current.errorCategory = 'ack_timeout';
+        current.errorText = '未收到服务器确认';
+        self._writeChatyBgOutbox(current, 'ack_timeout');
+        self._chatyPushOutboxUpdateToFg(current);
+      }, delay);
+    },
+
+    _markChatyBgWrittenOutboxUncertain: function (reason) {
+      var records = this._loadChatyBgOutbox();
+      for (var i = 0; i < records.length; i++) {
+        var record = records[i];
+        if ((record.state !== 'awaiting_ack' && record.state !== 'sending') || !record.socketWrittenAt) continue;
+        this._clearChatyBgOutboxAckTimer(record.localId);
+        if (record.echo) delete this._chatyBgOutboxByEcho[record.echo];
+        record.state = 'uncertain';
+        record.errorCategory = reason || 'connection_lost';
+        record.errorText = '连接中断，送达状态未知';
+        this._writeChatyBgOutbox(record, 'disconnect');
+        this._chatyPushOutboxUpdateToFg(record);
+      }
+    },
+
+    _buildChatyBgOutboxPayload: function (record, message) {
+      var action = record.chatType === 'group' ? 'send_group_msg' : 'send_private_msg';
+      var params = { message: String(message === undefined ? record.rawMessage : message) };
+      if (record.chatType === 'group') params.group_id = record.chatId;
+      else params.user_id = record.chatId;
+      return {
+        action: action,
+        params: params,
+        echo: record.echo,
+        client_msg_id: record.clientMsgId
+      };
+    },
+
+    _enqueueChatyBgOutbox: function (localId) {
+      var self = this;
+      var id = String(localId || '');
+      if (!id || this._chatyBgOutboxInFlight[id]) return this._chatyBgSendChain || Promise.resolve();
+      var chain = this._chatyBgSendChain || Promise.resolve();
+      this._chatyBgSendChain = chain.then(function () {
+        return self._processChatyBgOutbox(id);
+      }).catch(function (error) {
+        var record = readChatyOutboxRecord(self.$chatyBgDbase, id);
+        if (record && !record.socketWrittenAt && record.state !== 'cancelled') {
+          record.state = 'queued';
+          record.errorCategory = 'send_exception';
+          record.errorText = '等待网络恢复';
+          self._writeChatyBgOutbox(record, 'send_exception');
+          self._chatyPushOutboxUpdateToFg(record);
+        }
+        return null;
+      });
+      return this._chatyBgSendChain;
+    },
+
+    _processChatyBgOutbox: async function (localId) {
+      var record = readChatyOutboxRecord(this.$chatyBgDbase, localId);
+      if (!record || record.state !== 'queued' || this._chatyBgOutboxInFlight[localId]) return null;
+      this._chatyBgOutboxInFlight[localId] = true;
+      try {
+        record.state = 'preparing';
+        record.errorCategory = '';
+        record.errorText = '';
+        if (!this._writeChatyBgOutbox(record, 'prepare')) return null;
+        this._chatyPushOutboxUpdateToFg(record);
+
+        var preparePayload = this._buildChatyBgOutboxPayload(record, record.preparedMessage || record.rawMessage);
+        var nextPayload;
+        try {
+          nextPayload = await this._prepareChatyBgOutgoingPayload(preparePayload);
+        } catch (prepareError) {
+          record.state = this.chatyBgConnected ? 'failed' : 'queued';
+          record.errorCategory = this.chatyBgConnected ? 'media_prepare_failed' : 'network_unavailable';
+          record.errorText = this.chatyBgConnected ? '图片处理失败' : '等待网络恢复';
+          this._writeChatyBgOutbox(record, 'prepare_failed');
+          this._chatyPushOutboxUpdateToFg(record);
+          return null;
+        }
+
+        if (nextPayload && nextPayload.params && typeof nextPayload.params.message === 'string') {
+          record.preparedMessage = nextPayload.params.message;
+          if (!this._writeChatyBgOutbox(record, 'prepared')) return null;
+        }
+        var stillQueued = readChatyOutboxRecord(this.$chatyBgDbase, localId);
+        if (!stillQueued || stillQueued.state === 'cancelled') return null;
+        record = Object.assign(stillQueued, {
+          preparedMessage: record.preparedMessage,
+          errorCategory: record.errorCategory,
+          errorText: record.errorText
+        });
+        if (!this.chatyBgWs || !this._chatyBgAuthed) {
+          record.state = 'queued';
+          record.errorCategory = 'offline';
+          record.errorText = '等待网络恢复';
+          this._writeChatyBgOutbox(record, 'queued_offline', { offline: true });
+          this._chatyPushOutboxUpdateToFg(record);
+          return null;
+        }
+
+        record.attempt += 1;
+        record.echo = 'send_outbox_' + Date.now() + '_' + record.attempt;
+        record.state = 'sending';
+        // Mark the boundary before send. An explicit send() exception rolls it
+        // back to queued; a crash after this point must recover conservatively.
+        record.socketWrittenAt = Date.now();
+        record.ackDeadline = record.socketWrittenAt + CHATY_OUTBOX_ACK_TIMEOUT_MS;
+        if (!this._writeChatyBgOutbox(record, 'socket_write_intent')) return null;
+        nextPayload = this._buildChatyBgOutboxPayload(record, record.preparedMessage || record.rawMessage);
+        this._chatyBgOutboxByEcho[record.echo] = record.localId;
+        try {
+          await Promise.resolve(this._sendChatyBgPacket(nextPayload));
+        } catch (sendError) {
+          delete this._chatyBgOutboxByEcho[record.echo];
+          record.state = 'queued';
+          record.echo = '';
+          record.socketWrittenAt = 0;
+          record.ackDeadline = 0;
+          record.errorCategory = 'socket_write_failed';
+          record.errorText = '等待网络恢复';
+          this._writeChatyBgOutbox(record, 'socket_write_failed', { offline: true });
+          this._chatyPushOutboxUpdateToFg(record);
+          return null;
+        }
+        record.state = 'awaiting_ack';
+        var awaitingSaved = this._writeChatyBgOutbox(record, 'awaiting_ack');
+        this._scheduleChatyBgOutboxAckTimeout(record);
+        this._chatyPushOutboxUpdateToFg(record);
+        return awaitingSaved ? record : null;
+      } finally {
+        delete this._chatyBgOutboxInFlight[localId];
+      }
+    },
+
+    _persistChatyBgFinalMessage: function (record, ok, packet) {
+      var window = loadChatyMessageWindow(this.$chatyBgDbase, record.chatType, record.chatId, CHATY_MESSAGE_WINDOW_SHARDS);
+      var messages = window.messages || [];
+      var idx = -1;
+      for (var i = messages.length - 1; i >= 0; i--) {
+        if (messages[i] && String(messages[i].localId || '') === record.localId) { idx = i; break; }
+      }
+      var msg = idx >= 0 ? Object.assign({}, messages[idx]) : Object.assign({}, record.displayMessage || {});
+      msg.localId = record.localId;
+      msg.isSelf = true;
+      msg.sendStatus = ok ? 'sent' : 'failed';
+      var data = packet && packet.data && typeof packet.data === 'object' ? packet.data : {};
+      var messageId = data.message_id;
+      if (messageId === undefined || messageId === null) messageId = data.messageId;
+      if (messageId === undefined || messageId === null) messageId = data.id;
+      if (messageId !== undefined && messageId !== null && String(messageId)) msg.msgId = String(messageId);
+      if (data.time) msg.time = data.time;
+      if (ok) delete msg.sendError;
+      else msg.sendError = record.errorText || '发送失败';
+      if (idx >= 0) messages.splice(idx, 1, msg);
+      else messages.push(msg);
+      return persistChatyLoadedMessageWindowAtomic(this.$chatyBgDbase, record.chatType, record.chatId, window.startShard, messages);
+    },
+
+    _finalizeChatyBgOutbox: function (record, packet) {
+      if (!record) return false;
+      this._clearChatyBgOutboxAckTimer(record.localId);
+      if (record.echo) delete this._chatyBgOutboxByEcho[record.echo];
+      var ok = !packet || packet.status === undefined || packet.status === 'ok' || packet.status === 'success';
+      if (packet && packet.retcode !== undefined && Number(packet.retcode) !== 0) ok = false;
+      record.state = ok ? 'sent' : 'failed';
+      record.ackDeadline = 0;
+      var ackData = packet && packet.data && typeof packet.data === 'object' ? packet.data : {};
+      var ackMessageId = ackData.message_id;
+      if (ackMessageId === undefined || ackMessageId === null) ackMessageId = ackData.messageId;
+      if (ackMessageId === undefined || ackMessageId === null) ackMessageId = ackData.id;
+      record.serverMessageId = ackMessageId === undefined || ackMessageId === null ? '' : String(ackMessageId);
+      record.serverTime = Number(ackData.time || 0);
+      record.errorCategory = ok ? '' : 'business_error';
+      record.errorText = ok ? '' : '服务器拒绝发送';
+      if (!this._writeChatyBgOutbox(record, 'ack', { result: ok ? 'success' : 'business_error' })) return false;
+      var historySaved = this._persistChatyBgFinalMessage(record, ok, packet || {});
+      if (historySaved) {
+        var chatList = this._loadChatyBgChatList();
+        var found = -1;
+        for (var i = 0; i < chatList.length; i++) {
+          if (chatList[i] && chatList[i].type === record.chatType && String(chatList[i].id) === record.chatId) { found = i; break; }
+        }
+        var preview = record.displayMessage && record.displayMessage.text ? record.displayMessage.text : '';
+        var lastTime = record.displayMessage && record.displayMessage.time ? record.displayMessage.time : Math.floor(record.createdAt / 1000);
+        var entry = found >= 0 ? chatList.splice(found, 1)[0] : {
+          id: record.chatId, type: record.chatType, name: record.chatName || record.chatId, unread: 0
+        };
+        entry.lastMsg = preview;
+        entry.lastTime = lastTime;
+        chatList.unshift(entry);
+        this._writeChatyBgChatList(chatList);
+        this._pushChatyBgChatListToFg(chatList);
+      }
+      if (ok && historySaved) removeChatyOutboxRecord(this.$chatyBgDbase, record.localId);
+      this._chatyPushOutboxUpdateToFg(record, { removed: ok && historySaved });
+      this._chatyPushSendAckToFg({
+        chatType: record.chatType,
+        chatId: record.chatId,
+        localId: record.localId,
+        status: ok ? 'ok' : 'failed'
+      });
+      return historySaved;
+    },
+
+    _chatyPushOutboxUpdateToFg: function (record, extra) {
+      if (!this._chatyFgActive || typeof $falcon === 'undefined' || !record) return;
+      $falcon.trigger('chaty_bg_msg', {
+        type: 'outbox_update',
+        data: Object.assign({
+          localId: record.localId,
+          chatType: record.chatType,
+          chatId: record.chatId,
+          state: record.state
+        }, extra || {})
+      });
+    },
+
+    _reconcileChatyBgSelfOutbox: function (chatType, chatId, data) {
+      var records = this._loadChatyBgOutbox();
+      var clientId = String((data && (data.client_msg_id || data.clientMsgId || data.local_id)) || '');
+      var raw = data && data.message;
+      var candidates = [];
+      for (var i = 0; i < records.length; i++) {
+        var record = records[i];
+        if (record.chatType !== chatType || record.chatId !== String(chatId)) continue;
+        if (record.state !== 'awaiting_ack' && record.state !== 'uncertain' && record.state !== 'failed') continue;
+        if (clientId && record.clientMsgId === clientId) {
+          candidates = [record];
+          break;
+        }
+        if (!clientId && typeof raw === 'string' && record.rawMessage === raw) {
+          var gap = Math.abs(Number((data && data.time) || 0) * 1000 - record.createdAt);
+          if (gap <= 30000) candidates.push(record);
+        }
+      }
+      if (candidates.length !== 1) return false;
+      return this._finalizeChatyBgOutbox(candidates[0], {
+        status: 'ok',
+        retcode: 0,
+        data: { message_id: data.message_id, time: data.time }
+      });
+    },
+
     _computeChatyBgCipherPassword: function (config) {
       var token = String((config && config.wsToken) || '');
       var mac = normalizeMacAddress((config && config.transportMac) || '');
@@ -2430,7 +2830,7 @@ export const chatyBgMixin = {
       if (!this.chatyBgWs) throw new Error('socket not ready');
       var config = this.$chatyBgDbase ? readChatyConfig(this.$chatyBgDbase) : {};
       var password = this._chatyBgCipherPassword || this._computeChatyBgCipherPassword(config);
-      this.chatyBgWs.send(transportEncryptObject(payload, password));
+      return this.chatyBgWs.send(transportEncryptObject(payload, password));
     },
 
     _sendChatyBgRequest: function (payload, timeoutMs) {
@@ -2472,6 +2872,7 @@ export const chatyBgMixin = {
       this._chatyBgSendChain = chain.then(function () {
         return self._processChatyBgWsSend(payload);
       }).catch(function () {
+        self._queueChatyBgSend(payload);
         return null;
       });
       return this._chatyBgSendChain;
@@ -2900,12 +3301,19 @@ export const chatyBgMixin = {
       if (!payload) return;
       this._chatyPendingWsSends.push(payload);
       if (this._chatyPendingWsSends.length > 100) {
-        this._chatyPendingWsSends = this._chatyPendingWsSends.slice(-100);
+        // Legacy non-message actions are bounded, but message sends now live
+        // in the durable outbox and never pass through this array.
+        this._chatyPendingWsSends = this._chatyPendingWsSends.slice(0, 100);
       }
     },
 
     _flushChatyBgPendingSends: function () {
-      if (!this.chatyBgWs || !this._chatyBgAuthed || !this._chatyPendingWsSends.length) return;
+      if (!this.chatyBgWs || !this._chatyBgAuthed) return;
+      var records = this._recoverChatyBgOutbox();
+      for (var r = 0; r < records.length; r++) {
+        if (records[r].state === 'queued') this._enqueueChatyBgOutbox(records[r].localId);
+      }
+      if (!this._chatyPendingWsSends.length) return;
       var queue = this._chatyPendingWsSends.slice();
       this._chatyPendingWsSends = [];
       for (var i = 0; i < queue.length; i++) {
@@ -3017,6 +3425,7 @@ export const chatyBgMixin = {
       }
 
       this.chatyBgEnabled = true;
+      this._recoverChatyBgOutbox();
       if (typeof this.logDesktopTrace === 'function') this.logDesktopTrace('chaty_restore_messages_begin');
       this._restoreChatyDesktopMessages();
       if (typeof this.logDesktopTrace === 'function') this.logDesktopTrace('chaty_restore_messages_end');
@@ -3087,6 +3496,24 @@ export const chatyBgMixin = {
               this.startChatyBackground();
             }
           }
+        }
+      } else if (payload.action === 'outbox_enqueue' || payload.action === 'outbox_retry') {
+        var localId = payload.data && payload.data.localId ? String(payload.data.localId) : '';
+        if (localId) this._enqueueChatyBgOutbox(localId);
+        if ((!this.chatyBgWs || !this._chatyBgAuthed) && !this._chatyBgConnecting) {
+          this.chatyBgEnabled = true;
+          this.resetChatyReconnectState();
+          this.startChatyBackground();
+        }
+      } else if (payload.action === 'outbox_cancel_chat') {
+        var cancelType = payload.data && payload.data.chatType === 'group' ? 'group' : 'private';
+        var cancelId = String((payload.data && payload.data.chatId) || '');
+        var cancelRecords = this._loadChatyBgOutbox();
+        for (var ci = 0; ci < cancelRecords.length; ci++) {
+          var cancelRecord = cancelRecords[ci];
+          if (cancelRecord.chatType !== cancelType || cancelRecord.chatId !== cancelId) continue;
+          this._clearChatyBgOutboxAckTimer(cancelRecord.localId);
+          delete this._chatyBgOutboxInFlight[cancelRecord.localId];
         }
       } else if (payload.action === 'fg_opened') {
         this._chatyFgActive = true;
@@ -3197,6 +3624,12 @@ export const chatyBgMixin = {
     },
 
     _destroyChatyBgSocket: function () {
+      this._markChatyBgWrittenOutboxUncertain('connection_lost');
+      var outboxTimers = this._chatyBgOutboxAckTimers || {};
+      for (var outboxLocalId in outboxTimers) {
+        if (outboxTimers.hasOwnProperty(outboxLocalId)) clearTimeout(outboxTimers[outboxLocalId]);
+      }
+      this._chatyBgOutboxAckTimers = {};
       this.stopChatyBgHeartbeat();
       if (this._chatyBgHealthTimer) { clearInterval(this._chatyBgHealthTimer); this._chatyBgHealthTimer = null; }
       if (this._chatyBgAuthTimeoutTimer) { clearTimeout(this._chatyBgAuthTimeoutTimer); this._chatyBgAuthTimeoutTimer = null; }
@@ -3796,6 +4229,8 @@ export const chatyBgMixin = {
       // 私聊中发送者为自己时（其他设备发的消息），会话 ID 取对端 target_id
       var chatId = String(isGroup ? data.group_id : (isSelf && data.target_id !== undefined && data.target_id !== null ? data.target_id : data.user_id));
 
+      if (isSelf && this._reconcileChatyBgSelfOutbox(chatType, chatId, data)) return;
+
       var senderName = '';
       if (data.sender) senderName = data.sender.card || data.sender.nickname || String(data.sender.user_id || '');
 
@@ -3977,6 +4412,20 @@ export const chatyBgMixin = {
           }
           this._chatyPendingNickEcho = '';
           this._chatyPendingNickValue = '';
+          return;
+        }
+        if (echo.indexOf('send_outbox_') === 0) {
+          var localId = this._chatyBgOutboxByEcho[echo] || '';
+          var record = localId ? readChatyOutboxRecord(this.$chatyBgDbase, localId) : null;
+          if (!record) {
+            var records = this._loadChatyBgOutbox();
+            for (var oi = 0; oi < records.length; oi++) {
+              if (records[oi].echo === echo) { record = records[oi]; break; }
+            }
+          }
+          if (record && record.echo === echo && (record.state === 'awaiting_ack' || record.state === 'sending')) {
+            this._finalizeChatyBgOutbox(record, data);
+          }
           return;
         }
         if (echo.indexOf('send_') === 0) {

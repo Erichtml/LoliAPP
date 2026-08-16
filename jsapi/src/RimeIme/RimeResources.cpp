@@ -374,6 +374,10 @@ bool Activate(const fs::path& temporary, const fs::path& destination,
 
 }  // namespace
 
+std::string ComputeFileSha256(const fs::path& path) {
+    return FileSha256(path);
+}
+
 bool PrepareBundledResources(const fs::path& slotRoot, const std::string& expectedDataVersion,
                              std::atomic<bool>& cancelled, const StatusCallback& callback,
                              ResourcePaths* paths, std::string* errorCategory) {

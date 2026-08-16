@@ -13,6 +13,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <ctime>
+#include <fcntl.h>
 #include <mutex>
 #include <set>
 #include <thread>
@@ -50,6 +51,11 @@ static bool ensure_directory(const std::string& path) {
 namespace {
 
 using Clock = std::chrono::steady_clock;
+
+static std::mutex& data_file_io_mutex() {
+    static std::mutex ioMutex;
+    return ioMutex;
+}
 
 static const int kFlushDelayMs = 500;
 static const int kWorkerTickMs = 200;
@@ -94,6 +100,57 @@ static bool write_string_to_file(const std::string& filePath, const std::string&
         ok = false;
     }
     return ok;
+}
+
+static bool fsync_parent_directory(const std::string& filePath) {
+    size_t slash = filePath.find_last_of('/');
+    if (slash == std::string::npos) return true;
+    std::string dirPath = slash == 0 ? "/" : filePath.substr(0, slash);
+    int dirFd = open(dirPath.c_str(), O_RDONLY | O_DIRECTORY);
+    if (dirFd < 0) return false;
+    bool ok = fsync(dirFd) == 0;
+    close(dirFd);
+    return ok;
+}
+
+static bool write_string_to_file_atomic(const std::string& filePath, const std::string& content) {
+    size_t slash = filePath.find_last_of('/');
+    if (slash != std::string::npos && !ensure_directory(filePath.substr(0, slash))) return false;
+
+    std::string tempTemplate = filePath + ".tmp.XXXXXX";
+    std::vector<char> tempPath(tempTemplate.begin(), tempTemplate.end());
+    tempPath.push_back('\0');
+    int fd = mkstemp(tempPath.data());
+    if (fd < 0) return false;
+    fchmod(fd, 0600);
+
+    bool ok = true;
+    size_t offset = 0;
+    while (offset < content.size()) {
+        ssize_t written = write(fd, content.data() + offset, content.size() - offset);
+        if (written < 0) {
+            if (errno == EINTR) continue;
+            ok = false;
+            break;
+        }
+        if (written == 0) {
+            ok = false;
+            break;
+        }
+        offset += static_cast<size_t>(written);
+    }
+    if (ok && fsync(fd) != 0) ok = false;
+    if (close(fd) != 0) ok = false;
+
+    if (ok && rename(tempPath.data(), filePath.c_str()) != 0) ok = false;
+    if (ok && !fsync_parent_directory(filePath)) ok = false;
+    if (!ok) unlink(tempPath.data());
+    return ok;
+}
+
+static bool remove_file_atomic(const std::string& filePath) {
+    if (unlink(filePath.c_str()) != 0 && errno != ENOENT) return false;
+    return fsync_parent_directory(filePath);
 }
 
 static bool append_string_to_file(const std::string& filePath, const std::string& content) {
@@ -191,6 +248,22 @@ public:
         entry.version += 1;
         entry.lastUpdate = Clock::now();
         cv_.notify_one();
+    }
+
+    void cacheCommittedWrite(const std::string& tableName, const std::string& json) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        CacheEntry& entry = cache_[tableName];
+        entry.json = json;
+        entry.loaded = true;
+        entry.dirty = false;
+        entry.deleted = false;
+        entry.version += 1;
+        entry.lastUpdate = Clock::now();
+    }
+
+    void cacheCommittedRemove(const std::string& tableName) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        cache_.erase(tableName);
     }
 
     bool readCachedOrDisk(const std::string& tableName, std::string& outJson) {
@@ -349,6 +422,15 @@ private:
             const FlushTask& task = tasks[i];
             bool ok = false;
 
+            std::lock_guard<std::mutex> ioLock(data_file_io_mutex());
+            {
+                std::lock_guard<std::mutex> cacheLock(mutex_);
+                std::unordered_map<std::string, CacheEntry>::const_iterator current = cache_.find(task.tableName);
+                if (current == cache_.end() || current->second.version != task.version || !current->second.dirty) {
+                    continue;
+                }
+            }
+
             if (task.deleted) {
                 ok = (::remove(getFilePath(task.tableName).c_str()) == 0 || errno == ENOENT);
             } else {
@@ -440,7 +522,40 @@ void DatasBridge::write(JQUTIL_NS::JQFunctionInfo &info) {
     JQUTIL_NS::Bson bson = JQUTIL_NS::JSValueToBson(ctx, data);
     std::string jsonStr = bson.dump();
 
-    DatasCacheManager::instance(baseDir).cacheWrite(tableName, jsonStr);
+    // Serialize cache mutations with atomic commits and async disk flushes so
+    // a concurrent ordinary write cannot be overwritten by a later cache
+    // commit from writeAtomic(). The operation remains memory-only here.
+    {
+        std::lock_guard<std::mutex> ioLock(data_file_io_mutex());
+        DatasCacheManager::instance(baseDir).cacheWrite(tableName, jsonStr);
+    }
+}
+
+void DatasBridge::writeAtomic(JQUTIL_NS::JQFunctionInfo &info) {
+    JSContext* ctx = info.GetContext();
+    if (info.Length() < 2 || !JS_IsString(info[0])) {
+        info.GetReturnValue().Set(false);
+        return;
+    }
+
+    const char* tableNameC = JS_ToCString(ctx, info[0]);
+    std::string tableName = sanitize_log_channel(tableNameC ? tableNameC : "");
+    if (tableNameC) JS_FreeCString(ctx, tableNameC);
+    if (tableName.empty()) {
+        info.GetReturnValue().Set(false);
+        return;
+    }
+
+    JQUTIL_NS::Bson bson = JQUTIL_NS::JSValueToBson(ctx, info[1]);
+    std::string jsonStr = bson.dump();
+    std::string filePath = getFilePath(tableName);
+    bool ok = false;
+    {
+        std::lock_guard<std::mutex> ioLock(data_file_io_mutex());
+        ok = write_string_to_file_atomic(filePath, jsonStr);
+        if (ok) DatasCacheManager::instance(baseDir).cacheCommittedWrite(tableName, jsonStr);
+    }
+    info.GetReturnValue().Set(ok);
 }
 
 void DatasBridge::read(JQUTIL_NS::JQFunctionInfo &info) {
@@ -482,7 +597,34 @@ void DatasBridge::remove(JQUTIL_NS::JQFunctionInfo &info) {
     std::string tableName = sanitize_log_channel(tableNameC ? tableNameC : "");
     JS_FreeCString(ctx, tableNameC);
 
-    DatasCacheManager::instance(baseDir).cacheRemove(tableName);
+    {
+        std::lock_guard<std::mutex> ioLock(data_file_io_mutex());
+        DatasCacheManager::instance(baseDir).cacheRemove(tableName);
+    }
+}
+
+void DatasBridge::removeAtomic(JQUTIL_NS::JQFunctionInfo &info) {
+    JSContext* ctx = info.GetContext();
+    if (info.Length() < 1 || !JS_IsString(info[0])) {
+        info.GetReturnValue().Set(false);
+        return;
+    }
+
+    const char* tableNameC = JS_ToCString(ctx, info[0]);
+    std::string tableName = sanitize_log_channel(tableNameC ? tableNameC : "");
+    if (tableNameC) JS_FreeCString(ctx, tableNameC);
+    if (tableName.empty()) {
+        info.GetReturnValue().Set(false);
+        return;
+    }
+
+    bool ok = false;
+    {
+        std::lock_guard<std::mutex> ioLock(data_file_io_mutex());
+        ok = remove_file_atomic(getFilePath(tableName));
+        if (ok) DatasCacheManager::instance(baseDir).cacheCommittedRemove(tableName);
+    }
+    info.GetReturnValue().Set(ok);
 }
 
 void DatasBridge::list(JQUTIL_NS::JQFunctionInfo &info) {
@@ -545,8 +687,10 @@ JSValue DatasBridge::CreateClass(JQUTIL_NS::JQModuleEnv* env) {
     });
 
     tpl->SetProtoMethod("write", &DatasBridge::write);
+    tpl->SetProtoMethod("writeAtomic", &DatasBridge::writeAtomic);
     tpl->SetProtoMethod("read", &DatasBridge::read);
     tpl->SetProtoMethod("remove", &DatasBridge::remove);
+    tpl->SetProtoMethod("removeAtomic", &DatasBridge::removeAtomic);
     tpl->SetProtoMethod("list", &DatasBridge::list);
     tpl->SetProtoMethod("appendLog", &DatasBridge::appendLog);
 

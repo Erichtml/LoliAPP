@@ -71,6 +71,12 @@ bool PrepareBundledResources(const std::filesystem::path& slotRoot,
                              ResourcePaths* paths,
                              std::string* errorCategory);
 
+// Shared in-process digest helper for trusted bundled resources. Keeping this
+// in the bridge avoids fork/exec/waitpid edge cases inside Falcon's
+// multi-threaded runtime while retaining the same SHA-256 implementation used
+// to validate the bundled Rime archive.
+std::string ComputeFileSha256(const std::filesystem::path& path);
+
 }  // namespace loli::rime
 
 #endif
