@@ -1,26 +1,26 @@
 <template>
-  <div class="wrapper" :class="[keyboardLayout.compact ? 'keyboard-compact' : '']">
+  <div class="wrapper" :class="[keyboardLayout.compact ? 'keyboard-compact' : '', isY07Portrait ? 'keyboard-phone-portrait' : '', keyPreviewAnimationEnabled ? '' : 'keyboard-letter-animation-disabled']">
     <!-- 左侧：显示与导航区 -->
-    <div class="left-panel" :style="leftPanelStyle">
+    <div class="left-panel" :style="leftPanelStyle" :class="y07Classes('left-panel')">
       <!-- 顶部操作栏 -->
-      <div class="action-bar">
-        <div class="action-btn cancel" @click="cancelAndReturn">
-          <text class="action-btn-text cancel-text">取消</text>
+      <div class="action-bar" :class="y07Classes('action-bar')">
+        <div class="action-btn cancel" @click="cancelAndReturn" :class="y07Classes('action-btn cancel')">
+          <text class="action-btn-text cancel-text" :class="y07Classes('action-btn-text cancel-text')">取消</text>
         </div>
-        <div class="action-bar-spacer"></div>
-        <div class="action-btn-sys" @click="toggleSysKeyboard">
-          <text class="sys-text">{{ useSysKb ? '使用虚拟键盘' : '使用系统键盘' }}</text>
+        <div class="action-bar-spacer" :class="y07Classes('action-bar-spacer')"></div>
+        <div class="action-btn-sys" @click="toggleSysKeyboard" :class="y07Classes('action-btn-sys')">
+          <text class="sys-text" :class="y07Classes('sys-text')">{{ useSysKb ? '使用虚拟键盘' : '使用系统键盘' }}</text>
         </div>
-        <div class="action-bar-spacer"></div>
-        <div class="action-btn confirm" @click="confirmAndReturn">
-          <text class="action-btn-text confirm-text">确认</text>
+        <div class="action-bar-spacer" :class="y07Classes('action-bar-spacer')"></div>
+        <div class="action-btn confirm" @click="confirmAndReturn" :class="y07Classes('action-btn confirm')">
+          <text class="action-btn-text confirm-text" :class="y07Classes('action-btn-text confirm-text')">确认</text>
         </div>
       </div>
 
       <!-- 系统键盘模式：此处仅显示等待状态 -->
-      <div v-if="useSysKb" class="sys-kb-area">
-        <text class="sys-kb-hint">系统键盘输入中...</text>
-        <text class="sys-kb-preview">{{ displayContent }}</text>
+      <div v-if="useSysKb" class="sys-kb-area" :class="y07Classes('sys-kb-area')">
+        <text class="sys-kb-hint" :class="y07Classes('sys-kb-hint')">系统键盘输入中...</text>
+        <text class="sys-kb-preview" :class="y07Classes('sys-kb-preview')">{{ displayContent }}</text>
       </div>
 
       <!-- 改用 scroller 组件恢复文本滚动能力 -->
@@ -42,12 +42,12 @@
           ref="displayInner"
           class="display-inner"
           @click="onDisplayTap"
-        >
+         :class="y07Classes('display-inner')">
           <div
             v-for="(line, lineIndex) in renderLines"
             :key="'line-' + lineIndex"
             class="display-line"
-          >
+           :class="y07Classes('display-line')">
             <div
               v-for="(item, index) in line"
               :key="lineIndex + '-' + index"
@@ -55,32 +55,32 @@
               :class="[item.isSelect ? 'bg-select' : '']"
               @click="onCharTap(item, $event)"
             >
-              <div v-if="item.type === 'cursor'" class="cursor-caret"></div>
-              <text v-else-if="item.type === 'marker'" class="marker-text">{{ item.char }}</text>
+              <div v-if="item.type === 'cursor'" class="cursor-caret" :class="y07Classes('cursor-caret')"></div>
+              <text v-else-if="item.type === 'marker'" class="marker-text" :class="y07Classes('marker-text')">{{ item.char }}</text>
               <text v-else-if="item.type === 'text'" class="char-text" :class="[item.isSelect ? 'text-white' : '']">{{ item.char }}</text>
             </div>
           </div>
         </div>
       </scroller>
       
-      <div v-if="!useSysKb" class="nav-toolbar">
-        <div class="nav-btn" @click="moveCursor('start')"><text class="nav-icon">|<</text></div>
-        <div class="nav-btn" @click="moveCursor('left')"><text class="nav-icon"><</text></div>
-        <div class="nav-btn" @click="moveCursor('right')"><text class="nav-icon">></text></div>
-        <div class="nav-btn" @click="moveCursor('end')"><text class="nav-icon">>|</text></div>
+      <div v-if="!useSysKb" class="nav-toolbar" :class="y07Classes('nav-toolbar')">
+        <div class="nav-btn" @click="moveCursor('start')" :class="y07Classes('nav-btn')"><text class="nav-icon" :class="y07Classes('nav-icon')">|<</text></div>
+        <div class="nav-btn" @click="moveCursor('left')" :class="y07Classes('nav-btn')"><text class="nav-icon" :class="y07Classes('nav-icon')"><</text></div>
+        <div class="nav-btn" @click="moveCursor('right')" :class="y07Classes('nav-btn')"><text class="nav-icon" :class="y07Classes('nav-icon')">></text></div>
+        <div class="nav-btn" @click="moveCursor('end')" :class="y07Classes('nav-btn')"><text class="nav-icon" :class="y07Classes('nav-icon')">>|</text></div>
       </div>
     </div>
 
     <!-- 右侧：键盘区 -->
-    <div v-if="!useSysKb" class="keyboard-panel" :style="keyboardPanelStyle">
-      <div v-if="keyPreviewVisible" class="key-preview-bubble" :style="keyPreviewStyle">
-        <div class="key-preview-cap">
-          <text class="key-preview-text">{{ keyPress.label }}</text>
+    <div v-if="!useSysKb" class="keyboard-panel" :style="keyboardPanelStyle" :class="y07Classes('keyboard-panel')">
+      <div v-if="keyPreviewVisible" class="key-preview-bubble" :style="keyPreviewStyle" :class="y07Classes('key-preview-bubble')">
+        <div class="key-preview-cap" :class="y07Classes('key-preview-cap')">
+          <text class="key-preview-text" :class="y07Classes('key-preview-text')">{{ keyPress.label }}</text>
         </div>
-        <div class="key-preview-bridge"></div>
+        <div class="key-preview-bridge" :class="y07Classes('key-preview-bridge')"></div>
       </div>
-      <div class="top-bar-container">
-        <div class="tabs">
+      <div class="top-bar-container" :class="y07Classes('top-bar-container')">
+        <div class="tabs" :class="y07Classes('tabs')">
           <div 
             v-for="tab in tabs" 
             :key="tab.id"
@@ -93,12 +93,12 @@
         </div>
 
         <!-- 候选词遮罩 -->
-        <div class="candidate-box" v-if="pinyinBuffer.length > 0 || predictionList.length > 0">
-          <div class="pinyin-preview" v-if="pinyinBuffer.length > 0">
-            <text class="pinyin-text">{{ pinyinBuffer }}</text>
+        <div class="candidate-box" v-if="pinyinBuffer.length > 0 || predictionList.length > 0" :class="y07Classes('candidate-box')">
+          <div class="pinyin-preview" v-if="pinyinBuffer.length > 0" :class="y07Classes('pinyin-preview')">
+            <text class="pinyin-text" :class="y07Classes('pinyin-text')">{{ pinyinBuffer }}</text>
           </div>
-          <scroller class="candidate-scroll" scroll-direction="horizontal" show-scrollbar="false">
-            <div class="candidate-inner">
+          <scroller class="candidate-scroll" scroll-direction="horizontal" show-scrollbar="false" :class="y07Classes('candidate-scroll')">
+            <div class="candidate-inner" :class="y07Classes('candidate-inner')">
               <div 
                   v-for="(candidate, index) in candidates" 
                   :key="index"
@@ -110,121 +110,121 @@
                   @touchcancel="onCandidateTouch('cancel', candidate, $event)"
                   @click="onCandidateTap($event, candidate)"
                 >
-                <text class="candidate-text">{{ candidate.word }}</text>
+                <text class="candidate-text" :class="y07Classes('candidate-text')">{{ candidate.word }}</text>
               </div>
             </div>
           </scroller>
-          <div class="close-candidate" @click="resetPinyinState()">
-            <text class="close-icon">×</text>
+          <div class="close-candidate" @click="resetPinyinState()" :class="y07Classes('close-candidate')">
+            <text class="close-icon" :class="y07Classes('close-icon')">×</text>
           </div>
         </div>
-        <div class="rime-status-box" v-else-if="isChineseLayout && rimeEngineState !== 'ready'">
-          <text class="rime-status-text">{{ rimeStatusText }}</text>
-          <div v-if="rimeEngineState === 'error'" class="rime-retry" @click="retryRime"><text class="rime-retry-text">重试</text></div>
+        <div class="rime-status-box" v-else-if="isChineseLayout && rimeEngineState !== 'ready'" :class="y07Classes('rime-status-box')">
+          <text class="rime-status-text" :class="y07Classes('rime-status-text')">{{ rimeStatusText }}</text>
+          <div v-if="rimeEngineState === 'error'" class="rime-retry" @click="retryRime" :class="y07Classes('rime-retry')"><text class="rime-retry-text" :class="y07Classes('rime-retry-text')">重试</text></div>
         </div>
       </div>
 
-      <div class="keys-container">
+      <div class="keys-container" :class="y07Classes('keys-container')">
 
         <!-- 英文键盘 -->
-        <div class="keys-area" v-if="currentLayout === 'en'">
-          <div class="flex-row">
-            <div class="key" v-for="char in keysRow1" :key="char" :class="[isKeyPressed('en-' + char) ? 'key-pressed' : '']" @touchstart="onVirtualKeyTouch('down', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @touchmove="onVirtualKeyTouch('move', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @touchend="onVirtualKeyTouch('up', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @click="onVirtualKeyClick('en-' + char, 'insert', getCase(char))">
-              <text class="key-text">{{ getCase(char) }}</text>
+        <div class="keys-area" v-if="currentLayout === 'en'" :class="y07Classes('keys-area')">
+          <div class="flex-row" :class="y07Classes('flex-row')">
+            <div class="key letter-key" v-for="char in keysRow1" :key="char" :class="[isKeyPressed('en-' + char) ? 'key-pressed' : '', keyPreviewAnimationEnabled ? '' : 'letter-key-static']" @touchstart="onVirtualKeyTouch('down', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @touchmove="onVirtualKeyTouch('move', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @touchend="onVirtualKeyTouch('up', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @click="onVirtualKeyClick('en-' + char, 'insert', getCase(char))">
+              <text class="key-text" :class="y07Classes('key-text')">{{ getCase(char) }}</text>
             </div>
           </div>
-          <div class="flex-row row-padded">
-            <div class="key" v-for="char in keysRow2" :key="char" :class="[isKeyPressed('en-' + char) ? 'key-pressed' : '']" @touchstart="onVirtualKeyTouch('down', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @touchmove="onVirtualKeyTouch('move', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @touchend="onVirtualKeyTouch('up', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @click="onVirtualKeyClick('en-' + char, 'insert', getCase(char))">
-              <text class="key-text">{{ getCase(char) }}</text>
+          <div class="flex-row row-padded" :class="y07Classes('flex-row row-padded')">
+            <div class="key letter-key" v-for="char in keysRow2" :key="char" :class="[isKeyPressed('en-' + char) ? 'key-pressed' : '', keyPreviewAnimationEnabled ? '' : 'letter-key-static']" @touchstart="onVirtualKeyTouch('down', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @touchmove="onVirtualKeyTouch('move', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @touchend="onVirtualKeyTouch('up', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @click="onVirtualKeyClick('en-' + char, 'insert', getCase(char))">
+              <text class="key-text" :class="y07Classes('key-text')">{{ getCase(char) }}</text>
             </div>
           </div>
-          <div class="flex-row">
-            <div class="key special" @click="insert('    ')"><text class="special-text">Tab</text></div>
-            <div class="key" v-for="char in keysRow3" :key="char" :class="[isKeyPressed('en-' + char) ? 'key-pressed' : '']" @touchstart="onVirtualKeyTouch('down', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @touchmove="onVirtualKeyTouch('move', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @touchend="onVirtualKeyTouch('up', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @click="onVirtualKeyClick('en-' + char, 'insert', getCase(char))">
-              <text class="key-text">{{ getCase(char) }}</text>
+          <div class="flex-row" :class="y07Classes('flex-row')">
+            <div class="key special" @click="insert('    ')" :class="y07Classes('key special')"><text class="special-text" :class="y07Classes('special-text')">Tab</text></div>
+            <div class="key letter-key" v-for="char in keysRow3" :key="char" :class="[isKeyPressed('en-' + char) ? 'key-pressed' : '', keyPreviewAnimationEnabled ? '' : 'letter-key-static']" @touchstart="onVirtualKeyTouch('down', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @touchmove="onVirtualKeyTouch('move', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @touchend="onVirtualKeyTouch('up', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @click="onVirtualKeyClick('en-' + char, 'insert', getCase(char))">
+              <text class="key-text" :class="y07Classes('key-text')">{{ getCase(char) }}</text>
             </div>
-            <div class="key special" @click="backspace"><text class="special-text">DEL</text></div>
+            <div class="key special" @click="backspace" :class="y07Classes('key special')"><text class="special-text" :class="y07Classes('special-text')">DEL</text></div>
           </div>
-          <div class="flex-row">
+          <div class="flex-row" :class="y07Classes('flex-row')">
             <div class="key special" :class="[isShifted ? 'toggle-active' : '']" @click="toggleShift">
               <text class="special-text" :class="[isShifted ? 'text-white' : '']">Shift</text>
             </div>
-            <div class="key space" @click="insert(' ')"><text class="special-text">Space</text></div>
-            <div class="key special" @click="insert('.')"><text class="key-text">.</text></div>
-            <div class="key action" @click="insert('\n')"><text class="action-text">Enter</text></div>
+            <div class="key space" @click="insert(' ')" :class="y07Classes('key space')"><text class="special-text" :class="y07Classes('special-text')">Space</text></div>
+            <div class="key special" @click="insert('.')" :class="y07Classes('key special')"><text class="key-text" :class="y07Classes('key-text')">.</text></div>
+            <div class="key action" @click="insert('\n')" :class="y07Classes('key action')"><text class="action-text" :class="y07Classes('action-text')">Enter</text></div>
           </div>
         </div>
 
         <!-- 中文键盘 -->
-        <div class="keys-area" v-if="currentLayout === 'cn'">
-          <div class="flex-row">
-            <div class="key cn-key" v-for="char in keysRow1" :key="char" :class="[isKeyPressed('cn-' + char) ? 'key-pressed' : '']" @touchstart="onVirtualKeyTouch('down', 'cn-' + char, char, 'pinyin', char, $event, true)" @touchmove="onVirtualKeyTouch('move', 'cn-' + char, char, 'pinyin', char, $event, true)" @touchend="onVirtualKeyTouch('up', 'cn-' + char, char, 'pinyin', char, $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 'cn-' + char, char, 'pinyin', char, $event, true)" @click="onVirtualKeyClick('cn-' + char, 'pinyin', char)">
-              <text class="key-text">{{ char }}</text>
+        <div class="keys-area" v-if="currentLayout === 'cn'" :class="y07Classes('keys-area')">
+          <div class="flex-row" :class="y07Classes('flex-row')">
+            <div class="key cn-key letter-key" v-for="char in keysRow1" :key="char" :class="[isKeyPressed('cn-' + char) ? 'key-pressed' : '', keyPreviewAnimationEnabled ? '' : 'letter-key-static']" @touchstart="onVirtualKeyTouch('down', 'cn-' + char, char, 'pinyin', char, $event, true)" @touchmove="onVirtualKeyTouch('move', 'cn-' + char, char, 'pinyin', char, $event, true)" @touchend="onVirtualKeyTouch('up', 'cn-' + char, char, 'pinyin', char, $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 'cn-' + char, char, 'pinyin', char, $event, true)" @click="onVirtualKeyClick('cn-' + char, 'pinyin', char)">
+              <text class="key-text" :class="y07Classes('key-text')">{{ char }}</text>
             </div>
           </div>
-          <div class="flex-row row-padded">
-            <div class="key cn-key" v-for="char in keysRow2" :key="char" :class="[isKeyPressed('cn-' + char) ? 'key-pressed' : '']" @touchstart="onVirtualKeyTouch('down', 'cn-' + char, char, 'pinyin', char, $event, true)" @touchmove="onVirtualKeyTouch('move', 'cn-' + char, char, 'pinyin', char, $event, true)" @touchend="onVirtualKeyTouch('up', 'cn-' + char, char, 'pinyin', char, $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 'cn-' + char, char, 'pinyin', char, $event, true)" @click="onVirtualKeyClick('cn-' + char, 'pinyin', char)">
-              <text class="key-text">{{ char }}</text>
+          <div class="flex-row row-padded" :class="y07Classes('flex-row row-padded')">
+            <div class="key cn-key letter-key" v-for="char in keysRow2" :key="char" :class="[isKeyPressed('cn-' + char) ? 'key-pressed' : '', keyPreviewAnimationEnabled ? '' : 'letter-key-static']" @touchstart="onVirtualKeyTouch('down', 'cn-' + char, char, 'pinyin', char, $event, true)" @touchmove="onVirtualKeyTouch('move', 'cn-' + char, char, 'pinyin', char, $event, true)" @touchend="onVirtualKeyTouch('up', 'cn-' + char, char, 'pinyin', char, $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 'cn-' + char, char, 'pinyin', char, $event, true)" @click="onVirtualKeyClick('cn-' + char, 'pinyin', char)">
+              <text class="key-text" :class="y07Classes('key-text')">{{ char }}</text>
             </div>
           </div>
-          <div class="flex-row">
+          <div class="flex-row" :class="y07Classes('flex-row')">
             <div class="key special" :class="[isFilterOn ? 'toggle-active' : '']" @click="toggleFilter">
               <text class="special-text" :class="[isFilterOn ? 'text-white' : '']">Filter</text>
             </div>
-            <div class="key cn-key" v-for="char in keysRow3" :key="char" :class="[isKeyPressed('cn-' + char) ? 'key-pressed' : '']" @touchstart="onVirtualKeyTouch('down', 'cn-' + char, char, 'pinyin', char, $event, true)" @touchmove="onVirtualKeyTouch('move', 'cn-' + char, char, 'pinyin', char, $event, true)" @touchend="onVirtualKeyTouch('up', 'cn-' + char, char, 'pinyin', char, $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 'cn-' + char, char, 'pinyin', char, $event, true)" @click="onVirtualKeyClick('cn-' + char, 'pinyin', char)">
-              <text class="key-text">{{ char }}</text>
+            <div class="key cn-key letter-key" v-for="char in keysRow3" :key="char" :class="[isKeyPressed('cn-' + char) ? 'key-pressed' : '', keyPreviewAnimationEnabled ? '' : 'letter-key-static']" @touchstart="onVirtualKeyTouch('down', 'cn-' + char, char, 'pinyin', char, $event, true)" @touchmove="onVirtualKeyTouch('move', 'cn-' + char, char, 'pinyin', char, $event, true)" @touchend="onVirtualKeyTouch('up', 'cn-' + char, char, 'pinyin', char, $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 'cn-' + char, char, 'pinyin', char, $event, true)" @click="onVirtualKeyClick('cn-' + char, 'pinyin', char)">
+              <text class="key-text" :class="y07Classes('key-text')">{{ char }}</text>
             </div>
-            <div class="key special" @click="handleCNBackspace"><text class="special-text">DEL</text></div>
+            <div class="key special" @click="handleCNBackspace" :class="y07Classes('key special')"><text class="special-text" :class="y07Classes('special-text')">DEL</text></div>
           </div>
-          <div class="flex-row">
-            <div class="key special" @click="insert('，')"><text class="key-text">，</text></div>
-            <div class="key space" @click="handleCNSpace"><text class="special-text">拼音/Space</text></div>
-            <div class="key special" @click="insert('。')"><text class="key-text">。</text></div>
-            <div class="key action" @click="handleCNEnter"><text class="action-text">换行</text></div>
+          <div class="flex-row" :class="y07Classes('flex-row')">
+            <div class="key special" @click="insert('，')" :class="y07Classes('key special')"><text class="key-text" :class="y07Classes('key-text')">，</text></div>
+            <div class="key space" @click="handleCNSpace" :class="y07Classes('key space')"><text class="special-text" :class="y07Classes('special-text')">拼音/Space</text></div>
+            <div class="key special" @click="insert('。')" :class="y07Classes('key special')"><text class="key-text" :class="y07Classes('key-text')">。</text></div>
+            <div class="key action" @click="handleCNEnter" :class="y07Classes('key action')"><text class="action-text" :class="y07Classes('action-text')">换行</text></div>
           </div>
         </div>
 
         <!-- 九键 -->
-        <div class="keys-area" v-if="currentLayout === '9'">
-          <div class="flex-row">
-             <div class="key-wrapper w-25">
-                <div class="key special-dark" @click="handleCNBackspace"><text class="special-text">DEL</text></div>
+        <div class="keys-area" v-if="currentLayout === '9'" :class="y07Classes('keys-area')">
+          <div class="flex-row" :class="y07Classes('flex-row')">
+             <div class="key-wrapper w-25" :class="y07Classes('key-wrapper w-25')">
+                <div class="key special-dark" @click="handleCNBackspace" :class="y07Classes('key special-dark')"><text class="special-text" :class="y07Classes('special-text')">DEL</text></div>
              </div>
-             <div class="key-wrapper w-25">
-                <div class="key special-dark" @click="resetPinyinState()"><text class="special-text">重输</text></div>
+             <div class="key-wrapper w-25" :class="y07Classes('key-wrapper w-25')">
+                <div class="key special-dark" @click="resetPinyinState()" :class="y07Classes('key special-dark')"><text class="special-text" :class="y07Classes('special-text')">重输</text></div>
              </div>
-             <div class="key-wrapper w-25" v-for="(k, i) in t9KeysSlice1" :key="i">
-                <div class="key t9-key" :class="[isKeyPressed('t9-' + k.num) ? 'key-pressed' : '']" @touchstart="onVirtualKeyTouch('down', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchmove="onVirtualKeyTouch('move', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchend="onVirtualKeyTouch('up', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @click="onVirtualKeyClick('t9-' + k.num, 'pinyin', k.char)">
-                  <text class="t9-sub">{{ k.num }}</text><text class="t9-main">{{ k.main }}</text>
+             <div class="key-wrapper w-25" v-for="(k, i) in t9KeysSlice1" :key="i" :class="y07Classes('key-wrapper w-25')">
+                <div class="key t9-key" :class="[isKeyPressed('t9-' + k.num) ? 'key-pressed' : '']" @touchstart="onVirtualKeyTouch('down', 't9-' + k.num, k.num, 'pinyin', k.char, $event, false)" @touchmove="onVirtualKeyTouch('move', 't9-' + k.num, k.num, 'pinyin', k.char, $event, false)" @touchend="onVirtualKeyTouch('up', 't9-' + k.num, k.num, 'pinyin', k.char, $event, false)" @touchcancel="onVirtualKeyTouch('cancel', 't9-' + k.num, k.num, 'pinyin', k.char, $event, false)" @click="onVirtualKeyClick('t9-' + k.num, 'pinyin', k.char)">
+                  <text class="t9-sub" :class="y07Classes('t9-sub')">{{ k.num }}</text><text class="t9-main" :class="y07Classes('t9-main')">{{ k.main }}</text>
                 </div>
              </div>
           </div>
-          <div class="flex-row">
-             <div class="key-wrapper w-25">
-                <div class="key special-dark" @click="insert('，')"><text class="key-text">，</text></div>
+          <div class="flex-row" :class="y07Classes('flex-row')">
+             <div class="key-wrapper w-25" :class="y07Classes('key-wrapper w-25')">
+                <div class="key special-dark" @click="insert('，')" :class="y07Classes('key special-dark')"><text class="key-text" :class="y07Classes('key-text')">，</text></div>
              </div>
-             <div class="key-wrapper w-25" v-for="(k, i) in t9KeysSlice2" :key="i">
-                <div class="key t9-key" :class="[isKeyPressed('t9-' + k.num) ? 'key-pressed' : '']" @touchstart="onVirtualKeyTouch('down', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchmove="onVirtualKeyTouch('move', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchend="onVirtualKeyTouch('up', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @click="onVirtualKeyClick('t9-' + k.num, 'pinyin', k.char)">
-                  <text class="t9-sub">{{ k.num }}</text><text class="t9-main">{{ k.main }}</text>
+             <div class="key-wrapper w-25" v-for="(k, i) in t9KeysSlice2" :key="i" :class="y07Classes('key-wrapper w-25')">
+                <div class="key t9-key" :class="[isKeyPressed('t9-' + k.num) ? 'key-pressed' : '']" @touchstart="onVirtualKeyTouch('down', 't9-' + k.num, k.num, 'pinyin', k.char, $event, false)" @touchmove="onVirtualKeyTouch('move', 't9-' + k.num, k.num, 'pinyin', k.char, $event, false)" @touchend="onVirtualKeyTouch('up', 't9-' + k.num, k.num, 'pinyin', k.char, $event, false)" @touchcancel="onVirtualKeyTouch('cancel', 't9-' + k.num, k.num, 'pinyin', k.char, $event, false)" @click="onVirtualKeyClick('t9-' + k.num, 'pinyin', k.char)">
+                  <text class="t9-sub" :class="y07Classes('t9-sub')">{{ k.num }}</text><text class="t9-main" :class="y07Classes('t9-main')">{{ k.main }}</text>
                 </div>
              </div>
           </div>
-          <div class="flex-row">
-             <div class="key-wrapper w-25">
-                <div class="key special-dark" @click="insert('。')"><text class="key-text">。</text></div>
+          <div class="flex-row" :class="y07Classes('flex-row')">
+             <div class="key-wrapper w-25" :class="y07Classes('key-wrapper w-25')">
+                <div class="key special-dark" @click="insert('。')" :class="y07Classes('key special-dark')"><text class="key-text" :class="y07Classes('key-text')">。</text></div>
              </div>
-             <div class="key-wrapper w-25" v-for="(k, i) in t9KeysSlice3" :key="i">
-                <div class="key t9-key" :class="[isKeyPressed('t9-' + k.num) ? 'key-pressed' : '']" @touchstart="onVirtualKeyTouch('down', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchmove="onVirtualKeyTouch('move', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchend="onVirtualKeyTouch('up', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @click="onVirtualKeyClick('t9-' + k.num, 'pinyin', k.char)">
-                  <text class="t9-sub">{{ k.num }}</text><text class="t9-main">{{ k.main }}</text>
+             <div class="key-wrapper w-25" v-for="(k, i) in t9KeysSlice3" :key="i" :class="y07Classes('key-wrapper w-25')">
+                <div class="key t9-key" :class="[isKeyPressed('t9-' + k.num) ? 'key-pressed' : '']" @touchstart="onVirtualKeyTouch('down', 't9-' + k.num, k.num, 'pinyin', k.char, $event, false)" @touchmove="onVirtualKeyTouch('move', 't9-' + k.num, k.num, 'pinyin', k.char, $event, false)" @touchend="onVirtualKeyTouch('up', 't9-' + k.num, k.num, 'pinyin', k.char, $event, false)" @touchcancel="onVirtualKeyTouch('cancel', 't9-' + k.num, k.num, 'pinyin', k.char, $event, false)" @click="onVirtualKeyClick('t9-' + k.num, 'pinyin', k.char)">
+                  <text class="t9-sub" :class="y07Classes('t9-sub')">{{ k.num }}</text><text class="t9-main" :class="y07Classes('t9-main')">{{ k.main }}</text>
                 </div>
              </div>
           </div>
         </div>
 
         <!-- 数字键盘 -->
-        <div class="keys-area" v-if="currentLayout === 'num'">
-          <div class="flex-row" v-for="(row, rIndex) in numPadRows" :key="rIndex">
-             <div class="key-wrapper w-20" v-for="(item, cIndex) in row" :key="cIndex">
+        <div class="keys-area" v-if="currentLayout === 'num'" :class="y07Classes('keys-area')">
+          <div class="flex-row" v-for="(row, rIndex) in numPadRows" :key="rIndex" :class="y07Classes('flex-row')">
+             <div class="key-wrapper w-20" v-for="(item, cIndex) in row" :key="cIndex" :class="y07Classes('key-wrapper w-20')">
                 <div class="key" :class="[item.cls || '', isKeyPressed('num-' + item.label) ? 'key-pressed' : '']" @touchstart="onVirtualKeyTouch('down', 'num-' + item.label, item.label, 'generic', item, $event, !item.type)" @touchmove="onVirtualKeyTouch('move', 'num-' + item.label, item.label, 'generic', item, $event, !item.type)" @touchend="onVirtualKeyTouch('up', 'num-' + item.label, item.label, 'generic', item, $event, !item.type)" @touchcancel="onVirtualKeyTouch('cancel', 'num-' + item.label, item.label, 'generic', item, $event, !item.type)" @click="onVirtualKeyClick('num-' + item.label, 'generic', item)">
                    <text :class="[item.cls === 'action' ? 'action-text' : (item.cls === 'special' ? 'special-text' : 'key-text')]">{{ item.label }}</text>
                 </div>
@@ -233,27 +233,27 @@
         </div>
 
         <!-- 符号键盘 -->
-        <div class="keys-area" v-if="currentLayout === 'sym'">
-          <div class="flex-row" v-for="(row, rIndex) in symRows" :key="rIndex">
-             <div class="key-wrapper w-20" v-for="(sym, cIndex) in row" :key="cIndex">
+        <div class="keys-area" v-if="currentLayout === 'sym'" :class="y07Classes('keys-area')">
+          <div class="flex-row" v-for="(row, rIndex) in symRows" :key="rIndex" :class="y07Classes('flex-row')">
+             <div class="key-wrapper w-20" v-for="(sym, cIndex) in row" :key="cIndex" :class="y07Classes('key-wrapper w-20')">
                 <div class="key" :class="[isKeyPressed('sym-' + sym) ? 'key-pressed' : '']" @touchstart="onVirtualKeyTouch('down', 'sym-' + sym, sym, 'insert', sym, $event, true)" @touchmove="onVirtualKeyTouch('move', 'sym-' + sym, sym, 'insert', sym, $event, true)" @touchend="onVirtualKeyTouch('up', 'sym-' + sym, sym, 'insert', sym, $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 'sym-' + sym, sym, 'insert', sym, $event, true)" @click="onVirtualKeyClick('sym-' + sym, 'insert', sym)">
-                   <text class="key-text">{{ sym }}</text>
+                   <text class="key-text" :class="y07Classes('key-text')">{{ sym }}</text>
                 </div>
              </div>
           </div>
-          <div class="flex-row">
-            <div class="key-wrapper w-20"><div class="key special" :class="[isSymEn ? 'toggle-active' : '']" @click="toggleSymMode"><text class="special-text" :class="[isSymEn?'text-white':'']">中/英</text></div></div>
-            <div class="key-wrapper w-20"><div class="key" @click="insert('#')"><text class="key-text">#</text></div></div>
-            <div class="key-wrapper w-20"><div class="key" @click="insert('&')"><text class="key-text">&</text></div></div>
-            <div class="key-wrapper w-20"><div class="key special" @click="backspace"><text class="special-text">DEL</text></div></div>
-            <div class="key-wrapper w-20"><div class="key action" @click="insert('\n')"><text class="action-text">Enter</text></div></div>
+          <div class="flex-row" :class="y07Classes('flex-row')">
+            <div class="key-wrapper w-20" :class="y07Classes('key-wrapper w-20')"><div class="key special" :class="[isSymEn ? 'toggle-active' : '']" @click="toggleSymMode"><text class="special-text" :class="[isSymEn?'text-white':'']">中/英</text></div></div>
+            <div class="key-wrapper w-20" :class="y07Classes('key-wrapper w-20')"><div class="key" @click="insert('#')" :class="y07Classes('key')"><text class="key-text" :class="y07Classes('key-text')">#</text></div></div>
+            <div class="key-wrapper w-20" :class="y07Classes('key-wrapper w-20')"><div class="key" @click="insert('&')" :class="y07Classes('key')"><text class="key-text" :class="y07Classes('key-text')">&</text></div></div>
+            <div class="key-wrapper w-20" :class="y07Classes('key-wrapper w-20')"><div class="key special" @click="backspace" :class="y07Classes('key special')"><text class="special-text" :class="y07Classes('special-text')">DEL</text></div></div>
+            <div class="key-wrapper w-20" :class="y07Classes('key-wrapper w-20')"><div class="key action" @click="insert('\n')" :class="y07Classes('key action')"><text class="action-text" :class="y07Classes('action-text')">Enter</text></div></div>
           </div>
         </div>
 
         <!-- 编辑键盘 -->
-        <div class="keys-area" v-if="currentLayout === 'edit'">
-           <div class="flex-row" v-for="(row, rIndex) in editRows" :key="rIndex">
-             <div class="key-wrapper w-25" v-for="(item, cIndex) in row" :key="cIndex">
+        <div class="keys-area" v-if="currentLayout === 'edit'" :class="y07Classes('keys-area')">
+           <div class="flex-row" v-for="(row, rIndex) in editRows" :key="rIndex" :class="y07Classes('flex-row')">
+             <div class="key-wrapper w-25" v-for="(item, cIndex) in row" :key="cIndex" :class="y07Classes('key-wrapper w-25')">
                 <div 
                   class="key edit-key" 
                   :class="[
@@ -275,48 +275,48 @@
         </div>
 
         <!-- 粘贴板键盘 -->
-        <div class="keys-area clip-area" v-if="currentLayout === 'clip'">
-          <div class="clip-header-row">
-            <text class="clip-header-text">粘贴板历史（点击条目插入）</text>
-            <div class="clip-clear-btn" @click="clearClipboardHistory">
-              <text class="clip-clear-text">清空</text>
+        <div class="keys-area clip-area" v-if="currentLayout === 'clip'" :class="y07Classes('keys-area clip-area')">
+          <div class="clip-header-row" :class="y07Classes('clip-header-row')">
+            <text class="clip-header-text" :class="y07Classes('clip-header-text')">粘贴板历史（点击条目插入）</text>
+            <div class="clip-clear-btn" @click="clearClipboardHistory" :class="y07Classes('clip-clear-btn')">
+              <text class="clip-clear-text" :class="y07Classes('clip-clear-text')">清空</text>
             </div>
           </div>
-          <scroller class="clip-list-scroll" scroll-direction="vertical" show-scrollbar="true">
-            <div v-if="clipboardHistory.length === 0" class="clip-empty-row">
-              <text class="clip-empty-text">暂无记录，复制内容后自动添加</text>
+          <scroller class="clip-list-scroll" scroll-direction="vertical" show-scrollbar="true" :class="y07Classes('clip-list-scroll')">
+            <div v-if="clipboardHistory.length === 0" class="clip-empty-row" :class="y07Classes('clip-empty-row')">
+              <text class="clip-empty-text" :class="y07Classes('clip-empty-text')">暂无记录，复制内容后自动添加</text>
             </div>
             <div 
               v-for="(item, index) in clipboardHistory" 
               :key="index"
               class="clip-item"
               @click="pasteFromHistory(index)"
-            >
-              <div class="clip-item-left">
-                <text class="clip-index-text">{{ index + 1 }}</text>
-                <text class="clip-item-text" :lines="2">{{ clipPreview(item) }}</text>
+             :class="y07Classes('clip-item')">
+              <div class="clip-item-left" :class="y07Classes('clip-item-left')">
+                <text class="clip-index-text" :class="y07Classes('clip-index-text')">{{ index + 1 }}</text>
+                <text class="clip-item-text" :lines="2" :class="y07Classes('clip-item-text')">{{ clipPreview(item) }}</text>
               </div>
-              <div class="clip-item-del" @click.stop="removeClipItem(index)">
-                <text class="clip-del-icon">×</text>
+              <div class="clip-item-del" @click.stop="removeClipItem(index)" :class="y07Classes('clip-item-del')">
+                <text class="clip-del-icon" :class="y07Classes('clip-del-icon')">×</text>
               </div>
             </div>
           </scroller>
         </div>
 
         <!-- 扫词键盘 -->
-        <div class="keys-area scan-area" v-if="currentLayout === 'scan'">
-          <scroller class="scan-result-scroll" scroll-direction="vertical" show-scrollbar="true">
-            <text class="scan-result-text">{{ scanText || '把笔头对准文字，按下笔尖扫描' }}</text>
+        <div class="keys-area scan-area" v-if="currentLayout === 'scan'" :class="y07Classes('keys-area scan-area')">
+          <scroller class="scan-result-scroll" scroll-direction="vertical" show-scrollbar="true" :class="y07Classes('scan-result-scroll')">
+            <text class="scan-result-text" :class="y07Classes('scan-result-text')">{{ scanText || '把笔头对准文字，按下笔尖扫描' }}</text>
           </scroller>
-          <div class="scan-insert-row">
-            <div class="scan-multiline-btn" @click="startMultiLineScan">
-              <text class="scan-multiline-text">多行扫描</text>
+          <div class="scan-insert-row" :class="y07Classes('scan-insert-row')">
+            <div class="scan-multiline-btn" @click="startMultiLineScan" :class="y07Classes('scan-multiline-btn')">
+              <text class="scan-multiline-text" :class="y07Classes('scan-multiline-text')">多行扫描</text>
             </div>
-            <div class="scan-insert-btn" @click="insertScanText">
-              <text class="scan-insert-text">插入</text>
+            <div class="scan-insert-btn" @click="insertScanText" :class="y07Classes('scan-insert-btn')">
+              <text class="scan-insert-text" :class="y07Classes('scan-insert-text')">插入</text>
             </div>
-            <div class="scan-clear-btn" @click="clearScanText">
-              <text class="scan-clear-text">清空</text>
+            <div class="scan-clear-btn" @click="clearScanText" :class="y07Classes('scan-clear-btn')">
+              <text class="scan-clear-text" :class="y07Classes('scan-clear-text')">清空</text>
             </div>
           </div>
         </div>
@@ -342,7 +342,8 @@ import {
   moveCursorByVisualLine,
   trimFrequencyMap
 } from '../../res/keyboard_core.js';
-import { normalizeRimeState, isRimeGenerationCurrent } from '../../res/rime_keyboard_core.js';
+import { normalizeRimeState, isRimeGenerationCurrent, shouldShowLetterKeyPreview } from '../../res/rime_keyboard_core.js';
+import { nativeTarget } from '../../res/version.js';
 
 // 模块级单例，避免每次调用重复构造
 var _gm = null;
@@ -397,6 +398,7 @@ export default {
       _suppressedClicks: {},
 
       inputMode: 'text',
+      isY07Portrait: nativeTarget === 'y07',
       sessionPlaceholder: '请输入内容',
       keyboardPreferences: { lastTextLayout: 'cn' },
       screenWidth: 960,
@@ -426,7 +428,8 @@ export default {
       sysKbUuid: null,
       _sysKbHandler: null,
       adaptationConfigs: {
-        nativeSoftKeyboard: false
+        nativeSoftKeyboard: false,
+        keyboardKeyPreviewEnabled: true
       },
 
       rime: null,
@@ -510,27 +513,43 @@ export default {
       return calculateKeyboardLayout(this.screenWidth);
     },
     leftPanelStyle() {
+      if (this.isY07Portrait) return { width: '100%', height: '650px' };
       return { width: this.keyboardLayout.styleLeftWidth + 'px' };
     },
     keyboardPanelStyle() {
+      if (this.isY07Portrait) return { width: '100%', flex: 1 };
       return { width: this.keyboardLayout.styleKeyboardWidth + 'px' };
     },
     displayContent() {
       if (this.inputMode !== 'password') return this.content || '';
       return new Array((this.content || '').length + 1).join('•');
     },
+    keyPreviewAnimationEnabled() {
+      return this.adaptationConfigs.keyboardKeyPreviewEnabled !== false;
+    },
     keyPreviewVisible() {
-      return !!(this.keyPress && this.keyPress.id && this.keyPress.character && !this.keyPress.cancelled);
+      return shouldShowLetterKeyPreview(
+        this.currentLayout,
+        this.keyPress && this.keyPress.id,
+        this.keyPress && this.keyPress.character,
+        this.keyPreviewAnimationEnabled
+      ) && !this.keyPress.cancelled;
     },
     keyPreviewStyle() {
-      var keyboardWidth = this.keyboardLayout.styleKeyboardWidth;
+      var keyboardWidth = this.isY07Portrait ? 936 : this.keyboardLayout.styleKeyboardWidth;
       var labelLength = String(this.keyPress.label || '').length;
       var bubbleWidth = this.keyPress.id.indexOf('candidate-') === 0
         ? Math.max(58, Math.min(118, 30 + labelLength * 18))
         : 58;
+      if (this.isY07Portrait) {
+        bubbleWidth = this.keyPress.id.indexOf('candidate-') === 0
+          ? Math.max(150, Math.min(310, 76 + labelLength * 46))
+          : 150;
+      }
       var centerX = this.resolveKeyPreviewCenterX();
       var anchorY = Number(this.keyPress.startY || this.keyPress.y || 0);
-      var bubbleHeight = 78;
+      if (this.isY07Portrait) anchorY -= 650;
+      var bubbleHeight = this.isY07Portrait ? 190 : 78;
       var left = Math.max(4, Math.min(keyboardWidth - bubbleWidth - 4, centerX - bubbleWidth / 2));
       var top = Math.max(2, Math.min(this.screenHeight - bubbleHeight - 2, anchorY - bubbleHeight + 25));
       return {
@@ -560,9 +579,9 @@ export default {
       var layoutCursor = this.cursorDrag.active ? this.cursorDrag.layoutCursor : this.cursorIdx;
       return buildKeyboardDisplayLayout(this.displayContent || '', layoutCursor, {
         maxChars: this.maxRenderChars,
-        width: Math.max(80, this.keyboardLayout.styleLeftWidth - 38),
-        fontSize: 16,
-        markerWidth: 28
+        width: Math.max(80, (this.isY07Portrait ? 852 : this.keyboardLayout.styleLeftWidth - 38)),
+        fontSize: this.isY07Portrait ? 38 : 16,
+        markerWidth: this.isY07Portrait ? 54 : 28
       });
     },
 
@@ -704,9 +723,7 @@ export default {
       }
       try {
         if (this.Dbase && typeof this.Dbase.write === 'function') {
-          this.Dbase.write('tools_keyboard_user_freq', this.userWordFreq);
           this.Dbase.write('tools_keyboard_bigram_freq', this.userBigramFreq);
-          this.Dbase.write('tools_keyboard_user_dict', this.userWordDict);
         }
       } catch(e) {}
     this.flushCandidatePerf();
@@ -721,6 +738,10 @@ export default {
   },
 
   methods: {
+    y07Classes: function (classNames) {
+      if (!this.isY07Portrait) return '';
+      return String(classNames || '').split(/\s+/).filter(Boolean).map(function (name) { return 'y07-' + name; }).join(' ');
+    },
     sessionOptionsSignature(options) {
       var source = options && typeof options === 'object' ? options : {};
       return [
@@ -745,6 +766,7 @@ export default {
       this.clearPendingClickFallbacks();
       this._lastClickFallbackAt = {};
       this._candidateTouch = null;
+      this._activeKeyPress = null;
       this.clearKeyPress();
       this.clearCursorDrag(false);
       this.displayScrollOffsetY = 0;
@@ -796,7 +818,10 @@ export default {
       } catch(e) {}
     },
     clearKeyPress() {
-      this.keyPress = { id: '', label: '', character: false, cancelled: false, x: 0, y: 0 };
+      this._activeKeyPress = null;
+      if (this.keyPress && this.keyPress.id) {
+        this.keyPress = { id: '', label: '', character: false, cancelled: false, x: 0, y: 0 };
+      }
       this._candidateTouch = null;
     },
     clearCursorDrag(suppressClick) {
@@ -1041,34 +1066,37 @@ export default {
       else if (kind === 'layout') this.switchLayout(String(value || 'en'));
     },
     deferVirtualKeyAction(kind, value) {
-      var self = this;
-      var generation = this.sessionGeneration;
-      setTimeout(function () {
-        if (generation !== self.sessionGeneration || self._sessionSettled) return;
-        self.performVirtualKeyAction(kind, value);
-      }, 0);
+      if (this._sessionSettled) return;
+      this.performVirtualKeyAction(kind, value);
     },
     updateKeyPressMovement(event, cancelDistance) {
-      var current = this.keyPress;
+      var current = this._activeKeyPress;
+      if (!current || !current.id) return;
       var next = moveKeyPress(current, event, cancelDistance);
+      this._activeKeyPress = next;
       // The preview is anchored to the key-down position, so stationary touch
       // samples do not need to invalidate the whole keyboard tree. Only the
       // transition to cancelled changes anything visible or semantic.
-      if (!!next.cancelled !== !!current.cancelled) this.keyPress = next;
+      if (this.keyPress && this.keyPress.id === current.id
+          && !!next.cancelled !== !!current.cancelled) this.keyPress = next;
     },
     onVirtualKeyTouch(phase, id, label, kind, value, event, character) {
       if (phase === 'down') {
         this.cancelPendingClickFallback(id);
         this._suppressedClicks[String(id || '')] = Date.now() + 700;
-        this.keyPress = beginKeyPress(id, label, character === true, event, Date.now());
+        var press = beginKeyPress(id, label, character === true, event, Date.now());
+        this._activeKeyPress = press;
+        if (shouldShowLetterKeyPreview(this.currentLayout, press.id, press.character, this.keyPreviewAnimationEnabled)) {
+          this.keyPress = press;
+        }
         return;
       }
-      if (!this.keyPress || this.keyPress.id !== String(id || '')) return;
+      if (!this._activeKeyPress || this._activeKeyPress.id !== String(id || '')) return;
       if (phase === 'move') {
         this.updateKeyPressMovement(event, 34);
         return;
       }
-      var finished = finishKeyPress(this.keyPress, phase === 'cancel');
+      var finished = finishKeyPress(this._activeKeyPress, phase === 'cancel');
       this.cancelPendingClickFallback(finished.id);
       this._suppressedClicks[finished.id] = Date.now() + 420;
       this.clearKeyPress();
@@ -1088,26 +1116,20 @@ export default {
         this.cancelPendingClickFallback(id);
         this._suppressedClicks[id] = Date.now() + 700;
         this._candidateTouch = candidate;
-        this.keyPress = beginKeyPress(id, word, true, event, Date.now());
+        this._activeKeyPress = beginKeyPress(id, word, false, event, Date.now());
         return;
       }
-      if (!this.keyPress || this.keyPress.id !== id) return;
+      if (!this._activeKeyPress || this._activeKeyPress.id !== id) return;
       if (phase === 'move') {
         this.updateKeyPressMovement(event, 38);
         return;
       }
-      var finished = finishKeyPress(this.keyPress, phase === 'cancel');
+      var finished = finishKeyPress(this._activeKeyPress, phase === 'cancel');
       this.cancelPendingClickFallback(finished.id);
       this._suppressedClicks[id] = Date.now() + 420;
       var selected = this._candidateTouch;
       this.clearKeyPress();
-      if (finished.commit) {
-        var self = this;
-        var generation = this.sessionGeneration;
-        setTimeout(function () {
-          if (generation === self.sessionGeneration && !self._sessionSettled) self.selectCandidate(selected);
-        }, 0);
-      }
+      if (finished.commit && !this._sessionSettled) this.selectCandidate(selected);
     },
 
     rebuildUserWordIndexes() {
@@ -1276,6 +1298,10 @@ export default {
             self.Dbase.write('rime_legacy_import_v1', {
               state: 'success', imported: Number(result.imported || 0), skipped: Number(result.skipped || 0)
             });
+            // librime owns candidate learning after migration. Keep the old
+            // database records as evidence, but release their JS copies.
+            self.userWordFreq = {};
+            self.userWordDict = [];
           }
         } catch(e) {
           self.rimeMigrationStarted = false;
@@ -1362,14 +1388,17 @@ export default {
               if (configs && typeof configs === 'object') {
                 this.adaptationConfigs = Object.assign({}, this.adaptationConfigs, configs);
               }
-              this.userWordFreq = this.Dbase.read('tools_keyboard_user_freq') || {};
               this.userBigramFreq = this.Dbase.read('tools_keyboard_bigram_freq') || {};
-              this.userWordDict = this.normalizeUserWordDict(this.Dbase.read('tools_keyboard_user_dict'));
+              var migration = this.Dbase.read('rime_legacy_import_v1');
+              var migrationState = migration && typeof migration === 'object' ? String(migration.state || '') : '';
+              if (migrationState !== 'success' && migrationState !== 'user_cleared') {
+                this.userWordFreq = this.Dbase.read('tools_keyboard_user_freq') || {};
+                this.userWordDict = this.normalizeUserWordDict(this.Dbase.read('tools_keyboard_user_dict'));
+              }
               var preferences = this.Dbase.read('tools_keyboard_preferences_v1');
               if (preferences && typeof preferences === 'object') {
                 this.keyboardPreferences = Object.assign({}, this.keyboardPreferences, preferences);
               }
-              this.rebuildUserWordIndexes();
             }
           } catch(e) {}
           try {
@@ -1568,25 +1597,9 @@ export default {
       });
     },
     finalizeCompositionSession() {
-      if (!this.composingSegments || this.composingSegments.length === 0) {
-        this.clearCompositionSession();
-        return;
-      }
-      var isT9 = this.currentLayout === '9';
-      var fullWord = this.composingCommittedText;
-      var fullPinyin = '';
-      var initials = '';
-      for (var i = 0; i < this.composingSegments.length; i++) {
-        var seg = this.composingSegments[i];
-        var pinyin = this.normalizePinyinInput(seg && seg.pinyin, isT9);
-        if (!pinyin) continue;
-        fullPinyin += pinyin;
-        initials += pinyin.slice(0, 1);
-      }
-      if (!isT9) initials = this.derivePinyinInitials(fullPinyin, fullWord) || initials;
-      if (fullWord && fullWord.length >= 1 && fullWord.length <= 6 && fullPinyin.length >= 1) {
-        this.recordUserWord(fullWord, fullPinyin, initials);
-      }
+      // librime is the sole owner of Chinese candidate learning. Rebuilding
+      // the legacy JS indexes here made every commit slower without affecting
+      // the candidates shown by Rime.
       this.clearCompositionSession();
     },
     scheduleUserWordDictSave() {
@@ -1717,7 +1730,6 @@ export default {
     },
     recordWordFrequency(word) {
       if (this.inputMode === 'password' || this.inputMode === 'number') return;
-      this.userWordFreq[word] = (this.userWordFreq[word] || 0) + 1;
       if (this.lastCommittedWord && word) {
         var bigramKey = this.lastCommittedWord + '\u0001' + word;
         this.userBigramFreq[bigramKey] = (this.userBigramFreq[bigramKey] || 0) + 1;
@@ -1727,15 +1739,6 @@ export default {
       if (this.freqSaveTimer) clearTimeout(this.freqSaveTimer);
       this.freqSaveTimer = setTimeout(() => {
         try {
-          let keys = Object.keys(this.userWordFreq);
-          if (keys.length > 1000) {
-            let entries = keys.map(k => ({w: k, f: this.userWordFreq[k]}));
-            entries.sort((a, b) => b.f - a.f);
-            entries = entries.slice(0, 800);
-            let newFreq = {};
-            entries.forEach(e => newFreq[e.w] = e.f);
-              this.userWordFreq = newFreq;
-          }
           let bigramKeys = Object.keys(this.userBigramFreq);
           if (bigramKeys.length > 400) {
             let bigrams = bigramKeys.map(k => ({ k: k, f: this.userBigramFreq[k] }));
@@ -1745,7 +1748,6 @@ export default {
             this.userBigramFreq = nextBigrams;
           }
           if (this.Dbase && typeof this.Dbase.write === 'function') {
-            this.Dbase.write('tools_keyboard_user_freq', this.userWordFreq);
             this.Dbase.write('tools_keyboard_bigram_freq', this.userBigramFreq);
           }
         } catch(e) {}
@@ -2037,6 +2039,70 @@ export default {
   border-color: #333333;
 }
 
+.keyboard-phone-portrait {
+  flex-direction: column;
+  border-width: 0;
+}
+
+.y07-left-panel {
+  width: 100%;
+  height: 650px;
+  border-right-width: 0;
+  border-bottom-width: 2px;
+  border-bottom-color: #2a2a2a;
+  flex-shrink: 0;
+}
+
+.y07-action-bar {
+  height: 208px;
+  padding-top: 83px;
+  padding-left: 42px;
+  padding-right: 42px;
+}
+
+.y07-action-btn,
+.y07-action-btn-sys {
+  min-width: 156px;
+  min-height: 125px;
+  justify-content: center;
+  align-items: center;
+}
+
+.y07-action-btn-text,
+.y07-sys-text { font-size: 40px; }
+.y07-display-screen { margin: 20px 42px 10px; border-radius: 16px; }
+.y07-display-inner { padding: 22px; }
+.y07-display-line { min-height: 52px; }
+.y07-char-box { min-height: 52px; }
+.y07-char-text { font-size: 38px; }
+.y07-marker-text { font-size: 30px; }
+.y07-cursor-caret { width: 5px; height: 48px; }
+.y07-nav-toolbar { height: 125px; padding: 8px 42px; }
+.y07-nav-btn { min-height: 104px; border-radius: 18px; margin-left: 6px; margin-right: 6px; }
+.y07-nav-icon { font-size: 36px; }
+.y07-keyboard-panel { width: 100%; flex: 1; }
+.y07-top-bar-container { height: 112px; }
+.y07-tab-item { min-width: 104px; }
+.y07-tab-text { font-size: 36px; }
+.y07-candidate-word { min-height: 92px; padding-left: 26px; padding-right: 26px; border-radius: 16px; }
+.y07-candidate-text,
+.y07-pinyin-text { font-size: 36px; }
+.y07-close-candidate { width: 112px; }
+.y07-close-icon { font-size: 52px; }
+.y07-keys-container { padding: 8px 10px 83px; }
+.y07-key { min-height: 125px; border-radius: 18px; margin: 5px; }
+.y07-key-text { font-size: 42px; }
+.y07-special-text,
+.y07-action-text,
+.y07-small-text { font-size: 36px; }
+.y07-t9-main { font-size: 38px; }
+.y07-t9-sub { font-size: 26px; }
+.y07-row-padded { padding-left: 38px; padding-right: 38px; }
+.y07-key-preview-bubble { height: 190px; }
+.y07-key-preview-cap { height: 142px; border-radius: 22px; }
+.y07-key-preview-bridge { width: 72px; height: 48px; border-bottom-left-radius: 12px; border-bottom-right-radius: 12px; }
+.y07-key-preview-text { font-size: 68px; }
+
 .left-panel {
   width: 380px; 
   background-color: #0d0d0d;
@@ -2198,6 +2264,10 @@ export default {
 }
 .key:active, .nav-btn:active, .action-btn:active, .tab-item:active {
   transform: translateY(-2px);
+}
+.t9-key:active,
+.letter-key-static:active {
+  transform: none;
 }
 
 .key-wrapper { 

@@ -32,3 +32,11 @@ export function shouldSuppressSyntheticEvent(lastTouchEndAt, now, windowMs) {
   var window = Math.max(80, Math.min(600, Number(windowMs || 420)));
   return endAt > 0 && time >= endAt && time - endAt <= window;
 }
+
+export function shouldShowLetterKeyPreview(layout, keyId, character, enabled) {
+  if (enabled === false || character !== true) return false;
+  var currentLayout = String(layout || '');
+  var id = String(keyId || '');
+  return (currentLayout === 'cn' && id.indexOf('cn-') === 0)
+    || (currentLayout === 'en' && id.indexOf('en-') === 0);
+}

@@ -21,7 +21,7 @@ const core = sandboxModule.exports;
 
 let rimeCoreSource = fs.readFileSync(path.join(root, 'ui/src/res/rime_keyboard_core.js'), 'utf8');
 rimeCoreSource = rimeCoreSource.replace(/export function /g, 'function ');
-rimeCoreSource += '\nmodule.exports={normalizeRimeState,isRimeGenerationCurrent,shouldSuppressSyntheticEvent};';
+rimeCoreSource += '\nmodule.exports={normalizeRimeState,isRimeGenerationCurrent,shouldSuppressSyntheticEvent,shouldShowLetterKeyPreview};';
 const rimeSandboxModule = { exports: {} };
 vm.runInNewContext(rimeCoreSource, {
   module: rimeSandboxModule,
@@ -129,6 +129,11 @@ assert.strictEqual(rimeCore.isRimeGenerationCurrent(7, 7), true);
 assert.strictEqual(rimeCore.isRimeGenerationCurrent(7, 8), false);
 assert.strictEqual(rimeCore.shouldSuppressSyntheticEvent(1000, 1100, 420), true);
 assert.strictEqual(rimeCore.shouldSuppressSyntheticEvent(1000, 1500, 420), false);
+assert.strictEqual(rimeCore.shouldShowLetterKeyPreview('cn', 'cn-a', true, true), true);
+assert.strictEqual(rimeCore.shouldShowLetterKeyPreview('en', 'en-z', true, true), true);
+assert.strictEqual(rimeCore.shouldShowLetterKeyPreview('9', 't9-2', true, true), false);
+assert.strictEqual(rimeCore.shouldShowLetterKeyPreview('cn', 'cn-a', true, false), false);
+assert.strictEqual(rimeCore.shouldShowLetterKeyPreview('num', 'num-1', true, true), false);
 
 const keyboard = fs.readFileSync(path.join(root, 'ui/src/pages/tools/keyboard.vue'), 'utf8');
 const rimeBridge = fs.readFileSync(path.join(root, 'jsapi/src/RimeIme/RimeIme.cpp'), 'utf8');
@@ -145,7 +150,9 @@ assert(keyboard.includes('scheduleClickFallback(id, callback)'));
 assert(!keyboard.includes('}, 140);'));
 assert(keyboard.includes('this.cancelPendingClickFallback(finished.id)'));
 assert(keyboard.includes('deferVirtualKeyAction(kind, value)'));
-assert(keyboard.includes('if (!!next.cancelled !== !!current.cancelled) this.keyPress = next'));
+const deferredAction = keyboard.slice(keyboard.indexOf('deferVirtualKeyAction(kind, value)'), keyboard.indexOf('updateKeyPressMovement(event'));
+assert(!deferredAction.includes('setTimeout'));
+assert(keyboard.includes('this._activeKeyPress = next'));
 assert(!keyboard.includes('this.keyPress = moveKeyPress(this.keyPress, event, 34)'));
 assert(keyboard.includes('key-preview-bubble'));
 assert(keyboard.includes('key-preview-cap'));
@@ -155,6 +162,13 @@ assert(keyboard.includes("transformOrigin: Math.round(bubbleWidth / 2) + 'px ' +
 assert(keyboard.includes('background-color: #4b4b4f'));
 assert(keyboard.includes('this.keyPress.startY || this.keyPress.y'));
 assert(keyboard.includes('resolveKeyPreviewCenterX()'));
+assert(keyboard.includes('shouldShowLetterKeyPreview'));
+assert(keyboard.includes('keyboard-letter-animation-disabled'));
+assert(keyboard.includes('class="key letter-key"'));
+assert(keyboard.includes('class="key cn-key letter-key"'));
+assert(keyboard.includes("'t9-' + k.num, k.num, 'pinyin', k.char, $event, false"));
+assert(settings.includes('keyboardKeyPreviewEnabled'));
+assert(settings.includes('26键按键动画'));
 assert(keyboard.includes("@longpress=\"onDisplayLongPress($event)\""));
 assert(keyboard.includes('ref="displayScreen"'));
 assert(keyboard.includes('refreshDisplayContentRect()'));
@@ -175,6 +189,12 @@ assert(keyboard.includes("'你好': ['啊', '，', '！']"));
 assert(keyboard.includes("'中国': ['人', '的', '文化']"));
 assert(!keyboard.includes('_lastCandidateTapAt'));
 assert(!keyboard.includes("placeholder: '请输入内容'"));
+const finalizeComposition = keyboard.slice(keyboard.indexOf('finalizeCompositionSession()'), keyboard.indexOf('scheduleUserWordDictSave()'));
+assert(!finalizeComposition.includes('recordUserWord'));
+const recordFrequencyStart = keyboard.indexOf('recordWordFrequency(word)');
+const recordFrequency = keyboard.slice(recordFrequencyStart, keyboard.indexOf('    resetPinyinState(', recordFrequencyStart));
+assert(!recordFrequency.includes("tools_keyboard_user_freq"));
+assert(recordFrequency.includes("tools_keyboard_bigram_freq"));
 
 assert(rimeBridge.includes('traits.prebuilt_data_dir'));
 assert(rimeBridge.includes('/userdisk/loliapp/rime/user'));

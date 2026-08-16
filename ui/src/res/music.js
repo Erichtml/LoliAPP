@@ -12,6 +12,7 @@ export const musicMixin = {
       nowPlaying: {},
       audioPlaying: false, audioPaused: false,
       audioPosition: 0, audioDuration: 0, audioInfoTimer: null,
+      audioRouteState: 'idle', audioOutputType: 'local',
       skipCount: 0, showQueue: false,
       
       parsedLyrics: [],       
@@ -34,6 +35,8 @@ export const musicMixin = {
     statusText() {
       if (this.nowPlaying.quality === 'loading') return '正在解析音频...';
       if (this.nowPlaying.quality === 'error') return '播放失败，已跳过';
+      if (this.audioRouteState === 'recovering') return '蓝牙音频正在恢复...';
+      if (this.audioRouteState === 'error') return '音频输出异常，点击播放重试';
       if (this.audioPlaying) return '正在播放';
       if (this.audioPaused) return '已暂停';
       return '音乐播放器已就绪';
@@ -41,6 +44,8 @@ export const musicMixin = {
     statusStyle() {
       if (this.nowPlaying.quality === 'loading') return { color: '#ff9f0a' };
       if (this.nowPlaying.quality === 'error') return { color: '#ff453a' };
+      if (this.audioRouteState === 'recovering') return { color: '#ff9f0a' };
+      if (this.audioRouteState === 'error') return { color: '#ff453a' };
       return {};
     },
     lyricTransform() {
@@ -161,13 +166,15 @@ export const musicMixin = {
           playing: this.audioPlaying, paused: this.audioPaused,
           position: this.audioPosition, duration: durationMs,
           mode: this.playMode, volume: this.audioVolume, speed: this.audioPlaybackRate,
+          routeState: this.audioRouteState, outputType: this.audioOutputType,
           nowPlaying: nowPlaying
         };
         // position 每 500ms 都在变，不能进比较键，否则播放时每 tick 都要落盘一次；
         // 没有消费方读取 position，写入的 newState 仍带着当前值
         var newStateKey = JSON.stringify([
           newState.playing, newState.paused, newState.duration,
-          newState.mode, newState.volume, newState.speed, newState.nowPlaying
+          newState.mode, newState.volume, newState.speed,
+          newState.routeState, newState.outputType, newState.nowPlaying
         ]);
         if (this._lastSavedStateStr === newStateKey) return;
         this._lastSavedStateStr = newStateKey;
@@ -672,6 +679,8 @@ export const musicMixin = {
         try { info = self.$videoPlayer.getAudioInfo(); isPlaying = self.$videoPlayer.isAudioPlaying(); } catch (e) { return; }
         if (info) {
           self.audioPosition = info.position || 0;
+          self.audioRouteState = info.routeState || 'idle';
+          self.audioOutputType = info.outputType || 'local';
           if (info.duration && info.duration > 0) self.audioDuration = self.normalizeDurationToMs(info.duration);
           if (self.parsedLyrics.length > 0 && self.audioPosition > 0) {
             var idx = -1;
@@ -690,13 +699,14 @@ export const musicMixin = {
         } else {
           if (!self.audioPaused && (self.audioPlaying || lastPlayingState)) {
             var shouldAutoNext = false;
-            if (self.audioPosition <= 500 && lastPosition > 3000) shouldAutoNext = true;
+            // Only a native-confirmed end (or reaching the known duration)
+            // may advance the queue. A BlueALSA/decoder failure must keep the
+            // current song available for bounded recovery or manual retry.
+            if (info && info.ended === true) shouldAutoNext = true;
             if (self.audioDuration > 0 && self.audioPosition > 0) {
               var durationMs = self.normalizeDurationToMs(self.audioDuration);
               if (self.audioPosition >= durationMs - 2000) shouldAutoNext = true;
             }
-            if (lastPlayingState && lastPosition > 10000) shouldAutoNext = true;
-            
             if (shouldAutoNext) {
               self.audioPlaying = false; lastPosition = 0; lastPlayingState = false;
               self.stopAudioInfoPolling(); self.handleAutoNext();

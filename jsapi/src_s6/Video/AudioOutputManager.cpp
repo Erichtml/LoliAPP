@@ -13,6 +13,7 @@
 
 #include "AudioOutputManager.h"
 #include "loli_log.h"
+#include "Video/BluetoothAudioRoute.h"
 
 #include <cstdio>
 #include <cstring>
@@ -30,7 +31,7 @@
 
 std::string AudioOutputManager::RunCommand(const std::string& command) {
     std::string result;
-    LOG_I("[AudioOutputManager] RunCommand begin: %s", command.c_str());
+    LOG_D("[AudioOutputManager] RunCommand begin: %s", command.c_str());
     FILE* fp = popen(command.c_str(), "r");
     if (!fp) return result;
 
@@ -39,7 +40,7 @@ std::string AudioOutputManager::RunCommand(const std::string& command) {
         result += buf;
     }
     int rc = pclose(fp);
-    LOG_I("[AudioOutputManager] RunCommand end: rc=%d bytes=%zu", rc, result.size());
+    LOG_D("[AudioOutputManager] RunCommand end: rc=%d bytes=%zu", rc, result.size());
     return result;
 }
 
@@ -164,30 +165,13 @@ std::vector<AudioOutput> AudioOutputManager::DetectAlsaOutputs() {
 std::vector<AudioOutput> AudioOutputManager::DetectBluetoothOutputs() {
     std::vector<AudioOutput> results;
     const std::string output = RunCommand("bluealsa-aplay -L 2>/dev/null");
-    if (output.empty()) return results;
+    if (!loli_audio::HasA2dpPlaybackPcm(output)) return results;
 
-    std::istringstream stream(output);
-    std::string line;
-    while (std::getline(stream, line)) {
-        std::string dev = Trim(line);
-        if (dev.find("bluealsa:") != 0) continue;
-
-        // 从设备字符串里提取 MAC
-        const auto devPos = dev.find("DEV=");
-        if (devPos == std::string::npos) continue;
-        const auto macBegin = devPos + 4;
-        const auto macEnd = dev.find(',', macBegin);
-        std::string mac = (macEnd == std::string::npos)
-            ? dev.substr(macBegin)
-            : dev.substr(macBegin, macEnd - macBegin);
-        if (mac.size() != 17) continue;
-
-        AudioOutput out;
-        out.type = AudioOutputType::kBluetooth;
-        out.name = dev;
-        out.label = "BT: " + mac;
-        results.push_back(out);
-    }
+    AudioOutput out;
+    out.type = AudioOutputType::kBluetooth;
+    out.name = loli_audio::CanonicalA2dpPcm();
+    out.label = "Bluetooth A2DP";
+    results.push_back(out);
     return results;
 }
 
@@ -232,7 +216,7 @@ std::string AudioOutputManager::BuildSignature(
 
 AudioOutputSnapshot AudioOutputManager::Scan() const {
     AudioOutputSnapshot snapshot;
-    LOG_I("[AudioOutputManager] Scan begin");
+    LOG_D("[AudioOutputManager] Scan begin");
 
     snapshot.outputs = DetectAlsaOutputs();
     const auto btOutputs = DetectBluetoothOutputs();
@@ -269,10 +253,10 @@ AudioOutputSnapshot AudioOutputManager::Scan() const {
         snapshot.preferred = snapshot.outputs.front();
     }
 
-    LOG_I("[AudioOutputManager] Scan end: outputs=%zu preferred=%s [%s]",
+    LOG_D("[AudioOutputManager] Scan end: outputs=%zu preferred=%s [%s]",
            snapshot.outputs.size(),
            snapshot.preferred.label.c_str(),
-           snapshot.preferred.name.c_str());
+           loli_audio::RedactedRouteKind(snapshot.preferred.name));
 
     return snapshot;
 }
