@@ -14,7 +14,9 @@
  */
 
 #include "Video/Video.h"
+#include "Video/BluetoothAudioRoute.h"
 #include "FalconVideoSurface/FalconVideoSurfaceHost.h"
+#include "RimeIme/RimeResources.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -30,6 +32,7 @@
 #include <sys/mman.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
+#include <sys/file.h>
 #include <linux/fb.h>
 #include <linux/videodev2.h>
 #include <dlfcn.h>
@@ -56,6 +59,7 @@
 #include <linux/input.h>
 #include <dirent.h>
 #include <poll.h>
+#include <limits.h>
 
 #include "Fetch/CurlRuntime.hpp"
 
@@ -125,22 +129,248 @@ static void arm_child_parent_death_sig() {
 }
 static int        g_logLevel = LOG_ERROR;
 
-struct S6DecoderProbeResult {
-    bool v4l2H264M2m = false;
-    bool cviPublicApi = false;
-    std::string reason = "vendor_v4l2_probe_disabled";
+struct S6MediaProbe {
+    std::string codec;
+    int width = 0;
+    int height = 0;
+    uint32_t fpsNumerator = 25;
+    uint32_t fpsDenominator = 1;
+    bool valid = false;
+    std::string errorCategory;
 };
 
-static const S6DecoderProbeResult& probeS6DecoderOnce() {
-    // CV1826 vendor firmware exposes camera/ISP nodes through /dev/video*, but
-    // merely enumerating formats on those nodes can corrupt the driver's poll
-    // wait list and later panic the kernel in cvi_isp_poll.  A library name or
-    // an FFmpeg wrapper is not proof of a usable decoder ABI, so normal video
-    // playback must never scan, open, or ioctl these nodes.  Keep the stable
-    // software decoder until a firmware-specific VPU adapter can be validated
-    // without touching the live ISP driver.
-    static const S6DecoderProbeResult result;
+static bool readAllFd(int fd, std::string& output, size_t limit) {
+    char buffer[512];
+    while (output.size() < limit) {
+        const ssize_t got = read(fd, buffer, std::min(sizeof(buffer), limit - output.size()));
+        if (got > 0) { output.append(buffer, static_cast<size_t>(got)); continue; }
+        if (got < 0 && errno == EINTR) continue;
+        return got == 0;
+    }
+    return false;
+}
+
+static S6MediaProbe probeS6Media(const std::string& path,
+                                 const std::vector<std::string>& requestHeaders = {}) {
+    S6MediaProbe result;
+    int pipefd[2];
+    if (pipe(pipefd) != 0) { result.errorCategory = "pipe_failed"; return result; }
+    const pid_t pid = fork();
+    if (pid == 0) {
+        arm_child_parent_death_sig();
+        dup2(pipefd[1], STDOUT_FILENO);
+        int nullFd = open("/dev/null", O_WRONLY | O_CLOEXEC);
+        if (nullFd >= 0) { dup2(nullFd, STDERR_FILENO); close(nullFd); }
+        close(pipefd[0]); close(pipefd[1]);
+        static const char* kBiliHeaders =
+            "Referer: https://www.bilibili.com\r\n"
+            "Origin: https://www.bilibili.com\r\n"
+            "User-Agent: Mozilla/5.0 (Linux armv7l)\r\n";
+        std::string headerBlock;
+        for (const std::string& header : requestHeaders) {
+            // Proxy headers are already stored as one HTTP header per item.
+            // Reject embedded line breaks rather than letting an untrusted
+            // value synthesize additional request headers.
+            if (header.empty() || header.find('\r') != std::string::npos ||
+                header.find('\n') != std::string::npos) continue;
+            headerBlock.append(header);
+            headerBlock.append("\r\n");
+        }
+        std::vector<const char*> args = {
+            "ffprobe", "-v", "error",
+            "-probesize", "524288", "-analyzeduration", "1000000",
+            "-read_intervals", "%+2", "-select_streams", "v:0",
+            "-show_entries", "stream=codec_name,width,height,avg_frame_rate",
+            "-of", "csv=p=0"
+        };
+        if (!headerBlock.empty()) {
+            args.push_back("-headers"); args.push_back(headerBlock.c_str());
+        } else if (path.find("hdslb.com") != std::string::npos || path.find("bilivideo.com") != std::string::npos) {
+            args.push_back("-headers"); args.push_back(kBiliHeaders);
+        }
+        args.push_back(path.c_str()); args.push_back(nullptr);
+        execvp("ffprobe", const_cast<char* const*>(args.data()));
+        _exit(127);
+    }
+    close(pipefd[1]);
+    std::string output;
+    readAllFd(pipefd[0], output, 1024);
+    close(pipefd[0]);
+    int status = 0;
+    if (pid <= 0 || waitpid(pid, &status, 0) != pid || !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+        result.errorCategory = "ffprobe_failed";
+        return result;
+    }
+    char codec[32] = {};
+    unsigned fpsN = 0, fpsD = 0;
+    if (sscanf(output.c_str(), "%31[^,],%d,%d,%u/%u", codec, &result.width, &result.height, &fpsN, &fpsD) < 3) {
+        result.errorCategory = "probe_parse_failed";
+        return result;
+    }
+    result.codec = codec;
+    if (fpsN && fpsD) { result.fpsNumerator = fpsN; result.fpsDenominator = fpsD; }
+    result.valid = result.width >= 16 && result.height >= 16 && result.width <= 4096 && result.height <= 4096;
+    if (!result.valid) result.errorCategory = "invalid_dimensions";
     return result;
+}
+
+static bool copyBoundedFile(const std::string& source, const std::string& target, mode_t mode) {
+    int input = open(source.c_str(), O_RDONLY | O_CLOEXEC);
+    if (input < 0) return false;
+    struct stat st = {};
+    if (fstat(input, &st) != 0 || st.st_size <= 0 || st.st_size > 4 * 1024 * 1024) { close(input); return false; }
+    int output = open(target.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, mode);
+    if (output < 0) { close(input); return false; }
+    char buffer[65536];
+    bool ok = true;
+    for (;;) {
+        const ssize_t got = read(input, buffer, sizeof(buffer));
+        if (got == 0) break;
+        if (got < 0) { if (errno == EINTR) continue; ok = false; break; }
+        size_t offset = 0;
+        while (offset < static_cast<size_t>(got)) {
+            const ssize_t put = write(output, buffer + offset, static_cast<size_t>(got) - offset);
+            if (put > 0) offset += static_cast<size_t>(put);
+            else if (put < 0 && errno == EINTR) continue;
+            else { ok = false; break; }
+        }
+        if (!ok) break;
+    }
+    if (ok) ok = fsync(output) == 0;
+    close(output); close(input);
+    if (!ok) { unlink(target.c_str()); return false; }
+    return chmod(target.c_str(), mode) == 0;
+}
+
+static bool readBoundedTextFile(const std::string& path, std::string& output, size_t limit) {
+    output.clear();
+    int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return false;
+    struct stat st = {};
+    if (fstat(fd, &st) != 0 || st.st_size <= 0 || static_cast<uint64_t>(st.st_size) > limit) {
+        close(fd);
+        return false;
+    }
+    output.resize(static_cast<size_t>(st.st_size));
+    size_t offset = 0;
+    while (offset < output.size()) {
+        const ssize_t got = read(fd, &output[offset], output.size() - offset);
+        if (got > 0) { offset += static_cast<size_t>(got); continue; }
+        if (got < 0 && errno == EINTR) continue;
+        close(fd);
+        output.clear();
+        return false;
+    }
+    close(fd);
+    return true;
+}
+
+static bool sha256File(const std::string& path, std::string& digest) {
+    digest = loli::rime::ComputeFileSha256(path);
+    return digest.size() == 64;
+}
+
+static bool manifestFileMatches(const std::string& manifest, const char* name,
+                                uint64_t size, const std::string& sha256) {
+    const std::string pathField = std::string("\"path\": \"") + name + "\"";
+    const size_t begin = manifest.find(pathField);
+    if (begin == std::string::npos) return false;
+    const size_t end = manifest.find('}', begin);
+    if (end == std::string::npos || end - begin > 512) return false;
+    const std::string entry = manifest.substr(begin, end - begin);
+    const std::string sizeField = std::string("\"size\": ") + std::to_string(size);
+    const std::string shaField = std::string("\"sha256\": \"") + sha256 + "\"";
+    return entry.find(sizeField) != std::string::npos && entry.find(shaField) != std::string::npos;
+}
+
+static bool prepareS6VpuResources(std::string& worker, std::string& module) {
+    Dl_info info = {};
+    if (!dladdr(reinterpret_cast<void*>(&prepareS6VpuResources), &info) || !info.dli_fname) return false;
+    std::string library = info.dli_fname;
+    const size_t libsSlash = library.find_last_of('/');
+    if (libsSlash == std::string::npos) return false;
+    std::string slot = library.substr(0, libsSlash);
+    const size_t slotSlash = slot.find_last_of('/');
+    if (slotSlash == std::string::npos) return false;
+    slot.resize(slotSlash);
+    const std::string sourceRoot = slot + "/vcodec/s6";
+    const std::string tempRoot = "/tmp/loli-s6-vdec-0.6.0";
+    if (mkdir(tempRoot.c_str(), 0700) != 0 && errno != EEXIST) return false;
+    worker = tempRoot + "/loli_s6_vdec_worker";
+    module = tempRoot + "/cv182x_vcodec_compat.ko";
+    const std::string sourceWorker = sourceRoot + "/loli_s6_vdec_worker";
+    const std::string sourceModule = sourceRoot + "/cv182x_vcodec_compat.ko";
+    std::string manifest;
+    if (!readBoundedTextFile(sourceRoot + "/manifest.json", manifest, 64U * 1024U) ||
+        manifest.find("\"packageId\": \"cv1826-vcodec-compat-0.6.0\"") == std::string::npos ||
+        manifest.find("\"boardModel\": \"Cvitek Cv1826 for Youdao Plum V0 version\"") == std::string::npos ||
+        manifest.find("\"kernelRelease\": \"4.19.164-tag--g98c5e35349c5\"") == std::string::npos) {
+        return false;
+    }
+    struct stat workerStat = {}, moduleStat = {};
+    std::string workerSha, moduleSha;
+    if (stat(sourceWorker.c_str(), &workerStat) != 0 || stat(sourceModule.c_str(), &moduleStat) != 0 ||
+        workerStat.st_size <= 0 || moduleStat.st_size <= 0 ||
+        !sha256File(sourceWorker, workerSha) || !sha256File(sourceModule, moduleSha) ||
+        moduleSha != "96e13aa0c240152c6ac25ff52605482db8d1dacd64984c4f321c39c7ed29f61b" ||
+        !manifestFileMatches(manifest, "loli_s6_vdec_worker", static_cast<uint64_t>(workerStat.st_size), workerSha) ||
+        !manifestFileMatches(manifest, "cv182x_vcodec_compat.ko", static_cast<uint64_t>(moduleStat.st_size), moduleSha)) {
+        return false;
+    }
+    unlink(worker.c_str());
+    unlink(module.c_str());
+    if (!copyBoundedFile(sourceWorker, worker, 0700) || !copyBoundedFile(sourceModule, module, 0600)) {
+        unlink(worker.c_str()); unlink(module.c_str());
+        return false;
+    }
+    std::string copiedWorkerSha, copiedModuleSha;
+    if (!sha256File(worker, copiedWorkerSha) || !sha256File(module, copiedModuleSha) ||
+        copiedWorkerSha != workerSha || copiedModuleSha != moduleSha) {
+        unlink(worker.c_str()); unlink(module.c_str());
+        return false;
+    }
+    return true;
+}
+
+static void releaseS6VpuOwnership(pid_t workerPid) {
+    if (workerPid <= 0) return;
+    FILE* marker = fopen("/tmp/loli-s6-vdec.owner", "r");
+    long ownerPid = -1;
+    if (!marker || fscanf(marker, "%ld", &ownerPid) != 1 || ownerPid != static_cast<long>(workerPid)) {
+        if (marker) fclose(marker);
+        return;
+    }
+    fclose(marker);
+
+    int lockFd = open("/tmp/loli-s6-vdec.lock", O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+    if (lockFd < 0 || flock(lockFd, LOCK_EX | LOCK_NB) != 0) {
+        if (lockFd >= 0) close(lockFd);
+        return;
+    }
+    // The CV1826 ISP panic record shows a delayed wait-list corruption after
+    // a compatibility-module unload. Keep the verified module resident for
+    // the remainder of this boot and release only this worker's ownership. The
+    // module pins its bounded VDI allocations until reboot so delayed codec
+    // DMA can never target pages recycled into the ISP or another subsystem.
+    // Channels, userspace mappings and worker processes still end per session.
+    unlink("/tmp/loli-s6-vdec.owner");
+    flock(lockFd, LOCK_UN);
+    close(lockFd);
+}
+
+static const char* s6VpuWorkerExitCategory(int status) {
+    if (!WIFEXITED(status)) return "vpu_runtime_error";
+    switch (WEXITSTATUS(status)) {
+        case 20: return "kernel_mismatch";
+        case 21: return "board_mismatch";
+        case 22: return "vpu_memory_unavailable";
+        case 23: return "module_load_failed";
+        case 24: case 25: return "vendor_library_missing";
+        case 26: case 27: case 28: case 29: case 30: return "channel_init_failed";
+        case 31: return "conversion_unavailable";
+        case 32: return "frame_timeout";
+        default: return "vpu_runtime_error";
+    }
 }
 
 static const char* levelStr(int lv) {
@@ -337,7 +567,7 @@ int64_t VideoBridge::currentPlaybackPositionMs() const {
 }
 
 int64_t VideoBridge::currentStandaloneAudioPositionMs() const {
-    if (actx_.pid <= 0) return 0;
+    if (actx_.pid <= 0) return audioLastPositionMs_.load();
     int64_t elapsed = nowMs() - actx_.startMs;
     int64_t paused = actx_.pauseAcc;
     if (actx_.pauseAt > 0) paused += nowMs() - actx_.pauseAt;
@@ -922,6 +1152,138 @@ bool VideoBridge::startCombinedProcess(const std::string& path, double seekSec) 
     char ssStr[32] = "";
     if (seekSec > 0.01) snprintf(ssStr, sizeof(ssStr), "%.3f", seekSec);
 
+    // H.264 on the verified Youdao S6 firmware is decoded out-of-process by
+    // the CV1826 VDEC worker. The existing FFmpeg process remains responsible
+    // for demux, Annex-B/AUD normalization and audio only; it never software-
+    // decodes the video stream on this path.
+    if (useRgb && decoderCodec_ == "h264" && !vpuRuntimeFailed_.load()) {
+        std::string vpuFailureCategory = "resource_corrupt";
+        std::string workerPath, modulePath;
+        if (prepareS6VpuResources(workerPath, modulePath)) {
+            vpuFailureCategory = "channel_init_failed";
+            int bitstreamPipe[2] = {-1, -1};
+            int framePipe[2] = {-1, -1};
+            if (pipe(bitstreamPipe) == 0 && pipe(framePipe) == 0) {
+                const pid_t workerPid = fork();
+                if (workerPid == 0) {
+                    arm_child_parent_death_sig();
+                    dup2(bitstreamPipe[0], STDIN_FILENO);
+                    dup2(framePipe[1], STDOUT_FILENO);
+                    close(bitstreamPipe[0]); close(bitstreamPipe[1]);
+                    close(framePipe[0]); close(framePipe[1]);
+                    int logFd = open("/userdata/applog/loli_s6_vdec_worker.txt", O_WRONLY | O_CREAT | O_APPEND, 0600);
+                    if (logFd >= 0) { dup2(logFd, STDERR_FILENO); close(logFd); }
+                    char widthArg[16], heightArg[16], fpsNumArg[16], fpsDenArg[16], speedArg[24];
+                    snprintf(widthArg, sizeof(widthArg), "%d", vpuSourceWidth_);
+                    snprintf(heightArg, sizeof(heightArg), "%d", vpuSourceHeight_);
+                    snprintf(fpsNumArg, sizeof(fpsNumArg), "%u", vpuFpsNumerator_);
+                    snprintf(fpsDenArg, sizeof(fpsDenArg), "%u", vpuFpsDenominator_);
+                    snprintf(speedArg, sizeof(speedArg), "%.4f", playbackSpeed_);
+                    execl(workerPath.c_str(), "loli_s6_vdec_worker",
+                          "--module", modulePath.c_str(), "--width", widthArg, "--height", heightArg,
+                          "--fps-num", fpsNumArg, "--fps-den", fpsDenArg, "--speed", speedArg,
+                          static_cast<char*>(nullptr));
+                    _exit(127);
+                }
+                if (workerPid > 0) {
+                    const pid_t ffmpegPid = fork();
+                    if (ffmpegPid == 0) {
+                        arm_child_parent_death_sig();
+                        setsid();
+                        close(STDIN_FILENO);
+                        dup2(bitstreamPipe[1], STDOUT_FILENO);
+                        close(bitstreamPipe[0]); close(bitstreamPipe[1]);
+                        close(framePipe[0]); close(framePipe[1]);
+                        int logFd = open("/userdata/applog/loli_s6_dev.txt", O_WRONLY | O_CREAT | O_APPEND, 0644);
+                        if (logFd >= 0) { dup2(logFd, STDERR_FILENO); close(logFd); }
+                        std::vector<const char*> args;
+                        args.push_back("ffmpeg"); args.push_back("-y");
+                        if (needHdr) { args.push_back("-headers"); args.push_back(headers); }
+                        if (ssStr[0]) { args.push_back("-ss"); args.push_back(ssStr); }
+                        args.push_back("-i"); args.push_back(path.c_str());
+                        const bool separateAudio = !audioTrackUrl_.empty();
+                        if (separateAudio) {
+                            if (needBiliHeader(audioTrackUrl_)) { args.push_back("-headers"); args.push_back(headers); }
+                            args.push_back("-i"); args.push_back(audioTrackUrl_.c_str());
+                        }
+                        args.push_back("-nostdin"); args.push_back("-v"); args.push_back("warning");
+                        args.push_back("-map"); args.push_back(separateAudio ? "1:a:0" : "0:a:0?");
+                        args.push_back("-af"); args.push_back(af);
+                        args.push_back("-c:a"); args.push_back("pcm_s16le");
+                        args.push_back("-f"); args.push_back("s16le");
+                        args.push_back("-ar"); args.push_back("48000");
+                        args.push_back("-ac"); args.push_back("2");
+                        args.push_back("-vn"); args.push_back(AUDIO_FIFO);
+                        args.push_back("-map"); args.push_back("0:v:0");
+                        args.push_back("-c:v"); args.push_back("copy");
+                        args.push_back("-bsf:v"); args.push_back("h264_mp4toannexb,h264_metadata=aud=insert");
+                        args.push_back("-an"); args.push_back("-f"); args.push_back("h264");
+                        args.push_back("pipe:1"); args.push_back(nullptr);
+                        execvp("ffmpeg", const_cast<char* const*>(args.data()));
+                        _exit(127);
+                    }
+                    close(bitstreamPipe[0]); close(bitstreamPipe[1]);
+                    close(framePipe[1]);
+                    if (ffmpegPid > 0) {
+                        FILE* fp = fdopen(framePipe[0], "rb");
+                        if (fp) {
+                            setvbuf(fp, nullptr, _IONBF, 0);
+                            vctx_.pid = ffmpegPid;
+                            vctx_.vpuPid = workerPid;
+                            vctx_.fp = fp;
+                            vpuActive_ = true;
+                            decoderBackend_ = "cvi-vdec";
+                            decoderHardware_ = true;
+                            decoderFallbackReason_.clear();
+                            usleep(120000);
+                            int workerStatus = 0;
+                            if (waitpid(workerPid, &workerStatus, WNOHANG) == 0) {
+                                VLOG_I("decoder backend=cvi-vdec hardware=1 codec=h264 worker=ready");
+                                return true;
+                            }
+                            vpuFailureCategory = s6VpuWorkerExitCategory(workerStatus);
+                            vctx_.vpuPid = -1;
+                            vctx_.pid = -1;
+                            vctx_.fp = nullptr;
+                            fclose(fp);
+                            framePipe[0] = -1;
+                            kill(ffmpegPid, SIGKILL); waitpid(ffmpegPid, nullptr, 0);
+                            vpuActive_ = false;
+                            VLOG_W("VPU worker exited during initialization category=%s", vpuFailureCategory.c_str());
+                        }
+                        else { kill(ffmpegPid, SIGKILL); waitpid(ffmpegPid, nullptr, 0); }
+                    }
+                    if (framePipe[0] >= 0) close(framePipe[0]);
+                    int workerStatus = 0;
+                    if (waitpid(workerPid, &workerStatus, WNOHANG) == 0) {
+                        kill(workerPid, SIGTERM);
+                        waitpid(workerPid, nullptr, 0);
+                    }
+                    releaseS6VpuOwnership(workerPid);
+                } else {
+                    close(bitstreamPipe[0]); close(bitstreamPipe[1]);
+                    close(framePipe[0]); close(framePipe[1]);
+                }
+            } else {
+                if (bitstreamPipe[0] >= 0) { close(bitstreamPipe[0]); close(bitstreamPipe[1]); }
+                if (framePipe[0] >= 0) { close(framePipe[0]); close(framePipe[1]); }
+            }
+        }
+        vpuRuntimeFailed_.store(true);
+        vpuActive_ = false;
+        // Never disguise an H.264 VPU failure by continuing into the CPU BGRA
+        // decoder below. That fallback saturates S6 and hides the real worker
+        // error from both the UI and diagnostics. Non-H.264 codecs still use
+        // the legacy software path outside this branch.
+        decoderBackend_ = "cvi-vdec";
+        decoderHardware_ = false;
+        decoderFallbackReason_ = vpuFailureCategory;
+        VLOG_W("decoder backend=cvi-vdec hardware=0 codec=h264 failure=%s software_fallback=refused",
+               decoderFallbackReason_.c_str());
+        unlink(AUDIO_FIFO);
+        return false;
+    }
+
     VLOG_I("启动 ffmpeg: vf=%s af=%s size=%s ss=%s net=%d bili=%d",
            vf, af, sizeStr, ssStr, (int)isNet, (int)needHdr);
 
@@ -1155,25 +1517,72 @@ void VideoBridge::renderThreadFn() {
     const int framePixelBytes = renderToNativeVo ? 3 : fbBytesPerPixel_;
     const size_t frameBytes = (size_t)vctx_.pw * vctx_.ph * framePixelBytes;
     std::vector<uint8_t> buf(frameBytes);
+    struct VpuFrameHeader {
+        uint32_t magic, version, width, height, yStride, uvStride, yBytes, uvBytes;
+        uint64_t pts, sequence;
+    };
+    const bool renderFromVpu = vpuActive_;
+    std::vector<uint8_t> vpuY;
+    std::vector<uint8_t> vpuUv;
     uint64_t cnt = 0;
     while (renderRunning_.load()) {
-        if (renderPaused_.load()) { usleep(20000); continue; }
         if (!vctx_.fp) { usleep(5000); continue; }
+        if (renderFromVpu) {
+            VpuFrameHeader header = {};
+            const size_t headerBytes = fread(&header, 1, sizeof(header), vctx_.fp);
+            if (headerBytes != sizeof(header) || header.magic != 0x4c565046U || header.version != 1 ||
+                header.width < 2 || header.height < 2 || header.width > 4096 || header.height > 4096 ||
+                header.yStride < header.width || header.uvStride < header.width ||
+                header.yBytes != header.width * header.height ||
+                header.uvBytes != header.width * ((header.height + 1U) / 2U) ||
+                static_cast<uint64_t>(header.yBytes) + header.uvBytes > 32U * 1024U * 1024U) {
+                if (headerBytes && headerBytes != sizeof(header)) VLOG_W("VPU frame header truncated");
+                break;
+            }
+            vpuY.resize(header.yBytes);
+            vpuUv.resize(header.uvBytes);
+            if (fread(vpuY.data(), 1, vpuY.size(), vctx_.fp) != vpuY.size() ||
+                fread(vpuUv.data(), 1, vpuUv.size(), vctx_.fp) != vpuUv.size()) break;
+            if (cnt == 0) VLOG_I("VPU first frame ready");
+            // Pausing must keep draining the VPU worker pipe.  Stopping this
+            // reader can fill the pipe while the worker still owns a vendor
+            // VDEC frame, which makes a later resume depend on an internal
+            // lock/ReleaseFrame path that is not safely suspendable.  Keep the
+            // last Falcon front bitmap visible and discard the bounded amount
+            // already in flight instead.
+            const bool framePaused = renderPaused_.load();
+            if (!framePaused && renderToFalcon && FalconVideoSurfaceHost::instance().accepts(renderGeneration)) {
+                if (!FalconVideoSurfaceHost::instance().submitNv12Planes(
+                        vpuY.data(), static_cast<int>(header.yStride),
+                        vpuUv.data(), static_cast<int>(header.uvStride),
+                        static_cast<int>(header.width), static_cast<int>(header.height))) ++rgbDropped_;
+                else ++rgbDelivered_;
+            }
+            ++cnt;
+            continue;
+        }
         size_t got = fread(buf.data(), 1, frameBytes, vctx_.fp);
         if (got != frameBytes) {
             if (ferror(vctx_.fp)) VLOG_W("fread错误: %s", strerror(errno));
             else VLOG_I("视频结束，共%llu帧", (unsigned long long)cnt);
             break;
         }
-        if (renderToFalcon && FalconVideoSurfaceHost::instance().accepts(renderGeneration)) {
+        const bool framePaused = renderPaused_.load();
+        if (!framePaused && renderToFalcon && FalconVideoSurfaceHost::instance().accepts(renderGeneration)) {
             if (!FalconVideoSurfaceHost::instance().submitBgra(buf.data(), vctx_.pw, vctx_.ph, vctx_.pw * 4)) ++rgbDropped_;
             else ++rgbDelivered_;
         }
-        else if (renderToNativeVo) submitNativeVoFrame(buf.data(), vctx_.pw, vctx_.ph);
-        else if (surfaceVisible_.load()) renderFrameToRegion(buf.data(), vctx_.px, vctx_.py, vctx_.pw, vctx_.ph);
+        else if (!framePaused && renderToNativeVo) submitNativeVoFrame(buf.data(), vctx_.pw, vctx_.ph);
+        else if (!framePaused && surfaceVisible_.load()) renderFrameToRegion(buf.data(), vctx_.px, vctx_.py, vctx_.pw, vctx_.ph);
         ++cnt;
     }
-    renderRunning_.store(false);
+    const bool exitedUnexpectedly = renderRunning_.exchange(false);
+    if (renderFromVpu && cnt == 0 && exitedUnexpectedly) {
+        vpuRuntimeFailed_.store(true);
+        decoderHardware_ = false;
+        decoderBackend_ = "cvi-vdec";
+        decoderFallbackReason_ = "frame_timeout";
+    }
     VLOG_I("渲染线程退出 共%llu帧", (unsigned long long)cnt);
 }
 
@@ -1189,6 +1598,16 @@ void VideoBridge::stopVideoPipeline(bool closeFramebuffer) {
         VLOG_D("ffmpeg pid=%d 已终止", (int)vctx_.pid);
         vctx_.pid = -1;
     }
+    if (vctx_.vpuPid > 0) {
+        const pid_t workerPid = vctx_.vpuPid;
+        kill(workerPid, SIGTERM);
+        for (int attempt = 0; attempt < 30; ++attempt) {
+            if (waitpid(workerPid, nullptr, WNOHANG) == workerPid) { vctx_.vpuPid = -1; break; }
+            usleep(10000);
+        }
+        if (vctx_.vpuPid > 0) { kill(workerPid, SIGKILL); waitpid(workerPid, nullptr, 0); vctx_.vpuPid = -1; }
+        releaseS6VpuOwnership(workerPid);
+    }
     if (renderThread_.joinable()) renderThread_.join();
     {
         std::lock_guard<std::mutex> lk(videoMtx_);
@@ -1197,6 +1616,7 @@ void VideoBridge::stopVideoPipeline(bool closeFramebuffer) {
     stopAudioPlayer();
     closeNativeVo();
     if (closeFramebuffer) closeFb();
+    vpuActive_ = false;
 }
 
 void VideoBridge::stopVideoInternal() {
@@ -1257,7 +1677,7 @@ bool VideoBridge::restartVideoAtCurrentPosition(bool preservePauseState) {
 }
 
 bool VideoBridge::restartAudioAtCurrentPosition(bool preservePauseState) {
-    if (actx_.pid <= 0 || actx_.url.empty()) return false;
+    if (actx_.url.empty()) return false;
 
     const bool wasPaused = actx_.paused;
     const int64_t posMs = currentStandaloneAudioPositionMs();
@@ -1265,6 +1685,7 @@ bool VideoBridge::restartAudioAtCurrentPosition(bool preservePauseState) {
     const std::string path = actx_.url;
     const std::string dev = getAlsaDevice();
     const int64_t durationMs = actx_.durationMs;
+    const int recoveryAttempts = audioRecoveryAttempts_;
 
     stopAudioInternal();
 
@@ -1318,6 +1739,11 @@ bool VideoBridge::restartAudioAtCurrentPosition(bool preservePauseState) {
     actx_.url = path;
     actx_.outputDevice = dev;
     actx_.durationMs = durationMs;
+    audioExitState_.store(0);
+    audioRecoveryPending_.store(false);
+    audioLastPositionMs_.store(posMs);
+    audioRecoveryAttempts_ = recoveryAttempts;
+    audioNextRecoveryMs_ = 0;
     audioMonRunning_.store(true);
     audioMonThread_ = std::thread(&VideoBridge::audioMonitorFn, this);
 
@@ -1327,8 +1753,9 @@ bool VideoBridge::restartAudioAtCurrentPosition(bool preservePauseState) {
         actx_.pauseAt = nowMs();
     }
 
-    VLOG_I("独立音频已按当前位置重启 pos=%lldms dev=%s paused=%d",
-           (long long)posMs, dev.c_str(), preservePauseState && wasPaused ? 1 : 0);
+    VLOG_I("audio restart pos=%lldms route=%s paused=%d attempt=%d",
+           (long long)posMs, loli_audio::RedactedRouteKind(dev),
+           preservePauseState && wasPaused ? 1 : 0, recoveryAttempts);
     return true;
 }
 
@@ -1790,19 +2217,82 @@ void VideoBridge::play(JQUTIL_NS::JQFunctionInfo& info) {
     stopVideoInternal();
     videoPath_ = path;
     tDuration_ = probeDurationMs(path);
-    const S6DecoderProbeResult& decoderProbe = probeS6DecoderOnce();
+    std::string mediaProbePath = path;
+    const std::string proxyMarker = "/__video_proxy__/";
+    const size_t proxyAt = path.find(proxyMarker);
+    bool resolvedProxyTarget = false;
+    ProxyTarget resolvedTarget;
+    if (proxyAt != std::string::npos) {
+        const std::string token = path.substr(proxyAt + proxyMarker.size());
+        if (getProxyTarget(token, resolvedTarget) && !resolvedTarget.url.empty()) {
+            mediaProbePath = resolvedTarget.url;
+            resolvedProxyTarget = true;
+        }
+    }
+    // A valid source hint is supplied by the Bilibili quality selector before
+    // play(). It is deliberately consumed before any ffprobe: probing the
+    // local HTTP proxy is synchronous on QuickJS's UI thread and can take many
+    // seconds on a cold connection, allowing the initiating tap's trailing
+    // event to land on the newly-mounted pause control. The isolated VDEC
+    // worker remains the authority for codec/first-frame validation and emits
+    // each decoded frame's real dimensions.
+    const bool usedLocalProxyProbe = proxyAt != std::string::npos;
+    const bool usedSourceHint = sourceHintValid_ && sourceHintWidth_ >= 16 && sourceHintHeight_ >= 16;
+    S6MediaProbe mediaProbe;
+    if (usedSourceHint) {
+        mediaProbe.codec = sourceHintCodec_;
+        mediaProbe.width = sourceHintWidth_;
+        mediaProbe.height = sourceHintHeight_;
+        mediaProbe.fpsNumerator = sourceHintFpsNumerator_ ? sourceHintFpsNumerator_ : 25;
+        mediaProbe.fpsDenominator = sourceHintFpsDenominator_ ? sourceHintFpsDenominator_ : 1;
+        mediaProbe.valid = mediaProbe.codec == "h264" || mediaProbe.codec == "hevc" ||
+                           mediaProbe.codec == "vp9" || mediaProbe.codec == "mpeg4";
+        if (!mediaProbe.valid) mediaProbe.errorCategory = "unsupported_codec";
+    } else {
+        mediaProbe = probeS6Media(usedLocalProxyProbe ? path : mediaProbePath,
+            (!usedLocalProxyProbe && resolvedProxyTarget) ? resolvedTarget.headers : std::vector<std::string>{});
+    }
+    if (!usedSourceHint && usedLocalProxyProbe && !mediaProbe.valid) {
+        // The first range request can race a cold upstream connection. One
+        // bounded retry uses the same authoritative proxy after it has seen
+        // the initial request; never spin or keep probing during seek/mode
+        // changes.
+        usleep(100000);
+        mediaProbe = probeS6Media(path);
+    }
+    sourceHintValid_ = false;
+    VLOG_I("media probe valid=%d codec=%s dimensions=%dx%d fps=%u/%u source=%s error=%s",
+           mediaProbe.valid ? 1 : 0, mediaProbe.codec.c_str(), mediaProbe.width, mediaProbe.height,
+           mediaProbe.fpsNumerator, mediaProbe.fpsDenominator,
+           usedSourceHint ? "hint" : (usedLocalProxyProbe ? "local_proxy" :
+               (resolvedProxyTarget ? "resolved_proxy" :
+                   (proxyAt != std::string::npos ? "local_proxy" : "direct"))),
+           mediaProbe.errorCategory.c_str());
     decoderBackend_ = "software";
     decoderHardware_ = false;
-    decoderFallbackReason_ = decoderProbe.reason;
-    if (path.find("hevc") != std::string::npos || path.find("h265") != std::string::npos) decoderCodec_ = "hevc";
-    else if (path.find("vp9") != std::string::npos) decoderCodec_ = "vp9";
-    else if (path.find(".mp4") != std::string::npos || path.find(".m4s") != std::string::npos || isHttpUrl(path)) decoderCodec_ = "h264";
-    else decoderCodec_ = "unknown";
+    decoderFallbackReason_.clear();
+    vpuActive_ = false;
+    vpuAttempted_ = false;
+    vpuRuntimeFailed_.store(false);
+    decoderCodec_ = mediaProbe.codec == "h264" ? "h264" :
+                    (mediaProbe.codec == "hevc" || mediaProbe.codec == "h265") ? "hevc" :
+                    mediaProbe.codec == "vp9" ? "vp9" :
+                    mediaProbe.codec == "mpeg4" ? "mpeg4" : "unknown";
+    vpuSourceWidth_ = mediaProbe.width;
+    vpuSourceHeight_ = mediaProbe.height;
+    vpuFpsNumerator_ = mediaProbe.fpsNumerator;
+    vpuFpsDenominator_ = mediaProbe.fpsDenominator;
+    if (!mediaProbe.valid) decoderFallbackReason_ = "demux_abi_mismatch";
+    else if (decoderCodec_ != "h264") decoderFallbackReason_ = "unsupported_codec";
     VLOG_I("decoder backend=%s hardware=%d codec=%s fallback=%s",
            decoderBackend_.c_str(), (int)decoderHardware_, decoderCodec_.c_str(), decoderFallbackReason_.c_str());
 
-    // 探测源是否包含音频流
-    {
+    // Network playback already uses optional audio mapping and a separate
+    // DASH audio URL when supplied. A synchronous network ffprobe here only
+    // blocks the UI and its result never changes pipeline construction.
+    if (isHttpUrl(path)) {
+        VLOG_I("音频流探测: 网络流(跳过探测)");
+    } else {
         char cmd[2048];
         snprintf(cmd, sizeof(cmd),
             "ffprobe -v quiet -select_streams a -show_entries stream=codec_type -of csv=p=0 \"%s\" 2>/dev/null",
@@ -1816,7 +2306,7 @@ void VideoBridge::play(JQUTIL_NS::JQFunctionInfo& info) {
             }
             pclose(afp);
         }
-        VLOG_I("音频流探测: %s", hasAudio ? "有音频流" : (isHttpUrl(path) ? "网络流(跳过探测)" : "无音频流(纯视频)"));
+        VLOG_I("音频流探测: %s", hasAudio ? "有音频流" : "无音频流(纯视频)");
     }
 
     bool useRgb = false;
@@ -1877,6 +2367,11 @@ void VideoBridge::play(JQUTIL_NS::JQFunctionInfo& info) {
     usleep(100000);  // 100ms
     startAudioPlayer();
 
+    // Do not synchronously wait for a network first frame on QuickJS's UI
+    // thread. A cold local proxy can legitimately need more than two seconds;
+    // killing the worker at that boundary races a valid stream and leaves the
+    // initiating touch queued. The render thread owns first-frame validation
+    // and reports an eventual EOF/error without software H.264 fallback.
     tStart_=nowMs(); tPausedAcc_=0; tPauseAt_=0; tSeekBase_=0;
     renderRunning_.store(true);
     renderPaused_.store(false);
@@ -1907,7 +2402,10 @@ void VideoBridge::pause(JQUTIL_NS::JQFunctionInfo& info) {
     if (!renderRunning_.load()) return;
     renderPaused_.store(true);
     tPauseAt_ = nowMs();
-    // 同时暂停 ffmpeg（SIGSTOP）保持音视频同步暂停
+    // Stop only the upstream demux/audio producers.  The VPU worker must stay
+    // runnable so it can release every vendor frame and drain the finite
+    // amount of already-submitted input.  renderThreadFn keeps consuming its
+    // pipe while preserving the last presented Falcon frame.
     if (vctx_.pid  > 0) kill(vctx_.pid,  SIGSTOP);
     if (vctx_.apid > 0) kill(vctx_.apid, SIGSTOP);
     VLOG_I("pause");
@@ -2037,6 +2535,9 @@ void VideoBridge::seek(JQUTIL_NS::JQFunctionInfo& info) {
 //  设备变化检测（getInfo 调用频率约 1~2 秒/次，顺便扫描）
 // ============================================================
 void VideoBridge::CheckAudioOutputChange() {
+    const int64_t scanNow = nowMs();
+    if (scanNow < audioOutputNextScanMs_) return;
+    audioOutputNextScanMs_ = scanNow + 1500;
     AudioOutputSnapshot next = audioOutputMgr_.Scan();
     if (next.signature == audioSnapshot_.signature) return;
 
@@ -2087,6 +2588,16 @@ void VideoBridge::getInfo(JQUTIL_NS::JQFunctionInfo& info) {
     JSValue obj = JS_NewObject(ctx);
     JS_SetPropertyStr(ctx, obj, "position", JS_NewInt64(ctx, pos));
     JS_SetPropertyStr(ctx, obj, "duration",  JS_NewInt64(ctx, tDuration_));
+    JS_SetPropertyStr(ctx, obj, "decoderBackend", JS_NewString(ctx, decoderBackend_.c_str()));
+    JS_SetPropertyStr(ctx, obj, "decoderHardware", JS_NewBool(ctx, decoderHardware_));
+    JS_SetPropertyStr(ctx, obj, "codec", JS_NewString(ctx, decoderCodec_.c_str()));
+    JS_SetPropertyStr(ctx, obj, "driverVersion", JS_NewString(ctx, decoderHardware_ ? "0.6.0" : ""));
+    JS_SetPropertyStr(ctx, obj, "workerState", JS_NewString(ctx,
+        vctx_.vpuPid > 0 ? (renderPaused_.load() ? "draining" : "running") : "stopped"));
+    JS_SetPropertyStr(ctx, obj, "fallbackReason", JS_NewString(ctx, decoderFallbackReason_.c_str()));
+    JS_SetPropertyStr(ctx, obj, "decodedFrames", JS_NewInt64(ctx, rgbDelivered_ + rgbDropped_));
+    JS_SetPropertyStr(ctx, obj, "presentedFrames", JS_NewInt64(ctx, rgbDelivered_));
+    JS_SetPropertyStr(ctx, obj, "droppedFrames", JS_NewInt64(ctx, rgbDropped_));
     info.GetReturnValue().Set(obj);
 }
 
@@ -2220,9 +2731,23 @@ void VideoBridge::audioMonitorFn() {
         // 方式1：进程退出检测
         int st;
         if (waitpid(actx_.pid,&st,WNOHANG)>0) {
-            VLOG_I("音频进程 pid=%d 自然结束",(int)actx_.pid);
+            const int64_t lastPosition = currentStandaloneAudioPositionMs();
+            const bool reachedEnd = actx_.durationMs > 0 &&
+                lastPosition >= std::max<int64_t>(0, actx_.durationMs - 2000);
+            VLOG_I("audio process_exit route=%s result=%s",
+                   loli_audio::RedactedRouteKind(actx_.outputDevice),
+                   reachedEnd ? "ended" : "failed");
             actx_.pid=-1; actx_.paused=false;
-            continue;
+            audioLastPositionMs_.store(lastPosition);
+            audioExitState_.store(reachedEnd ? 1 : 2);
+            if (!reachedEnd && loli_audio::IsBluetoothPcm(actx_.outputDevice) &&
+                audioRecoveryAttempts_ < 3) {
+                audioRecoveryAttempts_++;
+                audioNextRecoveryMs_ = nowMs() + 500LL * audioRecoveryAttempts_;
+                audioRecoveryPending_.store(true);
+            }
+            audioMonRunning_.store(false);
+            return;
         }
 
         // 方式2：基于时长的兜底检测
@@ -2237,6 +2762,11 @@ void VideoBridge::audioMonitorFn() {
                 kill(-actx_.pid, SIGKILL);
                 waitpid(actx_.pid, nullptr, 0);
                 actx_.pid=-1; actx_.paused=false;
+                audioLastPositionMs_.store(actx_.durationMs);
+                audioExitState_.store(1);
+                audioRecoveryPending_.store(false);
+                audioMonRunning_.store(false);
+                return;
             }
         }
     }
@@ -2258,6 +2788,11 @@ void VideoBridge::stopAudioInternal() {
     actx_.pauseAt=0;
     actx_.url.clear();
     actx_.outputDevice.clear();
+    audioExitState_.store(0);
+    audioRecoveryPending_.store(false);
+    audioLastPositionMs_.store(0);
+    audioRecoveryAttempts_ = 0;
+    audioNextRecoveryMs_ = 0;
 }
 
 void VideoBridge::playAudio(JQUTIL_NS::JQFunctionInfo& info) {
@@ -2266,7 +2801,7 @@ void VideoBridge::playAudio(JQUTIL_NS::JQFunctionInfo& info) {
     const char* pc=JS_ToCString(ctx,info[0]);
     if (!pc) { info.GetReturnValue().Set(JS_NewBool(ctx,false)); return; }
     std::string path=pc; JS_FreeCString(ctx,pc);
-    VLOG_I("playAudio: %s", path.c_str());
+    VLOG_I("playAudio source=%s", isHttpUrl(path) ? "network" : "local");
     stopAudioInternal();
     std::string dev=getAlsaDevice();
     // 优先用前端传入的时长，ffprobe 仅作为本地文件的兜底
@@ -2299,9 +2834,15 @@ void VideoBridge::playAudio(JQUTIL_NS::JQFunctionInfo& info) {
     actx_.pid=pid; actx_.paused=false;
     actx_.seekMs=0; actx_.durationMs=durationMs; actx_.startMs=nowMs(); actx_.pauseAcc=0; actx_.pauseAt=0;
     actx_.url=path; actx_.outputDevice=dev;
+    audioExitState_.store(0);
+    audioRecoveryPending_.store(false);
+    audioLastPositionMs_.store(0);
+    audioRecoveryAttempts_ = 0;
+    audioNextRecoveryMs_ = 0;
     audioMonRunning_.store(true);
     audioMonThread_=std::thread(&VideoBridge::audioMonitorFn,this);
-    VLOG_I("playAudio 启动 pid=%d durationMs=%lld", (int)pid, (long long)durationMs);
+    VLOG_I("playAudio pid=%d durationMs=%lld route=%s", (int)pid,
+           (long long)durationMs, loli_audio::RedactedRouteKind(dev));
     info.GetReturnValue().Set(JS_NewBool(ctx,true));
 }
 
@@ -2312,8 +2853,9 @@ void VideoBridge::resumeAudio(JQUTIL_NS::JQFunctionInfo& info) {
     if (actx_.pid>0&&actx_.paused) {
         const std::string nextDev = getAlsaDevice();
         if (!actx_.outputDevice.empty() && !actx_.url.empty() && nextDev != actx_.outputDevice) {
-            VLOG_I("resumeAudio: 输出设备变化 %s -> %s，按当前位置重启独立音频",
-                   actx_.outputDevice.c_str(), nextDev.c_str());
+            VLOG_I("resumeAudio route_change %s -> %s",
+                   loli_audio::RedactedRouteKind(actx_.outputDevice),
+                   loli_audio::RedactedRouteKind(nextDev));
             restartAudioAtCurrentPosition(false);
             return;
         }
@@ -2334,11 +2876,15 @@ void VideoBridge::seekAudio(JQUTIL_NS::JQFunctionInfo& info) {
 void VideoBridge::getAudioInfo(JQUTIL_NS::JQFunctionInfo& info) {
     // 纯音频播放链也需要参与设备变化检测，否则 QQ 音乐/文件管理不会自动暂停
     CheckAudioOutputChange();
+    if (actx_.pid <= 0 && audioRecoveryPending_.load() && !actx_.url.empty() &&
+        nowMs() >= audioNextRecoveryMs_) {
+        restartAudioAtCurrentPosition(false);
+    }
 
     JSContext* ctx=info.GetContext();
     bool playing=(actx_.pid>0&&!actx_.paused);
     bool paused=(actx_.pid>0&&actx_.paused);
-    int64_t pos=0;
+    int64_t pos=currentStandaloneAudioPositionMs();
     if (actx_.pid>0) {
         int64_t elapsed=nowMs()-actx_.startMs;
         int64_t acc=actx_.pauseAcc;
@@ -2352,6 +2898,14 @@ void VideoBridge::getAudioInfo(JQUTIL_NS::JQFunctionInfo& info) {
     JS_SetPropertyStr(ctx,obj,"duration",JS_NewInt64(ctx,actx_.durationMs));
     JS_SetPropertyStr(ctx,obj,"playing",JS_NewBool(ctx,playing));
     JS_SetPropertyStr(ctx,obj,"paused",JS_NewBool(ctx,paused));
+    const int exitState = audioExitState_.load();
+    JS_SetPropertyStr(ctx,obj,"ended",JS_NewBool(ctx,exitState == 1));
+    JS_SetPropertyStr(ctx,obj,"failed",JS_NewBool(ctx,exitState == 2));
+    JS_SetPropertyStr(ctx,obj,"routeState",JS_NewString(ctx,
+        audioRecoveryPending_.load() ? "recovering" :
+        (exitState == 2 ? "error" : (playing || paused ? "ready" : "idle"))));
+    JS_SetPropertyStr(ctx,obj,"outputType",JS_NewString(ctx,
+        loli_audio::RedactedRouteKind(actx_.outputDevice)));
     info.GetReturnValue().Set(obj);
 }
 
@@ -2465,6 +3019,11 @@ void VideoBridge::setPlaybackRate(JQUTIL_NS::JQFunctionInfo& info) {
     if (rate<0.25) rate=0.25;
     if (rate>5.0) rate=5.0;
     VLOG_I("setPlaybackRate: %.2fx", rate);
+    if (std::fabs(rate - playbackSpeed_) < 0.0001) {
+        audioPlaybackRate_ = rate;
+        info.GetReturnValue().Set(JS_NewBool(ctx, true));
+        return;
+    }
     playbackSpeed_=rate;
     audioPlaybackRate_=rate;
     bool ok = true;
@@ -2889,10 +3448,9 @@ void VideoBridge::startMediaKeyMonitor() {
 }
 
 void VideoBridge::stopMediaKeyMonitor() {
-    if (!mediaKeyRunning_.load()) return;
-    mediaKeyRunning_.store(false);
+    const bool wasRunning = mediaKeyRunning_.exchange(false);
     
-    if (mediaKeyWakeupFd_[1] >= 0) {
+    if (wasRunning && mediaKeyWakeupFd_[1] >= 0) {
         write(mediaKeyWakeupFd_[1], "q", 1);
     }
 
@@ -2939,6 +3497,10 @@ void VideoBridge::mediaKeyMonitorFn() {
             break;
         }
 
+        if (pfd[0].revents & (POLLERR | POLLHUP | POLLNVAL)) {
+            mediaKeyRunning_.store(false);
+            break;
+        }
         if (!(pfd[0].revents & POLLIN)) {
             continue;
         }
@@ -2979,6 +3541,12 @@ void VideoBridge::mediaKeyMonitorFn() {
 }
 
 void VideoBridge::pollMediaKeys(JQUTIL_NS::JQFunctionInfo& info) {
+    const int64_t scanNow = nowMs();
+    if (!mediaKeyRunning_.load() && scanNow >= mediaKeyNextScanMs_) {
+        stopMediaKeyMonitor();
+        mediaKeyNextScanMs_ = scanNow + 3000;
+        startMediaKeyMonitor();
+    }
     JSContext* ctx = info.GetContext();
     JSValue arr = JS_NewArray(ctx);
     int idx = 0;
@@ -3020,6 +3588,34 @@ static std::string surfaceObjectString(JSContext* ctx, JSValueConst object, cons
     JSValue value = JS_GetPropertyStr(ctx, object, name); std::string result;
     if (JS_IsString(value)) { const char* raw = JS_ToCString(ctx, value); if (raw) { result = raw; JS_FreeCString(ctx, raw); } }
     JS_FreeValue(ctx, value); return result;
+}
+
+void VideoBridge::setSourceInfo(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext();
+    sourceHintValid_ = false;
+    sourceHintCodec_.clear();
+    sourceHintWidth_ = sourceHintHeight_ = 0;
+    sourceHintFpsNumerator_ = sourceHintFpsDenominator_ = 0;
+    if (info.Length() >= 1 && JS_IsObject(info[0])) {
+        std::string codec = surfaceObjectString(ctx, info[0], "codec");
+        std::transform(codec.begin(), codec.end(), codec.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (codec.find("avc1") != std::string::npos || codec == "avc" || codec == "h.264") codec = "h264";
+        else if (codec.find("hev1") != std::string::npos || codec.find("hvc1") != std::string::npos || codec == "h265") codec = "hevc";
+        const int width = surfaceObjectInt(ctx, info[0], "width");
+        const int height = surfaceObjectInt(ctx, info[0], "height");
+        const int fpsNumerator = surfaceObjectInt(ctx, info[0], "fpsNumerator");
+        const int fpsDenominator = surfaceObjectInt(ctx, info[0], "fpsDenominator", 1);
+        if ((codec == "h264" || codec == "hevc" || codec == "vp9" || codec == "mpeg4") &&
+            width >= 16 && height >= 16 && width <= 4096 && height <= 4096) {
+            sourceHintCodec_ = codec;
+            sourceHintWidth_ = width;
+            sourceHintHeight_ = height;
+            sourceHintFpsNumerator_ = static_cast<uint32_t>(std::max(0, fpsNumerator));
+            sourceHintFpsDenominator_ = static_cast<uint32_t>(std::max(1, fpsDenominator));
+            sourceHintValid_ = true;
+        }
+    }
+    info.GetReturnValue().Set(JS_NewBool(ctx, sourceHintValid_));
 }
 
 static VideoBridge::SurfaceRect readS6SurfaceRect(JSContext* ctx, JSValueConst owner, const char* property) {
@@ -3763,6 +4359,7 @@ JSValue VideoBridge::CreateClass(JQUTIL_NS::JQModuleEnv* env) {
     tpl->SetProtoMethod("setMuted",         &VideoBridge::setMuted);
     tpl->SetProtoMethod("setRotate",        &VideoBridge::setRotate);
     tpl->SetProtoMethod("setScaleMode",     &VideoBridge::setScaleMode);
+    tpl->SetProtoMethod("setSourceInfo",    &VideoBridge::setSourceInfo);
     tpl->SetProtoMethod("setAudioTrack",    &VideoBridge::setAudioTrack);
     tpl->SetProtoMethod("listAudioDevices", &VideoBridge::listAudioDevices);
     tpl->SetProtoMethod("setAudioOutput",   &VideoBridge::setAudioOutput);

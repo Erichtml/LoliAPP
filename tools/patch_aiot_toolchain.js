@@ -3,6 +3,13 @@ const path = require('path');
 
 const uiRoot = path.resolve(__dirname, '..', 'ui');
 const repoRoot = path.resolve(uiRoot, '..');
+const requestedNativeTarget = String(
+  process.env.LOLIAPP_NATIVE_TARGET ||
+  (process.env.ISCVI === 'true' ? 's6' : 'x7')
+).toLowerCase();
+if (requestedNativeTarget !== 'x7' && requestedNativeTarget !== 's6' && requestedNativeTarget !== 'y07') {
+  throw new Error('Unsupported native target: ' + requestedNativeTarget);
+}
 function patch(relativePath, transform) {
   const file = path.join(uiRoot, relativePath);
   const before = fs.readFileSync(file, 'utf8');
@@ -45,6 +52,11 @@ patch('node_modules/aiot-vue-cli/src/steps/manifest.js', source => {
       '  // LOLIAPP_RIME_LICENSES: ship notices and full license texts with the archive.',
       "  fs.cpSync(path.resolve(rimeProject, 'licenses'), path.resolve(rimeTarget, 'licenses'), { recursive: true });",
       "  fs.copyFileSync(path.resolve(rimeProject, 'THIRD_PARTY_NOTICES.md'), path.resolve(rimeTarget, 'THIRD_PARTY_NOTICES.md'));",
+      "  const vcodecTarget = path.resolve(DIST_DIR, 'vcodec');",
+      "  fs.rmSync(vcodecTarget, { recursive: true, force: true });",
+      requestedNativeTarget === 's6'
+        ? "  fs.cpSync(path.resolve(appInfo.getAppRoot(), '..', 'vcodec', 's6'), path.resolve(vcodecTarget, 's6'), { recursive: true });"
+        : "  // X7 deliberately carries no CV1826 module or worker; Y07 follows the same RK3562 boundary.",
       ''
     ].join('\n') + source.slice(blockEnd);
   }
@@ -63,17 +75,15 @@ patch('node_modules/aiot-vue-cli/src/steps/manifest.js', source => {
     '  // LOLIAPP_RIME_LICENSES: ship notices and full license texts with the archive.',
     "  fs.cpSync(path.resolve(rimeProject, 'licenses'), path.resolve(rimeTarget, 'licenses'), { recursive: true });",
     "  fs.copyFileSync(path.resolve(rimeProject, 'THIRD_PARTY_NOTICES.md'), path.resolve(rimeTarget, 'THIRD_PARTY_NOTICES.md'));",
+    "  const vcodecTarget = path.resolve(DIST_DIR, 'vcodec');",
+    "  fs.rmSync(vcodecTarget, { recursive: true, force: true });",
+    requestedNativeTarget === 's6'
+      ? "  fs.cpSync(path.resolve(appInfo.getAppRoot(), '..', 'vcodec', 's6'), path.resolve(vcodecTarget, 's6'), { recursive: true });"
+      : "  // X7 deliberately carries no CV1826 module or worker; Y07 follows the same RK3562 boundary.",
     marker,
   ].join('\n'));
 });
 
-const requestedNativeTarget = String(
-  process.env.LOLIAPP_NATIVE_TARGET ||
-  (process.env.ISCVI === 'true' ? 's6' : 'x7')
-).toLowerCase();
-if (requestedNativeTarget !== 'x7' && requestedNativeTarget !== 's6') {
-  throw new Error('Unsupported native target: ' + requestedNativeTarget);
-}
 const nativeSource = path.join(
   repoRoot,
   'jsapi',

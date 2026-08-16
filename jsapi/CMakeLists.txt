@@ -98,6 +98,20 @@ set(CMAKE_LINK_DEPENDS_USE_LINKER 0)
 set(LIB_NAME jsapi_bridge)
 set(MID_LIB_NAME iot_sdk_lib)
 
+set(LOLIAPP_NATIVE_TARGET "$ENV{LOLIAPP_NATIVE_TARGET}")
+string(TOLOWER "${LOLIAPP_NATIVE_TARGET}" LOLIAPP_NATIVE_TARGET)
+if(LOLIAPP_NATIVE_TARGET STREQUAL "y07")
+    if(NOT DETECTED_PROCESSOR STREQUAL "aarch64")
+        message(FATAL_ERROR "Y07 target requires the AArch64 toolchain")
+    endif()
+    add_compile_definitions(LOLI_PLATFORM_RK3562_Y07=1)
+elseif(LOLIAPP_NATIVE_TARGET STREQUAL "s6")
+    add_compile_definitions(LOLI_PLATFORM_CVI_S6=1)
+else()
+    add_compile_definitions(LOLI_PLATFORM_RK3562_X7=1)
+endif()
+message("Target platform: ${LOLIAPP_NATIVE_TARGET}")
+
 set(IOT_UI_SDK_PATH "${CMAKE_SOURCE_DIR}/iot-miniapp-sdk")
 
 # 根据目标架构选择源码/头文件目录
@@ -190,6 +204,26 @@ else()
     set(SOURCES ${BASE_SOURCES} ${S6_SOURCES})
 endif()
 add_library(${LIB_NAME} SHARED ${SOURCES})
+
+# S6-only isolated CV1826 VDEC worker.  It deliberately stays outside the
+# miniapp/Falcon process and resolves the device vendor MPI libraries at
+# runtime, so a firmware-specific decoder failure cannot corrupt QuickJS.
+if(DETECTED_PROCESSOR STREQUAL "arm")
+    add_executable(loli_s6_vdec_worker
+        "${CMAKE_SOURCE_DIR}/../tools/s6_vpu/s6_vdec_worker.cpp"
+        "${CMAKE_SOURCE_DIR}/../tools/s6_vpu/cvi_sys_guard.cpp"
+    )
+    target_include_directories(loli_s6_vdec_worker PRIVATE
+        "${CMAKE_SOURCE_DIR}/../tools/s6_vpu"
+    )
+    target_link_libraries(loli_s6_vdec_worker PRIVATE pthread dl)
+    target_link_options(loli_s6_vdec_worker PRIVATE
+        -Wl,--export-dynamic
+        -static-libstdc++
+        -static-libgcc
+        -Wl,--sysroot=${CMAKE_SYSROOT}
+    )
+endif()
 
 # 包含所有依赖库头文件
 target_include_directories(${LIB_NAME} PRIVATE)

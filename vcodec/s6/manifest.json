@@ -1,0 +1,54 @@
+{
+  "formatVersion": 1,
+  "packageId": "cv1826-vcodec-compat-0.6.0",
+  "moduleVersion": "0.6.0",
+  "boardModel": "Cvitek Cv1826 for Youdao Plum V0 version",
+  "kernelRelease": "4.19.164-tag--g98c5e35349c5",
+  "architecture": "ELF32 ARM EABI5 hard-float",
+  "moduleVermagic": "4.19.164-tag--g98c5e35349c5 SMP preempt mod_unload ARMv7 p2v8",
+  "vendorRuntime": [
+    "libsys.so",
+    "libvdec.so",
+    "libcvi_vcodec.so",
+    "libvpu.so",
+    "libcvitracer.so",
+    "libcvi_jpeg.so"
+  ],
+  "files": [
+    {
+      "path": "cv182x_vcodec_compat.ko",
+      "size": 26520,
+      "sha256": "96e13aa0c240152c6ac25ff52605482db8d1dacd64984c4f321c39c7ed29f61b"
+    },
+    {
+      "path": "loli_s6_vdec_worker",
+      "size": 991264,
+      "sha256": "ad8876485cea0d964944c7b15ee2a70c5ef9b8d90e9f091e06709627751bf520"
+    },
+    {
+      "path": "SOURCE_NOTICE.md",
+      "size": 1543,
+      "sha256": "c73cf983a86f3006d1afe66f51abd892b1cadbddbdf7567672879af90db2ec69"
+    },
+    {
+      "path": "source/cv182x_vcodec_compat.c",
+      "size": 32742,
+      "sha256": "08bf339e0f9bc635fad88f1b8bd16f3036e2ddd4e4544db7915f001137e3aacd"
+    },
+    {
+      "path": "source/cv182x_vcodec_abi.h",
+      "size": 4198,
+      "sha256": "8e3c1e1a3065be8fa24e8d4846c29dd3bf4ef19fc7504654f809ce27f0ee2558"
+    },
+    {
+      "path": "LICENSES/module-GPL-2.0.txt",
+      "size": 18092,
+      "sha256": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643"
+    },
+    {
+      "path": "LICENSES/worker-MIT.txt",
+      "size": 1077,
+      "sha256": "b3eb7aa7b85d2bc8f7769af7cce51db7557212cd9786319aa016820df57cbdde"
+    }
+  ]
+}

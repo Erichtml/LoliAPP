@@ -135,6 +135,7 @@ public:
     void setMuted(JQUTIL_NS::JQFunctionInfo& info);  // true=静音,false=出声
     void setRotate(JQUTIL_NS::JQFunctionInfo& info);
     void setScaleMode(JQUTIL_NS::JQFunctionInfo& info);
+    void setSourceInfo(JQUTIL_NS::JQFunctionInfo& info);
     void setAudioTrack(JQUTIL_NS::JQFunctionInfo& info);  // 设置独立音轨URL  // true=横屏(旋转270°),false=竖屏(不旋转)
     void setPlaybackRate(JQUTIL_NS::JQFunctionInfo& info);  // (rate: 0.25~5.0)
     void getProxyUrl(JQUTIL_NS::JQFunctionInfo& info);    // (url, [referer], [userAgent], [origin])
@@ -181,6 +182,7 @@ private:
     // ── 视频内部 ─────────────────────────────────────────────
     struct VideoCtx {
         pid_t   pid    = -1;   // ffmpeg 统一进程（视频+音频通过FIFO）
+        pid_t   vpuPid = -1;   // isolated CV1826 VDEC worker
         FILE*   fp     = nullptr;
         pid_t   apid   = -1;   // aplay/bluealsa-aplay 进程
         std::string audioDevice; // 当前视频音频输出设备
@@ -210,6 +212,19 @@ private:
     std::string decoderCodec_ = "unknown";
     std::string decoderFallbackReason_;
     bool decoderHardware_ = false;
+    bool vpuActive_ = false;
+    bool vpuAttempted_ = false;
+    std::atomic<bool> vpuRuntimeFailed_{false};
+    int vpuSourceWidth_ = 0;
+    int vpuSourceHeight_ = 0;
+    uint32_t vpuFpsNumerator_ = 25;
+    uint32_t vpuFpsDenominator_ = 1;
+    bool sourceHintValid_ = false;
+    std::string sourceHintCodec_;
+    int sourceHintWidth_ = 0;
+    int sourceHintHeight_ = 0;
+    uint32_t sourceHintFpsNumerator_ = 0;
+    uint32_t sourceHintFpsDenominator_ = 0;
     void resetRgbSlotsLocked();
     bool copyFrameToRgbSurface(const uint8_t* frame, size_t bytes, int64_t ptsMs);
     bool restartForSurfaceMode(bool inlineRgb, const SurfaceRect& target, bool paused, int64_t& positionMs);
@@ -277,6 +292,7 @@ private:
     // ── 声卡检测（从 musicd 移植）─────────────────────────────
     AudioOutputManager   audioOutputMgr_;
     AudioOutputSnapshot  audioSnapshot_;
+    int64_t              audioOutputNextScanMs_ = 0;
     std::string          manualOutputName_;   // 用户手动选择的设备名
 
     bool    refreshDisplayGeometry();
@@ -353,6 +369,13 @@ private:
         std::string outputDevice; // 当前独立音频绑定的输出设备
     } actx_;
 
+    // 0=active/stopped, 1=ended normally, 2=output/decode failure.
+    std::atomic<int> audioExitState_{0};
+    std::atomic<bool> audioRecoveryPending_{false};
+    std::atomic<int64_t> audioLastPositionMs_{0};
+    int audioRecoveryAttempts_ = 0;
+    int64_t audioNextRecoveryMs_ = 0;
+
     std::thread audioMonThread_;
     std::atomic<bool> audioMonRunning_{false};
 
@@ -365,6 +388,7 @@ private:
     int  mediaKeyWakeupFd_[2] = {-1, -1};
     std::thread mediaKeyThread_;
     std::atomic<bool> mediaKeyRunning_{false};
+    int64_t mediaKeyNextScanMs_ = 0;
     std::mutex mediaKeyMutex_;
     std::queue<MediaKeyEvent> mediaKeyQueue_;
 
