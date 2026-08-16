@@ -1,23 +1,23 @@
 <template>
-  <div class="app">
+  <div class="app" :class="compactPortrait ? 'y07-portrait-page gallery-y07-portrait' : ''">
     <!-- 媒体网格 -->
-    <scroller class="grid-scroller" @loadmore="onLoadMore" loadmoreoffset="400">
-      <div class="grid" :style="gridStyle">
-        <div v-for="(row, ri) in gridRows" :key="ri" class="grid-row">
+    <scroller class="grid-scroller" @loadmore="onLoadMore" loadmoreoffset="400" :class="y07Classes('grid-scroller')">
+      <div class="grid" :style="gridStyle" :class="y07Classes('grid')">
+        <div v-for="(row, ri) in gridRows" :key="ri" class="grid-row" :class="y07Classes('grid-row')">
           <div v-for="(item, ci) in row" :key="ci">
             <div
               v-if="item"
               class="grid-cell"
               :style="gridCellStyle"
               @click="onMediaClick(item)"
-            >
+             :class="y07Classes('grid-cell')">
               <div
                 v-if="item.kind === 'camera-entry'"
                 class="camera-entry"
                 :style="thumbStyle"
-              >
-                <text class="camera-entry-icon">+</text>
-                <text class="camera-entry-text">拍照</text>
+               :class="y07Classes('camera-entry')">
+                <text class="camera-entry-icon" :class="y07Classes('camera-entry-icon')">+</text>
+                <text class="camera-entry-text" :class="y07Classes('camera-entry-text')">拍照</text>
               </div>
               <image
                 v-else-if="item.kind === 'image'"
@@ -26,7 +26,7 @@
                 :src="'file://' + item.path"
                 resize="cover"
                 quality="60"
-              ></image>
+               :class="y07Classes('thumb')"></image>
               <image
                 v-else-if="item.thumbReady && item.thumbPath"
                 class="thumb"
@@ -34,118 +34,119 @@
                 :src="'file://' + item.thumbPath"
                 resize="cover"
                 quality="60"
-              ></image>
-              <div v-else class="video-thumb" :style="thumbStyle">
-                <text class="video-thumb-icon">▶</text>
-                <text class="video-thumb-name">{{ item.name }}</text>
+               :class="y07Classes('thumb')"></image>
+              <div v-else class="video-thumb" :style="thumbStyle" :class="y07Classes('video-thumb')">
+                <text class="video-thumb-icon" :class="y07Classes('video-thumb-icon')">▶</text>
+                <text class="video-thumb-name" :class="y07Classes('video-thumb-name')">{{ item.name }}</text>
               </div>
-              <div v-if="item.kind === 'video' && item.durationText" class="video-duration">
-                <text class="video-duration-text">{{ item.durationText }}</text>
+              <div v-if="item.kind === 'video' && item.durationText" class="video-duration" :class="y07Classes('video-duration')">
+                <text class="video-duration-text" :class="y07Classes('video-duration-text')">{{ item.durationText }}</text>
               </div>
-              <div v-if="item.kind === 'video'" class="video-badge">
-                <text class="video-badge-text">视频</text>
+              <div v-if="item.kind === 'video'" class="video-badge" :class="y07Classes('video-badge')">
+                <text class="video-badge-text" :class="y07Classes('video-badge-text')">视频</text>
               </div>
             </div>
           </div>
         </div>
       </div>
-      <div class="list-footer">
+      <div class="list-footer" :class="y07Classes('list-footer')">
         <div style="height: 40px; justify-content: center; align-items: center;">
-          <text v-if="hasMore" class="footer-text">正在加载更多...</text>
-          <text v-else-if="displayItems.length > 0" class="footer-text">没有更多了</text>
+          <text v-if="hasMore" class="footer-text" :class="y07Classes('footer-text')">正在加载更多...</text>
+          <text v-else-if="displayItems.length > 0" class="footer-text" :class="y07Classes('footer-text')">没有更多了</text>
         </div>
       </div>
     </scroller>
 
     <!-- 视频操作卡片 -->
-    <div v-if="selectedVideo" class="overlay">
-      <div class="video-card">
-        <div class="video-card-thumb">
+    <div v-if="selectedVideo" class="overlay" :class="y07Classes('overlay')">
+      <div class="video-card" :class="y07Classes('video-card')">
+        <div class="video-card-thumb" :class="y07Classes('video-card-thumb')">
           <image
             v-if="selectedVideo.thumbReady && selectedVideo.thumbPath"
             class="video-card-thumb-img"
             :src="'file://' + selectedVideo.thumbPath"
             resize="cover"
             quality="60"
-          ></image>
-          <div v-else class="video-card-thumb-placeholder">
-            <text class="video-card-thumb-icon">▶</text>
+           :class="y07Classes('video-card-thumb-img')"></image>
+          <div v-else class="video-card-thumb-placeholder" :class="y07Classes('video-card-thumb-placeholder')">
+            <text class="video-card-thumb-icon" :class="y07Classes('video-card-thumb-icon')">▶</text>
           </div>
-          <div v-if="selectedVideo.durationText" class="video-card-duration">
-            <text class="video-card-duration-text">{{ selectedVideo.durationText }}</text>
+          <div v-if="selectedVideo.durationText" class="video-card-duration" :class="y07Classes('video-card-duration')">
+            <text class="video-card-duration-text" :class="y07Classes('video-card-duration-text')">{{ selectedVideo.durationText }}</text>
           </div>
         </div>
-        <text class="video-card-name">{{ selectedVideo.name }}</text>
-        <div class="video-card-actions">
-          <div class="video-card-btn video-card-btn-play" @click="playVideo">
-            <text class="video-card-btn-text">播放</text>
+        <text class="video-card-name" :class="y07Classes('video-card-name')">{{ selectedVideo.name }}</text>
+        <div class="video-card-actions" :class="y07Classes('video-card-actions')">
+          <div class="video-card-btn video-card-btn-play" @click="playVideo" :class="y07Classes('video-card-btn video-card-btn-play')">
+            <text class="video-card-btn-text" :class="y07Classes('video-card-btn-text')">播放</text>
           </div>
-          <div class="video-card-btn video-card-btn-delete" @click="confirmDeleteVideo">
-            <text class="video-card-btn-text">删除</text>
+          <div class="video-card-btn video-card-btn-delete" @click="confirmDeleteVideo" :class="y07Classes('video-card-btn video-card-btn-delete')">
+            <text class="video-card-btn-text" :class="y07Classes('video-card-btn-text')">删除</text>
           </div>
-          <div class="video-card-btn video-card-btn-cancel" @click="closeVideoCard">
-            <text class="video-card-btn-text">取消</text>
+          <div class="video-card-btn video-card-btn-cancel" @click="closeVideoCard" :class="y07Classes('video-card-btn video-card-btn-cancel')">
+            <text class="video-card-btn-text" :class="y07Classes('video-card-btn-text')">取消</text>
           </div>
         </div>
       </div>
     </div>
 
     <!-- 大图预览遮罩 -->
-    <div v-if="previewImg" class="overlay">
-      <div class="preview-area" :style="previewViewportStyle">
+    <div v-if="previewImg" class="overlay" :class="y07Classes('overlay')">
+      <div class="preview-area" :style="previewViewportStyle" :class="y07Classes('preview-area')">
         <scroller
           class="preview-v-scroll"
           scroll-direction="vertical"
           show-scrollbar="false"
           :style="previewVScrollerStyle"
-        >
-          <div class="preview-canvas" :style="previewCanvasStyle">
+         :class="y07Classes('preview-v-scroll')">
+          <div class="preview-canvas" :style="previewCanvasStyle" :class="y07Classes('preview-canvas')">
             <image
               class="preview"
               :style="previewImageStyle"
               :src="'file://' + previewImg.path"
               resize="contain"
-            ></image>
+             :class="y07Classes('preview')"></image>
           </div>
         </scroller>
       </div>
 
-      <div class="preview-controls preview-controls-right">
-        <div v-if="showSelectButton" class="action-btn select-btn" @click="confirmSelect">
-          <image class="btn-icon" :src="require('../../res/svg/choose.png')" resize="contain"></image>
+      <div class="preview-controls preview-controls-right" :class="y07Classes('preview-controls preview-controls-right')">
+        <div v-if="showSelectButton" class="action-btn select-btn" @click="confirmSelect" :class="y07Classes('action-btn select-btn')">
+          <image class="btn-icon" :src="require('../../res/svg/choose.png')" resize="contain" :class="y07Classes('btn-icon')"></image>
         </div>
-        <div class="action-btn delete-btn" @click="confirmDelete">
-          <image class="btn-icon" :src="require('../../res/svg/delete.png')" resize="contain"></image>
+        <div class="action-btn delete-btn" @click="confirmDelete" :class="y07Classes('action-btn delete-btn')">
+          <image class="btn-icon" :src="require('../../res/svg/delete.png')" resize="contain" :class="y07Classes('btn-icon')"></image>
         </div>
       </div>
 
-      <div class="preview-controls preview-controls-left">
-        <div class="zoom-btn close-btn" @click="closePreview">
-          <image class="btn-icon" :src="require('../../res/svg/back.png')" resize="contain"></image>
+      <div class="preview-controls preview-controls-left" :class="y07Classes('preview-controls preview-controls-left')">
+        <div class="zoom-btn close-btn" @click="closePreview" :class="y07Classes('zoom-btn close-btn')">
+          <image class="btn-icon" :src="require('../../res/svg/back.png')" resize="contain" :class="y07Classes('btn-icon')"></image>
         </div>
-        <div class="zoom-btn" @click="zoomIn">
-          <image class="btn-icon" :src="require('../../res/svg/big.png')" resize="contain"></image>
+        <div class="zoom-btn" @click="zoomIn" :class="y07Classes('zoom-btn')">
+          <image class="btn-icon" :src="require('../../res/svg/big.png')" resize="contain" :class="y07Classes('btn-icon')"></image>
         </div>
-        <div class="zoom-btn" @click="zoomOut">
-          <image class="btn-icon" :src="require('../../res/svg/small.png')" resize="contain"></image>
+        <div class="zoom-btn" @click="zoomOut" :class="y07Classes('zoom-btn')">
+          <image class="btn-icon" :src="require('../../res/svg/small.png')" resize="contain" :class="y07Classes('btn-icon')"></image>
         </div>
       </div>
     </div>
 
     <!-- 空状态 -->
-    <div v-if="!loading && displayItems.length === 0" class="empty">
-      <text class="empty-text">暂无照片或视频</text>
-      <text class="empty-sub">/userdisk/Pictures/</text>
+    <div v-if="!loading && displayItems.length === 0" class="empty" :class="y07Classes('empty')">
+      <text class="empty-text" :class="y07Classes('empty-text')">暂无照片或视频</text>
+      <text class="empty-sub" :class="y07Classes('empty-sub')">/userdisk/Pictures/</text>
     </div>
 
     <!-- 右下角刷新按钮 -->
-    <div class="fab" @click="refresh">
-      <image class="fab-icon" :src="require('../../res/svg/refresh.png')" resize="contain"></image>
+    <div class="fab" @click="refresh" :class="y07Classes('fab')">
+      <image class="fab-icon" :src="require('../../res/svg/refresh.png')" resize="contain" :class="y07Classes('fab-icon')"></image>
     </div>
   </div>
 </template>
 
 <script>
+import { compactPortraitPageMixin } from '../../res/compact_portrait_page.js';
 const PICS_DIR = '/userdisk/Pictures';
 const THUMB_DIR = PICS_DIR + '/.gallery_thumbs';
 const COLS = 6;
@@ -161,6 +162,7 @@ const PREVIEW_SCALE_MAX = 3;
 const SELECTION_SOURCES = ['apps_chats', 'apps_chaty', 'apps_qqbot', 'apps_assis', 'tools_settings'];
 
 export default {
+  mixins: [compactPortraitPageMixin],
   data() {
     return {
       filesBridge: null,
@@ -200,11 +202,12 @@ export default {
       return items;
     },
     gridRows() {
+      const columns = this.compactPortrait ? 3 : COLS;
       const rows = [];
       const itemsToShow = this.displayItems.slice(0, this.loadedCount);
-      for (let i = 0; i < itemsToShow.length; i += COLS) {
+      for (let i = 0; i < itemsToShow.length; i += columns) {
         const row = [];
-        for (let j = 0; j < COLS; j++) {
+        for (let j = 0; j < columns; j++) {
           if (itemsToShow[i + j]) {
             row.push(itemsToShow[i + j]);
           }
@@ -214,24 +217,26 @@ export default {
       return rows;
     },
     gridCellSize() {
-      const width = Math.max(Number(this.screenWidth) || DEFAULT_SCREEN_WIDTH, COLS * 40);
-      const totalGap = GRID_GAP * (COLS - 1);
+      const columns = this.compactPortrait ? 3 : COLS;
+      const width = Math.max(Number(this.screenWidth) || (this.compactPortrait ? 936 : DEFAULT_SCREEN_WIDTH), columns * 40);
+      const totalGap = (this.compactPortrait ? 12 : GRID_GAP) * (columns - 1);
       const totalPadding = GRID_PADDING * 2;
-      return Math.max(Math.floor((width - totalGap - totalPadding) / COLS), 40);
+      return Math.max(Math.floor((width - totalGap - totalPadding - (this.compactPortrait ? 76 : 0)) / columns), 40);
     },
     gridStyle() {
+      const padding = this.compactPortrait ? 42 : GRID_PADDING;
       return {
-        paddingLeft: GRID_PADDING + 'px',
-        paddingRight: GRID_PADDING + 'px',
-        paddingTop: GRID_PADDING + 'px',
-        paddingBottom: GRID_PADDING + 'px',
+        paddingLeft: padding + 'px',
+        paddingRight: padding + 'px',
+        paddingTop: (this.compactPortrait ? 83 : padding) + 'px',
+        paddingBottom: (this.compactPortrait ? 83 : padding) + 'px',
       };
     },
     gridCellStyle() {
       return {
         width: this.gridCellSize + 'px',
         height: this.gridCellSize + 'px',
-        marginRight: GRID_GAP + 'px',
+        marginRight: (this.compactPortrait ? 12 : GRID_GAP) + 'px',
       };
     },
     thumbStyle() {
@@ -445,14 +450,14 @@ export default {
             if ((r === 90 || r === 270) && w < h) {
               let t = w; w = h; h = t;
             }
-            this.screenWidth = Math.max(w, h) || DEFAULT_SCREEN_WIDTH;
-            this.screenHeight = Math.min(w, h) || DEFAULT_SCREEN_HEIGHT;
+            this.screenWidth = (this.compactPortrait ? w : Math.max(w, h)) || (this.compactPortrait ? 936 : DEFAULT_SCREEN_WIDTH);
+            this.screenHeight = (this.compactPortrait ? h : Math.min(w, h)) || (this.compactPortrait ? 1994 : DEFAULT_SCREEN_HEIGHT);
             return;
           }
         }
       } catch (e) {}
-      this.screenWidth = DEFAULT_SCREEN_WIDTH;
-      this.screenHeight = DEFAULT_SCREEN_HEIGHT;
+      this.screenWidth = this.compactPortrait ? 936 : DEFAULT_SCREEN_WIDTH;
+      this.screenHeight = this.compactPortrait ? 1994 : DEFAULT_SCREEN_HEIGHT;
     },
 
     refresh() {
@@ -692,6 +697,29 @@ export default {
 </script>
 
 <style scoped>
+@import "../../styles/y07-portrait.css";
+
+.gallery-y07-portrait { width:936px; height:1994px; }
+.y07-grid-scroller { width:936px; height:1994px; }
+.y07-grid-row { width:852px; flex-direction:row; margin-bottom:12px; }
+.y07-grid-cell { border-radius:22px; overflow:hidden; }
+.y07-thumb { border-radius:22px; }
+.y07-camera-entry { border-radius:22px; }
+.y07-camera-entry-icon { font-size:64px; }
+.y07-camera-entry-text { font-size:29px; }
+.y07-overlay { width:936px; height:1994px; }
+.y07-preview-area { width:936px; height:1994px; }
+.y07-preview-controls { width:166px; }
+.y07-preview-controls-left { left:42px; top:83px; padding-top:0; }
+.y07-preview-controls-right { right:42px; top:83px; bottom:83px; }
+.y07-zoom-btn { width:125px; height:125px; border-radius:32px; margin-top:12px; margin-bottom:12px; }
+.y07-action-btn { width:125px; height:125px; border-radius:32px; margin-top:12px; margin-bottom:12px; }
+.y07-btn-icon { width:52px; height:52px; }
+.y07-video-card { width:760px; border-radius:36px; padding:30px; }
+.y07-video-card-thumb { width:680px; height:420px; border-radius:28px; }
+.y07-video-card-name { width:680px; font-size:34px; }
+.y07-video-card-btn { width:190px; height:125px; border-radius:24px; }
+.y07-video-card-btn-text { font-size:31px; }
 .app {
   width: 100%;
   height: 100%;

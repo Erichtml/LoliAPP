@@ -3,12 +3,18 @@
     <div v-if="loading" class="loading-container">
       <text class="loading">正在准备运算模块...</text>
     </div>
-    <div v-else class="calculator-container">
-      <div class="display">
+    <div v-else class="calculator-container" :class="isPortraitY07 ? 'calculator-container-portrait' : ''">
+      <div class="display" :class="isPortraitY07 ? 'display-portrait' : ''">
         <div style="flex: 1;" />
-        <text :style="{ color: textColor }" class="display-text">{{ display }}</text>
+        <text :style="{ color: textColor }" class="display-text" :class="isPortraitY07 ? 'display-text-portrait' : ''">{{ display }}</text>
       </div>
-      <div class="keyboard">
+      <div v-if="isPortraitY07" class="keyboard keyboard-portrait">
+        <div class="line line-portrait" v-for="(row, rowIndex) in portraitRows" :key="'portrait-row-' + rowIndex">
+          <Button v-for="(key, idx) in row" :key="key.text + '-' + rowIndex + '-' + idx" :text="key.text" :expr="key.expr"
+            :portrait="true" :style="{ opacity: 0.8 }" :color="key.color" @click="key.evaluate ? evaluate() : click(key.expr)" />
+        </div>
+      </div>
+      <div v-else class="keyboard">
         <div class="line">
           <Button v-for="(key, idx) in keyMap.line1" :key="key.text + '-' + idx" :text="key.text" :expr="key.expr"
             :style="{ opacity: 0.8 }" :color="key.color" @click="click" />
@@ -31,6 +37,7 @@
 import Button from './calculator/button.vue';
 import CalculatorCore from './calculator/core';
 import { c, defaultKeyMap, invKeyMap } from './calculator/key-map';
+import { nativeTarget } from '../../res/version.js';
 
 const textColors = {
   normal: '#e3e3e3',
@@ -56,6 +63,7 @@ export default {
       Dbase: null,
       desktopEntrySecret: '1999',
       pageTestSecretEnabled: true,
+      isPortraitY07: nativeTarget === 'y07',
     }
   },
   computed: {
@@ -67,6 +75,20 @@ export default {
         line2: [{ ...base.line2[0], text: unitText }, ...base.line2.slice(1)],
         line3: base.line3,
       };
+    },
+    portraitRows() {
+      const base = this.keyMap;
+      const equals = { text: '=', expr: this.emptyObject, color: c.lg, evaluate: true };
+      return [
+        [base.line1[0], base.line1[1], base.line1[2], base.line1[3]],
+        [base.line2[0], base.line2[1], base.line2[2], base.line2[3]],
+        [base.line3[0], base.line3[1], base.line3[2], base.line3[3]],
+        [base.line1[8], base.line2[8], base.line1[4], base.line3[8]],
+        [base.line1[5], base.line1[6], base.line1[7], base.line1[9]],
+        [base.line2[5], base.line2[6], base.line2[7], base.line1[10]],
+        [base.line3[5], base.line3[6], base.line3[7], base.line2[9]],
+        [base.line3[4], base.line2[4], equals, base.line2[10]],
+      ];
     },
     display() {
       return this.core.getDisplay();
@@ -222,6 +244,25 @@ export default {
 .display-text {
   font-size: 15vh;
   lines: 1;
+}
+
+.display-portrait {
+  height: 24vh;
+  padding: 2vh 4vh 1vh 4vh;
+}
+
+.display-text-portrait {
+  font-size: 7vh;
+}
+
+.keyboard-portrait {
+  height: 76vh;
+  padding: 4px 6px 10px 6px;
+}
+
+.line-portrait {
+  width: 100%;
+  min-height: 0;
 }
 
 </style>

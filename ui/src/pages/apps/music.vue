@@ -1,20 +1,20 @@
 <template>
-  <div class="app">
-    <div class="side-rail">
-      <div class="rail-btn" @click="downloadCurrentSong">
-        <text class="rail-btn-txt">下</text>
+  <div class="app" :class="compactPortrait ? 'y07-portrait-page music-y07-portrait' : ''">
+    <div class="side-rail" :class="y07Classes('side-rail')">
+      <div class="rail-btn" @click="downloadCurrentSong" :class="y07Classes('rail-btn')">
+        <text class="rail-btn-txt" :class="y07Classes('rail-btn-txt')">下</text>
       </div>
-      <div class="rail-btn rail-btn-mid" @click="goSearch">
-        <text class="rail-btn-txt">搜</text>
+      <div class="rail-btn rail-btn-mid" @click="goSearch" :class="y07Classes('rail-btn rail-btn-mid')">
+        <text class="rail-btn-txt" :class="y07Classes('rail-btn-txt')">搜</text>
       </div>
-      <div class="rail-btn rail-btn-queue" @click="openQueueDrawer">
-        <text class="rail-btn-txt">播</text>
+      <div class="rail-btn rail-btn-queue" @click="openQueueDrawer" :class="y07Classes('rail-btn rail-btn-queue')">
+        <text class="rail-btn-txt" :class="y07Classes('rail-btn-txt')">播</text>
       </div>
     </div>
 
-    <div class="main-shell">
-      <div class="top-bar">
-        <div class="top-tabs">
+    <div class="main-shell" :class="y07Classes('main-shell')">
+      <div class="top-bar" :class="y07Classes('top-bar')">
+        <div class="top-tabs" :class="y07Classes('top-tabs')">
           <div class="top-tab" :class="{ 'top-tab-active': activeTopTab === 'local' }" @click="goLocal">
             <text class="top-tab-txt" :class="{ 'top-tab-txt-active': activeTopTab === 'local' }">本地</text>
           </div>
@@ -29,10 +29,10 @@
           </div>
         </div>
 
-        <div class="top-right">
-          <div v-if="activeTopTab === 'rank'" class="rank-top">
-            <scroller class="rank-strip" scroll-direction="horizontal" show-scrollbar="false">
-              <div class="rank-strip-inner">
+        <div class="top-right" :class="y07Classes('top-right')">
+          <div v-if="activeTopTab === 'rank'" class="rank-top" :class="y07Classes('rank-top')">
+            <scroller class="rank-strip" scroll-direction="horizontal" show-scrollbar="false" :class="y07Classes('rank-strip')">
+              <div class="rank-strip-inner" :class="y07Classes('rank-strip-inner')">
                 <div
                   v-for="(rk, ri) in rankList"
                   :key="'rk-chip' + ri"
@@ -44,88 +44,88 @@
                 </div>
               </div>
             </scroller>
-            <div v-if="displaySongs.length > 0" class="head-action rank-playall" @click="playAllCurrentView">
-              <text class="head-action-txt">全部播放</text>
+            <div v-if="displaySongs.length > 0" class="head-action rank-playall" :class="y07Classes('head-action rank-playall')" @click="playAllCurrentView">
+              <text class="head-action-txt" :class="y07Classes('head-action-txt')">全部播放</text>
             </div>
           </div>
-          <div v-else class="top-title-area">
-            <text class="content-title">{{ viewTitle }}</text>
-            <div class="head-actions">
-              <div v-if="activeTopTab !== 'mine' && activeTopTab !== 'local' && tab !== 'history'" class="head-action head-action-muted" @click="goHistory">
-                <text class="head-action-txt">历史</text>
+          <div v-else class="top-title-area" :class="y07Classes('top-title-area')">
+            <text class="content-title" :class="y07Classes('content-title')">{{ viewTitle }}</text>
+            <div class="head-actions" :class="y07Classes('head-actions')">
+              <div v-if="activeTopTab !== 'mine' && activeTopTab !== 'local' && tab !== 'history'" class="head-action head-action-muted" @click="goHistory" :class="y07Classes('head-action head-action-muted')">
+                <text class="head-action-txt" :class="y07Classes('head-action-txt')">历史</text>
               </div>
-              <div v-if="activeTopTab !== 'mine' && activeTopTab !== 'local' && isLoggedIn && tab !== 'fav' && tab !== 'playlist_detail'" class="head-action head-action-muted" @click="goFav">
-                <text class="head-action-txt">收藏</text>
+              <div v-if="activeTopTab !== 'mine' && activeTopTab !== 'local' && isLoggedIn && tab !== 'fav' && tab !== 'playlist_detail'" class="head-action head-action-muted" @click="goFav" :class="y07Classes('head-action head-action-muted')">
+                <text class="head-action-txt" :class="y07Classes('head-action-txt')">收藏</text>
               </div>
-              <div v-if="displaySongs.length > 0" class="head-action" @click="playAllCurrentView">
-                <text class="head-action-txt">全部播放</text>
+              <div v-if="displaySongs.length > 0" class="head-action" :class="y07Classes('head-action')" @click="playAllCurrentView">
+                <text class="head-action-txt" :class="y07Classes('head-action-txt')">全部播放</text>
               </div>
-              <div v-if="tab === 'playlist_detail'" class="head-action head-action-muted" @click="closePlaylistDetail">
-                <text class="head-action-txt">返回</text>
+              <div v-if="tab === 'playlist_detail'" class="head-action head-action-muted" @click="closePlaylistDetail" :class="y07Classes('head-action head-action-muted')">
+                <text class="head-action-txt" :class="y07Classes('head-action-txt')">返回</text>
               </div>
             </div>
           </div>
         </div>
       </div>
 
-      <scroller class="content-scroll">
-        <div v-if="activeTopTab === 'mine'" class="mine-hero">
-          <div class="mine-hero-main">
-            <div class="mine-avatar">
-              <text class="mine-avatar-txt">{{ isLoggedIn ? ((userInfo.nick || 'Q').slice(0, 1)) : 'Q' }}</text>
+      <scroller class="content-scroll" :class="y07Classes('content-scroll')">
+        <div v-if="activeTopTab === 'mine'" class="mine-hero" :class="y07Classes('mine-hero')">
+          <div class="mine-hero-main" :class="y07Classes('mine-hero-main')">
+            <div class="mine-avatar" :class="y07Classes('mine-avatar')">
+              <text class="mine-avatar-txt" :class="y07Classes('mine-avatar-txt')">{{ isLoggedIn ? ((userInfo.nick || 'Q').slice(0, 1)) : 'Q' }}</text>
             </div>
-            <div class="mine-meta">
-              <text class="mine-name">{{ isLoggedIn ? (userInfo.nick || 'QQ 音乐用户') : '未登录 QQ 音乐' }}</text>
-              <text class="mine-sub">{{ isLoggedIn ? ('账号 ' + (credentials && credentials.qq_number ? credentials.qq_number : '已连接') + qqCredentialStatusText) : '登录后可同步收藏歌单' }}</text>
+            <div class="mine-meta" :class="y07Classes('mine-meta')">
+              <text class="mine-name" :class="y07Classes('mine-name')">{{ isLoggedIn ? (userInfo.nick || 'QQ 音乐用户') : '未登录 QQ 音乐' }}</text>
+              <text class="mine-sub" :class="y07Classes('mine-sub')">{{ isLoggedIn ? ('账号 ' + (credentials && credentials.qq_number ? credentials.qq_number : '已连接') + qqCredentialStatusText) : '登录后可同步收藏歌单' }}</text>
             </div>
-            <div v-if="isLoggedIn" class="mine-login-btn" style="background-color: rgba(30,206,155,0.15);" @click="manualRefreshCookie">
-              <text class="mine-login-btn-txt" style="color: #1ece9b;">刷新</text>
+            <div v-if="isLoggedIn" class="mine-login-btn" style="background-color: rgba(30,206,155,0.15);" @click="manualRefreshCookie" :class="y07Classes('mine-login-btn')">
+              <text class="mine-login-btn-txt" style="color: #1ece9b;" :class="y07Classes('mine-login-btn-txt')">刷新</text>
             </div>
-            <div class="mine-login-btn" @click="onLoginBtnClick">
-              <text class="mine-login-btn-txt">{{ isLoggedIn ? '退出' : '登录' }}</text>
+            <div class="mine-login-btn" @click="onLoginBtnClick" :class="y07Classes('mine-login-btn')">
+              <text class="mine-login-btn-txt" :class="y07Classes('mine-login-btn-txt')">{{ isLoggedIn ? '退出' : '登录' }}</text>
             </div>
           </div>
-          <div class="mine-shortcuts">
+          <div class="mine-shortcuts" :class="y07Classes('mine-shortcuts')">
             <div class="mine-shortcut" :class="{ 'mine-shortcut-active': tab === 'fav' }" @click="isLoggedIn ? goFav() : onLoginBtnClick()">
-              <text class="mine-shortcut-title">收藏</text>
-              <text class="mine-shortcut-sub">{{ isLoggedIn ? '查看我的歌单' : '登录后查看' }}</text>
+              <text class="mine-shortcut-title" :class="y07Classes('mine-shortcut-title')">收藏</text>
+              <text class="mine-shortcut-sub" :class="y07Classes('mine-shortcut-sub')">{{ isLoggedIn ? '查看我的歌单' : '登录后查看' }}</text>
             </div>
             <div class="mine-shortcut" :class="{ 'mine-shortcut-active': tab === 'history' }" @click="goHistory">
-              <text class="mine-shortcut-title">历史</text>
-              <text class="mine-shortcut-sub">最近播放记录</text>
+              <text class="mine-shortcut-title" :class="y07Classes('mine-shortcut-title')">历史</text>
+              <text class="mine-shortcut-sub" :class="y07Classes('mine-shortcut-sub')">最近播放记录</text>
             </div>
           </div>
         </div>
 
-        <div v-if="tab === 'fav' && !isLoggedIn" class="empty">
-          <text class="empty-txt">请先登录 QQ 音乐</text>
-          <text class="empty-sub">账号信息卡片可进行登录</text>
+        <div v-if="tab === 'fav' && !isLoggedIn" class="empty" :class="y07Classes('empty')">
+          <text class="empty-txt" :class="y07Classes('empty-txt')">请先登录 QQ 音乐</text>
+          <text class="empty-sub" :class="y07Classes('empty-sub')">账号信息卡片可进行登录</text>
         </div>
 
         <div v-else-if="tab !== 'playlist_detail' && playlists.length > 0">
-          <div v-for="(row, ri) in playlistRows" :key="'pl' + ri" class="content-row">
+          <div v-for="(row, ri) in playlistRows" :key="'pl' + ri" class="content-row" :class="y07Classes('content-row')">
             <div
               v-for="(pl, ci) in row"
               :key="'plc' + ci"
               class="content-cell"
-            >
-              <div class="playlist-card" @click="onPlaylistClick(pl)">
-                <image class="playlist-cover" :src="pl.cover" mode="aspectFill"></image>
-                <div class="playlist-meta">
-                  <text class="playlist-title">{{ pl.title }}</text>
-                  <text class="playlist-sub">{{ pl.song_cnt ? pl.song_cnt + '首歌曲' : 'QQ音乐' }}</text>
+             :class="y07Classes('content-cell')">
+              <div class="playlist-card" @click="onPlaylistClick(pl)" :class="y07Classes('playlist-card')">
+                <image class="playlist-cover" :src="pl.cover" mode="aspectFill" :class="y07Classes('playlist-cover')"></image>
+                <div class="playlist-meta" :class="y07Classes('playlist-meta')">
+                  <text class="playlist-title" :class="y07Classes('playlist-title')">{{ pl.title }}</text>
+                  <text class="playlist-sub" :class="y07Classes('playlist-sub')">{{ pl.song_cnt ? pl.song_cnt + '首歌曲' : 'QQ音乐' }}</text>
                 </div>
               </div>
             </div>
-            <div v-if="row.length <= 2" class="content-cell content-cell-empty"></div>
-            <div v-if="row.length <= 1" class="content-cell content-cell-empty"></div>
+            <div v-if="row.length <= 2" class="content-cell content-cell-empty" :class="y07Classes('content-cell content-cell-empty')"></div>
+            <div v-if="row.length <= 1" class="content-cell content-cell-empty" :class="y07Classes('content-cell content-cell-empty')"></div>
           </div>
         </div>
 
         <div v-else-if="displaySongs.length > 0">
-          <div v-if="totalSongPages > 1" class="pagination-wrap">
+          <div v-if="totalSongPages > 1" class="pagination-wrap" :class="y07Classes('pagination-wrap')">
             <div class="page-btn" :class="{ 'page-btn-disabled': currentSongPage <= 1 }" @click="setSongPage(currentSongPage - 1)">
-              <text class="page-btn-txt">上一页</text>
+              <text class="page-btn-txt" :class="y07Classes('page-btn-txt')">上一页</text>
             </div>
             <div
               v-for="(item, pi) in songPageItems"
@@ -137,39 +137,39 @@
               <text class="page-chip-txt" :class="{ 'page-chip-txt-active': item.type === 'page' && item.number === currentSongPage }">{{ item.label }}</text>
             </div>
             <div class="page-btn" :class="{ 'page-btn-disabled': currentSongPage >= totalSongPages }" @click="setSongPage(currentSongPage + 1)">
-              <text class="page-btn-txt">下一页</text>
+              <text class="page-btn-txt" :class="y07Classes('page-btn-txt')">下一页</text>
             </div>
           </div>
-          <div v-for="(row, ri) in songRows" :key="'sr' + ri" class="content-row">
+          <div v-for="(row, ri) in songRows" :key="'sr' + ri" class="content-row" :class="y07Classes('content-row')">
             <div
               v-for="(s, ci) in row"
               :key="'sc' + ci"
               class="content-cell"
-            >
+             :class="y07Classes('content-cell')">
               <div
                 class="song-card"
                 :class="{ 'song-card-active': nowPlaying.song_mid === s.song_mid }"
                 @click="onSongClick(s)"
               >
-                <image class="song-cover" :src="s.cover" mode="aspectFill"></image>
-                <div class="song-meta">
-                  <text class="song-name">{{ s.title }}</text>
-                  <text class="song-sub">{{ s.singer_text || '未知歌手' }}</text>
-                  <div class="song-bottom-row">
-                    <text class="song-sub song-album">{{ formatMs(getSongDurationMs(s)) }}</text>
-                    <div class="song-download-btn" @click.stop="downloadSong(s)">
-                      <text class="song-download-txt">{{ isSongDownloading(s) ? '下载中' : '下载' }}</text>
+                <image class="song-cover" :src="s.cover" mode="aspectFill" :class="y07Classes('song-cover')"></image>
+                <div class="song-meta" :class="y07Classes('song-meta')">
+                  <text class="song-name" :class="y07Classes('song-name')">{{ s.title }}</text>
+                  <text class="song-sub" :class="y07Classes('song-sub')">{{ s.singer_text || '未知歌手' }}</text>
+                  <div class="song-bottom-row" :class="y07Classes('song-bottom-row')">
+                    <text class="song-sub song-album" :class="y07Classes('song-sub song-album')">{{ formatMs(getSongDurationMs(s)) }}</text>
+                    <div class="song-download-btn" @click.stop="downloadSong(s)" :class="y07Classes('song-download-btn')">
+                      <text class="song-download-txt" :class="y07Classes('song-download-txt')">{{ isSongDownloading(s) ? '下载中' : '下载' }}</text>
                     </div>
                   </div>
                 </div>
               </div>
             </div>
-            <div v-if="row.length <= 2" class="content-cell content-cell-empty"></div>
-            <div v-if="row.length <= 1" class="content-cell content-cell-empty"></div>
+            <div v-if="row.length <= 2" class="content-cell content-cell-empty" :class="y07Classes('content-cell content-cell-empty')"></div>
+            <div v-if="row.length <= 1" class="content-cell content-cell-empty" :class="y07Classes('content-cell content-cell-empty')"></div>
           </div>
-          <div v-if="totalSongPages > 1" class="pagination-wrap pagination-wrap-bottom">
+          <div v-if="totalSongPages > 1" class="pagination-wrap pagination-wrap-bottom" :class="y07Classes('pagination-wrap pagination-wrap-bottom')">
             <div class="page-btn" :class="{ 'page-btn-disabled': currentSongPage <= 1 }" @click="setSongPage(currentSongPage - 1)">
-              <text class="page-btn-txt">上一页</text>
+              <text class="page-btn-txt" :class="y07Classes('page-btn-txt')">上一页</text>
             </div>
             <div
               v-for="(item, pi) in songPageItems"
@@ -181,69 +181,69 @@
               <text class="page-chip-txt" :class="{ 'page-chip-txt-active': item.type === 'page' && item.number === currentSongPage }">{{ item.label }}</text>
             </div>
             <div class="page-btn" :class="{ 'page-btn-disabled': currentSongPage >= totalSongPages }" @click="setSongPage(currentSongPage + 1)">
-              <text class="page-btn-txt">下一页</text>
+              <text class="page-btn-txt" :class="y07Classes('page-btn-txt')">下一页</text>
             </div>
           </div>
         </div>
 
-        <div v-else-if="isLoading" class="empty">
-          <text class="empty-txt">正在从QQ音乐加载...</text>
+        <div v-else-if="isLoading" class="empty" :class="y07Classes('empty')">
+          <text class="empty-txt" :class="y07Classes('empty-txt')">正在从QQ音乐加载...</text>
         </div>
 
-        <div v-else class="empty">
-          <text class="empty-txt">{{ tipText || '暂无数据' }}</text>
-          <text v-if="tab === 'search'" class="empty-sub">使用左侧搜索按钮查找歌曲</text>
+        <div v-else class="empty" :class="y07Classes('empty')">
+          <text class="empty-txt" :class="y07Classes('empty-txt')">{{ tipText || '暂无数据' }}</text>
+          <text v-if="tab === 'search'" class="empty-sub" :class="y07Classes('empty-sub')">使用左侧搜索按钮查找歌曲</text>
         </div>
       </scroller>
 
-      <div class="status-dot-wrap">
-        <div class="bottom-status-dot" :style="{ backgroundColor: statusColor }"></div>
+      <div class="status-dot-wrap" :class="y07Classes('status-dot-wrap')">
+        <div class="bottom-status-dot" :style="{ backgroundColor: statusColor }" :class="y07Classes('bottom-status-dot')"></div>
       </div>
     </div>
 
-    <div class="player-panel">
-      <div class="now-playing-info">
-        <image class="cover-art" :src="nowPlaying.cover || 'https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=150&auto=format&fit=crop'" mode="aspectFill"></image>
-        <div class="track-details">
-          <text class="track-title">{{ nowPlaying.title || '听你想听的音乐' }}</text>
-          <text class="track-artist">{{ nowPlaying.singer_text || 'QQ音乐' }}</text>
-          <div class="tags">
-            <text class="tag-txt" :style="nowPlaying.quality === 'loading' ? { color: '#ff9f0a', borderColor: '#ff9f0a' } : {}">{{ qualityLabel }}</text>
+    <div class="player-panel" :class="y07Classes('player-panel')">
+      <div class="now-playing-info" :class="y07Classes('now-playing-info')">
+        <image class="cover-art" :src="nowPlaying.cover || 'https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=150&auto=format&fit=crop'" mode="aspectFill" :class="y07Classes('cover-art')"></image>
+        <div class="track-details" :class="y07Classes('track-details')">
+          <text class="track-title" :class="y07Classes('track-title')">{{ nowPlaying.title || '听你想听的音乐' }}</text>
+          <text class="track-artist" :class="y07Classes('track-artist')">{{ nowPlaying.singer_text || 'QQ音乐' }}</text>
+          <div class="tags" :class="y07Classes('tags')">
+            <text class="tag-txt" :style="nowPlaying.quality === 'loading' ? { color: '#ff9f0a', borderColor: '#ff9f0a' } : {}" :class="y07Classes('tag-txt')">{{ qualityLabel }}</text>
           </div>
         </div>
       </div>
 
-      <div class="progress-row">
-        <text class="time-txt">{{ formatMs(audioPosition) }}</text>
-        <div class="progress-bar">
-          <div class="progress-current" :style="{ width: progressPercent + '%' }"></div>
+      <div class="progress-row" :class="y07Classes('progress-row')">
+        <text class="time-txt" :class="y07Classes('time-txt')">{{ formatMs(audioPosition) }}</text>
+        <div class="progress-bar" :class="y07Classes('progress-bar')">
+          <div class="progress-current" :style="{ width: progressPercent + '%' }" :class="y07Classes('progress-current')"></div>
         </div>
-        <text class="time-txt">{{ formatMs(audioDuration) }}</text>
+        <text class="time-txt" :class="y07Classes('time-txt')">{{ formatMs(audioDuration) }}</text>
       </div>
 
-      <div class="controls-row">
-        <div class="ctrl-btn" @click="playPrev">
-          <image class="ctrl-icon-img" :src="require('./src/res/svg/front.png')" mode="aspectFit"></image>
+      <div class="controls-row" :class="y07Classes('controls-row')">
+        <div class="ctrl-btn" @click="playPrev" :class="y07Classes('ctrl-btn')">
+          <image class="ctrl-icon-img" :src="require('./src/res/svg/front.png')" mode="aspectFit" :class="y07Classes('ctrl-icon-img')"></image>
         </div>
-        <div class="play-pause-btn" @click="togglePlayPause">
-          <image class="play-pause-icon" :src="audioPlaying ? require('./src/res/svg/zt.png') : require('./src/res/svg/bf.png')" mode="aspectFit"></image>
+        <div class="play-pause-btn" @click="togglePlayPause" :class="y07Classes('play-pause-btn')">
+          <image class="play-pause-icon" :src="audioPlaying ? require('./src/res/svg/zt.png') : require('./src/res/svg/bf.png')" mode="aspectFit" :class="y07Classes('play-pause-icon')"></image>
         </div>
-        <div class="ctrl-btn" @click="playNext">
-          <image class="ctrl-icon-img ctrl-icon-img-next" :src="require('./src/res/svg/front.png')" mode="aspectFit"></image>
+        <div class="ctrl-btn" @click="playNext" :class="y07Classes('ctrl-btn')">
+          <image class="ctrl-icon-img ctrl-icon-img-next" :src="require('./src/res/svg/front.png')" mode="aspectFit" :class="y07Classes('ctrl-icon-img ctrl-icon-img-next')"></image>
         </div>
       </div>
 
-      <div class="bottom-actions">
-        <div class="action-item" @click="togglePlayMode">
-          <text class="action-icon">{{ playModeText }}</text>
+      <div class="bottom-actions" :class="y07Classes('bottom-actions')">
+        <div class="action-item" @click="togglePlayMode" :class="y07Classes('action-item')">
+          <text class="action-icon" :class="y07Classes('action-icon')">{{ playModeText }}</text>
         </div>
-        <div class="volume-ctrl">
-          <div class="vol-btn" @click="volDown"><text class="vol-txt">-</text></div>
-          <text class="vol-val">{{ Math.round(audioVolume * 100) }}%</text>
-          <div class="vol-btn" @click="volUp"><text class="vol-txt">+</text></div>
+        <div class="volume-ctrl" :class="y07Classes('volume-ctrl')">
+          <div class="vol-btn" @click="volDown" :class="y07Classes('vol-btn')"><text class="vol-txt" :class="y07Classes('vol-txt')">-</text></div>
+          <text class="vol-val" :class="y07Classes('vol-val')">{{ Math.round(audioVolume * 100) }}%</text>
+          <div class="vol-btn" @click="volUp" :class="y07Classes('vol-btn')"><text class="vol-txt" :class="y07Classes('vol-txt')">+</text></div>
         </div>
-        <div class="action-item" @click="openQueueDrawer">
-          <text class="action-icon">队列</text>
+        <div class="action-item" @click="openQueueDrawer" :class="y07Classes('action-item')">
+          <text class="action-icon" :class="y07Classes('action-icon')">队列</text>
         </div>
       </div>
     </div>
@@ -251,29 +251,29 @@
     <!-- ================= 浮层组件 ================= -->
     
     <!-- 排行榜选择弹窗 -->
-    <div v-if="showRankModal" class="modal-overlay" @click="showRankModal = false">
-      <div class="modal-content" @click.stop="eatEvent">
-        <text class="modal-title">选择排行榜</text>
-        <scroller class="modal-scroll">
-          <div v-for="(rk, ri) in rankList" :key="'rk' + ri" class="modal-list-item" @click="loadRank(rk.id, rk.name)">
-            <text class="modal-list-txt" :style="selectedRank === rk.id ? { color: '#1ece9b' } : {}">{{ rk.name }}</text>
+    <div v-if="showRankModal" class="modal-overlay" @click="showRankModal = false" :class="y07Classes('modal-overlay')">
+      <div class="modal-content" @click.stop="eatEvent" :class="y07Classes('modal-content')">
+        <text class="modal-title" :class="y07Classes('modal-title')">选择排行榜</text>
+        <scroller class="modal-scroll" :class="y07Classes('modal-scroll')">
+          <div v-for="(rk, ri) in rankList" :key="'rk' + ri" class="modal-list-item" @click="loadRank(rk.id, rk.name)" :class="y07Classes('modal-list-item')">
+            <text class="modal-list-txt" :style="selectedRank === rk.id ? { color: '#1ece9b' } : {}" :class="y07Classes('modal-list-txt')">{{ rk.name }}</text>
           </div>
         </scroller>
-        <div class="modal-close-btn" @click="showRankModal = false"><text class="btn-txt">关闭</text></div>
+        <div class="modal-close-btn" @click="showRankModal = false" :class="y07Classes('modal-close-btn')"><text class="btn-txt" :class="y07Classes('btn-txt')">关闭</text></div>
       </div>
     </div>
 
     <!-- 播放队列弹窗 -->
     <div v-if="showQueueModal" class="queue-modal-overlay" :class="{'queue-modal-overlay-show': drawerVisible}" @click="closeQueueDrawer">
       <div class="queue-drawer" :class="{'queue-drawer-show': drawerVisible}" @click.stop="">
-        <div class="queue-header">
-          <text class="queue-title">播放队列 ({{ playQueue.length }})</text>
-          <div class="queue-header-actions">
-            <text class="queue-clear" @click="clearQueue">清空</text>
+        <div class="queue-header" :class="y07Classes('queue-header')">
+          <text class="queue-title" :class="y07Classes('queue-title')">播放队列 ({{ playQueue.length }})</text>
+          <div class="queue-header-actions" :class="y07Classes('queue-header-actions')">
+            <text class="queue-clear" @click="clearQueue" :class="y07Classes('queue-clear')">清空</text>
           </div>
         </div>
-        <scroller ref="queueScroller" class="queue-scroll">
-          <div v-if="playQueue.length === 0" class="empty-state"><text class="empty-txt">队列为空</text></div>
+        <scroller ref="queueScroller" class="queue-scroll" :class="y07Classes('queue-scroll')">
+          <div v-if="playQueue.length === 0" class="empty-state" :class="y07Classes('empty-state')"><text class="empty-txt" :class="y07Classes('empty-txt')">队列为空</text></div>
           <div
             v-for="(qs, qi) in playQueue.slice(0, displayQueueLimit)"
             :key="'q' + qi"
@@ -282,12 +282,12 @@
             :class="{ 'queue-item-active': qi === playQueueIdx }"
             @click="jumpToQueue(qi)"
           >
-            <div class="queue-item-main">
-              <text class="queue-item-txt" :style="qi === playQueueIdx ? { color: '#1ece9b' } : {}">{{ qs.title || '未知歌曲' }}</text>
-              <text class="queue-item-sub">{{ qs.singer_text || '未知歌手' }}</text>
+            <div class="queue-item-main" :class="y07Classes('queue-item-main')">
+              <text class="queue-item-txt" :style="qi === playQueueIdx ? { color: '#1ece9b' } : {}" :class="y07Classes('queue-item-txt')">{{ qs.title || '未知歌曲' }}</text>
+              <text class="queue-item-sub" :class="y07Classes('queue-item-sub')">{{ qs.singer_text || '未知歌手' }}</text>
             </div>
-            <div class="queue-remove-btn" @click.stop="removeQueueSong(qi)">
-              <text class="queue-remove-txt">移除</text>
+            <div class="queue-remove-btn" @click.stop="removeQueueSong(qi)" :class="y07Classes('queue-remove-btn')">
+              <text class="queue-remove-txt" :class="y07Classes('queue-remove-txt')">移除</text>
             </div>
           </div>
         </scroller>
@@ -295,39 +295,39 @@
     </div>
 
     <!-- 登录弹窗 -->
-    <div v-if="showLoginModal" class="modal-overlay" @click="closeLoginModal">
-      <div class="modal-content" @click.stop="eatEvent">
-        <text class="modal-title">QQ 扫码登录</text>
-        <div v-if="qrcodeBase64" class="qrcode-wrap">
-          <image class="qrcode-img" :src="qrcodeBase64"></image>
+    <div v-if="showLoginModal" class="modal-overlay" @click="closeLoginModal" :class="y07Classes('modal-overlay')">
+      <div class="modal-content" @click.stop="eatEvent" :class="y07Classes('modal-content')">
+        <text class="modal-title" :class="y07Classes('modal-title')">QQ 扫码登录</text>
+        <div v-if="qrcodeBase64" class="qrcode-wrap" :class="y07Classes('qrcode-wrap')">
+          <image class="qrcode-img" :src="qrcodeBase64" :class="y07Classes('qrcode-img')"></image>
         </div>
-        <div v-else class="qrcode-wrap" style="justify-content:center; align-items:center;">
-          <text class="login-tip">加载二维码中...</text>
+        <div v-else class="qrcode-wrap" style="justify-content:center; align-items:center;" :class="y07Classes('qrcode-wrap')">
+          <text class="login-tip" :class="y07Classes('login-tip')">加载二维码中...</text>
         </div>
-        <text class="login-tip">{{ loginStatusText }}</text>
-        <div class="modal-close-btn" @click="closeLoginModal"><text class="btn-txt">取消</text></div>
+        <text class="login-tip" :class="y07Classes('login-tip')">{{ loginStatusText }}</text>
+        <div class="modal-close-btn" @click="closeLoginModal" :class="y07Classes('modal-close-btn')"><text class="btn-txt" :class="y07Classes('btn-txt')">取消</text></div>
       </div>
     </div>
 
     <!-- 退出登录确认弹窗 (修复此处) -->
-    <div v-if="showLogoutModal" class="modal-overlay" @click="showLogoutModal = false">
-      <div class="modal-content" @click.stop="eatEvent">
-        <text class="modal-title">退出登录</text>
-        <text class="login-tip" style="margin-bottom: 24px;">确定要退出当前账号吗？</text>
+    <div v-if="showLogoutModal" class="modal-overlay" @click="showLogoutModal = false" :class="y07Classes('modal-overlay')">
+      <div class="modal-content" @click.stop="eatEvent" :class="y07Classes('modal-content')">
+        <text class="modal-title" :class="y07Classes('modal-title')">退出登录</text>
+        <text class="login-tip" style="margin-bottom: 24px;" :class="y07Classes('login-tip')">确定要退出当前账号吗？</text>
         <div style="flex-direction: row; justify-content: space-around; width: 100%;">
-          <div class="modal-close-btn" style="background-color: rgba(255,69,58,0.2); margin-top:0;" @click="logout">
-            <text class="btn-txt" style="color: #ff453a;">确认退出</text>
+          <div class="modal-close-btn" style="background-color: rgba(255,69,58,0.2); margin-top:0;" @click="logout" :class="y07Classes('modal-close-btn')">
+            <text class="btn-txt" style="color: #ff453a;" :class="y07Classes('btn-txt')">确认退出</text>
           </div>
-          <div class="modal-close-btn" style="margin-top:0;" @click="showLogoutModal = false">
-            <text class="btn-txt">取消</text>
+          <div class="modal-close-btn" style="margin-top:0;" @click="showLogoutModal = false" :class="y07Classes('modal-close-btn')">
+            <text class="btn-txt" :class="y07Classes('btn-txt')">取消</text>
           </div>
         </div>
       </div>
     </div>
 
     <!-- Toast 提示 -->
-    <div v-if="toastMsg" class="toast-wrap">
-      <text class="toast-txt">{{ toastMsg }}</text>
+    <div v-if="toastMsg" class="toast-wrap" :class="y07Classes('toast-wrap')">
+      <text class="toast-txt" :class="y07Classes('toast-txt')">{{ toastMsg }}</text>
     </div>
 
   </div>
@@ -335,9 +335,11 @@
 
 <script>
 import { MUSIC_API_URL, openKeyboard } from '../../res/base.js';
+import { compactPortraitPageMixin } from '../../res/compact_portrait_page.js';
 import { clearDesktopActivity, markDesktopActivity } from '../../res/activity-status.js';
 
 export default {
+  mixins: [compactPortraitPageMixin],
   onShow() {
     markDesktopActivity(this, 'apps_music');
     if (this.tab === 'local') this.loadLocalSongs();
@@ -362,6 +364,7 @@ export default {
       nowPlaying: { song_mid: '', title: '听你想听的音乐', singer_text: 'QQ音乐', quality: '' }, 
       audioPlaying: false, audioPaused: false,
       audioPosition: 0, audioDuration: 0, audioVolume: 1.0,
+      audioRouteState: 'idle', audioOutputType: 'local',
       playQueue: [], playQueueIdx: -1, playMode: 0,
       syncTimer: null, 
       displayQueueLimit: 20, drawerVisible: false, 
@@ -484,6 +487,8 @@ export default {
       let q = this.nowPlaying.quality || '';
       if (q === 'loading') return '获取解析中...';
       if (q === 'error') return '解析失败';
+      if (this.audioRouteState === 'recovering') return '蓝牙重连中';
+      if (this.audioRouteState === 'error') return '音频输出异常';
       let m = { 'flac': 'FLAC 无损', '320': '320K', '128': '128K', 'm4a': 'M4A' };
       return (m[q] || 'HQ') + ' 音质';
     }
@@ -1169,6 +1174,8 @@ export default {
             this.audioPaused = state.paused;
             this.audioPosition = state.position;
             this.audioDuration = this.normalizeDurationToMs(state.duration);
+            this.audioRouteState = state.routeState || 'idle';
+            this.audioOutputType = state.outputType || 'local';
             this.playMode = state.mode;
             this.audioVolume = state.volume !== undefined ? state.volume : 1.0;
           }
@@ -1392,6 +1399,25 @@ export default {
 </script>
 
 <style scoped lang="less">
+@import "../../styles/y07-portrait.css";
+
+.music-y07-portrait { width:936px; height:1994px; flex-direction:column; }
+.y07-side-rail { position:absolute; left:0; right:0; bottom:0; width:936px; height:249px; padding:10px 42px 83px; flex-direction:row; justify-content:space-around; background-color:#1c1c1f; }
+.y07-rail-btn { width:190px; height:146px; border-radius:28px; margin:0; }
+.y07-rail-btn-txt { font-size:38px; }
+.y07-main-shell { width:936px; height:1994px; padding-bottom:249px; }
+.y07-top-bar { width:936px; height:208px; padding:83px 42px 0; }
+.y07-top-tabs { height:125px; flex-direction:row; }
+.y07-top-tab { min-width:190px; height:104px; border-radius:22px; }
+.y07-top-tab-txt { font-size:31px; }
+.y07-list-item { width:852px; min-height:146px; padding:20px 24px; border-radius:24px; }
+.y07-song-title { font-size:36px; }
+.y07-song-artist { font-size:28px; }
+.y07-mini-player { left:42px; right:42px; bottom:249px; min-height:166px; border-radius:32px; }
+.y07-player-cover { width:760px; height:760px; border-radius:32px; }
+.y07-player-title { font-size:44px; }
+.y07-player-artist { font-size:31px; }
+.y07-lyric-line { font-size:34px; line-height:54px; }
 /* ================= 全局 & 布局 ================= */
 .app {
   width: 100vw;

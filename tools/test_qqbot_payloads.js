@@ -27,8 +27,9 @@ function loadPage(module) {
     .replace(/import\s*\{[\s\S]*?\}\s*from\s*['"][^'"]+['"];?\s*/g, '')
     .replace(/^import[^;]+;\s*$/gm, '')
     .replace(/export default\s*/, 'return ');
-  const names = Object.keys(module);
-  const values = names.map(name => module[name]);
+  const scope = Object.assign({ compactPortraitPageMixin: {} }, module);
+  const names = Object.keys(scope);
+  const values = names.map(name => scope[name]);
   return Function.apply(null, names.concat(source)).apply(null, values);
 }
 

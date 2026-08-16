@@ -571,7 +571,8 @@ static void RunHttpServerLoop(int serverFd, const std::string& rootPath, ShellBr
 
 // --- ShellBridge 构造函数 ---
 ShellBridge::ShellBridge()
-    : cfg_width(280), cfg_height(936), cfg_rotation(0), cfg_xoffset(0), cfg_yoffset(0),
+    : cfg_width(280), cfg_height(936), cfg_physical_width(280), cfg_physical_height(936),
+      cfg_rotation(0), cfg_video_rotation(0), cfg_xoffset(0), cfg_yoffset(0),
       cfg_touch_rotation(0), cfg_touch_xoffset(0), cfg_touch_yoffset(0), httpServerFd(-1) {
     loadConfig();  // 构造时加载配置
     std::lock_guard<std::mutex> lock(g_shellBridgeRegistryMutex);
@@ -714,6 +715,20 @@ void ShellBridge::ForceReleaseAll() {
 
 // --- 从配置文件加载屏幕尺寸 ---
 void ShellBridge::loadConfig() {
+    {
+        std::ifstream modelFile("/proc/device-tree/model", std::ios::binary);
+        if (modelFile.is_open()) {
+            std::string model((std::istreambuf_iterator<char>(modelFile)), std::istreambuf_iterator<char>());
+            model.erase(std::remove(model.begin(), model.end(), '\0'), model.end());
+            if (model.find("RK3562 Y07") != std::string::npos || model.find("RK3562_Y07") != std::string::npos) {
+                cfg_platform = "rk3562-y07";
+            } else if (model.find("Cvitek") != std::string::npos || model.find("CV1826") != std::string::npos) {
+                cfg_platform = "cvi-s6";
+            } else if (model.find("RK3562") != std::string::npos) {
+                cfg_platform = "rk3562-x7";
+            }
+        }
+    }
     std::ifstream f("/etc/miniapp/resources/cfg.json");
     if (!f.is_open()) {
         printf("[Shell] Config file not found, using default 280x936\n");
@@ -749,6 +764,7 @@ void ShellBridge::loadConfig() {
     int w = parseVal("width");
     int h = parseVal("height");
     int d = parseVal("direction");
+    int videoRotation = parseVal("video_direction");
     int xoffset = parseVal("xoffset");
     int yoffset = parseVal("yoffset");
     int touchRotation = parseVal("tp_direction");
@@ -757,6 +773,8 @@ void ShellBridge::loadConfig() {
     std::string touchDevice = parseStringVal("tp");
 
     if (d >= 0) cfg_rotation = d;
+    cfg_video_rotation = (videoRotation == 0 || videoRotation == 90 || videoRotation == 180 || videoRotation == 270)
+        ? videoRotation : cfg_rotation;
     if (xoffset >= 0) cfg_xoffset = xoffset;
     if (yoffset >= 0) cfg_yoffset = yoffset;
     cfg_touch_rotation = (touchRotation == 0 || touchRotation == 90 || touchRotation == 180 || touchRotation == 270)
@@ -766,6 +784,8 @@ void ShellBridge::loadConfig() {
     if (touchDevice.rfind("/dev/input/", 0) == 0 && touchDevice.size() < 256)
         cfg_touch_device = touchDevice;
     if (w > 0 && h > 0) {
+        cfg_physical_width = w;
+        cfg_physical_height = h;
         if ((cfg_rotation == 90 || cfg_rotation == 270) && w > h) {
             cfg_width = h;
             cfg_height = w;
@@ -773,8 +793,8 @@ void ShellBridge::loadConfig() {
             cfg_width = w;
             cfg_height = h;
         }
-        printf("[Shell] Config loaded: %d x %d (Rotation: %d, Offset: %d,%d, Touch: %d,%d,%d,%s)\n",
-               cfg_width, cfg_height, cfg_rotation, cfg_xoffset, cfg_yoffset,
+        printf("[Shell] Config loaded: %d x %d (display=%d video=%d platform=%s offset=%d,%d touch=%d,%d,%d,%s)\n",
+               cfg_width, cfg_height, cfg_rotation, cfg_video_rotation, cfg_platform.c_str(), cfg_xoffset, cfg_yoffset,
                cfg_touch_rotation, cfg_touch_xoffset, cfg_touch_yoffset,
                cfg_touch_device.empty() ? "scan" : "configured");
     }
@@ -786,13 +806,17 @@ void ShellBridge::getScreenSize(JQUTIL_NS::JQFunctionInfo &info) {
     JSValue obj = JS_NewObject(ctx);
     JS_SetPropertyStr(ctx, obj, "width", JS_NewInt32(ctx, cfg_width));
     JS_SetPropertyStr(ctx, obj, "height", JS_NewInt32(ctx, cfg_height));
+    JS_SetPropertyStr(ctx, obj, "physicalWidth", JS_NewInt32(ctx, cfg_physical_width));
+    JS_SetPropertyStr(ctx, obj, "physicalHeight", JS_NewInt32(ctx, cfg_physical_height));
     JS_SetPropertyStr(ctx, obj, "rotation", JS_NewInt32(ctx, cfg_rotation));
+    JS_SetPropertyStr(ctx, obj, "videoRotation", JS_NewInt32(ctx, cfg_video_rotation));
     JS_SetPropertyStr(ctx, obj, "xoffset", JS_NewInt32(ctx, cfg_xoffset));
     JS_SetPropertyStr(ctx, obj, "yoffset", JS_NewInt32(ctx, cfg_yoffset));
     JS_SetPropertyStr(ctx, obj, "touchRotation", JS_NewInt32(ctx, cfg_touch_rotation));
     JS_SetPropertyStr(ctx, obj, "touchOffsetX", JS_NewInt32(ctx, cfg_touch_xoffset));
     JS_SetPropertyStr(ctx, obj, "touchOffsetY", JS_NewInt32(ctx, cfg_touch_yoffset));
     JS_SetPropertyStr(ctx, obj, "touchDevice", JS_NewString(ctx, cfg_touch_device.c_str()));
+    JS_SetPropertyStr(ctx, obj, "platform", JS_NewString(ctx, cfg_platform.c_str()));
     info.GetReturnValue().Set(obj);
 }
 

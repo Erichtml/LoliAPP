@@ -1,0 +1,103 @@
+/* Shared Y07 compact portrait structural overrides.  Static numbers are
+ * Falcon logical units (936 / 360 = 2.6), not physical panel pixels. */
+.y07-portrait-page {
+  width: 100%;
+  height: 100%;
+  flex-direction: column;
+}
+
+.y07-portrait-page .rail,
+.y07-portrait-page .side-rail,
+.y07-portrait-page .button-col {
+  width: 100%;
+  height: 166px;
+  min-height: 166px;
+  flex-direction: row;
+  padding-left: 42px;
+  padding-right: 42px;
+  padding-top: 10px;
+  padding-bottom: 10px;
+  margin: 0;
+  align-items: center;
+  justify-content: space-around;
+  flex-shrink: 0;
+}
+
+.y07-portrait-page .rail-sp,
+.y07-portrait-page .sidebar-spacer {
+  display: none;
+}
+
+.y07-portrait-page .main,
+.y07-portrait-page .main-shell,
+.y07-portrait-page .content,
+.y07-portrait-page .content-area,
+.y07-portrait-page .main-panel,
+.y07-portrait-page .chat-zone {
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  border-radius: 0;
+  margin: 0;
+}
+
+.y07-portrait-page .top-bar,
+.y07-portrait-page .side-header,
+.y07-portrait-page .content-header,
+.y07-portrait-page .header {
+  min-height: 146px;
+  height: 146px;
+  padding-top: 83px;
+  padding-left: 42px;
+  padding-right: 42px;
+  box-sizing: border-box;
+  flex-shrink: 0;
+}
+
+.y07-portrait-page .scroll,
+.y07-portrait-page .content-scroll,
+.y07-portrait-page .main-scroll,
+.y07-portrait-page .page-scroll,
+.y07-portrait-page .grid-scroller {
+  width: 100%;
+  flex: 1;
+  padding-left: 42px;
+  padding-right: 42px;
+  padding-bottom: 83px;
+  box-sizing: border-box;
+}
+
+.y07-portrait-page .overlay,
+.y07-portrait-page .detail-full,
+.y07-portrait-page .preview-area {
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.y07-portrait-page .close-btn,
+.y07-portrait-page .sr-close,
+.y07-portrait-page .p-close {
+  min-width: 125px;
+  min-height: 125px;
+}
+
+.y07-portrait-page .card,
+.y07-portrait-page .shelf-card,
+.y07-portrait-page .file-item,
+.y07-portrait-page .c-item,
+.y07-portrait-page .cl-item,
+.y07-portrait-page .list-item {
+  min-height: 125px;
+}
+
+.y07-portrait-page .modal-card,
+.y07-portrait-page .dialog-card,
+.y07-portrait-page .update-popup-card {
+  width: 852px;
+  max-width: 852px;
+  border-radius: 42px;
+}

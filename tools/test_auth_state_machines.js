@@ -11,8 +11,9 @@ function loadVue(relativePath, globals) {
   const descriptor = parse(fs.readFileSync(file, 'utf8'), { filename: file }).descriptor;
   let source = descriptor.script.content.replace(/^import .*;\s*$/gm, '');
   source = source.replace(/export default\s*/, 'return ');
-  const names = Object.keys(globals || {});
-  const values = names.map(name => globals[name]);
+  const scope = Object.assign({ compactPortraitPageMixin: {} }, globals || {});
+  const names = Object.keys(scope);
+  const values = names.map(name => scope[name]);
   return Function.apply(null, names.concat(source)).apply(null, values);
 }
 

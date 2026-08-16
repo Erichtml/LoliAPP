@@ -30,6 +30,7 @@ const output =
   `export const updateDir = 'toolchains/${clib}';\n` +
   `export const appid = '${pkg.appid}';\n` +
   `export const pstoreBaseUrl = 'https://store.posc.net';\n` +
+  `export const nativeTarget = '${nativeTarget}';\n` +
   `export const isCvi = ${isCvi};\n`;
 
 fs.writeFileSync(versionFile, output, 'utf8');

@@ -1,32 +1,40 @@
 <template>
-  <div class="camera-container">
-    <hole class="camera-hole"></hole>
+  <div class="camera-container" :class="isY07Portrait ? 'camera-container-y07' : ''">
+    <hole class="camera-hole" :class="y07Classes('camera-hole')"></hole>
     
-    <div v-if="showFlash" class="flash-overlay"></div>
+    <div v-if="showFlash" class="flash-overlay" :class="y07Classes('flash-overlay')"></div>
+
+    <div v-if="isY07Portrait" class="y07-camera-top" :class="y07Classes('y07-camera-top')">
+      <div class="y07-camera-back" @click="closeCamera" :class="y07Classes('y07-camera-back')"><text class="y07-camera-back-text" :class="y07Classes('y07-camera-back-text')">‹</text></div>
+      <text class="y07-camera-title" :class="y07Classes('y07-camera-title')">相机</text>
+      <div class="y07-camera-top-spacer" :class="y07Classes('y07-camera-top-spacer')"></div>
+    </div>
     
-    <div class="controls-area">
-      <div :class="['btn-record-wrapper', isCapturing ? 'btn-disabled' : '']" @click="toggleRecording">
-        <div :class="['btn-record-outer', { 'btn-recording': isRecording, 'btn-record-outer-disabled': isCapturing }]">
-          <div :class="['btn-record-inner', { 'btn-record-stop': isRecording, 'btn-record-inner-disabled': isCapturing, 'btn-record-stop-disabled': isCapturing && isRecording }]"></div>
+    <div class="controls-area" :class="y07Classes('controls-area')">
+      <div :class="['btn-record-wrapper', isY07Portrait ? 'y07-btn-record-wrapper' : '', isCapturing ? 'btn-disabled' : '']" @click="toggleRecording">
+        <div :class="['btn-record-outer', isY07Portrait ? 'y07-btn-record-outer' : '', { 'btn-recording': isRecording, 'btn-record-outer-disabled': isCapturing }]">
+          <div :class="['btn-record-inner', isY07Portrait ? 'y07-btn-record-inner' : '', { 'btn-record-stop': isRecording, 'btn-record-inner-disabled': isCapturing, 'btn-record-stop-disabled': isCapturing && isRecording }]"></div>
         </div>
-        <text class="record-label">{{ isRecording ? '停止' : '录像' }}</text>
-        <text v-if="isRecording" class="record-time">{{ formatRecordDuration(recordElapsedMs) }}</text>
+        <text class="record-label" :class="y07Classes('record-label')">{{ isRecording ? '停止' : '录像' }}</text>
+        <text v-if="isRecording" class="record-time" :class="y07Classes('record-time')">{{ formatRecordDuration(recordElapsedMs) }}</text>
       </div>
 
-      <div :class="['btn-shutter-wrapper', (isCapturing || isRecording) ? 'btn-disabled' : '']" @click="takePhoto">
-        <div :class="['btn-shutter-outer', { 'btn-shutter-active': isAnimating, 'btn-shutter-outer-disabled': (isCapturing || isRecording) }]">
-          <div :class="['btn-shutter-inner', { 'btn-shutter-inner-disabled': (isCapturing || isRecording) }]"></div>
+      <div :class="['btn-shutter-wrapper', isY07Portrait ? 'y07-btn-shutter-wrapper' : '', (isCapturing || isRecording) ? 'btn-disabled' : '']" @click="takePhoto">
+        <div :class="['btn-shutter-outer', isY07Portrait ? 'y07-btn-shutter-outer' : '', { 'btn-shutter-active': isAnimating, 'btn-shutter-outer-disabled': (isCapturing || isRecording) }]">
+          <div :class="['btn-shutter-inner', isY07Portrait ? 'y07-btn-shutter-inner' : '', { 'btn-shutter-inner-disabled': (isCapturing || isRecording) }]"></div>
         </div>
       </div>
 
-      <div :class="(isCapturing || isRecording) ? 'btn-rotate-wrapper-disabled' : 'btn-rotate-wrapper'" @click="cycleCaptureRotation">
-        <text :class="['btn-rotate-label', { 'btn-rotate-label-disabled': (isCapturing || isRecording) }]">{{ getCaptureRotationLabel() }}</text>
+      <div :class="[(isCapturing || isRecording) ? 'btn-rotate-wrapper-disabled' : 'btn-rotate-wrapper', isY07Portrait ? 'y07-btn-rotate-wrapper' : '']" @click="cycleCaptureRotation">
+        <text :class="['btn-rotate-label', isY07Portrait ? 'y07-btn-rotate-label' : '', { 'btn-rotate-label-disabled': (isCapturing || isRecording) }]">{{ getCaptureRotationLabel() }}</text>
       </div>
     </div>
   </div>
 </template>
 
 <script>
+import { nativeTarget } from '../../res/version.js';
+
 const CAMERA_DEVICE = '/dev/video29';
 const PREVIEW_DEVICE = '/dev/video30';
 const STORAGE_PATH_UP = '/userdisk/Pictures';
@@ -67,6 +75,7 @@ export default {
       showFlash: false,
       isAnimating: false,
       captureRotationIndex: 0,
+      isY07Portrait: nativeTarget === 'y07',
       modal: null,
       shell: null,
       deviceId: 'UNKNOWN',
@@ -74,6 +83,8 @@ export default {
       // 默认物理值，防止获取失败
       physW: 280,
       physH: 936,
+      previewStartTimer: null,
+      previewStartAttempt: 0,
     };
   },
   
@@ -82,19 +93,24 @@ export default {
   },
 
   mounted() {
-    setTimeout(() => {
-      this.initBridge();
-      this.startPreview();
-    }, 500);
+    this.schedulePreviewStart(0);
   },
 
   beforeDestroy() {
+    if (this.previewStartTimer) {
+      clearTimeout(this.previewStartTimer);
+      this.previewStartTimer = null;
+    }
     this.clearRecordTimer();
     this.stopRecording();
     this.stopPreview();
   },
 
   methods: {
+    y07Classes: function (classNames) {
+      if (!this.isY07Portrait) return '';
+      return String(classNames || '').split(/\s+/).filter(Boolean).map(function (name) { return 'y07-' + name; }).join(' ');
+    },
     initBridge() {
       try {
         let M = null;
@@ -106,15 +122,34 @@ export default {
             this.bridgeReady = true;
             let size = this.shell.getScreenSize();
             if (size && size.width && size.height) {
-              // 物理窄边作为 W (通常是 266 或 280)
-              // 物理长边作为 H (通常是 960 或 936)
-              this.physW = Math.min(size.width, size.height);
-              this.physH = Math.max(size.width, size.height);
+              // Shell width/height are Falcon logical coordinates on Y07;
+              // KMS needs the independently reported physical panel size.
+              const reportedW = Number(size.physicalWidth || size.width);
+              const reportedH = Number(size.physicalHeight || size.height);
+              this.physW = Math.min(reportedW, reportedH);
+              this.physH = Math.max(reportedW, reportedH);
             }
             this.loadDeviceId();
           }
         }
       } catch (e) { console.error('Bridge init failed'); }
+    },
+
+    schedulePreviewStart(attempt) {
+      if (this.isPreviewing) return;
+      if (this.previewStartTimer) clearTimeout(this.previewStartTimer);
+      this.previewStartAttempt = Math.max(0, Number(attempt) || 0);
+      var self = this;
+      this.previewStartTimer = setTimeout(function () {
+        self.previewStartTimer = null;
+        self.initBridge();
+        if (!self.bridgeReady) {
+          if (self.previewStartAttempt < 16) self.schedulePreviewStart(self.previewStartAttempt + 1);
+          else self.showError('相机组件初始化失败');
+          return;
+        }
+        self.startPreview();
+      }, this.previewStartAttempt === 0 ? 500 : 250);
     },
 
     getRenderRectangleParam() {
@@ -150,9 +185,17 @@ export default {
       return `render-rectangle="<${offsetX},${offsetY},${finalW},${finalH}>"`;
     },
 
+    getEffectiveRotationDegrees() {
+      var platformBase = this.isY07Portrait ? 180 : 0;
+      return (platformBase + this.captureRotationIndex * 90) % 360;
+    },
+
     getRotationParam() {
-      // 保持你之前的 videoflip 参数
-      return 'videoflip video-direction=90l qos=false';
+      // The sensor's historical preview baseline is 90l (270 degrees).  Y07
+      // needs one additional 180-degree transform, so its default becomes 90r.
+      var degrees = (270 + this.getEffectiveRotationDegrees()) % 360;
+      var direction = degrees === 90 ? '90r' : (degrees === 180 ? '180' : (degrees === 270 ? '90l' : 'identity'));
+      return 'videoflip video-direction=' + direction + ' qos=false';
     },
 
     parseSelectionRect(raw) {
@@ -281,7 +324,9 @@ export default {
 
         const outputPath = `${STORAGE_PATH_VIDEO}/${this.getRecordFileName()}`;
         const captureCaps = `video/x-raw,format=NV12,width=${RECORD_WIDTH},height=${RECORD_HEIGHT},framerate=${RECORD_FPS}/1,pixel-aspect-ratio=1/1`;
-        const cmd = `gst-launch-1.0 -e v4l2src device=${CAMERA_DEVICE} ! ${captureCaps} ! jpegenc ! avimux ! filesink location="${outputPath}" > /userdata/applog/gst_record.log 2>&1 & echo $!`;
+        const degrees = this.getEffectiveRotationDegrees();
+        const direction = degrees === 90 ? '90r' : (degrees === 180 ? '180' : (degrees === 270 ? '90l' : 'identity'));
+        const cmd = `gst-launch-1.0 -e v4l2src device=${CAMERA_DEVICE} ! ${captureCaps} ! videoflip video-direction=${direction} qos=false ! jpegenc ! avimux ! filesink location="${outputPath}" > /userdata/applog/gst_record.log 2>&1 & echo $!`;
 
         const result = await this.execCmd(cmd);
         const pid = String(result).trim();
@@ -348,6 +393,7 @@ export default {
       } catch (e) {
         this.showError('拍照失败');
       } finally {
+        try { await this.execCmd('rm -f /tmp/gc.yuv'); } catch (e) {}
         this.isCapturing = false;
       }
     },
@@ -385,15 +431,23 @@ export default {
       return { date, time, ms };
     },
     getCaptureRotationFilter() {
-      return CAPTURE_ROTATION_FILTERS[this.captureRotationIndex] || CAPTURE_ROTATION_FILTERS[0];
+      var effectiveIndex = Math.round(this.getEffectiveRotationDegrees() / 90) % 4;
+      return CAPTURE_ROTATION_FILTERS[effectiveIndex] || CAPTURE_ROTATION_FILTERS[0];
     },
     getCaptureRotationLabel() {
       return CAPTURE_ROTATION_LABELS[this.captureRotationIndex] || CAPTURE_ROTATION_LABELS[0];
     },
-    cycleCaptureRotation() {
+    async cycleCaptureRotation() {
       if (this.isCapturing || this.isRecording) return;
       this.captureRotationIndex = (this.captureRotationIndex + 1) % CAPTURE_ROTATION_FILTERS.length;
       this.showInfo(`成片方向: ${this.getCaptureRotationLabel()}`);
+      if (this.isPreviewing) {
+        await this.stopPreview();
+        await this.startPreview();
+      }
+    },
+    closeCamera() {
+      try { this.$falcon.finish(); } catch (e) {}
     },
     sanitizeDeviceId(raw) {
       return String(raw || '')
@@ -424,7 +478,7 @@ export default {
     toast(m) { if (this.modal) this.modal.toast({ message: m, duration: 1.5 }); },
     showInfo(m) { this.toast(m); },
     showError(m) { this.toast('错误: ' + m); },
-    onShow() { if (!this.isPreviewing) this.startPreview(); },
+    onShow() { if (!this.isPreviewing) this.schedulePreviewStart(0); },
     onHide() {
       this.clearRecordTimer();
       this.stopRecording();
@@ -452,6 +506,39 @@ export default {
   height: 100%;
   background-color: transparent; 
 }
+
+.y07-controls-area {
+  left: 42px;
+  right: 42px;
+  bottom: 83px;
+  height: 250px;
+  padding-left: 42px;
+  padding-right: 42px;
+}
+
+.y07-camera-top {
+  position: absolute;
+  left: 42px;
+  right: 42px;
+  top: 83px;
+  height: 146px;
+  flex-direction: row;
+  align-items: center;
+  z-index: 20;
+}
+
+.y07-camera-back,
+.y07-camera-top-spacer {
+  width: 125px;
+  height: 125px;
+  border-radius: 63px;
+  justify-content: center;
+  align-items: center;
+}
+
+.y07-camera-back { background-color: rgba(0,0,0,0.5); }
+.y07-camera-back-text { color: #ffffff; font-size: 88px; line-height: 112px; }
+.y07-camera-title { flex: 1; color: #ffffff; font-size: 52px; font-weight: 600; text-align: center; }
 
 .flash-overlay {
   position: absolute;
@@ -613,5 +700,79 @@ export default {
 .btn-record-inner-disabled,
 .btn-record-stop-disabled {
   background-color: #666666;
+}
+
+/* Keep Y07 controls in Falcon's portrait coordinate system.  These rules
+ * intentionally come after the legacy landscape camera rules so the old
+ * right-side rail cannot override the portrait bottom controls. */
+.y07-camera-hole {
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.y07-controls-area {
+  top: 1661px;
+  left: 42px;
+  right: 42px;
+  bottom: auto;
+  width: 852px;
+  height: 250px;
+  padding-left: 42px;
+  padding-right: 42px;
+  flex-direction: row;
+  justify-content: space-around;
+  align-items: center;
+  background-color: rgba(0, 0, 0, 0.38);
+  border-radius: 42px;
+}
+
+.y07-btn-record-wrapper,
+.y07-btn-shutter-wrapper,
+.y07-btn-rotate-wrapper {
+  width: 208px;
+  height: 208px;
+  margin-top: 0;
+  justify-content: center;
+  align-items: center;
+}
+
+.y07-btn-record-outer {
+  width: 130px;
+  height: 130px;
+  border-radius: 65px;
+  border-width: 7px;
+}
+
+.y07-btn-record-inner {
+  width: 82px;
+  height: 82px;
+  border-radius: 41px;
+}
+
+.y07-btn-shutter-outer {
+  width: 156px;
+  height: 156px;
+  border-radius: 78px;
+  border-width: 7px;
+}
+
+.y07-btn-shutter-inner {
+  width: 112px;
+  height: 112px;
+  border-radius: 56px;
+}
+
+.y07-btn-rotate-wrapper {
+  border-width: 3px;
+  border-radius: 52px;
+}
+
+.y07-record-label,
+.y07-record-time,
+.y07-btn-rotate-label {
+  font-size: 38px;
+  line-height: 48px;
 }
 </style>

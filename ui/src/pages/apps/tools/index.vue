@@ -1,45 +1,45 @@
 <template>
-  <div :class="['toolbox-page', isMounted ? 'page-visible' : 'page-hidden']">
-    <slider id="toolboxSlider" ref="toolboxSlider" class="toolbox-slider" infinite="false" auto-play="false" show-indicators="false" @change="onSliderChange" :index="activeIndex" :current="activeIndex" :value="activeIndex">
+  <div :class="['toolbox-page', isMounted ? 'page-visible' : 'page-hidden', compactPortrait ? 'y07-portrait-page toolbox-y07-portrait' : '']">
+    <slider id="toolboxSlider" ref="toolboxSlider" class="toolbox-slider" infinite="false" auto-play="false" show-indicators="false" @change="onSliderChange" :index="activeIndex" :current="activeIndex" :value="activeIndex" :class="y07Classes('toolbox-slider')">
       <!-- 工具 -->
-      <div class="topic-page">
+      <div class="topic-page" :class="y07Classes('topic-page')">
         <tool-panel :active="activeIndex === 0" />
       </div>
 
       <!-- 录音 -->
-      <div class="topic-page">
+      <div class="topic-page" :class="y07Classes('topic-page')">
         <record-panel :active="activeIndex === 1" />
       </div>
 
       <!-- 备忘录 -->
-      <div class="topic-page">
+      <div class="topic-page" :class="y07Classes('topic-page')">
         <memo-panel :active="activeIndex === 2" />
       </div>
 
       <!-- 日历 -->
-      <div class="topic-page">
+      <div class="topic-page" :class="y07Classes('topic-page')">
         <calendar-panel :active="activeIndex === 3" />
       </div>
 
       <!-- 天气 -->
-      <div class="topic-page">
+      <div class="topic-page" :class="y07Classes('topic-page')">
         <div :class="['page-wrapper', 'anim-base', activeIndex === 4 ? 'anim-active' : '']">
           <weather-info :active="activeIndex === 4" />
         </div>
       </div>
 
       <!-- 时间 -->
-      <div class="topic-page">
+      <div class="topic-page" :class="y07Classes('topic-page')">
         <time-panel :active="activeIndex === 5" />
       </div>
 
       <!-- 网络 -->
-      <div class="topic-page">
+      <div class="topic-page" :class="y07Classes('topic-page')">
         <wifi-panel :active="activeIndex === 6" />
       </div>
     </slider>
 
-    <div class="top-nav-bar">
+    <div class="top-nav-bar" :class="y07Classes('top-nav-bar')">
       <text class="nav-item" :class="{ 'nav-item-active': activeIndex === 0 }" @click="switchTab(0)">工具</text>
       <text class="nav-item" :class="{ 'nav-item-active': activeIndex === 1 }" @click="switchTab(1)">录音</text>
       <text class="nav-item" :class="{ 'nav-item-active': activeIndex === 2 }" @click="switchTab(2)">备忘</text>
@@ -50,7 +50,7 @@
     </div>
 
     <div class="global-hint" :class="{ 'global-hint-hide': !showHint }">
-      <text class="global-hint-text">左右滑动切换功能</text>
+      <text class="global-hint-text" :class="y07Classes('global-hint-text')">左右滑动切换功能</text>
     </div>
   </div>
 </template>
@@ -63,8 +63,10 @@ import MemoPanel from './MemoPanel.vue';
 import CalendarPanel from './CalendarPanel.vue';
 import TimePanel from './TimePanel.vue';
 import WifiPanel from './WifiPanel.vue';
+import { compactPortraitPageMixin } from '../../../res/compact_portrait_page.js';
 
 export default {
+  mixins: [compactPortraitPageMixin],
   name: 'index',
   components: { 
     ToolPanel,
@@ -165,6 +167,12 @@ export default {
 </script>
 
 <style scoped>
+@import "../../../styles/y07-portrait.css";
+.toolbox-y07-portrait { width:936px; height:1994px; }
+.y07-toolbox-slider { width:936px; height:1745px; }
+.y07-topic-page { width:936px; height:1745px; padding-top:83px; padding-left:42px; padding-right:42px; }
+.y07-top-nav-bar { position:absolute; left:0; right:0; top:auto; bottom:0; width:936px; height:249px; padding:10px 30px 83px; flex-direction:row; flex-wrap:wrap; background-color:#18181b; }
+.y07-global-hint-text { font-size:29px; }
 .toolbox-page {
   width: 100%;
   height: 100%;

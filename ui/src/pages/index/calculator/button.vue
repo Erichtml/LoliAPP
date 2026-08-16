@@ -1,7 +1,7 @@
 <template>
     <div class="wrapper">
-        <div class="button" :style="{ backgroundColor: color[0] }" @click="$emit('click', expr)">
-            <text class="text" :style="{ color: color[1] }">{{ text }}</text>
+        <div :class="portrait ? 'button button-portrait' : 'button'" :style="{ backgroundColor: color[0] }" @click="$emit('click', expr)">
+            <text :class="portrait ? 'text text-portrait' : 'text'" :style="{ color: color[1] }">{{ text }}</text>
         </div>
     </div>
 </template>
@@ -12,7 +12,8 @@ export default {
     props: {
         text: { type: String, required: true },
         expr: { type: Object, required: true },
-        color: { type: Array, required: true }
+        color: { type: Array, required: true },
+        portrait: { type: Boolean, default: false }
     },
 }
 </script>
@@ -36,5 +37,14 @@ export default {
 
 .text {
     font-size: 9vh;
+}
+
+.button-portrait {
+    margin: 7px;
+    border-radius: 24px;
+}
+
+.text-portrait {
+    font-size: 46px;
 }
 </style>

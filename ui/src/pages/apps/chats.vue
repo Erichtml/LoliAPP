@@ -1,106 +1,110 @@
 <template>
-  <div class="app">
+  <div class="app" :class="compactPortrait ? 'y07-portrait-page chats-y07-portrait' : ''">
     <!-- 左侧：对话列表 -->
-    <div class="sidebar" v-if="!sideCollapsed">
-      <div class="side-header">
+    <div class="sidebar" v-if="!sideCollapsed" :class="y07Classes('sidebar')">
+      <div class="side-header" :class="y07Classes('side-header')">
         <div style="flex-direction: row; align-items: center;">
-          <div class="hdr-btn" @click="showSettings = true" style="margin-left: 0; margin-right: 6px; background-color: rgba(124, 77, 255, 0.15);">
-            <text class="hdr-btn-t" style="color: #b388ff; font-weight: bold;">设</text>
+          <div class="hdr-btn" @click="showSettings = true" style="margin-left: 0; margin-right: 6px; background-color: rgba(124, 77, 255, 0.15);" :class="y07Classes('hdr-btn')">
+            <text class="hdr-btn-t" style="color: #b388ff; font-weight: bold;" :class="y07Classes('hdr-btn-t')">设</text>
           </div>
-          <div class="hdr-btn" @click="showPresetPanel = true" style="margin-left: 0; margin-right: 6px; background-color: rgba(0, 230, 118, 0.15);">
-            <text class="hdr-btn-t" style="color: #00e676; font-weight: bold;">预</text>
+          <div class="hdr-btn" @click="showPresetPanel = true" style="margin-left: 0; margin-right: 6px; background-color: rgba(0, 230, 118, 0.15);" :class="y07Classes('hdr-btn')">
+            <text class="hdr-btn-t" style="color: #00e676; font-weight: bold;" :class="y07Classes('hdr-btn-t')">预</text>
           </div>
         </div>
-        <div class="side-btns">
-          <div class="hdr-btn" @click="createNewChat">
-            <text class="hdr-btn-t">+</text>
+        <div class="side-btns" :class="y07Classes('side-btns')">
+          <div class="hdr-btn" @click="createNewChat" :class="y07Classes('hdr-btn')">
+            <text class="hdr-btn-t" :class="y07Classes('hdr-btn-t')">+</text>
           </div>
-          <div class="hdr-btn" @click="sideCollapsed = true">
-            <text class="hdr-btn-t"><</text>
+          <div class="hdr-btn" @click="sideCollapsed = true" :class="y07Classes('hdr-btn')">
+            <text class="hdr-btn-t" :class="y07Classes('hdr-btn-t')"><</text>
           </div>
         </div>
       </div>
 
       <!-- 模型选择器 -->
-      <div class="model-section">
-        <div class="model-cur" @click="showModelPanel = !showModelPanel">
-          <div class="model-dot"></div>
-          <text class="model-cur-t">{{ currentModelName }}</text>
-          <text class="model-arr">{{ showModelPanel ? '▲' : '▼' }}</text>
+      <div class="model-section" :class="y07Classes('model-section')">
+        <div class="model-cur" @click="showModelPanel = !showModelPanel" :class="y07Classes('model-cur')">
+          <div class="model-dot" :class="y07Classes('model-dot')"></div>
+          <text class="model-cur-t" :class="y07Classes('model-cur-t')">{{ currentModelName }}</text>
+          <text class="model-arr" :class="y07Classes('model-arr')">{{ showModelPanel ? '▲' : '▼' }}</text>
         </div>
-        <div v-if="showModelPanel" class="model-list-wrap">
-          <scroller class="model-list-scroll">
-            <div v-if="modelLoading" class="model-loading">
-              <text class="model-loading-t">扫描节点...</text>
+        <div v-if="showModelPanel" class="model-list-wrap" :class="y07Classes('model-list-wrap')">
+          <scroller class="model-list-scroll" :class="y07Classes('model-list-scroll')">
+            <div v-if="modelLoading" class="model-loading" :class="y07Classes('model-loading')">
+              <text class="model-loading-t" :class="y07Classes('model-loading-t')">扫描节点...</text>
             </div>
             <div v-for="(m, mIdx) in modelList" :key="'mdl-'+mIdx"
                  :class="['mdl-item', m.id === model ? 'mdl-active' : '']"
                  @click="selectModel(m)">
               <text :class="['mdl-name', m.id === model ? 'text-accent' : '']">{{ m.name || m.id }}</text>
             </div>
-            <div v-if="!modelLoading && modelList.length === 0" class="model-loading">
-              <text class="model-loading-t">无可用模型</text>
+            <div v-if="!modelLoading && modelList.length === 0" class="model-loading" :class="y07Classes('model-loading')">
+              <text class="model-loading-t" :class="y07Classes('model-loading-t')">无可用模型</text>
             </div>
           </scroller>
-          <div class="mdl-refresh" @click="fetchModels">
-            <text class="mdl-refresh-t">刷新节点</text>
+          <div class="mdl-refresh" @click="fetchModels" :class="y07Classes('mdl-refresh')">
+            <text class="mdl-refresh-t" :class="y07Classes('mdl-refresh-t')">刷新节点</text>
           </div>
         </div>
       </div>
 
-      <scroller class="side-scroll">
+      <scroller class="side-scroll" :class="y07Classes('side-scroll')">
         <div v-for="(chat, ci) in chatList" :key="'cl-'+chat.id"
              :class="['cl-item', isCurrentChat(chat) ? 'cl-active' : '']">
-          <div class="cl-body" @click="switchChat(chat)">
-            <div class="cl-row1">
+          <div class="cl-body" @click="switchChat(chat)" :class="y07Classes('cl-body')">
+            <div class="cl-row1" :class="y07Classes('cl-row1')">
               <text :class="['cl-name', isCurrentChat(chat) ? 'text-accent' : '']">{{ chat.name }}</text>
-              <text class="cl-time">{{ fmtRelative(chat.lastTime) }}</text>
+              <text class="cl-time" :class="y07Classes('cl-time')">{{ fmtRelative(chat.lastTime) }}</text>
             </div>
-            <text class="cl-preview">{{ chat.lastMsg || '...' }}</text>
+            <text class="cl-preview" :class="y07Classes('cl-preview')">{{ chat.lastMsg || '...' }}</text>
           </div>
-          <div class="cl-del" @click="deleteChat(chat)">
-            <text class="cl-del-t">×</text>
+          <div class="cl-del" @click="deleteChat(chat)" :class="y07Classes('cl-del')">
+            <text class="cl-del-t" :class="y07Classes('cl-del-t')">×</text>
           </div>
         </div>
-        <div v-if="chatList.length === 0" class="side-empty">
-          <text class="side-empty-t">暂无时间线</text>
+        <div v-if="chatList.length === 0" class="side-empty" :class="y07Classes('side-empty')">
+          <text class="side-empty-t" :class="y07Classes('side-empty-t')">暂无时间线</text>
         </div>
       </scroller>
     </div>
 
     <!-- 中间：聊天主区 -->
-    <div class="chat-zone">
-      <div class="chat-main">
-        <scroller class="msg-scroll" ref="msgScroll">
-          <div v-if="messages.length === 0" class="welcome">
-            <text class="welcome-t1">AI 酒馆</text>
-            <text class="welcome-t2">准备好开启新的故事了吗？</text>
+    <div v-if="!compactPortrait || sideCollapsed" class="chat-zone" :class="y07Classes('chat-zone')">
+      <div v-if="compactPortrait" class="portrait-ai-appbar" :class="y07Classes('portrait-ai-appbar')">
+        <div class="portrait-ai-back" @click="sideCollapsed = false" :class="y07Classes('portrait-ai-back')"><text class="portrait-ai-back-text" :class="y07Classes('portrait-ai-back-text')">‹</text></div>
+        <text class="portrait-ai-title" :class="y07Classes('portrait-ai-title')">AI 聊天</text>
+      </div>
+      <div class="chat-main" :class="y07Classes('chat-main')">
+        <scroller class="msg-scroll" ref="msgScroll" :class="y07Classes('msg-scroll')">
+          <div v-if="messages.length === 0" class="welcome" :class="y07Classes('welcome')">
+            <text class="welcome-t1" :class="y07Classes('welcome-t1')">AI 酒馆</text>
+            <text class="welcome-t2" :class="y07Classes('welcome-t2')">准备好开启新的故事了吗？</text>
           </div>
 
-          <div class="msg-list">
+          <div class="msg-list" :class="y07Classes('msg-list')">
             <div v-for="item in messageViews" :key="item.key"
                  :ref="'msgNode'+item.index"
                  :class="['msg-row', item.role === 'user' ? 'msg-row-r' : 'msg-row-l']">
               <div :class="['msg-bbl', item.role === 'user' ? 'bbl-u' : 'bbl-a', selectedMsgIndex === item.index ? 'bbl-sel' : '']"
                    @click="onMsgTap(item.index)">
-                <div v-if="item.reasoning" class="msg-think">
+                <div v-if="item.reasoning" class="msg-think" :class="y07Classes('msg-think')">
                   <template v-if="reasoningDisplayEnabled">
-                    <text class="msg-think-label">思考</text>
-                    <text class="msg-think-t">{{ item.reasoning }}</text>
+                    <text class="msg-think-label" :class="y07Classes('msg-think-label')">思考</text>
+                    <text class="msg-think-t" :class="y07Classes('msg-think-t')">{{ item.reasoning }}</text>
                   </template>
                   <template v-else>
-                    <text class="msg-think-summary">{{ item.reasoningSummary }}</text>
+                    <text class="msg-think-summary" :class="y07Classes('msg-think-summary')">{{ item.reasoningSummary }}</text>
                   </template>
                 </div>
                 <template v-for="(p, pi) in item.parsedParts">
                   <text v-if="p.type === 'text'" :key="'pt'+pi" :class="['msg-txt', item.role === 'user' ? 'txt-u' : 'txt-a']">{{ p.text }}</text>
-                  <image v-else-if="p.type === 'image'" :key="'pi'+pi" class="msg-img" :src="p.src" resize="cover"></image>
+                  <image v-else-if="p.type === 'image'" :key="'pi'+pi" class="msg-img" :src="p.src" resize="cover" :class="y07Classes('msg-img')"></image>
                 </template>
               </div>
             </div>
 
-            <div v-if="isLoading && !streamHasContent" class="typing-row">
-              <text class="typing-t">正在编织命运的纺线...</text>
+            <div v-if="isLoading && !streamHasContent" class="typing-row" :class="y07Classes('typing-row')">
+              <text class="typing-t" :class="y07Classes('typing-t')">正在编织命运的纺线...</text>
             </div>
           </div>
           <div ref="bottomAnchor" style="height:2px;"></div>
@@ -108,35 +112,35 @@
       </div>
 
       <!-- 输入栏 -->
-      <div class="input-bar-wrap">
-        <div class="img-preview-bar" v-if="pendingImages.length > 0">
-          <div v-for="(img, ii) in pendingImages" :key="'pimg-'+ii" class="img-preview-item">
-            <image class="img-preview-thumb" :src="img"></image>
-            <div class="img-preview-del" @click="removePendingImage(ii)">
-              <text class="img-preview-del-t">×</text>
+      <div class="input-bar-wrap" :class="y07Classes('input-bar-wrap')">
+        <div class="img-preview-bar" v-if="pendingImages.length > 0" :class="y07Classes('img-preview-bar')">
+          <div v-for="(img, ii) in pendingImages" :key="'pimg-'+ii" class="img-preview-item" :class="y07Classes('img-preview-item')">
+            <image class="img-preview-thumb" :src="img" :class="y07Classes('img-preview-thumb')"></image>
+            <div class="img-preview-del" @click="removePendingImage(ii)" :class="y07Classes('img-preview-del')">
+              <text class="img-preview-del-t" :class="y07Classes('img-preview-del-t')">×</text>
             </div>
           </div>
         </div>
-        <div class="input-bar">
-          <div class="ibtn" @click="scrollToBottom(true)">
-            <text class="ibtn-t">置底</text>
+        <div class="input-bar" :class="y07Classes('input-bar')">
+          <div class="ibtn" @click="scrollToBottom(true)" :class="y07Classes('ibtn')">
+            <text class="ibtn-t" :class="y07Classes('ibtn-t')">置底</text>
           </div>
-          <div class="inp-field" @click="openKeyboard('input')">
-            <text class="inp-ph" v-if="!inputText">{{ editingIndex !== null ? '正在重写命运...' : '输入你的行动或对话...' }}</text>
-            <text class="inp-val" v-if="inputText">{{ inputText }}</text>
+          <div class="inp-field" @click="openKeyboard('input')" :class="y07Classes('inp-field')">
+            <text class="inp-ph" v-if="!inputText" :class="y07Classes('inp-ph')">{{ editingIndex !== null ? '正在重写命运...' : '输入你的行动或对话...' }}</text>
+            <text class="inp-val" v-if="inputText" :class="y07Classes('inp-val')">{{ inputText }}</text>
           </div>
-          <div class="inp-btns">
-            <div class="ibtn" @click="openGallery">
-              <text class="ibtn-t">图片</text>
+          <div class="inp-btns" :class="y07Classes('inp-btns')">
+            <div class="ibtn" @click="openGallery" :class="y07Classes('ibtn')">
+              <text class="ibtn-t" :class="y07Classes('ibtn-t')">图片</text>
             </div>
-            <div class="ibtn" @click="clearInput" v-if="inputText || pendingImages.length > 0">
-              <text class="ibtn-t">清空</text>
+            <div class="ibtn" @click="clearInput" v-if="inputText || pendingImages.length > 0" :class="y07Classes('ibtn')">
+              <text class="ibtn-t" :class="y07Classes('ibtn-t')">清空</text>
             </div>
-            <div class="ibtn" @click="regenerate" v-if="canRegenerate && !isLoading">
-              <text class="ibtn-t regen-t">重抽</text>
+            <div class="ibtn" @click="regenerate" v-if="canRegenerate && !isLoading" :class="y07Classes('ibtn')">
+              <text class="ibtn-t regen-t" :class="y07Classes('ibtn-t regen-t')">重抽</text>
             </div>
-            <div class="ibtn" @click="stopStream" v-if="isLoading">
-              <text class="ibtn-t stop-t">打断</text>
+            <div class="ibtn" @click="stopStream" v-if="isLoading" :class="y07Classes('ibtn')">
+              <text class="ibtn-t stop-t" :class="y07Classes('ibtn-t stop-t')">打断</text>
             </div>
             <div :class="['send-btn', canSend ? 'send-on' : '']" @click="sendMessage">
               <text :class="['send-t', canSend ? 'send-t-on' : '']">发送</text>
@@ -146,111 +150,111 @@
       </div>
 
       <!-- 侧边栏展开悬浮按钮 -->
-      <div v-if="sideCollapsed" class="side-expand-hit" @click="sideCollapsed = false">
-        <div class="side-expand-btn">
-          <text class="hdr-btn-t">=</text>
+      <div v-if="sideCollapsed" class="side-expand-hit" @click="sideCollapsed = false" :class="y07Classes('side-expand-hit')">
+        <div class="side-expand-btn" :class="y07Classes('side-expand-btn')">
+          <text class="hdr-btn-t" :class="y07Classes('hdr-btn-t')">=</text>
         </div>
       </div>
     </div>
 
     <!-- 右侧：操作面板 -->
-    <div class="ops">
-      <scroller class="ops-scroll">
-        <div class="ops-section" v-if="selectedMsgIndex === null">
-          <text class="ops-sec-title">记忆锚点</text>
-          <scroller class="nav-scroll">
+    <div class="ops" :class="y07Classes('ops')">
+      <scroller class="ops-scroll" :class="y07Classes('ops-scroll')">
+        <div class="ops-section" v-if="selectedMsgIndex === null" :class="y07Classes('ops-section')">
+          <text class="ops-sec-title" :class="y07Classes('ops-sec-title')">记忆锚点</text>
+          <scroller class="nav-scroll" :class="y07Classes('nav-scroll')">
             <div v-for="item in messageViews" :key="'nav-'+item.index"
                  :class="['nav-item', selectedMsgIndex === item.index ? 'nav-active' : '']"
                  @click="scrollToMsg(item.index)">
               <div :class="['nav-dot', item.role === 'user' ? 'nav-dot-u' : 'nav-dot-a']"></div>
-              <text class="nav-text">{{ item.displayText.slice(0, 15) || '...' }}</text>
+              <text class="nav-text" :class="y07Classes('nav-text')">{{ item.displayText.slice(0, 15) || '...' }}</text>
             </div>
           </scroller>
         </div>
 
-        <div class="ops-section" v-if="selectedMsgIndex !== null && selectedMessageView">
-          <text class="ops-sec-title">节点操作 #{{ selectedMsgIndex }}</text>
-          <div class="ops-sel-preview">
-            <text class="ops-sel-role">{{ selectedMessageView.role === 'user' ? '你' : 'AI' }}</text>
-            <text class="ops-sel-text">{{ selectedMessageView.displayText.slice(0, 40) }}...</text>
+        <div class="ops-section" v-if="selectedMsgIndex !== null && selectedMessageView" :class="y07Classes('ops-section')">
+          <text class="ops-sec-title" :class="y07Classes('ops-sec-title')">节点操作 #{{ selectedMsgIndex }}</text>
+          <div class="ops-sel-preview" :class="y07Classes('ops-sel-preview')">
+            <text class="ops-sel-role" :class="y07Classes('ops-sel-role')">{{ selectedMessageView.role === 'user' ? '你' : 'AI' }}</text>
+            <text class="ops-sel-text" :class="y07Classes('ops-sel-text')">{{ selectedMessageView.displayText.slice(0, 40) }}...</text>
           </div>
-          <div class="ops-action-btns">
-            <div class="ops-abtn" @click="copyMessage">
-              <text class="ops-abtn-t">复制</text>
+          <div class="ops-action-btns" :class="y07Classes('ops-action-btns')">
+            <div class="ops-abtn" @click="copyMessage" :class="y07Classes('ops-abtn')">
+              <text class="ops-abtn-t" :class="y07Classes('ops-abtn-t')">复制</text>
             </div>
-            <div class="ops-abtn" @click="editMessage(selectedMsgIndex)">
-              <text class="ops-abtn-t">编辑</text>
+            <div class="ops-abtn" @click="editMessage(selectedMsgIndex)" :class="y07Classes('ops-abtn')">
+              <text class="ops-abtn-t" :class="y07Classes('ops-abtn-t')">编辑</text>
             </div>
-            <div class="ops-abtn ops-abtn-red" @click="deleteMessage(selectedMsgIndex)">
-              <text class="ops-abtn-t-red">抹除</text>
+            <div class="ops-abtn ops-abtn-red" @click="deleteMessage(selectedMsgIndex)" :class="y07Classes('ops-abtn ops-abtn-red')">
+              <text class="ops-abtn-t-red" :class="y07Classes('ops-abtn-t-red')">抹除</text>
             </div>
           </div>
-          <div class="ops-fork-btn" @click="saveAsPreset(selectedMsgIndex)">
-            <text class="ops-fork-t">★ 截止到此消息保存为预设</text>
+          <div class="ops-fork-btn" @click="saveAsPreset(selectedMsgIndex)" :class="y07Classes('ops-fork-btn')">
+            <text class="ops-fork-t" :class="y07Classes('ops-fork-t')">★ 截止到此消息保存为预设</text>
           </div>
-          <div class="ops-fork-btn" @click="forkChatAtSelected">
-            <text class="ops-fork-t">⑂ 截到此处创建副本</text>
+          <div class="ops-fork-btn" @click="forkChatAtSelected" :class="y07Classes('ops-fork-btn')">
+            <text class="ops-fork-t" :class="y07Classes('ops-fork-t')">⑂ 截到此处创建副本</text>
           </div>
-          <div class="ops-cancel" @click="selectedMsgIndex = null">
-            <text class="ops-cancel-t">取消选中</text>
+          <div class="ops-cancel" @click="selectedMsgIndex = null" :class="y07Classes('ops-cancel')">
+            <text class="ops-cancel-t" :class="y07Classes('ops-cancel-t')">取消选中</text>
           </div>
         </div>
       </scroller>
     </div>
 
     <!-- 核心设置悬浮卡片 -->
-    <div class="modal-mask" v-if="showSettings">
-      <div class="modal-card">
-        <text class="modal-title">核心设置</text>
-        <scroller class="modal-body">
-          <text class="modal-label">通信密钥 (API Key)</text>
-          <div class="modal-input" @click="openKeyboard('apikey')">
-            <text class="modal-input-t">{{ apiKey ? (apiKey.slice(0,6) + '...' + apiKey.slice(-4)) : '点击输入密钥...' }}</text>
+    <div class="modal-mask" v-if="showSettings" :class="y07Classes('modal-mask')">
+      <div class="modal-card" :class="y07Classes('modal-card')">
+        <text class="modal-title" :class="y07Classes('modal-title')">核心设置</text>
+        <scroller class="modal-body" :class="y07Classes('modal-body')">
+          <text class="modal-label" :class="y07Classes('modal-label')">通信密钥 (API Key)</text>
+          <div class="modal-input" @click="openKeyboard('apikey')" :class="y07Classes('modal-input')">
+            <text class="modal-input-t" :class="y07Classes('modal-input-t')">{{ apiKey ? (apiKey.slice(0,6) + '...' + apiKey.slice(-4)) : '点击输入密钥...' }}</text>
           </div>
 
-          <text class="modal-label">API 端点</text>
-          <div class="modal-input" @click="openKeyboard('apibase')">
-            <text class="modal-input-t">{{ apiBase || '' }}</text>
+          <text class="modal-label" :class="y07Classes('modal-label')">API 端点</text>
+          <div class="modal-input" @click="openKeyboard('apibase')" :class="y07Classes('modal-input')">
+            <text class="modal-input-t" :class="y07Classes('modal-input-t')">{{ apiBase || '' }}</text>
           </div>
 
           <div style="flex-direction: row; margin-top: 12px;">
             <div style="flex: 1; margin-right: 10px;">
-              <text class="modal-label">总消息保留数</text>
-              <div class="modal-input" @click="openKeyboard('totalRetention')">
-                <text class="modal-input-t">{{ totalRetention }}</text>
+              <text class="modal-label" :class="y07Classes('modal-label')">总消息保留数</text>
+              <div class="modal-input" @click="openKeyboard('totalRetention')" :class="y07Classes('modal-input')">
+                <text class="modal-input-t" :class="y07Classes('modal-input-t')">{{ totalRetention }}</text>
               </div>
             </div>
             <div style="flex: 1;">
-              <text class="modal-label">思维链保持数</text>
-              <div class="modal-input" @click="openKeyboard('cotRetention')">
-                <text class="modal-input-t">{{ cotRetention }}</text>
+              <text class="modal-label" :class="y07Classes('modal-label')">思维链保持数</text>
+              <div class="modal-input" @click="openKeyboard('cotRetention')" :class="y07Classes('modal-input')">
+                <text class="modal-input-t" :class="y07Classes('modal-input-t')">{{ cotRetention }}</text>
               </div>
             </div>
           </div>
-          <div class="settings-toggle-row" @click="toggleReasoningDisplay">
-            <div class="settings-toggle-copy">
-              <text class="settings-toggle-title">显示思维链</text>
-              <text class="settings-toggle-desc">{{ reasoningDisplayEnabled ? '已开启，显示当前思维链内容' : '已关闭，仅显示 Thinking 摘要' }}</text>
+          <div class="settings-toggle-row" @click="toggleReasoningDisplay" :class="y07Classes('settings-toggle-row')">
+            <div class="settings-toggle-copy" :class="y07Classes('settings-toggle-copy')">
+              <text class="settings-toggle-title" :class="y07Classes('settings-toggle-title')">显示思维链</text>
+              <text class="settings-toggle-desc" :class="y07Classes('settings-toggle-desc')">{{ reasoningDisplayEnabled ? '已开启，显示当前思维链内容' : '已关闭，仅显示 Thinking 摘要' }}</text>
             </div>
             <div :class="['toggle', reasoningDisplayEnabled ? 'toggle-on' : 'toggle-off']">
               <div :class="['toggle-thumb', reasoningDisplayEnabled ? 'toggle-thumb-on' : '']"></div>
             </div>
           </div>
-          <text class="modal-hint" style="text-align: left; color: #4a4f65;">-1 表示不限制。保持数仅限最近 n 条保留思维链。</text>
+          <text class="modal-hint" style="text-align: left; color: #4a4f65;" :class="y07Classes('modal-hint')">-1 表示不限制。保持数仅限最近 n 条保留思维链。</text>
         </scroller>
-        <div class="modal-footer">
-          <div class="modal-btn" @click="showSettings = false">
-            <text class="modal-btn-t">完 成</text>
+        <div class="modal-footer" :class="y07Classes('modal-footer')">
+          <div class="modal-btn" @click="showSettings = false" :class="y07Classes('modal-btn')">
+            <text class="modal-btn-t" :class="y07Classes('modal-btn-t')">完 成</text>
           </div>
         </div>
       </div>
     </div>
 
     <!-- 预设选择悬浮卡片 -->
-    <div class="modal-mask" v-if="showPresetPanel">
-      <div class="modal-card">
-        <text class="modal-title">预设上下文</text>
-        <scroller class="modal-body">
+    <div class="modal-mask" v-if="showPresetPanel" :class="y07Classes('modal-mask')">
+      <div class="modal-card" :class="y07Classes('modal-card')">
+        <text class="modal-title" :class="y07Classes('modal-title')">预设上下文</text>
+        <scroller class="modal-body" :class="y07Classes('modal-body')">
           <div :class="['mdl-item', currentPresetName === '' ? 'mdl-active' : '']"
                style="height: 40px;"
                @click="currentPresetName = ''; showPresetPanel = false; scheduleSave();">
@@ -262,17 +266,17 @@
             <div style="flex: 1; height: 40px; justify-content: center;" @click="currentPresetName = p.name; showPresetPanel = false; scheduleSave();">
               <text :class="['mdl-name', currentPresetName === p.name ? 'text-accent' : '']">{{ p.name }}</text>
             </div>
-            <div class="cl-del" @click="deletePreset(pi)">
-              <text class="cl-del-t">×</text>
+            <div class="cl-del" @click="deletePreset(pi)" :class="y07Classes('cl-del')">
+              <text class="cl-del-t" :class="y07Classes('cl-del-t')">×</text>
             </div>
           </div>
           <div v-if="presets.length === 0" style="padding: 20px; align-items: center;">
             <text style="color: #4a4f65; font-size: 12px;">暂无预设，选中消息后可保存</text>
           </div>
         </scroller>
-        <div class="modal-footer">
-          <div class="modal-btn" @click="showPresetPanel = false">
-            <text class="modal-btn-t">关 闭</text>
+        <div class="modal-footer" :class="y07Classes('modal-footer')">
+          <div class="modal-btn" @click="showPresetPanel = false" :class="y07Classes('modal-btn')">
+            <text class="modal-btn-t" :class="y07Classes('modal-btn-t')">关 闭</text>
           </div>
         </div>
       </div>
@@ -282,9 +286,11 @@
 
 <script>
 import { CHATS_API_URL, createChatImageUrl, openKeyboard } from '../../res/base.js';
+import { compactPortraitPageMixin } from '../../res/compact_portrait_page.js';
 import { clearDesktopActivity, markDesktopActivity } from '../../res/activity-status.js';
 
 export default {
+  mixins: [compactPortraitPageMixin],
   onShow: function() {
     markDesktopActivity(this, 'apps_chats');
     this.cleanupGallerySelection();
@@ -855,6 +861,7 @@ export default {
       this.pendingImages = [];
       this.selectedMsgIndex = null;
       this.scheduleSave();
+      if (this.compactPortrait) this.sideCollapsed = true;
     },
 
     switchChat: function(chat) {
@@ -866,6 +873,7 @@ export default {
       this.selectedMsgIndex = null;
       this.pendingImages = [];
       this.scheduleSave();
+      if (this.compactPortrait) this.sideCollapsed = true;
     },
 
     deleteChat: function(chat) {
@@ -1787,6 +1795,37 @@ export default {
 }
 </script>
 <style scoped>
+@import "../../styles/y07-portrait.css";
+
+.chats-y07-portrait { width:936px; height:1994px; }
+.y07-sidebar { width:936px; height:1994px; flex-direction:column; padding:0; border-right-width:0; }
+.y07-side-header { width:936px; height:208px; padding-top:83px; padding-left:42px; padding-right:42px; }
+.y07-hdr-btn { width:125px; height:104px; border-radius:22px; }
+.y07-hdr-btn-t { font-size:34px; }
+.y07-model-section { width:852px; margin-left:42px; margin-right:42px; min-height:125px; }
+.y07-side-scroll { width:936px; flex:1; padding-left:42px; padding-right:42px; padding-bottom:83px; }
+.y07-cl-item { width:852px; min-height:146px; border-radius:24px; }
+.y07-cl-name { font-size:34px; }
+.y07-cl-preview { font-size:28px; }
+.y07-chat-zone { width:936px; height:1994px; flex-direction:column; }
+.y07-portrait-ai-appbar { width:936px; height:208px; padding-top:83px; padding-left:42px; padding-right:42px; flex-direction:row; align-items:center; background-color:#18181b; }
+.y07-portrait-ai-back { width:125px; height:104px; border-radius:52px; align-items:center; justify-content:center; margin-right:18px; }
+.y07-portrait-ai-back-text { color:#ffffff; font-size:76px; }
+.y07-portrait-ai-title { color:#ffffff; font-size:44px; }
+.y07-chat-main { width:936px; flex:1; }
+.y07-msg-scroll { width:936px; flex:1; padding-left:30px; padding-right:30px; padding-bottom:310px; }
+.y07-msg-bbl { max-width:750px; border-radius:28px; padding:20px 24px; }
+.y07-msg-txt { font-size:34px; line-height:48px; }
+.y07-msg-img { max-width:680px; max-height:680px; border-radius:24px; }
+.y07-input-bar-wrap { position:absolute; left:30px; right:30px; bottom:83px; min-height:166px; }
+.y07-input-bar { width:876px; min-height:146px; border-radius:32px; padding:12px; }
+.y07-inp-field { min-height:104px; border-radius:22px; }
+.y07-inp-ph { font-size:30px; }
+.y07-inp-val { font-size:32px; }
+.y07-ibtn { min-width:104px; min-height:104px; border-radius:22px; }
+.y07-ibtn-t { font-size:28px; }
+.y07-send-btn { min-width:125px; min-height:104px; border-radius:24px; }
+.y07-send-t { font-size:31px; }
 /* =========================================
    AI 酒馆 · 深渊主题 v2
    ========================================= */

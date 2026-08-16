@@ -1,113 +1,114 @@
 <template>
-  <div class="app">
+  <div class="app" :class="[compactPortrait ? 'y07-portrait-page qqbot-y07-portrait' : '', compactPortrait && currentChat ? 'portrait-chat-open' : 'portrait-chat-list']">
     <!-- 侧边栏 -->
-    <div class="sidebar">
-      <div class="side-header">
-        <div class="user-row">
-          <div class="avatar-wrap">
-            <image class="avatar-img-s" v-if="selfId" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + selfId + '&s=640'"></image>
-            <div class="avatar-small" v-else>
-              <text class="av-char">?</text>
+    <div v-if="!compactPortrait || !currentChat" class="sidebar" :class="y07Classes('sidebar')">
+      <div class="side-header" :class="y07Classes('side-header')">
+        <div class="user-row" :class="y07Classes('user-row')">
+          <div class="avatar-wrap" :class="y07Classes('avatar-wrap')">
+            <image class="avatar-img-s" v-if="selfId" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + selfId + '&s=640'" :class="y07Classes('avatar-img-s')"></image>
+            <div class="avatar-small" v-else :class="y07Classes('avatar-small')">
+              <text class="av-char" :class="y07Classes('av-char')">?</text>
             </div>
             <div :class="['status-dot', wsConnected ? 'status-online' : 'status-offline']"></div>
           </div>
-          <text class="nick-text">{{ selfNick || '未连接' }}</text>
+          <text class="nick-text" :class="y07Classes('nick-text')">{{ selfNick || '未连接' }}</text>
         </div>
-        <div class="hdr-btns">
-          <div class="hdr-btn" @click="showSettings = true">
-            <image class="hdr-btn-icon" :src="require('../../res/svg/setting.png')" style="height: 20px; width: 20px"></image>
+        <div class="hdr-btns" :class="y07Classes('hdr-btns')">
+          <div class="hdr-btn" @click="showSettings = true" :class="y07Classes('hdr-btn')">
+            <image class="hdr-btn-icon" :src="require('../../res/svg/setting.png')" style="height: 20px; width: 20px" :class="y07Classes('hdr-btn-icon')"></image>
           </div>
-          <div class="hdr-btn" @click="refreshData">
-            <image class="hdr-btn-icon" :src="require('../../res/svg/refresh.png')" style="height: 16px; width: 16px"></image>
+          <div class="hdr-btn" @click="refreshData" :class="y07Classes('hdr-btn')">
+            <image class="hdr-btn-icon" :src="require('../../res/svg/refresh.png')" style="height: 16px; width: 16px" :class="y07Classes('hdr-btn-icon')"></image>
           </div>
         </div>
       </div>
 
-      <scroller class="contact-scroller">
+      <scroller class="contact-scroller" :class="y07Classes('contact-scroller')">
         <div v-if="activeTab === 'chats'">
           <div v-for="(c, i) in chatList" :key="'c'+i"
                :class="['c-item', isCurrent(c) ? 'c-active' : '']"
                @click="selectChat(c)">
-            <div class="c-av-wrap">
-              <image class="c-av-img" :src="getAvatarUrl(c.type, c.id)"></image>
+            <div class="c-av-wrap" :class="y07Classes('c-av-wrap')">
+              <image class="c-av-img" :src="getAvatarUrl(c.type, c.id)" :class="y07Classes('c-av-img')"></image>
             </div>
-            <div class="c-body">
-              <div class="c-row1">
-                <text class="c-name">{{ c.name }}</text>
-                <text class="c-time">{{ fmtTime(c.lastTime) }}</text>
+            <div class="c-body" :class="y07Classes('c-body')">
+              <div class="c-row1" :class="y07Classes('c-row1')">
+                <text class="c-name" :class="y07Classes('c-name')">{{ c.name }}</text>
+                <text class="c-time" :class="y07Classes('c-time')">{{ fmtTime(c.lastTime) }}</text>
               </div>
-              <text class="c-preview">{{ c.lastMsg || ' ' }}</text>
+              <text class="c-preview" :class="y07Classes('c-preview')">{{ c.lastMsg || ' ' }}</text>
             </div>
-            <div class="badge" v-if="c.unread > 0">
-              <text class="badge-t">{{ c.unread > 99 ? '99+' : c.unread }}</text>
+            <div class="badge" v-if="c.unread > 0" :class="y07Classes('badge')">
+              <text class="badge-t" :class="y07Classes('badge-t')">{{ c.unread > 99 ? '99+' : c.unread }}</text>
             </div>
           </div>
-          <div v-if="chatList.length === 0" class="empty-hint">
-            <text class="empty-t">{{ loadingHistory ? '加载中...' : '暂无会话' }}</text>
+          <div v-if="chatList.length === 0" class="empty-hint" :class="y07Classes('empty-hint')">
+            <text class="empty-t" :class="y07Classes('empty-t')">{{ loadingHistory ? '加载中...' : '暂无会话' }}</text>
           </div>
         </div>
 
         <div v-if="activeTab === 'groups'">
-          <div v-for="(g, i) in groupList" :key="'g'+i" class="c-item" @click="openGroup(g)">
-            <div class="c-av-wrap">
-              <image class="c-av-img" :src="'https://p.qlogo.cn/gh/' + g.group_id + '/' + g.group_id + '/640/'"></image>
+          <div v-for="(g, i) in groupList" :key="'g'+i" class="c-item" @click="openGroup(g)" :class="y07Classes('c-item')">
+            <div class="c-av-wrap" :class="y07Classes('c-av-wrap')">
+              <image class="c-av-img" :src="'https://p.qlogo.cn/gh/' + g.group_id + '/' + g.group_id + '/640/'" :class="y07Classes('c-av-img')"></image>
             </div>
-            <div class="c-body">
-              <text class="c-name">{{ g.group_name || g.group_id }}</text>
-              <text class="c-preview">{{ g.member_count ? g.member_count + ' 位成员' : '' }} · {{ g.group_id }}</text>
+            <div class="c-body" :class="y07Classes('c-body')">
+              <text class="c-name" :class="y07Classes('c-name')">{{ g.group_name || g.group_id }}</text>
+              <text class="c-preview" :class="y07Classes('c-preview')">{{ g.member_count ? g.member_count + ' 位成员' : '' }} · {{ g.group_id }}</text>
             </div>
           </div>
-          <div v-if="groupList.length === 0" class="empty-hint">
-            <text class="empty-t">暂无群组</text>
+          <div v-if="groupList.length === 0" class="empty-hint" :class="y07Classes('empty-hint')">
+            <text class="empty-t" :class="y07Classes('empty-t')">暂无群组</text>
           </div>
         </div>
 
         <div v-if="activeTab === 'contacts'">
-          <div v-for="(f, i) in friendList" :key="'f'+i" class="c-item" @click="openFriend(f)">
-            <div class="c-av-wrap">
-              <image class="c-av-img" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + f.user_id + '&s=640'"></image>
+          <div v-for="(f, i) in friendList" :key="'f'+i" class="c-item" @click="openFriend(f)" :class="y07Classes('c-item')">
+            <div class="c-av-wrap" :class="y07Classes('c-av-wrap')">
+              <image class="c-av-img" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + f.user_id + '&s=640'" :class="y07Classes('c-av-img')"></image>
             </div>
-            <div class="c-body">
-              <text class="c-name">{{ f.remark || f.nickname || f.user_id }}</text>
-              <text class="c-preview">{{ f.user_id }}</text>
+            <div class="c-body" :class="y07Classes('c-body')">
+              <text class="c-name" :class="y07Classes('c-name')">{{ f.remark || f.nickname || f.user_id }}</text>
+              <text class="c-preview" :class="y07Classes('c-preview')">{{ f.user_id }}</text>
             </div>
           </div>
-          <div v-if="friendList.length === 0" class="empty-hint">
-            <text class="empty-t">暂无联系人</text>
+          <div v-if="friendList.length === 0" class="empty-hint" :class="y07Classes('empty-hint')">
+            <text class="empty-t" :class="y07Classes('empty-t')">暂无联系人</text>
           </div>
         </div>
       </scroller>
 
-      <div class="tabs tabs-bottom">
-        <div :class="['tab-item', activeTab === 'chats' ? 'tab-active' : '']" @click="activeTab = 'chats'">
-          <text :class="['tab-txt', activeTab === 'chats' ? 'tab-txt-active' : '']">消息</text>
+      <div class="tabs tabs-bottom" :class="y07Classes('tabs tabs-bottom')">
+        <div :class="['tab-item', compactPortrait ? 'y07-tab-item' : '', activeTab === 'chats' ? 'tab-active' : '']" @click="activeTab = 'chats'">
+          <text :class="['tab-txt', compactPortrait ? 'y07-tab-txt' : '', activeTab === 'chats' ? 'tab-txt-active' : '']">消息</text>
         </div>
-        <div :class="['tab-item', activeTab === 'groups' ? 'tab-active' : '']" @click="activeTab = 'groups'">
-          <text :class="['tab-txt', activeTab === 'groups' ? 'tab-txt-active' : '']">群组</text>
+        <div :class="['tab-item', compactPortrait ? 'y07-tab-item' : '', activeTab === 'groups' ? 'tab-active' : '']" @click="activeTab = 'groups'">
+          <text :class="['tab-txt', compactPortrait ? 'y07-tab-txt' : '', activeTab === 'groups' ? 'tab-txt-active' : '']">群组</text>
         </div>
-        <div :class="['tab-item', activeTab === 'contacts' ? 'tab-active' : '']" @click="activeTab = 'contacts'">
-          <text :class="['tab-txt', activeTab === 'contacts' ? 'tab-txt-active' : '']">联系人</text>
+        <div :class="['tab-item', compactPortrait ? 'y07-tab-item' : '', activeTab === 'contacts' ? 'tab-active' : '']" @click="activeTab = 'contacts'">
+          <text :class="['tab-txt', compactPortrait ? 'y07-tab-txt' : '', activeTab === 'contacts' ? 'tab-txt-active' : '']">联系人</text>
         </div>
       </div>
     </div>
 
     <!-- 聊天区 -->
-    <div class="chat-zone">
-      <div v-if="currentChat" class="chat-main">
-        <scroller class="msg-scroll" ref="msgScroller">
-          <div v-if="hasMoreMessages" class="load-more-wrap" @click="loadMoreMessages">
-            <div class="load-more-btn">
-              <text class="load-more-txt">加载更多 ({{ messages.length - displayCount }})</text>
+    <div v-if="!compactPortrait || currentChat" class="chat-zone" :class="y07Classes('chat-zone')">
+      <div v-if="currentChat" class="chat-main" :class="y07Classes('chat-main')">
+        <div v-if="compactPortrait" class="portrait-chat-appbar" :class="y07Classes('portrait-chat-appbar')"><div class="portrait-chat-back" @click="closePortraitChat" :class="y07Classes('portrait-chat-back')"><text class="portrait-chat-back-txt" :class="y07Classes('portrait-chat-back-txt')">‹</text></div><div class="portrait-chat-heading" :class="y07Classes('portrait-chat-heading')"><text class="portrait-chat-title" :class="y07Classes('portrait-chat-title')">{{ currentChat.name || 'QQ 聊天' }}</text><text class="portrait-chat-state" :class="y07Classes('portrait-chat-state')">{{ wsConnected ? '已连接' : '未连接' }}</text></div><div class="portrait-chat-more" @click="showChatSettings = true" :class="y07Classes('portrait-chat-more')"><text class="portrait-chat-more-txt" :class="y07Classes('portrait-chat-more-txt')">⋮</text></div></div>
+        <scroller class="msg-scroll" ref="msgScroller" :class="y07Classes('msg-scroll')">
+          <div v-if="hasMoreMessages" class="load-more-wrap" @click="loadMoreMessages" :class="y07Classes('load-more-wrap')">
+            <div class="load-more-btn" :class="y07Classes('load-more-btn')">
+              <text class="load-more-txt" :class="y07Classes('load-more-txt')">加载更多 ({{ messages.length - displayCount }})</text>
             </div>
           </div>
 
           <div v-for="(m, i) in displayedMessages" :key="'m'+i"
                :class="['msg-wrapper', m.isSelf ? 'msg-self' : 'msg-other']">
-            <div class="msg-av-wrap" v-if="!m.isSelf" @click="openPrivateChatFromMessage(m)">
-              <image class="msg-av-img" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + m.senderId + '&s=640'"></image>
+            <div class="msg-av-wrap" v-if="!m.isSelf" @click="openPrivateChatFromMessage(m)" :class="y07Classes('msg-av-wrap')">
+              <image class="msg-av-img" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + m.senderId + '&s=640'" :class="y07Classes('msg-av-img')"></image>
             </div>
             <div :class="['msg-content', m.isSelf ? 'msg-content-self' : 'msg-content-other']">
-              <text class="msg-sender" v-if="!m.isSelf && currentChat.type === 'group'">{{ m.senderName }}</text>
+              <text class="msg-sender" v-if="!m.isSelf && currentChat.type === 'group'" :class="y07Classes('msg-sender')">{{ m.senderName }}</text>
               
               <div :class="[
                     'msg-bubble', 
@@ -117,99 +118,99 @@
                   @click="openMessageMenu($event, m)">
                 
                 <template v-for="(p, pi) in getReplyParts(m)" :key="'reply_'+pi">
-                  <div class="msg-reply-box" @click.stop="openReplyPreview(p)">
-                    <text class="msg-reply-txt">↪ {{ getReplyText(p) }}</text>
+                  <div class="msg-reply-box" @click.stop="openReplyPreview(p)" :class="y07Classes('msg-reply-box')">
+                    <text class="msg-reply-txt" :class="y07Classes('msg-reply-txt')">↪ {{ getReplyText(p) }}</text>
                   </div>
                 </template>
 
-                <div v-if="getBodyParts(m).length > 0" class="msg-bubble-body">
+                <div v-if="getBodyParts(m).length > 0" class="msg-bubble-body" :class="y07Classes('msg-bubble-body')">
                   <template v-for="(p, pi) in getBodyParts(m)" :key="'body_'+pi">
-                    <text v-if="p.type === 'at'" class="msg-at-txt">@{{ p.name || getAtName(p.qq) }} </text>
+                    <text v-if="p.type === 'at'" class="msg-at-txt" :class="y07Classes('msg-at-txt')">@{{ p.name || getAtName(p.qq) }} </text>
                     <text v-if="p.type === 'text'" :class="['msg-text', m.isSelf ? 'msg-text-self' : 'msg-text-other']">{{ p.text }}</text>
-                    <image v-if="p.type === 'image'" class="msg-image" :src="p.src" resize="cover" @click="openImageViewer(p.src)"></image>
-                    <image v-if="p.type === 'mface' && p.src" class="msg-meme" :src="p.src" resize="cover" @click="openImageViewer(p.src)"></image>
+                    <image v-if="p.type === 'image'" class="msg-image" :src="p.src" resize="cover" @click="openImageViewer(p.src)" :class="y07Classes('msg-image')"></image>
+                    <image v-if="p.type === 'mface' && p.src" class="msg-meme" :src="p.src" resize="cover" @click="openImageViewer(p.src)" :class="y07Classes('msg-meme')"></image>
                     <div v-if="p.type === 'record'" :class="['msg-record', isPlayingRecordPart(p) ? 'msg-record-playing' : '', isLoadingRecordPart(p) ? 'msg-record-loading' : '']" @click="toggleRecordPartPlayback(p)">
-                      <text class="msg-record-icon">{{ isLoadingRecordPart(p) ? '…' : (isPlayingRecordPart(p) ? '■' : '▶') }}</text>
-                      <div class="msg-record-main">
-                        <text class="msg-record-title">{{ p.name || '语音消息' }}</text>
-                        <text class="msg-record-meta">{{ formatMediaDuration(p.durationMs) }}</text>
+                      <text class="msg-record-icon" :class="y07Classes('msg-record-icon')">{{ isLoadingRecordPart(p) ? '…' : (isPlayingRecordPart(p) ? '■' : '▶') }}</text>
+                      <div class="msg-record-main" :class="y07Classes('msg-record-main')">
+                        <text class="msg-record-title" :class="y07Classes('msg-record-title')">{{ p.name || '语音消息' }}</text>
+                        <text class="msg-record-meta" :class="y07Classes('msg-record-meta')">{{ formatMediaDuration(p.durationMs) }}</text>
                       </div>
                     </div>
-                    <div v-if="p.type === 'file'" class="msg-file" @click="downloadFilePart(p)">
-                      <div class="msg-file-main">
-                        <text class="msg-file-name">{{ p.name || '文件' }}</text>
-                        <text class="msg-file-meta">{{ formatFileMeta(p) }}</text>
-                        <div v-if="isDownloadingFilePart(p)" class="msg-file-progress-box">
-                          <text class="msg-file-progress-text">{{ getFileDownloadStatusText() }}</text>
-                          <div class="msg-file-progress-track">
-                            <div class="msg-file-progress-bar" :style="{ width: fileDownloadProgress + '%' }"></div>
+                    <div v-if="p.type === 'file'" class="msg-file" @click="downloadFilePart(p)" :class="y07Classes('msg-file')">
+                      <div class="msg-file-main" :class="y07Classes('msg-file-main')">
+                        <text class="msg-file-name" :class="y07Classes('msg-file-name')">{{ p.name || '文件' }}</text>
+                        <text class="msg-file-meta" :class="y07Classes('msg-file-meta')">{{ formatFileMeta(p) }}</text>
+                        <div v-if="isDownloadingFilePart(p)" class="msg-file-progress-box" :class="y07Classes('msg-file-progress-box')">
+                          <text class="msg-file-progress-text" :class="y07Classes('msg-file-progress-text')">{{ getFileDownloadStatusText() }}</text>
+                          <div class="msg-file-progress-track" :class="y07Classes('msg-file-progress-track')">
+                            <div class="msg-file-progress-bar" :style="{ width: fileDownloadProgress + '%' }" :class="y07Classes('msg-file-progress-bar')"></div>
                           </div>
                         </div>
                       </div>
-                      <text class="msg-file-action">{{ getFileActionText(p) }}</text>
+                      <text class="msg-file-action" :class="y07Classes('msg-file-action')">{{ getFileActionText(p) }}</text>
                     </div>
-                    <div v-if="p.type === 'forward'" class="msg-forward" @click="openForwardViewer(p)">
-                      <div class="msg-forward-main">
-                        <text class="msg-forward-title">{{ p.title || '转发聊天记录' }}</text>
-                        <text class="msg-forward-meta">{{ getForwardSummaryText(p) }}</text>
+                    <div v-if="p.type === 'forward'" class="msg-forward" @click="openForwardViewer(p)" :class="y07Classes('msg-forward')">
+                      <div class="msg-forward-main" :class="y07Classes('msg-forward-main')">
+                        <text class="msg-forward-title" :class="y07Classes('msg-forward-title')">{{ p.title || '转发聊天记录' }}</text>
+                        <text class="msg-forward-meta" :class="y07Classes('msg-forward-meta')">{{ getForwardSummaryText(p) }}</text>
                       </div>
-                      <text class="msg-forward-action">{{ isLoadingForwardPart(p) ? '...' : '查看' }}</text>
+                      <text class="msg-forward-action" :class="y07Classes('msg-forward-action')">{{ isLoadingForwardPart(p) ? '...' : '查看' }}</text>
                     </div>
 
-                    <div v-if="p.type === 'video'" class="msg-video" @click="openVideoViewer(p.src)">
-                      <text class="msg-video-play">▶</text>
-                      <text class="msg-video-txt">视频</text>
+                    <div v-if="p.type === 'video'" class="msg-video" @click="openVideoViewer(p.src)" :class="y07Classes('msg-video')">
+                      <text class="msg-video-play" :class="y07Classes('msg-video-play')">▶</text>
+                      <text class="msg-video-txt" :class="y07Classes('msg-video-txt')">视频</text>
                     </div>
                   </template>
                 </div>
 
               </div>
               <div :class="['msg-meta', m.isSelf ? 'msg-meta-self' : 'msg-meta-other']">
-                <text class="msg-date">{{ fmtMessageDate(m.time) }}</text>
-                <text class="msg-time">{{ fmtTime(m.time) }}</text>
+                <text class="msg-date" :class="y07Classes('msg-date')">{{ fmtMessageDate(m.time) }}</text>
+                <text class="msg-time" :class="y07Classes('msg-time')">{{ fmtTime(m.time) }}</text>
               </div>
             </div>
-            <div class="msg-av-wrap" v-if="m.isSelf" @click="recallImageMessage(m)">
-              <image class="msg-av-img" :src="selfId ? 'https://q1.qlogo.cn/g?b=qq&nk=' + selfId + '&s=640' : ''"></image>
+            <div class="msg-av-wrap" v-if="m.isSelf" @click="recallImageMessage(m)" :class="y07Classes('msg-av-wrap')">
+              <image class="msg-av-img" :src="selfId ? 'https://q1.qlogo.cn/g?b=qq&nk=' + selfId + '&s=640' : ''" :class="y07Classes('msg-av-img')"></image>
             </div>
           </div>
 
-          <div v-if="displayedMessages.length === 0" class="empty-hint" style="margin-top:80px;">
-            <text class="empty-t">暂无消息</text>
+          <div v-if="displayedMessages.length === 0" class="empty-hint" style="margin-top:80px;" :class="y07Classes('empty-hint')">
+            <text class="empty-t" :class="y07Classes('empty-t')">暂无消息</text>
           </div>
           <text ref="msgBottomAnchor" style="height: 1px; font-size: 1px; line-height: 1px; color: transparent;"> </text>
         </scroller>
-        <div class="fab-container">
-          <div class="img-pending-row-fab" v-if="pendingImages.length > 0">
-            <div v-for="(img, ii) in pendingImages" :key="'pimg-f-'+ii" class="img-pending-item-fab">
-              <image class="img-pending-thumb-fab" :src="img"></image>
-              <div class="img-pending-del-fab" @click="removePendingImage(ii)">
-                <text class="img-pending-del-t-fab">×</text>
+        <div class="fab-container" :class="y07Classes('fab-container')">
+          <div class="img-pending-row-fab" v-if="pendingImages.length > 0" :class="y07Classes('img-pending-row-fab')">
+            <div v-for="(img, ii) in pendingImages" :key="'pimg-f-'+ii" class="img-pending-item-fab" :class="y07Classes('img-pending-item-fab')">
+              <image class="img-pending-thumb-fab" :src="img" :class="y07Classes('img-pending-thumb-fab')"></image>
+              <div class="img-pending-del-fab" @click="removePendingImage(ii)" :class="y07Classes('img-pending-del-fab')">
+                <text class="img-pending-del-t-fab" :class="y07Classes('img-pending-del-t-fab')">×</text>
               </div>
             </div>
-            <div class="fab-clear-images" @click="pendingImages = []">
-              <text class="fab-clear-images-txt">清空</text>
+            <div class="fab-clear-images" @click="pendingImages = []" :class="y07Classes('fab-clear-images')">
+              <text class="fab-clear-images-txt" :class="y07Classes('fab-clear-images-txt')">清空</text>
             </div>
           </div>
-          <div class="fab-row">
-            <div class="chat-info-capsule" :style="{ width: getCurrentChatCapsuleWidth(currentChat) + 'px' }">
-              <div class="chat-info-capsule-text">
-                <text class="chat-info-capsule-title">{{ currentChat.name }}</text>
-                <text class="chat-info-capsule-sub">{{ formatCurrentChatSubtext(currentChat) }}</text>
+          <div class="fab-row" :class="y07Classes('fab-row')">
+            <div class="chat-info-capsule" :style="{ width: getCurrentChatCapsuleWidth(currentChat) + 'px' }" :class="y07Classes('chat-info-capsule')">
+              <div class="chat-info-capsule-text" :class="y07Classes('chat-info-capsule-text')">
+                <text class="chat-info-capsule-title" :class="y07Classes('chat-info-capsule-title')">{{ currentChat.name }}</text>
+                <text class="chat-info-capsule-sub" :class="y07Classes('chat-info-capsule-sub')">{{ formatCurrentChatSubtext(currentChat) }}</text>
               </div>
-              <div class="chat-info-capsule-btn" @click="showChatSettings = true">
-                <image class="chat-info-capsule-icon" :src="require('../../res/svg/setting.png')"></image>
+              <div class="chat-info-capsule-btn" @click="showChatSettings = true" :class="y07Classes('chat-info-capsule-btn')">
+                <image class="chat-info-capsule-icon" :src="require('../../res/svg/setting.png')" :class="y07Classes('chat-info-capsule-icon')"></image>
               </div>
             </div>
-            <div class="fab-btn fab-meme-icon" @click="openMemePicker">
-              <image class="fab-icon fab-icon-meme" resize="contain" :src="require('./chaty/face.png')"></image>
+            <div class="fab-btn fab-meme-icon" @click="openMemePicker" :class="y07Classes('fab-btn fab-meme-icon')">
+              <image class="fab-icon fab-icon-meme" resize="contain" :src="require('./chaty/face.png')" :class="y07Classes('fab-icon fab-icon-meme')"></image>
             </div>
-            <div class="fab-btn-wrap" @click="openGallery">
-              <div class="fab-btn fab-img-icon"><image class="fab-icon fab-icon-image" :src="require('../../res/svg/image.png')"></image></div>
+            <div class="fab-btn-wrap" @click="openGallery" :class="y07Classes('fab-btn-wrap')">
+              <div class="fab-btn fab-img-icon" :class="y07Classes('fab-btn fab-img-icon')"><image class="fab-icon fab-icon-image" :src="require('../../res/svg/image.png')" :class="y07Classes('fab-icon fab-icon-image')"></image></div>
             </div>
-            <div class="fab-btn-wrap" @click="handleSendClick">
-              <div class="fab-btn fab-send-icon">
-                <image class="fab-icon-send" :src="require('../../res/svg/telegram.png')"></image>
+            <div class="fab-btn-wrap" @click="handleSendClick" :class="y07Classes('fab-btn-wrap')">
+              <div class="fab-btn fab-send-icon" :class="y07Classes('fab-btn fab-send-icon')">
+                <image class="fab-icon-send" :src="require('../../res/svg/telegram.png')" :class="y07Classes('fab-icon-send')"></image>
               </div>
             </div>
           </div>
@@ -217,24 +218,24 @@
 
       </div>
 
-      <div v-else class="chat-empty">
-        <text class="empty-logo">QQ</text>
-        <text class="empty-title">OneBot IM</text>
-        <text class="empty-desc">{{ wsConnected ? '选择一个会话开始聊天' : '请先连接 WebSocket 服务' }}</text>
-        <div class="empty-action" @click="showSettings = true" v-if="!wsConnected">
-          <text class="empty-action-txt">连接服务</text>
+      <div v-else class="chat-empty" :class="y07Classes('chat-empty')">
+        <text class="empty-logo" :class="y07Classes('empty-logo')">QQ</text>
+        <text class="empty-title" :class="y07Classes('empty-title')">OneBot IM</text>
+        <text class="empty-desc" :class="y07Classes('empty-desc')">{{ wsConnected ? '选择一个会话开始聊天' : '请先连接 WebSocket 服务' }}</text>
+        <div class="empty-action" @click="showSettings = true" v-if="!wsConnected" :class="y07Classes('empty-action')">
+          <text class="empty-action-txt" :class="y07Classes('empty-action-txt')">连接服务</text>
         </div>
       </div>
     </div>
 
     <!-- 消息悬浮菜单 -->
-    <div v-if="messageContextMenu.visible" class="msg-menu-layer" @click="closeMessageMenu">
-      <div class="msg-menu-box" :style="{ left: messageContextMenu.left + 'px', top: messageContextMenu.top + 'px' }" @click.stop="">
-        <div class="msg-menu-grid">
-          <div class="msg-menu-item" @click="doMsgCopy"><image class="msg-menu-icon" :src="require('./chaty/copy.png')"></image><text class="msg-menu-txt">复制</text></div>
-          <div class="msg-menu-item" @click="doMsgQuote"><image class="msg-menu-icon" :src="require('./chaty/reply.png')"></image><text class="msg-menu-txt">引用</text></div>
-          <div class="msg-menu-item" @click="doMsgAt"><image class="msg-menu-icon" :src="require('./chaty/at.png')"></image><text class="msg-menu-txt">At</text></div>
-          <div v-if="canRecallContextMessage" class="msg-menu-item" @click="doMsgRecall"><image class="msg-menu-icon" :src="require('./chaty/trash.png')"></image><text class="msg-menu-txt">撤回</text></div>
+    <div v-if="messageContextMenu.visible" class="msg-menu-layer" @click="closeMessageMenu" :class="y07Classes('msg-menu-layer')">
+      <div class="msg-menu-box" :style="{ left: messageContextMenu.left + 'px', top: messageContextMenu.top + 'px' }" @click.stop="" :class="y07Classes('msg-menu-box')">
+        <div class="msg-menu-grid" :class="y07Classes('msg-menu-grid')">
+          <div class="msg-menu-item" @click="doMsgCopy" :class="y07Classes('msg-menu-item')"><image class="msg-menu-icon" :src="require('./chaty/copy.png')" :class="y07Classes('msg-menu-icon')"></image><text class="msg-menu-txt" :class="y07Classes('msg-menu-txt')">复制</text></div>
+          <div class="msg-menu-item" @click="doMsgQuote" :class="y07Classes('msg-menu-item')"><image class="msg-menu-icon" :src="require('./chaty/reply.png')" :class="y07Classes('msg-menu-icon')"></image><text class="msg-menu-txt" :class="y07Classes('msg-menu-txt')">引用</text></div>
+          <div class="msg-menu-item" @click="doMsgAt" :class="y07Classes('msg-menu-item')"><image class="msg-menu-icon" :src="require('./chaty/at.png')" :class="y07Classes('msg-menu-icon')"></image><text class="msg-menu-txt" :class="y07Classes('msg-menu-txt')">At</text></div>
+          <div v-if="canRecallContextMessage" class="msg-menu-item" @click="doMsgRecall" :class="y07Classes('msg-menu-item')"><image class="msg-menu-icon" :src="require('./chaty/trash.png')" :class="y07Classes('msg-menu-icon')"></image><text class="msg-menu-txt" :class="y07Classes('msg-menu-txt')">撤回</text></div>
         </div>
       </div>
     </div>
@@ -242,238 +243,238 @@
 
 
     <!-- 全局设置弹窗 -->
-    <div v-if="showSettings" class="modal-overlay">
-      <div class="modal-box">
-        <text class="modal-title">连接设置</text>
+    <div v-if="showSettings" class="modal-overlay" :class="y07Classes('modal-overlay')">
+      <div class="modal-box" :class="y07Classes('modal-box')">
+        <text class="modal-title" :class="y07Classes('modal-title')">连接设置</text>
 
-        <div class="modal-columns">
-          <div class="modal-col">
-            <div class="modal-field">
-              <text class="field-label">WebSocket 地址</text>
-              <div class="field-input" @click="editField('wsUrl')">
-                <text class="field-input-txt">{{ wsUrl || 'ws://...' }}</text>
+        <div class="modal-columns" :class="y07Classes('modal-columns')">
+          <div class="modal-col" :class="y07Classes('modal-col')">
+            <div class="modal-field" :class="y07Classes('modal-field')">
+              <text class="field-label" :class="y07Classes('field-label')">WebSocket 地址</text>
+              <div class="field-input" @click="editField('wsUrl')" :class="y07Classes('field-input')">
+                <text class="field-input-txt" :class="y07Classes('field-input-txt')">{{ wsUrl || 'ws://...' }}</text>
               </div>
             </div>
-            <div class="modal-field">
-              <text class="field-label">Access Token</text>
-              <div class="field-input" @click="editField('wsToken')">
-                <text class="field-input-txt">{{ wsToken ? '••••••••' : '可选' }}</text>
+            <div class="modal-field" :class="y07Classes('modal-field')">
+              <text class="field-label" :class="y07Classes('field-label')">Access Token</text>
+              <div class="field-input" @click="editField('wsToken')" :class="y07Classes('field-input')">
+                <text class="field-input-txt" :class="y07Classes('field-input-txt')">{{ wsToken ? '••••••••' : '可选' }}</text>
               </div>
             </div>
           </div>
 
-          <div class="modal-col">
-            <div class="modal-field">
-              <text class="field-label">后台运行模式</text>
-              <div class="field-input bg-toggle-row" @click="toggleBackgroundMode">
-                <text class="field-input-txt">{{ backgroundMode ? '已开启 (退出保持)' : '已关闭 (退出断开)' }}</text>
-                <div class="bg-toggle" :style="{ backgroundColor: backgroundMode ? '#32d74b' : '#39393d' }">
-                  <div class="bg-toggle-thumb" :style="{ transform: backgroundMode ? 'translateX(14px)' : 'translateX(0px)' }"></div>
+          <div class="modal-col" :class="y07Classes('modal-col')">
+            <div class="modal-field" :class="y07Classes('modal-field')">
+              <text class="field-label" :class="y07Classes('field-label')">后台运行模式</text>
+              <div class="field-input bg-toggle-row" @click="toggleBackgroundMode" :class="y07Classes('field-input bg-toggle-row')">
+                <text class="field-input-txt" :class="y07Classes('field-input-txt')">{{ backgroundMode ? '已开启 (退出保持)' : '已关闭 (退出断开)' }}</text>
+                <div class="bg-toggle" :style="{ backgroundColor: backgroundMode ? '#32d74b' : '#39393d' }" :class="y07Classes('bg-toggle')">
+                  <div class="bg-toggle-thumb" :style="{ transform: backgroundMode ? 'translateX(14px)' : 'translateX(0px)' }" :class="y07Classes('bg-toggle-thumb')"></div>
                 </div>
               </div>
             </div>
-            <div class="modal-field">
-              <text class="field-label">灵动岛消息提示</text>
-              <div class="field-input bg-toggle-row" @click="togglePopupNotice">
-                <text class="field-input-txt">{{ popupNoticeEnabled ? '已开启 (仍需逐会话手动开启)' : '已关闭 (全部会话不提示)' }}</text>
-                <div class="bg-toggle" :style="{ backgroundColor: popupNoticeEnabled ? '#32d74b' : '#39393d' }">
-                  <div class="bg-toggle-thumb" :style="{ transform: popupNoticeEnabled ? 'translateX(14px)' : 'translateX(0px)' }"></div>
+            <div class="modal-field" :class="y07Classes('modal-field')">
+              <text class="field-label" :class="y07Classes('field-label')">灵动岛消息提示</text>
+              <div class="field-input bg-toggle-row" @click="togglePopupNotice" :class="y07Classes('field-input bg-toggle-row')">
+                <text class="field-input-txt" :class="y07Classes('field-input-txt')">{{ popupNoticeEnabled ? '已开启 (仍需逐会话手动开启)' : '已关闭 (全部会话不提示)' }}</text>
+                <div class="bg-toggle" :style="{ backgroundColor: popupNoticeEnabled ? '#32d74b' : '#39393d' }" :class="y07Classes('bg-toggle')">
+                  <div class="bg-toggle-thumb" :style="{ transform: popupNoticeEnabled ? 'translateX(14px)' : 'translateX(0px)' }" :class="y07Classes('bg-toggle-thumb')"></div>
                 </div>
               </div>
             </div>
-            <div class="status-row">
+            <div class="status-row" :class="y07Classes('status-row')">
               <div :class="['status-indicator', wsConnected ? 'status-connected' : 'status-disconnected']"></div>
-              <text class="status-text">{{ wsConnected ? '已连接 · ' + selfNick : wsStatusText }}</text>
+              <text class="status-text" :class="y07Classes('status-text')">{{ wsConnected ? '已连接 · ' + selfNick : wsStatusText }}</text>
             </div>
           </div>
         </div>
 
-        <div class="modal-btns">
-          <div class="modal-btn modal-btn-primary" @click="connectWS">
-            <text class="modal-btn-txt">{{ wsConnected ? '重新连接' : '连接' }}</text>
+        <div class="modal-btns" :class="y07Classes('modal-btns')">
+          <div class="modal-btn modal-btn-primary" @click="connectWS" :class="y07Classes('modal-btn modal-btn-primary')">
+            <text class="modal-btn-txt" :class="y07Classes('modal-btn-txt')">{{ wsConnected ? '重新连接' : '连接' }}</text>
           </div>
-          <div class="modal-btn modal-btn-danger" @click="disconnectWS">
-            <text class="modal-btn-txt">断开</text>
+          <div class="modal-btn modal-btn-danger" @click="disconnectWS" :class="y07Classes('modal-btn modal-btn-danger')">
+            <text class="modal-btn-txt" :class="y07Classes('modal-btn-txt')">断开</text>
           </div>
-          <div class="modal-btn modal-btn-secondary" @click="showSettings = false">
-            <text class="modal-btn-txt">关闭</text>
+          <div class="modal-btn modal-btn-secondary" @click="showSettings = false" :class="y07Classes('modal-btn modal-btn-secondary')">
+            <text class="modal-btn-txt" :class="y07Classes('modal-btn-txt')">关闭</text>
           </div>
         </div>
       </div>
     </div>
 
-    <div v-if="showChatSettings && currentChat" class="modal-overlay">
-      <div class="modal-box modal-box-small">
-        <text class="modal-title">会话提示设置</text>
-        <div class="modal-field">
-          <text class="field-label">当前会话</text>
-          <div class="field-input">
-            <text class="field-input-txt">{{ currentChat.name }}</text>
+    <div v-if="showChatSettings && currentChat" class="modal-overlay" :class="y07Classes('modal-overlay')">
+      <div class="modal-box modal-box-small" :class="y07Classes('modal-box modal-box-small')">
+        <text class="modal-title" :class="y07Classes('modal-title')">会话提示设置</text>
+        <div class="modal-field" :class="y07Classes('modal-field')">
+          <text class="field-label" :class="y07Classes('field-label')">当前会话</text>
+          <div class="field-input" :class="y07Classes('field-input')">
+            <text class="field-input-txt" :class="y07Classes('field-input-txt')">{{ currentChat.name }}</text>
           </div>
         </div>
-        <div class="modal-field">
-          <text class="field-label">灵动岛消息提示</text>
-          <div class="field-input bg-toggle-row" @click="toggleCurrentChatNotice">
-            <text class="field-input-txt">{{ getCurrentChatNoticeText() }}</text>
-            <div class="bg-toggle" :style="{ backgroundColor: isCurrentChatNoticeEnabled() ? '#32d74b' : '#39393d' }">
-              <div class="bg-toggle-thumb" :style="{ transform: isCurrentChatNoticeEnabled() ? 'translateX(14px)' : 'translateX(0px)' }"></div>
+        <div class="modal-field" :class="y07Classes('modal-field')">
+          <text class="field-label" :class="y07Classes('field-label')">灵动岛消息提示</text>
+          <div class="field-input bg-toggle-row" @click="toggleCurrentChatNotice" :class="y07Classes('field-input bg-toggle-row')">
+            <text class="field-input-txt" :class="y07Classes('field-input-txt')">{{ getCurrentChatNoticeText() }}</text>
+            <div class="bg-toggle" :style="{ backgroundColor: isCurrentChatNoticeEnabled() ? '#32d74b' : '#39393d' }" :class="y07Classes('bg-toggle')">
+              <div class="bg-toggle-thumb" :style="{ transform: isCurrentChatNoticeEnabled() ? 'translateX(14px)' : 'translateX(0px)' }" :class="y07Classes('bg-toggle-thumb')"></div>
             </div>
           </div>
         </div>
-        <div class="status-row">
+        <div class="status-row" :class="y07Classes('status-row')">
           <div :class="['status-indicator', popupNoticeEnabled ? 'status-connected' : 'status-disconnected']"></div>
-          <text class="status-text">{{ popupNoticeEnabled ? '总开关已开启，当前按会话设置生效' : '总开关已关闭，当前会话即使开启也不会提示' }}</text>
+          <text class="status-text" :class="y07Classes('status-text')">{{ popupNoticeEnabled ? '总开关已开启，当前按会话设置生效' : '总开关已关闭，当前会话即使开启也不会提示' }}</text>
         </div>
-        <div class="modal-btns">
-          <div class="modal-btn modal-btn-secondary" @click="showChatSettings = false">
-            <text class="modal-btn-txt">关闭</text>
+        <div class="modal-btns" :class="y07Classes('modal-btns')">
+          <div class="modal-btn modal-btn-secondary" @click="showChatSettings = false" :class="y07Classes('modal-btn modal-btn-secondary')">
+            <text class="modal-btn-txt" :class="y07Classes('modal-btn-txt')">关闭</text>
           </div>
         </div>
       </div>
     </div>
 
-    <div v-if="showMemePicker" class="modal-overlay" @click="closeMemePicker">
-      <div class="modal-box meme-picker-modal" @click.stop="">
-        <text class="modal-title">发送表情包</text>
-        <div v-if="memePickerLoading && memeList.length === 0" class="empty-hint">
-          <text class="empty-t">正在获取收藏表情...</text>
+    <div v-if="showMemePicker" class="modal-overlay" @click="closeMemePicker" :class="y07Classes('modal-overlay')">
+      <div class="modal-box meme-picker-modal" @click.stop="" :class="y07Classes('modal-box meme-picker-modal')">
+        <text class="modal-title" :class="y07Classes('modal-title')">发送表情包</text>
+        <div v-if="memePickerLoading && memeList.length === 0" class="empty-hint" :class="y07Classes('empty-hint')">
+          <text class="empty-t" :class="y07Classes('empty-t')">正在获取收藏表情...</text>
         </div>
-        <div v-else-if="memePickerError && memeList.length === 0" class="empty-hint">
-          <text class="empty-t">{{ memePickerError }}</text>
+        <div v-else-if="memePickerError && memeList.length === 0" class="empty-hint" :class="y07Classes('empty-hint')">
+          <text class="empty-t" :class="y07Classes('empty-t')">{{ memePickerError }}</text>
         </div>
-        <scroller v-else class="meme-picker-scroll">
-          <div class="meme-picker-grid">
-            <div v-for="meme in memeList" :key="'meme_' + meme.id" class="meme-picker-item" @click="sendMeme(meme)">
-              <image class="meme-picker-image" :src="meme.src" resize="cover"></image>
-              <text class="meme-picker-label">{{ meme.label }}</text>
-              <text class="meme-picker-id">{{ meme.id }}</text>
+        <scroller v-else class="meme-picker-scroll" :class="y07Classes('meme-picker-scroll')">
+          <div class="meme-picker-grid" :class="y07Classes('meme-picker-grid')">
+            <div v-for="meme in memeList" :key="'meme_' + meme.id" class="meme-picker-item" @click="sendMeme(meme)" :class="y07Classes('meme-picker-item')">
+              <image class="meme-picker-image" :src="meme.src" resize="cover" :class="y07Classes('meme-picker-image')"></image>
+              <text class="meme-picker-label" :class="y07Classes('meme-picker-label')">{{ meme.label }}</text>
+              <text class="meme-picker-id" :class="y07Classes('meme-picker-id')">{{ meme.id }}</text>
             </div>
           </div>
         </scroller>
-        <div class="modal-btns">
-          <div class="modal-btn modal-btn-primary" @click="refreshMemePicker">
-            <text class="modal-btn-txt">刷新</text>
+        <div class="modal-btns" :class="y07Classes('modal-btns')">
+          <div class="modal-btn modal-btn-primary" @click="refreshMemePicker" :class="y07Classes('modal-btn modal-btn-primary')">
+            <text class="modal-btn-txt" :class="y07Classes('modal-btn-txt')">刷新</text>
           </div>
-          <div class="modal-btn modal-btn-secondary" @click="closeMemePicker">
-            <text class="modal-btn-txt">关闭</text>
+          <div class="modal-btn modal-btn-secondary" @click="closeMemePicker" :class="y07Classes('modal-btn modal-btn-secondary')">
+            <text class="modal-btn-txt" :class="y07Classes('modal-btn-txt')">关闭</text>
           </div>
         </div>
       </div>
     </div>
 
-    <div v-if="replyPreviewVisible" class="modal-overlay" @click="closeReplyPreview">
-      <div class="modal-box reply-preview-modal" @click.stop="">
-        <text class="modal-title">引用全文</text>
-        <scroller class="reply-preview-scroll">
-          <text class="reply-preview-text">{{ replyPreviewText }}</text>
+    <div v-if="replyPreviewVisible" class="modal-overlay" @click="closeReplyPreview" :class="y07Classes('modal-overlay')">
+      <div class="modal-box reply-preview-modal" @click.stop="" :class="y07Classes('modal-box reply-preview-modal')">
+        <text class="modal-title" :class="y07Classes('modal-title')">引用全文</text>
+        <scroller class="reply-preview-scroll" :class="y07Classes('reply-preview-scroll')">
+          <text class="reply-preview-text" :class="y07Classes('reply-preview-text')">{{ replyPreviewText }}</text>
         </scroller>
-        <div class="modal-btns">
-          <div class="modal-btn modal-btn-secondary" @click="closeReplyPreview">
-            <text class="modal-btn-txt">关闭</text>
+        <div class="modal-btns" :class="y07Classes('modal-btns')">
+          <div class="modal-btn modal-btn-secondary" @click="closeReplyPreview" :class="y07Classes('modal-btn modal-btn-secondary')">
+            <text class="modal-btn-txt" :class="y07Classes('modal-btn-txt')">关闭</text>
           </div>
         </div>
       </div>
     </div>
 
-    <div v-if="forwardPreviewVisible" class="modal-overlay" @click="closeForwardPreview">
-      <div class="modal-box forward-preview-modal" @click.stop="">
-        <text class="modal-title">{{ forwardPreviewTitle || '转发聊天记录' }}</text>
-        <div v-if="forwardPreviewLoading" class="empty-hint">
-          <text class="empty-t">正在获取转发聊天记录...</text>
+    <div v-if="forwardPreviewVisible" class="modal-overlay" @click="closeForwardPreview" :class="y07Classes('modal-overlay')">
+      <div class="modal-box forward-preview-modal" @click.stop="" :class="y07Classes('modal-box forward-preview-modal')">
+        <text class="modal-title" :class="y07Classes('modal-title')">{{ forwardPreviewTitle || '转发聊天记录' }}</text>
+        <div v-if="forwardPreviewLoading" class="empty-hint" :class="y07Classes('empty-hint')">
+          <text class="empty-t" :class="y07Classes('empty-t')">正在获取转发聊天记录...</text>
         </div>
-        <div v-else-if="forwardPreviewError" class="empty-hint">
-          <text class="empty-t">{{ forwardPreviewError }}</text>
+        <div v-else-if="forwardPreviewError" class="empty-hint" :class="y07Classes('empty-hint')">
+          <text class="empty-t" :class="y07Classes('empty-t')">{{ forwardPreviewError }}</text>
         </div>
-        <scroller v-else class="forward-preview-scroll">
-          <div v-for="(item, index) in forwardPreviewItems" :key="'forward_item_' + index" class="forward-item">
-            <div class="forward-item-head">
-              <text class="forward-item-sender">{{ item.senderName || item.senderId || '未知用户' }}</text>
-              <text class="forward-item-time">{{ item.timeText }}</text>
+        <scroller v-else class="forward-preview-scroll" :class="y07Classes('forward-preview-scroll')">
+          <div v-for="(item, index) in forwardPreviewItems" :key="'forward_item_' + index" class="forward-item" :class="y07Classes('forward-item')">
+            <div class="forward-item-head" :class="y07Classes('forward-item-head')">
+              <text class="forward-item-sender" :class="y07Classes('forward-item-sender')">{{ item.senderName || item.senderId || '未知用户' }}</text>
+              <text class="forward-item-time" :class="y07Classes('forward-item-time')">{{ item.timeText }}</text>
             </div>
             <template v-for="(p, pi) in getForwardItemReplyParts(item)" :key="'forward_reply_' + index + '_' + pi">
-              <div class="msg-reply-box forward-item-reply" @click.stop="openForwardReplyPreview(p)">
-                <text class="msg-reply-txt">{{ getForwardReplyText(p) }}</text>
+              <div class="msg-reply-box forward-item-reply" @click.stop="openForwardReplyPreview(p)" :class="y07Classes('msg-reply-box forward-item-reply')">
+                <text class="msg-reply-txt" :class="y07Classes('msg-reply-txt')">{{ getForwardReplyText(p) }}</text>
               </div>
             </template>
-            <div v-if="getForwardItemBodyParts(item).length > 0" class="forward-item-body">
+            <div v-if="getForwardItemBodyParts(item).length > 0" class="forward-item-body" :class="y07Classes('forward-item-body')">
               <template v-for="(p, pi) in getForwardItemBodyParts(item)" :key="'forward_body_' + index + '_' + pi">
-                <text v-if="p.type === 'at'" class="msg-at-txt">@{{ p.name || getAtName(p.qq) }} </text>
-                <text v-if="p.type === 'text'" class="msg-text msg-text-other forward-item-text-part">{{ p.text }}</text>
-                <image v-if="p.type === 'image'" class="msg-image" :src="p.src" resize="cover" @click="openImageViewer(p.src)"></image>
-                <image v-if="p.type === 'mface' && p.src" class="msg-meme" :src="p.src" resize="cover" @click="openImageViewer(p.src)"></image>
+                <text v-if="p.type === 'at'" class="msg-at-txt" :class="y07Classes('msg-at-txt')">@{{ p.name || getAtName(p.qq) }} </text>
+                <text v-if="p.type === 'text'" class="msg-text msg-text-other forward-item-text-part" :class="y07Classes('msg-text msg-text-other forward-item-text-part')">{{ p.text }}</text>
+                <image v-if="p.type === 'image'" class="msg-image" :src="p.src" resize="cover" @click="openImageViewer(p.src)" :class="y07Classes('msg-image')"></image>
+                <image v-if="p.type === 'mface' && p.src" class="msg-meme" :src="p.src" resize="cover" @click="openImageViewer(p.src)" :class="y07Classes('msg-meme')"></image>
                 <div v-if="p.type === 'record'" :class="['msg-record', isPlayingRecordPart(p) ? 'msg-record-playing' : '', isLoadingRecordPart(p) ? 'msg-record-loading' : '']" @click="toggleRecordPartPlayback(p)">
-                  <text class="msg-record-icon">{{ isLoadingRecordPart(p) ? '…' : (isPlayingRecordPart(p) ? '■' : '▶') }}</text>
-                  <div class="msg-record-main">
-                    <text class="msg-record-title">{{ p.name || '语音消息' }}</text>
-                    <text class="msg-record-meta">{{ formatMediaDuration(p.durationMs) }}</text>
+                  <text class="msg-record-icon" :class="y07Classes('msg-record-icon')">{{ isLoadingRecordPart(p) ? '…' : (isPlayingRecordPart(p) ? '■' : '▶') }}</text>
+                  <div class="msg-record-main" :class="y07Classes('msg-record-main')">
+                    <text class="msg-record-title" :class="y07Classes('msg-record-title')">{{ p.name || '语音消息' }}</text>
+                    <text class="msg-record-meta" :class="y07Classes('msg-record-meta')">{{ formatMediaDuration(p.durationMs) }}</text>
                   </div>
                 </div>
-                  <div v-if="p.type === 'file'" class="msg-file" @click="downloadFilePart(p)">
-                  <div class="msg-file-main">
-                    <text class="msg-file-name">{{ p.name || '文件' }}</text>
-                    <text class="msg-file-meta">{{ formatFileMeta(p) }}</text>
-                    <div v-if="isDownloadingFilePart(p)" class="msg-file-progress-box">
-                      <text class="msg-file-progress-text">{{ getFileDownloadStatusText() }}</text>
-                      <div class="msg-file-progress-track">
-                        <div class="msg-file-progress-bar" :style="{ width: fileDownloadProgress + '%' }"></div>
+                  <div v-if="p.type === 'file'" class="msg-file" @click="downloadFilePart(p)" :class="y07Classes('msg-file')">
+                  <div class="msg-file-main" :class="y07Classes('msg-file-main')">
+                    <text class="msg-file-name" :class="y07Classes('msg-file-name')">{{ p.name || '文件' }}</text>
+                    <text class="msg-file-meta" :class="y07Classes('msg-file-meta')">{{ formatFileMeta(p) }}</text>
+                    <div v-if="isDownloadingFilePart(p)" class="msg-file-progress-box" :class="y07Classes('msg-file-progress-box')">
+                      <text class="msg-file-progress-text" :class="y07Classes('msg-file-progress-text')">{{ getFileDownloadStatusText() }}</text>
+                      <div class="msg-file-progress-track" :class="y07Classes('msg-file-progress-track')">
+                        <div class="msg-file-progress-bar" :style="{ width: fileDownloadProgress + '%' }" :class="y07Classes('msg-file-progress-bar')"></div>
                       </div>
                     </div>
                   </div>
-                  <text class="msg-file-action">{{ getFileActionText(p) }}</text>
+                  <text class="msg-file-action" :class="y07Classes('msg-file-action')">{{ getFileActionText(p) }}</text>
                 </div>
-                <div v-if="p.type === 'forward'" class="msg-forward" @click="openForwardViewer(p)">
-                  <div class="msg-forward-main">
-                    <text class="msg-forward-title">{{ p.title || '转发聊天记录' }}</text>
-                    <text class="msg-forward-meta">{{ getForwardSummaryText(p) }}</text>
+                <div v-if="p.type === 'forward'" class="msg-forward" @click="openForwardViewer(p)" :class="y07Classes('msg-forward')">
+                  <div class="msg-forward-main" :class="y07Classes('msg-forward-main')">
+                    <text class="msg-forward-title" :class="y07Classes('msg-forward-title')">{{ p.title || '转发聊天记录' }}</text>
+                    <text class="msg-forward-meta" :class="y07Classes('msg-forward-meta')">{{ getForwardSummaryText(p) }}</text>
                   </div>
-                  <text class="msg-forward-action">{{ isLoadingForwardPart(p) ? '...' : '查看' }}</text>
+                  <text class="msg-forward-action" :class="y07Classes('msg-forward-action')">{{ isLoadingForwardPart(p) ? '...' : '查看' }}</text>
                 </div>
-                <div v-if="p.type === 'video'" class="msg-video" @click="openVideoViewer(p.src)">
-                  <text class="msg-video-play">▶</text>
-                  <text class="msg-video-txt">视频</text>
+                <div v-if="p.type === 'video'" class="msg-video" @click="openVideoViewer(p.src)" :class="y07Classes('msg-video')">
+                  <text class="msg-video-play" :class="y07Classes('msg-video-play')">▶</text>
+                  <text class="msg-video-txt" :class="y07Classes('msg-video-txt')">视频</text>
                 </div>
               </template>
             </div>
-            <text v-else class="forward-item-text">{{ item.previewText }}</text>
+            <text v-else class="forward-item-text" :class="y07Classes('forward-item-text')">{{ item.previewText }}</text>
           </div>
         </scroller>
-        <div class="modal-btns">
-          <div class="modal-btn modal-btn-secondary" @click="closeForwardPreview">
-            <text class="modal-btn-txt">关闭</text>
+        <div class="modal-btns" :class="y07Classes('modal-btns')">
+          <div class="modal-btn modal-btn-secondary" @click="closeForwardPreview" :class="y07Classes('modal-btn modal-btn-secondary')">
+            <text class="modal-btn-txt" :class="y07Classes('modal-btn-txt')">关闭</text>
           </div>
         </div>
       </div>
     </div>
 
     <!-- 全屏图片查看器 -->
-    <div v-if="viewerVisible" class="image-viewer-overlay">
-      <div class="iv-mask"></div>
-      <div class="iv-preview-area" :style="viewerViewportStyle">
+    <div v-if="viewerVisible" class="image-viewer-overlay" :class="y07Classes('image-viewer-overlay')">
+      <div class="iv-mask" :class="y07Classes('iv-mask')"></div>
+      <div class="iv-preview-area" :style="viewerViewportStyle" :class="y07Classes('iv-preview-area')">
         <scroller
           class="iv-preview-scroll"
           scroll-direction="vertical"
           show-scrollbar="false"
           :style="viewerScrollerStyle"
           @click="eatImageViewerEvent"
-        >
-          <div class="iv-preview-canvas" :style="viewerCanvasStyle" @click="eatImageViewerEvent">
-            <image class="image-viewer-img" :style="viewerImageStyle" :src="viewerImageUrl" resize="contain"></image>
+         :class="y07Classes('iv-preview-scroll')">
+          <div class="iv-preview-canvas" :style="viewerCanvasStyle" @click="eatImageViewerEvent" :class="y07Classes('iv-preview-canvas')">
+            <image class="image-viewer-img" :style="viewerImageStyle" :src="viewerImageUrl" resize="contain" :class="y07Classes('image-viewer-img')"></image>
           </div>
         </scroller>
       </div>
-      <div class="iv-controls-left">
-        <div class="iv-zoom-btn" @click="closeImageViewer">
-          <image class="iv-btn-icon" :src="require('../../res/svg/back.png')" resize="contain"></image>
+      <div class="iv-controls-left" :class="y07Classes('iv-controls-left')">
+        <div class="iv-zoom-btn" @click="closeImageViewer" :class="y07Classes('iv-zoom-btn')">
+          <image class="iv-btn-icon" :src="require('../../res/svg/back.png')" resize="contain" :class="y07Classes('iv-btn-icon')"></image>
         </div>
-        <div class="iv-zoom-btn" @click="zoomInViewer">
-          <image class="iv-btn-icon" :src="require('../../res/svg/big.png')" resize="contain"></image>
+        <div class="iv-zoom-btn" @click="zoomInViewer" :class="y07Classes('iv-zoom-btn')">
+          <image class="iv-btn-icon" :src="require('../../res/svg/big.png')" resize="contain" :class="y07Classes('iv-btn-icon')"></image>
         </div>
-        <div class="iv-zoom-btn" @click="zoomOutViewer">
-          <image class="iv-btn-icon" :src="require('../../res/svg/small.png')" resize="contain"></image>
+        <div class="iv-zoom-btn" @click="zoomOutViewer" :class="y07Classes('iv-zoom-btn')">
+          <image class="iv-btn-icon" :src="require('../../res/svg/small.png')" resize="contain" :class="y07Classes('iv-btn-icon')"></image>
         </div>
       </div>
-      <div class="iv-save-btn" @click="saveViewerImage">
-        <text class="iv-save-txt">保存到相册</text>
+      <div class="iv-save-btn" @click="saveViewerImage" :class="y07Classes('iv-save-btn')">
+        <text class="iv-save-txt" :class="y07Classes('iv-save-txt')">保存到相册</text>
       </div>
     </div>
 
@@ -481,6 +482,7 @@
 </template>
 
 <script>
+import { compactPortraitPageMixin, y07SemanticClasses } from '../../res/compact_portrait_page.js';
 import {
   qqbotMixin,
   normalizeMessageParts,
@@ -504,7 +506,7 @@ const VIEWER_SCALE_MAX = 3;
 
 export default {
   name: 'qqbot',
-  mixins: [qqbotMixin],
+  mixins: [qqbotMixin, compactPortraitPageMixin],
   data() {
     return {
       showSettings: false,
@@ -657,6 +659,16 @@ export default {
   },
 
   methods: {
+    y07Classes: function (classNames) {
+      if (!this.compactPortrait) return '';
+      return y07SemanticClasses(classNames);
+    },
+    closePortraitChat() {
+      if (!this.compactPortrait) return;
+      this.currentChat = null;
+      this.selectedContact = null;
+      this.selectedGroupMember = null;
+    },
     quoteShellSingle: function (value) {
       return "'" + String(value || '').replace(/'/g, "'\\''") + "'";
     },
@@ -2661,6 +2673,7 @@ export default {
 </script>
 
 <style scoped>
+@import "../../styles/y07-portrait.css";
 /* ========== 全局暗色系 ========== */
 .app { flex: 1; height: 100%; background-color: #15171b; flex-direction: row; }
 
@@ -2877,4 +2890,42 @@ export default {
 .iv-btn-icon { width: 22px; height: 22px; }
 .iv-save-btn { position: absolute; right: 40px; bottom: 40px; height: 32px; background-color: #2c3036; padding-left: 14px; padding-right: 14px; border-radius: 6px; justify-content: center; align-items: center; z-index: 3; }
 .iv-save-txt { color: #f3f4f6; font-size: 12px; }
+
+.y07-sidebar,
+.y07-sidebar { width:100%; height:100%; border-right-width:0; }
+.y07-side-header,
+.y07-side-header { height:229px; padding:83px 42px 0; }
+.y07-avatar-wrap,
+.y07-avatar-wrap { width:94px; height:94px; margin-right:22px; }
+.y07-avatar-img-s,.y07-avatar-small,
+.y07-avatar-img-s,.y07-avatar-small { width:94px; height:94px; border-radius:47px; }
+.y07-nick-text,.y07-nick-text { width:430px; font-size:42px; }
+.y07-hdr-btn,.y07-hdr-btn { width:125px; height:125px; border-radius:63px; }
+.y07-hdr-btn-icon,.y07-hdr-btn-icon { width:52px; height:52px; }
+.y07-contact-scroller,.y07-contact-scroller { padding-bottom:249px; }
+.y07-c-item,.y07-c-item { min-height:166px; padding:22px 42px; }
+.y07-c-av-wrap,.y07-c-av-wrap { width:104px; height:104px; margin-right:26px; }
+.y07-c-av-img,.y07-c-av-placeholder,
+.y07-c-av-img { width:104px; height:104px; border-radius:52px; }
+.y07-c-name,.y07-c-name { font-size:42px; }
+.y07-c-preview,.y07-c-preview { font-size:34px; }
+.y07-tabs-bottom,.y07-tabs-bottom { position:absolute; left:0; right:0; bottom:0; height:249px; padding:10px 42px 83px; }
+.y07-tab-item { min-height:146px; }
+.y07-tab-txt { font-size:38px; }
+.y07-chat-zone,.y07-chat-zone { width:100%; height:100%; }
+.y07-chat-main,.y07-chat-main { width:100%; height:100%; }
+.portrait-chat-appbar { height:229px; padding:83px 42px 0; flex-direction:row; align-items:center; background-color:#202329; flex-shrink:0; }
+.portrait-chat-back,.portrait-chat-more { width:125px; height:125px; border-radius:63px; justify-content:center; align-items:center; }
+.portrait-chat-back { background-color:#2a2d33; }
+.portrait-chat-back-txt { color:#ffffff; font-size:88px; line-height:112px; }
+.portrait-chat-heading { flex:1; min-width:0; padding-left:22px; }
+.portrait-chat-title { color:#ffffff; font-size:46px; font-weight:600; lines:1; text-overflow:ellipsis; }
+.portrait-chat-state { color:#8f949d; font-size:34px; margin-top:6px; }
+.portrait-chat-more-txt { color:#ffffff; font-size:58px; }
+.y07-msg-scroll,.y07-msg-scroll { padding:20px 30px 310px; }
+.y07-msg-text,.y07-msg-text { font-size:40px; line-height:56px; }
+.y07-msg-image,.y07-msg-image { max-width:650px; max-height:650px; }
+.y07-fab-container,.y07-fab-container { left:42px; right:42px; bottom:83px; }
+.y07-fab-row,.y07-fab-row { min-height:146px; }
+.y07-fab-btn,.y07-fab-btn { width:125px; height:125px; border-radius:63px; }
 </style>

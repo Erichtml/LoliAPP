@@ -1,192 +1,192 @@
 <template>
-  <div class="app">
+  <div class="app" :class="compactPortrait ? 'y07-portrait-page shop-y07-portrait' : ''">
     <!-- 主内容区 -->
-    <div class="main">
-      <div class="shop-notice">
-        <text class="shop-notice-text">软件来源于第三方，与计算器及其开发者无关，如需反馈请自行联系作者。闭源软件无法审核安全性，本应用不承担任何责任。</text>
+    <div class="main" :class="y07Classes('main')">
+      <div class="shop-notice" :class="y07Classes('shop-notice')">
+        <text class="shop-notice-text" :class="y07Classes('shop-notice-text')">软件来源于第三方，与计算器及其开发者无关，如需反馈请自行联系作者。闭源软件无法审核安全性，本应用不承担任何责任。</text>
       </div>
 
       <!-- ========== 精选页 ========== -->
-      <scroller v-if="tab === 'featured'" class="scroll">
-        <div v-if="isLoadingShops" class="empty">
-          <text class="empty-txt">正在加载应用列表...</text>
+      <scroller v-if="tab === 'featured'" class="scroll" :class="y07Classes('scroll')">
+        <div v-if="isLoadingShops" class="empty" :class="y07Classes('empty')">
+          <text class="empty-txt" :class="y07Classes('empty-txt')">正在加载应用列表...</text>
         </div>
-        <div v-if="!isLoadingShops && shopsError" class="empty">
-          <text class="empty-txt">{{ shopsError }}</text>
+        <div v-if="!isLoadingShops && shopsError" class="empty" :class="y07Classes('empty')">
+          <text class="empty-txt" :class="y07Classes('empty-txt')">{{ shopsError }}</text>
         </div>
-        <div v-if="!isLoadingShops && !shopsError && allApps.length === 0" class="empty">
-          <text class="empty-txt">暂无应用</text>
+        <div v-if="!isLoadingShops && !shopsError && allApps.length === 0" class="empty" :class="y07Classes('empty')">
+          <text class="empty-txt" :class="y07Classes('empty-txt')">暂无应用</text>
         </div>
-        <div v-for="(row, ri) in appRows" :key="ri" class="card-row">
-          <div v-for="(app, ai) in row" :key="ai" class="card" @click="showDetail(app)">
-            <div class="card-icon">
-              <image v-if="app.img" class="card-icon-img" :src="app.img"></image>
-              <text v-else class="card-icon-txt">{{ app.icon }}</text>
+        <div v-for="(row, ri) in appRows" :key="ri" class="card-row" :class="y07Classes('card-row')">
+          <div v-for="(app, ai) in row" :key="ai" class="card" @click="showDetail(app)" :class="y07Classes('card')">
+            <div class="card-icon" :class="y07Classes('card-icon')">
+              <image v-if="app.img" class="card-icon-img" :src="app.img" :class="y07Classes('card-icon-img')"></image>
+              <text v-else class="card-icon-txt" :class="y07Classes('card-icon-txt')">{{ app.icon }}</text>
             </div>
-            <div class="card-body">
-              <text class="card-name">{{ app.name }}</text>
-              <text class="card-desc">{{ app.desc }}</text>
+            <div class="card-body" :class="y07Classes('card-body')">
+              <text class="card-name" :class="y07Classes('card-name')">{{ app.name }}</text>
+              <text class="card-desc" :class="y07Classes('card-desc')">{{ app.desc }}</text>
             </div>
           </div>
-          <div v-if="row.length < 2" class="card card-ph"></div>
+          <div v-if="row.length < 2" class="card card-ph" :class="y07Classes('card card-ph')"></div>
         </div>
       </scroller>
 
       <!-- ========== 搜索结果页 ========== -->
-      <scroller v-if="tab === 'search_result'" class="scroll">
-        <div class="sr-header">
-          <text class="sr-kw">搜索: {{ keyword }}</text>
-          <div class="sr-close" @click="closeSearch">
-            <text class="sr-close-txt">清除并返回</text>
+      <scroller v-if="tab === 'search_result'" class="scroll" :class="y07Classes('scroll')">
+        <div class="sr-header" :class="y07Classes('sr-header')">
+          <text class="sr-kw" :class="y07Classes('sr-kw')">搜索: {{ keyword }}</text>
+          <div class="sr-close" @click="closeSearch" :class="y07Classes('sr-close')">
+            <text class="sr-close-txt" :class="y07Classes('sr-close-txt')">清除并返回</text>
           </div>
         </div>
 
         <div v-if="searchResults.length > 0">
-          <div v-for="(row, ri) in searchRows" :key="ri" class="card-row">
-            <div v-for="(app, ai) in row" :key="ai" class="card" @click="showDetail(app)">
-              <div class="card-icon">
-                <image v-if="app.img" class="card-icon-img" :src="app.img"></image>
-                <text v-else class="card-icon-txt">{{ app.icon }}</text>
+          <div v-for="(row, ri) in searchRows" :key="ri" class="card-row" :class="y07Classes('card-row')">
+            <div v-for="(app, ai) in row" :key="ai" class="card" @click="showDetail(app)" :class="y07Classes('card')">
+              <div class="card-icon" :class="y07Classes('card-icon')">
+                <image v-if="app.img" class="card-icon-img" :src="app.img" :class="y07Classes('card-icon-img')"></image>
+                <text v-else class="card-icon-txt" :class="y07Classes('card-icon-txt')">{{ app.icon }}</text>
               </div>
-              <div class="card-body">
-                <text class="card-name">{{ app.name }}</text>
-                <text class="card-desc">{{ app.desc }}</text>
+              <div class="card-body" :class="y07Classes('card-body')">
+                <text class="card-name" :class="y07Classes('card-name')">{{ app.name }}</text>
+                <text class="card-desc" :class="y07Classes('card-desc')">{{ app.desc }}</text>
               </div>
             </div>
-            <div v-if="row.length < 2" class="card card-ph"></div>
+            <div v-if="row.length < 2" class="card card-ph" :class="y07Classes('card card-ph')"></div>
           </div>
         </div>
 
-        <div v-if="searchResults.length === 0" class="empty">
-          <text class="empty-txt">未找到相关应用</text>
+        <div v-if="searchResults.length === 0" class="empty" :class="y07Classes('empty')">
+          <text class="empty-txt" :class="y07Classes('empty-txt')">未找到相关应用</text>
         </div>
       </scroller>
 
       <!-- ========== 管理页 ========== -->
-      <scroller v-if="tab === 'manage'" class="scroll">
-        <div class="sr-header">
-          <div class="sr-header-main">
-            <text class="sr-kw">已安装软件</text>
-            <text class="sr-sub" v-if="deviceAppsLoaded">设备 {{ deviceApps.length }} 个 · 商店匹配 {{ installedShopCount }} 个</text>
-            <text class="sr-sub" v-else>从设备软件列表读取安装状态</text>
+      <scroller v-if="tab === 'manage'" class="scroll" :class="y07Classes('scroll')">
+        <div class="sr-header" :class="y07Classes('sr-header')">
+          <div class="sr-header-main" :class="y07Classes('sr-header-main')">
+            <text class="sr-kw" :class="y07Classes('sr-kw')">已安装软件</text>
+            <text class="sr-sub" v-if="deviceAppsLoaded" :class="y07Classes('sr-sub')">设备 {{ deviceApps.length }} 个 · 商店匹配 {{ installedShopCount }} 个</text>
+            <text class="sr-sub" v-else :class="y07Classes('sr-sub')">从设备软件列表读取安装状态</text>
           </div>
-          <div class="sr-close" @click="reloadDeviceApps">
-            <text class="sr-close-txt">{{ isLoadingDeviceApps ? '刷新中' : '刷新设备' }}</text>
+          <div class="sr-close" @click="reloadDeviceApps" :class="y07Classes('sr-close')">
+            <text class="sr-close-txt" :class="y07Classes('sr-close-txt')">{{ isLoadingDeviceApps ? '刷新中' : '刷新设备' }}</text>
           </div>
         </div>
 
-        <div v-if="deviceAppsError" class="empty">
-          <text class="empty-txt">{{ deviceAppsError }}</text>
+        <div v-if="deviceAppsError" class="empty" :class="y07Classes('empty')">
+          <text class="empty-txt" :class="y07Classes('empty-txt')">{{ deviceAppsError }}</text>
         </div>
 
-        <div v-else-if="isLoadingDeviceApps && installedApps.length === 0" class="empty">
-          <text class="empty-txt">正在读取设备软件...</text>
+        <div v-else-if="isLoadingDeviceApps && installedApps.length === 0" class="empty" :class="y07Classes('empty')">
+          <text class="empty-txt" :class="y07Classes('empty-txt')">正在读取设备软件...</text>
         </div>
 
         <div v-else-if="installedApps.length > 0">
-          <div v-for="(row, ri) in installedRows" :key="ri" class="card-row">
-            <div v-for="(app, ai) in row" :key="ai" class="card" @click="showDetail(app)">
-              <div class="card-icon">
-                <image v-if="app.img" class="card-icon-img" :src="app.img"></image>
-                <text v-else class="card-icon-txt">{{ app.icon }}</text>
+          <div v-for="(row, ri) in installedRows" :key="ri" class="card-row" :class="y07Classes('card-row')">
+            <div v-for="(app, ai) in row" :key="ai" class="card" @click="showDetail(app)" :class="y07Classes('card')">
+              <div class="card-icon" :class="y07Classes('card-icon')">
+                <image v-if="app.img" class="card-icon-img" :src="app.img" :class="y07Classes('card-icon-img')"></image>
+                <text v-else class="card-icon-txt" :class="y07Classes('card-icon-txt')">{{ app.icon }}</text>
               </div>
-              <div class="card-body">
-                <text class="card-name">{{ app.name }}</text>
-                <text class="card-desc">{{ app.desc }}</text>
+              <div class="card-body" :class="y07Classes('card-body')">
+                <text class="card-name" :class="y07Classes('card-name')">{{ app.name }}</text>
+                <text class="card-desc" :class="y07Classes('card-desc')">{{ app.desc }}</text>
               </div>
             </div>
-            <div v-if="row.length < 2" class="card card-ph"></div>
+            <div v-if="row.length < 2" class="card card-ph" :class="y07Classes('card card-ph')"></div>
           </div>
         </div>
 
-        <div v-else class="empty">
-          <text class="empty-txt">暂无已安装应用</text>
+        <div v-else class="empty" :class="y07Classes('empty')">
+          <text class="empty-txt" :class="y07Classes('empty-txt')">暂无已安装应用</text>
         </div>
       </scroller>
 
       <!-- ========== 详情页 ========== -->
-      <div v-if="showModalDetail" class="detail-full">
-        <div class="detail-left">
-          <scroller class="detail-left-scroll">
-            <div class="dl-icon-wrap">
-              <div class="dl-icon">
-                <image v-if="currentApp.img" class="dl-icon-img" :src="currentApp.img"></image>
-                <text v-else class="dl-icon-txt">{{ currentApp.icon }}</text>
+      <div v-if="showModalDetail" class="detail-full" :class="y07Classes('detail-full')">
+        <div class="detail-left" :class="y07Classes('detail-left')">
+          <scroller class="detail-left-scroll" :class="y07Classes('detail-left-scroll')">
+            <div class="dl-icon-wrap" :class="y07Classes('dl-icon-wrap')">
+              <div class="dl-icon" :class="y07Classes('dl-icon')">
+                <image v-if="currentApp.img" class="dl-icon-img" :src="currentApp.img" :class="y07Classes('dl-icon-img')"></image>
+                <text v-else class="dl-icon-txt" :class="y07Classes('dl-icon-txt')">{{ currentApp.icon }}</text>
               </div>
             </div>
-            <text class="dl-title">{{ currentApp.name }}</text>
-            <text class="dl-sub">{{ currentApp.developer }}</text>
+            <text class="dl-title" :class="y07Classes('dl-title')">{{ currentApp.name }}</text>
+            <text class="dl-sub" :class="y07Classes('dl-sub')">{{ currentApp.developer }}</text>
 
-            <div class="dl-kv-box" v-if="currentApp.version || currentApp.id || currentApp.remark || currentApp.developer || currentApp.sourceLabel || currentApp.category">
-              <div class="dl-kv-row border-b" v-if="currentApp.id">
-                <text class="dl-kv-k">状态</text>
-                <text class="dl-kv-v">{{ getInstallStateText(currentApp) }}</text>
+            <div class="dl-kv-box" v-if="currentApp.version || currentApp.id || currentApp.remark || currentApp.developer || currentApp.sourceLabel || currentApp.category" :class="y07Classes('dl-kv-box')">
+              <div class="dl-kv-row border-b" v-if="currentApp.id" :class="y07Classes('dl-kv-row border-b')">
+                <text class="dl-kv-k" :class="y07Classes('dl-kv-k')">状态</text>
+                <text class="dl-kv-v" :class="y07Classes('dl-kv-v')">{{ getInstallStateText(currentApp) }}</text>
               </div>
-              <div class="dl-kv-row border-b" v-if="currentApp.version">
-                <text class="dl-kv-k">版本</text>
-                <text class="dl-kv-v">{{ currentApp.version }}</text>
+              <div class="dl-kv-row border-b" v-if="currentApp.version" :class="y07Classes('dl-kv-row border-b')">
+                <text class="dl-kv-k" :class="y07Classes('dl-kv-k')">版本</text>
+                <text class="dl-kv-v" :class="y07Classes('dl-kv-v')">{{ currentApp.version }}</text>
               </div>
-              <div class="dl-kv-row border-b" v-if="currentApp.id">
-                <text class="dl-kv-k">AppID</text>
-                <text class="dl-kv-v">{{ currentApp.id }}</text>
+              <div class="dl-kv-row border-b" v-if="currentApp.id" :class="y07Classes('dl-kv-row border-b')">
+                <text class="dl-kv-k" :class="y07Classes('dl-kv-k')">AppID</text>
+                <text class="dl-kv-v" :class="y07Classes('dl-kv-v')">{{ currentApp.id }}</text>
               </div>
-              <div class="dl-kv-row border-b" v-if="currentApp.sourceLabel">
-                <text class="dl-kv-k">来源</text>
-                <text class="dl-kv-v">{{ currentApp.sourceLabel }}</text>
+              <div class="dl-kv-row border-b" v-if="currentApp.sourceLabel" :class="y07Classes('dl-kv-row border-b')">
+                <text class="dl-kv-k" :class="y07Classes('dl-kv-k')">来源</text>
+                <text class="dl-kv-v" :class="y07Classes('dl-kv-v')">{{ currentApp.sourceLabel }}</text>
               </div>
-              <div class="dl-kv-row border-b" v-if="currentApp.category">
-                <text class="dl-kv-k">分类</text>
-                <text class="dl-kv-v">{{ currentApp.category }}</text>
+              <div class="dl-kv-row border-b" v-if="currentApp.category" :class="y07Classes('dl-kv-row border-b')">
+                <text class="dl-kv-k" :class="y07Classes('dl-kv-k')">分类</text>
+                <text class="dl-kv-v" :class="y07Classes('dl-kv-v')">{{ currentApp.category }}</text>
               </div>
-              <div class="dl-kv-row border-b" v-if="currentApp.remark">
-                <text class="dl-kv-k">备注</text>
-                <text class="dl-kv-v">{{ currentApp.remark }}</text>
+              <div class="dl-kv-row border-b" v-if="currentApp.remark" :class="y07Classes('dl-kv-row border-b')">
+                <text class="dl-kv-k" :class="y07Classes('dl-kv-k')">备注</text>
+                <text class="dl-kv-v" :class="y07Classes('dl-kv-v')">{{ currentApp.remark }}</text>
               </div>
-              <div class="dl-kv-row" v-if="currentApp.developer">
-                <text class="dl-kv-k">作者</text>
-                <text class="dl-kv-v">{{ currentApp.developer }}</text>
+              <div class="dl-kv-row" v-if="currentApp.developer" :class="y07Classes('dl-kv-row')">
+                <text class="dl-kv-k" :class="y07Classes('dl-kv-k')">作者</text>
+                <text class="dl-kv-v" :class="y07Classes('dl-kv-v')">{{ currentApp.developer }}</text>
               </div>
             </div>
           </scroller>
         </div>
 
-        <div class="detail-right">
-          <scroller class="detail-right-scroll">
-            <div class="dr-block">
-              <text class="dr-sec-title">应用介绍</text>
-              <text class="dr-desc">{{ currentApp.description }}</text>
+        <div class="detail-right" :class="y07Classes('detail-right')">
+          <scroller class="detail-right-scroll" :class="y07Classes('detail-right-scroll')">
+            <div class="dr-block" :class="y07Classes('dr-block')">
+              <text class="dr-sec-title" :class="y07Classes('dr-sec-title')">应用介绍</text>
+              <text class="dr-desc" :class="y07Classes('dr-desc')">{{ currentApp.description }}</text>
             </div>
 
-            <div class="dr-block" v-if="canOperateApp(currentApp)">
-              <text class="dr-sec-title">操作</text>
-              <div class="dr-actions">
-                <div v-if="canOpenApp(currentApp)" class="dr-action-btn" @click="onOpenCurrent">
-                  <text class="dr-action-txt">打开</text>
+            <div class="dr-block" v-if="canOperateApp(currentApp)" :class="y07Classes('dr-block')">
+              <text class="dr-sec-title" :class="y07Classes('dr-sec-title')">操作</text>
+              <div class="dr-actions" :class="y07Classes('dr-actions')">
+                <div v-if="canOpenApp(currentApp)" class="dr-action-btn" @click="onOpenCurrent" :class="y07Classes('dr-action-btn')">
+                  <text class="dr-action-txt" :class="y07Classes('dr-action-txt')">打开</text>
                 </div>
-                <div v-if="canUninstallApp(currentApp)" class="dr-action-btn dr-action-danger" @click="onUninstallCurrent">
-                  <text class="dr-action-txt dr-action-txt-danger">卸载</text>
+                <div v-if="canUninstallApp(currentApp)" class="dr-action-btn dr-action-danger" @click="onUninstallCurrent" :class="y07Classes('dr-action-btn dr-action-danger')">
+                  <text class="dr-action-txt dr-action-txt-danger" :class="y07Classes('dr-action-txt dr-action-txt-danger')">卸载</text>
                 </div>
               </div>
             </div>
 
-            <div class="dr-block" v-if="showDownloadSection(currentApp)">
-              <text class="dr-sec-title">下载渠道</text>
-              <div class="dr-list">
+            <div class="dr-block" v-if="showDownloadSection(currentApp)" :class="y07Classes('dr-block')">
+              <text class="dr-sec-title" :class="y07Classes('dr-sec-title')">下载渠道</text>
+              <div class="dr-list" :class="y07Classes('dr-list')">
                 <div v-for="(ch, chi) in (currentApp.channels || [])" :key="chi" class="dr-list-item" :class="[chi === (currentApp.channels || []).length - 1 ? 'no-border' : '']">
-                  <text class="dr-list-name">{{ ch.name }}</text>
-                  <div v-if="dlActive && dlCurrentCh === ch" class="dr-list-dl">
-                    <text class="dr-list-dl-txt">{{ dlProgress }}%</text>
-                    <div class="dr-list-dl-track"><div class="dr-list-dl-fill" :style="{ width: dlProgress + '%' }"></div></div>
+                  <text class="dr-list-name" :class="y07Classes('dr-list-name')">{{ ch.name }}</text>
+                  <div v-if="dlActive && dlCurrentCh === ch" class="dr-list-dl" :class="y07Classes('dr-list-dl')">
+                    <text class="dr-list-dl-txt" :class="y07Classes('dr-list-dl-txt')">{{ dlProgress }}%</text>
+                    <div class="dr-list-dl-track" :class="y07Classes('dr-list-dl-track')"><div class="dr-list-dl-fill" :style="{ width: dlProgress + '%' }" :class="y07Classes('dr-list-dl-fill')"></div></div>
                   </div>
-                  <div v-else class="dr-list-btn" @click="onDownload(ch)">
-                    <text class="dr-list-btn-txt">{{ ch._downloading ? '下载中' : '获取' }}</text>
+                  <div v-else class="dr-list-btn" @click="onDownload(ch)" :class="y07Classes('dr-list-btn')">
+                    <text class="dr-list-btn-txt" :class="y07Classes('dr-list-btn-txt')">{{ ch._downloading ? '下载中' : '获取' }}</text>
                   </div>
                 </div>
               </div>
             </div>
 
-            <div class="dr-close-btn" @click="closeDetail">
-              <text class="dr-close-txt">返回</text>
+            <div class="dr-close-btn" @click="closeDetail" :class="y07Classes('dr-close-btn')">
+              <text class="dr-close-txt" :class="y07Classes('dr-close-txt')">返回</text>
             </div>
           </scroller>
         </div>
@@ -194,16 +194,16 @@
     </div>
 
     <!-- 右侧选项卡栏：包裹内容 + 竖直居中 -->
-    <div class="rail">
-      <div class="rail-inner">
-        <div class="rb" :style="tbs('featured')" @click="goFeatured">
-          <text class="rl" :style="tfs('featured')">荐</text>
+    <div class="rail" :class="y07Classes('rail')">
+      <div class="rail-inner" :class="y07Classes('rail-inner')">
+        <div class="rb" :style="tbs('featured')" @click="goFeatured" :class="y07Classes('rb')">
+          <text class="rl" :style="tfs('featured')" :class="y07Classes('rl')">荐</text>
         </div>
-        <div class="rb" :style="tbs('search')" @click="goSearch">
-          <text class="rl" :style="tfs('search')">搜</text>
+        <div class="rb" :style="tbs('search')" @click="goSearch" :class="y07Classes('rb')">
+          <text class="rl" :style="tfs('search')" :class="y07Classes('rl')">搜</text>
         </div>
-        <div class="rb" :style="tbs('manage')" @click="goManage">
-          <text class="rl" :style="tfs('manage')">管</text>
+        <div class="rb" :style="tbs('manage')" @click="goManage" :class="y07Classes('rb')">
+          <text class="rl" :style="tfs('manage')" :class="y07Classes('rl')">管</text>
         </div>
       </div>
     </div>
@@ -212,8 +212,10 @@
 
 <script>
 import { SHOP_LIST_URL, openKeyboard } from '../../res/base.js';
+import { compactPortraitPageMixin } from '../../res/compact_portrait_page.js';
 
 export default {
+  mixins: [compactPortraitPageMixin],
   data: function () {
     return {
       bridge: null, Fetch: null, Dbase: null, Shell: null,
@@ -1143,6 +1145,25 @@ export default {
 </script>
 
 <style scoped>
+@import "../../styles/y07-portrait.css";
+
+.shop-y07-portrait { width:936px; height:1994px; }
+.y07-main { width:936px; height:1994px; padding-bottom:249px; }
+.y07-shop-notice { width:852px; margin-top:83px; margin-left:42px; margin-right:42px; border-radius:24px; padding:24px; }
+.y07-shop-notice-text { font-size:28px; line-height:40px; }
+.y07-scroll { width:936px; flex:1; padding-left:42px; padding-right:42px; padding-bottom:249px; }
+.y07-card-row { width:852px; flex-direction:row; margin-bottom:20px; }
+.y07-card { width:414px; min-height:360px; border-radius:28px; margin-right:24px; padding:24px; }
+.y07-card-icon { width:125px; height:125px; border-radius:28px; }
+.y07-card-title { font-size:34px; }
+.y07-card-desc { font-size:28px; line-height:38px; }
+.y07-detail-full { width:936px; height:1994px; flex-direction:column; background-color:#111113; }
+.y07-detail-left { width:936px; height:950px; padding-top:83px; padding-left:42px; padding-right:42px; }
+.y07-detail-left-scroll { width:852px; height:867px; }
+.y07-detail-right { width:936px; flex:1; padding-left:42px; padding-right:42px; padding-bottom:83px; }
+.y07-detail-right-scroll { width:852px; flex:1; }
+.y07-detail-title { font-size:44px; }
+.y07-detail-desc { font-size:31px; line-height:46px; }
 /* ===== 全局基础 ===== */
 .app {
   width: 100%;

@@ -1,9 +1,9 @@
 <template>
-  <div class="app">
+  <div class="app" :class="compactPortrait ? 'y07-portrait-page xvids-y07-portrait' : ''">
     <!-- ===== 侧边栏 ===== -->
-    <div class="sidebar">
-      <div class="sb-btn sb-search" @click="goSearch">
-        <text class="sb-txt sb-txt-dark">搜</text>
+    <div class="sidebar" :class="y07Classes('sidebar')">
+      <div class="sb-btn sb-search" @click="goSearch" :class="y07Classes('sb-btn sb-search')">
+        <text class="sb-txt sb-txt-dark" :class="y07Classes('sb-txt sb-txt-dark')">搜</text>
       </div>
       <div
         :class="['sb-btn', 'sb-source', sourceClass]"
@@ -11,64 +11,64 @@
       >
         <text :class="['sb-txt', sourceTextClass]">{{ sourceLabel }}</text>
       </div>
-      <div v-if="navStack.length" class="sb-btn sb-back" @click="goBack">
-        <text class="sb-txt sb-txt-blue">反{{ navStack.length > 1 ? navStack.length : '' }}</text>
+      <div v-if="navStack.length" class="sb-btn sb-back" @click="goBack" :class="y07Classes('sb-btn sb-back')">
+        <text class="sb-txt sb-txt-blue" :class="y07Classes('sb-txt sb-txt-blue')">反{{ navStack.length > 1 ? navStack.length : '' }}</text>
       </div>
-      <div class="sb-spacer"></div>
-      <div class="sb-dot" :style="{ backgroundColor: dotColor }"></div>
+      <div class="sb-spacer" :class="y07Classes('sb-spacer')"></div>
+      <div class="sb-dot" :style="{ backgroundColor: dotColor }" :class="y07Classes('sb-dot')"></div>
     </div>
 
     <!-- ===== 主内容 ===== -->
-    <div class="content">
+    <div class="content" :class="y07Classes('content')">
       <!-- ===== 空状态 ===== -->
-      <div v-if="!hasContent" class="empty-state">
-        <text class="empty-icon">{{ isLoading ? '⏳' : '🎬' }}</text>
-        <text class="empty-text">{{ tipText }}</text>
-        <text v-if="!isLoading" class="empty-sub">{{ currentSource.toUpperCase() }}</text>
+      <div v-if="!hasContent" class="empty-state" :class="y07Classes('empty-state')">
+        <text class="empty-icon" :class="y07Classes('empty-icon')">{{ isLoading ? '⏳' : '🎬' }}</text>
+        <text class="empty-text" :class="y07Classes('empty-text')">{{ tipText }}</text>
+        <text v-if="!isLoading" class="empty-sub" :class="y07Classes('empty-sub')">{{ currentSource.toUpperCase() }}</text>
       </div>
 
       <!-- ===== 内容区 ===== -->
-      <div v-else class="main-view">
+      <div v-else class="main-view" :class="y07Classes('main-view')">
         <!-- 左: 播放器面板 -->
-        <div v-if="mainVideo.src" class="player-panel">
-          <div class="player-wrap" @click="playVideo">
-            <image class="player-thumb" :src="mainVideo.poster || ''" mode="aspectFill"></image>
-            <div class="player-overlay">
-              <div class="play-circle">
-                <text class="play-icon">▶</text>
+        <div v-if="mainVideo.src" class="player-panel" :class="y07Classes('player-panel')">
+          <div class="player-wrap" @click="playVideo" :class="y07Classes('player-wrap')">
+            <image class="player-thumb" :src="mainVideo.poster || ''" mode="aspectFill" :class="y07Classes('player-thumb')"></image>
+            <div class="player-overlay" :class="y07Classes('player-overlay')">
+              <div class="play-circle" :class="y07Classes('play-circle')">
+                <text class="play-icon" :class="y07Classes('play-icon')">▶</text>
               </div>
             </div>
           </div>
-          <div class="player-info">
-            <text class="player-title">{{ mainVideo.title || '未知标题' }}</text>
-            <div class="player-meta">
-              <div class="meta-tag">
-                <text class="meta-txt">{{ currentSource.toUpperCase() }}</text>
+          <div class="player-info" :class="y07Classes('player-info')">
+            <text class="player-title" :class="y07Classes('player-title')">{{ mainVideo.title || '未知标题' }}</text>
+            <div class="player-meta" :class="y07Classes('player-meta')">
+              <div class="meta-tag" :class="y07Classes('meta-tag')">
+                <text class="meta-txt" :class="y07Classes('meta-txt')">{{ currentSource.toUpperCase() }}</text>
               </div>
             </div>
           </div>
         </div>
 
         <!-- 右: 视频网格 -->
-        <scroller class="grid-panel" show-scrollbar="false">
-          <div v-for="(row, ri) in videoRows" :key="ri" class="grid-row">
+        <scroller class="grid-panel" show-scrollbar="false" :class="y07Classes('grid-panel')">
+          <div v-for="(row, ri) in videoRows" :key="ri" class="grid-row" :class="y07Classes('grid-row')">
             <div
               v-for="(v, ci) in row"
               :key="ci"
               class="card"
               @click="onCardClick(v)"
-            >
-              <div class="card-thumb-wrap">
-                <image class="card-thumb" :src="v.thumbnail || ''" mode="aspectFill"></image>
-                <div v-if="v.duration" class="card-dur-wrap">
-                  <text class="card-dur">{{ v.duration }}</text>
+             :class="y07Classes('card')">
+              <div class="card-thumb-wrap" :class="y07Classes('card-thumb-wrap')">
+                <image class="card-thumb" :src="v.thumbnail || ''" mode="aspectFill" :class="y07Classes('card-thumb')"></image>
+                <div v-if="v.duration" class="card-dur-wrap" :class="y07Classes('card-dur-wrap')">
+                  <text class="card-dur" :class="y07Classes('card-dur')">{{ v.duration }}</text>
                 </div>
-                <div v-if="v.quality" class="card-quality-wrap">
-                  <text class="card-quality">{{ v.quality }}</text>
+                <div v-if="v.quality" class="card-quality-wrap" :class="y07Classes('card-quality-wrap')">
+                  <text class="card-quality" :class="y07Classes('card-quality')">{{ v.quality }}</text>
                 </div>
               </div>
-              <div class="card-body">
-                <text class="card-title">{{ v.title }}</text>
+              <div class="card-body" :class="y07Classes('card-body')">
+                <text class="card-title" :class="y07Classes('card-title')">{{ v.title }}</text>
               </div>
             </div>
           </div>
@@ -80,8 +80,10 @@
 
 <script>
 import { XVIDS_API_URL, openKeyboard } from '../../res/base.js';
+import { compactPortraitPageMixin } from '../../res/compact_portrait_page.js';
 
 export default {
+  mixins: [compactPortraitPageMixin],
   data: function () {
     return {
       bridge: null,
@@ -128,6 +130,7 @@ export default {
       return !!(this.mainVideo.src || this.relatedVideos.length);
     },
     cols: function () {
+      if (this.compactPortrait) return 2;
       return this.mainVideo.src ? 2 : 5;
     },
     videoRows: function () {
@@ -279,6 +282,20 @@ export default {
 </script>
 
 <style scoped>
+@import "../../styles/y07-portrait.css";
+
+.xvids-y07-portrait { width:936px; height:1994px; flex-direction:column; }
+.y07-sidebar { width:936px; height:208px; padding:83px 42px 0; flex-direction:row; border-right-width:0; }
+.y07-sb-btn { min-width:125px; height:104px; border-radius:22px; margin-right:16px; }
+.y07-sb-txt { font-size:31px; }
+.y07-sb-spacer { flex:1; }
+.y07-content { width:936px; flex:1; padding:20px 42px 83px; }
+.y07-grid-row { width:852px; flex-direction:row; margin-bottom:24px; }
+.y07-video-card { width:414px; min-height:360px; border-radius:28px; margin-right:24px; }
+.y07-card-cover { width:414px; height:233px; border-radius:28px; }
+.y07-card-title { font-size:32px; line-height:44px; }
+.y07-main-video { width:852px; min-height:480px; border-radius:32px; }
+.y07-search-box { width:852px; min-height:125px; border-radius:26px; }
 .app {
   width: 100%;
   height: 100%;

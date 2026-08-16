@@ -1,96 +1,96 @@
 <template>
-  <div class="app">
+  <div class="app" :class="compactPortrait ? 'y07-portrait-page iwara-y07-portrait' : ''">
     <!-- ===== 左侧导航栏 ===== -->
-    <div class="rail">
-      <div class="rb" :style="tbs('trending')" @click="goTrending">
-        <text class="rl" :style="tfs('trending')">推</text>
+    <div class="rail" :class="y07Classes('rail')">
+      <div class="rb" :style="tbs('trending')" @click="goTrending" :class="y07Classes('rb')">
+        <text class="rl" :style="tfs('trending')" :class="y07Classes('rl')">推</text>
       </div>
-      <div class="rb" :style="tbs('hot')" @click="goHot">
-        <text class="rl" :style="tfs('hot')">热</text>
+      <div class="rb" :style="tbs('hot')" @click="goHot" :class="y07Classes('rb')">
+        <text class="rl" :style="tfs('hot')" :class="y07Classes('rl')">热</text>
       </div>
-      <div class="rb" :style="tbs('new')" @click="goNew">
-        <text class="rl" :style="tfs('new')">新</text>
+      <div class="rb" :style="tbs('new')" @click="goNew" :class="y07Classes('rb')">
+        <text class="rl" :style="tfs('new')" :class="y07Classes('rl')">新</text>
       </div>
-      <div class="rb" :style="tbs('search')" @click="goSearch">
-        <text class="rl" :style="tfs('search')">搜</text>
+      <div class="rb" :style="tbs('search')" @click="goSearch" :class="y07Classes('rb')">
+        <text class="rl" :style="tfs('search')" :class="y07Classes('rl')">搜</text>
       </div>
-      <div class="rb" :style="tbs('history')" @click="goHistory">
-        <text class="rl" :style="tfs('history')">历</text>
+      <div class="rb" :style="tbs('history')" @click="goHistory" :class="y07Classes('rb')">
+        <text class="rl" :style="tfs('history')" :class="y07Classes('rl')">历</text>
       </div>
-      <div class="rail-sp"></div>
-      <div class="dot" :style="{ backgroundColor: statusColor }"></div>
+      <div class="rail-sp" :class="y07Classes('rail-sp')"></div>
+      <div class="dot" :style="{ backgroundColor: statusColor }" :class="y07Classes('dot')"></div>
     </div>
 
     <!-- ===== 主内容区 ===== -->
-    <div class="main">
-      <scroller class="scroll">
-        <div v-if="videos.length === 0" class="empty">
-          <text class="empty-txt">{{ tipText }}</text>
+    <div class="main" :class="y07Classes('main')">
+      <scroller class="scroll" :class="y07Classes('scroll')">
+        <div v-if="videos.length === 0" class="empty" :class="y07Classes('empty')">
+          <text class="empty-txt" :class="y07Classes('empty-txt')">{{ tipText }}</text>
         </div>
-        <div v-for="(row, ri) in videoRows" :key="ri" class="vrow">
+        <div v-for="(row, ri) in videoRows" :key="ri" class="vrow" :class="y07Classes('vrow')">
           <div
             v-for="(v, ci) in row"
             :key="ci"
             class="vc"
             @click="onCardClick(v)"
-          >
-            <image class="vi" :src="thumbProxy(v)" mode="aspectFill"></image>
-            <div class="vb">
-              <text class="vt">{{ v.title }}</text>
-              <text class="va">{{ authorName(v) }}</text>
-              <text class="vs">{{ formatStat(v) }}</text>
+           :class="y07Classes('vc')">
+            <image class="vi" :src="thumbProxy(v)" mode="aspectFill" :class="y07Classes('vi')"></image>
+            <div class="vb" :class="y07Classes('vb')">
+              <text class="vt" :class="y07Classes('vt')">{{ v.title }}</text>
+              <text class="va" :class="y07Classes('va')">{{ authorName(v) }}</text>
+              <text class="vs" :class="y07Classes('vs')">{{ formatStat(v) }}</text>
             </div>
           </div>
-          <div v-if="row.length <= 3" class="vc vph"></div>
-          <div v-if="row.length <= 2" class="vc vph"></div>
-          <div v-if="row.length <= 1" class="vc vph"></div>
+          <div v-if="row.length <= 3" class="vc vph" :class="y07Classes('vc vph')"></div>
+          <div v-if="row.length <= 2" class="vc vph" :class="y07Classes('vc vph')"></div>
+          <div v-if="row.length <= 1" class="vc vph" :class="y07Classes('vc vph')"></div>
         </div>
       </scroller>
     </div>
 
     <!-- ===== 视频详情 / 播放弹窗 ===== -->
-    <div v-if="showModal" class="ov" @click.stop="eatEvent">
-      <div class="pn">
-        <text class="p-title">{{ currentVideo.title }}</text>
-        <text class="p-meta">{{ detailMeta }}</text>
+    <div v-if="showModal" class="ov" @click.stop="eatEvent" :class="y07Classes('ov')">
+      <div class="pn" :class="y07Classes('pn')">
+        <text class="p-title" :class="y07Classes('p-title')">{{ currentVideo.title }}</text>
+        <text class="p-meta" :class="y07Classes('p-meta')">{{ detailMeta }}</text>
 
         <!-- 画质选择 -->
-        <div v-if="sources.length > 0" class="src-row">
+        <div v-if="sources.length > 0" class="src-row" :class="y07Classes('src-row')">
           <div
             v-for="(s, si) in sources"
             :key="si"
             class="src-btn"
             @click="playSource(s)"
-          >
-            <text class="src-txt">▶ {{ s.quality || 'Source' }}</text>
+           :class="y07Classes('src-btn')">
+            <text class="src-txt" :class="y07Classes('src-txt')">▶ {{ s.quality || 'Source' }}</text>
           </div>
         </div>
 
-        <div v-if="sourceMsg" class="p-url">
-          <text class="p-url-t">{{ sourceMsg }}</text>
+        <div v-if="sourceMsg" class="p-url" :class="y07Classes('p-url')">
+          <text class="p-url-t" :class="y07Classes('p-url-t')">{{ sourceMsg }}</text>
         </div>
 
-        <div v-if="relatedVideos.length > 0" class="rel-box">
-          <text class="rel-title">相关推荐</text>
-          <scroller class="rel-scroll" scroll-direction="horizontal" show-scrollbar="false">
+        <div v-if="relatedVideos.length > 0" class="rel-box" :class="y07Classes('rel-box')">
+          <text class="rel-title" :class="y07Classes('rel-title')">相关推荐</text>
+          <scroller class="rel-scroll" scroll-direction="horizontal" show-scrollbar="false" :class="y07Classes('rel-scroll')">
             <div
               v-for="(rv, ri) in relatedVideos"
               :key="ri"
               class="rel-card"
               @click="openRelated(rv)"
-            >
-              <image class="rel-img" :src="thumbProxy(rv)" mode="aspectFill"></image>
-              <text class="rel-name">{{ rv.title }}</text>
+             :class="y07Classes('rel-card')">
+              <image class="rel-img" :src="thumbProxy(rv)" mode="aspectFill" :class="y07Classes('rel-img')"></image>
+              <text class="rel-name" :class="y07Classes('rel-name')">{{ rv.title }}</text>
             </div>
           </scroller>
         </div>
 
-        <div class="p-btns">
-          <div class="pb pb-w" @click="fetchSources">
-            <text class="pb-t pb-dark">{{ sourceBtnText }}</text>
+        <div class="p-btns" :class="y07Classes('p-btns')">
+          <div class="pb pb-w" @click="fetchSources" :class="y07Classes('pb pb-w')">
+            <text class="pb-t pb-dark" :class="y07Classes('pb-t pb-dark')">{{ sourceBtnText }}</text>
           </div>
-          <div class="pb pb-g" @click="closeModal">
-            <text class="pb-t">关闭</text>
+          <div class="pb pb-g" @click="closeModal" :class="y07Classes('pb pb-g')">
+            <text class="pb-t" :class="y07Classes('pb-t')">关闭</text>
           </div>
         </div>
       </div>
@@ -100,8 +100,10 @@
 
 <script>
 import { IWARA_API_URL, openKeyboard } from '../../res/base.js';
+import { compactPortraitPageMixin } from '../../res/compact_portrait_page.js';
 
 export default {
+  mixins: [compactPortraitPageMixin],
   data: function () {
     return {
       bridge: null,
@@ -131,11 +133,12 @@ export default {
     },
     videoRows: function () {
       var rows = [];
-      for (var i = 0; i < this.videos.length; i += 4) {
+      var columns = this.compactPortrait ? 2 : 4;
+      for (var i = 0; i < this.videos.length; i += columns) {
         var row = [this.videos[i]];
         if (i + 1 < this.videos.length) row.push(this.videos[i + 1]);
-        if (i + 2 < this.videos.length) row.push(this.videos[i + 2]);
-        if (i + 3 < this.videos.length) row.push(this.videos[i + 3]);
+        if (columns > 2 && i + 2 < this.videos.length) row.push(this.videos[i + 2]);
+        if (columns > 3 && i + 3 < this.videos.length) row.push(this.videos[i + 3]);
         rows.push(row);
       }
       return rows;
@@ -466,6 +469,18 @@ export default {
 </script>
 
 <style scoped>
+@import "../../styles/y07-portrait.css";
+
+.iwara-y07-portrait { width:936px; height:1994px; flex-direction:column; }
+.y07-rail { position:absolute; left:0; right:0; bottom:0; width:936px; height:249px; padding:10px 42px 83px; flex-direction:row; justify-content:space-around; }
+.y07-rb { width:125px; height:125px; border-radius:24px; margin:0; }
+.y07-rl { font-size:31px; }
+.y07-main { width:936px; height:1994px; padding:83px 42px 249px; }
+.y07-vrow { width:852px; flex-direction:row; margin-bottom:24px; }
+.y07-vcard { width:414px; min-height:360px; border-radius:28px; margin-right:24px; }
+.y07-vcover { width:414px; height:233px; border-radius:28px; }
+.y07-vtitle { font-size:32px; line-height:44px; }
+.y07-detail { width:936px; height:1994px; padding:83px 42px; }
 .app {
   width: 100%;
   height: 100%;

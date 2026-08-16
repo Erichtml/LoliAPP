@@ -1,141 +1,141 @@
 <template>
-  <div class="container">
-    <div class="button-col">
+  <div class="container" :class="compactPortrait ? 'y07-portrait-page comic-y07-portrait' : ''">
+    <div class="button-col" :class="y07Classes('button-col')">
       <div class="icon-btn" :class="{ active: tab === 'search' }" @click="goSearch">
-        <image class="icon-img" :src="require('../../assets/folder.png?base64')" />
+        <image class="icon-img" :src="require('../../assets/folder.png?base64')"  :class="y07Classes('icon-img')" />
         <text :class="['icon-label', tab === 'search' ? 'icon-label-active' : '']">搜索</text>
       </div>
       <div class="icon-btn" :class="{ active: tab === 'history' }" @click="goHistory">
-        <image class="icon-img" :src="require('../../assets/history.png?base64')" />
+        <image class="icon-img" :src="require('../../assets/history.png?base64')"  :class="y07Classes('icon-img')" />
         <text :class="['icon-label', tab === 'history' ? 'icon-label-active' : '']">历史</text>
       </div>
     </div>
 
-    <scroller class="main-scroll" over-scroll="50px" over-fling="50px" show-scrollbar="false">
-      <text class="page-title">{{ tab === 'history' ? '阅读历史' : '漫画搜索' }}</text>
+    <scroller class="main-scroll" over-scroll="50px" over-fling="50px" show-scrollbar="false" :class="y07Classes('main-scroll')">
+      <text class="page-title" :class="y07Classes('page-title')">{{ tab === 'history' ? '阅读历史' : '漫画搜索' }}</text>
 
-      <div v-if="comics.length === 0" class="empty-area">
-        <text class="empty-text">{{ tipText }}</text>
+      <div v-if="comics.length === 0" class="empty-area" :class="y07Classes('empty-area')">
+        <text class="empty-text" :class="y07Classes('empty-text')">{{ tipText }}</text>
       </div>
 
-      <div v-else class="content-grid">
+      <div v-else class="content-grid" :class="y07Classes('content-grid')">
         <div
           v-for="(c, idx) in comics"
           :key="idx"
           class="comic-card"
           :style="{ width: coverWidth, height: coverHeight }"
           @click="onComicClick(c)"
-        >
-          <image class="card-cover" :src="coverUrl(c)" mode="aspectFill" @error="onImageError(c)"></image>
-          <div class="card-body">
-            <text class="card-title">{{ c.title }}</text>
-            <text class="card-author">{{ c.author || '' }}</text>
+         :class="y07Classes('comic-card')">
+          <image class="card-cover" :src="coverUrl(c)" mode="aspectFill" @error="onImageError(c)" :class="y07Classes('card-cover')"></image>
+          <div class="card-body" :class="y07Classes('card-body')">
+            <text class="card-title" :class="y07Classes('card-title')">{{ c.title }}</text>
+            <text class="card-author" :class="y07Classes('card-author')">{{ c.author || '' }}</text>
           </div>
         </div>
       </div>
     </scroller>
 
-    <div v-if="showAlbum && !showReader" class="overlay" @click.stop="eatEvent">
-      <div class="panel">
-        <text class="panel-title">{{ album.title || '加载中...' }}</text>
-        <text class="panel-meta">{{ albumMeta }}</text>
-        <scroller v-if="!albumLoading && album.chapters && album.chapters.length" class="chapter-scroll">
+    <div v-if="showAlbum && !showReader" class="overlay" @click.stop="eatEvent" :class="y07Classes('overlay')">
+      <div class="panel" :class="y07Classes('panel')">
+        <text class="panel-title" :class="y07Classes('panel-title')">{{ album.title || '加载中...' }}</text>
+        <text class="panel-meta" :class="y07Classes('panel-meta')">{{ albumMeta }}</text>
+        <scroller v-if="!albumLoading && album.chapters && album.chapters.length" class="chapter-scroll" :class="y07Classes('chapter-scroll')">
           <div
             v-for="(ch, ci) in album.chapters"
             :key="ci"
             class="chapter-item"
             @click="readChapter(ch, ci)"
-          >
-            <text class="chapter-num">{{ ci + 1 }}</text>
-            <text class="chapter-name">{{ ch.title || ('第' + (ci + 1) + '话') }}</text>
-            <text class="chapter-arrow">›</text>
+           :class="y07Classes('chapter-item')">
+            <text class="chapter-num" :class="y07Classes('chapter-num')">{{ ci + 1 }}</text>
+            <text class="chapter-name" :class="y07Classes('chapter-name')">{{ ch.title || ('第' + (ci + 1) + '话') }}</text>
+            <text class="chapter-arrow" :class="y07Classes('chapter-arrow')">›</text>
           </div>
         </scroller>
-        <div v-else-if="albumLoading" class="chapter-empty">
-          <text class="empty-text">加载中...</text>
+        <div v-else-if="albumLoading" class="chapter-empty" :class="y07Classes('chapter-empty')">
+          <text class="empty-text" :class="y07Classes('empty-text')">加载中...</text>
         </div>
-        <div v-else class="chapter-empty">
-          <text class="empty-text">暂无章节</text>
+        <div v-else class="chapter-empty" :class="y07Classes('chapter-empty')">
+          <text class="empty-text" :class="y07Classes('empty-text')">暂无章节</text>
         </div>
-        <div class="panel-btns">
+        <div class="panel-btns" :class="y07Classes('panel-btns')">
           <div
             v-if="album.chapters && album.chapters.length"
             class="panel-btn panel-btn-primary"
             @click="readFirst"
-          >
-            <text class="panel-btn-text panel-btn-dark">开始阅读</text>
+           :class="y07Classes('panel-btn panel-btn-primary')">
+            <text class="panel-btn-text panel-btn-dark" :class="y07Classes('panel-btn-text panel-btn-dark')">开始阅读</text>
           </div>
-          <div class="panel-btn" @click="closeAlbum">
-            <text class="panel-btn-text">关闭</text>
+          <div class="panel-btn" @click="closeAlbum" :class="y07Classes('panel-btn')">
+            <text class="panel-btn-text" :class="y07Classes('panel-btn-text')">关闭</text>
           </div>
         </div>
       </div>
     </div>
 
-    <div v-if="showReader" class="reader" @click.stop="eatEvent">
-      <div v-show="rShowSidebar" class="reader-sidebar">
-        <div class="reader-sidebar-inner">
-          <div class="reader-icon-button" @click="closeReader">
-            <image class="reader-icon-image" :src="require('../../assets/back.png?base64')" />
+    <div v-if="showReader" class="reader" @click.stop="eatEvent" :class="y07Classes('reader')">
+      <div v-show="rShowSidebar" class="reader-sidebar" :class="y07Classes('reader-sidebar')">
+        <div class="reader-sidebar-inner" :class="y07Classes('reader-sidebar-inner')">
+          <div class="reader-icon-button" @click="closeReader" :class="y07Classes('reader-icon-button')">
+            <image class="reader-icon-image" :src="require('../../assets/back.png?base64')"  :class="y07Classes('reader-icon-image')" />
           </div>
-          <div class="reader-icon-button" @click="love">
-            <image class="reader-icon-image" :src="require('../../assets/love.png?base64')" />
+          <div class="reader-icon-button" @click="love" :class="y07Classes('reader-icon-button')">
+            <image class="reader-icon-image" :src="require('../../assets/love.png?base64')"  :class="y07Classes('reader-icon-image')" />
           </div>
-          <div class="reader-icon-button" @click="toggleReaderSettings">
-            <image class="reader-icon-image" :src="require('../../assets/menu.png?base64')" />
+          <div class="reader-icon-button" @click="toggleReaderSettings" :class="y07Classes('reader-icon-button')">
+            <image class="reader-icon-image" :src="require('../../assets/menu.png?base64')"  :class="y07Classes('reader-icon-image')" />
           </div>
         </div>
       </div>
 
-      <div class="reader-main">
-        <scroller class="reader-scroller" over-scroll="50px" over-fling="50px" show-scrollbar="false">
-          <div class="reader-content-wrapper">
-            <div v-if="rLoadingImage" class="reader-loading">
-              <text class="loading">少女祈祷中...</text>
+      <div class="reader-main" :class="y07Classes('reader-main')">
+        <scroller class="reader-scroller" over-scroll="50px" over-fling="50px" show-scrollbar="false" :class="y07Classes('reader-scroller')">
+          <div class="reader-content-wrapper" :class="y07Classes('reader-content-wrapper')">
+            <div v-if="rLoadingImage" class="reader-loading" :class="y07Classes('reader-loading')">
+              <text class="loading" :class="y07Classes('loading')">少女祈祷中...</text>
             </div>
-            <div v-else class="reader-image-container">
-              <div class="reader-meta">
-                <text class="reader-title">{{ rTitle }}</text>
-                <text class="reader-count">{{ rImages.length }} 页</text>
+            <div v-else class="reader-image-container" :class="y07Classes('reader-image-container')">
+              <div class="reader-meta" :class="y07Classes('reader-meta')">
+                <text class="reader-title" :class="y07Classes('reader-title')">{{ rTitle }}</text>
+                <text class="reader-count" :class="y07Classes('reader-count')">{{ rImages.length }} 页</text>
               </div>
 
               <div
                 v-if="rChapterIdx > 0"
-                class="reader-turning"
+                class="reader-turning" :class="y07Classes('reader-turning')"
                 @click="prevChapter"
               >
-                <image class="reader-turning-icon" :src="require('../../assets/back.png?base64')" />
-                <text class="reader-turning-text">上一话</text>
+                <image class="reader-turning-icon" :src="require('../../assets/back.png?base64')"  :class="y07Classes('reader-turning-icon')" />
+                <text class="reader-turning-text" :class="y07Classes('reader-turning-text')">上一话</text>
               </div>
 
-              <div class="reader-image-block">
+              <div class="reader-image-block" :class="y07Classes('reader-image-block')">
                 <richtext :key="rPhotoId + '_' + imgRetryCount">
                   <template v-for="url in readerImageUrls">
-                    <image class="reader-img-item" :style="{ width: readerImgWidth }" :src="url" /><br>
+                    <image class="reader-img-item" :style="{ width: readerImgWidth }" :src="url"  :class="y07Classes('reader-img-item')" /><br>
                   </template>
                 </richtext>
               </div>
 
               <div
                 v-if="rChapterIdx < rChapters.length - 1"
-                class="reader-turning"
+                class="reader-turning" :class="y07Classes('reader-turning')"
                 @click="nextChapter"
               >
-                <image class="reader-turning-icon" :src="require('../../assets/next.png?base64')" />
-                <text class="reader-turning-text">下一话</text>
+                <image class="reader-turning-icon" :src="require('../../assets/next.png?base64')"  :class="y07Classes('reader-turning-icon')" />
+                <text class="reader-turning-text" :class="y07Classes('reader-turning-text')">下一话</text>
               </div>
             </div>
           </div>
         </scroller>
       </div>
 
-      <div v-if="rShowSettings" class="settings-mask" @click="toggleReaderSettings">
-        <div class="settings-panel" @click.stop="eatEvent">
-          <text class="settings-title">阅读设置</text>
-          <div class="settings-card">
-            <div class="settings-card-head">
-              <text class="settings-card-title">图片缩放</text>
-              <text class="settings-card-value">{{ rScale.toFixed(1) }}</text>
+      <div v-if="rShowSettings" class="settings-mask" @click="toggleReaderSettings" :class="y07Classes('settings-mask')">
+        <div class="settings-panel" @click.stop="eatEvent" :class="y07Classes('settings-panel')">
+          <text class="settings-title" :class="y07Classes('settings-title')">阅读设置</text>
+          <div class="settings-card" :class="y07Classes('settings-card')">
+            <div class="settings-card-head" :class="y07Classes('settings-card-head')">
+              <text class="settings-card-title" :class="y07Classes('settings-card-title')">图片缩放</text>
+              <text class="settings-card-value" :class="y07Classes('settings-card-value')">{{ rScale.toFixed(1) }}</text>
             </div>
             <seekbar
               class="settings-card-seekbar"
@@ -149,14 +149,14 @@
               :track-size="0.03 * vh"
               :handle-size="0.12 * vh"
               @change="onReaderScaleChange"
-            />
+             :class="y07Classes('settings-card-seekbar')" />
           </div>
-          <div class="settings-actions">
-            <div class="settings-action" @click="zoomOut">
-              <text class="settings-action-text">缩小</text>
+          <div class="settings-actions" :class="y07Classes('settings-actions')">
+            <div class="settings-action" @click="zoomOut" :class="y07Classes('settings-action')">
+              <text class="settings-action-text" :class="y07Classes('settings-action-text')">缩小</text>
             </div>
-            <div class="settings-action settings-action-spaced" @click="zoomIn">
-              <text class="settings-action-text">放大</text>
+            <div class="settings-action settings-action-spaced" @click="zoomIn" :class="y07Classes('settings-action settings-action-spaced')">
+              <text class="settings-action-text" :class="y07Classes('settings-action-text')">放大</text>
             </div>
           </div>
         </div>
@@ -167,6 +167,7 @@
 
 <script>
 import { API_BASE_URL } from '../../res/base';
+import { compactPortraitPageMixin } from '../../res/compact_portrait_page.js';
 
 const env = $falcon ? $falcon.env : null;
 const w = env ? env.deviceWidth : 1080;
@@ -181,6 +182,7 @@ const COMIC_LEGACY_STORAGE_KEYS = [
 ];
 
 export default {
+  mixins: [compactPortraitPageMixin],
   data: function () {
     return {
       bridge: null,
@@ -226,12 +228,15 @@ export default {
 
   computed: {
     coverWidth: function () {
+      if (this.compactPortrait) return 414;
       return this.vw / this.lineCount - 0.07 * this.vh - 1;
     },
     coverHeight: function () {
+      if (this.compactPortrait) return 559;
       return this.coverWidth * 1.35;
     },
     lineCount: function () {
+      if (this.compactPortrait) return 2;
       var c = Math.floor(this.vw / (0.75 * this.vh));
       return c < 2 ? 2 : (c > 6 ? 6 : c);
     },
@@ -251,6 +256,7 @@ export default {
       });
     },
     readerBaseWidth: function () {
+      if (this.compactPortrait) return 852;
       var sidebarWidth = this.rShowSidebar ? 0.39 * h : 0.12 * h;
       var available = w - sidebarWidth;
       return Math.min(available, 1.05 * h);
@@ -759,6 +765,21 @@ export default {
 </script>
 
 <style lang="less" scoped>
+@import "../../styles/y07-portrait.css";
+
+.comic-y07-portrait { width:936px; height:1994px; flex-direction:column; }
+.y07-button-col { position:absolute; left:0; right:0; bottom:0; width:936px; height:249px; padding:10px 42px 83px; flex-direction:row; justify-content:space-around; }
+.y07-icon-btn { width:280px; height:146px; border-radius:28px; }
+.y07-icon-img { width:76px; height:76px; }
+.y07-icon-label { font-size:29px; }
+.y07-main-scroll { width:936px; height:1994px; padding:83px 42px 249px; }
+.y07-page-title { font-size:48px; line-height:62px; }
+.y07-album-row { width:852px; flex-direction:row; flex-wrap:wrap; }
+.y07-album-card { width:414px; margin-right:24px; margin-bottom:24px; border-radius:28px; }
+.y07-album-title { font-size:32px; line-height:44px; }
+.y07-reader { width:936px; height:1994px; }
+.y07-reader-main { width:936px; height:1994px; padding:83px 42px; }
+.y07-reader-image { width:852px; }
 @primary: #004a77;
 @on-primary: #c2e7ff;
 @neutral: #1a1b1f;

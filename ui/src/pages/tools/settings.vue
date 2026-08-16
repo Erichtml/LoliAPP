@@ -1,260 +1,271 @@
 <template>
-  <div class="root">
+  <div class="root" :class="compactPortrait ? 'y07-portrait-page settings-y07-portrait' : ''">
 
-    <scroller class="sidebar" show-scrollbar="false" over-scroll="60" over-fling="60">
-      <div class="sidebar-content">
-        <text class="header-title">设置</text>
+    <scroller v-if="!compactPortrait || !portraitSettingsDetail" class="sidebar" show-scrollbar="false" over-scroll="60" over-fling="60" :class="y07Classes('sidebar')">
+      <div class="sidebar-content" :class="y07Classes('sidebar-content')">
+        <text class="header-title" :class="y07Classes('header-title')">设置</text>
 
-        <div class="search-bar" @click="openKeyboard('search')">
-          <image class="search-icon" :src="require('./src/res/imgs/svg_search.png')"></image>
-          <text class="search-text">{{ searchText || '搜索系统设置项' }}</text>
+        <div class="search-bar" @click="openKeyboard('search')" :class="y07Classes('search-bar')">
+          <image class="search-icon" :src="require('./src/res/imgs/svg_search.png')" :class="y07Classes('search-icon')"></image>
+          <text class="search-text" :class="y07Classes('search-text')">{{ searchText || '搜索系统设置项' }}</text>
         </div>
 
         <!-- ========== 新增：账号卡片（小米风格） ========== -->
-        <div class="account-card" @click="onAccountCardClick">
+        <div class="account-card" @click="onAccountCardClick" :class="y07Classes('account-card')">
           <!-- 未登录状态 -->
-          <div v-if="!isLoggedIn" class="account-row">
-            <div class="account-avatar-placeholder">
-              <text class="avatar-placeholder-text">未</text>
+          <div v-if="!isLoggedIn" class="account-row" :class="y07Classes('account-row')">
+            <div class="account-avatar-placeholder" :class="y07Classes('account-avatar-placeholder')">
+              <text class="avatar-placeholder-text" :class="y07Classes('avatar-placeholder-text')">未</text>
             </div>
-            <div class="account-info">
-              <text class="account-name">登录砂糖云账号</text>
-              <text class="account-hint">查看余额、同步数据</text>
+            <div class="account-info" :class="y07Classes('account-info')">
+              <text class="account-name" :class="y07Classes('account-name')">登录砂糖云账号</text>
+              <text class="account-hint" :class="y07Classes('account-hint')">查看余额、同步数据</text>
             </div>
-            <text class="arrow" style="color: #555;">›</text>
+            <text class="arrow" style="color: #555;" :class="y07Classes('arrow')">›</text>
           </div>
           <!-- 已登录状态 -->
-          <div v-else class="account-row">
-            <image class="account-avatar" :src="userInfo.avatar || ''" mode="aspectFill" v-if="userInfo.avatar"></image>
-            <div class="account-avatar-placeholder" v-else style="background-color: #34C759;">
-              <text class="avatar-placeholder-text">{{ (userInfo.nick || '?')[0] }}</text>
+          <div v-else class="account-row" :class="y07Classes('account-row')">
+            <image class="account-avatar" :src="userInfo.avatar || ''" mode="aspectFill" v-if="userInfo.avatar" :class="y07Classes('account-avatar')"></image>
+            <div class="account-avatar-placeholder" v-else style="background-color: #34C759;" :class="y07Classes('account-avatar-placeholder')">
+              <text class="avatar-placeholder-text" :class="y07Classes('avatar-placeholder-text')">{{ (userInfo.nick || '?')[0] }}</text>
             </div>
-            <div class="account-info">
-              <text class="account-name">{{ userInfo.nick || '已登录' }}</text>
-              <text class="account-hint">{{ userInfo.id || '' }}</text>
+            <div class="account-info" :class="y07Classes('account-info')">
+              <text class="account-name" :class="y07Classes('account-name')">{{ userInfo.nick || '已登录' }}</text>
+              <text class="account-hint" :class="y07Classes('account-hint')">{{ userInfo.id || '' }}</text>
             </div>
-            <text class="arrow" style="color: #555;">›</text>
+            <text class="arrow" style="color: #555;" :class="y07Classes('arrow')">›</text>
           </div>
         </div>
         <!-- ========== 账号卡片结束 ========== -->
 
-        <div class="card">
+        <div class="card" :class="y07Classes('card')">
           <div v-for="(item, i) in visibleNavItems" :key="item.id">
-            <div class="item" @click="selectNav(item.id)" :style="{ backgroundColor: activeNav === item.id ? '#2c2c2e' : 'transparent' }">
-              <div class="icon-box" :style="{ backgroundColor: item.bg }">
-                <image class="icon-img" :src="item.icon" resize="contain"></image>
+            <div class="item" @click="selectNav(item.id)" :style="{ backgroundColor: activeNav === item.id ? '#2c2c2e' : 'transparent' }" :class="y07Classes('item')">
+              <div class="icon-box" :style="{ backgroundColor: item.bg }" :class="y07Classes('icon-box')">
+                <image class="icon-img" :src="item.icon" resize="contain" :class="y07Classes('icon-img')"></image>
               </div>
-              <div class="item-body">
-                <text class="item-title">{{ item.label }}</text>
-                <text class="item-subtitle" v-if="item.sub">{{ item.sub }}</text>
+              <div class="item-body" :class="y07Classes('item-body')">
+                <text class="item-title" :class="y07Classes('item-title')">{{ item.label }}</text>
+                <text class="item-subtitle" v-if="item.sub" :class="y07Classes('item-subtitle')">{{ item.sub }}</text>
               </div>
-              <div v-if="item.id === 1" class="mini-dot" :style="{ backgroundColor: bridgeReady ? '#34C759' : '#FF3B30' }"></div>
+              <div v-if="item.id === 1" class="mini-dot" :style="{ backgroundColor: bridgeReady ? '#34C759' : '#FF3B30' }" :class="y07Classes('mini-dot')"></div>
             </div>
-            <div class="divider" v-if="i < visibleNavItems.length - 1"></div>
+            <div class="divider" :class="y07Classes('divider')" v-if="i < visibleNavItems.length - 1"></div>
           </div>
         </div>
       </div>
     </scroller>
 
-    <scroller class="main-panel" show-scrollbar="false" ref="mainScroller" over-scroll="60" over-fling="60">
-      <div class="main-content">
+    <scroller v-if="!compactPortrait || portraitSettingsDetail" class="main-panel" show-scrollbar="false" ref="mainScroller" over-scroll="60" over-fling="60" :class="y07Classes('main-panel')">
+      <div class="main-content" :class="y07Classes('main-content')">
+        <div v-if="compactPortrait" class="portrait-settings-appbar" :class="y07Classes('portrait-settings-appbar')">
+          <div class="portrait-settings-back" @click="portraitSettingsDetail = false" :class="y07Classes('portrait-settings-back')"><text class="portrait-settings-back-text" :class="y07Classes('portrait-settings-back-text')">‹</text></div>
+          <text class="portrait-settings-title" :class="y07Classes('portrait-settings-title')">{{ activeSettingsTitle }}</text>
+        </div>
 
         <!-- ================= 0. 蓝牙设置 ================= -->
-        <div v-if="activeNav === 0" class="page">
-          <text class="section-title">状态与信息</text>
-          <div class="card">
-            <div class="item">
-              <div class="item-body">
-                <text class="item-title">SBC Quality</text>
-                <text class="item-subtitle">当前蓝牙音频编码等级</text>
+        <div v-if="activeNav === 0" class="page" :class="y07Classes('page')">
+          <text class="section-title" :class="y07Classes('section-title')">状态与信息</text>
+          <div class="card" :class="y07Classes('card')">
+            <div class="item" :class="y07Classes('item')">
+              <div class="item-body" :class="y07Classes('item-body')">
+                <text class="item-title" :class="y07Classes('item-title')">SBC Quality</text>
+                <text class="item-subtitle" :class="y07Classes('item-subtitle')">当前蓝牙音频编码等级</text>
               </div>
-              <text class="status-text" :style="{ color: btQuality >= 2 ? '#34C759' : '#8e8e93' }">{{ btQualityLabel }}</text>
+              <text class="status-text" :style="{ color: btQuality >= 2 ? '#34C759' : '#8e8e93' }" :class="y07Classes('status-text')">{{ btQualityLabel }}</text>
             </div>
-            <div class="divider"></div>
-            <div class="item">
-              <div class="item-body">
-                <text class="item-title">服务状态</text>
+            <div class="divider" :class="y07Classes('divider')"></div>
+            <div class="item" :class="y07Classes('item')">
+              <div class="item-body" :class="y07Classes('item-body')">
+                <text class="item-title" :class="y07Classes('item-title')">服务状态</text>
               </div>
-              <text class="status-text">{{ btProcess }}</text>
+              <text class="status-text" :class="y07Classes('status-text')">{{ btProcess }}</text>
             </div>
           </div>
 
-          <text class="section-title">切换音质</text>
-          <div class="card">
-            <div class="item" @click="setBtQuality(0)">
-              <div class="item-body">
-                <text class="item-title">以 Quality 0 启动</text>
-                <text class="item-subtitle">标准质量 · 默认参数</text>
+          <text class="section-title" :class="y07Classes('section-title')">切换音质</text>
+          <div class="card" :class="y07Classes('card')">
+            <div class="item" @click="setBtQuality(0)" :class="y07Classes('item')">
+              <div class="item-body" :class="y07Classes('item-body')">
+                <text class="item-title" :class="y07Classes('item-title')">以 Quality 0 启动</text>
+                <text class="item-subtitle" :class="y07Classes('item-subtitle')">标准质量 · 默认参数</text>
               </div>
-              <text class="arrow">›</text>
+              <text class="arrow" :class="y07Classes('arrow')">›</text>
             </div>
-            <div class="divider"></div>
-            <div class="item" @click="setBtQuality(2)">
-              <div class="item-body">
-                <text class="item-title">以 Quality 2 启动</text>
-                <text class="item-subtitle">高音质 · 推荐使用</text>
+            <div class="divider" :class="y07Classes('divider')"></div>
+            <div class="item" @click="setBtQuality(2)" :class="y07Classes('item')">
+              <div class="item-body" :class="y07Classes('item-body')">
+                <text class="item-title" :class="y07Classes('item-title')">以 Quality 2 启动</text>
+                <text class="item-subtitle" :class="y07Classes('item-subtitle')">高音质 · 推荐使用</text>
               </div>
-              <div class="badge"><text class="badge-text">推荐</text></div>
+              <div class="badge" :class="y07Classes('badge')"><text class="badge-text" :class="y07Classes('badge-text')">推荐</text></div>
             </div>
-            <div class="divider"></div>
-            <div class="item" @click="setBtQuality(3)">
-              <div class="item-body">
-                <text class="item-title">以 Quality 3 启动</text>
-                <text class="item-subtitle">极高音质 · 实验性</text>
+            <div class="divider" :class="y07Classes('divider')"></div>
+            <div class="item" @click="setBtQuality(3)" :class="y07Classes('item')">
+              <div class="item-body" :class="y07Classes('item-body')">
+                <text class="item-title" :class="y07Classes('item-title')">以 Quality 3 启动</text>
+                <text class="item-subtitle" :class="y07Classes('item-subtitle')">极高音质 · 实验性</text>
               </div>
-              <div class="badge-orange"><text class="badge-text-orange">实验</text></div>
+              <div class="badge-orange" :class="y07Classes('badge-orange')"><text class="badge-text-orange" :class="y07Classes('badge-text-orange')">实验</text></div>
             </div>
           </div>
         </div>
 
         <!-- ================= 9. 线路选择 ================= -->
-        <div v-if="activeNav === 9" class="page">
-          <text class="section-title">线路选择</text>
-          <div class="card">
+        <div v-if="activeNav === 9" class="page" :class="y07Classes('page')">
+          <text class="section-title" :class="y07Classes('section-title')">线路选择</text>
+          <div class="card" :class="y07Classes('card')">
             <div v-for="(option, index) in networkRouteOptions" :key="option.value">
-              <div class="item" @click="selectNetworkRoute(option.value)">
-                <div class="item-body">
-                  <text class="item-title">{{ option.label }}</text>
-                  <text class="item-subtitle">{{ option.desc }}</text>
+              <div class="item" @click="selectNetworkRoute(option.value)" :class="y07Classes('item')">
+                <div class="item-body" :class="y07Classes('item-body')">
+                  <text class="item-title" :class="y07Classes('item-title')">{{ option.label }}</text>
+                  <text class="item-subtitle" :class="y07Classes('item-subtitle')">{{ option.desc }}</text>
                 </div>
-                <div v-if="adaptationConfigs.networkRouteMode === option.value" class="mini-dot" style="background-color: #007AFF; width: 10px; height: 10px; border-radius: 5px;"></div>
+                <div v-if="adaptationConfigs.networkRouteMode === option.value" class="mini-dot" style="background-color: #007AFF; width: 10px; height: 10px; border-radius: 5px;" :class="y07Classes('mini-dot')"></div>
               </div>
-              <div v-if="index < networkRouteOptions.length - 1" class="divider"></div>
+              <div v-if="index < networkRouteOptions.length - 1" class="divider" :class="y07Classes('divider')"></div>
             </div>
           </div>
         </div>
 
         <!-- ================= 8. 设备信息 ================= -->
-        <div v-if="activeNav === 8" class="page">
-          <div v-if="deviceInfoLoading" class="log-empty">
-            <text class="log-empty-text">正在加载设备信息... {{ deviceInfoLoadingStep }}</text>
+        <div v-if="activeNav === 8" class="page" :class="y07Classes('page')">
+          <div v-if="deviceInfoLoading" class="log-empty" :class="y07Classes('log-empty')">
+            <text class="log-empty-text" :class="y07Classes('log-empty-text')">正在加载设备信息... {{ deviceInfoLoadingStep }}</text>
           </div>
 
-          <div v-else-if="deviceInfoError" class="card">
-            <div class="item">
-              <div class="item-body">
-                <text class="item-title" style="color: #FF3B30;">错误</text>
-                <text class="item-subtitle">{{ deviceInfoError }}</text>
+          <div v-else-if="deviceInfoError" class="card" :class="y07Classes('card')">
+            <div class="item" :class="y07Classes('item')">
+              <div class="item-body" :class="y07Classes('item-body')">
+                <text class="item-title" style="color: #FF3B30;" :class="y07Classes('item-title')">错误</text>
+                <text class="item-subtitle" :class="y07Classes('item-subtitle')">{{ deviceInfoError }}</text>
               </div>
             </div>
           </div>
 
           <div v-else>
-            <text class="section-title">基本信息</text>
-            <div class="card">
-              <div class="item">
-                <div class="item-body">
-                  <text class="item-title">设备ID</text>
-                  <text class="item-subtitle">{{ deviceId || '未知' }}</text>
+            <text class="section-title" :class="y07Classes('section-title')">基本信息</text>
+            <div class="card" :class="y07Classes('card')">
+              <div class="item" :class="y07Classes('item')">
+                <div class="item-body" :class="y07Classes('item-body')">
+                  <text class="item-title" :class="y07Classes('item-title')">设备ID</text>
+                  <text class="item-subtitle" :class="y07Classes('item-subtitle')">{{ deviceId || '未知' }}</text>
                 </div>
               </div>
-              <div class="divider"></div>
-              <div class="item">
-                <div class="item-body">
-                  <text class="item-title">IP 地址</text>
-                  <text class="item-subtitle">{{ ipAddress || '未知' }}</text>
+              <div class="divider" :class="y07Classes('divider')"></div>
+              <div class="item" :class="y07Classes('item')">
+                <div class="item-body" :class="y07Classes('item-body')">
+                  <text class="item-title" :class="y07Classes('item-title')">IP 地址</text>
+                  <text class="item-subtitle" :class="y07Classes('item-subtitle')">{{ ipAddress || '未知' }}</text>
                 </div>
               </div>
-              <div class="divider"></div>
-              <div class="item">
-                <div class="item-body">
-                  <text class="item-title">槽位信息</text>
-                  <text class="item-subtitle">{{ slotInfo || '未知' }}</text>
-                </div>
-              </div>
-            </div>
-
-            <text class="section-title">系统信息</text>
-            <div class="card">
-              <div class="item">
-                <div class="item-body">
-                  <text class="item-title">设备型号</text>
-                  <text class="item-subtitle">{{ systemInfo.model || '未知' }}</text>
-                </div>
-              </div>
-              <div class="divider"></div>
-              <div class="item">
-                <div class="item-body">
-                  <text class="item-title">内核版本</text>
-                  <text class="item-subtitle">{{ systemInfo.kernel || '未知' }}</text>
-                </div>
-              </div>
-              <div class="divider"></div>
-              <div class="item">
-                <div class="item-body">
-                  <text class="item-title">系统版本</text>
-                  <text class="item-subtitle">{{ systemInfo.version || '未知' }}</text>
+              <div class="divider" :class="y07Classes('divider')"></div>
+              <div class="item" :class="y07Classes('item')">
+                <div class="item-body" :class="y07Classes('item-body')">
+                  <text class="item-title" :class="y07Classes('item-title')">槽位信息</text>
+                  <text class="item-subtitle" :class="y07Classes('item-subtitle')">{{ slotInfo || '未知' }}</text>
                 </div>
               </div>
             </div>
 
-            <text class="section-title">电池与电源</text>
-            <div class="card">
-              <div class="item">
-                <div class="item-body">
-                  <text class="item-title">当前电量</text>
-                  <text class="item-subtitle">{{ batteryPercent }}</text>
+            <text class="section-title" :class="y07Classes('section-title')">系统信息</text>
+            <div class="card" :class="y07Classes('card')">
+              <div class="item" :class="y07Classes('item')">
+                <div class="item-body" :class="y07Classes('item-body')">
+                  <text class="item-title" :class="y07Classes('item-title')">产品系列</text>
+                  <text class="item-subtitle" :class="y07Classes('item-subtitle')">{{ productDisplayName }}</text>
                 </div>
-                <text class="status-text">{{ batteryStatus || '未知' }}</text>
+              </div>
+              <div class="divider" :class="y07Classes('divider')"></div>
+              <div class="item" :class="y07Classes('item')">
+                <div class="item-body" :class="y07Classes('item-body')">
+                  <text class="item-title" :class="y07Classes('item-title')">设备型号</text>
+                  <text class="item-subtitle" :class="y07Classes('item-subtitle')">{{ systemInfo.model || '未知' }}</text>
+                </div>
+              </div>
+              <div class="divider" :class="y07Classes('divider')"></div>
+              <div class="item" :class="y07Classes('item')">
+                <div class="item-body" :class="y07Classes('item-body')">
+                  <text class="item-title" :class="y07Classes('item-title')">内核版本</text>
+                  <text class="item-subtitle" :class="y07Classes('item-subtitle')">{{ systemInfo.kernel || '未知' }}</text>
+                </div>
+              </div>
+              <div class="divider" :class="y07Classes('divider')"></div>
+              <div class="item" :class="y07Classes('item')">
+                <div class="item-body" :class="y07Classes('item-body')">
+                  <text class="item-title" :class="y07Classes('item-title')">系统版本</text>
+                  <text class="item-subtitle" :class="y07Classes('item-subtitle')">{{ systemInfo.version || '未知' }}</text>
+                </div>
               </div>
             </div>
 
-            <text class="section-title">根文件系统</text>
-            <div class="card">
-              <div class="item">
-                <div class="item-body">
-                  <text class="item-title">挂载类型</text>
-                  <text class="item-subtitle">{{ rootFilesystem.type || '未知' }}</text>
+            <text class="section-title" :class="y07Classes('section-title')">电池与电源</text>
+            <div class="card" :class="y07Classes('card')">
+              <div class="item" :class="y07Classes('item')">
+                <div class="item-body" :class="y07Classes('item-body')">
+                  <text class="item-title" :class="y07Classes('item-title')">当前电量</text>
+                  <text class="item-subtitle" :class="y07Classes('item-subtitle')">{{ batteryPercent }}</text>
                 </div>
-                <text class="status-text">{{ rootFilesystem.readWrite || '未知' }}</text>
+                <text class="status-text" :class="y07Classes('status-text')">{{ batteryStatus || '未知' }}</text>
               </div>
-              <div class="divider"></div>
-              <div class="item">
-                <div class="item-body">
-                  <text class="item-title">挂载选项</text>
-                  <text class="item-subtitle">{{ rootFilesystem.mountOptions || '未知' }}</text>
+            </div>
+
+            <text class="section-title" :class="y07Classes('section-title')">根文件系统</text>
+            <div class="card" :class="y07Classes('card')">
+              <div class="item" :class="y07Classes('item')">
+                <div class="item-body" :class="y07Classes('item-body')">
+                  <text class="item-title" :class="y07Classes('item-title')">挂载类型</text>
+                  <text class="item-subtitle" :class="y07Classes('item-subtitle')">{{ rootFilesystem.type || '未知' }}</text>
+                </div>
+                <text class="status-text" :class="y07Classes('status-text')">{{ rootFilesystem.readWrite || '未知' }}</text>
+              </div>
+              <div class="divider" :class="y07Classes('divider')"></div>
+              <div class="item" :class="y07Classes('item')">
+                <div class="item-body" :class="y07Classes('item-body')">
+                  <text class="item-title" :class="y07Classes('item-title')">挂载选项</text>
+                  <text class="item-subtitle" :class="y07Classes('item-subtitle')">{{ rootFilesystem.mountOptions || '未知' }}</text>
                 </div>
               </div>
             </div>
 
-            <text class="section-title">资源利用率</text>
-            <div class="card" style="padding: 14px 16px;">
+            <text class="section-title" :class="y07Classes('section-title')">资源利用率</text>
+            <div class="card" style="padding: 14px 16px;" :class="y07Classes('card')">
               <!-- 存储 -->
               <div style="margin-bottom: 16px;">
                 <div style="flex-direction: row; justify-content: space-between; margin-bottom: 8px;">
-                  <text class="item-title">存储</text>
-                  <text class="status-text">{{ storageLine }}</text>
+                  <text class="item-title" :class="y07Classes('item-title')">存储</text>
+                  <text class="status-text" :class="y07Classes('status-text')">{{ storageLine }}</text>
                 </div>
-                <div class="progress-track" style="width: 100%; height: 8px; margin-top: 0;">
-                  <div class="progress-bar" :style="{ width: safePercent(storageInfo.percent) + '%', backgroundColor: '#1ECE9B' }"></div>
+                <div class="progress-track" style="width: 100%; height: 8px; margin-top: 0;" :class="y07Classes('progress-track')">
+                  <div class="progress-bar" :style="{ width: safePercent(storageInfo.percent) + '%', backgroundColor: '#1ECE9B' }" :class="y07Classes('progress-bar')"></div>
                 </div>
-                <text class="item-subtitle" style="margin-top: 6px;">{{ storageSubLine }}</text>
+                <text class="item-subtitle" style="margin-top: 6px;" :class="y07Classes('item-subtitle')">{{ storageSubLine }}</text>
               </div>
-              <div class="divider" style="margin-left: -16px; margin-right: -16px; margin-bottom: 16px;"></div>
+              <div class="divider" style="margin-left: -16px; margin-right: -16px; margin-bottom: 16px;" :class="y07Classes('divider')"></div>
               
               <!-- 内存 -->
               <div style="margin-bottom: 16px;">
                 <div style="flex-direction: row; justify-content: space-between; margin-bottom: 8px;">
-                  <text class="item-title">运行内存</text>
-                  <text class="status-text">{{ memoryLine }}</text>
+                  <text class="item-title" :class="y07Classes('item-title')">运行内存</text>
+                  <text class="status-text" :class="y07Classes('status-text')">{{ memoryLine }}</text>
                 </div>
-                <div class="progress-track" style="width: 100%; height: 8px; margin-top: 0;">
-                  <div class="progress-bar" :style="{ width: safePercent(memoryInfo.mem.percent) + '%', backgroundColor: '#ff9f0a' }"></div>
+                <div class="progress-track" style="width: 100%; height: 8px; margin-top: 0;" :class="y07Classes('progress-track')">
+                  <div class="progress-bar" :style="{ width: safePercent(memoryInfo.mem.percent) + '%', backgroundColor: '#ff9f0a' }" :class="y07Classes('progress-bar')"></div>
                 </div>
-                <text class="item-subtitle" style="margin-top: 6px;">{{ memorySubLine }}</text>
+                <text class="item-subtitle" style="margin-top: 6px;" :class="y07Classes('item-subtitle')">{{ memorySubLine }}</text>
               </div>
-              <div class="divider" style="margin-left: -16px; margin-right: -16px; margin-bottom: 16px;"></div>
+              <div class="divider" style="margin-left: -16px; margin-right: -16px; margin-bottom: 16px;" :class="y07Classes('divider')"></div>
 
               <!-- Swap -->
               <div>
                 <div style="flex-direction: row; justify-content: space-between; margin-bottom: 8px;">
-                  <text class="item-title">交换空间 (Swap)</text>
-                  <text class="status-text">{{ swapLine }}</text>
+                  <text class="item-title" :class="y07Classes('item-title')">交换空间 (Swap)</text>
+                  <text class="status-text" :class="y07Classes('status-text')">{{ swapLine }}</text>
                 </div>
-                <div class="progress-track" style="width: 100%; height: 8px; margin-top: 0;">
-                  <div class="progress-bar" :style="{ width: safePercent(memoryInfo.swap.percent) + '%', backgroundColor: '#ff375f' }"></div>
+                <div class="progress-track" style="width: 100%; height: 8px; margin-top: 0;" :class="y07Classes('progress-track')">
+                  <div class="progress-bar" :style="{ width: safePercent(memoryInfo.swap.percent) + '%', backgroundColor: '#ff375f' }" :class="y07Classes('progress-bar')"></div>
                 </div>
-                <text class="item-subtitle" style="margin-top: 6px;">{{ swapSubLine }}</text>
+                <text class="item-subtitle" style="margin-top: 6px;" :class="y07Classes('item-subtitle')">{{ swapSubLine }}</text>
               </div>
             </div>
 
@@ -262,369 +273,379 @@
         </div>
 
         <!-- ================= 1. 开发者选项 ================= -->
-        <div v-if="activeNav === 1" class="page">
-          <text class="section-title">系统调试</text>
-          <div class="card">
-            <div class="item" @click="toggleAdb">
-              <div class="item-body">
-                <text class="item-title">ADB 跳过密码</text>
-                <text class="item-subtitle">{{ adbState ? '验证文件已存在' : '验证文件不存在' }}</text>
+        <div v-if="activeNav === 1" class="page" :class="y07Classes('page')">
+          <text class="section-title" :class="y07Classes('section-title')">系统调试</text>
+          <div class="card" :class="y07Classes('card')">
+            <div class="item" @click="toggleAdb" :class="y07Classes('item')">
+              <div class="item-body" :class="y07Classes('item-body')">
+                <text class="item-title" :class="y07Classes('item-title')">ADB 跳过密码</text>
+                <text class="item-subtitle" :class="y07Classes('item-subtitle')">{{ adbState ? '验证文件已存在' : '验证文件不存在' }}</text>
               </div>
-              <div class="toggle" :style="{ backgroundColor: adbState ? '#007aff' : '#39393d' }">
-                <div class="toggle-thumb" :style="{ transform: adbState ? 'translateX(18px)' : 'translateX(0px)' }"></div>
+              <div class="toggle" :style="{ backgroundColor: adbState ? '#007aff' : '#39393d' }" :class="y07Classes('toggle')">
+                <div class="toggle-thumb" :style="{ transform: adbState ? 'translateX(18px)' : 'translateX(0px)' }" :class="y07Classes('toggle-thumb')"></div>
               </div>
             </div>
-            <div class="divider"></div>
-            <div class="item" @click="toggleAdaptationConfig('enableShell', '开启桌面终端')">
-              <div class="item-body">
-                <text class="item-title">开启桌面终端</text>
-                <text class="item-subtitle">允许在桌面直接进入终端环境</text>
+            <div class="divider" :class="y07Classes('divider')"></div>
+            <div class="item" @click="toggleAdaptationConfig('enableShell', '开启桌面终端')" :class="y07Classes('item')">
+              <div class="item-body" :class="y07Classes('item-body')">
+                <text class="item-title" :class="y07Classes('item-title')">开启桌面终端</text>
+                <text class="item-subtitle" :class="y07Classes('item-subtitle')">允许在桌面直接进入终端环境</text>
               </div>
-              <div class="toggle" :style="{ backgroundColor: adaptationConfigs.enableShell ? '#34C759' : '#39393d' }">
-                <div class="toggle-thumb" :style="{ transform: adaptationConfigs.enableShell ? 'translateX(18px)' : 'translateX(0px)' }"></div>
+              <div class="toggle" :style="{ backgroundColor: adaptationConfigs.enableShell ? '#34C759' : '#39393d' }" :class="y07Classes('toggle')">
+                <div class="toggle-thumb" :style="{ transform: adaptationConfigs.enableShell ? 'translateX(18px)' : 'translateX(0px)' }" :class="y07Classes('toggle-thumb')"></div>
               </div>
             </div>
           </div>
 
-          <text class="section-title">驱动状态</text>
-          <div class="card">
-            <div class="item">
-              <div class="item-body"><text class="item-title">音频驱动</text></div>
-              <text class="status-text">{{ audioDriver.name }}</text>
+          <text class="section-title" :class="y07Classes('section-title')">驱动状态</text>
+          <div class="card" :class="y07Classes('card')">
+            <div class="item" :class="y07Classes('item')">
+              <div class="item-body" :class="y07Classes('item-body')"><text class="item-title" :class="y07Classes('item-title')">音频驱动</text></div>
+              <text class="status-text" :class="y07Classes('status-text')">{{ audioDriver.name }}</text>
             </div>
-            <div class="divider"></div>
-            <div class="item">
-              <div class="item-body"><text class="item-title">视频驱动</text></div>
-              <text class="status-text">{{ videoDriver.name }}</text>
+            <div class="divider" :class="y07Classes('divider')"></div>
+            <div class="item" :class="y07Classes('item')">
+              <div class="item-body" :class="y07Classes('item-body')"><text class="item-title" :class="y07Classes('item-title')">视频驱动</text></div>
+              <text class="status-text" :class="y07Classes('status-text')">{{ videoDriver.name }}</text>
             </div>
-            <div class="divider"></div>
-            <div class="item">
-              <div class="item-body"><text class="item-title">屏幕分辨率</text></div>
-              <text class="status-text">{{ screenInfo }}</text>
+            <div class="divider" :class="y07Classes('divider')"></div>
+            <div class="item" :class="y07Classes('item')">
+              <div class="item-body" :class="y07Classes('item-body')"><text class="item-title" :class="y07Classes('item-title')">屏幕分辨率</text></div>
+              <text class="status-text" :class="y07Classes('status-text')">{{ screenInfo }}</text>
             </div>
-            <div class="divider"></div>
-            <div class="item">
-              <div class="item-body"><text class="item-title">旋转角度</text></div>
-              <text class="status-text">{{ screenRotation }}</text>
+            <div class="divider" :class="y07Classes('divider')"></div>
+            <div class="item" :class="y07Classes('item')">
+              <div class="item-body" :class="y07Classes('item-body')"><text class="item-title" :class="y07Classes('item-title')">旋转角度</text></div>
+              <text class="status-text" :class="y07Classes('status-text')">{{ screenRotation }}</text>
             </div>
           </div>
 
-          <text class="section-title">高级操作</text>
-          <div class="card">
-            <div class="item" @click="reloadDriver('network', '重载网卡')">
-              <div class="item-body">
-                <text class="item-title">重载网卡</text>
-                <text class="item-subtitle">insmod bes2600.ko</text>
+          <text class="section-title" :class="y07Classes('section-title')">高级操作</text>
+          <div class="card" :class="y07Classes('card')">
+            <div class="item" @click="reloadDriver('network', '重载网卡')" :class="y07Classes('item')">
+              <div class="item-body" :class="y07Classes('item-body')">
+                <text class="item-title" :class="y07Classes('item-title')">重载网卡</text>
+                <text class="item-subtitle" :class="y07Classes('item-subtitle')">insmod bes2600.ko</text>
               </div>
-              <text class="arrow">›</text>
+              <text class="arrow" :class="y07Classes('arrow')">›</text>
             </div>
-            <div class="divider"></div>
-            <div class="item" @click="reloadDriver('audio', '重载音频')">
-              <div class="item-body">
-                <text class="item-title">重载音频</text>
-                <text class="item-subtitle">重启 audioserver</text>
+            <div class="divider" :class="y07Classes('divider')"></div>
+            <div class="item" @click="reloadDriver('audio', '重载音频')" :class="y07Classes('item')">
+              <div class="item-body" :class="y07Classes('item-body')">
+                <text class="item-title" :class="y07Classes('item-title')">重载音频</text>
+                <text class="item-subtitle" :class="y07Classes('item-subtitle')">重启 audioserver</text>
               </div>
-              <text class="arrow">›</text>
+              <text class="arrow" :class="y07Classes('arrow')">›</text>
             </div>
-            <div class="divider"></div>
-            <div class="item" @click="reloadDriver('video', '重载视频')">
-              <div class="item-body">
-                <text class="item-title">重载视频</text>
-                <text class="item-subtitle">重启 surfaceflinger</text>
+            <div class="divider" :class="y07Classes('divider')"></div>
+            <div class="item" @click="reloadDriver('video', '重载视频')" :class="y07Classes('item')">
+              <div class="item-body" :class="y07Classes('item-body')">
+                <text class="item-title" :class="y07Classes('item-title')">重载视频</text>
+                <text class="item-subtitle" :class="y07Classes('item-subtitle')">重启 surfaceflinger</text>
               </div>
-              <text class="arrow">›</text>
+              <text class="arrow" :class="y07Classes('arrow')">›</text>
             </div>
           </div>
         </div>
 
         <!-- ================= 2. 操作日志 ================= -->
-        <div v-if="activeNav === 2" class="page">
-          <text class="section-title">实时日志</text>
-          <div class="card">
-            <div v-if="logs.length === 0" class="log-empty">
-              <text class="log-empty-text">暂无日志</text>
+        <div v-if="activeNav === 2" class="page" :class="y07Classes('page')">
+          <text class="section-title" :class="y07Classes('section-title')">实时日志</text>
+          <div class="card" :class="y07Classes('card')">
+            <div v-if="logs.length === 0" class="log-empty" :class="y07Classes('log-empty')">
+              <text class="log-empty-text" :class="y07Classes('log-empty-text')">暂无日志</text>
             </div>
             <div v-for="(item, i) in logs" :key="i">
-              <div class="log-item" :ref="'logRow' + i">
-                <text class="log-time">{{ item.time }}</text>
-                <div class="log-dot" :style="{ backgroundColor: item.color }"></div>
-                <text class="log-msg" :style="{ color: item.color }">{{ item.msg }}</text>
+              <div class="log-item" :ref="'logRow' + i" :class="y07Classes('log-item')">
+                <text class="log-time" :class="y07Classes('log-time')">{{ item.time }}</text>
+                <div class="log-dot" :style="{ backgroundColor: item.color }" :class="y07Classes('log-dot')"></div>
+                <text class="log-msg" :style="{ color: item.color }" :class="y07Classes('log-msg')">{{ item.msg }}</text>
               </div>
-              <div class="divider" v-if="i < logs.length - 1"></div>
+              <div class="divider" :class="y07Classes('divider')" v-if="i < logs.length - 1"></div>
             </div>
           </div>
 
-          <div class="card" style="margin-top: 14px;">
-            <div class="item" @click="clearLogs">
-              <div class="item-body"><text class="item-title" style="color: #FF3B30; text-align: center;">清空全部日志</text></div>
+          <div class="card" style="margin-top: 14px;" :class="y07Classes('card')">
+            <div class="item" @click="clearLogs" :class="y07Classes('item')">
+              <div class="item-body" :class="y07Classes('item-body')"><text class="item-title" style="color: #FF3B30; text-align: center;" :class="y07Classes('item-title')">清空全部日志</text></div>
             </div>
           </div>
         </div>
 
         <!-- ================= 3. 软件版本 ================= -->
-        <div v-if="activeNav === 3" class="page">
-          <div class="update-header">
-            <text class="app-brand">LoliAPP</text>
-            <text class="app-version">当前版本：v{{ currentVersion }}</text>
+        <div v-if="activeNav === 3" class="page" :class="y07Classes('page')">
+          <div class="update-header" :class="y07Classes('update-header')">
+            <text class="app-brand" :class="y07Classes('app-brand')">LoliAPP</text>
+            <text class="app-version" :class="y07Classes('app-version')">当前版本：v{{ currentVersion }}</text>
 
-            <div v-if="updateStep === 'checking'" class="update-status">
-              <text class="status-txt">正在检查更新...</text>
+            <div v-if="updateStep === 'checking'" class="update-status" :class="y07Classes('update-status')">
+              <text class="status-txt" :class="y07Classes('status-txt')">正在检查更新...</text>
             </div>
-            <div v-if="updateStep === 'latest'" class="update-status">
-              <text class="status-txt">已是最新版本</text>
+            <div v-if="updateStep === 'latest'" class="update-status" :class="y07Classes('update-status')">
+              <text class="status-txt" :class="y07Classes('status-txt')">已是最新版本</text>
             </div>
-            <div v-if="updateStep === 'found'" class="update-btn" @click="startDownload">
-              <text class="update-btn-txt">点击更新 v{{ latestVersion }}</text>
+            <div v-if="updateStep === 'found'" class="update-btn" @click="startDownload" :class="y07Classes('update-btn')">
+              <text class="update-btn-txt" :class="y07Classes('update-btn-txt')">点击更新 v{{ latestVersion }}</text>
             </div>
-            <div v-if="updateStep === 'downloading'" class="update-progress-box">
-              <text class="status-txt">正在下载新版本... {{ updateProgress }}%</text>
-              <div class="progress-track">
-                <div class="progress-bar" :style="{ width: updateProgress + '%' }"></div>
+            <div v-if="updateStep === 'downloading'" class="update-progress-box" :class="y07Classes('update-progress-box')">
+              <text class="status-txt" :class="y07Classes('status-txt')">正在下载新版本... {{ updateProgress }}%</text>
+              <div class="progress-track" :class="y07Classes('progress-track')">
+                <div class="progress-bar" :style="{ width: updateProgress + '%' }" :class="y07Classes('progress-bar')"></div>
               </div>
             </div>
-            <div v-if="updateStep === 'ready'" class="update-btn ready-btn" @click="startInstall">
-              <text class="update-btn-txt">立即安装</text>
+            <div v-if="updateStep === 'ready'" class="update-btn ready-btn" @click="startInstall" :class="y07Classes('update-btn ready-btn')">
+              <text class="update-btn-txt" :class="y07Classes('update-btn-txt')">立即安装</text>
             </div>
-            <div v-if="updateStep === 'installing'" class="update-status">
-              <text class="status-txt blink">正在安装，请稍候...</text>
+            <div v-if="updateStep === 'installing'" class="update-status" :class="y07Classes('update-status')">
+              <text class="status-txt blink" :class="y07Classes('status-txt blink')">正在安装，请稍候...</text>
             </div>
           </div>
 
-          <text class="section-title" v-if="changelogList.length > 0">版本更新记录</text>
-          <div class="card" v-for="(block, idx) in changelogList" :key="'log'+idx" style="margin-bottom: 14px; padding: 14px 16px;">
-            <text class="log-version-title">{{ block.version }}</text>
-            <text class="log-line" v-for="(line, lidx) in block.lines" :key="'line'+lidx">{{ line }}</text>
+          <text class="section-title" v-if="changelogList.length > 0" :class="y07Classes('section-title')">版本更新记录</text>
+          <div class="card" v-for="(block, idx) in changelogList" :key="'log'+idx" style="margin-bottom: 14px; padding: 14px 16px;" :class="y07Classes('card')">
+            <text class="log-version-title" :class="y07Classes('log-version-title')">{{ block.version }}</text>
+            <text class="log-line" v-for="(line, lidx) in block.lines" :key="'line'+lidx" :class="y07Classes('log-line')">{{ line }}</text>
           </div>
         </div>
 
         <!-- ================= 4. 数据管理 ================= -->
-        <div v-if="activeNav === 4" class="page">
-          <text class="section-title">本地数据库管理 ({{ dbFiles.length }})</text>
-          <div class="card">
-            <div v-if="dbFiles.length === 0" class="log-empty">
-              <text class="log-empty-text">暂无数据库文件</text>
+        <div v-if="activeNav === 4" class="page" :class="y07Classes('page')">
+          <text class="section-title" :class="y07Classes('section-title')">本地数据库管理 ({{ dbFiles.length }})</text>
+          <div class="card" :class="y07Classes('card')">
+            <div v-if="dbFiles.length === 0" class="log-empty" :class="y07Classes('log-empty')">
+              <text class="log-empty-text" :class="y07Classes('log-empty-text')">暂无数据库文件</text>
             </div>
             <div v-for="(db, i) in dbFiles" :key="i">
-              <div class="item" @click="confirmDeleteDb(db)">
-                <div class="item-body">
-                  <text class="item-title">{{ db }}.db</text>
+              <div class="item" @click="confirmDeleteDb(db)" :class="y07Classes('item')">
+                <div class="item-body" :class="y07Classes('item-body')">
+                  <text class="item-title" :class="y07Classes('item-title')">{{ db }}.db</text>
                 </div>
-                <text class="arrow" style="color: #FF3B30; font-size: 13px;">删除</text>
+                <text class="arrow" style="color: #FF3B30; font-size: 13px;" :class="y07Classes('arrow')">删除</text>
               </div>
-              <div class="divider" v-if="i < dbFiles.length - 1"></div>
+              <div class="divider" :class="y07Classes('divider')" v-if="i < dbFiles.length - 1"></div>
             </div>
           </div>
         </div>
 
         <!-- ================= 5. 偏好设置 ================= -->
-        <div v-if="activeNav === 5" class="page">
-          <text class="section-title">个性化</text>
-          <div class="card">
-            <div class="item" @click="toggleAdaptationConfig('useDesktopImageBackground', '使用图片作为桌面背景')">
-              <div class="item-body">
-                <text class="item-title">使用图片作为桌面背景</text>
-                <text class="item-subtitle">开启后桌面将显示自定义图片背景</text>
+        <div v-if="activeNav === 5" class="page" :class="y07Classes('page')">
+          <text class="section-title" :class="y07Classes('section-title')">个性化</text>
+          <div class="card" :class="y07Classes('card')">
+            <div class="item" @click="toggleAdaptationConfig('useDesktopImageBackground', '使用图片作为桌面背景')" :class="y07Classes('item')">
+              <div class="item-body" :class="y07Classes('item-body')">
+                <text class="item-title" :class="y07Classes('item-title')">使用图片作为桌面背景</text>
+                <text class="item-subtitle" :class="y07Classes('item-subtitle')">开启后桌面将显示自定义图片背景</text>
               </div>
-              <div class="toggle" :style="{ backgroundColor: adaptationConfigs.useDesktopImageBackground ? '#34C759' : '#39393d' }">
-                <div class="toggle-thumb" :style="{ transform: adaptationConfigs.useDesktopImageBackground ? 'translateX(18px)' : 'translateX(0px)' }"></div>
-              </div>
-            </div>
-            <div class="divider"></div>
-            <div class="item" @click="selectDesktopBackgroundImage">
-              <div class="item-body">
-                <text class="item-title">选择桌面背景图片</text>
-                <text class="item-subtitle">{{ adaptationConfigs.desktopBackgroundImagePath ? ('已选择：' + adaptationConfigs.desktopBackgroundImagePath) : '从相册选择一张图片' }}</text>
-              </div>
-              <text class="arrow">›</text>
-            </div>
-            <div class="divider"></div>
-            <div v-if="!adaptationConfigs.hidePasswordChangeEntry" class="item" @click="openKeyboard('desktopEntrySecret')">
-              <div class="item-body">
-                <text class="item-title">进入桌面暗号</text>
-                <text class="item-subtitle">纯数字，用于计算器页面进入桌面</text>
-              </div>
-              <div class="adapt-input-box">
-                <text class="adapt-input-text">{{ adaptationConfigs.desktopEntrySecret || '1999' }}</text>
-              </div>
-              <text class="arrow">›</text>
-            </div>
-            <div v-if="!adaptationConfigs.hidePasswordChangeEntry" class="divider"></div>
-            <div class="item" @click="toggleAdaptationConfig('pageTestSecretEnabled', '页面测试暗号入口')">
-              <div class="item-body">
-                <text class="item-title">页面测试暗号入口</text>
-                <text class="item-subtitle">关闭后，1998/1997 等暗号无法跳转页面</text>
-              </div>
-              <div class="toggle" :style="{ backgroundColor: adaptationConfigs.pageTestSecretEnabled ? '#34C759' : '#39393d' }">
-                <div class="toggle-thumb" :style="{ transform: adaptationConfigs.pageTestSecretEnabled ? 'translateX(18px)' : 'translateX(0px)' }"></div>
+              <div class="toggle" :style="{ backgroundColor: adaptationConfigs.useDesktopImageBackground ? '#34C759' : '#39393d' }" :class="y07Classes('toggle')">
+                <div class="toggle-thumb" :style="{ transform: adaptationConfigs.useDesktopImageBackground ? 'translateX(18px)' : 'translateX(0px)' }" :class="y07Classes('toggle-thumb')"></div>
               </div>
             </div>
-          </div>
-
-          <text class="section-title">偏好设置</text>
-          <div class="card">
-            <div class="item" @click="toggleAdaptationConfig('nativeSoftKeyboard', '原生软键盘')">
-              <div class="item-body">
-                <text class="item-title">使用原生软键盘</text>
-                <text class="item-subtitle">在输入框获得焦点时调用系统的虚拟键盘</text>
+            <div class="divider" :class="y07Classes('divider')"></div>
+            <div class="item" @click="selectDesktopBackgroundImage" :class="y07Classes('item')">
+              <div class="item-body" :class="y07Classes('item-body')">
+                <text class="item-title" :class="y07Classes('item-title')">选择桌面背景图片</text>
+                <text class="item-subtitle" :class="y07Classes('item-subtitle')">{{ adaptationConfigs.desktopBackgroundImagePath ? ('已选择：' + adaptationConfigs.desktopBackgroundImagePath) : '从相册选择一张图片' }}</text>
               </div>
-              <div class="toggle" :style="{ backgroundColor: adaptationConfigs.nativeSoftKeyboard ? '#34C759' : '#39393d' }">
-                <div class="toggle-thumb" :style="{ transform: adaptationConfigs.nativeSoftKeyboard ? 'translateX(18px)' : 'translateX(0px)' }"></div>
-              </div>
+              <text class="arrow" :class="y07Classes('arrow')">›</text>
             </div>
-            <div class="divider"></div>
-            <div class="item" @click="toggleAdaptationConfig('useSystemVideoPlayer', '系统视频播放器')">
-              <div class="item-body">
-                <text class="item-title">使用系统视频播放器</text>
-                <text class="item-subtitle">播放时跳转到系统播放器，支持倍速与缩放</text>
+            <div class="divider" :class="y07Classes('divider')"></div>
+            <div v-if="!adaptationConfigs.hidePasswordChangeEntry" class="item" @click="openKeyboard('desktopEntrySecret')" :class="y07Classes('item')">
+              <div class="item-body" :class="y07Classes('item-body')">
+                <text class="item-title" :class="y07Classes('item-title')">进入桌面暗号</text>
+                <text class="item-subtitle" :class="y07Classes('item-subtitle')">纯数字，用于计算器页面进入桌面</text>
               </div>
-              <div class="toggle" :style="{ backgroundColor: adaptationConfigs.useSystemVideoPlayer ? '#34C759' : '#39393d' }">
-                <div class="toggle-thumb" :style="{ transform: adaptationConfigs.useSystemVideoPlayer ? 'translateX(18px)' : 'translateX(0px)' }"></div>
+              <div class="adapt-input-box" :class="y07Classes('adapt-input-box')">
+                <text class="adapt-input-text" :class="y07Classes('adapt-input-text')">{{ adaptationConfigs.desktopEntrySecret || '1999' }}</text>
+              </div>
+              <text class="arrow" :class="y07Classes('arrow')">›</text>
+            </div>
+            <div v-if="!adaptationConfigs.hidePasswordChangeEntry" class="divider" :class="y07Classes('divider')"></div>
+            <div class="item" @click="toggleAdaptationConfig('pageTestSecretEnabled', '页面测试暗号入口')" :class="y07Classes('item')">
+              <div class="item-body" :class="y07Classes('item-body')">
+                <text class="item-title" :class="y07Classes('item-title')">页面测试暗号入口</text>
+                <text class="item-subtitle" :class="y07Classes('item-subtitle')">关闭后，1998/1997 等暗号无法跳转页面</text>
+              </div>
+              <div class="toggle" :style="{ backgroundColor: adaptationConfigs.pageTestSecretEnabled ? '#34C759' : '#39393d' }" :class="y07Classes('toggle')">
+                <div class="toggle-thumb" :style="{ transform: adaptationConfigs.pageTestSecretEnabled ? 'translateX(18px)' : 'translateX(0px)' }" :class="y07Classes('toggle-thumb')"></div>
               </div>
             </div>
           </div>
 
-          <text class="section-title">适配选项</text>
-          <div class="card">
-            <div class="item" @click="toggleDisableSystemWhitelist()">
-              <div class="item-body">
-                <text class="item-title">禁用系统软件白名单</text>
-                <text class="item-subtitle">开启后可防止第三方软件被系统删除</text>
+          <text class="section-title" :class="y07Classes('section-title')">偏好设置</text>
+          <div class="card" :class="y07Classes('card')">
+            <div class="item" @click="toggleAdaptationConfig('nativeSoftKeyboard', '原生软键盘')" :class="y07Classes('item')">
+              <div class="item-body" :class="y07Classes('item-body')">
+                <text class="item-title" :class="y07Classes('item-title')">使用原生软键盘</text>
+                <text class="item-subtitle" :class="y07Classes('item-subtitle')">在输入框获得焦点时调用系统的虚拟键盘</text>
               </div>
-              <div class="toggle" :style="{ backgroundColor: adaptationConfigs.disableSystemWhitelist ? '#34C759' : '#39393d' }">
-                <div class="toggle-thumb" :style="{ transform: adaptationConfigs.disableSystemWhitelist ? 'translateX(18px)' : 'translateX(0px)' }"></div>
-              </div>
-            </div>
-            <div class="divider"></div>
-            <div class="item" @click="toggleAdaptationConfig('p5VideoCoords', 'P5 视频坐标')">
-              <div class="item-body">
-                <text class="item-title">P5 视频坐标</text>
-                <text class="item-subtitle">针对特定屏幕比例修复视频画面偏移问题</text>
-              </div>
-              <div class="toggle" :style="{ backgroundColor: adaptationConfigs.p5VideoCoords ? '#34C759' : '#39393d' }">
-                <div class="toggle-thumb" :style="{ transform: adaptationConfigs.p5VideoCoords ? 'translateX(18px)' : 'translateX(0px)' }"></div>
+              <div class="toggle" :style="{ backgroundColor: adaptationConfigs.nativeSoftKeyboard ? '#34C759' : '#39393d' }" :class="y07Classes('toggle')">
+                <div class="toggle-thumb" :style="{ transform: adaptationConfigs.nativeSoftKeyboard ? 'translateX(18px)' : 'translateX(0px)' }" :class="y07Classes('toggle-thumb')"></div>
               </div>
             </div>
-            <div class="divider"></div>
-            <div v-if="!adaptationConfigs.hidePasswordChangeEntry" class="item" @click="toggleHidePasswordChangeEntry">
-              <div class="item-body">
-                <text class="item-title">隐藏密码修改入口</text>
-                <text class="item-subtitle">在搜索框重复输入密码两次可再次显示</text>
+            <div class="divider" :class="y07Classes('divider')"></div>
+            <div class="item" @click="toggleAdaptationConfig('keyboardKeyPreviewEnabled', '26键按键动画')" :class="y07Classes('item')">
+              <div class="item-body" :class="y07Classes('item-body')">
+                <text class="item-title" :class="y07Classes('item-title')">26键按键动画</text>
+                <text class="item-subtitle" :class="y07Classes('item-subtitle')">按下字母时显示上弹气泡；九宫格始终不显示</text>
               </div>
-              <div class="toggle" :style="{ backgroundColor: adaptationConfigs.hidePasswordChangeEntry ? '#34C759' : '#39393d' }">
-                <div class="toggle-thumb" :style="{ transform: adaptationConfigs.hidePasswordChangeEntry ? 'translateX(18px)' : 'translateX(0px)' }"></div>
+              <div class="toggle" :style="{ backgroundColor: adaptationConfigs.keyboardKeyPreviewEnabled ? '#34C759' : '#39393d' }" :class="y07Classes('toggle')">
+                <div class="toggle-thumb" :style="{ transform: adaptationConfigs.keyboardKeyPreviewEnabled ? 'translateX(18px)' : 'translateX(0px)' }" :class="y07Classes('toggle-thumb')"></div>
               </div>
             </div>
-            <div v-if="!adaptationConfigs.hidePasswordChangeEntry" class="divider"></div>
-            <div class="item" @click="openKeyboard('desktopLyricOffset')">
-              <div class="item-body">
-                <text class="item-title">桌面歌词时差同步值</text>
-                <text class="item-subtitle">单位秒：正数延迟，负数提前</text>
+            <div class="divider" :class="y07Classes('divider')"></div>
+            <div class="item" @click="toggleAdaptationConfig('useSystemVideoPlayer', '系统视频播放器')" :class="y07Classes('item')">
+              <div class="item-body" :class="y07Classes('item-body')">
+                <text class="item-title" :class="y07Classes('item-title')">使用系统视频播放器</text>
+                <text class="item-subtitle" :class="y07Classes('item-subtitle')">播放时跳转到系统播放器，支持倍速与缩放</text>
               </div>
-              <div class="adapt-input-box">
-                <text class="adapt-input-text">{{ formatSeconds(adaptationConfigs.desktopLyricOffsetSeconds) }}</text>
+              <div class="toggle" :style="{ backgroundColor: adaptationConfigs.useSystemVideoPlayer ? '#34C759' : '#39393d' }" :class="y07Classes('toggle')">
+                <div class="toggle-thumb" :style="{ transform: adaptationConfigs.useSystemVideoPlayer ? 'translateX(18px)' : 'translateX(0px)' }" :class="y07Classes('toggle-thumb')"></div>
               </div>
-              <text class="arrow">›</text>
+            </div>
+          </div>
+
+          <text class="section-title" :class="y07Classes('section-title')">适配选项</text>
+          <div class="card" :class="y07Classes('card')">
+            <div class="item" @click="toggleDisableSystemWhitelist()" :class="y07Classes('item')">
+              <div class="item-body" :class="y07Classes('item-body')">
+                <text class="item-title" :class="y07Classes('item-title')">禁用系统软件白名单</text>
+                <text class="item-subtitle" :class="y07Classes('item-subtitle')">开启后可防止第三方软件被系统删除</text>
+              </div>
+              <div class="toggle" :style="{ backgroundColor: adaptationConfigs.disableSystemWhitelist ? '#34C759' : '#39393d' }" :class="y07Classes('toggle')">
+                <div class="toggle-thumb" :style="{ transform: adaptationConfigs.disableSystemWhitelist ? 'translateX(18px)' : 'translateX(0px)' }" :class="y07Classes('toggle-thumb')"></div>
+              </div>
+            </div>
+            <div class="divider" :class="y07Classes('divider')"></div>
+            <div class="item" @click="toggleAdaptationConfig('p5VideoCoords', 'P5 视频坐标')" :class="y07Classes('item')">
+              <div class="item-body" :class="y07Classes('item-body')">
+                <text class="item-title" :class="y07Classes('item-title')">P5 视频坐标</text>
+                <text class="item-subtitle" :class="y07Classes('item-subtitle')">针对特定屏幕比例修复视频画面偏移问题</text>
+              </div>
+              <div class="toggle" :style="{ backgroundColor: adaptationConfigs.p5VideoCoords ? '#34C759' : '#39393d' }" :class="y07Classes('toggle')">
+                <div class="toggle-thumb" :style="{ transform: adaptationConfigs.p5VideoCoords ? 'translateX(18px)' : 'translateX(0px)' }" :class="y07Classes('toggle-thumb')"></div>
+              </div>
+            </div>
+            <div class="divider" :class="y07Classes('divider')"></div>
+            <div v-if="!adaptationConfigs.hidePasswordChangeEntry" class="item" @click="toggleHidePasswordChangeEntry" :class="y07Classes('item')">
+              <div class="item-body" :class="y07Classes('item-body')">
+                <text class="item-title" :class="y07Classes('item-title')">隐藏密码修改入口</text>
+                <text class="item-subtitle" :class="y07Classes('item-subtitle')">在搜索框重复输入密码两次可再次显示</text>
+              </div>
+              <div class="toggle" :style="{ backgroundColor: adaptationConfigs.hidePasswordChangeEntry ? '#34C759' : '#39393d' }" :class="y07Classes('toggle')">
+                <div class="toggle-thumb" :style="{ transform: adaptationConfigs.hidePasswordChangeEntry ? 'translateX(18px)' : 'translateX(0px)' }" :class="y07Classes('toggle-thumb')"></div>
+              </div>
+            </div>
+            <div v-if="!adaptationConfigs.hidePasswordChangeEntry" class="divider" :class="y07Classes('divider')"></div>
+            <div class="item" @click="openKeyboard('desktopLyricOffset')" :class="y07Classes('item')">
+              <div class="item-body" :class="y07Classes('item-body')">
+                <text class="item-title" :class="y07Classes('item-title')">桌面歌词时差同步值</text>
+                <text class="item-subtitle" :class="y07Classes('item-subtitle')">单位秒：正数延迟，负数提前</text>
+              </div>
+              <div class="adapt-input-box" :class="y07Classes('adapt-input-box')">
+                <text class="adapt-input-text" :class="y07Classes('adapt-input-text')">{{ formatSeconds(adaptationConfigs.desktopLyricOffsetSeconds) }}</text>
+              </div>
+              <text class="arrow" :class="y07Classes('arrow')">›</text>
             </div>
           </div>
         </div>
 
         <!-- ================= 6. 账号登录页 (新增) ================= -->
-        <div v-if="activeNav === 6" class="page">
+        <div v-if="activeNav === 6" class="page" :class="y07Classes('page')">
 
           <!-- 未登录：登录表单 -->
           <div v-if="!isLoggedIn">
-            <div class="login-hero">
-              <div class="login-logo-box">
-                <text class="login-logo-text">☁</text>
+            <div class="login-hero" :class="y07Classes('login-hero')">
+              <div class="login-logo-box" :class="y07Classes('login-logo-box')">
+                <text class="login-logo-text" :class="y07Classes('login-logo-text')">☁</text>
               </div>
-              <text class="login-brand">砂糖云</text>
-              <text class="login-slogan">登录以同步数据与管理余额</text>
+              <text class="login-brand" :class="y07Classes('login-brand')">砂糖云</text>
+              <text class="login-slogan" :class="y07Classes('login-slogan')">登录以同步数据与管理余额</text>
             </div>
 
-            <text class="section-title">账号信息</text>
-            <div class="card">
-              <div class="item" @click="openKeyboard('loginId')">
-                <div class="item-body">
-                  <text class="item-title">账号</text>
+            <text class="section-title" :class="y07Classes('section-title')">账号信息</text>
+            <div class="card" :class="y07Classes('card')">
+              <div class="item" @click="openKeyboard('loginId')" :class="y07Classes('item')">
+                <div class="item-body" :class="y07Classes('item-body')">
+                  <text class="item-title" :class="y07Classes('item-title')">账号</text>
                 </div>
-                <text class="login-input-display" :style="{ color: loginForm.id ? '#fff' : '#555' }">
+                <text class="login-input-display" :style="{ color: loginForm.id ? '#fff' : '#555' }" :class="y07Classes('login-input-display')">
                   {{ loginForm.id || '请输入QQ号' }}
                 </text>
               </div>
-              <div class="divider"></div>
-              <div class="item" @click="openKeyboard('loginPw')">
-                <div class="item-body">
-                  <text class="item-title">密码</text>
+              <div class="divider" :class="y07Classes('divider')"></div>
+              <div class="item" @click="openKeyboard('loginPw')" :class="y07Classes('item')">
+                <div class="item-body" :class="y07Classes('item-body')">
+                  <text class="item-title" :class="y07Classes('item-title')">密码</text>
                 </div>
-                <text class="login-input-display" :style="{ color: loginForm.pw ? '#fff' : '#555' }">
+                <text class="login-input-display" :style="{ color: loginForm.pw ? '#fff' : '#555' }" :class="y07Classes('login-input-display')">
                   {{ loginForm.pw ? '••••••••' : '请输入密码' }}
                 </text>
               </div>
             </div>
 
             <!-- 错误提示 -->
-            <text v-if="loginError" class="login-error">{{ loginError }}</text>
+            <text v-if="loginError" class="login-error" :class="y07Classes('login-error')">{{ loginError }}</text>
 
             <!-- 登录按钮 -->
-            <div class="card" style="margin-top: 14px;">
-              <div class="login-btn-item" @click="doLogin" :style="{ opacity: loginLoading ? 0.5 : 1 }">
-                <text class="login-btn-text">{{ loginLoading ? '登录中...' : '登录' }}</text>
+            <div class="card" style="margin-top: 14px;" :class="y07Classes('card')">
+              <div class="login-btn-item" @click="doLogin" :style="{ opacity: loginLoading ? 0.5 : 1 }" :class="y07Classes('login-btn-item')">
+                <text class="login-btn-text" :class="y07Classes('login-btn-text')">{{ loginLoading ? '登录中...' : '登录' }}</text>
               </div>
             </div>
 
-            <text class="login-footer-hint">账号为QQ号，密码为砂糖云密码</text>
+            <text class="login-footer-hint" :class="y07Classes('login-footer-hint')">账号为QQ号，密码为砂糖云密码</text>
           </div>
 
           <!-- 已登录：账号详情 -->
           <div v-else>
-            <div class="login-hero">
-              <image class="profile-avatar-lg" :src="userInfo.avatar" mode="aspectFill" v-if="userInfo.avatar"></image>
-              <div class="login-logo-box" v-else style="background-color: #34C759;">
-                <text class="login-logo-text">{{ (userInfo.nick || '?')[0] }}</text>
+            <div class="login-hero" :class="y07Classes('login-hero')">
+              <image class="profile-avatar-lg" :src="userInfo.avatar" mode="aspectFill" v-if="userInfo.avatar" :class="y07Classes('profile-avatar-lg')"></image>
+              <div class="login-logo-box" v-else style="background-color: #34C759;" :class="y07Classes('login-logo-box')">
+                <text class="login-logo-text" :class="y07Classes('login-logo-text')">{{ (userInfo.nick || '?')[0] }}</text>
               </div>
-              <text class="login-brand">{{ userInfo.nick || '已登录' }}</text>
-              <text class="login-slogan">{{ userInfo.id || '' }}</text>
+              <text class="login-brand" :class="y07Classes('login-brand')">{{ userInfo.nick || '已登录' }}</text>
+              <text class="login-slogan" :class="y07Classes('login-slogan')">{{ userInfo.id || '' }}</text>
             </div>
 
-            <text class="section-title">账号资产</text>
-            <div class="card">
-              <div class="item">
-                <div class="item-body">
-                  <text class="item-title">砂糖余额</text>
+            <text class="section-title" :class="y07Classes('section-title')">账号资产</text>
+            <div class="card" :class="y07Classes('card')">
+              <div class="item" :class="y07Classes('item')">
+                <div class="item-body" :class="y07Classes('item-body')">
+                  <text class="item-title" :class="y07Classes('item-title')">砂糖余额</text>
                 </div>
-                <text class="status-text">{{ userInfo.money || 0 }} g</text>
+                <text class="status-text" :class="y07Classes('status-text')">{{ userInfo.money || 0 }} g</text>
               </div>
-              <div class="divider"></div>
-              <div class="item">
-                <div class="item-body">
-                  <text class="item-title">当前积分</text>
+              <div class="divider" :class="y07Classes('divider')"></div>
+              <div class="item" :class="y07Classes('item')">
+                <div class="item-body" :class="y07Classes('item-body')">
+                  <text class="item-title" :class="y07Classes('item-title')">当前积分</text>
                 </div>
-                <text class="status-text">{{ userInfo.point || 0 }}</text>
+                <text class="status-text" :class="y07Classes('status-text')">{{ userInfo.point || 0 }}</text>
               </div>
-              <div class="divider"></div>
-              <div class="item">
-                <div class="item-body">
-                  <text class="item-title">用户等级</text>
+              <div class="divider" :class="y07Classes('divider')"></div>
+              <div class="item" :class="y07Classes('item')">
+                <div class="item-body" :class="y07Classes('item-body')">
+                  <text class="item-title" :class="y07Classes('item-title')">用户等级</text>
                 </div>
-                <text class="status-text">{{ userInfo.powerText || '普通用户' }}</text>
+                <text class="status-text" :class="y07Classes('status-text')">{{ userInfo.powerText || '普通用户' }}</text>
               </div>
             </div>
 
-            <text class="section-title">会话管理</text>
-            <div class="card">
-              <div class="item" @click="copyCookieToClipboard">
-                <div class="item-body">
-                  <text class="item-title">登录凭证</text>
-                  <text class="item-subtitle">{{ userInfo.cookie ? (userInfo.cookie.substring(0, 12) + '...') : '无' }}</text>
+            <text class="section-title" :class="y07Classes('section-title')">会话管理</text>
+            <div class="card" :class="y07Classes('card')">
+              <div class="item" @click="copyCookieToClipboard" :class="y07Classes('item')">
+                <div class="item-body" :class="y07Classes('item-body')">
+                  <text class="item-title" :class="y07Classes('item-title')">登录凭证</text>
+                  <text class="item-subtitle" :class="y07Classes('item-subtitle')">{{ userInfo.cookie ? (userInfo.cookie.substring(0, 12) + '...') : '无' }}</text>
                 </div>
-                <div class="mini-dot" style="background-color: #34C759;"></div>
+                <div class="mini-dot" style="background-color: #34C759;" :class="y07Classes('mini-dot')"></div>
               </div>
             </div>
 
             <!-- 退出登录 -->
-            <div class="card" style="margin-top: 14px;">
-              <div class="login-btn-item" @click="doLogout" style="background-color: transparent;">
-                <text class="login-btn-text" style="color: #FF3B30;">退出登录</text>
+            <div class="card" style="margin-top: 14px;" :class="y07Classes('card')">
+              <div class="login-btn-item" @click="doLogout" style="background-color: transparent;" :class="y07Classes('login-btn-item')">
+                <text class="login-btn-text" style="color: #FF3B30;" :class="y07Classes('login-btn-text')">退出登录</text>
               </div>
             </div>
           </div>
@@ -632,46 +653,46 @@
         </div>
 
         <!-- ================= 7. 鸣谢 ================= -->
-        <div v-if="activeNav === 7" class="page">
-          <text class="section-title">开发团队</text>
-          <div class="card">
+        <div v-if="activeNav === 7" class="page" :class="y07Classes('page')">
+          <text class="section-title" :class="y07Classes('section-title')">开发团队</text>
+          <div class="card" :class="y07Classes('card')">
             <div v-for="(person, i) in devTeamList" :key="'dev'+i">
-              <div class="item">
-                <image class="account-avatar" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + person.qq + '&s=100'" mode="aspectFill"></image>
-                <div class="item-body">
-                  <text class="item-title">{{ person.name }}</text>
-                  <text class="item-subtitle">{{ person.role }}</text>
+              <div class="item" :class="y07Classes('item')">
+                <image class="account-avatar" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + person.qq + '&s=100'" mode="aspectFill" :class="y07Classes('account-avatar')"></image>
+                <div class="item-body" :class="y07Classes('item-body')">
+                  <text class="item-title" :class="y07Classes('item-title')">{{ person.name }}</text>
+                  <text class="item-subtitle" :class="y07Classes('item-subtitle')">{{ person.role }}</text>
                 </div>
               </div>
-              <div class="divider" v-if="i < devTeamList.length - 1"></div>
+              <div class="divider" :class="y07Classes('divider')" v-if="i < devTeamList.length - 1"></div>
             </div>
           </div>
 
-          <text class="section-title" style="margin-top: 20px;">鸣谢列表</text>
-          <div class="card">
+          <text class="section-title" style="margin-top: 20px;" :class="y07Classes('section-title')">鸣谢列表</text>
+          <div class="card" :class="y07Classes('card')">
             <div v-for="(person, i) in thanksList" :key="'thanks'+i">
-              <div class="item">
-                <image class="account-avatar" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + person.qq + '&s=100'" mode="aspectFill"></image>
-                <div class="item-body">
-                  <text class="item-title">{{ person.name }}</text>
-                  <text class="item-subtitle">{{ person.role }}</text>
+              <div class="item" :class="y07Classes('item')">
+                <image class="account-avatar" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + person.qq + '&s=100'" mode="aspectFill" :class="y07Classes('account-avatar')"></image>
+                <div class="item-body" :class="y07Classes('item-body')">
+                  <text class="item-title" :class="y07Classes('item-title')">{{ person.name }}</text>
+                  <text class="item-subtitle" :class="y07Classes('item-subtitle')">{{ person.role }}</text>
                 </div>
               </div>
-              <div class="divider" v-if="i < thanksList.length - 1"></div>
+              <div class="divider" :class="y07Classes('divider')" v-if="i < thanksList.length - 1"></div>
             </div>
           </div>
 
-          <text class="section-title" style="margin-top: 20px;">开源使用声明</text>
-          <div class="card">
+          <text class="section-title" style="margin-top: 20px;" :class="y07Classes('section-title')">开源使用声明</text>
+          <div class="card" :class="y07Classes('card')">
             <div v-for="(project, i) in thirdPartyNotices" :key="'oss'+i">
-              <div class="item">
-                <div class="item-body">
-                  <text class="item-title">{{ project.name }} · {{ project.license }}</text>
-                  <text class="item-subtitle">{{ project.notice }}</text>
-                  <text class="item-subtitle">{{ project.url }}</text>
+              <div class="item" :class="y07Classes('item')">
+                <div class="item-body" :class="y07Classes('item-body')">
+                  <text class="item-title" :class="y07Classes('item-title')">{{ project.name }} · {{ project.license }}</text>
+                  <text class="item-subtitle" :class="y07Classes('item-subtitle')">{{ project.notice }}</text>
+                  <text class="item-subtitle" :class="y07Classes('item-subtitle')">{{ project.url }}</text>
                 </div>
               </div>
-              <div class="divider" v-if="i < thirdPartyNotices.length - 1"></div>
+              <div class="divider" :class="y07Classes('divider')" v-if="i < thirdPartyNotices.length - 1"></div>
             </div>
           </div>
         </div>
@@ -680,25 +701,25 @@
     </scroller>
 
     <!-- 数据库删除确认弹窗 -->
-    <div v-if="showDbDeleteModal" class="modal-overlay" @click="showDbDeleteModal = false">
-      <div class="update-popup-card" @click.stop>
-        <text class="popup-title">确认删除</text>
-        <text class="popup-desc">确定要删除数据库 [{{ dbToDelete }}] 吗？此操作不可恢复。</text>
-        <div class="popup-actions">
-          <text class="popup-btn btn-later" @click="showDbDeleteModal = false">取消</text>
-          <text class="popup-btn btn-now" style="background-color: #FF3B30;" @click="executeDeleteDb">确认删除</text>
+    <div v-if="showDbDeleteModal" class="modal-overlay" @click="showDbDeleteModal = false" :class="y07Classes('modal-overlay')">
+      <div class="update-popup-card" @click.stop :class="y07Classes('update-popup-card')">
+        <text class="popup-title" :class="y07Classes('popup-title')">确认删除</text>
+        <text class="popup-desc" :class="y07Classes('popup-desc')">确定要删除数据库 [{{ dbToDelete }}] 吗？此操作不可恢复。</text>
+        <div class="popup-actions" :class="y07Classes('popup-actions')">
+          <text class="popup-btn btn-later" @click="showDbDeleteModal = false" :class="y07Classes('popup-btn btn-later')">取消</text>
+          <text class="popup-btn btn-now" style="background-color: #FF3B30;" @click="executeDeleteDb" :class="y07Classes('popup-btn btn-now')">确认删除</text>
         </div>
       </div>
     </div>
 
     <!-- 退出登录确认弹窗 -->
-    <div v-if="showLogoutModal" class="modal-overlay" @click="showLogoutModal = false">
-      <div class="update-popup-card" @click.stop>
-        <text class="popup-title">退出登录</text>
-        <text class="popup-desc">退出后将清除本地登录凭证，需要重新输入账号密码登录。</text>
-        <div class="popup-actions">
-          <text class="popup-btn btn-later" @click="showLogoutModal = false">取消</text>
-          <text class="popup-btn btn-now" style="background-color: #FF3B30;" @click="executeLogout">确认退出</text>
+    <div v-if="showLogoutModal" class="modal-overlay" @click="showLogoutModal = false" :class="y07Classes('modal-overlay')">
+      <div class="update-popup-card" @click.stop :class="y07Classes('update-popup-card')">
+        <text class="popup-title" :class="y07Classes('popup-title')">退出登录</text>
+        <text class="popup-desc" :class="y07Classes('popup-desc')">退出后将清除本地登录凭证，需要重新输入账号密码登录。</text>
+        <div class="popup-actions" :class="y07Classes('popup-actions')">
+          <text class="popup-btn btn-later" @click="showLogoutModal = false" :class="y07Classes('popup-btn btn-later')">取消</text>
+          <text class="popup-btn btn-now" style="background-color: #FF3B30;" @click="executeLogout" :class="y07Classes('popup-btn btn-now')">确认退出</text>
         </div>
       </div>
     </div>
@@ -717,9 +738,12 @@ import {
   openKeyboard,
   setActiveNetworkRoute
 } from '../../res/base.js';
-import { nowVersion, isCvi } from '../../res/version.js';
+import { nowVersion, isCvi, nativeTarget } from '../../res/version.js';
+import { compactPortraitPageMixin, y07SemanticClasses } from '../../res/compact_portrait_page.js';
+import { platformDisplayName } from '../../res/ui_profile.js';
 
 export default {
+  mixins: [compactPortraitPageMixin],
   data() {
     return {
       bridgeModule: null,
@@ -727,6 +751,7 @@ export default {
       shell: null,
       Dbase: null,
       activeNav: 0,
+      portraitSettingsDetail: false,
 
       navItems: [
         { id: 0, label: '蓝牙', sub: '音频编码设置', icon: require('./src/res/imgs/bluetooth.png'), bg: '#3A9BFF' },
@@ -781,6 +806,7 @@ export default {
         networkRouteMode: ACTIVE_NETWORK_ROUTE_MODE,
         p5VideoCoords: false,
         nativeSoftKeyboard: false,
+        keyboardKeyPreviewEnabled: true,
         useSystemVideoPlayer: false,
         disableSystemWhitelist: false,
         adbSkipPassword: false,
@@ -852,7 +878,7 @@ export default {
         {
           name: 'librime 1.16.1',
           license: 'BSD-3-Clause',
-          notice: '离线中文输入引擎；本项目针对 X7/S6 静态构建。',
+          notice: '离线中文输入引擎；本项目针对 X7、S6 与 Space 静态构建。',
           url: 'https://github.com/rime/librime'
         },
         {
@@ -896,11 +922,31 @@ export default {
           license: 'BSD-2-Clause OR LGPL-2.1-or-later',
           notice: 'librime/OpenCC 词典索引依赖；本项目采用兼容的 BSD-2-Clause 条款。',
           url: 'https://github.com/s-yata/marisa-trie'
+        },
+        {
+          name: 'cv182x-vcodec-compat 0.4.0',
+          license: 'GPL-2.0',
+          notice: '仅随 S6 包提供的 CV1826 H.264 VPU 兼容内核模块及完整源码；因当前固件存在 ISP 内核冲突，正式播放默认安全停用，不修改系统启动项。',
+          url: ''
+        },
+        {
+          name: 'LoliAPP S6 VDEC worker',
+          license: 'MIT',
+          notice: '隔离调用设备原厂 CVI SYS/VDEC 运行库；应用不复制或重新分发原厂动态库。',
+          url: ''
         }
       ]
     };
   },
   computed: {
+    productDisplayName() {
+      return platformDisplayName('', nativeTarget);
+    },
+    activeSettingsTitle: function () {
+      var id = this.activeNav;
+      var item = (this.visibleNavItems || []).filter(function (entry) { return entry.id === id; })[0];
+      return item ? item.label : '设置';
+    },
     btQualityLabel() {
       if (this.btQuality < 0) return '未检测';
       return 'Level ' + this.btQuality;
@@ -958,6 +1004,10 @@ export default {
     }
   },
   methods: {
+    y07Classes: function (classNames) {
+      if (!this.compactPortrait) return '';
+      return y07SemanticClasses(classNames);
+    },
     init() {
       try {
         let M = null;
@@ -1416,6 +1466,7 @@ export default {
 
     selectNav(i) {
       this.activeNav = i;
+      if (this.compactPortrait) this.portraitSettingsDetail = true;
       if (i === 2) {
         this.$nextTick(() => this.scrollLogToBottom());
       } else if (i === 3 && this.updateStep === 'idle') {
@@ -1486,6 +1537,7 @@ export default {
         this.adaptationConfigs.desktopEntrySecret = this.normalizeDesktopEntrySecret(secret, '1999');
 
         this.adaptationConfigs.pageTestSecretEnabled = !!this.adaptationConfigs.pageTestSecretEnabled;
+        this.adaptationConfigs.keyboardKeyPreviewEnabled = this.adaptationConfigs.keyboardKeyPreviewEnabled !== false;
         this.adaptationConfigs.disableSystemWhitelist = !!this.adaptationConfigs.disableSystemWhitelist;
         this.adaptationConfigs.adbSkipPassword = !!this.adaptationConfigs.adbSkipPassword;
         this.adaptationConfigs.developerPageUnlocked = !!this.adaptationConfigs.developerPageUnlocked;
@@ -2286,6 +2338,7 @@ export default {
 </script>
 
 <style scoped>
+@import "../../styles/y07-portrait.css";
 .root {
   width: 100%;
   height: 100%;
@@ -2504,4 +2557,39 @@ export default {
   border-radius: 26px;
   margin-bottom: 10px;
 }
+
+/* Y07 compact portrait: list and detail are separate phone pages. */
+.settings-y07-portrait { width: 936px; height: 1994px; flex-direction: column; background-color: #101012; }
+.y07-sidebar { width: 936px; height: 1994px; border-right-width: 0; }
+.y07-sidebar-content { width: 936px; padding-top: 83px; padding-left: 42px; padding-right: 42px; padding-bottom: 83px; }
+.y07-header-title { font-size: 62px; line-height: 86px; margin-bottom: 30px; color: #ffffff; }
+.y07-search-bar { width: 852px; min-height: 125px; border-radius: 28px; padding-left: 30px; padding-right: 30px; margin-bottom: 26px; }
+.y07-search-icon { width: 52px; height: 52px; margin-right: 20px; }
+.y07-search-text { font-size: 34px; }
+.y07-account-card { width: 852px; border-radius: 32px; margin-bottom: 26px; }
+.y07-account-row { min-height: 166px; padding: 24px 30px; }
+.y07-account-avatar { width: 104px; height: 104px; border-radius: 52px; }
+.y07-account-avatar-placeholder { width: 104px; height: 104px; border-radius: 52px; }
+.y07-account-name { font-size: 44px; }
+.y07-account-hint { font-size: 34px; }
+.y07-card { width: 100%; border-radius: 28px; }
+.y07-item { min-height: 146px; padding: 24px 30px; }
+.y07-icon-box { width: 94px; height: 94px; border-radius: 22px; margin-right: 24px; }
+.y07-icon-img { width: 52px; height: 52px; }
+.y07-item-title { font-size: 42px; line-height: 56px; }
+.y07-item-subtitle { font-size: 34px; line-height: 46px; }
+.y07-main-panel { width: 936px; height: 1994px; }
+.y07-main-content { width: 936px; padding-top: 229px; padding-left: 42px; padding-right: 42px; padding-bottom: 83px; }
+.portrait-settings-appbar { position: absolute; left: 0; right: 0; top: 0; height: 208px; padding-top: 83px; padding-left: 42px; padding-right: 42px; flex-direction: row; align-items: center; background-color: #19191c; }
+.portrait-settings-back { width: 125px; height: 125px; border-radius: 63px; align-items: center; justify-content: center; background-color: rgba(255,255,255,0.08); margin-right: 18px; }
+.portrait-settings-back-text { color: #ffffff; font-size: 76px; line-height: 92px; }
+.portrait-settings-title { color: #ffffff; font-size: 44px; lines: 1; text-overflow: ellipsis; flex: 1; }
+.y07-section-title { font-size: 38px; margin-top: 28px; margin-bottom: 16px; margin-left: 14px; }
+.y07-status-text { font-size: 36px; }
+.y07-arrow { font-size: 52px; }
+.y07-update-popup-card { width: 852px; border-radius: 32px; padding: 42px; }
+.y07-modal-select-card { width: 852px; border-radius: 32px; }
+.y07-popup-title { font-size: 42px; }
+.y07-popup-desc { font-size: 32px; line-height: 46px; }
+.y07-popup-btn { min-height: 125px; font-size: 32px; }
 </style>

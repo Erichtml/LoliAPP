@@ -1,5 +1,5 @@
 <template>
-  <div class="onion-page">
+  <div class="onion-page" :class="compactPortrait ? 'y07-portrait-page onion-y07-portrait' : ''">
     <!-- 开屏动画层 -->
     <div v-if="showSplash" class="splash-screen" :class="{'splash-fade-out': splashFading}">
       <div class="splash-bg" :class="{'splash-bg-anim': splashBgAnimating}"></div>
@@ -9,34 +9,34 @@
     </div>
 
     <!-- 主界面（始终渲染，被开屏层盖住，开屏层淡出时自然露出） -->
-    <div class="main-layout">
+    <div class="main-layout" :class="y07Classes('main-layout')">
       <!-- 左侧目录栏 -->
-      <div class="sidebar">
-        <div class="sidebar-header" @click="openCascader">
+      <div class="sidebar" :class="y07Classes('sidebar')">
+        <div class="sidebar-header" @click="openCascader" :class="y07Classes('sidebar-header')">
           <template v-if="selectedPaths.length > 0">
-            <text class="sidebar-title">{{ headerPathFirst }}</text>
-            <image class="header-arrow" :src="require('./onion/xiala.png')" mode="aspectFit"></image>
-            <text class="sidebar-title-last">{{ headerPathLast }}</text>
-            <image class="header-arrow" :src="require('./onion/xiala.png')" mode="aspectFit"></image>
+            <text class="sidebar-title" :class="y07Classes('sidebar-title')">{{ headerPathFirst }}</text>
+            <image class="header-arrow" :src="require('./onion/xiala.png')" mode="aspectFit" :class="y07Classes('header-arrow')"></image>
+            <text class="sidebar-title-last" :class="y07Classes('sidebar-title-last')">{{ headerPathLast }}</text>
+            <image class="header-arrow" :src="require('./onion/xiala.png')" mode="aspectFit" :class="y07Classes('header-arrow')"></image>
           </template>
           <template v-else>
-            <text class="sidebar-title">教材切换</text>
-            <image class="header-arrow" :src="require('./onion/xiala.png')" mode="aspectFit"></image>
+            <text class="sidebar-title" :class="y07Classes('sidebar-title')">教材切换</text>
+            <image class="header-arrow" :src="require('./onion/xiala.png')" mode="aspectFit" :class="y07Classes('header-arrow')"></image>
           </template>
         </div>
 
-        <scroller class="sidebar-video-list" show-scrollbar="false">
-          <div v-if="selectedPaths.length === 0" class="sv-empty">
-            <text class="sv-empty-txt">请先选择目录</text>
+        <scroller class="sidebar-video-list" show-scrollbar="false" :class="y07Classes('sidebar-video-list')">
+          <div v-if="selectedPaths.length === 0" class="sv-empty" :class="y07Classes('sv-empty')">
+            <text class="sv-empty-txt" :class="y07Classes('sv-empty-txt')">请先选择目录</text>
           </div>
-          <div v-else-if="isLoading" class="sv-empty">
-            <text class="sv-empty-txt">加载中...</text>
+          <div v-else-if="isLoading" class="sv-empty" :class="y07Classes('sv-empty')">
+            <text class="sv-empty-txt" :class="y07Classes('sv-empty-txt')">加载中...</text>
           </div>
-          <div v-else-if="tipText" class="sv-empty">
-            <text class="sv-empty-txt">{{ tipText }}</text>
+          <div v-else-if="tipText" class="sv-empty" :class="y07Classes('sv-empty')">
+            <text class="sv-empty-txt" :class="y07Classes('sv-empty-txt')">{{ tipText }}</text>
           </div>
-          <div v-else-if="videos.length === 0" class="sv-empty">
-            <text class="sv-empty-txt">该目录暂无视频</text>
+          <div v-else-if="videos.length === 0" class="sv-empty" :class="y07Classes('sv-empty')">
+            <text class="sv-empty-txt" :class="y07Classes('sv-empty-txt')">该目录暂无视频</text>
           </div>
           <div v-for="(v, vi) in videos" :key="v.path || vi" class="sv-item" :class="{'sv-item-active': selectedVideoPath === v.path}"
                @click="selectSidebarVideo(v)">
@@ -46,82 +46,82 @@
       </div>
 
       <!-- 右侧视频区 -->
-      <div class="content-area">
-        <div class="content-header">
-          <div class="search-box">
-            <input class="search-input" type="text" placeholder="搜索视频..." :value="searchKeyword" @input="onSearchInput" />
+      <div class="content-area" :class="y07Classes('content-area')">
+        <div class="content-header" :class="y07Classes('content-header')">
+          <div class="search-box" :class="y07Classes('search-box')">
+            <input class="search-input" type="text" placeholder="搜索视频..." :value="searchKeyword" @input="onSearchInput"  :class="y07Classes('search-input')" />
           </div>
-          <div class="auth-btn" @click="openAuthModal">
-            <text class="auth-btn-txt">订阅计划</text>
+          <div class="auth-btn" @click="openAuthModal" :class="y07Classes('auth-btn')">
+            <text class="auth-btn-txt" :class="y07Classes('auth-btn-txt')">订阅计划</text>
           </div>
         </div>
 
-        <scroller ref="videoScroller" class="video-scroller" show-scrollbar="false" over-scroll="30" over-fling="30">
-          <div class="vrow" v-for="(row, ri) in videoRows" :key="ri">
-            <div class="vc" v-for="(v, ci) in row" :key="ci" :ref="videoRefKey(v)" :style="cardBoxStyle(ci)" @click="playVideo(v)">
-              <div class="vi-box">
-                <image class="vi" :src="previewUrl(v)" mode="aspectFill" :style="{ height: viHeight + 'px' }"></image>
-                <div class="last-watched-badge" v-if="isLastWatched(v)">
-                  <text class="badge-txt">上次学到</text>
+        <scroller ref="videoScroller" class="video-scroller" show-scrollbar="false" over-scroll="30" over-fling="30" :class="y07Classes('video-scroller')">
+          <div class="vrow" v-for="(row, ri) in videoRows" :key="ri" :class="y07Classes('vrow')">
+            <div class="vc" v-for="(v, ci) in row" :key="ci" :ref="videoRefKey(v)" :style="cardBoxStyle(ci)" @click="playVideo(v)" :class="y07Classes('vc')">
+              <div class="vi-box" :class="y07Classes('vi-box')">
+                <image class="vi" :src="previewUrl(v)" mode="aspectFill" :style="{ height: viHeight + 'px' }" :class="y07Classes('vi')"></image>
+                <div class="last-watched-badge" v-if="isLastWatched(v)" :class="y07Classes('last-watched-badge')">
+                  <text class="badge-txt" :class="y07Classes('badge-txt')">上次学到</text>
                 </div>
               </div>
-              <div class="vb">
-                <text class="vt">{{ formatVideoName(v.name) }}</text>
+              <div class="vb" :class="y07Classes('vb')">
+                <text class="vt" :class="y07Classes('vt')">{{ formatVideoName(v.name) }}</text>
               </div>
             </div>
-            <div v-if="row.length <= 2" class="vc vph" :style="cardBoxStyle(row.length)"></div>
-            <div v-if="row.length <= 1" class="vc vph" :style="cardBoxStyle(row.length + 1)"></div>
+            <div v-if="row.length <= 2" class="vc vph" :class="y07Classes('vc vph')" :style="cardBoxStyle(row.length)"></div>
+            <div v-if="row.length <= 1" class="vc vph" :class="y07Classes('vc vph')" :style="cardBoxStyle(row.length + 1)"></div>
           </div>
           
-          <div v-if="videos.length === 0 && !isLoading" class="empty-box">
-            <text class="empty-txt">暂无视频，请在左侧选择目录</text>
+          <div v-if="videos.length === 0 && !isLoading" class="empty-box" :class="y07Classes('empty-box')">
+            <text class="empty-txt" :class="y07Classes('empty-txt')">暂无视频，请在左侧选择目录</text>
           </div>
         </scroller>
       </div>
     </div>
 
     <!-- 级联选择悬浮卡片 -->
-    <div v-if="showCascader" class="modal-overlay" @click="closeCascader">
-      <div class="cascader-card" @click.stop>
-        <div class="cascader-cols">
+    <div v-if="showCascader" class="modal-overlay" @click="closeCascader" :class="y07Classes('modal-overlay')">
+      <div class="cascader-card" @click.stop :class="y07Classes('cascader-card')">
+        <div class="cascader-cols" :class="y07Classes('cascader-cols')">
           <!-- 学段列 (1) -->
-          <scroller class="cascader-col" style="width:11.1%">
+          <scroller class="cascader-col" style="width:11.1%" :class="y07Classes('cascader-col')">
             <div class="cascader-item" v-for="(item, i) in optionsLevel0" :key="i" 
                  :class="{'item-active': tempSelected[0] === item.name}" 
                  @click="selectTempLevel(0, item.name)">
               <text class="item-txt" :class="{'txt-active': tempSelected[0] === item.name}">{{ item.name }}</text>
             </div>
-            <div v-if="optionsLevel0.length === 0" class="cascader-empty"><text class="c-empty-txt">加载中...</text></div>
+            <div v-if="optionsLevel0.length === 0" class="cascader-empty" :class="y07Classes('cascader-empty')"><text class="c-empty-txt" :class="y07Classes('c-empty-txt')">加载中...</text></div>
           </scroller>
           
           <!-- 学科列 (1) -->
-          <scroller class="cascader-col" style="width:11.1%">
+          <scroller class="cascader-col" style="width:11.1%" :class="y07Classes('cascader-col')">
             <div class="cascader-item" v-for="(item, i) in optionsLevel1" :key="i" 
                  :class="{'item-active': tempSelected[1] === item.name}" 
                  @click="selectTempLevel(1, item.name)">
               <text class="item-txt" :class="{'txt-active': tempSelected[1] === item.name}">{{ item.name }}</text>
             </div>
-            <div v-if="optionsLevel1.length === 0 && tempSelected[0]" class="cascader-empty"><text class="c-empty-txt">加载中...</text></div>
+            <div v-if="optionsLevel1.length === 0 && tempSelected[0]" class="cascader-empty" :class="y07Classes('cascader-empty')"><text class="c-empty-txt" :class="y07Classes('c-empty-txt')">加载中...</text></div>
           </scroller>
 
           <!-- 版本列 (2) -->
-          <scroller class="cascader-col" style="width:22.2%">
+          <scroller class="cascader-col" style="width:22.2%" :class="y07Classes('cascader-col')">
             <div class="cascader-item" v-for="(item, i) in optionsLevel2" :key="i" 
                  :class="{'item-active': tempSelected[2] === item.name}" 
                  @click="selectTempLevel(2, item.name)">
               <text class="item-txt" :class="{'txt-active': tempSelected[2] === item.name}">{{ item.name }}</text>
             </div>
-            <div v-if="optionsLevel2.length === 0 && tempSelected[1]" class="cascader-empty"><text class="c-empty-txt">加载中...</text></div>
+            <div v-if="optionsLevel2.length === 0 && tempSelected[1]" class="cascader-empty" :class="y07Classes('cascader-empty')"><text class="c-empty-txt" :class="y07Classes('c-empty-txt')">加载中...</text></div>
           </scroller>
 
           <!-- 册数列 (5) -->
-          <scroller class="cascader-col" style="width:55.6%">
+          <scroller class="cascader-col" style="width:55.6%" :class="y07Classes('cascader-col')">
             <div class="cascader-item" v-for="(item, i) in optionsLevel3" :key="i" 
                  :class="{'item-active': tempSelected[3] === item.name}" 
                  @click="selectTempLevel(3, item.name)">
               <text class="item-txt" :class="{'txt-active': tempSelected[3] === item.name}">{{ item.name }}</text>
             </div>
-            <div v-if="optionsLevel3.length === 0 && tempSelected[2]" class="cascader-empty"><text class="c-empty-txt">加载中...</text></div>
+            <div v-if="optionsLevel3.length === 0 && tempSelected[2]" class="cascader-empty" :class="y07Classes('cascader-empty')"><text class="c-empty-txt" :class="y07Classes('c-empty-txt')">加载中...</text></div>
           </scroller>
         </div>
       </div>
@@ -129,29 +129,29 @@
 
 
     <!-- 订阅计划/Token配置弹窗 -->
-    <div v-if="showAuthModal" class="modal-overlay" @click="closeAuthModal">
-      <div class="auth-modal" @click.stop>
-        <div class="auth-modal-left">
-          <image class="auth-qrcode" :src="require('./onion/url0.png')" mode="aspectFit"></image>
+    <div v-if="showAuthModal" class="modal-overlay" @click="closeAuthModal" :class="y07Classes('modal-overlay')">
+      <div class="auth-modal" @click.stop :class="y07Classes('auth-modal')">
+        <div class="auth-modal-left" :class="y07Classes('auth-modal-left')">
+          <image class="auth-qrcode" :src="require('./onion/url0.png')" mode="aspectFit" :class="y07Classes('auth-qrcode')"></image>
         </div>
-        <div class="auth-modal-right">
-          <div class="auth-status-box">
-            <text class="auth-status-main">{{ subscriptionStatusText || '未配置激活码' }}</text>
-            <text class="auth-status-sub" v-if="subscriptionExpireText">{{ subscriptionExpireText }}</text>
+        <div class="auth-modal-right" :class="y07Classes('auth-modal-right')">
+          <div class="auth-status-box" :class="y07Classes('auth-status-box')">
+            <text class="auth-status-main" :class="y07Classes('auth-status-main')">{{ subscriptionStatusText || '未配置激活码' }}</text>
+            <text class="auth-status-sub" v-if="subscriptionExpireText" :class="y07Classes('auth-status-sub')">{{ subscriptionExpireText }}</text>
           </div>
-          <div class="auth-input-box">
-            <text class="auth-label">激活码</text>
-            <div class="auth-input" @click="openTokenKeyboard">
+          <div class="auth-input-box" :class="y07Classes('auth-input-box')">
+            <text class="auth-label" :class="y07Classes('auth-label')">激活码</text>
+            <div class="auth-input" @click="openTokenKeyboard" :class="y07Classes('auth-input')">
               <text class="auth-input-txt" :class="{'auth-placeholder': !token}">{{ token ? maskToken(token) : '点击输入激活码' }}</text>
             </div>
           </div>
-          <text class="auth-tip" v-if="authTipText">{{ authTipText }}</text>
-          <div class="auth-actions">
-            <div class="auth-btn-cancel" @click="closeAuthModal">
-              <text class="auth-btn-txt-cancel">取消</text>
+          <text class="auth-tip" v-if="authTipText" :class="y07Classes('auth-tip')">{{ authTipText }}</text>
+          <div class="auth-actions" :class="y07Classes('auth-actions')">
+            <div class="auth-btn-cancel" @click="closeAuthModal" :class="y07Classes('auth-btn-cancel')">
+              <text class="auth-btn-txt-cancel" :class="y07Classes('auth-btn-txt-cancel')">取消</text>
             </div>
-            <div class="auth-btn-save" @click="activateAndSaveKey">
-              <text class="auth-btn-txt-save">{{ isVerifying ? '激活中...' : '激活并保存' }}</text>
+            <div class="auth-btn-save" @click="activateAndSaveKey" :class="y07Classes('auth-btn-save')">
+              <text class="auth-btn-txt-save" :class="y07Classes('auth-btn-txt-save')">{{ isVerifying ? '激活中...' : '激活并保存' }}</text>
             </div>
           </div>
         </div>
@@ -163,10 +163,12 @@
 
 <script>
 import { openKeyboard } from './onion/base.js';
+import { compactPortraitPageMixin } from '../../res/compact_portrait_page.js';
 
 var ONION_SERVER_URL = 'http://oni.tyc.plus';
 
 export default {
+  mixins: [compactPortraitPageMixin],
   name: 'onion-browser',
 
   data() {
@@ -243,15 +245,15 @@ export default {
       });
     },
     gridCols() {
-      return 3;
+      return this.compactPortrait ? 2 : 3;
     },
     viHeight() {
       var sw = parseInt(this.screenWidth, 10) || 0;
       if (sw <= 0) return 135;
       var cols = this.gridCols || 3;
-      var sidebarWidth = 220;
-      var contentPaddingLR = 40;
-      var gap = 12;
+      var sidebarWidth = this.compactPortrait ? 0 : 220;
+      var contentPaddingLR = this.compactPortrait ? 84 : 40;
+      var gap = this.compactPortrait ? 24 : 12;
       var contentW = sw - sidebarWidth - contentPaddingLR;
       if (contentW <= 0) return 135;
       var cardW = (contentW - gap * (cols - 1)) / cols;
@@ -890,6 +892,19 @@ export default {
 </script>
 
 <style scoped>
+@import "../../styles/y07-portrait.css";
+
+.onion-y07-portrait { width:936px; height:1994px; }
+.y07-main-layout { width:936px; height:1994px; flex-direction:column; }
+.y07-sidebar { width:936px; height:208px; padding:83px 42px 0; flex-direction:row; border-right-width:0; }
+.y07-sidebar-header { width:620px; height:104px; border-radius:22px; }
+.y07-sidebar-title { font-size:31px; }
+.y07-content-area { width:936px; flex:1; padding:20px 42px 83px; }
+.y07-vrow { width:852px; flex-direction:row; margin-bottom:24px; }
+.y07-vc { width:414px; min-height:360px; border-radius:28px; margin-right:24px; }
+.y07-vi { width:414px; height:233px; border-radius:28px; }
+.y07-vt { font-size:32px; line-height:44px; }
+.y07-search-bar { width:852px; min-height:125px; border-radius:24px; }
 .onion-page {
   width: 100%;
   height: 100%;

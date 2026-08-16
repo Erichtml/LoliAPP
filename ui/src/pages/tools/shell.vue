@@ -1,47 +1,47 @@
 <template>
-  <div class="wrapper">
-    <div class="left-panel">
-      <div class="action-bar">
-        <div class="action-btn cancel" @click="goBack">
-          <text class="action-btn-text cancel-text">返回</text>
+  <div class="wrapper" :class="isY07Portrait ? 'shell-phone-portrait' : ''">
+    <div class="left-panel" :class="y07Classes('left-panel')">
+      <div class="action-bar" :class="y07Classes('action-bar')">
+        <div class="action-btn cancel" @click="goBack" :class="y07Classes('action-btn cancel')">
+          <text class="action-btn-text cancel-text" :class="y07Classes('action-btn-text cancel-text')">返回</text>
         </div>
-        <div class="action-bar-spacer"></div>
-        <div class="action-btn-sys" @click="toggleSysKeyboard">
-          <text class="sys-text">{{ useSysKb ? '使用虚拟键盘' : '使用系统键盘' }}</text>
+        <div class="action-bar-spacer" :class="y07Classes('action-bar-spacer')"></div>
+        <div class="action-btn-sys" @click="toggleSysKeyboard" :class="y07Classes('action-btn-sys')">
+          <text class="sys-text" :class="y07Classes('sys-text')">{{ useSysKb ? '使用虚拟键盘' : '使用系统键盘' }}</text>
         </div>
-        <div class="action-bar-spacer"></div>
-        <div class="action-btn confirm" @click="sendTerminalEnter">
-          <text class="action-btn-text confirm-text">回车</text>
+        <div class="action-bar-spacer" :class="y07Classes('action-bar-spacer')"></div>
+        <div class="action-btn confirm" @click="sendTerminalEnter" :class="y07Classes('action-btn confirm')">
+          <text class="action-btn-text confirm-text" :class="y07Classes('action-btn-text confirm-text')">回车</text>
         </div>
       </div>
 
-      <div v-if="useSysKb" class="sys-kb-area">
-        <text class="sys-kb-hint">系统键盘输入中...</text>
-        <text class="sys-kb-preview">{{ inputBuf || '确认后直接发送到终端' }}</text>
+      <div v-if="useSysKb" class="sys-kb-area" :class="y07Classes('sys-kb-area')">
+        <text class="sys-kb-hint" :class="y07Classes('sys-kb-hint')">系统键盘输入中...</text>
+        <text class="sys-kb-preview" :class="y07Classes('sys-kb-preview')">{{ inputBuf || '确认后直接发送到终端' }}</text>
       </div>
 
-      <scroller v-if="!useSysKb" class="display-screen terminal-bg" scroll-direction="vertical" :scroll-top="termScrollTop" @scroll="onTermScroll">
-        <div class="display-inner" @click="focusEnd">
+      <scroller v-if="!useSysKb" class="display-screen terminal-bg" scroll-direction="vertical" :scroll-top="termScrollTop" @scroll="onTermScroll" :class="y07Classes('display-screen terminal-bg')">
+        <div class="display-inner" @click="focusEnd" :class="y07Classes('display-inner')">
           <text
             v-for="(line, lineIndex) in terminalLines"
             :key="'term-' + lineIndex"
             class="terminal-output-line"
-          >{{ line || ' ' }}</text>
-          <text class="terminal-status-line">{{ statusText }}</text>
+           :class="y07Classes('terminal-output-line')">{{ line || ' ' }}</text>
+          <text class="terminal-status-line" :class="y07Classes('terminal-status-line')">{{ statusText }}</text>
         </div>
       </scroller>
 
-      <div v-if="!useSysKb" class="nav-toolbar">
-        <div class="nav-btn" @click="moveCursor('start')"><text class="nav-icon">|<</text></div>
-        <div class="nav-btn" @click="moveCursor('left')"><text class="nav-icon"><</text></div>
-        <div class="nav-btn" @click="moveCursor('right')"><text class="nav-icon">></text></div>
-        <div class="nav-btn" @click="moveCursor('end')"><text class="nav-icon">>|</text></div>
+      <div v-if="!useSysKb" class="nav-toolbar" :class="y07Classes('nav-toolbar')">
+        <div class="nav-btn" @click="moveCursor('start')" :class="y07Classes('nav-btn')"><text class="nav-icon" :class="y07Classes('nav-icon')">|<</text></div>
+        <div class="nav-btn" @click="moveCursor('left')" :class="y07Classes('nav-btn')"><text class="nav-icon" :class="y07Classes('nav-icon')"><</text></div>
+        <div class="nav-btn" @click="moveCursor('right')" :class="y07Classes('nav-btn')"><text class="nav-icon" :class="y07Classes('nav-icon')">></text></div>
+        <div class="nav-btn" @click="moveCursor('end')" :class="y07Classes('nav-btn')"><text class="nav-icon" :class="y07Classes('nav-icon')">>|</text></div>
       </div>
     </div>
 
-    <div v-if="!useSysKb" class="keyboard-panel">
-      <div class="top-bar-container">
-        <div class="tabs">
+    <div v-if="!useSysKb" class="keyboard-panel" :class="y07Classes('keyboard-panel')">
+      <div class="top-bar-container" :class="y07Classes('top-bar-container')">
+        <div class="tabs" :class="y07Classes('tabs')">
           <div
             v-for="tab in tabs"
             :key="tab.id"
@@ -53,138 +53,138 @@
           </div>
         </div>
 
-        <div class="candidate-box" v-if="pinyinBuffer.length > 0">
-          <div class="pinyin-preview">
-            <text class="pinyin-text">{{ pinyinBuffer }}</text>
+        <div class="candidate-box" v-if="pinyinBuffer.length > 0" :class="y07Classes('candidate-box')">
+          <div class="pinyin-preview" :class="y07Classes('pinyin-preview')">
+            <text class="pinyin-text" :class="y07Classes('pinyin-text')">{{ pinyinBuffer }}</text>
           </div>
-          <scroller class="candidate-scroll" scroll-direction="horizontal" show-scrollbar="false">
-            <div class="candidate-inner">
+          <scroller class="candidate-scroll" scroll-direction="horizontal" show-scrollbar="false" :class="y07Classes('candidate-scroll')">
+            <div class="candidate-inner" :class="y07Classes('candidate-inner')">
               <div
                 v-for="(candidate, index) in candidates"
                 :key="index"
                 class="candidate-word"
                 @touchend="onCandidateTap($event, candidate)"
-              >
-                <text class="candidate-text">{{ candidate.word }}</text>
+               :class="y07Classes('candidate-word')">
+                <text class="candidate-text" :class="y07Classes('candidate-text')">{{ candidate.word }}</text>
               </div>
             </div>
           </scroller>
-          <div class="close-candidate" @click="resetPinyinState()">
-            <text class="close-icon">x</text>
+          <div class="close-candidate" @click="resetPinyinState()" :class="y07Classes('close-candidate')">
+            <text class="close-icon" :class="y07Classes('close-icon')">x</text>
           </div>
         </div>
-        <div class="candidate-box" v-else-if="(currentLayout === 'cn' || currentLayout === '9') && rimeEngineState !== 'ready'">
-          <text class="pinyin-text">{{ rimeResourceText() }}</text>
+        <div class="candidate-box" v-else-if="(currentLayout === 'cn' || currentLayout === '9') && rimeEngineState !== 'ready'" :class="y07Classes('candidate-box')">
+          <text class="pinyin-text" :class="y07Classes('pinyin-text')">{{ rimeResourceText() }}</text>
         </div>
       </div>
 
-      <div class="term-shortcut-row">
-        <div class="term-shortcut-btn" @click="handleTerminalShortcut('ctrlC')"><text class="term-shortcut-text">^C</text></div>
-        <div class="term-shortcut-btn" @click="handleTerminalShortcut('ctrlZ')"><text class="term-shortcut-text">^Z</text></div>
-        <div class="term-shortcut-btn" @click="handleTerminalShortcut('ctrlD')"><text class="term-shortcut-text">^D</text></div>
-        <div class="term-shortcut-btn" @click="handleTerminalShortcut('esc')"><text class="term-shortcut-text">ESC</text></div>
-        <div class="term-shortcut-btn" @click="handleTerminalShortcut('tab')"><text class="term-shortcut-text">TAB</text></div>
-        <div class="term-shortcut-btn" @click="handleTerminalShortcut('up')"><text class="term-shortcut-text">UP</text></div>
-        <div class="term-shortcut-btn" @click="handleTerminalShortcut('down')"><text class="term-shortcut-text">DN</text></div>
-        <div class="term-shortcut-btn-danger" @click="handleTerminalShortcut('del')"><text class="term-shortcut-text">DEL</text></div>
+      <div class="term-shortcut-row" :class="y07Classes('term-shortcut-row')">
+        <div class="term-shortcut-btn" @click="handleTerminalShortcut('ctrlC')" :class="y07Classes('term-shortcut-btn')"><text class="term-shortcut-text" :class="y07Classes('term-shortcut-text')">^C</text></div>
+        <div class="term-shortcut-btn" @click="handleTerminalShortcut('ctrlZ')" :class="y07Classes('term-shortcut-btn')"><text class="term-shortcut-text" :class="y07Classes('term-shortcut-text')">^Z</text></div>
+        <div class="term-shortcut-btn" @click="handleTerminalShortcut('ctrlD')" :class="y07Classes('term-shortcut-btn')"><text class="term-shortcut-text" :class="y07Classes('term-shortcut-text')">^D</text></div>
+        <div class="term-shortcut-btn" @click="handleTerminalShortcut('esc')" :class="y07Classes('term-shortcut-btn')"><text class="term-shortcut-text" :class="y07Classes('term-shortcut-text')">ESC</text></div>
+        <div class="term-shortcut-btn" @click="handleTerminalShortcut('tab')" :class="y07Classes('term-shortcut-btn')"><text class="term-shortcut-text" :class="y07Classes('term-shortcut-text')">TAB</text></div>
+        <div class="term-shortcut-btn" @click="handleTerminalShortcut('up')" :class="y07Classes('term-shortcut-btn')"><text class="term-shortcut-text" :class="y07Classes('term-shortcut-text')">UP</text></div>
+        <div class="term-shortcut-btn" @click="handleTerminalShortcut('down')" :class="y07Classes('term-shortcut-btn')"><text class="term-shortcut-text" :class="y07Classes('term-shortcut-text')">DN</text></div>
+        <div class="term-shortcut-btn-danger" @click="handleTerminalShortcut('del')" :class="y07Classes('term-shortcut-btn-danger')"><text class="term-shortcut-text" :class="y07Classes('term-shortcut-text')">DEL</text></div>
       </div>
 
-      <div class="keys-container">
-        <div class="keys-area" v-if="currentLayout === 'en'">
-          <div class="flex-row">
-            <div class="key" v-for="char in keysRow1" :key="char" @click="insert(getCase(char))">
-              <text class="key-text">{{ getCase(char) }}</text>
+      <div class="keys-container" :class="y07Classes('keys-container')">
+        <div class="keys-area" v-if="currentLayout === 'en'" :class="y07Classes('keys-area')">
+          <div class="flex-row" :class="y07Classes('flex-row')">
+            <div class="key" v-for="char in keysRow1" :key="char" @click="insert(getCase(char))" :class="y07Classes('key')">
+              <text class="key-text" :class="y07Classes('key-text')">{{ getCase(char) }}</text>
             </div>
           </div>
-          <div class="flex-row row-padded">
-            <div class="key" v-for="char in keysRow2" :key="char" @click="insert(getCase(char))">
-              <text class="key-text">{{ getCase(char) }}</text>
+          <div class="flex-row row-padded" :class="y07Classes('flex-row row-padded')">
+            <div class="key" v-for="char in keysRow2" :key="char" @click="insert(getCase(char))" :class="y07Classes('key')">
+              <text class="key-text" :class="y07Classes('key-text')">{{ getCase(char) }}</text>
             </div>
           </div>
-          <div class="flex-row">
-            <div class="key special" @click="insert('\t')"><text class="special-text">Tab</text></div>
-            <div class="key" v-for="char in keysRow3" :key="char" @click="insert(getCase(char))">
-              <text class="key-text">{{ getCase(char) }}</text>
+          <div class="flex-row" :class="y07Classes('flex-row')">
+            <div class="key special" @click="insert('\t')" :class="y07Classes('key special')"><text class="special-text" :class="y07Classes('special-text')">Tab</text></div>
+            <div class="key" v-for="char in keysRow3" :key="char" @click="insert(getCase(char))" :class="y07Classes('key')">
+              <text class="key-text" :class="y07Classes('key-text')">{{ getCase(char) }}</text>
             </div>
-            <div class="key special" @click="backspace"><text class="special-text">DEL</text></div>
+            <div class="key special" @click="backspace" :class="y07Classes('key special')"><text class="special-text" :class="y07Classes('special-text')">DEL</text></div>
           </div>
-          <div class="flex-row">
+          <div class="flex-row" :class="y07Classes('flex-row')">
             <div class="key special" :class="[isShifted ? 'toggle-active' : '']" @click="toggleShift">
               <text class="special-text" :class="[isShifted ? 'text-white' : '']">Shift</text>
             </div>
-            <div class="key space" @click="insert(' ')"><text class="special-text">Space</text></div>
-            <div class="key special" @click="insert('.')"><text class="key-text">.</text></div>
-            <div class="key action" @click="insert('\n')"><text class="action-text">Enter</text></div>
+            <div class="key space" @click="insert(' ')" :class="y07Classes('key space')"><text class="special-text" :class="y07Classes('special-text')">Space</text></div>
+            <div class="key special" @click="insert('.')" :class="y07Classes('key special')"><text class="key-text" :class="y07Classes('key-text')">.</text></div>
+            <div class="key action" @click="insert('\n')" :class="y07Classes('key action')"><text class="action-text" :class="y07Classes('action-text')">Enter</text></div>
           </div>
         </div>
 
-        <div class="keys-area" v-if="currentLayout === 'cn'">
-          <div class="flex-row">
-            <div class="key cn-key" v-for="char in keysRow1" :key="char" @click="handlePinyinInput(char)">
-              <text class="key-text">{{ char }}</text>
+        <div class="keys-area" v-if="currentLayout === 'cn'" :class="y07Classes('keys-area')">
+          <div class="flex-row" :class="y07Classes('flex-row')">
+            <div class="key cn-key" v-for="char in keysRow1" :key="char" @click="handlePinyinInput(char)" :class="y07Classes('key cn-key')">
+              <text class="key-text" :class="y07Classes('key-text')">{{ char }}</text>
             </div>
           </div>
-          <div class="flex-row row-padded">
-            <div class="key cn-key" v-for="char in keysRow2" :key="char" @click="handlePinyinInput(char)">
-              <text class="key-text">{{ char }}</text>
+          <div class="flex-row row-padded" :class="y07Classes('flex-row row-padded')">
+            <div class="key cn-key" v-for="char in keysRow2" :key="char" @click="handlePinyinInput(char)" :class="y07Classes('key cn-key')">
+              <text class="key-text" :class="y07Classes('key-text')">{{ char }}</text>
             </div>
           </div>
-          <div class="flex-row">
+          <div class="flex-row" :class="y07Classes('flex-row')">
             <div class="key special" :class="[isFilterOn ? 'toggle-active' : '']" @click="toggleFilter">
               <text class="special-text" :class="[isFilterOn ? 'text-white' : '']">Filter</text>
             </div>
-            <div class="key cn-key" v-for="char in keysRow3" :key="char" @click="handlePinyinInput(char)">
-              <text class="key-text">{{ char }}</text>
+            <div class="key cn-key" v-for="char in keysRow3" :key="char" @click="handlePinyinInput(char)" :class="y07Classes('key cn-key')">
+              <text class="key-text" :class="y07Classes('key-text')">{{ char }}</text>
             </div>
-            <div class="key special" @click="handleCNBackspace"><text class="special-text">DEL</text></div>
+            <div class="key special" @click="handleCNBackspace" :class="y07Classes('key special')"><text class="special-text" :class="y07Classes('special-text')">DEL</text></div>
           </div>
-          <div class="flex-row">
-            <div class="key special" @click="insert('，')"><text class="key-text">，</text></div>
-            <div class="key space" @click="handleCNSpace"><text class="special-text">拼音/Space</text></div>
-            <div class="key special" @click="insert('。')"><text class="key-text">。</text></div>
-            <div class="key action" @click="insert('\n')"><text class="action-text">换行</text></div>
-          </div>
-        </div>
-
-        <div class="keys-area" v-if="currentLayout === '9'">
-          <div class="flex-row">
-            <div class="key-wrapper w-25">
-              <div class="key special-dark" @click="handleCNBackspace"><text class="special-text">DEL</text></div>
-            </div>
-            <div class="key-wrapper w-25">
-              <div class="key special-dark" @click="resetPinyinState()"><text class="special-text">重输</text></div>
-            </div>
-            <div class="key-wrapper w-25" v-for="(k, i) in t9KeysSlice1" :key="i">
-              <div class="key t9-key" @click="handlePinyinInput(k.char)">
-                <text class="t9-sub">{{ k.num }}</text><text class="t9-main">{{ k.main }}</text>
-              </div>
-            </div>
-          </div>
-          <div class="flex-row">
-            <div class="key-wrapper w-25">
-              <div class="key special-dark" @click="insert('，')"><text class="key-text">，</text></div>
-            </div>
-            <div class="key-wrapper w-25" v-for="(k, i) in t9KeysSlice2" :key="i">
-              <div class="key t9-key" @click="handlePinyinInput(k.char)">
-                <text class="t9-sub">{{ k.num }}</text><text class="t9-main">{{ k.main }}</text>
-              </div>
-            </div>
-          </div>
-          <div class="flex-row">
-            <div class="key-wrapper w-25">
-              <div class="key special-dark" @click="insert('。')"><text class="key-text">。</text></div>
-            </div>
-            <div class="key-wrapper w-25" v-for="(k, i) in t9KeysSlice3" :key="i">
-              <div class="key t9-key" @click="handlePinyinInput(k.char)">
-                <text class="t9-sub">{{ k.num }}</text><text class="t9-main">{{ k.main }}</text>
-              </div>
-            </div>
+          <div class="flex-row" :class="y07Classes('flex-row')">
+            <div class="key special" @click="insert('，')" :class="y07Classes('key special')"><text class="key-text" :class="y07Classes('key-text')">，</text></div>
+            <div class="key space" @click="handleCNSpace" :class="y07Classes('key space')"><text class="special-text" :class="y07Classes('special-text')">拼音/Space</text></div>
+            <div class="key special" @click="insert('。')" :class="y07Classes('key special')"><text class="key-text" :class="y07Classes('key-text')">。</text></div>
+            <div class="key action" @click="insert('\n')" :class="y07Classes('key action')"><text class="action-text" :class="y07Classes('action-text')">换行</text></div>
           </div>
         </div>
 
-        <div class="keys-area" v-if="currentLayout === 'num'">
-          <div class="flex-row" v-for="(row, rIndex) in numPadRows" :key="rIndex">
-            <div class="key-wrapper w-20" v-for="(item, cIndex) in row" :key="cIndex">
+        <div class="keys-area" v-if="currentLayout === '9'" :class="y07Classes('keys-area')">
+          <div class="flex-row" :class="y07Classes('flex-row')">
+            <div class="key-wrapper w-25" :class="y07Classes('key-wrapper w-25')">
+              <div class="key special-dark" @click="handleCNBackspace" :class="y07Classes('key special-dark')"><text class="special-text" :class="y07Classes('special-text')">DEL</text></div>
+            </div>
+            <div class="key-wrapper w-25" :class="y07Classes('key-wrapper w-25')">
+              <div class="key special-dark" @click="resetPinyinState()" :class="y07Classes('key special-dark')"><text class="special-text" :class="y07Classes('special-text')">重输</text></div>
+            </div>
+            <div class="key-wrapper w-25" v-for="(k, i) in t9KeysSlice1" :key="i" :class="y07Classes('key-wrapper w-25')">
+              <div class="key t9-key" @click="handlePinyinInput(k.char)" :class="y07Classes('key t9-key')">
+                <text class="t9-sub" :class="y07Classes('t9-sub')">{{ k.num }}</text><text class="t9-main" :class="y07Classes('t9-main')">{{ k.main }}</text>
+              </div>
+            </div>
+          </div>
+          <div class="flex-row" :class="y07Classes('flex-row')">
+            <div class="key-wrapper w-25" :class="y07Classes('key-wrapper w-25')">
+              <div class="key special-dark" @click="insert('，')" :class="y07Classes('key special-dark')"><text class="key-text" :class="y07Classes('key-text')">，</text></div>
+            </div>
+            <div class="key-wrapper w-25" v-for="(k, i) in t9KeysSlice2" :key="i" :class="y07Classes('key-wrapper w-25')">
+              <div class="key t9-key" @click="handlePinyinInput(k.char)" :class="y07Classes('key t9-key')">
+                <text class="t9-sub" :class="y07Classes('t9-sub')">{{ k.num }}</text><text class="t9-main" :class="y07Classes('t9-main')">{{ k.main }}</text>
+              </div>
+            </div>
+          </div>
+          <div class="flex-row" :class="y07Classes('flex-row')">
+            <div class="key-wrapper w-25" :class="y07Classes('key-wrapper w-25')">
+              <div class="key special-dark" @click="insert('。')" :class="y07Classes('key special-dark')"><text class="key-text" :class="y07Classes('key-text')">。</text></div>
+            </div>
+            <div class="key-wrapper w-25" v-for="(k, i) in t9KeysSlice3" :key="i" :class="y07Classes('key-wrapper w-25')">
+              <div class="key t9-key" @click="handlePinyinInput(k.char)" :class="y07Classes('key t9-key')">
+                <text class="t9-sub" :class="y07Classes('t9-sub')">{{ k.num }}</text><text class="t9-main" :class="y07Classes('t9-main')">{{ k.main }}</text>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="keys-area" v-if="currentLayout === 'num'" :class="y07Classes('keys-area')">
+          <div class="flex-row" v-for="(row, rIndex) in numPadRows" :key="rIndex" :class="y07Classes('flex-row')">
+            <div class="key-wrapper w-20" v-for="(item, cIndex) in row" :key="cIndex" :class="y07Classes('key-wrapper w-20')">
               <div class="key" :class="[item.cls || '']" @click="handleGenericInput(item)">
                 <text :class="[item.cls === 'action' ? 'action-text' : (item.cls === 'special' ? 'special-text' : 'key-text')]">{{ item.label }}</text>
               </div>
@@ -192,26 +192,26 @@
           </div>
         </div>
 
-        <div class="keys-area" v-if="currentLayout === 'sym'">
-          <div class="flex-row" v-for="(row, rIndex) in symRows" :key="rIndex">
-            <div class="key-wrapper w-20" v-for="(sym, cIndex) in row" :key="cIndex">
-              <div class="key" @click="insert(sym)">
-                <text class="key-text">{{ sym }}</text>
+        <div class="keys-area" v-if="currentLayout === 'sym'" :class="y07Classes('keys-area')">
+          <div class="flex-row" v-for="(row, rIndex) in symRows" :key="rIndex" :class="y07Classes('flex-row')">
+            <div class="key-wrapper w-20" v-for="(sym, cIndex) in row" :key="cIndex" :class="y07Classes('key-wrapper w-20')">
+              <div class="key" @click="insert(sym)" :class="y07Classes('key')">
+                <text class="key-text" :class="y07Classes('key-text')">{{ sym }}</text>
               </div>
             </div>
           </div>
-          <div class="flex-row">
-            <div class="key-wrapper w-20"><div class="key special" :class="[isSymEn ? 'toggle-active' : '']" @click="toggleSymMode"><text class="special-text" :class="[isSymEn?'text-white':'']">中/英</text></div></div>
-            <div class="key-wrapper w-20"><div class="key" @click="insert('#')"><text class="key-text">#</text></div></div>
-            <div class="key-wrapper w-20"><div class="key" @click="insert('&')"><text class="key-text">&</text></div></div>
-            <div class="key-wrapper w-20"><div class="key special" @click="backspace"><text class="special-text">DEL</text></div></div>
-            <div class="key-wrapper w-20"><div class="key action" @click="insert('\n')"><text class="action-text">Enter</text></div></div>
+          <div class="flex-row" :class="y07Classes('flex-row')">
+            <div class="key-wrapper w-20" :class="y07Classes('key-wrapper w-20')"><div class="key special" :class="[isSymEn ? 'toggle-active' : '']" @click="toggleSymMode"><text class="special-text" :class="[isSymEn?'text-white':'']">中/英</text></div></div>
+            <div class="key-wrapper w-20" :class="y07Classes('key-wrapper w-20')"><div class="key" @click="insert('#')" :class="y07Classes('key')"><text class="key-text" :class="y07Classes('key-text')">#</text></div></div>
+            <div class="key-wrapper w-20" :class="y07Classes('key-wrapper w-20')"><div class="key" @click="insert('&')" :class="y07Classes('key')"><text class="key-text" :class="y07Classes('key-text')">&</text></div></div>
+            <div class="key-wrapper w-20" :class="y07Classes('key-wrapper w-20')"><div class="key special" @click="backspace" :class="y07Classes('key special')"><text class="special-text" :class="y07Classes('special-text')">DEL</text></div></div>
+            <div class="key-wrapper w-20" :class="y07Classes('key-wrapper w-20')"><div class="key action" @click="insert('\n')" :class="y07Classes('key action')"><text class="action-text" :class="y07Classes('action-text')">Enter</text></div></div>
           </div>
         </div>
 
-        <div class="keys-area" v-if="currentLayout === 'edit'">
-          <div class="flex-row" v-for="(row, rIndex) in editRows" :key="rIndex">
-            <div class="key-wrapper w-25" v-for="(item, cIndex) in row" :key="cIndex">
+        <div class="keys-area" v-if="currentLayout === 'edit'" :class="y07Classes('keys-area')">
+          <div class="flex-row" v-for="(row, rIndex) in editRows" :key="rIndex" :class="y07Classes('flex-row')">
+            <div class="key-wrapper w-25" v-for="(item, cIndex) in row" :key="cIndex" :class="y07Classes('key-wrapper w-25')">
               <div
                 class="key edit-key"
                 :class="[
@@ -232,29 +232,29 @@
           </div>
         </div>
 
-        <div class="keys-area clip-area" v-if="currentLayout === 'clip'">
-          <div class="clip-header-row">
-            <text class="clip-header-text">粘贴板历史（点击条目插入）</text>
-            <div class="clip-clear-btn" @click="clearClipboardHistory">
-              <text class="clip-clear-text">清空</text>
+        <div class="keys-area clip-area" v-if="currentLayout === 'clip'" :class="y07Classes('keys-area clip-area')">
+          <div class="clip-header-row" :class="y07Classes('clip-header-row')">
+            <text class="clip-header-text" :class="y07Classes('clip-header-text')">粘贴板历史（点击条目插入）</text>
+            <div class="clip-clear-btn" @click="clearClipboardHistory" :class="y07Classes('clip-clear-btn')">
+              <text class="clip-clear-text" :class="y07Classes('clip-clear-text')">清空</text>
             </div>
           </div>
-          <scroller class="clip-list-scroll" scroll-direction="vertical" show-scrollbar="true">
-            <div v-if="clipboardHistory.length === 0" class="clip-empty-row">
-              <text class="clip-empty-text">暂无记录，复制内容后自动添加</text>
+          <scroller class="clip-list-scroll" scroll-direction="vertical" show-scrollbar="true" :class="y07Classes('clip-list-scroll')">
+            <div v-if="clipboardHistory.length === 0" class="clip-empty-row" :class="y07Classes('clip-empty-row')">
+              <text class="clip-empty-text" :class="y07Classes('clip-empty-text')">暂无记录，复制内容后自动添加</text>
             </div>
             <div
               v-for="(item, index) in clipboardHistory"
               :key="index"
               class="clip-item"
               @click="pasteFromHistory(index)"
-            >
-              <div class="clip-item-left">
-                <text class="clip-index-text">{{ index + 1 }}</text>
-                <text class="clip-item-text" :lines="2">{{ clipPreview(item) }}</text>
+             :class="y07Classes('clip-item')">
+              <div class="clip-item-left" :class="y07Classes('clip-item-left')">
+                <text class="clip-index-text" :class="y07Classes('clip-index-text')">{{ index + 1 }}</text>
+                <text class="clip-item-text" :lines="2" :class="y07Classes('clip-item-text')">{{ clipPreview(item) }}</text>
               </div>
-              <div class="clip-item-del" @click.stop="removeClipItem(index)">
-                <text class="clip-del-icon">x</text>
+              <div class="clip-item-del" @click.stop="removeClipItem(index)" :class="y07Classes('clip-item-del')">
+                <text class="clip-del-icon" :class="y07Classes('clip-del-icon')">x</text>
               </div>
             </div>
           </scroller>
@@ -262,55 +262,55 @@
       </div>
     </div>
 
-    <div v-if="clawMode" class="claw-overlay">
-      <div class="claw-panel">
-        <div class="claw-header">
-          <text class="claw-title">Claw AI</text>
-          <div class="claw-settings-btn" @click="showClawSettings = !showClawSettings"><text class="claw-close-t">⚙</text></div>
-          <div class="claw-close" @click="clawMode = false"><text class="claw-close-t">X</text></div>
+    <div v-if="clawMode" class="claw-overlay" :class="y07Classes('claw-overlay')">
+      <div class="claw-panel" :class="y07Classes('claw-panel')">
+        <div class="claw-header" :class="y07Classes('claw-header')">
+          <text class="claw-title" :class="y07Classes('claw-title')">Claw AI</text>
+          <div class="claw-settings-btn" @click="showClawSettings = !showClawSettings" :class="y07Classes('claw-settings-btn')"><text class="claw-close-t" :class="y07Classes('claw-close-t')">⚙</text></div>
+          <div class="claw-close" @click="clawMode = false" :class="y07Classes('claw-close')"><text class="claw-close-t" :class="y07Classes('claw-close-t')">X</text></div>
         </div>
-        <div v-if="showClawSettings" class="claw-settings-panel">
-          <div class="claw-set-row" @click="editClawApiBase">
-            <text class="claw-set-label">Base URL</text>
-            <text class="claw-set-val">{{ aiApiBase }}</text>
+        <div v-if="showClawSettings" class="claw-settings-panel" :class="y07Classes('claw-settings-panel')">
+          <div class="claw-set-row" @click="editClawApiBase" :class="y07Classes('claw-set-row')">
+            <text class="claw-set-label" :class="y07Classes('claw-set-label')">Base URL</text>
+            <text class="claw-set-val" :class="y07Classes('claw-set-val')">{{ aiApiBase }}</text>
           </div>
-          <div class="claw-set-row" @click="editClawApiKey">
-            <text class="claw-set-label">API Key</text>
-            <text class="claw-set-val">{{ aiApiKey.substring(0, 12) }}...</text>
+          <div class="claw-set-row" @click="editClawApiKey" :class="y07Classes('claw-set-row')">
+            <text class="claw-set-label" :class="y07Classes('claw-set-label')">API Key</text>
+            <text class="claw-set-val" :class="y07Classes('claw-set-val')">{{ aiApiKey.substring(0, 12) }}...</text>
           </div>
-          <div class="claw-set-actions">
-            <div class="claw-set-btn" @click="resetClawConfig"><text class="claw-set-btn-t">恢复默认</text></div>
+          <div class="claw-set-actions" :class="y07Classes('claw-set-actions')">
+            <div class="claw-set-btn" @click="resetClawConfig" :class="y07Classes('claw-set-btn')"><text class="claw-set-btn-t" :class="y07Classes('claw-set-btn-t')">恢复默认</text></div>
           </div>
         </div>
-        <scroller class="claw-output">
-          <div v-if="clawMessages.length === 0" class="claw-empty">
-            <text class="claw-empty-t">描述操作，AI 给出命令建议</text>
+        <scroller class="claw-output" :class="y07Classes('claw-output')">
+          <div v-if="clawMessages.length === 0" class="claw-empty" :class="y07Classes('claw-empty')">
+            <text class="claw-empty-t" :class="y07Classes('claw-empty-t')">描述操作，AI 给出命令建议</text>
           </div>
-          <div v-for="(m, mi) in clawMessages" :key="'cm'+mi" class="claw-msg">
-            <text class="claw-role">{{ m.role === 'user' ? '你' : 'AI' }}</text>
-            <text class="claw-content" :style="{ color: m.role === 'user' ? '#aaddff' : '#ccffcc' }">{{ m.text }}</text>
-            <div v-for="(cmd, ci) in (m.cmds || [])" :key="'cmd'+ci" class="claw-cmd-row">
-              <text class="claw-cmd-txt">$ {{ cmd.cmd }}</text>
-              <div v-if="cmd.state === 'pending'" class="claw-cmd-btn" @click="confirmCmd(mi, ci)">
-                <text class="claw-cmd-btn-t">执行</text>
+          <div v-for="(m, mi) in clawMessages" :key="'cm'+mi" class="claw-msg" :class="y07Classes('claw-msg')">
+            <text class="claw-role" :class="y07Classes('claw-role')">{{ m.role === 'user' ? '你' : 'AI' }}</text>
+            <text class="claw-content" :style="{ color: m.role === 'user' ? '#aaddff' : '#ccffcc' }" :class="y07Classes('claw-content')">{{ m.text }}</text>
+            <div v-for="(cmd, ci) in (m.cmds || [])" :key="'cmd'+ci" class="claw-cmd-row" :class="y07Classes('claw-cmd-row')">
+              <text class="claw-cmd-txt" :class="y07Classes('claw-cmd-txt')">$ {{ cmd.cmd }}</text>
+              <div v-if="cmd.state === 'pending'" class="claw-cmd-btn" @click="confirmCmd(mi, ci)" :class="y07Classes('claw-cmd-btn')">
+                <text class="claw-cmd-btn-t" :class="y07Classes('claw-cmd-btn-t')">执行</text>
               </div>
-              <text v-if="cmd.state === 'done'" class="claw-cmd-result">{{ cmd.output || '(完成)' }}</text>
+              <text v-if="cmd.state === 'done'" class="claw-cmd-result" :class="y07Classes('claw-cmd-result')">{{ cmd.output || '(完成)' }}</text>
             </div>
           </div>
-          <div v-if="clawLoading" class="claw-thinking">
-            <text class="claw-thinking-t">AI 思考中...</text>
+          <div v-if="clawLoading" class="claw-thinking" :class="y07Classes('claw-thinking')">
+            <text class="claw-thinking-t" :class="y07Classes('claw-thinking-t')">AI 思考中...</text>
           </div>
         </scroller>
-        <div class="claw-bottom">
-          <div class="claw-input-box" @click="openClawKeyboard">
-            <text class="claw-input-ph" v-if="!clawInput">输入需求...</text>
-            <text class="claw-input-val" v-if="clawInput">{{ clawInput }}</text>
+        <div class="claw-bottom" :class="y07Classes('claw-bottom')">
+          <div class="claw-input-box" @click="openClawKeyboard" :class="y07Classes('claw-input-box')">
+            <text class="claw-input-ph" v-if="!clawInput" :class="y07Classes('claw-input-ph')">输入需求...</text>
+            <text class="claw-input-val" v-if="clawInput" :class="y07Classes('claw-input-val')">{{ clawInput }}</text>
           </div>
-          <div class="claw-continue" @click="continueClawTask" v-if="clawMessages.length > 0 && !clawLoading">
-            <text class="claw-btn-t">继续</text>
+          <div class="claw-continue" @click="continueClawTask" v-if="clawMessages.length > 0 && !clawLoading" :class="y07Classes('claw-continue')">
+            <text class="claw-btn-t" :class="y07Classes('claw-btn-t')">继续</text>
           </div>
-          <div class="claw-send" @click="sendClawMessage">
-            <text class="claw-btn-t">发送</text>
+          <div class="claw-send" @click="sendClawMessage" :class="y07Classes('claw-send')">
+            <text class="claw-btn-t" :class="y07Classes('claw-btn-t')">发送</text>
           </div>
         </div>
       </div>
@@ -320,6 +320,7 @@
 
 <script>
 import { normalizeRimeState } from '../../res/rime_keyboard_core.js';
+import { nativeTarget } from '../../res/version.js';
 var _gm = null;
 function getGlobalModule() {
   if (_gm) return _gm;
@@ -546,6 +547,7 @@ export default {
   name: 'shell',
   data() {
     return {
+      isY07Portrait: nativeTarget === 'y07',
       shell: null,
       Fetch: null,
       Dbase: null,
@@ -701,6 +703,10 @@ export default {
     this.cleanup();
   },
   methods: {
+    y07Classes: function (classNames) {
+      if (!this.isY07Portrait) return '';
+      return String(classNames || '').split(/\s+/).filter(Boolean).map(function (name) { return 'y07-' + name; }).join(' ');
+    },
     _sanitizePath: function (p) {
       if (typeof p !== 'string') return '';
       if (/[;|$`(){}[\]<>#&!~*?\\\n\r]/.test(p)) return '';
@@ -1587,6 +1593,28 @@ export default {
   border-width: 1px;
   border-color: #333333;
 }
+.shell-phone-portrait { flex-direction: column; }
+.y07-left-panel { width: 100%; height: 760px; flex-shrink: 0; border-right-width: 0; }
+.y07-action-bar { height: 208px; padding-top: 83px; padding-left: 42px; padding-right: 42px; }
+.y07-action-btn,
+.y07-action-btn-sys { min-width: 156px; min-height: 125px; justify-content: center; align-items: center; }
+.y07-action-btn-text,
+.y07-sys-text { font-size: 34px; }
+.y07-display-screen { margin: 16px 42px; }
+.y07-terminal-output-line,
+.y07-terminal-status-line { font-size: 30px; line-height: 42px; }
+.y07-nav-toolbar { height: 125px; padding-left: 42px; padding-right: 42px; }
+.y07-nav-btn { min-height: 104px; }
+.y07-nav-icon { font-size: 34px; }
+.y07-keyboard-panel { width: 100%; flex: 1; }
+.y07-top-bar-container { height: 112px; }
+.y07-tab-text { font-size: 31px; }
+.y07-keys-container { padding: 8px 10px 83px; }
+.y07-key { min-height: 125px; border-radius: 18px; margin: 5px; }
+.y07-key-text { font-size: 42px; }
+.y07-special-text,
+.y07-action-text,
+.y07-small-text { font-size: 31px; }
 .left-panel {
   width: 380px;
   background-color: #0d0d0d;

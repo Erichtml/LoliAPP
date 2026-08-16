@@ -6,7 +6,76 @@
     </div>
     <image v-if="desktopImageBgEnabled && desktopImageBgSrc" class="desktop-image-bg" :src="desktopImageBgSrc" resize="cover" />
     <div v-if="desktopImageBgEnabled && desktopImageBgSrc" class="desktop-image-bg-overlay"></div>
-    <slider class="desktop-slider" vertical="true" infinite="false" :index="sliderIndex" auto-play="false" :scrollable="!lockDesktop" show-indicators="false">
+    <div v-if="isY07Portrait" class="y07-desktop-root">
+      <div v-if="!desktopImageBgEnabled || !desktopImageBgSrc" class="y07-default-wallpaper"></div>
+      <div class="y07-wallpaper-dim"></div>
+      <slider class="y07-desktop-pager" vertical="true" infinite="false" :index="y07DesktopPage" :current="y07DesktopPage" auto-play="false" show-indicators="false" @change="onY07DesktopPageChange">
+        <div class="y07-page y07-music-page">
+          <div class="y07-safe-page">
+            <div class="y07-page-handle" @click="goY07Home"><div class="y07-handle-bar"></div><text class="y07-handle-label">上滑返回</text></div>
+            <div class="y07-music-main" @touchstart="onY07PagerTouchStart($event, 'music')" @touchend="onY07PagerTouchEnd($event, 'music')">
+              <image class="y07-music-cover" :src="nowPlaying.cover || require('./src/res/desktop/music1.png')" mode="aspectFill"></image>
+              <text class="y07-music-title">{{ nowPlaying.title || '暂无正在播放' }}</text>
+              <text class="y07-music-artist">{{ nowPlaying.singer_text || '从音乐应用选择一首歌曲' }}</text>
+              <seekbar class="y07-music-seek" :min="0" :max="normalizedAudioDuration || 1" :value="currentDisplayAudioTime" active-color="#ffffff" background-color="rgba(255,255,255,0.28)" :track-size="4" :handle-size="16" handle-color="#ffffff" @changing="onAudioSeekChanging" @change="onAudioSeekChange"></seekbar>
+              <div class="y07-music-time-row"><text class="y07-music-time">{{ formatMs(currentDisplayAudioTime) }}</text><text class="y07-music-time">{{ formatMs(normalizedAudioDuration) }}</text></div>
+              <div class="y07-music-controls">
+                <div class="y07-music-secondary" @click="togglePlayMode"><text class="y07-music-secondary-txt">{{ playModeText }}</text></div>
+                <div class="y07-music-control" @click="playPrev"><image class="y07-music-control-icon" :src="require('./src/res/svg/front.png')" mode="aspectFit"></image></div>
+                <div class="y07-music-play" @click="togglePlayPause"><image class="y07-music-play-icon" :src="audioPlaying ? require('./src/res/svg/zt.png') : require('./src/res/svg/bf.png')" mode="aspectFit"></image></div>
+                <div class="y07-music-control" @click="playNext"><image class="y07-music-control-icon y07-music-next" :src="require('./src/res/svg/front.png')" mode="aspectFit"></image></div>
+                <div class="y07-music-secondary" @click="openQueueDrawer"><text class="y07-music-secondary-txt">列表</text></div>
+              </div>
+            </div>
+            <div class="y07-lyrics-panel">
+              <text v-if="parsedLyrics.length === 0" class="y07-lyric-empty">暂无歌词</text>
+              <div v-else class="y07-lyric-window"><div class="y07-lyric-track" :style="y07LyricTransform"><text v-for="(line, index) in parsedLyrics" :key="'y07l' + index" class="y07-lyric-line" :class="index === currentLyricIndex ? 'y07-lyric-active' : ''">{{ line.text || ' ' }}</text></div></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="y07-page y07-lock-page">
+          <div class="y07-safe-page" @touchstart="onY07PagerTouchStart($event, 'home')" @touchend="onY07PagerTouchEnd($event, 'home')">
+            <div class="y07-status-row">
+              <text class="y07-status-left">{{ y07WifiText }}</text>
+              <div class="y07-status-right"><text class="y07-status-item">音量 {{ y07VolumePercent }}%</text><text v-if="y07BatteryLevel >= 0" class="y07-status-item">{{ y07BatteryCharging ? '⚡ ' : '' }}{{ y07BatteryLevel }}%</text></div>
+            </div>
+            <div class="y07-clock-block"><text class="y07-clock">{{ time }}</text><text class="y07-date">{{ date }}</text></div>
+            <div class="y07-notification-area">
+              <div v-if="y07VisibleNotifications.length === 0" class="y07-no-notifications"><text class="y07-no-notifications-text">暂无通知</text></div>
+              <div v-for="(msg, index) in y07VisibleNotifications" :key="'y07n' + index" class="y07-notification-card" @touchstart="onY07NotificationTouchStart($event, index)" @touchend="onY07NotificationTouchEnd($event, index)" @click="openY07Notification(msg, index)">
+                <image v-if="msg.avatarUrl || msg.icon" class="y07-notification-icon" :src="msg.avatarUrl || msg.icon"></image>
+                <div v-else class="y07-notification-fallback" :style="{ backgroundColor: msg.color || '#5b8def' }"><text class="y07-notification-fallback-txt">{{ (msg.title || '?').slice(0, 1) }}</text></div>
+                <div class="y07-notification-content"><div class="y07-notification-title-row"><text class="y07-notification-title">{{ msg.title || '应用通知' }}</text><text class="y07-notification-time">{{ msg.time || '' }}</text></div><text class="y07-notification-desc">{{ msg.desc || '你有一条新通知' }}</text></div>
+                <div v-if="msg.count > 1" class="y07-notification-count"><text class="y07-notification-count-txt">{{ msg.count > 99 ? '99+' : msg.count }}</text></div>
+              </div>
+              <div v-if="desktopMessages.length > 4" class="y07-more-notifications" @click="y07ShowNotifications = true"><text class="y07-more-notifications-txt">还有 {{ desktopMessages.length - 4 }} 条通知</text></div>
+            </div>
+            <div class="y07-page-directions"><text class="y07-direction-text">↓ 音乐</text><div class="y07-direction-pill"></div><text class="y07-direction-text">应用 ↑</text></div>
+          </div>
+        </div>
+
+        <div class="y07-page y07-drawer-page">
+          <div class="y07-safe-page">
+            <div class="y07-page-handle" @click="goY07Home" @touchstart="onY07PagerTouchStart($event, 'drawer-handle')" @touchend="onY07PagerTouchEnd($event, 'drawer-handle')"><text class="y07-handle-label">下拉返回</text><div class="y07-handle-bar"></div></div>
+            <text class="y07-drawer-title">所有应用</text>
+            <div class="y07-app-search" @click="openY07DrawerSearch"><text class="y07-app-search-text">{{ y07AppSearch || '搜索应用' }}</text><text v-if="y07AppSearch" class="y07-app-search-clear" @click="clearY07DrawerSearch">×</text></div>
+            <scroller class="y07-app-scroll" scroll-direction="vertical" show-scrollbar="false" @scroll="onY07DrawerScroll" @touchstart="onY07PagerTouchStart($event, 'drawer-scroll')" @touchend="onY07PagerTouchEnd($event, 'drawer-scroll')">
+              <div v-for="section in y07FilteredAppSections" :key="section.key" class="y07-app-section">
+                <text class="y07-app-section-title">{{ section.label }}</text>
+                <div v-for="(row, rowIndex) in section.rows" :key="section.key + rowIndex" class="y07-app-row">
+                  <div v-for="app in row" :key="app.type" class="y07-app-item" @click="openApp(app.type)"><image class="y07-app-icon" :src="app.icon" mode="aspectFit"></image><text class="y07-app-label">{{ app.label }}</text></div>
+                  <div v-for="empty in Math.max(0, 3 - row.length)" :key="'empty' + empty" class="y07-app-item y07-app-empty"></div>
+                </div>
+              </div>
+              <div class="y07-drawer-bottom-space"></div>
+            </scroller>
+          </div>
+        </div>
+      </slider>
+    </div>
+
+    <slider v-if="!isY07Portrait" class="desktop-slider" vertical="true" infinite="false" :index="sliderIndex" auto-play="false" :scrollable="!lockDesktop" show-indicators="false">
       
       <!-- 第 1 页 -->
       <div class="page">
@@ -166,6 +235,32 @@
 
     </slider>
 
+    <div v-if="isY07Portrait && y07ShowNotifications" class="y07-sheet-root">
+      <div class="y07-sheet-scrim" @click="y07ShowNotifications = false"></div>
+      <div class="y07-sheet">
+        <div class="y07-sheet-handle"></div><div class="y07-sheet-header"><text class="y07-sheet-title">全部通知</text><text class="y07-sheet-close" @click="y07ShowNotifications = false">关闭</text></div>
+        <scroller class="y07-sheet-scroll"><div v-for="(msg, index) in desktopMessages" :key="'alln' + index" class="y07-sheet-notification" @click="openY07Notification(msg, index)"><text class="y07-sheet-notification-title">{{ msg.title || '应用通知' }}</text><text class="y07-sheet-notification-desc">{{ msg.desc || '你有一条新通知' }}</text></div></scroller>
+      </div>
+    </div>
+
+    <div v-if="isY07Portrait && showQueue" class="y07-sheet-root">
+      <div class="y07-sheet-scrim" @click="closeQueueDrawer"></div>
+      <div class="y07-sheet">
+        <div class="y07-sheet-handle"></div>
+        <div class="y07-sheet-header">
+          <text class="y07-sheet-title">播放队列 ({{ playQueue.length }})</text>
+          <text class="y07-sheet-close" @click="closeQueueDrawer">关闭</text>
+        </div>
+        <scroller ref="queueScrollerY07" class="y07-sheet-scroll">
+          <div v-if="playQueue.length === 0" class="y07-sheet-empty"><text class="y07-sheet-notification-desc">队列为空，请从音乐应用添加</text></div>
+          <div v-for="(qs, qi) in playQueue" :key="'y07q' + qi" class="y07-sheet-notification" :class="qi === playQueueIdx ? 'y07-queue-active' : ''" @click="jumpToQueue(qi)">
+            <div class="y07-queue-main"><text class="y07-sheet-notification-title">{{ qs.title || '未知歌曲' }}</text><text class="y07-sheet-notification-desc">{{ qs.singer_text || '未知歌手' }}</text></div>
+            <text class="y07-queue-remove" @click="removeDesktopQueueItem(qi)">移除</text>
+          </div>
+        </scroller>
+      </div>
+    </div>
+
     <div v-if="showLockDialog" class="update-popup-overlay" @click="cancelLockDesktop">
       <div class="update-popup-card" @click.stop="">
         <text class="popup-title">是否锁定在播控页面？</text>
@@ -309,11 +404,51 @@ import {
   readDesktopActivity,
   writeDesktopRuntimeStatus
 } from '../../res/activity-status.js';
-import { APP_VERSION2_URL, createAppDownloadUrl } from '../../res/base.js';
-import { nowVersion, isCvi } from '../../res/version.js';
+import { APP_VERSION2_URL, createAppDownloadUrl, openKeyboard } from '../../res/base.js';
+import { nowVersion, isCvi, nativeTarget } from '../../res/version.js';
+import { createUiProfile, y07StaticProfile } from '../../res/ui_profile.js';
 
 // Dbase.appendLog 是同步落盘（ensure_directory + fopen/fwrite/fclose），排查启动耗时才打开
 const DESKTOP_TRACE = false;
+
+function chunkApps(items) {
+  var rows = [];
+  for (var i = 0; i < items.length; i += 3) rows.push(items.slice(i, i + 3));
+  return rows;
+}
+
+function buildY07AppSections() {
+  return [
+    { key: 'communication', label: '通信', apps: [
+      { type: 'chaty', label: 'Chatty', icon: require('./src/res/desktop/chaty1.png') },
+      { type: 'qq', label: '笔上 QQ', icon: require('./src/res/desktop/qq2.png') },
+      { type: 'claude', label: 'AI 聊天', icon: require('./src/res/desktop/ai5.png') },
+      { type: 'assis', label: '千问助手', icon: require('./src/res/desktop/assis0.png') }
+    ] },
+    { key: 'media', label: '媒体', apps: [
+      { type: 'music', label: 'QQ 音乐', icon: require('./src/res/desktop/music1.png') },
+      { type: 'wyyyy', label: '网易云', icon: require('./src/res/desktop/wyyyy0.png') },
+      { type: 'bilibili', label: '哔哩', icon: require('./src/res/desktop/bili5.png') },
+      { type: 'onion', label: '洋葱', icon: require('./src/res/desktop/onion0.png') },
+      { type: 'camera', label: '相机', icon: require('./src/res/desktop/xj1.png') },
+      { type: 'gallery', label: '相册', icon: require('./src/res/desktop/xc1.png') }
+    ] },
+    { key: 'reading', label: '阅读', apps: [
+      { type: 'fanqie', label: '番茄小说', icon: require('./src/res/desktop/fanqie3.png') },
+      { type: 'comic', label: '漫画', icon: require('./src/res/desktop/comic2.png') },
+      { type: 'browser', label: '浏览器', icon: require('./src/res/desktop/browser1.png') }
+    ] },
+    { key: 'tools', label: '工具', apps: [
+      { type: 'tools', label: '工具箱', icon: require('./src/res/desktop/tools0.png') },
+      { type: 'files', label: '文件管理', icon: require('./src/res/desktop/files1.png') },
+      { type: 'shell', label: '终端', icon: require('./src/res/desktop/shell1.png'), shellOnly: true }
+    ] },
+    { key: 'system', label: '系统', apps: [
+      { type: 'settings', label: '系统设置', icon: require('./src/res/desktop/settings1.png') },
+      { type: 'shop', label: '应用商店', icon: require('./src/res/desktop/shop2.png') }
+    ] }
+  ];
+}
 
 export default {
   name: 'desktop',
@@ -323,6 +458,21 @@ export default {
     return {
       appVersion: nowVersion || 'V1.2.0',
       desktopMessages: [],
+      isY07Portrait: nativeTarget === 'y07',
+      y07UiProfile: y07StaticProfile(),
+      y07DesktopPage: 1,
+      y07AppSearch: '',
+      y07AppSections: buildY07AppSections(),
+      y07ShowNotifications: false,
+      y07NotificationTouch: null,
+      y07NotificationDismissAt: 0,
+      y07PagerTouch: null,
+      y07DrawerOffset: 0,
+      y07BatteryLevel: -1,
+      y07BatteryCharging: false,
+      y07WifiText: 'Wi-Fi --',
+      y07VolumePercent: 0,
+      y07StatusTimer: null,
       time: '12:00', 
       date: '10 月 24 日 星期四', 
       timer: null,
@@ -427,6 +577,24 @@ export default {
       if (/^https?:\/\//i.test(p)) return p;
       if (/^file:\/\//i.test(p)) return p;
       return 'file://' + p;
+    },
+    y07VisibleNotifications() {
+      return Array.isArray(this.desktopMessages) ? this.desktopMessages.slice(0, 4) : [];
+    },
+    y07FilteredAppSections() {
+      var keyword = String(this.y07AppSearch || '').trim().toLowerCase();
+      var shellEnabled = !!this.enableShell;
+      return (this.y07AppSections || []).map(function (section) {
+        var apps = (section.apps || []).filter(function (app) {
+          if (app.shellOnly && !shellEnabled) return false;
+          return !keyword || String(app.label || '').toLowerCase().indexOf(keyword) !== -1;
+        });
+        return { key: section.key, label: section.label, apps: apps, rows: chunkApps(apps) };
+      }).filter(function (section) { return section.apps.length > 0; });
+    },
+    y07LyricTransform() {
+      var index = Math.max(0, Number(this.currentLyricIndex || 0));
+      return { transform: 'translateY(' + (-index * 78) + 'px)' };
     }
   },
 
@@ -469,6 +637,7 @@ export default {
     if (this.timer) clearInterval(this.timer);
     if (this.updateTimer) clearInterval(this.updateTimer);
     if (this.audioInfoTimer) clearInterval(this.audioInfoTimer);
+    if (this.y07StatusTimer) clearInterval(this.y07StatusTimer);
     this.stopDlPoll();
     this.clearStartupTimers();
     this.stopDesktopStatusMonitor();
@@ -503,6 +672,128 @@ export default {
       }
       this.audioPosition = val;
     },
+    onY07DesktopPageChange(event) {
+      var index = event && event.index !== undefined ? Number(event.index) :
+        (event && event.detail && event.detail.index !== undefined ? Number(event.detail.index) : 1);
+      if (!isFinite(index)) index = 1;
+      this.y07DesktopPage = Math.max(0, Math.min(2, Math.round(index)));
+    },
+    goY07Home() {
+      this.y07DesktopPage = 1;
+    },
+    async openY07DrawerSearch() {
+      try {
+        var result = await openKeyboard(this.y07AppSearch || '', {
+          eventName: 'y07_app_search_' + Date.now(),
+          loadOptions: { inputMode: 'text', placeholder: '搜索应用' }
+        });
+        if (result !== null && result !== undefined) this.y07AppSearch = String(result);
+      } catch (e) {}
+    },
+    clearY07DrawerSearch(event) {
+      this.y07AppSearch = '';
+      if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+    },
+    y07TouchX(event) {
+      var touch = event && event.changedTouches && event.changedTouches[0] ? event.changedTouches[0] :
+        (event && event.touches && event.touches[0] ? event.touches[0] : event || {});
+      var value = touch.pageX !== undefined ? touch.pageX : (touch.screenX !== undefined ? touch.screenX : touch.clientX);
+      return isFinite(Number(value)) ? Number(value) : 0;
+    },
+    y07TouchY(event) {
+      var touch = event && event.changedTouches && event.changedTouches[0] ? event.changedTouches[0] :
+        (event && event.touches && event.touches[0] ? event.touches[0] : event || {});
+      var value = touch.pageY !== undefined ? touch.pageY : (touch.screenY !== undefined ? touch.screenY : touch.clientY);
+      return isFinite(Number(value)) ? Number(value) : 0;
+    },
+    onY07DrawerScroll(event) {
+      var offset = event && event.contentOffset && Number(event.contentOffset.y);
+      if (!isFinite(offset) && event && event.detail && event.detail.contentOffset) {
+        offset = Number(event.detail.contentOffset.y);
+      }
+      if (isFinite(offset)) this.y07DrawerOffset = offset;
+    },
+    onY07PagerTouchStart(event, zone) {
+      this.y07PagerTouch = {
+        zone: String(zone || ''),
+        x: this.y07TouchX(event),
+        y: this.y07TouchY(event),
+        page: this.y07DesktopPage
+      };
+    },
+    onY07PagerTouchEnd(event, zone) {
+      var state = this.y07PagerTouch;
+      this.y07PagerTouch = null;
+      if (!state || state.zone !== String(zone || '')) return;
+      var dx = this.y07TouchX(event) - state.x;
+      var dy = this.y07TouchY(event) - state.y;
+      if (Math.abs(dy) < 120 || Math.abs(dy) < Math.abs(dx) * 1.25) return;
+      var direction = dy < 0 ? 1 : -1;
+      if (state.zone === 'music' && direction !== 1) return;
+      if ((state.zone === 'drawer-handle' || state.zone === 'drawer-scroll') && direction !== -1) return;
+      if (state.zone === 'drawer-scroll' && Math.abs(Number(this.y07DrawerOffset) || 0) > 4) return;
+      this.y07DesktopPage = Math.max(0, Math.min(2, Number(state.page) + direction));
+    },
+    onY07NotificationTouchStart(event, index) {
+      this.y07NotificationTouch = { index: index, x: this.y07TouchX(event), at: Date.now() };
+    },
+    onY07NotificationTouchEnd(event, index) {
+      var state = this.y07NotificationTouch;
+      this.y07NotificationTouch = null;
+      if (!state || state.index !== index) return;
+      var delta = this.y07TouchX(event) - state.x;
+      if (Math.abs(delta) < 64) return;
+      this.y07NotificationDismissAt = Date.now();
+      if (index >= 0 && index < this.desktopMessages.length) {
+        this.desktopMessages.splice(index, 1);
+        try { if (this.$Dbase) this.$Dbase.write('ob_desktop_messages', this.desktopMessages); } catch (e) {}
+      }
+    },
+    openY07Notification(msg, index) {
+      if (Date.now() - Number(this.y07NotificationDismissAt || 0) < 450) return;
+      this.y07ShowNotifications = false;
+      this.handleMessageClick(msg, index);
+    },
+    startY07StatusMonitor() {
+      if (!this.isY07Portrait) return;
+      if (this.y07StatusTimer) clearInterval(this.y07StatusTimer);
+      this.refreshY07SystemStatus();
+      var self = this;
+      this.y07StatusTimer = setInterval(function () { self.refreshY07SystemStatus(); }, 30000);
+    },
+    async refreshY07SystemStatus() {
+      if (!this.isY07Portrait) return;
+      try {
+        if (this.Shell && typeof this.Shell.getScreenSize === 'function') {
+          var screen = this.Shell.getScreenSize();
+          this.y07UiProfile = createUiProfile(screen || {});
+          this.isY07Portrait = this.y07UiProfile.formFactor === 'compact-portrait';
+        }
+      } catch (e) {}
+      try {
+        if (this.Shell && typeof this.Shell.getBatteryInfoAsync === 'function') {
+          var battery = await this.Shell.getBatteryInfoAsync();
+          var level = Number(battery && (battery.level !== undefined ? battery.level : battery.capacity));
+          if (isFinite(level)) this.y07BatteryLevel = Math.max(0, Math.min(100, Math.round(level)));
+          var state = String(battery && (battery.status || battery.state) || '').toLowerCase();
+          this.y07BatteryCharging = state === 'charging' || state === 'full';
+        }
+      } catch (e) {}
+      try {
+        if (this.Shell && typeof this.Shell.wifiStatus === 'function') {
+          var wifi = this.Shell.wifiStatus();
+          if (wifi && typeof wifi.then === 'function') wifi = await wifi;
+          var output = String(wifi && wifi.output !== undefined ? wifi.output : wifi || '');
+          var match = output.match(/ssid[=:\s]+([^\n]+)/i);
+          this.y07WifiText = match && match[1] ? String(match[1]).trim().slice(0, 18) : (output && !/disconnected|inactive/i.test(output) ? 'Wi-Fi 已连接' : 'Wi-Fi --');
+        }
+      } catch (e) {}
+      try {
+        var custom = typeof $falcon !== 'undefined' && $falcon.env ? $falcon.env.custom : null;
+        var volume = Number(custom && custom.volumeValue);
+        if (isFinite(volume)) this.y07VolumePercent = Math.round(Math.max(0, Math.min(1, volume)) * 100);
+      } catch (e) {}
+    },
     getIslandIcon(data) {
       if (!data) return require('./src/res/desktop/settings1.png');
       var avatarUrl = typeof data.avatarUrl === 'string' ? data.avatarUrl.trim() : '';
@@ -523,6 +814,10 @@ export default {
       }
       this.syncDesktopRuntimeStatus();
       this.loadEnableShell();
+      if (this.isY07Portrait) {
+        this.y07DesktopPage = 1;
+        this.refreshY07SystemStatus();
+      }
     },
     resetDesktopTraceSession(reason) {
       var now = Date.now();
@@ -646,6 +941,7 @@ export default {
     },
 
     onCoverClick() {
+      if (this.isY07Portrait) return;
       this.coverClickCount++;
       if (this.coverClickCount >= 5) {
         this.coverClickCount = 0;
@@ -740,6 +1036,7 @@ export default {
         'tools': 'apps_tools', 'shell': 'tools_shell', 'onion': 'apps_onion'
       };
       if (routes[type] && typeof $falcon !== 'undefined') {
+        if (this.isY07Portrait) this.y07DesktopPage = 1;
         if (type === 'qq' && this.clearQQDesktopMessages) {
           this.clearQQDesktopMessages();
         }
@@ -791,6 +1088,7 @@ export default {
         if (actualM.Shell) this.Shell = actualM.Shell;
         else if (M.Shell) this.Shell = M.Shell;
       }
+      if (this.isY07Portrait) this.startY07StatusMonitor();
 
       if (this.initQQBackground) {
         this.logDesktopTrace('initQQBackground_begin');
@@ -1626,4 +1924,92 @@ export default {
 .cp-btn-active { background-color: rgba(10, 132, 255, 0.15); border-width: 1px; border-color: rgba(10, 132, 255, 0.3); }
 .cp-btn-icon { width: 32px; height: 32px; margin-bottom: 8px; opacity: 0.9; }
 .cp-btn-txt { color: #ffffff; font-size: 14px; font-weight: 600; }
+
+/* Y07 compact portrait desktop uses Falcon's 936px logical width.  Values
+   below are Android-style dp values scaled by 936 / 360. */
+.y07-desktop-root { position: absolute; left: 0; right: 0; top: 0; bottom: 0; z-index: 2; background-color: #11131a; }
+.y07-default-wallpaper { position: absolute; left: 0; right: 0; top: 0; bottom: 0; background-color: #172033; }
+.y07-wallpaper-dim { position: absolute; left: 0; right: 0; top: 0; bottom: 0; background-color: rgba(0,0,0,0.28); }
+.y07-desktop-pager, .y07-page { width: 100%; height: 100%; }
+.y07-safe-page { width: 100%; height: 100%; padding-top: 83px; padding-bottom: 83px; padding-left: 42px; padding-right: 42px; box-sizing: border-box; }
+.y07-page-handle { width: 100%; min-height: 84px; justify-content: center; align-items: center; flex-shrink: 0; }
+.y07-handle-bar { width: 104px; height: 10px; border-radius: 5px; background-color: rgba(255,255,255,0.68); }
+.y07-handle-label { color: rgba(255,255,255,0.72); font-size: 29px; margin-top: 10px; }
+.y07-music-main { width: 100%; align-items: center; flex-shrink: 0; }
+.y07-music-cover { width: 520px; height: 520px; border-radius: 52px; background-color: #272a32; margin-top: 18px; margin-bottom: 34px; }
+.y07-music-title { width: 100%; color: #ffffff; font-size: 52px; font-weight: 700; text-align: center; lines: 1; text-overflow: ellipsis; }
+.y07-music-artist { width: 100%; color: rgba(255,255,255,0.68); font-size: 34px; text-align: center; margin-top: 13px; lines: 1; text-overflow: ellipsis; }
+.y07-music-seek { width: 100%; height: 76px; margin-top: 20px; }
+.y07-music-time-row { width: 100%; height: 36px; flex-direction: row; justify-content: space-between; }
+.y07-music-time { color: rgba(255,255,255,0.7); font-size: 28px; }
+.y07-music-controls { width: 100%; height: 146px; flex-direction: row; align-items: center; justify-content: space-between; margin-top: 13px; }
+.y07-music-control, .y07-music-secondary { width: 125px; height: 125px; justify-content: center; align-items: center; }
+.y07-music-play { width: 146px; height: 146px; border-radius: 73px; background-color: rgba(255,255,255,0.15); justify-content: center; align-items: center; }
+.y07-music-control-icon { width: 73px; height: 73px; opacity: 0.92; }
+.y07-music-next { transform: rotate(180deg); }
+.y07-music-play-icon { width: 94px; height: 94px; }
+.y07-music-secondary-txt { color: #ffffff; font-size: 31px; }
+.y07-lyrics-panel { flex: 1; min-height: 260px; width: 100%; margin-top: 26px; overflow: hidden; justify-content: center; align-items: center; }
+.y07-lyric-window { width: 100%; height: 100%; overflow: hidden; position: relative; }
+.y07-lyric-track { width: 100%; position: absolute; top: 120px; transition-property: transform; transition-duration: 300ms; }
+.y07-lyric-line { width: 100%; height: 78px; line-height: 78px; color: rgba(255,255,255,0.4); font-size: 34px; text-align: center; lines: 1; text-overflow: ellipsis; }
+.y07-lyric-active { color: #ffffff; font-size: 42px; font-weight: 600; }
+.y07-lyric-empty { color: rgba(255,255,255,0.55); font-size: 34px; }
+
+.y07-status-row { width: 100%; height: 84px; flex-direction: row; align-items: center; justify-content: space-between; }
+.y07-status-left, .y07-status-item { color: rgba(255,255,255,0.88); font-size: 31px; }
+.y07-status-right { flex-direction: row; align-items: center; }
+.y07-status-item { margin-left: 24px; }
+.y07-clock-block { width: 100%; align-items: center; margin-top: 62px; margin-bottom: 76px; }
+.y07-clock { color: #ffffff; font-size: 210px; font-weight: 200; line-height: 230px; letter-spacing: -4px; }
+.y07-date { color: rgba(255,255,255,0.86); font-size: 42px; margin-top: 10px; }
+.y07-notification-area { width: 100%; flex: 1; }
+.y07-no-notifications { flex: 1; min-height: 240px; justify-content: center; align-items: center; }
+.y07-no-notifications-text { color: rgba(255,255,255,0.55); font-size: 36px; }
+.y07-notification-card { width: 100%; min-height: 156px; border-radius: 42px; background-color: rgba(245,246,250,0.94); margin-bottom: 20px; padding: 22px 26px; flex-direction: row; align-items: center; }
+.y07-notification-icon, .y07-notification-fallback { width: 94px; height: 94px; border-radius: 47px; margin-right: 24px; flex-shrink: 0; }
+.y07-notification-fallback { justify-content: center; align-items: center; }
+.y07-notification-fallback-txt { color: #ffffff; font-size: 42px; font-weight: 600; }
+.y07-notification-content { flex: 1; min-width: 0; }
+.y07-notification-title-row { width: 100%; flex-direction: row; align-items: center; justify-content: space-between; }
+.y07-notification-title { flex: 1; color: #17181c; font-size: 39px; font-weight: 600; lines: 1; text-overflow: ellipsis; }
+.y07-notification-time { color: #747780; font-size: 28px; margin-left: 18px; }
+.y07-notification-desc { width: 100%; color: #5f626b; font-size: 32px; margin-top: 10px; lines: 1; text-overflow: ellipsis; }
+.y07-notification-count { min-width: 58px; height: 58px; border-radius: 29px; background-color: #4f67d8; margin-left: 18px; padding-left: 13px; padding-right: 13px; justify-content: center; align-items: center; }
+.y07-notification-count-txt { color: #ffffff; font-size: 26px; }
+.y07-more-notifications { width: 100%; min-height: 104px; justify-content: center; align-items: center; }
+.y07-more-notifications-txt { color: #ffffff; font-size: 32px; }
+.y07-page-directions { width: 100%; height: 76px; flex-direction: row; align-items: center; justify-content: center; flex-shrink: 0; }
+.y07-direction-text { color: rgba(255,255,255,0.68); font-size: 28px; }
+.y07-direction-pill { width: 13px; height: 13px; border-radius: 7px; background-color: rgba(255,255,255,0.82); margin-left: 30px; margin-right: 30px; }
+
+.y07-drawer-title { color: #ffffff; font-size: 62px; font-weight: 700; margin-top: 18px; margin-bottom: 26px; }
+.y07-app-search { width: 100%; height: 125px; border-radius: 62px; padding-left: 42px; padding-right: 26px; background-color: rgba(255,255,255,0.12); flex-direction: row; align-items: center; margin-bottom: 28px; }
+.y07-app-search-text { flex: 1; color: rgba(255,255,255,0.72); font-size: 36px; }
+.y07-app-search-clear { width: 94px; height: 94px; line-height: 94px; text-align: center; color: #ffffff; font-size: 52px; }
+.y07-app-scroll { flex: 1; width: 100%; }
+.y07-app-section { width: 100%; margin-bottom: 22px; }
+.y07-app-section-title { color: rgba(255,255,255,0.62); font-size: 38px; margin-left: 8px; margin-bottom: 18px; }
+.y07-app-row { width: 100%; flex-direction: row; justify-content: space-between; }
+.y07-app-item { width: 260px; min-height: 230px; align-items: center; justify-content: flex-start; padding-top: 12px; margin-bottom: 20px; }
+.y07-app-empty { opacity: 0; }
+.y07-app-icon { width: 150px; height: 150px; border-radius: 36px; background-color: rgba(255,255,255,0.08); }
+.y07-app-label { width: 240px; color: #ffffff; font-size: 38px; text-align: center; margin-top: 16px; lines: 1; text-overflow: ellipsis; }
+.y07-drawer-bottom-space { height: 100px; }
+
+.y07-sheet-root { position: fixed; left: 0; right: 0; top: 0; bottom: 0; z-index: 5200; justify-content: flex-end; }
+.y07-sheet-scrim { position: absolute; left: 0; right: 0; top: 0; bottom: 0; background-color: rgba(0,0,0,0.6); }
+.y07-sheet { width: 100%; height: 1350px; border-top-left-radius: 62px; border-top-right-radius: 62px; background-color: #202126; padding: 31px 42px 83px; }
+.y07-sheet-handle { width: 104px; height: 10px; border-radius: 5px; background-color: #747780; align-self: center; margin-bottom: 28px; }
+.y07-sheet-header { width: 100%; height: 110px; flex-direction: row; align-items: center; justify-content: space-between; }
+.y07-sheet-title { color: #ffffff; font-size: 52px; font-weight: 600; }
+.y07-sheet-close { min-width: 125px; height: 100px; line-height: 100px; text-align: right; color: #7aa2ff; font-size: 34px; }
+.y07-sheet-scroll { flex: 1; width: 100%; }
+.y07-sheet-notification { width: 100%; min-height: 146px; border-radius: 31px; background-color: #2b2d34; padding: 24px 30px; margin-bottom: 20px; }
+.y07-sheet-notification-title { color: #ffffff; font-size: 39px; font-weight: 600; lines: 1; text-overflow: ellipsis; }
+.y07-sheet-notification-desc { color: #a7aab3; font-size: 31px; margin-top: 10px; lines: 2; text-overflow: ellipsis; }
+.y07-sheet-empty { min-height: 240px; justify-content: center; align-items: center; }
+.y07-queue-active { border-width: 3px; border-color: #4f8cff; }
+.y07-queue-main { flex: 1; min-width: 0; }
+.y07-queue-remove { width: 125px; min-height: 100px; line-height: 100px; text-align: right; color: #ff7a8a; font-size: 31px; }
 </style>

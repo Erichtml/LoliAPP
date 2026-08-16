@@ -1,5 +1,5 @@
 <template>
-  <div class="page">
+  <div class="page" :class="isY07Portrait ? 'fmmpeg-y07-landscape' : ''" :style="y07PageStyle">
     <hole class="video-hole" />
 
     <div class="dark-overlay" v-if="isDarkMode && !showEndScreen" @click="onScreenTap"></div>
@@ -72,6 +72,8 @@
 </template>
 
 <script>
+import { nativeTarget } from '../../res/version.js';
+
 export default {
   data() {
     return {
@@ -97,10 +99,15 @@ export default {
       playStartTime: 0,
       hasReceivedFrame: false,
       errorCheckCount: 0,
+      isY07Portrait: nativeTarget === 'y07',
     };
   },
 
   computed: {
+    y07PageStyle() {
+      if (!this.isY07Portrait) return {};
+      return { position: 'absolute', left: '0px', top: '0px', width: '1994px', height: '936px', transform: 'translateX(936px) rotate(90deg)', transformOrigin: '0 0' };
+    },
     currentDisplayTime() { return (this.isDragging || this.isSeeking) ? this.dragTime : this.currentTime; },
     playbackRateLabel() {
       return this.playbackRates[this.playbackRateIndex].toFixed(2) + 'x';

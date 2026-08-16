@@ -1,35 +1,35 @@
 <template>
-  <scroller class="page-scroll">
-    <div class="page">
-      <div class="card">
-        <text class="title">WebUI 安装器</text>
-        <text class="status">{{ statusText }}</text>
-        <div class="progress-track">
-          <div class="progress-fill" :style="{ width: progress + '%' }"></div>
+  <scroller class="page-scroll" :class="compactPortrait ? 'y07-portrait-page webui-y07-portrait' : ''">
+    <div class="page" :class="y07Classes('page')">
+      <div class="card" :class="y07Classes('card')">
+        <text class="title" :class="y07Classes('title')">WebUI 安装器</text>
+        <text class="status" :class="y07Classes('status')">{{ statusText }}</text>
+        <div class="progress-track" :class="y07Classes('progress-track')">
+          <div class="progress-fill" :style="{ width: progress + '%' }" :class="y07Classes('progress-fill')"></div>
         </div>
-        <text class="progress-text">{{ progress }}%</text>
+        <text class="progress-text" :class="y07Classes('progress-text')">{{ progress }}%</text>
 
-        <div v-if="hostWarnings.length" class="warn-box">
-          <text class="warn-title">环境提示</text>
-          <text v-for="(item, index) in hostWarnings" :key="index" class="warn-text">{{ item }}</text>
+        <div v-if="hostWarnings.length" class="warn-box" :class="y07Classes('warn-box')">
+          <text class="warn-title" :class="y07Classes('warn-title')">环境提示</text>
+          <text v-for="(item, index) in hostWarnings" :key="index" class="warn-text" :class="y07Classes('warn-text')">{{ item }}</text>
         </div>
 
-        <scroller class="log-box" scrollDirection="vertical">
-          <text v-for="(line, index) in logs" :key="index" class="log-line">{{ line }}</text>
+        <scroller class="log-box" scrollDirection="vertical" :class="y07Classes('log-box')">
+          <text v-for="(line, index) in logs" :key="index" class="log-line" :class="y07Classes('log-line')">{{ line }}</text>
         </scroller>
 
-        <div class="actions">
-          <div class="btn btn-primary" @click="startBootstrap(true)">
-            <text class="btn-text">{{ busy ? '处理中...' : '重试' }}</text>
+        <div class="actions" :class="y07Classes('actions')">
+          <div class="btn btn-primary" @click="startBootstrap(true)" :class="y07Classes('btn btn-primary')">
+            <text class="btn-text" :class="y07Classes('btn-text')">{{ busy ? '处理中...' : '重试' }}</text>
           </div>
-          <div class="btn btn-reinstall" @click="reinstall">
-            <text class="btn-text">{{ reinstalling ? '重新安装中...' : '重新安装' }}</text>
+          <div class="btn btn-reinstall" @click="reinstall" :class="y07Classes('btn btn-reinstall')">
+            <text class="btn-text" :class="y07Classes('btn-text')">{{ reinstalling ? '重新安装中...' : '重新安装' }}</text>
           </div>
-          <div class="btn btn-secondary" @click="openBrowser">
-            <text class="btn-text">直接打开</text>
+          <div class="btn btn-secondary" @click="openBrowser" :class="y07Classes('btn btn-secondary')">
+            <text class="btn-text" :class="y07Classes('btn-text')">直接打开</text>
           </div>
-          <div class="btn btn-danger" @click="forceCloseBrowser">
-            <text class="btn-text">{{ cleaning ? '清理中...' : '关闭并清理' }}</text>
+          <div class="btn btn-danger" @click="forceCloseBrowser" :class="y07Classes('btn btn-danger')">
+            <text class="btn-text" :class="y07Classes('btn-text')">{{ cleaning ? '清理中...' : '关闭并清理' }}</text>
           </div>
         </div>
       </div>
@@ -38,6 +38,7 @@
 </template>
 
 <script>
+import { compactPortraitPageMixin } from '../../res/compact_portrait_page.js';
 const BUNDLE_URL = 'https://sq.loliyo.cc/a/posc/a.tar'
 const ARCHIVE_PATH = '/userdisk/a.tar'
 const ROOTFS_BASE = '/userdisk/chroot/rootfs'
@@ -66,6 +67,7 @@ function nowText() {
 }
 
 export default {
+  mixins: [compactPortraitPageMixin],
   name: 'apps_webui',
   data() {
     return {
@@ -534,6 +536,20 @@ export default {
 </script>
 
 <style scoped>
+@import "../../styles/y07-portrait.css";
+
+.webui-y07-portrait { width:936px; height:1994px; padding-top:83px; padding-left:42px; padding-right:42px; padding-bottom:83px; }
+.y07-page { width:852px; min-height:1828px; padding:0; }
+.y07-card { width:852px; min-height:900px; border-radius:36px; padding:34px; }
+.y07-title { font-size:48px; line-height:62px; }
+.y07-status { font-size:32px; line-height:44px; }
+.y07-progress-track { width:784px; height:20px; border-radius:10px; }
+.y07-progress-text { font-size:30px; }
+.y07-log-box { width:784px; height:720px; border-radius:24px; padding:24px; }
+.y07-log-line { font-size:28px; line-height:40px; }
+.y07-actions { width:784px; flex-direction:column; }
+.y07-btn { width:784px; min-height:125px; border-radius:24px; margin-bottom:16px; }
+.y07-btn-text { font-size:32px; }
 .page-scroll {
   width: 100%;
   height: 100%;

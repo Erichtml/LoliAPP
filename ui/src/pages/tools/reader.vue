@@ -1,55 +1,55 @@
 <template>
-  <div class="app">
-    <div class="reader-page-shell" :style="pageBrightnessStyle">
+  <div class="app" :class="compactPortrait ? 'y07-portrait-page reader-y07-portrait' : ''">
+    <div class="reader-page-shell" :style="pageBrightnessStyle" :class="y07Classes('reader-page-shell')">
 
-    <div v-if="readerInitError" class="reader-init-error">
-      <text class="reader-init-title">文件组件未就绪</text>
-      <text class="reader-init-desc">请稍后重试，当前文件尚未读取</text>
-      <div class="reader-init-retry" @click="retryReaderLoad"><text class="reader-init-retry-text">重试</text></div>
+    <div v-if="readerInitError" class="reader-init-error" :class="y07Classes('reader-init-error')">
+      <text class="reader-init-title" :class="y07Classes('reader-init-title')">文件组件未就绪</text>
+      <text class="reader-init-desc" :class="y07Classes('reader-init-desc')">请稍后重试，当前文件尚未读取</text>
+      <div class="reader-init-retry" @click="retryReaderLoad" :class="y07Classes('reader-init-retry')"><text class="reader-init-retry-text" :class="y07Classes('reader-init-retry-text')">重试</text></div>
     </div>
 
     <!-- ===== 默认隐藏的覆盖控制栏 ===== -->
     <div v-if="false && controlsVisible"
       :class="['panel-shell', handMode === 'left' ? 'panel-left' : handMode === 'full' ? 'panel-full' : 'panel-right']">
       <scroller class="panel"
-        show-scrollbar="false" over-scroll="30" over-fling="30">
-        <div class="panel-content">
+        show-scrollbar="false" over-scroll="30" over-fling="30" :class="y07Classes('panel')">
+        <div class="panel-content" :class="y07Classes('panel-content')">
       <!-- 书籍信息 -->
-      <div class="p-header">
-        <div class="panel-title-row">
-          <text class="panel-kicker">阅读设置</text>
-          <div class="p-close" @click="hideControls"><text class="p-bt">收起</text></div>
+      <div class="p-header" :class="y07Classes('p-header')">
+        <div class="panel-title-row" :class="y07Classes('panel-title-row')">
+          <text class="panel-kicker" :class="y07Classes('panel-kicker')">阅读设置</text>
+          <div class="p-close" @click="hideControls" :class="y07Classes('p-close')"><text class="p-bt" :class="y07Classes('p-bt')">收起</text></div>
         </div>
-        <text class="p-title">{{ bookTitle }}</text>
-        <div class="reader-meta-row">
-          <div class="reader-meta-pill">
-            <text class="reader-meta-text">{{ fileSize }}</text>
+        <text class="p-title" :class="y07Classes('p-title')">{{ bookTitle }}</text>
+        <div class="reader-meta-row" :class="y07Classes('reader-meta-row')">
+          <div class="reader-meta-pill" :class="y07Classes('reader-meta-pill')">
+            <text class="reader-meta-text" :class="y07Classes('reader-meta-text')">{{ fileSize }}</text>
           </div>
-          <div class="reader-meta-pill reader-meta-pill-active">
-            <text class="reader-meta-text reader-meta-text-active">{{ progressPercent }}%</text>
+          <div class="reader-meta-pill reader-meta-pill-active" :class="y07Classes('reader-meta-pill reader-meta-pill-active')">
+            <text class="reader-meta-text reader-meta-text-active" :class="y07Classes('reader-meta-text reader-meta-text-active')">{{ progressPercent }}%</text>
           </div>
         </div>
-        <div class="prog-bg">
-          <div class="prog-fill" :style="{width: progressPercent + '%'}"></div>
+        <div class="prog-bg" :class="y07Classes('prog-bg')">
+          <div class="prog-fill" :style="{width: progressPercent + '%'}" :class="y07Classes('prog-fill')"></div>
         </div>
-        <text class="prog-info">{{ fileSize }}  ·  {{ progressPercent }}%  ·  分页{{ paginationProgress }}%</text>
+        <text class="prog-info" :class="y07Classes('prog-info')">{{ fileSize }}  ·  {{ progressPercent }}%  ·  分页{{ paginationProgress }}%</text>
       </div>
 
-      <div class="sep"></div>
+      <div class="sep" :class="y07Classes('sep')"></div>
 
-      <text class="group-title">翻页</text>
+      <text class="group-title" :class="y07Classes('group-title')">翻页</text>
 
       <!-- 翻页控制 -->
-      <div class="p-row p-nav-row">
-        <div class="p-btn nav-btn" @click="prevPage"><text class="p-bt">◀</text></div>
-        <text class="p-val" style="flex:1">{{ currentPage }}/{{ totalPages }}</text>
-        <div class="p-btn nav-btn" @click="nextPage"><text class="p-bt">▶</text></div>
+      <div class="p-row p-nav-row" :class="y07Classes('p-row p-nav-row')">
+        <div class="p-btn nav-btn" @click="prevPage" :class="y07Classes('p-btn nav-btn')"><text class="p-bt" :class="y07Classes('p-bt')">◀</text></div>
+        <text class="p-val" style="flex:1" :class="y07Classes('p-val')">{{ currentPage }}/{{ totalPages }}</text>
+        <div class="p-btn nav-btn" @click="nextPage" :class="y07Classes('p-btn nav-btn')"><text class="p-bt" :class="y07Classes('p-bt')">▶</text></div>
       </div>
 
-      <div class="sep"></div>
+      <div class="sep" :class="y07Classes('sep')"></div>
 
-          <text class="group-title">更多模式</text>
-          <div class="hand-switch">
+          <text class="group-title" :class="y07Classes('group-title')">更多模式</text>
+          <div class="hand-switch" :class="y07Classes('hand-switch')">
             <div :class="['hand-btn', handMode === 'left' ? 'hand-btn-active' : '']" @click="confirmHandModeChange('left')">
               <text :class="['hand-text', handMode === 'left' ? 'hand-text-active' : '']">左手模式</text>
             </div>
@@ -61,98 +61,98 @@
             </div>
           </div>
 
-      <div class="sep"></div>
+      <div class="sep" :class="y07Classes('sep')"></div>
 
-      <text class="group-title">目录</text>
-      <div v-if="chapterIndex.length === 0" class="chapter-empty">
-        <text class="chapter-empty-text">未找到章节目录</text>
+      <text class="group-title" :class="y07Classes('group-title')">目录</text>
+      <div v-if="chapterIndex.length === 0" class="chapter-empty" :class="y07Classes('chapter-empty')">
+        <text class="chapter-empty-text" :class="y07Classes('chapter-empty-text')">未找到章节目录</text>
       </div>
-      <div v-else class="chapter-list">
-        <div class="chapter-item" v-for="(chapter, idx) in chapterIndex" :key="idx" @click="jumpToChapter(chapter)">
-          <text class="chapter-title">{{ chapter.title }}</text>
-          <text class="chapter-page">P{{ chapter.page || '?' }}</text>
+      <div v-else class="chapter-list" :class="y07Classes('chapter-list')">
+        <div class="chapter-item" v-for="(chapter, idx) in chapterIndex" :key="idx" @click="jumpToChapter(chapter)" :class="y07Classes('chapter-item')">
+          <text class="chapter-title" :class="y07Classes('chapter-title')">{{ chapter.title }}</text>
+          <text class="chapter-page" :class="y07Classes('chapter-page')">P{{ chapter.page || '?' }}</text>
         </div>
       </div>
 
       <!-- 跳转 -->
-      <div class="p-row mt6">
-        <div class="p-inp" @click="openJumpKeyboard">
+      <div class="p-row mt6" :class="y07Classes('p-row mt6')">
+        <div class="p-inp" @click="openJumpKeyboard" :class="y07Classes('p-inp')">
           <text class="p-inp-text" :class="[jumpInput ? 'p-inp-has' : 'p-inp-placeholder']">{{ jumpInput || '页码' }}</text>
         </div>
-        <div class="p-btn primary" @click="jumpToPage">
-          <text class="p-bt">GO</text>
+        <div class="p-btn primary" @click="jumpToPage" :class="y07Classes('p-btn primary')">
+          <text class="p-bt" :class="y07Classes('p-bt')">GO</text>
         </div>
       </div>
 
-      <div class="p-reading-modes mt6">
-        <div class="toggle-row">
-          <div class="toggle-copy">
-            <text class="toggle-title">滑动翻页</text>
-            <text class="toggle-desc">左右滑动切换上一页或下一页</text>
+      <div class="p-reading-modes mt6" :class="y07Classes('p-reading-modes mt6')">
+        <div class="toggle-row" :class="y07Classes('toggle-row')">
+          <div class="toggle-copy" :class="y07Classes('toggle-copy')">
+            <text class="toggle-title" :class="y07Classes('toggle-title')">滑动翻页</text>
+            <text class="toggle-desc" :class="y07Classes('toggle-desc')">左右滑动切换上一页或下一页</text>
           </div>
           <div class="toggle-switch" :class="[swipePagingEnabled ? 'toggle-switch-on' : '']" @click="toggleSwipePaging">
             <div class="toggle-thumb" :class="[swipePagingEnabled ? 'toggle-thumb-on' : '']"></div>
           </div>
         </div>
-        <div class="toggle-row toggle-row-last">
-          <div class="toggle-copy">
-            <text class="toggle-title">自动翻页</text>
-            <text class="toggle-desc">按设定速度自动切换到下一页</text>
+        <div class="toggle-row toggle-row-last" :class="y07Classes('toggle-row toggle-row-last')">
+          <div class="toggle-copy" :class="y07Classes('toggle-copy')">
+            <text class="toggle-title" :class="y07Classes('toggle-title')">自动翻页</text>
+            <text class="toggle-desc" :class="y07Classes('toggle-desc')">按设定速度自动切换到下一页</text>
           </div>
           <div class="toggle-switch" :class="[autoPageEnabled ? 'toggle-switch-on' : '']" @click="toggleAutoPage">
             <div class="toggle-thumb" :class="[autoPageEnabled ? 'toggle-thumb-on' : '']"></div>
           </div>
         </div>
-        <div class="auto-speed-card">
-          <div class="p-row">
-            <text class="toggle-title">翻页速度</text>
-            <text class="auto-speed-value">{{ autoPageSpeedLabel }}</text>
+        <div class="auto-speed-card" :class="y07Classes('auto-speed-card')">
+          <div class="p-row" :class="y07Classes('p-row')">
+            <text class="toggle-title" :class="y07Classes('toggle-title')">翻页速度</text>
+            <text class="auto-speed-value" :class="y07Classes('auto-speed-value')">{{ autoPageSpeedLabel }}</text>
           </div>
           <seekbar class="reader-speed-seekbar" :min="0" :max="4" :value="autoPageSpeedIndex"
             active-color="#00e676" background-color="#262626" :track-size="3" :handle-size="14" handle-color="#ffffff"
-            @changing="onAutoSpeedChanging" @change="onAutoSpeedChange" />
-          <div class="speed-marks">
-            <text class="speed-mark" v-for="seconds in [2, 3, 4, 5, 6]" :key="seconds">{{ seconds }}秒</text>
+            @changing="onAutoSpeedChanging" @change="onAutoSpeedChange"  :class="y07Classes('reader-speed-seekbar')" />
+          <div class="speed-marks" :class="y07Classes('speed-marks')">
+            <text class="speed-mark" v-for="seconds in [2, 3, 4, 5, 6]" :key="seconds" :class="y07Classes('speed-mark')">{{ seconds }}秒</text>
           </div>
         </div>
       </div>
 
-      <div class="sep"></div>
+      <div class="sep" :class="y07Classes('sep')"></div>
 
-      <text class="group-title">排版</text>
+      <text class="group-title" :class="y07Classes('group-title')">排版</text>
 
       <!-- 字号设置 -->
-      <div class="p-row">
-        <text class="p-label">字号</text>
-        <div class="p-btn sq" @click="changeFontSize(-1)"><text class="p-bt">A-</text></div>
-        <text class="p-val">{{ fontSize }}</text>
-        <div class="p-btn sq" @click="changeFontSize(1)"><text class="p-bt">A+</text></div>
+      <div class="p-row" :class="y07Classes('p-row')">
+        <text class="p-label" :class="y07Classes('p-label')">字号</text>
+        <div class="p-btn sq" @click="changeFontSize(-1)" :class="y07Classes('p-btn sq')"><text class="p-bt" :class="y07Classes('p-bt')">A-</text></div>
+        <text class="p-val" :class="y07Classes('p-val')">{{ fontSize }}</text>
+        <div class="p-btn sq" @click="changeFontSize(1)" :class="y07Classes('p-btn sq')"><text class="p-bt" :class="y07Classes('p-bt')">A+</text></div>
       </div>
 
       <!-- 行距设置 -->
-      <div class="p-row mt6">
-        <text class="p-label">行距</text>
-        <div class="p-btn sq" @click="changeLineHeight(-2)"><text class="p-bt">-</text></div>
-        <text class="p-val">{{ lineHeight }}</text>
-        <div class="p-btn sq" @click="changeLineHeight(2)"><text class="p-bt">+</text></div>
+      <div class="p-row mt6" :class="y07Classes('p-row mt6')">
+        <text class="p-label" :class="y07Classes('p-label')">行距</text>
+        <div class="p-btn sq" @click="changeLineHeight(-2)" :class="y07Classes('p-btn sq')"><text class="p-bt" :class="y07Classes('p-bt')">-</text></div>
+        <text class="p-val" :class="y07Classes('p-val')">{{ lineHeight }}</text>
+        <div class="p-btn sq" @click="changeLineHeight(2)" :class="y07Classes('p-btn sq')"><text class="p-bt" :class="y07Classes('p-bt')">+</text></div>
       </div>
 
-      <div class="p-brightness mt6">
-        <text class="group-title group-title-compact">亮度</text>
-        <div class="p-row">
-          <text class="p-label">亮度</text>
-          <text class="p-val bright-val">{{ playbackBrightnessLabel }}</text>
+      <div class="p-brightness mt6" :class="y07Classes('p-brightness mt6')">
+        <text class="group-title group-title-compact" :class="y07Classes('group-title group-title-compact')">亮度</text>
+        <div class="p-row" :class="y07Classes('p-row')">
+          <text class="p-label" :class="y07Classes('p-label')">亮度</text>
+          <text class="p-val bright-val" :class="y07Classes('p-val bright-val')">{{ playbackBrightnessLabel }}</text>
         </div>
         <seekbar class="reader-brightness-seekbar" :min="20" :max="100" :value="Math.round(pageBrightness * 100)"
           active-color="#00e676" background-color="#222222" :track-size="3" :handle-size="14" handle-color="#ffffff"
-          @changing="onBrightnessChanging" @change="onBrightnessChange" />
+          @changing="onBrightnessChanging" @change="onBrightnessChange"  :class="y07Classes('reader-brightness-seekbar')" />
       </div>
 
-      <div class="flex1"></div>
+      <div class="flex1" :class="y07Classes('flex1')"></div>
 
       <!-- 底部返回 -->
-      <div class="p-back" @click="goBack">
-        <text class="p-bt">← 返回系统</text>
+      <div class="p-back" @click="goBack" :class="y07Classes('p-back')">
+        <text class="p-bt" :class="y07Classes('p-bt')">← 返回系统</text>
       </div>
         </div>
       </scroller>
@@ -188,50 +188,50 @@
               height: lineHeight + 'px', 
               lineHeight: lineHeight + 'px'
             }"
-          >{{ line }}</text>
+           :class="y07Classes('r-line')">{{ line }}</text>
         </div>
         <div v-if="!controlsVisible" :class="['reader-hint', handMode === 'left' ? 'reader-hint-left' : handMode === 'full' ? 'reader-hint-full' : 'reader-hint-right']">
-          <text class="reader-hint-text">{{ currentPage }}/{{ totalPages }} · {{ progressPercent }}%</text>
+          <text class="reader-hint-text" :class="y07Classes('reader-hint-text')">{{ currentPage }}/{{ totalPages }} · {{ progressPercent }}%</text>
         </div>
         <div v-if="!paginationReady" :class="['pagination-badge', handMode === 'left' ? 'pagination-badge-left' : handMode === 'full' ? 'pagination-badge-full' : 'pagination-badge-right']">
-          <text class="pagination-badge-text">正在分页 {{ paginationProgress }}%</text>
-          <text class="pagination-badge-subtext">已耗时 {{ paginationElapsedLabel }}</text>
-          <text class="pagination-badge-subtext">预计 {{ paginationEstimateLabel }}</text>
+          <text class="pagination-badge-text" :class="y07Classes('pagination-badge-text')">正在分页 {{ paginationProgress }}%</text>
+          <text class="pagination-badge-subtext" :class="y07Classes('pagination-badge-subtext')">已耗时 {{ paginationElapsedLabel }}</text>
+          <text class="pagination-badge-subtext" :class="y07Classes('pagination-badge-subtext')">预计 {{ paginationEstimateLabel }}</text>
         </div>
       </div>
 
     </div>
 
-    <div v-if="controlsVisible && !handModeConfirmVisible" class="controls-close-mask" @click="hideControls"></div>
+    <div v-if="controlsVisible && !handModeConfirmVisible" class="controls-close-mask" @click="hideControls" :class="y07Classes('controls-close-mask')"></div>
 
     <div v-if="controlsVisible"
       :class="['panel-shell', handMode === 'left' ? 'panel-left' : handMode === 'full' ? 'panel-full' : 'panel-right']">
-      <scroller class="panel" show-scrollbar="false" over-scroll="30" over-fling="30">
-        <div class="panel-content">
-          <div class="p-header">
-            <div class="panel-title-row">
-              <text class="panel-kicker">阅读设置</text>
-              <div class="p-close" :style="!fileEditable ? { opacity: '0.35' } : {}" @click="editCurrentPage"><text class="p-bt">编辑本页</text></div>
-              <div class="p-close" @click="hideControls"><text class="p-bt">收起</text></div>
+      <scroller class="panel" show-scrollbar="false" over-scroll="30" over-fling="30" :class="y07Classes('panel')">
+        <div class="panel-content" :class="y07Classes('panel-content')">
+          <div class="p-header" :class="y07Classes('p-header')">
+            <div class="panel-title-row" :class="y07Classes('panel-title-row')">
+              <text class="panel-kicker" :class="y07Classes('panel-kicker')">阅读设置</text>
+              <div class="p-close" :style="!fileEditable ? { opacity: '0.35' } : {}" @click="editCurrentPage" :class="y07Classes('p-close')"><text class="p-bt" :class="y07Classes('p-bt')">编辑本页</text></div>
+              <div class="p-close" @click="hideControls" :class="y07Classes('p-close')"><text class="p-bt" :class="y07Classes('p-bt')">收起</text></div>
             </div>
-            <text class="p-title">{{ bookTitle }}</text>
-            <div class="reader-meta-row">
-              <div class="reader-meta-pill">
-                <text class="reader-meta-text">{{ fileSize }}</text>
+            <text class="p-title" :class="y07Classes('p-title')">{{ bookTitle }}</text>
+            <div class="reader-meta-row" :class="y07Classes('reader-meta-row')">
+              <div class="reader-meta-pill" :class="y07Classes('reader-meta-pill')">
+                <text class="reader-meta-text" :class="y07Classes('reader-meta-text')">{{ fileSize }}</text>
               </div>
-              <div class="reader-meta-pill reader-meta-pill-active">
-                <text class="reader-meta-text reader-meta-text-active">{{ progressPercent }}%</text>
+              <div class="reader-meta-pill reader-meta-pill-active" :class="y07Classes('reader-meta-pill reader-meta-pill-active')">
+                <text class="reader-meta-text reader-meta-text-active" :class="y07Classes('reader-meta-text reader-meta-text-active')">{{ progressPercent }}%</text>
               </div>
             </div>
-            <div class="prog-bg">
-              <div class="prog-fill" :style="{width: progressPercent + '%'}"></div>
+            <div class="prog-bg" :class="y07Classes('prog-bg')">
+              <div class="prog-fill" :style="{width: progressPercent + '%'}" :class="y07Classes('prog-fill')"></div>
             </div>
-            <text class="prog-info">{{ fileSize }} · {{ progressPercent }}% · 分页{{ paginationProgress }}%</text>
+            <text class="prog-info" :class="y07Classes('prog-info')">{{ fileSize }} · {{ progressPercent }}% · 分页{{ paginationProgress }}%</text>
           </div>
 
-          <div class="sep"></div>
+          <div class="sep" :class="y07Classes('sep')"></div>
 
-          <div class="controls-menu-tabs">
+          <div class="controls-menu-tabs" :class="y07Classes('controls-menu-tabs')">
             <div :class="['controls-menu-tab', controlsMenu === 'settings' ? 'controls-menu-tab-active' : '']" @click="controlsMenu = 'settings'">
               <text :class="['controls-menu-tab-text', controlsMenu === 'settings' ? 'controls-menu-tab-text-active' : '']">设置</text>
             </div>
@@ -241,17 +241,17 @@
           </div>
 
           <div v-if="controlsMenu === 'settings'">
-            <text class="group-title">翻页</text>
-            <div class="p-row p-nav-row">
-              <div class="p-btn nav-btn" @click="prevPage"><text class="p-bt">◀</text></div>
-              <text class="p-val" style="flex:1">{{ currentPage }}/{{ totalPages }}</text>
-              <div class="p-btn nav-btn" @click="nextPage"><text class="p-bt">▶</text></div>
+            <text class="group-title" :class="y07Classes('group-title')">翻页</text>
+            <div class="p-row p-nav-row" :class="y07Classes('p-row p-nav-row')">
+              <div class="p-btn nav-btn" @click="prevPage" :class="y07Classes('p-btn nav-btn')"><text class="p-bt" :class="y07Classes('p-bt')">◀</text></div>
+              <text class="p-val" style="flex:1" :class="y07Classes('p-val')">{{ currentPage }}/{{ totalPages }}</text>
+              <div class="p-btn nav-btn" @click="nextPage" :class="y07Classes('p-btn nav-btn')"><text class="p-bt" :class="y07Classes('p-bt')">▶</text></div>
             </div>
 
-            <div class="sep"></div>
+            <div class="sep" :class="y07Classes('sep')"></div>
 
-            <text class="group-title">单手模式</text>
-            <div class="hand-switch">
+            <text class="group-title" :class="y07Classes('group-title')">单手模式</text>
+            <div class="hand-switch" :class="y07Classes('hand-switch')">
               <div :class="['hand-btn', handMode === 'left' ? 'hand-btn-active' : '']" @click="confirmHandModeChange('left')">
                 <text :class="['hand-text', handMode === 'left' ? 'hand-text-active' : '']">左手模式</text>
               </div>
@@ -263,108 +263,108 @@
               </div>
             </div>
 
-            <div class="p-row mt6">
-              <div class="p-inp" @click="openJumpKeyboard">
+            <div class="p-row mt6" :class="y07Classes('p-row mt6')">
+              <div class="p-inp" @click="openJumpKeyboard" :class="y07Classes('p-inp')">
                 <text class="p-inp-text" :class="[jumpInput ? 'p-inp-has' : 'p-inp-placeholder']">{{ jumpInput || '页码' }}</text>
               </div>
-              <div class="p-btn primary" @click="jumpToPage">
-                <text class="p-bt">GO</text>
+              <div class="p-btn primary" @click="jumpToPage" :class="y07Classes('p-btn primary')">
+                <text class="p-bt" :class="y07Classes('p-bt')">GO</text>
               </div>
             </div>
 
-            <div class="p-reading-modes mt6">
-              <div class="toggle-row">
-                <div class="toggle-copy">
-                  <text class="toggle-title">滑动翻页</text>
-                  <text class="toggle-desc">开启后支持左右滑动切换章节</text>
+            <div class="p-reading-modes mt6" :class="y07Classes('p-reading-modes mt6')">
+              <div class="toggle-row" :class="y07Classes('toggle-row')">
+                <div class="toggle-copy" :class="y07Classes('toggle-copy')">
+                  <text class="toggle-title" :class="y07Classes('toggle-title')">滑动翻页</text>
+                  <text class="toggle-desc" :class="y07Classes('toggle-desc')">开启后支持左右滑动切换章节</text>
                 </div>
                 <div class="toggle-switch" :class="[swipePagingEnabled ? 'toggle-switch-on' : '']" @click="toggleSwipePaging">
                   <div class="toggle-thumb" :class="[swipePagingEnabled ? 'toggle-thumb-on' : '']"></div>
                 </div>
               </div>
-              <div class="toggle-row toggle-row-last">
-                <div class="toggle-copy">
-                  <text class="toggle-title">自动翻页</text>
-                  <text class="toggle-desc">开启后按设定间隔自动翻页</text>
+              <div class="toggle-row toggle-row-last" :class="y07Classes('toggle-row toggle-row-last')">
+                <div class="toggle-copy" :class="y07Classes('toggle-copy')">
+                  <text class="toggle-title" :class="y07Classes('toggle-title')">自动翻页</text>
+                  <text class="toggle-desc" :class="y07Classes('toggle-desc')">开启后按设定间隔自动翻页</text>
                 </div>
                 <div class="toggle-switch" :class="[autoPageEnabled ? 'toggle-switch-on' : '']" @click="toggleAutoPage">
                   <div class="toggle-thumb" :class="[autoPageEnabled ? 'toggle-thumb-on' : '']"></div>
                 </div>
               </div>
-              <div class="auto-speed-card">
-                <div class="p-row">
-                  <text class="toggle-title">翻页时延</text>
-                  <text class="auto-speed-value">{{ autoPageSpeedLabel }}</text>
+              <div class="auto-speed-card" :class="y07Classes('auto-speed-card')">
+                <div class="p-row" :class="y07Classes('p-row')">
+                  <text class="toggle-title" :class="y07Classes('toggle-title')">翻页时延</text>
+                  <text class="auto-speed-value" :class="y07Classes('auto-speed-value')">{{ autoPageSpeedLabel }}</text>
                 </div>
                 <seekbar class="reader-speed-seekbar" :min="0" :max="4" :value="autoPageSpeedIndex"
                   active-color="#00e676" background-color="#262626" :track-size="3" :handle-size="14" handle-color="#ffffff"
-                  @changing="onAutoSpeedChanging" @change="onAutoSpeedChange" />
-                <div class="speed-marks">
-                  <text class="speed-mark" v-for="seconds in [2, 3, 4, 5, 6]" :key="seconds">{{ seconds }}秒</text>
+                  @changing="onAutoSpeedChanging" @change="onAutoSpeedChange"  :class="y07Classes('reader-speed-seekbar')" />
+                <div class="speed-marks" :class="y07Classes('speed-marks')">
+                  <text class="speed-mark" v-for="seconds in [2, 3, 4, 5, 6]" :key="seconds" :class="y07Classes('speed-mark')">{{ seconds }}秒</text>
                 </div>
               </div>
             </div>
 
-            <div class="sep"></div>
+            <div class="sep" :class="y07Classes('sep')"></div>
 
-            <text class="group-title">排版</text>
-            <div class="p-row">
-              <text class="p-label">字号</text>
-              <div class="p-btn sq" @click="changeFontSize(-1)"><text class="p-bt">A-</text></div>
-              <text class="p-val">{{ fontSize }}</text>
-              <div class="p-btn sq" @click="changeFontSize(1)"><text class="p-bt">A+</text></div>
+            <text class="group-title" :class="y07Classes('group-title')">排版</text>
+            <div class="p-row" :class="y07Classes('p-row')">
+              <text class="p-label" :class="y07Classes('p-label')">字号</text>
+              <div class="p-btn sq" @click="changeFontSize(-1)" :class="y07Classes('p-btn sq')"><text class="p-bt" :class="y07Classes('p-bt')">A-</text></div>
+              <text class="p-val" :class="y07Classes('p-val')">{{ fontSize }}</text>
+              <div class="p-btn sq" @click="changeFontSize(1)" :class="y07Classes('p-btn sq')"><text class="p-bt" :class="y07Classes('p-bt')">A+</text></div>
             </div>
 
-            <div class="p-row mt6">
-              <text class="p-label">行距</text>
-              <div class="p-btn sq" @click="changeLineHeight(-2)"><text class="p-bt">-</text></div>
-              <text class="p-val">{{ lineHeight }}</text>
-              <div class="p-btn sq" @click="changeLineHeight(2)"><text class="p-bt">+</text></div>
+            <div class="p-row mt6" :class="y07Classes('p-row mt6')">
+              <text class="p-label" :class="y07Classes('p-label')">行距</text>
+              <div class="p-btn sq" @click="changeLineHeight(-2)" :class="y07Classes('p-btn sq')"><text class="p-bt" :class="y07Classes('p-bt')">-</text></div>
+              <text class="p-val" :class="y07Classes('p-val')">{{ lineHeight }}</text>
+              <div class="p-btn sq" @click="changeLineHeight(2)" :class="y07Classes('p-btn sq')"><text class="p-bt" :class="y07Classes('p-bt')">+</text></div>
             </div>
 
-            <div class="p-brightness mt6">
-              <text class="group-title group-title-compact">亮度</text>
-              <div class="p-row">
-                <text class="p-label">亮度</text>
-                <text class="p-val bright-val">{{ playbackBrightnessLabel }}</text>
+            <div class="p-brightness mt6" :class="y07Classes('p-brightness mt6')">
+              <text class="group-title group-title-compact" :class="y07Classes('group-title group-title-compact')">亮度</text>
+              <div class="p-row" :class="y07Classes('p-row')">
+                <text class="p-label" :class="y07Classes('p-label')">亮度</text>
+                <text class="p-val bright-val" :class="y07Classes('p-val bright-val')">{{ playbackBrightnessLabel }}</text>
               </div>
               <seekbar class="reader-brightness-seekbar" :min="20" :max="100" :value="Math.round(pageBrightness * 100)"
                 active-color="#00e676" background-color="#222222" :track-size="3" :handle-size="14" handle-color="#ffffff"
-                @changing="onBrightnessChanging" @change="onBrightnessChange" />
+                @changing="onBrightnessChanging" @change="onBrightnessChange"  :class="y07Classes('reader-brightness-seekbar')" />
             </div>
 
-            <div class="p-back" @click="goBack">
-              <text class="p-bt">← 返回系统</text>
+            <div class="p-back" @click="goBack" :class="y07Classes('p-back')">
+              <text class="p-bt" :class="y07Classes('p-bt')">← 返回系统</text>
             </div>
           </div>
 
           <div v-else>
-            <text class="group-title">目录</text>
-            <div class="current-chapter-card">
-              <text class="current-chapter-title">{{ currentChapterTitle || '未命名章节' }}</text>
-              <text class="current-chapter-page">第 {{ currentPage }} / {{ totalPages }} 页</text>
+            <text class="group-title" :class="y07Classes('group-title')">目录</text>
+            <div class="current-chapter-card" :class="y07Classes('current-chapter-card')">
+              <text class="current-chapter-title" :class="y07Classes('current-chapter-title')">{{ currentChapterTitle || '未命名章节' }}</text>
+              <text class="current-chapter-page" :class="y07Classes('current-chapter-page')">第 {{ currentPage }} / {{ totalPages }} 页</text>
             </div>
 
-            <div class="sep"></div>
+            <div class="sep" :class="y07Classes('sep')"></div>
 
-            <text class="group-title">章节搜索</text>
-            <div class="chapter-search-row">
-              <div class="chapter-search-input" @click="openChapterSearchKeyboard">
+            <text class="group-title" :class="y07Classes('group-title')">章节搜索</text>
+            <div class="chapter-search-row" :class="y07Classes('chapter-search-row')">
+              <div class="chapter-search-input" @click="openChapterSearchKeyboard" :class="y07Classes('chapter-search-input')">
                 <text :class="['chapter-search-text', chapterSearchQuery ? 'chapter-search-text-active' : '']">{{ chapterSearchQuery || '输入章节名搜索' }}</text>
               </div>
-              <div class="chapter-search-clear" @click="clearChapterSearch">
-                  <text class="chapter-search-clear-text">清空</text>
+              <div class="chapter-search-clear" @click="clearChapterSearch" :class="y07Classes('chapter-search-clear')">
+                  <text class="chapter-search-clear-text" :class="y07Classes('chapter-search-clear-text')">清空</text>
               </div>
             </div>
 
-            <div class="sep"></div>
+            <div class="sep" :class="y07Classes('sep')"></div>
 
-            <text class="group-title">{{ chapterSearchQuery ? '搜索结果' : '全部章节' }}</text>
-            <text class="chapter-list-hint">{{ chapterSearchQuery ? ('共 ' + chapterMenuItems.length + ' 个搜索结果') : ('共 ' + chapterMenuItems.length + ' 个章节') }}</text>
-            <div v-if="chapterMenuItems.length === 0" class="chapter-empty">
-              <text class="chapter-empty-text">暂无匹配的章节</text>
+            <text class="group-title" :class="y07Classes('group-title')">{{ chapterSearchQuery ? '搜索结果' : '全部章节' }}</text>
+            <text class="chapter-list-hint" :class="y07Classes('chapter-list-hint')">{{ chapterSearchQuery ? ('共 ' + chapterMenuItems.length + ' 个搜索结果') : ('共 ' + chapterMenuItems.length + ' 个章节') }}</text>
+            <div v-if="chapterMenuItems.length === 0" class="chapter-empty" :class="y07Classes('chapter-empty')">
+              <text class="chapter-empty-text" :class="y07Classes('chapter-empty-text')">暂无匹配的章节</text>
             </div>
-            <div v-else class="chapter-list">
+            <div v-else class="chapter-list" :class="y07Classes('chapter-list')">
               <div :class="['chapter-item', chapter._active ? 'chapter-item-active' : '']" v-for="chapter in chapterMenuItems" :key="chapter._originIndex" @click="jumpToChapter(chapter)">
                 <text :class="['chapter-title', chapter._active ? 'chapter-title-active' : '']">{{ chapter.title }}</text>
                 <text :class="['chapter-page', chapter._active ? 'chapter-page-active' : '']">P{{ chapter.page || '?' }}</text>
@@ -375,16 +375,16 @@
       </scroller>
     </div>
 
-    <div v-if="handModeConfirmVisible" class="reader-confirm-mask">
-      <div class="reader-confirm-card">
-        <text class="reader-confirm-title">切换单手模式确认</text>
-        <text class="reader-confirm-message">{{ handModeConfirmMessage }}</text>
-        <div class="reader-confirm-actions">
-          <div class="reader-confirm-btn reader-confirm-cancel" @click="cancelHandModeChange">
-            <text class="reader-confirm-btn-text">取消</text>
+    <div v-if="handModeConfirmVisible" class="reader-confirm-mask" :class="y07Classes('reader-confirm-mask')">
+      <div class="reader-confirm-card" :class="y07Classes('reader-confirm-card')">
+        <text class="reader-confirm-title" :class="y07Classes('reader-confirm-title')">切换单手模式确认</text>
+        <text class="reader-confirm-message" :class="y07Classes('reader-confirm-message')">{{ handModeConfirmMessage }}</text>
+        <div class="reader-confirm-actions" :class="y07Classes('reader-confirm-actions')">
+          <div class="reader-confirm-btn reader-confirm-cancel" @click="cancelHandModeChange" :class="y07Classes('reader-confirm-btn reader-confirm-cancel')">
+            <text class="reader-confirm-btn-text" :class="y07Classes('reader-confirm-btn-text')">取消</text>
           </div>
-          <div class="reader-confirm-btn reader-confirm-ok" @click="applyPendingHandMode">
-            <text class="reader-confirm-ok-text">确定</text>
+          <div class="reader-confirm-btn reader-confirm-ok" @click="applyPendingHandMode" :class="y07Classes('reader-confirm-btn reader-confirm-ok')">
+            <text class="reader-confirm-ok-text" :class="y07Classes('reader-confirm-ok-text')">确定</text>
           </div>
         </div>
       </div>
@@ -396,6 +396,7 @@
 
 <script>
 import { openKeyboard } from '../../res/base.js';
+import { compactPortraitPageMixin } from '../../res/compact_portrait_page.js';
 import {
   PAGE_BRIGHTNESS_KEYS,
   brightnessToPercent,
@@ -516,6 +517,7 @@ function isDenseChapterCandidate(candidate, familyCounts, totalCandidates) {
 }
 
 export default {
+  mixins: [compactPortraitPageMixin],
   disableGlobalBrightnessOverlay: true,
   data() {
     return {
@@ -913,22 +915,30 @@ export default {
       let path = '';
       let title = '';
       let returnPath = '';
+      let bundleUrl = '';
       if (opt && typeof opt === 'object') path = opt.path || opt.filePath || '';
       if (opt && typeof opt === 'object') {
         title = opt.title || '';
         returnPath = opt.initialPath || opt.returnPath || '';
       }
-      
-      if (!path && weex && weex.config && weex.config.bundleUrl) {
-        let m = String(weex.config.bundleUrl).match(/[?&]path=([^&#]+)/);
+
+      // Some Y07 firmware builds do not expose the legacy global `weex`.
+      // A route opened without loadOptions must stay a valid empty reader page.
+      try {
+        if (typeof weex !== 'undefined' && weex && weex.config && weex.config.bundleUrl) {
+          bundleUrl = String(weex.config.bundleUrl);
+        }
+      } catch (e) {}
+      if (!path && bundleUrl) {
+        let m = bundleUrl.match(/[?&]path=([^&#]+)/);
         if (m) path = m[1];
       }
-      if (!title && weex && weex.config && weex.config.bundleUrl) {
-        let m = String(weex.config.bundleUrl).match(/[?&]title=([^&#]+)/);
+      if (!title && bundleUrl) {
+        let m = bundleUrl.match(/[?&]title=([^&#]+)/);
         if (m) title = m[1];
       }
-      if (!returnPath && weex && weex.config && weex.config.bundleUrl) {
-        let m = String(weex.config.bundleUrl).match(/[?&](?:initialPath|returnPath)=([^&#]+)/);
+      if (!returnPath && bundleUrl) {
+        let m = bundleUrl.match(/[?&](?:initialPath|returnPath)=([^&#]+)/);
         if (m) returnPath = m[1];
       }
 
@@ -1932,6 +1942,7 @@ export default {
 </script>
 
 <style scoped>
+@import "../../styles/y07-portrait.css";
 /* ================= 全局 ================= */
 .app {
   width: 100%;

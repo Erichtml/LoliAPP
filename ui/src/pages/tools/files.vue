@@ -1,14 +1,14 @@
 <template>
-  <div class="app">
-    <div class="panel-files">
+  <div class="app" :class="compactPortrait ? 'y07-portrait-page' : ''">
+    <div class="panel-files" :class="y07Classes('panel-files')">
       <!-- 目录窗口竖栏 -->
-      <div class="dirbar">
-        <div class="dirbar-top">
-          <div class="dirbar-btn" @click="toggleMainTab"><text class="dirbar-btn-txt">{{ currentTab === 'search' ? '文件' : '搜索' }}</text></div>
-          <div class="dirbar-btn" @click="cloneActiveDirWindow"><text class="dirbar-btn-txt">新建窗口</text></div>
-          <div class="dirbar-btn" @click="closeActiveDirWindow"><text class="dirbar-btn-txt">关闭此页</text></div>
+      <div class="dirbar" :class="y07Classes('dirbar')">
+        <div class="dirbar-top" :class="y07Classes('dirbar-top')">
+          <div class="dirbar-btn" @click="toggleMainTab" :class="y07Classes('dirbar-btn')"><text class="dirbar-btn-txt" :class="y07Classes('dirbar-btn-txt')">{{ currentTab === 'search' ? '文件' : '搜索' }}</text></div>
+          <div class="dirbar-btn" @click="cloneActiveDirWindow" :class="y07Classes('dirbar-btn')"><text class="dirbar-btn-txt" :class="y07Classes('dirbar-btn-txt')">新建窗口</text></div>
+          <div class="dirbar-btn" @click="closeActiveDirWindow" :class="y07Classes('dirbar-btn')"><text class="dirbar-btn-txt" :class="y07Classes('dirbar-btn-txt')">关闭此页</text></div>
         </div>
-        <scroller class="dirbar-list">
+        <scroller class="dirbar-list" :class="y07Classes('dirbar-list')">
           <div v-for="w in dirWindows" :key="w.id"
                :class="['dirbar-item', activeDirId === w.id ? 'dirbar-item-active' : '']"
                @click="switchDirWindow(w.id)">
@@ -19,72 +19,72 @@
       </div>
 
       <!-- 左侧列表区 -->
-      <div v-show="currentTab === 'files'" class="file-list-area">
-        <div class="list-header">
-          <div class="path-box" @click="editCurrentPath">
-            <text class="path-txt">{{ currentPath }}</text>
+      <div v-show="currentTab === 'files'" class="file-list-area" :class="y07Classes('file-list-area')">
+        <div class="list-header" :class="y07Classes('list-header')">
+          <div class="path-box" @click="editCurrentPath" :class="y07Classes('path-box')">
+            <text class="path-txt" :class="y07Classes('path-txt')">{{ currentPath }}</text>
           </div>
-          <div class="nav-mini-btns">
-            <div class="mini-btn" @click="navRoot"><text class="mini-btn-txt">根目录</text></div>
-            <div class="mini-btn" @click="navUp"><text class="mini-btn-txt">上一级</text></div>
+          <div class="nav-mini-btns" :class="y07Classes('nav-mini-btns')">
+            <div class="mini-btn" @click="navRoot" :class="y07Classes('mini-btn')"><text class="mini-btn-txt" :class="y07Classes('mini-btn-txt')">根目录</text></div>
+            <div class="mini-btn" @click="navUp" :class="y07Classes('mini-btn')"><text class="mini-btn-txt" :class="y07Classes('mini-btn-txt')">上一级</text></div>
           </div>
         </div>
 
-        <scroller class="file-scroller">
+        <scroller class="file-scroller" :class="y07Classes('file-scroller')">
           <div v-for="(item, index) in fileList" :key="index"
                :class="['file-item', selectedFile === item ? 'file-selected' : '']"
                @click="onFileClick(item)">
             <div :class="['type-tag', 'tag-' + item.type]">
-              <text class="tag-txt">{{ getTagText(item.type) }}</text>
+              <text class="tag-txt" :class="y07Classes('tag-txt')">{{ getTagText(item.type) }}</text>
             </div>
             <text :class="['file-name', selectedFile === item ? 'text-selected' : '']">{{ item.name }}</text>
-            <text class="file-size">{{ item.size }}</text>
+            <text class="file-size" :class="y07Classes('file-size')">{{ item.size }}</text>
           </div>
           <div style="height: 40px;"></div>
         </scroller>
       </div>
 
       <!-- 右侧操作区 (整体可滚动，避免矮屏遮挡按钮) -->
-      <div class="file-action-shell">
-        <scroller class="file-action-area" scroll-y="true">
-          <div class="file-action-inner">
-            <div v-if="selectedFile" class="action-content">
-              <text class="sel-info">已选: {{ selectedFile.name }}</text>
-              <text v-if="clipboard" class="clip-info">{{ clipboard.type === 'cut' ? '剪切' : '复制' }}: {{ clipboard.name }}</text>
+      <div class="file-action-shell" :class="y07Classes('file-action-shell')">
+        <scroller class="file-action-area" scroll-y="true" :class="y07Classes('file-action-area')">
+          <div class="file-action-inner" :class="y07Classes('file-action-inner')">
+            <div v-if="selectedFile" class="action-content" :class="y07Classes('action-content')">
+              <text class="sel-info" :class="y07Classes('sel-info')">已选: {{ selectedFile.name }}</text>
+              <text v-if="clipboard" class="clip-info" :class="y07Classes('clip-info')">{{ clipboard.type === 'cut' ? '剪切' : '复制' }}: {{ clipboard.name }}</text>
 
-              <div v-if="canOpenFile(selectedFile)" class="big-btn primary" @click="handleOpenFile(selectedFile)">
-                <text class="big-btn-text">▶ {{ getActionText(selectedFile) }}</text>
+              <div v-if="canOpenFile(selectedFile)" class="big-btn primary" @click="handleOpenFile(selectedFile)" :class="y07Classes('big-btn primary')">
+                <text class="big-btn-text" :class="y07Classes('big-btn-text')">▶ {{ getActionText(selectedFile) }}</text>
               </div>
 
-              <div v-if="canOpenWithReader(selectedFile)" class="big-btn secondary" style="margin-top: 8px;" @click="openWithReader(selectedFile)">
-                <text class="big-btn-text">用小说阅读器打开</text>
+              <div v-if="canOpenWithReader(selectedFile)" class="big-btn secondary" style="margin-top: 8px;" @click="openWithReader(selectedFile)" :class="y07Classes('big-btn secondary')">
+                <text class="big-btn-text" :class="y07Classes('big-btn-text')">用小说阅读器打开</text>
               </div>
 
-              <div v-if="selectedFile.type !== 'folder' && !selectedFile.is_dir && isAmrFile(selectedFile.name)" class="big-btn" style="margin-top: 8px; background-color: #0A84FF;" @click="installAmr(selectedFile)">
-                <text class="big-btn-text" style="color: #FFFFFF;">安装</text>
+              <div v-if="selectedFile.type !== 'folder' && !selectedFile.is_dir && isAmrFile(selectedFile.name)" class="big-btn" style="margin-top: 8px; background-color: #0A84FF;" @click="installAmr(selectedFile)" :class="y07Classes('big-btn')">
+                <text class="big-btn-text" style="color: #FFFFFF;" :class="y07Classes('big-btn-text')">安装</text>
               </div>
 
-              <image v-if="selectedFile.type !== 'folder' && !selectedFile.is_dir && isImageFile(selectedFile.name)" class="image-preview" :src="getImagePreviewUrl(selectedFile)" resize="contain"></image>
+              <image v-if="selectedFile.type !== 'folder' && !selectedFile.is_dir && isImageFile(selectedFile.name)" class="image-preview" :src="getImagePreviewUrl(selectedFile)" resize="contain" :class="y07Classes('image-preview')"></image>
 
-              <div class="btn-grid" style="margin-top: 12px;">
-                <div class="square-btn" @click="actionRename"><text class="sq-text">重命名</text></div>
-                <div class="square-btn red-btn" @click="actionDelete"><text class="sq-text red-text">删除</text></div>
+              <div class="btn-grid" style="margin-top: 12px;" :class="y07Classes('btn-grid')">
+                <div class="square-btn" @click="actionRename" :class="y07Classes('square-btn')"><text class="sq-text" :class="y07Classes('sq-text')">重命名</text></div>
+                <div class="square-btn red-btn" @click="actionDelete" :class="y07Classes('square-btn red-btn')"><text class="sq-text red-text" :class="y07Classes('sq-text red-text')">删除</text></div>
               </div>
 
-              <div class="btn-grid" style="margin-top: 8px;">
-                <div class="square-btn" @click="actionCopy"><text class="sq-text">复制</text></div>
-                <div class="square-btn" @click="actionCut"><text class="sq-text">剪切</text></div>
+              <div class="btn-grid" style="margin-top: 8px;" :class="y07Classes('btn-grid')">
+                <div class="square-btn" @click="actionCopy" :class="y07Classes('square-btn')"><text class="sq-text" :class="y07Classes('sq-text')">复制</text></div>
+                <div class="square-btn" @click="actionCut" :class="y07Classes('square-btn')"><text class="sq-text" :class="y07Classes('sq-text')">剪切</text></div>
               </div>
             </div>
 
-            <div v-else class="empty-tip">
-              <text class="tip-text">请在左侧选择文件</text>
+            <div v-else class="empty-tip" :class="y07Classes('empty-tip')">
+              <text class="tip-text" :class="y07Classes('tip-text')">请在左侧选择文件</text>
             </div>
           </div>
         </scroller>
-        <div class="global-actions">
-          <div class="square-btn" @click="actionNewFile"><text class="sq-text">+ 文件</text></div>
-          <div class="square-btn" @click="actionNewDir"><text class="sq-text">+ 文件夹</text></div>
+        <div class="global-actions" :class="y07Classes('global-actions')">
+          <div class="square-btn" @click="actionNewFile" :class="y07Classes('square-btn')"><text class="sq-text" :class="y07Classes('sq-text')">+ 文件</text></div>
+          <div class="square-btn" @click="actionNewDir" :class="y07Classes('square-btn')"><text class="sq-text" :class="y07Classes('sq-text')">+ 文件夹</text></div>
           <div :class="['square-btn', canPaste ? '' : 'btn-disabled']" @click="actionPaste">
             <text :class="['sq-text', canPaste ? '' : 'text-disabled']">粘贴</text>
           </div>
@@ -92,11 +92,11 @@
       </div>
 
       <!-- 搜索页 -->
-      <div v-show="currentTab === 'search'" class="panel-search">
-        <scroller class="search-page-scroller" scroll-y="true" scroll-direction="vertical" show-scrollbar="true">
-          <div class="search-page-content">
-            <div class="search-toolbar">
-              <div class="search-query-box" @click="editSearchQuery">
+      <div v-show="currentTab === 'search'" class="panel-search" :class="y07Classes('panel-search')">
+        <scroller class="search-page-scroller" scroll-y="true" scroll-direction="vertical" show-scrollbar="true" :class="y07Classes('search-page-scroller')">
+          <div class="search-page-content" :class="y07Classes('search-page-content')">
+            <div class="search-toolbar" :class="y07Classes('search-toolbar')">
+              <div class="search-query-box" @click="editSearchQuery" :class="y07Classes('search-query-box')">
                 <text :class="['search-query-text', searchQuery ? 'search-query-active' : '']">{{ searchQuery || '输入文件名或路径关键词' }}</text>
               </div>
               <div :class="['mini-btn', searchBusy || !hasUsableIndex ? 'btn-disabled' : 'highlight-btn']" @click="runFileSearch">
@@ -104,22 +104,22 @@
               </div>
             </div>
 
-            <div class="search-section-label"><text class="search-section-title">搜索范围</text></div>
-            <div class="search-segment-row">
+            <div class="search-section-label" :class="y07Classes('search-section-label')"><text class="search-section-title" :class="y07Classes('search-section-title')">搜索范围</text></div>
+            <div class="search-segment-row" :class="y07Classes('search-segment-row')">
               <div v-for="scope in searchScopeOptions" :key="scope.id"
                    :class="['search-segment', searchScope === scope.id ? 'search-segment-active' : '']"
                    @click="selectSearchScope(scope.id)">
                 <text :class="['search-segment-text', searchScope === scope.id ? 'search-segment-text-active' : '']">{{ scope.label }}</text>
               </div>
             </div>
-            <div v-if="searchScope === 'custom'" class="search-custom-row">
-              <div class="search-custom-path" @click="editCustomSearchRoot">
-                <text class="search-custom-path-text">{{ customSearchRoot || '输入绝对路径' }}</text>
+            <div v-if="searchScope === 'custom'" class="search-custom-row" :class="y07Classes('search-custom-row')">
+              <div class="search-custom-path" @click="editCustomSearchRoot" :class="y07Classes('search-custom-path')">
+                <text class="search-custom-path-text" :class="y07Classes('search-custom-path-text')">{{ customSearchRoot || '输入绝对路径' }}</text>
               </div>
             </div>
 
-            <div class="search-section-label search-section-label-tight"><text class="search-section-title">结果类型</text></div>
-            <div class="search-segment-row search-type-row">
+            <div class="search-section-label search-section-label-tight" :class="y07Classes('search-section-label search-section-label-tight')"><text class="search-section-title" :class="y07Classes('search-section-title')">结果类型</text></div>
+            <div class="search-segment-row search-type-row" :class="y07Classes('search-segment-row search-type-row')">
               <div v-for="filter in searchTypeOptions" :key="filter.id"
                    :class="['search-segment', searchType === filter.id ? 'search-segment-active' : '']"
                    @click="searchType = filter.id">
@@ -127,47 +127,47 @@
               </div>
             </div>
 
-            <div class="search-section-label search-section-label-tight"><text class="search-section-title">大小筛选</text></div>
-            <div class="search-segment-row search-size-row">
+            <div class="search-section-label search-section-label-tight" :class="y07Classes('search-section-label search-section-label-tight')"><text class="search-section-title" :class="y07Classes('search-section-title')">大小筛选</text></div>
+            <div class="search-segment-row search-size-row" :class="y07Classes('search-segment-row search-size-row')">
               <div v-for="filter in searchSizeOptions" :key="filter.id"
                    :class="['search-segment', searchSizeMode === filter.id ? 'search-segment-active' : '']"
                    @click="selectSearchSize(filter.id)">
                 <text :class="['search-segment-text', searchSizeMode === filter.id ? 'search-segment-text-active' : '']">{{ filter.label }}</text>
               </div>
             </div>
-            <div v-if="searchSizeMode === 'custom'" class="search-custom-row search-size-custom-row">
-              <div class="search-custom-path search-size-input" @click="editSearchMinSize">
-                <text class="search-custom-path-text">最小 {{ searchMinSizeText || '不限' }}</text>
+            <div v-if="searchSizeMode === 'custom'" class="search-custom-row search-size-custom-row" :class="y07Classes('search-custom-row search-size-custom-row')">
+              <div class="search-custom-path search-size-input" @click="editSearchMinSize" :class="y07Classes('search-custom-path search-size-input')">
+                <text class="search-custom-path-text" :class="y07Classes('search-custom-path-text')">最小 {{ searchMinSizeText || '不限' }}</text>
               </div>
-              <div class="search-custom-path search-size-input" @click="editSearchMaxSize">
-                <text class="search-custom-path-text">最大 {{ searchMaxSizeText || '不限' }}</text>
+              <div class="search-custom-path search-size-input" @click="editSearchMaxSize" :class="y07Classes('search-custom-path search-size-input')">
+                <text class="search-custom-path-text" :class="y07Classes('search-custom-path-text')">最大 {{ searchMaxSizeText || '不限' }}</text>
               </div>
             </div>
 
-            <div class="search-index-row">
-              <div class="search-index-copy">
-                <text class="search-index-title">{{ indexStatusLabel }}</text>
-                <text class="search-index-subtitle">{{ indexStatusDetail }}</text>
+            <div class="search-index-row" :class="y07Classes('search-index-row')">
+              <div class="search-index-copy" :class="y07Classes('search-index-copy')">
+                <text class="search-index-title" :class="y07Classes('search-index-title')">{{ indexStatusLabel }}</text>
+                <text class="search-index-subtitle" :class="y07Classes('search-index-subtitle')">{{ indexStatusDetail }}</text>
               </div>
               <div :class="['mini-btn', indexBusy ? 'btn-disabled' : 'highlight-btn']" @click="buildFileIndex">
                 <text :class="['mini-btn-txt', indexBusy ? 'text-disabled' : 'highlight-txt']">{{ indexBusy ? '建立中' : '建立索引' }}</text>
               </div>
             </div>
 
-            <div v-if="searchMessage" class="search-message-row"><text class="search-message-text">{{ searchMessage }}</text></div>
+            <div v-if="searchMessage" class="search-message-row" :class="y07Classes('search-message-row')"><text class="search-message-text" :class="y07Classes('search-message-text')">{{ searchMessage }}</text></div>
 
-            <div v-if="searchMultiSelectMode" class="search-bulk-row">
+            <div v-if="searchMultiSelectMode" class="search-bulk-row" :class="y07Classes('search-bulk-row')">
               <div :class="['mini-btn', searchSelectableCount ? 'highlight-btn' : 'btn-disabled']" @click="toggleSearchSelectAll">
                 <text :class="['mini-btn-txt', searchSelectableCount ? 'highlight-txt' : 'text-disabled']">{{ allSearchResultsSelected ? '取消全选' : '全选文件' }}</text>
               </div>
-              <text class="search-selected-count">已选 {{ selectedSearchPaths.length }} 项</text>
+              <text class="search-selected-count" :class="y07Classes('search-selected-count')">已选 {{ selectedSearchPaths.length }} 项</text>
               <div :class="['mini-btn', selectedSearchPaths.length ? 'search-uninstall-btn' : 'btn-disabled']" @click="openSearchUninstallModal">
                 <text :class="['mini-btn-txt', selectedSearchPaths.length ? 'search-uninstall-txt' : 'text-disabled']">卸载所选</text>
               </div>
-              <div class="mini-btn" @click="exitSearchMultiSelectMode"><text class="mini-btn-txt">退出多选</text></div>
+              <div class="mini-btn" @click="exitSearchMultiSelectMode" :class="y07Classes('mini-btn')"><text class="mini-btn-txt" :class="y07Classes('mini-btn-txt')">退出多选</text></div>
             </div>
 
-            <div class="search-results-list">
+            <div class="search-results-list" :class="y07Classes('search-results-list')">
               <div v-for="(item, index) in searchResults" :key="item.path || index"
                    :class="['search-result-row', isSearchResultSelected(item) ? 'search-result-selected' : '']"
                    @click="onSearchResultClick(item)"
@@ -175,20 +175,20 @@
                    @touchmove="handleSearchLongPressMove"
                    @touchend="finishSearchLongPress"
                    @touchcancel="cancelSearchLongPress">
-                <div v-if="searchMultiSelectMode && !item.isDir" class="search-select-box" @click.stop="toggleSearchResultSelection(item)">
+                <div v-if="searchMultiSelectMode && !item.isDir" class="search-select-box" @click.stop="toggleSearchResultSelection(item)" :class="y07Classes('search-select-box')">
                   <text :class="['search-select-text', isSearchResultSelected(item) ? 'search-select-active' : '']">{{ isSearchResultSelected(item) ? '✓' : '○' }}</text>
                 </div>
                 <div :class="['type-tag', item.isDir ? 'tag-folder' : 'tag-file']">
-                  <text class="tag-txt">{{ item.isDir ? '目录' : '文件' }}</text>
+                  <text class="tag-txt" :class="y07Classes('tag-txt')">{{ item.isDir ? '目录' : '文件' }}</text>
                 </div>
-                <div class="search-result-copy">
-                  <text class="search-result-name">{{ item.name }}</text>
-                  <text class="search-result-path">{{ item.parentPath }}</text>
+                <div class="search-result-copy" :class="y07Classes('search-result-copy')">
+                  <text class="search-result-name" :class="y07Classes('search-result-name')">{{ item.name }}</text>
+                  <text class="search-result-path" :class="y07Classes('search-result-path')">{{ item.parentPath }}</text>
                 </div>
-                <text class="file-size search-result-size">{{ item.size }}</text>
+                <text class="file-size search-result-size" :class="y07Classes('file-size search-result-size')">{{ item.size }}</text>
               </div>
-              <div v-if="!searchBusy && searchQuery && hasUsableIndex && searchResults.length === 0" class="search-empty-row">
-                <text class="search-empty-text">未找到匹配项</text>
+              <div v-if="!searchBusy && searchQuery && hasUsableIndex && searchResults.length === 0" class="search-empty-row" :class="y07Classes('search-empty-row')">
+                <text class="search-empty-text" :class="y07Classes('search-empty-text')">未找到匹配项</text>
               </div>
             </div>
           </div>
@@ -196,41 +196,41 @@
       </div>
     </div>
 
-    <div v-if="showDeleteModal" class="confirm-mask">
-      <div class="confirm-box">
-        <text class="confirm-title">确认删除</text>
-        <text class="confirm-msg">{{ '确定删除 ' + deleteTargetName + ' 吗？' }}</text>
-        <div class="confirm-actions">
-          <div class="confirm-btn" @click="cancelDeleteModal"><text class="confirm-btn-text">取消</text></div>
-          <div class="confirm-btn confirm-btn-danger" @click="confirmDeleteModal"><text class="confirm-btn-text confirm-btn-danger-text">删除</text></div>
+    <div v-if="showDeleteModal" class="confirm-mask" :class="y07Classes('confirm-mask')">
+      <div class="confirm-box" :class="y07Classes('confirm-box')">
+        <text class="confirm-title" :class="y07Classes('confirm-title')">确认删除</text>
+        <text class="confirm-msg" :class="y07Classes('confirm-msg')">{{ '确定删除 ' + deleteTargetName + ' 吗？' }}</text>
+        <div class="confirm-actions" :class="y07Classes('confirm-actions')">
+          <div class="confirm-btn" @click="cancelDeleteModal" :class="y07Classes('confirm-btn')"><text class="confirm-btn-text" :class="y07Classes('confirm-btn-text')">取消</text></div>
+          <div class="confirm-btn confirm-btn-danger" @click="confirmDeleteModal" :class="y07Classes('confirm-btn confirm-btn-danger')"><text class="confirm-btn-text confirm-btn-danger-text" :class="y07Classes('confirm-btn-text confirm-btn-danger-text')">删除</text></div>
         </div>
       </div>
     </div>
 
-    <div v-if="showSearchActionModal" class="search-action-mask" @click="closeSearchActionModal">
-      <div class="search-action-box">
-        <text class="search-action-title">{{ searchActionItem ? searchActionItem.name : '' }}</text>
-        <div class="search-action-btn" @click.stop="performSearchResultAction(searchActionItem && searchActionItem.isDir ? 'enter' : 'locate')">
-          <text class="search-action-text">{{ searchActionItem && searchActionItem.isDir ? '进入目录' : '定位到所在目录' }}</text>
+    <div v-if="showSearchActionModal" class="search-action-mask" @click="closeSearchActionModal" :class="y07Classes('search-action-mask')">
+      <div class="search-action-box" :class="y07Classes('search-action-box')">
+        <text class="search-action-title" :class="y07Classes('search-action-title')">{{ searchActionItem ? searchActionItem.name : '' }}</text>
+        <div class="search-action-btn" @click.stop="performSearchResultAction(searchActionItem && searchActionItem.isDir ? 'enter' : 'locate')" :class="y07Classes('search-action-btn')">
+          <text class="search-action-text" :class="y07Classes('search-action-text')">{{ searchActionItem && searchActionItem.isDir ? '进入目录' : '定位到所在目录' }}</text>
         </div>
-        <div v-if="!searchActionItem || !searchActionItem.isDir" class="search-action-btn" @click.stop="performSearchResultAction('open')">
-          <text class="search-action-text">打开文件</text>
+        <div v-if="!searchActionItem || !searchActionItem.isDir" class="search-action-btn" @click.stop="performSearchResultAction('open')" :class="y07Classes('search-action-btn')">
+          <text class="search-action-text" :class="y07Classes('search-action-text')">打开文件</text>
         </div>
-        <div class="search-action-btn" @click.stop="closeSearchActionModal">
-          <text class="search-action-text">取消</text>
+        <div class="search-action-btn" @click.stop="closeSearchActionModal" :class="y07Classes('search-action-btn')">
+          <text class="search-action-text" :class="y07Classes('search-action-text')">取消</text>
         </div>
       </div>
     </div>
 
-    <div v-if="showSearchUninstallModal" class="search-action-mask" @click="closeSearchUninstallModal">
-      <div class="search-action-box search-uninstall-box">
-        <text class="search-action-title">卸载确认</text>
-        <text class="search-action-message">将先卸载可识别的 AMR 应用，再删除所选文件。确认继续吗？</text>
-        <div class="search-action-btn search-uninstall-btn" @click.stop="confirmSearchUninstall">
-          <text class="search-action-text search-uninstall-txt">卸载并删除</text>
+    <div v-if="showSearchUninstallModal" class="search-action-mask" @click="closeSearchUninstallModal" :class="y07Classes('search-action-mask')">
+      <div class="search-action-box search-uninstall-box" :class="y07Classes('search-action-box search-uninstall-box')">
+        <text class="search-action-title" :class="y07Classes('search-action-title')">卸载确认</text>
+        <text class="search-action-message" :class="y07Classes('search-action-message')">将先卸载可识别的 AMR 应用，再删除所选文件。确认继续吗？</text>
+        <div class="search-action-btn search-uninstall-btn" @click.stop="confirmSearchUninstall" :class="y07Classes('search-action-btn search-uninstall-btn')">
+          <text class="search-action-text search-uninstall-txt" :class="y07Classes('search-action-text search-uninstall-txt')">卸载并删除</text>
         </div>
-        <div class="search-action-btn" @click.stop="closeSearchUninstallModal">
-          <text class="search-action-text">取消</text>
+        <div class="search-action-btn" @click.stop="closeSearchUninstallModal" :class="y07Classes('search-action-btn')">
+          <text class="search-action-text" :class="y07Classes('search-action-text')">取消</text>
         </div>
       </div>
     </div>
@@ -239,8 +239,10 @@
 
 <script>
 import { openKeyboard } from '../../res/base.js';
+import { compactPortraitPageMixin } from '../../res/compact_portrait_page.js';
 
 export default {
+  mixins: [compactPortraitPageMixin],
   data() {
     return {
       currentPath: '/userdisk/data',
@@ -1174,6 +1176,24 @@ export default {
 </script>
 
 <style scoped lang="less">
+@import "../../styles/y07-portrait.css";
+
+.y07-panel-files { width:936px; height:1994px; flex-direction:column; }
+.y07-dirbar { width:936px; height:354px; padding-top:83px; padding-left:42px; padding-right:42px; flex-shrink:0; border-right-width:0; }
+.y07-dirbar-top { width:852px; height:125px; flex-direction:row; }
+.y07-dirbar-btn { min-height:104px; flex:1; border-radius:20px; margin-left:6px; margin-right:6px; justify-content:center; align-items:center; }
+.y07-dirbar-btn-txt { font-size:29px; }
+.y07-dirbar-list { width:852px; height:125px; flex-direction:row; }
+.y07-dirbar-item { min-width:190px; height:104px; border-radius:20px; margin-right:12px; }
+.y07-dirbar-item-txt { font-size:28px; }
+.y07-file-list-area { width:936px; flex:1; padding-left:42px; padding-right:42px; padding-bottom:83px; }
+.y07-path-box { width:852px; min-height:104px; border-radius:22px; padding-left:24px; padding-right:24px; }
+.y07-path-txt { font-size:29px; }
+.y07-file-item { width:852px; min-height:125px; padding-left:24px; padding-right:24px; }
+.y07-file-name { font-size:34px; }
+.y07-file-size { font-size:26px; width:150px; }
+.y07-file-action-shell { width:936px; min-height:166px; padding-left:42px; padding-right:42px; padding-bottom:42px; }
+.y07-panel-search { width:936px; height:1994px; flex-direction:column; padding-top:83px; padding-left:42px; padding-right:42px; padding-bottom:83px; }
 /* ================= 全局 & 布局 ================= */
 .app {
   width: 100%; 

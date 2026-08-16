@@ -1,13 +1,13 @@
 <template>
-  <div class="app">
-    <div v-if="view === 'shelf'" class="page">
-      <scroller class="shelf-scroll" scroll-direction="horizontal" show-scrollbar="false">
-        <div class="shelf-row">
-          <div class="shelf-card shelf-card--search" :style="shelfSearchCardStyle" @click="openSearch">
-            <div class="search-card-inner">
-              <text class="search-card-icon">搜</text>
-              <text class="search-card-txt">搜索书籍</text>
-              <text class="search-card-sub">点击查找新书</text>
+  <div class="app" :class="compactPortrait ? 'y07-portrait-page fanqie-y07-portrait' : ''">
+    <div v-if="view === 'shelf'" class="page" :class="y07Classes('page')">
+      <scroller class="shelf-scroll" :scroll-direction="compactPortrait ? 'vertical' : 'horizontal'" show-scrollbar="false" :class="y07Classes('shelf-scroll')">
+        <div class="shelf-row" :class="y07Classes('shelf-row')">
+          <div class="shelf-card shelf-card--search" :style="shelfSearchCardStyle" @click="openSearch" :class="y07Classes('shelf-card shelf-card--search')">
+            <div class="search-card-inner" :class="y07Classes('search-card-inner')">
+              <text class="search-card-icon" :class="y07Classes('search-card-icon')">搜</text>
+              <text class="search-card-txt" :class="y07Classes('search-card-txt')">搜索书籍</text>
+              <text class="search-card-sub" :class="y07Classes('search-card-sub')">点击查找新书</text>
             </div>
           </div>
           <div
@@ -16,221 +16,225 @@
             class="shelf-card"
             :style="shelfCardStyle"
             @click="openBookChapters(book, $event)"
-          >
-            <image class="shelf-cover" :src="book.cover" :style="shelfCoverStyle" mode="aspectFit" resize="contain"></image>
-            <div class="shelf-card-info">
-              <text class="shelf-card-name">{{ book.name }}</text>
-              <text class="shelf-card-author">{{ book.author }}</text>
-              <text class="shelf-card-prog" v-if="getShelfProgress(book.id) >= 0">
+           :class="y07Classes('shelf-card')">
+            <image class="shelf-cover" :src="book.cover" :style="shelfCoverStyle" mode="aspectFit" resize="contain" :class="y07Classes('shelf-cover')"></image>
+            <div class="shelf-card-info" :class="y07Classes('shelf-card-info')">
+              <text class="shelf-card-name" :class="y07Classes('shelf-card-name')">{{ book.name }}</text>
+              <text class="shelf-card-author" :class="y07Classes('shelf-card-author')">{{ book.author }}</text>
+              <text class="shelf-card-prog" v-if="getShelfProgress(book.id) >= 0" :class="y07Classes('shelf-card-prog')">
                 读到第 {{ getShelfProgress(book.id) + 1 }} 章
               </text>
-              <div class="shelf-card-actions">
-                <div class="shelf-card-btn shelf-card-btn--continue" data-btn="continue" @click="continueReading(book)">
-                  <text class="shelf-card-btn-txt">继续</text>
+              <div class="shelf-card-actions" :class="y07Classes('shelf-card-actions')">
+                <div class="shelf-card-btn shelf-card-btn--continue" data-btn="continue" @click="continueReading(book)" :class="y07Classes('shelf-card-btn shelf-card-btn--continue')">
+                  <text class="shelf-card-btn-txt" :class="y07Classes('shelf-card-btn-txt')">继续</text>
                 </div>
-                <div class="shelf-card-btn shelf-card-btn--delete" data-btn="delete" @click="removeFromShelf(book)">
-                  <text class="shelf-card-btn-txt shelf-card-btn-txt-delete">删除</text>
+                <div class="shelf-card-btn shelf-card-btn--delete" data-btn="delete" @click="removeFromShelf(book)" :class="y07Classes('shelf-card-btn shelf-card-btn--delete')">
+                  <text class="shelf-card-btn-txt shelf-card-btn-txt-delete" :class="y07Classes('shelf-card-btn-txt shelf-card-btn-txt-delete')">删除</text>
                 </div>
               </div>
             </div>
           </div>
-          <div v-if="shelfBooks.length === 0" class="shelf-empty">
-            <text class="shelf-empty-txt">还没有书，点击左侧蓝色卡片搜索添加</text>
+          <div v-if="shelfBooks.length === 0" class="shelf-empty" :class="y07Classes('shelf-empty')">
+            <text class="shelf-empty-txt" :class="y07Classes('shelf-empty-txt')">还没有书，点击左侧蓝色卡片搜索添加</text>
           </div>
         </div>
       </scroller>
     </div>
 
-    <div v-if="view === 'search'" class="page">
-      <div class="page-head">
-        <div class="head-back" @click="showShelf">
-          <text class="head-back-icon">‹</text>
+    <div v-if="view === 'search'" class="page" :class="y07Classes('page')">
+      <div class="page-head" :class="y07Classes('page-head')">
+        <div class="head-back" @click="showShelf" :class="y07Classes('head-back')">
+          <text class="head-back-icon" :class="y07Classes('head-back-icon')">‹</text>
         </div>
-        <div class="search-bar" @click="openKeyboard">
-          <text class="search-bar-icon">搜</text>
-          <text class="search-bar-kw" :style="keyword ? { color: '#e4e4e7' } : {}">
+        <div class="search-bar" @click="openKeyboard" :class="y07Classes('search-bar')">
+          <text class="search-bar-icon" :class="y07Classes('search-bar-icon')">搜</text>
+          <text class="search-bar-kw" :style="keyword ? { color: '#e4e4e7' } : {}" :class="y07Classes('search-bar-kw')">
             {{ keyword || '点击输入书名...' }}
           </text>
         </div>
-        <text class="page-sub" v-if="isLoading" style="color: #ff9f0a">搜索中</text>
-        <text class="page-sub" v-else>{{ searchTip }}</text>
+        <text class="page-sub" v-if="isLoading" style="color: #ff9f0a" :class="y07Classes('page-sub')">搜索中</text>
+        <text class="page-sub" v-else :class="y07Classes('page-sub')">{{ searchTip }}</text>
       </div>
-      <scroller class="shelf-scroll" scroll-direction="horizontal" show-scrollbar="false">
-        <div class="shelf-row">
+      <scroller class="shelf-scroll" :scroll-direction="compactPortrait ? 'vertical' : 'horizontal'" show-scrollbar="false" :class="y07Classes('shelf-scroll')">
+        <div class="shelf-row" :class="y07Classes('shelf-row')">
           <div
             v-for="(book, idx) in searchResults"
             :key="'sr-' + idx"
             class="shelf-card"
             @click="openBookChapters(book)"
-          >
-            <image class="shelf-cover" :src="book.cover" mode="aspectFit" resize="contain"></image>
-            <div class="shelf-card-info">
-              <text class="shelf-card-name">{{ book.name }}</text>
-              <text class="shelf-card-author">{{ book.author }}</text>
-              <text class="shelf-card-cat">{{ book.status }}</text>
+           :class="y07Classes('shelf-card')">
+            <image class="shelf-cover" :src="book.cover" mode="aspectFit" resize="contain" :class="y07Classes('shelf-cover')"></image>
+            <div class="shelf-card-info" :class="y07Classes('shelf-card-info')">
+              <text class="shelf-card-name" :class="y07Classes('shelf-card-name')">{{ book.name }}</text>
+              <text class="shelf-card-author" :class="y07Classes('shelf-card-author')">{{ book.author }}</text>
+              <text class="shelf-card-cat" :class="y07Classes('shelf-card-cat')">{{ book.status }}</text>
             </div>
           </div>
         </div>
       </scroller>
     </div>
 
-    <div v-if="view === 'chapters'" class="page">
-      <div class="page-head">
-        <div class="head-back" @click="goBack">
-          <text class="head-back-icon">‹</text>
+    <div v-if="view === 'chapters'" class="page" :class="y07Classes('page')">
+      <div class="page-head" :class="y07Classes('page-head')">
+        <div class="head-back" @click="goBack" :class="y07Classes('head-back')">
+          <text class="head-back-icon" :class="y07Classes('head-back-icon')">‹</text>
         </div>
-        <div class="head-book-info">
-          <text class="head-book-name">{{ currentBook.name }}</text>
+        <div class="head-book-info" :class="y07Classes('head-book-info')">
+          <text class="head-book-name" :class="y07Classes('head-book-name')">{{ currentBook.name }}</text>
         </div>
-        <div class="head-spacer"></div>
-        <div class="jump-btn" @click="resumeAudiobookFromProgress">
-          <text class="jump-btn-txt">听书</text>
+        <div class="head-spacer" :class="y07Classes('head-spacer')"></div>
+        <div class="jump-btn" @click="resumeAudiobookFromProgress" :class="y07Classes('jump-btn')">
+          <text class="jump-btn-txt" :class="y07Classes('jump-btn-txt')">听书</text>
         </div>
-        <div class="jump-btn" @click="cycleTone">
-          <text class="jump-btn-txt">{{ toneLabel }}</text>
+        <div class="jump-btn" @click="cycleTone" :class="y07Classes('jump-btn')">
+          <text class="jump-btn-txt" :class="y07Classes('jump-btn-txt')">{{ toneLabel }}</text>
         </div>
-        <div class="jump-btn" @click="openJumpInput">
-          <text class="jump-btn-txt">跳转</text>
+        <div class="jump-btn" @click="openJumpInput" :class="y07Classes('jump-btn')">
+          <text class="jump-btn-txt" :class="y07Classes('jump-btn-txt')">跳转</text>
         </div>
-        <text class="page-sub" v-if="isLoading" style="color: #ff9f0a; margin-left: 8px">加载中</text>
-        <text class="chap-count" v-else>共 {{ chapterList.length }} 章</text>
+        <text class="page-sub" v-if="isLoading" style="color: #ff9f0a; margin-left: 8px" :class="y07Classes('page-sub')">加载中</text>
+        <text class="chap-count" v-else :class="y07Classes('chap-count')">共 {{ chapterList.length }} 章</text>
       </div>
-      <scroller class="chap-scroll" scroll-direction="horizontal" show-scrollbar="false">
-        <div class="chap-cols">
-          <div v-for="(col, ci) in chapterColumns" :key="'col-' + ci" class="chap-col">
+      <scroller class="chap-scroll" scroll-direction="horizontal" show-scrollbar="false" :class="y07Classes('chap-scroll')">
+        <div class="chap-cols" :class="y07Classes('chap-cols')">
+          <div v-for="(col, ci) in chapterColumns" :key="'col-' + ci" class="chap-col" :class="y07Classes('chap-col')">
             <div
               v-for="item in col"
               :key="'ch-' + item.idx"
               class="chap-cell"
               :style="item.idx === lastReadIdx ? { backgroundColor: '#27272a', borderColor: '#3f3f46' } : {}"
               @click="readChapter(item.chap, item.idx)"
-            >
-              <text class="chap-cell-num">{{ item.idx + 1 }}</text>
+             :class="y07Classes('chap-cell')">
+              <text class="chap-cell-num" :class="y07Classes('chap-cell-num')">{{ item.idx + 1 }}</text>
               <text
                 class="chap-cell-title"
                 :style="item.idx === lastReadIdx ? { color: '#e4e4e7' } : {}"
-              >{{ item.chap.title }}</text>
+               :class="y07Classes('chap-cell-title')">{{ item.chap.title }}</text>
             </div>
           </div>
         </div>
       </scroller>
     </div>
 
-    <div v-if="view === 'read'" class="page">
-      <div class="read-bar">
-        <div class="read-bar-left">
-          <div class="head-back" @click="backToChapters">
-            <text class="head-back-icon">‹</text>
+    <div v-if="view === 'read'" class="page" :class="y07Classes('page')">
+      <div class="read-bar" :class="y07Classes('read-bar')">
+        <div class="read-bar-left" :class="y07Classes('read-bar-left')">
+          <div class="head-back" @click="backToChapters" :class="y07Classes('head-back')">
+            <text class="head-back-icon" :class="y07Classes('head-back-icon')">‹</text>
           </div>
-          <text class="read-bar-title">{{ currentChap.title }}</text>
+          <text class="read-bar-title" :class="y07Classes('read-bar-title')">{{ currentChap.title }}</text>
         </div>
-        <div class="read-bar-right">
-          <div class="nav-arrow" @click="changeFontSize(-2)">
-            <text class="nav-arrow-txt">A-</text>
+        <div class="read-bar-right" :class="y07Classes('read-bar-right')">
+          <div class="nav-arrow" @click="changeFontSize(-2)" :class="y07Classes('nav-arrow')">
+            <text class="nav-arrow-txt" :class="y07Classes('nav-arrow-txt')">A-</text>
           </div>
-          <div class="nav-arrow" @click="changeFontSize(2)">
-            <text class="nav-arrow-txt">A+</text>
+          <div class="nav-arrow" @click="changeFontSize(2)" :class="y07Classes('nav-arrow')">
+            <text class="nav-arrow-txt" :class="y07Classes('nav-arrow-txt')">A+</text>
           </div>
-          <div class="nav-arrow" @click="listenDockCollapsed = !listenDockCollapsed">
-            <text class="nav-arrow-txt">{{ listenDockCollapsed ? '听书' : '收起' }}</text>
+          <div class="nav-arrow" @click="listenDockCollapsed = !listenDockCollapsed" :class="y07Classes('nav-arrow')">
+            <text class="nav-arrow-txt" :class="y07Classes('nav-arrow-txt')">{{ listenDockCollapsed ? '听书' : '收起' }}</text>
           </div>
-          <div class="nav-arrow" @click="cycleAutoReadMode">
-            <text class="nav-arrow-txt">{{ autoReadModeLabel }}</text>
+          <div class="nav-arrow" @click="cycleAutoReadMode" :class="y07Classes('nav-arrow')">
+            <text class="nav-arrow-txt" :class="y07Classes('nav-arrow-txt')">{{ autoReadModeLabel }}</text>
           </div>
-          <div class="nav-arrow" v-if="autoReadMode !== 'off'" @click="cycleAutoReadSpeed">
-            <text class="nav-arrow-txt">{{ autoReadSpeedLabel }}</text>
+          <div class="nav-arrow" v-if="autoReadMode !== 'off'" @click="cycleAutoReadSpeed" :class="y07Classes('nav-arrow')">
+            <text class="nav-arrow-txt" :class="y07Classes('nav-arrow-txt')">{{ autoReadSpeedLabel }}</text>
           </div>
-          <div class="nav-arrow" v-if="autoReadMode !== 'off'" @click="toggleAutoReading">
-            <text class="nav-arrow-txt">{{ autoReadPaused ? '继续' : '暂停' }}</text>
+          <div class="nav-arrow" v-if="autoReadMode !== 'off'" @click="toggleAutoReading" :class="y07Classes('nav-arrow')">
+            <text class="nav-arrow-txt" :class="y07Classes('nav-arrow-txt')">{{ autoReadPaused ? '继续' : '暂停' }}</text>
           </div>
           <div
-            class="nav-arrow"
+            class="nav-arrow" :class="y07Classes('nav-arrow')"
             :style="activeChapIdx <= 0 ? { opacity: '0.25' } : {}"
             @click="manualPrevChapter"
           >
-            <text class="nav-arrow-txt">‹ 上一章</text>
+            <text class="nav-arrow-txt" :class="y07Classes('nav-arrow-txt')">‹ 上一章</text>
           </div>
-          <div class="jump-btn" @click="openJumpInput">
-            <text class="jump-btn-txt">{{ activeChapIdx + 1 }}/{{ chapterList.length }}</text>
+          <div class="jump-btn" @click="openJumpInput" :class="y07Classes('jump-btn')">
+            <text class="jump-btn-txt" :class="y07Classes('jump-btn-txt')">{{ activeChapIdx + 1 }}/{{ chapterList.length }}</text>
           </div>
           <div
             class="nav-arrow nav-arrow--refresh"
             @click="refreshCurrentChapter"
-          >
-            <text class="nav-arrow-txt">刷新本章</text>
+           :class="y07Classes('nav-arrow nav-arrow--refresh')">
+            <text class="nav-arrow-txt" :class="y07Classes('nav-arrow-txt')">刷新本章</text>
           </div>
           <div
             class="nav-arrow"
             :style="activeChapIdx >= chapterList.length - 1 ? { opacity: '0.25' } : {}"
+            :class="y07Classes('nav-arrow')"
             @click="manualNextChapter"
           >
-            <text class="nav-arrow-txt">下一章 ›</text>
+            <text class="nav-arrow-txt" :class="y07Classes('nav-arrow-txt')">下一章 ›</text>
           </div>
         </div>
       </div>
-      <div class="read-progress-track">
-        <div class="read-progress-fill" :style="{ width: readPercent + '%' }"></div>
+      <div class="read-progress-track" :class="y07Classes('read-progress-track')">
+        <div class="read-progress-fill" :style="{ width: readPercent + '%' }" :class="y07Classes('read-progress-fill')"></div>
       </div>
-      <div class="listen-dock" v-if="!listenDockCollapsed">
-        <div class="listen-info" @click="toggleChapterAudiobook">
-          <text class="listen-title">{{ currentAudioLabel }}</text>
-          <text class="listen-sub">{{ currentAudioStatus }}</text>
+      <div class="listen-dock" v-if="!listenDockCollapsed" :class="y07Classes('listen-dock')">
+        <div class="listen-info" @click="toggleChapterAudiobook" :class="y07Classes('listen-info')">
+          <text class="listen-title" :class="y07Classes('listen-title')">{{ currentAudioLabel }}</text>
+          <text class="listen-sub" :class="y07Classes('listen-sub')">{{ currentAudioStatus }}</text>
         </div>
-        <div class="listen-actions">
-          <div class="listen-btn" @click="playPrevAudio">
-            <text class="listen-btn-txt">上一集</text>
+        <div class="listen-actions" :class="y07Classes('listen-actions')">
+          <div class="listen-btn" @click="playPrevAudio" :class="y07Classes('listen-btn')">
+            <text class="listen-btn-txt" :class="y07Classes('listen-btn-txt')">上一集</text>
           </div>
-          <div class="listen-btn listen-btn--primary" @click="toggleChapterAudiobook">
-            <text class="listen-btn-txt">{{ audiobookActive && audioPlaying ? '暂停' : '播放' }}</text>
+          <div class="listen-btn listen-btn--primary" @click="toggleChapterAudiobook" :class="y07Classes('listen-btn listen-btn--primary')">
+            <text class="listen-btn-txt" :class="y07Classes('listen-btn-txt')">{{ audiobookActive && audioPlaying ? '暂停' : '播放' }}</text>
           </div>
-          <div class="listen-btn" @click="playNextAudio">
-            <text class="listen-btn-txt">下一集</text>
+          <div class="listen-btn" @click="playNextAudio" :class="y07Classes('listen-btn')">
+            <text class="listen-btn-txt" :class="y07Classes('listen-btn-txt')">下一集</text>
           </div>
-          <div class="listen-btn" @click="cycleTone">
-            <text class="listen-btn-txt">{{ toneLabel }}</text>
+          <div class="listen-btn" @click="cycleTone" :class="y07Classes('listen-btn')">
+            <text class="listen-btn-txt" :class="y07Classes('listen-btn-txt')">{{ toneLabel }}</text>
           </div>
-          <div class="listen-btn" @click="cycleAudioSpeed">
-            <text class="listen-btn-txt">{{ speedLabel }}</text>
+          <div class="listen-btn" @click="cycleAudioSpeed" :class="y07Classes('listen-btn')">
+            <text class="listen-btn-txt" :class="y07Classes('listen-btn-txt')">{{ speedLabel }}</text>
           </div>
         </div>
       </div>
-      <div class="listen-progress-track" v-if="!listenDockCollapsed">
-        <div class="listen-progress-fill" :style="{ width: audioProgressPercent + '%' }"></div>
+      <div class="listen-progress-track" v-if="!listenDockCollapsed" :class="y07Classes('listen-progress-track')">
+        <div class="listen-progress-fill" :style="{ width: audioProgressPercent + '%' }" :class="y07Classes('listen-progress-fill')"></div>
       </div>
       <scroller class="read-body" show-scrollbar="false" ref="readBody"
-        :scroll-top="readScrollTop" @scroll="onReadScroll" @touchstart="onReadTouchStart">
-        <div class="read-body-inner" @click="onReadBodyTap">
+        :scroll-top="readScrollTop" @scroll="onReadScroll" @touchstart="onReadTouchStart" :class="y07Classes('read-body')">
+        <div class="read-body-inner" @click="onReadBodyTap" :class="y07Classes('read-body-inner')">
           <div ref="readTop"></div>
-          <text class="read-text" :style="{ fontSize: fontSize + 'px', lineHeight: Math.round(fontSize * 1.7) + 'px' }">{{ currentChap.content }}</text>
-          <div class="read-end-nav">
+          <text class="read-text" :style="{ fontSize: fontSize + 'px', lineHeight: Math.round(fontSize * 1.7) + 'px' }" :class="y07Classes('read-text')">{{ currentChap.content }}</text>
+          <div class="read-end-nav" :class="y07Classes('read-end-nav')">
             <div
               class="end-btn end-btn--refresh"
               @click="refreshCurrentChapter"
-            >
-              <text class="end-btn-txt">刷新本章</text>
+             :class="y07Classes('end-btn end-btn--refresh')">
+              <text class="end-btn-txt" :class="y07Classes('end-btn-txt')">刷新本章</text>
             </div>
             <div
               class="end-btn"
               :style="activeChapIdx >= chapterList.length - 1 ? { opacity: '0.25' } : {}"
+              :class="y07Classes('end-btn')"
               @click="manualNextChapter"
             >
-              <text class="end-btn-txt">下一章 →</text>
+              <text class="end-btn-txt" :class="y07Classes('end-btn-txt')">下一章 →</text>
             </div>
           </div>
         </div>
       </scroller>
     </div>
-    <div v-if="toastMsg" class="toast-wrap">
-      <text class="toast-txt">{{ toastMsg }}</text>
+    <div v-if="toastMsg" class="toast-wrap" :class="y07Classes('toast-wrap')">
+      <text class="toast-txt" :class="y07Classes('toast-txt')">{{ toastMsg }}</text>
     </div>
   </div>
 </template>
 
 <script>
 import { FANQIE_API_URL, openKeyboard } from '../../res/base.js';
+import { compactPortraitPageMixin } from '../../res/compact_portrait_page.js';
 import { clearDesktopActivity, markDesktopActivity } from '../../res/activity-status.js';
 
 export default {
+  mixins: [compactPortraitPageMixin],
   onShow: function () {
     markDesktopActivity(this, 'apps_fanqie');
     this.startSyncDesktopState();
@@ -322,6 +326,7 @@ export default {
       return this.autoReadMode === 'page' ? (this.autoPageSeconds + '秒') : (this.autoScrollSpeed + 'px/s');
     },
     chapterColumns: function () {
+      if (this.compactPortrait) return [this.chapterList.map(function (chap, idx) { return { idx: idx, chap: chap }; })];
       var cols = [];
       var per = this.chapPerCol;
       for (var i = 0; i < this.chapterList.length; i += per) {
@@ -343,6 +348,7 @@ export default {
       return { height: (this.screenH - 48 - 3) + 'px' };
     },
     shelfCoverStyle: function () {
+      if (this.compactPortrait) return { width: '260px', height: '360px' };
       var h = this.screenH - 36;
       var w = Math.round(h * 0.72);
       if (w < 100) w = 100;
@@ -350,6 +356,7 @@ export default {
       return { width: w + 'px', height: '100%' };
     },
     shelfCardStyle: function () {
+      if (this.compactPortrait) return { width: '852px', height: '420px' };
       var h = this.screenH - 36;
       var w = Math.round(h * 0.72);
       if (w < 100) w = 100;
@@ -357,6 +364,7 @@ export default {
       return { width: (w + 176) + 'px', height: '100%' };
     },
     shelfSearchCardStyle: function () {
+      if (this.compactPortrait) return { width: '852px', height: '250px' };
       var h = this.screenH - 36;
       var w = Math.round(h * 0.72);
       if (w < 100) w = 100;
@@ -1431,6 +1439,28 @@ export default {
 </script>
 
 <style scoped>
+@import "../../styles/y07-portrait.css";
+
+.fanqie-y07-portrait { width:936px; height:1994px; }
+.y07-shelf-scroll { width:936px; height:1994px; padding-top:83px; padding-left:42px; padding-right:42px; padding-bottom:83px; }
+.y07-shelf-row { width:852px; height:auto; flex-direction:column; align-items:stretch; }
+.y07-shelf-card { width:852px; min-height:250px; flex-direction:row; margin-right:0; margin-bottom:24px; border-radius:28px; padding:24px; }
+.y07-shelf-cover { width:260px; height:360px; border-radius:20px; }
+.y07-shelf-card-info { padding-left:30px; padding-top:12px; }
+.y07-shelf-card-name { font-size:38px; line-height:50px; }
+.y07-shelf-card-author { font-size:30px; line-height:40px; }
+.y07-shelf-card-cat { font-size:28px; }
+.y07-shelf-card-prog { font-size:29px; }
+.y07-shelf-card-btn { min-width:146px; height:104px; border-radius:52px; }
+.y07-search-card-icon { width:104px; height:104px; border-radius:52px; font-size:42px; line-height:104px; }
+.y07-search-card-txt { font-size:36px; }
+.y07-search-card-sub { font-size:28px; }
+.y07-chap-row { width:852px; flex-direction:column; }
+.y07-chap-col { width:852px; }
+.y07-chap-item { min-height:125px; }
+.y07-chap-title { font-size:34px; }
+.y07-read-body { width:936px; flex:1; padding-left:42px; padding-right:42px; }
+.y07-read-text { font-size:38px; line-height:62px; }
 /* ===== 根 ===== */
 .app {
   width: 100%;

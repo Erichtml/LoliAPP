@@ -1,7 +1,7 @@
 {
   "name": "计算器",
   "appid": "8001687764241341",
-  "version": "1.12.103",
+  "version": "1.12.109",
   "description": "词典笔计算器",
   "quickjs": {
     "version": "20200705",
@@ -11,19 +11,23 @@
     "page_rotation_sku": {
       "y03": { "index": 270, "tools/video": 270 },
       "y05": { "index": 270, "tools/video": 270 },
-      "y07": { "index": 270, "tools/video": 270 }
+      "y07": { "index": 0, "tools/video": 270 }
     }
   },
   "icon": "res/ios_icon.png",
   "single-js-bundle": false,
   "scripts": {
     "patch:toolchain": "mkdir -p libs && node ../tools/patch_aiot_toolchain.js",
-    "build:prod": "npm run patch:toolchain && node ../tools/with_generated_version.js aiot-cli -c -q -p",
-    "check": "npm run patch:toolchain && node ../tools/with_generated_version.js aiot-cli check",
+    "build:prod": "npm run patch:toolchain && node ../tools/with_generated_version.js node ../tools/with_target_app_config.js aiot-cli -c -q -p",
+    "check": "npm run patch:toolchain && node ../tools/with_generated_version.js node ../tools/with_target_app_config.js aiot-cli check",
     "test:auth": "node ../tools/test_auth_state_machines.js",
-    "test:chatty": "node ../tools/test_chatty_avatar_resolution.js",
+    "test:chatty": "node ../tools/test_chatty_avatar_resolution.js && node ../tools/test_chatty_outbox.js",
+    "test:chatty-outbox": "node ../tools/test_chatty_outbox.js",
     "test:qqbot": "node ../tools/test_qqbot_payloads.js",
     "test:keyboard": "node ../tools/test_keyboard.js",
+    "test:bluetooth-audio": "c++ -std=c++17 -I../jsapi/src ../tools/test_bluetooth_audio_route.cpp -o /tmp/loli_test_bluetooth_audio_route && /tmp/loli_test_bluetooth_audio_route && node ../tools/test_bluetooth_audio.js",
+    "test:s6-vpu": "node ../tools/test_s6_vpu.js",
+    "test:y07": "node ../tools/test_y07_platform.js",
     "test:falcon-surface": "node ../tools/test_falcon_surface_probe.js",
     "test:regressions": "node ../tools/test_regressions.js && node ../tools/test_qr_async.js"
   },
