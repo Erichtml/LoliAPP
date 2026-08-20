@@ -5,7 +5,7 @@
       <div class="side-header">
         <div class="user-row">
           <div class="avatar-wrap">
-            <image class="avatar-img-s" v-if="selfId" :src="avatarBaseUrl + '?cache=' + selfId"></image>
+            <image class="avatar-img-s" v-if="getAvatarUrl('private', selfId, '')" :src="getAvatarUrl('private', selfId, '')" @error="onChatyAvatarError('private', selfId, '')"></image>
             <div class="avatar-small" v-else>
               <text class="av-char">?</text>
             </div>
@@ -29,11 +29,13 @@
                :class="['c-item', isCurrent(c) ? 'c-active' : '']"
                @click="selectChat(c)">
             <div class="c-av-wrap">
-              <image class="c-av-img" :src="avatarBaseUrl + '?cache=' + c.id"></image>
+              <image class="c-av-img" v-if="getAvatarUrl(c.type, c.id, c.avatar)" :src="getAvatarUrl(c.type, c.id, c.avatar)" @error="onChatyAvatarError(c.type, c.id, c.avatar)"></image>
+              <div class="c-av-placeholder" v-else><text class="c-av-placeholder-text">{{ getChatyAvatarInitial(c.name) }}</text></div>
               <div class="online-dot-c" v-if="c.type === 'private' && isUserOnline(c.id)"></div>
             </div>
             <div class="c-body">
               <div class="c-row1">
+                <text class="device-tag" v-if="c.type === 'private' && c.id !== selfId && getChatyDeviceTag(c.id)">{{ getChatyDeviceTag(c.id) }}</text>
                 <text class="c-name">{{ c.name }}</text>
                 <text class="c-time">{{ fmtTime(c.lastTime) }}</text>
               </div>
@@ -51,7 +53,8 @@
         <div v-if="activeTab === 'groups'">
           <div v-for="(g, i) in groupList" :key="'group_' + g.group_id" class="c-item" @click="openGroup(g)">
             <div class="c-av-wrap">
-              <image class="c-av-img" :src="avatarBaseUrl + '?cache=' + g.group_id"></image>
+              <image class="c-av-img" v-if="getAvatarUrl('group', g.group_id, g.avatar || g.group_avatar)" :src="getAvatarUrl('group', g.group_id, g.avatar || g.group_avatar)" @error="onChatyAvatarError('group', g.group_id, g.avatar || g.group_avatar)"></image>
+              <div class="c-av-placeholder" v-else><text class="c-av-placeholder-text">{{ getChatyAvatarInitial(g.group_name) }}</text></div>
             </div>
             <div class="c-body">
               <text class="c-name">{{ g.group_name || g.group_id }}</text>
@@ -69,11 +72,15 @@
           </div>
           <div v-for="(f, i) in sortedFriendList" :key="'friend_' + f.user_id" :class="['c-item', selectedContact && selectedContact.user_id === f.user_id ? 'c-active' : '']" @click="selectContact(f)" :style="{ opacity: f._online ? 1 : 0.7 }">
             <div class="c-av-wrap">
-              <image class="c-av-img" :src="avatarBaseUrl + '?cache=' + f.user_id"></image>
+              <image class="c-av-img" v-if="getAvatarUrl('private', f.user_id, f.avatar)" :src="getAvatarUrl('private', f.user_id, f.avatar)" @error="onChatyAvatarError('private', f.user_id, f.avatar)"></image>
+              <div class="c-av-placeholder" v-else><text class="c-av-placeholder-text">{{ getChatyAvatarInitial(f.remark || f.nickname) }}</text></div>
               <div class="online-dot-c" v-if="f._online"></div>
             </div>
             <div class="c-body">
-              <text class="c-name">{{ f.remark || f.nickname || f.user_id }}</text>
+              <div class="c-row1">
+                <text class="device-tag" v-if="f.user_id !== selfId && getChatyDeviceTag(f.user_id)">{{ getChatyDeviceTag(f.user_id) }}</text>
+                <text class="c-name">{{ f.remark || f.nickname || f.user_id }}</text>
+              </div>
               <text class="c-preview">{{ formatFriendStatusText(f) }}</text>
             </div>
           </div>
@@ -108,12 +115,16 @@
 
           <div v-for="(m, i) in displayedMessages" :key="messageRenderKey(m, i)"
                :ref="messageDomRef(m)"
-               :class="['msg-wrapper', m.isSelf ? 'msg-self' : 'msg-other']">
-            <div class="msg-av-wrap" v-if="!m.isSelf" @click="onAvatarClick(m)">
-              <image class="msg-av-img" :src="avatarBaseUrl + '?cache=' + m.senderId"></image>
+               :class="['msg-wrapper', m.isSelf ? 'msg-self' : 'msg-other', isMessageGroupContinuation(m, i) ? 'msg-group-continuation' : '', isMessageGroupContinuation(displayedMessages[i + 1], i + 1) ? 'msg-group-previous' : '']">
+            <div v-if="!m.isSelf" :class="['msg-av-wrap', isMessageGroupContinuation(m, i) ? 'msg-av-hidden' : '']" @click="onAvatarClick(m)">
+              <image class="msg-av-img" v-if="getAvatarUrl('private', m.senderId, m.senderAvatar)" :src="getAvatarUrl('private', m.senderId, m.senderAvatar)" @error="onChatyAvatarError('private', m.senderId, m.senderAvatar)"></image>
+              <div class="msg-av-placeholder" v-else><text class="msg-av-placeholder-text">{{ getChatyAvatarInitial(m.senderName) }}</text></div>
             </div>
             <div :class="['msg-content', m.isSelf ? 'msg-content-self' : 'msg-content-other']">
-              <text class="msg-sender" v-if="!m.isSelf && currentChat.type === 'group'">{{ m.senderName }}</text>
+              <div v-if="!m.isSelf && currentChat.type === 'group' && !isMessageGroupContinuation(m, i)" class="msg-sender-row">
+                <text class="device-tag" v-if="m.senderId !== selfId && getChatyDeviceTag(m.senderId)">{{ getChatyDeviceTag(m.senderId) }}</text>
+                <text class="msg-sender">{{ m.senderName }}</text>
+              </div>
               
               <div :class="[
                     'msg-bubble', 
@@ -140,10 +151,11 @@
                 </template>
 
               </div>
-              <text class="msg-time">{{ getMessageMetaText(m) }}</text>
+              <text class="msg-time" v-if="!isMessageGroupContinuation(displayedMessages[i + 1], i + 1)">{{ getMessageMetaText(m) }}</text>
             </div>
-            <div class="msg-av-wrap" v-if="m.isSelf">
-              <image class="msg-av-img" :src="selfId ? avatarBaseUrl + '?cache=' + selfId : ''"></image>
+            <div v-if="m.isSelf" :class="['msg-av-wrap', isMessageGroupContinuation(m, i) ? 'msg-av-hidden' : '']">
+              <image class="msg-av-img" v-if="getAvatarUrl('private', selfId, m.senderAvatar)" :src="getAvatarUrl('private', selfId, m.senderAvatar)" @error="onChatyAvatarError('private', selfId, m.senderAvatar)"></image>
+              <div class="msg-av-placeholder" v-else><text class="msg-av-placeholder-text">{{ getChatyAvatarInitial(selfNick) }}</text></div>
             </div>
           </div>
 
@@ -1121,7 +1133,9 @@ export default {
         if (!token) token = 'unknown';
         self.wsToken = token;
         self.transportMac = token;
-        if (!self.selfId || self.selfId === 'unknown') self.selfId = token;
+        if (!self.selfId || self.selfId === 'unknown') {
+          self.selfId = (token && token !== 'unknown' && token.indexOf('_') < 0) ? token + '_rk' : token;
+        }
         if (!self.selfNick) {
           var rawMac = token.replace(/:/g, '');
           self.selfNick = rawMac.length >= 4 ? rawMac.slice(-4) : (rawMac || 'User');
@@ -1561,6 +1575,32 @@ export default {
       return out;
     },
 
+    isMessageGroupContinuation: function (m, index) {
+      if (!m || index <= 0) return false;
+      var previous = this.displayedMessages[index - 1];
+      if (!previous || !this.canGroupMessages(previous, m)) return false;
+      return true;
+    },
+
+    canGroupMessages: function (previous, current) {
+      if (!previous || !current) return false;
+      if (previous.recalled || current.recalled) return false;
+      if (previous.isSystem || current.isSystem || previous.system || current.system || previous.isNotice || current.isNotice || previous.notice || current.notice) return false;
+      if (previous.isTimeDivider || current.isTimeDivider || previous.timeDivider || current.timeDivider || previous.showTimeDivider || current.showTimeDivider) return false;
+      if (previous.type && previous.type !== 'message') return false;
+      if (current.type && current.type !== 'message') return false;
+      if (previous.sendStatus === 'sending' || previous.sendStatus === 'failed' || current.sendStatus === 'sending' || current.sendStatus === 'failed') return false;
+      if (!!previous.isSelf !== !!current.isSelf) return false;
+      if (String(previous.senderId || '') !== String(current.senderId || '')) return false;
+      if (!previous.senderId || !current.senderId) return false;
+      var previousParts = this.getMsgParts(previous);
+      var currentParts = this.getMsgParts(current);
+      if (!Array.isArray(previousParts) || !Array.isArray(currentParts)) return false;
+      if (previousParts.some(function (part) { return !part || part.type !== 'text'; })) return false;
+      if (currentParts.some(function (part) { return !part || part.type !== 'text'; })) return false;
+      return true;
+    },
+
     messageRenderKey: function(m, i) {
       if (m && m.msgId) return 'msg_' + m.msgId;
       if (m && m.localId) return 'local_' + m.localId;
@@ -1836,6 +1876,9 @@ export default {
 .c-active { background-color: #252930; }
 .c-av-wrap { width: 40px; height: 40px; margin-right: 12px; flex-shrink: 0; position: relative; }
 .c-av-img { width: 40px; height: 40px; border-radius: 20px; }
+.c-av-placeholder { width: 40px; height: 40px; border-radius: 20px; background-color: #343943; justify-content: center; align-items: center; }
+.c-av-placeholder-text { color: #f3f4f6; font-size: 17px; font-weight: 600; }
+.device-tag { background-color: #3f4753; border-radius: 4px; padding-left: 5px; padding-right: 5px; padding-top: 1px; padding-bottom: 1px; color: #cbd2dc; font-size: 10px; line-height: 14px; margin-right: 6px; }
 .online-dot-c { position: absolute; bottom: -1px; right: -1px; width: 12px; height: 12px; border-radius: 6px; background-color: #22c55e; border-width: 2px; border-color: #1b1d22; }
 .c-body { flex: 1; justify-content: center; }
 .c-row1 { flex-direction: row; justify-content: space-between; align-items: center; margin-bottom: 4px; }
@@ -1858,14 +1901,20 @@ export default {
 .load-more-txt { color: #aeb4bd; font-size: 13px; font-weight: 500; }
 
 .msg-wrapper { flex-direction: row; margin-bottom: 12px; }
+.msg-group-continuation { margin-bottom: 2px; }
+.msg-group-previous { margin-bottom: 2px; }
 .msg-self { justify-content: flex-end; align-items: flex-start; }
 .msg-other { align-items: flex-start; }
 .msg-av-wrap { width: 32px; height: 32px; border-radius: 16px; margin-top: 4px; flex-shrink: 0; overflow: hidden; }
+.msg-av-hidden { opacity: 0; }
 .msg-av-img { width: 32px; height: 32px; border-radius: 16px; }
+.msg-av-placeholder { width: 32px; height: 32px; border-radius: 16px; background-color: #343943; justify-content: center; align-items: center; }
+.msg-av-placeholder-text { color: #f3f4f6; font-size: 14px; font-weight: 600; }
 .msg-content { margin-left: 8px; margin-right: 8px; max-width: 72%; }
 .msg-content-self { align-items: flex-end; }
 .msg-content-other { align-items: flex-start; }
-.msg-sender { color: #8c929c; font-size: 12px; margin-bottom: 4px; }
+.msg-sender-row { flex-direction: row; align-items: center; margin-bottom: 4px; }
+.msg-sender { color: #8c929c; font-size: 12px; }
 
 .msg-bubble { padding-top: 8px; padding-bottom: 8px; padding-left: 12px; padding-right: 12px; border-width: 0px; border-color: transparent; flex-direction: column; align-items: stretch; }
 .bubble-other { background-color: #26292f; border-top-left-radius: 0px; border-top-right-radius: 18px; border-bottom-right-radius: 18px; border-bottom-left-radius: 18px; }

@@ -1,7 +1,7 @@
 <template>
-  <div class="wrapper">
+  <div class="wrapper" :class="[keyboardLayout.compact ? 'keyboard-compact' : '']">
     <!-- 左侧：显示与导航区 -->
-    <div class="left-panel">
+    <div class="left-panel" :style="leftPanelStyle">
       <!-- 顶部操作栏 -->
       <div class="action-bar">
         <div class="action-btn cancel" @click="cancelAndReturn">
@@ -20,7 +20,7 @@
       <!-- 系统键盘模式：此处仅显示等待状态 -->
       <div v-if="useSysKb" class="sys-kb-area">
         <text class="sys-kb-hint">系统键盘输入中...</text>
-        <text class="sys-kb-preview">{{ content }}</text>
+        <text class="sys-kb-preview">{{ displayContent }}</text>
       </div>
 
       <!-- 改用 scroller 组件恢复文本滚动能力 -->
@@ -40,7 +40,7 @@
             >
               <div v-if="item.type === 'cursor'" class="cursor-caret"></div>
               <text v-else-if="item.type === 'marker'" class="marker-text">{{ item.char }}</text>
-              <text v-else-if="item.type === 'char'" class="char-text" :class="[item.isSelect ? 'text-white' : '']">{{ item.char }}</text>
+              <text v-else-if="item.type === 'text'" class="char-text" :class="[item.isSelect ? 'text-white' : '']">{{ item.char }}</text>
             </div>
           </div>
         </div>
@@ -55,7 +55,7 @@
     </div>
 
     <!-- 右侧：键盘区 -->
-    <div v-if="!useSysKb" class="keyboard-panel">
+    <div v-if="!useSysKb" class="keyboard-panel" :style="keyboardPanelStyle">
       <div class="top-bar-container">
         <div class="tabs">
           <div 
@@ -70,8 +70,8 @@
         </div>
 
         <!-- 候选词遮罩 -->
-        <div class="candidate-box" v-if="pinyinBuffer.length > 0">
-          <div class="pinyin-preview">
+        <div class="candidate-box" v-if="pinyinBuffer.length > 0 || predictionList.length > 0">
+          <div class="pinyin-preview" v-if="pinyinBuffer.length > 0">
             <text class="pinyin-text">{{ pinyinBuffer }}</text>
           </div>
           <scroller class="candidate-scroll" scroll-direction="horizontal" show-scrollbar="false">
@@ -80,7 +80,12 @@
                   v-for="(candidate, index) in candidates" 
                   :key="index"
                   class="candidate-word"
-                  @touchend="onCandidateTap($event, candidate)"
+                  :class="[isKeyPressed('candidate-' + candidate.rimeIndex + '-' + candidate.word) ? 'key-pressed' : '']"
+                  @touchstart="onCandidateTouch('down', candidate, $event)"
+                  @touchmove="onCandidateTouch('move', candidate, $event)"
+                  @touchend="onCandidateTouch('up', candidate, $event)"
+                  @touchcancel="onCandidateTouch('cancel', candidate, $event)"
+                  @click="onCandidateTap($event, candidate)"
                 >
                 <text class="candidate-text">{{ candidate.word }}</text>
               </div>
@@ -97,18 +102,18 @@
         <!-- 英文键盘 -->
         <div class="keys-area" v-if="currentLayout === 'en'">
           <div class="flex-row">
-            <div class="key" v-for="char in keysRow1" :key="char" @click="insert(getCase(char))">
+            <div class="key" v-for="char in keysRow1" :key="char" :class="[isKeyPressed('en-' + char) ? 'key-pressed' : '']" @touchstart="onVirtualKeyTouch('down', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @touchmove="onVirtualKeyTouch('move', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @touchend="onVirtualKeyTouch('up', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @click="onVirtualKeyClick('en-' + char, 'insert', getCase(char))">
               <text class="key-text">{{ getCase(char) }}</text>
             </div>
           </div>
           <div class="flex-row row-padded">
-            <div class="key" v-for="char in keysRow2" :key="char" @click="insert(getCase(char))">
+            <div class="key" v-for="char in keysRow2" :key="char" :class="[isKeyPressed('en-' + char) ? 'key-pressed' : '']" @touchstart="onVirtualKeyTouch('down', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @touchmove="onVirtualKeyTouch('move', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @touchend="onVirtualKeyTouch('up', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @click="onVirtualKeyClick('en-' + char, 'insert', getCase(char))">
               <text class="key-text">{{ getCase(char) }}</text>
             </div>
           </div>
           <div class="flex-row">
             <div class="key special" @click="insert('    ')"><text class="special-text">Tab</text></div>
-            <div class="key" v-for="char in keysRow3" :key="char" @click="insert(getCase(char))">
+            <div class="key" v-for="char in keysRow3" :key="char" :class="[isKeyPressed('en-' + char) ? 'key-pressed' : '']" @touchstart="onVirtualKeyTouch('down', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @touchmove="onVirtualKeyTouch('move', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @touchend="onVirtualKeyTouch('up', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @click="onVirtualKeyClick('en-' + char, 'insert', getCase(char))">
               <text class="key-text">{{ getCase(char) }}</text>
             </div>
             <div class="key special" @click="backspace"><text class="special-text">DEL</text></div>
@@ -126,12 +131,12 @@
         <!-- 中文键盘 -->
         <div class="keys-area" v-if="currentLayout === 'cn'">
           <div class="flex-row">
-            <div class="key cn-key" v-for="char in keysRow1" :key="char" @click="handlePinyinInput(char)">
+            <div class="key cn-key" v-for="char in keysRow1" :key="char" :class="[isKeyPressed('cn-' + char) ? 'key-pressed' : '']" @touchstart="onVirtualKeyTouch('down', 'cn-' + char, char, 'pinyin', char, $event, true)" @touchmove="onVirtualKeyTouch('move', 'cn-' + char, char, 'pinyin', char, $event, true)" @touchend="onVirtualKeyTouch('up', 'cn-' + char, char, 'pinyin', char, $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 'cn-' + char, char, 'pinyin', char, $event, true)" @click="onVirtualKeyClick('cn-' + char, 'pinyin', char)">
               <text class="key-text">{{ char }}</text>
             </div>
           </div>
           <div class="flex-row row-padded">
-            <div class="key cn-key" v-for="char in keysRow2" :key="char" @click="handlePinyinInput(char)">
+            <div class="key cn-key" v-for="char in keysRow2" :key="char" :class="[isKeyPressed('cn-' + char) ? 'key-pressed' : '']" @touchstart="onVirtualKeyTouch('down', 'cn-' + char, char, 'pinyin', char, $event, true)" @touchmove="onVirtualKeyTouch('move', 'cn-' + char, char, 'pinyin', char, $event, true)" @touchend="onVirtualKeyTouch('up', 'cn-' + char, char, 'pinyin', char, $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 'cn-' + char, char, 'pinyin', char, $event, true)" @click="onVirtualKeyClick('cn-' + char, 'pinyin', char)">
               <text class="key-text">{{ char }}</text>
             </div>
           </div>
@@ -139,7 +144,7 @@
             <div class="key special" :class="[isFilterOn ? 'toggle-active' : '']" @click="toggleFilter">
               <text class="special-text" :class="[isFilterOn ? 'text-white' : '']">Filter</text>
             </div>
-            <div class="key cn-key" v-for="char in keysRow3" :key="char" @click="handlePinyinInput(char)">
+            <div class="key cn-key" v-for="char in keysRow3" :key="char" :class="[isKeyPressed('cn-' + char) ? 'key-pressed' : '']" @touchstart="onVirtualKeyTouch('down', 'cn-' + char, char, 'pinyin', char, $event, true)" @touchmove="onVirtualKeyTouch('move', 'cn-' + char, char, 'pinyin', char, $event, true)" @touchend="onVirtualKeyTouch('up', 'cn-' + char, char, 'pinyin', char, $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 'cn-' + char, char, 'pinyin', char, $event, true)" @click="onVirtualKeyClick('cn-' + char, 'pinyin', char)">
               <text class="key-text">{{ char }}</text>
             </div>
             <div class="key special" @click="handleCNBackspace"><text class="special-text">DEL</text></div>
@@ -162,7 +167,7 @@
                 <div class="key special-dark" @click="resetPinyinState()"><text class="special-text">重输</text></div>
              </div>
              <div class="key-wrapper w-25" v-for="(k, i) in t9KeysSlice1" :key="i">
-                <div class="key t9-key" @click="handlePinyinInput(k.char)">
+                <div class="key t9-key" :class="[isKeyPressed('t9-' + k.num) ? 'key-pressed' : '']" @touchstart="onVirtualKeyTouch('down', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchmove="onVirtualKeyTouch('move', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchend="onVirtualKeyTouch('up', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @click="onVirtualKeyClick('t9-' + k.num, 'pinyin', k.char)">
                   <text class="t9-sub">{{ k.num }}</text><text class="t9-main">{{ k.main }}</text>
                 </div>
              </div>
@@ -172,7 +177,7 @@
                 <div class="key special-dark" @click="insert('，')"><text class="key-text">，</text></div>
              </div>
              <div class="key-wrapper w-25" v-for="(k, i) in t9KeysSlice2" :key="i">
-                <div class="key t9-key" @click="handlePinyinInput(k.char)">
+                <div class="key t9-key" :class="[isKeyPressed('t9-' + k.num) ? 'key-pressed' : '']" @touchstart="onVirtualKeyTouch('down', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchmove="onVirtualKeyTouch('move', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchend="onVirtualKeyTouch('up', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @click="onVirtualKeyClick('t9-' + k.num, 'pinyin', k.char)">
                   <text class="t9-sub">{{ k.num }}</text><text class="t9-main">{{ k.main }}</text>
                 </div>
              </div>
@@ -182,7 +187,7 @@
                 <div class="key special-dark" @click="insert('。')"><text class="key-text">。</text></div>
              </div>
              <div class="key-wrapper w-25" v-for="(k, i) in t9KeysSlice3" :key="i">
-                <div class="key t9-key" @click="handlePinyinInput(k.char)">
+                <div class="key t9-key" :class="[isKeyPressed('t9-' + k.num) ? 'key-pressed' : '']" @touchstart="onVirtualKeyTouch('down', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchmove="onVirtualKeyTouch('move', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchend="onVirtualKeyTouch('up', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @click="onVirtualKeyClick('t9-' + k.num, 'pinyin', k.char)">
                   <text class="t9-sub">{{ k.num }}</text><text class="t9-main">{{ k.main }}</text>
                 </div>
              </div>
@@ -193,7 +198,7 @@
         <div class="keys-area" v-if="currentLayout === 'num'">
           <div class="flex-row" v-for="(row, rIndex) in numPadRows" :key="rIndex">
              <div class="key-wrapper w-20" v-for="(item, cIndex) in row" :key="cIndex">
-                <div class="key" :class="[item.cls || '']" @click="handleGenericInput(item)">
+                <div class="key" :class="[item.cls || '', isKeyPressed('num-' + item.label) ? 'key-pressed' : '']" @touchstart="onVirtualKeyTouch('down', 'num-' + item.label, item.label, 'generic', item, $event, !item.type)" @touchmove="onVirtualKeyTouch('move', 'num-' + item.label, item.label, 'generic', item, $event, !item.type)" @touchend="onVirtualKeyTouch('up', 'num-' + item.label, item.label, 'generic', item, $event, !item.type)" @touchcancel="onVirtualKeyTouch('cancel', 'num-' + item.label, item.label, 'generic', item, $event, !item.type)" @click="onVirtualKeyClick('num-' + item.label, 'generic', item)">
                    <text :class="[item.cls === 'action' ? 'action-text' : (item.cls === 'special' ? 'special-text' : 'key-text')]">{{ item.label }}</text>
                 </div>
              </div>
@@ -204,7 +209,7 @@
         <div class="keys-area" v-if="currentLayout === 'sym'">
           <div class="flex-row" v-for="(row, rIndex) in symRows" :key="rIndex">
              <div class="key-wrapper w-20" v-for="(sym, cIndex) in row" :key="cIndex">
-                <div class="key" @click="insert(sym)">
+                <div class="key" :class="[isKeyPressed('sym-' + sym) ? 'key-pressed' : '']" @touchstart="onVirtualKeyTouch('down', 'sym-' + sym, sym, 'insert', sym, $event, true)" @touchmove="onVirtualKeyTouch('move', 'sym-' + sym, sym, 'insert', sym, $event, true)" @touchend="onVirtualKeyTouch('up', 'sym-' + sym, sym, 'insert', sym, $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 'sym-' + sym, sym, 'insert', sym, $event, true)" @click="onVirtualKeyClick('sym-' + sym, 'insert', sym)">
                    <text class="key-text">{{ sym }}</text>
                 </div>
              </div>
@@ -277,6 +282,9 @@
             <text class="scan-result-text">{{ scanText || '把笔头对准文字，按下笔尖扫描' }}</text>
           </scroller>
           <div class="scan-insert-row">
+            <div class="scan-toggle-btn" :class="scanSwitchOn ? 'scan-toggle-btn-on' : ''" @click="toggleScan">
+              <text class="scan-toggle-text">{{ scanSwitchOn ? '扫描开' : '扫描关' }}</text>
+            </div>
             <div class="scan-multiline-btn" @click="startMultiLineScan">
               <text class="scan-multiline-text">多行扫描</text>
             </div>
@@ -296,21 +304,19 @@
 
 <script>
 import { createScans, SCAN_METHOD_WORD, SCAN_METHOD_MULTI_LINE } from '../../res/scans.js';
+import {
+  normalizeKeyboardInputMode,
+  chooseKeyboardLayout,
+  calculateKeyboardLayout,
+  normalizeKeyboardScreen,
+  beginKeyPress,
+  moveKeyPress,
+  finishKeyPress,
+  moveCursorByVisualLine,
+  trimFrequencyMap
+} from '../../res/keyboard_core.js';
 
 // 模块级单例，避免每次调用重复构造
-var _gm = null;
-function getGlobalModule() {
-  if (_gm) return _gm;
-  try {
-    var mod = require('global');
-    _gm = new mod.Global();
-  } catch (e) {}
-  return _gm;
-}
-
-// ============================================================
-// 拼音输入法数据（移植自 spell/ime.js）
-// ============================================================
 var PY_TABLE = {
   a:"啊阿吖嗄腌锕",ai:"爱艾挨矮唉碍癌哀蔼隘哎暧皑嫒碍",an:"安案按暗岸俺鞍黯氨谙庵桉鹌",ang:"昂肮盎",ao:"奥傲澳熬凹袄敖翱鳌懊坳嗷鏖",
   ba:"把八吧爸巴拔罢霸坝叭芭靶疤笆跋耙",bai:"百白败摆拜柏伯掰佰稗",ban:"办半版般班扮搬板斑伴颁瓣拌扳绊阪",bang:"帮邦棒绑榜傍磅膀谤蚌梆",bao:"报包保宝暴抱爆薄胞堡饱剥鲍褒雹豹曝",bei:"被北备背悲杯辈碑贝卑倍蓓惫悖钡",ben:"本奔笨苯夯畚坌",beng:"蹦崩绷泵迸甭蚌",bi:"比笔必避壁毕逼鼻彼闭臂币碧蔽弊泌璧庇敝鄙陛弼匕俾",bian:"变便边编遍辩鞭辨贬卞扁汴辫砭匾",biao:"表标彪膘飙镖裱鳔",bie:"别憋鳖瘪蹩",bin:"宾滨彬斌濒殡缤槟摈",bing:"并病兵冰饼丙秉柄炳屏禀",bo:"波播伯博薄拨驳泊勃剥搏柏帛铂舶箔膊钵",bu:"不部步布补捕卜堡哺埠怖簿",
@@ -336,8 +342,6 @@ var PY_TABLE = {
   ya:"压牙雅呀押鸭芽崖哑涯衙",yan:"眼言演研严验烟沿掩延颜盐岩燕宴厌艳砚焰",yang:"样阳养央洋扬杨羊仰殃漾鸯",yao:"要药摇腰咬耀邀遥姚瑶尧舀",ye:"也业夜叶野爷页液椰冶噎掖",yi:"一以已意义议易依衣艺益亿忆疑宜移异遗仪翼医役译溢毅亦裔抑逸矣",yin:"因音引银印饮隐阴瘾茵吟殷淫胤",ying:"应英影营迎赢硬映婴鹰莹荧蝇",yo:"哟唷",yong:"用永拥勇涌泳庸雍踊俑壅",you:"有又由友游右油优邮忧尤犹幽悠",yu:"于与语育鱼余预域欲遇雨玉愈誉御娱寓豫宇羽狱裕",yuan:"远员原院源元愿圆缘援怨冤渊袁",yue:"月越约阅乐跃悦岳粤曰",yun:"运云允韵孕匀蕴酝晕筠",
   za:"杂砸咋匝咂",zai:"在再载灾仔宰哉崽",zan:"赞咱攒暂簪昝",zang:"脏葬赃臧驵",zao:"早造枣遭糟灶燥凿澡躁",ze:"则责择泽咋仄啧箦",zei:"贼",zen:"怎谮",zeng:"增赠憎曾综缯",zha:"炸扎诈渣闸栅札轧铡咋咤",zhai:"摘宅窄寨债斋翟",zhan:"战站展占斩蘸崭辗湛栈",zhang:"长张章丈掌涨障帐彰樟杖账",zhao:"找照招赵兆罩召沼肇诏钊",zhe:"这者着折哲遮浙蔗辙蛰",zhei:"这",zhen:"真阵镇针振震珍诊枕侦斟甄",zheng:"正整政证争征郑症挣蒸拯铮",zhi:"之只知制至指直值质志治支职植止致织枝殖址旨智",zhong:"中重种众钟终忠仲肿衷踵",zhou:"周州洲轴舟皱骤肘帚咒纣",zhu:"主住注助著逐诸竹珠筑朱祝驻柱株铸蛛",zhua:"抓爪",zhuai:"拽转",zhuan:"转专砖赚撰篆馔",zhuang:"装状壮庄撞妆幢桩",zhui:"追坠缀锥赘惴",zhun:"准谆迍",zhuo:"捉桌着拙灼卓酌浊琢镯",zi:"子自字资紫姿滋籽咨孜渍",zong:"总纵宗综踪棕粽鬃",zou:"走奏邹揍诹",zu:"组族足祖租阻卒诅俎",zuan:"钻纂攥",zui:"最罪醉嘴",zun:"尊遵樽鳟",zuo:"做作坐左座昨佐琢撮柞"
 };
-
-// 合法拼音集合 + 前缀集合
 var VALID_PINYIN = {};
 var PY_PREFIXES = {};
 (function () {
@@ -350,6 +354,15 @@ var PY_PREFIXES = {};
     }
   }
 })();
+var _gm = null;
+function getGlobalModule() {
+  if (_gm) return _gm;
+  try {
+    var mod = require('global');
+    _gm = new mod.Global();
+  } catch (e) {}
+  return _gm;
+}
 
 export default {
   name: 'UltraWideKeyboardReal',
@@ -370,12 +383,35 @@ export default {
       clipboardHistory: [],
       clipMaxHistory: 50,
       clipboardSaveTimer: null,
-      maxRenderChars: 1200,
+      maxRenderChars: 360,
       userWordFreq: {},
+      userBigramFreq: {},
+      lastCommittedWord: '',
       userWordDict: [],
       clearConfirmTimer: null,
       freqSaveTimer: null,
       userWordDictSaveTimer: null,
+      candidateTimer: null,
+      candidateEnrichTimer: null,
+      candidateGeneration: 0,
+      candidateCache: {},
+      candidateCacheOrder: [],
+      candidatePerfBuffer: [],
+      candidatePerfTimer: null,
+      candidateNativeCalls: 0,
+      _sessionOptions: null,
+      _sessionSettled: false,
+      sessionGeneration: 0,
+      _candidateTouch: null,
+      _suppressedClicks: {},
+
+      inputMode: 'text',
+      sessionPlaceholder: '请输入内容',
+      keyboardPreferences: { lastTextLayout: 'cn' },
+      screenWidth: 960,
+      screenHeight: 266,
+      keyPress: { id: '', label: '', character: false, cancelled: false, x: 0, y: 0 },
+      userWordIndex: { cn: {}, t9: {} },
 
       composingOriginalBuffer: "",
       composingCommittedText: "",
@@ -389,7 +425,6 @@ export default {
         nativeSoftKeyboard: false
       },
 
-      spell: null,
       shell: null,
       bridgeReady: false,
       shellReady: false,
@@ -401,6 +436,7 @@ export default {
       
       pinyinBuffer: "",
       candidateList: [],
+      predictionList: [],
 
       tabs: [
         { id: 'en', name: '英' },
@@ -414,6 +450,7 @@ export default {
       ],
 
       scans: null,
+      scanSwitchOn: false,
       scanEnabled: false,
       scanning: false,
       scanText: "",
@@ -447,21 +484,37 @@ export default {
       editRows: [
         [{label: 'Copy', action: 'copy'}, {label: '↑', action: 'up', highlight: true}, {label: 'Paste', action: 'paste'}, {label: 'Clear', action: 'clear'}],
         [{label: '←', action: 'left', highlight: true}, {label: '↓', action: 'down', highlight: true}, {label: '→', action: 'right', highlight: true}, {label: 'Enter', action: 'enter', highlight: true}],
-        [{label: '|◀', action: 'start'}, {label: '▶|', action: 'end'}, {label: 'Select', action: 'select'}, {label: 'DEL', action: 'backspace', highlight: true}]
+        [{label: '|◀', action: 'start'}, {label: '▶|', action: 'end'}, {label: 'Select', action: 'select'}, {label: 'DEL', action: 'backspace', highlight: true}],
       ],
 
     };
   },
   
   computed: {
+    keyboardLayout() {
+      return calculateKeyboardLayout(this.screenWidth);
+    },
+    leftPanelStyle() {
+      return { width: this.keyboardLayout.styleLeftWidth + 'px' };
+    },
+    keyboardPanelStyle() {
+      return { width: this.keyboardLayout.styleKeyboardWidth + 'px' };
+    },
+    displayContent() {
+      if (this.inputMode !== 'password') return this.content || '';
+      return new Array((this.content || '').length + 1).join('•');
+    },
     candidates() {
-      return this.candidateList;
+      return this.pinyinBuffer.length > 0 ? this.candidateList : this.predictionList;
+    },
+    isChineseLayout() {
+      return this.currentLayout === 'cn' || this.currentLayout === '9';
     },
 
     renderLines() {
       var lines = [];
       var currentLine = [];
-      var content = this.content || "";
+      var content = this.displayContent || "";
       var totalLen = content.length;
       var sliceStart = 0;
       if (totalLen > this.maxRenderChars) {
@@ -484,8 +537,18 @@ export default {
         currentLine.push({ type: 'marker', char: '...', pos: -1, isSelect: false });
       }
       
+      var pendingText = '';
+      var pendingStart = -1;
+      var pendingSelected = false;
+      var flushPending = function () {
+        if (!pendingText) return;
+        currentLine.push({ type: 'text', char: pendingText, isSelect: pendingSelected, pos: pendingStart + pendingText.length });
+        pendingText = '';
+        pendingStart = -1;
+      };
       for (var i = 0; i < len; i++) {
         if (i === cursorPos) {
+          flushPending();
           currentLine.push({ type: 'cursor', pos: sliceStart + i, isSelect: false });
         }
         var absolutePos = sliceStart + i;
@@ -493,17 +556,16 @@ export default {
         var isNewline = viewContent[i] === '\n';
         
         if (isNewline) {
+          flushPending();
           lines.push(currentLine);
           currentLine = [];
         } else {
-          currentLine.push({
-            type: 'char',
-            char: viewContent[i],
-            isSelect: isSelect,
-            pos: absolutePos
-          });
+          if (pendingText && (pendingSelected !== isSelect || pendingText.length >= 24)) flushPending();
+          if (!pendingText) { pendingStart = absolutePos; pendingSelected = isSelect; }
+          pendingText += viewContent[i];
         }
       }
+      flushPending();
       
       if (cursorPos >= len) {
         currentLine.push({ type: 'cursor', pos: sliceEnd, isSelect: false });
@@ -554,16 +616,15 @@ export default {
       }
     } catch(e) {}
     this.init();
-    
-    if (this.$page && this.$page.loadOptions && this.$page.loadOptions.data) {
-      this.content = this.$page.loadOptions.data;
-    } else if (this.pageData && this.pageData.data) {
-      this.content = this.pageData.data;
-    }
-    
-    this.cursorIdx = this.content.length;
+    this.startSession(this.$page && this.$page.loadOptions ? this.$page.loadOptions : this.pageData);
     this.loadClipboardHistory();
-    this.startWordScan();
+  },
+
+  onNewOptions(options) {
+    var signature = this.sessionOptionsSignature(options || {});
+    if (!this._sessionSettled && signature === this._lastSessionSignature
+        && Date.now() - this._sessionStartedAt < 350) return;
+    this.startSession(options || {});
   },
 
   onShow() {
@@ -583,6 +644,11 @@ export default {
       clearTimeout(this.clipboardSaveTimer);
       this.clipboardSaveTimer = null;
     }
+    if (this.candidateTimer) clearTimeout(this.candidateTimer);
+    if (this.candidateEnrichTimer) clearTimeout(this.candidateEnrichTimer);
+    if (this.candidatePerfTimer) clearTimeout(this.candidatePerfTimer);
+    this.clearPendingClickFallbacks();
+    this.candidateGeneration++;
       if (this.freqSaveTimer) {
         clearTimeout(this.freqSaveTimer);
         this.freqSaveTimer = null;
@@ -594,15 +660,69 @@ export default {
       try {
         if (this.Dbase && typeof this.Dbase.write === 'function') {
           this.Dbase.write('tools_keyboard_user_freq', this.userWordFreq);
+          this.Dbase.write('tools_keyboard_bigram_freq', this.userBigramFreq);
           this.Dbase.write('tools_keyboard_user_dict', this.userWordDict);
         }
       } catch(e) {}
+    this.flushCandidatePerf();
+    this.clearKeyPress();
     this.closeSysKeyboard();
     this.releaseScans();
   },
 
   methods: {
+    sessionOptionsSignature(options) {
+      var source = options && typeof options === 'object' ? options : {};
+      return [
+        String(source.eventName || 'tools_keyboard'),
+        String(source.inputMode || 'text'),
+        String(source.placeholder || ''),
+        source.data === undefined || source.data === null ? '' : String(source.data)
+      ].join('\u0001');
+    },
+    startSession(options) {
+      this.closeSysKeyboard();
+      if (this.candidateTimer) clearTimeout(this.candidateTimer);
+      if (this.candidateEnrichTimer) clearTimeout(this.candidateEnrichTimer);
+      this.candidateTimer = null;
+      this.candidateEnrichTimer = null;
+      this.candidateGeneration++;
+      var sessionGeneration = ++this.sessionGeneration;
+      // Vue 2 deliberately does not proxy data keys beginning with `_`.
+      // Create these private maps on the component instance for every session
+      // before a Falcon touch/click pair can arrive.
+      this._suppressedClicks = {};
+      this.clearPendingClickFallbacks();
+      this._lastClickFallbackAt = {};
+      this._candidateTouch = null;
+      this.clearKeyPress();
+      this._sessionOptions = options && typeof options === 'object' ? options : {};
+      this._lastSessionSignature = this.sessionOptionsSignature(this._sessionOptions);
+      this._sessionStartedAt = Date.now();
+      this._sessionSettled = false;
+      this.inputMode = normalizeKeyboardInputMode(this._sessionOptions.inputMode || 'text');
+      this.sessionPlaceholder = String(this._sessionOptions.placeholder || '请输入内容');
+      this.content = this._sessionOptions.data === undefined || this._sessionOptions.data === null
+        ? '' : String(this._sessionOptions.data);
+      this.cursorIdx = this.content.length;
+      this.selectionActive = false;
+      this.selectionAnchor = -1;
+      this.currentLayout = chooseKeyboardLayout(this.inputMode, this.keyboardPreferences.lastTextLayout);
+      this.lastCommittedWord = '';
+      this.resetPinyinState(false);
+      this.closeScan();
+      if (this.adaptationConfigs.nativeSoftKeyboard) {
+        this.useSysKb = true;
+        var self = this;
+        setTimeout(function () {
+          if (!self._sessionSettled && sessionGeneration === self.sessionGeneration) self.openSysKeyboard();
+        }, 50);
+      } else {
+        this.useSysKb = false;
+      }
+    },
     getLoadOption(key, fallbackValue) {
+      if (this._sessionOptions && this._sessionOptions[key] !== undefined) return this._sessionOptions[key];
       if (this.$page && this.$page.loadOptions && this.$page.loadOptions[key] !== undefined) {
         return this.$page.loadOptions[key];
       }
@@ -612,7 +732,176 @@ export default {
       return fallbackValue;
     },
 
+    persistKeyboardPreferences() {
+      try {
+        if (this.Dbase && typeof this.Dbase.write === 'function') {
+          this.Dbase.write('tools_keyboard_preferences_v1', this.keyboardPreferences);
+        }
+      } catch(e) {}
+    },
+    clearKeyPress() {
+      this.keyPress = { id: '', label: '', character: false, cancelled: false, x: 0, y: 0 };
+      this._candidateTouch = null;
+    },
+    clearPendingClickFallbacks() {
+      var pending = this._pendingClickFallbacks || {};
+      for (var id in pending) {
+        if (!Object.prototype.hasOwnProperty.call(pending, id)) continue;
+        try { clearTimeout(pending[id]); } catch(e) {}
+      }
+      this._pendingClickFallbacks = {};
+    },
+    cancelPendingClickFallback(id) {
+      var key = String(id || '');
+      var pending = this._pendingClickFallbacks || {};
+      if (!pending[key]) return;
+      try { clearTimeout(pending[key]); } catch(e) {}
+      delete pending[key];
+    },
+    scheduleClickFallback(id, callback) {
+      var key = String(id || '');
+      var now = Date.now();
+      if (!key || Number((this._suppressedClicks || {})[key]) > now) return;
+      if (!this._pendingClickFallbacks) this._pendingClickFallbacks = {};
+      if (this._pendingClickFallbacks[key]) return;
+      var self = this;
+      this._pendingClickFallbacks[key] = setTimeout(function () {
+        delete self._pendingClickFallbacks[key];
+        var firedAt = Date.now();
+        if (Number((self._suppressedClicks || {})[key]) > firedAt) return;
+        if (firedAt - Number((self._lastClickFallbackAt || {})[key] || 0) < 80) return;
+        if (!self._lastClickFallbackAt) self._lastClickFallbackAt = {};
+        self._lastClickFallbackAt[key] = firedAt;
+        callback();
+      }, 140);
+    },
+    isKeyPressed(id) {
+      return !!(this.keyPress && this.keyPress.id === String(id || '') && !this.keyPress.cancelled);
+    },
+    performVirtualKeyAction(kind, value) {
+      if (kind === 'insert') this.insert(String(value === undefined ? '' : value));
+      else if (kind === 'pinyin') this.handlePinyinInput(String(value || ''));
+      else if (kind === 'generic') this.handleGenericInput(value || {});
+      else if (kind === 'back') this.deleteLogic();
+      else if (kind === 'cnBack') this.handleCNBackspace();
+      else if (kind === 'space') this.handleCNSpace();
+      else if (kind === 'enter') this.handleCNEnter();
+      else if (kind === 'shift') this.toggleShift();
+      else if (kind === 'filter') this.toggleFilter();
+      else if (kind === 'layout') this.switchLayout(String(value || 'en'));
+    },
+    onVirtualKeyTouch(phase, id, label, kind, value, event, character) {
+      if (phase === 'down') {
+        this.cancelPendingClickFallback(id);
+        this._suppressedClicks[String(id || '')] = Date.now() + 700;
+        this.keyPress = beginKeyPress(id, label, character === true, event, Date.now());
+        return;
+      }
+      if (!this.keyPress || this.keyPress.id !== String(id || '')) return;
+      if (phase === 'move') {
+        this.keyPress = moveKeyPress(this.keyPress, event, 34);
+        return;
+      }
+      var finished = finishKeyPress(this.keyPress, phase === 'cancel');
+      this.cancelPendingClickFallback(finished.id);
+      this._suppressedClicks[finished.id] = Date.now() + 420;
+      this.clearKeyPress();
+      if (finished.commit) this.performVirtualKeyAction(kind, value);
+    },
+    onVirtualKeyClick(id, kind, value) {
+      var key = String(id || '');
+      var self = this;
+      this.scheduleClickFallback(key, function () {
+        self.performVirtualKeyAction(kind, value);
+      });
+    },
+    onCandidateTouch(phase, candidate, event) {
+      var word = candidate && candidate.word ? candidate.word : '';
+      var id = 'candidate-' + String(candidate && candidate.rimeIndex !== undefined ? candidate.rimeIndex : '') + '-' + word;
+      if (phase === 'down') {
+        this.cancelPendingClickFallback(id);
+        this._suppressedClicks[id] = Date.now() + 700;
+        this._candidateTouch = candidate;
+        this.keyPress = beginKeyPress(id, word, true, event, Date.now());
+        return;
+      }
+      if (!this.keyPress || this.keyPress.id !== id) return;
+      if (phase === 'move') {
+        this.keyPress = moveKeyPress(this.keyPress, event, 38);
+        return;
+      }
+      var finished = finishKeyPress(this.keyPress, phase === 'cancel');
+      this.cancelPendingClickFallback(finished.id);
+      this._suppressedClicks[id] = Date.now() + 420;
+      var selected = this._candidateTouch;
+      this.clearKeyPress();
+      if (finished.commit) this.selectCandidate(selected);
+    },
+
+    rebuildUserWordIndexes() {
+      var index = { cn: {}, t9: {} };
+      var add = function (target, key, item, type) {
+        if (!key) return;
+        for (var len = 1; len <= key.length; len++) {
+          var prefix = key.slice(0, len);
+          if (!target[prefix]) target[prefix] = [];
+          if (target[prefix].length < 80) target[prefix].push({ item: item, key: key, type: type });
+        }
+      };
+      for (var i = 0; i < this.userWordDict.length; i++) {
+        var item = this.userWordDict[i];
+        add(index.cn, item.pinyin, item, 'full');
+        add(index.cn, item.initials, item, 'initials');
+        add(index.t9, item.t9, item, 'full');
+        add(index.t9, item.t9Initials, item, 'initials');
+      }
+      this.userWordIndex = index;
+    },
+    getCandidateCache(key) {
+      if (!Object.prototype.hasOwnProperty.call(this.candidateCache, key)) return null;
+      var idx = this.candidateCacheOrder.indexOf(key);
+      if (idx >= 0) this.candidateCacheOrder.splice(idx, 1);
+      this.candidateCacheOrder.push(key);
+      return this.candidateCache[key].slice(0, 20);
+    },
+    setCandidateCache(key, value) {
+      this.candidateCache[key] = (value || []).slice(0, 20);
+      var idx = this.candidateCacheOrder.indexOf(key);
+      if (idx >= 0) this.candidateCacheOrder.splice(idx, 1);
+      this.candidateCacheOrder.push(key);
+      while (this.candidateCacheOrder.length > 96) {
+        var oldest = this.candidateCacheOrder.shift();
+        delete this.candidateCache[oldest];
+      }
+    },
+    flushCandidatePerf() {
+      if (!this.candidatePerfBuffer.length || !this.Dbase || typeof this.Dbase.write !== 'function') return;
+      try {
+        var oldRecords = this.Dbase.read('tools_keyboard_perf');
+        if (!Array.isArray(oldRecords)) oldRecords = [];
+        this.Dbase.write('tools_keyboard_perf', oldRecords.concat(this.candidatePerfBuffer).slice(-80));
+        this.candidatePerfBuffer = [];
+      } catch(e) {}
+    },
+    clearLocalLearning() {
+      try {
+      } catch(e) {}
+      this.userWordFreq = {};
+      this.userBigramFreq = {};
+      this.userWordDict = [];
+      this.rebuildUserWordIndexes();
+      try {
+        if (this.Dbase && typeof this.Dbase.write === 'function') {
+          this.Dbase.write('tools_keyboard_user_freq', {});
+          this.Dbase.write('tools_keyboard_bigram_freq', {});
+          this.Dbase.write('tools_keyboard_user_dict', []);
+        }
+      } catch(e) {}
+    },
+
     emitKeyboardResult(value, cancelled) {
+      if (this._sessionSettled) return;
+      this._sessionSettled = true;
       var eventName = this.getLoadOption('eventName', 'tools_keyboard');
       if (this.$falcon && typeof this.$falcon.trigger === 'function') {
         this.$falcon.trigger(eventName, {
@@ -636,9 +925,9 @@ export default {
           } else {
             this.content = "找不到 Spell";
           }
-          if (M.Shell && M.Shell.exec) {
+          if (M.Shell) {
             this.shell = M.Shell;
-            this.shellReady = true;
+            this.shellReady = !!M.Shell.exec;
           } else {
             this.shellReady = false;
           }
@@ -657,13 +946,22 @@ export default {
               if (configs && typeof configs === 'object') {
                 this.adaptationConfigs = Object.assign({}, this.adaptationConfigs, configs);
               }
-              if (this.adaptationConfigs.nativeSoftKeyboard) {
-                this.useSysKb = true;
-                var self = this;
-                setTimeout(function() { self.openSysKeyboard(); }, 100);
-              }
               this.userWordFreq = this.Dbase.read('tools_keyboard_user_freq') || {};
+              this.userBigramFreq = this.Dbase.read('tools_keyboard_bigram_freq') || {};
               this.userWordDict = this.normalizeUserWordDict(this.Dbase.read('tools_keyboard_user_dict'));
+              var preferences = this.Dbase.read('tools_keyboard_preferences_v1');
+              if (preferences && typeof preferences === 'object') {
+                this.keyboardPreferences = Object.assign({}, this.keyboardPreferences, preferences);
+              }
+              this.rebuildUserWordIndexes();
+            }
+          } catch(e) {}
+          try {
+            if (M.Shell && typeof M.Shell.getScreenSize === 'function') {
+              var screen = M.Shell.getScreenSize() || {};
+              var logicalScreen = normalizeKeyboardScreen(screen.width, screen.height, screen.rotation);
+              this.screenWidth = logicalScreen.width;
+              this.screenHeight = logicalScreen.height;
             }
           } catch(e) {}
         }
@@ -695,15 +993,12 @@ export default {
         self.useSysKb = false;
         return;
       }
-      // 先 off 旧监听，防止重复注册
-      if (self._sysKbHandler && g.textEditFinished && g.textEditFinished.off) {
-        try { g.textEditFinished.off(self._sysKbHandler); } catch(e) {}
-        self._sysKbHandler = null;
-      }
+      self.closeSysKeyboard();
+      var generation = self.sessionGeneration;
       // startTextEdit 的默认 config，JSON.stringify 传给 native
       self.sysKbUuid = g.startTextEdit(JSON.stringify({
         text: self.content || '',
-        placeholder: '请输入内容',
+        placeholder: self.sessionPlaceholder || '请输入内容',
         placeholderColor: '#878A99',
         autofocus: true,
         maxlength: -1,
@@ -718,7 +1013,7 @@ export default {
       }));
       // handler 里 uuid 比对，确认后 off + closeTextEdit
       self._sysKbHandler = function(uuid, jsonData) {
-        if (uuid !== self.sysKbUuid) return;
+        if (uuid !== self.sysKbUuid || generation !== self.sessionGeneration || self._sessionSettled) return;
         // 先注销，防止任何重复触发
         try { g.textEditFinished.off(self._sysKbHandler); } catch(e) {}
         self._sysKbHandler = null;
@@ -925,6 +1220,7 @@ export default {
           this.userWordDict = this.userWordDict.slice(0, 500);
         }
       }
+      this.rebuildUserWordIndexes();
       this.scheduleUserWordDictSave();
     },
     buildUserCandidates(buffer) {
@@ -997,6 +1293,33 @@ export default {
       });
       return list.slice(0, 30);
     },
+    charCands(py) {
+      var txt = PY_TABLE[py];
+      if (!txt) return [];
+      var out = [];
+      for (var i = 0; i < txt.length; i++) {
+        out.push({ text: txt[i], weight: 200 - i * 4 });
+      }
+      return out;
+    },
+    buildCombos(pys) {
+      // 逐字组合：每音节取前 3 字做笛卡尔积
+      var lists = [];
+      for (var i = 0; i < pys.length; i++) {
+        var cc = this.charCands(pys[i]).slice(0, 3);
+        if (!cc.length) return [];
+        lists.push(cc.map(function (c) { return c.text; }));
+      }
+      var results = [];
+      var build = function (depth, cur) {
+        if (depth === lists.length) { results.push(cur); return; }
+        for (var i = 0; i < lists[depth].length; i++) {
+          build(depth + 1, cur + lists[depth][i]);
+        }
+      };
+      build(0, '');
+      return results;
+    },
     buildSystemCandidates(buffer) {
       if (!this.spell) return [];
       var query = this.normalizePinyinInput(buffer, this.currentLayout === '9');
@@ -1037,104 +1360,6 @@ export default {
       
       list.sort((a, b) => b.rank - a.rank);
       return list.slice(0, 60);
-    },
-    isAllPrefixes(str) {
-      // 与 ime.js 一致：逐字符判断，每个字母都是合法声母/前缀（简拼判断）
-      if (!str) return false;
-      for (var i = 0; i < str.length; i++) {
-        if (!PY_PREFIXES[str[i]]) return false;
-      }
-      return true;
-    },
-    isValidPinyinSeq(str) {
-      if (!str) return false;
-      var n = str.length;
-      var dp = new Array(n + 1);
-      dp[0] = true;
-      for (var i = 0; i < n; i++) {
-        if (!dp[i]) continue;
-        var maxJ = Math.min(i + 6, n);
-        for (var j = i + 1; j <= maxJ; j++) {
-          if (VALID_PINYIN[str.slice(i, j)]) dp[j] = true;
-        }
-      }
-      return !!dp[n];
-    },
-    segPinyinFull(pystr) {
-      // DP 切分（参考 spell/ime.js），返回 {segs, tail, complete}
-      var n = pystr.length;
-      var dp = new Array(n + 1);
-      dp[0] = [[]];
-      for (var i = 0; i < n; i++) {
-        if (!dp[i]) continue;
-        var maxJ = Math.min(i + 6, n);
-        for (var j = i + 1; j <= maxJ; j++) {
-          var sub = pystr.slice(i, j);
-          if (!VALID_PINYIN[sub]) continue;
-          if (!dp[j]) dp[j] = [];
-          for (var k = 0; k < dp[i].length && dp[j].length < 80; k++) {
-            dp[j].push(dp[i][k].concat([sub]));
-          }
-        }
-      }
-      var results = [];
-      if (dp[n]) {
-        for (var k = 0; k < dp[n].length; k++) {
-          results.push({ segs: dp[n][k], tail: '', complete: true });
-        }
-      }
-      // 尾部不完整音节（tail 是某拼音的前缀，含完整拼音，如 "ha"→可预测 "hao"）
-      for (var t = n - 1; t >= 0 && results.length < 60; t--) {
-        if (!dp[t]) continue;
-        var tail = pystr.slice(t);
-        if (tail.length > 0 && PY_PREFIXES[tail]) {
-          for (var k = 0; k < dp[t].length && results.length < 60; k++) {
-            results.push({ segs: dp[t][k], tail: tail, complete: false });
-          }
-        }
-      }
-      return results;
-    },
-    scoreSeg(sr) {
-      // 与 ime.js 一致：完整 +200；每音节按常用字数量 min(PY[py].length, 20)；音节数 *5；不完整按尾部扣分
-      var score = 0;
-      if (sr.complete) score += 200;
-      for (var i = 0; i < sr.segs.length; i++) {
-        var py = sr.segs[i];
-        var pyLen = (PY_TABLE[py] || '').length;
-        score += Math.min(pyLen, 20);
-        if (py.length === 1) score += 4; // 单字母音节（简拼）略加分
-      }
-      score += sr.segs.length * 5;
-      if (sr.tail) score -= 30 + sr.tail.length * 2;
-      return score;
-    },
-    charCands(py) {
-      var txt = PY_TABLE[py];
-      if (!txt) return [];
-      var out = [];
-      for (var i = 0; i < txt.length; i++) {
-        out.push({ text: txt[i], weight: 200 - i * 4 });
-      }
-      return out;
-    },
-    buildCombos(pys) {
-      // 逐字组合：每音节取前 3 字做笛卡尔积
-      var lists = [];
-      for (var i = 0; i < pys.length; i++) {
-        var cc = this.charCands(pys[i]).slice(0, 3);
-        if (!cc.length) return [];
-        lists.push(cc.map(function (c) { return c.text; }));
-      }
-      var results = [];
-      var build = function (depth, cur) {
-        if (depth === lists.length) { results.push(cur); return; }
-        for (var i = 0; i < lists[depth].length; i++) {
-          build(depth + 1, cur + lists[depth][i]);
-        }
-      };
-      build(0, '');
-      return results;
     },
     genCandidatesLocal(pys) {
       // 本地候选：native 全拼词 + 单字 + 逐字组合 + 用户词（参考 ime.js genCandidates）
@@ -1288,6 +1513,63 @@ export default {
       out.sort(function (a, b) { return b.weight - a.weight; });
       return out.slice(0, 24);
     },
+    isAllPrefixes(str) {
+      // 与 ime.js 一致：逐字符判断，每个字母都是合法声母/前缀（简拼判断）
+      if (!str) return false;
+      for (var i = 0; i < str.length; i++) {
+        if (!PY_PREFIXES[str[i]]) return false;
+      }
+      return true;
+    },
+    segPinyinFull(pystr) {
+      // DP 切分（参考 spell/ime.js），返回 {segs, tail, complete}
+      var n = pystr.length;
+      var dp = new Array(n + 1);
+      dp[0] = [[]];
+      for (var i = 0; i < n; i++) {
+        if (!dp[i]) continue;
+        var maxJ = Math.min(i + 6, n);
+        for (var j = i + 1; j <= maxJ; j++) {
+          var sub = pystr.slice(i, j);
+          if (!VALID_PINYIN[sub]) continue;
+          if (!dp[j]) dp[j] = [];
+          for (var k = 0; k < dp[i].length && dp[j].length < 80; k++) {
+            dp[j].push(dp[i][k].concat([sub]));
+          }
+        }
+      }
+      var results = [];
+      if (dp[n]) {
+        for (var k = 0; k < dp[n].length; k++) {
+          results.push({ segs: dp[n][k], tail: '', complete: true });
+        }
+      }
+      // 尾部不完整音节（tail 是某拼音的前缀，含完整拼音，如 "ha"→可预测 "hao"）
+      for (var t = n - 1; t >= 0 && results.length < 60; t--) {
+        if (!dp[t]) continue;
+        var tail = pystr.slice(t);
+        if (tail.length > 0 && PY_PREFIXES[tail]) {
+          for (var k = 0; k < dp[t].length && results.length < 60; k++) {
+            results.push({ segs: dp[t][k], tail: tail, complete: false });
+          }
+        }
+      }
+      return results;
+    },
+    scoreSeg(sr) {
+      // 与 ime.js 一致：完整 +200；每音节按常用字数量 min(PY[py].length, 20)；音节数 *5；不完整按尾部扣分
+      var score = 0;
+      if (sr.complete) score += 200;
+      for (var i = 0; i < sr.segs.length; i++) {
+        var py = sr.segs[i];
+        var pyLen = (PY_TABLE[py] || '').length;
+        score += Math.min(pyLen, 20);
+        if (py.length === 1) score += 4; // 单字母音节（简拼）略加分
+      }
+      score += sr.segs.length * 5;
+      if (sr.tail) score -= 30 + sr.tail.length * 2;
+      return score;
+    },
     updateCandidates() {
       if (!this.pinyinBuffer) { this.candidateList = []; return; }
       if (this.currentLayout === '9') {
@@ -1409,6 +1691,22 @@ export default {
       merged.sort(function (a, b) { return b.rank - a.rank; });
       this.candidateList = merged.slice(0, 30);
     },
+    recordCandidatePerf(inputLength, candidateCount, startedAt, cacheHit) {
+      this.candidatePerfBuffer.push({
+          inputLength: Math.max(0, Number(inputLength) || 0),
+          candidateCount: Math.max(0, Number(candidateCount) || 0),
+          elapsed: startedAt ? Math.max(0, Date.now() - Number(startedAt)) : 0,
+          cacheHit: cacheHit === true,
+          nativeCalls: Math.max(0, Number(this.candidateNativeCalls) || 0)
+      });
+      if (this.candidatePerfBuffer.length > 24) this.candidatePerfBuffer = this.candidatePerfBuffer.slice(-24);
+      if (this.candidatePerfTimer) return;
+      var self = this;
+      this.candidatePerfTimer = setTimeout(function () {
+        self.candidatePerfTimer = null;
+        self.flushCandidatePerf();
+      }, 3000);
+    },
 
     charToT9Digit(c) {
       if (['a','b','c'].includes(c)) return '2'; if (['d','e','f'].includes(c)) return '3';
@@ -1425,17 +1723,7 @@ export default {
       } else { this.deleteLogic(); }
     },
 
-    estimateSystemConsumeLength(word, buffer) {
-      if (!this.spell || !word || !buffer) return buffer ? buffer.length : 0;
-      var query = this.normalizePinyinInput(buffer, this.currentLayout === '9');
-      if (!query) return 0;
-      for (var i = query.length; i >= 1; i--) {
-        var partial = query.slice(0, i);
-        var list = this.currentLayout === '9' ? this.spell.searchT9(partial) : this.spell.search(partial);
-        if (list && list.indexOf(word) >= 0) return i;
-      }
-      return query.length;
-    },
+    estimateSystemConsumeLength(word, buffer) { return buffer ? buffer.length : 0; },
     resolveCandidateConsumeLength(candidate, buffer) {
       if (!candidate || !buffer) return 0;
       if (candidate.consumeLength) return candidate.consumeLength;
@@ -1464,8 +1752,39 @@ export default {
         this.resetPinyinState(true);
       }
     },
+    buildNextWordPredictions(word) {
+      var map = {
+        '你': ['好', '们', '的'], '你好': ['啊', '，', '！'], '我': ['们', '的', '是'],
+        '我们': ['一起', '可以', '去'], '中国': ['人', '的', '文化'], '今天': ['天气', '晚上', '可以'],
+        '谢谢': ['你', '大家', '！'], '可以': ['的', '吗', '了'], '好的': ['，', '谢谢', '。']
+      };
+      var list = [];
+      var learned = [];
+      var prefix = String(word || '') + '\u0001';
+      for (var bigramKey in this.userBigramFreq) {
+        if (!Object.prototype.hasOwnProperty.call(this.userBigramFreq, bigramKey) || bigramKey.indexOf(prefix) !== 0) continue;
+        learned.push({ word: bigramKey.slice(prefix.length), count: Number(this.userBigramFreq[bigramKey]) || 0 });
+      }
+      learned.sort(function (a, b) { return b.count - a.count; });
+      for (var learnedIdx = 0; learnedIdx < Math.min(learned.length, 5); learnedIdx++) list.push(learned[learnedIdx].word);
+      list = list.concat(map[word] || []);
+      var out = [];
+      var seen = {};
+      for (var i = 0; i < list.length && out.length < 8; i++) {
+        if (!list[i] || seen[list[i]]) continue;
+        seen[list[i]] = true;
+        out.push({ word: list[i], prediction: true, rank: 100 - out.length });
+      }
+      return out;
+    },
     recordWordFrequency(word) {
+      if (this.inputMode === 'password' || this.inputMode === 'number') return;
       this.userWordFreq[word] = (this.userWordFreq[word] || 0) + 1;
+      if (this.lastCommittedWord && word) {
+        var bigramKey = this.lastCommittedWord + '\u0001' + word;
+        this.userBigramFreq[bigramKey] = (this.userBigramFreq[bigramKey] || 0) + 1;
+      }
+      this.lastCommittedWord = word || '';
       
       if (this.freqSaveTimer) clearTimeout(this.freqSaveTimer);
       this.freqSaveTimer = setTimeout(() => {
@@ -1477,10 +1796,19 @@ export default {
             entries = entries.slice(0, 800);
             let newFreq = {};
             entries.forEach(e => newFreq[e.w] = e.f);
-            this.userWordFreq = newFreq;
+              this.userWordFreq = newFreq;
+          }
+          let bigramKeys = Object.keys(this.userBigramFreq);
+          if (bigramKeys.length > 400) {
+            let bigrams = bigramKeys.map(k => ({ k: k, f: this.userBigramFreq[k] }));
+            bigrams.sort((a, b) => b.f - a.f);
+            let nextBigrams = {};
+            bigrams.slice(0, 300).forEach(e => nextBigrams[e.k] = e.f);
+            this.userBigramFreq = nextBigrams;
           }
           if (this.Dbase && typeof this.Dbase.write === 'function') {
             this.Dbase.write('tools_keyboard_user_freq', this.userWordFreq);
+            this.Dbase.write('tools_keyboard_bigram_freq', this.userBigramFreq);
           }
         } catch(e) {}
       }, 1000);
@@ -1491,7 +1819,13 @@ export default {
       if (shouldLearnCurrentWord === true) this.finalizeCompositionSession();
       else this.clearCompositionSession();
     },
-    onCandidateTap(event, candidate) { if (event && event.changedTouches && event.changedTouches.length > 0) this.selectCandidate(candidate); },
+    onCandidateTap(event, candidate) {
+      var id = 'candidate-' + String(candidate && candidate.rimeIndex !== undefined ? candidate.rimeIndex : '') + '-' + (candidate && candidate.word ? candidate.word : '');
+      var self = this;
+      this.scheduleClickFallback(id, function () {
+        self.selectCandidate(candidate);
+      });
+    },
     handleCNSpace() { if (this.pinyinBuffer.length > 0 && this.candidates.length > 0) { this.selectCandidate(this.candidates[0]); } else { this.insert(' '); } },
     handleCNEnter() {
       if (this.pinyinBuffer.length > 0) {
@@ -1508,8 +1842,16 @@ export default {
     },
 
     switchLayout(id) {
+      this.clearPendingClickFallbacks();
+      this.clearKeyPress();
       this.resetPinyinState(); this.exitSelectionMode();
+      if (this.currentLayout === 'scan' && id !== 'scan') this.closeScan();
       this.currentLayout = id;
+      if (this.inputMode === 'text' && ['cn', '9', 'en'].indexOf(id) >= 0) {
+        this.keyboardPreferences.lastTextLayout = id;
+        this.persistKeyboardPreferences();
+      }
+      if (id === 'scan' && this.scanSwitchOn && !this.scanEnabled) this.startWordScan();
     },
 
     ensureScans() {
@@ -1542,7 +1884,19 @@ export default {
       return s;
     },
 
+    toggleScan() {
+      this.scanSwitchOn = !this.scanSwitchOn;
+      if (this.scanSwitchOn) {
+        this.startWordScan();
+      } else {
+        this.closeScan();
+      }
+    },
     startScanWith(scanMethod) {
+      if (!this.scanSwitchOn) {
+        this.scanHint = '请先开启扫描';
+        return;
+      }
       var s = this.ensureScans();
       if (!s) return;
       this.scanText = "";
@@ -1646,7 +2000,8 @@ export default {
       if (direction === 'left') { if (this.cursorIdx > 0) this.cursorIdx--; } else if (direction === 'right') { if (this.cursorIdx < len) this.cursorIdx++; }
       else if (direction === 'start') { this.cursorIdx = 0; } else if (direction === 'end') { this.cursorIdx = len; }
       else if (direction === 'up' || direction === 'down') {
-         var jump = 30; if (direction === 'up') this.cursorIdx = Math.max(0, this.cursorIdx - jump); else this.cursorIdx = Math.min(len, this.cursorIdx + jump);
+         var columns = Math.max(8, Math.floor((this.keyboardLayout.leftWidth - 36) / 9));
+         this.cursorIdx = moveCursorByVisualLine(this.content, this.cursorIdx, direction, columns);
       }
     },
     focusEnd() { this.cursorIdx = this.content.length; this.exitSelectionMode(); },
@@ -1688,16 +2043,19 @@ export default {
         case 'left': this.moveCursor('left'); break; case 'right': this.moveCursor('right'); break;
         case 'enter': this.insertLogic('\n'); break; case 'start': this.moveCursor('start'); break;
         case 'end': this.moveCursor('end'); break; case 'backspace': this.deleteLogic(); break;
+        case 'noop': break;
       }
     },
 
     confirmAndReturn() {
+      this.flushCandidatePerf();
       this.closeSysKeyboard();
       this.emitKeyboardResult(this.content, false);
       if (this.$page && typeof this.$page.finish === 'function') this.$page.finish();
     },
 
     cancelAndReturn() {
+      this.flushCandidatePerf();
       this.closeSysKeyboard();
       this.emitKeyboardResult('', true);
       if (this.$page && typeof this.$page.finish === 'function') this.$page.finish();
@@ -1806,7 +2164,6 @@ export default {
 .nav-toolbar { height: 50px; background-color: #1a1a1a; border-top-width: 1px; border-top-color: #333333; flex-direction: row; padding: 4px; }
 .nav-btn { flex: 1; background-color: #252525; margin: 2px; border-width: 1px; border-color: #333333; border-radius: 4px; justify-content: center; align-items: center; }
 .nav-icon { color: #aaaaaa; font-size: 14px; }
-.keyboard-panel { flex: 1; background-color: #1e1e1e; flex-direction: column; }
 .top-bar-container { height: 40px; background-color: #252525; border-bottom-width: 1px; border-bottom-color: #333333; flex-direction: row; position: relative; }
 .tabs { flex: 1; flex-direction: row; }
 .tab-item { flex: 1; justify-content: center; align-items: center; background-color: #222222; border-right-width: 1px; border-right-color: #2f2f2f; }
@@ -1828,6 +2185,8 @@ export default {
   padding: 1px; /* 搭配 margin:3px，边缘间距将表现为 5px，非常协调 */
   flex-direction: column; 
 }
+
+.keyboard-panel { flex: 1; background-color: #1e1e1e; flex-direction: column; }
 .keys-area { flex: 1; flex-direction: column; }
 .flex-row { 
   flex: 1; 
@@ -1843,6 +2202,16 @@ export default {
   margin: 1.5px; /* 🔥 统一所有按键的四周间距，使得横纵间隙均为 6px */
   justify-content: center; 
   align-items: center; 
+}
+.key-pressed {
+  background-color: #4b4b4f;
+  transform: translateY(-2px);
+  transition-property: transform;
+  transition-duration: 55ms;
+  transition-timing-function: ease-out;
+}
+.key:active, .nav-btn:active, .action-btn:active, .tab-item:active {
+  transform: translateY(-2px);
 }
 
 .key-wrapper { 
@@ -2063,6 +2432,32 @@ export default {
   max-height: 40px;
   margin-top: 6px;
   margin-bottom: 6px;
+}
+
+.scan-toggle-btn {
+  flex: 1;
+  margin-right: 6px;
+  background-color: #2a2a2a;
+  border-radius: 6px;
+  justify-content: center;
+  align-items: center;
+}
+
+.scan-toggle-btn-on {
+  background-color: #2a3a1a;
+}
+
+.scan-toggle-btn:active {
+  background-color: #3a3a3a;
+}
+
+.scan-toggle-text {
+  color: #888888;
+  font-size: 14px;
+}
+
+.scan-toggle-btn-on .scan-toggle-text {
+  color: #44cc88;
 }
 
 .scan-multiline-btn {
