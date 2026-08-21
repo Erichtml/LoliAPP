@@ -1,10 +1,56 @@
-/dist/
-/jsapi/build/
-/ui/.falcon_/
-/ui/libs/
-/ui/node_modules/
-/ui/*.amr
-/tools/build_s6.sh
-/docs/
+# Dependencies
+node_modules/
+pnpm-lock.yaml
+package-lock.json
+.opencode/
+.omo/
+
+# Build output
+.falcon_/
+.falcon_tmp/
+dist/
+build/
+*.amr
+*.tmp
+jsapi/build_*/
+jsapi/produce/
+ui/libs/
+tmp/
+toolchains/*.tar.bz2
+toolchains/*/
+
+# Libraries
+
+# Large assets (not tracked in git)
+docs/
+
+# OS files
+.DS_Store
+Thumbs.db
+__MACOSX/
+
+# Archive files
+
+# Generated files (regenerated during build)
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
 .claude/
 .codex
+.opencode/
+
+# Logs
+*.log
+npm-debug.log*
+loli_s6_dev.txt
+
+# WPE构建缓存（不推送）
+wpe/build/
+wpe/install/
+wpe/.git/
+
+rime/runtime/
+ui/asset/rime/runtime/

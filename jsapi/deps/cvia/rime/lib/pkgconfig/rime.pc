@@ -1,0 +1,12 @@
+prefix=/workspace/jsapi/deps/cvia/rime
+exec_prefix=/workspace/jsapi/deps/cvia/rime
+libdir=/workspace/jsapi/deps/cvia/rime/lib
+includedir=/workspace/jsapi/deps/cvia/rime/include
+pkgdatadir=/workspace/jsapi/deps/cvia/rime/share/rime-data
+pluginsdir=/workspace/jsapi/deps/cvia/rime/lib/rime-plugins
+
+Name: Rime
+Description: Rime Input Method Engine
+Version: 1.16.1
+Cflags: -I${includedir}
+Libs: -L${libdir} -lrime

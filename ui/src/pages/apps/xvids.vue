@@ -2,19 +2,16 @@
   <div class="app">
     <!-- ===== 侧边栏 ===== -->
     <div class="sidebar">
-      <div class="sb-btn sb-search" @click="goSearch" @tap="goSearch">
+      <div class="sb-btn sb-search" @click="goSearch">
         <text class="sb-txt sb-txt-dark">搜</text>
       </div>
       <div
-        :class="['sb-btn', 'sb-source', currentSource === 'xvideos' ? 'sb-src-xv' : 'sb-src-wv']"
+        :class="['sb-btn', 'sb-source', sourceClass]"
         @click="toggleSource"
-        @tap="toggleSource"
       >
-        <text
-          :class="['sb-txt', currentSource === 'xvideos' ? 'sb-txt-red' : 'sb-txt-green']"
-        >{{ currentSource === 'xvideos' ? 'XV' : 'WV' }}</text>
+        <text :class="['sb-txt', sourceTextClass]">{{ sourceLabel }}</text>
       </div>
-      <div v-if="navStack.length" class="sb-btn sb-back" @click="goBack" @tap="goBack">
+      <div v-if="navStack.length" class="sb-btn sb-back" @click="goBack">
         <text class="sb-txt sb-txt-blue">反{{ navStack.length > 1 ? navStack.length : '' }}</text>
       </div>
       <div class="sb-spacer"></div>
@@ -23,18 +20,6 @@
 
     <!-- ===== 主内容 ===== -->
     <div class="content">
-      <!-- 顶部栏 -->
-      <div class="topbar">
-        <text class="topbar-title">{{ topTitle }}</text>
-        <div :class="['topbar-badge', currentSource === 'xvideos' ? 'badge-xv' : 'badge-wv']">
-          <text
-            :class="['badge-txt', currentSource === 'xvideos' ? 'badge-txt-xv' : 'badge-txt-wv']"
-          >{{ currentSource === 'xvideos' ? 'XVIDEOS' : 'WETVAG' }}</text>
-        </div>
-        <div class="topbar-spacer"></div>
-        <text class="topbar-count">{{ relatedVideos.length }} videos</text>
-      </div>
-
       <!-- ===== 空状态 ===== -->
       <div v-if="!hasContent" class="empty-state">
         <text class="empty-icon">{{ isLoading ? '⏳' : '🎬' }}</text>
@@ -46,7 +31,7 @@
       <div v-else class="main-view">
         <!-- 左: 播放器面板 -->
         <div v-if="mainVideo.src" class="player-panel">
-          <div class="player-wrap" @click="playVideo" @tap="playVideo">
+          <div class="player-wrap" @click="playVideo">
             <image class="player-thumb" :src="mainVideo.poster || ''" mode="aspectFill"></image>
             <div class="player-overlay">
               <div class="play-circle">
@@ -72,7 +57,6 @@
               :key="ci"
               class="card"
               @click="onCardClick(v)"
-              @tap="onCardClick(v)"
             >
               <div class="card-thumb-wrap">
                 <image class="card-thumb" :src="v.thumbnail || ''" mode="aspectFill"></image>
@@ -87,11 +71,6 @@
                 <text class="card-title">{{ v.title }}</text>
               </div>
             </div>
-            <!-- 占位卡片保持对齐 -->
-            <div v-if="row.length < cols" class="card card-ph"></div>
-            <div v-if="row.length < cols - 1" class="card card-ph"></div>
-            <div v-if="row.length < cols - 2" class="card card-ph"></div>
-            <div v-if="row.length < cols - 3" class="card card-ph"></div>
           </div>
         </scroller>
       </div>
@@ -100,15 +79,14 @@
 </template>
 
 <script>
-import { DEFAULT_API_BASE, loadApiBase } from '../../utils/api-config.js';
+import { XVIDS_API_URL, openKeyboard } from '../../res/base.js';
 
 export default {
   data: function () {
     return {
       bridge: null,
       Fetch: null,
-      Dbase: null,
-      baseUrl: DEFAULT_API_BASE,
+      baseUrl: XVIDS_API_URL,
       currentSource: 'xvideos',
       keyword: '',
       mainVideo: {},
@@ -119,6 +97,28 @@ export default {
     };
   },
   computed: {
+    sourceLabel: function () {
+      var map = { xvideos: 'XV', wetvag: 'WV', pornhub: 'PH', missav: 'MA' };
+      return map[this.currentSource] || 'XV';
+    },
+    sourceClass: function () {
+      var map = { 
+        xvideos: 'sb-src-xv', 
+        wetvag: 'sb-src-wv', 
+        pornhub: 'sb-src-ph',
+        missav: 'sb-src-ma'
+      };
+      return map[this.currentSource] || 'sb-src-xv';
+    },
+    sourceTextClass: function () {
+      var map = { 
+        xvideos: 'sb-txt-red', 
+        wetvag: 'sb-txt-green', 
+        pornhub: 'sb-txt-orange',
+        missav: 'sb-txt-purple'
+      };
+      return map[this.currentSource] || 'sb-txt-red';
+    },
     dotColor: function () {
       if (!this.Fetch) return '#ef4444';
       if (this.isLoading) return '#f59e0b';
@@ -127,13 +127,8 @@ export default {
     hasContent: function () {
       return !!(this.mainVideo.src || this.relatedVideos.length);
     },
-    topTitle: function () {
-      if (this.mainVideo.title) return this.mainVideo.title;
-      if (this.keyword) return '搜索: ' + this.keyword;
-      return '视频浏览器';
-    },
     cols: function () {
-      return this.mainVideo.src ? 3 : 5;
+      return this.mainVideo.src ? 2 : 5;
     },
     videoRows: function () {
       var c = this.cols;
@@ -146,7 +141,16 @@ export default {
   },
   mounted: function () {
     var self = this;
-    setTimeout(function () { self.initBridge(); }, 600);
+    this._pageAlive = true;
+    this._bridgeInitTimer = setTimeout(function () {
+      self._bridgeInitTimer = null;
+      if (self._pageAlive) self.initBridge();
+    }, 600);
+  },
+  beforeDestroy: function () {
+    this._pageAlive = false;
+    if (this._bridgeInitTimer) clearTimeout(this._bridgeInitTimer);
+    this._bridgeInitTimer = null;
   },
   methods: {
     resText: function (r) {
@@ -173,20 +177,16 @@ export default {
           this.bridge = M;
           if (M.Fetch) {
             this.Fetch = M.Fetch;
-            if (this.Fetch.__update) {
-              var F = this.Fetch;
-              setInterval(function () { F.__update(); }, 16);
-            }
           }
-          this.Dbase = M.Datas || M.Dbase || null;
-          this.baseUrl = loadApiBase(this.Dbase);
         }
       } catch (e) {}
     },
 
     toggleSource: function () {
       if (this.isLoading) return;
-      this.currentSource = this.currentSource === 'wetvag' ? 'xvideos' : 'wetvag';
+      var sources = ['xvideos', 'wetvag', 'pornhub', 'missav'];
+      var idx = sources.indexOf(this.currentSource);
+      this.currentSource = sources[(idx + 1) % sources.length];
       this.mainVideo = {};
       this.relatedVideos = [];
       this.navStack = [];
@@ -194,16 +194,11 @@ export default {
       this.tipText = '已切换至 ' + this.currentSource.toUpperCase();
     },
 
-    goSearch: function () {
-      var self = this;
-      $falcon.navTo('tools_keyboard', { data: self.keyword });
-      var handler = function (e) {
-        $falcon.off('tools_keyboard', handler);
-        var kw = self.normalizeKbData(e.data);
-        self.keyword = kw;
-        if (kw && kw.trim && kw.trim().length > 0) self.doSearch();
-      };
-      $falcon.on('tools_keyboard', handler);
+    goSearch: async function () {
+      var kw = await openKeyboard(this.keyword);
+      if (kw === null) return;
+      this.keyword = kw;
+      if (kw && kw.trim && kw.trim().length > 0) this.doSearch();
     },
 
     goBack: function () {
@@ -217,6 +212,10 @@ export default {
       var enc = encodeURIComponent(keyword.trim());
       if (this.currentSource === 'wetvag') {
         return 'https://www.wetvag.com/search.php?q=' + enc;
+      } else if (this.currentSource === 'pornhub') {
+        return 'https://www.pornhub.com/video/search?search=' + enc;
+      } else if (this.currentSource === 'missav') {
+        return 'https://missav.ai/search/' + enc;
       }
       return 'https://www.xvideos.com/?k=' + enc;
     },
@@ -236,7 +235,7 @@ export default {
       self.relatedVideos = [];
 
       var api = self.baseUrl + '/' + self.currentSource + '?url=' + encodeURIComponent(url);
-      var p = self.Fetch.fetch(api, { method: 'GET', timeout: 15 });
+      var p = self.Fetch.fetch(api, { method: 'GET', timeout: 30 });
 
       p.then(function (res) {
         var raw = self.resText(res);
@@ -272,7 +271,7 @@ export default {
 
     playVideo: function () {
       if (this.mainVideo.src) {
-        $falcon.navTo('tools_video', { path: this.mainVideo.src });
+        $falcon.navTo('tools_video', { path: this.mainVideo.src, title: this.mainVideo.title || '' });
       }
     }
   }
@@ -317,12 +316,22 @@ export default {
 
 .sb-src-xv {
   border-width: 1px;
-  border-color: rgba(220,38,38,0.2);
+  border-color: rgba(220, 38, 38, 0.2);
 }
 
 .sb-src-wv {
   border-width: 1px;
-  border-color: rgba(22,163,74,0.2);
+  border-color: rgba(22, 163, 74, 0.2);
+}
+
+.sb-src-ph {
+  border-width: 1px;
+  border-color: rgba(249, 115, 22, 0.2);
+}
+
+.sb-src-ma {
+  border-width: 1px;
+  border-color: rgba(168, 85, 247, 0.2);
 }
 
 .sb-back {
@@ -346,6 +355,14 @@ export default {
   color: #22c55e;
 }
 
+.sb-txt-orange {
+  color: #f97316;
+}
+
+.sb-txt-purple {
+  color: #a855f7;
+}
+
 .sb-txt-blue {
   color: #3b82f6;
 }
@@ -364,70 +381,6 @@ export default {
 /* ===== 主内容 ===== */
 .content {
   flex: 1;
-}
-
-/* ===== 顶部栏 ===== */
-.topbar {
-  height: 48px;
-  flex-direction: row;
-  align-items: center;
-  padding-left: 20px;
-  padding-right: 20px;
-  border-bottom-width: 1px;
-  border-bottom-color: #1e1e22;
-  background-color: #0c0c0e;
-}
-
-.topbar-title {
-  font-size: 13px;
-  font-weight: bold;
-  color: #fafafa;
-  lines: 1;
-  text-overflow: ellipsis;
-  max-width: 400px;
-}
-
-.topbar-badge {
-  margin-left: 12px;
-  padding-left: 10px;
-  padding-right: 10px;
-  padding-top: 3px;
-  padding-bottom: 3px;
-  border-radius: 20px;
-  background-color: #1e1e22;
-}
-
-.badge-xv {
-  border-width: 1px;
-  border-color: rgba(220,38,38,0.2);
-}
-
-.badge-wv {
-  border-width: 1px;
-  border-color: rgba(22,163,74,0.2);
-}
-
-.badge-txt {
-  font-size: 10px;
-  font-weight: bold;
-}
-
-.badge-txt-xv {
-  color: #ef4444;
-}
-
-.badge-txt-wv {
-  color: #22c55e;
-}
-
-.topbar-spacer {
-  flex: 1;
-}
-
-.topbar-count {
-  font-size: 11px;
-  color: #52525b;
-  font-weight: 500;
 }
 
 /* ===== 空状态 ===== */
@@ -462,20 +415,22 @@ export default {
 
 /* ===== 播放器面板 ===== */
 .player-panel {
-  width: 460px;
+  width: 0;
+  flex: 1;
   border-right-width: 1px;
   border-right-color: #1e1e22;
   background-color: #0c0c0e;
 }
 
 .player-wrap {
-  width: 460px;
+  width: 100%;
   height: 259px;
   background-color: #18181b;
+  position: relative;
 }
 
 .player-thumb {
-  width: 460px;
+  width: 100%;
   height: 259px;
 }
 
@@ -483,7 +438,7 @@ export default {
   position: absolute;
   left: 0;
   top: 0;
-  width: 460px;
+  width: 100%;
   height: 259px;
   justify-content: center;
   align-items: center;
@@ -536,24 +491,27 @@ export default {
 }
 
 .meta-txt {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: bold;
   color: #a1a1aa;
 }
 
 /* ===== 视频网格 ===== */
 .grid-panel {
-  flex: 1;
+  flex: 1.25;
   padding: 16px;
 }
 
 .grid-row {
   flex-direction: row;
   margin-bottom: 14px;
+  justify-content: flex-start;
 }
 
 .card {
-  flex: 1;
+  width: 0;
+  flex-grow: 1;
+  flex-shrink: 1;
   background-color: #111113;
   border-radius: 10px;
   margin-right: 12px;
@@ -562,9 +520,8 @@ export default {
   border-color: #1a1a1e;
 }
 
-.card-ph {
-  background-color: transparent;
-  border-color: transparent;
+.card:last-child {
+  margin-right: 0;
 }
 
 /* 缩略图容器 */
@@ -572,6 +529,7 @@ export default {
   width: 100%;
   height: 120px;
   background-color: #18181b;
+  position: relative;
 }
 
 .card-thumb {
@@ -594,7 +552,7 @@ export default {
 
 .card-dur {
   color: #fafafa;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: bold;
 }
 
@@ -613,7 +571,7 @@ export default {
 
 .card-quality {
   color: #ffffff;
-  font-size: 9px;
+  font-size: 11px;
   font-weight: bold;
 }
 

@@ -1,0 +1,65 @@
+name: build-cvi
+
+on:
+  push:
+    paths:
+      - 'jsapi/**'
+      - 'tool/**'
+      - 'ui/**'
+      - '.github/workflows/build-cvi.yml'
+  pull_request:
+    paths:
+      - 'jsapi/**'
+      - 'tool/**'
+      - 'ui/**'
+      - '.github/workflows/build-cvi.yml'
+  workflow_dispatch:
+
+jobs:
+  build-cvi:
+    name: 构建 cvi
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: 安装构建依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake make curl bzip2 tar
+
+      - name: 安装 nvm 并切换 Node 18
+        run: |
+          curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.39.7/install.sh | bash
+          export NVM_DIR="$HOME/.nvm"
+          . "$NVM_DIR/nvm.sh"
+          nvm install 18
+          nvm use 18
+          node -v
+          npm -v
+
+      - name: 执行 cvi + cvia 构建（无缓存污染）
+        run: |
+          rm -f ui/8001768662037876*.amr
+          ./tool/build.sh -p cvi && mv ui/8001768662037876*.amr ui/cvi.amr
+          rm -rf ui/libs/* ui/.falcon_ jsapi/dist/*
+          rm -f ui/8001768662037876*.amr
+          ./tool/build.sh -p cvia && mv ui/8001768662037876*.amr ui/cvia.amr
+
+      - name: 上传 cvi 产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: cvi-build
+          path: ui/cvi.amr
+          if-no-files-found: error
+
+      - name: 上传 cvia 产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: cvia-build
+          path: ui/cvia.amr
+          if-no-files-found: error

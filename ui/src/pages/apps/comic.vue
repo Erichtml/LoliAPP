@@ -1,115 +1,164 @@
 <template>
-  <div class="app">
-    <!-- ===== 左侧导航栏 ===== -->
-    <div class="rail">
-      <div class="rb" :style="tbs('search')" @click="goSearch" @tap="goSearch">
-        <text class="rl" :style="tfs('search')">搜</text>
+  <div class="container">
+    <div class="button-col">
+      <div class="icon-btn" :class="{ active: tab === 'search' }" @click="goSearch">
+        <image class="icon-img" :src="require('../../assets/folder.png?base64')" />
+        <text :class="['icon-label', tab === 'search' ? 'icon-label-active' : '']">搜索</text>
       </div>
-      <div class="rb" :style="tbs('history')" @click="goHistory" @tap="goHistory">
-        <text class="rl" :style="tfs('history')">历</text>
+      <div class="icon-btn" :class="{ active: tab === 'history' }" @click="goHistory">
+        <image class="icon-img" :src="require('../../assets/history.png?base64')" />
+        <text :class="['icon-label', tab === 'history' ? 'icon-label-active' : '']">历史</text>
       </div>
-      <div class="rail-sp"></div>
-      <div class="dot" :style="{ backgroundColor: statusColor }"></div>
     </div>
 
-    <!-- ===== 主内容区 ===== -->
-    <div class="main">
-      <scroller class="scroll">
-        <div v-if="comics.length === 0" class="empty">
-          <text class="empty-txt">{{ tipText }}</text>
-        </div>
-        <div v-for="(row, ri) in comicRows" :key="ri" class="vrow">
-          <div
-            v-for="(c, ci) in row"
-            :key="ci"
-            class="vc"
-            @click="onComicClick(c)"
-            @tap="onComicClick(c)"
-          >
-            <image class="vi" :src="coverUrl(c)" mode="aspectFill"></image>
-            <div class="vb">
-              <text class="vt">{{ c.title }}</text>
-              <text class="va">{{ c.author || '' }}</text>
-            </div>
+    <scroller class="main-scroll" over-scroll="50px" over-fling="50px" show-scrollbar="false">
+      <text class="page-title">{{ tab === 'history' ? '阅读历史' : '漫画搜索' }}</text>
+
+      <div v-if="comics.length === 0" class="empty-area">
+        <text class="empty-text">{{ tipText }}</text>
+      </div>
+
+      <div v-else class="content-grid">
+        <div
+          v-for="(c, idx) in comics"
+          :key="idx"
+          class="comic-card"
+          :style="{ width: coverWidth, height: coverHeight }"
+          @click="onComicClick(c)"
+        >
+          <image class="card-cover" :src="coverUrl(c)" mode="aspectFill" @error="onImageError(c)"></image>
+          <div class="card-body">
+            <text class="card-title">{{ c.title }}</text>
+            <text class="card-author">{{ c.author || '' }}</text>
           </div>
-          <div v-if="row.length <= 3" class="vc vph"></div>
-          <div v-if="row.length <= 2" class="vc vph"></div>
-          <div v-if="row.length <= 1" class="vc vph"></div>
         </div>
-      </scroller>
-    </div>
+      </div>
+    </scroller>
 
-    <!-- ===== 漫画详情弹窗 ===== -->
-    <div v-if="showAlbum && !showReader" class="ov" @click="eatEvent" @tap="eatEvent">
-      <div class="pn">
-        <text class="p-title">{{ album.title || '加载中...' }}</text>
-        <text class="p-meta">{{ albumMeta }}</text>
-        <scroller v-if="!albumLoading && album.chapters && album.chapters.length" class="ch-scroll">
+    <div v-if="showAlbum && !showReader" class="overlay" @click.stop="eatEvent">
+      <div class="panel">
+        <text class="panel-title">{{ album.title || '加载中...' }}</text>
+        <text class="panel-meta">{{ albumMeta }}</text>
+        <scroller v-if="!albumLoading && album.chapters && album.chapters.length" class="chapter-scroll">
           <div
             v-for="(ch, ci) in album.chapters"
             :key="ci"
-            class="ch-item"
+            class="chapter-item"
             @click="readChapter(ch, ci)"
-            @tap="readChapter(ch, ci)"
           >
-            <text class="ch-num">{{ ci + 1 }}</text>
-            <text class="ch-txt">{{ ch.title || ('第' + (ci + 1) + '话') }}</text>
-            <text class="ch-arr">›</text>
+            <text class="chapter-num">{{ ci + 1 }}</text>
+            <text class="chapter-name">{{ ch.title || ('第' + (ci + 1) + '话') }}</text>
+            <text class="chapter-arrow">›</text>
           </div>
         </scroller>
-        <div v-else-if="albumLoading" class="ch-loading">
-          <text class="empty-txt">加载中...</text>
+        <div v-else-if="albumLoading" class="chapter-empty">
+          <text class="empty-text">加载中...</text>
         </div>
-        <div v-else class="ch-loading">
-          <text class="empty-txt">暂无章节</text>
+        <div v-else class="chapter-empty">
+          <text class="empty-text">暂无章节</text>
         </div>
-        <div class="p-btns">
+        <div class="panel-btns">
           <div
             v-if="album.chapters && album.chapters.length"
-            class="pb pb-w"
+            class="panel-btn panel-btn-primary"
             @click="readFirst"
-            @tap="readFirst"
           >
-            <text class="pb-t pb-dark">开始阅读</text>
+            <text class="panel-btn-text panel-btn-dark">开始阅读</text>
           </div>
-          <div class="pb pb-g" @click="closeAlbum" @tap="closeAlbum">
-            <text class="pb-t">关闭</text>
+          <div class="panel-btn" @click="closeAlbum">
+            <text class="panel-btn-text">关闭</text>
           </div>
         </div>
       </div>
     </div>
 
-    <!-- ===== 阅读器 ===== -->
-    <div v-if="showReader" class="rv" @click="eatEvent" @tap="eatEvent">
-      <div class="r-bar">
-        <div class="r-btn" @click="closeReader" @tap="closeReader">
-          <text class="r-btn-t">✕</text>
-        </div>
-        <text class="r-info">{{ rPage + 1 }} / {{ rTotal || '?' }}</text>
-        <div class="r-bar-sp"></div>
-        <text class="r-chap">{{ rTitle }}</text>
-        <div v-if="rChapterIdx > 0" class="r-btn" @click="prevChapter" @tap="prevChapter">
-          <text class="r-btn-t">上话</text>
-        </div>
-        <div v-if="rChapterIdx < rChapters.length - 1" class="r-btn" @click="nextChapter" @tap="nextChapter">
-          <text class="r-btn-t">下话</text>
+    <div v-if="showReader" class="reader" @click.stop="eatEvent">
+      <div v-show="rShowSidebar" class="reader-sidebar">
+        <div class="reader-sidebar-inner">
+          <div class="reader-icon-button" @click="closeReader">
+            <image class="reader-icon-image" :src="require('../../assets/back.png?base64')" />
+          </div>
+          <div class="reader-icon-button" @click="love">
+            <image class="reader-icon-image" :src="require('../../assets/love.png?base64')" />
+          </div>
+          <div class="reader-icon-button" @click="toggleReaderSettings">
+            <image class="reader-icon-image" :src="require('../../assets/menu.png?base64')" />
+          </div>
         </div>
       </div>
-      <div class="r-body">
-        <div class="r-nav" @click="prevPage" @tap="prevPage">
-          <text class="r-nav-t" :style="{ color: rPage > 0 ? '#ffffff' : '#333333' }">‹</text>
-        </div>
-        <div class="r-center">
-          <image
-            v-if="currentImgUrl"
-            class="r-img"
-            :src="currentImgUrl"
-            mode="aspectFit"
-          ></image>
-          <text v-else class="empty-txt">...</text>
-        </div>
-        <div class="r-nav" @click="nextPage" @tap="nextPage">
-          <text class="r-nav-t" :style="{ color: canGoNext ? '#ffffff' : '#333333' }">›</text>
+
+      <div class="reader-main">
+        <scroller class="reader-scroller" over-scroll="50px" over-fling="50px" show-scrollbar="false">
+          <div class="reader-content-wrapper">
+            <div v-if="rLoadingImage" class="reader-loading">
+              <text class="loading">少女祈祷中...</text>
+            </div>
+            <div v-else class="reader-image-container">
+              <div class="reader-meta">
+                <text class="reader-title">{{ rTitle }}</text>
+                <text class="reader-count">{{ rImages.length }} 页</text>
+              </div>
+
+              <div
+                v-if="rChapterIdx > 0"
+                class="reader-turning"
+                @click="prevChapter"
+              >
+                <image class="reader-turning-icon" :src="require('../../assets/back.png?base64')" />
+                <text class="reader-turning-text">上一话</text>
+              </div>
+
+              <div class="reader-image-block">
+                <richtext :key="rPhotoId + '_' + imgRetryCount">
+                  <template v-for="url in readerImageUrls">
+                    <image class="reader-img-item" :style="{ width: readerImgWidth }" :src="url" /><br>
+                  </template>
+                </richtext>
+              </div>
+
+              <div
+                v-if="rChapterIdx < rChapters.length - 1"
+                class="reader-turning"
+                @click="nextChapter"
+              >
+                <image class="reader-turning-icon" :src="require('../../assets/next.png?base64')" />
+                <text class="reader-turning-text">下一话</text>
+              </div>
+            </div>
+          </div>
+        </scroller>
+      </div>
+
+      <div v-if="rShowSettings" class="settings-mask" @click="toggleReaderSettings">
+        <div class="settings-panel" @click.stop="eatEvent">
+          <text class="settings-title">阅读设置</text>
+          <div class="settings-card">
+            <div class="settings-card-head">
+              <text class="settings-card-title">图片缩放</text>
+              <text class="settings-card-value">{{ rScale.toFixed(1) }}</text>
+            </div>
+            <seekbar
+              class="settings-card-seekbar"
+              :min="5"
+              :max="20"
+              :step="1"
+              :value="rScale * 10"
+              active-color="#004a77"
+              background-color="#8e918f"
+              handle-color="#e3e3e3"
+              :track-size="0.03 * vh"
+              :handle-size="0.12 * vh"
+              @change="onReaderScaleChange"
+            />
+          </div>
+          <div class="settings-actions">
+            <div class="settings-action" @click="zoomOut">
+              <text class="settings-action-text">缩小</text>
+            </div>
+            <div class="settings-action settings-action-spaced" @click="zoomIn">
+              <text class="settings-action-text">放大</text>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -117,7 +166,19 @@
 </template>
 
 <script>
-import { DEFAULT_API_BASE, loadApiBase } from '../../utils/api-config.js';
+import { API_BASE_URL } from '../../res/base';
+
+const env = $falcon ? $falcon.env : null;
+const w = env ? env.deviceWidth : 1080;
+const h = env ? env.deviceHeight : 1920;
+const COMIC_STORAGE_KEYS = {
+  favorite: 'comic_favorite_v2',
+  history: 'comic_history_v2'
+};
+const COMIC_LEGACY_STORAGE_KEYS = [
+  'jm_favorite',
+  'jm_history'
+];
 
 export default {
   data: function () {
@@ -125,12 +186,14 @@ export default {
       bridge: null,
       Fetch: null,
       Dbase: null,
-      baseUrl: DEFAULT_API_BASE,
+      shell: null,
+      baseUrl: API_BASE_URL,
       keyword: '',
       comics: [],
-      tab: 'search',
-      tipText: '搜索漫画...',
+      tab: 'history',
+      tipText: '无阅读记录',
       isLoading: false,
+      storageCleaned: false,
 
       showAlbum: false,
       album: {},
@@ -144,26 +207,33 @@ export default {
       rChapterIdx: 0,
       rChapters: [],
       rAlbumId: '',
-      rAlbumTitle: ''
+      rAlbumTitle: '',
+      rImages: [],
+      rLocalMap: {},
+      rConvertingMap: {},
+
+      imgRetryCount: 0,
+
+      rScale: 1.0,
+      rShowSettings: false,
+      rLoadingImage: false,
+      rShowSidebar: true,
+
+      vw: w - 0.39 * h,
+      vh: h
     };
   },
 
   computed: {
-    statusColor: function () {
-      if (!this.Fetch) return '#ff453a';
-      if (this.isLoading) return '#ff9f0a';
-      return '#30d158';
+    coverWidth: function () {
+      return this.vw / this.lineCount - 0.07 * this.vh - 1;
     },
-    comicRows: function () {
-      var rows = [];
-      for (var i = 0; i < this.comics.length; i += 4) {
-        var row = [this.comics[i]];
-        if (i + 1 < this.comics.length) row.push(this.comics[i + 1]);
-        if (i + 2 < this.comics.length) row.push(this.comics[i + 2]);
-        if (i + 3 < this.comics.length) row.push(this.comics[i + 3]);
-        rows.push(row);
-      }
-      return rows;
+    coverHeight: function () {
+      return this.coverWidth * 1.35;
+    },
+    lineCount: function () {
+      var c = Math.floor(this.vw / (0.75 * this.vh));
+      return c < 2 ? 2 : (c > 6 ? 6 : c);
     },
     albumMeta: function () {
       var parts = [];
@@ -172,40 +242,262 @@ export default {
       if (n) parts.push(n + '话');
       return parts.join(' · ') || '';
     },
-    currentImgUrl: function () {
-      if (!this.rPhotoId) return '';
-      return this.baseUrl + '/jm/image/' + this.rPhotoId + '/' + this.rPage;
+    readerImageUrls: function () {
+      var self = this;
+      if (!Array.isArray(this.rImages) || this.rImages.length === 0) return [];
+      return this.rImages.map(function (item, idx) {
+        if (item && typeof item === 'string') return item;
+        return self.getImgUrl(idx);
+      });
     },
-    canGoNext: function () {
-      return this.rPage < this.rTotal - 1 || this.rChapterIdx < this.rChapters.length - 1;
+    readerBaseWidth: function () {
+      var sidebarWidth = this.rShowSidebar ? 0.39 * h : 0.12 * h;
+      var available = w - sidebarWidth;
+      return Math.min(available, 1.05 * h);
+    },
+    readerImgWidth: function () {
+      return this.readerBaseWidth * this.rScale;
     }
   },
 
   mounted: function () {
     var self = this;
-    setTimeout(function () {
+    this._pageAlive = true;
+    this._bridgeInitTimer = setTimeout(function () {
+      self._bridgeInitTimer = null;
+      if (!self._pageAlive) return;
       self.initBridge();
     }, 600);
   },
-
+  beforeDestroy: function () {
+    this._pageAlive = false;
+    if (this._bridgeInitTimer) clearTimeout(this._bridgeInitTimer);
+    this._bridgeInitTimer = null;
+  },
   methods: {
-    /* ===== 样式工具 ===== */
-    tbs: function (t) {
-      return { backgroundColor: this.tab === t ? '#ffffff' : '#2c2c2e' };
-    },
-    tfs: function (t) {
-      return { color: this.tab === t ? '#000000' : '#636366' };
-    },
     eatEvent: function () {},
 
-    /* ===== 封面 URL ===== */
+    love: function () {
+      if (!this.Dbase || !this.rAlbumId) return;
+      try {
+        var key = COMIC_STORAGE_KEYS.favorite;
+        var list = this.Dbase.read(key);
+        if (!Array.isArray(list)) list = [];
+        var aid = this.rAlbumId;
+        var found = false;
+        for (var i = 0; i < list.length; i++) {
+          if (list[i] && list[i].album_id === aid) {
+            found = true;
+            break;
+          }
+        }
+        if (!found) {
+          var cover = this.coverUrl(this.album && this.album.album_id ? this.album : { album_id: aid });
+          list.unshift({
+            album_id: aid,
+            title: this.rAlbumTitle,
+            cover_proxy: cover
+          });
+          this.Dbase.write(key, list);
+          $falcon.trigger('toast', { text: '已加入收藏' });
+        } else {
+          $falcon.trigger('toast', { text: '已在收藏中' });
+        }
+      } catch (e) {}
+    },
+
+    getImgUrl: function (pageIdx) {
+      if (!this.rPhotoId) return '';
+      var k = this.rPhotoId + '_' + pageIdx;
+      if (this.rLocalMap && this.rLocalMap[k]) return 'file://' + this.rLocalMap[k];
+      if (!this.rImages || !this.rImages.length || !this.rImages[pageIdx]) return '';
+      return this.imageUrl(this.rImages[pageIdx], pageIdx);
+    },
+
+    closeApp: function () {
+      if (this.$page && this.$page.finish) {
+        this.$page.finish();
+      }
+    },
+
     coverUrl: function (c) {
-      if (c.cover_proxy) return this.baseUrl + c.cover_proxy;
-      if (c.cover) return c.cover;
+      if (!c) return '';
+      if (c.cover_proxy) {
+        if (c.cover_proxy.indexOf('http') === 0) return c.cover_proxy;
+        return this.baseUrl + c.cover_proxy;
+      }
+      if (c.cover) {
+        if (c.cover.indexOf('http') === 0) return c.cover;
+        if (c.cover.indexOf('/') === 0) return this.baseUrl + c.cover;
+        return c.cover;
+      }
+      if (c.album_id) {
+        return this.baseUrl + '/jmcomic/cover/' + c.album_id;
+      }
       return '';
     },
 
-    /* ===== 导航 ===== */
+    imageUrl: function (item, pageIdx) {
+      if (!item) return '';
+      if (typeof item === 'string') {
+        if (item.indexOf('http') === 0) return item;
+        if (item.indexOf('/jmcomic/') === 0) return this.baseUrl + item;
+        return item;
+      }
+      if (item.smart_url) {
+        if (item.smart_url.indexOf('http') === 0) return item.smart_url;
+        return this.baseUrl + item.smart_url;
+      }
+      var raw = item.url || '';
+      var inner = raw;
+      var m = raw.match(/\[(https?:\/\/[^\]]+)\]/);
+      if (m && m[1]) inner = m[1];
+      if (!inner) return '';
+      var retryStr = this.imgRetryCount > 0 ? '&retry=' + this.imgRetryCount : '';
+      if (typeof pageIdx === 'number' && pageIdx >= 0) {
+        retryStr += '&page=' + pageIdx;
+      }
+      return this.baseUrl + '/jmcomic/image?url=' + encodeURIComponent(inner) + retryStr;
+    },
+
+    getRawImageSource: function (item) {
+      if (!item || typeof item === 'string') return '';
+      var raw = item.url || '';
+      var inner = raw;
+      var m = raw.match(/\[(https?:\/\/[^\]]+)\]/);
+      if (m && m[1]) inner = m[1];
+      return inner || '';
+    },
+
+    normalizeAlbumData: function (albumId, data, fallback) {
+      var source = data && typeof data === 'object' ? data : {};
+      var base = fallback && typeof fallback === 'object' ? fallback : {};
+      return Object.assign({}, base, source, {
+        album_id: source.album_id || base.album_id || albumId || '',
+        cover_proxy: source.cover_proxy || base.cover_proxy || '',
+        chapters: Array.isArray(source.chapters) ? source.chapters : (Array.isArray(base.chapters) ? base.chapters : [])
+      });
+    },
+
+    normalizeChapterData: function (data) {
+      var source = data && typeof data === 'object' ? data : {};
+      return {
+        page_count: source.page_count || 0,
+        images: Array.isArray(source.images) ? source.images : []
+      };
+    },
+
+    parseApiResponse: function (res) {
+      var body = JSON.parse(this.resText(res));
+      if (body.code !== 1) {
+        throw new Error(body.error || '接口错误');
+      }
+      return body.data || {};
+    },
+
+    fetchApi: function (path) {
+      if (!this.Fetch) return Promise.reject(new Error('Fetch 未初始化'));
+      return this.Fetch.fetch(this.baseUrl + path, {
+        method: 'GET',
+        timeout: 30
+      }).then(function (res) {
+        if (!res.ok) {
+          throw new Error('HTTP ' + res.status);
+        }
+        return res;
+      });
+    },
+
+    getFavoriteList: function () {
+      if (!this.Dbase) return [];
+      try {
+        var list = this.Dbase.read(COMIC_STORAGE_KEYS.favorite);
+        return Array.isArray(list) ? list : [];
+      } catch (e) {
+        return [];
+      }
+    },
+
+    getHistoryList: function () {
+      if (!this.Dbase) return [];
+      try {
+        var list = this.Dbase.read(COMIC_STORAGE_KEYS.history);
+        return Array.isArray(list) ? list : [];
+      } catch (e) {
+        return [];
+      }
+    },
+
+    isFavorite: function (albumId) {
+      var list = this.getFavoriteList();
+      for (var i = 0; i < list.length; i++) {
+        if (list[i] && list[i].album_id === albumId) return true;
+      }
+      return false;
+    },
+
+    onImageError: function (c) {},
+
+    onReaderImageError: function (pageIdx) {
+      if (this.imgRetryCount < 3) {
+        var self = this;
+        if (self.shell && self.shell.exec && self.rImages && self.rImages[pageIdx] && self.rPhotoId) {
+          var key = self.rPhotoId + '_' + pageIdx;
+          if (!self.rConvertingMap[key] && !self.rLocalMap[key]) {
+            var c1 = {};
+            c1[key] = true;
+            self.rConvertingMap = Object.assign({}, self.rConvertingMap, c1);
+            var raw = self.rImages[pageIdx].url || '';
+            var inner = raw;
+            var m = raw.match(/\[(https?:\/\/[^\]]+)\]/);
+            if (m && m[1]) inner = m[1];
+            setTimeout(function () {
+              try {
+                var base = '/tmp/comic_' + self.rPhotoId + '_' + pageIdx;
+                var webp = base + '.webp';
+                var jpg = base + '.jpg';
+                self.shell.exec('rm -f "' + webp + '" "' + jpg + '" 2>/dev/null');
+                self.shell.exec('curl -L --connect-timeout 10 --max-time 30 -o "' + webp + '" "' + inner + '"');
+                self.shell.exec('ffmpeg -y -i "' + webp + '" -frames:v 1 -q:v 2 "' + jpg + '"');
+                var check = self.shell.exec('ls -l "' + jpg + '" 2>/dev/null');
+                if (check && typeof check === 'string' && check.indexOf(jpg) !== -1) {
+                  var c2 = {};
+                  c2[key] = jpg;
+                  self.rLocalMap = Object.assign({}, self.rLocalMap, c2);
+                }
+              } catch (e) {}
+              var c3 = {};
+              c3[key] = false;
+              self.rConvertingMap = Object.assign({}, self.rConvertingMap, c3);
+              self.imgRetryCount++;
+            }, 10);
+            return;
+          }
+        }
+        setTimeout(function () {
+          self.imgRetryCount++;
+        }, 1000);
+      }
+    },
+
+    toggleReaderSettings: function () {
+      this.rShowSettings = !this.rShowSettings;
+    },
+
+    onReaderScaleChange: function (e) {
+      this.rScale = e.detail.value / 10;
+    },
+
+    zoomIn: function () {
+      var s = this.rScale + 0.1;
+      this.rScale = s > 2.0 ? 2.0 : Math.round(s * 10) / 10;
+    },
+
+    zoomOut: function () {
+      var s = this.rScale - 0.1;
+      this.rScale = s < 0.5 ? 0.5 : Math.round(s * 10) / 10;
+    },
+
     goSearch: function () {
       this.tab = 'search';
       this.openKeyboardForSearch();
@@ -215,7 +507,17 @@ export default {
       this.loadHistory();
     },
 
-    /* ===== 桥接初始化 ===== */
+    cleanupLegacyComicStorage: function () {
+      if (!this.Dbase || this.storageCleaned) return;
+      this.storageCleaned = true;
+      try {
+        if (typeof this.Dbase.remove !== 'function') return;
+        for (var i = 0; i < COMIC_LEGACY_STORAGE_KEYS.length; i++) {
+          this.Dbase.remove(COMIC_LEGACY_STORAGE_KEYS[i]);
+        }
+      } catch (e) {}
+    },
+
     initBridge: function () {
       try {
         var M = null;
@@ -225,13 +527,13 @@ export default {
           this.bridge = M;
           if (M.Fetch) {
             this.Fetch = M.Fetch;
-            if (this.Fetch.__update) {
-              var F = this.Fetch;
-              setInterval(function () { F.__update(); }, 16);
-            }
           }
           this.Dbase = M.Datas || M.Dbase || null;
-          this.baseUrl = loadApiBase(this.Dbase);
+          this.shell = M.Shell || (M.default && M.default.Shell) || null;
+          this.cleanupLegacyComicStorage();
+          if (this.tab === 'history') {
+            this.loadHistory();
+          }
         }
       } catch (e) {}
     },
@@ -251,7 +553,6 @@ export default {
       return '';
     },
 
-    /* ===== 搜索 ===== */
     openKeyboardForSearch: function () {
       var self = this;
       $falcon.navTo('tools_keyboard', { data: self.keyword });
@@ -267,36 +568,33 @@ export default {
     doSearch: function () {
       if (!this.Fetch || !this.keyword || this.isLoading) return;
       var self = this;
+      var rawKeyword = self.keyword.trim ? self.keyword.trim() : self.keyword;
+      var searchKeyword = rawKeyword + ' +非h';
       self.isLoading = true;
       self.comics = [];
       self.tipText = '搜索中...';
 
-      var url = self.baseUrl + '/jm/search?keyword=' + encodeURIComponent(self.keyword) + '&page=1';
-      var p = self.Fetch.fetch(url, { method: 'GET', timeout: 30 });
-
-      p.then(function (res) {
-        if (res.ok) {
-          var data = JSON.parse(self.resText(res));
-          if (data.code === 1 && data.data) {
-            self.comics = data.data.results || [];
-            if (!self.comics.length) self.tipText = '未找到相关漫画';
-          } else {
-            self.tipText = data.error || '搜索失败';
-          }
-        } else {
-          self.tipText = 'HTTP ' + res.status;
+      self.fetchApi('/jmcomic/search?keyword=' + encodeURIComponent(searchKeyword) + '&page=1').then(function (res) {
+        var data = self.parseApiResponse(res);
+        self.comics = Array.isArray(data.results) ? data.results : [];
+        if (!self.comics.length) {
+          self.tipText = '未找到相关漫画，请尝试更换关键词';
         }
         self.isLoading = false;
       }).catch(function (err) {
-        self.tipText = err.message || String(err);
+        self.tipText = '网络请求失败: ' + (err.message || String(err));
         self.isLoading = false;
       });
     },
 
-    /* ===== 漫画详情 ===== */
     onComicClick: function (c) {
       if (this.showAlbum || this.showReader) return;
-      this.album = { title: c.title, author: c.author || '', chapters: [] };
+      this.album = this.normalizeAlbumData(c.album_id, {
+        title: c.title,
+        author: c.author || '',
+        cover_proxy: c.cover_proxy || '',
+        chapters: []
+      });
       this.showAlbum = true;
       this.albumLoading = true;
       this.fetchAlbum(c.album_id);
@@ -305,21 +603,10 @@ export default {
     fetchAlbum: function (albumId) {
       if (!this.Fetch) return;
       var self = this;
-      var p = self.Fetch.fetch(self.baseUrl + '/jm/album/' + albumId, {
-        method: 'GET', timeout: 30
-      });
-      p.then(function (res) {
+      self.fetchApi('/jmcomic/album/' + albumId).then(function (res) {
         self.albumLoading = false;
-        if (res.ok) {
-          var data = JSON.parse(self.resText(res));
-          if (data.code === 1 && data.data) {
-            self.album = data.data;
-          } else {
-            self.album.title = data.error || '加载失败';
-          }
-        } else {
-          self.album.title = 'HTTP ' + res.status;
-        }
+        var data = self.parseApiResponse(res);
+        self.album = self.normalizeAlbumData(albumId, data, self.album);
       }).catch(function (err) {
         self.albumLoading = false;
         self.album.title = err.message || '加载失败';
@@ -331,7 +618,6 @@ export default {
       this.album = {};
     },
 
-    /* ===== 阅读器 ===== */
     readFirst: function () {
       if (this.album.chapters && this.album.chapters.length) {
         this.readChapter(this.album.chapters[0], 0);
@@ -347,6 +633,12 @@ export default {
       this.rAlbumTitle = this.album.title || '';
       this.rPage = 0;
       this.rTotal = 0;
+      this.rImages = [];
+      this.rLocalMap = {};
+      this.rConvertingMap = {};
+      this.imgRetryCount = 0;
+      this.rLoadingImage = true;
+      this.rShowSettings = false;
       this.showAlbum = false;
       this.showReader = true;
       this.fetchChapterInfo(ch.photo_id);
@@ -355,29 +647,18 @@ export default {
     fetchChapterInfo: function (photoId) {
       if (!this.Fetch) return;
       var self = this;
-      var p = self.Fetch.fetch(self.baseUrl + '/jm/chapter/' + photoId, {
-        method: 'GET', timeout: 30
+      self.rLoadingImage = true;
+      self.fetchApi('/jmcomic/chapter/' + photoId).then(function (res) {
+        var data = self.normalizeChapterData(self.parseApiResponse(res));
+        self.rTotal = data.page_count || 0;
+        self.rImages = data.images;
+        if (!self.rTotal && self.rImages.length) self.rTotal = self.rImages.length;
+        setTimeout(function () {
+          self.rLoadingImage = false;
+        }, 500);
+      }).catch(function () {
+        self.rLoadingImage = false;
       });
-      p.then(function (res) {
-        if (res.ok) {
-          var data = JSON.parse(self.resText(res));
-          if (data.code === 1 && data.data) {
-            self.rTotal = data.data.page_count || 0;
-          }
-        }
-      }).catch(function () {});
-    },
-
-    prevPage: function () {
-      if (this.rPage > 0) this.rPage--;
-    },
-
-    nextPage: function () {
-      if (this.rPage < this.rTotal - 1) {
-        this.rPage++;
-      } else if (this.rChapterIdx < this.rChapters.length - 1) {
-        this.nextChapter();
-      }
     },
 
     prevChapter: function () {
@@ -399,22 +680,28 @@ export default {
       this.rChapterIdx = idx;
       this.rPage = 0;
       this.rTotal = 0;
+      this.rImages = [];
+      this.rLocalMap = {};
+      this.rConvertingMap = {};
+      this.imgRetryCount = 0;
+      this.rLoadingImage = true;
       this.fetchChapterInfo(ch.photo_id);
     },
 
     closeReader: function () {
       this.saveHistory();
       this.showReader = false;
+      this.rShowSettings = false;
+      this.imgRetryCount = 0;
       if (this.album && this.album.chapters && this.album.chapters.length) {
         this.showAlbum = true;
       }
     },
 
-    /* ===== 历史记录 ===== */
     saveHistory: function () {
       if (!this.Dbase || !this.rAlbumId) return;
       try {
-        var key = 'jm_history';
+        var key = COMIC_STORAGE_KEYS.history;
         var list = this.Dbase.read(key);
         if (!Array.isArray(list)) list = [];
         var aid = this.rAlbumId;
@@ -427,6 +714,8 @@ export default {
         list.unshift({
           album_id: aid,
           title: this.rAlbumTitle,
+          cover_proxy: this.album && this.album.cover_proxy ? this.album.cover_proxy : '',
+          cover: this.coverUrl(this.album && this.album.album_id ? this.album : { album_id: aid }),
           photo_id: this.rPhotoId,
           chapter_title: this.rTitle,
           chapter_idx: this.rChapterIdx,
@@ -445,7 +734,7 @@ export default {
         return;
       }
       try {
-        var list = this.Dbase.read('jm_history');
+        var list = this.getHistoryList();
         if (!Array.isArray(list) || list.length === 0) {
           this.tipText = '无阅读记录';
           this.comics = [];
@@ -456,9 +745,7 @@ export default {
             album_id: item.album_id,
             title: item.title,
             author: item.chapter_title || '',
-            cover_proxy: '/jm/image?url=' + encodeURIComponent(
-              'https://cdn-msp.jmcomic.me/media/albums/' + item.album_id + '_3x4.jpg'
-            )
+            cover_proxy: item.cover_proxy || item.cover || ''
           };
         });
         this.tipText = '';
@@ -471,108 +758,130 @@ export default {
 };
 </script>
 
-<style scoped>
-.app {
-  width: 100%;
-  height: 100%;
-  background-color: #000000;
+<style lang="less" scoped>
+@primary: #004a77;
+@on-primary: #c2e7ff;
+@neutral: #1a1b1f;
+@on-neutral: #e3e3e3;
+@secondary: #7a0f1c;
+@on-secondary: #ffd6db;
+@link: #0842a0;
+@surface: #080a0c;
+@outline: #8e918f;
+
+.container {
+  width: 100vw;
+  height: 100vh;
+  background-color: @surface;
   flex-direction: row;
-  padding: 4px;
 }
 
-/* ===== 导航栏 ===== */
-.rail {
-  width: 56px;
-  background-color: #1c1c1e;
-  border-radius: 12px;
-  margin-right: 6px;
-  padding: 8px 4px;
+.button-col {
+  width: 31vh;
   align-items: center;
+  padding-top: 8vh;
 }
-.rb {
-  width: 48px;
-  height: 42px;
-  border-radius: 10px;
+
+.icon-btn {
+  width: 22vh;
+  height: 22vh;
+  border-radius: 6vh;
   justify-content: center;
   align-items: center;
-  margin-bottom: 6px;
+  margin-bottom: 5vh;
+  background-color: #1a1b1f;
 }
-.rl {
-  font-size: 13px;
+
+.active {
+  background-color: #ffffff;
+}
+
+.icon-img {
+  width: 10vh;
+  height: 10vh;
+}
+
+.icon-label {
+  font-size: 4.2vh;
+  color: #8e918f;
+  margin-top: 2vh;
+}
+
+.icon-label-active {
+  color: #000000;
   font-weight: 500;
 }
-.rail-sp {
+
+.main-scroll {
   flex: 1;
-}
-.dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 4px;
-  margin-top: 6px;
 }
 
-/* ===== 主内容区 ===== */
-.main {
-  flex: 1;
-  background-color: #000000;
-  border-radius: 12px;
+.page-title {
+  margin-top: 10vh;
+  margin-bottom: 8vh;
+  color: @outline;
+  font-size: 12vh;
+  line-height: 15vh;
 }
-.scroll {
-  flex: 1;
-  padding: 6px;
+
+.loading {
+  font-size: 12vh;
+  text-align: center;
+  color: @outline;
 }
-.empty {
+
+.empty-area {
   justify-content: center;
   align-items: center;
-  height: 240px;
+  height: 60vh;
 }
-.empty-txt {
+
+.empty-text {
   color: #636366;
   font-size: 14px;
 }
 
-/* ===== 漫画卡片网格 ===== */
-.vrow {
+.content-grid {
   flex-direction: row;
-  margin-bottom: 8px;
+  flex-wrap: wrap;
 }
-.vc {
-  flex: 1;
-  background-color: #1c1c1e;
-  border-radius: 5px;
-  margin-right: 8px;
-  padding: 0;
+
+.comic-card {
+  margin: 0 3vh 3vh 0;
+  background-color: #1a1b1f;
+  border-radius: 4vh;
   overflow: hidden;
 }
-.vph {
-  background-color: transparent;
+
+.comic-card:active {
+  opacity: 0.7;
 }
-.vi {
+
+.card-cover {
   width: 100%;
-  height: 150px;
-  border-top-left-radius: 5px;
-  border-top-right-radius: 5px;
+  flex: 1;
   background-color: #2c2c2e;
 }
-.vb {
-  flex: 1;
-  padding: 6px 8px 8px 8px;
+
+.card-body {
+  padding: 3vh 3vh 4vh 3vh;
 }
-.vt {
-  color: #ffffff;
-  font-size: 12px;
+
+.card-title {
+  color: #e3e3e3;
+  font-size: 3.5vh;
   font-weight: 500;
   lines: 2;
   text-overflow: ellipsis;
-  margin-bottom: 4px;
-}
-.va {
-  color: #8e8e93;
-  font-size: 11px;
+  margin-bottom: 1.5vh;
 }
 
-/* ===== 弹窗遮罩 ===== */
-.ov {
+.card-author {
+  color: #8e918f;
+  font-size: 3vh;
+}
+
+.overlay {
   position: absolute;
   top: 0;
   left: 0;
@@ -584,95 +893,109 @@ export default {
   align-items: center;
 }
 
-/* ===== 详情面板 ===== */
-.pn {
-  width: 520px;
-  background-color: #1c1c1e;
-  border-radius: 14px;
-  padding: 16px;
+.panel {
+  width: 85%;
+  max-width: 600px;
+  background-color: #1a1b1f;
+  border-radius: 6vh;
+  padding: 8vh;
 }
-.p-title {
-  color: #ffffff;
-  font-size: 16px;
+
+.panel-title {
+  color: #e3e3e3;
+  font-size: 5vh;
   font-weight: 600;
-  margin-bottom: 6px;
+  margin-bottom: 2vh;
   lines: 2;
   text-overflow: ellipsis;
 }
-.p-meta {
-  color: #8e8e93;
-  font-size: 12px;
-  margin-bottom: 10px;
+
+.panel-meta {
+  color: #8e918f;
+  font-size: 3.5vh;
+  margin-bottom: 4vh;
 }
 
-/* ===== 章节列表 ===== */
-.ch-scroll {
-  height: 110px;
-  margin-bottom: 10px;
+.chapter-scroll {
+  height: 50vh;
+  margin-bottom: 4vh;
 }
-.ch-loading {
-  height: 110px;
+
+.chapter-empty {
+  height: 50vh;
   justify-content: center;
   align-items: center;
   background-color: #2c2c2e;
-  border-radius: 8px;
-  margin-bottom: 10px;
+  border-radius: 4vh;
+  margin-bottom: 4vh;
 }
-.ch-item {
+
+.chapter-item {
   flex-direction: row;
   align-items: center;
-  height: 32px;
-  padding: 0 10px;
+  height: 12vh;
+  padding: 0 4vh;
   background-color: #2c2c2e;
-  border-radius: 6px;
-  margin-bottom: 4px;
+  border-radius: 3vh;
+  margin-bottom: 2vh;
 }
-.ch-num {
+
+.chapter-item:active {
+  opacity: 0.6;
+}
+
+.chapter-num {
   color: #636366;
-  font-size: 11px;
-  width: 28px;
+  font-size: 3.5vh;
+  width: 8vh;
 }
-.ch-txt {
+
+.chapter-name {
   flex: 1;
-  color: #ffffff;
-  font-size: 12px;
+  color: #e3e3e3;
+  font-size: 3.5vh;
   lines: 1;
   text-overflow: ellipsis;
 }
-.ch-arr {
+
+.chapter-arrow {
   color: #636366;
-  font-size: 14px;
+  font-size: 5vh;
 }
 
-/* ===== 按钮 ===== */
-.p-btns {
+.panel-btns {
   flex-direction: row;
 }
-.pb {
-  height: 36px;
+
+.panel-btn {
+  height: 12vh;
   justify-content: center;
   align-items: center;
-  border-radius: 8px;
+  border-radius: 4vh;
   flex: 1;
-  margin-right: 6px;
-}
-.pb-w {
-  background-color: #ffffff;
-}
-.pb-g {
+  margin-right: 3vh;
   background-color: #2c2c2e;
 }
-.pb-t {
-  color: #ffffff;
-  font-size: 13px;
+
+.panel-btn:active {
+  opacity: 0.6;
+}
+
+.panel-btn-primary {
+  background-color: #e3e3e3;
+}
+
+.panel-btn-text {
+  color: #e3e3e3;
+  font-size: 4vh;
   font-weight: 500;
 }
-.pb-dark {
+
+.panel-btn-dark {
   color: #000000;
 }
 
-/* ===== 阅读器 ===== */
-.rv {
+.reader {
   position: absolute;
   top: 0;
   left: 0;
@@ -680,65 +1003,208 @@ export default {
   height: 100%;
   background-color: #000000;
   z-index: 1000;
-  flex-direction: column;
-}
-.r-bar {
-  height: 30px;
-  background-color: #1c1c1e;
   flex-direction: row;
-  align-items: center;
-  padding: 0 6px;
 }
-.r-btn {
-  height: 24px;
-  padding: 0 10px;
+
+.reader-sidebar {
+  background-color: #0d0f12;
+  border-right-width: 1px;
+  border-right-color: rgba(255, 255, 255, 0.05);
+}
+
+.reader-sidebar-inner {
+  height: 100vh;
+  padding: 7vh 12vh 7vh 5vh;
+  flex-direction: column;
+  justify-content: flex-start;
+}
+
+.reader-icon-button {
+  width: 22vh;
+  height: 22vh;
+  border-radius: 7vh;
   justify-content: center;
   align-items: center;
-  background-color: #2c2c2e;
-  border-radius: 6px;
-  margin-right: 6px;
+  background-color: @neutral;
+  margin-bottom: 4vh;
 }
-.r-btn-t {
-  color: #ffffff;
-  font-size: 11px;
+
+.reader-icon-button:active {
+  opacity: 0.6;
 }
-.r-info {
-  color: #ffffff;
-  font-size: 12px;
-  font-weight: 500;
-  margin-right: 10px;
+
+.reader-icon-image {
+  width: 60%;
+  height: 60%;
 }
-.r-bar-sp {
+
+.reader-main {
+  flex: 1;
+  background-color: #000000;
+}
+
+.reader-scroller {
   flex: 1;
 }
-.r-chap {
-  color: #8e8e93;
-  font-size: 11px;
-  margin-right: 8px;
+
+.reader-content-wrapper {
+  width: 100%;
+  align-items: center;
+}
+
+.reader-loading {
+  height: 100vh;
+  justify-content: center;
+  align-items: center;
+}
+
+.reader-loading-text {
+  color: #8e918f;
+  font-size: 6vh;
+}
+
+.reader-image-container {
+  width: 100%;
+  align-items: center;
+  padding: 6vh 0 8vh 0;
+}
+
+.reader-meta {
+  width: 100%;
+  padding: 0 7vh 5vh 7vh;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.reader-title {
+  max-width: 70%;
+  color: @on-neutral;
+  font-size: 6vh;
   lines: 1;
   text-overflow: ellipsis;
 }
-.r-body {
-  flex: 1;
+
+.reader-count {
+  color: @outline;
+  font-size: 4vh;
+}
+
+.reader-turning {
+  width: 78vh;
+  height: 24vh;
+  margin-bottom: 5vh;
+  border-radius: 8vh;
   flex-direction: row;
+  justify-content: center;
+  align-items: center;
+  background-color: @neutral;
+}
+
+.reader-turning:active {
+  opacity: 0.6;
+}
+
+.reader-turning-icon {
+  width: 15vh;
+  height: 15vh;
+}
+
+.reader-turning-text {
+  margin-left: 4vh;
+  font-size: 10vh;
+  color: @on-neutral;
+}
+
+.reader-image-block {
+  width: 100%;
+  align-items: center;
+  margin-bottom: 3vh;
+}
+
+.reader-img-item {
   background-color: #000000;
+  border-radius: 2vh;
 }
-.r-nav {
-  width: 44px;
-  justify-content: center;
-  align-items: center;
-}
-.r-nav-t {
-  font-size: 30px;
-  font-weight: 300;
-}
-.r-center {
-  flex: 1;
-  justify-content: center;
-  align-items: center;
-}
-.r-img {
+
+.settings-mask {
+  position: absolute;
+  top: 0;
+  left: 0;
   width: 100%;
   height: 100%;
+  background-color: rgba(0, 0, 0, 0.6);
+  justify-content: center;
+  align-items: center;
+  z-index: 1100;
+}
+
+.settings-panel {
+  width: 74vh;
+  background-color: @neutral;
+  border-radius: 8vh;
+  padding: 8vh;
+}
+
+.settings-title {
+  color: @outline;
+  font-size: 8vh;
+  margin-bottom: 6vh;
+}
+
+.settings-card {
+  padding: 8vh;
+  border-radius: 8vh;
+  background-color: @neutral;
+}
+
+.settings-card-head {
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 3vh;
+}
+
+.settings-card-title {
+  font-size: 10vh;
+  color: @on-neutral;
+}
+
+.settings-card-value {
+  margin-right: 3vh;
+  font-size: 9vh;
+  color: @outline;
+}
+
+.settings-card-seekbar {
+  flex: 1;
+}
+
+.settings-actions {
+  flex-direction: row;
+  margin-top: 4vh;
+}
+
+.settings-action {
+  flex: 1;
+  height: 16vh;
+  justify-content: center;
+  align-items: center;
+  border-radius: 6vh;
+  background-color: rgba(255, 255, 255, 0.06);
+}
+
+.settings-action:active {
+  opacity: 0.6;
+}
+
+.settings-action-spaced {
+  margin-left: 3vh;
+}
+
+.settings-action-text {
+  color: @on-neutral;
+  font-size: 5vh;
+  font-weight: 500;
 }
 </style>

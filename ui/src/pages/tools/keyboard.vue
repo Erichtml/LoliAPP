@@ -3,20 +3,20 @@
     <!-- 左侧：显示与导航区 -->
     <div class="left-panel">
       <!-- 顶部操作栏 -->
-      <div class="action-bar">
+      <div class="action-bar" style="flex-shrink: 0;">
         <div class="action-btn action-btn-cancel" @click="cancelAndReturn">
           <text class="action-btn-text cancel-text">取消</text>
+        </div>
+        <div v-if="isTerminalMode" class="action-btn action-btn-toggle" @click="toggleTerminalMode">
+          <text class="action-btn-text toggle-text">{{ terminalNormalKb ? '终端键盘' : '正常键盘' }}</text>
+        </div>
+        <div v-if="!isTerminalMode" class="action-btn action-btn-toggle" @click="toggleSysKb">
+          <text class="action-btn-text toggle-text" :class="[useSysKb ? 'text-white' : '']">{{ useSysKb ? '系统键盘' : '内置键盘' }}</text>
         </div>
         <div class="action-bar-spacer"></div>
         <div class="action-btn action-btn-confirm" @click="confirmAndReturn">
           <text class="action-btn-text confirm-text">确认</text>
         </div>
-      </div>
-
-      <!-- 系统键盘模式：globalModule 接管，此处仅显示等待状态 -->
-      <div v-if="useSysKb && !isTerminalMode" class="sys-kb-area">
-        <text class="sys-kb-hint">系统键盘输入中...</text>
-        <text class="sys-kb-preview">{{ content }}</text>
       </div>
 
       <!-- 终端模式：本地输入缓冲区（Enter 才发送到 PTY） -->
@@ -29,7 +29,7 @@
       </div>
 
       <!-- 虚拟键盘模式：直接在 left-panel 里 -->
-      <scroller v-if="!useSysKb && !isTerminalMode" class="display-screen" @click="focusEnd" scroll-direction="vertical">
+      <scroller v-if="!isTerminalMode" class="display-screen" @click="focusEnd" scroll-direction="vertical">
         <div class="display-inner" @click="focusEnd">
            <div
              v-for="(item, index) in renderItems"
@@ -43,7 +43,7 @@
         </div>
       </scroller>
 
-      <div v-if="!useSysKb && !isTerminalMode" class="nav-toolbar">
+      <div v-if="!isTerminalMode" class="nav-toolbar">
         <div class="nav-btn" @click="moveCursor('start')"><text class="nav-icon">|<</text></div>
         <div class="nav-btn" @click="moveCursor('left')"><text class="nav-icon"><</text></div>
         <div class="nav-btn" @click="moveCursor('right')"><text class="nav-icon">></text></div>
@@ -52,7 +52,7 @@
     </div>
 
     <!-- 右侧：键盘区（虚拟键盘模式或终端模式才显示） -->
-    <div v-if="!useSysKb || isTerminalMode" class="keyboard-panel">
+    <div class="keyboard-panel">
       <div class="top-bar-container">
         <div class="tabs">
           <div
@@ -67,25 +67,29 @@
         </div>
 
         <!-- 候选词遮罩 -->
-        <div class="candidate-box" v-if="pinyinBuffer.length > 0">
-          <div class="pinyin-preview">
+        <div class="candidate-box" v-if="pinyinBuffer.length > 0 || predictionList.length > 0">
+          <div class="pinyin-preview" v-if="pinyinBuffer.length > 0">
             <text class="pinyin-text">{{ pinyinBuffer }}</text>
           </div>
           <scroller class="candidate-scroll" scroll-direction="horizontal" show-scrollbar="false">
             <div class="candidate-inner">
               <div 
-                  v-for="(word, index) in candidates" 
+                  v-for="(candidate, index) in candidates" 
                   :key="index"
                   class="candidate-word"
-                  @touchend="onCandidateTap($event, word)"
+                  @touchend="onCandidateTap($event, candidate)"
                 >
-                <text class="candidate-text">{{ word }}</text>
+                <text class="candidate-text">{{ candidate.word }}</text>
               </div>
             </div>
           </scroller>
           <div class="close-candidate" @click="resetPinyinState">
             <text class="close-icon">×</text>
           </div>
+        </div>
+        <div class="rime-status-box" v-else-if="isChineseLayout && rimeEngineState !== 'ready'">
+          <text class="rime-status-text">{{ rimeStatusText }}</text>
+          <div v-if="rimeEngineState === 'error'" class="rime-retry" @click="retryRime"><text class="rime-retry-text">重试</text></div>
         </div>
       </div>
 
@@ -145,7 +149,7 @@
             <div class="key special" @click="insert('，')"><text class="key-text">，</text></div>
             <div class="key-space" @click="handleCNSpace"><text class="special-text">拼音/Space</text></div>
             <div class="key special" @click="insert('。')"><text class="key-text">。</text></div>
-            <div class="key action" @click="insert('\n')"><text class="action-text">换行</text></div>
+            <div class="key action" @click="handleCNEnter"><text class="action-text">换行</text></div>
           </div>
         </div>
 
@@ -215,35 +219,6 @@
           </div>
         </div>
 
-        <!-- 语音输入键盘 -->
-        <div class="keys-area voice-area" v-if="currentLayout === 'voice'">
-          <div class="voice-status-row">
-            <text class="voice-status" :style="{ color: voiceStatusColor }">{{ voiceStatusText }}</text>
-            <text class="voice-time" v-if="voiceRecordingTime > 0">{{ formatVoiceTime(voiceRecordingTime) }}</text>
-          </div>
-
-          <div class="voice-result-row" v-if="voiceResult">
-            <text class="voice-result-text">{{ voiceResult }}</text>
-          </div>
-          <div class="voice-result-row" v-if="voiceError">
-            <text class="voice-error-text">{{ voiceError }}</text>
-          </div>
-
-          <div class="voice-btn-row">
-            <div
-              class="voice-main-btn"
-              :class="{ 'voice-main-btn-recording': voiceIsRecording, 'voice-main-btn-uploading': voiceUploading }"
-              @click="voiceToggle"
-            >
-              <text class="voice-main-text">{{ voiceButtonText }}</text>
-            </div>
-          </div>
-
-          <div class="voice-hint-row">
-            <text class="voice-hint">{{ voiceIsRecording ? '再次点击停止录音并识别' : '点击按钮开始语音输入' }}</text>
-          </div>
-        </div>
-
         <!-- 编辑键盘 -->
         <div class="keys-area" v-if="currentLayout === 'edit'">
            <div class="flex-row" v-for="(row, rIndex) in editRows" :key="rIndex">
@@ -295,6 +270,24 @@
               </div>
             </div>
           </scroller>
+        </div>
+
+        <!-- 扫词键盘 -->
+        <div class="keys-area scan-area" v-if="currentLayout === 'scan'">
+          <scroller class="scan-result-scroll" scroll-direction="vertical" show-scrollbar="true">
+            <text class="scan-result-text">{{ scanText || '把笔头对准文字，按下笔尖扫描' }}</text>
+          </scroller>
+          <div class="scan-insert-row">
+            <div class="scan-multiline-btn" @click="startMultiLineScan">
+              <text class="scan-multiline-text">多行扫描</text>
+            </div>
+            <div class="scan-insert-btn" @click="insertScanText">
+              <text class="scan-insert-text">插入</text>
+            </div>
+            <div class="scan-clear-btn" @click="clearScanText">
+              <text class="scan-clear-text">清空</text>
+            </div>
+          </div>
         </div>
 
         <!-- 功能键区域：F1-F12 + 特殊键 -->
@@ -349,7 +342,19 @@
 </template>
 
 <script>
-import { DEFAULT_API_BASE, loadApiBase } from '../../utils/api-config.js';
+import {  DEFAULT_API_BASE, loadApiBase  } from '../../utils/api-config.js';
+import { createScans, SCAN_METHOD_WORD, SCAN_METHOD_MULTI_LINE } from '../../res/scans.js';
+import { normalizeRimeState, isRimeGenerationCurrent } from '../../res/rime_keyboard_core.js';
+
+var _gm = null;
+function getGlobalModule() {
+  if (_gm) return _gm;
+  try {
+    var mod = require('global');
+    _gm = new mod.Global();
+  } catch(e) {console.error(e)}
+  return _gm;
+}
 
 export default {
   name: 'UltraWideKeyboardReal',
@@ -371,7 +376,18 @@ export default {
       clipMaxHistory: 50,
       clipboardSaveTimer: null,
 
-      spell: null,
+      rime: null,
+      rimeEngineState: 'idle',
+      rimeErrorCategory: '',
+      rimeDataVersion: '',
+      rimeResourceState: 'checking',
+      rimeResourceProgress: 0,
+      rimeRepairReason: '',
+      rimeSessionId: '',
+      rimeSessionSchema: '',
+      rimeStatusTimer: null,
+      rimeMigrationStarted: false,
+      sessionGeneration: 0,
       shell: null,
       bridgeReady: false,
       shellReady: false,
@@ -379,12 +395,15 @@ export default {
       // 键盘模式
       useSysKb: false,
       sysKbUuid: null,
+      _sysKbHandler: null,
       isTerminalMode: false,
+      terminalNormalKb: false, // 终端模式下是否使用正常键盘
 
       // 终端本地缓冲区（仅 isTerminalMode 使用）
       terminalBuf: '',
       waitingTabResult: false,
       _kbResultHandler: null,
+
       
       selectionActive: false,
       selectionAnchor: -1,
@@ -393,6 +412,11 @@ export default {
       
       pinyinBuffer: "",
       candidateList: [],
+      predictionList: [],
+      userWordFreq: {},
+      userBigramFreq: {},
+      lastCommittedWord: '',
+      freqSaveTimer: null,
 
       tabs: [
         { id: 'en', name: '英' },
@@ -400,9 +424,9 @@ export default {
         { id: '9', name: '九' },
         { id: 'num', name: '数' },
         { id: 'sym', name: '符' },
-        { id: 'voice', name: '音' },
         { id: 'edit', name: '编' },
         { id: 'clip', name: '贴' },
+        { id: 'scan', name: '扫' },
         { id: 'fn', name: 'Fn' }
       ],
 
@@ -437,6 +461,12 @@ export default {
         [{label: '|◀', action: 'start'}, {label: '▶|', action: 'end'}, {label: 'Select', action: 'select'}, {label: 'DEL', action: 'backspace', highlight: true}]
       ],
 
+      scans: null,
+      scanEnabled: false,
+      scanning: false,
+      scanText: "",
+      scanHint: "",
+
       // 语音输入状态
       voiceIsRecording: false,
       voiceUploading: false,
@@ -455,7 +485,19 @@ export default {
   
   computed: {
     candidates() {
-      return this.candidateList;
+      return this.pinyinBuffer.length > 0 ? this.candidateList : this.predictionList;
+    },
+    isChineseLayout() {
+      return this.currentLayout === 'cn' || this.currentLayout === '9';
+    },
+    rimeStatusText() {
+      if (this.rimeEngineState === 'error') return '万象拼音资源不可用';
+      if (this.rimeResourceState === 'checking' || this.rimeResourceState === 'validating') return '正在检查万象拼音';
+      if (this.rimeResourceState === 'extracting' || this.rimeResourceState === 'activating') {
+        var prefix = this.rimeRepairReason === 'corrupt' ? '正在修复万象拼音' : '正在安装万象拼音';
+        return prefix + (this.rimeResourceProgress > 0 ? ' ' + this.rimeResourceProgress + '%' : '');
+      }
+      return '正在准备万象拼音';
     },
 
     voiceStatusText() {
@@ -544,6 +586,10 @@ export default {
   },
 
   mounted() {
+    try { var M = require('bridge'); if (M.__pageContext) M.__pageContext.setPageId('tools_keyboard'); } catch(e) {console.error(e)}
+    // 关闭任何残留的系统键盘会话
+    this.closeSysKeyboard();
+
     // 先检测模式
     try {
       var opts = this.$page && (this.$page.loadOptions || this.$page.options);
@@ -551,7 +597,7 @@ export default {
         this.isTerminalMode = true;
         this.currentLayout = 'fn'; // 终端默认显示 Fn 标签
       }
-    } catch(e) {}
+    } catch(e) {console.error(e)}
 
     this.init();
 
@@ -570,7 +616,7 @@ export default {
         var opts2 = this.$page && (this.$page.loadOptions || this.$page.options);
         if (opts2 && opts2.data) initData = String(opts2.data);
         else if (this.pageData && this.pageData.data) initData = String(this.pageData.data);
-      } catch(e) {}
+      } catch(e) {console.error(e)}
       this.terminalBuf = initData;
       this.listenForKbResults();
     }
@@ -580,8 +626,13 @@ export default {
 
   beforeDestroy() {
     this.voiceCleanup();
+    this.closeSysKeyboard();
+    if (this.freqSaveTimer) { clearTimeout(this.freqSaveTimer); this.freqSaveTimer = null; }
+    if (this.rimeStatusTimer) { clearTimeout(this.rimeStatusTimer); this.rimeStatusTimer = null; }
+    this.destroyRimeSession(true);
+    this.releaseScans();
     if (this._kbResultHandler) {
-      try { $falcon.off('tools_keyboard_result', this._kbResultHandler); } catch(e) {}
+      try { $falcon.off('tools_keyboard_result', this._kbResultHandler); } catch(e) {console.error(e)}
       this._kbResultHandler = null;
     }
   },
@@ -590,16 +641,17 @@ export default {
     init() {
       try {
         var M = null;
-        try { M = require('bridge'); } catch(e){}
+        try { M = require('bridge'); } catch(e){console.error(e)}
         if (!M && typeof bridge !== 'undefined') M = bridge;
         
         if (M) {
-          this.spell = M.Spell || (M.default && M.default.Spell);
-          if (this.spell) {
-            this.spell.init();
+          this.rime = M.RimeIme || (M.default && M.default.RimeIme);
+          if (this.rime) {
             this.bridgeReady = true;
+            this.startRimeEngine();
           } else {
-            this.content = "找不到 Spell";
+            this.rimeEngineState = 'error';
+            this.rimeErrorCategory = 'bridge_unavailable';
           }
           if (M.Shell && M.Shell.exec) {
             this.shell = M.Shell;
@@ -620,6 +672,115 @@ export default {
       } catch(e) {
         this.content = "Err: " + e.message;
       }
+    },
+
+    getLoadOption(key, fallbackValue) {
+      if (this.$page && this.$page.loadOptions && this.$page.loadOptions[key] !== undefined) {
+        return this.$page.loadOptions[key];
+      }
+      if (this.pageData && this.pageData[key] !== undefined) {
+        return this.pageData[key];
+      }
+      return fallbackValue;
+    },
+
+    emitKeyboardResult(value, cancelled) {
+      var eventName = this.getLoadOption('eventName', 'tools_keyboard');
+      if (this.$falcon && typeof this.$falcon.trigger === 'function') {
+        this.$falcon.trigger(eventName, {
+          data: value,
+          cancelled: cancelled === true
+        });
+      }
+    },
+
+    toggleTerminalMode() {
+      this.terminalNormalKb = !this.terminalNormalKb;
+      if (this.terminalNormalKb) {
+        // 切换到正常键盘模式
+        this.currentLayout = 'en';
+      } else {
+        // 切换回终端键盘模式
+        this.currentLayout = 'fn';
+      }
+    },
+
+    toggleSysKb() {
+      if (this.useSysKb) {
+        this.closeSysKeyboard();
+      } else {
+        this.openSysKeyboard();
+      }
+    },
+
+    openSysKeyboard() {
+      var self = this;
+      var g = getGlobalModule();
+      if (!g || typeof g.startTextEdit !== 'function') {
+        self.useSysKb = false;
+        return;
+      }
+      if (self._sysKbHandler && g.textEditFinished && g.textEditFinished.off) {
+        try { g.textEditFinished.off(self._sysKbHandler); } catch(e) {console.error(e)}
+        self._sysKbHandler = null;
+      }
+      self.sysKbUuid = g.startTextEdit(JSON.stringify({
+        text: self.content || '',
+        placeholder: '请输入内容',
+        placeholderColor: '#878A99',
+        autofocus: true,
+        maxlength: -1,
+        showCursor: true,
+        cursorColor: '#FF683D',
+        cursorSize: 3,
+        confirmButtonDisabledOnTextEmpty: false,
+        inputType: 'ZhCNPreferred',
+        multiLinesEditVisible: true,
+        capsLockSwitchOn: false,
+        enterButtonText: '确认',
+      }));
+      self.useSysKb = true;
+      self._sysKbHandler = function(uuid, jsonData) {
+        if (uuid !== self.sysKbUuid) return;
+        var confirmed = false;
+        try {
+          var result = JSON.parse(jsonData);
+          if (result.editConfirmed) {
+            self.content = typeof result.text === 'string' ? result.text : self.content;
+            self.cursorIdx = (self.content || '').length;
+            confirmed = true;
+          }
+        } catch(e) {console.error(e)}
+        if (!confirmed) return;
+        try { g.textEditFinished.off(self._sysKbHandler); } catch(e) {console.error(e)}
+        self._sysKbHandler = null;
+        try { g.closeTextEdit && g.closeTextEdit(self.sysKbUuid); } catch(e) {console.error(e)}
+        self.sysKbUuid = '';
+        self.emitKeyboardResult(self.content, false);
+        if (self.$page && typeof self.$page.finish === 'function') self.$page.finish();
+      };
+      if (g.textEditFinished && typeof g.textEditFinished.on === 'function') {
+        g.textEditFinished.on(self._sysKbHandler);
+      }
+    },
+
+    closeSysKeyboard() {
+      var g = getGlobalModule();
+      if (!g) return;
+      if (this._sysKbHandler && g.textEditFinished && g.textEditFinished.off) {
+        try { g.textEditFinished.off(this._sysKbHandler); } catch(e) {console.error(e)}
+        this._sysKbHandler = null;
+      }
+      if (typeof g.closeTextEdit === 'function') {
+        // 先尝试通过已知 UUID 关闭
+        if (this.sysKbUuid) {
+          try { g.closeTextEdit(this.sysKbUuid); } catch(e) {console.error(e)}
+          this.sysKbUuid = '';
+        }
+        // 再尝试关闭任何残留系统键盘会话（无 UUID 时兜底）
+        try { g.closeTextEdit(''); } catch(e) {console.error(e)}
+      }
+      this.useSysKb = false;
     },
 
     execCmd(cmd) {
@@ -646,9 +807,10 @@ export default {
       var self = this;
       setTimeout(function() {
         var success = false;
-        if (self.player && self.player.startRecord) { try { success = self.player.startRecord(filePath, 44100); } catch(e) {} }
+        if (self.player && self.player.startRecord) { try { success = self.player.startRecord(filePath, 44100); } catch(e) {console.error(e)} }
         if (!success && self.shellReady) {
-          var cmd = 'arecord -D hw:0,1 -f S16_LE -r 44100 -c 2 ' + filePath + ' & echo $!';
+          var safePath = filePath.replace(/'/g, "'\\''");
+      var cmd = "arecord -D hw:0,1 -f S16_LE -r 44100 -c 2 '" + safePath + "' & echo $!";
           var result = self.execCmd(cmd);
           var pid = String(result).trim();
           if (pid && !isNaN(parseInt(pid))) { self.voiceRecordPid = pid; self._useShellRecord = true; success = true; }
@@ -673,7 +835,7 @@ export default {
         try {
           var path = this.player.stopRecord();
           if (path && path.length > 0) this.voiceRecordPath = path;
-        } catch(e) {}
+        } catch(e) {console.error(e)}
       }
       setTimeout(function() { self.voiceDoUpload(); }, 1500);
     },
@@ -699,7 +861,10 @@ export default {
       var self = this;
       var url = this.voiceApiBase + '/voice/v2t';
       var resultFile = '/tmp/voice_result_' + Date.now() + '.json';
-      var cmd = 'curl -s -X POST "' + url + '" -F "file=@' + this.voiceRecordPath + '" --connect-timeout 15 --max-time 60 -o ' + resultFile + ' & echo $!';
+      var safeUrl = url.replace(/'/g, "'\\''");
+      var safeRecordPath = this.voiceRecordPath.replace(/'/g, "'\\''");
+      var safeResult = resultFile.replace(/'/g, "'\\''");
+      var cmd = "curl -s -X POST '" + safeUrl + "' -F 'file=@" + safeRecordPath + "' --connect-timeout 15 --max-time 60 -o '" + safeResult + "' & echo $!";
       var curlResult = this.execCmd(cmd);
       var curlPid = String(curlResult).trim();
       if (!curlPid || isNaN(parseInt(curlPid))) { this.voiceUploading = false; this.voiceError = 'curl 启动失败'; return; }
@@ -747,32 +912,165 @@ export default {
         try {
           if (this._useShellRecord && this.voiceRecordPid) { this.execCmd('kill -INT ' + this.voiceRecordPid); this.voiceRecordPid = null; }
           else if (this.player && this.player.stopRecord) { this.player.stopRecord(); }
-        } catch(e) {}
+        } catch(e) {console.error(e)}
       }
+    },
+
+    // ========== 万象拼音（Rime）输入引擎 ==========
+    startRimeEngine() {
+      if (!this.rime) return;
+      try {
+        var status = this.rime.start({ fullSchema: 'loli_wanxiang_pure', t9Schema: 'loli_wanxiang_t9' }) || {};
+        this.applyRimeEngineStatus(status);
+      } catch(e) {
+        this.rimeEngineState = 'error';
+        this.rimeErrorCategory = 'start_failed';
+      }
+      this.scheduleRimeStatusPoll();
+    },
+
+    retryRime() {
+      this.destroyRimeSession(false);
+      this.rimeEngineState = 'starting';
+      this.rimeErrorCategory = '';
+      this.startRimeEngine();
+    },
+
+    applyRimeEngineStatus(status) {
+      status = status && typeof status === 'object' ? status : {};
+      this.rimeEngineState = String(status.state || 'starting');
+      this.rimeDataVersion = String(status.dataVersion || '');
+      this.rimeResourceState = String(status.resourceState || 'checking');
+      this.rimeResourceProgress = Math.max(0, Math.min(100, Number(status.resourceProgress || 0)));
+      this.rimeRepairReason = String(status.repairReason || '');
+      this.rimeErrorCategory = String(status.errorCategory || '');
+      if (this.rimeEngineState === 'ready') {
+        this.ensureRimeSessionForLayout();
+        this.migrateLegacyWordsOnce();
+      }
+    },
+
+    scheduleRimeStatusPoll() {
+      if (this.rimeStatusTimer) clearTimeout(this.rimeStatusTimer);
+      if (!this.rime || this.rimeEngineState === 'ready') return;
+      var self = this;
+      this.rimeStatusTimer = setTimeout(function () {
+        self.rimeStatusTimer = null;
+        if (!self.rime) return;
+        try { self.applyRimeEngineStatus(self.rime.getStatus() || {}); }
+        catch(e) { self.rimeEngineState = 'error'; self.rimeErrorCategory = 'status_failed'; }
+        if (self.rimeEngineState === 'starting') self.scheduleRimeStatusPoll();
+      }, 120);
+    },
+
+    destroyRimeSession(sync) {
+      var sessionId = this.rimeSessionId;
+      this.rimeSessionId = '';
+      this.rimeSessionSchema = '';
+      if (!this.rime) return;
+      if (sessionId) {
+        try { this.rime.destroySession(sessionId); } catch(e) {console.error(e)}
+      }
+      if (sync === true) {
+        try { this.rime.syncUserData(); } catch(e) {console.error(e)}
+      }
+    },
+
+    ensureRimeSessionForLayout() {
+      if (!this.isChineseLayout) {
+        this.destroyRimeSession(false);
+        return false;
+      }
+      if (!this.rime || this.rimeEngineState !== 'ready') return false;
+      var schema = this.currentLayout === '9' ? 't9' : 'full';
+      if (this.rimeSessionId && this.rimeSessionSchema === schema) return true;
+      this.destroyRimeSession(false);
+      try {
+        var created = this.rime.createSession({ schema: schema }) || {};
+        if (created.ok && created.sessionId) {
+          this.rimeSessionId = String(created.sessionId);
+          this.rimeSessionSchema = schema;
+          return true;
+        }
+        this.rimeEngineState = String(created.state || 'error');
+        this.rimeErrorCategory = String(created.errorCategory || 'session_failed');
+      } catch(e) {
+        this.rimeEngineState = 'error';
+        this.rimeErrorCategory = 'session_failed';
+      }
+      return false;
+    },
+
+    applyRimeState(state, generation) {
+      if (!isRimeGenerationCurrent(generation, this.sessionGeneration)) return;
+      var normalized = normalizeRimeState(state);
+      if (normalized.errorCategory && normalized.errorCategory !== 'page_boundary') {
+        this.rimeErrorCategory = normalized.errorCategory;
+      }
+      this.pinyinBuffer = normalized.composition;
+      this.candidateList = normalized.candidates;
+      if (normalized.commit) {
+        var committed = normalized.commit;
+        this.insertLogic(committed);
+        this.recordWordFrequency(committed);
+        this.predictionList = this.buildNextWordPredictions(committed);
+      } else if (this.pinyinBuffer) {
+        this.predictionList = [];
+      }
+    },
+
+    processRimeKey(keyCode, modifiers) {
+      if (!this.ensureRimeSessionForLayout()) return false;
+      var generation = this.sessionGeneration;
+      try {
+        this.applyRimeState(this.rime.processKey(this.rimeSessionId, keyCode, modifiers || 0), generation);
+        return true;
+      } catch(e) {
+        this.rimeErrorCategory = 'process_failed';
+        return false;
+      }
+    },
+
+    migrateLegacyWordsOnce() {
+      if (this.rimeMigrationStarted || !this.rime || this.rimeEngineState !== 'ready') return;
+      this.rimeMigrationStarted = true;
+      var source = Array.isArray(this.userWordDict) ? this.userWordDict : [];
+      var entries = [];
+      for (var i = 0; i < source.length && entries.length < 500; i++) {
+        var item = source[i] || {};
+        if (!item.word || !item.pinyin || /^\d+$/.test(String(item.pinyin))) continue;
+        entries.push({
+          text: String(item.word),
+          code: String(item.pinyin).toLowerCase(),
+          weight: Math.max(1, Number(item.frequency || 1))
+        });
+      }
+      if (!entries.length) return;
+      var self = this;
+      setTimeout(function () {
+        try {
+          var result = self.rime.importLegacyWords({ migrationId: 'rime_legacy_import_v1', entries: entries }) || {};
+          if (result.ok && self.Dbase && typeof self.Dbase.write === 'function') {
+            self.Dbase.write('rime_legacy_import_v1', {
+              state: 'success', imported: Number(result.imported || 0), skipped: Number(result.skipped || 0)
+            });
+          }
+        } catch(e) {
+          self.rimeMigrationStarted = false;
+        }
+      }, 0);
     },
 
     handlePinyinInput(char) {
       if (this.selectionActive) this.exitSelectionMode();
+      this.predictionList = [];
       char = char.toLowerCase();
       if (this.currentLayout === '9') {
         var digit = this.charToT9Digit(char);
-        this.pinyinBuffer += digit;
-        this.updateCandidates();
+        this.processRimeKey(digit.charCodeAt(0), 0);
         return;
       }
-      if (this.isFilterOn) {
-        if (this.pinyinBuffer.length > 0 && this.pinyinBuffer.slice(-1) === char) {
-          if (!['a','e','i','o','u','n','g'].includes(char)) return;
-        }
-      }
-      this.pinyinBuffer += char;
-      this.updateCandidates();
-    },
-
-    updateCandidates() {
-      if (!this.spell || !this.pinyinBuffer) { this.candidateList = []; return; }
-      if (this.currentLayout === '9') this.candidateList = this.spell.searchT9(this.pinyinBuffer);
-      else this.candidateList = this.spell.search(this.pinyinBuffer);
+      if (char && char.length === 1) this.processRimeKey(char.charCodeAt(0), 0);
     },
 
     charToT9Digit(c) {
@@ -783,18 +1081,179 @@ export default {
     },
 
     handleCNBackspace() {
-      if (this.pinyinBuffer.length > 0) { this.pinyinBuffer = this.pinyinBuffer.slice(0, -1); this.updateCandidates(); } else { this.deleteLogic(); }
+      if (this.pinyinBuffer.length > 0) {
+        this.processRimeKey(0xff08, 0);
+      } else { this.deleteLogic(); }
     },
 
-    selectCandidate(word) { this.insertLogic(word); this.resetPinyinState(); },
-    resetPinyinState() { this.pinyinBuffer = ""; this.candidateList = []; },
-    onCandidateTap(event, word) { if (event && event.changedTouches && event.changedTouches.length > 0) this.selectCandidate(word); },
-    handleCNSpace() { if (this.pinyinBuffer.length > 0 && this.candidates.length > 0) { this.selectCandidate(this.candidates[0]); } else { this.insert(' '); } },
+    selectCandidate(candidate) {
+      if (!candidate) return;
+      var item = typeof candidate === 'string' ? { word: candidate, source: 'system' } : candidate;
+      var word = item.word;
+      if (item.prediction === true) {
+        this.insertLogic(word);
+        this.recordWordFrequency(word);
+        this.predictionList = this.buildNextWordPredictions(word);
+        return;
+      }
+      if (!word || !this.rimeSessionId || item.source !== 'rime') return;
+      var generation = this.sessionGeneration;
+      try {
+        this.applyRimeState(this.rime.selectCandidate(this.rimeSessionId, Number(item.rimeIndex || 0)), generation);
+      } catch(e) { this.rimeErrorCategory = 'candidate_failed'; }
+    },
+
+    resetPinyinState(shouldLearnCurrentWord) {
+      if (this.rime && this.rimeSessionId) {
+        try { this.rime.clearComposition(this.rimeSessionId); } catch(e) {console.error(e)}
+      }
+      this.pinyinBuffer = "";
+      this.candidateList = [];
+      this.predictionList = [];
+    },
+
+    onCandidateTap(event, candidate) {
+      if (event && event.changedTouches && event.changedTouches.length > 0) this.selectCandidate(candidate);
+    },
+
+    handleCNSpace() {
+      if (this.pinyinBuffer.length > 0) this.processRimeKey(0x20, 0);
+      else this.insert(' ');
+    },
+
+    handleCNEnter() {
+      if (this.pinyinBuffer.length > 0) {
+        this.processRimeKey(0xff0d, 0);
+      }
+      this.insert('\n');
+    },
+
+    buildNextWordPredictions(word) {
+      var map = {
+        '你': ['好', '们', '的'], '你好': ['啊', '，', '！'], '我': ['们', '的', '是'],
+        '我们': ['一起', '可以', '去'], '中国': ['人', '的', '文化'], '今天': ['天气', '晚上', '可以'],
+        '谢谢': ['你', '大家', '！'], '可以': ['的', '吗', '了'], '好的': ['，', '谢谢', '。']
+      };
+      var list = [];
+      var learned = [];
+      var prefix = String(word || '') + '\u0001';
+      for (var bigramKey in this.userBigramFreq) {
+        if (!Object.prototype.hasOwnProperty.call(this.userBigramFreq, bigramKey) || bigramKey.indexOf(prefix) !== 0) continue;
+        learned.push({ word: bigramKey.slice(prefix.length), count: Number(this.userBigramFreq[bigramKey]) || 0 });
+      }
+      learned.sort(function (a, b) { return b.count - a.count; });
+      for (var learnedIdx = 0; learnedIdx < Math.min(learned.length, 5); learnedIdx++) list.push(learned[learnedIdx].word);
+      list = list.concat(map[word] || []);
+      var out = [];
+      var seen = {};
+      for (var i = 0; i < list.length && out.length < 8; i++) {
+        if (!list[i] || seen[list[i]]) continue;
+        seen[list[i]] = true;
+        out.push({ word: list[i], prediction: true, rank: 100 - out.length });
+      }
+      return out;
+    },
+
+    recordWordFrequency(word) {
+      if (this.inputMode === 'password' || this.inputMode === 'number') return;
+      this.userWordFreq[word] = (this.userWordFreq[word] || 0) + 1;
+      if (this.lastCommittedWord && word) {
+        var bigramKey = this.lastCommittedWord + '\u0001' + word;
+        this.userBigramFreq[bigramKey] = (this.userBigramFreq[bigramKey] || 0) + 1;
+      }
+      this.lastCommittedWord = word || '';
+      if (this.freqSaveTimer) clearTimeout(this.freqSaveTimer);
+      var self = this;
+      this.freqSaveTimer = setTimeout(function () {
+        try {
+          if (self.Dbase && typeof self.Dbase.write === 'function') {
+            self.Dbase.write('tools_keyboard_user_freq', self.userWordFreq);
+            self.Dbase.write('tools_keyboard_bigram_freq', self.userBigramFreq);
+          }
+        } catch(e) {console.error(e)}
+      }, 1000);
+    },
 
     switchLayout(id) {
-      this.resetPinyinState(); this.exitSelectionMode();
+      this.resetPinyinState(); this.destroyRimeSession(false); this.exitSelectionMode();
       if (this.currentLayout === 'voice' && id !== 'voice') { this.voiceCleanup(); this.voiceIsRecording = false; }
+      if (this.currentLayout === 'scan' && id !== 'scan') this.closeScan();
       this.currentLayout = id;
+      this.ensureRimeSessionForLayout();
+      if (id === 'scan' && !this.scanEnabled) this.startWordScan();
+    },
+
+    // ========== 扫词 ==========
+    ensureScans() {
+      if (this.scans) return this.scans;
+      var s = createScans();
+      if (!s.available()) {
+        this.scanHint = 'global 模块不可用，无法扫词';
+        return null;
+      }
+      var self = this;
+      s.on('ocrStart', function () {
+        self.scanning = true;
+        self.scanHint = '';
+      });
+      s.on('ocrResult', function (text) {
+        self.scanning = false;
+        self.scanText = text;
+        self.scanHint = '';
+      });
+      s.on('wordResult', function (text) {
+        self.scanning = false;
+        if (!self.scanText) self.scanText = text;
+      });
+      s.on('error', function (msg) {
+        self.scanning = false;
+        self.scanHint = '扫描异常: ' + msg;
+      });
+      this.scans = s;
+      return s;
+    },
+
+    startScanWith(scanMethod) {
+      var s = this.ensureScans();
+      if (!s) return;
+      this.scanText = "";
+      this.scanHint = '';
+      if (!s.start(scanMethod)) {
+        this.scanEnabled = false;
+        if (!this.scanHint) this.scanHint = '启用扫词失败';
+        return;
+      }
+      this.scanEnabled = true;
+      this.scanning = true;
+    },
+
+    startWordScan() { this.startScanWith(SCAN_METHOD_WORD); },
+    startMultiLineScan() { this.startScanWith(SCAN_METHOD_MULTI_LINE); },
+
+    closeScan() {
+      if (this.scans) this.scans.disable();
+      this.scanEnabled = false;
+      this.scanning = false;
+      this.scanHint = '';
+    },
+
+    insertScanText() {
+      if (!this.scanText) return;
+      this.insertLogic(this.scanText);
+      this.scanText = "";
+    },
+
+    clearScanText() {
+      this.scanText = "";
+      this.scanHint = '';
+    },
+
+    releaseScans() {
+      if (!this.scans) return;
+      try { this.scans.release(); } catch(e) {console.error(e)}
+      this.scans = null;
+      this.scanEnabled = false;
+      this.scanning = false;
     },
 
     loadClipboardHistory() {
@@ -803,9 +1262,9 @@ export default {
           var arr = this.Dbase.read('tools_clipboard_history');
           if (Array.isArray(arr)) this.clipboardHistory = arr.slice(0, this.clipMaxHistory);
         }
-      } catch(e) {}
+      } catch(e) {console.error(e)}
     },
-    saveClipboardHistory() { try { if (this.Dbase) this.Dbase.write('tools_clipboard_history', this.clipboardHistory); } catch(e) {} },
+    saveClipboardHistory() { try { if (this.Dbase) this.Dbase.write('tools_clipboard_history', this.clipboardHistory); } catch(e) {console.error(e)} },
     scheduleClipboardSave() {
       var self = this;
       if (self.clipboardSaveTimer) clearTimeout(self.clipboardSaveTimer);
@@ -861,7 +1320,7 @@ export default {
     },
 
     terminalSend(data) {
-      try { $falcon.trigger('tools_terminal_input', { data: data }); } catch(e) {}
+      try { $falcon.trigger('tools_terminal_input', { data: data }); } catch(e) {console.error(e)}
     },
 
     terminalDoTab() {
@@ -886,7 +1345,7 @@ export default {
           self.terminalBuf = payload.text;
         }
       };
-      try { $falcon.on('tools_keyboard_result', this._kbResultHandler); } catch(e) {}
+      try { $falcon.on('tools_keyboard_result', this._kbResultHandler); } catch(e) {console.error(e)}
     },
 
     sendFnKey(n) {
@@ -955,14 +1414,15 @@ export default {
 
     confirmAndReturn() {
       this.voiceCleanup();
-      if (this.$falcon && typeof this.$falcon.trigger === 'function') {
-        this.$falcon.trigger('tools_keyboard', { data: this.content });
-        if (this.$page && typeof this.$page.finish === 'function') this.$page.finish();
-      }
+      this.closeSysKeyboard();
+      this.emitKeyboardResult(this.content, false);
+      if (this.$page && typeof this.$page.finish === 'function') this.$page.finish();
     },
 
     cancelAndReturn() {
       this.voiceCleanup();
+      this.closeSysKeyboard();
+      this.emitKeyboardResult('', true);
       if (this.$page && typeof this.$page.finish === 'function') this.$page.finish();
     }
   }
@@ -980,24 +1440,26 @@ export default {
 }
 
 .left-panel {
-  width: 190px; 
+  width: 250px; 
   background-color: #0d0d1a;
   border-right-width: 1px;
   border-right-color: #2a2a44;
   flex-direction: column;
+  flex-shrink: 0;
 }
 
 .display-screen {
   flex: 1;
-  margin: 6px;
+  margin: 4px;
   background-color: #000000;
   border-width: 1px;
   border-color: #333333;
-  border-radius: 4px;
+  border-radius: 8px;
+  min-height: 0;
 }
 
 .display-inner {
-  padding: 8px;
+  padding: 6px;
   flex-direction: row;
   flex-wrap: wrap;
   align-content: flex-start;
@@ -1005,7 +1467,7 @@ export default {
 }
 
 .char-box {
-  height: 22px;
+  height: 20px;
   align-items: center;
   justify-content: center;
   min-width: 1px;
@@ -1013,7 +1475,7 @@ export default {
 
 .char-text {
   color: #e0e0e0;
-  font-size: 16px;
+  font-size: 15px;
   font-family: monospace;
 }
 
@@ -1028,44 +1490,68 @@ export default {
   margin-right: 0;
 }
 
-.nav-toolbar { height: 52px; background-color: #1a1a2e; border-top-width: 1px; border-top-color: #2a2a44; flex-direction: row; padding: 4px; }
-.nav-btn { flex: 1; background-color: #252525; margin: 3px; border-width: 1px; border-color: #333333; border-radius: 6px; justify-content: center; align-items: center; }
-.nav-icon { color: #d0d0e8; font-size: 18px; font-weight: bold; }
+.nav-toolbar { height: 44px; background-color: #1a1a2e; border-top-width: 1px; border-top-color: #2a2a44; flex-direction: row; padding: 3px; flex-shrink: 0; }
+.nav-btn { flex: 1; background-color: #252525; margin: 2px; border-width: 1px; border-color: #333333; border-radius: 8px; justify-content: center; align-items: center; }
+.nav-btn:active { background-color: #3a3a3a; }
+.nav-icon { color: #d0d0e8; font-size: 16px; font-weight: bold; }
 .keyboard-panel { flex: 1; background-color: #12121e; flex-direction: column; }
-.top-bar-container { height: 40px; background-color: #1a1a2e; border-bottom-width: 1px; border-bottom-color: #2a2a44; flex-direction: row; position: relative; }
+.top-bar-container { height: 36px; flex-shrink: 0; background-color: #1a1a2e; border-bottom-width: 1px; border-bottom-color: #2a2a44; flex-direction: row; position: relative; }
 .tabs { flex: 1; flex-direction: row; }
 .tab-item { flex: 1; justify-content: center; align-items: center; background-color: #16162a; border-right-width: 1px; border-right-color: #22223a; }
 .tab-active { background-color: #22224a; border-bottom-width: 2px; border-bottom-color: #4488ff; }
-.tab-text { color: #5555aa; font-size: 15px; }
+.tab-text { color: #5555aa; font-size: 13px; }
 .tab-text-active { color: #aabbff; font-weight: bold; }
 .candidate-box { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: #2d2d2d; flex-direction: row; align-items: center; z-index: 100; }
-.pinyin-preview { padding-left: 10px; padding-right: 10px; background-color: #f0f0f0; height: 100%; justify-content: center; border-right-width: 1px; border-right-color: #cccccc; }
-.pinyin-text { color: #000000; font-weight: bold; font-size: 16px; }
-.candidate-scroll { flex: 1; flex-direction: row; overflow: hidden; align-items: center; padding-left: 5px; height: 100%; }
-.candidate-word { padding-top: 5px; padding-bottom: 5px; padding-left: 14px; padding-right: 14px; background-color: #3e3e3e; border-radius: 4px; margin-right: 8px; border-width: 1px; border-color: #4d4d4d; justify-content: center; align-items: center; }
-.candidate-text { color: #ffffff; font-size: 16px; }
-.close-candidate { width: 40px; justify-content: center; align-items: center; background-color: #2a2a2a; border-left-width: 1px; border-left-color: #333333; height: 100%; }
-.close-icon { color: #aaaaaa; font-size: 20px; }
+.pinyin-preview { padding-left: 8px; padding-right: 8px; background-color: #f0f0f0; height: 100%; justify-content: center; border-right-width: 1px; border-right-color: #cccccc; }
+.pinyin-text { color: #000000; font-weight: bold; font-size: 14px; }
+.candidate-scroll { flex: 1; flex-direction: row; overflow: hidden; align-items: center; padding-left: 4px; height: 100%; }
+.candidate-word { padding-top: 4px; padding-bottom: 4px; padding-left: 10px; padding-right: 10px; background-color: #3e3e3e; border-radius: 8px; margin-right: 6px; border-width: 1px; border-color: #4d4d4d; justify-content: center; align-items: center; }
+.candidate-text { color: #ffffff; font-size: 14px; }
+.close-candidate { width: 32px; justify-content: center; align-items: center; background-color: #2a2a2a; border-left-width: 1px; border-left-color: #333333; height: 100%; }
+.close-candidate:active { background-color: #3a3a3a; }
+.close-icon { color: #aaaaaa; font-size: 18px; }
+
+.rime-status-box { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: #2d2d2d; flex-direction: row; align-items: center; justify-content: center; z-index: 100; }
+.rime-status-text { color: #aaaaaa; font-size: 13px; margin-right: 10px; }
+.rime-retry { padding-left: 12px; padding-right: 12px; height: 30px; background-color: #0066e0; border-radius: 8px; justify-content: center; align-items: center; }
+.rime-retry:active { background-color: #2277ee; }
+.rime-retry-text { color: #ffffff; font-size: 13px; font-weight: bold; }
+
+/* ========== 扫词键盘样式 ========== */
+.scan-area { flex-direction: column; padding: 8px; }
+.scan-result-scroll { flex: 1; background-color: #1a1a2e; border-radius: 8px; border-width: 1px; border-color: #2a2a44; padding: 8px; }
+.scan-result-text { color: #e0e0e8; font-size: 14px; }
+.scan-insert-row { height: 48px; flex-direction: row; margin-top: 8px; }
+.scan-multiline-btn { flex: 1; margin-right: 8px; background-color: #232334; border-radius: 8px; justify-content: center; align-items: center; }
+.scan-multiline-btn:active { background-color: #32324a; }
+.scan-multiline-text { color: #a0a0b8; font-size: 13px; font-weight: bold; }
+.scan-insert-btn { flex: 1; margin-right: 8px; background-color: #0066e0; border-radius: 8px; justify-content: center; align-items: center; }
+.scan-insert-btn:active { background-color: #2277ee; }
+.scan-insert-text { color: #ffffff; font-size: 13px; font-weight: bold; }
+.scan-clear-btn { flex: 1; background-color: #3a2222; border-radius: 8px; justify-content: center; align-items: center; }
+.scan-clear-btn:active { opacity: 0.7; }
+.scan-clear-text { color: #ff6666; font-size: 13px; font-weight: bold; }
 
 /* ========== 核心按键间距重构 ========== */
 .keys-container { 
   flex: 1; 
-  padding: 1px; /* 搭配 margin:3px，边缘间距将表现为 5px，非常协调 */
+  padding: 1px;
   flex-direction: column; 
+  min-height: 0;
 }
-.keys-area { flex: 1; flex-direction: column; }
+.keys-area { flex: 1; flex-direction: column; min-height: 0; }
 .flex-row { 
   flex: 1; 
   flex-direction: row; 
-  /* 移除 margin-bottom，间距全权交给按键自身的 margin 控制 */
+  min-height: 0;
 }
-.row-padded { padding-left: 15px; padding-right: 15px; }
+.row-padded { padding-left: 12px; padding-right: 12px; }
 
 .key { 
   flex: 1; 
   background-color: #3a3a4a;
   border-radius: 8px;
-  margin: 3px;
+  margin: 2px;
   justify-content: center; 
   align-items: center;
   border-bottom-width: 2px;
@@ -1086,25 +1572,26 @@ export default {
 .special-dark { background-color: #1c1c2e; border-bottom-color: #0a0a18; }
 .action { background-color: #0066e0; border-bottom-color: #0040a0; }
 .action:active { background-color: #2277ee; }
-.key-space { flex: 4; background-color: #4a4a60; border-bottom-color: #22223a; border-radius: 8px; margin: 3px; justify-content: center; align-items: center; border-bottom-width: 2px; border-bottom-style: solid; }
+.key-space { flex: 3; background-color: #4a4a60; border-bottom-color: #22223a; border-radius: 8px; margin: 2px; justify-content: center; align-items: center; border-bottom-width: 2px; border-bottom-style: solid; }
 .key-space:active { background-color: #666688; }
-.key-text { color: #e8e8f0; font-size: 18px; font-weight: bold; }
-.special-text { color: #a0a0b8; font-size: 13px; font-weight: bold; }
-.action-text { color: #ffffff; font-size: 15px; font-weight: bold; }
-.small-text { color: #9090a8; font-size: 13px; }
+.key-text { color: #e8e8f0; font-size: 16px; font-weight: bold; }
+.special-text { color: #a0a0b8; font-size: 12px; font-weight: bold; }
+.action-text { color: #ffffff; font-size: 13px; font-weight: bold; }
+.small-text { color: #9090a8; font-size: 12px; }
 .t9-key { flex-direction: column; }
-.t9-main { font-size: 17px; color: #e8e8f0; font-weight: bold; }
-.t9-sub { font-size: 10px; color: #6060a0; margin-bottom: 1px; }
+.t9-main { font-size: 15px; color: #e8e8f0; font-weight: bold; }
+.t9-sub { font-size: 9px; color: #6060a0; margin-bottom: 1px; }
 .edit-key { background-color: #292940; border-width: 1px; border-color: #44447a; border-style: solid; }
 .edit-highlight { background-color: #38385a; }
 
 .action-bar {
-  height: 52px;
+  height: 44px;
+  flex-shrink: 0;
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
-  padding-left: 8px;
-  padding-right: 8px;
+  padding-left: 6px;
+  padding-right: 6px;
   background-color: #1a1a2e;
   border-bottom-width: 1px;
   border-bottom-color: #2a2a44;
@@ -1113,15 +1600,16 @@ export default {
 .action-bar-spacer { flex: 1; }
 
 .action-btn {
-  min-width: 64px;
+  min-width: 68px;
   height: 38px;
-  padding-left: 14px;
-  padding-right: 14px;
+  padding-left: 10px;
+  padding-right: 10px;
   border-radius: 8px;
   justify-content: center;
   align-items: center;
 }
 
+.action-btn:active { opacity: 0.7; }
 .action-btn-cancel { background-color: #333333; }
 .action-btn-confirm { background-color: #007bff; }
 .action-btn-text { font-size: 16px; color: #ffffff; font-weight: bold; }
@@ -1173,8 +1661,8 @@ export default {
 .voice-result-text {
   color: #33CC66;
   font-size: 13px;
-  lines: 2;
   text-overflow: ellipsis;
+  overflow: hidden;
   text-align: center;
 }
 
@@ -1238,13 +1726,13 @@ export default {
   justify-content: space-between;
   padding-left: 12px;
   padding-right: 8px;
-  background-color: #252525;
+  background-color: #1a1a2e;
   border-bottom-width: 1px;
-  border-bottom-color: #333333;
+  border-bottom-color: #2a2a44;
 }
 
 .clip-header-text {
-  color: #888888;
+  color: #a0a0b8;
   font-size: 13px;
   height: 20px; 
   line-height: 20px;
@@ -1255,10 +1743,11 @@ export default {
   padding-right: 10px;
   height: 30px; 
   background-color: #3a2222;
-  border-radius: 4px;
+  border-radius: 8px;
   justify-content: center;
   align-items: center;
 }
+.clip-clear-btn:active { opacity: 0.6; }
 
 .clip-clear-text {
   color: #ff6666;
@@ -1287,15 +1776,15 @@ export default {
 .clip-item {
   flex-direction: row;
   align-items: center;
-  background-color: #2a2a2a;
-  border-radius: 6px;
+  background-color: #1f1f33;
+  border-radius: 8px;
   margin-bottom: 6px;
   padding-left: 10px;
   padding-right: 4px;
   padding-top: 10px;
   padding-bottom: 10px;
   border-width: 1px;
-  border-color: #3a3a3a;
+  border-color: #2a2a44;
 }
 
 .clip-item-left {
@@ -1315,7 +1804,7 @@ export default {
 
 .clip-item-text {
   flex: 1;
-  color: #cccccc;
+  color: #d0d0e0;
   font-size: 14px;
   text-overflow: ellipsis;
 }
@@ -1325,25 +1814,17 @@ export default {
   height: 36px;
   justify-content: center;
   align-items: center;
-  border-radius: 18px;
+  border-radius: 8px;
   background-color: #3a2222;
   margin-left: 6px;
+}
+.clip-item-del:active { opacity: 0.6; }
 }
 
 .clip-del-icon {
   color: #ff6666;
   font-size: 18px;
 }
-
-/* ===== 系统键盘模式 ===== */
-.sys-kb-area {
-  flex: 1;
-  justify-content: center;
-  align-items: center;
-  padding: 10px;
-}
-.sys-kb-hint { color: #888; font-size: 13px; margin-bottom: 6px; }
-.sys-kb-preview { color: #eee; font-size: 15px; }
 
 /* ===== 终端缓冲区显示 ===== */
 .term-input-display {
@@ -1354,7 +1835,7 @@ export default {
 .term-buf-label { color: #4ade80; font-size: 11px; margin-bottom: 4px; }
 .term-buf-box {
   background-color: #111;
-  border-radius: 6px;
+  border-radius: 8px;
   padding: 6px 8px;
   min-height: 36px;
   justify-content: center;
@@ -1363,12 +1844,12 @@ export default {
   border-style: solid;
 }
 .term-buf-text { color: #f0f0f0; font-size: 14px; }
-.term-buf-hint { color: #555; font-size: 10px; margin-top: 4px; }
+.term-buf-hint { color: #555; font-size: 11px; margin-top: 4px; }
 
 /* ===== Fn 键盘样式 ===== */
 .fn-key {
   background-color: #1e293b;
-  border-radius: 5px;
+  border-radius: 8px;
   justify-content: center;
   align-items: center;
   margin: 1px;
@@ -1380,7 +1861,7 @@ export default {
 .fn-key-text2 { color: #7dd3fc; font-size: 11px; font-weight: bold; }
 .special-fn {
   background-color: #0f172a;
-  border-radius: 5px;
+  border-radius: 8px;
   justify-content: center;
   align-items: center;
   margin: 1px;

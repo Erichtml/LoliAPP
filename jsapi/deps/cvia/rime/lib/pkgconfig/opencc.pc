@@ -1,0 +1,11 @@
+prefix=/workspace/jsapi/deps/cvia/rime
+exec_prefix=${prefix}
+libdir=/workspace/jsapi/deps/cvia/rime/lib
+includedir=/workspace/jsapi/deps/cvia/rime/include
+
+Name: opencc
+Description: Open Chinese Convert
+Version: 1.1.9
+Requires:
+Libs: -L${libdir} -lopencc
+Cflags: -I${includedir}/opencc

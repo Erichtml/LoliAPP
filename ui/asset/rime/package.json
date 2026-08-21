@@ -1,0 +1,70 @@
+{
+  "formatVersion": 1,
+  "packageId": "wanxiang-pure-17.2.5-loli.1",
+  "dataVersion": "wanxiang-pure-17.2.5+loli.1",
+  "librimeVersion": "1.16.1",
+  "archive": {
+    "path": "packages/wanxiang-pure-17.2.5+loli.1.zip",
+    "format": "zip",
+    "size": 34536054,
+    "sha256": "757b67a0051ac351ecc405a4fc25a751ede430bdefab61d8b33b53eedff0ab3b"
+  },
+  "unpackedSize": 77161429,
+  "files": [
+    {
+      "path": "build/default.yaml",
+      "size": 243,
+      "sha256": "06f227eb0e7147df6f9105f609b467c80e1b20b8ba3d34a3a374dbcaf1faceaf"
+    },
+    {
+      "path": "build/loli_wanxiang_pure.prism.bin",
+      "size": 177384,
+      "sha256": "2be388dad0d67ec74dce52547645e37084625a2e317cdc1af8bccf4a475c30b3"
+    },
+    {
+      "path": "build/loli_wanxiang_pure.schema.yaml",
+      "size": 4583,
+      "sha256": "eff5407c714212e810a20e61e0e8eaaf79ac1cb743f94d365b54475163df58e8"
+    },
+    {
+      "path": "build/loli_wanxiang_t9.prism.bin",
+      "size": 57520,
+      "sha256": "9b62c346d046101badeac47a8044f6aa8ee0b8626a478ef8afdfc3125e729a49"
+    },
+    {
+      "path": "build/loli_wanxiang_t9.schema.yaml",
+      "size": 1704,
+      "sha256": "f02f94bbd98ba125ba3596d127b9f51dd62b4d8e6fe7756c9291cb7b3fe47c1f"
+    },
+    {
+      "path": "build/wanxiang_pure.reverse.bin",
+      "size": 275120,
+      "sha256": "0bb700b9b5ef339ca35e29d9086c02e70d19aa6d9a93f750592dc9082ea3e66d"
+    },
+    {
+      "path": "build/wanxiang_pure.table.bin",
+      "size": 76639900,
+      "sha256": "eba387e405e5aff8c2f92a7c78e0167af336ebe7b14e5d56a01ace9c8066b57f"
+    },
+    {
+      "path": "manifest.json",
+      "size": 1945,
+      "sha256": "4ed0273d72863575decce2881b41d8a4bc7655ca84312920fb37f97bd69707e4"
+    },
+    {
+      "path": "shared/default.yaml",
+      "size": 318,
+      "sha256": "a7b6207e7181772d33521cd3ef0fed1d3e4b68a29db8ef9815da4c9746c0fbc7"
+    },
+    {
+      "path": "shared/loli_wanxiang_pure.schema.yaml",
+      "size": 1191,
+      "sha256": "66d791a23d38a6f9e1426bc04b19860489647bef1d665f21af7c995f8fd8df3d"
+    },
+    {
+      "path": "shared/loli_wanxiang_t9.schema.yaml",
+      "size": 1521,
+      "sha256": "0c56c67a29ea1963fe97d0d785fb54481bfe7ea2f617a2b1b8f9e9a4aff76090"
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+libdir=/workspace/jsapi/deps/cvia/rime/lib
+includedir=/workspace/jsapi/deps/cvia/rime/include
+
+Name: Marisa
+Description: Matching Algorithm with Recursively Implemented StorAge
+Version: 0.3.1
+Cflags: -I${includedir}
+Libs: -L${libdir} -lmarisa

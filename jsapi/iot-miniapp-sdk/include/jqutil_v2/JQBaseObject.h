@@ -93,6 +93,20 @@ public:
     inline void disableJSCall() { _ctx = (JSContext*)((intptr_t)_ctx & ~0x01); }
     inline bool isJSCallDisabled() const { return !((intptr_t)_ctx & 0x01); }
 
+    // Clear the cached JS context so the next NewObject() attach is treated as
+    // a fresh one. Use when a cpp singleton is being reused across JS contexts
+    // and the previous ctx was torn down without our finalizer running — the
+    // default attach path otherwise leaves the object in js-call-disabled
+    // state.
+    inline void resetJSContextForReuse() {
+#ifdef ENABLE_DUP_CONTEXT
+        JSContext* oldCtx = getContext();
+        if (oldCtx) JS_FreeContext(oldCtx);
+#endif
+        _ctx = NULL;
+        _valuePtr = NULL;
+    }
+
     // wrap JQBaseObject into a JSValue
     static JSValue NewObject(JSContext *ctx, JQBaseObject* cppObj);
     // Get a JQBaseObject* pointer, or subclass pointer, for the JS object

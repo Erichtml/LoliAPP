@@ -10,16 +10,16 @@
  *   apps_music_now        Song    当前播放歌曲（用于跨页 UI 展示）
  */
 
-import { DEFAULT_API_BASE, loadApiBase } from './api-config.js';
+var { DEFAULT_API_BASE, loadApiBase } = require('./api-config.js');
 
 // ── Key 常量 ─────────────────────────────────────────────────
-export var QUEUE_KEY     = 'apps_music_queue';
-export var QUEUE_IDX_KEY = 'apps_music_queue_idx';
-export var NOW_KEY       = 'apps_music_now';
+var QUEUE_KEY     = 'apps_music_queue';
+var QUEUE_IDX_KEY = 'apps_music_queue_idx';
+var NOW_KEY       = 'apps_music_now';
 
 // ── 队列操作 ─────────────────────────────────────────────────
 
-export function getQueue(Dbase) {
+function getQueue(Dbase) {
   if (!Dbase) return [];
   try {
     var q = Dbase.read(QUEUE_KEY);
@@ -27,7 +27,7 @@ export function getQueue(Dbase) {
   } catch (e) { return []; }
 }
 
-export function getQueueIdx(Dbase) {
+function getQueueIdx(Dbase) {
   if (!Dbase) return 0;
   try {
     var i = Dbase.read(QUEUE_IDX_KEY);
@@ -35,15 +35,15 @@ export function getQueueIdx(Dbase) {
   } catch (e) { return 0; }
 }
 
-export function setQueue(Dbase, songs, idx) {
+function setQueue(Dbase, songs, idx) {
   if (!Dbase) return;
   try {
     Dbase.write(QUEUE_KEY, songs || []);
     Dbase.write(QUEUE_IDX_KEY, typeof idx === 'number' ? idx : 0);
-  } catch (e) {}
+  } catch (e) {console.error(e)}
 }
 
-export function getCurrentSong(Dbase) {
+function getCurrentSong(Dbase) {
   var q   = getQueue(Dbase);
   var idx = getQueueIdx(Dbase);
   if (!q.length) return null;
@@ -51,39 +51,39 @@ export function getCurrentSong(Dbase) {
 }
 
 /** 前进一首，返回新歌曲（到头则循环）。返回 null 表示队列为空。 */
-export function advanceQueue(Dbase) {
+function advanceQueue(Dbase) {
   var q = getQueue(Dbase);
   if (!q.length) return null;
   var idx = getQueueIdx(Dbase);
   idx = (idx + 1) % q.length;
-  try { Dbase.write(QUEUE_IDX_KEY, idx); } catch (e) {}
+  try { Dbase.write(QUEUE_IDX_KEY, idx); } catch (e) {console.error(e)}
   return q[idx];
 }
 
 /** 后退一首，返回新歌曲（到头则循环）。 */
-export function prevQueue(Dbase) {
+function prevQueue(Dbase) {
   var q = getQueue(Dbase);
   if (!q.length) return null;
   var idx = getQueueIdx(Dbase);
   idx = (idx - 1 + q.length) % q.length;
-  try { Dbase.write(QUEUE_IDX_KEY, idx); } catch (e) {}
+  try { Dbase.write(QUEUE_IDX_KEY, idx); } catch (e) {console.error(e)}
   return q[idx];
 }
 
 /** 跳转到指定下标，返回对应歌曲。 */
-export function jumpQueue(Dbase, idx) {
+function jumpQueue(Dbase, idx) {
   var q = getQueue(Dbase);
   if (!q.length || idx < 0 || idx >= q.length) return null;
-  try { Dbase.write(QUEUE_IDX_KEY, idx); } catch (e) {}
+  try { Dbase.write(QUEUE_IDX_KEY, idx); } catch (e) {console.error(e)}
   return q[idx];
 }
 
-export function saveNowPlaying(Dbase, song) {
+function saveNowPlaying(Dbase, song) {
   if (!Dbase || !song) return;
-  try { Dbase.write(NOW_KEY, song); } catch (e) {}
+  try { Dbase.write(NOW_KEY, song); } catch (e) {console.error(e)}
 }
 
-export function getNowPlaying(Dbase) {
+function getNowPlaying(Dbase) {
   if (!Dbase) return null;
   try { return Dbase.read(NOW_KEY) || null; } catch (e) { return null; }
 }
@@ -98,7 +98,7 @@ export function getNowPlaying(Dbase) {
  * @param {object} credentials - {music_key, music_id, qq_number, openid}（可为 null）
  * @returns {Promise<string>} 播放 URL，失败返回 ''
  */
-export function fetchPlayUrl(Fetch, baseUrl, song, credentials) {
+function fetchPlayUrl(Fetch, baseUrl, song, credentials) {
   if (!Fetch || !song || !song.song_mid) {
     return Promise.resolve('');
   }
@@ -141,7 +141,7 @@ export function fetchPlayUrl(Fetch, baseUrl, song, credentials) {
  * @param {function} onProgress - (pct: number | null) => void  可选进度回调
  * @returns {Promise<void>}
  */
-export function playWithCache(Audio, Fetch, remoteUrl, song, onProgress) {
+function playWithCache(Audio, Fetch, remoteUrl, song, onProgress) {
   if (!Audio || !remoteUrl) return Promise.resolve();
 
   // 降级：没有 downloadToFile 则直接播放远程 URL
@@ -158,11 +158,11 @@ export function playWithCache(Audio, Fetch, remoteUrl, song, onProgress) {
     // 确保目录存在（忽略失败）
     try {
       var Shell = null;
-      try { var M = require('bridge'); Shell = M && M.Shell; } catch (e) {}
+      try { var M = require('bridge'); Shell = M && M.Shell; } catch (e) {console.error(e)}
       if (Shell && typeof Shell.exec === 'function') {
         Shell.exec('mkdir -p "' + tmpDir + '"');
       }
-    } catch (e) {}
+    } catch (e) {console.error(e)}
 
     if (onProgress) onProgress(0);
 
@@ -219,7 +219,7 @@ export function playWithCache(Audio, Fetch, remoteUrl, song, onProgress) {
  * @param {function} onProgress - 可选进度回调 (pct) => void
  * @returns {Promise<boolean>}  成功返回 true
  */
-export function playFromQueue(Audio, Fetch, Dbase, baseUrl, credentials, idx, onProgress) {
+function playFromQueue(Audio, Fetch, Dbase, baseUrl, credentials, idx, onProgress) {
   var q = getQueue(Dbase);
   if (!q.length) return Promise.resolve(false);
 
@@ -227,7 +227,7 @@ export function playFromQueue(Audio, Fetch, Dbase, baseUrl, credentials, idx, on
   if (targetIdx < 0 || targetIdx >= q.length) return Promise.resolve(false);
 
   var song = q[targetIdx];
-  try { Dbase.write(QUEUE_IDX_KEY, targetIdx); } catch (e) {}
+  try { Dbase.write(QUEUE_IDX_KEY, targetIdx); } catch (e) {console.error(e)}
   saveNowPlaying(Dbase, song);
 
   return fetchPlayUrl(Fetch, baseUrl, song, credentials).then(function (url) {
@@ -240,7 +240,7 @@ export function playFromQueue(Audio, Fetch, Dbase, baseUrl, credentials, idx, on
 
 // ── 格式工具 ─────────────────────────────────────────────────
 
-export function formatMs(ms) {
+function formatMs(ms) {
   if (!ms || ms < 0) return '0:00';
   var sec = Math.floor(ms / 1000);
   var m = Math.floor(sec / 60);
@@ -248,7 +248,7 @@ export function formatMs(ms) {
   return m + ':' + (s < 10 ? '0' : '') + s;
 }
 
-export function getExtFromUrl(url) {
+function getExtFromUrl(url) {
   try {
     var u = url.split('?')[0].split('#')[0];
     var idx = u.lastIndexOf('.');
@@ -256,7 +256,7 @@ export function getExtFromUrl(url) {
       var ext = u.substring(idx + 1).toLowerCase();
       if (ext.length >= 2 && ext.length <= 5) return ext;
     }
-  } catch (e) {}
+  } catch (e) {console.error(e)}
   return 'mp3';
 }
 
@@ -265,7 +265,7 @@ export function getExtFromUrl(url) {
  * @param {string} raw  LRC 原文
  * @returns {Array<{ms: number, text: string}>} 按时间排序
  */
-export function parseLrc(raw) {
+function parseLrc(raw) {
   if (!raw) return [];
   var lines = raw.split('\n');
   var result = [];
@@ -291,7 +291,7 @@ export function parseLrc(raw) {
  * @param {number} posMs    当前播放位置（ms）
  * @returns {number} 下标，-1 表示尚未到第一行
  */
-export function getCurrentLrcIdx(lrcLines, posMs) {
+function getCurrentLrcIdx(lrcLines, posMs) {
   if (!lrcLines || !lrcLines.length) return -1;
   var idx = -1;
   for (var i = 0; i < lrcLines.length; i++) {
@@ -300,3 +300,5 @@ export function getCurrentLrcIdx(lrcLines, posMs) {
   }
   return idx;
 }
+
+module.exports = { QUEUE_KEY, QUEUE_IDX_KEY, NOW_KEY, getQueue, getQueueIdx, setQueue, getCurrentSong, advanceQueue, prevQueue, jumpQueue, saveNowPlaying, getNowPlaying, fetchPlayUrl, playWithCache, playFromQueue, formatMs, getExtFromUrl, parseLrc, getCurrentLrcIdx };

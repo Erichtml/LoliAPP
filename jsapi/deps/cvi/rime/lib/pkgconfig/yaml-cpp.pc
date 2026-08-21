@@ -1,0 +1,11 @@
+prefix=/workspace/jsapi/deps/cvi/rime
+exec_prefix=${prefix}
+includedir=/workspace/jsapi/deps/cvi/rime/include
+libdir=/workspace/jsapi/deps/cvi/rime/lib
+
+Name: Yaml-cpp
+Description: A YAML parser and emitter for C++
+Version: 0.8.0
+Requires:
+Libs: -L${libdir} -lyaml-cpp
+Cflags: -I${includedir}

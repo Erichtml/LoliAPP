@@ -2,19 +2,19 @@
   <div class="app">
     <!-- ===== 左侧导航栏 ===== -->
     <div class="rail">
-      <div class="rb" :style="tbs('trending')" @click="goTrending" @tap="goTrending">
+      <div class="rb" :style="tbs('trending')" @click="goTrending">
         <text class="rl" :style="tfs('trending')">推</text>
       </div>
-      <div class="rb" :style="tbs('hot')" @click="goHot" @tap="goHot">
+      <div class="rb" :style="tbs('hot')" @click="goHot">
         <text class="rl" :style="tfs('hot')">热</text>
       </div>
-      <div class="rb" :style="tbs('new')" @click="goNew" @tap="goNew">
+      <div class="rb" :style="tbs('new')" @click="goNew">
         <text class="rl" :style="tfs('new')">新</text>
       </div>
-      <div class="rb" :style="tbs('search')" @click="goSearch" @tap="goSearch">
+      <div class="rb" :style="tbs('search')" @click="goSearch">
         <text class="rl" :style="tfs('search')">搜</text>
       </div>
-      <div class="rb" :style="tbs('history')" @click="goHistory" @tap="goHistory">
+      <div class="rb" :style="tbs('history')" @click="goHistory">
         <text class="rl" :style="tfs('history')">历</text>
       </div>
       <div class="rail-sp"></div>
@@ -33,7 +33,6 @@
             :key="ci"
             class="vc"
             @click="onCardClick(v)"
-            @tap="onCardClick(v)"
           >
             <image class="vi" :src="thumbProxy(v)" mode="aspectFill"></image>
             <div class="vb">
@@ -50,7 +49,7 @@
     </div>
 
     <!-- ===== 视频详情 / 播放弹窗 ===== -->
-    <div v-if="showModal" class="ov" @click="eatEvent" @tap="eatEvent">
+    <div v-if="showModal" class="ov" @click.stop="eatEvent">
       <div class="pn">
         <text class="p-title">{{ currentVideo.title }}</text>
         <text class="p-meta">{{ detailMeta }}</text>
@@ -62,7 +61,6 @@
             :key="si"
             class="src-btn"
             @click="playSource(s)"
-            @tap="playSource(s)"
           >
             <text class="src-txt">▶ {{ s.quality || 'Source' }}</text>
           </div>
@@ -72,11 +70,26 @@
           <text class="p-url-t">{{ sourceMsg }}</text>
         </div>
 
+        <div v-if="relatedVideos.length > 0" class="rel-box">
+          <text class="rel-title">相关推荐</text>
+          <scroller class="rel-scroll" scroll-direction="horizontal" show-scrollbar="false">
+            <div
+              v-for="(rv, ri) in relatedVideos"
+              :key="ri"
+              class="rel-card"
+              @click="openRelated(rv)"
+            >
+              <image class="rel-img" :src="thumbProxy(rv)" mode="aspectFill"></image>
+              <text class="rel-name">{{ rv.title }}</text>
+            </div>
+          </scroller>
+        </div>
+
         <div class="p-btns">
-          <div class="pb pb-w" @click="fetchSources" @tap="fetchSources">
+          <div class="pb pb-w" @click="fetchSources">
             <text class="pb-t pb-dark">{{ sourceBtnText }}</text>
           </div>
-          <div class="pb pb-g" @click="closeModal" @tap="closeModal">
+          <div class="pb pb-g" @click="closeModal">
             <text class="pb-t">关闭</text>
           </div>
         </div>
@@ -86,7 +99,7 @@
 </template>
 
 <script>
-import { DEFAULT_API_BASE, loadApiBase } from '../../utils/api-config.js';
+import { IWARA_API_URL, openKeyboard } from '../../res/base.js';
 
 export default {
   data: function () {
@@ -94,7 +107,7 @@ export default {
       bridge: null,
       Fetch: null,
       Dbase: null,
-      baseUrl: DEFAULT_API_BASE,
+      baseUrl: IWARA_API_URL,
       keyword: '',
       videos: [],
       isLoading: false,
@@ -103,8 +116,10 @@ export default {
       showModal: false,
       currentVideo: {},
       sources: [],
+      relatedVideos: [],
       sourceMsg: '',
-      sourceFetching: false
+      sourceFetching: false,
+      detailFetching: false
     };
   },
 
@@ -144,15 +159,26 @@ export default {
 
   mounted: function () {
     var self = this;
-    setTimeout(function () {
+    this._pageAlive = true;
+    this._bridgeInitTimer = setTimeout(function () {
+      self._bridgeInitTimer = null;
+      if (!self._pageAlive) return;
       self.initBridge();
-      setTimeout(function () {
+      self._initialLoadTimer = setTimeout(function () {
+        self._initialLoadTimer = null;
+        if (!self._pageAlive) return;
         self.tab = 'trending';
         self.loadVideos('trending');
       }, 300);
     }, 600);
   },
-
+  beforeDestroy: function () {
+    this._pageAlive = false;
+    if (this._bridgeInitTimer) clearTimeout(this._bridgeInitTimer);
+    if (this._initialLoadTimer) clearTimeout(this._initialLoadTimer);
+    this._bridgeInitTimer = null;
+    this._initialLoadTimer = null;
+  },
   methods: {
     /* ===== 样式工具 ===== */
     tbs: function (t) {
@@ -213,13 +239,8 @@ export default {
           this.bridge = M;
           if (M.Fetch) {
             this.Fetch = M.Fetch;
-            if (this.Fetch.__update) {
-              var F = this.Fetch;
-              setInterval(function () { F.__update(); }, 16);
-            }
           }
           this.Dbase = M.Datas || M.Dbase || null;
-          this.baseUrl = loadApiBase(this.Dbase);
         }
       } catch (e) {}
     },
@@ -255,16 +276,11 @@ export default {
     },
 
     /* ===== 搜索 ===== */
-    openKeyboardForSearch: function () {
-      var self = this;
-      $falcon.navTo('tools_keyboard', { data: self.keyword });
-      var handler = function (e) {
-        $falcon.off('tools_keyboard', handler);
-        var kw = self.normalizeKbData(e.data);
-        self.keyword = kw;
-        if (kw && kw.trim && kw.trim().length > 0) self.doSearch();
-      };
-      $falcon.on('tools_keyboard', handler);
+    openKeyboardForSearch: async function () {
+      var kw = await openKeyboard(this.keyword);
+      if (kw === null) return;
+      this.keyword = kw;
+      if (kw && kw.trim && kw.trim().length > 0) this.doSearch();
     },
 
     doSearch: function () {
@@ -299,15 +315,46 @@ export default {
     /* ===== 卡片点击 → 弹窗 ===== */
     onCardClick: function (v) {
       if (this.showModal) return;
-      this.currentVideo = v;
+      this.openVideoDetail(v);
+    },
+    openRelated: function (v) {
+      this.openVideoDetail(v);
+    },
+    openVideoDetail: function (v) {
+      this.currentVideo = v || {};
       this.sources = [];
+      this.relatedVideos = [];
       this.sourceMsg = '';
       this.sourceFetching = false;
       this.showModal = true;
+      this.fetchDetail();
       this.fetchSources();
     },
     closeModal: function () {
       this.showModal = false;
+    },
+
+    /* ===== 获取详情 / 推荐 ===== */
+    fetchDetail: function () {
+      if (!this.Fetch || !this.currentVideo.id || this.detailFetching) return;
+      var self = this;
+      self.detailFetching = true;
+
+      var url = self.baseUrl + '/iwara/video/detail/' + encodeURIComponent(self.currentVideo.id) + '?include_related=true';
+      var p = self.Fetch.fetch(url, { method: 'GET', timeout: 25 });
+
+      p.then(function (res) {
+        self.detailFetching = false;
+        if (res.ok) {
+          var data = JSON.parse(self.resText(res));
+          if (data.code === 1 && data.data) {
+            self.currentVideo = Object.assign({}, self.currentVideo, data.data);
+            self.relatedVideos = data.data.related_videos || [];
+          }
+        }
+      }).catch(function () {
+        self.detailFetching = false;
+      });
     },
 
     /* ===== 获取播放源 ===== */
@@ -520,7 +567,7 @@ export default {
 }
 .vs {
   color: #636366;
-  font-size: 10px;
+  font-size: 11px;
 }
 
 /* ===== 弹窗遮罩 ===== */
@@ -588,6 +635,38 @@ export default {
 }
 .p-url-t {
   color: #0a84ff;
+  font-size: 11px;
+  lines: 2;
+  text-overflow: ellipsis;
+}
+
+/* ===== 相关推荐 ===== */
+.rel-box {
+  margin-bottom: 12px;
+}
+.rel-title {
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+.rel-scroll {
+  height: 112px;
+  flex-direction: row;
+}
+.rel-card {
+  width: 120px;
+  margin-right: 8px;
+}
+.rel-img {
+  width: 120px;
+  height: 68px;
+  border-radius: 6px;
+  background-color: #2c2c2e;
+  margin-bottom: 5px;
+}
+.rel-name {
+  color: #d1d1d6;
   font-size: 11px;
   lines: 2;
   text-overflow: ellipsis;

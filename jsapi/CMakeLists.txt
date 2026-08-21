@@ -13,26 +13,26 @@ endif()
 set(CMAKE_C_COMPILER "$ENV{CROSS_TOOLCHAIN_PREFIX}gcc")
 set(CMAKE_CXX_COMPILER "$ENV{CROSS_TOOLCHAIN_PREFIX}g++")
 
-if(DEFINED ENV{LOLIAPP_JSAPI_DEPS_DIR} AND NOT "$ENV{LOLIAPP_JSAPI_DEPS_DIR}" STREQUAL "")
-    set(JSAPI_DEPS_DIR "$ENV{LOLIAPP_JSAPI_DEPS_DIR}")
-else()
-    set(JSAPI_DEPS_DIR "${CMAKE_SOURCE_DIR}/deps/s6")
-endif()
-if(NOT EXISTS "${JSAPI_DEPS_DIR}/include")
-    message(FATAL_ERROR "JSAPI dependency include directory not found: ${JSAPI_DEPS_DIR}/include")
-endif()
-if(NOT EXISTS "${JSAPI_DEPS_DIR}/lib")
-    message(FATAL_ERROR "JSAPI dependency lib directory not found: ${JSAPI_DEPS_DIR}/lib")
-endif()
-
 # 2. 【核心！让编译器自己输出原生SYSROOT，100%匹配内置路径，彻底解决#include_next问题】
 execute_process(
     COMMAND ${CMAKE_C_COMPILER} -print-sysroot
     OUTPUT_VARIABLE GCC_NATIVE_SYSROOT
     OUTPUT_STRIP_TRAILING_WHITESPACE
 )
+# 自动从编译器获取目标三元组（适配 x7/aarch64 和 s6/armv7，无需手动维护）
+execute_process(
+    COMMAND ${CMAKE_C_COMPILER} -dumpmachine
+    OUTPUT_VARIABLE GCC_TARGET_TRIPLE
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+)
+if(GCC_TARGET_TRIPLE MATCHES "^aarch64")
+    set(DETECTED_PROCESSOR "aarch64")
+else()
+    set(DETECTED_PROCESSOR "arm")
+endif()
+
 set(CMAKE_SYSTEM_NAME Linux)
-set(CMAKE_SYSTEM_PROCESSOR arm)
+set(CMAKE_SYSTEM_PROCESSOR "${DETECTED_PROCESSOR}")
 set(CMAKE_SYSROOT "${GCC_NATIVE_SYSROOT}")
 
 # 3. 强制给编译器传递sysroot参数，和系统gcc行为完全一致
@@ -46,17 +46,32 @@ set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
 
-# 额外库搜索路径（匹配你的工具链目录结构）
+# 额外库搜索路径（匹配工具链目录结构，TARGET_TRIPLE 自动检测）
 get_filename_component(TOOLCHAIN_BIN_DIR "${CMAKE_C_COMPILER}" DIRECTORY)
 get_filename_component(TOOLCHAIN_ROOT_DIR "${TOOLCHAIN_BIN_DIR}" DIRECTORY)
-get_filename_component(C_COMPILER_NAME "${CMAKE_C_COMPILER}" NAME)
-string(REGEX REPLACE "-gcc$" "" TARGET_TRIPLE "${C_COMPILER_NAME}")
+set(TARGET_TRIPLE "${GCC_TARGET_TRIPLE}")
 set(TOOLCHAIN_TARGET_DIR "${TOOLCHAIN_ROOT_DIR}/${TARGET_TRIPLE}")
+
+# DEPS_ROOT 由 build.sh 通过 -D 传入，指向 deps/<平台>（rk/cvi/cvia）
+if(NOT DEFINED DEPS_ROOT)
+    set(DEPS_ROOT "${CMAKE_SOURCE_DIR}/lib")
+endif()
+
+# 产物由 miniapp 在设备端加载，禁止把 macOS 工作区依赖路径写进 DT_RPATH。
+set(CMAKE_SKIP_RPATH TRUE CACHE BOOL "Do not embed host paths in target ELF" FORCE)
+
+# librime and its dependencies are built reproducibly by
+# tools/rime/build_rime_deps.sh.  Keep them outside the repository build tree
+# and link them statically so the bridge does not gain new DT_NEEDED entries.
+if(NOT DEFINED RIME_DEPS_ROOT)
+    set(RIME_DEPS_ROOT "${DEPS_ROOT}/rime")
+endif()
+
 set(CMAKE_FIND_ROOT_PATH
     "${TOOLCHAIN_TARGET_DIR}/libc"
     "${TOOLCHAIN_TARGET_DIR}/sysroot"
     "${TOOLCHAIN_TARGET_DIR}"
-    "${JSAPI_DEPS_DIR}"
+    "${DEPS_ROOT}/lib"
 )
 
 # 5. 【修复红色高亮：用系统shell的echo -e，兼容所有cmake版本，无命令报错】
@@ -67,9 +82,10 @@ execute_process(COMMAND echo -e "\\033[31m1. 交叉编译器前缀: $ENV{CROSS_T
 execute_process(COMMAND echo -e "\\033[31m2. C编译器路径: ${CMAKE_C_COMPILER}\\033[0m")
 execute_process(COMMAND echo -e "\\033[31m3. C++编译器路径: ${CMAKE_CXX_COMPILER}\\033[0m")
 execute_process(COMMAND echo -e "\\033[31m4. 编译器原生SYSROOT: ${GCC_NATIVE_SYSROOT}\\033[0m")
-execute_process(COMMAND echo -e "\\033[31m5. 工具链目标目录: ${TOOLCHAIN_TARGET_DIR}\\033[0m")
-execute_process(COMMAND echo -e "\\033[31m6. JSAPI 依赖目录: ${JSAPI_DEPS_DIR}\\033[0m")
-execute_process(COMMAND echo -e "\\033[31m7. 系统库搜索根路径: ${CMAKE_FIND_ROOT_PATH}\\033[0m")
+execute_process(COMMAND echo -e "\\033[31m5. 目标三元组(自动): ${GCC_TARGET_TRIPLE}\\033[0m")
+execute_process(COMMAND echo -e "\\033[31m6. 处理器架构(自动): ${DETECTED_PROCESSOR}\\033[0m")
+execute_process(COMMAND echo -e "\\033[31m7. 工具链目标目录: ${TOOLCHAIN_TARGET_DIR}\\033[0m")
+execute_process(COMMAND echo -e "\\033[31m8. 系统库搜索根路径: ${CMAKE_FIND_ROOT_PATH}\\033[0m")
 execute_process(COMMAND echo -e "\\033[31m==================================================\\033[0m")
 
 # ==============================================
@@ -85,14 +101,62 @@ set(MID_LIB_NAME iot_sdk_lib)
 
 set(IOT_UI_SDK_PATH "${CMAKE_SOURCE_DIR}/iot-miniapp-sdk")
 
-include_directories(
-    ${CMAKE_SOURCE_DIR}/src/
-    ${CMAKE_SOURCE_DIR}/include
-    ${JSAPI_DEPS_DIR}/include
-    ${CMAKE_SOURCE_DIR}/lib/nlohmann/include
-)
+# 根据平台选择独立源码/头文件目录（每个平台目录完全独立，不叠加）
+#   平台名由外部通过 -DPLATFORM=rk|cvi|cvia 显式传入；
+#   未传入时按架构自动推断（aarch64→rk，其他→cvi）
+if(NOT DEFINED PLATFORM OR PLATFORM STREQUAL "")
+    if(DETECTED_PROCESSOR STREQUAL "aarch64")
+        set(PLATFORM "rk")
+    else()
+        set(PLATFORM "cvi")
+    endif()
+endif()
 
+if(PLATFORM STREQUAL "rk")
+    set(JSAPI_SRC_DIR "${CMAKE_SOURCE_DIR}/src_rk")
+elseif(PLATFORM STREQUAL "cvi")
+    set(JSAPI_SRC_DIR "${CMAKE_SOURCE_DIR}/src_cvi")
+elseif(PLATFORM STREQUAL "cvia")
+    set(JSAPI_SRC_DIR "${CMAKE_SOURCE_DIR}/src_cvia")
+else()
+    message(FATAL_ERROR "Unknown PLATFORM: ${PLATFORM} (expect rk / cvi / cvia)")
+endif()
+
+message("📁 源码目录: ${JSAPI_SRC_DIR} (PLATFORM=${PLATFORM})")
+include_directories(${JSAPI_SRC_DIR})
+
+include_directories(${DEPS_ROOT}/include)
+include_directories(${RIME_DEPS_ROOT}/include)
+
+# The X7 danmaku renderer loads FreeType dynamically on-device so the bridge
+# does not gain a new DT_NEEDED dependency.  Only the portable declarations
+# are needed while cross compiling.
+execute_process(COMMAND brew --prefix freetype OUTPUT_VARIABLE FREETYPE_BREW_PREFIX OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+find_path(FREETYPE2_INCLUDE_DIR ft2build.h
+    PATH_SUFFIXES freetype2
+    PATHS "${FREETYPE_BREW_PREFIX}/include" /opt/homebrew/include /usr/local/include /usr/include
+    NO_CMAKE_FIND_ROOT_PATH)
+if(FREETYPE2_INCLUDE_DIR)
+    include_directories(${FREETYPE2_INCLUDE_DIR})
+    add_compile_definitions(LOLI_HAVE_FREETYPE_HEADERS=1)
+endif()
+
+# 项目本地库，只在项目目录找，不碰工具链系统库
+find_library(CURL_LIBRARY curl PATHS ${DEPS_ROOT}/lib NO_DEFAULT_PATH REQUIRED)
+find_library(SQLITE_LIBRARY sqlite3 PATHS ${DEPS_ROOT}/lib NO_DEFAULT_PATH REQUIRED)
+find_library(RIME_LIBRARY rime PATHS ${RIME_DEPS_ROOT}/lib NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+find_library(RIME_BOOST_REGEX_LIBRARY boost_regex PATHS ${RIME_DEPS_ROOT}/lib NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+find_library(RIME_LEVELDB_LIBRARY leveldb PATHS ${RIME_DEPS_ROOT}/lib NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+find_library(RIME_MARISA_LIBRARY marisa PATHS ${RIME_DEPS_ROOT}/lib NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+find_library(RIME_OPENCC_LIBRARY opencc PATHS ${RIME_DEPS_ROOT}/lib NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+find_library(RIME_YAML_LIBRARY yaml-cpp PATHS ${RIME_DEPS_ROOT}/lib NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+find_library(RIME_MINIZ_LIBRARY miniz PATHS ${RIME_DEPS_ROOT}/lib NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+find_library(RIME_GLOG_LIBRARY glog PATHS ${RIME_DEPS_ROOT}/lib NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
 link_directories(${IOT_UI_SDK_PATH}/lib)
+
+message("CURL_LIBRARY: ${CURL_LIBRARY}")
+message("SQLITE_LIBRARY: ${SQLITE_LIBRARY}")
+message("RIME_LIBRARY: ${RIME_LIBRARY}")
 
 set(CMAKE_CXX_STANDARD 17)
 add_compile_options(-Wall -Werror=return-type -Wno-psabi)
@@ -116,13 +180,45 @@ set_target_properties(${MID_LIB_NAME} PROPERTIES POSITION_INDEPENDENT_CODE ON)
 # ==============================================
 # 最终动态库
 # ==============================================
-file(GLOB_RECURSE SOURCES src/*.cpp)
+file(GLOB_RECURSE SOURCES "${JSAPI_SRC_DIR}/*.cpp")
+file(GLOB_RECURSE LEGACY_SPELL_SOURCES "${JSAPI_SRC_DIR}/Spell/*.cpp")
+list(REMOVE_ITEM SOURCES ${LEGACY_SPELL_SOURCES})
 add_library(${LIB_NAME} SHARED ${SOURCES})
+
+# 包含所有依赖库头文件
+target_include_directories(${LIB_NAME} PRIVATE)
 
 # 链接所有库
 target_link_libraries(${LIB_NAME} PRIVATE
     ${MID_LIB_NAME}
+    ${CURL_LIBRARY}
+    ${SQLITE_LIBRARY}
+    ${RIME_LIBRARY}
+    ${RIME_BOOST_REGEX_LIBRARY}
+    ${RIME_LEVELDB_LIBRARY}
+    ${RIME_MARISA_LIBRARY}
+    ${RIME_OPENCC_LIBRARY}
+    ${RIME_YAML_LIBRARY}
+    ${RIME_MINIZ_LIBRARY}
+    ${RIME_GLOG_LIBRARY}
     pthread
     dl
     -Wl,-unresolved-symbols=ignore-all
 )
+
+# 交叉编译链接器参数：禁用 LTO 插件 + 指定 sysroot（-Wl, 确保透传到 ld）
+target_link_options(${LIB_NAME} PRIVATE
+    -fno-use-linker-plugin
+    -Wl,--sysroot=${CMAKE_SYSROOT}
+)
+
+# cvi/cvia 设备自带 libstdc++ 版本过旧（GLIBCXX <= 3.4.22），把 C++ 运行时
+# 静态打入 bridge，避免插件依赖设备新运行库。curl/sqlite/SDK 与 libc 保持动态链接。
+if(DETECTED_PROCESSOR STREQUAL "arm" OR DETECTED_PROCESSOR STREQUAL "aarch64")
+    target_link_options(${LIB_NAME} PRIVATE
+        -static-libstdc++
+        -static-libgcc
+    )
+    # 旧工具链（gcc 7.x）的 <filesystem> 实现在 libstdc++fs 中
+    target_link_libraries(${LIB_NAME} PRIVATE stdc++fs)
+endif()
