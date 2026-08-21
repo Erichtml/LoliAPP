@@ -130,7 +130,7 @@ private:
     std::mutex proxyClientMutex;
     std::condition_variable proxyClientCv;
 
-    bool ensureProxyServer(const std::string& host, int port, int waitMs);
+    bool ensureProxyServer(const std::string& host, int port);
     void stopProxyServer();
     std::string registerProxyTarget(const std::string& url, const std::vector<std::string>& headers);
     void waitForProxyClients();

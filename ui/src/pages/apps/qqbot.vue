@@ -1674,6 +1674,7 @@ export default {
     startFileDownloadPoll: function (savePath) {
       var self = this;
       self.stopFileDownloadPoll();
+      self._fileDlLastUiAt = 0;
       self._fileDlPollTimer = setInterval(function () {
         if (!self._fileDlHandle) {
           self.finishFileDownloadFailure('文件下载失败');
@@ -1689,7 +1690,15 @@ export default {
             if (e.type === 'progress') {
               if (e.total > 0) {
                 self.fileDownloadStatus = 'running';
-                self.fileDownloadProgress = Math.round((e.downloaded / e.total) * 100);
+                var pct = Math.round((e.downloaded / e.total) * 100);
+                // UI 节流：fileDownloadProgress 被消息列表模板引用，每次写都会
+                // 触发整列表重渲染；下载期间按 >=300ms 间隔更新（0/100 直通），
+                // 避免每个进度事件（200ms 轮询批量到达）都重渲染 50 条消息。
+                var nowMs = Date.now();
+                if (pct !== self.fileDownloadProgress && (pct === 0 || pct === 100 || !self._fileDlLastUiAt || nowMs - self._fileDlLastUiAt >= 300)) {
+                  self._fileDlLastUiAt = nowMs;
+                  self.fileDownloadProgress = pct;
+                }
               }
               if (self.fileDownloadProgress !== self._fileDlLastLoggedPercent && (self.fileDownloadProgress === 0 || self.fileDownloadProgress === 100 || self.fileDownloadProgress % 25 === 0)) {
                 self._fileDlLastLoggedPercent = self.fileDownloadProgress;

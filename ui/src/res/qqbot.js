@@ -501,6 +501,7 @@ export const qqbotMixin = {
     if (!this.backgroundMode) {
       this.disconnectWS();
     }
+    this.flushQQConnectionRecords();
   },
 
   methods: {
@@ -822,6 +823,22 @@ export const qqbotMixin = {
         var key = chatType + '_' + chatId;
         var msgs = this.messageStore[key] || [];
         if (msgs.length > 500) { msgs = msgs.slice(-500); this.messageStore[key] = msgs; }
+        // 剥离渲染缓存字段，避免 _renderParts 与 rawMessage 重复内容使存储翻倍
+        var needsStrip = false;
+        for (var i = 0; i < msgs.length; i++) { if (msgs[i] && msgs[i]._renderParts) { needsStrip = true; break; } }
+        if (needsStrip) {
+          var out = [];
+          for (var j = 0; j < msgs.length; j++) {
+            var m = msgs[j];
+            if (m && m._renderParts) {
+              var copy = {};
+              for (var k in m) { if (k !== '_renderParts' && Object.prototype.hasOwnProperty.call(m, k)) copy[k] = m[k]; }
+              out.push(copy);
+            } else out.push(m);
+          }
+          this.$qqDbase.write('ob_msg_' + key, out);
+          return;
+        }
         this.$qqDbase.write('ob_msg_' + key, msgs);
       } catch (e) {}
     },
@@ -1136,19 +1153,44 @@ export const qqbotMixin = {
     },
 
     recordQQConnection: function (stage, errorCategory, startedAt) {
+      // 连接记录先入内存缓冲，3s 后批量落盘一次。
+      // 避免 WebSocket 重连风暴时每个 connect/timeout/reconnect 事件都触发
+      // dbase 整表读+写（大 JSON 序列化会抢占 JS 线程、加剧系统负载）。
       if (!this.$qqDbase) return;
       try {
-        var records = this.$qqDbase.read('qqbot_connection');
-        if (!Array.isArray(records)) records = [];
-        records.push({
+        if (!Array.isArray(this._qqConnPending)) this._qqConnPending = [];
+        this._qqConnPending.push({
           stage: String(stage || '').slice(0, 32),
           state: String(this.wsState || 'idle').slice(0, 20),
           error: String(errorCategory || '').slice(0, 20),
           retry: Math.max(0, Number(this.wsRetryIndex) || 0),
           elapsed: startedAt ? Math.max(0, Date.now() - Number(startedAt)) : 0
         });
-        this.$qqDbase.write('qqbot_connection', records.slice(-80));
+        if (this._qqConnPending.length > 160) this._qqConnPending = this._qqConnPending.slice(-160);
+        if (!this._qqConnFlushTimer) {
+          var self = this;
+          this._qqConnFlushTimer = setTimeout(function () {
+            self._qqConnFlushTimer = null;
+            self.flushQQConnectionRecords();
+          }, 3000);
+        }
       } catch(e) {}
+    },
+
+    flushQQConnectionRecords: function () {
+      if (this._qqConnFlushTimer) { clearTimeout(this._qqConnFlushTimer); this._qqConnFlushTimer = null; }
+      if (!this.$qqDbase) return;
+      var pending = this._qqConnPending;
+      if (!pending || pending.length === 0) return;
+      this._qqConnPending = [];
+      try {
+        var records = this.$qqDbase.read('qqbot_connection');
+        if (!Array.isArray(records)) records = [];
+        this.$qqDbase.write('qqbot_connection', records.concat(pending).slice(-80));
+      } catch(e) {
+        // 落盘失败时把记录放回缓冲，等下次定时器或页面销毁时重试
+        this._qqConnPending = pending.concat(this._qqConnPending || []);
+      }
     },
 
     wsSend: function (obj) {
@@ -1752,6 +1794,18 @@ export const qqbotMixin = {
     },
 
     getMsgParts: function(m) {
+      // 解析结果缓存在消息对象上：模板里每条消息会调用 getReplyParts/getBodyParts/
+      // isOnlyImage/isMessageGroupContinuation 共 ~11 次，不缓存则每次都跑
+      // CQ 正则全量重解析（50 条消息一次渲染 ~550 次），是聊天页卡顿主因。
+      // rawMessage/rawPacket 创建后不再变化（撤回只改 text/parts/isRecalled 标志），
+      // 缓存按消息对象隔离，安全。
+      if (m && Array.isArray(m._renderParts)) return m._renderParts;
+      var result = this._parseMsgPartsUncached(m);
+      if (m) { try { m._renderParts = result; } catch (e) {} }
+      return result;
+    },
+
+    _parseMsgPartsUncached: function(m) {
       try {
         var rawMsg = m ? (m.rawPacket && m.rawPacket.message !== undefined ? m.rawPacket.message : (m.rawMessage !== undefined ? m.rawMessage : m.parts)) : '';
         var parsed = normalizeMessageParts(rawMsg, m && m.rawPacket ? m.rawPacket : null);
@@ -2054,6 +2108,7 @@ export const qqBgMixin = {
       this.qqBgConnected = false;
       this.syncQQBgState();
       this._pushStateToFg();
+      this.flushQQBgConnectionRecords();
     },
 
     scheduleQQBgReconnect: function () {
@@ -2366,19 +2421,43 @@ export const qqBgMixin = {
     },
 
     recordQQBgConnection: function (stage, errorCategory, startedAt) {
+      // 与前台 recordQQConnection 相同：先入内存缓冲，3s 批量落盘，
+      // 避免重连风暴时每个事件都触发 dbase 整表读写。
       if (!this.$qqBgDbase) return;
       try {
-        var records = this.$qqBgDbase.read('qqbot_connection');
-        if (!Array.isArray(records)) records = [];
-        records.push({
+        if (!Array.isArray(this._qqBgConnPending)) this._qqBgConnPending = [];
+        this._qqBgConnPending.push({
           stage: String(stage || '').slice(0, 32),
           state: String(this.qqBgState || 'idle').slice(0, 20),
           error: String(errorCategory || '').slice(0, 20),
           retry: Math.max(0, Number(this.qqBgRetryIndex) || 0),
           elapsed: startedAt ? Math.max(0, Date.now() - Number(startedAt)) : 0
         });
-        this.$qqBgDbase.write('qqbot_connection', records.slice(-80));
+        if (this._qqBgConnPending.length > 160) this._qqBgConnPending = this._qqBgConnPending.slice(-160);
+        if (!this._qqBgConnFlushTimer) {
+          var self = this;
+          this._qqBgConnFlushTimer = setTimeout(function () {
+            self._qqBgConnFlushTimer = null;
+            self.flushQQBgConnectionRecords();
+          }, 3000);
+        }
       } catch(e) {}
+    },
+
+    flushQQBgConnectionRecords: function () {
+      if (this._qqBgConnFlushTimer) { clearTimeout(this._qqBgConnFlushTimer); this._qqBgConnFlushTimer = null; }
+      if (!this.$qqBgDbase) return;
+      var pending = this._qqBgConnPending;
+      if (!pending || pending.length === 0) return;
+      this._qqBgConnPending = [];
+      try {
+        var records = this.$qqBgDbase.read('qqbot_connection');
+        if (!Array.isArray(records)) records = [];
+        this.$qqBgDbase.write('qqbot_connection', records.concat(pending).slice(-80));
+      } catch(e) {
+        // 落盘失败时把记录放回缓冲，等下次定时器或引擎停止时重试
+        this._qqBgConnPending = pending.concat(this._qqBgConnPending || []);
+      }
     },
 
     getQQAvatarUrl: function (type, id) {

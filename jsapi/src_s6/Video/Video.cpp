@@ -1756,31 +1756,102 @@ void VideoBridge::getRecordInfo(JQUTIL_NS::JQFunctionInfo& info) {
 // ============================================================
 //  独立音频播放接口（用于音乐，不走 FIFO，直接 ffmpeg→ALSA）
 // ============================================================
+
+// 读取进程组（sh/ffmpeg/aplay）累计 CPU 时间（毫秒）。
+// 用于区分两种“超过时长”的情形：
+//  - 系统高负载导致解码变慢：进程组仍在消耗 CPU，绝不能杀；
+//  - aplay 卡死在 snd_pcm_drain：ffmpeg 已退出、进程组 CPU 长时间零增长，可兜底杀掉。
+static long long readAudioProcessGroupCpuMs(pid_t pgid) {
+    DIR* dir = opendir("/proc");
+    if (!dir) return -1;
+    long long ticks = 0;
+    struct dirent* de;
+    while ((de = readdir(dir)) != nullptr) {
+        if (de->d_name[0] < '0' || de->d_name[0] > '9') continue;
+        char p[64];
+        snprintf(p, sizeof(p), "/proc/%s/stat", de->d_name);
+        FILE* f = fopen(p, "r");
+        if (!f) continue;
+        char line[1024];
+        if (fgets(line, sizeof(line), f)) {
+            // comm 可能包含空格/括号，跳到最后一个 ')' 之后再解析
+            char* rp = strrchr(line, ')');
+            if (rp) {
+                // ')' 后字段：state ppid pgrp session tty_nr tpgid flags minflt cminflt majflt cmajflt utime stime
+                unsigned long fld[13];
+                int nf = 0;
+                char* tok = strtok(rp + 2, " ");
+                while (tok && nf < 13) {
+                    fld[nf++] = strtoul(tok, nullptr, 10);
+                    tok = strtok(nullptr, " ");
+                }
+                if (nf >= 13 && (long)fld[2] == (long)pgid) {
+                    ticks += (long long)fld[11] + (long long)fld[12];
+                }
+            }
+        }
+        fclose(f);
+    }
+    closedir(dir);
+    static long long clkTck = sysconf(_SC_CLK_TCK);
+    if (clkTck <= 0) clkTck = 100;
+    return ticks * 1000 / clkTck;
+}
+
 void VideoBridge::audioMonitorFn() {
+    // 本地文件时长未知时在后台线程异步探测（避免在 JS 线程同步 popen 阻塞 UI）
+    if (actx_.durationMs <= 0 && !actx_.url.empty() && !isHttpUrl(actx_.url)) {
+        std::string probePath = actx_.url;
+        int64_t probed = probeDurationMs(probePath);
+        if (probed > 0 && actx_.pid > 0 && actx_.url == probePath && actx_.durationMs <= 0) {
+            actx_.durationMs = probed;
+            VLOG_I("异步探测到音频时长 %lldms", (long long)probed);
+        }
+    }
+
+    long long lastGrpCpuMs = -1;
+    int cpuStallTicks = 0;
+
     while (audioMonRunning_.load()) {
         usleep(300000);
-        if (actx_.pid <= 0) continue;
+        if (actx_.pid <= 0) { lastGrpCpuMs = -1; cpuStallTicks = 0; continue; }
 
-        // 方式1：进程退出检测
+        // 方式1：进程退出检测（正常结束的主判定）
         int st;
         if (waitpid(actx_.pid,&st,WNOHANG)>0) {
             VLOG_I("音频进程 pid=%d 自然结束",(int)actx_.pid);
             actx_.pid=-1; actx_.paused=false;
+            lastGrpCpuMs = -1; cpuStallTicks = 0;
             continue;
         }
 
-        // 方式2：基于时长的兜底检测
-        // sh/aplay 在歌曲结束后可能因 snd_pcm_drain 阻塞而不退出
+        // 方式2：aplay 卡死兜底（sh/aplay 可能因 snd_pcm_drain 阻塞而不退出）。
+        // 旧实现仅凭墙钟进度超过时长 +1s 就杀进程：系统高负载（如 WebSocket
+        // 重连风暴抢占 CPU）时墙钟会大幅超前于实际播放进度，导致正在播放的音乐
+        // 被误杀、前端播放器状态被重置。现在要求同时满足：
+        //   a) 墙钟进度超过时长 + max(15s, 时长的10%)，留足负载滞后余量；
+        //   b) 进程组连续 ~3s CPU 零增长，确认 ffmpeg 已退出、aplay 真卡死。
         if (actx_.durationMs > 0 && !actx_.paused) {
+            long long grpCpuMs = readAudioProcessGroupCpuMs(actx_.pid);
+            if (lastGrpCpuMs >= 0 && grpCpuMs >= 0 && grpCpuMs - lastGrpCpuMs >= 10) {
+                cpuStallTicks = 0;
+            } else {
+                cpuStallTicks += 1;
+            }
+            lastGrpCpuMs = grpCpuMs;
+
             int64_t elapsed = nowMs() - actx_.startMs - actx_.pauseAcc;
             if (actx_.pauseAt > 0) elapsed -= (nowMs() - actx_.pauseAt);
             int64_t posMs = actx_.seekMs + elapsed;
-            if (posMs >= actx_.durationMs + 1000) {
-                VLOG_I("音频播放到达时长 %lldms >= %lldms，判定结束",
+            int64_t margin = actx_.durationMs / 10;
+            if (margin < 15000) margin = 15000;
+            if (posMs >= actx_.durationMs + margin && cpuStallTicks >= 10) {
+                VLOG_I("音频播放超时且进程组 CPU 停滞 pos=%lldms dur=%lldms，判定卡死结束",
                        (long long)posMs, (long long)actx_.durationMs);
                 kill(-actx_.pid, SIGKILL);
                 waitpid(actx_.pid, nullptr, 0);
                 actx_.pid=-1; actx_.paused=false;
+                lastGrpCpuMs = -1; cpuStallTicks = 0;
             }
         }
     }
@@ -1813,10 +1884,10 @@ void VideoBridge::playAudio(JQUTIL_NS::JQFunctionInfo& info) {
     VLOG_I("playAudio: %s", path.c_str());
     stopAudioInternal();
     std::string dev=getAlsaDevice();
-    // 优先用前端传入的时长，ffprobe 仅作为本地文件的兜底
+    // 优先用前端传入的时长；未知时长交给 audioMonitorFn 在后台线程
+    // 异步 ffprobe 并回填，避免在 JS 线程同步 popen 阻塞 UI。
     int64_t durationMs = 0;
     if (info.Length() >= 2) { int64_t d=0; JS_ToInt64(ctx,&d,info[1]); if(d>0) durationMs=d; }
-    if (durationMs <= 0) durationMs = probeDurationMs(path);
     pid_t pid=fork();
     if (pid<0) { VLOG_E("playAudio fork: %s",strerror(errno)); info.GetReturnValue().Set(JS_NewBool(ctx,false)); return; }
     if (pid==0) {
@@ -2224,7 +2295,7 @@ void VideoBridge::waitForProxyClients() {
 // ============================================================
 //  本地代理 — 类方法
 // ============================================================
-bool VideoBridge::ensureProxyServer(const std::string& host, int port, int waitMs) {
+bool VideoBridge::ensureProxyServer(const std::string& host, int port) {
     {
         std::lock_guard<std::mutex> lock(proxyMutex);
         if (proxyServerRunning.load() && proxyServerReady.load() &&
@@ -2272,7 +2343,8 @@ bool VideoBridge::ensureProxyServer(const std::string& host, int port, int waitM
         close(serverFd);
     });
 
-    if (waitMs > 0) std::this_thread::sleep_for(std::chrono::milliseconds(waitMs));
+    // bind+listen 已成功即认为就绪：内核会把新连接排入 backlog，
+    // accept 循环稍晚启动不影响调用方，无需在 JS 线程 sleep 等待。
     return proxyServerReady.load();
 }
 
@@ -2351,7 +2423,7 @@ void VideoBridge::getProxyUrl(JQUTIL_NS::JQFunctionInfo& info) {
 
     bool ready = false;
     for (int port = 18180; port <= 18185; port++) {
-        if (ensureProxyServer("127.0.0.1", port, 20)) { ready = true; break; }
+        if (ensureProxyServer("127.0.0.1", port)) { ready = true; break; }
     }
     if (!ready) {
         JS_ThrowInternalError(ctx, "Failed to start local video proxy server");

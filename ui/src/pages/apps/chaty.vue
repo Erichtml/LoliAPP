@@ -117,26 +117,26 @@
             <div v-if="m.isSystem" class="msg-system-row">
               <text class="msg-system-text">{{ m.systemText || m.text }}</text>
             </div>
-            <div v-if="shouldShowTimeSeparator(m, i)" class="msg-time-separator">
+            <div v-if="msgRowFlags[i].showTime" class="msg-time-separator">
               <text class="msg-time-separator-text">{{ fmtTime(m.time) }}</text>
             </div>
             <div v-if="!m.isSystem" :ref="messageDomRef(m)"
-                 :class="['msg-wrapper', m.isSelf ? 'msg-self' : 'msg-other', isMessageGroupContinuation(m, i) ? 'msg-group-continuation' : '', isMessageGroupContinuation(displayedMessages[i + 1], i + 1) ? 'msg-group-previous' : '']">
-            <div v-if="!m.isSelf" :class="['msg-av-wrap', isMessageGroupContinuation(m, i) ? 'msg-av-hidden' : '']" @click="onAvatarClick(m)">
+                 :class="['msg-wrapper', m.isSelf ? 'msg-self' : 'msg-other', msgRowFlags[i].cont ? 'msg-group-continuation' : '', msgRowFlags[i].nextCont ? 'msg-group-previous' : '']">
+            <div v-if="!m.isSelf" :class="['msg-av-wrap', msgRowFlags[i].cont ? 'msg-av-hidden' : '']" @click="onAvatarClick(m)">
               <image class="msg-av-img" v-if="getAvatarUrl('private', m.senderId, m.senderAvatar)" :src="getAvatarUrl('private', m.senderId, m.senderAvatar)" @error="onChatyAvatarError('private', m.senderId, m.senderAvatar)"></image>
               <div class="msg-av-placeholder" v-else><text class="msg-av-placeholder-text">{{ getChatyAvatarInitial(m.senderName) }}</text></div>
             </div>
             <div :class="['msg-content', m.isSelf ? 'msg-content-self' : 'msg-content-other']">
-              <div v-if="!m.isSelf && currentChat.type === 'group' && !isMessageGroupContinuation(m, i)" class="msg-sender-row">
+              <div v-if="!m.isSelf && currentChat.type === 'group' && !msgRowFlags[i].cont" class="msg-sender-row">
                 <text class="device-tag" v-if="m.senderId !== selfId && getChatyDeviceTag(m.senderId)">{{ getChatyDeviceTag(m.senderId) }}</text>
                 <text class="msg-sender">{{ m.senderName }}</text>
               </div>
               
               <div :class="[
-                    'msg-bubble', 
-                    isOnlyImage(m) ? 'bubble-image-only' : (m.isSelf ? 'bubble-self' : 'bubble-other'), 
+                    'msg-bubble',
+                    isOnlyImage(m) ? 'bubble-image-only' : (m.isSelf ? 'bubble-self' : 'bubble-other'),
                     isSelectedMsg(m) ? 'bubble-selected' : '',
-                    isMessageGroupContinuation(displayedMessages[i + 1], i + 1) ? (m.isSelf ? 'bubble-self-cont' : 'bubble-other-cont') : ''
+                    msgRowFlags[i].nextCont ? (m.isSelf ? 'bubble-self-cont' : 'bubble-other-cont') : ''
                   ]"
                   @click="openMessageMenu(m, $event)"
                   @longpress="openMessageMenu(m, $event)">
@@ -158,9 +158,9 @@
                 </template>
 
               </div>
-              <text class="msg-time" v-if="!isMessageGroupContinuation(displayedMessages[i + 1], i + 1) && (m.sendStatus === 'sending' || m.sendStatus === 'failed')">{{ getMessageMetaText(m) }}</text>
+              <text class="msg-time" v-if="!msgRowFlags[i].nextCont && (m.sendStatus === 'sending' || m.sendStatus === 'failed')">{{ getMessageMetaText(m) }}</text>
             </div>
-            <div v-if="m.isSelf" :class="['msg-av-wrap', isMessageGroupContinuation(m, i) ? 'msg-av-hidden' : '']">
+            <div v-if="m.isSelf" :class="['msg-av-wrap', msgRowFlags[i].cont ? 'msg-av-hidden' : '']">
               <image class="msg-av-img" v-if="getAvatarUrl('private', selfId, m.senderAvatar)" :src="getAvatarUrl('private', selfId, m.senderAvatar)" @error="onChatyAvatarError('private', selfId, m.senderAvatar)"></image>
               <div class="msg-av-placeholder" v-else><text class="msg-av-placeholder-text">{{ getChatyAvatarInitial(selfNick) }}</text></div>
             </div>
@@ -600,6 +600,24 @@ export default {
     }
   },
   computed: {
+    // 预计算每条消息的分组/时间分隔标志：模板原来每条消息调用
+    // isMessageGroupContinuation ×7（每次内部 canGroupMessages 还要遍历
+    // 两侧消息的 parts），50 条消息一次渲染 ~700 次判断。改为渲染前
+    // 单次遍历算好，模板直接读字段。
+    msgRowFlags: function () {
+      var list = this.displayedMessages || [];
+      var flags = [];
+      for (var i = 0; i < list.length; i++) {
+        flags.push({
+          showTime: this.shouldShowTimeSeparator(list[i], i),
+          cont: this.isMessageGroupContinuation(list[i], i)
+        });
+      }
+      for (var j = 0; j < flags.length; j++) {
+        flags[j].nextCont = j + 1 < flags.length ? flags[j + 1].cont : false;
+      }
+      return flags;
+    },
     sortedFriendList: function () {
       var list = this.friendList || [];
       return list.slice().sort(function (a, b) {

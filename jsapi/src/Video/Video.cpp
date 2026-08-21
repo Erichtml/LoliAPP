@@ -698,7 +698,7 @@ void VideoBridge::cleanupAudio() {
     stopAudioInternal();
 }
 
-bool VideoBridge::ensureProxyServer(const std::string& host, int port, int waitMs) {
+bool VideoBridge::ensureProxyServer(const std::string& host, int port) {
     {
         std::lock_guard<std::mutex> lock(proxyMutex);
         if (proxyServerRunning.load() && proxyServerReady.load() &&
@@ -746,7 +746,8 @@ bool VideoBridge::ensureProxyServer(const std::string& host, int port, int waitM
         close(serverFd);
     });
 
-    if (waitMs > 0) std::this_thread::sleep_for(std::chrono::milliseconds(waitMs));
+    // bind+listen 已成功即认为就绪：内核会把新连接排入 backlog，
+    // accept 循环稍晚启动不影响调用方，无需在 JS 线程 sleep 等待。
     return proxyServerReady.load();
 }
 
@@ -915,7 +916,7 @@ void VideoBridge::getProxyUrl(JQUTIL_NS::JQFunctionInfo &info) {
 
     bool ready = false;
     for (int port = 18180; port <= 18185; port++) {
-        if (ensureProxyServer("127.0.0.1", port, 20)) { ready = true; break; }
+        if (ensureProxyServer("127.0.0.1", port)) { ready = true; break; }
     }
     if (!ready) {
         JS_ThrowInternalError(ctx, "Failed to start local video proxy server");
@@ -1437,6 +1438,47 @@ int64_t VideoBridge::probeAudioDurationMs(const std::string& path, bool allowNet
     return ms;
 }
 
+// 读取进程组（sh/ffmpeg/aplay）累计 CPU 时间（毫秒）。
+// 用于区分两种“超过时长”的情形：
+//  - 系统高负载导致解码变慢：进程组仍在消耗 CPU，绝不能杀；
+//  - aplay 卡死在 snd_pcm_drain：ffmpeg 已退出、进程组 CPU 长时间零增长，可兜底杀掉。
+static long long readAudioProcessGroupCpuMs(pid_t pgid) {
+    DIR* dir = opendir("/proc");
+    if (!dir) return -1;
+    long long ticks = 0;
+    struct dirent* de;
+    while ((de = readdir(dir)) != nullptr) {
+        if (de->d_name[0] < '0' || de->d_name[0] > '9') continue;
+        char p[64];
+        snprintf(p, sizeof(p), "/proc/%s/stat", de->d_name);
+        FILE* f = fopen(p, "r");
+        if (!f) continue;
+        char line[1024];
+        if (fgets(line, sizeof(line), f)) {
+            // comm 可能包含空格/括号，跳到最后一个 ')' 之后再解析
+            char* rp = strrchr(line, ')');
+            if (rp) {
+                // ')' 后字段：state ppid pgrp session tty_nr tpgid flags minflt cminflt majflt cmajflt utime stime
+                unsigned long fld[13];
+                int nf = 0;
+                char* tok = strtok(rp + 2, " ");
+                while (tok && nf < 13) {
+                    fld[nf++] = strtoul(tok, nullptr, 10);
+                    tok = strtok(nullptr, " ");
+                }
+                if (nf >= 13 && (long)fld[2] == (long)pgid) {
+                    ticks += (long long)fld[11] + (long long)fld[12];
+                }
+            }
+        }
+        fclose(f);
+    }
+    closedir(dir);
+    static long long clkTck = sysconf(_SC_CLK_TCK);
+    if (clkTck <= 0) clkTck = 100;
+    return ticks * 1000 / clkTck;
+}
+
 void VideoBridge::audioMonitorFn() {
     // 网络流（如在线音乐）在启动时通常无法立即拿到时长，这里异步探测一次并回填
     if (audioDurationMs_ <= 0 && !currentAudioPath.empty()) {
@@ -1448,31 +1490,53 @@ void VideoBridge::audioMonitorFn() {
         }
     }
 
+    long long lastGrpCpuMs = -1;
+    int cpuStallTicks = 0;
+
     while (audioMonRunning_.load()) {
         std::this_thread::sleep_for(std::chrono::milliseconds(300));
-        if (audioPid_ <= 0) continue;
+        if (audioPid_ <= 0) { lastGrpCpuMs = -1; cpuStallTicks = 0; continue; }
 
-        // 方式1：进程退出检测
+        // 方式1：进程退出检测（正常结束的主判定）
         int st;
         if (waitpid(audioPid_, &st, WNOHANG) > 0) {
             printf("[Audio] pid=%d 自然结束\n", (int)audioPid_);
             audioPid_ = -1;
             audioPaused = false;
+            lastGrpCpuMs = -1;
+            cpuStallTicks = 0;
             continue;
         }
 
-        // 方式2：基于时长的兜底检测（aplay 可能因 snd_pcm_drain 阻塞而不退出）
+        // 方式2：aplay 卡死兜底（aplay 可能因 snd_pcm_drain 阻塞而不退出）。
+        // 旧实现仅凭墙钟进度超过时长 +1s 就杀进程：系统高负载（如 WebSocket
+        // 重连风暴抢占 CPU）时墙钟会大幅超前于实际播放进度，导致正在播放的音乐
+        // 被误杀、前端播放器状态被重置。现在要求同时满足：
+        //   a) 墙钟进度超过时长 + max(15s, 时长的10%)，留足负载滞后余量；
+        //   b) 进程组连续 ~3s CPU 零增长，确认 ffmpeg 已退出、aplay 真卡死。
         if (audioDurationMs_ > 0 && !audioPaused) {
+            long long grpCpuMs = readAudioProcessGroupCpuMs(audioPid_);
+            if (lastGrpCpuMs >= 0 && grpCpuMs >= 0 && grpCpuMs - lastGrpCpuMs >= 10) {
+                cpuStallTicks = 0;
+            } else {
+                cpuStallTicks += 1;
+            }
+            lastGrpCpuMs = grpCpuMs;
+
             int64_t elapsed = nowMs() - audioStartMs_ - audioPauseAcc_;
             if (audioPauseAt_ > 0) elapsed -= (nowMs() - audioPauseAt_);
             int64_t posMs = audioSeekMs_ + (int64_t)(elapsed * audioPlaybackRate_);
-            if (posMs >= audioDurationMs_ + 1000) {
-                printf("[Audio] 播放到达时长 %lldms >= %lldms，判定结束\n",
+            int64_t margin = audioDurationMs_ / 10;
+            if (margin < 15000) margin = 15000;
+            if (posMs >= audioDurationMs_ + margin && cpuStallTicks >= 10) {
+                printf("[Audio] 播放超时且进程组 CPU 停滞 pos=%lldms dur=%lldms，判定卡死结束\n",
                        (long long)posMs, (long long)audioDurationMs_);
                 kill(-audioPid_, SIGKILL);
                 waitpid(audioPid_, nullptr, 0);
                 audioPid_ = -1;
                 audioPaused = false;
+                lastGrpCpuMs = -1;
+                cpuStallTicks = 0;
             }
         }
     }
@@ -1594,7 +1658,8 @@ void VideoBridge::playAudio(JQUTIL_NS::JQFunctionInfo &info) {
         JS_ToInt64(ctx, &d, info[1]);
         if (d > 0) durationMs = d;
     }
-    if (durationMs <= 0) durationMs = probeAudioDurationMs(path);
+    // 未知时长不在 JS 线程同步 ffprobe（会阻塞 UI 数百 ms），
+    // 交给 audioMonitorFn 在后台线程异步探测并回填 audioDurationMs_。
 
     pid_t pid = fork();
     if (pid < 0) {

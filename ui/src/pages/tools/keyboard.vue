@@ -394,8 +394,6 @@ export default {
       candidateTimer: null,
       candidateEnrichTimer: null,
       candidateGeneration: 0,
-      candidateCache: {},
-      candidateCacheOrder: [],
       candidatePerfBuffer: [],
       candidatePerfTimer: null,
       candidateNativeCalls: 0,
@@ -856,23 +854,32 @@ export default {
         add(index.t9, item.t9Initials, item, 'initials');
       }
       this.userWordIndex = index;
+      // 用户词典/词频变化会影响候选结果，作废候选缓存
+      this.clearCandidateCache();
     },
     getCandidateCache(key) {
-      if (!Object.prototype.hasOwnProperty.call(this.candidateCache, key)) return null;
-      var idx = this.candidateCacheOrder.indexOf(key);
-      if (idx >= 0) this.candidateCacheOrder.splice(idx, 1);
-      this.candidateCacheOrder.push(key);
-      return this.candidateCache[key].slice(0, 20);
+      // 非响应式存储（LRU 96 条），避免 data 里 96 组候选数组被 observe 的开销
+      if (!this._candCache) { this._candCache = {}; this._candCacheOrder = []; }
+      if (!Object.prototype.hasOwnProperty.call(this._candCache, key)) return null;
+      var idx = this._candCacheOrder.indexOf(key);
+      if (idx >= 0) this._candCacheOrder.splice(idx, 1);
+      this._candCacheOrder.push(key);
+      return this._candCache[key];
     },
     setCandidateCache(key, value) {
-      this.candidateCache[key] = (value || []).slice(0, 20);
-      var idx = this.candidateCacheOrder.indexOf(key);
-      if (idx >= 0) this.candidateCacheOrder.splice(idx, 1);
-      this.candidateCacheOrder.push(key);
-      while (this.candidateCacheOrder.length > 96) {
-        var oldest = this.candidateCacheOrder.shift();
-        delete this.candidateCache[oldest];
+      if (!this._candCache) { this._candCache = {}; this._candCacheOrder = []; }
+      this._candCache[key] = (value || []).slice(0, 30);
+      var idx = this._candCacheOrder.indexOf(key);
+      if (idx >= 0) this._candCacheOrder.splice(idx, 1);
+      this._candCacheOrder.push(key);
+      while (this._candCacheOrder.length > 96) {
+        var oldest = this._candCacheOrder.shift();
+        delete this._candCache[oldest];
       }
+    },
+    clearCandidateCache() {
+      this._candCache = {};
+      this._candCacheOrder = [];
     },
     flushCandidatePerf() {
       if (!this.candidatePerfBuffer.length || !this.Dbase || typeof this.Dbase.write !== 'function') return;
@@ -1572,6 +1579,11 @@ export default {
     },
     updateCandidates() {
       if (!this.pinyinBuffer) { this.candidateList = []; return; }
+      // 候选缓存：相同输入直接复用上次结果。缓存条目只读共享（candidateList
+      // 从不原地修改），词典变化时由 rebuildUserWordIndexes 整体作废。
+      var cacheKey = this.currentLayout === '9' ? '9:' + this.pinyinBuffer : this.pinyinBuffer.toLowerCase();
+      var cached = this.getCandidateCache(cacheKey);
+      if (cached) { this.candidateList = cached; return; }
       if (this.currentLayout === '9') {
         // 9 键：保持原有搜索
         var mergedOld = [];
@@ -1586,6 +1598,7 @@ export default {
           seenOld[oiItem.word] = true;
           mergedOld.push(oiItem);
         }
+        this.setCandidateCache(cacheKey, mergedOld);
         this.candidateList = mergedOld;
         return;
       }
@@ -1689,7 +1702,9 @@ export default {
         merged.push(mergedByWord[mergedWord]);
       }
       merged.sort(function (a, b) { return b.rank - a.rank; });
-      this.candidateList = merged.slice(0, 30);
+      var finalList = merged.slice(0, 30);
+      this.setCandidateCache(cacheKey, finalList);
+      this.candidateList = finalList;
     },
     recordCandidatePerf(inputLength, candidateCount, startedAt, cacheHit) {
       this.candidatePerfBuffer.push({
