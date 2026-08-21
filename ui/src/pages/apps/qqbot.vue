@@ -101,18 +101,22 @@
             </div>
           </div>
 
-          <div v-for="(m, i) in displayedMessages" :key="'m'+i"
-               :class="['msg-wrapper', m.isSelf ? 'msg-self' : 'msg-other']">
-            <div class="msg-av-wrap" v-if="!m.isSelf" @click="openPrivateChatFromMessage(m)">
+          <div v-for="(m, i) in displayedMessages" :key="'row'+i">
+            <div v-if="shouldShowTimeSeparator(m, i)" class="msg-time-separator">
+              <text class="msg-time-separator-text">{{ fmtTime(m.time) }}</text>
+            </div>
+            <div :class="['msg-wrapper', m.isSelf ? 'msg-self' : 'msg-other', isMessageGroupContinuation(m, i) ? 'msg-group-continuation' : '', isMessageGroupContinuation(displayedMessages[i + 1], i + 1) ? 'msg-group-previous' : '']">
+            <div class="msg-av-wrap" v-if="!m.isSelf" :class="isMessageGroupContinuation(m, i) ? 'msg-av-hidden' : ''" @click="openPrivateChatFromMessage(m)">
               <image class="msg-av-img" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + m.senderId + '&s=640'"></image>
             </div>
             <div :class="['msg-content', m.isSelf ? 'msg-content-self' : 'msg-content-other']">
-              <text class="msg-sender" v-if="!m.isSelf && currentChat.type === 'group'">{{ m.senderName }}</text>
+              <text class="msg-sender" v-if="!m.isSelf && currentChat.type === 'group' && !isMessageGroupContinuation(m, i)">{{ m.senderName }}</text>
               
               <div :class="[
                     'msg-bubble', 
                     isOnlyImage(m) ? 'bubble-image-only' : (m.isSelf ? 'bubble-self' : 'bubble-other'), 
-                    (messageContextMenu.visible && messageContextMenu.msg === m) ? 'bubble-selected' : ''
+                    (messageContextMenu.visible && messageContextMenu.msg === m) ? 'bubble-selected' : '',
+                    isMessageGroupContinuation(displayedMessages[i + 1], i + 1) ? (m.isSelf ? 'bubble-self-cont' : 'bubble-other-cont') : ''
                   ]"
                   @click="openMessageMenu($event, m)">
                 
@@ -164,13 +168,10 @@
                 </div>
 
               </div>
-              <div :class="['msg-meta', m.isSelf ? 'msg-meta-self' : 'msg-meta-other']">
-                <text class="msg-date">{{ fmtMessageDate(m.time) }}</text>
-                <text class="msg-time">{{ fmtTime(m.time) }}</text>
-              </div>
             </div>
-            <div class="msg-av-wrap" v-if="m.isSelf" @click="recallImageMessage(m)">
+            <div class="msg-av-wrap" v-if="m.isSelf" :class="isMessageGroupContinuation(m, i) ? 'msg-av-hidden' : ''" @click="recallImageMessage(m)">
               <image class="msg-av-img" :src="selfId ? 'https://q1.qlogo.cn/g?b=qq&nk=' + selfId + '&s=640' : ''"></image>
+            </div>
             </div>
           </div>
 
@@ -2521,6 +2522,44 @@ export default {
       }
       return out;
     },
+
+    shouldShowTimeSeparator: function (m, i) {
+      if (!m || !m.time) return false;
+      if (i <= 0) return true;
+      var prev = this.displayedMessages[i - 1];
+      if (!prev || !prev.time) return true;
+      // 与上一条消息间隔超过 5 分钟才显示时间分隔
+      return (Number(m.time) - Number(prev.time)) >= 300;
+    },
+
+    isMessageGroupContinuation: function (m, index) {
+      if (!m || index <= 0) return false;
+      var previous = this.displayedMessages[index - 1];
+      if (!previous || !this.canGroupMessages(previous, m)) return false;
+      return true;
+    },
+
+    canGroupMessages: function (previous, current) {
+      if (!previous || !current) return false;
+      if (previous.isRecalled || current.isRecalled || previous.recalled || current.recalled) return false;
+      if (!!previous.isSelf !== !!current.isSelf) return false;
+      if (String(previous.senderId || '') !== String(current.senderId || '')) return false;
+      if (!previous.senderId || !current.senderId) return false;
+      // 与上一条间隔超过 5 分钟（会显示时间分隔条）视为新一组
+      if (previous.time && current.time && (Number(current.time) - Number(previous.time)) >= 300) return false;
+      var previousParts = this.getBodyParts(previous);
+      var currentParts = this.getBodyParts(current);
+      if (!Array.isArray(previousParts) || !Array.isArray(currentParts)) return false;
+      if (previousParts.length === 0 || currentParts.length === 0) return false;
+      // 仅纯文本消息参与分组（图片/语音/文件/转发/视频等不分组）
+      for (var i = 0; i < previousParts.length; i++) {
+        if (previousParts[i] && previousParts[i].type !== 'text') return false;
+      }
+      for (var j = 0; j < currentParts.length; j++) {
+        if (currentParts[j] && currentParts[j].type !== 'text') return false;
+      }
+      return true;
+    },
     getReplySourceMessages: function () {
       var source = this.messages || [];
       if (this.currentChat) {
@@ -2728,6 +2767,13 @@ export default {
 .msg-bubble { padding-top: 8px; padding-bottom: 8px; padding-left: 12px; padding-right: 12px; border-width: 0px; border-color: transparent; flex-direction: column; align-items: stretch; }
 .bubble-other { background-color: #26292f; border-top-left-radius: 0px; border-top-right-radius: 18px; border-bottom-right-radius: 18px; border-bottom-left-radius: 18px; }
 .bubble-self { background-color: #2f6fe4; border-top-left-radius: 18px; border-top-right-radius: 0px; border-bottom-right-radius: 18px; border-bottom-left-radius: 18px; }
+.bubble-other-cont { border-bottom-left-radius: 0px; }
+.bubble-self-cont { border-bottom-right-radius: 0px; }
+.msg-group-continuation { margin-bottom: 2px; }
+.msg-group-previous { margin-bottom: 2px; }
+.msg-av-hidden { opacity: 0; }
+.msg-time-separator { flex-direction: row; align-items: center; justify-content: center; margin-top: 12px; margin-bottom: 12px; }
+.msg-time-separator-text { color: #8c929c; font-size: 11px; background-color: transparent; }
 .bubble-selected { background-color: #353942; }
 .bubble-image-only { background-color: transparent; border-width: 0px; padding: 0px; }
 .msg-bubble-body { max-width: 100%; flex-direction: row; flex-wrap: wrap; align-items: center; align-self: flex-start; }

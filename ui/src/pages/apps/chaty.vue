@@ -113,9 +113,15 @@
             </div>
           </div>
 
-          <div v-for="(m, i) in displayedMessages" :key="messageRenderKey(m, i)"
-               :ref="messageDomRef(m)"
-               :class="['msg-wrapper', m.isSelf ? 'msg-self' : 'msg-other', isMessageGroupContinuation(m, i) ? 'msg-group-continuation' : '', isMessageGroupContinuation(displayedMessages[i + 1], i + 1) ? 'msg-group-previous' : '']">
+          <div v-for="(m, i) in displayedMessages" :key="'row_' + messageRenderKey(m, i)">
+            <div v-if="m.isSystem" class="msg-system-row">
+              <text class="msg-system-text">{{ m.systemText || m.text }}</text>
+            </div>
+            <div v-if="shouldShowTimeSeparator(m, i)" class="msg-time-separator">
+              <text class="msg-time-separator-text">{{ fmtTime(m.time) }}</text>
+            </div>
+            <div v-if="!m.isSystem" :ref="messageDomRef(m)"
+                 :class="['msg-wrapper', m.isSelf ? 'msg-self' : 'msg-other', isMessageGroupContinuation(m, i) ? 'msg-group-continuation' : '', isMessageGroupContinuation(displayedMessages[i + 1], i + 1) ? 'msg-group-previous' : '']">
             <div v-if="!m.isSelf" :class="['msg-av-wrap', isMessageGroupContinuation(m, i) ? 'msg-av-hidden' : '']" @click="onAvatarClick(m)">
               <image class="msg-av-img" v-if="getAvatarUrl('private', m.senderId, m.senderAvatar)" :src="getAvatarUrl('private', m.senderId, m.senderAvatar)" @error="onChatyAvatarError('private', m.senderId, m.senderAvatar)"></image>
               <div class="msg-av-placeholder" v-else><text class="msg-av-placeholder-text">{{ getChatyAvatarInitial(m.senderName) }}</text></div>
@@ -129,7 +135,8 @@
               <div :class="[
                     'msg-bubble', 
                     isOnlyImage(m) ? 'bubble-image-only' : (m.isSelf ? 'bubble-self' : 'bubble-other'), 
-                    isSelectedMsg(m) ? 'bubble-selected' : ''
+                    isSelectedMsg(m) ? 'bubble-selected' : '',
+                    isMessageGroupContinuation(displayedMessages[i + 1], i + 1) ? (m.isSelf ? 'bubble-self-cont' : 'bubble-other-cont') : ''
                   ]"
                   @click="openMessageMenu(m, $event)"
                   @longpress="openMessageMenu(m, $event)">
@@ -151,11 +158,12 @@
                 </template>
 
               </div>
-              <text class="msg-time" v-if="!isMessageGroupContinuation(displayedMessages[i + 1], i + 1)">{{ getMessageMetaText(m) }}</text>
+              <text class="msg-time" v-if="!isMessageGroupContinuation(displayedMessages[i + 1], i + 1) && (m.sendStatus === 'sending' || m.sendStatus === 'failed')">{{ getMessageMetaText(m) }}</text>
             </div>
             <div v-if="m.isSelf" :class="['msg-av-wrap', isMessageGroupContinuation(m, i) ? 'msg-av-hidden' : '']">
               <image class="msg-av-img" v-if="getAvatarUrl('private', selfId, m.senderAvatar)" :src="getAvatarUrl('private', selfId, m.senderAvatar)" @error="onChatyAvatarError('private', selfId, m.senderAvatar)"></image>
               <div class="msg-av-placeholder" v-else><text class="msg-av-placeholder-text">{{ getChatyAvatarInitial(selfNick) }}</text></div>
+            </div>
             </div>
           </div>
 
@@ -1177,19 +1185,27 @@ export default {
       var d = new Date(Number(ts) * 1000);
       if (isNaN(d.getTime())) return '';
       var now = new Date();
+      var todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+      var dayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+      var dayDiff = Math.round((todayStart - dayStart) / 86400000);
       var dateParts = this.formatDateParts(d);
       var timeText = dateParts.hour + ':' + dateParts.minute;
-      if (
-        d.getFullYear() === now.getFullYear() &&
-        d.getMonth() === now.getMonth() &&
-        d.getDate() === now.getDate()
-      ) {
-        return timeText;
-      }
+      if (dayDiff <= 0) return timeText;
+      if (dayDiff === 1) return '昨天';
+      if (dayDiff === 2) return '前天';
       if (d.getFullYear() === now.getFullYear()) {
-        return dateParts.month + '-' + dateParts.day + ' ' + timeText;
+        return parseInt(dateParts.month, 10) + '/' + parseInt(dateParts.day, 10);
       }
-      return dateParts.year + '-' + dateParts.month + '-' + dateParts.day + ' ' + timeText;
+      return d.getFullYear() + '/' + parseInt(dateParts.month, 10) + '/' + parseInt(dateParts.day, 10);
+    },
+
+    shouldShowTimeSeparator: function (m, i) {
+      if (!m || !m.time) return false;
+      if (i <= 0) return true;
+      var prev = this.displayedMessages[i - 1];
+      if (!prev || !prev.time) return true;
+      // 与上一条消息间隔超过 5 分钟才显示时间分隔
+      return (Number(m.time) - Number(prev.time)) >= 300;
     },
     buildSavedImageFileName: function (ext) {
       var ts = this.getTimestampParts();
@@ -1593,6 +1609,8 @@ export default {
       if (!!previous.isSelf !== !!current.isSelf) return false;
       if (String(previous.senderId || '') !== String(current.senderId || '')) return false;
       if (!previous.senderId || !current.senderId) return false;
+      // 与上一条间隔超过 5 分钟会显示时间分隔条，视为新一组，不再贴合
+      if (previous.time && current.time && (Number(current.time) - Number(previous.time)) >= 300) return false;
       var previousParts = this.getMsgParts(previous);
       var currentParts = this.getMsgParts(current);
       if (!Array.isArray(previousParts) || !Array.isArray(currentParts)) return false;
@@ -1608,11 +1626,10 @@ export default {
     },
 
     getMessageMetaText: function(m) {
-      var timeText = this.fmtTime(m && m.time);
-      if (!m || !m.isSelf) return timeText;
-      if (m.sendStatus === 'sending') return timeText ? (timeText + ' · 发送中') : '发送中';
-      if (m.sendStatus === 'failed') return timeText ? (timeText + ' · 发送失败') : '发送失败';
-      return timeText;
+      if (!m) return '';
+      if (m.sendStatus === 'sending') return '发送中';
+      if (m.sendStatus === 'failed') return '发送失败';
+      return '';
     },
 
     onAvatarClick: function(m) {
@@ -1934,6 +1951,12 @@ export default {
 .msg-image { width: 160px; height: 160px; border-radius: 8px; margin-top: 6px; margin-bottom: 6px; background-color: #23262c; }
 .msg-meme { width: 108px; height: 108px; border-radius: 10px; margin-top: 6px; margin-bottom: 6px; background-color: #23262c; }
 .msg-time { color: #818791; font-size: 11px; margin-top: 4px; }
+.msg-time-separator { flex-direction: row; align-items: center; justify-content: center; margin-top: 12px; margin-bottom: 12px; }
+.msg-time-separator-text { color: #8c929c; font-size: 11px; background-color: transparent; }
+.msg-system-row { flex-direction: row; align-items: center; justify-content: center; margin-top: 10px; margin-bottom: 10px; }
+.msg-system-text { color: #8c929c; font-size: 12px; background-color: transparent; }
+.bubble-other-cont { border-bottom-left-radius: 0px; }
+.bubble-self-cont { border-bottom-right-radius: 0px; }
 
 .chat-empty { flex: 1; justify-content: center; align-items: center; background-color: #14161a; }
 .empty-logo { font-size: 26px; margin-bottom: 12px; color: #aeb4bd; }

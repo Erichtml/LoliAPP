@@ -1682,10 +1682,22 @@ export const qqbotMixin = {
 
     fmtTime: function (ts) {
       if (!ts) return '';
-      var d = new Date(ts * 1000);
+      var d = new Date(Number(ts) * 1000);
+      if (isNaN(d.getTime())) return '';
+      var now = new Date();
+      var todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+      var dayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+      var dayDiff = Math.round((todayStart - dayStart) / 86400000);
       var h = d.getHours();
       var m = d.getMinutes();
-      return (h < 10 ? '0' : '') + h + ':' + (m < 10 ? '0' : '') + m;
+      var timeText = (h < 10 ? '0' : '') + h + ':' + (m < 10 ? '0' : '') + m;
+      if (dayDiff <= 0) return timeText;
+      if (dayDiff === 1) return '昨天';
+      if (dayDiff === 2) return '前天';
+      if (d.getFullYear() === now.getFullYear()) {
+        return (d.getMonth() + 1) + '/' + d.getDate();
+      }
+      return d.getFullYear() + '/' + (d.getMonth() + 1) + '/' + d.getDate();
     },
 
     isImageUrl: function(u) {

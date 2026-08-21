@@ -1335,8 +1335,147 @@ export const chatyMixin = {
       try { this.$qqDbase.write('chaty_chat_list', this.chatList); } catch (e) {}
     },
 
-    getAvatarUrl: function (type, id) {
-      return CHATY_AVATAR_URL + '?cache=' + id;
+    resolveChatySelfId: function (id) {
+      var value = String(id || '').trim();
+      if (!value) return value;
+      // 已带设备后缀（_rk/_a/_cvi）则保持原样
+      if (/_rk$/i.test(value) || /_a$/i.test(value) || /_cvi$/i.test(value)) return value;
+      // 服务端返回的纯 MAC：若与本机 MAC 一致，视为本机身份，补 _rk 后缀
+      var cfg = this.$chatyBgDbase ? (readChatyConfig(this.$chatyBgDbase) || {}) : {};
+      var localMac = normalizeMacAddress(cfg.transportMac || this.transportMac || '');
+      if (localMac && normalizeMacAddress(value) === localMac) return value + '_rk';
+      return value;
+    },
+
+    getChatyDeviceTag: function (id) {
+      var value = String(id || '').trim();
+      if (!value) return '';
+      if (/_rk$/i.test(value)) return 'rk';
+      if (/_cvi$/i.test(value)) return 'cvi';
+      if (/_a$/i.test(value)) return 'Android';
+      return '未知设备';
+    },
+
+    rebuildChatyAvatarUsage: function () {
+      var owners = { private: {}, group: {} };
+      var addOwner = function (target, avatar, id) {
+        var normalized = normalizeChatyAvatarUrl(avatar);
+        var sid = String(id === undefined || id === null ? '' : id);
+        if (!normalized || !sid) return;
+        var urlKey = 'url:' + normalized;
+        var idKey = 'id:' + sid;
+        if (!target[urlKey]) target[urlKey] = {};
+        target[urlKey][idKey] = true;
+      };
+
+      var online = this.onlineUsers || {};
+      for (var onlineId in online) {
+        if (!online.hasOwnProperty(onlineId)) continue;
+        addOwner(owners.private, online[onlineId] && online[onlineId].avatar, onlineId);
+      }
+
+      var friends = Array.isArray(this.friendList) ? this.friendList : [];
+      for (var i = 0; i < friends.length; i++) {
+        addOwner(owners.private, friends[i] && friends[i].avatar, friends[i] && friends[i].user_id);
+      }
+
+      var groups = Array.isArray(this.groupList) ? this.groupList : [];
+      for (var g = 0; g < groups.length; g++) {
+        var groupAvatar = normalizeChatyAvatarUrl(groups[g] && groups[g].avatar) || normalizeChatyAvatarUrl(groups[g] && groups[g].group_avatar);
+        addOwner(owners.group, groupAvatar, groups[g] && groups[g].group_id);
+      }
+
+      var usage = { private: {}, group: {} };
+      var copyOwners = function (source, target) {
+        for (var key in source) {
+          if (!source.hasOwnProperty(key)) continue;
+          target[key] = source[key];
+        }
+      };
+      copyOwners(owners.private, usage.private);
+      copyOwners(owners.group, usage.group);
+      this.avatarSourceUsage = usage;
+      return usage;
+    },
+
+    isChatyAvatarShared: function (type, id, avatar) {
+      var normalized = normalizeChatyAvatarUrl(avatar);
+      if (!normalized) return false;
+      var usage = this.avatarSourceUsage || this.rebuildChatyAvatarUsage();
+      var bucket = type === 'group' ? usage.group : usage.private;
+      var owners = bucket['url:' + normalized] || {};
+      var currentIdKey = 'id:' + String(id === undefined || id === null ? '' : id);
+      for (var ownerKey in owners) {
+        if (owners.hasOwnProperty(ownerKey) && ownerKey !== currentIdKey) return true;
+      }
+      return false;
+    },
+
+    findChatyAvatarCandidate: function (type, id, explicitAvatar) {
+      var sid = String(id === undefined || id === null ? '' : id);
+      var direct = normalizeChatyAvatarUrl(explicitAvatar);
+      if (direct && !this.isChatyAvatarShared(type, sid, direct)) return direct;
+
+      if (type === 'group') {
+        var groups = Array.isArray(this.groupList) ? this.groupList : [];
+        for (var g = 0; g < groups.length; g++) {
+          if (String(groups[g].group_id) !== sid) continue;
+          var groupAvatar = normalizeChatyAvatarUrl(groups[g].avatar) || normalizeChatyAvatarUrl(groups[g].group_avatar);
+          return this.isChatyAvatarShared('group', sid, groupAvatar) ? '' : groupAvatar;
+        }
+        return '';
+      }
+
+      var online = this.onlineUsers && this.onlineUsers[sid];
+      var onlineAvatar = normalizeChatyAvatarUrl(online && online.avatar);
+      if (onlineAvatar && !this.isChatyAvatarShared('private', sid, onlineAvatar)) return onlineAvatar;
+
+      var friends = Array.isArray(this.friendList) ? this.friendList : [];
+      for (var i = 0; i < friends.length; i++) {
+        if (String(friends[i].user_id) === sid) {
+          var friendAvatar = normalizeChatyAvatarUrl(friends[i].avatar);
+          return this.isChatyAvatarShared('private', sid, friendAvatar) ? '' : friendAvatar;
+        }
+      }
+      return '';
+    },
+
+    getAvatarUrl: function (type, id, explicitAvatar) {
+      var sid = String(id === undefined || id === null ? '' : id);
+      var key = String(type || 'private') + ':' + sid;
+      var primary = this.findChatyAvatarCandidate(type, sid, explicitAvatar);
+      var state = this.avatarLoadState && this.avatarLoadState[key];
+      if (!state || state.primary !== primary) return primary || createChatyAvatarProxyUrl(sid);
+      if (state.stage === 'fallback') return createChatyAvatarProxyUrl(sid);
+      if (state.stage === 'failed') return '';
+      return primary || createChatyAvatarProxyUrl(sid);
+    },
+
+    onChatyAvatarError: function (type, id, explicitAvatar) {
+      var sid = String(id === undefined || id === null ? '' : id);
+      var key = String(type || 'private') + ':' + sid;
+      var primary = this.findChatyAvatarCandidate(type, sid, explicitAvatar);
+      var current = this.avatarLoadState && this.avatarLoadState[key];
+      var nextStage = primary && (!current || current.primary !== primary || current.stage !== 'fallback') ? 'fallback' : 'failed';
+      var nextState = Object.assign({}, this.avatarLoadState || {});
+      nextState[key] = { primary: primary, stage: nextStage };
+      this.avatarLoadState = nextState;
+    },
+
+    resetChatyAvatarFailures: function (type, id) {
+      if (type === undefined || id === undefined) {
+        this.avatarLoadState = {};
+        return;
+      }
+      var key = String(type || 'private') + ':' + String(id);
+      var nextState = Object.assign({}, this.avatarLoadState || {});
+      delete nextState[key];
+      this.avatarLoadState = nextState;
+    },
+
+    getChatyAvatarInitial: function (name) {
+      var text = String(name || '').trim();
+      return text ? Array.from(text)[0] : '?';
     },
 
     isCurrent: function (c) {
