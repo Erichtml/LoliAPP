@@ -1,5 +1,6 @@
 #include "Spell/Spell.h"
 #include "Spell/DictData.h"
+#include "Spell/RimeResources.h"
 #include <sstream>
 #include <vector>
 #include <algorithm>
@@ -10,6 +11,15 @@
 #include <fstream>
 #include <unordered_set>
 #include <unordered_map>
+#include <rime_api.h>
+#include <experimental/filesystem>
+#include <atomic>
+#include <thread>
+#include <mutex>
+#include <cstring>
+#include <dlfcn.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 // 标准拼音集合（用于输入串切分），来源: spell/ime.js 的 PY 键
 static const char* kValidPinyins[] = {
@@ -68,6 +78,222 @@ struct DictEntry {
     size_t charCount;  // 汉字数量
 };
 
+// ---- Rime 引擎封装（内化到 Spell，不暴露给 JS 层）----
+// 精简自 rimeKey/jsapi/src/RimeIme/RimeIme.cpp 的 RimeEngine，
+// 去掉 session 管理，只提供 search(input, isT9) → 候选词列表。
+namespace {
+namespace rfs = std::experimental::filesystem;
+
+constexpr const char* kRimeDataVersion = "wanxiang-pure-17.2.5+loli.1";
+constexpr const char* kRimeFullSchema = "loli_wanxiang_pure";
+constexpr const char* kRimeT9Schema = "loli_wanxiang_t9";
+
+class RimeEngineWrapper {
+public:
+    static RimeEngineWrapper& Instance() {
+        static RimeEngineWrapper instance;
+        return instance;
+    }
+
+    void Start() {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (started_ || ready_ || error_) return;
+        started_ = true;
+        worker_ = std::thread([this]() { Initialize(); });
+    }
+
+    bool IsReady() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return ready_;
+    }
+
+    bool HasError() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return error_;
+    }
+
+    std::string Status() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (ready_) return "ready";
+        if (error_) return "error:" + errorCategory_;
+        if (started_) return "starting";
+        return "idle";
+    }
+
+    std::vector<std::string> Search(const std::string& input, bool isT9, int limit = 50) {
+        std::vector<std::string> results;
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!ready_ || !api_) return results;
+        if (input.empty()) return results;
+
+        RimeSessionId session = api_->create_session();
+        if (!session) return results;
+
+        const char* schema = isT9 ? kRimeT9Schema : kRimeFullSchema;
+        if (!api_->select_schema(session, schema)) {
+            api_->destroy_session(session);
+            return results;
+        }
+
+        // 用 set_input 一次性输入整个拼音串
+        if (!api_->set_input || !api_->set_input(session, input.c_str())) {
+            // 回退：逐字符模拟按键
+            for (unsigned char c : input) {
+                if (c >= 'a' && c <= 'z') api_->process_key(session, c, 0);
+                else if (c >= '0' && c <= '9') api_->process_key(session, c, 0);
+            }
+        }
+
+        RimeContext context = {};
+        RIME_STRUCT_INIT(RimeContext, context);
+        if (api_->get_context(session, &context)) {
+            int count = std::max(0, std::min(limit, context.menu.num_candidates));
+            for (int i = 0; i < count; ++i) {
+                if (context.menu.candidates[i].text) {
+                    results.push_back(context.menu.candidates[i].text);
+                }
+            }
+            api_->free_context(&context);
+        }
+
+        api_->destroy_session(session);
+        return results;
+    }
+
+    void Reload() {
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (worker_.joinable()) worker_.join();
+            if (api_ && ready_) {
+                api_->finalize();
+                api_ = nullptr;
+            }
+            ready_ = false;
+            error_ = false;
+            started_ = false;
+            errorCategory_.clear();
+        }
+        Start();
+    }
+
+    void Release() {
+        cancelRequested_.store(true);
+        std::thread joiner;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (worker_.joinable()) joiner = std::move(worker_);
+        }
+        if (joiner.joinable()) joiner.join();
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (api_) {
+            api_->finalize();
+            api_ = nullptr;
+        }
+        ready_ = false;
+        started_ = false;
+        error_ = false;
+    }
+
+private:
+    RimeEngineWrapper() = default;
+
+    void Initialize() {
+        std::string error;
+        rfs::path slotRoot = ResolveSlotRoot(error);
+
+        loli::rime::ResourcePaths resources;
+        if (error.empty()) {
+            bool prepared = loli::rime::PrepareBundledResources(
+                slotRoot, kRimeDataVersion, cancelRequested_,
+                [](const loli::rime::ResourceStatus& status) {
+                    std::fprintf(stderr,
+                        "[Spell/Rime] source=%s state=%s progress=%d\n",
+                        status.source.c_str(), status.state.c_str(), status.progress);
+                },
+                &resources, &error);
+            if (!prepared && error.empty()) error = "resource_unavailable";
+        }
+
+        rfs::path user = "/userdisk/loliapp/rime/user";
+        rfs::path staging = "/userdisk/loliapp/rime/staging";
+        std::error_code ec;
+        if (error.empty()) {
+            rfs::create_directories(user, ec);
+            rfs::create_directories(staging, ec);
+            ::chmod(user.c_str(), 0700);
+            ::chmod(staging.c_str(), 0700);
+        }
+
+        RimeApi* api = nullptr;
+        if (error.empty()) {
+            api = rime_get_api();
+            if (!api) error = "api_unavailable";
+        }
+        if (error.empty()) {
+            RimeTraits traits = {};
+            RIME_STRUCT_INIT(RimeTraits, traits);
+            std::string sharedStr = resources.shared.string();
+            std::string prebuiltStr = resources.prebuilt.string();
+            std::string userStr = user.string();
+            std::string stagingStr = staging.string();
+            traits.shared_data_dir = sharedStr.c_str();
+            traits.prebuilt_data_dir = prebuiltStr.c_str();
+            traits.user_data_dir = userStr.c_str();
+            traits.staging_dir = stagingStr.c_str();
+            traits.distribution_name = "LoliAPP";
+            traits.distribution_code_name = "LoliAPP";
+            traits.distribution_version = "1.12.117";
+            traits.app_name = "rime.loliapp";
+            traits.min_log_level = 3;
+            traits.log_dir = "";
+            api->setup(&traits);
+            api->initialize(&traits);
+            RimeSessionId probe = api->create_session();
+            if (!probe || !api->select_schema(probe, kRimeFullSchema)) error = "schema_unavailable";
+            if (probe) api->destroy_session(probe);
+            if (!error.empty()) api->finalize();
+        }
+
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (error.empty()) {
+            api_ = api;
+            ready_ = true;
+        } else {
+            api_ = nullptr;
+            error_ = true;
+            errorCategory_ = error;
+        }
+        started_ = false;
+    }
+
+    rfs::path ResolveSlotRoot(std::string& error) const {
+        Dl_info info = {};
+        if (!dladdr(reinterpret_cast<void*>(rime_get_api), &info) || !info.dli_fname) {
+            error = "slot_path";
+            return {};
+        }
+        rfs::path library = rfs::absolute(info.dli_fname);
+        std::error_code ec;
+        if (rfs::is_symlink(library, ec)) {
+            rfs::path resolved = rfs::read_symlink(library, ec);
+            if (!resolved.empty()) library = resolved;
+        }
+        rfs::path root = library.parent_path().parent_path();
+        if (root.empty()) error = "slot_path";
+        return root;
+    }
+
+    mutable std::mutex mutex_;
+    std::atomic<bool> cancelRequested_{false};
+    bool started_ = false;
+    bool ready_ = false;
+    bool error_ = false;
+    std::string errorCategory_;
+    RimeApi* api_ = nullptr;
+    std::thread worker_;
+};
+}  // namespace
+
 class SpellEngine {
 public:
     static SpellEngine& Instance() {
@@ -106,6 +332,8 @@ public:
         BuildIndexes();
         loaded = entries.size() > 0;
         lastError = loaded ? "" : "no entries";
+        // 词库加载后异步启动 Rime 引擎（万象词库）
+        RimeEngineWrapper::Instance().Start();
         return loaded;
     }
 
@@ -127,7 +355,13 @@ public:
 
         if (cleanInput.empty()) return results;
 
-        // 尝试搜索，如果没有结果则回退：完整前缀 → 词级组合 → 去尾字符重试
+        // 优先使用 Rime 引擎（万象词库），未就绪或无结果时回退内嵌词库
+        if (RimeEngineWrapper::Instance().IsReady()) {
+            results = RimeEngineWrapper::Instance().Search(cleanInput, isT9, limit);
+            if (!results.empty()) return results;
+        }
+
+        // 回退：完整前缀 → 词级组合 → 去尾字符重试
         std::string searchInput = cleanInput;
         while (!searchInput.empty()) {
             results = SearchInternal(searchInput, isT9, limit);
@@ -148,6 +382,7 @@ public:
         ss << " Count:" << entries.size();
         ss << " Source:" << dictSource_;
         ss << " WordKeys:" << wordByPinyin_.size();
+        ss << " Rime:" << RimeEngineWrapper::Instance().Status();
         if (!lastError.empty()) {
             ss << " Err:" << lastError;
         }
@@ -179,10 +414,10 @@ public:
     bool Reload() {
         loaded = false;
         entries.clear();
-        // singleCharBest_ 持有指向 entries 元素的指针，必须一并重置，
-        // 否则 EnsurePinyinData 的非空守卫会跳过重建，留下悬垂指针
         validSet_.clear();
         singleCharBest_.clear();
+        // 重启 Rime 引擎（词库可能已更新）
+        RimeEngineWrapper::Instance().Reload();
         return LoadDictionary();
     }
 

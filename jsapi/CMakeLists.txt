@@ -57,11 +57,18 @@ if(NOT DEFINED DEPS_ROOT)
     set(DEPS_ROOT "${CMAKE_SOURCE_DIR}/lib")
 endif()
 
+# Rime 依赖（librime/boost/leveldb/marisa/opencc/yaml-cpp/miniz）静态库
+# 供 Spell 引擎内部调用 librime API
+if(NOT DEFINED RIME_DEPS_ROOT)
+    set(RIME_DEPS_ROOT "${DEPS_ROOT}/rime")
+endif()
+
 set(CMAKE_FIND_ROOT_PATH
     "${TOOLCHAIN_TARGET_DIR}/libc"
     "${TOOLCHAIN_TARGET_DIR}/sysroot"
     "${TOOLCHAIN_TARGET_DIR}"
     "${DEPS_ROOT}/lib"
+    "${RIME_DEPS_ROOT}/lib"
 )
 
 # 5. 【修复红色高亮：用系统shell的echo -e，兼容所有cmake版本，无命令报错】
@@ -107,14 +114,24 @@ else()
 endif()
 
 include_directories(${DEPS_ROOT}/include)
+include_directories(${RIME_DEPS_ROOT}/include)
 
 # 项目本地库，只在项目目录找，不碰工具链系统库
 find_library(CURL_LIBRARY curl PATHS ${DEPS_ROOT}/lib NO_DEFAULT_PATH REQUIRED)
 find_library(SQLITE_LIBRARY sqlite3 PATHS ${DEPS_ROOT}/lib NO_DEFAULT_PATH REQUIRED)
+find_library(RIME_LIBRARY rime PATHS ${RIME_DEPS_ROOT}/lib NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+find_library(RIME_BOOST_REGEX_LIBRARY boost_regex PATHS ${RIME_DEPS_ROOT}/lib NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+find_library(RIME_LEVELDB_LIBRARY leveldb PATHS ${RIME_DEPS_ROOT}/lib NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+find_library(RIME_MARISA_LIBRARY marisa PATHS ${RIME_DEPS_ROOT}/lib NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+find_library(RIME_OPENCC_LIBRARY opencc PATHS ${RIME_DEPS_ROOT}/lib NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+find_library(RIME_YAML_LIBRARY yaml-cpp PATHS ${RIME_DEPS_ROOT}/lib NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+find_library(RIME_MINIZ_LIBRARY miniz PATHS ${RIME_DEPS_ROOT}/lib NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+find_library(RIME_GLOG_LIBRARY glog PATHS ${RIME_DEPS_ROOT}/lib NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
 link_directories(${IOT_UI_SDK_PATH}/lib)
 
 message("CURL_LIBRARY: ${CURL_LIBRARY}")
 message("SQLITE_LIBRARY: ${SQLITE_LIBRARY}")
+message("RIME_LIBRARY: ${RIME_LIBRARY}")
 
 set(CMAKE_CXX_STANDARD 17)
 add_compile_options(-Wall -Werror=return-type -Wno-psabi)
@@ -167,6 +184,14 @@ target_link_libraries(${LIB_NAME} PRIVATE
     ${MID_LIB_NAME}
     ${CURL_LIBRARY}
     ${SQLITE_LIBRARY}
+    ${RIME_LIBRARY}
+    ${RIME_BOOST_REGEX_LIBRARY}
+    ${RIME_LEVELDB_LIBRARY}
+    ${RIME_MARISA_LIBRARY}
+    ${RIME_OPENCC_LIBRARY}
+    ${RIME_YAML_LIBRARY}
+    ${RIME_MINIZ_LIBRARY}
+    ${RIME_GLOG_LIBRARY}
     pthread
     dl
     -Wl,-unresolved-symbols=ignore-all
@@ -177,3 +202,8 @@ target_link_options(${LIB_NAME} PRIVATE
     -fno-use-linker-plugin
     -Wl,--sysroot=${CMAKE_SYSROOT}
 )
+
+# GCC 7.x <experimental/filesystem> 需要 libstdc++fs 链接
+if(DETECTED_PROCESSOR STREQUAL "aarch64")
+    target_link_options(${LIB_NAME} PRIVATE -lstdc++fs)
+endif()
