@@ -140,9 +140,16 @@ set_target_properties(${MID_LIB_NAME} PROPERTIES POSITION_INDEPENDENT_CODE ON)
 # ==============================================
 if(DETECTED_PROCESSOR STREQUAL "aarch64")
     file(GLOB_RECURSE SOURCES "${JSAPI_SRC_DIR}/*.cpp")
+    # RimeIme 由 rimeKey/ 独立工程构建（依赖 librime/leveldb/marisa 等，
+    # 且 x7 工具链 GCC 7 无 <filesystem> 头），主桥接库不编译
+    file(GLOB_RECURSE RIME_IME_SOURCES "${JSAPI_SRC_DIR}/RimeIme/*.cpp")
+    list(REMOVE_ITEM SOURCES ${RIME_IME_SOURCES})
 else()
     file(GLOB_RECURSE BASE_SOURCES "${JSAPI_BASE_DIR}/*.cpp")
     file(GLOB_RECURSE S6_SOURCES  "${JSAPI_S6_DIR}/*.cpp")
+    # RimeIme 由 rimeKey/ 独立工程构建，主桥接库不编译
+    file(GLOB_RECURSE RIME_IME_BASE_SOURCES "${JSAPI_BASE_DIR}/RimeIme/*.cpp")
+    list(REMOVE_ITEM BASE_SOURCES ${RIME_IME_BASE_SOURCES})
     # src_s6 同名文件覆盖 src 版本
     foreach(S6_FILE ${S6_SOURCES})
         file(RELATIVE_PATH REL_PATH "${JSAPI_S6_DIR}" "${S6_FILE}")

@@ -1449,7 +1449,8 @@ static long long readAudioProcessGroupCpuMs(pid_t pgid) {
     struct dirent* de;
     while ((de = readdir(dir)) != nullptr) {
         if (de->d_name[0] < '0' || de->d_name[0] > '9') continue;
-        char p[64];
+        // d_name 最长 255 字节，需留足空间避免 -Wformat-truncation 截断
+        char p[320];
         snprintf(p, sizeof(p), "/proc/%s/stat", de->d_name);
         FILE* f = fopen(p, "r");
         if (!f) continue;

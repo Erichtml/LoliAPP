@@ -502,6 +502,7 @@ export const qqbotMixin = {
       this.disconnectWS();
     }
     this.flushQQConnectionRecords();
+    this.flushChatMessagesSaves();
   },
 
   methods: {
@@ -785,23 +786,37 @@ export const qqbotMixin = {
     normalizeStoredMessage: function (message) {
       if (!message || typeof message !== 'object' || Array.isArray(message)) return null;
       var rawPacket = message.rawPacket && typeof message.rawPacket === 'object' ? message.rawPacket : null;
-      var rawSource = rawPacket && rawPacket.message !== undefined
-        ? rawPacket.message
-        : message.rawMessage !== undefined
-          ? message.rawMessage
-          : message.parts;
-      var parsedParts = normalizeMessageParts(rawSource, rawPacket || message);
-      var parsedPreview = rawSource !== undefined && rawSource !== null
-        ? getOneBotTextPreview(rawSource, rawPacket || message)
-        : '';
-      if (!parsedParts.length && Array.isArray(message.parts)) {
-        parsedParts = normalizeMessageParts(message.parts, rawPacket || message);
+      // 当前 schema 的持久化数据已含解析结果（parts/text），直接复用；
+      // 仅旧 schema（parts 格式可能不同）才回退重解析。
+      // 旧版对每条消息重跑 CQ 解析 + 预览提取 + 两次大载荷 JSON.stringify，
+      // 上千条消息时打开会话即冻结——这是加载卡顿的主因。
+      var partsUsable = Array.isArray(message.parts) && message.parts.length > 0
+        && Number(message.schemaVersion || 0) >= QQBOT_MESSAGE_SCHEMA_VERSION;
+      var parsedParts = partsUsable ? message.parts : null;
+      var text = this.qqSafeString(message.text || '');
+      if (!parsedParts || !text) {
+        var rawSource = rawPacket && rawPacket.message !== undefined
+          ? rawPacket.message
+          : message.rawMessage !== undefined
+            ? message.rawMessage
+            : null;
+        if (rawSource !== undefined && rawSource !== null) {
+          if (!parsedParts) parsedParts = normalizeMessageParts(rawSource, rawPacket || message);
+          if (!text) {
+            var preview = getOneBotTextPreview(rawSource, rawPacket || message);
+            if (preview && preview !== '[消息]') text = preview;
+          }
+        }
+      }
+      if (!parsedParts || !parsedParts.length) {
+        if (Array.isArray(message.parts)) parsedParts = normalizeMessageParts(message.parts, rawPacket || message);
+        else parsedParts = [];
       }
       var normalized = {
         schemaVersion: QQBOT_MESSAGE_SCHEMA_VERSION,
         senderName: this.qqSafeString(message.senderName || message.senderId || ''),
         senderId: this.qqSafeString(message.senderId || ''),
-        text: parsedPreview && parsedPreview !== '[消息]' ? parsedPreview : this.qqSafeString(message.text || '') || parsedPreview,
+        text: text,
         msgId: message.msgId === undefined || message.msgId === null ? null : this.qqSafeString(message.msgId),
         localId: this.qqSafeString(message.localId || ''),
         sendStatus: this.qqSafeString(message.sendStatus || ''),
@@ -812,12 +827,57 @@ export const qqbotMixin = {
       if (message.isRecalled === true || message.recalled === true) normalized.isRecalled = true;
       if (message.sendError) normalized.sendError = this.qqSafeString(message.sendError);
       if (message.fingerprint) normalized.fingerprint = this.qqSafeString(message.fingerprint);
-      if (this.qqIsSafeRawPayload(message.rawMessage)) normalized.rawMessage = message.rawMessage;
-      if (this.qqIsSafeRawPayload(message.rawPacket)) normalized.rawPacket = message.rawPacket;
+      // 载荷大小校验只需在入库（新消息）时做；加载自家 DB 的数据直接保留，
+      // 否则每条消息两次 stringify 大载荷，且旧数据会被静默丢弃
+      if (message.rawMessage !== undefined && message.rawMessage !== null) normalized.rawMessage = message.rawMessage;
+      if (rawPacket) normalized.rawPacket = message.rawPacket;
       return normalized;
     },
 
     saveChatMessagesToDB: function (chatType, chatId) {
+      // 防抖入口：消息风暴/刷屏期间合并为一次落盘（旧版每条消息都全量
+      // 序列化 ~500 条 + 拷贝全部消息对象，是收消息时卡顿的主因）。
+      // 真正的写库在 _saveChatMessagesToDBNow 中，fire 时重读 messageStore，
+      // 防抖窗口内新到的消息一并写入。
+      if (!this.$qqDbase || !this.dbInitialized) return;
+      var key = chatType + '_' + chatId;
+      if (!this._msgSavePending) this._msgSavePending = {};
+      if (this._msgSavePending[key]) return;
+      var self = this;
+      this._msgSavePending[key] = {
+        chatType: chatType,
+        chatId: chatId,
+        timer: setTimeout(function () {
+          var pend = self._msgSavePending;
+          if (pend && pend[key]) { clearTimeout(pend[key].timer); delete pend[key]; }
+          self._saveChatMessagesToDBNow(chatType, chatId);
+        }, 1200)
+      };
+    },
+
+    // 立即落盘（跳过防抖），页面销毁等需要保证数据落地的时机调用
+    flushChatMessagesSaves: function (chatType, chatId) {
+      if (!this._msgSavePending) return;
+      var pend = this._msgSavePending;
+      if (chatType !== undefined && chatId !== undefined) {
+        var key = chatType + '_' + chatId;
+        if (pend[key]) {
+          clearTimeout(pend[key].timer);
+          delete pend[key];
+          this._saveChatMessagesToDBNow(chatType, chatId);
+        }
+        return;
+      }
+      for (var k in pend) {
+        if (!Object.prototype.hasOwnProperty.call(pend, k)) continue;
+        var entry = pend[k];
+        clearTimeout(entry.timer);
+        delete pend[k];
+        this._saveChatMessagesToDBNow(entry.chatType, entry.chatId);
+      }
+    },
+
+    _saveChatMessagesToDBNow: function (chatType, chatId) {
       if (!this.$qqDbase || !this.dbInitialized) return;
       try {
         var key = chatType + '_' + chatId;
@@ -1493,6 +1553,8 @@ export const qqbotMixin = {
       var item = msgArray[idx] || {};
       item.text = '[已撤回]';
       item.parts = [{ type: 'text', text: '[已撤回]' }];
+      // 撤回替换了 parts，必须同时失效渲染缓存，否则气泡仍显示原内容
+      item._renderParts = null;
       item.isRecalled = true;
       item.sendStatus = 'sent';
       delete item.sendError;
@@ -1800,6 +1862,13 @@ export const qqbotMixin = {
       // rawMessage/rawPacket 创建后不再变化（撤回只改 text/parts/isRecalled 标志），
       // 缓存按消息对象隔离，安全。
       if (m && Array.isArray(m._renderParts)) return m._renderParts;
+      // 当前 schema 的 parts 是入库时由同一解析器从 rawMessage 生成的结果，
+      // 直接复用，避免打开会话后的首屏渲染对每条消息再跑一遍 CQ 解析
+      if (m && Number(m.schemaVersion || 0) >= QQBOT_MESSAGE_SCHEMA_VERSION
+          && Array.isArray(m.parts) && m.parts.length > 0) {
+        m._renderParts = m.parts;
+        return m.parts;
+      }
       var result = this._parseMsgPartsUncached(m);
       if (m) { try { m._renderParts = result; } catch (e) {} }
       return result;
@@ -1932,6 +2001,9 @@ export const qqBgMixin = {
         this._qqFgActive = true;
         // ★改动2: 前台打开时清桌面通知
         this.clearQQDesktopMessages();
+        // 立即落盘缓冲消息：前台页面即将读 DB（打开会话/会话列表），
+        // 消除缓冲窗口内到达的消息对前台读取的短暂不可见
+        this.flushBgMsgBuffer();
         this._resetQQBgLoopTimers();
         this._pushStateToFg();
       } else if (payload.action === 'fg_closed') {
@@ -2109,6 +2181,7 @@ export const qqBgMixin = {
       this.syncQQBgState();
       this._pushStateToFg();
       this.flushQQBgConnectionRecords();
+      this.flushBgMsgBuffer();
     },
 
     scheduleQQBgReconnect: function () {
@@ -2248,18 +2321,144 @@ export const qqBgMixin = {
       } catch(e) {}
     },
 
+    // 后台 selfId 短缓存：ob_ws_config 前台也会写（saveSettings），
+    // 不能永久缓存；消息风暴时省去每条消息一次 dbase 读
+    _getBgSelfId: function () {
+      var now = Date.now();
+      if (this._bgSelfId !== undefined && now - (this._bgSelfIdAt || 0) < 5000) return this._bgSelfId;
+      var selfId = '';
+      if (this.$qqBgDbase) {
+        try { selfId = (this.$qqBgDbase.read('ob_ws_config') || {}).selfId || ''; } catch (e) {}
+      }
+      this._bgSelfId = selfId;
+      this._bgSelfIdAt = now;
+      return selfId;
+    },
+
+    // 群/好友名称映射缓存：ob_bg_friends / ob_bg_groups 只有本引擎的
+    // echo 处理器写入，写入时失效即可。原实现每条消息都整表读取线性查找
+    _bgChatNameOf: function (isGroup, chatId, fallbackName) {
+      var db = this.$qqBgDbase;
+      if (!db) return isGroup ? '群' + chatId : (fallbackName || chatId);
+      try {
+        if (isGroup) {
+          if (!this._bgGroupNameMap) {
+            var map = {};
+            var groups = db.read('ob_bg_groups') || [];
+            for (var i = 0; i < groups.length; i++) {
+              if (groups[i] && groups[i].group_id !== undefined) map[String(groups[i].group_id)] = groups[i].group_name || '';
+            }
+            this._bgGroupNameMap = map;
+          }
+          return this._bgGroupNameMap[String(chatId)] || '群' + chatId;
+        }
+        if (!this._bgFriendNameMap) {
+          var fmap = {};
+          var friends = db.read('ob_bg_friends') || [];
+          for (var j = 0; j < friends.length; j++) {
+            if (friends[j] && friends[j].user_id !== undefined) fmap[String(friends[j].user_id)] = friends[j].remark || friends[j].nickname || '';
+          }
+          this._bgFriendNameMap = fmap;
+        }
+        return this._bgFriendNameMap[String(chatId)] || fallbackName || chatId;
+      } catch (e) {
+        return isGroup ? '群' + chatId : (fallbackName || chatId);
+      }
+    },
+
+    // DB 尾部去重复核（flush 时用）：前台引擎可能在后台缓冲期间写过同一会话
+    _bgMsgIsDupInArray: function (msgs, m) {
+      var start = Math.max(0, msgs.length - 50);
+      for (var k = msgs.length - 1; k >= start; k--) {
+        var ex = msgs[k];
+        if (!ex) continue;
+        if (m.msgId !== null && m.msgId !== undefined) {
+          if (ex.msgId === m.msgId) return true;
+        } else if (String(ex.senderId || '') === String(m.senderId || '') && Number(ex.time || 0) === Number(m.time || 0) && String(ex.fingerprint || '') === String(m.fingerprint || '')) {
+          return true;
+        }
+      }
+      return false;
+    },
+
+    _queueBgMsgFlush: function () {
+      if (this._bgMsgFlushTimer) return;
+      var self = this;
+      this._bgMsgFlushTimer = setTimeout(function () {
+        self._bgMsgFlushTimer = null;
+        self.flushBgMsgBuffer();
+      }, 1500);
+    },
+
+    // 把后台缓冲的消息与会话列表聚合更新落盘。
+    // 旧实现每条消息：读+写 ob_msg_*（≤500 条含 rawPacket 的整表）、
+    // 读+写 ob_chat_list、读 ob_ws_config、读 ob_bg_groups/friends——
+    // 消息风暴时写放大严重。现在消息到达只更新内存，攒批 1.5s 统一落盘；
+    // flush 时对 DB 尾部复核去重（前台引擎可能写过），语义与旧版一致。
+    flushBgMsgBuffer: function () {
+      if (this._bgMsgFlushTimer) { clearTimeout(this._bgMsgFlushTimer); this._bgMsgFlushTimer = null; }
+      var db = this.$qqBgDbase;
+      if (!db) return;
+      var buf = this._bgMsgBuf || {};
+      var agg = this._bgChatAgg || {};
+      try {
+        for (var key in buf) {
+          if (!Object.prototype.hasOwnProperty.call(buf, key)) continue;
+          var entry = buf[key];
+          delete buf[key];
+          if (!entry || !entry.msgs.length) continue;
+          var msgs = [];
+          try { msgs = db.read('ob_msg_' + key) || []; } catch (e) {}
+          if (!Array.isArray(msgs)) msgs = [];
+          for (var i = 0; i < entry.msgs.length; i++) {
+            var m = entry.msgs[i];
+            if (this._bgMsgIsDupInArray(msgs, m)) continue;
+            msgs.push(m);
+          }
+          if (msgs.length > 500) msgs = msgs.slice(-500);
+          db.write('ob_msg_' + key, msgs);
+        }
+
+        var hasAgg = false;
+        for (var ak in agg) { if (Object.prototype.hasOwnProperty.call(agg, ak)) { hasAgg = true; break; } }
+        if (hasAgg) {
+          var chatList = [];
+          try { chatList = db.read('ob_chat_list') || []; } catch (e) {}
+          if (!Array.isArray(chatList)) chatList = [];
+          for (var ck in agg) {
+            if (!Object.prototype.hasOwnProperty.call(agg, ck)) continue;
+            var a = agg[ck];
+            delete agg[ck];
+            var found = -1;
+            for (var n = 0; n < chatList.length; n++) {
+              if (String(chatList[n].id) === String(a.chatId) && chatList[n].type === a.chatType) { found = n; break; }
+            }
+            if (found >= 0) {
+              chatList[found].lastMsg = a.lastMsg;
+              chatList[found].lastTime = a.lastTime;
+              chatList[found].name = a.chatName;
+              chatList[found].unread = (chatList[found].unread || 0) + a.unreadDelta;
+              if (found > 0) {
+                var item = chatList.splice(found, 1)[0];
+                chatList.unshift(item);
+              }
+            } else {
+              chatList.unshift({
+                id: a.chatId, name: a.chatName, type: a.chatType,
+                lastMsg: a.lastMsg, lastTime: a.lastTime, unread: a.unreadDelta, noticeEnabled: false
+              });
+            }
+          }
+          db.write('ob_chat_list', chatList);
+        }
+      } catch (e) {}
+    },
+
     handleQQBgMessage: function (data) {
       var isGroup = data.message_type === 'group';
       var chatType = isGroup ? 'group' : 'private';
 
-      var selfId = '';
-      if (this.$qqBgDbase) {
-        try {
-          var config = this.$qqBgDbase.read('ob_ws_config') || {};
-          selfId = config.selfId || '';
-        } catch(e) {}
-      }
-
+      var selfId = this._getBgSelfId();
       var senderId = String(data.user_id || '');
       var isSelf = senderId === selfId;
       // 私聊中发送者为自己时（其他设备发的消息），会话 ID 取对端 target_id
@@ -2271,24 +2470,7 @@ export const qqBgMixin = {
       var textPreview = this.qqExtractText(data.message);
       var parts = this.qqParseMessageParts(data.message, data);
 
-      var chatName = '';
-      if (isGroup) {
-        try {
-          var groups = this.$qqBgDbase.read('ob_bg_groups') || [];
-          for (var i = 0; i < groups.length; i++) {
-            if (String(groups[i].group_id) === chatId) { chatName = groups[i].group_name || ''; break; }
-          }
-        } catch(e) {}
-        if (!chatName) chatName = '群' + chatId;
-      } else {
-        try {
-          var friends = this.$qqBgDbase.read('ob_bg_friends') || [];
-          for (var j = 0; j < friends.length; j++) {
-            if (String(friends[j].user_id) === chatId) { chatName = friends[j].remark || friends[j].nickname || ''; break; }
-          }
-        } catch(e) {}
-        if (!chatName) chatName = senderName || chatId;
-      }
+      var chatName = this._bgChatNameOf(isGroup, chatId, senderName);
 
       var msgId = data.message_id;
       var time = data.time || Math.floor(Date.now() / 1000);
@@ -2310,53 +2492,34 @@ export const qqBgMixin = {
 
       if (this.$qqBgDbase) {
         try {
-          var msgKey = 'ob_msg_' + chatType + '_' + chatId;
-          var msgs = this.$qqBgDbase.read(msgKey) || [];
-
-          var isDup = false;
-          if (msgId !== undefined && msgId !== null) {
-            for (var k = msgs.length - 1; k >= Math.max(0, msgs.length - 50); k--) {
-              if (msgs[k].msgId === String(msgId)) { isDup = true; break; }
-            }
-          } else {
-            for (var m = msgs.length - 1; m >= Math.max(0, msgs.length - 50); m--) {
-              var existing = msgs[m];
-              if (!existing) continue;
-              if (String(existing.senderId || '') === senderId && Number(existing.time || 0) === Number(time || 0) && String(existing.fingerprint || '') === msgObj.fingerprint) {
-                isDup = true;
-                break;
-              }
-            }
-          }
-
+          var key = chatType + '_' + chatId;
+          // 内存去重（近期环形记录），不再每条消息读整表复核
+          var dedupId = (msgId !== undefined && msgId !== null)
+            ? 'i' + String(msgId)
+            : 'f' + senderId + '|' + Number(time || 0) + '|' + msgObj.fingerprint;
+          if (!this._bgSeenIds) this._bgSeenIds = {};
+          var seen = this._bgSeenIds[key];
+          if (!seen) { seen = []; this._bgSeenIds[key] = seen; }
+          var isDup = seen.indexOf(dedupId) !== -1;
           if (!isDup) {
-            msgs.push(msgObj);
-            if (msgs.length > 500) msgs = msgs.slice(-500);
-            this.$qqBgDbase.write(msgKey, msgs);
+            seen.push(dedupId);
+            if (seen.length > 80) seen.shift();
+
+            if (!this._bgMsgBuf) this._bgMsgBuf = {};
+            var buf = this._bgMsgBuf[key];
+            if (!buf) { buf = { chatType: chatType, chatId: chatId, msgs: [] }; this._bgMsgBuf[key] = buf; }
+            if (buf.msgs.length < 200) buf.msgs.push(msgObj);
           }
 
-          var chatList = this.$qqBgDbase.read('ob_chat_list') || [];
-          var found = -1;
-          for (var n = 0; n < chatList.length; n++) {
-            if (String(chatList[n].id) === chatId && chatList[n].type === chatType) { found = n; break; }
-          }
-
-          if (found >= 0) {
-            chatList[found].lastMsg = textPreview;
-            chatList[found].lastTime = time;
-            chatList[found].name = chatName;
-            chatList[found].unread = isSelf ? (chatList[found].unread || 0) : (chatList[found].unread || 0) + 1;
-            if (found > 0) {
-              var item = chatList.splice(found, 1)[0];
-              chatList.unshift(item);
-            }
-          } else {
-            chatList.unshift({
-              id: chatId, name: chatName, type: chatType,
-              lastMsg: textPreview, lastTime: time, unread: isSelf ? 0 : 1, noticeEnabled: false
-            });
-          }
-          this.$qqBgDbase.write('ob_chat_list', chatList);
+          // 会话列表聚合更新（含重复消息——与旧版行为一致）
+          if (!this._bgChatAgg) this._bgChatAgg = {};
+          var agg = this._bgChatAgg[key];
+          if (!agg) { agg = { chatType: chatType, chatId: chatId, chatName: chatName, lastMsg: '', lastTime: 0, unreadDelta: 0 }; this._bgChatAgg[key] = agg; }
+          agg.lastMsg = textPreview;
+          agg.lastTime = time;
+          agg.chatName = chatName;
+          if (!isSelf) agg.unreadDelta += 1;
+          this._queueBgMsgFlush();
 
           if (!isSelf) this.qqBgUnread++;
 
@@ -2381,6 +2544,8 @@ export const qqBgMixin = {
           config.selfNick = data.data.nickname || '';
           this.qqBgNick = config.selfNick;
           this.$qqBgDbase.write('ob_ws_config', config);
+          this._bgSelfId = config.selfId;   // 同步刷新 selfId 缓存
+          this._bgSelfIdAt = Date.now();
         } catch(e) {}
         this._pushStateToFg();
       }
@@ -2393,9 +2558,11 @@ export const qqBgMixin = {
           // handled
         } else if (data.echo === 'e_friends' && Array.isArray(data.data)) {
           this.$qqBgDbase.write('ob_bg_friends', data.data);
+          this._bgFriendNameMap = null;  // 名称映射缓存失效
           this._pushListToFg('friend_list', data.data);
         } else if (data.echo === 'e_groups' && Array.isArray(data.data)) {
           this.$qqBgDbase.write('ob_bg_groups', data.data);
+          this._bgGroupNameMap = null;
           this._pushListToFg('group_list', data.data);
         }
       } catch(e) {}

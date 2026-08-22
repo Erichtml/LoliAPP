@@ -789,6 +789,7 @@ export const chatyMixin = {
 
   beforeDestroy: function () {
     this._stopBgSync();
+    this.flushChatMessagesSaves();
   },
 
   methods: {
@@ -1284,6 +1285,49 @@ export const chatyMixin = {
     },
 
     saveChatMessagesToDB: function (chatType, chatId) {
+      // 防抖入口：聊天消息按 200 条/分片持久化，旧版每条消息都把
+      // 已加载的全部分片重写一遍——加载的历史越多，收一条消息越卡。
+      // 合并为每 1.2s 最多一次；真正的写库在 _saveChatMessagesToDBNow，
+      // fire 时重读 messageStore 与窗口状态，防抖窗口内的消息一并写入。
+      if (!this.$qqDbase || !this.dbInitialized) return;
+      var key = chatType + '_' + chatId;
+      if (!this._msgSavePending) this._msgSavePending = {};
+      if (this._msgSavePending[key]) return;
+      var self = this;
+      this._msgSavePending[key] = {
+        chatType: chatType,
+        chatId: chatId,
+        timer: setTimeout(function () {
+          var pend = self._msgSavePending;
+          if (pend && pend[key]) { clearTimeout(pend[key].timer); delete pend[key]; }
+          self._saveChatMessagesToDBNow(chatType, chatId);
+        }, 1200)
+      };
+    },
+
+    // 立即落盘（跳过防抖），页面销毁等需要保证数据落地的时机调用
+    flushChatMessagesSaves: function (chatType, chatId) {
+      if (!this._msgSavePending) return;
+      var pend = this._msgSavePending;
+      if (chatType !== undefined && chatId !== undefined) {
+        var key = chatType + '_' + chatId;
+        if (pend[key]) {
+          clearTimeout(pend[key].timer);
+          delete pend[key];
+          this._saveChatMessagesToDBNow(chatType, chatId);
+        }
+        return;
+      }
+      for (var k in pend) {
+        if (!Object.prototype.hasOwnProperty.call(pend, k)) continue;
+        var entry = pend[k];
+        clearTimeout(entry.timer);
+        delete pend[k];
+        this._saveChatMessagesToDBNow(entry.chatType, entry.chatId);
+      }
+    },
+
+    _saveChatMessagesToDBNow: function (chatType, chatId) {
       if (!this.$qqDbase || !this.dbInitialized) return;
       try {
         var key = chatType + '_' + chatId;

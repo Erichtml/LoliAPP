@@ -101,7 +101,7 @@
             </div>
           </div>
 
-          <div v-for="(m, i) in displayedMessages" :key="'row'+i">
+          <div v-for="(m, i) in displayedMessages" :key="messageRenderKey(m, i)">
             <div v-if="shouldShowTimeSeparator(m, i)" class="msg-time-separator">
               <text class="msg-time-separator-text">{{ fmtTime(m.time) }}</text>
             </div>
@@ -2513,6 +2513,13 @@ export default {
     getReplyText: function(p) {
       var full = this.resolveReplyFullText(p);
       return String(full || '').replace(/\r?\n/g, ' ');
+    },
+    // 稳定渲染 key：新消息到达时 displayedMessages 整体后移，索引 key 会让
+    // Vue 把所有行当新节点全量重建；按 msgId/localId 复用旧行（与 chaty 一致）
+    messageRenderKey: function (m, i) {
+      if (m && m.msgId) return 'msg_' + m.msgId;
+      if (m && m.localId) return 'local_' + m.localId;
+      return 'fallback_' + [m && m.senderId ? m.senderId : 'u', m && m.time ? m.time : 0, i].join('_');
     },
     getReplyParts: function (m) {
       var parts = this.getMsgParts(m);

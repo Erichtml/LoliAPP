@@ -5,6 +5,9 @@
 #include <algorithm>
 #include <iostream>
 #include <cctype>
+#include <cmath>
+#include <cstdint>
+#include <fstream>
 #include <unordered_set>
 #include <unordered_map>
 
@@ -45,12 +48,24 @@ static const char* kValidPinyins[] = {
     "zong","zou","zu","zuan","zui","zun","zuo"
 };
 
+// 本地词库文件查找路径（按优先级）。
+// /userdisk 为设备持久化分区：更新应用（替换 amr/.so）不会清除该目录，
+// 因此大词库只需部署一次，安装包不再附带词库文件。
+// 文件格式：TSV「词\t拼音\t词频」每行一条；'#'/'%' 开头为注释；
+// 拼音中的空格/隔音符会被忽略（"ni hao" 与 "nihao" 等价）；
+// 词频为可选整数（取前导数字）。Rime .dict.yaml 正文（"..." 之后）可直接使用。
+// 文件缺失/为空/解析不出词条时回退内嵌词库，保证零配置首启可用。
+static const char* kDictFilePaths[] = {
+    "/userdisk/loliapp/spell/dict.txt",
+    "/userdisk/loli/spell_dict.txt",
+};
+
 struct DictEntry {
     std::string pinyin;
     std::string t9;
     std::string word;
     int freq;
-    size_t charCount;  // 【新增】汉字数量
+    size_t charCount;  // 汉字数量
 };
 
 class SpellEngine {
@@ -62,42 +77,170 @@ public:
 
     bool LoadDictionary() {
         if (loaded) return true;
-        std::string content = kSpellDictData;
+        entries.clear();
+        dictSource_ = "embedded";
 
+        // 1) 优先从本地文件导入词库（与安装包解耦）
+        for (const char* path : kDictFilePaths) {
+            std::ifstream f(path, std::ios::binary | std::ios::ate);
+            if (!f.is_open()) continue;
+            std::streamoff sz = f.tellg();
+            if (sz < 64) continue;  // 空文件/损坏文件不采用
+            f.seekg(0, std::ios::beg);
+            std::string data((size_t)sz, '\0');
+            if (!f.read(&data[0], sz)) continue;
+            size_t before = entries.size();
+            ParseDictionary(data);
+            if (entries.size() > before) {
+                dictSource_ = path;
+                break;
+            }
+            // 解析不出词条：继续尝试下一个来源
+        }
+
+        // 2) 回退内嵌词库
+        if (dictSource_ == "embedded") {
+            ParseDictionary(std::string(kSpellDictData));
+        }
+
+        BuildIndexes();
+        loaded = entries.size() > 0;
+        lastError = loaded ? "" : "no entries";
+        return loaded;
+    }
+
+    std::vector<std::string> Search(const std::string& input, bool isT9, int limit = 50) {
+        std::vector<std::string> results;
+
+        if (!loaded) {
+            LoadDictionary();
+        }
+
+        if (input.empty()) return results;
+
+        std::string cleanInput;
+        for (unsigned char c : input) {
+            if (c >= 'a' && c <= 'z') cleanInput += c;
+            else if (c >= 'A' && c <= 'Z') cleanInput += (c + 32);
+            else if (c >= '0' && c <= '9') cleanInput += c;
+        }
+
+        if (cleanInput.empty()) return results;
+
+        // 尝试搜索，如果没有结果则回退：完整前缀 → 词级组合 → 去尾字符重试
+        std::string searchInput = cleanInput;
+        while (!searchInput.empty()) {
+            results = SearchInternal(searchInput, isT9, limit);
+            if (!results.empty()) break;
+            if (!isT9) {
+                results = SearchSegmented(searchInput, limit);
+                if (!results.empty()) break;
+            }
+            searchInput.pop_back();
+        }
+
+        return results;
+    }
+
+    std::string GetDebugInfo() {
+        std::stringstream ss;
+        ss << "Loaded:" << (loaded ? "Y" : "N");
+        ss << " Count:" << entries.size();
+        ss << " Source:" << dictSource_;
+        ss << " WordKeys:" << wordByPinyin_.size();
+        if (!lastError.empty()) {
+            ss << " Err:" << lastError;
+        }
+        if (!firstWord.empty()) {
+            ss << " First:[" << firstPinyin << "]";
+        }
+        return ss.str();
+    }
+
+    // 把当前词库导出为 TSV 文件。用于首次部署：在设备上把内嵌词库引导成
+    // 本地词库文件（或备份当前词库），之后直接替换该文件即可更新词库，
+    // 无需重新打包安装包。
+    bool DumpToFile(const std::string& path, size_t* count) {
+        if (!loaded && !LoadDictionary()) return false;
+        if (path.empty()) return false;
+        std::ofstream f(path, std::ios::binary | std::ios::trunc);
+        if (!f.is_open()) return false;
+        for (const auto& e : entries) {
+            f << e.word << '\t' << e.pinyin << '\t' << e.freq << '\n';
+            if (!f.good()) { f.close(); return false; }
+        }
+        f.flush();
+        if (count) *count = entries.size();
+        return f.good();
+    }
+
+    // 丢弃当前词库并重新加载。本地词库文件被替换（如启动时自动下载新版）
+    // 后调用；JS 单线程调用，与 search 无并发问题。
+    bool Reload() {
+        loaded = false;
+        entries.clear();
+        // singleCharBest_ 持有指向 entries 元素的指针，必须一并重置，
+        // 否则 EnsurePinyinData 的非空守卫会跳过重建，留下悬垂指针
+        validSet_.clear();
+        singleCharBest_.clear();
+        return LoadDictionary();
+    }
+
+private:
+    SpellEngine() : loaded(false) {}
+
+    std::vector<DictEntry> entries;
+    bool loaded;
+    std::string lastError;
+    std::string dictSource_;
+    std::string firstWord;
+    std::string firstPinyin;
+
+    // ---- 索引（参考 Rime Prism/Table 的思路，用排序数组 + 哈希替代全表扫描）----
+    std::vector<uint32_t> sortedByPinyin_;  // 按拼音排序的条目下标（前缀二分）
+    std::vector<uint32_t> sortedByT9_;      // 按 T9 串排序的条目下标（前缀二分）
+    // 完整拼音 → 该拼音下词频最高的多字整词下标，供词级 DP 整词查找
+    std::unordered_map<std::string, uint32_t> wordByPinyin_;
+
+    // 拼音集合与单字索引（用于切分组合搜索）
+    std::unordered_set<std::string> validSet_;
+    std::unordered_map<std::string, const DictEntry*> singleCharBest_;
+
+    void ParseDictionary(const std::string& content) {
         // 跳过 UTF-8 BOM
         size_t start = 0;
-        if (content.size() >= 3 && 
-            (unsigned char)content[0] == 0xEF && 
-            (unsigned char)content[1] == 0xBB && 
+        if (content.size() >= 3 &&
+            (unsigned char)content[0] == 0xEF &&
+            (unsigned char)content[1] == 0xBB &&
             (unsigned char)content[2] == 0xBF) {
             start = 3;
         }
-        
+
         size_t pos = start;
-        
+
         while (pos < content.size()) {
             size_t lineEnd = content.find('\n', pos);
             if (lineEnd == std::string::npos) lineEnd = content.size();
-            
+
             std::string line = content.substr(pos, lineEnd - pos);
             pos = lineEnd + 1;
-            
+
             if (!line.empty() && line.back() == '\r') {
                 line.pop_back();
             }
-            
+
             if (line.empty()) continue;
             if (line[0] == '#' || line[0] == '%') continue;
-            
+
             size_t tab1 = line.find('\t');
             if (tab1 == std::string::npos) continue;
-            
+
             std::string word = line.substr(0, tab1);
-            
+
             size_t tab2 = line.find('\t', tab1 + 1);
             std::string pinyinPart;
             int freq = 0;
-            
+
             if (tab2 != std::string::npos) {
                 pinyinPart = line.substr(tab1 + 1, tab2 - tab1 - 1);
                 std::string freqStr = line.substr(tab2 + 1);
@@ -108,7 +251,7 @@ public:
             } else {
                 pinyinPart = line.substr(tab1 + 1);
             }
-            
+
             std::string fullPinyin;
             for (unsigned char c : pinyinPart) {
                 if (c >= 'a' && c <= 'z') fullPinyin += c;
@@ -116,83 +259,45 @@ public:
             }
 
             if (word.empty() || fullPinyin.empty()) continue;
-            
-            // 【新增】计算汉字数量
+
             size_t charCount = countChars(word);
-            
+
             entries.push_back({fullPinyin, convertToT9(fullPinyin), word, freq, charCount});
-            
+
             if (entries.size() == 1) {
                 firstWord = word;
                 firstPinyin = fullPinyin;
             }
         }
-        
-        // 不再在这里排序，搜索时动态排序
-        loaded = true;
-        lastError = "";
-        return true;
     }
 
-    std::vector<std::string> Search(const std::string& input, bool isT9, int limit = 50) {
-        std::vector<std::string> results;
-        
-        if (!loaded) {
-            LoadDictionary();
-        }
-        
-        if (input.empty()) return results;
-        
-        std::string cleanInput;
-        for (unsigned char c : input) {
-            if (c >= 'a' && c <= 'z') cleanInput += c;
-            else if (c >= 'A' && c <= 'Z') cleanInput += (c + 32);
-            else if (c >= '0' && c <= '9') cleanInput += c;
-        }
-        
-        if (cleanInput.empty()) return results;
+    void BuildIndexes() {
+        EnsurePinyinData();
 
-        // 【修复2】尝试搜索，如果没有结果则回退
-        std::string searchInput = cleanInput;
-        while (!searchInput.empty()) {
-            results = SearchInternal(searchInput, isT9, limit);
-            if (!results.empty()) break;
-            // 【新增】前缀匹配无结果时，尝试按拼音切分组合（如 "wode" 切为 wo+de）
-            if (!isT9) {
-                results = SearchSegmented(searchInput, limit);
-                if (!results.empty()) break;
+        sortedByPinyin_.clear();
+        sortedByT9_.clear();
+        wordByPinyin_.clear();
+        sortedByPinyin_.reserve(entries.size());
+        sortedByT9_.reserve(entries.size());
+
+        for (uint32_t i = 0; i < (uint32_t)entries.size(); i++) {
+            sortedByPinyin_.push_back(i);
+            sortedByT9_.push_back(i);
+            const DictEntry& e = entries[i];
+            if (e.charCount >= 2) {
+                // 每个拼音只保留词频最高的整词（词级 DP 每段只用最优词条）
+                auto it = wordByPinyin_.find(e.pinyin);
+                if (it == wordByPinyin_.end() || e.freq > entries[it->second].freq) {
+                    wordByPinyin_[e.pinyin] = i;
+                }
             }
-            searchInput.pop_back();  // 去掉最后一个字符重试
         }
-        
-        return results;
-    }
-    
-    std::string GetDebugInfo() {
-        std::stringstream ss;
-        ss << "Loaded:" << (loaded ? "Y" : "N");
-        ss << " Count:" << entries.size();
-        if (!lastError.empty()) {
-            ss << " Err:" << lastError;
-        }
-        if (!firstWord.empty()) {
-            ss << " First:[" << firstPinyin << "]";
-        }
-        return ss.str();
-    }
 
-private:
-    SpellEngine() : loaded(false) {}
-    
-    std::vector<DictEntry> entries;
-    bool loaded;
-    std::string lastError;
-    std::string firstWord;
-    std::string firstPinyin;
-
-    // 【新增】拼音集合与单字索引（用于切分组合搜索）
-    std::unordered_set<std::string> validSet_;
-    std::unordered_map<std::string, const DictEntry*> singleCharBest_;
+        std::sort(sortedByPinyin_.begin(), sortedByPinyin_.end(),
+            [this](uint32_t a, uint32_t b) { return entries[a].pinyin < entries[b].pinyin; });
+        std::sort(sortedByT9_.begin(), sortedByT9_.end(),
+            [this](uint32_t a, uint32_t b) { return entries[a].t9 < entries[b].t9; });
+    }
 
     void EnsurePinyinData() {
         if (!validSet_.empty()) return;
@@ -210,13 +315,158 @@ private:
         }
     }
 
-    // 【新增】DP 拼音切分组合：输入串切分为多个合法拼音，逐音节取最高频单字拼接
+    // 计算 UTF-8 字符串中的字符数量
+    size_t countChars(const std::string& str) {
+        size_t count = 0;
+        for (size_t i = 0; i < str.size(); ) {
+            unsigned char c = str[i];
+            if ((c & 0x80) == 0) { i += 1; }
+            else if ((c & 0xE0) == 0xC0) { i += 2; }
+            else if ((c & 0xF0) == 0xE0) { i += 3; }
+            else { i += 4; }
+            count++;
+        }
+        return count;
+    }
+
+    // 前缀匹配搜索（排序数组 + 二分定位前缀区间，替代旧版全表线性扫描）。
+    // 排序规则与旧版一致：完全匹配 > 字数少 > 词频高。
+    std::vector<std::string> SearchInternal(const std::string& cleanInput, bool isT9, int limit) {
+        struct MatchResult {
+            const DictEntry* entry;
+            bool exactMatch;
+        };
+        std::vector<MatchResult> matches;
+
+        const std::vector<uint32_t>& sorted = isT9 ? sortedByT9_ : sortedByPinyin_;
+        if (!sorted.empty() && !cleanInput.empty()) {
+            auto keyOf = [this, isT9](uint32_t idx) -> const std::string& {
+                return isT9 ? entries[idx].t9 : entries[idx].pinyin;
+            };
+            // 所有以 cleanInput 为前缀的键 ∈ [lo, hi)：
+            // 下界 = 第一个 >= cleanInput 的键；上界 = 第一个 >= 末字符+1 的键
+            // （键仅含 [a-z0-9]，末字符 +1 即为开边界）
+            auto lo = std::lower_bound(sorted.begin(), sorted.end(), cleanInput,
+                [&](uint32_t idx, const std::string& q) { return keyOf(idx) < q; });
+            std::string upperKey = cleanInput;
+            upperKey.back() = (char)(upperKey.back() + 1);
+            auto hi = std::lower_bound(sorted.begin(), sorted.end(), upperKey,
+                [&](uint32_t idx, const std::string& q) { return keyOf(idx) < q; });
+
+            matches.reserve((size_t)std::min<size_t>(
+                (size_t)std::distance(lo, hi), (size_t)256));
+            for (auto it = lo; it != hi; ++it) {
+                const DictEntry& e = entries[*it];
+                matches.push_back({&e, keyOf(*it).size() == cleanInput.size()});
+            }
+        }
+
+        auto rankLess = [](const MatchResult& a, const MatchResult& b) {
+            // 完全匹配优先
+            if (a.exactMatch != b.exactMatch) {
+                return a.exactMatch;
+            }
+            // 字数少的优先
+            if (a.entry->charCount != b.entry->charCount) {
+                return a.entry->charCount < b.entry->charCount;
+            }
+            // 频率高的优先
+            return a.entry->freq > b.entry->freq;
+        };
+
+        size_t k = (size_t)limit < matches.size() ? (size_t)limit : matches.size();
+        std::partial_sort(matches.begin(), matches.begin() + (std::ptrdiff_t)k, matches.end(), rankLess);
+
+        std::vector<std::string> results;
+        for (size_t i = 0; i < k; i++) {
+            results.push_back(matches[i].entry->word);
+        }
+        return results;
+    }
+
+    // ---- 词级组合搜索（参考 Rime script_translator 的词图思路）----
+
+    // 对一种音节切分求最优覆盖串：连续音节段优先用词典中的多字整词覆盖
+    // （整词拼音精确匹配），剩余单音节用最高频单字兜底。
+    // 路径择优：整词覆盖的音节数最多者优先；并列时 Σlog2(词频+2) 大者优先。
+    // （旧版只会逐音节拼最高频单字，如 "geiwo" → "给我" 靠词典前缀命中，
+    //  而 "woyaochi" 这类无整词前缀的输入只能得到单字拼接。）
+    struct WordDpNode {
+        bool valid = false;
+        int uncovered = 0;               // 未被整词覆盖的音节数
+        double score = 0.0;              // Σlog2(freq+2)
+        const DictEntry* choice = nullptr;
+        size_t fromSyl = 0;
+    };
+
+    std::string SearchSegmentedBest(const std::string& input, const std::vector<std::string>& segs) {
+        size_t n = segs.size();
+        std::vector<size_t> pre(n + 1, 0);
+        for (size_t i = 0; i < n; i++) pre[i + 1] = pre[i] + segs[i].size();
+
+        std::vector<WordDpNode> dp(n + 1);
+        dp[0].valid = true;
+        auto better = [](const WordDpNode& a, const WordDpNode& b) {
+            if (!b.valid) return true;
+            if (a.uncovered != b.uncovered) return a.uncovered < b.uncovered;
+            return a.score > b.score;
+        };
+
+        for (size_t j = 1; j <= n; j++) {
+            for (size_t i = j; i >= 1; i--) {
+                if (!dp[i - 1].valid) continue;
+                std::string span = input.substr(pre[i - 1], pre[j] - pre[i - 1]);
+
+                // a) 词典整词（可跨多个音节）
+                auto wit = wordByPinyin_.find(span);
+                if (wit != wordByPinyin_.end()) {
+                    const DictEntry* e = &entries[wit->second];
+                    WordDpNode cand;
+                    cand.valid = true;
+                    cand.uncovered = dp[i - 1].uncovered;
+                    cand.score = dp[i - 1].score + std::log2((double)e->freq + 2.0);
+                    cand.choice = e;
+                    cand.fromSyl = i - 1;
+                    if (better(cand, dp[j])) dp[j] = cand;
+                }
+
+                // b) 单音节：最高频单字兜底
+                if (j == i) {
+                    auto cit = singleCharBest_.find(span);
+                    if (cit != singleCharBest_.end() && cit->second) {
+                        const DictEntry* e = cit->second;
+                        WordDpNode cand;
+                        cand.valid = true;
+                        cand.uncovered = dp[i - 1].uncovered + 1;
+                        cand.score = dp[i - 1].score + std::log2((double)e->freq + 2.0);
+                        cand.choice = e;
+                        cand.fromSyl = i - 1;
+                        if (better(cand, dp[j])) dp[j] = cand;
+                    }
+                }
+            }
+        }
+
+        if (!dp[n].valid) return "";
+
+        std::string out;
+        size_t j = n;
+        while (j > 0) {
+            const WordDpNode& node = dp[j];
+            if (!node.choice) return "";
+            out.insert(0, node.choice->word);
+            j = node.fromSyl;
+        }
+        return out;
+    }
+
+    // DP 音节切分 + 词级组合：每种切分产出一条最优覆盖候选
     std::vector<std::string> SearchSegmented(const std::string& input, int limit) {
         EnsurePinyinData();
         int n = (int)input.size();
         if (n < 2) return {};
 
-        // dp[i] 记录从起点切分到 i 的所有音节组合
+        // dp[i] 记录从起点切分到 i 的音节组合
         std::vector<std::vector<std::vector<std::string> > > dp(n + 1);
         dp[0].push_back({});
         for (int i = 0; i < n; i++) {
@@ -239,81 +489,13 @@ private:
         for (size_t si = 0; si < dp[n].size() && (int)out.size() < limit; si++) {
             const std::vector<std::string>& segs = dp[n][si];
             if (segs.size() < 2) continue;  // 单音节交给前缀匹配处理
-            std::string combined;
-            bool ok = true;
-            for (size_t k = 0; k < segs.size(); k++) {
-                auto it = singleCharBest_.find(segs[k]);
-                if (it == singleCharBest_.end()) { ok = false; break; }
-                combined += it->second->word;
-            }
-            if (ok && !combined.empty() && seen.count(combined) == 0) {
+            std::string combined = SearchSegmentedBest(input, segs);
+            if (!combined.empty() && seen.count(combined) == 0) {
                 seen.insert(combined);
                 out.push_back(combined);
             }
         }
         return out;
-    }
-
-    // 【新增】计算UTF-8字符串中的字符数量
-    size_t countChars(const std::string& str) {
-        size_t count = 0;
-        for (size_t i = 0; i < str.size(); ) {
-            unsigned char c = str[i];
-            if ((c & 0x80) == 0) { i += 1; }
-            else if ((c & 0xE0) == 0xC0) { i += 2; }
-            else if ((c & 0xF0) == 0xE0) { i += 3; }
-            else { i += 4; }
-            count++;
-        }
-        return count;
-    }
-
-    // 【修复1】内部搜索函数，带智能排序
-    std::vector<std::string> SearchInternal(const std::string& cleanInput, bool isT9, int limit) {
-        // 匹配结果结构
-        struct MatchResult {
-            const DictEntry* entry;
-            bool exactMatch;  // 拼音是否完全匹配
-        };
-        
-        std::vector<MatchResult> matches;
-        
-        for (const auto& entry : entries) {
-            const std::string& target = isT9 ? entry.t9 : entry.pinyin;
-            
-            if (target.length() >= cleanInput.length() &&
-                target.compare(0, cleanInput.length(), cleanInput) == 0) {
-                
-                bool exact = (target.length() == cleanInput.length());
-                matches.push_back({&entry, exact});
-            }
-        }
-        
-        // 【关键排序】
-        // 1. 完全匹配优先（拼音长度正好等于输入）
-        // 2. 字数少的优先（单字 > 双字 > 多字）
-        // 3. 频率高的优先
-        std::sort(matches.begin(), matches.end(), 
-            [](const MatchResult& a, const MatchResult& b) {
-                // 完全匹配优先
-                if (a.exactMatch != b.exactMatch) {
-                    return a.exactMatch > b.exactMatch;
-                }
-                // 字数少的优先
-                if (a.entry->charCount != b.entry->charCount) {
-                    return a.entry->charCount < b.entry->charCount;
-                }
-                // 频率高的优先
-                return a.entry->freq > b.entry->freq;
-            });
-        
-        std::vector<std::string> results;
-        for (const auto& match : matches) {
-            results.push_back(match.entry->word);
-            if (static_cast<int>(results.size()) >= limit) break;
-        }
-        
-        return results;
     }
 
     char charToDigit(char c) {
@@ -325,7 +507,7 @@ private:
         if (c >= 'p' && c <= 's') return '7';
         if (c >= 't' && c <= 'v') return '8';
         if (c >= 'w' && c <= 'z') return '9';
-        return '0'; 
+        return '0';
     }
 
     std::string convertToT9(const std::string& pinyin) {
@@ -338,7 +520,7 @@ private:
     }
 };
 
-// --- SpellBridge 实现保持不变 ---
+// --- SpellBridge 桥接层 ---
 
 void SpellBridge::init(JQUTIL_NS::JQFunctionInfo &info) {
     bool success = SpellEngine::Instance().LoadDictionary();
@@ -391,9 +573,33 @@ void SpellBridge::debug(JQUTIL_NS::JQFunctionInfo &info) {
     info.GetReturnValue().Set(JS_NewString(ctx, debugInfo.c_str()));
 }
 
+// reload()：丢弃当前词库并重新加载（本地词库文件更新后调用），返回是否成功
+void SpellBridge::reload(JQUTIL_NS::JQFunctionInfo &info) {
+    bool success = SpellEngine::Instance().Reload();
+    info.GetReturnValue().Set(JS_NewBool(info.GetContext(), success));
+}
+
+// dumpDict(path)：把当前已加载词库导出为 TSV 文件，返回写入条数，失败返回 -1。
+// 用途：在设备上把内嵌词库引导为本地词库文件（之后可离线替换/扩充，
+// 安装包更新不再附带词库）。
+void SpellBridge::dumpDict(JQUTIL_NS::JQFunctionInfo &info) {
+    JSContext* ctx = info.GetContext();
+    if (info.Length() < 1 || !JS_IsString(info[0])) {
+        info.GetReturnValue().Set(JS_NewInt32(ctx, -1));
+        return;
+    }
+    const char* cstr = JS_ToCString(ctx, info[0]);
+    std::string path = cstr ? cstr : "";
+    JS_FreeCString(ctx, cstr);
+
+    size_t count = 0;
+    bool ok = SpellEngine::Instance().DumpToFile(path, &count);
+    info.GetReturnValue().Set(JS_NewInt32(ctx, ok ? (int32_t)count : -1));
+}
+
 JSValue SpellBridge::CreateClass(JQUTIL_NS::JQModuleEnv* env) {
     JQUTIL_NS::JQFunctionTemplateRef tpl = JQUTIL_NS::JQFunctionTemplate::New(env, "Spell");
-    
+
     tpl->InstanceTemplate()->setObjectCreator([]() {
         return new SpellBridge();
     });
@@ -402,6 +608,8 @@ JSValue SpellBridge::CreateClass(JQUTIL_NS::JQModuleEnv* env) {
     tpl->SetProtoMethod("search", &SpellBridge::search);
     tpl->SetProtoMethod("searchT9", &SpellBridge::searchT9);
     tpl->SetProtoMethod("debug", &SpellBridge::debug);
-    
+    tpl->SetProtoMethod("dumpDict", &SpellBridge::dumpDict);
+    tpl->SetProtoMethod("reload", &SpellBridge::reload);
+
     return tpl->CallConstructor();
 }

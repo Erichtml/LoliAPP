@@ -232,10 +232,12 @@
 
         <div v-if="tab !== 'pages'" v-for="(row, ri) in videoRows" :key="ri" class="vrow">
           <div v-for="(v, ci) in row" :key="ci" class="vc" :style="cardBoxStyle(ci)" @click="onCardClick(v)" @tap="onCardClick(v)">
-            <image v-if="v.is_user" class="vi-user" :src="v.cover" mode="aspectFill"></image>
+            <image v-if="v.is_user && getBiliCoverUrl(v, 'user')" class="vi-user" :src="getBiliCoverUrl(v, 'user')" resize="cover" mode="aspectFill" @error="onBiliCoverError(v, 'user')"></image>
+            <div v-else-if="v.is_user" class="vi-user vi-placeholder"><text class="vi-placeholder-txt">暂无头像</text></div>
             <div v-else class="vi-box" :style="videoImgStyle">
-              <image v-if="v.is_local" class="vi" :src="v.localCover" mode="aspectFill"></image>
-              <image v-if="!v.is_local" class="vi" :src="v.cover" mode="aspectFill"></image>
+              <image v-if="v.is_local" class="vi" :src="v.localCover" resize="cover" mode="aspectFill"></image>
+              <image v-if="!v.is_local && getBiliCoverUrl(v, 'list')" class="vi" :src="getBiliCoverUrl(v, 'list')" resize="cover" mode="aspectFill" @error="onBiliCoverError(v, 'list')"></image>
+              <div v-else-if="!v.is_local" class="vi vi-placeholder"><text class="vi-placeholder-txt">暂无封面</text></div>
               <div class="vi-shadow"></div>
               <div class="vi-stats">
                 <div class="vi-stat-item">
@@ -268,7 +270,24 @@
     <div v-if="showModal" class="ov" @click="eatEvent" @tap="eatEvent">
       <div class="pn pn-full">
         <div class="dt-left">
-          <image v-if="detailCover" class="dt-cover" :src="detailCover" mode="aspectFill"></image>
+          <div class="dt-cover-wrap" :style="detailCoverStyle" @click="onDetailCoverActivate" @tap="onDetailCoverActivate">
+            <image v-if="detailCoverUrl" :key="detailCoverUrl" class="dt-cover-image" :style="detailCoverStyle" :src="detailCoverUrl" resize="contain" mode="aspectFit" @load="onDetailCoverLoad" @error="onDetailCoverError"></image>
+            <div v-else class="dt-cover-image cover-placeholder" :style="detailCoverStyle"><text class="cover-placeholder-txt">暂无封面</text></div>
+            <div v-if="detailCoverUrl && !detailCoverLoaded" class="dt-cover-pending" :style="detailCoverStyle"><text class="dt-cover-pending-txt">封面加载中</text></div>
+            <div class="bili-cover-play" :style="detailCoverStyle">
+              <image class="bili-cover-play-image" :src="require('../../res/bilis/bili_tv_play.png')" resize="contain" mode="aspectFit"></image>
+            </div>
+          </div>
+          <div v-if="hasVideoOwner" class="dt-owner-row">
+            <div class="dt-owner-identity" @click="onVideoOwnerClick" @tap="onVideoOwnerClick">
+              <image v-if="videoOwnerFaceUrl" class="dt-owner-avatar" :src="videoOwnerFaceUrl" mode="aspectFill" @error="onVideoOwnerAvatarError"></image>
+              <div v-else class="dt-owner-avatar dt-owner-avatar-placeholder"><text class="dt-owner-avatar-txt">{{ videoOwnerInitial }}</text></div>
+              <text class="dt-owner-name">{{ videoOwnerName }}</text>
+            </div>
+            <div v-if="isLoggedIn && videoOwnerMid" class="dt-follow-btn" :class="{ 'dt-follow-btn-active': videoFollowed }" @click="actionFollow" @tap="actionFollow">
+              <text class="dt-follow-btn-txt">{{ actionLocks.follow ? '处理中' : (videoFollowed ? '已关注' : '关注') }}</text>
+            </div>
+          </div>
           <text class="p-title p-title-l">{{ currentVideo.title }}</text>
           <text class="p-meta p-meta-s">{{ currentVideo.author }} · {{ currentVideo.bvid }} · {{ formatNum(currentVideo.play) }}</text>
           <div class="p-btns">
@@ -302,16 +321,13 @@
               <text class="pb-t">{{ videoLikeLoading ? '处理中' : (videoLiked ? '取消赞' : '点赞') }}</text>
             </div>
             <div v-if="isLoggedIn && !currentVideo.is_local && !currentVideo.is_bangumi_ep && currentVideo.aid" class="pb pb-g" @click="actionCoin" @tap="actionCoin">
-              <text class="pb-t">投币</text>
+              <text class="pb-t">{{ actionLocks.coin ? '处理中' : '投币' }}</text>
             </div>
             <div v-if="isLoggedIn && !currentVideo.is_local && !currentVideo.is_bangumi_ep && currentVideo.aid" class="pb pb-g" @click="actionTriple" @tap="actionTriple">
-              <text class="pb-t">三连</text>
-            </div>
-            <div v-if="hasUpMid" class="pb pb-g" @click="actionFollow" @tap="actionFollow">
-              <text class="pb-t">关注</text>
+              <text class="pb-t">{{ actionLocks.triple ? '处理中' : '三连' }}</text>
             </div>
             <div v-if="isLoggedIn && !currentVideo.is_local && !currentVideo.is_bangumi_ep && currentVideo.aid" class="pb pb-g" @click="actionFavorite" @tap="actionFavorite">
-              <text class="pb-t">收藏</text>
+              <text class="pb-t">{{ actionLocks.favorite ? '处理中' : '收藏' }}</text>
             </div>
           </div>
           <div v-if="videoUrl" class="p-url">
@@ -345,7 +361,7 @@
                   </div>
                   <text class="cm-msg">{{ c.message }}</text>
                   <div v-if="c.pictures && c.pictures.length" class="cm-pictures">
-                    <image v-for="pic in c.pictures" class="cm-picture" :src="pic.url" mode="aspectFit"></image>
+                    <image v-for="pic in c.pictures" class="cm-picture" :src="getCommentImageUrl(pic.url, 'thumb')" mode="aspectFit" @click="openCommentImage(pic.url, 'click')" @tap="openCommentImage(pic.url, 'tap')" @touchstart="onCommentImageTouch('down', pic.url, $event)" @touchmove="onCommentImageTouch('move', pic.url, $event)" @touchend="onCommentImageTouch('up', pic.url, $event)" @touchcancel="onCommentImageTouch('cancel', pic.url, $event)"></image>
                   </div>
                   <div class="cm-sub">
                     <text class="cm-like" @click="likeComment(c)" @tap="likeComment(c)">赞 {{ c.likeText }}</text>
@@ -363,7 +379,7 @@
                   </div>
                   <text class="cm-msg">{{ c.message }}</text>
                   <div v-if="c.pictures && c.pictures.length" class="cm-pictures">
-                    <image v-for="pic in c.pictures" class="cm-picture" :src="pic.url" mode="aspectFill"></image>
+                    <image v-for="pic in c.pictures" class="cm-picture" :src="getCommentImageUrl(pic.url, 'thumb')" mode="aspectFill" @click="openCommentImage(pic.url, 'click')" @tap="openCommentImage(pic.url, 'tap')" @touchstart="onCommentImageTouch('down', pic.url, $event)" @touchmove="onCommentImageTouch('move', pic.url, $event)" @touchend="onCommentImageTouch('up', pic.url, $event)" @touchcancel="onCommentImageTouch('cancel', pic.url, $event)"></image>
                   </div>
                   <div class="cm-sub">
                     <text class="cm-like" @click="likeComment(c)" @tap="likeComment(c)">赞 {{ c.likeText }}</text>
@@ -374,7 +390,7 @@
                       <text class="cm-child-txt">{{ r.uname }}：{{ r.message }}</text>
                       <text class="cm-child-like" @click="likeComment(r)" @tap="likeComment(r)">赞 {{ r.likeText }}</text>
                       <div v-if="r.pictures && r.pictures.length" class="cm-child-pictures">
-                        <image v-for="pic in r.pictures" class="cm-child-picture" :src="pic.url" mode="aspectFit"></image>
+                        <image v-for="pic in r.pictures" class="cm-child-picture" :src="getCommentImageUrl(pic.url, 'thumb')" mode="aspectFit" @click="openCommentImage(pic.url, 'click')" @tap="openCommentImage(pic.url, 'tap')" @touchstart="onCommentImageTouch('down', pic.url, $event)" @touchmove="onCommentImageTouch('move', pic.url, $event)" @touchend="onCommentImageTouch('up', pic.url, $event)" @touchcancel="onCommentImageTouch('cancel', pic.url, $event)"></image>
                       </div>
                     </div>
                   </div>
@@ -392,6 +408,16 @@
             </div>
           </scroller>
         </div>
+      </div>
+    </div>
+
+    <!-- 评论区图片查看器 -->
+    <div v-if="commentImageViewerUrl" class="comment-image-viewer">
+      <div class="comment-image-viewer-backdrop" @click="closeCommentImage('backdrop')" @tap="closeCommentImage('backdrop')"></div>
+      <image v-if="!commentImageViewerError" class="comment-image-viewer-img" :style="commentImageViewerStyle" :src="commentImageViewerUrl" resize="contain" mode="aspectFit" @load="onCommentImageViewerLoad" @error="onCommentImageViewerError" @click="acceptCommentViewerImage" @tap="acceptCommentViewerImage"></image>
+      <div v-else class="comment-image-viewer-error"><text class="comment-image-viewer-error-txt">图片加载失败</text></div>
+      <div class="comment-image-viewer-close" @click="closeCommentImage('button')" @tap="closeCommentImage('button')">
+        <text class="comment-image-viewer-close-txt">×</text>
       </div>
     </div>
 
@@ -425,6 +451,10 @@ export default {
       showModal: false, currentVideo: {}, videoUrl: '',
       videoLiked: false,
       videoLikeLoading: false,
+      videoFollowed: false,
+      currentVideoOwner: {},
+      ownerLoadGeneration: 0,
+      actionLocks: { like: false, coin: false, triple: false, favorite: false, follow: false },
       // ★ 评论区（内嵌于详情弹窗右列）
       commentsMode: 3,
       commentsOid: 0,
@@ -434,6 +464,22 @@ export default {
       commentsEnd: false,
       commentsLoading: false,
       commentsMsg: '',
+      commentImageViewerUrl: '',
+      commentImageViewerError: false,
+      commentImageViewerNaturalWidth: 0,
+      commentImageViewerNaturalHeight: 0,
+      commentImageEventKey: '',
+      commentImageEventAt: 0,
+      commentImageTouchState: null,
+      commentImageSuppressUntil: 0,
+      coverFailures: {},
+      detailCoverSnapshot: '',
+      detailCoverFallback: '',
+      detailCoverRetryCount: 0,
+      detailCoverLoaded: false,
+      detailCoverWidth: 300,
+      detailCoverHeight: 169,
+      detailOpenedAt: 0,
       isLoggedIn: false,
       credentials: null, userInfo: {}, debugInfo: '',
       qrLoading: false, qrBase64: '', qrKey: '', qrError: '',
@@ -520,6 +566,65 @@ export default {
     videoImgStyle: function () {
       var h = Number(this.cardImgHeight) || 130;
       return { height: h + 'px' };
+    },
+    detailCoverUrl: function () {
+      if (this.currentVideo && this.currentVideo.is_local && this.currentVideo.localCover) return this.currentVideo.localCover;
+      if (this.detailCoverRetryCount >= 2) return '';
+      return this.detailCoverSnapshot || this.getBiliCoverUrl(this.currentVideo, 'detail');
+    },
+    detailCoverStyle: function () {
+      return {
+        width: (Number(this.detailCoverWidth) || 300) + 'px',
+        height: (Number(this.detailCoverHeight) || 169) + 'px',
+        backgroundColor: '#000000'
+      };
+    },
+    hasVideoOwner: function () {
+      var owner = this.currentVideoOwner || {};
+      var v = this.currentVideo || {};
+      if (v.is_local) return false;
+      return !!(owner.mid || owner.name || owner.uname || owner.face || v.author_mid || v.mid || v.author || v.author_face || v.face);
+    },
+    videoOwnerMid: function () {
+      var owner = this.currentVideoOwner || {};
+      var v = this.currentVideo || {};
+      return String(owner.mid || v.author_mid || v.mid || '');
+    },
+    videoOwnerName: function () {
+      var owner = this.currentVideoOwner || {};
+      var v = this.currentVideo || {};
+      return String(owner.name || owner.uname || v.author || 'UP主');
+    },
+    videoOwnerFaceUrl: function () {
+      var owner = this.currentVideoOwner || {};
+      var v = this.currentVideo || {};
+      var item = { mid: owner.mid || v.author_mid || v.mid || '', cover: owner.face || v.author_face || v.face || '' };
+      return this.getBiliCoverUrl(item, 'owner');
+    },
+    videoOwnerInitial: function () {
+      var name = this.videoOwnerName;
+      return name ? name.substring(0, 1) : '?';
+    },
+    commentImageViewerStyle: function () {
+      var stageWidth = Math.max(1, Number(this.screenWidth) || 960);
+      var stageHeight = Math.max(1, Math.round(stageWidth * 9 / 16));
+      var availableWidth = Math.max(1, stageWidth - 32);
+      var availableHeight = Math.max(1, stageHeight - 24);
+      var naturalWidth = Number(this.commentImageViewerNaturalWidth) || 0;
+      var naturalHeight = Number(this.commentImageViewerNaturalHeight) || 0;
+      var width = availableWidth;
+      var height = availableHeight;
+      if (naturalWidth > 0 && naturalHeight > 0) {
+        var scale = Math.min(availableWidth / naturalWidth, availableHeight / naturalHeight);
+        width = Math.max(1, Math.round(naturalWidth * scale));
+        height = Math.max(1, Math.round(naturalHeight * scale));
+      }
+      return {
+        width: width + 'px',
+        height: height + 'px',
+        left: Math.max(0, Math.round((stageWidth - width) / 2)) + 'px',
+        top: Math.max(0, Math.round((stageHeight - height) / 2)) + 'px'
+      };
     },
     recommendLoadText: function () {
       if (this.tab !== 'rcmd' || this.videos.length === 0) return '';
@@ -1481,20 +1586,296 @@ export default {
       }).then(function (res) {
         var data = null;
         try { data = JSON.parse(self.resText(res)); } catch (e) {}
-        if (data && data.code === 0 && data.data) self.videoLiked = !!data.data.like;
+        if (data && data.code === 0 && data.data) {
+          self.videoLiked = !!data.data.like;
+          self.videoFollowed = !!data.data.attention;
+        }
       }).catch(function () {});
     },
+
+    normalizeBiliCoverUrl: function (value) {
+      if (typeof value !== 'string') return '';
+      var url = value.trim();
+      if (!url) return '';
+      if (url.indexOf('//') === 0) url = 'https:' + url;
+      else if (/^http:\/\//i.test(url)) url = url.replace(/^http:\/\//i, 'https://');
+      if (!/^https:\/\//i.test(url)) return '';
+      return url;
+    },
+    buildBiliImageVariant: function (value, width) {
+      var url = this.normalizeBiliCoverUrl(value);
+      if (!url) return '';
+      var targetWidth = Math.max(64, Math.min(1600, Math.floor(Number(width) || 600)));
+      if (!/^https:\/\/i[0-9]+\.hdslb\.com\/bfs\//i.test(url)) return url;
+      var slash = url.lastIndexOf('/');
+      var at = url.indexOf('@', slash >= 0 ? slash : 0);
+      if (at >= 0) url = url.substring(0, at);
+      return url + '@' + targetWidth + 'w_1c.jpg';
+    },
+    biliImageWidthForLocation: function (location) {
+      if (location === 'owner' || location === 'user') return 160;
+      if (location === 'comment_thumb') return 360;
+      if (location === 'comment_viewer') return 1280;
+      return 600;
+    },
+    biliCoverKey: function (item, location) {
+      var v = item || {};
+      var identity = v.bvid || v.ep_id || v.media_id || v.mid || v.cover || '';
+      return String(location || 'cover') + ':' + String(identity);
+    },
+    getBiliCoverUrl: function (item, location) {
+      var v = item || {};
+      var url = this.buildBiliImageVariant(v.cover || '', this.biliImageWidthForLocation(location));
+      if (!url) return '';
+      var key = this.biliCoverKey(v, location);
+      var failed = this.coverFailures[key];
+      return failed && failed.url === url ? '' : url;
+    },
+    onBiliCoverError: function (item, location) {
+      var v = item || {};
+      var url = this.buildBiliImageVariant(v.cover || '', this.biliImageWidthForLocation(location));
+      if (!url) return;
+      var next = {};
+      var old = this.coverFailures || {};
+      for (var k in old) {
+        if (Object.prototype.hasOwnProperty.call(old, k)) next[k] = old[k];
+      }
+      var failureKey = this.biliCoverKey(v, location);
+      next[failureKey] = { url: url, at: Date.now() };
+      this.coverFailures = next;
+      this.recordBiliImageLog('cover_error', location, url);
+      var self = this;
+      setTimeout(function () {
+        var current = self.coverFailures && self.coverFailures[failureKey];
+        if (!current || current.url !== url) return;
+        var refreshed = {};
+        var failures = self.coverFailures || {};
+        for (var key in failures) {
+          if (Object.prototype.hasOwnProperty.call(failures, key) && key !== failureKey) refreshed[key] = failures[key];
+        }
+        self.coverFailures = refreshed;
+      }, 10000);
+    },
+    resetDetailCoverSize: function () {
+      var width = 300;
+      this.detailCoverWidth = width;
+      this.detailCoverHeight = this.clampDetailCoverHeight(Math.round(width * 9 / 16));
+    },
+    clampDetailCoverHeight: function (height) {
+      var candidate = Math.max(1, Math.round(Number(height) || 1));
+      var width = Math.max(1, Number(this.detailCoverWidth) || 300);
+      return Math.max(64, Math.min(candidate, Math.round(width * 1.5)));
+    },
+    prepareDetailCover: function (video) {
+      var v = video || {};
+      this.detailCoverRetryCount = 0;
+      this.detailCoverLoaded = false;
+      this.detailCoverSnapshot = v.is_local && v.localCover ? String(v.localCover) : this.buildBiliImageVariant(v.cover || '', 600);
+      this.detailCoverFallback = v.is_local ? '' : this.buildBiliImageVariant(v.cover || '', 360);
+      var key = this.biliCoverKey(v, 'detail');
+      if (this.coverFailures && this.coverFailures[key]) {
+        var next = {};
+        for (var k in this.coverFailures) if (Object.prototype.hasOwnProperty.call(this.coverFailures, k) && k !== key) next[k] = this.coverFailures[k];
+        this.coverFailures = next;
+      }
+    },
+    onDetailCoverError: function () {
+      var failed = this.detailCoverSnapshot;
+      this.detailCoverLoaded = false;
+      if (this.detailCoverRetryCount === 0 && this.detailCoverFallback && this.detailCoverFallback !== failed) {
+        this.detailCoverRetryCount = 1;
+        this.detailCoverSnapshot = this.detailCoverFallback;
+        this.recordBiliImageLog('cover_retry', 'detail', failed);
+        return;
+      }
+      this.detailCoverRetryCount = 2;
+      this.recordBiliImageLog('cover_error', 'detail', failed);
+      this.detailCoverSnapshot = '';
+    },
+    onDetailCoverLoad: function (event) {
+      this.detailCoverLoaded = true;
+      var size = event && event.size ? event.size : {};
+      var naturalWidth = Number(size.naturalWidth || size.width || 0);
+      var naturalHeight = Number(size.naturalHeight || size.height || 0);
+      if (!(naturalWidth > 0) || !(naturalHeight > 0)) {
+        this.detailCoverHeight = this.clampDetailCoverHeight(Math.round(this.detailCoverWidth * 9 / 16));
+        return;
+      }
+      this.detailCoverHeight = this.clampDetailCoverHeight(Math.round(this.detailCoverWidth * naturalHeight / naturalWidth));
+    },
+    onDetailCoverActivate: function () {
+      var now = Date.now();
+      // The card tap that creates the detail modal can deliver its trailing
+      // tap/click to the newly-mounted cover. Require a deliberate second
+      // touch so merely opening a detail never starts playback.
+      if (now - this.detailOpenedAt < 900) return;
+      this.getVideoUrl();
+    },
+    onVideoOwnerAvatarError: function () {
+      var owner = this.currentVideoOwner || {};
+      this.onBiliCoverError({ mid: owner.mid || this.videoOwnerMid, cover: owner.face || '' }, 'owner');
+    },
+    recordBiliImageLog: function (stage, location, url) {
+      if (!this.Dbase || typeof this.Dbase.appendLog !== 'function') return;
+      var hostClass = 'other';
+      if (/^https:\/\/i[0-9]+\.hdslb\.com\//i.test(url)) hostClass = 'hdslb';
+      else if (/bilibili\.com/i.test(url)) hostClass = 'bilibili';
+      try {
+        this.Dbase.appendLog('bili_image', JSON.stringify({
+          stage: String(stage || '').slice(0, 24),
+          location: String(location || '').slice(0, 16),
+          host: hostClass,
+          length: String(url || '').length
+        }));
+      } catch(e) {}
+    },
+    getCommentImageUrl: function (url, mode) {
+      return this.buildBiliImageVariant(url, mode === 'viewer' ? 1280 : 360);
+    },
+    commentImageTouchPoint: function (event) {
+      var touches = event && event.changedTouches && event.changedTouches.length ? event.changedTouches : (event && event.touches);
+      var source = touches && touches.length ? touches[0] : event;
+      if (!source) return null;
+      var x = Number(source.pageX !== undefined ? source.pageX : (source.clientX !== undefined ? source.clientX : source.x));
+      var y = Number(source.pageY !== undefined ? source.pageY : (source.clientY !== undefined ? source.clientY : source.y));
+      return isFinite(x) && isFinite(y) ? { x: x, y: y } : null;
+    },
+    onCommentImageTouch: function (phase, url, event) {
+      var point = this.commentImageTouchPoint(event);
+      if (phase === 'down') {
+        this.commentImageTouchState = point ? { url: String(url || ''), x: point.x, y: point.y, moved: false } : null;
+        return;
+      }
+      var state = this.commentImageTouchState;
+      if (!state || state.url !== String(url || '')) return;
+      if (point && (Math.abs(point.x - state.x) > 10 || Math.abs(point.y - state.y) > 10)) state.moved = true;
+      if (phase === 'up') {
+        this.commentImageTouchState = null;
+        if (!state.moved) this.openCommentImage(url, 'touch');
+        else this.commentImageSuppressUntil = Date.now() + 500;
+      } else if (phase === 'cancel') {
+        this.commentImageTouchState = null;
+        if (state.moved) this.commentImageSuppressUntil = Date.now() + 500;
+      }
+    },
+    openCommentImage: function (url, source) {
+      var normalized = this.getCommentImageUrl(url, 'viewer');
+      if (!normalized) return;
+      var now = Date.now();
+      if (now < Number(this.commentImageSuppressUntil || 0)) return;
+      var key = 'open:' + String(url || '').length;
+      if (this.commentImageEventKey === key && now - this.commentImageEventAt < 360) return;
+      if ((source === 'click' || source === 'tap') && now - this.commentImageEventAt < 360 && this.commentImageEventKey === key) return;
+      this.commentImageEventKey = key;
+      this.commentImageEventAt = now;
+      this.commentImageViewerError = false;
+      this.commentImageViewerNaturalWidth = 0;
+      this.commentImageViewerNaturalHeight = 0;
+      this.commentImageViewerUrl = normalized;
+      this.recordBiliImageLog('viewer_open', 'comment', normalized);
+    },
+    acceptCommentViewerImage: function () {
+      this.commentImageEventKey = 'viewer_image';
+      this.commentImageEventAt = Date.now();
+    },
+    onCommentImageViewerLoad: function (event) {
+      this.commentImageViewerError = false;
+      var size = event && event.size ? event.size : {};
+      var naturalWidth = Number(size.naturalWidth || size.width || 0);
+      var naturalHeight = Number(size.naturalHeight || size.height || 0);
+      if (naturalWidth > 0 && naturalHeight > 0) {
+        this.commentImageViewerNaturalWidth = naturalWidth;
+        this.commentImageViewerNaturalHeight = naturalHeight;
+      }
+      this.recordBiliImageLog('viewer_loaded', 'comment', this.commentImageViewerUrl);
+    },
+    onCommentImageViewerError: function () {
+      this.commentImageViewerError = true;
+      this.recordBiliImageLog('viewer_error', 'comment', this.commentImageViewerUrl);
+    },
+    closeCommentImage: function (source) {
+      var now = Date.now();
+      var key = 'close:' + String(source || 'direct');
+      if (this.commentImageEventKey === key && now - this.commentImageEventAt < 300) return;
+      this.commentImageEventKey = key;
+      this.commentImageEventAt = now;
+      this.commentImageViewerUrl = '';
+      this.commentImageViewerError = false;
+      this.commentImageViewerNaturalWidth = 0;
+      this.commentImageViewerNaturalHeight = 0;
+      this.commentImageTouchState = null;
+    },
+    setBiliActionLock: function (name, value) {
+      var next = {};
+      var old = this.actionLocks || {};
+      var keys = ['like', 'coin', 'triple', 'favorite', 'follow'];
+      for (var i = 0; i < keys.length; i++) next[keys[i]] = !!old[keys[i]];
+      next[name] = !!value;
+      this.actionLocks = next;
+      if (name === 'like') this.videoLikeLoading = !!value;
+    },
+    beginBiliAction: function (name, pendingText) {
+      if (!this.Fetch || !this.isLoggedIn || !this.credentials) {
+        this.videoUrl = '请先登录';
+        return false;
+      }
+      if (this.actionLocks && this.actionLocks[name]) return false;
+      if (!this.getCsrf()) {
+        this.videoUrl = '操作失败: 登录凭据缺少 bili_jct';
+        return false;
+      }
+      this.setBiliActionLock(name, true);
+      this.videoUrl = pendingText || '处理中...';
+      return true;
+    },
+    finishBiliAction: function (name, message) {
+      this.setBiliActionLock(name, false);
+      if (message) this.videoUrl = message;
+    },
+    loadVideoOwner: function (video) {
+      var v = video || {};
+      var generation = ++this.ownerLoadGeneration;
+      this.currentVideoOwner = {
+        mid: v.author_mid || v.mid || '',
+        name: v.author || '',
+        face: v.author_face || v.face || ''
+      };
+      if (!this.Fetch || !v.bvid || v.is_local) return;
+      var self = this;
+      var url = 'https://api.bilibili.com/x/web-interface/view?bvid=' + encodeURIComponent(v.bvid);
+      this.Fetch.fetch(url, {
+        method: 'GET',
+        timeout: 10,
+        headers: this.getBiliHeaders({ 'Referer': 'https://www.bilibili.com/video/' + v.bvid })
+      }).then(function (res) {
+        if (generation !== self.ownerLoadGeneration || !self.showModal) return;
+        var data = null;
+        try { data = JSON.parse(self.resText(res)); } catch (e) {}
+        var owner = data && data.code === 0 && data.data ? data.data.owner : null;
+        if (!owner) return;
+        self.currentVideoOwner = {
+          mid: owner.mid || self.currentVideoOwner.mid || '',
+          name: owner.name || self.currentVideoOwner.name || '',
+          face: self.fixCover(owner.face || self.currentVideoOwner.face || '')
+        };
+      }).catch(function () {});
+    },
+    onVideoOwnerClick: function () {
+      var mid = this.videoOwnerMid;
+      if (!mid) return;
+      var name = this.videoOwnerName;
+      var face = this.videoOwnerFaceUrl;
+      this.closeVideoModal();
+      this.goToUpSpace(mid, name, face);
+    },
     actionLike: function () {
-      if (!this.Fetch || !this.currentVideo.aid || this.videoLikeLoading) return;
+      if (!this.currentVideo.aid || !this.beginBiliAction('like', this.videoLiked ? '取消点赞中...' : '点赞中...')) return;
       var self = this;
       var targetLiked = !this.videoLiked;
-      self.videoLikeLoading = true;
-      self.videoUrl = targetLiked ? '点赞中...' : '取消点赞中...';
       self.ensureBuvid3(function () {
         var csrf = self.getCsrf();
         if (!csrf) {
-          self.videoLikeLoading = false;
-          self.videoUrl = '点赞失败: 登录凭据缺少 bili_jct';
+          self.finishBiliAction('like', '点赞失败: 登录凭据缺少 bili_jct');
           return;
         }
         var body = 'aid=' + encodeURIComponent(self.currentVideo.aid) + '&like=' + (targetLiked ? '1' : '2') + '&csrf=' + encodeURIComponent(csrf);
@@ -1510,30 +1891,25 @@ export default {
           headers: headers,
           body: body
         }).then(function (res) {
-          self.videoLikeLoading = false;
           var raw = self.resText(res);
           try {
             var data = JSON.parse(raw);
             if (data.code === 0 || (targetLiked && data.code === 65006)) {
               self.videoLiked = targetLiked;
-              self.videoUrl = targetLiked ? '点赞成功' : '已取消点赞';
+              self.finishBiliAction('like', targetLiked ? '点赞成功' : '已取消点赞');
             } else {
-              self.videoUrl = self.formatBiliActionError(targetLiked ? '点赞失败' : '取消点赞失败', data, '账号异常');
+              self.finishBiliAction('like', self.formatBiliActionError(targetLiked ? '点赞失败' : '取消点赞失败', data, '账号异常'));
             }
-          } catch (e) { self.videoUrl = '解析失败'; }
-        }).catch(function (err) {
-          self.videoLikeLoading = false;
-          self.videoUrl = err.message || String(err);
-        });
+          } catch (e) { self.finishBiliAction('like', '点赞失败: 响应解析失败'); }
+        }).catch(function () { self.finishBiliAction('like', '点赞失败: 网络错误'); });
       });
     },
     actionCoin: function () {
-      if (!this.Fetch || !this.currentVideo.aid) return;
+      if (!this.currentVideo.aid || !this.beginBiliAction('coin', '投币中...')) return;
       var self = this;
-      self.videoUrl = '投币中...';
       self.ensureBuvid3(function () {
         var csrf = self.getCsrf();
-        var body = 'aid=' + self.currentVideo.aid + '&multiply=1&select_like=0&csrf=' + csrf;
+        var body = 'aid=' + encodeURIComponent(self.currentVideo.aid) + '&multiply=1&select_like=0&csrf=' + encodeURIComponent(csrf);
         var url = 'https://api.bilibili.com/x/web-interface/coin/add';
         var headers = self.getBiliHeaders({
           'Content-Type': 'application/x-www-form-urlencoded',
@@ -1550,19 +1926,18 @@ export default {
           var raw = self.resText(res);
           try {
             var data = JSON.parse(raw);
-            if (data.code === 0) self.videoUrl = '投币成功';
-            else self.videoUrl = self.formatBiliActionError('投币失败', data, '账号异常');
-          } catch (e) { self.videoUrl = '解析失败'; }
-        }).catch(function (err) { self.videoUrl = err.message || String(err); });
+            if (data.code === 0) self.finishBiliAction('coin', '投币成功');
+            else self.finishBiliAction('coin', self.formatBiliActionError('投币失败', data, '账号异常'));
+          } catch (e) { self.finishBiliAction('coin', '投币失败: 响应解析失败'); }
+        }).catch(function () { self.finishBiliAction('coin', '投币失败: 网络错误'); });
       });
     },
     actionTriple: function () {
-      if (!this.Fetch || !this.currentVideo.aid || !this.currentVideo.bvid) return;
+      if (!this.currentVideo.aid || !this.currentVideo.bvid || !this.beginBiliAction('triple', '三连中...')) return;
       var self = this;
-      self.videoUrl = '三连中...';
       self.ensureBuvid3(function () {
         var csrf = self.getCsrf();
-        var body = 'aid=' + self.currentVideo.aid + '&bvid=' + self.currentVideo.bvid + '&eab_x=2&ramval=0&source=web_normal&ga=1&spmid=333.788.0.0&statistics={"appId":100,"platform":5}&csrf=' + csrf;
+        var body = 'aid=' + encodeURIComponent(self.currentVideo.aid) + '&bvid=' + encodeURIComponent(self.currentVideo.bvid) + '&eab_x=2&ramval=0&source=web_normal&ga=1&spmid=333.788.0.0&statistics=' + encodeURIComponent('{"appId":100,"platform":5}') + '&csrf=' + encodeURIComponent(csrf);
         var url = 'https://api.bilibili.com/x/web-interface/archive/like/triple';
         var headers = self.getBiliHeaders({
           'Content-Type': 'application/x-www-form-urlencoded',
@@ -1579,19 +1954,20 @@ export default {
           var raw = self.resText(res);
           try {
             var data = JSON.parse(raw);
-            if (data.code === 0) self.videoUrl = '三连成功';
-            else self.videoUrl = self.formatBiliActionError('三连失败', data, '账号异常');
-          } catch (e) { self.videoUrl = '解析失败'; }
-        }).catch(function (err) { self.videoUrl = err.message || String(err); });
+            if (data.code === 0) {
+              self.videoLiked = true;
+              self.finishBiliAction('triple', '三连成功');
+            } else self.finishBiliAction('triple', self.formatBiliActionError('三连失败', data, '账号异常'));
+          } catch (e) { self.finishBiliAction('triple', '三连失败: 响应解析失败'); }
+        }).catch(function () { self.finishBiliAction('triple', '三连失败: 网络错误'); });
       });
     },
     actionFavorite: function () {
-      if (!this.Fetch || !this.currentVideo.aid) return;
+      if (!this.currentVideo.aid || !this.beginBiliAction('favorite', '获取收藏夹...')) return;
       var self = this;
-      self.videoUrl = '获取收藏夹...';
       var mid = self.userInfo.mid || (self.credentials && self.credentials.dedeuserid);
-      if (!mid) { self.videoUrl = '未获取到用户信息'; return; }
-      var url = 'https://api.bilibili.com/x/v3/fav/folder/created/list-all?up_mid=' + mid;
+      if (!mid) { self.finishBiliAction('favorite', '收藏失败: 未获取到用户信息'); return; }
+      var url = 'https://api.bilibili.com/x/v3/fav/folder/created/list-all?up_mid=' + encodeURIComponent(mid);
       var p = self.Fetch.fetch(url, { method: 'GET', timeout: 10, headers: self.getBiliHeaders() });
       p.then(function (res) {
         var raw = self.resText(res);
@@ -1600,53 +1976,55 @@ export default {
           if (data.code === 0 && data.data && data.data.list && data.data.list.length > 0) {
             var folder = data.data.list[0];
             self.doFavoriteTo(folder.id);
-          } else { self.videoUrl = '无收藏夹'; }
-        } catch (e) { self.videoUrl = '解析失败'; }
-      }).catch(function (err) { self.videoUrl = err.message || String(err); });
+          } else { self.finishBiliAction('favorite', self.formatBiliActionError('收藏失败', data, '无可用收藏夹')); }
+        } catch (e) { self.finishBiliAction('favorite', '收藏失败: 响应解析失败'); }
+      }).catch(function () { self.finishBiliAction('favorite', '收藏失败: 网络错误'); });
     },
     doFavoriteTo: function (folderId) {
       var self = this;
       self.videoUrl = '收藏中...';
       var csrf = self.getCsrf();
-      var body = 'rid=' + self.currentVideo.aid + '&type=2&add_media_ids=' + folderId + '&del_media_ids=&csrf=' + csrf;
+      var body = 'rid=' + encodeURIComponent(self.currentVideo.aid) + '&type=2&add_media_ids=' + encodeURIComponent(folderId) + '&del_media_ids=&csrf=' + encodeURIComponent(csrf);
       var url = 'https://api.bilibili.com/x/v3/fav/resource/deal';
       var p = self.Fetch.fetch(url, { 
         method: 'POST', 
         timeout: 10, 
-        headers: self.getBiliHeaders({ 'Content-Type': 'application/x-www-form-urlencoded' }), 
+        headers: self.getBiliHeaders({ 'Content-Type': 'application/x-www-form-urlencoded', 'Origin': 'https://www.bilibili.com', 'Referer': 'https://www.bilibili.com/video/' + (self.currentVideo.bvid || '') }),
         body: body 
       });
       p.then(function (res) {
         var raw = self.resText(res);
         try {
           var data = JSON.parse(raw);
-          if (data.code === 0) self.videoUrl = '收藏成功';
-          else self.videoUrl = '收藏失败: ' + (data.message || '');
-        } catch (e) { self.videoUrl = '解析失败'; }
-      }).catch(function (err) { self.videoUrl = err.message || String(err); });
+          if (data.code === 0) self.finishBiliAction('favorite', '收藏成功');
+          else self.finishBiliAction('favorite', self.formatBiliActionError('收藏失败', data, '账号异常'));
+        } catch (e) { self.finishBiliAction('favorite', '收藏失败: 响应解析失败'); }
+      }).catch(function () { self.finishBiliAction('favorite', '收藏失败: 网络错误'); });
     },
     actionFollow: function () {
-      var mid = this.currentVideo.author_mid || this.currentVideo.mid;
-      if (!this.Fetch || !mid) return;
+      var mid = this.videoOwnerMid;
+      if (!mid || !this.beginBiliAction('follow', this.videoFollowed ? '取消关注中...' : '关注中...')) return;
       var self = this;
-      self.videoUrl = '关注中...';
       var csrf = self.getCsrf();
-      var body = 'fid=' + mid + '&act=1&re_src=11&csrf=' + csrf;
+      var targetFollowed = !self.videoFollowed;
+      var body = 'fid=' + encodeURIComponent(mid) + '&act=' + (targetFollowed ? '1' : '2') + '&re_src=11&csrf=' + encodeURIComponent(csrf);
       var url = 'https://api.bilibili.com/x/relation/modify';
       var p = self.Fetch.fetch(url, { 
         method: 'POST', 
         timeout: 10, 
-        headers: self.getBiliHeaders({ 'Content-Type': 'application/x-www-form-urlencoded' }), 
+        headers: self.getBiliHeaders({ 'Content-Type': 'application/x-www-form-urlencoded', 'Origin': 'https://www.bilibili.com', 'Referer': 'https://space.bilibili.com/' }),
         body: body 
       });
       p.then(function (res) {
         var raw = self.resText(res);
         try {
           var data = JSON.parse(raw);
-          if (data.code === 0) self.videoUrl = '关注成功';
-          else self.videoUrl = '关注失败: ' + (data.message || '');
-        } catch (e) { self.videoUrl = '解析失败'; }
-      }).catch(function (err) { self.videoUrl = err.message || String(err); });
+          if (data.code === 0) {
+            self.videoFollowed = targetFollowed;
+            self.finishBiliAction('follow', targetFollowed ? '关注成功' : '已取消关注');
+          } else self.finishBiliAction('follow', self.formatBiliActionError(targetFollowed ? '关注失败' : '取消关注失败', data, '账号异常'));
+        } catch (e) { self.finishBiliAction('follow', '关注失败: 响应解析失败'); }
+      }).catch(function () { self.finishBiliAction('follow', '关注失败: 网络错误'); });
     },
 
     onCardClick: function (v) {
@@ -1662,23 +2040,42 @@ export default {
       } else if (v.is_bangumi_ep) {
         // ★ 点击番剧某一集 → 直接播放
         this.currentVideo = v;
+        this.resetDetailCoverSize();
+        this.prepareDetailCover(v);
+        this.videoFollowed = false;
         this.videoUrl = '';
+        this.detailOpenedAt = Date.now();
         this.showModal = true;
+        this.loadVideoOwner(v);
         this.prepareComments(v);
       } else {
         this.currentVideo = v;
+        this.resetDetailCoverSize();
+        this.prepareDetailCover(v);
         this.videoUrl = '';
         this.videoLiked = false;
+        this.videoFollowed = false;
         this.videoLikeLoading = false;
+        this.detailOpenedAt = Date.now();
         this.showModal = true;
+        this.loadVideoOwner(v);
         this.prepareComments(v);
         this.loadVideoRelation();
       }
     },
     closeVideoModal: function () {
+      this.closeCommentImage();
+      this.ownerLoadGeneration++;
       this.showModal = false;
       this.videoLiked = false;
+      this.videoFollowed = false;
       this.videoLikeLoading = false;
+      this.currentVideoOwner = {};
+      this.detailCoverSnapshot = '';
+      this.detailCoverFallback = '';
+      this.detailCoverRetryCount = 0;
+      this.detailCoverLoaded = false;
+      this.actionLocks = { like: false, coin: false, triple: false, favorite: false, follow: false };
       this.resetComments();
     },
     // ★ 打开详情时预载评论区
@@ -3568,6 +3965,9 @@ export default {
   border-color: rgba(255, 255, 255, 0.08);
 }
 
+.vi-placeholder { justify-content: center; align-items: center; background-color: #252528; }
+.vi-placeholder-txt { color: #636366; font-size: 12px; }
+
 .vb {
   flex: 1;
   padding: 10px 10px 12px 10px;
@@ -3633,6 +4033,23 @@ export default {
 .pn-full { width: 100%; height: 100%; border-radius: 0; padding: 10px; flex-direction: row; }
 .dt-left { width: 320px; padding-right: 10px; border-right-width: 1px; border-right-color: #2c2c2e; }
 .dt-cover { width: 100%; height: 100px; border-radius: 8px; background-color: #2c2c2e; margin-bottom: 5px; }
+.dt-cover-wrap { position: relative; width: 300px; height: 169px; border-radius: 8px; background-color: #000000; margin-bottom: 5px; }
+.dt-cover-image { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border-radius: 8px; background-color: #2c2c2e; }
+.dt-cover-pending { position: absolute; top: 0; left: 0; justify-content: flex-end; align-items: center; padding-bottom: 10px; }
+.dt-cover-pending-txt { color: #d1d1d6; font-size: 11px; background-color: rgba(0,0,0,0.58); border-radius: 9px; padding: 2px 8px; }
+.bili-cover-play { position: absolute; top: 0; left: 0; right: 0; bottom: 0; justify-content: center; align-items: center; }
+.bili-cover-play-image { width: 82px; height: 68px; }
+.cover-placeholder { justify-content: center; align-items: center; }
+.cover-placeholder-txt { color: #636366; font-size: 13px; }
+.dt-owner-row { height: 38px; flex-direction: row; align-items: center; margin-bottom: 5px; }
+.dt-owner-identity { flex: 1; height: 38px; flex-direction: row; align-items: center; min-width: 0; }
+.dt-owner-avatar { width: 32px; height: 32px; border-radius: 16px; background-color: #2c2c2e; margin-right: 8px; flex-shrink: 0; }
+.dt-owner-avatar-placeholder { justify-content: center; align-items: center; }
+.dt-owner-avatar-txt { color: #ffffff; font-size: 13px; font-weight: 600; }
+.dt-owner-name { flex: 1; color: #ffffff; font-size: 13px; font-weight: 600; lines: 1; text-overflow: ellipsis; }
+.dt-follow-btn { height: 30px; min-width: 72px; padding-left: 12px; padding-right: 12px; border-radius: 15px; background-color: #FF6699; justify-content: center; align-items: center; margin-left: 8px; }
+.dt-follow-btn-active { background-color: #3a3a3c; }
+.dt-follow-btn-txt { color: #ffffff; font-size: 12px; font-weight: 600; }
 .p-title-l { font-size: 14px; margin-bottom: 2px; lines: 2; text-overflow: ellipsis; }
 .p-meta-s { color: #8e8e93; font-size: 11px; margin-bottom: 6px; }
 .dt-right { flex: 1; padding-left: 10px; }
@@ -3690,6 +4107,13 @@ export default {
 .cm-foot-txt { color: #636366; font-size: 12px; }
 .cm-more { background-color: #2c2c2e; border-radius: 8px; margin-top: 8px; }
 .cm-more-txt { color: #0a84ff; font-weight: 500; }
+.comment-image-viewer { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background-color: transparent; z-index: 40000; justify-content: center; align-items: center; }
+.comment-image-viewer-backdrop { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(0,0,0,0.94); z-index: 40001; }
+.comment-image-viewer-img { position: absolute; z-index: 40002; }
+.comment-image-viewer-error { position: absolute; left: 0; right: 0; top: 0; bottom: 0; z-index: 40002; justify-content: center; align-items: center; }
+.comment-image-viewer-error-txt { color: #ffffff; font-size: 15px; }
+.comment-image-viewer-close { position: absolute; top: 10px; right: 14px; width: 36px; height: 36px; border-radius: 18px; background-color: rgba(44,44,46,0.92); justify-content: center; align-items: center; z-index: 40003; }
+.comment-image-viewer-close-txt { color: #ffffff; font-size: 24px; font-weight: 500; }
 
 /* ===== 分P列表 ===== */
 .pages-list { padding-bottom: 6px; }
