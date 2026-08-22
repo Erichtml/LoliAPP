@@ -269,7 +269,7 @@
     <!-- 视频详情弹窗（全屏：左列信息+按钮，右列滚动评论区） -->
     <div v-if="showModal" class="ov" @click="eatEvent" @tap="eatEvent">
       <div class="pn pn-full">
-        <div class="dt-left">
+        <scroller class="dt-left" scroll-direction="vertical">
           <div class="dt-cover-wrap" :style="detailCoverStyle" @click="onDetailCoverActivate" @tap="onDetailCoverActivate">
             <image v-if="detailCoverUrl" :key="detailCoverUrl" class="dt-cover-image" :style="detailCoverStyle" :src="detailCoverUrl" resize="contain" mode="aspectFit" @load="onDetailCoverLoad" @error="onDetailCoverError"></image>
             <div v-else class="dt-cover-image cover-placeholder" :style="detailCoverStyle"><text class="cover-placeholder-txt">暂无封面</text></div>
@@ -333,7 +333,7 @@
           <div v-if="videoUrl" class="p-url">
             <text class="p-url-t">{{ sanitizeUrl(videoUrl) }}</text>
           </div>
-        </div>
+        </scroller>
         <div class="dt-right">
           <div class="cm-head">
             <text class="cm-head-title">评论</text>
@@ -428,6 +428,7 @@
 <script>
 import { BILI_API_URL, openKeyboard } from '../../res/base.js';
 import { clearDesktopActivity, markDesktopActivity } from '../../res/activity-status.js';
+import { BROWSER_UA, SEED_BUVID, encWbi, keyFromUrl, hmacSha256Hex } from '../../res/bili-api.js';
 
 export default {
   onShow: function () {
@@ -461,6 +462,7 @@ export default {
       comments: [],
       commentsTop: [],
       commentsNext: 0,
+      commentsOffset: '',   // 最新tab(wbi/main)的翻页游标 pagination_reply.next_offset
       commentsEnd: false,
       commentsLoading: false,
       commentsMsg: '',
@@ -482,6 +484,11 @@ export default {
       detailOpenedAt: 0,
       isLoggedIn: false,
       credentials: null, userInfo: {}, debugInfo: '',
+      // ★ 风控指纹/签名（参考 zspro/bilibili）
+      buvidState: null,   // { buvid3, buvid4, b_nut, buvid_fp }
+      wbiKeys: null,      // { imgKey, subKey }
+      biliTicket: '',     // bili_ticket JWT（写接口降风控）
+      ticketCreatedAt: 0,
       qrLoading: false, qrBase64: '', qrKey: '', qrError: '',
       qrStatusText: '', qrStatusColor: '#636366', pollTimer: null,
       freshIdx: 1, followOffset: '', followPage: 1,
@@ -748,18 +755,31 @@ export default {
 
     // ===== Bilibili Direct API Helpers =====
     getBiliCookies: function () {
-      if (!this.credentials) return '';
-      var c = this.credentials;
       var parts = [];
-      if (c.sessdata) parts.push('SESSDATA=' + c.sessdata);
-      if (c.bili_jct) parts.push('bili_jct=' + c.bili_jct);
-      if (c.dedeuserid) parts.push('DedeUserID=' + c.dedeuserid);
-      if (c.buvid3) parts.push('buvid3=' + c.buvid3);
+      var c = this.credentials;
+      if (c) {
+        if (c.sessdata) parts.push('SESSDATA=' + c.sessdata);
+        if (c.bili_jct) parts.push('bili_jct=' + c.bili_jct);
+        if (c.dedeuserid) parts.push('DedeUserID=' + c.dedeuserid);
+        if (c.ckMd5) parts.push('DedeUserID__ckMd5=' + c.ckMd5);
+        if (c.sid) parts.push('sid=' + c.sid);
+      }
+      // 设备指纹 Cookie：未登录也要带，否则被风控（-352 / HTML 错误页）
+      var b = this.buvidState;
+      if (b) {
+        if (b.buvid3) parts.push('buvid3=' + b.buvid3);
+        if (b.buvid4) parts.push('buvid4=' + b.buvid4);
+        if (b.b_nut) parts.push('b_nut=' + b.b_nut);
+        if (b.buvid_fp) parts.push('buvid_fp=' + b.buvid_fp);
+      } else if (c && c.buvid3) {
+        parts.push('buvid3=' + c.buvid3);
+      }
+      if (this.biliTicket) parts.push('bili_ticket=' + this.biliTicket);
       return parts.join('; ');
     },
     getBiliHeaders: function (extra) {
       var h = {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        'User-Agent': BROWSER_UA,
         'Referer': 'https://www.bilibili.com'
       };
       var ck = this.getBiliCookies();
@@ -798,7 +818,7 @@ export default {
     // 扫码登录不能带旧 Cookie，否则会拿到上一个账号的会话
     getLoginHeaders: function () {
       return {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        'User-Agent': BROWSER_UA,
         'Referer': 'https://passport.bilibili.com/login',
         'Origin': 'https://passport.bilibili.com'
       };
@@ -806,11 +826,55 @@ export default {
     getCsrf: function () {
       return (this.credentials && this.credentials.bili_jct) ? this.credentials.bili_jct : '';
     },
+    // 持久化设备指纹（跨重启复用，等同于"这台笔永远是同一台设备"）
+    saveBuvidState: function () {
+      var b = this.buvidState;
+      if (!b || !b.buvid3) return;
+      if (this.Dbase) {
+        try { this.Dbase.write('bili_buvid', b); } catch (e) {}
+      }
+      // 兼容旧的 credentials.buvid3 字段
+      if (this.credentials && !this.credentials.buvid3) {
+        this.credentials.buvid3 = b.buvid3;
+        if (this.Dbase) try { this.Dbase.write('bili_credentials', this.credentials); } catch (e) {}
+      }
+    },
+    // 从盘上恢复设备指纹（同步读盘，一次性）
+    loadBuvidState: function () {
+      if (this.buvidState && this.buvidState.buvid3) return true;
+      if (this.Dbase) {
+        try {
+          var b = this.Dbase.read('bili_buvid');
+          if (b && b.buvid3) {
+            this.buvidState = { buvid3: b.buvid3, buvid4: b.buvid4 || '', b_nut: b.b_nut || '', buvid_fp: b.buvid_fp || '' };
+            return true;
+          }
+        } catch (e) {}
+      }
+      // 旧数据里只有 buvid3
+      if (this.credentials && this.credentials.buvid3) {
+        this.buvidState = { buvid3: this.credentials.buvid3, buvid4: '', b_nut: '', buvid_fp: '' };
+        return true;
+      }
+      return false;
+    },
+    /**
+     * 备齐设备指纹 Cookie（buvid3/buvid4/b_nut/buvid_fp）。
+     * 优先级：内存 → 盘 → 种子 → spi 现领（下策）。
+     * 未登录也要带指纹，否则搜索/空间/写接口被风控。
+     */
     ensureBuvid3: function (done) {
       var cb = (typeof done === 'function') ? done : function () {};
-      if (!this.Fetch || !this.credentials) { cb(false); return; }
-      if (this.credentials.buvid3) { cb(true); return; }
+      if (!this.Fetch) { cb(false); return; }
+      if (this.loadBuvidState()) { cb(true); return; }
       var self = this;
+      // 种子兜底：至少有个稳定的身份，避免每次现领换"新设备"
+      if (SEED_BUVID && SEED_BUVID.buvid3) {
+        self.buvidState = { buvid3: SEED_BUVID.buvid3, buvid4: SEED_BUVID.buvid4 || '', b_nut: SEED_BUVID.b_nut || '', buvid_fp: SEED_BUVID.buvid_fp || '' };
+        self.saveBuvidState();
+        cb(true);
+        return;
+      }
       self.Fetch.fetch('https://api.bilibili.com/x/frontend/finger/spi', {
         method: 'GET',
         timeout: 10,
@@ -823,8 +887,91 @@ export default {
           var data = JSON.parse(raw);
           var buvid3 = data && data.data ? (data.data.b_3 || data.data.buvid || '') : '';
           if (buvid3) {
-            self.credentials.buvid3 = buvid3;
-            if (self.Dbase) try { self.Dbase.write('bili_credentials', self.credentials); } catch (e) {}
+            // b_nut 是"首次访问时间戳"，服务端不下发，自己写
+            self.buvidState = { buvid3: buvid3, buvid4: (data.data.b_4 || ''), b_nut: String(Math.round(Date.now() / 1000)), buvid_fp: '' };
+            self.saveBuvidState();
+            cb(true);
+            return;
+          }
+        } catch (e) {}
+        cb(false);
+      }).catch(function () { cb(false); });
+    },
+    /**
+     * 拿 wbi 签名密钥（img_key/sub_key，从 nav 的图片 URL 里抠文件名）。
+     * nav 未登录也回 -101 但照样带 wbi_img，所以不校验 code。
+     */
+    ensureWbiKeys: function (done) {
+      var cb = (typeof done === 'function') ? done : function () {};
+      if (this.wbiKeys && this.wbiKeys.imgKey && this.wbiKeys.subKey) { cb(true); return; }
+      var self = this;
+      self.Fetch.fetch('https://api.bilibili.com/x/web-interface/nav', {
+        method: 'GET',
+        timeout: 10,
+        headers: self.getBiliHeaders()
+      }).then(function (res) {
+        try {
+          var d = JSON.parse(self.resText(res));
+          var img = d && d.data && d.data.wbi_img;
+          if (img) {
+            self.wbiKeys = { imgKey: keyFromUrl(img.img_url), subKey: keyFromUrl(img.sub_url) };
+            cb(!!(self.wbiKeys.imgKey && self.wbiKeys.subKey));
+            return;
+          }
+        } catch (e) {}
+        cb(false);
+      }).catch(function () { cb(false); });
+    },
+    /**
+     * 生成带 wbi 签名的请求 URL。拿不到密钥时退回未签名（透传普通 query）。
+     */
+    signedBiliUrl: function (url, params, done) {
+      var cb = (typeof done === 'function') ? done : function () {};
+      var self = this;
+      self.ensureBuvid3(function () {
+        self.ensureWbiKeys(function (ok) {
+          if (!ok) {
+            var q = [];
+            for (var k in params) {
+              if (params[k] === undefined || params[k] === null) continue;
+              q.push(encodeURIComponent(k) + '=' + encodeURIComponent(params[k]));
+            }
+            cb(url + (q.length ? '?' + q.join('&') : ''));
+            return;
+          }
+          var query = encWbi(params, self.wbiKeys.imgKey, self.wbiKeys.subKey);
+          cb(url + '?' + query);
+        });
+      });
+    },
+    /**
+     * 备好 bili_ticket（Cookie 里的 JWT，3 天有效，写接口降风控概率）。
+     * 算法：hexsign = HMAC-SHA256(key='XgwSnGZ1p', msg='ts'+ts)。
+     * 拿不到不致命（只是少一个降分项），只记日志不抛。
+     */
+    ensureBiliTicket: function (done) {
+      var cb = (typeof done === 'function') ? done : function () {};
+      var nowSec = Math.round(Date.now() / 1000);
+      var TTL = 259200 - 21600; // 3 天有效，提前 6 小时换新
+      if (this.biliTicket && (nowSec - this.ticketCreatedAt) < TTL) { cb(true); return; }
+      if (!this.Fetch) { cb(false); return; }
+      var self = this;
+      var hexsign = hmacSha256Hex('XgwSnGZ1p', 'ts' + nowSec);
+      var url = 'https://api.bilibili.com/bapis/bilibili.api.ticket.v1.Ticket/GenWebTicket'
+        + '?key_id=ec02&hexsign=' + hexsign
+        + '&context%5Bts%5D=' + nowSec
+        + '&csrf=' + (self.getCsrf() || '');
+      self.Fetch.fetch(url, {
+        method: 'POST',
+        timeout: 20,
+        headers: self.getBiliHeaders({ 'Content-Type': 'application/x-www-form-urlencoded' }),
+        body: ''
+      }).then(function (res) {
+        try {
+          var d = JSON.parse(self.resText(res));
+          if (d && d.code === 0 && d.data && d.data.ticket) {
+            self.biliTicket = d.data.ticket;
+            self.ticketCreatedAt = d.data.created_at || nowSec;
             cb(true);
             return;
           }
@@ -1659,7 +1806,14 @@ export default {
     resetDetailCoverSize: function () {
       var width = 300;
       this.detailCoverWidth = width;
-      this.detailCoverHeight = this.clampDetailCoverHeight(Math.round(width * 9 / 16));
+      // 封面高度按 16:9 算，但小屏下封顶 120px 以留出按钮空间
+      var h = Math.round(width * 9 / 16);
+      try {
+        var screenH = (typeof weex !== 'undefined' && weex.config && weex.config.env && weex.config.env.deviceHeight) || 0;
+        if (screenH > 0 && screenH <= 320) h = Math.min(h, 110);
+        else if (screenH > 0 && screenH <= 480) h = Math.min(h, 130);
+      } catch (e) {}
+      this.detailCoverHeight = this.clampDetailCoverHeight(h);
     },
     clampDetailCoverHeight: function (height) {
       var candidate = Math.max(1, Math.round(Number(height) || 1));
@@ -2181,7 +2335,13 @@ export default {
         if (c && c.sessdata) {
           c.sessdata = this.normalizeSessdata(c.sessdata);
           this.credentials = c; this.isLoggedIn = true; this.softVerify();
-          if (!c.buvid3) this.ensureBuvid3();
+        }
+        // 设备指纹与登录态无关，始终备齐；ticket 延迟到写操作时再取
+        this.ensureBuvid3();
+        // ticket 延迟 2s 后台取，不阻塞页面加载
+        if (c && c.sessdata) {
+          var self = this;
+          setTimeout(function () { self.ensureBiliTicket(); }, 2000);
         }
       } catch (e) {}
     },
@@ -2992,7 +3152,7 @@ export default {
       self.prevVideosBeforePages = self.videos.slice();
       self.tab = 'pages';
 
-      var p = self.Fetch.fetch('https://api.bilibili.com/x/player/pagelist?bvid=' + v.bvid, { method: 'GET', timeout: 8 });
+      var p = self.Fetch.fetch('https://api.bilibili.com/x/player/pagelist?bvid=' + v.bvid, { method: 'GET', timeout: 8, headers: self.getBiliHeaders() });
       p.then(function (res) {
         self.isLoading = false;
         if (!res.ok) { self.tipText = '分P列表加载失败'; self.closeVideoModal(); return; }
@@ -3239,7 +3399,7 @@ export default {
       var bvid = v.bvid;
       var aid = v.aid || (bvid ? self.bv2av(bvid) : 0);
       
-      var p = self.Fetch.fetch('https://api.bilibili.com/x/player/pagelist?bvid=' + bvid, { method: 'GET', timeout: 5 });
+      var p = self.Fetch.fetch('https://api.bilibili.com/x/player/pagelist?bvid=' + bvid, { method: 'GET', timeout: 5, headers: self.getBiliHeaders() });
       p.then(function(res) {
         var raw = self.resText(res);
         var cid = 0;
@@ -3343,8 +3503,8 @@ export default {
           checkDone();
         }).catch(function () { checkDone(); });
 
-        // 拉分P列表（多P视频供播放器切换）
-        var pp = self.Fetch.fetch('https://api.bilibili.com/x/player/pagelist?bvid=' + bvid, { method: 'GET', timeout: 8 });
+        // 拉分P列表（多P视频供播放器切换，带 bili headers 防风控）
+        var pp = self.Fetch.fetch('https://api.bilibili.com/x/player/pagelist?bvid=' + bvid, { method: 'GET', timeout: 8, headers: self.getBiliHeaders() });
         pp.then(function (r) {
           if (r.ok) {
             try {
@@ -3440,6 +3600,7 @@ export default {
       var self = this;
       if (reset) {
         this.commentsNext = 0;
+        this.commentsOffset = '';
         this.comments = [];
         this.commentsTop = [];
         this.commentsEnd = false;
@@ -3447,31 +3608,66 @@ export default {
       }
       if (this.commentsEnd || this.commentsLoading) return;
       this.commentsLoading = true;
+
+      // 统一处理响应（新旧两个接口结构一致：replies / top_replies / cursor）
+      var handleData = function (d) {
+        self.commentsLoading = false;
+        if (!d || d.code !== 0 || !d.data) { self.commentsMsg = '评论加载失败'; return; }
+        if (reset && Array.isArray(d.data.top_replies)) {
+          for (var i = 0; i < d.data.top_replies.length; i++) {
+            self.commentsTop.push(self.normalizeComment(d.data.top_replies[i], true));
+          }
+        }
+        var arr = Array.isArray(d.data.replies) ? d.data.replies : [];
+        for (var j = 0; j < arr.length; j++) {
+          self.comments.push(self.normalizeComment(arr[j], false));
+        }
+        var cursor = d.data.cursor || {};
+        // 新接口(wbi/main)翻页靠 pagination_reply.next_offset（字符串游标）
+        var pag = cursor.pagination_reply;
+        var hasNextOffset = !!(pag && typeof pag.next_offset === 'string' && pag.next_offset);
+        if (hasNextOffset) self.commentsOffset = pag.next_offset;
+        if (typeof cursor.next === 'number') self.commentsNext = cursor.next;
+        self.commentsEnd = !!(cursor.is_end || (typeof cursor.next !== 'number' && !hasNextOffset));
+      };
+      var handleError = function () {
+        self.commentsLoading = false;
+        self.commentsMsg = '评论加载失败';
+      };
+
+      // 「最新」tab(mode=2)：老接口 sort=0 已废弃返回空，改走 wbi 签名新接口
+      if (this.commentsMode === 2) {
+        var params = {
+          type: 1,
+          oid: this.commentsOid,
+          mode: 2,
+          plat: 1,
+          web_location: 1315875
+        };
+        if (this.commentsOffset) {
+          params.pagination_str = '{"offset":' + JSON.stringify(this.commentsOffset) + '}';
+        }
+        this.signedBiliUrl('https://api.bilibili.com/x/v2/reply/wbi/main', params, function (url) {
+          self.Fetch.fetch(url, { method: 'GET', timeout: 10, headers: self.getBiliHeaders() })
+            .then(function (res) {
+              if (!res.ok) { handleError(); return; }
+              var d = null;
+              try { d = JSON.parse(self.resText(res)); } catch (e) {}
+              handleData(d);
+            }).catch(handleError);
+        });
+        return;
+      }
+
       var url = 'https://api.bilibili.com/x/v2/reply/main?type=1&oid=' + this.commentsOid +
         '&mode=' + this.commentsMode + '&plat=1&next=' + this.commentsNext;
       this.Fetch.fetch(url, { method: 'GET', timeout: 10, headers: self.getBiliHeaders() })
         .then(function (res) {
-          self.commentsLoading = false;
-          if (!res.ok) { self.commentsMsg = '评论加载失败'; return; }
+          if (!res.ok) { handleError(); return; }
           var d = null;
           try { d = JSON.parse(self.resText(res)); } catch (e) {}
-          if (!d || d.code !== 0 || !d.data) { self.commentsMsg = '评论加载失败'; return; }
-          if (reset && Array.isArray(d.data.top_replies)) {
-            for (var i = 0; i < d.data.top_replies.length; i++) {
-              self.commentsTop.push(self.normalizeComment(d.data.top_replies[i], true));
-            }
-          }
-          var arr = Array.isArray(d.data.replies) ? d.data.replies : [];
-          for (var j = 0; j < arr.length; j++) {
-            self.comments.push(self.normalizeComment(arr[j], false));
-          }
-          var cursor = d.data.cursor || {};
-          if (typeof cursor.next === 'number') self.commentsNext = cursor.next;
-          self.commentsEnd = !!(cursor.is_end || typeof cursor.next !== 'number');
-        }).catch(function () {
-          self.commentsLoading = false;
-          self.commentsMsg = '评论加载失败';
-        });
+          handleData(d);
+        }).catch(handleError);
     },
     likeComment: function (comment) {
       if (!this.Fetch || !this.commentsOid || !comment || !comment.rpid || comment.likeLoading) return;
