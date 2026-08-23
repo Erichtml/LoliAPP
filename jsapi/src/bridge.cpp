@@ -1,4 +1,4 @@
-#include "jqutil_v2/jqutil.h" 
+﻿#include "jqutil_v2/jqutil.h" 
 #include <jsmodules/JSCModuleExtension.h>
 #include <jquick_config.h>
 #include <JQuickContext.h>
@@ -32,6 +32,7 @@ void cleanupBridgeResources() {
     ShellBridge::ForceReleaseAll();
     VideoBridge::ForceReleaseAll();
     FetchAsyncManager::ReleaseAll();
+    SpellBridge::ForceReleaseAll();
     DatasBridge::ForceReleaseAll();
 }
 

@@ -503,6 +503,7 @@ export const qqbotMixin = {
     }
     this.flushQQConnectionRecords();
     this.flushChatMessagesSaves();
+    this.flushChatListSave();
   },
 
   methods: {
@@ -764,6 +765,24 @@ export const qqbotMixin = {
       return this.messageStore[key];
     },
 
+    // 消息去重索引：以数组引用判断有效性（重载/裁剪后自动重建），
+    // 把历史回放的逐条去重从 O(n²) 降为 O(n)。
+    _seenKeysFor: function (key, msgArray) {
+      if (!this._msgSeenMap) this._msgSeenMap = {};
+      var seen = this._msgSeenMap[key];
+      if (seen && seen.__arr === msgArray) return seen;
+      seen = {};
+      var arr = msgArray || [];
+      for (var i = 0; i < arr.length; i++) {
+        var m = arr[i];
+        if (!m) continue;
+        seen[m.time + '|' + m.senderId + '|' + m.text] = true;
+      }
+      seen.__arr = msgArray;
+      this._msgSeenMap[key] = seen;
+      return seen;
+    },
+
     loadMessagesFromDB: function (chatType, chatId) {
       if (!this.$qqDbase || !this.dbInitialized) return [];
       try {
@@ -913,7 +932,28 @@ export const qqbotMixin = {
 
     saveChatListToDB: function () {
       if (!this.$qqDbase || !this.dbInitialized) return;
+      this._chatListDirty = false;
       try { this.$qqDbase.write('ob_chat_list', this.chatList); } catch (e) {}
+    },
+
+    // 会话列表防抖落盘：touchChat 每条消息都整表写（大 JSON 序列化），
+    // 合并为 1s 最多一次；页面销毁时由 flushChatListSave 兜底。
+    scheduleChatListSave: function () {
+      this._chatListDirty = true;
+      if (this._chatListSaveTimer) return;
+      var self = this;
+      this._chatListSaveTimer = setTimeout(function () {
+        self._chatListSaveTimer = null;
+        if (self._chatListDirty) self.saveChatListToDB();
+      }, 1000);
+    },
+
+    flushChatListSave: function () {
+      if (this._chatListSaveTimer) {
+        clearTimeout(this._chatListSaveTimer);
+        this._chatListSaveTimer = null;
+      }
+      if (this._chatListDirty) this.saveChatListToDB();
     },
 
     getAvatarUrl: function (type, id) {
@@ -1343,15 +1383,19 @@ export const qqbotMixin = {
         };
 
         var msgArray = this.getMessagesArray(chatType, chatId);
-        var exists = false;
-        for (var i = 0; i < msgArray.length; i++) {
-          var ex = msgArray[i];
-          if (ex.time === time && ex.senderId === senderId && ex.text === textPreview) { exists = true; break; }
-        }
+        // O(1) 去重 + 有序追加：历史消息基本按时间序到达，
+        // 原实现逐条全量扫描 + 全量排序是 O(n²·log n)，连接回放时明显卡顿
+        var seen = this._seenKeysFor(chatType + '_' + chatId, msgArray);
+        var dupKey = time + '|' + senderId + '|' + textPreview;
+        var exists = !!seen[dupKey];
 
         if (!exists) {
+          seen[dupKey] = true;
           msgArray.push(msgObj);
-          msgArray.sort(function(a, b) { return a.time - b.time; });
+          var n = msgArray.length;
+          if (n > 1 && msgArray[n - 2].time > time) {
+            msgArray.sort(function(a, b) { return a.time - b.time; });
+          }
           this.saveChatMessagesToDB(chatType, chatId);
           var chatName = chatType === 'group' ? this.findGroupName(chatId) : (senderName || this.findFriendName(chatId) || chatId);
           this.touchChatSilent(chatType, chatId, chatName, textPreview, time, isSelf);
@@ -1450,6 +1494,7 @@ export const qqbotMixin = {
 
       var msgArray = this.getMessagesArray(chatType, chatId);
       msgArray.push(msgObj);
+      this._seenKeysFor(chatType + '_' + chatId, msgArray)[time + '|' + senderId + '|' + textPreview] = true;
       this.saveChatMessagesToDB(chatType, chatId);
 
       var chatName = isGroup ? this.findGroupName(chatId) : (senderName || this.findFriendName(chatId) || chatId);
@@ -1663,7 +1708,7 @@ export const qqbotMixin = {
         moveToTop: true,
         forcePreviewUpdate: true
       });
-      this.saveChatListToDB();
+      this.scheduleChatListSave();
     },
 
     clearUnread: function (type, id) {

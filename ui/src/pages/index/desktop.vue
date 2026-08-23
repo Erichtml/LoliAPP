@@ -32,13 +32,11 @@
             </div>
             <div class="h-app-item" @click="openApp('music')"><image class="app-icon" :src="require('./src/res/desktop/music1.png')" /><text class="app-label">QQ 音乐</text></div>
             <div class="h-app-item" @click="openApp('claude')"><image class="app-icon" :src="require('./src/res/desktop/ai5.png')" /><text class="app-label">Ai 聊天</text></div>
-            <div class="h-app-item" @click="openApp('browser')"><image class="app-icon" :src="require('./src/res/desktop/browser1.png')" /><text class="app-label">浏览器</text></div>
             <div class="h-app-item" @click="openApp('qq')"><image class="app-icon" :src="require('./src/res/desktop/qq2.png')" /><text class="app-label">笔上 QQ</text></div>
             <div class="h-app-item" @click="openApp('chaty')"><image class="app-icon" :src="require('./src/res/desktop/chaty1.png')" /><text class="app-label">Chaty</text></div>
             <div class="h-app-item" @click="openApp('onion')"><image class="app-icon" :src="require('./src/res/desktop/onion0.png')" /><text class="app-label">洋葱</text></div>
             <div class="h-app-item" @click="openApp('bilibili')"><image class="app-icon" :src="require('./src/res/desktop/bili5.png')" /><text class="app-label">哔哩</text></div>
             <div class="h-app-item" @click="openApp('fanqie')"><image class="app-icon" :src="require('./src/res/desktop/fanqie3.png')" /><text class="app-label">番茄</text></div>
-            <div class="h-app-item" @click="openApp('comic')"><image class="app-icon" :src="require('./src/res/desktop/comic2.png')" /><text class="app-label">漫画</text></div>
             <div class="h-app-item" @click="openApp('wyyyy')"><image class="app-icon" :src="require('./src/res/desktop/wyyyy0.png')" /><text class="app-label">网易云</text></div>
             <div class="h-app-item" @click="openApp('shop')"><image class="app-icon" :src="require('./src/res/desktop/shop2.png')" /><text class="app-label">应用商店</text></div>
             <div class="h-app-item" @click="openApp('assis')"><image class="app-icon" :src="require('./src/res/desktop/assis0.png')" /><text class="app-label">千问助手</text></div>
@@ -523,6 +521,29 @@ export default {
       }
       this.syncDesktopRuntimeStatus();
       this.loadEnableShell();
+    },
+    onHide() {
+      // 熄屏/后台时关闭远程 PTY，避免持续网络传输阻止 WiFi 芯片低功耗
+      if (this._chatyRemotePtyActive) {
+        this._chatyRemotePtyActive = false;
+        if (this._chatyRemotePtyTimer) {
+          clearInterval(this._chatyRemotePtyTimer);
+          this._chatyRemotePtyTimer = null;
+        }
+        try {
+          var shell = this.$shell || (this.$root && this.$root.$shell);
+          if (shell && typeof shell.closePty === 'function') shell.closePty();
+        } catch(e) {}
+        if (this.chatyBgWs && this._chatyBgAuthed) {
+          try {
+            this._sendChatyBgPacket({
+              post_type: 'remote_pty',
+              action: 'remote_pty_close',
+              reason: 'app_hidden'
+            });
+          } catch(e2) {}
+        }
+      }
     },
     resetDesktopTraceSession(reason) {
       var now = Date.now();

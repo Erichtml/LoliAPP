@@ -702,12 +702,16 @@ export default {
         self.Fetch = M.Fetch;
       }
       self.resetForegroundSessionState();
-      self.loadCachedListsFromDB();
+      // 好友/群/会话列表由 setupFixedConnection → _startBgSync → _fullSyncFromDB
+      // 统一加载，这里不再重复读一遍（打开页面的卡顿来源之一）
       self.setupFixedConnection();
     }, 500);
   },
   beforeDestroy: function () {
     this.cleanupSaveHandle();
+    // 合并中的前台同步与防抖的会话列表落盘需要收尾，防止销毁后回调/丢数据
+    if (this._cancelForegroundSync) this._cancelForegroundSync();
+    if (this.flushChatListSave) this.flushChatListSave();
     clearDesktopActivity(this, 'apps_chaty');
   },
   onShow: function () {
@@ -938,19 +942,8 @@ export default {
         }
       } catch (e) {}
     },
-    saveSettings: function () {
-      if (!this.$qqDbase) return;
-      try {
-        var current = this.$qqDbase.read(CHATY_DB_KEY_WS_CONFIG) || {};
-        this.$qqDbase.write(CHATY_DB_KEY_WS_CONFIG, Object.assign({}, current, {
-          wsUrl: this.wsUrl,
-          wsToken: this.wsToken,
-          transportMac: this.transportMac,
-          selfId: this.selfId,
-          selfNick: this.selfNick
-        }));
-      } catch (e) {}
-    },
+    // saveSettings 使用 mixin 提供的实现（writeChatyConfig，带模块级缓存），
+    // 不再覆盖——页面原版每次都是整份配置读+写。
     loadDesktopNoticeMode: function () {
       if (!this.$qqDbase) { this.desktopNoticeEnabled = true; return; }
       try {
@@ -1138,8 +1131,9 @@ export default {
     },
     setupFixedConnection: function (force) {
       this.wsUrl = DEFAULT_WS_URL;
+      // _startBgSync 内部会调用 _fullSyncFromDB，首次进入时已完成全量同步；
+      // 手动刷新场景由 refreshData 自己先调 _fullSyncFromDB，这里不再重复
       if (this._startBgSync) this._startBgSync();
-      if (this._fullSyncFromDB) this._fullSyncFromDB();
 
       var self = this;
       var macVal = '';

@@ -95,6 +95,10 @@
             <text class="close-icon">×</text>
           </div>
         </div>
+        <div class="rime-status-box" v-else-if="isChineseLayout && rimeEngineState !== 'ready'">
+          <text class="rime-status-text">{{ rimeStatusText }}</text>
+          <div v-if="rimeEngineState === 'error'" class="rime-retry" @click="retryRime"><text class="rime-retry-text">重试</text></div>
+        </div>
       </div>
 
       <div class="keys-container">
@@ -298,6 +302,17 @@
         </div>
 
       </div>
+
+      <!-- 万象词库下载遮罩：盖住选项卡与键盘区，未完成前禁止一切输入 -->
+      <div class="dict-download-mask" v-if="dictDownloading" @click="onDictMaskTap">
+        <div class="dict-download-card">
+          <text class="dict-download-title">正在下载词库{{ dictProgressLabel }}</text>
+          <div class="dict-progress-track">
+            <div class="dict-progress-fill" :style="{ width: dictProgress >= 0 ? dictProgress + '%' : '30%' }"></div>
+          </div>
+          <text class="dict-download-hint">首次下载约 30MB，完成后即可输入</text>
+        </div>
+      </div>
     </div>
   </div>
 </template>
@@ -315,6 +330,7 @@ import {
   moveCursorByVisualLine,
   trimFrequencyMap
 } from '../../res/keyboard_core.js';
+import { normalizeRimeState, isRimeGenerationCurrent } from '../../res/rime_keyboard_core.js';
 
 // 模块级单例，避免每次调用重复构造
 var PY_TABLE = {
@@ -364,6 +380,139 @@ function getGlobalModule() {
   return _gm;
 }
 
+// ---- Rime 万象词库下载（无词库资源时进入键盘页触发）----
+// 模块级状态：页面销毁后下载继续，重进页面通过 listener 续显进度。
+// 安装包只带小清单，30MB+ 词库独立下载到 /userdisk 持久分区，
+// C++ 侧（Spell 内化的 Rime 引擎）启动时按清单校验 size/sha256 后解压。
+var RIME_DICT_URL = 'https://sq.loliyo.cc/a/posc/wanxiang-pure-17.2.5+loli.1.zip';
+var RIME_DICT_PATH = '/userdisk/loliapp/rime/packages/wanxiang-pure-17.2.5+loli.1.zip';
+var RIME_DICT_TMP = RIME_DICT_PATH + '.tmp';
+var RIME_DICT_MIN_BYTES = 30 * 1024 * 1024;
+var rimeDictState = { started: false, active: false, progress: 0, timer: null, listener: null };
+
+function rimeDictNotify() {
+  if (rimeDictState.listener) {
+    try { rimeDictState.listener(rimeDictState.active, rimeDictState.progress); } catch (e) {}
+  }
+}
+
+function rimeDictExec(Shell, cmd) {
+  if (Shell && typeof Shell.execAsync === 'function') {
+    return Shell.execAsync(cmd).then(function (r) { return (typeof r === 'object' ? r.output : r) || ''; });
+  }
+  return new Promise(function (resolve) {
+    var out = '';
+    try {
+      var r = Shell.exec(cmd);
+      out = (typeof r === 'object' ? r.output : r) || '';
+    } catch (e) {}
+    resolve(out);
+  });
+}
+
+function installRimeDict(Shell, Spell) {
+  return rimeDictExec(Shell, 'wc -c < "' + RIME_DICT_TMP + '"')
+    .then(function (out) {
+      var size = parseInt(String(out).trim(), 10);
+      if (!size || size < RIME_DICT_MIN_BYTES) {
+        return rimeDictExec(Shell, 'rm -f "' + RIME_DICT_TMP + '"');
+      }
+      return rimeDictExec(Shell, 'cmp -s "' + RIME_DICT_TMP + '" "' + RIME_DICT_PATH + '" && echo SAME')
+        .then(function (same) {
+          if (String(same).indexOf('SAME') !== -1) {
+            return rimeDictExec(Shell, 'rm -f "' + RIME_DICT_TMP + '"');
+          }
+          return rimeDictExec(Shell, 'mkdir -p /userdisk/loliapp/rime/packages')
+            .then(function () { return rimeDictExec(Shell, 'mv -f "' + RIME_DICT_TMP + '" "' + RIME_DICT_PATH + '"'); })
+            .then(function () {
+              // 清除引擎可能因词库缺失而遗留的错误状态，下次搜索时懒启动并加载新词库
+              try { if (Spell && typeof Spell.reload === 'function') Spell.reload(); } catch (e) {}
+              // 预热：触发 Rime 懒启动（后台线程初始化，不阻塞 JS），用户开始打字时就绪
+              try { if (Spell && typeof Spell.search === 'function') Spell.search('a'); } catch (e) {}
+              // RimeIme 引擎在词库下载完成前可能已启动失败，下载完成后触发重试
+              try {
+                var _keyboardVue = rimeDictState.vm;
+                if (_keyboardVue && typeof _keyboardVue.retryRime === 'function') _keyboardVue.retryRime();
+              } catch (e) {}
+            });
+        });
+    })
+    .catch(function () { rimeDictExec(Shell, 'rm -f "' + RIME_DICT_TMP + '"').catch(function () {}); });
+}
+
+function startRimeDictDownload(Fetch, Shell, Spell) {
+  rimeDictState.started = true;
+  rimeDictState.active = true;
+  rimeDictState.progress = 0;
+  rimeDictNotify();
+  var handle = null;
+  try { handle = Fetch.downloadFile(RIME_DICT_URL, RIME_DICT_TMP, { timeout: 600, verifySSL: false }); } catch (e) {}
+  if (handle && typeof handle.poll === 'function') {
+    var ticks = 0;
+    rimeDictState.timer = setInterval(function () {
+      ticks++;
+      var events = [];
+      try { events = handle.poll() || []; } catch (e) { events = [{ type: 'error' }]; }
+      var done = false;
+      var hasErr = false;
+      for (var i = 0; i < events.length; i++) {
+        var ev = events[i] || {};
+        if (ev.type === 'progress') {
+          if (ev.total > 0) {
+            var pct = Math.floor((ev.downloaded / ev.total) * 100);
+            if (pct > rimeDictState.progress) rimeDictState.progress = pct;
+          }
+        } else if (ev.type === 'done') { done = true; }
+        else if (ev.type === 'error') { done = true; hasErr = true; }
+      }
+      rimeDictNotify();
+      if (!done && ticks < 1200) return; // 500ms * 1200 = 600s 兜底（30MB+ 词库）
+      clearInterval(rimeDictState.timer);
+      rimeDictState.timer = null;
+      rimeDictState.active = false;
+      if (hasErr) {
+        // 失败可重试：下次进入键盘页重新检查并下载
+        rimeDictState.started = false;
+        rimeDictNotify();
+        rimeDictExec(Shell, 'rm -f "' + RIME_DICT_TMP + '"').catch(function () {});
+        return;
+      }
+      rimeDictNotify();
+      installRimeDict(Shell, Spell);
+    }, 500);
+  } else if (Shell) {
+    // curl 兜底：无进度事件，progress 置 -1 显示省略号
+    rimeDictState.progress = -1;
+    rimeDictNotify();
+    rimeDictExec(Shell, 'curl -k -L --max-time 570 -o "' + RIME_DICT_TMP + '" "' + RIME_DICT_URL + '"')
+      .then(function () { return installRimeDict(Shell, Spell); })
+      .catch(function () {})
+      .then(function () {
+        rimeDictState.active = false;
+        rimeDictNotify();
+      });
+  } else {
+    rimeDictState.active = false;
+    rimeDictState.started = false;
+    rimeDictNotify();
+  }
+}
+
+function checkRimeDict(bridge) {
+  if (rimeDictState.started) return;
+  var Shell = bridge && (bridge.Shell || (bridge.default && bridge.default.Shell));
+  if (!Shell) return;
+  var Fetch = bridge && (bridge.Fetch || (bridge.default && bridge.default.Fetch));
+  var Spell = bridge && (bridge.Spell || (bridge.default && bridge.default.Spell));
+  rimeDictExec(Shell, 'mkdir -p /userdisk/loliapp/rime/packages; wc -c < "' + RIME_DICT_PATH + '" 2>/dev/null')
+    .then(function (out) {
+      var size = parseInt(String(out).trim(), 10);
+      if (size >= RIME_DICT_MIN_BYTES) return;
+      startRimeDictDownload(Fetch, Shell, Spell);
+    })
+    .catch(function () {});
+}
+
 export default {
   name: 'UltraWideKeyboardReal',
   
@@ -397,6 +546,8 @@ export default {
       candidatePerfBuffer: [],
       candidatePerfTimer: null,
       candidateNativeCalls: 0,
+      dictDownloading: false,
+      dictProgress: 0,
       _sessionOptions: null,
       _sessionSettled: false,
       sessionGeneration: 0,
@@ -426,7 +577,19 @@ export default {
       shell: null,
       bridgeReady: false,
       shellReady: false,
-      
+
+      rime: null,
+      rimeEngineState: 'idle',
+      rimeErrorCategory: '',
+      rimeDataVersion: '',
+      rimeResourceState: 'checking',
+      rimeResourceProgress: 0,
+      rimeRepairReason: '',
+      rimeSessionId: '',
+      rimeSessionSchema: '',
+      rimeStatusTimer: null,
+      rimeMigrationStarted: false,
+
       selectionActive: false,
       selectionAnchor: -1,
 
@@ -483,12 +646,16 @@ export default {
         [{label: 'Copy', action: 'copy'}, {label: '↑', action: 'up', highlight: true}, {label: 'Paste', action: 'paste'}, {label: 'Clear', action: 'clear'}],
         [{label: '←', action: 'left', highlight: true}, {label: '↓', action: 'down', highlight: true}, {label: '→', action: 'right', highlight: true}, {label: 'Enter', action: 'enter', highlight: true}],
         [{label: '|◀', action: 'start'}, {label: '▶|', action: 'end'}, {label: 'Select', action: 'select'}, {label: 'DEL', action: 'backspace', highlight: true}],
+        [{label: '清除学习', action: 'clearLearning'}, {label: '', action: 'noop'}, {label: '', action: 'noop'}, {label: '', action: 'noop'}],
       ],
 
     };
   },
   
   computed: {
+    dictProgressLabel() {
+      return this.dictProgress >= 0 ? ' ' + this.dictProgress + '%' : '…';
+    },
     keyboardLayout() {
       return calculateKeyboardLayout(this.screenWidth);
     },
@@ -507,6 +674,15 @@ export default {
     },
     isChineseLayout() {
       return this.currentLayout === 'cn' || this.currentLayout === '9';
+    },
+    rimeStatusText() {
+      if (this.rimeEngineState === 'error') return '万象拼音资源不可用';
+      if (this.rimeResourceState === 'checking' || this.rimeResourceState === 'validating') return '正在检查万象拼音';
+      if (this.rimeResourceState === 'extracting' || this.rimeResourceState === 'activating') {
+        var prefix = this.rimeRepairReason === 'corrupt' ? '正在修复万象拼音' : '正在安装万象拼音';
+        return prefix + (this.rimeResourceProgress > 0 ? ' ' + this.rimeResourceProgress + '%' : '');
+      }
+      return '正在准备万象拼音';
     },
 
     renderLines() {
@@ -638,6 +814,8 @@ export default {
         this.$page.$npage.setSupportTopPanel(!0);
       }
     } catch(e) {}
+    // 解绑词库下载进度监听（模块级下载继续，重进页面续显）
+    rimeDictState.listener = null;
     if (this.clipboardSaveTimer) {
       clearTimeout(this.clipboardSaveTimer);
       this.clipboardSaveTimer = null;
@@ -663,6 +841,11 @@ export default {
         }
       } catch(e) {}
     this.flushCandidatePerf();
+    this.destroyRimeSession(true);
+    if (this.rimeStatusTimer) {
+      clearTimeout(this.rimeStatusTimer);
+      this.rimeStatusTimer = null;
+    }
     this.clearKeyPress();
     this.closeSysKeyboard();
     this.releaseScans();
@@ -708,6 +891,7 @@ export default {
       this.currentLayout = chooseKeyboardLayout(this.inputMode, this.keyboardPreferences.lastTextLayout);
       this.lastCommittedWord = '';
       this.resetPinyinState(false);
+      this.ensureRimeSessionForLayout();
       this.closeScan();
       if (this.adaptationConfigs.nativeSoftKeyboard) {
         this.useSysKb = true;
@@ -718,6 +902,7 @@ export default {
       } else {
         this.useSysKb = false;
       }
+      if (this.rimeEngineState === 'starting') this.scheduleRimeStatusPoll();
     },
     getLoadOption(key, fallbackValue) {
       if (this._sessionOptions && this._sessionOptions[key] !== undefined) return this._sessionOptions[key];
@@ -890,8 +1075,151 @@ export default {
         this.candidatePerfBuffer = [];
       } catch(e) {}
     },
-    clearLocalLearning() {
+    startRimeEngine() {
+      if (!this.rime) { console.error('[RimeDBG] no rime'); return; }
       try {
+        var status = this.rime.start({ fullSchema: 'loli_wanxiang_pure', t9Schema: 'loli_wanxiang_t9' }) || {};
+        console.error('[RimeDBG] start status=' + JSON.stringify(status));
+        this.applyRimeEngineStatus(status);
+      } catch(e) {
+        console.error('[RimeDBG] start exc=' + (e && e.message));
+        this.rimeEngineState = 'error';
+        this.rimeErrorCategory = 'start_failed';
+      }
+      this.scheduleRimeStatusPoll();
+    },
+    retryRime() {
+      this.destroyRimeSession(false);
+      this.rimeEngineState = 'starting';
+      this.rimeErrorCategory = '';
+      this.startRimeEngine();
+    },
+    applyRimeEngineStatus(status) {
+      status = status && typeof status === 'object' ? status : {};
+      this.rimeEngineState = String(status.state || 'starting');
+      console.error('[RimeDBG] apply state=' + this.rimeEngineState + ' raw=' + JSON.stringify(status));
+      this.rimeDataVersion = String(status.dataVersion || '');
+      this.rimeResourceState = String(status.resourceState || 'checking');
+      this.rimeResourceProgress = Math.max(0, Math.min(100, Number(status.resourceProgress || 0)));
+      this.rimeRepairReason = String(status.repairReason || '');
+      this.rimeErrorCategory = String(status.errorCategory || '');
+      if (this.rimeEngineState === 'ready') {
+        this.ensureRimeSessionForLayout();
+        this.migrateLegacyWordsOnce();
+      }
+    },
+    scheduleRimeStatusPoll() {
+      if (this.rimeStatusTimer) clearTimeout(this.rimeStatusTimer);
+      if (!this.rime || this.rimeEngineState === 'ready') return;
+      var self = this;
+      var generation = this.sessionGeneration;
+      this.rimeStatusTimer = setTimeout(function () {
+        self.rimeStatusTimer = null;
+        if (!self.rime || generation !== self.sessionGeneration) return;
+        try { self.applyRimeEngineStatus(self.rime.getStatus() || {}); }
+        catch(e) { console.error('[RimeDBG] poll exc=' + (e && e.message)); self.rimeEngineState = 'error'; self.rimeErrorCategory = 'status_failed'; }
+        if (self.rimeEngineState === 'starting') self.scheduleRimeStatusPoll();
+      }, 120);
+    },
+    destroyRimeSession(sync) {
+      var sessionId = this.rimeSessionId;
+      this.rimeSessionId = '';
+      this.rimeSessionSchema = '';
+      if (!this.rime) return;
+      if (sessionId) {
+        try { this.rime.destroySession(sessionId); } catch(e) {}
+      }
+      if (sync === true) {
+        try { this.rime.syncUserData(); } catch(e) {}
+      }
+    },
+    ensureRimeSessionForLayout() {
+      if (!this.isChineseLayout) {
+        this.destroyRimeSession(false);
+        return false;
+      }
+      if (!this.rime || this.rimeEngineState !== 'ready') return false;
+      var schema = this.currentLayout === '9' ? 't9' : 'full';
+      if (this.rimeSessionId && this.rimeSessionSchema === schema) return true;
+      this.destroyRimeSession(false);
+      try {
+        var created = this.rime.createSession({ schema: schema }) || {};
+        if (created.ok && created.sessionId) {
+          this.rimeSessionId = String(created.sessionId);
+          this.rimeSessionSchema = schema;
+          return true;
+        }
+        this.rimeEngineState = String(created.state || 'error');
+        this.rimeErrorCategory = String(created.errorCategory || 'session_failed');
+      } catch(e) {
+        this.rimeEngineState = 'error';
+        this.rimeErrorCategory = 'session_failed';
+      }
+      return false;
+    },
+    applyRimeState(state, generation) {
+      if (!isRimeGenerationCurrent(generation, this.sessionGeneration)) return;
+      var normalized = normalizeRimeState(state);
+      if (normalized.errorCategory && normalized.errorCategory !== 'page_boundary') {
+        this.rimeErrorCategory = normalized.errorCategory;
+      }
+      this.pinyinBuffer = normalized.composition;
+      this.candidateList = normalized.candidates;
+      if (normalized.commit) {
+        var committed = normalized.commit;
+        this.insertLogic(committed);
+        this.recordWordFrequency(committed);
+        this.predictionList = this.buildNextWordPredictions(committed);
+      } else if (this.pinyinBuffer) {
+        this.predictionList = [];
+      }
+    },
+    processRimeKey(keyCode, modifiers) {
+      if (!this.ensureRimeSessionForLayout()) return false;
+      var generation = this.sessionGeneration;
+      try {
+        this.candidateNativeCalls++;
+        this.applyRimeState(this.rime.processKey(this.rimeSessionId, keyCode, modifiers || 0), generation);
+        return true;
+      } catch(e) {
+        this.rimeErrorCategory = 'process_failed';
+        return false;
+      }
+    },
+    migrateLegacyWordsOnce() {
+      if (this.rimeMigrationStarted || !this.rime || this.rimeEngineState !== 'ready') return;
+      this.rimeMigrationStarted = true;
+      var entries = [];
+      var source = Array.isArray(this.userWordDict) ? this.userWordDict : [];
+      for (var i = 0; i < source.length && entries.length < 500; i++) {
+        var item = source[i] || {};
+        if (!item.word || !item.pinyin || /^\d+$/.test(String(item.pinyin))) continue;
+        entries.push({
+          text: String(item.word),
+          code: String(item.pinyin).toLowerCase(),
+          weight: Math.max(1, Number(item.frequency || this.userWordFreq[item.word] || 1))
+        });
+      }
+      var self = this;
+      setTimeout(function () {
+        try {
+          var result = self.rime.importLegacyWords({ migrationId: 'rime_legacy_import_v1', entries: entries }) || {};
+          if (result.ok && self.Dbase && typeof self.Dbase.write === 'function') {
+            self.Dbase.write('rime_legacy_import_v1', {
+              state: 'success', imported: Number(result.imported || 0), skipped: Number(result.skipped || 0)
+            });
+          }
+        } catch(e) {
+          self.rimeMigrationStarted = false;
+        }
+      }, 0);
+    },
+    clearLocalLearning() {
+      this.destroyRimeSession(false);
+      var rimeCleared = false;
+      try {
+        var clearResult = this.rime && this.rime.clearLearning ? this.rime.clearLearning() : null;
+        rimeCleared = !!(clearResult && clearResult.ok);
       } catch(e) {}
       this.userWordFreq = {};
       this.userBigramFreq = {};
@@ -902,8 +1230,11 @@ export default {
           this.Dbase.write('tools_keyboard_user_freq', {});
           this.Dbase.write('tools_keyboard_bigram_freq', {});
           this.Dbase.write('tools_keyboard_user_dict', []);
+          this.Dbase.write('rime_legacy_import_v1', { state: 'user_cleared', rimeCleared: rimeCleared });
         }
       } catch(e) {}
+      this.rimeMigrationStarted = true;
+      this.ensureRimeSessionForLayout();
     },
 
     emitKeyboardResult(value, cancelled) {
@@ -925,11 +1256,14 @@ export default {
         if (!M && typeof bridge !== 'undefined') M = bridge;
         
         if (M) {
-          this.spell = M.Spell || (M.default && M.default.Spell);
-          if (this.spell) {
-            this.spell.init();
+          // Spell 内部已合并 Rime 引擎：session API + 旧 search API 都在 Spell 上
+          this.rime = M.Spell || (M.default && M.default.Spell);
+          if (this.rime) {
             this.bridgeReady = true;
+            this.startRimeEngine();
           } else {
+            this.rimeEngineState = 'error';
+            this.rimeErrorCategory = 'bridge_unavailable';
             this.content = "找不到 Spell";
           }
           if (M.Shell) {
@@ -971,11 +1305,27 @@ export default {
               this.screenHeight = logicalScreen.height;
             }
           } catch(e) {}
+          // 万象词库：挂载进度监听并检查本地资源（缺失则在选项卡上方显示下载进度）
+          this.attachRimeDictWatcher();
+          checkRimeDict(M);
         }
       } catch(e) {
         this.content = "Err: " + e.message;
       }
     },
+
+    attachRimeDictWatcher() {
+      rimeDictState.listener = (active, progress) => {
+        this.dictDownloading = active;
+        this.dictProgress = progress;
+      };
+      rimeDictState.vm = this;
+      this.dictDownloading = rimeDictState.active;
+      this.dictProgress = rimeDictState.progress;
+    },
+
+    // 遮罩点击事件仅用于吞掉穿透，下载完成前不做任何事
+    onDictMaskTap() {},
 
     // ── 系统键盘切换 ─────────────────────────────────────────
     toggleSysKeyboard() {
@@ -1066,10 +1416,21 @@ export default {
 
     handlePinyinInput(char) {
       if (this.selectionActive) this.exitSelectionMode();
+      this.predictionList = [];
       char = char.toLowerCase();
+      // RimeIme 就绪：每次按键一次原生调用（持久会话），不再循环 spell.search
+      if (this.rimeEngineState === 'ready') {
+        if (this.currentLayout === '9') {
+          var digit = this.charToT9Digit(char);
+          if (this.processRimeKey(digit.charCodeAt(0), 0)) return;
+        } else if (char && char.length === 1) {
+          if (this.processRimeKey(char.charCodeAt(0), 0)) return;
+        }
+      }
+      // 兜底：RimeIme 不可用或按键处理失败时保持原有本地候选逻辑
       if (this.currentLayout === '9') {
-        var digit = this.charToT9Digit(char);
-        this.pinyinBuffer += digit;
+        var digitFallback = this.charToT9Digit(char);
+        this.pinyinBuffer += digitFallback;
         this.updateCandidates();
         return;
       }
@@ -1732,6 +2093,10 @@ export default {
 
     handleCNBackspace() {
       if (this.pinyinBuffer.length > 0) {
+        if (this.rimeEngineState === 'ready') {
+          this.processRimeKey(0xff08, 0);
+          return;
+        }
         if (this.composingSegments.length > 0) this.clearCompositionSession();
         this.pinyinBuffer = this.pinyinBuffer.slice(0, -1);
         this.updateCandidates();
@@ -1747,17 +2112,31 @@ export default {
       }
       return buffer.length;
     },
-    selectCandidate(candidate) { 
+    selectCandidate(candidate) {
       if (!candidate) return;
       var item = typeof candidate === 'string' ? { word: candidate, source: 'system' } : candidate;
       var word = item.word;
+      if (item.prediction === true) {
+        this.insertLogic(word);
+        this.recordWordFrequency(word);
+        this.predictionList = this.buildNextWordPredictions(word);
+        return;
+      }
+      // RimeIme 候选：直接走持久会话的 selectCandidate（一次原生调用）
+      if (word && this.rimeSessionId && item.source === 'rime') {
+        var generation = this.sessionGeneration;
+        try {
+          this.applyRimeState(this.rime.selectCandidate(this.rimeSessionId, Number(item.rimeIndex || 0)), generation);
+        } catch(e) { this.rimeErrorCategory = 'candidate_failed'; }
+        return;
+      }
       var originalBuffer = this.pinyinBuffer;
       if (!word || !originalBuffer) return;
       var consumeLength = this.resolveCandidateConsumeLength(item, originalBuffer);
       consumeLength = Math.max(1, Math.min(consumeLength, originalBuffer.length));
       var consumedKey = originalBuffer.slice(0, consumeLength);
       var remainingBuffer = originalBuffer.slice(consumeLength);
-      this.insertLogic(word); 
+      this.insertLogic(word);
       this.recordWordFrequency(word);
       this.appendCompositionSegment(word, consumedKey, originalBuffer);
       if (remainingBuffer.length > 0) {
@@ -1829,8 +2208,12 @@ export default {
       }, 1000);
     },
     resetPinyinState(shouldLearnCurrentWord) {
+      if (this.rime && this.rimeSessionId) {
+        try { this.rime.clearComposition(this.rimeSessionId); } catch(e) {}
+      }
       this.pinyinBuffer = "";
       this.candidateList = [];
+      this.predictionList = [];
       if (shouldLearnCurrentWord === true) this.finalizeCompositionSession();
       else this.clearCompositionSession();
     },
@@ -1841,17 +2224,25 @@ export default {
         self.selectCandidate(candidate);
       });
     },
-    handleCNSpace() { if (this.pinyinBuffer.length > 0 && this.candidates.length > 0) { this.selectCandidate(this.candidates[0]); } else { this.insert(' '); } },
+    handleCNSpace() {
+      if (this.pinyinBuffer.length > 0) {
+        if (this.rimeEngineState === 'ready') { this.processRimeKey(0x20, 0); return; }
+        if (this.candidates.length > 0) { this.selectCandidate(this.candidates[0]); return; }
+      }
+      this.insert(' ');
+    },
     handleCNEnter() {
       if (this.pinyinBuffer.length > 0) {
-        if (this.candidates.length > 0) {
+        if (this.rimeEngineState === 'ready') {
+          this.processRimeKey(0xff0d, 0);
+        } else if (this.candidates.length > 0) {
           this.selectCandidate(this.candidates[0]);
         } else {
           this.insertLogic(this.pinyinBuffer);
           this.pinyinBuffer = "";
           this.clearCompositionSession();
         }
-        this.updateCandidates();
+        if (this.rimeEngineState !== 'ready') this.updateCandidates();
       }
       this.insert('\n');
     },
@@ -1859,9 +2250,10 @@ export default {
     switchLayout(id) {
       this.clearPendingClickFallbacks();
       this.clearKeyPress();
-      this.resetPinyinState(); this.exitSelectionMode();
+      this.resetPinyinState(); this.destroyRimeSession(false); this.exitSelectionMode();
       if (this.currentLayout === 'scan' && id !== 'scan') this.closeScan();
       this.currentLayout = id;
+      this.ensureRimeSessionForLayout();
       if (this.inputMode === 'text' && ['cn', '9', 'en'].indexOf(id) >= 0) {
         this.keyboardPreferences.lastTextLayout = id;
         this.persistKeyboardPreferences();
@@ -2058,6 +2450,16 @@ export default {
         case 'left': this.moveCursor('left'); break; case 'right': this.moveCursor('right'); break;
         case 'enter': this.insertLogic('\n'); break; case 'start': this.moveCursor('start'); break;
         case 'end': this.moveCursor('end'); break; case 'backspace': this.deleteLogic(); break;
+        case 'clearLearning':
+          if (item.label === '清除学习') {
+            item.label = '再次确认';
+            var self = this;
+            setTimeout(function () { if (item.label === '再次确认') item.label = '清除学习'; }, 1800);
+          } else {
+            this.clearLocalLearning();
+            item.label = '清除学习';
+          }
+          break;
         case 'noop': break;
       }
     },
@@ -2180,6 +2582,12 @@ export default {
 .nav-btn { flex: 1; background-color: #252525; margin: 2px; border-width: 1px; border-color: #333333; border-radius: 4px; justify-content: center; align-items: center; }
 .nav-icon { color: #aaaaaa; font-size: 14px; }
 .top-bar-container { height: 40px; background-color: #252525; border-bottom-width: 1px; border-bottom-color: #333333; flex-direction: row; position: relative; }
+.dict-download-mask { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(0, 0, 0, 0.82); justify-content: center; align-items: center; z-index: 500; }
+.dict-download-card { width: 460px; padding: 24px; background-color: #252525; border-radius: 8px; border-width: 1px; border-color: #333333; align-items: center; }
+.dict-download-title { color: #ffffff; font-size: 18px; font-weight: bold; }
+.dict-progress-track { margin-top: 16px; width: 400px; height: 10px; border-radius: 5px; background-color: #3a3a3a; overflow: hidden; }
+.dict-progress-fill { height: 10px; border-radius: 5px; background-color: #007bff; }
+.dict-download-hint { margin-top: 14px; color: #888888; font-size: 13px; }
 .tabs { flex: 1; flex-direction: row; }
 .tab-item { flex: 1; justify-content: center; align-items: center; background-color: #222222; border-right-width: 1px; border-right-color: #2f2f2f; }
 .tab-active { background-color: #333333; border-bottom-width: 2px; border-bottom-color: #007bff; }
@@ -2192,6 +2600,10 @@ export default {
 .candidate-word { padding-top: 5px; padding-bottom: 5px; padding-left: 14px; padding-right: 14px; background-color: #3e3e3e; border-radius: 4px; margin-right: 8px; border-width: 1px; border-color: #4d4d4d; justify-content: center; align-items: center; }
 .candidate-text { color: #ffffff; font-size: 16px; }
 .close-candidate { width: 40px; justify-content: center; align-items: center; background-color: #2a2a2a; border-left-width: 1px; border-left-color: #333333; height: 100%; }
+.rime-status-box { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 100; flex-direction: row; align-items: center; justify-content: center; background-color: #2d2d2d; }
+.rime-status-text { color: #dddddd; font-size: 14px; }
+.rime-retry { margin-left: 12px; padding-left: 12px; padding-right: 12px; height: 28px; border-radius: 14px; align-items: center; justify-content: center; background-color: #e75a84; }
+.rime-retry-text { color: #ffffff; font-size: 13px; }
 .close-icon { color: #aaaaaa; font-size: 20px; }
 
 /* ========== 核心按键间距重构 ========== */

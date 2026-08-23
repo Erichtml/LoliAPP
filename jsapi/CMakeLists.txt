@@ -157,16 +157,17 @@ set_target_properties(${MID_LIB_NAME} PROPERTIES POSITION_INDEPENDENT_CODE ON)
 # ==============================================
 if(DETECTED_PROCESSOR STREQUAL "aarch64")
     file(GLOB_RECURSE SOURCES "${JSAPI_SRC_DIR}/*.cpp")
-    # RimeIme 由 rimeKey/ 独立工程构建（依赖 librime/leveldb/marisa 等，
-    # 且 x7 工具链 GCC 7 无 <filesystem> 头），主桥接库不编译
+    # RimeIme 已合并进 Spell，排除独立 RimeIme 目录避免符号冲突
     file(GLOB_RECURSE RIME_IME_SOURCES "${JSAPI_SRC_DIR}/RimeIme/*.cpp")
     list(REMOVE_ITEM SOURCES ${RIME_IME_SOURCES})
 else()
     file(GLOB_RECURSE BASE_SOURCES "${JSAPI_BASE_DIR}/*.cpp")
     file(GLOB_RECURSE S6_SOURCES  "${JSAPI_S6_DIR}/*.cpp")
-    # RimeIme 由 rimeKey/ 独立工程构建，主桥接库不编译
+    # s6/a6 的 deps 没有 librime 依赖，排除 RimeIme 和 Spell（含 Rime）目录
     file(GLOB_RECURSE RIME_IME_BASE_SOURCES "${JSAPI_BASE_DIR}/RimeIme/*.cpp")
     list(REMOVE_ITEM BASE_SOURCES ${RIME_IME_BASE_SOURCES})
+    file(GLOB_RECURSE LEGACY_SPELL_SOURCES "${JSAPI_BASE_DIR}/Spell/*.cpp")
+    list(REMOVE_ITEM BASE_SOURCES ${LEGACY_SPELL_SOURCES})
     # src_s6 同名文件覆盖 src 版本
     foreach(S6_FILE ${S6_SOURCES})
         file(RELATIVE_PATH REL_PATH "${JSAPI_S6_DIR}" "${S6_FILE}")
@@ -192,6 +193,9 @@ target_link_libraries(${LIB_NAME} PRIVATE
     ${RIME_YAML_LIBRARY}
     ${RIME_MINIZ_LIBRARY}
     ${RIME_GLOG_LIBRARY}
+    # <experimental/filesystem> 的实现在独立静态库里，必须排在目标文件之后才会被收录。
+    # 放进 target_link_options 会被 CMake 排到 .o 之前，静态库被整体丢弃。
+    stdc++fs
     pthread
     dl
     -Wl,-unresolved-symbols=ignore-all
@@ -202,8 +206,3 @@ target_link_options(${LIB_NAME} PRIVATE
     -fno-use-linker-plugin
     -Wl,--sysroot=${CMAKE_SYSROOT}
 )
-
-# GCC 7.x <experimental/filesystem> 需要 libstdc++fs 链接
-if(DETECTED_PROCESSOR STREQUAL "aarch64")
-    target_link_options(${LIB_NAME} PRIVATE -lstdc++fs)
-endif()

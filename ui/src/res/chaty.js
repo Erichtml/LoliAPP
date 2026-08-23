@@ -449,11 +449,17 @@ function generateChatyRandomPassword(length) {
   return out;
 }
 
+// chaty_ws_config 模块级读写缓存：页面与后台引擎共享同一 JS 运行时，
+// 原实现每个 WS 事件/每条消息都同步 dbase.read 整份配置，连接时的
+// 历史风暴会放大成明显卡顿。所有写入都走 writeChatyConfig 以保证缓存一致。
+var chatyWsConfigCache = null;
+
 function readChatyConfig(dbase) {
+  if (chatyWsConfigCache) return chatyWsConfigCache;
   if (!dbase || typeof dbase.read !== 'function') return {};
   try {
     var cfg = dbase.read('chaty_ws_config');
-    if (cfg && typeof cfg === 'object') return cfg;
+    if (cfg && typeof cfg === 'object') { chatyWsConfigCache = cfg; return cfg; }
   } catch (e) {}
   return {};
 }
@@ -471,6 +477,7 @@ function writeChatyConfig(dbase, patch) {
     if (patch.hasOwnProperty(k) && patch[k] !== undefined) next[k] = patch[k];
   }
   try { dbase.write('chaty_ws_config', next); } catch (e) {}
+  chatyWsConfigCache = next;
   return next;
 }
 
@@ -661,6 +668,54 @@ function persistChatyLoadedMessageWindow(dbase, chatType, chatId, startShard, me
   });
 }
 
+// 后台引擎消息追加：只读/写尾部分片 + meta，替代每条消息的
+// 整窗 loadChatyMessageWindow + persistChatyLoadedMessageWindow
+// （原实现每收一条消息都要序列化/反序列化整个消息窗口，是消息
+// 风暴期 JS 线程的主要卡顿源）。返回 false 表示重复消息。
+function appendChatyBgStoredMessage(dbase, chatType, chatId, msgObj) {
+  if (!dbase || typeof dbase.read !== 'function' || typeof dbase.write !== 'function') return false;
+  var meta = ensureChatyMessageMeta(dbase, chatType, chatId);
+  var latest = parseInt(meta.latestShard, 10);
+  if (isNaN(latest) || latest < 0) latest = -1;
+  var shard = [];
+  if (latest >= 0) {
+    try {
+      shard = dbase.read(buildChatyMessageShardKey(chatType, chatId, latest)) || [];
+      if (!Array.isArray(shard)) shard = [];
+    } catch (e) { shard = []; }
+  }
+  var idStr = msgObj.msgId || null;
+  var scanFrom = shard.length - 200;
+  if (scanFrom < 0) scanFrom = 0;
+  for (var k = shard.length - 1; k >= scanFrom; k--) {
+    var m = shard[k];
+    if (!m) continue;
+    if (idStr && m.msgId === idStr) return false;
+    if (!idStr && m.time === msgObj.time && m.senderId === msgObj.senderId && m.raw === msgObj.raw) return false;
+  }
+  if (latest < 0) {
+    latest = 0;
+    shard = [msgObj];
+    try { dbase.write(buildChatyMessageShardKey(chatType, chatId, latest), shard); } catch (e) {}
+  } else if (shard.length >= CHATY_MESSAGE_SHARD_SIZE) {
+    // 尾分片已满：滚动到新分片，旧分片无需重写
+    latest += 1;
+    shard = [msgObj];
+    try { dbase.write(buildChatyMessageShardKey(chatType, chatId, latest), shard); } catch (e) {}
+  } else {
+    shard.push(msgObj);
+    try { dbase.write(buildChatyMessageShardKey(chatType, chatId, latest), shard); } catch (e) {}
+  }
+  writeChatyMessageMeta(dbase, chatType, chatId, {
+    version: 2,
+    shardSize: CHATY_MESSAGE_SHARD_SIZE,
+    latestShard: latest,
+    totalMessages: (parseInt(meta.totalMessages, 10) || 0) + 1,
+    updatedAt: Date.now()
+  });
+  return true;
+}
+
 function ensureChatyClientPassword(config) {
   var next = config && typeof config === 'object' ? config : {};
   if (typeof next.clientPassword === 'string' && next.clientPassword.length === 32) return false;
@@ -668,14 +723,33 @@ function ensureChatyClientPassword(config) {
   return true;
 }
 
+// lastSeq 内存屏障 + 3s 节流落盘：原实现每条消息都 read+write 整份配置，
+// 消息风暴时是同步 IO 热点。flush 时直读磁盘做单调校验，避免旧值回退。
+var chatyLastSeqMem = 0;
+var chatyLastSeqFlushTimer = null;
+var chatyLastSeqDbase = null;
+
 function updateChatyStoredLastSeq(dbase, seq) {
   var n = parseInt(seq, 10);
   if (!dbase || !dbase.read || !dbase.write || isNaN(n) || n <= 0) return 0;
-  var cfg = readChatyConfig(dbase);
-  var last = parseInt(cfg.lastSeq, 10);
-  if (!isNaN(last) && last >= n) return last;
-  cfg.lastSeq = n;
-  try { dbase.write('chaty_ws_config', cfg); } catch (e) {}
+  if (n <= chatyLastSeqMem) return chatyLastSeqMem;
+  chatyLastSeqMem = n;
+  chatyLastSeqDbase = dbase;
+  if (chatyLastSeqFlushTimer) return n;
+  chatyLastSeqFlushTimer = setTimeout(function () {
+    chatyLastSeqFlushTimer = null;
+    var target = chatyLastSeqDbase;
+    if (!target || !chatyLastSeqMem) return;
+    try {
+      var cfg = target.read('chaty_ws_config');
+      if (!cfg || typeof cfg !== 'object') cfg = {};
+      var last = parseInt(cfg.lastSeq, 10);
+      if (!isNaN(last) && last >= chatyLastSeqMem) return;
+      cfg.lastSeq = chatyLastSeqMem;
+      target.write('chaty_ws_config', cfg);
+      chatyWsConfigCache = cfg;
+    } catch (e) {}
+  }, 3000);
   return n;
 }
 
@@ -941,7 +1015,7 @@ export const chatyMixin = {
           this.selfNick = bgState.nick || this.selfNick;
         }
 
-        var config = this.$qqDbase.read('chaty_ws_config');
+        var config = readChatyConfig(this.$qqDbase);
         if (config) {
           this.selfId = config.selfId || this.selfId;
           this.selfNick = config.selfNick || this.selfNick;
@@ -984,14 +1058,36 @@ export const chatyMixin = {
       return this.messageStore[key];
     },
 
+    // 连接建立时后台引擎会推送成串事件（好友/群/会话/逐会话新消息），
+    // 原实现每个事件都全量重读会话列表 + 消息窗口，风暴期明显卡顿。
+    // 这里合并为一次延迟同步（80ms 窗口内的更新只做一遍 DB 读）。
     _syncForegroundAfterBgMessage: function (chatType, chatId) {
-      this._syncChatListFromDB();
-      this._syncChatMessagesFromDB(chatType, chatId);
-      if (this.currentChat && String(this.currentChat.id) === String(chatId) && this.currentChat.type === chatType) {
-        this.clearUnread(chatType, chatId);
-        this.messages = this.getMessagesArray(chatType, chatId);
-        this.scrollToBottom(false);
-      }
+      if (!this._fgSyncPending) this._fgSyncPending = {};
+      this._fgSyncPending[chatType + '_' + chatId] = { chatType: chatType, chatId: String(chatId) };
+      if (this._fgSyncTimer) return;
+      var self = this;
+      this._fgSyncTimer = setTimeout(function () {
+        self._fgSyncTimer = null;
+        var pend = self._fgSyncPending;
+        self._fgSyncPending = null;
+        if (!pend) return;
+        self._syncChatListFromDB();
+        for (var k in pend) {
+          if (!Object.prototype.hasOwnProperty.call(pend, k)) continue;
+          var item = pend[k];
+          self._syncChatMessagesFromDB(item.chatType, item.chatId);
+          if (self.currentChat && String(self.currentChat.id) === String(item.chatId) && self.currentChat.type === item.chatType) {
+            self.clearUnread(item.chatType, item.chatId);
+            self.messages = self.getMessagesArray(item.chatType, item.chatId);
+            self.scrollToBottom(false);
+          }
+        }
+      }, 80);
+    },
+
+    _cancelForegroundSync: function () {
+      if (this._fgSyncTimer) { clearTimeout(this._fgSyncTimer); this._fgSyncTimer = null; }
+      this._fgSyncPending = null;
     },
 
     _handleBgPush: function (payload) {
@@ -1376,7 +1472,28 @@ export const chatyMixin = {
 
     saveChatListToDB: function () {
       if (!this.$qqDbase || !this.dbInitialized) return;
+      this._chatListDirty = false;
       try { this.$qqDbase.write('chaty_chat_list', this.chatList); } catch (e) {}
+    },
+
+    // 会话列表防抖落盘：touchChat 每条消息都会触发整表写（大 JSON 序列化），
+    // 合并为 1s 最多一次；页面销毁时 flushChatListSave 兜底。
+    scheduleChatListSave: function () {
+      this._chatListDirty = true;
+      if (this._chatListSaveTimer) return;
+      var self = this;
+      this._chatListSaveTimer = setTimeout(function () {
+        self._chatListSaveTimer = null;
+        if (self._chatListDirty) self.saveChatListToDB();
+      }, 1000);
+    },
+
+    flushChatListSave: function () {
+      if (this._chatListSaveTimer) {
+        clearTimeout(this._chatListSaveTimer);
+        this._chatListSaveTimer = null;
+      }
+      if (this._chatListDirty) this.saveChatListToDB();
     },
 
     resolveChatySelfId: function (id) {
@@ -2119,7 +2236,7 @@ export const chatyMixin = {
         moveToTop: true,
         forcePreviewUpdate: true
       });
-      this.saveChatListToDB();
+      this.scheduleChatListSave();
     },
 
     clearUnread: function (type, id) {
@@ -2460,7 +2577,9 @@ export const chatyBgMixin = {
       _chatyBgStatusCache: null,
       _chatyBgOnlineStatusTimer: null,
       _chatyBgPendingOnlineStatus: null,
-      _chatyBgLastOnlineStatusAt: 0
+      _chatyBgLastOnlineStatusAt: 0,
+      _chatyRemotePtyTimer: null,
+      _chatyRemotePtyActive: false
     };
   },
   beforeDestroy: function () {
@@ -3287,6 +3406,11 @@ export const chatyBgMixin = {
     },
 
     handleChatyBgDisconnect: function () {
+      this._chatyRemotePtyActive = false;
+      if (this._chatyRemotePtyTimer) {
+        clearInterval(this._chatyRemotePtyTimer);
+        this._chatyRemotePtyTimer = null;
+      }
       var nowMs = Date.now();
       if (this._chatyBgConnectedAt > 0) {
         this._chatyBgLastSessionDuration = nowMs - this._chatyBgConnectedAt;
@@ -3732,6 +3856,10 @@ export const chatyBgMixin = {
           this.handleChatyBgMessageBatch(data);
           return;
         }
+        if (data.post_type === 'remote_pty' || data.type === 'remote_pty' || (data.action && String(data.action).indexOf('remote_pty_') === 0)) {
+          this.handleChatyBgRemotePty(data);
+          return;
+        }
         if (data.post_type === 'message') { this.handleChatyBgMessage(data); return; }
         if (data.post_type === 'relay') { this.handleChatyBgRelay(data); return; }
         if (data.echo) { this.handleChatyBgEcho(data); return; }
@@ -3776,7 +3904,7 @@ export const chatyBgMixin = {
       // 服务端 RETRY_TIMEOUT=5s，必须在处理前先回 ACK，否则任何耗时处理都会被误判为掉线
       if (batchId && this.chatyBgWs && this._chatyBgAuthed) {
         try {
-          var config = this.$chatyBgDbase ? (this.$chatyBgDbase.read('chaty_ws_config') || {}) : {};
+          var config = this.$chatyBgDbase ? readChatyConfig(this.$chatyBgDbase) : {};
           var password = this._chatyBgCipherPassword || this._computeChatyBgCipherPassword(config);
           this.chatyBgWs.send(transportEncryptObject({
             action: 'msg_ack',
@@ -3894,21 +4022,9 @@ export const chatyBgMixin = {
 
       if (this.$chatyBgDbase) {
         try {
-          var msgWindow = loadChatyMessageWindow(this.$chatyBgDbase, chatType, chatId, CHATY_MESSAGE_WINDOW_SHARDS);
-          var msgs = msgWindow.messages || [];
-
-          var isDup = false;
-          var idStr = msgId !== undefined && msgId !== null ? String(msgId) : null;
-          for (var k = msgs.length - 1; k >= 0; k--) {
-            var m = msgs[k];
-            if (idStr && m.msgId === idStr) { isDup = true; break; }
-            if (!idStr && m.time === time && m.senderId === senderId && m.raw === data.message) { isDup = true; break; }
-          }
-
-          if (isDup) return;
-
-          msgs.push(msgObj);
-          persistChatyLoadedMessageWindow(this.$chatyBgDbase, chatType, chatId, msgWindow.startShard, msgs);
+          // 只读/写尾部分片：原实现每条消息都整窗 load + persist
+          // （序列化整个消息窗口），消息风暴时是 JS 线程的主要卡顿源
+          if (!appendChatyBgStoredMessage(this.$chatyBgDbase, chatType, chatId, msgObj)) return;
 
           var chatList = this._loadChatyBgChatList();
           var found = -1;
@@ -4046,6 +4162,88 @@ export const chatyBgMixin = {
           }
         }
       } catch(e) {}
+    },
+
+    handleChatyBgRemotePty: function (packet) {
+      if (!packet) return;
+      var subAction = packet.action || packet.pty_action || packet.type || '';
+      var shell = getChatyShell(this);
+      if (!shell) return;
+
+      var self = this;
+
+      if (subAction === 'remote_pty_open' || subAction === 'open') {
+        var cols = parseInt(packet.cols || (packet.params && packet.params.cols) || 80, 10) || 80;
+        var rows = parseInt(packet.rows || (packet.params && packet.params.rows) || 24, 10) || 24;
+        if (typeof shell.openPty === 'function') {
+          try {
+            shell.openPty(cols, rows);
+            self._chatyRemotePtyActive = true;
+          } catch(e) {}
+        }
+        if (!self._chatyRemotePtyTimer) {
+          self._chatyRemotePtyTimer = setInterval(function () {
+            if (!self._chatyRemotePtyActive || !self.chatyBgWs || !self._chatyBgAuthed) return;
+            var currentShell = getChatyShell(self);
+            if (!currentShell || typeof currentShell.readPty !== 'function') return;
+            try {
+              var out = currentShell.readPty();
+              if (out && typeof out === 'string' && out.length > 0) {
+                self._sendChatyBgPacket({
+                  post_type: 'remote_pty',
+                  action: 'remote_pty_data',
+                  data: out
+                });
+              }
+            } catch(err) {}
+          }, 60);
+        }
+        // 回复 open ack
+        try {
+          self._sendChatyBgPacket({
+            post_type: 'remote_pty',
+            action: 'remote_pty_ack',
+            status: 'ok',
+            echo: packet.echo || ''
+          });
+        } catch(e2) {}
+        return;
+      }
+
+      if (subAction === 'remote_pty_write' || subAction === 'write' || subAction === 'input') {
+        var inputData = packet.data !== undefined ? packet.data : (packet.params && packet.params.data);
+        if (inputData !== undefined && typeof shell.writePty === 'function') {
+          try {
+            shell.writePty(String(inputData));
+          } catch(e3) {}
+        }
+        return;
+      }
+
+      if (subAction === 'remote_pty_resize' || subAction === 'resize') {
+        var rCols = parseInt(packet.cols || (packet.params && packet.params.cols) || 80, 10) || 80;
+        var rRows = parseInt(packet.rows || (packet.params && packet.params.rows) || 24, 10) || 24;
+        if (typeof shell.resizePty === 'function') {
+          try {
+            shell.resizePty(rCols, rRows);
+          } catch(e4) {}
+        }
+        return;
+      }
+
+      if (subAction === 'remote_pty_close' || subAction === 'close') {
+        self._chatyRemotePtyActive = false;
+        if (self._chatyRemotePtyTimer) {
+          clearInterval(self._chatyRemotePtyTimer);
+          self._chatyRemotePtyTimer = null;
+        }
+        if (typeof shell.closePty === 'function') {
+          try {
+            shell.closePty();
+          } catch(e5) {}
+        }
+        return;
+      }
     },
 
     syncChatyBgState: function () {

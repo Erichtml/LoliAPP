@@ -125,12 +125,8 @@ export default {
         $falcon.navTo('apps_bilis', { from: 'index' });;
       } else if (s === '1981') {
         $falcon.navTo('apps_qqbot', { from: 'index' });;
-      } else if (hashCode(s) === 1449682530) {
-        $falcon.navTo('apps_xvids', { from: 'index' });;
       } else if (s === '198315149998') {
         $falcon.navTo('apps_comic', { from: 'index' });;
-      } else if (hashCode(s) === 1449682531) {
-        $falcon.navTo('apps_iwara', { from: 'index' });;
       } else if (s === '1985') {
         $falcon.navTo('tools_voice', { from: 'index' });;
       } else if (s === '19910000') {

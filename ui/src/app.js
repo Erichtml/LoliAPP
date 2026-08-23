@@ -97,82 +97,6 @@ function startSpellDictAutoUpdate() {
   else launch()
 }
 
-// ---- Rime 万象词库自动下载 ----
-// 安装包只带小清单，30MB+ 词库由启动后从服务器独立拉取到 /userdisk 持久分区，
-// C++ 侧校验 size/sha256 后解压到 /userdisk/loliapp/rime/resources。
-const RIME_DICT_URL = 'https://sq.loliyo.cc/a/posc/wanxiang-pure-17.2.5+loli.1.zip'
-const RIME_DICT_PATH = '/userdisk/loliapp/rime/packages/wanxiang-pure-17.2.5+loli.1.zip'
-const RIME_DICT_TMP = RIME_DICT_PATH + '.tmp'
-const RIME_DICT_MIN_BYTES = 30 * 1024 * 1024
-
-function installRimeDict(Shell) {
-  const exec = (cmd) => shellExec(Shell, cmd)
-  const cleanup = () => exec('rm -f "' + RIME_DICT_TMP + '"').catch(() => {})
-  return exec('wc -c < "' + RIME_DICT_TMP + '"')
-    .then((out) => {
-      const size = parseInt(String(out).trim(), 10)
-      if (!size || size < RIME_DICT_MIN_BYTES) return cleanup()
-      // 内容未变化则跳过（解压由 Rime 引擎启动时按清单校验，无需热重载）
-      return exec('cmp -s "' + RIME_DICT_TMP + '" "' + RIME_DICT_PATH + '" && echo SAME')
-        .then((same) => {
-          if (String(same).indexOf('SAME') !== -1) return cleanup()
-          return exec('mkdir -p /userdisk/loliapp/rime/packages')
-            .then(() => exec('mv -f "' + RIME_DICT_TMP + '" "' + RIME_DICT_PATH + '"'))
-        })
-    })
-    .catch(() => cleanup())
-}
-
-function downloadRimeDictViaFetch(Fetch, Shell) {
-  let handle = null
-  try { handle = Fetch.downloadFile(RIME_DICT_URL, RIME_DICT_TMP, { timeout: 600, verifySSL: false }) } catch (err) { return }
-  if (!handle || typeof handle.poll !== 'function') return
-  let ticks = 0
-  const timer = setInterval(() => {
-    ticks++
-    let events = []
-    try { events = handle.poll() || [] } catch (err) { events = [{ type: 'error' }] }
-    let done = false
-    let hasErr = false
-    for (let i = 0; i < events.length; i++) {
-      const ev = events[i] || {}
-      if (ev.type === 'done') done = true
-      else if (ev.type === 'error') { done = true; hasErr = true }
-    }
-    if (!done && ticks < 1200) return // 500ms * 1200 = 600s 兜底（30MB+ 词库）
-    clearInterval(timer)
-    if (hasErr) { shellExec(Shell, 'rm -f "' + RIME_DICT_TMP + '"').catch(() => {}); return }
-    installRimeDict(Shell)
-  }, 500)
-}
-
-// 无 downloadFile 时用 curl 兜底
-function downloadRimeDictViaCurl(Shell) {
-  shellExec(Shell, 'curl -k -L --max-time 570 -o "' + RIME_DICT_TMP + '" "' + RIME_DICT_URL + '"')
-    .then(() => installRimeDict(Shell))
-    .catch(() => {})
-}
-
-function startRimeDictAutoUpdate() {
-  const Fetch = pickBridgeModule('Fetch')
-  const Shell = pickBridgeModule('Shell')
-  const launch = () => {
-    // 已存在有效词库则跳过（避免每次启动重下 30MB+）；同时确保下载目录存在
-    shellExec(Shell, 'mkdir -p /userdisk/loliapp/rime/packages; wc -c < "' + RIME_DICT_PATH + '" 2>/dev/null')
-      .then((out) => {
-        const size = parseInt(String(out).trim(), 10)
-        if (size >= RIME_DICT_MIN_BYTES) return
-        try {
-          if (Fetch && typeof Fetch.downloadFile === 'function') downloadRimeDictViaFetch(Fetch, Shell)
-          else if (Shell) downloadRimeDictViaCurl(Shell)
-        } catch (err) {}
-      })
-      .catch(() => {})
-  }
-  if (typeof setTimeout === 'function') setTimeout(launch, 3000)
-  else launch()
-}
-
 function releaseNativeBridgeResources() {
   let bridge = null
   try { bridge = require('bridge') } catch (err) {}
@@ -216,8 +140,7 @@ class App extends $falcon.App {
 
     // 后台静默更新本地拼音词库（fire-and-forget，不阻塞启动）
     startSpellDictAutoUpdate()
-    // 后台静默下载 Rime 万象词库（独立于安装包，避免 amr 体积膨胀）
-    startRimeDictAutoUpdate()
+    // Rime 万象词库下载入口已移至 keyboard.vue（进入键盘页时按需下载并显示进度）
   }
 
   /**
