@@ -2579,11 +2579,16 @@ export const chatyBgMixin = {
       _chatyBgPendingOnlineStatus: null,
       _chatyBgLastOnlineStatusAt: 0,
       _chatyRemotePtyTimer: null,
-      _chatyRemotePtyActive: false
+      _chatyRemotePtyActive: false,
+      _chatyRemotePtyGuardTimer: null
     };
   },
   beforeDestroy: function () {
     this.stopChatyBackground();
+    if (this._chatyActivityTimer) {
+      clearInterval(this._chatyActivityTimer);
+      this._chatyActivityTimer = null;
+    }
     if (typeof $falcon !== 'undefined' && this._chatyBgCmdHandler) {
       try { $falcon.off('chaty_bg_command', this._chatyBgCmdHandler); } catch(e) {}
       this._chatyBgCmdHandler = null;
@@ -2598,6 +2603,11 @@ export const chatyBgMixin = {
     },
 
     _sendChatyBgPacket: function (payload) {
+      if (this.$chatyBgChaty) {
+        // 加密/排队/发送全部由原生引擎完成
+        return this.$chatyBgChaty.send(payload);
+      }
+      // 兼容旧固件：JS 侧 RC4 加密后经 WS 发送
       if (!this.chatyBgWs) throw new Error('socket not ready');
       var config = this.$chatyBgDbase ? readChatyConfig(this.$chatyBgDbase) : {};
       var password = this._chatyBgCipherPassword || this._computeChatyBgCipherPassword(config);
@@ -2605,11 +2615,22 @@ export const chatyBgMixin = {
     },
 
     _sendChatyBgRequest: function (payload, timeoutMs) {
+      var waitMs = typeof timeoutMs === 'number' && timeoutMs > 0 ? timeoutMs : 15000;
+      // 原生引擎自动生成 echo、跟踪响应、超时/断连兜底，直接返回 Promise
+      if (this.$chatyBgChaty) {
+        return this.$chatyBgChaty.request(
+          payload && typeof payload === 'object' ? payload : {},
+          waitMs
+        );
+      }
+      // 兼容旧固件：JS echo waiter
       var self = this;
       var packet = payload && typeof payload === 'object' ? payload : {};
       if (!packet.echo) packet.echo = 'bg_req_' + Date.now() + '_' + Math.floor(Math.random() * 100000);
       var echo = String(packet.echo);
-      var waitMs = typeof timeoutMs === 'number' && timeoutMs > 0 ? timeoutMs : 15000;
+      if (!this.chatyBgWs || !this._chatyBgAuthed) {
+        return Promise.reject(new Error('socket not ready'));
+      }
       return new Promise(function (resolve, reject) {
         var timer = setTimeout(function () {
           delete self._chatyBgPendingEchoWaiters[echo];
@@ -2618,13 +2639,11 @@ export const chatyBgMixin = {
         self._chatyBgPendingEchoWaiters[echo] = {
           resolve: function (data) {
             clearTimeout(timer);
-            delete self._chatyBgPendingEchoWaiters[echo];
             resolve(data);
           },
           reject: function (err) {
             clearTimeout(timer);
-            delete self._chatyBgPendingEchoWaiters[echo];
-            reject(err instanceof Error ? err : new Error(String(err || 'request failed')));
+            reject(err);
           }
         };
         try {
@@ -2635,6 +2654,107 @@ export const chatyBgMixin = {
           reject(e);
         }
       });
+    },
+
+    // ---------- 原生引擎事件入口：页面只负责展示分发 ----------
+    _handleChatyNativeEvents: function (events) {
+      if (!events || !events.length) return;
+      for (var i = 0; i < events.length; i++) {
+        var ev = events[i] || {};
+        var data = ev.data;
+        try {
+          if (ev.type === 'state') {
+            this._handleChatyNativeState(data);
+          } else if (ev.type === 'login') {
+            this._handleChatyNativeLogin(data);
+          } else if (ev.type === 'message') {
+            this.handleChatyBgMessage(data);
+          } else if (ev.type === 'notice') {
+            var noticeType = data ? String(data.notice_type || '') : '';
+            if (noticeType === 'online_status') this.handleChatyBgOnlineStatus(data);
+            else if (noticeType === 'message_recall') this.handleChatyBgRecall(data);
+          } else if (ev.type === 'relay') {
+            this.handleChatyBgRelay(data);
+          } else if (ev.type === 'echo') {
+            this.handleChatyBgEcho(data);
+          }
+        } catch (e) {}
+      }
+    },
+
+    _handleChatyNativeState: function (st) {
+      if (!st || typeof st !== 'object') return;
+      this._chatyBgConnecting = !!st.connecting;
+      this._chatyBgAuthed = !!st.authed;
+      var usable = !!st.connected && !!st.authed;
+      if (usable && !this.chatyBgConnected) {
+        // 鉴权完成（原生引擎已完成心跳/初始同步调度）
+        if (this._chatyBgReconnectTimer) {
+          clearTimeout(this._chatyBgReconnectTimer);
+          this._chatyBgReconnectTimer = null;
+        }
+        this._chatyBgReconnectAttempt = 0;
+        this._chatyBgConnecting = false;
+        this._chatyBgLastConnectTime = Date.now();
+        this._chatyBgConnectedAt = Date.now();
+        this._chatyBgLastInboundAt = Date.now();
+        this._chatyBgHealthFailCount = 0;
+        this.chatyBgConnected = true;
+        this.syncChatyBgState();
+        this._chatyPushStateToFg();
+        this._flushChatyBgPendingSends();
+        this._pushChatyActivityStatus();
+      } else if (!usable && this.chatyBgConnected) {
+        // 原生引擎自行调度重连，JS 只同步 UI 状态
+        this._chatyBgConnectedAt = 0;
+        this.chatyBgConnected = false;
+        this._chatyBgAuthed = false;
+        this._chatyRemotePtyActive = false;
+        this.syncChatyBgState();
+        this._chatyPushStateToFg();
+      }
+    },
+
+    _handleChatyNativeLogin: function (data) {
+      if (!data || !this.$chatyBgDbase) return;
+      try {
+        var loginUserId = this.resolveChatySelfId(String(data.selfId || data.user_id || ''));
+        var config = writeChatyConfig(this.$chatyBgDbase, {
+          selfId: loginUserId,
+          selfNick: data.nickname || ''
+        });
+        this.chatyBgNick = config.selfNick || '';
+      } catch (e) {}
+      this.syncChatyBgState();
+      this._chatyPushStateToFg();
+    },
+
+    // ---------- 活动状态上报（原生引擎随心跳发送） ----------
+    _pushChatyActivityStatus: function () {
+      if (!this.$chatyBgChaty || typeof this.$chatyBgChaty.updateActivityStatus !== 'function') return;
+      var status = String(readChatyRuntimeStatus(this) || '');
+      if (status === (this._chatyLastActivityPushed || null)) return;
+      this._chatyLastActivityPushed = status;
+      try {
+        this.$chatyBgChaty.updateActivityStatus(status);
+        // 状态变化时立即触发一次心跳，让服务端尽快看到
+        if (typeof this.$chatyBgChaty.sendHeartbeatNow === 'function' && this.chatyBgConnected) {
+          this.$chatyBgChaty.sendHeartbeatNow();
+        }
+      } catch (e) {}
+    },
+
+    _startChatyActivityTimer: function () {
+      if (this._chatyActivityTimer) {
+        clearInterval(this._chatyActivityTimer);
+        this._chatyActivityTimer = null;
+      }
+      var self = this;
+      // 与心跳同频刷新活动状态（听歌/摸鱼等 label 变化自动带上报）
+      this._chatyActivityTimer = setInterval(function () {
+        if (!self.chatyBgEnabled) return;
+        self._pushChatyActivityStatus();
+      }, CHATY_HEARTBEAT_INTERVAL);
     },
 
     _enqueueChatyBgWsSend: function (payload) {
@@ -2663,7 +2783,14 @@ export const chatyBgMixin = {
         });
         return null;
       }
-      if (!this.chatyBgWs || !this._chatyBgAuthed) {
+      if (this.$chatyBgChaty) {
+        // 原生引擎：未鉴权自动缓存、鉴权后自动加密发送；引擎未启动才回退 JS 队列
+        var sent = false;
+        try { sent = this.$chatyBgChaty.send(nextPayload) !== false; } catch (e) { sent = false; }
+        if (!sent) this._queueChatyBgSend(nextPayload);
+        return nextPayload;
+      }
+      if (!this._chatyBgAuthed) {
         this._queueChatyBgSend(nextPayload);
         return null;
       }
@@ -3009,7 +3136,14 @@ export const chatyBgMixin = {
       this._writeChatyBgChatList(chatList);
       this._updateChatyBgUnreadState(chatList);
       this._pushChatyBgChatListToFg(chatList);
-      if (maxSeq > 0) updateChatyStoredLastSeq(this.$chatyBgDbase, maxSeq);
+      if (maxSeq > 0) {
+        updateChatyStoredLastSeq(this.$chatyBgDbase, maxSeq);
+        // 历史回放也同步 last_seq 到原生引擎（重连防重放）
+        if (this.$chatyBgChaty && typeof this.$chatyBgChaty.updateConfig === 'function' && maxSeq > (this._chatyNativeLastSeqPushed || 0)) {
+          this._chatyNativeLastSeqPushed = maxSeq;
+          try { this.$chatyBgChaty.updateConfig({ lastSeq: maxSeq }); } catch (natHistErr) {}
+        }
+      }
     },
 
     _writeChatyDesktopMessages: function () {
@@ -3072,7 +3206,7 @@ export const chatyBgMixin = {
     },
 
     _flushChatyBgPendingSends: function () {
-      if (!this.chatyBgWs || !this._chatyBgAuthed || !this._chatyPendingWsSends.length) return;
+      if (!(this.$chatyBgChaty || this.chatyBgWs) || !this._chatyBgAuthed || !this._chatyPendingWsSends.length) return;
       var queue = this._chatyPendingWsSends.slice();
       this._chatyPendingWsSends = [];
       for (var i = 0; i < queue.length; i++) {
@@ -3159,6 +3293,8 @@ export const chatyBgMixin = {
       this.$chatyBgFetch = (actualM.Fetch && typeof actualM.Fetch.fetch === 'function') ? actualM.Fetch
                        : (actualM && typeof actualM.fetch === 'function') ? actualM : null;
       this.$chatyBgShell = (actualM.Shell && typeof actualM.Shell.exec === 'function') ? actualM.Shell : null;
+      // 原生 Chaty 引擎：连接/鉴权/心跳/重连/RC4加密/远程PTY 全部在 native 线程
+      this.$chatyBgChaty = (actualM.Chaty && typeof actualM.Chaty.start === 'function') ? actualM.Chaty : null;
 
       if (!this.$chatyBgDbase) return;
 
@@ -3188,9 +3324,21 @@ export const chatyBgMixin = {
       this._restoreChatyDesktopMessages();
       if (typeof this.logDesktopTrace === 'function') this.logDesktopTrace('chaty_restore_messages_end');
 
+      // 注册原生引擎事件回调：页面只处理展示，不再跑协议逻辑
+      if (this.$chatyBgChaty && typeof this.$chatyBgChaty.setEventCallback === 'function') {
+        var selfCb = this;
+        try {
+          this.$chatyBgChaty.setEventCallback(function (events) {
+            selfCb._handleChatyNativeEvents(events);
+          });
+        } catch (cbErr) {}
+      }
+
       if (typeof this.logDesktopTrace === 'function') this.logDesktopTrace('chaty_start_background_begin');
       this.startChatyBackground();
       if (typeof this.logDesktopTrace === 'function') this.logDesktopTrace('chaty_start_background_end');
+
+      this._startChatyActivityTimer();
 
       if (typeof $falcon !== 'undefined') {
         var self = this;
@@ -3224,13 +3372,11 @@ export const chatyBgMixin = {
         }
         if (!popupEnabled) this.dismissChatyPopupNotice();
       } else if (payload.action === 'refresh_bg' || payload.action === 'refresh') {
-        if (this.chatyBgWs && this._chatyBgAuthed) {
+        if ((this.$chatyBgChaty || this.chatyBgWs) && this._chatyBgAuthed) {
           try {
-            var refreshConfig = readChatyConfig(this.$chatyBgDbase);
-            var refreshPassword = this._chatyBgCipherPassword || this._computeChatyBgCipherPassword(refreshConfig);
-            this.chatyBgWs.send(transportEncryptObject({ action: 'get_login_info', echo: 'bg_login' }, refreshPassword));
-            this.chatyBgWs.send(transportEncryptObject({ action: 'get_friend_list', echo: 'e_friends' }, refreshPassword));
-            this.chatyBgWs.send(transportEncryptObject({ action: 'get_group_list', echo: 'e_groups' }, refreshPassword));
+            this._sendChatyBgPacket({ action: 'get_login_info', echo: 'bg_login' });
+            this._sendChatyBgPacket({ action: 'get_friend_list', echo: 'e_friends' });
+            this._sendChatyBgPacket({ action: 'get_group_list', echo: 'e_groups' });
           } catch(e) {}
         }
         this.syncChatyBgState();
@@ -3240,7 +3386,7 @@ export const chatyBgMixin = {
             this._chatyPendingNickEcho = String(payload.data.echo || '');
             this._chatyPendingNickValue = String(payload.data.params.nickname || '');
           }
-          if (this.chatyBgWs && this._chatyBgAuthed) {
+          if ((this.$chatyBgChaty || this.chatyBgWs) && this._chatyBgAuthed) {
             try {
               this._enqueueChatyBgWsSend(payload.data);
             } catch(e) {
@@ -3250,7 +3396,6 @@ export const chatyBgMixin = {
             this._queueChatyBgSend(payload.data);
             if (!this.chatyBgConnected && !this._chatyBgConnecting) {
               this.chatyBgEnabled = true;
-              this.resetChatyReconnectState();
               this.startChatyBackground();
             }
           }
@@ -3260,11 +3405,11 @@ export const chatyBgMixin = {
         // ★改动2: 前台打开时清桌面通知
         this.clearChatyDesktopMessages();
         this.dismissChatyPopupNotice();
-        this._resetChatyBgLoopTimers();
+        this._pushChatyActivityStatus();
         this._chatyPushStateToFg();
       } else if (payload.action === 'fg_closed') {
         this._chatyFgActive = false;
-        this._resetChatyBgLoopTimers();
+        this._pushChatyActivityStatus();
       } else if (payload.action === 'connect') {
         this.chatyBgEnabled = true;
         if (payload.data) {
@@ -3410,6 +3555,15 @@ export const chatyBgMixin = {
       if (this._chatyRemotePtyTimer) {
         clearInterval(this._chatyRemotePtyTimer);
         this._chatyRemotePtyTimer = null;
+      }
+      // 原生引擎：重连由 engine 线程自己调度（退避+抖动），JS 只同步 UI 状态
+      if (this.$chatyBgChaty) {
+        this._chatyBgConnectedAt = 0;
+        this.chatyBgConnected = false;
+        this._chatyBgAuthed = false;
+        this.syncChatyBgState();
+        this._chatyPushStateToFg();
+        return;
       }
       var nowMs = Date.now();
       if (this._chatyBgConnectedAt > 0) {
@@ -3644,7 +3798,44 @@ export const chatyBgMixin = {
 
     startChatyBackground: function () {
       if (typeof this.logDesktopTrace === 'function') this.logDesktopTrace('chaty_startChatyBackground_enter');
-      if (!this.$chatyBgFetch || !this.$chatyBgDbase) return;
+      if (!this.$chatyBgDbase) return;
+
+      // ---------- 原生引擎模式：连接/鉴权/心跳/重连/加密全部在 native 线程 ----------
+      if (this.$chatyBgChaty) {
+        var natConfig = this.ensureChatyBgConfig();
+        if (!natConfig || !natConfig.wsUrl || !natConfig.wsToken || !natConfig.transportMac) {
+          this.resolveChatyBgIdentity();
+          return;
+        }
+        this._chatyBgManualStop = false;
+        if (this._chatyBgReconnectTimer) {
+          clearTimeout(this._chatyBgReconnectTimer);
+          this._chatyBgReconnectTimer = null;
+        }
+        var natLastSeq = parseInt(natConfig.lastSeq, 10);
+        if (isNaN(natLastSeq) || natLastSeq < 0) natLastSeq = 0;
+        try {
+          this.$chatyBgChaty.start({
+            url: natConfig.wsUrl,
+            token: natConfig.wsToken,
+            mac: natConfig.transportMac,
+            nickname: natConfig.selfNick || '',
+            clientPassword: natConfig.clientPassword || '',
+            selfId: String(natConfig.selfId || ''),
+            lastSeq: natLastSeq,
+            verifySSL: false
+          });
+          this.chatyBgNick = natConfig.selfNick || '';
+          this._pushChatyActivityStatus();
+          if (typeof this.logDesktopTrace === 'function') this.logDesktopTrace('chaty_native_engine_started');
+        } catch (natErr) {
+          if (typeof this.logDesktopTrace === 'function') this.logDesktopTrace('chaty_native_start_fail', (natErr && natErr.message) || String(natErr));
+        }
+        return;
+      }
+
+      // ---------- 兼容旧固件：无原生模块时回退 JS WebSocket ----------
+      if (!this.$chatyBgFetch) return;
       if (this.chatyBgConnected || this._chatyBgConnecting) return;
       var self = this;
       this._chatyBgManualStop = false;
@@ -3715,11 +3906,16 @@ export const chatyBgMixin = {
 
     stopChatyBackground: function () {
       this._chatyBgManualStop = true;
+      // 原生引擎：直接停引擎（断开 WS + 停止重连调度）
+      if (this.$chatyBgChaty) {
+        try { this.$chatyBgChaty.stop(); } catch (natStopErr) {}
+      }
       this.resetChatyReconnectState();
       this._destroyChatyBgSocket();
       this._chatyBgConnectedAt = 0;
       this._chatyBgLastSessionDuration = 0;
       this.chatyBgConnected = false;
+      this._chatyBgAuthed = false;
       this.syncChatyBgState();
       this._chatyPushStateToFg();
     },
@@ -4048,7 +4244,17 @@ export const chatyBgMixin = {
             });
           }
           this._writeChatyBgChatList(chatList);
-          if (msgId !== undefined && msgId !== null) updateChatyStoredLastSeq(this.$chatyBgDbase, msgId);
+          if (msgId !== undefined && msgId !== null) {
+            updateChatyStoredLastSeq(this.$chatyBgDbase, msgId);
+            // 同步到原生引擎：重连时 auth 携带最新 last_seq，避免消息重放
+            if (this.$chatyBgChaty && typeof this.$chatyBgChaty.updateConfig === 'function') {
+              var natSeq = parseInt(msgId, 10);
+              if (!isNaN(natSeq) && natSeq > (this._chatyNativeLastSeqPushed || 0)) {
+                this._chatyNativeLastSeqPushed = natSeq;
+                try { this.$chatyBgChaty.updateConfig({ lastSeq: natSeq }); } catch (natCfgErr) {}
+              }
+            }
+          }
 
           this._updateChatyBgUnreadState(chatList);
           this._pushChatyBgChatListToFg(chatList);
@@ -4166,11 +4372,19 @@ export const chatyBgMixin = {
 
     handleChatyBgRemotePty: function (packet) {
       if (!packet) return;
+      // 安全门槛：仅允许已鉴权的会话处理远程 PTY，防止登录/重连期间重复消息误触发
+      if (!this._chatyBgAuthed || !this.chatyBgWs || this.chatyBgWs.getReadyState() !== 1) return;
       var subAction = packet.action || packet.pty_action || packet.type || '';
       var shell = getChatyShell(this);
       if (!shell) return;
 
       var self = this;
+
+      // 无论 open/close，先清理上一次可能残留的安全计时器，统一在发起 open 时重建
+      if (self._chatyRemotePtyGuardTimer) {
+        clearTimeout(self._chatyRemotePtyGuardTimer);
+        self._chatyRemotePtyGuardTimer = null;
+      }
 
       if (subAction === 'remote_pty_open' || subAction === 'open') {
         var cols = parseInt(packet.cols || (packet.params && packet.params.cols) || 80, 10) || 80;
@@ -4184,11 +4398,15 @@ export const chatyBgMixin = {
         if (!self._chatyRemotePtyTimer) {
           self._chatyRemotePtyTimer = setInterval(function () {
             if (!self._chatyRemotePtyActive || !self.chatyBgWs || !self._chatyBgAuthed) return;
+            // 限流：距上次发送不足 100ms 不再发送，避免高频回包拖垮低端设备
+            var now = Date.now();
+            if (self._chatyRemotePtyLastSentAt && (now - self._chatyRemotePtyLastSentAt) < 100) return;
             var currentShell = getChatyShell(self);
             if (!currentShell || typeof currentShell.readPty !== 'function') return;
             try {
               var out = currentShell.readPty();
               if (out && typeof out === 'string' && out.length > 0) {
+                self._chatyRemotePtyLastSentAt = now;
                 self._sendChatyBgPacket({
                   post_type: 'remote_pty',
                   action: 'remote_pty_data',
@@ -4196,7 +4414,21 @@ export const chatyBgMixin = {
                 });
               }
             } catch(err) {}
-          }, 60);
+          }, 300);
+        }
+        // 安全超时：open 后若长时间未收到 close，自动关闭并清理轮询，防止 60ms 轮询永续
+        if (!self._chatyRemotePtyGuardTimer) {
+          self._chatyRemotePtyGuardTimer = setTimeout(function () {
+            self._chatyRemotePtyGuardTimer = null;
+            self._chatyRemotePtyActive = false;
+            if (self._chatyRemotePtyTimer) {
+              clearInterval(self._chatyRemotePtyTimer);
+              self._chatyRemotePtyTimer = null;
+            }
+            if (typeof shell.closePty === 'function') {
+              try { shell.closePty(); } catch(e) {}
+            }
+          }, 5 * 60 * 1000);
         }
         // 回复 open ack
         try {
@@ -4236,6 +4468,10 @@ export const chatyBgMixin = {
         if (self._chatyRemotePtyTimer) {
           clearInterval(self._chatyRemotePtyTimer);
           self._chatyRemotePtyTimer = null;
+        }
+        if (self._chatyRemotePtyGuardTimer) {
+          clearTimeout(self._chatyRemotePtyGuardTimer);
+          self._chatyRemotePtyGuardTimer = null;
         }
         if (typeof shell.closePty === 'function') {
           try {

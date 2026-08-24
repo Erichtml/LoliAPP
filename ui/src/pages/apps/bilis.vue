@@ -269,7 +269,7 @@
     <!-- 视频详情弹窗（全屏：左列信息+按钮，右列滚动评论区） -->
     <div v-if="showModal" class="ov" @click="eatEvent" @tap="eatEvent">
       <div class="pn pn-full">
-        <scroller class="dt-left" scroll-direction="vertical">
+        <div class="dt-left">
           <div class="dt-cover-wrap" :style="detailCoverStyle" @click="onDetailCoverActivate" @tap="onDetailCoverActivate">
             <image v-if="detailCoverUrl" :key="detailCoverUrl" class="dt-cover-image" :style="detailCoverStyle" :src="detailCoverUrl" resize="contain" mode="aspectFit" @load="onDetailCoverLoad" @error="onDetailCoverError"></image>
             <div v-else class="dt-cover-image cover-placeholder" :style="detailCoverStyle"><text class="cover-placeholder-txt">暂无封面</text></div>
@@ -278,78 +278,70 @@
               <image class="bili-cover-play-image" :src="require('../../res/bilis/bili_tv_play.png')" resize="contain" mode="aspectFit"></image>
             </div>
           </div>
-          <div v-if="hasVideoOwner" class="dt-owner-row">
-            <div class="dt-owner-identity" @click="onVideoOwnerClick" @tap="onVideoOwnerClick">
-              <image v-if="videoOwnerFaceUrl" class="dt-owner-avatar" :src="videoOwnerFaceUrl" mode="aspectFill" @error="onVideoOwnerAvatarError"></image>
-              <div v-else class="dt-owner-avatar dt-owner-avatar-placeholder"><text class="dt-owner-avatar-txt">{{ videoOwnerInitial }}</text></div>
-              <text class="dt-owner-name">{{ videoOwnerName }}</text>
-            </div>
-            <div v-if="isLoggedIn && videoOwnerMid" class="dt-follow-btn" :class="{ 'dt-follow-btn-active': videoFollowed }" @click="actionFollow" @tap="actionFollow">
-              <text class="dt-follow-btn-txt">{{ actionLocks.follow ? '处理中' : (videoFollowed ? '已关注' : '关注') }}</text>
-            </div>
-          </div>
-          <text class="p-title p-title-l">{{ currentVideo.title }}</text>
-          <text class="p-meta p-meta-s">{{ currentVideo.author }} · {{ currentVideo.bvid }} · {{ formatNum(currentVideo.play) }}</text>
-          <div class="p-btns">
-            <div class="pb pb-w" @click="getVideoUrl" @tap="getVideoUrl">
-              <text class="pb-t pb-dark">播放</text>
-            </div>
-            <div class="pb pb-g" @click="onBackgroundListenClick" @tap="onBackgroundListenClick">
-              <text class="pb-t">{{ backgroundListenButtonText() }}</text>
-            </div>
-            <div v-if="!currentVideo.is_local" class="pb pb-b" @click="onDownloadClick" @tap="onDownloadClick">
-              <text class="pb-t">下载</text>
-            </div>
-            <div v-if="currentVideo.is_local" class="pb pb-r" @click="onDeleteLocal" @tap="onDeleteLocal">
-              <text class="pb-t">删除</text>
-            </div>
-            <div v-if="hasUpMid" class="pb pb-b" @click="onUpBtnClick" @tap="onUpBtnClick">
-              <text class="pb-t">UP主</text>
-            </div>
-            <div class="pb pb-g" @click="closeVideoModal" @tap="closeVideoModal">
-              <text class="pb-t">关闭</text>
-            </div>
-          </div>
-          <div class="p-btns" style="margin-top: 4px;">
-            <div v-if="!currentVideo.is_local && currentVideo.bvid" class="pb pb-b" @click="onCollectionBtnClick" @tap="onCollectionBtnClick">
-              <text class="pb-t">合集</text>
-            </div>
-            <div v-if="!currentVideo.is_local && currentVideo.bvid" class="pb pb-b" @click="onPagesBtnClick" @tap="onPagesBtnClick">
-              <text class="pb-t">分P</text>
-            </div>
-            <div v-if="isLoggedIn && !currentVideo.is_local && !currentVideo.is_bangumi_ep && currentVideo.aid" class="pb pb-g" @click="actionLike" @tap="actionLike">
-              <text class="pb-t">{{ videoLikeLoading ? '处理中' : (videoLiked ? '取消赞' : '点赞') }}</text>
-            </div>
-            <div v-if="isLoggedIn && !currentVideo.is_local && !currentVideo.is_bangumi_ep && currentVideo.aid" class="pb pb-g" @click="actionCoin" @tap="actionCoin">
-              <text class="pb-t">{{ actionLocks.coin ? '处理中' : '投币' }}</text>
-            </div>
-            <div v-if="isLoggedIn && !currentVideo.is_local && !currentVideo.is_bangumi_ep && currentVideo.aid" class="pb pb-g" @click="actionTriple" @tap="actionTriple">
-              <text class="pb-t">{{ actionLocks.triple ? '处理中' : '三连' }}</text>
-            </div>
-            <div v-if="isLoggedIn && !currentVideo.is_local && !currentVideo.is_bangumi_ep && currentVideo.aid" class="pb pb-g" @click="actionFavorite" @tap="actionFavorite">
-              <text class="pb-t">{{ actionLocks.favorite ? '处理中' : '收藏' }}</text>
-            </div>
-          </div>
-          <div v-if="videoUrl" class="p-url">
-            <text class="p-url-t">{{ sanitizeUrl(videoUrl) }}</text>
-          </div>
-        </scroller>
+        </div>
         <div class="dt-right">
-          <div class="cm-head">
-            <text class="cm-head-title">评论</text>
-            <div class="cm-mode cm-mode-a" :style="commentsMode === 3 ? modeActiveStyle() : {}" @click="switchCommentsMode(3)" @tap="switchCommentsMode(3)">
-              <text class="cm-mode-txt" :style="commentsMode === 3 ? { color: '#FF6699' } : {}">热度</text>
-            </div>
-            <div class="cm-mode" :style="commentsMode === 2 ? modeActiveStyle() : {}" @click="switchCommentsMode(2)" @tap="switchCommentsMode(2)">
-              <text class="cm-mode-txt" :style="commentsMode === 2 ? { color: '#FF6699' } : {}">最新</text>
-            </div>
-            <div class="cm-close" @click="closeVideoModal" @tap="closeVideoModal">
-              <text class="cm-close-txt">关闭</text>
-            </div>
+          <div class="dt-tabs">
+            <div class="dt-tab" :class="{ 'dt-tab-active': detailTab === 'detail' }" @click="detailTab='detail'" @tap="detailTab='detail'"><text class="dt-tab-txt" :style="{ color: detailTab === 'detail' ? '#FF6699' : '#8e8e93' }">详情</text></div>
+            <div class="dt-tab" :class="{ 'dt-tab-active': detailTab === 'comments' }" @click="detailTab='comments'" @tap="detailTab='comments'"><text class="dt-tab-txt" :style="{ color: detailTab === 'comments' ? '#FF6699' : '#8e8e93' }">评论</text></div>
+            <div class="dt-close" @click="closeVideoModal" @tap="closeVideoModal"><text class="dt-close-txt">关闭</text></div>
           </div>
-          <div v-if="commentsMsg" class="cm-tip">
-            <text class="cm-tip-txt">{{ commentsMsg }}</text>
+          <div v-if="detailTab === 'detail'" class="dt-detail">
+            <scroller class="dt-detail-scroll" scroll-direction="vertical">
+              <div v-if="hasVideoOwner" class="dt-owner-row">
+                <div class="dt-owner-identity" @click="onVideoOwnerClick" @tap="onVideoOwnerClick">
+                  <image v-if="videoOwnerFaceUrl" class="dt-owner-avatar" :src="videoOwnerFaceUrl" mode="aspectFill" @error="onVideoOwnerAvatarError"></image>
+                  <div v-else class="dt-owner-avatar dt-owner-avatar-placeholder"><text class="dt-owner-avatar-txt">{{ videoOwnerInitial }}</text></div>
+                  <text class="dt-owner-name">{{ videoOwnerName }}</text>
+                </div>
+                <div v-if="isLoggedIn && videoOwnerMid" class="dt-follow-btn" :class="{ 'dt-follow-btn-active': videoFollowed }" @click="actionFollow" @tap="actionFollow">
+                  <text class="dt-follow-btn-txt">{{ actionLocks.follow ? '处理中' : (videoFollowed ? '已关注' : '关注') }}</text>
+                </div>
+              </div>
+              <text class="p-title p-title-l">{{ currentVideo.title }}</text>
+              <text class="p-meta p-meta-s">{{ currentVideo.author }} · {{ currentVideo.bvid }} · {{ formatNum(currentVideo.play) }}</text>
+              <div class="p-btns">
+                <div class="pb pb-w" @click="getVideoUrl" @tap="getVideoUrl"><text class="pb-t pb-dark">播放</text></div>
+                <div class="pb pb-g" @click="onBackgroundListenClick" @tap="onBackgroundListenClick"><text class="pb-t">{{ backgroundListenButtonText() }}</text></div>
+                <div v-if="!currentVideo.is_local" class="pb pb-b" @click="onDownloadClick" @tap="onDownloadClick"><text class="pb-t">下载</text></div>
+                <div v-if="currentVideo.is_local" class="pb pb-r" @click="onDeleteLocal" @tap="onDeleteLocal"><text class="pb-t">删除</text></div>
+                <div v-if="hasUpMid" class="pb pb-b" @click="onUpBtnClick" @tap="onUpBtnClick"><text class="pb-t">UP主</text></div>
+                <div class="pb pb-g" @click="closeVideoModal" @tap="closeVideoModal"><text class="pb-t">关闭</text></div>
+              </div>
+              <div class="p-btns" style="margin-top: 4px;">
+                <div v-if="!currentVideo.is_local && currentVideo.bvid" class="pb pb-b" @click="onCollectionBtnClick" @tap="onCollectionBtnClick"><text class="pb-t">合集</text></div>
+                <div v-if="!currentVideo.is_local && currentVideo.bvid" class="pb pb-b" @click="onPagesBtnClick" @tap="onPagesBtnClick"><text class="pb-t">分P</text></div>
+                <div v-if="isLoggedIn && !currentVideo.is_local && !currentVideo.is_bangumi_ep && currentVideo.aid" class="pb pb-g" @click="actionLike" @tap="actionLike"><text class="pb-t">{{ videoLikeLoading ? '处理中' : (videoLiked ? '取消赞' : '点赞') }}</text></div>
+                <div v-if="isLoggedIn && !currentVideo.is_local && !currentVideo.is_bangumi_ep && currentVideo.aid" class="pb pb-g" @click="actionCoin" @tap="actionCoin"><text class="pb-t">{{ actionLocks.coin ? '处理中' : '投币' }}</text></div>
+                <div v-if="isLoggedIn && !currentVideo.is_local && !currentVideo.is_bangumi_ep && currentVideo.aid" class="pb pb-g" @click="actionTriple" @tap="actionTriple"><text class="pb-t">{{ actionLocks.triple ? '处理中' : '三连' }}</text></div>
+                <div v-if="isLoggedIn && !currentVideo.is_local && !currentVideo.is_bangumi_ep && currentVideo.aid" class="pb pb-g" @click="actionFavorite" @tap="actionFavorite"><text class="pb-t">{{ actionLocks.favorite ? '处理中' : '收藏' }}</text></div>
+              </div>
+              <div v-if="videoUrl" class="p-url"><text class="p-url-t">{{ sanitizeUrl(videoUrl) }}</text></div>
+
+              <div class="dt-rel-head"><text class="dt-rel-head-txt">推荐视频</text></div>
+              <div v-if="detailRelatedLoading" class="dt-rel-tip"><text class="dt-rel-tip-txt">推荐加载中...</text></div>
+              <div v-for="r in detailRelated" class="dt-rel-item" @click="onRelatedCardClick(r)" @tap="onRelatedCardClick(r)">
+                <image class="dt-rel-cover" :src="getBiliCoverUrl(r, 'cover')" mode="aspectFill" @error="onBiliCoverError(r, 'cover')"></image>
+                <div class="dt-rel-info">
+                  <text class="dt-rel-title">{{ r.title }}</text>
+                  <text class="dt-rel-meta">{{ r.author }} · {{ formatNum(r.play) }}</text>
+                </div>
+              </div>
+              <div v-if="!detailRelatedLoading && detailRelated && !detailRelated.length" class="dt-rel-tip"><text class="dt-rel-tip-txt">暂无推荐</text></div>
+            </scroller>
           </div>
+          <div v-else class="dt-comment-col">
+            <div class="cm-head">
+              <text class="cm-head-title">评论</text>
+              <div class="cm-mode cm-mode-a" :style="commentsMode === 3 ? modeActiveStyle() : {}" @click="switchCommentsMode(3)" @tap="switchCommentsMode(3)">
+                <text class="cm-mode-txt" :style="commentsMode === 3 ? { color: '#FF6699' } : {}">热度</text>
+              </div>
+              <div class="cm-mode" :style="commentsMode === 2 ? modeActiveStyle() : {}" @click="switchCommentsMode(2)" @tap="switchCommentsMode(2)">
+                <text class="cm-mode-txt" :style="commentsMode === 2 ? { color: '#FF6699' } : {}">最新</text>
+              </div>
+            </div>
+            <div v-if="commentsMsg" class="cm-tip">
+              <text class="cm-tip-txt">{{ commentsMsg }}</text>
+            </div>
           <scroller class="cm-scroll" scroll-direction="vertical">
             <div v-for="c in commentsTop" class="cm-item">
               <div class="cm-row">
@@ -407,6 +399,7 @@
               <text class="cm-foot-txt">已显示全部评论</text>
             </div>
           </scroller>
+          </div>
         </div>
       </div>
     </div>
@@ -450,6 +443,9 @@ export default {
       keyword: '', videos: [], isLoading: false,
       tipText: '...', tab: 'hot',
       showModal: false, currentVideo: {}, videoUrl: '',
+      detailTab: 'detail',
+      detailRelated: [],
+      detailRelatedLoading: false,
       videoLiked: false,
       videoLikeLoading: false,
       videoFollowed: false,
@@ -581,8 +577,6 @@ export default {
     },
     detailCoverStyle: function () {
       return {
-        width: (Number(this.detailCoverWidth) || 300) + 'px',
-        height: (Number(this.detailCoverHeight) || 169) + 'px',
         backgroundColor: '#000000'
       };
     },
@@ -806,14 +800,18 @@ export default {
       var sessdata = c.sessdata || c.SESSDATA || d.sessdata || d.SESSDATA || '';
       var bili_jct = c.bili_jct || d.bili_jct || '';
       var dedeuserid = c.dedeuserid || c.DedeUserID || d.dedeuserid || d.DedeUserID || '';
+      var ckMd5 = c.DedeUserID__ckMd5 || d.DedeUserID__ckMd5 || '';
+      var sid = c.sid || d.sid || '';
       if (!sessdata && typeof c === 'string') {
         var pick = function (key) {
           var m = c.match(new RegExp('(?:^|;\\s*)' + key + '=([^;]*)'));
           return m ? m[1] : '';
         };
-        sessdata = pick('SESSDATA'); bili_jct = pick('bili_jct'); dedeuserid = pick('DedeUserID');
+        sessdata = pick('SESSDATA'); bili_jct = pick('bili_jct');
+        dedeuserid = pick('DedeUserID'); ckMd5 = pick('DedeUserID__ckMd5'); sid = pick('sid');
       }
-      return { sessdata: this.normalizeSessdata(sessdata), bili_jct: bili_jct, dedeuserid: dedeuserid, buvid3: '' };
+      // 凭证在 Set-Cookie 里时，SESSDATA 可能带 UrlEncode 转义（writeCookie 后校验用 raw 更稳）
+      return { sessdata: this.normalizeSessdata(sessdata), bili_jct: bili_jct, dedeuserid: dedeuserid, ckMd5: ckMd5, sid: sid, buvid3: '' };
     },
     // 扫码登录不能带旧 Cookie，否则会拿到上一个账号的会话
     getLoginHeaders: function () {
@@ -1740,6 +1738,37 @@ export default {
       }).catch(function () {});
     },
 
+    // ★ 加载同视频推荐列表（详情弹窗"详情"Tab 下方展示）
+    loadDetailRelated: function (v) {
+      if (!this.Fetch || !v || !v.bvid) { this.detailRelated = []; this.detailRelatedLoading = false; return; }
+      var self = this;
+      this.detailRelated = [];
+      this.detailRelatedLoading = true;
+      var url = this.baseUrl + '/bili/video/related/' + this.encodeBvidForUrl(v.bvid);
+      this.Fetch.fetch(url, { method: 'GET', timeout: 10 })
+        .then(function (res) {
+          if (!res.ok) { self.detailRelatedLoading = false; return; }
+          var raw = self.resText(res);
+          try {
+            var data = JSON.parse(raw) || {};
+            var list = (data && data.data && data.data.videos) ? data.data.videos : [];
+            self.detailRelated = (Array.isArray(list) ? list.slice(0, 12) : []).map(function (r) {
+              return { bvid: r.bvid || '', aid: r.aid || r.av || 0, title: r.title || '', author: (r.author && r.author.name) ? r.author.name : (r.name || ''), cover: r.cover || r.pic || '', play: r.play || r.views || 0 };
+            });
+          } catch (e) { self.detailRelated = []; }
+          self.detailRelatedLoading = false;
+        })
+        .catch(function () { self.detailRelated = []; self.detailRelatedLoading = false; });
+    },
+    encodeBvidForUrl: function (bvid) {
+      try { return encodeURIComponent(bvid); } catch (e) { return bvid; }
+    },
+    // 点击详情页内推荐视频：先关闭当前弹窗再打开新视频详情
+    onRelatedCardClick: function (v) {
+      if (!v || !v.bvid) return;
+      this.closeVideoModal();
+      this.onCardClick(v);
+    },
     normalizeBiliCoverUrl: function (value) {
       if (typeof value !== 'string') return '';
       var url = value.trim();
@@ -2210,11 +2239,15 @@ export default {
         this.videoLiked = false;
         this.videoFollowed = false;
         this.videoLikeLoading = false;
+        this.detailTab = 'detail';
+        this.detailRelated = [];
+        this.detailRelatedLoading = false;
         this.detailOpenedAt = Date.now();
         this.showModal = true;
         this.loadVideoOwner(v);
         this.prepareComments(v);
         this.loadVideoRelation();
+        this.loadDetailRelated(v);
       }
     },
     closeVideoModal: function () {
@@ -2230,6 +2263,8 @@ export default {
       this.detailCoverRetryCount = 0;
       this.detailCoverLoaded = false;
       this.actionLocks = { like: false, coin: false, triple: false, favorite: false, follow: false };
+      this.detailRelated = [];
+      this.detailRelatedLoading = false;
       this.resetComments();
     },
     // ★ 打开详情时预载评论区
@@ -2386,48 +2421,52 @@ export default {
     generateQrCode: function () {
       if (!this.Fetch) return;
       var self = this; self.stopPolling(); self.qrLoading = true; self.qrBase64 = ''; self.qrError = ''; self.debugInfo = '';
-      
-      var url = self.baseUrl + '/bili/login/qrcode/generate';
-      var p = self.Fetch.fetch(url, { method: 'GET', timeout: 15 });
-      
-      p.then(function (res) {
-        self.qrLoading = false;
-        if (!res.ok) { self.qrError = 'HTTP ' + res.status; return; }
-        var raw = self.resText(res);
-        try {
-          var data = JSON.parse(raw);
-          if (data.code === 1 && data.data) {
-            self.qrKey = data.data.qrcode_key;
-            var qrUrl = data.data.url || '';
-            self.qrBase64 = data.data.qrcode_base64 || ('https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=' + encodeURIComponent(qrUrl));
-            self.qrStatusText = '请扫码'; self.qrStatusColor = '#0a84ff'; self.startPolling();
-          } else { self.qrError = data.error || data.message || '获取二维码失败'; }
-        } catch (e) { self.qrError = '解析失败'; }
-      }).catch(function (err) { self.qrLoading = false; self.qrError = err.message || String(err); });
+      // 先备齐 buvid3 设备指纹（B站风控对扫码同样要求），再拉二维码
+      self.ensureBuvid3(function () {
+        var url = 'https://passport.bilibili.com/x/passport-login/web/qrcode/generate';
+        var p = self.Fetch.fetch(url, { method: 'GET', timeout: 15, headers: self.getBiliHeaders({ 'Referer': 'https://passport.bilibili.com/login' }) });
+
+        p.then(function (res) {
+          self.qrLoading = false;
+          if (!res.ok) { self.qrError = 'HTTP ' + res.status; return; }
+          var raw = self.resText(res);
+          try {
+            var data = JSON.parse(raw);
+            if (data.code === 0 && data.data && data.data.qrcode_key) {
+              self.qrKey = data.data.qrcode_key;
+              var qrUrl = data.data.url || '';
+              self.qrBase64 = 'https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=' + encodeURIComponent(qrUrl);
+              self.qrStatusText = '请扫码'; self.qrStatusColor = '#0a84ff'; self.startPolling();
+            } else { self.qrError = data.message || '获取二维码失败'; }
+          } catch (e) { self.qrError = '解析失败'; }
+        }).catch(function (err) { self.qrLoading = false; self.qrError = err.message || String(err); });
+      });
     },
     startPolling: function () { var self = this; self.stopPolling(); self.pollTimer = setInterval(function () { self.pollQrCode(); }, 2500); },
     stopPolling: function () { if (this.pollTimer) { clearInterval(this.pollTimer); this.pollTimer = null; } },
     pollQrCode: function () {
       if (!this.Fetch || !this.qrKey) return;
       var self = this;
-      var url = self.baseUrl + '/bili/login/qrcode/poll?qrcode_key=' + encodeURIComponent(self.qrKey);
-      var p = self.Fetch.fetch(url, { method: 'GET', timeout: 10 });
+      var url = 'https://passport.bilibili.com/x/passport-login/web/qrcode/poll?qrcode_key=' + encodeURIComponent(self.qrKey);
+      var p = self.Fetch.fetch(url, { method: 'GET', timeout: 10, headers: self.getBiliHeaders({ 'Referer': 'https://passport.bilibili.com/login' }) });
 
       p.then(function (res) {
         if (!res.ok) { self.debugInfo = 'poll: HTTP ' + res.status; return; }
         var raw = self.resText(res);
         try {
           var data = JSON.parse(raw);
-          if (data.code !== 1 || !data.data) { self.debugInfo = 'poll: ' + (data.error || data.message || data.code); return; }
+          if (data.code !== 0 || !data.data) { self.debugInfo = 'poll: ' + (data.message || data.code); return; }
           var d = data.data;
-          var status = d.status;
           var code = d.code;
-          if (status === 'waiting' || code === 86101) { self.qrStatusText = '等待扫码'; self.qrStatusColor = '#636366'; }
-          else if (status === 'scanned' || code === 86090) { self.qrStatusText = '已扫码'; self.qrStatusColor = '#ff9f0a'; }
-          else if (status === 'expired' || code === 86038) { self.qrStatusText = '已过期'; self.qrStatusColor = '#ff453a'; self.stopPolling(); }
-          else if (status === 'success' || code === 0) {
+          if (code === 86101) { self.qrStatusText = '等待扫码'; self.qrStatusColor = '#636366'; }
+          else if (code === 86090) { self.qrStatusText = '已扫码'; self.qrStatusColor = '#ff9f0a'; }
+          else if (code === 86038) { self.qrStatusText = '已过期'; self.qrStatusColor = '#ff453a'; self.stopPolling(); }
+          else if (code === 0) {
             self.stopPolling();
-            var creds = self.extractLoginCredentials(d);
+            // 凭证在响应头 Set-Cookie 里（data.url 已不含 SESSDATA，只回 ticket），必须读响应头
+            var hdrs = (res && res.headers) ? res.headers : {};
+            var cookieMap = self.parseSetCookie(hdrs['set-cookie'] || '');
+            var creds = self.extractLoginCredentials(cookieMap);
             if (!creds.sessdata) { self.qrStatusText = '登录失败'; self.qrStatusColor = '#ff453a'; self.debugInfo = '回调缺少 SESSDATA'; return; }
             self.qrStatusText = '成功'; self.qrStatusColor = '#30d158';
             self.saveCredentials(creds, function () { self.softVerify(); self.tab = 'rcmd'; self.getRecommend(); });
@@ -2435,6 +2474,25 @@ export default {
           else { self.qrStatusText = '状态 ' + code; self.qrStatusColor = '#ff9f0a'; self.debugInfo = d.message || ''; }
         } catch (e) { self.debugInfo = 'poll 解析失败'; }
       }).catch(function (err) { self.debugInfo = 'poll: ' + (err.message || String(err)); });
+    },
+    // 解析扫码登录响应头的 Set-Cookie。多个同名头由原生模块用 \n 拼成一个值，先切行，
+    // 每行取第一个 ';' 前的 name=value（后面全是 Path/Domain/Expires 属性）。
+    parseSetCookie: function (rawValue) {
+      var out = {};
+      if (!rawValue || typeof rawValue !== 'string') return out;
+      var lines = rawValue.split('\n');
+      for (var i = 0; i < lines.length; i++) {
+        var line = lines[i];
+        if (!line) continue;
+        var semi = line.indexOf(';');
+        var pair = semi < 0 ? line : line.slice(0, semi);
+        var eq = pair.indexOf('=');
+        if (eq <= 0) continue;
+        var k = pair.slice(0, eq).trim();
+        var v = pair.slice(eq + 1).trim();
+        if (k) out[k] = v;
+      }
+      return out;
     },
 
     loadHistory: function () {
@@ -4227,11 +4285,12 @@ export default {
 .pn-sm { width: 380px; }
 /* 全屏详情弹窗：左信息右评论 */
 .pn-full { width: 100%; height: 100%; border-radius: 0; padding: 10px; flex-direction: row; }
-.dt-left { width: 320px; padding-right: 10px; border-right-width: 1px; border-right-color: #2c2c2e; }
+.dt-left { width: 44%; max-width: 520px; padding-right: 10px; border-right-width: 1px; border-right-color: #2c2c2e; justify-content: center; align-items: stretch; }
 .dt-cover { width: 100%; height: 100px; border-radius: 8px; background-color: #2c2c2e; margin-bottom: 5px; }
-.dt-cover-wrap { position: relative; width: 300px; height: 169px; border-radius: 8px; background-color: #000000; margin-bottom: 5px; }
+/* 详情弹窗左侧改为半屏播放卡片（封面铺满 + 居中播放图标） */
+.dt-cover-wrap { position: relative; width: 100%; height: 100%; border-radius: 8px; background-color: #000000; }
 .dt-cover-image { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border-radius: 8px; background-color: #2c2c2e; }
-.dt-cover-pending { position: absolute; top: 0; left: 0; justify-content: flex-end; align-items: center; padding-bottom: 10px; }
+.dt-cover-pending { position: absolute; top: 0; left: 0; width: 100%; height: 100%; justify-content: flex-end; align-items: center; padding-bottom: 10px; }
 .dt-cover-pending-txt { color: #d1d1d6; font-size: 11px; background-color: rgba(0,0,0,0.58); border-radius: 9px; padding: 2px 8px; }
 .bili-cover-play { position: absolute; top: 0; left: 0; right: 0; bottom: 0; justify-content: center; align-items: center; }
 .bili-cover-play-image { width: 82px; height: 68px; }
@@ -4249,6 +4308,26 @@ export default {
 .p-title-l { font-size: 14px; margin-bottom: 2px; lines: 2; text-overflow: ellipsis; }
 .p-meta-s { color: #8e8e93; font-size: 11px; margin-bottom: 6px; }
 .dt-right { flex: 1; padding-left: 10px; }
+
+.dt-tabs { flex-direction: row; align-items: center; margin-bottom: 8px; }
+.dt-tab { height: 30px; padding-left: 4px; padding-right: 4px; justify-content: center; align-items: center; margin-right: 4px; }
+.dt-tab-txt { font-size: 14px; font-weight: 600; }
+.dt-tab-active { border-bottom-width: 2px; border-bottom-color: #FF6699; }
+.dt-close { margin-left: auto; height: 30px; padding-left: 12px; padding-right: 12px; justify-content: center; align-items: center; background-color: #2c2c2e; border-radius: 15px; }
+.dt-close-txt { color: #ff453a; font-size: 12px; font-weight: 600; }
+.dt-detail { flex: 1; margin-top: 2px; }
+.dt-detail-scroll { flex: 1; }
+.dt-rel-head { margin-top: 10px; margin-bottom: 6px; border-top-width: 1px; border-top-color: #2c2c2e; padding-top: 8px; }
+.dt-rel-head-txt { color: #ffffff; font-size: 13px; font-weight: 600; }
+.dt-rel-tip { padding: 12px; justify-content: center; align-items: center; }
+.dt-rel-tip-txt { color: #8e8e93; font-size: 12px; }
+.dt-rel-item { flex-direction: row; align-items: center; padding: 6px 0; border-bottom-width: 1px; border-bottom-color: #2c2c2e; }
+.dt-rel-item:active { opacity: 0.7; }
+.dt-rel-cover { width: 72px; height: 42px; border-radius: 6px; background-color: #2c2c2e; margin-right: 8px; flex-shrink: 0; }
+.dt-rel-info { flex: 1; min-width: 0; }
+.dt-rel-title { color: #ffffff; font-size: 12px; lines: 2; text-overflow: ellipsis; }
+.dt-rel-meta { color: #8e8e93; font-size: 10px; margin-top: 2px; }
+.dt-comment-col { flex: 1; margin-top: 2px; }
 .p-title { color: #ffffff; font-size: 16px; font-weight: 600; margin-bottom: 8px; lines: 2; text-overflow: ellipsis; }
 .p-meta { color: #8e8e93; font-size: 12px; margin-bottom: 12px; }
 .p-btns { flex-direction: row; }

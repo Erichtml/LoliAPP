@@ -534,7 +534,8 @@ export default {
           var shell = this.$shell || (this.$root && this.$root.$shell);
           if (shell && typeof shell.closePty === 'function') shell.closePty();
         } catch(e) {}
-        if (this.chatyBgWs && this._chatyBgAuthed) {
+        // 原生引擎模式下 PTY 由引擎管理；旧固件 JS WS 模式才需要手动发 close 包
+        if (!this.$chatyBgChaty && this.chatyBgWs && this._chatyBgAuthed) {
           try {
             this._sendChatyBgPacket({
               post_type: 'remote_pty',
