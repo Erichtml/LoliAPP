@@ -97,6 +97,23 @@ function normalizeBatteryStatus(value) {
   return text.replace(/[^0-9A-Za-z _/-]/g, '').slice(0, 32);
 }
 
+function stripChatyDeviceSuffix(id) {
+  // 去掉设备后缀 _rk/_a/_cvi（mac 登录时服务器回推的 user_id 是纯 mac，
+  // 而本机 selfId 带 _rk 后缀，直接 === 永远判不成自己）
+  return String(id || '').trim().replace(/_(rk|a|cvi)$/i, '');
+}
+
+function chatyIsSelfId(senderId, selfId) {
+  var s = String(senderId || '').trim();
+  var self = String(selfId || '').trim();
+  if (!s || !self) return false;
+  if (s === self) return true;
+  var ss = stripChatyDeviceSuffix(s);
+  var st = stripChatyDeviceSuffix(self);
+  if (!ss || !st) return false;
+  return ss === st;
+}
+
 function normalizeMacAddress(value) {
   var text = String(value || '').trim().toLowerCase();
   if (!text) return '';
@@ -1817,7 +1834,7 @@ export const chatyMixin = {
       for (var k = 0; k < data.users.length; k++) {
         var user = data.users[k] || {};
         var uid = String(user.user_id || '');
-        if (!uid || uid === selfId) continue;
+        if (!uid || chatyIsSelfId(uid, selfId)) continue;
         
         var f = existingMap[uid] || {
           user_id: uid,
@@ -1919,7 +1936,7 @@ export const chatyMixin = {
           var time = msgData.time;
           var rawMsg = msgData.message;
           var textPreview = this.extractText(rawMsg);
-          var isSelf = senderId === String(this.selfId);
+          var isSelf = chatyIsSelfId(senderId, String(this.selfId));
           var msgId = msgData.message_id ? String(msgData.message_id) : null;
 
           var msgObj = {
@@ -2052,7 +2069,7 @@ export const chatyMixin = {
       var isGroup = data.message_type === 'group';
       var chatType = isGroup ? 'group' : 'private';
       var senderId = String(data.user_id || '');
-      var isSelf = senderId === String(this.selfId);
+      var isSelf = chatyIsSelfId(senderId, String(this.selfId));
       // 私聊中发送者为自己时（其他设备发的消息），会话 ID 取对端 target_id
       var chatId = String(isGroup ? data.group_id : (isSelf && data.target_id !== undefined && data.target_id !== null ? data.target_id : data.user_id));
       var senderName = '';
@@ -3089,7 +3106,7 @@ export const chatyBgMixin = {
           parts: null,
           raw: item.message,
           time: time,
-          isSelf: senderId === String((readChatyConfig(this.$chatyBgDbase) || {}).selfId || '')
+          isSelf: chatyIsSelfId(senderId, String((readChatyConfig(this.$chatyBgDbase) || {}).selfId || ''))
         });
         var seq = parseInt(item.seq || item.message_id, 10);
         if (!isNaN(seq) && seq > maxSeq) maxSeq = seq;
@@ -3108,7 +3125,7 @@ export const chatyBgMixin = {
         touched[msgKey + '_meta'].senderName = item.sender_name || senderId;
         touched[msgKey + '_meta'].textPreview = textPreview;
         touched[msgKey + '_meta'].time = time;
-        if (markUnread && senderId !== String((readChatyConfig(this.$chatyBgDbase) || {}).selfId || '')) {
+        if (markUnread && !chatyIsSelfId(senderId, String((readChatyConfig(this.$chatyBgDbase) || {}).selfId || ''))) {
           touched[msgKey + '_meta'].unreadCount += 1;
           touched[msgKey + '_meta'].noticeSenderName = item.sender_name || senderId;
           touched[msgKey + '_meta'].noticeText = textPreview;
@@ -4258,7 +4275,7 @@ export const chatyBgMixin = {
         chatId = String(data.group_id || '');
       } else {
         var selfId = String(readChatyConfig(this.$chatyBgDbase).selfId || '');
-        chatId = String(String(data.user_id || '') === selfId ? data.target_id : data.user_id || '');
+        chatId = String(chatyIsSelfId(data.user_id, selfId) ? data.target_id : data.user_id || '');
       }
       if (!chatId) return;
       if (!markChatyStoredMessageRecalled(this.$chatyBgDbase, chatType, chatId, data.message_id)) return;
@@ -4292,7 +4309,7 @@ export const chatyBgMixin = {
       }
 
       var senderId = String(data.user_id || '');
-      var isSelf = senderId === selfId;
+      var isSelf = chatyIsSelfId(senderId, selfId);
       // 私聊中发送者为自己时（其他设备发的消息），会话 ID 取对端 target_id
       var chatId = String(isGroup ? data.group_id : (isSelf && data.target_id !== undefined && data.target_id !== null ? data.target_id : data.user_id));
 
