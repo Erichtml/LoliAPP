@@ -36,9 +36,12 @@ async function tick() {
 async function testBiliLogin() {
   const source = fs.readFileSync(path.join(root, 'ui/src/pages/apps/bilis.vue'), 'utf8');
   assert(!source.includes('api.qrserver.com'), 'Bilibili login must not depend on a third-party QR service');
+  assert(!source.includes('/bili/login/qrcode/'), 'Bilibili login must not use the project server proxy');
   assert(source.includes("from '../../res/qr_async.js'"));
   assert(source.includes('getFetchResponseHeader'));
   assert(source.includes('scheduleQrPoll'));
+  assert(source.includes("appendLog('bili_login'"));
+  assert(!source.includes('safe.qrKey') && !source.includes('safe.cookie') && !source.includes('safe.url'));
   assert(!/setInterval\([^\n]*pollQrCode/.test(source));
 
   const component = loadBili();
@@ -59,6 +62,29 @@ async function testBiliLogin() {
     assert.strictEqual(credentials.dedeuserid, '42');
   });
   assert.strictEqual(parser.getFetchResponseHeader({ headers: { 'SeT-CoOkIe': 'SESSDATA=x' } }, 'set-cookie'), 'SESSDATA=x');
+
+  let localCommand = '';
+  const localPoller = bindMethods(component, {
+    shell: { execAsync: function (command) {
+      localCommand = command;
+      return Promise.resolve({ code: -1, output: [
+        'HTTP/1.1 200 OK',
+        'Set-Cookie: DedeUserID=42; Path=/',
+        'Set-Cookie: bili_jct=csrf; Path=/',
+        'Set-Cookie: SESSDATA=abc%252Cdef; Path=/; HttpOnly',
+        '',
+        JSON.stringify({ code: 0, data: { code: 0 } })
+      ].join('\r\n') });
+    } },
+    qrKey: 'allow_listed_key-1', pollGeneration: 9
+  });
+  const localResponse = await localPoller.pollQrCodeFromOfficialLocal(9);
+  assert(localCommand.includes('https://passport.bilibili.com/x/passport-login/web/qrcode/poll'));
+  assert(!localCommand.includes('api.loliyc.com'));
+  assert.strictEqual(localResponse.status, 200);
+  const localCredentials = parser.extractLoginCredentials({ cookies: localResponse.headers['set-cookie'] });
+  assert.strictEqual(localCredentials.sessdata, 'abc%2Cdef');
+  assert.strictEqual(localCredentials.bili_jct, 'csrf');
 
   const saved = {};
   const poller = bindMethods(component, {

@@ -2567,6 +2567,83 @@ export default {
       if (generation !== self.pollGeneration || !self.qrKey) return;
       self.pollTimer = setTimeout(function () { self.pollTimer = null; self.pollQrCode(generation); }, delay);
     },
+    appendBiliLoginStage: function (stage, meta) {
+      if (!this.Dbase || typeof this.Dbase.appendLog !== 'function') return;
+      var safe = { stage: String(stage || 'unknown').slice(0, 40) };
+      meta = meta || {};
+      ['httpStatus', 'setCookieCount', 'dataCode', 'shellCode'].forEach(function (key) {
+        if (typeof meta[key] === 'number' && isFinite(meta[key])) safe[key] = meta[key];
+      });
+      ['hasShell', 'hasSessdata', 'hasCsrf', 'hasUserId'].forEach(function (key) {
+        if (typeof meta[key] === 'boolean') safe[key] = meta[key];
+      });
+      try { this.Dbase.appendLog('bili_login', JSON.stringify(safe)); } catch (e) {}
+    },
+    parseOfficialCurlResponse: function (output) {
+      var text = String(output || '');
+      var marker = '\r\n\r\n';
+      var splitAt = text.lastIndexOf(marker);
+      if (splitAt < 0) { marker = '\n\n'; splitAt = text.lastIndexOf(marker); }
+      if (splitAt < 0) return { ok: false, status: 0, headers: {}, data: '' };
+      var headerText = text.slice(0, splitAt);
+      var body = text.slice(splitAt + marker.length);
+      var status = 0;
+      var statusMatches = headerText.match(/HTTP\/\d(?:\.\d)?\s+(\d{3})/g) || [];
+      if (statusMatches.length) {
+        var statusMatch = statusMatches[statusMatches.length - 1].match(/(\d{3})$/);
+        status = statusMatch ? Number(statusMatch[1]) : 0;
+      }
+      var setCookies = [];
+      var lines = headerText.split(/\r?\n/);
+      for (var i = 0; i < lines.length; i++) {
+        var colon = lines[i].indexOf(':');
+        if (colon <= 0) continue;
+        if (lines[i].slice(0, colon).trim().toLowerCase() === 'set-cookie') {
+          setCookies.push(lines[i].slice(colon + 1).trim());
+        }
+      }
+      return {
+        ok: status >= 200 && status < 300,
+        status: status,
+        headers: { 'set-cookie': setCookies.join('\n') },
+        data: body,
+        body: body,
+        setCookieCount: setCookies.length
+      };
+    },
+    pollQrCodeFromOfficialLocal: function (generation) {
+      if (!this.shell || typeof this.shell.execAsync !== 'function') return null;
+      var key = String(this.qrKey || '');
+      if (!/^[A-Za-z0-9_-]{1,160}$/.test(key) || generation !== this.pollGeneration) {
+        return Promise.reject(new Error('invalid qrcode key'));
+      }
+      var url = 'https://passport.bilibili.com/x/passport-login/web/qrcode/poll?qrcode_key=' + key;
+      // key is strictly allow-listed above; all remaining values are static.
+      // -D - keeps every official Set-Cookie line in memory without a server,
+      // cookie jar or persistent credential file.
+      var command = "curl -sS --http1.1 --connect-timeout 5 --max-time 15 -D - "
+        + "-H 'User-Agent: " + BROWSER_UA.replace(/'/g, '') + "' "
+        + "-H 'Referer: https://passport.bilibili.com' '" + url + "'";
+      var self = this;
+      return this.shell.execAsync(command).then(function (result) {
+        if (generation !== self.pollGeneration) throw new Error('cancelled');
+        var code = result && typeof result === 'object' ? Number(result.code) : 0;
+        var output = result && typeof result === 'object' ? result.output : result;
+        var response = self.parseOfficialCurlResponse(output);
+        // ShellExecutor on some X7 firmware returns -1 for a successfully
+        // reaped asynchronous command. The authoritative result is curl's
+        // captured HTTP response; reject only when no valid HTTP status exists.
+        if (code !== 0 && !(response.status >= 100 && response.status <= 599)) {
+          self.appendBiliLoginStage('official_curl_failed', { shellCode: code });
+          throw new Error('official curl failed');
+        }
+        self.appendBiliLoginStage('official_curl_response', {
+          httpStatus: Number(response.status) || 0,
+          setCookieCount: Number(response.setCookieCount) || 0
+        });
+        return response;
+      });
+    },
     startPolling: function (generation) {
       if (typeof generation !== 'number') generation = this.pollGeneration;
       if (generation !== this.pollGeneration) return;
@@ -2584,8 +2661,13 @@ export default {
       if (!this.Fetch || !this.qrKey || generation !== this.pollGeneration || this.pollInFlight) return;
       var self = this;
       self.pollInFlight = true;
+      self.appendBiliLoginStage('poll_start', {
+        hasShell: !!(self.shell && typeof self.shell.execAsync === 'function')
+      });
       var url = 'https://passport.bilibili.com/x/passport-login/web/qrcode/poll?qrcode_key=' + encodeURIComponent(self.qrKey);
-      self.Fetch.fetch(url, { method: 'GET', timeout: 15, headers: self.getLoginHeaders() }).then(function (res) {
+      var localPoll = self.pollQrCodeFromOfficialLocal(generation);
+      var request = localPoll || self.Fetch.fetch(url, { method: 'GET', timeout: 15, headers: self.getLoginHeaders() });
+      request.then(function (res) {
         if (generation !== self.pollGeneration) return;
         if (!res || !res.ok) throw new Error('HTTP ' + (res ? res.status : 0));
         try {
@@ -2593,6 +2675,7 @@ export default {
           if (!data || Number(data.code) !== 0 || !data.data) { self.qrError = '轮询服务异常'; self.scheduleQrPoll(generation, 3000); return; }
           var d = data.data;
           var code = Number(d.code);
+          self.appendBiliLoginStage('poll_state', { dataCode: code, httpStatus: Number(res.status) || 0 });
           if (code === 86101) { self.qrStatusText = '等待扫码'; self.qrStatusColor = '#636366'; self.scheduleQrPoll(generation, 2500); }
           else if (code === 86090) { self.qrStatusText = '已扫码，请在手机确认'; self.qrStatusColor = '#ff9f0a'; self.scheduleQrPoll(generation, 1800); }
           else if (code === 86038) { self.qrStatusText = '已过期'; self.qrStatusColor = '#ff453a'; self.stopPolling(); }
@@ -2601,6 +2684,12 @@ export default {
             if (!creds.sessdata) {
               creds = self.mergeBiliCredentials(creds, self.extractLoginCredentials({ cookies: self.getFetchResponseHeader(res, 'set-cookie') }));
             }
+            self.appendBiliLoginStage('credential_shape', {
+              hasSessdata: !!creds.sessdata,
+              hasCsrf: !!creds.bili_jct,
+              hasUserId: !!creds.dedeuserid,
+              setCookieCount: Number(res.setCookieCount) || 0
+            });
             if (!creds.sessdata) { self.qrStatusText = '登录失败'; self.qrStatusColor = '#ff453a'; self.qrError = '官方成功响应缺少 SESSDATA'; self.stopPolling(); return; }
             self.qrStatusText = '成功'; self.qrStatusColor = '#30d158';
             if (!self.saveCredentials(creds, function () { self.softVerify(); self.tab = 'rcmd'; self.getRecommend(); })) return;
@@ -2610,6 +2699,9 @@ export default {
         } catch (e) { self.qrError = '轮询响应解析失败'; self.scheduleQrPoll(generation, 3000); }
       }).catch(function () {
         if (generation !== self.pollGeneration) return;
+        self.appendBiliLoginStage('poll_request_failed', {
+          hasShell: !!(self.shell && typeof self.shell.execAsync === 'function')
+        });
         self.qrError = '轮询网络失败'; self.scheduleQrPoll(generation, 3000);
       }).then(function () {
         if (generation === self.pollGeneration) self.pollInFlight = false;
