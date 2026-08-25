@@ -12,6 +12,7 @@
 #include "Fetch/Fetch.hpp"
 #include "Spell/Spell.h"
 #include "Datas/Datas.h"
+#include "Chaty/Chaty.h"
 
 static std::vector<std::string> exportList = {
     "Shell",
@@ -19,7 +20,8 @@ static std::vector<std::string> exportList = {
     "Files",
     "Fetch",
     "Spell",
-    "Dbase"
+    "Dbase",
+    "Chaty"
 };
 
 namespace {
@@ -34,6 +36,7 @@ void cleanupBridgeResources() {
     FetchAsyncManager::ReleaseAll();
     SpellBridge::ForceReleaseAll();
     DatasBridge::ForceReleaseAll();
+    ChatyBridge::ForceReleaseAll();
 }
 
 void onBridgeLifecycle(JQuick::LifecycleState state, const std::string& appid) {
@@ -72,6 +75,7 @@ static int module_init(JSContext *ctx, JSModuleDef *m) {
     env->setModuleExport("Fetch", FetchBridge::CreateClass(env.get()));
     env->setModuleExport("Spell", SpellBridge::CreateClass(env.get()));
     env->setModuleExport("Dbase", DatasBridge::CreateClass(env.get()));
+    env->setModuleExport("Chaty", ChatyBridge::CreateClass(env.get()));
 
     env->setModuleExportDone(JS_UNDEFINED, exportList);
     return 0;
