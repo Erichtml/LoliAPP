@@ -251,8 +251,8 @@
           <div :class="['modal-tab', settingsTab === 'custom' ? 'modal-tab-active' : '']" @click="settingsTab = 'custom'">
             <text :class="['modal-tab-txt', settingsTab === 'custom' ? 'modal-tab-txt-active' : '']">自定义连接</text>
           </div>
-          <div :class="['modal-tab', settingsTab === 'relay' ? 'modal-tab-active' : '']" @click="settingsTab = 'relay'">
-            <text :class="['modal-tab-txt', settingsTab === 'relay' ? 'modal-tab-txt-active' : '']">砂糖云部署</text>
+          <div class="modal-tab" @click="openRelayPanel">
+            <text class="modal-tab-txt">砂糖云部署</text>
           </div>
         </div>
 
@@ -292,10 +292,6 @@
                   </div>
                 </div>
               </div>
-              <div class="status-row">
-                <div :class="['status-indicator', wsConnected ? 'status-connected' : 'status-disconnected']"></div>
-                <text class="status-text">{{ wsConnected ? '已连接 · ' + selfNick : wsStatusText }}</text>
-              </div>
             </div>
           </div>
 
@@ -308,29 +304,6 @@
             </div>
             <div class="modal-btn modal-btn-secondary" @click="showSettings = false">
               <text class="modal-btn-txt">关闭</text>
-            </div>
-          </div>
-        </div>
-
-        <div v-if="settingsTab === 'relay'">
-          <div class="relay-card">
-            <text class="relay-desc">通过砂糖云中转（relay.loliyc.com）连接 NapCat，无需自建服务器。激活卡密后凭 access_key 即可连接，支持随账号迁移。</text>
-            <div class="relay-open-btn" @click="openRelayPanel">
-              <text class="relay-open-btn-txt">打开砂糖云面板</text>
-            </div>
-            <div class="relay-hint" :style="{ borderLeftColor: isRelayWsUrl() ? '#32d74b' : '#8f949d' }">
-              <text class="relay-hint-txt">{{ isRelayWsUrl() ? '当前连接已指向砂糖云中转' : '当前连接为自定义地址，未使用砂糖云' }}</text>
-            </div>
-            <div class="modal-field" style="margin-top: 10px;">
-              <text class="field-label">砂糖云 Access Key</text>
-              <div class="field-input" @click="editRelayKey">
-                <text class="field-input-txt">{{ relayKey ? '••••••••' : '输入 access_key，可到面板/激活页获取' }}</text>
-              </div>
-            </div>
-            <div class="relay-actions">
-              <div class="modal-btn modal-btn-primary" @click="applyRelayConnection">
-                <text class="modal-btn-txt">一键应用并连接</text>
-              </div>
             </div>
           </div>
         </div>
