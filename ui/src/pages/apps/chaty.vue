@@ -387,7 +387,7 @@
 import { CHATY_AVATAR_URL, CHATY_WS_URL } from '../../res/base.js';
 import { clearDesktopActivity, markDesktopActivity } from '../../res/activity-status.js';
 
-import { chatyMixin } from '../../res/chaty.js';
+import { chatyMixin, chatyBgMixin } from '../../res/chaty.js';
 
 var CHATY_MEME_TOKEN_PREFIX = '[CHATY_MEME:';
 var CHATY_MEMES = [
@@ -558,7 +558,7 @@ function persistChatyPageMsgWindow(dbase, chatType, chatId, startShard, messages
 
 export default {
   name: 'chaty',
-  mixins: [chatyMixin],
+  mixins: [chatyBgMixin, chatyMixin],
   data() {
     return {
       showSettings: false,
@@ -578,6 +578,10 @@ export default {
       _lastGalleryClick: 0,
       _pendingNickEcho: '',
       _pendingNickValue: '',
+      _chatyBridgeInitTimer: null,
+      _chatyBridgeReady: false,
+      _chatyLocalBgTimer: null,
+      _chatyLocalBgOwned: false,
       showMemePicker: false,
       memeList: CHATY_MEMES,
       replyPreviewVisible: false,
@@ -689,25 +693,50 @@ export default {
   mounted: function () {
     var self = this;
     try { self.modal = weex.requireModule('modal'); } catch (e) {}
-    setTimeout(function () {
+    var initialize = function (attempt) {
+      if (self._chatyBridgeReady) return;
       var M = null;
       try { M = require('bridge'); } catch (e) {}
       if (!M && typeof bridge !== 'undefined') M = bridge;
 
-      self.initChatyBridge(M);
-      if (M && M.Shell) {
-        self.shell = M.Shell;
+      var actualM = M && M.default ? M.default : M;
+      if ((!actualM || !actualM.Dbase || !actualM.Fetch || !actualM.Shell) && attempt < 8) {
+        self._chatyBridgeInitTimer = setTimeout(function () { initialize(attempt + 1); }, 250);
+        return;
       }
-      if (M && M.Fetch) {
-        self.Fetch = M.Fetch;
+
+      self._chatyBridgeInitTimer = null;
+      self._chatyBridgeReady = !!actualM;
+      self.initChatyBridge(actualM);
+      if (actualM && actualM.Shell) {
+        self.shell = actualM.Shell;
+      }
+      if (actualM && actualM.Fetch) {
+        self.Fetch = actualM.Fetch;
       }
       self.resetForegroundSessionState();
       // 好友/群/会话列表由 setupFixedConnection → _startBgSync → _fullSyncFromDB
       // 统一加载，这里不再重复读一遍（打开页面的卡顿来源之一）
       self.setupFixedConnection();
-    }, 500);
+      // Normally desktop.vue owns the persistent Chaty engine and answers
+      // fg_opened immediately. Direct page launches do not mount desktop at
+      // all; after a bounded wait, let this page host the exact same mixin.
+      if (self._chatyLocalBgTimer) clearTimeout(self._chatyLocalBgTimer);
+      self._chatyLocalBgTimer = setTimeout(function () {
+        self._chatyLocalBgTimer = null;
+        if (self._bgStateSeen || self.wsConnected || !actualM || !self.initChatyBackground) return;
+        self._chatyLocalBgOwned = true;
+        self.initChatyBackground(actualM);
+        self._notifyBgEngine('fg_opened', {});
+      }, 1200);
+    };
+    self._chatyBridgeInitTimer = setTimeout(function () { initialize(0); }, 200);
   },
   beforeDestroy: function () {
+    if (this._chatyBridgeInitTimer) clearTimeout(this._chatyBridgeInitTimer);
+    this._chatyBridgeInitTimer = null;
+    if (this._chatyLocalBgTimer) clearTimeout(this._chatyLocalBgTimer);
+    this._chatyLocalBgTimer = null;
     this.cleanupSaveHandle();
     // 合并中的前台同步与防抖的会话列表落盘需要收尾，防止销毁后回调/丢数据
     if (this._cancelForegroundSync) this._cancelForegroundSync();

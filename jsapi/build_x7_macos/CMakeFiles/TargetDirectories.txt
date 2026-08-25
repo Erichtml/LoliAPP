@@ -1,0 +1,4 @@
+/Users/me/Documents/GitHub/LoliAPP/jsapi/build_x7_macos/CMakeFiles/iot_sdk_lib.dir
+/Users/me/Documents/GitHub/LoliAPP/jsapi/build_x7_macos/CMakeFiles/jsapi_bridge.dir
+/Users/me/Documents/GitHub/LoliAPP/jsapi/build_x7_macos/CMakeFiles/edit_cache.dir
+/Users/me/Documents/GitHub/LoliAPP/jsapi/build_x7_macos/CMakeFiles/rebuild_cache.dir
