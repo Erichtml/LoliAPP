@@ -14,7 +14,7 @@
           <text class="nick-text">{{ selfNick || '未连接' }}</text>
         </div>
         <div class="hdr-btns">
-          <div class="hdr-btn" @click="showSettings = true">
+          <div class="hdr-btn" @click="openSettings">
             <image class="hdr-btn-icon" :src="require('../../res/svg/setting.png')" style="height: 20px; width: 20px"></image>
           </div>
           <div class="hdr-btn" @click="refreshData">
@@ -222,7 +222,7 @@
         <text class="empty-logo">QQ</text>
         <text class="empty-title">OneBot IM</text>
         <text class="empty-desc">{{ wsConnected ? '选择一个会话开始聊天' : '请先连接 WebSocket 服务' }}</text>
-        <div class="empty-action" @click="showSettings = true" v-if="!wsConnected">
+        <div class="empty-action" @click="openSettings" v-if="!wsConnected">
           <text class="empty-action-txt">连接服务</text>
         </div>
       </div>
@@ -247,57 +247,91 @@
       <div class="modal-box">
         <text class="modal-title">连接设置</text>
 
-        <div class="modal-columns">
-          <div class="modal-col">
-            <div class="modal-field">
-              <text class="field-label">WebSocket 地址</text>
-              <div class="field-input" @click="editField('wsUrl')">
-                <text class="field-input-txt">{{ wsUrl || 'ws://...' }}</text>
+        <div class="modal-tabs">
+          <div :class="['modal-tab', settingsTab === 'custom' ? 'modal-tab-active' : '']" @click="settingsTab = 'custom'">
+            <text :class="['modal-tab-txt', settingsTab === 'custom' ? 'modal-tab-txt-active' : '']">自定义连接</text>
+          </div>
+          <div :class="['modal-tab', settingsTab === 'relay' ? 'modal-tab-active' : '']" @click="settingsTab = 'relay'">
+            <text :class="['modal-tab-txt', settingsTab === 'relay' ? 'modal-tab-txt-active' : '']">砂糖云部署</text>
+          </div>
+        </div>
+
+        <div v-if="settingsTab === 'custom'">
+          <div class="modal-columns">
+            <div class="modal-col">
+              <div class="modal-field">
+                <text class="field-label">WebSocket 地址</text>
+                <div class="field-input" @click="editField('wsUrl')">
+                  <text class="field-input-txt">{{ wsUrl || 'ws://...' }}</text>
+                </div>
+              </div>
+              <div class="modal-field">
+                <text class="field-label">Access Token</text>
+                <div class="field-input" @click="editField('wsToken')">
+                  <text class="field-input-txt">{{ wsToken ? '••••••••' : '可选' }}</text>
+                </div>
               </div>
             </div>
-            <div class="modal-field">
-              <text class="field-label">Access Token</text>
-              <div class="field-input" @click="editField('wsToken')">
-                <text class="field-input-txt">{{ wsToken ? '••••••••' : '可选' }}</text>
+
+            <div class="modal-col">
+              <div class="modal-field">
+                <text class="field-label">后台运行模式</text>
+                <div class="field-input bg-toggle-row" @click="toggleBackgroundMode">
+                  <text class="field-input-txt">{{ backgroundMode ? '已开启 (退出保持)' : '已关闭 (退出断开)' }}</text>
+                  <div class="bg-toggle" :style="{ backgroundColor: backgroundMode ? '#32d74b' : '#39393d' }">
+                    <div class="bg-toggle-thumb" :style="{ transform: backgroundMode ? 'translateX(14px)' : 'translateX(0px)' }"></div>
+                  </div>
+                </div>
+              </div>
+              <div class="modal-field">
+                <text class="field-label">灵动岛消息提示</text>
+                <div class="field-input bg-toggle-row" @click="togglePopupNotice">
+                  <text class="field-input-txt">{{ popupNoticeEnabled ? '已开启 (仍需逐会话手动开启)' : '已关闭 (全部会话不提示)' }}</text>
+                  <div class="bg-toggle" :style="{ backgroundColor: popupNoticeEnabled ? '#32d74b' : '#39393d' }">
+                    <div class="bg-toggle-thumb" :style="{ transform: popupNoticeEnabled ? 'translateX(14px)' : 'translateX(0px)' }"></div>
+                  </div>
+                </div>
+              </div>
+              <div class="status-row">
+                <div :class="['status-indicator', wsConnected ? 'status-connected' : 'status-disconnected']"></div>
+                <text class="status-text">{{ wsConnected ? '已连接 · ' + selfNick : wsStatusText }}</text>
               </div>
             </div>
           </div>
 
-          <div class="modal-col">
-            <div class="modal-field">
-              <text class="field-label">后台运行模式</text>
-              <div class="field-input bg-toggle-row" @click="toggleBackgroundMode">
-                <text class="field-input-txt">{{ backgroundMode ? '已开启 (退出保持)' : '已关闭 (退出断开)' }}</text>
-                <div class="bg-toggle" :style="{ backgroundColor: backgroundMode ? '#32d74b' : '#39393d' }">
-                  <div class="bg-toggle-thumb" :style="{ transform: backgroundMode ? 'translateX(14px)' : 'translateX(0px)' }"></div>
-                </div>
-              </div>
+          <div class="modal-btns">
+            <div class="modal-btn modal-btn-primary" @click="connectWS">
+              <text class="modal-btn-txt">{{ wsConnected ? '重新连接' : '连接' }}</text>
             </div>
-            <div class="modal-field">
-              <text class="field-label">灵动岛消息提示</text>
-              <div class="field-input bg-toggle-row" @click="togglePopupNotice">
-                <text class="field-input-txt">{{ popupNoticeEnabled ? '已开启 (仍需逐会话手动开启)' : '已关闭 (全部会话不提示)' }}</text>
-                <div class="bg-toggle" :style="{ backgroundColor: popupNoticeEnabled ? '#32d74b' : '#39393d' }">
-                  <div class="bg-toggle-thumb" :style="{ transform: popupNoticeEnabled ? 'translateX(14px)' : 'translateX(0px)' }"></div>
-                </div>
-              </div>
+            <div class="modal-btn modal-btn-danger" @click="disconnectWS">
+              <text class="modal-btn-txt">断开</text>
             </div>
-            <div class="status-row">
-              <div :class="['status-indicator', wsConnected ? 'status-connected' : 'status-disconnected']"></div>
-              <text class="status-text">{{ wsConnected ? '已连接 · ' + selfNick : wsStatusText }}</text>
+            <div class="modal-btn modal-btn-secondary" @click="showSettings = false">
+              <text class="modal-btn-txt">关闭</text>
             </div>
           </div>
         </div>
 
-        <div class="modal-btns">
-          <div class="modal-btn modal-btn-primary" @click="connectWS">
-            <text class="modal-btn-txt">{{ wsConnected ? '重新连接' : '连接' }}</text>
-          </div>
-          <div class="modal-btn modal-btn-danger" @click="disconnectWS">
-            <text class="modal-btn-txt">断开</text>
-          </div>
-          <div class="modal-btn modal-btn-secondary" @click="showSettings = false">
-            <text class="modal-btn-txt">关闭</text>
+        <div v-if="settingsTab === 'relay'">
+          <div class="relay-card">
+            <text class="relay-desc">通过砂糖云中转（relay.loliyc.com）连接 NapCat，无需自建服务器。激活卡密后凭 access_key 即可连接，支持随账号迁移。</text>
+            <div class="relay-open-btn" @click="openRelayPanel">
+              <text class="relay-open-btn-txt">打开砂糖云面板</text>
+            </div>
+            <div class="relay-hint" :style="{ borderLeftColor: isRelayWsUrl() ? '#32d74b' : '#8f949d' }">
+              <text class="relay-hint-txt">{{ isRelayWsUrl() ? '当前连接已指向砂糖云中转' : '当前连接为自定义地址，未使用砂糖云' }}</text>
+            </div>
+            <div class="modal-field" style="margin-top: 10px;">
+              <text class="field-label">砂糖云 Access Key</text>
+              <div class="field-input" @click="editRelayKey">
+                <text class="field-input-txt">{{ relayKey ? '••••••••' : '输入 access_key，可到面板/激活页获取' }}</text>
+              </div>
+            </div>
+            <div class="relay-actions">
+              <div class="modal-btn modal-btn-primary" @click="applyRelayConnection">
+                <text class="modal-btn-txt">一键应用并连接</text>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -509,6 +543,9 @@ export default {
   data() {
     return {
       showSettings: false,
+      settingsTab: 'custom',
+      relayKey: '',
+      _relayAppliedAt: 0,
       showChatSettings: false,
       viewerVisible: false,
       viewerImageUrl: '',
@@ -642,6 +679,7 @@ export default {
   },
   onShow: function () {
     this.cleanupGallerySelection();
+    this.checkRelayApplyOptions();
   },
   beforeDestroy: function () {
     if (this._audioStateTimer) {
@@ -1066,6 +1104,90 @@ export default {
       if (this.modal && this.modal.toast) {
         this.modal.toast({ message: String(msg || ''), duration: 1.5 });
       }
+    },
+    openSettings: function () {
+      this.relayKey = this.extractRelayKeyFromWsUrl(this.wsUrl);
+      this.settingsTab = 'custom';
+      this.showSettings = true;
+    },
+    extractRelayKeyFromWsUrl: function (url) {
+      try {
+        var s = String(url || '');
+        var m = s.match(/[?&]access_key=([^&]+)/);
+        if (m && m[1]) return decodeURIComponent(m[1]);
+      } catch (e) {}
+      return '';
+    },
+    isRelayWsUrl: function () {
+      return /relay\.loliyc\.com/i.test(String(this.wsUrl || ''));
+    },
+    openRelayPanel: function () {
+      if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.navTo === 'function') {
+        $falcon.navTo('apps_qqbot_panel', { from: 'apps_qqbot' });
+      } else {
+        this.toast('无法打开砂糖云面板');
+      }
+    },
+    editRelayKey: function () {
+      var self = this;
+      self.callKeyboard(self.relayKey, function (val) {
+        if (val !== undefined && val !== null) self.relayKey = String(val).trim();
+      });
+    },
+    applyRelayConnection: function () {
+      var key = String(this.relayKey || '').trim();
+      if (!key) {
+        this.toast('请先输入砂糖云 Access Key');
+        return;
+      }
+      this.wsUrl = 'wss://relay.loliyc.com/ws?access_key=' + encodeURIComponent(key) + '&role=client';
+      this.wsToken = '';
+      this.saveSettings();
+      this.connectWS();
+      this.showSettings = false;
+      this.toast('已应用砂糖云连接');
+    },
+    onNewOptions: function (options) {
+      // 从砂糖云面板「自动对接」返回时收到 relayApply 参数
+      try { this.consumeRelayApplyOptions(options || {}); } catch (e) {}
+    },
+    consumeRelayApplyOptions: function (opts) {
+      var apply = opts.relayApply === 1 || opts.relayApply === '1' || opts.relayApply === true;
+      if (!apply) return;
+      var at = Number(opts.relayAt) || 0;
+      if (at <= (this._relayAppliedAt || 0)) return; // 已消费过 / 非本次导航，避免每次 onShow 重复重连
+      this._relayAppliedAt = at;
+      this.applyRelayConnectionFromPanel(String(opts.relayKey || ''));
+    },
+    checkRelayApplyOptions: function () {
+      try {
+        if (this.$page && this.$page.loadOptions) this.consumeRelayApplyOptions(this.$page.loadOptions);
+      } catch (e) {}
+    },
+    applyRelayConnectionFromPanel: function (key) {
+      if (key) {
+        this.relayKey = key;
+        this.wsUrl = 'wss://relay.loliyc.com/ws?access_key=' + encodeURIComponent(key) + '&role=client';
+        this.wsToken = '';
+        this.saveSettings();
+      } else {
+        try {
+          var saved = this.$qqDbase ? this.$qqDbase.read('ob_ws_config') : null;
+          if (saved && saved.wsUrl) {
+            this.wsUrl = saved.wsUrl;
+            this.wsToken = saved.wsToken || '';
+          }
+        } catch (e) {}
+      }
+      if (this.backgroundMode) {
+        // 后台模式：面板已通知后台引擎连接，前台跟随状态即可
+        this.wsState = 'connecting';
+        this.wsStatusMessage = '砂糖云后台连接中...';
+        return;
+      }
+      this.wsManualStop = false;
+      this.connectWS();
+      this.toast('已应用砂糖云连接');
     },
     getTimestampParts: function () {
       var n = new Date();
@@ -2939,4 +3061,18 @@ export default {
 .iv-btn-icon { width: 22px; height: 22px; }
 .iv-save-btn { position: absolute; right: 40px; bottom: 40px; height: 32px; background-color: #2c3036; padding-left: 14px; padding-right: 14px; border-radius: 6px; justify-content: center; align-items: center; z-index: 3; }
 .iv-save-txt { color: #f3f4f6; font-size: 12px; }
+
+/* ========== 设置弹窗选项卡 (砂糖云部署) ========== */
+.modal-tabs { flex-direction: row; margin-bottom: 12px; background-color: #2c3036; border-radius: 8px; padding: 3px; }
+.modal-tab { flex: 1; height: 30px; justify-content: center; align-items: center; border-radius: 6px; }
+.modal-tab-active { background-color: #2f6fe4; }
+.modal-tab-txt { color: #8f949d; font-size: 13px; font-weight: 600; }
+.modal-tab-txt-active { color: #ffffff; }
+.relay-card { background-color: #2c3036; border-radius: 8px; padding: 12px; }
+.relay-desc { color: #b6bcc6; font-size: 12px; line-height: 18px; flex-wrap: wrap; }
+.relay-open-btn { height: 34px; background-color: #2f6fe4; border-radius: 8px; justify-content: center; align-items: center; margin-top: 10px; }
+.relay-open-btn-txt { color: #ffffff; font-size: 13px; font-weight: 600; }
+.relay-hint { flex-direction: row; align-items: center; margin-top: 10px; padding: 8px; padding-left: 10px; padding-right: 10px; background-color: #23262c; border-radius: 6px; border-left-width: 3px; border-left-color: #8f949d; }
+.relay-hint-txt { color: #b6bcc6; font-size: 12px; flex-wrap: wrap; }
+.relay-actions { flex-direction: row; margin-top: 12px; height: 36px; padding-left: 6px; padding-right: 6px; }
 </style>
