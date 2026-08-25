@@ -1,0 +1,3158 @@
+
+---
+events:
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineSystem.cmake:12 (find_program)"
+      - "CMakeLists.txt:86 (project)"
+    mode: "program"
+    variable: "CMAKE_UNAME"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "FIRST"
+      SearchAppBundle: "FIRST"
+      CMAKE_FIND_USE_CMAKE_PATH: true
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "uname"
+    candidate_directories:
+      - "/Users/me/Library/Python/3.14/bin/"
+      - "/Users/me/.opencode/bin/"
+      - "/Users/me/platform-tools/"
+      - "/Users/me/.nvm/versions/node/v22.22.2/bin/"
+      - "/Library/Frameworks/Python.framework/Versions/3.14/bin/"
+      - "/opt/homebrew/bin/"
+      - "/opt/homebrew/sbin/"
+      - "/usr/local/bin/"
+      - "/System/Cryptexes/App/usr/bin/"
+      - "/usr/bin/"
+      - "/bin/"
+      - "/usr/sbin/"
+      - "/sbin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/"
+      - "/opt/pkg/env/active/bin/"
+      - "/opt/pmk/env/global/bin/"
+      - "/Library/Apple/usr/bin/"
+      - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki/"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override/"
+      - "/Users/me/.lmstudio/bin/"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback/"
+      - "/Applications/ChatGPT.app/Contents/Resources/"
+    searched_directories:
+      - "/Users/me/Library/Python/3.14/bin/uname"
+      - "/Users/me/.opencode/bin/uname"
+      - "/Users/me/platform-tools/uname"
+      - "/Users/me/.nvm/versions/node/v22.22.2/bin/uname"
+      - "/Library/Frameworks/Python.framework/Versions/3.14/bin/uname"
+      - "/opt/homebrew/bin/uname"
+      - "/opt/homebrew/sbin/uname"
+      - "/usr/local/bin/uname"
+      - "/System/Cryptexes/App/usr/bin/uname"
+    found: "/usr/bin/uname"
+    search_context:
+      ENV{PATH}:
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/opt/homebrew/bin"
+        - "/opt/homebrew/sbin"
+        - "/usr/local/bin"
+        - "/System/Cryptexes/App/usr/bin"
+        - "/usr/bin"
+        - "/bin"
+        - "/usr/sbin"
+        - "/sbin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin"
+        - "/opt/pkg/env/active/bin"
+        - "/opt/pmk/env/global/bin"
+        - "/Library/Apple/usr/bin"
+        - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override"
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/Users/me/.lmstudio/bin"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback"
+        - "/Applications/ChatGPT.app/Contents/Resources"
+        - "/Users/me/.lmstudio/bin"
+      CMAKE_SYSROOT: "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot"
+      CMAKE_FIND_ROOT_PATH: "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu/libc;/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu/sysroot;/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu;/Users/me/Documents/GitHub/LoliAPP/jsapi/deps/x7/lib"
+  -
+    kind: "message-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineSystem.cmake:207 (message)"
+      - "CMakeLists.txt:86 (project)"
+    message: |
+      The target system is: Linux -  - aarch64
+      The host system is: Darwin - 25.4.0 - arm64
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/CMakeUnixFindMake.cmake:5 (find_program)"
+      - "CMakeLists.txt:86 (project)"
+    mode: "program"
+    variable: "CMAKE_MAKE_PROGRAM"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "FIRST"
+      SearchAppBundle: "FIRST"
+      CMAKE_FIND_USE_CMAKE_PATH: true
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "gmake"
+      - "make"
+      - "smake"
+    candidate_directories:
+      - "/Users/me/Library/Python/3.14/bin/"
+      - "/Users/me/.opencode/bin/"
+      - "/Users/me/platform-tools/"
+      - "/Users/me/.nvm/versions/node/v22.22.2/bin/"
+      - "/Library/Frameworks/Python.framework/Versions/3.14/bin/"
+      - "/opt/homebrew/bin/"
+      - "/opt/homebrew/sbin/"
+      - "/usr/local/bin/"
+      - "/System/Cryptexes/App/usr/bin/"
+      - "/usr/bin/"
+      - "/bin/"
+      - "/usr/sbin/"
+      - "/sbin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/"
+      - "/opt/pkg/env/active/bin/"
+      - "/opt/pmk/env/global/bin/"
+      - "/Library/Apple/usr/bin/"
+      - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki/"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override/"
+      - "/Users/me/.lmstudio/bin/"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback/"
+      - "/Applications/ChatGPT.app/Contents/Resources/"
+    searched_directories:
+      - "/Users/me/Library/Python/3.14/bin/gmake"
+      - "/Users/me/.opencode/bin/gmake"
+      - "/Users/me/platform-tools/gmake"
+      - "/Users/me/.nvm/versions/node/v22.22.2/bin/gmake"
+      - "/Library/Frameworks/Python.framework/Versions/3.14/bin/gmake"
+      - "/opt/homebrew/bin/gmake"
+      - "/opt/homebrew/sbin/gmake"
+      - "/usr/local/bin/gmake"
+      - "/System/Cryptexes/App/usr/bin/gmake"
+      - "/usr/bin/gmake"
+      - "/bin/gmake"
+      - "/usr/sbin/gmake"
+      - "/sbin/gmake"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/gmake"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/gmake"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/gmake"
+      - "/opt/pkg/env/active/bin/gmake"
+      - "/opt/pmk/env/global/bin/gmake"
+      - "/Library/Apple/usr/bin/gmake"
+      - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki/gmake"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override/gmake"
+      - "/Users/me/.lmstudio/bin/gmake"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback/gmake"
+      - "/Applications/ChatGPT.app/Contents/Resources/gmake"
+      - "/Users/me/Library/Python/3.14/bin/make"
+      - "/Users/me/.opencode/bin/make"
+      - "/Users/me/platform-tools/make"
+      - "/Users/me/.nvm/versions/node/v22.22.2/bin/make"
+      - "/Library/Frameworks/Python.framework/Versions/3.14/bin/make"
+      - "/opt/homebrew/bin/make"
+      - "/opt/homebrew/sbin/make"
+      - "/usr/local/bin/make"
+      - "/System/Cryptexes/App/usr/bin/make"
+    found: "/usr/bin/make"
+    search_context:
+      ENV{PATH}:
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/opt/homebrew/bin"
+        - "/opt/homebrew/sbin"
+        - "/usr/local/bin"
+        - "/System/Cryptexes/App/usr/bin"
+        - "/usr/bin"
+        - "/bin"
+        - "/usr/sbin"
+        - "/sbin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin"
+        - "/opt/pkg/env/active/bin"
+        - "/opt/pmk/env/global/bin"
+        - "/Library/Apple/usr/bin"
+        - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override"
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/Users/me/.lmstudio/bin"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback"
+        - "/Applications/ChatGPT.app/Contents/Resources"
+        - "/Users/me/.lmstudio/bin"
+      CMAKE_SYSROOT: "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot"
+      CMAKE_FIND_ROOT_PATH: "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu/libc;/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu/sysroot;/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu;/Users/me/Documents/GitHub/LoliAPP/jsapi/deps/x7/lib"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCompilerId.cmake:468 (find_file)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCompilerId.cmake:506 (CMAKE_DETERMINE_COMPILER_ID_WRITE)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCompilerId.cmake:8 (CMAKE_DETERMINE_COMPILER_ID_BUILD)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCompilerId.cmake:64 (__determine_compiler_id_test)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCCompiler.cmake:122 (CMAKE_DETERMINE_COMPILER_ID)"
+      - "CMakeLists.txt:86 (project)"
+    mode: "file"
+    variable: "src_in"
+    description: "Path to a file."
+    settings:
+      SearchFramework: "FIRST"
+      SearchAppBundle: "FIRST"
+      CMAKE_FIND_USE_CMAKE_PATH: true
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "CMakeCCompilerId.c.in"
+    candidate_directories:
+      - "/opt/homebrew/share/cmake/Modules/"
+    found: "/opt/homebrew/share/cmake/Modules/CMakeCCompilerId.c.in"
+    search_context:
+      ENV{PATH}:
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/opt/homebrew/bin"
+        - "/opt/homebrew/sbin"
+        - "/usr/local/bin"
+        - "/System/Cryptexes/App/usr/bin"
+        - "/usr/bin"
+        - "/bin"
+        - "/usr/sbin"
+        - "/sbin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin"
+        - "/opt/pkg/env/active/bin"
+        - "/opt/pmk/env/global/bin"
+        - "/Library/Apple/usr/bin"
+        - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override"
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/Users/me/.lmstudio/bin"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback"
+        - "/Applications/ChatGPT.app/Contents/Resources"
+        - "/Users/me/.lmstudio/bin"
+      CMAKE_SYSROOT: "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot"
+      CMAKE_FIND_ROOT_PATH: "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu/libc;/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu/sysroot;/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu;/Users/me/Documents/GitHub/LoliAPP/jsapi/deps/x7/lib"
+  -
+    kind: "message-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCompilerId.cmake:17 (message)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCompilerId.cmake:64 (__determine_compiler_id_test)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCCompiler.cmake:122 (CMAKE_DETERMINE_COMPILER_ID)"
+      - "CMakeLists.txt:86 (project)"
+    message: |
+      Compiling the C compiler identification source file "CMakeCCompilerId.c" succeeded.
+      Compiler: /opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/aarch64-linux-gnu-gcc 
+      Build flags: --sysroot=/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot
+      Id flags:  
+      
+      The output was:
+      0
+      
+      
+      Compilation of the C compiler identification source "CMakeCCompilerId.c" produced "a.out"
+      
+      The C compiler identification is GNU, found in:
+        /Users/me/Documents/GitHub/LoliAPP/jsapi/build_x7_macos/CMakeFiles/4.3.1/CompilerIdC/a.out
+      
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/CMakeFindBinUtils.cmake:243 (find_program)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCCompiler.cmake:200 (include)"
+      - "CMakeLists.txt:86 (project)"
+    mode: "program"
+    variable: "CMAKE_AR"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "FIRST"
+      SearchAppBundle: "FIRST"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "aarch64-linux-gnu-ar"
+      - "ar"
+    candidate_directories:
+      - "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/"
+      - "/Users/me/Library/Python/3.14/bin/"
+      - "/Users/me/.opencode/bin/"
+      - "/Users/me/platform-tools/"
+      - "/Users/me/.nvm/versions/node/v22.22.2/bin/"
+      - "/Library/Frameworks/Python.framework/Versions/3.14/bin/"
+      - "/opt/homebrew/bin/"
+      - "/opt/homebrew/sbin/"
+      - "/usr/local/bin/"
+      - "/System/Cryptexes/App/usr/bin/"
+      - "/usr/bin/"
+      - "/bin/"
+      - "/usr/sbin/"
+      - "/sbin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/"
+      - "/opt/pkg/env/active/bin/"
+      - "/opt/pmk/env/global/bin/"
+      - "/Library/Apple/usr/bin/"
+      - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki/"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override/"
+      - "/Users/me/.lmstudio/bin/"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback/"
+      - "/Applications/ChatGPT.app/Contents/Resources/"
+    found: "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/aarch64-linux-gnu-ar"
+    search_context:
+      ENV{PATH}:
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/opt/homebrew/bin"
+        - "/opt/homebrew/sbin"
+        - "/usr/local/bin"
+        - "/System/Cryptexes/App/usr/bin"
+        - "/usr/bin"
+        - "/bin"
+        - "/usr/sbin"
+        - "/sbin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin"
+        - "/opt/pkg/env/active/bin"
+        - "/opt/pmk/env/global/bin"
+        - "/Library/Apple/usr/bin"
+        - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override"
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/Users/me/.lmstudio/bin"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback"
+        - "/Applications/ChatGPT.app/Contents/Resources"
+        - "/Users/me/.lmstudio/bin"
+      CMAKE_SYSROOT: "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot"
+      CMAKE_FIND_ROOT_PATH: "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu/libc;/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu/sysroot;/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu;/Users/me/Documents/GitHub/LoliAPP/jsapi/deps/x7/lib"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/CMakeFindBinUtils.cmake:243 (find_program)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCCompiler.cmake:200 (include)"
+      - "CMakeLists.txt:86 (project)"
+    mode: "program"
+    variable: "CMAKE_RANLIB"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "FIRST"
+      SearchAppBundle: "FIRST"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "aarch64-linux-gnu-ranlib"
+      - "ranlib"
+    candidate_directories:
+      - "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/"
+      - "/Users/me/Library/Python/3.14/bin/"
+      - "/Users/me/.opencode/bin/"
+      - "/Users/me/platform-tools/"
+      - "/Users/me/.nvm/versions/node/v22.22.2/bin/"
+      - "/Library/Frameworks/Python.framework/Versions/3.14/bin/"
+      - "/opt/homebrew/bin/"
+      - "/opt/homebrew/sbin/"
+      - "/usr/local/bin/"
+      - "/System/Cryptexes/App/usr/bin/"
+      - "/usr/bin/"
+      - "/bin/"
+      - "/usr/sbin/"
+      - "/sbin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/"
+      - "/opt/pkg/env/active/bin/"
+      - "/opt/pmk/env/global/bin/"
+      - "/Library/Apple/usr/bin/"
+      - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki/"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override/"
+      - "/Users/me/.lmstudio/bin/"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback/"
+      - "/Applications/ChatGPT.app/Contents/Resources/"
+    found: "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/aarch64-linux-gnu-ranlib"
+    search_context:
+      ENV{PATH}:
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/opt/homebrew/bin"
+        - "/opt/homebrew/sbin"
+        - "/usr/local/bin"
+        - "/System/Cryptexes/App/usr/bin"
+        - "/usr/bin"
+        - "/bin"
+        - "/usr/sbin"
+        - "/sbin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin"
+        - "/opt/pkg/env/active/bin"
+        - "/opt/pmk/env/global/bin"
+        - "/Library/Apple/usr/bin"
+        - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override"
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/Users/me/.lmstudio/bin"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback"
+        - "/Applications/ChatGPT.app/Contents/Resources"
+        - "/Users/me/.lmstudio/bin"
+      CMAKE_SYSROOT: "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot"
+      CMAKE_FIND_ROOT_PATH: "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu/libc;/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu/sysroot;/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu;/Users/me/Documents/GitHub/LoliAPP/jsapi/deps/x7/lib"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/CMakeFindBinUtils.cmake:243 (find_program)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCCompiler.cmake:200 (include)"
+      - "CMakeLists.txt:86 (project)"
+    mode: "program"
+    variable: "CMAKE_STRIP"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "FIRST"
+      SearchAppBundle: "FIRST"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "aarch64-linux-gnu-strip"
+      - "strip"
+    candidate_directories:
+      - "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/"
+      - "/Users/me/Library/Python/3.14/bin/"
+      - "/Users/me/.opencode/bin/"
+      - "/Users/me/platform-tools/"
+      - "/Users/me/.nvm/versions/node/v22.22.2/bin/"
+      - "/Library/Frameworks/Python.framework/Versions/3.14/bin/"
+      - "/opt/homebrew/bin/"
+      - "/opt/homebrew/sbin/"
+      - "/usr/local/bin/"
+      - "/System/Cryptexes/App/usr/bin/"
+      - "/usr/bin/"
+      - "/bin/"
+      - "/usr/sbin/"
+      - "/sbin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/"
+      - "/opt/pkg/env/active/bin/"
+      - "/opt/pmk/env/global/bin/"
+      - "/Library/Apple/usr/bin/"
+      - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki/"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override/"
+      - "/Users/me/.lmstudio/bin/"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback/"
+      - "/Applications/ChatGPT.app/Contents/Resources/"
+    found: "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/aarch64-linux-gnu-strip"
+    search_context:
+      ENV{PATH}:
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/opt/homebrew/bin"
+        - "/opt/homebrew/sbin"
+        - "/usr/local/bin"
+        - "/System/Cryptexes/App/usr/bin"
+        - "/usr/bin"
+        - "/bin"
+        - "/usr/sbin"
+        - "/sbin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin"
+        - "/opt/pkg/env/active/bin"
+        - "/opt/pmk/env/global/bin"
+        - "/Library/Apple/usr/bin"
+        - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override"
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/Users/me/.lmstudio/bin"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback"
+        - "/Applications/ChatGPT.app/Contents/Resources"
+        - "/Users/me/.lmstudio/bin"
+      CMAKE_SYSROOT: "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot"
+      CMAKE_FIND_ROOT_PATH: "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu/libc;/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu/sysroot;/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu;/Users/me/Documents/GitHub/LoliAPP/jsapi/deps/x7/lib"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/CMakeFindBinUtils.cmake:243 (find_program)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCCompiler.cmake:200 (include)"
+      - "CMakeLists.txt:86 (project)"
+    mode: "program"
+    variable: "CMAKE_LINKER"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "FIRST"
+      SearchAppBundle: "FIRST"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "aarch64-linux-gnu-ld"
+      - "ld"
+    candidate_directories:
+      - "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/"
+      - "/Users/me/Library/Python/3.14/bin/"
+      - "/Users/me/.opencode/bin/"
+      - "/Users/me/platform-tools/"
+      - "/Users/me/.nvm/versions/node/v22.22.2/bin/"
+      - "/Library/Frameworks/Python.framework/Versions/3.14/bin/"
+      - "/opt/homebrew/bin/"
+      - "/opt/homebrew/sbin/"
+      - "/usr/local/bin/"
+      - "/System/Cryptexes/App/usr/bin/"
+      - "/usr/bin/"
+      - "/bin/"
+      - "/usr/sbin/"
+      - "/sbin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/"
+      - "/opt/pkg/env/active/bin/"
+      - "/opt/pmk/env/global/bin/"
+      - "/Library/Apple/usr/bin/"
+      - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki/"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override/"
+      - "/Users/me/.lmstudio/bin/"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback/"
+      - "/Applications/ChatGPT.app/Contents/Resources/"
+    found: "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/aarch64-linux-gnu-ld"
+    search_context:
+      ENV{PATH}:
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/opt/homebrew/bin"
+        - "/opt/homebrew/sbin"
+        - "/usr/local/bin"
+        - "/System/Cryptexes/App/usr/bin"
+        - "/usr/bin"
+        - "/bin"
+        - "/usr/sbin"
+        - "/sbin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin"
+        - "/opt/pkg/env/active/bin"
+        - "/opt/pmk/env/global/bin"
+        - "/Library/Apple/usr/bin"
+        - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override"
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/Users/me/.lmstudio/bin"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback"
+        - "/Applications/ChatGPT.app/Contents/Resources"
+        - "/Users/me/.lmstudio/bin"
+      CMAKE_SYSROOT: "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot"
+      CMAKE_FIND_ROOT_PATH: "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu/libc;/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu/sysroot;/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu;/Users/me/Documents/GitHub/LoliAPP/jsapi/deps/x7/lib"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/CMakeFindBinUtils.cmake:243 (find_program)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCCompiler.cmake:200 (include)"
+      - "CMakeLists.txt:86 (project)"
+    mode: "program"
+    variable: "CMAKE_NM"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "FIRST"
+      SearchAppBundle: "FIRST"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "aarch64-linux-gnu-nm"
+      - "nm"
+    candidate_directories:
+      - "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/"
+      - "/Users/me/Library/Python/3.14/bin/"
+      - "/Users/me/.opencode/bin/"
+      - "/Users/me/platform-tools/"
+      - "/Users/me/.nvm/versions/node/v22.22.2/bin/"
+      - "/Library/Frameworks/Python.framework/Versions/3.14/bin/"
+      - "/opt/homebrew/bin/"
+      - "/opt/homebrew/sbin/"
+      - "/usr/local/bin/"
+      - "/System/Cryptexes/App/usr/bin/"
+      - "/usr/bin/"
+      - "/bin/"
+      - "/usr/sbin/"
+      - "/sbin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/"
+      - "/opt/pkg/env/active/bin/"
+      - "/opt/pmk/env/global/bin/"
+      - "/Library/Apple/usr/bin/"
+      - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki/"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override/"
+      - "/Users/me/.lmstudio/bin/"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback/"
+      - "/Applications/ChatGPT.app/Contents/Resources/"
+    found: "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/aarch64-linux-gnu-nm"
+    search_context:
+      ENV{PATH}:
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/opt/homebrew/bin"
+        - "/opt/homebrew/sbin"
+        - "/usr/local/bin"
+        - "/System/Cryptexes/App/usr/bin"
+        - "/usr/bin"
+        - "/bin"
+        - "/usr/sbin"
+        - "/sbin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin"
+        - "/opt/pkg/env/active/bin"
+        - "/opt/pmk/env/global/bin"
+        - "/Library/Apple/usr/bin"
+        - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override"
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/Users/me/.lmstudio/bin"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback"
+        - "/Applications/ChatGPT.app/Contents/Resources"
+        - "/Users/me/.lmstudio/bin"
+      CMAKE_SYSROOT: "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot"
+      CMAKE_FIND_ROOT_PATH: "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu/libc;/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu/sysroot;/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu;/Users/me/Documents/GitHub/LoliAPP/jsapi/deps/x7/lib"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/CMakeFindBinUtils.cmake:243 (find_program)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCCompiler.cmake:200 (include)"
+      - "CMakeLists.txt:86 (project)"
+    mode: "program"
+    variable: "CMAKE_OBJDUMP"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "FIRST"
+      SearchAppBundle: "FIRST"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "aarch64-linux-gnu-objdump"
+      - "objdump"
+    candidate_directories:
+      - "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/"
+      - "/Users/me/Library/Python/3.14/bin/"
+      - "/Users/me/.opencode/bin/"
+      - "/Users/me/platform-tools/"
+      - "/Users/me/.nvm/versions/node/v22.22.2/bin/"
+      - "/Library/Frameworks/Python.framework/Versions/3.14/bin/"
+      - "/opt/homebrew/bin/"
+      - "/opt/homebrew/sbin/"
+      - "/usr/local/bin/"
+      - "/System/Cryptexes/App/usr/bin/"
+      - "/usr/bin/"
+      - "/bin/"
+      - "/usr/sbin/"
+      - "/sbin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/"
+      - "/opt/pkg/env/active/bin/"
+      - "/opt/pmk/env/global/bin/"
+      - "/Library/Apple/usr/bin/"
+      - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki/"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override/"
+      - "/Users/me/.lmstudio/bin/"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback/"
+      - "/Applications/ChatGPT.app/Contents/Resources/"
+    found: "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/aarch64-linux-gnu-objdump"
+    search_context:
+      ENV{PATH}:
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/opt/homebrew/bin"
+        - "/opt/homebrew/sbin"
+        - "/usr/local/bin"
+        - "/System/Cryptexes/App/usr/bin"
+        - "/usr/bin"
+        - "/bin"
+        - "/usr/sbin"
+        - "/sbin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin"
+        - "/opt/pkg/env/active/bin"
+        - "/opt/pmk/env/global/bin"
+        - "/Library/Apple/usr/bin"
+        - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override"
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/Users/me/.lmstudio/bin"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback"
+        - "/Applications/ChatGPT.app/Contents/Resources"
+        - "/Users/me/.lmstudio/bin"
+      CMAKE_SYSROOT: "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot"
+      CMAKE_FIND_ROOT_PATH: "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu/libc;/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu/sysroot;/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu;/Users/me/Documents/GitHub/LoliAPP/jsapi/deps/x7/lib"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/CMakeFindBinUtils.cmake:243 (find_program)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCCompiler.cmake:200 (include)"
+      - "CMakeLists.txt:86 (project)"
+    mode: "program"
+    variable: "CMAKE_OBJCOPY"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "FIRST"
+      SearchAppBundle: "FIRST"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "aarch64-linux-gnu-objcopy"
+      - "objcopy"
+    candidate_directories:
+      - "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/"
+      - "/Users/me/Library/Python/3.14/bin/"
+      - "/Users/me/.opencode/bin/"
+      - "/Users/me/platform-tools/"
+      - "/Users/me/.nvm/versions/node/v22.22.2/bin/"
+      - "/Library/Frameworks/Python.framework/Versions/3.14/bin/"
+      - "/opt/homebrew/bin/"
+      - "/opt/homebrew/sbin/"
+      - "/usr/local/bin/"
+      - "/System/Cryptexes/App/usr/bin/"
+      - "/usr/bin/"
+      - "/bin/"
+      - "/usr/sbin/"
+      - "/sbin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/"
+      - "/opt/pkg/env/active/bin/"
+      - "/opt/pmk/env/global/bin/"
+      - "/Library/Apple/usr/bin/"
+      - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki/"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override/"
+      - "/Users/me/.lmstudio/bin/"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback/"
+      - "/Applications/ChatGPT.app/Contents/Resources/"
+    found: "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/aarch64-linux-gnu-objcopy"
+    search_context:
+      ENV{PATH}:
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/opt/homebrew/bin"
+        - "/opt/homebrew/sbin"
+        - "/usr/local/bin"
+        - "/System/Cryptexes/App/usr/bin"
+        - "/usr/bin"
+        - "/bin"
+        - "/usr/sbin"
+        - "/sbin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin"
+        - "/opt/pkg/env/active/bin"
+        - "/opt/pmk/env/global/bin"
+        - "/Library/Apple/usr/bin"
+        - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override"
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/Users/me/.lmstudio/bin"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback"
+        - "/Applications/ChatGPT.app/Contents/Resources"
+        - "/Users/me/.lmstudio/bin"
+      CMAKE_SYSROOT: "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot"
+      CMAKE_FIND_ROOT_PATH: "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu/libc;/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu/sysroot;/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu;/Users/me/Documents/GitHub/LoliAPP/jsapi/deps/x7/lib"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/CMakeFindBinUtils.cmake:243 (find_program)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCCompiler.cmake:200 (include)"
+      - "CMakeLists.txt:86 (project)"
+    mode: "program"
+    variable: "CMAKE_READELF"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "FIRST"
+      SearchAppBundle: "FIRST"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "aarch64-linux-gnu-readelf"
+      - "readelf"
+    candidate_directories:
+      - "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/"
+      - "/Users/me/Library/Python/3.14/bin/"
+      - "/Users/me/.opencode/bin/"
+      - "/Users/me/platform-tools/"
+      - "/Users/me/.nvm/versions/node/v22.22.2/bin/"
+      - "/Library/Frameworks/Python.framework/Versions/3.14/bin/"
+      - "/opt/homebrew/bin/"
+      - "/opt/homebrew/sbin/"
+      - "/usr/local/bin/"
+      - "/System/Cryptexes/App/usr/bin/"
+      - "/usr/bin/"
+      - "/bin/"
+      - "/usr/sbin/"
+      - "/sbin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/"
+      - "/opt/pkg/env/active/bin/"
+      - "/opt/pmk/env/global/bin/"
+      - "/Library/Apple/usr/bin/"
+      - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki/"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override/"
+      - "/Users/me/.lmstudio/bin/"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback/"
+      - "/Applications/ChatGPT.app/Contents/Resources/"
+    found: "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/aarch64-linux-gnu-readelf"
+    search_context:
+      ENV{PATH}:
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/opt/homebrew/bin"
+        - "/opt/homebrew/sbin"
+        - "/usr/local/bin"
+        - "/System/Cryptexes/App/usr/bin"
+        - "/usr/bin"
+        - "/bin"
+        - "/usr/sbin"
+        - "/sbin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin"
+        - "/opt/pkg/env/active/bin"
+        - "/opt/pmk/env/global/bin"
+        - "/Library/Apple/usr/bin"
+        - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override"
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/Users/me/.lmstudio/bin"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback"
+        - "/Applications/ChatGPT.app/Contents/Resources"
+        - "/Users/me/.lmstudio/bin"
+      CMAKE_SYSROOT: "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot"
+      CMAKE_FIND_ROOT_PATH: "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu/libc;/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu/sysroot;/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu;/Users/me/Documents/GitHub/LoliAPP/jsapi/deps/x7/lib"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/CMakeFindBinUtils.cmake:243 (find_program)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCCompiler.cmake:200 (include)"
+      - "CMakeLists.txt:86 (project)"
+    mode: "program"
+    variable: "CMAKE_DLLTOOL"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "FIRST"
+      SearchAppBundle: "FIRST"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "aarch64-linux-gnu-dlltool"
+      - "dlltool"
+    candidate_directories:
+      - "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/"
+      - "/Users/me/Library/Python/3.14/bin/"
+      - "/Users/me/.opencode/bin/"
+      - "/Users/me/platform-tools/"
+      - "/Users/me/.nvm/versions/node/v22.22.2/bin/"
+      - "/Library/Frameworks/Python.framework/Versions/3.14/bin/"
+      - "/opt/homebrew/bin/"
+      - "/opt/homebrew/sbin/"
+      - "/usr/local/bin/"
+      - "/System/Cryptexes/App/usr/bin/"
+      - "/usr/bin/"
+      - "/bin/"
+      - "/usr/sbin/"
+      - "/sbin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/"
+      - "/opt/pkg/env/active/bin/"
+      - "/opt/pmk/env/global/bin/"
+      - "/Library/Apple/usr/bin/"
+      - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki/"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override/"
+      - "/Users/me/.lmstudio/bin/"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback/"
+      - "/Applications/ChatGPT.app/Contents/Resources/"
+    searched_directories:
+      - "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/aarch64-linux-gnu-dlltool"
+      - "/Users/me/Library/Python/3.14/bin/aarch64-linux-gnu-dlltool"
+      - "/Users/me/.opencode/bin/aarch64-linux-gnu-dlltool"
+      - "/Users/me/platform-tools/aarch64-linux-gnu-dlltool"
+      - "/Users/me/.nvm/versions/node/v22.22.2/bin/aarch64-linux-gnu-dlltool"
+      - "/Library/Frameworks/Python.framework/Versions/3.14/bin/aarch64-linux-gnu-dlltool"
+      - "/opt/homebrew/bin/aarch64-linux-gnu-dlltool"
+      - "/opt/homebrew/sbin/aarch64-linux-gnu-dlltool"
+      - "/usr/local/bin/aarch64-linux-gnu-dlltool"
+      - "/System/Cryptexes/App/usr/bin/aarch64-linux-gnu-dlltool"
+      - "/usr/bin/aarch64-linux-gnu-dlltool"
+      - "/bin/aarch64-linux-gnu-dlltool"
+      - "/usr/sbin/aarch64-linux-gnu-dlltool"
+      - "/sbin/aarch64-linux-gnu-dlltool"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/aarch64-linux-gnu-dlltool"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/aarch64-linux-gnu-dlltool"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/aarch64-linux-gnu-dlltool"
+      - "/opt/pkg/env/active/bin/aarch64-linux-gnu-dlltool"
+      - "/opt/pmk/env/global/bin/aarch64-linux-gnu-dlltool"
+      - "/Library/Apple/usr/bin/aarch64-linux-gnu-dlltool"
+      - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki/aarch64-linux-gnu-dlltool"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override/aarch64-linux-gnu-dlltool"
+      - "/Users/me/.lmstudio/bin/aarch64-linux-gnu-dlltool"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback/aarch64-linux-gnu-dlltool"
+      - "/Applications/ChatGPT.app/Contents/Resources/aarch64-linux-gnu-dlltool"
+      - "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/dlltool"
+      - "/Users/me/Library/Python/3.14/bin/dlltool"
+      - "/Users/me/.opencode/bin/dlltool"
+      - "/Users/me/platform-tools/dlltool"
+      - "/Users/me/.nvm/versions/node/v22.22.2/bin/dlltool"
+      - "/Library/Frameworks/Python.framework/Versions/3.14/bin/dlltool"
+      - "/opt/homebrew/bin/dlltool"
+      - "/opt/homebrew/sbin/dlltool"
+      - "/usr/local/bin/dlltool"
+      - "/System/Cryptexes/App/usr/bin/dlltool"
+      - "/usr/bin/dlltool"
+      - "/bin/dlltool"
+      - "/usr/sbin/dlltool"
+      - "/sbin/dlltool"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/dlltool"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/dlltool"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/dlltool"
+      - "/opt/pkg/env/active/bin/dlltool"
+      - "/opt/pmk/env/global/bin/dlltool"
+      - "/Library/Apple/usr/bin/dlltool"
+      - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki/dlltool"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override/dlltool"
+      - "/Users/me/.lmstudio/bin/dlltool"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback/dlltool"
+      - "/Applications/ChatGPT.app/Contents/Resources/dlltool"
+    found: false
+    search_context:
+      ENV{PATH}:
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/opt/homebrew/bin"
+        - "/opt/homebrew/sbin"
+        - "/usr/local/bin"
+        - "/System/Cryptexes/App/usr/bin"
+        - "/usr/bin"
+        - "/bin"
+        - "/usr/sbin"
+        - "/sbin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin"
+        - "/opt/pkg/env/active/bin"
+        - "/opt/pmk/env/global/bin"
+        - "/Library/Apple/usr/bin"
+        - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override"
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/Users/me/.lmstudio/bin"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback"
+        - "/Applications/ChatGPT.app/Contents/Resources"
+        - "/Users/me/.lmstudio/bin"
+      CMAKE_SYSROOT: "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot"
+      CMAKE_FIND_ROOT_PATH: "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu/libc;/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu/sysroot;/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu;/Users/me/Documents/GitHub/LoliAPP/jsapi/deps/x7/lib"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/CMakeFindBinUtils.cmake:243 (find_program)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCCompiler.cmake:200 (include)"
+      - "CMakeLists.txt:86 (project)"
+    mode: "program"
+    variable: "CMAKE_ADDR2LINE"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "FIRST"
+      SearchAppBundle: "FIRST"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "aarch64-linux-gnu-addr2line"
+      - "addr2line"
+    candidate_directories:
+      - "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/"
+      - "/Users/me/Library/Python/3.14/bin/"
+      - "/Users/me/.opencode/bin/"
+      - "/Users/me/platform-tools/"
+      - "/Users/me/.nvm/versions/node/v22.22.2/bin/"
+      - "/Library/Frameworks/Python.framework/Versions/3.14/bin/"
+      - "/opt/homebrew/bin/"
+      - "/opt/homebrew/sbin/"
+      - "/usr/local/bin/"
+      - "/System/Cryptexes/App/usr/bin/"
+      - "/usr/bin/"
+      - "/bin/"
+      - "/usr/sbin/"
+      - "/sbin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/"
+      - "/opt/pkg/env/active/bin/"
+      - "/opt/pmk/env/global/bin/"
+      - "/Library/Apple/usr/bin/"
+      - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki/"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override/"
+      - "/Users/me/.lmstudio/bin/"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback/"
+      - "/Applications/ChatGPT.app/Contents/Resources/"
+    found: "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/aarch64-linux-gnu-addr2line"
+    search_context:
+      ENV{PATH}:
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/opt/homebrew/bin"
+        - "/opt/homebrew/sbin"
+        - "/usr/local/bin"
+        - "/System/Cryptexes/App/usr/bin"
+        - "/usr/bin"
+        - "/bin"
+        - "/usr/sbin"
+        - "/sbin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin"
+        - "/opt/pkg/env/active/bin"
+        - "/opt/pmk/env/global/bin"
+        - "/Library/Apple/usr/bin"
+        - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override"
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/Users/me/.lmstudio/bin"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback"
+        - "/Applications/ChatGPT.app/Contents/Resources"
+        - "/Users/me/.lmstudio/bin"
+      CMAKE_SYSROOT: "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot"
+      CMAKE_FIND_ROOT_PATH: "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu/libc;/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu/sysroot;/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu;/Users/me/Documents/GitHub/LoliAPP/jsapi/deps/x7/lib"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/CMakeFindBinUtils.cmake:243 (find_program)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCCompiler.cmake:200 (include)"
+      - "CMakeLists.txt:86 (project)"
+    mode: "program"
+    variable: "CMAKE_TAPI"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "FIRST"
+      SearchAppBundle: "FIRST"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "aarch64-linux-gnu-tapi"
+      - "tapi"
+    candidate_directories:
+      - "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/"
+      - "/Users/me/Library/Python/3.14/bin/"
+      - "/Users/me/.opencode/bin/"
+      - "/Users/me/platform-tools/"
+      - "/Users/me/.nvm/versions/node/v22.22.2/bin/"
+      - "/Library/Frameworks/Python.framework/Versions/3.14/bin/"
+      - "/opt/homebrew/bin/"
+      - "/opt/homebrew/sbin/"
+      - "/usr/local/bin/"
+      - "/System/Cryptexes/App/usr/bin/"
+      - "/usr/bin/"
+      - "/bin/"
+      - "/usr/sbin/"
+      - "/sbin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/"
+      - "/opt/pkg/env/active/bin/"
+      - "/opt/pmk/env/global/bin/"
+      - "/Library/Apple/usr/bin/"
+      - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki/"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override/"
+      - "/Users/me/.lmstudio/bin/"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback/"
+      - "/Applications/ChatGPT.app/Contents/Resources/"
+    searched_directories:
+      - "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/aarch64-linux-gnu-tapi"
+      - "/Users/me/Library/Python/3.14/bin/aarch64-linux-gnu-tapi"
+      - "/Users/me/.opencode/bin/aarch64-linux-gnu-tapi"
+      - "/Users/me/platform-tools/aarch64-linux-gnu-tapi"
+      - "/Users/me/.nvm/versions/node/v22.22.2/bin/aarch64-linux-gnu-tapi"
+      - "/Library/Frameworks/Python.framework/Versions/3.14/bin/aarch64-linux-gnu-tapi"
+      - "/opt/homebrew/bin/aarch64-linux-gnu-tapi"
+      - "/opt/homebrew/sbin/aarch64-linux-gnu-tapi"
+      - "/usr/local/bin/aarch64-linux-gnu-tapi"
+      - "/System/Cryptexes/App/usr/bin/aarch64-linux-gnu-tapi"
+      - "/usr/bin/aarch64-linux-gnu-tapi"
+      - "/bin/aarch64-linux-gnu-tapi"
+      - "/usr/sbin/aarch64-linux-gnu-tapi"
+      - "/sbin/aarch64-linux-gnu-tapi"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/aarch64-linux-gnu-tapi"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/aarch64-linux-gnu-tapi"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/aarch64-linux-gnu-tapi"
+      - "/opt/pkg/env/active/bin/aarch64-linux-gnu-tapi"
+      - "/opt/pmk/env/global/bin/aarch64-linux-gnu-tapi"
+      - "/Library/Apple/usr/bin/aarch64-linux-gnu-tapi"
+      - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki/aarch64-linux-gnu-tapi"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override/aarch64-linux-gnu-tapi"
+      - "/Users/me/.lmstudio/bin/aarch64-linux-gnu-tapi"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback/aarch64-linux-gnu-tapi"
+      - "/Applications/ChatGPT.app/Contents/Resources/aarch64-linux-gnu-tapi"
+      - "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/tapi"
+      - "/Users/me/Library/Python/3.14/bin/tapi"
+      - "/Users/me/.opencode/bin/tapi"
+      - "/Users/me/platform-tools/tapi"
+      - "/Users/me/.nvm/versions/node/v22.22.2/bin/tapi"
+      - "/Library/Frameworks/Python.framework/Versions/3.14/bin/tapi"
+      - "/opt/homebrew/bin/tapi"
+      - "/opt/homebrew/sbin/tapi"
+      - "/usr/local/bin/tapi"
+      - "/System/Cryptexes/App/usr/bin/tapi"
+      - "/usr/bin/tapi"
+      - "/bin/tapi"
+      - "/usr/sbin/tapi"
+      - "/sbin/tapi"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/tapi"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/tapi"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/tapi"
+      - "/opt/pkg/env/active/bin/tapi"
+      - "/opt/pmk/env/global/bin/tapi"
+      - "/Library/Apple/usr/bin/tapi"
+      - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki/tapi"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override/tapi"
+      - "/Users/me/.lmstudio/bin/tapi"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback/tapi"
+      - "/Applications/ChatGPT.app/Contents/Resources/tapi"
+    found: false
+    search_context:
+      ENV{PATH}:
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/opt/homebrew/bin"
+        - "/opt/homebrew/sbin"
+        - "/usr/local/bin"
+        - "/System/Cryptexes/App/usr/bin"
+        - "/usr/bin"
+        - "/bin"
+        - "/usr/sbin"
+        - "/sbin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin"
+        - "/opt/pkg/env/active/bin"
+        - "/opt/pmk/env/global/bin"
+        - "/Library/Apple/usr/bin"
+        - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override"
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/Users/me/.lmstudio/bin"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback"
+        - "/Applications/ChatGPT.app/Contents/Resources"
+        - "/Users/me/.lmstudio/bin"
+      CMAKE_SYSROOT: "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot"
+      CMAKE_FIND_ROOT_PATH: "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu/libc;/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu/sysroot;/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu;/Users/me/Documents/GitHub/LoliAPP/jsapi/deps/x7/lib"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/Compiler/GNU-FindBinUtils.cmake:18 (find_program)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCCompiler.cmake:201 (include)"
+      - "CMakeLists.txt:86 (project)"
+    mode: "program"
+    variable: "CMAKE_C_COMPILER_AR"
+    description: "A wrapper around 'ar' adding the appropriate '--plugin' option for the GCC compiler"
+    settings:
+      SearchFramework: "FIRST"
+      SearchAppBundle: "FIRST"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "aarch64-linux-gnu-gcc-ar-11.2"
+      - "aarch64-linux-gnu-gcc-ar-11"
+      - "aarch64-linux-gnu-gcc-ar11"
+      - "aarch64-linux-gnu-gcc-ar"
+    candidate_directories:
+      - "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/"
+      - "/Users/me/Library/Python/3.14/bin/"
+      - "/Users/me/.opencode/bin/"
+      - "/Users/me/platform-tools/"
+      - "/Users/me/.nvm/versions/node/v22.22.2/bin/"
+      - "/Library/Frameworks/Python.framework/Versions/3.14/bin/"
+      - "/opt/homebrew/bin/"
+      - "/opt/homebrew/sbin/"
+      - "/usr/local/bin/"
+      - "/System/Cryptexes/App/usr/bin/"
+      - "/usr/bin/"
+      - "/bin/"
+      - "/usr/sbin/"
+      - "/sbin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/"
+      - "/opt/pkg/env/active/bin/"
+      - "/opt/pmk/env/global/bin/"
+      - "/Library/Apple/usr/bin/"
+      - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki/"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override/"
+      - "/Users/me/.lmstudio/bin/"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback/"
+      - "/Applications/ChatGPT.app/Contents/Resources/"
+    searched_directories:
+      - "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/Users/me/Library/Python/3.14/bin/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/Users/me/.opencode/bin/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/Users/me/platform-tools/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/Users/me/.nvm/versions/node/v22.22.2/bin/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/Library/Frameworks/Python.framework/Versions/3.14/bin/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/opt/homebrew/bin/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/opt/homebrew/sbin/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/usr/local/bin/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/System/Cryptexes/App/usr/bin/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/usr/bin/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/bin/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/usr/sbin/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/sbin/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/opt/pkg/env/active/bin/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/opt/pmk/env/global/bin/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/Library/Apple/usr/bin/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/Users/me/.lmstudio/bin/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/Applications/ChatGPT.app/Contents/Resources/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/aarch64-linux-gnu-gcc-ar-11"
+      - "/Users/me/Library/Python/3.14/bin/aarch64-linux-gnu-gcc-ar-11"
+      - "/Users/me/.opencode/bin/aarch64-linux-gnu-gcc-ar-11"
+      - "/Users/me/platform-tools/aarch64-linux-gnu-gcc-ar-11"
+      - "/Users/me/.nvm/versions/node/v22.22.2/bin/aarch64-linux-gnu-gcc-ar-11"
+      - "/Library/Frameworks/Python.framework/Versions/3.14/bin/aarch64-linux-gnu-gcc-ar-11"
+      - "/opt/homebrew/bin/aarch64-linux-gnu-gcc-ar-11"
+      - "/opt/homebrew/sbin/aarch64-linux-gnu-gcc-ar-11"
+      - "/usr/local/bin/aarch64-linux-gnu-gcc-ar-11"
+      - "/System/Cryptexes/App/usr/bin/aarch64-linux-gnu-gcc-ar-11"
+      - "/usr/bin/aarch64-linux-gnu-gcc-ar-11"
+      - "/bin/aarch64-linux-gnu-gcc-ar-11"
+      - "/usr/sbin/aarch64-linux-gnu-gcc-ar-11"
+      - "/sbin/aarch64-linux-gnu-gcc-ar-11"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/aarch64-linux-gnu-gcc-ar-11"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/aarch64-linux-gnu-gcc-ar-11"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/aarch64-linux-gnu-gcc-ar-11"
+      - "/opt/pkg/env/active/bin/aarch64-linux-gnu-gcc-ar-11"
+      - "/opt/pmk/env/global/bin/aarch64-linux-gnu-gcc-ar-11"
+      - "/Library/Apple/usr/bin/aarch64-linux-gnu-gcc-ar-11"
+      - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki/aarch64-linux-gnu-gcc-ar-11"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override/aarch64-linux-gnu-gcc-ar-11"
+      - "/Users/me/.lmstudio/bin/aarch64-linux-gnu-gcc-ar-11"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback/aarch64-linux-gnu-gcc-ar-11"
+      - "/Applications/ChatGPT.app/Contents/Resources/aarch64-linux-gnu-gcc-ar-11"
+      - "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/aarch64-linux-gnu-gcc-ar11"
+      - "/Users/me/Library/Python/3.14/bin/aarch64-linux-gnu-gcc-ar11"
+      - "/Users/me/.opencode/bin/aarch64-linux-gnu-gcc-ar11"
+      - "/Users/me/platform-tools/aarch64-linux-gnu-gcc-ar11"
+      - "/Users/me/.nvm/versions/node/v22.22.2/bin/aarch64-linux-gnu-gcc-ar11"
+      - "/Library/Frameworks/Python.framework/Versions/3.14/bin/aarch64-linux-gnu-gcc-ar11"
+      - "/opt/homebrew/bin/aarch64-linux-gnu-gcc-ar11"
+      - "/opt/homebrew/sbin/aarch64-linux-gnu-gcc-ar11"
+      - "/usr/local/bin/aarch64-linux-gnu-gcc-ar11"
+      - "/System/Cryptexes/App/usr/bin/aarch64-linux-gnu-gcc-ar11"
+      - "/usr/bin/aarch64-linux-gnu-gcc-ar11"
+      - "/bin/aarch64-linux-gnu-gcc-ar11"
+      - "/usr/sbin/aarch64-linux-gnu-gcc-ar11"
+      - "/sbin/aarch64-linux-gnu-gcc-ar11"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/aarch64-linux-gnu-gcc-ar11"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/aarch64-linux-gnu-gcc-ar11"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/aarch64-linux-gnu-gcc-ar11"
+      - "/opt/pkg/env/active/bin/aarch64-linux-gnu-gcc-ar11"
+      - "/opt/pmk/env/global/bin/aarch64-linux-gnu-gcc-ar11"
+      - "/Library/Apple/usr/bin/aarch64-linux-gnu-gcc-ar11"
+      - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki/aarch64-linux-gnu-gcc-ar11"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override/aarch64-linux-gnu-gcc-ar11"
+      - "/Users/me/.lmstudio/bin/aarch64-linux-gnu-gcc-ar11"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback/aarch64-linux-gnu-gcc-ar11"
+      - "/Applications/ChatGPT.app/Contents/Resources/aarch64-linux-gnu-gcc-ar11"
+    found: "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/aarch64-linux-gnu-gcc-ar"
+    search_context:
+      ENV{PATH}:
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/opt/homebrew/bin"
+        - "/opt/homebrew/sbin"
+        - "/usr/local/bin"
+        - "/System/Cryptexes/App/usr/bin"
+        - "/usr/bin"
+        - "/bin"
+        - "/usr/sbin"
+        - "/sbin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin"
+        - "/opt/pkg/env/active/bin"
+        - "/opt/pmk/env/global/bin"
+        - "/Library/Apple/usr/bin"
+        - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override"
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/Users/me/.lmstudio/bin"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback"
+        - "/Applications/ChatGPT.app/Contents/Resources"
+        - "/Users/me/.lmstudio/bin"
+      CMAKE_SYSROOT: "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot"
+      CMAKE_FIND_ROOT_PATH: "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu/libc;/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu/sysroot;/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu;/Users/me/Documents/GitHub/LoliAPP/jsapi/deps/x7/lib"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/Compiler/GNU-FindBinUtils.cmake:30 (find_program)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCCompiler.cmake:201 (include)"
+      - "CMakeLists.txt:86 (project)"
+    mode: "program"
+    variable: "CMAKE_C_COMPILER_RANLIB"
+    description: "A wrapper around 'ranlib' adding the appropriate '--plugin' option for the GCC compiler"
+    settings:
+      SearchFramework: "FIRST"
+      SearchAppBundle: "FIRST"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "aarch64-linux-gnu-gcc-ranlib-11"
+      - "aarch64-linux-gnu-gcc-ranlib11"
+      - "aarch64-linux-gnu-gcc-ranlib"
+    candidate_directories:
+      - "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/"
+      - "/Users/me/Library/Python/3.14/bin/"
+      - "/Users/me/.opencode/bin/"
+      - "/Users/me/platform-tools/"
+      - "/Users/me/.nvm/versions/node/v22.22.2/bin/"
+      - "/Library/Frameworks/Python.framework/Versions/3.14/bin/"
+      - "/opt/homebrew/bin/"
+      - "/opt/homebrew/sbin/"
+      - "/usr/local/bin/"
+      - "/System/Cryptexes/App/usr/bin/"
+      - "/usr/bin/"
+      - "/bin/"
+      - "/usr/sbin/"
+      - "/sbin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/"
+      - "/opt/pkg/env/active/bin/"
+      - "/opt/pmk/env/global/bin/"
+      - "/Library/Apple/usr/bin/"
+      - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki/"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override/"
+      - "/Users/me/.lmstudio/bin/"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback/"
+      - "/Applications/ChatGPT.app/Contents/Resources/"
+    searched_directories:
+      - "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/Users/me/Library/Python/3.14/bin/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/Users/me/.opencode/bin/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/Users/me/platform-tools/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/Users/me/.nvm/versions/node/v22.22.2/bin/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/Library/Frameworks/Python.framework/Versions/3.14/bin/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/opt/homebrew/bin/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/opt/homebrew/sbin/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/usr/local/bin/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/System/Cryptexes/App/usr/bin/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/usr/bin/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/bin/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/usr/sbin/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/sbin/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/opt/pkg/env/active/bin/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/opt/pmk/env/global/bin/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/Library/Apple/usr/bin/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/Users/me/.lmstudio/bin/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/Applications/ChatGPT.app/Contents/Resources/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/Users/me/Library/Python/3.14/bin/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/Users/me/.opencode/bin/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/Users/me/platform-tools/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/Users/me/.nvm/versions/node/v22.22.2/bin/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/Library/Frameworks/Python.framework/Versions/3.14/bin/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/opt/homebrew/bin/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/opt/homebrew/sbin/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/usr/local/bin/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/System/Cryptexes/App/usr/bin/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/usr/bin/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/bin/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/usr/sbin/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/sbin/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/opt/pkg/env/active/bin/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/opt/pmk/env/global/bin/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/Library/Apple/usr/bin/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/Users/me/.lmstudio/bin/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/Applications/ChatGPT.app/Contents/Resources/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/aarch64-linux-gnu-gcc-ranlib11"
+      - "/Users/me/Library/Python/3.14/bin/aarch64-linux-gnu-gcc-ranlib11"
+      - "/Users/me/.opencode/bin/aarch64-linux-gnu-gcc-ranlib11"
+      - "/Users/me/platform-tools/aarch64-linux-gnu-gcc-ranlib11"
+      - "/Users/me/.nvm/versions/node/v22.22.2/bin/aarch64-linux-gnu-gcc-ranlib11"
+      - "/Library/Frameworks/Python.framework/Versions/3.14/bin/aarch64-linux-gnu-gcc-ranlib11"
+      - "/opt/homebrew/bin/aarch64-linux-gnu-gcc-ranlib11"
+      - "/opt/homebrew/sbin/aarch64-linux-gnu-gcc-ranlib11"
+      - "/usr/local/bin/aarch64-linux-gnu-gcc-ranlib11"
+      - "/System/Cryptexes/App/usr/bin/aarch64-linux-gnu-gcc-ranlib11"
+      - "/usr/bin/aarch64-linux-gnu-gcc-ranlib11"
+      - "/bin/aarch64-linux-gnu-gcc-ranlib11"
+      - "/usr/sbin/aarch64-linux-gnu-gcc-ranlib11"
+      - "/sbin/aarch64-linux-gnu-gcc-ranlib11"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/aarch64-linux-gnu-gcc-ranlib11"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/aarch64-linux-gnu-gcc-ranlib11"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/aarch64-linux-gnu-gcc-ranlib11"
+      - "/opt/pkg/env/active/bin/aarch64-linux-gnu-gcc-ranlib11"
+      - "/opt/pmk/env/global/bin/aarch64-linux-gnu-gcc-ranlib11"
+      - "/Library/Apple/usr/bin/aarch64-linux-gnu-gcc-ranlib11"
+      - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki/aarch64-linux-gnu-gcc-ranlib11"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override/aarch64-linux-gnu-gcc-ranlib11"
+      - "/Users/me/.lmstudio/bin/aarch64-linux-gnu-gcc-ranlib11"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback/aarch64-linux-gnu-gcc-ranlib11"
+      - "/Applications/ChatGPT.app/Contents/Resources/aarch64-linux-gnu-gcc-ranlib11"
+    found: "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/aarch64-linux-gnu-gcc-ranlib"
+    search_context:
+      ENV{PATH}:
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/opt/homebrew/bin"
+        - "/opt/homebrew/sbin"
+        - "/usr/local/bin"
+        - "/System/Cryptexes/App/usr/bin"
+        - "/usr/bin"
+        - "/bin"
+        - "/usr/sbin"
+        - "/sbin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin"
+        - "/opt/pkg/env/active/bin"
+        - "/opt/pmk/env/global/bin"
+        - "/Library/Apple/usr/bin"
+        - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override"
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/Users/me/.lmstudio/bin"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback"
+        - "/Applications/ChatGPT.app/Contents/Resources"
+        - "/Users/me/.lmstudio/bin"
+      CMAKE_SYSROOT: "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot"
+      CMAKE_FIND_ROOT_PATH: "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu/libc;/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu/sysroot;/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu;/Users/me/Documents/GitHub/LoliAPP/jsapi/deps/x7/lib"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCompilerId.cmake:468 (find_file)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCompilerId.cmake:506 (CMAKE_DETERMINE_COMPILER_ID_WRITE)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCompilerId.cmake:8 (CMAKE_DETERMINE_COMPILER_ID_BUILD)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCompilerId.cmake:64 (__determine_compiler_id_test)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCXXCompiler.cmake:125 (CMAKE_DETERMINE_COMPILER_ID)"
+      - "CMakeLists.txt:86 (project)"
+    mode: "file"
+    variable: "src_in"
+    description: "Path to a file."
+    settings:
+      SearchFramework: "FIRST"
+      SearchAppBundle: "FIRST"
+      CMAKE_FIND_USE_CMAKE_PATH: true
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "CMakeCXXCompilerId.cpp.in"
+    candidate_directories:
+      - "/opt/homebrew/share/cmake/Modules/"
+    found: "/opt/homebrew/share/cmake/Modules/CMakeCXXCompilerId.cpp.in"
+    search_context:
+      ENV{PATH}:
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/opt/homebrew/bin"
+        - "/opt/homebrew/sbin"
+        - "/usr/local/bin"
+        - "/System/Cryptexes/App/usr/bin"
+        - "/usr/bin"
+        - "/bin"
+        - "/usr/sbin"
+        - "/sbin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin"
+        - "/opt/pkg/env/active/bin"
+        - "/opt/pmk/env/global/bin"
+        - "/Library/Apple/usr/bin"
+        - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override"
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/Users/me/.lmstudio/bin"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback"
+        - "/Applications/ChatGPT.app/Contents/Resources"
+        - "/Users/me/.lmstudio/bin"
+      CMAKE_SYSROOT: "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot"
+      CMAKE_FIND_ROOT_PATH: "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu/libc;/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu/sysroot;/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu;/Users/me/Documents/GitHub/LoliAPP/jsapi/deps/x7/lib"
+  -
+    kind: "message-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCompilerId.cmake:17 (message)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCompilerId.cmake:64 (__determine_compiler_id_test)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCXXCompiler.cmake:125 (CMAKE_DETERMINE_COMPILER_ID)"
+      - "CMakeLists.txt:86 (project)"
+    message: |
+      Compiling the CXX compiler identification source file "CMakeCXXCompilerId.cpp" succeeded.
+      Compiler: /opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/aarch64-linux-gnu-g++ 
+      Build flags: --sysroot=/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot
+      Id flags:  
+      
+      The output was:
+      0
+      
+      
+      Compilation of the CXX compiler identification source "CMakeCXXCompilerId.cpp" produced "a.out"
+      
+      The CXX compiler identification is GNU, found in:
+        /Users/me/Documents/GitHub/LoliAPP/jsapi/build_x7_macos/CMakeFiles/4.3.1/CompilerIdCXX/a.out
+      
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/Compiler/GNU-FindBinUtils.cmake:18 (find_program)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCXXCompiler.cmake:207 (include)"
+      - "CMakeLists.txt:86 (project)"
+    mode: "program"
+    variable: "CMAKE_CXX_COMPILER_AR"
+    description: "A wrapper around 'ar' adding the appropriate '--plugin' option for the GCC compiler"
+    settings:
+      SearchFramework: "FIRST"
+      SearchAppBundle: "FIRST"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "aarch64-linux-gnu-gcc-ar-11.2"
+      - "aarch64-linux-gnu-gcc-ar-11"
+      - "aarch64-linux-gnu-gcc-ar11"
+      - "aarch64-linux-gnu-gcc-ar"
+    candidate_directories:
+      - "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/"
+      - "/Users/me/Library/Python/3.14/bin/"
+      - "/Users/me/.opencode/bin/"
+      - "/Users/me/platform-tools/"
+      - "/Users/me/.nvm/versions/node/v22.22.2/bin/"
+      - "/Library/Frameworks/Python.framework/Versions/3.14/bin/"
+      - "/opt/homebrew/bin/"
+      - "/opt/homebrew/sbin/"
+      - "/usr/local/bin/"
+      - "/System/Cryptexes/App/usr/bin/"
+      - "/usr/bin/"
+      - "/bin/"
+      - "/usr/sbin/"
+      - "/sbin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/"
+      - "/opt/pkg/env/active/bin/"
+      - "/opt/pmk/env/global/bin/"
+      - "/Library/Apple/usr/bin/"
+      - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki/"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override/"
+      - "/Users/me/.lmstudio/bin/"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback/"
+      - "/Applications/ChatGPT.app/Contents/Resources/"
+    searched_directories:
+      - "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/Users/me/Library/Python/3.14/bin/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/Users/me/.opencode/bin/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/Users/me/platform-tools/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/Users/me/.nvm/versions/node/v22.22.2/bin/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/Library/Frameworks/Python.framework/Versions/3.14/bin/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/opt/homebrew/bin/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/opt/homebrew/sbin/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/usr/local/bin/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/System/Cryptexes/App/usr/bin/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/usr/bin/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/bin/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/usr/sbin/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/sbin/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/opt/pkg/env/active/bin/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/opt/pmk/env/global/bin/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/Library/Apple/usr/bin/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/Users/me/.lmstudio/bin/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/Applications/ChatGPT.app/Contents/Resources/aarch64-linux-gnu-gcc-ar-11.2"
+      - "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/aarch64-linux-gnu-gcc-ar-11"
+      - "/Users/me/Library/Python/3.14/bin/aarch64-linux-gnu-gcc-ar-11"
+      - "/Users/me/.opencode/bin/aarch64-linux-gnu-gcc-ar-11"
+      - "/Users/me/platform-tools/aarch64-linux-gnu-gcc-ar-11"
+      - "/Users/me/.nvm/versions/node/v22.22.2/bin/aarch64-linux-gnu-gcc-ar-11"
+      - "/Library/Frameworks/Python.framework/Versions/3.14/bin/aarch64-linux-gnu-gcc-ar-11"
+      - "/opt/homebrew/bin/aarch64-linux-gnu-gcc-ar-11"
+      - "/opt/homebrew/sbin/aarch64-linux-gnu-gcc-ar-11"
+      - "/usr/local/bin/aarch64-linux-gnu-gcc-ar-11"
+      - "/System/Cryptexes/App/usr/bin/aarch64-linux-gnu-gcc-ar-11"
+      - "/usr/bin/aarch64-linux-gnu-gcc-ar-11"
+      - "/bin/aarch64-linux-gnu-gcc-ar-11"
+      - "/usr/sbin/aarch64-linux-gnu-gcc-ar-11"
+      - "/sbin/aarch64-linux-gnu-gcc-ar-11"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/aarch64-linux-gnu-gcc-ar-11"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/aarch64-linux-gnu-gcc-ar-11"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/aarch64-linux-gnu-gcc-ar-11"
+      - "/opt/pkg/env/active/bin/aarch64-linux-gnu-gcc-ar-11"
+      - "/opt/pmk/env/global/bin/aarch64-linux-gnu-gcc-ar-11"
+      - "/Library/Apple/usr/bin/aarch64-linux-gnu-gcc-ar-11"
+      - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki/aarch64-linux-gnu-gcc-ar-11"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override/aarch64-linux-gnu-gcc-ar-11"
+      - "/Users/me/.lmstudio/bin/aarch64-linux-gnu-gcc-ar-11"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback/aarch64-linux-gnu-gcc-ar-11"
+      - "/Applications/ChatGPT.app/Contents/Resources/aarch64-linux-gnu-gcc-ar-11"
+      - "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/aarch64-linux-gnu-gcc-ar11"
+      - "/Users/me/Library/Python/3.14/bin/aarch64-linux-gnu-gcc-ar11"
+      - "/Users/me/.opencode/bin/aarch64-linux-gnu-gcc-ar11"
+      - "/Users/me/platform-tools/aarch64-linux-gnu-gcc-ar11"
+      - "/Users/me/.nvm/versions/node/v22.22.2/bin/aarch64-linux-gnu-gcc-ar11"
+      - "/Library/Frameworks/Python.framework/Versions/3.14/bin/aarch64-linux-gnu-gcc-ar11"
+      - "/opt/homebrew/bin/aarch64-linux-gnu-gcc-ar11"
+      - "/opt/homebrew/sbin/aarch64-linux-gnu-gcc-ar11"
+      - "/usr/local/bin/aarch64-linux-gnu-gcc-ar11"
+      - "/System/Cryptexes/App/usr/bin/aarch64-linux-gnu-gcc-ar11"
+      - "/usr/bin/aarch64-linux-gnu-gcc-ar11"
+      - "/bin/aarch64-linux-gnu-gcc-ar11"
+      - "/usr/sbin/aarch64-linux-gnu-gcc-ar11"
+      - "/sbin/aarch64-linux-gnu-gcc-ar11"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/aarch64-linux-gnu-gcc-ar11"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/aarch64-linux-gnu-gcc-ar11"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/aarch64-linux-gnu-gcc-ar11"
+      - "/opt/pkg/env/active/bin/aarch64-linux-gnu-gcc-ar11"
+      - "/opt/pmk/env/global/bin/aarch64-linux-gnu-gcc-ar11"
+      - "/Library/Apple/usr/bin/aarch64-linux-gnu-gcc-ar11"
+      - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki/aarch64-linux-gnu-gcc-ar11"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override/aarch64-linux-gnu-gcc-ar11"
+      - "/Users/me/.lmstudio/bin/aarch64-linux-gnu-gcc-ar11"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback/aarch64-linux-gnu-gcc-ar11"
+      - "/Applications/ChatGPT.app/Contents/Resources/aarch64-linux-gnu-gcc-ar11"
+    found: "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/aarch64-linux-gnu-gcc-ar"
+    search_context:
+      ENV{PATH}:
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/opt/homebrew/bin"
+        - "/opt/homebrew/sbin"
+        - "/usr/local/bin"
+        - "/System/Cryptexes/App/usr/bin"
+        - "/usr/bin"
+        - "/bin"
+        - "/usr/sbin"
+        - "/sbin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin"
+        - "/opt/pkg/env/active/bin"
+        - "/opt/pmk/env/global/bin"
+        - "/Library/Apple/usr/bin"
+        - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override"
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/Users/me/.lmstudio/bin"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback"
+        - "/Applications/ChatGPT.app/Contents/Resources"
+        - "/Users/me/.lmstudio/bin"
+      CMAKE_SYSROOT: "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot"
+      CMAKE_FIND_ROOT_PATH: "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu/libc;/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu/sysroot;/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu;/Users/me/Documents/GitHub/LoliAPP/jsapi/deps/x7/lib"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/Compiler/GNU-FindBinUtils.cmake:30 (find_program)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCXXCompiler.cmake:207 (include)"
+      - "CMakeLists.txt:86 (project)"
+    mode: "program"
+    variable: "CMAKE_CXX_COMPILER_RANLIB"
+    description: "A wrapper around 'ranlib' adding the appropriate '--plugin' option for the GCC compiler"
+    settings:
+      SearchFramework: "FIRST"
+      SearchAppBundle: "FIRST"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "aarch64-linux-gnu-gcc-ranlib-11"
+      - "aarch64-linux-gnu-gcc-ranlib11"
+      - "aarch64-linux-gnu-gcc-ranlib"
+    candidate_directories:
+      - "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/"
+      - "/Users/me/Library/Python/3.14/bin/"
+      - "/Users/me/.opencode/bin/"
+      - "/Users/me/platform-tools/"
+      - "/Users/me/.nvm/versions/node/v22.22.2/bin/"
+      - "/Library/Frameworks/Python.framework/Versions/3.14/bin/"
+      - "/opt/homebrew/bin/"
+      - "/opt/homebrew/sbin/"
+      - "/usr/local/bin/"
+      - "/System/Cryptexes/App/usr/bin/"
+      - "/usr/bin/"
+      - "/bin/"
+      - "/usr/sbin/"
+      - "/sbin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/"
+      - "/opt/pkg/env/active/bin/"
+      - "/opt/pmk/env/global/bin/"
+      - "/Library/Apple/usr/bin/"
+      - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki/"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override/"
+      - "/Users/me/.lmstudio/bin/"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback/"
+      - "/Applications/ChatGPT.app/Contents/Resources/"
+    searched_directories:
+      - "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/Users/me/Library/Python/3.14/bin/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/Users/me/.opencode/bin/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/Users/me/platform-tools/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/Users/me/.nvm/versions/node/v22.22.2/bin/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/Library/Frameworks/Python.framework/Versions/3.14/bin/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/opt/homebrew/bin/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/opt/homebrew/sbin/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/usr/local/bin/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/System/Cryptexes/App/usr/bin/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/usr/bin/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/bin/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/usr/sbin/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/sbin/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/opt/pkg/env/active/bin/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/opt/pmk/env/global/bin/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/Library/Apple/usr/bin/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/Users/me/.lmstudio/bin/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/Applications/ChatGPT.app/Contents/Resources/aarch64-linux-gnu-gcc-ranlib-11.2"
+      - "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/Users/me/Library/Python/3.14/bin/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/Users/me/.opencode/bin/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/Users/me/platform-tools/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/Users/me/.nvm/versions/node/v22.22.2/bin/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/Library/Frameworks/Python.framework/Versions/3.14/bin/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/opt/homebrew/bin/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/opt/homebrew/sbin/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/usr/local/bin/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/System/Cryptexes/App/usr/bin/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/usr/bin/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/bin/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/usr/sbin/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/sbin/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/opt/pkg/env/active/bin/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/opt/pmk/env/global/bin/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/Library/Apple/usr/bin/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/Users/me/.lmstudio/bin/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/Applications/ChatGPT.app/Contents/Resources/aarch64-linux-gnu-gcc-ranlib-11"
+      - "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/aarch64-linux-gnu-gcc-ranlib11"
+      - "/Users/me/Library/Python/3.14/bin/aarch64-linux-gnu-gcc-ranlib11"
+      - "/Users/me/.opencode/bin/aarch64-linux-gnu-gcc-ranlib11"
+      - "/Users/me/platform-tools/aarch64-linux-gnu-gcc-ranlib11"
+      - "/Users/me/.nvm/versions/node/v22.22.2/bin/aarch64-linux-gnu-gcc-ranlib11"
+      - "/Library/Frameworks/Python.framework/Versions/3.14/bin/aarch64-linux-gnu-gcc-ranlib11"
+      - "/opt/homebrew/bin/aarch64-linux-gnu-gcc-ranlib11"
+      - "/opt/homebrew/sbin/aarch64-linux-gnu-gcc-ranlib11"
+      - "/usr/local/bin/aarch64-linux-gnu-gcc-ranlib11"
+      - "/System/Cryptexes/App/usr/bin/aarch64-linux-gnu-gcc-ranlib11"
+      - "/usr/bin/aarch64-linux-gnu-gcc-ranlib11"
+      - "/bin/aarch64-linux-gnu-gcc-ranlib11"
+      - "/usr/sbin/aarch64-linux-gnu-gcc-ranlib11"
+      - "/sbin/aarch64-linux-gnu-gcc-ranlib11"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/aarch64-linux-gnu-gcc-ranlib11"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/aarch64-linux-gnu-gcc-ranlib11"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/aarch64-linux-gnu-gcc-ranlib11"
+      - "/opt/pkg/env/active/bin/aarch64-linux-gnu-gcc-ranlib11"
+      - "/opt/pmk/env/global/bin/aarch64-linux-gnu-gcc-ranlib11"
+      - "/Library/Apple/usr/bin/aarch64-linux-gnu-gcc-ranlib11"
+      - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki/aarch64-linux-gnu-gcc-ranlib11"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override/aarch64-linux-gnu-gcc-ranlib11"
+      - "/Users/me/.lmstudio/bin/aarch64-linux-gnu-gcc-ranlib11"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback/aarch64-linux-gnu-gcc-ranlib11"
+      - "/Applications/ChatGPT.app/Contents/Resources/aarch64-linux-gnu-gcc-ranlib11"
+    found: "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/aarch64-linux-gnu-gcc-ranlib"
+    search_context:
+      ENV{PATH}:
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/opt/homebrew/bin"
+        - "/opt/homebrew/sbin"
+        - "/usr/local/bin"
+        - "/System/Cryptexes/App/usr/bin"
+        - "/usr/bin"
+        - "/bin"
+        - "/usr/sbin"
+        - "/sbin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin"
+        - "/opt/pkg/env/active/bin"
+        - "/opt/pmk/env/global/bin"
+        - "/Library/Apple/usr/bin"
+        - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override"
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/Users/me/.lmstudio/bin"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback"
+        - "/Applications/ChatGPT.app/Contents/Resources"
+        - "/Users/me/.lmstudio/bin"
+      CMAKE_SYSROOT: "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot"
+      CMAKE_FIND_ROOT_PATH: "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu/libc;/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu/sysroot;/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu;/Users/me/Documents/GitHub/LoliAPP/jsapi/deps/x7/lib"
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCompilerABI.cmake:83 (try_compile)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeTestCCompiler.cmake:26 (CMAKE_DETERMINE_COMPILER_ABI)"
+      - "CMakeLists.txt:86 (project)"
+    checks:
+      - "Detecting C compiler ABI info"
+    directories:
+      source: "/Users/me/Documents/GitHub/LoliAPP/jsapi/build_x7_macos/CMakeFiles/CMakeScratch/TryCompile-3HTC1u"
+      binary: "/Users/me/Documents/GitHub/LoliAPP/jsapi/build_x7_macos/CMakeFiles/CMakeScratch/TryCompile-3HTC1u"
+    cmakeVariables:
+      CMAKE_CXX_STDLIB_MODULES_JSON: ""
+      CMAKE_C_FLAGS: " --sysroot=/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot"
+      CMAKE_C_FLAGS_DEBUG: "-g"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_SYSROOT: "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot"
+    buildResult:
+      variable: "CMAKE_C_ABI_COMPILED"
+      cached: true
+      stdout: |
+        Change Dir: '/Users/me/Documents/GitHub/LoliAPP/jsapi/build_x7_macos/CMakeFiles/CMakeScratch/TryCompile-3HTC1u'
+        
+        Run Build Command(s): /opt/homebrew/bin/cmake -E env VERBOSE=1 /usr/bin/make -f Makefile cmTC_e2150/fast
+        /Library/Developer/CommandLineTools/usr/bin/make  -f CMakeFiles/cmTC_e2150.dir/build.make CMakeFiles/cmTC_e2150.dir/build
+        Building C object CMakeFiles/cmTC_e2150.dir/CMakeCCompilerABI.c.o
+        /opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/aarch64-linux-gnu-gcc --sysroot=/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot   --sysroot=/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot    -v -o CMakeFiles/cmTC_e2150.dir/CMakeCCompilerABI.c.o -c /opt/homebrew/share/cmake/Modules/CMakeCCompilerABI.c
+        Using built-in specs.
+        COLLECT_GCC=/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/aarch64-linux-gnu-gcc
+        Target: aarch64-unknown-linux-gnu
+        Configured with: /Volumes/build/.build/aarch64-unknown-linux-gnu/src/gcc/configure --build=aarch64-build_apple-darwin21.6.0 --host=aarch64-build_apple-darwin21.6.0 --target=aarch64-unknown-linux-gnu --prefix=/Volumes/tools/aarch64-unknown-linux-gnu --exec_prefix=/Volumes/tools/aarch64-unknown-linux-gnu --with-sysroot=/Volumes/tools/aarch64-unknown-linux-gnu/aarch64-unknown-linux-gnu/sysroot --enable-languages=c,c++,fortran --enable-__cxa_atexit --disable-libmudflap --enable-libgomp --enable-libssp --enable-libquadmath --enable-libquadmath-support --enable-libsanitizer --disable-libmpx --disable-libstdcxx-verbose --with-gmp=/Volumes/build/.build/aarch64-unknown-linux-gnu/buildtools --with-mpfr=/Volumes/build/.build/aarch64-unknown-linux-gnu/buildtools --with-mpc=/Volumes/build/.build/aarch64-unknown-linux-gnu/buildtools --with-isl=/Volumes/build/.build/aarch64-unknown-linux-gnu/buildtools --enable-lto --enable-threads=posix --enable-target-optspace --with-linker-hash-style=both --enable-plugin --enable-gold --disable-nls --disable-multilib --with-local-prefix=/Volumes/tools/aarch64-unknown-linux-gnu/aarch64-unknown-linux-gnu/sysroot --enable-long-long
+        Thread model: posix
+        Supported LTO compression algorithms: zlib
+        gcc version 11.2.0 (GCC) 
+        COLLECT_GCC_OPTIONS='-v' '-o' 'CMakeFiles/cmTC_e2150.dir/CMakeCCompilerABI.c.o' '-c' '-mlittle-endian' '-mabi=lp64' '-dumpdir' 'CMakeFiles/cmTC_e2150.dir/'
+         /opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../libexec/gcc/aarch64-unknown-linux-gnu/11.2.0/cc1 -quiet -v -iprefix /opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/ -isysroot /opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot /opt/homebrew/share/cmake/Modules/CMakeCCompilerABI.c -quiet -dumpdir CMakeFiles/cmTC_e2150.dir/ -dumpbase CMakeCCompilerABI.c.c -dumpbase-ext .c -mlittle-endian -mabi=lp64 -version -o /var/folders/h1/d4d_b0s550jcxcwl2p2gfh1h0000gn/T//ccFYOgUD.s
+        GNU C17 (GCC) version 11.2.0 (aarch64-unknown-linux-gnu)
+        	compiled by GNU C version Apple LLVM 14.0.0 (clang-1400.0.29.102), GMP version 6.2.1, MPFR version 4.1.0, MPC version 1.2.1, isl version isl-0.24-GMP
+        
+        GGC heuristics: --param ggc-min-expand=100 --param ggc-min-heapsize=131072
+        ignoring duplicate directory "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/../../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/include"
+        ignoring nonexistent directory "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot/Volumes/tools/aarch64-unknown-linux-gnu/aarch64-unknown-linux-gnu/sysroot/include"
+        ignoring duplicate directory "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/../../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/include-fixed"
+        ignoring duplicate directory "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/../../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/../../../../aarch64-unknown-linux-gnu/include"
+        #include "..." search starts here:
+        #include <...> search starts here:
+         /opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/include
+         /opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/include-fixed
+         /opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/../../../../aarch64-unknown-linux-gnu/include
+         /opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot/usr/include
+        End of search list.
+        GNU C17 (GCC) version 11.2.0 (aarch64-unknown-linux-gnu)
+        	compiled by GNU C version Apple LLVM 14.0.0 (clang-1400.0.29.102), GMP version 6.2.1, MPFR version 4.1.0, MPC version 1.2.1, isl version isl-0.24-GMP
+        
+        GGC heuristics: --param ggc-min-expand=100 --param ggc-min-heapsize=131072
+        Compiler executable checksum: 30804f45c67bc3ef43dfab1ad6bf0574
+        COLLECT_GCC_OPTIONS='-v' '-o' 'CMakeFiles/cmTC_e2150.dir/CMakeCCompilerABI.c.o' '-c' '-mlittle-endian' '-mabi=lp64' '-dumpdir' 'CMakeFiles/cmTC_e2150.dir/'
+         /opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/../../../../aarch64-unknown-linux-gnu/bin/as -v -EL -mabi=lp64 -o CMakeFiles/cmTC_e2150.dir/CMakeCCompilerABI.c.o /var/folders/h1/d4d_b0s550jcxcwl2p2gfh1h0000gn/T//ccFYOgUD.s
+        GNU assembler version 2.29.1 (aarch64-unknown-linux-gnu) using BFD version (GNU Binutils) 2.29.1
+        COMPILER_PATH=/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../libexec/gcc/aarch64-unknown-linux-gnu/11.2.0/:/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../libexec/gcc/:/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/../../../../aarch64-unknown-linux-gnu/bin/
+        LIBRARY_PATH=/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/:/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/:/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot/lib/../lib64/:/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot/usr/lib/../lib64/:/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot/lib/:/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot/usr/lib/
+        COLLECT_GCC_OPTIONS='-v' '-o' 'CMakeFiles/cmTC_e2150.dir/CMakeCCompilerABI.c.o' '-c' '-mlittle-endian' '-mabi=lp64' '-dumpdir' 'CMakeFiles/cmTC_e2150.dir/CMakeCCompilerABI.c.'
+        Linking C static library libcmTC_e2150.a
+        /opt/homebrew/bin/cmake -P CMakeFiles/cmTC_e2150.dir/cmake_clean_target.cmake
+        /opt/homebrew/bin/cmake -E cmake_link_script CMakeFiles/cmTC_e2150.dir/link.txt --verbose=1
+        /opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/aarch64-linux-gnu-ar qc libcmTC_e2150.a CMakeFiles/cmTC_e2150.dir/CMakeCCompilerABI.c.o
+        /opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/aarch64-linux-gnu-ranlib libcmTC_e2150.a
+        
+      exitCode: 0
+  -
+    kind: "message-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCompilerABI.cmake:217 (message)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeTestCCompiler.cmake:26 (CMAKE_DETERMINE_COMPILER_ABI)"
+      - "CMakeLists.txt:86 (project)"
+    message: |
+      Parsed C implicit include dir info: rv=done
+        found start of include info
+        found start of implicit include info
+          add: [/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/include]
+          add: [/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/include-fixed]
+          add: [/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/../../../../aarch64-unknown-linux-gnu/include]
+          add: [/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot/usr/include]
+        end of search list found
+        collapse include dir [/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/include] ==> [/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/lib/gcc/aarch64-unknown-linux-gnu/11.2.0/include]
+        collapse include dir [/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/include-fixed] ==> [/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/lib/gcc/aarch64-unknown-linux-gnu/11.2.0/include-fixed]
+        collapse include dir [/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/../../../../aarch64-unknown-linux-gnu/include] ==> [/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/aarch64-unknown-linux-gnu/include]
+        collapse include dir [/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot/usr/include] ==> [/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/aarch64-unknown-linux-gnu/sysroot/usr/include]
+        implicit include dirs: [/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/lib/gcc/aarch64-unknown-linux-gnu/11.2.0/include;/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/lib/gcc/aarch64-unknown-linux-gnu/11.2.0/include-fixed;/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/aarch64-unknown-linux-gnu/include;/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/aarch64-unknown-linux-gnu/sysroot/usr/include]
+      
+      
+  -
+    kind: "message-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCompilerABI.cmake:253 (message)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeTestCCompiler.cmake:26 (CMAKE_DETERMINE_COMPILER_ABI)"
+      - "CMakeLists.txt:86 (project)"
+    message: |
+      Parsed C implicit link information:
+        link line regex: [^( *|.*[/\\])(ld[0-9]*(|\\.[a-rt-z][a-z]*|\\.s[a-np-z][a-z]*|\\.so[a-z]+)|CMAKE_LINK_STARTFILE-NOTFOUND|([^/\\]+-)?ld|collect2)[^/\\]*( |$)]
+        linker tool regex: [^[ 	]*(->|"|[0-9]+>[ 	-]*Build:[ 	0-9]+ ms[ 	]*)?[ 	]*(([^"]*[/\\])?(ld[0-9]*(|\\.[a-rt-z][a-z]*|\\.s[a-np-z][a-z]*|\\.so[a-z]+)))("|,| |$)]
+        ignore line: [Change Dir: '/Users/me/Documents/GitHub/LoliAPP/jsapi/build_x7_macos/CMakeFiles/CMakeScratch/TryCompile-3HTC1u']
+        ignore line: []
+        ignore line: [Run Build Command(s): /opt/homebrew/bin/cmake -E env VERBOSE=1 /usr/bin/make -f Makefile cmTC_e2150/fast]
+        ignore line: [/Library/Developer/CommandLineTools/usr/bin/make  -f CMakeFiles/cmTC_e2150.dir/build.make CMakeFiles/cmTC_e2150.dir/build]
+        ignore line: [Building C object CMakeFiles/cmTC_e2150.dir/CMakeCCompilerABI.c.o]
+        ignore line: [/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/aarch64-linux-gnu-gcc --sysroot=/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot   --sysroot=/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot    -v -o CMakeFiles/cmTC_e2150.dir/CMakeCCompilerABI.c.o -c /opt/homebrew/share/cmake/Modules/CMakeCCompilerABI.c]
+        ignore line: [Using built-in specs.]
+        ignore line: [COLLECT_GCC=/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/aarch64-linux-gnu-gcc]
+        ignore line: [Target: aarch64-unknown-linux-gnu]
+        ignore line: [Configured with: /Volumes/build/.build/aarch64-unknown-linux-gnu/src/gcc/configure --build=aarch64-build_apple-darwin21.6.0 --host=aarch64-build_apple-darwin21.6.0 --target=aarch64-unknown-linux-gnu --prefix=/Volumes/tools/aarch64-unknown-linux-gnu --exec_prefix=/Volumes/tools/aarch64-unknown-linux-gnu --with-sysroot=/Volumes/tools/aarch64-unknown-linux-gnu/aarch64-unknown-linux-gnu/sysroot --enable-languages=c c++ fortran --enable-__cxa_atexit --disable-libmudflap --enable-libgomp --enable-libssp --enable-libquadmath --enable-libquadmath-support --enable-libsanitizer --disable-libmpx --disable-libstdcxx-verbose --with-gmp=/Volumes/build/.build/aarch64-unknown-linux-gnu/buildtools --with-mpfr=/Volumes/build/.build/aarch64-unknown-linux-gnu/buildtools --with-mpc=/Volumes/build/.build/aarch64-unknown-linux-gnu/buildtools --with-isl=/Volumes/build/.build/aarch64-unknown-linux-gnu/buildtools --enable-lto --enable-threads=posix --enable-target-optspace --with-linker-hash-style=both --enable-plugin --enable-gold --disable-nls --disable-multilib --with-local-prefix=/Volumes/tools/aarch64-unknown-linux-gnu/aarch64-unknown-linux-gnu/sysroot --enable-long-long]
+        ignore line: [Thread model: posix]
+        ignore line: [Supported LTO compression algorithms: zlib]
+        ignore line: [gcc version 11.2.0 (GCC) ]
+        ignore line: [COLLECT_GCC_OPTIONS='-v' '-o' 'CMakeFiles/cmTC_e2150.dir/CMakeCCompilerABI.c.o' '-c' '-mlittle-endian' '-mabi=lp64' '-dumpdir' 'CMakeFiles/cmTC_e2150.dir/']
+        ignore line: [ /opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../libexec/gcc/aarch64-unknown-linux-gnu/11.2.0/cc1 -quiet -v -iprefix /opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/ -isysroot /opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot /opt/homebrew/share/cmake/Modules/CMakeCCompilerABI.c -quiet -dumpdir CMakeFiles/cmTC_e2150.dir/ -dumpbase CMakeCCompilerABI.c.c -dumpbase-ext .c -mlittle-endian -mabi=lp64 -version -o /var/folders/h1/d4d_b0s550jcxcwl2p2gfh1h0000gn/T//ccFYOgUD.s]
+        ignore line: [GNU C17 (GCC) version 11.2.0 (aarch64-unknown-linux-gnu)]
+        ignore line: [	compiled by GNU C version Apple LLVM 14.0.0 (clang-1400.0.29.102)  GMP version 6.2.1  MPFR version 4.1.0  MPC version 1.2.1  isl version isl-0.24-GMP]
+        ignore line: []
+        ignore line: [GGC heuristics: --param ggc-min-expand=100 --param ggc-min-heapsize=131072]
+        ignore line: [ignoring duplicate directory "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/../../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/include"]
+        ignore line: [ignoring nonexistent directory "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot/Volumes/tools/aarch64-unknown-linux-gnu/aarch64-unknown-linux-gnu/sysroot/include"]
+        ignore line: [ignoring duplicate directory "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/../../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/include-fixed"]
+        ignore line: [ignoring duplicate directory "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/../../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/../../../../aarch64-unknown-linux-gnu/include"]
+        ignore line: [#include "..." search starts here:]
+        ignore line: [#include <...> search starts here:]
+        ignore line: [ /opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/include]
+        ignore line: [ /opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/include-fixed]
+        ignore line: [ /opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/../../../../aarch64-unknown-linux-gnu/include]
+        ignore line: [ /opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot/usr/include]
+        ignore line: [End of search list.]
+        ignore line: [GNU C17 (GCC) version 11.2.0 (aarch64-unknown-linux-gnu)]
+        ignore line: [	compiled by GNU C version Apple LLVM 14.0.0 (clang-1400.0.29.102)  GMP version 6.2.1  MPFR version 4.1.0  MPC version 1.2.1  isl version isl-0.24-GMP]
+        ignore line: []
+        ignore line: [GGC heuristics: --param ggc-min-expand=100 --param ggc-min-heapsize=131072]
+        ignore line: [Compiler executable checksum: 30804f45c67bc3ef43dfab1ad6bf0574]
+        ignore line: [COLLECT_GCC_OPTIONS='-v' '-o' 'CMakeFiles/cmTC_e2150.dir/CMakeCCompilerABI.c.o' '-c' '-mlittle-endian' '-mabi=lp64' '-dumpdir' 'CMakeFiles/cmTC_e2150.dir/']
+        ignore line: [ /opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/../../../../aarch64-unknown-linux-gnu/bin/as -v -EL -mabi=lp64 -o CMakeFiles/cmTC_e2150.dir/CMakeCCompilerABI.c.o /var/folders/h1/d4d_b0s550jcxcwl2p2gfh1h0000gn/T//ccFYOgUD.s]
+        ignore line: [GNU assembler version 2.29.1 (aarch64-unknown-linux-gnu) using BFD version (GNU Binutils) 2.29.1]
+        ignore line: [COMPILER_PATH=/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../libexec/gcc/aarch64-unknown-linux-gnu/11.2.0/:/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../libexec/gcc/:/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/../../../../aarch64-unknown-linux-gnu/bin/]
+        ignore line: [LIBRARY_PATH=/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/:/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/:/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot/lib/../lib64/:/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot/usr/lib/../lib64/:/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot/lib/:/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot/usr/lib/]
+        ignore line: [COLLECT_GCC_OPTIONS='-v' '-o' 'CMakeFiles/cmTC_e2150.dir/CMakeCCompilerABI.c.o' '-c' '-mlittle-endian' '-mabi=lp64' '-dumpdir' 'CMakeFiles/cmTC_e2150.dir/CMakeCCompilerABI.c.']
+        ignore line: [Linking C static library libcmTC_e2150.a]
+        ignore line: [/opt/homebrew/bin/cmake -P CMakeFiles/cmTC_e2150.dir/cmake_clean_target.cmake]
+        ignore line: [/opt/homebrew/bin/cmake -E cmake_link_script CMakeFiles/cmTC_e2150.dir/link.txt --verbose=1]
+        ignore line: [/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/aarch64-linux-gnu-ar qc libcmTC_e2150.a CMakeFiles/cmTC_e2150.dir/CMakeCCompilerABI.c.o]
+        ignore line: [/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/aarch64-linux-gnu-ranlib libcmTC_e2150.a]
+        ignore line: []
+        ignore line: []
+        implicit libs: []
+        implicit objs: []
+        implicit dirs: []
+        implicit fwks: []
+      
+      
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCompilerABI.cmake:83 (try_compile)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeTestCXXCompiler.cmake:26 (CMAKE_DETERMINE_COMPILER_ABI)"
+      - "CMakeLists.txt:86 (project)"
+    checks:
+      - "Detecting CXX compiler ABI info"
+    directories:
+      source: "/Users/me/Documents/GitHub/LoliAPP/jsapi/build_x7_macos/CMakeFiles/CMakeScratch/TryCompile-yJ6jgN"
+      binary: "/Users/me/Documents/GitHub/LoliAPP/jsapi/build_x7_macos/CMakeFiles/CMakeScratch/TryCompile-yJ6jgN"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: " --sysroot=/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot"
+      CMAKE_CXX_FLAGS_DEBUG: "-g"
+      CMAKE_CXX_SCAN_FOR_MODULES: "OFF"
+      CMAKE_CXX_STDLIB_MODULES_JSON: ""
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_SYSROOT: "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot"
+    buildResult:
+      variable: "CMAKE_CXX_ABI_COMPILED"
+      cached: true
+      stdout: |
+        Change Dir: '/Users/me/Documents/GitHub/LoliAPP/jsapi/build_x7_macos/CMakeFiles/CMakeScratch/TryCompile-yJ6jgN'
+        
+        Run Build Command(s): /opt/homebrew/bin/cmake -E env VERBOSE=1 /usr/bin/make -f Makefile cmTC_c2a9e/fast
+        /Library/Developer/CommandLineTools/usr/bin/make  -f CMakeFiles/cmTC_c2a9e.dir/build.make CMakeFiles/cmTC_c2a9e.dir/build
+        Building CXX object CMakeFiles/cmTC_c2a9e.dir/CMakeCXXCompilerABI.cpp.o
+        /opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/aarch64-linux-gnu-g++ --sysroot=/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot   --sysroot=/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot    -v -o CMakeFiles/cmTC_c2a9e.dir/CMakeCXXCompilerABI.cpp.o -c /opt/homebrew/share/cmake/Modules/CMakeCXXCompilerABI.cpp
+        Using built-in specs.
+        COLLECT_GCC=/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/aarch64-linux-gnu-g++
+        Target: aarch64-unknown-linux-gnu
+        Configured with: /Volumes/build/.build/aarch64-unknown-linux-gnu/src/gcc/configure --build=aarch64-build_apple-darwin21.6.0 --host=aarch64-build_apple-darwin21.6.0 --target=aarch64-unknown-linux-gnu --prefix=/Volumes/tools/aarch64-unknown-linux-gnu --exec_prefix=/Volumes/tools/aarch64-unknown-linux-gnu --with-sysroot=/Volumes/tools/aarch64-unknown-linux-gnu/aarch64-unknown-linux-gnu/sysroot --enable-languages=c,c++,fortran --enable-__cxa_atexit --disable-libmudflap --enable-libgomp --enable-libssp --enable-libquadmath --enable-libquadmath-support --enable-libsanitizer --disable-libmpx --disable-libstdcxx-verbose --with-gmp=/Volumes/build/.build/aarch64-unknown-linux-gnu/buildtools --with-mpfr=/Volumes/build/.build/aarch64-unknown-linux-gnu/buildtools --with-mpc=/Volumes/build/.build/aarch64-unknown-linux-gnu/buildtools --with-isl=/Volumes/build/.build/aarch64-unknown-linux-gnu/buildtools --enable-lto --enable-threads=posix --enable-target-optspace --with-linker-hash-style=both --enable-plugin --enable-gold --disable-nls --disable-multilib --with-local-prefix=/Volumes/tools/aarch64-unknown-linux-gnu/aarch64-unknown-linux-gnu/sysroot --enable-long-long
+        Thread model: posix
+        Supported LTO compression algorithms: zlib
+        gcc version 11.2.0 (GCC) 
+        COLLECT_GCC_OPTIONS='-v' '-o' 'CMakeFiles/cmTC_c2a9e.dir/CMakeCXXCompilerABI.cpp.o' '-c' '-shared-libgcc' '-mlittle-endian' '-mabi=lp64' '-dumpdir' 'CMakeFiles/cmTC_c2a9e.dir/'
+         /opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../libexec/gcc/aarch64-unknown-linux-gnu/11.2.0/cc1plus -quiet -v -iprefix /opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/ -isysroot /opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot -D_GNU_SOURCE /opt/homebrew/share/cmake/Modules/CMakeCXXCompilerABI.cpp -quiet -dumpdir CMakeFiles/cmTC_c2a9e.dir/ -dumpbase CMakeCXXCompilerABI.cpp.cpp -dumpbase-ext .cpp -mlittle-endian -mabi=lp64 -version -o /var/folders/h1/d4d_b0s550jcxcwl2p2gfh1h0000gn/T//cc6fDVT5.s
+        GNU C++17 (GCC) version 11.2.0 (aarch64-unknown-linux-gnu)
+        	compiled by GNU C version Apple LLVM 14.0.0 (clang-1400.0.29.102), GMP version 6.2.1, MPFR version 4.1.0, MPC version 1.2.1, isl version isl-0.24-GMP
+        
+        GGC heuristics: --param ggc-min-expand=100 --param ggc-min-heapsize=131072
+        ignoring duplicate directory "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/../../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/../../../../aarch64-unknown-linux-gnu/include/c++/11.2.0"
+        ignoring duplicate directory "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/../../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/../../../../aarch64-unknown-linux-gnu/include/c++/11.2.0/aarch64-unknown-linux-gnu"
+        ignoring duplicate directory "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/../../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/../../../../aarch64-unknown-linux-gnu/include/c++/11.2.0/backward"
+        ignoring duplicate directory "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/../../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/include"
+        ignoring nonexistent directory "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot/Volumes/tools/aarch64-unknown-linux-gnu/aarch64-unknown-linux-gnu/sysroot/include"
+        ignoring duplicate directory "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/../../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/include-fixed"
+        ignoring duplicate directory "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/../../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/../../../../aarch64-unknown-linux-gnu/include"
+        #include "..." search starts here:
+        #include <...> search starts here:
+         /opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/../../../../aarch64-unknown-linux-gnu/include/c++/11.2.0
+         /opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/../../../../aarch64-unknown-linux-gnu/include/c++/11.2.0/aarch64-unknown-linux-gnu
+         /opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/../../../../aarch64-unknown-linux-gnu/include/c++/11.2.0/backward
+         /opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/include
+         /opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/include-fixed
+         /opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/../../../../aarch64-unknown-linux-gnu/include
+         /opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot/usr/include
+        End of search list.
+        GNU C++17 (GCC) version 11.2.0 (aarch64-unknown-linux-gnu)
+        	compiled by GNU C version Apple LLVM 14.0.0 (clang-1400.0.29.102), GMP version 6.2.1, MPFR version 4.1.0, MPC version 1.2.1, isl version isl-0.24-GMP
+        
+        GGC heuristics: --param ggc-min-expand=100 --param ggc-min-heapsize=131072
+        Compiler executable checksum: ebd75faa6347d758f99f1a42591ec5f3
+        COLLECT_GCC_OPTIONS='-v' '-o' 'CMakeFiles/cmTC_c2a9e.dir/CMakeCXXCompilerABI.cpp.o' '-c' '-shared-libgcc' '-mlittle-endian' '-mabi=lp64' '-dumpdir' 'CMakeFiles/cmTC_c2a9e.dir/'
+         /opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/../../../../aarch64-unknown-linux-gnu/bin/as -v -EL -mabi=lp64 -o CMakeFiles/cmTC_c2a9e.dir/CMakeCXXCompilerABI.cpp.o /var/folders/h1/d4d_b0s550jcxcwl2p2gfh1h0000gn/T//cc6fDVT5.s
+        GNU assembler version 2.29.1 (aarch64-unknown-linux-gnu) using BFD version (GNU Binutils) 2.29.1
+        COMPILER_PATH=/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../libexec/gcc/aarch64-unknown-linux-gnu/11.2.0/:/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../libexec/gcc/:/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/../../../../aarch64-unknown-linux-gnu/bin/
+        LIBRARY_PATH=/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/:/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/:/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot/lib/../lib64/:/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot/usr/lib/../lib64/:/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot/lib/:/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot/usr/lib/
+        COLLECT_GCC_OPTIONS='-v' '-o' 'CMakeFiles/cmTC_c2a9e.dir/CMakeCXXCompilerABI.cpp.o' '-c' '-shared-libgcc' '-mlittle-endian' '-mabi=lp64' '-dumpdir' 'CMakeFiles/cmTC_c2a9e.dir/CMakeCXXCompilerABI.cpp.'
+        Linking CXX static library libcmTC_c2a9e.a
+        /opt/homebrew/bin/cmake -P CMakeFiles/cmTC_c2a9e.dir/cmake_clean_target.cmake
+        /opt/homebrew/bin/cmake -E cmake_link_script CMakeFiles/cmTC_c2a9e.dir/link.txt --verbose=1
+        /opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/aarch64-linux-gnu-ar qc libcmTC_c2a9e.a CMakeFiles/cmTC_c2a9e.dir/CMakeCXXCompilerABI.cpp.o
+        /opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/aarch64-linux-gnu-ranlib libcmTC_c2a9e.a
+        
+      exitCode: 0
+  -
+    kind: "message-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCompilerABI.cmake:217 (message)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeTestCXXCompiler.cmake:26 (CMAKE_DETERMINE_COMPILER_ABI)"
+      - "CMakeLists.txt:86 (project)"
+    message: |
+      Parsed CXX implicit include dir info: rv=done
+        found start of include info
+        found start of implicit include info
+          add: [/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/../../../../aarch64-unknown-linux-gnu/include/c++/11.2.0]
+          add: [/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/../../../../aarch64-unknown-linux-gnu/include/c++/11.2.0/aarch64-unknown-linux-gnu]
+          add: [/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/../../../../aarch64-unknown-linux-gnu/include/c++/11.2.0/backward]
+          add: [/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/include]
+          add: [/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/include-fixed]
+          add: [/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/../../../../aarch64-unknown-linux-gnu/include]
+          add: [/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot/usr/include]
+        end of search list found
+        collapse include dir [/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/../../../../aarch64-unknown-linux-gnu/include/c++/11.2.0] ==> [/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/aarch64-unknown-linux-gnu/include/c++/11.2.0]
+        collapse include dir [/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/../../../../aarch64-unknown-linux-gnu/include/c++/11.2.0/aarch64-unknown-linux-gnu] ==> [/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/aarch64-unknown-linux-gnu/include/c++/11.2.0/aarch64-unknown-linux-gnu]
+        collapse include dir [/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/../../../../aarch64-unknown-linux-gnu/include/c++/11.2.0/backward] ==> [/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/aarch64-unknown-linux-gnu/include/c++/11.2.0/backward]
+        collapse include dir [/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/include] ==> [/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/lib/gcc/aarch64-unknown-linux-gnu/11.2.0/include]
+        collapse include dir [/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/include-fixed] ==> [/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/lib/gcc/aarch64-unknown-linux-gnu/11.2.0/include-fixed]
+        collapse include dir [/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/../../../../aarch64-unknown-linux-gnu/include] ==> [/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/aarch64-unknown-linux-gnu/include]
+        collapse include dir [/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot/usr/include] ==> [/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/aarch64-unknown-linux-gnu/sysroot/usr/include]
+        implicit include dirs: [/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/aarch64-unknown-linux-gnu/include/c++/11.2.0;/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/aarch64-unknown-linux-gnu/include/c++/11.2.0/aarch64-unknown-linux-gnu;/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/aarch64-unknown-linux-gnu/include/c++/11.2.0/backward;/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/lib/gcc/aarch64-unknown-linux-gnu/11.2.0/include;/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/lib/gcc/aarch64-unknown-linux-gnu/11.2.0/include-fixed;/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/aarch64-unknown-linux-gnu/include;/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/aarch64-unknown-linux-gnu/sysroot/usr/include]
+      
+      
+  -
+    kind: "message-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCompilerABI.cmake:253 (message)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeTestCXXCompiler.cmake:26 (CMAKE_DETERMINE_COMPILER_ABI)"
+      - "CMakeLists.txt:86 (project)"
+    message: |
+      Parsed CXX implicit link information:
+        link line regex: [^( *|.*[/\\])(ld[0-9]*(|\\.[a-rt-z][a-z]*|\\.s[a-np-z][a-z]*|\\.so[a-z]+)|CMAKE_LINK_STARTFILE-NOTFOUND|([^/\\]+-)?ld|collect2)[^/\\]*( |$)]
+        linker tool regex: [^[ 	]*(->|"|[0-9]+>[ 	-]*Build:[ 	0-9]+ ms[ 	]*)?[ 	]*(([^"]*[/\\])?(ld[0-9]*(|\\.[a-rt-z][a-z]*|\\.s[a-np-z][a-z]*|\\.so[a-z]+)))("|,| |$)]
+        ignore line: [Change Dir: '/Users/me/Documents/GitHub/LoliAPP/jsapi/build_x7_macos/CMakeFiles/CMakeScratch/TryCompile-yJ6jgN']
+        ignore line: []
+        ignore line: [Run Build Command(s): /opt/homebrew/bin/cmake -E env VERBOSE=1 /usr/bin/make -f Makefile cmTC_c2a9e/fast]
+        ignore line: [/Library/Developer/CommandLineTools/usr/bin/make  -f CMakeFiles/cmTC_c2a9e.dir/build.make CMakeFiles/cmTC_c2a9e.dir/build]
+        ignore line: [Building CXX object CMakeFiles/cmTC_c2a9e.dir/CMakeCXXCompilerABI.cpp.o]
+        ignore line: [/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/aarch64-linux-gnu-g++ --sysroot=/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot   --sysroot=/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot    -v -o CMakeFiles/cmTC_c2a9e.dir/CMakeCXXCompilerABI.cpp.o -c /opt/homebrew/share/cmake/Modules/CMakeCXXCompilerABI.cpp]
+        ignore line: [Using built-in specs.]
+        ignore line: [COLLECT_GCC=/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/aarch64-linux-gnu-g++]
+        ignore line: [Target: aarch64-unknown-linux-gnu]
+        ignore line: [Configured with: /Volumes/build/.build/aarch64-unknown-linux-gnu/src/gcc/configure --build=aarch64-build_apple-darwin21.6.0 --host=aarch64-build_apple-darwin21.6.0 --target=aarch64-unknown-linux-gnu --prefix=/Volumes/tools/aarch64-unknown-linux-gnu --exec_prefix=/Volumes/tools/aarch64-unknown-linux-gnu --with-sysroot=/Volumes/tools/aarch64-unknown-linux-gnu/aarch64-unknown-linux-gnu/sysroot --enable-languages=c c++ fortran --enable-__cxa_atexit --disable-libmudflap --enable-libgomp --enable-libssp --enable-libquadmath --enable-libquadmath-support --enable-libsanitizer --disable-libmpx --disable-libstdcxx-verbose --with-gmp=/Volumes/build/.build/aarch64-unknown-linux-gnu/buildtools --with-mpfr=/Volumes/build/.build/aarch64-unknown-linux-gnu/buildtools --with-mpc=/Volumes/build/.build/aarch64-unknown-linux-gnu/buildtools --with-isl=/Volumes/build/.build/aarch64-unknown-linux-gnu/buildtools --enable-lto --enable-threads=posix --enable-target-optspace --with-linker-hash-style=both --enable-plugin --enable-gold --disable-nls --disable-multilib --with-local-prefix=/Volumes/tools/aarch64-unknown-linux-gnu/aarch64-unknown-linux-gnu/sysroot --enable-long-long]
+        ignore line: [Thread model: posix]
+        ignore line: [Supported LTO compression algorithms: zlib]
+        ignore line: [gcc version 11.2.0 (GCC) ]
+        ignore line: [COLLECT_GCC_OPTIONS='-v' '-o' 'CMakeFiles/cmTC_c2a9e.dir/CMakeCXXCompilerABI.cpp.o' '-c' '-shared-libgcc' '-mlittle-endian' '-mabi=lp64' '-dumpdir' 'CMakeFiles/cmTC_c2a9e.dir/']
+        ignore line: [ /opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../libexec/gcc/aarch64-unknown-linux-gnu/11.2.0/cc1plus -quiet -v -iprefix /opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/ -isysroot /opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot -D_GNU_SOURCE /opt/homebrew/share/cmake/Modules/CMakeCXXCompilerABI.cpp -quiet -dumpdir CMakeFiles/cmTC_c2a9e.dir/ -dumpbase CMakeCXXCompilerABI.cpp.cpp -dumpbase-ext .cpp -mlittle-endian -mabi=lp64 -version -o /var/folders/h1/d4d_b0s550jcxcwl2p2gfh1h0000gn/T//cc6fDVT5.s]
+        ignore line: [GNU C++17 (GCC) version 11.2.0 (aarch64-unknown-linux-gnu)]
+        ignore line: [	compiled by GNU C version Apple LLVM 14.0.0 (clang-1400.0.29.102)  GMP version 6.2.1  MPFR version 4.1.0  MPC version 1.2.1  isl version isl-0.24-GMP]
+        ignore line: []
+        ignore line: [GGC heuristics: --param ggc-min-expand=100 --param ggc-min-heapsize=131072]
+        ignore line: [ignoring duplicate directory "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/../../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/../../../../aarch64-unknown-linux-gnu/include/c++/11.2.0"]
+        ignore line: [ignoring duplicate directory "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/../../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/../../../../aarch64-unknown-linux-gnu/include/c++/11.2.0/aarch64-unknown-linux-gnu"]
+        ignore line: [ignoring duplicate directory "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/../../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/../../../../aarch64-unknown-linux-gnu/include/c++/11.2.0/backward"]
+        ignore line: [ignoring duplicate directory "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/../../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/include"]
+        ignore line: [ignoring nonexistent directory "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot/Volumes/tools/aarch64-unknown-linux-gnu/aarch64-unknown-linux-gnu/sysroot/include"]
+        ignore line: [ignoring duplicate directory "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/../../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/include-fixed"]
+        ignore line: [ignoring duplicate directory "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/../../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/../../../../aarch64-unknown-linux-gnu/include"]
+        ignore line: [#include "..." search starts here:]
+        ignore line: [#include <...> search starts here:]
+        ignore line: [ /opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/../../../../aarch64-unknown-linux-gnu/include/c++/11.2.0]
+        ignore line: [ /opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/../../../../aarch64-unknown-linux-gnu/include/c++/11.2.0/aarch64-unknown-linux-gnu]
+        ignore line: [ /opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/../../../../aarch64-unknown-linux-gnu/include/c++/11.2.0/backward]
+        ignore line: [ /opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/include]
+        ignore line: [ /opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/include-fixed]
+        ignore line: [ /opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/../../../../aarch64-unknown-linux-gnu/include]
+        ignore line: [ /opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot/usr/include]
+        ignore line: [End of search list.]
+        ignore line: [GNU C++17 (GCC) version 11.2.0 (aarch64-unknown-linux-gnu)]
+        ignore line: [	compiled by GNU C version Apple LLVM 14.0.0 (clang-1400.0.29.102)  GMP version 6.2.1  MPFR version 4.1.0  MPC version 1.2.1  isl version isl-0.24-GMP]
+        ignore line: []
+        ignore line: [GGC heuristics: --param ggc-min-expand=100 --param ggc-min-heapsize=131072]
+        ignore line: [Compiler executable checksum: ebd75faa6347d758f99f1a42591ec5f3]
+        ignore line: [COLLECT_GCC_OPTIONS='-v' '-o' 'CMakeFiles/cmTC_c2a9e.dir/CMakeCXXCompilerABI.cpp.o' '-c' '-shared-libgcc' '-mlittle-endian' '-mabi=lp64' '-dumpdir' 'CMakeFiles/cmTC_c2a9e.dir/']
+        ignore line: [ /opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/../../../../aarch64-unknown-linux-gnu/bin/as -v -EL -mabi=lp64 -o CMakeFiles/cmTC_c2a9e.dir/CMakeCXXCompilerABI.cpp.o /var/folders/h1/d4d_b0s550jcxcwl2p2gfh1h0000gn/T//cc6fDVT5.s]
+        ignore line: [GNU assembler version 2.29.1 (aarch64-unknown-linux-gnu) using BFD version (GNU Binutils) 2.29.1]
+        ignore line: [COMPILER_PATH=/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../libexec/gcc/aarch64-unknown-linux-gnu/11.2.0/:/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../libexec/gcc/:/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/../../../../aarch64-unknown-linux-gnu/bin/]
+        ignore line: [LIBRARY_PATH=/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/aarch64-unknown-linux-gnu/11.2.0/:/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../lib/gcc/:/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot/lib/../lib64/:/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot/usr/lib/../lib64/:/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot/lib/:/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot/usr/lib/]
+        ignore line: [COLLECT_GCC_OPTIONS='-v' '-o' 'CMakeFiles/cmTC_c2a9e.dir/CMakeCXXCompilerABI.cpp.o' '-c' '-shared-libgcc' '-mlittle-endian' '-mabi=lp64' '-dumpdir' 'CMakeFiles/cmTC_c2a9e.dir/CMakeCXXCompilerABI.cpp.']
+        ignore line: [Linking CXX static library libcmTC_c2a9e.a]
+        ignore line: [/opt/homebrew/bin/cmake -P CMakeFiles/cmTC_c2a9e.dir/cmake_clean_target.cmake]
+        ignore line: [/opt/homebrew/bin/cmake -E cmake_link_script CMakeFiles/cmTC_c2a9e.dir/link.txt --verbose=1]
+        ignore line: [/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/aarch64-linux-gnu-ar qc libcmTC_c2a9e.a CMakeFiles/cmTC_c2a9e.dir/CMakeCXXCompilerABI.cpp.o]
+        ignore line: [/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/bin/aarch64-linux-gnu-ranlib libcmTC_c2a9e.a]
+        ignore line: []
+        ignore line: []
+        implicit libs: []
+        implicit objs: []
+        implicit dirs: []
+        implicit fwks: []
+      
+      
+  -
+    kind: "find-v1"
+    backtrace:
+      - "CMakeLists.txt:114 (find_library)"
+    mode: "library"
+    variable: "CURL_LIBRARY"
+    description: "Path to a library."
+    settings:
+      SearchFramework: "FIRST"
+      SearchAppBundle: "FIRST"
+      CMAKE_FIND_USE_CMAKE_PATH: true
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "curl"
+    candidate_directories:
+      - "/Users/me/Documents/GitHub/LoliAPP/jsapi/deps/x7/lib/"
+    found: "/Users/me/Documents/GitHub/LoliAPP/jsapi/deps/x7/lib/libcurl.so"
+    search_context:
+      ENV{PATH}:
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/opt/homebrew/bin"
+        - "/opt/homebrew/sbin"
+        - "/usr/local/bin"
+        - "/System/Cryptexes/App/usr/bin"
+        - "/usr/bin"
+        - "/bin"
+        - "/usr/sbin"
+        - "/sbin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin"
+        - "/opt/pkg/env/active/bin"
+        - "/opt/pmk/env/global/bin"
+        - "/Library/Apple/usr/bin"
+        - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override"
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/Users/me/.lmstudio/bin"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback"
+        - "/Applications/ChatGPT.app/Contents/Resources"
+        - "/Users/me/.lmstudio/bin"
+      CMAKE_INSTALL_PREFIX: "/usr/local"
+      CMAKE_SYSTEM_PREFIX_PATH:
+        - "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot/usr"
+        - "/usr/local"
+        - "/usr"
+        - "/"
+        - "/opt/homebrew"
+        - "/usr/local"
+        - "/usr/X11R6"
+        - "/usr/pkg"
+        - "/opt"
+      CMAKE_SYSTEM_LIBRARY_PATH:
+        - "/usr/lib/X11"
+      CMAKE_SYSROOT: "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot"
+      CMAKE_FIND_ROOT_PATH: "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu/libc;/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu/sysroot;/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu;/Users/me/Documents/GitHub/LoliAPP/jsapi/deps/x7/lib"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "CMakeLists.txt:115 (find_library)"
+    mode: "library"
+    variable: "SQLITE_LIBRARY"
+    description: "Path to a library."
+    settings:
+      SearchFramework: "FIRST"
+      SearchAppBundle: "FIRST"
+      CMAKE_FIND_USE_CMAKE_PATH: true
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "sqlite3"
+    candidate_directories:
+      - "/Users/me/Documents/GitHub/LoliAPP/jsapi/deps/x7/lib/"
+    found: "/Users/me/Documents/GitHub/LoliAPP/jsapi/deps/x7/lib/libsqlite3.so"
+    search_context:
+      ENV{PATH}:
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/opt/homebrew/bin"
+        - "/opt/homebrew/sbin"
+        - "/usr/local/bin"
+        - "/System/Cryptexes/App/usr/bin"
+        - "/usr/bin"
+        - "/bin"
+        - "/usr/sbin"
+        - "/sbin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin"
+        - "/opt/pkg/env/active/bin"
+        - "/opt/pmk/env/global/bin"
+        - "/Library/Apple/usr/bin"
+        - "/Users/me/.codex/tmp/arg0/codex-arg0HRntki"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override"
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/Users/me/.lmstudio/bin"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback"
+        - "/Applications/ChatGPT.app/Contents/Resources"
+        - "/Users/me/.lmstudio/bin"
+      CMAKE_INSTALL_PREFIX: "/usr/local"
+      CMAKE_SYSTEM_PREFIX_PATH:
+        - "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot/usr"
+        - "/usr/local"
+        - "/usr"
+        - "/"
+        - "/opt/homebrew"
+        - "/usr/local"
+        - "/usr/X11R6"
+        - "/usr/pkg"
+        - "/opt"
+      CMAKE_SYSTEM_LIBRARY_PATH:
+        - "/usr/lib/X11"
+      CMAKE_SYSROOT: "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot"
+      CMAKE_FIND_ROOT_PATH: "/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu/libc;/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu/sysroot;/opt/homebrew/opt/aarch64-unknown-linux-gnu@11.2.0/aarch64-unknown-linux-gnu;/Users/me/Documents/GitHub/LoliAPP/jsapi/deps/x7/lib"
+...
+
+---
+events:
+  -
+    kind: "find-v1"
+    backtrace:
+      - "CMakeLists.txt:140 (find_path)"
+    mode: "path"
+    variable: "FREETYPE2_INCLUDE_DIR"
+    description: "Path to a file."
+    settings:
+      SearchFramework: "FIRST"
+      SearchAppBundle: "FIRST"
+      CMAKE_FIND_USE_CMAKE_PATH: true
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "ft2build.h"
+    candidate_directories:
+      - "/Users/me/Library/Python/3.14/bin/freetype2/"
+      - "/Users/me/Library/Python/3.14/bin/"
+      - "/Users/me/.opencode/bin/freetype2/"
+      - "/Users/me/.opencode/bin/"
+      - "/Users/me/platform-tools/freetype2/"
+      - "/Users/me/platform-tools/"
+      - "/Users/me/.nvm/versions/node/v22.22.2/bin/freetype2/"
+      - "/Users/me/.nvm/versions/node/v22.22.2/bin/"
+      - "/Library/Frameworks/Python.framework/Versions/3.14/bin/freetype2/"
+      - "/Library/Frameworks/Python.framework/Versions/3.14/bin/"
+      - "/opt/homebrew/bin/freetype2/"
+      - "/opt/homebrew/bin/"
+      - "/opt/homebrew/sbin/freetype2/"
+      - "/opt/homebrew/sbin/"
+      - "/usr/local/bin/freetype2/"
+      - "/usr/local/bin/"
+      - "/System/Cryptexes/App/usr/bin/freetype2/"
+      - "/System/Cryptexes/App/usr/bin/"
+      - "/usr/bin/freetype2/"
+      - "/usr/bin/"
+      - "/bin/freetype2/"
+      - "/bin/"
+      - "/usr/sbin/freetype2/"
+      - "/usr/sbin/"
+      - "/sbin/freetype2/"
+      - "/sbin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/freetype2/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/freetype2/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/freetype2/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/"
+      - "/opt/pkg/env/active/bin/freetype2/"
+      - "/opt/pkg/env/active/bin/"
+      - "/opt/pmk/env/global/bin/freetype2/"
+      - "/opt/pmk/env/global/bin/"
+      - "/Library/Apple/usr/bin/freetype2/"
+      - "/Library/Apple/usr/bin/"
+      - "/Users/me/.codex/tmp/arg0/codex-arg09cvIvH/freetype2/"
+      - "/Users/me/.codex/tmp/arg0/codex-arg09cvIvH/"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override/freetype2/"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override/"
+      - "/Users/me/.lmstudio/bin/freetype2/"
+      - "/Users/me/.lmstudio/bin/"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback/freetype2/"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback/"
+      - "/Applications/ChatGPT.app/Contents/Resources/freetype2/"
+      - "/Applications/ChatGPT.app/Contents/Resources/"
+      - "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/aarch64-unknown-linux-gnu/sysroot/usr/include/freetype2/"
+      - "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/aarch64-unknown-linux-gnu/sysroot/usr/include/"
+      - "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/aarch64-unknown-linux-gnu/sysroot/usr/freetype2/"
+      - "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/aarch64-unknown-linux-gnu/sysroot/usr/"
+      - "/usr/local/include/freetype2/"
+      - "/usr/local/include/"
+      - "/usr/local/freetype2/"
+      - "/usr/local/"
+      - "/usr/include/freetype2/"
+      - "/usr/include/"
+      - "/usr/freetype2/"
+      - "/usr/"
+      - "/include/freetype2/"
+      - "/include/"
+      - "/opt/homebrew/include/freetype2/"
+      - "/opt/homebrew/include/"
+      - "/opt/homebrew/freetype2/"
+      - "/opt/homebrew/"
+      - "/usr/X11R6/include/freetype2/"
+      - "/usr/X11R6/include/"
+      - "/usr/X11R6/freetype2/"
+      - "/usr/X11R6/"
+      - "/usr/pkg/include/freetype2/"
+      - "/usr/pkg/include/"
+      - "/usr/pkg/freetype2/"
+      - "/usr/pkg/"
+      - "/opt/include/freetype2/"
+      - "/opt/include/"
+      - "/opt/freetype2/"
+      - "/opt/"
+      - "/usr/include/X11/freetype2/"
+      - "/usr/include/X11/"
+      - "/opt/homebrew/opt/freetype/include/freetype2/"
+      - "/opt/homebrew/opt/freetype/include/"
+      - "/opt/homebrew/include/freetype2/"
+      - "/opt/homebrew/include/"
+      - "/usr/local/include/freetype2/"
+      - "/usr/local/include/"
+      - "/usr/include/freetype2/"
+      - "/usr/include/"
+    searched_directories:
+      - "/Users/me/Library/Python/3.14/bin/freetype2/ft2build.h"
+      - "/Users/me/Library/Python/3.14/bin/ft2build.h"
+      - "/Users/me/.opencode/bin/freetype2/ft2build.h"
+      - "/Users/me/.opencode/bin/ft2build.h"
+      - "/Users/me/platform-tools/freetype2/ft2build.h"
+      - "/Users/me/platform-tools/ft2build.h"
+      - "/Users/me/.nvm/versions/node/v22.22.2/bin/freetype2/ft2build.h"
+      - "/Users/me/.nvm/versions/node/v22.22.2/bin/ft2build.h"
+      - "/Library/Frameworks/Python.framework/Versions/3.14/bin/freetype2/ft2build.h"
+      - "/Library/Frameworks/Python.framework/Versions/3.14/bin/ft2build.h"
+      - "/opt/homebrew/bin/freetype2/ft2build.h"
+      - "/opt/homebrew/bin/ft2build.h"
+      - "/opt/homebrew/sbin/freetype2/ft2build.h"
+      - "/opt/homebrew/sbin/ft2build.h"
+      - "/usr/local/bin/freetype2/ft2build.h"
+      - "/usr/local/bin/ft2build.h"
+      - "/System/Cryptexes/App/usr/bin/freetype2/ft2build.h"
+      - "/System/Cryptexes/App/usr/bin/ft2build.h"
+      - "/usr/bin/freetype2/ft2build.h"
+      - "/usr/bin/ft2build.h"
+      - "/bin/freetype2/ft2build.h"
+      - "/bin/ft2build.h"
+      - "/usr/sbin/freetype2/ft2build.h"
+      - "/usr/sbin/ft2build.h"
+      - "/sbin/freetype2/ft2build.h"
+      - "/sbin/ft2build.h"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/freetype2/ft2build.h"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/ft2build.h"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/freetype2/ft2build.h"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/ft2build.h"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/freetype2/ft2build.h"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/ft2build.h"
+      - "/opt/pkg/env/active/bin/freetype2/ft2build.h"
+      - "/opt/pkg/env/active/bin/ft2build.h"
+      - "/opt/pmk/env/global/bin/freetype2/ft2build.h"
+      - "/opt/pmk/env/global/bin/ft2build.h"
+      - "/Library/Apple/usr/bin/freetype2/ft2build.h"
+      - "/Library/Apple/usr/bin/ft2build.h"
+      - "/Users/me/.codex/tmp/arg0/codex-arg09cvIvH/freetype2/ft2build.h"
+      - "/Users/me/.codex/tmp/arg0/codex-arg09cvIvH/ft2build.h"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override/freetype2/ft2build.h"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override/ft2build.h"
+      - "/Users/me/.lmstudio/bin/freetype2/ft2build.h"
+      - "/Users/me/.lmstudio/bin/ft2build.h"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback/freetype2/ft2build.h"
+      - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback/ft2build.h"
+      - "/Applications/ChatGPT.app/Contents/Resources/freetype2/ft2build.h"
+      - "/Applications/ChatGPT.app/Contents/Resources/ft2build.h"
+      - "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/aarch64-unknown-linux-gnu/sysroot/usr/include/freetype2/ft2build.h"
+      - "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/aarch64-unknown-linux-gnu/sysroot/usr/include/ft2build.h"
+      - "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/aarch64-unknown-linux-gnu/sysroot/usr/freetype2/ft2build.h"
+      - "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/aarch64-unknown-linux-gnu/sysroot/usr/ft2build.h"
+      - "/usr/local/include/freetype2/ft2build.h"
+      - "/usr/local/include/ft2build.h"
+      - "/usr/local/freetype2/ft2build.h"
+      - "/usr/local/ft2build.h"
+      - "/usr/include/freetype2/ft2build.h"
+      - "/usr/include/ft2build.h"
+      - "/usr/freetype2/ft2build.h"
+      - "/usr/ft2build.h"
+      - "/include/freetype2/ft2build.h"
+      - "/include/ft2build.h"
+    found: "/opt/homebrew/include/freetype2/"
+    search_context:
+      ENV{PATH}:
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/opt/homebrew/bin"
+        - "/opt/homebrew/sbin"
+        - "/usr/local/bin"
+        - "/System/Cryptexes/App/usr/bin"
+        - "/usr/bin"
+        - "/bin"
+        - "/usr/sbin"
+        - "/sbin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin"
+        - "/opt/pkg/env/active/bin"
+        - "/opt/pmk/env/global/bin"
+        - "/Library/Apple/usr/bin"
+        - "/Users/me/.codex/tmp/arg0/codex-arg09cvIvH"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override"
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/Users/me/.lmstudio/bin"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback"
+        - "/Applications/ChatGPT.app/Contents/Resources"
+        - "/Users/me/.lmstudio/bin"
+      CMAKE_INSTALL_PREFIX: "/usr/local"
+      CMAKE_SYSTEM_PREFIX_PATH:
+        - "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot/usr"
+        - "/usr/local"
+        - "/usr"
+        - "/"
+        - "/opt/homebrew"
+        - "/usr/local"
+        - "/usr/X11R6"
+        - "/usr/pkg"
+        - "/opt"
+      CMAKE_SYSTEM_INCLUDE_PATH:
+        - "/usr/include/X11"
+      CMAKE_SYSROOT: "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot"
+      CMAKE_FIND_ROOT_PATH: "/opt/homebrew/aarch64-unknown-linux-gnu/libc;/opt/homebrew/aarch64-unknown-linux-gnu/sysroot;/opt/homebrew/aarch64-unknown-linux-gnu;/Users/me/Documents/GitHub/LoliAPP/jsapi/deps/x7/lib"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "CMakeLists.txt:152 (find_library)"
+    mode: "library"
+    variable: "RIME_LIBRARY"
+    description: "Path to a library."
+    settings:
+      SearchFramework: "FIRST"
+      SearchAppBundle: "FIRST"
+      CMAKE_FIND_USE_CMAKE_PATH: true
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "rime"
+    candidate_directories:
+      - "/private/tmp/rime-x7-prefix/lib/"
+    found: "/private/tmp/rime-x7-prefix/lib/librime.a"
+    search_context:
+      ENV{PATH}:
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/opt/homebrew/bin"
+        - "/opt/homebrew/sbin"
+        - "/usr/local/bin"
+        - "/System/Cryptexes/App/usr/bin"
+        - "/usr/bin"
+        - "/bin"
+        - "/usr/sbin"
+        - "/sbin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin"
+        - "/opt/pkg/env/active/bin"
+        - "/opt/pmk/env/global/bin"
+        - "/Library/Apple/usr/bin"
+        - "/Users/me/.codex/tmp/arg0/codex-arg09cvIvH"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override"
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/Users/me/.lmstudio/bin"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback"
+        - "/Applications/ChatGPT.app/Contents/Resources"
+        - "/Users/me/.lmstudio/bin"
+      CMAKE_INSTALL_PREFIX: "/usr/local"
+      CMAKE_SYSTEM_PREFIX_PATH:
+        - "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot/usr"
+        - "/usr/local"
+        - "/usr"
+        - "/"
+        - "/opt/homebrew"
+        - "/usr/local"
+        - "/usr/X11R6"
+        - "/usr/pkg"
+        - "/opt"
+      CMAKE_SYSTEM_LIBRARY_PATH:
+        - "/usr/lib/X11"
+      CMAKE_SYSROOT: "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot"
+      CMAKE_FIND_ROOT_PATH: "/opt/homebrew/aarch64-unknown-linux-gnu/libc;/opt/homebrew/aarch64-unknown-linux-gnu/sysroot;/opt/homebrew/aarch64-unknown-linux-gnu;/Users/me/Documents/GitHub/LoliAPP/jsapi/deps/x7/lib"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "CMakeLists.txt:153 (find_library)"
+    mode: "library"
+    variable: "RIME_BOOST_REGEX_LIBRARY"
+    description: "Path to a library."
+    settings:
+      SearchFramework: "FIRST"
+      SearchAppBundle: "FIRST"
+      CMAKE_FIND_USE_CMAKE_PATH: true
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "boost_regex"
+    candidate_directories:
+      - "/private/tmp/rime-x7-prefix/lib/"
+    found: "/private/tmp/rime-x7-prefix/lib/libboost_regex.a"
+    search_context:
+      ENV{PATH}:
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/opt/homebrew/bin"
+        - "/opt/homebrew/sbin"
+        - "/usr/local/bin"
+        - "/System/Cryptexes/App/usr/bin"
+        - "/usr/bin"
+        - "/bin"
+        - "/usr/sbin"
+        - "/sbin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin"
+        - "/opt/pkg/env/active/bin"
+        - "/opt/pmk/env/global/bin"
+        - "/Library/Apple/usr/bin"
+        - "/Users/me/.codex/tmp/arg0/codex-arg09cvIvH"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override"
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/Users/me/.lmstudio/bin"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback"
+        - "/Applications/ChatGPT.app/Contents/Resources"
+        - "/Users/me/.lmstudio/bin"
+      CMAKE_INSTALL_PREFIX: "/usr/local"
+      CMAKE_SYSTEM_PREFIX_PATH:
+        - "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot/usr"
+        - "/usr/local"
+        - "/usr"
+        - "/"
+        - "/opt/homebrew"
+        - "/usr/local"
+        - "/usr/X11R6"
+        - "/usr/pkg"
+        - "/opt"
+      CMAKE_SYSTEM_LIBRARY_PATH:
+        - "/usr/lib/X11"
+      CMAKE_SYSROOT: "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot"
+      CMAKE_FIND_ROOT_PATH: "/opt/homebrew/aarch64-unknown-linux-gnu/libc;/opt/homebrew/aarch64-unknown-linux-gnu/sysroot;/opt/homebrew/aarch64-unknown-linux-gnu;/Users/me/Documents/GitHub/LoliAPP/jsapi/deps/x7/lib"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "CMakeLists.txt:154 (find_library)"
+    mode: "library"
+    variable: "RIME_LEVELDB_LIBRARY"
+    description: "Path to a library."
+    settings:
+      SearchFramework: "FIRST"
+      SearchAppBundle: "FIRST"
+      CMAKE_FIND_USE_CMAKE_PATH: true
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "leveldb"
+    candidate_directories:
+      - "/private/tmp/rime-x7-prefix/lib/"
+    found: "/private/tmp/rime-x7-prefix/lib/libleveldb.a"
+    search_context:
+      ENV{PATH}:
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/opt/homebrew/bin"
+        - "/opt/homebrew/sbin"
+        - "/usr/local/bin"
+        - "/System/Cryptexes/App/usr/bin"
+        - "/usr/bin"
+        - "/bin"
+        - "/usr/sbin"
+        - "/sbin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin"
+        - "/opt/pkg/env/active/bin"
+        - "/opt/pmk/env/global/bin"
+        - "/Library/Apple/usr/bin"
+        - "/Users/me/.codex/tmp/arg0/codex-arg09cvIvH"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override"
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/Users/me/.lmstudio/bin"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback"
+        - "/Applications/ChatGPT.app/Contents/Resources"
+        - "/Users/me/.lmstudio/bin"
+      CMAKE_INSTALL_PREFIX: "/usr/local"
+      CMAKE_SYSTEM_PREFIX_PATH:
+        - "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot/usr"
+        - "/usr/local"
+        - "/usr"
+        - "/"
+        - "/opt/homebrew"
+        - "/usr/local"
+        - "/usr/X11R6"
+        - "/usr/pkg"
+        - "/opt"
+      CMAKE_SYSTEM_LIBRARY_PATH:
+        - "/usr/lib/X11"
+      CMAKE_SYSROOT: "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot"
+      CMAKE_FIND_ROOT_PATH: "/opt/homebrew/aarch64-unknown-linux-gnu/libc;/opt/homebrew/aarch64-unknown-linux-gnu/sysroot;/opt/homebrew/aarch64-unknown-linux-gnu;/Users/me/Documents/GitHub/LoliAPP/jsapi/deps/x7/lib"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "CMakeLists.txt:155 (find_library)"
+    mode: "library"
+    variable: "RIME_MARISA_LIBRARY"
+    description: "Path to a library."
+    settings:
+      SearchFramework: "FIRST"
+      SearchAppBundle: "FIRST"
+      CMAKE_FIND_USE_CMAKE_PATH: true
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "marisa"
+    candidate_directories:
+      - "/private/tmp/rime-x7-prefix/lib/"
+    found: "/private/tmp/rime-x7-prefix/lib/libmarisa.a"
+    search_context:
+      ENV{PATH}:
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/opt/homebrew/bin"
+        - "/opt/homebrew/sbin"
+        - "/usr/local/bin"
+        - "/System/Cryptexes/App/usr/bin"
+        - "/usr/bin"
+        - "/bin"
+        - "/usr/sbin"
+        - "/sbin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin"
+        - "/opt/pkg/env/active/bin"
+        - "/opt/pmk/env/global/bin"
+        - "/Library/Apple/usr/bin"
+        - "/Users/me/.codex/tmp/arg0/codex-arg09cvIvH"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override"
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/Users/me/.lmstudio/bin"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback"
+        - "/Applications/ChatGPT.app/Contents/Resources"
+        - "/Users/me/.lmstudio/bin"
+      CMAKE_INSTALL_PREFIX: "/usr/local"
+      CMAKE_SYSTEM_PREFIX_PATH:
+        - "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot/usr"
+        - "/usr/local"
+        - "/usr"
+        - "/"
+        - "/opt/homebrew"
+        - "/usr/local"
+        - "/usr/X11R6"
+        - "/usr/pkg"
+        - "/opt"
+      CMAKE_SYSTEM_LIBRARY_PATH:
+        - "/usr/lib/X11"
+      CMAKE_SYSROOT: "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot"
+      CMAKE_FIND_ROOT_PATH: "/opt/homebrew/aarch64-unknown-linux-gnu/libc;/opt/homebrew/aarch64-unknown-linux-gnu/sysroot;/opt/homebrew/aarch64-unknown-linux-gnu;/Users/me/Documents/GitHub/LoliAPP/jsapi/deps/x7/lib"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "CMakeLists.txt:156 (find_library)"
+    mode: "library"
+    variable: "RIME_OPENCC_LIBRARY"
+    description: "Path to a library."
+    settings:
+      SearchFramework: "FIRST"
+      SearchAppBundle: "FIRST"
+      CMAKE_FIND_USE_CMAKE_PATH: true
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "opencc"
+    candidate_directories:
+      - "/private/tmp/rime-x7-prefix/lib/"
+    found: "/private/tmp/rime-x7-prefix/lib/libopencc.a"
+    search_context:
+      ENV{PATH}:
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/opt/homebrew/bin"
+        - "/opt/homebrew/sbin"
+        - "/usr/local/bin"
+        - "/System/Cryptexes/App/usr/bin"
+        - "/usr/bin"
+        - "/bin"
+        - "/usr/sbin"
+        - "/sbin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin"
+        - "/opt/pkg/env/active/bin"
+        - "/opt/pmk/env/global/bin"
+        - "/Library/Apple/usr/bin"
+        - "/Users/me/.codex/tmp/arg0/codex-arg09cvIvH"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override"
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/Users/me/.lmstudio/bin"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback"
+        - "/Applications/ChatGPT.app/Contents/Resources"
+        - "/Users/me/.lmstudio/bin"
+      CMAKE_INSTALL_PREFIX: "/usr/local"
+      CMAKE_SYSTEM_PREFIX_PATH:
+        - "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot/usr"
+        - "/usr/local"
+        - "/usr"
+        - "/"
+        - "/opt/homebrew"
+        - "/usr/local"
+        - "/usr/X11R6"
+        - "/usr/pkg"
+        - "/opt"
+      CMAKE_SYSTEM_LIBRARY_PATH:
+        - "/usr/lib/X11"
+      CMAKE_SYSROOT: "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot"
+      CMAKE_FIND_ROOT_PATH: "/opt/homebrew/aarch64-unknown-linux-gnu/libc;/opt/homebrew/aarch64-unknown-linux-gnu/sysroot;/opt/homebrew/aarch64-unknown-linux-gnu;/Users/me/Documents/GitHub/LoliAPP/jsapi/deps/x7/lib"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "CMakeLists.txt:157 (find_library)"
+    mode: "library"
+    variable: "RIME_YAML_LIBRARY"
+    description: "Path to a library."
+    settings:
+      SearchFramework: "FIRST"
+      SearchAppBundle: "FIRST"
+      CMAKE_FIND_USE_CMAKE_PATH: true
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "yaml-cpp"
+    candidate_directories:
+      - "/private/tmp/rime-x7-prefix/lib/"
+    found: "/private/tmp/rime-x7-prefix/lib/libyaml-cpp.a"
+    search_context:
+      ENV{PATH}:
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/opt/homebrew/bin"
+        - "/opt/homebrew/sbin"
+        - "/usr/local/bin"
+        - "/System/Cryptexes/App/usr/bin"
+        - "/usr/bin"
+        - "/bin"
+        - "/usr/sbin"
+        - "/sbin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin"
+        - "/opt/pkg/env/active/bin"
+        - "/opt/pmk/env/global/bin"
+        - "/Library/Apple/usr/bin"
+        - "/Users/me/.codex/tmp/arg0/codex-arg09cvIvH"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override"
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/Users/me/.lmstudio/bin"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback"
+        - "/Applications/ChatGPT.app/Contents/Resources"
+        - "/Users/me/.lmstudio/bin"
+      CMAKE_INSTALL_PREFIX: "/usr/local"
+      CMAKE_SYSTEM_PREFIX_PATH:
+        - "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot/usr"
+        - "/usr/local"
+        - "/usr"
+        - "/"
+        - "/opt/homebrew"
+        - "/usr/local"
+        - "/usr/X11R6"
+        - "/usr/pkg"
+        - "/opt"
+      CMAKE_SYSTEM_LIBRARY_PATH:
+        - "/usr/lib/X11"
+      CMAKE_SYSROOT: "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot"
+      CMAKE_FIND_ROOT_PATH: "/opt/homebrew/aarch64-unknown-linux-gnu/libc;/opt/homebrew/aarch64-unknown-linux-gnu/sysroot;/opt/homebrew/aarch64-unknown-linux-gnu;/Users/me/Documents/GitHub/LoliAPP/jsapi/deps/x7/lib"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "CMakeLists.txt:158 (find_library)"
+    mode: "library"
+    variable: "RIME_MINIZ_LIBRARY"
+    description: "Path to a library."
+    settings:
+      SearchFramework: "FIRST"
+      SearchAppBundle: "FIRST"
+      CMAKE_FIND_USE_CMAKE_PATH: true
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "miniz"
+    candidate_directories:
+      - "/private/tmp/rime-x7-prefix/lib/"
+    found: "/private/tmp/rime-x7-prefix/lib/libminiz.a"
+    search_context:
+      ENV{PATH}:
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/opt/homebrew/bin"
+        - "/opt/homebrew/sbin"
+        - "/usr/local/bin"
+        - "/System/Cryptexes/App/usr/bin"
+        - "/usr/bin"
+        - "/bin"
+        - "/usr/sbin"
+        - "/sbin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin"
+        - "/opt/pkg/env/active/bin"
+        - "/opt/pmk/env/global/bin"
+        - "/Library/Apple/usr/bin"
+        - "/Users/me/.codex/tmp/arg0/codex-arg09cvIvH"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override"
+        - "/Users/me/Library/Python/3.14/bin"
+        - "/Users/me/.opencode/bin"
+        - "/Users/me/platform-tools"
+        - "/Users/me/.nvm/versions/node/v22.22.2/bin"
+        - "/Library/Frameworks/Python.framework/Versions/3.14/bin"
+        - "/Users/me/.lmstudio/bin"
+        - "/Users/me/.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/fallback"
+        - "/Applications/ChatGPT.app/Contents/Resources"
+        - "/Users/me/.lmstudio/bin"
+      CMAKE_INSTALL_PREFIX: "/usr/local"
+      CMAKE_SYSTEM_PREFIX_PATH:
+        - "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot/usr"
+        - "/usr/local"
+        - "/usr"
+        - "/"
+        - "/opt/homebrew"
+        - "/usr/local"
+        - "/usr/X11R6"
+        - "/usr/pkg"
+        - "/opt"
+      CMAKE_SYSTEM_LIBRARY_PATH:
+        - "/usr/lib/X11"
+      CMAKE_SYSROOT: "/opt/homebrew/Cellar/aarch64-unknown-linux-gnu@11.2.0/11.2.0_1/toolchain/bin/../aarch64-unknown-linux-gnu/sysroot"
+      CMAKE_FIND_ROOT_PATH: "/opt/homebrew/aarch64-unknown-linux-gnu/libc;/opt/homebrew/aarch64-unknown-linux-gnu/sysroot;/opt/homebrew/aarch64-unknown-linux-gnu;/Users/me/Documents/GitHub/LoliAPP/jsapi/deps/x7/lib"
+...

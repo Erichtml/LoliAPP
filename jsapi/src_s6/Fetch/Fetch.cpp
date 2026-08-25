@@ -2,6 +2,7 @@
 #include "CurlRuntime.hpp"
 #include "loli_log.h"
 #include <algorithm>
+#include <cctype>
 #include <iostream>
 #include <cstring>
 #include <random>
@@ -174,7 +175,24 @@ static size_t HeaderCallback(char* buffer, size_t size, size_t nitems, void* use
         trim(val);
         
         if (!key.empty()) {
-            (*headers)[key] = val;
+            std::string lowerKey = key;
+            std::transform(lowerKey.begin(), lowerKey.end(), lowerKey.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            auto existing = headers->end();
+            for (auto it = headers->begin(); it != headers->end(); ++it) {
+                std::string existingKey = it->first;
+                std::transform(existingKey.begin(), existingKey.end(), existingKey.begin(),
+                               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                if (existingKey == lowerKey) { existing = it; break; }
+            }
+            if (existing != headers->end()) {
+                if (lowerKey == "set-cookie" && !existing->second.empty() && !val.empty())
+                    existing->second.append("\n").append(val);
+                else
+                    existing->second = val;
+            } else {
+                (*headers)[key] = val;
+            }
         }
     }
     return size * nitems;

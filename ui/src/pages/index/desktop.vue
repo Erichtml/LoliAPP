@@ -516,6 +516,11 @@ export default {
     onShow() {
       this.logDesktopTrace('page_on_show');
       clearDesktopActivity(this);
+      // A directly opened Chaty page may temporarily own the singleton native
+      // engine. Rebind the normal desktop background controller when returning.
+      if (this.chatyBgEnabled && !this.chatyBgConnected && !this._chatyBgConnecting && this.initChatyBackground) {
+        this.initChatyBackground(null);
+      }
       if (typeof this.restoreState === 'function') {
         this.restoreState();
       }
