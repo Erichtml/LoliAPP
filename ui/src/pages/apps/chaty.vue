@@ -387,7 +387,7 @@
 import { CHATY_AVATAR_URL, CHATY_WS_URL } from '../../res/base.js';
 import { clearDesktopActivity, markDesktopActivity } from '../../res/activity-status.js';
 
-import { chatyMixin, chatyBgMixin } from '../../res/chaty.js';
+import { chatyMixin, chatyBgMixin, chatyIsSelfId, stripChatyDeviceSuffix } from '../../res/chaty.js';
 
 var CHATY_MEME_TOKEN_PREFIX = '[CHATY_MEME:';
 var CHATY_MEMES = [

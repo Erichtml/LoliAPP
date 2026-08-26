@@ -97,13 +97,13 @@ function normalizeBatteryStatus(value) {
   return text.replace(/[^0-9A-Za-z _/-]/g, '').slice(0, 32);
 }
 
-function stripChatyDeviceSuffix(id) {
+export function stripChatyDeviceSuffix(id) {
   // 去掉设备后缀 _rk/_a/_cvi（mac 登录时服务器回推的 user_id 是纯 mac，
   // 而本机 selfId 带 _rk 后缀，直接 === 永远判不成自己）
   return String(id || '').trim().replace(/_(rk|a|cvi)$/i, '');
 }
 
-function chatyIsSelfId(senderId, selfId) {
+export function chatyIsSelfId(senderId, selfId) {
   var s = String(senderId || '').trim();
   var self = String(selfId || '').trim();
   if (!s || !self) return false;
