@@ -1527,7 +1527,14 @@ export const chatyMixin = {
       return value;
     },
 
-    getChatyDeviceTag: function (id) {
+    getChatyDeviceTag: function (id, deviceType) {
+      var dt = String(deviceType || '').trim().toLowerCase();
+      if (dt) {
+        if (dt === 'rk') return 'rk';
+        if (dt === 'cvi') return 'cvi';
+        if (dt === 'android' || dt === 'a') return 'Android';
+        return dt;
+      }
       var value = String(id || '').trim();
       if (!value) return '';
       if (/_rk$/i.test(value)) return 'rk';
@@ -1817,6 +1824,7 @@ export const chatyMixin = {
           battery: u.battery !== undefined ? u.battery : -1,
           batteryStatus: u.battery_status || '',
           activityStatus: u.activity_status || '',
+          deviceType: u.device_type || '',
           online: u.online === true
         };
       }
@@ -1840,7 +1848,8 @@ export const chatyMixin = {
           user_id: uid,
           nickname: user.nickname || uid,
           avatar: user.avatar || '',
-          remark: ''
+          remark: '',
+          device_type: user.device_type || ''
         };
         
         var info = map[uid];
@@ -1943,6 +1952,7 @@ export const chatyMixin = {
             msgId: msgId,
             senderName: senderName, senderId: senderId,
             senderAvatar: normalizeChatyAvatarUrl(msgData.sender_avatar || msgData.avatar || (msgData.sender && msgData.sender.avatar)),
+            senderDeviceType: (msgData.sender && msgData.sender.device_type) || '',
             text: msgData.recalled ? '消息已撤回' : textPreview,
             parts: null, raw: msgData.recalled ? '' : rawMsg, time: time, isSelf: isSelf,
             recalled: msgData.recalled === true
@@ -2084,6 +2094,7 @@ export const chatyMixin = {
         msgId: msgId !== undefined && msgId !== null ? String(msgId) : null,
         senderName: senderName, senderId: senderId,
         senderAvatar: normalizeChatyAvatarUrl((data.sender && data.sender.avatar) || data.sender_avatar || data.avatar),
+        senderDeviceType: (data.sender && data.sender.device_type) || '',
         text: textPreview, parts: null, raw: rawMsg, time: time, isSelf: false
       };
       if (isSelf) {
@@ -4657,7 +4668,14 @@ export const chatyBgMixin = {
       return value;
     },
 
-    getChatyDeviceTag: function (id) {
+    getChatyDeviceTag: function (id, deviceType) {
+      var dt = String(deviceType || '').trim().toLowerCase();
+      if (dt) {
+        if (dt === 'rk') return 'rk';
+        if (dt === 'cvi') return 'cvi';
+        if (dt === 'android' || dt === 'a') return 'Android';
+        return dt;
+      }
       var value = String(id || '').trim();
       if (!value) return '';
       if (/_rk$/i.test(value)) return 'rk';

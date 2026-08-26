@@ -35,7 +35,7 @@
             </div>
             <div class="c-body">
               <div class="c-row1">
-                <text class="device-tag" v-if="c.type === 'private' && !isSelfId(c.id) && getChatyDeviceTag(c.id)">{{ getChatyDeviceTag(c.id) }}</text>
+                <text class="device-tag" v-if="c.type === 'private' && !isSelfId(c.id) && getChatyDeviceTag(c.id, c.deviceType || friendDeviceTypeOf(c.id))">{{ getChatyDeviceTag(c.id, c.deviceType || friendDeviceTypeOf(c.id)) }}</text>
                 <text class="c-name">{{ c.name }}</text>
                 <text class="c-time">{{ fmtTime(c.lastTime) }}</text>
               </div>
@@ -78,7 +78,7 @@
             </div>
             <div class="c-body">
               <div class="c-row1">
-                <text class="device-tag" v-if="!isSelfId(f.user_id) && getChatyDeviceTag(f.user_id)">{{ getChatyDeviceTag(f.user_id) }}</text>
+                <text class="device-tag" v-if="!isSelfId(f.user_id) && getChatyDeviceTag(f.user_id, f.device_type)">{{ getChatyDeviceTag(f.user_id, f.device_type) }}</text>
                 <text class="c-name">{{ f.remark || f.nickname || f.user_id }}</text>
               </div>
               <text class="c-preview">{{ formatFriendStatusText(f) }}</text>
@@ -128,7 +128,7 @@
             </div>
             <div :class="['msg-content', m.isSelf ? 'msg-content-self' : 'msg-content-other']">
               <div v-if="!m.isSelf && currentChat.type === 'group' && !msgRowFlags[i].cont" class="msg-sender-row">
-                <text class="device-tag" v-if="!isSelfId(m.senderId) && getChatyDeviceTag(m.senderId)">{{ getChatyDeviceTag(m.senderId) }}</text>
+                <text class="device-tag" v-if="!isSelfId(m.senderId) && getChatyDeviceTag(m.senderId, m.senderDeviceType)">{{ getChatyDeviceTag(m.senderId, m.senderDeviceType) }}</text>
                 <text class="msg-sender">{{ m.senderName }}</text>
               </div>
               
@@ -754,6 +754,21 @@ export default {
   },
 
   methods: {
+    friendDeviceTypeOf: function (id) {
+      var sid = String(id || '');
+      if (this.onlineUsers && this.onlineUsers[sid] && this.onlineUsers[sid].deviceType) {
+        return this.onlineUsers[sid].deviceType;
+      }
+      if (Array.isArray(this.friendList)) {
+        for (var i = 0; i < this.friendList.length; i++) {
+          if (String(this.friendList[i].user_id) === sid && this.friendList[i].device_type) {
+            return this.friendList[i].device_type;
+          }
+        }
+      }
+      return '';
+    },
+
     isSelfId: function (id) {
       return chatyIsSelfId(id, this.selfId);
     },
