@@ -709,6 +709,34 @@ function appendChatyBgStoredMessage(dbase, chatType, chatId, msgObj) {
     if (!m) continue;
     if (idStr && m.msgId === idStr) return false;
     if (!idStr && m.time === msgObj.time && m.senderId === msgObj.senderId && m.raw === msgObj.raw) return false;
+    // 自己发的消息回执 reconcile：原消息还在 sending 状态（msgId 未被
+    // handleSendAck 更新到后台 DB），用 isSelf + raw/text 相似 + 时间窗
+    // 匹配，找到就原地更新而非 append，避免下方重复出现一条
+    if (msgObj.isSelf && m.isSelf && m.sendStatus === 'sending') {
+      var sameRaw = m.raw && msgObj.raw && m.raw === msgObj.raw;
+      var sameText = m.text === msgObj.text;
+      var timeGap = Math.abs((m.time || 0) - (msgObj.time || 0));
+      if ((sameRaw || sameText) && timeGap <= 30) {
+        m.msgId = msgObj.msgId || m.msgId || null;
+        m.senderName = msgObj.senderName || m.senderName;
+        m.senderId = msgObj.senderId || m.senderId;
+        m.text = msgObj.text || m.text;
+        m.raw = msgObj.raw || m.raw;
+        m.time = msgObj.time || m.time;
+        m.sendStatus = 'sent';
+        delete m.sendError;
+        shard[k] = m;
+        try { dbase.write(buildChatyMessageShardKey(chatType, chatId, latest), shard); } catch (e) {}
+        writeChatyMessageMeta(dbase, chatType, chatId, {
+          version: 2,
+          shardSize: CHATY_MESSAGE_SHARD_SIZE,
+          latestShard: latest,
+          totalMessages: parseInt(meta.totalMessages, 10) || 0,
+          updatedAt: Date.now()
+        });
+        return true;
+      }
+    }
   }
   if (latest < 0) {
     latest = 0;
