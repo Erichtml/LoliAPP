@@ -6,8 +6,10 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <condition_variable>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <experimental/filesystem>
@@ -348,6 +350,22 @@ public:
         }
         state_ = EngineState::Idle;
         errorCategory_.clear();
+        // 停异步 worker 并释放回调（async worker 为 detached，置标志让其尽快退出）
+        stopWorker_.store(true);
+        jobCv_.notify_all();
+        if (stateCbCtx_ && stateCbFunc_ != JS_UNDEFINED)
+            JS_FreeValue(stateCbCtx_, stateCbFunc_);
+        stateCbCtx_ = nullptr;
+        stateCbFunc_ = JS_UNDEFINED;
+        {
+            std::lock_guard<std::mutex> l(jobMutex_);
+            jobs_.clear();
+        }
+        {
+            std::lock_guard<std::mutex> l(pushMutex_);
+            pendingStates_.clear();
+            pushScheduled_ = false;
+        }
     }
 
     // 旧 API 兼容：search 返回候选词字符串数组
@@ -392,6 +410,36 @@ public:
         if (!errorCategory_.empty()) ss << " Err:" << errorCategory_;
         ss << " Version:" << kDataVersion;
         return ss.str();
+    }
+
+    // ---- 异步事件化（参考 Chaty 事件模型）----
+    // JS 线程只能通过 submit* 投递操作，重逻辑全在 worker 线程，
+    // 从而把 Rime 全量切分的同步阻塞移出 JS 线程。
+
+    void SetEnv(JQUTIL_NS::JQTemplateEnv* env) {
+        spellEnv_ = env;
+    }
+
+    bool AsyncMode() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return stateCbFunc_ != JS_UNDEFINED;
+    }
+
+    void SetStateCallback(JSContext* ctx, JSValue cb) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (stateCbCtx_ && stateCbFunc_ != JS_UNDEFINED)
+            JS_FreeValue(stateCbCtx_, stateCbFunc_);
+        stateCbCtx_ = ctx;
+        stateCbFunc_ = cb;
+        if (stateCbFunc_ != JS_UNDEFINED) StartAsyncWorkerLocked();
+    }
+
+    // 投递按键操作；开启异步时返回 true（真实状态经回调推送），否则 false（走同步回退）
+    bool SubmitKey(const std::string& token, int key, int modifiers) {
+        if (!AsyncMode()) return false;
+        AsyncJob j; j.kind = 0; j.token = token; j.a = key; j.b = modifiers;
+        EnqueueJob(std::move(j));
+        return true;
     }
 
 private:
@@ -556,6 +604,198 @@ private:
         return object;
     }
 
+    // ------------------------------------------------------------
+    // 异步 worker 私有实现（操作串行、结果以 JSON 推回 JS）
+    // ------------------------------------------------------------
+    struct AsyncJob {
+        int kind = 0;   // 0=processKey 1=select 2=changePage 3=clear
+        std::string token;
+        int a = 0;      // keyCode / index
+        int b = 0;      // modifiers / backward
+    };
+
+    void EnqueueJob(AsyncJob&& job) {
+        {
+            std::lock_guard<std::mutex> lock(jobMutex_);
+            jobs_.push_back(std::move(job));
+        }
+        jobCv_.notify_one();
+    }
+
+    void StartAsyncWorkerLocked() {
+        if (workerRunning_.load()) return;
+        stopWorker_.store(false);
+        workerRunning_.store(true);
+        std::thread t([this]() { WorkerLoop(); });
+        t.detach();
+    }
+
+    static std::string JsonEscape(const std::string& s) {
+        // 词条/注释可能含控制字符（如换行、TAB），若不转义会让整段 JSON 解析失败，
+        // 导致 JS_ParseJSON 返回 NULL、回调整批丢弃、候选区无响应。
+        if (s.find_first_of("\"\\\n\r\t") == std::string::npos) {
+            bool hasControl = false;
+            for (unsigned char c : s) if (c < 0x20) { hasControl = true; break; }
+            if (!hasControl) return s;
+        }
+        static const char* kHex = "0123456789abcdef";
+        std::string out;
+        out.reserve(s.size() + 32);
+        for (unsigned char c : s) {
+            switch (c) {
+                case '"':  out += "\\\""; break;
+                case '\\': out += "\\\\"; break;
+                case '\n': out += "\\n"; break;
+                case '\r': out += "\\r"; break;
+                case '\t': out += "\\t"; break;
+                default:
+                    if (c < 0x20) {
+                        out += "\\u00";
+                        out.push_back(kHex[(c >> 4) & 0xF]);
+                        out.push_back(kHex[c & 0xF]);
+                    } else {
+                        out.push_back(static_cast<char>(c));
+                    }
+            }
+        }
+        return out;
+    }
+
+    void WorkerLoop() {
+        for (;;) {
+            AsyncJob job;
+            {
+                std::unique_lock<std::mutex> lock(jobMutex_);
+                while (jobs_.empty()) {
+                    if (stopWorker_.load()) { workerRunning_.store(false); return; }
+                    jobCv_.wait(lock);
+                }
+                job = jobs_.front();
+                jobs_.pop_front();
+            }
+            bool handled = false;
+            {
+                std::lock_guard<std::mutex> lock(mutex_);   // 串行访问 Rime 会话
+                auto it = sessions_.find(job.token);
+                if (ReadySession(it)) {
+                    if (job.kind == 0) {
+                        RimeContext ctxPeek = {};
+                        RIME_STRUCT_INIT(RimeContext, ctxPeek);
+                        if (api_->get_context(it->second.nativeId, &ctxPeek)) {
+                            if (ctxPeek.composition.preedit &&
+                                strlen(ctxPeek.composition.preedit) >= 12) {
+                                if (api_->select_candidate_on_current_page)
+                                    api_->select_candidate_on_current_page(it->second.nativeId, 0);
+                                else if (api_->select_candidate)
+                                    api_->select_candidate(it->second.nativeId, 0);
+                            }
+                            api_->free_context(&ctxPeek);
+                        }
+                        handled = api_->process_key(it->second.nativeId, job.a, job.b);
+                    } else if (job.kind == 1) {
+                        int idx = job.a;
+                        handled = idx >= 0 && idx < 20 && (api_->select_candidate_on_current_page
+                            ? api_->select_candidate_on_current_page(it->second.nativeId, static_cast<size_t>(idx))
+                            : api_->select_candidate(it->second.nativeId, static_cast<size_t>(idx)));
+                    } else if (job.kind == 2) {
+                        handled = api_->change_page && api_->change_page(it->second.nativeId, job.b == 1);
+                    } else if (job.kind == 3) {
+                        api_->clear_composition(it->second.nativeId);
+                        handled = true;
+                    }
+                }
+                std::string json = DumpStateJsonLocked(job.token, handled);
+                PushStateToJs(job.token, json);
+            }
+        }
+    }
+
+    std::string DumpStateJsonLocked(const std::string& token, bool handled) {
+        std::stringstream ss;
+        ss << "{\"handled\":" << (handled ? "true" : "false")
+           << ",\"sid\":\"" << JsonEscape(token) << "\"";
+        auto it = sessions_.find(token);
+        if (it == sessions_.end() || !ReadySession(it)) {
+            ss << ",\"composition\":\"\",\"cursor\":0,\"candidates\":[],\"page\":0,"
+                  "\"isLastPage\":true,\"highlightedIndex\":-1";
+        } else {
+            RimeCommit commit = {};
+            RIME_STRUCT_INIT(RimeCommit, commit);
+            if (api_->get_commit(it->second.nativeId, &commit)) {
+                if (commit.text) ss << ",\"commit\":\"" << JsonEscape(std::string(commit.text).substr(0, 1024)) << "\"";
+                api_->free_commit(&commit);
+            }
+            RimeContext context = {};
+            RIME_STRUCT_INIT(RimeContext, context);
+            if (api_->get_context(it->second.nativeId, &context)) {
+                std::string composition = context.composition.preedit ? context.composition.preedit : "";
+                ss << ",\"composition\":\"" << JsonEscape(composition.substr(0, 256)) << "\"";
+                ss << ",\"cursor\":" << std::max(0, context.composition.cursor_pos);
+                int count = std::max(0, std::min(20, context.menu.num_candidates));
+                ss << ",\"candidates\":[";
+                for (int i = 0; i < count; i++) {
+                    if (i) ss << ",";
+                    std::string text = context.menu.candidates[i].text ? context.menu.candidates[i].text : "";
+                    std::string comment = context.menu.candidates[i].comment ? context.menu.candidates[i].comment : "";
+                    ss << "{\"text\":\"" << JsonEscape(text.substr(0, 256))
+                       << "\",\"comment\":\"" << JsonEscape(comment.substr(0, 128))
+                       << "\",\"index\":" << i << "}";
+                }
+                ss << "]";
+                ss << ",\"page\":" << std::max(0, context.menu.page_no);
+                ss << ",\"isLastPage\":" << (context.menu.is_last_page ? "true" : "false");
+                ss << ",\"highlightedIndex\":" << std::max(0, context.menu.highlighted_candidate_index);
+                api_->free_context(&context);
+            } else {
+                ss << ",\"composition\":\"\",\"cursor\":0,\"candidates\":[],\"page\":0,"
+                      "\"isLastPage\":true,\"highlightedIndex\":-1";
+            }
+        }
+        ss << "}";
+        return ss.str();
+    }
+
+    void PushStateToJs(const std::string& token, const std::string& json) {
+        bool doPost = false;
+        {
+            std::lock_guard<std::mutex> lock(pushMutex_);
+            pendingStates_.push_back(json);
+            if (!pushScheduled_) { pushScheduled_ = true; doPost = true; }
+        }
+        if (!doPost) return;
+        JQuick::sp<JQUTIL_NS::JQTemplateEnv> env = spellEnv_;
+        if (env == NULL) { pushScheduled_ = false; return; }
+        env->postJSThread([this]() { DispatchStates(); });
+    }
+
+    void DispatchStates() {
+        std::vector<std::string> states;
+        {
+            std::lock_guard<std::mutex> lock(pushMutex_);
+            pushScheduled_ = false;
+            if (pendingStates_.empty()) return;
+            states.swap(pendingStates_);
+        }
+        JSContext* ctx = nullptr;
+        JSValue func = JS_UNDEFINED;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            ctx = stateCbCtx_;
+            if (!ctx || stateCbFunc_ == JS_UNDEFINED) return;
+            func = JS_DupValue(ctx, stateCbFunc_);
+        }
+        JSValue arr = JS_NewArray(ctx);
+        for (size_t i = 0; i < states.size(); i++) {
+            JSValue data = JS_ParseJSON(ctx, states[i].c_str(), states[i].size(), "<rime>");
+            if (JS_IsException(data)) data = JS_NULL;
+            JS_SetPropertyUint32(ctx, arr, (uint32_t)i, data);
+        }
+        JSValue ret = JS_Call(ctx, func, JS_UNDEFINED, 1, &arr);
+        JS_FreeValue(ctx, ret);
+        JS_FreeValue(ctx, arr);
+        JS_FreeValue(ctx, func);
+    }
+
     mutable std::mutex mutex_;
     std::atomic<bool> cancelRequested_{false};
     EngineState state_ = EngineState::Idle;
@@ -565,6 +805,19 @@ private:
     std::thread worker_;
     fs::path userDir_;
     std::unordered_map<std::string, SessionRecord> sessions_;
+
+    // ---- 异步 worker 成员 ----
+    std::mutex jobMutex_;
+    std::condition_variable jobCv_;
+    std::deque<AsyncJob> jobs_;
+    std::atomic<bool> workerRunning_{false};
+    std::atomic<bool> stopWorker_{false};
+    JQuick::sp<JQUTIL_NS::JQTemplateEnv> spellEnv_;
+    JSContext* stateCbCtx_ = nullptr;
+    JSValue stateCbFunc_ = JS_UNDEFINED;
+    std::mutex pushMutex_;
+    bool pushScheduled_ = false;
+    std::deque<std::string> pendingStates_;
 };
 
 JSValue statusObject(JSContext* ctx) {
@@ -680,7 +933,17 @@ void SpellBridge::processKey(JQUTIL_NS::JQFunctionInfo& info) {
     int32_t key = 0, modifiers = 0;
     if (info.Length() > 1) JS_ToInt32(ctx, &key, info[1]);
     if (info.Length() > 2) JS_ToInt32(ctx, &modifiers, info[2]);
-    info.GetReturnValue().Set(RimeEngine::Instance().ProcessKey(ctx, id, key, modifiers));
+    RimeEngine& eng = RimeEngine::Instance();
+    // 已注册 stateCallback：异步投递，重切分在后台线程，JS 线程不阻塞
+    if (eng.SubmitKey(id, key, modifiers)) {
+        JSValue st = JS_NewObject(ctx);
+        setBool(ctx, st, "handled", true);
+        setBool(ctx, st, "async", true);
+        setString(ctx, st, "composition", "");
+        info.GetReturnValue().Set(st);
+        return;
+    }
+    info.GetReturnValue().Set(eng.ProcessKey(ctx, id, key, modifiers));
 }
 
 void SpellBridge::selectCandidate(JQUTIL_NS::JQFunctionInfo& info) {
@@ -702,6 +965,17 @@ void SpellBridge::clearComposition(JQUTIL_NS::JQFunctionInfo& info) {
     JSContext* ctx = info.GetContext();
     std::string id = info.Length() > 0 ? jsString(ctx, info[0]) : "";
     info.GetReturnValue().Set(RimeEngine::Instance().ClearComposition(ctx, id));
+}
+
+void SpellBridge::setStateCallback(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext();
+    RimeEngine& eng = RimeEngine::Instance();
+    if (info.Length() >= 1 && JS_IsFunction(ctx, info[0])) {
+        eng.SetStateCallback(ctx, JS_DupValue(ctx, info[0]));
+    } else {
+        eng.SetStateCallback(ctx, JS_UNDEFINED);
+    }
+    info.GetReturnValue().Set(true);
 }
 
 void SpellBridge::destroySession(JQUTIL_NS::JQFunctionInfo& info) {
@@ -757,6 +1031,7 @@ void SpellBridge::ForceReleaseAll() {
 }
 
 JSValue SpellBridge::CreateClass(JQUTIL_NS::JQModuleEnv* env) {
+    RimeEngine::Instance().SetEnv(env);
     JQUTIL_NS::JQFunctionTemplateRef tpl = JQUTIL_NS::JQFunctionTemplate::New(env, "Spell");
 
     tpl->InstanceTemplate()->setObjectCreator([]() {
@@ -783,6 +1058,7 @@ JSValue SpellBridge::CreateClass(JQUTIL_NS::JQModuleEnv* env) {
     tpl->SetProtoMethod("syncUserData", &SpellBridge::syncUserData);
     tpl->SetProtoMethod("importLegacyWords", &SpellBridge::importLegacyWords);
     tpl->SetProtoMethod("clearLearning", &SpellBridge::clearLearning);
+    tpl->SetProtoMethod("setStateCallback", &SpellBridge::setStateCallback);
 
     return tpl->CallConstructor();
 }

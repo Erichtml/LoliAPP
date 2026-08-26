@@ -29,6 +29,11 @@ public:
     void importLegacyWords(JQUTIL_NS::JQFunctionInfo &info);
     void clearLearning(JQUTIL_NS::JQFunctionInfo &info);
 
+    // ---- Rime 异步状态回调（参考 Chaty 事件模型）----
+    // 注册后 processKey/selectCandidate/changePage/clearComposition 的重逻辑
+    // 转入后台 worker 线程执行，JS 线程不再同步阻塞；结果统一经此回调推送。
+    void setStateCallback(JQUTIL_NS::JQFunctionInfo &info);
+
     static void ForceReleaseAll();
     static JSValue CreateClass(JQUTIL_NS::JQModuleEnv* env);
 };

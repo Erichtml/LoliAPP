@@ -1078,6 +1078,12 @@ export default {
     startRimeEngine() {
       if (!this.rime) { console.error('[RimeDBG] no rime'); return; }
       try {
+        // 注册原生异步状态回调：打字热路径的 Rime 全量切分转到后台线程，
+        // 结果经此回调推送，JS 线程不阻塞（参考 Chaty 事件模型）
+        if (!this._rimeStateCbRegistered) {
+          this._rimeStateCbRegistered = true;
+          try { this.rime.setStateCallback(this.onRimeStatePush.bind(this)); } catch(cbErr) {}
+        }
         var status = this.rime.start({ fullSchema: 'loli_wanxiang_pure', t9Schema: 'loli_wanxiang_t9' }) || {};
         console.error('[RimeDBG] start status=' + JSON.stringify(status));
         this.applyRimeEngineStatus(status);
@@ -1179,11 +1185,26 @@ export default {
       var generation = this.sessionGeneration;
       try {
         this.candidateNativeCalls++;
-        this.applyRimeState(this.rime.processKey(this.rimeSessionId, keyCode, modifiers || 0), generation);
+        var st = this.rime.processKey(this.rimeSessionId, keyCode, modifiers || 0);
+        // 异步模式（原生 setStateCallback 已注册）：重切分在后台线程，
+        // 返回占位 {async:true}，真实候选经 onRimeStatePush 回调更新，
+        // JS 线程不被 Rime 全量切分阻塞。
+        if (st && st.async === true) return true;
+        this.applyRimeState(st || {}, generation);
         return true;
       } catch(e) {
         this.rimeErrorCategory = 'process_failed';
         return false;
+      }
+    },
+    onRimeStatePush(states) {
+      if (!Array.isArray(states) || !states.length) return;
+      var self = this;
+      var gen = this.sessionGeneration;
+      for (var i = 0; i < states.length; i++) {
+        var st = states[i];
+        if (!st || !st.sid || !self.rimeSessionId || st.sid !== self.rimeSessionId) continue;
+        self.applyRimeState(st, gen);
       }
     },
     migrateLegacyWordsOnce() {
