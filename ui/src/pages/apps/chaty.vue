@@ -425,7 +425,7 @@ const DEFAULT_SCREEN_WIDTH = 960;
 const DEFAULT_SCREEN_HEIGHT = 266;
 const VIEWER_SCALE_STEP = 0.5;
 const VIEWER_SCALE_MIN = 1;
-const VIEWER_SCALE_MAX = 3;
+const VIEWER_SCALE_MAX = 6;
 
 function getChatyPageMsgBaseKey(chatType, chatId) {
   return CHATY_DB_KEY_MSG_PREFIX + chatType + '_' + chatId;
@@ -2032,7 +2032,7 @@ export default {
 .fab-img-icon { margin-left: 8px; }
 .fab-send-icon { background-color: #2f6fe4; }
 .fab-icon { width: 24px; height: 24px; }
-.fab-icon-image { width: 28px; height: 28px; }
+.fab-icon-image { width: 24px; height: 24px; }
 .fab-icon-send { width: 22px; height: 22px; margin-right: 2px; margin-top: 2px; }
 .fab-badge { position: absolute; top: 0px; right: 0px; width: 18px; height: 18px; border-radius: 9px; background-color: #ef4444; justify-content: center; align-items: center; border-width: 1px; border-color: #14161a; }
 .fab-badge-txt { color: #ffffff; font-size: 10px; font-weight: bold; }
@@ -2104,7 +2104,7 @@ export default {
 .meme-picker-image { width: 96px; height: 96px; border-radius: 8px; background-color: #23262c; }
 .meme-picker-label { color: #f3f4f6; font-size: 12px; font-weight: 600; margin-top: 8px; lines: 1; text-overflow: ellipsis; }
 .meme-picker-id { color: #8f949d; font-size: 10px; margin-top: 4px; lines: 1; text-overflow: ellipsis; }
-.fab-icon-meme { width: 30px; height: 16px; }
+.fab-icon-meme { width: 34px; height: 18px; }
 .reply-preview-modal { width: 420px; padding: 18px; }
 .reply-preview-scroll { max-height: 260px; background-color: #2c3036; border-radius: 8px; padding: 12px; }
 .reply-preview-text { color: #f3f4f6; font-size: 13px; line-height: 20px; flex-wrap: wrap; }

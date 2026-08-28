@@ -103,17 +103,19 @@ export function moveCursorByVisualLine(content, cursor, direction, columns) {
   var pos = Math.max(0, Math.min(text.length, Number(cursor) || 0));
   var width = Math.max(4, Number(columns) || 24);
   var starts = [0];
-  var column = 0;
+  var lineWidth = 0;
+  function isWide(ch) { return ch.charCodeAt(0) > 0xFF; }
   for (var i = 0; i < text.length; i++) {
     if (text[i] === '\n') {
       starts.push(i + 1);
-      column = 0;
+      lineWidth = 0;
     } else {
-      column++;
-      if (column >= width && i + 1 < text.length && text[i + 1] !== '\n') {
-        starts.push(i + 1);
-        column = 0;
+      var w = isWide(text[i]) ? 2 : 1;
+      if (lineWidth > 0 && lineWidth + w > width) {
+        starts.push(i);
+        lineWidth = 0;
       }
+      lineWidth += w;
     }
   }
   var row = 0;

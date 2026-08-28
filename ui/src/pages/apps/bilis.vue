@@ -1,5 +1,9 @@
 <template>
   <div class="app">
+    <!-- ★ 内嵌播放器 native 视频面：X7 平台只通过“页面根持有的 hole”暴露 KMS 视频面，
+         弹窗/scroller 内嵌的 hole 无法穿透页面根渲染层、且会被不透明弹窗遮罩盖住（历史验证结论）。
+         因此按详情弹窗左半屏(.dt-left)的屏幕矩形在页面根挂固定定位 hole，让视频面透出弹窗遮罩之上。 -->
+    <hole v-if="embeddedVideo" class="bili-embed-video-hole" :style="embeddedHoleStyle"></hole>
     <!-- 启动动画罩子 -->
     <div v-if="showCover" class="startup-cover" :style="{ opacity: coverOpacity }">
       <image class="startup-icon" :src="require('../../res/desktop/bili5.png')" :style="{ transform: 'scale(' + iconScale + ')' }"></image>
@@ -39,8 +43,8 @@
           <image class="nav-icon" :src="require('../../res/bilis/more_chose.png')" :style="{ opacity: isNavActive('local') ? 1 : 0 }"></image>
         </div>
         <div class="nav-text-box">
-          <text class="nav-text" :style="{ opacity: isNavActive('local') ? 0 : 1 }">本地</text>
-          <text class="nav-text nav-text-active" :style="{ opacity: isNavActive('local') ? 1 : 0 }">本地</text>
+          <text class="nav-text" :style="{ opacity: isNavActive('local') ? 0 : 1 }">收藏</text>
+          <text class="nav-text nav-text-active" :style="{ opacity: isNavActive('local') ? 1 : 0 }">收藏</text>
         </div>
       </div>
 
@@ -148,6 +152,70 @@
         </div>
       </scroller>
 
+      <scroller v-else-if="tab === 'local'" class="scroll">
+        <div class="fav-layout">
+          <div class="fav-side">
+            <div class="fav-side-item" :style="{ backgroundColor: localSubTab === 'downloads' ? '#2c2c2e' : 'transparent' }" @click="setLocalSubTab('downloads')" @tap="setLocalSubTab('downloads')">
+              <text class="fav-side-txt" :style="{ color: localSubTab === 'downloads' ? '#CE4E7B' : '#8e8e93' }">本地下载</text>
+            </div>
+            <div class="fav-side-item" :style="{ backgroundColor: localSubTab === 'history' ? '#2c2c2e' : 'transparent' }" @click="setLocalSubTab('history')" @tap="setLocalSubTab('history')">
+              <text class="fav-side-txt" :style="{ color: localSubTab === 'history' ? '#CE4E7B' : '#8e8e93' }">本地历史</text>
+            </div>
+            <div class="fav-side-item" :style="{ backgroundColor: localSubTab === 'fav_videos' ? '#2c2c2e' : 'transparent' }" @click="setLocalSubTab('fav_videos')" @tap="setLocalSubTab('fav_videos')">
+              <text class="fav-side-txt" :style="{ color: localSubTab === 'fav_videos' ? '#CE4E7B' : '#8e8e93' }">本地收藏</text>
+            </div>
+            <div class="fav-side-item" :style="{ backgroundColor: localSubTab === 'fav_collections' ? '#2c2c2e' : 'transparent' }" @click="setLocalSubTab('fav_collections')" @tap="setLocalSubTab('fav_collections')">
+              <text class="fav-side-txt" :style="{ color: localSubTab === 'fav_collections' ? '#CE4E7B' : '#8e8e93' }">合集收藏</text>
+            </div>
+          </div>
+
+          <div class="fav-main">
+            <div v-if="localSubTab === 'fav_collections'" class="fav-col-list">
+              <div v-for="(col, ci) in favCollections" :key="ci" class="fav-col-item" @click="openSavedCollection(col)" @tap="openSavedCollection(col)">
+                <image v-if="col.cover" class="fav-col-cover" :src="col.cover" mode="aspectFill"></image>
+                <div v-else class="fav-col-cover fav-col-placeholder"><text class="fav-col-ph-txt">合集</text></div>
+                <div class="fav-col-meta">
+                  <text class="fav-col-title">{{ col.season_title || '未命名合集' }}</text>
+                  <text class="fav-col-sub">共 {{ col.ep_count || 0 }} 集</text>
+                </div>
+                <text class="fav-col-del" @click.stop="removeSavedCollection(col)" @tap.stop="removeSavedCollection(col)">删除</text>
+              </div>
+              <div v-if="!favCollections.length" class="empty"><text class="empty-txt">{{ tipText }}</text></div>
+            </div>
+
+            <div v-else class="fav-vid-grid">
+              <div v-for="(row, ri) in localVideoRows" :key="ri" class="vrow">
+                <div v-for="(v, ci) in row" :key="ci" class="vc" :style="cardBoxStyle3(ci)" @click="onCardClick(v)" @tap="onCardClick(v)">
+                  <div class="vi-box" :style="localVideoImgStyle">
+                    <image v-if="v.is_local && v.localCover" class="vi" :src="v.localCover" mode="aspectFill"></image>
+                    <image v-else-if="!v.is_local && getBiliCoverUrl(v, 'list')" class="vi" :src="getBiliCoverUrl(v, 'list')" mode="aspectFill" @error="onBiliCoverError(v, 'list')"></image>
+                    <div v-else class="vi vi-placeholder"><text class="vi-placeholder-txt">暂无封面</text></div>
+                    <div class="vi-shadow"></div>
+                    <div class="vi-stats">
+                      <div class="vi-stat-item">
+                        <image class="vi-stat-icon" :src="require('../../res/bilis/watch_count.png')" mode="aspectFit"></image>
+                        <text class="vi-stat-txt">{{ v.is_local ? '本地' : formatPlay(v) }}</text>
+                      </div>
+                      <div v-if="!v.is_local && v.danmaku" class="vi-stat-item">
+                        <image class="vi-stat-icon" :src="require('../../res/bilis/comment_count.png')" mode="aspectFit"></image>
+                        <text class="vi-stat-txt">{{ formatNum(v.danmaku) }}</text>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="vb">
+                    <text class="vt">{{ v.title }}</text>
+                    <text class="va">{{ v.author || '' }}</text>
+                  </div>
+                </div>
+                <div v-if="row.length <= 2" class="vc vph" :style="cardBoxStyle3(row.length)"></div>
+                <div v-if="row.length <= 1" class="vc vph" :style="cardBoxStyle3(row.length + 1)"></div>
+              </div>
+              <div v-if="!videos.length" class="empty"><text class="empty-txt">{{ tipText }}</text></div>
+            </div>
+          </div>
+        </div>
+      </scroller>
+
       <scroller
         v-else
         class="scroll"
@@ -191,6 +259,20 @@
           <div class="up-info">
             <text class="up-name">{{ currentCollection.season_title }}</text>
             <text class="up-mid">合集 · {{ currentCollection.ep_count || 0 }} 集</text>
+            <div class="up-act-row">
+              <div class="up-act-btn" @click="toggleCollectionFav" @tap="toggleCollectionFav">
+                <text class="up-act-txt" :style="{ color: collectionFaved ? '#FFD24A' : '#0a84ff' }">{{ collectionFaved ? '★ 已收藏' : '☆ 收藏此合集' }}</text>
+              </div>
+              <div class="up-act-btn" @click="toggleCollectionAutoPlay" @tap="toggleCollectionAutoPlay">
+                <text class="up-act-txt" :style="{ color: autoPlayOn ? '#30d158' : '#0a84ff' }">{{ autoPlayOn ? ('连续播放·' + (autoPlayMode === 'random' ? '随机' : '顺序')) : '连续播放' }}</text>
+              </div>
+              <div v-if="autoPlayOn" class="up-act-btn" @click="setAutoPlayMode('seq')" @tap="setAutoPlayMode('seq')">
+                <text class="up-act-txt" :style="{ color: autoPlayMode === 'seq' ? '#30d158' : '#8e8e93' }">顺序</text>
+              </div>
+              <div v-if="autoPlayOn" class="up-act-btn" @click="setAutoPlayMode('random')" @tap="setAutoPlayMode('random')">
+                <text class="up-act-txt" :style="{ color: autoPlayMode === 'random' ? '#30d158' : '#8e8e93' }">随机</text>
+              </div>
+            </div>
           </div>
           <div class="up-back" @click="closeCollection" @tap="closeCollection">
             <text class="up-back-txt">返回</text>
@@ -235,8 +317,8 @@
             <image v-if="v.is_user && getBiliCoverUrl(v, 'user')" class="vi-user" :src="getBiliCoverUrl(v, 'user')" resize="cover" mode="aspectFill" @error="onBiliCoverError(v, 'user')"></image>
             <div v-else-if="v.is_user" class="vi-user vi-placeholder"><text class="vi-placeholder-txt">暂无头像</text></div>
             <div v-else class="vi-box" :style="videoImgStyle">
-              <image v-if="v.is_local" class="vi" :src="v.localCover" resize="cover" mode="aspectFill"></image>
-              <image v-if="!v.is_local && getBiliCoverUrl(v, 'list')" class="vi" :src="getBiliCoverUrl(v, 'list')" resize="cover" mode="aspectFill" @error="onBiliCoverError(v, 'list')"></image>
+              <image v-if="v.is_local" class="vi" :src="v.localCover" mode="aspectFill"></image>
+              <image v-if="!v.is_local && getBiliCoverUrl(v, 'list')" class="vi" :src="getBiliCoverUrl(v, 'list')" mode="aspectFill" @error="onBiliCoverError(v, 'list')"></image>
               <div v-else-if="!v.is_local" class="vi vi-placeholder"><text class="vi-placeholder-txt">暂无封面</text></div>
               <div class="vi-shadow"></div>
               <div class="vi-stats">
@@ -269,9 +351,11 @@
     <!-- 视频详情弹窗（全屏：左列信息+按钮，右列滚动评论区） -->
     <div v-if="showModal" class="ov" @click="eatEvent" @tap="eatEvent">
       <div class="pn pn-full">
-        <div class="dt-left">
-          <div class="dt-cover-wrap" :style="detailCoverStyle" @click="onDetailCoverActivate" @tap="onDetailCoverActivate">
-            <image v-if="detailCoverUrl" :key="detailCoverUrl" class="dt-cover-image" :style="detailCoverStyle" :src="detailCoverUrl" resize="contain" mode="aspectFit" @load="onDetailCoverLoad" @error="onDetailCoverError"></image>
+        <div class="dt-left" :class="{ 'dt-left-embed': !!embeddedVideo }">
+          <!-- ★ 内嵌播放器已提至页面根层（见根层 <video-player>，与 .ov 弹窗平级），此处仅保留占位以维持左半屏布局 -->
+          <div v-if="embeddedVideo" class="dt-cover-wrap" :style="detailCoverStyle"></div>
+          <div v-else class="dt-cover-wrap" :style="detailCoverStyle" @click="onDetailCoverActivate" @tap="onDetailCoverActivate">
+            <image v-if="detailCoverUrl" :key="detailCoverUrl" class="dt-cover-image" :style="detailCoverStyle" :src="detailCoverUrl" resize="cover" mode="aspectFill" @load="onDetailCoverLoad" @error="onDetailCoverError"></image>
             <div v-else class="dt-cover-image cover-placeholder" :style="detailCoverStyle"><text class="cover-placeholder-txt">暂无封面</text></div>
             <div v-if="detailCoverUrl && !detailCoverLoaded" class="dt-cover-pending" :style="detailCoverStyle"><text class="dt-cover-pending-txt">封面加载中</text></div>
             <div class="bili-cover-play" :style="detailCoverStyle">
@@ -279,7 +363,7 @@
             </div>
           </div>
         </div>
-        <div class="dt-right">
+        <div class="dt-right" :style="{ display: biliFullscreen ? 'none' : 'flex' }">
           <div class="dt-tabs">
             <div class="dt-tab" :class="{ 'dt-tab-active': detailTab === 'detail' }" @click="detailTab='detail'" @tap="detailTab='detail'"><text class="dt-tab-txt" :style="{ color: detailTab === 'detail' ? '#FF6699' : '#8e8e93' }">详情</text></div>
             <div class="dt-tab" :class="{ 'dt-tab-active': detailTab === 'comments' }" @click="detailTab='comments'" @tap="detailTab='comments'"><text class="dt-tab-txt" :style="{ color: detailTab === 'comments' ? '#FF6699' : '#8e8e93' }">评论</text></div>
@@ -404,6 +488,94 @@
       </div>
     </div>
 
+    <!-- ★ 内嵌播放器（页面根层，与 .ov 弹窗平级）：X7 上组件根的内联 z-index 不参与页面根层叠，
+         因此用页面根直接子元素的 shell（zIndex 11000 > root hole 10000 > 弹窗 9999）把整个 video-player
+         组件抬到视频面/弹窗遮罩之上，控制栏即可见；shell 尺寸 = embeddedVideoRect（左半屏），
+         配合根层 root hole（10000）透出 native 视频面。 -->
+    <div v-if="embeddedVideo" class="bili-embed-shell" :style="embedShellStyle">
+      <video-player ref="videoPlayer" :load-options="embeddedVideo" embedded :inline-rect="embeddedVideoRect" :render-hole="false" @video-state="onEmbeddedVideoState" />
+    </div>
+
+    <!-- ★ 内嵌播放器控制栏（页面根直接子元素，zIndex 12000 > root hole 10000 > 弹窗 9999）：
+         X7 上组件根内联 z-index 不参与页面根层叠，控制栏若留在 video.vue 组件内会被 .ov 遮罩盖住，
+         因此整个控制栏 UI 提到页面根层渲染；状态通过 video-player 的 @video-state 事件同步。 -->
+    <div v-if="embeddedVideo" class="bili-embed-ctrl" :style="biliCtrlBarStyle">
+      <!-- 点击层：切换控制栏显隐 -->
+      <div class="bili-ctrl-tap" @click="toggleBiliControls" @tap="toggleBiliControls"></div>
+      <!-- 顶部控制栏 -->
+      <div class="bili-ctrl-top" v-if="bCtrlShow">
+        <text class="bili-ctrl-title" v-if="bCtrlState.videoTitle">{{ bCtrlState.videoTitle }}</text>
+        <div class="bili-ctrl-top-right">
+          <div class="bili-ctrl-jump-btns">
+            <div class="bili-ctrl-jump-btn" @click="biliJump(-600)"><text class="bili-ctrl-jump-text">-10m</text></div>
+            <div class="bili-ctrl-jump-btn" @click="biliJump(-60)"><text class="bili-ctrl-jump-text">-1m</text></div>
+            <div class="bili-ctrl-jump-btn" @click="biliJump(-10)"><text class="bili-ctrl-jump-text">-10s</text></div>
+            <div class="bili-ctrl-jump-btn" @click="biliJump(10)"><text class="bili-ctrl-jump-text">+10s</text></div>
+            <div class="bili-ctrl-jump-btn" @click="biliJump(60)"><text class="bili-ctrl-jump-text">+1m</text></div>
+            <div class="bili-ctrl-jump-btn" @click="biliJump(600)"><text class="bili-ctrl-jump-text">+10m</text></div>
+          </div>
+          <div class="bili-ctrl-action" v-if="bCtrlState.videoPages && bCtrlState.videoPages.length > 1" @click="biliTogglePagePicker">
+            <text class="bili-ctrl-action-text" :style="{ color: bCtrlShowPagePicker ? '#FF6699' : '#ffffff' }">P{{ bCtrlState.currentPageIndex + 1 }}</text>
+          </div>
+          <div class="bili-ctrl-action" @click="biliToggleLoop">
+            <text class="bili-ctrl-action-text" :style="{ color: bCtrlState.isLooping ? '#FF6699' : '#ffffff' }">循环</text>
+          </div>
+          <div class="bili-ctrl-action" @click="biliToggleNight">
+            <text class="bili-ctrl-action-text" :style="{ color: bCtrlState.isDarkMode ? '#FF6699' : '#ffffff' }">夜间</text>
+          </div>
+          <div class="bili-ctrl-action" @click="biliCycleRate">
+            <text class="bili-ctrl-action-text" :style="{ color: '#ffffff' }">{{ bCtrlState.playbackRateLabel }}</text>
+          </div>
+        </div>
+      </div>
+      <!-- 底部控制栏：左=播放+弹幕，中=进度，右=旋转+全屏 -->
+      <div class="bili-ctrl-bottom" v-if="bCtrlShow">
+        <div class="bili-ctrl-bottom-left">
+          <div class="bili-ctrl-play" @click="biliTogglePlay">
+            <image class="bili-ctrl-play-img" v-if="bCtrlState.isPlaying" :src="biliPlayIconPause" resize="contain" />
+            <image class="bili-ctrl-play-img" v-else :src="biliPlayIconPlay" resize="contain" />
+          </div>
+          <div class="bili-ctrl-danmaku-btn" v-if="bCtrlState.hasDanmaku" @click="biliToggleDanmaku">
+            <text class="bili-ctrl-danmaku-text" :style="{ color: bCtrlState.danmakuOn ? '#FF6699' : '#ffffff' }">弹</text>
+          </div>
+        </div>
+        <text class="bili-ctrl-time">{{ biliFormatTime(bCtrlState.currentDisplayTime) }}</text>
+        <seekbar class="bili-ctrl-seekbar" :min="0" :max="bCtrlState.totalDuration" :value="bCtrlState.currentDisplayTime"
+          active-color="#FF6699" background-color="rgba(255,255,255,0.3)"
+          :track-size="4" :handle-size="18" handle-color="#ffffff"
+          @changing="biliSeekChanging" @change="biliSeekChange" />
+        <text class="bili-ctrl-time">{{ biliFormatTime(bCtrlState.totalDuration) }}</text>
+        <div class="bili-ctrl-bottom-right">
+          <div class="bili-ctrl-action" @click="biliToggleRotation">
+            <text class="bili-ctrl-action-text" :style="{ color: bCtrlState.rotationEnabled ? '#FF6699' : '#ffffff' }">旋转</text>
+          </div>
+          <div class="bili-ctrl-action" @click="biliToggleFullscreen">
+            <text class="bili-ctrl-action-text" :style="{ color: biliFullscreen ? '#FF6699' : '#ffffff' }">全屏</text>
+          </div>
+        </div>
+      </div>
+      <!-- 分P选择弹窗（页面根层，避免被 .ov 遮罩盖住） -->
+      <div class="bili-ctrl-pagepicker" v-if="bCtrlShowPagePicker && bCtrlState.videoPages && bCtrlState.videoPages.length > 0" @click="biliTogglePagePicker">
+        <div class="bili-ctrl-pagepicker-box" @click.stop="eatEvent">
+          <text class="bili-ctrl-pagepicker-title">选择分P</text>
+          <scroller class="bili-ctrl-pagepicker-scroll" show-scrollbar="true">
+            <div
+              v-for="(pg, pidx) in bCtrlState.videoPages"
+              :key="pidx"
+              class="bili-ctrl-pagepicker-item"
+              :class="pidx === bCtrlState.currentPageIndex ? 'bili-ctrl-pagepicker-item-active' : ''"
+              @click="biliSwitchToPage(pidx)"
+            >
+              <text class="bili-ctrl-pagepicker-item-text">P{{ pg.page || (pidx + 1) }}: {{ pg.title || '未命名' }}</text>
+            </div>
+          </scroller>
+          <div class="bili-ctrl-pagepicker-close" @click="biliTogglePagePicker">
+            <text class="bili-ctrl-pagepicker-close-text">关闭</text>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- 评论区图片查看器 -->
     <div v-if="commentImageViewerUrl" class="comment-image-viewer">
       <div class="comment-image-viewer-backdrop" @click="closeCommentImage('backdrop')" @tap="closeCommentImage('backdrop')"></div>
@@ -423,8 +595,10 @@ import { BILI_API_URL, openKeyboard } from '../../res/base.js';
 import { clearDesktopActivity, markDesktopActivity } from '../../res/activity-status.js';
 import { BROWSER_UA, SEED_BUVID, encWbi, keyFromUrl, hmacSha256Hex } from '../../res/bili-api.js';
 import { isValidQrDataUrl, makeQrDataUrlAsync } from '../../res/qr_async.js';
+import VideoPlayer from '../tools/video.vue';
 
 export default {
+  components: { VideoPlayer },
   onShow: function () {
     markDesktopActivity(this, 'apps_bilis');
     if (this.restoreBackgroundAudioState) this.restoreBackgroundAudioState();
@@ -499,6 +673,20 @@ export default {
       pendingPageIndex: 0,
       // ★ 播放器回调监听
       playerEventHandler: null,
+      // ★ 内嵌播放器控制栏状态（页面根层控制栏用，video.vue 通过 @video-state 同步）
+      bCtrlShow: true,
+      bCtrlShowPagePicker: false,
+      bCtrlHideTimer: null,
+      biliFullscreen: false,
+      biliPlayIconPlay: require('../../res/video/bf.png'),
+      biliPlayIconPause: require('../../res/video/play.png'),
+      bCtrlState: {
+        isPlaying: false, currentTime: 0, totalDuration: 1, currentDisplayTime: 0,
+        isLooping: false, danmakuOn: true, hasDanmaku: false, danmakuCount: 0,
+        isDarkMode: false, rotationEnabled: false, playbackRateLabel: '1.0x',
+        videoTitle: '', videoPages: [], currentPageIndex: 0,
+        loading: false, errorPopup: false, showEndScreen: false
+      },
       videoPlayer: null,
       audioInfoTimer: null,
       bgAudioPlaying: false,
@@ -511,6 +699,7 @@ export default {
       pendingRelatedTry: 0,
       pendingRelatedTimer: null,
       screenWidth: 0,
+      screenHeight: 280,
       cardWidth: 0,
       cardImgHeight: 130,
       recommendNoMore: false,
@@ -544,6 +733,14 @@ export default {
       coverOpacity: 1,
       iconScale: 0.5,
       localVideosLoadGeneration: 0,
+      // 本地收藏中心（Dbase 存储）
+      localSubTab: 'downloads',
+      favCollections: [],
+      collectionFaved: false,
+      autoPlayOn: false,
+      autoPlayMode: 'seq',
+      // ★ 详情弹窗左半屏内嵌播放器（{ path, title, autoNext }）
+      embeddedVideo: null,
     };
   },
   computed: {
@@ -557,6 +754,32 @@ export default {
         rows.push(row);
       }
       return rows;
+    },
+    // ★ 收藏页（本地下载/历史/收藏）传统卡片：一行 3 个
+    localVideoRows: function () {
+      var rows = [];
+      for (var i = 0; i < this.videos.length; i += 3) {
+        var row = [this.videos[i]];
+        if (i + 1 < this.videos.length) row.push(this.videos[i + 1]);
+        if (i + 2 < this.videos.length) row.push(this.videos[i + 2]);
+        rows.push(row);
+      }
+      return rows;
+    },
+    // ★ 收藏页卡片宽度：屏宽 − 轨道56 − 边距 − scroll padding − 侧栏98 − 两个卡间距
+    localCardWidth: function () {
+      var w = Number(this.screenWidth) || 0;
+      if (!w) w = 960;
+      var available = w - 8 - 56 - 6 - 12 - 90 - 8 - 16;
+      var cw = Math.floor(available / 3);
+      if (!cw || cw < 60) cw = 60;
+      return cw;
+    },
+    // ★ 收藏页卡片封面高度（16:9）
+    localVideoImgStyle: function () {
+      var w = this.localCardWidth;
+      var h = Math.floor((w * 9) / 16);
+      return { height: h + 'px' };
     },
     loginChar: function () {
       if (this.isLoggedIn && this.userInfo && this.userInfo.uname) return this.userInfo.uname.substring(0, 1);
@@ -578,8 +801,48 @@ export default {
       return this.detailCoverSnapshot || this.getBiliCoverUrl(this.currentVideo, 'detail');
     },
     detailCoverStyle: function () {
+      var w = Math.max(1, Number(this.detailCoverWidth) || 300);
+      var h = Math.max(1, Number(this.detailCoverHeight) || 169);
       return {
-        backgroundColor: '#000000'
+        backgroundColor: '#000000',
+        width: w + 'px',
+        height: h + 'px'
+      };
+    },
+    // ★ 内嵌播放器：root hole / 视频面的屏幕矩形（= 详情弹窗 .dt-left 实际区域：pn-full 无内边距，左列占满剩余 = 屏宽 − 右列280px；全屏时占满全屏）
+    embeddedVideoRect: function () {
+      var w = Math.max(1, Number(this.screenWidth) || 960);
+      var h = Math.max(1, Number(this.screenHeight) || 280);
+      var leftW = this.biliFullscreen ? w : Math.max(1, w - 280);
+      return { top: 0, left: 0, width: leftW, height: h };
+    },
+    // ★ 内嵌播放器：页面根持有的 native 视频 hole（固定定位 + 高于弹窗遮罩9999）
+    embeddedHoleStyle: function () {
+      var r = this.embeddedVideoRect;
+      return {
+        position: 'fixed', top: r.top + 'px', left: r.left + 'px',
+        width: r.width + 'px', height: r.height + 'px', zIndex: 10000,
+        backgroundColor: 'transparent'
+      };
+    },
+    // ★ 内嵌播放器：包裹 video-player 组件的页面根 shell（zIndex 11000 > root hole 10000 > 弹窗 9999），
+    //    把组件整体抬到视频面/遮罩之上，控制栏才可见。尺寸 = embeddedVideoRect（左半屏），透明背景。
+    embedShellStyle: function () {
+      var r = this.embeddedVideoRect;
+      return {
+        position: 'fixed', top: r.top + 'px', left: r.left + 'px',
+        width: r.width + 'px', height: r.height + 'px', zIndex: 11000,
+        backgroundColor: 'transparent', overflow: 'hidden'
+      };
+    },
+    // ★ 内嵌播放器控制栏（页面根层）：fixed + zIndex 12000 > root hole 10000 > 弹窗 9999，
+    //    同 embeddedVideoRect 尺寸（左半屏），透明背景，控制栏内部元素绝对定位
+    biliCtrlBarStyle: function () {
+      var r = this.embeddedVideoRect;
+      return {
+        position: 'fixed', top: r.top + 'px', left: r.left + 'px',
+        width: r.width + 'px', height: r.height + 'px', zIndex: 12000,
+        backgroundColor: 'transparent'
       };
     },
     hasVideoOwner: function () {
@@ -739,7 +1002,143 @@ export default {
     goHot: function () { this.tab = 'hot'; this.getHot(); },
     goRcmd: function () { this.tab = 'rcmd'; this.resetRecommendState(); this.getRecommend(); },
     goHistory: function () { this.tab = 'history'; this.resetListPage('history'); this.pageMap.history.max = 0; this.pageMap.history.view_at = 0; this.loadHistory(); },
-    goLocal: function () { this.tab = 'local'; this.loadLocalVideos(); },
+    goLocal: function () { this.tab = 'local'; this.setLocalSubTab(this.localSubTab || 'downloads'); },
+
+    setLocalSubTab: function (sub) {
+      this.localSubTab = sub;
+      if (sub === 'downloads') this.loadLocalVideos();
+      else if (sub === 'history') this.loadLocalHistory();
+      else if (sub === 'fav_videos') this.loadLocalFavVideos();
+      else if (sub === 'fav_collections') this.loadLocalFavCollections();
+    },
+    loadLocalHistory: function () {
+      var list = []; if (this.Dbase) { try { list = this.Dbase.read('bili_watch_history'); } catch (e) {} }
+      if (!Array.isArray(list)) list = [];
+      this.tipText = list.length ? '' : '暂无历史记录';
+      this.videos = list.map(function (it) {
+        return { bvid: it.bvid, title: it.title || '', author: it.author || '', cover: it.cover || '', play: it.play || 0, danmaku: it.danmaku || 0 };
+      });
+    },
+    loadLocalFavVideos: function () {
+      var list = []; if (this.Dbase) { try { list = this.Dbase.read('bili_fav_videos'); } catch (e) {} }
+      if (!Array.isArray(list)) list = [];
+      this.tipText = list.length ? '' : '暂无收藏视频';
+      this.videos = list.map(function (it) {
+        return { bvid: it.bvid, title: it.title || '', author: it.author || '', cover: it.cover || '', play: it.play || 0, danmaku: it.danmaku || 0 };
+      });
+    },
+    loadLocalFavCollections: function () {
+      var list = []; if (this.Dbase) { try { list = this.Dbase.read('bili_fav_collections'); } catch (e) {} }
+      if (!Array.isArray(list)) list = [];
+      this.favCollections = list;
+      this.tipText = list.length ? '' : '暂无收藏合集';
+    },
+    refreshCollectionFavState: function () {
+      var col = this.currentCollection;
+      if (!col || !this.Dbase) { this.collectionFaved = false; return; }
+      var list = []; try { list = this.Dbase.read('bili_fav_collections'); } catch (e) {}
+      if (!Array.isArray(list)) list = [];
+      var faved = false;
+      for (var i = 0; i < list.length; i++) { if (list[i] && list[i].season_id === col.season_id) { faved = true; break; } }
+      this.collectionFaved = faved;
+    },
+    toggleCollectionFav: function () {
+      var col = this.currentCollection;
+      if (!col || !this.Dbase) return;
+      var list = []; try { list = this.Dbase.read('bili_fav_collections'); } catch (e) {}
+      if (!Array.isArray(list)) list = [];
+      var idx = -1;
+      for (var i = 0; i < list.length; i++) { if (list[i] && list[i].season_id === col.season_id) { idx = i; break; } }
+      if (idx >= 0) {
+        list.splice(idx, 1);
+        this.collectionFaved = false;
+        try { this.Dbase.write('bili_fav_collections', list); } catch (e) {}
+        try { if ($falcon && $falcon.toast) $falcon.toast('已取消收藏合集'); } catch (e) {}
+      } else {
+        var cover = '';
+        if (this.videos && this.videos.length && this.videos[0]) cover = this.videos[0].cover || '';
+        list.unshift({ season_id: col.season_id, season_title: col.season_title || '', ep_count: col.ep_count || 0, mid: col.mid || 0, parent_bvid: col.parent_bvid || '', cover: cover, time: Date.now() });
+        this.collectionFaved = true;
+        try { this.Dbase.write('bili_fav_collections', list); } catch (e) {}
+        try { if ($falcon && $falcon.toast) $falcon.toast('已收藏合集'); } catch (e) {}
+      }
+    },
+    openSavedCollection: function (col) {
+      if (!col || !col.parent_bvid) { this.tipText = '合集信息不全'; return; }
+      this.openCollectionFromVideo({ bvid: col.parent_bvid, author: '', author_mid: col.mid || 0 });
+    },
+    removeSavedCollection: function (col) {
+      var self = this;
+      if (!self.Dbase || !col) return;
+      var list = []; try { list = self.Dbase.read('bili_fav_collections'); } catch (e) {}
+      if (!Array.isArray(list)) list = [];
+      var kept = [];
+      for (var i = 0; i < list.length; i++) { if (list[i] && list[i].season_id !== col.season_id) kept.push(list[i]); }
+      try { self.Dbase.write('bili_fav_collections', kept); } catch (e) {}
+      self.favCollections = kept;
+      self.tipText = kept.length ? '' : '暂无收藏合集';
+      if (self.currentCollection && self.currentCollection.season_id === col.season_id) self.collectionFaved = false;
+    },
+    loadAutoPlayState: function () {
+      var st = null;
+      if (this.Dbase) { try { st = this.Dbase.read('bili_collection_auto_play'); } catch (e) {} }
+      if (st && typeof st === 'object' && st.on) {
+        this.autoPlayOn = true;
+        this.autoPlayMode = (st.mode === 'random') ? 'random' : 'seq';
+      } else {
+        this.autoPlayOn = false;
+        this.autoPlayMode = 'seq';
+      }
+    },
+    writeAutoPlayState: function () {
+      if (!this.Dbase) return;
+      try { this.Dbase.write('bili_collection_auto_play', { on: this.autoPlayOn, mode: this.autoPlayMode }); } catch (e) {}
+    },
+    writeAutoNextQueue: function (currentBvid) {
+      if (!this.Dbase) return;
+      try {
+        var list = [];
+        var src = (this.tab === 'collection') ? this.videos : [];
+        for (var i = 0; i < src.length; i++) {
+          var it = src[i];
+          if (it && it.bvid) list.push({ bvid: it.bvid, title: it.title || '', author: it.author || '', cover: it.cover || '', play: it.play || 0, danmaku: it.danmaku || 0, duration: it.duration || 0 });
+        }
+        var cur = currentBvid || '';
+        if (!cur) {
+          // 未指定当前视频时尽量保留旧队列的 currentBvid，避免顺序连播回跳
+          try {
+            var old = this.Dbase.read('bili_auto_next_queue');
+            if (old && typeof old === 'object' && old.currentBvid) cur = old.currentBvid;
+          } catch (e) {}
+        }
+        this.Dbase.write('bili_auto_next_queue', { mode: this.autoPlayMode || 'seq', videos: list, currentBvid: cur });
+      } catch (e) {}
+    },
+    toggleCollectionAutoPlay: function () {
+      if (!this.currentCollection) return;
+      this.autoPlayOn = !this.autoPlayOn;
+      if (this.autoPlayOn) {
+        this.writeAutoNextQueue();
+        try { if ($falcon && $falcon.toast) $falcon.toast('已开启连续播放：' + (this.autoPlayMode === 'random' ? '随机' : '顺序')); } catch (e) {}
+      } else {
+        this.turnOffAutoPlay();
+      }
+      this.writeAutoPlayState();
+    },
+    setAutoPlayMode: function (mode) {
+      if (!this.autoPlayOn) return;
+      this.autoPlayMode = (mode === 'random') ? 'random' : 'seq';
+      this.writeAutoPlayState();
+      this.writeAutoNextQueue();
+    },
+    turnOffAutoPlay: function () {
+      this.autoPlayOn = false;
+      this.autoPlayMode = 'seq';
+      if (this.Dbase) {
+        try { this.Dbase.write('bili_collection_auto_play', { on: false, mode: 'seq' }); } catch (e) {}
+        try { this.Dbase.write('bili_auto_next_queue', null); } catch (e) {}
+      }
+    },
     goSearchLanding: function () {
       this.tab = 'search_landing'; this.videos = []; this.tipText = ''; this.loadSearchHistory();
     },
@@ -2362,6 +2761,150 @@ export default {
       this.detailRelated = [];
       this.detailRelatedLoading = false;
       this.resetComments();
+      // ★ 关闭详情弹窗：清理内嵌播放器 + 移除事件监听
+      this.removePlayerListener();
+      this.embeddedVideo = null;
+      // ★ 关闭时清理控制栏定时器与状态
+      if (this.bCtrlHideTimer) { clearTimeout(this.bCtrlHideTimer); this.bCtrlHideTimer = null; }
+      this.bCtrlShow = true;
+      this.bCtrlShowPagePicker = false;
+    },
+
+    // ★ 内嵌播放器控制栏：接收 video.vue 广播的状态快照
+    onEmbeddedVideoState: function (s) {
+      if (!s) return;
+      this.bCtrlState = s;
+    },
+    // ★ 内嵌播放器控制栏：控制栏显隐切换 + 4 秒自动隐藏
+    toggleBiliControls: function () {
+      this.bCtrlShow = !this.bCtrlShow;
+      if (this.bCtrlShow) this.startBiliCtrlHide();
+    },
+    showBiliControls: function () {
+      this.bCtrlShow = true;
+      this.startBiliCtrlHide();
+    },
+    startBiliCtrlHide: function () {
+      var self = this;
+      if (this.bCtrlHideTimer) clearTimeout(this.bCtrlHideTimer);
+      this.bCtrlHideTimer = setTimeout(function () { self.bCtrlShow = false; }, 4000);
+    },
+    // ★ 内嵌播放器控制栏：透传控制方法到 video.vue 播放器实例
+    biliGetPlayer: function () {
+      return this.$refs.videoPlayer || null;
+    },
+    biliTogglePlay: function () {
+      var vp = this.biliGetPlayer(); if (!vp) return;
+      if (vp.togglePlay) vp.togglePlay();
+      this.showBiliControls();
+    },
+    biliJump: function (sec) {
+      var vp = this.biliGetPlayer(); if (!vp) return;
+      if (vp.jump) vp.jump(sec);
+      this.showBiliControls();
+    },
+    biliTogglePagePicker: function () {
+      this.bCtrlShowPagePicker = !this.bCtrlShowPagePicker;
+      var vp = this.biliGetPlayer();
+      if (vp && vp.togglePagePicker) vp.togglePagePicker();
+      this.showBiliControls();
+    },
+    biliSwitchToPage: function (idx) {
+      this.bCtrlShowPagePicker = false;
+      var vp = this.biliGetPlayer();
+      if (vp && vp.switchToPage) vp.switchToPage(idx);
+      this.showBiliControls();
+    },
+    biliToggleDanmaku: function () {
+      var vp = this.biliGetPlayer(); if (!vp) return;
+      if (vp.toggleDanmaku) vp.toggleDanmaku();
+      this.showBiliControls();
+    },
+    biliToggleLoop: function () {
+      var vp = this.biliGetPlayer(); if (!vp) return;
+      if (vp.toggleLoop) vp.toggleLoop();
+      this.showBiliControls();
+    },
+    biliToggleNight: function () {
+      var vp = this.biliGetPlayer(); if (!vp) return;
+      if (vp.toggleNightMode) vp.toggleNightMode();
+      this.showBiliControls();
+    },
+    biliToggleRotation: function () {
+      var vp = this.biliGetPlayer(); if (!vp) return;
+      if (vp.toggleRotation) vp.toggleRotation();
+      this.showBiliControls();
+    },
+    biliCycleRate: function () {
+      var vp = this.biliGetPlayer(); if (!vp) return;
+      if (vp.cyclePlaybackRate) vp.cyclePlaybackRate();
+      this.showBiliControls();
+    },
+    // ★ 内嵌播放器控制栏：全屏切换（隐藏右侧详情列，播放器铺满全屏）
+    biliToggleFullscreen: function () {
+      this.biliFullscreen = !this.biliFullscreen;
+      // 全屏状态下强制显示控制栏（矩形变化后样式重算），短暂停留后自动隐藏
+      this.bCtrlShow = true;
+      var self = this;
+      if (this.bCtrlHideTimer) clearTimeout(this.bCtrlHideTimer);
+      this.bCtrlHideTimer = setTimeout(function () { self.bCtrlShow = false; }, 2500);
+    },
+    biliSeekChanging: function (e) {
+      var vp = this.biliGetPlayer(); if (!vp) return;
+      if (vp.onSeekChanging) vp.onSeekChanging(e);
+    },
+    biliSeekChange: function (e) {
+      var vp = this.biliGetPlayer(); if (!vp) return;
+      if (vp.onSeekChange) vp.onSeekChange(e);
+    },
+    biliFormatTime: function (ms) {
+      if (typeof ms !== 'number' || isNaN(ms)) ms = 0;
+      var s = Math.floor(ms / 1000);
+      var h = Math.floor(s / 3600);
+      var m = Math.floor((s % 3600) / 60);
+      var sec = s % 60;
+      var pad = function (n) { return n < 10 ? '0' + n : '' + n; };
+      return (h > 0 ? h + ':' : '') + pad(m) + ':' + pad(sec);
+    },
+
+    // ★ 详情弹窗左半屏内嵌播放：注册监听（连播/推荐换源）+ 设置 embeddedVideo 供内嵌播放器读取
+    startEmbeddedPlayback: function (v, playUrl, extraOpts) {
+      var self = this;
+      self.stopBiliBackgroundAudio();
+
+      // 重新注册监听（覆盖旧的）
+      self.removePlayerListener();
+      self.playerEventHandler = function (e) {
+        var rawData = (e && e.data !== undefined) ? e.data : e;
+        if (!rawData) return;
+        var evtData = rawData;
+        if (typeof rawData === 'string') {
+          try { evtData = JSON.parse(rawData); } catch (ex) { return; }
+        }
+        if (evtData && evtData.action === 'auto_next') {
+          self.consumeAutoNext();
+          return;
+        }
+        if (evtData && evtData.action === 'play_related' && evtData.bvid) {
+          var newVideo = {
+            bvid: evtData.bvid,
+            title: evtData.title || '',
+            author: evtData.author || '',
+            cover: evtData.cover || '',
+            play: evtData.play || 0,
+            danmaku: 0
+          };
+          self.setPendingRelated(newVideo);
+        }
+      };
+      $falcon.on('tools_video', self.playerEventHandler);
+
+      // 组装内嵌播放器入参：path/title/autoNext（video.vue 优先读 props.loadOptions）
+      var autoNext = '';
+      if (extraOpts && typeof extraOpts === 'object' && (extraOpts.autoNext === 'seq' || extraOpts.autoNext === 'random')) {
+        autoNext = extraOpts.autoNext;
+      }
+      self.embeddedVideo = { path: playUrl, title: v.title || '', autoNext: autoNext };
     },
     // ★ 打开详情时预载评论区
     prepareComments: function (v) {
@@ -2424,6 +2967,7 @@ export default {
             var sw = Number(size.width) || 0;
             var sh = Number(size.height) || 0;
             w = Math.max(sw, sh);
+            this.screenHeight = Math.min(sw, sh);
           }
         }
       } catch (e) {}
@@ -2456,6 +3000,15 @@ export default {
       if (!w) w = 200;
       var cardGap = 8;
       var mr = (i >= 3) ? 0 : cardGap;
+      return { width: w + 'px', marginRight: mr + 'px' };
+    },
+
+    // ★ 收藏页 3 列卡片布局：每行第 3 个右边距为 0
+    cardBoxStyle3: function (idx) {
+      var i = Number(idx) || 0;
+      var w = this.localCardWidth;
+      var cardGap = 8;
+      var mr = (i >= 2) ? 0 : cardGap;
       return { width: w + 'px', marginRight: mr + 'px' };
     },
 
@@ -3285,6 +3838,12 @@ export default {
     onCollectionBtnClick: function () {
       var v = this.currentVideo;
       if (!v || !v.bvid || !this.Fetch) return;
+      this.openCollectionFromVideo(v);
+    },
+
+    // ★ 打开合集（可复用：详情页按钮 / 本地收藏合集列表）
+    openCollectionFromVideo: function (v) {
+      if (!v || !v.bvid || !this.Fetch) return;
       var self = this;
       self.videoUrl = '获取合集中...';
 
@@ -3339,6 +3898,9 @@ export default {
         }
 
         self.closeVideoModal();
+        self.refreshCollectionFavState();
+        self.loadAutoPlayState();
+        if (self.autoPlayOn) self.writeAutoNextQueue();
       }).catch(function (err) {
         self.videoUrl = err.message || String(err);
       });
@@ -3590,6 +4152,13 @@ export default {
       // 本地视频
       if (v.is_local && v.localVideo) {
         this.videoUrl = v.localVideo;
+        if (this.showModal) {
+          // ★ 详情弹窗内嵌播放：留在左半屏播，不 navTo 全屏
+          this.clearPlayerContext();
+          this.stopBiliBackgroundAudio();
+          this.startEmbeddedPlayback(v, v.localVideo, null);
+          return;
+        }
         this.clearPlayerContext();
         this.stopBiliBackgroundAudio();
         $falcon.navTo('tools_video', { path: v.localVideo, title: v.title || '' });
@@ -3645,6 +4214,11 @@ export default {
         }
 
         self.writePlayerContext(v, danmakus, []);  // 番剧不展示推荐
+        if (self.showModal) {
+          // ★ 详情弹窗内嵌播放：留在左半屏播
+          self.startEmbeddedPlayback(v, playUrl, null);
+          return;
+        }
         self.closeVideoModal();
         self.openPlayerWithCallback(v, playUrl);
       }).catch(function (err) { self.videoUrl = err.message || String(err); });
@@ -3737,8 +4311,18 @@ export default {
 
         var onAllDone = function () {
           self.writePlayerContext(v, danmakus, related, pages, pageIndex, playUrl);
+          var extraOpts = null;
+          if (self.autoPlayOn && self.tab === 'collection' && self.videos.length > 1) {
+            self.writeAutoNextQueue(v.bvid);
+            extraOpts = { autoNext: self.autoPlayMode === 'random' ? 'random' : 'seq' };
+          }
+          if (self.showModal) {
+            // ★ 详情弹窗打开状态：内嵌到左半屏播放，不 navTo 全屏（连播换源也走这里）
+            self.startEmbeddedPlayback(v, playUrl, extraOpts);
+            return;
+          }
           self.closeVideoModal();
-          self.openPlayerWithCallback(v, playUrl);
+          self.openPlayerWithCallback(v, playUrl, extraOpts);
         };
 
         var checkDone = function () {
@@ -4057,7 +4641,7 @@ export default {
     },
 
     // ★ 打开播放器并监听推荐回调
-    openPlayerWithCallback: function (v, playUrl) {
+    openPlayerWithCallback: function (v, playUrl, extraOpts) {
       var self = this;
       self.stopBiliBackgroundAudio();
 
@@ -4074,6 +4658,10 @@ export default {
         if (typeof rawData === 'string') {
           try { evtData = JSON.parse(rawData); } catch (ex) { return; }
         }
+        if (evtData && evtData.action === 'auto_next') {
+          self.consumeAutoNext();
+          return;
+        }
         if (evtData && evtData.action === 'play_related' && evtData.bvid) {
           var newVideo = {
             bvid: evtData.bvid,
@@ -4089,7 +4677,46 @@ export default {
       $falcon.on('tools_video', self.playerEventHandler);
 
       // 打开播放器
-      $falcon.navTo('tools_video', { path: playUrl, title: v.title || '' });
+      var opts = { path: playUrl, title: v.title || '' };
+      if (extraOpts && typeof extraOpts === 'object') {
+        for (var k in extraOpts) { if (extraOpts.hasOwnProperty(k)) opts[k] = extraOpts[k]; }
+      }
+      $falcon.navTo('tools_video', opts);
+    },
+
+    // ★ 连续播放：取下一个视频并重开播放器（防死循环：队列<=1 或顺序到末尾时自动停止）
+    consumeAutoNext: function () {
+      var self = this;
+      if (!self.Dbase) return;
+      var q = null;
+      try { q = self.Dbase.read('bili_auto_next_queue'); } catch (e) {}
+      if (!q || !Array.isArray(q.videos) || q.videos.length <= 1) {
+        self.turnOffAutoPlay();
+        try { if ($falcon && $falcon.toast) $falcon.toast('连续播放结束'); } catch (e) {}
+        return;
+      }
+      var mode = (q.mode === 'random') ? 'random' : 'seq';
+      var cur = q.currentBvid || '';
+      var idx = -1;
+      for (var i = 0; i < q.videos.length; i++) { if (q.videos[i] && q.videos[i].bvid === cur) { idx = i; break; } }
+      var next = null;
+      if (mode === 'random') {
+        var candidates = [];
+        for (var j = 0; j < q.videos.length; j++) { if (q.videos[j] && q.videos[j].bvid !== cur) candidates.push(q.videos[j]); }
+        if (candidates.length === 0) { self.turnOffAutoPlay(); try { if ($falcon && $falcon.toast) $falcon.toast('连续播放结束'); } catch (e) {} return; }
+        next = candidates[Math.floor(Math.random() * candidates.length)];
+      } else {
+        var nidx = idx + 1;
+        if (nidx >= q.videos.length) {
+          // 顺序播到末尾：回到开头再播一轮，避免直接停（列表>1 时）
+          nidx = 0;
+        }
+        next = q.videos[nidx];
+      }
+      if (!next || !next.bvid) { self.turnOffAutoPlay(); return; }
+      q.currentBvid = next.bvid || '';
+      try { self.Dbase.write('bili_auto_next_queue', q); } catch (e) {}
+      self.playBiliVideo({ bvid: next.bvid, title: next.title || '', author: next.author || '', cover: next.cover || '', play: next.play || 0, danmaku: next.danmaku || 0 });
     },
 
     // ★ 移除播放器事件监听
@@ -4313,6 +4940,30 @@ export default {
 .up-sign { color: #636366; font-size: 11px; lines: 1; text-overflow: ellipsis; }
 .up-back { background-color: #2c2c2e; padding: 6px 14px; border-radius: 6px; }
 .up-back-txt { color: #0a84ff; font-size: 12px; }
+/* 合集页操作按钮 */
+.up-act-row { flex-direction: row; margin-top: 6px; }
+.up-act-btn { background-color: #2c2c2e; padding: 4px 10px; border-radius: 5px; margin-right: 8px; }
+.up-act-txt { font-size: 12px; }
+/* 收藏中心：左侧边栏 + 右侧列表 */
+.fav-layout { flex-direction: row; align-items: flex-start; }
+.fav-side { width: 90px; margin-right: 8px; }
+.fav-side-item { padding: 12px 8px; border-radius: 6px; }
+.fav-side-txt { font-size: 13px; font-weight: 500; }
+.fav-main { flex: 1; }
+.fav-vid-item { flex-direction: row; align-items: center; background-color: #1c1c1e; border-radius: 8px; padding: 8px; margin-bottom: 8px; }
+.fav-vid-cover { width: 120px; height: 68px; border-radius: 4px; background-color: #2c2c2e; flex-shrink: 0; }
+.fav-vid-placeholder, .fav-col-placeholder { justify-content: center; align-items: center; }
+.fav-vid-ph-txt, .fav-col-ph-txt { color: #636366; font-size: 11px; }
+.fav-vid-meta { flex: 1; padding-left: 10px; justify-content: center; }
+.fav-vid-title { color: #ffffff; font-size: 14px; font-weight: 500; lines: 2; text-overflow: ellipsis; }
+.fav-vid-sub { color: #8e8e93; font-size: 12px; margin-top: 4px; }
+.fav-vid-play { color: #8e8e93; font-size: 11px; width: 44px; text-align: right; }
+.fav-col-item { flex-direction: row; align-items: center; background-color: #1c1c1e; border-radius: 8px; padding: 8px; margin-bottom: 8px; }
+.fav-col-cover { width: 120px; height: 68px; border-radius: 4px; background-color: #2c2c2e; flex-shrink: 0; }
+.fav-col-meta { flex: 1; padding-left: 10px; justify-content: center; }
+.fav-col-title { color: #ffffff; font-size: 14px; font-weight: 500; lines: 2; text-overflow: ellipsis; }
+.fav-col-sub { color: #8e8e93; font-size: 12px; margin-top: 4px; }
+.fav-col-del { color: #ff453a; font-size: 12px; padding: 6px 8px; }
 .dl-bar { background-color: #1c1c1e; border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
 .dl-bar-title { color: #ffffff; font-size: 12px; margin-bottom: 6px; lines: 1; text-overflow: ellipsis; }
 .dl-bar-track { height: 6px; background-color: #2c2c2e; border-radius: 3px; overflow: hidden; margin-bottom: 4px; }
@@ -4496,9 +5147,10 @@ export default {
 
 .pn { width: 520px; background-color: #1c1c1e; border-radius: 14px; padding: 16px; }
 .pn-sm { width: 380px; }
-/* 全屏详情弹窗：左信息右评论 */
-.pn-full { width: 100%; height: 100%; border-radius: 0; padding: 10px; flex-direction: row; }
-.dt-left { width: 44%; max-width: 520px; padding-right: 10px; border-right-width: 1px; border-right-color: #2c2c2e; justify-content: center; align-items: stretch; }
+/* 全屏详情弹窗：左半屏视频播放器(无内边距) + 右列 280px 详情 */
+.pn-full { width: 100%; height: 100%; border-radius: 0; padding: 0; flex-direction: row; }
+.dt-left { flex: 1; min-width: 0; padding-right: 0; border-right-width: 1px; border-right-color: #2c2c2e; justify-content: center; align-items: stretch; position: relative; }
+.dt-left-embed { padding-right: 0; }
 .dt-cover { width: 100%; height: 100px; border-radius: 8px; background-color: #2c2c2e; margin-bottom: 5px; }
 /* 详情弹窗左侧改为半屏播放卡片（封面铺满 + 居中播放图标） */
 .dt-cover-wrap { position: relative; width: 100%; height: 100%; border-radius: 8px; background-color: #000000; }
@@ -4520,7 +5172,7 @@ export default {
 .dt-follow-btn-txt { color: #ffffff; font-size: 12px; font-weight: 600; }
 .p-title-l { font-size: 14px; margin-bottom: 2px; lines: 2; text-overflow: ellipsis; }
 .p-meta-s { color: #8e8e93; font-size: 11px; margin-bottom: 6px; }
-.dt-right { flex: 1; padding-left: 10px; }
+.dt-right { width: 280px; flex-shrink: 0; padding-left: 10px; }
 
 .dt-tabs { flex-direction: row; align-items: center; margin-bottom: 8px; }
 .dt-tab { height: 30px; padding-left: 4px; padding-right: 4px; justify-content: center; align-items: center; margin-right: 4px; }
@@ -4609,4 +5261,34 @@ export default {
 .pg-idx { width: 48px; color: #FF6699; font-size: 13px; font-weight: 600; }
 .pg-title { flex: 1; color: #ffffff; font-size: 13px; lines: 1; text-overflow: ellipsis; margin-right: 8px; }
 .pg-dur { color: #636366; font-size: 11px; }
+
+/* ===== 内嵌播放器控制栏（页面根层，zIndex 12000，单类选择器） ===== */
+.bili-embed-ctrl { }
+.bili-ctrl-tap { position: absolute; top: 60px; bottom: 60px; left: 0; right: 0; }
+.bili-ctrl-top { position: absolute; top: 0; left: 0; right: 0; height: 60px; background-image: linear-gradient(to bottom, rgba(0,0,0,0.8), rgba(0,0,0,0)); flex-direction: row; align-items: center; justify-content: space-between; padding-top: 5px; }
+.bili-ctrl-title { flex: 1; color: #ffffff; font-size: 15px; font-weight: 600; margin-left: 12px; margin-right: 8px; lines: 1; text-overflow: ellipsis; }
+.bili-ctrl-top-right { flex-direction: row; align-items: center; }
+.bili-ctrl-jump-btns { flex-direction: row; align-items: center; height: 60px; margin-right: 6px; }
+.bili-ctrl-jump-btn { height: 60px; justify-content: center; align-items: center; background-color: transparent; margin-left: 3px; padding-left: 8px; padding-right: 8px; }
+.bili-ctrl-jump-text { color: #ffffff; font-size: 12px; }
+.bili-ctrl-action { height: 60px; padding-left: 12px; padding-right: 12px; justify-content: center; align-items: center; }
+.bili-ctrl-action-text { font-size: 14px; }
+.bili-ctrl-bottom { position: absolute; bottom: 0; left: 0; right: 0; height: 60px; background-image: linear-gradient(to top, rgba(0,0,0,0.8), rgba(0,0,0,0)); flex-direction: row; align-items: center; padding-bottom: 10px; padding-left: 14px; padding-right: 14px; }
+.bili-ctrl-bottom-left { flex-direction: row; align-items: center; }
+.bili-ctrl-play { width: 44px; height: 48px; flex-direction: row; justify-content: center; align-items: center; }
+.bili-ctrl-play-img { width: 24px; height: 24px; }
+.bili-ctrl-danmaku-btn { height: 56px; padding-left: 12px; padding-right: 12px; justify-content: center; align-items: center; }
+.bili-ctrl-danmaku-text { font-size: 14px; }
+.bili-ctrl-time { width: 42px; color: #dddddd; font-size: 12px; text-align: center; margin-left: 4px; margin-right: 6px; }
+.bili-ctrl-seekbar { flex: 1; height: 40px; margin-left: 6px; margin-right: 6px; }
+.bili-ctrl-bottom-right { flex-direction: row; align-items: center; }
+.bili-ctrl-pagepicker { position: absolute; top: 0; left: 0; right: 0; bottom: 0; justify-content: center; align-items: center; background-color: rgba(0,0,0,0.6); padding-left: 20px; padding-right: 20px; }
+.bili-ctrl-pagepicker-box { width: 100%; max-height: 70%; background-color: rgba(0,0,0,0.95); border-radius: 12px; padding: 16px; }
+.bili-ctrl-pagepicker-title { color: #ffffff; font-size: 16px; font-weight: 600; margin-bottom: 12px; text-align: center; }
+.bili-ctrl-pagepicker-scroll { flex: 1; width: 100%; max-height: 400px; }
+.bili-ctrl-pagepicker-item { width: 100%; padding: 12px; margin-bottom: 8px; background-color: rgba(255,255,255,0.1); border-radius: 8px; }
+.bili-ctrl-pagepicker-item-active { background-color: rgba(255,102,153,0.3); }
+.bili-ctrl-pagepicker-item-text { color: #ffffff; font-size: 14px; lines: 1; text-overflow: ellipsis; }
+.bili-ctrl-pagepicker-close { height: 40px; justify-content: center; align-items: center; margin-top: 8px; }
+.bili-ctrl-pagepicker-close-text { color: #0a84ff; font-size: 14px; }
 </style>

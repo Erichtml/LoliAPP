@@ -1354,7 +1354,7 @@ export const qqbotMixin = {
           if (this.messageStore[key]) {
             this.messages = this.messageStore[key];
             var self = this;
-            setTimeout(function () { self.scrollToBottom(); }, 100);
+            setTimeout(function () { self.scrollToBottom(true); }, 100);
           }
         }
         return;
@@ -1727,7 +1727,7 @@ export const qqbotMixin = {
       this.clearUnread(type, sid);
       this.messages = this.getMessagesArray(type, sid);
       var self = this;
-      setTimeout(function () { self.scrollToBottom(); }, 100);
+      setTimeout(function () { self.scrollToBottom(true); }, 100);
     },
 
     openGroup: function (g) {
@@ -1809,17 +1809,44 @@ export const qqbotMixin = {
       this.touchChat(type, id, this.currentChat.name, textPreview, time, true);
       this.clearUnread(type, id);
       this.selectedMsg = null;
-      this.scrollToBottom();
+      this.scrollToBottom(true);
       return echo;
     },
 
-    scrollToBottom: function () {
+    scrollToBottom: function (force) {
       var self = this;
       if (!self.currentChat || !self.messages || self.messages.length === 0) return;
       var run = function () {
         try {
           var anchor = self.$refs.msgBottomAnchor;
-          self.$page.$dom.scrollToElement(anchor, { offset: 0 });
+          if (!anchor) return;
+          if (force === true) {
+            self.$page.$dom.scrollToElement(anchor, { offset: 0 });
+            return;
+          }
+          if (self.$page && self.$page.$dom && self.$page.$dom.getComponentRect) {
+            var scrollerRef = self.$refs.msgScroller;
+            self.$page.$dom.getComponentRect(scrollerRef, function (scrollRect) {
+              if (!scrollRect || !scrollRect.size) {
+                self.$page.$dom.scrollToElement(anchor, { offset: 0 });
+                return;
+              }
+              self.$page.$dom.getComponentRect(anchor, function (anchorRect) {
+                if (!anchorRect || !anchorRect.size) {
+                  self.$page.$dom.scrollToElement(anchor, { offset: 0 });
+                  return;
+                }
+                var dist = anchorRect.size.top - scrollRect.size.bottom;
+                if (dist > 150) {
+                  // User scrolled up, do not auto scroll
+                } else {
+                  self.$page.$dom.scrollToElement(anchor, { offset: 0 });
+                }
+              });
+            });
+          } else {
+            self.$page.$dom.scrollToElement(anchor, { offset: 0 });
+          }
         } catch (e) {}
       };
       if (typeof self.$nextTick === 'function') {

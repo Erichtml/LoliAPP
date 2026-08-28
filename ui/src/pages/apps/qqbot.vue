@@ -1360,7 +1360,17 @@ export default {
     },
     stopRecordPlayback: function () {
       var video = this.getVideoModule();
-      if (video && typeof video.stopAudio === 'function') {
+      var shouldStop = false;
+      // 只在 qqbot 自己正在播放录音时才停全局播放器，
+      // 避免退出页面/断开时误停桌面播放器正在播放的音乐（bridge.Video 是全局共享对象）。
+      if (this.playingRecordKey) {
+        if (video && typeof video.isAudioPlaying === 'function') {
+          try { shouldStop = !!video.isAudioPlaying(); } catch (e) { shouldStop = true; }
+        } else {
+          shouldStop = true;
+        }
+      }
+      if (shouldStop && video && typeof video.stopAudio === 'function') {
         try { video.stopAudio(); } catch (e) {}
       }
       this.playingRecordKey = '';
@@ -2944,8 +2954,8 @@ export default {
 .fab-meme-icon { margin-left: 8px; }
 .fab-send-icon { background-color: #2f6fe4; }
 .fab-icon { width: 24px; height: 24px; }
-.fab-icon-meme { width: 30px; height: 16px; }
-.fab-icon-image { width: 28px; height: 28px; }
+.fab-icon-meme { width: 34px; height: 18px; }
+.fab-icon-image { width: 24px; height: 24px; }
 .fab-icon-send { width: 22px; height: 22px; }
 .img-pending-row-fab { flex-direction: row; flex-wrap: wrap; justify-content: flex-end; margin-bottom: 8px; max-width: 132px; }
 .img-pending-item-fab { width: 36px; height: 36px; margin-left: 8px; position: relative; }

@@ -1,6 +1,6 @@
 <template>
-  <div class="page">
-    <hole class="video-hole" />
+  <div class="page" :style="playerPageStyle">
+    <hole v-if="renderHole" class="video-hole" />
 
     <div class="danmaku-layer" v-if="danmakuOn && hasDanmaku && !isDarkMode && !showEndScreen">
       <text
@@ -38,7 +38,7 @@
       </div>
     </div>
 
-    <div class="dark-overlay" v-if="isDarkMode && !showEndScreen && !errorPopup && !showPagePicker" @click="onScreenTap"></div>
+    <div class="dark-overlay" v-if="!embedded && isDarkMode && !showEndScreen && !errorPopup && !showPagePicker" @click="onScreenTap"></div>
 
     <div class="loading-mask" v-if="loading">
       <div class="loading-content">
@@ -65,7 +65,7 @@
       </div>
     </div>
 
-    <div class="page-picker-mask" v-if="showPagePicker" @click="togglePagePicker">
+    <div class="page-picker-mask" v-if="!embedded && showPagePicker" @click="togglePagePicker">
       <div class="page-picker-content" @click.stop="eatEvent">
         <text class="page-picker-title">选择分P</text>
         <scroller class="page-picker-scroller" show-scrollbar="true">
@@ -85,10 +85,10 @@
       </div>
     </div>
 
-    <div class="tap-area" v-if="!showEndScreen && !errorPopup && !showPagePicker" @click="onScreenTap"></div>
+    <div class="tap-area" v-if="!embedded && !showEndScreen && !errorPopup && !showPagePicker" @click="onScreenTap"></div>
 
-    <div class="top-bar" v-if="showControls && !showEndScreen && !errorPopup">
-      <div class="top-left" @click="goBack">
+    <div class="top-bar" v-if="!embedded && showControls && !showEndScreen && !errorPopup">
+      <div class="top-left" v-if="!embedded" @click="goBack">
         <div class="icon-wrapper">
           <image class="back-icon" :src="backIcon" resize="contain" />
         </div>
@@ -124,11 +124,11 @@
       </div>
     </div>
 
-    <div class="danmaku-badge" v-if="!showControls && !showEndScreen && !errorPopup && danmakuOn && hasDanmaku">
+    <div class="danmaku-badge" v-if="!embedded && !showControls && !showEndScreen && !errorPopup && danmakuOn && hasDanmaku">
       <text class="danmaku-badge-txt">弹 {{ danmakuCount }}</text>
     </div>
 
-    <div class="bottom-bar" v-if="showControls && !showEndScreen && !errorPopup">
+    <div class="bottom-bar" v-if="!embedded && showControls && !showEndScreen && !errorPopup">
       <div class="play-btn" @click="togglePlay">
         <div class="icon-wrapper">
           <image class="play-icon-img" v-if="isPlaying" :src="playIconPlay" resize="contain" />
@@ -150,6 +150,25 @@ import { isCvi } from '@/res/version.js';
 import { BILI_API_URL } from '@/res/base.js';
 
 export default {
+  // ★ 支持被 bilis 收藏页详情弹窗内嵌（tools_video 路由独立用法不带 props，行为不变）
+  props: {
+    loadOptions: { type: Object, default: null },  // { path, title, autoNext? } 优先于 $page.loadOptions/$route.query
+    embedded: { type: [Boolean, String], default: false },  // 内嵌模式：铺满父容器、不 closeSelfPage/goBack
+    // ★ 宿主页面（bilis 详情弹窗）传入的 native 视频面屏幕矩形 { top, left, width, height }（逻辑横屏坐标）
+    inlineRect: { type: Object, default: null },
+    // ★ X7 平台限制：弹窗/scroller 内嵌的 hole 无法穿透页面根渲染层，native KMS 视频面只通过
+    //    “页面根持有的 hole”暴露。因此内嵌时由宿主页面根自持 hole，本组件不再渲染自己的 hole；
+    //    独立 tools_video 全屏页保持默认渲染自己的 hole，行为不变。
+    renderHole: { type: Boolean, default: true }
+  },
+  watch: {
+    // ★ 内嵌模式换源（连播 auto_next）：新 loadOptions 到达后重新初始化播放器
+    loadOptions(newVal, oldVal) {
+      if (!this.embedded) return;
+      if (!newVal || newVal === oldVal) return;
+      this.reloadFromLoadOptions();
+    }
+  },
   data() {
     return {
       player: null, isPlaying: false, currentTime: 0, totalDuration: 1,
@@ -164,11 +183,14 @@ export default {
       backIcon: require('./src/res/video/back.png'),
       $page: {},
       screenWidth: 936, screenHeight: 280,
+      screenRotation: 0, screenXOffset: 0, screenYOffset: 0,
       videoTop: 50, videoLeft: 0, videoWidth: 936, videoHeight: 180,
+      nativeVideoX: 0, nativeVideoY: 0, nativeVideoWidth: 936, nativeVideoHeight: 280,
       topBarPadding: 20, bottomBarPadding: 20,
       isP5Mode: false, useSystemVideoPlayer: false,
       systemPlayerLaunched: false, systemPlayerHiddenOnce: false,
       isBiliMode: false,
+      autoNext: '',            // 连续播放模式：'' | 'seq' | 'random'
       danmakuOn: true, danmakuList: [], activeDanmakus: [],
       danmakuTimer: null, danmakuNextIdx: 0, danmakuIdCounter: 0,
       danmakuTrackCount: 6, danmakuTracks: [],
@@ -205,6 +227,17 @@ export default {
   },
 
   computed: {
+    // ★ 内嵌模式：宿主 bilis 在页面根层用 shell（zIndex 11000）把本组件整体抬到 root hole(10000)/弹窗遮罩(9999)之上；
+    //    本组件 .page 铺满 shell（absolute 四角对齐），顶/底控制栏在 .page 内层叠（zIndex 10），因此可见。
+    //    独立全屏页（非内嵌）返回空对象，完全沿用原 CSS，行为不变。
+    playerPageStyle() {
+      if (!this.embedded) return {};
+      return {
+        position: 'absolute',
+        top: '0px', left: '0px', right: '0px', bottom: '0px',
+        backgroundColor: 'transparent'
+      };
+    },
     currentDisplayTime() { return (this.isDragging || this.isSeeking) ? this.dragTime : this.currentTime; },
     danmakuCount() { return this.danmakuList.length; },
     hasDanmaku() { return this.danmakuList.length > 0; },
@@ -223,7 +256,7 @@ export default {
   },
 
   mounted() {
-    if (isCvi) {
+    if (isCvi && !this.embedded) {
       var opt = (this.$page && this.$page.loadOptions) ? this.$page.loadOptions : {};
       var path = opt.path || '';
       var title = opt.title || '';
@@ -266,13 +299,56 @@ export default {
 
     applyRuntimePlayerOptions() {
       var opt = null;
-      if (this.$page && this.$page.loadOptions) opt = this.$page.loadOptions;
+      if (this.loadOptions) opt = this.loadOptions;
+      else if (this.$page && this.$page.loadOptions) opt = this.$page.loadOptions;
       else if (this.$route && this.$route.query) opt = this.$route.query;
       if (!opt) return;
       var forceInternal = this.toBool(opt.internal || opt.forceInternal || opt.force_internal);
       var forceSystem = this.toBool(opt.system || opt.useSystem || opt.useSystemPlayer || opt.forceSystem || opt.force_system);
       if (forceInternal) this.useSystemVideoPlayer = false;
       else if (forceSystem) this.useSystemVideoPlayer = true;
+      if (opt.autoNext === 'seq' || opt.autoNext === 'random') this.autoNext = opt.autoNext;
+      else this.autoNext = '';
+      // ★ 内嵌模式强制走内部播放器（系统播放器会离开本容器，不可用）
+      if (this.embedded) this.useSystemVideoPlayer = false;
+    },
+
+    // ★ 内嵌模式换源：清理旧播放器后按新 loadOptions 重新初始化
+    reloadFromLoadOptions() {
+      this.playerPageDestroyed = false;
+      this.videoValidationGeneration++;
+      this.cleanup();
+      this.loading = true;
+      this.isPlaying = false;
+      this.currentTime = 0;
+      this.totalDuration = 1;
+      this.showEndScreen = false;
+      this.videoEnded = false;
+      this.showControls = true;
+      this.errorPopup = false;
+      this.errorPopupText = '';
+      this.showPagePicker = false;
+      this.pageSwitching = false;
+      this.videoPages = [];
+      this.currentPageIndex = 0;
+      this.ctxBvid = '';
+      this.danmakuCid = 0;
+      this.positionZeroCount = 0;
+      this.lastCheckTime = -1;
+      this.stallCount = 0;
+      this.hasReceivedFrame = false;
+      this.errorCheckCount = 0;
+      this.autoNext = '';
+      this.videoPath = this.getVideoPath();
+      this.playVideoPath = this.videoPath;
+      this.videoTitle = this.getVideoTitle();
+      this.isBiliMode = false;
+      this.relatedVideos = [];
+      this.danmakuList = [];
+      this.resetDanmakuState();
+      this.applyRuntimePlayerOptions();
+      this.loadPlayerContext();
+      this.validateLocalVideoAndStart();
     },
 
     loadAdaptationSetting() {
@@ -402,6 +478,8 @@ export default {
     },
 
     closeSelfPage() {
+      // ★ 内嵌模式：不关页面（由 bilis 详情弹窗负责关闭/换源）
+      if (this.embedded) return;
       if (this.$page && typeof this.$page.finish === 'function') this.$page.finish();
       else if (this.$router && typeof this.$router.back === 'function') this.$router.back();
     },
@@ -484,6 +562,12 @@ export default {
           if (size && size.width && size.height) {
             var w = Number(size.width) || 0; var h = Number(size.height) || 0;
             this.screenWidth = Math.max(w, h); this.screenHeight = Math.min(w, h);
+            var rotation = Number(size.rotation);
+            this.screenRotation = (rotation === 90 || rotation === 180 || rotation === 270) ? rotation : 0;
+            var xo = Number(size.xoffset);
+            var yo = Number(size.yoffset);
+            this.screenXOffset = (isFinite(xo) && xo >= 0 && xo < 10000) ? Math.floor(xo) : 0;
+            this.screenYOffset = (isFinite(yo) && yo >= 0 && yo < 10000) ? Math.floor(yo) : 0;
           }
         }
       } catch(e) {}
@@ -491,6 +575,27 @@ export default {
     },
 
     calculateLayout() {
+      // ★ 内嵌模式：native 视频面 = 宿主 root hole 的屏幕矩形（详情弹窗左半屏），由 bilis 传入 inlineRect
+      //    保证视频面与 root hole 严格对齐（避免各自按 44% 推算产生错位）。
+      if (this.embedded) {
+        var ew = Number(this.screenWidth) || 0;
+        var eh = Number(this.screenHeight) || 0;
+        if (!ew) ew = 936; if (!eh) eh = 280;
+        var r = this.inlineRect || {};
+        var rTop = Number(r.top), rLeft = Number(r.left), rW = Number(r.width), rH = Number(r.height);
+        this.videoTop = (isFinite(rTop) && rTop >= 0) ? Math.floor(rTop) : 0;
+        this.videoLeft = (isFinite(rLeft) && rLeft >= 0) ? Math.floor(rLeft) : 0;
+        this.videoWidth = (isFinite(rW) && rW > 0) ? Math.floor(rW) : Math.max(1, Math.floor(ew - 280));
+        this.videoHeight = (isFinite(rH) && rH > 0) ? Math.floor(rH) : eh;
+        this.topBarPadding = Math.floor(this.videoWidth * 0.02);
+        this.bottomBarPadding = this.topBarPadding;
+        this.danmakuAreaWidth = this.videoWidth;
+        this.danmakuAreaHeight = Math.floor(this.videoHeight * 0.45);
+        this.danmakuTrackCount = Math.max(Math.floor((this.danmakuAreaHeight - this.danmakuTopMargin) / this.danmakuTrackHeight), 3);
+        // 内嵌必须经过旋转/偏移映射，否则视频面画到错误的物理位置（如屏幕角落）
+        this.calculateNativeVideoRect();
+        return;
+      }
       if (this.isP5Mode) { this.videoTop = 0; this.videoLeft = 20; this.videoWidth = 800; this.videoHeight = 248; }
       else {
         var is960 = (Math.abs(this.screenWidth - 960) < 10 && Math.abs(this.screenHeight - 266) < 10);
@@ -502,15 +607,54 @@ export default {
       this.danmakuAreaWidth = this.videoWidth;
       this.danmakuAreaHeight = Math.floor(this.videoHeight * 0.45);
       this.danmakuTrackCount = Math.max(Math.floor((this.danmakuAreaHeight - this.danmakuTopMargin) / this.danmakuTrackHeight), 3);
+      // ★ 独立全屏页：native 坐标与 videoTop/videoLeft/videoHeight/videoWidth 保持一致（行为不变）
+      this.nativeVideoX = this.videoTop;
+      this.nativeVideoY = this.videoLeft;
+      this.nativeVideoWidth = this.videoHeight;
+      this.nativeVideoHeight = this.videoWidth;
+    },
+
+    // ★ 内嵌模式：逻辑横屏坐标 → native 视频面物理坐标（含 270° 硬件旋转与 cfg 偏移）
+    calculateNativeVideoRect() {
+      var top = Number(this.videoTop) || 0;
+      var left = Number(this.videoLeft) || 0;
+      var width = Math.max(1, Number(this.videoWidth) || 1);
+      var height = Math.max(1, Number(this.videoHeight) || 1);
+      var rotation = Number(this.screenRotation) || 0;
+      var xoffset = Number(this.screenXOffset) || 0;
+      var yoffset = Number(this.screenYOffset) || 0;
+      if (rotation === 270) {
+        this.nativeVideoX = yoffset + top;
+        this.nativeVideoY = xoffset + Math.max(0, this.screenWidth - left - width);
+        this.nativeVideoWidth = height;
+        this.nativeVideoHeight = width;
+      } else if (rotation === 90) {
+        this.nativeVideoX = yoffset + Math.max(0, this.screenHeight - top - height);
+        this.nativeVideoY = xoffset + left;
+        this.nativeVideoWidth = height;
+        this.nativeVideoHeight = width;
+      } else if (rotation === 180) {
+        this.nativeVideoX = xoffset + Math.max(0, this.screenWidth - left - width);
+        this.nativeVideoY = yoffset + Math.max(0, this.screenHeight - top - height);
+        this.nativeVideoWidth = width;
+        this.nativeVideoHeight = height;
+      } else {
+        this.nativeVideoX = xoffset + left;
+        this.nativeVideoY = yoffset + top;
+        this.nativeVideoWidth = width;
+        this.nativeVideoHeight = height;
+      }
     },
 
     getVideoPath() {
+      if (this.loadOptions && this.loadOptions.path) return this.loadOptions.path;
       if (this.$page && this.$page.loadOptions && this.$page.loadOptions.path) return this.$page.loadOptions.path;
       if (this.$route && this.$route.query && this.$route.query.path) return decodeURIComponent(this.$route.query.path);
       return '/userdisk/My/a.mp4';
     },
 
     getVideoTitle() {
+      if (this.loadOptions && this.loadOptions.title) return decodeURIComponent(this.loadOptions.title);
       if (this.$page && this.$page.loadOptions && this.$page.loadOptions.title) return decodeURIComponent(this.$page.loadOptions.title);
       if (this.$route && this.$route.query && this.$route.query.title) return decodeURIComponent(this.$route.query.title);
       var path = this.videoPath || '';
@@ -585,6 +729,7 @@ export default {
       if (this.playbackRateIndex >= this.playbackRates.length) this.playbackRateIndex = 0;
       this.applyPlaybackRate();
       this.scheduleHideControls();
+      this.emitControlState();
     },
 
     restartPlayerWithState(targetMs, shouldResume) {
@@ -630,6 +775,35 @@ export default {
       this.restartPlayerWithState(targetMs, shouldResume);
     },
 
+    // ★ 内嵌模式：供宿主页面（bilis.vue）轮询/事件同步的控制栏状态快照
+    getControlState() {
+      return {
+        isPlaying: this.isPlaying,
+        currentTime: this.currentTime,
+        totalDuration: this.totalDuration,
+        currentDisplayTime: this.currentDisplayTime,
+        isLooping: this.isLooping,
+        danmakuOn: this.danmakuOn,
+        hasDanmaku: this.hasDanmaku,
+        danmakuCount: this.danmakuList.length,
+        isDarkMode: this.isDarkMode,
+        rotationEnabled: this.rotationEnabled,
+        playbackRateLabel: this.playbackRateLabel,
+        videoTitle: this.videoTitle,
+        videoPages: this.videoPages,
+        currentPageIndex: this.currentPageIndex,
+        loading: this.loading,
+        errorPopup: this.errorPopup,
+        showEndScreen: this.showEndScreen
+      };
+    },
+
+    // ★ 内嵌模式：向宿主页面广播控制栏状态（供 bilis.vue 刷新控制栏）
+    emitControlState() {
+      if (!this.embedded) return;
+      try { this.$emit('video-state', this.getControlState()); } catch (e) {}
+    },
+
     // ★ 显示播放错误弹窗
     showPlayError(msg) {
       this.loading = false;
@@ -667,10 +841,12 @@ export default {
       this.hasReceivedFrame = false;
       this.errorCheckCount = 0;
 var ok;
+      // ★ 内嵌模式：nativeVideo* 已经 calculateNativeVideoRect 完成 270° 旋转/偏移映射；
+      //    独立全屏页：nativeVideo* 与 videoTop/videoLeft/videoHeight/videoWidth 一致，行为不变
       if (this.isP5Mode)
-        ok = this.player.play(this.playVideoPath, this.videoTop, this.videoLeft, this.videoHeight, this.videoWidth, false);
+        ok = this.player.play(this.playVideoPath, this.nativeVideoX, this.nativeVideoY, this.nativeVideoWidth, this.nativeVideoHeight, false);
       else
-        ok = this.player.play(this.playVideoPath, this.videoTop, this.videoLeft, this.videoHeight, this.videoWidth, this.getRotateFlag());
+        ok = this.player.play(this.playVideoPath, this.nativeVideoX, this.nativeVideoY, this.nativeVideoWidth, this.nativeVideoHeight, this.getRotateFlag());
 if (!ok) {
 // ★ play() 直接返回 false，立即弹窗
         this.showPlayError('视频启动失败\n\n文件路径: ' + this.videoPath + '\n\n可能原因:\n• 文件不存在或路径错误\n• 视频格式不支持\n• 系统解码器未就绪');
@@ -815,11 +991,33 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
             self.totalDuration = info.duration;
           }
         } catch(e) {}
+        // ★ 内嵌模式：每 tick 向宿主广播控制栏状态（进度实时刷新）
+        if (self.embedded) { try { self.$emit('video-state', self.getControlState()); } catch (e) {} }
       }, 500);
     },
 
     onVideoEnd() {
+      // ★ 连续播放：自然播完后自动退出本页并通知 bilis 跳下一个视频
+      if (this.autoNext === 'seq' || this.autoNext === 'random') {
+        this.triggerAutoNext();
+        return;
+      }
       if (this.isBiliMode && this.relatedVideos.length > 0) { this.showEndScreen = true; this.showControls = false; }
+      this.emitControlState();
+    },
+
+    // ★ 连续播放：emit auto_next → 清理播放器 → 关闭本页（bilis 端 consumeAutoNext 负责取下一个）
+    triggerAutoNext() {
+      var mode = this.autoNext;
+      this.autoNext = '';  // 防重复触发
+      this.videoEnded = true;
+      var falcon = this.$falcon || (typeof $falcon !== 'undefined' ? $falcon : null);
+      if (falcon && typeof falcon.emit === 'function') {
+        try { falcon.emit('tools_video', { action: 'auto_next', mode: mode }); } catch (e) {}
+      }
+      this.cleanup();
+      var self = this;
+      setTimeout(function () { self.closeSelfPage(); }, 30);
     },
 
     onRelatedClick(rv) {
@@ -861,18 +1059,21 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
     },
 
     goBack() {
+      // ★ 内嵌模式：返回键不动作（详情弹窗自带关闭按钮）
+      if (this.embedded) return;
       this.cleanup();
       if (this.$page && this.$page.finish) this.$page.finish();
       else if (this.$router) this.$router.back();
     },
 
-    toggleNightMode() { this.isDarkMode = !this.isDarkMode; },
-    toggleLoop() { this.isLooping = !this.isLooping; },
-    toggleDanmaku() { this.danmakuOn = !this.danmakuOn; if (!this.danmakuOn) this.activeDanmakus = []; },
+    toggleNightMode() { this.isDarkMode = !this.isDarkMode; this.emitControlState(); },
+    toggleLoop() { this.isLooping = !this.isLooping; this.emitControlState(); },
+    toggleDanmaku() { this.danmakuOn = !this.danmakuOn; if (!this.danmakuOn) this.activeDanmakus = []; this.emitControlState(); },
 
     togglePagePicker() {
       this.showPagePicker = !this.showPagePicker;
       if (this.showPagePicker) this.scheduleHideControls();
+      this.emitControlState();
     },
 
     switchToPage(idx) {
@@ -882,6 +1083,7 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
       var targetPage = this.videoPages[idx];
       if (!targetPage) { this.showPagePicker = false; return; }
       this.showPagePicker = false;
+      this.emitControlState();
 
       if (targetPage.url) {
         this.applyPageSwitch(idx, targetPage);
@@ -1027,6 +1229,7 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
         this.player.resume();
       }
       this.isPlaying = !this.isPlaying; this.scheduleHideControls();
+      this.emitControlState();
     },
 
     jump(sec) {
@@ -1036,6 +1239,7 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
       var target = base + sec * 1000;
       if (target < 0) target = 0; if (target > this.totalDuration) target = this.totalDuration;
       this.performSeek(target);
+      this.emitControlState();
     },
 
     getEventValue(e) {
@@ -1074,6 +1278,7 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
       this.lastSeekTarget = targetMs;
       this.seekDanmakuTo(targetMs);
       this.scheduleHideControls();
+      this.emitControlState();
 
       if (this.seekDebounceTimer) clearTimeout(this.seekDebounceTimer);
       if (this.seekResumeTimer) clearTimeout(this.seekResumeTimer);

@@ -5,15 +5,13 @@
       <!-- 顶部操作栏 -->
       <div class="action-bar">
         <div class="action-btn cancel" @click="cancelAndReturn">
-          <text class="action-btn-text cancel-text">取消</text>
+          <text class="action-btn-text cancel-text">Cancel</text>
         </div>
-        <div class="action-bar-spacer"></div>
-        <div class="action-btn-sys" @click="toggleSysKeyboard">
-          <text class="sys-text">{{ useSysKb ? '使用虚拟键盘' : '使用系统键盘' }}</text>
+        <div class="action-bar-spacer">
+          <text class="action-count-text" v-if="(content || '').length > 20">{{ (content || '').length }}</text>
         </div>
-        <div class="action-bar-spacer"></div>
         <div class="action-btn confirm" @click="confirmAndReturn">
-          <text class="action-btn-text confirm-text">确认</text>
+          <text class="action-btn-text confirm-text">Done</text>
         </div>
       </div>
 
@@ -24,7 +22,7 @@
       </div>
 
       <!-- 改用 scroller 组件恢复文本滚动能力 -->
-      <scroller v-if="!useSysKb" class="display-screen" scroll-direction="vertical">
+      <scroller v-if="!useSysKb" ref="displayScroller" class="display-screen" scroll-direction="vertical" :show-scrollbar="displayOverflow ? 'true' : 'false'">
         <div class="display-inner" @click="onDisplayTap">
           <div
             v-for="(line, lineIndex) in renderLines"
@@ -38,7 +36,7 @@
               :class="[item.isSelect ? 'bg-select' : '']"
               @click="onCharTap(item)"
             >
-              <div v-if="item.type === 'cursor'" class="cursor-caret"></div>
+              <div v-if="item.type === 'cursor' && cursorVisible" class="cursor-caret"></div>
               <text v-else-if="item.type === 'marker'" class="marker-text">{{ item.char }}</text>
               <text v-else-if="item.type === 'text'" class="char-text" :class="[item.isSelect ? 'text-white' : '']">{{ item.char }}</text>
             </div>
@@ -47,32 +45,32 @@
       </scroller>
       
       <div v-if="!useSysKb" class="nav-toolbar">
-        <div class="nav-btn" @click="moveCursor('start')"><text class="nav-icon">|<</text></div>
-        <div class="nav-btn" @click="moveCursor('left')"><text class="nav-icon"><</text></div>
-        <div class="nav-btn" @click="moveCursor('right')"><text class="nav-icon">></text></div>
-        <div class="nav-btn" @click="moveCursor('end')"><text class="nav-icon">>|</text></div>
+        <div class="nav-btn nav-btn-dim" @click="moveCursor('start')"><text class="nav-icon">|<</text></div>
+        <div class="nav-btn nav-btn-dim" @click="moveCursor('left')"><text class="nav-icon"><</text></div>
+        <div class="nav-btn nav-btn-dim" @click="moveCursor('right')"><text class="nav-icon">></text></div>
+        <div class="nav-btn nav-btn-dim" @click="moveCursor('end')"><text class="nav-icon">>|</text></div>
       </div>
     </div>
 
     <!-- 右侧：键盘区 -->
-    <div v-if="!useSysKb" class="keyboard-panel" :style="keyboardPanelStyle">
-      <div class="top-bar-container">
+    <div v-if="!useSysKb" class="keyboard-panel" :class="darkTheme ? 't-dark-panel' : ''" :style="keyboardPanelStyle">
+      <div class="top-bar-container" :class="darkTheme ? 't-dark-topbar' : ''">
         <div class="tabs">
           <div 
             v-for="tab in tabs" 
             :key="tab.id"
             class="tab-item" 
-            :class="[currentLayout === tab.id ? 'tab-active' : '']"
+            :class="[currentLayout === tab.id ? 'tab-active' : '', darkTheme ? (currentLayout === tab.id ? 't-dark-tab-active' : 't-dark-tab') : '']"
             @click="switchLayout(tab.id)"
           >
-            <text class="tab-text" :class="[currentLayout === tab.id ? 'tab-text-active' : '']">{{ tab.name }}</text>
+            <text class="tab-text" :class="[currentLayout === tab.id ? 'tab-text-active' : '', darkTheme ? (currentLayout === tab.id ? 't-dark-tab-text-active' : 't-dark-tab-text') : '']">{{ tab.name }}</text>
           </div>
         </div>
 
         <!-- 候选词遮罩 -->
-        <div class="candidate-box" v-if="pinyinBuffer.length > 0 || predictionList.length > 0">
-          <div class="pinyin-preview" v-if="pinyinBuffer.length > 0">
-            <text class="pinyin-text">{{ pinyinBuffer }}</text>
+        <div class="candidate-box" :class="darkTheme ? 't-dark-cand' : ''" v-if="pinyinBuffer.length > 0 || predictionList.length > 0">
+          <div class="pinyin-preview" :class="darkTheme ? 't-dark-cand' : ''" v-if="pinyinBuffer.length > 0">
+            <text class="pinyin-text" :class="darkTheme ? 't-dark-cand-text' : ''">{{ pinyinBuffer }}</text>
           </div>
           <scroller class="candidate-scroll" scroll-direction="horizontal" show-scrollbar="false">
             <div class="candidate-inner">
@@ -80,54 +78,54 @@
                   v-for="(candidate, index) in candidates" 
                   :key="index"
                   class="candidate-word"
-                  :class="[isKeyPressed('candidate-' + candidate.rimeIndex + '-' + candidate.word) ? 'key-pressed' : '']"
+                  :class="[isKeyPressed('candidate-' + candidate.rimeIndex + '-' + candidate.word) ? (darkTheme ? 't-key-pressed-dark' : 'key-pressed') : '', darkTheme ? 't-dark-cand-word' : '']"
                   @touchstart="onCandidateTouch('down', candidate, $event)"
                   @touchmove="onCandidateTouch('move', candidate, $event)"
                   @touchend="onCandidateTouch('up', candidate, $event)"
                   @touchcancel="onCandidateTouch('cancel', candidate, $event)"
                   @click="onCandidateTap($event, candidate)"
                 >
-                <text class="candidate-text">{{ candidate.word }}</text>
+                <text class="candidate-text" :class="darkTheme ? 't-dark-cand-text' : ''">{{ candidate.word }}</text>
               </div>
             </div>
           </scroller>
-          <div class="close-candidate" @click="resetPinyinState()">
-            <text class="close-icon">×</text>
+          <div class="close-candidate" :class="darkTheme ? 't-dark-close' : ''" @click="resetPinyinState()">
+            <text class="close-icon" :class="darkTheme ? 't-dark-close-icon' : ''">×</text>
           </div>
         </div>
-        <div class="rime-status-box" v-else-if="isChineseLayout && rimeEngineState !== 'ready'">
-          <text class="rime-status-text">{{ rimeStatusText }}</text>
+        <div class="rime-status-box" :class="darkTheme ? 't-dark-cand' : ''" v-else-if="isChineseLayout && rimeEngineState !== 'ready'">
+          <text class="rime-status-text" :class="darkTheme ? 't-dark-rime-text' : ''">{{ rimeStatusText }}</text>
           <div v-if="rimeEngineState === 'error'" class="rime-retry" @click="retryRime"><text class="rime-retry-text">重试</text></div>
         </div>
       </div>
 
-      <div class="keys-container">
+      <div class="keys-container" :class="darkTheme ? 't-dark-keys' : ''">
 
         <!-- 英文键盘 -->
         <div class="keys-area" v-if="currentLayout === 'en'">
           <div class="flex-row">
-            <div class="key" v-for="char in keysRow1" :key="char" :class="[isKeyPressed('en-' + char) ? 'key-pressed' : '']" @touchstart="onVirtualKeyTouch('down', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @touchmove="onVirtualKeyTouch('move', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @touchend="onVirtualKeyTouch('up', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @click="onVirtualKeyClick('en-' + char, 'insert', getCase(char))">
-              <text class="key-text">{{ getCase(char) }}</text>
+            <div class="key" v-for="char in keysRow1" :key="char" :class="[isKeyPressed('en-' + char) ? (darkTheme ? 't-key-pressed-dark' : 'key-pressed') : '', darkTheme ? 't-dark' : '']" @touchstart="onVirtualKeyTouch('down', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @touchmove="onVirtualKeyTouch('move', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @touchend="onVirtualKeyTouch('up', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @click="onVirtualKeyClick('en-' + char, 'insert', getCase(char))">
+              <text class="key-text" :class="darkTheme ? 't-dark-key-text' : ''">{{ getCase(char) }}</text>
             </div>
           </div>
           <div class="flex-row row-padded">
-            <div class="key" v-for="char in keysRow2" :key="char" :class="[isKeyPressed('en-' + char) ? 'key-pressed' : '']" @touchstart="onVirtualKeyTouch('down', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @touchmove="onVirtualKeyTouch('move', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @touchend="onVirtualKeyTouch('up', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @click="onVirtualKeyClick('en-' + char, 'insert', getCase(char))">
-              <text class="key-text">{{ getCase(char) }}</text>
+            <div class="key" v-for="char in keysRow2" :key="char" :class="[isKeyPressed('en-' + char) ? (darkTheme ? 't-key-pressed-dark' : 'key-pressed') : '', darkTheme ? 't-dark' : '']" @touchstart="onVirtualKeyTouch('down', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @touchmove="onVirtualKeyTouch('move', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @touchend="onVirtualKeyTouch('up', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @click="onVirtualKeyClick('en-' + char, 'insert', getCase(char))">
+              <text class="key-text" :class="darkTheme ? 't-dark-key-text' : ''">{{ getCase(char) }}</text>
             </div>
           </div>
           <div class="flex-row">
-            <div class="key special" @click="insert('    ')"><text class="special-text">Tab</text></div>
-            <div class="key" v-for="char in keysRow3" :key="char" :class="[isKeyPressed('en-' + char) ? 'key-pressed' : '']" @touchstart="onVirtualKeyTouch('down', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @touchmove="onVirtualKeyTouch('move', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @touchend="onVirtualKeyTouch('up', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @click="onVirtualKeyClick('en-' + char, 'insert', getCase(char))">
-              <text class="key-text">{{ getCase(char) }}</text>
+            <div class="key special" :class="darkTheme ? 't-dark-sp' : ''" @click="insert('    ')"><text class="special-text" :class="darkTheme ? 't-dark-sp-text' : ''">Tab</text></div>
+            <div class="key" v-for="char in keysRow3" :key="char" :class="[isKeyPressed('en-' + char) ? (darkTheme ? 't-key-pressed-dark' : 'key-pressed') : '', darkTheme ? 't-dark' : '']" @touchstart="onVirtualKeyTouch('down', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @touchmove="onVirtualKeyTouch('move', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @touchend="onVirtualKeyTouch('up', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @click="onVirtualKeyClick('en-' + char, 'insert', getCase(char))">
+              <text class="key-text" :class="darkTheme ? 't-dark-key-text' : ''">{{ getCase(char) }}</text>
             </div>
-            <div class="key special" @click="backspace"><text class="special-text">DEL</text></div>
+            <div class="key special" :class="darkTheme ? 't-dark-sp' : ''" @click="backspace"><text class="special-text" :class="darkTheme ? 't-dark-sp-text' : ''">DEL</text></div>
           </div>
           <div class="flex-row">
-            <div class="key special" :class="[isShifted ? 'toggle-active' : '']" @click="toggleShift">
-              <text class="special-text" :class="[isShifted ? 'text-white' : '']">Shift</text>
+            <div class="key special" :class="[isShifted ? 'toggle-active' : '', (!isShifted && darkTheme) ? 't-dark-sp' : '']" @click="toggleShift">
+              <text class="special-text" :class="[isShifted ? 'text-white' : '', (!isShifted && darkTheme) ? 't-dark-sp-text' : '']">Shift</text>
             </div>
-            <div class="key space" @click="insert(' ')"><text class="special-text">Space</text></div>
-            <div class="key special" @click="insert('.')"><text class="key-text">.</text></div>
+            <div class="key space" :class="darkTheme ? 't-dark' : ''" @click="insert(' ')"><text class="special-text" :class="darkTheme ? 't-dark-sp-text' : ''">Space</text></div>
+            <div class="key special" :class="darkTheme ? 't-dark-sp' : ''" @click="insert('.')"><text class="key-text" :class="darkTheme ? 't-dark-key-text' : ''">.</text></div>
             <div class="key action" @click="insert('\n')"><text class="action-text">Enter</text></div>
           </div>
         </div>
@@ -135,28 +133,28 @@
         <!-- 中文键盘 -->
         <div class="keys-area" v-if="currentLayout === 'cn'">
           <div class="flex-row">
-            <div class="key cn-key" v-for="char in keysRow1" :key="char" :class="[isKeyPressed('cn-' + char) ? 'key-pressed' : '']" @touchstart="onVirtualKeyTouch('down', 'cn-' + char, char, 'pinyin', char, $event, true)" @touchmove="onVirtualKeyTouch('move', 'cn-' + char, char, 'pinyin', char, $event, true)" @touchend="onVirtualKeyTouch('up', 'cn-' + char, char, 'pinyin', char, $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 'cn-' + char, char, 'pinyin', char, $event, true)" @click="onVirtualKeyClick('cn-' + char, 'pinyin', char)">
-              <text class="key-text">{{ char }}</text>
+            <div class="key cn-key" v-for="char in keysRow1" :key="char" :class="[isKeyPressed('cn-' + char) ? (darkTheme ? 't-key-pressed-dark' : 'key-pressed') : '', darkTheme ? 't-dark' : '']" @touchstart="onVirtualKeyTouch('down', 'cn-' + char, char, 'pinyin', char, $event, true)" @touchmove="onVirtualKeyTouch('move', 'cn-' + char, char, 'pinyin', char, $event, true)" @touchend="onVirtualKeyTouch('up', 'cn-' + char, char, 'pinyin', char, $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 'cn-' + char, char, 'pinyin', char, $event, true)" @click="onVirtualKeyClick('cn-' + char, 'pinyin', char)">
+              <text class="key-text" :class="darkTheme ? 't-dark-key-text' : ''">{{ char }}</text>
             </div>
           </div>
           <div class="flex-row row-padded">
-            <div class="key cn-key" v-for="char in keysRow2" :key="char" :class="[isKeyPressed('cn-' + char) ? 'key-pressed' : '']" @touchstart="onVirtualKeyTouch('down', 'cn-' + char, char, 'pinyin', char, $event, true)" @touchmove="onVirtualKeyTouch('move', 'cn-' + char, char, 'pinyin', char, $event, true)" @touchend="onVirtualKeyTouch('up', 'cn-' + char, char, 'pinyin', char, $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 'cn-' + char, char, 'pinyin', char, $event, true)" @click="onVirtualKeyClick('cn-' + char, 'pinyin', char)">
-              <text class="key-text">{{ char }}</text>
+            <div class="key cn-key" v-for="char in keysRow2" :key="char" :class="[isKeyPressed('cn-' + char) ? (darkTheme ? 't-key-pressed-dark' : 'key-pressed') : '', darkTheme ? 't-dark' : '']" @touchstart="onVirtualKeyTouch('down', 'cn-' + char, char, 'pinyin', char, $event, true)" @touchmove="onVirtualKeyTouch('move', 'cn-' + char, char, 'pinyin', char, $event, true)" @touchend="onVirtualKeyTouch('up', 'cn-' + char, char, 'pinyin', char, $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 'cn-' + char, char, 'pinyin', char, $event, true)" @click="onVirtualKeyClick('cn-' + char, 'pinyin', char)">
+              <text class="key-text" :class="darkTheme ? 't-dark-key-text' : ''">{{ char }}</text>
             </div>
           </div>
           <div class="flex-row">
-            <div class="key special" :class="[isFilterOn ? 'toggle-active' : '']" @click="toggleFilter">
-              <text class="special-text" :class="[isFilterOn ? 'text-white' : '']">Filter</text>
+            <div class="key special" :class="[isFilterOn ? 'toggle-active' : '', (!isFilterOn && darkTheme) ? 't-dark-sp' : '']" @click="toggleFilter">
+              <text class="special-text" :class="[isFilterOn ? 'text-white' : '', (!isFilterOn && darkTheme) ? 't-dark-sp-text' : '']">Filter</text>
             </div>
-            <div class="key cn-key" v-for="char in keysRow3" :key="char" :class="[isKeyPressed('cn-' + char) ? 'key-pressed' : '']" @touchstart="onVirtualKeyTouch('down', 'cn-' + char, char, 'pinyin', char, $event, true)" @touchmove="onVirtualKeyTouch('move', 'cn-' + char, char, 'pinyin', char, $event, true)" @touchend="onVirtualKeyTouch('up', 'cn-' + char, char, 'pinyin', char, $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 'cn-' + char, char, 'pinyin', char, $event, true)" @click="onVirtualKeyClick('cn-' + char, 'pinyin', char)">
-              <text class="key-text">{{ char }}</text>
+            <div class="key cn-key" v-for="char in keysRow3" :key="char" :class="[isKeyPressed('cn-' + char) ? (darkTheme ? 't-key-pressed-dark' : 'key-pressed') : '', darkTheme ? 't-dark' : '']" @touchstart="onVirtualKeyTouch('down', 'cn-' + char, char, 'pinyin', char, $event, true)" @touchmove="onVirtualKeyTouch('move', 'cn-' + char, char, 'pinyin', char, $event, true)" @touchend="onVirtualKeyTouch('up', 'cn-' + char, char, 'pinyin', char, $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 'cn-' + char, char, 'pinyin', char, $event, true)" @click="onVirtualKeyClick('cn-' + char, 'pinyin', char)">
+              <text class="key-text" :class="darkTheme ? 't-dark-key-text' : ''">{{ char }}</text>
             </div>
-            <div class="key special" @click="handleCNBackspace"><text class="special-text">DEL</text></div>
+            <div class="key special" :class="darkTheme ? 't-dark-sp' : ''" @click="handleCNBackspace"><text class="special-text" :class="darkTheme ? 't-dark-sp-text' : ''">DEL</text></div>
           </div>
           <div class="flex-row">
-            <div class="key special" @click="insert('，')"><text class="key-text">，</text></div>
-            <div class="key space" @click="handleCNSpace"><text class="special-text">拼音/Space</text></div>
-            <div class="key special" @click="insert('。')"><text class="key-text">。</text></div>
+            <div class="key special" :class="darkTheme ? 't-dark-sp' : ''" @click="insert('，')"><text class="key-text" :class="darkTheme ? 't-dark-key-text' : ''">，</text></div>
+            <div class="key space" :class="darkTheme ? 't-dark' : ''" @click="handleCNSpace"><text class="special-text" :class="darkTheme ? 't-dark-sp-text' : ''">拼音/Space</text></div>
+            <div class="key special" :class="darkTheme ? 't-dark-sp' : ''" @click="insert('。')"><text class="key-text" :class="darkTheme ? 't-dark-key-text' : ''">。</text></div>
             <div class="key action" @click="handleCNEnter"><text class="action-text">换行</text></div>
           </div>
         </div>
@@ -165,34 +163,34 @@
         <div class="keys-area" v-if="currentLayout === '9'">
           <div class="flex-row">
              <div class="key-wrapper w-25">
-                <div class="key special-dark" @click="handleCNBackspace"><text class="special-text">DEL</text></div>
+                <div class="key special-dark" :class="darkTheme ? 't-dark-sp' : ''" @click="handleCNBackspace"><text class="special-text" :class="darkTheme ? 't-dark-sp-text' : ''">DEL</text></div>
              </div>
              <div class="key-wrapper w-25">
-                <div class="key special-dark" @click="resetPinyinState()"><text class="special-text">重输</text></div>
+                <div class="key special-dark" :class="darkTheme ? 't-dark-sp' : ''" @click="resetPinyinState()"><text class="special-text" :class="darkTheme ? 't-dark-sp-text' : ''">重输</text></div>
              </div>
              <div class="key-wrapper w-25" v-for="(k, i) in t9KeysSlice1" :key="i">
-                <div class="key t9-key" :class="[isKeyPressed('t9-' + k.num) ? 'key-pressed' : '']" @touchstart="onVirtualKeyTouch('down', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchmove="onVirtualKeyTouch('move', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchend="onVirtualKeyTouch('up', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @click="onVirtualKeyClick('t9-' + k.num, 'pinyin', k.char)">
-                  <text class="t9-sub">{{ k.num }}</text><text class="t9-main">{{ k.main }}</text>
+                <div class="key t9-key" :class="[isKeyPressed('t9-' + k.num) ? (darkTheme ? 't-key-pressed-dark' : 'key-pressed') : '', darkTheme ? 't-dark' : '']" @touchstart="onVirtualKeyTouch('down', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchmove="onVirtualKeyTouch('move', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchend="onVirtualKeyTouch('up', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @click="onVirtualKeyClick('t9-' + k.num, 'pinyin', k.char)">
+                  <text class="t9-sub" :class="darkTheme ? 't-dark-t9-sub' : ''">{{ k.num }}</text><text class="t9-main" :class="darkTheme ? 't-dark-key-text' : ''">{{ k.main }}</text>
                 </div>
              </div>
           </div>
           <div class="flex-row">
              <div class="key-wrapper w-25">
-                <div class="key special-dark" @click="insert('，')"><text class="key-text">，</text></div>
+                <div class="key special-dark" :class="darkTheme ? 't-dark-sp' : ''" @click="insert('，')"><text class="key-text" :class="darkTheme ? 't-dark-key-text' : ''">，</text></div>
              </div>
              <div class="key-wrapper w-25" v-for="(k, i) in t9KeysSlice2" :key="i">
-                <div class="key t9-key" :class="[isKeyPressed('t9-' + k.num) ? 'key-pressed' : '']" @touchstart="onVirtualKeyTouch('down', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchmove="onVirtualKeyTouch('move', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchend="onVirtualKeyTouch('up', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @click="onVirtualKeyClick('t9-' + k.num, 'pinyin', k.char)">
-                  <text class="t9-sub">{{ k.num }}</text><text class="t9-main">{{ k.main }}</text>
+                <div class="key t9-key" :class="[isKeyPressed('t9-' + k.num) ? (darkTheme ? 't-key-pressed-dark' : 'key-pressed') : '', darkTheme ? 't-dark' : '']" @touchstart="onVirtualKeyTouch('down', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchmove="onVirtualKeyTouch('move', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchend="onVirtualKeyTouch('up', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @click="onVirtualKeyClick('t9-' + k.num, 'pinyin', k.char)">
+                  <text class="t9-sub" :class="darkTheme ? 't-dark-t9-sub' : ''">{{ k.num }}</text><text class="t9-main" :class="darkTheme ? 't-dark-key-text' : ''">{{ k.main }}</text>
                 </div>
              </div>
           </div>
           <div class="flex-row">
              <div class="key-wrapper w-25">
-                <div class="key special-dark" @click="insert('。')"><text class="key-text">。</text></div>
+                <div class="key special-dark" :class="darkTheme ? 't-dark-sp' : ''" @click="insert('。')"><text class="key-text" :class="darkTheme ? 't-dark-key-text' : ''">。</text></div>
              </div>
              <div class="key-wrapper w-25" v-for="(k, i) in t9KeysSlice3" :key="i">
-                <div class="key t9-key" :class="[isKeyPressed('t9-' + k.num) ? 'key-pressed' : '']" @touchstart="onVirtualKeyTouch('down', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchmove="onVirtualKeyTouch('move', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchend="onVirtualKeyTouch('up', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @click="onVirtualKeyClick('t9-' + k.num, 'pinyin', k.char)">
-                  <text class="t9-sub">{{ k.num }}</text><text class="t9-main">{{ k.main }}</text>
+                <div class="key t9-key" :class="[isKeyPressed('t9-' + k.num) ? (darkTheme ? 't-key-pressed-dark' : 'key-pressed') : '', darkTheme ? 't-dark' : '']" @touchstart="onVirtualKeyTouch('down', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchmove="onVirtualKeyTouch('move', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchend="onVirtualKeyTouch('up', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @click="onVirtualKeyClick('t9-' + k.num, 'pinyin', k.char)">
+                  <text class="t9-sub" :class="darkTheme ? 't-dark-t9-sub' : ''">{{ k.num }}</text><text class="t9-main" :class="darkTheme ? 't-dark-key-text' : ''">{{ k.main }}</text>
                 </div>
              </div>
           </div>
@@ -202,8 +200,8 @@
         <div class="keys-area" v-if="currentLayout === 'num'">
           <div class="flex-row" v-for="(row, rIndex) in numPadRows" :key="rIndex">
              <div class="key-wrapper w-20" v-for="(item, cIndex) in row" :key="cIndex">
-                <div class="key" :class="[item.cls || '', isKeyPressed('num-' + item.label) ? 'key-pressed' : '']" @touchstart="onVirtualKeyTouch('down', 'num-' + item.label, item.label, 'generic', item, $event, !item.type)" @touchmove="onVirtualKeyTouch('move', 'num-' + item.label, item.label, 'generic', item, $event, !item.type)" @touchend="onVirtualKeyTouch('up', 'num-' + item.label, item.label, 'generic', item, $event, !item.type)" @touchcancel="onVirtualKeyTouch('cancel', 'num-' + item.label, item.label, 'generic', item, $event, !item.type)" @click="onVirtualKeyClick('num-' + item.label, 'generic', item)">
-                   <text :class="[item.cls === 'action' ? 'action-text' : (item.cls === 'special' ? 'special-text' : 'key-text')]">{{ item.label }}</text>
+                <div class="key" :class="[item.cls || '', isKeyPressed('num-' + item.label) ? (darkTheme ? 't-key-pressed-dark' : 'key-pressed') : '', darkTheme ? (item.cls === 'special' ? 't-dark-sp' : (item.cls === 'action' ? '' : 't-dark')) : '']" @touchstart="onVirtualKeyTouch('down', 'num-' + item.label, item.label, 'generic', item, $event, !item.type)" @touchmove="onVirtualKeyTouch('move', 'num-' + item.label, item.label, 'generic', item, $event, !item.type)" @touchend="onVirtualKeyTouch('up', 'num-' + item.label, item.label, 'generic', item, $event, !item.type)" @touchcancel="onVirtualKeyTouch('cancel', 'num-' + item.label, item.label, 'generic', item, $event, !item.type)" @click="onVirtualKeyClick('num-' + item.label, 'generic', item)">
+                   <text :class="[item.cls === 'action' ? 'action-text' : (item.cls === 'special' ? 'special-text' : 'key-text'), darkTheme ? (item.cls === 'action' ? '' : (item.cls === 'special' ? 't-dark-sp-text' : 't-dark-key-text')) : '']">{{ item.label }}</text>
                 </div>
              </div>
           </div>
@@ -213,16 +211,16 @@
         <div class="keys-area" v-if="currentLayout === 'sym'">
           <div class="flex-row" v-for="(row, rIndex) in symRows" :key="rIndex">
              <div class="key-wrapper w-20" v-for="(sym, cIndex) in row" :key="cIndex">
-                <div class="key" :class="[isKeyPressed('sym-' + sym) ? 'key-pressed' : '']" @touchstart="onVirtualKeyTouch('down', 'sym-' + sym, sym, 'insert', sym, $event, true)" @touchmove="onVirtualKeyTouch('move', 'sym-' + sym, sym, 'insert', sym, $event, true)" @touchend="onVirtualKeyTouch('up', 'sym-' + sym, sym, 'insert', sym, $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 'sym-' + sym, sym, 'insert', sym, $event, true)" @click="onVirtualKeyClick('sym-' + sym, 'insert', sym)">
-                   <text class="key-text">{{ sym }}</text>
+                <div class="key" :class="[isKeyPressed('sym-' + sym) ? (darkTheme ? 't-key-pressed-dark' : 'key-pressed') : '', darkTheme ? 't-dark' : '']" @touchstart="onVirtualKeyTouch('down', 'sym-' + sym, sym, 'insert', sym, $event, true)" @touchmove="onVirtualKeyTouch('move', 'sym-' + sym, sym, 'insert', sym, $event, true)" @touchend="onVirtualKeyTouch('up', 'sym-' + sym, sym, 'insert', sym, $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 'sym-' + sym, sym, 'insert', sym, $event, true)" @click="onVirtualKeyClick('sym-' + sym, 'insert', sym)">
+                   <text class="key-text" :class="darkTheme ? 't-dark-key-text' : ''">{{ sym }}</text>
                 </div>
              </div>
           </div>
           <div class="flex-row">
-            <div class="key-wrapper w-20"><div class="key special" :class="[isSymEn ? 'toggle-active' : '']" @click="toggleSymMode"><text class="special-text" :class="[isSymEn?'text-white':'']">中/英</text></div></div>
-            <div class="key-wrapper w-20"><div class="key" @click="insert('#')"><text class="key-text">#</text></div></div>
-            <div class="key-wrapper w-20"><div class="key" @click="insert('&')"><text class="key-text">&</text></div></div>
-            <div class="key-wrapper w-20"><div class="key special" @click="backspace"><text class="special-text">DEL</text></div></div>
+            <div class="key-wrapper w-20"><div class="key special" :class="[isSymEn ? 'toggle-active' : '', (!isSymEn && darkTheme) ? 't-dark-sp' : '']" @click="toggleSymMode"><text class="special-text" :class="[isSymEn?'text-white':'', (!isSymEn && darkTheme) ? 't-dark-sp-text' : '']">中/英</text></div></div>
+            <div class="key-wrapper w-20"><div class="key" :class="darkTheme ? 't-dark' : ''" @click="insert('#')"><text class="key-text" :class="darkTheme ? 't-dark-key-text' : ''">#</text></div></div>
+            <div class="key-wrapper w-20"><div class="key" :class="darkTheme ? 't-dark' : ''" @click="insert('&')"><text class="key-text" :class="darkTheme ? 't-dark-key-text' : ''">&</text></div></div>
+            <div class="key-wrapper w-20"><div class="key special" :class="darkTheme ? 't-dark-sp' : ''" @click="backspace"><text class="special-text" :class="darkTheme ? 't-dark-sp-text' : ''">DEL</text></div></div>
             <div class="key-wrapper w-20"><div class="key action" @click="insert('\n')"><text class="action-text">Enter</text></div></div>
           </div>
         </div>
@@ -230,12 +228,13 @@
         <!-- 编辑键盘 -->
         <div class="keys-area" v-if="currentLayout === 'edit'">
            <div class="flex-row" v-for="(row, rIndex) in editRows" :key="rIndex">
-             <div class="key-wrapper w-25" v-for="(item, cIndex) in row" :key="cIndex">
+             <div class="key-wrapper w-20" v-for="(item, cIndex) in row" :key="cIndex">
                 <div 
                   class="key edit-key" 
                   :class="[
                      item.highlight ? 'edit-highlight' : '', 
-                     (item.action === 'select' && selectionActive) ? 'toggle-active' : ''
+                     (item.action === 'select' && selectionActive) ? 'toggle-active' : '',
+                     darkTheme ? (item.highlight ? 't-dark-edit-highlight' : (item.action === 'select' && selectionActive ? '' : 't-dark-edit')) : ''
                   ]" 
                   @click="handleEditAction(item)"
                 >
@@ -243,7 +242,8 @@
                      class="small-text" 
                      :class="[
                        item.highlight ? 'text-white' : '',
-                       (item.action === 'select' && selectionActive) ? 'text-white' : ''
+                       (item.action === 'select' && selectionActive) ? 'text-white' : '',
+                       (!item.highlight && !(item.action === 'select' && selectionActive) && darkTheme) ? 't-dark-small-text' : ''
                      ]"
                    >{{ item.label }}</text>
                 </div>
@@ -253,8 +253,8 @@
 
         <!-- 粘贴板键盘 -->
         <div class="keys-area clip-area" v-if="currentLayout === 'clip'">
-          <div class="clip-header-row">
-            <text class="clip-header-text">粘贴板历史（点击条目插入）</text>
+          <div class="clip-header-row" :class="darkTheme ? 't-dark-clip-head' : ''">
+            <text class="clip-header-text" :class="darkTheme ? 't-dark-clip-head-text' : ''">粘贴板历史（点击条目插入）</text>
             <div class="clip-clear-btn" @click="clearClipboardHistory">
               <text class="clip-clear-text">清空</text>
             </div>
@@ -267,11 +267,12 @@
               v-for="(item, index) in clipboardHistory" 
               :key="index"
               class="clip-item"
+              :class="darkTheme ? 't-dark-clip-item' : ''"
               @click="pasteFromHistory(index)"
             >
               <div class="clip-item-left">
                 <text class="clip-index-text">{{ index + 1 }}</text>
-                <text class="clip-item-text" :lines="2">{{ clipPreview(item) }}</text>
+                <text class="clip-item-text" :class="darkTheme ? 't-dark-clip-text' : ''" :lines="2">{{ clipPreview(item) }}</text>
               </div>
               <div class="clip-item-del" @click.stop="removeClipItem(index)">
                 <text class="clip-del-icon">×</text>
@@ -282,21 +283,21 @@
 
         <!-- 扫词键盘 -->
         <div class="keys-area scan-area" v-if="currentLayout === 'scan'">
-          <scroller class="scan-result-scroll" scroll-direction="vertical" show-scrollbar="true">
-            <text class="scan-result-text">{{ scanText || '把笔头对准文字，按下笔尖扫描' }}</text>
+          <scroller class="scan-result-scroll" :class="darkTheme ? 't-dark-scan-scroll' : ''" scroll-direction="vertical" show-scrollbar="true">
+            <text class="scan-result-text" :class="darkTheme ? 't-dark-scan-text' : ''">{{ scanText || '把笔头对准文字，按下笔尖扫描' }}</text>
           </scroller>
           <div class="scan-insert-row">
-            <div class="scan-toggle-btn" :class="scanSwitchOn ? 'scan-toggle-btn-on' : ''" @click="toggleScan">
-              <text class="scan-toggle-text">{{ scanSwitchOn ? '扫描开' : '扫描关' }}</text>
+            <div class="scan-toggle-btn" :class="[scanSwitchOn ? 'scan-toggle-btn-on' : '', (!scanSwitchOn && darkTheme) ? 't-dark-scan-btn' : '']" @click="toggleScan">
+              <text class="scan-toggle-text" :class="darkTheme ? 't-dark-scan-btn-text' : ''">{{ scanSwitchOn ? '扫描开' : '扫描关' }}</text>
             </div>
-            <div class="scan-multiline-btn" @click="startMultiLineScan">
-              <text class="scan-multiline-text">多行扫描</text>
+            <div class="scan-multiline-btn" :class="darkTheme ? 't-dark-scan-btn' : ''" @click="startMultiLineScan">
+              <text class="scan-multiline-text" :class="darkTheme ? 't-dark-scan-btn-text' : ''">多行扫描</text>
             </div>
-            <div class="scan-insert-btn" @click="insertScanText">
-              <text class="scan-insert-text">插入</text>
+            <div class="scan-insert-btn" :class="darkTheme ? 't-dark-scan-btn' : ''" @click="insertScanText">
+              <text class="scan-insert-text" :class="darkTheme ? 't-dark-scan-btn-text' : ''">插入</text>
             </div>
-            <div class="scan-clear-btn" @click="clearScanText">
-              <text class="scan-clear-text">清空</text>
+            <div class="scan-clear-btn" :class="darkTheme ? 't-dark-scan-btn' : ''" @click="clearScanText">
+              <text class="scan-clear-text" :class="darkTheme ? 't-dark-scan-btn-text' : ''">清空</text>
             </div>
           </div>
         </div>
@@ -527,6 +528,8 @@ export default {
     return {
       content: "",
       cursorIdx: 0,
+      cursorVisible: true,
+      cursorBlinkTimer: null,
       clipboard: "",
       Dbase: null,
       clipboardHistory: [],
@@ -559,6 +562,7 @@ export default {
       keyboardPreferences: { lastTextLayout: 'cn' },
       screenWidth: 960,
       screenHeight: 266,
+      displayScrollerH: 0,
       keyPress: { id: '', label: '', character: false, cancelled: false, x: 0, y: 0 },
       userWordIndex: { cn: {}, t9: {} },
 
@@ -568,6 +572,7 @@ export default {
 
       // 键盘模式
       useSysKb: false,
+      darkTheme: true,
       sysKbUuid: null,
       _sysKbHandler: null,
       adaptationConfigs: {
@@ -632,8 +637,8 @@ export default {
         {char: 't', num: '8', main: 'TUV'}, {char: 'w', num: '9', main: 'WXYZ'}
       ],
 
-      cnSyms: ["，","。","？","！","…","：","、","\"","\"","~","（","）","《","》","@"],
-      enSyms: [",", ".", "?", "!", "^", ":", ";", "\"", "'", "`", "(", ")", "<", ">", "@"],
+      cnSyms: ["，","。","？","！","…","：","、","\"","\"","~","（","）","《","》","@","—","·","【","】","_"],
+      enSyms: [",", ".", "?", "!", "^", ":", ";", "\"", "'", "`", "(", ")", "<", ">", "@", "_", "-", "=", "[", "]"],
       
       numPadRows: [
         [{label: '1', val: '1'}, {label: '2', val: '2'}, {label: '3', val: '3'}, {label: '+', val: '+'}, {label: '-', val: '-'}],
@@ -643,10 +648,9 @@ export default {
       ],
 
       editRows: [
-        [{label: 'Copy', action: 'copy'}, {label: '↑', action: 'up', highlight: true}, {label: 'Paste', action: 'paste'}, {label: 'Clear', action: 'clear'}],
-        [{label: '←', action: 'left', highlight: true}, {label: '↓', action: 'down', highlight: true}, {label: '→', action: 'right', highlight: true}, {label: 'Enter', action: 'enter', highlight: true}],
-        [{label: '|◀', action: 'start'}, {label: '▶|', action: 'end'}, {label: 'Select', action: 'select'}, {label: 'DEL', action: 'backspace', highlight: true}],
-        [{label: '清除学习', action: 'clearLearning'}, {label: '', action: 'noop'}, {label: '', action: 'noop'}, {label: '', action: 'noop'}],
+        [{label: 'Copy', action: 'copy'}, {label: '↑', action: 'up', highlight: true}, {label: 'Paste', action: 'paste'}, {label: 'Clear', action: 'clear'}, {label: '清除学习', action: 'clearLearning'}],
+        [{label: '←', action: 'left', highlight: true}, {label: '↓', action: 'down', highlight: true}, {label: '→', action: 'right', highlight: true}, {label: 'Enter', action: 'enter', highlight: true}, {label: '系统键盘', action: 'sysKeyboard'}],
+        [{label: '|◀', action: 'start'}, {label: '▶|', action: 'end'}, {label: 'Select', action: 'select'}, {label: 'DEL', action: 'backspace', highlight: true}, {label: '主题', action: 'theme'}],
       ],
 
     };
@@ -711,9 +715,12 @@ export default {
         currentLine.push({ type: 'marker', char: '...', pos: -1, isSelect: false });
       }
       
+      var columns = Math.max(8, Math.floor((this.keyboardLayout.styleLeftWidth - 32) / 12.8));
       var pendingText = '';
       var pendingStart = -1;
       var pendingSelected = false;
+      var lineWidth = 0;
+      var isWideChar = function (ch) { return ch.charCodeAt(0) > 0xFF; };
       var flushPending = function () {
         if (!pendingText) return;
         currentLine.push({ type: 'text', char: pendingText, isSelect: pendingSelected, pos: pendingStart + pendingText.length });
@@ -721,22 +728,34 @@ export default {
         pendingStart = -1;
       };
       for (var i = 0; i < len; i++) {
+        var ch = viewContent[i];
+        var isNewline = ch === '\n';
+        if (!isNewline) {
+          var w = isWideChar(ch) ? 2 : 1;
+          if (lineWidth > 0 && lineWidth + w > columns) {
+            flushPending();
+            lines.push(currentLine);
+            currentLine = [];
+            lineWidth = 0;
+          }
+          lineWidth += w;
+        }
         if (i === cursorPos) {
           flushPending();
           currentLine.push({ type: 'cursor', pos: sliceStart + i, isSelect: false });
         }
         var absolutePos = sliceStart + i;
         var isSelect = this.selectionActive && absolutePos >= selectStart && absolutePos < selectEnd;
-        var isNewline = viewContent[i] === '\n';
         
         if (isNewline) {
           flushPending();
           lines.push(currentLine);
           currentLine = [];
+          lineWidth = 0;
         } else {
           if (pendingText && (pendingSelected !== isSelect || pendingText.length >= 24)) flushPending();
           if (!pendingText) { pendingStart = absolutePos; pendingSelected = isSelect; }
-          pendingText += viewContent[i];
+          pendingText += ch;
         }
       }
       flushPending();
@@ -779,7 +798,11 @@ export default {
     t9KeysSlice2() { return this.t9AllKeys.slice(2, 5); },
     t9KeysSlice3() { return this.t9AllKeys.slice(5, 8); },
     currentSymbolSet() { return this.isSymEn ? this.enSyms : this.cnSyms; },
-    symRows() { var all = this.currentSymbolSet; return [all.slice(0, 5), all.slice(5, 10), all.slice(10, 15)]; },
+    symRows() { var all = this.currentSymbolSet; var rows = []; for (var i = 0; i < all.length; i += 5) { rows.push(all.slice(i, i + 5)); } return rows; },
+    displayOverflow() {
+      var h = this.displayScrollerH || 132;
+      return (this.renderLines || []).length * 22 > h;
+    },
 
   },
 
@@ -792,6 +815,7 @@ export default {
     this.init();
     this.startSession(this.$page && this.$page.loadOptions ? this.$page.loadOptions : this.pageData);
     this.loadClipboardHistory();
+    this.startCursorBlink();
   },
 
   onNewOptions(options) {
@@ -806,9 +830,25 @@ export default {
     if (this.scanEnabled && this.scans) {
       this.scans.refresh();
     }
+    this.startCursorBlink();
+    this.measureDisplayScroller();
+  },
+
+  // 光标闪烁：首次进入（mounted）和每次重新显示（onShow）都启动，避免只 onShow 时首屏不闪
+  startCursorBlink() {
+    var self = this;
+    if (this.cursorBlinkTimer) clearInterval(this.cursorBlinkTimer);
+    this.cursorVisible = true;
+    this.cursorBlinkTimer = setInterval(function () {
+      self.cursorVisible = !self.cursorVisible;
+    }, 500);
   },
 
   beforeDestroy() {
+    if (this.cursorBlinkTimer) {
+      clearInterval(this.cursorBlinkTimer);
+      this.cursorBlinkTimer = null;
+    }
     try {
       if (this.$page && this.$page.$npage && typeof this.$page.$npage.setSupportTopPanel === 'function') {
         this.$page.$npage.setSupportTopPanel(!0);
@@ -1362,6 +1402,11 @@ export default {
       } else {
         this.closeSysKeyboard();
       }
+    },
+
+    // ── 亮/暗主题切换 ─────────────────────────────────────────
+    toggleTheme() {
+      this.darkTheme = !this.darkTheme;
     },
 
     openSysKeyboard() {
@@ -2419,6 +2464,19 @@ export default {
       if (this.cursorIdx > 0) { this.content = this.content.slice(0, this.cursorIdx - 1) + this.content.slice(this.cursorIdx); this.cursorIdx--; }
     },
     clear() { this.content = ""; this.cursorIdx = 0; this.exitSelectionMode(); },
+    measureDisplayScroller() {
+      try {
+        var dom = weex.requireModule('dom');
+        var self = this;
+        if (dom && dom.getComponentRect) {
+          dom.getComponentRect(this.$refs.displayScroller, function (res) {
+            if (res && res.result && res.size) {
+              self.displayScrollerH = res.size.height;
+            }
+          });
+        }
+      } catch (e) { this.displayScrollerH = 0; }
+    },
     getCase(char) { return this.isShifted ? char.toUpperCase() : char.toLowerCase(); },
     toggleShift() { this.isShifted = !this.isShifted; },
     toggleSelectionMode() { this.selectionActive = !this.selectionActive; this.selectionAnchor = this.selectionActive ? this.cursorIdx : -1; },
@@ -2428,7 +2486,7 @@ export default {
       if (direction === 'left') { if (this.cursorIdx > 0) this.cursorIdx--; } else if (direction === 'right') { if (this.cursorIdx < len) this.cursorIdx++; }
       else if (direction === 'start') { this.cursorIdx = 0; } else if (direction === 'end') { this.cursorIdx = len; }
       else if (direction === 'up' || direction === 'down') {
-         var columns = Math.max(8, Math.floor((this.keyboardLayout.leftWidth - 36) / 9));
+         var columns = Math.max(8, Math.floor((this.keyboardLayout.styleLeftWidth - 32) / 12.8));
          this.cursorIdx = moveCursorByVisualLine(this.content, this.cursorIdx, direction, columns);
       }
     },
@@ -2481,6 +2539,8 @@ export default {
             item.label = '清除学习';
           }
           break;
+        case 'sysKeyboard': this.toggleSysKeyboard(); break;
+        case 'theme': this.toggleTheme(); break;
         case 'noop': break;
       }
     },
@@ -2522,6 +2582,7 @@ export default {
       }
       this.cursorIdx = this.content.length;
       this.exitSelectionMode();
+      this.measureDisplayScroller();
     }
   }
 }
@@ -2529,33 +2590,27 @@ export default {
 
 <style scoped>
 .wrapper {
-  background-color: #121212;
+  background-color: #000000;
   width: 100%;
   height: 100%; 
   flex-direction: row;
-  border-width: 1px;
-  border-color: #333333;
 }
 
 .left-panel {
   width: 380px; 
-  background-color: #0d0d0d;
-  border-right-width: 1px;
-  border-right-color: #2a2a2a;
+  background-color: #000000;
   flex-direction: column;
 }
 
 .display-screen {
   flex: 1;
-  margin: 10px;
+  margin: 2px 10px 10px 10px;
   background-color: #000000;
-  border-width: 1px;
-  border-color: #333333;
-  border-radius: 4px;
+  border-radius: 8px;
 }
 
 .display-inner {
-  padding: 8px;
+  padding: 2px 6px;
   flex-direction: column;
   min-height: 100%;
 }
@@ -2588,44 +2643,46 @@ export default {
   padding-right: 4px;
 }
 
-.bg-select { background-color: #0056b3; }
+.bg-select { background-color: #0a84ff; }
 .text-white { color: #ffffff; }
 
 .cursor-caret {
-  width: 2px;
+  width: 1px;
   height: 18px;
-  background-color: #00aaff;
+  background-color: #0a84ff;
   margin-left: 0;
   margin-right: 0;
 }
 
-.nav-toolbar { height: 50px; background-color: #1a1a1a; border-top-width: 1px; border-top-color: #333333; flex-direction: row; padding: 4px; }
-.nav-btn { flex: 1; background-color: #252525; margin: 2px; border-width: 1px; border-color: #333333; border-radius: 4px; justify-content: center; align-items: center; }
-.nav-icon { color: #aaaaaa; font-size: 14px; }
-.top-bar-container { height: 40px; background-color: #252525; border-bottom-width: 1px; border-bottom-color: #333333; flex-direction: row; position: relative; }
+.nav-toolbar { height: 50px; background-color: #000000; flex-direction: row; padding: 4px; }
+.nav-btn { flex: 1; background-color: #26262a; margin: 2px; border-radius: 8px; justify-content: center; align-items: center; }
+.nav-icon { color: #ebebf5; font-size: 14px; }
+.nav-btn-dim { background-color: rgba(38, 38, 42, 0.45); }
+.nav-btn-dim .nav-icon { color: #8e8e93; }
+.top-bar-container { height: 40px; background-color: #d1d4db; flex-direction: row; position: relative; }
 .dict-download-mask { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(0, 0, 0, 0.82); justify-content: center; align-items: center; z-index: 500; }
-.dict-download-card { width: 460px; padding: 24px; background-color: #252525; border-radius: 8px; border-width: 1px; border-color: #333333; align-items: center; }
+.dict-download-card { width: 460px; padding: 24px; background-color: #1c1c1e; border-radius: 14px; align-items: center; }
 .dict-download-title { color: #ffffff; font-size: 18px; font-weight: bold; }
 .dict-progress-track { margin-top: 16px; width: 400px; height: 10px; border-radius: 5px; background-color: #3a3a3a; overflow: hidden; }
-.dict-progress-fill { height: 10px; border-radius: 5px; background-color: #007bff; }
+.dict-progress-fill { height: 10px; border-radius: 5px; background-color: #0a84ff; }
 .dict-download-hint { margin-top: 14px; color: #888888; font-size: 13px; }
 .tabs { flex: 1; flex-direction: row; }
-.tab-item { flex: 1; justify-content: center; align-items: center; background-color: #222222; border-right-width: 1px; border-right-color: #2f2f2f; }
-.tab-active { background-color: #333333; border-bottom-width: 2px; border-bottom-color: #007bff; }
-.tab-text { color: #888888; font-size: 16px; }
-.tab-text-active { color: #ffffff; font-weight: bold; }
-.candidate-box { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: #2d2d2d; flex-direction: row; align-items: center; z-index: 100; }
-.pinyin-preview { padding-left: 10px; padding-right: 10px; background-color: #f0f0f0; height: 100%; justify-content: center; border-right-width: 1px; border-right-color: #cccccc; }
+.tab-item { flex: 1; justify-content: center; align-items: center; background-color: #d1d4db; }
+.tab-active { background-color: #ffffff; border-radius: 8px; }
+.tab-text { color: #3c3c43; font-size: 16px; }
+.tab-text-active { color: #000000; font-weight: bold; }
+.candidate-box { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: #d1d4db; flex-direction: row; align-items: center; z-index: 100; }
+.pinyin-preview { padding-left: 10px; padding-right: 10px; background-color: #d1d4db; height: 100%; justify-content: center; }
 .pinyin-text { color: #000000; font-weight: bold; font-size: 16px; }
 .candidate-scroll { flex: 1; flex-direction: row; overflow: hidden; align-items: center; padding-left: 5px; height: 100%; }
-.candidate-word { padding-top: 5px; padding-bottom: 5px; padding-left: 14px; padding-right: 14px; background-color: #3e3e3e; border-radius: 4px; margin-right: 8px; border-width: 1px; border-color: #4d4d4d; justify-content: center; align-items: center; }
-.candidate-text { color: #ffffff; font-size: 16px; }
-.close-candidate { width: 40px; justify-content: center; align-items: center; background-color: #2a2a2a; border-left-width: 1px; border-left-color: #333333; height: 100%; }
-.rime-status-box { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 100; flex-direction: row; align-items: center; justify-content: center; background-color: #2d2d2d; }
-.rime-status-text { color: #dddddd; font-size: 14px; }
+.candidate-word { padding-top: 6px; padding-bottom: 6px; padding-left: 14px; padding-right: 14px; background-color: #ffffff; border-radius: 8px; margin-right: 4px; justify-content: center; align-items: center; }
+.candidate-text { color: #000000; font-size: 17px; }
+.close-candidate { width: 40px; justify-content: center; align-items: center; background-color: #d1d4db; height: 100%; }
+.rime-status-box { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 100; flex-direction: row; align-items: center; justify-content: center; background-color: #d1d4db; }
+.rime-status-text { color: #3c3c43; font-size: 14px; }
 .rime-retry { margin-left: 12px; padding-left: 12px; padding-right: 12px; height: 28px; border-radius: 14px; align-items: center; justify-content: center; background-color: #e75a84; }
 .rime-retry-text { color: #ffffff; font-size: 13px; }
-.close-icon { color: #aaaaaa; font-size: 20px; }
+.close-icon { color: #3c3c43; font-size: 20px; }
 
 /* ========== 核心按键间距重构 ========== */
 .keys-container { 
@@ -2634,7 +2691,7 @@ export default {
   flex-direction: column; 
 }
 
-.keyboard-panel { flex: 1; background-color: #1e1e1e; flex-direction: column; }
+.keyboard-panel { flex: 1; background-color: #d1d4db; flex-direction: column; padding-left: 4px; }
 .keys-area { flex: 1; flex-direction: column; }
 .flex-row { 
   flex: 1; 
@@ -2645,14 +2702,14 @@ export default {
 
 .key { 
   flex: 1; 
-  background-color: #333333; 
-  border-radius: 3px; /* 增加一点圆角提升质感 */
-  margin: 1.5px; /* 🔥 统一所有按键的四周间距，使得横纵间隙均为 6px */
+  background-color: #ffffff; 
+  border-radius: 8px; 
+  margin: 1.5px; 
   justify-content: center; 
   align-items: center; 
 }
 .key-pressed {
-  background-color: #4b4b4f;
+  background-color: #c7c9ce;
   transform: translateY(-2px);
   transition-property: transform;
   transition-duration: 55ms;
@@ -2671,20 +2728,20 @@ export default {
 /* 移除 .key-wrapper .key 的覆盖样式，让内部按键直接继承上方 .key 的 margin: 3px */
 
 .w-33 { flex: 1; } .w-20 { flex: 1; } .w-25 { flex: 1; }
-.toggle-active { background-color: #007bff; }
-.special { background-color: #262626; }
-.special-dark { background-color: #383838; }
-.action { background-color: #0056b3; }
+.toggle-active { background-color: #007aff; }
+.special { background-color: #aeaeb2; }
+.special-dark { background-color: #8e8e93; }
+.action { background-color: #007aff; }
 .space { flex: 4; }
-.key-text { color: #cccccc; font-size: 18px; }
-.special-text { color: #999999; font-size: 14px; }
+.key-text { color: #000000; font-size: 18px; }
+.special-text { color: #3c3c43; font-size: 14px; }
 .action-text { color: #ffffff; font-size: 16px; }
-.small-text { color: #aaa; font-size: 14px; }
+.small-text { color: #3c3c43; font-size: 14px; }
 .t9-key { flex-direction: column; }
-.t9-main { font-size: 16px; color: #dddddd; font-weight: bold; }
-.t9-sub { font-size: 10px; color: #666666; margin-bottom: -2px; }
-.edit-key { background-color: #2b2b2b; border-width: 1px; border-color: #3a3a3a; }
-.edit-highlight { background-color: #383838; }
+.t9-main { font-size: 16px; color: #000000; font-weight: bold; }
+.t9-sub { font-size: 10px; color: #636366; margin-bottom: -2px; }
+.edit-key { background-color: #ffffff; }
+.edit-highlight { background-color: #d1d4db; }
 
 .action-bar {
   height: 44px;
@@ -2693,12 +2750,11 @@ export default {
   justify-content: space-between;
   padding-left: 10px;
   padding-right: 10px;
-  background-color: #1a1a1a;
-  border-bottom-width: 1px;
-  border-bottom-color: #333333;
+  background-color: #000000;
 }
 
-.action-bar-spacer { flex: 1; }
+.action-bar-spacer { flex: 1; justify-content: center; align-items: center; }
+.action-count-text { color: #666666; font-size: 12px; }
 
 .action-btn {
   padding-left: 16px;
@@ -2714,7 +2770,7 @@ export default {
 .confirm { background-color: transparent; }
 .action-btn-text { font-size: 16px; color: #ffffff; }
 .cancel-text { color: #aaaaaa; }
-.confirm-text { color: #007bff; font-weight: bold; }
+.confirm-text { color: #0a84ff; font-weight: bold; }
 
 .candidate-inner {
   flex-direction: row;
@@ -2739,30 +2795,31 @@ export default {
   justify-content: space-between;
   padding-left: 12px;
   padding-right: 8px;
-  background-color: #252525;
-  border-bottom-width: 1px;
-  border-bottom-color: #333333;
+  background-color: #e5e5ea;
 }
 
 .clip-header-text {
-  color: #888888;
+  color: #8e8e93;
   font-size: 13px;
   height: 20px; 
+  flex: 1;
   line-height: 20px;
 }
 
 .clip-clear-btn {
+  width: 56px;
+  flex-shrink: 0;
   padding-left: 10px;
   padding-right: 10px;
   height: 30px; 
-  background-color: #3a2222;
-  border-radius: 4px;
+  background-color: rgba(255,69,58,0.12);
+  border-radius: 6px;
   justify-content: center;
   align-items: center;
 }
 
 .clip-clear-text {
-  color: #ff6666;
+  color: #ff453a;
   font-size: 11px;
   line-height: 16px;
 }
@@ -2781,22 +2838,20 @@ export default {
 }
 
 .clip-empty-text {
-  color: #555555;
+  color: #8e8e93;
   font-size: 14px;
 }
 
 .clip-item {
   flex-direction: row;
   align-items: center;
-  background-color: #2a2a2a;
-  border-radius: 6px;
+  background-color: #ffffff;
+  border-radius: 10px;
   margin-bottom: 6px;
   padding-left: 10px;
   padding-right: 4px;
   padding-top: 10px;
   padding-bottom: 10px;
-  border-width: 1px;
-  border-color: #3a3a3a;
 }
 
 .clip-item-left {
@@ -2806,7 +2861,7 @@ export default {
 }
 
 .clip-index-text {
-  color: #007bff;
+  color: #007aff;
   font-size: 14px;
   font-weight: bold;
   margin-right: 10px;
@@ -2816,29 +2871,25 @@ export default {
 
 .clip-item-text {
   flex: 1;
-  color: #cccccc;
+  color: #3c3c43;
   font-size: 14px;
   text-overflow: ellipsis;
 }
 
 .clip-item-del {
-  width: 36px;
-  height: 36px;
+  width: 28px;
+  height: 28px;
   justify-content: center;
   align-items: center;
-  border-radius: 18px;
-  background-color: #3a2222;
+  border-radius: 14px;
+  background-color: rgba(255,69,58,0.12);
   margin-left: 6px;
 }
 
 .clip-del-icon {
-  color: #ff6666;
-  font-size: 18px;
+  color: #ff453a;
+  font-size: 16px;
 }
-
-.action-btn-sys { background-color: #1a3a2a; padding-left: 12px; padding-right: 12px; padding-top: 8px; padding-bottom: 8px; border-radius: 6px; justify-content: center; align-items: center; border-width: 1px; border-color: #2a5a3a; }
-.action-btn-sys:active { background-color: #2a5a3a; }
-.sys-text { color: #44cc88; font-size: 12px; }
 
 .sys-kb-area {
   flex: 1;
@@ -2860,15 +2911,13 @@ export default {
 
 .scan-result-scroll {
   flex: 1;
-  background-color: #000000;
-  border-width: 1px;
-  border-color: #333333;
-  border-radius: 4px;
+  background-color: #ffffff;
+  border-radius: 8px;
   padding: 8px;
 }
 
 .scan-result-text {
-  color: #e0e0e0;
+  color: #3c3c43;
   font-size: 16px;
   line-height: 24px;
 }
@@ -2885,79 +2934,111 @@ export default {
 .scan-toggle-btn {
   flex: 1;
   margin-right: 6px;
-  background-color: #2a2a2a;
+  background-color: #e5e5ea;
   border-radius: 6px;
   justify-content: center;
   align-items: center;
 }
 
 .scan-toggle-btn-on {
-  background-color: #2a3a1a;
+  background-color: #c8e6c9;
 }
 
 .scan-toggle-btn:active {
-  background-color: #3a3a3a;
+  background-color: #d1d4db;
 }
 
 .scan-toggle-text {
-  color: #888888;
+  color: #3c3c43;
   font-size: 14px;
 }
 
 .scan-toggle-btn-on .scan-toggle-text {
-  color: #44cc88;
+  color: #1f9d55;
 }
 
 .scan-multiline-btn {
   flex: 1;
   margin-right: 6px;
-  background-color: #1a2f3a;
+  background-color: #e0ebf5;
   border-radius: 6px;
   justify-content: center;
   align-items: center;
 }
 
 .scan-multiline-btn:active {
-  background-color: #2a4a5a;
+  background-color: #d1e2f0;
 }
 
 .scan-multiline-text {
-  color: #66bbee;
+  color: #2f6fb0;
   font-size: 14px;
 }
 
 .scan-insert-btn {
   flex: 1;
   margin-right: 6px;
-  background-color: #1a3a2a;
+  background-color: #e0f2e3;
   border-radius: 6px;
   justify-content: center;
   align-items: center;
 }
 
 .scan-insert-btn:active {
-  background-color: #2a5a3a;
+  background-color: #c8e6c9;
 }
 
 .scan-insert-text {
-  color: #44cc88;
+  color: #1f9d55;
   font-size: 14px;
 }
 
 .scan-clear-btn {
   width: 80px;
-  background-color: #2a2a2a;
+  background-color: #e5e5ea;
   border-radius: 6px;
   justify-content: center;
   align-items: center;
 }
 
 .scan-clear-btn:active {
-  background-color: #3a3a3a;
+  background-color: #d1d4db;
 }
 
 .scan-clear-text {
-  color: #888888;
+  color: #3c3c43;
   font-size: 13px;
 }
+
+/* ========== 暗色主题（亮/暗切换） ========== */
+.t-dark-panel { background-color: #1c1c1e; }
+.t-dark-topbar { background-color: #1c1c1e; }
+.t-dark-tab { background-color: #1c1c1e; }
+.t-dark-tab-active { background-color: #333333; border-radius: 8px; }
+.t-dark-tab-text { color: #98989f; }
+.t-dark-tab-text-active { color: #ffffff; font-weight: bold; }
+.t-dark-cand { background-color: #1c1c1e; }
+.t-dark-cand-word { background-color: #333333; }
+.t-dark-cand-text { color: #ffffff; }
+.t-dark-close { background-color: #333333; }
+.t-dark-close-icon { color: #d1d1d6; }
+.t-dark-rime-text { color: #ffffff; }
+.t-dark-keys { background-color: #1c1c1e; }
+.t-dark { background-color: #333333; }
+.t-dark-sp { background-color: #3a3a3c; }
+.t-dark-key-text { color: #ffffff; }
+.t-dark-sp-text { color: #ffffff; }
+.t-dark-t9-sub { color: #8e8e93; }
+.t-key-pressed-dark { background-color: #48484a; }
+.t-dark-edit { background-color: #333333; }
+.t-dark-edit-highlight { background-color: #3a3a3c; }
+.t-dark-small-text { color: #ffffff; }
+.t-dark-clip-head { background-color: #2c2c2e; }
+.t-dark-clip-head-text { color: #98989f; }
+.t-dark-clip-item { background-color: #3a3a3c; }
+.t-dark-clip-text { color: #ffffff; }
+.t-dark-scan-scroll { background-color: #2c2c2e; }
+.t-dark-scan-text { color: #ffffff; }
+.t-dark-scan-btn { background-color: #3a3a3c; }
+.t-dark-scan-btn-text { color: #ffffff; }
 </style>
