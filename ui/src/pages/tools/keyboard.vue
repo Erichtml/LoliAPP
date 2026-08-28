@@ -1243,9 +1243,44 @@ export default {
       var gen = this.sessionGeneration;
       for (var i = 0; i < states.length; i++) {
         var st = states[i];
-        if (!st || !st.sid || !self.rimeSessionId || st.sid !== self.rimeSessionId) continue;
+        if (!st || !st.sid) continue;
+        // 异步 search 结果（T9/全拼系统候选）：合并进候选列表
+        if (st.kind === 'search') {
+          if (self.currentLayout === '9' || self.currentLayout === 'cn') {
+            self.mergeAsyncSearchResults(st);
+          }
+          continue;
+        }
+        if (!self.rimeSessionId || st.sid !== self.rimeSessionId) continue;
         self.applyRimeState(st, gen);
       }
+    },
+    mergeAsyncSearchResults(st) {
+      if (!st || !Array.isArray(st.candidates) || !st.candidates.length) return;
+      var query = st.query || '';
+      if (!query) return;
+      // 用当前 pinyinBuffer 前缀匹配，确保结果仍相关
+      var buffer = this.pinyinBuffer || '';
+      if (buffer.indexOf(query) !== 0 && query.indexOf(buffer) !== 0) return;
+      var existing = {};
+      for (var i = 0; i < this.candidateList.length; i++) {
+        var w = this.candidateList[i] && this.candidateList[i].word;
+        if (w) existing[w] = true;
+      }
+      var added = [];
+      var len = query.length;
+      for (var j = 0; j < st.candidates.length; j++) {
+        var word = st.candidates[j];
+        if (!word || existing[word]) continue;
+        existing[word] = true;
+        var freq = this.userWordFreq[word] || 0;
+        var rank = len * 100 + Math.max(0, 30 - j) + Math.min(200, freq * 5);
+        added.push({ word: word, source: 'system', rank: rank, consumeLength: len });
+      }
+      if (!added.length) return;
+      this.candidateList = this.candidateList.concat(added);
+      this.candidateList.sort(function (a, b) { return b.rank - a.rank; });
+      this.candidateList = this.candidateList.slice(0, 60);
     },
     migrateLegacyWordsOnce() {
       if (this.rimeMigrationStarted || !this.rime || this.rimeEngineState !== 'ready') return;
@@ -2012,11 +2047,15 @@ export default {
       var cached = this.getCandidateCache(cacheKey);
       if (cached) { this.candidateList = cached; return; }
       if (this.currentLayout === '9') {
-        // 9 键：保持原有搜索
+        // 九键：rime 已接管时系统候选由异步 search 推送（避免同步 create_session 卡死）
+        // rime 未就绪时才走同步 searchT9 兜底
         var mergedOld = [];
         var seenOld = {};
         var userOld = this.buildUserCandidates(this.pinyinBuffer);
-        var systemOld = this.buildSystemCandidates(this.pinyinBuffer);
+        var systemOld = [];
+        if (!(this.rimeEngineState === 'ready' && this.rimeSessionId)) {
+          systemOld = this.buildSystemCandidates(this.pinyinBuffer);
+        }
         var allOld = userOld.concat(systemOld);
         allOld.sort(function (a, b) { return b.rank - a.rank; });
         for (var oi = 0; oi < allOld.length; oi++) {
@@ -2192,7 +2231,10 @@ export default {
       if (word && this.rimeSessionId && item.source === 'rime') {
         var generation = this.sessionGeneration;
         try {
-          this.applyRimeState(this.rime.selectCandidate(this.rimeSessionId, Number(item.rimeIndex || 0)), generation);
+          var st = this.rime.selectCandidate(this.rimeSessionId, Number(item.rimeIndex || 0));
+          // 异步模式：返回空对象，真实结果经 onRimeStatePush 回调推送
+          if (st && st.async === true) return;
+          this.applyRimeState(st || {}, generation);
         } catch(e) { this.rimeErrorCategory = 'candidate_failed'; }
         return;
       }

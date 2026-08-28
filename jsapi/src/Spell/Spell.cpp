@@ -344,6 +344,8 @@ public:
         if (api_) {
             for (const auto& pair : sessions_) api_->destroy_session(pair.second.nativeId);
             sessions_.clear();
+            if (searchSessionT9_) { api_->destroy_session(searchSessionT9_); searchSessionT9_ = 0; }
+            if (searchSessionFull_) { api_->destroy_session(searchSessionFull_); searchSessionFull_ = 0; }
             if (state_ == EngineState::Ready) api_->sync_user_data();
             api_->finalize();
             api_ = nullptr;
@@ -438,6 +440,40 @@ public:
     bool SubmitKey(const std::string& token, int key, int modifiers) {
         if (!AsyncMode()) return false;
         AsyncJob j; j.kind = 0; j.token = token; j.a = key; j.b = modifiers;
+        EnqueueJob(std::move(j));
+        return true;
+    }
+
+    // 投递 search 操作；开启异步时返回 true（结果经回调推送），否则 false（走同步回退）
+    bool SubmitSearch(const std::string& input, bool isT9) {
+        if (!AsyncMode()) return false;
+        AsyncJob j; j.kind = 4; j.str = input; j.a = isT9 ? 1 : 0;
+        // search 不需要 token（持久 session），用固定值便于日志
+        j.token = "__search__";
+        EnqueueJob(std::move(j));
+        return true;
+    }
+
+    // 投递 select 操作；开启异步时返回 true，否则 false（走同步回退）
+    bool SubmitSelect(const std::string& token, int index) {
+        if (!AsyncMode()) return false;
+        AsyncJob j; j.kind = 1; j.token = token; j.a = index;
+        EnqueueJob(std::move(j));
+        return true;
+    }
+
+    // 投递 changePage 操作；开启异步时返回 true，否则 false（走同步回退）
+    bool SubmitChangePage(const std::string& token, bool backward) {
+        if (!AsyncMode()) return false;
+        AsyncJob j; j.kind = 2; j.token = token; j.b = backward ? 1 : 0;
+        EnqueueJob(std::move(j));
+        return true;
+    }
+
+    // 投递 clearComposition 操作；开启异步时返回 true，否则 false（走同步回退）
+    bool SubmitClear(const std::string& token) {
+        if (!AsyncMode()) return false;
+        AsyncJob j; j.kind = 3; j.token = token;
         EnqueueJob(std::move(j));
         return true;
     }
@@ -608,10 +644,11 @@ private:
     // 异步 worker 私有实现（操作串行、结果以 JSON 推回 JS）
     // ------------------------------------------------------------
     struct AsyncJob {
-        int kind = 0;   // 0=processKey 1=select 2=changePage 3=clear
+        int kind = 0;   // 0=processKey 1=select 2=changePage 3=clear 4=search
         std::string token;
-        int a = 0;      // keyCode / index
+        int a = 0;      // keyCode / index / isT9(0=full,1=t9)
         int b = 0;      // modifiers / backward
+        std::string str; // search query
     };
 
     void EnqueueJob(AsyncJob&& job) {
@@ -704,10 +741,69 @@ private:
                         handled = true;
                     }
                 }
-                std::string json = DumpStateJsonLocked(job.token, handled);
+                std::string json;
+                if (job.kind == 4) {
+                    // 异步 search：用持久 session 缓存避免每次 create/destroy
+                    json = DumpSearchJsonLocked(job.token, job.str, job.a == 1);
+                } else {
+                    json = DumpStateJsonLocked(job.token, handled);
+                }
                 PushStateToJs(job.token, json);
             }
         }
+    }
+
+    // 获取或创建持久 search session（懒初始化，按 schema 缓存）
+    RimeSessionId EnsureSearchSessionLocked(const char* schema) {
+        if (!api_) return 0;
+        if (schema == kT9Schema && searchSessionT9_ && api_->find_session(searchSessionT9_))
+            return searchSessionT9_;
+        if (schema == kFullSchema && searchSessionFull_ && api_->find_session(searchSessionFull_))
+            return searchSessionFull_;
+        RimeSessionId id = api_->create_session();
+        if (id && api_->select_schema(id, schema)) {
+            if (schema == kT9Schema) searchSessionT9_ = id;
+            else searchSessionFull_ = id;
+            return id;
+        }
+        if (id) api_->destroy_session(id);
+        return 0;
+    }
+
+    std::string DumpSearchJsonLocked(const std::string& token, const std::string& input, bool isT9) {
+        std::stringstream ss;
+        ss << "{\"handled\":true,\"sid\":\"" << JsonEscape(token) << "\",\"kind\":\"search\"";
+        ss << ",\"query\":\"" << JsonEscape(input) << "\"";
+        ss << ",\"schema\":\"" << (isT9 ? "t9" : "full") << "\"";
+        const char* schema = isT9 ? kT9Schema : kFullSchema;
+        RimeSessionId session = EnsureSearchSessionLocked(schema);
+        if (!session || state_ != EngineState::Ready || !api_) {
+            ss << ",\"candidates\":[]}";
+            return ss.str();
+        }
+        if (!api_->set_input || !api_->set_input(session, input.c_str())) {
+            api_->clear_composition(session);
+            for (unsigned char c : input) {
+                if (c >= 'a' && c <= 'z') api_->process_key(session, c, 0);
+                else if (c >= '0' && c <= '9') api_->process_key(session, c, 0);
+            }
+        }
+        RimeContext context = {};
+        RIME_STRUCT_INIT(RimeContext, context);
+        ss << ",\"candidates\":[";
+        if (api_->get_context(session, &context)) {
+            int count = std::max(0, std::min(50, context.menu.num_candidates));
+            bool first = true;
+            for (int i = 0; i < count; ++i) {
+                if (!context.menu.candidates[i].text) continue;
+                if (!first) ss << ",";
+                first = false;
+                ss << "\"" << JsonEscape(std::string(context.menu.candidates[i].text).substr(0, 256)) << "\"";
+            }
+            api_->free_context(&context);
+        }
+        ss << "]}";
+        return ss.str();
     }
 
     std::string DumpStateJsonLocked(const std::string& token, bool handled) {
@@ -818,6 +914,9 @@ private:
     std::mutex pushMutex_;
     bool pushScheduled_ = false;
     std::deque<std::string> pendingStates_;
+    // 持久 search session 缓存（异步 search 用，避免每次 create/destroy）
+    RimeSessionId searchSessionT9_ = 0;
+    RimeSessionId searchSessionFull_ = 0;
 };
 
 JSValue statusObject(JSContext* ctx) {
@@ -856,6 +955,12 @@ void SpellBridge::search(JQUTIL_NS::JQFunctionInfo &info) {
     std::string key = cstr ? cstr : "";
     JS_FreeCString(ctx, cstr);
 
+    // 异步模式（已注册 stateCallback）：投递到 worker 线程，结果经回调推送
+    if (RimeEngine::Instance().SubmitSearch(key, false)) {
+        info.GetReturnValue().Set(JS_NewArray(ctx));
+        return;
+    }
+
     std::vector<std::string> cands = RimeEngine::Instance().SearchSync(key, false);
 
     JSValue arr = JS_NewArray(ctx);
@@ -874,6 +979,12 @@ void SpellBridge::searchT9(JQUTIL_NS::JQFunctionInfo &info) {
     const char* cstr = JS_ToCString(ctx, info[0]);
     std::string key = cstr ? cstr : "";
     JS_FreeCString(ctx, cstr);
+
+    // 异步模式（已注册 stateCallback）：投递到 worker 线程，结果经回调推送
+    if (RimeEngine::Instance().SubmitSearch(key, true)) {
+        info.GetReturnValue().Set(JS_NewArray(ctx));
+        return;
+    }
 
     std::vector<std::string> cands = RimeEngine::Instance().SearchSync(key, true);
 
@@ -951,20 +1062,44 @@ void SpellBridge::selectCandidate(JQUTIL_NS::JQFunctionInfo& info) {
     std::string id = info.Length() > 0 ? jsString(ctx, info[0]) : "";
     int32_t index = -1;
     if (info.Length() > 1) JS_ToInt32(ctx, &index, info[1]);
-    info.GetReturnValue().Set(RimeEngine::Instance().SelectCandidate(ctx, id, index));
+    RimeEngine& eng = RimeEngine::Instance();
+    // 异步模式：投递到 worker，结果经回调推送
+    if (eng.SubmitSelect(id, index)) {
+        JSValue st = JS_NewObject(ctx);
+        setBool(ctx, st, "async", true);
+        info.GetReturnValue().Set(st);
+        return;
+    }
+    info.GetReturnValue().Set(eng.SelectCandidate(ctx, id, index));
 }
 
 void SpellBridge::changePage(JQUTIL_NS::JQFunctionInfo& info) {
     JSContext* ctx = info.GetContext();
     std::string id = info.Length() > 0 ? jsString(ctx, info[0]) : "";
     bool backward = info.Length() > 1 && JS_ToBool(ctx, info[1]);
-    info.GetReturnValue().Set(RimeEngine::Instance().ChangePage(ctx, id, backward));
+    RimeEngine& eng = RimeEngine::Instance();
+    // 异步模式：投递到 worker，结果经回调推送
+    if (eng.SubmitChangePage(id, backward)) {
+        JSValue st = JS_NewObject(ctx);
+        setBool(ctx, st, "async", true);
+        info.GetReturnValue().Set(st);
+        return;
+    }
+    info.GetReturnValue().Set(eng.ChangePage(ctx, id, backward));
 }
 
 void SpellBridge::clearComposition(JQUTIL_NS::JQFunctionInfo& info) {
     JSContext* ctx = info.GetContext();
     std::string id = info.Length() > 0 ? jsString(ctx, info[0]) : "";
-    info.GetReturnValue().Set(RimeEngine::Instance().ClearComposition(ctx, id));
+    RimeEngine& eng = RimeEngine::Instance();
+    // 异步模式：投递到 worker，结果经回调推送
+    if (eng.SubmitClear(id)) {
+        JSValue st = JS_NewObject(ctx);
+        setBool(ctx, st, "async", true);
+        info.GetReturnValue().Set(st);
+        return;
+    }
+    info.GetReturnValue().Set(eng.ClearComposition(ctx, id));
 }
 
 void SpellBridge::setStateCallback(JQUTIL_NS::JQFunctionInfo& info) {
