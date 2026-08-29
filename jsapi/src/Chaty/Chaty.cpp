@@ -462,6 +462,12 @@ bool ChatyEngine::Start(const chaty::Json& options) {
 void ChatyEngine::Stop() {
     enabled.store(false);
     manualStop.store(true);
+    // ★ 修复重进 Desktop 系统死机：引擎线程必须在 Stop 时真正退出。
+    //   原实现只置 enabled=false，引擎线程在 EngineLoop 里空转永不退出，
+    //   下次 Start() 的 engineThread.join() 会永久阻塞 -> 死锁死机。
+    engineRunning.store(false);
+    wakeCv.notify_all();
+    if (engineThread.joinable()) engineThread.join();
     WakeEngine();
     PushStateEvent();
 }

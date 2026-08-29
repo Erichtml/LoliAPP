@@ -2609,6 +2609,9 @@ export const chatyBgMixin = {
       _chatyBgConnectedAt: 0,
       _chatyBgLastSessionDuration: 0,
       _chatyBgManualStop: false,
+      // ★ 常驻引擎持有者(desktop)设为 true：销毁时不停引擎，避免重进时
+      //   原生 Start() 里 engineThread.join() 等永不退出的旧线程 -> 系统死机
+      keepChatyEngineAlive: false,
       _chatyPendingNickEcho: '',
       _chatyPendingNickValue: '',
       _chatyPendingWsSends: [],
@@ -2651,7 +2654,11 @@ export const chatyBgMixin = {
     this._chatyBridgeInitTimer = null;
     if (this._chatyNativeStartupTimer) clearTimeout(this._chatyNativeStartupTimer);
     this._chatyNativeStartupTimer = null;
-    this.stopChatyBackground();
+    // ★ 常驻持有者不在此停引擎（停=置原生 enabled=false 但线程仍活着，
+    //   重进 Start 会 join 死锁）；临时接管者(chaty.vue)才停
+    if (!this.keepChatyEngineAlive) {
+      this.stopChatyBackground();
+    }
     if (this._chatyActivityTimer) {
       clearInterval(this._chatyActivityTimer);
       this._chatyActivityTimer = null;

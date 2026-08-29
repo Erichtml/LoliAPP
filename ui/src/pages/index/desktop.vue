@@ -331,6 +331,9 @@ export default {
       desktopImageBgEnabled: false,
       desktopImageBgPath: '',
       enableShell: false,
+      // ★ 常驻 Chaty 引擎持有者：退出桌面页不停引擎（原生 Stop 只置 enabled=false
+      //   但引擎线程仍活着，重进 Start 会 join 死锁 -> 系统死机），保持常驻
+      keepChatyEngineAlive: true,
 
       latestVersion: '',
       updateStep: 'idle',

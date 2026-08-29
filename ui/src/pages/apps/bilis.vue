@@ -2763,6 +2763,8 @@ export default {
       this.resetComments();
       // ★ 关闭详情弹窗：清理内嵌播放器 + 移除事件监听
       this.removePlayerListener();
+      // ★ 修复黑屏：先复位全屏状态（防止 root hole 按全屏尺寸残留 native 视频面）
+      this.biliFullscreen = false;
       this.embeddedVideo = null;
       // ★ 关闭时清理控制栏定时器与状态
       if (this.bCtrlHideTimer) { clearTimeout(this.bCtrlHideTimer); this.bCtrlHideTimer = null; }

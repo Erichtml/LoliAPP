@@ -283,6 +283,12 @@ export default {
     this.playerPageDestroyed = true;
     this.videoValidationGeneration++;
     this.cleanup();
+    // ★ 修复 bili 关闭黑屏：原生 stop() 只释放 GStreamer pipeline，不清理 native 视频面；
+    //   release() 才会清理视频面/代理/媒体键，避免 root hole 消失后 native 面残留黑屏
+    if (this.player && this.player.release) {
+      try { this.player.release(); } catch(e) {}
+    }
+    this.player = null;
   },
 
   methods: {
