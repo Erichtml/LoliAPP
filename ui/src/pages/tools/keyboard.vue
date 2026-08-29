@@ -23,7 +23,7 @@
 
       <!-- 改用 scroller 组件恢复文本滚动能力 -->
       <scroller v-if="!useSysKb" ref="displayScroller" class="display-screen" scroll-direction="vertical" :show-scrollbar="displayOverflow ? 'true' : 'false'">
-        <div class="display-inner" @click="onDisplayTap">
+        <div ref="displayInner" class="display-inner" @click="onDisplayTap">
           <div
             v-for="(line, lineIndex) in renderLines"
             :key="'line-' + lineIndex"
@@ -43,7 +43,10 @@
           </div>
         </div>
       </scroller>
-      
+
+      <!-- 隐藏测量行：20 个半角 '0'，用于实测每字符真实渲染宽度（设计坐标），动态算换行列数 -->
+      <div v-if="!useSysKb" ref="charMeasureLine" class="char-measure-line">00000000000000000000</div>
+
       <div v-if="!useSysKb" class="nav-toolbar">
         <div class="nav-btn nav-btn-dim" @click="moveCursor('start')"><text class="nav-icon">|<</text></div>
         <div class="nav-btn nav-btn-dim" @click="moveCursor('left')"><text class="nav-icon"><</text></div>
@@ -563,6 +566,7 @@ export default {
       screenWidth: 960,
       screenHeight: 266,
       displayScrollerH: 0,
+      charWidth: 12.8, // 每字符实测渲染宽度（设计坐标，已换算 960 视口），measureCharWidth 测量成功后覆盖
       keyPress: { id: '', label: '', character: false, cancelled: false, x: 0, y: 0 },
       userWordIndex: { cn: {}, t9: {} },
 
@@ -715,7 +719,7 @@ export default {
         currentLine.push({ type: 'marker', char: '...', pos: -1, isSelect: false });
       }
       
-      var columns = Math.max(8, Math.floor((this.keyboardLayout.styleLeftWidth - 32) / 12.8));
+      var columns = Math.max(8, Math.floor((this.keyboardLayout.styleLeftWidth - 32) / (this.charWidth || 12.8)));
       var pendingText = '';
       var pendingStart = -1;
       var pendingSelected = false;
@@ -832,6 +836,7 @@ export default {
     }
     this.startCursorBlink();
     this.measureDisplayScroller();
+    this.measureCharWidth();
   },
 
   // 光标闪烁：首次进入（mounted）和每次重新显示（onShow）都启动，避免只 onShow 时首屏不闪
@@ -2519,6 +2524,36 @@ export default {
         }
       } catch (e) { this.displayScrollerH = 0; }
     },
+    // 实测每字符宽度（纯比例方案）：同时量「测量行」（20 个半角 '0'）与「整行容器 display-inner」的
+    // 物理宽，取比值后乘 display-inner 的已知设计宽（styleLeftWidth - 左右 margin 20px），即得设计坐标下的
+    // 单字符宽度。两元素同一坐标系量取，比值自动消掉单位，不依赖 960/screenWidth 等任何缩放假设。
+    // font 16px monospace 下所有半角字符等宽，中文仍按 isWideChar 2 单位（逻辑不变）。
+    measureCharWidth() {
+      var self = this;
+      try {
+        var dom = weex.requireModule('dom');
+        if (dom && dom.getComponentRect && this.$refs.charMeasureLine && this.$refs.displayInner) {
+          var got = 0, lineW = 0, innerW = 0;
+          var done = function () {
+            if (got >= 2 && lineW > 0 && innerW > 0) {
+              var slw = (self.keyboardLayout && self.keyboardLayout.styleLeftWidth) || 260;
+              var innerDesignW = Math.max(1, slw - 20); // display-screen margin 左右各 10
+              self.charWidth = (lineW / innerW) * innerDesignW / 20;
+            }
+          };
+          dom.getComponentRect(this.$refs.charMeasureLine, function (res) {
+            got++;
+            if (res && res.result && res.size && res.size.width > 0) lineW = res.size.width;
+            done();
+          });
+          dom.getComponentRect(this.$refs.displayInner, function (res) {
+            got++;
+            if (res && res.result && res.size && res.size.width > 0) innerW = res.size.width;
+            done();
+          });
+        }
+      } catch (e) {}
+    },
     getCase(char) { return this.isShifted ? char.toUpperCase() : char.toLowerCase(); },
     toggleShift() { this.isShifted = !this.isShifted; },
     toggleSelectionMode() { this.selectionActive = !this.selectionActive; this.selectionAnchor = this.selectionActive ? this.cursorIdx : -1; },
@@ -2528,7 +2563,7 @@ export default {
       if (direction === 'left') { if (this.cursorIdx > 0) this.cursorIdx--; } else if (direction === 'right') { if (this.cursorIdx < len) this.cursorIdx++; }
       else if (direction === 'start') { this.cursorIdx = 0; } else if (direction === 'end') { this.cursorIdx = len; }
       else if (direction === 'up' || direction === 'down') {
-         var columns = Math.max(8, Math.floor((this.keyboardLayout.styleLeftWidth - 32) / 12.8));
+         var columns = Math.max(8, Math.floor((this.keyboardLayout.styleLeftWidth - 32) / (this.charWidth || 12.8)));
          this.cursorIdx = moveCursorByVisualLine(this.content, this.cursorIdx, direction, columns);
       }
     },
@@ -3083,4 +3118,15 @@ export default {
 .t-dark-scan-text { color: #ffffff; }
 .t-dark-scan-btn { background-color: #3a3a3c; }
 .t-dark-scan-btn-text { color: #ffffff; }
+
+/* 隐藏测量行：absolute + opacity:0 不占布局；若个别端测不到尺寸，改回 opacity:0.01 + relative + height:22px 占位 */
+.char-measure-line {
+  position: absolute;
+  left: 0;
+  top: 0;
+  font-size: 16px;
+  font-family: monospace;
+  opacity: 0;
+  z-index: -1;
+}
 </style>

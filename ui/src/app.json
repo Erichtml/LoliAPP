@@ -25,7 +25,9 @@
     "apps_shop": "pages/apps/shop.vue",
     "apps_tools": "pages/apps/tools/index.vue",
     "apps_wyyyy": "pages/apps/wyyyy.vue",
-    "apps_onion": "pages/apps/onion.vue"
+    "apps_onion": "pages/apps/onion.vue",
+    "apps_lock": "pages/apps/lock.vue",
+    "apps_dino": "pages/apps/dino.vue"
   },
   "options": {
       "style": {

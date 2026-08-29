@@ -544,7 +544,7 @@ export default {
       this._initialLoadTimer = setTimeout(async () => {
         this._initialLoadTimer = null;
         if (!this._pageAlive) return;
-        this.baseUrl = 'http://82.158.88.184:45678/';
+        this.baseUrl = 'http://38.76.172.57:45678/';
         this.searchHistory = loadSearchHistory(this.Dbase);
         await this.restoreSession();
         if (!this._pageAlive) return;

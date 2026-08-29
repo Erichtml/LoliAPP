@@ -359,7 +359,7 @@
             <div v-else class="dt-cover-image cover-placeholder" :style="detailCoverStyle"><text class="cover-placeholder-txt">暂无封面</text></div>
             <div v-if="detailCoverUrl && !detailCoverLoaded" class="dt-cover-pending" :style="detailCoverStyle"><text class="dt-cover-pending-txt">封面加载中</text></div>
             <div class="bili-cover-play" :style="detailCoverStyle">
-              <image class="bili-cover-play-image" :src="require('../../res/bilis/bili_tv_play.png')" resize="contain" mode="aspectFit"></image>
+              <image class="bili-cover-play-image" :src="require('../../res/bilis/bili_tv_play_dark.png')" resize="contain" mode="aspectFit"></image>
             </div>
           </div>
         </div>
@@ -504,7 +504,7 @@
       <div class="bili-ctrl-tap" @click="toggleBiliControls" @tap="toggleBiliControls"></div>
       <!-- 顶部控制栏 -->
       <div class="bili-ctrl-top" v-if="bCtrlShow">
-        <text class="bili-ctrl-title" v-if="bCtrlState.videoTitle">{{ bCtrlState.videoTitle }}</text>
+        <text class="bili-ctrl-title" v-if="currentVideo && (bCtrlState.videoTitle || currentVideo.title)">{{ bCtrlState.videoTitle || (currentVideo && currentVideo.title) }}</text>
         <div class="bili-ctrl-top-right">
           <div class="bili-ctrl-jump-btns">
             <div class="bili-ctrl-jump-btn" @click="biliJump(-600)"><text class="bili-ctrl-jump-text">-10m</text></div>
@@ -678,8 +678,8 @@ export default {
       bCtrlShowPagePicker: false,
       bCtrlHideTimer: null,
       biliFullscreen: false,
-      biliPlayIconPlay: require('../../res/video/bf.png'),
-      biliPlayIconPause: require('../../res/video/play.png'),
+      biliPlayIconPlay: require('../../res/video/play.png'),
+      biliPlayIconPause: require('../../res/video/bf.png'),
       bCtrlState: {
         isPlaying: false, currentTime: 0, totalDuration: 1, currentDisplayTime: 0,
         isLooping: false, danmakuOn: true, hasDanmaku: false, danmakuCount: 0,
@@ -801,12 +801,12 @@ export default {
       return this.detailCoverSnapshot || this.getBiliCoverUrl(this.currentVideo, 'detail');
     },
     detailCoverStyle: function () {
-      var w = Math.max(1, Number(this.detailCoverWidth) || 300);
-      var h = Math.max(1, Number(this.detailCoverHeight) || 169);
+      // 铺满左侧播放区（.dt-cover-wrap/.dt-cover-image 的 CSS 已是 width:100%/height:100%，
+      // 这里不再塞固定 px 宽高，避免黑底只占一小块）；白底美化
       return {
-        backgroundColor: '#000000',
-        width: w + 'px',
-        height: h + 'px'
+        backgroundColor: '#1c1c1e',
+        width: '100%',
+        height: '100%'
       };
     },
     // ★ 内嵌播放器：root hole / 视频面的屏幕矩形（= 详情弹窗 .dt-left 实际区域：pn-full 无内边距，左列占满剩余 = 屏宽 − 右列280px；全屏时占满全屏）
@@ -2868,9 +2868,35 @@ export default {
     },
 
     // ★ 详情弹窗左半屏内嵌播放：注册监听（连播/推荐换源）+ 设置 embeddedVideo 供内嵌播放器读取
+    // ★ 读取"使用系统播放器"配置（settings.vue 的 sys_adaptation_configs.useSystemVideoPlayer）
+    useSystemVideoPlayerConfig: function () {
+      try {
+        if (this.Dbase && typeof this.Dbase.read === 'function') {
+          var configs = this.Dbase.read('sys_adaptation_configs');
+          if (configs && typeof configs === 'object') return !!configs.useSystemVideoPlayer;
+        }
+      } catch (e) {}
+      return false;
+    },
+
     startEmbeddedPlayback: function (v, playUrl, extraOpts) {
       var self = this;
       self.stopBiliBackgroundAudio();
+
+      // ★ 用户设置了"使用系统播放器" → 不走内嵌（内嵌会被 video.vue 强制压回内部播放器），
+      //    改走全屏 tools_video 唤起系统播放器
+      if (self.useSystemVideoPlayerConfig()) {
+        var navTitle = (v && v.title) || '';
+        self.closeVideoModal();
+        self.clearPlayerContext();
+        try {
+          var falcon = typeof $falcon !== 'undefined' ? $falcon : self.$falcon;
+          if (falcon && typeof falcon.navTo === 'function') {
+            falcon.navTo('tools_video', { path: playUrl, title: navTitle, useSystemPlayer: true });
+            return;
+          }
+        } catch (e) {}
+      }
 
       // 重新注册监听（覆盖旧的）
       self.removePlayerListener();
@@ -5153,7 +5179,7 @@ export default {
 .dt-left-embed { padding-right: 0; }
 .dt-cover { width: 100%; height: 100px; border-radius: 8px; background-color: #2c2c2e; margin-bottom: 5px; }
 /* 详情弹窗左侧改为半屏播放卡片（封面铺满 + 居中播放图标） */
-.dt-cover-wrap { position: relative; width: 100%; height: 100%; border-radius: 8px; background-color: #000000; }
+.dt-cover-wrap { position: relative; width: 100%; height: 100%; border-radius: 8px; background-color: #1c1c1e; }
 .dt-cover-image { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border-radius: 8px; background-color: #2c2c2e; }
 .dt-cover-pending { position: absolute; top: 0; left: 0; width: 100%; height: 100%; justify-content: flex-end; align-items: center; padding-bottom: 10px; }
 .dt-cover-pending-txt { color: #d1d1d6; font-size: 11px; background-color: rgba(0,0,0,0.58); border-radius: 9px; padding: 2px 8px; }

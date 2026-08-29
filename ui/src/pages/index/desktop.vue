@@ -46,6 +46,8 @@
             <div class="h-app-item" @click="openApp('gallery')"><image class="app-icon" :src="require('./src/res/desktop/xc1.png')" /><text class="app-label">相册</text></div>
             <div class="h-app-item" @click="openApp('files')"><image class="app-icon" :src="require('./src/res/desktop/files1.png')" /><text class="app-label">文件管理</text></div>
             <div class="h-app-item" @click="openApp('settings')"><image class="app-icon" :src="require('./src/res/desktop/settings1.png')"/><text class="app-label">系统设置</text></div>
+            <div class="h-app-item" @click="openApp('lock')"><image class="app-icon" :src="require('./src/res/desktop/tools0.png')" /><text class="app-label">一键锁屏</text></div>
+            <div class="h-app-item" @click="openApp('dino')"><image class="app-icon" :src="require('./src/res/desktop/tools0.png')" /><text class="app-label">小恐龙</text></div>
           </div>
         </scroller>
       </div>
@@ -764,7 +766,7 @@ export default {
         'music': 'apps_music', 'bilibili': 'apps_bilis', 'shop': 'apps_shop', 'camera': 'tools_camera', 
         'comic': 'apps_comic', 'browser': 'apps_webui', 'assis': 'apps_assis', 'wyyyy': 'apps_wyyyy',
         'gallery': 'tools_gallery', 'settings': 'tools_settings', 'fanqie': 'apps_fanqie',
-        'tools': 'apps_tools', 'shell': 'tools_shell', 'onion': 'apps_onion'
+        'tools': 'apps_tools', 'shell': 'tools_shell', 'onion': 'apps_onion', 'lock': 'apps_lock', 'dino': 'apps_dino'
       };
       if (routes[type] && typeof $falcon !== 'undefined') {
         if (type === 'qq' && this.clearQQDesktopMessages) {

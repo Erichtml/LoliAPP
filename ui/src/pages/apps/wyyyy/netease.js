@@ -1,4 +1,4 @@
-const NETEASE_DEFAULT_API_URL = 'http://82.158.88.184:45678/';
+const NETEASE_DEFAULT_API_URL = 'http://38.76.172.57:45678/';
 
 export const NETEASE_API_BASE_KEY = 'wyyyy_netease_api_base';
 export const NETEASE_SESSION_KEY = 'wyyyy_netease_session';
