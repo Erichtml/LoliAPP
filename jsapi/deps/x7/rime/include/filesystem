@@ -1,0 +1,129 @@
+#ifndef RIME_GCC7_FILESYSTEM_SHIM
+#define RIME_GCC7_FILESYSTEM_SHIM
+
+// gcc7 (libstdc++ 7.3.0) 没有 C++17 <filesystem>，只有 <experimental/filesystem>。
+// 此 shim 把 std::filesystem 转发到 std::experimental::filesystem，
+// 并补齐 RimeIme 源码用到的两个 C++17 API：
+//   - path::lexically_normal()           （成员函数，experimental 缺失）
+//   - fs::weakly_canonical(path)         （自由函数，experimental 缺失）
+// 全部在构建期完成，不修改项目源码。
+
+#include <experimental/filesystem>
+#include <string>
+#include <vector>
+#include <algorithm>
+
+namespace std {
+
+namespace fs_exp = ::std::experimental::filesystem;
+
+namespace filesystem {
+
+// ---- path 子类：补 lexically_normal ----
+class path : public fs_exp::path {
+public:
+    using fs_exp::path::path;                  // 继承全部构造函数
+    path() = default;
+    path(const fs_exp::path& p) : fs_exp::path(p) {}
+    path& operator=(const fs_exp::path& p) { fs_exp::path::operator=(p); return *this; }
+
+    // C++17 lexically_normal()：字符串级规范化（不触盘）
+    path lexically_normal() const {
+        std::string s = generic_string();
+        std::vector<std::string> parts;
+        bool absolute = !s.empty() && s[0] == '/';
+        size_t i = 0;
+        while (i <= s.size()) {
+            size_t j = s.find('/', i);
+            if (j == std::string::npos) j = s.size();
+            std::string tok = s.substr(i, j - i);
+            if (tok.empty() || tok == ".") {
+                // skip
+            } else if (tok == "..") {
+                if (!parts.empty() && parts.back() != "..") parts.pop_back();
+                else if (!absolute) parts.push_back("..");
+            } else {
+                parts.push_back(tok);
+            }
+            i = j + 1;
+        }
+        std::string out;
+        if (absolute) out = "/";
+        for (size_t k = 0; k < parts.size(); ++k) {
+            if (k) out += "/";
+            out += parts[k];
+        }
+        if (out.empty()) out = ".";
+        return path(out);
+    }
+};
+
+// ---- 转发 RimeIme 用到的自由函数（experimental 已有）----
+using fs_exp::create_directories;
+using fs_exp::directory_iterator;
+using fs_exp::exists;
+using fs_exp::file_size;
+using fs_exp::is_directory;
+using fs_exp::is_empty;
+using fs_exp::is_regular_file;
+using fs_exp::is_symlink;
+using fs_exp::remove;
+using fs_exp::remove_all;
+using fs_exp::rename;
+using fs_exp::canonical;
+using fs_exp::absolute;
+using fs_exp::current_path;
+using fs_exp::status;
+using fs_exp::directory_entry;
+
+// ---- weakly_canonical：对存在的部分 canonicalize，其余拼接 ----
+inline path weakly_canonical(const path& p) {
+    std::error_code ec;
+    path r = canonical(p, ec);
+    if (!ec) return r;
+    ec.clear();
+    path cur = p;
+    std::vector<std::string> tail;
+    while (true) {
+        std::string f = cur.filename().generic_string();
+        if (!f.empty() && f != ".") tail.push_back(f);
+        path par = cur.parent_path();
+        if (par == cur || par.empty()) break;
+        ec.clear();
+        path rr = canonical(par, ec);
+        if (!ec) { r = rr; break; }
+        cur = par;
+    }
+    std::reverse(tail.begin(), tail.end());
+    for (const auto& t : tail) r /= t;
+    return r;
+}
+
+
+// weakly_canonical 双参重载（C++17 标准签名）
+inline path weakly_canonical(const path& p, std::error_code& ec) {
+    ec.clear();
+    path r = canonical(p, ec);
+    if (!ec) return r;
+    ec.clear();
+    path cur = p;
+    std::vector<std::string> tail;
+    while (true) {
+        std::string f = cur.filename().generic_string();
+        if (!f.empty() && f != ".") tail.push_back(f);
+        path par = cur.parent_path();
+        if (par == cur || par.empty()) break;
+        path rr = canonical(par, ec);
+        if (!ec) { r = rr; break; }
+        ec.clear();
+        cur = par;
+    }
+    std::reverse(tail.begin(), tail.end());
+    for (const auto& t : tail) r /= t;
+    return r;
+}
+
+} // namespace filesystem
+} // namespace std
+
+#endif
