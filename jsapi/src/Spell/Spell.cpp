@@ -355,7 +355,7 @@ public:
         // 停异步 worker 并释放回调（async worker 为 detached，置标志让其尽快退出）
         stopWorker_.store(true);
         jobCv_.notify_all();
-        if (stateCbCtx_ && stateCbFunc_ != JS_UNDEFINED)
+        if (stateCbCtx_ && !JS_IsUndefined(stateCbFunc_))
             JS_FreeValue(stateCbCtx_, stateCbFunc_);
         stateCbCtx_ = nullptr;
         stateCbFunc_ = JS_UNDEFINED;
@@ -424,16 +424,16 @@ public:
 
     bool AsyncMode() const {
         std::lock_guard<std::mutex> lock(mutex_);
-        return stateCbFunc_ != JS_UNDEFINED;
+        return !JS_IsUndefined(stateCbFunc_);
     }
 
     void SetStateCallback(JSContext* ctx, JSValue cb) {
         std::lock_guard<std::mutex> lock(mutex_);
-        if (stateCbCtx_ && stateCbFunc_ != JS_UNDEFINED)
+        if (stateCbCtx_ && !JS_IsUndefined(stateCbFunc_))
             JS_FreeValue(stateCbCtx_, stateCbFunc_);
         stateCbCtx_ = ctx;
         stateCbFunc_ = cb;
-        if (stateCbFunc_ != JS_UNDEFINED) StartAsyncWorkerLocked();
+        if (!JS_IsUndefined(stateCbFunc_)) StartAsyncWorkerLocked();
     }
 
     // 投递按键操作；开启异步时返回 true（真实状态经回调推送），否则 false（走同步回退）
@@ -865,7 +865,7 @@ private:
     }
 
     void DispatchStates() {
-        std::vector<std::string> states;
+        std::deque<std::string> states;
         {
             std::lock_guard<std::mutex> lock(pushMutex_);
             pushScheduled_ = false;
@@ -877,7 +877,7 @@ private:
         {
             std::lock_guard<std::mutex> lock(mutex_);
             ctx = stateCbCtx_;
-            if (!ctx || stateCbFunc_ == JS_UNDEFINED) return;
+            if (!ctx || JS_IsUndefined(stateCbFunc_)) return;
             func = JS_DupValue(ctx, stateCbFunc_);
         }
         JSValue arr = JS_NewArray(ctx);
