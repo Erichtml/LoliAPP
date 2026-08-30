@@ -429,6 +429,7 @@ bool ChatyEngine::Start(const chaty::Json& options) {
             const chaty::Json* v;
             if ((v = options.get("url")) && v->isStr()) cfgUrl = v->strVal;
             if ((v = options.get("token")) && v->isStr()) cfgToken = v->strVal;
+            cfgPlainTransport = StartsWith(cfgToken, "ck-");
             if ((v = options.get("mac")) && v->isStr()) cfgMac = v->strVal;
             if ((v = options.get("nickname")) && v->isStr()) cfgNick = v->strVal;
             if ((v = options.get("clientPassword")) && v->isStr()) cfgClientPassword = v->strVal;
@@ -479,7 +480,7 @@ bool ChatyEngine::UpdateConfig(const chaty::Json& options) {
         std::lock_guard<std::mutex> lock(cfgMutex);
         const chaty::Json* v;
         if ((v = options.get("url")) && v->isStr() && !v->strVal.empty()) { newUrl = v->strVal; cfgUrl = newUrl; }
-        if ((v = options.get("token")) && v->isStr() && !v->strVal.empty()) { newToken = v->strVal; cfgToken = newToken; }
+        if ((v = options.get("token")) && v->isStr() && !v->strVal.empty()) { newToken = v->strVal; cfgToken = newToken; cfgPlainTransport = StartsWith(cfgToken, "ck-"); }
         if ((v = options.get("mac")) && v->isStr()) cfgMac = v->strVal;
         if ((v = options.get("nickname")) && v->isStr()) cfgNick = v->strVal;
         if ((v = options.get("clientPassword")) && v->isStr()) cfgClientPassword = v->strVal;
@@ -603,6 +604,7 @@ void ChatyEngine::SendPlainPacket(const chaty::Json& payload) {
 
 void ChatyEngine::SendRawPacket(const chaty::Json& payload) {
     if (!ws || ws->GetReadyState() != WSReadyState::OPEN) return;
+    if (cfgPlainTransport) { ws->Send(payload.dump()); return; }
     ws->Send(EncryptPayload(payload));
 }
 
@@ -636,11 +638,12 @@ void ChatyEngine::Tick(int64_t nowMs) {
             if (!crossThreadSends.empty()) incoming.swap(crossThreadSends);
         }
         for (size_t i = 0; i < incoming.size(); i++) {
-            // 入队的是明文 JSON，出队发送时必须走 RC4 加密（与协议一致）
+            // 入队的是明文 JSON：cookie 登录走明文，否则 RC4 加密（与协议一致）
             if (authed.load() && ws && ws->GetReadyState() == WSReadyState::OPEN) {
                 chaty::Json j;
                 if (chaty::Json::parse(incoming[i], j) && j.isObj()) {
-                    ws->Send(EncryptPayload(j));
+                    if (cfgPlainTransport) { ws->Send(incoming[i]); }
+                    else { ws->Send(EncryptPayload(j)); }
                 }
             } else {
                 pendingSends.push_back(incoming[i]);
@@ -816,7 +819,10 @@ void ChatyEngine::SendAuth(int64_t nowMs) {
     ReadBattery(batteryLevel, batteryStatus);
 
     chaty::Json params = chaty::Json::ofObj();
-    params.set("access_token", chaty::Json::ofStr(!selfId.empty() ? selfId : token));
+    // ★ cookie 登录（token 以 "ck-" 开头）：必须用 cookie 作 access_token，服务端靠 ck- 前缀走砂糖云校验；
+    //   否则 selfId(MAC) 非空时 access_token 会退回 MAC 身份，即使已登录砂糖云账号仍显示本机身份。
+    const bool isCookieLogin = StartsWith(token, "ck-");
+    params.set("access_token", chaty::Json::ofStr(isCookieLogin ? token : (!selfId.empty() ? selfId : token)));
     params.set("mac_address", chaty::Json::ofStr(NormalizeMac(mac)));
     params.set("nickname", chaty::Json::ofStr(nick));
     params.set("last_seq", chaty::Json::ofInt(lastSeq));
@@ -942,10 +948,11 @@ void ChatyEngine::FlushPendingSends() {
         return;
     }
     for (size_t i = 0; i < pendingSends.size(); i++) {
-        // 队列中是明文 JSON，发送时加密
+        // 队列中是明文 JSON：cookie 登录走明文，否则加密
         chaty::Json j;
         if (chaty::Json::parse(pendingSends[i], j) && j.isObj()) {
-            ws->Send(EncryptPayload(j));
+            if (cfgPlainTransport) { ws->Send(pendingSends[i]); }
+            else { ws->Send(EncryptPayload(j)); }
         }
     }
     pendingSends.clear();

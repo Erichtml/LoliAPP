@@ -384,7 +384,7 @@
 </template>
 
 <script>
-import { CHATY_AVATAR_URL, CHATY_WS_URL } from '../../res/base.js';
+import { AUTH_GET_URL, AUTH_LOGIN_URL, CHATY_AVATAR_URL, CHATY_WS_URL } from '../../res/base.js';
 import { clearDesktopActivity, markDesktopActivity } from '../../res/activity-status.js';
 
 import { chatyMixin, chatyBgMixin, chatyIsSelfId, stripChatyDeviceSuffix } from '../../res/chaty.js';
@@ -582,6 +582,7 @@ export default {
       _chatyBridgeReady: false,
       _chatyLocalBgTimer: null,
       _chatyLocalBgOwned: false,
+      _sugarAuthWarned: false,
       showMemePicker: false,
       memeList: CHATY_MEMES,
       replyPreviewVisible: false,
@@ -986,6 +987,7 @@ export default {
           if (saved.transportMac) this.transportMac = saved.transportMac;
           if (saved.selfId) this.selfId = saved.selfId;
           if (saved.selfNick) this.selfNick = saved.selfNick;
+          this.sugarAuth = saved.sugarAuth === true;
         }
       } catch (e) {}
     },
@@ -1183,40 +1185,191 @@ export default {
       if (this._startBgSync) this._startBgSync();
 
       var self = this;
-      var macVal = '';
 
-      if (self.shell && self.shell.getWlan0Address) {
-        try { macVal = self.shell.getWlan0Address(); } catch (e) {}
-      }
+      // 原有流程：获取本机 MAC 并以本机身份连接（未验证/验证失败时回退）
+      var connectLocal = function () {
+        var macVal = '';
 
-      var applyMacAndConnect = function (mac) {
-        var token = String(mac || '').trim();
-        if (!token && self.shell && self.shell.exec) {
-          try {
-            var r = self.shell.exec('cat /sys/class/net/wlan0/address 2>/dev/null || cat /sys/class/net/eth0/address 2>/dev/null');
-            if (r && typeof r.output === 'string') token = String(r.output || '').trim();
-          } catch (e) {}
+        if (self.shell && self.shell.getWlan0Address) {
+          try { macVal = self.shell.getWlan0Address(); } catch (e) {}
         }
-        if (!token) token = 'unknown';
-        self.wsToken = token;
-        self.transportMac = token;
-        if (!self.selfId || self.selfId === 'unknown') {
-          self.selfId = (token && token !== 'unknown' && token.indexOf('_') < 0) ? token + '_rk' : token;
+
+        var applyMacAndConnect = function (mac) {
+          var token = String(mac || '').trim();
+          if (!token && self.shell && self.shell.exec) {
+            try {
+              var r = self.shell.exec('cat /sys/class/net/wlan0/address 2>/dev/null || cat /sys/class/net/eth0/address 2>/dev/null');
+              if (r && typeof r.output === 'string') token = String(r.output || '').trim();
+            } catch (e) {}
+          }
+          if (!token) token = 'unknown';
+          self.wsToken = token;
+          self.transportMac = token;
+          self.sugarAuth = false;
+          if (!self.selfId || self.selfId === 'unknown') {
+            self.selfId = (token && token !== 'unknown' && token.indexOf('_') < 0) ? token + '_rk' : token;
+          }
+          if (!self.selfNick) {
+            var rawMac = token.replace(/:/g, '');
+            self.selfNick = rawMac.length >= 4 ? rawMac.slice(-4) : (rawMac || 'User');
+          }
+          self.saveSettings();
+          // Chaty 页面只负责补齐配置并唤醒后台常驻连接，不再持有前台直连状态机。
+          self.connectWS(force);
+        };
+
+        if (macVal && typeof macVal.then === 'function') {
+          try { macVal.then(function (v) { applyMacAndConnect(v); }).catch(function () { applyMacAndConnect(''); }); } catch (e) { applyMacAndConnect(''); }
+        } else {
+          applyMacAndConnect(macVal);
         }
-        if (!self.selfNick) {
-          var rawMac = token.replace(/:/g, '');
-          self.selfNick = rawMac.length >= 4 ? rawMac.slice(-4) : (rawMac || 'User');
-        }
-        self.saveSettings();
-        // Chaty 页面只负责补齐配置并唤醒后台常驻连接，不再持有前台直连状态机。
-        self.connectWS(force);
       };
 
-      if (macVal && typeof macVal.then === 'function') {
-        try { macVal.then(function (v) { applyMacAndConnect(v); }).catch(function () { applyMacAndConnect(''); }); } catch (e) { applyMacAndConnect(''); }
-      } else {
-        applyMacAndConnect(macVal);
+      // ★ 启动时先等砂糖云账号验证：验证通过则用砂糖云 cookie 作为 chaty 的访问 token 登录；
+      //   未登录/验证失败则提示但不阻止，回退本机 MAC 身份连接
+      this.verifySugarCookieForChaty(function (cookie) {
+        if (cookie) {
+          self.wsToken = cookie;
+          self.sugarAuth = true;
+          // 异步补本机 MAC 到 transportMac（mac_address 字段用），
+          // 避免后台引擎因缺 transportMac 触发身份重解析覆盖 cookie token
+          var macVal = '';
+          if (self.shell && self.shell.getWlan0Address) {
+            try { macVal = self.shell.getWlan0Address(); } catch (e) {}
+          }
+          var applyMacAndConnect = function (mac) {
+            var macToken = String(mac || '').trim();
+            if (!macToken && self.shell && self.shell.exec) {
+              try {
+                var r = self.shell.exec('cat /sys/class/net/wlan0/address 2>/dev/null || cat /sys/class/net/eth0/address 2>/dev/null');
+                if (r && typeof r.output === 'string') macToken = String(r.output || '').trim();
+              } catch (e) {}
+            }
+            self.transportMac = macToken;
+            // selfId/selfNick 先用 MAC 兜底，服务端 bg_login 返回后会回填砂糖云身份
+            if (!self.selfId || self.selfId === 'unknown') {
+              self.selfId = (macToken && macToken.indexOf('_') < 0) ? macToken + '_rk' : macToken;
+            }
+            if (!self.selfNick) {
+              var rawMac = macToken.replace(/:/g, '');
+              self.selfNick = rawMac.length >= 4 ? rawMac.slice(-4) : (rawMac || 'User');
+            }
+            self.saveSettings();
+            // Chaty 页面只负责补齐配置并唤醒后台常驻连接，不再持有前台直连状态机。
+            self.connectWS(force);
+          };
+          if (macVal && typeof macVal.then === 'function') {
+            try { macVal.then(function (v) { applyMacAndConnect(v); }).catch(function () { applyMacAndConnect(''); }); } catch (e) { applyMacAndConnect(''); }
+          } else {
+            applyMacAndConnect(macVal);
+          }
+        } else {
+          // 提示但不阻止：砂糖云未验证，使用本机身份连接（每次进入只提示一次）
+          self.sugarAuth = false;
+          if (!self._sugarAuthWarned) {
+            self._sugarAuthWarned = true;
+            self.toast('砂糖云账号未验证，使用本机身份连接');
+          }
+          connectLocal();
+        }
+      });
+    },
+    // ==========================================
+    // ★ 砂糖云账号验证（自 desktop 账户系统逻辑复用）：
+    // 启动时验证砂糖云 cookie 有效性，验证通过则把 cookie 直接作为 chaty 的访问 token
+    // ==========================================
+
+    /** 验证砂糖云 cookie：有效返回 cookie；过期自动刷新后返回新 cookie；失败返回 null */
+    verifySugarCookieForChaty: function (cb) {
+      var self = this;
+      var cookie = null;
+      var saved = null;
+
+      if (this.$qqDbase && this.$qqDbase.read) {
+        try { saved = this.$qqDbase.read('sys_login_session'); } catch (e) {}
       }
+      if (saved && saved.cookie) cookie = String(saved.cookie || '');
+
+      if (!cookie || !this.Fetch || typeof this.Fetch.fetch !== 'function') {
+        if (typeof cb === 'function') cb(null);
+        return;
+      }
+
+      this.Fetch.fetch(
+        AUTH_GET_URL,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ cookie: cookie }),
+          timeout: 10,
+          verifySSL: false
+        }
+      ).then(function (res) {
+        var result = null;
+        try { result = res.json(); } catch (e) {
+          try { result = JSON.parse(res.text()); } catch (e2) {}
+        }
+
+        if (result && result.code === 1) {
+          // 验证通过 → 用砂糖云 cookie 作 token
+          if (typeof cb === 'function') cb(cookie);
+        } else if (result && result.code === 0) {
+          // 凭证失效（新 API 返回"请登录"等）→ 尝试用本地账号密码自动刷新
+          self.refreshSugarCookieForChaty(function (newCookie) {
+            if (typeof cb === 'function') cb(newCookie || null);
+          });
+        } else {
+          if (typeof cb === 'function') cb(null);
+        }
+      }).catch(function () {
+        if (typeof cb === 'function') cb(null);
+      });
+    },
+
+    /** 使用本地保存的砂糖云账号密码刷新 cookie 并回写登录态 */
+    refreshSugarCookieForChaty: function (cb) {
+      var self = this;
+      var saved = null;
+
+      if (this.$qqDbase && this.$qqDbase.read) {
+        try { saved = this.$qqDbase.read('sys_login_session'); } catch (e) {}
+      }
+
+      var id = saved && saved.id ? String(saved.id || '') : '';
+      var pw = saved && saved.pw ? String(saved.pw || '') : '';
+      var account = id.replace('@qq.com', '').trim();
+
+      if (!id || !pw || !account || !this.Fetch || typeof this.Fetch.fetch !== 'function') {
+        if (typeof cb === 'function') cb(null);
+        return;
+      }
+
+      this.Fetch.fetch(
+        AUTH_LOGIN_URL,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: account, pw: pw }),
+          timeout: 15,
+          verifySSL: false
+        }
+      ).then(function (res) {
+        var result = null;
+        try { result = res.json(); } catch (e) {
+          try { result = JSON.parse(res.text()); } catch (e2) {}
+        }
+
+        if (result && result.code === 1 && result.cookie) {
+          // 刷新成功 → 回写本地登录态（desktop/设置页共享该 key）
+          var updated = Object.assign({}, saved || {}, { cookie: result.cookie });
+          try { self.$qqDbase.write('sys_login_session', updated); } catch (e) {}
+          if (typeof cb === 'function') cb(result.cookie);
+        } else {
+          if (typeof cb === 'function') cb(null);
+        }
+      }).catch(function () {
+        if (typeof cb === 'function') cb(null);
+      });
     },
     toast: function (msg) {
       if (this.modal && this.modal.toast) {

@@ -121,7 +121,7 @@ export let API_BASE_URL = '';
 export let API_SS_BASE_URL = '';
 export let API_V1_BASE_URL = '';
 
-export const AUTH_API_BASE_URL = 'https://auth.loliyc.com/api';
+export const AUTH_API_BASE_URL = 'https://auth.loliyo.cc/api';
 export const APP_UPDATE_BASE_URL = 'https://sq.loliyo.cc/a/posc';
 export const APP_UPDATE_LEGACY_BASE_URL = 'https://sq.loliyc.com/a/posc';
 export const FILES_CLOUD_API_BASE_URL = 'http://192.168.1.66:8000';

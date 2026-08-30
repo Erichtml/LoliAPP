@@ -186,6 +186,19 @@ function applyChatyIdentityConfig(config, token) {
   var normalized = normalizeMacAddress(token || '');
   if (!normalized) return false;
   var changed = false;
+  if (config.sugarAuth || String(config.wsToken || '').indexOf('ck-') === 0) {
+    // 砂糖云身份：只补 transportMac（mac_address 字段），不覆盖 wsToken/selfId/selfNick，
+    // 身份与头像由服务端 bg_login 回填；兼容旧配置缺少 sugarAuth 标记的情况。
+    if (config.sugarAuth !== true) {
+      config.sugarAuth = true;
+      changed = true;
+    }
+    if (config.transportMac !== normalized) {
+      config.transportMac = normalized;
+      changed = true;
+    }
+    return changed;
+  }
   if (config.wsToken !== normalized) {
     config.wsToken = normalized;
     changed = true;
@@ -985,7 +998,8 @@ export const chatyMixin = {
         writeChatyConfig(this.$qqDbase, {
           wsUrl: this.wsUrl, wsToken: this.wsToken,
           transportMac: this.transportMac,
-          selfId: this.selfId, selfNick: this.selfNick
+          selfId: this.selfId, selfNick: this.selfNick,
+          sugarAuth: this.sugarAuth === true
         });
       } catch (e) {}
     },
@@ -2703,6 +2717,11 @@ export const chatyBgMixin = {
       // 兼容旧固件：JS 侧 RC4 加密后经 WS 发送
       if (!this.chatyBgWs) throw new Error('socket not ready');
       var config = this.$chatyBgDbase ? readChatyConfig(this.$chatyBgDbase) : {};
+      // cookie 登录（wsToken 以 "ck-" 开头）：服务端按明文解析，后续消息必须明文发送
+      if (String(config.wsToken || '').indexOf('ck-') === 0) {
+        this.chatyBgWs.send(JSON.stringify(payload));
+        return;
+      }
       var password = this._chatyBgCipherPassword || this._computeChatyBgCipherPassword(config);
       this.chatyBgWs.send(transportEncryptObject(payload, password));
     },
@@ -3822,7 +3841,7 @@ export const chatyBgMixin = {
         var cfg = this.$chatyBgDbase ? readChatyConfig(this.$chatyBgDbase) : {};
         var transportPassword = this._chatyBgCipherPassword || this._computeChatyBgCipherPassword(cfg);
         var activityStatus = statusSnapshot.activityStatus;
-        this.chatyBgWs.send(transportEncryptObject({
+        var hbPayload = {
           action: 'heartbeat',
           params: {
             battery: batteryInfo && batteryInfo.level >= 0 ? batteryInfo.level : -1,
@@ -3830,7 +3849,13 @@ export const chatyBgMixin = {
             activity_status: activityStatus
           },
           echo: 'bg_heartbeat_' + Date.now()
-        }, transportPassword));
+        };
+        // cookie 登录走明文
+        if (String(cfg.wsToken || '').indexOf('ck-') === 0) {
+          this.chatyBgWs.send(JSON.stringify(hbPayload));
+        } else {
+          this.chatyBgWs.send(transportEncryptObject(hbPayload, transportPassword));
+        }
         sent = true;
       } catch (e) {
       } finally {
@@ -3858,12 +3883,18 @@ export const chatyBgMixin = {
         var activityStatus = readChatyRuntimeStatus(this);
         if (isNaN(lastSeq) || lastSeq < 0) lastSeq = 0;
         this._chatyBgCipherPassword = transportPassword;
+        // cookie 登录（wsToken 以 "ck-" 开头）：首次认证即用 cookie 作 access_token，
+        // 服务端靠 ck- 前缀走砂糖云校验，否则会用 selfId(MAC) 身份登录。
+        var accessTokenForAuth = String(config.wsToken || '');
+        if (accessTokenForAuth.indexOf('ck-') !== 0) {
+          accessTokenForAuth = this._chatyAuthIdentityMode === 'token'
+            ? (config.wsToken || config.selfId || '')
+            : (config.selfId || config.wsToken || '');
+        }
         this.chatyBgWs.send(JSON.stringify({
           action: 'auth',
           params: {
-            access_token: this._chatyAuthIdentityMode === 'token'
-              ? (config.wsToken || config.selfId || '')
-              : (config.selfId || config.wsToken || ''),
+            access_token: accessTokenForAuth,
             mac_address: normalizeMacAddress(transportPassword) || '',
             nickname: config.selfNick || '',
             last_seq: lastSeq,
@@ -4293,13 +4324,18 @@ export const chatyBgMixin = {
         try {
           var config = this.$chatyBgDbase ? readChatyConfig(this.$chatyBgDbase) : {};
           var password = this._chatyBgCipherPassword || this._computeChatyBgCipherPassword(config);
-          this.chatyBgWs.send(transportEncryptObject({
+          var ackPayload = {
             action: 'msg_ack',
             params: {
               batch_id: batchId,
               count: batch.length
             }
-          }, password));
+          };
+          if (String(config.wsToken || '').indexOf('ck-') === 0) {
+            this.chatyBgWs.send(JSON.stringify(ackPayload));
+          } else {
+            this.chatyBgWs.send(transportEncryptObject(ackPayload, password));
+          }
         } catch(e) {}
       }
 

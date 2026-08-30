@@ -112,6 +112,7 @@ private:
     std::string cfgSelfId;
     long long cfgLastSeq = 0;
     bool cfgVerifySSL = false;
+    bool cfgPlainTransport = false;  // cookie 登录(ck-)时后续消息走明文
     std::string activityStatus;
 
     // ---------- 连接状态（engine 线程独占，除 atomic 外） ----------

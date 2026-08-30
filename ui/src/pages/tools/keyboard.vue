@@ -30,8 +30,8 @@
             class="display-line"
           >
             <div
-              v-for="(item, index) in line"
-              :key="lineIndex + '-' + index"
+              v-for="item in line"
+              :key="item.type + '-' + item.pos"
               class="char-box"
               :class="[item.isSelect ? 'bg-select' : '']"
               @click="onCharTap(item)"
@@ -77,9 +77,9 @@
           </div>
           <scroller class="candidate-scroll" scroll-direction="horizontal" show-scrollbar="false">
             <div class="candidate-inner">
-              <div 
-                  v-for="(candidate, index) in candidates" 
-                  :key="index"
+              <div
+                  v-for="candidate in candidates"
+                  :key="candidate.word"
                   class="candidate-word"
                   :class="[isKeyPressed('candidate-' + candidate.rimeIndex + '-' + candidate.word) ? (darkTheme ? 't-key-pressed-dark' : 'key-pressed') : '', darkTheme ? 't-dark-cand-word' : '']"
                   @touchstart="onCandidateTouch('down', candidate, $event)"

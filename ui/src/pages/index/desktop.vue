@@ -76,6 +76,15 @@
                 <image v-if="qqBgRunning" class="qq-status-icon" :src="require('./src/res/desktop/qq2.png')" @click="openApp('qq')" />
                 <text class="date-text">{{ date }}</text>
               </div>
+              <!-- ★ 砂糖云账户状态（自 settings 迁移，进入桌面自动验证登录） -->
+              <div class="account-status-row" @click="openAccountPage">
+                <image v-if="isLoggedIn && userInfo.avatar" class="account-status-avatar" :src="userInfo.avatar"></image>
+                <div class="account-status-avatar account-status-avatar-fallback" v-else>
+                  <text class="account-status-avatar-txt">{{ isLoggedIn ? (userInfo.nick || '?')[0] : '☁' }}</text>
+                </div>
+                <text class="account-status-name">{{ isLoggedIn ? (userInfo.nick || '已登录') : '未登录' }}</text>
+                <text class="account-status-money" v-if="isLoggedIn">{{ userInfo.money || 0 }}g</text>
+              </div>
             </div>
           </div>
         </div>
@@ -309,7 +318,7 @@ import {
   readDesktopActivity,
   writeDesktopRuntimeStatus
 } from '../../res/activity-status.js';
-import { APP_VERSION2_URL, createAppDownloadUrl } from '../../res/base.js';
+import { APP_VERSION2_URL, AUTH_GET_URL, AUTH_LOGIN_URL, createAppDownloadUrl } from '../../res/base.js';
 import { nowVersion, isCvi } from '../../res/version.js';
 
 // Dbase.appendLog 是同步落盘（ensure_directory + fopen/fwrite/fclose），排查启动耗时才打开
@@ -375,7 +384,23 @@ export default {
       desktopTraceLastAt: 0,
       desktopTraceSeq: 0,
       desktopTraceBuffer: [],
-      desktopLogFilePath: ''
+      desktopLogFilePath: '',
+
+      // ===== 砂糖云账户系统（自 settings.vue 迁移，进入桌面自动验证登录）=====
+      isLoggedIn: false,
+      loginRefreshLoading: false,
+      userInfo: {
+        id: '',
+        nick: '',
+        avatar: '',
+        money: 0,
+        point: 0,
+        power: 0,
+        powerText: '普通用户',
+        cookie: '',
+        pw: '' // 保存密码用于自动刷新 cookie
+      },
+      lastAuthVerifyAt: 0 // 自动验证节流时间戳（30s 内不重复请求）
     }
   },
 
@@ -531,6 +556,9 @@ export default {
       }
       this.syncDesktopRuntimeStatus();
       this.loadEnableShell();
+      // ★ 回到桌面自动同步登录态并验证（cookie 过期会自动刷新）
+      this.syncLoginState();
+      this.verifyLogin();
     },
     onHide() {
       // 熄屏/后台时关闭远程 PTY，避免持续网络传输阻止 WiFi 芯片低功耗
@@ -787,6 +815,228 @@ export default {
       }
     },
 
+    // ==========================================
+    // 砂糖云账户系统（自 settings.vue 迁移，进入桌面自动验证登录）
+    // ==========================================
+
+    /** 点击桌面账户状态条：跳转设置页（settings 内可登录/退出） */
+    openAccountPage() {
+      this.openApp('settings');
+    },
+
+    /** 从本地数据库同步登录态（settings 登录/退出后回桌面即时刷新状态） */
+    syncLoginState() {
+      if (!this.$Dbase || typeof this.$Dbase.read !== 'function') return;
+      try {
+        var saved = this.$Dbase.read('sys_login_session');
+        if (saved && saved.id && saved.cookie) {
+          if (!this.isLoggedIn || this.userInfo.id !== saved.id) {
+            this.userInfo = Object.assign({}, this.userInfo, saved);
+          }
+          this.isLoggedIn = true;
+        } else {
+          this.isLoggedIn = false;
+        }
+      } catch (e) {}
+    },
+
+    /** 从本地数据库恢复登录态并自动验证 */
+    loadSavedLogin() {
+      if (!this.$Dbase || typeof this.$Dbase.read !== 'function') return;
+      try {
+        var saved = this.$Dbase.read('sys_login_session');
+        if (saved && saved.id && saved.cookie) {
+          this.userInfo = Object.assign({}, this.userInfo, saved);
+          this.isLoggedIn = true;
+          this.logDesktopTrace('login', '已恢复登录: ' + saved.id);
+          // 恢复后静默验证登录态（cookie 过期会自动刷新）
+          var self = this;
+          setTimeout(function() { self.verifyLogin(); }, 800);
+        } else if (saved && saved.id && saved.pw) {
+          this.userInfo = Object.assign({}, this.userInfo, saved);
+          this.logDesktopTrace('login', '检测到本地账号密码，正在恢复登录...');
+          var self2 = this;
+          setTimeout(async function() {
+            var newCookie = await self2.refreshCookieBySavedLogin();
+            self2.loginRefreshLoading = false;
+            if (newCookie) self2.fetchUserInfo(true);
+          }, 800);
+        }
+      } catch (e) {}
+    },
+
+    /** 自动验证登录：已登录则拉取用户信息（30s 节流），cookie 过期内部自动刷新 */
+    verifyLogin() {
+      if (!this.isLoggedIn || !this.userInfo.cookie) return;
+      var now = Date.now();
+      if (now - (this.lastAuthVerifyAt || 0) < 30000) return;
+      this.lastAuthVerifyAt = now;
+      this.fetchUserInfo();
+    },
+
+    /** 保存登录态到本地数据库 */
+    saveLoginSession() {
+      if (!this.$Dbase || typeof this.$Dbase.write !== 'function') return;
+      try {
+        this.$Dbase.write('sys_login_session', {
+          id: this.userInfo.id,
+          nick: this.userInfo.nick,
+          avatar: this.userInfo.avatar,
+          money: this.userInfo.money,
+          point: this.userInfo.point,
+          power: this.userInfo.power,
+          powerText: this.userInfo.powerText,
+          cookie: this.userInfo.cookie,
+          pw: this.userInfo.pw
+        });
+      } catch (e) {}
+    },
+
+    /** 清除本地登录态 */
+    clearLoginSession() {
+      if (!this.$Dbase || typeof this.$Dbase.write !== 'function') return;
+      try {
+        this.$Dbase.write('sys_login_session', null);
+      } catch (e) {}
+    },
+
+    /** 使用本地保存的账号密码刷新 cookie */
+    async refreshCookieBySavedLogin() {
+      if (this.loginRefreshLoading) return null;
+      if (!this.$Fetch || typeof this.$Fetch.fetch !== 'function') return null;
+
+      var session = null;
+      if (this.$Dbase && typeof this.$Dbase.read === 'function') {
+        try { session = this.$Dbase.read('sys_login_session'); } catch (e) {}
+      }
+
+      var savedId = '';
+      var savedPw = '';
+
+      if (session && session.id && session.pw) {
+        savedId = String(session.id || '');
+        savedPw = String(session.pw || '');
+      } else if (this.userInfo.id && this.userInfo.pw) {
+        savedId = String(this.userInfo.id || '');
+        savedPw = String(this.userInfo.pw || '');
+      }
+
+      if (!savedId || !savedPw) {
+        this.logDesktopTrace('login', '本地未找到可用账号密码，无法自动刷新登录');
+        return null;
+      }
+
+      var account = savedId.replace('@qq.com', '').trim();
+      if (!account) return null;
+
+      this.loginRefreshLoading = true;
+      this.logDesktopTrace('login', '检测到登录过期，正在自动刷新 cookie...');
+
+      try {
+        var res = await this.$Fetch.fetch(
+          AUTH_LOGIN_URL,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: account, pw: savedPw }),
+            timeout: 15,
+            verifySSL: false
+          }
+        );
+
+        var data = null;
+        try { data = res.json(); } catch (e) {
+          try { data = JSON.parse(res.text()); } catch (e2) {}
+        }
+
+        if (data && data.code === 1 && data.cookie) {
+          this.userInfo.id = savedId;
+          this.userInfo.pw = savedPw;
+          this.userInfo.cookie = data.cookie;
+          this.isLoggedIn = true;
+          this.saveLoginSession();
+          this.logDesktopTrace('login', 'cookie 已自动刷新');
+          return data.cookie;
+        }
+
+        this.logDesktopTrace('login', '自动刷新 cookie 失败: ' + ((data && data.msg) || '账号或密码错误'));
+      } catch (e) {
+        this.logDesktopTrace('login', '自动刷新 cookie 异常: ' + (e && e.message ? e.message : e));
+      }
+
+      this.loginRefreshLoading = false;
+      return null;
+    },
+
+    /** 拉取用户信息；cookie 过期时自动刷新并重试 */
+    async fetchUserInfo(retriedAfterRefresh) {
+      if (!this.$Fetch || typeof this.$Fetch.fetch !== 'function' || !this.userInfo.cookie) return;
+
+      this.logDesktopTrace('login', '正在获取用户信息...');
+
+      this.$Fetch.fetch(
+        AUTH_GET_URL,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ cookie: this.userInfo.cookie }),
+          timeout: 10,
+          verifySSL: false
+        }
+      ).then(async res => {
+        var result = null;
+        try { result = res.json(); } catch (e) {
+          try { result = JSON.parse(res.text()); } catch (e2) {}
+        }
+
+        if (result && result.code === 1 && result.data) {
+          var d = result.data;
+
+          this.userInfo.nick = d.nick || this.userInfo.nick;
+          this.userInfo.id = d.id || this.userInfo.id;
+          this.userInfo.money = d.money !== undefined ? d.money : this.userInfo.money;
+          this.userInfo.point = d.point !== undefined ? d.point : this.userInfo.point;
+          this.userInfo.power = d.power !== undefined ? d.power : this.userInfo.power;
+          this.userInfo.powerText = ['普通用户', '管理员'][parseInt(this.userInfo.power)] || '普通用户';
+
+          // 头像：优先服务器返回，否则用 QQ 头像 API
+          if (d.avatar) {
+            this.userInfo.avatar = d.avatar;
+          } else {
+            var qq = String(d.id || this.userInfo.id).replace('@qq.com', '');
+            if (qq && /^\d+$/.test(qq)) {
+              this.userInfo.avatar = 'https://q1.qlogo.cn/g?b=qq&nk=' + qq + '&s=100';
+            }
+          }
+
+          this.saveLoginSession();
+          this.loginRefreshLoading = false;
+        } else if (result && result.code === 0) {
+          // 凭证失效（新 API 返回"请登录"/"登录已过期"等）→ 用本地账号密码自动刷新
+          if (retriedAfterRefresh) {
+            this.loginRefreshLoading = false;
+            this.logDesktopTrace('login', 'cookie 刷新后仍获取失败，请重新登录');
+            return;
+          }
+
+          var newCookie = await this.refreshCookieBySavedLogin();
+          if (newCookie) {
+            this.loginRefreshLoading = false;
+            this.fetchUserInfo(true);
+            return;
+          }
+
+          this.loginRefreshLoading = false;
+          this.logDesktopTrace('login', '自动刷新 cookie 失败，请重新登录');
+        } else {
+          this.loginRefreshLoading = false;
+        }
+      }).catch(err => {
+        this.loginRefreshLoading = false;
+        this.logDesktopTrace('login', '用户信息请求异常: ' + err);
+      });
+    },
+
     // ★ 修复：移除 qqBgRunning 的硬编码赋值
     initDesktop(M) {
       this.logDesktopTrace('initDesktop_begin');
@@ -806,6 +1056,9 @@ export default {
       this.logDesktopTrace('loadDesktopMessages_begin');
       this.loadDesktopMessages();
       this.logDesktopTrace('loadDesktopMessages_end');
+      // ★ 进入桌面自动恢复登录态并验证（cookie 过期会自动刷新）
+      this.loadSavedLogin();
+      this.logDesktopTrace('loadSavedLogin_end');
       if (typeof $falcon !== 'undefined') {
         var self = this;
         this._musicCommandBound = function(e) { self.handleMusicCommand(e); };
@@ -1491,6 +1744,12 @@ export default {
 .qq-status-icon { width: 22px; height: 22px; border-radius: 5px; margin-right: 10px; }
 .qq-status-icon:active { opacity: 0.6; }
 .date-text { color: #64748b; font-size: 22px; letter-spacing: 1px; text-align: right; }
+.account-status-row { flex-direction: row; align-items: center; justify-content: flex-end; margin-top: 14px; }
+.account-status-avatar { width: 28px; height: 28px; border-radius: 14px; margin-right: 8px; }
+.account-status-avatar-fallback { background-color: rgba(139, 92, 246, 0.35); align-items: center; justify-content: center; }
+.account-status-avatar-txt { color: #e9d5ff; font-size: 14px; font-weight: 600; }
+.account-status-name { color: #94a3b8; font-size: 20px; margin-right: 10px; }
+.account-status-money { color: #fbbf24; font-size: 18px; }
 
 .media-card { width: 100%; height: 100%; background-color: #0a0a0a; position: relative; overflow: hidden; border-radius: 18px; }
 .bg-image { position: absolute; top: 0; left: 0; right: 0; bottom: 0; }

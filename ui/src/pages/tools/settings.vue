@@ -573,6 +573,7 @@
             </div>
 
             <text class="login-footer-hint">账号为QQ号，密码为砂糖云密码</text>
+            <text class="login-register-hint">还没有账号？注册地址：auth.loliyo.cc</text>
           </div>
 
           <!-- 已登录：账号详情 -->
@@ -1230,7 +1231,8 @@ export default {
           this.saveLoginSession();
           this.log('用户信息已更新: ' + this.userInfo.nick, '#34C759');
           this.loginRefreshLoading = false;
-        } else if (result && result.code === 0 && String(result.msg || '').indexOf('登录已过期') !== -1) {
+        } else if (result && result.code === 0) {
+          // 凭证失效（新 API 返回"请登录"等）→ 用本地账号密码自动刷新
           if (retriedAfterRefresh) {
             this.loginRefreshLoading = false;
             this.log('cookie 刷新后仍获取失败，请重新登录', '#FF3B30');
@@ -2430,6 +2432,12 @@ export default {
   color: #555;
   text-align: center;
   margin-top: 14px;
+}
+.login-register-hint {
+  font-size: 11px;
+  color: #7c6cf0;
+  text-align: center;
+  margin-top: 6px;
 }
 .profile-avatar-lg {
   width: 52px;
