@@ -287,14 +287,14 @@
         <!-- 扫词键盘 -->
         <div class="keys-area scan-area" v-if="currentLayout === 'scan'">
           <scroller class="scan-result-scroll" :class="darkTheme ? 't-dark-scan-scroll' : ''" scroll-direction="vertical" show-scrollbar="true">
-            <text class="scan-result-text" :class="darkTheme ? 't-dark-scan-text' : ''">{{ scanText || '把笔头对准文字，按下笔尖扫描' }}</text>
+            <text class="scan-result-text" :class="[darkTheme ? 't-dark-scan-text' : '', scanErrorHint ? 'scan-error-text' : '']">{{ scanHint || scanText || '把笔头对准文字，按下笔尖扫描' }}</text>
           </scroller>
           <div class="scan-insert-row">
             <div class="scan-toggle-btn" :class="[scanSwitchOn ? 'scan-toggle-btn-on' : '', (!scanSwitchOn && darkTheme) ? 't-dark-scan-btn' : '']" @click="toggleScan">
               <text class="scan-toggle-text" :class="darkTheme ? 't-dark-scan-btn-text' : ''">{{ scanSwitchOn ? '扫描开' : '扫描关' }}</text>
             </div>
-            <div class="scan-multiline-btn" :class="darkTheme ? 't-dark-scan-btn' : ''" @click="startMultiLineScan">
-              <text class="scan-multiline-text" :class="darkTheme ? 't-dark-scan-btn-text' : ''">多行扫描</text>
+            <div class="scan-multiline-btn" :class="[scanMethodActive === SCAN_METHOD_MULTI_LINE ? 'scan-multiline-btn-on' : '', darkTheme ? 't-dark-scan-btn' : '']" @click="startMultiLineScan">
+              <text class="scan-multiline-text" :class="darkTheme ? 't-dark-scan-btn-text' : ''">{{ scanMethodActive === SCAN_METHOD_MULTI_LINE ? '多行扫描中' : '多行扫描' }}</text>
             </div>
             <div class="scan-insert-btn" :class="darkTheme ? 't-dark-scan-btn' : ''" @click="insertScanText">
               <text class="scan-insert-text" :class="darkTheme ? 't-dark-scan-btn-text' : ''">插入</text>
@@ -625,6 +625,10 @@ export default {
       scanning: false,
       scanText: "",
       scanHint: "",
+      scanMethodActive: null,
+      lastScanMethod: null,
+      SCAN_METHOD_WORD: SCAN_METHOD_WORD,
+      SCAN_METHOD_MULTI_LINE: SCAN_METHOD_MULTI_LINE,
 
       isShifted: false,
       isFilterOn: false,
@@ -661,6 +665,10 @@ export default {
   },
   
   computed: {
+    scanErrorHint() {
+      var h = this.scanHint || '';
+      return h.indexOf('异常') >= 0 || h.indexOf('请先') >= 0 || h.indexOf('失败') >= 0;
+    },
     dictProgressLabel() {
       return this.dictProgress >= 0 ? ' ' + this.dictProgress + '%' : '…';
     },
@@ -2371,7 +2379,10 @@ export default {
         this.keyboardPreferences.lastTextLayout = id;
         this.persistKeyboardPreferences();
       }
-      if (id === 'scan' && this.scanSwitchOn && !this.scanEnabled) this.startWordScan();
+      if (id === 'scan' && this.scanSwitchOn && !this.scanEnabled) {
+        if (this.lastScanMethod === SCAN_METHOD_MULTI_LINE) this.startMultiLineScan();
+        else this.startWordScan();
+      }
     },
 
     ensureScans() {
@@ -2428,6 +2439,8 @@ export default {
       }
       this.scanEnabled = true;
       this.scanning = true;
+      this.scanMethodActive = scanMethod;
+      this.lastScanMethod = scanMethod;
     },
 
     startWordScan() { this.startScanWith(SCAN_METHOD_WORD); },
@@ -2438,6 +2451,7 @@ export default {
       this.scanEnabled = false;
       this.scanning = false;
       this.scanHint = '';
+      this.scanMethodActive = null;
     },
 
     insertScanText() {
@@ -2999,6 +3013,10 @@ export default {
   line-height: 24px;
 }
 
+.scan-error-text {
+  color: #e5534b;
+}
+
 .scan-insert-row {
   flex-direction: row;
   height: 40px;
@@ -3050,6 +3068,15 @@ export default {
 .scan-multiline-text {
   color: #2f6fb0;
   font-size: 14px;
+}
+
+.scan-multiline-btn-on {
+  background-color: #bcd9f5;
+}
+
+.scan-multiline-btn-on .scan-multiline-text {
+  color: #1f5fa0;
+  font-weight: 600;
 }
 
 .scan-insert-btn {
@@ -3118,6 +3145,9 @@ export default {
 .t-dark-scan-text { color: #ffffff; }
 .t-dark-scan-btn { background-color: #3a3a3c; }
 .t-dark-scan-btn-text { color: #ffffff; }
+.t-dark-scan-text.scan-error-text { color: #ff7a70; }
+.t-dark-scan-btn.scan-multiline-btn-on { background-color: #2f6fb0; }
+.t-dark-scan-btn.scan-multiline-btn-on .scan-multiline-text { color: #ffffff; font-weight: 600; }
 
 /* 隐藏测量行：absolute + opacity:0 不占布局；若个别端测不到尺寸，改回 opacity:0.01 + relative + height:22px 占位 */
 .char-measure-line {

@@ -2,24 +2,30 @@
   <div class="app">
     <!-- 侧边栏 -->
     <div class="sidebar">
-      <div class="side-header">
-        <div class="user-row">
-          <div class="avatar-wrap">
-            <image class="avatar-img-s" v-if="selfId" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + selfId + '&s=640'"></image>
-            <div class="avatar-small" v-else>
-              <text class="av-char">?</text>
-            </div>
-            <div :class="['status-dot', wsConnected ? 'status-online' : 'status-offline']"></div>
+      <!-- 左侧竖列导航 -->
+      <div class="nav-rail">
+        <div class="rail-av-wrap">
+          <image class="avatar-img-s" v-if="selfId" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + selfId + '&s=640'"></image>
+          <div class="avatar-small" v-else>
+            <text class="av-char">?</text>
           </div>
-          <text class="nick-text">{{ selfNick || '未连接' }}</text>
+          <div :class="['status-dot', wsConnected ? 'status-online' : 'status-offline']"></div>
         </div>
-        <div class="hdr-btns">
-          <div class="hdr-btn" @click="openSettings">
-            <image class="hdr-btn-icon" :src="require('../../res/svg/setting.png')" style="height: 20px; width: 20px"></image>
-          </div>
-          <div class="hdr-btn" @click="refreshData">
-            <image class="hdr-btn-icon" :src="require('../../res/svg/refresh.png')" style="height: 16px; width: 16px"></image>
-          </div>
+
+        <div :class="['rail-item', activeTab === 'chats' ? 'rail-active' : '']" @click="activeTab = 'chats'">
+          <text :class="['rail-txt', activeTab === 'chats' ? 'rail-txt-active' : '']">消息</text>
+        </div>
+        <div :class="['rail-item', activeTab === 'groups' ? 'rail-active' : '']" @click="activeTab = 'groups'">
+          <text :class="['rail-txt', activeTab === 'groups' ? 'rail-txt-active' : '']">群聊</text>
+        </div>
+        <div :class="['rail-item', activeTab === 'contacts' ? 'rail-active' : '']" @click="activeTab = 'contacts'">
+          <text :class="['rail-txt', activeTab === 'contacts' ? 'rail-txt-active' : '']">好友</text>
+        </div>
+
+        <div class="rail-spacer"></div>
+
+        <div class="rail-item rail-set-btn" @click="openSettings">
+          <image class="rail-set-icon" :src="require('../../res/svg/setting.png')"></image>
         </div>
       </div>
 
@@ -78,17 +84,6 @@
         </div>
       </scroller>
 
-      <div class="tabs tabs-bottom">
-        <div :class="['tab-item', activeTab === 'chats' ? 'tab-active' : '']" @click="activeTab = 'chats'">
-          <text :class="['tab-txt', activeTab === 'chats' ? 'tab-txt-active' : '']">消息</text>
-        </div>
-        <div :class="['tab-item', activeTab === 'groups' ? 'tab-active' : '']" @click="activeTab = 'groups'">
-          <text :class="['tab-txt', activeTab === 'groups' ? 'tab-txt-active' : '']">群组</text>
-        </div>
-        <div :class="['tab-item', activeTab === 'contacts' ? 'tab-active' : '']" @click="activeTab = 'contacts'">
-          <text :class="['tab-txt', activeTab === 'contacts' ? 'tab-txt-active' : '']">联系人</text>
-        </div>
-      </div>
     </div>
 
     <!-- 聊天区 -->
@@ -2825,29 +2820,23 @@ export default {
 .app { flex: 1; height: 100%; background-color: #15171b; flex-direction: row; }
 
 /* ========== 侧边栏 ========== */
-.sidebar { width: 240px; height: 100%; background-color: #1b1d22; flex-direction: column; border-right-width: 0px; border-right-color: transparent; }
-.side-header { height: 50px; flex-direction: row; align-items: center; justify-content: space-between; padding-left: 12px; padding-right: 12px; border-bottom-width: 0px; border-bottom-color: transparent; flex-shrink: 0; background-color: #202329; }
-.user-row { flex-direction: row; align-items: center; flex: 1; }
-.avatar-wrap { width: 32px; height: 32px; margin-right: 10px; position: relative; }
+.sidebar { width: 240px; height: 100%; background-color: #1b1d22; flex-direction: row; border-right-width: 0px; border-right-color: transparent; }
 .avatar-img-s { width: 32px; height: 32px; border-radius: 16px; }
 .avatar-small { width: 32px; height: 32px; border-radius: 16px; background-color: #3c82f6; justify-content: center; align-items: center; }
 .av-char { color: #ffffff; font-size: 16px; font-weight: 600; }
 .status-dot { width: 10px; height: 10px; border-radius: 5px; position: absolute; bottom: 0px; right: 0px; border-width: 0px; border-color: transparent; }
 .status-online { background-color: #22c55e; }
 .status-offline { background-color: #f97316; }
-.nick-text { color: #f3f4f6; font-size: 15px; font-weight: 600; width: 100px; lines: 1; text-overflow: ellipsis; }
 
-.hdr-btns { flex-direction: row; }
-.hdr-btn { width: 32px; height: 32px; border-radius: 16px; background-color: #2a2d33; justify-content: center; align-items: center; margin-left: 6px; }
-.hdr-btn-t { color: #d7d9de; font-size: 16px; font-weight: 500; }
-.hdr-btn-icon { width: 18px; height: 18px; opacity: 0.5; }
-
-.tabs { height: 40px; flex-direction: row; border-bottom-width: 0px; border-bottom-color: transparent; flex-shrink: 0; background-color: #1d2025; }
-.tabs-bottom { background-color: #202329; }
-.tab-item { flex: 1; justify-content: center; align-items: center; border-bottom-width: 2px; border-bottom-color: transparent; }
-.tab-active { border-bottom-color: #3c82f6; background-color: #252930; }
-.tab-txt { color: #8f949d; font-size: 14px; font-weight: 500; }
-.tab-txt-active { color: #f3f4f6; font-weight: 600; }
+.nav-rail { width: 64px; height: 100%; background-color: #202329; flex-direction: column; align-items: center; padding-top: 14px; padding-bottom: 14px; flex-shrink: 0; }
+.rail-av-wrap { width: 32px; height: 32px; position: relative; margin-bottom: 18px; }
+.rail-item { width: 56px; height: 40px; border-radius: 8px; justify-content: center; align-items: center; margin-top: 2px; }
+.rail-active { background-color: #252930; }
+.rail-txt { color: #8f949d; font-size: 14px; font-weight: 500; }
+.rail-txt-active { color: #3c82f6; font-weight: 600; }
+.rail-spacer { flex: 1; }
+.rail-set-btn { margin-top: 0px; }
+.rail-set-icon { width: 20px; height: 20px; opacity: 0.6; }
 
 .contact-scroller { flex: 1; background-color: #1b1d22; }
 .c-item { flex-direction: row; align-items: center; padding-top: 10px; padding-bottom: 10px; padding-left: 12px; padding-right: 12px; border-bottom-width: 0px; border-bottom-color: transparent; background-color: #1b1d22; }
