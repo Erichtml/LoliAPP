@@ -32,6 +32,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdarg>
+#include <fstream>
 #include <sys/types.h>
 
 // ============================================================
@@ -166,6 +167,9 @@ private:
     int       physH_      = VIDEO_DEFAULT_PHYS_H;
     int       logicW_     = VIDEO_DEFAULT_PHYS_H;
     int       logicH_     = VIDEO_DEFAULT_PHYS_W;
+    int       cfgRotation_ = 270;
+    int       cfgXOffset_ = 0;
+    int       cfgYOffset_ = 0;
 
     // 旋转临时缓冲（最大视频区域）
 
@@ -191,6 +195,7 @@ private:
     AudioOutputSnapshot  audioSnapshot_;
     std::string          manualOutputName_;   // 用户手动选择的设备名
 
+    void    loadDisplayConfig();
     bool    refreshDisplayGeometry();
     bool    openFb();
     void    closeFb();
