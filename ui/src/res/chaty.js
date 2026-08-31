@@ -863,6 +863,7 @@ export const chatyMixin = {
       wsConnected: false,
       selfId: '',
       selfNick: '',
+      selfAvatar: '',
 
       showSettings: false,
       activeTab: 'chats',
@@ -1941,6 +1942,7 @@ export const chatyMixin = {
       if (relayType === 'login_info' && data.data) {
         this.selfId = this.resolveChatySelfId(String(data.data.user_id || ''));
         this.selfNick = data.data.nickname || this.selfId;
+        if (data.data.avatar) this.selfAvatar = data.data.avatar;
         this.saveSettings();
         return;
       }

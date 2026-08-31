@@ -5,7 +5,7 @@
       <div class="side-header">
         <div class="user-row">
           <div class="avatar-wrap">
-            <image class="avatar-img-s" v-if="getAvatarUrl('private', selfId, '')" :src="getAvatarUrl('private', selfId, '')" @error="onChatyAvatarError('private', selfId, '')"></image>
+            <image class="avatar-img-s" v-if="getAvatarUrl('private', selfId, selfAvatar)" :src="getAvatarUrl('private', selfId, selfAvatar)" @error="onChatyAvatarError('private', selfId, selfAvatar)"></image>
             <div class="avatar-small" v-else>
               <text class="av-char">?</text>
             </div>
