@@ -863,12 +863,9 @@ export default {
       } catch (e) {}
     },
 
-    /** 自动验证登录：已登录则拉取用户信息（30s 节流），cookie 过期内部自动刷新 */
+    /** 自动验证登录：每次回到桌面都拉取最新用户信息，避免显示旧缓存；cookie 过期内部自动刷新 */
     verifyLogin() {
       if (!this.isLoggedIn || !this.userInfo.cookie) return;
-      var now = Date.now();
-      if (now - (this.lastAuthVerifyAt || 0) < 30000) return;
-      this.lastAuthVerifyAt = now;
       this.fetchUserInfo();
     },
 
@@ -896,6 +893,18 @@ export default {
       try {
         this.$Dbase.write('sys_login_session', null);
       } catch (e) {}
+    },
+
+    /** 退出登录：清除登录态与账户信息（cookie 过期且无法刷新时调用） */
+    executeLogout() {
+      this.isLoggedIn = false;
+      this.userInfo = {
+        id: '', nick: '', avatar: '',
+        money: 0, point: 0, power: 0,
+        powerText: '普通用户', cookie: '', pw: ''
+      };
+      this.clearLoginSession();
+      this.logDesktopTrace('login', '已退出登录');
     },
 
     /** 使用本地保存的账号密码刷新 cookie */
@@ -1025,7 +1034,8 @@ export default {
           }
 
           this.loginRefreshLoading = false;
-          this.logDesktopTrace('login', '自动刷新 cookie 失败，请重新登录');
+          this.logDesktopTrace('login', 'cookie 已过期且刷新失败，自动退出登录');
+          this.executeLogout();
         } else {
           this.loginRefreshLoading = false;
         }
