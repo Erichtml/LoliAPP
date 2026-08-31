@@ -746,6 +746,10 @@ export default {
   },
   onShow: function () {
     markDesktopActivity(this, 'apps_chaty');
+    // ★ 每次进入 chaty：已连接则请求最新身份（昵称/头像由服务端按砂糖云最新值返回）
+    if (this.wsConnected && this._notifyBgEngine) {
+      try { this._notifyBgEngine('refresh', {}); } catch (e) {}
+    }
   },
   onHide: function () {
     clearDesktopActivity(this, 'apps_chaty');

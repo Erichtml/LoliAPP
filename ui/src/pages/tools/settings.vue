@@ -887,6 +887,12 @@ export default {
   mounted() {
     setTimeout(() => this.init(), 400);
   },
+  onShow() {
+    // ★ 每次进入设置页：已登录则刷新砂糖云账户信息（余额/积分/权限/昵称头像）
+    if (this.isLoggedIn && typeof this.fetchUserInfo === 'function') {
+      setTimeout(() => this.fetchUserInfo(), 300);
+    }
+  },
   beforeDestroy() {
     if (this.updateTimer) clearInterval(this.updateTimer);
     this.killDlShellPid();
