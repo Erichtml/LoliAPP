@@ -3921,12 +3921,23 @@ export const chatyBgMixin = {
             ? (config.wsToken || config.selfId || '')
             : (config.selfId || config.wsToken || '');
         }
-        // 设备类型：从 selfId 后缀解析（_rk/_a/_cvi），cookie 登录时服务端也据此识别设备
+        // 设备类型：优先从 selfId 后缀解析（_rk/_a/_cvi）；
+        // cookie/QQ 登录时 selfId 是服务端回推的 qq<账号>（无后缀），
+        // 回退按本机 MAC 身份判断——本 app 仅运行于 RK 设备，固定 rk
         var deviceTypeForAuth = '';
         var selfIdForType = String(config.selfId || '');
         if (selfIdForType.slice(-3) === '_rk') deviceTypeForAuth = 'rk';
         else if (selfIdForType.slice(-2) === '_a') deviceTypeForAuth = 'android';
         else if (selfIdForType.slice(-4) === '_cvi') deviceTypeForAuth = 'cvi';
+        if (!deviceTypeForAuth) {
+          var tokenForType = String(config.wsToken || '');
+          if (tokenForType.slice(-3) === '_rk') deviceTypeForAuth = 'rk';
+          else if (tokenForType.slice(-2) === '_a') deviceTypeForAuth = 'android';
+          else if (tokenForType.slice(-4) === '_cvi') deviceTypeForAuth = 'cvi';
+        }
+        if (!deviceTypeForAuth && normalizeMacAddress(config.transportMac || '')) {
+          deviceTypeForAuth = 'rk';
+        }
         var authParamsObj = {
           access_token: accessTokenForAuth,
           mac_address: normalizeMacAddress(transportPassword) || '',
