@@ -824,6 +824,14 @@ void ChatyEngine::SendAuth(int64_t nowMs) {
     const bool isCookieLogin = StartsWith(token, "ck-");
     params.set("access_token", chaty::Json::ofStr(isCookieLogin ? token : (!selfId.empty() ? selfId : token)));
     params.set("mac_address", chaty::Json::ofStr(NormalizeMac(mac)));
+    // 设备类型：从 selfId 后缀解析（_rk/_a/_cvi），cookie 登录时服务端也据此识别设备
+    {
+        std::string devType;
+        if (selfId.size() >= 3 && selfId.compare(selfId.size() - 3, 3, "_rk") == 0) devType = "rk";
+        else if (selfId.size() >= 2 && selfId.compare(selfId.size() - 2, 2, "_a") == 0) devType = "android";
+        else if (selfId.size() >= 4 && selfId.compare(selfId.size() - 4, 4, "_cvi") == 0) devType = "cvi";
+        if (!devType.empty()) params.set("device_type", chaty::Json::ofStr(devType));
+    }
     params.set("nickname", chaty::Json::ofStr(nick));
     params.set("last_seq", chaty::Json::ofInt(lastSeq));
     params.set("battery", chaty::Json::ofInt(batteryLevel));

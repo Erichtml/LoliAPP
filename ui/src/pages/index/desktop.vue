@@ -835,6 +835,10 @@ export default {
         } else {
           this.isLoggedIn = false;
         }
+        // ★ 登录/退出后同步 chaty 登录账号（cookie 变化则更新 wsToken 并重连）
+        if (typeof this.refreshChatyBgCookie === 'function') {
+          this.refreshChatyBgCookie();
+        }
       } catch (e) {}
     },
 

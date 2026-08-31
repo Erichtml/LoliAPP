@@ -1166,6 +1166,8 @@ export default {
 
             // ★ 立即拉取完整用户信息
             this.fetchUserInfo();
+            // ★ 登录后同步 chaty 登录账号（用新 cookie 重连）
+            this.syncChatyLoginCookie();
           } else if (data) {
             this.loginError = data.msg || '账号或密码错误';
             this.log('业务失败: ' + this.loginError, '#FF3B30');
@@ -1269,6 +1271,31 @@ export default {
       });
     },
 
+    /** 登录/退出后同步 chaty 登录账号：更新 chaty_ws_config 的 wsToken 并通知后台重连 */
+    syncChatyLoginCookie() {
+      try {
+        if (!this.Dbase) return;
+        var session = null;
+        try { session = this.Dbase.read('sys_login_session'); } catch (e) {}
+        var cookie = (session && session.cookie) ? String(session.cookie || '') : '';
+        var cfg = null;
+        try { cfg = this.Dbase.read('chaty_ws_config'); } catch (e) {}
+        cfg = (cfg && typeof cfg === 'object') ? cfg : {};
+        var newToken = cookie || cfg.transportMac || cfg.selfId || '';
+        if (String(cfg.wsToken || '') === newToken) return;
+        cfg.wsToken = newToken;
+        cfg.sugarAuth = !!cookie;
+        try { this.Dbase.write('chaty_ws_config', cfg); } catch (e) {}
+        // 通知后台常驻 chaty 引擎重连（desktop 持有）
+        if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.trigger === 'function') {
+          $falcon.trigger('chaty_bg_command', {
+            action: 'connect',
+            data: { wsUrl: cfg.wsUrl || '', wsToken: newToken, force: true }
+          });
+        }
+      } catch (e) {}
+    },
+
     /** 确认退出登录 */
     executeLogout() {
       this.isLoggedIn = false;
@@ -1280,6 +1307,8 @@ export default {
       this.loginForm = { id: '', pw: '' };
       this.showLogoutModal = false;
       this.clearLoginSession();
+      // ★ 退出后同步 chaty 登录账号（清除 cookie，回退本机身份）
+      this.syncChatyLoginCookie();
       this.log('已退出登录', '#FF9500');
     },
 

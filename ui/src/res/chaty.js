@@ -3506,6 +3506,34 @@ export const chatyBgMixin = {
       if (typeof this.logDesktopTrace === 'function') this.logDesktopTrace('chaty_init_background_finish');
     },
 
+    // ★ 登录/退出后同步 chaty 登录账号：读最新 sys_login_session 更新 wsToken 并触发重连
+    refreshChatyBgCookie: function () {
+      if (!this.$chatyBgDbase || typeof this.$chatyBgDbase.read !== 'function') return;
+      var session = null;
+      try { session = this.$chatyBgDbase.read('sys_login_session'); } catch (e) {}
+      var cookie = (session && session.cookie) ? String(session.cookie || '') : '';
+      var config = readChatyConfig(this.$chatyBgDbase) || {};
+      var newToken = cookie || config.transportMac || config.selfId || '';
+      var oldToken = String(config.wsToken || '');
+      if (oldToken === newToken) return;
+      writeChatyConfig(this.$chatyBgDbase, {
+        wsToken: newToken,
+        sugarAuth: !!cookie
+      });
+      // native 引擎：更新 token 并强制重连
+      if (this.$chatyBgChaty && typeof this.$chatyBgChaty.updateConfig === 'function') {
+        try { this.$chatyBgChaty.updateConfig({ token: newToken }); } catch (e) {}
+      }
+      // JS 路径 / 通知后台重连
+      try {
+        this._notifyBgEngine('connect', {
+          wsUrl: config.wsUrl || '',
+          wsToken: newToken,
+          force: true
+        });
+      } catch (e) {}
+    },
+
     handleChatyBgCommand: function (e) {
       var payload = e.data || e;
       if (!payload || !payload.action) return;
@@ -3893,19 +3921,25 @@ export const chatyBgMixin = {
             ? (config.wsToken || config.selfId || '')
             : (config.selfId || config.wsToken || '');
         }
+        // 设备类型：从 selfId 后缀解析（_rk/_a/_cvi），cookie 登录时服务端也据此识别设备
+        var deviceTypeForAuth = '';
+        var selfIdForType = String(config.selfId || '');
+        if (selfIdForType.slice(-3) === '_rk') deviceTypeForAuth = 'rk';
+        else if (selfIdForType.slice(-2) === '_a') deviceTypeForAuth = 'android';
+        else if (selfIdForType.slice(-4) === '_cvi') deviceTypeForAuth = 'cvi';
+        var authParamsObj = {
+          access_token: accessTokenForAuth,
+          mac_address: normalizeMacAddress(transportPassword) || '',
+          nickname: config.selfNick || '',
+          device_type: deviceTypeForAuth,
+          last_seq: lastSeq,
+          battery: -1,
+          battery_status: '',
+          activity_status: activityStatus
+        };
         this.chatyBgWs.send(JSON.stringify({
           action: 'auth',
-          params: {
-            access_token: accessTokenForAuth,
-            mac_address: normalizeMacAddress(transportPassword) || '',
-            nickname: config.selfNick || '',
-            last_seq: lastSeq,
-            // Authentication must never wait for a firmware battery Promise.
-            // The first authenticated heartbeat supplies the live battery.
-            battery: -1,
-            battery_status: '',
-            activity_status: activityStatus
-          },
+          params: authParamsObj,
           echo: 'bg_auth_' + Date.now()
         }));
         this._chatyBgAuthSent = true;
