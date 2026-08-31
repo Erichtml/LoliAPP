@@ -1244,7 +1244,8 @@ export default {
           // 凭证失效（新 API 返回"请登录"等）→ 用本地账号密码自动刷新
           if (retriedAfterRefresh) {
             this.loginRefreshLoading = false;
-            this.log('cookie 刷新后仍获取失败，请重新登录', '#FF3B30');
+            this.log('cookie 已过期且刷新失败，自动退出登录', '#FF3B30');
+            this.executeLogout();
             return;
           }
 
@@ -1256,7 +1257,8 @@ export default {
           }
 
           this.loginRefreshLoading = false;
-          this.log('自动刷新 cookie 失败，请重新登录', '#FF3B30');
+          this.log('cookie 已过期且刷新失败，自动退出登录', '#FF3B30');
+          this.executeLogout();
         } else {
           this.loginRefreshLoading = false;
           this.log('获取用户信息失败', '#FF9500');

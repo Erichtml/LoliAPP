@@ -1268,12 +1268,11 @@ export default {
             applyMacAndConnect(macVal);
           }
         } else {
-          // 提示但不阻止：砂糖云未验证，使用本机身份连接（每次进入只提示一次）
+          // cookie 过期且自动刷新失败 → 清除本地砂糖云登录态（不再保持“已登录”假象）
           self.sugarAuth = false;
-          if (!self._sugarAuthWarned) {
-            self._sugarAuthWarned = true;
-            self.toast('砂糖云账号未验证，使用本机身份连接');
-          }
+          try { self.$qqDbase.write('sys_login_session', null); } catch (e) {}
+          self._sugarAuthWarned = true;
+          self.toast('砂糖云登录已过期，请重新登录');
           connectLocal();
         }
       });
