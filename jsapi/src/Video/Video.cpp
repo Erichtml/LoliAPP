@@ -687,8 +687,17 @@ VideoBridge::~VideoBridge() {
 
 void VideoBridge::cleanup() {
     if (pipeline && GstLib::get().loaded) {
-        GstLib::get().gst_element_set_state(pipeline, GST_STATE_NULL);
-        GstLib::get().gst_object_unref(pipeline);
+        auto& gst = GstLib::get();
+        gst.gst_element_set_state(pipeline, GST_STATE_NULL);
+        // ★ 等待状态迁移真正完成再释放：否则 kmssink 的 DRM 视频平面可能未被禁用，
+        //   停止后残留最后一帧/黑帧，被后续 UI 整体重绘时透出（关详情页黑屏根因）。
+        if (gst.gst_element_get_state) {
+            GstState cur = GST_STATE_VOID_PENDING;
+            GstState pending = GST_STATE_VOID_PENDING;
+            gst.gst_element_get_state(pipeline, &cur, &pending, 1LL * GST_SECOND);
+            printf("[Video] pipeline stopped, state=%d pending=%d\n", (int)cur, (int)pending);
+        }
+        gst.gst_object_unref(pipeline);
         pipeline = nullptr;
     }
     current_playback_rate = 1.0;

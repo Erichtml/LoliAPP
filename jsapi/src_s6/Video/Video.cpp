@@ -186,6 +186,32 @@ bool VideoBridge::queryFramebufferGeometry(int& physW, int& physH, int& virtW, i
     return ok;
 }
 
+void VideoBridge::loadDisplayConfig() {
+    std::ifstream file("/etc/miniapp/resources/cfg.json");
+    if (!file.is_open()) return;
+    std::string content((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    auto parseInt = [&content](const char* key, int fallback) {
+        const std::string needle = std::string("\"") + key + "\"";
+        const size_t keyPos = content.find(needle);
+        if (keyPos == std::string::npos) return fallback;
+        const size_t colon = content.find(':', keyPos + needle.size());
+        if (colon == std::string::npos) return fallback;
+        const size_t start = content.find_first_of("-0123456789", colon + 1);
+        if (start == std::string::npos) return fallback;
+        char* end = nullptr;
+        const long value = std::strtol(content.c_str() + start, &end, 10);
+        if (end == content.c_str() + start || value < INT_MIN || value > INT_MAX) return fallback;
+        return static_cast<int>(value);
+    };
+    const int rotation = parseInt("direction", cfgRotation_);
+    if (rotation == 0 || rotation == 90 || rotation == 180 || rotation == 270) cfgRotation_ = rotation;
+    cfgXOffset_ = std::max(-10000, std::min(10000, parseInt("xoffset", cfgXOffset_)));
+    cfgYOffset_ = std::max(-10000, std::min(10000, parseInt("yoffset", cfgYOffset_)));
+    videoRotate_ = cfgRotation_ == 270;
+    VLOG_I("显示配置: rotation=%d offset=(%d,%d) videoRotate=%d",
+           cfgRotation_, cfgXOffset_, cfgYOffset_, (int)videoRotate_);
+}
+
 bool VideoBridge::refreshDisplayGeometry() {
     int physW = physW_;
     int physH = physH_;
@@ -204,6 +230,7 @@ bool VideoBridge::refreshDisplayGeometry() {
 
     logicW_ = physH_;
     logicH_ = physW_;
+    loadDisplayConfig();
     return true;
 }
 
@@ -243,14 +270,26 @@ std::string VideoBridge::getAlsaDevice() {
  */
 void VideoBridge::logicToPhys(int lx, int ly, int lw, int lh,
                               int& px, int& py, int& pw, int& ph) const {
-    px = ly;
-    py = physH_ - lx - lw;
-    pw = lh;
-    ph = lw;
-    if (px < 0) px = 0;
-    if (py < 0) py = 0;
+    // cfg.json 的 direction 描述逻辑横屏到 fb0 的旋转方向；偏移在物理坐标系应用。
+    switch (cfgRotation_) {
+        case 0:
+            px = lx; py = ly; pw = lw; ph = lh; break;
+        case 90:
+            px = physW_ - ly - lh; py = lx; pw = lh; ph = lw; break;
+        case 180:
+            px = physW_ - lx - lw; py = physH_ - ly - lh; pw = lw; ph = lh; break;
+        case 270:
+        default:
+            px = ly; py = physH_ - lx - lw; pw = lh; ph = lw; break;
+    }
+    px += cfgXOffset_;
+    py += cfgYOffset_;
+    if (px < 0) { pw += px; px = 0; }
+    if (py < 0) { ph += py; py = 0; }
     if (px + pw > physW_) pw = physW_ - px;
     if (py + ph > physH_) ph = physH_ - py;
+    pw = std::max(0, pw);
+    ph = std::max(0, ph);
 }
 
 int64_t VideoBridge::currentPlaybackPositionMs() const {
@@ -2507,7 +2546,7 @@ void VideoBridge::startMediaKeyMonitor() {
 void VideoBridge::stopMediaKeyMonitor() {
     if (!mediaKeyRunning_.load()) return;
     mediaKeyRunning_.store(false);
-    
+
     if (mediaKeyWakeupFd_[1] >= 0) {
         write(mediaKeyWakeupFd_[1], "q", 1);
     }
@@ -2515,7 +2554,7 @@ void VideoBridge::stopMediaKeyMonitor() {
     if (mediaKeyThread_.joinable()) {
         mediaKeyThread_.join();
     }
-    
+
     if (mediaKeyFd_ >= 0) {
         close(mediaKeyFd_);
         mediaKeyFd_ = -1;
@@ -2549,7 +2588,7 @@ void VideoBridge::mediaKeyMonitorFn() {
             if (errno == EINTR) continue;
             break;
         }
-        
+
         if (pfd[1].revents & POLLIN) {
             // 被唤醒退出
             break;

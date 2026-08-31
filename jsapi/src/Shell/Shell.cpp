@@ -735,8 +735,12 @@ void ShellBridge::loadConfig() {
     int w = parseVal("width");
     int h = parseVal("height");
     int d = parseVal("direction");
+    int xo = parseVal("xoffset");
+    int yo = parseVal("yoffset");
 
-    if (d >= 0) cfg_rotation = d;
+    if (d == 0 || d == 90 || d == 180 || d == 270) cfg_rotation = d;
+    if (xo > -10000 && xo < 10000) cfg_xoffset = xo;
+    if (yo > -10000 && yo < 10000) cfg_yoffset = yo;
     if (w > 0 && h > 0) {
         if ((cfg_rotation == 90 || cfg_rotation == 270) && w > h) {
             cfg_width = h;
@@ -745,7 +749,8 @@ void ShellBridge::loadConfig() {
             cfg_width = w;
             cfg_height = h;
         }
-        printf("[Shell] Config loaded: %d x %d (Rotation: %d)\n", cfg_width, cfg_height, cfg_rotation);
+        printf("[Shell] Config loaded: %d x %d (Rotation: %d, Offset: %d,%d)\n",
+               cfg_width, cfg_height, cfg_rotation, cfg_xoffset, cfg_yoffset);
     }
 }
 
@@ -756,6 +761,8 @@ void ShellBridge::getScreenSize(JQUTIL_NS::JQFunctionInfo &info) {
     JS_SetPropertyStr(ctx, obj, "width", JS_NewInt32(ctx, cfg_width));
     JS_SetPropertyStr(ctx, obj, "height", JS_NewInt32(ctx, cfg_height));
     JS_SetPropertyStr(ctx, obj, "rotation", JS_NewInt32(ctx, cfg_rotation));
+    JS_SetPropertyStr(ctx, obj, "xoffset", JS_NewInt32(ctx, cfg_xoffset));
+    JS_SetPropertyStr(ctx, obj, "yoffset", JS_NewInt32(ctx, cfg_yoffset));
     info.GetReturnValue().Set(obj);
 }
 
@@ -1393,11 +1400,11 @@ void ShellBridge::getSystemStatus(JQUTIL_NS::JQFunctionInfo &info) {
 void ShellBridge::getStorageInfo(JQUTIL_NS::JQFunctionInfo &info) {
     JSContext* ctx = info.GetContext();
     auto res = ShellExecutor::Execute("df -h /userdisk / /data 2>/dev/null");
-    
+
     // 解析 df -h 输出
     // Filesystem                Size      Used Available Use% Mounted on
     // /dev/mmcblk0p10          10.8G    244.5M     10.0G   2% /userdisk
-    
+
     std::string total = "0 GB", used = "0 GB", free = "0 GB";
     int percent = 0;
 
@@ -1420,7 +1427,7 @@ void ShellBridge::getStorageInfo(JQUTIL_NS::JQFunctionInfo &info) {
                 std::string pStr = parts[4];
                 if (!pStr.empty() && pStr.back() == '%') pStr.pop_back();
                 try { percent = std::stoi(pStr); } catch(...) {}
-                
+
                 if (parts[5] == "/userdisk") break; // 找到 /userdisk 就结束
             }
         }
@@ -1451,7 +1458,7 @@ void ShellBridge::getMemoryInfo(JQUTIL_NS::JQFunctionInfo &info) {
 
     // 如果没有 MemAvailable (旧内核)，则估算：Free + Buffers + Cached
     if (available <= 0) available = free + buffers + cached;
-    
+
     long used = total - available;
     int percent = (total > 0) ? (int)((used * 100) / total) : 0;
 

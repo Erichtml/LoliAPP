@@ -3,13 +3,15 @@
     <!-- ★ 内嵌播放器 native 视频面：X7 平台只通过“页面根持有的 hole”暴露 KMS 视频面，
          弹窗/scroller 内嵌的 hole 无法穿透页面根渲染层、且会被不透明弹窗遮罩盖住（历史验证结论）。
          因此按详情弹窗左半屏(.dt-left)的屏幕矩形在页面根挂固定定位 hole，让视频面透出弹窗遮罩之上。 -->
+    <!-- ★ hole：播放时挂载在视频矩形。穿透区域在该平台卸载后不重绘（遗留透明黑区），
+         由关闭后的列表子树整体重挂（contentEpoch）以新绘制内容覆盖。 -->
     <hole v-if="embeddedVideo" class="bili-embed-video-hole" :style="embeddedHoleStyle"></hole>
     <!-- 启动动画罩子 -->
     <div v-if="showCover" class="startup-cover" :style="{ opacity: coverOpacity }">
       <image class="startup-icon" :src="require('../../res/desktop/bili5.png')" :style="{ transform: 'scale(' + iconScale + ')' }"></image>
     </div>
     
-    <div class="rail">
+    <div class="rail" :key="'rail' + contentEpoch">
       <div class="rail-sp"></div>
 
       <!-- Home -->
@@ -63,7 +65,7 @@
       <div class="rail-sp"></div>
     </div>
 
-    <div class="main">
+    <div class="main" :key="'main' + contentEpoch">
       <scroller v-if="tab === 'search_landing'" class="scroll">
         <div class="s-header">
           <div class="s-input-box" @click="openKeyboardForSearch" @tap="openKeyboardForSearch">
@@ -184,7 +186,7 @@
             </div>
 
             <div v-else class="fav-vid-grid">
-              <div v-for="(row, ri) in localVideoRows" :key="ri" class="vrow">
+              <div v-for="(row, ri) in localVideoRows" :key="'l' + ri + '-' + contentEpoch" class="vrow">
                 <div v-for="(v, ci) in row" :key="ci" class="vc" :style="cardBoxStyle3(ci)" @click="onCardClick(v)" @tap="onCardClick(v)">
                   <div class="vi-box" :style="localVideoImgStyle">
                     <image v-if="v.is_local && v.localCover" class="vi" :src="v.localCover" mode="aspectFill"></image>
@@ -312,7 +314,7 @@
           </div>
         </div>
 
-        <div v-if="tab !== 'pages'" v-for="(row, ri) in videoRows" :key="ri" class="vrow">
+        <div v-if="tab !== 'pages'" v-for="(row, ri) in videoRows" :key="'r' + ri + '-' + contentEpoch" class="vrow">
           <div v-for="(v, ci) in row" :key="ci" class="vc" :style="cardBoxStyle(ci)" @click="onCardClick(v)" @tap="onCardClick(v)">
             <image v-if="v.is_user && getBiliCoverUrl(v, 'user')" class="vi-user" :src="getBiliCoverUrl(v, 'user')" resize="cover" mode="aspectFill" @error="onBiliCoverError(v, 'user')"></image>
             <div v-else-if="v.is_user" class="vi-user vi-placeholder"><text class="vi-placeholder-txt">暂无头像</text></div>
@@ -355,11 +357,11 @@
           <!-- ★ 内嵌播放器已提至页面根层（见根层 <video-player>，与 .ov 弹窗平级），此处仅保留占位以维持左半屏布局 -->
           <div v-if="embeddedVideo" class="dt-cover-wrap" :style="detailCoverStyle"></div>
           <div v-else class="dt-cover-wrap" :style="detailCoverStyle" @click="onDetailCoverActivate" @tap="onDetailCoverActivate">
-            <image v-if="detailCoverUrl" :key="detailCoverUrl" class="dt-cover-image" :style="detailCoverStyle" :src="detailCoverUrl" resize="cover" mode="aspectFill" @load="onDetailCoverLoad" @error="onDetailCoverError"></image>
+            <image v-if="detailCoverUrl" :key="detailCoverUrl" class="dt-cover-image" :style="detailCoverStyle" :src="detailCoverUrl" resize="contain" mode="aspectFit" @load="onDetailCoverLoad" @error="onDetailCoverError"></image>
             <div v-else class="dt-cover-image cover-placeholder" :style="detailCoverStyle"><text class="cover-placeholder-txt">暂无封面</text></div>
             <div v-if="detailCoverUrl && !detailCoverLoaded" class="dt-cover-pending" :style="detailCoverStyle"><text class="dt-cover-pending-txt">封面加载中</text></div>
-            <div class="bili-cover-play" :style="detailCoverStyle">
-              <image class="bili-cover-play-image" :src="require('../../res/bilis/bili_tv_play_dark.png')" resize="contain" mode="aspectFit"></image>
+            <div class="bili-cover-play">
+              <image class="bili-cover-play-image" :src="require('../../res/bilis/bili_tv_play.png')" resize="contain" mode="aspectFit"></image>
             </div>
           </div>
         </div>
@@ -494,6 +496,24 @@
          配合根层 root hole（10000）透出 native 视频面。 -->
     <div v-if="embeddedVideo" class="bili-embed-shell" :style="embedShellStyle">
       <video-player ref="videoPlayer" :load-options="embeddedVideo" embedded :inline-rect="embeddedVideoRect" :render-hole="false" @video-state="onEmbeddedVideoState" />
+    </div>
+
+    <!-- ★ 内嵌弹幕层（页面根直接子元素，zIndex 11500 > shell 11000 > root hole 10000 > 弹窗 9999）：
+         X7 上 video-player 组件内部子树会被 .ov 遮罩盖住（控制栏因此才搬到页面根层），
+         弹幕同样必须在此渲染；渲染数据由 video.vue 弹幕引擎计算，经 $refs 每 33ms 同步。 -->
+    <div v-if="embeddedVideo" class="bili-embed-danmaku" :style="biliDanmakuLayerStyle">
+      <text
+        v-for="dm in biliDanmakuItems"
+        :key="dm._id"
+        class="bili-embed-danmaku-item"
+        :style="{
+          top: dm._top + 'px',
+          left: dm._left + 'px',
+          color: dm.color || '#ffffff',
+          fontSize: dm._fontSize + 'px',
+          opacity: dm._opacity
+        }"
+      >{{ dm.text }}</text>
     </div>
 
     <!-- ★ 内嵌播放器控制栏（页面根直接子元素，zIndex 12000 > root hole 10000 > 弹窗 9999）：
@@ -741,6 +761,10 @@ export default {
       autoPlayMode: 'seq',
       // ★ 详情弹窗左半屏内嵌播放器（{ path, title, autoNext }）
       embeddedVideo: null,
+      embeddedHoleParked: false,
+      contentEpoch: 0,
+      biliDanmakuItems: [],
+      biliDanmakuTimer: null,
     };
   },
   computed: {
@@ -816,8 +840,13 @@ export default {
       var leftW = this.biliFullscreen ? w : Math.max(1, w - 280);
       return { top: 0, left: 0, width: leftW, height: h };
     },
-    // ★ 内嵌播放器：页面根持有的 native 视频 hole（固定定位 + 高于弹窗遮罩9999）
+    // ★ 内嵌播放器：页面根持有的 native 视频 hole（固定定位 + 高于弹窗遮罩9999）。
+    //   关闭时先"泊车"到 1x1 离屏：hole 的 alpha=0 区域靠几何更新触发重绘愈合，
+    //   直接卸载不会重绘旧矩形，会留下透明黑区（残留黑屏根因）。
     embeddedHoleStyle: function () {
+      if (this.embeddedHoleParked) {
+        return { position: 'fixed', top: '-2px', left: '-2px', width: '1px', height: '1px', zIndex: 10000, backgroundColor: 'transparent' };
+      }
       var r = this.embeddedVideoRect;
       return {
         position: 'fixed', top: r.top + 'px', left: r.left + 'px',
@@ -832,6 +861,15 @@ export default {
       return {
         position: 'fixed', top: r.top + 'px', left: r.left + 'px',
         width: r.width + 'px', height: r.height + 'px', zIndex: 11000,
+        backgroundColor: 'transparent', overflow: 'hidden'
+      };
+    },
+    // ★ 内嵌弹幕层：与 embedShellStyle 同矩形，zIndex 11500（shell 之上、控制栏之下）
+    biliDanmakuLayerStyle: function () {
+      var r = this.embeddedVideoRect;
+      return {
+        position: 'fixed', top: r.top + 'px', left: r.left + 'px',
+        width: r.width + 'px', height: r.height + 'px', zIndex: 11500,
         backgroundColor: 'transparent', overflow: 'hidden'
       };
     },
@@ -2359,6 +2397,7 @@ export default {
     },
     onDetailCoverError: function () {
       var failed = this.detailCoverSnapshot;
+      try { console.warn('[bili-cover] detail cover error, url=' + String(failed || '').substring(0, 80)); } catch (e) {}
       this.detailCoverLoaded = false;
       if (this.detailCoverRetryCount === 0 && this.detailCoverFallback && this.detailCoverFallback !== failed) {
         this.detailCoverRetryCount = 1;
@@ -2372,6 +2411,7 @@ export default {
     },
     onDetailCoverLoad: function (event) {
       this.detailCoverLoaded = true;
+      try { console.warn('[bili-cover] detail cover loaded'); } catch (e) {}
       var size = event && event.size ? event.size : {};
       var naturalWidth = Number(size.naturalWidth || size.width || 0);
       var naturalHeight = Number(size.naturalHeight || size.height || 0);
@@ -2761,15 +2801,44 @@ export default {
       this.detailRelated = [];
       this.detailRelatedLoading = false;
       this.resetComments();
-      // ★ 关闭详情弹窗：清理内嵌播放器 + 移除事件监听
+      // ★ 关闭详情弹窗：清理内嵌播放器 + 移除事件监听 + 停止弹幕同步
       this.removePlayerListener();
+      this.stopBiliDanmakuSync();
       // ★ 修复黑屏：先复位全屏状态（防止 root hole 按全屏尺寸残留 native 视频面）
       this.biliFullscreen = false;
-      this.embeddedVideo = null;
+      // ★ 先把 hole 泊车到 1x1 离屏，触发框架重绘原矩形（愈合 alpha=0 区域）
+      this.embeddedHoleParked = true;
+      // ★ 再停原生管线（stop 内部等待状态迁移完成会阻塞，延后一拍让界面更新先渲染）
+      var closingVp = this.$refs.videoPlayer;
+      setTimeout(function () {
+        if (closingVp) {
+          try { if (closingVp.player && closingVp.player.stop) closingVp.player.stop(); } catch (e) {}
+        }
+      }, 0);
+      this.bCtrlShow = false;
+      this.bCtrlShowPagePicker = false;
+      if (this.embeddedVideo) {
+        var selfClose = this;
+        var closeGen = (this.embeddedCloseGen || 0) + 1;
+        this.embeddedCloseGen = closeGen;
+        setTimeout(function () {
+          if (selfClose.embeddedCloseGen !== closeGen) return;
+          selfClose.embeddedVideo = null;
+          selfClose.embeddedHoleParked = false;
+          // ★ 该平台 hole 穿透区域对"属性修改/卸载"均不重绘，但新挂载元素可正常绘制
+          //   （弹幕层实测）。播放器卸载完成后整体重挂列表子树，用真实内容覆盖透明像素。
+          setTimeout(function () {
+            if (selfClose.embeddedCloseGen !== closeGen) return;
+            try { console.warn('[bili-embed] remount list content to heal hole region'); } catch (e) {}
+            selfClose.contentEpoch++;
+          }, 120);
+        }, 200);
+      } else {
+        this.embeddedVideo = null;
+        this.embeddedHoleParked = false;
+      }
       // ★ 关闭时清理控制栏定时器与状态
       if (this.bCtrlHideTimer) { clearTimeout(this.bCtrlHideTimer); this.bCtrlHideTimer = null; }
-      this.bCtrlShow = true;
-      this.bCtrlShowPagePicker = false;
     },
 
     // ★ 内嵌播放器控制栏：接收 video.vue 广播的状态快照
@@ -2927,12 +2996,34 @@ export default {
       };
       $falcon.on('tools_video', self.playerEventHandler);
 
+      this.embeddedCloseGen = (this.embeddedCloseGen || 0) + 1;
+      this.embeddedHoleParked = false;
       // 组装内嵌播放器入参：path/title/autoNext（video.vue 优先读 props.loadOptions）
       var autoNext = '';
       if (extraOpts && typeof extraOpts === 'object' && (extraOpts.autoNext === 'seq' || extraOpts.autoNext === 'random')) {
         autoNext = extraOpts.autoNext;
       }
       self.embeddedVideo = { path: playUrl, title: v.title || '', autoNext: autoNext };
+      try { console.warn('[bili-embed] start embedded, bvid=' + (v.bvid || '') + ' url=' + String(playUrl).substring(0, 60)); } catch (e) {}
+      self.startBiliDanmakuSync();
+    },
+
+    // ★ 内嵌弹幕同步：video.vue 弹幕引擎在组件内不可见（会被 .ov 盖住），
+    //   页面根层弹幕每 33ms 从播放器实例拷贝渲染数据（弹幕开关/显隐也在播放器上）。
+    startBiliDanmakuSync: function () {
+      var self = this;
+      self.stopBiliDanmakuSync();
+      self.biliDanmakuTimer = setInterval(function () {
+        var vp = self.$refs.videoPlayer;
+        if (!vp) { self.biliDanmakuItems = []; return; }
+        if (!vp.danmakuOn || !vp.hasDanmaku) { self.biliDanmakuItems = []; return; }
+        var items = vp.activeDanmakus || [];
+        self.biliDanmakuItems = items.slice();
+      }, 33);
+    },
+    stopBiliDanmakuSync: function () {
+      if (this.biliDanmakuTimer) { clearInterval(this.biliDanmakuTimer); this.biliDanmakuTimer = null; }
+      this.biliDanmakuItems = [];
     },
     // ★ 打开详情时预载评论区
     prepareComments: function (v) {
@@ -4338,6 +4429,7 @@ export default {
         var total = 3;
 
         var onAllDone = function () {
+          try { console.warn('[bili-dm] context write, danmakus=' + (danmakus ? danmakus.length : 0) + ' pages=' + (pages ? pages.length : 0)); } catch (e) {}
           self.writePlayerContext(v, danmakus, related, pages, pageIndex, playUrl);
           var extraOpts = null;
           if (self.autoPlayOn && self.tab === 'collection' && self.videos.length > 1) {
@@ -5186,7 +5278,7 @@ export default {
 .dt-cover-pending { position: absolute; top: 0; left: 0; width: 100%; height: 100%; justify-content: flex-end; align-items: center; padding-bottom: 10px; }
 .dt-cover-pending-txt { color: #d1d1d6; font-size: 11px; background-color: rgba(0,0,0,0.58); border-radius: 9px; padding: 2px 8px; }
 .bili-cover-play { position: absolute; top: 0; left: 0; right: 0; bottom: 0; justify-content: center; align-items: center; }
-.bili-cover-play-image { width: 82px; height: 68px; }
+.bili-cover-play-image { width: 82px; height: 68px; opacity: 0.85; }
 .cover-placeholder { justify-content: center; align-items: center; }
 .cover-placeholder-txt { color: #636366; font-size: 13px; }
 .dt-owner-row { height: 38px; flex-direction: row; align-items: center; margin-bottom: 5px; }
@@ -5289,6 +5381,10 @@ export default {
 .pg-idx { width: 48px; color: #FF6699; font-size: 13px; font-weight: 600; }
 .pg-title { flex: 1; color: #ffffff; font-size: 13px; lines: 1; text-overflow: ellipsis; margin-right: 8px; }
 .pg-dur { color: #636366; font-size: 11px; }
+
+/* ===== 内嵌弹幕层（页面根层，zIndex 11500，单类选择器） ===== */
+.bili-embed-danmaku { }
+.bili-embed-danmaku-item { position: absolute; font-weight: bold; lines: 1; text-overflow: clip; }
 
 /* ===== 内嵌播放器控制栏（页面根层，zIndex 12000，单类选择器） ===== */
 .bili-embed-ctrl { }

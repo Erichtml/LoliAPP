@@ -2,7 +2,7 @@
   <div class="page" :style="playerPageStyle">
     <hole v-if="renderHole" class="video-hole" />
 
-    <div class="danmaku-layer" v-if="danmakuOn && hasDanmaku && !isDarkMode && !showEndScreen">
+    <div class="danmaku-layer" v-if="!embedded && danmakuOn && hasDanmaku && !showEndScreen && !isDarkMode">
       <text
         v-for="dm in activeDanmakus"
         :key="dm._id"
@@ -223,6 +223,9 @@ export default {
       pageSwitching: false,         // 分P地址获取中
       ctxBvid: '',                  // 所属视频 bvid（拉取分P地址用）
       danmakuCid: 0,                // 当前弹幕所属 cid（用于判断切P后是否重拉弹幕）
+      ctxRetryUsed: false,          // 播放器 context 未就绪时的一次性重试标记
+      danmakuFetchBvid: '',         // 弹幕兜底拉取去重标记
+      danmakuFirstSpawnLogged: false, // 首条弹幕生成日志（诊断用，只打一次）
     };
   },
 
@@ -283,6 +286,7 @@ export default {
     this.playerPageDestroyed = true;
     this.videoValidationGeneration++;
     this.cleanup();
+    try { console.warn('[bili-video] player destroy, release native surface'); } catch (e) {}
     // ★ 修复 bili 关闭黑屏：原生 stop() 只释放 GStreamer pipeline，不清理 native 视频面；
     //   release() 才会清理视频面/代理/媒体键，避免 root hole 消失后 native 面残留黑屏
     if (this.player && this.player.release) {
@@ -339,6 +343,8 @@ export default {
       this.currentPageIndex = 0;
       this.ctxBvid = '';
       this.danmakuCid = 0;
+      this.ctxRetryUsed = false;
+      this.danmakuFetchBvid = '';
       this.positionZeroCount = 0;
       this.lastCheckTime = -1;
       this.stallCount = 0;
@@ -384,8 +390,21 @@ export default {
         var Dbase = M.Datas || M.Dbase;
         if (!Dbase || typeof Dbase.read !== 'function') return;
         var ctx = Dbase.read('bili_player_context');
+        if (!ctx || typeof ctx !== 'object') {
+          // ★ 宿主写入与内嵌组件挂载可能存在时序差：context 未就绪时延迟重试一次
+          if (!this.ctxRetryUsed) {
+            this.ctxRetryUsed = true;
+            var selfCtx = this;
+            setTimeout(function () { selfCtx.loadPlayerContext(); }, 300);
+          } else {
+            this.ctxRetryUsed = false;
+            this.isBiliMode = false;
+            try { console.warn('[bili-dm] context missing after retry'); } catch (e) {}
+          }
+          return;
+        }
         try { Dbase.write('bili_player_context', null); } catch(e) {}
-        if (!ctx || typeof ctx !== 'object') { this.isBiliMode = false; return; }
+        this.ctxRetryUsed = false;
         this.isBiliMode = true;
         this.ctxBvid = ctx.bvid || '';
         if (Array.isArray(ctx.danmakus) && ctx.danmakus.length > 0) {
@@ -421,7 +440,50 @@ export default {
             this.fetchPageDanmaku(this.danmakuCid);
           }
         }
+        // ★ 弹幕兜底：context 未带弹幕时按 bvid 自行拉取，避免宿主偶发为空导致全程无弹幕
+        if (this.danmakuList.length === 0 && this.ctxBvid) {
+          try { console.warn('[bili-dm] context danmaku empty, fallback fetch bvid=' + this.ctxBvid); } catch (e) {}
+          this.fetchContextDanmaku(this.ctxBvid);
+        } else {
+          try { console.warn('[bili-dm] context danmaku loaded, count=' + this.danmakuList.length); } catch (e) {}
+        }
       } catch(e) {}
+    },
+
+    // ★ 按 bvid 从后端拉取弹幕（context 弹幕为空时的兜底）
+    fetchContextDanmaku(bvid) {
+      var self = this;
+      if (!bvid || this.danmakuFetchBvid === bvid) return;
+      this.danmakuFetchBvid = bvid;
+      var M = this.getBridgeModule();
+      var Fetch = (M && M.Fetch && typeof M.Fetch.fetch === 'function') ? M.Fetch : null;
+      if (!Fetch) return;
+      Fetch.fetch(this.getBiliApiBase() + '/bili/video/danmaku/' + bvid, { method: 'GET', timeout: 8 })
+        .then(function (res) {
+          var text = '';
+          try { text = self.bridgeFetchText(res); } catch (e) {}
+          var list = [];
+          try {
+            var d = JSON.parse(text);
+            if (d && d.code === 1 && d.data && Array.isArray(d.data.danmakus)) list = d.data.danmakus;
+          } catch (e) {}
+          if (self.danmakuList.length > 0) return;
+          var sorted = [];
+          for (var i = 0; i < list.length; i++) {
+            var dm = list[i];
+            if (dm && dm.text) {
+              var txt = String(dm.text); if (txt.length > 40) txt = txt.substring(0, 40);
+              sorted.push({ text: txt, time: parseFloat(dm.time) || 0, color: dm.color || '#ffffff', mode: parseInt(dm.mode) || 1 });
+            }
+          }
+          sorted.sort(function (a, b) { return a.time - b.time; });
+          self.danmakuList = sorted;
+          self.resetDanmakuState();
+          if (self.hasDanmaku) self.startDanmakuEngine();
+          try { console.warn('[bili-dm] fallback fetched, count=' + sorted.length); } catch (e) {}
+        }).catch(function () {
+          try { console.warn('[bili-dm] fallback fetch failed'); } catch (e) {}
+        });
     },
 
     isLocalVideoPath(path) {
@@ -853,6 +915,7 @@ var ok;
         ok = this.player.play(this.playVideoPath, this.nativeVideoX, this.nativeVideoY, this.nativeVideoWidth, this.nativeVideoHeight, false);
       else
         ok = this.player.play(this.playVideoPath, this.nativeVideoX, this.nativeVideoY, this.nativeVideoWidth, this.nativeVideoHeight, this.getRotateFlag());
+      try { console.warn('[bili-video] play ok=' + !!ok + ' rect=' + this.nativeVideoX + ',' + this.nativeVideoY + ',' + this.nativeVideoWidth + ',' + this.nativeVideoHeight + ' rotate=' + this.getRotateFlag()); } catch (e) {}
 if (!ok) {
 // ★ play() 直接返回 false，立即弹窗
         this.showPlayError('视频启动失败\n\n文件路径: ' + this.videoPath + '\n\n可能原因:\n• 文件不存在或路径错误\n• 视频格式不支持\n• 系统解码器未就绪');
@@ -1318,6 +1381,7 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
     // ========== 弹幕引擎 ==========
     startDanmakuEngine() {
       if (this.danmakuList.length === 0) return; this.resetDanmakuState();
+      try { console.warn('[bili-dm] engine start, count=' + this.danmakuList.length); } catch (e) {}
       var self = this; if (this.danmakuTimer) clearInterval(this.danmakuTimer);
       this.danmakuTimer = setInterval(function() { self.tickDanmaku(); }, 33);
     },
@@ -1341,6 +1405,10 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
       while (this.danmakuNextIdx < this.danmakuList.length && spawned < 4) {
         var dm = this.danmakuList[this.danmakuNextIdx];
         if (dm.time > timeSec + 0.3) break; if (dm.time < timeSec - 0.8) { this.danmakuNextIdx++; continue; }
+        if (!this.danmakuFirstSpawnLogged) {
+          this.danmakuFirstSpawnLogged = true;
+          try { console.warn('[bili-dm] first spawn at ' + Math.round(timeSec * 1000) + 'ms, t=' + dm.time); } catch (e) {}
+        }
         this.spawnDanmaku(dm); this.danmakuNextIdx++; spawned++;
       }
       var alive = [];
