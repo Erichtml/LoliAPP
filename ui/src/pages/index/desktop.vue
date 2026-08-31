@@ -34,7 +34,6 @@
             <div class="h-app-item" @click="openApp('claude')"><image class="app-icon" :src="require('./src/res/desktop/ai5.png')" /><text class="app-label">Ai 聊天</text></div>
             <div class="h-app-item" @click="openApp('qq')"><image class="app-icon" :src="require('./src/res/desktop/qq2.png')" /><text class="app-label">笔上 QQ</text></div>
             <div class="h-app-item" @click="openApp('chaty')"><image class="app-icon" :src="require('./src/res/desktop/chaty1.png')" /><text class="app-label">Chaty</text></div>
-            <div class="h-app-item" @click="openApp('onion')"><image class="app-icon" :src="require('./src/res/desktop/onion0.png')" /><text class="app-label">洋葱</text></div>
             <div class="h-app-item" @click="openApp('bilibili')"><image class="app-icon" :src="require('./src/res/desktop/bili5.png')" /><text class="app-label">哔哩</text></div>
             <div class="h-app-item" @click="openApp('fanqie')"><image class="app-icon" :src="require('./src/res/desktop/fanqie3.png')" /><text class="app-label">番茄</text></div>
             <div class="h-app-item" @click="openApp('wyyyy')"><image class="app-icon" :src="require('./src/res/desktop/wyyyy0.png')" /><text class="app-label">网易云</text></div>

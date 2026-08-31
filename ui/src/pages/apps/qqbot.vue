@@ -29,9 +29,20 @@
         </div>
       </div>
 
-      <scroller class="contact-scroller">
+      <div class="side-main">
+        <!-- 顶部搜索栏 -->
+        <div class="search-topbar">
+          <div class="search-box" @click="openSearchKeyboard">
+            <text :class="['search-box-txt', searchText ? 'search-box-txt-active' : '']">{{ searchText || '搜索' }}</text>
+          </div>
+          <div class="search-add-btn" @click="onAddBtnTap">
+            <text class="search-add-txt">{{ searchText ? '×' : '+' }}</text>
+          </div>
+        </div>
+
+        <scroller class="contact-scroller">
         <div v-if="activeTab === 'chats'">
-          <div v-for="(c, i) in chatList" :key="'c'+i"
+          <div v-for="(c, i) in filteredChatList" :key="'c'+i"
                :class="['c-item', isCurrent(c) ? 'c-active' : '']"
                @click="selectChat(c)">
             <div class="c-av-wrap">
@@ -48,13 +59,13 @@
               <text class="badge-t">{{ c.unread > 99 ? '99+' : c.unread }}</text>
             </div>
           </div>
-          <div v-if="chatList.length === 0" class="empty-hint">
-            <text class="empty-t">{{ loadingHistory ? '加载中...' : '暂无会话' }}</text>
+          <div v-if="filteredChatList.length === 0" class="empty-hint">
+            <text class="empty-t">{{ loadingHistory ? '加载中...' : (searchText ? '没有匹配的会话' : '暂无会话') }}</text>
           </div>
         </div>
 
         <div v-if="activeTab === 'groups'">
-          <div v-for="(g, i) in groupList" :key="'g'+i" class="c-item" @click="openGroup(g)">
+          <div v-for="(g, i) in filteredGroupList" :key="'g'+i" class="c-item" @click="openGroup(g)">
             <div class="c-av-wrap">
               <image class="c-av-img" :src="'https://p.qlogo.cn/gh/' + g.group_id + '/' + g.group_id + '/640/'"></image>
             </div>
@@ -63,13 +74,13 @@
               <text class="c-preview">{{ g.member_count ? g.member_count + ' 位成员' : '' }} · {{ g.group_id }}</text>
             </div>
           </div>
-          <div v-if="groupList.length === 0" class="empty-hint">
-            <text class="empty-t">暂无群组</text>
+          <div v-if="filteredGroupList.length === 0" class="empty-hint">
+            <text class="empty-t">{{ searchText ? '没有匹配的群组' : '暂无群组' }}</text>
           </div>
         </div>
 
         <div v-if="activeTab === 'contacts'">
-          <div v-for="(f, i) in friendList" :key="'f'+i" class="c-item" @click="openFriend(f)">
+          <div v-for="(f, i) in filteredFriendList" :key="'f'+i" class="c-item" @click="openFriend(f)">
             <div class="c-av-wrap">
               <image class="c-av-img" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + f.user_id + '&s=640'"></image>
             </div>
@@ -78,11 +89,12 @@
               <text class="c-preview">{{ f.user_id }}</text>
             </div>
           </div>
-          <div v-if="friendList.length === 0" class="empty-hint">
-            <text class="empty-t">暂无联系人</text>
+          <div v-if="filteredFriendList.length === 0" class="empty-hint">
+            <text class="empty-t">{{ searchText ? '没有匹配的好友' : '暂无联系人' }}</text>
           </div>
         </div>
-      </scroller>
+        </scroller>
+      </div>
 
     </div>
 
@@ -335,6 +347,28 @@
       </div>
     </div>
 
+    <!-- 加好友 / 加群 卡片 -->
+    <div v-if="showAddCard" class="modal-overlay" @click="closeAddCard">
+      <div class="modal-box modal-box-small" @click.stop="noop">
+        <text class="modal-title">添加</text>
+        <div class="add-card-row">
+          <div class="add-card-btn" @click="promptAddFriend">
+            <text class="add-card-txt">加好友</text>
+            <text class="add-card-sub">按 QQ 号发送好友请求</text>
+          </div>
+          <div class="add-card-btn" @click="promptAddGroup">
+            <text class="add-card-txt">加群</text>
+            <text class="add-card-sub">按群号申请加入</text>
+          </div>
+        </div>
+        <div class="modal-btns">
+          <div class="modal-btn modal-btn-secondary" @click="closeAddCard">
+            <text class="modal-btn-txt">关闭</text>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <div v-if="showMemePicker" class="modal-overlay" @click="closeMemePicker">
       <div class="modal-box meme-picker-modal" @click.stop="">
         <text class="modal-title">发送表情包</text>
@@ -511,6 +545,8 @@ export default {
   data() {
     return {
       showSettings: false,
+      searchText: '',
+      showAddCard: false,
       settingsTab: 'custom',
       relayKey: '',
       _relayAppliedAt: 0,
@@ -583,6 +619,36 @@ export default {
       if (!message || !message.isSelf || !message.msgId || message.recalled) return false;
       // QQ 撤回通常限制在 2 分钟内
       return Math.floor(Date.now() / 1000) - Number(message.time || 0) <= 120;
+    },
+    isSearching: function () {
+      return String(this.searchText || '').trim().length > 0;
+    },
+    filteredChatList: function () {
+      var kw = String(this.searchText || '').trim().toLowerCase();
+      if (!kw) return this.chatList;
+      return this.chatList.filter(function (c) {
+        var name = String((c && c.name) || '').toLowerCase();
+        var id = String((c && c.id) || '');
+        return name.indexOf(kw) >= 0 || id.indexOf(kw) >= 0;
+      });
+    },
+    filteredGroupList: function () {
+      var kw = String(this.searchText || '').trim().toLowerCase();
+      if (!kw) return this.groupList;
+      return this.groupList.filter(function (g) {
+        var name = String((g && g.group_name) || '').toLowerCase();
+        var id = String((g && g.group_id) || '');
+        return name.indexOf(kw) >= 0 || id.indexOf(kw) >= 0;
+      });
+    },
+    filteredFriendList: function () {
+      var kw = String(this.searchText || '').trim().toLowerCase();
+      if (!kw) return this.friendList;
+      return this.friendList.filter(function (f) {
+        var name = String((f && (f.remark || f.nickname)) || '').toLowerCase();
+        var id = String((f && f.user_id) || '');
+        return name.indexOf(kw) >= 0 || id.indexOf(kw) >= 0;
+      });
     },
     viewerViewportWidth: function () {
       return Math.max(Number(this.screenWidth) || DEFAULT_SCREEN_WIDTH, 1);
@@ -1072,6 +1138,70 @@ export default {
       if (this.modal && this.modal.toast) {
         this.modal.toast({ message: String(msg || ''), duration: 1.5 });
       }
+    },
+    // ========== 顶部搜索 / 添加 ==========
+    openSearchKeyboard: function () {
+      var self = this;
+      self.callKeyboard(self.searchText, function (val) {
+        if (val === undefined || val === null) return; // 取消则保持现状
+        self.searchText = String(val).trim();
+      });
+    },
+    clearSearchFilter: function () {
+      this.searchText = '';
+    },
+    onAddBtnTap: function () {
+      if (this.isSearching) {
+        this.clearSearchFilter();
+        return;
+      }
+      this.showAddCard = true;
+    },
+    closeAddCard: function () {
+      this.showAddCard = false;
+    },
+    promptAddFriend: function () {
+      var self = this;
+      self.closeAddCard();
+      self.callKeyboard('', function (val) {
+        var id = String(val === undefined || val === null ? '' : val).trim();
+        if (!id) return;
+        if (!/^\d{4,11}$/.test(id)) { self.toast('请输入正确的 QQ 号'); return; }
+        if (!self.wsConnected && !self.backgroundMode) { self.toast('当前未连接'); return; }
+        self.wsSend({
+          action: 'send_friend_add_request',
+          params: { user_id: id },
+          echo: 'add_req_friend_' + id
+        });
+        self.toast('正在发送好友请求: ' + id);
+      });
+    },
+    promptAddGroup: function () {
+      var self = this;
+      self.closeAddCard();
+      self.callKeyboard('', function (val) {
+        var id = String(val === undefined || val === null ? '' : val).trim();
+        if (!id) return;
+        if (!/^\d{4,13}$/.test(id)) { self.toast('请输入正确的群号'); return; }
+        if (!self.wsConnected && !self.backgroundMode) { self.toast('当前未连接'); return; }
+        self.wsSend({
+          action: 'join_group',
+          params: { group_id: id },
+          echo: 'add_req_group_' + id
+        });
+        self.toast('正在发送加群请求: ' + id);
+      });
+    },
+    handleAddRequestResult: function (data) {
+      var echo = String((data && data.echo) || '');
+      var label = echo.indexOf('add_req_friend_') === 0 ? '好友请求' : '加群请求';
+      var status = data && data.status;
+      if (status === 'ok' || status === 'async') {
+        this.toast(label + '已发送');
+        return;
+      }
+      var msg = (data && (data.message || data.wording)) || '';
+      this.toast(label + '发送失败' + (msg ? '：' + msg : ''));
     },
     openSettings: function () {
       this.relayKey = this.extractRelayKeyFromWsUrl(this.wsUrl);
@@ -2820,7 +2950,7 @@ export default {
 .app { flex: 1; height: 100%; background-color: #15171b; flex-direction: row; }
 
 /* ========== 侧边栏 ========== */
-.sidebar { width: 240px; height: 100%; background-color: #1b1d22; flex-direction: row; border-right-width: 0px; border-right-color: transparent; }
+.sidebar { width: 300px; height: 100%; background-color: #1b1d22; flex-direction: row; border-right-width: 0px; border-right-color: transparent; }
 .avatar-img-s { width: 32px; height: 32px; border-radius: 16px; }
 .avatar-small { width: 32px; height: 32px; border-radius: 16px; background-color: #3c82f6; justify-content: center; align-items: center; }
 .av-char { color: #ffffff; font-size: 16px; font-weight: 600; }
@@ -2839,6 +2969,23 @@ export default {
 .rail-set-icon { width: 20px; height: 20px; opacity: 0.6; }
 
 .contact-scroller { flex: 1; background-color: #1b1d22; }
+
+/* 顶部搜索栏 */
+.side-main { flex: 1; flex-direction: column; }
+.search-topbar { flex-direction: row; align-items: center; padding-top: 10px; padding-bottom: 8px; padding-left: 10px; padding-right: 10px; }
+.search-box { flex: 1; height: 32px; background-color: #26292f; border-radius: 8px; justify-content: center; padding-left: 12px; padding-right: 12px; }
+.search-box-txt { color: #7f858f; font-size: 13px; lines: 1; text-overflow: ellipsis; }
+.search-box-txt-active { color: #f3f4f6; }
+.search-add-btn { width: 32px; height: 32px; border-radius: 8px; background-color: #2f6fe4; justify-content: center; align-items: center; margin-left: 8px; flex-shrink: 0; }
+.search-add-btn:active { background-color: #2a5fc5; }
+.search-add-txt { color: #ffffff; font-size: 20px; font-weight: 600; }
+
+/* 加好友 / 加群 卡片 */
+.add-card-row { flex-direction: row; margin-bottom: 4px; }
+.add-card-btn { flex: 1; background-color: #2c3036; border-radius: 10px; padding-top: 14px; padding-bottom: 14px; padding-left: 8px; padding-right: 8px; margin-left: 6px; margin-right: 6px; align-items: center; }
+.add-card-btn:active { background-color: #34383f; }
+.add-card-txt { color: #f3f4f6; font-size: 15px; font-weight: 600; }
+.add-card-sub { color: #8f949d; font-size: 11px; margin-top: 5px; }
 .c-item { flex-direction: row; align-items: center; padding-top: 10px; padding-bottom: 10px; padding-left: 12px; padding-right: 12px; border-bottom-width: 0px; border-bottom-color: transparent; background-color: #1b1d22; }
 .c-active { background-color: #252930; }
 .c-av-wrap { width: 40px; height: 40px; border-radius: 20px; margin-right: 12px; flex-shrink: 0; overflow: hidden; }

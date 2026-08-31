@@ -113,7 +113,7 @@ export let IWARA_API_URL = '';
 
 // Chat / websocket URLs
 export let CHATY_API_URL = '';
-export const CHATY_AVATAR_URL = 'https://api.loliyc.com/avatar';
+export let CHATY_AVATAR_URL = '';
 export let CHATY_WS_URL = '';
 
 export function normalizeChatyAvatarUrl(candidate) {
@@ -124,7 +124,6 @@ export function normalizeChatyAvatarUrl(candidate) {
   var authority = authorityMatch[1];
   if (authority.indexOf('@') >= 0 || authority.indexOf('..') >= 0) return '';
   if (!/^(?:\[[0-9a-f:.]+\]|[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?)(?::[0-9]{1,5})?$/i.test(authority)) return '';
-  if (/^https:\/\/103\.40\.14\.174(?::27447)?\/avatar(?:[/?#]|$)/i.test(value)) return '';
   return value;
 }
 
@@ -169,6 +168,7 @@ function applyNetworkRouteConfig(mode) {
   XVIDS_API_URL = API_BASE_URL;
   IWARA_API_URL = API_BASE_URL;
   CHATY_API_URL = API_BASE_URL;
+  CHATY_AVATAR_URL = joinUrl(API_BASE_URL, '/avatar');
   CHATY_WS_URL = config.chatyWsUrl;
 }
 

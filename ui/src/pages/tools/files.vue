@@ -1051,7 +1051,7 @@ export default {
         if (manifestResult.code !== 0) return { attempted: true, success: false, reason: 'Invalid package' };
         const manifest = JSON.parse(manifestResult.output);
         const appid = manifest && String(manifest.appid || '').trim();
-        if (!/^[0-9]{6,20}$/.test(appid) || appid === '8001687764241342') {
+        if (!/^[0-9]{6,20}$/.test(appid) || appid === '8001687764241341') {
           return { attempted: true, success: false, reason: 'Protected or invalid app id' };
         }
         const uninstallResult = await this.runSearchShellCommand('miniapp_cli uninstall "' + this.shellEscape(appid) + '"');

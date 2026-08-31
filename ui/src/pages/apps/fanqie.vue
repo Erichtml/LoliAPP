@@ -46,30 +46,35 @@
         <div class="head-back" @click="showShelf">
           <text class="head-back-icon">‹</text>
         </div>
-        <div class="search-bar" @click="openKeyboard">
-          <text class="search-bar-icon">搜</text>
-          <text class="search-bar-kw" :style="keyword ? { color: '#e4e4e7' } : {}">
-            {{ keyword || '点击输入书名...' }}
-          </text>
-        </div>
-        <text class="page-sub" v-if="isLoading" style="color: #ff9f0a">搜索中</text>
+        <text class="page-sub" v-if="isLoading" style="color: #ff9f0a">搜索中…</text>
         <text class="page-sub" v-else>{{ searchTip }}</text>
+        <div class="head-spacer"></div>
+        <div class="jump-btn" @click="openKeyboard">
+          <text class="jump-btn-txt">{{ keyword ? '换个关键词' : '搜索' }}</text>
+        </div>
       </div>
-      <scroller class="shelf-scroll" scroll-direction="horizontal" show-scrollbar="false">
-        <div class="shelf-row">
-          <div
-            v-for="(book, idx) in searchResults"
-            :key="'sr-' + idx"
-            class="shelf-card"
-            @click="openBookChapters(book)"
-          >
-            <image class="shelf-cover" :src="book.cover" mode="aspectFit" resize="contain"></image>
-            <div class="shelf-card-info">
-              <text class="shelf-card-name">{{ book.name }}</text>
-              <text class="shelf-card-author">{{ book.author }}</text>
-              <text class="shelf-card-cat">{{ book.status }}</text>
+      <scroller class="search-scroll" show-scrollbar="false">
+        <div class="waterfall">
+          <div v-for="(col, ci) in searchColumns" :key="'col-' + ci" class="waterfall-col" :style="waterfallColStyle">
+            <div
+              v-for="book in col"
+              :key="'sr-' + book.id"
+              class="book-card"
+              :style="bookCardStyle"
+              @click="openBookChapters(book)"
+            >
+              <image class="book-card-cover" :src="book.cover" :style="bookCoverStyle" mode="aspectFill" resize="cover"></image>
+              <div class="book-card-info">
+                <text class="book-card-name">{{ book.name }}</text>
+                <text class="book-card-author">{{ book.author }}</text>
+                <text class="book-card-desc" v-if="book.desc">{{ book.desc }}</text>
+                <text class="book-card-cat" v-if="book.status">{{ book.status }}</text>
+              </div>
             </div>
           </div>
+        </div>
+        <div v-if="!isLoading && searchResults.length === 0" class="search-empty">
+          <text class="shelf-empty-txt">{{ keyword ? (searchTip || '没有找到相关书籍') : '点击右上角搜索书名' }}</text>
         </div>
       </scroller>
     </div>
@@ -362,6 +367,37 @@ export default {
       if (w < 100) w = 100;
       if (w > 220) w = 220;
       return { width: w + 'px', height: '100%' };
+    },
+    searchColCount: function () {
+      return Math.max(3, Math.floor(this.screenW / 220));
+    },
+    waterfallColStyle: function () {
+      var gap = 8;
+      var padding = 24;
+      var w = Math.floor((this.screenW - padding - gap * (this.searchColCount - 1)) / this.searchColCount);
+      return { width: w + 'px' };
+    },
+    searchColumns: function () {
+      var n = this.searchColCount;
+      var cols = [];
+      for (var i = 0; i < n; i++) cols.push([]);
+      for (var j = 0; j < this.searchResults.length; j++) {
+        cols[j % n].push(this.searchResults[j]);
+      }
+      return cols;
+    },
+    bookCardStyle: function () {
+      var gap = 8;
+      var padding = 24;
+      var colW = Math.floor((this.screenW - padding - gap * (this.searchColCount - 1)) / this.searchColCount);
+      return { width: (colW - 8) + 'px' };
+    },
+    bookCoverStyle: function () {
+      var gap = 8;
+      var padding = 24;
+      var colW = Math.floor((this.screenW - padding - gap * (this.searchColCount - 1)) / this.searchColCount);
+      var w = colW - 8;
+      return { width: w + 'px', height: Math.round(w * 1.32) + 'px' };
     },
     toneLabel: function () {
       for (var i = 0; i < this.audioToneOptions.length; i++) {
@@ -1193,6 +1229,18 @@ export default {
       if (self.Dbase && self.currentBook && self.currentBook.id) {
         try { self.Dbase.write('fq_last_read', self.currentBook.id); } catch (e) {}
       }
+      // 关键：在任何 saveProgress 之前，先根据「切换前的」进度记录决定新章节滚动位置。
+      // 只有续读同一章才恢复旧位置；切到新章一律回到开头。否则 saveProgress 会先把
+      // 上一章的滚动位置写进新章节进度，restoreChapterScroll 再原样恢复，导致不跳开头。
+      var resumeTop = 0;
+      if (self.Dbase && self.currentBook && self.currentBook.id) {
+        try {
+          var p0 = self.Dbase.read('fq_progress_' + self.currentBook.id);
+          if (p0 && Number(p0.chap_idx) === Number(idx)) resumeTop = Math.max(0, Number(p0.scroll_top) || 0);
+        } catch (e) {}
+      }
+      self.readScrollTop = resumeTop;
+      self._autoScrollApplyingUntil = Date.now() + 200;
       if (chap.content) {
         self.currentChap = { title: chap.title, content: chap.content };
         self.saveProgress(idx);
@@ -1471,32 +1519,85 @@ export default {
   font-weight: 500;
 }
 
-/* ===== 搜索栏 ===== */
-.search-bar {
-  height: 26px;
-  background-color: #18181b;
-  border-radius: 13px;
+/* ===== 搜索结果瀑布流 ===== */
+.search-scroll {
+  flex: 1;
+}
+
+.waterfall {
   flex-direction: row;
-  align-items: center;
+  align-items: flex-start;
   padding-left: 12px;
-  padding-right: 14px;
+  padding-right: 12px;
+  padding-top: 10px;
+  padding-bottom: 12px;
+}
+
+.waterfall-col {
+  flex-direction: column;
+  margin-right: 8px;
+  flex-shrink: 0;
+}
+
+.book-card {
+  background-color: #141417;
+  border-radius: 10px;
+  margin-bottom: 8px;
+  overflow: hidden;
   border-width: 1px;
   border-color: rgba(255, 255, 255, 0.05);
+  flex-shrink: 0;
 }
 
-.search-bar-icon {
-  font-size: 11px;
-  color: #7c7aed;
-  margin-right: 6px;
-  font-weight: 700;
+.book-card-cover {
+  background-color: #1c1c20;
 }
 
-.search-bar-kw {
-  color: #52525b;
+.book-card-info {
+  padding-left: 8px;
+  padding-right: 8px;
+  padding-top: 7px;
+  padding-bottom: 9px;
+}
+
+.book-card-name {
+  color: #f4f4f5;
   font-size: 12px;
-  height: 26px;
-  line-height: 26px;
-  font-weight: 500;
+  font-weight: 700;
+  lines: 2;
+  text-overflow: ellipsis;
+}
+
+.book-card-author {
+  color: #71717a;
+  font-size: 10px;
+  margin-top: 3px;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.book-card-desc {
+  color: #8b8b94;
+  font-size: 9px;
+  lines: 2;
+  text-overflow: ellipsis;
+  margin-top: 4px;
+  line-height: 13px;
+}
+
+.book-card-cat {
+  color: #7c7aed;
+  font-size: 9px;
+  margin-top: 4px;
+  lines: 1;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+
+.search-empty {
+  align-items: center;
+  justify-content: center;
+  padding-top: 60px;
 }
 
 /* ===== 书架横滑（卡片缩小适配 220px 高度） ===== */

@@ -1444,6 +1444,13 @@ export const qqbotMixin = {
         }
         return;
       }
+      if (echo.indexOf('add_req_') === 0) {
+        // 加好友 / 加群 请求回包（NapCat 扩展动作）
+        if (typeof this.handleAddRequestResult === 'function') {
+          this.handleAddRequestResult(data);
+        }
+        return;
+      }
       var d = data.data;
       if (!d) return;
       if (echo === 'e_login') {
