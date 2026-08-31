@@ -112,7 +112,7 @@
           <text class="section-title">线路选择</text>
           <div class="card">
             <div v-for="(option, index) in networkRouteOptions" :key="option.value">
-              <div class="item" @click="selectNetworkRoute(option.value)">
+              <div class="item" :class="{ 'item-disabled': option.disabled }" @click="option.disabled ? null : selectNetworkRoute(option.value)">
                 <div class="item-body">
                   <text class="item-title">{{ option.label }}</text>
                   <text class="item-subtitle">{{ option.desc }}</text>
@@ -762,7 +762,10 @@ export default {
       networkRouteOptions: NETWORK_ROUTE_OPTIONS.map(option => ({
         value: option.value,
         label: option.label,
-        desc: option.value === 'cdn_cn2' ? '适合电信 / CN2 网络环境' : (option.value === 'suqian_bgp' ? '国内直连访问节点' : '默认推荐，适合大多数网络环境')
+        desc: option.value === 'chongqing'
+          ? '当前固定线路（默认）'
+          : (option.value === 'cdn_cn2' ? '适合电信 / CN2 网络环境' : '默认推荐，适合大多数网络环境'),
+        disabled: option.value !== 'chongqing'
       })),
       adaptationConfigs: {
         networkRouteMode: ACTIVE_NETWORK_ROUTE_MODE,
@@ -1493,10 +1496,9 @@ export default {
     },
 
 
-    normalizeNetworkRouteMode(mode) {
-      if (mode === 'cdn_cn2') return 'cdn_cn2';
-      if (mode === 'suqian_bgp') return 'suqian_bgp';
-      return 'direct';
+    normalizeNetworkRouteMode() {
+      // 固定为重庆线路，其余线路仅作展示且不可切换
+      return 'chongqing';
     },
 
     getNetworkRouteLabel(mode) {
@@ -1506,7 +1508,7 @@ export default {
           return this.networkRouteOptions[i].label;
         }
       }
-      return '香港三网直连（CN2+CMI+CUG）';
+      return '重庆电信专线';
     },
 
     selectNetworkRoute(mode) {
@@ -2295,6 +2297,8 @@ export default {
 .card { background-color: #1c1c1e; border-radius: 22px; overflow: hidden; }
 .item { flex-direction: row; align-items: center; padding: 14px 16px; }
 .item:active { background-color: #2c2c2e; }
+.item-disabled { opacity: 0.45; }
+.item-disabled:active { background-color: #1c1c1e; }
 .icon-box { width: 28px; height: 28px; border-radius: 7px; align-items: center; justify-content: center; margin-right: 14px; }
 .icon-img { width: 16px; height: 16px; }
 .item-body { flex: 1; justify-content: center; }

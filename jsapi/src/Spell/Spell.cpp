@@ -707,8 +707,21 @@ private:
                     if (stopWorker_.load()) { workerRunning_.store(false); return; }
                     jobCv_.wait(lock);
                 }
-                job = jobs_.front();
-                jobs_.pop_front();
+                // 调度策略：按键类任务（processKey/select/changePage/clear）优先出队，
+                // 保证打字状态回推不被慢 search 拖延；队列里连续多个过期 search
+                // 只保留最后一个（去抖），避免无效的全量查询空转。
+                bool hasKeyJob = false;
+                for (const auto& pending : jobs_) {
+                    if (pending.kind != 4) { hasKeyJob = true; break; }
+                }
+                if (hasKeyJob) {
+                    for (auto iter = jobs_.begin(); iter != jobs_.end(); ++iter) {
+                        if (iter->kind != 4) { job = std::move(*iter); jobs_.erase(iter); break; }
+                    }
+                } else {
+                    job = std::move(jobs_.back());
+                    jobs_.clear();
+                }
             }
             bool handled = false;
             {
