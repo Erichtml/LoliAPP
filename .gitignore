@@ -17,3 +17,6 @@ ui/package.json
 ui/pnpm-lock.yaml
 ui/src/pages/apps/qqbot.py
 ui/src/pages/apps/chaty.py
+
+# 调试辅助脚本
+.dbg
