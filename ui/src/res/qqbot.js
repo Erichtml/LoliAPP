@@ -1060,6 +1060,14 @@ export const qqbotMixin = {
       });
     },
 
+    // relay 回执协议：连接 URL 自动补 ack=1（旧配置存的地址没有该参数）
+    ensureRelayAckParam: function (url) {
+      var s = String(url || '');
+      if (!/relay\.loliyc\.com/i.test(s)) return s;
+      if (/[?&]ack=1([&#]|$)/i.test(s)) return s;
+      return s + (s.indexOf('?') > -1 ? '&' : '?') + 'ack=1';
+    },
+
     connectWS: function () {
       var normalizedUrl = String(this.wsUrl || '').trim();
       if (!/^wss?:\/\//i.test(normalizedUrl)) {
@@ -1087,7 +1095,7 @@ export const qqbotMixin = {
         return;
       }
       this.disconnectWS(false);
-      var url = this.wsUrl;
+      var url = this.ensureRelayAckParam(this.wsUrl);
       if (this.wsToken && !/[?&]access_token=/i.test(url)) url += (url.indexOf('?') > -1 ? '&' : '?') + 'access_token=' + encodeURIComponent(this.wsToken);
       this.wsManualStop = false;
       this.wsState = this.wsRetryIndex > 0 ? 'reconnecting' : 'connecting';
@@ -1323,6 +1331,7 @@ export const qqbotMixin = {
 
     onData: function (data) {
       if (!data) return;
+      if (data.post_type === 'message_batch') { this.handleMessageBatch(data); return; }
       if (data.post_type === 'relay') { this.handleRelayMessage(data); return; }
       if (data.post_type === 'meta_event') {
         if (data.meta_event_type === 'lifecycle' && data.self_id) {
@@ -1333,6 +1342,23 @@ export const qqbotMixin = {
       }
       if (data.echo) { this.handleEcho(data); return; }
       if (data.post_type === 'message') { this.handleIncomingMsg(data); return; }
+    },
+
+    // ---- 回执确认协议（对齐 chaty.cpp message_batch + msg_ack）----
+    // 服务端发 message_batch（batch_id + messages[]），客户端先回 msg_ack
+    // 再分发；服务端 5s 未收到回执会重发，杜绝消息丢包。
+    handleMessageBatch: function (data) {
+      var batchId = data.batch_id;
+      var messages = data.messages;
+      if (!Array.isArray(messages)) return;
+      // 先回执再分发（与 chaty.cpp 一致，收到即确认，宁可重复不可丢失）
+      this.wsSend({
+        action: 'msg_ack',
+        params: { batch_id: String(batchId), count: messages.length }
+      });
+      for (var i = 0; i < messages.length; i++) {
+        try { this.onData(messages[i]); } catch (e) {}
+      }
     },
 
     handleRelayMessage: function (data) {
@@ -2172,7 +2198,7 @@ export const qqBgMixin = {
           return;
         }
 
-        var url = String(config.wsUrl).trim();
+        var url = this.ensureRelayAckParam(String(config.wsUrl).trim());
         if (config.wsToken) {
           if (!/[?&]access_token=/i.test(url)) url += (url.indexOf('?') > -1 ? '&' : '?') + 'access_token=' + encodeURIComponent(config.wsToken);
         }
@@ -2394,6 +2420,7 @@ export const qqBgMixin = {
           }
           return;
         }
+        if (data.post_type === 'message_batch') { this.handleQQBgBatch(data); return; }
         if (data.post_type === 'message') { this.handleQQBgMessage(data); return; }
         if (data.post_type === 'relay') { this.handleQQBgRelay(data); return; }
         if (data.echo) { this.handleQQBgEcho(data); return; }
@@ -2531,6 +2558,24 @@ export const qqBgMixin = {
           db.write('ob_chat_list', chatList);
         }
       } catch (e) {}
+    },
+
+    // 后台引擎的回执确认：收到 message_batch 先回 msg_ack 再逐条分发
+    handleQQBgBatch: function (data) {
+      var batchId = data.batch_id;
+      var messages = data.messages;
+      if (!Array.isArray(messages)) return;
+      if (this.qqBgWs && this.qqBgConnected) {
+        try {
+          this.qqBgWs.send(JSON.stringify({
+            action: 'msg_ack',
+            params: { batch_id: String(batchId), count: messages.length }
+          }));
+        } catch(e) {}
+      }
+      for (var i = 0; i < messages.length; i++) {
+        try { this.handleQQBgEvent({ type: 'message', data: JSON.stringify(messages[i]) }); } catch (e) {}
+      }
     },
 
     handleQQBgMessage: function (data) {

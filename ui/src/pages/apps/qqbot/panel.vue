@@ -313,7 +313,7 @@ export default {
 
     // ---------- 配置读写 ----------
     buildWsUrl: function (key) {
-      return RELAY_WS_PREFIX + '?access_key=' + encodeURIComponent(String(key || '').trim()) + '&role=client';
+      return RELAY_WS_PREFIX + '?access_key=' + encodeURIComponent(String(key || '').trim()) + '&role=client&ack=1';
     },
     extractKeyFromWs: function (url) {
       try {
