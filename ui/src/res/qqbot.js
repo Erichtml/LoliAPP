@@ -1063,7 +1063,7 @@ export const qqbotMixin = {
     // relay 回执协议：连接 URL 自动补 ack=1（旧配置存的地址没有该参数）
     ensureRelayAckParam: function (url) {
       var s = String(url || '');
-      if (!/relay\.loliyc\.com/i.test(s)) return s;
+      if (!/relay\.loliyo\.cc/i.test(s) && !/relay\.loliyc\.com/i.test(s)) return s;
       if (/[?&]ack=1([&#]|$)/i.test(s)) return s;
       return s + (s.indexOf('?') > -1 ? '&' : '?') + 'ack=1';
     },

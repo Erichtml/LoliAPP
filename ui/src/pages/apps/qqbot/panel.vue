@@ -175,7 +175,7 @@
       </div>
 
       <div class="foot-note">
-        <text class="foot-note-txt">砂糖云中转 · relay.loliyc.com · 由 LoliAPP 接入</text>
+        <text class="foot-note-txt">砂糖云中转 · relay.loliyo.cc · 由 LoliAPP 接入</text>
       </div>
     </scroller>
   </div>
@@ -184,8 +184,8 @@
 <script>
 import { openKeyboard } from '../../../res/base.js';
 
-const RELAY_BASE = 'https://relay.loliyc.com';
-const RELAY_WS_PREFIX = 'wss://relay.loliyc.com/ws';
+const RELAY_BASE = 'https://relay.loliyo.cc';
+const RELAY_WS_PREFIX = 'wss://relay.loliyo.cc/ws';
 
 export default {
   name: 'qqbot_panel',
