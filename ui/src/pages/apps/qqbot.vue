@@ -1217,7 +1217,7 @@ export default {
       return '';
     },
     isRelayWsUrl: function () {
-      return /relay\.loliyc\.com/i.test(String(this.wsUrl || ''));
+      return /relay\.loliyo\.cc/i.test(String(this.wsUrl || '')) || /relay\.loliyc\.com/i.test(String(this.wsUrl || ''));
     },
     openRelayPanel: function () {
       if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.navTo === 'function') {
