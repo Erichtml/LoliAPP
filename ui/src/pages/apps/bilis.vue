@@ -353,7 +353,7 @@
     <!-- 视频详情弹窗（全屏：左列信息+按钮，右列滚动评论区） -->
     <div v-if="showModal" class="ov" @click="eatEvent" @tap="eatEvent">
       <div class="pn pn-full">
-        <div class="dt-left" :class="{ 'dt-left-embed': !!embeddedVideo }">
+        <div ref="dtLeft" class="dt-left" :class="{ 'dt-left-embed': !!embeddedVideo }">
           <!-- ★ 内嵌播放器已提至页面根层（见根层 <video-player>，与 .ov 弹窗平级），此处仅保留占位以维持左半屏布局 -->
           <div v-if="embeddedVideo" class="dt-cover-wrap" :style="detailCoverStyle"></div>
           <div v-else class="dt-cover-wrap" :style="detailCoverStyle" @click="onDetailCoverActivate" @tap="onDetailCoverActivate">
@@ -698,6 +698,7 @@ export default {
       bCtrlShowPagePicker: false,
       bCtrlHideTimer: null,
       biliFullscreen: false,
+      embedLeftWidth: 0,
       biliPlayIconPlay: require('../../res/video/play.png'),
       biliPlayIconPause: require('../../res/video/bf.png'),
       bCtrlState: {
@@ -837,7 +838,16 @@ export default {
     embeddedVideoRect: function () {
       var w = Math.max(1, Number(this.screenWidth) || 960);
       var h = Math.max(1, Number(this.screenHeight) || 280);
-      var leftW = this.biliFullscreen ? w : Math.max(1, w - 280);
+      var leftW;
+      if (this.biliFullscreen) {
+        leftW = w;
+      } else if (Number(this.embedLeftWidth) > 0) {
+        // ★ 实测 .dt-left 渲染宽度：936 设备 screenWidth≈视口宽；966 设备 getScreenSize
+        //   返回物理宽比视口宽约 30px，w-280 会超出右栏遮住 UI，必须用实测值
+        leftW = this.embedLeftWidth;
+      } else {
+        leftW = Math.max(1, w - 280);
+      }
       return { top: 0, left: 0, width: leftW, height: h };
     },
     // ★ 内嵌播放器：页面根持有的 native 视频 hole（固定定位 + 高于弹窗遮罩9999）。
@@ -2806,6 +2816,7 @@ export default {
       this.stopBiliDanmakuSync();
       // ★ 修复黑屏：先复位全屏状态（防止 root hole 按全屏尺寸残留 native 视频面）
       this.biliFullscreen = false;
+      this.embedLeftWidth = 0;
       // ★ 先把 hole 泊车到 1x1 离屏，触发框架重绘原矩形（愈合 alpha=0 区域）
       this.embeddedHoleParked = true;
       // ★ 再停原生管线（stop 内部等待状态迁移完成会阻塞，延后一拍让界面更新先渲染）
@@ -2919,6 +2930,8 @@ export default {
       var self = this;
       if (this.bCtrlHideTimer) clearTimeout(this.bCtrlHideTimer);
       this.bCtrlHideTimer = setTimeout(function () { self.bCtrlShow = false; }, 2500);
+      // ★ 退出全屏后右栏恢复显示，左栏宽度变化，重新实测
+      setTimeout(function () { self.measureEmbedLeftWidth(); }, 100);
     },
     biliSeekChanging: function (e) {
       var vp = this.biliGetPlayer(); if (!vp) return;
@@ -2948,6 +2961,22 @@ export default {
         }
       } catch (e) {}
       return false;
+    },
+
+    // ★ 实测详情弹窗左栏(.dt-left)实际渲染宽度：不同设备物理/逻辑像素比不同，
+    //   getScreenSize 返回的物理宽度不能直接减右栏宽度，否则播放器会遮住右栏
+    measureEmbedLeftWidth: function () {
+      var self = this;
+      try {
+        var dom = (typeof weex !== 'undefined' && weex.requireModule) ? weex.requireModule('dom') : null;
+        if (!dom || !dom.getComponentRect || !self.$refs.dtLeft) return;
+        dom.getComponentRect(self.$refs.dtLeft, function (res) {
+          if (res && res.result === 'success' && res.size && res.size.width > 0) {
+            var measured = Math.floor(Number(res.size.width));
+            if (measured > 0) self.embedLeftWidth = measured;
+          }
+        });
+      } catch (e) {}
     },
 
     startEmbeddedPlayback: function (v, playUrl, extraOpts) {
@@ -3004,6 +3033,8 @@ export default {
         autoNext = extraOpts.autoNext;
       }
       self.embeddedVideo = { path: playUrl, title: v.title || '', autoNext: autoNext };
+      // ★ 弹窗渲染完成后实测左栏宽度（966 设备 w-280 会超出右栏，必须用实测值）
+      setTimeout(function () { self.measureEmbedLeftWidth(); }, 120);
       try { console.warn('[bili-embed] start embedded, bvid=' + (v.bvid || '') + ' url=' + String(playUrl).substring(0, 60)); } catch (e) {}
       self.startBiliDanmakuSync();
     },

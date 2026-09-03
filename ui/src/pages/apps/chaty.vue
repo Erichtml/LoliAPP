@@ -2,30 +2,47 @@
   <div class="app">
     <!-- 侧边栏 -->
     <div class="sidebar">
-      <div class="side-header">
-        <div class="user-row">
-          <div class="avatar-wrap">
-            <image class="avatar-img-s" v-if="getAvatarUrl('private', selfId, selfAvatar)" :src="getAvatarUrl('private', selfId, selfAvatar)" @error="onChatyAvatarError('private', selfId, selfAvatar)"></image>
-            <div class="avatar-small" v-else>
-              <text class="av-char">?</text>
-            </div>
-            <div :class="['status-dot', wsConnected ? 'status-online' : 'status-offline']"></div>
+      <!-- 左侧竖列导航 -->
+      <div class="nav-rail">
+        <div class="rail-av-wrap">
+          <image class="avatar-img-s" v-if="getAvatarUrl('private', selfId, selfAvatar)" :src="getAvatarUrl('private', selfId, selfAvatar)" @error="onChatyAvatarError('private', selfId, selfAvatar)"></image>
+          <div class="avatar-small" v-else>
+            <text class="av-char">?</text>
           </div>
-          <text class="nick-text">{{ selfNick || '未连接' }}</text>
+          <div :class="['status-dot', wsConnected ? 'status-online' : 'status-offline']"></div>
         </div>
-        <div class="hdr-btns">
-          <div class="hdr-btn" @click="showSettings = true">
-            <image class="hdr-btn-icon" :src="require('../../res/svg/setting.png')" style="height: 20px; width: 20px"></image>
-          </div>
-          <div class="hdr-btn" @click="refreshData">
-            <image class="hdr-btn-icon" :src="require('../../res/svg/refresh.png')" style="height: 16px; width: 16px"></image>
-          </div>
+
+        <div :class="['rail-item', activeTab === 'chats' ? 'rail-active' : '']" @click="activeTab = 'chats'">
+          <text :class="['rail-txt', activeTab === 'chats' ? 'rail-txt-active' : '']">消息</text>
+        </div>
+        <div :class="['rail-item', activeTab === 'groups' ? 'rail-active' : '']" @click="activeTab = 'groups'">
+          <text :class="['rail-txt', activeTab === 'groups' ? 'rail-txt-active' : '']">群组</text>
+        </div>
+        <div :class="['rail-item', activeTab === 'contacts' ? 'rail-active' : '']" @click="activeTab = 'contacts'">
+          <text :class="['rail-txt', activeTab === 'contacts' ? 'rail-txt-active' : '']">好友</text>
+        </div>
+
+        <div class="rail-spacer"></div>
+
+        <div class="rail-item rail-set-btn" @click="showSettings = true">
+          <image class="rail-set-icon" :src="require('../../res/svg/setting.png')"></image>
         </div>
       </div>
 
-      <scroller class="contact-scroller">
+      <div class="side-main">
+        <!-- 顶部搜索栏 -->
+        <div class="search-topbar">
+          <div class="search-box" @click="openSearchKeyboard">
+            <text :class="['search-box-txt', searchText ? 'search-box-txt-active' : '']">{{ searchText || '搜索' }}</text>
+          </div>
+          <div class="search-add-btn" v-if="isSearching" @click="clearSearchFilter">
+            <text class="search-add-txt">×</text>
+          </div>
+        </div>
+
+        <scroller class="contact-scroller">
         <div v-if="activeTab === 'chats'">
-          <div v-for="(c, i) in chatList" :key="'chat_' + c.type + '_' + c.id"
+          <div v-for="(c, i) in filteredChatList" :key="'chat_' + c.type + '_' + c.id"
                :class="['c-item', isCurrent(c) ? 'c-active' : '']"
                @click="selectChat(c)">
             <div class="c-av-wrap">
@@ -45,13 +62,13 @@
               <text class="badge-t">{{ c.unread > 99 ? '99+' : c.unread }}</text>
             </div>
           </div>
-          <div v-if="chatList.length === 0" class="empty-hint">
-            <text class="empty-t">{{ loadingHistory ? '加载中...' : '暂无会话' }}</text>
+          <div v-if="filteredChatList.length === 0" class="empty-hint">
+            <text class="empty-t">{{ loadingHistory ? '加载中...' : (isSearching ? '没有匹配的会话' : '暂无会话') }}</text>
           </div>
         </div>
 
         <div v-if="activeTab === 'groups'">
-          <div v-for="(g, i) in groupList" :key="'group_' + g.group_id" class="c-item" @click="openGroup(g)">
+          <div v-for="(g, i) in filteredGroupList" :key="'group_' + g.group_id" class="c-item" @click="openGroup(g)">
             <div class="c-av-wrap">
               <image class="c-av-img" v-if="getAvatarUrl('group', g.group_id, g.avatar || g.group_avatar)" :src="getAvatarUrl('group', g.group_id, g.avatar || g.group_avatar)" @error="onChatyAvatarError('group', g.group_id, g.avatar || g.group_avatar)"></image>
               <div class="c-av-placeholder" v-else><text class="c-av-placeholder-text">{{ getChatyAvatarInitial(g.group_name) }}</text></div>
@@ -61,8 +78,8 @@
               <text class="c-preview">{{ g.member_count ? g.member_count + ' 位成员' : '' }} · {{ g.group_id }}</text>
             </div>
           </div>
-          <div v-if="groupList.length === 0" class="empty-hint">
-            <text class="empty-t">暂无群组</text>
+          <div v-if="filteredGroupList.length === 0" class="empty-hint">
+            <text class="empty-t">{{ isSearching ? '没有匹配的群组' : '暂无群组' }}</text>
           </div>
         </div>
 
@@ -70,7 +87,7 @@
           <div class="online-count-bar" v-if="friendList.length > 0">
             <text class="online-count-text">在线 {{ onlineCount }} / {{ totalCount || friendList.length }} 人</text>
           </div>
-          <div v-for="(f, i) in sortedFriendList" :key="'friend_' + f.user_id" :class="['c-item', selectedContact && selectedContact.user_id === f.user_id ? 'c-active' : '']" @click="selectContact(f)" :style="{ opacity: f._online ? 1 : 0.7 }">
+          <div v-for="(f, i) in filteredFriendList" :key="'friend_' + f.user_id" :class="['c-item', selectedContact && selectedContact.user_id === f.user_id ? 'c-active' : '']" @click="selectContact(f)" :style="{ opacity: f._online ? 1 : 0.7 }">
             <div class="c-av-wrap">
               <image class="c-av-img" v-if="getAvatarUrl('private', f.user_id, f.avatar)" :src="getAvatarUrl('private', f.user_id, f.avatar)" @error="onChatyAvatarError('private', f.user_id, f.avatar)"></image>
               <div class="c-av-placeholder" v-else><text class="c-av-placeholder-text">{{ getChatyAvatarInitial(f.remark || f.nickname) }}</text></div>
@@ -84,22 +101,11 @@
               <text class="c-preview">{{ formatFriendStatusText(f) }}</text>
             </div>
           </div>
-          <div v-if="friendList.length === 0" class="empty-hint">
-            <text class="empty-t">暂无联系人</text>
+          <div v-if="filteredFriendList.length === 0" class="empty-hint">
+            <text class="empty-t">{{ isSearching ? '没有匹配的好友' : '暂无好友' }}</text>
           </div>
         </div>
       </scroller>
-
-      <div class="tabs tabs-bottom">
-        <div :class="['tab-item', activeTab === 'chats' ? 'tab-active' : '']" @click="activeTab = 'chats'">
-          <text :class="['tab-txt', activeTab === 'chats' ? 'tab-txt-active' : '']">消息</text>
-        </div>
-        <div :class="['tab-item', activeTab === 'groups' ? 'tab-active' : '']" @click="activeTab = 'groups'">
-          <text :class="['tab-txt', activeTab === 'groups' ? 'tab-txt-active' : '']">群组</text>
-        </div>
-        <div :class="['tab-item', activeTab === 'contacts' ? 'tab-active' : '']" @click="activeTab = 'contacts'">
-          <text :class="['tab-txt', activeTab === 'contacts' ? 'tab-txt-active' : '']">联系人</text>
-        </div>
       </div>
     </div>
 
@@ -563,6 +569,7 @@ export default {
     return {
       showSettings: false,
       showChatSettings: false,
+      searchText: '',
       viewerVisible: false,
       viewerImageUrl: '',
       screenWidth: DEFAULT_SCREEN_WIDTH,
@@ -629,6 +636,36 @@ export default {
         if (a._online && !b._online) return -1;
         if (!a._online && b._online) return 1;
         return 0;
+      });
+    },
+    isSearching: function () {
+      return String(this.searchText || '').trim().length > 0;
+    },
+    filteredChatList: function () {
+      var kw = String(this.searchText || '').trim().toLowerCase();
+      if (!kw) return this.chatList || [];
+      return (this.chatList || []).filter(function (c) {
+        var name = String((c && c.name) || '').toLowerCase();
+        var id = String((c && c.id) || '');
+        return name.indexOf(kw) >= 0 || id.indexOf(kw) >= 0;
+      });
+    },
+    filteredGroupList: function () {
+      var kw = String(this.searchText || '').trim().toLowerCase();
+      if (!kw) return this.groupList || [];
+      return (this.groupList || []).filter(function (g) {
+        var name = String((g && g.group_name) || '').toLowerCase();
+        var id = String((g && g.group_id) || '');
+        return name.indexOf(kw) >= 0 || id.indexOf(kw) >= 0;
+      });
+    },
+    filteredFriendList: function () {
+      var kw = String(this.searchText || '').trim().toLowerCase();
+      if (!kw) return this.sortedFriendList || [];
+      return (this.sortedFriendList || []).filter(function (f) {
+        var name = String((f && (f.remark || f.nickname)) || '').toLowerCase();
+        var id = String((f && f.user_id) || '');
+        return name.indexOf(kw) >= 0 || id.indexOf(kw) >= 0;
       });
     },
     displayPresenceUser: function () {
@@ -1109,6 +1146,16 @@ export default {
     saveChatListToDB: function () {
       if (!this.$qqDbase || !this.dbInitialized) return;
       try { this.$qqDbase.write(CHATY_DB_KEY_CHAT_LIST, this.chatList); } catch (e) {}
+    },
+    openSearchKeyboard: function () {
+      var self = this;
+      self.callKeyboard(self.searchText, function (val) {
+        if (val === undefined || val === null) return; // 取消则保持现状
+        self.searchText = String(val).trim();
+      });
+    },
+    clearSearchFilter: function () {
+      this.searchText = '';
     },
     refreshData: function () {
       this.resetForegroundSessionState();
@@ -2077,7 +2124,7 @@ export default {
 .app { flex: 1; height: 100%; background-color: #15171b; flex-direction: row; }
 
 /* ========== Sidebar ========== */
-.sidebar { width: 240px; height: 100%; background-color: #1b1d22; flex-direction: column; border-right-width: 0px; border-right-color: transparent; }
+.sidebar { width: 300px; height: 100%; background-color: #1b1d22; flex-direction: row; border-right-width: 0px; border-right-color: transparent; }
 .side-header { height: 50px; flex-direction: row; align-items: center; justify-content: space-between; padding-left: 12px; padding-right: 12px; border-bottom-width: 0px; border-bottom-color: transparent; flex-shrink: 0; background-color: #202329; }
 .user-row { flex-direction: row; align-items: center; flex: 1; }
 .avatar-wrap { width: 32px; height: 32px; margin-right: 10px; position: relative; }
@@ -2087,6 +2134,25 @@ export default {
 .status-dot { width: 10px; height: 10px; border-radius: 5px; position: absolute; bottom: 0px; right: 0px; border-width: 0px; border-color: transparent; }
 .status-online { background-color: #22c55e; }
 .status-offline { background-color: #f97316; }
+
+.nav-rail { width: 64px; height: 100%; background-color: #202329; flex-direction: column; align-items: center; padding-top: 14px; padding-bottom: 14px; flex-shrink: 0; }
+.rail-av-wrap { width: 32px; height: 32px; position: relative; margin-bottom: 18px; }
+.rail-item { width: 56px; height: 40px; border-radius: 8px; justify-content: center; align-items: center; margin-top: 2px; }
+.rail-active { background-color: #252930; }
+.rail-txt { color: #8f949d; font-size: 14px; font-weight: 500; }
+.rail-txt-active { color: #3c82f6; font-weight: 600; }
+.rail-spacer { flex: 1; }
+.rail-set-btn { margin-top: 0px; }
+.rail-set-icon { width: 20px; height: 20px; opacity: 0.6; }
+
+.side-main { flex: 1; flex-direction: column; }
+.search-topbar { flex-direction: row; align-items: center; padding-top: 10px; padding-bottom: 8px; padding-left: 10px; padding-right: 10px; }
+.search-box { flex: 1; height: 32px; background-color: #26292f; border-radius: 8px; justify-content: center; padding-left: 12px; padding-right: 12px; }
+.search-box-txt { color: #7f858f; font-size: 13px; lines: 1; text-overflow: ellipsis; }
+.search-box-txt-active { color: #f3f4f6; }
+.search-add-btn { width: 32px; height: 32px; border-radius: 8px; background-color: #2f6fe4; justify-content: center; align-items: center; margin-left: 8px; flex-shrink: 0; }
+.search-add-btn:active { background-color: #2a5fc5; }
+.search-add-txt { color: #ffffff; font-size: 20px; font-weight: 600; }
 .nick-text { color: #f3f4f6; font-size: 15px; font-weight: 600; width: 100px; lines: 1; text-overflow: ellipsis; }
 
 .hdr-btns { flex-direction: row; }

@@ -3516,6 +3516,11 @@ export const chatyBgMixin = {
       var newToken = cookie || config.transportMac || config.selfId || '';
       var oldToken = String(config.wsToken || '');
       if (oldToken === newToken) return;
+      // ★ 写入前验证：该 cookie 刚被后台鉴权拒绝（无效/过期），不再写回，直接清登录态回退 MAC 身份
+      if (cookie && this._chatyBgCookieRejected && cookie === this._chatyBgCookieRejected) {
+        this._chatyBgFallbackFromCookie('refresh_chaty_bg_cookie_rejected');
+        return;
+      }
       writeChatyConfig(this.$chatyBgDbase, {
         wsToken: newToken,
         sugarAuth: !!cookie
@@ -3532,6 +3537,48 @@ export const chatyBgMixin = {
           force: true
         });
       } catch (e) {}
+    },
+
+    // ★ 砂糖云 cookie 失效回退：鉴权被拒且当前为 cookie 登录（ck- 前缀）时，
+    // 清除 sys_login_session，wsToken 回退本机 MAC 身份（sugarAuth=false），
+    // 重置重连状态立即重连，避免后台引擎拿无效 cookie 无限重连。
+    // 返回 true 表示已执行 cookie 回退；返回 false 表示非 cookie 登录，无需处理。
+    _chatyBgFallbackFromCookie: function (reason) {
+      var config = this.$chatyBgDbase ? readChatyConfig(this.$chatyBgDbase) : {};
+      var token = String(config.wsToken || '');
+      if (token.indexOf('ck-') !== 0) return false; // 非 cookie 登录，无需回退
+      this._chatyBgCookieRejected = token;
+      if (typeof this.logDesktopTrace === 'function') {
+        this.logDesktopTrace('chaty_cookie_auth_fallback', String(reason || 'auth_rejected').slice(0, 40));
+      }
+      this.appendChatyStartupLog('cookie_auth_fallback', {
+        native: !!this.$chatyBgChaty,
+        reason: String(reason || 'auth_rejected').slice(0, 40)
+      });
+      // 1) 清除砂糖云登录态（与前台 logout 一致）
+      if (this.$chatyBgDbase && typeof this.$chatyBgDbase.write === 'function') {
+        try { this.$chatyBgDbase.write('sys_login_session', null); } catch (e) {}
+      }
+      // 2) wsToken 回退本机 MAC 身份，sugarAuth=false
+      var fallbackToken = config.transportMac || config.selfId || '';
+      writeChatyConfig(this.$chatyBgDbase, {
+        wsToken: fallbackToken,
+        sugarAuth: false
+      });
+      // 3) native 引擎同步更新 token
+      if (this.$chatyBgChaty && typeof this.$chatyBgChaty.updateConfig === 'function') {
+        try { this.$chatyBgChaty.updateConfig({ token: fallbackToken, sugarAuth: false }); } catch (e) {}
+      }
+      // 4) 重置重连状态并立即重连（force 走 handleChatyBgCommand 的 connect 分支）
+      this.resetChatyReconnectState();
+      try {
+        this._notifyBgEngine('connect', {
+          wsUrl: config.wsUrl || '',
+          wsToken: fallbackToken,
+          force: true
+        });
+      } catch (e) {}
+      return true;
     },
 
     handleChatyBgCommand: function (e) {
@@ -4252,6 +4299,8 @@ export const chatyBgMixin = {
           if (!ok) {
             this.appendChatyStartupLog('auth_rejected', { native: false, retcode: Number(data.retcode) });
             this.handleChatyBgDisconnect();
+            // ★ 砂糖云 cookie 失效回退：无效 cookie 不再重连，清登录态回退 MAC 身份立即重连
+            this._chatyBgFallbackFromCookie('auth_rejected');
             return;
           }
           this._chatyBgTransportReady = true;
@@ -4269,6 +4318,8 @@ export const chatyBgMixin = {
             if (!pwOk) {
               self.appendChatyStartupLog('auth_password_rejected', { native: false, retcode: Number(resp && resp.retcode) });
               self.handleChatyBgDisconnect();
+              // ★ 砂糖云 cookie 失效回退：无效 cookie 不再重连，清登录态回退 MAC 身份立即重连
+              self._chatyBgFallbackFromCookie('auth_password_rejected');
               return;
             }
             try {
