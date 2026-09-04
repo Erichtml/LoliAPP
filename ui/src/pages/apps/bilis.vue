@@ -207,6 +207,9 @@
                   <div class="vb">
                     <text class="vt">{{ v.title }}</text>
                     <text class="va">{{ v.author || '' }}</text>
+                    <div class="pl-add-btn" @click.stop="openPlaylistPicker(v)" @tap.stop="openPlaylistPicker(v)">
+                      <text class="pl-add-btn-txt">加入歌单</text>
+                    </div>
                   </div>
                 </div>
                 <div v-if="row.length <= 2" class="vc vph" :style="cardBoxStyle3(row.length)"></div>
@@ -607,6 +610,26 @@
     </div>
 
     <!-- 登录弹窗 (已移除) -->
+
+    <!-- 加入歌单弹层 -->
+    <div v-if="showPlaylistPicker" class="pl-overlay" @click="closePlaylistPicker" @tap="closePlaylistPicker">
+      <div class="pl-sheet" @click.stop="eatEvent" @tap.stop="eatEvent">
+        <text class="pl-sheet-title">加入歌单</text>
+        <scroller v-if="playlists.length" class="pl-sheet-scroll" scroll-direction="vertical">
+          <div v-for="pl in playlists" :key="pl.id" class="pl-item" @click="onPlaylistItemClick(pl)" @tap="onPlaylistItemClick(pl)">
+            <text class="pl-item-name">{{ pl.name }}</text>
+            <text class="pl-item-count">{{ totalPlaylistSongs(pl) }} 首</text>
+          </div>
+        </scroller>
+        <div v-else class="pl-empty"><text class="pl-empty-txt">暂无歌单，先新建一个吧</text></div>
+        <div class="pl-new-btn" @click="onCreatePlaylistClick" @tap="onCreatePlaylistClick">
+          <text class="pl-new-btn-txt">+ 新建歌单</text>
+        </div>
+        <div class="pl-cancel-btn" @click="closePlaylistPicker" @tap="closePlaylistPicker">
+          <text class="pl-cancel-btn-txt">取消</text>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -615,10 +638,12 @@ import { BILI_API_URL, openKeyboard } from '../../res/base.js';
 import { clearDesktopActivity, markDesktopActivity } from '../../res/activity-status.js';
 import { BROWSER_UA, SEED_BUVID, encWbi, keyFromUrl, hmacSha256Hex } from '../../res/bili-api.js';
 import { isValidQrDataUrl, makeQrDataUrlAsync } from '../../res/qr_async.js';
+import { playlistMixin } from '../../res/playlist.js';
 import VideoPlayer from '../tools/video.vue';
 
 export default {
   components: { VideoPlayer },
+  mixins: [playlistMixin],
   onShow: function () {
     markDesktopActivity(this, 'apps_bilis');
     if (this.restoreBackgroundAudioState) this.restoreBackgroundAudioState();
@@ -766,6 +791,9 @@ export default {
       contentEpoch: 0,
       biliDanmakuItems: [],
       biliDanmakuTimer: null,
+      // ★ 本地歌单选择弹层（playlistMixin）
+      showPlaylistPicker: false,
+      playlistPickerVideo: null,
     };
   },
   computed: {
@@ -5036,7 +5064,60 @@ export default {
         this.Dbase.write(key, list);
       } catch (e) {}
       this.closeVideoModal(); this.loadLocalVideos();
-    }
+    },
+
+    // ★ 本地歌单：加入歌单弹层
+    openPlaylistPicker: function (v) {
+      this.playlistPickerVideo = v || null;
+      this.loadPlaylists();
+      this.showPlaylistPicker = true;
+    },
+    closePlaylistPicker: function () {
+      this.showPlaylistPicker = false;
+      this.playlistPickerVideo = null;
+    },
+    buildBiliSongEntry: function (v) {
+      if (!v) return null;
+      var netCover = v.cover || '';
+      if (netCover.indexOf('//') === 0) netCover = 'https:' + netCover;
+      return {
+        song_mid: v.bvid || ('bili_' + (v.localVideo || '')),
+        bvid: v.bvid || '',
+        title: v.title || 'Bilibili 视频',
+        singer_text: v.author || 'Bilibili',
+        cover: netCover,
+        duration_ms: 0,
+        duration: 0,
+        local_path: v.localVideo || '',
+        file_ext: 'mp4',
+        is_local: true,
+        sourceType: 'bili_video',
+        platform: 'bili'
+      };
+    },
+    onPlaylistItemClick: function (pl) {
+      var v = this.playlistPickerVideo;
+      if (!pl || !v) return;
+      var song = this.buildBiliSongEntry(v);
+      if (!song) return;
+      var added = this.addBiliVideosToPlaylist(pl.id, [song]);
+      this.closePlaylistPicker();
+      try { if ($falcon && $falcon.toast) $falcon.toast(added > 0 ? '已加入歌单' : '已在歌单中'); } catch (e) {}
+    },
+    onCreatePlaylistClick: function () {
+      var v = this.playlistPickerVideo;
+      if (!v) return;
+      var self = this;
+      openKeyboard('', { loadOptions: { placeholder: '歌单名字' } }).then(function (name) {
+        name = String(name || '').trim();
+        if (!name) return;
+        var plId = self.createPlaylist(name.slice(0, 40));
+        var song = self.buildBiliSongEntry(v);
+        if (song) self.addBiliVideosToPlaylist(plId, [song]);
+        self.closePlaylistPicker();
+        try { if ($falcon && $falcon.toast) $falcon.toast('已加入歌单'); } catch (e) {}
+      });
+    },
   },
   beforeDestroy: function () {
     clearDesktopActivity(this, 'apps_bilis');
@@ -5446,4 +5527,23 @@ export default {
 .bili-ctrl-pagepicker-item-text { color: #ffffff; font-size: 14px; lines: 1; text-overflow: ellipsis; }
 .bili-ctrl-pagepicker-close { height: 40px; justify-content: center; align-items: center; margin-top: 8px; }
 .bili-ctrl-pagepicker-close-text { color: #0a84ff; font-size: 14px; }
+
+/* ★ 本地歌单：加入歌单按钮 */
+.pl-add-btn { align-self: flex-start; background-color: #2c2c2e; padding: 4px 10px; border-radius: 5px; margin-top: 6px; }
+.pl-add-btn-txt { color: #FF6699; font-size: 11px; font-weight: 600; }
+
+/* ★ 本地歌单：歌单选择弹层 */
+.pl-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; width: 100%; background-color: rgba(0, 0, 0, 0.7); z-index: 9999; justify-content: center; align-items: center; }
+.pl-sheet { width: 420px; max-height: 70%; background-color: #1c1c1e; border-radius: 14px; padding: 16px; }
+.pl-sheet-title { color: #ffffff; font-size: 16px; font-weight: 600; text-align: center; margin-bottom: 12px; }
+.pl-sheet-scroll { flex: 1; width: 100%; max-height: 400px; }
+.pl-item { width: 100%; padding: 12px; margin-bottom: 8px; background-color: rgba(255, 255, 255, 0.08); border-radius: 8px; flex-direction: row; justify-content: space-between; align-items: center; }
+.pl-item-name { color: #ffffff; font-size: 14px; flex: 1; }
+.pl-item-count { color: #8e8e93; font-size: 12px; margin-left: 10px; }
+.pl-empty { padding: 24px 0; align-items: center; }
+.pl-empty-txt { color: #8e8e93; font-size: 13px; }
+.pl-new-btn { height: 40px; justify-content: center; align-items: center; margin-top: 8px; background-color: rgba(255, 102, 153, 0.18); border-radius: 8px; }
+.pl-new-btn-txt { color: #FF6699; font-size: 14px; font-weight: 600; }
+.pl-cancel-btn { height: 40px; justify-content: center; align-items: center; margin-top: 4px; }
+.pl-cancel-btn-txt { color: #0a84ff; font-size: 14px; }
 </style>

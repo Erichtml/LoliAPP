@@ -18,6 +18,9 @@
           <div class="top-tab" :class="{ 'top-tab-active': activeTopTab === 'local' }" @click="goLocal">
             <text class="top-tab-txt" :class="{ 'top-tab-txt-active': activeTopTab === 'local' }">本地</text>
           </div>
+          <div class="top-tab" :class="{ 'top-tab-active': activeTopTab === 'playlists' }" @click="goPlaylists">
+            <text class="top-tab-txt" :class="{ 'top-tab-txt-active': activeTopTab === 'playlists' }">歌单</text>
+          </div>
           <div class="top-tab" :class="{ 'top-tab-active': activeTopTab === 'mine' }" @click="isLoggedIn ? goFav() : onLoginBtnClick()">
             <text class="top-tab-txt" :class="{ 'top-tab-txt-active': activeTopTab === 'mine' }">我的</text>
           </div>
@@ -51,13 +54,28 @@
           <div v-else class="top-title-area">
             <text class="content-title">{{ viewTitle }}</text>
             <div class="head-actions">
-              <div v-if="activeTopTab !== 'mine' && activeTopTab !== 'local' && tab !== 'history'" class="head-action head-action-muted" @click="goHistory">
+              <div v-if="activeTopTab !== 'mine' && activeTopTab !== 'local' && activeTopTab !== 'playlists' && tab !== 'history'" class="head-action head-action-muted" @click="goHistory">
                 <text class="head-action-txt">历史</text>
               </div>
-              <div v-if="activeTopTab !== 'mine' && activeTopTab !== 'local' && isLoggedIn && tab !== 'fav' && tab !== 'playlist_detail'" class="head-action head-action-muted" @click="goFav">
+              <div v-if="activeTopTab !== 'mine' && activeTopTab !== 'local' && activeTopTab !== 'playlists' && isLoggedIn && tab !== 'fav' && tab !== 'playlist_detail'" class="head-action head-action-muted" @click="goFav">
                 <text class="head-action-txt">收藏</text>
               </div>
-              <div v-if="displaySongs.length > 0" class="head-action" @click="playAllCurrentView">
+              <div v-if="activeTopTab === 'local'" class="head-action head-action-muted" @click="plOpenScan">
+                <text class="head-action-txt">扫描文件夹</text>
+              </div>
+              <div v-if="activeTopTab === 'playlists' && plViewMode === 'list'" class="head-action" @click="plOpenCreate">
+                <text class="head-action-txt">新建歌单</text>
+              </div>
+              <div v-if="activeTopTab === 'playlists' && plViewMode === 'detail'" class="head-action head-action-muted" @click="plBackToList">
+                <text class="head-action-txt">返回</text>
+              </div>
+              <div v-if="activeTopTab === 'playlists' && plViewMode === 'detail'" class="head-action head-action-muted" @click="plDeleteCurrent">
+                <text class="head-action-txt">删除</text>
+              </div>
+              <div v-if="activeTopTab === 'playlists' && plViewMode === 'detail'" class="head-action" @click="plPlayCurrent">
+                <text class="head-action-txt">整单播放</text>
+              </div>
+              <div v-if="displaySongs.length > 0 && activeTopTab !== 'playlists'" class="head-action" @click="playAllCurrentView">
                 <text class="head-action-txt">全部播放</text>
               </div>
               <div v-if="tab === 'playlist_detail'" class="head-action head-action-muted" @click="closePlaylistDetail">
@@ -69,6 +87,45 @@
       </div>
 
       <scroller class="content-scroll">
+        <div v-if="activeTopTab === 'playlists' && plViewMode === 'list'" class="pl-view">
+          <div class="pl-create-row">
+            <div class="pl-create-btn" @click="plOpenCreate">
+              <text class="pl-create-txt">＋ 新建歌单</text>
+            </div>
+          </div>
+          <div v-if="plPlaylists.length === 0" class="empty">
+            <text class="empty-txt">还没有本地歌单</text>
+            <text class="empty-sub">点击右上角「新建歌单」创建</text>
+          </div>
+          <div v-for="(pl, pi) in plPlaylists" :key="'lpl' + (pl.id || pi)" class="pl-item" @click="plOpenDetail(pl)">
+            <image class="pl-item-cover" :src="pl.cover || 'https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=150&auto=format&fit=crop'" mode="aspectFill"></image>
+            <div class="pl-item-meta">
+              <text class="pl-item-name">{{ pl.name }}</text>
+              <text class="pl-item-sub">{{ pl.songs && pl.songs.length ? pl.songs.length + ' 首' : '空歌单' }}</text>
+            </div>
+            <div class="pl-item-play" @click.stop="plQuickPlay(pl.id)">
+              <text class="pl-item-play-txt">播放</text>
+            </div>
+          </div>
+        </div>
+
+        <div v-else-if="activeTopTab === 'playlists' && plViewMode === 'detail'" class="pl-view pl-detail">
+          <div v-if="!plCurrent || !plCurrent.songs || plCurrent.songs.length === 0" class="empty">
+            <text class="empty-txt">歌单暂无歌曲</text>
+            <text class="empty-sub">在歌曲行点「存歌单」添加</text>
+          </div>
+          <div v-for="(s, si) in (plCurrent ? plCurrent.songs : [])" :key="'pls' + si" class="pl-song-row" @click="plPlaySongAt(si)">
+            <div class="pl-song-main">
+              <text class="pl-song-title">{{ s.title || '未知歌曲' }}</text>
+              <text class="pl-song-sub">{{ s.singer_text || '未知歌手' }}</text>
+            </div>
+            <text class="pl-song-dur">{{ formatMs(getSongDurationMs(s)) }}</text>
+            <div class="pl-song-remove" @click.stop="plRemoveAt(si)">
+              <text class="pl-song-remove-txt">移除</text>
+            </div>
+          </div>
+        </div>
+
         <div v-if="activeTopTab === 'mine'" class="mine-hero">
           <div class="mine-hero-main">
             <div class="mine-avatar">
@@ -102,7 +159,7 @@
           <text class="empty-sub">账号信息卡片可进行登录</text>
         </div>
 
-        <div v-else-if="tab !== 'playlist_detail' && playlists.length > 0">
+        <div v-else-if="activeTopTab !== 'playlists' && tab !== 'playlist_detail' && playlists.length > 0">
           <div v-for="(row, ri) in playlistRows" :key="'pl' + ri" class="content-row">
             <div
               v-for="(pl, ci) in row"
@@ -122,7 +179,7 @@
           </div>
         </div>
 
-        <div v-else-if="displaySongs.length > 0">
+        <div v-else-if="activeTopTab !== 'playlists' && displaySongs.length > 0">
           <div v-if="totalSongPages > 1" class="pagination-wrap">
             <div class="page-btn" :class="{ 'page-btn-disabled': currentSongPage <= 1 }" @click="setSongPage(currentSongPage - 1)">
               <text class="page-btn-txt">上一页</text>
@@ -157,8 +214,13 @@
                   <text class="song-sub">{{ s.singer_text || '未知歌手' }}</text>
                   <div class="song-bottom-row">
                     <text class="song-sub song-album">{{ formatMs(getSongDurationMs(s)) }}</text>
-                    <div class="song-download-btn" @click.stop="downloadSong(s)">
-                      <text class="song-download-txt">{{ isSongDownloading(s) ? '下载中' : '下载' }}</text>
+                    <div class="song-bottom-btns">
+                      <div class="pl-save-btn" @click.stop="plOpenPickSong(s)">
+                        <text class="pl-save-txt">存歌单</text>
+                      </div>
+                      <div class="song-download-btn" @click.stop="downloadSong(s)">
+                        <text class="song-download-txt">{{ isSongDownloading(s) ? '下载中' : '下载' }}</text>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -186,11 +248,11 @@
           </div>
         </div>
 
-        <div v-else-if="isLoading" class="empty">
+        <div v-else-if="activeTopTab !== 'playlists' && isLoading" class="empty">
           <text class="empty-txt">正在从QQ音乐加载...</text>
         </div>
 
-        <div v-else class="empty">
+        <div v-else-if="activeTopTab !== 'playlists'" class="empty">
           <text class="empty-txt">{{ tipText || '暂无数据' }}</text>
           <text v-if="tab === 'search'" class="empty-sub">使用左侧搜索按钮查找歌曲</text>
         </div>
@@ -260,6 +322,53 @@
           </div>
         </scroller>
         <div class="modal-close-btn" @click="showRankModal = false"><text class="btn-txt">关闭</text></div>
+      </div>
+    </div>
+
+    <!-- 歌单选择器弹窗 -->
+    <div v-if="plPickOpen" class="modal-overlay" @click="plPickClose">
+      <div class="modal-content" @click.stop="eatEvent">
+        <text class="modal-title">加入歌单（{{ plPickSongs.length }} 首）</text>
+        <scroller class="modal-scroll pl-pick-scroll">
+          <div v-if="plPlaylists.length === 0" class="pl-pick-empty">
+            <text class="modal-list-txt">还没有歌单，先新建一个吧</text>
+          </div>
+          <div v-for="(pl, pi) in plPlaylists" :key="'pk' + (pl.id || pi)" class="modal-list-item" @click="plPickAdd(pl.id)">
+            <text class="modal-list-txt">{{ pl.name }}（{{ pl.songs && pl.songs.length ? pl.songs.length : 0 }}首）</text>
+          </div>
+        </scroller>
+        <div class="modal-close-btn" style="background-color: rgba(29,125,242,0.25);" @click="plPickCreate">
+          <text class="btn-txt" style="color: #5ea6ff;">新建歌单并加入</text>
+        </div>
+        <div class="modal-close-btn" @click="plPickClose"><text class="btn-txt">取消</text></div>
+      </div>
+    </div>
+
+    <!-- 文件夹扫描预览弹窗 -->
+    <div v-if="plScanOpen" class="modal-overlay" @click="plScanClose">
+      <div class="modal-content" @click.stop="eatEvent">
+        <text class="modal-title">{{ playlistScanning ? '扫描中...' : ('扫描结果 ' + plScanResults.length + ' 首') }}</text>
+        <scroller class="modal-scroll pl-scan-scroll">
+          <div v-if="playlistScanning" class="pl-scan-loading">
+            <text class="modal-list-txt">正在扫描文件夹，请稍候...</text>
+          </div>
+          <div v-else-if="plScanResults.length === 0" class="pl-scan-loading">
+            <text class="modal-list-txt">未发现音频文件</text>
+          </div>
+          <div v-for="(s, si) in plScanResults" :key="'sc' + si" class="pl-scan-item">
+            <text class="pl-scan-name">{{ s.title || '未知歌曲' }}</text>
+            <text class="pl-scan-sub">{{ s.singer_text || '未知歌手' }} · {{ formatMs(getSongDurationMs(s)) }}</text>
+          </div>
+        </scroller>
+        <div v-if="!playlistScanning && plScanResults.length > 0" class="pl-scan-actions">
+          <div class="modal-close-btn" style="margin-top:0;" @click="plScanPlayAll">
+            <text class="btn-txt">直接播放</text>
+          </div>
+          <div class="modal-close-btn" style="margin-top:0; background-color: rgba(29,125,242,0.25);" @click="plScanAddAll">
+            <text class="btn-txt" style="color: #5ea6ff;">全部加入歌单</text>
+          </div>
+        </div>
+        <div class="modal-close-btn" @click="plScanClose"><text class="btn-txt">关闭</text></div>
       </div>
     </div>
 
@@ -336,11 +445,14 @@
 <script>
 import { MUSIC_API_URL, openKeyboard } from '../../res/base.js';
 import { clearDesktopActivity, markDesktopActivity } from '../../res/activity-status.js';
+import { playlistMixin } from '../../res/playlist.js';
 
 export default {
+  mixins: [playlistMixin],
   onShow() {
     markDesktopActivity(this, 'apps_music');
     if (this.tab === 'local') this.loadLocalSongs();
+    this.plLoadPlaylists();
   },
   onHide() {
     clearDesktopActivity(this, 'apps_music');
@@ -378,7 +490,11 @@ export default {
       localDurationRepairing: false,
       currentSongPage: 1,
       songRowsPerPage: 10,
-      songColumnsPerRow: 3
+      songColumnsPerRow: 3,
+      // 本地歌单（与远程歌单 this.playlists 隔离，避免覆盖）
+      plPlaylists: [], plViewMode: 'list', plCurrentId: '',
+      plPickOpen: false, plPickSongs: [],
+      plScanOpen: false, plScanResults: [], plScanPath: ''
     };
   },
 
@@ -466,10 +582,18 @@ export default {
       return rows;
     },
     activeTopTab() {
+      if (this.tab === 'playlists') return 'playlists';
       if (this.tab === 'local') return 'local';
       if (this.showRankModal || this.tab === 'rank') return 'rank';
       if (this.tab === 'fav' || this.tab === 'history' || (this.tab === 'playlist_detail' && this.prevTab === 'fav')) return 'mine';
       return 'daily';
+    },
+    plCurrent() {
+      if (!this.plCurrentId) return null;
+      for (let i = 0; i < this.plPlaylists.length; i++) {
+        if (this.plPlaylists[i] && this.plPlaylists[i].id === this.plCurrentId) return this.plPlaylists[i];
+      }
+      return null;
     },
     progressPercent() {
       if (!this.audioDuration || this.audioDuration <= 0) return 0;
@@ -558,6 +682,7 @@ export default {
     goHistory() { this.tab = 'history'; this.prevTab = 'history'; this.viewTitle = '播放历史'; this.playlists = []; this.loadHistory(); },
     goFav() { this.tab = 'fav'; this.prevTab = 'fav'; this.viewTitle = '我的收藏歌单'; this.songs = []; this.getUserPlaylists(); },
     goLocal() { this.tab = 'local'; this.prevTab = 'local'; this.viewTitle = '本地音乐'; this.playlists = []; this.loadLocalSongs(); },
+    goPlaylists() { this.tab = 'playlists'; this.prevTab = 'playlists'; this.viewTitle = '本地歌单'; this.songs = []; this.playlists = []; this.plViewMode = 'list'; this.plCurrentId = ''; this.plLoadPlaylists(); },
 
     // ================= 初始化 =================
     initBridge() {
@@ -1271,6 +1396,167 @@ export default {
       this.Fetch.fetch(url, opts).then(res => { this.isLoading = false; if (res.ok) { let data = JSON.parse(this.resText(res)); if (data.code === 1 && data.data) this.playlistSongs = data.data.songs || []; } }).catch(() => { this.isLoading = false; });
     },
     closePlaylistDetail() { this.tab = this.prevTab; this.playlistSongs = []; let m = { hot: '热门推荐', fav: '我的收藏歌单', rank: '排行榜单', history: '播放历史' }; this.viewTitle = m[this.tab] || ''; },
+
+    // ================= 本地歌单（pl 前缀：包装 playlistMixin，与远程歌单 this.playlists 隔离） =================
+    plLoadPlaylists() {
+      let db = this.Dbase || null;
+      if (!db) return [];
+      try {
+        let list = db.read('desktop_playlists');
+        this.plPlaylists = Array.isArray(list) ? list : [];
+      } catch (e) {
+        this.plPlaylists = [];
+      }
+      return this.plPlaylists;
+    },
+    plCreatePlaylist(name) {
+      this.playlists = this.plPlaylists.slice(); // 混入方法操作 this.playlists，先同步为本地快照
+      let id = this.createPlaylist(name);
+      this.plLoadPlaylists();
+      return id;
+    },
+    plPlaylistById(plId) {
+      if (!plId) return null;
+      for (let i = 0; i < this.plPlaylists.length; i++) {
+        if (this.plPlaylists[i] && this.plPlaylists[i].id === plId) return this.plPlaylists[i];
+      }
+      return null;
+    },
+    plDeletePlaylist(plId) {
+      this.playlists = this.plPlaylists.slice();
+      this.deletePlaylist(plId);
+      this.plLoadPlaylists();
+    },
+    plAddSongsToPlaylist(plId, songs) {
+      this.playlists = this.plPlaylists.slice();
+      let n = this.addSongsToPlaylist(plId, songs);
+      this.plLoadPlaylists();
+      return n;
+    },
+    plRemoveSongFromPlaylist(plId, index) {
+      this.playlists = this.plPlaylists.slice();
+      this.removeSongFromPlaylist(plId, index);
+      this.plLoadPlaylists();
+    },
+    plPlayPlaylist(plId, startIndex) {
+      let pl = this.plPlaylistById(plId);
+      if (!pl || !pl.songs || !pl.songs.length) return false;
+      this.sendMusicCommand({ action: 'play_list_at', list: pl.songs.slice(), index: typeof startIndex === 'number' ? startIndex : 0 });
+      return true;
+    },
+    plPlayPlaylistSong(plId, index) {
+      let pl = this.plPlaylistById(plId);
+      if (!pl || !pl.songs || typeof index !== 'number' || index < 0 || index >= pl.songs.length) return false;
+      this.sendMusicCommand({ action: 'play_song', song: pl.songs[index] });
+      return true;
+    },
+    // 列表视图快捷播放
+    plQuickPlay(plId) {
+      let ok = this.plPlayPlaylist(plId, 0);
+      this.showToast(ok ? '已发送整单至桌面播控' : '歌单为空，无法播放');
+    },
+    // 新建歌单（openKeyboard 输入，复用 base.js）
+    async plOpenCreate() {
+      let name = await openKeyboard('新歌单');
+      if (name === null) return;
+      name = String(name || '').trim();
+      if (!name) name = '新建歌单';
+      let id = this.plCreatePlaylist(name);
+      this.plViewMode = 'detail';
+      this.plCurrentId = id;
+      this.showToast('已创建歌单「' + name + '」');
+    },
+    // 歌单详情
+    plOpenDetail(pl) {
+      if (!pl || !pl.id) return;
+      this.plCurrentId = pl.id;
+      this.plViewMode = 'detail';
+    },
+    plBackToList() { this.plViewMode = 'list'; this.plCurrentId = ''; },
+    plDeleteCurrent() {
+      if (!this.plCurrent) return;
+      let name = this.plCurrent.name || '';
+      this.plDeletePlaylist(this.plCurrent.id);
+      this.plViewMode = 'list';
+      this.plCurrentId = '';
+      this.showToast('已删除歌单「' + name + '」');
+    },
+    plPlayCurrent() {
+      if (!this.plCurrent) return;
+      let ok = this.plPlayPlaylist(this.plCurrent.id, 0);
+      this.showToast(ok ? '已发送整单至桌面播控' : '歌单为空，无法播放');
+    },
+    plPlaySongAt(index) {
+      let ok = this.plPlayPlaylistSong(this.plCurrentId, index);
+      if (ok) this.showToast('已发送至桌面播控');
+    },
+    plRemoveAt(index) {
+      this.plRemoveSongFromPlaylist(this.plCurrentId, index);
+      if (!this.plCurrent || !this.plCurrent.songs || this.plCurrent.songs.length === 0) {
+        this.plViewMode = 'list';
+        this.plCurrentId = '';
+      }
+    },
+    // 歌单选择器
+    plOpenPickSong(s) {
+      if (!s) return;
+      this.plPickSongs = [s];
+      this.plPickOpen = true;
+    },
+    plPickAdd(plId) {
+      let n = this.plAddSongsToPlaylist(plId, this.plPickSongs);
+      let pl = this.plPlaylistById(plId);
+      this.plPickOpen = false;
+      this.plPickSongs = [];
+      this.showToast(n > 0 ? ('已加入「' + (pl ? pl.name : '') + '」' + n + ' 首') : '歌曲已在歌单中');
+    },
+    async plPickCreate() {
+      let name = await openKeyboard('新歌单');
+      if (name === null) return;
+      name = String(name || '').trim();
+      if (!name) name = '新建歌单';
+      let id = this.plCreatePlaylist(name);
+      let n = this.plAddSongsToPlaylist(id, this.plPickSongs);
+      this.plPickOpen = false;
+      this.plPickSongs = [];
+      this.showToast('已创建「' + name + '」并加入 ' + n + ' 首');
+    },
+    plPickClose() { this.plPickOpen = false; this.plPickSongs = []; },
+    // 本地文件夹扫描
+    async plOpenScan() {
+      let path = await openKeyboard('/userdisk/loli/music/qqmusic');
+      if (path === null) return;
+      path = String(path || '').trim();
+      if (!path) { this.showToast('请输入文件夹路径'); return; }
+      this.plScanPath = path;
+      this.plScanResults = [];
+      this.plScanOpen = true;
+      this.playlistScanning = true;
+      try {
+        let list = await this.scanFolderForMusic(path, { recursive: true, includeVideo: true });
+        this.plScanResults = Array.isArray(list) ? list : [];
+        if (this.plScanResults.length > 0) this.addMusicFolder(path);
+        else this.showToast('未发现音频文件');
+      } catch (e) {
+        this.plScanResults = [];
+        this.showToast('扫描失败: ' + (e && e.message ? e.message : '未知错误'));
+      } finally {
+        this.playlistScanning = false;
+      }
+    },
+    plScanPlayAll() {
+      if (!this.plScanResults.length) return;
+      this.sendMusicCommand({ action: 'play_list_at', list: this.plScanResults.slice(), index: 0 });
+      this.plScanOpen = false;
+      this.showToast('已发送 ' + this.plScanResults.length + ' 首至桌面播控');
+    },
+    plScanAddAll() {
+      if (!this.plScanResults.length) return;
+      this.plPickSongs = this.plScanResults.slice();
+      this.plPickOpen = true;
+    },
+    plScanClose() { this.plScanOpen = false; this.plScanResults = []; },
+
 
     // ================= 播放指令发送 (遥控器) =================
     playAllCurrentView() {
@@ -2175,4 +2461,38 @@ export default {
   padding: 6px 16px;
 }
 .toast-txt { color: #000000; font-size: 11px; font-weight: bold; }
+
+/* ================= 本地歌单 ================= */
+.pl-view { padding-bottom: 8px; }
+.pl-create-row { flex-direction: row; justify-content: flex-end; margin-bottom: 10px; }
+.pl-create-btn { height: 26px; padding-left: 12px; padding-right: 12px; border-radius: 13px; background-color: #1d7df2; justify-content: center; align-items: center; }
+.pl-create-txt { color: #ffffff; font-size: 11px; font-weight: 600; }
+.pl-item { flex-direction: row; align-items: center; background-color: #11161f; border-radius: 14px; padding: 10px; margin-bottom: 10px; }
+.pl-item:active { background-color: #182130; }
+.pl-item-cover { width: 48px; height: 48px; border-radius: 8px; background-color: #262d3a; flex-shrink: 0; margin-right: 10px; }
+.pl-item-meta { flex: 1; min-width: 0px; }
+.pl-item-name { color: #ffffff; font-size: 13px; font-weight: 600; lines: 1; text-overflow: ellipsis; margin-bottom: 4px; }
+.pl-item-sub { color: #70798b; font-size: 11px; lines: 1; text-overflow: ellipsis; }
+.pl-item-play { height: 26px; min-width: 52px; padding-left: 10px; padding-right: 10px; border-radius: 13px; background-color: rgba(30,206,155,0.15); justify-content: center; align-items: center; margin-left: 10px; }
+.pl-item-play-txt { color: #1ece9b; font-size: 11px; font-weight: 600; }
+.pl-detail { padding-top: 2px; }
+.pl-song-row { flex-direction: row; align-items: center; background-color: #11161f; border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; }
+.pl-song-row:active { background-color: #182130; }
+.pl-song-main { flex: 1; min-width: 0px; }
+.pl-song-title { color: #eef2fb; font-size: 12px; font-weight: 600; lines: 1; text-overflow: ellipsis; }
+.pl-song-sub { color: #77839b; font-size: 10px; margin-top: 3px; lines: 1; text-overflow: ellipsis; }
+.pl-song-dur { color: #4e5a6e; font-size: 10px; margin-left: 10px; }
+.pl-song-remove { height: 24px; min-width: 44px; padding-left: 10px; padding-right: 10px; border-radius: 12px; justify-content: center; align-items: center; background-color: rgba(255,255,255,0.06); margin-left: 10px; }
+.pl-song-remove-txt { color: #f2f5fb; font-size: 10px; }
+.song-bottom-btns { flex-direction: row; align-items: center; }
+.pl-save-btn { height: 22px; min-width: 44px; padding-left: 8px; padding-right: 8px; border-radius: 11px; background-color: rgba(30,206,155,0.15); justify-content: center; align-items: center; margin-left: 8px; }
+.pl-save-txt { color: #1ece9b; font-size: 9px; font-weight: 600; }
+.pl-pick-scroll { max-height: 180px; }
+.pl-pick-empty { padding: 14px 0; align-items: center; }
+.pl-scan-scroll { max-height: 180px; }
+.pl-scan-loading { padding: 14px 0; align-items: center; }
+.pl-scan-item { padding: 8px 2px; border-bottom-width: 1px; border-bottom-color: rgba(255,255,255,0.03); }
+.pl-scan-name { color: #ebebf5; font-size: 11px; lines: 1; text-overflow: ellipsis; }
+.pl-scan-sub { color: #8e8e93; font-size: 10px; margin-top: 3px; lines: 1; text-overflow: ellipsis; }
+.pl-scan-actions { flex-direction: row; justify-content: space-around; width: 100%; margin-top: 12px; }
 </style>
