@@ -874,7 +874,8 @@ export default {
         //   返回物理宽比视口宽约 30px，w-280 会超出右栏遮住 UI，必须用实测值
         leftW = this.embedLeftWidth;
       } else {
-        leftW = Math.max(1, w - 280);
+        // 右栏保持 280px 不动，左栏宽度按屏宽比例折算：左 = w − (280/936)×w（936 为基准屏宽）
+        leftW = Math.max(1, w - Math.round(w * 280 / 936));
       }
       return { top: 0, left: 0, width: leftW, height: h };
     },
