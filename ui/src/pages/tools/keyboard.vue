@@ -3,7 +3,7 @@
     <!-- 左侧：显示与导航区 -->
     <div class="left-panel" :style="leftPanelStyle" :class="!darkTheme ? 't-light-leftpanel' : ''">
       <!-- 顶部操作栏 -->
-      <div class="action-bar">
+      <div class="action-bar" :class="!darkTheme ? 't-light-actionbar' : ''">
         <div class="action-btn cancel" @click="cancelAndReturn">
           <text class="action-btn-text cancel-text">Cancel</text>
         </div>
@@ -2861,6 +2861,7 @@ export default {
   padding-right: 10px;
   background-color: #000000;
 }
+.t-light-actionbar { background-color: #F2F2F7; }
 
 .action-bar-spacer { flex: 1; justify-content: center; align-items: center; }
 .action-count-text { color: #666666; font-size: 12px; }
