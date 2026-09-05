@@ -1,7 +1,7 @@
 <template>
   <div class="wrapper" :class="[keyboardLayout.compact ? 'keyboard-compact' : '']">
     <!-- 左侧：显示与导航区 -->
-    <div class="left-panel" :style="leftPanelStyle" :class="darkTheme ? 't-dark-leftpanel' : ''">
+    <div class="left-panel" :style="leftPanelStyle" :class="!darkTheme ? 't-light-leftpanel' : ''">
       <!-- 顶部操作栏 -->
       <div class="action-bar">
         <div class="action-btn cancel" @click="cancelAndReturn">
@@ -22,7 +22,7 @@
       </div>
 
       <!-- 改用 scroller 组件恢复文本滚动能力 -->
-      <scroller v-if="!useSysKb" ref="displayScroller" class="display-screen" :class="darkTheme ? 't-dark-displayscreen' : ''" scroll-direction="vertical" :show-scrollbar="displayOverflow ? 'true' : 'false'">
+      <scroller v-if="!useSysKb" ref="displayScroller" class="display-screen" :class="!darkTheme ? 't-light-displayscreen' : ''" scroll-direction="vertical" :show-scrollbar="displayOverflow ? 'true' : 'false'">
         <div ref="displayInner" class="display-inner" @click="onDisplayTap">
           <div
             v-for="(line, lineIndex) in renderLines"
@@ -38,7 +38,7 @@
             >
               <div v-if="item.type === 'cursor' && cursorVisible" class="cursor-caret"></div>
               <text v-else-if="item.type === 'marker'" class="marker-text">{{ item.char }}</text>
-              <text v-else-if="item.type === 'text'" class="char-text" :class="[item.isSelect ? 'text-white' : '', darkTheme ? 't-dark-char-text' : '']">{{ item.char }}</text>
+              <text v-else-if="item.type === 'text'" class="char-text" :class="[item.isSelect ? 'text-white' : '', !darkTheme ? 't-light-char-text' : '']">{{ item.char }}</text>
             </div>
           </div>
         </div>
@@ -47,12 +47,12 @@
       <!-- 隐藏测量行：20 个半角 '0'，用于实测每字符真实渲染宽度（设计坐标），动态算换行列数 -->
       <div v-if="!useSysKb" ref="charMeasureLine" class="char-measure-line">00000000000000000000</div>
 
-      <div v-if="!useSysKb" class="nav-toolbar" :class="darkTheme ? 't-dark-navtb' : ''">
-        <div class="nav-btn nav-btn-dim" :class="darkTheme ? 't-dark-navbtn-dim' : ''" @click="moveCursor('start')"><text class="nav-icon">|<</text></div>
-        <div class="nav-btn nav-btn-dim" :class="darkTheme ? 't-dark-navbtn-dim' : ''" @click="moveCursor('left')"><text class="nav-icon"><</text></div>
-        <div class="nav-btn nav-btn-dim" :class="darkTheme ? 't-dark-navbtn-dim' : ''" @click="moveCursor('right')"><text class="nav-icon">></text></div>
-        <div class="nav-btn nav-btn-dim" :class="darkTheme ? 't-dark-navbtn-dim' : ''" @click="moveCursor('end')"><text class="nav-icon">>|</text></div>
-        <div class="nav-btn" :class="darkTheme ? 't-dark-navbtn' : ''" @click="toggleTheme"><text class="nav-icon" :class="darkTheme ? 't-dark-navicon' : ''">{{ darkTheme ? '亮' : '暗' }}</text></div>
+      <div v-if="!useSysKb" class="nav-toolbar" :class="!darkTheme ? 't-light-navtb' : ''">
+        <div class="nav-btn nav-btn-dim" :class="!darkTheme ? 't-light-navbtn-dim' : ''" @click="moveCursor('start')"><text class="nav-icon">|<</text></div>
+        <div class="nav-btn nav-btn-dim" :class="!darkTheme ? 't-light-navbtn-dim' : ''" @click="moveCursor('left')"><text class="nav-icon"><</text></div>
+        <div class="nav-btn nav-btn-dim" :class="!darkTheme ? 't-light-navbtn-dim' : ''" @click="moveCursor('right')"><text class="nav-icon">></text></div>
+        <div class="nav-btn nav-btn-dim" :class="!darkTheme ? 't-light-navbtn-dim' : ''" @click="moveCursor('end')"><text class="nav-icon">>|</text></div>
+        <div class="nav-btn" :class="!darkTheme ? 't-light-navbtn' : ''" @click="toggleTheme"><text class="nav-icon" :class="!darkTheme ? 't-light-navicon' : ''">{{ darkTheme ? '亮' : '暗' }}</text></div>
       </div>
     </div>
 
@@ -2700,18 +2700,18 @@ export default {
 
 .left-panel {
   width: 380px; 
-  background-color: #F2F2F7;
+  background-color: #000000;
   flex-direction: column;
 }
-.t-dark-leftpanel { background-color: #202024; }
+.t-light-leftpanel { background-color: #F2F2F7; }
 
 .display-screen {
   flex: 1;
   margin: 2px 10px 10px 10px;
-  background-color: #FFFFFF;
+  background-color: #000000;
   border-radius: 8px;
 }
-.t-dark-displayscreen { background-color: #000000; }
+.t-light-displayscreen { background-color: #FFFFFF; }
 
 .display-inner {
   padding: 2px 6px;
@@ -2735,11 +2735,11 @@ export default {
 }
 
 .char-text {
-  color: #1c1c1e;
+  color: #e0e0e0;
   font-size: 16px;
   font-family: monospace;
 }
-.t-dark-char-text { color: #e0e0e0; }
+.t-light-char-text { color: #1c1c1e; }
 
 .marker-text {
   color: #666666;
@@ -2759,14 +2759,14 @@ export default {
   margin-right: 0;
 }
 
-.nav-toolbar { height: 50px; background-color: #E5E5EA; flex-direction: row; padding: 4px; }
-.nav-btn { flex: 1; background-color: #FFFFFF; margin: 2px; border-radius: 8px; justify-content: center; align-items: center; }
-.nav-icon { color: #3a3a3c; font-size: 14px; }
-.nav-btn-dim { background-color: rgba(255, 255, 255, 0.65); }
-.t-dark-navtb { background-color: #202024; }
-.t-dark-navbtn { background-color: #343438; }
-.t-dark-navbtn-dim { background-color: rgba(52, 52, 56, 0.5); }
-.t-dark-navicon { color: #ebebf5; }
+.nav-toolbar { height: 50px; background-color: #000000; flex-direction: row; padding: 4px; }
+.nav-btn { flex: 1; background-color: #26262a; margin: 2px; border-radius: 8px; justify-content: center; align-items: center; }
+.nav-icon { color: #ebebf5; font-size: 14px; }
+.nav-btn-dim { background-color: rgba(38, 38, 42, 0.45); }
+.t-light-navtb { background-color: #E5E5EA; }
+.t-light-navbtn { background-color: #FFFFFF; }
+.t-light-navbtn-dim { background-color: rgba(255, 255, 255, 0.65); }
+.t-light-navicon { color: #3a3a3c; }
 .nav-btn-dim .nav-icon { color: #8e8e93; }
 .top-bar-container { height: 40px; background-color: #d1d4db; flex-direction: row; position: relative; }
 .dict-download-mask { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(0, 0, 0, 0.82); justify-content: center; align-items: center; z-index: 500; }
