@@ -3134,9 +3134,9 @@ export default {
 
 /* ========== 暗色主题（亮/暗切换） ========== */
 .t-dark-panel { background-color: #202024; }
-.t-dark-topbar { background-color: #202024; }
-.t-dark-tab { background-color: #202024; }
-.t-dark-tab-active { background-color: #343438; border-radius: 8px; }
+.t-dark-topbar { background-color: #1c1c1e; }
+.t-dark-tab { background-color: #1c1c1e; }
+.t-dark-tab-active { background-color: #3A3A3C; border-radius: 8px; }
 .t-dark-tab-text { color: #8E8E93; }
 .t-dark-tab-text-active { color: #ffffff; font-weight: bold; }
 .t-dark-cand { background-color: #202024; }
