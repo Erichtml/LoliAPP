@@ -48,10 +48,10 @@
       <div v-if="!useSysKb" ref="charMeasureLine" class="char-measure-line">00000000000000000000</div>
 
       <div v-if="!useSysKb" class="nav-toolbar" :class="!darkTheme ? 't-light-navtb' : ''">
-        <div class="nav-btn nav-btn-dim" :class="!darkTheme ? 't-light-navbtn-dim' : ''" @click="moveCursor('start')"><text class="nav-icon">|<</text></div>
-        <div class="nav-btn nav-btn-dim" :class="!darkTheme ? 't-light-navbtn-dim' : ''" @click="moveCursor('left')"><text class="nav-icon"><</text></div>
-        <div class="nav-btn nav-btn-dim" :class="!darkTheme ? 't-light-navbtn-dim' : ''" @click="moveCursor('right')"><text class="nav-icon">></text></div>
-        <div class="nav-btn nav-btn-dim" :class="!darkTheme ? 't-light-navbtn-dim' : ''" @click="moveCursor('end')"><text class="nav-icon">>|</text></div>
+        <div class="nav-btn nav-btn-dim" :class="!darkTheme ? 't-light-navbtn-dim' : ''" @click="moveCursor('start')"><text class="nav-icon" :class="!darkTheme ? 't-light-navicon' : ''">|<</text></div>
+        <div class="nav-btn nav-btn-dim" :class="!darkTheme ? 't-light-navbtn-dim' : ''" @click="moveCursor('left')"><text class="nav-icon" :class="!darkTheme ? 't-light-navicon' : ''"><</text></div>
+        <div class="nav-btn nav-btn-dim" :class="!darkTheme ? 't-light-navbtn-dim' : ''" @click="moveCursor('right')"><text class="nav-icon" :class="!darkTheme ? 't-light-navicon' : ''">></text></div>
+        <div class="nav-btn nav-btn-dim" :class="!darkTheme ? 't-light-navbtn-dim' : ''" @click="moveCursor('end')"><text class="nav-icon" :class="!darkTheme ? 't-light-navicon' : ''">>|</text></div>
         <div class="nav-btn" :class="!darkTheme ? 't-light-navbtn' : ''" @click="toggleTheme"><text class="nav-icon" :class="!darkTheme ? 't-light-navicon' : ''">{{ darkTheme ? '亮' : '暗' }}</text></div>
       </div>
     </div>
@@ -167,10 +167,10 @@
         <div class="keys-area" v-if="currentLayout === '9'">
           <div class="flex-row">
              <div class="key-wrapper w-25">
-                <div class="key special-dark" :class="[darkTheme ? 't-dark-sp' : '', (darkTheme && isKeyPressed('sp-t9-del')) ? 't-sp-pressed-dark' : '']" @touchstart="markSpecialKeyPressed('sp-t9-del', true)" @touchend="markSpecialKeyPressed('sp-t9-del', false)" @touchcancel="markSpecialKeyPressed('sp-t9-del', false)" @click="handleCNBackspace"><text class="special-text" :class="darkTheme ? 't-dark-sp-text' : ''">DEL</text></div>
+                <div class="key special-dark" :class="[darkTheme ? 't-dark-sp' : '', !darkTheme ? 't-light-special-dark' : '', (darkTheme && isKeyPressed('sp-t9-del')) ? 't-sp-pressed-dark' : '']" @touchstart="markSpecialKeyPressed('sp-t9-del', true)" @touchend="markSpecialKeyPressed('sp-t9-del', false)" @touchcancel="markSpecialKeyPressed('sp-t9-del', false)" @click="handleCNBackspace"><text class="special-text" :class="darkTheme ? 't-dark-sp-text' : ''">DEL</text></div>
              </div>
              <div class="key-wrapper w-25">
-                <div class="key special-dark" :class="[darkTheme ? 't-dark-sp' : '', (darkTheme && isKeyPressed('sp-t9-retry')) ? 't-sp-pressed-dark' : '']" @touchstart="markSpecialKeyPressed('sp-t9-retry', true)" @touchend="markSpecialKeyPressed('sp-t9-retry', false)" @touchcancel="markSpecialKeyPressed('sp-t9-retry', false)" @click="resetPinyinState()"><text class="special-text" :class="darkTheme ? 't-dark-sp-text' : ''">重输</text></div>
+                <div class="key special-dark" :class="[darkTheme ? 't-dark-sp' : '', !darkTheme ? 't-light-special-dark' : '', (darkTheme && isKeyPressed('sp-t9-retry')) ? 't-sp-pressed-dark' : '']" @touchstart="markSpecialKeyPressed('sp-t9-retry', true)" @touchend="markSpecialKeyPressed('sp-t9-retry', false)" @touchcancel="markSpecialKeyPressed('sp-t9-retry', false)" @click="resetPinyinState()"><text class="special-text" :class="darkTheme ? 't-dark-sp-text' : ''">重输</text></div>
              </div>
              <div class="key-wrapper w-25" v-for="(k, i) in t9KeysSlice1" :key="i">
                 <div class="key t9-key" :class="[darkTheme ? 't-dark' : '', isKeyPressed('t9-' + k.num) ? (darkTheme ? 't-key-pressed-dark' : 'key-pressed') : '']" @touchstart="onVirtualKeyTouch('down', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchmove="onVirtualKeyTouch('move', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchend="onVirtualKeyTouch('up', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @click="onVirtualKeyClick('t9-' + k.num, 'pinyin', k.char)">
@@ -180,7 +180,7 @@
           </div>
           <div class="flex-row">
              <div class="key-wrapper w-25">
-                <div class="key special-dark" :class="[darkTheme ? 't-dark-sp' : '', (darkTheme && isKeyPressed('sp-t9-comma')) ? 't-sp-pressed-dark' : '']" @touchstart="markSpecialKeyPressed('sp-t9-comma', true)" @touchend="markSpecialKeyPressed('sp-t9-comma', false)" @touchcancel="markSpecialKeyPressed('sp-t9-comma', false)" @click="insert('，')"><text class="key-text" :class="darkTheme ? 't-dark-key-text' : ''">，</text></div>
+                <div class="key special-dark" :class="[darkTheme ? 't-dark-sp' : '', !darkTheme ? 't-light-special-dark' : '', (darkTheme && isKeyPressed('sp-t9-comma')) ? 't-sp-pressed-dark' : '']" @touchstart="markSpecialKeyPressed('sp-t9-comma', true)" @touchend="markSpecialKeyPressed('sp-t9-comma', false)" @touchcancel="markSpecialKeyPressed('sp-t9-comma', false)" @click="insert('，')"><text class="key-text" :class="darkTheme ? 't-dark-key-text' : ''">，</text></div>
              </div>
              <div class="key-wrapper w-25" v-for="(k, i) in t9KeysSlice2" :key="i">
                 <div class="key t9-key" :class="[darkTheme ? 't-dark' : '', isKeyPressed('t9-' + k.num) ? (darkTheme ? 't-key-pressed-dark' : 'key-pressed') : '']" @touchstart="onVirtualKeyTouch('down', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchmove="onVirtualKeyTouch('move', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchend="onVirtualKeyTouch('up', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @click="onVirtualKeyClick('t9-' + k.num, 'pinyin', k.char)">
@@ -190,7 +190,7 @@
           </div>
           <div class="flex-row">
              <div class="key-wrapper w-25">
-                <div class="key special-dark" :class="[darkTheme ? 't-dark-sp' : '', (darkTheme && isKeyPressed('sp-t9-period')) ? 't-sp-pressed-dark' : '']" @touchstart="markSpecialKeyPressed('sp-t9-period', true)" @touchend="markSpecialKeyPressed('sp-t9-period', false)" @touchcancel="markSpecialKeyPressed('sp-t9-period', false)" @click="insert('。')"><text class="key-text" :class="darkTheme ? 't-dark-key-text' : ''">。</text></div>
+                <div class="key special-dark" :class="[darkTheme ? 't-dark-sp' : '', !darkTheme ? 't-light-special-dark' : '', (darkTheme && isKeyPressed('sp-t9-period')) ? 't-sp-pressed-dark' : '']" @touchstart="markSpecialKeyPressed('sp-t9-period', true)" @touchend="markSpecialKeyPressed('sp-t9-period', false)" @touchcancel="markSpecialKeyPressed('sp-t9-period', false)" @click="insert('。')"><text class="key-text" :class="darkTheme ? 't-dark-key-text' : ''">。</text></div>
              </div>
              <div class="key-wrapper w-25" v-for="(k, i) in t9KeysSlice3" :key="i">
                 <div class="key t9-key" :class="[darkTheme ? 't-dark' : '', isKeyPressed('t9-' + k.num) ? (darkTheme ? 't-key-pressed-dark' : 'key-pressed') : '']" @touchstart="onVirtualKeyTouch('down', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchmove="onVirtualKeyTouch('move', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchend="onVirtualKeyTouch('up', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @click="onVirtualKeyClick('t9-' + k.num, 'pinyin', k.char)">
@@ -2840,6 +2840,7 @@ export default {
 .toggle-active { background-color: #007aff; }
 .special { background-color: #aeaeb2; }
 .special-dark { background-color: #8e8e93; }
+.t-light-special-dark { background-color: #aeaeb2; }
 .action { background-color: #007aff; }
 .space { flex: 4; }
 .key-text { color: #000000; font-size: 18px; }
