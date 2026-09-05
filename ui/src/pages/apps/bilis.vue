@@ -105,7 +105,7 @@
             <text class="mine-title">Bilibili 登录</text>
             <div v-if="qrLoading" class="mine-qr-zone"><text class="empty-txt">...</text></div>
             <div v-else-if="qrBase64" class="mine-qr-zone">
-              <image class="mine-qr-img" :src="qrBase64" mode="aspectFit"></image>
+              <image class="mine-qr-img" :src="qrBase64" resize="contain" mode="aspectFit"></image>
               <text class="mine-qr-st" :style="{ color: qrStatusColor }">{{ qrStatusText }}</text>
             </div>
             <div v-else class="mine-qr-zone"><text class="empty-txt">{{ qrError || '点击生成二维码' }}</text></div>
@@ -118,7 +118,7 @@
           </div>
           <div v-else class="mine-userinfo">
             <div class="mine-user-header">
-              <image class="mine-user-avatar" :src="userInfo.face || 'https://i0.hdslb.com/bfs/face/member/noface.jpg'" mode="aspectFill"></image>
+              <image class="mine-user-avatar" :src="userInfo.face || 'https://i0.hdslb.com/bfs/face/member/noface.jpg'" resize="cover" mode="aspectFill"></image>
               <div class="mine-user-meta">
                 <text class="mine-user-name">{{ userInfo.uname || 'User' }}</text>
                 <text class="mine-user-uid">UID: {{ userInfo.mid || '-' }} · Lv: {{ userInfo.level || 0 }}</text>
@@ -174,7 +174,7 @@
           <div class="fav-main">
             <div v-if="localSubTab === 'fav_collections'" class="fav-col-list">
               <div v-for="(col, ci) in favCollections" :key="ci" class="fav-col-item" @click="openSavedCollection(col)" @tap="openSavedCollection(col)">
-                <image v-if="col.cover" class="fav-col-cover" :src="col.cover" mode="aspectFill"></image>
+                <image v-if="col.cover" class="fav-col-cover" :src="col.cover" resize="cover" mode="aspectFill"></image>
                 <div v-else class="fav-col-cover fav-col-placeholder"><text class="fav-col-ph-txt">合集</text></div>
                 <div class="fav-col-meta">
                   <text class="fav-col-title">{{ col.season_title || '未命名合集' }}</text>
@@ -189,17 +189,17 @@
               <div v-for="(row, ri) in localVideoRows" :key="'l' + ri + '-' + contentEpoch" class="vrow">
                 <div v-for="(v, ci) in row" :key="ci" class="vc" :style="cardBoxStyle3(ci)" @click="onCardClick(v)" @tap="onCardClick(v)">
                   <div class="vi-box" :style="localVideoImgStyle">
-                    <image v-if="v.is_local && v.localCover" class="vi" :src="v.localCover" mode="aspectFill"></image>
-                    <image v-else-if="!v.is_local && getBiliCoverUrl(v, 'list')" class="vi" :src="getBiliCoverUrl(v, 'list')" mode="aspectFill" @error="onBiliCoverError(v, 'list')"></image>
+                    <image v-if="v.is_local && v.localCover" class="vi" :src="v.localCover" resize="cover" mode="aspectFill"></image>
+                    <image v-else-if="!v.is_local && getBiliCoverUrl(v, 'list')" class="vi" :src="getBiliCoverUrl(v, 'list')" resize="cover" mode="aspectFill" @error="onBiliCoverError(v, 'list')"></image>
                     <div v-else class="vi vi-placeholder"><text class="vi-placeholder-txt">暂无封面</text></div>
                     <div class="vi-shadow"></div>
                     <div class="vi-stats">
                       <div class="vi-stat-item">
-                        <image class="vi-stat-icon" :src="require('../../res/bilis/watch_count.png')" mode="aspectFit"></image>
+                        <image class="vi-stat-icon" :src="require('../../res/bilis/watch_count.png')" resize="contain" mode="aspectFit"></image>
                         <text class="vi-stat-txt">{{ v.is_local ? '本地' : formatPlay(v) }}</text>
                       </div>
                       <div v-if="!v.is_local && v.danmaku" class="vi-stat-item">
-                        <image class="vi-stat-icon" :src="require('../../res/bilis/comment_count.png')" mode="aspectFit"></image>
+                        <image class="vi-stat-icon" :src="require('../../res/bilis/comment_count.png')" resize="contain" mode="aspectFit"></image>
                         <text class="vi-stat-txt">{{ formatNum(v.danmaku) }}</text>
                       </div>
                     </div>
@@ -226,7 +226,7 @@
         @loadmore="onMainLoadMore"
       >
         <div v-if="tab === 'up_space' && currentUp" class="up-head">
-          <image class="up-face" :src="currentUp.face" mode="aspectFill"></image>
+          <image class="up-face" :src="currentUp.face" resize="cover" mode="aspectFill"></image>
           <div class="up-info">
             <text class="up-name">{{ currentUp.uname }}</text>
             <text class="up-mid">UID: {{ currentUp.mid }}{{ currentUp.fans ? ' · ' + currentUp.fans : '' }}</text>
@@ -319,17 +319,17 @@
             <image v-if="v.is_user && getBiliCoverUrl(v, 'user')" class="vi-user" :src="getBiliCoverUrl(v, 'user')" resize="cover" mode="aspectFill" @error="onBiliCoverError(v, 'user')"></image>
             <div v-else-if="v.is_user" class="vi-user vi-placeholder"><text class="vi-placeholder-txt">暂无头像</text></div>
             <div v-else class="vi-box" :style="videoImgStyle">
-              <image v-if="v.is_local" class="vi" :src="v.localCover" mode="aspectFill"></image>
-              <image v-if="!v.is_local && getBiliCoverUrl(v, 'list')" class="vi" :src="getBiliCoverUrl(v, 'list')" mode="aspectFill" @error="onBiliCoverError(v, 'list')"></image>
+              <image v-if="v.is_local" class="vi" :src="v.localCover" resize="cover" mode="aspectFill"></image>
+              <image v-if="!v.is_local && getBiliCoverUrl(v, 'list')" class="vi" :src="getBiliCoverUrl(v, 'list')" resize="cover" mode="aspectFill" @error="onBiliCoverError(v, 'list')"></image>
               <div v-else-if="!v.is_local" class="vi vi-placeholder"><text class="vi-placeholder-txt">暂无封面</text></div>
               <div class="vi-shadow"></div>
               <div class="vi-stats">
                 <div class="vi-stat-item">
-                  <image class="vi-stat-icon" :src="require('../../res/bilis/watch_count.png')" mode="aspectFit"></image>
+                  <image class="vi-stat-icon" :src="require('../../res/bilis/watch_count.png')" resize="contain" mode="aspectFit"></image>
                   <text class="vi-stat-txt">{{ v.is_local ? '本地' : formatPlay(v) }}</text>
                 </div>
                 <div v-if="!v.is_local && v.danmaku" class="vi-stat-item">
-                  <image class="vi-stat-icon" :src="require('../../res/bilis/comment_count.png')" mode="aspectFit"></image>
+                  <image class="vi-stat-icon" :src="require('../../res/bilis/comment_count.png')" resize="contain" mode="aspectFit"></image>
                   <text class="vi-stat-txt">{{ formatNum(v.danmaku) }}</text>
                 </div>
               </div>
@@ -375,7 +375,7 @@
             <scroller class="dt-detail-scroll" scroll-direction="vertical">
               <div v-if="hasVideoOwner" class="dt-owner-row">
                 <div class="dt-owner-identity" @click="onVideoOwnerClick" @tap="onVideoOwnerClick">
-                  <image v-if="videoOwnerFaceUrl" class="dt-owner-avatar" :src="videoOwnerFaceUrl" mode="aspectFill" @error="onVideoOwnerAvatarError"></image>
+                  <image v-if="videoOwnerFaceUrl" class="dt-owner-avatar" :src="videoOwnerFaceUrl" resize="cover" mode="aspectFill" @error="onVideoOwnerAvatarError"></image>
                   <div v-else class="dt-owner-avatar dt-owner-avatar-placeholder"><text class="dt-owner-avatar-txt">{{ videoOwnerInitial }}</text></div>
                   <text class="dt-owner-name">{{ videoOwnerName }}</text>
                 </div>
@@ -406,7 +406,7 @@
               <div class="dt-rel-head"><text class="dt-rel-head-txt">推荐视频</text></div>
               <div v-if="detailRelatedLoading" class="dt-rel-tip"><text class="dt-rel-tip-txt">推荐加载中...</text></div>
               <div v-for="r in detailRelated" class="dt-rel-item" @click="onRelatedCardClick(r)" @tap="onRelatedCardClick(r)">
-                <image class="dt-rel-cover" :src="getBiliCoverUrl(r, 'cover')" mode="aspectFill" @error="onBiliCoverError(r, 'cover')"></image>
+                <image class="dt-rel-cover" :src="getBiliCoverUrl(r, 'cover')" resize="cover" mode="aspectFill" @error="onBiliCoverError(r, 'cover')"></image>
                 <div class="dt-rel-info">
                   <text class="dt-rel-title">{{ r.title }}</text>
                   <text class="dt-rel-meta">{{ r.author }} · {{ formatNum(r.play) }}</text>
@@ -439,7 +439,7 @@
                   </div>
                   <text class="cm-msg">{{ c.message }}</text>
                   <div v-if="c.pictures && c.pictures.length" class="cm-pictures">
-                    <image v-for="pic in c.pictures" class="cm-picture" :src="getCommentImageUrl(pic.url, 'thumb')" mode="aspectFit" @click="openCommentImage(pic.url, 'click')" @tap="openCommentImage(pic.url, 'tap')" @touchstart="onCommentImageTouch('down', pic.url, $event)" @touchmove="onCommentImageTouch('move', pic.url, $event)" @touchend="onCommentImageTouch('up', pic.url, $event)" @touchcancel="onCommentImageTouch('cancel', pic.url, $event)"></image>
+                    <image v-for="pic in c.pictures" class="cm-picture" :src="getCommentImageUrl(pic.url, 'thumb')" resize="contain" mode="aspectFit" @click="openCommentImage(pic.url, 'click')" @tap="openCommentImage(pic.url, 'tap')" @touchstart="onCommentImageTouch('down', pic.url, $event)" @touchmove="onCommentImageTouch('move', pic.url, $event)" @touchend="onCommentImageTouch('up', pic.url, $event)" @touchcancel="onCommentImageTouch('cancel', pic.url, $event)"></image>
                   </div>
                   <div class="cm-sub">
                     <text class="cm-like" @click="likeComment(c)" @tap="likeComment(c)">赞 {{ c.likeText }}</text>
@@ -457,7 +457,7 @@
                   </div>
                   <text class="cm-msg">{{ c.message }}</text>
                   <div v-if="c.pictures && c.pictures.length" class="cm-pictures">
-                    <image v-for="pic in c.pictures" class="cm-picture" :src="getCommentImageUrl(pic.url, 'thumb')" mode="aspectFill" @click="openCommentImage(pic.url, 'click')" @tap="openCommentImage(pic.url, 'tap')" @touchstart="onCommentImageTouch('down', pic.url, $event)" @touchmove="onCommentImageTouch('move', pic.url, $event)" @touchend="onCommentImageTouch('up', pic.url, $event)" @touchcancel="onCommentImageTouch('cancel', pic.url, $event)"></image>
+                    <image v-for="pic in c.pictures" class="cm-picture" :src="getCommentImageUrl(pic.url, 'thumb')" resize="cover" mode="aspectFill" @click="openCommentImage(pic.url, 'click')" @tap="openCommentImage(pic.url, 'tap')" @touchstart="onCommentImageTouch('down', pic.url, $event)" @touchmove="onCommentImageTouch('move', pic.url, $event)" @touchend="onCommentImageTouch('up', pic.url, $event)" @touchcancel="onCommentImageTouch('cancel', pic.url, $event)"></image>
                   </div>
                   <div class="cm-sub">
                     <text class="cm-like" @click="likeComment(c)" @tap="likeComment(c)">赞 {{ c.likeText }}</text>
@@ -468,7 +468,7 @@
                       <text class="cm-child-txt">{{ r.uname }}：{{ r.message }}</text>
                       <text class="cm-child-like" @click="likeComment(r)" @tap="likeComment(r)">赞 {{ r.likeText }}</text>
                       <div v-if="r.pictures && r.pictures.length" class="cm-child-pictures">
-                        <image v-for="pic in r.pictures" class="cm-child-picture" :src="getCommentImageUrl(pic.url, 'thumb')" mode="aspectFit" @click="openCommentImage(pic.url, 'click')" @tap="openCommentImage(pic.url, 'tap')" @touchstart="onCommentImageTouch('down', pic.url, $event)" @touchmove="onCommentImageTouch('move', pic.url, $event)" @touchend="onCommentImageTouch('up', pic.url, $event)" @touchcancel="onCommentImageTouch('cancel', pic.url, $event)"></image>
+                        <image v-for="pic in r.pictures" class="cm-child-picture" :src="getCommentImageUrl(pic.url, 'thumb')" resize="contain" mode="aspectFit" @click="openCommentImage(pic.url, 'click')" @tap="openCommentImage(pic.url, 'tap')" @touchstart="onCommentImageTouch('down', pic.url, $event)" @touchmove="onCommentImageTouch('move', pic.url, $event)" @touchend="onCommentImageTouch('up', pic.url, $event)" @touchcancel="onCommentImageTouch('cancel', pic.url, $event)"></image>
                       </div>
                     </div>
                   </div>
@@ -2311,6 +2311,8 @@ export default {
       if (!/^https:\/\//i.test(url)) return '';
       return url;
     },
+    // ★ 只按宽度等比缩放，绝不带 _1c（裁剪标志）：_1c 不给高度时 B站 CDN 默认高=宽，
+    //   会把 16:9 封面居中裁成正方形；裁剪交给渲染侧 resize="cover" 完成
     buildBiliImageVariant: function (value, width) {
       var url = this.normalizeBiliCoverUrl(value);
       if (!url) return '';
@@ -2319,7 +2321,7 @@ export default {
       var slash = url.lastIndexOf('/');
       var at = url.indexOf('@', slash >= 0 ? slash : 0);
       if (at >= 0) url = url.substring(0, at);
-      return url + '@' + targetWidth + 'w_1c.jpg';
+      return url + '@' + targetWidth + 'w.jpg';
     },
     biliImageWidthForLocation: function (location) {
       if (location === 'owner' || location === 'user') return 160;
@@ -3009,17 +3011,21 @@ export default {
     },
 
     // ★ 内嵌弹幕同步：video.vue 弹幕引擎在组件内不可见（会被 .ov 盖住），
-    //   页面根层弹幕每 33ms 从播放器实例拷贝渲染数据（弹幕开关/显隐也在播放器上）。
+    //   页面根层弹幕直接共享播放器 activeDanmakus 的响应式引用——
+    //   video.vue 已改为原地更新（splice/push 不换数组），位置/透明度变化经响应式
+    //   自动驱动本层重渲染，这里只以 100ms 低频处理 开关/重置 的引用切换。
     startBiliDanmakuSync: function () {
       var self = this;
       self.stopBiliDanmakuSync();
       self.biliDanmakuTimer = setInterval(function () {
         var vp = self.$refs.videoPlayer;
-        if (!vp) { self.biliDanmakuItems = []; return; }
-        if (!vp.danmakuOn || !vp.hasDanmaku) { self.biliDanmakuItems = []; return; }
+        if (!vp || !vp.danmakuOn || !vp.hasDanmaku) {
+          if (self.biliDanmakuItems.length) self.biliDanmakuItems = [];
+          return;
+        }
         var items = vp.activeDanmakus || [];
-        self.biliDanmakuItems = items.slice();
-      }, 33);
+        if (self.biliDanmakuItems !== items) self.biliDanmakuItems = items;
+      }, 100);
     },
     stopBiliDanmakuSync: function () {
       if (this.biliDanmakuTimer) { clearInterval(this.biliDanmakuTimer); this.biliDanmakuTimer = null; }

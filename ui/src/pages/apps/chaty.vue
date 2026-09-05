@@ -92,13 +92,13 @@
 
       <div class="tabs tabs-bottom">
         <div :class="['tab-item', activeTab === 'chats' ? 'tab-active' : '']" @click="activeTab = 'chats'">
-          <text :class="['tab-txt', activeTab === 'chats' ? 'tab-txt-active' : '']">消息</text>
+          <image :class="['tab-icon', activeTab === 'chats' ? 'tab-icon-active' : '']" :src="require('../../res/tabs/tab_msg.png')" resize="contain"></image>
         </div>
         <div :class="['tab-item', activeTab === 'groups' ? 'tab-active' : '']" @click="activeTab = 'groups'">
-          <text :class="['tab-txt', activeTab === 'groups' ? 'tab-txt-active' : '']">群组</text>
+          <image :class="['tab-icon', activeTab === 'groups' ? 'tab-icon-active' : '']" :src="require('../../res/tabs/tab_group.png')" resize="contain"></image>
         </div>
         <div :class="['tab-item', activeTab === 'contacts' ? 'tab-active' : '']" @click="activeTab = 'contacts'">
-          <text :class="['tab-txt', activeTab === 'contacts' ? 'tab-txt-active' : '']">联系人</text>
+          <image :class="['tab-icon', activeTab === 'contacts' ? 'tab-icon-active' : '']" :src="require('../../res/tabs/tab_contact.png')" resize="contain"></image>
         </div>
       </div>
     </div>
@@ -128,7 +128,7 @@
             </div>
             <div :class="['msg-content', m.isSelf ? 'msg-content-self' : 'msg-content-other']">
               <div v-if="!m.isSelf && currentChat.type === 'group' && !msgRowFlags[i].cont" class="msg-sender-row">
-                <text class="device-tag" v-if="!isSelfId(m.senderId) && getChatyDeviceTag(m.senderId, m.senderDeviceType)">{{ getChatyDeviceTag(m.senderId, m.senderDeviceType) }}</text>
+                <text class="device-tag" v-if="!isSelfId(m.senderId) && getChatyDeviceTag(m.senderId, m.senderDeviceType || friendDeviceTypeOf(m.senderId))">{{ getChatyDeviceTag(m.senderId, m.senderDeviceType || friendDeviceTypeOf(m.senderId)) }}</text>
                 <text class="msg-sender">{{ m.senderName }}</text>
               </div>
               
@@ -2100,6 +2100,8 @@ export default {
 .tab-active { border-bottom-color: #3c82f6; background-color: #252930; }
 .tab-txt { color: #8f949d; font-size: 14px; font-weight: 500; }
 .tab-txt-active { color: #f3f4f6; font-weight: 600; }
+.tab-icon { width: 24px; height: 24px; opacity: 0.55; }
+.tab-icon-active { opacity: 1; }
 
 .contact-scroller { flex: 1; background-color: #1b1d22; }
 .online-count-bar { height: 32px; background-color: #252930; justify-content: center; align-items: center; border-bottom-width: 0px; border-bottom-color: transparent; }

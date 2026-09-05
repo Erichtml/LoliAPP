@@ -13,13 +13,13 @@
         </div>
 
         <div :class="['rail-item', activeTab === 'chats' ? 'rail-active' : '']" @click="activeTab = 'chats'">
-          <text :class="['rail-txt', activeTab === 'chats' ? 'rail-txt-active' : '']">消息</text>
+          <image :class="['rail-icon', activeTab === 'chats' ? 'rail-icon-active' : '']" :src="require('../../res/tabs/tab_msg.png')" resize="contain"></image>
         </div>
         <div :class="['rail-item', activeTab === 'groups' ? 'rail-active' : '']" @click="activeTab = 'groups'">
-          <text :class="['rail-txt', activeTab === 'groups' ? 'rail-txt-active' : '']">群聊</text>
+          <image :class="['rail-icon', activeTab === 'groups' ? 'rail-icon-active' : '']" :src="require('../../res/tabs/tab_group.png')" resize="contain"></image>
         </div>
         <div :class="['rail-item', activeTab === 'contacts' ? 'rail-active' : '']" @click="activeTab = 'contacts'">
-          <text :class="['rail-txt', activeTab === 'contacts' ? 'rail-txt-active' : '']">好友</text>
+          <image :class="['rail-icon', activeTab === 'contacts' ? 'rail-icon-active' : '']" :src="require('../../res/tabs/tab_contact.png')" resize="contain"></image>
         </div>
 
         <div class="rail-spacer"></div>
@@ -2964,6 +2964,8 @@ export default {
 .rail-active { background-color: #252930; }
 .rail-txt { color: #8f949d; font-size: 14px; font-weight: 500; }
 .rail-txt-active { color: #3c82f6; font-weight: 600; }
+.rail-icon { width: 24px; height: 24px; opacity: 0.55; }
+.rail-icon-active { opacity: 1; }
 .rail-spacer { flex: 1; }
 .rail-set-btn { margin-top: 0px; }
 .rail-set-icon { width: 20px; height: 20px; opacity: 0.6; }

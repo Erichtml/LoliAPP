@@ -35,7 +35,7 @@
             </div>
           </div>
           <div v-if="shelfBooks.length === 0" class="shelf-empty">
-            <text class="shelf-empty-txt">还没有书，点击左侧蓝色卡片搜索添加</text>
+            <text class="shelf-empty-txt">还没有书，点击左侧「搜」卡片搜索添加</text>
           </div>
         </div>
       </scroller>
@@ -1483,7 +1483,7 @@ export default {
 .app {
   width: 100%;
   height: 100%;
-  background-color: #0c0c0f;
+  background-color: #0a0a0c;
   flex-direction: row;
 }
 
@@ -1495,14 +1495,14 @@ export default {
 }
 
 .page-head {
-  height: 36px;
+  height: 40px;
   flex-shrink: 0;
   flex-direction: row;
   align-items: center;
   padding-left: 12px;
   padding-right: 14px;
   border-bottom-width: 1px;
-  border-bottom-color: rgba(255, 255, 255, 0.04);
+  border-bottom-color: rgba(255, 255, 255, 0.06);
 }
 
 .page-title {
@@ -1513,7 +1513,7 @@ export default {
 }
 
 .page-sub {
-  color: #52525b;
+  color: #6e6e73;
   font-size: 11px;
   margin-left: 10px;
   font-weight: 500;
@@ -1540,55 +1540,58 @@ export default {
 }
 
 .book-card {
-  background-color: #141417;
-  border-radius: 10px;
-  margin-bottom: 8px;
+  background-color: #161618;
+  border-radius: 16px;
+  margin-bottom: 10px;
   overflow: hidden;
   border-width: 1px;
-  border-color: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.06);
   flex-shrink: 0;
 }
 
+.book-card:active { opacity: 0.8; }
+
 .book-card-cover {
-  background-color: #1c1c20;
+  background-color: #1c1c1e;
 }
 
 .book-card-info {
-  padding-left: 8px;
-  padding-right: 8px;
-  padding-top: 7px;
-  padding-bottom: 9px;
+  padding-left: 10px;
+  padding-right: 10px;
+  padding-top: 10px;
+  padding-bottom: 12px;
 }
 
 .book-card-name {
-  color: #f4f4f5;
-  font-size: 12px;
+  color: #f5f5f7;
+  font-size: 13px;
   font-weight: 700;
   lines: 2;
   text-overflow: ellipsis;
+  letter-spacing: 0.3px;
 }
 
 .book-card-author {
-  color: #71717a;
-  font-size: 10px;
-  margin-top: 3px;
+  color: #8e8e93;
+  font-size: 11px;
+  margin-top: 4px;
   lines: 1;
   text-overflow: ellipsis;
 }
 
 .book-card-desc {
-  color: #8b8b94;
-  font-size: 9px;
+  color: #9a9aa2;
+  font-size: 10px;
   lines: 2;
   text-overflow: ellipsis;
-  margin-top: 4px;
-  line-height: 13px;
+  margin-top: 6px;
+  line-height: 15px;
 }
 
 .book-card-cat {
-  color: #7c7aed;
-  font-size: 9px;
-  margin-top: 4px;
+  color: #9c9bff;
+  font-size: 10px;
+  margin-top: 6px;
   lines: 1;
   text-overflow: ellipsis;
   font-weight: 600;
@@ -1603,10 +1606,10 @@ export default {
 /* ===== 书架横滑（卡片缩小适配 220px 高度） ===== */
 .shelf-scroll {
   flex: 1;
-  padding-top: 8px;
-  padding-bottom: 8px;
-  padding-left: 10px;
-  padding-right: 10px;
+  padding-top: 10px;
+  padding-bottom: 10px;
+  padding-left: 12px;
+  padding-right: 12px;
 }
 
 .shelf-row {
@@ -1619,18 +1622,20 @@ export default {
 .shelf-card {
   height: 100%;
   flex-direction: row;
-  margin-right: 10px;
-  background-color: #131316;
-  border-radius: 12px;
-  padding: 10px;
+  margin-right: 12px;
+  background-color: #161618;
+  border-radius: 16px;
+  padding: 12px;
   flex-shrink: 0;
   border-width: 1px;
-  border-color: rgba(255, 255, 255, 0.04);
+  border-color: rgba(255, 255, 255, 0.05);
 }
 
+.shelf-card:active { opacity: 0.85; }
+
 .shelf-card--search {
-  background-color: #1d3a8f;
-  border-color: rgba(255, 255, 255, 0.1);
+  background-color: #2e2a5e;
+  border-color: rgba(124, 122, 237, 0.4);
   align-items: center;
   justify-content: center;
 }
@@ -1641,19 +1646,19 @@ export default {
 }
 
 .search-card-icon {
-  width: 44px;
-  height: 44px;
-  border-radius: 22px;
-  background-color: rgba(255, 255, 255, 0.14);
-  color: #dbe6ff;
+  width: 46px;
+  height: 46px;
+  border-radius: 23px;
+  background-color: rgba(255, 255, 255, 0.16);
+  color: #e6e4ff;
   font-size: 18px;
   font-weight: 700;
   text-align: center;
-  line-height: 44px;
+  line-height: 46px;
 }
 
 .search-card-txt {
-  color: #f4f7ff;
+  color: #f5f3ff;
   font-size: 13px;
   font-weight: 700;
   margin-top: 10px;
@@ -1661,7 +1666,7 @@ export default {
 }
 
 .search-card-sub {
-  color: rgba(219, 230, 255, 0.6);
+  color: rgba(230, 228, 255, 0.65);
   font-size: 10px;
   margin-top: 4px;
   font-weight: 500;
@@ -1669,33 +1674,33 @@ export default {
 
 .shelf-cover {
   height: 100%;
-  background-color: #1c1c20;
+  background-color: #1c1c1e;
   flex-shrink: 0;
-  border-radius: 8px;
+  border-radius: 10px;
 }
 
 .shelf-card-info {
   flex: 1;
   flex-direction: column;
-  padding-top: 4px;
-  padding-left: 10px;
+  padding-top: 6px;
+  padding-left: 12px;
   padding-right: 4px;
   padding-bottom: 2px;
   justify-content: flex-start;
 }
 
 .shelf-card-name {
-  color: #f4f4f5;
-  font-size: 14px;
+  color: #f5f5f7;
+  font-size: 15px;
   font-weight: 700;
   lines: 1;
   text-overflow: ellipsis;
   margin-bottom: 4px;
-  letter-spacing: 0.2px;
+  letter-spacing: 0.3px;
 }
 
 .shelf-card-author {
-  color: #71717a;
+  color: #8e8e93;
   font-size: 11px;
   lines: 1;
   text-overflow: ellipsis;
@@ -1704,7 +1709,7 @@ export default {
 }
 
 .shelf-card-cat {
-  color: #52525b;
+  color: #6e6e73;
   font-size: 10px;
   lines: 1;
   text-overflow: ellipsis;
@@ -1712,7 +1717,7 @@ export default {
 }
 
 .shelf-card-prog {
-  color: #7c7aed;
+  color: #9c9bff;
   font-size: 11px;
   margin-top: 4px;
   margin-bottom: 6px;
@@ -1725,34 +1730,36 @@ export default {
 }
 
 .shelf-card-btn {
-  height: 26px;
-  padding-left: 14px;
-  padding-right: 14px;
-  border-radius: 13px;
+  height: 28px;
+  padding-left: 16px;
+  padding-right: 16px;
+  border-radius: 14px;
   align-items: center;
   justify-content: center;
-  margin-right: 6px;
+  margin-right: 8px;
 }
+
+.shelf-card-btn:active { opacity: 0.75; }
 
 .shelf-card-btn--continue {
   background-color: #7c7aed;
 }
 
 .shelf-card-btn--delete {
-  background-color: #1c1c20;
+  background-color: #1c1c1e;
   border-width: 1px;
-  border-color: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.1);
 }
 
 .shelf-card-btn-txt {
   color: #ffffff;
   font-size: 11px;
   font-weight: 600;
-  line-height: 26px;
+  line-height: 28px;
 }
 
 .shelf-card-btn-txt-delete {
-  color: #a1a1aa;
+  color: #ff453a;
 }
 
 .shelf-empty {
@@ -1764,9 +1771,10 @@ export default {
 }
 
 .shelf-empty-txt {
-  color: #3f3f46;
-  font-size: 12px;
+  color: #48484a;
+  font-size: 13px;
   font-weight: 500;
+  letter-spacing: 0.5px;
 }
 
 /* ===== 章节目录 ===== */
@@ -1774,13 +1782,15 @@ export default {
   width: 26px;
   height: 26px;
   border-radius: 13px;
-  background-color: #18181b;
+  background-color: #1c1c1e;
   align-items: center;
   justify-content: center;
   margin-right: 10px;
   border-width: 1px;
-  border-color: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.06);
 }
+
+.head-back:active { opacity: 0.7; }
 
 .head-back-icon {
   color: #d4d4d8;
@@ -1797,11 +1807,12 @@ export default {
 }
 
 .head-book-name {
-  color: #f4f4f5;
+  color: #f5f5f7;
   font-size: 13px;
   font-weight: 700;
   lines: 1;
   text-overflow: ellipsis;
+  letter-spacing: 0.3px;
 }
 
 .head-spacer {
@@ -1809,27 +1820,29 @@ export default {
 }
 
 .jump-btn {
-  height: 24px;
-  background-color: #18181b;
-  border-radius: 12px;
-  padding-left: 12px;
-  padding-right: 12px;
+  height: 26px;
+  background-color: #1c1c1e;
+  border-radius: 13px;
+  padding-left: 14px;
+  padding-right: 14px;
   align-items: center;
   justify-content: center;
   border-width: 1px;
-  border-color: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.06);
   margin-left: 8px;
 }
 
+.jump-btn:active { opacity: 0.7; }
+
 .jump-btn-txt {
-  color: #d4d4d8;
-  font-size: 11px;
-  line-height: 24px;
+  color: #e4e4e7;
+  font-size: 12px;
+  line-height: 26px;
   font-weight: 600;
 }
 
 .chap-count {
-  color: #52525b;
+  color: #6e6e73;
   font-size: 11px;
   margin-left: 10px;
   font-weight: 500;
@@ -1849,7 +1862,7 @@ export default {
 .chap-col {
   flex-direction: column;
   width: 200px;
-  margin-right: 6px;
+  margin-right: 8px;
   flex-shrink: 0;
 }
 
@@ -1859,15 +1872,17 @@ export default {
   height: 28px;
   padding-left: 10px;
   padding-right: 10px;
-  border-radius: 7px;
+  border-radius: 8px;
   margin-bottom: 2px;
   border-width: 1px;
   border-color: transparent;
-  background-color: #131316;
+  background-color: #141417;
 }
 
+.chap-cell:active { opacity: 0.7; }
+
 .chap-cell-num {
-  color: #52525b;
+  color: #6e6e73;
   font-size: 10px;
   width: 28px;
   text-align: right;
@@ -1887,7 +1902,7 @@ export default {
 
 /* ===== 阅读页（横向滚动正文 - 关键优化） ===== */
 .read-bar {
-  height: 32px;
+  height: 34px;
   flex-shrink: 0;
   flex-direction: row;
   align-items: center;
@@ -1895,7 +1910,7 @@ export default {
   padding-left: 12px;
   padding-right: 14px;
   border-bottom-width: 1px;
-  border-bottom-color: rgba(255, 255, 255, 0.04);
+  border-bottom-color: rgba(255, 255, 255, 0.06);
 }
 
 .read-bar-left {
@@ -1927,11 +1942,13 @@ export default {
   align-items: center;
   justify-content: center;
   border-radius: 12px;
-  background-color: #18181b;
+  background-color: #1c1c1e;
   margin-left: 6px;
   border-width: 1px;
-  border-color: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.06);
 }
+
+.nav-arrow:active { opacity: 0.7; }
 
 .nav-arrow-txt {
   color: #d4d4d8;
@@ -1960,9 +1977,9 @@ export default {
   padding-right: 14px;
   padding-top: 8px;
   padding-bottom: 8px;
-  background-color: rgba(18, 18, 22, 0.92);
+  background-color: rgba(22, 22, 24, 0.95);
   border-bottom-width: 1px;
-  border-bottom-color: rgba(255, 255, 255, 0.04);
+  border-bottom-color: rgba(255, 255, 255, 0.06);
 }
 
 .listen-info {
@@ -2001,15 +2018,17 @@ export default {
   align-items: center;
   justify-content: center;
   border-radius: 13px;
-  background-color: #1b1b20;
+  background-color: #1c1c1e;
   border-width: 1px;
-  border-color: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.08);
   margin-left: 6px;
 }
 
+.listen-btn:active { opacity: 0.75; }
+
 .listen-btn--primary {
-  background-color: #5b58d8;
-  border-color: rgba(124, 122, 237, 0.4);
+  background-color: #7c7aed;
+  border-color: rgba(156, 155, 255, 0.4);
 }
 
 .listen-btn-txt {
@@ -2058,13 +2077,15 @@ export default {
   height: 28px;
   padding-left: 22px;
   padding-right: 22px;
-  background-color: #18181b;
+  background-color: #1c1c1e;
   border-radius: 14px;
   align-items: center;
   justify-content: center;
   border-width: 1px;
-  border-color: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.06);
 }
+
+.end-btn:active { opacity: 0.75; }
 
 .end-btn--refresh {
   margin-right: 10px;
@@ -2092,10 +2113,12 @@ export default {
   padding-right: 14px;
   padding-top: 8px;
   padding-bottom: 8px;
-  background-color: rgba(10, 10, 12, 0.92);
-  color: #f4f4f5;
+  background-color: rgba(16, 16, 20, 0.95);
+  color: #f5f5f7;
   font-size: 11px;
-  border-radius: 16px;
+  border-radius: 18px;
   text-align: center;
+  border-width: 1px;
+  border-color: rgba(255, 255, 255, 0.1);
 }
 </style>

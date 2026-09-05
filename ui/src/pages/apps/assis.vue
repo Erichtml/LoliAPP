@@ -5,19 +5,16 @@
       <div class="chat-shell">
         <div class="side-toolbar">
           <div class="side-tool-btn side-tool-btn-history" @click="toggleHistoryPanel">
-            <text class="side-tool-btn-t" style="color: #b388ff; font-weight: bold;">历</text>
+            <image class="side-tool-icon" :src="require('../../res/assis/history.png')" resize="contain"></image>
           </div>
           <div class="side-tool-btn side-tool-btn-guide" @click="openGuideDrawer">
-            <text class="side-tool-btn-t" style="color: #b388ff; font-weight: bold;">导</text>
-          </div>
-          <div class="side-tool-btn side-tool-btn-preset" @click="showPresetPanel = true">
-            <text class="side-tool-btn-t" style="color: #00e676; font-weight: bold;">预</text>
+            <image class="side-tool-icon" :src="require('../../res/assis/guide.png')" resize="contain"></image>
           </div>
           <div class="side-tool-btn side-tool-btn-settings" @click="showSettings = true">
-            <text class="side-tool-btn-t" style="color: #ffd54f; font-weight: bold;">设</text>
+            <image class="side-tool-icon" :src="require('../../res/assis/settings.png')" resize="contain"></image>
           </div>
           <div class="side-tool-btn side-tool-btn-new" @click="createNewChat()">
-            <text class="side-tool-btn-t">+</text>
+            <image class="side-tool-icon" :src="require('../../res/assis/new_chat.png')" resize="contain"></image>
           </div>
           <div class="side-tool-btn side-tool-btn-search" @click="openSearch">
             <text class="side-tool-btn-t" style="color: #80d8ff; font-weight: bold;">搜</text>
@@ -162,7 +159,7 @@
                 </div>
               </div>
               <div class="inp-field" @click="openKeyboard('input')">
-                <text class="inp-ph" v-if="!inputText">{{ editingIndex !== null ? '正在修改提问...' : '输入你的问题或教材内容...' }}</text>
+                <text class="inp-ph" v-if="!inputText">{{ editingIndex !== null ? '正在修改提问...' : '输入问题' }}</text>
                 <text class="inp-val" v-if="inputText">{{ inputText }}</text>
               </div>
               <div class="inp-btns">
@@ -261,9 +258,6 @@
               <text class="ops-abtn-t-red">抹除</text>
             </div>
           </div>
-          <div class="ops-fork-btn" @click="saveAsPreset(selectedMsgIndex)">
-            <text class="ops-fork-t">★ 截止到此消息保存为预设</text>
-          </div>
           <div class="ops-fork-btn" @click="forkChatAtSelected">
             <text class="ops-fork-t">↳ 截到此处创建副本</text>
           </div>
@@ -281,7 +275,7 @@
       </div>
     </div>
 
-    <!-- 预设选择悬浮卡片 -->
+    <!-- 设置悬浮卡片 -->
     <div class="modal-mask" v-if="showSettings">
       <div class="modal-card modal-card-settings">
         <text class="modal-title">设置</text>
@@ -321,39 +315,6 @@
         </div>
       </div>
     </div>
-
-    <!-- 预设选择悬浮卡片 -->
-    <div class="modal-mask" v-if="showPresetPanel">
-      <div class="modal-card">
-        <text class="modal-title">预设上下文</text>
-        <scroller class="modal-body">
-          <div :class="['mdl-item', currentPresetName === '' ? 'mdl-active' : '']"
-               style="height: 40px;"
-               @click="selectPreset('')">
-            <text :class="['mdl-name', currentPresetName === '' ? 'text-accent' : '']">（空）</text>
-          </div>
-          <div v-for="(p, pi) in presets" :key="'pre-'+pi"
-               :class="['mdl-item', currentPresetName === p.name ? 'mdl-active' : '']"
-               style="height: 40px; flex-direction: row; align-items: center; justify-content: space-between;">
-            <div style="flex: 1; height: 40px; justify-content: center;" @click="selectPreset(p.name)">
-              <text :class="['mdl-name', currentPresetName === p.name ? 'text-accent' : '']">{{ p.name }}</text>
-            </div>
-            <div class="cl-del" @click="deletePreset(pi)">
-              <text class="cl-del-t" style="pointer-events: none;">×</text>
-            </div>
-          </div>
-          <div v-if="presets.length === 0" style="padding: 20px; align-items: center;">
-            <text style="color: #4a4f65; font-size: 14.4px;">暂无预设，选中消息后可保存</text>
-          </div>
-        </scroller>
-        <div class="modal-footer">
-          <div class="modal-btn" @click="showPresetPanel = false">
-            <text class="modal-btn-t">关闭</text>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
     <!--搜索工具面板 -->
     <div class="search-ov" v-if="showSearchPanel" @click.self="showSearchPanel = false">
       <div class="search-pn">
@@ -397,7 +358,7 @@
 <script>
 import { openKeyboard, API_BASE_URL } from '../../res/base.js';
 import { clearDesktopActivity, markDesktopActivity } from '../../res/activity-status.js';
-import { aiAssisMixin, aiAssisEditMessage, aiAssisDeleteMessage, aiAssisSetThinkingEnabled, aiAssisSetReasoningDisplayEnabled, aiAssisSetRetention, aiAssisSetCurrentPresetName, aiAssisSavePresetFromChat, aiAssisDeletePresetByIndex, aiAssisCreateChatWithMessages, aiAssisGetState, aiAssisGetRev, aiAssisGetChatRun } from '../../res/other.js';
+import { aiAssisMixin, aiAssisEditMessage, aiAssisDeleteMessage, aiAssisSetThinkingEnabled, aiAssisSetReasoningDisplayEnabled, aiAssisSetRetention, aiAssisCreateChatWithMessages, aiAssisGetState, aiAssisGetRev, aiAssisGetChatRun } from '../../res/other.js';
 
 export default {
   mixins: [aiAssisMixin],
@@ -456,7 +417,6 @@ export default {
       reasoningSummaryNowSec: Math.floor(Date.now() / 1000),
       reasoningSummaryTimer: null,
 
-      showPresetPanel: false,
       showSearchPanel: false,
       searchQuery: '',
       searchResults: [],
@@ -734,8 +694,6 @@ export default {
         initText = String(self.totalRetention);
       } else if (mode === 'cotRetention') {
         initText = String(self.cotRetention);
-      } else if (mode === 'presetName') {
-        initText = '新预设';
       } else {
         mode = 'input';
         initText = self.inputText;
@@ -746,8 +704,6 @@ export default {
 
       if (mode === 'edit') {
         self.applyEdit(input);
-      } else if (mode === 'presetName') {
-        self.applyPresetSave(input);
       } else if (mode === 'totalRetention') {
         var val = parseInt(input.trim());
         if (!isNaN(val)) {
@@ -930,35 +886,6 @@ export default {
       this.pendingImages = [];
 
       this.scrollToBottom();
-    },
-
-    saveAsPreset: function(index) {
-      if (index === null || !this.messages[index]) return;
-      this.editingIndex = index;
-      this.openKeyboard('presetName');
-    },
-
-    applyPresetSave: function(name) {
-      if (!name || !name.trim()) return;
-      var index = this.editingIndex;
-      if (index === null || !this.messages[index]) return;
-      aiAssisSavePresetFromChat(this.currentChatId, index, name.trim());
-      this.editingIndex = null;
-      this.selectedMsgIndex = null;
-      this.opsExpanded = false;
-      this.pullAiAssisState();
-    },
-
-    deletePreset: function(index) {
-      if (typeof index !== 'number' || !this.presets[index]) return;
-      aiAssisDeletePresetByIndex(index);
-      this.pullAiAssisState();
-    },
-    
-    selectPreset: function(name) {
-      aiAssisSetCurrentPresetName(typeof name === 'string' ? name : '');
-      this.showPresetPanel = false;
-      this.pullAiAssisState();
     },
 
     // ========== 对话管理 ==========
@@ -1777,42 +1704,6 @@ export default {
   font-size: 16.8px;
 }
 
-.mdl-item {
-  height: 28px;
-  padding-left: 10px;
-  padding-right: 10px;
-  justify-content: center;
-  border-bottom-width: 1px;
-  border-bottom-color: rgba(255,255,255,0.02);
-}
-
-.mdl-active {
-  background-color: rgba(208, 188, 255, 0.12);
-  border-left-width: 2px;
-  border-left-color: #D0BCFF;
-}
-
-.mdl-name {
-  color: #CAC4D0;
-  font-size: 13.2px;
-  lines: 1;
-  text-overflow: ellipsis;
-}
-
-.mdl-refresh {
-  height: 28px;
-  justify-content: center;
-  align-items: center;
-  border-top-width: 1px;
-  border-top-color: rgba(255,255,255,0.08);
-}
-
-.mdl-refresh-t {
-  color: #D0BCFF;
-  font-size: 12px;
-  font-weight: bold;
-}
-
 /* ===== 对话列表 ===== */
 .side-scroll {
   flex: 1;
@@ -1951,16 +1842,17 @@ export default {
   font-weight: bold;
 }
 
+.side-tool-icon {
+  width: 26px;
+  height: 26px;
+}
+
 .side-tool-btn-history {
   background-color: rgba(208, 188, 255, 0.12);
 }
 
 .side-tool-btn-guide {
   background-color: rgba(208, 188, 255, 0.12);
-}
-
-.side-tool-btn-preset {
-  background-color: rgba(163, 204, 181, 0.12);
 }
 
 .side-tool-btn-settings {
@@ -1980,10 +1872,6 @@ export default {
 
 .hdr-btn-history {
   background-color: rgba(208, 188, 255, 0.18);
-}
-
-.hdr-btn-preset {
-  background-color: rgba(163, 204, 181, 0.15);
 }
 
 .hdr-btn-new {

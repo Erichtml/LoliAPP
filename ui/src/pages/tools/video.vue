@@ -23,7 +23,7 @@
         <div class="end-cols">
           <div v-for="(col, ci) in relatedCols" :key="ci" class="end-col">
             <div v-for="(rv, ri) in col" :key="ri" class="end-card" @click="onRelatedClick(rv)">
-              <image class="end-cover" :src="rv.cover" mode="aspectFill"></image>
+              <image class="end-cover" :src="rv.cover" resize="cover" mode="aspectFill"></image>
               <div class="end-meta">
                 <text class="end-card-title">{{ rv.title }}</text>
                 <text class="end-card-author">{{ rv.author }}</text>
@@ -1383,7 +1383,8 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
       if (this.danmakuList.length === 0) return; this.resetDanmakuState();
       try { console.warn('[bili-dm] engine start, count=' + this.danmakuList.length); } catch (e) {}
       var self = this; if (this.danmakuTimer) clearInterval(this.danmakuTimer);
-      this.danmakuTimer = setInterval(function() { self.tickDanmaku(); }, 33);
+      // 50ms（20fps）：低功耗设备上 30fps 的整层重渲染会拖垮主线程，20fps 观感足够且省 CPU
+      this.danmakuTimer = setInterval(function() { self.tickDanmaku(); }, 50);
     },
     resetDanmakuState() { this.danmakuNextIdx = 0; this.activeDanmakus = []; this.initTracks(); },
     initTracks() { this.danmakuTracks = []; for (var i = 0; i < this.danmakuTrackCount; i++) this.danmakuTracks.push({ lastRight: -9999, lastSpeed: 0 }); },
@@ -1411,14 +1412,15 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
         }
         this.spawnDanmaku(dm); this.danmakuNextIdx++; spawned++;
       }
-      var alive = [];
-      for (var i = 0; i < this.activeDanmakus.length; i++) {
+      // 原地更新（splice/push 保持数组引用不变）：
+      // 1) 避免每 tick 重建数组导致弹幕层全量 v-for 重排；
+      // 2) bilis.vue 内嵌弹幕直接共享本数组引用，位置变化经响应式自动同步，无需定时拷贝。
+      for (var i = this.activeDanmakus.length - 1; i >= 0; i--) {
         var d = this.activeDanmakus[i];
-        if (d._mode === 1 || d._mode === 6) { d._left -= d._speed; if (d._left < -(d._textWidth + 10)) continue; }
-        else { d._lifeMs += 33; if (d._lifeMs > 4000) continue; if (d._lifeMs > 3200) d._opacity = Math.max(0, 1.0 - (d._lifeMs - 3200) / 800); }
-        alive.push(d);
+        if (d._mode === 1 || d._mode === 6) { d._left -= d._speed; if (d._left < -(d._textWidth + 10)) { this.activeDanmakus.splice(i, 1); continue; } }
+        else { d._lifeMs += 50; if (d._lifeMs > 4000) { this.activeDanmakus.splice(i, 1); continue; } if (d._lifeMs > 3200) d._opacity = Math.max(0, 1.0 - (d._lifeMs - 3200) / 800); }
       }
-      this.activeDanmakus = alive; this.updateTrackPositions();
+      this.updateTrackPositions();
     },
     updateTrackPositions() {
       for (var i = 0; i < this.danmakuTrackCount; i++) { this.danmakuTracks[i].lastRight = -9999; this.danmakuTracks[i].lastSpeed = 0; }
@@ -1431,7 +1433,8 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
     },
     spawnDanmaku(dm) {
       var mode = dm.mode || 1; var text = dm.text; var tw = this.measureText(text);
-      var aW = this.danmakuAreaWidth; var sp = this.danmakuSpeed + (tw > 200 ? 0.3 : 0); var ti = -1;
+      // tick 50ms：速度按 50/33 补偿，保持与原 33ms 引擎相同的像素/秒
+      var aW = this.danmakuAreaWidth; var sp = (this.danmakuSpeed + (tw > 200 ? 0.3 : 0)) * (50 / 33); var ti = -1;
       if (mode === 4 || mode === 5) ti = this.findFixedTrack(mode === 5); else ti = this.findScrollTrack(tw, sp);
       if (ti < 0) return; this.danmakuIdCounter++;
       var entry = { _id: this.danmakuIdCounter, text: text, color: dm.color || '#ffffff', _fontSize: this.danmakuFontSize, _mode: mode, _speed: sp, _textWidth: tw, _trackIdx: ti, _top: this.danmakuTopMargin + ti * this.danmakuTrackHeight, _left: (mode === 4 || mode === 5) ? Math.max(0, Math.floor((aW - tw) / 2)) : aW + 5, _opacity: 1, _lifeMs: 0 };

@@ -1444,6 +1444,10 @@ function _aiPurgeSearchMarkers(task) {
 function _aiHandleStreamDone(task) {
   if (!task) return;
   if (_aiAssis.tasks[task.chatId] !== task) return;
+  // 防重入：[DONE] 行、native done 事件、isFinished() 可能先后触发多次；
+  // 否则第二次调用会在搜索在途时提前 _aiFinishTask 销毁任务，续答永远不会发生
+  if (task._streamDoneHandled) return;
+  task._streamDoneHandled = true;
   _aiPurgeSearchMarkers(task);
   var pending = task._searchPending || [];
   var rounds = task._searchRounds || 0;
@@ -1511,7 +1515,10 @@ function _aiApplySearchOutcome(task, query, placeholder, resultsText) {
   if (loc && loc.msg && loc.msg.content && placeholder) {
     var c = loc.msg.content;
     if (c.indexOf(placeholder) !== -1) {
-      c = c.replace(placeholder, '\n【搜索结果】' + (resultsText ? '\n' + resultsText : '\n（没有找到相关结果）'));
+      // 用函数式替换：resultsText 里的 $&/$1 等序列不会被当成反向引用展开
+      c = c.replace(placeholder, function () {
+        return '\n【搜索结果】' + (resultsText ? '\n' + resultsText : '\n（没有找到相关结果）');
+      });
       loc.msg.content = c;
       _aiTouch();
     }
@@ -1535,7 +1542,8 @@ function _aiBuildSearchResumeMessages(task, query, resultsText) {
 }
 
 function _aiStartResumeStream(task, apiMessages) {
-  if (!task || !_aiAssis.Fetch) { _aiFinishTask(task, true, '续答失败'); return; }
+  // 无流式通道（非流式兜底路径）无法续答：搜索结果已展示在消息里，直接正常收尾
+  if (!task || !_aiAssis.Fetch || typeof _aiAssis.Fetch.fetchStream !== 'function') { _aiFinishTask(task, false, ''); return; }
   var auth = _aiBuildAuthHeaders();
   var hasVision = false;
   for (var k = 0; k < apiMessages.length; k++) {
@@ -1554,6 +1562,7 @@ function _aiStartResumeStream(task, apiMessages) {
   if (!task.timer) {
     task.timer = setInterval(function () { _aiPollTask(task); }, 30);
   }
+  task._streamDoneHandled = false;  // 续答流的 done 需要重新允许处理（下一轮搜索/收尾）
   task.startedAt = Date.now();
   task.status = 0;
   task.buffer = '';
