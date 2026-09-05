@@ -3120,19 +3120,19 @@ export default {
 }
 
 /* ========== 暗色主题（亮/暗切换） ========== */
-.t-dark-panel { background-color: #0B0B0D; }
-.t-dark-topbar { background-color: #0B0B0D; }
+.t-dark-panel { background-color: #202024; }
+.t-dark-topbar { background-color: #202024; }
 .t-dark-tab { background-color: #1c1c1e; }
 .t-dark-tab-active { background-color: #3A3A3C; border-radius: 8px; }
 .t-dark-tab-text { color: #8E8E93; }
 .t-dark-tab-text-active { color: #ffffff; font-weight: bold; }
-.t-dark-cand { background-color: #0B0B0D; }
+.t-dark-cand { background-color: #202024; }
 .t-dark-cand-word { background-color: #343438; }
 .t-dark-cand-text { color: #ffffff; }
 .t-dark-close { background-color: #343438; }
 .t-dark-close-icon { color: #d1d1d6; }
 .t-dark-rime-text { color: #ffffff; }
-.t-dark-keys { background-color: #0B0B0D; }
+.t-dark-keys { background-color: #202024; }
 .t-dark { background-color: #515156; }
 .t-dark-sp { background-color: #343438; }
 .t-dark-key-text { color: #ffffff; }
