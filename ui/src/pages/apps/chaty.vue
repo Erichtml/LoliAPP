@@ -196,12 +196,13 @@
                 <image class="chat-info-capsule-icon" :src="require('../../res/svg/setting.png')"></image>
               </div>
             </div>
-            <div class="fab-btn fab-meme-icon" @click="openMemePicker"><image class="fab-icon fab-icon-meme" resize="contain" :src="require('./chaty/face.png')"></image></div>
-            <div class="fab-btn fab-img-icon" @click="openGallery"><image class="fab-icon fab-icon-image" :src="require('../../res/svg/image.png')"></image></div>
-            <div class="fab-btn-wrap" @click="handleSendClick">
+            <div class="fab-btn fab-meme-icon" v-if="!isSystemNoticeReadonly" @click="openMemePicker"><image class="fab-icon fab-icon-meme" resize="contain" :src="require('./chaty/face.png')"></image></div>
+            <div class="fab-btn fab-img-icon" v-if="!isSystemNoticeReadonly" @click="openGallery"><image class="fab-icon fab-icon-image" :src="require('../../res/svg/image.png')"></image></div>
+            <div class="fab-btn-wrap" v-if="!isSystemNoticeReadonly" @click="handleSendClick">
               <div class="fab-btn fab-send-icon"><image class="fab-icon-send" :src="require('../../res/svg/telegram.png')"></image></div>
               <div class="fab-badge" v-if="pendingImages.length > 0"><text class="fab-badge-txt">{{ pendingImages.length }}</text></div>
             </div>
+            <text class="sysnotice-readonly-txt" v-if="isSystemNoticeReadonly">系统通知 · 仅管理员可发送</text>
           </div>
         </div>
       </div>
@@ -631,24 +632,44 @@ export default {
       return flags;
     },
     sortedFriendList: function () {
-      var list = this.friendList || [];
-      return list.slice().sort(function (a, b) {
+      var list = (this.friendList || []).slice();
+      var sys = [], rest = [];
+      for (var i = 0; i < list.length; i++) {
+        if (list[i] && this.isChatySystemNotice(list[i].user_id)) sys.push(list[i]);
+        else rest.push(list[i]);
+      }
+      rest.sort(function (a, b) {
         if (a._online && !b._online) return -1;
         if (!a._online && b._online) return 1;
         return 0;
       });
+      return sys.concat(rest);
     },
     isSearching: function () {
       return String(this.searchText || '').trim().length > 0;
     },
+    isSystemNoticeReadonly: function () {
+      return !!(this.currentChat && this.currentChat.type === 'private'
+        && this.isChatySystemNotice(this.currentChat.id) && !this.chatySelfIsAdmin());
+    },
     filteredChatList: function () {
       var kw = String(this.searchText || '').trim().toLowerCase();
-      if (!kw) return this.chatList || [];
-      return (this.chatList || []).filter(function (c) {
-        var name = String((c && c.name) || '').toLowerCase();
-        var id = String((c && c.id) || '');
-        return name.indexOf(kw) >= 0 || id.indexOf(kw) >= 0;
-      });
+      var list = this.chatList || [];
+      if (kw) {
+        list = list.filter(function (c) {
+          var name = String((c && c.name) || '').toLowerCase();
+          var id = String((c && c.id) || '');
+          return name.indexOf(kw) >= 0 || id.indexOf(kw) >= 0;
+        });
+      }
+      // 系统通知会话永远置顶
+      var sys = [], rest = [];
+      for (var i = 0; i < list.length; i++) {
+        var c = list[i];
+        if (c && c.type === 'private' && this.isChatySystemNotice(c.id)) sys.push(c);
+        else rest.push(c);
+      }
+      return sys.concat(rest);
     },
     filteredGroupList: function () {
       var kw = String(this.searchText || '').trim().toLowerCase();
@@ -1683,6 +1704,7 @@ export default {
     },
 
     openGallery: function() {
+      if (this.isSystemNoticeReadonly) { this.toast('系统通知仅管理员可发送'); return; }
       var self = this;
       if (!this.currentChat) return;
       if (typeof $falcon === 'undefined') return;
@@ -1712,6 +1734,7 @@ export default {
       }
     },
     openMemePicker: function () {
+      if (this.isSystemNoticeReadonly) { this.toast('系统通知仅管理员可发送'); return; }
       if (!this.currentChat) return;
       this.showMemePicker = true;
     },
@@ -1752,6 +1775,7 @@ export default {
     },
 
     handleSendClick: function() {
+      if (this.isSystemNoticeReadonly) { this.toast('系统通知仅管理员可发送'); return; }
       if (this.pendingImages && this.pendingImages.length > 0) {
         // 如果有选中的图片，直接发送图片（不弹出键盘）
         this.sendWithImages('');
@@ -2177,6 +2201,7 @@ export default {
 .c-av-placeholder { width: 40px; height: 40px; border-radius: 20px; background-color: #343943; justify-content: center; align-items: center; }
 .c-av-placeholder-text { color: #f3f4f6; font-size: 17px; font-weight: 600; }
 .device-tag { background-color: #3f4753; border-radius: 4px; padding-left: 5px; padding-right: 5px; padding-top: 1px; padding-bottom: 1px; color: #cbd2dc; font-size: 10px; line-height: 14px; margin-right: 6px; }
+.sysnotice-readonly-txt { color: #8a919c; font-size: 12px; padding-top: 10px; padding-bottom: 10px; padding-left: 14px; padding-right: 14px; }
 .online-dot-c { position: absolute; bottom: -1px; right: -1px; width: 12px; height: 12px; border-radius: 6px; background-color: #22c55e; border-width: 2px; border-color: #1b1d22; }
 .c-body { flex: 1; justify-content: center; }
 .c-row1 { flex-direction: row; justify-content: space-between; align-items: center; margin-bottom: 4px; }

@@ -103,6 +103,13 @@ export function stripChatyDeviceSuffix(id) {
   return String(id || '').trim().replace(/_(rk|a|cvi)$/i, '');
 }
 
+var CHATY_SYSTEM_NOTICE_ID = 'system_notice';
+var CHATY_ADMIN_IDS = ['qq241898129'];
+
+export function chatyIsSystemNoticeId(id) {
+  return String(id || '').trim() === CHATY_SYSTEM_NOTICE_ID;
+}
+
 export function chatyIsSelfId(senderId, selfId) {
   var s = String(senderId || '').trim();
   var self = String(selfId || '').trim();
@@ -1580,6 +1587,7 @@ export const chatyMixin = {
       }
       var value = String(id || '').trim();
       if (!value) return '';
+      if (chatyIsSystemNoticeId(value)) return '';
       if (/_rk$/i.test(value)) return 'rk';
       if (/_cvi$/i.test(value)) return 'cvi';
       if (/_a$/i.test(value)) return 'Android';
@@ -2297,6 +2305,20 @@ export const chatyMixin = {
       }
 
       return chat;
+    },
+
+    isChatySystemNotice: function (id) {
+      return chatyIsSystemNoticeId(id);
+    },
+
+    chatySelfIsAdmin: function () {
+      try {
+        var cfg = {};
+        if (this.$chatyBgDbase) cfg = readChatyConfig(this.$chatyBgDbase) || {};
+        if (!cfg.isAdmin && this.$qqDbase) cfg = readChatyConfig(this.$qqDbase) || {};
+        if (cfg.isAdmin) return true;
+      } catch (e) {}
+      return CHATY_ADMIN_IDS.indexOf(String(this.selfId || '').trim()) >= 0;
     },
 
     touchChat: function (type, id, name, lastMsg, lastTime, isSelf) {
@@ -4306,6 +4328,10 @@ export const chatyBgMixin = {
           }
           this._chatyBgTransportReady = true;
           this.appendChatyStartupLog('auth_accepted', { native: false });
+          try {
+            var authData = data.data || {};
+            if (this.$chatyBgDbase) writeChatyConfig(this.$chatyBgDbase, { isAdmin: !!authData.is_admin });
+          } catch (e) {}
           var self = this;
           self._sendChatyBgRequest({
             action: 'auth_password',
@@ -4849,6 +4875,7 @@ export const chatyBgMixin = {
       }
       var value = String(id || '').trim();
       if (!value) return '';
+      if (chatyIsSystemNoticeId(value)) return '';
       if (/_rk$/i.test(value)) return 'rk';
       if (/_cvi$/i.test(value)) return 'cvi';
       if (/_a$/i.test(value)) return 'Android';
