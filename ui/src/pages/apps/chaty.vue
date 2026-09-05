@@ -134,7 +134,7 @@
             </div>
             <div :class="['msg-content', m.isSelf ? 'msg-content-self' : 'msg-content-other']">
               <div v-if="!m.isSelf && currentChat.type === 'group' && !msgRowFlags[i].cont" class="msg-sender-row">
-                <text class="device-tag" v-if="!isSelfId(m.senderId) && getChatyDeviceTag(m.senderId, m.senderDeviceType)">{{ getChatyDeviceTag(m.senderId, m.senderDeviceType) }}</text>
+                <text class="device-tag" v-if="!isSelfId(m.senderId) && getChatyDeviceTag(m.senderId, m.senderDeviceType || friendDeviceTypeOf(m.senderId))">{{ getChatyDeviceTag(m.senderId, m.senderDeviceType || friendDeviceTypeOf(m.senderId)) }}</text>
                 <text class="msg-sender">{{ m.senderName }}</text>
               </div>
               
