@@ -211,6 +211,8 @@ export default {
 
       // ★ 新增：播放启动检测相关
       loadingTimeoutTimer: null,    // 加载超时定时器
+      initPlayerTimer: null,        // ★ initVideoPlayer 延迟定时器句柄（必须可取消：组件在半初始化窗口内被卸载时，
+                                    //   若让它在 destroy 后继续触发，Video.play() 会变成无属主孤儿原生会话）
       playStartTime: 0,             // play() 调用时间戳
       hasReceivedFrame: false,      // 是否收到过有效播放数据
       errorCheckCount: 0,           // 启动阶段错误检查计数
@@ -506,8 +508,19 @@ export default {
         return;
       }
       this.getScreenSize();
+      this.scheduleInitVideoPlayer(300);
+    },
+
+    // ★ 统一调度 initVideoPlayer：句柄留存 + 触发时销毁守卫。
+    //   重复调用会先清掉上一个未触发的定时器（换源/重载不会产生两个原生 play()）。
+    scheduleInitVideoPlayer(delayMs) {
       var self = this;
-      setTimeout(function() { self.initVideoPlayer(); }, 300);
+      if (this.initPlayerTimer) { clearTimeout(this.initPlayerTimer); this.initPlayerTimer = null; }
+      this.initPlayerTimer = setTimeout(function() {
+        self.initPlayerTimer = null;
+        if (self.playerPageDestroyed) return;
+        self.initVideoPlayer();
+      }, delayMs);
     },
 
     validateLocalVideoAndStart() {
@@ -580,7 +593,7 @@ export default {
         } catch(e) {}
         this.useSystemVideoPlayer = false; this.showControls = true; this.loading = true;
         this.getScreenSize(); var self = this;
-        setTimeout(function() { self.initVideoPlayer(); }, 50); return;
+        self.scheduleInitVideoPlayer(50); return;
       }
       var falcon = this.$falcon || (typeof $falcon !== 'undefined' ? $falcon : null);
       if (!falcon || typeof falcon.navTo !== 'function') { this.closeSelfPage(); return; }
@@ -818,20 +831,21 @@ export default {
       this.errorCheckCount = 0;
       if (typeof targetMs === 'number' && targetMs > 0) this.seekDanmakuTo(targetMs);
 
+      // ★ 拆成两个平级定时器（原嵌套：80ms 后 init、再 250ms 后 seek/暂停，总时序保持 80/330ms 不变）；
+      //   init 走可取消调度（rotation 连点/快速关闭时不会产生孤儿 play()），seek 段补销毁守卫。
+      self.scheduleInitVideoPlayer(80);
       setTimeout(function () {
-        self.initVideoPlayer();
-        setTimeout(function () {
-          if (!self.player) return;
-          if (typeof targetMs === 'number' && targetMs > 0) {
-            try { self.player.seek(targetMs); } catch (e) {}
-            self.currentTime = targetMs;
-          }
-          if (!shouldResume) {
-            try { self.player.pause(); } catch (e) {}
-            self.isPlaying = false;
-          }
-        }, 250);
-      }, 80);
+        if (self.playerPageDestroyed) return;
+        if (!self.player) return;
+        if (typeof targetMs === 'number' && targetMs > 0) {
+          try { self.player.seek(targetMs); } catch (e) {}
+          self.currentTime = targetMs;
+        }
+        if (!shouldResume) {
+          try { self.player.pause(); } catch (e) {}
+          self.isPlaying = false;
+        }
+      }, 330);
     },
 
     toggleRotation() {
@@ -895,6 +909,9 @@ export default {
     },
 
     initVideoPlayer() {
+      // ★ 销毁守卫：组件已卸载（或宿主弹窗已关闭）时绝不再碰原生单例 Video，
+      //   防止孤儿原生会话持有 KMS 视频面（设备重启/卡死根因）
+      if (this.playerPageDestroyed) return;
       var vm = null;
       vm = this.getBridgeModule();
 
@@ -1443,6 +1460,7 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
     },
 
     cleanup() {
+      if (this.initPlayerTimer) { clearTimeout(this.initPlayerTimer); this.initPlayerTimer = null; }  // ★ 取消未触发的原生初始化
       if (this.updateTimer) clearInterval(this.updateTimer);
       if (this.hideTimer) clearTimeout(this.hideTimer);
       if (this.seekResetTimer) clearTimeout(this.seekResetTimer);

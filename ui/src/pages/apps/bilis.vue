@@ -370,8 +370,8 @@
         </div>
         <div class="dt-right" :style="{ display: biliFullscreen ? 'none' : 'flex' }">
           <div class="dt-tabs">
-            <div class="dt-tab" :class="{ 'dt-tab-active': detailTab === 'detail' }" @click="detailTab='detail'" @tap="detailTab='detail'"><text class="dt-tab-txt" :style="{ color: detailTab === 'detail' ? '#FF6699' : '#8e8e93' }">详情</text></div>
-            <div class="dt-tab" :class="{ 'dt-tab-active': detailTab === 'comments' }" @click="detailTab='comments'" @tap="detailTab='comments'"><text class="dt-tab-txt" :style="{ color: detailTab === 'comments' ? '#FF6699' : '#8e8e93' }">评论</text></div>
+            <div class="dt-tab" :class="{ 'dt-tab-active': detailTab === 'detail' }" @click="onDetailTabClick('detail')" @tap="onDetailTabClick('detail')"><text class="dt-tab-txt" :style="{ color: detailTab === 'detail' ? '#FF6699' : '#8e8e93' }">详情</text></div>
+            <div class="dt-tab" :class="{ 'dt-tab-active': detailTab === 'comments' }" @click="onDetailTabClick('comments')" @tap="onDetailTabClick('comments')"><text class="dt-tab-txt" :style="{ color: detailTab === 'comments' ? '#FF6699' : '#8e8e93' }">评论</text></div>
             <div class="dt-close" @click="closeVideoModal" @tap="closeVideoModal"><text class="dt-close-txt">关闭</text></div>
           </div>
           <div v-if="detailTab === 'detail'" class="dt-detail">
@@ -789,6 +789,14 @@ export default {
       embeddedVideo: null,
       embeddedHoleParked: false,
       contentEpoch: 0,
+      // ★ 播放请求代数：closeVideoModal/onCardClick 时 +1，异步拉取播放地址完成后校验，
+      //   代数不符说明用户已离开原详情（关弹窗/切推荐），丢弃迟到的 startEmbeddedPlayback，
+      //   防止把上一个视频的流挂进新详情形成“半初始化/无属主”原生播放器（设备重启根因）
+      playRequestGen: 0,
+      // ★ 内嵌播放器是否已进入稳定播放态（收到 isPlaying && !loading 状态快照才置真）；
+      //   评论 Tab 切换门控用：未稳定时延迟切换，避免右列重排撞上原生视频面初始化
+      embedPlayerReady: false,
+      detailTabDeferTimer: null,
       biliDanmakuItems: [],
       biliDanmakuTimer: null,
       // ★ 本地歌单选择弹层（playlistMixin）
@@ -2789,6 +2797,9 @@ export default {
     onCardClick: function (v) {
       if (this.showModal) return;
       if (!v) return;
+      // ★ 新详情 = 新的播放上下文：作废所有在途的播放地址拉取（防上一个详情的
+      //   startEmbeddedPlayback 迟到后挂进本详情）
+      this.playRequestGen = (this.playRequestGen || 0) + 1;
       this.restoreBackgroundAudioState();
       if (v.is_user) {
         this.goToUpSpace(v.mid, v.title, v.cover);
@@ -2829,6 +2840,10 @@ export default {
     closeVideoModal: function () {
       this.closeCommentImage();
       this.ownerLoadGeneration++;
+      // ★ 弹窗关闭 = 播放上下文作废：在途的播放地址拉取完成后不得再启动内嵌播放器
+      this.playRequestGen = (this.playRequestGen || 0) + 1;
+      this.embedPlayerReady = false;
+      if (this.detailTabDeferTimer) { clearInterval(this.detailTabDeferTimer); this.detailTabDeferTimer = null; }
       this.showModal = false;
       this.videoLiked = false;
       this.videoFollowed = false;
@@ -2887,6 +2902,37 @@ export default {
     onEmbeddedVideoState: function (s) {
       if (!s) return;
       this.bCtrlState = s;
+      // ★ 稳定播放态标记：确认正在播放且已过加载期（首帧后）才认为原生会话稳定；
+      //   播放失败（errorPopup）视为终态，同样放行评论 Tab 切换
+      if ((s.isPlaying && !s.loading) || s.errorPopup) this.embedPlayerReady = true;
+    },
+    // ★ 详情/评论 Tab 切换门控：内嵌播放器半初始化（已挂载但未稳定播放）时，
+    //   评论区的挂载会引发右列布局重排，撞上原生视频面初始化窗口可能触发 native 崩溃；
+    //   此时延迟切换并重试（最多 ~3s），稳定/终态/播放器消失后立即切换。
+    //   无内嵌播放器或已稳定时保持原有即时切换行为不变。
+    onDetailTabClick: function (tab) {
+      if (tab !== 'comments') {
+        // ★ 用户主动点回「详情」：取消挂起的评论延迟切换，避免稍后把用户拽回评论
+        if (this.detailTabDeferTimer) { clearInterval(this.detailTabDeferTimer); this.detailTabDeferTimer = null; }
+        this.detailTab = tab;
+        return;
+      }
+      if (!this.embeddedVideo || this.embedPlayerReady) { this.detailTab = 'comments'; return; }
+      if (this.detailTabDeferTimer) return; // 已在延迟等待中，忽略重复点击
+      var self = this;
+      var tries = 0;
+      try { console.warn('[bili-embed] comments tab deferred: player not stable yet'); } catch (e) {}
+      this.detailTabDeferTimer = setInterval(function () {
+        tries++;
+        if (!self.showModal || !self.embeddedVideo || self.embedPlayerReady || tries >= 10) {
+          clearInterval(self.detailTabDeferTimer);
+          self.detailTabDeferTimer = null;
+          if (tries >= 10 && self.showModal && self.embeddedVideo && !self.embedPlayerReady) {
+            try { console.warn('[bili-embed] comments tab defer timeout, switching anyway'); } catch (e) {}
+          }
+          if (self.showModal) self.detailTab = 'comments';
+        }
+      }, 300);
     },
     // ★ 内嵌播放器控制栏：控制栏显隐切换 + 4 秒自动隐藏
     toggleBiliControls: function () {
@@ -3064,6 +3110,8 @@ export default {
         autoNext = extraOpts.autoNext;
       }
       self.embeddedVideo = { path: playUrl, title: v.title || '', autoNext: autoNext };
+      // ★ 新源 = 新的半初始化窗口：评论 Tab 门控复位，等 onEmbeddedVideoState 报稳定
+      self.embedPlayerReady = false;
       // ★ 弹窗渲染完成后实测左栏宽度（966 设备 w-280 会超出右栏，必须用实测值）
       setTimeout(function () { self.measureEmbedLeftWidth(); }, 120);
       try { console.warn('[bili-embed] start embedded, bvid=' + (v.bvid || '') + ' url=' + String(playUrl).substring(0, 60)); } catch (e) {}
@@ -4366,6 +4414,7 @@ export default {
     // ★ 新增：播放番剧分集
     playBangumiEp: function (v) {
       var self = this;
+      var reqGen = self.playRequestGen;  // ★ 同 playBiliVideo：异步完成后校验代数
       var body = {};
       if (v.ep_id) body.ep_id = Number(v.ep_id);
       if (v.cid) body.cid = Number(v.cid);
@@ -4388,6 +4437,11 @@ export default {
           return;
         }
         var playUrl = data.data.play_url;
+        // ★ 代数校验：详情已关闭/已切换 → 丢弃迟到的播放启动
+        if (reqGen !== self.playRequestGen) {
+          try { console.warn('[bili-embed] drop stale bangumi play start, gen ' + reqGen + '->' + self.playRequestGen); } catch (e) {}
+          return;
+        }
         self.videoUrl = playUrl;
 
         // 番剧弹幕用 cid 取（复用已有 xml 接口）
@@ -4458,6 +4512,9 @@ export default {
       var bvid = v.bvid;
       var pageIndex = self.pendingPageIndex || 0;
       self.pendingPageIndex = 0;  // 用后即重置，避免后续普通播放沿用分P索引
+      // ★ 捕获请求代数：拉地址是异步的（数秒），期间用户可能关弹窗/切推荐/开新详情；
+      //   完成时若代数已变，说明本次播放上下文已作废，必须丢弃（否则把旧流挂进新详情）
+      var reqGen = self.playRequestGen;
 
       self.reportHeartbeat(v, pageIndex);
 
@@ -4495,6 +4552,11 @@ export default {
         var total = 3;
 
         var onAllDone = function () {
+          // ★ 代数校验：用户已离开发起时的详情 → 丢弃迟到的播放启动（设备重启/卡死防御）
+          if (reqGen !== self.playRequestGen) {
+            try { console.warn('[bili-embed] drop stale play start, bvid=' + (bvid || '') + ' gen ' + reqGen + '->' + self.playRequestGen); } catch (e) {}
+            return;
+          }
           try { console.warn('[bili-dm] context write, danmakus=' + (danmakus ? danmakus.length : 0) + ' pages=' + (pages ? pages.length : 0)); } catch (e) {}
           self.writePlayerContext(v, danmakus, related, pages, pageIndex, playUrl);
           var extraOpts = null;
@@ -5132,6 +5194,12 @@ export default {
     this.stopBackgroundAudioInfoPolling();
     this.removePlayerListener();
     this.clearPendingRelatedTimer();
+    // ★ 页面销毁兜底：停弹幕同步/控制栏定时器/Tab 延迟定时器，
+    //   并尽力停掉原生单例 Video（video-player 子组件 beforeDestroy 会 release，双保险）
+    this.stopBiliDanmakuSync();
+    if (this.bCtrlHideTimer) { clearTimeout(this.bCtrlHideTimer); this.bCtrlHideTimer = null; }
+    if (this.detailTabDeferTimer) { clearInterval(this.detailTabDeferTimer); this.detailTabDeferTimer = null; }
+    try { if (this.videoPlayer && this.videoPlayer.stop) this.videoPlayer.stop(); } catch (e) {}
   }
 };
 </script>
