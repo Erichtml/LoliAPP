@@ -2968,7 +2968,7 @@ export default {
 .rail-icon-active { opacity: 1; }
 .rail-spacer { flex: 1; }
 .rail-set-btn { margin-top: 0px; }
-.rail-set-icon { width: 15px; height: 15px; opacity: 0.6; }
+.rail-set-icon { width: 20px; height: 20px; opacity: 0.6; }
 
 .contact-scroller { flex: 1; background-color: #1b1d22; }
 

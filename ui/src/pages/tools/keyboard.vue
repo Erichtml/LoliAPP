@@ -2711,7 +2711,7 @@ export default {
   background-color: #000000;
   border-radius: 8px;
 }
-.t-light-displayscreen { background-color: #FFFFFF; }
+.t-light-displayscreen { background-color: #F2F2F7; }
 
 .display-inner {
   padding: 2px 6px;
@@ -2763,7 +2763,7 @@ export default {
 .nav-btn { flex: 1; background-color: #26262a; margin: 2px; border-radius: 8px; justify-content: center; align-items: center; }
 .nav-icon { color: #ebebf5; font-size: 14px; }
 .nav-btn-dim { background-color: rgba(38, 38, 42, 0.45); }
-.t-light-navtb { background-color: #E5E5EA; }
+.t-light-navtb { background-color: #F2F2F7; }
 .t-light-navbtn { background-color: #FFFFFF; }
 .t-light-navbtn-dim { background-color: rgba(255, 255, 255, 0.65); }
 .t-light-navicon { color: #3a3a3c; }
