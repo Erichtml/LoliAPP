@@ -1217,7 +1217,7 @@ export default {
       return '';
     },
     isRelayWsUrl: function () {
-      return /relay\.loliyc\.com/i.test(String(this.wsUrl || ''));
+      return /relay\.loliyo\.cc/i.test(String(this.wsUrl || '')) || /relay\.loliyc\.com/i.test(String(this.wsUrl || ''));
     },
     openRelayPanel: function () {
       if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.navTo === 'function') {
@@ -1238,7 +1238,7 @@ export default {
         this.toast('请先输入砂糖云 Access Key');
         return;
       }
-      this.wsUrl = 'wss://relay.loliyc.com/ws?access_key=' + encodeURIComponent(key) + '&role=client';
+      this.wsUrl = 'wss://relay.loliyo.cc/ws?access_key=' + encodeURIComponent(key) + '&role=client&ack=1';
       this.wsToken = '';
       this.saveSettings();
       this.connectWS();
@@ -1265,7 +1265,7 @@ export default {
     applyRelayConnectionFromPanel: function (key) {
       if (key) {
         this.relayKey = key;
-        this.wsUrl = 'wss://relay.loliyc.com/ws?access_key=' + encodeURIComponent(key) + '&role=client';
+        this.wsUrl = 'wss://relay.loliyo.cc/ws?access_key=' + encodeURIComponent(key) + '&role=client&ack=1';
         this.wsToken = '';
         this.saveSettings();
       } else {

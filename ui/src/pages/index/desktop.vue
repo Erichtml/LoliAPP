@@ -123,6 +123,7 @@
               <image class="btn-icon-img btn-icon-img-next" :src="require('./src/res/svg/front.png')" mode="aspectFit" />
             </div>
             <text class="btn-text" @click="openQueueDrawer">列表</text>
+            <text class="btn-text" @click="openPlaylistDrawer">歌单</text>
           </div>
         </div>
         <div class="media-right">
@@ -167,6 +168,55 @@
               </scroller>
             </div>
           </div>
+          <div v-if="showPlaylistDrawer" class="pl-overlay" :class="{'pl-overlay-show': playlistDrawerVisible}" @click="closePlaylistDrawer">
+            <div class="pl-drawer" :class="{'pl-drawer-show': playlistDrawerVisible}" @click.stop="">
+              <!-- 歌单列表视图 -->
+              <div v-if="playlistViewMode === 'list'" class="pl-view">
+                <div class="pl-header">
+                  <text class="pl-title">本地歌单 ({{ playlists.length }})</text>
+                  <div class="pl-header-actions">
+                    <text class="pl-create" @click="createPlaylistByInput">新建</text>
+                  </div>
+                </div>
+                <scroller class="pl-scroll">
+                  <div v-if="playlists.length === 0" class="pl-empty"><text class="pl-empty-txt">暂无歌单，点右上角「新建」</text></div>
+                  <div v-for="(pl, pi) in playlists" :key="'pl' + pi" class="pl-item" @click="openPlaylistDetail(pl.id)">
+                    <div class="pl-item-main">
+                      <text class="pl-item-name">{{ pl.name || '未命名歌单' }}</text>
+                      <text class="pl-item-sub">{{ totalPlaylistSongs(pl) }} 首歌曲</text>
+                    </div>
+                    <div class="pl-item-actions">
+                      <text class="pl-mng-btn" @click.stop="managePlaylist(pl.id)">管理</text>
+                    </div>
+                  </div>
+                </scroller>
+              </div>
+              <!-- 歌单详情视图 -->
+              <div v-else class="pl-view">
+                <div class="pl-header">
+                  <text class="pl-back" @click="closePlaylistDetail">‹ 返回</text>
+                  <text class="pl-title pl-title-detail">{{ activePlaylistName }}</text>
+                  <div class="pl-header-actions">
+                    <text class="pl-create" @click="playPlaylist(activePlaylistId, 0)">播放全部</text>
+                  </div>
+                </div>
+                <scroller class="pl-scroll">
+                  <div v-if="activePlaylistSongs.length === 0" class="pl-empty"><text class="pl-empty-txt">暂无歌曲，去音乐 App 添加</text></div>
+                  <div v-for="(s, si) in activePlaylistSongs" :key="'s' + si" class="pl-song" @click="playPlaylistSong(activePlaylistId, si)">
+                    <div class="pl-song-main">
+                      <text class="pl-song-title">{{ s.title || '未知歌曲' }}</text>
+                      <text class="pl-song-sub">{{ s.singer_text || '未知歌手' }} · {{ formatMs(s.duration_ms || s.duration || 0) }}</text>
+                    </div>
+                    <div class="pl-song-actions">
+                      <text class="pl-song-move" @click.stop="movePlaylistSong(si, -1)">上移</text>
+                      <text class="pl-song-move" @click.stop="movePlaylistSong(si, 1)">下移</text>
+                      <text class="pl-song-remove" @click.stop="removePlaylistSong(si)">移除</text>
+                    </div>
+                  </div>
+                </scroller>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -179,6 +229,30 @@
         <div class="popup-actions">
           <text class="popup-btn btn-later" @click="cancelLockDesktop">取消</text>
           <text class="popup-btn btn-now" @click="confirmLockDesktop">确定</text>
+        </div>
+      </div>
+    </div>
+
+    <!-- 歌单管理弹窗 -->
+    <div v-if="showPlaylistManageDialog" class="update-popup-overlay" @click="closePlaylistManageDialog">
+      <div class="update-popup-card" @click.stop="">
+        <text class="popup-title">管理歌单</text>
+        <text class="popup-desc">{{ playlistManageTargetName }}</text>
+        <div class="popup-actions">
+          <text class="popup-btn btn-later" @click="renamePlaylistByInput">重命名</text>
+          <text class="popup-btn btn-now" @click="askDeletePlaylist">删除</text>
+        </div>
+      </div>
+    </div>
+
+    <!-- 删除歌单确认弹窗 -->
+    <div v-if="showPlaylistDeleteDialog" class="update-popup-overlay" @click="cancelDeletePlaylist">
+      <div class="update-popup-card" @click.stop="">
+        <text class="popup-title">删除歌单</text>
+        <text class="popup-desc">确定删除「{{ playlistManageTargetName }}」？删除后不可恢复。</text>
+        <div class="popup-actions">
+          <text class="popup-btn btn-later" @click="cancelDeletePlaylist">取消</text>
+          <text class="popup-btn btn-now" @click="doDeletePlaylist">删除</text>
         </div>
       </div>
     </div>
@@ -309,13 +383,14 @@ import { musicMixin } from '../../res/music.js';
 import { qqBgMixin } from '../../res/qqbot.js';
 import { chatyBgMixin } from '../../res/chaty.js';
 import { otherMixin } from '../../res/other.js';
+import { playlistMixin } from '../../res/playlist.js';
 import {
   clearDesktopActivity,
   markDesktopActivity,
   readDesktopActivity,
   writeDesktopRuntimeStatus
 } from '../../res/activity-status.js';
-import { APP_VERSION2_URL, AUTH_GET_URL, AUTH_LOGIN_URL, createAppDownloadUrl } from '../../res/base.js';
+import { APP_VERSION2_URL, AUTH_GET_URL, AUTH_LOGIN_URL, createAppDownloadUrl, openKeyboard } from '../../res/base.js';
 import { nowVersion, isCvi } from '../../res/version.js';
 
 // Dbase.appendLog 是同步落盘（ensure_directory + fopen/fwrite/fclose），排查启动耗时才打开
@@ -323,7 +398,7 @@ const DESKTOP_TRACE = false;
 
 export default {
   name: 'desktop',
-  mixins: [musicMixin, qqBgMixin, chatyBgMixin, otherMixin],
+  mixins: [musicMixin, qqBgMixin, chatyBgMixin, otherMixin, playlistMixin],
   
   data() {
     return {
@@ -363,6 +438,13 @@ export default {
       showBetaDialog: false,
       displayQueueLimit: 20,
       drawerVisible: false,
+      showPlaylistDrawer: false,
+      playlistDrawerVisible: false,
+      playlistViewMode: 'list',
+      activePlaylistId: '',
+      showPlaylistManageDialog: false,
+      showPlaylistDeleteDialog: false,
+      playlistManageTargetId: '',
       desktopStatusMonitorTimer: null,
       lastDesktopRuntimeStatusStr: '',
 
@@ -452,6 +534,18 @@ export default {
       if (/^https?:\/\//i.test(p)) return p;
       if (/^file:\/\//i.test(p)) return p;
       return 'file://' + p;
+    },
+    activePlaylistSongs() {
+      var pl = this.playlistById(this.activePlaylistId);
+      return pl && Array.isArray(pl.songs) ? pl.songs : [];
+    },
+    activePlaylistName() {
+      var pl = this.playlistById(this.activePlaylistId);
+      return pl ? (pl.name || '未命名歌单') : '';
+    },
+    playlistManageTargetName() {
+      var pl = this.playlistById(this.playlistManageTargetId);
+      return pl ? (pl.name || '未命名歌单') : '';
     }
   },
 
@@ -744,6 +838,98 @@ export default {
       setTimeout(() => {
         self.showQueue = false;
       }, 300);
+    },
+
+    // ===== 本地歌单抽屉 =====
+    openPlaylistDrawer() {
+      this.loadPlaylists();
+      this.playlistViewMode = 'list';
+      this.showPlaylistDrawer = true;
+      let self = this;
+      setTimeout(() => {
+        self.playlistDrawerVisible = true;
+      }, 30);
+    },
+
+    closePlaylistDrawer() {
+      this.playlistDrawerVisible = false;
+      let self = this;
+      setTimeout(() => {
+        self.showPlaylistDrawer = false;
+      }, 300);
+    },
+
+    async createPlaylistByInput() {
+      var input = await openKeyboard('新建歌单');
+      var name = String(input || '').trim();
+      if (!name) return;
+      var id = this.createPlaylist(name);
+      this.playlistViewMode = 'detail';
+      this.activePlaylistId = id;
+    },
+
+    openPlaylistDetail(plId) {
+      if (!plId) return;
+      this.activePlaylistId = plId;
+      this.playlistViewMode = 'detail';
+    },
+
+    closePlaylistDetail() {
+      this.playlistViewMode = 'list';
+      this.activePlaylistId = '';
+    },
+
+    movePlaylistSong(index, dir) {
+      var to = index + dir;
+      var total = this.activePlaylistSongs.length;
+      if (to < 0 || to >= total) return;
+      this.moveSongInPlaylist(this.activePlaylistId, index, to);
+    },
+
+    removePlaylistSong(index) {
+      this.removeSongFromPlaylist(this.activePlaylistId, index);
+    },
+
+    managePlaylist(plId) {
+      if (!plId) return;
+      this.playlistManageTargetId = plId;
+      this.showPlaylistManageDialog = true;
+    },
+
+    closePlaylistManageDialog() {
+      this.showPlaylistManageDialog = false;
+      this.playlistManageTargetId = '';
+    },
+
+    async renamePlaylistByInput() {
+      var pl = this.playlistById(this.playlistManageTargetId);
+      if (!pl) return;
+      var input = await openKeyboard(pl.name || '');
+      var name = String(input || '').trim();
+      if (!name) return;
+      this.renamePlaylist(this.playlistManageTargetId, name);
+      this.showPlaylistManageDialog = false;
+      this.playlistManageTargetId = '';
+    },
+
+    askDeletePlaylist() {
+      this.showPlaylistManageDialog = false;
+      this.showPlaylistDeleteDialog = true;
+    },
+
+    cancelDeletePlaylist() {
+      this.showPlaylistDeleteDialog = false;
+    },
+
+    doDeletePlaylist() {
+      var plId = this.playlistManageTargetId;
+      this.deletePlaylist(plId);
+      if (this.activePlaylistId === plId) {
+        this.playlistViewMode = 'list';
+        this.activePlaylistId = '';
+      }
+      this.showPlaylistDeleteDialog = false;
+      this.playlistManageTargetId = '';
     },
 
     scrollQueueToCurrent() {
@@ -1918,4 +2104,37 @@ export default {
 .cp-btn-active { background-color: rgba(10, 132, 255, 0.15); border-width: 1px; border-color: rgba(10, 132, 255, 0.3); }
 .cp-btn-icon { width: 32px; height: 32px; margin-bottom: 8px; opacity: 0.9; }
 .cp-btn-txt { color: #ffffff; font-size: 14px; font-weight: 600; }
+
+/* ===== 本地歌单抽屉 ===== */
+.pl-overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(0,0,0,0); justify-content: center; align-items: center; transition-property: background-color; transition-duration: 0.3s; }
+.pl-overlay-show { background-color: rgba(0,0,0,0.6); }
+.pl-drawer { position: absolute; right: 0; top: 0; bottom: 0; width: 360px; height: 100%; background-color: #10141c; padding: 18px 16px 14px; border-left-width: 1px; border-left-color: rgba(255,255,255,0.08); transform: translateX(360px); transition-property: transform; transition-duration: 0.3s; transition-timing-function: ease-out; }
+.pl-drawer-show { transform: translateX(0); }
+.pl-view { flex: 1; height: 100%; }
+.pl-header { flex-direction: row; justify-content: space-between; align-items: center; margin-bottom: 14px; border-bottom-width: 1px; border-bottom-color: rgba(255,255,255,0.08); padding-bottom: 12px; }
+.pl-title { color: #f8fafc; font-size: 15px; font-weight: bold; }
+.pl-title-detail { flex: 1; text-align: center; }
+.pl-header-actions { flex-direction: row; align-items: center; }
+.pl-back { color: #94a3b8; font-size: 13px; padding: 6px 10px; }
+.pl-create { color: #38bdf8; font-size: 12px; padding: 6px 10px; }
+.pl-back:active, .pl-create:active, .pl-mng-btn:active { opacity: 0.6; }
+.pl-scroll { flex: 1; }
+.pl-empty { align-items: center; justify-content: center; padding-top: 40px; }
+.pl-empty-txt { color: #64748b; font-size: 12px; }
+.pl-item { flex-direction: row; align-items: center; padding: 12px; border-radius: 14px; margin-bottom: 8px; background-color: rgba(255,255,255,0.04); }
+.pl-item:active { background-color: #1C1C22; }
+.pl-item-main { flex: 1; min-width: 0px; }
+.pl-item-name { color: #dbeafe; font-size: 14px; lines: 1; text-overflow: ellipsis; }
+.pl-item-sub { color: #64748b; font-size: 11px; margin-top: 4px; }
+.pl-item-actions { flex-direction: row; align-items: center; }
+.pl-mng-btn { height: 30px; min-width: 48px; padding: 0 12px; border-radius: 15px; justify-content: center; align-items: center; background-color: rgba(255,255,255,0.07); margin-left: 12px; color: #f8fafc; font-size: 11px; }
+.pl-song { flex-direction: row; align-items: center; padding: 12px; border-radius: 14px; margin-bottom: 8px; background-color: rgba(255,255,255,0.04); }
+.pl-song:active { background-color: #1C1C22; }
+.pl-song-main { flex: 1; min-width: 0px; }
+.pl-song-title { color: #dbeafe; font-size: 14px; lines: 1; text-overflow: ellipsis; }
+.pl-song-sub { color: #64748b; font-size: 11px; margin-top: 4px; lines: 1; text-overflow: ellipsis; }
+.pl-song-actions { flex-direction: row; align-items: center; }
+.pl-song-move { height: 26px; min-width: 40px; padding: 0 8px; border-radius: 13px; justify-content: center; align-items: center; background-color: rgba(255,255,255,0.06); margin-left: 6px; color: #94a3b8; font-size: 10px; }
+.pl-song-remove { height: 26px; min-width: 44px; padding: 0 10px; border-radius: 13px; justify-content: center; align-items: center; background-color: rgba(255, 59, 48, 0.16); margin-left: 6px; color: #ff453a; font-size: 10px; }
+.pl-song-move:active, .pl-song-remove:active { opacity: 0.6; }
 </style>

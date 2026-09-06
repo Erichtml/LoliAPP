@@ -20,3 +20,6 @@ ui/src/pages/apps/chaty.py
 
 # 调试辅助脚本
 .dbg
+
+# npm 锁文件（项目用 pnpm，忽略 npm 锁）
+ui/package-lock.json

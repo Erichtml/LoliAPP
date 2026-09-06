@@ -207,6 +207,9 @@
                   <div class="vb">
                     <text class="vt">{{ v.title }}</text>
                     <text class="va">{{ v.author || '' }}</text>
+                    <div class="pl-add-btn" @click.stop="openPlaylistPicker(v)" @tap.stop="openPlaylistPicker(v)">
+                      <text class="pl-add-btn-txt">加入歌单</text>
+                    </div>
                   </div>
                 </div>
                 <div v-if="row.length <= 2" class="vc vph" :style="cardBoxStyle3(row.length)"></div>
@@ -353,7 +356,7 @@
     <!-- 视频详情弹窗（全屏：左列信息+按钮，右列滚动评论区） -->
     <div v-if="showModal" class="ov" @click="eatEvent" @tap="eatEvent">
       <div class="pn pn-full">
-        <div class="dt-left" :class="{ 'dt-left-embed': !!embeddedVideo }">
+        <div ref="dtLeft" class="dt-left" :class="{ 'dt-left-embed': !!embeddedVideo }">
           <!-- ★ 内嵌播放器已提至页面根层（见根层 <video-player>，与 .ov 弹窗平级），此处仅保留占位以维持左半屏布局 -->
           <div v-if="embeddedVideo" class="dt-cover-wrap" :style="detailCoverStyle"></div>
           <div v-else class="dt-cover-wrap" :style="detailCoverStyle" @click="onDetailCoverActivate" @tap="onDetailCoverActivate">
@@ -607,6 +610,26 @@
     </div>
 
     <!-- 登录弹窗 (已移除) -->
+
+    <!-- 加入歌单弹层 -->
+    <div v-if="showPlaylistPicker" class="pl-overlay" @click="closePlaylistPicker" @tap="closePlaylistPicker">
+      <div class="pl-sheet" @click.stop="eatEvent" @tap.stop="eatEvent">
+        <text class="pl-sheet-title">加入歌单</text>
+        <scroller v-if="playlists.length" class="pl-sheet-scroll" scroll-direction="vertical">
+          <div v-for="pl in playlists" :key="pl.id" class="pl-item" @click="onPlaylistItemClick(pl)" @tap="onPlaylistItemClick(pl)">
+            <text class="pl-item-name">{{ pl.name }}</text>
+            <text class="pl-item-count">{{ totalPlaylistSongs(pl) }} 首</text>
+          </div>
+        </scroller>
+        <div v-else class="pl-empty"><text class="pl-empty-txt">暂无歌单，先新建一个吧</text></div>
+        <div class="pl-new-btn" @click="onCreatePlaylistClick" @tap="onCreatePlaylistClick">
+          <text class="pl-new-btn-txt">+ 新建歌单</text>
+        </div>
+        <div class="pl-cancel-btn" @click="closePlaylistPicker" @tap="closePlaylistPicker">
+          <text class="pl-cancel-btn-txt">取消</text>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -615,10 +638,12 @@ import { BILI_API_URL, openKeyboard } from '../../res/base.js';
 import { clearDesktopActivity, markDesktopActivity } from '../../res/activity-status.js';
 import { BROWSER_UA, SEED_BUVID, encWbi, keyFromUrl, hmacSha256Hex } from '../../res/bili-api.js';
 import { isValidQrDataUrl, makeQrDataUrlAsync } from '../../res/qr_async.js';
+import { playlistMixin } from '../../res/playlist.js';
 import VideoPlayer from '../tools/video.vue';
 
 export default {
   components: { VideoPlayer },
+  mixins: [playlistMixin],
   onShow: function () {
     markDesktopActivity(this, 'apps_bilis');
     if (this.restoreBackgroundAudioState) this.restoreBackgroundAudioState();
@@ -698,6 +723,7 @@ export default {
       bCtrlShowPagePicker: false,
       bCtrlHideTimer: null,
       biliFullscreen: false,
+      embedLeftWidth: 0,
       biliPlayIconPlay: require('../../res/video/play.png'),
       biliPlayIconPause: require('../../res/video/bf.png'),
       bCtrlState: {
@@ -765,6 +791,9 @@ export default {
       contentEpoch: 0,
       biliDanmakuItems: [],
       biliDanmakuTimer: null,
+      // ★ 本地歌单选择弹层（playlistMixin）
+      showPlaylistPicker: false,
+      playlistPickerVideo: null,
     };
   },
   computed: {
@@ -837,7 +866,17 @@ export default {
     embeddedVideoRect: function () {
       var w = Math.max(1, Number(this.screenWidth) || 960);
       var h = Math.max(1, Number(this.screenHeight) || 280);
-      var leftW = this.biliFullscreen ? w : Math.max(1, w - 280);
+      var leftW;
+      if (this.biliFullscreen) {
+        leftW = w;
+      } else if (Number(this.embedLeftWidth) > 0) {
+        // ★ 实测 .dt-left 渲染宽度：936 设备 screenWidth≈视口宽；966 设备 getScreenSize
+        //   返回物理宽比视口宽约 30px，w-280 会超出右栏遮住 UI，必须用实测值
+        leftW = this.embedLeftWidth;
+      } else {
+        // 右栏保持 280px 不动，左栏宽度按屏宽比例折算：左 = w − (280/936)×w（936 为基准屏宽）
+        leftW = Math.max(1, w - Math.round(w * 280 / 936));
+      }
       return { top: 0, left: 0, width: leftW, height: h };
     },
     // ★ 内嵌播放器：页面根持有的 native 视频 hole（固定定位 + 高于弹窗遮罩9999）。
@@ -2808,6 +2847,7 @@ export default {
       this.stopBiliDanmakuSync();
       // ★ 修复黑屏：先复位全屏状态（防止 root hole 按全屏尺寸残留 native 视频面）
       this.biliFullscreen = false;
+      this.embedLeftWidth = 0;
       // ★ 先把 hole 泊车到 1x1 离屏，触发框架重绘原矩形（愈合 alpha=0 区域）
       this.embeddedHoleParked = true;
       // ★ 再停原生管线（stop 内部等待状态迁移完成会阻塞，延后一拍让界面更新先渲染）
@@ -2921,6 +2961,8 @@ export default {
       var self = this;
       if (this.bCtrlHideTimer) clearTimeout(this.bCtrlHideTimer);
       this.bCtrlHideTimer = setTimeout(function () { self.bCtrlShow = false; }, 2500);
+      // ★ 退出全屏后右栏恢复显示，左栏宽度变化，重新实测
+      setTimeout(function () { self.measureEmbedLeftWidth(); }, 100);
     },
     biliSeekChanging: function (e) {
       var vp = this.biliGetPlayer(); if (!vp) return;
@@ -2950,6 +2992,22 @@ export default {
         }
       } catch (e) {}
       return false;
+    },
+
+    // ★ 实测详情弹窗左栏(.dt-left)实际渲染宽度：不同设备物理/逻辑像素比不同，
+    //   getScreenSize 返回的物理宽度不能直接减右栏宽度，否则播放器会遮住右栏
+    measureEmbedLeftWidth: function () {
+      var self = this;
+      try {
+        var dom = (typeof weex !== 'undefined' && weex.requireModule) ? weex.requireModule('dom') : null;
+        if (!dom || !dom.getComponentRect || !self.$refs.dtLeft) return;
+        dom.getComponentRect(self.$refs.dtLeft, function (res) {
+          if (res && res.result === 'success' && res.size && res.size.width > 0) {
+            var measured = Math.floor(Number(res.size.width));
+            if (measured > 0) self.embedLeftWidth = measured;
+          }
+        });
+      } catch (e) {}
     },
 
     startEmbeddedPlayback: function (v, playUrl, extraOpts) {
@@ -3006,6 +3064,8 @@ export default {
         autoNext = extraOpts.autoNext;
       }
       self.embeddedVideo = { path: playUrl, title: v.title || '', autoNext: autoNext };
+      // ★ 弹窗渲染完成后实测左栏宽度（966 设备 w-280 会超出右栏，必须用实测值）
+      setTimeout(function () { self.measureEmbedLeftWidth(); }, 120);
       try { console.warn('[bili-embed] start embedded, bvid=' + (v.bvid || '') + ' url=' + String(playUrl).substring(0, 60)); } catch (e) {}
       self.startBiliDanmakuSync();
     },
@@ -5011,7 +5071,60 @@ export default {
         this.Dbase.write(key, list);
       } catch (e) {}
       this.closeVideoModal(); this.loadLocalVideos();
-    }
+    },
+
+    // ★ 本地歌单：加入歌单弹层
+    openPlaylistPicker: function (v) {
+      this.playlistPickerVideo = v || null;
+      this.loadPlaylists();
+      this.showPlaylistPicker = true;
+    },
+    closePlaylistPicker: function () {
+      this.showPlaylistPicker = false;
+      this.playlistPickerVideo = null;
+    },
+    buildBiliSongEntry: function (v) {
+      if (!v) return null;
+      var netCover = v.cover || '';
+      if (netCover.indexOf('//') === 0) netCover = 'https:' + netCover;
+      return {
+        song_mid: v.bvid || ('bili_' + (v.localVideo || '')),
+        bvid: v.bvid || '',
+        title: v.title || 'Bilibili 视频',
+        singer_text: v.author || 'Bilibili',
+        cover: netCover,
+        duration_ms: 0,
+        duration: 0,
+        local_path: v.localVideo || '',
+        file_ext: 'mp4',
+        is_local: true,
+        sourceType: 'bili_video',
+        platform: 'bili'
+      };
+    },
+    onPlaylistItemClick: function (pl) {
+      var v = this.playlistPickerVideo;
+      if (!pl || !v) return;
+      var song = this.buildBiliSongEntry(v);
+      if (!song) return;
+      var added = this.addBiliVideosToPlaylist(pl.id, [song]);
+      this.closePlaylistPicker();
+      try { if ($falcon && $falcon.toast) $falcon.toast(added > 0 ? '已加入歌单' : '已在歌单中'); } catch (e) {}
+    },
+    onCreatePlaylistClick: function () {
+      var v = this.playlistPickerVideo;
+      if (!v) return;
+      var self = this;
+      openKeyboard('', { loadOptions: { placeholder: '歌单名字' } }).then(function (name) {
+        name = String(name || '').trim();
+        if (!name) return;
+        var plId = self.createPlaylist(name.slice(0, 40));
+        var song = self.buildBiliSongEntry(v);
+        if (song) self.addBiliVideosToPlaylist(plId, [song]);
+        self.closePlaylistPicker();
+        try { if ($falcon && $falcon.toast) $falcon.toast('已加入歌单'); } catch (e) {}
+      });
+    },
   },
   beforeDestroy: function () {
     clearDesktopActivity(this, 'apps_bilis');
@@ -5421,4 +5534,23 @@ export default {
 .bili-ctrl-pagepicker-item-text { color: #ffffff; font-size: 14px; lines: 1; text-overflow: ellipsis; }
 .bili-ctrl-pagepicker-close { height: 40px; justify-content: center; align-items: center; margin-top: 8px; }
 .bili-ctrl-pagepicker-close-text { color: #0a84ff; font-size: 14px; }
+
+/* ★ 本地歌单：加入歌单按钮 */
+.pl-add-btn { align-self: flex-start; background-color: #2c2c2e; padding: 4px 10px; border-radius: 5px; margin-top: 6px; }
+.pl-add-btn-txt { color: #FF6699; font-size: 11px; font-weight: 600; }
+
+/* ★ 本地歌单：歌单选择弹层 */
+.pl-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; width: 100%; background-color: rgba(0, 0, 0, 0.7); z-index: 9999; justify-content: center; align-items: center; }
+.pl-sheet { width: 420px; max-height: 70%; background-color: #1c1c1e; border-radius: 14px; padding: 16px; }
+.pl-sheet-title { color: #ffffff; font-size: 16px; font-weight: 600; text-align: center; margin-bottom: 12px; }
+.pl-sheet-scroll { flex: 1; width: 100%; max-height: 400px; }
+.pl-item { width: 100%; padding: 12px; margin-bottom: 8px; background-color: rgba(255, 255, 255, 0.08); border-radius: 8px; flex-direction: row; justify-content: space-between; align-items: center; }
+.pl-item-name { color: #ffffff; font-size: 14px; flex: 1; }
+.pl-item-count { color: #8e8e93; font-size: 12px; margin-left: 10px; }
+.pl-empty { padding: 24px 0; align-items: center; }
+.pl-empty-txt { color: #8e8e93; font-size: 13px; }
+.pl-new-btn { height: 40px; justify-content: center; align-items: center; margin-top: 8px; background-color: rgba(255, 102, 153, 0.18); border-radius: 8px; }
+.pl-new-btn-txt { color: #FF6699; font-size: 14px; font-weight: 600; }
+.pl-cancel-btn { height: 40px; justify-content: center; align-items: center; margin-top: 4px; }
+.pl-cancel-btn-txt { color: #0a84ff; font-size: 14px; }
 </style>
