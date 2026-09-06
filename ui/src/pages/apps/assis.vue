@@ -379,7 +379,7 @@ export default {
       fixedApiBase: 'https://ai.loliyo.cc/v1',
       fixedSearchApiBase: 'https://api.loliyc.com',
       flashModel: 'qwen3.8-flash',
-      plusModel: 'qwen3.8-plus',
+      plusModel: 'qwen3.8-max',
       bridge: null,
       Fetch: null,
       Dbase: null,
