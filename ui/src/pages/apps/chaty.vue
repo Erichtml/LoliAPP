@@ -68,6 +68,10 @@
         </div>
 
         <div v-if="activeTab === 'groups'">
+          <div class="group-op-bar">
+            <div class="group-op-btn" @click="openCreateGroup"><text class="group-op-btn-txt">＋ 建群</text></div>
+            <div class="group-op-btn" @click="openJoinGroup"><text class="group-op-btn-txt">＋ 加群</text></div>
+          </div>
           <div v-for="(g, i) in filteredGroupList" :key="'group_' + g.group_id" class="c-item" @click="openGroup(g)">
             <div class="c-av-wrap">
               <image class="c-av-img" v-if="getAvatarUrl('group', g.group_id, g.avatar || g.group_avatar)" :src="getAvatarUrl('group', g.group_id, g.avatar || g.group_avatar)" @error="onChatyAvatarError('group', g.group_id, g.avatar || g.group_avatar)"></image>
@@ -2195,6 +2199,10 @@ export default {
 .contact-scroller { flex: 1; background-color: #1b1d22; }
 .online-count-bar { height: 32px; background-color: #252930; justify-content: center; align-items: center; border-bottom-width: 0px; border-bottom-color: transparent; }
 .online-count-text { color: #32d74b; font-size: 13px; font-weight: 500; }
+.group-op-bar { flex-direction: row; padding-top: 8px; padding-bottom: 8px; padding-left: 10px; padding-right: 10px; background-color: #1c1e22; }
+.group-op-btn { flex: 1; background-color: #2c2f36; border-radius: 8px; margin-left: 4px; margin-right: 4px; padding-top: 9px; padding-bottom: 9px; justify-content: center; align-items: center; }
+.group-op-btn:active { background-color: #3a3e47; }
+.group-op-btn-txt { font-size: 14px; color: #0a84ff; font-weight: bold; }
 .c-item { flex-direction: row; align-items: center; padding-top: 10px; padding-bottom: 10px; padding-left: 12px; padding-right: 12px; border-bottom-width: 0px; border-bottom-color: transparent; background-color: #1b1d22; }
 .c-active { background-color: #252930; }
 .c-av-wrap { width: 40px; height: 40px; margin-right: 12px; flex-shrink: 0; position: relative; }

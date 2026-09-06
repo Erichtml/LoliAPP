@@ -1772,6 +1772,76 @@ export const chatyMixin = {
       return m.time === this.selectedMsg.time && m.senderId === this.selectedMsg.senderId && m.text === this.selectedMsg.text;
     },
 
+    _groupOpCall: function (action, params, cb) {
+      var echo = 'groupop_' + (++this.echoCounter);
+      if (!this._groupOpCallbacks) this._groupOpCallbacks = {};
+      this._groupOpCallbacks[echo] = function (data) {
+        var ok = false;
+        if (data) {
+          if (data.status === 'ok' || data.status === 'success') ok = true;
+          if (data.retcode === 0) ok = true;
+        }
+        var msg = (data && data.msg) || '';
+        if (cb) cb(ok, data && data.data, msg, data);
+      };
+      this.wsSend({ action: action, params: params, echo: echo });
+    },
+
+    createGroup: function (name, cb) {
+      name = String(name || '').trim();
+      if (!name) { if (cb) cb(false, null, '群名不能为空'); return; }
+      this._groupOpCall('create_group', { group_name: name }, cb);
+    },
+
+    joinGroupById: function (gid, cb) {
+      gid = String(gid || '').trim();
+      if (!gid) { if (cb) cb(false, null, '群号不能为空'); return; }
+      this._groupOpCall('join_group', { group_id: gid }, cb);
+    },
+
+    openCreateGroup: function () {
+      var self = this;
+      if (!self.wsConnected) { self.toast('未连接服务器'); return; }
+      self.callKeyboard('', function (val) {
+        var name = String(val || '').trim();
+        if (!name) return;
+        self.createGroup(name, function (ok, data, msg) {
+          if (ok) {
+            self.toast('创建成功：' + ((data && data.group_name) || name));
+            self.wsSend({ action: 'get_group_list', echo: 'e_groups' });
+            if (data && data.group_id) {
+              self.openGroup({ group_id: data.group_id, group_name: (data && data.group_name) || name });
+            }
+          } else {
+            self.toast('创建失败：' + (msg || '未知错误'));
+          }
+        });
+      });
+    },
+
+    openJoinGroup: function () {
+      var self = this;
+      if (!self.wsConnected) { self.toast('未连接服务器'); return; }
+      self.callKeyboard('', function (val) {
+        var gid = String(val || '').trim();
+        if (!gid) return;
+        var clean = gid.replace(/[^0-9]/g, '');
+        if (!clean) { self.toast('请输入群号（数字）'); return; }
+        self.joinGroupById(clean, function (ok, data, msg) {
+          if (ok) {
+            self.toast(msg === '已在群中' ? '你已在该群中' : '加入成功');
+            self.wsSend({ action: 'get_group_list', echo: 'e_groups' });
+            var gid2 = data && (data.group_id || data.gid);
+            if (gid2) {
+              self.openGroup({ group_id: gid2, group_name: (data && (data.group_name || data.name)) || String(gid2) });
+            }
+          } else {
+            self.toast('加入失败：' + (msg || '未知错误'));
+          }
+        });
+      });
+    },
+
     recallMessage: function () {
       if (!this.canRecallSelectedMessage || !this.currentChat) return;
       var messageId = String(this.selectedMsg.msgId);
@@ -2078,6 +2148,14 @@ export const chatyMixin = {
     handleEcho: function (data) {
       var echo = String(data.echo || '');
       var d = data.data;
+      if (echo.indexOf('groupop_') === 0) {
+        var gcb = this._groupOpCallbacks && this._groupOpCallbacks[echo];
+        if (gcb) {
+          delete this._groupOpCallbacks[echo];
+          gcb(data);
+        }
+        return;
+      }
       if (echo.indexOf('set_profile_') === 0) {
         var ok = data.status === undefined || data.status === 'ok' || data.status === 'success';
         if (data.retcode !== undefined && data.retcode !== 0) ok = false;
