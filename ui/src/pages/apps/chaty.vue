@@ -69,8 +69,7 @@
 
         <div v-if="activeTab === 'groups'">
           <div class="group-op-bar">
-            <div class="group-op-btn" @click="openCreateGroup"><text class="group-op-btn-txt">＋ 建群</text></div>
-            <div class="group-op-btn" @click="openJoinGroup"><text class="group-op-btn-txt">＋ 加群</text></div>
+            <div class="group-op-btn" @click="openAddCard"><text class="group-op-btn-txt">＋ 建群 / 加群</text></div>
           </div>
           <div v-for="(g, i) in filteredGroupList" :key="'group_' + g.group_id" class="c-item" @click="openGroup(g)">
             <div class="c-av-wrap">
@@ -301,6 +300,28 @@
         <div class="modal-btns">
           <div class="modal-btn modal-btn-secondary" @click="showChatSettings = false">
             <text class="modal-btn-txt">返回聊天</text>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 建群 / 加群 卡片（样式对齐 qqbot 加好友/加群） -->
+    <div v-if="showAddCard" class="modal-overlay" @click="closeAddCard">
+      <div class="modal-box modal-box-small" @click.stop="">
+        <text class="modal-title">群组</text>
+        <div class="add-card-row">
+          <div class="add-card-btn" @click="addCardCreate">
+            <text class="add-card-txt">建群</text>
+            <text class="add-card-sub">创建一个新群组</text>
+          </div>
+          <div class="add-card-btn" @click="addCardJoin">
+            <text class="add-card-txt">加群</text>
+            <text class="add-card-sub">按群号申请加入</text>
+          </div>
+        </div>
+        <div class="modal-btns">
+          <div class="modal-btn modal-btn-secondary" @click="closeAddCard">
+            <text class="modal-btn-txt">关闭</text>
           </div>
         </div>
       </div>
@@ -573,6 +594,7 @@ export default {
   data() {
     return {
       showSettings: false,
+      showAddCard: false,
       showChatSettings: false,
       searchText: '',
       viewerVisible: false,
@@ -1451,6 +1473,10 @@ export default {
         this.modal.toast({ message: String(msg || ''), duration: 1.5 });
       }
     },
+    openAddCard: function () { this.showAddCard = true; },
+    closeAddCard: function () { this.showAddCard = false; },
+    addCardCreate: function () { this.closeAddCard(); this.openCreateGroup(); },
+    addCardJoin: function () { this.closeAddCard(); this.openJoinGroup(); },
     getTimestampParts: function () {
       var n = new Date();
       var date = '' + n.getFullYear() + String(n.getMonth() + 1).padStart(2, '0') + String(n.getDate()).padStart(2, '0');
@@ -2167,7 +2193,7 @@ export default {
 .rail-av-wrap { width: 32px; height: 32px; position: relative; margin-bottom: 18px; }
 .rail-item { width: 56px; height: 40px; border-radius: 8px; justify-content: center; align-items: center; margin-top: 2px; }
 .rail-active { background-color: #252930; }
-.rail-icon { width: 16.5px; height: 16.5px; opacity: 0.8; }
+.rail-icon { width: 18px; height: 18px; opacity: 0.8; }
 .rail-icon-active { opacity: 1; }
 .rail-txt { color: #8f949d; font-size: 14px; font-weight: 500; }
 .rail-txt-active { color: #3c82f6; font-weight: 600; }
@@ -2204,6 +2230,11 @@ export default {
 .group-op-btn { flex: 1; background-color: #2c2f36; border-radius: 8px; margin-left: 4px; margin-right: 4px; padding-top: 9px; padding-bottom: 9px; justify-content: center; align-items: center; }
 .group-op-btn:active { background-color: #3a3e47; }
 .group-op-btn-txt { font-size: 14px; color: #0a84ff; font-weight: bold; }
+.add-card-row { flex-direction: row; margin-bottom: 4px; }
+.add-card-btn { flex: 1; background-color: #2c3036; border-radius: 10px; padding-top: 14px; padding-bottom: 14px; padding-left: 8px; padding-right: 8px; margin-left: 6px; margin-right: 6px; align-items: center; }
+.add-card-btn:active { background-color: #34383f; }
+.add-card-txt { color: #f3f4f6; font-size: 15px; font-weight: 600; }
+.add-card-sub { color: #8f949d; font-size: 11px; margin-top: 5px; }
 .c-item { flex-direction: row; align-items: center; padding-top: 10px; padding-bottom: 10px; padding-left: 12px; padding-right: 12px; border-bottom-width: 0px; border-bottom-color: transparent; background-color: #1b1d22; }
 .c-active { background-color: #252930; }
 .c-av-wrap { width: 40px; height: 40px; margin-right: 12px; flex-shrink: 0; position: relative; }
