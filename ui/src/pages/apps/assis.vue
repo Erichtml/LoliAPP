@@ -1457,7 +1457,14 @@ export default {
           if (item.type === 'text' && item.text) {
             this.appendParsedBlocks(parts, item.text, enableLatex, role || 'assistant');
           } else if (item.type === 'image_url' && item.image_url && item.image_url.url) {
-            parts.push(this.buildLineBlock(role || 'assistant', 'paragraph', '[图片]', '', false));
+            parts.push({
+              type: 'line',
+              role: role || 'assistant',
+              variant: 'paragraph',
+              prefix: '',
+              segments: [{ type: 'image_url', url: item.image_url.url }],
+              indent: 0
+            });
           }
         }
         if (parts.length === 0) parts.push(this.buildLineBlock(role || 'assistant', 'paragraph', '', '', false));
