@@ -13,13 +13,13 @@
         </div>
 
         <div :class="['rail-item', activeTab === 'chats' ? 'rail-active' : '']" @click="activeTab = 'chats'">
-          <image class="rail-icon" :src="require('../../res/tabs/tab_msg.png')" resize="contain"></image>
+          <image :class="['rail-icon', activeTab === 'chats' ? 'rail-icon-active' : '']" :src="require('../../res/tabs/tab_msg.png')" resize="contain"></image>
         </div>
         <div :class="['rail-item', activeTab === 'groups' ? 'rail-active' : '']" @click="activeTab = 'groups'">
-          <image class="rail-icon" :src="require('../../res/tabs/tab_group.png')" resize="contain"></image>
+          <image :class="['rail-icon', activeTab === 'groups' ? 'rail-icon-active' : '']" :src="require('../../res/tabs/tab_group.png')" resize="contain"></image>
         </div>
         <div :class="['rail-item', activeTab === 'contacts' ? 'rail-active' : '']" @click="activeTab = 'contacts'">
-          <image class="rail-icon" :src="require('../../res/tabs/tab_contact.png')" resize="contain"></image>
+          <image :class="['rail-icon', activeTab === 'contacts' ? 'rail-icon-active' : '']" :src="require('../../res/tabs/tab_contact.png')" resize="contain"></image>
         </div>
 
         <div class="rail-spacer"></div>
@@ -2167,7 +2167,8 @@ export default {
 .rail-av-wrap { width: 32px; height: 32px; position: relative; margin-bottom: 18px; }
 .rail-item { width: 56px; height: 40px; border-radius: 8px; justify-content: center; align-items: center; margin-top: 2px; }
 .rail-active { background-color: #252930; }
-.rail-icon { width: 16.5px; height: 16.5px; }
+.rail-icon { width: 16.5px; height: 16.5px; opacity: 0.8; }
+.rail-icon-active { opacity: 1; }
 .rail-txt { color: #8f949d; font-size: 14px; font-weight: 500; }
 .rail-txt-active { color: #3c82f6; font-weight: 600; }
 .rail-spacer { flex: 1; }
