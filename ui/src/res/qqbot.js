@@ -1316,6 +1316,8 @@ export const qqbotMixin = {
       this.wsSend({ action: 'get_login_info', echo: 'e_login' });
       this.wsSend({ action: 'get_friend_list', echo: 'e_friends' });
       this.wsSend({ action: 'get_group_list', echo: 'e_groups' });
+      // 主动拉取历史消息（relay 只推游标增量，老历史需客户端 _relay_history 主动拉）
+      this.wsSend({ action: '_relay_history', params: { limit: 200 }, echo: '_relay_history' });
     },
 
     refreshData: function () {
@@ -1367,6 +1369,24 @@ export const qqbotMixin = {
         this.selfId = String(data.data.user_id || '');
         this.selfNick = data.data.nickname || this.selfId;
         this.saveSettings();
+        return;
+      }
+      // _relay_history 主动拉取的整包回执（relay 只推游标增量，老历史需客户端主动拉）
+      if (relayType === 'history' && Array.isArray(data.data)) {
+        for (var hi = 0; hi < data.data.length; hi++) {
+          try { this.handleHistoryMessage(data.data[hi]); } catch (e) {}
+        }
+        this.loadingHistory = false;
+        this.historyLoaded = true;
+        this.saveChatListToDB();
+        if (this.currentChat) {
+          var hkey = this.currentChat.type + '_' + this.currentChat.id;
+          if (this.messageStore[hkey]) {
+            this.messages = this.messageStore[hkey];
+            var selfH = this;
+            setTimeout(function () { selfH.scrollToBottom(true); }, 100);
+          }
+        }
         return;
       }
       if (relayType === 'history_summary') { this.loadingHistory = true; return; }
@@ -2326,6 +2346,7 @@ export const qqBgMixin = {
         this.qqBgWs.send(JSON.stringify({ action: 'get_login_info', echo: 'bg_login' }));
         this.qqBgWs.send(JSON.stringify({ action: 'get_friend_list', echo: 'e_friends' }));
         this.qqBgWs.send(JSON.stringify({ action: 'get_group_list', echo: 'e_groups' }));
+        this.qqBgWs.send(JSON.stringify({ action: '_relay_history', params: { limit: 200 }, echo: '_relay_history' }));
       } catch(e) {}
       this.syncQQBgState();
       this._pushStateToFg();
@@ -2680,6 +2701,15 @@ export const qqBgMixin = {
           this._bgSelfIdAt = Date.now();
         } catch(e) {}
         this._pushStateToFg();
+        return;
+      }
+      // _relay_history 主动拉取的整包回执：逐条走 handleHistoryMessage（去重+落库+刷新会话）
+      if (data.relay_type === 'history' && Array.isArray(data.data)) {
+        for (var hi = 0; hi < data.data.length; hi++) {
+          try { this.handleHistoryMessage(data.data[hi]); } catch (e) {}
+        }
+        this._pushStateToFg();
+        return;
       }
     },
 
