@@ -4473,6 +4473,10 @@ export const chatyBgMixin = {
           this.handleChatyBgRecall(data);
           return;
         }
+        if (data.post_type === 'notice' && data.notice_type === 'group_list_update') {
+          this.handleChatyBgGroupListUpdate(data);
+          return;
+        }
         if (data.post_type === 'message_batch') {
           this.handleChatyBgMessageBatch(data);
           return;
@@ -4807,6 +4811,17 @@ export const chatyBgMixin = {
           }
         }
       } catch(e) {}
+    },
+
+    handleChatyBgGroupListUpdate: function (data) {
+      var payload = data && data.groups;
+      var groups = this.normalizeListPayload(payload, ['groups', 'group_list', 'list', 'data']);
+      if (!Array.isArray(groups)) groups = [];
+      this._chatyBgGroupsCache = groups;
+      if (this.$chatyBgDbase) {
+        try { this.$chatyBgDbase.write('chaty_bg_groups', groups); } catch (e) {}
+      }
+      this._chatyPushListToFg('group_list', groups);
     },
 
     handleChatyBgRemotePty: function (packet) {
