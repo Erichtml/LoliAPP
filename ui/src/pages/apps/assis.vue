@@ -376,7 +376,7 @@ export default {
     return {
       storageKey: 'ai_assis_history',
       loginSessionKey: 'sys_login_session',
-      fixedApiBase: 'https://stc.loliyc.com/v1',
+      fixedApiBase: 'https://ai.loliyo.cc/v1',
       fixedSearchApiBase: 'https://api.loliyc.com',
       flashModel: 'qwen3.6-plus',
       plusModel: 'qwen3.7-plus',
@@ -401,7 +401,7 @@ export default {
       thinkingEnabled: false,
       presets: [],
       currentPresetName: '',
-      apiBase: 'https://stc.loliyc.com/v1',
+      apiBase: 'https://ai.loliyo.cc/v1',
       apiKey: '',
       streamAssistantIndex: null,
       streamBuffer: '',
