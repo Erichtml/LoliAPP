@@ -15,7 +15,7 @@
         <div :class="['rail-item', activeTab === 'chats' ? 'rail-active' : '']" @click="activeTab = 'chats'">
           <image :class="['rail-icon', activeTab === 'chats' ? 'rail-icon-active' : '']" :src="require('../../res/tabs/tab_msg.png')" resize="contain"></image>
         </div>
-        <div :class="['rail-item', activeTab === 'groups' ? 'rail-active' : '']" @click="activeTab = 'groups'">
+        <div :class="['rail-item', activeTab === 'groups' ? 'rail-active' : '']" @click="openGroupsTab">
           <image :class="['rail-icon', activeTab === 'groups' ? 'rail-icon-active' : '']" :src="require('../../res/tabs/tab_group.png')" resize="contain"></image>
         </div>
         <div :class="['rail-item', activeTab === 'contacts' ? 'rail-active' : '']" @click="activeTab = 'contacts'">
@@ -1474,6 +1474,17 @@ export default {
       }
     },
     openAddCard: function () { this.showAddCard = true; },
+    openGroupsTab: function () {
+      this.activeTab = 'groups';
+      // 进群组页强制刷新群列表：先读缓存兜底，再全量拉取（修群列表不加载）
+      try {
+        var cached = this.$qqDbase && this.$qqDbase.read('chaty_bg_groups');
+        if (Array.isArray(cached) && cached.length > 0) this.groupList = cached;
+      } catch (e) {}
+      if (this.wsConnected) {
+        this.wsSend({ action: 'get_group_list', echo: 'e_groups' });
+      }
+    },
     closeAddCard: function () { this.showAddCard = false; },
     addCardCreate: function () { this.closeAddCard(); this.openCreateGroup(); },
     addCardJoin: function () { this.closeAddCard(); this.openJoinGroup(); },

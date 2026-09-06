@@ -4751,7 +4751,7 @@ export const chatyBgMixin = {
     },
 
     handleChatyBgEcho: function (data) {
-      if (!this.$chatyBgDbase) return;
+      // 启动竞态修复：DB 未就绪也处理回执（落库在分支内按需守卫），避免群/好友列表永远停在旧数据
       this._chatyBgLastInboundAt = Date.now();
       var echo = String(data.echo || '');
       var waiter = this._chatyBgPendingEchoWaiters[echo];
@@ -4799,14 +4799,14 @@ export const chatyBgMixin = {
           var friends = this.normalizeListPayload(data.data, ['friends', 'friend_list', 'list', 'data']);
           if (friends.length > 0 || Array.isArray(data.data)) {
             this._chatyBgFriendsCache = friends;
-            this.$chatyBgDbase.write('chaty_bg_friends', friends);
+            if (this.$chatyBgDbase) { try { this.$chatyBgDbase.write('chaty_bg_friends', friends); } catch (e) {} }
             this._chatyPushListToFg('friend_list', friends);
           }
         } else if (echo === 'e_groups') {
           var groups = this.normalizeListPayload(data.data, ['groups', 'group_list', 'list', 'data']);
           if (groups.length > 0 || Array.isArray(data.data)) {
             this._chatyBgGroupsCache = groups;
-            this.$chatyBgDbase.write('chaty_bg_groups', groups);
+            if (this.$chatyBgDbase) { try { this.$chatyBgDbase.write('chaty_bg_groups', groups); } catch (e) {} }
             this._chatyPushListToFg('group_list', groups);
           }
         }
