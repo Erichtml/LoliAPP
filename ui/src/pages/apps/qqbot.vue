@@ -2964,11 +2964,11 @@ export default {
 .rail-active { background-color: #252930; }
 .rail-txt { color: #8f949d; font-size: 14px; font-weight: 500; }
 .rail-txt-active { color: #3c82f6; font-weight: 600; }
-.rail-icon { width: 24px; height: 24px; opacity: 0.55; }
+.rail-icon { width: 18px; height: 18px; opacity: 0.55; }
 .rail-icon-active { opacity: 1; }
 .rail-spacer { flex: 1; }
 .rail-set-btn { margin-top: 0px; }
-.rail-set-icon { width: 20px; height: 20px; opacity: 0.6; }
+.rail-set-icon { width: 15px; height: 15px; opacity: 0.6; }
 
 .contact-scroller { flex: 1; background-color: #1b1d22; }
 

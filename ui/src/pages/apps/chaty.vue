@@ -2167,12 +2167,12 @@ export default {
 .rail-av-wrap { width: 32px; height: 32px; position: relative; margin-bottom: 18px; }
 .rail-item { width: 56px; height: 40px; border-radius: 8px; justify-content: center; align-items: center; margin-top: 2px; }
 .rail-active { background-color: #252930; }
-.rail-icon { width: 22px; height: 22px; }
+.rail-icon { width: 16.5px; height: 16.5px; }
 .rail-txt { color: #8f949d; font-size: 14px; font-weight: 500; }
 .rail-txt-active { color: #3c82f6; font-weight: 600; }
 .rail-spacer { flex: 1; }
 .rail-set-btn { margin-top: 0px; }
-.rail-set-icon { width: 20px; height: 20px; opacity: 0.6; }
+.rail-set-icon { width: 15px; height: 15px; opacity: 0.6; }
 
 .side-main { flex: 1; flex-direction: column; }
 .search-topbar { flex-direction: row; align-items: center; padding-top: 10px; padding-bottom: 8px; padding-left: 10px; padding-right: 10px; }
