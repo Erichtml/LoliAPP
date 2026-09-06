@@ -4752,6 +4752,14 @@ export const chatyBgMixin = {
       var echo = String(data.echo || '');
       var waiter = this._chatyBgPendingEchoWaiters[echo];
       if (waiter && waiter.resolve) waiter.resolve(data);
+      if (echo.indexOf('groupop_') === 0) {
+        var gcb = this._groupOpCallbacks && this._groupOpCallbacks[echo];
+        if (gcb) {
+          delete this._groupOpCallbacks[echo];
+          gcb(data);
+        }
+        return;
+      }
       try {
         if (echo.indexOf('set_profile_') === 0) {
           var ok = data.status === undefined || data.status === 'ok' || data.status === 'success';
