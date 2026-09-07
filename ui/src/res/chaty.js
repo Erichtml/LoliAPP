@@ -2924,6 +2924,8 @@ export const chatyBgMixin = {
         this._chatyPushStateToFg();
         this._flushChatyBgPendingSends();
         this._pushChatyActivityStatus();
+        // ★ 群列表兑底：连接建立后同时走 request 通道拉一份（诊断 echo 事件桥是否断链）
+        this._chatyFetchGroupsViaRequest();
       } else if (!usable && this.chatyBgConnected) {
         // 原生引擎自行调度重连，JS 只同步 UI 状态
         this._chatyBgConnectedAt = 0;
@@ -2933,6 +2935,32 @@ export const chatyBgMixin = {
         this.syncChatyBgState();
         this._chatyPushStateToFg();
       }
+    },
+
+    // ---------- 原生引擎群列表兑底拉取（走 request/Promise 通道，绕开 echo 事件桥） ----------
+    // 背景：e_groups 回包走 PushJsEvent("echo") 事件桥，真机上疑似断链（群列表永远停在旧缓存）；
+    // request 通道由 C++ pendingReqs 直接兑现 Promise，是独立回包路径。两条通道都拉，谁通走谁。
+    _chatyFetchGroupsViaRequest: function () {
+      if (!this.$chatyBgChaty || typeof this.$chatyBgChaty.request !== 'function') return;
+      if (!this.chatyBgConnected) return;
+      var self = this;
+      var packet = { action: 'get_group_list', echo: 'e_groups_rq' + Date.now() };
+      this._sendChatyBgRequest(packet, 12000).then(function (data) {
+        try {
+          var ok = !data || data.status === undefined || data.status === 'ok' || data.status === 'success';
+          if (data && data.retcode !== undefined && data.retcode !== 0) ok = false;
+          if (!ok) { self.appendChatyStartupLog('groups_rq_reject'); return; }
+          self.appendChatyStartupLog('groups_rq_ok');
+          var groups = self.normalizeListPayload(data.data, ['groups', 'group_list', 'list', 'data']);
+          if (groups.length > 0 || Array.isArray(data.data)) {
+            self._chatyBgGroupsCache = groups;
+            if (self.$chatyBgDbase) { try { self.$chatyBgDbase.write('chaty_bg_groups', groups); } catch (e) {} }
+            self._chatyPushListToFg('group_list', groups);
+          }
+        } catch (e) {}
+      }).catch(function () {
+        self.appendChatyStartupLog('groups_rq_timeout');
+      });
     },
 
     _handleChatyNativeLogin: function (data) {

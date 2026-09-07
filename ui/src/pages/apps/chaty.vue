@@ -1483,6 +1483,10 @@ export default {
       } catch (e) {}
       if (this.wsConnected) {
         this.wsSend({ action: 'get_group_list', echo: 'e_groups' });
+        // ★ 原生引擎时同时走 request 通道兑底（echo 事件桥疑似断链，双通道谁通走谁）
+        if (this.$chatyBgChaty && typeof this._chatyFetchGroupsViaRequest === 'function') {
+          this._chatyFetchGroupsViaRequest();
+        }
       }
     },
     closeAddCard: function () { this.showAddCard = false; },
