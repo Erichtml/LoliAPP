@@ -7,60 +7,77 @@
     </div>
 
     <div class="body">
-      <!-- 左列：各来源原始值 -->
+      <!-- 列1：基础数据 + 单位校准 -->
       <scroller class="col">
-        <text class="sec-title">① weex 环境（设计坐标）</text>
-        <text class="kv">deviceWidth: {{ fmt(env.deviceWidth) }}</text>
-        <text class="kv">deviceHeight: {{ fmt(env.deviceHeight) }}</text>
-        <text class="kv">env.scale: {{ fmt(env.scale) }}</text>
-        <text class="kv">dpr(env): {{ fmt(env.dpr) }}</text>
-        <text class="kv">宽度方向基准: {{ env.deviceWidth >= env.deviceHeight ? 'deviceWidth(横屏)' : 'deviceHeight(竖屏?)' }}</text>
+        <text class="sec-title">① 来源原始值</text>
+        <text class="kv">weex设计: {{ fmt(env.deviceWidth) }} x {{ fmt(env.deviceHeight) }}</text>
+        <text class="kv">env.scale: {{ fmt(env.scale) }}  dpr: {{ fmt(env.dpr) }}</text>
+        <text class="kv">物理Shell: {{ fmt(phys.w) }} x {{ fmt(phys.h) }} rot={{ fmt(phys.rotation) }}</text>
+        <text class="kv">视口实测(根): {{ fmt(rootRect.width) }}</text>
+        <text class="kv hl">物理−视口偏差: {{ fmt(unitOffset) }}</text>
+        <text class="kv" v-if="!shellAvail">（Shell 不可用，物理行无效）</text>
 
-        <text class="sec-title mt12">② 实测渲染宽度（dom.getComponentRect）</text>
-        <text class="kv">根容器实测: {{ fmt(rootRect.width) }} x {{ fmt(rootRect.height) }}</text>
-        <text class="kv">测试盒({{ testW }}px)实测: {{ fmt(testBoxW) }}</text>
-        <text class="kv">与声明值偏差: {{ fmt(testDeviation) }}px</text>
-        <text class="kv">测量行(20个'0')实测: {{ fmt(measureLineW) }}</text>
-        <text class="kv">单字符: {{ fmt(charW) }}px</text>
-
-        <text class="sec-title mt12">③ 物理像素（Shell.getScreenSize）</text>
-        <text class="kv">物理宽x高: {{ fmt(phys.w) }} x {{ fmt(phys.h) }}</text>
-        <text class="kv">rotation: {{ fmt(phys.rotation) }}</text>
-        <text class="kv" v-if="!shellAvail">Shell 不可用（仅显示设计坐标）</text>
-      </scroller>
-
-      <!-- 右列：换算实验 -->
-      <scroller class="col">
-        <text class="sec-title">④ 缩放比推算</text>
-        <text class="kv hl">物理/设计(env宽): {{ fmt(ratioEnv) }}</text>
-        <text class="kv hl">物理/实测(根容器): {{ fmt(ratioMeasured) }}</text>
-        <text class="kv">测试盒偏差比: {{ fmt(testBoxRatio) }}</text>
-
-        <text class="sec-title mt12">⑤ 换算实验：目标 114514</text>
-        <text class="kv">A. 直接当设计px: 114514 px（不缩放）</text>
-        <text class="kv">B. 物理px→设计px: {{ fmt(convPhysToDesign) }} px（÷实测比）</text>
-        <text class="kv">C. 设计px→物理px: {{ fmt(convDesignToPhys) }} px（×实测比）</text>
-        <text class="kv">D. env比换算: {{ fmt(convEnvBased) }} px</text>
-
-        <text class="sec-title mt12">⑥ 视觉对照（100px 阶梯）</text>
-        <div class="bar" :style="{ width: '100px' }"><text class="bar-txt">100px</text></div>
-        <div class="bar" :style="{ width: (100 * ratioMeasured) + 'px' }"><text class="bar-txt">100×比</text></div>
-        <div class="bar-phys" v-if="shellAvail" :style="{ width: physBarW }"><text class="bar-txt dark">物理100px→设计</text></div>
-
-        <div class="row mt12">
+        <text class="sec-title mt10">② 单位校准（声明 vs 实测）</text>
+        <text class="kv">测试盒声明 {{ testW }}px → 实测 {{ fmt(testBoxW) }}</text>
+        <text class="kv" :class="testDeviation === 0 || testDeviation === '0' ? 'hl' : 'warn'">偏差: {{ fmt(testDeviation) }}px</text>
+        <text class="kv">偏差=0 → getComponentRect 是设计坐标</text>
+        <div class="row mt6">
           <div class="act-btn" @click="setTestW(50)"><text class="act-txt">50</text></div>
           <div class="act-btn" @click="setTestW(100)"><text class="act-txt">100</text></div>
           <div class="act-btn" @click="setTestW(200)"><text class="act-txt">200</text></div>
           <div class="act-btn" @click="setTestW(300)"><text class="act-txt">300</text></div>
         </div>
       </scroller>
+
+      <!-- 列2：keyboard.vue 字符宽度验证 -->
+      <scroller class="col">
+        <text class="sec-title">③ keyboard 字符宽度验证</text>
+        <text class="kv">kb.screenWidth: {{ fmt(kbLayout.screenWidth) }}{{ kbLayout.compact ? ' (compact)' : '' }}</text>
+        <text class="kv">leftWidth: {{ fmt(kbLayout.leftWidth) }} → styleLeftWidth: {{ fmt(kbLayout.styleLeftWidth) }}</text>
+        <text class="kv">测量行20×'0' 实测: {{ fmt(kbLineW) }}</text>
+        <text class="kv">display-inner 实测: {{ fmt(kbInnerW) }}（预期 {{ fmt(kbLayout.styleLeftWidth - 20) }}）</text>
+        <text class="sec-title mt10">charWidth 两种算法</text>
+        <text class="kv">直除法(行宽/20): {{ fmt(charWidthDirect) }}</text>
+        <text class="kv hl">比值法(keyboard现用): {{ fmt(charWidthRatio) }}</text>
+        <text class="kv">列数 直除: {{ fmt(columnsDirect) }} / 比值: {{ fmt(columnsRatio) }}</text>
+        <text class="kv hl">{{ kbVerdict }}</text>
+      </scroller>
+
+      <!-- 列3：bilis 内嵌播放器宽度验证 -->
+      <scroller class="col">
+        <text class="sec-title">④ bilis 内嵌播放器宽度</text>
+        <text class="kv">bilis.screenWidth(物理): {{ fmt(phys.w) }}</text>
+        <text class="kv">A. 全屏: {{ fmt(propFull) }}</text>
+        <text class="kv">B. w−280(朴素): {{ fmt(naiveLeft) }}</text>
+        <text class="kv">C. 比例式(−280/936×w): {{ fmt(propLeft) }}</text>
+        <text class="kv">D. 实测dt-left模拟: {{ fmt(dtLeftW) }}</text>
+        <text class="kv">误差 B: {{ fmt(naiveErr) }}  C: {{ fmt(propErr) }}</text>
+        <text class="kv hl">{{ biliVerdict }}</text>
+        <text class="kv dim">物理−视口={{ fmt(unitOffset) }} → B 恒大同样数值</text>
+      </scroller>
     </div>
 
-    <!-- 隐藏测量元素（absolute + 不透明度0，不占布局） -->
-    <div ref="rootProbe" class="probe-root">
-      <div ref="testBox" class="probe-box" :style="{ width: testW + 'px' }"></div>
-      <text ref="measureLine" class="probe-line">00000000000000000000</text>
+    <!-- 底部：真实布局模拟（供测量） -->
+    <div class="mocks">
+      <div class="mock-kb" :style="{ width: kbLayout.styleLeftWidth + 'px' }">
+        <text class="mock-label">KB模拟 宽={{ kbLayout.styleLeftWidth }}px</text>
+        <div class="kb-screen">
+          <div ref="kbInner" class="kb-inner"><text class="mock-label2">display-inner</text></div>
+        </div>
+      </div>
+      <div class="mock-bili">
+        <text class="mock-label">B站详情行模拟（左flex:1 / 右280px 固定）</text>
+        <div class="dt-row">
+          <div ref="dtLeftProbe" class="dt-left"><text class="mock-label2">dt-left</text></div>
+          <div class="dt-right"><text class="mock-label2">右栏280</text></div>
+        </div>
+      </div>
     </div>
+
+    <!-- 隐藏测量元素 -->
+    <div ref="rootProbe" class="probe-root"></div>
+    <div ref="testBox" class="probe-box" :style="{ width: testW + 'px' }"></div>
+    <text ref="measureLine" class="probe-line">00000000000000000000</text>
   </div>
 </template>
 
@@ -72,53 +89,86 @@ export default {
   data() {
     return {
       env: { deviceWidth: 0, deviceHeight: 0, scale: 0, dpr: 0 },
+      phys: { w: 0, h: 0, rotation: -1 },
+      shellAvail: false,
       rootRect: { width: 0, height: 0 },
       testW: 100,
       testBoxW: 0,
-      measureLineW: 0,
-      phys: { w: 0, h: 0, rotation: -1 },
-      shellAvail: false,
-      shell: null
+      kbLineW: 0,
+      kbInnerW: 0,
+      dtLeftW: 0
     };
   },
   computed: {
+    // 复刻 keyboard_core.js calculateKeyboardLayout
+    kbLayout() {
+      var width = Math.max(1, Number(this.phys.w) || 960);
+      var left = Math.round(width * 0.38);
+      left = Math.max(220, Math.min(380, left));
+      if (left >= width - 240) left = Math.max(180, width - 240);
+      var scale = 960 / width;
+      return {
+        screenWidth: width,
+        leftWidth: left,
+        styleLeftWidth: Math.round(left * scale),
+        compact: width < 760
+      };
+    },
     testDeviation() {
-      if (!this.testBoxW) return 0;
+      if (!this.testBoxW) return '-';
       return Math.round((this.testBoxW - this.testW) * 10) / 10;
     },
-    charW() {
-      // getComponentRect 返回的就是设计坐标 px，直接除字符数即可
-      if (!this.measureLineW) return 0;
-      return Math.round(this.measureLineW / MONO_CHARS * 100) / 100;
+    unitOffset() {
+      if (!this.phys.w || !this.rootRect.width) return '-';
+      return Math.round((this.phys.w - this.rootRect.width) * 10) / 10;
     },
-    testBoxRatio() {
-      if (!this.testBoxW || !this.testW) return 0;
-      return Math.round(this.testBoxW / this.testW * 1000) / 1000;
+    charWidthDirect() {
+      if (!this.kbLineW) return 0;
+      return Math.round(this.kbLineW / MONO_CHARS * 100) / 100;
     },
-    ratioEnv() {
-      if (!this.env.deviceWidth || !this.phys.w) return 0;
-      return Math.round(this.phys.w / this.env.deviceWidth * 1000) / 1000;
+    // 复刻 keyboard.vue measureCharWidth：(行宽/容器宽)×容器设计宽/20
+    charWidthRatio() {
+      if (!this.kbLineW || !this.kbInnerW) return 0;
+      var innerDesignW = Math.max(1, this.kbLayout.styleLeftWidth - 20);
+      return Math.round(this.kbLineW / this.kbInnerW * innerDesignW / MONO_CHARS * 100) / 100;
     },
-    ratioMeasured() {
-      if (!this.rootRect.width || !this.phys.w) return 0;
-      return Math.round(this.phys.w / this.rootRect.width * 1000) / 1000;
+    columnsDirect() {
+      return Math.max(8, Math.floor((this.kbLayout.styleLeftWidth - 32) / (this.charWidthDirect || 12.8)));
     },
-    convPhysToDesign() {
-      if (!this.ratioMeasured) return '-';
-      return Math.round(114514 / this.ratioMeasured);
+    columnsRatio() {
+      return Math.max(8, Math.floor((this.kbLayout.styleLeftWidth - 32) / (this.charWidthRatio || 12.8)));
     },
-    convDesignToPhys() {
-      if (!this.ratioMeasured) return '-';
-      return Math.round(114514 * this.ratioMeasured);
+    kbVerdict() {
+      if (!this.charWidthDirect || !this.charWidthRatio) return '待测量…';
+      var d = Math.abs(this.charWidthDirect - this.charWidthRatio);
+      if (d < 0.05) return '判定: 一致 → 比值法有效，坐标=设计px';
+      return '判定: 差 ' + Math.round(d * 100) / 100 + 'px → 需排查';
     },
-    convEnvBased() {
-      if (!this.ratioEnv) return '-';
-      return Math.round(114514 / this.ratioEnv);
+    propFull() { return this.phys.w || '-'; },
+    naiveLeft() {
+      if (!this.phys.w) return '-';
+      return this.phys.w - 280;
     },
-    physBarW() {
-      if (!this.ratioMeasured) return '0px';
-      var w = Math.round(100 / this.ratioMeasured);
-      return (w > 400 ? 400 : w) + 'px';
+    propLeft() {
+      if (!this.phys.w) return '-';
+      return this.phys.w - Math.round(this.phys.w * 280 / 936);
+    },
+    naiveErr() {
+      if (!this.dtLeftW || !this.phys.w) return '-';
+      return Math.round((this.phys.w - 280 - this.dtLeftW) * 10) / 10;
+    },
+    propErr() {
+      if (!this.dtLeftW || !this.phys.w) return '-';
+      var p = this.phys.w - Math.round(this.phys.w * 280 / 936);
+      return Math.round((p - this.dtLeftW) * 10) / 10;
+    },
+    biliVerdict() {
+      if (!this.dtLeftW || !this.phys.w) return '待测量…';
+      var en = Math.abs(Number(this.naiveErr) || 0);
+      var ep = Math.abs(Number(this.propErr) || 0);
+      if (en < 1 && ep < 1) return '判定: 两式≈实测（此机物理=视口）';
+      if (ep < en) return '判定: 比例式更准，但实测(embedLeftWidth)仍最可靠';
+      return '判定: w−280 更准（异常，注意排查）';
     }
   },
   mounted() {
@@ -165,7 +215,7 @@ export default {
           var h = Number(size.height) || 0;
           var r = Number(size.rotation) || 0;
           if ((r === 90 || r === 270) && w < h) { var t = w; w = h; h = t; }
-          this.phys = { w: w, h: h, rotation: r };
+          this.phys = { w: Math.max(w, h), h: Math.min(w, h), rotation: r };
         }
       } catch (e) {}
     },
@@ -174,32 +224,22 @@ export default {
       try {
         var dom = (typeof weex !== 'undefined') ? weex.requireModule('dom') : null;
         if (!dom || !dom.getComponentRect) return;
-        var got = 0;
-        var done = function () { got++; };
-        if (this.$refs.rootProbe) {
-          dom.getComponentRect(this.$refs.rootProbe, function (res) {
-            if (res && res.result && res.size) self.rootRect = { width: res.size.width, height: res.size.height };
-            done();
+        var grab = function (ref, cb) {
+          if (!self.$refs[ref]) return;
+          dom.getComponentRect(self.$refs[ref], function (res) {
+            if (res && res.result && res.size) cb(res.size);
           });
-        }
-        if (this.$refs.testBox) {
-          dom.getComponentRect(this.$refs.testBox, function (res) {
-            if (res && res.result && res.size) self.testBoxW = Math.round(res.size.width * 10) / 10;
-            done();
-          });
-        }
-        if (this.$refs.measureLine) {
-          dom.getComponentRect(this.$refs.measureLine, function (res) {
-            if (res && res.result && res.size) self.measureLineW = Math.round(res.size.width * 10) / 10;
-            done();
-          });
-        }
+        };
+        grab('rootProbe', function (s) { self.rootRect = { width: Math.round(s.width * 10) / 10, height: Math.round(s.height * 10) / 10 }; });
+        grab('testBox', function (s) { self.testBoxW = Math.round(s.width * 10) / 10; });
+        grab('measureLine', function (s) { self.kbLineW = Math.round(s.width * 100) / 100; });
+        grab('kbInner', function (s) { self.kbInnerW = Math.round(s.width * 10) / 10; });
+        grab('dtLeftProbe', function (s) { self.dtLeftW = Math.round(s.width * 10) / 10; });
       } catch (e) {}
     },
     setTestW(w) { this.testW = w; var self = this; setTimeout(function () { self.measureRects(); }, 120); },
     fmt(v) {
-      if (v === '-' ) return '-';
-      if (v === 0 || v === undefined || v === null) return String(v === 0 ? 0 : '-');
+      if (v === '-' || v === null || v === undefined) return '-';
       return String(v);
     },
     goBack() {
@@ -213,24 +253,35 @@ export default {
 
 <style lang="less" scoped>
 .wrapper { background-color: #0d0f13; width: 100%; height: 100%; }
-.header { height: 44px; flex-direction: row; align-items: center; padding-left: 12px; padding-right: 12px; border-bottom-width: 1px; border-bottom-color: #23262c; }
-.hdr-title { flex: 1; color: #f3f4f6; font-size: 17px; font-weight: 600; text-align: center; }
-.hdr-btn { padding: 6px 12px; }
-.hdr-btn-txt { color: #6ea8ff; font-size: 14px; }
+.header { height: 40px; flex-direction: row; align-items: center; padding-left: 10px; padding-right: 10px; border-bottom-width: 1px; border-bottom-color: #23262c; }
+.hdr-title { flex: 1; color: #f3f4f6; font-size: 16px; font-weight: 600; text-align: center; }
+.hdr-btn { padding: 5px 10px; }
+.hdr-btn-txt { color: #6ea8ff; font-size: 13px; }
 .body { flex: 1; flex-direction: row; }
-.col { flex: 1; padding: 10px; }
-.sec-title { color: #8f949d; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
-.mt12 { margin-top: 12px; }
-.kv { color: #d6dae1; font-size: 13px; line-height: 20px; }
+.col { flex: 1; padding: 8px; }
+.sec-title { color: #8f949d; font-size: 12px; font-weight: 600; margin-bottom: 4px; }
+.mt10 { margin-top: 10px; }
+.mt6 { margin-top: 6px; }
+.kv { color: #d6dae1; font-size: 12px; line-height: 18px; }
 .hl { color: #6dd58c; }
-.bar { height: 24px; background-color: #2f6fe4; border-radius: 4px; margin-bottom: 6px; justify-content: center; padding-left: 6px; }
-.bar-phys { height: 24px; background-color: #32d74b; border-radius: 4px; margin-bottom: 6px; justify-content: center; padding-left: 6px; }
-.bar-txt { color: #ffffff; font-size: 12px; }
-.bar-txt.dark { color: #06210e; }
+.warn { color: #f2b8b5; }
+.dim { color: #6b7280; font-size: 11px; }
 .row { flex-direction: row; }
-.act-btn { width: 56px; height: 30px; background-color: #2c3036; border-radius: 6px; justify-content: center; align-items: center; margin-right: 8px; }
-.act-txt { color: #f3f4f6; font-size: 13px; }
-.probe-root { position: absolute; top: 0px; left: 0px; width: 100%; height: 10px; opacity: 0; flex-direction: row; }
-.probe-box { height: 8px; background-color: #ff0000; }
-.probe-line { font-size: 16px; font-family: monospace; }
+.act-btn { width: 52px; height: 26px; background-color: #2c3036; border-radius: 6px; justify-content: center; align-items: center; margin-right: 6px; }
+.act-txt { color: #f3f4f6; font-size: 12px; }
+
+.mocks { height: 118px; border-top-width: 1px; border-top-color: #23262c; padding: 6px 10px; flex-direction: column; }
+.mock-kb { height: 56px; flex-direction: column; }
+.mock-bili { flex: 1; flex-direction: column; }
+.mock-label { color: #6b7280; font-size: 10px; }
+.mock-label2 { color: #ffffff; font-size: 11px; }
+.kb-screen { flex: 1; margin: 2px 10px 6px 10px; background-color: #000000; border-radius: 6px; }
+.kb-inner { padding: 2px 6px; flex-direction: column; min-height: 100%; justify-content: center; }
+.dt-row { flex: 1; flex-direction: row; margin-top: 2px; }
+.dt-left { flex: 1; background-color: #2f6fe4; justify-content: center; align-items: center; }
+.dt-right { width: 280px; background-color: #7a3ff2; justify-content: center; align-items: center; }
+
+.probe-root { position: absolute; top: 0px; left: 0px; width: 100%; height: 8px; opacity: 0; }
+.probe-box { position: absolute; top: 8px; left: 0px; height: 6px; opacity: 0; background-color: #ff0000; }
+.probe-line { position: absolute; top: 0px; left: 0px; font-size: 16px; font-family: monospace; opacity: 0; }
 </style>
