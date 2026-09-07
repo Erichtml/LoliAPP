@@ -33,6 +33,7 @@
             <div class="h-app-item" @click="openApp('music')"><image class="app-icon" :src="require('./src/res/desktop/music1.png')" /><text class="app-label">QQ 音乐</text></div>
             <div class="h-app-item" @click="openApp('claude')"><image class="app-icon" :src="require('./src/res/desktop/ai5.png')" /><text class="app-label">Ai 聊天</text></div>
             <div class="h-app-item" @click="openApp('qq')"><image class="app-icon" :src="require('./src/res/desktop/qq2.png')" /><text class="app-label">笔上 QQ</text></div>
+            <div class="h-app-item" @click="openApp('rccws')"><image class="app-icon" :src="require('./src/res/desktop/rccws1.png')" /><text class="app-label">CC 远程</text></div>
             <div class="h-app-item" @click="openApp('chaty')"><image class="app-icon" :src="require('./src/res/desktop/chaty1.png')" /><text class="app-label">Chaty</text></div>
             <div class="h-app-item" @click="openApp('bilibili')"><image class="app-icon" :src="require('./src/res/desktop/bili5.png')" /><text class="app-label">哔哩</text></div>
             <div class="h-app-item" @click="openApp('fanqie')"><image class="app-icon" :src="require('./src/res/desktop/fanqie3.png')" /><text class="app-label">番茄</text></div>
@@ -981,7 +982,8 @@ export default {
         'music': 'apps_music', 'bilibili': 'apps_bilis', 'shop': 'apps_shop', 'camera': 'tools_camera', 
         'comic': 'apps_comic', 'browser': 'apps_webui', 'assis': 'apps_assis', 'wyyyy': 'apps_wyyyy',
         'gallery': 'tools_gallery', 'settings': 'tools_settings', 'fanqie': 'apps_fanqie',
-        'tools': 'apps_tools', 'shell': 'tools_shell', 'onion': 'apps_onion'
+        'tools': 'apps_tools', 'shell': 'tools_shell', 'onion': 'apps_onion',
+        'rccws': 'apps_rccws'
       };
       if (routes[type] && typeof $falcon !== 'undefined') {
         if (type === 'qq' && this.clearQQDesktopMessages) {

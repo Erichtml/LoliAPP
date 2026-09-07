@@ -21,6 +21,7 @@
     "apps_bilis": "pages/apps/bilis.vue",
     "apps_qqbot": "pages/apps/qqbot.vue",
     "apps_qqbot_panel": "pages/apps/qqbot/panel.vue",
+    "apps_rccws": "pages/apps/rccws.vue",
     "apps_comic": "pages/apps/comic.vue",
     "apps_shop": "pages/apps/shop.vue",
     "apps_tools": "pages/apps/tools/index.vue",
