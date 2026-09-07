@@ -38,7 +38,7 @@
             <div class="h-app-item" @click="openApp('bilibili')"><image class="app-icon" :src="require('./src/res/desktop/bili5.png')" /><text class="app-label">哔哩</text></div>
             <div class="h-app-item" @click="openApp('fanqie')"><image class="app-icon" :src="require('./src/res/desktop/fanqie3.png')" /><text class="app-label">番茄</text></div>
             <div class="h-app-item" @click="openApp('wyyyy')"><image class="app-icon" :src="require('./src/res/desktop/wyyyy0.png')" /><text class="app-label">网易云</text></div>
-            <div class="h-app-item"><image class="app-icon" :src="require('./src/res/desktop/kangaroo1.png')" /><text class="app-label">你的胆子真是肥嘟嘟的</text></div>
+            <div class="h-app-item" @click="openApp('foods')"><image class="app-icon" :src="require('./src/res/desktop/kangaroo1.png')" /><text class="app-label">外卖</text></div>
             <div class="h-app-item" @click="openApp('shop')"><image class="app-icon" :src="require('./src/res/desktop/shop2.png')" /><text class="app-label">应用商店</text></div>
             <div class="h-app-item" @click="openApp('assis')"><image class="app-icon" :src="require('./src/res/desktop/assis0.png')" /><text class="app-label">千问助手</text></div>
             <div class="h-app-item" @click="openApp('tools')"><image class="app-icon" :src="require('./src/res/desktop/tools0.png')" /><text class="app-label">工具箱</text></div>

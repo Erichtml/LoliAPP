@@ -27,7 +27,8 @@
     "apps_tools": "pages/apps/tools/index.vue",
     "apps_wyyyy": "pages/apps/wyyyy.vue",
     "apps_onion": "pages/apps/onion.vue",
-    "apps_widthtest": "pages/apps/widthtest.vue"
+    "apps_widthtest": "pages/apps/widthtest.vue",
+    "apps_foods": "pages/apps/foods.vue"
   },
   "options": {
       "style": {
