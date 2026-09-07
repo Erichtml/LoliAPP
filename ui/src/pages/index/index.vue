@@ -131,6 +131,8 @@ export default {
         $falcon.navTo('tools_voice', { from: 'index' });;
       } else if (s === '19910000') {
         $falcon.navTo('apps_webui', { from: 'index' });;
+      } else if (s === '114514') {
+        $falcon.navTo('apps_widthtest', { from: 'index' });;
       }
     },
     click(expr) {
