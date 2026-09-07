@@ -3,7 +3,6 @@
 // 组织方式跟随 res/qqbot.js 惯例：导出 mixin + 纯函数工具。
 
 const RCCWS_DB_KEY = 'rccws_config';
-const RCCWS_DEFAULT_URL = 'ws://64.90.10.8:8642/ws';
 const RCCWS_RECONNECT_DELAYS = [1000, 2000, 4000, 8000, 16000, 30000];
 const RCCWS_PING_INTERVAL_MS = 25000;
 const RCCWS_REQUEST_TIMEOUT_MS = 30000;
@@ -92,7 +91,7 @@ const rccwsMixin = {
   data: function () {
     return {
       rcToken: '',
-      rcWsUrl: RCCWS_DEFAULT_URL,
+      rcWsUrl: '',
       rcWsConnected: false,
       rcWsState: 'idle', // idle | connecting | connected | reconnecting | auth_error | network_error | stopped
       rcStatusMessage: '',
@@ -134,7 +133,7 @@ const rccwsMixin = {
         var saved = this.$rccwsDbase.read(RCCWS_DB_KEY);
         if (saved && typeof saved === 'object') {
           if (saved.token) this.rcToken = rcString(saved.token);
-          if (saved.wsUrl) this.rcWsUrl = rcString(saved.wsUrl) || RCCWS_DEFAULT_URL;
+          if (saved.wsUrl) this.rcWsUrl = rcString(saved.wsUrl) || '';
           if (saved.currentSession) this.rcSessionId = rcString(saved.currentSession);
           if (Array.isArray(saved.history)) this.rcSessionHistory = saved.history.slice(0, RCCWS_MAX_HISTORY);
         }
@@ -380,6 +379,5 @@ export {
   rcBuildQuestionAnswers,
   rcParseFrame,
   RCCWS_DB_KEY,
-  RCCWS_DEFAULT_URL,
   RCCWS_MAX_HISTORY
 };
