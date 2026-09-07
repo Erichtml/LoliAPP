@@ -455,6 +455,10 @@ export const qqbotMixin = {
       groupList: [],
       friendList: [],
 
+      // relay 推送规则（服务端 _relay_push 指令的回执/查询结果）
+      relayPushMode: 'all',
+      relayPushList: [],
+
       messageStore: {},
       messages: [],
 
@@ -714,6 +718,11 @@ export const qqbotMixin = {
         if (Array.isArray(payload.chatList)) {
           this.chatList = payload.chatList;
         }
+        return;
+      }
+
+      if (type === 'push_rule') {
+        this.handleRelayPushRule({ retcode: 0, data: payload.data });
         return;
       }
 
@@ -1318,6 +1327,8 @@ export const qqbotMixin = {
       this.wsSend({ action: 'get_group_list', echo: 'e_groups' });
       // 主动拉取历史消息（relay 只推游标增量，老历史需客户端 _relay_history 主动拉）
       this.wsSend({ action: '_relay_history', params: { limit: 200 }, echo: '_relay_history' });
+      // 主动查询 relay 推送规则（黑名单会话列表灰点用）
+      this.requestRelayPushRule();
     },
 
     refreshData: function () {
@@ -1363,6 +1374,75 @@ export const qqbotMixin = {
       }
     },
 
+    // ---------- relay 推送规则（黑名单/不推送会话） ----------
+
+    relayChatKey: function (chatType, chatId) {
+      return (chatType === 'group' ? 'g' : 'p') + String(chatId);
+    },
+
+    isRelayPushOff: function (chatType, chatId) {
+      if (String(this.relayPushMode) !== 'blacklist') return false;
+      return this.relayPushList.indexOf(this.relayChatKey(chatType, chatId)) >= 0;
+    },
+
+    saveRelayPushRule: function () {
+      if (!this.$qqDbase) return;
+      try {
+        this.$qqDbase.write('ob_relay_push_rule', {
+          mode: this.relayPushMode,
+          list: this.relayPushList.slice()
+        });
+      } catch (e) {}
+    },
+
+    loadRelayPushRule: function () {
+      if (!this.$qqDbase) return;
+      try {
+        var saved = this.$qqDbase.read('ob_relay_push_rule');
+        if (saved && saved.mode) {
+          this.relayPushMode = String(saved.mode);
+          this.relayPushList = Array.isArray(saved.list) ? saved.list.map(String) : [];
+        }
+      } catch (e) {}
+    },
+
+    requestRelayPushRule: function () {
+      // 仅 relay 服务认识 _relay_push；直连 OneBot 实现时发了会被忽略，无害
+      this.wsSend({ action: '_relay_push', op: 'list', echo: '_relay_push_list' });
+    },
+
+    sendRelayPushOp: function (op, chatType, chatId) {
+      this.wsSend({
+        action: '_relay_push',
+        op: op,
+        chat_type: chatType,
+        chat_id: String(chatId),
+        echo: '_relay_push_op_' + Date.now()
+      });
+    },
+
+    toggleRelayPushForChat: function (chatType, chatId) {
+      if (!this.wsConnected) {
+        if (this.toast) this.toast('未连接服务器，无法修改推送设置');
+        return;
+      }
+      var turningOff = !this.isRelayPushOff(chatType, chatId);
+      this.sendRelayPushOp(turningOff ? 'off' : 'on', chatType, chatId);
+      if (this.toast) this.toast(turningOff ? '已发送：停止推送该会话' : '已发送：恢复推送该会话');
+    },
+
+    handleRelayPushRule: function (data) {
+      var d = data && data.data ? data.data : null;
+      if (!d) return;
+      if (d.mode) this.relayPushMode = String(d.mode);
+      if (Array.isArray(d.push_list)) {
+        this.relayPushList = d.push_list.map(function (x) { return String(x); });
+      } else if (typeof d.push_list === 'string') {
+        this.relayPushList = d.push_list.split(',').map(function (x) { return x.trim(); }).filter(Boolean);
+      }
+      this.saveRelayPushRule();
+    },
+
     handleRelayMessage: function (data) {
       var relayType = data.relay_type;
       if (relayType === 'login_info' && data.data) {
@@ -1387,6 +1467,10 @@ export const qqbotMixin = {
             setTimeout(function () { selfH.scrollToBottom(true); }, 100);
           }
         }
+        return;
+      }
+      if (relayType === 'push_rule' && data.retcode === 0) {
+        this.handleRelayPushRule(data);
         return;
       }
       if (relayType === 'history_summary') { this.loadingHistory = true; return; }
@@ -2347,6 +2431,7 @@ export const qqBgMixin = {
         this.qqBgWs.send(JSON.stringify({ action: 'get_friend_list', echo: 'e_friends' }));
         this.qqBgWs.send(JSON.stringify({ action: 'get_group_list', echo: 'e_groups' }));
         this.qqBgWs.send(JSON.stringify({ action: '_relay_history', params: { limit: 200 }, echo: '_relay_history' }));
+        this.qqBgWs.send(JSON.stringify({ action: '_relay_push', op: 'list', echo: '_relay_push_list' }));
       } catch(e) {}
       this.syncQQBgState();
       this._pushStateToFg();
@@ -2709,6 +2794,21 @@ export const qqBgMixin = {
           try { this.handleHistoryMessage(data.data[hi]); } catch (e) {}
         }
         this._pushStateToFg();
+        return;
+      }
+      // relay 推送规则回执：落缓存 + 同步给前台（会话灰点渲染用）
+      if (data.relay_type === 'push_rule' && data.retcode === 0 && data.data && this.$qqBgDbase) {
+        try {
+          var list = Array.isArray(data.data.push_list) ? data.data.push_list.map(String)
+            : (typeof data.data.push_list === 'string' ? data.data.push_list.split(',').map(function (x) { return x.trim(); }).filter(Boolean) : []);
+          this.$qqBgDbase.write('ob_relay_push_rule', {
+            mode: String(data.data.mode || 'all'),
+            list: list
+          });
+        } catch (e) {}
+        if (this._qqFgActive && typeof $falcon !== 'undefined') {
+          $falcon.trigger('qqbot_bg_msg', { type: 'push_rule', data: data.data });
+        }
         return;
       }
     },

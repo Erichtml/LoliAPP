@@ -47,6 +47,7 @@
                @click="selectChat(c)">
             <div class="c-av-wrap">
               <image class="c-av-img" :src="getAvatarUrl(c.type, c.id)"></image>
+              <div class="c-push-off-dot" v-if="isRelayPushOff(c.type, c.id)"></div>
             </div>
             <div class="c-body">
               <div class="c-row1">
@@ -332,6 +333,15 @@
             <text class="field-input-txt">{{ getCurrentChatNoticeText() }}</text>
             <div class="bg-toggle" :style="{ backgroundColor: isCurrentChatNoticeEnabled() ? '#32d74b' : '#39393d' }">
               <div class="bg-toggle-thumb" :style="{ transform: isCurrentChatNoticeEnabled() ? 'translateX(14px)' : 'translateX(0px)' }"></div>
+            </div>
+          </div>
+        </div>
+        <div class="modal-field" v-if="isRelayWsUrl()">
+          <text class="field-label">服务器推送（砂糖云 relay）</text>
+          <div class="field-input bg-toggle-row" @click="toggleCurrentChatRelayPush">
+            <text class="field-input-txt">{{ getCurrentChatRelayPushText() }}</text>
+            <div class="bg-toggle" :style="{ backgroundColor: !isCurrentChatRelayPushOff() ? '#32d74b' : '#39393d' }">
+              <div class="bg-toggle-thumb" :style="{ transform: !isCurrentChatRelayPushOff() ? 'translateX(14px)' : 'translateX(0px)' }"></div>
             </div>
           </div>
         </div>
@@ -709,6 +719,7 @@ export default {
         self.Fetch = M.Fetch;
       }
       self.loadPopupNoticeMode();
+      self.loadRelayPushRule();
     }, 500);
   },
   onShow: function () {
@@ -852,6 +863,18 @@ export default {
       entry.noticeEnabled = !(entry.noticeEnabled === true);
       this.saveChatListToDB();
       this.toast(entry.noticeEnabled ? '已开启当前会话灵动岛提示' : '已关闭当前会话灵动岛提示');
+    },
+    isCurrentChatRelayPushOff: function () {
+      if (!this.currentChat) return false;
+      return this.isRelayPushOff(this.currentChat.type, this.currentChat.id);
+    },
+    getCurrentChatRelayPushText: function () {
+      if (!this.wsConnected) return '未连接服务器';
+      return this.isCurrentChatRelayPushOff() ? '已关闭 (服务器不再推送该会话)' : '已开启 (服务器正常推送)';
+    },
+    toggleCurrentChatRelayPush: function () {
+      if (!this.currentChat) return;
+      this.toggleRelayPushForChat(this.currentChat.type, this.currentChat.id);
     },
     formatCurrentChatSubtext: function (chat) {
       if (!chat) return '';
@@ -2992,6 +3015,7 @@ export default {
 .c-active { background-color: #252930; }
 .c-av-wrap { width: 40px; height: 40px; border-radius: 20px; margin-right: 12px; flex-shrink: 0; overflow: hidden; }
 .c-av-img { width: 40px; height: 40px; border-radius: 20px; }
+.c-push-off-dot { position: absolute; right: 1px; bottom: 1px; width: 12px; height: 12px; border-radius: 6px; background-color: #9aa0a8; }
 .c-body { flex: 1; justify-content: center; }
 .c-row1 { flex-direction: row; justify-content: space-between; align-items: center; margin-bottom: 4px; }
 .c-name { color: #f3f4f6; font-size: 15px; font-weight: 500; flex: 1; lines: 1; text-overflow: ellipsis; }

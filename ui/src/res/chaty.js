@@ -2888,6 +2888,9 @@ export const chatyBgMixin = {
             var noticeType = data ? String(data.notice_type || '') : '';
             if (noticeType === 'online_status') this.handleChatyBgOnlineStatus(data);
             else if (noticeType === 'message_recall') this.handleChatyBgRecall(data);
+            // ★ 与 JS WebSocket 路径对齐：群列表变更通知也要处理（原生引擎路径此前被丢弃，
+            //   表现为别的设备建群/加群后本机群列表永不更新）
+            else if (noticeType === 'group_list_update') this.handleChatyBgGroupListUpdate(data);
           } else if (ev.type === 'relay') {
             this.handleChatyBgRelay(data);
           } else if (ev.type === 'echo') {

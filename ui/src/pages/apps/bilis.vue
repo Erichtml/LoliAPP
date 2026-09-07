@@ -408,7 +408,7 @@
 
               <div class="dt-rel-head"><text class="dt-rel-head-txt">推荐视频</text></div>
               <div v-if="detailRelatedLoading" class="dt-rel-tip"><text class="dt-rel-tip-txt">推荐加载中...</text></div>
-              <div v-for="r in detailRelated" class="dt-rel-item" @click="onRelatedCardClick(r)" @tap="onRelatedCardClick(r)">
+              <div v-for="r in detailRelated" :key="r.bvid || r.aid" class="dt-rel-item" @click="onRelatedCardClick(r)" @tap="onRelatedCardClick(r)">
                 <image class="dt-rel-cover" :src="getBiliCoverUrl(r, 'cover')" resize="cover" mode="aspectFill" @error="onBiliCoverError(r, 'cover')"></image>
                 <div class="dt-rel-info">
                   <text class="dt-rel-title">{{ r.title }}</text>
@@ -429,10 +429,10 @@
               </div>
             </div>
             <div v-if="commentsMsg" class="cm-tip">
-              <text class="cm-tip-txt">{{ commentsMsg }}</text>
+              <text class="cm-tip-txt">{{ commentsMsg }}{{ commentsLoading ? '（加载中，数据就绪后自动显示）' : '' }}</text>
             </div>
-          <scroller class="cm-scroll" scroll-direction="vertical">
-            <div v-for="c in commentsTop" class="cm-item">
+          <scroller v-if="!commentsLoading || comments.length || commentsTop.length" class="cm-scroll" scroll-direction="vertical">
+            <div v-for="c in commentsTop" :key="'t' + (c.rpid || c.__idx)" class="cm-item">
               <div class="cm-row">
                 <image class="cm-avatar" :src="c.avatar"></image>
                 <div class="cm-body">
@@ -450,7 +450,7 @@
                 </div>
               </div>
             </div>
-            <div v-for="c in comments" class="cm-item">
+            <div v-for="c in comments" :key="'c' + (c.rpid || c.__idx)" class="cm-item">
               <div class="cm-row">
                 <image class="cm-avatar" :src="c.avatar"></image>
                 <div class="cm-body">
@@ -467,7 +467,7 @@
                     <text v-if="c.rcount > 0" class="cm-rcount">{{ c.rcount }} 回复</text>
                   </div>
                   <div v-if="c.replies && c.replies.length" class="cm-children">
-                    <div v-for="r in c.replies" class="cm-child">
+                    <div v-for="r in c.replies" :key="'r' + (r.rpid || r.__idx)" class="cm-child">
                       <text class="cm-child-txt">{{ r.uname }}：{{ r.message }}</text>
                       <text class="cm-child-like" @click="likeComment(r)" @tap="likeComment(r)">赞 {{ r.likeText }}</text>
                       <div v-if="r.pictures && r.pictures.length" class="cm-child-pictures">
@@ -480,6 +480,9 @@
             </div>
             <div v-if="commentsLoading" class="cm-foot">
               <text class="cm-foot-txt">加载中...</text>
+            </div>
+            <div v-else-if="!comments.length && !commentsTop.length && !commentsEnd" class="cm-foot">
+              <text class="cm-foot-txt">上拉加载更多评论</text>
             </div>
             <div v-else-if="!commentsEnd" class="cm-foot cm-more" @click="loadComments(false)" @tap="loadComments(false)">
               <text class="cm-foot-txt cm-more-txt">加载更多</text>
@@ -690,6 +693,10 @@ export default {
       commentImageEventAt: 0,
       commentImageTouchState: null,
       commentImageSuppressUntil: 0,
+      // ★ 推荐卡片防连点时间戳（onRelatedCardClick 窗口期判定）
+      relatedNavAt: 0,
+      // ★ 评论请求代数：详情快速连切时丢弃旧详情的迟到响应（防数组叠加 OOM）
+      commentsLoadGeneration: 0,
       coverFailures: {},
       detailCoverSnapshot: '',
       detailCoverFallback: '',
@@ -2346,8 +2353,14 @@ export default {
     // 点击详情页内推荐视频：先关闭当前弹窗再打开新视频详情
     onRelatedCardClick: function (v) {
       if (!v || !v.bvid) return;
+      // ★ 防连点：详细弹窗正在关闭/重建的窗口内忽略后续点击，避免弹窗+评论 scroller
+      //   在同一帧内卸载又重挂（右列整树重建 → 图片解码器堆积 → OOM 整机重启）
+      var nowTs = Date.now();
+      if (this.relatedNavAt && (nowTs - this.relatedNavAt) < 600) return;
+      this.relatedNavAt = nowTs;
       this.closeVideoModal();
-      this.onCardClick(v);
+      var self = this;
+      setTimeout(function () { self.onCardClick(v); }, 50);
     },
     normalizeBiliCoverUrl: function (value) {
       if (typeof value !== 'string') return '';
@@ -2374,6 +2387,10 @@ export default {
       if (location === 'owner' || location === 'user') return 160;
       if (location === 'comment_thumb') return 360;
       if (location === 'comment_viewer') return 1280;
+      // ★ 详情页推荐列表缩略图：列宽仅 72px，用小图变体（原 600px 变体一次解码
+      //   约 600*338*4 ≈ 780KB，12 张 ≈ 9MB；352px 变体约 2.7MB）。图小不是为了
+      //   省流量，是为了降低 native 图片缓存/解码内存尖峰（小内存设备 OOM 防御）
+      if (location === 'cover') return 352;
       return 600;
     },
     biliCoverKey: function (item, location) {
@@ -2830,6 +2847,7 @@ export default {
         this.detailRelated = [];
         this.detailRelatedLoading = false;
         this.detailOpenedAt = Date.now();
+        this.relatedNavAt = 0;
         this.showModal = true;
         this.loadVideoOwner(v);
         this.prepareComments(v);
@@ -3139,10 +3157,12 @@ export default {
       if (this.biliDanmakuTimer) { clearInterval(this.biliDanmakuTimer); this.biliDanmakuTimer = null; }
       this.biliDanmakuItems = [];
     },
-    // ★ 打开详情时预载评论区
+    // ★ 打开详情时预载评论区（限流：只保留最近一次请求的结果，防止详情快速切换时
+    //   多个评论响应在同一窗口内到达、数组反复增长导致图片节点/解码器堆积 OOM）
     prepareComments: function (v) {
       var oid = (v && v.aid) || (v && v.bvid ? this.bv2av(v.bvid) : 0);
       this.commentsOid = oid;
+      this.commentsLoadGeneration = (this.commentsLoadGeneration || 0) + 1;
       if (oid && this.Fetch) {
         this.loadComments(true);
       } else {
@@ -4702,6 +4722,12 @@ export default {
       if (!this.Fetch || !this.commentsOid) return;
       var self = this;
       if (reset) {
+        // ★ 新的 reset 请求作废在途旧请求（代数 +1）并接管 loading 标志，
+        //   否则旧请求挂着 loading、新请求被 early-return 挡掉、旧响应又被 stale 丢弃 → 永久加载中
+        if (this.commentsLoading) {
+          this.commentsLoadGeneration = (this.commentsLoadGeneration || 0) + 1;
+          this.commentsLoading = false;
+        }
         this.commentsNext = 0;
         this.commentsOffset = '';
         this.comments = [];
@@ -4711,9 +4737,20 @@ export default {
       }
       if (this.commentsEnd || this.commentsLoading) return;
       this.commentsLoading = true;
+      // ★ 请求代数：发起时捕获，响应到达时校验。旧详情的迟到响应/旧模式的重复响应
+      //   直接丢弃，不 push 进数组（详情快速连切时防评论数组叠加 → 图片节点爆炸 OOM）
+      var reqOid = this.commentsOid;
+      var reqMode = this.commentsMode;
+      var reqGen = (this.commentsLoadGeneration || 0);
+      var stale = function () {
+        return reqGen !== (self.commentsLoadGeneration || 0)
+          || reqOid !== self.commentsOid
+          || reqMode !== self.commentsMode;
+      };
 
       // 统一处理响应（新旧两个接口结构一致：replies / top_replies / cursor）
       var handleData = function (d) {
+        if (stale()) return;
         self.commentsLoading = false;
         if (!d || d.code !== 0 || !d.data) { self.commentsMsg = '评论加载失败'; return; }
         if (reset && Array.isArray(d.data.top_replies)) {
@@ -4734,6 +4771,7 @@ export default {
         self.commentsEnd = !!(cursor.is_end || (typeof cursor.next !== 'number' && !hasNextOffset));
       };
       var handleError = function () {
+        if (stale()) return;
         self.commentsLoading = false;
         self.commentsMsg = '评论加载失败';
       };

@@ -286,6 +286,9 @@ export default {
 
   beforeDestroy() {
     this.playerPageDestroyed = true;
+    // ★ Vue2 内部销毁标志：任何残留在事件队列里的定时器回调（300/50/80ms 窗口）
+    //   触发时都会先看到此标志，不会再碰原生单例 Video
+    this._isDestroyed = true;
     this.videoValidationGeneration++;
     this.cleanup();
     try { console.warn('[bili-video] player destroy, release native surface'); } catch (e) {}
@@ -518,7 +521,9 @@ export default {
       if (this.initPlayerTimer) { clearTimeout(this.initPlayerTimer); this.initPlayerTimer = null; }
       this.initPlayerTimer = setTimeout(function() {
         self.initPlayerTimer = null;
-        if (self.playerPageDestroyed) return;
+        // ★ 双重销毁守卫：组件标志位 + 组件实例已销毁（宿主弹窗卸载本组件后，
+        //   残留定时器仍会触发，绝不能在此时创建原生会话）
+        if (self.playerPageDestroyed || self._isDestroyed) return;
         self.initVideoPlayer();
       }, delayMs);
     },
@@ -911,7 +916,7 @@ export default {
     initVideoPlayer() {
       // ★ 销毁守卫：组件已卸载（或宿主弹窗已关闭）时绝不再碰原生单例 Video，
       //   防止孤儿原生会话持有 KMS 视频面（设备重启/卡死根因）
-      if (this.playerPageDestroyed) return;
+      if (this.playerPageDestroyed || this._isDestroyed) return;
       var vm = null;
       vm = this.getBridgeModule();
 
