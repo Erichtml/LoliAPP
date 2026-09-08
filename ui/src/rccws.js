@@ -11,6 +11,7 @@ var RCCWS_ICON = '';
 try { RCCWS_ICON = require('./res/desktop/yuanchengkongzhi.icon.png'); } catch (e) {}
 
 const RCCWS_DB_KEY = 'rccws_config';
+const RCCWS_SESS_STATE_KEY = 'rccws_sess_state';
 const RCCWS_BG_MODE_KEY = 'rccws_background_mode';
 const RCCWS_MSG_PREFIX = 'rccws_msgs_';
 const RCCWS_MSG_SHARD_SIZE = 200;
@@ -186,24 +187,39 @@ function rcMsgReadWindow(dbase, sid, shardCount, endShardOverride) {
   };
 }
 
-// 全量重写：把当前消息列表存为从 startShard 开始的分片（保留更早 shard 不动）
-function rcMsgPersist(dbase, sid, startShard, messages) {
-  if (!dbase || typeof dbase.write !== 'function') return;
-  var start = parseInt(startShard, 10);
-  if (isNaN(start) || start < 0) start = 0;
+// 追加式落盘（本地为主力）：只把「新增」消息补进尾部分片，绝不重写/清掉
+// 已有分片。写入量正比于新增条数而不是窗口大小，滚动保存不再卡顿。
+// 返回 {shard, len} 为新的尾部位置。
+function rcMsgAppend(dbase, sid, tailShard, messages) {
+  var empty = { shard: tailShard, len: 0 };
+  if (!dbase || typeof dbase.write !== 'function') return empty;
   var list = Array.isArray(messages) ? messages : [];
-  var chunks = rcMsgShards(list);
-  for (var i = 0; i < chunks.length; i++) {
-    try { dbase.write(rcMsgShardKey(sid, start + i), chunks[i]); } catch (e) {}
+  if (!list.length) return empty;
+  var shard = parseInt(tailShard, 10);
+  if (isNaN(shard) || shard < 0) shard = 0;
+  var buf = [];
+  try {
+    var b = dbase.read(rcMsgShardKey(sid, shard));
+    if (Array.isArray(b)) buf = b;
+  } catch (e) {}
+  for (var i = 0; i < list.length; i++) {
+    buf.push(list[i]);
+    if (buf.length >= RCCWS_MSG_SHARD_SIZE) {
+      try { dbase.write(rcMsgShardKey(sid, shard), buf); } catch (e) {}
+      shard += 1;
+      buf = [];
+    }
   }
-  var meta = {
-    version: 1,
-    shardSize: RCCWS_MSG_SHARD_SIZE,
-    latestShard: chunks.length > 0 ? (start + chunks.length - 1) : (start - 1),
-    totalMessages: start * RCCWS_MSG_SHARD_SIZE + list.length,
-    updatedAt: Date.now()
-  };
+  if (buf.length) {
+    try { dbase.write(rcMsgShardKey(sid, shard), buf); } catch (e) {}
+  }
+  var meta;
+  try { meta = rcMsgNormalizeMeta(dbase.read(rcMsgMetaKey(sid))); } catch (e) { meta = rcMsgNormalizeMeta(null); }
+  meta.latestShard = Math.max(meta.latestShard, shard);
+  meta.totalMessages = shard * RCCWS_MSG_SHARD_SIZE + buf.length;
+  meta.updatedAt = Date.now();
   try { dbase.write(rcMsgMetaKey(sid), meta); } catch (e) {}
+  return { shard: shard, len: buf.length };
 }
 
 const rccwsMixin = {
@@ -690,6 +706,28 @@ export const rccBgMixin = {
       clearDesktopNotifications(this, 'rccws');
     },
 
+    // ===== 每会话状态（会话列表「运行中 / 未读」标记，本地持久化）=====
+    // chaty 的 chatList 同款思路：后台引擎独守时维护，前台页打开时读取展示
+    _readRccwsSessState: function () {
+      var st = {};
+      try { st = this.$rcBgDbase.read(RCCWS_SESS_STATE_KEY) || {}; } catch (e) {}
+      return (st && typeof st === 'object' && !Array.isArray(st)) ? st : {};
+    },
+    _writeRccwsSessState: function (st) {
+      if (!this.$rcBgDbase) return;
+      try { this.$rcBgDbase.write(RCCWS_SESS_STATE_KEY, st); } catch (e) {}
+    },
+    _markRccwsSess: function (sid, patch, bumpUnread) {
+      if (!sid) return;
+      var st = this._readRccwsSessState();
+      var e = st[sid] || { running: false, unread: 0, lastText: '', lastTime: 0 };
+      if (patch && patch.running !== undefined) e.running = patch.running === true;
+      if (patch && patch.lastText !== undefined) { e.lastText = patch.lastText; e.lastTime = Date.now(); }
+      if (bumpUnread) e.unread = (parseInt(e.unread, 10) || 0) + 1;
+      st[sid] = e;
+      this._writeRccwsSessState(st);
+    },
+
     _pushRccwsStateToFg: function () {
       if (!this._rcFgActive || typeof $falcon === 'undefined') return;
       $falcon.trigger('rccws_bg_state', {
@@ -887,9 +925,15 @@ export const rccBgMixin = {
         }
         return;
       }
-      // 后台独守：任务完成 / 等待确认 → 桌面通知
+      // 后台独守：任务完成 / 等待确认 → 桌面通知；同时维护会话状态标记
+      if (type === 'delta' || type === 'tool_activity' || type === 'thinking') {
+        this._markRccwsSess(rcString(frame.session_id), { running: true });
+        return;
+      }
       if (type === 'final') {
         this.rcBgUnread += 1;
+        this._markRccwsSess(rcString(frame.session_id),
+          { running: false, lastText: rcString(frame.text).replace(/\s+/g, ' ').slice(0, 60) || '本轮已结束' }, true);
         pushDesktopNotification(this, {
           title: '✻ Claude 任务完成',
           desc: rcString(frame.text).replace(/\s+/g, ' ').slice(0, 60) || '本轮已结束',
@@ -898,8 +942,11 @@ export const rccBgMixin = {
           route: 'rccws',
           _mergeKey: 'rccws_' + rcString(frame.session_id)
         });
+      } else if (type === 'turn_aborted') {
+        this._markRccwsSess(rcString(frame.session_id), { running: false });
       } else if (type === 'ask') {
         this.rcBgUnread += 1;
+        this._markRccwsSess(rcString(frame.session_id), {}, true);
         var isQuestion = rcString(frame.tool_name) === 'AskUserQuestion';
         pushDesktopNotification(this, {
           title: isQuestion ? '✻ Claude 在提问' : '✻ Claude 请求权限',
@@ -924,8 +971,9 @@ export {
   rcParseFrame,
   rcNormalizeMsgForStore,
   rcMsgReadWindow,
-  rcMsgPersist,
+  rcMsgAppend,
   RCCWS_DB_KEY,
   RCCWS_BG_MODE_KEY,
-  RCCWS_MAX_HISTORY
+  RCCWS_MAX_HISTORY,
+  RCCWS_SESS_STATE_KEY
 };

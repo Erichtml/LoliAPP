@@ -29,8 +29,16 @@
              :class="['c-item', h === rcSessionId ? 'c-active' : '']"
              @click="onPickSession(h)">
           <div class="c-body">
-            <text class="c-name">{{ h }}</text>
-            <text class="c-summary">{{ h === rcSessionId ? '当前会话' : '历史会话' }}</text>
+            <div class="c-name-row">
+              <text class="c-name">{{ h }}</text>
+              <div v-if="sessUnread(h) > 0" class="c-badge">
+                <text class="c-badge-txt">{{ sessUnread(h) > 99 ? '99+' : sessUnread(h) }}</text>
+              </div>
+            </div>
+            <div class="c-sum-row">
+              <text class="c-summary">{{ h === rcSessionId ? '当前会话' : '历史会话' }}</text>
+              <text v-if="sessRunning(h)" class="c-run">● 运行中</text>
+            </div>
           </div>
         </div>
         <div v-if="rcSessionHistory.length === 0" class="sess-empty">
@@ -223,8 +231,9 @@ import {
   rcBuildQuestionAnswers,
   rcNormalizeMsgForStore,
   rcMsgReadWindow,
-  rcMsgPersist,
-  RCCWS_DB_KEY
+  rcMsgAppend,
+  RCCWS_DB_KEY,
+  RCCWS_SESS_STATE_KEY
 } from '../../rccws.js';
 import { openKeyboard } from '../../res/base.js';
 
@@ -238,6 +247,8 @@ export default {
       showSettings: true,
       sessionListOpen: true,
       rcChannels: [],
+      // 会话状态（后台引擎持久化 + 本页维护）：{ [sid]: { running, unread, lastText, lastTime } }
+      rcSessState: {},
       msgs: [],
       turnRunning: false,
       streamingMsg: null,
@@ -282,6 +293,11 @@ export default {
       self._rccwsBridgeReady = !!actualM;
       self.initRccwsBridge(actualM);
       self.loadRccwsSettings();
+      // 会话状态：后台引擎独守时写盘，这里读入展示（运行中/未读角标）
+      try {
+        var st = self.$rccwsDbase && self.$rccwsDbase.read(RCCWS_SESS_STATE_KEY);
+        if (st && typeof st === 'object' && !Array.isArray(st)) self.rcSessState = st;
+      } catch (e) {}
       // 页面重开：先把本地历史上屏（服务端 resume 的补推由 onHistory 去重合并）
       if (self.rcSessionId) {
         if (self.loadLocalMessages(self.rcSessionId)) self.scrollBottom();
@@ -295,6 +311,9 @@ export default {
   },
   beforeDestroy: function () {
     if (this._rccwsBridgeInitTimer) { clearTimeout(this._rccwsBridgeInitTimer); this._rccwsBridgeInitTimer = null; }
+    // 退出页面前把未落盘的新消息立刻冲进本地（防抖定时器可能来不及触发）
+    if (this._msgSaveTimer) { clearTimeout(this._msgSaveTimer); this._msgSaveTimer = null; }
+    try { this.saveLocalMessages(); } catch (e) {}
     // 后台模式下连接归桌面引擎持有，页面退出只需交还控制权
     this._stopBgSync();
     if (!this.backgroundMode) this.rcDisconnect();
@@ -327,6 +346,7 @@ export default {
       if (!this.rcWsConnected || !this.rcSessionId) { this.rcToast('先连接并新建会话'); return; }
       this.pushMsg('user', { text: text });
       this.turnRunning = true;
+      this.setSessState(this.rcSessionId, { running: true });
       // 与直接使用 cc 一致：消息发出立刻出 Claude 状态块（思考/生成中），
       // 不用等第一条 delta；thinking 事件会把 meta 更新为 token 数。
       this.streamingMsg = this.pushMsg('cc', { text: '', state: 'thinking', meta: '', thinkTokens: 0 });
@@ -485,6 +505,7 @@ export default {
       this.saveLocalMessages();
       this.rcSessionId = sid;
       this.rememberSession(sid);
+      this.markSessRead(sid); // 打开会话 = 未读清零
       this.rcSend('new_session', { session_id: sid, resume: true, permission_mode: this.permModeParam(), channel: this.rcChannel || undefined });
       this.msgs = [];
       this.askMap = {};
@@ -517,6 +538,36 @@ export default {
       arr.unshift(sid);
       this.rcSessionHistory = arr.slice(0, 30);
       this.saveRccwsSettings();
+    },
+
+    // ===== 会话状态（列表的运行中/未读标记）=====
+    // Vue2 新增 key 不响应：每次整体替换对象触发重渲染
+    sessUnread: function (sid) {
+      var e = this.rcSessState[sid];
+      return e ? (parseInt(e.unread, 10) || 0) : 0;
+    },
+    sessRunning: function (sid) {
+      return !!(this.rcSessState[sid] && this.rcSessState[sid].running);
+    },
+    saveSessState: function () {
+      if (!this.$rccwsDbase) return;
+      try { this.$rccwsDbase.write(RCCWS_SESS_STATE_KEY, this.rcSessState); } catch (e) {}
+    },
+    setSessState: function (sid, patch, clearUnread) {
+      if (!sid) return;
+      var cur = this.rcSessState[sid] || { running: false, unread: 0, lastText: '', lastTime: 0 };
+      var e = Object.assign({}, cur);
+      if (patch && patch.running !== undefined) e.running = patch.running === true;
+      if (patch && patch.lastText !== undefined) { e.lastText = patch.lastText; e.lastTime = Date.now(); }
+      if (clearUnread) e.unread = 0;
+      var st = Object.assign({}, this.rcSessState);
+      st[sid] = e;
+      this.rcSessState = st;
+      this.saveSessState();
+    },
+    markSessRead: function (sid) {
+      if (!sid || this.sessUnread(sid) <= 0) return;
+      this.setSessState(sid, {}, true);
     },
 
     // ===== 消息渲染辅助 =====
@@ -554,21 +605,33 @@ export default {
     },
     saveLocalMessages: function () {
       if (!this.$rccwsDbase || !this.rcSessionId || !this.msgs) return;
-      var list = [];
+      // 本地为主力：只把「未落盘」的新消息追加进尾部分片，绝不重写已有内容。
+      // 已落盘的条目带 _saved 标记（载入/翻页时打上），常规保存是 O(新增) 而非 O(窗口)
+      var fresh = [];
+      var refs = [];
       for (var i = 0; i < this.msgs.length; i++) {
-        var m = rcNormalizeMsgForStore(this.msgs[i]);
-        if (m) list.push(m);
+        var m = this.msgs[i];
+        if (!m || m._saved) continue;
+        var s = rcNormalizeMsgForStore(m);
+        if (s) {
+          fresh.push(s);
+          refs.push(m);
+        }
       }
-      // 防误清空：视图为空（重连/重建瞬间的空列表）绝不落盘——
-      // 空列表会把 meta 写成 latestShard=-1，等于清掉已存的整个会话历史
-      if (list.length === 0) return;
-      try { rcMsgPersist(this.$rccwsDbase, this.rcSessionId, this.msgStartShard, list); } catch (e) {}
+      if (fresh.length === 0) return; // 没有新内容：零写入（也天然防止空列表清库）
+      try {
+        var res = rcMsgAppend(this.$rccwsDbase, this.rcSessionId,
+          this.msgEndShard < 0 ? 0 : this.msgEndShard, fresh);
+        this.msgEndShard = res.shard;
+        for (var r = 0; r < refs.length; r++) refs[r]._saved = true;
+      } catch (e) {}
     },
-    // 打开/切换会话时从本地读最近窗口；返回是否读到了历史
+    // 打开/切换会话时从本地读最近窗口；返回是否读到了历史。
+    // 本地为主力：首屏只读 1 个分片（最近 200 条）保证秒开，更早的走「加载更早」
     loadLocalMessages: function (sid) {
       if (!this.$rccwsDbase || !sid) return false;
       var win;
-      try { win = rcMsgReadWindow(this.$rccwsDbase, sid, 2); } catch (e) { win = null; }
+      try { win = rcMsgReadWindow(this.$rccwsDbase, sid, 1); } catch (e) { win = null; }
       if (!win || !win.messages || win.messages.length === 0) return false;
       this.msgStartShard = win.startShard;
       this.msgEndShard = win.endShard;
@@ -588,7 +651,8 @@ export default {
       msgSeq += list.length;
       for (var i = 0; i < list.length; i++) {
         var m = list[i] || {};
-        this.msgs.push(Object.assign({ id: 'm' + (msgSeq - list.length + i + 1), role: 'sys' }, m));
+        // _saved：这些条目本就来自本地存储，保存时跳过（追加式只写新增）
+        this.msgs.push(Object.assign({ id: 'm' + (msgSeq - list.length + i + 1), role: 'sys', _saved: true }, m));
       }
       return true;
     },
@@ -603,13 +667,14 @@ export default {
       var older = win.messages;
       var injected = [];
       for (var i = 0; i < older.length; i++) {
-        var m = Object.assign({ id: 'h' + Date.now() + '_' + i, role: 'sys' }, older[i]);
+        var m = Object.assign({ id: 'h' + Date.now() + '_' + i, role: 'sys', _saved: true }, older[i]);
         injected.push(m);
       }
       this.msgs = injected.concat(this.msgs);
       msgSeq += older.length;
       this.msgStartShard = win.startShard;
-      this.msgEndShard = win.endShard;
+      // 注意：msgEndShard（追加尾部）不动——翻页窗口的 endShard 比尾部旧，
+      // 回写会把追加位置倒退到老分片，造成覆盖写
       this.msgHasOlder = win.hasOlder;
       this.scrollBottom();
     },
@@ -706,6 +771,7 @@ export default {
         case 'turn_aborted':
           this.turnRunning = false;
           this.sealStreaming();
+          this.setSessState(sid || this.rcSessionId, { running: false });
           this.pushSys('已中断（' + rcString(frame.reason) + '）');
           break;
         case 'ask': this.onAsk(frame); break;
@@ -721,6 +787,7 @@ export default {
         case 'error': this.onError(frame); break;
         case 'session_closed':
           this.pushSys('会话已关闭（' + rcString(frame.reason) + '）');
+          this.setSessState(sid || this.rcSessionId, { running: false });
           if (sid === this.rcSessionId) { this.turnRunning = false; this.sealStreaming(); }
           break;
         case 'pong': break;
@@ -748,6 +815,19 @@ export default {
       }
       this.rcSessionHistory = merged.slice(0, 30);
       this.saveRccwsSettings();
+      // 用服务端 turn_active 同步各会话「运行中」标记（其它端发起的 turn 也算）
+      var dirty = false;
+      for (var k = 0; k < list.length; k++) {
+        var it = list[k];
+        if (typeof it === 'string' || !it || it.queued) continue;
+        var isRun = it.turn_active === true;
+        var sidK = rcString(it.session_id);
+        if (sidK && this.sessRunning(sidK) !== isRun) {
+          this.setSessState(sidK, { running: isRun });
+          dirty = true;
+        }
+      }
+      if (dirty) this.saveSessState();
       this.rcToast('拉取到 ' + ids.length + ' 个活跃会话');
     },
 
@@ -773,6 +853,7 @@ export default {
       // 接管/恢复时同步 turn 状态：上一轮还在跑则保持停止按钮可用
       if (frame.turn_active === true) {
         this.turnRunning = true;
+        this.setSessState(rcString(frame.session_id) || this.rcSessionId, { running: true });
         this.pushSys('上一轮还在跑，等它结束或点停止');
       }
       this.pushSys('会话就绪' + (frame.model ? '（' + rcString(frame.model) + '）' : ''));
@@ -876,6 +957,10 @@ export default {
     onFinal: function (frame) {
       this.turnRunning = false;
       var text = rcString(frame.text);
+      // 会话状态：本轮结束（页面前台看完，未读同帧清零）
+      var fsid = rcString(frame.session_id) || this.rcSessionId;
+      this.setSessState(fsid, { running: false,
+        lastText: text.replace(/\s+/g, ' ').slice(0, 60) }, true);
       if (this.streamingMsg) {
         // 正文已按 delta 分块展示：只收尾当前块，不再用整轮 result 覆盖（会重复）
         if (!this.streamingMsg.text) this.streamingMsg.text = text; // 纯思考块没等到正文：回填结果
@@ -1018,6 +1103,11 @@ export default {
 .c-body { flex: 1; min-width: 0; }
 .c-name { color: #e8e6e0; font-size: 13px; lines: 1; text-overflow: ellipsis; }
 .c-summary { color: #87837b; font-size: 11px; margin-top: 2px; lines: 1; text-overflow: ellipsis; }
+.c-name-row { flex-direction: row; align-items: center; justify-content: space-between; }
+.c-sum-row { flex-direction: row; align-items: center; justify-content: space-between; margin-top: 2px; }
+.c-badge { min-width: 16px; height: 16px; border-radius: 8px; background-color: #e0554d; align-items: center; justify-content: center; padding-left: 4px; padding-right: 4px; }
+.c-badge-txt { color: #ffffff; font-size: 9px; }
+.c-run { color: #7bc96f; font-size: 10px; }
 .sess-empty { padding: 16px 10px; align-items: center; }
 .sess-empty-txt { color: #87837b; font-size: 11px; }
 
