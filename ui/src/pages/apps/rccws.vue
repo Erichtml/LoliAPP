@@ -67,6 +67,7 @@
             <div class="msg-bubble bubble-other">
               <text class="msg-text msg-text-other">{{ m.text }}</text>
               <text class="bubble-hint" v-if="m.state === 'loading'">…</text>
+              <text class="bubble-hint" v-else-if="m.state === 'thinking'">✻</text>
               <text class="bubble-hint" v-else-if="m.state === 'streaming'">▌</text>
               <text class="bubble-meta" v-if="m.meta">{{ m.meta }}</text>
             </div>
@@ -265,10 +266,13 @@ export default {
       if (!this.rcWsConnected || !this.rcSessionId) { this.rcToast('先连接并新建会话'); return; }
       this.pushMsg('user', { text: text });
       this.turnRunning = true;
-      this.streamingMsg = null;
+      // 与直接使用 cc 一致：消息发出立刻出 CC 状态气泡（思考/生成中），
+      // 不用等第一条 delta；thinking 事件会把 meta 更新为 token 数。
+      this.streamingMsg = this.pushMsg('cc', { text: '', state: 'thinking', meta: '思考中…', thinkTokens: 0 });
       var echo = this.rcSend('send', { session_id: this.rcSessionId, text: text, stream: true });
       if (!echo) {
         this.turnRunning = false;
+        this.streamingMsg = null;
         this.rcToast('发送失败：连接已断开');
       }
     },
@@ -380,6 +384,7 @@ export default {
         case 'session_queued': this.pushSys('排队中，前方 ' + rcString(frame.position) + ' 人'); break;
         case 'sessions': this.onSessionsList(frame); break;
         case 'delta': this.onDelta(frame); break;
+        case 'thinking': this.onThinking(frame); break;
         case 'tool_activity': this.onToolActivity(frame); break;
         case 'final': this.onFinal(frame); break;
         case 'turn_aborted':
@@ -431,11 +436,33 @@ export default {
     onDelta: function (frame) {
       var text = rcString(frame.text);
       if (!text) return;
-      if (!this.streamingMsg) {
+      if (!this.streamingMsg || this.streamingMsg.state === 'done' || this.streamingMsg.state === 'error') {
         this.streamingMsg = this.pushMsg('cc', { text: text, state: 'streaming', meta: '' });
       } else {
+        // 思考态 -> 正文输出：停掉思考展示，直接追加文本
+        if (this.streamingMsg.state === 'thinking') {
+          this.streamingMsg.state = 'streaming';
+          this.streamingMsg.meta = '';
+        }
         this.streamingMsg.text += text;
       }
+    },
+
+    onThinking: function (frame) {
+      var tokens = Number(frame.tokens) || 0;
+      if (!this.streamingMsg || this.streamingMsg.state === 'done' || this.streamingMsg.state === 'error') {
+        this.streamingMsg = this.pushMsg('cc', { text: '', state: 'thinking', meta: '思考中…', thinkTokens: 0 });
+      }
+      if (!this.streamingMsg.thinkTokens) this.streamingMsg.thinkTokens = 0;
+      this.streamingMsg.thinkTokens += tokens;
+      this.streamingMsg.state = 'thinking';
+      this.streamingMsg.meta = '思考中 · ' + this.fmtTokens(this.streamingMsg.thinkTokens);
+    },
+
+    fmtTokens: function (n) {
+      n = Number(n) || 0;
+      if (n >= 1000) return (n / 1000).toFixed(1) + 'k';
+      return String(n);
     },
 
     onToolActivity: function (frame) {
@@ -461,12 +488,19 @@ export default {
       var usage = frame && frame.usage && typeof frame.usage === 'object' ? frame.usage : null;
       var parts = [];
       if (usage && usage.output_tokens) parts.push('出 ' + usage.output_tokens);
+      if (usage && usage.reasoning_tokens) parts.push('思 ' + usage.reasoning_tokens);
       if (usage && usage.input_tokens) parts.push('入 ' + usage.input_tokens);
       if (frame && frame.cost_usd) parts.push('$' + Number(frame.cost_usd).toFixed(4));
       return parts.join(' · ');
     },
 
     onAsk: function (frame) {
+      // ask 到来时思考已结束：清掉空思考气泡，避免提问时还挂着"思考中"
+      if (this.streamingMsg && !this.streamingMsg.text && this.streamingMsg.state === 'thinking') {
+        var idx = this.msgs.indexOf(this.streamingMsg);
+        if (idx >= 0) this.msgs.splice(idx, 1);
+        this.streamingMsg = null;
+      }
       var askId = rcString(frame.ask_id);
       if (!askId) return;
       var kind = rcString(frame.kind) || 'permission';
