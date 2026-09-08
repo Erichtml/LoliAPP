@@ -5,7 +5,10 @@
 const RCCWS_DB_KEY = 'rccws_config';
 const RCCWS_RECONNECT_DELAYS = [1000, 2000, 4000, 8000, 16000, 30000];
 const RCCWS_PING_INTERVAL_MS = 25000;
-const RCCWS_REQUEST_TIMEOUT_MS = 30000;
+// 对齐服务端 cws config（turn_timeout=300s, ask_timeout=120s）：
+// 一次 turn 可能含多次 ask 等待 + Claude 思考生成，远长于 30s。
+// 2019-30s 实测服务端 turn 60~95s，超时改 360s 否则每次都伪超时。
+const RCCWS_REQUEST_TIMEOUT_MS = 360000;
 const RCCWS_MAX_HISTORY = 30;
 
 function rcString(value) {
