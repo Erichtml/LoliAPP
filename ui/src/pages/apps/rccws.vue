@@ -1,139 +1,160 @@
 <template>
   <div class="app">
-    <!-- ===== 未配置/连接状态条 ===== -->
-    <div class="top-bar">
-      <div class="conn-badge">
-        <div :class="['conn-dot', 'dot-' + rcWsState]"></div>
-        <text class="conn-txt">{{ connStateText }}</text>
+    <!-- ===== 左侧导航栏 ===== -->
+    <div class="nav-rail">
+      <div class="rail-item rail-active">
+        <text class="rail-txt">CC</text>
       </div>
-      <text class="session-id-txt" v-if="rcSessionId">{{ rcSessionId }}</text>
-      <div class="top-spacer"></div>
-      <div class="top-btn" @click="toggleSettings">
-        <text class="top-btn-txt">{{ showSettings ? '收起' : '设置' }}</text>
+      <div class="rail-item" @click="toggleSettings">
+        <text class="rail-txt">设</text>
       </div>
+      <div class="rail-spacer"></div>
     </div>
 
-    <!-- ===== 设置区（可折叠） ===== -->
-    <div class="settings-panel" v-if="showSettings">
-      <div class="set-row">
-        <text class="field-label">服务器地址</text>
-        <input class="set-input" type="text" :value="rcWsUrl" @input="onUrlInput" />
-      </div>
-      <div class="set-row">
-        <text class="field-label">Token</text>
-        <input class="set-input" type="password" :value="rcToken" @input="onTokenInput" placeholder="必填" />
-      </div>
-      <div class="set-btns">
-        <div class="set-btn set-btn-primary" @click="onConnectClick">
-          <text class="set-btn-txt">{{ rcWsConnected ? '重连' : '连接' }}</text>
+    <!-- ===== 会话列表 ===== -->
+    <div class="side-main">
+      <div class="side-top">
+        <div class="side-btn side-btn-primary" @click="onNewSessionClick">
+          <text class="side-btn-txt">＋ 新会话</text>
         </div>
-        <div class="set-btn set-btn-danger" @click="onDisconnectClick">
-          <text class="set-btn-txt">断开</text>
-        </div>
-        <div class="set-btn set-btn-secondary" @click="onDropSessionClick">
-          <text class="set-btn-txt">销毁会话</text>
+        <div class="side-btn side-btn-ghost" @click="onRefreshSessions">
+          <text class="side-btn-txt">{{ rcSessionsLoading ? '拉取…' : '刷新' }}</text>
         </div>
       </div>
-      <text class="set-hint" v-if="rcStatusMessage">{{ rcStatusMessage }}</text>
+      <scroller class="session-scroller">
+        <div v-for="(h, i) in rcSessionHistory" :key="'s'+i"
+             :class="['c-item', h === rcSessionId ? 'c-active' : '']"
+             @click="onPickSession(h)">
+          <div class="c-avatar">
+            <text class="c-avatar-txt">{{ cAvatarText(h) }}</text>
+          </div>
+          <div class="c-body">
+            <text class="c-name">{{ h }}</text>
+            <text class="c-summary">{{ h === rcSessionId ? '当前会话' : '历史会话' }}</text>
+          </div>
+        </div>
+        <div v-if="rcSessionHistory.length === 0" class="sess-empty">
+          <text class="sess-empty-txt">暂无历史会话</text>
+        </div>
+      </scroller>
     </div>
 
-    <!-- ===== 主体：会话栏 + 聊天区 ===== -->
-    <div class="main-row">
-      <!-- 左侧会话栏 -->
-      <div class="side-col">
-        <div class="new-session-btn" @click="onNewSessionClick">
-          <text class="new-session-txt">＋ 新会话</text>
+    <!-- ===== 聊天区 ===== -->
+    <div class="chat-zone">
+      <div class="chat-head">
+        <div class="conn-badge">
+          <div :class="['conn-dot', 'dot-' + rcWsState]"></div>
+          <text class="conn-txt">{{ connStateText }}</text>
         </div>
-        <scroller class="session-scroller">
-          <div v-for="(h, i) in rcSessionHistory" :key="'s'+i"
-               :class="['sess-item', h === rcSessionId ? 'sess-active' : '']"
-               @click="onPickSession(h)">
-            <text class="sess-name">{{ h }}</text>
-          </div>
-          <div v-if="rcSessionHistory.length === 0" class="sess-empty">
-            <text class="sess-empty-txt">暂无历史会话</text>
-          </div>
-        </scroller>
-        <div class="side-foot" @click="onRefreshSessions">
-          <text class="side-foot-txt">{{ rcSessionsLoading ? '拉取中…' : '刷新列表' }}</text>
+        <text class="session-id-txt" v-if="rcSessionId">{{ rcSessionId }}</text>
+        <div class="head-spacer"></div>
+        <div class="fab-btn" :class="turnRunning ? 'fab-stop' : ''" @click="onFabClick">
+          <text class="fab-txt">{{ turnRunning ? '停止' : '发送' }}</text>
         </div>
       </div>
 
-      <!-- 右侧聊天区 -->
-      <div class="chat-col">
-        <scroller class="msg-scroll" ref="msgScroller">
-          <div v-for="(m, i) in msgs" :key="m.id">
-            <!-- 我方消息：右 -->
-            <div v-if="m.role === 'user'" class="msg-wrapper msg-self">
-              <div class="msg-bubble bubble-self">
-                <text class="msg-text msg-text-self">{{ m.text }}</text>
-              </div>
-            </div>
-
-            <!-- CC 回复：左（含流式/loading 态） -->
-            <div v-else-if="m.role === 'cc'" class="msg-wrapper msg-other">
-              <div class="msg-bubble bubble-other">
-                <text class="msg-text msg-text-other">{{ m.text }}</text>
-                <text class="bubble-hint" v-if="m.state === 'loading'">…</text>
-                <text class="bubble-hint" v-else-if="m.state === 'streaming'">▌</text>
-                <text class="bubble-meta" v-if="m.meta">{{ m.meta }}</text>
-              </div>
-            </div>
-
-            <!-- 工具活动：居中小灰条 -->
-            <div v-else-if="m.role === 'tool'" class="tool-row">
-              <text class="tool-txt">🔧 {{ m.text }}</text>
-            </div>
-
-            <!-- 系统事件：居中提示 -->
-            <div v-else-if="m.role === 'sys'" class="tool-row">
-              <text class="sys-txt">{{ m.text }}</text>
-            </div>
-
-            <!-- 提问卡片（ask） -->
-            <div v-else-if="m.role === 'ask'" class="ask-card">
-              <text class="ask-title">{{ m.kind === 'question' ? '❓ CC 提问' : '🔐 权限请求' }}</text>
-              <text class="ask-tool" v-if="m.toolName">{{ m.toolName }}</text>
-              <text class="ask-input" v-if="m.inputSummary">{{ m.inputSummary }}</text>
-
-              <!-- permission：允许/拒绝 -->
-              <div v-if="m.kind === 'permission' && !m.answered" class="ask-btns">
-                <div class="ask-btn ask-allow" @click="onAskReply(m, 'allow')">
-                  <text class="ask-btn-txt">允许</text>
-                </div>
-                <div class="ask-btn ask-deny" @click="onAskReply(m, 'deny')">
-                  <text class="ask-btn-txt">拒绝</text>
-                </div>
-              </div>
-
-              <!-- question：逐题选项 -->
-              <div v-if="m.kind === 'question' && !m.answered">
-                <div v-for="(q, qi) in m.questions" :key="'q'+qi" class="ask-q-block">
-                  <text class="ask-q-text">{{ q.header ? q.header + '：' : '' }}{{ q.question }}</text>
-                  <div v-for="(opt, oi) in q.options" :key="'o'+oi" class="ask-opt" @click="onPickOption(m, qi, opt.label)">
-                    <text class="ask-opt-txt">{{ opt.label }}</text>
-                    <text class="ask-opt-desc" v-if="opt.description">{{ opt.description }}</text>
-                  </div>
-                </div>
-              </div>
-
-              <text class="ask-answered" v-if="m.answered">已答复：{{ m.answeredLabel }}</text>
+      <scroller class="msg-scroll" ref="msgScroller">
+        <div v-for="(m, i) in msgs" :key="m.id">
+          <!-- 我方消息：右 -->
+          <div v-if="m.role === 'user'" class="msg-wrapper msg-self">
+            <div class="msg-bubble bubble-self">
+              <text class="msg-text msg-text-self">{{ m.text }}</text>
             </div>
           </div>
 
-          <div v-if="msgs.length === 0" class="empty-hint">
-            <text class="empty-t">{{ emptyHintText }}</text>
+          <!-- CC 回复：左（含流式/loading 态） -->
+          <div v-else-if="m.role === 'cc'" class="msg-wrapper msg-other">
+            <div class="msg-bubble bubble-other">
+              <text class="msg-text msg-text-other">{{ m.text }}</text>
+              <text class="bubble-hint" v-if="m.state === 'loading'">…</text>
+              <text class="bubble-hint" v-else-if="m.state === 'streaming'">▌</text>
+              <text class="bubble-meta" v-if="m.meta">{{ m.meta }}</text>
+            </div>
           </div>
-          <text class="anchor"></text>
-        </scroller>
 
-        <!-- 输入区 -->
-        <div class="input-row">
-          <input class="chat-input" type="text" :value="inputText" @input="onInputText"
-                 :disabled="inputDisabled" :placeholder="inputPlaceholder" />
-          <div class="send-btn" :class="inputDisabled ? 'send-disabled' : ''" @click="onSendClick">
-            <text class="send-txt">{{ turnRunning ? '停止' : '发送' }}</text>
+          <!-- 工具活动：居中小灰条 -->
+          <div v-else-if="m.role === 'tool'" class="tool-row">
+            <text class="tool-txt">🔧 {{ m.text }}</text>
           </div>
+
+          <!-- 系统事件：居中提示 -->
+          <div v-else-if="m.role === 'sys'" class="tool-row">
+            <text class="sys-txt">{{ m.text }}</text>
+          </div>
+
+          <!-- 提问卡片（ask） -->
+          <div v-else-if="m.role === 'ask'" class="ask-card">
+            <text class="ask-title">{{ m.kind === 'question' ? '❓ CC 提问' : '🔐 权限请求' }}</text>
+            <text class="ask-tool" v-if="m.toolName">{{ m.toolName }}</text>
+            <text class="ask-input" v-if="m.inputSummary">{{ m.inputSummary }}</text>
+
+            <!-- permission：允许/拒绝 -->
+            <div v-if="m.kind === 'permission' && !m.answered" class="ask-btns">
+              <div class="ask-btn ask-allow" @click="onAskReply(m, 'allow')">
+                <text class="ask-btn-txt">允许</text>
+              </div>
+              <div class="ask-btn ask-deny" @click="onAskReply(m, 'deny')">
+                <text class="ask-btn-txt">拒绝</text>
+              </div>
+            </div>
+
+            <!-- question：逐题选项 -->
+            <div v-if="m.kind === 'question' && !m.answered">
+              <div v-for="(q, qi) in m.questions" :key="'q'+qi" class="ask-q-block">
+                <text class="ask-q-text">{{ q.header ? q.header + '：' : '' }}{{ q.question }}</text>
+                <div v-for="(opt, oi) in q.options" :key="'o'+oi" class="ask-opt" @click="onPickOption(m, qi, opt.label)">
+                  <text class="ask-opt-txt">{{ opt.label }}</text>
+                  <text class="ask-opt-desc" v-if="opt.description">{{ opt.description }}</text>
+                </div>
+              </div>
+            </div>
+
+            <text class="ask-answered" v-if="m.answered">已答复：{{ m.answeredLabel }}</text>
+          </div>
+        </div>
+
+        <div v-if="msgs.length === 0" class="empty-hint">
+          <text class="empty-t">{{ emptyHintText }}</text>
+        </div>
+        <text class="anchor"></text>
+      </scroller>
+    </div>
+
+    <!-- ===== 设置弹窗 ===== -->
+    <div v-if="showSettings" class="modal-overlay" @click="showSettings = false">
+      <div class="modal-box" @click.stop="">
+        <text class="modal-title">连接设置</text>
+
+        <div class="modal-field">
+          <text class="field-label">服务器地址</text>
+          <div class="field-input" @click="editField('rcWsUrl')">
+            <text class="field-input-txt">{{ rcWsUrl || 'wss://…' }}</text>
+          </div>
+        </div>
+
+        <div class="modal-field">
+          <text class="field-label">Token</text>
+          <div class="field-input" @click="editField('rcToken')">
+            <text class="field-input-txt">{{ rcToken ? '••••••••' : '未填写' }}</text>
+          </div>
+        </div>
+
+        <text class="set-hint" v-if="rcStatusMessage">{{ rcStatusMessage }}</text>
+
+        <div class="modal-btns">
+          <div class="modal-btn modal-btn-primary" @click="onConnectClick">
+            <text class="modal-btn-txt">{{ rcWsConnected ? '重连' : '连接' }}</text>
+          </div>
+          <div class="modal-btn modal-btn-danger" @click="onDisconnectClick">
+            <text class="modal-btn-txt">断开</text>
+          </div>
+          <div class="modal-btn modal-btn-secondary" @click="showSettings = false">
+            <text class="modal-btn-txt">关闭</text>
+          </div>
+        </div>
+
+        <div class="modal-danger-line" @click="onDropSessionClick">
+          <text class="modal-danger-txt">销毁当前会话</text>
         </div>
       </div>
     </div>
@@ -150,6 +171,7 @@ import {
   rcBuildQuestionAnswers,
   RCCWS_DB_KEY
 } from '../../rccws.js';
+import { openKeyboard } from '../../res/base.js';
 
 let msgSeq = 0;
 
@@ -159,7 +181,6 @@ export default {
   data() {
     return {
       showSettings: true,
-      inputText: '',
       msgs: [],
       turnRunning: false,
       streamingMsg: null,
@@ -182,19 +203,8 @@ export default {
       };
       return map[this.rcWsState] || '未知';
     },
-    inputDisabled: function () {
-      if (!this.rcToken || !this.rcWsConnected) return true;
-      if (this.turnRunning) return true;
-      return false;
-    },
-    inputPlaceholder: function () {
-      if (!this.rcToken) return '请先在设置中填写 Token';
-      if (!this.rcWsConnected) return '请先连接服务器';
-      if (this.turnRunning) return 'CC 正在回复…';
-      return '输入消息，发给 Claude Code';
-    },
     emptyHintText: function () {
-      if (!this.rcToken) return '先点右上角「设置」填写 Token';
+      if (!this.rcToken) return '先点「设置」填写 Token';
       if (!this.rcWsConnected) return '未连接服务器';
       return '新建会话后开始对话';
     }
@@ -215,13 +225,50 @@ export default {
     this.rcDisconnect();
   },
   methods: {
+    // ===== 软键盘（笔端 openKeyboard，替代原生 input）=====
+    callKeyboard: function (initVal, callback) {
+      openKeyboard(initVal || '').then(function (val) {
+        if (callback) callback(val);
+      }).catch(function () {
+        if (callback) callback(null);
+      });
+    },
+    editField: function (field) {
+      var self = this;
+      self.callKeyboard(rcString(self[field]), function (val) {
+        if (val !== undefined && val !== null) self[field] = val;
+      });
+    },
+    onFabClick: function () {
+      if (this.turnRunning) { this.onStopClick(); return; }
+      if (!this.rcWsConnected || !this.rcSessionId) { this.rcToast('先连接并新建会话'); return; }
+      var self = this;
+      self.callKeyboard('', function (val) {
+        var text = rcString(val).trim();
+        if (text.length > 0) self.onSendText(text);
+      });
+    },
+    onSendText: function (text) {
+      if (!this.rcWsConnected || !this.rcSessionId) { this.rcToast('先连接并新建会话'); return; }
+      this.pushMsg('user', { text: text });
+      this.turnRunning = true;
+      this.streamingMsg = null;
+      var echo = this.rcSend('send', { session_id: this.rcSessionId, text: text, stream: true });
+      if (!echo) {
+        this.turnRunning = false;
+        this.rcToast('发送失败：连接已断开');
+      }
+    },
+    onStopClick: function () {
+      if (!this.rcSessionId) return;
+      this.rcSend('stop', { session_id: this.rcSessionId });
+    },
+    cAvatarText: function (h) {
+      return rcString(h).charAt(0).toUpperCase();
+    },
+
     // ===== 顶栏/设置 =====
     toggleSettings: function () { this.showSettings = !this.showSettings; },
-    onUrlInput: function (e) { this.rcWsUrl = this.evtValue(e); },
-    onTokenInput: function (e) { this.rcToken = this.evtValue(e); },
-    evtValue: function (e) {
-      return rcString(e && e.value) || rcString(e && e.target && e.target.value) || rcString(e && e.detail && e.detail.value);
-    },
     onConnectClick: function () {
       if (!rcString(this.rcToken).trim()) { this.rcToast('请先填写 Token'); return; }
       this.rcConnect();
@@ -471,28 +518,6 @@ export default {
         this.turnRunning = false;
         this.streamingMsg = null;
       }
-    },
-
-    // ===== 输入发送 =====
-    onInputText: function (e) { this.inputText = this.evtValue(e); },
-    onSendClick: function () {
-      if (this.turnRunning) { this.onStopClick(); return; }
-      var text = rcString(this.inputText).trim();
-      if (!text) return;
-      if (!this.rcWsConnected || !this.rcSessionId) { this.rcToast('先连接并新建会话'); return; }
-      this.pushMsg('user', { text: text });
-      this.inputText = '';
-      this.turnRunning = true;
-      this.streamingMsg = null;
-      var echo = this.rcSend('send', { session_id: this.rcSessionId, text: text, stream: true });
-      if (!echo) {
-        this.turnRunning = false;
-        this.rcToast('发送失败：连接已断开');
-      }
-    },
-    onStopClick: function () {
-      if (!this.rcSessionId) return;
-      this.rcSend('stop', { session_id: this.rcSessionId });
     }
   }
 };
@@ -500,10 +525,39 @@ export default {
 
 <style scoped>
 /* ========== 全局暗色系（跟 qqbot 惯例） ========== */
-.app { flex: 1; background-color: #15171b; }
+.app { flex: 1; flex-direction: row; background-color: #15171b; }
 
-/* 顶栏 */
-.top-bar { flex-direction: row; align-items: center; height: 40px; padding-left: 12px; padding-right: 12px; background-color: #1b1d22; border-bottom-width: 1px; border-bottom-color: #23262c; }
+/* ===== 左侧导航栏 ===== */
+.nav-rail { width: 64px; height: 100%; background-color: #202329; flex-direction: column; align-items: center; padding-top: 14px; padding-bottom: 14px; flex-shrink: 0; }
+.rail-item { width: 44px; height: 44px; border-radius: 22px; justify-content: center; align-items: center; background-color: #26292f; margin-bottom: 10px; }
+.rail-item:active { background-color: #3a3f47; }
+.rail-active { background-color: #2f6fe4; }
+.rail-txt { color: #ffffff; font-size: 13px; font-weight: 600; }
+.rail-spacer { flex: 1; }
+
+/* ===== 会话列表 ===== */
+.side-main { width: 170px; background-color: #1b1d22; border-right-width: 1px; border-right-color: #23262c; flex-direction: column; flex-shrink: 0; }
+.side-top { flex-direction: row; padding: 8px; border-bottom-width: 1px; border-bottom-color: #23262c; }
+.side-btn { height: 32px; border-radius: 8px; justify-content: center; align-items: center; }
+.side-btn:active { opacity: 0.85; }
+.side-btn-primary { flex: 1; background-color: #2f6fe4; margin-right: 6px; }
+.side-btn-ghost { width: 56px; background-color: #2c3036; }
+.side-btn-txt { color: #ffffff; font-size: 12px; font-weight: 600; }
+.session-scroller { flex: 1; min-height: 0; }
+.c-item { flex-direction: row; align-items: center; padding-left: 10px; padding-right: 10px; height: 54px; border-bottom-width: 1px; border-bottom-color: #202329; }
+.c-item:active { background-color: #26292f; }
+.c-active { background-color: #26292f; border-left-width: 3px; border-left-color: #2f6fe4; }
+.c-avatar { width: 32px; height: 32px; border-radius: 16px; background-color: #2f6fe4; justify-content: center; align-items: center; margin-right: 8px; }
+.c-avatar-txt { color: #ffffff; font-size: 15px; font-weight: 700; }
+.c-body { flex: 1; min-width: 0; }
+.c-name { color: #e5e7eb; font-size: 13px; lines: 1; text-overflow: ellipsis; }
+.c-summary { color: #6f7681; font-size: 11px; margin-top: 2px; lines: 1; text-overflow: ellipsis; }
+.sess-empty { padding: 16px 10px; align-items: center; }
+.sess-empty-txt { color: #6f7681; font-size: 11px; }
+
+/* ===== 聊天区 ===== */
+.chat-zone { flex: 1; flex-direction: column; min-height: 0; background-color: #15171b; }
+.chat-head { flex-direction: row; align-items: center; height: 60px; padding-left: 12px; padding-right: 10px; background-color: #1b1d22; border-bottom-width: 1px; border-bottom-color: #23262c; }
 .conn-badge { flex-direction: row; align-items: center; border-radius: 10px; padding-left: 8px; padding-right: 8px; height: 22px; background-color: #26292f; }
 .conn-dot { width: 8px; height: 8px; border-radius: 4px; margin-right: 6px; background-color: #6b7280; }
 .dot-connected { background-color: #22c55e; }
@@ -512,42 +566,14 @@ export default {
 .dot-network_error { background-color: #f97316; }
 .conn-txt { color: #c4cad3; font-size: 11px; }
 .session-id-txt { color: #6f7681; font-size: 11px; margin-left: 8px; lines: 1; text-overflow: ellipsis; }
-.top-spacer { flex: 1; }
-.top-btn { border-radius: 8px; padding-left: 12px; padding-right: 12px; height: 26px; justify-content: center; background-color: #2c3036; }
-.top-btn:active { background-color: #3a3f47; }
-.top-btn-txt { color: #f3f4f6; font-size: 12px; }
+.head-spacer { flex: 1; }
 
-/* 设置区 */
-.settings-panel { background-color: #1e2126; padding: 10px 12px; border-bottom-width: 1px; border-bottom-color: #23262c; }
-.set-row { flex-direction: row; align-items: center; margin-bottom: 8px; }
-.field-label { color: #9197a1; font-size: 12px; width: 80px; }
-.set-input { flex: 1; height: 32px; background-color: #2c3036; border-radius: 6px; padding-left: 10px; padding-right: 10px; color: #f3f4f6; font-size: 13px; }
-.set-btns { flex-direction: row; margin-top: 4px; }
-.set-btn { border-radius: 8px; height: 32px; justify-content: center; align-items: center; margin-right: 8px; padding-left: 14px; padding-right: 14px; }
-.set-btn:active { opacity: 0.85; }
-.set-btn-primary { background-color: #2f6fe4; }
-.set-btn-danger { background-color: #ef4444; }
-.set-btn-secondary { background-color: #3a3f47; }
-.set-btn-txt { color: #ffffff; font-size: 13px; font-weight: 600; }
-.set-hint { color: #facc15; font-size: 11px; margin-top: 6px; }
+/* FAB 发送/停止 */
+.fab-btn { width: 50px; height: 50px; border-radius: 25px; background-color: #2f6fe4; justify-content: center; align-items: center; margin-left: 8px; }
+.fab-btn:active { opacity: 0.85; }
+.fab-stop { background-color: #ef4444; }
+.fab-txt { color: #ffffff; font-size: 13px; font-weight: 700; }
 
-/* 主体 */
-.main-row { flex: 1; flex-direction: row; min-height: 0; }
-.side-col { width: 150px; background-color: #1b1d22; border-right-width: 1px; border-right-color: #23262c; padding-top: 8px; }
-.new-session-btn { height: 34px; border-radius: 8px; background-color: #2f6fe4; justify-content: center; align-items: center; margin-left: 8px; margin-right: 8px; margin-bottom: 8px; }
-.new-session-btn:active { background-color: #2a5fc5; }
-.new-session-txt { color: #ffffff; font-size: 13px; font-weight: 600; }
-.session-scroller { flex: 1; min-height: 0; }
-.sess-item { padding: 8px 10px; border-bottom-width: 1px; border-bottom-color: #23262c; }
-.sess-active { background-color: #252930; }
-.sess-name { color: #c4cad3; font-size: 12px; lines: 1; text-overflow: ellipsis; }
-.sess-empty { padding: 16px 10px; align-items: center; }
-.sess-empty-txt { color: #6f7681; font-size: 11px; }
-.side-foot { height: 32px; justify-content: center; align-items: center; border-top-width: 1px; border-top-color: #23262c; }
-.side-foot-txt { color: #8f949d; font-size: 12px; }
-
-/* 聊天区 */
-.chat-col { flex: 1; flex-direction: column; min-height: 0; background-color: #14161a; }
 .msg-scroll { flex: 1; min-height: 0; padding: 10px 12px; }
 .anchor { height: 1px; font-size: 1px; }
 
@@ -568,8 +594,8 @@ export default {
 .tool-txt { color: #8f949d; font-size: 11px; background-color: #202329; border-radius: 9px; padding: 3px 10px; lines: 1; text-overflow: ellipsis; }
 .sys-txt { color: #6f7681; font-size: 11px; lines: 1; text-overflow: ellipsis; }
 
-/* ask 卡片 */
-.ask-card { background-color: #23262c; border-radius: 12px; padding: 12px; margin-bottom: 10px; border-left-width: 3px; border-left-color: #facc15; }
+/* ask 卡片：左侧黄条 */
+.ask-card { background-color: #26292f; border-radius: 12px; padding: 12px; margin-bottom: 10px; border-left-width: 3px; border-left-color: #facc15; }
 .ask-title { color: #facc15; font-size: 13px; font-weight: 700; margin-bottom: 4px; }
 .ask-tool { color: #7dd3fc; font-size: 13px; font-weight: 600; margin-bottom: 2px; }
 .ask-input { color: #aeb4bd; font-size: 12px; line-height: 17px; margin-bottom: 6px; }
@@ -587,14 +613,27 @@ export default {
 .ask-opt-txt { color: #f3f4f6; font-size: 13px; font-weight: 500; }
 .ask-opt-desc { color: #8f949d; font-size: 11px; margin-top: 2px; }
 
-/* 输入区 */
-.input-row { flex-direction: row; align-items: center; padding: 8px 10px; background-color: #1b1d22; border-top-width: 1px; border-top-color: #23262c; }
-.chat-input { flex: 1; height: 38px; background-color: #2c3036; border-radius: 8px; padding-left: 12px; padding-right: 12px; color: #f3f4f6; font-size: 14px; }
-.send-btn { width: 64px; height: 38px; border-radius: 8px; background-color: #2f6fe4; justify-content: center; align-items: center; margin-left: 8px; }
-.send-btn:active { opacity: 0.85; }
-.send-disabled { background-color: #3a3f47; }
-.send-txt { color: #ffffff; font-size: 13px; font-weight: 600; }
-
 .empty-hint { justify-content: center; align-items: center; padding-top: 60px; }
 .empty-t { color: #7f858f; font-size: 14px; }
+
+/* ===== 设置弹窗 ===== */
+.modal-overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(0, 0, 0, 0.6); justify-content: center; align-items: center; }
+.modal-box { width: 320px; background-color: #1e2126; border-radius: 14px; padding: 16px; }
+.modal-title { color: #ffffff; font-size: 16px; font-weight: 700; margin-bottom: 12px; }
+.modal-field { margin-bottom: 10px; }
+.field-label { color: #9197a1; font-size: 12px; margin-bottom: 4px; }
+.field-input { height: 36px; background-color: #2c3036; border-radius: 8px; justify-content: center; padding-left: 10px; padding-right: 10px; }
+.field-input:active { background-color: #3a3f47; }
+.field-input-txt { color: #f3f4f6; font-size: 13px; lines: 1; text-overflow: ellipsis; }
+.set-hint { color: #facc15; font-size: 11px; margin-top: 4px; }
+.modal-btns { flex-direction: row; margin-top: 12px; }
+.modal-btn { flex: 1; border-radius: 8px; height: 34px; justify-content: center; align-items: center; margin-right: 8px; }
+.modal-btn:active { opacity: 0.85; }
+.modal-btn-primary { background-color: #2f6fe4; }
+.modal-btn-danger { background-color: #ef4444; }
+.modal-btn-secondary { background-color: #3a3f47; }
+.modal-btn-txt { color: #ffffff; font-size: 13px; font-weight: 600; }
+.modal-danger-line { margin-top: 14px; align-items: center; }
+.modal-danger-line:active { opacity: 0.7; }
+.modal-danger-txt { color: #ef4444; font-size: 11px; }
 </style>
