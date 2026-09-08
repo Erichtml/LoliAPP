@@ -123,7 +123,7 @@
         <text class="sec-label">美团 Cookie（算价/预览/地址需要；仅存本机）</text>
         <div class="cookie-box" @click="inputCookie" @tap="inputCookie"><text v-if="cookie" class="search-txt">{{ cookie.length > 90 ? cookie.slice(0, 90) + '…' : cookie }}</text><text v-else class="search-ph">点击输入完整 cookie 串</text></div>
         <div class="set-row-btns">
-          <div class="set-btn-pink" @click="saveCookie"> @tap="saveCookie"><text class="set-btn-txt-dark">保存</text></div>
+          <div class="set-btn-pink" @click="saveCookie" @tap="saveCookie"><text class="set-btn-txt-dark">保存</text></div>
           <div class="set-btn" @click="clearCookie" @tap="clearCookie"><text class="set-btn-txt">清除</text></div>
           <div class="set-btn" @click="loadAddresses" @tap="loadAddresses"><text class="set-btn-txt">拉取地址</text></div>
         </div>
@@ -365,7 +365,7 @@ export default {
       if (!this.Fetch) this.initBridge()
       if (!this.Fetch) { this.toast('网络模块未就绪'); return null }
       try {
-        const res = await Fetch.fetch(url, {
+        const res = await this.Fetch.fetch(url, {
           method: opts.method || 'GET',
           headers: Object.assign({ 'Accept': 'application/json' }, this.headers(!!noCookie), opts.headers || {}),
           body: opts.body || '',
