@@ -527,6 +527,11 @@ export default {
     onSessionReady: function (frame) {
       this.turnRunning = false;
       this.streamingMsg = null;
+      // 接管/恢复时同步 turn 状态：上一轮还在跑则保持停止按钮可用
+      if (frame.turn_active === true) {
+        this.turnRunning = true;
+        this.pushSys('上一轮还在跑，等它结束或点停止');
+      }
       this.pushSys('会话就绪' + (frame.model ? '（' + rcString(frame.model) + '）' : ''));
       this.saveRccwsSettings();
     },
@@ -579,14 +584,14 @@ export default {
     },
 
     onThinking: function (frame) {
+      // 服务端已去重累计，直接显示（不再累加，修"无限增长"）
       var tokens = Number(frame.tokens) || 0;
       if (!this.streamingMsg || this.streamingMsg.state === 'done' || this.streamingMsg.state === 'error') {
         this.streamingMsg = this.pushMsg('cc', { text: '', state: 'thinking', meta: '思考中…', thinkTokens: 0 });
       }
-      if (!this.streamingMsg.thinkTokens) this.streamingMsg.thinkTokens = 0;
-      this.streamingMsg.thinkTokens += tokens;
+      this.streamingMsg.thinkTokens = tokens;
       this.streamingMsg.state = 'thinking';
-      this.streamingMsg.meta = '思考中 · ' + this.fmtTokens(this.streamingMsg.thinkTokens);
+      this.streamingMsg.meta = '思考中 · ' + this.fmtTokens(tokens);
     },
 
     fmtTokens: function (n) {
@@ -633,6 +638,9 @@ export default {
       }
       var askId = rcString(frame.ask_id);
       if (!askId) return;
+      // 接管重发去重：同一 ask 只渲染一张卡片
+      var old = this.askMap[askId];
+      if (old && this.msgs.indexOf(old) >= 0 && !old.answered) return;
       var kind = rcString(frame.kind) || 'permission';
 
       // 完全允许模式：permission 类自动放行，不弹卡片（question 仍必须人工选）
