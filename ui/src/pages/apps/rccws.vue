@@ -146,66 +146,68 @@
       </scroller>
     </div>
 
-    <!-- ===== 设置弹窗 ===== -->
+    <!-- ===== 设置弹窗（固定全屏高度 + 内部滚动）===== -->
     <div v-if="showSettings" class="modal-overlay" @click="showSettings = false">
       <div class="modal-box" @click.stop="">
         <text class="modal-title">连接设置</text>
 
-        <div class="modal-field">
-          <text class="field-label">服务器地址</text>
-          <div class="field-input" @click="editField('rcWsUrl')">
-            <text class="field-input-txt">{{ rcWsUrl || 'wss://…' }}</text>
+        <scroller class="modal-scroll" show-scrollbar="false">
+          <div class="modal-field">
+            <text class="field-label">服务器地址</text>
+            <div class="field-input" @click="editField('rcWsUrl')">
+              <text class="field-input-txt">{{ rcWsUrl || 'wss://…' }}</text>
+            </div>
           </div>
-        </div>
 
-        <div class="modal-field">
-          <text class="field-label">Token</text>
-          <div class="field-input" @click="editField('rcToken')">
-            <text class="field-input-txt">{{ rcToken ? '••••••••' : '未填写' }}</text>
+          <div class="modal-field">
+            <text class="field-label">Token</text>
+            <div class="field-input" @click="editField('rcToken')">
+              <text class="field-input-txt">{{ rcToken ? '••••••••' : '未填写' }}</text>
+            </div>
           </div>
-        </div>
 
-        <div class="modal-field">
-          <text class="field-label">模型渠道</text>
-          <div class="field-input field-input-row" @click="cycleChannel">
-            <text class="field-input-txt">{{ channelLabel }}</text>
-            <text class="field-input-switch">切换</text>
+          <div class="modal-field">
+            <text class="field-label">模型渠道</text>
+            <div class="field-input field-input-row" @click="cycleChannel">
+              <text class="field-input-txt">{{ channelLabel }}</text>
+              <text class="field-input-switch">切换</text>
+            </div>
           </div>
-        </div>
 
-        <div class="modal-field">
-          <text class="field-label">权限</text>
-          <div class="field-input field-input-row" @click="toggleAutoAllow">
-            <text class="field-input-txt">{{ autoAllowPermissions ? '完全允许（CLI 直接放行，零延迟）' : '每次询问' }}</text>
-            <text class="field-input-switch">{{ autoAllowPermissions ? '开' : '关' }}</text>
+          <div class="modal-field">
+            <text class="field-label">权限</text>
+            <div class="field-input field-input-row" @click="toggleAutoAllow">
+              <text class="field-input-txt">{{ autoAllowPermissions ? '完全允许（CLI 直接放行，零延迟）' : '每次询问' }}</text>
+              <text class="field-input-switch">{{ autoAllowPermissions ? '开' : '关' }}</text>
+            </div>
           </div>
-        </div>
 
-        <div class="modal-field">
-          <text class="field-label">后台运行</text>
-          <div class="field-input field-input-row" @click="toggleBackgroundMode">
-            <text class="field-input-txt">{{ backgroundMode ? '保持后台（退出页面任务继续跑）' : '关闭（退出即断开）' }}</text>
-            <text class="field-input-switch">{{ backgroundMode ? '开' : '关' }}</text>
+          <div class="modal-field">
+            <text class="field-label">后台运行</text>
+            <div class="field-input field-input-row" @click="toggleBackgroundMode">
+              <text class="field-input-txt">{{ backgroundMode ? '保持后台（退出页面任务继续跑）' : '关闭（退出即断开）' }}</text>
+              <text class="field-input-switch">{{ backgroundMode ? '开' : '关' }}</text>
+            </div>
           </div>
-        </div>
 
-        <text class="set-hint" v-if="rcStatusMessage">{{ rcStatusMessage }}</text>
+          <text class="set-hint" v-if="rcStatusMessage">{{ rcStatusMessage }}</text>
 
-        <div class="modal-btns">
-          <div class="modal-btn modal-btn-primary" @click="onConnectClick">
-            <text class="modal-btn-txt">{{ rcWsConnected ? '重连' : '连接' }}</text>
+          <div class="modal-btns">
+            <div class="modal-btn modal-btn-primary" @click="onConnectClick">
+              <text class="modal-btn-txt">{{ rcWsConnected ? '重连' : '连接' }}</text>
+            </div>
+            <div class="modal-btn modal-btn-danger" @click="onDisconnectClick">
+              <text class="modal-btn-txt">断开</text>
+            </div>
+            <div class="modal-btn modal-btn-secondary" @click="showSettings = false">
+              <text class="modal-btn-txt">关闭</text>
+            </div>
           </div>
-          <div class="modal-btn modal-btn-danger" @click="onDisconnectClick">
-            <text class="modal-btn-txt">断开</text>
-          </div>
-          <div class="modal-btn modal-btn-secondary" @click="showSettings = false">
-            <text class="modal-btn-txt">关闭</text>
-          </div>
-        </div>
 
-        <div class="modal-danger-line" @click="onDropSessionClick">
-          <text class="modal-danger-txt">销毁当前会话</text>
-        </div>
+          <div class="modal-danger-line" @click="onDropSessionClick">
+            <text class="modal-danger-txt">销毁当前会话</text>
+          </div>
+        </scroller>
       </div>
     </div>
   </div>
@@ -441,6 +443,11 @@ export default {
     onRccwsConnected: function () {
       // 重连成功：若已有 session 则 resume 认领
       if (this.rcSessionId) {
+        // 连接/重连不动本地消息区；万一当前是空的（页面重建后还没载入），
+        // 先把本地历史补上屏，再等服务端 resume 补推 —— 不会清掉已有内容
+        if (!this.msgs.length && this.loadLocalMessages(this.rcSessionId)) {
+          this.scrollBottom();
+        }
         this.rcSend('new_session', { session_id: this.rcSessionId, resume: true, permission_mode: this.permModeParam(), channel: this.rcChannel || undefined });
         this.pushSys('已连接，正在认领会话 ' + this.rcSessionId);
       } else {
@@ -552,6 +559,9 @@ export default {
         var m = rcNormalizeMsgForStore(this.msgs[i]);
         if (m) list.push(m);
       }
+      // 防误清空：视图为空（重连/重建瞬间的空列表）绝不落盘——
+      // 空列表会把 meta 写成 latestShard=-1，等于清掉已存的整个会话历史
+      if (list.length === 0) return;
       try { rcMsgPersist(this.$rccwsDbase, this.rcSessionId, this.msgStartShard, list); } catch (e) {}
     },
     // 打开/切换会话时从本地读最近窗口；返回是否读到了历史
@@ -1101,7 +1111,9 @@ export default {
 
 /* ===== 设置弹窗 ===== */
 .modal-overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(0, 0, 0, 0.6); justify-content: center; align-items: center; }
-.modal-box { width: 320px; background-color: #292725; border-radius: 14px; padding: 16px; }
+/* 固定全屏高：卡片不再随内容撑高超出屏幕，内容超长在内部滚动 */
+.modal-box { width: 340px; height: 100%; background-color: #292725; border-radius: 14px; padding: 16px; flex-direction: column; }
+.modal-scroll { flex: 1; }
 .modal-title { color: #f0eee8; font-size: 16px; font-weight: 700; margin-bottom: 12px; }
 .modal-field { margin-bottom: 10px; }
 .field-label { color: #a09c93; font-size: 12px; margin-bottom: 4px; }

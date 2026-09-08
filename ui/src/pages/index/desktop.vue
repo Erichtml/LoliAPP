@@ -73,6 +73,7 @@
               <div class="date-row">
                   <image v-if="chatyBgRunning" class="qq-status-icon" :src="require('./src/res/desktop/chaty1.png')" @click="openApp('chaty')" />
                 <image v-if="qqBgRunning" class="qq-status-icon" :src="require('./src/res/desktop/qq2.png')" @click="openApp('qq')" />
+                <image v-if="rccwsBgRunning" class="qq-status-icon" :src="require('./src/res/desktop/yuanchengkongzhi.icon.png')" @click="openApp('rccws')" />
                 <text class="date-text">{{ date }}</text>
               </div>
               <!-- ★ 砂糖云账户状态（自 settings 迁移，进入桌面自动验证登录） -->
@@ -521,6 +522,10 @@ export default {
     },
     chatyBgRunning() {
       return this.chatyBgEnabled === true && this.chatyBgConnected === true;
+    },
+    // CC 远程后台引擎在跑：桌面时钟旁挂图标，点击直达
+    rccwsBgRunning() {
+      return this.rcBgEnabled === true && this.rcBgConnected === true;
     },
     blurredBgImage() {
       var cover = this.nowPlaying.cover || 'https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?q=80&w=1000&auto=format&fit=crop';

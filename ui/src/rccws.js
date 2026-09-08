@@ -6,6 +6,10 @@
 
 import { pushDesktopNotification, clearDesktopNotifications } from './res/base.js';
 
+// 通知头像：用 App 图标（桌面消息卡与全局弹窗都走 avatarUrl）
+var RCCWS_ICON = '';
+try { RCCWS_ICON = require('./res/desktop/yuanchengkongzhi.icon.png'); } catch (e) {}
+
 const RCCWS_DB_KEY = 'rccws_config';
 const RCCWS_BG_MODE_KEY = 'rccws_background_mode';
 const RCCWS_MSG_PREFIX = 'rccws_msgs_';
@@ -889,6 +893,7 @@ export const rccBgMixin = {
         pushDesktopNotification(this, {
           title: '✻ Claude 任务完成',
           desc: rcString(frame.text).replace(/\s+/g, ' ').slice(0, 60) || '本轮已结束',
+          avatarUrl: RCCWS_ICON,
           color: '#d97757',
           route: 'rccws',
           _mergeKey: 'rccws_' + rcString(frame.session_id)
@@ -899,6 +904,7 @@ export const rccBgMixin = {
         pushDesktopNotification(this, {
           title: isQuestion ? '✻ Claude 在提问' : '✻ Claude 请求权限',
           desc: rcString(frame.tool_name) + ' 等待确认',
+          avatarUrl: RCCWS_ICON,
           color: '#e0b04b',
           route: 'rccws',
           _mergeKey: 'rccws_' + rcString(frame.session_id)
