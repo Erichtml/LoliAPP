@@ -212,6 +212,7 @@ const rccwsMixin = {
       rcStatusMessage: '',
       rcSessionId: '',
       rcSessionHistory: [],
+      rcChannel: '',
       rcWs: null,
       rcGeneration: 0,
       rcManualStop: true,
@@ -258,6 +259,7 @@ const rccwsMixin = {
           if (saved.currentSession) this.rcSessionId = rcString(saved.currentSession);
           if (Array.isArray(saved.history)) this.rcSessionHistory = saved.history.slice(0, RCCWS_MAX_HISTORY);
         if (saved.autoAllowPermissions === true) this.autoAllowPermissions = true;
+          if (saved.channel) this.rcChannel = rcString(saved.channel);
         }
       } catch (e) {}
       // 后台模式：页面只做同步，连接由 desktop 后台引擎持有
@@ -336,7 +338,8 @@ const rccwsMixin = {
           wsUrl: this.rcWsUrl,
           currentSession: this.rcSessionId,
           history: (this.rcSessionHistory || []).slice(0, RCCWS_MAX_HISTORY),
-          autoAllowPermissions: this.autoAllowPermissions === true
+          autoAllowPermissions: this.autoAllowPermissions === true,
+          channel: this.rcChannel || ''
         });
       } catch (e) {}
     },

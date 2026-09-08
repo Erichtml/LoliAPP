@@ -166,6 +166,14 @@
         </div>
 
         <div class="modal-field">
+          <text class="field-label">模型渠道</text>
+          <div class="field-input field-input-row" @click="cycleChannel">
+            <text class="field-input-txt">{{ channelLabel }}</text>
+            <text class="field-input-switch">切换</text>
+          </div>
+        </div>
+
+        <div class="modal-field">
           <text class="field-label">权限</text>
           <div class="field-input field-input-row" @click="toggleAutoAllow">
             <text class="field-input-txt">{{ autoAllowPermissions ? '完全允许（CLI 直接放行，零延迟）' : '每次询问' }}</text>
@@ -227,6 +235,7 @@ export default {
     return {
       showSettings: true,
       sessionListOpen: true,
+      rcChannels: [],
       msgs: [],
       turnRunning: false,
       streamingMsg: null,
@@ -246,6 +255,12 @@ export default {
       if (!this.rcToken) return '先点「设置」填写 Token';
       if (!this.rcWsConnected) return '未连接服务器';
       return '新建会话后开始对话';
+    },
+    // 当前渠道显示名：机器默认 / 服务端渠道 label（model）
+    channelLabel: function () {
+      var ch = this.channelOf(this.rcChannel);
+      if (ch) return rcString(ch.label) + (ch.model ? '（' + rcString(ch.model) + '）' : '');
+      return this.rcChannel || '机器默认（不指定）';
     }
   },
   mounted: function () {
@@ -426,7 +441,7 @@ export default {
     onRccwsConnected: function () {
       // 重连成功：若已有 session 则 resume 认领
       if (this.rcSessionId) {
-        this.rcSend('new_session', { session_id: this.rcSessionId, resume: true, permission_mode: this.permModeParam() });
+        this.rcSend('new_session', { session_id: this.rcSessionId, resume: true, permission_mode: this.permModeParam(), channel: this.rcChannel || undefined });
         this.pushSys('已连接，正在认领会话 ' + this.rcSessionId);
       } else {
         this.pushSys('已连接，点击「＋ 新会话」开始');
@@ -447,7 +462,7 @@ export default {
       var sid = rcShortId(Date.now());
       this.rcSessionId = sid;
       this.rememberSession(sid);
-      this.rcSend('new_session', { session_id: sid, permission_mode: this.permModeParam() });
+      this.rcSend('new_session', { session_id: sid, permission_mode: this.permModeParam(), channel: this.rcChannel || undefined });
       this.msgs = [];
       this.askMap = {};
       this.selChoices = [];
@@ -463,7 +478,7 @@ export default {
       this.saveLocalMessages();
       this.rcSessionId = sid;
       this.rememberSession(sid);
-      this.rcSend('new_session', { session_id: sid, resume: true, permission_mode: this.permModeParam() });
+      this.rcSend('new_session', { session_id: sid, resume: true, permission_mode: this.permModeParam(), channel: this.rcChannel || undefined });
       this.msgs = [];
       this.askMap = {};
       this.selChoices = [];
@@ -603,6 +618,41 @@ export default {
     permModeParam: function () {
       return this.autoAllowPermissions ? 'bypassPermissions' : 'default';
     },
+    // ===== 模型渠道 =====
+    channelOf: function (name) {
+      for (var i = 0; i < this.rcChannels.length; i++) {
+        if (this.rcChannels[i] && this.rcChannels[i].name === name) return this.rcChannels[i];
+      }
+      return null;
+    },
+    // 渠道行点击：列表为空先向服务端拉取；有列表则循环切换并即时生效
+    cycleChannel: function () {
+      if (!this.rcChannels.length) {
+        this.rcSend('channels.list', {});
+        this.rcToast('正在拉取渠道列表…再点一次切换');
+        return;
+      }
+      var names = [''];
+      for (var i = 0; i < this.rcChannels.length; i++) {
+        if (this.rcChannels[i] && this.rcChannels[i].name) names.push(this.rcChannels[i].name);
+      }
+      var idx = names.indexOf(this.rcChannel);
+      this.applyChannel(names[(idx + 1) % names.length]);
+    },
+    applyChannel: function (name) {
+      this.rcChannel = name || '';
+      this.saveRccwsSettings();
+      // 当前有会话且已连上：立即切（服务端空闲时重启 CLI 生效，--resume 保历史）
+      if (this.rcWsConnected && this.rcSessionId) {
+        this.rcSend('set_model', { session_id: this.rcSessionId, channel: this.rcChannel || undefined });
+      }
+      var ch = this.channelOf(this.rcChannel);
+      this.rcToast('模型渠道：' + (ch ? rcString(ch.label) + (ch.model ? '（' + ch.model + '）' : '') : '机器默认'));
+    },
+    onChannels: function (frame) {
+      var list = frame.channels || [];
+      this.rcChannels = Array.isArray(list) ? list : [];
+    },
     toggleBackgroundMode: function () {
       if (!this.backgroundMode) {
         if (!rcString(this.rcWsUrl).trim() || !rcString(this.rcToken).trim()) {
@@ -632,6 +682,12 @@ export default {
         case 'session_ready': this.onSessionReady(frame); break;
         case 'session_queued': this.pushSys('排队中，前方 ' + rcString(frame.position) + ' 人'); break;
         case 'sessions': this.onSessionsList(frame); break;
+        case 'channels': this.onChannels(frame); break;
+        case 'model_ack':  // set_model 回执：applied=false 表示进程未起，下次启动生效
+          this.rcToast(frame.applied === false
+            ? '模型已保存（' + rcString(frame.channel) + ' ' + rcString(frame.model) + '），下次会话生效'
+            : '模型已切换：' + rcString(frame.channel) + '（' + rcString(frame.model) + '）');
+          break;
         case 'history': this.onHistory(frame); break;
         case 'delta': this.onDelta(frame); break;
         case 'thinking': this.onThinking(frame); break;
@@ -696,6 +752,14 @@ export default {
           this.saveRccwsSettings();
         }
       }
+      // 同步会话实际渠道（接管了别的客户端建的会话时以服务端为准）
+      if (frame.channel !== undefined && frame.channel !== null) {
+        var chName = rcString(frame.channel);
+        if (this.rcChannel !== chName) {
+          this.rcChannel = chName;
+          this.saveRccwsSettings();
+        }
+      }
       // 接管/恢复时同步 turn 状态：上一轮还在跑则保持停止按钮可用
       if (frame.turn_active === true) {
         this.turnRunning = true;
@@ -705,31 +769,45 @@ export default {
       this.saveRccwsSettings();
     },
 
-    // 服务端离线累计消息：断线期间 turn 产物，重连 resume 后补推；合并进本地消息
+    // 服务端离线累计消息：断线期间 turn 产物，重连 resume 后补推；合并进本地消息。
+    // turn_log 与本地渲染同序同源（服务端按同样的边界记正文/工具），用双指针按序
+    // 对齐：能对上的跳过，对不上的才是本地缺的，只补缺的。不按时间戳比对——
+    // 手机与服务端时钟有偏差，按时间判「已有/新增」会误判成重复。
     onHistory: function (frame) {
       var list = frame.messages || [];
       if (!Array.isArray(list) || list.length === 0) {
         this.saveLocalMessages();
         return;
       }
-      var local = this.msgs;
-      // 尾部合并：turn_log 与本地渲染同序同源，本地已有内容时只补「比本地更新」的
-      // 部分（时间同机同源，1.5s 容差吸收渲染/回包延迟），延迟较久的 takeover 也不会重复
-      var lastTs = 0;
-      for (var j = 0; j < local.length; j++) {
-        var m0 = local[j];
-        if (!m0 || m0.role === 'sys') continue;
-        var mt0 = Number(m0.time) || 0;
-        if (mt0 > lastTs) lastTs = mt0;
+      var local = [];
+      for (var j0 = 0; j0 < this.msgs.length; j0++) {
+        var m0 = this.msgs[j0];
+        if (m0 && m0.role !== 'sys') local.push(m0);
       }
-      var newCount = 0;
+      var roleOf = function (r) { return r === 'tool' ? 'tool' : (r === 'user' ? 'user' : 'cc'); };
+      // 工具条目：服务端记原始 brief、客户端渲染的是摘要，正文可能不同，只比工具名；
+      // 正文/用户条目整段精确比对
+      var keyOf = function (role, text) {
+        return role === 'tool'
+          ? rcString(text).split('：')[0].split(':')[0].trim()
+          : rcString(text);
+      };
+      var p = 0, newCount = 0;
       for (var i = 0; i < list.length; i++) {
         var item = list[i] || {};
         var text = rcString(item.text);
         if (!text) continue;
+        var role = roleOf(item.role);
+        var want = keyOf(role, text);
+        // 从上次对齐位置向后找一小窗：找到 = 本地已有，消费掉；找不到 = 本地缺
+        var found = -1;
+        for (var k = p; k < local.length && k < p + 60; k++) {
+          var mk = local[k];
+          if (!mk || mk.role !== role) continue;
+          if (keyOf(role, mk.text) === want) { found = k; break; }
+        }
+        if (found >= 0) { p = found + 1; continue; }
         var ts = item.ts ? Number(item.ts) * 1000 : Date.now();
-        if (local.length && ts <= lastTs + 1500) continue; // 本地已有
-        var role = item.role === 'tool' ? 'tool' : (item.role === 'user' ? 'user' : 'cc');
         // pushMsg 内部已入列 this.msgs，这里不得再 push（否则同一条渲染两遍）
         if (role === 'tool') this.pushMsg('tool', { text: text, time: ts });
         else this.pushMsg(role, { text: text, state: 'done', meta: '', time: ts });
@@ -889,7 +967,7 @@ export default {
       if (code === 'busy') { this.rcToast('Claude 忙碌中，稍后再试'); return; }
       if (code === 'unknown_session') {
         this.pushSys('会话不存在，已重建');
-        this.rcSend('new_session', { session_id: this.rcSessionId, resume: true, permission_mode: this.permModeParam() });
+        this.rcSend('new_session', { session_id: this.rcSessionId, resume: true, permission_mode: this.permModeParam(), channel: this.rcChannel || undefined });
         return;
       }
       this.pushMsg('sys', { text: '错误 [' + (code || 'unknown') + ']：' + message });
