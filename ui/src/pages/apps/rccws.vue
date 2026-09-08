@@ -54,6 +54,11 @@
       </div>
 
       <scroller class="msg-scroll" ref="msgScroller">
+        <div v-if="msgHasOlder" class="load-more-wrap" @click="onLoadOlderMessages">
+          <div class="load-more-btn">
+            <text class="load-more-txt">加载更早消息</text>
+          </div>
+        </div>
         <div v-for="(m, i) in msgs" :key="m.id">
           <!-- 我方消息：右 -->
           <div v-if="m.role === 'user'" class="msg-wrapper msg-self">
@@ -117,7 +122,7 @@
         <div v-if="msgs.length === 0" class="empty-hint">
           <text class="empty-t">{{ emptyHintText }}</text>
         </div>
-        <text class="anchor"></text>
+        <text class="anchor" ref="msgBottomAnchor"></text>
       </scroller>
     </div>
 
@@ -137,6 +142,14 @@
           <text class="field-label">Token</text>
           <div class="field-input" @click="editField('rcToken')">
             <text class="field-input-txt">{{ rcToken ? '••••••••' : '未填写' }}</text>
+          </div>
+        </div>
+
+        <div class="modal-field">
+          <text class="field-label">权限</text>
+          <div class="field-input field-input-row" @click="toggleAutoAllow">
+            <text class="field-input-txt">{{ autoAllowPermissions ? '完全允许（自动放行工具权限）' : '每次询问' }}</text>
+            <text class="field-input-switch">{{ autoAllowPermissions ? '开' : '关' }}</text>
           </div>
         </div>
 
@@ -170,6 +183,9 @@ import {
   rcSummarizeInput,
   rcNormalizeQuestions,
   rcBuildQuestionAnswers,
+  rcNormalizeMsgForStore,
+  rcMsgReadWindow,
+  rcMsgPersist,
   RCCWS_DB_KEY
 } from '../../rccws.js';
 import { openKeyboard } from '../../res/base.js';
@@ -179,7 +195,7 @@ let msgSeq = 0;
 export default {
   name: 'rccws',
   mixins: [rccwsMixin],
-  data() {
+    data() {
     return {
       showSettings: true,
       msgs: [],
@@ -188,7 +204,12 @@ export default {
       rcSessionsLoading: false,
       rcModal: null,
       askMap: {},
-      selChoices: []
+      selChoices: [],
+      // 本地历史翻页状态：当前会话已加载的 shard 游标
+      msgHasOlder: false,
+      msgStartShard: 0,
+      msgEndShard: -1,
+      _msgSaveTimer: null
     };
   },
   computed: {
@@ -319,16 +340,27 @@ export default {
       this.rememberSession(sid);
       this.rcSend('new_session', { session_id: sid });
       this.msgs = [];
+      this.msgHasOlder = false;
+      this.msgStartShard = 0;
+      this.msgEndShard = -1;
+      this.scheduleMsgSave();
       this.pushSys('正在创建会话 ' + sid);
     },
     onPickSession: function (sid) {
       if (!this.rcWsConnected) { this.rcToast('请先连接服务器'); return; }
       if (sid === this.rcSessionId) return;
+      this.saveLocalMessages();
       this.rcSessionId = sid;
       this.rememberSession(sid);
       this.rcSend('new_session', { session_id: sid, resume: true });
       this.msgs = [];
-      this.pushSys('正在恢复会话 ' + sid);
+      this.msgHasOlder = false;
+      this.msgStartShard = 0;
+      this.msgEndShard = -1;
+      // 先渲染本地历史（若存在），再等服务端 resume/history 补推
+      var hasLocal = this.loadLocalMessages(sid);
+      if (!hasLocal) this.pushSys('正在恢复会话 ' + sid);
+      this.scrollBottom();
     },
     onDropSessionClick: function () {
       if (!this.rcWsConnected || !this.rcSessionId) { this.rcToast('无活动会话'); return; }
@@ -356,19 +388,84 @@ export default {
       var m = Object.assign({ id: 'm' + msgSeq, role: role, time: Date.now() }, fields || {});
       this.msgs.push(m);
       this.scrollBottom();
+      this.scheduleMsgSave();
       return m;
     },
     pushSys: function (text) { this.pushMsg('sys', { text: text }); },
     scrollBottom: function () {
       var self = this;
-      this.$nextTick(function () {
+      if (!this.$page || !this.$page.$dom || !this.$page.$dom.scrollToElement) return;
+      var run = function () {
         try {
-          var el = self.$refs.msgScroller && (self.$refs.msgScroller.$el || self.$refs.msgScroller);
-          if (el && typeof el.scrollToElement === 'function') el.scrollToElement(el, false);
-          else if (el && el.node && typeof el.node.scrollerEnd === 'function') el.node.scrollerEnd();
-          else if (el && typeof el.resetLoadmore === 'function') el.resetLoadmore();
+          var el = self.$refs.msgBottomAnchor;
+          if (el) self.$page.$dom.scrollToElement(el, { offset: -12 });
         } catch (e) {}
+      };
+      this.$nextTick(function () {
+        setTimeout(run, 30);
       });
+    },
+
+    // ===== 本地消息持久化（按 session 分片，参考 chaty 模式）=====
+    scheduleMsgSave: function () {
+      var self = this;
+      if (this._msgSaveTimer) clearTimeout(this._msgSaveTimer);
+      this._msgSaveTimer = setTimeout(function () {
+        self._msgSaveTimer = null;
+        self.saveLocalMessages();
+      }, 400);
+    },
+    saveLocalMessages: function () {
+      if (!this.$rccwsDbase || !this.rcSessionId || !this.msgs) return;
+      var list = [];
+      for (var i = 0; i < this.msgs.length; i++) {
+        var m = rcNormalizeMsgForStore(this.msgs[i]);
+        if (m) list.push(m);
+      }
+      try { rcMsgPersist(this.$rccwsDbase, this.rcSessionId, this.msgStartShard, list); } catch (e) {}
+    },
+    // 打开/切换会话时从本地读最近窗口；返回是否读到了历史
+    loadLocalMessages: function (sid) {
+      if (!this.$rccwsDbase || !sid) return false;
+      var win;
+      try { win = rcMsgReadWindow(this.$rccwsDbase, sid, 2); } catch (e) { win = null; }
+      if (!win || !win.messages || win.messages.length === 0) return false;
+      this.msgStartShard = win.startShard;
+      this.msgEndShard = win.endShard;
+      this.msgHasOlder = win.hasOlder;
+      var list = win.messages;
+      msgSeq += list.length;
+      for (var i = 0; i < list.length; i++) {
+        var m = list[i] || {};
+        this.msgs.push(Object.assign({ id: 'm' + (msgSeq - list.length + i + 1), role: 'sys' }, m));
+      }
+      return true;
+    },
+    onLoadOlderMessages: function () {
+      if (!this.$rccwsDbase || !this.rcSessionId) return;
+      var win;
+      try { win = rcMsgReadWindow(this.$rccwsDbase, this.rcSessionId, 2, this.msgStartShard - 1); } catch (e) { win = null; }
+      if (!win || !win.messages || win.messages.length === 0) {
+        this.msgHasOlder = false;
+        return;
+      }
+      var older = win.messages;
+      var injected = [];
+      for (var i = 0; i < older.length; i++) {
+        var m = Object.assign({ id: 'h' + Date.now() + '_' + i, role: 'sys' }, older[i]);
+        injected.push(m);
+      }
+      this.msgs = injected.concat(this.msgs);
+      msgSeq += older.length;
+      this.msgStartShard = win.startShard;
+      this.msgEndShard = win.endShard;
+      this.msgHasOlder = win.hasOlder;
+      this.scrollBottom();
+    },
+    toggleAutoAllow: function () {
+      this.autoAllowPermissions = !this.autoAllowPermissions;
+      this.saveRccwsSettings();
+      this.rcToast(this.autoAllowPermissions ? '已开启完全允许' : '已关闭完全允许');
     },
 
     // ===== 帧处理（协议分发）=====
@@ -383,6 +480,7 @@ export default {
         case 'session_ready': this.onSessionReady(frame); break;
         case 'session_queued': this.pushSys('排队中，前方 ' + rcString(frame.position) + ' 人'); break;
         case 'sessions': this.onSessionsList(frame); break;
+        case 'history': this.onHistory(frame); break;
         case 'delta': this.onDelta(frame); break;
         case 'thinking': this.onThinking(frame); break;
         case 'tool_activity': this.onToolActivity(frame); break;
@@ -431,6 +529,38 @@ export default {
       this.streamingMsg = null;
       this.pushSys('会话就绪' + (frame.model ? '（' + rcString(frame.model) + '）' : ''));
       this.saveRccwsSettings();
+    },
+
+    // 服务端离线累计消息：断线期间 turn 产物，重连 resume 后补推；合并进本地消息
+    onHistory: function (frame) {
+      var list = frame.messages || [];
+      if (!Array.isArray(list) || list.length === 0) {
+        this.saveLocalMessages();
+        return;
+      }
+      var newCount = 0;
+      var seenTimes = {};
+      for (var i = 0; i < this.msgs.length; i++) {
+        if (this.msgs[i].time) seenTimes[this.msgs[i].time] = true;
+      }
+      for (var i = 0; i < list.length; i++) {
+        var item = list[i] || {};
+        var text = rcString(item.text);
+        if (!text) continue;
+        var ts = item.ts ? Number(item.ts) * 1000 : Date.now();
+        // 本地已渲染过同一时刻的消息则跳过（重连防重）
+        if (seenTimes[ts]) continue;
+        seenTimes[ts] = true;
+        this.pushMsg(item.role === 'user' ? 'user' : 'cc', {
+          text: text,
+          state: 'done',
+          meta: '',
+          time: ts
+        });
+        newCount += 1;
+      }
+      if (newCount > 0) this.pushSys('补推 ' + newCount + ' 条离线消息');
+      this.saveLocalMessages();
     },
 
     onDelta: function (frame) {
@@ -504,6 +634,18 @@ export default {
       var askId = rcString(frame.ask_id);
       if (!askId) return;
       var kind = rcString(frame.kind) || 'permission';
+
+      // 完全允许模式：permission 类自动放行，不弹卡片（question 仍必须人工选）
+      if (this.autoAllowPermissions && kind === 'permission') {
+        this.rcSend('ask_reply', {
+          session_id: this.rcSessionId,
+          ask_id: askId,
+          behavior: 'allow'
+        });
+        this.pushMsg('sys', { text: '⚡ 已自动允许：' + rcString(frame.tool_name) });
+        return;
+      }
+
       var m = this.pushMsg('ask', {
         askId: askId,
         kind: kind,
@@ -624,6 +766,12 @@ export default {
 .msg-scroll { flex: 1; min-height: 0; padding: 10px 12px; }
 .anchor { height: 1px; font-size: 1px; }
 
+/* 加载更早历史 */
+.load-more-wrap { flex-direction: row; justify-content: center; margin-top: 4px; margin-bottom: 8px; }
+.load-more-btn { background-color: #2c3036; border-radius: 12px; padding: 5px 14px; }
+.load-more-btn:active { background-color: #3a3f47; }
+.load-more-txt { color: #8f949d; font-size: 11px; }
+
 .msg-wrapper { flex-direction: row; margin-bottom: 10px; }
 .msg-self { justify-content: flex-end; }
 .msg-other { justify-content: flex-start; }
@@ -672,6 +820,8 @@ export default {
 .field-input { height: 36px; background-color: #2c3036; border-radius: 8px; justify-content: center; padding-left: 10px; padding-right: 10px; }
 .field-input:active { background-color: #3a3f47; }
 .field-input-txt { color: #f3f4f6; font-size: 13px; lines: 1; text-overflow: ellipsis; }
+.field-input-row { flex-direction: row; align-items: center; justify-content: space-between; }
+.field-input-switch { color: #facc15; font-size: 12px; font-weight: 600; margin-left: 10px; }
 .set-hint { color: #facc15; font-size: 11px; margin-top: 4px; }
 .modal-btns { flex-direction: row; margin-top: 12px; }
 .modal-btn { flex: 1; border-radius: 8px; height: 34px; justify-content: center; align-items: center; margin-right: 8px; }
