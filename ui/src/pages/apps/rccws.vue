@@ -38,18 +38,6 @@
 
     <!-- ===== 聊天区 ===== -->
     <div class="chat-zone">
-      <div class="chat-head">
-        <div class="conn-badge">
-          <div :class="['conn-dot', 'dot-' + rcWsState]"></div>
-          <text class="conn-txt">{{ connStateText }}</text>
-        </div>
-        <text class="session-id-txt" v-if="rcSessionId">{{ rcSessionId }}</text>
-        <div class="head-spacer"></div>
-        <div class="fab-btn" :class="turnRunning ? 'fab-stop' : ''" @click="onFabClick">
-          <text class="fab-txt">{{ turnRunning ? '停止' : '发送' }}</text>
-        </div>
-      </div>
-
       <scroller class="msg-scroll" ref="msgScroller">
         <div v-if="msgHasOlder" class="load-more-wrap" @click="onLoadOlderMessages">
           <div class="load-more-btn">
@@ -138,6 +126,11 @@
         </div>
         <text class="anchor" ref="msgBottomAnchor"></text>
       </scroller>
+
+      <!-- 发送/停止：左下角悬浮 -->
+      <div class="send-fab" :class="turnRunning ? 'send-stop' : ''" @click="onFabClick">
+        <text class="send-fab-txt">{{ turnRunning ? '停止' : '发送' }}</text>
+      </div>
     </div>
 
     <!-- ===== 设置弹窗 ===== -->
@@ -162,7 +155,7 @@
         <div class="modal-field">
           <text class="field-label">权限</text>
           <div class="field-input field-input-row" @click="toggleAutoAllow">
-            <text class="field-input-txt">{{ autoAllowPermissions ? '完全允许（自动放行工具权限）' : '每次询问' }}</text>
+            <text class="field-input-txt">{{ autoAllowPermissions ? '完全允许（CLI 直接放行，零延迟）' : '每次询问' }}</text>
             <text class="field-input-switch">{{ autoAllowPermissions ? '开' : '关' }}</text>
           </div>
         </div>
@@ -235,18 +228,6 @@ export default {
     };
   },
   computed: {
-    connStateText: function () {
-      var map = {
-        connected: '已连接',
-        connecting: '连接中…',
-        reconnecting: '重连中…',
-        auth_error: '令牌无效',
-        network_error: '连接断开',
-        stopped: '未连接',
-        idle: '未配置'
-      };
-      return map[this.rcWsState] || '未知';
-    },
     emptyHintText: function () {
       if (!this.rcToken) return '先点「设置」填写 Token';
       if (!this.rcWsConnected) return '未连接服务器';
@@ -270,6 +251,10 @@ export default {
       self._rccwsBridgeReady = !!actualM;
       self.initRccwsBridge(actualM);
       self.loadRccwsSettings();
+      // 页面重开：先把本地历史上屏（服务端 resume 的补推由 onHistory 去重合并）
+      if (self.rcSessionId) {
+        if (self.loadLocalMessages(self.rcSessionId)) self.scrollBottom();
+      }
       if (self.rcToken && self.rcWsUrl) {
         self.showSettings = false;
         setTimeout(function () { self.rcConnect(); }, 300);
@@ -351,7 +336,7 @@ export default {
     onRccwsConnected: function () {
       // 重连成功：若已有 session 则 resume 认领
       if (this.rcSessionId) {
-        this.rcSend('new_session', { session_id: this.rcSessionId, resume: true });
+        this.rcSend('new_session', { session_id: this.rcSessionId, resume: true, permission_mode: this.permModeParam() });
         this.pushSys('已连接，正在认领会话 ' + this.rcSessionId);
       } else {
         this.pushSys('已连接，点击「＋ 新会话」开始');
@@ -372,7 +357,7 @@ export default {
       var sid = rcShortId(Date.now());
       this.rcSessionId = sid;
       this.rememberSession(sid);
-      this.rcSend('new_session', { session_id: sid });
+      this.rcSend('new_session', { session_id: sid, permission_mode: this.permModeParam() });
       this.msgs = [];
       this.askMap = {};
       this.selChoices = [];
@@ -388,7 +373,7 @@ export default {
       this.saveLocalMessages();
       this.rcSessionId = sid;
       this.rememberSession(sid);
-      this.rcSend('new_session', { session_id: sid, resume: true });
+      this.rcSend('new_session', { session_id: sid, resume: true, permission_mode: this.permModeParam() });
       this.msgs = [];
       this.askMap = {};
       this.selChoices = [];
@@ -505,7 +490,17 @@ export default {
     toggleAutoAllow: function () {
       this.autoAllowPermissions = !this.autoAllowPermissions;
       this.saveRccwsSettings();
-      this.rcToast(this.autoAllowPermissions ? '已开启完全允许' : '已关闭完全允许');
+      // 不再前端逐条自动审批（省一次往返延迟）：直接切 CLI 的权限等级，
+      // bypassPermissions 下工具权限由 Claude Code 本地放行，permission ask 根本不来
+      var mode = this.autoAllowPermissions ? 'bypassPermissions' : 'default';
+      if (this.rcWsConnected && this.rcSessionId) {
+        this.rcSend('set_permission', { session_id: this.rcSessionId, mode: mode });
+      }
+      this.rcToast(this.autoAllowPermissions ? '已切换：工具权限由 CLI 直接放行' : '已切换：恢复逐条询问');
+    },
+    // new_session 期望的权限等级：新会话直接按此等级拉起 CLI，省一次 set_permission
+    permModeParam: function () {
+      return this.autoAllowPermissions ? 'bypassPermissions' : 'default';
     },
     toggleBackgroundMode: function () {
       if (!this.backgroundMode) {
@@ -543,16 +538,23 @@ export default {
         case 'final': this.onFinal(frame); break;
         case 'turn_aborted':
           this.turnRunning = false;
-          this.streamingMsg = null;
+          this.sealStreaming();
           this.pushSys('已中断（' + rcString(frame.reason) + '）');
           break;
         case 'ask': this.onAsk(frame); break;
         case 'ask_replied': break; // ask 回执：仅用于清 echo 定时器（下方统一处理）
         case 'stop_ack': break;    // stop 回执：同上
+        case 'permission_ack':     // set_permission 回执：按 CLI 实际值同步开关
+          this.autoAllowPermissions = frame.mode === 'bypassPermissions';
+          this.saveRccwsSettings();
+          this.pushSys(frame.applied === false
+            ? '权限等级已保存（' + frame.mode + '），下次会话生效'
+            : '权限等级已切换：' + frame.mode);
+          break;
         case 'error': this.onError(frame); break;
         case 'session_closed':
           this.pushSys('会话已关闭（' + rcString(frame.reason) + '）');
-          if (sid === this.rcSessionId) { this.turnRunning = false; this.streamingMsg = null; }
+          if (sid === this.rcSessionId) { this.turnRunning = false; this.sealStreaming(); }
           break;
         case 'pong': break;
         default:
@@ -585,6 +587,14 @@ export default {
     onSessionReady: function (frame) {
       this.turnRunning = false;
       this.streamingMsg = null;
+      // 以 CLI 实际权限等级为准同步开关（接管别的客户端开过的会话）
+      if (frame.permission_mode) {
+        var bypass = frame.permission_mode === 'bypassPermissions';
+        if (this.autoAllowPermissions !== bypass) {
+          this.autoAllowPermissions = bypass;
+          this.saveRccwsSettings();
+        }
+      }
       // 接管/恢复时同步 turn 状态：上一轮还在跑则保持停止按钮可用
       if (frame.turn_active === true) {
         this.turnRunning = true;
@@ -602,28 +612,26 @@ export default {
         return;
       }
       var newCount = 0;
-      var seenTimes = {};
-      for (var i = 0; i < this.msgs.length; i++) {
-        if (this.msgs[i].time) seenTimes[this.msgs[i].time] = true;
-      }
+      // 去重：本地（分片存储）可能已渲染过同一消息。服务端 ts 与本地渲染时刻
+      // 有毫秒级偏差，用「角色+文本+±15s」判定同一条
+      var local = this.msgs;
       for (var i = 0; i < list.length; i++) {
         var item = list[i] || {};
         var text = rcString(item.text);
         if (!text) continue;
         var ts = item.ts ? Number(item.ts) * 1000 : Date.now();
-        // 本地已渲染过同一时刻的消息则跳过（重连防重）
-        if (seenTimes[ts]) continue;
-        seenTimes[ts] = true;
-        if (item.role === 'tool') {
-          this.pushMsg('tool', { text: text, time: ts });
-        } else {
-          this.pushMsg(item.role === 'user' ? 'user' : 'cc', {
-            text: text,
-            state: 'done',
-            meta: '',
-            time: ts
-          });
+        var role = item.role === 'tool' ? 'tool' : (item.role === 'user' ? 'user' : 'cc');
+        var dup = false;
+        for (var j = 0; j < local.length; j++) {
+          var m = local[j] || {};
+          if (m.role !== role || rcString(m.text) !== text) continue;
+          if (Math.abs((Number(m.time) || 0) - ts) < 15000) { dup = true; break; }
         }
+        if (dup) continue;
+        var msg = role === 'tool'
+          ? this.pushMsg('tool', { text: text, time: ts })
+          : this.pushMsg(role, { text: text, state: 'done', meta: '', time: ts });
+        local.push(msg);
         newCount += 1;
       }
       if (newCount > 0) this.pushSys('补推 ' + newCount + ' 条离线消息');
@@ -662,7 +670,16 @@ export default {
       return String(n);
     },
 
+    // 封口当前输出块：工具/提问之后的新正文要落到新块里（还原"正文↔工具"交替节奏）
+    sealStreaming: function () {
+      var m = this.streamingMsg;
+      if (!m) return;
+      if (m.state === 'streaming' || m.state === 'thinking') m.state = 'done';
+      this.streamingMsg = null;
+    },
+
     onToolActivity: function (frame) {
+      this.sealStreaming();
       var brief = rcSummarizeInput(frame.brief);
       this.pushMsg('tool', { text: rcString(frame.tool) + (brief ? '：' + brief : '') });
     },
@@ -671,14 +688,16 @@ export default {
       this.turnRunning = false;
       var text = rcString(frame.text);
       if (this.streamingMsg) {
-        this.streamingMsg.text = text || this.streamingMsg.text;
+        // 正文已按 delta 分块展示：只收尾当前块，不再用整轮 result 覆盖（会重复）
+        if (!this.streamingMsg.text) this.streamingMsg.text = text; // 纯思考块没等到正文：回填结果
         this.streamingMsg.state = frame.is_error ? 'error' : 'done';
         this.streamingMsg.meta = this.fmtUsage(frame);
         this.streamingMsg = null;
-      } else {
+      } else if (text) {
+        // 全程无 delta 的轮次：整块补显
         this.pushMsg('cc', { text: text, state: frame.is_error ? 'error' : 'done', meta: this.fmtUsage(frame) });
       }
-      this.saveRccwsSettings();
+      this.saveLocalMessages();
     },
 
     fmtUsage: function (frame) {
@@ -692,11 +711,14 @@ export default {
     },
 
     onAsk: function (frame) {
-      // ask 到来时思考已结束：清掉空思考块，避免提问时还挂着"思考中"
+      // ask 到来时思考已结束：空思考块直接清掉；已有正文的块封口，
+      // 答复后的新正文落到新块（避免堆进提问前的旧块）
       if (this.streamingMsg && !this.streamingMsg.text && this.streamingMsg.state === 'thinking') {
         var idx = this.msgs.indexOf(this.streamingMsg);
         if (idx >= 0) this.msgs.splice(idx, 1);
         this.streamingMsg = null;
+      } else {
+        this.sealStreaming();
       }
       var askId = rcString(frame.ask_id);
       if (!askId) return;
@@ -705,17 +727,8 @@ export default {
       if (old && this.msgs.indexOf(old) >= 0 && !old.answered) return;
       var kind = rcString(frame.kind) || 'permission';
 
-      // 完全允许模式：permission 类自动放行，不弹卡片（question 仍必须人工选）
-      if (this.autoAllowPermissions && kind === 'permission') {
-        this.rcSend('ask_reply', {
-          session_id: this.rcSessionId,
-          ask_id: askId,
-          behavior: 'allow'
-        });
-        this.pushMsg('sys', { text: '⚡ 已自动允许：' + rcString(frame.tool_name) });
-        return;
-      }
-
+      // 完全允许由 CLI 侧 bypassPermissions 承担（set_permission），
+      // permission ask 不会到达这里；question 仍必须人工选
       var m = this.pushMsg('ask', {
         askId: askId,
         kind: kind,
@@ -775,7 +788,7 @@ export default {
       if (code === 'busy') { this.rcToast('Claude 忙碌中，稍后再试'); return; }
       if (code === 'unknown_session') {
         this.pushSys('会话不存在，已重建');
-        this.rcSend('new_session', { session_id: this.rcSessionId, resume: true });
+        this.rcSend('new_session', { session_id: this.rcSessionId, resume: true, permission_mode: this.permModeParam() });
         return;
       }
       this.pushMsg('sys', { text: '错误 [' + (code || 'unknown') + ']：' + message });
@@ -820,24 +833,14 @@ export default {
 
 /* ===== 聊天区 ===== */
 .chat-zone { flex: 1; flex-direction: column; min-height: 0; background-color: #1f1e1d; }
-.chat-head { flex-direction: row; align-items: center; height: 60px; padding-left: 12px; padding-right: 10px; background-color: #232220; border-bottom-width: 1px; border-bottom-color: #32302c; }
-.conn-badge { flex-direction: row; align-items: center; border-radius: 10px; padding-left: 8px; padding-right: 8px; height: 22px; background-color: #2c2a27; }
-.conn-dot { width: 8px; height: 8px; border-radius: 4px; margin-right: 6px; background-color: #87837b; }
-.dot-connected { background-color: #5bab6e; }
-.dot-connecting, .dot-reconnecting { background-color: #e0b04b; }
-.dot-auth_error { background-color: #d6544d; }
-.dot-network_error { background-color: #d68445; }
-.conn-txt { color: #b6b2a9; font-size: 11px; }
-.session-id-txt { color: #87837b; font-size: 11px; margin-left: 8px; lines: 1; text-overflow: ellipsis; }
-.head-spacer { flex: 1; }
 
-/* FAB 发送/停止 */
-.fab-btn { width: 50px; height: 50px; border-radius: 25px; background-color: #d97757; justify-content: center; align-items: center; margin-left: 8px; }
-.fab-btn:active { opacity: 0.85; }
-.fab-stop { background-color: #d6544d; }
-.fab-txt { color: #ffffff; font-size: 13px; font-weight: 700; }
+/* 发送/停止：左下角悬浮 */
+.send-fab { position: absolute; left: 14px; bottom: 14px; width: 54px; height: 54px; border-radius: 27px; background-color: #d97757; justify-content: center; align-items: center; }
+.send-fab:active { opacity: 0.85; }
+.send-stop { background-color: #d6544d; }
+.send-fab-txt { color: #ffffff; font-size: 13px; font-weight: 700; }
 
-.msg-scroll { flex: 1; min-height: 0; padding: 14px 16px; }
+.msg-scroll { flex: 1; min-height: 0; padding: 14px 16px 80px; }
 .anchor { height: 1px; font-size: 1px; }
 
 /* 加载更早历史 */
