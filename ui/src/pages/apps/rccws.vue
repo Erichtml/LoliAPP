@@ -2,8 +2,11 @@
   <div class="app">
     <!-- ===== 左侧导航栏 ===== -->
     <div class="nav-rail">
-      <div class="rail-item rail-active">
+      <div class="rail-item rail-active" @click="toggleSessionList">
         <text class="rail-txt">CC</text>
+      </div>
+      <div class="rail-item" :class="turnRunning ? 'rail-stop' : ''" @click="onFabClick">
+        <text class="rail-txt">{{ turnRunning ? '停止' : '发送' }}</text>
       </div>
       <div class="rail-item" @click="toggleSettings">
         <text class="rail-txt">设</text>
@@ -11,8 +14,8 @@
       <div class="rail-spacer"></div>
     </div>
 
-    <!-- ===== 会话列表 ===== -->
-    <div class="side-main">
+    <!-- ===== 会话列表（点 CC 收纳）===== -->
+    <div class="side-main" v-if="sessionListOpen">
       <div class="side-top">
         <div class="side-btn side-btn-primary" @click="onNewSessionClick">
           <text class="side-btn-txt">＋ 新会话</text>
@@ -62,7 +65,22 @@
               <text class="cc-state cc-state-err" v-else-if="m.state === 'error'">出错</text>
             </div>
             <div class="cc-body">
-              <text v-if="m.text" class="cc-text">{{ m.state === 'streaming' ? m.text + ' ▌' : m.text }}</text>
+              <div v-if="m.text" class="md-wrap">
+                <template v-for="(blk, bi) in mdBlocksOf(m)">
+                  <div v-if="blk.type === 'line'" :key="'b' + bi"
+                       :class="['md-line', blk.variant === 'quote' ? 'md-line-quote' : '']"
+                       :style="blk.indent ? 'padding-left: ' + (blk.indent * 16) + 'px;' : ''">
+                    <text v-if="blk.prefix" :class="['md-' + blk.variant, 'md-prefix']">{{ blk.prefix }}</text>
+                    <text v-for="(seg, si) in blk.segments" :key="'s' + si"
+                          :class="['md-' + blk.variant, segCls(seg)]">{{ seg.text }}</text>
+                  </div>
+                  <div v-else-if="blk.type === 'code'" :key="'c' + bi" class="md-codeblock">
+                    <text class="md-codeblock-txt">{{ blk.text }}</text>
+                  </div>
+                  <div v-else-if="blk.type === 'hr'" :key="'h' + bi" class="md-hr"></div>
+                  <div v-else-if="blk.type === 'spacer'" :key="'sp' + bi" class="md-spacer"></div>
+                </template>
+              </div>
               <!-- 思考态：✻ 思考中 · N tokens -->
               <div v-else-if="m.state === 'thinking'" class="think-row">
                 <text class="think-glyph">✻</text>
@@ -126,11 +144,6 @@
         </div>
         <text class="anchor" ref="msgBottomAnchor"></text>
       </scroller>
-
-      <!-- 发送/停止：左下角悬浮 -->
-      <div class="send-fab" :class="turnRunning ? 'send-stop' : ''" @click="onFabClick">
-        <text class="send-fab-txt">{{ turnRunning ? '停止' : '发送' }}</text>
-      </div>
     </div>
 
     <!-- ===== 设置弹窗 ===== -->
@@ -213,6 +226,7 @@ export default {
     data() {
     return {
       showSettings: true,
+      sessionListOpen: true,
       msgs: [],
       turnRunning: false,
       streamingMsg: null,
@@ -324,8 +338,84 @@ export default {
       return map[name] || '◆';
     },
 
+    // ===== Markdown 解析（参考 assis.vue，裁剪版）=====
+    // 块级：``` 代码块 / # 标题1-6 / > 引用 / - * 有序无序列表 / --- 分割线
+    // 行内：**加粗** *斜体* `行内代码` [链接](url)；流式时正文尾部带 ▌ 光标
+    rcMdSegments: function (text) {
+      var source = String(text || '');
+      var parts = [];
+      var regex = /\*\*([^\n]+?)\*\*|\*([^\n]+?)\*|`([^`\n]+?)`|\[([^\]]+)\]\(([^)]+)\)/g;
+      var last = 0, m;
+      while ((m = regex.exec(source))) {
+        if (m.index > last) parts.push({ type: 'text', text: source.slice(last, m.index) });
+        if (m[1]) parts.push({ type: 'bold', text: m[1] });
+        else if (m[2]) parts.push({ type: 'italic', text: m[2] });
+        else if (m[3]) parts.push({ type: 'code', text: m[3] });
+        else if (m[4]) parts.push({ type: 'link', text: m[4], url: m[5] });
+        last = regex.lastIndex;
+      }
+      if (last < source.length) parts.push({ type: 'text', text: source.slice(last) });
+      if (!parts.length) parts.push({ type: 'text', text: source });
+      return parts;
+    },
+    rcMdLine: function (variant, text, prefix, indent) {
+      return { type: 'line', variant: variant, prefix: prefix || '', indent: indent || 0, segments: this.rcMdSegments(text) };
+    },
+    rcMdBlocks: function (text, streaming) {
+      var source = String(text || '');
+      if (streaming) source += ' ▌';
+      source = source.replace(/\r\n/g, '\n');
+      var blocks = [];
+      var lines = source.split('\n');
+      var inCode = false, codeBuf = [];
+      for (var i = 0; i < lines.length; i++) {
+        var line = lines[i];
+        var fence = line.match(/^\s*```(.*)$/);
+        if (fence) {
+          if (!inCode) { inCode = true; codeBuf = []; }
+          else { blocks.push({ type: 'code', text: codeBuf.join('\n') }); inCode = false; }
+          continue;
+        }
+        if (inCode) { codeBuf.push(line); continue; }
+        var trimmed = line.trim();
+        if (!trimmed) {
+          if (blocks.length && blocks[blocks.length - 1].type !== 'spacer') blocks.push({ type: 'spacer' });
+          continue;
+        }
+        if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) { blocks.push({ type: 'hr' }); continue; }
+        var h = trimmed.match(/^(#{1,6})\s+(.+)$/);
+        if (h) { var lv = h[1].length > 3 ? 3 : h[1].length; blocks.push(this.rcMdLine('heading' + lv, h[2], '', 0)); continue; }
+        var q = line.match(/^\s*>\s?(.*)$/);
+        if (q) { blocks.push(this.rcMdLine('quote', q[1], '', Math.floor((line.length - line.replace(/^\s+/, '').length) / 2))); continue; }
+        var ul = line.match(/^(\s*)[-*+]\s+(.+)$/);
+        if (ul) { blocks.push(this.rcMdLine('list', ul[2], '• ', Math.floor(ul[1].length / 2))); continue; }
+        var ol = line.match(/^(\s*)(\d+)[.、]\s+(.+)$/);
+        if (ol) { blocks.push(this.rcMdLine('list', ol[3], ol[2] + '. ', Math.floor(ol[1].length / 2))); continue; }
+        blocks.push(this.rcMdLine('paragraph', line, '', 0));
+      }
+      if (inCode && codeBuf.length) blocks.push({ type: 'code', text: codeBuf.join('\n') });
+      return blocks;
+    },
+    mdBlocksOf: function (m) {
+      var ref = rcString(m.text) + '|' + (m.state === 'streaming' ? 's' : 'd');
+      if (m.__mdRef === ref && m.__mdBlocks) return m.__mdBlocks;
+      var blocks = this.rcMdBlocks(m.text, m.state === 'streaming');
+      m.__mdRef = ref;
+      m.__mdBlocks = blocks;
+      return blocks;
+    },
+    segCls: function (seg) {
+      if (!seg) return '';
+      if (seg.type === 'bold') return 'md-bold';
+      if (seg.type === 'italic') return 'md-italic';
+      if (seg.type === 'code') return 'md-code';
+      if (seg.type === 'link') return 'md-link';
+      return '';
+    },
+
     // ===== 顶栏/设置 =====
     toggleSettings: function () { this.showSettings = !this.showSettings; },
+    toggleSessionList: function () { this.sessionListOpen = !this.sessionListOpen; },
     onConnectClick: function () {
       if (!rcString(this.rcToken).trim()) { this.rcToast('请先填写 Token'); return; }
       this.rcConnect();
@@ -459,6 +549,17 @@ export default {
       this.msgEndShard = win.endShard;
       this.msgHasOlder = win.hasOlder;
       var list = win.messages;
+      // 旧版本可能存进过重复条目（同 id 两条）：按 id 去重后上屏
+      var seenIds = {};
+      var uniq = [];
+      for (var k = 0; k < list.length; k++) {
+        var mm = list[k] || {};
+        var mid = mm.id || 'x' + k;
+        if (seenIds[mid]) continue;
+        seenIds[mid] = true;
+        uniq.push(mm);
+      }
+      list = uniq;
       msgSeq += list.length;
       for (var i = 0; i < list.length; i++) {
         var m = list[i] || {};
@@ -611,27 +712,27 @@ export default {
         this.saveLocalMessages();
         return;
       }
-      var newCount = 0;
-      // 去重：本地（分片存储）可能已渲染过同一消息。服务端 ts 与本地渲染时刻
-      // 有毫秒级偏差，用「角色+文本+±15s」判定同一条
       var local = this.msgs;
+      // 尾部合并：turn_log 与本地渲染同序同源，本地已有内容时只补「比本地更新」的
+      // 部分（时间同机同源，1.5s 容差吸收渲染/回包延迟），延迟较久的 takeover 也不会重复
+      var lastTs = 0;
+      for (var j = 0; j < local.length; j++) {
+        var m0 = local[j];
+        if (!m0 || m0.role === 'sys') continue;
+        var mt0 = Number(m0.time) || 0;
+        if (mt0 > lastTs) lastTs = mt0;
+      }
+      var newCount = 0;
       for (var i = 0; i < list.length; i++) {
         var item = list[i] || {};
         var text = rcString(item.text);
         if (!text) continue;
         var ts = item.ts ? Number(item.ts) * 1000 : Date.now();
+        if (local.length && ts <= lastTs + 1500) continue; // 本地已有
         var role = item.role === 'tool' ? 'tool' : (item.role === 'user' ? 'user' : 'cc');
-        var dup = false;
-        for (var j = 0; j < local.length; j++) {
-          var m = local[j] || {};
-          if (m.role !== role || rcString(m.text) !== text) continue;
-          if (Math.abs((Number(m.time) || 0) - ts) < 15000) { dup = true; break; }
-        }
-        if (dup) continue;
-        var msg = role === 'tool'
-          ? this.pushMsg('tool', { text: text, time: ts })
-          : this.pushMsg(role, { text: text, state: 'done', meta: '', time: ts });
-        local.push(msg);
+        // pushMsg 内部已入列 this.msgs，这里不得再 push（否则同一条渲染两遍）
+        if (role === 'tool') this.pushMsg('tool', { text: text, time: ts });
+        else this.pushMsg(role, { text: text, state: 'done', meta: '', time: ts });
         newCount += 1;
       }
       if (newCount > 0) this.pushSys('补推 ' + newCount + ' 条离线消息');
@@ -811,6 +912,7 @@ export default {
 .rail-item:active { background-color: #383530; }
 .rail-active { background-color: #d97757; }
 .rail-txt { color: #f0eee8; font-size: 13px; font-weight: 600; }
+.rail-stop { background-color: #d6544d; }
 .rail-spacer { flex: 1; }
 
 /* ===== 会话列表 ===== */
@@ -834,13 +936,7 @@ export default {
 /* ===== 聊天区 ===== */
 .chat-zone { flex: 1; flex-direction: column; min-height: 0; background-color: #1f1e1d; }
 
-/* 发送/停止：左下角悬浮 */
-.send-fab { position: absolute; left: 14px; bottom: 14px; width: 54px; height: 54px; border-radius: 27px; background-color: #d97757; justify-content: center; align-items: center; }
-.send-fab:active { opacity: 0.85; }
-.send-stop { background-color: #d6544d; }
-.send-fab-txt { color: #ffffff; font-size: 13px; font-weight: 700; }
-
-.msg-scroll { flex: 1; min-height: 0; padding: 14px 16px 80px; }
+.msg-scroll { flex: 1; min-height: 0; padding: 14px 16px; }
 .anchor { height: 1px; font-size: 1px; }
 
 /* 加载更早历史 */
@@ -864,6 +960,26 @@ export default {
 .cc-body { padding-left: 2px; }
 .cc-text { color: #e8e6e0; font-size: 14px; line-height: 22px; }
 .cc-text-dim { color: #87837b; }
+
+/* ===== Markdown 渲染（参考 assis.vue）===== */
+.md-wrap { flex-direction: column; }
+.md-line { flex-direction: row; flex-wrap: wrap; align-items: center; margin-bottom: 4px; }
+.md-prefix { margin-right: 4px; }
+.md-paragraph { color: #e8e6e0; font-size: 14px; line-height: 22px; }
+.md-list { color: #e8e6e0; font-size: 14px; line-height: 22px; }
+.md-quote { color: #a09c93; font-size: 13px; line-height: 20px; }
+.md-heading1 { color: #f0eee8; font-size: 20px; line-height: 28px; font-weight: 700; }
+.md-heading2 { color: #f0eee8; font-size: 18px; line-height: 26px; font-weight: 700; }
+.md-heading3 { color: #e8e6e0; font-size: 16px; line-height: 24px; font-weight: 700; }
+.md-line-quote { padding-left: 8px; border-left-width: 2px; border-left-color: #b85c3f; background-color: rgba(217, 119, 87, 0.08); border-radius: 4px; }
+.md-bold { color: #f0eee8; font-weight: 700; }
+.md-italic { font-style: italic; }
+.md-link { color: #82b8c9; text-decoration: underline; }
+.md-code { color: #9ec3a8; font-size: 13px; line-height: 20px; background-color: #262524; padding-left: 6px; padding-right: 6px; padding-top: 1px; padding-bottom: 1px; border-radius: 4px; }
+.md-codeblock { background-color: #191817; border-left-width: 2px; border-left-color: #b85c3f; border-radius: 6px; padding: 10px; margin-top: 4px; margin-bottom: 8px; }
+.md-codeblock-txt { color: #b6b2a9; font-size: 12px; line-height: 18px; }
+.md-hr { height: 1px; background-color: #3a3833; margin-top: 8px; margin-bottom: 8px; }
+.md-spacer { height: 6px; }
 .think-row { flex-direction: row; align-items: center; padding-top: 2px; padding-bottom: 2px; }
 .think-glyph { color: #d97757; font-size: 13px; margin-right: 6px; }
 .think-txt { color: #a09c93; font-size: 12px; }
