@@ -2,7 +2,6 @@
   <div class="page">
     <!-- 左侧图标栏（doge 风格） -->
     <div class="rail">
-      <div class="rail-btn" @click="goBack" @tap="goBack"><image class="rail-icon" :src="require('./foods/back.png')"></image></div>
       <div class="rail-btn-on" v-if="view === 'shops'" @click="switchView('shops')" @tap="switchView('shops')"><image class="rail-icon" :src="require('./foods/pin.png')"></image></div>
       <div class="rail-btn" v-else @click="switchView('shops')" @tap="switchView('shops')"><image class="rail-icon" :src="require('./foods/pin.png')"></image></div>
       <div class="rail-btn" @click="refreshCurrent" @tap="refreshCurrent"><image class="rail-icon" :src="require('./foods/refresh.png')"></image></div>
@@ -389,8 +388,10 @@ export default {
     },
     async loadShops () {
       const data = await this.fetch('/api/shops?lat=39.923889&lng=116.5275&page=1', {}, true)
-      if (data && String(data.code) === '0' && Array.isArray(data.data)) {
-        this.shops = data.data.map(s => ({
+      let list = (data && String(data.code) === '0') ? data.data : null
+      if (list && !Array.isArray(list) && Array.isArray(list.shops)) list = list.shops
+      if (Array.isArray(list)) {
+        this.shops = list.map(s => ({
           name: s.name || '未命名',
           pic: s.pic || '',
           score: typeof s.score === 'number' ? s.score : 0,
@@ -404,7 +405,7 @@ export default {
         this.locLabel = '北京'
         this.shopsTip = '共 ' + this.shops.length + ' 家'
       } else {
-        this.shopsTip = '店铺加载失败'
+        this.shopsTip = '店铺加载失败' + ((data && data.msg) ? (': ' + String(data.msg).slice(0, 40)) : '')
       }
     },
     openMenu (s) {
@@ -438,7 +439,9 @@ export default {
       this.menuTip = '商品加载中…'
       const data = await this.fetch('/api/menu_products?poi_id_str=' + encodeURIComponent(poiId) + '&tag=' + encodeURIComponent(tag || ''))
       if (data && String(data.code) === '0') {
-        const list = Array.isArray(data.data) ? data.data : []
+        let plist = data.data
+        if (plist && !Array.isArray(plist)) plist = plist.spu_list || plist.list || []
+        const list = Array.isArray(plist) ? plist : []
         this.menuProducts = list.map(p => {
           const sku = (p.skus && p.skus[0]) || {}
           return {
@@ -456,7 +459,7 @@ export default {
         })
         this.menuTip = '共 ' + this.menuProducts.length + ' 个商品'
       } else {
-        this.menuTip = '商品加载失败'
+        this.menuTip = '商品加载失败' + ((data && data.msg) ? (': ' + String(data.msg).slice(0, 40)) : '')
       }
     },
     pickTag (t) {
@@ -642,12 +645,14 @@ export default {
       const r1 = await this.fetch('/api/suggest?keyword=' + encodeURIComponent(this.keyword), {}, true)
       if (r1 && String(r1.code) === '0') {
         let sd = r1.data
-        if (sd && !Array.isArray(sd) && sd.words) sd = sd.words
+        if (sd && !Array.isArray(sd) && (sd.words || sd.terms)) sd = sd.words || sd.terms
         this.suggests = Array.isArray(sd) ? sd.map(g => typeof g === 'string' ? g : ((g && (g.word || g.keyword || g.name)) || '')).filter(Boolean) : []
       }
       const r2 = await this.fetch('/api/search?keyword=' + encodeURIComponent(this.keyword) + '&lat=39.923889&lng=116.5275', {}, true)
       if (r2 && String(r2.code) === '0') {
-        this.searchResults = (r2.data || []).map(s => ({
+        let rd = r2.data
+        let lst = Array.isArray(rd) ? rd : ((rd && (rd.poi_list || rd.shops)) || [])
+        this.searchResults = (Array.isArray(lst) ? lst : []).map(s => ({
           name: s.name || '未命名',
           pic: s.pic || '',
           score: typeof s.score === 'number' ? s.score : 0,
@@ -660,7 +665,7 @@ export default {
         }))
         this.searchTip = '共 ' + this.searchResults.length + ' 个结果'
       } else {
-        this.searchTip = '搜索失败'
+        this.searchTip = '搜索失败' + ((r2 && r2.msg) ? (': ' + String(r2.msg).slice(0, 40)) : '')
       }
     },
     pickSuggest (g) {
@@ -677,10 +682,6 @@ export default {
       if (this.view === 'shops') { this.loadShops() }
       if (this.view === 'menu' && this.curShop) { this.loadMenu(this.curShop.poi_id_str) }
       this.toast('刷新')
-    },
-    goBack () {
-      if (this.view === 'menu' || this.view === 'search') { this.view = 'shops'; return }
-      this.$falcon && this.$falcon.navTo('desktop', { from: 'apps_foods' })
     }
   }
 }
