@@ -2,51 +2,22 @@
   <div class="app">
     <!-- ===== 左侧导航栏 ===== -->
     <div class="nav-rail">
-      <div class="rail-item rail-active" @click="toggleSessionList">
+      <div class="rail-item" :class="sessionListOpen ? 'rail-active' : ''" @click="toggleSessionList">
         <text class="rail-txt">CC</text>
-      </div>
-      <div class="rail-item" :class="turnRunning ? 'rail-stop' : ''" @click="onFabClick">
-        <text class="rail-txt">{{ turnRunning ? '停止' : '发送' }}</text>
       </div>
       <div class="rail-item" @click="toggleSettings">
         <text class="rail-txt">设</text>
       </div>
       <div class="rail-spacer"></div>
-    </div>
-
-    <!-- ===== 会话列表（点 CC 收纳）===== -->
-    <div class="side-main" v-if="sessionListOpen">
-      <div class="side-top">
-        <div class="side-btn side-btn-primary" @click="onNewSessionClick">
-          <text class="side-btn-txt">＋ 新会话</text>
-        </div>
-        <div class="side-btn side-btn-ghost" @click="onRefreshSessions">
-          <text class="side-btn-txt">{{ rcSessionsLoading ? '拉取…' : '刷新' }}</text>
-        </div>
+      <!-- 发送/停止：左下角，chaty 同款纸飞机图标 -->
+      <div class="rail-fab" :class="turnRunning ? 'rail-fab-stop' : ''" @click="onFabClick">
+        <image v-if="!turnRunning" class="rail-fab-img" :src="require('../../res/svg/telegram.png')"></image>
+        <text v-else class="rail-fab-stop-txt">■</text>
       </div>
-      <scroller class="session-scroller">
-        <div v-for="(h, i) in rcSessionHistory" :key="'s'+i"
-             :class="['c-item', h === rcSessionId ? 'c-active' : '']"
-             @click="onPickSession(h)">
-          <div class="c-body">
-            <div class="c-name-row">
-              <text class="c-name">{{ h }}</text>
-              <div v-if="sessUnread(h) > 0" class="c-badge">
-                <text class="c-badge-txt">{{ sessUnread(h) > 99 ? '99+' : sessUnread(h) }}</text>
-              </div>
-            </div>
-            <div class="c-sum-row">
-              <text class="c-summary">{{ h === rcSessionId ? '当前会话' : '历史会话' }}</text>
-              <text v-if="sessRunning(h)" class="c-run">● 运行中</text>
-            </div>
-          </div>
-        </div>
-        <div v-if="rcSessionHistory.length === 0" class="sess-empty">
-          <text class="sess-empty-txt">暂无历史会话</text>
-        </div>
-      </scroller>
     </div>
 
+    <!-- ===== 聊天区容器（抽屉悬浮在其上）===== -->
+    <div class="chat-wrap">
     <!-- ===== 聊天区 ===== -->
     <div class="chat-zone">
       <scroller class="msg-scroll" ref="msgScroller">
@@ -67,7 +38,7 @@
           <!-- Claude 回复：全宽会话块（CC 终端风格，无气泡） -->
           <div v-else-if="m.role === 'cc'" class="cc-block">
             <div class="cc-head">
-              <text class="cc-glyph">✻</text>
+              <text class="cc-glyph">●</text>
               <text class="cc-name">Claude</text>
               <text class="cc-state" v-if="m.state === 'streaming'">生成中</text>
               <text class="cc-state cc-state-err" v-else-if="m.state === 'error'">出错</text>
@@ -89,9 +60,9 @@
                   <div v-else-if="blk.type === 'spacer'" :key="'sp' + bi" class="md-spacer"></div>
                 </template>
               </div>
-              <!-- 思考态：✻ 思考中 · N tokens -->
+              <!-- 思考态：● 思考中 · N tokens -->
               <div v-else-if="m.state === 'thinking'" class="think-row">
-                <text class="think-glyph">✻</text>
+                <text class="think-glyph">●</text>
                 <text class="think-txt">思考中{{ m.thinkTokens ? ' · ' + fmtTokens(m.thinkTokens) + ' tokens' : '' }}…</text>
               </div>
               <text v-else-if="m.state === 'loading'" class="cc-text cc-text-dim">…</text>
@@ -147,12 +118,48 @@
         </div>
 
         <div v-if="msgs.length === 0" class="empty-hint">
-          <text class="empty-glyph">✻</text>
+          <text class="empty-glyph">●</text>
           <text class="empty-t">{{ emptyHintText }}</text>
         </div>
         <text class="anchor" ref="msgBottomAnchor"></text>
       </scroller>
     </div>
+
+    <!-- ===== 会话抽屉（悬浮展开，点遮罩收起）===== -->
+    <div v-if="sessionListOpen" class="drawer-mask" @click="sessionListOpen = false"></div>
+    <div class="side-drawer" v-if="sessionListOpen">
+      <div class="side-top">
+        <div class="side-btn side-btn-primary" @click="onNewSessionClick">
+          <text class="side-btn-txt">＋ 新会话</text>
+        </div>
+        <div class="side-btn side-btn-ghost" @click="onRefreshSessions">
+          <text class="side-btn-txt">{{ rcSessionsLoading ? '拉取…' : '刷新' }}</text>
+        </div>
+      </div>
+      <scroller class="session-scroller">
+        <div v-for="(h, i) in rcSessionHistory" :key="'s'+i"
+             :class="['c-item', h === rcSessionId ? 'c-active' : '']"
+             @click="onPickSession(h)">
+          <div class="c-body">
+            <div class="c-name-row">
+              <text class="c-name">{{ sessTitle(h) }}</text>
+              <div v-if="sessUnread(h) > 0" class="c-badge">
+                <text class="c-badge-txt">{{ sessUnread(h) > 99 ? '99+' : sessUnread(h) }}</text>
+              </div>
+              <text v-else-if="sessTime(h)" class="c-time">{{ sessTime(h) }}</text>
+            </div>
+            <div class="c-sum-row">
+              <text class="c-summary">{{ sessSummary(h) }}</text>
+              <text v-if="sessRunning(h)" class="c-run">● 运行中</text>
+            </div>
+          </div>
+        </div>
+        <div v-if="rcSessionHistory.length === 0" class="sess-empty">
+          <text class="sess-empty-txt">暂无历史会话</text>
+        </div>
+      </scroller>
+    </div>
+    </div><!-- /chat-wrap -->
 
     <!-- ===== 设置弹窗（固定全屏高度 + 内部滚动）===== -->
     <div v-if="showSettings" class="modal-overlay" @click="showSettings = false">
@@ -245,7 +252,7 @@ export default {
     data() {
     return {
       showSettings: true,
-      sessionListOpen: true,
+      sessionListOpen: false,
       rcChannels: [],
       // 会话状态（后台引擎持久化 + 本页维护）：{ [sid]: { running, unread, lastText, lastTime } }
       rcSessState: {},
@@ -346,7 +353,9 @@ export default {
       if (!this.rcWsConnected || !this.rcSessionId) { this.rcToast('先连接并新建会话'); return; }
       this.pushMsg('user', { text: text });
       this.turnRunning = true;
-      this.setSessState(this.rcSessionId, { running: true });
+      // 首条消息即会话标题（单行、截 24 字），列表不再只显示 ID
+      var firstLine = rcString(text).split('\n')[0].trim();
+      this.setSessState(this.rcSessionId, { running: true, title: firstLine.slice(0, 24) });
       // 与直接使用 cc 一致：消息发出立刻出 Claude 状态块（思考/生成中），
       // 不用等第一条 delta；thinking 事件会把 meta 更新为 token 数。
       this.streamingMsg = this.pushMsg('cc', { text: '', state: 'thinking', meta: '', thinkTokens: 0 });
@@ -486,6 +495,7 @@ export default {
     // ===== 会话管理 =====
     onNewSessionClick: function () {
       if (!this.rcWsConnected) { this.rcToast('请先连接服务器'); return; }
+      this.sessionListOpen = false; // 抽屉收起，回到对话
       var sid = rcShortId(Date.now());
       this.rcSessionId = sid;
       this.rememberSession(sid);
@@ -501,7 +511,8 @@ export default {
     },
     onPickSession: function (sid) {
       if (!this.rcWsConnected) { this.rcToast('请先连接服务器'); return; }
-      if (sid === this.rcSessionId) return;
+      if (sid === this.rcSessionId) { this.sessionListOpen = false; return; }
+      this.sessionListOpen = false; // 选中即收抽屉
       this.saveLocalMessages();
       this.rcSessionId = sid;
       this.rememberSession(sid);
@@ -540,7 +551,7 @@ export default {
       this.saveRccwsSettings();
     },
 
-    // ===== 会话状态（列表的运行中/未读标记）=====
+    // ===== 会话状态（列表的标题/运行中/未读标记）=====
     // Vue2 新增 key 不响应：每次整体替换对象触发重渲染
     sessUnread: function (sid) {
       var e = this.rcSessState[sid];
@@ -549,15 +560,42 @@ export default {
     sessRunning: function (sid) {
       return !!(this.rcSessState[sid] && this.rcSessState[sid].running);
     },
+    // 列表标题：第一条用户消息（服务端/本地都记），没有就退回短 ID
+    sessTitle: function (sid) {
+      var e = this.rcSessState[sid];
+      if (e && e.title) return e.title;
+      var s = rcString(sid);
+      return s.length > 10 ? s.slice(0, 10) + '…' : (s || '未命名');
+    },
+    // 摘要行：最近一条回复（后台 lastText）；空则显示会话身份
+    sessSummary: function (sid) {
+      var e = this.rcSessState[sid];
+      if (e && e.lastText) return e.lastText;
+      return sid === this.rcSessionId ? '当前会话' : '历史会话';
+    },
+    // 右上角时间：今天 HH:MM，更早 M月d日
+    sessTime: function (sid) {
+      var e = this.rcSessState[sid];
+      var t = e && e.lastTime ? Number(e.lastTime) : 0;
+      if (!t) return '';
+      var d = new Date(t);
+      var now = new Date();
+      var pad = function (n) { return (n < 10 ? '0' : '') + n; };
+      if (d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate()) {
+        return pad(d.getHours()) + ':' + pad(d.getMinutes());
+      }
+      return (d.getMonth() + 1) + '月' + d.getDate() + '日';
+    },
     saveSessState: function () {
       if (!this.$rccwsDbase) return;
       try { this.$rccwsDbase.write(RCCWS_SESS_STATE_KEY, this.rcSessState); } catch (e) {}
     },
     setSessState: function (sid, patch, clearUnread) {
       if (!sid) return;
-      var cur = this.rcSessState[sid] || { running: false, unread: 0, lastText: '', lastTime: 0 };
+      var cur = this.rcSessState[sid] || { running: false, unread: 0, lastText: '', lastTime: 0, title: '' };
       var e = Object.assign({}, cur);
       if (patch && patch.running !== undefined) e.running = patch.running === true;
+      if (patch && patch.title !== undefined && patch.title && !e.title) e.title = patch.title;
       if (patch && patch.lastText !== undefined) { e.lastText = patch.lastText; e.lastTime = Date.now(); }
       if (clearUnread) e.unread = 0;
       var st = Object.assign({}, this.rcSessState);
@@ -815,17 +853,20 @@ export default {
       }
       this.rcSessionHistory = merged.slice(0, 30);
       this.saveRccwsSettings();
-      // 用服务端 turn_active 同步各会话「运行中」标记（其它端发起的 turn 也算）
+      // 用服务端 turn_active 同步「运行中」标记、turn_log 首条用户消息补标题
+      // （其它端建的会话本地没有记录，标题只能从服务端拿）
       var dirty = false;
       for (var k = 0; k < list.length; k++) {
         var it = list[k];
         if (typeof it === 'string' || !it || it.queued) continue;
         var isRun = it.turn_active === true;
         var sidK = rcString(it.session_id);
-        if (sidK && this.sessRunning(sidK) !== isRun) {
-          this.setSessState(sidK, { running: isRun });
-          dirty = true;
-        }
+        if (!sidK) continue;
+        var patch = {};
+        if (this.sessRunning(sidK) !== isRun) { patch.running = isRun; dirty = true; }
+        var srvTitle = rcString(it.title);
+        if (srvTitle && !(this.rcSessState[sidK] && this.rcSessState[sidK].title)) patch.title = srvTitle;
+        if (patch.running !== undefined || patch.title !== undefined) this.setSessState(sidK, patch);
       }
       if (dirty) this.saveSessState();
       this.rcToast('拉取到 ' + ids.length + ' 个活跃会话');
@@ -978,7 +1019,7 @@ export default {
       var usage = frame && frame.usage && typeof frame.usage === 'object' ? frame.usage : null;
       var parts = [];
       if (usage && usage.output_tokens) parts.push('↑' + usage.output_tokens);
-      if (usage && usage.reasoning_tokens) parts.push('✻' + usage.reasoning_tokens);
+      if (usage && usage.reasoning_tokens) parts.push('●' + usage.reasoning_tokens);
       if (usage && usage.input_tokens) parts.push('↓' + usage.input_tokens);
       if (frame && frame.cost_usd) parts.push('$' + Number(frame.cost_usd).toFixed(4));
       return parts.join('  ');
@@ -1085,11 +1126,18 @@ export default {
 .rail-item:active { background-color: #383530; }
 .rail-active { background-color: #d97757; }
 .rail-txt { color: #f0eee8; font-size: 13px; font-weight: 600; }
-.rail-stop { background-color: #d6544d; }
 .rail-spacer { flex: 1; }
+/* 左下角发送/停止按钮（chaty 同款纸飞机） */
+.rail-fab { width: 50px; height: 50px; border-radius: 25px; justify-content: center; align-items: center; background-color: #d97757; margin-top: 10px; }
+.rail-fab:active { opacity: 0.85; }
+.rail-fab-img { width: 22px; height: 22px; margin-right: 2px; margin-top: 2px; }
+.rail-fab-stop { background-color: #d6544d; }
+.rail-fab-stop-txt { color: #ffffff; font-size: 16px; margin-top: 2px; }
 
-/* ===== 会话列表 ===== */
-.side-main { width: 170px; background-color: #232220; border-right-width: 1px; border-right-color: #32302c; flex-direction: column; flex-shrink: 0; }
+/* ===== 会话抽屉（悬浮在聊天区上）===== */
+.chat-wrap { flex: 1; min-width: 0; min-height: 0; position: relative; flex-direction: column; }
+.drawer-mask { position: absolute; left: 0; right: 0; top: 0; bottom: 0; background-color: rgba(0, 0, 0, 0.45); }
+.side-drawer { position: absolute; left: 0; top: 0; bottom: 0; width: 220px; background-color: #232220; border-right-width: 1px; border-right-color: #32302c; flex-direction: column; }
 .side-top { flex-direction: row; padding: 8px; border-bottom-width: 1px; border-bottom-color: #32302c; }
 .side-btn { height: 32px; border-radius: 8px; justify-content: center; align-items: center; }
 .side-btn:active { opacity: 0.85; }
@@ -1108,13 +1156,14 @@ export default {
 .c-badge { min-width: 16px; height: 16px; border-radius: 8px; background-color: #e0554d; align-items: center; justify-content: center; padding-left: 4px; padding-right: 4px; }
 .c-badge-txt { color: #ffffff; font-size: 9px; }
 .c-run { color: #7bc96f; font-size: 10px; }
+.c-time { color: #6e6a62; font-size: 9px; margin-left: 8px; }
 .sess-empty { padding: 16px 10px; align-items: center; }
 .sess-empty-txt { color: #87837b; font-size: 11px; }
 
 /* ===== 聊天区 ===== */
 .chat-zone { flex: 1; flex-direction: column; min-height: 0; background-color: #1f1e1d; }
 
-.msg-scroll { flex: 1; min-height: 0; padding: 14px 16px; }
+.msg-scroll { flex: 1; min-height: 0; padding: 14px 20px; }
 .anchor { height: 1px; font-size: 1px; }
 
 /* 加载更早历史 */
