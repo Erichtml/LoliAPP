@@ -25,9 +25,6 @@
         <div v-for="(h, i) in rcSessionHistory" :key="'s'+i"
              :class="['c-item', h === rcSessionId ? 'c-active' : '']"
              @click="onPickSession(h)">
-          <div class="c-avatar">
-            <text class="c-avatar-txt">{{ cAvatarText(h) }}</text>
-          </div>
           <div class="c-body">
             <text class="c-name">{{ h }}</text>
             <text class="c-summary">{{ h === rcSessionId ? '当前会话' : '历史会话' }}</text>
@@ -59,39 +56,55 @@
             <text class="load-more-txt">加载更早消息</text>
           </div>
         </div>
+
         <div v-for="(m, i) in msgs" :key="m.id">
-          <!-- 我方消息：右 -->
-          <div v-if="m.role === 'user'" class="msg-wrapper msg-self">
-            <div class="msg-bubble bubble-self">
-              <text class="msg-text msg-text-self">{{ m.text }}</text>
+          <!-- 我方消息：右侧暖灰气泡 -->
+          <div v-if="m.role === 'user'" class="row-user">
+            <div class="user-bubble">
+              <text class="user-text">{{ m.text }}</text>
             </div>
           </div>
 
-          <!-- CC 回复：左（含流式/loading 态） -->
-          <div v-else-if="m.role === 'cc'" class="msg-wrapper msg-other">
-            <div class="msg-bubble bubble-other">
-              <text class="msg-text msg-text-other">{{ m.text }}</text>
-              <text class="bubble-hint" v-if="m.state === 'loading'">…</text>
-              <text class="bubble-hint" v-else-if="m.state === 'thinking'">✻</text>
-              <text class="bubble-hint" v-else-if="m.state === 'streaming'">▌</text>
-              <text class="bubble-meta" v-if="m.meta">{{ m.meta }}</text>
+          <!-- Claude 回复：全宽会话块（CC 终端风格，无气泡） -->
+          <div v-else-if="m.role === 'cc'" class="cc-block">
+            <div class="cc-head">
+              <text class="cc-glyph">✻</text>
+              <text class="cc-name">Claude</text>
+              <text class="cc-state" v-if="m.state === 'streaming'">生成中</text>
+              <text class="cc-state cc-state-err" v-else-if="m.state === 'error'">出错</text>
             </div>
+            <div class="cc-body">
+              <text v-if="m.text" class="cc-text">{{ m.state === 'streaming' ? m.text + ' ▌' : m.text }}</text>
+              <!-- 思考态：✻ 思考中 · N tokens -->
+              <div v-else-if="m.state === 'thinking'" class="think-row">
+                <text class="think-glyph">✻</text>
+                <text class="think-txt">思考中{{ m.thinkTokens ? ' · ' + fmtTokens(m.thinkTokens) + ' tokens' : '' }}…</text>
+              </div>
+              <text v-else-if="m.state === 'loading'" class="cc-text cc-text-dim">…</text>
+            </div>
+            <text class="cc-meta" v-if="m.meta">{{ m.meta }}</text>
           </div>
 
-          <!-- 工具活动：居中小灰条 -->
-          <div v-else-if="m.role === 'tool'" class="tool-row">
-            <text class="tool-txt">🔧 {{ m.text }}</text>
+          <!-- 工具调用：左对齐工具条（名称 · 摘要，单行截断） -->
+          <div v-else-if="m.role === 'tool'" class="tool-block">
+            <text class="tool-glyph">{{ toolGlyphOf(m.text) }}</text>
+            <text class="tool-line">{{ m.text }}</text>
           </div>
 
-          <!-- 系统事件：居中提示 -->
-          <div v-else-if="m.role === 'sys'" class="tool-row">
+          <!-- 系统事件：左对齐弱化行 -->
+          <div v-else-if="m.role === 'sys'" class="sys-row">
+            <text class="sys-dot">·</text>
             <text class="sys-txt">{{ m.text }}</text>
           </div>
 
           <!-- 提问卡片（ask） -->
           <div v-else-if="m.role === 'ask'" class="ask-card">
-            <text class="ask-title">{{ m.kind === 'question' ? '❓ CC 提问' : '🔐 权限请求' }}</text>
-            <text class="ask-tool" v-if="m.toolName">{{ m.toolName }}</text>
+            <div class="ask-head">
+              <text class="ask-title">{{ m.kind === 'question' ? '❓ Claude 提问' : '🔐 权限请求' }}</text>
+              <div class="ask-tool-chip" v-if="m.toolName">
+                <text class="ask-tool-txt">{{ m.toolName }}</text>
+              </div>
+            </div>
             <text class="ask-input" v-if="m.inputSummary">{{ m.inputSummary }}</text>
 
             <!-- permission：允许/拒绝 -->
@@ -115,11 +128,12 @@
               </div>
             </div>
 
-            <text class="ask-answered" v-if="m.answered">已答复：{{ m.answeredLabel }}</text>
+            <text class="ask-answered" v-if="m.answered">✓ 已答复：{{ m.answeredLabel }}</text>
           </div>
         </div>
 
         <div v-if="msgs.length === 0" class="empty-hint">
+          <text class="empty-glyph">✻</text>
           <text class="empty-t">{{ emptyHintText }}</text>
         </div>
         <text class="anchor" ref="msgBottomAnchor"></text>
@@ -150,6 +164,14 @@
           <div class="field-input field-input-row" @click="toggleAutoAllow">
             <text class="field-input-txt">{{ autoAllowPermissions ? '完全允许（自动放行工具权限）' : '每次询问' }}</text>
             <text class="field-input-switch">{{ autoAllowPermissions ? '开' : '关' }}</text>
+          </div>
+        </div>
+
+        <div class="modal-field">
+          <text class="field-label">后台运行</text>
+          <div class="field-input field-input-row" @click="toggleBackgroundMode">
+            <text class="field-input-txt">{{ backgroundMode ? '保持后台（退出页面任务继续跑）' : '关闭（退出即断开）' }}</text>
+            <text class="field-input-switch">{{ backgroundMode ? '开' : '关' }}</text>
           </div>
         </div>
 
@@ -257,7 +279,9 @@ export default {
   },
   beforeDestroy: function () {
     if (this._rccwsBridgeInitTimer) { clearTimeout(this._rccwsBridgeInitTimer); this._rccwsBridgeInitTimer = null; }
-    this.rcDisconnect();
+    // 后台模式下连接归桌面引擎持有，页面退出只需交还控制权
+    this._stopBgSync();
+    if (!this.backgroundMode) this.rcDisconnect();
   },
   methods: {
     // ===== 软键盘（笔端 openKeyboard，替代原生 input）=====
@@ -287,9 +311,9 @@ export default {
       if (!this.rcWsConnected || !this.rcSessionId) { this.rcToast('先连接并新建会话'); return; }
       this.pushMsg('user', { text: text });
       this.turnRunning = true;
-      // 与直接使用 cc 一致：消息发出立刻出 CC 状态气泡（思考/生成中），
+      // 与直接使用 cc 一致：消息发出立刻出 Claude 状态块（思考/生成中），
       // 不用等第一条 delta；thinking 事件会把 meta 更新为 token 数。
-      this.streamingMsg = this.pushMsg('cc', { text: '', state: 'thinking', meta: '思考中…', thinkTokens: 0 });
+      this.streamingMsg = this.pushMsg('cc', { text: '', state: 'thinking', meta: '', thinkTokens: 0 });
       var echo = this.rcSend('send', { session_id: this.rcSessionId, text: text, stream: true });
       if (!echo) {
         this.turnRunning = false;
@@ -301,8 +325,18 @@ export default {
       if (!this.rcSessionId) return;
       this.rcSend('stop', { session_id: this.rcSessionId });
     },
-    cAvatarText: function (h) {
-      return rcString(h).charAt(0).toUpperCase();
+
+    // ===== 渲染辅助 =====
+    // 工具条图标：从 "ToolName：brief" 里取工具名映射符号
+    toolGlyphOf: function (text) {
+      var name = rcString(text).split('：')[0].split(':')[0].trim();
+      var map = {
+        Bash: '$', Read: '▤', Grep: '⌕', Glob: '⊞',
+        Edit: '✎', Write: '✎', NotebookEdit: '✎',
+        WebFetch: '⇣', WebSearch: '⌕', Task: '▶',
+        TodoWrite: '☑', AskUserQuestion: '?'
+      };
+      return map[name] || '◆';
     },
 
     // ===== 顶栏/设置 =====
@@ -340,6 +374,8 @@ export default {
       this.rememberSession(sid);
       this.rcSend('new_session', { session_id: sid });
       this.msgs = [];
+      this.askMap = {};
+      this.selChoices = [];
       this.msgHasOlder = false;
       this.msgStartShard = 0;
       this.msgEndShard = -1;
@@ -354,6 +390,8 @@ export default {
       this.rememberSession(sid);
       this.rcSend('new_session', { session_id: sid, resume: true });
       this.msgs = [];
+      this.askMap = {};
+      this.selChoices = [];
       this.msgHasOlder = false;
       this.msgStartShard = 0;
       this.msgEndShard = -1;
@@ -366,6 +404,8 @@ export default {
       if (!this.rcWsConnected || !this.rcSessionId) { this.rcToast('无活动会话'); return; }
       this.rcSend('drop_session', { session_id: this.rcSessionId });
       this.msgs = [];
+      this.askMap = {};
+      this.selChoices = [];
       this.pushSys('已请求销毁会话');
     },
     onRefreshSessions: function () {
@@ -467,6 +507,22 @@ export default {
       this.saveRccwsSettings();
       this.rcToast(this.autoAllowPermissions ? '已开启完全允许' : '已关闭完全允许');
     },
+    toggleBackgroundMode: function () {
+      if (!this.backgroundMode) {
+        if (!rcString(this.rcWsUrl).trim() || !rcString(this.rcToken).trim()) {
+          this.rcToast('先填写服务器地址和 Token 再开后台模式');
+          return;
+        }
+      }
+      this.backgroundMode = !this.backgroundMode;
+      this.saveBackgroundMode();
+      if (!this.backgroundMode) this._notifyBgEngine('disable_bg', {});
+      // rcConnect 会按 backgroundMode 自动路由：开 → 引擎接管连接；关 → 前台直连
+      this.rcConnect();
+      this.rcToast(this.backgroundMode
+        ? '后台模式已开启：离开页面任务继续跑，完成会推送通知'
+        : '后台模式已关闭');
+    },
 
     // ===== 帧处理（协议分发）=====
     handleRccwsFrame: function (frame) {
@@ -491,6 +547,8 @@ export default {
           this.pushSys('已中断（' + rcString(frame.reason) + '）');
           break;
         case 'ask': this.onAsk(frame); break;
+        case 'ask_replied': break; // ask 回执：仅用于清 echo 定时器（下方统一处理）
+        case 'stop_ack': break;    // stop 回执：同上
         case 'error': this.onError(frame); break;
         case 'session_closed':
           this.pushSys('会话已关闭（' + rcString(frame.reason) + '）');
@@ -556,12 +614,16 @@ export default {
         // 本地已渲染过同一时刻的消息则跳过（重连防重）
         if (seenTimes[ts]) continue;
         seenTimes[ts] = true;
-        this.pushMsg(item.role === 'user' ? 'user' : 'cc', {
-          text: text,
-          state: 'done',
-          meta: '',
-          time: ts
-        });
+        if (item.role === 'tool') {
+          this.pushMsg('tool', { text: text, time: ts });
+        } else {
+          this.pushMsg(item.role === 'user' ? 'user' : 'cc', {
+            text: text,
+            state: 'done',
+            meta: '',
+            time: ts
+          });
+        }
         newCount += 1;
       }
       if (newCount > 0) this.pushSys('补推 ' + newCount + ' 条离线消息');
@@ -587,11 +649,11 @@ export default {
       // 服务端已去重累计，直接显示（不再累加，修"无限增长"）
       var tokens = Number(frame.tokens) || 0;
       if (!this.streamingMsg || this.streamingMsg.state === 'done' || this.streamingMsg.state === 'error') {
-        this.streamingMsg = this.pushMsg('cc', { text: '', state: 'thinking', meta: '思考中…', thinkTokens: 0 });
+        this.streamingMsg = this.pushMsg('cc', { text: '', state: 'thinking', meta: '', thinkTokens: 0 });
       }
       this.streamingMsg.thinkTokens = tokens;
       this.streamingMsg.state = 'thinking';
-      this.streamingMsg.meta = '思考中 · ' + this.fmtTokens(tokens);
+      this.streamingMsg.meta = '';
     },
 
     fmtTokens: function (n) {
@@ -622,15 +684,15 @@ export default {
     fmtUsage: function (frame) {
       var usage = frame && frame.usage && typeof frame.usage === 'object' ? frame.usage : null;
       var parts = [];
-      if (usage && usage.output_tokens) parts.push('出 ' + usage.output_tokens);
-      if (usage && usage.reasoning_tokens) parts.push('思 ' + usage.reasoning_tokens);
-      if (usage && usage.input_tokens) parts.push('入 ' + usage.input_tokens);
+      if (usage && usage.output_tokens) parts.push('↑' + usage.output_tokens);
+      if (usage && usage.reasoning_tokens) parts.push('✻' + usage.reasoning_tokens);
+      if (usage && usage.input_tokens) parts.push('↓' + usage.input_tokens);
       if (frame && frame.cost_usd) parts.push('$' + Number(frame.cost_usd).toFixed(4));
-      return parts.join(' · ');
+      return parts.join('  ');
     },
 
     onAsk: function (frame) {
-      // ask 到来时思考已结束：清掉空思考气泡，避免提问时还挂着"思考中"
+      // ask 到来时思考已结束：清掉空思考块，避免提问时还挂着"思考中"
       if (this.streamingMsg && !this.streamingMsg.text && this.streamingMsg.state === 'thinking') {
         var idx = this.msgs.indexOf(this.streamingMsg);
         if (idx >= 0) this.msgs.splice(idx, 1);
@@ -704,10 +766,16 @@ export default {
     onError: function (frame) {
       var code = rcString(frame.code);
       var message = rcString(frame.message);
-      if (code === 'busy') { this.rcToast('CC 忙碌中，稍后再试'); return; }
+      // ask 相关错误：把对应卡片标记为失效，避免按钮还挂着
+      var askId = rcString(frame.ask_id);
+      if (askId && this.askMap[askId] && !this.askMap[askId].answered) {
+        this.askMap[askId].answered = true;
+        this.askMap[askId].answeredLabel = code === 'ask_timeout' ? '超时自动拒绝' : '已失效';
+      }
+      if (code === 'busy') { this.rcToast('Claude 忙碌中，稍后再试'); return; }
       if (code === 'unknown_session') {
         this.pushSys('会话不存在，已重建');
-        this.rcSend('new_session', { session_id: this.rcSessionId });
+        this.rcSend('new_session', { session_id: this.rcSessionId, resume: true });
         return;
       }
       this.pushMsg('sys', { text: '错误 [' + (code || 'unknown') + ']：' + message });
@@ -721,124 +789,139 @@ export default {
 </script>
 
 <style scoped>
-/* ========== 全局暗色系（跟 qqbot 惯例） ========== */
-.app { flex: 1; flex-direction: row; background-color: #15171b; }
+/* ========== Claude Code 风格：暖炭黑 + 珊瑚橙 ========== */
+.app { flex: 1; flex-direction: row; background-color: #1f1e1d; }
 
 /* ===== 左侧导航栏 ===== */
-.nav-rail { width: 64px; height: 100%; background-color: #202329; flex-direction: column; align-items: center; padding-top: 14px; padding-bottom: 14px; flex-shrink: 0; }
-.rail-item { width: 44px; height: 44px; border-radius: 22px; justify-content: center; align-items: center; background-color: #26292f; margin-bottom: 10px; }
-.rail-item:active { background-color: #3a3f47; }
-.rail-active { background-color: #2f6fe4; }
-.rail-txt { color: #ffffff; font-size: 13px; font-weight: 600; }
+.nav-rail { width: 64px; height: 100%; background-color: #262524; flex-direction: column; align-items: center; padding-top: 14px; padding-bottom: 14px; flex-shrink: 0; }
+.rail-item { width: 44px; height: 44px; border-radius: 22px; justify-content: center; align-items: center; background-color: #2c2a27; margin-bottom: 10px; }
+.rail-item:active { background-color: #383530; }
+.rail-active { background-color: #d97757; }
+.rail-txt { color: #f0eee8; font-size: 13px; font-weight: 600; }
 .rail-spacer { flex: 1; }
 
 /* ===== 会话列表 ===== */
-.side-main { width: 170px; background-color: #1b1d22; border-right-width: 1px; border-right-color: #23262c; flex-direction: column; flex-shrink: 0; }
-.side-top { flex-direction: row; padding: 8px; border-bottom-width: 1px; border-bottom-color: #23262c; }
+.side-main { width: 170px; background-color: #232220; border-right-width: 1px; border-right-color: #32302c; flex-direction: column; flex-shrink: 0; }
+.side-top { flex-direction: row; padding: 8px; border-bottom-width: 1px; border-bottom-color: #32302c; }
 .side-btn { height: 32px; border-radius: 8px; justify-content: center; align-items: center; }
 .side-btn:active { opacity: 0.85; }
-.side-btn-primary { flex: 1; background-color: #2f6fe4; margin-right: 6px; }
-.side-btn-ghost { width: 56px; background-color: #2c3036; }
-.side-btn-txt { color: #ffffff; font-size: 12px; font-weight: 600; }
+.side-btn-primary { flex: 1; background-color: #d97757; margin-right: 6px; }
+.side-btn-ghost { width: 56px; background-color: #2c2a27; }
+.side-btn-txt { color: #f0eee8; font-size: 12px; font-weight: 600; }
 .session-scroller { flex: 1; min-height: 0; }
-.c-item { flex-direction: row; align-items: center; padding-left: 10px; padding-right: 10px; height: 54px; border-bottom-width: 1px; border-bottom-color: #202329; }
-.c-item:active { background-color: #26292f; }
-.c-active { background-color: #26292f; border-left-width: 3px; border-left-color: #2f6fe4; }
-.c-avatar { width: 32px; height: 32px; border-radius: 16px; background-color: #2f6fe4; justify-content: center; align-items: center; margin-right: 8px; }
-.c-avatar-txt { color: #ffffff; font-size: 15px; font-weight: 700; }
+.c-item { flex-direction: row; align-items: center; padding-left: 10px; padding-right: 10px; height: 54px; border-bottom-width: 1px; border-bottom-color: #2b2926; }
+.c-item:active { background-color: #2c2a27; }
+.c-active { background-color: #2c2a27; border-left-width: 3px; border-left-color: #d97757; }
 .c-body { flex: 1; min-width: 0; }
-.c-name { color: #e5e7eb; font-size: 13px; lines: 1; text-overflow: ellipsis; }
-.c-summary { color: #6f7681; font-size: 11px; margin-top: 2px; lines: 1; text-overflow: ellipsis; }
+.c-name { color: #e8e6e0; font-size: 13px; lines: 1; text-overflow: ellipsis; }
+.c-summary { color: #87837b; font-size: 11px; margin-top: 2px; lines: 1; text-overflow: ellipsis; }
 .sess-empty { padding: 16px 10px; align-items: center; }
-.sess-empty-txt { color: #6f7681; font-size: 11px; }
+.sess-empty-txt { color: #87837b; font-size: 11px; }
 
 /* ===== 聊天区 ===== */
-.chat-zone { flex: 1; flex-direction: column; min-height: 0; background-color: #15171b; }
-.chat-head { flex-direction: row; align-items: center; height: 60px; padding-left: 12px; padding-right: 10px; background-color: #1b1d22; border-bottom-width: 1px; border-bottom-color: #23262c; }
-.conn-badge { flex-direction: row; align-items: center; border-radius: 10px; padding-left: 8px; padding-right: 8px; height: 22px; background-color: #26292f; }
-.conn-dot { width: 8px; height: 8px; border-radius: 4px; margin-right: 6px; background-color: #6b7280; }
-.dot-connected { background-color: #22c55e; }
-.dot-connecting, .dot-reconnecting { background-color: #facc15; }
-.dot-auth_error { background-color: #ef4444; }
-.dot-network_error { background-color: #f97316; }
-.conn-txt { color: #c4cad3; font-size: 11px; }
-.session-id-txt { color: #6f7681; font-size: 11px; margin-left: 8px; lines: 1; text-overflow: ellipsis; }
+.chat-zone { flex: 1; flex-direction: column; min-height: 0; background-color: #1f1e1d; }
+.chat-head { flex-direction: row; align-items: center; height: 60px; padding-left: 12px; padding-right: 10px; background-color: #232220; border-bottom-width: 1px; border-bottom-color: #32302c; }
+.conn-badge { flex-direction: row; align-items: center; border-radius: 10px; padding-left: 8px; padding-right: 8px; height: 22px; background-color: #2c2a27; }
+.conn-dot { width: 8px; height: 8px; border-radius: 4px; margin-right: 6px; background-color: #87837b; }
+.dot-connected { background-color: #5bab6e; }
+.dot-connecting, .dot-reconnecting { background-color: #e0b04b; }
+.dot-auth_error { background-color: #d6544d; }
+.dot-network_error { background-color: #d68445; }
+.conn-txt { color: #b6b2a9; font-size: 11px; }
+.session-id-txt { color: #87837b; font-size: 11px; margin-left: 8px; lines: 1; text-overflow: ellipsis; }
 .head-spacer { flex: 1; }
 
 /* FAB 发送/停止 */
-.fab-btn { width: 50px; height: 50px; border-radius: 25px; background-color: #2f6fe4; justify-content: center; align-items: center; margin-left: 8px; }
+.fab-btn { width: 50px; height: 50px; border-radius: 25px; background-color: #d97757; justify-content: center; align-items: center; margin-left: 8px; }
 .fab-btn:active { opacity: 0.85; }
-.fab-stop { background-color: #ef4444; }
+.fab-stop { background-color: #d6544d; }
 .fab-txt { color: #ffffff; font-size: 13px; font-weight: 700; }
 
-.msg-scroll { flex: 1; min-height: 0; padding: 10px 12px; }
+.msg-scroll { flex: 1; min-height: 0; padding: 14px 16px; }
 .anchor { height: 1px; font-size: 1px; }
 
 /* 加载更早历史 */
-.load-more-wrap { flex-direction: row; justify-content: center; margin-top: 4px; margin-bottom: 8px; }
-.load-more-btn { background-color: #2c3036; border-radius: 12px; padding: 5px 14px; }
-.load-more-btn:active { background-color: #3a3f47; }
-.load-more-txt { color: #8f949d; font-size: 11px; }
+.load-more-wrap { flex-direction: row; justify-content: center; margin-top: 4px; margin-bottom: 12px; }
+.load-more-btn { border-width: 1px; border-color: #3a3833; border-radius: 14px; padding: 5px 14px; background-color: #262524; }
+.load-more-btn:active { background-color: #2c2a27; }
+.load-more-txt { color: #87837b; font-size: 11px; }
 
-.msg-wrapper { flex-direction: row; margin-bottom: 10px; }
-.msg-self { justify-content: flex-end; }
-.msg-other { justify-content: flex-start; }
-.msg-bubble { max-width: 72%; padding: 8px 12px; border-radius: 14px; }
-.bubble-self { background-color: #2f6fe4; border-top-right-radius: 0; }
-.bubble-other { background-color: #26292f; border-top-left-radius: 0; }
-.msg-text { font-size: 14px; line-height: 20px; }
-.msg-text-self { color: #ffffff; }
-.msg-text-other { color: #f3f4f6; }
-.bubble-hint { color: #8f949d; font-size: 12px; margin-top: 2px; }
-.bubble-meta { color: #6f7681; font-size: 10px; margin-top: 4px; }
+/* ===== 用户消息：右侧暖灰气泡 ===== */
+.row-user { flex-direction: row; justify-content: flex-end; margin-top: 4px; margin-bottom: 12px; }
+.user-bubble { max-width: 78%; background-color: #3a3833; border-radius: 12px; border-bottom-right-radius: 4px; padding: 9px 13px; }
+.user-text { color: #f0eee8; font-size: 14px; line-height: 21px; }
 
-/* 工具活动 / 系统提示：居中小灰条 */
-.tool-row { flex-direction: row; justify-content: center; margin-top: 4px; margin-bottom: 8px; }
-.tool-txt { color: #8f949d; font-size: 11px; background-color: #202329; border-radius: 9px; padding: 3px 10px; lines: 1; text-overflow: ellipsis; }
-.sys-txt { color: #6f7681; font-size: 11px; lines: 1; text-overflow: ellipsis; }
+/* ===== Claude 回复：全宽会话块 ===== */
+.cc-block { margin-bottom: 14px; }
+.cc-head { flex-direction: row; align-items: center; margin-bottom: 6px; }
+.cc-glyph { color: #d97757; font-size: 15px; font-weight: 700; margin-right: 6px; }
+.cc-name { color: #b6b2a9; font-size: 12px; font-weight: 700; }
+.cc-state { color: #d97757; font-size: 10px; margin-left: 8px; }
+.cc-state-err { color: #d6544d; }
+.cc-body { padding-left: 2px; }
+.cc-text { color: #e8e6e0; font-size: 14px; line-height: 22px; }
+.cc-text-dim { color: #87837b; }
+.think-row { flex-direction: row; align-items: center; padding-top: 2px; padding-bottom: 2px; }
+.think-glyph { color: #d97757; font-size: 13px; margin-right: 6px; }
+.think-txt { color: #a09c93; font-size: 12px; }
+.cc-meta { color: #6e6a62; font-size: 10px; margin-top: 6px; margin-left: 2px; }
 
-/* ask 卡片：左侧黄条 */
-.ask-card { background-color: #26292f; border-radius: 12px; padding: 12px; margin-bottom: 10px; border-left-width: 3px; border-left-color: #facc15; }
-.ask-title { color: #facc15; font-size: 13px; font-weight: 700; margin-bottom: 4px; }
-.ask-tool { color: #7dd3fc; font-size: 13px; font-weight: 600; margin-bottom: 2px; }
-.ask-input { color: #aeb4bd; font-size: 12px; line-height: 17px; margin-bottom: 6px; }
-.ask-btns { flex-direction: row; margin-top: 6px; }
-.ask-btn { border-radius: 8px; height: 30px; justify-content: center; align-items: center; padding-left: 18px; padding-right: 18px; margin-right: 10px; }
+/* ===== 工具调用条 ===== */
+.tool-block { flex-direction: row; align-items: center; background-color: #292725; border-left-width: 2px; border-left-color: #b85c3f; border-radius: 6px; padding: 6px 10px; margin-top: 2px; margin-bottom: 8px; }
+.tool-glyph { color: #d97757; font-size: 12px; font-weight: 700; margin-right: 8px; }
+.tool-line { flex: 1; color: #a09c93; font-size: 12px; lines: 1; text-overflow: ellipsis; }
+
+/* ===== 系统事件行 ===== */
+.sys-row { flex-direction: row; align-items: center; margin-top: 2px; margin-bottom: 8px; }
+.sys-dot { color: #6e6a62; font-size: 12px; margin-right: 6px; }
+.sys-txt { flex: 1; color: #87837b; font-size: 11px; lines: 2; text-overflow: ellipsis; }
+
+/* ===== ask 卡片：左侧黄条 ===== */
+.ask-card { background-color: #292725; border-radius: 10px; border-left-width: 3px; border-left-color: #e0b04b; padding: 12px; margin-top: 4px; margin-bottom: 12px; }
+.ask-head { flex-direction: row; align-items: center; margin-bottom: 6px; }
+.ask-title { flex: 1; color: #e0b04b; font-size: 13px; font-weight: 700; }
+.ask-tool-chip { background-color: #1f1e1d; border-radius: 5px; padding: 3px 8px; }
+.ask-tool-txt { color: #82b8c9; font-size: 11px; font-weight: 600; }
+.ask-input { color: #b6b2a9; font-size: 12px; line-height: 17px; margin-bottom: 6px; }
+.ask-btns { flex-direction: row; margin-top: 8px; }
+.ask-btn { border-radius: 8px; height: 32px; justify-content: center; align-items: center; padding-left: 20px; padding-right: 20px; margin-right: 10px; }
 .ask-btn:active { opacity: 0.85; }
-.ask-allow { background-color: #22c55e; }
-.ask-deny { background-color: #ef4444; }
+.ask-allow { background-color: #3d7a52; }
+.ask-deny { background-color: #a8443f; }
 .ask-btn-txt { color: #ffffff; font-size: 13px; font-weight: 600; }
-.ask-answered { color: #22c55e; font-size: 11px; margin-top: 6px; }
-.ask-q-block { margin-top: 8px; }
-.ask-q-text { color: #f3f4f6; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
-.ask-opt { background-color: #2c3036; border-radius: 8px; padding: 8px 10px; margin-bottom: 6px; }
-.ask-opt:active { background-color: #3a3f47; }
-.ask-opt-txt { color: #f3f4f6; font-size: 13px; font-weight: 500; }
-.ask-opt-desc { color: #8f949d; font-size: 11px; margin-top: 2px; }
+.ask-answered { color: #5bab6e; font-size: 11px; margin-top: 8px; }
+.ask-q-block { margin-top: 10px; }
+.ask-q-text { color: #f0eee8; font-size: 13px; font-weight: 600; margin-bottom: 8px; }
+.ask-opt { background-color: #242220; border-width: 1px; border-color: #3a3833; border-radius: 8px; padding: 9px 11px; margin-bottom: 7px; }
+.ask-opt:active { background-color: #332f2a; border-color: #b85c3f; }
+.ask-opt-txt { color: #f0eee8; font-size: 13px; font-weight: 500; }
+.ask-opt-desc { color: #87837b; font-size: 11px; margin-top: 3px; }
 
-.empty-hint { justify-content: center; align-items: center; padding-top: 60px; }
-.empty-t { color: #7f858f; font-size: 14px; }
+/* ===== 空态 ===== */
+.empty-hint { justify-content: center; align-items: center; padding-top: 80px; }
+.empty-glyph { color: #d97757; font-size: 28px; font-weight: 700; margin-bottom: 12px; }
+.empty-t { color: #87837b; font-size: 14px; }
 
 /* ===== 设置弹窗 ===== */
 .modal-overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(0, 0, 0, 0.6); justify-content: center; align-items: center; }
-.modal-box { width: 320px; background-color: #1e2126; border-radius: 14px; padding: 16px; }
-.modal-title { color: #ffffff; font-size: 16px; font-weight: 700; margin-bottom: 12px; }
+.modal-box { width: 320px; background-color: #292725; border-radius: 14px; padding: 16px; }
+.modal-title { color: #f0eee8; font-size: 16px; font-weight: 700; margin-bottom: 12px; }
 .modal-field { margin-bottom: 10px; }
-.field-label { color: #9197a1; font-size: 12px; margin-bottom: 4px; }
-.field-input { height: 36px; background-color: #2c3036; border-radius: 8px; justify-content: center; padding-left: 10px; padding-right: 10px; }
-.field-input:active { background-color: #3a3f47; }
-.field-input-txt { color: #f3f4f6; font-size: 13px; lines: 1; text-overflow: ellipsis; }
+.field-label { color: #a09c93; font-size: 12px; margin-bottom: 4px; }
+.field-input { height: 36px; background-color: #242220; border-radius: 8px; justify-content: center; padding-left: 10px; padding-right: 10px; }
+.field-input:active { background-color: #332f2a; }
+.field-input-txt { color: #e8e6e0; font-size: 13px; lines: 1; text-overflow: ellipsis; }
 .field-input-row { flex-direction: row; align-items: center; justify-content: space-between; }
-.field-input-switch { color: #facc15; font-size: 12px; font-weight: 600; margin-left: 10px; }
-.set-hint { color: #facc15; font-size: 11px; margin-top: 4px; }
+.field-input-switch { color: #e0b04b; font-size: 12px; font-weight: 600; margin-left: 10px; }
+.set-hint { color: #e0b04b; font-size: 11px; margin-top: 4px; }
 .modal-btns { flex-direction: row; margin-top: 12px; }
 .modal-btn { flex: 1; border-radius: 8px; height: 34px; justify-content: center; align-items: center; margin-right: 8px; }
 .modal-btn:active { opacity: 0.85; }
-.modal-btn-primary { background-color: #2f6fe4; }
-.modal-btn-danger { background-color: #ef4444; }
-.modal-btn-secondary { background-color: #3a3f47; }
+.modal-btn-primary { background-color: #d97757; }
+.modal-btn-danger { background-color: #a8443f; }
+.modal-btn-secondary { background-color: #383530; }
 .modal-btn-txt { color: #ffffff; font-size: 13px; font-weight: 600; }
 .modal-danger-line { margin-top: 14px; align-items: center; }
 .modal-danger-line:active { opacity: 0.7; }
-.modal-danger-txt { color: #ef4444; font-size: 11px; }
+.modal-danger-txt { color: #d6544d; font-size: 11px; }
 </style>

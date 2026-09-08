@@ -33,12 +33,12 @@
             <div class="h-app-item" @click="openApp('music')"><image class="app-icon" :src="require('./src/res/desktop/music1.png')" /><text class="app-label">QQ 音乐</text></div>
             <div class="h-app-item" @click="openApp('claude')"><image class="app-icon" :src="require('./src/res/desktop/ai5.png')" /><text class="app-label">Ai 聊天</text></div>
             <div class="h-app-item" @click="openApp('qq')"><image class="app-icon" :src="require('./src/res/desktop/qq2.png')" /><text class="app-label">笔上 QQ</text></div>
-            <div class="h-app-item" @click="openApp('rccws')"><image class="app-icon" :src="require('./src/res/desktop/rccws1.png')" /><text class="app-label">CC 远程</text></div>
+            <div class="h-app-item" @click="openApp('rccws')"><image class="app-icon" :src="require('./src/res/desktop/yuanchengkongzhi.icon.png')" /><text class="app-label">CC 远程</text></div>
             <div class="h-app-item" @click="openApp('chaty')"><image class="app-icon" :src="require('./src/res/desktop/chaty1.png')" /><text class="app-label">Chaty</text></div>
             <div class="h-app-item" @click="openApp('bilibili')"><image class="app-icon" :src="require('./src/res/desktop/bili5.png')" /><text class="app-label">哔哩</text></div>
             <div class="h-app-item" @click="openApp('fanqie')"><image class="app-icon" :src="require('./src/res/desktop/fanqie3.png')" /><text class="app-label">番茄</text></div>
             <div class="h-app-item" @click="openApp('wyyyy')"><image class="app-icon" :src="require('./src/res/desktop/wyyyy0.png')" /><text class="app-label">网易云</text></div>
-            <div class="h-app-item" @click="openApp('foods')"><image class="app-icon" :src="require('./src/res/desktop/kangaroo1.png')" /><text class="app-label">你的胆子真是肥嘟嘟的</text></div>
+            <div class="h-app-item" @click="openApp('foods')"><image class="app-icon" :src="require('./src/res/desktop/meituan.icon.png')" /><text class="app-label">你的胆子真是肥嘟嘟的</text></div>
             <div class="h-app-item" @click="openApp('shop')"><image class="app-icon" :src="require('./src/res/desktop/shop2.png')" /><text class="app-label">应用商店</text></div>
             <div class="h-app-item" @click="openApp('assis')"><image class="app-icon" :src="require('./src/res/desktop/assis0.png')" /><text class="app-label">千问助手</text></div>
             <div class="h-app-item" @click="openApp('tools')"><image class="app-icon" :src="require('./src/res/desktop/tools0.png')" /><text class="app-label">工具箱</text></div>
@@ -384,6 +384,7 @@
 import { musicMixin } from '../../res/music.js';
 import { qqBgMixin } from '../../res/qqbot.js';
 import { chatyBgMixin } from '../../res/chaty.js';
+import { rccBgMixin } from '../../rccws.js';
 import { otherMixin } from '../../res/other.js';
 import { playlistMixin } from '../../res/playlist.js';
 import {
@@ -400,7 +401,7 @@ const DESKTOP_TRACE = false;
 
 export default {
   name: 'desktop',
-  mixins: [musicMixin, qqBgMixin, chatyBgMixin, otherMixin, playlistMixin],
+  mixins: [musicMixin, qqBgMixin, chatyBgMixin, rccBgMixin, otherMixin, playlistMixin],
   
   data() {
     return {
@@ -633,6 +634,7 @@ export default {
       if (/^(https?:\/\/|file:\/\/|data:image\/)/i.test(iconUrl)) return iconUrl;
       if (route === 'chaty') return require('./src/res/desktop/chaty1.png');
       if (route === 'qq') return require('./src/res/desktop/qq2.png');
+      if (route === 'rccws') return require('./src/res/desktop/rccws1.png');
       if (route === 'bilibili') return require('./src/res/desktop/bili5.png');
       return require('./src/res/desktop/settings1.png');
     },
@@ -992,6 +994,9 @@ export default {
         if (type === 'chaty' && this.clearChatyDesktopMessages) {
           this.clearChatyDesktopMessages();
         }
+        if (type === 'rccws' && this.clearRccwsDesktopMessages) {
+          this.clearRccwsDesktopMessages();
+        }
         if (type === 'bilibili' && this.clearBiliDesktopMessages) {
           this.clearBiliDesktopMessages();
         }
@@ -1287,6 +1292,11 @@ export default {
         this.logDesktopTrace('initChatyBackground_begin');
         this.initChatyBackground(M);
         this.logDesktopTrace('initChatyBackground_end');
+      }
+      if (this.initRccwsBackground) {
+        this.logDesktopTrace('initRccwsBackground_begin');
+        this.initRccwsBackground(M);
+        this.logDesktopTrace('initRccwsBackground_end');
       }
       if (this.initOther) {
         this.logDesktopTrace('initOther_begin');

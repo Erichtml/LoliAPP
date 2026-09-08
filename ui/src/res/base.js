@@ -257,7 +257,7 @@ export function openKeyboard(defaultText, options) {
 export function pushDesktopNotification(ctx, msg) {
   if (!msg || !msg.title) return;
 
-  var dbase = (ctx && (ctx.$Dbase || ctx.$qqDbase || ctx.$chatyBgDbase || ctx.$qqBgDbase)) || null;
+  var dbase = (ctx && (ctx.$Dbase || ctx.$qqDbase || ctx.$chatyBgDbase || ctx.$qqBgDbase || ctx.$rcBgDbase)) || null;
   if (!dbase || typeof dbase.read !== 'function' || typeof dbase.write !== 'function') return;
 
   try {
@@ -350,7 +350,7 @@ export function pushDesktopNotification(ctx, msg) {
  * 清除特定类型的桌面消息
  */
 export function clearDesktopNotifications(ctx, route) {
-  var dbase = (ctx && (ctx.$Dbase || ctx.$qqDbase || ctx.$chatyBgDbase || ctx.$qqBgDbase)) || null;
+  var dbase = (ctx && (ctx.$Dbase || ctx.$qqDbase || ctx.$chatyBgDbase || ctx.$qqBgDbase || ctx.$rcBgDbase)) || null;
   if (!dbase || typeof dbase.read !== 'function' || typeof dbase.write !== 'function') return;
 
   try {

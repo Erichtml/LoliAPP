@@ -1,8 +1,13 @@
 // rccws.js — Remote CC WebSocket 协议层（连接 64 服务器 cc-bridge，远程对话 Claude Code）
 // 协议 v0.2：上行 {action, params, echo}，下行 {post_type, session_id, echo}
 // 组织方式跟随 res/qqbot.js 惯例：导出 mixin + 纯函数工具。
+// 后台模式参考 qqBgMixin：连接由 desktop.vue 的后台引擎持有，页面关闭后
+// turn 继续跑，final/ask 触发桌面通知（pushDesktopNotification）。
+
+import { pushDesktopNotification, clearDesktopNotifications } from './res/base.js';
 
 const RCCWS_DB_KEY = 'rccws_config';
+const RCCWS_BG_MODE_KEY = 'rccws_background_mode';
 const RCCWS_MSG_PREFIX = 'rccws_msgs_';
 const RCCWS_MSG_SHARD_SIZE = 200;
 const RCCWS_MSG_WINDOW_SHARDS = 2;
@@ -218,6 +223,10 @@ const rccwsMixin = {
       rcEchoSeq: 0,
       rcPendingEcho: {},
       autoAllowPermissions: false,
+      backgroundMode: false,
+      _rcBgSyncActive: false,
+      _rcBgMsgHandler: null,
+      _rcBgStateHandler: null,
       $rccwsBridge: null,
       $rccwsFetch: null,
       $rccwsDbase: null
@@ -240,6 +249,7 @@ const rccwsMixin = {
 
     loadRccwsSettings: function () {
       if (!this.$rccwsDbase) return;
+      this.loadBackgroundMode();
       try {
         var saved = this.$rccwsDbase.read(RCCWS_DB_KEY);
         if (saved && typeof saved === 'object') {
@@ -250,6 +260,72 @@ const rccwsMixin = {
         if (saved.autoAllowPermissions === true) this.autoAllowPermissions = true;
         }
       } catch (e) {}
+      // 后台模式：页面只做同步，连接由 desktop 后台引擎持有
+      if (this.backgroundMode) this._startBgSync();
+    },
+
+    // ===== 后台模式（前台页侧同步，参考 qqbot._startBgSync）=====
+    saveBackgroundMode: function () {
+      if (!this.$rccwsDbase) return;
+      try { this.$rccwsDbase.write(RCCWS_BG_MODE_KEY, this.backgroundMode === true); } catch (e) {}
+    },
+
+    loadBackgroundMode: function () {
+      if (!this.$rccwsDbase) return;
+      try { this.backgroundMode = this.$rccwsDbase.read(RCCWS_BG_MODE_KEY) === true; } catch (e) {}
+    },
+
+    _startBgSync: function () {
+      if (this._rcBgSyncActive) return;
+      this._rcBgSyncActive = true;
+      var self = this;
+      this._rcBgMsgHandler = function (e) {
+        var payload = e.data || e;
+        if (payload && payload.type === 'frame' && payload.frame) self.handleRccwsFrame(payload.frame);
+      };
+      this._rcBgStateHandler = function (e) {
+        var payload = e.data || e;
+        if (payload) self._handleBgStateChange(payload);
+      };
+      if (typeof $falcon !== 'undefined') {
+        $falcon.on('rccws_bg_msg', this._rcBgMsgHandler);
+        $falcon.on('rccws_bg_state', this._rcBgStateHandler);
+      }
+      this._notifyBgEngine('fg_opened', {});
+      // 认领当前会话：引擎转发后 bridge 会重放 history/未答复 ask/turn 状态
+      if (this.rcSessionId) {
+        this.rcSend('new_session', { session_id: this.rcSessionId, resume: true });
+      }
+    },
+
+    _stopBgSync: function () {
+      if (!this._rcBgSyncActive) return;
+      this._rcBgSyncActive = false;
+      if (typeof $falcon !== 'undefined') {
+        if (this._rcBgMsgHandler) {
+          try { $falcon.off('rccws_bg_msg', this._rcBgMsgHandler); } catch (e) {}
+          this._rcBgMsgHandler = null;
+        }
+        if (this._rcBgStateHandler) {
+          try { $falcon.off('rccws_bg_state', this._rcBgStateHandler); } catch (e) {}
+          this._rcBgStateHandler = null;
+        }
+      }
+      this._notifyBgEngine('fg_closed', {});
+    },
+
+    _notifyBgEngine: function (action, data) {
+      if (typeof $falcon !== 'undefined') {
+        $falcon.trigger('rccws_bg_command', { action: action, data: data || {} });
+      }
+    },
+
+    _handleBgStateChange: function (payload) {
+      if (payload.connected !== undefined) {
+        this.rcWsConnected = payload.connected;
+        this.rcWsState = payload.state || (payload.connected ? 'connected' : 'reconnecting');
+      }
+      if (payload.statusMessage !== undefined) this.rcStatusMessage = payload.statusMessage || '';
     },
 
     saveRccwsSettings: function () {
@@ -289,6 +365,13 @@ const rccwsMixin = {
       }
       this.rcWsUrl = url;
       this.saveRccwsSettings();
+      // 后台模式：连接由 desktop 后台引擎持有，把最新配置推给引擎去连
+      if (this.backgroundMode) {
+        this.rcWsState = 'connecting';
+        this.rcStatusMessage = '';
+        this._notifyBgEngine('connect', { wsUrl: url, rcToken: rcString(this.rcToken).trim() });
+        return;
+      }
       if (!this.$rccwsFetch || !this.$rccwsFetch.WebSocket) {
         this.rcWsState = 'network_error';
         this.rcStatusMessage = 'WebSocket 组件不可用';
@@ -394,12 +477,14 @@ const rccwsMixin = {
 
     rcHandleClosed: function () {
       if (this.rcManualStop) return;
+      if (this.backgroundMode) return; // 后台模式：连接归引擎管，状态以引擎推送为准
       if (this.rcWsState !== 'auth_error') this.rcWsState = 'network_error';
       this.rcStopPing();
       this.rcScheduleReconnect();
     },
 
     rcScheduleReconnect: function () {
+      if (this.backgroundMode) return; // 后台模式由引擎负责重连
       if (this.rcManualStop || !this.rcWsUrl || this.rcReconnectTimer) return;
       var delay = RCCWS_RECONNECT_DELAYS[Math.min(this.rcRetryIndex, RCCWS_RECONNECT_DELAYS.length - 1)];
       this.rcRetryIndex += 1;
@@ -415,6 +500,11 @@ const rccwsMixin = {
     },
 
     rcDisconnect: function (manual) {
+      // 后台模式：前台不持有 socket；手动断开 = 让后台引擎停连接
+      if (this.backgroundMode && manual !== false) {
+        this._notifyBgEngine('disconnect', {});
+        return;
+      }
       if (manual !== false) {
         this.rcManualStop = true;
         this.rcWsState = 'stopped';
@@ -450,13 +540,22 @@ const rccwsMixin = {
     // ===== 帧收发（echo 关联）=====
 
     rcSend: function (action, params) {
-      if (!this.rcWs || !this.rcWsConnected) return '';
+      var frame = { action: action, params: params || {}, echo: '' };
       this.rcEchoSeq += 1;
       var echo = 'e' + this.rcEchoSeq;
-      try {
-        this.rcWs.send(JSON.stringify({ action: action, params: params || {}, echo: echo }));
-      } catch (e) {
-        return '';
+      frame.echo = echo;
+      if (this.backgroundMode) {
+        // 后台模式：帧交给 desktop 后台引擎发送（下行帧由引擎转回前台）；
+        // ping 由引擎心跳负责，前台不再发
+        if (action === 'ping') return '';
+        this._notifyBgEngine('ws_send', { data: frame });
+      } else {
+        if (!this.rcWs || !this.rcWsConnected) return '';
+        try {
+          this.rcWs.send(JSON.stringify(frame));
+        } catch (e) {
+          return '';
+        }
       }
       if (action !== 'ping') {
         var self = this;
@@ -486,6 +585,326 @@ const rccwsMixin = {
   }
 };
 
+// ============================================================================
+// 2. 后台引擎 Mixin（给 desktop.vue 使用，参考 qqBgMixin）
+// 前台页开启后台模式后：连接由桌面持有，页面关闭/合盖后 turn 继续跑，
+// final / ask 事件转桌面通知；前台打开时帧全量转发、通知自动清除。
+// ============================================================================
+export const rccBgMixin = {
+  data: function () {
+    return {
+      rcBgEnabled: false,
+      rcBgConnected: false,
+      rcBgState: 'idle',
+      rcBgStatusMessage: '',
+      rcBgConnectTimer: null,
+      rcBgReconnectTimer: null,
+      rcBgWsTimer: null,
+      rcBgPingTimer: null,
+      rcBgRetryIndex: 0,
+      rcBgGeneration: 0,
+      rcBgManualStop: false,
+      rcBgUnread: 0,
+      _rcFgActive: false,
+      _rcBgPushBound: false
+    };
+  },
+  beforeDestroy: function () {
+    this.stopRccwsBackground();
+    if (typeof $falcon !== 'undefined' && this._rcBgCmdHandler) {
+      try { $falcon.off('rccws_bg_command', this._rcBgCmdHandler); } catch (e) {}
+      this._rcBgCmdHandler = null;
+    }
+  },
+  methods: {
+    initRccwsBackground: function (bridgeModule) {
+      if (!bridgeModule) return;
+      var actualM = bridgeModule.default ? bridgeModule.default : bridgeModule;
+      this.$rcBgDbase = (actualM.Datas && typeof actualM.Datas.read === 'function') ? actualM.Datas
+                      : (actualM.Dbase && typeof actualM.Dbase.read === 'function') ? actualM.Dbase : null;
+      this.$rcBgFetch = (actualM.Fetch && typeof actualM.Fetch.fetch === 'function') ? actualM.Fetch : null;
+      if (!this.$rcBgDbase) return;
+      try { this.rcBgEnabled = this.$rcBgDbase.read(RCCWS_BG_MODE_KEY) === true; } catch (e) {}
+      if (this.rcBgEnabled) this.startRccwsBackground();
+      if (typeof $falcon !== 'undefined') {
+        var self = this;
+        this._rcBgCmdHandler = function (e) { self.handleRccwsBgCommand(e); };
+        $falcon.on('rccws_bg_command', this._rcBgCmdHandler);
+      }
+    },
+
+    handleRccwsBgCommand: function (e) {
+      var payload = e.data || e;
+      if (!payload || !payload.action) return;
+      var d = payload.data || {};
+      if (payload.action === 'enable_bg') {
+        this.rcBgEnabled = true;
+        this._writeBgMode(true);
+        this.startRccwsBackground();
+      } else if (payload.action === 'disable_bg') {
+        this.rcBgEnabled = false;
+        this._writeBgMode(false);
+        this.stopRccwsBackground();
+      } else if (payload.action === 'connect') {
+        this.rcBgEnabled = true;
+        this._writeBgMode(true);
+        // 前台把最新配置推过来（设置页可能刚改过地址/令牌）
+        if (d.wsUrl !== undefined || d.rcToken !== undefined) {
+          try {
+            var config = this.$rcBgDbase.read(RCCWS_DB_KEY) || {};
+            if (d.wsUrl) config.wsUrl = d.wsUrl;
+            if (d.rcToken !== undefined) config.token = d.rcToken;
+            this.$rcBgDbase.write(RCCWS_DB_KEY, config);
+          } catch (err) {}
+        }
+        this.startRccwsBackground();
+      } else if (payload.action === 'disconnect') {
+        this.stopRccwsBackground();
+      } else if (payload.action === 'ws_send') {
+        if (this.rcBgWs && this.rcBgConnected && d.data) {
+          try { this.rcBgWs.send(JSON.stringify(d.data)); } catch (err) {}
+        }
+      } else if (payload.action === 'fg_opened') {
+        this._rcFgActive = true;
+        this.clearRccwsDesktopMessages();
+        this._pushRccwsStateToFg();
+      } else if (payload.action === 'fg_closed') {
+        this._rcFgActive = false;
+      }
+    },
+
+    _writeBgMode: function (val) {
+      if (!this.$rcBgDbase) return;
+      try { this.$rcBgDbase.write(RCCWS_BG_MODE_KEY, val === true); } catch (e) {}
+    },
+
+    clearRccwsDesktopMessages: function () {
+      this.rcBgUnread = 0;
+      clearDesktopNotifications(this, 'rccws');
+    },
+
+    _pushRccwsStateToFg: function () {
+      if (!this._rcFgActive || typeof $falcon === 'undefined') return;
+      $falcon.trigger('rccws_bg_state', {
+        connected: this.rcBgConnected,
+        state: this.rcBgState,
+        statusMessage: this.rcBgStatusMessage
+      });
+    },
+
+    startRccwsBackground: function () {
+      if (!this.$rcBgFetch || !this.$rcBgDbase) {
+        this.rcBgState = 'network_error';
+        this.rcBgStatusMessage = '后台连接组件不可用';
+        return;
+      }
+      this.stopRccwsBackground(false);
+
+      var config = {};
+      try { config = this.$rcBgDbase.read(RCCWS_DB_KEY) || {}; } catch (e) {}
+      var url = rcString(config.wsUrl).trim();
+      var token = rcString(config.token).trim();
+      if (!/^wss?:\/\//i.test(url)) {
+        this.rcBgState = 'config_error';
+        this.rcBgStatusMessage = '地址必须以 ws:// 或 wss:// 开头';
+        this._pushRccwsStateToFg();
+        return;
+      }
+      if (!this.$rcBgFetch.WebSocket) {
+        this.rcBgState = 'network_error';
+        this.rcBgStatusMessage = 'WebSocket 组件不可用';
+        return;
+      }
+      url += (url.indexOf('?') > -1 ? '&' : '?') + 'token=' + encodeURIComponent(token);
+      this.rcBgManualStop = false;
+      this.rcBgState = this.rcBgRetryIndex > 0 ? 'reconnecting' : 'connecting';
+      this.rcBgStatusMessage = '';
+      var generation = ++this.rcBgGeneration;
+      try {
+        this.rcBgWs = new this.$rcBgFetch.WebSocket(url, [], { verifySSL: false });
+        this.rcBgConnected = false;
+        this._rcBgPushBound = false;
+        this._resetRccwsBgLoopTimers();
+        var self = this;
+        this.rcBgConnectTimer = setTimeout(function () {
+          self.rcBgConnectTimer = null;
+          if (generation !== self.rcBgGeneration || self.rcBgConnected || self.rcBgManualStop) return;
+          self.rcBgState = 'timeout';
+          self.rcBgStatusMessage = '后台连接超时';
+          self.stopRccwsBackground(false);
+          self.scheduleRccwsBgReconnect();
+        }, 10000);
+        this._pushRccwsStateToFg();
+      } catch (e) {
+        this.rcBgState = 'network_error';
+        this.rcBgStatusMessage = '后台连接创建失败';
+        this.scheduleRccwsBgReconnect();
+      }
+    },
+
+    _resetRccwsBgLoopTimers: function () {
+      if (this.rcBgWsTimer) { clearInterval(this.rcBgWsTimer); this.rcBgWsTimer = null; }
+      if (!this.rcBgWs) {
+        this._rcBgPushBound = false;
+        return;
+      }
+      // 原生推送可用则绑定事件回调，否则退回轮询（跟随 qqBgMixin）
+      if (typeof this.rcBgWs.setEventCallback === 'function') {
+        if (this._rcBgPushBound) return;
+        var that = this;
+        this.rcBgWs.setEventCallback(function (events) { that._consumeRccwsBgEvents(events); });
+        this._rcBgPushBound = true;
+        return;
+      }
+      var self = this;
+      this.rcBgWsTimer = setInterval(function () { self.pollRccwsBg(); }, 400);
+    },
+
+    stopRccwsBackground: function (manual) {
+      if (manual !== false) {
+        this.rcBgManualStop = true;
+        this.rcBgState = 'stopped';
+        this.rcBgGeneration += 1;
+      }
+      if (this.rcBgConnectTimer) { clearTimeout(this.rcBgConnectTimer); this.rcBgConnectTimer = null; }
+      if (this.rcBgReconnectTimer) { clearTimeout(this.rcBgReconnectTimer); this.rcBgReconnectTimer = null; }
+      if (this.rcBgWsTimer) { clearInterval(this.rcBgWsTimer); this.rcBgWsTimer = null; }
+      if (this.rcBgPingTimer) { clearInterval(this.rcBgPingTimer); this.rcBgPingTimer = null; }
+      this._rcBgPushBound = false;
+      if (this.rcBgWs) {
+        try { this.rcBgWs.close(); } catch (e) {}
+        try { if (typeof this.rcBgWs.destroy === 'function') this.rcBgWs.destroy(); } catch (e) {}
+        this.rcBgWs = null;
+      }
+      this.rcBgConnected = false;
+      this._pushRccwsStateToFg();
+    },
+
+    scheduleRccwsBgReconnect: function () {
+      if (!this.rcBgEnabled || this.rcBgManualStop || this.rcBgState === 'auth_error' || this.rcBgReconnectTimer) return;
+      var delays = [1000, 2000, 5000, 10000, 30000];
+      var delay = delays[Math.min(this.rcBgRetryIndex, delays.length - 1)];
+      this.rcBgRetryIndex += 1;
+      this.rcBgState = 'reconnecting';
+      var generation = this.rcBgGeneration;
+      var self = this;
+      this.rcBgReconnectTimer = setTimeout(function () {
+        self.rcBgReconnectTimer = null;
+        if (generation !== self.rcBgGeneration || self.rcBgManualStop || !self.rcBgEnabled) return;
+        self.startRccwsBackground();
+      }, delay);
+      this._pushRccwsStateToFg();
+    },
+
+    markRccwsBgConnected: function () {
+      if (this.rcBgConnectTimer) { clearTimeout(this.rcBgConnectTimer); this.rcBgConnectTimer = null; }
+      this.rcBgConnected = true;
+      this.rcBgState = 'connected';
+      this.rcBgStatusMessage = '';
+      this.rcBgRetryIndex = 0;
+      // 认领当前会话：bridge 重放 history/未答复 ask，未完 turn 继续推流
+      var sid = '';
+      try { sid = rcString((this.$rcBgDbase.read(RCCWS_DB_KEY) || {}).currentSession); } catch (e) {}
+      if (sid && this.rcBgWs) {
+        try { this.rcBgWs.send(JSON.stringify({ action: 'new_session', params: { session_id: sid, resume: true }, echo: 'bg_resume' })); } catch (e) {}
+      }
+      // 心跳保活
+      var self = this;
+      if (this.rcBgPingTimer) clearInterval(this.rcBgPingTimer);
+      this.rcBgPingTimer = setInterval(function () {
+        if (self.rcBgWs && self.rcBgConnected) {
+          try { self.rcBgWs.send(JSON.stringify({ action: 'ping', params: {}, echo: 'bg_ping' })); } catch (e) {}
+        }
+      }, 25000);
+      this._pushRccwsStateToFg();
+    },
+
+    pollRccwsBg: function () {
+      if (!this.rcBgWs) return;
+      var events = [];
+      try { events = this.rcBgWs.poll() || []; } catch (e) { return; }
+      this._consumeRccwsBgEvents(events);
+    },
+
+    _consumeRccwsBgEvents: function (events) {
+      if (!this.rcBgWs) return;
+      try {
+        for (var i = 0; i < (events ? events.length : 0); i++) {
+          this.handleRccwsBgEvent(events[i]);
+        }
+        var st = this.rcBgWs.getReadyState();
+        if (st === 1 && !this.rcBgConnected) {
+          this.markRccwsBgConnected();
+        } else if (st === 3 && this.rcBgConnected) {
+          this.rcBgConnected = false;
+          this._pushRccwsStateToFg();
+          this.scheduleRccwsBgReconnect();
+        }
+      } catch (e) {}
+    },
+
+    handleRccwsBgEvent: function (evt) {
+      if (!evt) return;
+      if (evt.type === 'open') { if (!this.rcBgConnected) this.markRccwsBgConnected(); return; }
+      if (evt.type === 'error') {
+        this.rcBgState = 'network_error';
+        this.rcBgStatusMessage = '后台 WebSocket 网络错误';
+        return;
+      }
+      if (evt.type === 'close') {
+        this.rcBgConnected = false;
+        var code = Number(evt.code) || 0;
+        if (code === 1008 || code === 4001 || code === 4003 || code === 401 || code === 403) {
+          this.rcBgState = 'auth_error';
+          this.rcBgStatusMessage = '服务端拒绝令牌';
+          this.rcBgManualStop = true;
+        } else {
+          this.rcBgState = 'network_error';
+          this.scheduleRccwsBgReconnect();
+        }
+        this._pushRccwsStateToFg();
+        return;
+      }
+      if (evt.type === 'message' && evt.data) {
+        var frame = rcParseFrame(evt.data);
+        if (frame) this._handleRccwsBgFrame(frame);
+      }
+    },
+
+    _handleRccwsBgFrame: function (frame) {
+      var type = rcString(frame.post_type);
+      // 前台开着：全量转发给页面，通知不推（进页时已清）
+      if (this._rcFgActive) {
+        if (typeof $falcon !== 'undefined') {
+          $falcon.trigger('rccws_bg_msg', { type: 'frame', frame: frame });
+        }
+        return;
+      }
+      // 后台独守：任务完成 / 等待确认 → 桌面通知
+      if (type === 'final') {
+        this.rcBgUnread += 1;
+        pushDesktopNotification(this, {
+          title: '✻ Claude 任务完成',
+          desc: rcString(frame.text).replace(/\s+/g, ' ').slice(0, 60) || '本轮已结束',
+          color: '#d97757',
+          route: 'rccws',
+          _mergeKey: 'rccws_' + rcString(frame.session_id)
+        });
+      } else if (type === 'ask') {
+        this.rcBgUnread += 1;
+        var isQuestion = rcString(frame.tool_name) === 'AskUserQuestion';
+        pushDesktopNotification(this, {
+          title: isQuestion ? '✻ Claude 在提问' : '✻ Claude 请求权限',
+          desc: rcString(frame.tool_name) + ' 等待确认',
+          color: '#e0b04b',
+          route: 'rccws',
+          _mergeKey: 'rccws_' + rcString(frame.session_id)
+        });
+      }
+    }
+  }
+};
+
 export {
   rccwsMixin,
   rcString,
@@ -498,5 +917,6 @@ export {
   rcMsgReadWindow,
   rcMsgPersist,
   RCCWS_DB_KEY,
+  RCCWS_BG_MODE_KEY,
   RCCWS_MAX_HISTORY
 };
