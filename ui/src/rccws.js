@@ -114,9 +114,9 @@ const rccwsMixin = {
   },
 
   methods: {
-    initRccwsBridge: function () {
-      var M = null;
-      try { M = require('bridge'); } catch (e) {}
+    initRccwsBridge: function (externalBridge) {
+      var M = externalBridge || null;
+      if (!M) { try { M = require('bridge'); } catch (e) {} }
       if (!M && typeof bridge !== 'undefined') M = bridge;
       if (M) {
         var actualM = M.default ? M.default : M;
@@ -180,6 +180,9 @@ const rccwsMixin = {
         this.rcWsState = 'network_error';
         this.rcStatusMessage = 'WebSocket 组件不可用';
         return;
+      }
+      if (!this.$rccwsFetch || !this.$rccwsFetch.WebSocket) {
+        this.initRccwsBridge();
       }
       this.rcDisconnect(false);
       var fullUrl = url + (url.indexOf('?') > -1 ? '&' : '?') + 'token=' + encodeURIComponent(rcString(this.rcToken).trim());

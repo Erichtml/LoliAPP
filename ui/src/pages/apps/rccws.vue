@@ -212,16 +212,29 @@ export default {
   mounted: function () {
     try { this.rcModal = weex.requireModule('modal'); } catch (e) {}
     var self = this;
-    setTimeout(function () {
-      self.initRccwsBridge();
+    var initialize = function (attempt) {
+      if (self._rccwsBridgeReady) return;
+      var M = null;
+      try { M = require('bridge'); } catch (e) {}
+      if (!M && typeof bridge !== 'undefined') M = bridge;
+      var actualM = M && M.default ? M.default : M;
+      if ((!actualM || !actualM.Fetch || !actualM.Fetch.WebSocket) && attempt < 8) {
+        self._rccwsBridgeInitTimer = setTimeout(function () { initialize(attempt + 1); }, 250);
+        return;
+      }
+      self._rccwsBridgeInitTimer = null;
+      self._rccwsBridgeReady = !!actualM;
+      self.initRccwsBridge(actualM);
       self.loadRccwsSettings();
       if (self.rcToken && self.rcWsUrl) {
         self.showSettings = false;
         setTimeout(function () { self.rcConnect(); }, 300);
       }
-    }, 500);
+    };
+    setTimeout(function () { initialize(0); }, 300);
   },
   beforeDestroy: function () {
+    if (this._rccwsBridgeInitTimer) { clearTimeout(this._rccwsBridgeInitTimer); this._rccwsBridgeInitTimer = null; }
     this.rcDisconnect();
   },
   methods: {
