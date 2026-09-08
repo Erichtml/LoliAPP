@@ -671,14 +671,20 @@ export const rccBgMixin = {
       } else if (payload.action === 'connect') {
         this.rcBgEnabled = true;
         this._writeBgMode(true);
-        // 前台把最新配置推过来（设置页可能刚改过地址/令牌）
-        if (d.wsUrl !== undefined || d.rcToken !== undefined) {
-          try {
-            var config = this.$rcBgDbase.read(RCCWS_DB_KEY) || {};
-            if (d.wsUrl) config.wsUrl = d.wsUrl;
-            if (d.rcToken !== undefined) config.token = d.rcToken;
-            this.$rcBgDbase.write(RCCWS_DB_KEY, config);
-          } catch (err) {}
+        // 前台把最新配置推过来（设置页可能刚改过地址/令牌）；有变化才落盘
+        var config = {};
+        try { config = this.$rcBgDbase.read(RCCWS_DB_KEY) || {}; } catch (err) {}
+        var cfgChanged = false;
+        if (d.wsUrl && config.wsUrl !== d.wsUrl) { config.wsUrl = d.wsUrl; cfgChanged = true; }
+        if (d.rcToken !== undefined && config.token !== d.rcToken) { config.token = d.rcToken; cfgChanged = true; }
+        if (cfgChanged) {
+          try { this.$rcBgDbase.write(RCCWS_DB_KEY, config); } catch (err) {}
+        }
+        // 连接健康且配置没变就不重启：每次打开页面都重建连接会让桥端 takeover
+        // 重放两轮（系统提示翻倍、未答复 ask 重发→重复通知）
+        if (this.rcBgConnected && !cfgChanged) {
+          this._pushRccwsStateToFg();
+          return;
         }
         this.startRccwsBackground();
       } else if (payload.action === 'disconnect') {
@@ -945,6 +951,20 @@ export const rccBgMixin = {
       } else if (type === 'turn_aborted') {
         this._markRccwsSess(rcString(frame.session_id), { running: false });
       } else if (type === 'ask') {
+        // 重连 resume 时桥端会重发未答复的 ask：同一 ask_id 只提醒一次，
+        // 否则每次网络抖动/重连都重复弹「请求权限」
+        var askId = rcString(frame.ask_id);
+        if (askId && this._rcSeenAsks && this._rcSeenAsks[askId]) return;
+        if (askId) {
+          if (!this._rcSeenAsks) this._rcSeenAsks = {};
+          var seen = this._rcSeenAsks;
+          seen[askId] = Date.now();
+          var keys = Object.keys(seen);
+          if (keys.length > 50) {
+            keys.sort(function (a, b) { return seen[a] - seen[b]; });
+            for (var dk = 0; dk < keys.length - 50; dk++) delete seen[keys[dk]];
+          }
+        }
         this.rcBgUnread += 1;
         this._markRccwsSess(rcString(frame.session_id), {}, true);
         var isQuestion = rcString(frame.tool_name) === 'AskUserQuestion';

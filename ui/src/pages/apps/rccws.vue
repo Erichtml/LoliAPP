@@ -35,8 +35,15 @@
             </div>
           </div>
 
-          <!-- Claude 回复：全宽会话块（CC 终端风格，无气泡） -->
-          <div v-else-if="m.role === 'cc'" class="cc-block">
+          <!-- 工作过程分割线：折叠一轮的工具/中间分析，点击展开（元素在分割线上方） -->
+          <div v-else-if="m.role === 'workdiv'" class="work-div" @click="toggleWorkdiv(m)">
+            <div class="work-div-line"></div>
+            <text class="work-div-txt">{{ workDivLabel(m) }}</text>
+            <div class="work-div-line"></div>
+          </div>
+
+          <!-- Claude 回复：全宽会话块（CC 终端风格，无气泡）；被折叠的中间块不渲染 -->
+          <div v-else-if="m.role === 'cc' && !m._collapsed" class="cc-block">
             <div class="cc-head">
               <text class="cc-glyph">●</text>
               <text class="cc-name">Claude</text>
@@ -70,8 +77,8 @@
             <text class="cc-meta" v-if="m.meta">{{ m.meta }}</text>
           </div>
 
-          <!-- 工具调用：左对齐工具条（名称 · 摘要，单行截断） -->
-          <div v-else-if="m.role === 'tool'" class="tool-block">
+          <!-- 工具调用：左对齐工具条（名称 · 摘要，单行截断）；折叠时不渲染 -->
+          <div v-else-if="m.role === 'tool' && !m._collapsed" class="tool-block">
             <text class="tool-glyph">{{ toolGlyphOf(m.text) }}</text>
             <text class="tool-line">{{ m.text }}</text>
           </div>
@@ -117,9 +124,17 @@
           </div>
         </div>
 
-        <div v-if="msgs.length === 0" class="empty-hint">
+        <div v-if="msgs.length === 0 && rcLoadingSession" class="empty-hint">
+          <text class="empty-glyph empty-glyph-spin">◌</text>
+          <text class="empty-t">正在加载会话记录…</text>
+        </div>
+        <div v-else-if="msgs.length === 0" class="empty-hint">
           <text class="empty-glyph">●</text>
           <text class="empty-t">{{ emptyHintText }}</text>
+        </div>
+        <!-- 本地已上屏、云端补拉进行中：底部细提示 -->
+        <div v-if="rcLoadingSession && msgs.length > 0" class="sync-row">
+          <text class="sync-txt">◌ 正在同步云端记录…</text>
         </div>
         <text class="anchor" ref="msgBottomAnchor"></text>
       </scroller>
@@ -259,6 +274,7 @@ export default {
       msgs: [],
       turnRunning: false,
       streamingMsg: null,
+      rcLoadingSession: false, // 切会话/重连后云端补拉中：给显式等待提示
       rcSessionsLoading: false,
       rcModal: null,
       askMap: {},
@@ -351,6 +367,8 @@ export default {
     },
     onSendText: function (text) {
       if (!this.rcWsConnected || !this.rcSessionId) { this.rcToast('先连接并新建会话'); return; }
+      // 上一轮是异常截断（底部开放分割线）：发新消息时把它折叠掉
+      this.collapseOpenDivAtBottom();
       this.pushMsg('user', { text: text });
       this.turnRunning = true;
       // 首条消息即会话标题（单行、截 24 字），列表不再只显示 ID
@@ -484,12 +502,19 @@ export default {
       }
     },
     onRccwsDisconnected: function () {
+      if (this.turnRunning) this.insertOpenWorkdiv(); // 生成中断线：连接断了，本轮没有总结
       this.turnRunning = false;
       this.streamingMsg = null;
+      this.rcLoadingSession = false;
     },
     onRccwsRequestTimeout: function (action) {
       this.pushSys(action + ' 请求超时');
-      if (action === 'send') { this.turnRunning = false; this.streamingMsg = null; }
+      if (action === 'send') {
+        this.insertOpenWorkdiv();
+        this.turnRunning = false;
+        this.streamingMsg = null;
+      }
+      this.rcLoadingSession = false;
     },
 
     // ===== 会话管理 =====
@@ -497,6 +522,9 @@ export default {
       if (!this.rcWsConnected) { this.rcToast('请先连接服务器'); return; }
       this.sessionListOpen = false; // 抽屉收起，回到对话
       var sid = rcShortId(Date.now());
+      this.streamingMsg = null; // 同 onPickSession：旧会话的流式块不能带进新会话
+      this.turnRunning = false;
+      this.rcLoadingSession = false; // 新会话没有拉数据过程
       this.rcSessionId = sid;
       this.rememberSession(sid);
       this.rcSend('new_session', { session_id: sid, permission_mode: this.permModeParam(), channel: this.rcChannel || undefined });
@@ -514,6 +542,10 @@ export default {
       if (sid === this.rcSessionId) { this.sessionListOpen = false; return; }
       this.sessionListOpen = false; // 选中即收抽屉
       this.saveLocalMessages();
+      // 关键：流式块/轮次状态是「当前会话」的，切走必须一起清——
+      // 否则新会话的 delta 会追加进旧会话的游离消息对象，两轮正文串页
+      this.streamingMsg = null;
+      this.turnRunning = false; // 新会话若还在跑，session_ready(turn_active) 会置回
       this.rcSessionId = sid;
       this.rememberSession(sid);
       this.markSessRead(sid); // 打开会话 = 未读清零
@@ -524,14 +556,18 @@ export default {
       this.msgHasOlder = false;
       this.msgStartShard = 0;
       this.msgEndShard = -1;
-      // 先渲染本地历史（若存在），再等服务端 resume/history 补推
+      // 先渲染本地历史（若存在），再等服务端 resume/history 补推；
+      // 补拉期间给显式等待提示，避免误以为没有数据
       var hasLocal = this.loadLocalMessages(sid);
+      this.rcLoadingSession = true;
       if (!hasLocal) this.pushSys('正在恢复会话 ' + sid);
       this.scrollBottom();
     },
     onDropSessionClick: function () {
       if (!this.rcWsConnected || !this.rcSessionId) { this.rcToast('无活动会话'); return; }
       this.rcSend('drop_session', { session_id: this.rcSessionId });
+      this.streamingMsg = null;
+      this.turnRunning = false;
       this.msgs = [];
       this.askMap = {};
       this.selChoices = [];
@@ -590,7 +626,7 @@ export default {
       if (!this.$rccwsDbase) return;
       try { this.$rccwsDbase.write(RCCWS_SESS_STATE_KEY, this.rcSessState); } catch (e) {}
     },
-    setSessState: function (sid, patch, clearUnread) {
+    setSessState: function (sid, patch, clearUnread, bumpUnread) {
       if (!sid) return;
       var cur = this.rcSessState[sid] || { running: false, unread: 0, lastText: '', lastTime: 0, title: '' };
       var e = Object.assign({}, cur);
@@ -598,6 +634,7 @@ export default {
       if (patch && patch.title !== undefined && patch.title && !e.title) e.title = patch.title;
       if (patch && patch.lastText !== undefined) { e.lastText = patch.lastText; e.lastTime = Date.now(); }
       if (clearUnread) e.unread = 0;
+      else if (bumpUnread) e.unread = (parseInt(e.unread, 10) || 0) + 1; // 非当前会话跑完/提问：涨未读
       var st = Object.assign({}, this.rcSessState);
       st[sid] = e;
       this.rcSessState = st;
@@ -611,7 +648,8 @@ export default {
     // ===== 消息渲染辅助 =====
     pushMsg: function (role, fields) {
       msgSeq += 1;
-      var m = Object.assign({ id: 'm' + msgSeq, role: role, time: Date.now() }, fields || {});
+      // _collapsed/_expanded 预置（Vue2 后加 key 不响应）：折叠状态切换要用
+      var m = Object.assign({ id: 'm' + msgSeq, role: role, time: Date.now(), _collapsed: false, _expanded: false }, fields || {});
       this.msgs.push(m);
       this.scrollBottom();
       this.scheduleMsgSave();
@@ -650,6 +688,9 @@ export default {
       for (var i = 0; i < this.msgs.length; i++) {
         var m = this.msgs[i];
         if (!m || m._saved) continue;
+        // sys 行（已连接/会话就绪/补推 N 条…）是连接过程的瞬时提示，不落盘；
+        // workdiv 是本地派生的折叠分割线，重开时重新推导，也不落盘
+        if (m.role === 'sys' || m.role === 'workdiv') { m._saved = true; continue; }
         var s = rcNormalizeMsgForStore(m);
         if (s) {
           fresh.push(s);
@@ -686,12 +727,20 @@ export default {
         uniq.push(mm);
       }
       list = uniq;
+      // 历史版本存进过 sys 提示行：载入时一并滤掉，把存量垃圾清干净
+      var nonSys = [];
+      for (var w = 0; w < list.length; w++) {
+        if ((list[w] || {}).role === 'sys') continue;
+        nonSys.push(list[w]);
+      }
+      list = nonSys;
       msgSeq += list.length;
       for (var i = 0; i < list.length; i++) {
         var m = list[i] || {};
         // _saved：这些条目本就来自本地存储，保存时跳过（追加式只写新增）
-        this.msgs.push(Object.assign({ id: 'm' + (msgSeq - list.length + i + 1), role: 'sys', _saved: true }, m));
+        this.msgs.push(Object.assign({ id: 'm' + (msgSeq - list.length + i + 1), role: 'sys', _saved: true, _collapsed: false, _expanded: false }, m));
       }
+      this.applyCollapseOnLoad();
       return true;
     },
     onLoadOlderMessages: function () {
@@ -705,11 +754,12 @@ export default {
       var older = win.messages;
       var injected = [];
       for (var i = 0; i < older.length; i++) {
-        var m = Object.assign({ id: 'h' + Date.now() + '_' + i, role: 'sys', _saved: true }, older[i]);
+        var m = Object.assign({ id: 'h' + Date.now() + '_' + i, role: 'sys', _saved: true, _collapsed: false, _expanded: false }, older[i]);
         injected.push(m);
       }
       this.msgs = injected.concat(this.msgs);
       msgSeq += older.length;
+      this.applyCollapseOnLoad();
       this.msgStartShard = win.startShard;
       // 注意：msgEndShard（追加尾部）不动——翻页窗口的 endShard 比尾部旧，
       // 回写会把追加位置倒退到老分片，造成覆盖写
@@ -788,12 +838,19 @@ export default {
       var type = rcString(frame.post_type);
       var sid = rcString(frame.session_id);
       if (sid && this.rcSessionId && sid !== this.rcSessionId) {
-        // 非当前会话事件：忽略（只保留 echo 应答）
-        if (!frame.echo) return;
+        // 非当前会话事件：不进消息区，但同步列表标记——
+        // 否则看着 B 时 A 跑完了，A 的「运行中」永远不灭、「未读」不涨
+        if (!frame.echo) {
+          this.syncSessStateFromFrame(sid, type, frame);
+          return;
+        }
       }
       switch (type) {
         case 'session_ready': this.onSessionReady(frame); break;
-        case 'session_queued': this.pushSys('排队中，前方 ' + rcString(frame.position) + ' 人'); break;
+        case 'session_queued':
+          this.rcLoadingSession = false; // 排队等待（系统行已明示）
+          this.pushSys('排队中，前方 ' + rcString(frame.position) + ' 人');
+          break;
         case 'sessions': this.onSessionsList(frame); break;
         case 'channels': this.onChannels(frame); break;
         case 'model_ack':  // set_model 回执：applied=false 表示进程未起，下次启动生效
@@ -810,6 +867,7 @@ export default {
           this.turnRunning = false;
           this.sealStreaming();
           this.setSessState(sid || this.rcSessionId, { running: false });
+          this.insertOpenWorkdiv(); // 截断没有总结：底部开放分割线，默认不折叠
           this.pushSys('已中断（' + rcString(frame.reason) + '）');
           break;
         case 'ask': this.onAsk(frame); break;
@@ -826,7 +884,11 @@ export default {
         case 'session_closed':
           this.pushSys('会话已关闭（' + rcString(frame.reason) + '）');
           this.setSessState(sid || this.rcSessionId, { running: false });
-          if (sid === this.rcSessionId) { this.turnRunning = false; this.sealStreaming(); }
+          if (sid === this.rcSessionId) {
+            this.turnRunning = false;
+            this.sealStreaming();
+            this.insertOpenWorkdiv();
+          }
           break;
         case 'pong': break;
         default:
@@ -834,6 +896,23 @@ export default {
           if (frame.echo) this.rcClearPendingEcho(frame.echo);
       }
       if (frame.echo) this.rcClearPendingEcho(frame.echo);
+    },
+
+    // 非当前会话的帧：只更新抽屉列表的运行中/未读标记（与后台引擎 _markRccwsSess 对齐）。
+    // 这些会话没被看着：final/ask 要「涨未读」，不是清零——清零只在 markSessRead（点开时）
+    syncSessStateFromFrame: function (sid, type, frame) {
+      if (type === 'final') {
+        this.setSessState(sid, {
+          running: false,
+          lastText: rcString(frame.text).replace(/\s+/g, ' ').slice(0, 60) || '本轮已结束'
+        }, false, true);
+      } else if (type === 'turn_aborted' || type === 'session_closed') {
+        this.setSessState(sid, { running: false });
+      } else if (type === 'delta' || type === 'tool_activity' || type === 'thinking') {
+        this.setSessState(sid, { running: true });
+      } else if (type === 'ask') {
+        this.setSessState(sid, {}, false, true);
+      }
     },
 
     onSessionsList: function (frame) {
@@ -875,6 +954,7 @@ export default {
     onSessionReady: function (frame) {
       this.turnRunning = false;
       this.streamingMsg = null;
+      this.rcLoadingSession = false; // 历史/补推帧在 ready 之前已到齐
       // 以 CLI 实际权限等级为准同步开关（接管别的客户端开过的会话）
       if (frame.permission_mode) {
         var bypass = frame.permission_mode === 'bypassPermissions';
@@ -896,6 +976,9 @@ export default {
         this.turnRunning = true;
         this.setSessState(rcString(frame.session_id) || this.rcSessionId, { running: true });
         this.pushSys('上一轮还在跑，等它结束或点停止');
+      } else {
+        // 无活动轮：盘上/补推留下的无总结尾巴是真正的截断，补开放分割线
+        this.insertOpenWorkdiv();
       }
       this.pushSys('会话就绪' + (frame.model ? '（' + rcString(frame.model) + '）' : ''));
       this.saveRccwsSettings();
@@ -947,6 +1030,7 @@ export default {
       }
       if (newCount > 0) this.pushSys('补推 ' + newCount + ' 条离线消息');
       this.saveLocalMessages();
+      this.applyCollapseOnLoad(); // 补推的整轮同样按轮折叠
     },
 
     onDelta: function (frame) {
@@ -982,6 +1066,120 @@ export default {
     },
 
     // 封口当前输出块：工具/提问之后的新正文要落到新块里（还原"正文↔工具"交替节奏）
+    // ===== 工作过程折叠（CC 风格：一轮 = 工具/中间分析 + 最终总结）=====
+    // 轮的边界 = user 消息；一轮内除最后总结块外的 tool/cc 折进分割线，
+    // ask/sys 卡片保持可见。折叠 = v-if 卸载元素，展开 = 重新渲染。
+    processTurnAt: function (summary, endMs) {
+      if (!summary || summary.role !== 'cc') return;
+      var msgs = this.msgs;
+      var si = msgs.indexOf(summary);
+      if (si < 0) return;
+      var i = si - 1, count = 0, first = null, hasDiv = false;
+      while (i >= 0) {
+        var p = msgs[i];
+        if (!p) { i--; continue; }
+        if (p.role === 'workdiv' || p.role === 'user' || p.role === 'ask') break;
+        if (p.role === 'tool' || p.role === 'cc') {
+          hasDiv = hasDiv || !!p._collapsed; // 已折叠过（重入不重复插线）
+          if (!first) first = p;
+          count += 1;
+        }
+        i--;
+      }
+      if (count === 0 || hasDiv) return;
+      for (var j = i + 1; j < si; j++) {
+        var mm = msgs[j];
+        if (mm && (mm.role === 'tool' || mm.role === 'cc')) mm._collapsed = true;
+      }
+      var ms = (endMs && first && first.time) ? Math.max(0, endMs - first.time) : 0;
+      this.msgs.splice(si, 0, {
+        id: 'w' + Date.now() + '_' + si, role: 'workdiv',
+        count: count, ms: ms, time: summary.time || Date.now(),
+        _expanded: false, _collapsed: false, _saved: false
+      });
+    },
+    // 异常截断（中断/断线/超时，没有总结）：底部插开放分割线，默认不折叠；
+    // 用户发下一条消息时 collapseOpenDivAtBottom 把它收起来
+    insertOpenWorkdiv: function () {
+      var msgs = this.msgs;
+      var k = msgs.length - 1;
+      while (k >= 0 && (!msgs[k] || msgs[k].role === 'sys')) k--; // 跳过尾部系统行
+      if (k < 0) return;
+      var last = msgs[k];
+      // 正常完结的轮尾部是 done 总结块（已被 processTurnAt 折叠）或 user：不用插
+      if (last.role === 'cc' && last.state === 'done') return;
+      if (last.role === 'user' || last.role === 'ask' || last.role === 'workdiv') return;
+      var i = k, count = 0, first = null;
+      while (i >= 0) {
+        var p = msgs[i];
+        if (!p) { i--; continue; }
+        if (p.role === 'user' || p.role === 'ask' || p.role === 'workdiv') break;
+        if (p.role === 'tool' || p.role === 'cc') { if (!first) first = p; count += 1; }
+        i--;
+      }
+      if (count === 0) return;
+      var ms = first && first.time ? Date.now() - first.time : 0;
+      this.msgs.splice(k + 1, 0, {
+        id: 'w' + Date.now(), role: 'workdiv',
+        count: count, ms: ms, time: Date.now(),
+        _expanded: true, _collapsed: false, _saved: false
+      });
+    },
+    // 折叠底部的开放分割线（发新消息时调用）
+    collapseOpenDivAtBottom: function () {
+      var msgs = this.msgs;
+      for (var i = msgs.length - 1; i >= 0; i--) {
+        var m = msgs[i];
+        if (!m || m.role === 'sys') continue;
+        if (m.role === 'workdiv' && m._expanded) {
+          for (var j = i - 1; j >= 0; j--) {
+            var p = msgs[j];
+            if (!p) continue;
+            if (p.role === 'user' || p.role === 'workdiv' || p.role === 'ask') break;
+            if (p.role === 'tool' || p.role === 'cc') p._collapsed = true;
+          }
+          m._expanded = false;
+        }
+        break; // 只处理最底部的非系统元素
+      }
+    },
+    // 打开/翻页加载后：每轮尾块是已完结 cc 的，统一折叠中间过程。
+    // 注意不在这里插开放分割线——resume 时 turn 是否还在跑要等 session_ready
+    // 才知道，活轮中途插线会把它截成两段
+    applyCollapseOnLoad: function () {
+      var msgs = this.msgs;
+      for (var i = 0; i < msgs.length; i++) {
+        var m = msgs[i];
+        if (!m || m.role !== 'cc' || m.state !== 'done') continue;
+        var next = msgs[i + 1];
+        // 轮尾判定：后面是 user/workdiv/ask 或已到数组末尾
+        if (!next || next.role === 'user' || next.role === 'workdiv') this.processTurnAt(m, m.time);
+      }
+    },
+    toggleWorkdiv: function (d) {
+      var msgs = this.msgs;
+      var di = msgs.indexOf(d);
+      if (di < 0) return;
+      var expand = !d._expanded;
+      for (var i = di - 1; i >= 0; i--) {
+        var p = msgs[i];
+        if (!p) continue;
+        if (p.role === 'user' || p.role === 'workdiv') break;
+        if (p.role === 'tool' || p.role === 'cc') p._collapsed = !expand;
+      }
+      d._expanded = expand;
+      this.scrollBottom();
+    },
+    workDivLabel: function (m) {
+      var parts = ['工作过程'];
+      if (m.count > 0) parts.push(m.count + ' 步');
+      if (m.ms >= 1000) {
+        var s = Math.round(m.ms / 1000);
+        parts.push(s >= 60 ? Math.floor(s / 60) + ' 分 ' + (s % 60) + ' 秒' : s + ' 秒');
+      }
+      return parts.join(' · ') + (m._expanded ? ' ▾' : ' ▸');
+    },
+
     sealStreaming: function () {
       var m = this.streamingMsg;
       if (!m) return;
@@ -1007,10 +1205,13 @@ export default {
         if (!this.streamingMsg.text) this.streamingMsg.text = text; // 纯思考块没等到正文：回填结果
         this.streamingMsg.state = frame.is_error ? 'error' : 'done';
         this.streamingMsg.meta = this.fmtUsage(frame);
+        var summary = this.streamingMsg;
         this.streamingMsg = null;
+        this.processTurnAt(summary, Date.now()); // 本轮正常结束：折叠中间过程，只留总结
       } else if (text) {
         // 全程无 delta 的轮次：整块补显
-        this.pushMsg('cc', { text: text, state: frame.is_error ? 'error' : 'done', meta: this.fmtUsage(frame) });
+        var blk = this.pushMsg('cc', { text: text, state: frame.is_error ? 'error' : 'done', meta: this.fmtUsage(frame) });
+        this.processTurnAt(blk, Date.now());
       }
       this.saveLocalMessages();
     },
@@ -1165,6 +1366,17 @@ export default {
 
 .msg-scroll { flex: 1; min-height: 0; padding: 14px 20px; }
 .anchor { height: 1px; font-size: 1px; }
+
+/* 加载/同步提示 */
+.sync-row { flex-direction: row; justify-content: center; padding: 8px 0; }
+.sync-txt { color: #87837b; font-size: 11px; }
+.empty-glyph-spin { color: #87837b; }
+
+/* 工作过程分割线（折叠一轮的工具/中间分析） */
+.work-div { flex-direction: row; align-items: center; margin-top: 4px; margin-bottom: 12px; padding: 6px 0; }
+.work-div:active { opacity: 0.65; }
+.work-div-line { flex: 1; height: 1px; background-color: #3a3833; }
+.work-div-txt { color: #87837b; font-size: 11px; margin-left: 10px; margin-right: 10px; }
 
 /* 加载更早历史 */
 .load-more-wrap { flex-direction: row; justify-content: center; margin-top: 4px; margin-bottom: 12px; }
