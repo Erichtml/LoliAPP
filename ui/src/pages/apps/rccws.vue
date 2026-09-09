@@ -1641,10 +1641,11 @@ export default {
 .rail-item { width: 44px; height: 44px; border-radius: 22px; justify-content: center; align-items: center; background-color: #2c2a27; margin-bottom: 10px; }
 .rail-item:active { background-color: #383530; }
 .rail-active { background-color: #d97757; }
-/* CC 图标角标：绿点 = 有轮在跑；红点 = 有跑完未看的（带完成数）。都收在
-   图标边界内——Weex 默认裁剪子元素，外溢摆位会被切掉 */
-.rail-dot { position: absolute; right: 3px; bottom: 3px; width: 10px; height: 10px; border-radius: 5px; background-color: #7bc96f; }
-.rail-badge { position: absolute; right: 1px; bottom: 1px; min-width: 16px; height: 16px; border-radius: 8px; background-color: #e0554d; justify-content: center; align-items: center; padding-left: 4px; padding-right: 4px; }
+/* CC 图标角标：绿点 = 有轮在跑；红点 = 有跑完未看的（带完成数）。
+   内缩量按圆角几何算：44px 方块、radius 22 的圆角弧线会穿过角落——
+   10px 圆点需 ≥5px 内缩（取 6），16px 角标需 ≥4.1px（取 5），否则被裁 */
+.rail-dot { position: absolute; right: 6px; bottom: 6px; width: 10px; height: 10px; border-radius: 5px; background-color: #7bc96f; }
+.rail-badge { position: absolute; right: 5px; bottom: 5px; min-width: 16px; height: 16px; border-radius: 8px; background-color: #e0554d; justify-content: center; align-items: center; padding-left: 4px; padding-right: 4px; }
 .rail-badge-txt { color: #ffffff; font-size: 9px; }
 .rail-txt { color: #f0eee8; font-size: 13px; font-weight: 600; }
 .rail-spacer { flex: 1; }
