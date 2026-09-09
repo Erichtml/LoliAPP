@@ -226,6 +226,7 @@
 
 <script>
 import { openKeyboard } from '../../res/base.js'
+import { nearbyShops } from '../../res/mtwaimai.js'
 
 export default {
   name: 'foods',
@@ -386,7 +387,37 @@ export default {
         resolve(this.parseOrRaw(text))
       })
     },
+    // 直连适配：bridge Fetch → 原始响应文本（供 mtwaimai.js 直连美团用）
+    async mtFetchText (url, opts) {
+      if (!this.Fetch) this.initBridge()
+      if (!this.Fetch) throw new Error('网络模块未就绪')
+      const res = await this.Fetch.fetch(url, {
+        method: (opts && opts.method) || 'GET',
+        headers: (opts && opts.headers) || {},
+        body: (opts && opts.body) || '',
+        timeout: (opts && opts.timeout) || 30
+      })
+      if (!res) return ''
+      if (typeof res.text === 'function') return await res.text()
+      if (typeof res.text === 'string') return res.text
+      if (typeof res.body === 'string') return res.body
+      if (res.data && typeof res.data === 'object') return JSON.stringify(res.data)
+      return String(res.data || '')
+    },
     async loadShops () {
+      // 直连优先：设备端 H5guard 签名直调美团（不走中转）；失败自动回退中转
+      try {
+        const list = await nearbyShops(this.mtFetchText.bind(this), 39.923889, 116.5275, 20)
+        if (list && list.length) {
+          this.shops = list
+          this.locLabel = '北京'
+          this.shopsTip = '共 ' + this.shops.length + ' 家（直连）'
+          return
+        }
+      } catch (e) {}
+      await this.loadShopsRelay()
+    },
+    async loadShopsRelay () {
       const data = await this.fetch('/api/shops?lat=39.923889&lng=116.5275&page=1', {}, true)
       let list = (data && String(data.code) === '0') ? data.data : null
       if (list && !Array.isArray(list) && Array.isArray(list.shops)) list = list.shops
