@@ -108,6 +108,17 @@
               <text class="load-more-txt">加载更多 ({{ messages.length - displayCount }})</text>
             </div>
           </div>
+          <!-- 本地记录已全部展开：向服务器（NapCat）继续拉更早的消息 -->
+          <div v-else-if="currentChat && !historyNoMore" class="load-more-wrap" @click="pullOlderHistory">
+            <div class="load-more-btn">
+              <text class="load-more-txt">{{ historyPulling ? '正在同步...' : '同步更早消息' }}</text>
+            </div>
+          </div>
+          <div v-else-if="currentChat && historyPulling" class="load-more-wrap">
+            <div class="load-more-btn">
+              <text class="load-more-txt">正在同步...</text>
+            </div>
+          </div>
 
           <div v-for="(m, i) in displayedMessages" :key="messageRenderKey(m, i)">
             <div v-if="shouldShowTimeSeparator(m, i)" class="msg-time-separator">
@@ -118,11 +129,15 @@
               <text class="msg-tip-txt">{{ m.text }}</text>
             </div>
             <div v-if="!m.isTip" :class="['msg-wrapper', m.isSelf ? 'msg-self' : 'msg-other', isMessageGroupContinuation(m, i) ? 'msg-group-continuation' : '', isMessageGroupContinuation(displayedMessages[i + 1], i + 1) ? 'msg-group-previous' : '']">
-            <div class="msg-av-wrap" v-if="!m.isSelf" :class="isMessageGroupContinuation(m, i) ? 'msg-av-hidden' : ''" @click="openPrivateChatFromMessage(m)">
+            <div class="msg-av-wrap" v-if="!m.isSelf" :class="isMessageGroupContinuation(m, i) ? 'msg-av-hidden' : ''" @click="openMemberCard(m)">
               <image class="msg-av-img" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + m.senderId + '&s=640'"></image>
             </div>
             <div :class="['msg-content', m.isSelf ? 'msg-content-self' : 'msg-content-other']">
-              <text class="msg-sender" v-if="!m.isSelf && currentChat.type === 'group' && !isMessageGroupContinuation(m, i)">{{ m.senderName }}</text>
+              <div class="msg-sender-row" v-if="!m.isSelf && currentChat.type === 'group' && !isMessageGroupContinuation(m, i)">
+                <text class="msg-sender">{{ m.senderName }}</text>
+                <text v-if="msgRoleBadge(m)" :class="['msg-role-badge', msgRoleBadge(m).cls]">{{ msgRoleBadge(m).text }}</text>
+                <text v-if="msgTitleChip(m)" class="msg-title-chip">{{ msgTitleChip(m) }}</text>
+              </div>
               
               <div :class="[
                     'msg-bubble', 
@@ -324,11 +339,23 @@
 
     <div v-if="showChatSettings && currentChat" class="modal-overlay">
       <div class="modal-box modal-box-small">
-        <text class="modal-title">会话提示设置</text>
+        <text class="modal-title">会话设置</text>
         <div class="modal-field">
           <text class="field-label">当前会话</text>
           <div class="field-input">
             <text class="field-input-txt">{{ currentChat.name }}</text>
+          </div>
+        </div>
+        <div class="modal-field">
+          <text class="field-label">聊天记录</text>
+          <div class="field-input" @click="backfillCurrentChat">
+            <text class="field-input-txt">{{ historyPulling ? '正在对比服务器记录...' : '补齐最近缺失的消息' }}</text>
+          </div>
+        </div>
+        <div class="modal-field" v-if="currentChat.type === 'group'">
+          <text class="field-label">群成员</text>
+          <div class="field-input" @click="openGroupMemberList">
+            <text class="field-input-txt">{{ groupMembersLoading ? '正在获取成员...' : '查看群成员（角色 / 头衔）' }}</text>
           </div>
         </div>
         <div class="modal-field">
@@ -355,6 +382,88 @@
         </div>
         <div class="modal-btns">
           <div class="modal-btn modal-btn-secondary" @click="showChatSettings = false">
+            <text class="modal-btn-txt">关闭</text>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 群成员列表 -->
+    <div v-if="showMemberList && currentChat" class="modal-overlay" @click="closeGroupMemberList">
+      <div class="modal-box member-list-modal" @click.stop="">
+        <text class="modal-title">{{ currentChat.name }} · 群成员</text>
+        <div class="member-tabs">
+          <div :class="['member-tab', memberListFilter === 'all' ? 'member-tab-active' : '']" @click="memberListFilter = 'all'">
+            <text :class="['member-tab-txt', memberListFilter === 'all' ? 'member-tab-txt-active' : '']">全部</text>
+          </div>
+          <div :class="['member-tab', memberListFilter === 'owner' ? 'member-tab-active' : '']" @click="memberListFilter = 'owner'">
+            <text :class="['member-tab-txt', memberListFilter === 'owner' ? 'member-tab-txt-active' : '']">群主</text>
+          </div>
+          <div :class="['member-tab', memberListFilter === 'admin' ? 'member-tab-active' : '']" @click="memberListFilter = 'admin'">
+            <text :class="['member-tab-txt', memberListFilter === 'admin' ? 'member-tab-txt-active' : '']">管理</text>
+          </div>
+          <div class="member-tab-spacer"></div>
+          <div class="member-refresh" @click="refreshGroupMembers">
+            <text class="member-refresh-txt">{{ groupMembersLoading ? '...' : '刷新' }}</text>
+          </div>
+        </div>
+        <scroller class="member-list-scroll">
+          <div v-for="u in memberRows" :key="'mem_' + u.user_id" class="member-row" @click="openMemberCardByUser(u)">
+            <image class="member-av" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + u.user_id + '&s=640'"></image>
+            <div class="member-main">
+              <text class="member-name">{{ u.card || u.nickname || u.user_id }}</text>
+              <text class="member-sub">{{ u.user_id + (u.title ? ' · ' + u.title : '') }}</text>
+            </div>
+            <text v-if="u.role === 'owner'" class="member-role member-role-owner">群主</text>
+            <text v-else-if="u.role === 'admin'" class="member-role member-role-admin">管理</text>
+          </div>
+          <div v-if="memberRows.length === 0" class="empty-hint">
+            <text class="empty-t">{{ groupMembersLoading ? '正在获取成员...' : '暂无成员数据' }}</text>
+          </div>
+        </scroller>
+        <div class="modal-btns">
+          <div class="modal-btn modal-btn-secondary" @click="closeGroupMemberList">
+            <text class="modal-btn-txt">关闭</text>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 成员卡片（角色/头衔/管理操作） -->
+    <div v-if="selectedMember" class="modal-overlay" @click="closeMemberCard">
+      <div class="modal-box modal-box-small" @click.stop="">
+        <div class="memcard-head">
+          <image class="memcard-av" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + selectedMember.userId + '&s=640'"></image>
+          <div class="memcard-head-main">
+            <text class="memcard-name">{{ selectedMember.name }}</text>
+            <text class="memcard-sub">QQ {{ selectedMember.userId }} · {{ memberRoleText(selectedMember.role) + (selectedMember.title ? ' · ' + selectedMember.title : '') }}</text>
+          </div>
+        </div>
+        <div class="memcard-grid">
+          <div class="memcard-btn" @click="memberCardAt">
+            <text class="memcard-btn-txt">@Ta</text>
+          </div>
+          <div class="memcard-btn" v-if="!selectedMember.isSelf" @click="memberCardPrivate">
+            <text class="memcard-btn-txt">私聊</text>
+          </div>
+          <div class="memcard-btn" v-if="selectedMember.canSetCard" @click="memberCardCard">
+            <text class="memcard-btn-txt">改名片</text>
+          </div>
+          <div class="memcard-btn" v-if="selectedMember.canSetTitle" @click="memberCardTitle">
+            <text class="memcard-btn-txt">设头衔</text>
+          </div>
+        </div>
+        <div class="memcard-grid" v-if="selectedMember.canOperate">
+          <text class="memcard-sec-label">禁言</text>
+          <div class="memcard-btn" @click="memberCardMute(600)"><text class="memcard-btn-txt">10分钟</text></div>
+          <div class="memcard-btn" @click="memberCardMute(3600)"><text class="memcard-btn-txt">1小时</text></div>
+          <div class="memcard-btn" @click="memberCardMute(86400)"><text class="memcard-btn-txt">1天</text></div>
+          <div :class="['memcard-btn', memberCardConfirmKick ? 'memcard-btn-danger' : '']" @click="memberCardKick">
+            <text class="memcard-btn-txt">{{ memberCardConfirmKick ? '确认踢出?' : '踢出' }}</text>
+          </div>
+        </div>
+        <div class="modal-btns">
+          <div class="modal-btn modal-btn-secondary" @click="closeMemberCard">
             <text class="modal-btn-txt">关闭</text>
           </div>
         </div>
@@ -903,6 +1012,24 @@ export default {
     toggleCurrentChatRelayPush: function () {
       if (!this.currentChat) return;
       this.toggleRelayPushForChat(this.currentChat.type, this.currentChat.id);
+    },
+    // 手动补齐：从服务器拉最近记录，与本地对比后补充缺失部分
+    backfillCurrentChat: function () {
+      if (!this.currentChat) return;
+      if (this.historyPulling) return;
+      this.backfillChatHistory(this.currentChat.type, this.currentChat.id);
+    },
+    // 群成员列表（角色 / 头衔 / 管理操作入口）
+    openGroupMemberList: function () {
+      if (!this.currentChat || this.currentChat.type !== 'group') return;
+      this.showChatSettings = false;
+      this.memberListFilter = 'all';
+      this.showMemberList = true;
+      this.ensureGroupMembers(this.currentChat.id);
+    },
+    closeGroupMemberList: function () {
+      this.showMemberList = false;
+      this.memberListFilter = 'all';
     },
     formatCurrentChatSubtext: function (chat) {
       if (!chat) return '';
@@ -3087,7 +3214,48 @@ export default {
 .msg-content { margin-left: 8px; margin-right: 8px; max-width: 72%; }
 .msg-content-self { align-items: flex-end; }
 .msg-content-other { align-items: flex-start; }
-.msg-sender { color: #8c929c; font-size: 12px; margin-bottom: 4px; }
+.msg-sender { color: #8c929c; font-size: 12px; }
+.msg-sender-row { flex-direction: row; align-items: center; margin-bottom: 4px; }
+
+/* 群主/管理徽章与头衔 */
+.msg-role-badge { font-size: 9px; padding: 1px 5px; border-radius: 6px; margin-left: 5px; font-weight: 600; }
+.msg-role-owner { color: #422006; background-color: #f59e0b; }
+.msg-role-admin { color: #052e16; background-color: #4ade80; }
+.msg-title-chip { font-size: 9px; padding: 1px 5px; border-radius: 6px; margin-left: 4px; color: #e9d5ff; background-color: rgba(147, 51, 234, 0.35); lines: 1; text-overflow: ellipsis; max-width: 120px; }
+
+/* 群成员列表弹窗 */
+.member-list-modal { width: 420px; height: 100%; max-height: 100%; flex-direction: column; }
+.member-tabs { flex-direction: row; align-items: center; margin-bottom: 8px; }
+.member-tab { padding-left: 12px; padding-right: 12px; height: 28px; border-radius: 7px; justify-content: center; align-items: center; background-color: #2c3036; margin-right: 6px; }
+.member-tab-active { background-color: #2f6fe4; }
+.member-tab-txt { color: #c4cad3; font-size: 12px; font-weight: 600; }
+.member-tab-txt-active { color: #ffffff; }
+.member-tab-spacer { flex: 1; }
+.member-refresh { padding-left: 10px; padding-right: 10px; height: 28px; border-radius: 7px; justify-content: center; align-items: center; border-width: 1px; border-color: #3a3f47; }
+.member-refresh-txt { color: #8f949d; font-size: 11px; }
+.member-list-scroll { flex: 1; min-height: 0; }
+.member-row { flex-direction: row; align-items: center; padding: 8px; border-radius: 8px; margin-bottom: 2px; }
+.member-row:active { background-color: #2c3036; }
+.member-av { width: 34px; height: 34px; border-radius: 17px; margin-right: 10px; background-color: #2c3036; }
+.member-main { flex: 1; }
+.member-name { color: #f3f4f6; font-size: 13px; font-weight: 500; lines: 1; text-overflow: ellipsis; }
+.member-sub { color: #7f858f; font-size: 10px; margin-top: 2px; lines: 1; text-overflow: ellipsis; }
+.member-role { font-size: 9px; padding: 1px 5px; border-radius: 6px; font-weight: 600; }
+.member-role-owner { color: #422006; background-color: #f59e0b; }
+.member-role-admin { color: #052e16; background-color: #4ade80; }
+
+/* 成员卡片 */
+.memcard-head { flex-direction: row; align-items: center; margin-bottom: 12px; }
+.memcard-av { width: 44px; height: 44px; border-radius: 22px; margin-right: 12px; background-color: #2c3036; }
+.memcard-head-main { flex: 1; }
+.memcard-name { color: #f3f4f6; font-size: 15px; font-weight: 600; lines: 1; text-overflow: ellipsis; }
+.memcard-sub { color: #8f949d; font-size: 11px; margin-top: 3px; lines: 1; text-overflow: ellipsis; }
+.memcard-grid { flex-direction: row; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+.memcard-sec-label { color: #7f858f; font-size: 11px; width: 100%; margin-bottom: 4px; }
+.memcard-btn { min-width: 72px; height: 32px; border-radius: 8px; background-color: #2c3036; justify-content: center; align-items: center; margin: 3px; padding-left: 10px; padding-right: 10px; }
+.memcard-btn:active { background-color: #3a3f47; }
+.memcard-btn-danger { background-color: #7f1d1d; }
+.memcard-btn-txt { color: #f3f4f6; font-size: 12px; font-weight: 600; }
 
 /* 气泡布局 */
 .msg-bubble { padding-top: 8px; padding-bottom: 8px; padding-left: 12px; padding-right: 12px; border-width: 0px; border-color: transparent; flex-direction: column; align-items: stretch; }

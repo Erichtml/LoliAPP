@@ -624,6 +624,44 @@ export function isOneBotParameterError(packet) {
   return wording.indexOf('param') >= 0 || wording.indexOf('message_id') >= 0 || wording.indexOf('参数') >= 0 || Number(packet && packet.retcode) === 1400;
 }
 
+// NapCat get_group_msg_history / get_friend_msg_history 返回项 → relay 历史包格式，
+// 复用 handleHistoryMessage 的去重/排序/落库合并管线。
+// 每项额外带 seq（message_seq，翻页游标）供调用方向前翻页。
+export function qqNormalizeNapCatHistory(items, selfId) {
+  var out = [];
+  if (!Array.isArray(items)) return out;
+  var selfKey = String(selfId || '');
+  for (var i = 0; i < items.length; i++) {
+    var it = items[i];
+    if (!it || typeof it !== 'object') continue;
+    var isGroup = it.message_type === 'group' || (it.message_type === undefined && it.group_id !== undefined);
+    var chatId = isGroup ? it.group_id : it.user_id;
+    // 私聊中自己发的消息：user_id 缺失时用 target_id（对端）兜底，sender 是自己
+    if ((chatId === undefined || chatId === null || chatId === '') && !isGroup && selfKey && it.target_id !== undefined) {
+      chatId = it.target_id;
+    }
+    if (chatId === undefined || chatId === null || chatId === '') continue;
+    var sender = it.sender && typeof it.sender === 'object' ? it.sender : {};
+    var senderId = sender.user_id !== undefined && sender.user_id !== null ? String(sender.user_id) : '';
+    var seq = it.message_seq !== undefined && it.message_seq !== null ? it.message_seq : it.real_id;
+    out.push({
+      chatType: isGroup ? 'group' : 'private',
+      chatId: String(chatId),
+      seq: Number(seq) || 0,
+      packet: {
+        chat_type: isGroup ? 'group' : 'private',
+        chat_id: String(chatId),
+        sender_id: senderId,
+        sender_name: sender.card || sender.nickname || senderId,
+        message_id: it.message_id,
+        time: Number(it.time) || 0,
+        message: it.message
+      }
+    });
+  }
+  return out;
+}
+
 export function oneBotMessageFingerprint(message) {
   var normalized = normalizeMessageParts(message, null);
   var compact = [];
@@ -713,6 +751,28 @@ export const qqbotMixin = {
       pendingOutgoingByEcho: {},
       processedMsgIds: {},
 
+      // 主动拉取聊天记录（NapCat get_*_msg_history，经 relay 透明转发）
+      historyPulling: false,
+      historyNoMore: false,
+      _histPull: { echo: '', gen: 0, timer: null, target: null },
+      _histSeqCursor: {},
+      _histExhausted: {},
+      _histBackfilled: {},
+
+      // 群成员（角色/头衔/管理操作）
+      groupMembers: {},          // groupId → [ {user_id, nickname, card, role, title} ]
+      groupMembersFetchedAt: {}, // groupId → ts
+      groupMembersLoading: false,
+      showMemberList: false,
+      memberListFilter: 'all',   // all | owner | admin
+      selectedMember: null,      // 成员卡片当前对象
+      memberCardConfirmKick: false,
+      memberOpBusy: false,
+      _pendingGroupMembersEcho: '',
+      _groupMembersGen: 0,
+      _groupMembersTimer: null,
+      _memberOpTimer: null,
+
       dbInitialized: false,
       loadingHistory: false,
       historyLoaded: false,
@@ -742,6 +802,22 @@ export const qqbotMixin = {
     },
     hasMoreMessages: function () {
       return this.messages && this.messages.length > this.displayCount;
+    },
+
+    // 群成员列表（按角色筛选后的行）
+    memberRows: function () {
+      if (!this.currentChat || this.currentChat.type !== 'group') return [];
+      var list = this.groupMembers[this.currentChat.id] || [];
+      var f = this.memberListFilter;
+      var out = [];
+      for (var i = 0; i < list.length; i++) {
+        var m = list[i];
+        if (!m) continue;
+        if (f === 'owner' && m.role !== 'owner') continue;
+        if (f === 'admin' && m.role !== 'admin') continue;
+        out.push(m);
+      }
+      return out;
     }
   },
 
@@ -750,6 +826,7 @@ export const qqbotMixin = {
     if (!this.backgroundMode) {
       this.disconnectWS();
     }
+    this.cancelHistoryPull();
     this.flushQQConnectionRecords();
     this.flushChatMessagesSaves();
     this.flushChatListSave();
@@ -999,6 +1076,21 @@ export const qqbotMixin = {
         }
         return;
       }
+
+      if (type === 'history_pull' && payload.packet) {
+        this.handleHistoryPullResult(payload.packet);
+        return;
+      }
+
+      if (type === 'group_members' && payload.packet) {
+        this.handleGroupMembersResult(payload.packet);
+        return;
+      }
+
+      if (type === 'member_op' && payload.packet) {
+        this.handleMemberOpResult(payload.packet);
+        return;
+      }
     },
 
     _handleBgStateChange: function (payload) {
@@ -1103,6 +1195,12 @@ export const qqbotMixin = {
         parts: parsedParts
       };
       if (message.isRecalled === true || message.recalled === true) normalized.isRecalled = true;
+      // isTip 必须带回：撤回/戳一戳等提示条存库后若丢失该标记，
+      // 会以普通气泡渲染（看起来像对方发了一条"XX 撤回了一条消息"）
+      if (message.isTip === true) normalized.isTip = true;
+      // 消息事件 sender 自带的群角色/头衔（成员表未加载时的兜底展示）
+      if (message.senderRole) normalized.senderRole = this.qqSafeString(message.senderRole);
+      if (message.senderTitle) normalized.senderTitle = this.qqSafeString(message.senderTitle);
       if (message.sendError) normalized.sendError = this.qqSafeString(message.sendError);
       if (message.fingerprint) normalized.fingerprint = this.qqSafeString(message.fingerprint);
       // 载荷大小校验只需在入库（新消息）时做；加载自家 DB 的数据直接保留，
@@ -1803,6 +1901,415 @@ export const qqbotMixin = {
       });
     },
 
+    // ===== 客户端主动拉取 / 对比 / 补充聊天记录 =====
+    // 对比 = 逐条走 handleHistoryMessage 的指纹去重合并；补充 = 去重后新增的条数。
+    // mode: 'backfill' 从最新开始补齐（堵 relay/NapCat 断连窗口丢的消息）
+    //       'older'   按游标向前翻页（本地记录翻完后继续看更早的）
+    pullChatHistory: function (chatType, chatId, opts) {
+      if (!this.wsConnected) {
+        if (this.toast) this.toast('当前未连接');
+        return false;
+      }
+      if (this.historyPulling) return false;
+      var o = opts || {};
+      var key = chatType + '_' + chatId;
+      var isGroup = chatType === 'group';
+      var cursor = this._histSeqCursor && this._histSeqCursor[key] !== undefined ? Number(this._histSeqCursor[key]) : 0;
+      var params = {
+        count: o.count || 50,
+        message_seq: o.fromLatest ? 0 : cursor,
+        reverse_order: false,
+        disable_get_url: false,
+        parse_mult_msg: false,
+        quick_reply: false,
+        reverseOrder: false
+      };
+      if (isGroup) params.group_id = String(chatId);
+      else params.user_id = String(chatId);
+      this.historyPulling = true;
+      var gen = ++this._histPull.gen;
+      var echo = 'histpull_' + gen + '_' + (++this.echoCounter);
+      this._histPull.echo = echo;
+      this._histPull.target = { chatType: chatType, chatId: String(chatId), mode: o.mode || 'older', silent: !!o.silent };
+      this.wsSend({ action: isGroup ? 'get_group_msg_history' : 'get_friend_msg_history', params: params, echo: echo });
+      var self = this;
+      if (this._histPull.timer) clearTimeout(this._histPull.timer);
+      this._histPull.timer = setTimeout(function () {
+        if (self._histPull.gen !== gen || self._histPull.echo !== echo) return;
+        self._histPull.timer = null;
+        self._histPull.echo = '';
+        self.historyPulling = false;
+        if (self.toast) self.toast('拉取聊天记录超时');
+      }, 12000);
+      return true;
+    },
+
+    backfillChatHistory: function (chatType, chatId, silent) {
+      return this.pullChatHistory(chatType, chatId, { fromLatest: true, count: 30, mode: 'backfill', silent: silent });
+    },
+
+    pullOlderHistory: function () {
+      if (!this.currentChat) return;
+      var key = this.currentChat.type + '_' + this.currentChat.id;
+      if (this._histExhausted[key]) {
+        if (this.toast) this.toast('已到最早记录');
+        return;
+      }
+      this.pullChatHistory(this.currentChat.type, this.currentChat.id, { count: 50, mode: 'older' });
+    },
+
+    cancelHistoryPull: function () {
+      this._histPull.gen += 1;
+      if (this._histPull.timer) { clearTimeout(this._histPull.timer); this._histPull.timer = null; }
+      this._histPull.echo = '';
+      this.historyPulling = false;
+      this._groupMembersGen += 1;
+      if (this._groupMembersTimer) { clearTimeout(this._groupMembersTimer); this._groupMembersTimer = null; }
+      this._pendingGroupMembersEcho = '';
+      this.groupMembersLoading = false;
+      if (this._memberOpTimer) { clearTimeout(this._memberOpTimer); this._memberOpTimer = null; }
+      this.memberOpBusy = false;
+      this._memberOpEcho = '';
+    },
+
+    handleHistoryPullResult: function (packet) {
+      if (!packet) return;
+      if (!this._histPull.echo || String(packet.echo || '') !== String(this._histPull.echo)) return;
+      if (this._histPull.timer) { clearTimeout(this._histPull.timer); this._histPull.timer = null; }
+      this._histPull.echo = '';
+      this.historyPulling = false;
+      var target = this._histPull.target;
+      this._histPull.target = null;
+      if (!isOneBotSuccess(packet) || !packet.data || !Array.isArray(packet.data.messages)) {
+        if (this.toast) this.toast('拉取聊天记录失败');
+        return;
+      }
+      var key = target ? (target.chatType + '_' + target.chatId) : '';
+      var prevCursor = key && this._histSeqCursor[key] !== undefined ? Number(this._histSeqCursor[key]) : 0;
+      var items = qqNormalizeNapCatHistory(packet.data.messages, this.selfId);
+      var added = 0;
+      var minSeq = 0;
+      for (var i = 0; i < items.length; i++) {
+        var it = items[i];
+        var arr = this.getMessagesArray(it.chatType, it.chatId);
+        var before = arr.length;
+        this.handleHistoryMessage(it.packet);
+        if (arr.length > before) added++;
+        if (it.seq > 0 && (minSeq === 0 || it.seq < minSeq)) minSeq = it.seq;
+      }
+      // 翻页游标取本批次最小 seq；判尽：空批次，或无新增且游标无法再前移
+      if (key && minSeq > 0 && (prevCursor === 0 || minSeq < prevCursor)) {
+        this._histSeqCursor[key] = minSeq;
+      }
+      var exhausted = items.length === 0 || (added === 0 && (minSeq === 0 || (prevCursor > 0 && minSeq >= prevCursor)));
+      if (key && exhausted) this._histExhausted[key] = true;
+      var viewing = !!(this.currentChat && key && this.currentChat.type + '_' + this.currentChat.id === key);
+      if (viewing) {
+        this.historyNoMore = !!this._histExhausted[key];
+        if (target && target.mode === 'older' && added > 0) this.displayCount += 50;
+        if (target && target.mode === 'backfill' && added > 0) {
+          var self = this;
+          setTimeout(function () { self.scrollToBottom(); }, 60);
+        }
+      }
+      if (this.toast && !target.silent) {
+        if (exhausted && added === 0) this.toast('已到最早记录');
+        else if (added > 0) this.toast(target.mode === 'backfill' ? ('已补充 ' + added + ' 条缺失消息') : ('已同步 ' + added + ' 条更早消息'));
+        else this.toast('记录完整，无缺失');
+      }
+    },
+
+    // ===== 群成员：角色 / 头衔 / 管理操作 =====
+    loadCachedGroupMembers: function (gid) {
+      if (!this.$qqDbase) return;
+      try {
+        var saved = this.$qqDbase.read('ob_group_members_' + gid);
+        if (Array.isArray(saved) && saved.length > 0) this.groupMembers[String(gid)] = saved;
+      } catch (e) {}
+    },
+
+    persistGroupMembers: function (gid) {
+      if (!this.$qqDbase) return;
+      try {
+        var list = this.groupMembers[String(gid)] || [];
+        var out = [];
+        for (var i = 0; i < list.length && i < 2000; i++) {
+          var m = list[i];
+          if (!m) continue;
+          out.push({ user_id: m.user_id, nickname: m.nickname || '', card: m.card || '', role: m.role || 'member', title: m.title || '' });
+        }
+        this.$qqDbase.write('ob_group_members_' + gid, out);
+      } catch (e) {}
+    },
+
+    ensureGroupMembers: function (gid, force) {
+      var key = String(gid);
+      var cached = this.groupMembers[key];
+      var fetchedAt = Number(this.groupMembersFetchedAt[key]) || 0;
+      // 群主/管理变动不频繁，10 分钟内不重复拉；force 由刷新按钮触发
+      if (!force && Array.isArray(cached) && cached.length > 0 && Date.now() - fetchedAt < 600000) return;
+      this.fetchGroupMembers(gid, force === true);
+    },
+
+    fetchGroupMembers: function (gid, noCache) {
+      if (!this.wsConnected) return;
+      if (this.groupMembersLoading) return;
+      this.groupMembersLoading = true;
+      var gen = ++this._groupMembersGen;
+      var echo = 'group_members_' + gen + '_' + (++this.echoCounter);
+      this._pendingGroupMembersEcho = echo;
+      this.wsSend({ action: 'get_group_member_list', params: { group_id: String(gid), no_cache: noCache === true }, echo: echo });
+      var self = this;
+      if (this._groupMembersTimer) clearTimeout(this._groupMembersTimer);
+      this._groupMembersTimer = setTimeout(function () {
+        if (self._groupMembersGen !== gen || self._pendingGroupMembersEcho !== echo) return;
+        self._groupMembersTimer = null;
+        self._pendingGroupMembersEcho = '';
+        self.groupMembersLoading = false;
+        if (self.toast) self.toast('群成员列表获取超时');
+      }, 12000);
+    },
+
+    handleGroupMembersResult: function (packet) {
+      if (!packet) return;
+      if (!this._pendingGroupMembersEcho || String(packet.echo || '') !== String(this._pendingGroupMembersEcho)) return;
+      if (this._groupMembersTimer) { clearTimeout(this._groupMembersTimer); this._groupMembersTimer = null; }
+      this._pendingGroupMembersEcho = '';
+      this.groupMembersLoading = false;
+      if (!isOneBotSuccess(packet) || !Array.isArray(packet.data)) {
+        if (this.toast) this.toast('群成员列表获取失败');
+        return;
+      }
+      var rank = { owner: 0, admin: 1, member: 2 };
+      var members = [];
+      for (var i = 0; i < packet.data.length; i++) {
+        var raw = packet.data[i];
+        if (!raw || raw.user_id === undefined || raw.user_id === null) continue;
+        var role = raw.role === 'owner' ? 'owner' : raw.role === 'admin' ? 'admin' : 'member';
+        members.push({
+          user_id: String(raw.user_id),
+          nickname: String(raw.nickname || ''),
+          card: String(raw.card || ''),
+          role: role,
+          title: String(raw.title || raw.special_title || '')
+        });
+      }
+      // 群主 → 管理 → 成员，同级别按 QQ 号稳定排序
+      members.sort(function (a, b) {
+        // 注意 rank 值含 0（owner），不能写 rank[role] || 2
+        var ra = Object.prototype.hasOwnProperty.call(rank, a.role) ? rank[a.role] : 2;
+        var rb = Object.prototype.hasOwnProperty.call(rank, b.role) ? rank[b.role] : 2;
+        var d = ra - rb;
+        if (d !== 0) return d;
+        return a.user_id < b.user_id ? -1 : (a.user_id > b.user_id ? 1 : 0);
+      });
+      var gid = packet.data.length > 0 && packet.data[0].group_id !== undefined ? String(packet.data[0].group_id) : (this.currentChat ? this.currentChat.id : '');
+      if (!gid) return;
+      this.groupMembers[gid] = members;
+      this.groupMembersFetchedAt[gid] = Date.now();
+      this.persistGroupMembers(gid);
+    },
+
+    groupMemberInfo: function (gid, uid) {
+      var list = this.groupMembers[String(gid)];
+      if (!Array.isArray(list) || list.length === 0) return null;
+      var target = String(uid || '');
+      for (var i = 0; i < list.length; i++) {
+        if (list[i] && String(list[i].user_id) === target) return list[i];
+      }
+      return null;
+    },
+
+    selfGroupRole: function (gid) {
+      if (!this.selfId) return '';
+      var info = this.groupMemberInfo(gid, this.selfId);
+      return info ? (info.role || 'member') : '';
+    },
+
+    // 当前账号能否对目标执行禁言/踢出（QQ 规则：群主管理所有人；管理只能管理普通成员）
+    canOperateTarget: function (gid, targetRole) {
+      var self = this.selfGroupRole(gid);
+      if (self === 'owner') return true;
+      if (self === 'admin') return targetRole === 'member';
+      return false;
+    },
+
+    memberRoleText: function (role) {
+      if (role === 'owner') return '群主';
+      if (role === 'admin') return '管理员';
+      return '成员';
+    },
+
+    msgRoleBadge: function (m) {
+      if (!m || m.isSelf) return null;
+      if (!this.currentChat || this.currentChat.type !== 'group') return null;
+      var info = this.groupMemberInfo(this.currentChat.id, m.senderId);
+      var role = (info && info.role) || m.senderRole || '';
+      if (role === 'owner') return { cls: 'msg-role-owner', text: '群主' };
+      if (role === 'admin') return { cls: 'msg-role-admin', text: '管理' };
+      return null;
+    },
+
+    msgTitleChip: function (m) {
+      if (!m || m.isSelf) return '';
+      if (!this.currentChat || this.currentChat.type !== 'group') return '';
+      var info = this.groupMemberInfo(this.currentChat.id, m.senderId);
+      var t = (info && info.title) || m.senderTitle || '';
+      t = String(t || '').trim();
+      return t ? (t.length > 10 ? t.slice(0, 10) + '…' : t) : '';
+    },
+
+    openMemberCard: function (m) {
+      if (!m || !this.currentChat || this.currentChat.type !== 'group') {
+        // 私聊里点头像维持原行为：直接开私聊
+        if (m && m.senderId) this.openPrivateChatFromMessage(m);
+        return;
+      }
+      if (this.selfId && String(m.senderId) === String(this.selfId)) return;
+      this.memberCardConfirmKick = false;
+      this.selectedMember = this.buildMemberCard(m.senderId, m.senderName);
+    },
+
+    openMemberCardByUser: function (member) {
+      if (!member) return;
+      this.memberCardConfirmKick = false;
+      this.selectedMember = this.buildMemberCard(member.user_id, member.card || member.nickname);
+    },
+
+    buildMemberCard: function (uid, fallbackName) {
+      var gid = this.currentChat ? this.currentChat.id : '';
+      var info = this.groupMemberInfo(gid, uid) || {};
+      var isSelf = !!(this.selfId && String(uid) === String(this.selfId));
+      var role = info.role || (isSelf ? this.selfGroupRole(gid) : '') || 'member';
+      return {
+        userId: String(uid),
+        name: info.card || info.nickname || fallbackName || String(uid),
+        nickname: info.nickname || '',
+        card: info.card || '',
+        title: info.title || '',
+        role: role,
+        isSelf: isSelf,
+        canOperate: !isSelf && this.canOperateTarget(gid, role),
+        canSetTitle: this.selfGroupRole(gid) === 'owner',
+        canSetCard: this.selfGroupRole(gid) === 'owner' || this.selfGroupRole(gid) === 'admin' || isSelf
+      };
+    },
+
+    closeMemberCard: function () {
+      this.selectedMember = null;
+      this.memberCardConfirmKick = false;
+    },
+
+    refreshGroupMembers: function () {
+      if (!this.currentChat || this.currentChat.type !== 'group') return;
+      this.ensureGroupMembers(this.currentChat.id, true);
+    },
+
+    memberCardAt: function () {
+      if (!this.selectedMember || !this.currentChat) return;
+      if (!this.wsConnected && !this.backgroundMode) { if (this.toast) this.toast('当前未连接'); return; }
+      var prefix = '[CQ:at,qq=' + this.selectedMember.userId + '] ';
+      var self = this;
+      self.closeMemberCard();
+      self.callKeyboard(prefix, function (val) {
+        var text = (val === undefined || val === null ? '' : String(val)).trim();
+        if (text.length > 0) self.doSend(text);
+      });
+    },
+
+    memberCardPrivate: function () {
+      if (!this.selectedMember || this.selectedMember.isSelf) return;
+      var uid = this.selectedMember.userId;
+      var name = this.selectedMember.name;
+      this.closeMemberCard();
+      this.ensureChatAndOpen('private', uid, name);
+    },
+
+    memberCardMute: function (seconds) {
+      if (!this.selectedMember || !this.currentChat) return;
+      if (!this.wsConnected && !this.backgroundMode) { if (this.toast) this.toast('当前未连接'); return; }
+      this.memberOp('set_group_ban', {
+        group_id: String(this.currentChat.id),
+        user_id: this.selectedMember.userId,
+        duration: Number(seconds) || 600
+      }, '已禁言');
+    },
+
+    memberCardKick: function () {
+      if (!this.selectedMember || !this.currentChat) return;
+      if (!this.memberCardConfirmKick) {
+        this.memberCardConfirmKick = true;
+        var self = this;
+        setTimeout(function () { self.memberCardConfirmKick = false; }, 5000);
+        return;
+      }
+      if (!this.wsConnected && !this.backgroundMode) { if (this.toast) this.toast('当前未连接'); return; }
+      this.memberOp('set_group_kick', {
+        group_id: String(this.currentChat.id),
+        user_id: this.selectedMember.userId,
+        reject_add_request: false
+      }, '已移出该成员');
+    },
+
+    memberCardCard: function () {
+      var self = this;
+      if (!self.selectedMember || !self.currentChat) return;
+      self.callKeyboard(self.selectedMember.card || '', function (val) {
+        if (val === undefined || val === null) return;
+        self.memberOp('set_group_card', {
+          group_id: String(self.currentChat.id),
+          user_id: self.selectedMember.userId,
+          card: String(val).trim()
+        }, '群名片已更新');
+      });
+    },
+
+    memberCardTitle: function () {
+      var self = this;
+      if (!self.selectedMember || !self.currentChat) return;
+      self.callKeyboard(self.selectedMember.title || '', function (val) {
+        if (val === undefined || val === null) return;
+        self.memberOp('set_group_special_title', {
+          group_id: String(self.currentChat.id),
+          user_id: self.selectedMember.userId,
+          special_title: String(val).trim()
+        }, '头衔已更新');
+      });
+    },
+
+    memberOp: function (action, params, okText) {
+      if (!this.wsConnected && !this.backgroundMode) { if (this.toast) this.toast('当前未连接'); return; }
+      if (this.memberOpBusy) return;
+      this.memberOpBusy = true;
+      var gen = ++this._groupMembersGen;
+      var echo = 'memberop_' + gen + '_' + (++this.echoCounter);
+      this.wsSend({ action: action, params: params, echo: echo });
+      var self = this;
+      if (this._memberOpTimer) clearTimeout(this._memberOpTimer);
+      this._memberOpTimer = setTimeout(function () {
+        self._memberOpTimer = null;
+        self.memberOpBusy = false;
+        if (self.toast) self.toast('操作超时，请重试');
+      }, 10000);
+      this._memberOpEcho = echo;
+      this._memberOpOkText = okText || '操作成功';
+    },
+
+    handleMemberOpResult: function (packet) {
+      if (!packet || !this._memberOpEcho || String(packet.echo || '') !== String(this._memberOpEcho)) return;
+      if (this._memberOpTimer) { clearTimeout(this._memberOpTimer); this._memberOpTimer = null; }
+      this._memberOpEcho = '';
+      this.memberOpBusy = false;
+      if (isOneBotSuccess(packet)) {
+        if (this.toast) this.toast(this._memberOpOkText || '操作成功');
+        // 名片/头衔变更后刷新缓存里的对应字段（全量刷新太重）
+        this.refreshGroupMembers();
+      } else {
+        var msg = (packet && (packet.wording || packet.message)) || '';
+        if (this.toast) this.toast('操作失败' + (msg ? '：' + msg : '') + '（可能没有权限）');
+      }
+    },
+
     handleEcho: function (data) {
       var echo = String(data.echo || '');
       if (echo.indexOf('send_') === 0) {
@@ -1833,6 +2340,21 @@ export const qqbotMixin = {
         if (typeof this.handleAddRequestResult === 'function') {
           this.handleAddRequestResult(data);
         }
+        return;
+      }
+      if (echo.indexOf('histpull_') === 0) {
+        // 主动拉取聊天记录回包（get_group/friend_msg_history，对比合并本地记录）
+        this.handleHistoryPullResult(data);
+        return;
+      }
+      if (echo.indexOf('group_members_') === 0) {
+        // 群成员列表回包（角色/头衔）
+        this.handleGroupMembersResult(data);
+        return;
+      }
+      if (echo.indexOf('memberop_') === 0) {
+        // 群管理操作回包（禁言/踢出/名片/头衔）
+        this.handleMemberOpResult(data);
         return;
       }
       var d = data.data;
@@ -1879,6 +2401,8 @@ export const qqbotMixin = {
         msgId: msgId !== undefined && msgId !== null ? String(msgId) : null,
         senderName: senderName, senderId: senderId,
         text: textPreview, parts: parts, time: time, isSelf: isSelf,
+        senderRole: (data.sender && data.sender.role) || '',
+        senderTitle: (data.sender && (data.sender.title || data.sender.special_title)) || '',
         rawMessage: rawMsg, rawPacket: data,
         fingerprint: oneBotMessageFingerprint(rawMsg)
       };
@@ -2117,6 +2641,19 @@ export const qqbotMixin = {
       this.displayCount = 50;
       this.clearUnread(type, sid);
       this.messages = this.getMessagesArray(type, sid);
+      // 主动补齐：每个会话每次前台会话补一次最新记录，堵断连窗口漏掉的消息
+      var bkey = type + '_' + sid;
+      this.historyNoMore = !!this._histExhausted[bkey];
+      // 标记只在真正发起时才打：离线时进会话不消耗补齐机会，连上后再进仍会补
+      if (!this._histBackfilled[bkey] && this.wsConnected) {
+        this._histBackfilled[bkey] = true;
+        this.backfillChatHistory(type, sid, true);
+      }
+      // 群聊：先展示缓存的成员角色/头衔，过期后自动向 NapCat 刷新
+      if (type === 'group') {
+        if (!Array.isArray(this.groupMembers[sid]) || this.groupMembers[sid].length === 0) this.loadCachedGroupMembers(sid);
+        if (this.wsConnected) this.ensureGroupMembers(sid);
+      }
       var self = this;
       setTimeout(function () { self.scrollToBottom(true); }, 100);
     },
@@ -2788,6 +3325,28 @@ export const qqBgMixin = {
           }
           return;
         }
+        if (data.echo && String(data.echo).indexOf('histpull_') === 0) {
+          // 前台发起的聊天记录拉取回包，转回前台对比合并
+          if (this._qqFgActive && typeof $falcon !== 'undefined') {
+            $falcon.trigger('qqbot_bg_msg', {
+              type: 'history_pull',
+              packet: data
+            });
+          }
+          return;
+        }
+        if (data.echo && String(data.echo).indexOf('group_members_') === 0) {
+          if (this._qqFgActive && typeof $falcon !== 'undefined') {
+            $falcon.trigger('qqbot_bg_msg', { type: 'group_members', packet: data });
+          }
+          return;
+        }
+        if (data.echo && String(data.echo).indexOf('memberop_') === 0) {
+          if (this._qqFgActive && typeof $falcon !== 'undefined') {
+            $falcon.trigger('qqbot_bg_msg', { type: 'member_op', packet: data });
+          }
+          return;
+        }
         if (data.post_type === 'message_batch') { this.handleQQBgBatch(data); return; }
         if (data.post_type === 'message') { this.handleQQBgMessage(data); return; }
         if (data.post_type === 'relay') { this.handleQQBgRelay(data); return; }
@@ -2978,6 +3537,8 @@ export const qqBgMixin = {
         parts: parts,
         time: time,
         isSelf: isSelf,
+        senderRole: (data.sender && data.sender.role) || '',
+        senderTitle: (data.sender && (data.sender.title || data.sender.special_title)) || '',
         rawMessage: rawMsg,
         rawPacket: data,
         fingerprint: oneBotMessageFingerprint(rawMsg)

@@ -132,12 +132,13 @@
           <text class="empty-glyph">●</text>
           <text class="empty-t">{{ emptyHintText }}</text>
         </div>
-        <!-- 本地已上屏、云端补拉进行中：底部细提示 -->
-        <div v-if="rcLoadingSession && msgs.length > 0" class="sync-row">
-          <text class="sync-txt">◇ 正在同步云端记录…</text>
-        </div>
         <text class="anchor" ref="msgBottomAnchor"></text>
       </scroller>
+      <!-- 云端补拉提示：浮层而非滚动流内元素——流内出现/消失会顶动底部，
+           切换会话时肉眼可见的滚动跳动就来自这里 -->
+      <div v-if="rcLoadingSession && msgs.length > 0" class="sync-float">
+        <text class="sync-txt">◇ 正在同步云端记录…</text>
+      </div>
     </div>
 
     <!-- ===== 会话抽屉（悬浮展开，点遮罩收起）===== -->
@@ -240,6 +241,17 @@
         </scroller>
       </div>
     </div>
+
+    <!-- ===== 启动画面（参考哔哩：最短展示 + 连接状态确认后过渡进主界面，
+         盖住初始化期间设置弹窗/空界面的闪现）===== -->
+    <div v-if="splashShow" class="splash">
+      <div class="splash-logo">
+        <image class="splash-logo-img" :src="require('../../res/svg/telegram.png')"></image>
+      </div>
+      <text class="splash-title">Claude Bridge</text>
+      <text v-if="splashStatus === 'checking'" class="splash-spin">{{ splashSpin }}</text>
+      <text class="splash-status" :class="['splash-st-' + splashStatus]">{{ splashStatusText }}</text>
+    </div>
   </div>
 </template>
 
@@ -266,6 +278,10 @@ export default {
   mixins: [rccwsMixin],
     data() {
     return {
+      // 启动画面：盖住初始化（bridge 就绪/读取配置/建连）期间的界面闪现
+      splashShow: true,
+      splashStatus: 'checking', // checking | ok | fail
+      splashSpin: '◐',
       showSettings: true,
       sessionListOpen: false,
       rcChannels: [],
@@ -297,6 +313,11 @@ export default {
       var ch = this.channelOf(this.rcChannel);
       if (ch) return rcString(ch.label) + (ch.model ? '（' + rcString(ch.model) + '）' : '');
       return this.rcChannel || '机器默认（不指定）';
+    },
+    splashStatusText: function () {
+      if (this.splashStatus === 'ok') return '✓ 连接正常';
+      if (this.splashStatus === 'fail') return '⚠ 未连接';
+      return '正在确认连接…';
     }
   },
   mounted: function () {
@@ -329,10 +350,12 @@ export default {
         self.showSettings = false;
         setTimeout(function () { self.rcConnect(); }, 300);
       }
+      self._startSplashWatch();
     };
     setTimeout(function () { initialize(0); }, 300);
   },
   beforeDestroy: function () {
+    if (this._splashTimer) { clearInterval(this._splashTimer); this._splashTimer = null; }
     if (this._rccwsBridgeInitTimer) { clearTimeout(this._rccwsBridgeInitTimer); this._rccwsBridgeInitTimer = null; }
     this.stopSessPoll(); // 抽屉轮询定时器不带走
     // 退出页面前把未落盘的新消息立刻冲进本地（防抖定时器可能来不及触发）
@@ -343,6 +366,37 @@ export default {
     if (!this.backgroundMode) this.rcDisconnect();
   },
   methods: {
+    // ===== 启动画面：确认连接状态后过渡进主界面 =====
+    // 最短展示 600ms（动画完整性）→ 已连接：亮「✓ 连接正常」350ms 后收起；
+    // 未配置令牌/鉴权失败/超时 6s：亮「⚠ 未连接」900ms 后收起（鉴权失败顺带弹设置）
+    _startSplashWatch: function () {
+      var self = this;
+      if (this._splashTimer) return;
+      var t0 = Date.now();
+      var done = false;
+      var finish = function (status, hold) {
+        if (done) return;
+        done = true;
+        self.splashStatus = status;
+        clearInterval(self._splashTimer);
+        self._splashTimer = null;
+        setTimeout(function () {
+          self.splashShow = false;
+          if (status === 'fail' && self.rcWsState === 'auth_error') self.showSettings = true;
+        }, hold);
+      };
+      this._splashTimer = setInterval(function () {
+        var el = Date.now() - t0;
+        // checking 期间转圈（◐◑ 交替，设备字体实测可渲染）
+        if (self.splashStatus === 'checking') self.splashSpin = (el / 300) % 2 < 1 ? '◐' : '◑';
+        if (el < 600) return;
+        if (self.rcWsConnected) { finish('ok', 350); return; }
+        if (!self.rcToken || !self.rcWsUrl) { finish('fail', 900); return; } // 没配置：不用等
+        if (self.rcWsState === 'auth_error') { finish('fail', 900); return; }
+        if (el > 6000) { finish('fail', 900); } // 网络差：进主界面，状态栏会继续显示重连
+      }, 150);
+    },
+
     // ===== 软键盘（笔端 openKeyboard，替代原生 input）=====
     callKeyboard: function (initVal, callback) {
       openKeyboard(initVal || '').then(function (val) {
@@ -522,15 +576,19 @@ export default {
           this.scrollBottom();
         }
         this.rcSend('new_session', { session_id: this.rcSessionId, resume: true, permission_mode: this.permModeParam(), channel: this.rcChannel || undefined });
-        this.pushSys('已连接，正在认领会话 ' + this.rcSessionId);
+        // 断线前正在生成（流式块冻结中）：静默接管，不插「已连接」行——
+        // 它会卡在续写正文中间，把消息视觉上截开
+        if (!this.streamingMsg) this.pushSys('已连接，正在认领会话 ' + this.rcSessionId);
       } else {
         this.pushSys('已连接，点击「＋ 新会话」开始');
       }
     },
     onRccwsDisconnected: function () {
-      if (this.turnRunning) this.insertOpenWorkdiv(); // 生成中断线：连接断了，本轮没有总结
+      // 断线不立即封口/插中断线：CLI 常驻，轮大概率还在服务端继续跑，
+      // 重连接管后同一流式块可无缝续写（streamingMsg 冻结待判）。
+      // 真死掉的轮（服务端也结束了）由重连后 session_ready(turn_active=false)
+      // 判定后再封口补中断线
       this.turnRunning = false;
-      this.streamingMsg = null;
       this.rcLoadingSession = false;
     },
     onRccwsRequestTimeout: function (action) {
@@ -586,9 +644,9 @@ export default {
       this.msgEndShard = -1;
       // 先渲染本地历史（若存在），再等服务端 resume/history 补推；
       // 补拉期间给显式等待提示，避免误以为没有数据
-      var hasLocal = this.loadLocalMessages(sid);
+      // （空会话的等待由 loading 提示承担，不再 pushSys——那会多触发一次滚动）
+      this.loadLocalMessages(sid);
       this.rcLoadingSession = true;
-      if (!hasLocal) this.pushSys('正在恢复会话 ' + sid);
       this.scrollBottom();
     },
     onDropSessionClick: function () {
@@ -695,14 +753,19 @@ export default {
     scrollBottom: function () {
       var self = this;
       if (!this.$page || !this.$page.$dom || !this.$page.$dom.scrollToElement) return;
-      var run = function () {
-        try {
-          var el = self.$refs.msgBottomAnchor;
-          if (el) self.$page.$dom.scrollToElement(el, { offset: -12 });
-        } catch (e) {}
-      };
+      // 合并：一个窗口内多次调用只滚最后一次（切换会话时多条路径都触发滚动，
+      // 反复 scrollToElement 在长列表上是可见的跳动；流式输出时天然节流）
+      if (this._scrollTimer) { clearTimeout(this._scrollTimer); this._scrollTimer = null; }
       this.$nextTick(function () {
-        setTimeout(run, 30);
+        if (self._scrollTimer) { clearTimeout(self._scrollTimer); self._scrollTimer = null; }
+        // 50ms：等 Weex 完成 200 条级别的首帧布局再滚，否则滚到中间位置又回跳
+        self._scrollTimer = setTimeout(function () {
+          self._scrollTimer = null;
+          try {
+            var el = self.$refs.msgBottomAnchor;
+            if (el) self.$page.$dom.scrollToElement(el, { offset: -12 });
+          } catch (e) {}
+        }, 50);
       });
     },
 
@@ -771,11 +834,15 @@ export default {
       }
       list = nonSys;
       msgSeq += list.length;
+      // 整体一次性替换而非逐条 push：切换会话时逐条进响应式数组会触发
+      // 中间态渲染（长列表下肉眼可见的跳动/闪烁）
+      var arr = [];
       for (var i = 0; i < list.length; i++) {
         var m = list[i] || {};
         // _saved：这些条目本就来自本地存储，保存时跳过（追加式只写新增）
-        this.msgs.push(Object.assign({ id: 'm' + (msgSeq - list.length + i + 1), role: 'sys', _saved: true, _collapsed: false, _expanded: false }, m));
+        arr.push(Object.assign({ id: 'm' + (msgSeq - list.length + i + 1), role: 'sys', _saved: true, _collapsed: false, _expanded: false }, m));
       }
+      this.msgs = arr;
       this.applyCollapseOnLoad();
       return true;
     },
@@ -915,6 +982,7 @@ export default {
             am.answeredLabel = rcString(frame.behavior) === 'allow' ? '允许' : '拒绝';
           }
           break;
+        case 'send_ack': break; // send 已受理（echo 立即清定时器；final 另行到达）
         case 'stop_ack': break;    // stop 回执：同上
         case 'permission_ack':     // set_permission 回执：按 CLI 实际值同步开关
           this.autoAllowPermissions = frame.mode === 'bypassPermissions';
@@ -1015,8 +1083,18 @@ export default {
     },
 
     onSessionReady: function (frame) {
-      this.turnRunning = false;
-      this.streamingMsg = null;
+      var midTurn = frame.turn_active === true;
+      var histGap = this._histGapPending === true; // 断线期间补推过缺条
+      this._histGapPending = false;
+      // 无缝重连接管：轮还在跑、断线窗口也没漏条目 → 流式块原样保留，
+      // 后续 delta 直接续写同一条消息。清掉 streamingMsg 会把正文拦腰封口，
+      // 续写开新块，一条消息截成两段还夹着 sys 行。
+      // 漏过条目的必须封口重开：续写文本会插到补推条目之前，顺序错乱。
+      var seamless = midTurn && !histGap && !!this.streamingMsg;
+      if (!seamless) {
+        this.turnRunning = false;
+        this.streamingMsg = null;
+      }
       this.rcLoadingSession = false; // 历史/补推帧在 ready 之前已到齐
       // 以 CLI 实际权限等级为准同步开关（接管别的客户端开过的会话）
       if (frame.permission_mode) {
@@ -1035,15 +1113,18 @@ export default {
         }
       }
       // 接管/恢复时同步 turn 状态：上一轮还在跑则保持停止按钮可用
-      if (frame.turn_active === true) {
+      if (midTurn) {
         this.turnRunning = true;
         this.setSessState(rcString(frame.session_id) || this.rcSessionId, { running: true });
-        this.pushSys('上一轮还在跑，等它结束或点停止');
+        // 无缝接管不加提示行（用户正看着生成，插入 sys 行只会把消息视觉截开）
+        if (!seamless) this.pushSys('上一轮还在跑，等它结束或点停止');
       } else {
         // 无活动轮：盘上/补推留下的无总结尾巴是真正的截断，补开放分割线
         this.insertOpenWorkdiv();
       }
-      this.pushSys('会话就绪' + (frame.model ? '（' + rcString(frame.model) + '）' : ''));
+      // 会话就绪行只在不影响阅读时给：生成中的接管（无缝/漏条）一概不加，
+      // 否则 sys 行会卡在被封口的半截消息和续写块之间
+      if (!midTurn) this.pushSys('会话就绪' + (frame.model ? '（' + rcString(frame.model) + '）' : ''));
       this.saveRccwsSettings();
     },
 
@@ -1124,6 +1205,9 @@ export default {
         appendNew(role, text, item.ts ? Number(item.ts) * 1000 : Date.now());
       }
       if (newCount > 0) this.pushSys('补推 ' + newCount + ' 条离线消息');
+      // 断线重连场景：补推过缺条 = 工具边界跨过了断线窗口，
+      // onSessionReady 要据此封口冻结的流式块（否则续写会插到补推条目前面）
+      this._histGapPending = newCount > 0;
       this.saveLocalMessages();
       this.applyCollapseOnLoad(); // 补推的整轮同样按轮折叠
     },
@@ -1417,6 +1501,18 @@ export default {
 /* ========== Claude Code 风格：暖炭黑 + 珊瑚橙 ========== */
 .app { flex: 1; flex-direction: row; background-color: #1f1e1d; }
 
+/* ===== 启动画面（盖在最上层；Weex 后声明元素在上，与抽屉同理）===== */
+.splash { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: #1f1e1d;
+          flex-direction: column; justify-content: center; align-items: center; }
+.splash-logo { width: 96px; height: 96px; border-radius: 24px; background-color: #d97757;
+               justify-content: center; align-items: center; }
+.splash-logo-img { width: 54px; height: 54px; }
+.splash-title { color: #e8e4dd; font-size: 26px; font-weight: bold; margin-top: 28px; }
+.splash-spin { color: #d97757; font-size: 22px; margin-top: 20px; }
+.splash-status { color: #87837b; font-size: 14px; margin-top: 12px; }
+.splash-st-ok { color: #7fae6f; }
+.splash-st-fail { color: #d97757; }
+
 /* ===== 左侧导航栏 ===== */
 .nav-rail { width: 64px; height: 100%; background-color: #262524; flex-direction: column; align-items: center; padding-top: 14px; padding-bottom: 14px; flex-shrink: 0; }
 .rail-item { width: 44px; height: 44px; border-radius: 22px; justify-content: center; align-items: center; background-color: #2c2a27; margin-bottom: 10px; }
@@ -1458,13 +1554,13 @@ export default {
 .sess-empty-txt { color: #87837b; font-size: 11px; }
 
 /* ===== 聊天区 ===== */
-.chat-zone { flex: 1; flex-direction: column; min-height: 0; background-color: #1f1e1d; }
+.chat-zone { flex: 1; flex-direction: column; min-height: 0; background-color: #1f1e1d; position: relative; }
 
-.msg-scroll { flex: 1; min-height: 0; padding: 14px 32px; }
+.msg-scroll { flex: 1; min-height: 0; padding: 14px 50px; }
 .anchor { height: 1px; font-size: 1px; }
 
 /* 加载/同步提示 */
-.sync-row { flex-direction: row; justify-content: center; padding: 8px 0; }
+.sync-float { position: absolute; left: 0; right: 0; bottom: 10px; flex-direction: row; justify-content: center; }
 .sync-txt { color: #87837b; font-size: 11px; }
 .empty-glyph-spin { color: #87837b; }
 
