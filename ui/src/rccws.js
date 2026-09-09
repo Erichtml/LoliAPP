@@ -699,6 +699,10 @@ export const rccBgMixin = {
         this._pushRccwsStateToFg();
       } else if (payload.action === 'fg_closed') {
         this._rcFgActive = false;
+        this._rcFgActiveSid = ''; // 前台关了：回到「所有会话事件都推」的后台模式
+      } else if (payload.action === 'set_active') {
+        // 前台正在查看的会话：该会话的帧只转发不推通知，其他会话照推
+        this._rcFgActiveSid = rcString(d.sid);
       }
     },
 
@@ -922,37 +926,11 @@ export const rccBgMixin = {
       }
     },
 
-    _handleRccwsBgFrame: function (frame) {
+    // 桌面通知（ask 含 ask_id 去重：重连 resume 时桥端会重发未答复的 ask，
+    // 同一 ask_id 只提醒一次，否则每次网络抖动都重复弹「请求权限」）
+    _notifyRccwsEvent: function (frame) {
       var type = rcString(frame.post_type);
-      // 前台开着：全量转发给页面，通知不推（进页时已清）
-      if (this._rcFgActive) {
-        if (typeof $falcon !== 'undefined') {
-          $falcon.trigger('rccws_bg_msg', { type: 'frame', frame: frame });
-        }
-        return;
-      }
-      // 后台独守：任务完成 / 等待确认 → 桌面通知；同时维护会话状态标记
-      if (type === 'delta' || type === 'tool_activity' || type === 'thinking') {
-        this._markRccwsSess(rcString(frame.session_id), { running: true });
-        return;
-      }
-      if (type === 'final') {
-        this.rcBgUnread += 1;
-        this._markRccwsSess(rcString(frame.session_id),
-          { running: false, lastText: rcString(frame.text).replace(/\s+/g, ' ').slice(0, 60) || '本轮已结束' }, true);
-        pushDesktopNotification(this, {
-          title: '✻ Claude 任务完成',
-          desc: rcString(frame.text).replace(/\s+/g, ' ').slice(0, 60) || '本轮已结束',
-          avatarUrl: RCCWS_ICON,
-          color: '#d97757',
-          route: 'rccws',
-          _mergeKey: 'rccws_' + rcString(frame.session_id)
-        });
-      } else if (type === 'turn_aborted') {
-        this._markRccwsSess(rcString(frame.session_id), { running: false });
-      } else if (type === 'ask') {
-        // 重连 resume 时桥端会重发未答复的 ask：同一 ask_id 只提醒一次，
-        // 否则每次网络抖动/重连都重复弹「请求权限」
+      if (type === 'ask') {
         var askId = rcString(frame.ask_id);
         if (askId && this._rcSeenAsks && this._rcSeenAsks[askId]) return;
         if (askId) {
@@ -965,17 +943,58 @@ export const rccBgMixin = {
             for (var dk = 0; dk < keys.length - 50; dk++) delete seen[keys[dk]];
           }
         }
-        this.rcBgUnread += 1;
-        this._markRccwsSess(rcString(frame.session_id), {}, true);
         var isQuestion = rcString(frame.tool_name) === 'AskUserQuestion';
         pushDesktopNotification(this, {
-          title: isQuestion ? '✻ Claude 在提问' : '✻ Claude 请求权限',
+          title: isQuestion ? '● Claude 在提问' : '● Claude 请求权限',
           desc: rcString(frame.tool_name) + ' 等待确认',
           avatarUrl: RCCWS_ICON,
           color: '#e0b04b',
           route: 'rccws',
           _mergeKey: 'rccws_' + rcString(frame.session_id)
         });
+      } else if (type === 'final') {
+        pushDesktopNotification(this, {
+          title: '● Claude 任务完成',
+          desc: rcString(frame.text).replace(/\s+/g, ' ').slice(0, 60) || '本轮已结束',
+          avatarUrl: RCCWS_ICON,
+          color: '#d97757',
+          route: 'rccws',
+          _mergeKey: 'rccws_' + rcString(frame.session_id)
+        });
+      }
+    },
+
+    _handleRccwsBgFrame: function (frame) {
+      var type = rcString(frame.post_type);
+      // 前台开着：全量转发给页面；正在看的会话不推通知，
+      // 但其他会话的完成/提问仍要推（QQ 多会话：聊着 B，A 完成了也得提醒）
+      if (this._rcFgActive) {
+        if (typeof $falcon !== 'undefined') {
+          $falcon.trigger('rccws_bg_msg', { type: 'frame', frame: frame });
+        }
+        var fgSid = rcString(frame.session_id);
+        if ((type === 'final' || type === 'ask') && fgSid
+            && fgSid !== rcString(this._rcFgActiveSid)) {
+          this._notifyRccwsEvent(frame);
+        }
+        return;
+      }
+      // 后台独守：任务完成 / 等待确认 → 桌面通知；同时维护会话状态标记
+      if (type === 'delta' || type === 'tool_activity' || type === 'thinking') {
+        this._markRccwsSess(rcString(frame.session_id), { running: true });
+        return;
+      }
+      if (type === 'final') {
+        this.rcBgUnread += 1;
+        this._markRccwsSess(rcString(frame.session_id),
+          { running: false, lastText: rcString(frame.text).replace(/\s+/g, ' ').slice(0, 60) || '本轮已结束' }, true);
+        this._notifyRccwsEvent(frame);
+      } else if (type === 'turn_aborted') {
+        this._markRccwsSess(rcString(frame.session_id), { running: false });
+      } else if (type === 'ask') {
+        this.rcBgUnread += 1;
+        this._markRccwsSess(rcString(frame.session_id), {}, true);
+        this._notifyRccwsEvent(frame);
       }
     }
   }

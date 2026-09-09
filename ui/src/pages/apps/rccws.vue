@@ -92,7 +92,7 @@
           <!-- 提问卡片（ask） -->
           <div v-else-if="m.role === 'ask'" class="ask-card">
             <div class="ask-head">
-              <text class="ask-title">{{ m.kind === 'question' ? '❓ Claude 提问' : '🔐 权限请求' }}</text>
+              <text class="ask-title">{{ m.kind === 'question' ? '? Claude 提问' : '⚠ 权限请求' }}</text>
               <div class="ask-tool-chip" v-if="m.toolName">
                 <text class="ask-tool-txt">{{ m.toolName }}</text>
               </div>
@@ -125,7 +125,7 @@
         </div>
 
         <div v-if="msgs.length === 0 && rcLoadingSession" class="empty-hint">
-          <text class="empty-glyph empty-glyph-spin">◌</text>
+          <text class="empty-glyph empty-glyph-spin">◇</text>
           <text class="empty-t">正在加载会话记录…</text>
         </div>
         <div v-else-if="msgs.length === 0" class="empty-hint">
@@ -134,7 +134,7 @@
         </div>
         <!-- 本地已上屏、云端补拉进行中：底部细提示 -->
         <div v-if="rcLoadingSession && msgs.length > 0" class="sync-row">
-          <text class="sync-txt">◌ 正在同步云端记录…</text>
+          <text class="sync-txt">◇ 正在同步云端记录…</text>
         </div>
         <text class="anchor" ref="msgBottomAnchor"></text>
       </scroller>
@@ -334,6 +334,7 @@ export default {
   },
   beforeDestroy: function () {
     if (this._rccwsBridgeInitTimer) { clearTimeout(this._rccwsBridgeInitTimer); this._rccwsBridgeInitTimer = null; }
+    this.stopSessPoll(); // 抽屉轮询定时器不带走
     // 退出页面前把未落盘的新消息立刻冲进本地（防抖定时器可能来不及触发）
     if (this._msgSaveTimer) { clearTimeout(this._msgSaveTimer); this._msgSaveTimer = null; }
     try { this.saveLocalMessages(); } catch (e) {}
@@ -371,9 +372,10 @@ export default {
       this.collapseOpenDivAtBottom();
       this.pushMsg('user', { text: text });
       this.turnRunning = true;
-      // 首条消息即会话标题（单行、截 24 字），列表不再只显示 ID
+      // 标题 = 最后一轮对话（本条消息首行截 24 字）：每次发送都刷新，
+      // forceTitle 覆盖旧标题并标记 titleLocal（本地标题优先于服务端回填）
       var firstLine = rcString(text).split('\n')[0].trim();
-      this.setSessState(this.rcSessionId, { running: true, title: firstLine.slice(0, 24) });
+      this.setSessState(this.rcSessionId, { running: true, title: firstLine.slice(0, 24), forceTitle: true });
       // 与直接使用 cc 一致：消息发出立刻出 Claude 状态块（思考/生成中），
       // 不用等第一条 delta；thinking 事件会把 meta 更新为 token 数。
       this.streamingMsg = this.pushMsg('cc', { text: '', state: 'thinking', meta: '', thinkTokens: 0 });
@@ -391,13 +393,14 @@ export default {
 
     // ===== 渲染辅助 =====
     // 工具条图标：从 "ToolName：brief" 里取工具名映射符号
+    // 只用设备字体确定能渲染的字符：ASCII + 几何图形块（U+25A0-U+25FF）+ 基础箭头/数学符
     toolGlyphOf: function (text) {
       var name = rcString(text).split('：')[0].split(':')[0].trim();
       var map = {
-        Bash: '$', Read: '▤', Grep: '⌕', Glob: '⊞',
-        Edit: '✎', Write: '✎', NotebookEdit: '✎',
-        WebFetch: '⇣', WebSearch: '⌕', Task: '▶',
-        TodoWrite: '☑', AskUserQuestion: '?'
+        Bash: '$', Read: '▤', Grep: '◎', Glob: '▦',
+        Edit: '◆', Write: '◆', NotebookEdit: '◆',
+        WebFetch: '↓', WebSearch: '◎', Task: '▶',
+        TodoWrite: '✓', AskUserQuestion: '?'
       };
       return map[name] || '◆';
     },
@@ -479,7 +482,30 @@ export default {
 
     // ===== 顶栏/设置 =====
     toggleSettings: function () { this.showSettings = !this.showSettings; },
-    toggleSessionList: function () { this.sessionListOpen = !this.sessionListOpen; },
+    toggleSessionList: function () {
+      this.sessionListOpen = !this.sessionListOpen;
+      // 抽屉打开：自动静默拉一次会话列表 + 15s 轮询——其它客户端的会话
+      // 帧不会发到本连接，运行中/未读标记只能靠 sessions.list 同步
+      if (this.sessionListOpen) {
+        this.refreshSessionsSilent();
+        this.startSessPoll();
+      } else {
+        this.stopSessPoll();
+      }
+    },
+    refreshSessionsSilent: function () {
+      if (!this.rcWsConnected) return;
+      this._sessListSilent = true; // onSessionsList 消费后复位：自动拉取不弹 toast
+      this.rcSend('sessions.list', {});
+    },
+    startSessPoll: function () {
+      this.stopSessPoll();
+      var self = this;
+      this._sessPollTimer = setInterval(function () { self.refreshSessionsSilent(); }, 15000);
+    },
+    stopSessPoll: function () {
+      if (this._sessPollTimer) { clearInterval(this._sessPollTimer); this._sessPollTimer = null; }
+    },
     onConnectClick: function () {
       if (!rcString(this.rcToken).trim()) { this.rcToast('请先填写 Token'); return; }
       this.rcConnect();
@@ -527,6 +553,7 @@ export default {
       this.rcLoadingSession = false; // 新会话没有拉数据过程
       this.rcSessionId = sid;
       this.rememberSession(sid);
+      this._notifyBgEngine('set_active', { sid: sid }); // 后台引擎据此判断「别的会话」事件要不要推通知
       this.rcSend('new_session', { session_id: sid, permission_mode: this.permModeParam(), channel: this.rcChannel || undefined });
       this.msgs = [];
       this.askMap = {};
@@ -548,6 +575,7 @@ export default {
       this.turnRunning = false; // 新会话若还在跑，session_ready(turn_active) 会置回
       this.rcSessionId = sid;
       this.rememberSession(sid);
+      this._notifyBgEngine('set_active', { sid: sid }); // 同上：前台正看这个会话
       this.markSessRead(sid); // 打开会话 = 未读清零
       this.rcSend('new_session', { session_id: sid, resume: true, permission_mode: this.permModeParam(), channel: this.rcChannel || undefined });
       this.msgs = [];
@@ -580,8 +608,8 @@ export default {
     },
     rememberSession: function (sid) {
       var arr = this.rcSessionHistory || [];
-      var idx = arr.indexOf(sid);
-      if (idx >= 0) arr.splice(idx, 1);
+      // 只在首次出现（新建）时置顶；切换会话不重排，列表保持创建顺序稳定
+      if (arr.indexOf(sid) >= 0) return;
       arr.unshift(sid);
       this.rcSessionHistory = arr.slice(0, 30);
       this.saveRccwsSettings();
@@ -631,8 +659,16 @@ export default {
       var cur = this.rcSessState[sid] || { running: false, unread: 0, lastText: '', lastTime: 0, title: '' };
       var e = Object.assign({}, cur);
       if (patch && patch.running !== undefined) e.running = patch.running === true;
-      if (patch && patch.title !== undefined && patch.title && !e.title) e.title = patch.title;
+      // 标题三级：forceTitle（本地最后一轮）覆盖并标记本地来源；
+      // 无标题时回填；已有标题但非本地来源（服务端兜底的）允许随刷新更新；
+      // 本地标题（titleLocal）只认 forceTitle，不被服务端回填冲掉
+      if (patch && patch.title !== undefined && patch.title &&
+          (patch.forceTitle || !e.title || e.titleLocal !== true)) {
+        e.title = patch.title;
+        if (patch.forceTitle) e.titleLocal = true;
+      }
       if (patch && patch.lastText !== undefined) { e.lastText = patch.lastText; e.lastTime = Date.now(); }
+      if (patch && patch.lastTurn !== undefined) e.lastTurn = patch.lastTurn; // 服务端 last_turn_at（秒），跨客户端未读判据
       if (clearUnread) e.unread = 0;
       else if (bumpUnread) e.unread = (parseInt(e.unread, 10) || 0) + 1; // 非当前会话跑完/提问：涨未读
       var st = Object.assign({}, this.rcSessState);
@@ -641,8 +677,8 @@ export default {
       this.saveSessState();
     },
     markSessRead: function (sid) {
-      if (!sid || this.sessUnread(sid) <= 0) return;
-      this.setSessState(sid, {}, true);
+      // 读过的同时抬升 lastTurn 水位：这轮已经看过，后续 sessions.list 不再补未读
+      this.setSessState(sid, { lastTurn: Math.floor(Date.now() / 1000) }, this.sessUnread(sid) > 0);
     },
 
     // ===== 消息渲染辅助 =====
@@ -838,12 +874,11 @@ export default {
       var type = rcString(frame.post_type);
       var sid = rcString(frame.session_id);
       if (sid && this.rcSessionId && sid !== this.rcSessionId) {
-        // 非当前会话事件：不进消息区，但同步列表标记——
-        // 否则看着 B 时 A 跑完了，A 的「运行中」永远不灭、「未读」不涨
-        if (!frame.echo) {
-          this.syncSessStateFromFrame(sid, type, frame);
-          return;
-        }
+        // 非当前会话事件：一律不进消息区（含带 echo 的 final/ask_replied——
+        // 桥端广播模型下别的连接触发的帧也会到达，穿透了就会两轮正文串页），
+        // 只同步列表标记，否则看着 B 时 A 跑完了，「运行中」永远不灭、「未读」不涨
+        this.syncSessStateFromFrame(sid, type, frame);
+        return;
       }
       switch (type) {
         case 'session_ready': this.onSessionReady(frame); break;
@@ -871,7 +906,15 @@ export default {
           this.pushSys('已中断（' + rcString(frame.reason) + '）');
           break;
         case 'ask': this.onAsk(frame); break;
-        case 'ask_replied': break; // ask 回执：仅用于清 echo 定时器（下方统一处理）
+        case 'ask_replied':
+          // ask 回执：清 echo 定时器；广播模型下别的端/别的连接答过了，
+          // 本地 ask 卡片同步标记，否则永远挂着「等待确认」
+          var am = this.askMap[rcString(frame.ask_id)];
+          if (am && !am.answered) {
+            am.answered = true;
+            am.answeredLabel = rcString(frame.behavior) === 'allow' ? '允许' : '拒绝';
+          }
+          break;
         case 'stop_ack': break;    // stop 回执：同上
         case 'permission_ack':     // set_permission 回执：按 CLI 实际值同步开关
           this.autoAllowPermissions = frame.mode === 'bypassPermissions';
@@ -901,10 +944,14 @@ export default {
     // 非当前会话的帧：只更新抽屉列表的运行中/未读标记（与后台引擎 _markRccwsSess 对齐）。
     // 这些会话没被看着：final/ask 要「涨未读」，不是清零——清零只在 markSessRead（点开时）
     syncSessStateFromFrame: function (sid, type, frame) {
+      if (!sid) return;
+      // 广播模型：别的端建的新会话第一次来帧时列表里还没有它，先入列
+      if ((this.rcSessionHistory || []).indexOf(sid) < 0) this.rememberSession(sid);
       if (type === 'final') {
         this.setSessState(sid, {
           running: false,
-          lastText: rcString(frame.text).replace(/\s+/g, ' ').slice(0, 60) || '本轮已结束'
+          lastText: rcString(frame.text).replace(/\s+/g, ' ').slice(0, 60) || '本轮已结束',
+          lastTurn: Math.floor(Date.now() / 1000)
         }, false, true);
       } else if (type === 'turn_aborted' || type === 'session_closed') {
         this.setSessState(sid, { running: false });
@@ -915,7 +962,9 @@ export default {
       }
     },
 
-    onSessionsList: function (frame) {
+    onSessionsList: function (frame, silent) {
+      if (silent !== true && silent !== false) silent = this._sessListSilent === true; // 自动拉取静默
+      this._sessListSilent = false;
       this.rcSessionsLoading = false;
       var list = frame.sessions || frame.list || [];
       if (!Array.isArray(list)) list = [];
@@ -932,23 +981,37 @@ export default {
       }
       this.rcSessionHistory = merged.slice(0, 30);
       this.saveRccwsSettings();
-      // 用服务端 turn_active 同步「运行中」标记、turn_log 首条用户消息补标题
-      // （其它端建的会话本地没有记录，标题只能从服务端拿）
-      var dirty = false;
+      // 用服务端 turn_active 同步「运行中」、turn_log 首条用户消息补标题、
+      // last_turn_at 跨客户端推导「跑完未读」（其它客户端的会话帧不发到本连接，
+      // 只有 sessions.list 能感知它们）
       for (var k = 0; k < list.length; k++) {
         var it = list[k];
         if (typeof it === 'string' || !it || it.queued) continue;
         var isRun = it.turn_active === true;
         var sidK = rcString(it.session_id);
         if (!sidK) continue;
+        var cur = this.rcSessState[sidK] || {};
         var patch = {};
-        if (this.sessRunning(sidK) !== isRun) { patch.running = isRun; dirty = true; }
+        if (this.sessRunning(sidK) !== isRun) patch.running = isRun;
         var srvTitle = rcString(it.title);
-        if (srvTitle && !(this.rcSessState[sidK] && this.rcSessState[sidK].title)) patch.title = srvTitle;
-        if (patch.running !== undefined || patch.title !== undefined) this.setSessState(sidK, patch);
+        // 标题回填：本地没记过（或非本地来源）的会话才用服务端的「最后一轮」标题，
+        // 本地发起过对话的会话以客户端标题为准
+        if (srvTitle && (!cur.title || cur.titleLocal !== true)) patch.title = srvTitle;
+        var srvTurn = Math.floor(Number(it.last_turn_at) || 0); // 秒
+        var knownTurn = Math.floor(Number(cur.lastTurn) || 0);
+        var bump = false;
+        if (srvTurn > 0) {
+          if (knownTurn > 0 && srvTurn > knownTurn + 1 && sidK !== this.rcSessionId) {
+            bump = true; // 别的端（或本端后台）跑完了新的一轮，还没看过
+            if (!cur.lastText) patch.lastText = srvTitle || '新一轮已完成';
+          }
+          if (srvTurn !== knownTurn) patch.lastTurn = srvTurn;
+        }
+        if (patch.running !== undefined || patch.title !== undefined || patch.lastTurn !== undefined) {
+          this.setSessState(sidK, patch, false, bump);
+        }
       }
-      if (dirty) this.saveSessState();
-      this.rcToast('拉取到 ' + ids.length + ' 个活跃会话');
+      if (!silent) this.rcToast('拉取到 ' + ids.length + ' 个活跃会话');
     },
 
     onSessionReady: function (frame) {
@@ -997,7 +1060,7 @@ export default {
       var local = [];
       for (var j0 = 0; j0 < this.msgs.length; j0++) {
         var m0 = this.msgs[j0];
-        if (m0 && m0.role !== 'sys') local.push(m0);
+        if (m0 && m0.role !== 'sys' && m0.role !== 'workdiv') local.push(m0);
       }
       var roleOf = function (r) { return r === 'tool' ? 'tool' : (r === 'user' ? 'user' : 'cc'); };
       // 工具条目：服务端记原始 brief、客户端渲染的是摘要，正文可能不同，只比工具名；
@@ -1007,26 +1070,58 @@ export default {
           ? rcString(text).split('：')[0].split(':')[0].trim()
           : rcString(text);
       };
+      var self = this;
       var p = 0, newCount = 0;
+      // 补推的新条目必须同步进 local：对齐窗口操作的是同一条时间线，
+      // 否则同一轮补多条时后面的条目对着旧快照找，错位 → 级联重复
+      var appendNew = function (role, text, ts) {
+        var m = role === 'tool'
+          ? self.pushMsg('tool', { text: text, time: ts })
+          : self.pushMsg(role, { text: text, state: 'done', meta: '', time: ts });
+        local.push(m);
+        newCount += 1;
+      };
       for (var i = 0; i < list.length; i++) {
         var item = list[i] || {};
+        if (item.role === 'sys') continue; // 桥端不落 sys，保险起见不参与对齐
         var text = rcString(item.text);
         if (!text) continue;
         var role = roleOf(item.role);
         var want = keyOf(role, text);
         // 从上次对齐位置向后找一小窗：找到 = 本地已有，消费掉；找不到 = 本地缺
         var found = -1;
-        for (var k = p; k < local.length && k < p + 60; k++) {
+        for (var k = p; k < local.length && k < p + 200; k++) {
           var mk = local[k];
           if (!mk || mk.role !== role) continue;
           if (keyOf(role, mk.text) === want) { found = k; break; }
         }
         if (found >= 0) { p = found + 1; continue; }
-        var ts = item.ts ? Number(item.ts) * 1000 : Date.now();
+        if (role === 'cc') {
+          // 分块粒度容差：历史数据里 ask/收尾边界两侧封口时机不同，
+          // 同一段正文可能一边记一条、另一边记多条。先试「本地多条拼接=服务端一条」，
+          // 再试「服务端多条拼接=本地一条」，都对上才算已有，避免整段重复补推。
+          var acc = '', lastIdx = -1, cnt = 0, joined = -1;
+          for (var k2 = p; k2 < local.length && k2 < p + 200 && cnt < 6; k2++) {
+            var mk2 = local[k2];
+            if (!mk2 || mk2.role !== 'cc') continue;
+            acc += rcString(mk2.text); cnt += 1; lastIdx = k2;
+            if (acc === text) { joined = lastIdx; break; }
+            if (acc.length >= text.length) break;
+          }
+          if (joined >= 0) { p = joined + 1; continue; }
+          var accS = '', used = 0, hitLocal = -1;
+          for (var i2 = i; i2 < list.length && used < 6; i2++, used++) {
+            var it2 = list[i2] || {};
+            if (roleOf(it2.role) !== 'cc') break;
+            accS += rcString(it2.text);
+            var mk3 = local[p];
+            if (mk3 && mk3.role === 'cc' && rcString(mk3.text) === accS) { hitLocal = p; break; }
+            if (accS.length >= rcString(mk3 ? mk3.text : '').length) break;
+          }
+          if (hitLocal >= 0) { p = hitLocal + 1; i += used; continue; }
+        }
         // pushMsg 内部已入列 this.msgs，这里不得再 push（否则同一条渲染两遍）
-        if (role === 'tool') this.pushMsg('tool', { text: text, time: ts });
-        else this.pushMsg(role, { text: text, state: 'done', meta: '', time: ts });
-        newCount += 1;
+        appendNew(role, text, item.ts ? Number(item.ts) * 1000 : Date.now());
       }
       if (newCount > 0) this.pushSys('补推 ' + newCount + ' 条离线消息');
       this.saveLocalMessages();
@@ -1177,7 +1272,7 @@ export default {
         var s = Math.round(m.ms / 1000);
         parts.push(s >= 60 ? Math.floor(s / 60) + ' 分 ' + (s % 60) + ' 秒' : s + ' 秒');
       }
-      return parts.join(' · ') + (m._expanded ? ' ▾' : ' ▸');
+      return parts.join(' · ') + (m._expanded ? ' ▼' : ' ►');
     },
 
     sealStreaming: function () {
@@ -1196,10 +1291,11 @@ export default {
     onFinal: function (frame) {
       this.turnRunning = false;
       var text = rcString(frame.text);
-      // 会话状态：本轮结束（页面前台看完，未读同帧清零）
+      // 会话状态：本轮结束（页面前台看完，未读同帧清零；lastTurn 抬水位防列表路径重复计）
       var fsid = rcString(frame.session_id) || this.rcSessionId;
       this.setSessState(fsid, { running: false,
-        lastText: text.replace(/\s+/g, ' ').slice(0, 60) }, true);
+        lastText: text.replace(/\s+/g, ' ').slice(0, 60),
+        lastTurn: Math.floor(Date.now() / 1000) }, true);
       if (this.streamingMsg) {
         // 正文已按 delta 分块展示：只收尾当前块，不再用整轮 result 覆盖（会重复）
         if (!this.streamingMsg.text) this.streamingMsg.text = text; // 纯思考块没等到正文：回填结果
@@ -1364,7 +1460,7 @@ export default {
 /* ===== 聊天区 ===== */
 .chat-zone { flex: 1; flex-direction: column; min-height: 0; background-color: #1f1e1d; }
 
-.msg-scroll { flex: 1; min-height: 0; padding: 14px 20px; }
+.msg-scroll { flex: 1; min-height: 0; padding: 14px 32px; }
 .anchor { height: 1px; font-size: 1px; }
 
 /* 加载/同步提示 */

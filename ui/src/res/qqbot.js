@@ -3,7 +3,45 @@ import { openKeyboard, pushDesktopNotification, clearDesktopNotifications } from
 const QQBOT_DB_KEY_POPUP_NOTICE = 'ob_popup_notice_enabled';
 const QQBOT_MESSAGE_SCHEMA_VERSION = 2;
 const QQBOT_MAX_MESSAGE_PARTS = 200;
-const QQBOT_MAX_CUSTOM_FACES = 96;
+const QQBOT_MAX_CUSTOM_FACES = 150;
+
+// QQ 经典表情 id → unicode emoji 近似映射（覆盖 0-108 常用集）。
+// 官方不提供经典表情图床，笔端用系统 emoji 字体渲染；未收录 id 回落 [表情]。
+const QQ_CLASSIC_FACE_EMOJI = {
+  0: '🙂', 1: '😒', 2: '😍', 3: '😳', 4: '😎', 5: '😭', 6: '😊', 7: '😐', 8: '😴', 9: '😢',
+  10: '😓', 11: '😠', 12: '😜', 13: '😁', 14: '😮', 15: '😞', 16: '😎', 17: '😰', 18: '😫', 19: '🤮',
+  20: '🤭', 21: '🥰', 22: '🙄', 23: '😏', 24: '🤤', 25: '🥱', 26: '😨', 27: '😓', 28: '😅', 29: '😌',
+  30: '💪', 31: '🤬', 32: '❓', 33: '🤫', 34: '😵', 35: '😖', 36: '😔', 37: '💀', 38: '🔨', 39: '👋',
+  40: '💦', 41: '👃', 42: '👏', 43: '🙈', 44: '😏', 45: '😤', 46: '😤', 47: '🥱', 48: '👎', 49: '🥺',
+  50: '😢', 51: '😈', 52: '😘', 53: '😱', 54: '🥺', 55: '🔪', 56: '🍉', 57: '🍺', 58: '🏀', 59: '🏓',
+  60: '☕', 61: '🍚', 62: '🐷', 63: '🌹', 64: '🥀', 65: '💝', 66: '❤️', 67: '💔', 68: '🎂', 69: '⚡',
+  70: '💣', 71: '🗡️', 72: '⚽', 73: '🐞', 74: '💩', 75: '🌙', 76: '☀️', 77: '🎁', 78: '🤗', 79: '👍',
+  80: '👎', 81: '🤝', 82: '✌️', 83: '🙏', 84: '🤙', 85: '✊', 86: '👊', 87: '🤟', 88: '🙅', 89: '🙆',
+  90: '💞', 91: '💋', 92: '🐰', 93: '😨', 94: '🥵', 95: '🔄', 96: '🙇', 97: '↩️', 98: '🏃', 99: '👋',
+  100: '🤩', 101: '🕺', 102: '😘', 103: '🧘', 104: '🧘', 105: '🙏', 106: '🫡', 107: '🍭', 108: '🍼'
+};
+
+// 表情选择器常备子集（发送端）：id + 中文名
+const QQ_CLASSIC_FACE_PICKS = [
+  { id: 0, name: '微笑' }, { id: 1, name: '撇嘴' }, { id: 2, name: '色' }, { id: 4, name: '得意' },
+  { id: 5, name: '流泪' }, { id: 6, name: '害羞' }, { id: 8, name: '睡' }, { id: 11, name: '发怒' },
+  { id: 12, name: '调皮' }, { id: 13, name: '呲牙' }, { id: 14, name: '惊讶' }, { id: 18, name: '抓狂' },
+  { id: 19, name: '吐' }, { id: 20, name: '偷笑' }, { id: 21, name: '可爱' }, { id: 22, name: '白眼' },
+  { id: 23, name: '傲慢' }, { id: 28, name: '憨笑' }, { id: 29, name: '悠闲' }, { id: 30, name: '奋斗' },
+  { id: 32, name: '疑问' }, { id: 33, name: '嘘' }, { id: 34, name: '晕' }, { id: 49, name: '委屈' },
+  { id: 52, name: '亲亲' }, { id: 53, name: '吓' }, { id: 62, name: '猪头' }, { id: 63, name: '玫瑰' },
+  { id: 66, name: '爱心' }, { id: 67, name: '心碎' }, { id: 74, name: '便便' }, { id: 76, name: '太阳' },
+  { id: 78, name: '拥抱' }, { id: 79, name: '强' }, { id: 80, name: '弱' }, { id: 82, name: '胜利' },
+  { id: 83, name: '抱拳' }, { id: 87, name: '爱你' }, { id: 89, name: 'OK' }
+];
+
+function qqFaceEmoji(id) {
+  var key = parseInt(qqString(id), 10);
+  if (isNaN(key)) return '';
+  return QQ_CLASSIC_FACE_EMOJI[key] || '';
+}
+
+export { qqFaceEmoji, QQ_CLASSIC_FACE_PICKS };
 
 function qqString(value) {
   if (value === undefined || value === null) return '';
@@ -176,7 +214,11 @@ function qqSegmentToPart(segment, packet) {
   if (type === 'forward') return qqCreateForwardPart(data, packet);
   if (type === 'at') return { type: 'at', qq: qqString(data.qq), name: qqString(data.name || data.text) };
   if (type === 'reply') return { type: 'reply', id: qqString(data.id || data.message_id), text: qqString(data.text) };
-  if (type === 'face') return { type: 'text', text: '[表情]' };
+  if (type === 'face') {
+    // 经典表情 → unicode emoji 文本段（未收录 id 保留 [表情] 占位）
+    var faceEmoji = qqFaceEmoji(qqFirstValue(data, ['id', 'faceId', 'face_id']));
+    return { type: 'text', text: faceEmoji || '[表情]' };
+  }
   return { type: 'text', text: type ? '[' + type + ']' : '[消息解析失败]' };
 }
 
@@ -371,6 +413,209 @@ export function isOneBotSuccess(packet) {
   if (packet.code !== undefined && Number(packet.code) !== 0) return false;
   if (packet.status !== undefined && packet.status !== 'ok' && packet.status !== 'success') return false;
   return true;
+}
+
+// OneBot notice 事件 → 会话内灰色提示条。
+// 返回 null 表示忽略（无所属会话或未支持的类型）。
+// nameOf: 可选 (userId) => 昵称；缺省用 QQ 号。
+export function qqNoticeToTip(data, nameOf) {
+  if (!data || typeof data !== 'object') return null;
+  var t = qqString(data.notice_type);
+  var sub = qqString(data.sub_type);
+  var name = function (id) {
+    var n = typeof nameOf === 'function' ? nameOf(id) : '';
+    return n && n !== String(id) ? n : (id !== undefined && id !== null && id !== '' ? String(id) : '某人');
+  };
+  var gid = data.group_id;
+  var time = Number(data.time) || Math.floor(Date.now() / 1000);
+
+  if (t === 'notify') {
+    if (sub === 'poke') {
+      // 群戳：group_id + user_id + target_id；私戳：user_id + target_id
+      var poker = name(data.user_id);
+      var target = name(data.target_id);
+      var chatType = gid !== undefined && gid !== null ? 'group' : 'private';
+      var chatId = String(chatType === 'group' ? gid : (data.target_id !== undefined && data.target_id !== null ? data.target_id : data.user_id));
+      return { chatType: chatType, chatId: chatId, time: time, text: poker + ' 戳了戳 ' + target };
+    }
+    if (sub === 'recall') {
+      // NapCat 老版本把撤回放 notify/recall
+      var rid = data.message_id;
+      var op = name(data.user_id);
+      return gid !== undefined && gid !== null
+        ? { chatType: 'group', chatId: String(gid), time: time, text: op + ' 撤回了一条消息', recallMsgId: rid !== undefined ? String(rid) : '' }
+        : { chatType: 'private', chatId: String(data.user_id), time: time, text: '对方撤回了一条消息', recallMsgId: rid !== undefined ? String(rid) : '' };
+    }
+    return null;
+  }
+  if (t === 'group_recall') {
+    var operator = name(data.operator_id !== undefined && data.operator_id !== null ? data.operator_id : data.user_id);
+    return { chatType: 'group', chatId: String(gid), time: time, text: operator + ' 撤回了一条消息', recallMsgId: data.message_id !== undefined ? String(data.message_id) : '' };
+  }
+  if (t === 'friend_recall') {
+    return { chatType: 'private', chatId: String(data.user_id), time: time, text: '对方撤回了一条消息', recallMsgId: data.message_id !== undefined ? String(data.message_id) : '' };
+  }
+  if (t === 'group_increase') {
+    var who = name(data.user_id);
+    var joinText = sub === 'invite' ? who + ' 通过邀请加入了群聊' : who + ' 加入了群聊';
+    return { chatType: 'group', chatId: String(gid), time: time, text: joinText };
+  }
+  if (t === 'group_decrease') {
+    var leaver = name(data.user_id);
+    var leaveText = sub === 'kick'
+      ? leaver + ' 被 ' + name(data.operator_id) + ' 移出了群聊'
+      : leaver + ' 退出了群聊';
+    return { chatType: 'group', chatId: String(gid), time: time, text: leaveText };
+  }
+  if (t === 'group_ban') {
+    var dur = Number(data.duration) || 0;
+    var banText = dur > 0
+      ? name(data.operator_id) + ' 禁言了 ' + name(data.user_id) + ' ' + (dur >= 60 ? Math.round(dur / 60) + ' 分钟' : dur + ' 秒')
+      : name(data.operator_id) + ' 解除了 ' + name(data.user_id) + ' 的禁言';
+    return { chatType: 'group', chatId: String(gid), time: time, text: banText };
+  }
+  if (t === 'group_admin') {
+    return { chatType: 'group', chatId: String(gid), time: time,
+      text: sub === 'set' ? name(data.user_id) + ' 成为群管理员' : name(data.user_id) + ' 被撤销了管理员' };
+  }
+  if (t === 'essence') {
+    return { chatType: 'group', chatId: String(gid), time: time,
+      text: sub === 'add' ? name(data.operator_id) + ' 设置了一条精华消息' : name(data.operator_id) + ' 移出了一条精华消息' };
+  }
+  return null;
+}
+
+// notice 分发主体（qqbotMixin / qqBgMixin 共用，ctx 为组件实例）：
+// bg 实例走落库缓冲管道推前台；前台直连实例直接进页面消息数组。
+function qqDispatchNotice(ctx, data) {
+  var tip = qqNoticeToTip(data, function (uid) {
+    if (typeof ctx.findFriendName === 'function') return ctx.findFriendName(uid);
+    return qqBgFriendNameOf(ctx, uid);
+  });
+  if (!tip) return;
+
+  var msgObj = {
+    schemaVersion: QQBOT_MESSAGE_SCHEMA_VERSION,
+    msgId: null,
+    localId: 'tip_' + tip.time + '_' + qqStableHash(tip.chatId + '|' + tip.text),
+    isTip: true,
+    senderName: '',
+    senderId: '',
+    text: tip.text,
+    parts: [{ type: 'text', text: tip.text }],
+    time: tip.time,
+    isSelf: false,
+    fingerprint: qqStableHash('tip|' + tip.chatType + '|' + tip.chatId + '|' + tip.time + '|' + tip.text)
+  };
+
+  var chatName = qqBgChatNameOf(ctx, tip.chatType === 'group', tip.chatId, tip.chatType === 'group' ? '' : tip.chatId);
+
+  // bg 管道：落库缓冲 + 会话列表聚合 + 推前台（提示条不增加未读）
+  if (ctx.qqBgWs || ctx._bgMsgBuf) {
+    try {
+      var key = tip.chatType + '_' + tip.chatId;
+      var dedupeId = 't' + tip.time + '|' + msgObj.fingerprint;
+      if (!ctx._bgSeenIds) ctx._bgSeenIds = {};
+      var seen = ctx._bgSeenIds[key];
+      if (!seen) { seen = []; ctx._bgSeenIds[key] = seen; }
+      var isDup = seen.indexOf(dedupeId) !== -1;
+      if (!isDup) {
+        seen.push(dedupeId);
+        if (seen.length > 80) seen.shift();
+
+        if (!ctx._bgMsgBuf) ctx._bgMsgBuf = {};
+        var buf = ctx._bgMsgBuf[key];
+        if (!buf) { buf = { chatType: tip.chatType, chatId: tip.chatId, msgs: [] }; ctx._bgMsgBuf[key] = buf; }
+        if (buf.msgs.length < 200) buf.msgs.push(msgObj);
+      }
+
+      if (!ctx._bgChatAgg) ctx._bgChatAgg = {};
+      var agg = ctx._bgChatAgg[key];
+      if (!agg) { agg = { chatType: tip.chatType, chatId: tip.chatId, chatName: chatName, lastMsg: '', lastTime: 0, unreadDelta: 0 }; ctx._bgChatAgg[key] = agg; }
+      agg.lastMsg = tip.text;
+      agg.lastTime = tip.time;
+      agg.chatName = chatName;
+      if (typeof ctx._queueBgMsgFlush === 'function') ctx._queueBgMsgFlush();
+
+      if (!isDup && typeof ctx._pushMsgToFg === 'function') ctx._pushMsgToFg(tip.chatType, tip.chatId, chatName, msgObj);
+    } catch (e) {}
+  }
+
+  // 前台直连管道（本实例就是页面且没走 bg 通道时）
+  if (!ctx.qqBgWs && !ctx._bgMsgBuf && typeof ctx.getMessagesArray === 'function') {
+    var arr = ctx.getMessagesArray(tip.chatType, tip.chatId);
+    var dupTail = false;
+    for (var ti = arr.length - 1; ti >= Math.max(0, arr.length - 30); ti--) {
+      if (arr[ti] && arr[ti].fingerprint === msgObj.fingerprint && Number(arr[ti].time || 0) === tip.time) { dupTail = true; break; }
+    }
+    if (!dupTail) arr.push(msgObj);
+    if (typeof ctx.touchChat === 'function') ctx.touchChat(tip.chatType, tip.chatId, chatName, tip.text, tip.time, false);
+    if (ctx.currentChat && String(ctx.currentChat.id) === String(tip.chatId) && ctx.currentChat.type === tip.chatType) {
+      ctx.messages = arr;
+      if (typeof ctx.scrollToBottom === 'function') ctx.scrollToBottom();
+    }
+  }
+
+  // 撤回：把已缓冲/已渲染的原消息替换成占位（含 bg 缓冲内，随 flush 持久化）
+  if (tip.recallMsgId) qqApplyRecall(ctx, tip.chatType, tip.chatId, tip.recallMsgId);
+}
+
+function qqApplyRecall(ctx, chatType, chatId, msgId) {
+  if (!msgId) return;
+  var key = chatType + '_' + chatId;
+  var buf = ctx._bgMsgBuf && ctx._bgMsgBuf[key];
+  if (buf && Array.isArray(buf.msgs)) {
+    for (var bi = buf.msgs.length - 1; bi >= Math.max(0, buf.msgs.length - 100); bi--) {
+      var bm = buf.msgs[bi];
+      if (bm && String(bm.msgId) === String(msgId) && !bm.recalled) {
+        bm.recalled = true;
+        bm.text = '消息已撤回';
+        bm.parts = [{ type: 'text', text: '消息已撤回' }];
+      }
+    }
+  }
+  if (typeof ctx.getMessagesArray === 'function') {
+    var arr = ctx.getMessagesArray(chatType, chatId);
+    var touched = false;
+    for (var fi = arr.length - 1; fi >= Math.max(0, arr.length - 100); fi--) {
+      var fm = arr[fi];
+      if (fm && String(fm.msgId) === String(msgId) && !fm.recalled) {
+        fm.recalled = true;
+        fm.text = '消息已撤回';
+        fm.parts = [{ type: 'text', text: '消息已撤回' }];
+        touched = true;
+      }
+    }
+    if (touched) {
+      if (ctx.currentChat && String(ctx.currentChat.id) === String(chatId) && ctx.currentChat.type === chatType) ctx.messages = arr;
+      if (typeof ctx.saveChatMessagesToDB === 'function') ctx.saveChatMessagesToDB(chatType, chatId);
+    }
+  }
+}
+
+// bg 实例的昵称解析（好友名缓存；找不到返回 ''，qqNoticeToTip 内回落 QQ 号）
+function qqBgFriendNameOf(ctx, uid) {
+  var db = ctx.$qqBgDbase;
+  if (!db || uid === undefined || uid === null || uid === '') return '';
+  try {
+    if (!ctx._bgFriendNameMap) {
+      var fmap = {};
+      var friends = db.read('ob_bg_friends') || [];
+      for (var j = 0; j < friends.length; j++) {
+        if (friends[j] && friends[j].user_id !== undefined) fmap[String(friends[j].user_id)] = friends[j].remark || friends[j].nickname || '';
+      }
+      ctx._bgFriendNameMap = fmap;
+    }
+    return ctx._bgFriendNameMap[String(uid)] || '';
+  } catch (e) {
+    return '';
+  }
+}
+
+// bg 实例的会话名解析（群名缓存 + 私聊 QQ 号兜底）
+function qqBgChatNameOf(ctx, isGroup, chatId, fallbackName) {
+  if (typeof ctx._bgChatNameOf === 'function') return ctx._bgChatNameOf(isGroup, chatId, fallbackName);
+  return isGroup ? '群' + chatId : (fallbackName || chatId);
 }
 
 export function isOneBotParameterError(packet) {
@@ -691,6 +936,11 @@ export const qqbotMixin = {
         if (msg.msgId) {
           for (var i = msgArray.length - 1; i >= Math.max(0, msgArray.length - 50); i--) {
             if (msgArray[i].msgId === msg.msgId) { isDup = true; break; }
+          }
+        } else if (msg.fingerprint) {
+          // 提示条等无 msgId 消息：指纹 + 时间兜底去重（多 bg 引擎并存时防重）
+          for (var fi = msgArray.length - 1; fi >= Math.max(0, msgArray.length - 30); fi--) {
+            if (msgArray[fi] && msgArray[fi].fingerprint === msg.fingerprint && Number(msgArray[fi].time || 0) === Number(msg.time || 0)) { isDup = true; break; }
           }
         }
 
@@ -1355,7 +1605,11 @@ export const qqbotMixin = {
       }
       if (data.echo) { this.handleEcho(data); return; }
       if (data.post_type === 'message') { this.handleIncomingMsg(data); return; }
+      if (data.post_type === 'notice') { this.handleQQNotice(data); return; }
     },
+
+    // ===== notice 事件 → 会话内灰色提示条（与 qqBgMixin 共用分发主体） =====
+    handleQQNotice: function (data) { qqDispatchNotice(this, data); },
 
     // ---- 回执确认协议（对齐 chaty.cpp message_batch + msg_ack）----
     // 服务端发 message_batch（batch_id + messages[]），客户端先回 msg_ack
@@ -2537,6 +2791,7 @@ export const qqBgMixin = {
         if (data.post_type === 'message_batch') { this.handleQQBgBatch(data); return; }
         if (data.post_type === 'message') { this.handleQQBgMessage(data); return; }
         if (data.post_type === 'relay') { this.handleQQBgRelay(data); return; }
+        if (data.post_type === 'notice') { this.handleQQNotice(data); return; }
         if (data.echo) { this.handleQQBgEcho(data); return; }
       } catch(e) {}
     },
@@ -2773,6 +3028,9 @@ export const qqBgMixin = {
         } catch(e) {}
       }
     },
+
+    // ===== notice 事件 → 会话内灰色提示条（撤回/戳一戳/进出群/禁言等） =====
+    handleQQNotice: function (data) { qqDispatchNotice(this, data); },
 
     handleQQBgRelay: function (data) {
       if (data.relay_type === 'login_info' && data.data && this.$qqBgDbase) {

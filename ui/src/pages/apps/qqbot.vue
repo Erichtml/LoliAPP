@@ -113,7 +113,11 @@
             <div v-if="shouldShowTimeSeparator(m, i)" class="msg-time-separator">
               <text class="msg-time-separator-text">{{ fmtTime(m.time) }}</text>
             </div>
-            <div :class="['msg-wrapper', m.isSelf ? 'msg-self' : 'msg-other', isMessageGroupContinuation(m, i) ? 'msg-group-continuation' : '', isMessageGroupContinuation(displayedMessages[i + 1], i + 1) ? 'msg-group-previous' : '']">
+            <!-- notice 提示条：居中灰字（戳一戳/撤回/进出群/禁言等） -->
+            <div v-if="m.isTip" class="msg-tip-row">
+              <text class="msg-tip-txt">{{ m.text }}</text>
+            </div>
+            <div v-if="!m.isTip" :class="['msg-wrapper', m.isSelf ? 'msg-self' : 'msg-other', isMessageGroupContinuation(m, i) ? 'msg-group-continuation' : '', isMessageGroupContinuation(displayedMessages[i + 1], i + 1) ? 'msg-group-previous' : '']">
             <div class="msg-av-wrap" v-if="!m.isSelf" :class="isMessageGroupContinuation(m, i) ? 'msg-av-hidden' : ''" @click="openPrivateChatFromMessage(m)">
               <image class="msg-av-img" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + m.senderId + '&s=640'"></image>
             </div>
@@ -381,8 +385,31 @@
 
     <div v-if="showMemePicker" class="modal-overlay" @click="closeMemePicker">
       <div class="modal-box meme-picker-modal" @click.stop="">
-        <text class="modal-title">发送表情包</text>
-        <div v-if="memePickerLoading && memeList.length === 0" class="empty-hint">
+        <div class="meme-picker-tabs">
+          <div :class="['meme-tab', memePickerTab === 'custom' ? 'meme-tab-active' : '']" @click="memePickerTab = 'custom'">
+            <text :class="['meme-tab-txt', memePickerTab === 'custom' ? 'meme-tab-txt-active' : '']">收藏表情</text>
+          </div>
+          <div :class="['meme-tab', memePickerTab === 'face' ? 'meme-tab-active' : '']" @click="memePickerTab = 'face'">
+            <text :class="['meme-tab-txt', memePickerTab === 'face' ? 'meme-tab-txt-active' : '']">系统表情</text>
+          </div>
+          <div class="meme-tab-spacer"></div>
+          <div v-if="memePickerTab === 'custom'" class="meme-tab-refresh" @click="refreshMemePicker">
+            <text class="meme-tab-refresh-txt">刷新</text>
+          </div>
+        </div>
+
+        <div v-if="memePickerTab === 'face'" class="meme-picker-scroll-box">
+          <scroller class="meme-picker-scroll">
+            <div class="face-picker-grid">
+              <div v-for="f in classicFacePicks" :key="'face_' + f.id" class="face-picker-item" @click="sendFace(f)">
+                <text class="face-picker-emoji">{{ classicFaceEmoji(f.id) }}</text>
+                <text class="face-picker-name">{{ f.name }}</text>
+              </div>
+            </div>
+          </scroller>
+        </div>
+
+        <div v-else-if="memePickerLoading && memeList.length === 0" class="empty-hint">
           <text class="empty-t">正在获取收藏表情...</text>
         </div>
         <div v-else-if="memePickerError && memeList.length === 0" class="empty-hint">
@@ -398,9 +425,6 @@
           </div>
         </scroller>
         <div class="modal-btns">
-          <div class="modal-btn modal-btn-primary" @click="refreshMemePicker">
-            <text class="modal-btn-txt">刷新</text>
-          </div>
           <div class="modal-btn modal-btn-secondary" @click="closeMemePicker">
             <text class="modal-btn-txt">关闭</text>
           </div>
@@ -536,7 +560,9 @@ import {
   buildCustomFaceSendSegment,
   isOneBotSuccess,
   isOneBotParameterError,
-  oneBotMessageFingerprint
+  oneBotMessageFingerprint,
+  qqFaceEmoji,
+  QQ_CLASSIC_FACE_PICKS
 } from '../../res/qqbot.js';
 
 const ALBUM_DIR = '/userdisk/Pictures';
@@ -600,6 +626,8 @@ export default {
       loadingForwardKey: '',
       showMemePicker: false,
       memeList: [],
+      memePickerTab: 'custom',
+      classicFacePicks: QQ_CLASSIC_FACE_PICKS,
       memePickerLoading: false,
       memePickerError: '',
       _pendingCustomFaceEcho: '',
@@ -2504,7 +2532,7 @@ export default {
       this._customFaceStartedAt = Date.now();
       this.wsSend({
         action: 'fetch_custom_face',
-        params: { count: 48 },
+        params: { count: 150 },
         echo: echo
       });
       var self = this;
@@ -2554,6 +2582,20 @@ export default {
       this.showMemePicker = false;
       this.memePickerError = '';
       this._pendingMemeSendEcho = this.doSend([segment]) || '';
+    },
+
+    // 系统表情（经典 face 段）直发
+    classicFaceEmoji: function (id) {
+      return qqFaceEmoji(id) || '😀';
+    },
+    sendFace: function (face) {
+      if (!this.currentChat) return;
+      if (!this.wsConnected) {
+        this.toast('当前未连接');
+        return;
+      }
+      this.showMemePicker = false;
+      this.doSend([{ type: 'face', data: { id: face.id } }]);
     },
 
     uploadImageToPending: function(localPath) {
@@ -2810,6 +2852,7 @@ export default {
 
     canGroupMessages: function (previous, current) {
       if (!previous || !current) return false;
+      if (previous.isTip || current.isTip) return false;
       if (previous.isRecalled || current.isRecalled || previous.recalled || current.recalled) return false;
       if (!!previous.isSelf !== !!current.isSelf) return false;
       if (String(previous.senderId || '') !== String(current.senderId || '')) return false;
@@ -3180,6 +3223,29 @@ export default {
 .meme-picker-image { width: 96px; height: 96px; border-radius: 8px; background-color: #23262c; }
 .meme-picker-label { color: #f3f4f6; font-size: 12px; font-weight: 600; margin-top: 8px; lines: 1; text-overflow: ellipsis; }
 .meme-picker-id { color: #8f949d; font-size: 10px; margin-top: 4px; lines: 1; text-overflow: ellipsis; }
+
+/* 表情选择器页签（收藏表情 / 系统表情） */
+.meme-picker-tabs { flex-direction: row; align-items: center; margin-bottom: 12px; }
+.meme-tab { padding-left: 12px; padding-right: 12px; height: 30px; border-radius: 8px; justify-content: center; align-items: center; background-color: #2c3036; margin-right: 8px; }
+.meme-tab:active { background-color: #3a3f47; }
+.meme-tab-active { background-color: #2f6fe4; }
+.meme-tab-txt { color: #c4cad3; font-size: 12px; font-weight: 600; }
+.meme-tab-txt-active { color: #ffffff; }
+.meme-tab-spacer { flex: 1; }
+.meme-tab-refresh { padding-left: 10px; padding-right: 10px; height: 30px; border-radius: 8px; justify-content: center; align-items: center; border-width: 1px; border-color: #3a3f47; }
+.meme-tab-refresh-txt { color: #8f949d; font-size: 11px; }
+.meme-picker-scroll-box { flex: 1; min-height: 0; width: 100%; }
+
+/* 系统表情网格 */
+.face-picker-grid { flex-direction: row; flex-wrap: wrap; }
+.face-picker-item { width: 96px; margin: 6px; padding: 8px; border-radius: 10px; background-color: #2c3036; align-items: center; }
+.face-picker-item:active { background-color: #3a3f47; }
+.face-picker-emoji { font-size: 30px; line-height: 36px; }
+.face-picker-name { color: #8f949d; font-size: 10px; margin-top: 4px; lines: 1; text-overflow: ellipsis; }
+
+/* notice 提示条：居中灰字 */
+.msg-tip-row { flex-direction: row; justify-content: center; align-items: center; margin-top: 8px; margin-bottom: 8px; }
+.msg-tip-txt { color: #6f7681; font-size: 11px; background-color: #202329; border-radius: 9px; padding: 3px 10px; lines: 3; text-overflow: ellipsis; }
 .reply-preview-modal { width: 420px; padding: 18px; }
 .reply-preview-scroll { max-height: 260px; background-color: #2c3036; border-radius: 8px; padding: 12px; }
 .reply-preview-text { color: #f3f4f6; font-size: 13px; line-height: 20px; flex-wrap: wrap; }
