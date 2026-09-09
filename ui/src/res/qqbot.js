@@ -759,6 +759,10 @@ export const qqbotMixin = {
       _histExhausted: {},
       _histBackfilled: {},
 
+      // 消息区滚动状态快照（onMsgScroll 持续更新）：
+      // 跟随滚动以“内容增高前用户是否在底部”为准，而不是渲染后量锚点距离
+      _msgScroll: { top: null, nearBottom: true, maxTop: 0, sh: 0, ch: 0 },
+
       // 群成员（角色/头衔/管理操作）
       groupMembers: {},          // groupId → [ {user_id, nickname, card, role, title} ]
       groupMembersFetchedAt: {}, // groupId → ts
@@ -1677,6 +1681,8 @@ export const qqbotMixin = {
       this.wsSend({ action: '_relay_history', params: { limit: 200 }, echo: '_relay_history' });
       // 主动查询 relay 推送规则（黑名单会话列表灰点用）
       this.requestRelayPushRule();
+      // 连上才进群的场景：补拉当前群的成员角色/头衔（selectChat 时未连接则没拉）
+      if (this.currentChat && this.currentChat.type === 'group') this.ensureGroupMembers(this.currentChat.id);
     },
 
     refreshData: function () {
@@ -2024,8 +2030,25 @@ export const qqbotMixin = {
       if (!this.$qqDbase) return;
       try {
         var saved = this.$qqDbase.read('ob_group_members_' + gid);
-        if (Array.isArray(saved) && saved.length > 0) this.groupMembers[String(gid)] = saved;
+        if (Array.isArray(saved) && saved.length > 0) this._setGroupMembers(gid, saved);
       } catch (e) {}
+    },
+
+    // Vue2 对新增键不响应：必须整体替换对象，否则徽章/头衔/成员列表不会重渲染
+    _setGroupMembers: function (gid, members) {
+      var key = String(gid);
+      var next = {};
+      for (var k in this.groupMembers) {
+        if (Object.prototype.hasOwnProperty.call(this.groupMembers, k)) next[k] = this.groupMembers[k];
+      }
+      next[key] = members;
+      this.groupMembers = next;
+      var nf = {};
+      for (var f in this.groupMembersFetchedAt) {
+        if (Object.prototype.hasOwnProperty.call(this.groupMembersFetchedAt, f)) nf[f] = this.groupMembersFetchedAt[f];
+      }
+      nf[key] = Date.now();
+      this.groupMembersFetchedAt = nf;
     },
 
     persistGroupMembers: function (gid) {
@@ -2105,8 +2128,7 @@ export const qqbotMixin = {
       });
       var gid = packet.data.length > 0 && packet.data[0].group_id !== undefined ? String(packet.data[0].group_id) : (this.currentChat ? this.currentChat.id : '');
       if (!gid) return;
-      this.groupMembers[gid] = members;
-      this.groupMembersFetchedAt[gid] = Date.now();
+      this._setGroupMembers(gid, members);
       this.persistGroupMembers(gid);
     },
 
@@ -2654,6 +2676,14 @@ export const qqbotMixin = {
         if (!Array.isArray(this.groupMembers[sid]) || this.groupMembers[sid].length === 0) this.loadCachedGroupMembers(sid);
         if (this.wsConnected) this.ensureGroupMembers(sid);
       }
+      // 换会话：滚动快照归零（先按在底部处理，随后的强制滚动会校准）
+      if (this._msgScroll) {
+        this._msgScroll.top = null;
+        this._msgScroll.nearBottom = true;
+        this._msgScroll.maxTop = 0;
+        this._msgScroll.sh = 0;
+        this._msgScroll.ch = 0;
+      }
       var self = this;
       setTimeout(function () { self.scrollToBottom(true); }, 100);
     },
@@ -2748,33 +2778,12 @@ export const qqbotMixin = {
         try {
           var anchor = self.$refs.msgBottomAnchor;
           if (!anchor) return;
-          if (force === true) {
-            self.$page.$dom.scrollToElement(anchor, { offset: 0 });
+          if (force !== true && self._msgScroll && self._msgScroll.nearBottom === false) {
+            // 用户已上翻阅读历史，不强制跟随
             return;
           }
-          if (self.$page && self.$page.$dom && self.$page.$dom.getComponentRect) {
-            var scrollerRef = self.$refs.msgScroller;
-            self.$page.$dom.getComponentRect(scrollerRef, function (scrollRect) {
-              if (!scrollRect || !scrollRect.size) {
-                self.$page.$dom.scrollToElement(anchor, { offset: 0 });
-                return;
-              }
-              self.$page.$dom.getComponentRect(anchor, function (anchorRect) {
-                if (!anchorRect || !anchorRect.size) {
-                  self.$page.$dom.scrollToElement(anchor, { offset: 0 });
-                  return;
-                }
-                var dist = anchorRect.size.top - scrollRect.size.bottom;
-                if (dist > 150) {
-                  // User scrolled up, do not auto scroll
-                } else {
-                  self.$page.$dom.scrollToElement(anchor, { offset: 0 });
-                }
-              });
-            });
-          } else {
-            self.$page.$dom.scrollToElement(anchor, { offset: 0 });
-          }
+          self.$page.$dom.scrollToElement(anchor, { offset: 0 });
+          if (self._msgScroll) self._msgScroll.nearBottom = true;
         } catch (e) {}
       };
       if (typeof self.$nextTick === 'function') {
@@ -2782,6 +2791,35 @@ export const qqbotMixin = {
       } else {
         setTimeout(run, 50);
       }
+    },
+
+    // @scroll 持续维护“是否在底部”快照：用户上翻 → false，到/近底 → true。
+    // 新消息到达不会触发 scroll 事件，快照保持的是内容增高前的状态——
+    // 恰好是“要不要跟随滚动”需要的输入。旧实现渲染后再量锚点距离，
+    // 高消息（图片/转发卡片/补齐的一批）把锚点顶出 150px 就被误判成用户上翻，
+    // 且此后每次测量都 >150 → 自动滚动看起来永久失效。
+    onMsgScroll: function (e) {
+      if (!e) return;
+      var st = Number(e.scrollTop);
+      if (!isFinite(st)) return;
+      var s = this._msgScroll;
+      if (!s) { s = this._msgScroll = { top: null, nearBottom: true, maxTop: 0, sh: 0, ch: 0 }; }
+      s.top = st;
+      if (st > s.maxTop) s.maxTop = st;
+      var sh = Number(e.scrollHeight || 0);
+      var ch = Number(e.clientHeight || 0);
+      if (sh > 0 && ch > 0) { s.sh = sh; s.ch = ch; }
+      // 尺寸字段缺失时退回“是否处于见过的最深位置”；旧尺寸偏小（内容增长
+      // 不发事件）只会把距底算小 → 更倾向跟随，方向安全
+      s.nearBottom = (s.sh > 0 && s.ch > 0)
+        ? (s.sh - s.ch - st) <= 150
+        : st >= s.maxTop - 150;
+    },
+
+    // 气泡图片异步加载完成后高度展开：在底部（或未上翻）时补一次跟随
+    onMsgImageLoaded: function () {
+      if (this._msgScroll && this._msgScroll.nearBottom === false) return;
+      this.scrollToBottom();
     },
 
     fmtTime: function (ts) {

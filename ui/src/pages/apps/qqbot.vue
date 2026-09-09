@@ -102,7 +102,7 @@
     <!-- 聊天区 -->
     <div class="chat-zone">
       <div v-if="currentChat" class="chat-main">
-        <scroller class="msg-scroll" ref="msgScroller">
+        <scroller class="msg-scroll" ref="msgScroller" @scroll="onMsgScroll">
           <div v-if="hasMoreMessages" class="load-more-wrap" @click="loadMoreMessages">
             <div class="load-more-btn">
               <text class="load-more-txt">加载更多 ({{ messages.length - displayCount }})</text>
@@ -157,8 +157,8 @@
                   <template v-for="(p, pi) in getBodyParts(m)" :key="'body_'+pi">
                     <text v-if="p.type === 'at'" class="msg-at-txt">@{{ p.name || getAtName(p.qq) }} </text>
                     <text v-if="p.type === 'text'" :class="['msg-text', m.isSelf ? 'msg-text-self' : 'msg-text-other']">{{ p.text }}</text>
-                    <image v-if="p.type === 'image'" class="msg-image" :src="p.src" resize="cover" @click="openImageViewer(p.src)"></image>
-                    <image v-if="p.type === 'mface' && p.src" class="msg-meme" :src="p.src" resize="cover" @click="openImageViewer(p.src)"></image>
+                    <image v-if="p.type === 'image'" class="msg-image" :src="p.src" resize="cover" @load="onMsgImageLoaded" @click="openImageViewer(p.src)"></image>
+                    <image v-if="p.type === 'mface' && p.src" class="msg-meme" :src="p.src" resize="cover" @load="onMsgImageLoaded" @click="openImageViewer(p.src)"></image>
                     <div v-if="p.type === 'record'" :class="['msg-record', isPlayingRecordPart(p) ? 'msg-record-playing' : '', isLoadingRecordPart(p) ? 'msg-record-loading' : '']" @click="toggleRecordPartPlayback(p)">
                       <text class="msg-record-icon">{{ isLoadingRecordPart(p) ? '…' : (isPlayingRecordPart(p) ? '■' : '▶') }}</text>
                       <div class="msg-record-main">

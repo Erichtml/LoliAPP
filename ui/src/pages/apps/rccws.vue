@@ -1143,6 +1143,16 @@ export default {
         var m0 = this.msgs[j0];
         if (m0 && m0.role !== 'sys' && m0.role !== 'workdiv') local.push(m0);
       }
+      // 水位快路径：本地非空、且上次同步成功时的水位 == 服务端最后一条的 ts
+      // → 期间没有任何新增（后台没跑东西），整段对齐直接跳过——百条级 replay
+      // 的逐条处理在设备上也是可感知的卡顿
+      var sid = rcString(frame.session_id);
+      var wmap = this._rcHistWm || (this._rcHistWm = {});
+      var lastTs = Number(frame.last_ts) || 0;
+      if (local.length && lastTs && Number(wmap[sid]) === lastTs) {
+        this._histGapPending = false;
+        return;
+      }
       var roleOf = function (r) { return r === 'tool' ? 'tool' : (r === 'user' ? 'user' : 'cc'); };
       // 工具条目：服务端记原始 brief、客户端渲染的是摘要，正文可能不同，只比工具名；
       // 正文/用户条目整段精确比对
@@ -1151,15 +1161,23 @@ export default {
           ? rcString(text).split('：')[0].split(':')[0].trim()
           : rcString(text);
       };
-      var self = this;
       var p = 0, newCount = 0;
-      // 补推的新条目必须同步进 local：对齐窗口操作的是同一条时间线，
-      // 否则同一轮补多条时后面的条目对着旧快照找，错位 → 级联重复
+      // 匹配只扫既有快照（baseLen）：本次补推进 local 的条目不参与后续匹配，
+      // 否则连发的同名工具/同文条目会互相吃掉——本地为空或缺尾时，服务端
+      // 第二条匹配到「刚补的第一条」被当成已有，凭空少补（实测 194 只补 142）
+      var baseLen = local.length;
+      // 批量上屏：补推条目先攒起来，循环结束后一次 concat 替换整个数组 +
+      // 一次滚动/落盘/折叠。逐条 pushMsg 会触发 N 次响应式渲染，百条级补推
+      // 把设备渲染队列堵住约 10 秒——切换会话「正在同步」卡死的根源
+      var batch = [];
       var appendNew = function (role, text, ts) {
-        var m = role === 'tool'
-          ? self.pushMsg('tool', { text: text, time: ts })
-          : self.pushMsg(role, { text: text, state: 'done', meta: '', time: ts });
+        var m = { role: role, text: text,
+                  time: ts ? Number(ts) * 1000 : Date.now(),
+                  _collapsed: false, _expanded: false };
+        if (role === 'tool') { m.role = 'tool'; }
+        else { m.state = 'done'; m.meta = ''; }
         local.push(m);
+        batch.push(m);
         newCount += 1;
       };
       for (var i = 0; i < list.length; i++) {
@@ -1171,7 +1189,7 @@ export default {
         var want = keyOf(role, text);
         // 从上次对齐位置向后找一小窗：找到 = 本地已有，消费掉；找不到 = 本地缺
         var found = -1;
-        for (var k = p; k < local.length && k < p + 200; k++) {
+        for (var k = p; k < baseLen && k < p + 200; k++) {
           var mk = local[k];
           if (!mk || mk.role !== role) continue;
           if (keyOf(role, mk.text) === want) { found = k; break; }
@@ -1182,7 +1200,7 @@ export default {
           // 同一段正文可能一边记一条、另一边记多条。先试「本地多条拼接=服务端一条」，
           // 再试「服务端多条拼接=本地一条」，都对上才算已有，避免整段重复补推。
           var acc = '', lastIdx = -1, cnt = 0, joined = -1;
-          for (var k2 = p; k2 < local.length && k2 < p + 200 && cnt < 6; k2++) {
+          for (var k2 = p; k2 < baseLen && k2 < p + 200 && cnt < 6; k2++) {
             var mk2 = local[k2];
             if (!mk2 || mk2.role !== 'cc') continue;
             acc += rcString(mk2.text); cnt += 1; lastIdx = k2;
@@ -1201,15 +1219,31 @@ export default {
           }
           if (hitLocal >= 0) { p = hitLocal + 1; i += used; continue; }
         }
-        // pushMsg 内部已入列 this.msgs，这里不得再 push（否则同一条渲染两遍）
-        appendNew(role, text, item.ts ? Number(item.ts) * 1000 : Date.now());
+        appendNew(role, text, item.ts);
       }
-      if (newCount > 0) this.pushSys('补推 ' + newCount + ' 条离线消息');
+      if (batch.length) {
+        var stamp = Date.now();
+        for (var b = 0; b < batch.length; b++) batch[b].id = 'bh' + stamp + '_' + b;
+        this.msgs = this.msgs.concat(batch); // 一次性替换：单次渲染
+      }
+      if (newCount > 0) {
+        this.pushSys('补推 ' + newCount + ' 条离线消息');
+      }
+      // 同步成功即抬水位：下次切换若服务端 last_ts 没变，走快路径零处理
+      if (lastTs && (newCount === 0 || local.length)) {
+        wmap[sid] = lastTs;
+        this._persistHistWm();
+      }
       // 断线重连场景：补推过缺条 = 工具边界跨过了断线窗口，
       // onSessionReady 要据此封口冻结的流式块（否则续写会插到补推条目前面）
       this._histGapPending = newCount > 0;
       this.saveLocalMessages();
       this.applyCollapseOnLoad(); // 补推的整轮同样按轮折叠
+    },
+
+    _persistHistWm: function () {
+      if (!this.$rccwsDbase || !this._rcHistWm) return;
+      try { this.$rccwsDbase.write('rccws_hist_wm', this._rcHistWm); } catch (e) {}
     },
 
     onDelta: function (frame) {
