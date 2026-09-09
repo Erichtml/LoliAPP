@@ -190,6 +190,18 @@ function rcMsgReadWindow(dbase, sid, shardCount, endShardOverride) {
 // 追加式落盘（本地为主力）：只把「新增」消息补进尾部分片，绝不重写/清掉
 // 已有分片。写入量正比于新增条数而不是窗口大小，滚动保存不再卡顿。
 // 返回 {shard, len} 为新的尾部位置。
+// 清空某会话的全部本地分片（重建本地记录用）：分片置空、meta 归零后，
+// rcMsgReadWindow 视为无历史，下次 history 全量重拉重存（修复被污染的本地盘）
+function rcMsgClear(dbase, sid) {
+  if (!dbase || typeof dbase.write !== 'function') return;
+  var meta;
+  try { meta = rcMsgNormalizeMeta(dbase.read(rcMsgMetaKey(sid))); } catch (e) { meta = rcMsgNormalizeMeta(null); }
+  for (var i = 0; i <= meta.latestShard; i++) {
+    try { dbase.write(rcMsgShardKey(sid, i), []); } catch (e) {}
+  }
+  try { dbase.write(rcMsgMetaKey(sid), {}); } catch (e) {}
+}
+
 function rcMsgAppend(dbase, sid, tailShard, messages) {
   var empty = { shard: tailShard, len: 0 };
   if (!dbase || typeof dbase.write !== 'function') return empty;
@@ -1011,6 +1023,7 @@ export {
   rcNormalizeMsgForStore,
   rcMsgReadWindow,
   rcMsgAppend,
+  rcMsgClear,
   RCCWS_DB_KEY,
   RCCWS_BG_MODE_KEY,
   RCCWS_MAX_HISTORY,

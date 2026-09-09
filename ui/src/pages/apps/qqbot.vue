@@ -42,6 +42,18 @@
 
         <scroller class="contact-scroller">
         <div v-if="activeTab === 'chats'">
+          <div v-if="pendingAddRequestCount > 0 && !searchText" class="c-item" @click="openRequestPanel">
+            <div class="c-av-wrap">
+              <div class="req-entry-av"><text class="req-entry-av-txt">!</text></div>
+            </div>
+            <div class="c-body">
+              <text class="c-name">好友 / 入群申请</text>
+              <text class="c-preview">{{ pendingAddRequestCount + ' 条待处理' }}</text>
+            </div>
+            <div class="badge">
+              <text class="badge-t">{{ pendingAddRequestCount > 99 ? '99+' : pendingAddRequestCount }}</text>
+            </div>
+          </div>
           <div v-for="(c, i) in filteredChatList" :key="'c'+i"
                :class="['c-item', isCurrent(c) ? 'c-active' : '']"
                @click="selectChat(c)">
@@ -81,6 +93,18 @@
         </div>
 
         <div v-if="activeTab === 'contacts'">
+          <div v-if="!searchText" class="c-item" @click="openRequestPanel">
+            <div class="c-av-wrap">
+              <div class="req-entry-av"><text class="req-entry-av-txt">!</text></div>
+            </div>
+            <div class="c-body">
+              <text class="c-name">新的朋友</text>
+              <text class="c-preview">{{ pendingAddRequestCount > 0 ? (pendingAddRequestCount + ' 条待处理') : '好友 / 入群申请' }}</text>
+            </div>
+            <div class="badge" v-if="pendingAddRequestCount > 0">
+              <text class="badge-t">{{ pendingAddRequestCount > 99 ? '99+' : pendingAddRequestCount }}</text>
+            </div>
+          </div>
           <div v-for="(f, i) in filteredFriendList" :key="'f'+i" class="c-item" @click="openFriend(f)">
             <div class="c-av-wrap">
               <image class="c-av-img" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + f.user_id + '&s=640'"></image>
@@ -423,6 +447,43 @@
         </scroller>
         <div class="modal-btns">
           <div class="modal-btn modal-btn-secondary" @click="closeGroupMemberList">
+            <text class="modal-btn-txt">关闭</text>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 好友/入群申请面板 -->
+    <div v-if="showRequests" class="modal-overlay" @click="closeRequestPanel">
+      <div class="modal-box member-list-modal" @click.stop="">
+        <text class="modal-title">好友 / 入群申请</text>
+        <scroller class="member-list-scroll">
+          <div v-for="r in addRequests" :key="'req_' + r.id" class="req-row">
+            <image class="req-av" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + r.userId + '&s=640'"></image>
+            <div class="req-main">
+              <text class="req-title">{{ (r.userName || r.userId) + ' · ' + requestKindText(r) }}</text>
+              <text class="req-sub">{{ requestTargetText(r) }}</text>
+              <text class="req-comment">{{ (r.comment ? r.comment : '无验证信息') + ' · ' + fmtTime(r.time) }}</text>
+              <text v-if="requestStatusText(r)" :class="['req-status', r.status === 'accepted' ? 'req-status-ok' : 'req-status-dim']">{{ requestStatusText(r) }}</text>
+              <div v-else class="req-actions">
+                <div :class="['req-btn', 'req-btn-accept', addReqOpBusy ? 'req-btn-disabled' : '']" @click="respondAddRequest(r, true)">
+                  <text class="req-btn-txt">同意</text>
+                </div>
+                <div :class="['req-btn', 'req-btn-reject', addReqOpBusy ? 'req-btn-disabled' : '']" @click="respondAddRequest(r, false)">
+                  <text class="req-btn-txt">拒绝</text>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div v-if="addRequests.length === 0" class="empty-hint">
+            <text class="empty-t">暂无申请</text>
+          </div>
+        </scroller>
+        <div class="modal-btns">
+          <div class="modal-btn modal-btn-secondary" @click="clearProcessedAddRequests">
+            <text class="modal-btn-txt">清除已处理</text>
+          </div>
+          <div class="modal-btn modal-btn-secondary" @click="closeRequestPanel">
             <text class="modal-btn-txt">关闭</text>
           </div>
         </div>
@@ -1030,6 +1091,14 @@ export default {
     closeGroupMemberList: function () {
       this.showMemberList = false;
       this.memberListFilter = 'all';
+    },
+    openRequestPanel: function () {
+      this.showChatSettings = false;
+      this.showRequests = true;
+      this.loadAddRequestsFromDB();
+    },
+    closeRequestPanel: function () {
+      this.showRequests = false;
     },
     formatCurrentChatSubtext: function (chat) {
       if (!chat) return '';
@@ -3245,6 +3314,25 @@ export default {
 .member-role-admin { color: #052e16; background-color: #4ade80; }
 
 /* 成员卡片 */
+/* 好友/入群申请 */
+.req-entry-av { width: 44px; height: 44px; border-radius: 22px; background-color: #38bdf8; justify-content: center; align-items: center; }
+.req-entry-av-txt { color: #ffffff; font-size: 22px; font-weight: 700; }
+.req-row { flex-direction: row; padding-top: 10px; padding-bottom: 10px; border-bottom-width: 1px; border-bottom-color: #23262c; }
+.req-av { width: 40px; height: 40px; border-radius: 20px; margin-right: 10px; }
+.req-main { flex: 1; min-width: 0; }
+.req-title { color: #e8eaed; font-size: 14px; font-weight: 600; }
+.req-sub { color: #aeb4bd; font-size: 12px; margin-top: 2px; }
+.req-comment { color: #8a9099; font-size: 12px; margin-top: 2px; lines: 2; text-overflow: ellipsis; }
+.req-status { font-size: 12px; margin-top: 6px; }
+.req-status-ok { color: #4ade80; }
+.req-status-dim { color: #8a9099; }
+.req-actions { flex-direction: row; margin-top: 8px; }
+.req-btn { border-radius: 14px; height: 28px; padding-left: 18px; padding-right: 18px; justify-content: center; align-items: center; margin-right: 10px; }
+.req-btn-accept { background-color: #2563eb; }
+.req-btn-reject { background-color: #23262c; }
+.req-btn-disabled { opacity: 0.5; }
+.req-btn-txt { color: #ffffff; font-size: 13px; }
+
 .memcard-head { flex-direction: row; align-items: center; margin-bottom: 12px; }
 .memcard-av { width: 44px; height: 44px; border-radius: 22px; margin-right: 12px; background-color: #2c3036; }
 .memcard-head-main { flex: 1; }

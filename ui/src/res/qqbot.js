@@ -662,6 +662,34 @@ export function qqNormalizeNapCatHistory(items, selfId) {
   return out;
 }
 
+// OneBot request 事件 → 待处理申请记录（好友申请 / 入群申请 / 邀请入群）。
+// flag 是 set_*_add_request 的处理凭据，必须原样保留；缺失时用内容指纹兜底去重。
+export function qqNormalizeAddRequest(data) {
+  if (!data || typeof data !== 'object') return null;
+  var rt = qqString(data.request_type);
+  var sub = qqString(data.sub_type);
+  var kind = '';
+  if (rt === 'friend') kind = 'friend';
+  else if (rt === 'group') kind = sub === 'invite' ? 'group_invite' : 'group_add';
+  if (!kind) return null;
+  var userId = qqString(data.user_id);
+  var groupId = qqString(data.group_id);
+  if (!userId) return null;
+  var flag = qqString(data.flag);
+  var time = Number(data.time) || Math.floor(Date.now() / 1000);
+  return {
+    id: flag || ('rf_' + qqStableHash(kind + '|' + userId + '|' + groupId + '|' + time)),
+    kind: kind,
+    flag: flag,
+    userId: userId,
+    userName: qqString(data.nickname),
+    groupId: groupId,
+    comment: qqString(data.comment),
+    time: time,
+    status: 'pending'
+  };
+}
+
 export function oneBotMessageFingerprint(message) {
   var normalized = normalizeMessageParts(message, null);
   var compact = [];
@@ -777,6 +805,16 @@ export const qqbotMixin = {
       _groupMembersTimer: null,
       _memberOpTimer: null,
 
+      // 好友申请 / 入群申请 / 邀请入群（post_type=request）
+      addRequests: [],
+      showRequests: false,
+      addReqOpBusy: false,
+      _addReqOpTimer: null,
+      _addReqOpEcho: '',
+      _addReqOpId: '',
+      _addReqOkText: '',
+      _strangerEchoMap: {},
+
       dbInitialized: false,
       loadingHistory: false,
       historyLoaded: false,
@@ -822,6 +860,15 @@ export const qqbotMixin = {
         out.push(m);
       }
       return out;
+    },
+
+    pendingAddRequestCount: function () {
+      var n = 0;
+      var list = this.addRequests || [];
+      for (var i = 0; i < list.length; i++) {
+        if (list[i] && list[i].status === 'pending') n++;
+      }
+      return n;
     }
   },
 
@@ -857,6 +904,7 @@ export const qqbotMixin = {
       this.initDatabase();
       this.loadSettings();
       this.loadAllChatsFromDB();
+      this.loadAddRequestsFromDB();
     },
 
     initDatabase: function () {
@@ -1093,6 +1141,21 @@ export const qqbotMixin = {
 
       if (type === 'member_op' && payload.packet) {
         this.handleMemberOpResult(payload.packet);
+        return;
+      }
+
+      if (type === 'add_request_event' && payload.request) {
+        this.ingestAddRequest(payload.request);
+        return;
+      }
+
+      if (type === 'add_req_op' && payload.packet) {
+        this.handleAddReqOpResult(payload.packet);
+        return;
+      }
+
+      if (type === 'stranger_info' && payload.packet) {
+        this.handleStrangerInfoResult(payload.packet);
         return;
       }
     },
@@ -1710,6 +1773,7 @@ export const qqbotMixin = {
       if (data.echo) { this.handleEcho(data); return; }
       if (data.post_type === 'message') { this.handleIncomingMsg(data); return; }
       if (data.post_type === 'notice') { this.handleQQNotice(data); return; }
+      if (data.post_type === 'request') { this.handleQQRequest(data); return; }
     },
 
     // ===== notice 事件 → 会话内灰色提示条（与 qqBgMixin 共用分发主体） =====
@@ -1976,6 +2040,9 @@ export const qqbotMixin = {
       if (this._memberOpTimer) { clearTimeout(this._memberOpTimer); this._memberOpTimer = null; }
       this.memberOpBusy = false;
       this._memberOpEcho = '';
+      if (this._addReqOpTimer) { clearTimeout(this._addReqOpTimer); this._addReqOpTimer = null; }
+      this.addReqOpBusy = false;
+      this._addReqOpEcho = '';
     },
 
     handleHistoryPullResult: function (packet) {
@@ -2332,6 +2399,166 @@ export const qqbotMixin = {
       }
     },
 
+    // ===== 好友申请 / 入群申请 / 邀请入群（post_type=request） =====
+    loadAddRequestsFromDB: function () {
+      if (!this.$qqDbase) return;
+      try {
+        var saved = this.$qqDbase.read('ob_add_requests');
+        if (Array.isArray(saved)) this.addRequests = saved;
+      } catch (e) {}
+    },
+
+    persistAddRequests: function () {
+      if (!this.$qqDbase) return;
+      try {
+        var list = this.addRequests;
+        if (list.length > 100) list = list.slice(-100);
+        this.$qqDbase.write('ob_add_requests', list);
+      } catch (e) {}
+    },
+
+    handleQQRequest: function (data) {
+      var rec = qqNormalizeAddRequest(data);
+      if (rec) this.ingestAddRequest(rec);
+    },
+
+    // 合入一条申请（前后台共用入口）：flag 去重，新的在前
+    ingestAddRequest: function (rec) {
+      if (!rec || !rec.id) return;
+      for (var i = 0; i < this.addRequests.length; i++) {
+        if (this.addRequests[i] && this.addRequests[i].id === rec.id) return;
+      }
+      this.addRequests.unshift(rec);
+      if (this.addRequests.length > 100) this.addRequests = this.addRequests.slice(0, 100);
+      this.persistAddRequests();
+      if (this.toast) this.toast(this.requestKindText(rec) + '：' + (rec.userName || rec.userId));
+      this.resolveRequestUserName(rec);
+    },
+
+    // 事件本身不带昵称：get_stranger_info 拉一次补上
+    resolveRequestUserName: function (rec) {
+      if (!rec || !rec.userId || rec.userName) return;
+      if (!this.wsConnected && !this.backgroundMode) return;
+      var echo = 'stranger_' + (++this.echoCounter);
+      this._strangerEchoMap[echo] = rec.id;
+      this.wsSend({ action: 'get_stranger_info', params: { user_id: rec.userId, no_cache: false }, echo: echo });
+    },
+
+    handleStrangerInfoResult: function (packet) {
+      if (!packet) return;
+      var reqId = this._strangerEchoMap[String(packet.echo || '')];
+      if (!reqId) return;
+      delete this._strangerEchoMap[String(packet.echo || '')];
+      var d = packet && packet.data;
+      if (!d || !d.nickname) return;
+      for (var i = 0; i < this.addRequests.length; i++) {
+        if (this.addRequests[i] && this.addRequests[i].id === reqId && !this.addRequests[i].userName) {
+          this.addRequests[i].userName = this.qqSafeString(d.nickname);
+          this.persistAddRequests();
+          return;
+        }
+      }
+    },
+
+    requestKindText: function (rec) {
+      if (!rec) return '';
+      if (rec.kind === 'friend') return '好友申请';
+      if (rec.kind === 'group_invite') return '邀请你入群';
+      return '申请入群';
+    },
+
+    requestStatusText: function (rec) {
+      if (!rec) return '';
+      if (rec.status === 'accepted') return '已同意';
+      if (rec.status === 'rejected') return '已拒绝';
+      return '';
+    },
+
+    requestTargetText: function (rec) {
+      if (!rec) return '';
+      if (rec.kind === 'friend') return rec.userId;
+      return (this.requestGroupName(rec) || rec.groupId || '') + ' · ' + rec.groupId;
+    },
+
+    requestGroupName: function (rec) {
+      if (!rec) return '';
+      if (rec.groupName) return rec.groupName;
+      if (rec.groupId && typeof this.findGroupName === 'function') return this.findGroupName(rec.groupId);
+      return '';
+    },
+
+    clearProcessedAddRequests: function () {
+      var kept = [];
+      for (var i = 0; i < this.addRequests.length; i++) {
+        if (this.addRequests[i] && this.addRequests[i].status === 'pending') kept.push(this.addRequests[i]);
+      }
+      this.addRequests = kept;
+      this.persistAddRequests();
+    },
+
+    // 同意 / 拒绝一条申请。同意好友后刷新好友列表；接受邀请后刷新群列表
+    respondAddRequest: function (rec, approve) {
+      if (!rec || rec.status !== 'pending') return;
+      if (!this.wsConnected && !this.backgroundMode) {
+        if (this.toast) this.toast('当前未连接');
+        return;
+      }
+      if (this.addReqOpBusy) return;
+      this.addReqOpBusy = true;
+      var echo = 'addreqop_' + (++this.echoCounter);
+      this._addReqOpEcho = echo;
+      this._addReqOpId = rec.id;
+      this._addReqOkText = approve ? '已同意' : '已拒绝';
+      var flag = rec.flag || rec.id;
+      if (rec.kind === 'friend') {
+        this.wsSend({ action: 'set_friend_add_request', params: { flag: flag, approve: approve === true }, echo: echo });
+      } else {
+        this.wsSend({
+          action: 'set_group_add_request',
+          params: { flag: flag, sub_type: rec.kind === 'group_invite' ? 'invite' : 'add', approve: approve === true },
+          echo: echo
+        });
+      }
+      var self = this;
+      if (this._addReqOpTimer) clearTimeout(this._addReqOpTimer);
+      this._addReqOpTimer = setTimeout(function () {
+        self._addReqOpTimer = null;
+        self._addReqOpEcho = '';
+        self.addReqOpBusy = false;
+        if (self.toast) self.toast('操作超时，请重试');
+      }, 10000);
+    },
+
+    handleAddReqOpResult: function (packet) {
+      if (!packet || !this._addReqOpEcho || String(packet.echo || '') !== String(this._addReqOpEcho)) return;
+      if (this._addReqOpTimer) { clearTimeout(this._addReqOpTimer); this._addReqOpTimer = null; }
+      this._addReqOpEcho = '';
+      this.addReqOpBusy = false;
+      var approve = this._addReqOkText === '已同意';
+      var reqId = this._addReqOpId;
+      if (!isOneBotSuccess(packet)) {
+        // flag 过期 / 无权限等：保持 pending 供重试
+        var msg = (packet && (packet.wording || packet.message)) || '';
+        if (this.toast) this.toast('处理失败' + (msg ? '：' + msg : ''));
+        return;
+      }
+      for (var i = 0; i < this.addRequests.length; i++) {
+        if (this.addRequests[i] && this.addRequests[i].id === reqId) {
+          this.addRequests[i].status = approve ? 'accepted' : 'rejected';
+          break;
+        }
+      }
+      this.persistAddRequests();
+      if (this.toast) this.toast(this._addReqOkText);
+      if (approve && this.wsConnected) {
+        if (this.addRequests[i] && this.addRequests[i].kind === 'friend') {
+          this.wsSend({ action: 'get_friend_list', echo: 'e_friends' });
+        } else if (this.addRequests[i] && this.addRequests[i].kind === 'group_invite') {
+          this.wsSend({ action: 'get_group_list', echo: 'e_groups' });
+        }
+      }
+    },
+
     handleEcho: function (data) {
       var echo = String(data.echo || '');
       if (echo.indexOf('send_') === 0) {
@@ -2362,6 +2589,16 @@ export const qqbotMixin = {
         if (typeof this.handleAddRequestResult === 'function') {
           this.handleAddRequestResult(data);
         }
+        return;
+      }
+      if (echo.indexOf('addreqop_') === 0) {
+        // 处理好友/入群申请（同意/拒绝）的回包
+        this.handleAddReqOpResult(data);
+        return;
+      }
+      if (echo.indexOf('stranger_') === 0) {
+        // 申请人昵称解析（get_stranger_info）回包
+        this.handleStrangerInfoResult(data);
         return;
       }
       if (echo.indexOf('histpull_') === 0) {
@@ -3385,10 +3622,23 @@ export const qqBgMixin = {
           }
           return;
         }
+        if (data.echo && String(data.echo).indexOf('addreqop_') === 0) {
+          if (this._qqFgActive && typeof $falcon !== 'undefined') {
+            $falcon.trigger('qqbot_bg_msg', { type: 'add_req_op', packet: data });
+          }
+          return;
+        }
+        if (data.echo && String(data.echo).indexOf('stranger_') === 0) {
+          if (this._qqFgActive && typeof $falcon !== 'undefined') {
+            $falcon.trigger('qqbot_bg_msg', { type: 'stranger_info', packet: data });
+          }
+          return;
+        }
         if (data.post_type === 'message_batch') { this.handleQQBgBatch(data); return; }
         if (data.post_type === 'message') { this.handleQQBgMessage(data); return; }
         if (data.post_type === 'relay') { this.handleQQBgRelay(data); return; }
         if (data.post_type === 'notice') { this.handleQQNotice(data); return; }
+        if (data.post_type === 'request') { this.handleQQBgRequest(data); return; }
         if (data.echo) { this.handleQQBgEcho(data); return; }
       } catch(e) {}
     },
@@ -3630,6 +3880,30 @@ export const qqBgMixin = {
 
     // ===== notice 事件 → 会话内灰色提示条（撤回/戳一戳/进出群/禁言等） =====
     handleQQNotice: function (data) { qqDispatchNotice(this, data); },
+
+    // ===== request 事件（好友申请/入群申请/邀请入群）：落库 + 推前台 =====
+    handleQQBgRequest: function (data) {
+      var rec = qqNormalizeAddRequest(data);
+      if (!rec) return;
+      var db = this.$qqBgDbase;
+      if (db) {
+        try {
+          var list = db.read('ob_add_requests') || [];
+          if (!Array.isArray(list)) list = [];
+          for (var i = 0; i < list.length; i++) {
+            if (list[i] && list[i].id === rec.id) { rec = null; break; }
+          }
+          if (rec) {
+            list.unshift(rec);
+            if (list.length > 100) list = list.slice(0, 100);
+            db.write('ob_add_requests', list);
+          }
+        } catch (e) {}
+      }
+      if (rec && this._qqFgActive && typeof $falcon !== 'undefined') {
+        $falcon.trigger('qqbot_bg_msg', { type: 'add_request_event', request: rec });
+      }
+    },
 
     handleQQBgRelay: function (data) {
       if (data.relay_type === 'login_info' && data.data && this.$qqBgDbase) {

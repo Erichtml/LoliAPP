@@ -4,6 +4,12 @@
     <div class="nav-rail">
       <div class="rail-item" :class="sessionListOpen ? 'rail-active' : ''" @click="toggleSessionList">
         <text class="rail-txt">CC</text>
+        <!-- 全局活动角标：任一会话有轮在跑 = 绿点；有跑完未看的 = 红点带
+             完成数（打开对应会话即清零）。红点优先于绿点 -->
+        <div v-if="railUnread > 0" class="rail-badge">
+          <text class="rail-badge-txt">{{ railUnread > 99 ? '99+' : railUnread }}</text>
+        </div>
+        <div v-else-if="railRunning" class="rail-dot"></div>
       </div>
       <div class="rail-item" @click="toggleSettings">
         <text class="rail-txt">设</text>
@@ -238,6 +244,9 @@
           <div class="modal-danger-line" @click="onDropSessionClick">
             <text class="modal-danger-txt">销毁当前会话</text>
           </div>
+          <div class="modal-danger-line" @click="onRebuildLocalClick">
+            <text class="modal-danger-txt">重建本地记录（清污染后全量重拉）</text>
+          </div>
         </scroller>
       </div>
     </div>
@@ -266,6 +275,7 @@ import {
   rcNormalizeMsgForStore,
   rcMsgReadWindow,
   rcMsgAppend,
+  rcMsgClear,
   RCCWS_DB_KEY,
   RCCWS_SESS_STATE_KEY
 } from '../../rccws.js';
@@ -303,6 +313,23 @@ export default {
     };
   },
   computed: {
+    // CC 图标全局活动状态（数据源 rcSessState：本页帧同步 + 抽屉轮询都会更新，
+    // 抽屉关着时后台会话的 final/delta 广播帧也走 syncSessStateFromFrame 实时进状态）
+    railRunning: function () {
+      var st = this.rcSessState || {};
+      for (var k in st) {
+        if (st[k] && st[k].running) return true;
+      }
+      return false;
+    },
+    railUnread: function () {
+      var st = this.rcSessState || {};
+      var n = 0;
+      for (var k in st) {
+        n += (parseInt(st[k] && st[k].unread, 10) || 0);
+      }
+      return n;
+    },
     emptyHintText: function () {
       if (!this.rcToken) return '先点「设置」填写 Token';
       if (!this.rcWsConnected) return '未连接服务器';
@@ -648,6 +675,28 @@ export default {
       this.loadLocalMessages(sid);
       this.rcLoadingSession = true;
       this.scrollBottom();
+    },
+    // 修复被污染的本地记录：清空该会话本地分片 + 水位，重新 resume 全量拉取
+    // （服务端 turnlog 是干净的权威源；本地旧轮如有窗口外更早内容会一并丢弃）
+    onRebuildLocalClick: function () {
+      if (!this.rcWsConnected || !this.rcSessionId) { this.rcToast('无活动会话'); return; }
+      if (this.turnRunning) { this.rcToast('生成中不能重建，等本轮结束'); return; }
+      var sid = this.rcSessionId;
+      try { rcMsgClear(this.$rccwsDbase, sid); } catch (e) {}
+      if (this._rcHistWm && this._rcHistWm[sid] !== undefined) {
+        delete this._rcHistWm[sid];
+        this._persistHistWm();
+      }
+      this.msgs = [];
+      this.askMap = {};
+      this.selChoices = [];
+      this.streamingMsg = null;
+      this.msgHasOlder = false;
+      this.msgStartShard = 0;
+      this.msgEndShard = -1;
+      this.pushSys('本地记录已清空，正在全量重拉');
+      this.rcLoadingSession = true;
+      this.rcSend('new_session', { session_id: sid, resume: true, permission_mode: this.permModeParam(), channel: this.rcChannel || undefined });
     },
     onDropSessionClick: function () {
       if (!this.rcWsConnected || !this.rcSessionId) { this.rcToast('无活动会话'); return; }
@@ -1166,6 +1215,36 @@ export default {
       // 否则连发的同名工具/同文条目会互相吃掉——本地为空或缺尾时，服务端
       // 第二条匹配到「刚补的第一条」被当成已有，凭空少补（实测 194 只补 142）
       var baseLen = local.length;
+      // 尾部哨兵（防污染硬闸）：服务端最后一条已在本地尾部窗口内 = 服务端没有
+      // 比本地更新的内容，本轮必然零补推。中间条目对齐失败（文本巧合/分块
+      // 差异）绝不能据此把已有内容重复追加到尾部——实测会把完整一轮的
+      // 分割线+总结埋在重复条目下面，还随落盘污染本地记录
+      var srvLast = null;
+      for (var si0 = list.length - 1; si0 >= 0; si0--) {
+        var sl = list[si0] || {};
+        if (sl.role !== 'sys' && rcString(sl.text)) { srvLast = sl; break; }
+      }
+      if (srvLast && local.length && roleOf(srvLast.role) !== 'tool') {
+        // 注意：哨兵只认 user/cc——全文本比对是强判据；tool 的 keyOf 只有
+        // 工具名（尾部窗口内遍地同名），按名命中纯属误报，缺条会被误拦
+        var slRole = roleOf(srvLast.role);
+        var slKey = keyOf(slRole, rcString(srvLast.text));
+        var sentHit = -1;
+        for (var t0 = baseLen - 1; t0 >= 0 && t0 >= baseLen - 40; t0--) {
+          var mt = local[t0];
+          if (!mt || mt.role !== slRole) continue;
+          var mtKey = keyOf(mt.role, mt.text);
+          if (mtKey === slKey) { sentHit = t0; break; }
+          // 生成中断线重连：本地冻结的流式块是服务端边界文本的超集（前缀）
+          if (slRole === 'cc' && slKey.length >= 8 && rcString(mt.text).length >= 8 &&
+              rcString(mt.text).slice(0, slKey.length) === slKey) { sentHit = t0; break; }
+        }
+        if (sentHit >= 0) {
+          if (lastTs) { wmap[sid] = lastTs; this._persistHistWm(); }
+          this._histGapPending = false;
+          return; // 本地已覆盖服务端全部内容：抬水位、零处理
+        }
+      }
       // 批量上屏：补推条目先攒起来，循环结束后一次 concat 替换整个数组 +
       // 一次滚动/落盘/折叠。逐条 pushMsg 会触发 N 次响应式渲染，百条级补推
       // 把设备渲染队列堵住约 10 秒——切换会话「正在同步」卡死的根源
@@ -1193,6 +1272,16 @@ export default {
           var mk = local[k];
           if (!mk || mk.role !== role) continue;
           if (keyOf(role, mk.text) === want) { found = k; break; }
+          // 前缀容差（生成中断线重连）：本地冻结的流式块包含 flush 之后继续
+          // 收到的 delta，是服务端边界文本的超集；反向是漏了尾段 delta。
+          // 双向前缀都算同一块——当缺条补推会把半截正文重复上屏
+          if (role === 'cc' && want.length >= 8) {
+            var lt = rcString(mk.text);
+            if (lt.length >= 8 &&
+                (lt.slice(0, want.length) === want || want.slice(0, lt.length) === lt)) {
+              found = k; break;
+            }
+          }
         }
         if (found >= 0) { p = found + 1; continue; }
         if (role === 'cc') {
@@ -1552,6 +1641,11 @@ export default {
 .rail-item { width: 44px; height: 44px; border-radius: 22px; justify-content: center; align-items: center; background-color: #2c2a27; margin-bottom: 10px; }
 .rail-item:active { background-color: #383530; }
 .rail-active { background-color: #d97757; }
+/* CC 图标角标：绿点 = 有轮在跑；红点 = 有跑完未看的（带完成数）。都收在
+   图标边界内——Weex 默认裁剪子元素，外溢摆位会被切掉 */
+.rail-dot { position: absolute; right: 3px; bottom: 3px; width: 10px; height: 10px; border-radius: 5px; background-color: #7bc96f; }
+.rail-badge { position: absolute; right: 1px; bottom: 1px; min-width: 16px; height: 16px; border-radius: 8px; background-color: #e0554d; justify-content: center; align-items: center; padding-left: 4px; padding-right: 4px; }
+.rail-badge-txt { color: #ffffff; font-size: 9px; }
 .rail-txt { color: #f0eee8; font-size: 13px; font-weight: 600; }
 .rail-spacer { flex: 1; }
 /* 左下角发送/停止按钮（chaty 同款纸飞机） */
@@ -1576,13 +1670,13 @@ export default {
 .c-item:active { background-color: #2c2a27; }
 .c-active { background-color: #2c2a27; border-left-width: 3px; border-left-color: #d97757; }
 .c-body { flex: 1; min-width: 0; }
-.c-name { color: #e8e6e0; font-size: 13px; lines: 1; text-overflow: ellipsis; }
-.c-summary { color: #87837b; font-size: 11px; margin-top: 2px; lines: 1; text-overflow: ellipsis; }
+.c-name { color: #e8e6e0; font-size: 13px; lines: 1; text-overflow: ellipsis; flex: 1; }
+.c-summary { color: #87837b; font-size: 11px; margin-top: 2px; lines: 1; text-overflow: ellipsis; flex: 1; }
 .c-name-row { flex-direction: row; align-items: center; justify-content: space-between; }
 .c-sum-row { flex-direction: row; align-items: center; justify-content: space-between; margin-top: 2px; }
 .c-badge { min-width: 16px; height: 16px; border-radius: 8px; background-color: #e0554d; align-items: center; justify-content: center; padding-left: 4px; padding-right: 4px; }
 .c-badge-txt { color: #ffffff; font-size: 9px; }
-.c-run { color: #7bc96f; font-size: 10px; }
+.c-run { color: #7bc96f; font-size: 10px; margin-left: 8px; }
 .c-time { color: #6e6a62; font-size: 9px; margin-left: 8px; }
 .sess-empty { padding: 16px 10px; align-items: center; }
 .sess-empty-txt { color: #87837b; font-size: 11px; }
