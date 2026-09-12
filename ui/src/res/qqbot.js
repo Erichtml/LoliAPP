@@ -759,6 +759,11 @@ export const qqbotMixin = {
       showSettings: false,
       activeTab: 'chats',
 
+      // 侧栏列表收起态（rail 常驻）；个人主页覆盖列表+消息区
+      sideCollapsed: true,
+      profileOpen: false,
+      profileTab: 'profile',
+
       currentChat: null,
       selectedMsg: null,
 
@@ -782,14 +787,12 @@ export const qqbotMixin = {
       // 主动拉取聊天记录（NapCat get_*_msg_history，经 relay 透明转发）
       historyPulling: false,
       historyNoMore: false,
+      // 手动拉取的可见反馈（modal toast 不可靠，结果一律走这行字）
+      histPullStatus: '',
       _histPull: { echo: '', gen: 0, timer: null, target: null },
       _histSeqCursor: {},
       _histExhausted: {},
       _histBackfilled: {},
-
-      // 消息区滚动状态快照（onMsgScroll 持续更新）：
-      // 跟随滚动以“内容增高前用户是否在底部”为准，而不是渲染后量锚点距离
-      _msgScroll: { top: null, nearBottom: true, maxTop: 0, sh: 0, ch: 0 },
 
       // 群成员（角色/头衔/管理操作）
       groupMembers: {},          // groupId → [ {user_id, nickname, card, role, title} ]
@@ -807,7 +810,6 @@ export const qqbotMixin = {
 
       // 好友申请 / 入群申请 / 邀请入群（post_type=request）
       addRequests: [],
-      showRequests: false,
       addReqOpBusy: false,
       _addReqOpTimer: null,
       _addReqOpEcho: '',
@@ -1997,6 +1999,7 @@ export const qqbotMixin = {
       if (isGroup) params.group_id = String(chatId);
       else params.user_id = String(chatId);
       this.historyPulling = true;
+      if (!o.silent) this.histPullStatus = '正在向服务器拉取…';
       var gen = ++this._histPull.gen;
       var echo = 'histpull_' + gen + '_' + (++this.echoCounter);
       this._histPull.echo = echo;
@@ -2009,6 +2012,7 @@ export const qqbotMixin = {
         self._histPull.timer = null;
         self._histPull.echo = '';
         self.historyPulling = false;
+        if (!o.silent) self.histPullStatus = '拉取超时：服务器 12 秒没回包';
         if (self.toast) self.toast('拉取聊天记录超时');
       }, 12000);
       return true;
@@ -2054,6 +2058,9 @@ export const qqbotMixin = {
       var target = this._histPull.target;
       this._histPull.target = null;
       if (!isOneBotSuccess(packet) || !packet.data || !Array.isArray(packet.data.messages)) {
+        if (target && !target.silent) {
+          this.histPullStatus = '拉取失败：' + this._histChatName(target.chatType, target.chatId) + '（服务器返回异常，retcode ' + (packet && packet.retcode !== undefined ? packet.retcode : '?') + '）';
+        }
         if (this.toast) this.toast('拉取聊天记录失败');
         return;
       }
@@ -2082,6 +2089,7 @@ export const qqbotMixin = {
         if (target && target.mode === 'older' && added > 0) this.displayCount += 50;
         if (target && target.mode === 'backfill' && added > 0) {
           var self = this;
+          this._dbgScroll('BF +' + added);
           setTimeout(function () { self.scrollToBottom(); }, 60);
         }
       }
@@ -2090,6 +2098,31 @@ export const qqbotMixin = {
         else if (added > 0) this.toast(target.mode === 'backfill' ? ('已补充 ' + added + ' 条缺失消息') : ('已同步 ' + added + ' 条更早消息'));
         else this.toast('记录完整，无缺失');
       }
+      // 手动指定会话拉取：结果写进状态行（toast 不可靠），并自动切过去看
+      if (target && !target.silent) {
+        var hname = this._histChatName(target.chatType, target.chatId);
+        this.histPullStatus = hname + '：拉取 ' + items.length + ' 条' + (added > 0 ? ('，新增 ' + added + ' 条') : '，本地已齐');
+        if (!viewing && target.mode === 'backfill' && added > 0) {
+          var picked = null;
+          for (var pi = 0; pi < this.chatList.length; pi++) {
+            if (String(this.chatList[pi].id) === String(target.chatId) && this.chatList[pi].type === target.chatType) { picked = this.chatList[pi]; break; }
+          }
+          if (picked) {
+            this.showChatSettings = false;
+            this.selectChat(picked);
+          }
+        }
+      }
+    },
+
+    // 会话显示名（拉取结果状态行用；找不到回退到 id）
+    _histChatName: function (chatType, chatId) {
+      for (var i = 0; i < this.chatList.length; i++) {
+        if (String(this.chatList[i].id) === String(chatId) && this.chatList[i].type === chatType) {
+          return this.chatList[i].name || String(chatId);
+        }
+      }
+      return String(chatId);
     },
 
     // ===== 群成员：角色 / 头衔 / 管理操作 =====
@@ -2894,35 +2927,37 @@ export const qqbotMixin = {
     selectChat: function (chat) {
       var sid = String(chat.id);
       var type = chat.type;
+      // SEL 日志放最前：后面任何一步抛错，绿字至少能看到 SEL，不再出现"既没滚动也没日志"
+      this._dbgScroll('SEL ' + sid + ' t=' + type + ' n=' + (this.messages ? this.messages.length : 0));
       this.selectedMsg = null;
       this.pendingImages = [];
       this.currentChat = { id: sid, name: chat.name, type: type };
       this.displayCount = 50;
-      this.clearUnread(type, sid);
       this.messages = this.getMessagesArray(type, sid);
-      // 主动补齐：每个会话每次前台会话补一次最新记录，堵断连窗口漏掉的消息
-      var bkey = type + '_' + sid;
-      this.historyNoMore = !!this._histExhausted[bkey];
-      // 标记只在真正发起时才打：离线时进会话不消耗补齐机会，连上后再进仍会补
-      if (!this._histBackfilled[bkey] && this.wsConnected) {
-        this._histBackfilled[bkey] = true;
-        this.backfillChatHistory(type, sid, true);
+      try {
+        this.clearUnread(type, sid);
+        // 主动补齐：每个会话每次前台会话补一次最新记录，堵断连窗口漏掉的消息
+        var bkey = type + '_' + sid;
+        this.historyNoMore = !!this._histExhausted[bkey];
+        // 标记只在真正发起时才打：离线时进会话不消耗补齐机会，连上后再进仍会补
+        if (!this._histBackfilled[bkey] && this.wsConnected) {
+          this._histBackfilled[bkey] = true;
+          this.backfillChatHistory(type, sid, true);
+        }
+        // 群聊：先展示缓存的成员角色/头衔，过期后自动向 NapCat 刷新
+        if (type === 'group') {
+          if (!Array.isArray(this.groupMembers[sid]) || this.groupMembers[sid].length === 0) this.loadCachedGroupMembers(sid);
+          if (this.wsConnected) this.ensureGroupMembers(sid);
+        }
+      } catch (e) {
+        // 确定性异常必须显形并放行滚动，不能把会话打开流程悄悄打死
+        this._dbgScroll('SEL err ' + ((e && e.message) || e));
       }
-      // 群聊：先展示缓存的成员角色/头衔，过期后自动向 NapCat 刷新
-      if (type === 'group') {
-        if (!Array.isArray(this.groupMembers[sid]) || this.groupMembers[sid].length === 0) this.loadCachedGroupMembers(sid);
-        if (this.wsConnected) this.ensureGroupMembers(sid);
-      }
-      // 换会话：滚动快照归零（先按在底部处理，随后的强制滚动会校准）
-      if (this._msgScroll) {
-        this._msgScroll.top = null;
-        this._msgScroll.nearBottom = true;
-        this._msgScroll.maxTop = 0;
-        this._msgScroll.sh = 0;
-        this._msgScroll.ch = 0;
-      }
+      // 换会话：scrollToElement 直接定位到底部锚点（不依赖原生滚动高度，
+      // 框架切内容保留旧高度也不影响落点）；两次早跳兜住首帧布局未稳
       var self = this;
       setTimeout(function () { self.scrollToBottom(true); }, 100);
+      setTimeout(function () { self.scrollToBottom(true); }, 350);
     },
 
     openGroup: function (g) {
@@ -3008,19 +3043,56 @@ export const qqbotMixin = {
       return echo;
     },
 
+    // ===== 消息区自动滚动 =====
+    _dbgScroll: function (line) {
+      // 只进内存环形缓冲，不再写响应式 scrollDbg 上屏：绿字浮层每条日志都
+      // 触发一次模板重渲染，滚动链全程（6 跳 × 每跳一渲染）真机上肉眼可见
+      // 卡顿（1.13.42 诊断浮层遗留）。要看现场时从 _scrollDbgLines dump 即可
+      try {
+        var d = new Date();
+        var ts = ('0' + d.getMinutes()).slice(-2) + ':' + ('0' + d.getSeconds()).slice(-2) + '.' + ('00' + d.getMilliseconds()).slice(-3);
+        var lines = this._scrollDbgLines || (this._scrollDbgLines = []);
+        lines.push(ts + ' ' + line);
+        if (lines.length > 7) lines.splice(0, lines.length - 7);
+      } catch (e) {}
+    },
+
+    // 滚动方案对齐 chaty（真机长期零问题）：不用 scroll-top 绑定（框架重渲染
+    // 时会把绑定值重新应用，旧值会把人拽回去，这是此前"乱滚动"的根源），
+    // 只用 scrollToElement 定位底部锚点。跟随（新消息/图片展开）走非强制：
+    // 先实测锚点与视口距离，人在上方（dist>150）就不动；强制（开会话/发言/
+    // 桌面往返）无条件落底。单次执行，无定时器链
     scrollToBottom: function (force) {
       var self = this;
       if (!self.currentChat || !self.messages || self.messages.length === 0) return;
       var run = function () {
         try {
           var anchor = self.$refs.msgBottomAnchor;
-          if (!anchor) return;
-          if (force !== true && self._msgScroll && self._msgScroll.nearBottom === false) {
-            // 用户已上翻阅读历史，不强制跟随
+          var dom = (self.$page && self.$page.$dom) || null;
+          if (!anchor || !dom || !dom.scrollToElement) return;
+          if (force === true) {
+            dom.scrollToElement(anchor, { offset: 0 });
             return;
           }
-          self.$page.$dom.scrollToElement(anchor, { offset: 0 });
-          if (self._msgScroll) self._msgScroll.nearBottom = true;
+          if (dom.getComponentRect && self.$refs.msgScroller) {
+            dom.getComponentRect(self.$refs.msgScroller, function (sr) {
+              var sv = sr && (sr.size || sr.position);
+              if (!sv || !isFinite(sv.bottom)) { dom.scrollToElement(anchor, { offset: 0 }); return; }
+              dom.getComponentRect(anchor, function (ar) {
+                var av = ar && (ar.size || ar.position);
+                if (!av || !isFinite(av.top)) { dom.scrollToElement(anchor, { offset: 0 }); return; }
+                var dist = av.top - sv.bottom;
+                if (dist > 150) {
+                  // 锚点在视口下方 150px 外：用户上翻阅读中，不自动回底
+                  self._dbgScroll('SB hold up d=' + Math.round(dist));
+                } else {
+                  dom.scrollToElement(anchor, { offset: 0 });
+                }
+              });
+            });
+          } else {
+            dom.scrollToElement(anchor, { offset: 0 });
+          }
         } catch (e) {}
       };
       if (typeof self.$nextTick === 'function') {
@@ -3030,32 +3102,8 @@ export const qqbotMixin = {
       }
     },
 
-    // @scroll 持续维护“是否在底部”快照：用户上翻 → false，到/近底 → true。
-    // 新消息到达不会触发 scroll 事件，快照保持的是内容增高前的状态——
-    // 恰好是“要不要跟随滚动”需要的输入。旧实现渲染后再量锚点距离，
-    // 高消息（图片/转发卡片/补齐的一批）把锚点顶出 150px 就被误判成用户上翻，
-    // 且此后每次测量都 >150 → 自动滚动看起来永久失效。
-    onMsgScroll: function (e) {
-      if (!e) return;
-      var st = Number(e.scrollTop);
-      if (!isFinite(st)) return;
-      var s = this._msgScroll;
-      if (!s) { s = this._msgScroll = { top: null, nearBottom: true, maxTop: 0, sh: 0, ch: 0 }; }
-      s.top = st;
-      if (st > s.maxTop) s.maxTop = st;
-      var sh = Number(e.scrollHeight || 0);
-      var ch = Number(e.clientHeight || 0);
-      if (sh > 0 && ch > 0) { s.sh = sh; s.ch = ch; }
-      // 尺寸字段缺失时退回“是否处于见过的最深位置”；旧尺寸偏小（内容增长
-      // 不发事件）只会把距底算小 → 更倾向跟随，方向安全
-      s.nearBottom = (s.sh > 0 && s.ch > 0)
-        ? (s.sh - s.ch - st) <= 150
-        : st >= s.maxTop - 150;
-    },
-
-    // 气泡图片异步加载完成后高度展开：在底部（或未上翻）时补一次跟随
+    // 气泡图片异步加载完成后高度展开：跟随补偿（人在上方会被距离闸门拦住）
     onMsgImageLoaded: function () {
-      if (this._msgScroll && this._msgScroll.nearBottom === false) return;
       this.scrollToBottom();
     },
 

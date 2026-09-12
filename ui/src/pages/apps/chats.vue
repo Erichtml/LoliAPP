@@ -1093,21 +1093,30 @@ export default {
       var content = '';
       var reasoning = '';
       var pos = 0;
+      // 同时识别 <think>...</think> 与 <thinking>...</thinking>（取先出现的一种）
       while (pos < s.length) {
         var openIdx = lower.indexOf('<think>', pos);
+        var openLen = 7;
+        var closeTag = '</think>';
+        var openIdx2 = lower.indexOf('<thinking>', pos);
+        if (openIdx2 !== -1 && (openIdx === -1 || openIdx2 < openIdx)) {
+          openIdx = openIdx2;
+          openLen = 10;
+          closeTag = '</thinking>';
+        }
         if (openIdx === -1) {
           content += s.slice(pos);
           break;
         }
         content += s.slice(pos, openIdx);
-        pos = openIdx + 7;
-        var closeIdx = lower.indexOf('</think>', pos);
+        pos = openIdx + openLen;
+        var closeIdx = lower.indexOf(closeTag, pos);
         if (closeIdx === -1) {
           reasoning += s.slice(pos);
           break;
         }
         reasoning += s.slice(pos, closeIdx);
-        pos = closeIdx + 8;
+        pos = closeIdx + closeTag.length;
       }
       return { content: content, reasoning: reasoning };
     },
@@ -1142,7 +1151,9 @@ export default {
       if (msg.role === 'assistant' && includeReasoning) {
         var reasoning = this.getMessageReasoning(msg);
         if (typeof content === 'string') {
-          if (reasoning) content = '<think>' + reasoning + '</think>' + (content ? '\n' + content : '');
+          // 解析时已把 </think> 之后的内容（含原有换行）原样保留在 content 里，
+          // 重组时直接拼接，不再额外插入换行，避免上下文里思维链与正文之间出现预期外的空行
+          if (reasoning) content = '<think>' + reasoning + '</think>' + content;
         }
       }
       return { role: msg.role, content: content };
@@ -1440,7 +1451,14 @@ export default {
     appendReasoningText: function(text) {
       var idx = this.streamAssistantIndex;
       if (idx === null || !this.messages[idx] || !text) return;
-      this.messages[idx].reasoning = this.mergeReasoningText(this.messages[idx].reasoning, text);
+      // 流式增量直接续写（不能用 mergeReasoningText：它的兜底会补 '\n'，
+      // deepseek 这类按 reasoning_content 逐 token 推流的模型会变成一行一个 token）。
+      // 仅对上游重复推送完整思维链（新文本包含累计文本）做替换去重。
+      var acc = this.messages[idx].reasoning || '';
+      if (!acc || acc.indexOf(text) < 0) {
+        if (text.indexOf(acc) === 0 && text.length > acc.length) this.messages[idx].reasoning = text;
+        else this.messages[idx].reasoning = acc + text;
+      }
       this.scheduleSave();
       this.scrollToBottom();
     },

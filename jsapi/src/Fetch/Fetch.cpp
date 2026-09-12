@@ -220,6 +220,9 @@ static FetchResponseData ExecuteCurlInternal(const std::string& url, const Fetch
             curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, method.c_str());
         }
         if (!options.body.empty()) {
+            // curl 契约：POSTFIELDSIZE 必须先于 COPYPOSTFIELDS（copy 按当下 size 记录发送语义，
+            // 隐式 strlen 路径在设备旧 libcurl 上会令请求体阶段挂死直到总超时，实测）
+            curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, (long)options.body.size());
             curl_easy_setopt(curl, CURLOPT_COPYPOSTFIELDS, options.body.c_str());
         }
     } else if (method != "GET") {
@@ -382,6 +385,8 @@ void StreamSession::Start(const std::string& url, const FetchOptionsData& opts) 
                 curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, method.c_str());
             }
             if (!opts.body.empty()) {
+                // 同上：size 先于 copy（流式会话的请求体同样在设备旧 libcurl 上挂死过）
+                curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, (long)opts.body.size());
                 curl_easy_setopt(curl, CURLOPT_COPYPOSTFIELDS, opts.body.c_str());
             }
         } else if (method != "GET") {
@@ -483,12 +488,28 @@ WebSocketSession::~WebSocketSession() {
     sockfd = CURL_SOCKET_BAD;
 }
 
+void WebSocketSession::SetWaker(std::function<void()> wakerFn) {
+    std::lock_guard<std::mutex> lock(wakerMutex);
+    waker = std::move(wakerFn);
+}
+
+void WebSocketSession::NotifyWaker() {
+    // 拷贝出来再调用：回调期间不持锁，且避免回调里操作本对象造成重入死锁
+    std::function<void()> wakerFn;
+    {
+        std::lock_guard<std::mutex> lock(wakerMutex);
+        wakerFn = waker;
+    }
+    if (wakerFn) wakerFn();
+}
+
 void WebSocketSession::PushEvent(WSEvent evt) {
     {
         std::lock_guard<std::mutex> lock(eventMutex);
         pendingEvents.push_back(std::move(evt));
     }
     ScheduleDispatch();
+    NotifyWaker();  // 即时唤醒上层引擎：入站帧/连接状态变化不再等上层轮询 tick
 }
 
 void WebSocketSession::SetEventCallback(JSContext* ctx, JSValue func) {
@@ -971,7 +992,8 @@ void WebSocketSession::Connect(const std::string& url,
         curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, verifySSL ? 1L : 0L);
         curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, verifySSL ? 2L : 0L);
         curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
-        curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 30L);
+        // 10s：弱网下 DNS/TCP 卡住时尽快放弃，把节奏交还引擎的重连调度（原 30s 太长）
+        curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 10L);
         curl_easy_setopt(curl, CURLOPT_CONNECT_ONLY, 1L);
 
         curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);

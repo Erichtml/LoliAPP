@@ -13,7 +13,7 @@
     "tools_shell": "pages/tools/shell.vue",
     "tools_admin": "pages/tools/admin.vue",
     "apps_webui": "pages/apps/webui.vue",
-    "apps_fanqie": "pages/apps/fanqie.vue",
+    "apps_novel": "pages/apps/novel.vue",
     "apps_assis": "pages/apps/assis.vue",
     "apps_chaty": "pages/apps/chaty.vue",
     "apps_music": "pages/apps/music.vue",
@@ -28,7 +28,8 @@
     "apps_wyyyy": "pages/apps/wyyyy.vue",
     "apps_onion": "pages/apps/onion.vue",
     "apps_widthtest": "pages/apps/widthtest.vue",
-    "apps_foods": "pages/apps/foods.vue"
+    "apps_foods": "pages/apps/foods.vue",
+    "apps_timetable": "pages/apps/timetable.vue"
   },
   "options": {
       "style": {

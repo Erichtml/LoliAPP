@@ -1,10 +1,15 @@
 <template>
   <div class="app">
+    <!-- 启动动画罩子：背后完成初始化后淡出 -->
+    <div v-if="showCover" class="startup-cover" @click="forceHideCover" :style="{ opacity: coverOpacity }">
+      <image class="startup-icon" :src="require('../../res/desktop/chaty1.png')" :style="{ transform: 'scale(' + iconScale + ')' }"></image>
+    </div>
+
     <!-- 侧边栏 -->
-    <div class="sidebar">
+    <div :class="['sidebar', sideCollapsed ? 'sidebar-collapsed' : '']">
       <!-- 左侧竖列导航 -->
       <div class="nav-rail">
-        <div class="rail-av-wrap">
+        <div class="rail-av-wrap" @click="openProfilePage">
           <image class="avatar-img-s" v-if="getAvatarUrl('private', selfId, selfAvatar)" :src="getAvatarUrl('private', selfId, selfAvatar)" @error="onChatyAvatarError('private', selfId, selfAvatar)"></image>
           <div class="avatar-small" v-else>
             <text class="av-char">?</text>
@@ -12,13 +17,13 @@
           <div :class="['status-dot', wsConnected ? 'status-online' : 'status-offline']"></div>
         </div>
 
-        <div :class="['rail-item', activeTab === 'chats' ? 'rail-active' : '']" @click="activeTab = 'chats'">
+        <div :class="['rail-item', activeTab === 'chats' ? 'rail-active' : '']" @click="onRailTabTap('chats')">
           <image :class="['rail-icon', activeTab === 'chats' ? 'rail-icon-active' : '']" :src="require('../../res/tabs/tab_msg.png')" resize="contain"></image>
         </div>
         <div :class="['rail-item', activeTab === 'groups' ? 'rail-active' : '']" @click="openGroupsTab">
           <image :class="['rail-icon', activeTab === 'groups' ? 'rail-icon-active' : '']" :src="require('../../res/tabs/tab_group.png')" resize="contain"></image>
         </div>
-        <div :class="['rail-item', activeTab === 'contacts' ? 'rail-active' : '']" @click="activeTab = 'contacts'">
+        <div :class="['rail-item', activeTab === 'contacts' ? 'rail-active' : '']" @click="onRailTabTap('contacts')">
           <image :class="['rail-icon', activeTab === 'contacts' ? 'rail-icon-active' : '']" :src="require('../../res/tabs/tab_contact.png')" resize="contain"></image>
         </div>
 
@@ -29,7 +34,7 @@
         </div>
       </div>
 
-      <div class="side-main">
+      <div class="side-main" v-if="!sideCollapsed">
         <!-- 顶部搜索栏 -->
         <div class="search-topbar">
           <div class="search-box" @click="openSearchKeyboard">
@@ -283,9 +288,54 @@
       </div>
     </div>
 
+    <div v-if="profileOpen" class="profile-page">
+      <div class="profile-side">
+        <div class="profile-side-head">
+          <image class="profile-side-av" v-if="getAvatarUrl('private', selfId, selfAvatar)" :src="getAvatarUrl('private', selfId, selfAvatar)" @error="onChatyAvatarError('private', selfId, selfAvatar)"></image>
+          <div class="avatar-small" v-else><text class="av-char">?</text></div>
+          <text class="profile-side-name">{{ selfNick || selfId || '未登录' }}</text>
+        </div>
+        <div :class="['profile-menu-item', profileTab === 'profile' ? 'profile-menu-active' : '']" @click="profileTab = 'profile'">
+          <text :class="['profile-menu-txt', profileTab === 'profile' ? 'profile-menu-txt-active' : '']">个人资料</text>
+        </div>
+        <div class="profile-menu-item" @click="showSettings = true">
+          <text class="profile-menu-txt">设置</text>
+        </div>
+        <div class="profile-side-spacer"></div>
+        <div class="profile-menu-item" @click="closeProfilePage">
+          <text class="profile-menu-txt">返回</text>
+        </div>
+      </div>
+      <div class="profile-content">
+        <scroller v-if="profileTab === 'profile'" class="profile-scroll">
+          <image class="profile-big-av" v-if="getAvatarUrl('private', selfId, selfAvatar)" :src="getAvatarUrl('private', selfId, selfAvatar)" @error="onChatyAvatarError('private', selfId, selfAvatar)"></image>
+          <div class="avatar-profile-fallback" v-else><text class="av-char">?</text></div>
+          <div class="modal-field">
+            <text class="field-label">昵称</text>
+            <div class="field-input" @click="editNickname">
+              <text class="field-input-txt">{{ selfNick || '点击设置' }}</text>
+            </div>
+          </div>
+          <div class="modal-field">
+            <text class="field-label">设备 ID</text>
+            <div class="field-input">
+              <text class="field-input-txt">{{ selfId || '未知（连接后自动获取）' }}</text>
+            </div>
+          </div>
+          <div class="modal-field">
+            <text class="field-label">连接状态</text>
+            <div class="field-input">
+              <text class="field-input-txt">{{ wsConnected ? '已连接' : '未连接' }}</text>
+            </div>
+          </div>
+        </scroller>
+      </div>
+    </div>
+
     <div v-if="showChatSettings && currentChat" class="modal-overlay">
-      <div class="modal-box modal-box-small">
+      <div class="modal-box modal-box-small modal-box-scroll" :style="{ height: modalCardH + 'px' }">
         <text class="modal-title">会话设置</text>
+        <scroller class="modal-body-scroll">
         <div class="chat-settings-block">
           <text class="field-label">当前会话: {{ currentChat.name }}</text>
           <div class="chat-settings-row">
@@ -297,6 +347,7 @@
             </div>
           </div>
         </div>
+        </scroller>
         <div class="modal-btns">
           <div class="modal-btn modal-btn-secondary" @click="showChatSettings = false">
             <text class="modal-btn-txt">返回聊天</text>
@@ -327,9 +378,10 @@
       </div>
     </div>
 
-    <div v-if="showSettings" class="modal-overlay">
-      <div class="modal-box">
+    <div v-if="showSettings" class="modal-overlay" @click="showSettings = false">
+      <div class="modal-box modal-box-scroll" @click.stop="" :style="{ height: modalCardH + 'px' }">
         <text class="modal-title">连接设置</text>
+        <scroller class="modal-body-scroll">
         <div class="modal-columns">
           <div class="modal-col">
             <div class="modal-field">
@@ -364,6 +416,7 @@
             </div>
           </div>
         </div>
+        </scroller>
         <div class="modal-btns">
           <div class="modal-btn modal-btn-primary" @click="setupFixedConnection(true)">
             <text class="modal-btn-txt">{{ wsConnected ? '重新连接' : '连接' }}</text>
@@ -379,7 +432,7 @@
     </div>
 
     <div v-if="showMemePicker" class="modal-overlay" @click="closeMemePicker">
-      <div class="modal-box meme-picker-modal" @click.stop="">
+      <div class="modal-box meme-picker-modal" :style="{ height: modalCardH + 'px' }" @click.stop="">
         <text class="modal-title">发送表情包</text>
         <scroller class="meme-picker-scroll">
           <div class="meme-picker-grid">
@@ -412,6 +465,7 @@
       </div>
     </div>
 
+    <!-- 个人主页（覆盖列表与消息区）：左侧选项，右侧内容 -->
   </div>
 </template>
 
@@ -447,6 +501,7 @@ const CHATY_DB_KEY_INIT = 'chaty_db_init';
 const CHATY_DB_KEY_DESKTOP_NOTICE = 'chaty_desktop_notice_enabled';
 const CHATY_DB_KEY_POPUP_NOTICE = 'chaty_popup_notice_enabled';
 const CHATY_DB_KEY_WS_CONFIG = 'chaty_ws_config';
+const CHATY_DB_KEY_SIDE_COLLAPSED = 'chaty_side_collapsed';
 const CHATY_DB_KEY_CHAT_LIST = 'chaty_chat_list';
 const CHATY_DB_KEY_MSG_PREFIX = 'chaty_msg_';
 const CHATY_DB_KEY_MSG_META_SUFFIX = '__meta';
@@ -626,7 +681,8 @@ export default {
       desktopNoticeEnabled: true,
       popupNoticeEnabled: true,
       avatarBaseUrl: CHATY_AVATAR_URL,
-      messageContextMenu: { visible: false, msg: null, left: 280, top: 120 }
+      messageContextMenu: { visible: false, msg: null, left: 280, top: 120 },
+      showCover: true, coverOpacity: 1, iconScale: 0.5
     }
   },
   watch: {
@@ -741,6 +797,11 @@ export default {
     viewerViewportHeight: function () {
       return Math.max(Number(this.screenHeight) || DEFAULT_SCREEN_HEIGHT, 1);
     },
+    // 弹窗卡片统一高度上限：笔屏矮（约 266px CSS 高），不裁内容改内滚
+    modalCardH: function () {
+      var h = Number(this.screenHeight) || DEFAULT_SCREEN_HEIGHT;
+      return Math.max(180, Math.round(h - 24));
+    },
     viewerViewportStyle: function () {
       return {
         width: this.viewerViewportWidth + 'px',
@@ -777,6 +838,10 @@ export default {
   },
   mounted: function () {
     var self = this;
+    // 启动动画（参考 bilis）：图标弹出；背后继续跑初始化，完成后淡出罩子
+    var bootT0 = Date.now();
+    setTimeout(function () { self.iconScale = 1; }, 350);
+    self._coverRevealTimer = setTimeout(function () { self.queueCoverReveal(bootT0); }, 3500);
     try { self.modal = weex.requireModule('modal'); } catch (e) {}
     var initialize = function (attempt) {
       if (self._chatyBridgeReady) return;
@@ -803,6 +868,8 @@ export default {
       // 好友/群/会话列表由 setupFixedConnection → _startBgSync → _fullSyncFromDB
       // 统一加载，这里不再重复读一遍（打开页面的卡顿来源之一）
       self.setupFixedConnection();
+      // 初始化完成 → 排队淡出启动罩子（罩子至少展示 900ms）
+      self.queueCoverReveal(bootT0);
       // Normally desktop.vue owns the persistent Chaty engine and answers
       // fg_opened immediately. Direct page launches do not mount desktop at
       // all; after a bounded wait, let this page host the exact same mixin.
@@ -815,9 +882,10 @@ export default {
         self._notifyBgEngine('fg_opened', {});
       }, 1200);
     };
-    self._chatyBridgeInitTimer = setTimeout(function () { initialize(0); }, 200);
+    self._chatyBridgeInitTimer = setTimeout(function () { initialize(0); }, 450);
   },
   beforeDestroy: function () {
+    if (this._coverRevealTimer) { clearTimeout(this._coverRevealTimer); this._coverRevealTimer = null; }
     if (this._chatyBridgeInitTimer) clearTimeout(this._chatyBridgeInitTimer);
     this._chatyBridgeInitTimer = null;
     if (this._chatyLocalBgTimer) clearTimeout(this._chatyLocalBgTimer);
@@ -829,10 +897,17 @@ export default {
     clearDesktopActivity(this, 'apps_chaty');
   },
   onShow: function () {
+    // 兜底：回到页面时罩子还在（任何原因卡住）立即拆除，绝不让它拦点击
+    if (this.showCover) { this.showCover = false; }
     markDesktopActivity(this, 'apps_chaty');
     // ★ 每次进入 chaty：已连接则请求最新身份（昵称/头像由服务端按砂糖云最新值返回）
     if (this.wsConnected && this._notifyBgEngine) {
       try { this._notifyBgEngine('refresh', {}); } catch (e) {}
+    }
+    // 桌面往返后原生层可能重绘丢掉滚动位置：对已打开会话补一次回底
+    if (this.currentChat && this.messages && this.messages.length > 0) {
+      var self = this;
+      setTimeout(function () { self.scrollToBottom(true); }, 300);
     }
   },
   onHide: function () {
@@ -843,6 +918,33 @@ export default {
   },
 
   methods: {
+    // 启动罩子：初始化完成后排队淡出；罩子至少展示 900ms，避免闪屏
+    queueCoverReveal: function (t0) {
+      var self = this;
+      if (self._coverQueued || self._coverRevealed) return;
+      self._coverQueued = true;
+      var wait = Math.max(0, 900 - (Date.now() - (t0 || 0)));
+      setTimeout(function () { self.revealCover(); }, wait);
+    },
+    revealCover: function () {
+      var self = this;
+      if (self._coverRevealed) return;
+      self._coverRevealed = true;
+      if (self._coverRevealTimer) { clearTimeout(self._coverRevealTimer); self._coverRevealTimer = null; }
+      // 不用 CSS transition：笔端 Weex 移除“正处于过渡中的全屏视图”会留下
+      // 看不见的原生残影层，继续拦截点击（设置/头像/按钮全点不动的根源）。
+      // 改两步手写降透明度，随后 v-if 拆除；再叠多重冗余兜底
+      self.coverOpacity = 0.5;
+      setTimeout(function () { self.showCover = false; }, 130);
+      setTimeout(function () { self.showCover = false; }, 1500);
+      setTimeout(function () { self.showCover = false; }, 4000);
+    },
+    forceHideCover: function () {
+      // 点罩子任意处立即拆除（当“跳过动画”用）；同时是兜底自愈入口
+      this._coverQueued = true;
+      this._coverRevealed = true;
+      this.showCover = false;
+    },
     friendDeviceTypeOf: function (id) {
       var sid = String(id || '');
       if (this.onlineUsers && this.onlineUsers[sid] && this.onlineUsers[sid].deviceType) {
@@ -1063,6 +1165,7 @@ export default {
     loadSettings: function () {
       this.loadDesktopNoticeMode();
       this.loadPopupNoticeMode();
+      this.loadSideCollapsedState();
       this.wsUrl = DEFAULT_WS_URL;
       this.wsToken = '';
       if (!this.$qqDbase) return;
@@ -1474,7 +1577,42 @@ export default {
       }
     },
     openAddCard: function () { this.showAddCard = true; },
+    // rail 选项卡开关：点一下打开对应列表，再点同一个收起
+    onRailTabTap: function (tab) {
+      this.profileOpen = false; // 个人主页与消息页同级：切导航即切走
+      if (this.sideCollapsed || this.activeTab !== tab) {
+        this.activeTab = tab;
+        this.setSideCollapsed(false);
+      } else {
+        this.setSideCollapsed(true);
+      }
+    },
+    // 展开状态持久化：下次打开恢复上一次的收起/展开
+    setSideCollapsed: function (v) {
+      v = v === true;
+      if (this.sideCollapsed === v) return;
+      this.sideCollapsed = v;
+      try { if (this.$qqDbase) this.$qqDbase.write(CHATY_DB_KEY_SIDE_COLLAPSED, v); } catch (e) {}
+    },
+    loadSideCollapsedState: function () {
+      if (!this.$qqDbase) return;
+      try {
+        var saved = this.$qqDbase.read(CHATY_DB_KEY_SIDE_COLLAPSED);
+        if (saved === true || saved === false) this.sideCollapsed = saved;
+      } catch (e) {}
+    },
+    openProfilePage: function () {
+      this.profileOpen = true;
+      this.profileTab = 'profile';
+    },
+    closeProfilePage: function () {
+      this.profileOpen = false;
+    },
     openGroupsTab: function () {
+      this.profileOpen = false; // 个人主页与消息页同级：切导航即切走
+      // 与其他选项卡一致的开关行为：已展开的群组页再点一次即收起
+      if (!this.sideCollapsed && this.activeTab === 'groups') { this.setSideCollapsed(true); return; }
+      this.setSideCollapsed(false);
       this.activeTab = 'groups';
       // 进群组页强制刷新群列表：先读缓存兜底，再全量拉取（修群列表不加载）
       try {
@@ -2191,9 +2329,28 @@ export default {
 <style scoped>
 /* ========== QQ9 Dark Theme ========== */
 .app { flex: 1; height: 100%; background-color: #15171b; flex-direction: row; }
+.startup-cover { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: #15171b; z-index: 9999; justify-content: center; align-items: center; }
+.startup-icon { width: 96px; height: 96px; }
 
 /* ========== Sidebar ========== */
 .sidebar { width: 300px; height: 100%; background-color: #1b1d22; flex-direction: row; border-right-width: 0px; border-right-color: transparent; }
+/* 列表收起：侧栏只留 rail，消息区占满剩余宽度 */
+.sidebar-collapsed { width: 64px; }
+/* 个人主页：左侧选项 + 右侧内容，覆盖列表与消息区 */
+.profile-page { position: absolute; top: 0; left: 64px; right: 0; bottom: 0; background-color: #14161a; flex-direction: row; z-index: 900; }
+.profile-side { width: 220px; height: 100%; background-color: #1b1d22; border-right-width: 1px; border-right-color: #23262c; padding-top: 20px; padding-left: 12px; padding-right: 12px; }
+.profile-side-head { flex-direction: row; align-items: center; margin-bottom: 18px; }
+.profile-side-av { width: 40px; height: 40px; border-radius: 20px; margin-right: 10px; }
+.profile-side-name { color: #e8eaed; font-size: 15px; font-weight: 600; flex: 1; lines: 1; text-overflow: ellipsis; }
+.profile-menu-item { height: 44px; border-radius: 8px; justify-content: center; padding-left: 14px; margin-bottom: 4px; background-color: transparent; }
+.profile-menu-active { background-color: #2c3036; }
+.profile-menu-txt { color: #aeb4bd; font-size: 14px; }
+.profile-menu-txt-active { color: #ffffff; font-weight: 600; }
+.profile-side-spacer { flex: 1; }
+.profile-content { flex: 1; height: 100%; }
+.profile-scroll { flex: 1; padding-top: 24px; padding-left: 24px; padding-right: 24px; }
+.profile-big-av { width: 84px; height: 84px; border-radius: 42px; margin-bottom: 20px; }
+.avatar-profile-fallback { width: 84px; height: 84px; border-radius: 42px; background-color: #3c82f6; justify-content: center; align-items: center; margin-bottom: 20px; }
 .side-header { height: 50px; flex-direction: row; align-items: center; justify-content: space-between; padding-left: 12px; padding-right: 12px; border-bottom-width: 0px; border-bottom-color: transparent; flex-shrink: 0; background-color: #202329; }
 .user-row { flex-direction: row; align-items: center; flex: 1; }
 .avatar-wrap { width: 32px; height: 32px; margin-right: 10px; position: relative; }
@@ -2368,6 +2525,8 @@ export default {
 .modal-overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(7, 8, 11, 0.62); justify-content: center; align-items: center; z-index: 999; }
 .modal-box { width: 560px; background-color: #23262c; border-radius: 12px; border-width: 0px; border-color: transparent; padding: 16px; }
 .modal-box-small { width: 340px; padding: 20px; }
+.modal-box-scroll { flex-direction: column; }
+.modal-body-scroll { flex: 1; min-height: 0; }
 .modal-title { color: #f3f4f6; font-size: 16px; font-weight: 700; margin-bottom: 12px; text-align: center; }
 
 .modal-columns { flex-direction: row; justify-content: space-between; }

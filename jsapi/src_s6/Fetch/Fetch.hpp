@@ -192,6 +192,11 @@ public:
 
     std::vector<WSEvent> DrainEvents();
 
+    // 唤醒钩子：PushEvent 入队后回调（如上层引擎 WakeEngine），
+    // 让事件在到达时即被上层处理，而不必等上层的轮询 tick。
+    // 需在 Connect 前设置；回调不得阻塞、不得递归再触碰本对象。
+    void SetWaker(std::function<void()> wakerFn);
+
     // 事件推送：注册后由 recv 线程经 postJSThread 主动回调，JS 侧不必再轮询 poll()。
     // 两个方法都只允许在 JS 线程上调用，callbackFunc 的引用计数由调用方持有的那一侧负责。
     void SetEventCallback(JSContext* ctx, JSValue func);
@@ -245,10 +250,15 @@ private:
     // 内部方法
     void PushEvent(WSEvent evt);
     void ScheduleDispatch();
+    void NotifyWaker();
     void RecvLoop();
     void SenderLoop();
     bool QueueFrame(uint8_t opcode, std::string payload, bool prioritize);
     void WakeSocket();
+
+    // 唤醒钩子保护（SetWaker/NotifyWaker）
+    std::mutex wakerMutex;
+    std::function<void()> waker;
 
     // WebSocket 帧手动编解码
     bool DoHandshake(const std::string& host, const std::string& path, int port,

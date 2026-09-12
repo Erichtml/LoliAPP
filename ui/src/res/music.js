@@ -426,7 +426,8 @@ export const musicMixin = {
       var toneId = song.tone_id === undefined || song.tone_id === null ? 0 : song.tone_id;
       var itemId = song.audio_item_id || song.item_id || song.song_mid || '';
       var url = FANQIE_API_URL.replace(/\/+$/, '') + '/api/audio?item_id=' + encodeURIComponent(String(itemId)) + '&tone_id=' + encodeURIComponent(String(toneId));
-      this.$Fetch.fetch(url, { method: 'GET', timeout: 20 }).then(function(res) {
+      // 听书冷章节需现场 TTS（借 39 生成约 15~40s），超时给足；热缓存 1s 内返回
+      this.$Fetch.fetch(url, { method: 'GET', timeout: 90 }).then(function(res) {
         if (self._playSeq !== mySeq) return;
         if (!res.ok) return self.doSkip(song);
         var data = JSON.parse(self.resText(res));

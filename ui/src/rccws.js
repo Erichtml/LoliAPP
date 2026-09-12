@@ -6,9 +6,21 @@
 
 import { pushDesktopNotification, clearDesktopNotifications } from './res/base.js';
 
-// 通知头像：用 App 图标（桌面消息卡与全局弹窗都走 avatarUrl）
+// 通知头像：用 App 图标（桌面消息卡与全局弹窗都走 avatarUrl）。
+// .js 模块里 require png 打包器不解析（全工程图片引用都在 .vue 里），
+// 这里 require 会抛错被吞成空串——真实可用的 URL 由 desktop.vue 以
+// rcIconUrl 注入（见 rccBgMixin/_notifyRccwsEvent），此 require 留作兜底
 var RCCWS_ICON = '';
 try { RCCWS_ICON = require('./res/desktop/yuanchengkongzhi.icon.png'); } catch (e) {}
+
+// 通知头像解析：页面注入（desktop.vue data 里的 .vue require 返回值）优先，
+// 模块级兜底其次；都取不到时为空串——灵动岛按 route 兜到 App 图标，
+// 桌面消息卡会退化成 color 色块，所以 desktop.vue 必须注入 rcIconUrl
+function rcNotifyIcon(ctx) {
+  if (RCCWS_ICON) return RCCWS_ICON;
+  var u = ctx && ctx.rcIconUrl;
+  return typeof u === 'string' ? u : '';
+}
 
 const RCCWS_DB_KEY = 'rccws_config';
 const RCCWS_SESS_STATE_KEY = 'rccws_sess_state';
@@ -148,10 +160,13 @@ function rcMsgShards(list) {
 
 function rcMsgNormalizeMeta(meta) {
   var m = meta || {};
+  var ls = parseInt(m.latestShard, 10);
+  // 不能写 `parseInt(...) || -1`：分片 0 是 falsy 会被当成「无历史」，
+  // ≤200 条的会话（全在分片 0）本地记录就整个读不回来了
   return {
     version: 1,
     shardSize: RCCWS_MSG_SHARD_SIZE,
-    latestShard: parseInt(m.latestShard, 10) || -1,
+    latestShard: isNaN(ls) ? -1 : ls,
     totalMessages: parseInt(m.totalMessages, 10) || 0,
     updatedAt: m.updatedAt || 0
   };
@@ -167,6 +182,18 @@ function rcMsgReadWindow(dbase, sid, shardCount, endShardOverride) {
   var end = endShardOverride === undefined || endShardOverride === null ? meta.latestShard : parseInt(endShardOverride, 10);
   if (isNaN(end) || end < 0) end = meta.latestShard;
   if (end > meta.latestShard) end = meta.latestShard;
+  // 尾分片可能「名存实亡」：恰好装满一整片时 meta 曾把 latestShard 推进到
+  // 下一个从未写入的分片（幻影尾），读它=空 → 误判无本地历史 → 每次切回都
+  // 全量重拉。从尾部往前找最后一个真有内容的分片，latestShard 一并收缩
+  // （只缩本地副本，不回写 meta——后台引擎可能正拿着旧值并行追加）
+  while (end >= 0) {
+    var tailShard;
+    try { tailShard = dbase.read(rcMsgShardKey(sid, end)); } catch (e) { tailShard = null; }
+    if (Array.isArray(tailShard) && tailShard.length) break;
+    end -= 1;
+  }
+  if (end < 0) return empty;
+  meta.latestShard = end;
   var count = parseInt(shardCount, 10);
   if (isNaN(count) || count <= 0) count = RCCWS_MSG_WINDOW_SHARDS;
   var start = Math.max(0, end - count + 1);
@@ -222,16 +249,257 @@ function rcMsgAppend(dbase, sid, tailShard, messages) {
       buf = [];
     }
   }
+  // 恰好装满时 buf 已清空而 shard 已自增：真正的尾分片是前一片（有内容），
+  // 不能把 latestShard 推进到从未写入的幻影片——否则读窗口看到空尾片，
+  // 整个会话被当成「无本地历史」（200 条整的会话必踩：桥端 turnlog 上限也是 200）
+  var tailIdx = buf.length ? shard : shard - 1;
   if (buf.length) {
     try { dbase.write(rcMsgShardKey(sid, shard), buf); } catch (e) {}
   }
   var meta;
   try { meta = rcMsgNormalizeMeta(dbase.read(rcMsgMetaKey(sid))); } catch (e) { meta = rcMsgNormalizeMeta(null); }
-  meta.latestShard = Math.max(meta.latestShard, shard);
-  meta.totalMessages = shard * RCCWS_MSG_SHARD_SIZE + buf.length;
+  meta.latestShard = Math.max(meta.latestShard, tailIdx);
+  meta.totalMessages = tailIdx * RCCWS_MSG_SHARD_SIZE + (buf.length || RCCWS_MSG_SHARD_SIZE);
   meta.updatedAt = Date.now();
   try { dbase.write(rcMsgMetaKey(sid), meta); } catch (e) {}
-  return { shard: shard, len: buf.length };
+  return { shard: tailIdx, len: buf.length };
+}
+
+// ===== 实时记录器（QQ 模型核心）：连接期间所有会话的内容帧直接落本地仓 =====
+// 页面看当前会话（渲染路径自己落盘），非当前会话由记录器记账；后台引擎独守
+// （页面关了）时所有会话都由它记账。切换会话 = 读本地仓，零网络零补推。
+const RCCWS_LOCAL_MID_KEY = 'rccws_local_mid'; // {sid: 最后已记消息 id} 水位表
+const RCCWS_ASK_ANS_KEY = 'rccws_ask_ans';     // {askId: allow|deny|timeout} 提问答复
+
+var rcLiveSeq = 0;
+
+function rcReadLocalMid(dbase) {
+  try {
+    var m = dbase.read(RCCWS_LOCAL_MID_KEY);
+    return (m && typeof m === 'object' && !Array.isArray(m)) ? m : {};
+  } catch (e) { return {}; }
+}
+
+function rcWriteLocalMid(dbase, map) {
+  if (!dbase || !map) return;
+  try { dbase.write(RCCWS_LOCAL_MID_KEY, map); } catch (e) {}
+}
+
+function rcReadAskAns(dbase) {
+  try {
+    var m = dbase.read(RCCWS_ASK_ANS_KEY);
+    return (m && typeof m === 'object' && !Array.isArray(m)) ? m : {};
+  } catch (e) { return {}; }
+}
+
+function rcWriteAskAns(dbase, askId, val) {
+  if (!dbase || !askId || !val) return;
+  try {
+    var m = rcReadAskAns(dbase);
+    m[askId] = val;
+    var keys = Object.keys(m);
+    if (keys.length > 200) {
+      for (var i = 0; i < keys.length - 100; i++) delete m[keys[i]];
+    }
+    dbase.write(RCCWS_ASK_ANS_KEY, m);
+  } catch (e) {}
+}
+
+function rcLiveNew() {
+  return { bufs: {}, shards: {}, timers: {}, mids: {}, asks: {}, wm: {} };
+}
+
+function rcLiveSeen(live, mid) {
+  return !!(live && mid && live.mids[mid] === 1);
+}
+
+// 记水位（sid 最后已记消息 id）：sessions.list 实时对表用；防抖落盘。
+// 顺带标记 mid 已见（当前会话渲染路径不进 rcLivePush，也走这里去重）
+function rcLiveNoteMid(dbase, live, sid, mid) {
+  if (!live || !sid || !mid) return;
+  live.mids[mid] = 1;
+  live.wm[sid] = String(mid);
+  if (!live.wmTimer) {
+    (function (l, d) {
+      l.wmTimer = setTimeout(function () { l.wmTimer = null; rcWriteLocalMid(d, l.wm); }, 800);
+    })(live, dbase);
+  }
+}
+
+// 记一条成品消息（user_msg/cc_msg/tool_activity/final/ask）。
+// mid/askId 去重：同一处内容的广播与后续 history 补推只落一次。
+function rcLivePush(live, dbase, sid, role, fields) {
+  if (!live || !sid || !role) return;
+  var f = fields || {};
+  var mid = f.mid ? String(f.mid) : '';
+  if (mid && live.mids[mid]) return; // 同一 id 只落一次
+  if (role === 'ask') {
+    var askId = f.askId ? String(f.askId) : '';
+    if (askId && live.asks[askId]) return;
+    if (askId) live.asks[askId] = 1;
+  }
+  var entry = {
+    id: mid || ('lv' + (++rcLiveSeq) + '_' + Date.now()),
+    role: role,
+    text: f.text || '',
+    time: f.time || Date.now()
+  };
+  if (role === 'cc') { entry.state = f.state || 'done'; entry.meta = f.meta || ''; }
+  if (role === 'ask') {
+    entry.state = 'done';
+    entry.kind = f.kind || 'permission';
+    entry.toolName = f.toolName || '';
+    entry.inputSummary = f.inputSummary || '';
+    entry.questions = Array.isArray(f.questions) ? f.questions : [];
+    entry.askId = f.askId || '';
+    entry.answered = false;
+    entry.answeredLabel = '';
+  }
+  var buf = live.bufs[sid] || (live.bufs[sid] = []);
+  buf.push(entry);
+  if (mid) rcLiveNoteMid(dbase, live, sid, mid);
+  if (buf.length >= 24) { rcLiveFlush(live, dbase, sid); return; }
+  if (!live.timers[sid]) {
+    (function (l, s, d) {
+      l.timers[s] = setTimeout(function () { l.timers[s] = null; rcLiveFlush(l, d, s); }, 600);
+    })(live, sid, dbase);
+  }
+}
+
+function rcLiveFlush(live, dbase, sid) {
+  var buf = live.bufs[sid];
+  if (!buf || !buf.length) return;
+  live.bufs[sid] = [];
+  if (live.timers[sid]) { clearTimeout(live.timers[sid]); live.timers[sid] = null; }
+  if (!dbase) return;
+  if (live.shards[sid] === undefined) {
+    try { live.shards[sid] = rcMsgReadWindow(dbase, sid, 1).latestShard; } catch (e) { live.shards[sid] = -1; }
+  }
+  try {
+    var r = rcMsgAppend(dbase, sid, Math.max(0, live.shards[sid]), buf);
+    live.shards[sid] = r.shard;
+  } catch (e) {}
+}
+
+function rcLiveFlushAll(live, dbase) {
+  if (!live) return;
+  for (var sid in live.bufs) {
+    if (live.bufs[sid] && live.bufs[sid].length) rcLiveFlush(live, dbase, sid);
+  }
+  if (live.wmTimer) { clearTimeout(live.wmTimer); live.wmTimer = null; }
+  if (live.wm && Object.keys(live.wm).length) rcWriteLocalMid(dbase, live.wm);
+}
+
+// 广播帧 → 记录器字段（页面非当前会话 / 后台引擎独守共用一份映射）
+function rcLiveFrameFields(type, frame) {
+  if (type === 'user_msg') {
+    return { role: 'user', fields: { mid: rcString(frame.mid), text: rcString(frame.text) } };
+  }
+  if (type === 'cc_msg') {
+    return { role: 'cc', fields: { mid: rcString(frame.mid), text: rcString(frame.text), state: 'done', meta: '' } };
+  }
+  if (type === 'tool_activity') {
+    var brief = rcSummarizeInput(frame.brief);
+    return { role: 'tool', fields: { mid: rcString(frame.mid),
+      text: rcString(frame.tool) + (brief ? '：' + brief : '') } };
+  }
+  if (type === 'final') {
+    return { role: 'cc', fields: { mid: rcString(frame.mid), text: rcString(frame.text), state: 'done', meta: '' } };
+  }
+  if (type === 'ask') {
+    return { role: 'ask', fields: {
+      askId: rcString(frame.ask_id),
+      kind: rcString(frame.kind) || 'permission',
+      toolName: rcString(frame.tool_name),
+      inputSummary: rcSummarizeInput(frame.input),
+      questions: rcNormalizeQuestions(frame.input && frame.input.questions)
+    } };
+  }
+  return null;
+}
+
+// 答复类帧（不改内容、只改状态）：写答复映射。ask 卡片在仓里是静态的，
+// 已答/超时状态由映射在载入时回放——挂起提问跨切换/跨重启仍可见可追溯
+function rcLiveRecordAux(dbase, type, frame) {
+  if (type === 'ask_replied') {
+    rcWriteAskAns(dbase, rcString(frame.ask_id), rcString(frame.behavior) === 'allow' ? 'allow' : 'deny');
+  } else if (type === 'error' && rcString(frame.code) === 'ask_timeout') {
+    rcWriteAskAns(dbase, rcString(frame.ask_id), 'timeout');
+  }
+}
+
+// 非当前会话的 history（连接时增量同步的回包）直接合进该会话本地仓：
+// 文本对齐（与页面 onHistory 同规则：角色键 + 前缀容差 + cc 多拼一），
+// 只补缺条，绝不重写已有分片。返回补了几条。
+function rcStoreAlignMerge(dbase, live, sid, frame) {
+  var list = (frame && Array.isArray(frame.messages)) ? frame.messages : [];
+  if (!dbase || !sid || !list.length) return 0;
+  // 先把防抖缓冲冲进仓再对齐：否则缓冲里同 mid 的帧会在之后定时器里再追加
+  // 一遍（仓内重复）。此前这里漏了 dbase 参数，flush 一直是静默 no-op
+  rcLiveFlush(live, dbase, sid);
+  var win = rcMsgReadWindow(dbase, sid, 1);
+  var local = win.messages || [];
+  var roleOf = function (r) { return r === 'tool' ? 'tool' : (r === 'user' ? 'user' : 'cc'); };
+  var keyOf = function (role, text) {
+    return role === 'tool' ? rcString(text).split('：')[0].split(':')[0].trim() : rcString(text);
+  };
+  var baseLen = local.length;
+  var p = 0;
+  var appended = [];
+  for (var i = 0; i < list.length; i++) {
+    var item = list[i] || {};
+    if (item.role === 'sys') continue;
+    var text = rcString(item.text);
+    if (!text) continue;
+    var role = roleOf(item.role);
+    var want = keyOf(role, text);
+    var found = -1;
+    for (var k = p; k < baseLen && k < p + 200; k++) {
+      var mk = local[k];
+      if (!mk || mk.role !== role) continue;
+      if (keyOf(role, mk.text) === want) { found = k; break; }
+      if (role === 'cc' && want.length >= 8) {
+        var lt = rcString(mk.text);
+        if (lt.length >= 8 && (lt.slice(0, want.length) === want || want.slice(0, lt.length) === lt)) { found = k; break; }
+      }
+    }
+    if (found >= 0) { p = found + 1; continue; }
+    if (role === 'cc') {
+      var acc = '', cnt = 0, joined = -1;
+      for (var k2 = p; k2 < baseLen && k2 < p + 200 && cnt < 6; k2++) {
+        var mk2 = local[k2];
+        if (!mk2 || mk2.role !== 'cc') continue;
+        acc += rcString(mk2.text); cnt += 1;
+        if (acc === text) { joined = k2; break; }
+        if (acc.length >= text.length) break;
+      }
+      if (joined >= 0) { p = joined + 1; continue; }
+    }
+    var mid = rcString(item.id);
+    if (mid && rcLiveSeen(live, mid)) continue;
+    var e = { id: mid || ('hs' + Date.now() + '_' + i),
+              role: role, text: text,
+              time: Number(item.ts) ? Number(item.ts) * 1000 : Date.now() };
+    if (role === 'cc') { e.state = 'done'; e.meta = ''; }
+    appended.push(e);
+    local.push(e);
+  }
+  if (appended.length) {
+    try {
+      var r = rcMsgAppend(dbase, sid, Math.max(0, win.endShard), appended);
+      if (live) live.shards[sid] = r.shard;
+    } catch (e2) {}
+  }
+  if (live && frame.last_mid) rcLiveNoteMid(dbase, live, sid, String(frame.last_mid));
+  return appended.length;
+}
+
+// 统一入口：一条会话事件帧落仓（内容帧记账 / history 合并）
+function rcLiveRecordFrame(dbase, live, sid, type, frame) {
+  if (!live || !sid || !dbase) return;
+  if (type === 'history') { rcStoreAlignMerge(dbase, live, sid, frame); return; }
+  var f = rcLiveFrameFields(type, frame);
+  if (f) rcLivePush(live, dbase, sid, f.role, f.fields);
 }
 
 const rccwsMixin = {
@@ -245,6 +513,14 @@ const rccwsMixin = {
       rcSessionId: '',
       rcSessionHistory: [],
       rcChannel: '',
+      // 渠道 → 绑定模型的本地映射（'' = 机器默认渠道）：切换渠道时自动带上，
+      // 也让「切换模型」优先用绑定值而非渠道配置的默认模型
+      rcChannelModels: {},
+      // 渠道 → 上游拉取到的模型列表缓存（channel.models），点行绑定
+      rcModelLists: {},
+      // UI 偏好：消息区左右内边距 / 工具行边框开关（默认 = 现有样式）
+      rcUiPadX: 50,
+      rcUiToolFrame: true,
       rcWs: null,
       rcGeneration: 0,
       rcManualStop: true,
@@ -292,6 +568,15 @@ const rccwsMixin = {
           if (Array.isArray(saved.history)) this.rcSessionHistory = saved.history.slice(0, RCCWS_MAX_HISTORY);
         if (saved.autoAllowPermissions === true) this.autoAllowPermissions = true;
           if (saved.channel) this.rcChannel = rcString(saved.channel);
+          if (saved.channelModels && typeof saved.channelModels === 'object' && !Array.isArray(saved.channelModels)) {
+            this.rcChannelModels = saved.channelModels;
+          }
+          if (saved.channelModelLists && typeof saved.channelModelLists === 'object' && !Array.isArray(saved.channelModelLists)) {
+            this.rcModelLists = saved.channelModelLists;
+          }
+          var uiPad = parseInt(saved.uiPadX, 10);
+          if (!isNaN(uiPad)) this.rcUiPadX = Math.min(120, Math.max(16, uiPad));
+          if (saved.uiToolFrame !== undefined) this.rcUiToolFrame = saved.uiToolFrame === true;
         }
       } catch (e) {}
       // 后台模式：页面只做同步，连接由 desktop 后台引擎持有
@@ -326,9 +611,11 @@ const rccwsMixin = {
         $falcon.on('rccws_bg_state', this._rcBgStateHandler);
       }
       this._notifyBgEngine('fg_opened', {});
-      // 认领当前会话：引擎转发后 bridge 会重放 history/未答复 ask/turn 状态
+      // 连接在引擎手里也不影响对表：一次性增量同步（接管当前会话 + 补齐
+      // 各会话水位之后的离线内容），之后靠转发帧实时记账，切换零网络
       if (this.rcSessionId) {
-        this.rcSend('new_session', { session_id: this.rcSessionId, resume: true });
+        this._rcLiveInit();
+        this.rcSend('sessions.sync', { marks: this._rcMidMap(), attach: this.rcSessionId });
       }
     },
 
@@ -362,6 +649,23 @@ const rccwsMixin = {
       if (payload.statusMessage !== undefined) this.rcStatusMessage = payload.statusMessage || '';
     },
 
+    // ===== 实时记录器（页面侧）：非当前会话内容帧实时落仓 + 水位维护 =====
+    _rcLiveInit: function () {
+      if (this._rcLive) return;
+      this._rcLive = rcLiveNew();
+      this._rcLive.wm = rcReadLocalMid(this.$rccwsDbase);
+    },
+    _rcMidMap: function () {
+      this._rcLiveInit();
+      if (!this._rcLive.wm) this._rcLive.wm = {};
+      return this._rcLive.wm;
+    },
+    _rcNoteMid: function (sid, mid) {
+      if (!sid || !mid) return;
+      this._rcLiveInit();
+      rcLiveNoteMid(this.$rccwsDbase, this._rcLive, sid, String(mid));
+    },
+
     saveRccwsSettings: function () {
       if (!this.$rccwsDbase) return;
       try {
@@ -371,7 +675,11 @@ const rccwsMixin = {
           currentSession: this.rcSessionId,
           history: (this.rcSessionHistory || []).slice(0, RCCWS_MAX_HISTORY),
           autoAllowPermissions: this.autoAllowPermissions === true,
-          channel: this.rcChannel || ''
+          channel: this.rcChannel || '',
+          channelModels: this.rcChannelModels || {},
+          channelModelLists: this.rcModelLists || {},
+          uiPadX: this.rcUiPadX,
+          uiToolFrame: this.rcUiToolFrame === true
         });
       } catch (e) {}
     },
@@ -581,8 +889,10 @@ const rccwsMixin = {
       frame.echo = echo;
       if (this.backgroundMode) {
         // 后台模式：帧交给 desktop 后台引擎发送（下行帧由引擎转回前台）；
-        // ping 由引擎心跳负责，前台不再发
+        // ping 由引擎心跳负责，前台不再发。引擎断连时转发=静默丢弃
+        // （气泡挂着、桥端永远收不到），必须和直连路径一样诚实返回失败
         if (action === 'ping') return '';
+        if (!this.rcWsConnected) return '';
         this._notifyBgEngine('ws_send', { data: frame });
       } else {
         if (!this.rcWs || !this.rcWsConnected) return '';
@@ -646,6 +956,8 @@ export const rccBgMixin = {
   },
   beforeDestroy: function () {
     this.stopRccwsBackground();
+    // 引擎销毁前把实时仓冲盘（防抖缓冲可能还有未落条目）+ 水位落盘
+    try { rcLiveFlushAll(this._rcLiveRec, this.$rcBgDbase); } catch (e) {}
     if (typeof $falcon !== 'undefined' && this._rcBgCmdHandler) {
       try { $falcon.off('rccws_bg_command', this._rcBgCmdHandler); } catch (e) {}
       this._rcBgCmdHandler = null;
@@ -704,6 +1016,17 @@ export const rccBgMixin = {
       } else if (payload.action === 'ws_send') {
         if (this.rcBgWs && this.rcBgConnected && d.data) {
           try { this.rcBgWs.send(JSON.stringify(d.data)); } catch (err) {}
+        } else if (d.data) {
+          // 静默丢弃 = 前台以为发出去了（气泡挂着、桥端永远收不到、6 分钟后
+          // 才伪超时）。原样回一条带 echo 的 error 帧走下行通道，页面立刻按
+          // 发送失败处理；顺带把真实连接态推回去（页面镜像可能已失灵）
+          this._pushRccwsStateToFg();
+          if (typeof $falcon !== 'undefined') {
+            $falcon.trigger('rccws_bg_msg', { type: 'frame', frame: {
+              post_type: 'error', echo: rcString(d.data.echo),
+              code: 'bg_disconnected', message: '后台连接未就绪，消息未发出'
+            } });
+          }
         }
       } else if (payload.action === 'fg_opened') {
         this._rcFgActive = true;
@@ -828,6 +1151,7 @@ export const rccBgMixin = {
     },
 
     stopRccwsBackground: function (manual) {
+      try { rcLiveFlushAll(this._rcLiveRec, this.$rcBgDbase); } catch (e) {}
       if (manual !== false) {
         this.rcBgManualStop = true;
         this.rcBgState = 'stopped';
@@ -869,11 +1193,20 @@ export const rccBgMixin = {
       this.rcBgState = 'connected';
       this.rcBgStatusMessage = '';
       this.rcBgRetryIndex = 0;
-      // 认领当前会话：bridge 重放 history/未答复 ask，未完 turn 继续推流
+      // 连接即一次性增量同步：各会话只补水位之后的内容（marks 从盘上水位表来），
+      // attach 当前会话（接管 + 未答 ask 重发 + turn 状态）；之后广播实时记账
       var sid = '';
       try { sid = rcString((this.$rcBgDbase.read(RCCWS_DB_KEY) || {}).currentSession); } catch (e) {}
-      if (sid && this.rcBgWs) {
-        try { this.rcBgWs.send(JSON.stringify({ action: 'new_session', params: { session_id: sid, resume: true }, echo: 'bg_resume' })); } catch (e) {}
+      if (this.rcBgWs) {
+        try {
+          if (!this._rcLiveRec) {
+            this._rcLiveRec = rcLiveNew();
+            this._rcLiveRec.wm = rcReadLocalMid(this.$rcBgDbase);
+          }
+          var params = { marks: this._rcLiveRec.wm || {} };
+          if (sid) params.attach = sid;
+          this.rcBgWs.send(JSON.stringify({ action: 'sessions.sync', params: params, echo: 'bg_sync' }));
+        } catch (e) {}
       }
       // 心跳保活
       var self = this;
@@ -959,7 +1292,7 @@ export const rccBgMixin = {
         pushDesktopNotification(this, {
           title: isQuestion ? '● Claude 在提问' : '● Claude 请求权限',
           desc: rcString(frame.tool_name) + ' 等待确认',
-          avatarUrl: RCCWS_ICON,
+          avatarUrl: rcNotifyIcon(this),
           color: '#e0b04b',
           route: 'rccws',
           _mergeKey: 'rccws_' + rcString(frame.session_id)
@@ -968,7 +1301,7 @@ export const rccBgMixin = {
         pushDesktopNotification(this, {
           title: '● Claude 任务完成',
           desc: rcString(frame.text).replace(/\s+/g, ' ').slice(0, 60) || '本轮已结束',
-          avatarUrl: RCCWS_ICON,
+          avatarUrl: rcNotifyIcon(this),
           color: '#d97757',
           route: 'rccws',
           _mergeKey: 'rccws_' + rcString(frame.session_id)
@@ -978,8 +1311,9 @@ export const rccBgMixin = {
 
     _handleRccwsBgFrame: function (frame) {
       var type = rcString(frame.post_type);
-      // 前台开着：全量转发给页面；正在看的会话不推通知，
-      // 但其他会话的完成/提问仍要推（QQ 多会话：聊着 B，A 完成了也得提醒）
+      // 前台开着：全量转发给页面（页面自己实时记账当前/非当前会话）；
+      // 正在看的会话不推通知，但其他会话的完成/提问仍要推
+      // （QQ 多会话：聊着 B，A 完成了也得提醒）
       if (this._rcFgActive) {
         if (typeof $falcon !== 'undefined') {
           $falcon.trigger('rccws_bg_msg', { type: 'frame', frame: frame });
@@ -991,8 +1325,15 @@ export const rccBgMixin = {
         }
         return;
       }
-      // 后台独守：任务完成 / 等待确认 → 桌面通知；同时维护会话状态标记
-      if (type === 'delta' || type === 'tool_activity' || type === 'thinking') {
+      // 后台独守：内容帧实时记账（所有会话——页面没开，没人渲染，
+      // 记账是唯一记录；含增量同步的 history 回包直接合仓）+ 答复映射
+      var bgSid = rcString(frame.session_id);
+      if (this._rcLiveRec && bgSid && this.$rcBgDbase) {
+        rcLiveRecordFrame(this.$rcBgDbase, this._rcLiveRec, bgSid, type, frame);
+        rcLiveRecordAux(this.$rcBgDbase, type, frame);
+      }
+      // 任务完成 / 等待确认 → 桌面通知；同时维护会话状态标记
+      if (type === 'delta' || type === 'tool_activity' || type === 'thinking' || type === 'cc_msg') {
         this._markRccwsSess(rcString(frame.session_id), { running: true });
         return;
       }
@@ -1005,7 +1346,7 @@ export const rccBgMixin = {
         this._markRccwsSess(rcString(frame.session_id), { running: false });
       } else if (type === 'ask') {
         this.rcBgUnread += 1;
-        this._markRccwsSess(rcString(frame.session_id), {}, true);
+        this._markRccwsSess(rcString(frame.session_id), { running: true }, true);
         this._notifyRccwsEvent(frame);
       }
     }
@@ -1024,8 +1365,23 @@ export {
   rcMsgReadWindow,
   rcMsgAppend,
   rcMsgClear,
+  rcLiveNew,
+  rcLiveSeen,
+  rcLiveNoteMid,
+  rcLivePush,
+  rcLiveFlush,
+  rcLiveFlushAll,
+  rcLiveRecordFrame,
+  rcLiveRecordAux,
+  rcStoreAlignMerge,
+  rcReadLocalMid,
+  rcWriteLocalMid,
+  rcReadAskAns,
+  rcWriteAskAns,
   RCCWS_DB_KEY,
   RCCWS_BG_MODE_KEY,
   RCCWS_MAX_HISTORY,
-  RCCWS_SESS_STATE_KEY
+  RCCWS_SESS_STATE_KEY,
+  RCCWS_LOCAL_MID_KEY,
+  RCCWS_ASK_ANS_KEY
 };

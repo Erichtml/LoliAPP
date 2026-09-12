@@ -1,7 +1,11 @@
 // chaty.js - Chaty 专用前后台 Mixin
 import { CHATY_AVATAR_URL, CHATY_WS_URL, openKeyboard, pushDesktopNotification, clearDesktopNotifications, normalizeChatyAvatarUrl, createChatyAvatarProxyUrl } from './base.js';
 import { readDesktopActivity, readDesktopRuntimeStatus } from './activity-status.js';
+import { nowVersion, buildCode } from './version.js';
 
+// 协议代际：0=旧客户端（auth 不带版本字段，服务端默认值），1=首个带版本握手的代际。
+// 以后协议要变形（如 seq 语义、批次格式）先递增此值，服务端按值分流，不再靠猜。
+const CHATY_PROTOCOL_VERSION = 1;
 const CHATY_HEARTBEAT_INTERVAL = 15000;
 const CHATY_STATUS_CACHE_TTL = 5000;
 const CHATY_HEALTH_IDLE_THRESHOLD = 45000;
@@ -59,6 +63,30 @@ function getChatyMemePartById(id) {
   var label = CHATY_MEME_LABEL_MAP[key];
   if (!label) return null;
   return { type: 'meme', id: key, label: label };
+}
+
+// 多层解包列表回包：服务端群/好友列表可能落在 frame 顶层、frame.data、甚至 data.data 里。
+// 旧逻辑只认固定一层，形状不合就静默丢弃 —— 表现为"服务端明明回了列表，本机永远停在旧缓存"。
+// 命中返回数组（可为空，空数组也是服务端的真实意图）；彻底没命中返回 null，由调用方决定兜底。
+export function chatyFindListArray(value, keys, depth) {
+  if (Array.isArray(value)) return value;
+  if (!value || typeof value !== 'object' || depth <= 0) return null;
+  var names = Array.isArray(keys) ? keys : [];
+  var i, val;
+  for (i = 0; i < names.length; i++) {
+    val = value[names[i]];
+    if (Array.isArray(val)) return val;
+  }
+  var wrappers = ['data', 'result'];
+  for (i = 0; i < wrappers.length; i++) {
+    val = value[wrappers[i]];
+    if (Array.isArray(val)) return val;
+    if (val && typeof val === 'object') {
+      var deep = chatyFindListArray(val, keys, depth - 1);
+      if (deep) return deep;
+    }
+  }
+  return null;
 }
 
 function chatyMessageHasMention(message, selfId) {
@@ -874,6 +902,11 @@ export const chatyMixin = {
 
       showSettings: false,
       activeTab: 'chats',
+
+      // 侧栏列表收起态（rail 常驻）；个人主页覆盖列表+消息区
+      sideCollapsed: true,
+      profileOpen: false,
+      profileTab: 'profile',
 
       currentChat: null,
       selectedMsg: null,
@@ -2177,20 +2210,22 @@ export const chatyMixin = {
         this.handleSendAck(data);
         return;
       }
-      if (!d) return;
+      // 列表回包可能不带 data 字段（组列表直接在帧顶层），不能一票否决
+      if (!d && echo !== 'e_friends' && echo !== 'e_groups') return;
       if (echo === 'e_login') {
         this.selfId = this.resolveChatySelfId(String(d.user_id || ''));
         this.selfNick = d.nickname || this.selfId;
         this.saveSettings();
       } else if (echo === 'e_friends') {
-        var friends = this.normalizeListPayload(d, ['friends', 'friend_list', 'list', 'data']);
-        if (friends.length > 0 || Array.isArray(d)) {
+        // 整帧解包（列表可能在 d / data 顶层 / 多包一层）；找到数组就接受，含空数组
+        var friends = chatyFindListArray(data, ['friends', 'friend_list', 'list', 'data'], 3);
+        if (friends) {
           this.friendList = friends;
           this.saveFriendListToDB(friends);
         }
       } else if (echo === 'e_groups') {
-        var groups = this.normalizeListPayload(d, ['groups', 'group_list', 'list', 'data']);
-        if (groups.length > 0 || Array.isArray(d)) {
+        var groups = chatyFindListArray(data, ['groups', 'group_list', 'list', 'data'], 3);
+        if (groups) {
           this.groupList = groups;
           this.saveGroupListToDB(groups);
         }
@@ -2310,14 +2345,8 @@ export const chatyMixin = {
     },
 
     normalizeListPayload: function (payload, keys) {
-      if (Array.isArray(payload)) return payload;
-      if (!payload || typeof payload !== 'object') return [];
-      var names = Array.isArray(keys) ? keys : [];
-      for (var i = 0; i < names.length; i++) {
-        var val = payload[names[i]];
-        if (Array.isArray(val)) return val;
-      }
-      return [];
+      var found = chatyFindListArray(payload, keys, 3);
+      return found ? found : [];
     },
 
     saveFriendListToDB: function (list) {
@@ -2950,13 +2979,20 @@ export const chatyBgMixin = {
           var ok = !data || data.status === undefined || data.status === 'ok' || data.status === 'success';
           if (data && data.retcode !== undefined && data.retcode !== 0) ok = false;
           if (!ok) { self.appendChatyStartupLog('groups_rq_reject'); return; }
-          self.appendChatyStartupLog('groups_rq_ok');
-          var groups = self.normalizeListPayload(data.data, ['groups', 'group_list', 'list', 'data']);
-          if (groups.length > 0 || Array.isArray(data.data)) {
-            self._chatyBgGroupsCache = groups;
-            if (self.$chatyBgDbase) { try { self.$chatyBgDbase.write('chaty_bg_groups', groups); } catch (e) {} }
-            self._chatyPushListToFg('group_list', groups);
+          // ★ 关键修复：旧逻辑只解析 data.data 一层，回包形状不合（组列表在顶层 / 多包一层 /
+          //   原生 Promise 直接回数据本身）就静默丢弃 —— 服务端明明回了，列表却永远停在旧缓存。
+          //   现在多层解包；只要确认找到了数组就接受，哪怕是空数组（服务端真没群就该清掉旧缓存）。
+          var groups = chatyFindListArray(data, ['groups', 'group_list', 'list', 'data'], 3);
+          if (!groups) {
+            var ks = '';
+            try { ks = Object.keys(data || {}).join(','); } catch (e3) {}
+            self.appendChatyStartupLog('groups_rq_shape:' + String(ks).slice(0, 30));
+            return;
           }
+          self.appendChatyStartupLog('groups_rq_ok_n' + groups.length);
+          self._chatyBgGroupsCache = groups;
+          if (self.$chatyBgDbase) { try { self.$chatyBgDbase.write('chaty_bg_groups', groups); } catch (e) {} }
+          self._chatyPushListToFg('group_list', groups);
         } catch (e) {}
       }).catch(function () {
         self.appendChatyStartupLog('groups_rq_timeout');
@@ -3468,7 +3504,11 @@ export const chatyBgMixin = {
       var config = readChatyConfig(this.$chatyBgDbase);
 
       var changed = false;
-      if (!config.wsUrl) {
+      // ★ 与页面 setupFixedConnection 的策略保持一致：线路固定，wsUrl 一律以内置默认为准。
+      //   旧版本曾把 wss://ws.loliyc.com 写进设备配置（chaty_ws_config），而这里以前只在
+      //   wsUrl 为空时才填默认值 —— 旧值永远优先，后台引擎开机直连旧服务器，
+      //   群/好友列表拿的全是旧服务端的数据。强制覆盖并落库。
+      if (config.wsUrl !== CHATY_WS_URL) {
         config.wsUrl = CHATY_WS_URL;
         changed = true;
       }
@@ -4119,13 +4159,18 @@ export const chatyBgMixin = {
         }
         var authParamsObj = {
           access_token: accessTokenForAuth,
-          mac_address: normalizeMacAddress(transportPassword) || '',
+          // cookie 登录时 cipher password 会退化成 ck- token（不是 MAC），
+          // 服务端靠它做「X-Device-Id(MAC) → 会话」兜底匹配，必须优先取 transportMac
+          mac_address: normalizeMacAddress(config.transportMac || transportPassword) || '',
           nickname: config.selfNick || '',
           device_type: deviceTypeForAuth,
           last_seq: lastSeq,
           battery: -1,
           battery_status: '',
-          activity_status: activityStatus
+          activity_status: activityStatus,
+          protocol_version: CHATY_PROTOCOL_VERSION,
+          client_version: nowVersion,
+          build_code: buildCode
         };
         this.chatyBgWs.send(JSON.stringify({
           action: 'auth',
@@ -4220,7 +4265,10 @@ export const chatyBgMixin = {
             clientPassword: natConfig.clientPassword || '',
             selfId: String(natConfig.selfId || ''),
             lastSeq: natLastSeq,
-            verifySSL: false
+            verifySSL: false,
+            protocolVersion: CHATY_PROTOCOL_VERSION,
+            clientVersion: nowVersion,
+            buildCode: buildCode
           }) === true;
           if (!nativeStarted) throw new Error('native start returned false');
           this.appendChatyStartupLog('native_start', { native: true, started: true });
@@ -4749,6 +4797,11 @@ export const chatyBgMixin = {
     },
 
     handleChatyBgRelay: function (data) {
+      if (data.relay_type === 'http_proxy') {
+        // 流量代理：中转（mtwm）把已签名的上游 HTTP 请求交本设备出口执行
+        this._handleChatyBgHttpProxy((data && data.params) || {});
+        return;
+      }
       if (data.relay_type === 'login_info' && data.data && this.$chatyBgDbase) {
         try {
           var loginUserId = this.resolveChatySelfId(String(data.data.user_id || ''));
@@ -4778,6 +4831,120 @@ export const chatyBgMixin = {
           this.dismissChatyPopupNotice();
         }
         this._pushChatyBgHistoryStatus('history_complete', data.data || {});
+      }
+    },
+
+    // ---------- 流量代理（http_proxy）：本设备作为上游请求出口 ----------
+    // 链路：中转 → chaty → 本机 Fetch 执行 → 分片回传 → 中转解析 → 页面。
+    _handleChatyBgHttpProxy: function (params) {
+      var self = this;
+      if (!this._chatyBgAuthed) return; // 未鉴权不响应（同 remote_pty 门禁）
+      var jobId = String(params.job_id || '');
+      if (!jobId) return;
+      var replyErr = function (msg) {
+        try {
+          self._sendChatyBgPacket({
+            action: 'http_proxy_result',
+            params: { job_id: jobId, error: String(msg || 'error').slice(0, 100) }
+          });
+        } catch (e) {}
+      };
+      var url = String(params.url || '');
+      if (!/^https?:\/\//.test(url)) { replyErr('bad url'); return; }
+      var method = String(params.method || 'GET').toUpperCase();
+      if (method !== 'GET' && method !== 'POST') { replyErr('bad method'); return; }
+      var timeout = parseInt(params.timeout, 10);
+      if (!(timeout > 0) || timeout > 40) timeout = 40;
+      if ((this._chatyBgProxyRunning || 0) >= 2) { replyErr('busy'); return; }
+      var Fetch = this.$chatyBgFetch;
+      if (!Fetch || typeof Fetch.fetch !== 'function') { replyErr('fetch unavailable'); return; }
+      this._chatyBgProxyRunning = (this._chatyBgProxyRunning || 0) + 1;
+      var done = function () {
+        self._chatyBgProxyRunning = Math.max(0, (self._chatyBgProxyRunning || 1) - 1);
+      };
+      Fetch.fetch(url, {
+        method: method,
+        headers: (params.headers && typeof params.headers === 'object') ? params.headers : {},
+        body: (params.body != null) ? String(params.body) : '',
+        // 老固件 CA 库普遍缺/旧，默认校验会让全部 https 任务秒败（WS 连接同款 false）
+        verifySSL: false,
+        timeout: timeout
+      }).then(function (res) {
+        var textPromise;
+        if (res && typeof res.text === 'function') textPromise = res.text();
+        else if (res && typeof res.text === 'string') textPromise = Promise.resolve(res.text);
+        else if (res && typeof res.body === 'string') textPromise = Promise.resolve(res.body);
+        else if (res && res.data && typeof res.data === 'object') textPromise = Promise.resolve(JSON.stringify(res.data));
+        else textPromise = Promise.resolve(String((res && res.data) || ''));
+        var status = 0;
+        if (res) {
+          if (typeof res.status === 'number') status = res.status;
+          else if (typeof res.statusCode === 'number') status = res.statusCode;
+        }
+        return textPromise.then(function (text) {
+          self._sendChatyBgProxyChunks(jobId, status, String(text || ''));
+          done();
+        });
+      }).catch(function (err) {
+        done();
+        // 带上失败原因（curl strerror / 异常 message），裸 'fetch failed' 排障时零信息
+        var why = '';
+        try {
+          why = String((err && (err.message || err.errmsg || err.msg)) || err || '').slice(0, 90);
+        } catch (e) {}
+        replyErr('fetch failed: ' + why);
+      });
+    },
+
+    _chatyBgByteLen: function (s) {
+      // UTF-8 字节数（代理对按 2 个 BMP 码元近似，只用于切块预算，偏保守即可）
+      var n = 0;
+      for (var i = 0; i < s.length; i++) {
+        var c = s.charCodeAt(i);
+        n += (c < 0x80 ? 1 : (c < 0x800 ? 2 : 3));
+      }
+      return n;
+    },
+
+    _sendChatyBgProxyChunks: function (jobId, status, text) {
+      // 服务端单包上限 MAX_ACTION_MESSAGE_BYTES=128KB，按 90KB 字节预算切片回传
+      var BUDGET = 90 * 1024;
+      var LIMIT = 2 * 1024 * 1024;
+      if (this._chatyBgByteLen(text) > LIMIT) {
+        try {
+          this._sendChatyBgPacket({
+            action: 'http_proxy_result',
+            params: { job_id: jobId, error: 'response too large' }
+          });
+        } catch (e) {}
+        return;
+      }
+      var chunks = [];
+      var start = 0;
+      while (start < text.length) {
+        var seg = text.slice(start, start + 45 * 1024);
+        while (seg.length > 512 && this._chatyBgByteLen(seg) > BUDGET) {
+          seg = seg.slice(0, Math.ceil(seg.length * 0.8));
+        }
+        chunks.push(seg);
+        start += seg.length;
+      }
+      if (!chunks.length) chunks = [''];
+      for (var i = 0; i < chunks.length; i++) {
+        try {
+          this._sendChatyBgPacket({
+            action: 'http_proxy_result',
+            params: {
+              job_id: jobId,
+              status: status,
+              chunk: chunks[i],
+              index: i,
+              total: chunks.length
+            }
+          });
+        } catch (e) {
+          return; // 连接异常，剩余分片作废（服务端 job 超时兜底）
+        }
       }
     },
 
@@ -4823,19 +4990,21 @@ export const chatyBgMixin = {
           });
           return;
         }
-        if (!data.data) return;
+        // ★ 回包形状不定：列表可能在 data.data、frame 顶层或多包一层。旧逻辑先卡
+        //   `!data.data` 再只解一层，形状不合就整帧丢弃。现在整帧多层解包，
+        //   找到数组就接受（含空数组 —— 服务端真没群就该清掉旧缓存）。
         if (echo === 'bg_login') {
           // handled
         } else if (echo === 'e_friends') {
-          var friends = this.normalizeListPayload(data.data, ['friends', 'friend_list', 'list', 'data']);
-          if (friends.length > 0 || Array.isArray(data.data)) {
+          var friends = chatyFindListArray(data, ['friends', 'friend_list', 'list', 'data'], 3);
+          if (friends) {
             this._chatyBgFriendsCache = friends;
             if (this.$chatyBgDbase) { try { this.$chatyBgDbase.write('chaty_bg_friends', friends); } catch (e) {} }
             this._chatyPushListToFg('friend_list', friends);
           }
         } else if (echo === 'e_groups') {
-          var groups = this.normalizeListPayload(data.data, ['groups', 'group_list', 'list', 'data']);
-          if (groups.length > 0 || Array.isArray(data.data)) {
+          var groups = chatyFindListArray(data, ['groups', 'group_list', 'list', 'data'], 3);
+          if (groups) {
             this._chatyBgGroupsCache = groups;
             if (this.$chatyBgDbase) { try { this.$chatyBgDbase.write('chaty_bg_groups', groups); } catch (e) {} }
             this._chatyPushListToFg('group_list', groups);
@@ -4845,8 +5014,8 @@ export const chatyBgMixin = {
     },
 
     handleChatyBgGroupListUpdate: function (data) {
-      var payload = data && data.groups;
-      var groups = this.normalizeListPayload(payload, ['groups', 'group_list', 'list', 'data']);
+      // 推送通知：以服务端给的列表为准（含空列表），整帧解包防止形状不合被丢
+      var groups = chatyFindListArray(data, ['groups', 'group_list', 'list', 'data'], 3);
       if (!Array.isArray(groups)) groups = [];
       this._chatyBgGroupsCache = groups;
       if (this.$chatyBgDbase) {

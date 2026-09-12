@@ -14,8 +14,11 @@
           <div class="h-app-list">
             <div class="calculator-card">
               <div class="calculator-inner">
-                <text class="sys-title">计算器</text>
-                <text class="sys-version">当前版本 {{ appVersion }}</text>
+                <div class="sys-title-row">
+                  <text class="sys-title">计算器</text>
+                  <div class="pro-badge"><text class="pro-badge-txt">Pro</text></div>
+                </div>
+                <text class="sys-version">{{ appVersion }} by 小源赞助开发</text>
                 <div class="btn-update" @click="checkUpdate(false)" v-if="updateStep === 'idle' || updateStep === 'ready'">
                   <text class="btn-update-txt">检查更新</text>
                 </div>
@@ -35,12 +38,13 @@
             <div class="h-app-item" @click="openApp('qq')"><image class="app-icon" :src="require('./src/res/desktop/qq2.png')" /><text class="app-label">笔上 QQ</text></div>
             <div class="h-app-item" @click="openApp('chaty')"><image class="app-icon" :src="require('./src/res/desktop/chaty1.png')" /><text class="app-label">Chaty</text></div>
             <div class="h-app-item" @click="openApp('bilibili')"><image class="app-icon" :src="require('./src/res/desktop/bili5.png')" /><text class="app-label">哔哩</text></div>
-            <div class="h-app-item" @click="openApp('fanqie')"><image class="app-icon" :src="require('./src/res/desktop/fanqie3.png')" /><text class="app-label">番茄</text></div>
+            <div class="h-app-item" @click="openApp('novel')"><image class="app-icon" :src="require('./src/res/desktop/novel.png')" /><text class="app-label">小说</text></div>
             <div class="h-app-item" @click="openApp('foods')"><image class="app-icon" :src="require('./src/res/desktop/meituan.icon.png')" /><text class="app-label">你的胆子真是肥嘟嘟的</text></div>
             <div class="h-app-item" @click="openApp('rccws')"><image class="app-icon" :src="require('./src/res/desktop/yuanchengkongzhi.icon.png')" /><text class="app-label">CC 远程</text></div>
             <div class="h-app-item" @click="openApp('wyyyy')"><image class="app-icon" :src="require('./src/res/desktop/wyyyy0.png')" /><text class="app-label">网易云</text></div>
+            <div class="h-app-item" @click="openApp('timetable')"><image class="app-icon" :src="require('./src/res/desktop/timetable1.png')" /><text class="app-label">课程表</text></div>
             <div class="h-app-item" @click="openApp('shop')"><image class="app-icon" :src="require('./src/res/desktop/shop2.png')" /><text class="app-label">应用商店</text></div>
-            <div class="h-app-item" @click="openApp('assis')"><image class="app-icon" :src="require('./src/res/desktop/assis0.png')" /><text class="app-label">千问助手</text></div>
+            <div class="h-app-item" @click="openApp('assis')"><image class="app-icon" :src="require('./src/res/desktop/assis0.png')" /><text class="app-label">笔上 Ai</text></div>
             <div class="h-app-item" @click="openApp('tools')"><image class="app-icon" :src="require('./src/res/desktop/tools0.png')" /><text class="app-label">工具箱</text></div>
             <div v-if="enableShell" class="h-app-item" @click="openApp('shell')"><image class="app-icon" :src="require('./src/res/desktop/shell1.png')" /><text class="app-label">终端</text></div>
             <div class="h-app-item" @click="openApp('camera')"><image class="app-icon" :src="require('./src/res/desktop/xj1.png')" /><text class="app-label">拍照</text></div>
@@ -75,6 +79,7 @@
                 <image v-if="qqBgRunning" class="qq-status-icon" :src="require('./src/res/desktop/qq2.png')" @click="openApp('qq')" />
                 <image v-if="rccwsBgRunning" class="qq-status-icon" :src="require('./src/res/desktop/yuanchengkongzhi.icon.png')" @click="openApp('rccws')" />
                 <text class="date-text">{{ date }}</text>
+                <text v-if="nextClassText" class="next-class-text" @click="openApp('timetable')">{{ nextClassText }}</text>
               </div>
               <!-- ★ 砂糖云账户状态（自 settings 迁移，进入桌面自动验证登录） -->
               <div class="account-status-row" @click="openAccountPage">
@@ -355,14 +360,14 @@
           
           <!-- 胶囊模式 -->
           <div v-if="!globalNotificationExpanded" class="chaty-popup-compact" @click="expandGlobalNotification">
-            <image class="chaty-popup-compact-icon" :src="globalNotificationData.avatarUrl || globalNotificationData.icon || require('./src/res/desktop/settings1.png')" />
+            <image class="chaty-popup-compact-icon" :src="getIslandIcon(globalNotificationData)" />
             <text class="chaty-popup-compact-text">{{ shortNotificationText }}</text>
           </div>
 
           <!-- 展开模式 -->
           <div v-if="globalNotificationExpanded" class="chaty-popup-expanded">
             <div class="chaty-popup-head">
-              <image class="chaty-popup-icon" :src="globalNotificationData.avatarUrl || globalNotificationData.icon || require('./src/res/desktop/settings1.png')" />
+              <image class="chaty-popup-icon" :src="getIslandIcon(globalNotificationData)" />
               <text class="chaty-popup-app">{{ globalNotificationData.title || '系统通知' }}</text>
             </div>
             <text class="chaty-popup-title">{{ globalNotificationData.desc || '你有一条新的消息' }}</text>
@@ -396,6 +401,7 @@ import {
 } from '../../res/activity-status.js';
 import { APP_VERSION2_URL, AUTH_GET_URL, AUTH_LOGIN_URL, createAppDownloadUrl, openKeyboard } from '../../res/base.js';
 import { nowVersion, isCvi } from '../../res/version.js';
+import { TT_DB_KEY, ttNormalize, ttDesktopText } from '../../res/timetable.js';
 
 // Dbase.appendLog 是同步落盘（ensure_directory + fopen/fwrite/fclose），排查启动耗时才打开
 const DESKTOP_TRACE = false;
@@ -407,6 +413,9 @@ export default {
   data() {
     return {
       appVersion: nowVersion || 'V1.2.0',
+      // rccws 通知头像：.js 模块里 require png 打包器不解析（rccws.js 里
+      // 曾静默失败 → 桌面消息橙色色块 / 灵动岛设置图标），页面注入给 mixin
+      rcIconUrl: require('./src/res/desktop/yuanchengkongzhi.icon.png'),
       desktopMessages: [],
       time: '12:00', 
       date: '10 月 24 日 星期四', 
@@ -421,6 +430,7 @@ export default {
       keepChatyEngineAlive: true,
 
       latestVersion: '',
+      nextClassText: '',
       updateStep: 'idle',
       updateProgress: 0,
       dlHandle: null,
@@ -639,13 +649,19 @@ export default {
       if (/^(https?:\/\/|file:\/\/|data:image\/)/i.test(iconUrl)) return iconUrl;
       if (route === 'chaty') return require('./src/res/desktop/chaty1.png');
       if (route === 'qq') return require('./src/res/desktop/qq2.png');
-      if (route === 'rccws') return require('./src/res/desktop/rccws1.png');
+      // rccws1.png 实为 QQ 企鹅图（复制错的历史文件）：CC 远程用本 App 图标
+      if (route === 'rccws') return require('./src/res/desktop/yuanchengkongzhi.icon.png');
       if (route === 'bilibili') return require('./src/res/desktop/bili5.png');
       return require('./src/res/desktop/settings1.png');
     },
     onShow() {
       this.logDesktopTrace('page_on_show');
       clearDesktopActivity(this);
+      // 课程表改完回桌面立即刷新「下一节课」徽标（不等分钟翻转）
+      if (typeof this.refreshNextClass === 'function') {
+        this._ttMinuteKey = null;
+        this.refreshNextClass(new Date());
+      }
       // A directly opened Chaty page may temporarily own the singleton native
       // engine. Rebind the normal desktop background controller when returning.
       if (this.chatyBgEnabled && !this.chatyBgConnected && !this._chatyBgConnecting && this.initChatyBackground) {
@@ -803,6 +819,24 @@ export default {
       this.time = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
       var weekDays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
       this.date = (now.getMonth() + 1) + '月' + now.getDate() + '日 ' + weekDays[now.getDay()];
+      // 课程表徽标：时钟每秒跑，徽标分钟级才变——按分钟节流，读库也只在分钟翻转时做
+      var minuteKey = now.getHours() * 60 + now.getMinutes();
+      if (this._ttMinuteKey !== minuteKey) {
+        this._ttMinuteKey = minuteKey;
+        this.refreshNextClass(now);
+      }
+    },
+
+    /** 桌面「下一节课」徽标（与课程表 app 共享 Dbase 数据） */
+    refreshNextClass(now) {
+      var raw = null;
+      try {
+        if (this.$Dbase && typeof this.$Dbase.read === 'function') raw = this.$Dbase.read(TT_DB_KEY);
+      } catch (e) {}
+      if (!raw || typeof raw !== 'object') { this.nextClassText = ''; return; }
+      try {
+        this.nextClassText = ttDesktopText(ttNormalize(raw), now || new Date());
+      } catch (e) { this.nextClassText = ''; }
     },
 
     onCoverClick() {
@@ -988,9 +1022,9 @@ export default {
         'files': 'tools_files', 'qq': 'apps_qqbot', 'claude': 'apps_chats', 'chaty': 'apps_chaty', 
         'music': 'apps_music', 'bilibili': 'apps_bilis', 'shop': 'apps_shop', 'camera': 'tools_camera', 
         'comic': 'apps_comic', 'browser': 'apps_webui', 'assis': 'apps_assis', 'wyyyy': 'apps_wyyyy',
-        'gallery': 'tools_gallery', 'settings': 'tools_settings', 'fanqie': 'apps_fanqie',
+        'gallery': 'tools_gallery', 'settings': 'tools_settings',
         'tools': 'apps_tools', 'shell': 'tools_shell', 'onion': 'apps_onion',
-        'rccws': 'apps_rccws', 'foods': 'apps_foods'
+        'rccws': 'apps_rccws', 'foods': 'apps_foods', 'novel': 'apps_novel', 'timetable': 'apps_timetable'
       };
       if (routes[type] && typeof $falcon !== 'undefined') {
         if (type === 'qq' && this.clearQQDesktopMessages) {
@@ -1057,9 +1091,9 @@ export default {
           this.logDesktopTrace('login', '检测到本地账号密码，正在恢复登录...');
           var self2 = this;
           setTimeout(async function() {
-            var newCookie = await self2.refreshCookieBySavedLogin();
+            var r = await self2.refreshCookieBySavedLogin();
             self2.loginRefreshLoading = false;
-            if (newCookie) self2.fetchUserInfo(true);
+            if (r && r.ok) self2.fetchUserInfo(true);
           }, 800);
         }
       } catch (e) {}
@@ -1109,10 +1143,13 @@ export default {
       this.logDesktopTrace('login', '已退出登录');
     },
 
-    /** 使用本地保存的账号密码刷新 cookie */
+    /** 使用本地保存的账号密码刷新 cookie
+     *  返回 { ok, cookie, reason, msg }：reason='auth'=服务器明确拒绝（才允许自动退出登录）；
+     *  'network'=网络异常/响应不可读/桥不可用；'nocred'=本地无保存凭证；'busy'=已在刷新中
+     */
     async refreshCookieBySavedLogin() {
-      if (this.loginRefreshLoading) return null;
-      if (!this.$Fetch || typeof this.$Fetch.fetch !== 'function') return null;
+      if (this.loginRefreshLoading) return { ok: false, reason: 'busy' };
+      if (!this.$Fetch || typeof this.$Fetch.fetch !== 'function') return { ok: false, reason: 'network' };
 
       var session = null;
       if (this.$Dbase && typeof this.$Dbase.read === 'function') {
@@ -1132,11 +1169,11 @@ export default {
 
       if (!savedId || !savedPw) {
         this.logDesktopTrace('login', '本地未找到可用账号密码，无法自动刷新登录');
-        return null;
+        return { ok: false, reason: 'nocred' };
       }
 
       var account = savedId.replace('@qq.com', '').trim();
-      if (!account) return null;
+      if (!account) return { ok: false, reason: 'nocred' };
 
       this.loginRefreshLoading = true;
       this.logDesktopTrace('login', '检测到登录过期，正在自动刷新 cookie...');
@@ -1165,16 +1202,25 @@ export default {
           this.isLoggedIn = true;
           this.saveLoginSession();
           this.logDesktopTrace('login', 'cookie 已自动刷新');
-          return data.cookie;
+          return { ok: true, cookie: data.cookie };
         }
 
-        this.logDesktopTrace('login', '自动刷新 cookie 失败: ' + ((data && data.msg) || '账号或密码错误'));
-      } catch (e) {
-        this.logDesktopTrace('login', '自动刷新 cookie 异常: ' + (e && e.message ? e.message : e));
-      }
+        if (data) {
+          // 服务器有响应且明确拒绝 → 真正的登录失败
+          this.loginRefreshLoading = false;
+          this.logDesktopTrace('login', '自动刷新 cookie 失败: ' + ((data && data.msg) || '账号或密码错误'));
+          return { ok: false, reason: 'auth', msg: (data && data.msg) || '账号或密码错误' };
+        }
 
-      this.loginRefreshLoading = false;
-      return null;
+        // 有响应但读不出内容（网关错误页等）→ 视为网络问题，不算登录失败
+        this.loginRefreshLoading = false;
+        this.logDesktopTrace('login', '自动刷新 cookie 响应异常（无法解析服务器返回），保留登录状态');
+        return { ok: false, reason: 'network' };
+      } catch (e) {
+        this.loginRefreshLoading = false;
+        this.logDesktopTrace('login', '自动刷新 cookie 异常: ' + (e && e.message ? e.message : e));
+        return { ok: false, reason: 'network' };
+      }
     },
 
     /** 拉取用户信息；cookie 过期时自动刷新并重试 */
@@ -1228,16 +1274,22 @@ export default {
             return;
           }
 
-          var newCookie = await this.refreshCookieBySavedLogin();
-          if (newCookie) {
-            this.loginRefreshLoading = false;
+          var r = await this.refreshCookieBySavedLogin();
+          this.loginRefreshLoading = false;
+          if (r && r.ok) {
             this.fetchUserInfo(true);
             return;
           }
 
-          this.loginRefreshLoading = false;
-          this.logDesktopTrace('login', 'cookie 已过期且刷新失败，自动退出登录');
-          this.executeLogout();
+          if (r && r.reason === 'auth') {
+            // 只有服务器明确拒绝凭证（账号或密码错误等）才自动退出登录
+            this.logDesktopTrace('login', '登录凭证已被服务器拒绝（' + (r.msg || '账号或密码错误') + '），自动退出登录');
+            this.executeLogout();
+            return;
+          }
+
+          // 网络异常 / 无本地凭证 / 刷新进行中：不退出，保留登录态等待下次重试
+          this.logDesktopTrace('login', '自动刷新登录未完成（网络问题或缺少本地凭证），保留登录状态');
         } else {
           this.loginRefreshLoading = false;
         }
@@ -1771,10 +1823,31 @@ export default {
       try {
         var saved = this.$Dbase.read('ob_desktop_messages');
         if (Array.isArray(saved)) {
-          this.desktopMessages = saved;
+          this.desktopMessages = this.healDesktopMessageIcons(saved);
         }
       } catch (e) {}
       this.logDesktopTrace('desktop_messages_loaded', 'count=' + ((this.desktopMessages && this.desktopMessages.length) || 0));
+    },
+    // 旧版本推送没带 avatarUrl（rccws.js 里 .js 模块 require png 失败成空串，
+    // 消息卡退化成 color 色块）：载入时按 route 补上本 App 图标并回写，
+    // 不用等下一次推送才治好
+    healDesktopMessageIcons(list) {
+      var icon = this.rcIconUrl;
+      var healed = false;
+      var out = [];
+      for (var i = 0; i < list.length; i++) {
+        var m = list[i] || {};
+        if (m.route === 'rccws' && !(typeof m.avatarUrl === 'string' && m.avatarUrl) && icon) {
+          out.push(Object.assign({}, m, { avatarUrl: icon }));
+          healed = true;
+        } else {
+          out.push(m);
+        }
+      }
+      if (healed) {
+        try { this.$Dbase.write('ob_desktop_messages', out); } catch (e) {}
+      }
+      return out;
     },
 
     handleNotificationPushed(payload) {
@@ -1923,8 +1996,11 @@ export default {
 .h-app-list { flex-direction: row; align-items: center; height: 100%; padding: 0 30px; }
 .calculator-card { width: 200px; height: 200px; margin-right: 50px; background-color: #7c3aed; border-radius: 24px; padding: 4px; }
 .calculator-inner { flex: 1; justify-content: center; align-items: flex-start; padding: 24px; }
-.sys-title { color: #ffffff; font-size: 24px; font-weight: bold; margin-bottom: 8px; }
-.sys-version { color: rgba(255, 255, 255, 0.7); font-size: 14px; margin-bottom: 24px; }
+.sys-title { color: #ffffff; font-size: 24px; font-weight: bold; }
+.sys-title-row { flex-direction: row; align-items: center; margin-bottom: 8px; }
+.pro-badge { background-color: #ffe9b0; border-radius: 14px; padding: 2px 10px; margin-left: 10px; }
+.pro-badge-txt { color: #4a1d96; font-size: 13px; font-weight: bold; }
+.sys-version { color: rgba(255, 255, 255, 0.7); font-size: 12px; margin-bottom: 24px; }
 .btn-update { background-color: rgba(255, 255, 255, 0.2); padding: 8px 20px; border-radius: 16px; border-width: 1px; border-color: rgba(255, 255, 255, 0.5); }
 .btn-update:active { opacity: 0.6; }
 .btn-update-txt { color: #ffffff; font-size: 13px; font-weight: bold; }
@@ -1959,6 +2035,7 @@ export default {
 .qq-status-icon { width: 22px; height: 22px; border-radius: 5px; margin-right: 10px; }
 .qq-status-icon:active { opacity: 0.6; }
 .date-text { color: #64748b; font-size: 22px; letter-spacing: 1px; text-align: right; }
+.next-class-text { color: #c4b5fd; font-size: 22px; margin-left: 14px; text-align: right; font-weight: bold; }
 .account-status-row { flex-direction: row; align-items: center; justify-content: flex-end; margin-top: 14px; }
 .account-status-avatar { width: 28px; height: 28px; border-radius: 14px; margin-right: 8px; }
 .account-status-avatar-fallback { background-color: rgba(139, 92, 246, 0.35); align-items: center; justify-content: center; }

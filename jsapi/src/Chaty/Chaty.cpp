@@ -44,6 +44,9 @@ const int64_t kReconnectStableThresholdMs = 60000;
 const int64_t kReconnectMinUnstableDelayMs = 20000;
 const int64_t kAuthTimeoutMs = 20000;
 const int64_t kEngineTickMs = 100;
+// 连接阶段兜底超时：TCP 通了但 WS 握手 stalled（弱网黑洞）时 DoHandshake 的
+// RawRecv 会无限轮询，engine 不设上限就一直挂在 CONNECTING（表现为断线后卡很久）
+const int64_t kConnectTimeoutMs = 15000;
 
 const int64_t kPtyPollIntervalMs = 300;
 const int64_t kPtySendRateLimitMs = 100;
@@ -193,6 +196,115 @@ bool StartsWith(const std::string& s, const char* prefix) {
     return s.size() >= plen && s.compare(0, plen, prefix) == 0;
 }
 
+// ---------- 流量代理 http_proxy（与 ui/src/res/chaty.js 的 JS 版契约一致） ----------
+const size_t kProxyChunkBudget = 90 * 1024;        // 每片原始字节预算（服务器 MAX_ACTION_MESSAGE_BYTES=128KB，留 JSON 转义余量）
+const size_t kProxyMaxBodyBytes = 2 * 1024 * 1024; // 响应体上限，超出按 response too large 报错
+const int kProxyMaxTimeoutSec = 40;
+const int kProxyMaxConcurrency = 2;
+const long kProxyConnectTimeoutSec = 10;
+const size_t kProxyErrTextMax = 100;               // chaty.js:4846 同款截断
+
+struct ProxyCurlCtx {
+    std::string* body;
+    std::atomic<bool>* abort;
+};
+
+size_t ProxyWriteCb(char* ptr, size_t size, size_t nmemb, void* userdata) {
+    ProxyCurlCtx* ctx = (ProxyCurlCtx*)userdata;
+    size_t bytes = size * nmemb;
+    if (ctx->body->size() + bytes > kProxyMaxBodyBytes) return 0;  // 返回 0 → CURLE_WRITE_ERROR
+    ctx->body->append(ptr, bytes);
+    return bytes;
+}
+
+int ProxyXferInfoCb(void* clientp, curl_off_t, curl_off_t, curl_off_t, curl_off_t) {
+    std::atomic<bool>* abort = (std::atomic<bool>*)clientp;
+    return abort->load() ? 1 : 0;  // 非零中断传输（NOPROGRESS=0 时才会被调，含 DNS 阶段——已链 c-ares）
+}
+
+// 检查 in[i] 起始的 UTF-8 序列是否良构（RFC 3629：拒续字节开头/截断/过长 C0-C1/
+// 代理区 ED A0-BF/超 U+10FFFF），返回序列长度，0 = 非法。
+// 服务器 websockets 对 text 帧做严格 UTF-8 校验，非法字节会直接断掉 chaty 长连接。
+size_t Utf8WellFormedLen(const std::string& in, size_t i) {
+    unsigned char c = (unsigned char)in[i];
+    if (c < 0x80) return 1;
+    size_t len;
+    unsigned char lo, hi;  // 第二字节的合法窗口
+    if (c >= 0xC2 && c <= 0xDF)      { len = 2; lo = 0x80; hi = 0xBF; }
+    else if (c == 0xE0)              { len = 3; lo = 0xA0; hi = 0xBF; }
+    else if (c >= 0xE1 && c <= 0xEC) { len = 3; lo = 0x80; hi = 0xBF; }
+    else if (c == 0xED)              { len = 3; lo = 0x80; hi = 0x9F; }
+    else if (c >= 0xEE && c <= 0xEF) { len = 3; lo = 0x80; hi = 0xBF; }
+    else if (c == 0xF0)              { len = 4; lo = 0x90; hi = 0xBF; }
+    else if (c >= 0xF1 && c <= 0xF3) { len = 4; lo = 0x80; hi = 0xBF; }
+    else if (c == 0xF4)              { len = 4; lo = 0x80; hi = 0x8F; }
+    else return 0;
+    if (i + len > in.size()) return 0;
+    unsigned char c1 = (unsigned char)in[i + 1];
+    if (c1 < lo || c1 > hi) return 0;
+    for (size_t k = 2; k < len; k++) {
+        if (((unsigned char)in[i + k] & 0xC0) != 0x80) return 0;
+    }
+    return len;
+}
+
+// 非法 UTF-8 字节 → Latin-1 双字节兜底（与 QuickJS JS_NewString 的兜底字节一致，
+// 即 JS 版 Fetch 天然保证的合法性，native 版必须显式做）。正常美团 JSON 整体
+// 合法走快速路径原样返回。
+std::string SanitizeUtf8(const std::string& in) {
+    bool valid = true;
+    for (size_t i = 0; i < in.size();) {
+        size_t len = Utf8WellFormedLen(in, i);
+        if (len == 0) { valid = false; break; }
+        i += len;
+    }
+    if (valid) return in;
+
+    std::string out;
+    out.reserve(in.size() + 16);
+    for (size_t i = 0; i < in.size();) {
+        size_t len = Utf8WellFormedLen(in, i);
+        if (len > 0) {
+            out.append(in, i, len);
+            i += len;
+        } else {
+            unsigned char c = (unsigned char)in[i];
+            out += (char)(0xC0 | (c >> 6));
+            out += (char)(0x80 | (c & 0x3F));
+            i++;
+        }
+    }
+    return out;
+}
+
+// 按 90KB 预算切片；切点落在 UTF-8 续字节上时最多回退 3 字节避开，
+// 仍不行按硬预算切（sanitize 后不会发生，防御性保底防死循环）。
+// 空响应也返回 1 个空片——服务器重组要求 total>0（chaty.js:4923 同款）。
+std::vector<std::string> SliceProxyChunks(const std::string& body) {
+    std::vector<std::string> chunks;
+    if (body.empty()) {
+        chunks.push_back(std::string());
+        return chunks;
+    }
+    size_t start = 0;
+    while (start < body.size()) {
+        size_t len = std::min(kProxyChunkBudget, body.size() - start);
+        if (start + len < body.size()) {
+            size_t cut = start + len;
+            size_t back = 0;
+            while (back < 3 && cut > start && ((unsigned char)body[cut] & 0xC0) == 0x80) {
+                cut--;
+                back++;
+            }
+            len = cut - start;
+            if (len == 0) len = kProxyChunkBudget;
+        }
+        chunks.push_back(body.substr(start, len));
+        start += len;
+    }
+    return chunks;
+}
+
 } // namespace
 
 // ============================================================
@@ -329,6 +441,7 @@ ChatyEngine::~ChatyEngine() {
     engineRunning.store(false);
     wakeCv.notify_all();
     if (engineThread.joinable()) engineThread.join();
+    JoinProxyJobs();  // 兜底：EngineLoop 退出时已 join 过，这里防任何漏网 worker 比 this 活得久
     PtyClose();
     if (ws) {
         delete ws;
@@ -435,6 +548,9 @@ bool ChatyEngine::Start(const chaty::Json& options) {
             if ((v = options.get("clientPassword")) && v->isStr()) cfgClientPassword = v->strVal;
             if ((v = options.get("selfId")) && v->isStr()) cfgSelfId = v->strVal;
             if ((v = options.get("lastSeq")) && v->isNum()) cfgLastSeq = (long long)v->numVal;
+            if ((v = options.get("protocolVersion")) && v->isNum()) cfgProtocolVersion = (long long)v->numVal;
+            if ((v = options.get("clientVersion")) && v->isStr()) cfgClientVersion = v->strVal;
+            if ((v = options.get("buildCode")) && v->isStr()) cfgBuildCode = v->strVal;
             if ((v = options.get("verifySSL"))) cfgVerifySSL = v->isBool() ? v->boolVal : (v->isNum() && v->numVal != 0);
         }
         if (cfgUrl.empty() || cfgToken.empty()) return false;
@@ -486,6 +602,9 @@ bool ChatyEngine::UpdateConfig(const chaty::Json& options) {
         if ((v = options.get("clientPassword")) && v->isStr()) cfgClientPassword = v->strVal;
         if ((v = options.get("selfId")) && v->isStr()) cfgSelfId = v->strVal;
         if ((v = options.get("lastSeq")) && v->isNum()) cfgLastSeq = (long long)v->numVal;
+        if ((v = options.get("protocolVersion")) && v->isNum()) cfgProtocolVersion = (long long)v->numVal;
+        if ((v = options.get("clientVersion")) && v->isStr()) cfgClientVersion = v->strVal;
+        if ((v = options.get("buildCode")) && v->isStr()) cfgBuildCode = v->strVal;
     }
     // url/token 变化 → 强制重连走新配置
     if (!newUrl.empty() || !newToken.empty()) ForceReconnect();
@@ -586,10 +705,22 @@ chaty::Json ChatyEngine::GetState() {
         std::lock_guard<std::mutex> lock(reqMutex);
         out.set("pendingRequests", chaty::Json::ofInt((long long)pendingReqs.size()));
     }
+    {
+        // http_proxy 可观测：native 拦截后 JS 对代理任务无事件可见性，只能从这里看
+        std::lock_guard<std::mutex> lock(proxyCountMutex);
+        out.set("proxyJobs", chaty::Json::ofInt((long long)proxyRunning));
+        out.set("proxyJobsDone", chaty::Json::ofInt((long long)proxyJobsDone));
+        out.set("lastProxyError", chaty::Json::ofStr(lastProxyError));
+    }
     return out;
 }
 
 void ChatyEngine::WakeEngine() {
+    {
+        // 先置粘滞标志再通知：engine 在 Tick 中的窗口内也不会丢唤醒
+        std::lock_guard<std::mutex> lock(wakeMutex);
+        wakePending = true;
+    }
     wakeCv.notify_all();
 }
 
@@ -617,17 +748,30 @@ void ChatyEngine::EngineLoop() {
     setpriority(PRIO_PROCESS, 0, 5);
 
     while (engineRunning.load()) {
-        std::unique_lock<std::mutex> lock(wakeMutex);
-        wakeCv.wait_for(lock, std::chrono::milliseconds(kEngineTickMs));
-        lock.unlock();
+        {
+            std::unique_lock<std::mutex> lock(wakeMutex);
+            // 谓词消费 wakePending：Tick 期间到达的 notify 不再丢失（否则发送随机延迟≤1个tick）
+            wakeCv.wait_for(lock, std::chrono::milliseconds(kEngineTickMs),
+                            [this]() { return wakePending; });
+            wakePending = false;
+        }
 
         if (!engineRunning.load()) break;
         int64_t now = NowMs();
         Tick(now);
     }
+
+    // engine 线程唯一 join 点：退出前收尾所有 http_proxy worker。
+    // HandleDisconnect/Stop 只置 abort 绝不 join——它们会被 JS 线程与 engine
+    // 线程并发调到，两处 join 同一 std::thread 是 UB。
+    JoinProxyJobs();
 }
 
 void ChatyEngine::Tick(int64_t nowMs) {
+    // 回收已完成的 http_proxy worker 线程：必须放在所有早退 return 之前，
+    // 否则断线重连退避期间（最长 180s）没人 join，线程句柄泄漏堆积
+    ReapProxyJobs();
+
     if (!enabled.load()) return;
 
     // 跨线程投递的发送请求并入 engine 队列
@@ -653,6 +797,14 @@ void ChatyEngine::Tick(int64_t nowMs) {
 
     if (!ws) {
         TryConnect(nowMs);
+        return;
+    }
+
+    // 连接阶段兜底超时：握手 stalled（弱网黑洞）时 recv 线程会无限轮询，
+    // 这里按连接发起时间兜底断开，把节奏交还重连调度
+    if (connecting.load() && lastAttemptAt > 0 &&
+        nowMs - lastAttemptAt > kConnectTimeoutMs) {
+        HandleDisconnect(nowMs, "connect_timeout");
         return;
     }
 
@@ -734,6 +886,9 @@ void ChatyEngine::TryConnect(int64_t nowMs) {
     ws = new WebSocketSession(wsSessionId);
     std::vector<std::string> protocols;
     std::unordered_map<std::string, std::string> headers;
+    // Connect 前挂唤醒钩子：OPEN/MESSAGE/CLOSE/ERROR 一到即唤醒 engine 线程处理，
+    // 入站消息与断线事件不再等下一个 tick（原来平均多吃 50ms）
+    ws->SetWaker([this]() { WakeEngine(); });
     ws->Connect(url, protocols, headers, verifySSL);
     // 注意：Connect 是异步的（内部线程完成握手），OPEN 事件由 ProcessWsEvents 消费
 }
@@ -802,8 +957,8 @@ void ChatyEngine::ReadBattery(int& level, std::string& status) {
 }
 
 void ChatyEngine::SendAuth(int64_t nowMs) {
-    std::string selfId, nick, mac, token, activity;
-    long long lastSeq = 0;
+    std::string selfId, nick, mac, token, activity, clientVersion, buildCode;
+    long long lastSeq = 0, protocolVersion = 1;
     {
         std::lock_guard<std::mutex> lock(cfgMutex);
         selfId = cfgSelfId;
@@ -811,6 +966,9 @@ void ChatyEngine::SendAuth(int64_t nowMs) {
         mac = cfgMac;
         token = cfgToken;
         lastSeq = cfgLastSeq;
+        protocolVersion = cfgProtocolVersion;
+        clientVersion = cfgClientVersion;
+        buildCode = cfgBuildCode;
         activity = activityStatus;
     }
 
@@ -834,6 +992,10 @@ void ChatyEngine::SendAuth(int64_t nowMs) {
     }
     params.set("nickname", chaty::Json::ofStr(nick));
     params.set("last_seq", chaty::Json::ofInt(lastSeq));
+    // 协议版本握手：服务端 0/缺省=旧客户端，按代际分流行为（避免协议问题）
+    params.set("protocol_version", chaty::Json::ofInt(protocolVersion));
+    params.set("client_version", chaty::Json::ofStr(clientVersion));
+    params.set("build_code", chaty::Json::ofStr(buildCode));
     params.set("battery", chaty::Json::ofInt(batteryLevel));
     params.set("battery_status", chaty::Json::ofStr(batteryStatus));
     params.set("activity_status", chaty::Json::ofStr(activity));
@@ -906,6 +1068,9 @@ void ChatyEngine::SendInitialSync(int64_t nowMs) {
 // ============================================================
 
 void ChatyEngine::HandleDisconnect(int64_t nowMs, const char* reason) {
+    // 只置 abort 不 join（幂等非阻塞）：worker 观察到后立即停止 fetch 与分片发送。
+    // 断线后回传的分片服务器侧按过期 job 丢弃，继续发只是浪费流量。
+    AbortProxyJobs();
     PtyClose();
     if (sessionStartAt > 0) {
         lastSessionDuration = nowMs - sessionStartAt;
@@ -1114,6 +1279,14 @@ void ChatyEngine::HandleInbound(const chaty::Json& data, int64_t nowMs) {
     }
     if (postType == "notice") {
         PushJsEvent("notice", data);
+        return;
+    }
+    // 流量代理：原生拦截（relay_type 在顶层）。2MB 级菜单 JSON 若走 JS 处理器
+    // （解析+切片+RC4）会卡 UI；这里直接 worker 线程 curl + 分片回传，JS 零感知。
+    // 其余 relay 子类型照旧转发 JS。
+    if (postType == "relay" && data.getString("relay_type", "") == "http_proxy") {
+        const chaty::Json* proxyParams = data.get("params");
+        HandleHttpProxy(proxyParams ? *proxyParams : chaty::Json::ofObj());
         return;
     }
     if (postType == "relay") {
@@ -1335,6 +1508,242 @@ void ChatyEngine::PtyTick(int64_t nowMs) {
     if (!output.empty()) {
         ptyLastSentAt = nowMs;
         PtySendData(output);
+    }
+}
+
+// ============================================================
+// 流量代理 http_proxy（engine 线程分发 + worker 线程执行）
+// ============================================================
+
+void ChatyEngine::HandleHttpProxy(const chaty::Json& params) {
+    // 语义逐条对齐 chaty.js _handleChatyBgHttpProxy：未鉴权静默丢弃
+    if (!authed.load()) return;
+    if (!params.isObj()) return;
+
+    std::string jobId = params.getString("job_id", "");
+    if (jobId.empty()) return;  // 无法回指的包，丢弃
+
+    auto replyErr = [&](const std::string& err) {
+        chaty::Json p = chaty::Json::ofObj();
+        p.set("job_id", chaty::Json::ofStr(jobId));
+        p.set("error", chaty::Json::ofStr(err));
+        chaty::Json pkt = chaty::Json::ofObj();
+        pkt.set("action", chaty::Json::ofStr("http_proxy_result"));
+        pkt.set("params", p);
+        SendRawPacket(pkt);  // 本函数只在 engine 线程被调，直发安全
+    };
+
+    std::string url = params.getString("url", "");
+    std::string method = params.getString("method", "GET");
+    std::transform(method.begin(), method.end(), method.begin(), ::toupper);
+    if (!StartsWith(url, "http://") && !StartsWith(url, "https://")) {
+        replyErr("bad url");
+        return;
+    }
+    if (method != "GET" && method != "POST") {
+        replyErr("bad method");
+        return;
+    }
+
+    ProxyJobSpec spec;
+    spec.jobId = jobId;
+    spec.url = url;
+    spec.method = method;
+    spec.timeoutSec = (long)params.getNumber("timeout", (double)kProxyMaxTimeoutSec);
+    if (spec.timeoutSec < 1) spec.timeoutSec = 1;
+    if (spec.timeoutSec > kProxyMaxTimeoutSec) spec.timeoutSec = kProxyMaxTimeoutSec;
+    const chaty::Json* bodyField = params.get("body");
+    if (bodyField && bodyField->isStr()) spec.body = bodyField->strVal;
+    const chaty::Json* headersField = params.get("headers");
+    if (headersField && headersField->isObj()) {
+        for (size_t i = 0; i < headersField->obj.size(); i++) {
+            if (headersField->obj[i].second.isStr()) {
+                spec.headers.push_back(std::make_pair(headersField->obj[i].first,
+                                                      headersField->obj[i].second.strVal));
+            }
+        }
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(proxyCountMutex);
+        if (proxyRunning >= kProxyMaxConcurrency) {
+            replyErr("busy");
+            return;
+        }
+        proxyRunning++;
+    }
+
+    // curl_global_init 非线程安全且全工程此前无人调用（惰性 init 有并发风险），首次 spawn 前补上
+    std::call_once(curlInitOnce, []() { curl_global_init(CURL_GLOBAL_ALL); });
+
+    auto abort = std::make_shared<std::atomic<bool>>(false);
+    std::unique_ptr<ProxyJob> job(new ProxyJob());
+    job->abort = abort;
+    ProxyJob* jobRaw = job.get();
+    {
+        std::lock_guard<std::mutex> lock(proxyJobsMutex);
+        proxyJobs.push_back(std::move(job));
+        // 先入册再起线程：vector 只由 engine 线程结构性地改动，worker 只写 done/abort
+        proxyJobs.back()->th = std::thread([this, spec, abort, jobRaw]() {
+            RunProxyJob(spec, abort, jobRaw);
+        });
+    }
+}
+
+void ChatyEngine::RunProxyJob(ProxyJobSpec spec, std::shared_ptr<std::atomic<bool>> abort,
+                              ProxyJob* job) {
+    std::string body;
+    long status = 0;
+    std::string err;
+    bool ok = ExecProxyCurl(spec, abort.get(), body, status, err);
+
+    auto sendResult = [&](const chaty::Json& resultParams) {
+        chaty::Json pkt = chaty::Json::ofObj();
+        pkt.set("action", chaty::Json::ofStr("http_proxy_result"));
+        pkt.set("params", resultParams);
+        Send(pkt);  // 线程安全投递（crossThreadSends），绝不直接碰 ws
+    };
+
+    if (ok) {
+        // 先净化再切片：二进制/坏编码响应里的非法 UTF-8 会污染 WS text 帧，
+        // 服务器 websockets 校验失败直接断掉 chaty 长连接
+        std::vector<std::string> chunks = SliceProxyChunks(SanitizeUtf8(body));
+        for (size_t i = 0; i < chunks.size(); i++) {
+            if (abort->load()) break;  // 断线后不再灌死分片（服务器按过期 job 丢弃）
+            chaty::Json p = chaty::Json::ofObj();
+            p.set("job_id", chaty::Json::ofStr(spec.jobId));
+            p.set("status", chaty::Json::ofInt((long long)status));
+            p.set("chunk", chaty::Json::ofStr(chunks[i]));
+            p.set("index", chaty::Json::ofInt((long long)i));
+            p.set("total", chaty::Json::ofInt((long long)chunks.size()));
+            sendResult(p);
+        }
+    } else if (!abort->load()) {
+        chaty::Json p = chaty::Json::ofObj();
+        p.set("job_id", chaty::Json::ofStr(spec.jobId));
+        p.set("error", chaty::Json::ofStr(err));
+        sendResult(p);
+    }
+
+    // 收尾：并发槽立即释放（若等回收方减，断线窗口里只增不减 → 重连后永久 busy）
+    {
+        std::lock_guard<std::mutex> lock(proxyCountMutex);
+        proxyRunning--;
+        proxyJobsDone++;
+        if (!ok && err != "aborted" && err.size() > 0) lastProxyError = err;
+    }
+    job->done.store(true);  // 最后一步：ReapProxyJobs 据此摘出 join
+}
+
+bool ChatyEngine::ExecProxyCurl(const ProxyJobSpec& spec, std::atomic<bool>* abort,
+                                std::string& bodyOut, long& statusOut, std::string& errOut) {
+    CURL* curl = curl_easy_init();
+    if (!curl) {
+        errOut = "fetch failed: curl init";
+        return false;
+    }
+
+    bodyOut.clear();
+    ProxyCurlCtx ctx;
+    ctx.body = &bodyOut;
+    ctx.abort = abort;
+
+    struct curl_slist* headerList = nullptr;
+    // Content-Length/Transfer-Encoding 大小写不敏感跳过：服务器原样透传的头带旧值
+    // 会与 curl 自算的长度冲突；Host 等其余头忠实转发（JS 版 Fetch 同样全量透传）
+    for (size_t i = 0; i < spec.headers.size(); i++) {
+        std::string lower = spec.headers[i].first;
+        std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
+        if (lower == "content-length" || lower == "transfer-encoding") continue;
+        headerList = curl_slist_append(headerList,
+                                       (spec.headers[i].first + ": " + spec.headers[i].second).c_str());
+    }
+
+    curl_easy_setopt(curl, CURLOPT_URL, spec.url.c_str());
+    curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);   // worker 线程必需
+    curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L); // 打开进度回调，abort 才能中断 DNS/TCP/TLS 阶段
+    curl_easy_setopt(curl, CURLOPT_XFERINFODATA, abort);
+    curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, ProxyXferInfoCb);
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, (long)spec.timeoutSec * 1000);
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, kProxyConnectTimeoutSec);
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+    // 与 chaty.js JS 处理器一致：老固件 CA 库普遍缺/旧，默认校验会让全部 https 任务
+    // 死在证书验证（CURLE_SSL_CACERT，握手后 ~1s 失败）。WS 连接同款不校验。
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, ProxyWriteCb);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &ctx);
+    if (spec.method == "POST") {
+        curl_easy_setopt(curl, CURLOPT_POST, 1L);
+        // curl 契约：POSTFIELDSIZE 必须先于 COPYPOSTFIELDS 设置——copy 按当下 size 记录
+        // 发送语义，后设会导致请求体阶段挂死直到总超时（libcurl 8.5 实测复现）
+        curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, (long)spec.body.size());
+        // COPY + 显式长度：二进制安全（不走 strlen）
+        curl_easy_setopt(curl, CURLOPT_COPYPOSTFIELDS, spec.body.c_str());
+    } else {
+        curl_easy_setopt(curl, CURLOPT_HTTPGET, 1L);
+    }
+    if (headerList) curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headerList);
+    // 不设 ACCEPT_ENCODING/USERAGENT：headers 里服务器侧已 setdefault 移动端 UA，
+    // 凭空加头会改变签名请求的指纹（JS 版 Fetch 也不设）
+
+    CURLcode res = curl_easy_perform(curl);
+    bool ok = false;
+    if (res == CURLE_OK) {
+        curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &statusOut);
+        ok = true;
+    } else if (res == CURLE_WRITE_ERROR) {
+        errOut = "response too large";  // 2MB 写中断映射（与 chaty.js 一致）
+    } else if (res == CURLE_ABORTED_BY_CALLBACK) {
+        errOut = "aborted";
+    } else if (res == CURLE_SSL_CACERT || res == CURLE_PEER_FAILED_VERIFICATION) {
+        // 固件缺 CA bundle 与真实证书问题都归到这里，单独标注便于排查
+        errOut = std::string("fetch failed: ssl ca cert (") + curl_easy_strerror(res) + ")";
+    } else {
+        errOut = std::string("fetch failed: ") + curl_easy_strerror(res);
+    }
+    if (headerList) curl_slist_free_all(headerList);
+    curl_easy_cleanup(curl);
+    if (!ok && errOut.size() > kProxyErrTextMax) errOut.resize(kProxyErrTextMax);
+    return ok;
+}
+
+void ChatyEngine::ReapProxyJobs() {
+    std::vector<std::unique_ptr<ProxyJob>> finished;
+    {
+        std::lock_guard<std::mutex> lock(proxyJobsMutex);
+        for (std::vector<std::unique_ptr<ProxyJob>>::iterator it = proxyJobs.begin();
+             it != proxyJobs.end();) {
+            if ((*it)->done.load()) {
+                finished.push_back(std::move(*it));
+                it = proxyJobs.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+    // 锁外 join：worker 收尾若还要拿 proxyCountMutex，持锁 join 会自死锁
+    for (size_t i = 0; i < finished.size(); i++) {
+        if (finished[i]->th.joinable()) finished[i]->th.join();
+    }
+}
+
+void ChatyEngine::AbortProxyJobs() {
+    std::lock_guard<std::mutex> lock(proxyJobsMutex);
+    for (size_t i = 0; i < proxyJobs.size(); i++) {
+        proxyJobs[i]->abort->store(true);
+    }
+}
+
+void ChatyEngine::JoinProxyJobs() {
+    std::vector<std::unique_ptr<ProxyJob>> jobs;
+    {
+        std::lock_guard<std::mutex> lock(proxyJobsMutex);
+        jobs.swap(proxyJobs);
+    }
+    for (size_t i = 0; i < jobs.size(); i++) {
+        jobs[i]->abort->store(true);  // 先中断（xferinfo 生效后 join 很快返回）
+        if (jobs[i]->th.joinable()) jobs[i]->th.join();
     }
 }
 

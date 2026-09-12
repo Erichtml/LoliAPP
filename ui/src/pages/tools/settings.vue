@@ -634,31 +634,19 @@
 
         <!-- ================= 7. 鸣谢 ================= -->
         <div v-if="activeNav === 7" class="page">
-          <text class="section-title">开发团队</text>
-          <div class="card">
-            <div v-for="(person, i) in devTeamList" :key="'dev'+i">
-              <div class="item">
-                <image class="account-avatar" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + person.qq + '&s=100'"></image>
-                <div class="item-body">
-                  <text class="item-title">{{ person.name }}</text>
-                  <text class="item-subtitle">{{ person.role }}</text>
+          <div v-for="(group, gi) in creditGroups" :key="'cg' + gi">
+            <text class="section-title" style="margin-top: 20px;">{{ group.title }}</text>
+            <div class="card">
+              <div v-for="(person, i) in group.people" :key="'cg' + gi + 'p' + i">
+                <div class="item">
+                  <image class="account-avatar" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + person.qq + '&s=100'"></image>
+                  <div class="item-body">
+                    <text class="item-title">{{ person.name }}</text>
+                    <text class="item-subtitle" v-if="person.role">{{ person.role }}</text>
+                  </div>
                 </div>
+                <div class="divider" v-if="i < group.people.length - 1"></div>
               </div>
-              <div class="divider" v-if="i < devTeamList.length - 1"></div>
-            </div>
-          </div>
-
-          <text class="section-title" style="margin-top: 20px;">鸣谢列表</text>
-          <div class="card">
-            <div v-for="(person, i) in thanksList" :key="'thanks'+i">
-              <div class="item">
-                <image class="account-avatar" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + person.qq + '&s=100'"></image>
-                <div class="item-body">
-                  <text class="item-title">{{ person.name }}</text>
-                  <text class="item-subtitle">{{ person.role }}</text>
-                </div>
-              </div>
-              <div class="divider" v-if="i < thanksList.length - 1"></div>
             </div>
           </div>
         </div>
@@ -823,20 +811,51 @@ export default {
       rootFilesystem: { type: '', mountOptions: '', readWrite: '' },
       networkInterfaces: '',
 
-      // ===== 鸣谢列表 =====
-      devTeamList: [
-        { name: '李子', qq: '3759823756', role: '创立POSC社区打通解锁安装全流程，为第三方开发提供可能' },
-        { name: '洛神赋', qq: '241898129', role: '从无到有独立开发LoliAPP至1.12.x' },
-        { name: '.', qq: '2779115061', role: '为v1.5、v1.10、v1.12.25开发对应cvi版本' },
-        { name: 'skylight', qq: '3505763475', role: '协同开发cvi版本并提供Q音解析服务' },
-        { name: '小爱', qq: '1329253961', role: '探索性开发更多实验性功能' },
-        { name: 'Huhu', qq: '3778463774', role: 'Android 版同步开发' }
-      ],
-      thanksList: [
-        { name: 'KillerZ', qq: '3115216193', role: '解决相机调用、视频播放等适配性难题' },
-        { name: '四夕', qq: '2815730361', role: '网易云贡献值 / 哔哩贡献者' },
-        { name: 'nval', qq: '1446153687', role: '离线浏览器开发者' },
-        { name: 'Eric', qq: '738301754', role: '旋转竖屏阅读器' }
+      // ===== 鸣谢列表（分组） =====
+      creditGroups: [
+        {
+          title: '赞助支持',
+          people: [
+            { name: '雪球的小源', qq: '3319085316', role: '赞助资金k+' }
+          ]
+        },
+        {
+          title: 'POSC 创始人',
+          people: [
+            { name: '李子', qq: '3759823756' },
+            { name: 'skylight', qq: '3505763475' }
+          ]
+        },
+        {
+          title: 'LoliAPP 创始人 & 主力开发',
+          people: [
+            { name: '洛神赋', qq: '241898129' }
+          ]
+        },
+        {
+          title: 'Cvi & Rka 深度适配与长期维护',
+          people: [
+            { name: '.', qq: '2779115061' },
+            { name: 'skylight', qq: '3505763475' }
+          ]
+        },
+        {
+          title: 'Android & Lvgl 深度适配与长期维护',
+          people: [
+            { name: 'Huhu', qq: '3778463774' },
+            { name: '洛神赋', qq: '241898129' }
+          ]
+        },
+        {
+          title: '部分贡献列表',
+          people: [
+            { name: '小爱', qq: '1329253961', role: '文件搜索、视频播放自适应屏幕、小说自动翻页' },
+            { name: 'KillerZ', qq: '3115216193', role: '解决相机调用、视频播放等适配性难题' },
+            { name: '四夕', qq: '2815730361', role: '网易云贡献值 / 哔哩贡献者' },
+            { name: 'nval', qq: '1446153687', role: '离线浏览器开发者' },
+            { name: 'Eric', qq: '738301754', role: '旋转竖屏阅读器' }
+          ]
+        }
       ]
     };
   },
@@ -963,9 +982,9 @@ export default {
           this.userInfo = Object.assign({}, this.userInfo, saved);
           this.log('检测到本地账号密码，正在恢复登录...', '#FF9500');
           setTimeout(async () => {
-            const newCookie = await this.refreshCookieBySavedLogin();
+            const r = await this.refreshCookieBySavedLogin();
             this.loginRefreshLoading = false;
-            if (newCookie) this.fetchUserInfo(true);
+            if (r && r.ok) this.fetchUserInfo(true);
           }, 800);
         }
       } catch(e) {}
@@ -997,10 +1016,17 @@ export default {
       } catch(e) {}
     },
 
-    /** 使用本地保存的账号密码刷新 cookie */
+    /** 使用本地保存的账号密码刷新 cookie
+     *  返回 { ok, cookie, reason, msg }：
+     *  - ok=true                          刷新成功
+     *  - reason='auth'    服务器明确拒绝（账号或密码错误等）→ 才允许自动退出登录
+     *  - reason='network' 网络异常/响应不可读/桥不可用 → 不能当作登录失败
+     *  - reason='nocred'  本地无保存凭证，无法刷新
+     *  - reason='busy'    已有一次刷新在进行中
+     */
     async refreshCookieBySavedLogin() {
-      if (this.loginRefreshLoading) return null;
-      if (!this.bridgeModule || !this.bridgeModule.Fetch) return null;
+      if (this.loginRefreshLoading) return { ok: false, reason: 'busy' };
+      if (!this.bridgeModule || !this.bridgeModule.Fetch) return { ok: false, reason: 'network' };
 
       let session = null;
       if (this.Dbase) {
@@ -1020,11 +1046,11 @@ export default {
 
       if (!savedId || !savedPw) {
         this.log('本地未找到可用账号密码，无法自动刷新登录', '#FF9500');
-        return null;
+        return { ok: false, reason: 'nocred' };
       }
 
       const account = savedId.replace('@qq.com', '').trim();
-      if (!account) return null;
+      if (!account) return { ok: false, reason: 'nocred' };
 
       this.loginRefreshLoading = true;
       this.log('检测到登录过期，正在自动刷新 cookie...', '#FF9500');
@@ -1053,16 +1079,25 @@ export default {
           this.isLoggedIn = true;
           this.saveLoginSession();
           this.log('cookie 已自动刷新', '#34C759');
-          return data.cookie;
+          return { ok: true, cookie: data.cookie };
         }
 
-        this.log('自动刷新 cookie 失败: ' + ((data && data.msg) || '账号或密码错误'), '#FF3B30');
-      } catch (e) {
-        this.log('自动刷新 cookie 异常: ' + (e && e.message ? e.message : e), '#FF3B30');
-      }
+        if (data) {
+          // 服务器有响应且明确拒绝 → 真正的登录失败
+          this.loginRefreshLoading = false;
+          this.log('自动刷新 cookie 失败: ' + ((data && data.msg) || '账号或密码错误'), '#FF3B30');
+          return { ok: false, reason: 'auth', msg: (data && data.msg) || '账号或密码错误' };
+        }
 
-      this.loginRefreshLoading = false;
-      return null;
+        // 有响应但读不出内容（网关错误页等）→ 视为网络问题，不算登录失败
+        this.loginRefreshLoading = false;
+        this.log('自动刷新 cookie 响应异常（无法解析服务器返回），保留登录状态', '#FF9500');
+        return { ok: false, reason: 'network' };
+      } catch (e) {
+        this.loginRefreshLoading = false;
+        this.log('自动刷新 cookie 异常: ' + (e && e.message ? e.message : e), '#FF9500');
+        return { ok: false, reason: 'network' };
+      }
     },
 
     /** 执行登录 */
@@ -1245,22 +1280,28 @@ export default {
         } else if (result && result.code === 0) {
           // 凭证失效（新 API 返回"请登录"等）→ 用本地账号密码自动刷新
           if (retriedAfterRefresh) {
+            // 已用新 cookie 重试过仍被拒：多为服务端抖动，保留登录态，交由下次验证
             this.loginRefreshLoading = false;
-            this.log('cookie 已过期且刷新失败，自动退出登录', '#FF3B30');
-            this.executeLogout();
+            this.log('登录态仍被服务器拒绝，已保留本地登录（可手动退出重试）', '#FF9500');
             return;
           }
 
-          const newCookie = await this.refreshCookieBySavedLogin();
-          if (newCookie) {
-            this.loginRefreshLoading = false;
+          const r = await this.refreshCookieBySavedLogin();
+          this.loginRefreshLoading = false;
+          if (r && r.ok) {
             this.fetchUserInfo(true);
             return;
           }
 
-          this.loginRefreshLoading = false;
-          this.log('cookie 已过期且刷新失败，自动退出登录', '#FF3B30');
-          this.executeLogout();
+          if (r && r.reason === 'auth') {
+            // 只有服务器明确拒绝凭证（账号或密码错误等）才自动退出登录
+            this.log('登录凭证已被服务器拒绝（' + (r.msg || '账号或密码错误') + '），自动退出登录', '#FF3B30');
+            this.executeLogout();
+            return;
+          }
+
+          // 网络异常 / 无本地凭证 / 刷新进行中：不退出，保留登录态等待下次重试
+          this.log('自动刷新登录未完成（网络问题或缺少本地凭证），保留登录状态', '#FF9500');
         } else {
           this.loginRefreshLoading = false;
           this.log('获取用户信息失败', '#FF9500');

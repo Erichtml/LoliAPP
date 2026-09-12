@@ -141,7 +141,12 @@
         <div class="list-tip"><text class="tip-txt">{{ addrTip }}</text></div>
         <text class="sec-label mt16">接口</text>
         <text class="kv">{{ API_BASE }}</text>
-        <text class="kv-dim">免 cookie 可逛店看菜单；算价/预览建议填 cookie。无下单功能。每 IP 限 30 次/分。</text>
+        <text class="kv-dim">免 cookie 可逛店铺列表；菜单/算价/预览需填 cookie。无下单功能。每 IP 限 30 次/分。</text>
+        <text class="sec-label mt16">日志</text>
+        <text class="kv-dim">设备 {{ deviceId ? deviceId.slice(0, 18) + (deviceId.length > 18 ? '…' : '') : '未配置' }} · cookie {{ cookie ? '已填' : '未填' }}</text>
+        <div class="hdr-chip" @click="clearDbg" @tap="clearDbg"><text class="hdr-chip-txt">清空日志</text></div>
+        <text v-if="!dbgLines.length" class="kv-dim">（暂无请求记录）</text>
+        <text v-for="(d, i) in dbgLines" :key="'d' + i" class="kv-dim">{{ d }}</text>
       </scroller>
     </div>
 
@@ -226,7 +231,7 @@
 
 <script>
 import { openKeyboard } from '../../res/base.js'
-import { nearbyShops } from '../../res/mtwaimai.js'
+import { nearbyShops, ipLocate } from '../../res/mtwaimai.js'
 
 export default {
   name: 'foods',
@@ -234,6 +239,9 @@ export default {
     return {
       view: 'shops',
       API_BASE: 'http://loli.tesbin.top:64',
+      // 定位坐标（GCJ02 十进制度）：locate() 自动定位成功后覆盖；默认北京中心兜底
+      lat: 39.923889,
+      lng: 116.5275,
       locLabel: '定位中…',
       locLoading: false,
       shops: [],
@@ -250,6 +258,9 @@ export default {
       menuLoading: false,
       menuTip: '菜单',
       cookie: '',
+      deviceId: '',
+      // 调试轨迹（设置页展示）：直连/中转各阶段的耗时与结果，定位「服务端成功但页面失败」
+      dbgLines: [],
       addresses: [],
       chosenAddrId: null,
       addrTip: '地址',
@@ -286,9 +297,19 @@ export default {
   mounted () {
     this.initBridge()
     this.loadCookie()
-    this.loadShops()
+    this.loadDeviceId()
+    this.dbg('启动 dev=' + (this.deviceId ? String(this.deviceId).slice(0, 14) + '…' : '无') + ' cookie=' + (this.cookie ? '有' : '无') + ' bridge=' + (this.Fetch ? '有' : '无'))
+    this.locate().then(() => this.loadShops())
   },
   methods: {
+    // 调试轨迹：最多留 40 条，时间戳+耗时+结论（设置页可见）
+    dbg (line) {
+      var t = new Date()
+      var hh = ('0' + t.getHours()).slice(-2) + ':' + ('0' + t.getMinutes()).slice(-2) + ':' + ('0' + t.getSeconds()).slice(-2)
+      this.dbgLines.unshift('[' + hh + '] ' + line)
+      if (this.dbgLines.length > 40) this.dbgLines.length = 40
+    },
+    clearDbg () { this.dbgLines = [] },
     initBridge () {
       if (this.Fetch && this.Dbase) return
       let M = null
@@ -356,36 +377,100 @@ export default {
       if (this.Dbase) { try { this.Dbase.write('foods_cookie', '') } catch (e) {} }
       this.toast('已清除')
     },
+    // 设备号（chaty 身份）：中转据此把上游请求经本设备出口执行（流量代理）。
+    // cookie 登录时必须发 wsToken（ck-…）——本 app 的会话按它索引；发 transportMac
+    // 会命中同机砂糖云 app 的 MAC 会话（旧构建，不应答代理任务 → 504）
+    loadDeviceId () {
+      if (!this.Dbase) return
+      try {
+        const raw = this.Dbase.read('chaty_ws_config')
+        const cfg = typeof raw === 'string' ? JSON.parse(raw) : (raw || {})
+        const tok = String(cfg.wsToken || '')
+        if (tok.indexOf('ck-') === 0) { this.deviceId = tok; return }
+        this.deviceId = String(cfg.transportMac || cfg.selfId || '')
+      } catch (e) { this.deviceId = '' }
+    },
     headers (noCookie) {
       const h = {}
       if (!noCookie && this.cookie) h['X-MT-Cookie'] = this.cookie
+      if (this.deviceId) h['X-Device-Id'] = this.deviceId
       return h
     },
     async fetch (path, opts = {}, noCookie) {
       const url = this.API_BASE + path
       if (!this.Fetch) this.initBridge()
       if (!this.Fetch) { this.toast('网络模块未就绪'); return null }
+      this.loadDeviceId() // 每次请求前重读：挂载时 chaty 可能尚未 auth 完，配置是后来才写入的
+      const tag = (opts.method || 'GET') + ' ' + String(path).split('?')[0]
+      const t0 = Date.now()
       try {
         const res = await this.Fetch.fetch(url, {
           method: opts.method || 'GET',
           headers: Object.assign({ 'Accept': 'application/json' }, this.headers(!!noCookie), opts.headers || {}),
           body: opts.body || '',
-          timeout: opts.timeout || 30
+          // 老固件笔 CA 库普遍缺/旧，https 校验必失败（chaty WS 同样传 false）；
+          // 默认 55s 覆盖中转常规链路；店铺列表冷链路更久由调用方传 95
+          verifySSL: false,
+          timeout: opts.timeout || 55
         })
-        return await this.resText(res)
-      } catch (e) { this.toast('请求失败'); return null }
+        const data = await this.resText(res)
+        const ms = Date.now() - t0
+        const st = (res && (res.status || res.statusCode)) || (res && res.ok ? 200 : '?')
+        if (data && String(data.code) === '0') {
+          this.dbg('OK ' + tag + ' ' + ms + 'ms')
+        } else if (data && data.raw) {
+          this.dbg('ERR ' + tag + ' ' + ms + 'ms http=' + st + ' 非JSON:' + String(data.raw).replace(/\s+/g, ' ').slice(0, 40))
+        } else if (data) {
+          this.dbg('ERR ' + tag + ' ' + ms + 'ms http=' + st + ' code=' + data.code + ' msg=' + String(data.msg || '').slice(0, 40))
+        } else {
+          this.dbg('ERR ' + tag + ' ' + ms + 'ms http=' + st + ' 无响应体(res=' + (res ? '有' : 'null') + ')')
+        }
+        return data
+      } catch (e) {
+        this.dbg('ERR ' + tag + ' ' + (Date.now() - t0) + 'ms 异常:' + String(e && e.message || e).slice(0, 60))
+        this.toast('请求失败')
+        return null
+      }
     },
     resText (res) {
-      return new Promise((resolve) => {
-        if (!res) { resolve(null); return }
-        if (res.data && typeof res.data === 'object') { resolve(this.parseOrRaw(JSON.stringify(res.data))); return }
-        if (typeof res.text === 'function') {
-          res.text().then(t => resolve(this.parseOrRaw(t))).catch(() => resolve(null))
-          return
-        }
-        const text = res.text || res.body || res._body || ''
-        resolve(this.parseOrRaw(text))
-      })
+      // bridge（jsapi Fetch.cpp）的 text() 是【同步】返回 _body 字符串，不是 Promise——
+      // 旧写法 res.text().then(...) 在字符串上取 .then 直接抛 TypeError，导致
+      // 「服务端 200 成功、页面却报无响应」（2026-09-11 真机日志实锤）。两种形状都兼容：
+      if (!res) return Promise.resolve(null)
+      if (typeof res === 'string') return Promise.resolve(this.parseOrRaw(res))
+      if (res.data && typeof res.data === 'object') return Promise.resolve(this.parseOrRaw(JSON.stringify(res.data)))
+      if (typeof res.text === 'function') {
+        const t = res.text()
+        if (t && typeof t.then === 'function') return t.then(x => this.parseOrRaw(x)).catch(() => null)
+        return Promise.resolve(this.parseOrRaw(t))
+      }
+      const text = res._body || res.body || (typeof res.data === 'string' ? res.data : '') || res.text || ''
+      return Promise.resolve(this.parseOrRaw(text))
+    },
+    // 自动定位：笔直连 mars IP 定位（匿名）→ 中转经笔出口定位 → 默认坐标兜底。
+    // mars 返回 GCJ02 + 省市区，accuracy 百米级（WiFi 库），对选店足够。
+    // 两条路径独立：直连走 bridge Fetch，中转走 chaty WS——一个挂另一个还能用
+    async locate () {
+      try {
+        const r = await ipLocate(this.mtFetchText.bind(this))
+        this.lat = r.lat
+        this.lng = r.lng
+        this.locLabel = r.label || '已定位'
+        this.dbg('定位OK ' + this.locLabel + ' acc=' + r.accuracy + ' ' + r.lat + ',' + r.lng)
+        return
+      } catch (e) {
+        this.dbg('直连定位失败 ' + String(e && e.message || e).slice(0, 40))
+      }
+      const data = await this.fetch('/api/locate', {}, true)
+      if (data && String(data.code) === '0' && data.data && data.data.lat) {
+        this.lat = data.data.lat
+        this.lng = data.data.lng
+        this.locLabel = data.data.label || '已定位'
+        this.dbg('定位OK(中转) ' + this.locLabel + ' ' + this.lat + ',' + this.lng)
+      } else {
+        this.locLabel = '定位失败·默认北京'
+        this.dbg('定位失败，用默认坐标 ' + this.lat + ',' + this.lng)
+      }
     },
     // 直连适配：bridge Fetch → 原始响应文本（供 mtwaimai.js 直连美团用）
     async mtFetchText (url, opts) {
@@ -395,6 +480,8 @@ export default {
         method: (opts && opts.method) || 'GET',
         headers: (opts && opts.headers) || {},
         body: (opts && opts.body) || '',
+        // 同 fetch()：老固件 CA 库验不过美团证书链，直连路径必须关校验
+        verifySSL: false,
         timeout: (opts && opts.timeout) || 30
       })
       if (!res) return ''
@@ -405,20 +492,28 @@ export default {
       return String(res.data || '')
     },
     async loadShops () {
-      // 直连优先：设备端 H5guard 签名直调美团（不走中转）；失败自动回退中转
+      // 直连优先：设备端 H5guard 签名直调美团（不走中转）；失败自动回退中转。
+      // 直连超时压到 8s——它只是快路径，失败是常态（笔上签名环境不稳），别拖累中转
+      const t0 = Date.now()
       try {
-        const list = await nearbyShops(this.mtFetchText.bind(this), 39.923889, 116.5275, 20)
+        const self = this
+        const ft = function (u, o) { return self.mtFetchText(u, Object.assign({}, o, { timeout: 8 })) }
+        const list = await nearbyShops(ft, this.lat, this.lng, 20)
         if (list && list.length) {
           this.shops = list
-          this.locLabel = '北京'
           this.shopsTip = '共 ' + this.shops.length + ' 家（直连）'
+          this.dbg('直连成功 ' + list.length + '家 ' + (Date.now() - t0) + 'ms')
           return
         }
-      } catch (e) {}
+        this.dbg('直连空结果 ' + (Date.now() - t0) + 'ms')
+      } catch (e) { this.dbg('直连失败 ' + (Date.now() - t0) + 'ms ' + String(e && e.message || e).slice(0, 50)) }
       await this.loadShopsRelay()
     },
     async loadShopsRelay () {
-      const data = await this.fetch('/api/shops?lat=39.923889&lng=116.5275&page=1', {}, true)
+      const t0 = Date.now()
+      // 冷链路（浏览器签名→派发设备执行→回传）可达 40~60s+，55s 会截断在边界上：
+      // 服务端日志显示 200 成功、app 侧却超时弹失败（2026-09-11 实测）。放宽到 95s
+      const data = await this.fetch('/api/shops?lat=' + this.lat + '&lng=' + this.lng + '&page=1', { timeout: 95 }, true)
       let list = (data && String(data.code) === '0') ? data.data : null
       if (list && !Array.isArray(list) && Array.isArray(list.shops)) list = list.shops
       if (Array.isArray(list)) {
@@ -433,10 +528,18 @@ export default {
           delivery_time: s.delivery_time || '',
           poi_id_str: s.poi_id_str || s.poiId || ''
         }))
-        this.locLabel = '北京'
+        if (this.locLabel === '定位中…') this.locLabel = '已定位'
         this.shopsTip = '共 ' + this.shops.length + ' 家'
+        this.dbg('中转成功 ' + this.shops.length + '家 ' + (Date.now() - t0) + 'ms dev=' + (this.deviceId ? String(this.deviceId).slice(0, 12) : '无'))
       } else {
-        this.shopsTip = '店铺加载失败' + ((data && data.msg) ? (': ' + String(data.msg).slice(0, 40)) : '')
+        // 定位标签只在成功时写入；失败时同步翻转为「定位失败」，避免页头永远停在「定位中…」
+        if (this.locLabel === '定位中…') this.locLabel = '定位失败'
+        let why = ''
+        if (!data) why = '：无响应/超时(' + (Date.now() - t0) + 'ms)'
+        else if (data.raw) why = '：响应非JSON ' + String(data.raw).replace(/\s+/g, ' ').slice(0, 30)
+        else if (data.msg) why = '：' + String(data.msg).slice(0, 40)
+        else why = '：code=' + String(data.code)
+        this.shopsTip = '店铺加载失败' + why
       }
     },
     openMenu (s) {
@@ -463,7 +566,7 @@ export default {
           this.loadMenuProducts(poiId, this.activeTag)
         }
       } else {
-        this.menuTip = '菜单加载失败'
+        this.menuTip = '菜单加载失败' + (data ? (data.raw ? '：响应非JSON' : ((data.msg ? '：' + String(data.msg).slice(0, 40) : '：code=' + data.code))) : '：无响应/超时')
       }
     },
     async loadMenuProducts (poiId, tag) {
@@ -490,7 +593,7 @@ export default {
         })
         this.menuTip = '共 ' + this.menuProducts.length + ' 个商品'
       } else {
-        this.menuTip = '商品加载失败' + ((data && data.msg) ? (': ' + String(data.msg).slice(0, 40)) : '')
+        this.menuTip = '商品加载失败' + (data ? (data.raw ? '：响应非JSON' : ((data.msg ? '：' + String(data.msg).slice(0, 40) : '：code=' + data.code))) : '：无响应/超时')
       }
     },
     pickTag (t) {
@@ -656,7 +759,7 @@ export default {
         this.chosenAddrId = def ? def.addressId : (this.addresses[0] && this.addresses[0].addressId) || ''
         this.addrTip = '共 ' + this.addresses.length + ' 个地址'
       } else {
-        this.addrTip = '地址加载失败' + ((data && data.msg) ? (': ' + data.msg) : '')
+        this.addrTip = '地址加载失败' + (data ? (data.raw ? '：响应非JSON' : ((data.msg ? '：' + data.msg : '：code=' + data.code))) : '：无响应/超时')
       }
     },
     chooseAddr (a) {
@@ -673,13 +776,15 @@ export default {
     async doSearch () {
       if (!this.keyword) { this.toast('请输入'); return }
       this.searchTip = '搜索中…'
-      const r1 = await this.fetch('/api/suggest?keyword=' + encodeURIComponent(this.keyword), {}, true)
+      // 搜索接口被美团按路径封禁，服务端已换成降级链路（maf POI→shopList→店名匹配）：
+      // 冷引擎首搜可能 15~30s，超时给足
+      const r1 = await this.fetch('/api/suggest?keyword=' + encodeURIComponent(this.keyword) + '&lat=' + this.lat + '&lng=' + this.lng, {}, true)
       if (r1 && String(r1.code) === '0') {
         let sd = r1.data
         if (sd && !Array.isArray(sd) && (sd.words || sd.terms)) sd = sd.words || sd.terms
         this.suggests = Array.isArray(sd) ? sd.map(g => typeof g === 'string' ? g : ((g && (g.word || g.keyword || g.name)) || '')).filter(Boolean) : []
       }
-      const r2 = await this.fetch('/api/search?keyword=' + encodeURIComponent(this.keyword) + '&lat=39.923889&lng=116.5275', {}, true)
+      const r2 = await this.fetch('/api/search?keyword=' + encodeURIComponent(this.keyword) + '&lat=' + this.lat + '&lng=' + this.lng, { timeout: 90 }, true)
       if (r2 && String(r2.code) === '0') {
         let rd = r2.data
         let lst = Array.isArray(rd) ? rd : ((rd && (rd.poi_list || rd.shops)) || [])
@@ -694,9 +799,11 @@ export default {
           delivery_time: s.delivery_time || '',
           poi_id_str: s.poi_id_str || s.poiId || ''
         }))
-        this.searchTip = '共 ' + this.searchResults.length + ' 个结果'
+        this.searchTip = this.searchResults.length
+          ? '共 ' + this.searchResults.length + ' 个结果（附近匹配）'
+          : '无匹配店铺，换个词试试'
       } else {
-        this.searchTip = '搜索失败' + ((r2 && r2.msg) ? (': ' + String(r2.msg).slice(0, 40)) : '')
+        this.searchTip = '搜索失败' + (r2 ? (r2.raw ? '：响应非JSON' : ((r2.msg ? '：' + String(r2.msg).slice(0, 40) : '：code=' + r2.code))) : '：无响应/超时')
       }
     },
     pickSuggest (g) {

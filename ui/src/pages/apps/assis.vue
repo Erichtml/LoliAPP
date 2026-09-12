@@ -141,8 +141,8 @@
               <div ref="bottomAnchor" style="height: 120px;"></div>
             </scroller>
           </div>
-          <!-- 输入栏 -->
-          <div class="input-bar-wrap">
+          <!-- 输入栏（可收纳成球） -->
+          <div class="input-bar-wrap" v-if="!inputBarCollapsed">
             <div class="img-preview-bar" v-if="pendingImages.length > 0">
               <div v-for="(img, ii) in pendingImages" :key="'pimg-'+ii" class="img-preview-item">
                 <image class="img-preview-thumb" :src="img"></image>
@@ -152,17 +152,17 @@
               </div>
             </div>
             <div class="input-bar">
-              <div class="thinking-toggle thinking-toggle-inline" @click="toggleThinking">
-                <text class="thinking-toggle-label">思考</text>
-                <div :class="['toggle', thinkingEnabled ? 'toggle-on' : 'toggle-off']">
-                  <div :class="['toggle-thumb', thinkingEnabled ? 'toggle-thumb-on' : '']"></div>
-                </div>
+              <div :class="['think-lv', 'think-lv-' + thinkingLevel]" @click="toggleThinking">
+                <text :class="['think-lv-t', thinkingLevel === 'off' ? 'think-lv-t-off' : '']">思考·{{ thinkingLevelText }}</text>
               </div>
               <div class="inp-field" @click="openKeyboard('input')">
                 <text class="inp-ph" v-if="!inputText">{{ editingIndex !== null ? '正在修改提问...' : '输入问题' }}</text>
                 <text class="inp-val" v-if="inputText">{{ inputText }}</text>
               </div>
               <div class="inp-btns">
+                <div class="ibtn" @click="collapseInputBar" v-if="!isLoading">
+                  <text class="ibtn-t stow-t">收</text>
+                </div>
                 <div class="ibtn" @click="openGallery">
                   <text class="ibtn-t">图片</text>
                 </div>
@@ -180,6 +180,11 @@
                 </div>
               </div>
             </div>
+          </div>
+          <!-- 收纳后的悬浮球 -->
+          <div class="input-ball" v-if="inputBarCollapsed" @click="expandInputBar">
+            <text class="input-ball-t">✎</text>
+            <div class="input-ball-dot" v-if="isLoading"></div>
           </div>
         </div>
       </div>
@@ -307,6 +312,24 @@
               <div :class="['toggle-thumb', reasoningDisplayEnabled ? 'toggle-thumb-on' : '']"></div>
             </div>
           </div>
+          <div class="settings-item" @click="toggleMcd">
+            <div class="settings-item-copy">
+              <text class="settings-item-title">麦当劳MCP</text>
+              <text class="settings-item-desc">{{ mcdEnabled ? '已开启，使用下方本机 Token' : '已关闭，未配置时走普通对话' }}</text>
+            </div>
+            <div :class="['toggle', mcdEnabled ? 'toggle-on' : 'toggle-off']">
+              <div :class="['toggle-thumb', mcdEnabled ? 'toggle-thumb-on' : '']"></div>
+            </div>
+          </div>
+          <div class="settings-item" @click="openKeyboard('mcdToken')">
+            <div class="settings-item-copy">
+              <text class="settings-item-title">MCP Token</text>
+              <text class="settings-item-desc">open.mcd.cn/mcp 获取，仅保存在本机</text>
+            </div>
+            <div class="settings-value-chip">
+              <text class="settings-value-chip-t">{{ mcdTokenMasked }}</text>
+            </div>
+          </div>
         </scroller>
         <div class="modal-footer">
           <div class="modal-btn" @click="showSettings = false">
@@ -358,7 +381,7 @@
 <script>
 import { openKeyboard, API_BASE_URL } from '../../res/base.js';
 import { clearDesktopActivity, markDesktopActivity } from '../../res/activity-status.js';
-import { aiAssisMixin, aiAssisEditMessage, aiAssisDeleteMessage, aiAssisSetThinkingEnabled, aiAssisSetReasoningDisplayEnabled, aiAssisSetRetention, aiAssisCreateChatWithMessages, aiAssisGetState, aiAssisGetRev, aiAssisGetChatRun } from '../../res/other.js';
+import { aiAssisMixin, aiAssisEditMessage, aiAssisDeleteMessage, aiAssisSetThinkingEnabled, aiAssisSetThinkingLevel, aiAssisSetReasoningDisplayEnabled, aiAssisSetRetention, aiAssisSetMcd, aiAssisCreateChatWithMessages, aiAssisGetState, aiAssisGetRev, aiAssisGetChatRun } from '../../res/other.js';
 
 export default {
   mixins: [aiAssisMixin],
@@ -379,7 +402,6 @@ export default {
       fixedApiBase: 'https://ai.loliyo.cc/v1',
       fixedSearchApiBase: 'https://api.loliyc.com',
       flashModel: 'qwen3.8-flash',
-      plusModel: 'qwen3.8-max',
       bridge: null,
       Fetch: null,
       Dbase: null,
@@ -399,6 +421,8 @@ export default {
       totalRetention: -1,
       cotRetention: -1,
       thinkingEnabled: false,
+      thinkingLevel: 'off',
+      inputBarCollapsed: false,
       presets: [],
       currentPresetName: '',
       apiBase: 'https://ai.loliyo.cc/v1',
@@ -414,6 +438,8 @@ export default {
       pendingOpenChatId: '',
       showSettings: false,
       reasoningDisplayEnabled: true,
+      mcdEnabled: false,
+      mcdToken: '',
       reasoningSummaryNowSec: Math.floor(Date.now() / 1000),
       reasoningSummaryTimer: null,
 
@@ -442,6 +468,15 @@ export default {
         return 'qwen-vl-plus';
       }
       return 'deepseek-thinking';
+    },
+    thinkingLevelText: function() {
+      return { off: '关', low: '低', medium: '中', high: '高' }[this.thinkingLevel] || '关';
+    },
+    mcdTokenMasked: function() {
+      var t = String(this.mcdToken || '').trim();
+      if (!t) return '未设置';
+      if (t.length <= 8) return '****';
+      return t.slice(0, 4) + '****' + t.slice(-4);
     },
     streamHasContent: function() {
       if (!this.isLoading) return false;
@@ -555,6 +590,7 @@ export default {
           if (actualM.Shell || M.Shell) { this.shell = actualM.Shell || M.Shell; }
         }
       } catch (e) {}
+      this.loadUiState();
       this.initAiAssis(M);
       this.consumeLaunchChatRequest();
     },
@@ -618,7 +654,12 @@ export default {
       this.totalRetention = typeof s.totalRetention === 'number' ? s.totalRetention : -1;
       this.cotRetention = typeof s.cotRetention === 'number' ? s.cotRetention : -1;
       this.thinkingEnabled = !!s.thinkingEnabled;
+      this.thinkingLevel = (typeof s.thinkingLevel === 'string' && ['off', 'low', 'medium', 'high'].indexOf(s.thinkingLevel) >= 0)
+        ? s.thinkingLevel
+        : (s.thinkingEnabled ? 'medium' : 'off');
       this.reasoningDisplayEnabled = s.reasoningDisplayEnabled !== false;
+      this.mcdEnabled = !!s.mcdEnabled;
+      this.mcdToken = typeof s.mcdToken === 'string' ? s.mcdToken : '';
       if (this.presets !== s.presets) this.presets = Array.isArray(s.presets) ? s.presets : [];
       this.currentPresetName = typeof s.currentPresetName === 'string' ? s.currentPresetName : '';
 
@@ -634,12 +675,40 @@ export default {
     },
 
     toggleThinking: function() {
+      // 思考开关 → 循环切换思考强度：关 → 低 → 中 → 高 → 关
       if (this.isLoading) return;
-      aiAssisSetThinkingEnabled(!this.thinkingEnabled);
+      var order = ['off', 'low', 'medium', 'high'];
+      var idx = order.indexOf(this.thinkingLevel);
+      if (idx < 0) idx = 0;
+      var next = order[(idx + 1) % order.length];
+      aiAssisSetThinkingLevel(next);
       this.pullAiAssisState();
+    },
+    collapseInputBar: function() {
+      this.inputBarCollapsed = true;
+      this.saveUiState();
+    },
+    expandInputBar: function() {
+      this.inputBarCollapsed = false;
+      this.saveUiState();
+    },
+    saveUiState: function() {
+      if (!this.Dbase) return;
+      try { this.Dbase.write('ai_assis_ui', { inputBarCollapsed: !!this.inputBarCollapsed }); } catch (e) {}
+    },
+    loadUiState: function() {
+      if (!this.Dbase) return;
+      try {
+        var s = this.Dbase.read('ai_assis_ui');
+        if (s && typeof s === 'object') this.inputBarCollapsed = !!s.inputBarCollapsed;
+      } catch (e) {}
     },
     toggleReasoningDisplay: function() {
       aiAssisSetReasoningDisplayEnabled(!this.reasoningDisplayEnabled);
+      this.pullAiAssisState();
+    },
+    toggleMcd: function() {
+      aiAssisSetMcd(!this.mcdEnabled, this.mcdToken);
       this.pullAiAssisState();
     },
 
@@ -694,6 +763,8 @@ export default {
         initText = String(self.totalRetention);
       } else if (mode === 'cotRetention') {
         initText = String(self.cotRetention);
+      } else if (mode === 'mcdToken') {
+        initText = self.mcdToken;
       } else {
         mode = 'input';
         initText = self.inputText;
@@ -716,6 +787,10 @@ export default {
           aiAssisSetRetention(self.totalRetention, val2);
           self.pullAiAssisState();
         }
+      } else if (mode === 'mcdToken') {
+        var tok = String(input || '').trim();
+        aiAssisSetMcd(self.mcdEnabled, tok);
+        self.pullAiAssisState();
       } else {
         self.inputText = input;
       }
@@ -2419,21 +2494,87 @@ export default {
   flex-shrink: 0;
 }
 
-.thinking-toggle {
-  height: 32px;
-  flex-direction: row;
+/* 思考强度胶囊：点击循环 关→低→中→高→关 */
+.think-lv {
+  height: 30px;
+  padding-left: 12px;
+  padding-right: 12px;
+  margin-right: 10px;
+  border-radius: 15px;
+  justify-content: center;
   align-items: center;
   flex-shrink: 0;
+  border-width: 1px;
 }
 
-.thinking-toggle-inline {
-  margin-right: 10px;
+.think-lv-off {
+  background-color: rgba(255,255,255,0.05);
+  border-color: rgba(255,255,255,0.10);
 }
 
-.thinking-toggle-label {
-  color: #CAC4D0;
-  font-size: 15.6px;
-  margin-right: 6px;
+.think-lv-low {
+  background-color: rgba(107, 170, 141, 0.18);
+  border-color: rgba(107, 170, 141, 0.45);
+}
+
+.think-lv-medium {
+  background-color: rgba(255, 180, 84, 0.16);
+  border-color: rgba(255, 180, 84, 0.45);
+}
+
+.think-lv-high {
+  background-color: rgba(208, 188, 255, 0.18);
+  border-color: rgba(208, 188, 255, 0.55);
+}
+
+.think-lv-t {
+  color: #E6E1E5;
+  font-size: 14.4px;
+  font-weight: bold;
+}
+
+.think-lv-t-off {
+  color: #938F99;
+  font-weight: normal;
+}
+
+/* 收纳后的输入悬浮球 */
+.input-ball {
+  position: absolute;
+  bottom: 16px;
+  right: 16px;
+  width: 54px;
+  height: 54px;
+  border-radius: 27px;
+  background-color: #3a2d55;
+  border-width: 1px;
+  border-color: rgba(208, 188, 255, 0.5);
+  justify-content: center;
+  align-items: center;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
+}
+
+.input-ball:active {
+  background-color: #4a3b6d;
+}
+
+.input-ball-t {
+  color: #EADDFF;
+  font-size: 25.2px;
+}
+
+.input-ball-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 10px;
+  height: 10px;
+  border-radius: 5px;
+  background-color: #ff1744;
+}
+
+.stow-t {
+  color: #938F99;
 }
 
 .toggle {

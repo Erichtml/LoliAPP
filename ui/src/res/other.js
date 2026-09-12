@@ -560,9 +560,12 @@ var _aiAssis = {
   Shell: null,
   storageKey: 'ai_assis_history',
   loginSessionKey: 'sys_login_session',
-  apiBase: 'https://stc.loliyc.com/v1',
-  flashModel: 'qwen3.6-plus',
-  plusModel: 'qwen3.7-plus',
+  // 上游必须是 ai.loliyo.cc（笔上 Ai 的 fixedApiBase，登录 cookie 也只对这个域有效）。
+  // 2026-09-11 事故：默认值曾是 stc.loliyc.com，课程表 one-shot 没开过笔上 Ai 时
+  // 带 loliyo cookie 打砂糖云 → 全部 402"invalid api key"（那网关把一切拒绝并成 402）。
+  apiBase: 'https://ai.loliyo.cc/v1',
+  flashModel: 'qwen3.8-flash',
+  plusModel: 'qwen3.8-max',
   state: null,
   rev: 0,
   persistTimer: null,
@@ -808,9 +811,12 @@ function _aiEnsureState() {
       totalRetention: -1,
       cotRetention: -1,
       thinkingEnabled: false,
+      thinkingLevel: 'off',
       reasoningDisplayEnabled: true,
       presets: [],
       currentPresetName: '',
+      mcdEnabled: false,
+      mcdToken: '',
       runs: {}
     };
   }
@@ -824,6 +830,14 @@ function _aiEnsureState() {
   if (typeof _aiAssis.state.cotRetention !== 'number') _aiAssis.state.cotRetention = -1;
   if (typeof _aiAssis.state.thinkingEnabled !== 'boolean') _aiAssis.state.thinkingEnabled = false;
   if (typeof _aiAssis.state.reasoningDisplayEnabled !== 'boolean') _aiAssis.state.reasoningDisplayEnabled = true;
+  if (typeof _aiAssis.state.mcdEnabled !== 'boolean') _aiAssis.state.mcdEnabled = false;
+  if (typeof _aiAssis.state.mcdToken !== 'string') _aiAssis.state.mcdToken = '';
+  // 思考强度：off / low / medium / high（旧版只有布尔开关，迁移为 medium）
+  if (typeof _aiAssis.state.thinkingLevel !== 'string'
+      || ['off', 'low', 'medium', 'high'].indexOf(_aiAssis.state.thinkingLevel) < 0) {
+    _aiAssis.state.thinkingLevel = _aiAssis.state.thinkingEnabled ? 'medium' : 'off';
+  }
+  _aiAssis.state.thinkingEnabled = _aiAssis.state.thinkingLevel !== 'off';
 }
 
 function _aiLoadState() {
@@ -1027,14 +1041,52 @@ function _aiDeleteMessage(chatId, index) {
   _aiTouch();
 }
 
+// 按思考强度设置请求体思考参数（qwen3.8-flash 实测：thinking_budget 低/中/高 = 1024/4096/16384）
+function _aiApplyThinkingLevel(body) {
+  var level = _aiAssis.state.thinkingLevel;
+  if (typeof level !== 'string' || ['off', 'low', 'medium', 'high'].indexOf(level) < 0) {
+    level = _aiAssis.state.thinkingEnabled ? 'medium' : 'off';
+  }
+  if (level === 'off') {
+    body.enable_thinking = false;
+    return;
+  }
+  body.enable_thinking = true;
+  body.thinking_budget = level === 'low' ? 1024 : (level === 'high' ? 16384 : 4096);
+}
+
 function _aiSetThinkingEnabled(enabled) {
   _aiAssis.state.thinkingEnabled = !!enabled;
+  _aiAssis.state.thinkingLevel = enabled ? 'medium' : 'off';
+  _aiTouch();
+}
+
+function _aiSetThinkingLevel(level) {
+  if (typeof level !== 'string' || ['off', 'low', 'medium', 'high'].indexOf(level) < 0) return;
+  _aiAssis.state.thinkingLevel = level;
+  _aiAssis.state.thinkingEnabled = level !== 'off';
   _aiTouch();
 }
 
 function _aiSetReasoningDisplayEnabled(enabled) {
   _aiAssis.state.reasoningDisplayEnabled = !!enabled;
   _aiTouch();
+}
+
+// 麦当劳MCP：本机 Token 开关与设置（Token 只存本机 Dbase，经 X-Mcd-Token 头带给中转；
+// 未开启时中转回落到账号在 pen.loliyo.cc 配置的服务端存档 Token）
+function _aiSetMcd(enabled, token) {
+  _aiEnsureState();
+  _aiAssis.state.mcdEnabled = !!enabled;
+  if (typeof token === 'string') _aiAssis.state.mcdToken = token.trim();
+  _aiTouch();
+}
+
+function _aiMcdApply(body, headers) {
+  if (!_aiAssis.state.mcdEnabled || !_aiAssis.state.mcdToken) return false;
+  body.mcp = 'mcd';
+  if (headers) headers['X-Mcd-Token'] = _aiAssis.state.mcdToken;
+  return true;
 }
 
 function _aiSetRetention(totalRetention, cotRetention) {
@@ -1159,9 +1211,11 @@ function _aiStartChatTask(chatId, apiMessages) {
   for (var k = 0; k < apiMessages.length; k++) {
     if (Array.isArray(apiMessages[k].content)) { hasVision = true; break; }
   }
-  var model = _aiAssis.state.thinkingEnabled ? _aiAssis.plusModel : _aiAssis.flashModel;
+  // 模型固定 flash；思考开关只调思考强度（DashScope 实测：enable_thinking + thinking_budget 生效，
+  // reasoning:{enabled} 与 reasoning_effort 均被上游忽略）
+  var model = _aiAssis.flashModel;
   var body = { model: model, messages: apiMessages, stream: true };
-  if (_aiAssis.state.thinkingEnabled) body.reasoning = { enabled: true };
+  _aiApplyThinkingLevel(body);
   if (hasVision) body.max_tokens = 4096;
   var list2 = _aiAssis.state.messageStore[sid];
   if (!Array.isArray(list2)) list2 = _aiAssis.state.messageStore[sid] = [];
@@ -1193,10 +1247,12 @@ function _aiStartChatTask(chatId, apiMessages) {
   };
   _aiAssis.tasks[sid] = task;
   if (_aiAssis.Fetch.fetchStream) {
+    var reqHeaders = Object.assign({ "Content-Type": "application/json" }, auth);
+    _aiMcdApply(body, reqHeaders);
     task.handle = _aiAssis.Fetch.fetchStream(_aiAssis.apiBase + '/chat/completions', {
       method: 'POST',
       timeout: 120,
-      headers: Object.assign({ "Content-Type": "application/json" }, auth),
+      headers: reqHeaders,
       body: JSON.stringify(body)
     });
     task.timer = setInterval(function () { _aiPollTask(task); }, 30);
@@ -1206,10 +1262,12 @@ function _aiStartChatTask(chatId, apiMessages) {
     return true;
   }
   body.stream = false;
+  var reqHeaders2 = Object.assign({ "Content-Type": "application/json" }, auth);
+  _aiMcdApply(body, reqHeaders2);
   _aiAssis.Fetch.fetch(_aiAssis.apiBase + '/chat/completions', {
     method: 'POST',
     timeout: 120,
-    headers: Object.assign({ "Content-Type": "application/json" }, auth),
+    headers: reqHeaders2,
     body: JSON.stringify(body)
   }).then(function (res) {
     task.status = res && res.status ? res.status : 0;
@@ -1549,14 +1607,16 @@ function _aiStartResumeStream(task, apiMessages) {
   for (var k = 0; k < apiMessages.length; k++) {
     if (Array.isArray(apiMessages[k].content)) { hasVision = true; break; }
   }
-  var model = _aiAssis.state.thinkingEnabled ? _aiAssis.plusModel : _aiAssis.flashModel;
+  var model = _aiAssis.flashModel;
   var body = { model: model, messages: apiMessages, stream: true };
-  if (_aiAssis.state.thinkingEnabled) body.reasoning = { enabled: true };
+  _aiApplyThinkingLevel(body);
   if (hasVision) body.max_tokens = 4096;
+  var resumeHeaders = Object.assign({ "Content-Type": "application/json" }, auth || {});
+  _aiMcdApply(body, resumeHeaders);
   task.handle = _aiAssis.Fetch.fetchStream(_aiAssis.apiBase + '/chat/completions', {
     method: 'POST',
     timeout: 120,
-    headers: Object.assign({ "Content-Type": "application/json" }, auth || {}),
+    headers: resumeHeaders,
     body: JSON.stringify(body)
   });
   if (!task.timer) {
@@ -1728,14 +1788,77 @@ export function aiAssisCreateChatWithMessages(messages, name, switchTo) {
   return id;
 }
 export function aiAssisSetThinkingEnabled(enabled) { _aiSetThinkingEnabled(enabled); }
+export function aiAssisSetThinkingLevel(level) { _aiSetThinkingLevel(level); }
 export function aiAssisSetReasoningDisplayEnabled(enabled) { _aiSetReasoningDisplayEnabled(enabled); }
 export function aiAssisSetRetention(totalRetention, cotRetention) { _aiSetRetention(totalRetention, cotRetention); }
+export function aiAssisSetMcd(enabled, token) { _aiSetMcd(enabled, token); }
 export function aiAssisSetCurrentPresetName(name) { _aiSetCurrentPresetName(name); }
 export function aiAssisSavePresetFromChat(chatId, index, name) { _aiSavePresetFromChat(chatId, index, name); }
 export function aiAssisDeletePresetByIndex(index) { _aiDeletePresetByIndex(index); }
 export function aiAssisSend(chatId, text, images) { return _aiSend(chatId, text, images); }
 export function aiAssisRegenerate(chatId) { return _aiRegenerate(chatId); }
 export function aiAssisStopChat(chatId) { _aiStopChat(chatId); }
+
+// 一次性问答（非流式、不进聊天记录）：供课程表识别等页面级 AI 功能直接调用。
+// ctx 可传 { Fetch, Dbase, model }（页面从 bridge require 拿到后注入），
+// 缺省回落到 assis 已初始化的上下文。auth 复用砂糖云登录 cookie。
+export function aiAssisOneShot(apiMessages, opts, ctx) {
+  opts = opts || {};
+  ctx = ctx || {};
+  var Fetch = ctx.Fetch || _aiAssis.Fetch;
+  var Dbase = ctx.Dbase || _aiAssis.Dbase;
+  var apiBase = ctx.apiBase || _aiAssis.apiBase;
+  var model = ctx.model || opts.model || _aiAssis.flashModel;
+  if (!Fetch) return Promise.resolve({ ok: false, error: 'no_fetch' });
+  var cookie = '';
+  try {
+    var session = Dbase && typeof Dbase.read === 'function' ? Dbase.read(_aiAssis.loginSessionKey) : null;
+    if (session && typeof session === 'object' && session.cookie) cookie = String(session.cookie).trim();
+  } catch (e) {}
+  if (!cookie) return Promise.resolve({ ok: false, error: 'not_logged_in' });
+  var body = { model: model, messages: apiMessages, stream: false, max_tokens: opts.maxTokens || 2048 };
+  return new Promise(function (resolve) {
+    Fetch.fetch(apiBase + '/chat/completions', {
+      method: 'POST',
+      timeout: opts.timeout || 180,
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + cookie },
+      body: JSON.stringify(body)
+    }).then(function (res) {
+      try {
+        var text = '';
+        try {
+          if (typeof res.text === 'function') text = res.text();
+          else text = res.text || res.body || res._body || res.data || '';
+        } catch (eText) {}
+        if (typeof text !== 'string') { try { text = JSON.stringify(text); } catch (eStr) { text = ''; } }
+        if (!res || !res.ok) {
+          // 该网关把 鉴权失败/模型不存在/欠费 全并成 402，必须把 body 里的 message 带出来才能分辨
+          var detail = '';
+          try {
+            var eo = JSON.parse(text);
+            detail = (eo.error && (eo.error.message || eo.error.code)) || eo.message || eo.code || '';
+          } catch (eParse) { detail = String(text || '').slice(0, 120); }
+          return resolve({ ok: false, error: 'http_' + (res && res.status ? res.status : 0), detail: String(detail).slice(0, 160) });
+        }
+        var data = JSON.parse(text);
+        var msg = data.choices && data.choices[0] && data.choices[0].message ? data.choices[0].message : {};
+        var content = msg.content || '';
+        if (Array.isArray(content)) {
+          var parts = [];
+          for (var i = 0; i < content.length; i++) if (content[i] && content[i].text) parts.push(content[i].text);
+          content = parts.join('');
+        }
+        resolve({ ok: true, text: String(content) });
+      } catch (e) {
+        resolve({ ok: false, error: 'parse' });
+      }
+    }, function () {
+      resolve({ ok: false, error: 'network' });
+    }).catch(function () {
+      resolve({ ok: false, error: 'network' });
+    });
+  });
+}
 
 export const aiAssisMixin = {
   data: function () {
@@ -1794,7 +1917,12 @@ export const aiAssisMixin = {
       this.totalRetention = typeof s.totalRetention === 'number' ? s.totalRetention : -1;
       this.cotRetention = typeof s.cotRetention === 'number' ? s.cotRetention : -1;
       this.thinkingEnabled = !!s.thinkingEnabled;
+      this.thinkingLevel = (typeof s.thinkingLevel === 'string' && ['off', 'low', 'medium', 'high'].indexOf(s.thinkingLevel) >= 0)
+        ? s.thinkingLevel
+        : (s.thinkingEnabled ? 'medium' : 'off');
       if (this.reasoningDisplayEnabled !== undefined) this.reasoningDisplayEnabled = s.reasoningDisplayEnabled !== false;
+      this.mcdEnabled = !!s.mcdEnabled;
+      this.mcdToken = typeof s.mcdToken === 'string' ? s.mcdToken : '';
       this.presets = Array.isArray(s.presets) ? s.presets : [];
       this.currentPresetName = typeof s.currentPresetName === 'string' ? s.currentPresetName : '';
       if (this.currentChatId && this.messageStore[this.currentChatId]) this.messages = this.messageStore[this.currentChatId];

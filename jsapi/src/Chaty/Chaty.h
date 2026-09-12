@@ -111,6 +111,11 @@ private:
     std::string cfgClientPassword;
     std::string cfgSelfId;
     long long cfgLastSeq = 0;
+    // 协议版本握手：auth 携带 protocol_version/client_version/build_code，
+    // 服务端据此识别客户端代际（0/缺省=旧版）。JS 侧 Start/UpdateConfig 注入。
+    long long cfgProtocolVersion = 1;
+    std::string cfgClientVersion;
+    std::string cfgBuildCode;
     bool cfgVerifySSL = false;
     bool cfgPlainTransport = false;  // cookie 登录(ck-)时后续消息走明文
     std::string activityStatus;
@@ -150,11 +155,48 @@ private:
     int64_t ptyLastPollAt = 0;
     int64_t ptyLastSentAt = 0;
 
+    // ---------- 流量代理 http_proxy（worker 线程执行 curl，结果经 Send() 回传） ----------
+    // 服务器下发 {post_type:"relay", relay_type:"http_proxy", params:{job_id,url,method,headers,body,timeout}}，
+    // 原生拦截执行（弱 JS 引擎处理 2MB 级响应会卡 UI），JS 层零感知。
+    // 线程规则：abort 任意线程可置（幂等非阻塞）；join 只允许 engine 线程收尾
+    // （EngineLoop 退出后 + ~ChatyEngine 兜底），HandleDisconnect/Stop 绝不 join——
+    // 它们会被 JS 线程与 engine 线程并发调到，双 join 同一 std::thread 是 UB。
+    struct ProxyJob {
+        std::thread th;
+        std::shared_ptr<std::atomic<bool>> abort;  // worker 与回收方共享
+        std::atomic<bool> done{false};             // worker 最后置位，回收方据此 join
+    };
+    struct ProxyJobSpec {
+        std::string jobId;
+        std::string url;
+        std::string method;
+        std::string body;
+        std::vector<std::pair<std::string, std::string>> headers;
+        long timeoutSec = 40;
+    };
+    void HandleHttpProxy(const chaty::Json& params);
+    void RunProxyJob(ProxyJobSpec spec, std::shared_ptr<std::atomic<bool>> abort, ProxyJob* job);
+    bool ExecProxyCurl(const ProxyJobSpec& spec, std::atomic<bool>* abort,
+                       std::string& bodyOut, long& statusOut, std::string& errOut);
+    void ReapProxyJobs();   // Tick 顶部回收已 done 的线程（锁内摘出、锁外 join）
+    void AbortProxyJobs();  // 断线/停机时置 abort（非阻塞）
+    void JoinProxyJobs();   // engine 线程收尾：abort 全部 + join 全部
+    std::mutex proxyJobsMutex;
+    std::vector<std::unique_ptr<ProxyJob>> proxyJobs;
+    std::mutex proxyCountMutex;
+    int proxyRunning = 0;              // 并发上限 2，worker 收尾自行递减（防断线窗口漏减）
+    uint64_t proxyJobsDone = 0;        // 累计完成数（GetState 可观测）
+    std::string lastProxyError;        // 最近一次错误（截断 100，GetState 可观测）
+    std::once_flag curlInitOnce;       // worker 线程首次 spawn 前 curl_global_init
+
     // ---------- engine 线程 ----------
     std::thread engineThread;
     std::atomic<bool> engineRunning{false};
     std::mutex wakeMutex;
     std::condition_variable wakeCv;
+    // 唤醒粘滞标志：notify 到达时 engine 可能正在 Tick（不在 wait 上），
+    // 无谓词的 wait_for 会永久丢掉该通知（随机延迟≤1个tick）。wakePending 保证不丢。
+    bool wakePending = false;
 
     // ---------- 待发送队列（engine 线程独占，鉴权前排队） ----------
     std::vector<std::string> pendingSends;

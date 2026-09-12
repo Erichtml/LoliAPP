@@ -198,22 +198,9 @@ public:
         std::lock_guard<std::mutex> lock(mutex_);
         auto it = sessions_.find(token);
         if (!ReadySession(it)) return StateObjectLocked(ctx, token, false, "invalid_session");
-        // composition 超长保护：万象大词库对长串全切分查询复杂度爆炸（实测 12+ 字符时
-        // 单次 process_key 可达数秒并卡死 JS 线程）。超阈值时先自动上屏第一候选
-        // （主流输入法标准行为），把查询长度限制在可控范围。
-        RimeContext ctxPeek = {};
-        RIME_STRUCT_INIT(RimeContext, ctxPeek);
-        size_t preeditLen = 0;
-        if (api_->get_context(it->second.nativeId, &ctxPeek)) {
-            if (ctxPeek.composition.preedit) preeditLen = strlen(ctxPeek.composition.preedit);
-            api_->free_context(&ctxPeek);
-        }
-        if (preeditLen >= 12) {
-            if (api_->select_candidate_on_current_page)
-                api_->select_candidate_on_current_page(it->second.nativeId, 0);
-            else if (api_->select_candidate)
-                api_->select_candidate(it->second.nativeId, 0);
-        }
+        // 注意：这里刻意不做“preedit 超长自动上屏”保护——九键下 12 字符 preedit
+        // 只相当于 4 个音节，强制上屏会把长词/长句打断（用户实测反馈）。
+        // 异步模式下重切分在 worker 线程，长串最多让候选回推变慢，不会卡 JS 线程。
         bool handled = api_->process_key(it->second.nativeId, keyCode, modifiers);
         return StateObjectLocked(ctx, token, handled, {});
     }
@@ -355,10 +342,14 @@ public:
         // 停异步 worker 并释放回调（async worker 为 detached，置标志让其尽快退出）
         stopWorker_.store(true);
         jobCv_.notify_all();
-        if (stateCbCtx_ && !JS_IsUndefined(stateCbFunc_))
-            JS_FreeValue(stateCbCtx_, stateCbFunc_);
-        stateCbCtx_ = nullptr;
-        stateCbFunc_ = JS_UNDEFINED;
+        {
+            std::lock_guard<std::mutex> lock(cbMutex_);
+            if (stateCbCtx_ && !JS_IsUndefined(stateCbFunc_))
+                JS_FreeValue(stateCbCtx_, stateCbFunc_);
+            stateCbCtx_ = nullptr;
+            stateCbFunc_ = JS_UNDEFINED;
+            asyncMode_.store(false, std::memory_order_release);
+        }
         {
             std::lock_guard<std::mutex> l(jobMutex_);
             jobs_.clear();
@@ -377,13 +368,9 @@ public:
         std::lock_guard<std::mutex> lock(mutex_);
         if (state_ != EngineState::Ready || !api_ || input.empty()) return results;
 
-        RimeSessionId session = api_->create_session();
+        // 持久 search session：与异步 search 路径一致，避免每次 create/destroy + select_schema
+        RimeSessionId session = EnsureSearchSessionLocked(isT9 ? kT9Schema : kFullSchema);
         if (!session) return results;
-        const char* schema = isT9 ? kT9Schema : kFullSchema;
-        if (!api_->select_schema(session, schema)) {
-            api_->destroy_session(session);
-            return results;
-        }
         if (!api_->set_input || !api_->set_input(session, input.c_str())) {
             for (unsigned char c : input) {
                 if (c >= 'a' && c <= 'z') api_->process_key(session, c, 0);
@@ -400,7 +387,6 @@ public:
             }
             api_->free_context(&context);
         }
-        api_->destroy_session(session);
         return results;
     }
 
@@ -423,16 +409,20 @@ public:
     }
 
     bool AsyncMode() const {
-        std::lock_guard<std::mutex> lock(mutex_);
-        return !JS_IsUndefined(stateCbFunc_);
+        // 原子读，绝不碰 mutex_：Submit* 在 JS 线程每次按键都会调用，
+        // 而 worker 重切分时整段持有 mutex_（可达数十毫秒）——
+        // 若在这里等锁，UI 线程会被 worker 一起拖住（高速连击卡死的主因）。
+        return asyncMode_.load(std::memory_order_acquire);
     }
 
     void SetStateCallback(JSContext* ctx, JSValue cb) {
-        std::lock_guard<std::mutex> lock(mutex_);
+        // 回调对独立用 cbMutex_ 保护，与 mutex_（Rime 串行锁）解耦
+        std::lock_guard<std::mutex> lock(cbMutex_);
         if (stateCbCtx_ && !JS_IsUndefined(stateCbFunc_))
             JS_FreeValue(stateCbCtx_, stateCbFunc_);
         stateCbCtx_ = ctx;
         stateCbFunc_ = cb;
+        asyncMode_.store(!JS_IsUndefined(cb), std::memory_order_release);
         if (!JS_IsUndefined(stateCbFunc_)) StartAsyncWorkerLocked();
     }
 
@@ -723,45 +713,77 @@ private:
                     jobs_.clear();
                 }
             }
+            // 合批：快速连按时队列会堆积同会话的多个按键任务。逐键顺序执行
+            // （终态与逐键处理完全一致），但把 N 次的 get_context+JSON 序列化
+            // +前端重渲染合并成 1 次，消除打字回显的排队滞后。上限 16 键
+            // 防止单批过长放大延迟，剩余留给下一轮。
+            std::vector<AsyncJob> keyBatch;
+            if (job.kind == 0) {
+                keyBatch.push_back(std::move(job));
+                std::lock_guard<std::mutex> lock(jobMutex_);
+                for (auto iter = jobs_.begin(); iter != jobs_.end() && keyBatch.size() < 16;) {
+                    if (iter->kind == 0 && iter->token == keyBatch.front().token) {
+                        keyBatch.push_back(std::move(*iter));
+                        iter = jobs_.erase(iter);
+                    } else {
+                        ++iter;
+                    }
+                }
+            }
             bool handled = false;
             {
                 std::lock_guard<std::mutex> lock(mutex_);   // 串行访问 Rime 会话
-                auto it = sessions_.find(job.token);
-                if (ReadySession(it)) {
-                    if (job.kind == 0) {
-                        RimeContext ctxPeek = {};
-                        RIME_STRUCT_INIT(RimeContext, ctxPeek);
-                        if (api_->get_context(it->second.nativeId, &ctxPeek)) {
-                            if (ctxPeek.composition.preedit &&
-                                strlen(ctxPeek.composition.preedit) >= 12) {
-                                if (api_->select_candidate_on_current_page)
-                                    api_->select_candidate_on_current_page(it->second.nativeId, 0);
-                                else if (api_->select_candidate)
-                                    api_->select_candidate(it->second.nativeId, 0);
+                std::string json;
+                if (!keyBatch.empty()) {
+                    auto it = sessions_.find(keyBatch.front().token);
+                    std::vector<std::string> midCommits;
+                    if (ReadySession(it)) {
+                        for (const AsyncJob& kj : keyBatch) {
+                            // 会话可能在批量中途被销毁
+                            if (!api_->find_session(it->second.nativeId)) { handled = false; break; }
+                            handled = api_->process_key(it->second.nativeId, kj.a, kj.b);
+                            // 批内可能产生多次提交（连续标点/快速连选）；终态 dump 只带
+                            // 最后一次，先逐键捕获（get_commit 很轻，不拷候选菜单），
+                            // 回推时按序滚给 JS（前端压缩渲染，commit 拼接后一次插入）
+                            RimeCommit mid = {};
+                            RIME_STRUCT_INIT(RimeCommit, mid);
+                            if (api_->get_commit(it->second.nativeId, &mid)) {
+                                if (mid.text && (midCommits.empty() || midCommits.back() != mid.text))
+                                    midCommits.push_back(mid.text);
+                                api_->free_commit(&mid);
                             }
-                            api_->free_context(&ctxPeek);
                         }
-                        handled = api_->process_key(it->second.nativeId, job.a, job.b);
-                    } else if (job.kind == 1) {
-                        int idx = job.a;
-                        handled = idx >= 0 && idx < 20 && (api_->select_candidate_on_current_page
-                            ? api_->select_candidate_on_current_page(it->second.nativeId, static_cast<size_t>(idx))
-                            : api_->select_candidate(it->second.nativeId, static_cast<size_t>(idx)));
-                    } else if (job.kind == 2) {
-                        handled = api_->change_page && api_->change_page(it->second.nativeId, job.b == 1);
-                    } else if (job.kind == 3) {
-                        api_->clear_composition(it->second.nativeId);
-                        handled = true;
+                    }
+                    json = DumpStateJsonLocked(keyBatch.front().token, handled);
+                    for (size_t ci = 0; ci + 1 < midCommits.size(); ++ci) {
+                        // 最后一次提交已包含在终态 dump 里，只补前面的
+                        PushStateToJs(keyBatch.front().token,
+                            "{\"handled\":true,\"sid\":\"" + JsonEscape(keyBatch.front().token) +
+                            "\",\"commit\":\"" + JsonEscape(midCommits[ci]) + "\"}");
+                    }
+                } else {
+                    auto it = sessions_.find(job.token);
+                    if (ReadySession(it)) {
+                        if (job.kind == 1) {
+                            int idx = job.a;
+                            handled = idx >= 0 && idx < 20 && (api_->select_candidate_on_current_page
+                                ? api_->select_candidate_on_current_page(it->second.nativeId, static_cast<size_t>(idx))
+                                : api_->select_candidate(it->second.nativeId, static_cast<size_t>(idx)));
+                        } else if (job.kind == 2) {
+                            handled = api_->change_page && api_->change_page(it->second.nativeId, job.b == 1);
+                        } else if (job.kind == 3) {
+                            api_->clear_composition(it->second.nativeId);
+                            handled = true;
+                        }
+                    }
+                    if (job.kind == 4) {
+                        // 异步 search：用持久 session 缓存避免每次 create/destroy
+                        json = DumpSearchJsonLocked(job.token, job.str, job.a == 1);
+                    } else {
+                        json = DumpStateJsonLocked(job.token, handled);
                     }
                 }
-                std::string json;
-                if (job.kind == 4) {
-                    // 异步 search：用持久 session 缓存避免每次 create/destroy
-                    json = DumpSearchJsonLocked(job.token, job.str, job.a == 1);
-                } else {
-                    json = DumpStateJsonLocked(job.token, handled);
-                }
-                PushStateToJs(job.token, json);
+                PushStateToJs(keyBatch.empty() ? job.token : keyBatch.front().token, json);
             }
         }
     }
@@ -888,7 +910,9 @@ private:
         JSContext* ctx = nullptr;
         JSValue func = JS_UNDEFINED;
         {
-            std::lock_guard<std::mutex> lock(mutex_);
+            // 只取回调对专用锁，不等 worker 的 mutex_：
+            // worker 重切分期间 JS 线程在这里等锁会把整次 UI 刷新冻结
+            std::lock_guard<std::mutex> lock(cbMutex_);
             ctx = stateCbCtx_;
             if (!ctx || JS_IsUndefined(stateCbFunc_)) return;
             func = JS_DupValue(ctx, stateCbFunc_);
@@ -927,6 +951,10 @@ private:
     std::mutex pushMutex_;
     bool pushScheduled_ = false;
     std::deque<std::string> pendingStates_;
+    // 回调对专用锁：与 mutex_（Rime 串行锁）分离，保证 JS 线程
+    // （AsyncMode/DispatchStates）永远不等 worker 的重切分
+    mutable std::mutex cbMutex_;
+    std::atomic<bool> asyncMode_{false};
     // 持久 search session 缓存（异步 search 用，避免每次 create/destroy）
     RimeSessionId searchSessionT9_ = 0;
     RimeSessionId searchSessionFull_ = 0;

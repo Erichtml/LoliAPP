@@ -1260,6 +1260,11 @@ export default {
       if (!Array.isArray(states) || !states.length) return;
       var self = this;
       var gen = this.sessionGeneration;
+      // 同 sid 状态压缩：一批里只有最后一条需要整体应用（中间态必然被
+      // 覆盖），高速连击时把 N 次 applyRimeState + N 次候选区重渲染压成
+      // 1 次。中间态携带的 commit 不能丢（后续状态可能已无 commit），滚入最终态。
+      var latest = {};
+      var order = [];
       for (var i = 0; i < states.length; i++) {
         var st = states[i];
         if (!st || !st.sid) continue;
@@ -1271,7 +1276,26 @@ export default {
           continue;
         }
         if (!self.rimeSessionId || st.sid !== self.rimeSessionId) continue;
-        self.applyRimeState(st, gen);
+        var prev = latest[st.sid];
+        if (!prev) {
+          latest[st.sid] = st;
+          order.push(st.sid);
+          continue;
+        }
+        var prevCommit = prev.commit || '';
+        var nextCommit = st.commit || '';
+        if (prevCommit && nextCommit !== prevCommit) {
+          // 两次不同提交都要保留，按序拼接（同串重复上报才去重）；
+          // next 为空说明提交发生在中间态、最终态已无 commit，前滚补上
+          var merged = {};
+          for (var k in st) merged[k] = st[k];
+          merged.commit = prevCommit + nextCommit;
+          st = merged;
+        }
+        latest[st.sid] = st;
+      }
+      for (var j = 0; j < order.length; j++) {
+        self.applyRimeState(latest[order[j]], gen);
       }
     },
     mergeAsyncSearchResults(st) {
