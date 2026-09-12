@@ -11,7 +11,7 @@
  */
 
 #include "AudioOutputManager.h"
-#include "loli_log.h"
+#include "Log/Log.h"
 
 #include <cstdio>
 #include <cstring>

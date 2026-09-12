@@ -10,7 +10,6 @@
               class="grid-cell"
               :style="gridCellStyle"
               @click="onMediaClick(item)"
-              @tap="onMediaClick(item)"
             >
               <div
                 v-if="item.kind === 'camera-entry'"
@@ -59,8 +58,8 @@
     </scroller>
 
     <!-- 视频操作卡片 -->
-    <div v-if="selectedVideo" class="overlay" @click="closeVideoCard" @tap="closeVideoCard">
-      <div class="video-card" @click="eatEvent" @tap="eatEvent">
+    <div v-if="selectedVideo" class="overlay" @click="closeVideoCard">
+      <div class="video-card" @click.stop="eatEvent">
         <div class="video-card-thumb">
           <image
             v-if="selectedVideo.thumbReady && selectedVideo.thumbPath"
@@ -78,10 +77,10 @@
         </div>
         <text class="video-card-name">{{ selectedVideo.name }}</text>
         <div class="video-card-actions">
-          <div class="video-card-btn video-card-btn-play" @click="playVideo" @tap="playVideo">
+          <div class="video-card-btn video-card-btn-play" @click="playVideo">
             <text class="video-card-btn-text">播放</text>
           </div>
-          <div class="video-card-btn video-card-btn-delete" @click="confirmDeleteVideo" @tap="confirmDeleteVideo">
+          <div class="video-card-btn video-card-btn-delete" @click="confirmDeleteVideo">
             <text class="video-card-btn-text">删除</text>
           </div>
         </div>
@@ -90,16 +89,15 @@
 
     <!-- 大图预览遮罩 -->
     <div v-if="previewImg" class="overlay">
-      <div class="preview-area" :style="previewViewportStyle" @click="closePreview" @tap="closePreview">
+      <div class="preview-area" :style="previewViewportStyle" @click="closePreview">
         <scroller
           class="preview-v-scroll"
           scroll-direction="vertical"
           show-scrollbar="false"
           :style="previewVScrollerStyle"
-          @click="eatEvent"
-          @tap="eatEvent"
+          @click.stop="eatEvent"
         >
-          <div class="preview-canvas" :style="previewCanvasStyle" @click="eatEvent" @tap="eatEvent">
+          <div class="preview-canvas" :style="previewCanvasStyle" @click.stop="eatEvent">
             <image
               class="preview"
               :style="previewImageStyle"
@@ -111,22 +109,22 @@
       </div>
 
       <div class="preview-controls preview-controls-right">
-        <div v-if="showSelectButton" class="action-btn select-btn" @click="confirmSelect" @tap="confirmSelect">
+        <div v-if="showSelectButton" class="action-btn select-btn" @click="confirmSelect">
           <image class="btn-icon" :src="require('../../res/svg/choose.png')" resize="contain"></image>
         </div>
-        <div class="action-btn delete-btn" @click="confirmDelete" @tap="confirmDelete">
+        <div class="action-btn delete-btn" @click="confirmDelete">
           <image class="btn-icon" :src="require('../../res/svg/delete.png')" resize="contain"></image>
         </div>
       </div>
 
       <div class="preview-controls preview-controls-left">
-        <div class="zoom-btn close-btn" @click="closePreview" @tap="closePreview">
+        <div class="zoom-btn close-btn" @click="closePreview">
           <image class="btn-icon" :src="require('../../res/svg/back.png')" resize="contain"></image>
         </div>
-        <div class="zoom-btn" @click="zoomIn" @tap="zoomIn">
+        <div class="zoom-btn" @click="zoomIn">
           <image class="btn-icon" :src="require('../../res/svg/big.png')" resize="contain"></image>
         </div>
-        <div class="zoom-btn" @click="zoomOut" @tap="zoomOut">
+        <div class="zoom-btn" @click="zoomOut">
           <image class="btn-icon" :src="require('../../res/svg/small.png')" resize="contain"></image>
         </div>
       </div>
@@ -139,13 +137,15 @@
     </div>
 
     <!-- 右下角刷新按钮 -->
-    <div class="fab" @click="refresh" @tap="refresh">
+    <div class="fab" @click="refresh">
       <image class="fab-icon" :src="require('../../res/svg/refresh.png')" resize="contain"></image>
     </div>
   </div>
 </template>
 
 <script>
+import { DESIGN_W, DESIGN_H_REF } from '../../res/screen.js';
+
 const PICS_DIR = '/userdisk/Pictures';
 const THUMB_DIR = PICS_DIR + '/.gallery_thumbs';
 const COLS = 6;
@@ -153,12 +153,12 @@ const IMG_EXTS = ['.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp'];
 const VIDEO_EXTS = ['.mp4', '.avi', '.mkv', '.mov', '.wmv', '.flv', '.webm', '.m4v'];
 const GRID_GAP = 4;
 const GRID_PADDING = 4;
-const DEFAULT_SCREEN_WIDTH = 960;
-const DEFAULT_SCREEN_HEIGHT = 266;
+const DEFAULT_SCREEN_WIDTH = DESIGN_W;
+const DEFAULT_SCREEN_HEIGHT = DESIGN_H_REF;
 const PREVIEW_SCALE_STEP = 0.5;
 const PREVIEW_SCALE_MIN = 1;
 const PREVIEW_SCALE_MAX = 3;
-const SELECTION_SOURCES = ['apps_chats', 'apps_chaty', 'apps_qqbot', 'apps_assis', 'tools_settings', 'apps_timetable'];
+const SELECTION_SOURCES = ['apps_chats', 'apps_chaty', 'apps_qqbot', 'apps_assis', 'tools_settings'];
 
 export default {
   data() {
@@ -281,8 +281,17 @@ export default {
     },
   },
   mounted() {
+    this._pageAlive = true;
     try { this.modal = weex.requireModule('modal'); } catch (e) {}
-    setTimeout(() => { this.initBridge(); }, 500);
+    this._bridgeInitTimer = setTimeout(() => {
+      this._bridgeInitTimer = null;
+      if (this._pageAlive) this.initBridge();
+    }, 500);
+  },
+  beforeDestroy() {
+    this._pageAlive = false;
+    if (this._bridgeInitTimer) clearTimeout(this._bridgeInitTimer);
+    this._bridgeInitTimer = null;
   },
   methods: {
     toast(msg) {
@@ -316,7 +325,7 @@ export default {
           } else {
             this.filesBridge = Bridge;
           }
-          
+
           // 初始化 Shell
           this.shell = Bridge.Shell || (Bridge.default && Bridge.default.Shell) || Bridge;
 
@@ -394,17 +403,33 @@ export default {
       } catch (e) {}
     },
 
+    // 视频缩略图/时长水合：改为 2 路并发 worker 池。
+    // 原来逐个串行 await，每个视频要串行跑 ffmpeg(缩略图)+ffprobe(时长) 两个子进程，
+    // 视频多的目录首次打开非常慢；每个 worker 都 spawn 子进程，设备 CPU 有限，2 路即可安全提速。
     async hydrateVideoItems(items, token) {
       if (!items || !items.length || !this.shell || !this.shell.exec) return;
       await this.ensureThumbDir();
+      const self = this;
+      const videos = [];
       for (let i = 0; i < items.length; i++) {
-        if (token !== this.refreshToken) return;
-        const item = items[i];
-        if (!item || item.kind !== 'video') continue;
-        await this.ensureVideoThumb(item);
-        if (token !== this.refreshToken) return;
-        await this.loadVideoDuration(item);
+        if (items[i] && items[i].kind === 'video') videos.push(items[i]);
       }
+      const CONCURRENCY = 2;
+      let next = 0;
+      const worker = async () => {
+        while (next < videos.length) {
+          if (token !== self.refreshToken) return;
+          const item = videos[next++];
+          try {
+            await self.ensureVideoThumb(item);
+            if (token !== self.refreshToken) return;
+            await self.loadVideoDuration(item);
+          } catch (e) {}
+        }
+      };
+      const workers = [];
+      for (let w = 0; w < CONCURRENCY && w < videos.length; w++) workers.push(worker());
+      await Promise.all(workers);
     },
 
     getSelectionSource() {
@@ -455,7 +480,7 @@ export default {
       this.loadedCount = 24; // 重置加载数量
       const token = Date.now();
       this.refreshToken = token;
-      
+
       // 使用 setTimeout 将耗时的文件读取和正则排序推入下一个宏任务，避免阻塞页面打开时的动画和渲染
       setTimeout(() => {
         try {
@@ -499,7 +524,7 @@ export default {
         this.loadedCount += 24; // 每次加载 4 行
       }
     },
-    
+
     onMediaClick(item) {
       if (!item) return;
       if (item.kind === 'camera-entry') {
@@ -606,7 +631,7 @@ export default {
 
     confirmDelete() {
       if (!this.previewImg) return;
-      
+
       if (this.modal && this.modal.confirm) {
         this.modal.confirm({
           message: '确定删除这张照片吗？',
@@ -640,12 +665,12 @@ export default {
         this.toast('删除功能不可用');
         return;
       }
-      
+
       const imgPath = this.previewImg.path;
-      
+
       try {
         const cmd = 'rm -f "' + imgPath + '"';
-        
+
         if (this.shell.exec) {
           const res = this.shell.exec(cmd);
           if (res && typeof res.then === 'function') {
@@ -739,7 +764,7 @@ export default {
 }
 
 .camera-entry-text {
-  margin-top: 6px;
+  margin-top: 8px;
   color: #ffffff;
   font-size: 12px;
   font-weight: 500;
@@ -764,9 +789,9 @@ export default {
 }
 
 .video-thumb-name {
-  margin-top: 6px;
+  margin-top: 8px;
   color: #c7c7cc;
-  font-size: 10px;
+  font-size: 11px;
   lines: 2;
   text-overflow: ellipsis;
   text-align: center;
@@ -779,7 +804,7 @@ export default {
   padding-left: 6px;
   padding-right: 6px;
   height: 18px;
-  border-radius: 9px;
+  border-radius: 8px;
   background-color: rgba(0, 0, 0, 0.7);
   justify-content: center;
   align-items: center;
@@ -787,7 +812,7 @@ export default {
 
 .video-badge-text {
   color: #ffffff;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 500;
 }
 
@@ -799,7 +824,7 @@ export default {
   padding-left: 6px;
   padding-right: 6px;
   height: 18px;
-  border-radius: 9px;
+  border-radius: 8px;
   background-color: rgba(0, 0, 0, 0.7);
   justify-content: center;
   align-items: center;
@@ -807,7 +832,7 @@ export default {
 
 .video-duration-text {
   color: #ffffff;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 500;
 }
 
@@ -922,7 +947,7 @@ export default {
 .video-card {
   width: 280px;
   background-color: #1c1c1e;
-  border-radius: 16px;
+  border-radius: 12px;
   overflow: hidden;
   flex-direction: column;
   align-items: center;
@@ -962,7 +987,7 @@ export default {
   padding-left: 8px;
   padding-right: 8px;
   height: 22px;
-  border-radius: 11px;
+  border-radius: 12px;
   background-color: rgba(0, 0, 0, 0.75);
   justify-content: center;
   align-items: center;
@@ -976,7 +1001,7 @@ export default {
 
 .video-card-name {
   width: 260px;
-  margin-top: 14px;
+  margin-top: 12px;
   color: #ffffff;
   font-size: 14px;
   font-weight: 500;
@@ -1029,7 +1054,7 @@ export default {
 .empty-sub {
   color: #636366;
   font-size: 12px;
-  margin-top: 6px;
+  margin-top: 8px;
 }
 
 .fab {
@@ -1060,4 +1085,17 @@ export default {
   height: 22px;
   opacity: 0.6;
 }
+
+/* auto-added press states */
+.grid-cell:active { opacity: 0.65; }
+.overlay:active { opacity: 0.65; }
+.video-card:active { opacity: 0.65; }
+.video-card-btn-play:active { opacity: 0.65; }
+.video-card-btn-delete:active { opacity: 0.65; }
+.preview-area:active { opacity: 0.65; }
+.preview-canvas:active { opacity: 0.65; }
+.action-btn:active { opacity: 0.65; }
+.select-btn:active { opacity: 0.65; }
+.delete-btn:active { opacity: 0.65; }
+.close-btn:active { opacity: 0.65; }
 </style>

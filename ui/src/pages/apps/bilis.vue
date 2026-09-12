@@ -5,12 +5,12 @@
          因此按详情弹窗左半屏(.dt-left)的屏幕矩形在页面根挂固定定位 hole，让视频面透出弹窗遮罩之上。 -->
     <!-- ★ hole：播放时挂载在视频矩形。穿透区域在该平台卸载后不重绘（遗留透明黑区），
          由关闭后的列表子树整体重挂（contentEpoch）以新绘制内容覆盖。 -->
-    <hole v-if="embeddedVideo" class="bili-embed-video-hole" :style="embeddedHoleStyle"></hole>
+    <hole v-if="embeddedVideo && caps.nativeHole" class="bili-embed-video-hole" :style="embeddedHoleStyle"></hole>
     <!-- 启动动画罩子 -->
     <div v-if="showCover" class="startup-cover" :style="{ opacity: coverOpacity }">
       <image class="startup-icon" :src="require('../../res/desktop/bili5.png')" :style="{ transform: 'scale(' + iconScale + ')' }"></image>
     </div>
-    
+
     <div class="rail" :key="'rail' + contentEpoch">
       <div class="rail-sp"></div>
 
@@ -105,7 +105,7 @@
             <text class="mine-title">Bilibili 登录</text>
             <div v-if="qrLoading" class="mine-qr-zone"><text class="empty-txt">...</text></div>
             <div v-else-if="qrBase64" class="mine-qr-zone">
-              <image class="mine-qr-img" :src="qrBase64" resize="contain" mode="aspectFit"></image>
+              <image class="mine-qr-img" :src="qrBase64" mode="aspectFit"></image>
               <text class="mine-qr-st" :style="{ color: qrStatusColor }">{{ qrStatusText }}</text>
             </div>
             <div v-else class="mine-qr-zone"><text class="empty-txt">{{ qrError || '点击生成二维码' }}</text></div>
@@ -118,14 +118,14 @@
           </div>
           <div v-else class="mine-userinfo">
             <div class="mine-user-header">
-              <image class="mine-user-avatar" :src="userInfo.face || 'https://i0.hdslb.com/bfs/face/member/noface.jpg'" resize="cover" mode="aspectFill"></image>
+              <image class="mine-user-avatar" :src="userInfo.face || 'https://i0.hdslb.com/bfs/face/member/noface.jpg'" mode="aspectFill"></image>
               <div class="mine-user-meta">
                 <text class="mine-user-name">{{ userInfo.uname || 'User' }}</text>
                 <text class="mine-user-uid">UID: {{ userInfo.mid || '-' }} · Lv: {{ userInfo.level || 0 }}</text>
               </div>
             </div>
             <div v-if="debugInfo" class="dbg"><text class="dbg-t">{{ debugInfo }}</text></div>
-            
+
             <div class="mine-menu">
               <div class="mine-menu-item" @click="goHistory" @tap="goHistory">
                 <text class="mine-menu-txt">历史记录</text>
@@ -144,7 +144,7 @@
                 <text class="mine-menu-arrow">></text>
               </div>
             </div>
-            
+
             <div class="mine-btns">
               <div class="mine-btn mine-btn-danger" @click="doLogout" @tap="doLogout">
                 <text class="mine-btn-txt">退出登录</text>
@@ -174,7 +174,7 @@
           <div class="fav-main">
             <div v-if="localSubTab === 'fav_collections'" class="fav-col-list">
               <div v-for="(col, ci) in favCollections" :key="ci" class="fav-col-item" @click="openSavedCollection(col)" @tap="openSavedCollection(col)">
-                <image v-if="col.cover" class="fav-col-cover" :src="col.cover" resize="cover" mode="aspectFill"></image>
+                <image v-if="col.cover" class="fav-col-cover" :src="col.cover" mode="aspectFill"></image>
                 <div v-else class="fav-col-cover fav-col-placeholder"><text class="fav-col-ph-txt">合集</text></div>
                 <div class="fav-col-meta">
                   <text class="fav-col-title">{{ col.season_title || '未命名合集' }}</text>
@@ -189,17 +189,17 @@
               <div v-for="(row, ri) in localVideoRows" :key="'l' + ri + '-' + contentEpoch" class="vrow">
                 <div v-for="(v, ci) in row" :key="ci" class="vc" :style="cardBoxStyle3(ci)" @click="onCardClick(v)" @tap="onCardClick(v)">
                   <div class="vi-box" :style="localVideoImgStyle">
-                    <image v-if="v.is_local && v.localCover" class="vi" :src="v.localCover" resize="cover" mode="aspectFill"></image>
-                    <image v-else-if="!v.is_local && getBiliCoverUrl(v, 'list')" class="vi" :src="getBiliCoverUrl(v, 'list')" resize="cover" mode="aspectFill" @error="onBiliCoverError(v, 'list')"></image>
+                    <image v-if="v.is_local && v.localCover" class="vi" :src="v.localCover" mode="aspectFill"></image>
+                    <image v-else-if="!v.is_local && getBiliCoverUrl(v, 'list')" class="vi" :src="getBiliCoverUrl(v, 'list')" mode="aspectFill" @error="onBiliCoverError(v, 'list')"></image>
                     <div v-else class="vi vi-placeholder"><text class="vi-placeholder-txt">暂无封面</text></div>
                     <div class="vi-shadow"></div>
                     <div class="vi-stats">
                       <div class="vi-stat-item">
-                        <image class="vi-stat-icon" :src="require('../../res/bilis/watch_count.png')" resize="contain" mode="aspectFit"></image>
+                        <image class="vi-stat-icon" :src="require('../../res/bilis/watch_count.png')" mode="aspectFit"></image>
                         <text class="vi-stat-txt">{{ v.is_local ? '本地' : formatPlay(v) }}</text>
                       </div>
                       <div v-if="!v.is_local && v.danmaku" class="vi-stat-item">
-                        <image class="vi-stat-icon" :src="require('../../res/bilis/comment_count.png')" resize="contain" mode="aspectFit"></image>
+                        <image class="vi-stat-icon" :src="require('../../res/bilis/comment_count.png')" mode="aspectFit"></image>
                         <text class="vi-stat-txt">{{ formatNum(v.danmaku) }}</text>
                       </div>
                     </div>
@@ -229,7 +229,7 @@
         @loadmore="onMainLoadMore"
       >
         <div v-if="tab === 'up_space' && currentUp" class="up-head">
-          <image class="up-face" :src="currentUp.face" resize="cover" mode="aspectFill"></image>
+          <image class="up-face" :src="currentUp.face" mode="aspectFill"></image>
           <div class="up-info">
             <text class="up-name">{{ currentUp.uname }}</text>
             <text class="up-mid">UID: {{ currentUp.mid }}{{ currentUp.fans ? ' · ' + currentUp.fans : '' }}</text>
@@ -322,17 +322,17 @@
             <image v-if="v.is_user && getBiliCoverUrl(v, 'user')" class="vi-user" :src="getBiliCoverUrl(v, 'user')" resize="cover" mode="aspectFill" @error="onBiliCoverError(v, 'user')"></image>
             <div v-else-if="v.is_user" class="vi-user vi-placeholder"><text class="vi-placeholder-txt">暂无头像</text></div>
             <div v-else class="vi-box" :style="videoImgStyle">
-              <image v-if="v.is_local" class="vi" :src="v.localCover" resize="cover" mode="aspectFill"></image>
-              <image v-if="!v.is_local && getBiliCoverUrl(v, 'list')" class="vi" :src="getBiliCoverUrl(v, 'list')" resize="cover" mode="aspectFill" @error="onBiliCoverError(v, 'list')"></image>
+              <image v-if="v.is_local" class="vi" :src="v.localCover" mode="aspectFill"></image>
+              <image v-if="!v.is_local && getBiliCoverUrl(v, 'list')" class="vi" :src="getBiliCoverUrl(v, 'list')" mode="aspectFill" @error="onBiliCoverError(v, 'list')"></image>
               <div v-else-if="!v.is_local" class="vi vi-placeholder"><text class="vi-placeholder-txt">暂无封面</text></div>
               <div class="vi-shadow"></div>
               <div class="vi-stats">
                 <div class="vi-stat-item">
-                  <image class="vi-stat-icon" :src="require('../../res/bilis/watch_count.png')" resize="contain" mode="aspectFit"></image>
+                  <image class="vi-stat-icon" :src="require('../../res/bilis/watch_count.png')" mode="aspectFit"></image>
                   <text class="vi-stat-txt">{{ v.is_local ? '本地' : formatPlay(v) }}</text>
                 </div>
                 <div v-if="!v.is_local && v.danmaku" class="vi-stat-item">
-                  <image class="vi-stat-icon" :src="require('../../res/bilis/comment_count.png')" resize="contain" mode="aspectFit"></image>
+                  <image class="vi-stat-icon" :src="require('../../res/bilis/comment_count.png')" mode="aspectFit"></image>
                   <text class="vi-stat-txt">{{ formatNum(v.danmaku) }}</text>
                 </div>
               </div>
@@ -370,15 +370,15 @@
         </div>
         <div class="dt-right" :style="{ display: biliFullscreen ? 'none' : 'flex' }">
           <div class="dt-tabs">
-            <div class="dt-tab" :class="{ 'dt-tab-active': detailTab === 'detail' }" @click="onDetailTabClick('detail')" @tap="onDetailTabClick('detail')"><text class="dt-tab-txt" :style="{ color: detailTab === 'detail' ? '#FF6699' : '#8e8e93' }">详情</text></div>
-            <div class="dt-tab" :class="{ 'dt-tab-active': detailTab === 'comments' }" @click="onDetailTabClick('comments')" @tap="onDetailTabClick('comments')"><text class="dt-tab-txt" :style="{ color: detailTab === 'comments' ? '#FF6699' : '#8e8e93' }">评论</text></div>
+            <div class="dt-tab" :class="{ 'dt-tab-active': detailTab === 'detail' }" @click="detailTab='detail'" @tap="detailTab='detail'"><text class="dt-tab-txt" :style="{ color: detailTab === 'detail' ? '#FF6699' : '#8e8e93' }">详情</text></div>
+            <div class="dt-tab" :class="{ 'dt-tab-active': detailTab === 'comments' }" @click="detailTab='comments'" @tap="detailTab='comments'"><text class="dt-tab-txt" :style="{ color: detailTab === 'comments' ? '#FF6699' : '#8e8e93' }">评论</text></div>
             <div class="dt-close" @click="closeVideoModal" @tap="closeVideoModal"><text class="dt-close-txt">关闭</text></div>
           </div>
           <div v-if="detailTab === 'detail'" class="dt-detail">
             <scroller class="dt-detail-scroll" scroll-direction="vertical">
               <div v-if="hasVideoOwner" class="dt-owner-row">
                 <div class="dt-owner-identity" @click="onVideoOwnerClick" @tap="onVideoOwnerClick">
-                  <image v-if="videoOwnerFaceUrl" class="dt-owner-avatar" :src="videoOwnerFaceUrl" resize="cover" mode="aspectFill" @error="onVideoOwnerAvatarError"></image>
+                  <image v-if="videoOwnerFaceUrl" class="dt-owner-avatar" :src="videoOwnerFaceUrl" mode="aspectFill" @error="onVideoOwnerAvatarError"></image>
                   <div v-else class="dt-owner-avatar dt-owner-avatar-placeholder"><text class="dt-owner-avatar-txt">{{ videoOwnerInitial }}</text></div>
                   <text class="dt-owner-name">{{ videoOwnerName }}</text>
                 </div>
@@ -408,8 +408,8 @@
 
               <div class="dt-rel-head"><text class="dt-rel-head-txt">推荐视频</text></div>
               <div v-if="detailRelatedLoading" class="dt-rel-tip"><text class="dt-rel-tip-txt">推荐加载中...</text></div>
-              <div v-for="r in detailRelated" :key="r.bvid || r.aid" class="dt-rel-item" @click="onRelatedCardClick(r)" @tap="onRelatedCardClick(r)">
-                <image class="dt-rel-cover" :src="getBiliCoverUrl(r, 'cover')" resize="cover" mode="aspectFill" @error="onBiliCoverError(r, 'cover')"></image>
+              <div v-for="r in detailRelated" class="dt-rel-item" @click="onRelatedCardClick(r)" @tap="onRelatedCardClick(r)">
+                <image class="dt-rel-cover" :src="getBiliCoverUrl(r, 'cover')" mode="aspectFill" @error="onBiliCoverError(r, 'cover')"></image>
                 <div class="dt-rel-info">
                   <text class="dt-rel-title">{{ r.title }}</text>
                   <text class="dt-rel-meta">{{ r.author }} · {{ formatNum(r.play) }}</text>
@@ -429,10 +429,10 @@
               </div>
             </div>
             <div v-if="commentsMsg" class="cm-tip">
-              <text class="cm-tip-txt">{{ commentsMsg }}{{ commentsLoading ? '（加载中，数据就绪后自动显示）' : '' }}</text>
+              <text class="cm-tip-txt">{{ commentsMsg }}</text>
             </div>
-          <scroller v-if="!commentsLoading || comments.length || commentsTop.length" class="cm-scroll" scroll-direction="vertical">
-            <div v-for="c in commentsTop" :key="'t' + (c.rpid || c.__idx)" class="cm-item">
+          <scroller class="cm-scroll" scroll-direction="vertical">
+            <div v-for="c in commentsTop" class="cm-item">
               <div class="cm-row">
                 <image class="cm-avatar" :src="c.avatar"></image>
                 <div class="cm-body">
@@ -442,7 +442,7 @@
                   </div>
                   <text class="cm-msg">{{ c.message }}</text>
                   <div v-if="c.pictures && c.pictures.length" class="cm-pictures">
-                    <image v-for="pic in c.pictures" class="cm-picture" :src="getCommentImageUrl(pic.url, 'thumb')" resize="contain" mode="aspectFit" @click="openCommentImage(pic.url, 'click')" @tap="openCommentImage(pic.url, 'tap')" @touchstart="onCommentImageTouch('down', pic.url, $event)" @touchmove="onCommentImageTouch('move', pic.url, $event)" @touchend="onCommentImageTouch('up', pic.url, $event)" @touchcancel="onCommentImageTouch('cancel', pic.url, $event)"></image>
+                    <image v-for="pic in c.pictures" class="cm-picture" :src="getCommentImageUrl(pic.url, 'thumb')" mode="aspectFit" @click="openCommentImage(pic.url, 'click')" @tap="openCommentImage(pic.url, 'tap')" @touchstart="onCommentImageTouch('down', pic.url, $event)" @touchmove="onCommentImageTouch('move', pic.url, $event)" @touchend="onCommentImageTouch('up', pic.url, $event)" @touchcancel="onCommentImageTouch('cancel', pic.url, $event)"></image>
                   </div>
                   <div class="cm-sub">
                     <text class="cm-like" @click="likeComment(c)" @tap="likeComment(c)">赞 {{ c.likeText }}</text>
@@ -450,7 +450,7 @@
                 </div>
               </div>
             </div>
-            <div v-for="c in comments" :key="'c' + (c.rpid || c.__idx)" class="cm-item">
+            <div v-for="c in comments" class="cm-item">
               <div class="cm-row">
                 <image class="cm-avatar" :src="c.avatar"></image>
                 <div class="cm-body">
@@ -460,18 +460,18 @@
                   </div>
                   <text class="cm-msg">{{ c.message }}</text>
                   <div v-if="c.pictures && c.pictures.length" class="cm-pictures">
-                    <image v-for="pic in c.pictures" class="cm-picture" :src="getCommentImageUrl(pic.url, 'thumb')" resize="cover" mode="aspectFill" @click="openCommentImage(pic.url, 'click')" @tap="openCommentImage(pic.url, 'tap')" @touchstart="onCommentImageTouch('down', pic.url, $event)" @touchmove="onCommentImageTouch('move', pic.url, $event)" @touchend="onCommentImageTouch('up', pic.url, $event)" @touchcancel="onCommentImageTouch('cancel', pic.url, $event)"></image>
+                    <image v-for="pic in c.pictures" class="cm-picture" :src="getCommentImageUrl(pic.url, 'thumb')" mode="aspectFill" @click="openCommentImage(pic.url, 'click')" @tap="openCommentImage(pic.url, 'tap')" @touchstart="onCommentImageTouch('down', pic.url, $event)" @touchmove="onCommentImageTouch('move', pic.url, $event)" @touchend="onCommentImageTouch('up', pic.url, $event)" @touchcancel="onCommentImageTouch('cancel', pic.url, $event)"></image>
                   </div>
                   <div class="cm-sub">
                     <text class="cm-like" @click="likeComment(c)" @tap="likeComment(c)">赞 {{ c.likeText }}</text>
                     <text v-if="c.rcount > 0" class="cm-rcount">{{ c.rcount }} 回复</text>
                   </div>
                   <div v-if="c.replies && c.replies.length" class="cm-children">
-                    <div v-for="r in c.replies" :key="'r' + (r.rpid || r.__idx)" class="cm-child">
+                    <div v-for="r in c.replies" class="cm-child">
                       <text class="cm-child-txt">{{ r.uname }}：{{ r.message }}</text>
                       <text class="cm-child-like" @click="likeComment(r)" @tap="likeComment(r)">赞 {{ r.likeText }}</text>
                       <div v-if="r.pictures && r.pictures.length" class="cm-child-pictures">
-                        <image v-for="pic in r.pictures" class="cm-child-picture" :src="getCommentImageUrl(pic.url, 'thumb')" resize="contain" mode="aspectFit" @click="openCommentImage(pic.url, 'click')" @tap="openCommentImage(pic.url, 'tap')" @touchstart="onCommentImageTouch('down', pic.url, $event)" @touchmove="onCommentImageTouch('move', pic.url, $event)" @touchend="onCommentImageTouch('up', pic.url, $event)" @touchcancel="onCommentImageTouch('cancel', pic.url, $event)"></image>
+                        <image v-for="pic in r.pictures" class="cm-child-picture" :src="getCommentImageUrl(pic.url, 'thumb')" mode="aspectFit" @click="openCommentImage(pic.url, 'click')" @tap="openCommentImage(pic.url, 'tap')" @touchstart="onCommentImageTouch('down', pic.url, $event)" @touchmove="onCommentImageTouch('move', pic.url, $event)" @touchend="onCommentImageTouch('up', pic.url, $event)" @touchcancel="onCommentImageTouch('cancel', pic.url, $event)"></image>
                       </div>
                     </div>
                   </div>
@@ -480,9 +480,6 @@
             </div>
             <div v-if="commentsLoading" class="cm-foot">
               <text class="cm-foot-txt">加载中...</text>
-            </div>
-            <div v-else-if="!comments.length && !commentsTop.length && !commentsEnd" class="cm-foot">
-              <text class="cm-foot-txt">上拉加载更多评论</text>
             </div>
             <div v-else-if="!commentsEnd" class="cm-foot cm-more" @click="loadComments(false)" @tap="loadComments(false)">
               <text class="cm-foot-txt cm-more-txt">加载更多</text>
@@ -501,7 +498,7 @@
          组件抬到视频面/弹窗遮罩之上，控制栏即可见；shell 尺寸 = embeddedVideoRect（左半屏），
          配合根层 root hole（10000）透出 native 视频面。 -->
     <div v-if="embeddedVideo" class="bili-embed-shell" :style="embedShellStyle">
-      <video-player ref="videoPlayer" :load-options="embeddedVideo" embedded :inline-rect="embeddedVideoRect" :render-hole="false" @video-state="onEmbeddedVideoState" />
+      <video-player ref="videoPlayer" :key="embeddedVideo.generation" :embedded-session="embeddedVideo" :inline-rect="embeddedVideoRect" :ui-viewport-width="screenWidth" :ui-viewport-height="screenHeight" :render-hole="false" @player-state="onEmbeddedVideoState" @embedded-close="closeVideoModal" />
     </div>
 
     <!-- ★ 内嵌弹幕层（页面根直接子元素，zIndex 11500 > shell 11000 > root hole 10000 > 弹窗 9999）：
@@ -524,7 +521,7 @@
 
     <!-- ★ 内嵌播放器控制栏（页面根直接子元素，zIndex 12000 > root hole 10000 > 弹窗 9999）：
          X7 上组件根内联 z-index 不参与页面根层叠，控制栏若留在 video.vue 组件内会被 .ov 遮罩盖住，
-         因此整个控制栏 UI 提到页面根层渲染；状态通过 video-player 的 @video-state 事件同步。 -->
+         因此整个控制栏 UI 提到页面根层渲染；状态通过 video-player 的 @player-state 事件同步。 -->
     <div v-if="embeddedVideo" class="bili-embed-ctrl" :style="biliCtrlBarStyle">
       <!-- 点击层：切换控制栏显隐 -->
       <div class="bili-ctrl-tap" @click="toggleBiliControls" @tap="toggleBiliControls"></div>
@@ -532,7 +529,7 @@
       <div class="bili-ctrl-top" v-if="bCtrlShow">
         <text class="bili-ctrl-title" v-if="currentVideo && (bCtrlState.videoTitle || currentVideo.title)">{{ bCtrlState.videoTitle || (currentVideo && currentVideo.title) }}</text>
         <div class="bili-ctrl-top-right">
-          <div class="bili-ctrl-jump-btns">
+          <div class="bili-ctrl-jump-btns" v-if="biliFullscreen">
             <div class="bili-ctrl-jump-btn" @click="biliJump(-600)"><text class="bili-ctrl-jump-text">-10m</text></div>
             <div class="bili-ctrl-jump-btn" @click="biliJump(-60)"><text class="bili-ctrl-jump-text">-1m</text></div>
             <div class="bili-ctrl-jump-btn" @click="biliJump(-10)"><text class="bili-ctrl-jump-text">-10s</text></div>
@@ -572,7 +569,7 @@
           @changing="biliSeekChanging" @change="biliSeekChange" />
         <text class="bili-ctrl-time">{{ biliFormatTime(bCtrlState.totalDuration) }}</text>
         <div class="bili-ctrl-bottom-right">
-          <div class="bili-ctrl-action" @click="biliToggleRotation">
+          <div class="bili-ctrl-action" v-if="biliFullscreen" @click="biliToggleRotation">
             <text class="bili-ctrl-action-text" :style="{ color: bCtrlState.rotationEnabled ? '#FF6699' : '#ffffff' }">旋转</text>
           </div>
           <div class="bili-ctrl-action" @click="biliToggleFullscreen">
@@ -600,34 +597,15 @@
           </div>
         </div>
       </div>
-      <!-- 评论区图片查看器（qqbot 同款：缩放/滚动/保存到相册）。
-           挂在 .ov 内部用 absolute 全屏（同分P选择弹窗的拓扑）：
-           笔原生悬浮视图最多 ~2 个，单独 fixed 的根+背景层会顶着 .ov 变第 3 个，
-           超限后整层不绘制（1.14.26 点了没反应的原因） -->
-      <div v-if="commentImageViewerUrl" class="image-viewer-overlay">
-        <div class="iv-bg-layer" @click="closeCommentImage('backdrop')" @tap="closeCommentImage('backdrop')"></div>
-        <div class="iv-preview-area" :style="viewerViewportStyle">
-          <scroller class="iv-preview-scroll" scroll-direction="vertical" show-scrollbar="false" :style="viewerScrollerStyle" @click="eatViewerEvent" @tap="eatViewerEvent">
-            <div class="iv-preview-canvas" :style="viewerCanvasStyle" @click="eatViewerEvent" @tap="eatViewerEvent">
-              <image v-if="!commentImageViewerError" class="image-viewer-img" :style="viewerImageStyle" :src="commentImageViewerUrl" resize="contain" @load="onCommentImageViewerLoad" @error="onCommentImageViewerError"></image>
-              <div v-else class="iv-error-box"><text class="iv-error-txt">图片加载失败</text></div>
-            </div>
-          </scroller>
-        </div>
-        <div class="iv-controls-left">
-          <div class="iv-zoom-btn" @click="closeCommentImage('button')" @tap="closeCommentImage('button')">
-            <image class="iv-btn-icon" :src="require('../../res/svg/back.png')" resize="contain"></image>
-          </div>
-          <div class="iv-zoom-btn" @click="viewerZoomIn" @tap="viewerZoomIn">
-            <image class="iv-btn-icon" :src="require('../../res/svg/big.png')" resize="contain"></image>
-          </div>
-          <div class="iv-zoom-btn" @click="viewerZoomOut" @tap="viewerZoomOut">
-            <image class="iv-btn-icon" :src="require('../../res/svg/small.png')" resize="contain"></image>
-          </div>
-        </div>
-        <div class="iv-save-btn" @click="saveViewerImage" @tap="saveViewerImage">
-          <text class="iv-save-txt">保存到相册</text>
-        </div>
+    </div>
+
+    <!-- 评论区图片查看器 -->
+    <div v-if="commentImageViewerUrl" class="comment-image-viewer">
+      <div class="comment-image-viewer-backdrop" @click="closeCommentImage('backdrop')" @tap="closeCommentImage('backdrop')"></div>
+      <image v-if="!commentImageViewerError" class="comment-image-viewer-img" :style="commentImageViewerStyle" :src="commentImageViewerUrl" resize="contain" mode="aspectFit" @load="onCommentImageViewerLoad" @error="onCommentImageViewerError" @click="acceptCommentViewerImage" @tap="acceptCommentViewerImage"></image>
+      <div v-else class="comment-image-viewer-error"><text class="comment-image-viewer-error-txt">图片加载失败</text></div>
+      <div class="comment-image-viewer-close" @click="closeCommentImage('button')" @tap="closeCommentImage('button')">
+        <text class="comment-image-viewer-close-txt">×</text>
       </div>
     </div>
 
@@ -662,6 +640,12 @@ import { BROWSER_UA, SEED_BUVID, encWbi, keyFromUrl, hmacSha256Hex } from '../..
 import { isValidQrDataUrl, makeQrDataUrlAsync } from '../../res/qr_async.js';
 import { playlistMixin } from '../../res/playlist.js';
 import VideoPlayer from '../tools/video.vue';
+import { getDevice, resolveEmbedPlayerPref } from '../../res/platform.js';
+
+// 平台能力表（构建期决定）。用模块级常量而不是 this.caps：本文件不少分支在
+// setInterval/回调里，那些位置的 this 不是组件。
+const CAPS = getDevice().caps;
+import { DESIGN_W, DESIGN_H_REF } from '../../res/screen.js';
 
 export default {
   components: { VideoPlayer },
@@ -678,6 +662,7 @@ export default {
   },
   data: function () {
     return {
+      caps: CAPS,
       bridge: null, Fetch: null, Dbase: null, filesBridge: null,
       shell: null,
       baseUrl: BILI_API_URL,
@@ -708,19 +693,10 @@ export default {
       commentImageViewerError: false,
       commentImageViewerNaturalWidth: 0,
       commentImageViewerNaturalHeight: 0,
-      // qqbot 同款查看器：缩放档位 1~3（步进 0.5），打开/关闭复位
-      commentViewerScale: 1,
-      _savingViewerImage: false,
-      _saveHandle: null,
-      _savePollTimer: null,
       commentImageEventKey: '',
       commentImageEventAt: 0,
       commentImageTouchState: null,
       commentImageSuppressUntil: 0,
-      // ★ 推荐卡片防连点时间戳（onRelatedCardClick 窗口期判定）
-      relatedNavAt: 0,
-      // ★ 评论请求代数：详情快速连切时丢弃旧详情的迟到响应（防数组叠加 OOM）
-      commentsLoadGeneration: 0,
       coverFailures: {},
       detailCoverSnapshot: '',
       detailCoverFallback: '',
@@ -749,7 +725,7 @@ export default {
       pendingPageIndex: 0,
       // ★ 播放器回调监听
       playerEventHandler: null,
-      // ★ 内嵌播放器控制栏状态（页面根层控制栏用，video.vue 通过 @video-state 同步）
+      // ★ 内嵌播放器控制栏状态（页面根层控制栏用，video.vue 通过 @player-state 同步）
       bCtrlShow: true,
       bCtrlShowPagePicker: false,
       bCtrlHideTimer: null,
@@ -775,6 +751,7 @@ export default {
       pendingRelatedVideo: null,
       pendingRelatedTry: 0,
       pendingRelatedTimer: null,
+      screenPhysicalWidth: DESIGN_W,
       screenWidth: 0,
       screenHeight: 280,
       cardWidth: 0,
@@ -820,14 +797,6 @@ export default {
       embeddedVideo: null,
       embeddedHoleParked: false,
       contentEpoch: 0,
-      // ★ 播放请求代数：closeVideoModal/onCardClick 时 +1，异步拉取播放地址完成后校验，
-      //   代数不符说明用户已离开原详情（关弹窗/切推荐），丢弃迟到的 startEmbeddedPlayback，
-      //   防止把上一个视频的流挂进新详情形成“半初始化/无属主”原生播放器（设备重启根因）
-      playRequestGen: 0,
-      // ★ 内嵌播放器是否已进入稳定播放态（收到 isPlaying && !loading 状态快照才置真）；
-      //   评论 Tab 切换门控用：未稳定时延迟切换，避免右列重排撞上原生视频面初始化
-      embedPlayerReady: false,
-      detailTabDeferTimer: null,
       biliDanmakuItems: [],
       biliDanmakuTimer: null,
       // ★ 本地歌单选择弹层（playlistMixin）
@@ -838,11 +807,10 @@ export default {
   computed: {
     videoRows: function () {
       var rows = [];
-      for (var i = 0; i < this.videos.length; i += 4) {
+      for (var i = 0; i < this.videos.length; i += 3) {
         var row = [this.videos[i]];
         if (i + 1 < this.videos.length) row.push(this.videos[i + 1]);
         if (i + 2 < this.videos.length) row.push(this.videos[i + 2]);
-        if (i + 3 < this.videos.length) row.push(this.videos[i + 3]);
         rows.push(row);
       }
       return rows;
@@ -858,10 +826,9 @@ export default {
       }
       return rows;
     },
-    // ★ 收藏页卡片宽度：屏宽 − 轨道56 − 边距 − scroll padding − 侧栏98 − 两个卡间距
+    // ★ 收藏页卡片宽度：设计宽 − 轨道56 − 边距 − scroll padding − 侧栏98 − 两个卡间距
     localCardWidth: function () {
-      var w = Number(this.screenWidth) || 0;
-      if (!w) w = 960;
+      var w = DESIGN_W;
       var available = w - 8 - 56 - 6 - 12 - 90 - 8 - 16;
       var cw = Math.floor(available / 3);
       if (!cw || cw < 60) cw = 60;
@@ -903,8 +870,8 @@ export default {
     },
     // ★ 内嵌播放器：root hole / 视频面的屏幕矩形（= 详情弹窗 .dt-left 实际区域：pn-full 无内边距，左列占满剩余 = 屏宽 − 右列280px；全屏时占满全屏）
     embeddedVideoRect: function () {
-      var w = Math.max(1, Number(this.screenWidth) || 960);
-      var h = Math.max(1, Number(this.screenHeight) || 280);
+      var w = Math.max(1, Number(this.screenWidth) || DESIGN_W);
+      var h = Math.max(1, Number(this.screenHeight) || DESIGN_H_REF);
       var leftW;
       if (this.biliFullscreen) {
         leftW = w;
@@ -913,8 +880,8 @@ export default {
         //   返回物理宽比视口宽约 30px，w-280 会超出右栏遮住 UI，必须用实测值
         leftW = this.embedLeftWidth;
       } else {
-        // 右栏保持 280px 不动，左栏宽度按屏宽比例折算：左 = w − (280/936)×w（936 为基准屏宽）
-        leftW = Math.max(1, w - Math.round(w * 280 / 936));
+        // 右栏为 280 个设计像素，视频区域也使用设计坐标。
+        leftW = Math.max(1, w - 280);
       }
       return { top: 0, left: 0, width: leftW, height: h };
     },
@@ -987,28 +954,26 @@ export default {
       var name = this.videoOwnerName;
       return name ? name.substring(0, 1) : '?';
     },
-    // qqbot 同款查看器几何：视口 = 整屏，图片高等比缩放 commentViewerScale（1~3x），超出视口走竖向滚动
-    viewerViewportStyle: function () {
-      var vw = Math.max(1, Number(this.screenWidth) || 960);
-      var vh = Math.max(1, Number(this.screenHeight) || 280);
-      return { width: vw + 'px', height: vh + 'px' };
-    },
-    viewerScrollerStyle: function () {
-      var vw = Math.max(1, Number(this.screenWidth) || 960);
-      var vh = Math.max(1, Number(this.screenHeight) || 280);
-      return { width: vw + 'px', height: vh + 'px' };
-    },
-    viewerCanvasStyle: function () {
-      var vw = Math.max(1, Number(this.screenWidth) || 960);
-      var vh = Math.max(1, Number(this.screenHeight) || 280);
-      var imgH = Math.max(Math.floor(vh * (Number(this.commentViewerScale) || 1)), 1);
-      return { width: vw + 'px', height: Math.max(vh, imgH) + 'px' };
-    },
-    viewerImageStyle: function () {
-      var vw = Math.max(1, Number(this.screenWidth) || 960);
-      var vh = Math.max(1, Number(this.screenHeight) || 280);
-      var imgH = Math.max(Math.floor(vh * (Number(this.commentViewerScale) || 1)), 1);
-      return { width: vw + 'px', height: imgH + 'px' };
+    commentImageViewerStyle: function () {
+      var stageWidth = Math.max(1, Number(this.screenWidth) || DESIGN_W);
+      var stageHeight = Math.max(1, Math.round(stageWidth * 9 / 16));
+      var availableWidth = Math.max(1, stageWidth - 32);
+      var availableHeight = Math.max(1, stageHeight - 24);
+      var naturalWidth = Number(this.commentImageViewerNaturalWidth) || 0;
+      var naturalHeight = Number(this.commentImageViewerNaturalHeight) || 0;
+      var width = availableWidth;
+      var height = availableHeight;
+      if (naturalWidth > 0 && naturalHeight > 0) {
+        var scale = Math.min(availableWidth / naturalWidth, availableHeight / naturalHeight);
+        width = Math.max(1, Math.round(naturalWidth * scale));
+        height = Math.max(1, Math.round(naturalHeight * scale));
+      }
+      return {
+        width: width + 'px',
+        height: height + 'px',
+        left: Math.max(0, Math.round((stageWidth - width) / 2)) + 'px',
+        top: Math.max(0, Math.round((stageHeight - height) / 2)) + 'px'
+      };
     },
     recommendLoadText: function () {
       if (this.tab !== 'rcmd' || this.videos.length === 0) return '';
@@ -1028,7 +993,7 @@ export default {
   },
   mounted: function () {
     var self = this;
-    
+
     // 启动动画逐渐隐藏 (提早执行，不等待 bridge 初始化)
     setTimeout(function() {
       self.iconScale = 1;
@@ -1062,7 +1027,7 @@ export default {
       this.consumePendingRelated();
       this.tryPlayPendingRelated();
     },
-    
+
     // UI Navigation Mapping
     isNavActive: function (navKey) {
       var t = this.tab;
@@ -2379,14 +2344,8 @@ export default {
     // 点击详情页内推荐视频：先关闭当前弹窗再打开新视频详情
     onRelatedCardClick: function (v) {
       if (!v || !v.bvid) return;
-      // ★ 防连点：详细弹窗正在关闭/重建的窗口内忽略后续点击，避免弹窗+评论 scroller
-      //   在同一帧内卸载又重挂（右列整树重建 → 图片解码器堆积 → OOM 整机重启）
-      var nowTs = Date.now();
-      if (this.relatedNavAt && (nowTs - this.relatedNavAt) < 600) return;
-      this.relatedNavAt = nowTs;
       this.closeVideoModal();
-      var self = this;
-      setTimeout(function () { self.onCardClick(v); }, 50);
+      this.onCardClick(v);
     },
     normalizeBiliCoverUrl: function (value) {
       if (typeof value !== 'string') return '';
@@ -2397,8 +2356,6 @@ export default {
       if (!/^https:\/\//i.test(url)) return '';
       return url;
     },
-    // ★ 只按宽度等比缩放，绝不带 _1c（裁剪标志）：_1c 不给高度时 B站 CDN 默认高=宽，
-    //   会把 16:9 封面居中裁成正方形；裁剪交给渲染侧 resize="cover" 完成
     buildBiliImageVariant: function (value, width) {
       var url = this.normalizeBiliCoverUrl(value);
       if (!url) return '';
@@ -2407,16 +2364,12 @@ export default {
       var slash = url.lastIndexOf('/');
       var at = url.indexOf('@', slash >= 0 ? slash : 0);
       if (at >= 0) url = url.substring(0, at);
-      return url + '@' + targetWidth + 'w.jpg';
+      return url + '@' + targetWidth + 'w_1c.jpg';
     },
     biliImageWidthForLocation: function (location) {
       if (location === 'owner' || location === 'user') return 160;
       if (location === 'comment_thumb') return 360;
       if (location === 'comment_viewer') return 1280;
-      // ★ 详情页推荐列表缩略图：列宽仅 72px，用小图变体（原 600px 变体一次解码
-      //   约 600*338*4 ≈ 780KB，12 张 ≈ 9MB；352px 变体约 2.7MB）。图小不是为了
-      //   省流量，是为了降低 native 图片缓存/解码内存尖峰（小内存设备 OOM 防御）
-      if (location === 'cover') return 352;
       return 600;
     },
     biliCoverKey: function (item, location) {
@@ -2581,86 +2534,12 @@ export default {
       this.commentImageViewerError = false;
       this.commentImageViewerNaturalWidth = 0;
       this.commentImageViewerNaturalHeight = 0;
-      this.commentViewerScale = 1; // qqbot 同款：每次打开复位 1x
       this.commentImageViewerUrl = normalized;
       this.recordBiliImageLog('viewer_open', 'comment', normalized);
     },
-    eatViewerEvent: function () {},
-    viewerZoomIn: function () {
-      this.commentViewerScale = Math.min(this.commentViewerScale + 0.5, 3);
-    },
-    viewerZoomOut: function () {
-      this.commentViewerScale = Math.max(this.commentViewerScale - 0.5, 1);
-    },
-    stopSavePoll: function () {
-      if (this._savePollTimer) { clearInterval(this._savePollTimer); this._savePollTimer = null; }
-    },
-    cleanupSaveHandle: function () {
-      if (this._saveHandle) {
-        try { this._saveHandle.destroy(); } catch (e) {}
-        this._saveHandle = null;
-      }
-      this.stopSavePoll();
-    },
-    viewerToast: function (msg) {
-      try { if (typeof $falcon !== 'undefined' && $falcon.toast) $falcon.toast(msg); } catch (e) {}
-    },
-    // qqbot 同款保存：轮询 poll() 事件 + isFinished 兜底，落 /userdisk/Pictures
-    saveViewerImage: function () {
-      var self = this;
-      if (self._savingViewerImage) return;
-      var src = String(self.commentImageViewerUrl || '').trim();
-      if (!src) return;
-      if (src.indexOf('data:') === 0 || src.indexOf('file://') === 0 || src.indexOf('/userdisk/') === 0) {
-        self.viewerToast('该图片来源暂不支持保存');
-        return;
-      }
-      if (!self.Fetch || !self.Fetch.downloadFile) { self.viewerToast('当前环境不支持保存'); return; }
-      self._savingViewerImage = true;
-      self.cleanupSaveHandle();
-      var n = new Date();
-      var pad = function (v) { return v < 10 ? '0' + v : '' + v; };
-      var ts = '' + n.getFullYear() + pad(n.getMonth() + 1) + pad(n.getDate()) + '_' + pad(n.getHours()) + pad(n.getMinutes()) + pad(n.getSeconds()) + '_' + String(n.getMilliseconds()).padStart(3, '0');
-      var q = src.indexOf('?'); var pathOnly = q >= 0 ? src.substring(0, q) : src;
-      var dot = pathOnly.lastIndexOf('.');
-      var ext = dot > pathOnly.lastIndexOf('/') ? pathOnly.substring(dot).toLowerCase().slice(0, 5) : '';
-      if (ext !== '.jpg' && ext !== '.jpeg' && ext !== '.png' && ext !== '.webp' && ext !== '.gif' && ext !== '.bmp') ext = '.jpg';
-      if (ext === '.jpeg') ext = '.jpg';
-      var savePath = '/userdisk/Pictures/IMG_' + ts + '_BILI' + ext;
-      self.viewerToast('正在保存...');
-      try {
-        self._saveHandle = self.Fetch.downloadFile(src, savePath, { timeout: 60 });
-      } catch (e) {
-        self.viewerToast('下载失败');
-        self._savingViewerImage = false;
-        return;
-      }
-      self._savePollTimer = setInterval(function () {
-        if (!self._saveHandle) { self.cleanupSaveHandle(); self._savingViewerImage = false; return; }
-        var isDone = false;
-        var isError = false;
-        try {
-          var events = self._saveHandle.poll() || [];
-          for (var i = 0; i < events.length; i++) {
-            var ev = events[i] || {};
-            if (ev.type === 'done') isDone = true;
-            if (ev.type === 'error') isError = true;
-          }
-        } catch (e) {}
-        if (!isDone && !isError) {
-          try { if (self._saveHandle.isFinished && self._saveHandle.isFinished()) isDone = true; } catch (e) {}
-        }
-        if (isDone) {
-          self.cleanupSaveHandle();
-          self.viewerToast('已保存到相册');
-          self._savingViewerImage = false;
-          self.recordBiliImageLog('viewer_saved', 'comment', savePath);
-        } else if (isError) {
-          self.cleanupSaveHandle();
-          self.viewerToast('保存失败');
-          self._savingViewerImage = false;
-        }
-      }, 200);
+    acceptCommentViewerImage: function () {
+      this.commentImageEventKey = 'viewer_image';
+      this.commentImageEventAt = Date.now();
     },
     onCommentImageViewerLoad: function (event) {
       this.commentImageViewerError = false;
@@ -2687,10 +2566,7 @@ export default {
       this.commentImageViewerError = false;
       this.commentImageViewerNaturalWidth = 0;
       this.commentImageViewerNaturalHeight = 0;
-      this.commentViewerScale = 1;
       this.commentImageTouchState = null;
-      this.cleanupSaveHandle();
-      this._savingViewerImage = false;
     },
     setBiliActionLock: function (name, value) {
       var next = {};
@@ -2873,11 +2749,11 @@ export default {
       var csrf = self.getCsrf();
       var body = 'rid=' + encodeURIComponent(self.currentVideo.aid) + '&type=2&add_media_ids=' + encodeURIComponent(folderId) + '&del_media_ids=&csrf=' + encodeURIComponent(csrf);
       var url = 'https://api.bilibili.com/x/v3/fav/resource/deal';
-      var p = self.Fetch.fetch(url, { 
-        method: 'POST', 
-        timeout: 10, 
+      var p = self.Fetch.fetch(url, {
+        method: 'POST',
+        timeout: 10,
         headers: self.getBiliHeaders({ 'Content-Type': 'application/x-www-form-urlencoded', 'Origin': 'https://www.bilibili.com', 'Referer': 'https://www.bilibili.com/video/' + (self.currentVideo.bvid || '') }),
-        body: body 
+        body: body
       });
       p.then(function (res) {
         var raw = self.resText(res);
@@ -2896,11 +2772,11 @@ export default {
       var targetFollowed = !self.videoFollowed;
       var body = 'fid=' + encodeURIComponent(mid) + '&act=' + (targetFollowed ? '1' : '2') + '&re_src=11&csrf=' + encodeURIComponent(csrf);
       var url = 'https://api.bilibili.com/x/relation/modify';
-      var p = self.Fetch.fetch(url, { 
-        method: 'POST', 
-        timeout: 10, 
+      var p = self.Fetch.fetch(url, {
+        method: 'POST',
+        timeout: 10,
         headers: self.getBiliHeaders({ 'Content-Type': 'application/x-www-form-urlencoded', 'Origin': 'https://www.bilibili.com', 'Referer': 'https://space.bilibili.com/' }),
-        body: body 
+        body: body
       });
       p.then(function (res) {
         var raw = self.resText(res);
@@ -2917,9 +2793,6 @@ export default {
     onCardClick: function (v) {
       if (this.showModal) return;
       if (!v) return;
-      // ★ 新详情 = 新的播放上下文：作废所有在途的播放地址拉取（防上一个详情的
-      //   startEmbeddedPlayback 迟到后挂进本详情）
-      this.playRequestGen = (this.playRequestGen || 0) + 1;
       this.restoreBackgroundAudioState();
       if (v.is_user) {
         this.goToUpSpace(v.mid, v.title, v.cover);
@@ -2950,7 +2823,6 @@ export default {
         this.detailRelated = [];
         this.detailRelatedLoading = false;
         this.detailOpenedAt = Date.now();
-        this.relatedNavAt = 0;
         this.showModal = true;
         this.loadVideoOwner(v);
         this.prepareComments(v);
@@ -2961,10 +2833,6 @@ export default {
     closeVideoModal: function () {
       this.closeCommentImage();
       this.ownerLoadGeneration++;
-      // ★ 弹窗关闭 = 播放上下文作废：在途的播放地址拉取完成后不得再启动内嵌播放器
-      this.playRequestGen = (this.playRequestGen || 0) + 1;
-      this.embedPlayerReady = false;
-      if (this.detailTabDeferTimer) { clearInterval(this.detailTabDeferTimer); this.detailTabDeferTimer = null; }
       this.showModal = false;
       this.videoLiked = false;
       this.videoFollowed = false;
@@ -2990,7 +2858,7 @@ export default {
       var closingVp = this.$refs.videoPlayer;
       setTimeout(function () {
         if (closingVp) {
-          try { if (closingVp.player && closingVp.player.stop) closingVp.player.stop(); } catch (e) {}
+          try { if (closingVp.cleanup) closingVp.cleanup(); } catch (e) {}
         }
       }, 0);
       this.bCtrlShow = false;
@@ -3022,38 +2890,9 @@ export default {
     // ★ 内嵌播放器控制栏：接收 video.vue 广播的状态快照
     onEmbeddedVideoState: function (s) {
       if (!s) return;
+      if (!this.embeddedVideo || s.generation !== this.embeddedVideo.generation) return;
       this.bCtrlState = s;
-      // ★ 稳定播放态标记：确认正在播放且已过加载期（首帧后）才认为原生会话稳定；
-      //   播放失败（errorPopup）视为终态，同样放行评论 Tab 切换
-      if ((s.isPlaying && !s.loading) || s.errorPopup) this.embedPlayerReady = true;
-    },
-    // ★ 详情/评论 Tab 切换门控：内嵌播放器半初始化（已挂载但未稳定播放）时，
-    //   评论区的挂载会引发右列布局重排，撞上原生视频面初始化窗口可能触发 native 崩溃；
-    //   此时延迟切换并重试（最多 ~3s），稳定/终态/播放器消失后立即切换。
-    //   无内嵌播放器或已稳定时保持原有即时切换行为不变。
-    onDetailTabClick: function (tab) {
-      if (tab !== 'comments') {
-        // ★ 用户主动点回「详情」：取消挂起的评论延迟切换，避免稍后把用户拽回评论
-        if (this.detailTabDeferTimer) { clearInterval(this.detailTabDeferTimer); this.detailTabDeferTimer = null; }
-        this.detailTab = tab;
-        return;
-      }
-      if (!this.embeddedVideo || this.embedPlayerReady) { this.detailTab = 'comments'; return; }
-      if (this.detailTabDeferTimer) return; // 已在延迟等待中，忽略重复点击
-      var self = this;
-      var tries = 0;
-      try { console.warn('[bili-embed] comments tab deferred: player not stable yet'); } catch (e) {}
-      this.detailTabDeferTimer = setInterval(function () {
-        tries++;
-        if (!self.showModal || !self.embeddedVideo || self.embedPlayerReady || tries >= 10) {
-          clearInterval(self.detailTabDeferTimer);
-          self.detailTabDeferTimer = null;
-          if (tries >= 10 && self.showModal && self.embeddedVideo && !self.embedPlayerReady) {
-            try { console.warn('[bili-embed] comments tab defer timeout, switching anyway'); } catch (e) {}
-          }
-          if (self.showModal) self.detailTab = 'comments';
-        }
-      }, 300);
+      this.biliFullscreen = !!s.fullscreen;
     },
     // ★ 内嵌播放器控制栏：控制栏显隐切换 + 4 秒自动隐藏
     toggleBiliControls: function () {
@@ -3086,7 +2925,7 @@ export default {
     biliTogglePagePicker: function () {
       this.bCtrlShowPagePicker = !this.bCtrlShowPagePicker;
       var vp = this.biliGetPlayer();
-      if (vp && vp.togglePagePicker) vp.togglePagePicker();
+
       this.showBiliControls();
     },
     biliSwitchToPage: function (idx) {
@@ -3122,7 +2961,10 @@ export default {
     },
     // ★ 内嵌播放器控制栏：全屏切换（隐藏右侧详情列，播放器铺满全屏）
     biliToggleFullscreen: function () {
+      var vp = this.biliGetPlayer(); if (!vp) return;
       this.biliFullscreen = !this.biliFullscreen;
+      if (this.biliFullscreen) vp.enterFullscreen();
+      else vp.exitFullscreen();
       // 全屏状态下强制显示控制栏（矩形变化后样式重算），短暂停留后自动隐藏
       this.bCtrlShow = true;
       var self = this;
@@ -3170,16 +3012,58 @@ export default {
         if (!dom || !dom.getComponentRect || !self.$refs.dtLeft) return;
         dom.getComponentRect(self.$refs.dtLeft, function (res) {
           if (res && res.result === 'success' && res.size && res.size.width > 0) {
-            var measured = Math.floor(Number(res.size.width));
+            var measured = Number(res.size.width) * DESIGN_W / Math.max(1, self.screenPhysicalWidth);
             if (measured > 0) self.embedLeftWidth = measured;
           }
         });
       } catch (e) {}
     },
 
+    // ★ 内嵌播放器宿主支持性：页面根层动态 v-if 挂载嵌套 video-player 组件的模式
+    //   只在 X7 宿主（936/960 物理宽）验证可用；X5（800 宽）宿主 jsfm 不会实例化该
+    //   组件（v-if 触发后 created 都不进，探针实证），导致点击播放黑屏。
+    //   RK 保留宽度限制；CVI 使用独立的原生/Canvas 能力检查。
+    embedSupportedOnDevice: function () {
+      // CVI fb0 uses the dedicated fullscreen controls. Embedding is opt-in.
+      // 开关语义与 tools_video 共用 platform.resolveCanvasPlayerPref。
+      if (!CAPS.nativeHole) {
+        var configs = null;
+        try { configs = this.Dbase && this.Dbase.read('sys_adaptation_configs'); } catch (e) {}
+        if (resolveEmbedPlayerPref(configs) !== true) return false;
+        var video = this.videoPlayer || (this.bridge && this.bridge.Video);
+        return !!(video && typeof video.play === 'function' && typeof video.setRenderRect === 'function');
+      }
+      try {
+        var shell = this.shell || (this.bridge && this.bridge.Shell) || (typeof bridge !== 'undefined' && bridge.Shell) || null;
+        if (shell && typeof shell.getScreenSize === 'function') {
+          var size = shell.getScreenSize() || {};
+          var w = Math.max(Number(size.width) || 0, Number(size.height) || 0);
+          if (w > 0) return w >= 900; // X7: 936/960；X5: 800
+        }
+      } catch (e) {}
+      // 检测不到屏幕时保守回落全屏（全屏路径在所有设备均可用）
+      return false;
+    },
+
+    videoDurationMs: function (v, context) {
+      var page = context && context.pages && context.pages[context.currentPageIndex || 0];
+      var duration = page && page.duration ? page.duration : (v && v.duration);
+      var parts = String(duration || '0').split(':');
+      var seconds = 0;
+      for (var i = 0; i < parts.length; i++) seconds = seconds * 60 + (Number(parts[i]) || 0);
+      return Math.max(0, seconds * 1000);
+    },
+
     startEmbeddedPlayback: function (v, playUrl, extraOpts) {
       var self = this;
       self.stopBiliBackgroundAudio();
+
+      // ★ 内嵌播放器不受当前设备支持的（X5 等）→ 直接全屏播放，保持 X7 内嵌不变
+      if (!self.embedSupportedOnDevice()) {
+        self.closeVideoModal();
+        self.openPlayerWithCallback(v, playUrl, extraOpts);
+        return;
+      }
 
       // ★ 用户设置了"使用系统播放器" → 不走内嵌（内嵌会被 video.vue 强制压回内部播放器），
       //    改走全屏 tools_video 唤起系统播放器
@@ -3225,14 +3109,18 @@ export default {
 
       this.embeddedCloseGen = (this.embeddedCloseGen || 0) + 1;
       this.embeddedHoleParked = false;
-      // 组装内嵌播放器入参：path/title/autoNext（video.vue 优先读 props.loadOptions）
+      // 每次播放独立会话，组件重挂；上下文不再由子组件竞争读取全局存储。
       var autoNext = '';
       if (extraOpts && typeof extraOpts === 'object' && (extraOpts.autoNext === 'seq' || extraOpts.autoNext === 'random')) {
         autoNext = extraOpts.autoNext;
       }
-      self.embeddedVideo = { path: playUrl, title: v.title || '', autoNext: autoNext };
-      // ★ 新源 = 新的半初始化窗口：评论 Tab 门控复位，等 onEmbeddedVideoState 报稳定
-      self.embedPlayerReady = false;
+      var context = null;
+      try { context = self.Dbase && self.Dbase.read('bili_player_context'); } catch (e) {}
+      self.clearPlayerContext();
+      self.biliFullscreen = false;
+      self.bCtrlShow = true;
+      self.bCtrlShowPagePicker = false;
+      self.embeddedVideo = { path: playUrl, title: v.title || '', autoNext: autoNext, context: context || {}, durationMs: self.videoDurationMs(v, context), generation: self.embeddedCloseGen };
       // ★ 弹窗渲染完成后实测左栏宽度（966 设备 w-280 会超出右栏，必须用实测值）
       setTimeout(function () { self.measureEmbedLeftWidth(); }, 120);
       try { console.warn('[bili-embed] start embedded, bvid=' + (v.bvid || '') + ' url=' + String(playUrl).substring(0, 60)); } catch (e) {}
@@ -3240,32 +3128,26 @@ export default {
     },
 
     // ★ 内嵌弹幕同步：video.vue 弹幕引擎在组件内不可见（会被 .ov 盖住），
-    //   页面根层弹幕直接共享播放器 activeDanmakus 的响应式引用——
-    //   video.vue 已改为原地更新（splice/push 不换数组），位置/透明度变化经响应式
-    //   自动驱动本层重渲染，这里只以 100ms 低频处理 开关/重置 的引用切换。
+    //   页面根层弹幕每 33ms 从播放器实例拷贝渲染数据（弹幕开关/显隐也在播放器上）。
     startBiliDanmakuSync: function () {
       var self = this;
       self.stopBiliDanmakuSync();
       self.biliDanmakuTimer = setInterval(function () {
         var vp = self.$refs.videoPlayer;
-        if (!vp || !vp.danmakuOn || !vp.hasDanmaku) {
-          if (self.biliDanmakuItems.length) self.biliDanmakuItems = [];
-          return;
-        }
+        if (!vp) { if (self.biliDanmakuItems.length) self.biliDanmakuItems = []; return; }
+        if (!vp.danmakuOn || !vp.hasDanmaku || vp.danmakuBackend === 'drm_overlay' || vp.isDarkMode || vp.showEndScreen) { if (self.biliDanmakuItems.length) self.biliDanmakuItems = []; return; }
         var items = vp.activeDanmakus || [];
-        if (self.biliDanmakuItems !== items) self.biliDanmakuItems = items;
-      }, 100);
+        self.biliDanmakuItems = items.slice();
+      }, 33);
     },
     stopBiliDanmakuSync: function () {
       if (this.biliDanmakuTimer) { clearInterval(this.biliDanmakuTimer); this.biliDanmakuTimer = null; }
       this.biliDanmakuItems = [];
     },
-    // ★ 打开详情时预载评论区（限流：只保留最近一次请求的结果，防止详情快速切换时
-    //   多个评论响应在同一窗口内到达、数组反复增长导致图片节点/解码器堆积 OOM）
+    // ★ 打开详情时预载评论区
     prepareComments: function (v) {
       var oid = (v && v.aid) || (v && v.bvid ? this.bv2av(v.bvid) : 0);
       this.commentsOid = oid;
-      this.commentsLoadGeneration = (this.commentsLoadGeneration || 0) + 1;
       if (oid && this.Fetch) {
         this.loadComments(true);
       } else {
@@ -3312,7 +3194,10 @@ export default {
     },
 
     updateCardLayout: function () {
-      var w = 0;
+      // 卡片是设计坐标样式（viewport DESIGN_W），横向数学一律用设计宽度；
+      // 物理分辨率转换为设计高度。X5 上物理宽 800 若混进设计
+      // 数学，卡片会被再放大 1.25 倍导致 4 列溢出屏幕。
+      var w = DESIGN_W;
       try {
         var shell = this.shell || null;
         if (!shell && this.bridge && this.bridge.Shell) shell = this.bridge.Shell;
@@ -3322,8 +3207,8 @@ export default {
           if (size && size.width && size.height) {
             var sw = Number(size.width) || 0;
             var sh = Number(size.height) || 0;
-            w = Math.max(sw, sh);
-            this.screenHeight = Math.min(sw, sh);
+            this.screenPhysicalWidth = Math.max(sw, sh);
+            this.screenHeight = Math.min(sw, sh) * DESIGN_W / this.screenPhysicalWidth;
           }
         }
       } catch (e) {}
@@ -3331,11 +3216,11 @@ export default {
       if (!w) {
         try { if (typeof window !== 'undefined' && window.innerWidth) w = Number(window.innerWidth) || 0; } catch (e) {}
       }
-      if (!w) w = 960;
+      if (!w) w = DESIGN_W;
 
       this.screenWidth = w;
 
-      var columns = 4;
+      var columns = 3;
       var appPaddingX = 8;
       var railWidth = 56;
       var railMarginRight = 6;
@@ -3355,7 +3240,7 @@ export default {
       var w = Number(this.cardWidth) || 0;
       if (!w) w = 200;
       var cardGap = 8;
-      var mr = (i >= 3) ? 0 : cardGap;
+      var mr = (i >= 2) ? 0 : cardGap;
       return { width: w + 'px', marginRight: mr + 'px' };
     },
 
@@ -3902,7 +3787,7 @@ export default {
                 duration: v.duration_text || ''
               });
             }
-            
+
             if (data.data.offset) st.offset = data.data.offset;
             var hasMore = !!data.data.has_more;
 
@@ -4106,10 +3991,10 @@ export default {
       if (!this.Fetch) return;
       var self = this;
       self.isLoading = true; self.videos = []; self.tipText = '加载收藏夹...';
-      
+
       var mid = this.userInfo.mid || (this.credentials ? this.credentials.dedeuserid : '');
       var url = 'https://api.bilibili.com/x/v3/fav/folder/created/list-all?up_mid=' + mid;
-      
+
       var p = self.Fetch.fetch(url, { method: 'GET', timeout: 15, headers: self.getBiliHeaders() });
       p.then(function (res) {
         var raw = self.resText(res);
@@ -4151,7 +4036,7 @@ export default {
       if (!isAppend) { self.videos = []; self.tipText = '加载中...'; }
 
       var url = 'https://api.bilibili.com/x/v3/fav/resource/list?media_id=' + media_id + '&pn=' + st.page + '&ps=20&keyword=&order=mtime&type=0&tid=0&platform=web';
-      
+
       var p = self.Fetch.fetch(url, { method: 'GET', timeout: 15, headers: self.getBiliHeaders() });
       p.then(function (res) {
         var raw = self.resText(res);
@@ -4168,8 +4053,8 @@ export default {
               return { bvid: v.bvid, aid: v.id, title: v.title,
                        cover: self.fixCover(v.cover || ''),
                        author: upper.name || '', author_mid: upper.mid || '',
-                       play: v.cnt_info ? v.cnt_info.play : 0, 
-                       danmaku: v.cnt_info ? v.cnt_info.danmaku : 0, 
+                       play: v.cnt_info ? v.cnt_info.play : 0,
+                       danmaku: v.cnt_info ? v.cnt_info.danmaku : 0,
                        duration: v.duration };
             });
             var hasMore = !!data.data.has_more;
@@ -4472,7 +4357,7 @@ export default {
         self.tipText = '';
       }).catch(function (err) { self.tipText = err.message || String(err); });
     },
-    
+
     closeBangumi: function () {
       this.currentBangumi = null;
       if (this.prevTabBeforeBangumi) {
@@ -4537,7 +4422,6 @@ export default {
     // ★ 新增：播放番剧分集
     playBangumiEp: function (v) {
       var self = this;
-      var reqGen = self.playRequestGen;  // ★ 同 playBiliVideo：异步完成后校验代数
       var body = {};
       if (v.ep_id) body.ep_id = Number(v.ep_id);
       if (v.cid) body.cid = Number(v.cid);
@@ -4560,11 +4444,6 @@ export default {
           return;
         }
         var playUrl = data.data.play_url;
-        // ★ 代数校验：详情已关闭/已切换 → 丢弃迟到的播放启动
-        if (reqGen !== self.playRequestGen) {
-          try { console.warn('[bili-embed] drop stale bangumi play start, gen ' + reqGen + '->' + self.playRequestGen); } catch (e) {}
-          return;
-        }
         self.videoUrl = playUrl;
 
         // 番剧弹幕用 cid 取（复用已有 xml 接口）
@@ -4605,7 +4484,7 @@ export default {
       var pi = pageIndex || 0;
       var bvid = v.bvid;
       var aid = v.aid || (bvid ? self.bv2av(bvid) : 0);
-      
+
       var p = self.Fetch.fetch('https://api.bilibili.com/x/player/pagelist?bvid=' + bvid, { method: 'GET', timeout: 5, headers: self.getBiliHeaders() });
       p.then(function(res) {
         var raw = self.resText(res);
@@ -4617,7 +4496,7 @@ export default {
             cid = pg ? pg.cid : 0;
           }
         } catch(e) {}
-        
+
         var csrf = self.getCsrf();
         var hbBody = 'aid=' + aid + '&bvid=' + bvid + '&cid=' + cid + '&type=3&dt=2&played_time=1&real_played_time=1&realtime=1&play_type=1&csrf=' + csrf + '&spmid=333.788.0.0';
         self.Fetch.fetch('https://api.bilibili.com/x/click-interface/web/heartbeat', {
@@ -4635,9 +4514,6 @@ export default {
       var bvid = v.bvid;
       var pageIndex = self.pendingPageIndex || 0;
       self.pendingPageIndex = 0;  // 用后即重置，避免后续普通播放沿用分P索引
-      // ★ 捕获请求代数：拉地址是异步的（数秒），期间用户可能关弹窗/切推荐/开新详情；
-      //   完成时若代数已变，说明本次播放上下文已作废，必须丢弃（否则把旧流挂进新详情）
-      var reqGen = self.playRequestGen;
 
       self.reportHeartbeat(v, pageIndex);
 
@@ -4675,11 +4551,6 @@ export default {
         var total = 3;
 
         var onAllDone = function () {
-          // ★ 代数校验：用户已离开发起时的详情 → 丢弃迟到的播放启动（设备重启/卡死防御）
-          if (reqGen !== self.playRequestGen) {
-            try { console.warn('[bili-embed] drop stale play start, bvid=' + (bvid || '') + ' gen ' + reqGen + '->' + self.playRequestGen); } catch (e) {}
-            return;
-          }
           try { console.warn('[bili-dm] context write, danmakus=' + (danmakus ? danmakus.length : 0) + ' pages=' + (pages ? pages.length : 0)); } catch (e) {}
           self.writePlayerContext(v, danmakus, related, pages, pageIndex, playUrl);
           var extraOpts = null;
@@ -4825,12 +4696,6 @@ export default {
       if (!this.Fetch || !this.commentsOid) return;
       var self = this;
       if (reset) {
-        // ★ 新的 reset 请求作废在途旧请求（代数 +1）并接管 loading 标志，
-        //   否则旧请求挂着 loading、新请求被 early-return 挡掉、旧响应又被 stale 丢弃 → 永久加载中
-        if (this.commentsLoading) {
-          this.commentsLoadGeneration = (this.commentsLoadGeneration || 0) + 1;
-          this.commentsLoading = false;
-        }
         this.commentsNext = 0;
         this.commentsOffset = '';
         this.comments = [];
@@ -4840,20 +4705,9 @@ export default {
       }
       if (this.commentsEnd || this.commentsLoading) return;
       this.commentsLoading = true;
-      // ★ 请求代数：发起时捕获，响应到达时校验。旧详情的迟到响应/旧模式的重复响应
-      //   直接丢弃，不 push 进数组（详情快速连切时防评论数组叠加 → 图片节点爆炸 OOM）
-      var reqOid = this.commentsOid;
-      var reqMode = this.commentsMode;
-      var reqGen = (this.commentsLoadGeneration || 0);
-      var stale = function () {
-        return reqGen !== (self.commentsLoadGeneration || 0)
-          || reqOid !== self.commentsOid
-          || reqMode !== self.commentsMode;
-      };
 
       // 统一处理响应（新旧两个接口结构一致：replies / top_replies / cursor）
       var handleData = function (d) {
-        if (stale()) return;
         self.commentsLoading = false;
         if (!d || d.code !== 0 || !d.data) { self.commentsMsg = '评论加载失败'; return; }
         if (reset && Array.isArray(d.data.top_replies)) {
@@ -4874,7 +4728,6 @@ export default {
         self.commentsEnd = !!(cursor.is_end || (typeof cursor.next !== 'number' && !hasNextOffset));
       };
       var handleError = function () {
-        if (stale()) return;
         self.commentsLoading = false;
         self.commentsMsg = '评论加载失败';
       };
@@ -5066,7 +4919,7 @@ export default {
       $falcon.on('tools_video', self.playerEventHandler);
 
       // 打开播放器
-      var opts = { path: playUrl, title: v.title || '' };
+      var opts = { path: playUrl, title: v.title || '', durationMs: self.videoDurationMs(v, null) };
       if (extraOpts && typeof extraOpts === 'object') {
         for (var k in extraOpts) { if (extraOpts.hasOwnProperty(k)) opts[k] = extraOpts[k]; }
       }
@@ -5122,7 +4975,7 @@ export default {
       if (!v || !v.bvid || !this.Fetch || typeof this.Fetch.fetch !== 'function') return;
       var self = this;
       self.videoUrl = '获取下载地址...';
-      
+
       var p = self.Fetch.fetch(self.baseUrl + '/bili/video/url/' + v.bvid, { method: 'GET', timeout: 15 });
       if (!p || typeof p.then !== 'function') {
         self.videoUrl = 'Fetch 模块不支持 Promise';
@@ -5131,10 +4984,10 @@ export default {
 
       p.then(function (res) {
         if (!res.ok) { self.videoUrl = 'HTTP ' + res.status; return; }
-        
+
         var rawText = '';
         try { rawText = self.resText(res); } catch (e) { rawText = ''; }
-        
+
         var data = null;
         try {
           data = typeof rawText === 'object' ? rawText : JSON.parse(rawText);
@@ -5144,23 +4997,23 @@ export default {
         }
 
         if (!data || data.code !== 1 || !data.data) { self.videoUrl = '无法获取下载地址'; return; }
-        
+
         var directUrl = '';
         try { directUrl = self.pickDirectVideoUrl(data.data); } catch (e) { directUrl = ''; }
         if (!directUrl) { self.videoUrl = '无法获取直链下载地址'; return; }
-        
+
         var playUrl = directUrl;
         try { playUrl = self.buildBiliProxyDownloadUrl(directUrl) || directUrl; } catch (e) {}
-        
+
         var name = 'video';
         try { name = self.safeName(v.title || v.bvid); } catch (e) {}
-        
+
         var dir = self.localBase + '/' + v.bvid;
-        
+
         var coverUrl = '';
         try { coverUrl = self.fixCover(v.cover || ''); } catch (e) {}
         if (coverUrl && coverUrl.indexOf('http') !== 0) coverUrl = '';
-        
+
         var taskPayload = {
           v: v,
           localMeta: {
@@ -5335,13 +5188,6 @@ export default {
     this.stopBackgroundAudioInfoPolling();
     this.removePlayerListener();
     this.clearPendingRelatedTimer();
-    // ★ 页面销毁兜底：停弹幕同步/控制栏定时器/Tab 延迟定时器，
-    //   并尽力停掉原生单例 Video（video-player 子组件 beforeDestroy 会 release，双保险）
-    this.stopBiliDanmakuSync();
-    this.cleanupSaveHandle(); // qqbot 同款查看器：退出页面时停掉保存轮询
-    if (this.bCtrlHideTimer) { clearTimeout(this.bCtrlHideTimer); this.bCtrlHideTimer = null; }
-    if (this.detailTabDeferTimer) { clearInterval(this.detailTabDeferTimer); this.detailTabDeferTimer = null; }
-    try { if (this.videoPlayer && this.videoPlayer.stop) this.videoPlayer.stop(); } catch (e) {}
   }
 };
 </script>
@@ -5350,13 +5196,13 @@ export default {
 .app { width: 100%; height: 100%; background-color: #000000; flex-direction: row; padding: 0 4px 0 0; }
 .startup-cover { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: #1c1c1e; z-index: 9999; justify-content: center; align-items: center; }
 .startup-icon { width: 80px; height: 80px; transition-property: transform; transition-duration: 300ms; transition-timing-function: cubic-bezier(0.175, 0.885, 0.32, 1.275); }
-.rail { width: 56px; background-color: #1c1c1e; margin-right: 6px; padding: 20px 0; align-items: center; justify-content: center; }
+.rail { width: 56px; background-color: #1c1c1e; margin-right: 6px; padding: 6px 0; align-items: center; justify-content: center; }
 .rail-sp { flex: 1; }
 
-.nav-item { width: 56px; height: 50px; justify-content: center; align-items: center; margin-bottom: 12px; }
-.nav-icon-box { width: 34px; height: 34px; position: relative; margin-bottom: 0px; }
-.nav-icon { width: 34px; height: 34px; position: absolute; top: 0; left: 0; transition-property: opacity; transition-duration: 300ms; transition-timing-function: ease-in-out; }
-.nav-text-box { position: relative; width: 56px; height: 14px; align-items: center; justify-content: center; }
+.nav-item { width: 56px; height: 44px; justify-content: center; align-items: center; margin-bottom: 4px; flex-shrink: 0; }
+.nav-icon-box { width: 28px; height: 28px; position: relative; margin-bottom: 0px; }
+.nav-icon { width: 28px; height: 28px; position: absolute; top: 0; left: 0; transition-property: opacity; transition-duration: 300ms; transition-timing-function: ease-in-out; }
+.nav-text-box { position: relative; width: 56px; height: 12px; align-items: center; justify-content: center; }
 .nav-text { font-size: 10px; font-weight: 500; color: #9FA2AA; position: absolute; top: 0; transition-property: opacity; transition-duration: 300ms; transition-timing-function: ease-in-out; }
 .nav-text-active { color: #CE4E7B; }
 
@@ -5696,21 +5542,13 @@ export default {
 .cm-foot-txt { color: #636366; font-size: 12px; }
 .cm-more { background-color: #2c2c2e; border-radius: 8px; margin-top: 8px; }
 .cm-more-txt { color: #0a84ff; font-weight: 500; }
-/* ========== 评论区图片查看器（qqbot 同款） ========== */
-/* 查看器整体 absolute 挂在 .ov 内（全屏 = .ov 的边界），不额外占悬浮视图名额 */
-.image-viewer-overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; justify-content: center; align-items: center; z-index: 40000; }
-.iv-bg-layer { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 1; background-color: rgba(10, 11, 14, 0.94); }
-.iv-preview-area { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 10; justify-content: center; align-items: center; }
-.iv-preview-scroll { justify-content: flex-start; align-items: center; }
-.iv-preview-canvas { justify-content: flex-start; align-items: center; }
-.image-viewer-img { background-color: transparent; }
-.iv-controls-left { position: absolute; top: 0; bottom: 0; left: 8px; width: 64px; z-index: 20; flex-direction: column; align-items: center; justify-content: flex-start; padding-top: 14px; }
-.iv-zoom-btn { width: 48px; height: 48px; border-radius: 12px; justify-content: center; align-items: center; margin-top: 8px; margin-bottom: 8px; background-color: #1a1b1f; }
-.iv-btn-icon { width: 22px; height: 22px; }
-.iv-save-btn { position: absolute; right: 40px; bottom: 40px; height: 32px; background-color: #2c3036; padding-left: 14px; padding-right: 14px; border-radius: 6px; justify-content: center; align-items: center; z-index: 20; }
-.iv-save-txt { color: #f3f4f6; font-size: 12px; }
-.iv-error-box { justify-content: center; align-items: center; }
-.iv-error-txt { color: #9da3ad; font-size: 14px; }
+.comment-image-viewer { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background-color: transparent; z-index: 40000; justify-content: center; align-items: center; }
+.comment-image-viewer-backdrop { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(0,0,0,0.94); z-index: 40001; }
+.comment-image-viewer-img { position: absolute; z-index: 40002; }
+.comment-image-viewer-error { position: absolute; left: 0; right: 0; top: 0; bottom: 0; z-index: 40002; justify-content: center; align-items: center; }
+.comment-image-viewer-error-txt { color: #ffffff; font-size: 15px; }
+.comment-image-viewer-close { position: absolute; top: 10px; right: 14px; width: 36px; height: 36px; border-radius: 18px; background-color: rgba(44,44,46,0.92); justify-content: center; align-items: center; z-index: 40003; }
+.comment-image-viewer-close-txt { color: #ffffff; font-size: 24px; font-weight: 500; }
 
 /* ===== 分P列表 ===== */
 .pages-list { padding-bottom: 6px; }

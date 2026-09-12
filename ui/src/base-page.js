@@ -16,6 +16,90 @@ function _collectFalconEventIds(name, callback)
 }
 
 import { AUTH_LOGIN_URL } from './res/base.js';
+import { onPageEnter } from './res/gate.js';
+import * as screenKit from './res/screen.js';
+
+// Fetch 模块周期更新（__update）的引用计数管理。旧版 fanqie 等页面通过
+// acquireFetchUpdater/releaseFetchUpdater 在页面生命周期内保持 Fetch 定时刷新。
+const fetchUpdateEntries = []
+
+function normalizeFetchUpdateMs(ms) {
+  var n = parseInt(ms, 10)
+  if (isNaN(n) || n < 16) return 32
+  return n
+}
+
+function findFetchUpdateEntry(fetchModule) {
+  for (var i = 0; i < fetchUpdateEntries.length; i++) {
+    if (fetchUpdateEntries[i].fetchModule === fetchModule) {
+      return fetchUpdateEntries[i]
+    }
+  }
+  return null
+}
+
+function startFetchUpdateTimer(entry) {
+  if (!entry || !entry.fetchModule || typeof entry.fetchModule.__update !== 'function') return
+  if (entry.timer) clearInterval(entry.timer)
+  entry.timer = setInterval(function () {
+    try {
+      entry.fetchModule.__update()
+    } catch (err) {
+      DEBUG && console.log('[FetchUpdater]', err)
+    }
+  }, entry.intervalMs)
+}
+
+export function acquireFetchUpdater(fetchModule, intervalMs) {
+  if (!fetchModule || typeof fetchModule.__update !== 'function') return null
+
+  var nextMs = normalizeFetchUpdateMs(intervalMs)
+  var entry = findFetchUpdateEntry(fetchModule)
+  if (!entry) {
+    entry = {
+      fetchModule: fetchModule,
+      intervalMs: nextMs,
+      callerIntervals: [],
+      refCount: 0,
+      timer: null
+    }
+    fetchUpdateEntries.push(entry)
+  } else if (nextMs < entry.intervalMs) {
+    entry.intervalMs = nextMs
+    if (entry.timer) startFetchUpdateTimer(entry)
+  }
+
+  entry.refCount += 1
+  entry.callerIntervals.push(nextMs)
+  if (!entry.timer) startFetchUpdateTimer(entry)
+
+  return { fetchModule: fetchModule, intervalMs: nextMs }
+}
+
+export function releaseFetchUpdater(token) {
+  if (!token || !token.fetchModule) return
+
+  for (var i = 0; i < fetchUpdateEntries.length; i++) {
+    var entry = fetchUpdateEntries[i]
+    if (entry.fetchModule !== token.fetchModule) continue
+
+    entry.refCount -= 1
+    var idx = entry.callerIntervals.indexOf(token.intervalMs)
+    if (idx !== -1) entry.callerIntervals.splice(idx, 1)
+
+    if (entry.refCount <= 0) {
+      if (entry.timer) clearInterval(entry.timer)
+      fetchUpdateEntries.splice(i, 1)
+    } else if (entry.callerIntervals.length > 0) {
+      var newMin = Math.min.apply(null, entry.callerIntervals)
+      if (newMin > entry.intervalMs) {
+        entry.intervalMs = newMin
+        startFetchUpdateTimer(entry)
+      }
+    }
+    return
+  }
+}
 
 class PageRes extends $falcon.Page {
   constructor() {
@@ -115,19 +199,19 @@ export class BasePage extends PageRes {
       let bridge = null;
       try { bridge = require('bridge'); } catch (e) {}
       if (!bridge && typeof globalThis.bridge !== 'undefined') bridge = globalThis.bridge;
-      
+
       const Dbase = bridge ? (bridge.Datas || bridge.Dbase || (bridge.default && (bridge.default.Datas || bridge.default.Dbase))) : null;
       const FetchModule = bridge ? (bridge.Fetch || (bridge.default && bridge.default.Fetch)) : null;
-      
+
       if (!Dbase || !FetchModule) return null;
-      
+
       const session = Dbase.read('sys_login_session');
       if (!session || !session.id || !session.pw) return null;
-      
+
       // 提取 QQ 号
       const account = String(session.id).replace('@qq.com', '').trim();
       const password = session.pw;
-      
+
       const res = await FetchModule.fetch(AUTH_LOGIN_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -135,12 +219,12 @@ export class BasePage extends PageRes {
         timeout: 15,
         verifySSL: false
       });
-      
+
       let data = null;
       try { data = res.json(); } catch(e) {
         try { data = JSON.parse(res.text()); } catch(e2) {}
       }
-      
+
       if (data && data.code === 1 && data.cookie) {
         session.cookie = data.cookie;
         Dbase.write('sys_login_session', session);
@@ -159,6 +243,8 @@ export class BasePage extends PageRes {
   onLoad(options) {
     super.onLoad(options)
     this.options = options
+    // 页面身份鉴权（自动）：受保护页面校验一次性上下文令牌，未授权自动退回桌面
+    onPageEnter(this)
   }
 
   /**
@@ -169,6 +255,8 @@ export class BasePage extends PageRes {
   onNewOptions(options) {
     super.onNewOptions(options)
     this.options = options
+    // 重新进入也重新鉴权（navTo 再次启动页面时走这里）
+    onPageEnter(this)
     if (this.$root && this.$root.onNewOptions) {
       this.$root.onNewOptions(options)
     }
@@ -217,6 +305,9 @@ export class BasePage extends PageRes {
     try {
       Vue.prototype.$workspace = globalThis.$workspace
       Vue.prototype.$appid = globalThis.$appid
+      // 屏幕坐标系唯一出口: designHeight() 纵向预算 / getScreen() 物理尺寸 /
+      // designToPhysical() 原生层换算, 用法见 res/screen.js 头注释.
+      Vue.prototype.$screen = screenKit
     } catch (err) {
       DEBUG && console.log(err)
     }

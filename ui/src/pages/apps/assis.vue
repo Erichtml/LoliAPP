@@ -1,27 +1,32 @@
 <template>
   <div class="app">
+    <div v-if="linkToast" class="link-toast">
+      <text class="link-toast-t">链接已复制</text>
+    </div>
     <!-- 中间：聊天主区 -->
     <div class="chat-zone">
       <div class="chat-shell">
         <div class="side-toolbar">
           <div class="side-tool-btn side-tool-btn-history" @click="toggleHistoryPanel">
-            <image class="side-tool-icon" :src="require('../../res/assis/history.png')" resize="contain"></image>
+            <text class="side-tool-btn-t" style="color: #b388ff; font-weight: bold;">历</text>
           </div>
           <div class="side-tool-btn side-tool-btn-guide" @click="openGuideDrawer">
-            <image class="side-tool-icon" :src="require('../../res/assis/guide.png')" resize="contain"></image>
+            <text class="side-tool-btn-t" style="color: #b388ff; font-weight: bold;">导</text>
+          </div>
+          <div class="side-tool-btn side-tool-btn-preset" @click="showPresetPanel = true">
+            <text class="side-tool-btn-t" style="color: #00e676; font-weight: bold;">预</text>
           </div>
           <div class="side-tool-btn side-tool-btn-settings" @click="showSettings = true">
-            <image class="side-tool-icon" :src="require('../../res/assis/settings.png')" resize="contain"></image>
+            <text class="side-tool-btn-t" style="color: #ffd54f; font-weight: bold;">设</text>
           </div>
           <div class="side-tool-btn side-tool-btn-new" @click="createNewChat()">
-            <image class="side-tool-icon" :src="require('../../res/assis/new_chat.png')" resize="contain"></image>
+            <text class="side-tool-btn-t">+</text>
           </div>
           <div class="side-tool-btn side-tool-btn-search" @click="openSearch">
             <text class="side-tool-btn-t" style="color: #80d8ff; font-weight: bold;">搜</text>
           </div>
         </div>
         <div class="chat-content">
-          <div class="chat-main">
             <scroller class="msg-scroll" ref="msgScroll">
               <div v-if="messages.length === 0" class="welcome">
                 <text class="welcome-t1">千问助学</text>
@@ -37,7 +42,7 @@
               </div>
 
               <div class="msg-list">
-                <div v-for="(msg, mi) in messages" :key="getMessageNodeKey(msg, mi)"
+                <div v-for="(msg, mi) in messageViews" :key="getMessageNodeKey(msg, mi)"
                      :ref="'msgNode'+mi"
                      :class="['msg-row', msg.role === 'user' ? 'msg-row-r' : 'msg-row-l']">
                     <div :class="['msg-bbl', msg.role === 'user' ? 'bbl-u' : 'bbl-a']"
@@ -56,7 +61,7 @@
                       </template>
                     </div>
                     <div class="msg-content">
-                      <template v-for="(block, bi) in getParsedMessageBlocks(msg)">
+                      <template v-for="(block, bi) in msg.parsedBlocks">
                         <div v-if="block.type === 'line'" :key="'bl'+bi"
                              :style="block.indent ? 'padding-left: ' + (block.indent * 16) + 'px;' : ''"
                              :class="['msg-line', 'msg-line-' + block.variant, block.role === 'user' ? 'msg-line-u' : 'msg-line-a']">
@@ -104,8 +109,15 @@
                         </div>
                         <div v-else-if="block.type === 'hr'" :key="'bh'+bi" class="msg-hr"></div>
                         <div v-else-if="block.type === 'code'" :key="'bc'+bi" class="msg-code-block">
+                          <text v-if="block.lang" class="msg-code-lang">{{ block.lang }}</text>
                           <text :class="['msg-code-text', block.role === 'user' ? 'msg-code-text-u' : 'msg-code-text-a']">{{ block.text }}</text>
                         </div>
+                        <div v-else-if="block.type === 'table'" :key="'bt'+bi" class="msg-table">
+                          <div v-for="(row, ri) in block.allRows" :key="'tr'+ri" :class="['msg-table-row', ri === 0 ? 'msg-table-head' : '']">
+                            <text v-for="(cell, ci) in row" :key="'tc'+ri+'-'+ci" :class="['msg-table-cell', ri === 0 ? 'msg-table-cell-h' : 'msg-table-cell-b']">{{ cell }}</text>
+                          </div>
+                        </div>
+                        <image v-else-if="block.type === 'image'" :key="'bi'+bi" class="msg-img" :src="block.src" resize="cover"></image>
                         <div v-else-if="block.type === 'latex_block'" :key="'bx'+bi+'-'+getLatexRenderKey(block.value, 'block')" class="msg-latex-wrap msg-latex-block">
                           <latex class="msg-latex"
                                  :key="getLatexRenderKey(block.value, 'block')"
@@ -116,9 +128,7 @@
                           <text class="msg-mcq-q">{{ block.question }}</text>
                           <div class="msg-mcq-opts">
                             <div v-for="(opt, oi) in block.options" :key="'opt'+oi" class="msg-mcq-opt" @click="quickSend(opt.label + '. ' + opt.text)">
-                              <div class="msg-mcq-opt-label-wrap">
-                                <text class="msg-mcq-opt-label">{{ opt.label }}</text>
-                              </div>
+                              <text class="msg-mcq-opt-label">{{ opt.label }}</text>
                               <text class="msg-mcq-opt-text">{{ opt.text }}</text>
                             </div>
                           </div>
@@ -140,9 +150,8 @@
               </div>
               <div ref="bottomAnchor" style="height: 120px;"></div>
             </scroller>
-          </div>
-          <!-- 输入栏（可收纳成球） -->
-          <div class="input-bar-wrap" v-if="!inputBarCollapsed">
+          <!-- 输入栏 -->
+          <div class="input-bar-wrap">
             <div class="img-preview-bar" v-if="pendingImages.length > 0">
               <div v-for="(img, ii) in pendingImages" :key="'pimg-'+ii" class="img-preview-item">
                 <image class="img-preview-thumb" :src="img"></image>
@@ -152,17 +161,17 @@
               </div>
             </div>
             <div class="input-bar">
-              <div :class="['think-lv', 'think-lv-' + thinkingLevel]" @click="toggleThinking">
-                <text :class="['think-lv-t', thinkingLevel === 'off' ? 'think-lv-t-off' : '']">思考·{{ thinkingLevelText }}</text>
+              <div class="thinking-toggle thinking-toggle-inline" @click="toggleThinking">
+                <text class="thinking-toggle-label">思考</text>
+                <div :class="['toggle', thinkingEnabled ? 'toggle-on' : 'toggle-off']">
+                  <div :class="['toggle-thumb', thinkingEnabled ? 'toggle-thumb-on' : '']"></div>
+                </div>
               </div>
               <div class="inp-field" @click="openKeyboard('input')">
-                <text class="inp-ph" v-if="!inputText">{{ editingIndex !== null ? '正在修改提问...' : '输入问题' }}</text>
+                <text class="inp-ph" v-if="!inputText">{{ editingIndex !== null ? '正在修改提问...' : '输入你的问题或教材内容...' }}</text>
                 <text class="inp-val" v-if="inputText">{{ inputText }}</text>
               </div>
               <div class="inp-btns">
-                <div class="ibtn" @click="collapseInputBar" v-if="!isLoading">
-                  <text class="ibtn-t stow-t">收</text>
-                </div>
                 <div class="ibtn" @click="openGallery">
                   <text class="ibtn-t">图片</text>
                 </div>
@@ -180,11 +189,6 @@
                 </div>
               </div>
             </div>
-          </div>
-          <!-- 收纳后的悬浮球 -->
-          <div class="input-ball" v-if="inputBarCollapsed" @click="expandInputBar">
-            <text class="input-ball-t">✎</text>
-            <div class="input-ball-dot" v-if="isLoading"></div>
           </div>
         </div>
       </div>
@@ -216,7 +220,7 @@
             <text class="cl-preview">{{ chat.lastMsg || '...' }}</text>
           </div>
           <div class="cl-del" @click="deleteChat(chat)">
-            <text class="cl-del-t" style="pointer-events: none;">×</text>
+            <text class="cl-del-t">×</text>
           </div>
         </div>
         <div v-if="chatList.length === 0" class="side-empty">
@@ -263,6 +267,9 @@
               <text class="ops-abtn-t-red">抹除</text>
             </div>
           </div>
+          <div class="ops-fork-btn" @click="saveAsPreset(selectedMsgIndex)">
+            <text class="ops-fork-t">★ 截止到此消息保存为预设</text>
+          </div>
           <div class="ops-fork-btn" @click="forkChatAtSelected">
             <text class="ops-fork-t">↳ 截到此处创建副本</text>
           </div>
@@ -280,7 +287,7 @@
       </div>
     </div>
 
-    <!-- 设置悬浮卡片 -->
+    <!-- 预设选择悬浮卡片 -->
     <div class="modal-mask" v-if="showSettings">
       <div class="modal-card modal-card-settings">
         <text class="modal-title">设置</text>
@@ -312,24 +319,6 @@
               <div :class="['toggle-thumb', reasoningDisplayEnabled ? 'toggle-thumb-on' : '']"></div>
             </div>
           </div>
-          <div class="settings-item" @click="toggleMcd">
-            <div class="settings-item-copy">
-              <text class="settings-item-title">麦当劳MCP</text>
-              <text class="settings-item-desc">{{ mcdEnabled ? '已开启，使用下方本机 Token' : '已关闭，未配置时走普通对话' }}</text>
-            </div>
-            <div :class="['toggle', mcdEnabled ? 'toggle-on' : 'toggle-off']">
-              <div :class="['toggle-thumb', mcdEnabled ? 'toggle-thumb-on' : '']"></div>
-            </div>
-          </div>
-          <div class="settings-item" @click="openKeyboard('mcdToken')">
-            <div class="settings-item-copy">
-              <text class="settings-item-title">MCP Token</text>
-              <text class="settings-item-desc">open.mcd.cn/mcp 获取，仅保存在本机</text>
-            </div>
-            <div class="settings-value-chip">
-              <text class="settings-value-chip-t">{{ mcdTokenMasked }}</text>
-            </div>
-          </div>
         </scroller>
         <div class="modal-footer">
           <div class="modal-btn" @click="showSettings = false">
@@ -338,6 +327,39 @@
         </div>
       </div>
     </div>
+
+    <!-- 预设选择悬浮卡片 -->
+    <div class="modal-mask" v-if="showPresetPanel">
+      <div class="modal-card">
+        <text class="modal-title">预设上下文</text>
+        <scroller class="modal-body">
+          <div :class="['mdl-item', currentPresetName === '' ? 'mdl-active' : '']"
+               style="height: 40px;"
+               @click="selectPreset('')">
+            <text :class="['mdl-name', currentPresetName === '' ? 'text-accent' : '']">（空）</text>
+          </div>
+          <div v-for="(p, pi) in presets" :key="'pre-'+pi"
+               :class="['mdl-item', currentPresetName === p.name ? 'mdl-active' : '']"
+               style="height: 40px; flex-direction: row; align-items: center; justify-content: space-between;">
+            <div style="flex: 1; height: 40px; justify-content: center;" @click="selectPreset(p.name)">
+              <text :class="['mdl-name', currentPresetName === p.name ? 'text-accent' : '']">{{ p.name }}</text>
+            </div>
+            <div class="cl-del" @click="deletePreset(pi)">
+              <text class="cl-del-t">×</text>
+            </div>
+          </div>
+          <div v-if="presets.length === 0" style="padding: 20px; align-items: center;">
+            <text style="color: #8e8e93; font-size: 14.4px;">暂无预设，选中消息后可保存</text>
+          </div>
+        </scroller>
+        <div class="modal-footer">
+          <div class="modal-btn" @click="showPresetPanel = false">
+            <text class="modal-btn-t">关闭</text>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
     <!--搜索工具面板 -->
     <div class="search-ov" v-if="showSearchPanel" @click.self="showSearchPanel = false">
       <div class="search-pn">
@@ -376,14 +398,18 @@
         </scroller>
       </div>
     </div>
+  </div>
 </template>
 
 <script>
-import { openKeyboard, API_BASE_URL } from '../../res/base.js';
+import { chatSharedMixin } from '../../res/chat-shared.js';
+import { openKeyboard, API_BASE_URL, AI_ASSIS_FALLBACK_API_BASE } from '../../res/base.js';
+import { parseMdContent } from '../../res/md-blocks.js';
 import { clearDesktopActivity, markDesktopActivity } from '../../res/activity-status.js';
-import { aiAssisMixin, aiAssisEditMessage, aiAssisDeleteMessage, aiAssisSetThinkingEnabled, aiAssisSetThinkingLevel, aiAssisSetReasoningDisplayEnabled, aiAssisSetRetention, aiAssisSetMcd, aiAssisCreateChatWithMessages, aiAssisGetState, aiAssisGetRev, aiAssisGetChatRun } from '../../res/other.js';
+import { aiAssisMixin, aiAssisEditMessage, aiAssisDeleteMessage, aiAssisSetThinkingEnabled, aiAssisSetReasoningDisplayEnabled, aiAssisSetRetention, aiAssisSetCurrentPresetName, aiAssisSavePresetFromChat, aiAssisDeletePresetByIndex, aiAssisCreateChatWithMessages, aiAssisGetState, aiAssisGetRev, aiAssisGetChatRun } from '../../res/other.js';
 
 export default {
+  mixins: [chatSharedMixin],
   mixins: [aiAssisMixin],
   onShow: function() {
     markDesktopActivity(this, 'apps_assis');
@@ -399,9 +425,10 @@ export default {
     return {
       storageKey: 'ai_assis_history',
       loginSessionKey: 'sys_login_session',
-      fixedApiBase: 'https://ai.loliyo.cc/v1',
+      fixedApiBase: AI_ASSIS_FALLBACK_API_BASE,
       fixedSearchApiBase: 'https://api.loliyc.com',
-      flashModel: 'qwen3.8-flash',
+      flashModel: 'qwen3.6-plus',
+      plusModel: 'qwen3.7-plus',
       bridge: null,
       Fetch: null,
       Dbase: null,
@@ -421,11 +448,9 @@ export default {
       totalRetention: -1,
       cotRetention: -1,
       thinkingEnabled: false,
-      thinkingLevel: 'off',
-      inputBarCollapsed: false,
       presets: [],
       currentPresetName: '',
-      apiBase: 'https://ai.loliyo.cc/v1',
+      apiBase: AI_ASSIS_FALLBACK_API_BASE,
       apiKey: '',
       streamAssistantIndex: null,
       streamBuffer: '',
@@ -435,14 +460,14 @@ export default {
       opsExpanded: false,
       editingIndex: null,
       selectedMsgIndex: null,
+      linkToast: false,
       pendingOpenChatId: '',
       showSettings: false,
       reasoningDisplayEnabled: true,
-      mcdEnabled: false,
-      mcdToken: '',
       reasoningSummaryNowSec: Math.floor(Date.now() / 1000),
       reasoningSummaryTimer: null,
 
+      showPresetPanel: false,
       showSearchPanel: false,
       searchQuery: '',
       searchResults: [],
@@ -452,31 +477,23 @@ export default {
   },
 
   computed: {
-    canSend: function() {
-      var hasContent = this.inputText.trim().length > 0 || this.pendingImages.length > 0;
-      return hasContent && !this.isLoading;
-    },
-    canRegenerate: function() {
-      if (this.isLoading) return false;
-      for (var i = this.messages.length - 1; i >= 0; i--) {
-        if (this.messages[i] && this.messages[i].role === 'user') return true;
-      }
-      return false;
-    },
     currentModelName: function() {
       if (this.pendingImages && this.pendingImages.length > 0) {
         return 'qwen-vl-plus';
       }
       return 'deepseek-thinking';
     },
-    thinkingLevelText: function() {
-      return { off: '关', low: '低', medium: '中', high: '高' }[this.thinkingLevel] || '关';
-    },
-    mcdTokenMasked: function() {
-      var t = String(this.mcdToken || '').trim();
-      if (!t) return '未设置';
-      if (t.length <= 8) return '****';
-      return t.slice(0, 4) + '****' + t.slice(-4);
+    // 性能：预计算每条消息的渲染块，避免模板 v-for 内每次重渲染都重新解析整条消息（对齐 chats.vue）
+    messageViews: function() {
+      var list = [];
+      for (var i = 0; i < this.messages.length; i++) {
+        var src = this.messages[i];
+        var view = {};
+        for (var k in src) { if (Object.prototype.hasOwnProperty.call(src, k)) view[k] = src[k]; }
+        view.parsedBlocks = this.getParsedMessageBlocks(src);
+        list.push(view);
+      }
+      return list;
     },
     streamHasContent: function() {
       if (!this.isLoading) return false;
@@ -491,13 +508,20 @@ export default {
 
   mounted: function() {
     var self = this;
+    this._pageAlive = true;
     this.reasoningSummaryTimer = setInterval(function() {
       self.reasoningSummaryNowSec = Math.floor(Date.now() / 1000);
     }, 1000);
-    setTimeout(function() { self.initBridge(); }, 600);
+    this._bridgeInitTimer = setTimeout(function() {
+      self._bridgeInitTimer = null;
+      if (self._pageAlive) self.initBridge();
+    }, 600);
   },
   beforeDestroy: function() {
+    this._pageAlive = false;
     clearDesktopActivity(this, 'apps_assis');
+    if (this._bridgeInitTimer) clearTimeout(this._bridgeInitTimer);
+    this._bridgeInitTimer = null;
     if (this.reasoningSummaryTimer) {
       clearInterval(this.reasoningSummaryTimer);
       this.reasoningSummaryTimer = null;
@@ -536,30 +560,9 @@ export default {
       }
       return lastLine;
     },
-    estimateReasoningTokens: function(reasoning) {
-      var text = String(reasoning || '').replace(/\s+/g, '');
-      if (!text) return 0;
-      var cjkChars = (text.match(/[\u3400-\u9fff]/g) || []).length;
-      var otherChars = text.length - cjkChars;
-      return Math.max(1, Math.round(cjkChars + otherChars / 4));
-    },
-    formatThinkingTokens: function(count) {
-      var num = Math.max(0, Number(count) || 0);
-      if (num >= 1000) {
-        var kilo = Math.round((num / 1000) * 10) / 10;
-        return kilo + 'k tokens';
-      }
-      return num + ' tokens';
-    },
-    formatThinkingDuration: function(sec) {
-      var total = Math.max(0, Math.floor(Number(sec) || 0));
-      var h = Math.floor(total / 3600);
-      var m = Math.floor((total % 3600) / 60);
-      var s = total % 60;
-      if (h > 0) return h + 'h ' + m + 'm ' + s + 's';
-      if (m > 0) return m + 'm ' + s + 's';
-      return s + 's';
-    },
+
+
+
     getReasoningSummary: function(msg, index) {
       if (!msg || !msg.reasoning) return '';
       var run = aiAssisGetChatRun(this.currentChatId);
@@ -590,7 +593,7 @@ export default {
           if (actualM.Shell || M.Shell) { this.shell = actualM.Shell || M.Shell; }
         }
       } catch (e) {}
-      this.loadUiState();
+      this.syncApiAuth();
       this.initAiAssis(M);
       this.consumeLaunchChatRequest();
     },
@@ -654,12 +657,7 @@ export default {
       this.totalRetention = typeof s.totalRetention === 'number' ? s.totalRetention : -1;
       this.cotRetention = typeof s.cotRetention === 'number' ? s.cotRetention : -1;
       this.thinkingEnabled = !!s.thinkingEnabled;
-      this.thinkingLevel = (typeof s.thinkingLevel === 'string' && ['off', 'low', 'medium', 'high'].indexOf(s.thinkingLevel) >= 0)
-        ? s.thinkingLevel
-        : (s.thinkingEnabled ? 'medium' : 'off');
       this.reasoningDisplayEnabled = s.reasoningDisplayEnabled !== false;
-      this.mcdEnabled = !!s.mcdEnabled;
-      this.mcdToken = typeof s.mcdToken === 'string' ? s.mcdToken : '';
       if (this.presets !== s.presets) this.presets = Array.isArray(s.presets) ? s.presets : [];
       this.currentPresetName = typeof s.currentPresetName === 'string' ? s.currentPresetName : '';
 
@@ -675,40 +673,12 @@ export default {
     },
 
     toggleThinking: function() {
-      // 思考开关 → 循环切换思考强度：关 → 低 → 中 → 高 → 关
       if (this.isLoading) return;
-      var order = ['off', 'low', 'medium', 'high'];
-      var idx = order.indexOf(this.thinkingLevel);
-      if (idx < 0) idx = 0;
-      var next = order[(idx + 1) % order.length];
-      aiAssisSetThinkingLevel(next);
+      aiAssisSetThinkingEnabled(!this.thinkingEnabled);
       this.pullAiAssisState();
-    },
-    collapseInputBar: function() {
-      this.inputBarCollapsed = true;
-      this.saveUiState();
-    },
-    expandInputBar: function() {
-      this.inputBarCollapsed = false;
-      this.saveUiState();
-    },
-    saveUiState: function() {
-      if (!this.Dbase) return;
-      try { this.Dbase.write('ai_assis_ui', { inputBarCollapsed: !!this.inputBarCollapsed }); } catch (e) {}
-    },
-    loadUiState: function() {
-      if (!this.Dbase) return;
-      try {
-        var s = this.Dbase.read('ai_assis_ui');
-        if (s && typeof s === 'object') this.inputBarCollapsed = !!s.inputBarCollapsed;
-      } catch (e) {}
     },
     toggleReasoningDisplay: function() {
       aiAssisSetReasoningDisplayEnabled(!this.reasoningDisplayEnabled);
-      this.pullAiAssisState();
-    },
-    toggleMcd: function() {
-      aiAssisSetMcd(!this.mcdEnabled, this.mcdToken);
       this.pullAiAssisState();
     },
 
@@ -763,8 +733,8 @@ export default {
         initText = String(self.totalRetention);
       } else if (mode === 'cotRetention') {
         initText = String(self.cotRetention);
-      } else if (mode === 'mcdToken') {
-        initText = self.mcdToken;
+      } else if (mode === 'presetName') {
+        initText = '新预设';
       } else {
         mode = 'input';
         initText = self.inputText;
@@ -775,6 +745,8 @@ export default {
 
       if (mode === 'edit') {
         self.applyEdit(input);
+      } else if (mode === 'presetName') {
+        self.applyPresetSave(input);
       } else if (mode === 'totalRetention') {
         var val = parseInt(input.trim());
         if (!isNaN(val)) {
@@ -787,10 +759,6 @@ export default {
           aiAssisSetRetention(self.totalRetention, val2);
           self.pullAiAssisState();
         }
-      } else if (mode === 'mcdToken') {
-        var tok = String(input || '').trim();
-        aiAssisSetMcd(self.mcdEnabled, tok);
-        self.pullAiAssisState();
       } else {
         self.inputText = input;
       }
@@ -800,7 +768,7 @@ export default {
       var self = this;
       if (this.isLoading && this.editingIndex === null) return;
       if (typeof $falcon === 'undefined') return;
-      
+
       var now = Date.now();
       if (this._lastGalleryClick && (now - this._lastGalleryClick < 1000)) return;
       this._lastGalleryClick = now;
@@ -864,9 +832,6 @@ export default {
       self.pendingImages.push('file://' + path);
     },
 
-    removePendingImage: function(index) {
-      this.pendingImages.splice(index, 1);
-    },
 
     // ========== 娑堟伅鎿嶄綔 ==========
     onMsgTap: function(index) {
@@ -877,31 +842,7 @@ export default {
       }
     },
 
-    copyMessage: function() {
-      if (this.selectedMsgIndex === null || !this.messages[this.selectedMsgIndex]) return;
-      var text = this.getDisplayText(this.messages[this.selectedMsgIndex]);
-      try {
-        if (this.Dbase) {
-          var arr = [];
-          var r = this.Dbase.read('tools_clipboard_history');
-          if (Array.isArray(r)) arr = r;
-          var idx = arr.indexOf(text);
-          if (idx >= 0) arr.splice(idx, 1);
-          arr.unshift(text);
-          if (arr.length > 50) arr = arr.slice(0, 50);
-          this.Dbase.write('tools_clipboard_history', arr);
-        }
-      } catch(e) {}
-      this.selectedMsgIndex = null;
-    },
 
-    editMessage: function(index) {
-      if (this.isLoading) return;
-      if (!this.messages[index]) return;
-      this.editingIndex = index;
-      this.selectedMsgIndex = null;
-      this.openKeyboard('edit'); // 传入 edit 模式，不再污染 inputText
-    },
 
     applyEdit: function(newContent) {
       if (this.editingIndex === null) return;
@@ -963,6 +904,30 @@ export default {
       this.scrollToBottom();
     },
 
+
+    applyPresetSave: function(name) {
+      if (!name || !name.trim()) return;
+      var index = this.editingIndex;
+      if (index === null || !this.messages[index]) return;
+      aiAssisSavePresetFromChat(this.currentChatId, index, name.trim());
+      this.editingIndex = null;
+      this.selectedMsgIndex = null;
+      this.opsExpanded = false;
+      this.pullAiAssisState();
+    },
+
+    deletePreset: function(index) {
+      if (typeof index !== 'number' || !this.presets[index]) return;
+      aiAssisDeletePresetByIndex(index);
+      this.pullAiAssisState();
+    },
+
+    selectPreset: function(name) {
+      aiAssisSetCurrentPresetName(typeof name === 'string' ? name : '');
+      this.showPresetPanel = false;
+      this.pullAiAssisState();
+    },
+
     // ========== 对话管理 ==========
     createNewChat: function(skipHistoryInsert) {
       if (typeof skipHistoryInsert === 'undefined') skipHistoryInsert = true;
@@ -990,50 +955,10 @@ export default {
       this.selectedMsgIndex = null;
     },
 
-    isCurrentChat: function(chat) {
-      return chat && String(chat.id) === String(this.currentChatId);
-    },
 
-    touchChat: function(id, lastMsg) {
-      var sid = String(id);
-      var found = -1;
-      for (var i = 0; i < this.chatList.length; i++) {
-        if (String(this.chatList[i].id) === sid) { found = i; break; }
-      }
-      var time = Math.floor(Date.now() / 1000);
-      if (found >= 0) {
-        var c = this.chatList[found];
-        if (lastMsg) c.lastMsg = String(lastMsg).slice(0, 30);
-        c.lastTime = time;
-        if (found > 0) { this.chatList.splice(found, 1); this.chatList.unshift(c); }
-      } else {
-        this.chatList.unshift({ id: sid, name: '对话', lastMsg: (lastMsg || '').slice(0, 30), lastTime: time });
-      }
-      this.chatList = this.chatList.slice();
-      this.scheduleSave();
-    },
 
-    maybeRenameChat: function(text) {
-      var sid = String(this.currentChatId);
-      for (var i = 0; i < this.chatList.length; i++) {
-        if (String(this.chatList[i].id) === sid) {
-          var name = this.chatList[i].name || '';
-          if (name.indexOf('对话') === 0 || name.indexOf('新对话') === 0) {
-            var t = (text || '').trim();
-            if (t.length > 14) t = t.slice(0, 14) + '...';
-            if (t.length > 0) this.chatList[i].name = t;
-          }
-          break;
-        }
-      }
-    },
 
     // ========== 输入与发送 ==========
-    clearInput: function() {
-      this.inputText = '';
-      this.pendingImages = [];
-      this.editingIndex = null;
-    },
 
     startReview: async function() {
       if (this.isLoading && this.editingIndex === null) return;
@@ -1043,10 +968,6 @@ export default {
       this.inputText = input;
     },
 
-    quickSend: function(q) {
-      this.inputText = q;
-      this.sendMessage();
-    },
 
     readLoginSession: function() {
       if (!this.Dbase) return null;
@@ -1058,11 +979,32 @@ export default {
     },
 
     syncApiAuth: function() {
-      this.apiBase = this.fixedApiBase;
+      // 与 AI 聊天（apps_chats）共用 base url 与 key：优先读取 ai_chat_history 里的配置，
+      // 未配置时退回固定 base 与登录 cookie。
+      var chatCfg = this.readAiChatConfig();
+      this.apiBase = chatCfg && chatCfg.apiBase ? chatCfg.apiBase : this.fixedApiBase;
+      if (chatCfg && chatCfg.apiKey) {
+        this.apiKey = chatCfg.apiKey;
+        return true;
+      }
       var session = this.readLoginSession();
       var cookie = session && session.cookie ? String(session.cookie).trim() : '';
       this.apiKey = cookie;
       return !!cookie;
+    },
+
+    readAiChatConfig: function() {
+      if (!this.Dbase || typeof this.Dbase.read !== 'function') return null;
+      try {
+        var s = this.Dbase.read('ai_chat_history');
+        if (s && typeof s === 'object') {
+          return {
+            apiBase: typeof s.apiBase === 'string' ? s.apiBase : '',
+            apiKey: typeof s.apiKey === 'string' ? s.apiKey : ''
+          };
+        }
+      } catch (e) {}
+      return null;
     },
 
     buildAuthHeaders: function() {
@@ -1203,6 +1145,9 @@ export default {
     },
 
     scrollToBottom: function() {
+      var now = Date.now();
+      if (this._scrollTl && now < this._scrollTl) return;
+      this._scrollTl = now + 180;
       var self = this;
       var run = function() {
         try {
@@ -1264,7 +1209,7 @@ export default {
     parseMessageContent: function(msg) {
       if (!msg) return [{ type: 'line', variant: 'paragraph', role: 'assistant', prefix: '', segments: [{ type: 'text', text: '' }] }];
       // 允许用户消息也渲染 Markdown 和 LaTeX
-      return this.parseContent(msg.content, true, msg.role || 'assistant');
+      return parseMdContent(msg.content, msg.role || 'assistant');
     },
 
     getMessageNodeKey: function(msg, index) {
@@ -1272,352 +1217,11 @@ export default {
       return 'm-' + String(index);
     },
 
-    getParsedMessageBlocks: function(msg) {
-      if (!msg) {
-        return [{ type: 'line', variant: 'paragraph', role: 'assistant', prefix: '', segments: [{ type: 'text', text: '' }] }];
-      }
-      var role = msg.role || 'assistant';
-      if (
-        msg.__parsedBlocks &&
-        msg.__parsedContentRef === msg.content &&
-        msg.__parsedReasoningRef === msg.reasoning &&
-        msg.__parsedRole === role
-      ) {
-        return msg.__parsedBlocks;
-      }
-      var blocks = this.parseContent(msg.content, true, role);
-      msg.__parsedBlocks = blocks;
-      msg.__parsedContentRef = msg.content;
-      msg.__parsedReasoningRef = msg.reasoning;
-      msg.__parsedRole = role;
-      return blocks;
-    },
 
-    isLikelyLatex: function(text) {
-      var source = String(text || '').trim();
-      return !!source && /\\[a-zA-Z]+|[_^{}]|=|\+|-|\*|\/|<|>/.test(source);
-    },
 
-    isSimpleInlineMath: function(text) {
-      var s = String(text || '').trim();
-      if (!s) return false;
-      if (/^[0-9]$/.test(s)) return true;
-      if (/^[a-zA-Z]$/.test(s)) return true;
-      if (/^[a-zA-Z]{2,3}$/.test(s)) return true;
-      return false;
-    },
-
-    getLatexRenderKey: function(value, display) {
-      return String(display || 'inline') + ':' + String(value || '');
-    },
-
-    parseMarkdownTextSegments: function(text) {
-      var source = String(text || '');
-      var parts = [];
-      // 简化正则，优先匹配加粗**和*，避免复杂嵌套导致的截断问题
-      var regex = /\*\*([^\n]+?)\*\*|\*([^\n]+?)\*/g;
-      var lastIndex = 0;
-      var match;
-      while ((match = regex.exec(source))) {
-        if (match.index > lastIndex) {
-          parts.push({ type: 'text', text: source.slice(lastIndex, match.index) });
-        }
-        if (match[1]) {
-          parts.push({ type: 'bold', text: match[1] });
-        } else if (match[2]) {
-          parts.push({ type: 'italic', text: match[2] });
-        }
-        lastIndex = regex.lastIndex;
-      }
-      if (lastIndex < source.length) {
-        parts.push({ type: 'text', text: source.slice(lastIndex) });
-      }
-      if (parts.length === 0) parts.push({ type: 'text', text: source });
-      return parts;
-    },
-
-    isBareLatexCandidate: function(text) {
-      var source = String(text || '').trim();
-      if (!source || source.length > 120) return false;
-      if (/[\u3400-\u9fff]/.test(source)) return false;
-      if (/https?:\/\//i.test(source)) return false;
-      if (/^[\[{][\s\S]*[\]}]$/.test(source) && !/\\[a-zA-Z]+|[_^]|[=+\-*\/<>]/.test(source)) return false;
-
-      var hasCommand = /\\[a-zA-Z]+/.test(source);
-      var hasScript = /[_^]/.test(source);
-      var hasMathOp = /\d\s*[=+\-*\/<>]\s*\d|[A-Za-z]\s*[=+\-*\/<>]\s*[A-Za-z0-9\\]/.test(source);
-      var hasBraceGroup = /\{[^{}]+\}/.test(source);
-      var plainWords = source.replace(/\\[a-zA-Z]+/g, ' ').match(/[A-Za-z]{2,}/g) || [];
-
-      if (plainWords.length > 6 && !hasCommand && !hasScript && !hasMathOp) return false;
-      if (hasCommand) return true;
-      if (hasScript) return true;
-      if (hasMathOp) return true;
-      if (hasBraceGroup && (hasCommand || hasScript || hasMathOp)) return true;
-      return false;
-    },
-
-    parseInlineSegments: function(text, enableLatex) {
-      var source = String(text || '');
-      var parts = [];
-      // 简化行内正则，先提取最基本的结构
-      var regex = /\\\(([\s\S]+?)\\\)|\$([^\$\n]+?)\$|\[([^\]]+)\]\(([^)]+)\)|`([^`\n]+?)`/g;
-      var lastIndex = 0;
-      var match;
-      while ((match = regex.exec(source))) {
-        if (match.index > lastIndex) {
-          parts = parts.concat(this.parseMarkdownTextSegments(source.slice(lastIndex, match.index)));
-        }
-        if (match[1]) {
-          if (enableLatex) parts.push({ type: 'latex', value: match[1].trim(), display: 'inline' });
-          else parts.push({ type: 'text', text: '\\(' + match[1] + '\\)' });
-        } else if (match[2]) {
-          var inner = match[2].trim();
-          if (enableLatex && (this.isLikelyLatex(inner) || this.isSimpleInlineMath(inner))) parts.push({ type: 'latex', value: inner, display: 'inline' });
-          else parts.push({ type: 'text', text: '$' + match[2] + '$' });
-        } else if (match[3] && match[4]) {
-          parts.push({ type: 'link', text: match[3], url: match[4] });
-        } else if (match[5]) {
-          parts.push({ type: 'code', text: match[5] });
-        }
-        lastIndex = regex.lastIndex;
-      }
-      if (lastIndex < source.length) {
-        parts = parts.concat(this.parseMarkdownTextSegments(source.slice(lastIndex)));
-      }
-      if (parts.length === 0) parts.push({ type: 'text', text: source });
-      return parts;
-    },
-
-    buildLineBlock: function(role, variant, text, prefix, enableLatex, indent) {
-      var segments = [];
-      var source = String(text || '');
-      var trimmedSource = source.trim();
-      var blockLatex = trimmedSource.match(/^\$\$([\s\S]+)\$\$$|^\\\[([\s\S]+)\\\]$/);
-      if (enableLatex && blockLatex) {
-        var formula = (blockLatex[1] || blockLatex[2] || '').trim();
-        if (formula) segments.push({ type: 'latex', value: formula, display: 'block' });
-      } else if (enableLatex && this.isBareLatexCandidate(trimmedSource)) {
-        segments.push({ type: 'latex', value: trimmedSource, display: 'inline' });
-      } else {
-        segments = this.parseInlineSegments(source, enableLatex);
-      }
-      return {
-        type: 'line',
-        role: role,
-        variant: variant || 'paragraph',
-        prefix: prefix || '',
-        segments: segments,
-        indent: indent || 0
-      };
-    },
-
-    appendMarkdownBlocks: function(blocks, text, enableLatex, role) {
-      var source = String(text || '').replace(/\r\n/g, '\n');
-      var lines = source.split('\n');
-      for (var i = 0; i < lines.length; i++) {
-        var line = lines[i];
-        var trimmed = line.trim();
-        if (!trimmed) {
-          if (blocks.length > 0 && blocks[blocks.length - 1].type !== 'spacer') blocks.push({ type: 'spacer' });
-          continue;
-        }
-
-        if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
-          blocks.push({ type: 'hr', role: role });
-          continue;
-        }
-
-        var headingMatch = trimmed.match(/^(#{1,6})\s+(.+)$/);
-        if (headingMatch) {
-          var level = headingMatch[1].length;
-          if (level > 6) level = 6;
-          blocks.push(this.buildLineBlock(role, 'heading' + level, headingMatch[2], '', enableLatex));
-          continue;
-        }
-
-        var quoteMatch = line.match(/^(\s*)(>+)\s?(.*)$/);
-        if (quoteMatch) {
-          var quoteIndent = Math.floor((quoteMatch[1] || '').length / 2) + Math.max(0, quoteMatch[2].length - 1) * 2;
-          blocks.push(this.buildLineBlock(role, 'quote', quoteMatch[3], '', enableLatex, quoteIndent));
-          continue;
-        }
-
-        var unorderedMatch = line.match(/^(\s*)[-*]\s+(.+)$/);
-        if (unorderedMatch) {
-          var indent1 = Math.floor(unorderedMatch[1].length / 2);
-          blocks.push(this.buildLineBlock(role, 'list', unorderedMatch[2], '• ', enableLatex, indent1));
-          continue;
-        }
-
-        var orderedMatch = line.match(/^(\s*)(\d+)\.\s+(.+)$/);
-        if (orderedMatch) {
-          var indent2 = Math.floor(orderedMatch[1].length / 2);
-          blocks.push(this.buildLineBlock(role, 'list', orderedMatch[3], orderedMatch[2] + '. ', enableLatex, indent2));
-          continue;
-        }
-
-        blocks.push(this.buildLineBlock(role, 'paragraph', line, '', enableLatex));
-      }
-    },
-
-    appendParsedBlocks: function(blocks, text, enableLatex, role) {
-      var source = String(text || '');
-      var regex = /```([a-zA-Z0-9_\-\+]+)?\n?([\s\S]*?)```|\$\$([\s\S]*?)\$\$|\\\[([\s\S]*?)\\\]|\[MCQ\]([\s\S]*?)\[\/MCQ\]|\[SUGGEST\]([\s\S]*?)\[\/SUGGEST\]/g;
-      var lastIndex = 0;
-      var match;
-      while ((match = regex.exec(source))) {
-        if (match.index > lastIndex) {
-          this.appendMarkdownBlocks(blocks, source.slice(lastIndex, match.index), enableLatex, role);
-        }
-        if (match[2] !== undefined) {
-          blocks.push({ type: 'code', role: role, text: match[2] || '' });
-        } else if (match[3] !== undefined && enableLatex) {
-          blocks.push({ type: 'latex_block', role: role, value: match[3].trim() });
-        } else if (match[4] !== undefined && enableLatex) {
-          blocks.push({ type: 'latex_block', role: role, value: match[4].trim() });
-        } else if (match[5] !== undefined) {
-          var mcqText = match[5].trim();
-          var mcqLines = mcqText.split('\n');
-          var question = [];
-          var options = [];
-          for(var i=0; i<mcqLines.length; i++) {
-            var line = mcqLines[i].trim();
-            if (!line) continue;
-            // 匹配 "A. " 或 "A、" 
-            var optMatch = line.match(/^([A-Z])[\.\、]\s*(.+)$/);
-            if (optMatch) {
-              options.push({ label: optMatch[1], text: optMatch[2] });
-            } else {
-              question.push(line);
-            }
-          }
-          blocks.push({ type: 'mcq', role: role, question: question.join('\n'), options: options });
-        } else if (match[6] !== undefined) {
-          var suggestText = match[6].trim();
-          var suggestLines = suggestText.split('\n');
-          var suggests = [];
-          for(var j=0; j<suggestLines.length; j++) {
-            var sline = suggestLines[j].trim();
-            if (!sline) continue;
-            var sugMatch = sline.match(/^[-*]\s*(.+)$/);
-            if (sugMatch) {
-              suggests.push(sugMatch[1]);
-            } else {
-              suggests.push(sline);
-            }
-          }
-          blocks.push({ type: 'suggest', role: role, suggests: suggests });
-        } else {
-          this.appendMarkdownBlocks(blocks, match[0], enableLatex, role);
-        }
-        lastIndex = regex.lastIndex;
-      }
-      if (lastIndex < source.length) {
-        this.appendMarkdownBlocks(blocks, source.slice(lastIndex), enableLatex, role);
-      }
-    },
-
-    openLink: function(url) {
-      if (!url) return;
-      console.log('Open link (browser removed):', url);
-    },
-
-    parseContent: function(content, enableLatex, role) {
-      if (!content) return [{ type: 'line', variant: 'paragraph', role: role || 'assistant', prefix: '', segments: [{ type: 'text', text: '' }] }];
-      if (Array.isArray(content)) {
-        var parts = [];
-        for (var i = 0; i < content.length; i++) {
-          var item = content[i];
-          if (item.type === 'text' && item.text) {
-            this.appendParsedBlocks(parts, item.text, enableLatex, role || 'assistant');
-          } else if (item.type === 'image_url' && item.image_url && item.image_url.url) {
-            parts.push({
-              type: 'line',
-              role: role || 'assistant',
-              variant: 'paragraph',
-              prefix: '',
-              segments: [{ type: 'image_url', url: item.image_url.url }],
-              indent: 0
-            });
-          }
-        }
-        if (parts.length === 0) parts.push(this.buildLineBlock(role || 'assistant', 'paragraph', '', '', false));
-        return parts;
-      }
-      var textParts = [];
-      this.appendParsedBlocks(textParts, String(content), enableLatex, role || 'assistant');
-      return textParts;
-    },
 
     // ========== 数据持久化 ==========
-    loadData: function() {
-      if (!this.Dbase) { this.ensureState(); return; }
-      try {
-        var s = this.Dbase.read(this.storageKey);
-        if (s) {
-          if (Array.isArray(s.chatList)) this.chatList = s.chatList;
-          if (s.messageStore && typeof s.messageStore === 'object') this.messageStore = s.messageStore;
-          if (s.currentChatId) this.currentChatId = s.currentChatId;
-          if (typeof s.chatCounter === 'number') this.chatCounter = s.chatCounter;
-          if (typeof s.totalRetention === 'number') this.totalRetention = s.totalRetention;
-          if (typeof s.cotRetention === 'number') this.cotRetention = s.cotRetention;
-          if (typeof s.thinkingEnabled === 'boolean') this.thinkingEnabled = s.thinkingEnabled;
-          if (typeof s.reasoningDisplayEnabled === 'boolean') this.reasoningDisplayEnabled = s.reasoningDisplayEnabled;
-          
-          if (Array.isArray(s.presets)) this.presets = s.presets;
-          if (typeof s.currentPresetName === 'string') this.currentPresetName = s.currentPresetName;
-          
-          // 兼容旧版数据
-          if (Array.isArray(s.messages) && (!s.chatList || s.chatList.length === 0)) {
-            var id = String(Date.now()) + '_1';
-            this.chatList = [{ id: id, name: '对话 1', lastMsg: '', lastTime: 0 }];
-            this.messageStore = {};
-            this.messageStore[id] = s.messages;
-            this.currentChatId = id;
-            this.chatCounter = 1;
-          }
-        }
-      } catch(e) {}
-      this.ensureState();
-    },
 
-    saveData: function() {
-      if (!this.Dbase) return;
-      if (this.currentChatId) {
-        this.messageStore[this.currentChatId] = this.messages;
-      }
-      try {
-        this.Dbase.write(this.storageKey, {
-          chatList: this.chatList,
-          messageStore: this.messageStore,
-          currentChatId: this.currentChatId,
-          chatCounter: this.chatCounter,
-          totalRetention: this.totalRetention,
-          cotRetention: this.cotRetention,
-          thinkingEnabled: this.thinkingEnabled,
-          reasoningDisplayEnabled: this.reasoningDisplayEnabled,
-          presets: this.presets,
-          currentPresetName: this.currentPresetName
-        });
-      } catch(e) {}
-    },
-
-    scheduleSave: function() {
-      var self = this;
-      if (self.saveTimer) clearTimeout(self.saveTimer);
-      self.saveTimer = setTimeout(function() { self.saveData(); }, 300);
-    },
-
-    ensureState: function() {
-      if (!this.messageStore || typeof this.messageStore !== 'object') this.messageStore = {};
-      if (!Array.isArray(this.chatList)) this.chatList = [];
-      if (!this.currentChatId && this.chatList.length > 0) this.currentChatId = this.chatList[0].id;
-      if (!this.currentChatId) { this.createNewChat(true); return; }
-      if (!this.messageStore[this.currentChatId]) this.messageStore[this.currentChatId] = [];
-      this.messages = this.messageStore[this.currentChatId];
-      this.apiBase = this.fixedApiBase;
-    },
     resText: function(r) {
       if (!r) return '';
       if (typeof r.data === 'object' && r.data !== null) return JSON.stringify(r.data);
@@ -1758,7 +1362,7 @@ export default {
 .side-header-hdr-btn {
   width: 28px;
   height: 28px;
-  border-radius: 6px;
+  border-radius: 8px;
 }
 
 .side-header-hdr-btn-t {
@@ -1772,18 +1376,54 @@ export default {
   background-color: rgba(255,255,255,0.05);
   justify-content: center;
   align-items: center;
-  margin-left: 6px;
+  margin-left: 8px;
 }
 
 .hdr-btn-guide {
   margin-left: 0;
-  margin-right: 6px;
+  margin-right: 8px;
   background-color: rgba(208, 188, 255, 0.16);
 }
 
 .hdr-btn-t {
   color: #CAC4D0;
   font-size: 16.8px;
+}
+
+.mdl-item {
+  height: 28px;
+  padding-left: 10px;
+  padding-right: 10px;
+  justify-content: center;
+  border-bottom-width: 1px;
+  border-bottom-color: rgba(255,255,255,0.02);
+}
+
+.mdl-active {
+  background-color: rgba(208, 188, 255, 0.12);
+  border-left-width: 2px;
+  border-left-color: #D0BCFF;
+}
+
+.mdl-name {
+  color: #CAC4D0;
+  font-size: 13.2px;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.mdl-refresh {
+  height: 28px;
+  justify-content: center;
+  align-items: center;
+  border-top-width: 1px;
+  border-top-color: rgba(255,255,255,0.08);
+}
+
+.mdl-refresh-t {
+  color: #D0BCFF;
+  font-size: 12px;
+  font-weight: bold;
 }
 
 /* ===== 对话列表 ===== */
@@ -1845,7 +1485,7 @@ export default {
 .cl-del {
   width: 32px;
   height: 32px;
-  border-radius: 6px;
+  border-radius: 8px;
   justify-content: center;
   align-items: center;
   margin-left: 4px;
@@ -1903,9 +1543,9 @@ export default {
   height: 52px;
   margin-top: 0;
   margin-right: 0;
-  margin-bottom: 14px;
+  margin-bottom: 12px;
   margin-left: 0;
-  border-radius: 16px;
+  border-radius: 12px;
   background-color: rgba(255, 255, 255, 0.03);
   border-width: 1px;
   border-color: rgba(255,255,255,0.08);
@@ -1924,17 +1564,16 @@ export default {
   font-weight: bold;
 }
 
-.side-tool-icon {
-  width: 26px;
-  height: 26px;
-}
-
 .side-tool-btn-history {
   background-color: rgba(208, 188, 255, 0.12);
 }
 
 .side-tool-btn-guide {
   background-color: rgba(208, 188, 255, 0.12);
+}
+
+.side-tool-btn-preset {
+  background-color: rgba(163, 204, 181, 0.12);
 }
 
 .side-tool-btn-settings {
@@ -1956,16 +1595,15 @@ export default {
   background-color: rgba(208, 188, 255, 0.18);
 }
 
+.hdr-btn-preset {
+  background-color: rgba(163, 204, 181, 0.15);
+}
+
 .hdr-btn-new {
   background-color: rgba(255,255,255,0.05);
 }
 
 /* ===== 消息主体 ===== */
-.chat-main {
-  flex: 1;
-  flex-direction: column;
-  position: relative;
-}
 
 .msg-scroll {
   position: absolute;
@@ -1986,7 +1624,7 @@ export default {
   color: #D0BCFF;
   font-size: 26.4px;
   font-weight: bold;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
   letter-spacing: 2px;
 }
 
@@ -2008,8 +1646,8 @@ export default {
   border-radius: 4px;
   justify-content: center;
   align-items: center;
-  margin-left: 6px;
-  margin-right: 6px;
+  margin-left: 8px;
+  margin-right: 8px;
   border-width: 1px;
   border-color: rgba(208, 188, 255, 0.2);
 }
@@ -2030,7 +1668,7 @@ export default {
 
 .msg-row {
   flex-direction: row;
-  margin-bottom: 18px;
+  margin-bottom: 16px;
   align-items: flex-start;
 }
 
@@ -2048,7 +1686,7 @@ export default {
   padding-bottom: 14px;
   padding-left: 18px;
   padding-right: 18px;
-  border-radius: 20px;
+  border-radius: 12px;
   border-width: 0px;
   border-color: transparent;
   flex-shrink: 1;
@@ -2087,13 +1725,13 @@ export default {
 
 .msg-line-heading2,
 .msg-line-heading3 {
-  margin-bottom: 6px;
+  margin-bottom: 8px;
 }
 
 .msg-line-heading4,
 .msg-line-heading5,
 .msg-line-heading6 {
-  margin-bottom: 6px;
+  margin-bottom: 8px;
 }
 
 .msg-prefix {
@@ -2148,7 +1786,7 @@ export default {
   border-left-width: 2px;
   border-left-color: rgba(208, 188, 255, 0.35);
   background-color: rgba(208, 188, 255, 0.06);
-  border-radius: 6px;
+  border-radius: 8px;
   align-items: flex-start;
 }
 
@@ -2231,7 +1869,7 @@ export default {
 .msg-latex-block {
   width: 100%;
   margin-top: 4px;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
 }
 
 .msg-latex {
@@ -2244,8 +1882,8 @@ export default {
   height: 1px;
   width: 100%;
   background-color: rgba(255,255,255,0.10);
-  margin-top: 6px;
-  margin-bottom: 6px;
+  margin-top: 8px;
+  margin-bottom: 8px;
 }
 
 .msg-img {
@@ -2282,8 +1920,59 @@ export default {
   color: #E6E1E5;
 }
 
+.msg-code-lang {
+  font-size: 11px;
+  line-height: 16px;
+  color: #B7A8D9;
+  font-family: monospace;
+  margin-bottom: 4px;
+}
+
+.msg-table {
+  margin-top: 4px;
+  margin-bottom: 8px;
+  border-width: 1px;
+  border-color: rgba(208, 188, 255, 0.25);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.msg-table-row { flex-direction: row; }
+.msg-table-head { background-color: rgba(208, 188, 255, 0.12); }
+.msg-table-cell {
+  flex: 1;
+  font-size: 13px;
+  line-height: 20px;
+  padding-left: 6px;
+  padding-right: 6px;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  border-right-width: 1px;
+  border-right-color: rgba(208, 188, 255, 0.15);
+}
+.msg-table-cell-h { color: #F4EFF4; font-weight: bold; }
+.msg-table-cell-b { color: #E6E1E5; }
+
 .msg-block-spacer {
   height: 8px;
+}
+
+.link-toast {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 96px;
+  align-items: center;
+  z-index: 300;
+}
+.link-toast-t {
+  color: #ffffff;
+  font-size: 13px;
+  background-color: rgba(20, 18, 24, 0.92);
+  border-radius: 8px;
+  padding-left: 16px;
+  padding-right: 16px;
+  padding-top: 8px;
+  padding-bottom: 8px;
 }
 
 .msg-mcq {
@@ -2293,8 +1982,8 @@ export default {
   padding-right: 12px;
   padding-top: 12px;
   padding-bottom: 12px;
-  margin-top: 6px;
-  margin-bottom: 6px;
+  margin-top: 8px;
+  margin-bottom: 8px;
   border-width: 1px;
   border-color: rgba(255,255,255,0.08);
 }
@@ -2322,14 +2011,16 @@ export default {
 .msg-mcq-opt:active {
   background-color: rgba(208, 188, 255, 0.15);
 }
-.msg-mcq-opt-label-wrap {
+.msg-mcq-opt-label {
   width: 28px;
   height: 28px;
-  border-radius: 14px;
+  border-radius: 8px;
   background-color: rgba(208, 188, 255, 0.2);
+  text-align: center;
+  line-height: 28px;
   justify-content: center;
   align-items: center;
-  margin-right: 10px;
+  margin-right: 8px;
 }
 .msg-mcq-opt-label {
   color: #D0BCFF;
@@ -2350,7 +2041,7 @@ export default {
 }
 .msg-suggest-btn {
   background-color: rgba(208, 188, 255, 0.1);
-  border-radius: 16px;
+  border-radius: 12px;
   padding-left: 14px;
   padding-right: 14px;
   padding-top: 8px;
@@ -2384,7 +2075,7 @@ export default {
   padding-bottom: 12px;
   margin-top: 4px;
   margin-bottom: 12px;
-  border-radius: 16px;
+  border-radius: 12px;
   border-width: 1px;
   border-color: rgba(255, 255, 255, 0.05);
 }
@@ -2396,7 +2087,7 @@ export default {
   color: #CAC4D0;
   font-size: 15.6px;
   font-weight: 600;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
 }
 
 .msg-think-t {
@@ -2434,8 +2125,9 @@ export default {
   background-color: #1D1B20;
   border-width: 1px;
   border-color: rgba(255,255,255,0.08);
-  border-radius: 24px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
+  border-radius: 20px;
+  border-width: 1px;
+  border-color: #3a3d45;
 }
 
 /* 图片预览栏 */
@@ -2451,7 +2143,7 @@ export default {
   width: 44px;
   height: 44px;
   margin-right: 8px;
-  border-radius: 6px;
+  border-radius: 8px;
   overflow: hidden;
   position: relative;
   border-width: 1px;
@@ -2461,7 +2153,7 @@ export default {
 .img-preview-thumb {
   width: 44px;
   height: 44px;
-  border-radius: 6px;
+  border-radius: 8px;
   background-color: #1D1D20;
 }
 
@@ -2494,93 +2186,27 @@ export default {
   flex-shrink: 0;
 }
 
-/* 思考强度胶囊：点击循环 关→低→中→高→关 */
-.think-lv {
-  height: 30px;
-  padding-left: 12px;
-  padding-right: 12px;
-  margin-right: 10px;
-  border-radius: 15px;
-  justify-content: center;
+.thinking-toggle {
+  height: 32px;
+  flex-direction: row;
   align-items: center;
   flex-shrink: 0;
-  border-width: 1px;
 }
 
-.think-lv-off {
-  background-color: rgba(255,255,255,0.05);
-  border-color: rgba(255,255,255,0.10);
+.thinking-toggle-inline {
+  margin-right: 8px;
 }
 
-.think-lv-low {
-  background-color: rgba(107, 170, 141, 0.18);
-  border-color: rgba(107, 170, 141, 0.45);
-}
-
-.think-lv-medium {
-  background-color: rgba(255, 180, 84, 0.16);
-  border-color: rgba(255, 180, 84, 0.45);
-}
-
-.think-lv-high {
-  background-color: rgba(208, 188, 255, 0.18);
-  border-color: rgba(208, 188, 255, 0.55);
-}
-
-.think-lv-t {
-  color: #E6E1E5;
-  font-size: 14.4px;
-  font-weight: bold;
-}
-
-.think-lv-t-off {
-  color: #938F99;
-  font-weight: normal;
-}
-
-/* 收纳后的输入悬浮球 */
-.input-ball {
-  position: absolute;
-  bottom: 16px;
-  right: 16px;
-  width: 54px;
-  height: 54px;
-  border-radius: 27px;
-  background-color: #3a2d55;
-  border-width: 1px;
-  border-color: rgba(208, 188, 255, 0.5);
-  justify-content: center;
-  align-items: center;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
-}
-
-.input-ball:active {
-  background-color: #4a3b6d;
-}
-
-.input-ball-t {
-  color: #EADDFF;
-  font-size: 25.2px;
-}
-
-.input-ball-dot {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  width: 10px;
-  height: 10px;
-  border-radius: 5px;
-  background-color: #ff1744;
-}
-
-.stow-t {
-  color: #938F99;
+.thinking-toggle-label {
+  color: #CAC4D0;
+  font-size: 15.6px;
+  margin-right: 8px;
 }
 
 .toggle {
   width: 36px;
   height: 20px;
-  border-radius: 10px;
+  border-radius: 8px;
   padding-left: 2px;
   padding-right: 2px;
   justify-content: center;
@@ -2609,7 +2235,7 @@ export default {
   flex: 1;
   height: 32px;
   background-color: #232327;
-  border-radius: 16px;
+  border-radius: 12px;
   padding-left: 12px;
   padding-right: 12px;
   justify-content: center;
@@ -2632,7 +2258,7 @@ export default {
 .inp-btns {
   flex-direction: row;
   align-items: center;
-  margin-left: 10px;
+  margin-left: 8px;
 }
 
 .ibtn {
@@ -2665,7 +2291,7 @@ export default {
   padding-left: 16px;
   padding-right: 16px;
   background-color: #303034;
-  border-radius: 16px;
+  border-radius: 12px;
   justify-content: center;
   align-items: center;
 }
@@ -2767,8 +2393,8 @@ export default {
   width: 24px;
   height: 24px;
   margin-left: 0;
-  margin-right: 6px;
-  border-radius: 6px;
+  margin-right: 8px;
+  border-radius: 8px;
 }
 
 .ops-close {
@@ -2776,7 +2402,7 @@ export default {
   height: 24px;
   justify-content: center;
   align-items: center;
-  border-radius: 6px;
+  border-radius: 8px;
   background-color: rgba(255,255,255,0.05);
 }
 
@@ -2801,7 +2427,7 @@ export default {
   color: #CAC4D0;
   font-size: 12px;
   font-weight: bold;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
   letter-spacing: 1px;
 }
 
@@ -2828,7 +2454,7 @@ export default {
 .nav-dot {
   width: 5px;
   height: 5px;
-  border-radius: 3px;
+  border-radius: 4px;
   margin-right: 8px;
   flex-shrink: 0;
 }
@@ -2857,7 +2483,7 @@ export default {
   padding-bottom: 8px;
   padding-left: 8px;
   padding-right: 8px;
-  border-radius: 6px;
+  border-radius: 8px;
   border-width: 1px;
   border-color: rgba(255,255,255,0.04);
 }
@@ -2879,7 +2505,7 @@ export default {
 
 .ops-action-btns {
   flex-direction: row;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
 }
 
 .ops-abtn {
@@ -2919,7 +2545,7 @@ export default {
   align-items: center;
   background-color: rgba(208, 188, 255, 0.08);
   border-radius: 4px;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
   border-width: 1px;
   border-color: rgba(208, 188, 255, 0.2);
 }
@@ -2960,7 +2586,7 @@ export default {
 .ops-bbtn {
   height: 28px;
   background-color: #232327;
-  border-radius: 6px;
+  border-radius: 8px;
   justify-content: center;
   align-items: center;
   margin-bottom: 4px;
@@ -2991,7 +2617,7 @@ export default {
   height: 80%;
   max-height: 80%;
   background-color: #1D1D20;
-  border-radius: 16px;
+  border-radius: 12px;
   border-width: 1px;
   border-color: rgba(255,255,255,0.08);
   padding: 20px;
@@ -3060,7 +2686,7 @@ export default {
   background-color: #252540;
   border-radius: 8px;
   padding: 10px 14px;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
   min-height: 40px;
   justify-content: center;
 }
@@ -3075,7 +2701,7 @@ export default {
 .search-action-row {
   flex-direction: row;
   align-items: center;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
 .search-btn {
   background-color: #7c4dff;
@@ -3083,7 +2709,7 @@ export default {
   padding: 8px 20px;
   align-items: center;
   justify-content: center;
-  margin-right: 10px;
+  margin-right: 8px;
 }
 .search-btn-t {
   color: #fff;
@@ -3141,7 +2767,7 @@ export default {
 }
 .search-inject-btn {
   background-color: #1a237e;
-  border-radius: 6px;
+  border-radius: 8px;
   padding: 6px 14px;
   align-self: flex-end;
   align-items: center;
@@ -3154,4 +2780,46 @@ export default {
 .side-tool-btn-search {
   background-color: #0d1a2a;
 }
+
+/* auto-added press states */
+.side-tool-btn:active { opacity: 0.65; }
+.side-tool-btn-history:active { opacity: 0.65; }
+.side-tool-btn-guide:active { opacity: 0.65; }
+.side-tool-btn-preset:active { opacity: 0.65; }
+.side-tool-btn-settings:active { opacity: 0.65; }
+.side-tool-btn-new:active { opacity: 0.65; }
+.side-tool-btn-search:active { opacity: 0.65; }
+.quick-btn:active { opacity: 0.65; }
+.msg-bbl:active { opacity: 0.65; }
+.bbl-u:active { opacity: 0.65; }
+.bbl-a:active { opacity: 0.65; }
+.msg-seg:active { opacity: 0.65; }
+.msg-seg-link:active { opacity: 0.65; }
+.img-preview-del:active { opacity: 0.65; }
+.thinking-toggle:active { opacity: 0.65; }
+.thinking-toggle-inline:active { opacity: 0.65; }
+.inp-field:active { opacity: 0.65; }
+.ibtn:active { opacity: 0.65; }
+.send-btn:active { opacity: 0.65; }
+.send-on:active { opacity: 0.65; }
+.ops-mask:active { opacity: 0.65; }
+.hdr-btn:active { opacity: 0.65; }
+.hdr-btn-new:active { opacity: 0.65; }
+.hdr-btn-history-action:active { opacity: 0.65; }
+.ops-close:active { opacity: 0.65; }
+.cl-body:active { opacity: 0.65; }
+.nav-item:active { opacity: 0.65; }
+.nav-active:active { opacity: 0.65; }
+.ops-abtn:active { opacity: 0.65; }
+.ops-abtn-red:active { opacity: 0.65; }
+.ops-fork-btn:active { opacity: 0.65; }
+.ops-cancel:active { opacity: 0.65; }
+.ops-bbtn:active { opacity: 0.65; }
+.mdl-item:active { opacity: 0.65; }
+.mdl-active:active { opacity: 0.65; }
+.search-ov:active { opacity: 0.65; }
+.search-close:active { opacity: 0.65; }
+.search-inp-row:active { opacity: 0.65; }
+.search-btn:active { opacity: 0.65; }
+.search-inject-btn:active { opacity: 0.65; }
 </style>

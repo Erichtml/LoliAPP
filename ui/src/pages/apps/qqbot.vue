@@ -1,14 +1,10 @@
 <template>
   <div class="app">
-    <!-- 启动动画罩子：背后完成初始化后淡出 -->
-    <div v-if="showCover" class="startup-cover" @click="forceHideCover" :style="{ opacity: coverOpacity }">
-      <image class="startup-icon" :src="require('../../res/desktop/qq2.png')" :style="{ transform: 'scale(' + iconScale + ')' }"></image>
-    </div>
-
-    <div :class="['sidebar', sideCollapsed ? 'sidebar-collapsed' : '']">
+    <!-- 侧边栏 -->
+    <div class="sidebar" :class="{ 'sidebar-collapsed': listCollapsed }">
       <!-- 左侧竖列导航 -->
       <div class="nav-rail">
-        <div class="rail-av-wrap" @click="openProfilePage">
+        <div class="rail-av-wrap">
           <image class="avatar-img-s" v-if="selfId" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + selfId + '&s=640'"></image>
           <div class="avatar-small" v-else>
             <text class="av-char">?</text>
@@ -16,24 +12,32 @@
           <div :class="['status-dot', wsConnected ? 'status-online' : 'status-offline']"></div>
         </div>
 
-        <div :class="['rail-item', activeTab === 'chats' ? 'rail-active' : '']" @click="onRailTabTap('chats')">
-          <image :class="['rail-icon', activeTab === 'chats' ? 'rail-icon-active' : '']" :src="require('../../res/tabs/tab_msg.png')" resize="contain"></image>
+        <scroller v-if="!listCollapsed" class="rail-mid-scroll">
+        <div :class="['rail-item', activeTab === 'chats' ? 'rail-active' : '']" @click="activeTab = 'chats'">
+          <text :class="['rail-txt', activeTab === 'chats' ? 'rail-txt-active' : '']">消息</text>
         </div>
-        <div :class="['rail-item', activeTab === 'groups' ? 'rail-active' : '']" @click="onRailTabTap('groups')">
-          <image :class="['rail-icon', activeTab === 'groups' ? 'rail-icon-active' : '']" :src="require('../../res/tabs/tab_group.png')" resize="contain"></image>
+        <div :class="['rail-item', activeTab === 'groups' ? 'rail-active' : '']" @click="activeTab = 'groups'">
+          <text :class="['rail-txt', activeTab === 'groups' ? 'rail-txt-active' : '']">群聊</text>
         </div>
-        <div :class="['rail-item', activeTab === 'contacts' ? 'rail-active' : '']" @click="onRailTabTap('contacts')">
-          <image :class="['rail-icon', activeTab === 'contacts' ? 'rail-icon-active' : '']" :src="require('../../res/tabs/tab_contact.png')" resize="contain"></image>
+        <div :class="['rail-item', activeTab === 'contacts' ? 'rail-active' : '']" @click="activeTab = 'contacts'">
+          <text :class="['rail-txt', activeTab === 'contacts' ? 'rail-txt-active' : '']">好友</text>
         </div>
+        </scroller>
 
-        <div class="rail-spacer"></div>
+        <scroller v-if="listCollapsed" class="rail-conv-scroll">
+          <div v-for="(c, i) in filteredChatList" :key="'railc_' + i"
+               class="rail-conv-item" :class="{ 'rail-conv-active': isCurrent(c) }"
+               @click="selectChat(c)">
+            <image class="rail-conv-av" :src="getAvatarUrl(c.type, c.id)"></image>
+          </div>
+        </scroller>
 
         <div class="rail-item rail-set-btn" @click="openSettings">
           <image class="rail-set-icon" :src="require('../../res/svg/setting.png')"></image>
         </div>
       </div>
 
-      <div class="side-main" v-if="!sideCollapsed">
+      <div class="side-main" v-if="!listCollapsed">
         <!-- 顶部搜索栏 -->
         <div class="search-topbar">
           <div class="search-box" @click="openSearchKeyboard">
@@ -46,24 +50,11 @@
 
         <scroller class="contact-scroller">
         <div v-if="activeTab === 'chats'">
-          <div v-if="pendingAddRequestCount > 0 && !searchText" class="c-item" @click="openRequestPanel">
-            <div class="c-av-wrap">
-              <div class="req-entry-av"><text class="req-entry-av-txt">!</text></div>
-            </div>
-            <div class="c-body">
-              <text class="c-name">好友 / 入群申请</text>
-              <text class="c-preview">{{ pendingAddRequestCount + ' 条待处理' }}</text>
-            </div>
-            <div class="badge">
-              <text class="badge-t">{{ pendingAddRequestCount > 99 ? '99+' : pendingAddRequestCount }}</text>
-            </div>
-          </div>
-          <div v-for="(c, i) in filteredChatList" :key="'chat_' + c.type + '_' + c.id"
+          <div v-for="(c, i) in filteredChatList" :key="'c'+i"
                :class="['c-item', isCurrent(c) ? 'c-active' : '']"
                @click="selectChat(c)">
             <div class="c-av-wrap">
               <image class="c-av-img" :src="getAvatarUrl(c.type, c.id)"></image>
-              <div class="c-push-off-dot" v-if="isRelayPushOff(c.type, c.id)"></div>
             </div>
             <div class="c-body">
               <div class="c-row1">
@@ -82,7 +73,7 @@
         </div>
 
         <div v-if="activeTab === 'groups'">
-          <div v-for="(g, i) in filteredGroupList" :key="'group_' + g.group_id" class="c-item" @click="openGroup(g)">
+          <div v-for="(g, i) in filteredGroupList" :key="'g'+i" class="c-item" @click="openGroup(g)">
             <div class="c-av-wrap">
               <image class="c-av-img" :src="'https://p.qlogo.cn/gh/' + g.group_id + '/' + g.group_id + '/640/'"></image>
             </div>
@@ -97,19 +88,7 @@
         </div>
 
         <div v-if="activeTab === 'contacts'">
-          <div v-if="!searchText" class="c-item" @click="openRequestPanel">
-            <div class="c-av-wrap">
-              <div class="req-entry-av"><text class="req-entry-av-txt">!</text></div>
-            </div>
-            <div class="c-body">
-              <text class="c-name">新的朋友</text>
-              <text class="c-preview">{{ pendingAddRequestCount > 0 ? (pendingAddRequestCount + ' 条待处理') : '好友 / 入群申请' }}</text>
-            </div>
-            <div class="badge" v-if="pendingAddRequestCount > 0">
-              <text class="badge-t">{{ pendingAddRequestCount > 99 ? '99+' : pendingAddRequestCount }}</text>
-            </div>
-          </div>
-          <div v-for="(f, i) in filteredFriendList" :key="'friend_' + f.user_id" class="c-item" @click="openFriend(f)">
+          <div v-for="(f, i) in filteredFriendList" :key="'f'+i" class="c-item" @click="openFriend(f)">
             <div class="c-av-wrap">
               <image class="c-av-img" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + f.user_id + '&s=640'"></image>
             </div>
@@ -124,8 +103,14 @@
         </div>
         </scroller>
       </div>
+
     </div>
 
+    <div class="list-toggle" @click="toggleListRail">
+      <text class="list-toggle-txt">{{ listCollapsed ? '▶' : '◀' }}</text>
+    </div>
+
+    <!-- 聊天区 -->
     <div class="chat-zone">
       <div v-if="currentChat" class="chat-main">
         <scroller class="msg-scroll" ref="msgScroller">
@@ -134,45 +119,26 @@
               <text class="load-more-txt">加载更多 ({{ messages.length - displayCount }})</text>
             </div>
           </div>
-          <!-- 本地记录已全部展开：向服务器（NapCat）继续拉更早的消息 -->
-          <div v-else-if="currentChat && !historyNoMore" class="load-more-wrap" @click="pullOlderHistory">
-            <div class="load-more-btn">
-              <text class="load-more-txt">{{ historyPulling ? '正在同步...' : '同步更早消息' }}</text>
-            </div>
-          </div>
-          <div v-else-if="currentChat && historyPulling" class="load-more-wrap">
-            <div class="load-more-btn">
-              <text class="load-more-txt">正在同步...</text>
-            </div>
-          </div>
 
-                    <div v-for="(m, i) in displayedMessages" :key="messageRenderKey(m, i)">
+          <div v-for="(m, i) in displayedMessages" :key="messageRenderKey(m, i)">
             <div v-if="shouldShowTimeSeparator(m, i)" class="msg-time-separator">
               <text class="msg-time-separator-text">{{ fmtTime(m.time) }}</text>
             </div>
-            <!-- notice 提示条：居中灰字（戳一戳/撤回/进出群/禁言等） -->
-            <div v-if="m.isTip" class="msg-tip-row">
-              <text class="msg-tip-txt">{{ m.text }}</text>
-            </div>
-            <div v-if="!m.isTip" :class="['msg-wrapper', m.isSelf ? 'msg-self' : 'msg-other', isMessageGroupContinuation(m, i) ? 'msg-group-continuation' : '', isMessageGroupContinuation(displayedMessages[i + 1], i + 1) ? 'msg-group-previous' : '']">
-            <div class="msg-av-wrap" v-if="!m.isSelf" :class="isMessageGroupContinuation(m, i) ? 'msg-av-hidden' : ''" @click="openMemberCard(m)">
+            <div :class="['msg-wrapper', m.isSelf ? 'msg-self' : 'msg-other', isMessageGroupContinuation(m, i) ? 'msg-group-continuation' : '', isMessageGroupContinuation(displayedMessages[i + 1], i + 1) ? 'msg-group-previous' : '']">
+            <div class="msg-av-wrap" v-if="!m.isSelf" :class="isMessageGroupContinuation(m, i) ? 'msg-av-hidden' : ''" @click="openPrivateChatFromMessage(m)">
               <image class="msg-av-img" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + m.senderId + '&s=640'"></image>
             </div>
             <div :class="['msg-content', m.isSelf ? 'msg-content-self' : 'msg-content-other']">
-              <div class="msg-sender-row" v-if="!m.isSelf && currentChat.type === 'group' && !isMessageGroupContinuation(m, i)">
-                <text class="msg-sender">{{ m.senderName }}</text>
-                <text v-if="msgRoleBadge(m)" :class="['msg-role-badge', msgRoleBadge(m).cls]">{{ msgRoleBadge(m).text }}</text>
-                <text v-if="msgTitleChip(m)" class="msg-title-chip">{{ msgTitleChip(m) }}</text>
-              </div>
-              
+              <text class="msg-sender" v-if="!m.isSelf && currentChat.type === 'group' && !isMessageGroupContinuation(m, i)">{{ m.senderName }}</text>
+
               <div :class="[
-                    'msg-bubble', 
-                    isOnlyImage(m) ? 'bubble-image-only' : (m.isSelf ? 'bubble-self' : 'bubble-other'), 
+                    'msg-bubble',
+                    isOnlyImage(m) ? 'bubble-image-only' : (m.isSelf ? 'bubble-self' : 'bubble-other'),
                     (messageContextMenu.visible && messageContextMenu.msg === m) ? 'bubble-selected' : '',
                     isMessageGroupContinuation(displayedMessages[i + 1], i + 1) ? (m.isSelf ? 'bubble-self-cont' : 'bubble-other-cont') : ''
                   ]"
                   @click="openMessageMenu($event, m)">
-                
+
                 <template v-for="(p, pi) in getReplyParts(m)" :key="'reply_'+pi">
                   <div class="msg-reply-box" @click.stop="openReplyPreview(p)">
                     <text class="msg-reply-txt">↪ {{ getReplyText(p) }}</text>
@@ -183,8 +149,8 @@
                   <template v-for="(p, pi) in getBodyParts(m)" :key="'body_'+pi">
                     <text v-if="p.type === 'at'" class="msg-at-txt">@{{ p.name || getAtName(p.qq) }} </text>
                     <text v-if="p.type === 'text'" :class="['msg-text', m.isSelf ? 'msg-text-self' : 'msg-text-other']">{{ p.text }}</text>
-                    <image v-if="p.type === 'image'" class="msg-image" :src="p.src" resize="cover" @load="onMsgImageLoaded" @click="openImageViewer(p.src)"></image>
-                    <image v-if="p.type === 'mface' && p.src" class="msg-meme" :src="p.src" resize="cover" @load="onMsgImageLoaded" @click="openImageViewer(p.src)"></image>
+                    <image v-if="p.type === 'image'" class="msg-image" :src="p.src" resize="cover" @click="openImageViewer(p.src)"></image>
+                    <image v-if="p.type === 'mface' && p.src" class="msg-meme" :src="p.src" resize="cover" @click="openImageViewer(p.src)"></image>
                     <div v-if="p.type === 'record'" :class="['msg-record', isPlayingRecordPart(p) ? 'msg-record-playing' : '', isLoadingRecordPart(p) ? 'msg-record-loading' : '']" @click="toggleRecordPartPlayback(p)">
                       <text class="msg-record-icon">{{ isLoadingRecordPart(p) ? '…' : (isPlayingRecordPart(p) ? '■' : '▶') }}</text>
                       <div class="msg-record-main">
@@ -246,12 +212,12 @@
             </div>
           </div>
           <div class="fab-row">
-            <div class="chat-info-capsule" :style="{ width: getCurrentChatCapsuleWidth(currentChat) + 'px' }" @click="openChatSettings">
+            <div class="chat-info-capsule" :style="{ width: getCurrentChatCapsuleWidth(currentChat) + 'px' }">
               <div class="chat-info-capsule-text">
                 <text class="chat-info-capsule-title">{{ currentChat.name }}</text>
                 <text class="chat-info-capsule-sub">{{ formatCurrentChatSubtext(currentChat) }}</text>
               </div>
-              <div class="chat-info-capsule-btn" @click="openChatSettings">
+              <div class="chat-info-capsule-btn" @click="showChatSettings = true">
                 <image class="chat-info-capsule-icon" :src="require('../../res/svg/setting.png')"></image>
               </div>
             </div>
@@ -268,6 +234,7 @@
             </div>
           </div>
         </div>
+
       </div>
 
       <div v-else class="chat-empty">
@@ -288,16 +255,16 @@
           <div class="msg-menu-item" @click="doMsgQuote"><image class="msg-menu-icon" :src="require('./chaty/reply.png')"></image><text class="msg-menu-txt">引用</text></div>
           <div class="msg-menu-item" @click="doMsgAt"><image class="msg-menu-icon" :src="require('./chaty/at.png')"></image><text class="msg-menu-txt">At</text></div>
           <div v-if="canRecallContextMessage" class="msg-menu-item" @click="doMsgRecall"><image class="msg-menu-icon" :src="require('./chaty/trash.png')"></image><text class="msg-menu-txt">撤回</text></div>
-          <div class="msg-menu-item" @click="probeLayers"><text class="msg-menu-txt" style="color:#ffb020;">诊断</text></div>
         </div>
       </div>
     </div>
 
+
+
     <!-- 全局设置弹窗 -->
-    <div v-if="showSettings" class="modal-overlay" @click="closeActiveModal">
-      <div class="modal-box modal-box-scroll" @click.stop="" :style="{ height: modalCardH + 'px' }">
+    <div v-if="showSettings" class="modal-overlay">
+      <div class="modal-box">
         <text class="modal-title">连接设置</text>
-        <scroller class="modal-body-scroll">
 
         <div class="modal-tabs">
           <div :class="['modal-tab', settingsTab === 'custom' ? 'modal-tab-active' : '']" @click="settingsTab = 'custom'">
@@ -308,8 +275,9 @@
           </div>
         </div>
 
-        <div v-if="settingsTab === 'custom'">
-          <div class="modal-columns">
+          <div v-if="settingsTab === 'custom'">
+          <scroller class="modal-box-scroll">
+            <div class="modal-columns">
             <div class="modal-col">
               <div class="modal-field">
                 <text class="field-label">WebSocket 地址</text>
@@ -346,8 +314,7 @@
               </div>
             </div>
           </div>
-          </div>
-        </scroller>
+          </scroller>
 
           <div class="modal-btns">
             <div class="modal-btn modal-btn-primary" @click="connectWS">
@@ -361,38 +328,16 @@
             </div>
           </div>
         </div>
+      </div>
     </div>
-    <!-- 会话设置 -->
-    <div v-if="showChatSettings && currentChat" class="modal-overlay" @click="closeActiveModal">
-      <div class="modal-box modal-box-small modal-box-scroll" :style="{ height: modalCardH + 'px' }" @click.stop="">
-        <text class="modal-title">会话设置</text>
-        <scroller class="modal-body-scroll">
+
+    <div v-if="showChatSettings && currentChat" class="modal-overlay">
+      <div class="modal-box modal-box-small">
+        <text class="modal-title">会话提示设置</text>
         <div class="modal-field">
           <text class="field-label">当前会话</text>
           <div class="field-input">
-            <text class="field-input-txt">{{ currentChat ? currentChat.name : '' }}</text>
-          </div>
-        </div>
-        <div class="modal-field">
-          <text class="field-label">聊天记录</text>
-          <div class="field-input" @click="toggleHistoryChatPicker">
-            <text class="field-input-txt">{{ historyPulling ? '正在拉取，稍候…' : (histPullStatus || '指定会话拉取历史记录') }}</text>
-          </div>
-          <scroller v-if="showHistoryChatPicker" class="hist-pick-scroll" show-scrollbar="false">
-            <div v-for="c in historyPickChats" :key="'hp' + c.type + '_' + c.id" class="hist-pick-row" @click="pullHistoryForPickedChat(c)">
-              <text class="hist-pick-tag" :style="{ color: c.type === 'group' ? '#5e9bff' : '#32d74b' }">{{ c.type === 'group' ? '群' : '友' }}</text>
-              <text class="hist-pick-name">{{ c.name }}</text>
-              <text class="hist-pick-state">{{ histPickRowState(c) }}</text>
-            </div>
-            <div v-if="!historyPickChats.length" class="hist-pick-empty">
-              <text class="hist-pick-empty-txt">暂无会话</text>
-            </div>
-          </scroller>
-        </div>
-        <div class="modal-field" v-if="currentChat && currentChat.type === 'group'">
-          <text class="field-label">群成员</text>
-          <div class="field-input" @click="openGroupMemberList">
-            <text class="field-input-txt">{{ groupMembersLoading ? '正在获取成员...' : '查看群成员（角色 / 头衔）' }}</text>
+            <text class="field-input-txt">{{ currentChat.name }}</text>
           </div>
         </div>
         <div class="modal-field">
@@ -404,112 +349,20 @@
             </div>
           </div>
         </div>
-        <div class="modal-field" v-if="isRelayWsUrl()">
-          <text class="field-label">服务器推送（砂糖云 relay）</text>
-          <div class="field-input bg-toggle-row" @click="toggleCurrentChatRelayPush">
-            <text class="field-input-txt">{{ getCurrentChatRelayPushText() }}</text>
-            <div class="bg-toggle" :style="{ backgroundColor: !isCurrentChatRelayPushOff() ? '#32d74b' : '#39393d' }">
-              <div class="bg-toggle-thumb" :style="{ transform: !isCurrentChatRelayPushOff() ? 'translateX(14px)' : 'translateX(0px)' }"></div>
-            </div>
-          </div>
-        </div>
         <div class="status-row">
           <div :class="['status-indicator', popupNoticeEnabled ? 'status-connected' : 'status-disconnected']"></div>
           <text class="status-text">{{ popupNoticeEnabled ? '总开关已开启，当前按会话设置生效' : '总开关已关闭，当前会话即使开启也不会提示' }}</text>
         </div>
-        </scroller>
         <div class="modal-btns">
-          <div class="modal-btn modal-btn-secondary" @click="closeChatSettings">
+          <div class="modal-btn modal-btn-secondary" @click="showChatSettings = false">
             <text class="modal-btn-txt">关闭</text>
           </div>
         </div>
       </div>
     </div>
-    <!-- 群成员列表 -->
-    <div v-if="showMemberList && currentChat" class="modal-overlay" @click="closeActiveModal">
-      <div class="modal-box member-list-modal" :style="{ height: modalCardH + 'px' }" @click.stop="">
-        <text class="modal-title">{{ currentChat ? currentChat.name : '' }} · 群成员</text>
-        <div class="member-tabs">
-          <div :class="['member-tab', memberListFilter === 'all' ? 'member-tab-active' : '']" @click="memberListFilter = 'all'">
-            <text :class="['member-tab-txt', memberListFilter === 'all' ? 'member-tab-txt-active' : '']">全部</text>
-          </div>
-          <div :class="['member-tab', memberListFilter === 'owner' ? 'member-tab-active' : '']" @click="memberListFilter = 'owner'">
-            <text :class="['member-tab-txt', memberListFilter === 'owner' ? 'member-tab-txt-active' : '']">群主</text>
-          </div>
-          <div :class="['member-tab', memberListFilter === 'admin' ? 'member-tab-active' : '']" @click="memberListFilter = 'admin'">
-            <text :class="['member-tab-txt', memberListFilter === 'admin' ? 'member-tab-txt-active' : '']">管理</text>
-          </div>
-          <div class="member-tab-spacer"></div>
-          <div class="member-refresh" @click="refreshGroupMembers">
-            <text class="member-refresh-txt">{{ groupMembersLoading ? '...' : '刷新' }}</text>
-          </div>
-        </div>
-        <scroller class="member-list-scroll">
-          <div v-for="u in memberRows" :key="'mem_' + u.user_id" class="member-row" @click="openMemberCardByUser(u)">
-            <image class="member-av" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + u.user_id + '&s=640'"></image>
-            <div class="member-main">
-              <text class="member-name">{{ u.card || u.nickname || u.user_id }}</text>
-              <text class="member-sub">{{ u.user_id + (u.title ? ' · ' + u.title : '') }}</text>
-            </div>
-            <text v-if="u.role === 'owner'" class="member-role member-role-owner">群主</text>
-            <text v-else-if="u.role === 'admin'" class="member-role member-role-admin">管理</text>
-          </div>
-          <div v-if="memberRows.length === 0" class="empty-hint">
-            <text class="empty-t">{{ groupMembersLoading ? '正在获取成员...' : '暂无成员数据' }}</text>
-          </div>
-        </scroller>
-        <div class="modal-btns">
-          <div class="modal-btn modal-btn-secondary" @click="closeGroupMemberList">
-            <text class="modal-btn-txt">关闭</text>
-          </div>
-        </div>
-      </div>
-    </div>
-    <!-- 成员卡片 -->
-    <div v-if="selectedMember" class="modal-overlay" @click="closeActiveModal">
-      <div class="modal-box modal-box-small" @click.stop="">
-        <template v-if="selectedMember">
-        <div class="memcard-head">
-          <image class="memcard-av" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + selectedMember.userId + '&s=640'"></image>
-          <div class="memcard-head-main">
-            <text class="memcard-name">{{ selectedMember.name }}</text>
-            <text class="memcard-sub">QQ {{ selectedMember.userId }} · {{ memberRoleText(selectedMember.role) + (selectedMember.title ? ' · ' + selectedMember.title : '') }}</text>
-          </div>
-        </div>
-        <div class="memcard-grid">
-          <div class="memcard-btn" @click="memberCardAt">
-            <text class="memcard-btn-txt">@Ta</text>
-          </div>
-          <div class="memcard-btn" v-if="!selectedMember.isSelf" @click="memberCardPrivate">
-            <text class="memcard-btn-txt">私聊</text>
-          </div>
-          <div class="memcard-btn" v-if="selectedMember.canSetCard" @click="memberCardCard">
-            <text class="memcard-btn-txt">改名片</text>
-          </div>
-          <div class="memcard-btn" v-if="selectedMember.canSetTitle" @click="memberCardTitle">
-            <text class="memcard-btn-txt">设头衔</text>
-          </div>
-        </div>
-        <div class="memcard-grid" v-if="selectedMember.canOperate">
-          <text class="memcard-sec-label">禁言</text>
-          <div class="memcard-btn" @click="memberCardMute(600)"><text class="memcard-btn-txt">10分钟</text></div>
-          <div class="memcard-btn" @click="memberCardMute(3600)"><text class="memcard-btn-txt">1小时</text></div>
-          <div class="memcard-btn" @click="memberCardMute(86400)"><text class="memcard-btn-txt">1天</text></div>
-          <div :class="['memcard-btn', memberCardConfirmKick ? 'memcard-btn-danger' : '']" @click="memberCardKick">
-            <text class="memcard-btn-txt">{{ memberCardConfirmKick ? '确认踢出?' : '踢出' }}</text>
-          </div>
-        </div>
-        <div class="modal-btns">
-          <div class="modal-btn modal-btn-secondary" @click="closeMemberCard">
-            <text class="modal-btn-txt">关闭</text>
-          </div>
-        </div>
-        </template>
-      </div>
-    </div>
-    <!-- 加好友 / 加群 -->
-    <div v-if="showAddCard" class="modal-overlay" @click="closeActiveModal">
-      <!-- add -->
+
+    <!-- 加好友 / 加群 卡片 -->
+    <div v-if="showAddCard" class="modal-overlay" @click="closeAddCard">
       <div class="modal-box modal-box-small" @click.stop="noop">
         <text class="modal-title">添加</text>
         <div class="add-card-row">
@@ -526,38 +379,14 @@
           <div class="modal-btn modal-btn-secondary" @click="closeAddCard">
             <text class="modal-btn-txt">关闭</text>
           </div>
-    </div>
+        </div>
       </div>
     </div>
-    <!-- 表情选择器 -->
-    <div v-if="showMemePicker" class="modal-overlay" @click="closeActiveModal">
-      <!-- meme -->
-      <div class="modal-box meme-picker-modal" :style="{ height: modalCardH + 'px' }" @click.stop="">
-        <div class="meme-picker-tabs">
-          <div :class="['meme-tab', memePickerTab === 'custom' ? 'meme-tab-active' : '']" @click="memePickerTab = 'custom'">
-            <text :class="['meme-tab-txt', memePickerTab === 'custom' ? 'meme-tab-txt-active' : '']">收藏表情</text>
-          </div>
-          <div :class="['meme-tab', memePickerTab === 'face' ? 'meme-tab-active' : '']" @click="memePickerTab = 'face'">
-            <text :class="['meme-tab-txt', memePickerTab === 'face' ? 'meme-tab-txt-active' : '']">系统表情</text>
-          </div>
-          <div class="meme-tab-spacer"></div>
-          <div v-if="memePickerTab === 'custom'" class="meme-tab-refresh" @click="refreshMemePicker">
-            <text class="meme-tab-refresh-txt">刷新</text>
-          </div>
-        </div>
 
-        <div v-if="memePickerTab === 'face'" class="meme-picker-scroll-box">
-          <scroller class="meme-picker-scroll">
-            <div class="face-picker-grid">
-              <div v-for="f in classicFacePicks" :key="'face_' + f.id" class="face-picker-item" @click="sendFace(f)">
-                <text class="face-picker-emoji">{{ classicFaceEmoji(f.id) }}</text>
-                <text class="face-picker-name">{{ f.name }}</text>
-              </div>
-            </div>
-          </scroller>
-        </div>
-
-        <div v-else-if="memePickerLoading && memeList.length === 0" class="empty-hint">
+    <div v-if="showMemePicker" class="modal-overlay" @click="closeMemePicker">
+      <div class="modal-box meme-picker-modal" @click.stop="">
+        <text class="modal-title">发送表情包</text>
+        <div v-if="memePickerLoading && memeList.length === 0" class="empty-hint">
           <text class="empty-t">正在获取收藏表情...</text>
         </div>
         <div v-else-if="memePickerError && memeList.length === 0" class="empty-hint">
@@ -573,15 +402,17 @@
           </div>
         </scroller>
         <div class="modal-btns">
+          <div class="modal-btn modal-btn-primary" @click="refreshMemePicker">
+            <text class="modal-btn-txt">刷新</text>
+          </div>
           <div class="modal-btn modal-btn-secondary" @click="closeMemePicker">
             <text class="modal-btn-txt">关闭</text>
           </div>
-    </div>
+        </div>
       </div>
     </div>
-    <!-- 引用全文 -->
-    <div v-if="replyPreviewVisible" class="modal-overlay" @click="closeActiveModal">
-      <!-- reply -->
+
+    <div v-if="replyPreviewVisible" class="modal-overlay" @click="closeReplyPreview">
       <div class="modal-box reply-preview-modal" @click.stop="">
         <text class="modal-title">引用全文</text>
         <scroller class="reply-preview-scroll">
@@ -591,12 +422,11 @@
           <div class="modal-btn modal-btn-secondary" @click="closeReplyPreview">
             <text class="modal-btn-txt">关闭</text>
           </div>
-    </div>
+        </div>
       </div>
     </div>
-    <!-- 转发记录 -->
-    <div v-if="forwardPreviewVisible" class="modal-overlay" @click="closeActiveModal">
-      <!-- forward -->
+
+    <div v-if="forwardPreviewVisible" class="modal-overlay" @click="closeForwardPreview">
       <div class="modal-box forward-preview-modal" @click.stop="">
         <text class="modal-title">{{ forwardPreviewTitle || '转发聊天记录' }}</text>
         <div v-if="forwardPreviewLoading" class="empty-hint">
@@ -662,13 +492,13 @@
           <div class="modal-btn modal-btn-secondary" @click="closeForwardPreview">
             <text class="modal-btn-txt">关闭</text>
           </div>
-    </div>
+        </div>
       </div>
     </div>
 
     <!-- 全屏图片查看器 -->
     <div v-if="viewerVisible" class="image-viewer-overlay">
-      <div class="iv-bg-layer"></div>
+      <div class="iv-mask"></div>
       <div class="iv-preview-area" :style="viewerViewportStyle">
         <scroller
           class="iv-preview-scroll"
@@ -676,99 +506,25 @@
           show-scrollbar="false"
           :style="viewerScrollerStyle"
           @click="eatImageViewerEvent"
-          @tap="eatImageViewerEvent"
         >
-          <div class="iv-preview-canvas" :style="viewerCanvasStyle" @click="eatImageViewerEvent" @tap="eatImageViewerEvent">
+          <div class="iv-preview-canvas" :style="viewerCanvasStyle" @click="eatImageViewerEvent">
             <image class="image-viewer-img" :style="viewerImageStyle" :src="viewerImageUrl" resize="contain"></image>
           </div>
         </scroller>
       </div>
       <div class="iv-controls-left">
-        <div class="iv-zoom-btn" @click="closeImageViewer" @tap="closeImageViewer">
+        <div class="iv-zoom-btn" @click="closeImageViewer">
           <image class="iv-btn-icon" :src="require('../../res/svg/back.png')" resize="contain"></image>
         </div>
-        <div class="iv-zoom-btn" @click="zoomInViewer" @tap="zoomInViewer">
+        <div class="iv-zoom-btn" @click="zoomInViewer">
           <image class="iv-btn-icon" :src="require('../../res/svg/big.png')" resize="contain"></image>
         </div>
-        <div class="iv-zoom-btn" @click="zoomOutViewer" @tap="zoomOutViewer">
+        <div class="iv-zoom-btn" @click="zoomOutViewer">
           <image class="iv-btn-icon" :src="require('../../res/svg/small.png')" resize="contain"></image>
         </div>
       </div>
-      <div class="iv-save-btn" @click="saveViewerImage" @tap="saveViewerImage">
+      <div class="iv-save-btn" @click="saveViewerImage">
         <text class="iv-save-txt">保存到相册</text>
-      </div>
-    </div>
-
-    <div v-if="profileOpen" class="profile-page">
-      <div class="profile-side">
-        <div class="profile-side-head">
-          <image class="profile-side-av" v-if="selfId" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + selfId + '&s=640'"></image>
-          <div class="avatar-small" v-else><text class="av-char">?</text></div>
-          <text class="profile-side-name">{{ selfNick || selfId || '未登录' }}</text>
-        </div>
-        <div :class="['profile-menu-item', profileTab === 'profile' ? 'profile-menu-active' : '']" @click="profileTab = 'profile'">
-          <text :class="['profile-menu-txt', profileTab === 'profile' ? 'profile-menu-txt-active' : '']">个人资料</text>
-        </div>
-        <div :class="['profile-menu-item', profileTab === 'requests' ? 'profile-menu-active' : '']" @click="openProfileRequests">
-          <text :class="['profile-menu-txt', profileTab === 'requests' ? 'profile-menu-txt-active' : '']">{{ pendingAddRequestCount > 0 ? ('好友申请 (' + pendingAddRequestCount + ')') : '好友申请' }}</text>
-        </div>
-        <div class="profile-menu-item" @click="openSettings">
-          <text class="profile-menu-txt">设置</text>
-        </div>
-        <div class="profile-side-spacer"></div>
-        <div class="profile-menu-item" @click="closeProfilePage">
-          <text class="profile-menu-txt">返回</text>
-        </div>
-      </div>
-      <div class="profile-content">
-        <!-- 个人资料 -->
-        <scroller v-if="profileTab === 'profile'" class="profile-scroll">
-          <image class="profile-big-av" v-if="selfId" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + selfId + '&s=640'"></image>
-          <div class="modal-field">
-            <text class="field-label">昵称</text>
-            <div class="field-input" @click="editSelfNick">
-              <text class="field-input-txt">{{ selfNick || '点击设置' }}</text>
-            </div>
-          </div>
-          <div class="modal-field">
-            <text class="field-label">QQ 号</text>
-            <div class="field-input">
-              <text class="field-input-txt">{{ selfId || '未知（连接后自动获取）' }}</text>
-            </div>
-          </div>
-          <div class="modal-field">
-            <text class="field-label">连接状态</text>
-            <div class="field-input">
-              <text class="field-input-txt">{{ wsStatusText + (backgroundMode ? '（后台模式）' : '') }}</text>
-            </div>
-          </div>
-        </scroller>
-        <!-- 好友申请 -->
-        <scroller v-else-if="profileTab === 'requests'" class="profile-scroll">
-          <div v-for="r in addRequests" :key="'preq_' + r.id" class="req-row">
-            <image class="req-av" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + r.userId + '&s=640'"></image>
-            <div class="req-main">
-              <text class="req-title">{{ (r.userName || r.userId) + ' · ' + requestKindText(r) }}</text>
-              <text class="req-sub">{{ requestTargetText(r) }}</text>
-              <text class="req-comment">{{ (r.comment ? r.comment : '无验证信息') + ' · ' + fmtTime(r.time) }}</text>
-              <text v-if="requestStatusText(r)" :class="['req-status', r.status === 'accepted' ? 'req-status-ok' : 'req-status-dim']">{{ requestStatusText(r) }}</text>
-              <div v-else class="req-actions">
-                <div :class="['req-btn', 'req-btn-accept', addReqOpBusy ? 'req-btn-disabled' : '']" @click="respondAddRequest(r, true)">
-                  <text class="req-btn-txt">同意</text>
-                </div>
-                <div :class="['req-btn', 'req-btn-reject', addReqOpBusy ? 'req-btn-disabled' : '']" @click="respondAddRequest(r, false)">
-                  <text class="req-btn-txt">拒绝</text>
-                </div>
-              </div>
-            </div>
-          </div>
-          <div v-if="addRequests.length === 0" class="empty-hint">
-            <text class="empty-t">暂无申请</text>
-          </div>
-          <div v-if="addRequests.length > 0 && pendingAddRequestCount === 0" class="profile-clear-btn" @click="clearProcessedAddRequests">
-            <text class="profile-clear-txt">清除已处理</text>
-          </div>
-        </scroller>
       </div>
     </div>
 
@@ -784,18 +540,16 @@ import {
   buildCustomFaceSendSegment,
   isOneBotSuccess,
   isOneBotParameterError,
-  oneBotMessageFingerprint,
-  qqFaceEmoji,
-  QQ_CLASSIC_FACE_PICKS
+  oneBotMessageFingerprint
 } from '../../res/qqbot.js';
+import { DESIGN_W, DESIGN_H_REF } from '../../res/screen.js';
 
 const ALBUM_DIR = '/userdisk/Pictures';
 const QQBOT_DOWNLOAD_DIR = '/userdisk/Favorite/Down';
 const QQBOT_AUDIO_CACHE_DIR = QQBOT_DOWNLOAD_DIR + '/QQBotAudio';
 const QQBOT_DB_KEY_POPUP_NOTICE = 'ob_popup_notice_enabled';
-const QQBOT_DB_KEY_SIDE_COLLAPSED = 'ob_side_collapsed';
-const DEFAULT_SCREEN_WIDTH = 960;
-const DEFAULT_SCREEN_HEIGHT = 266;
+const DEFAULT_SCREEN_WIDTH = DESIGN_W;
+const DEFAULT_SCREEN_HEIGHT = DESIGN_H_REF;
 const VIEWER_SCALE_STEP = 0.5;
 const VIEWER_SCALE_MIN = 1;
 const VIEWER_SCALE_MAX = 3;
@@ -806,13 +560,13 @@ export default {
   data() {
     return {
       showSettings: false,
+      listCollapsed: false,
       searchText: '',
       showAddCard: false,
       settingsTab: 'custom',
       relayKey: '',
       _relayAppliedAt: 0,
       showChatSettings: false,
-      showHistoryChatPicker: false,
       viewerVisible: false,
       viewerImageUrl: '',
       screenWidth: DEFAULT_SCREEN_WIDTH,
@@ -852,8 +606,6 @@ export default {
       loadingForwardKey: '',
       showMemePicker: false,
       memeList: [],
-      memePickerTab: 'custom',
-      classicFacePicks: QQ_CLASSIC_FACE_PICKS,
       memePickerLoading: false,
       memePickerError: '',
       _pendingCustomFaceEcho: '',
@@ -874,32 +626,10 @@ export default {
       _fileResolveTimeoutTimer: null,
       fileExistsCache: {},
       playingRecordKey: '',
-      loadingRecordKey: '',
-      // 启动罩子永久禁用：它占用并可能残留一个全屏原生层名额（导致第3个
-      // 悬浮视图永不绘制的疑似元凶之一），不值得为一个开机动画冒险
-      showCover: false, coverOpacity: 1, iconScale: 0.5
+      loadingRecordKey: ''
     }
   },
   computed: {
-    // 指定会话拉取：最近活跃的 15 个会话（群/友都在）
-    historyPickChats: function () {
-      var list = (this.chatList || []).slice();
-      list.sort(function (a, b) { return (Number(b.lastTime) || 0) - (Number(a.lastTime) || 0); });
-      return list.slice(0, 15);
-    },
-    // 单槽位弹层：笔原生层最多同时渲染 ~2 个全屏悬浮视图，所有卡片
-    // 共用一个 overlay 槽位，任何时刻只激活一张（优先级：卡片在上者）
-    activeModal: function () {
-      if (this.selectedMember) return 'member';
-      if (this.showMemberList && this.currentChat) return 'memberList';
-      if (this.replyPreviewVisible) return 'reply';
-      if (this.forwardPreviewVisible) return 'forward';
-      if (this.showChatSettings && this.currentChat) return 'chatSettings';
-      if (this.showAddCard) return 'add';
-      if (this.showMemePicker) return 'meme';
-      if (this.showSettings) return 'settings';
-      return null;
-    },
     canRecallContextMessage: function () {
       var message = this.messageContextMenu.msg;
       if (!message || !message.isSelf || !message.msgId || message.recalled) return false;
@@ -942,11 +672,6 @@ export default {
     viewerViewportHeight: function () {
       return Math.max(Number(this.screenHeight) || DEFAULT_SCREEN_HEIGHT, 1);
     },
-    // 弹窗卡片统一高度上限：笔屏矮（约 266px CSS 高），不裁内容改内滚
-    modalCardH: function () {
-      var h = Number(this.screenHeight) || DEFAULT_SCREEN_HEIGHT;
-      return Math.max(180, Math.round(h - 24));
-    },
     viewerViewportStyle: function () {
       return {
         width: this.viewerViewportWidth + 'px',
@@ -983,12 +708,7 @@ export default {
   },
   mounted: function () {
     var self = this;
-    // 启动动画（参考 bilis）：图标弹出；背后继续跑初始化，完成后淡出罩子
-    var bootT0 = Date.now();
-    setTimeout(function () { self.iconScale = 1; }, 350);
-    self._coverRevealTimer = setTimeout(function () { self.queueCoverReveal(bootT0); }, 3500);
     try { self.modal = weex.requireModule('modal'); } catch (e) {}
-    if (!self.modal && typeof modal !== 'undefined') self.modal = modal;
     self._audioStateTimer = setInterval(function () {
       self.handleAudioPlaybackTick();
     }, 200);
@@ -1005,26 +725,13 @@ export default {
         self.Fetch = M.Fetch;
       }
       self.loadPopupNoticeMode();
-      self.loadRelayPushRule();
-      self.loadSideCollapsedState();
-      // 初始化完成 → 排队淡出启动罩子（罩子至少展示 900ms）
-      self.queueCoverReveal(bootT0);
     }, 500);
   },
   onShow: function () {
-    // 兜底：回到页面时罩子还在（任何原因卡住）立即拆除，绝不让它拦点击
-    if (this.showCover) { this.showCover = false; }
     this.cleanupGallerySelection();
     this.checkRelayApplyOptions();
-    // 桌面往返（onHide/onShow 保活）后原生层可能重绘丢掉滚动位置：此时没有
-    // 任何数据变化、selectChat 不会跑（也无日志），这里对已打开会话补一次回底
-    if (this.currentChat && this.messages && this.messages.length > 0) {
-      var self = this;
-      setTimeout(function () { self.scrollToBottom(true); }, 300);
-    }
   },
   beforeDestroy: function () {
-    if (this._coverRevealTimer) { clearTimeout(this._coverRevealTimer); this._coverRevealTimer = null; }
     if (this._audioStateTimer) {
       clearInterval(this._audioStateTimer);
       this._audioStateTimer = null;
@@ -1039,80 +746,8 @@ export default {
   },
 
   methods: {
-    // 启动罩子：初始化完成后排队淡出；罩子至少展示 900ms，避免闪屏
-    queueCoverReveal: function (t0) {
-      var self = this;
-      if (self._coverQueued || self._coverRevealed) return;
-      self._coverQueued = true;
-      var wait = Math.max(0, 900 - (Date.now() - (t0 || 0)));
-      setTimeout(function () { self.revealCover(); }, wait);
-    },
-    revealCover: function () {
-      var self = this;
-      if (self._coverRevealed) return;
-      self._coverRevealed = true;
-      if (self._coverRevealTimer) { clearTimeout(self._coverRevealTimer); self._coverRevealTimer = null; }
-      // 不用 CSS transition：笔端 Weex 移除“正处于过渡中的全屏视图”会留下
-      // 看不见的原生残影层，继续拦截点击（设置/头像/按钮全点不动的根源）。
-      // 改两步手写降透明度，随后 v-if 拆除；再叠多重冗余兜底
-      self.coverOpacity = 0.5;
-      setTimeout(function () { self.showCover = false; }, 130);
-      setTimeout(function () { self.showCover = false; }, 1500);
-      setTimeout(function () { self.showCover = false; }, 4000);
-    },
-    forceHideCover: function () {
-      // 点罩子任意处立即拆除（当“跳过动画”用）；同时是兜底自愈入口
-      this._coverQueued = true;
-      this._coverRevealed = true;
-      this.showCover = false;
-    },
-    probeLayers: function () {
-      // 诊断：把所有悬浮层标志的真实状态写进剪贴板历史（toast 坏了，走剪贴板）
-      try {
-        var f = this;
-        var on = [];
-        if (f.showCover) on.push('cover');
-        if (f.messageContextMenu && f.messageContextMenu.visible) on.push('menu');
-        if (f.profileOpen) on.push('profile');
-        if (f.showSettings) on.push('set');
-        if (f.showChatSettings) on.push('chatSet');
-        if (f.showMemberList) on.push('members');
-        if (f.selectedMember) on.push('member');
-        if (f.showAddCard) on.push('add');
-        if (f.showMemePicker) on.push('meme');
-        if (f.replyPreviewVisible) on.push('reply');
-        if (f.forwardPreviewVisible) on.push('fwd');
-        if (f.viewerVisible) on.push('viewer');
-        var report = 'QQDIAG v1.13.72 骨架=chaty 命中=' + (on.length ? on.join(',') : '无') +
-          ' | 槽=' + (f.activeModal || '空') +
-          ' | modal=' + (f.modal ? 'ok' : 'NULL') +
-          ' | chat=' + (f.currentChat ? f.currentChat.name.slice(0, 8) : '无') +
-          ' | msg数=' + (f.messages ? f.messages.length : -1);
-        // 复位全部
-        f.showCover = false;
-        f.messageContextMenu.visible = false;
-        f.profileOpen = false;
-        f.showSettings = false;
-        f.showChatSettings = false;
-        f.showMemberList = false;
-        f.selectedMember = null;
-        f.showAddCard = false;
-        f.showMemePicker = false;
-        f.replyPreviewVisible = false;
-        f.forwardPreviewVisible = false;
-        f.viewerVisible = false;
-        try {
-          var arr = [];
-          if (f.$qqDbase) {
-            var r = f.$qqDbase.read('tools_clipboard_history');
-            if (Array.isArray(r)) arr = r;
-          }
-          arr.unshift(report);
-          if (arr.length > 50) arr = arr.slice(0, 50);
-          if (f.$qqDbase) f.$qqDbase.write('tools_clipboard_history', arr);
-        } catch (e) {}
-        if (f.toast) f.toast('诊断已复制');
-      } catch (e) { try { this.toast('诊断崩:' + ((e && e.message) || e)); } catch (e2) {} }
+    toggleListRail() {
+      this.listCollapsed = !this.listCollapsed;
     },
     quoteShellSingle: function (value) {
       return "'" + String(value || '').replace(/'/g, "'\\''") + "'";
@@ -1236,98 +871,6 @@ export default {
       entry.noticeEnabled = !(entry.noticeEnabled === true);
       this.saveChatListToDB();
       this.toast(entry.noticeEnabled ? '已开启当前会话灵动岛提示' : '已关闭当前会话灵动岛提示');
-    },
-    isCurrentChatRelayPushOff: function () {
-      if (!this.currentChat) return false;
-      return this.isRelayPushOff(this.currentChat.type, this.currentChat.id);
-    },
-    getCurrentChatRelayPushText: function () {
-      if (!this.wsConnected) return '未连接服务器';
-      return this.isCurrentChatRelayPushOff() ? '已关闭 (服务器不再推送该会话)' : '已开启 (服务器正常推送)';
-    },
-    toggleCurrentChatRelayPush: function () {
-      if (!this.currentChat) return;
-      this.toggleRelayPushForChat(this.currentChat.type, this.currentChat.id);
-    },
-    // ===== 指定会话拉取聊天记录（点开选会话 → 服务器拉最近记录合并本地 → 自动切过去） =====
-    toggleHistoryChatPicker: function () {
-      if (this.historyPulling) { this.toast('正在拉取，请稍候'); return; }
-      this.showHistoryChatPicker = !this.showHistoryChatPicker;
-    },
-    pullHistoryForPickedChat: function (c) {
-      if (!c || this.historyPulling) return;
-      if (!this.wsConnected) { this.histPullStatus = '当前未连接服务器'; return; }
-      this.showHistoryChatPicker = false;
-      var ok = this.backfillChatHistory(c.type, c.id, false);
-      if (ok) this.histPullStatus = '正在拉取 ' + (c.name || c.id) + ' …';
-    },
-    histPickRowState: function (c) {
-      var t = this._histPull && this._histPull.target;
-      if (this.historyPulling && t && String(t.chatId) === String(c.id) && t.chatType === c.type) return '拉取中';
-      return '';
-    },
-    // 群成员列表（角色 / 头衔 / 管理操作入口）
-    openGroupMemberList: function () {
-      if (!this.currentChat || this.currentChat.type !== 'group') return;
-      this.showChatSettings = false;
-      this.memberListFilter = 'all';
-      this.showMemberList = true;
-      this.ensureGroupMembers(this.currentChat.id);
-    },
-    closeGroupMemberList: function () {
-      this.showMemberList = false;
-      this.memberListFilter = 'all';
-    },
-    // rail 选项卡开关：点一下打开对应列表，再点同一个收起
-    onRailTabTap: function (tab) {
-      this.profileOpen = false; // 个人主页与消息页同级：切导航即切走
-      if (this.sideCollapsed || this.activeTab !== tab) {
-        this.activeTab = tab;
-        this.setSideCollapsed(false);
-      } else {
-        this.setSideCollapsed(true);
-      }
-    },
-    // 展开状态持久化：下次打开恢复上一次的收起/展开
-    setSideCollapsed: function (v) {
-      v = v === true;
-      if (this.sideCollapsed === v) return;
-      this.sideCollapsed = v;
-      try { if (this.$qqDbase) this.$qqDbase.write(QQBOT_DB_KEY_SIDE_COLLAPSED, v); } catch (e) {}
-    },
-    loadSideCollapsedState: function () {
-      if (!this.$qqDbase) return;
-      try {
-        var saved = this.$qqDbase.read(QQBOT_DB_KEY_SIDE_COLLAPSED);
-        if (saved === true || saved === false) this.sideCollapsed = saved;
-      } catch (e) {}
-    },
-    openProfilePage: function () {
-      this.profileOpen = true;
-      this.profileTab = 'profile';
-    },
-    openProfileRequests: function () {
-      this.profileTab = 'requests';
-      this.loadAddRequestsFromDB();
-    },
-    closeProfilePage: function () {
-      this.profileOpen = false;
-    },
-    openRequestPanel: function () {
-      this.showChatSettings = false;
-      this.profileOpen = true;
-      this.profileTab = 'requests';
-      this.loadAddRequestsFromDB();
-    },
-    editSelfNick: function () {
-      var self = this;
-      self.callKeyboard(self.selfNick || '', function (val) {
-        if (val === undefined || val === null) return;
-        var next = String(val).trim();
-        if (!next || next === self.selfNick) return;
-        self.selfNick = next;
-        self.saveSettings();
-      });
     },
     formatCurrentChatSubtext: function (chat) {
       if (!chat) return '';
@@ -1610,18 +1153,6 @@ export default {
       }
     },
     noop: function () {},
-    // 点遮罩关闭当前弹层（暴力复位全部卡片标志，顺带自愈卡死状态）
-    closeActiveModal: function () {
-      this.showSettings = false;
-      this.showChatSettings = false;
-      this.showHistoryChatPicker = false;
-      this.showMemberList = false;
-      this.selectedMember = null;
-      this.showAddCard = false;
-      if (this.showMemePicker) this.closeMemePicker();
-      if (this.replyPreviewVisible) this.closeReplyPreview();
-      if (this.forwardPreviewVisible) this.closeForwardPreview();
-    },
     toast: function (msg) {
       if (this.modal && this.modal.toast) {
         this.modal.toast({ message: String(msg || ''), duration: 1.5 });
@@ -1695,19 +1226,6 @@ export default {
       this.relayKey = this.extractRelayKeyFromWsUrl(this.wsUrl);
       this.settingsTab = 'custom';
       this.showSettings = true;
-    },
-    // 会话设置卡片：开/关都走方法（内联赋值 @click="x = true" 在 falcon
-    // 编译器下不可靠，且空会话时静默无声——这里明确提示）
-    openChatSettings: function () {
-      try {
-        if (!this.currentChat) { this.toast && this.toast('请先选择会话'); return; }
-        this.showChatSettings = true;
-      } catch (e) {
-        if (this.toast) this.toast('会话设置出错:' + ((e && e.message) || e));
-      }
-    },
-    closeChatSettings: function () {
-      this.showChatSettings = false;
     },
     extractRelayKeyFromWsUrl: function (url) {
       try {
@@ -2808,7 +2326,7 @@ export default {
       var self = this;
       if (!this.currentChat) return;
       if (typeof $falcon === 'undefined') return;
-      
+
       var now = Date.now();
       if (this._lastGalleryClick && (now - this._lastGalleryClick < 1000)) return;
       this._lastGalleryClick = now;
@@ -2982,7 +2500,7 @@ export default {
       this._customFaceStartedAt = Date.now();
       this.wsSend({
         action: 'fetch_custom_face',
-        params: { count: 150 },
+        params: { count: 48 },
         echo: echo
       });
       var self = this;
@@ -3032,20 +2550,6 @@ export default {
       this.showMemePicker = false;
       this.memePickerError = '';
       this._pendingMemeSendEcho = this.doSend([segment]) || '';
-    },
-
-    // 系统表情（经典 face 段）直发
-    classicFaceEmoji: function (id) {
-      return qqFaceEmoji(id) || '😀';
-    },
-    sendFace: function (face) {
-      if (!this.currentChat) return;
-      if (!this.wsConnected) {
-        this.toast('当前未连接');
-        return;
-      }
-      this.showMemePicker = false;
-      this.doSend([{ type: 'face', data: { id: face.id } }]);
     },
 
     uploadImageToPending: function(localPath) {
@@ -3133,7 +2637,7 @@ export default {
     openInputKB: function () {
       if (!this.currentChat) return;
       if (!this.wsConnected && !this.backgroundMode) return;
-      
+
       var self = this;
       self.callKeyboard('', function (val) {
         var text = (val || '').trim();
@@ -3191,14 +2695,13 @@ export default {
       }
     },
 
-    openImageViewer: function (url) {
-      if (!url) return;
-      // 图片查看器与卡片弹层互斥：先关掉卡片，保证任何时刻 ≤2 个全屏原生层
-      this.closeActiveModal();
-      this.updateScreenSize();
-      this.viewerScale = VIEWER_SCALE_MIN;
-      this.viewerImageUrl = url;
-      this.viewerVisible = true;
+    openImageViewer: function(url) {
+      if(url) {
+        this.updateScreenSize();
+        this.viewerScale = VIEWER_SCALE_MIN;
+        this.viewerImageUrl = url;
+        this.viewerVisible = true;
+      }
     },
 
     cleanMediaUrl: function (u) {
@@ -3231,7 +2734,7 @@ export default {
       }
       this.toast('不支持播放视频');
     },
-    
+
     closeImageViewer: function() {
       this.viewerScale = VIEWER_SCALE_MIN;
       this.viewerVisible = false;
@@ -3303,7 +2806,6 @@ export default {
 
     canGroupMessages: function (previous, current) {
       if (!previous || !current) return false;
-      if (previous.isTip || current.isTip) return false;
       if (previous.isRecalled || current.isRecalled || previous.recalled || current.recalled) return false;
       if (!!previous.isSelf !== !!current.isSelf) return false;
       if (String(previous.senderId || '') !== String(current.senderId || '')) return false;
@@ -3400,7 +2902,7 @@ export default {
       if (this._suppressMsgMenuUntil && Date.now() < this._suppressMsgMenuUntil) return;
       var x = 280;
       var y = 120;
-      
+
       if (e && e.data) {
         x = e.data.pageX || x;
         y = e.data.pageY || y;
@@ -3463,33 +2965,12 @@ export default {
 </script>
 
 <style scoped>
-/* ========== QQ9 Dark Theme ========== */
+/* ========== 全局暗色系 ========== */
 .app { flex: 1; height: 100%; background-color: #15171b; flex-direction: row; }
-.startup-cover { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: #15171b; z-index: 9999; justify-content: center; align-items: center; }
-.startup-icon { width: 96px; height: 96px; }
 
-/* ========== Sidebar ========== */
-.sidebar { width: 300px; height: 100%; background-color: #1b1d22; flex-direction: row; border-right-width: 0px; border-right-color: transparent; }
-/* 列表收起：侧栏只留 rail，消息区占满剩余宽度 */
+/* ========== 侧边栏 ========== */
+.sidebar { width: 240px; height: 100%; background-color: #1b1d22; flex-direction: row; border-right-width: 0px; border-right-color: transparent; }
 .sidebar-collapsed { width: 64px; }
-/* 个人主页：左侧选项 + 右侧内容，覆盖列表与消息区 */
-.profile-page { position: absolute; top: 0; left: 64px; right: 0; bottom: 0; background-color: #14161a; flex-direction: row; z-index: 900; }
-.profile-side { width: 220px; height: 100%; background-color: #1b1d22; border-right-width: 1px; border-right-color: #23262c; padding-top: 20px; padding-left: 12px; padding-right: 12px; }
-.profile-side-head { flex-direction: row; align-items: center; margin-bottom: 18px; }
-.profile-side-av { width: 40px; height: 40px; border-radius: 20px; margin-right: 10px; }
-.profile-side-name { color: #e8eaed; font-size: 15px; font-weight: 600; flex: 1; lines: 1; text-overflow: ellipsis; }
-.profile-menu-item { height: 44px; border-radius: 8px; justify-content: center; padding-left: 14px; margin-bottom: 4px; background-color: transparent; }
-.profile-menu-active { background-color: #2c3036; }
-.profile-menu-txt { color: #aeb4bd; font-size: 14px; }
-.profile-menu-txt-active { color: #ffffff; font-weight: 600; }
-.profile-side-spacer { flex: 1; }
-.profile-content { flex: 1; height: 100%; }
-.profile-scroll { flex: 1; padding-top: 24px; padding-left: 24px; padding-right: 24px; }
-.profile-big-av { width: 84px; height: 84px; border-radius: 42px; margin-bottom: 20px; }
-.avatar-profile-fallback { width: 84px; height: 84px; border-radius: 42px; background-color: #3c82f6; justify-content: center; align-items: center; margin-bottom: 20px; }
-.side-header { height: 50px; flex-direction: row; align-items: center; justify-content: space-between; padding-left: 12px; padding-right: 12px; border-bottom-width: 0px; border-bottom-color: transparent; flex-shrink: 0; background-color: #202329; }
-.user-row { flex-direction: row; align-items: center; flex: 1; }
-.avatar-wrap { width: 32px; height: 32px; margin-right: 10px; position: relative; }
 .avatar-img-s { width: 32px; height: 32px; border-radius: 16px; }
 .avatar-small { width: 32px; height: 32px; border-radius: 16px; background-color: #3c82f6; justify-content: center; align-items: center; }
 .av-char { color: #ffffff; font-size: 16px; font-weight: 600; }
@@ -3497,18 +2978,29 @@ export default {
 .status-online { background-color: #22c55e; }
 .status-offline { background-color: #f97316; }
 
-.nav-rail { width: 64px; height: 100%; background-color: #202329; flex-direction: column; align-items: center; padding-top: 14px; padding-bottom: 14px; flex-shrink: 0; }
-.rail-av-wrap { width: 32px; height: 32px; position: relative; margin-bottom: 18px; }
-.rail-item { width: 56px; height: 40px; border-radius: 8px; justify-content: center; align-items: center; margin-top: 2px; }
+.nav-rail { width: 64px; height: 100%; background-color: #202329; flex-direction: column; align-items: center; padding-top: 10px; padding-bottom: 10px; flex-shrink: 0; }
+.rail-av-wrap { width: 32px; height: 32px; position: relative; margin-bottom: 10px; flex-shrink: 0; }
+.rail-item { width: 56px; height: 36px; border-radius: 8px; justify-content: center; align-items: center; margin-top: 2px; flex-shrink: 0; }
 .rail-active { background-color: #252930; }
-.rail-icon { width: 18px; height: 18px; opacity: 0.8; }
-.rail-icon-active { opacity: 1; }
 .rail-txt { color: #8f949d; font-size: 14px; font-weight: 500; }
 .rail-txt-active { color: #3c82f6; font-weight: 600; }
 .rail-spacer { flex: 1; }
-.rail-set-btn { margin-top: 0px; }
+.rail-set-btn { margin-top: 0px; flex-shrink: 0; }
 .rail-set-icon { width: 20px; height: 20px; opacity: 0.6; }
 
+/* 导航轨中部滚动区 + 折叠态 Discord 式会话头像列表 */
+.rail-mid-scroll { flex: 1; }
+.rail-conv-scroll { flex: 1; align-items: center; }
+.rail-conv-item { width: 40px; height: 40px; margin-bottom: 10px; position: relative; }
+.rail-conv-active { border-width: 2px; border-color: #3c82f6; border-radius: 21px; }
+.rail-conv-av { width: 40px; height: 40px; border-radius: 20px; background-color: #26292f; }
+.list-toggle { width: 20px; justify-content: center; align-items: center; background-color: #202329; }
+.list-toggle:active { opacity: 0.6; }
+.list-toggle-txt { color: #8f949d; font-size: 12px; }
+
+.contact-scroller { flex: 1; background-color: #1b1d22; }
+
+/* 顶部搜索栏 */
 .side-main { flex: 1; flex-direction: column; }
 .search-topbar { flex-direction: row; align-items: center; padding-top: 10px; padding-bottom: 8px; padding-left: 10px; padding-right: 10px; }
 .search-box { flex: 1; height: 32px; background-color: #26292f; border-radius: 8px; justify-content: center; padding-left: 12px; padding-right: 12px; }
@@ -3517,27 +3009,8 @@ export default {
 .search-add-btn { width: 32px; height: 32px; border-radius: 8px; background-color: #2f6fe4; justify-content: center; align-items: center; margin-left: 8px; flex-shrink: 0; }
 .search-add-btn:active { background-color: #2a5fc5; }
 .search-add-txt { color: #ffffff; font-size: 20px; font-weight: 600; }
-.nick-text { color: #f3f4f6; font-size: 15px; font-weight: 600; width: 100px; lines: 1; text-overflow: ellipsis; }
 
-.hdr-btns { flex-direction: row; }
-.hdr-btn { width: 32px; height: 32px; border-radius: 16px; background-color: #2a2d33; justify-content: center; align-items: center; margin-left: 6px; }
-.hdr-btn-t { color: #d7d9de; font-size: 16px; font-weight: 500; }
-.hdr-btn-icon { width: 18px; height: 18px; opacity: 0.5; }
-
-.tabs { height: 40px; flex-direction: row; border-bottom-width: 0px; border-bottom-color: transparent; flex-shrink: 0; background-color: #1d2025; }
-.tabs-bottom { background-color: #202329; }
-.tab-item { flex: 1; justify-content: center; align-items: center; border-bottom-width: 2px; border-bottom-color: transparent; }
-.tab-active { border-bottom-color: #3c82f6; background-color: #252930; }
-.tab-txt { color: #8f949d; font-size: 14px; font-weight: 500; }
-.tab-txt-active { color: #f3f4f6; font-weight: 600; }
-
-.contact-scroller { flex: 1; background-color: #1b1d22; }
-.online-count-bar { height: 32px; background-color: #252930; justify-content: center; align-items: center; border-bottom-width: 0px; border-bottom-color: transparent; }
-.online-count-text { color: #32d74b; font-size: 13px; font-weight: 500; }
-.group-op-bar { flex-direction: row; padding-top: 8px; padding-bottom: 8px; padding-left: 10px; padding-right: 10px; background-color: #1c1e22; }
-.group-op-btn { flex: 1; background-color: #2c2f36; border-radius: 8px; margin-left: 4px; margin-right: 4px; padding-top: 9px; padding-bottom: 9px; justify-content: center; align-items: center; }
-.group-op-btn:active { background-color: #3a3e47; }
-.group-op-btn-txt { font-size: 14px; color: #0a84ff; font-weight: bold; }
+/* 加好友 / 加群 卡片 */
 .add-card-row { flex-direction: row; margin-bottom: 4px; }
 .add-card-btn { flex: 1; background-color: #2c3036; border-radius: 10px; padding-top: 14px; padding-bottom: 14px; padding-left: 8px; padding-right: 8px; margin-left: 6px; margin-right: 6px; align-items: center; }
 .add-card-btn:active { background-color: #34383f; }
@@ -3545,13 +3018,8 @@ export default {
 .add-card-sub { color: #8f949d; font-size: 11px; margin-top: 5px; }
 .c-item { flex-direction: row; align-items: center; padding-top: 10px; padding-bottom: 10px; padding-left: 12px; padding-right: 12px; border-bottom-width: 0px; border-bottom-color: transparent; background-color: #1b1d22; }
 .c-active { background-color: #252930; }
-.c-av-wrap { width: 40px; height: 40px; margin-right: 12px; flex-shrink: 0; position: relative; }
+.c-av-wrap { width: 40px; height: 40px; border-radius: 20px; margin-right: 12px; flex-shrink: 0; overflow: hidden; }
 .c-av-img { width: 40px; height: 40px; border-radius: 20px; }
-.c-av-placeholder { width: 40px; height: 40px; border-radius: 20px; background-color: #343943; justify-content: center; align-items: center; }
-.c-av-placeholder-text { color: #f3f4f6; font-size: 17px; font-weight: 600; }
-.device-tag { background-color: #3f4753; border-radius: 4px; padding-left: 5px; padding-right: 5px; padding-top: 1px; padding-bottom: 1px; color: #cbd2dc; font-size: 10px; line-height: 14px; margin-right: 6px; }
-.sysnotice-readonly-txt { color: #8a919c; font-size: 12px; padding-top: 10px; padding-bottom: 10px; padding-left: 14px; padding-right: 14px; }
-.online-dot-c { position: absolute; bottom: -1px; right: -1px; width: 12px; height: 12px; border-radius: 6px; background-color: #22c55e; border-width: 2px; border-color: #1b1d22; }
 .c-body { flex: 1; justify-content: center; }
 .c-row1 { flex-direction: row; justify-content: space-between; align-items: center; margin-bottom: 4px; }
 .c-name { color: #f3f4f6; font-size: 15px; font-weight: 500; flex: 1; lines: 1; text-overflow: ellipsis; }
@@ -3563,7 +3031,7 @@ export default {
 .empty-hint { justify-content: center; align-items: center; padding-top: 40px; }
 .empty-t { color: #7f858f; font-size: 14px; }
 
-/* ========== Chat Zone ========== */
+/* ========== 聊天区 ========== */
 .chat-zone { flex: 1; height: 100%; flex-direction: column; background-color: #14161a; }
 .chat-main { flex: 1; flex-direction: column; position: relative; min-height: 0; }
 .msg-scroll { flex: 1; min-height: 0; padding-top: 72px; padding-bottom: 12px; padding-left: 16px; padding-right: 16px; }
@@ -3573,24 +3041,26 @@ export default {
 .load-more-txt { color: #aeb4bd; font-size: 13px; font-weight: 500; }
 
 .msg-wrapper { flex-direction: row; margin-bottom: 12px; }
-.msg-group-continuation { margin-bottom: 2px; }
-.msg-group-previous { margin-bottom: 2px; }
 .msg-self { justify-content: flex-end; align-items: flex-start; }
 .msg-other { align-items: flex-start; }
 .msg-av-wrap { width: 32px; height: 32px; border-radius: 16px; margin-top: 4px; flex-shrink: 0; overflow: hidden; }
-.msg-av-hidden { opacity: 0; }
 .msg-av-img { width: 32px; height: 32px; border-radius: 16px; }
-.msg-av-placeholder { width: 32px; height: 32px; border-radius: 16px; background-color: #343943; justify-content: center; align-items: center; }
-.msg-av-placeholder-text { color: #f3f4f6; font-size: 14px; font-weight: 600; }
 .msg-content { margin-left: 8px; margin-right: 8px; max-width: 72%; }
 .msg-content-self { align-items: flex-end; }
 .msg-content-other { align-items: flex-start; }
-.msg-sender-row { flex-direction: row; align-items: center; margin-bottom: 4px; }
-.msg-sender { color: #8c929c; font-size: 12px; }
+.msg-sender { color: #8c929c; font-size: 12px; margin-bottom: 4px; }
 
+/* 气泡布局 */
 .msg-bubble { padding-top: 8px; padding-bottom: 8px; padding-left: 12px; padding-right: 12px; border-width: 0px; border-color: transparent; flex-direction: column; align-items: stretch; }
 .bubble-other { background-color: #26292f; border-top-left-radius: 0px; border-top-right-radius: 18px; border-bottom-right-radius: 18px; border-bottom-left-radius: 18px; }
 .bubble-self { background-color: #2f6fe4; border-top-left-radius: 18px; border-top-right-radius: 0px; border-bottom-right-radius: 18px; border-bottom-left-radius: 18px; }
+.bubble-other-cont { border-bottom-left-radius: 0px; }
+.bubble-self-cont { border-bottom-right-radius: 0px; }
+.msg-group-continuation { margin-bottom: 2px; }
+.msg-group-previous { margin-bottom: 2px; }
+.msg-av-hidden { opacity: 0; }
+.msg-time-separator { flex-direction: row; align-items: center; justify-content: center; margin-top: 12px; margin-bottom: 12px; }
+.msg-time-separator-text { color: #8c929c; font-size: 11px; background-color: transparent; }
 .bubble-selected { background-color: #353942; }
 .bubble-image-only { background-color: transparent; border-width: 0px; padding: 0px; }
 .msg-bubble-body { max-width: 100%; flex-direction: row; flex-wrap: wrap; align-items: center; align-self: flex-start; }
@@ -3605,200 +3075,6 @@ export default {
 
 .msg-image { width: 160px; height: 160px; border-radius: 8px; margin-top: 6px; margin-bottom: 6px; background-color: #23262c; }
 .msg-meme { width: 108px; height: 108px; border-radius: 10px; margin-top: 6px; margin-bottom: 6px; background-color: #23262c; }
-.msg-time { color: #818791; font-size: 11px; margin-top: 4px; }
-.msg-time-separator { flex-direction: row; align-items: center; justify-content: center; margin-top: 12px; margin-bottom: 12px; }
-.msg-time-separator-text { color: #8c929c; font-size: 11px; background-color: transparent; }
-.msg-system-row { flex-direction: row; align-items: center; justify-content: center; margin-top: 10px; margin-bottom: 10px; }
-.msg-system-text { color: #8c929c; font-size: 12px; background-color: transparent; }
-.bubble-other-cont { border-bottom-left-radius: 0px; }
-.bubble-self-cont { border-bottom-right-radius: 0px; }
-
-.chat-empty { flex: 1; justify-content: center; align-items: center; background-color: #14161a; }
-.empty-logo { font-size: 26px; margin-bottom: 12px; color: #aeb4bd; }
-.empty-title { color: #f3f4f6; font-size: 20px; font-weight: 700; margin-bottom: 8px; }
-.empty-desc { color: #888e98; font-size: 14px; margin-bottom: 20px; }
-.empty-action { padding-left: 24px; padding-right: 24px; height: 36px; background-color: #2f6fe4; border-radius: 18px; justify-content: center; align-items: center; }
-.empty-action-txt { color: #ffffff; font-size: 15px; font-weight: 600; }
-
-.fab-container { position: absolute; top: 10px; right: 16px; z-index: 20; flex-direction: column; align-items: flex-end; }
-.fab-row { flex-direction: row; align-items: center; justify-content: flex-end; }
-.fab-btn-wrap { position: relative; margin-left: 8px; }
-.fab-btn { width: 50px; height: 50px; border-radius: 25px; justify-content: center; align-items: center; background-color: #2a2d33; }
-.fab-meme-icon { margin-left: 8px; }
-.fab-img-icon { margin-left: 8px; }
-.fab-send-icon { background-color: #2f6fe4; }
-.fab-icon { width: 24px; height: 24px; }
-.fab-icon-image { width: 24px; height: 24px; }
-.fab-icon-send { width: 22px; height: 22px; margin-right: 2px; margin-top: 2px; }
-.fab-badge { position: absolute; top: 0px; right: 0px; width: 18px; height: 18px; border-radius: 9px; background-color: #ef4444; justify-content: center; align-items: center; border-width: 1px; border-color: #14161a; }
-.fab-badge-txt { color: #ffffff; font-size: 10px; font-weight: bold; }
-.img-pending-row-fab { flex-direction: row; flex-wrap: wrap; justify-content: flex-end; margin-bottom: 8px; max-width: 220px; }
-.img-pending-item-fab { width: 36px; height: 36px; margin-left: 8px; position: relative; }
-.img-pending-thumb-fab { width: 36px; height: 36px; border-radius: 4px; background-color: #2a2d33; }
-.img-pending-del-fab { position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; border-radius: 9px; background-color: #ef4444; justify-content: center; align-items: center; }
-.img-pending-del-t-fab { color: #ffffff; font-size: 12px; font-weight: bold; }
-.fab-clear-images { height: 22px; margin-left: 8px; padding-left: 8px; padding-right: 8px; border-radius: 11px; background-color: #3a3f47; justify-content: center; align-items: center; }
-.fab-clear-images-txt { color: #d7d9de; font-size: 12px; }
-.msg-menu-layer { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 999; background-color: rgba(6, 7, 10, 0.14); }
-.msg-menu-box { position: absolute; background-color: rgba(35, 38, 46, 0.98); border-radius: 14px; padding: 6px; border-width: 1px; border-color: rgba(255,255,255,0.08); }
-.msg-menu-grid { flex-direction: row; align-items: center; }
-.msg-menu-item { flex-direction: row; height: 38px; padding-left: 12px; padding-right: 12px; border-radius: 8px; justify-content: center; align-items: center; background-color: rgba(255,255,255,0.045); margin: 4px; }
-.msg-menu-icon { width: 16px; height: 16px; margin-right: 6px; }
-.msg-menu-txt { color: #f4f7fb; font-size: 13px; font-weight: 600; }
-.quick-card { position: absolute; right: 24px; top: 16px; max-width: 320px; padding: 10px; border-radius: 12px; background-color: #2b2d31; border-width: 1px; border-color: rgba(255,255,255,0.08); z-index: 20; }
-.quick-card-title { color: #f3f4f6; font-size: 13px; margin-bottom: 8px; lines: 1; text-overflow: ellipsis; }
-.quick-card-actions { flex-direction: row; }
-.quick-card-btn { height: 30px; min-width: 52px; margin-right: 6px; padding-left: 10px; padding-right: 10px; border-radius: 8px; background-color: #3a3f47; justify-content: center; align-items: center; }
-.quick-card-btn-txt { color: #f3f4f6; font-size: 13px; font-weight: 600; }
-.chat-info-capsule { height: 50px; border-radius: 25px; background-color: rgba(42, 45, 51, 0.92); flex-direction: row; align-items: center; padding-left: 16px; padding-right: 10px; margin-right: 0px; flex-shrink: 0; box-shadow: 0px 10px 28px rgba(0, 0, 0, 0.42); }
-.chat-info-capsule-text { flex: 1; flex-direction: column; justify-content: center; align-items: flex-start; margin-right: 8px; overflow: hidden; }
-.chat-info-capsule-title { width: 100%; color: #f3f4f6; font-size: 14px; font-weight: 600; text-overflow: ellipsis; lines: 1; }
-.chat-info-capsule-sub { width: 100%; color: #aeb4bd; font-size: 11px; margin-top: 2px; text-overflow: ellipsis; lines: 1; }
-.chat-info-capsule-btn { width: 28px; height: 28px; border-radius: 14px; background-color: #3a3f47; justify-content: center; align-items: center; flex-shrink: 0; }
-.chat-info-capsule-icon { width: 14px; height: 14px; opacity: 0.8; }
-
-/* ========== Settings Modal ========== */
-.modal-overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(7, 8, 11, 0.62); justify-content: center; align-items: center; z-index: 999; }
-.modal-box { width: 560px; background-color: #23262c; border-radius: 12px; border-width: 0px; border-color: transparent; padding: 16px; }
-.modal-box-small { width: 340px; padding: 20px; }
-.modal-box-scroll { flex-direction: column; }
-.modal-body-scroll { flex: 1; min-height: 0; }
-.modal-title { color: #f3f4f6; font-size: 16px; font-weight: 700; margin-bottom: 12px; text-align: center; }
-
-.modal-columns { flex-direction: row; justify-content: space-between; }
-.modal-col { flex: 1; margin-left: 6px; margin-right: 6px; }
-
-.modal-field { margin-bottom: 10px; }
-.field-label { color: #9197a1; font-size: 12px; margin-bottom: 4px; font-weight: 500; }
-.field-input { height: 32px; background-color: #2c3036; border-radius: 6px; justify-content: center; padding-left: 10px; padding-right: 10px; }
-
-/* 指定会话拉取聊天记录：会话选择列表（嵌在会话设置滚动区内） */
-.hist-pick-scroll { width: 100%; height: 180px; margin-top: 6px; background-color: #1d1d21; border-radius: 8px; }
-.hist-pick-row { flex-direction: row; align-items: center; height: 44px; padding-left: 12px; padding-right: 12px; border-bottom-width: 1px; border-bottom-color: #2a2a2e; }
-.hist-pick-row:active { background-color: #2a2a30; }
-.hist-pick-tag { font-size: 11px; margin-right: 10px; }
-.hist-pick-name { flex: 1; color: #e8e8ea; font-size: 14px; lines: 1; text-overflow: ellipsis; }
-.hist-pick-state { color: #f5b50a; font-size: 11px; }
-.hist-pick-empty { height: 60px; justify-content: center; align-items: center; }
-.hist-pick-empty-txt { color: #8e8e93; font-size: 12px; }
-.field-input-txt { color: #f3f4f6; font-size: 13px; lines: 1; text-overflow: ellipsis; }
-
-.bg-toggle-row { flex-direction: row; justify-content: space-between; align-items: center; }
-.bg-toggle { width: 32px; height: 18px; border-radius: 9px; justify-content: center; padding: 2px; }
-.bg-toggle-thumb { width: 14px; height: 14px; border-radius: 7px; background-color: #ffffff; transition-property: transform; transition-duration: 0.2s; }
-
-.status-row { flex-direction: row; align-items: center; margin-top: 8px; padding: 8px; background-color: #2c3036; border-radius: 6px; }
-.status-indicator { width: 8px; height: 8px; border-radius: 4px; margin-right: 8px; }
-.status-connected { background-color: #22c55e; }
-.status-disconnected { background-color: #f97316; }
-.status-text { color: #f3f4f6; font-size: 13px; font-weight: 500; }
-.chat-settings-block { margin-bottom: 12px; }
-.modal-divider { height: 1px; background-color: rgba(255,255,255,0.06); margin-top: 16px; margin-bottom: 4px; }
-.chat-settings-row { flex-direction: row; margin-top: 8px; }
-.chat-settings-action { flex: 1; height: 30px; margin-left: 6px; margin-right: 6px; border-radius: 7px; background-color: #3a3f47; justify-content: center; align-items: center; }
-.chat-settings-action-danger { background-color: #653334; }
-.chat-settings-action-txt { color: #f3f4f6; font-size: 12px; font-weight: 600; }
-
-.modal-btns { flex-direction: row; margin-top: 12px; height: 36px; padding-left: 6px; padding-right: 6px; }
-.modal-btn { flex: 1; border-radius: 8px; justify-content: center; align-items: center; margin-right: 8px; }
-.modal-btn-primary { background-color: #2f6fe4; }
-.modal-btn-danger { background-color: #ef4444; }
-.modal-btn-secondary { background-color: #3a3f47; margin-right: 0; }
-.modal-btn-txt { color: #ffffff; font-size: 14px; font-weight: 600; }
-.meme-picker-modal { width: 456px; height: 100%; max-height: 100%; padding: 18px; flex-direction: column; }
-.meme-picker-scroll { flex: 1; min-height: 0; width: 100%; }
-.meme-picker-grid { flex-direction: row; flex-wrap: wrap; }
-.meme-picker-item { width: 120px; margin: 8px; padding: 8px; border-radius: 10px; background-color: #2c3036; align-items: center; }
-.meme-picker-image { width: 96px; height: 96px; border-radius: 8px; background-color: #23262c; }
-.meme-picker-label { color: #f3f4f6; font-size: 12px; font-weight: 600; margin-top: 8px; lines: 1; text-overflow: ellipsis; }
-.meme-picker-id { color: #8f949d; font-size: 10px; margin-top: 4px; lines: 1; text-overflow: ellipsis; }
-.fab-icon-meme { width: 34px; height: 18px; }
-.reply-preview-modal { width: 420px; padding: 18px; }
-.reply-preview-scroll { max-height: 260px; background-color: #2c3036; border-radius: 8px; padding: 12px; }
-.reply-preview-text { color: #f3f4f6; font-size: 13px; line-height: 20px; flex-wrap: wrap; }
-
-/* ========== Image Viewer ========== */
-.image-viewer-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; justify-content: center; align-items: center; z-index: 9999; }
-.iv-preview-area { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 10; justify-content: center; align-items: center; }
-.iv-preview-scroll { justify-content: flex-start; align-items: center; }
-.iv-preview-canvas { justify-content: flex-start; align-items: center; }
-.image-viewer-img { background-color: transparent; }
-.iv-controls-left { position: absolute; top: 0; bottom: 0; left: 8px; width: 64px; z-index: 20; flex-direction: column; align-items: center; justify-content: flex-start; padding-top: 14px; }
-.iv-zoom-btn { width: 48px; height: 48px; border-radius: 12px; justify-content: center; align-items: center; margin-top: 8px; margin-bottom: 8px; background-color: #1a1b1f; }
-.iv-btn-icon { width: 22px; height: 22px; }
-.iv-save-btn { position: absolute; right: 40px; bottom: 40px; height: 32px; background-color: #2c3036; padding-left: 14px; padding-right: 14px; border-radius: 6px; justify-content: center; align-items: center; z-index: 20; }
-.iv-save-txt { color: #f3f4f6; font-size: 12px; }
-.iv-bg-layer {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 1;
-  background-color: rgba(10, 11, 14, 0.94);
-}
-<
-/* ========== qqbot 独有 ========== */
-.c-push-off-dot { position: absolute; bottom: -1px; right: -1px; width: 12px; height: 12px; border-radius: 6px; background-color: #9aa0a8; border-width: 2px; border-color: #1b1d22; }
-.msg-role-badge { font-size: 9px; padding: 1px 5px; border-radius: 6px; margin-left: 5px; font-weight: 600; }
-.msg-role-owner { color: #422006; background-color: #f59e0b; }
-.msg-role-admin { color: #052e16; background-color: #4ade80; }
-.msg-title-chip { font-size: 9px; padding: 1px 5px; border-radius: 6px; margin-left: 4px; color: #e9d5ff; background-color: rgba(147, 51, 234, 0.35); lines: 1; text-overflow: ellipsis; max-width: 120px; }
-
-/* 群成员列表弹窗 */
-.member-list-modal { width: 420px; height: 100%; max-height: 100%; flex-direction: column; }
-.member-tabs { flex-direction: row; align-items: center; margin-bottom: 8px; }
-.member-tab { padding-left: 12px; padding-right: 12px; height: 28px; border-radius: 7px; justify-content: center; align-items: center; background-color: #2c3036; margin-right: 6px; }
-.member-tab-active { background-color: #2f6fe4; }
-.member-tab-txt { color: #c4cad3; font-size: 12px; font-weight: 600; }
-.member-tab-txt-active { color: #ffffff; }
-.member-tab-spacer { flex: 1; }
-.member-refresh { padding-left: 10px; padding-right: 10px; height: 28px; border-radius: 7px; justify-content: center; align-items: center; border-width: 1px; border-color: #3a3f47; }
-.member-refresh-txt { color: #8f949d; font-size: 11px; }
-.member-list-scroll { flex: 1; min-height: 0; }
-.member-row { flex-direction: row; align-items: center; padding: 8px; border-radius: 8px; margin-bottom: 2px; }
-.member-av { width: 34px; height: 34px; border-radius: 17px; margin-right: 10px; background-color: #2c3036; }
-.member-main { flex: 1; }
-.member-name { color: #f3f4f6; font-size: 13px; font-weight: 500; lines: 1; text-overflow: ellipsis; }
-.member-sub { color: #7f858f; font-size: 10px; margin-top: 2px; lines: 1; text-overflow: ellipsis; }
-.member-role { font-size: 9px; padding: 1px 5px; border-radius: 6px; font-weight: 600; }
-.member-role-owner { color: #422006; background-color: #f59e0b; }
-.member-role-admin { color: #052e16; background-color: #4ade80; }
-
-/* 成员卡片 */
-/* 好友/入群申请 */
-/* 个人主页：左侧选项 + 右侧内容，覆盖列表与消息区 */
-.profile-clear-btn { margin-top: 16px; height: 40px; border-radius: 10px; background-color: #23262c; justify-content: center; align-items: center; }
-.profile-clear-txt { color: #aeb4bd; font-size: 14px; }
-.req-entry-av { width: 40px; height: 40px; border-radius: 20px; background-color: #38bdf8; justify-content: center; align-items: center; }
-.req-entry-av-txt { color: #ffffff; font-size: 20px; font-weight: 700; }
-.req-row { flex-direction: row; padding-top: 10px; padding-bottom: 10px; border-bottom-width: 1px; border-bottom-color: #23262c; }
-.req-av { width: 40px; height: 40px; border-radius: 20px; margin-right: 10px; }
-.req-main { flex: 1; min-width: 0; }
-.req-title { color: #e8eaed; font-size: 14px; font-weight: 600; }
-.req-sub { color: #aeb4bd; font-size: 12px; margin-top: 2px; }
-.req-comment { color: #8a9099; font-size: 12px; margin-top: 2px; lines: 2; text-overflow: ellipsis; }
-.req-status { font-size: 12px; margin-top: 6px; }
-.req-status-ok { color: #4ade80; }
-.req-status-dim { color: #8a9099; }
-.req-actions { flex-direction: row; margin-top: 8px; }
-.req-btn { border-radius: 14px; height: 28px; padding-left: 18px; padding-right: 18px; justify-content: center; align-items: center; margin-right: 10px; }
-.req-btn-accept { background-color: #2563eb; }
-.req-btn-reject { background-color: #23262c; }
-.req-btn-disabled { opacity: 0.5; }
-.req-btn-txt { color: #ffffff; font-size: 13px; }
-.memcard-head { flex-direction: row; align-items: center; margin-bottom: 12px; }
-.memcard-av { width: 44px; height: 44px; border-radius: 22px; margin-right: 12px; background-color: #2c3036; }
-.memcard-head-main { flex: 1; }
-.memcard-name { color: #f3f4f6; font-size: 15px; font-weight: 600; lines: 1; text-overflow: ellipsis; }
-.memcard-sub { color: #8f949d; font-size: 11px; margin-top: 3px; lines: 1; text-overflow: ellipsis; }
-.memcard-grid { flex-direction: row; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
-.memcard-sec-label { color: #7f858f; font-size: 11px; width: 100%; margin-bottom: 4px; }
-.memcard-btn { min-width: 72px; height: 32px; border-radius: 8px; background-color: #2c3036; justify-content: center; align-items: center; margin: 3px; padding-left: 10px; padding-right: 10px; }
-.memcard-btn-danger { background-color: #7f1d1d; }
-.memcard-btn-txt { color: #f3f4f6; font-size: 12px; font-weight: 600; }
-
-/* 气泡布局 */
 .msg-record { min-width: 156px; max-width: 260px; height: 52px; border-radius: 12px; padding-left: 12px; padding-right: 12px; margin-top: 6px; margin-bottom: 6px; background-color: rgba(255,255,255,0.10); flex-direction: row; align-items: center; }
 .msg-record-playing { background-color: rgba(56, 189, 248, 0.22); }
 .msg-record-loading { opacity: 0.8; }
@@ -3823,26 +3099,92 @@ export default {
 .msg-video { flex-direction: row; align-items: center; height: 40px; border-radius: 10px; padding-left: 12px; padding-right: 12px; margin-top: 6px; margin-bottom: 6px; background-color: rgba(255,255,255,0.10); }
 .msg-video-play { color: #ffffff; font-size: 16px; margin-right: 8px; }
 .msg-video-txt { color: #f3f4f6; font-size: 14px; font-weight: 600; }
-.meme-picker-tabs { flex-direction: row; align-items: center; margin-bottom: 12px; }
-.meme-tab { padding-left: 12px; padding-right: 12px; height: 30px; border-radius: 8px; justify-content: center; align-items: center; background-color: #2c3036; margin-right: 8px; }
-.meme-tab-active { background-color: #2f6fe4; }
-.meme-tab-txt { color: #c4cad3; font-size: 12px; font-weight: 600; }
-.meme-tab-txt-active { color: #ffffff; }
-.meme-tab-spacer { flex: 1; }
-.meme-tab-refresh { padding-left: 10px; padding-right: 10px; height: 30px; border-radius: 8px; justify-content: center; align-items: center; border-width: 1px; border-color: #3a3f47; }
-.meme-tab-refresh-txt { color: #8f949d; font-size: 11px; }
-.meme-picker-scroll-box { flex: 1; min-height: 0; width: 100%; }
+.msg-meta { flex-direction: row; align-items: center; margin-top: 4px; }
+.msg-meta-self { justify-content: flex-end; }
+.msg-meta-other { justify-content: flex-start; }
+.msg-date { color: #6f7681; font-size: 10px; margin-right: 6px; }
+.msg-time { color: #818791; font-size: 11px; }
 
-/* 系统表情网格 */
-.face-picker-grid { flex-direction: row; flex-wrap: wrap; }
-.face-picker-item { width: 96px; margin: 6px; padding: 8px; border-radius: 10px; background-color: #2c3036; align-items: center; }
-.face-picker-item:active { background-color: #3a3f47; }
-.face-picker-emoji { font-size: 30px; line-height: 36px; }
-.face-picker-name { color: #8f949d; font-size: 10px; margin-top: 4px; lines: 1; text-overflow: ellipsis; }
+.chat-empty { flex: 1; justify-content: center; align-items: center; background-color: #14161a; }
+.empty-logo { font-size: 48px; margin-bottom: 12px; color: #aeb4bd; }
+.empty-title { color: #f3f4f6; font-size: 24px; font-weight: 700; margin-bottom: 8px; }
+.empty-desc { color: #888e98; font-size: 14px; margin-bottom: 20px; }
+.empty-action { padding-left: 24px; padding-right: 24px; height: 36px; background-color: #2f6fe4; border-radius: 18px; justify-content: center; align-items: center; }
+.empty-action-txt { color: #ffffff; font-size: 15px; font-weight: 600; }
 
-/* notice 提示条：居中灰字 */
-.msg-tip-row { flex-direction: row; justify-content: center; align-items: center; margin-top: 8px; margin-bottom: 8px; }
-.msg-tip-txt { color: #6f7681; font-size: 11px; background-color: #202329; border-radius: 9px; padding: 3px 10px; lines: 3; text-overflow: ellipsis; }
+/* ========== 悬浮输入操作区 (FAB) ========== */
+.fab-container { position: absolute; top: 10px; right: 16px; z-index: 20; flex-direction: column; align-items: flex-end; }
+.fab-row { flex-direction: row; align-items: center; justify-content: flex-end; }
+.fab-btn-wrap { position: relative; margin-left: 8px; }
+.fab-btn { width: 50px; height: 50px; border-radius: 25px; justify-content: center; align-items: center; background-color: #2a2d33; }
+.fab-meme-icon { margin-left: 8px; }
+.fab-send-icon { background-color: #2f6fe4; }
+.fab-icon { width: 24px; height: 24px; }
+.fab-icon-meme { width: 34px; height: 18px; }
+.fab-icon-image { width: 24px; height: 24px; }
+.fab-icon-send { width: 22px; height: 22px; }
+.img-pending-row-fab { flex-direction: row; flex-wrap: wrap; justify-content: flex-end; margin-bottom: 8px; max-width: 132px; }
+.img-pending-item-fab { width: 36px; height: 36px; margin-left: 8px; position: relative; }
+.img-pending-thumb-fab { width: 36px; height: 36px; border-radius: 4px; background-color: #2a2d33; }
+.img-pending-del-fab { position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; border-radius: 9px; background-color: #ef4444; justify-content: center; align-items: center; }
+.img-pending-del-t-fab { color: #ffffff; font-size: 12px; font-weight: bold; }
+.fab-clear-images { height: 22px; margin-left: 8px; padding-left: 8px; padding-right: 8px; border-radius: 11px; background-color: #3a3f47; justify-content: center; align-items: center; }
+.fab-clear-images-txt { color: #d7d9de; font-size: 12px; }
+.chat-info-capsule { height: 50px; border-radius: 25px; background-color: rgba(42, 45, 51, 0.92); flex-direction: row; align-items: center; padding-left: 16px; padding-right: 10px; margin-right: 0px; flex-shrink: 0; border-width: 1px; border-color: #4b5563; }
+.chat-info-capsule-text { flex: 1; flex-direction: column; justify-content: center; align-items: flex-start; margin-right: 8px; overflow: hidden; }
+.chat-info-capsule-title { width: 100%; color: #f3f4f6; font-size: 14px; font-weight: 600; text-overflow: ellipsis; lines: 1; }
+.chat-info-capsule-sub { width: 100%; color: #aeb4bd; font-size: 11px; margin-top: 2px; text-overflow: ellipsis; lines: 1; }
+.chat-info-capsule-btn { width: 28px; height: 28px; border-radius: 14px; background-color: #3a3f47; justify-content: center; align-items: center; flex-shrink: 0; }
+.chat-info-capsule-icon { width: 14px; height: 14px; opacity: 0.8; }
+
+/* ========== 消息悬浮菜单 (Context Menu) ========== */
+.msg-menu-layer { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 999; background-color: rgba(6, 7, 10, 0.14); }
+.msg-menu-box { position: absolute; background-color: rgba(35, 38, 46, 0.98); border-radius: 14px; padding: 6px; border-width: 1px; border-color: rgba(255,255,255,0.08); }
+.msg-menu-grid { flex-direction: row; align-items: center; }
+.msg-menu-item { flex-direction: row; height: 38px; padding-left: 12px; padding-right: 12px; border-radius: 8px; justify-content: center; align-items: center; background-color: rgba(255,255,255,0.045); margin: 4px; }
+.msg-menu-icon { width: 16px; height: 16px; margin-right: 6px; }
+.msg-menu-txt { color: #f4f7fb; font-size: 13px; font-weight: 600; }
+
+
+
+/* ========== 设置弹窗 (QQBot 风格调整) ========== */
+.modal-overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(7, 8, 11, 0.62); justify-content: center; align-items: center; z-index: 999; }
+.modal-box { width: 560px; max-height: 80vh; overflow: hidden; background-color: #23262c; border-radius: 12px; border-width: 0px; border-color: transparent; padding: 16px; }
+.modal-box-scroll { flex: 1; }
+.modal-box-small { width: 340px; padding: 20px; }
+.modal-title { color: #f3f4f6; font-size: 16px; font-weight: 700; margin-bottom: 12px; text-align: center; }
+
+.modal-columns { flex-direction: row; justify-content: space-between; }
+.modal-col { flex: 1; margin-left: 6px; margin-right: 6px; }
+
+.modal-field { margin-bottom: 10px; }
+.field-label { color: #9197a1; font-size: 12px; margin-bottom: 4px; font-weight: 500; }
+.field-input { height: 32px; background-color: #2c3036; border-radius: 6px; justify-content: center; padding-left: 10px; padding-right: 10px; }
+.field-input-txt { color: #f3f4f6; font-size: 13px; lines: 1; text-overflow: ellipsis; }
+
+.bg-toggle-row { flex-direction: row; justify-content: space-between; align-items: center; }
+.bg-toggle { width: 32px; height: 18px; border-radius: 9px; justify-content: center; padding: 2px; }
+.bg-toggle-thumb { width: 14px; height: 14px; border-radius: 7px; background-color: #ffffff; transition-property: transform; transition-duration: 0.2s; }
+
+.status-row { flex-direction: row; align-items: center; margin-top: 8px; padding: 8px; background-color: #2c3036; border-radius: 6px; }
+.status-indicator { width: 8px; height: 8px; border-radius: 4px; margin-right: 8px; }
+.status-connected { background-color: #22c55e; }
+.status-disconnected { background-color: #f97316; }
+.status-text { color: #f3f4f6; font-size: 13px; font-weight: 500; }
+
+.modal-btns { flex-direction: row; margin-top: 12px; height: 36px; padding-left: 6px; padding-right: 6px; }
+.modal-btn { flex: 1; border-radius: 8px; justify-content: center; align-items: center; margin-right: 8px; }
+.modal-btn-primary { background-color: #2f6fe4; }
+.modal-btn-danger { background-color: #ef4444; }
+.modal-btn-secondary { background-color: #3a3f47; margin-right: 0; }
+.modal-btn-txt { color: #ffffff; font-size: 14px; font-weight: 600; }
+.meme-picker-modal { width: 456px; height: 100%; max-height: 100%; padding: 18px; flex-direction: column; }
+.meme-picker-scroll { flex: 1; min-height: 0; width: 100%; }
+.meme-picker-grid { flex-direction: row; flex-wrap: wrap; }
+.meme-picker-item { width: 120px; margin: 8px; padding: 8px; border-radius: 10px; background-color: #2c3036; align-items: center; }
+.meme-picker-image { width: 96px; height: 96px; border-radius: 8px; background-color: #23262c; }
+.meme-picker-label { color: #f3f4f6; font-size: 12px; font-weight: 600; margin-top: 8px; lines: 1; text-overflow: ellipsis; }
+.meme-picker-id { color: #8f949d; font-size: 10px; margin-top: 4px; lines: 1; text-overflow: ellipsis; }
 .reply-preview-modal { width: 420px; padding: 18px; }
 .reply-preview-scroll { max-height: 260px; background-color: #2c3036; border-radius: 8px; padding: 12px; }
 .reply-preview-text { color: #f3f4f6; font-size: 13px; line-height: 20px; flex-wrap: wrap; }
@@ -3858,6 +3200,19 @@ export default {
 .forward-item-text { color: #d7d9de; font-size: 12px; line-height: 18px; flex-wrap: wrap; }
 
 /* ========== 全屏图片查看器 ========== */
+.image-viewer-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; justify-content: center; align-items: center; z-index: 9999; }
+.iv-mask { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(10, 11, 14, 0.98); z-index: 1; }
+.iv-preview-area { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 2; justify-content: center; align-items: center; }
+.iv-preview-scroll { justify-content: flex-start; align-items: center; }
+.iv-preview-canvas { justify-content: flex-start; align-items: center; }
+.image-viewer-img { background-color: transparent; }
+.iv-controls-left { position: absolute; top: 0; bottom: 0; left: 8px; width: 64px; z-index: 3; flex-direction: column; align-items: center; justify-content: flex-start; padding-top: 14px; }
+.iv-zoom-btn { width: 48px; height: 48px; border-radius: 12px; justify-content: center; align-items: center; margin-top: 8px; margin-bottom: 8px; background-color: #1a1b1f; }
+.iv-btn-icon { width: 22px; height: 22px; }
+.iv-save-btn { position: absolute; right: 40px; bottom: 40px; height: 32px; background-color: #2c3036; padding-left: 14px; padding-right: 14px; border-radius: 6px; justify-content: center; align-items: center; z-index: 3; }
+.iv-save-txt { color: #f3f4f6; font-size: 12px; }
+
+/* ========== 设置弹窗选项卡 (砂糖云部署) ========== */
 .modal-tabs { flex-direction: row; margin-bottom: 12px; background-color: #2c3036; border-radius: 8px; padding: 3px; }
 .modal-tab { flex: 1; height: 30px; justify-content: center; align-items: center; border-radius: 6px; }
 .modal-tab-active { background-color: #2f6fe4; }
@@ -3870,5 +3225,4 @@ export default {
 .relay-hint { flex-direction: row; align-items: center; margin-top: 10px; padding: 8px; padding-left: 10px; padding-right: 10px; background-color: #23262c; border-radius: 6px; border-left-width: 3px; border-left-color: #8f949d; }
 .relay-hint-txt { color: #b6bcc6; font-size: 12px; flex-wrap: wrap; }
 .relay-actions { flex-direction: row; margin-top: 12px; height: 36px; padding-left: 6px; padding-right: 6px; }
-</style>
 </style>

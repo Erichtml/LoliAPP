@@ -83,6 +83,7 @@
           </div>
         </scroller>
         <div class="global-actions">
+          <div class="square-btn" @click="openTerminalHere"><text class="sq-text">打开终端</text></div>
           <div class="square-btn" @click="actionNewFile"><text class="sq-text">+ 文件</text></div>
           <div class="square-btn" @click="actionNewDir"><text class="sq-text">+ 文件夹</text></div>
           <div :class="['square-btn', canPaste ? '' : 'btn-disabled']" @click="actionPaste">
@@ -239,6 +240,8 @@
 
 <script>
 import { openKeyboard } from '../../res/base.js';
+import { hasTerminalPermission } from '../../res/gate.js';
+import { setPermissionBridge } from '../../res/permission.js';
 
 export default {
   data() {
@@ -281,7 +284,7 @@ export default {
       dirWindows: [],
       activeDirId: null,
       clipboard: null,
-      
+
       filesBridge: null, modal: null, Dbase: null, shell: null,
       fileList: [],
       showDeleteModal: false,
@@ -355,11 +358,18 @@ export default {
     }
   },
   mounted() {
+    this._pageAlive = true;
     this.applyInitialPathOptions();
     try { this.modal = weex.requireModule('modal'); } catch(e) {}
-    setTimeout(() => { this.initBridge(); }, 500);
+    this._bridgeInitTimer = setTimeout(() => {
+      this._bridgeInitTimer = null;
+      if (this._pageAlive) this.initBridge();
+    }, 500);
   },
   beforeDestroy() {
+    this._pageAlive = false;
+    if (this._bridgeInitTimer) clearTimeout(this._bridgeInitTimer);
+    this._bridgeInitTimer = null;
     this.cancelSearchLongPress();
   },
   onNewOptions(options) {
@@ -380,7 +390,7 @@ export default {
     },
 
     toast(msg) {
-      if (this.modal && this.modal.toast) { this.modal.toast({ message: msg, duration: 2 }); } 
+      if (this.modal && this.modal.toast) { this.modal.toast({ message: msg, duration: 2 }); }
       else { console.log('[TOAST] ' + msg); }
     },
 
@@ -404,6 +414,12 @@ export default {
           else if (Bridge.Dbase) { this.Dbase = Bridge.Dbase; }
 
           this.shell = Bridge.Shell || (Bridge.default && Bridge.default.Shell) || null;
+
+          // 注入 bridge：终端权限判定与页面自身 Dbase/Shell 同源（见 permission.js）
+          try {
+            var permBridge = Bridge.default ? Bridge.default : Bridge;
+            if (permBridge) setPermissionBridge(permBridge);
+          } catch (e) {}
 
           if (this.filesBridge) {
             // 修复核心：初始化时加载上次保存的路径！
@@ -565,7 +581,7 @@ export default {
       this.currentPath = parts.join('/') || '/';
       this.refreshFiles();
     },
-    
+
     doAction(cmd, path, extra) {
       if (!this.filesBridge) return;
       const params = { cmd, path };
@@ -578,7 +594,20 @@ export default {
     },
 
     actionNewFile() { this.openKeyboardAsync('新文件.txt', (name) => { this.doAction('touch', this.currentPath + '/' + name); }); },
-    actionNewDir() { this.openKeyboardAsync('新建文件夹', (name) => { this.doAction('mkdir', this.currentPath + '/' + name); }); },
+    openTerminalHere() {
+      try {
+        // 鉴权：终端权限判定统一走 permission.js（enableShell 或超管），与 gate 同源
+        if (!hasTerminalPermission()) { this.toast('未开启终端权限，请在设置-开发者选项开启「开启桌面终端」'); return; }
+        var path = this.normalizePath(this.currentPath);
+        if (typeof $falcon !== 'undefined' && $falcon.navTo) {
+          $falcon.navTo('tools_shell', { from: 'files', initPath: path });
+        } else {
+          this.toast('无法打开终端');
+        }
+      } catch (e) {
+        this.toast('打开终端失败');
+      }
+    },    actionNewDir() { this.openKeyboardAsync('新建文件夹', (name) => { this.doAction('mkdir', this.currentPath + '/' + name); }); },
     actionDelete() {
       if (!this.selectedFile) return;
       this.deleteTargetPath = this.joinPath(this.currentPath, this.selectedFile.name);
@@ -682,7 +711,7 @@ export default {
         }
       }
     },
-    
+
     onFileClick(file) { this.selectedFile = file; },
     enterDir(name) {
       this.currentPath = (this.currentPath === '/' ? '' : this.currentPath) + '/' + name;
@@ -1169,7 +1198,7 @@ export default {
 <style scoped lang="less">
 /* ================= 全局 & 布局 ================= */
 .app {
-  width: 100%; 
+  width: 100%;
   height: 100%;
   background-color: #0B0B0E;
   overflow: hidden;
@@ -1186,18 +1215,18 @@ export default {
   background-color: #111115;
   border-right-width: 1px;
   border-right-color: rgba(255,255,255,0.03);
-  padding-top: 12px;
-  padding-bottom: 12px;
+  padding-top: 8px;
+  padding-bottom: 8px;
 }
-.dirbar-top { align-items: center; }
+.dirbar-top { align-items: center; flex-shrink: 0; }
 .dirbar-btn {
   width: 76px;
-  min-height: 34px;
+  min-height: 30px;
   background-color: #1C1C22;
-  border-radius: 10px;
+  border-radius: 8px;
   justify-content: center;
   align-items: center;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
   padding-left: 4px;
   padding-right: 4px;
 }
@@ -1210,7 +1239,7 @@ export default {
   border-radius: 12px;
   justify-content: center;
   align-items: center;
-  margin-left: 10px;
+  margin-left: 8px;
   margin-bottom: 8px;
   padding-left: 4px;
   padding-right: 4px;
@@ -1220,33 +1249,33 @@ export default {
 }
 .dirbar-item:active { background-color: #2C2C30; }
 .dirbar-item-active { border-color: rgba(30,206,155,0.5); background-color: rgba(30,206,155,0.08); }
-.dirbar-item-txt { color: #8E8E93; font-size: 10px; font-weight: bold; lines: 1; text-overflow: ellipsis; text-align: center; }
+.dirbar-item-txt { color: #8E8E93;  font-size: 11px; font-weight: bold; lines: 1; text-overflow: ellipsis; text-align: center; }
 .dirbar-item-txt-active { color: #1ECE9B; }
 
-.file-list-area { 
+.file-list-area {
   flex: 2.2;
-  border-right-width: 1px; 
-  border-right-color: rgba(255,255,255,0.03); 
-  padding: 12px; 
+  border-right-width: 1px;
+  border-right-color: rgba(255,255,255,0.03);
+  padding: 12px;
 }
 .list-header { flex-direction: row; align-items: center; margin-bottom: 12px; }
-.path-box { 
-  flex: 1; 
-  background-color: #1C1C22; 
-  padding: 6px 10px; 
-  border-radius: 6px; 
-  margin-right: 10px; 
+.path-box {
+  flex: 1;
+  background-color: #1C1C22;
+  padding: 6px 10px;
+  border-radius: 8px;
+  margin-right: 8px;
 }
 .path-txt { color: #EBEBF5; font-size: 11px; lines: 1; text-overflow: ellipsis; font-family: monospace; }
 
 /* 小导航按钮 */
 .nav-mini-btns { flex-direction: row; }
-.mini-btn { 
-  background-color: #1C1C22; 
-  padding: 6px 12px; 
-  border-radius: 6px; 
-  margin-left: 6px; 
-  justify-content: center; 
+.mini-btn {
+  background-color: #1C1C22;
+  padding: 6px 12px;
+  border-radius: 8px;
+  margin-left: 8px;
+  justify-content: center;
 }
 .mini-btn:active { background-color: #2C2C30; }
 .mini-btn-txt { color: #8E8E93; font-size: 11px; font-weight: bold; }
@@ -1254,36 +1283,36 @@ export default {
 .highlight-txt { color: #1ECE9B; }
 
 /* 列表项 */
-.file-item { 
-  flex-direction: row; 
-  align-items: center; 
-  padding: 8px 10px; 
-  border-radius: 8px; 
-  margin-bottom: 2px; 
+.file-item {
+  flex-direction: row;
+  align-items: center;
+  padding: 8px 10px;
+  border-radius: 8px;
+  margin-bottom: 2px;
   /* 修复2：默认加上透明边框，防止选中时高度发生跳动 */
   border-width: 1px;
   border-color: transparent;
 }
 .file-item:active { background-color: #1C1C22; }
-.file-selected { 
-  background-color: #15151A; 
+.file-selected {
+  background-color: #15151A;
   /* 修复2：只改变颜色，不改变宽度 */
-  border-color: rgba(30,206,155,0.3); 
+  border-color: rgba(30,206,155,0.3);
 }
 
 /* 文件图标高对比度 */
-.type-tag { width: 36px; padding: 3px 0; border-radius: 4px; margin-right: 10px; align-items: center; }
-.tag-txt { font-size: 10px; font-weight: bold; color: #FFFFFF; }
+.type-tag { width: 36px; padding: 3px 0; border-radius: 4px; margin-right: 8px; align-items: center; }
+.tag-txt {  font-size: 11px; font-weight: bold; color: #FFFFFF; }
 
-.tag-folder { background-color: #FF9F0A; } 
-.tag-text { background-color: #0A84FF; }   
-.tag-img { background-color: #32ADE6; }    
-.tag-video { background-color: #FF375F; }  
-.tag-file { background-color: #8E8E93; }   
+.tag-folder { background-color: #FF9F0A; }
+.tag-text { background-color: #0A84FF; }
+.tag-img { background-color: #32ADE6; }
+.tag-video { background-color: #FF375F; }
+.tag-file { background-color: #8E8E93; }
 
 .file-name { color: #EBEBF5; font-size: 12px; flex: 1; lines: 1; text-overflow: ellipsis; }
 .text-selected { color: #1ECE9B; font-weight: bold; }
-.file-size { color: #8E8E93; font-size: 10px; width: 60px; text-align: right; font-family: monospace; }
+.file-size { color: #8E8E93;  font-size: 11px; width: 60px; text-align: right; font-family: monospace; }
 
 /* 右侧操作区 (紧凑型) */
 .file-action-shell {
@@ -1301,34 +1330,34 @@ export default {
   padding-bottom: 12px;
 }
 .action-content { padding-bottom: 8px; }
-.sel-info { 
-  color: #1ECE9B; 
-  font-size: 12px; 
-  margin-bottom: 12px; 
-  font-weight: bold; 
-  lines: 2; 
-  text-overflow: ellipsis; 
+.sel-info {
+  color: #1ECE9B;
+  font-size: 12px;
+  margin-bottom: 12px;
+  font-weight: bold;
+  lines: 2;
+  text-overflow: ellipsis;
 }
 .clip-info {
   color: #8E8E93;
-  font-size: 10px;
-  margin-bottom: 10px;
+  font-size: 11px;
+  margin-bottom: 8px;
   lines: 1;
   text-overflow: ellipsis;
   font-family: monospace;
 }
 
 .btn-grid { flex-direction: row; justify-content: space-between; }
-.square-btn { 
-  flex: 1; 
-  height: 36px; 
-  background-color: #1C1C22; 
-  border-radius: 8px; 
+.square-btn {
+  flex: 1;
+  height: 32px;
+  background-color: #1C1C22;
+  border-radius: 8px;
   border-width: 1px;
   border-color: rgba(255,255,255,0.06);
-  justify-content: center; 
-  align-items: center; 
-  margin: 0 4px; 
+  justify-content: center;
+  align-items: center;
+  margin: 0 4px;
 }
 .square-btn:active { background-color: #2C2C30; }
 .sq-text { color: #EBEBF5; font-size: 11px; font-weight: bold; }
@@ -1340,8 +1369,8 @@ export default {
 /* 操作按钮高对比度 */
 .big-btn { height: 40px; border-radius: 8px; justify-content: center; align-items: center; }
 .big-btn-text { color: #000000; font-size: 12px; font-weight: bold; }
-.primary { background-color: #1ECE9B; } 
-.secondary { background-color: #EBEBF5; } 
+.primary { background-color: #1ECE9B; }
+.secondary { background-color: #EBEBF5; }
 
 .image-preview {
   width: 228px;
@@ -1354,13 +1383,14 @@ export default {
 .empty-tip { flex: 1; align-items: center; justify-content: center; }
 .tip-text { color: #636366; font-size: 11px; }
 
-.global-actions { 
-  flex-direction: row; 
-  justify-content: space-between; 
-  margin: 0 16px 16px 16px;
-  border-top-width: 1px; 
-  border-top-color: rgba(255,255,255,0.03); 
-  padding-top: 12px; 
+.global-actions {
+  flex-direction: row;
+  justify-content: space-between;
+  margin: 0 10px 8px 10px;
+  flex-shrink: 0;
+  border-top-width: 1px;
+  border-top-color: rgba(255,255,255,0.03);
+  padding-top: 12px;
   background-color: #121216;
 }
 
@@ -1390,14 +1420,14 @@ export default {
 .confirm-msg {
   color: #EBEBF5;
   font-size: 12px;
-  margin-top: 10px;
+  margin-top: 8px;
   lines: 2;
   text-overflow: ellipsis;
 }
 .confirm-actions {
   flex-direction: row;
   justify-content: space-between;
-  margin-top: 14px;
+  margin-top: 12px;
 }
 .confirm-btn {
   flex: 1;
@@ -1430,45 +1460,45 @@ export default {
 .search-page-scroller { flex: 1; }
 .search-page-content { padding: 12px 16px 16px 16px; }
 .search-toolbar { flex-direction: row; align-items: center; margin-bottom: 12px; }
-.search-query-box { flex: 1; background-color: #1C1C22; padding: 6px 10px; border-radius: 6px; margin-right: 10px; }
+.search-query-box { flex: 1; background-color: #1C1C22; padding: 6px 10px; border-radius: 8px; margin-right: 8px; }
 .search-query-text { color: #636366; font-size: 11px; lines: 1; text-overflow: ellipsis; }
 .search-query-active { color: #EBEBF5; }
 .search-section-label { margin-top: 4px; margin-bottom: 8px; }
 .search-section-label-tight { margin-top: 12px; }
 .search-section-title { color: #EBEBF5; font-size: 11px; font-weight: bold; }
-.search-segment-row { flex-direction: row; margin-bottom: 10px; flex-wrap: wrap; }
+.search-segment-row { flex-direction: row; margin-bottom: 8px; flex-wrap: wrap; }
 .search-type-row { margin-bottom: 8px; }
 .search-size-row { margin-bottom: 8px; }
-.search-segment { background-color: #1C1C22; padding: 6px 10px; border-radius: 6px; margin-right: 8px; margin-bottom: 6px; border-width: 1px; border-color: transparent; }
+.search-segment { background-color: #1C1C22; padding: 6px 10px; border-radius: 8px; margin-right: 8px; margin-bottom: 8px; border-width: 1px; border-color: transparent; }
 .search-segment:active { background-color: #2C2C30; }
 .search-segment-active { background-color: rgba(30,206,155,0.12); border-color: rgba(30,206,155,0.25); }
 .search-segment-text { color: #8E8E93; font-size: 11px; font-weight: bold; }
 .search-segment-text-active { color: #1ECE9B; }
-.search-custom-row { flex-direction: row; margin-bottom: 10px; }
-.search-custom-path { flex: 1; background-color: #1C1C22; padding: 6px 10px; border-radius: 6px; }
+.search-custom-row { flex-direction: row; margin-bottom: 8px; }
+.search-custom-path { flex: 1; background-color: #1C1C22; padding: 6px 10px; border-radius: 8px; }
 .search-custom-path-text { color: #EBEBF5; font-size: 11px; lines: 1; text-overflow: ellipsis; font-family: monospace; }
-.search-size-custom-row { margin-top: -2px; margin-bottom: 10px; }
+.search-size-custom-row { margin-top: -2px; margin-bottom: 8px; }
 .search-size-input { flex: 1; margin-right: 8px; }
 .search-size-input:last-child { margin-right: 0; }
-.search-index-row { flex-direction: row; align-items: center; background-color: #111115; padding: 10px 12px; border-radius: 8px; margin-bottom: 10px; }
+.search-index-row { flex-direction: row; align-items: center; background-color: #111115; padding: 10px 12px; border-radius: 8px; margin-bottom: 8px; }
 .search-index-copy { flex: 1; }
 .search-index-title { color: #EBEBF5; font-size: 11px; font-weight: bold; }
-.search-index-subtitle { color: #8E8E93; font-size: 10px; margin-top: 4px; lines: 2; text-overflow: ellipsis; }
-.search-message-row { margin-top: 2px; margin-bottom: 10px; }
-.search-message-text { color: #8E8E93; font-size: 10px; lines: 2; text-overflow: ellipsis; }
-.search-bulk-row { flex-direction: row; align-items: center; margin-bottom: 10px; }
-.search-selected-count { color: #8E8E93; font-size: 10px; margin-left: 10px; margin-right: 10px; }
+.search-index-subtitle { color: #8E8E93;  font-size: 11px; margin-top: 4px; lines: 2; text-overflow: ellipsis; }
+.search-message-row { margin-top: 2px; margin-bottom: 8px; }
+.search-message-text { color: #8E8E93;  font-size: 11px; lines: 2; text-overflow: ellipsis; }
+.search-bulk-row { flex-direction: row; align-items: center; margin-bottom: 8px; }
+.search-selected-count { color: #8E8E93;  font-size: 11px; margin-left: 8px; margin-right: 8px; }
 .search-results-list { }
 .search-result-row { flex-direction: row; align-items: center; padding: 8px 10px; border-radius: 8px; margin-bottom: 2px; border-width: 1px; border-color: transparent; }
 .search-result-row:active { background-color: #1C1C22; }
 .search-result-selected { background-color: rgba(30,206,155,0.08); border-color: rgba(30,206,155,0.22); }
-.search-select-box { width: 28px; height: 24px; border-radius: 4px; align-items: center; justify-content: center; background-color: #1C1C22; margin-right: 10px; }
+.search-select-box { width: 28px; height: 24px; border-radius: 4px; align-items: center; justify-content: center; background-color: #1C1C22; margin-right: 8px; }
 .search-select-text { color: #8E8E93; font-size: 14px; }
 .search-select-active { color: #1ECE9B; }
 .search-result-copy { flex: 1; }
 .search-result-name { color: #EBEBF5; font-size: 12px; lines: 1; text-overflow: ellipsis; }
-.search-result-path { color: #636366; font-size: 10px; lines: 1; text-overflow: ellipsis; margin-top: 2px; font-family: monospace; }
-.search-result-size { margin-left: 10px; }
+.search-result-path { color: #636366;  font-size: 11px; lines: 1; text-overflow: ellipsis; margin-top: 2px; font-family: monospace; }
+.search-result-size { margin-left: 8px; }
 .search-empty-row { padding-top: 12px; padding-bottom: 12px; align-items: center; }
 .search-empty-text { color: #636366; font-size: 11px; }
 .search-action-mask {
@@ -1525,4 +1555,26 @@ export default {
 .search-uninstall-box {
   width: 250px;
 }
+
+/* auto-added press states */
+.dirbar-item-active:active { opacity: 0.65; }
+.path-box:active { opacity: 0.65; }
+.file-selected:active { opacity: 0.65; }
+.big-btn:active { opacity: 0.65; }
+.primary:active { opacity: 0.65; }
+.secondary:active { opacity: 0.65; }
+.red-btn:active { opacity: 0.65; }
+.btn-disabled:active { opacity: 0.65; }
+.search-query-box:active { opacity: 0.65; }
+.highlight-btn:active { opacity: 0.65; }
+.search-segment-active:active { opacity: 0.65; }
+.search-custom-path:active { opacity: 0.65; }
+.search-size-input:active { opacity: 0.65; }
+.search-uninstall-btn:active { opacity: 0.65; }
+.search-result-selected:active { opacity: 0.65; }
+.search-select-box:active { opacity: 0.65; }
+.confirm-btn:active { opacity: 0.65; }
+.confirm-btn-danger:active { opacity: 0.65; }
+.search-action-mask:active { opacity: 0.65; }
+.search-action-btn:active { opacity: 0.65; }
 </style>

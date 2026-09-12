@@ -19,6 +19,9 @@ const clib = process.env.LOLIAPP_CLIB || process.env.CLIB || readValue(versionFi
 const isCvi = process.env.ISCVI !== undefined
   ? process.env.ISCVI === 'true'
   : readValue(versionFile, /export const isCvi = (true|false)/, 'false') === 'true';
+const isRkA = process.env.ISRKA !== undefined
+  ? process.env.ISRKA === 'true'
+  : readValue(versionFile, /export const isRkA = (true|false)/, 'false') === 'true';
 
 const output =
   `export const nowVersion = '${pkg.version}';\n` +
@@ -27,7 +30,8 @@ const output =
   `export const updateDir = 'toolchains/${clib}';\n` +
   `export const appid = '${pkg.appid}';\n` +
   `export const pstoreBaseUrl = 'https://store.posc.net';\n` +
-  `export const isCvi = ${isCvi};\n`;
+  `export const isCvi = ${isCvi};\n` +
+  `export const isRkA = ${isRkA};\n`;
 
 fs.writeFileSync(versionFile, output, 'utf8');
 process.stdout.write(`Generated ui version: version=${pkg.version} buildCode=${buildCode} appid=${pkg.appid}\n`);

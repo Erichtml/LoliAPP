@@ -10,6 +10,8 @@ Build the native dependencies into isolated prefixes:
 tools/rime/build_rime_deps.sh host /tmp/loli-rime-host /tmp/rime-host-prefix
 tools/rime/build_rime_deps.sh x7 /tmp/loli-rime-x7 /tmp/rime-x7-prefix
 tools/rime/build_rime_deps.sh s6 /tmp/loli-rime-s6 /tmp/rime-s6-prefix
+# rka uses the same 32-bit build profile with its A6/A7 toolchain.
+tools/rime/build_rime_deps.sh rka /tmp/loli-rime-rka /tmp/rime-rka-prefix
 ```
 
 Prebuild the schemes with the host deployer:
@@ -20,8 +22,8 @@ tools/rime/prebuild_wanxiang.sh /tmp/rime-host-prefix/bin/rime_deployer \
 ```
 
 Then pass the matching target prefix to the bridge build as
-`-DRIME_DEPS_ROOT=/tmp/rime-x7-prefix` or
-`-DRIME_DEPS_ROOT=/tmp/rime-s6-prefix`. The prebuild step creates a
+`-DRIME_DEPS_ROOT=/tmp/rime-x7-prefix`, `-DRIME_DEPS_ROOT=/tmp/rime-s6-prefix`
+or `-DRIME_DEPS_ROOT=/tmp/rime-rka-prefix`. The prebuild step creates a
 deterministic package under `rime/packages` and a bootstrap descriptor at
 `rime/package.json`. The AMR packaging patch copies only that archive,
 descriptor, third-party notices and complete license texts before the manifest

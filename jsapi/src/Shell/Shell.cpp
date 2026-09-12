@@ -1,5 +1,6 @@
 // Shell.cpp (修复版)
 #include "Shell/Shell.h"
+#include "Log/Log.h"
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -570,7 +571,9 @@ static void RunHttpServerLoop(int serverFd, const std::string& rootPath, ShellBr
 } // namespace
 
 // --- ShellBridge 构造函数 ---
-ShellBridge::ShellBridge() : cfg_width(280), cfg_height(936), cfg_rotation(0), httpServerFd(-1) {
+ShellBridge::ShellBridge()
+    : cfg_width(280), cfg_height(936), cfg_rotation(0), cfg_xoffset(0), cfg_yoffset(0),
+      cfg_touch_rotation(0), cfg_touch_xoffset(0), cfg_touch_yoffset(0), httpServerFd(-1) {
     loadConfig();  // 构造时加载配置
     std::lock_guard<std::mutex> lock(g_shellBridgeRegistryMutex);
     g_shellBridgeRegistry.insert(this);
@@ -712,35 +715,92 @@ void ShellBridge::ForceReleaseAll() {
 
 // --- 从配置文件加载屏幕尺寸 ---
 void ShellBridge::loadConfig() {
-    std::ifstream f("/etc/miniapp/resources/cfg.json");
-    if (!f.is_open()) {
-        printf("[Shell] Config file not found, using default 280x936\n");
+    // 只读普通文件：设备上该路径若被做成 FIFO/设备节点（或所在文件系统读取会阻塞），
+    // ifstream 的读取会永久阻塞。本函数跑在 ShellBridge 构造里（模块注册期），
+    // 一旦卡住就是"启动即卡死 → 看门狗杀进程 → 桌面永远起不来"
+    // （2026-09-12 A6/A7 实测：日志停在 loadConfig 的"读取内容中"）。
+    const char* kCfgPath = "/etc/miniapp/resources/cfg.json";
+    struct stat st;
+    if (::stat(kCfgPath, &st) != 0) {
+        LOG_W("[Shell] cfg.json unavailable (%s), using default 280x936", std::strerror(errno));
         return;
     }
-
-    std::string content((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-    f.close();
+    if (!S_ISREG(st.st_mode)) {
+        LOG_W("[Shell] cfg.json is not a regular file (mode=%o), using default 280x936",
+              (unsigned)st.st_mode);
+        return;
+    }
+    if (st.st_size > 262144) {
+        LOG_W("[Shell] cfg.json too large (%ld bytes), using defaults", (long)st.st_size);
+        return;
+    }
+    // 用 C stdio 读取（不用 ifstream/istreambuf_iterator）：A6/A7 实测这里用 io 流读取
+    // 会在 basic_filebuf/locale 初始化处永久卡住（工具链 uClibc/libstdc++ 与设备运行时
+    // 不匹配），而 C stdio 完全正常。
+    std::string content;
+    FILE* fp = fopen(kCfgPath, "rb");
+    if (!fp) {
+        LOG_W("[Shell] cfg.json open failed (%s), using default 280x936", std::strerror(errno));
+        return;
+    }
+    {
+        char buf[4096];
+        size_t n = 0;
+        while ((n = fread(buf, 1, sizeof(buf), fp)) > 0) {
+            content.append(buf, n);
+            if (content.size() >= 262144) break;
+        }
+        fclose(fp);
+    }
+    LOG_D("[Shell] cfg.json loaded (%u bytes)", (unsigned)content.size());
 
     auto parseVal = [&](const std::string& key) -> int {
         size_t pos = content.find("\"" + key + "\"");
-        if (pos == std::string::npos) return -1;
+        if (pos == std::string::npos) return INT_MIN;
         size_t colonPos = content.find(":", pos);
-        if (colonPos == std::string::npos) return -1;
-        size_t start = content.find_first_of("0123456789", colonPos);
-        if (start == std::string::npos) return -1;
-        size_t end = content.find_first_not_of("0123456789", start);
-        return std::stoi(content.substr(start, end - start));
+        if (colonPos == std::string::npos) return INT_MIN;
+        size_t start = content.find_first_of("-0123456789", colonPos);
+        if (start == std::string::npos) return INT_MIN;
+        size_t end = content.find_first_not_of("-0123456789", start);
+        try { return std::stoi(content.substr(start, end - start)); }
+        catch (...) { return INT_MIN; }
+    };
+    auto parseStringVal = [&](const std::string& key) -> std::string {
+        size_t pos = content.find("\"" + key + "\"");
+        if (pos == std::string::npos) return "";
+        size_t colonPos = content.find(":", pos);
+        if (colonPos == std::string::npos) return "";
+        size_t start = content.find('"', colonPos + 1);
+        if (start == std::string::npos) return "";
+        size_t end = content.find('"', start + 1);
+        if (end == std::string::npos) return "";
+        return content.substr(start + 1, end - start - 1);
     };
 
     int w = parseVal("width");
     int h = parseVal("height");
     int d = parseVal("direction");
-    int xo = parseVal("xoffset");
-    int yo = parseVal("yoffset");
+    int xoffset = parseVal("xoffset");
+    int yoffset = parseVal("yoffset");
+    int touchRotation = parseVal("tp_direction");
+    int touchXOffset = parseVal("tp_xoffset");
+    int touchYOffset = parseVal("tp_yoffset");
+    std::string touchDevice = parseStringVal("tp");
 
-    if (d == 0 || d == 90 || d == 180 || d == 270) cfg_rotation = d;
-    if (xo > -10000 && xo < 10000) cfg_xoffset = xo;
-    if (yo > -10000 && yo < 10000) cfg_yoffset = yo;
+    const auto isRotation = [](int value) {
+        return value == 0 || value == 90 || value == 180 || value == 270;
+    };
+    if (isRotation(d)) cfg_rotation = d;
+    if (xoffset != INT_MIN && xoffset >= -10000 && xoffset <= 10000) cfg_xoffset = xoffset;
+    if (yoffset != INT_MIN && yoffset >= -10000 && yoffset <= 10000) cfg_yoffset = yoffset;
+    cfg_touch_rotation = (touchRotation == 0 || touchRotation == 90 || touchRotation == 180 || touchRotation == 270)
+        ? touchRotation : cfg_rotation;
+    if (touchXOffset != INT_MIN && touchXOffset >= -10000 && touchXOffset <= 10000)
+        cfg_touch_xoffset = touchXOffset;
+    if (touchYOffset != INT_MIN && touchYOffset >= -10000 && touchYOffset <= 10000)
+        cfg_touch_yoffset = touchYOffset;
+    if (touchDevice.rfind("/dev/input/", 0) == 0 && touchDevice.size() < 256)
+        cfg_touch_device = touchDevice;
     if (w > 0 && h > 0) {
         if ((cfg_rotation == 90 || cfg_rotation == 270) && w > h) {
             cfg_width = h;
@@ -749,8 +809,10 @@ void ShellBridge::loadConfig() {
             cfg_width = w;
             cfg_height = h;
         }
-        printf("[Shell] Config loaded: %d x %d (Rotation: %d, Offset: %d,%d)\n",
-               cfg_width, cfg_height, cfg_rotation, cfg_xoffset, cfg_yoffset);
+        LOG_I("[Shell] Config loaded: %d x %d (Rotation: %d, Offset: %d,%d, Touch: %d,%d,%d,%s)",
+              cfg_width, cfg_height, cfg_rotation, cfg_xoffset, cfg_yoffset,
+              cfg_touch_rotation, cfg_touch_xoffset, cfg_touch_yoffset,
+              cfg_touch_device.empty() ? "scan" : "configured");
     }
 }
 
@@ -763,6 +825,10 @@ void ShellBridge::getScreenSize(JQUTIL_NS::JQFunctionInfo &info) {
     JS_SetPropertyStr(ctx, obj, "rotation", JS_NewInt32(ctx, cfg_rotation));
     JS_SetPropertyStr(ctx, obj, "xoffset", JS_NewInt32(ctx, cfg_xoffset));
     JS_SetPropertyStr(ctx, obj, "yoffset", JS_NewInt32(ctx, cfg_yoffset));
+    JS_SetPropertyStr(ctx, obj, "touchRotation", JS_NewInt32(ctx, cfg_touch_rotation));
+    JS_SetPropertyStr(ctx, obj, "touchOffsetX", JS_NewInt32(ctx, cfg_touch_xoffset));
+    JS_SetPropertyStr(ctx, obj, "touchOffsetY", JS_NewInt32(ctx, cfg_touch_yoffset));
+    JS_SetPropertyStr(ctx, obj, "touchDevice", JS_NewString(ctx, cfg_touch_device.c_str()));
     info.GetReturnValue().Set(obj);
 }
 

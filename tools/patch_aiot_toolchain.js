@@ -67,17 +67,23 @@ patch('node_modules/aiot-vue-cli/src/steps/manifest.js', source => {
 
 const requestedNativeTarget = String(
   process.env.LOLIAPP_NATIVE_TARGET ||
-  (process.env.ISCVI === 'true' ? 's6' : 'x7')
+  (process.env.ISRKA === 'true' ? 'cva' : (process.env.ISCVI === 'true' ? 's6' : 'x7'))
 ).toLowerCase();
-if (requestedNativeTarget !== 'x7' && requestedNativeTarget !== 's6') {
+if (requestedNativeTarget !== 'x7' && requestedNativeTarget !== 's6' && requestedNativeTarget !== 'cva') {
   throw new Error('Unsupported native target: ' + requestedNativeTarget);
 }
-const nativeSource = path.join(
+let nativeSource = path.join(
   repoRoot,
   'jsapi',
   'produce',
   'libjsapi_bridge_' + requestedNativeTarget + '.so'
 );
+// A full tools/build.sh run produces the fresh library in dist before the UI
+// phase. Prefer that artifact when the repository's prebuilt alias is absent.
+if (!fs.existsSync(nativeSource)) {
+  const distSource = path.join(repoRoot, 'jsapi', 'dist', 'libjsapi_bridge.so');
+  if (fs.existsSync(distSource)) nativeSource = distSource;
+}
 const nativeTarget = path.join(uiRoot, 'libs', 'libjsapi_bridge.so');
 if (!fs.existsSync(nativeSource)) {
   throw new Error('Missing ' + requestedNativeTarget.toUpperCase() + ' native library: ' + nativeSource);

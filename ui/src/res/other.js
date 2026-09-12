@@ -1,3 +1,5 @@
+import { AI_ASSIS_FALLBACK_API_BASE } from './base.js';
+
 export function getOtherShell(ctx) {
   return (ctx && (ctx.otherShell || ctx.Shell || ctx.shell || ctx.$qqShell)) || null;
 }
@@ -5,12 +7,12 @@ export function getOtherShell(ctx) {
 export function readLocalApps(ctx) {
   var shell = getOtherShell(ctx);
   if (!shell || !shell.exec) return [];
-  
+
   var paths = [
     '/userdata/miniapp/data/mini_app/pkg/packages.json',
     '/userdisk/secondary/miniapp/data/mini_app/pkg/packages.json'
   ];
-  
+
   var raw = '';
   for (var i = 0; i < paths.length; i++) {
     try {
@@ -23,9 +25,9 @@ export function readLocalApps(ctx) {
       }
     } catch (e) {}
   }
-  
+
   if (!raw) return [];
-  
+
   try {
     var start = raw.indexOf('[');
     var end = raw.lastIndexOf(']');
@@ -107,7 +109,7 @@ export const otherMixin = {
           this.otherFiles = actualM.Files || M.Files || actualM;
         }
       }
-      
+
       if (typeof $falcon !== 'undefined') {
         var self = this;
         this._handleBiliDownloadTaskBound = function(task) { self.handleBiliDownloadTask(task); };
@@ -118,7 +120,7 @@ export const otherMixin = {
       if (typeof this.logDesktopTrace === 'function') this.logDesktopTrace('other_updateAiAssisMessage_end');
       if (typeof this.logDesktopTrace === 'function') this.logDesktopTrace('other_init_finish');
     },
-    
+
     // Bilibili Download Methods
     getBiliDownloadAvatar() {
       return 'https://img.icons8.com/color/96/bilibili.png';
@@ -409,17 +411,17 @@ export const otherMixin = {
         var saved = dbase.read('ob_desktop_messages');
         if (Array.isArray(saved)) currentMessages = saved;
       }
-      
+
       var newMsgs = [];
       for (var j = 0; j < currentMessages.length; j++) {
         if (currentMessages[j] && currentMessages[j]._isBiliDl !== true) {
           newMsgs.push(currentMessages[j]);
         }
       }
-      
+
       var biliMsgs = this.buildBiliDownloadDesktopMessages();
       if (biliMsgs.length > 0) newMsgs = biliMsgs.concat(newMsgs);
-      
+
       if (dbase && typeof dbase.write === 'function') {
         try { dbase.write('ob_desktop_messages', newMsgs); } catch (e) {}
       }
@@ -500,7 +502,18 @@ export const otherMixin = {
           }
         }
 
-        if (changed) self.updateBiliDownloadMessage();
+        // 节流：进度变化至少间隔 3 秒（或某任务刚完成/出错）才写一次桌面消息，避免大文件下载期间高频全量序列化
+        var now = Date.now();
+        var urgent = false;
+        for (var u = 0; u < self.biliDlTasks.length; u++) {
+          var ut = self.biliDlTasks[u];
+          if (ut && ut.status !== 'downloading' && !ut.notifiedDone) { urgent = true; ut.notifiedDone = true; }
+        }
+        if (changed && now - (self._biliMsgLastAt || 0) < 3000) changed = false;
+        if (changed || urgent) {
+          self._biliMsgLastAt = now;
+          self.updateBiliDownloadMessage();
+        }
         if (allDone) self.stopBiliDlPoll();
       }, 500);
     },
@@ -520,7 +533,7 @@ export const otherMixin = {
         }
       }
       this.biliDlTasks = nextTasks;
-      
+
       // 直接处理 ob_desktop_messages
       var dbase = getOtherDbase(this);
       if (dbase && typeof dbase.read === 'function' && typeof dbase.write === 'function') {
@@ -537,7 +550,7 @@ export const otherMixin = {
             // 重新加上仍在下载的任务消息
             var biliMsgs = this.buildBiliDownloadDesktopMessages();
             if (biliMsgs.length > 0) newMsgs = biliMsgs.concat(newMsgs);
-            
+
             dbase.write('ob_desktop_messages', newMsgs);
             triggerOtherFalconEvent('desktop_notification_pushed', { allMessages: newMsgs });
           }
@@ -560,12 +573,10 @@ var _aiAssis = {
   Shell: null,
   storageKey: 'ai_assis_history',
   loginSessionKey: 'sys_login_session',
-  // 上游必须是 ai.loliyo.cc（笔上 Ai 的 fixedApiBase，登录 cookie 也只对这个域有效）。
-  // 2026-09-11 事故：默认值曾是 stc.loliyc.com，课程表 one-shot 没开过笔上 Ai 时
-  // 带 loliyo cookie 打砂糖云 → 全部 402"invalid api key"（那网关把一切拒绝并成 402）。
-  apiBase: 'https://ai.loliyo.cc/v1',
-  flashModel: 'qwen3.8-flash',
-  plusModel: 'qwen3.8-max',
+  apiBase: AI_ASSIS_FALLBACK_API_BASE,
+  apiKey: '',
+  flashModel: 'qwen3.6-plus',
+  plusModel: 'qwen3.7-plus',
   state: null,
   rev: 0,
   persistTimer: null,
@@ -611,6 +622,14 @@ function _aiPruneChatHistory() {
   }
 
   _aiAssis.state.chatList = nextList;
+
+  // 被裁剪掉的会话：连同其消息分片一并清理
+  for (var di = 0; di < sourceList.length; di++) {
+    var dch = sourceList[di];
+    if (!dch) continue;
+    var dsid = String(dch.id || '');
+    if (dsid && !keepMap[dsid]) _aiRemoveMsgShard(dsid);
+  }
 
   if (_aiAssis.state.messageStore && typeof _aiAssis.state.messageStore === 'object') {
     for (var msgSid in _aiAssis.state.messageStore) {
@@ -811,12 +830,9 @@ function _aiEnsureState() {
       totalRetention: -1,
       cotRetention: -1,
       thinkingEnabled: false,
-      thinkingLevel: 'off',
       reasoningDisplayEnabled: true,
       presets: [],
       currentPresetName: '',
-      mcdEnabled: false,
-      mcdToken: '',
       runs: {}
     };
   }
@@ -830,16 +846,41 @@ function _aiEnsureState() {
   if (typeof _aiAssis.state.cotRetention !== 'number') _aiAssis.state.cotRetention = -1;
   if (typeof _aiAssis.state.thinkingEnabled !== 'boolean') _aiAssis.state.thinkingEnabled = false;
   if (typeof _aiAssis.state.reasoningDisplayEnabled !== 'boolean') _aiAssis.state.reasoningDisplayEnabled = true;
-  if (typeof _aiAssis.state.mcdEnabled !== 'boolean') _aiAssis.state.mcdEnabled = false;
-  if (typeof _aiAssis.state.mcdToken !== 'string') _aiAssis.state.mcdToken = '';
-  // 思考强度：off / low / medium / high（旧版只有布尔开关，迁移为 medium）
-  if (typeof _aiAssis.state.thinkingLevel !== 'string'
-      || ['off', 'low', 'medium', 'high'].indexOf(_aiAssis.state.thinkingLevel) < 0) {
-    _aiAssis.state.thinkingLevel = _aiAssis.state.thinkingEnabled ? 'medium' : 'off';
-  }
-  _aiAssis.state.thinkingEnabled = _aiAssis.state.thinkingLevel !== 'off';
 }
 
+// ---------------- 消息分片存储（每会话一个 key，避免整体序列化全部历史） ----------------
+
+function _aiMsgShardKey(sid) { return _aiAssis.storageKey + '_msg_' + sid; }
+function _aiWriteMsgShard(sid, list) {
+  try {
+    if (_aiAssis.Dbase && typeof _aiAssis.Dbase.write === 'function') {
+      _aiAssis.Dbase.write(_aiMsgShardKey(sid), Array.isArray(list) ? list : []);
+    }
+  } catch (e) {}
+}
+function _aiReadMsgShard(sid) {
+  try {
+    if (_aiAssis.Dbase && typeof _aiAssis.Dbase.read === 'function') {
+      var v = _aiAssis.Dbase.read(_aiMsgShardKey(sid));
+      if (Array.isArray(v)) return v;
+    }
+  } catch (e) {}
+  return null;
+}
+function _aiRemoveMsgShard(sid) {
+  try {
+    if (_aiAssis.Dbase && typeof _aiAssis.Dbase.remove === 'function') _aiAssis.Dbase.remove(_aiMsgShardKey(sid));
+    else if (_aiAssis.Dbase && typeof _aiAssis.Dbase.write === 'function') _aiAssis.Dbase.write(_aiMsgShardKey(sid), []);
+  } catch (e) {}
+}
+// 关键失败路径落盘日志（设备上排障用）
+function _aiNetLog(msg) {
+  try {
+    if (_aiAssis.Dbase && typeof _aiAssis.Dbase.appendLog === 'function') {
+      _aiAssis.Dbase.appendLog('ai_assis', String(msg || ''));
+    }
+  } catch (e) {}
+}
 function _aiLoadState() {
   if (!_aiAssis.Dbase || typeof _aiAssis.Dbase.read !== 'function') {
     _aiEnsureState();
@@ -866,6 +907,15 @@ function _aiLoadState() {
   _aiEnsureState();
   _aiPruneChatHistory();
   if (_aiAssis.metaOnly) return;
+  // 分片迁移：旧版把所有会话消息都存在主键里，拆成每会话一个分片
+  var legacyIds = [];
+  for (var lgId in _aiAssis.state.messageStore) {
+    if (Object.prototype.hasOwnProperty.call(_aiAssis.state.messageStore, lgId)) legacyIds.push(lgId);
+  }
+  for (var li = 0; li < legacyIds.length; li++) _aiWriteMsgShard(legacyIds[li], _aiAssis.state.messageStore[legacyIds[li]]);
+
+  // 只把当前会话的消息载入内存缓存，其余会话在切换时按需从分片读取
+  _aiAssis.state.messageStore = {};
   if (!_aiAssis.state.currentChatId && _aiAssis.state.chatList.length > 0) {
     _aiAssis.state.currentChatId = String(_aiAssis.state.chatList[0].id || '');
   }
@@ -873,7 +923,8 @@ function _aiLoadState() {
     _aiCreateNewChat(true);
   } else {
     var id = String(_aiAssis.state.currentChatId);
-    if (!_aiAssis.state.messageStore[id]) _aiAssis.state.messageStore[id] = [];
+    var curArr = _aiReadMsgShard(id);
+    _aiAssis.state.messageStore[id] = Array.isArray(curArr) ? curArr : [];
   }
 }
 
@@ -883,11 +934,17 @@ function _aiSchedulePersist() {
   if (_aiAssis.persistTimer) clearTimeout(_aiAssis.persistTimer);
   _aiAssis.persistTimer = setTimeout(function () {
     _aiAssis.persistTimer = null;
-    try { 
-      _aiAssis.Dbase.write(_aiAssis.storageKey, _aiAssis.state); 
-      var metaState = Object.assign({}, _aiAssis.state);
-      delete metaState.messageStore;
+    try {
+      // 索引只存轻量元数据；消息按会话写独立分片，每次保存不再整体序列化全部历史
+      var idxState = Object.assign({}, _aiAssis.state);
+      delete idxState.messageStore;
+      _aiAssis.Dbase.write(_aiAssis.storageKey, idxState);
+      var metaState = Object.assign({}, idxState);
       _aiAssis.Dbase.write(_aiAssis.storageKey + '_meta', metaState);
+      var curSidP = String(_aiAssis.state.currentChatId || '');
+      if (curSidP && Array.isArray(_aiAssis.state.messageStore[curSidP])) {
+        _aiWriteMsgShard(curSidP, _aiAssis.state.messageStore[curSidP]);
+      }
     } catch (e) {}
   }, 200);
 }
@@ -979,9 +1036,17 @@ function _aiCreateNewChat(skipHistoryInsert) {
 function _aiSwitchChat(chatId) {
   var sid = String(chatId || '');
   if (!sid) return;
-  _aiDiscardEmptyDraft(_aiAssis.state.currentChatId);
+  var prevSid = String(_aiAssis.state.currentChatId || '');
+  if (prevSid && prevSid !== sid && Array.isArray(_aiAssis.state.messageStore[prevSid])) {
+    _aiWriteMsgShard(prevSid, _aiAssis.state.messageStore[prevSid]); // 切走前先落盘旧会话
+    delete _aiAssis.state.messageStore[prevSid]; // 已持久化，释放内存，只保留当前会话
+  }
+  _aiDiscardEmptyDraft(prevSid);
   _aiAssis.state.currentChatId = sid;
-  if (!_aiAssis.state.messageStore[sid]) _aiAssis.state.messageStore[sid] = [];
+  if (!_aiAssis.state.messageStore[sid]) {
+    var arrS = _aiReadMsgShard(sid);
+    _aiAssis.state.messageStore[sid] = Array.isArray(arrS) ? arrS : [];
+  }
   _aiTouch();
 }
 
@@ -991,6 +1056,7 @@ function _aiDeleteChat(chatId) {
   var idx = _aiFindChatIndex(sid);
   if (idx >= 0) _aiAssis.state.chatList.splice(idx, 1);
   if (_aiAssis.state.messageStore[sid]) delete _aiAssis.state.messageStore[sid];
+  _aiRemoveMsgShard(sid);
   if (_aiAssis.state.runs[sid]) delete _aiAssis.state.runs[sid];
   _aiStopChat(sid);
   if (String(_aiAssis.state.currentChatId) === sid) {
@@ -1041,52 +1107,14 @@ function _aiDeleteMessage(chatId, index) {
   _aiTouch();
 }
 
-// 按思考强度设置请求体思考参数（qwen3.8-flash 实测：thinking_budget 低/中/高 = 1024/4096/16384）
-function _aiApplyThinkingLevel(body) {
-  var level = _aiAssis.state.thinkingLevel;
-  if (typeof level !== 'string' || ['off', 'low', 'medium', 'high'].indexOf(level) < 0) {
-    level = _aiAssis.state.thinkingEnabled ? 'medium' : 'off';
-  }
-  if (level === 'off') {
-    body.enable_thinking = false;
-    return;
-  }
-  body.enable_thinking = true;
-  body.thinking_budget = level === 'low' ? 1024 : (level === 'high' ? 16384 : 4096);
-}
-
 function _aiSetThinkingEnabled(enabled) {
   _aiAssis.state.thinkingEnabled = !!enabled;
-  _aiAssis.state.thinkingLevel = enabled ? 'medium' : 'off';
-  _aiTouch();
-}
-
-function _aiSetThinkingLevel(level) {
-  if (typeof level !== 'string' || ['off', 'low', 'medium', 'high'].indexOf(level) < 0) return;
-  _aiAssis.state.thinkingLevel = level;
-  _aiAssis.state.thinkingEnabled = level !== 'off';
   _aiTouch();
 }
 
 function _aiSetReasoningDisplayEnabled(enabled) {
   _aiAssis.state.reasoningDisplayEnabled = !!enabled;
   _aiTouch();
-}
-
-// 麦当劳MCP：本机 Token 开关与设置（Token 只存本机 Dbase，经 X-Mcd-Token 头带给中转；
-// 未开启时中转回落到账号在 pen.loliyo.cc 配置的服务端存档 Token）
-function _aiSetMcd(enabled, token) {
-  _aiEnsureState();
-  _aiAssis.state.mcdEnabled = !!enabled;
-  if (typeof token === 'string') _aiAssis.state.mcdToken = token.trim();
-  _aiTouch();
-}
-
-function _aiMcdApply(body, headers) {
-  if (!_aiAssis.state.mcdEnabled || !_aiAssis.state.mcdToken) return false;
-  body.mcp = 'mcd';
-  if (headers) headers['X-Mcd-Token'] = _aiAssis.state.mcdToken;
-  return true;
 }
 
 function _aiSetRetention(totalRetention, cotRetention) {
@@ -1143,6 +1171,8 @@ function _aiReadLoginCookie() {
 }
 
 function _aiBuildAuthHeaders() {
+  // 优先使用与 AI 聊天共享的 apiKey；未配置时退回登录 cookie
+  if (_aiAssis.apiKey) return { "Authorization": "Bearer " + _aiAssis.apiKey };
   var cookie = _aiReadLoginCookie();
   return cookie ? { "Authorization": "Bearer " + cookie } : null;
 }
@@ -1211,11 +1241,9 @@ function _aiStartChatTask(chatId, apiMessages) {
   for (var k = 0; k < apiMessages.length; k++) {
     if (Array.isArray(apiMessages[k].content)) { hasVision = true; break; }
   }
-  // 模型固定 flash；思考开关只调思考强度（DashScope 实测：enable_thinking + thinking_budget 生效，
-  // reasoning:{enabled} 与 reasoning_effort 均被上游忽略）
-  var model = _aiAssis.flashModel;
+  var model = _aiAssis.state.thinkingEnabled ? _aiAssis.plusModel : _aiAssis.flashModel;
   var body = { model: model, messages: apiMessages, stream: true };
-  _aiApplyThinkingLevel(body);
+  if (_aiAssis.state.thinkingEnabled) body.reasoning = { enabled: true };
   if (hasVision) body.max_tokens = 4096;
   var list2 = _aiAssis.state.messageStore[sid];
   if (!Array.isArray(list2)) list2 = _aiAssis.state.messageStore[sid] = [];
@@ -1247,27 +1275,23 @@ function _aiStartChatTask(chatId, apiMessages) {
   };
   _aiAssis.tasks[sid] = task;
   if (_aiAssis.Fetch.fetchStream) {
-    var reqHeaders = Object.assign({ "Content-Type": "application/json" }, auth);
-    _aiMcdApply(body, reqHeaders);
     task.handle = _aiAssis.Fetch.fetchStream(_aiAssis.apiBase + '/chat/completions', {
       method: 'POST',
       timeout: 120,
-      headers: reqHeaders,
+      headers: Object.assign({ "Content-Type": "application/json" }, auth),
       body: JSON.stringify(body)
     });
-    task.timer = setInterval(function () { _aiPollTask(task); }, 30);
+    _aiSchedulePoll(task, 30);
     _aiTouch();
     _aiSyncDesktopMessages(_aiAssis.Dbase);
     _aiNotifyStart(task);
     return true;
   }
   body.stream = false;
-  var reqHeaders2 = Object.assign({ "Content-Type": "application/json" }, auth);
-  _aiMcdApply(body, reqHeaders2);
   _aiAssis.Fetch.fetch(_aiAssis.apiBase + '/chat/completions', {
     method: 'POST',
     timeout: 120,
-    headers: reqHeaders2,
+    headers: Object.assign({ "Content-Type": "application/json" }, auth),
     body: JSON.stringify(body)
   }).then(function (res) {
     task.status = res && res.status ? res.status : 0;
@@ -1285,9 +1309,11 @@ function _aiStartChatTask(chatId, apiMessages) {
           _aiAppendToAssistant(task, '[返回格式异常]', '');
         }
       } catch (e2) {
+        _aiNetLog('assis parse fail chat=' + task.chatId + ' status=' + task.status);
         _aiAppendToAssistant(task, '[解析失败]', '');
       }
     } else {
+      _aiNetLog('assis http fail chat=' + task.chatId + ' status=' + String(task.status || (res ? res.status : 0)));
       _aiAppendToAssistant(task, '[HTTP ' + String(task.status || (res ? res.status : 0)) + ']', '');
     }
     _aiHandleStreamDone(task);
@@ -1369,9 +1395,11 @@ function _aiPollTask(task) {
     _aiFinishTask(task, true, '响应超时');
     return;
   }
+  var gotData = false;
   try {
     var events = task.handle.poll();
     if (events && events.length > 0) {
+      gotData = true;
       for (var i = 0; i < events.length; i++) {
         var evt = events[i];
         if (evt.type === 'header') {
@@ -1394,7 +1422,15 @@ function _aiPollTask(task) {
   } catch (e2) {
     _aiAppendToAssistant(task, '[错误: ' + _aiSafeStr(e2 && e2.message ? e2.message : e2) + ']', '');
     _aiFinishTask(task, true, _aiSafeStr(e2 && e2.message ? e2.message : e2));
+    return;
   }
+  if (task._finishing) return;
+  _aiSchedulePoll(task, gotData ? 30 : 200);
+}
+
+function _aiSchedulePoll(task, delay) {
+  if (!task || task._finishing || !task.handle) return;
+  task.timer = setTimeout(function () { _aiPollTask(task); }, delay);
 }
 
 function _aiNotifyStart(task) {
@@ -1444,9 +1480,10 @@ function _aiNotifyDone(task, isError, errMsg) {
 
 function _aiFinishTask(task, isError, errMsg) {
   if (!task) return;
+  task._finishing = true;
   var sid = task.chatId;
   if (_aiAssis.tasks[sid] !== task) return;
-  if (task.timer) { clearInterval(task.timer); task.timer = null; }
+  if (task.timer) { clearTimeout(task.timer); task.timer = null; }
   if (task.handle) { try { task.handle.destroy(); } catch (e) {} task.handle = null; }
   var run = _aiEnsureRun(sid);
   if (run) {
@@ -1502,10 +1539,6 @@ function _aiPurgeSearchMarkers(task) {
 function _aiHandleStreamDone(task) {
   if (!task) return;
   if (_aiAssis.tasks[task.chatId] !== task) return;
-  // 防重入：[DONE] 行、native done 事件、isFinished() 可能先后触发多次；
-  // 否则第二次调用会在搜索在途时提前 _aiFinishTask 销毁任务，续答永远不会发生
-  if (task._streamDoneHandled) return;
-  task._streamDoneHandled = true;
   _aiPurgeSearchMarkers(task);
   var pending = task._searchPending || [];
   var rounds = task._searchRounds || 0;
@@ -1573,9 +1606,7 @@ function _aiApplySearchOutcome(task, query, placeholder, resultsText) {
   if (loc && loc.msg && loc.msg.content && placeholder) {
     var c = loc.msg.content;
     if (c.indexOf(placeholder) !== -1) {
-      // 搜索结果只回灌给模型（_aiBuildSearchResumeMessages 用 resultsText 构造），
-      // 不写进消息体展示给用户；拿到结果后直接移除占位符，消息保持正文干净
-      c = c.replace(placeholder, function () { return ''; });
+      c = c.replace(placeholder, '\n【搜索结果】' + (resultsText ? '\n' + resultsText : '\n（没有找到相关结果）'));
       loc.msg.content = c;
       _aiTouch();
     }
@@ -1599,29 +1630,25 @@ function _aiBuildSearchResumeMessages(task, query, resultsText) {
 }
 
 function _aiStartResumeStream(task, apiMessages) {
-  // 无流式通道（非流式兜底路径）无法续答，只能按已有内容收尾（搜索结果不展示给用户）
-  if (!task || !_aiAssis.Fetch || typeof _aiAssis.Fetch.fetchStream !== 'function') { _aiFinishTask(task, false, ''); return; }
+  if (!task || !_aiAssis.Fetch) { _aiFinishTask(task, true, '续答失败'); return; }
   var auth = _aiBuildAuthHeaders();
   var hasVision = false;
   for (var k = 0; k < apiMessages.length; k++) {
     if (Array.isArray(apiMessages[k].content)) { hasVision = true; break; }
   }
-  var model = _aiAssis.flashModel;
+  var model = _aiAssis.state.thinkingEnabled ? _aiAssis.plusModel : _aiAssis.flashModel;
   var body = { model: model, messages: apiMessages, stream: true };
-  _aiApplyThinkingLevel(body);
+  if (_aiAssis.state.thinkingEnabled) body.reasoning = { enabled: true };
   if (hasVision) body.max_tokens = 4096;
-  var resumeHeaders = Object.assign({ "Content-Type": "application/json" }, auth || {});
-  _aiMcdApply(body, resumeHeaders);
   task.handle = _aiAssis.Fetch.fetchStream(_aiAssis.apiBase + '/chat/completions', {
     method: 'POST',
     timeout: 120,
-    headers: resumeHeaders,
+    headers: Object.assign({ "Content-Type": "application/json" }, auth || {}),
     body: JSON.stringify(body)
   });
   if (!task.timer) {
-    task.timer = setInterval(function () { _aiPollTask(task); }, 30);
+    _aiSchedulePoll(task, 30);
   }
-  task._streamDoneHandled = false;  // 续答流的 done 需要重新允许处理（下一轮搜索/收尾）
   task.startedAt = Date.now();
   task.status = 0;
   task.buffer = '';
@@ -1640,7 +1667,8 @@ function _aiStopChat(chatId) {
     _aiSyncDesktopMessages(_aiAssis.Dbase);
     return;
   }
-  if (task.timer) { clearInterval(task.timer); task.timer = null; }
+  task._finishing = true;
+  if (task.timer) { clearTimeout(task.timer); task.timer = null; }
   if (task.handle) { try { task.handle.abort(); } catch (e) {} try { task.handle.destroy(); } catch (e2) {} task.handle = null; }
   delete _aiAssis.tasks[sid];
   var run2 = _aiEnsureRun(sid);
@@ -1699,7 +1727,11 @@ export function aiAssisInit(ctx, M, metaOnly) {
     _aiAssis.Fetch = ctx.Fetch || (ctx.bridge && ctx.bridge.Fetch) || _aiAssis.Fetch;
     _aiAssis.Dbase = ctx.Dbase || ctx.$Dbase || _aiAssis.Dbase;
     _aiAssis.Shell = ctx.shell || ctx.Shell || _aiAssis.Shell;
-    if (ctx.fixedApiBase || ctx.apiBase) _aiAssis.apiBase = ctx.fixedApiBase || ctx.apiBase;
+    // 与 AI 聊天（apps_chats）共享 base url 与 key：优先使用 ctx.apiBase（页面已从 ai_chat_history 同步），
+    // 无配置时退回 fixedApiBase。
+    if (ctx.apiBase) _aiAssis.apiBase = ctx.apiBase;
+    else if (ctx.fixedApiBase) _aiAssis.apiBase = ctx.fixedApiBase;
+    if (typeof ctx.apiKey === 'string') _aiAssis.apiKey = ctx.apiKey;
     if (ctx.flashModel) _aiAssis.flashModel = ctx.flashModel;
     if (ctx.plusModel) _aiAssis.plusModel = ctx.plusModel;
     if (ctx.storageKey) _aiAssis.storageKey = ctx.storageKey;
@@ -1787,77 +1819,14 @@ export function aiAssisCreateChatWithMessages(messages, name, switchTo) {
   return id;
 }
 export function aiAssisSetThinkingEnabled(enabled) { _aiSetThinkingEnabled(enabled); }
-export function aiAssisSetThinkingLevel(level) { _aiSetThinkingLevel(level); }
 export function aiAssisSetReasoningDisplayEnabled(enabled) { _aiSetReasoningDisplayEnabled(enabled); }
 export function aiAssisSetRetention(totalRetention, cotRetention) { _aiSetRetention(totalRetention, cotRetention); }
-export function aiAssisSetMcd(enabled, token) { _aiSetMcd(enabled, token); }
 export function aiAssisSetCurrentPresetName(name) { _aiSetCurrentPresetName(name); }
 export function aiAssisSavePresetFromChat(chatId, index, name) { _aiSavePresetFromChat(chatId, index, name); }
 export function aiAssisDeletePresetByIndex(index) { _aiDeletePresetByIndex(index); }
 export function aiAssisSend(chatId, text, images) { return _aiSend(chatId, text, images); }
 export function aiAssisRegenerate(chatId) { return _aiRegenerate(chatId); }
 export function aiAssisStopChat(chatId) { _aiStopChat(chatId); }
-
-// 一次性问答（非流式、不进聊天记录）：供课程表识别等页面级 AI 功能直接调用。
-// ctx 可传 { Fetch, Dbase, model }（页面从 bridge require 拿到后注入），
-// 缺省回落到 assis 已初始化的上下文。auth 复用砂糖云登录 cookie。
-export function aiAssisOneShot(apiMessages, opts, ctx) {
-  opts = opts || {};
-  ctx = ctx || {};
-  var Fetch = ctx.Fetch || _aiAssis.Fetch;
-  var Dbase = ctx.Dbase || _aiAssis.Dbase;
-  var apiBase = ctx.apiBase || _aiAssis.apiBase;
-  var model = ctx.model || opts.model || _aiAssis.flashModel;
-  if (!Fetch) return Promise.resolve({ ok: false, error: 'no_fetch' });
-  var cookie = '';
-  try {
-    var session = Dbase && typeof Dbase.read === 'function' ? Dbase.read(_aiAssis.loginSessionKey) : null;
-    if (session && typeof session === 'object' && session.cookie) cookie = String(session.cookie).trim();
-  } catch (e) {}
-  if (!cookie) return Promise.resolve({ ok: false, error: 'not_logged_in' });
-  var body = { model: model, messages: apiMessages, stream: false, max_tokens: opts.maxTokens || 2048 };
-  return new Promise(function (resolve) {
-    Fetch.fetch(apiBase + '/chat/completions', {
-      method: 'POST',
-      timeout: opts.timeout || 180,
-      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + cookie },
-      body: JSON.stringify(body)
-    }).then(function (res) {
-      try {
-        var text = '';
-        try {
-          if (typeof res.text === 'function') text = res.text();
-          else text = res.text || res.body || res._body || res.data || '';
-        } catch (eText) {}
-        if (typeof text !== 'string') { try { text = JSON.stringify(text); } catch (eStr) { text = ''; } }
-        if (!res || !res.ok) {
-          // 该网关把 鉴权失败/模型不存在/欠费 全并成 402，必须把 body 里的 message 带出来才能分辨
-          var detail = '';
-          try {
-            var eo = JSON.parse(text);
-            detail = (eo.error && (eo.error.message || eo.error.code)) || eo.message || eo.code || '';
-          } catch (eParse) { detail = String(text || '').slice(0, 120); }
-          return resolve({ ok: false, error: 'http_' + (res && res.status ? res.status : 0), detail: String(detail).slice(0, 160) });
-        }
-        var data = JSON.parse(text);
-        var msg = data.choices && data.choices[0] && data.choices[0].message ? data.choices[0].message : {};
-        var content = msg.content || '';
-        if (Array.isArray(content)) {
-          var parts = [];
-          for (var i = 0; i < content.length; i++) if (content[i] && content[i].text) parts.push(content[i].text);
-          content = parts.join('');
-        }
-        resolve({ ok: true, text: String(content) });
-      } catch (e) {
-        resolve({ ok: false, error: 'parse' });
-      }
-    }, function () {
-      resolve({ ok: false, error: 'network' });
-    }).catch(function () {
-      resolve({ ok: false, error: 'network' });
-    });
-  });
-}
 
 export const aiAssisMixin = {
   data: function () {
@@ -1916,12 +1885,7 @@ export const aiAssisMixin = {
       this.totalRetention = typeof s.totalRetention === 'number' ? s.totalRetention : -1;
       this.cotRetention = typeof s.cotRetention === 'number' ? s.cotRetention : -1;
       this.thinkingEnabled = !!s.thinkingEnabled;
-      this.thinkingLevel = (typeof s.thinkingLevel === 'string' && ['off', 'low', 'medium', 'high'].indexOf(s.thinkingLevel) >= 0)
-        ? s.thinkingLevel
-        : (s.thinkingEnabled ? 'medium' : 'off');
       if (this.reasoningDisplayEnabled !== undefined) this.reasoningDisplayEnabled = s.reasoningDisplayEnabled !== false;
-      this.mcdEnabled = !!s.mcdEnabled;
-      this.mcdToken = typeof s.mcdToken === 'string' ? s.mcdToken : '';
       this.presets = Array.isArray(s.presets) ? s.presets : [];
       this.currentPresetName = typeof s.currentPresetName === 'string' ? s.currentPresetName : '';
       if (this.currentChatId && this.messageStore[this.currentChatId]) this.messages = this.messageStore[this.currentChatId];

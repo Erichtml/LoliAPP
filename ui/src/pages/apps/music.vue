@@ -1,8 +1,8 @@
 <template>
   <div class="app">
     <div class="side-rail">
-      <div class="rail-btn" @click="downloadCurrentSong">
-        <text class="rail-btn-txt">下</text>
+      <div class="rail-btn" @click="goBack">
+        <text class="rail-btn-txt">返回</text>
       </div>
       <div class="rail-btn rail-btn-mid" @click="goSearch">
         <text class="rail-btn-txt">搜</text>
@@ -14,25 +14,27 @@
 
     <div class="main-shell">
       <div class="top-bar">
-        <div class="top-tabs">
-          <div class="top-tab" :class="{ 'top-tab-active': activeTopTab === 'local' }" @click="goLocal">
-            <text class="top-tab-txt" :class="{ 'top-tab-txt-active': activeTopTab === 'local' }">本地</text>
+        <scroller class="top-tabs" scroll-direction="horizontal" show-scrollbar="false">
+          <div class="top-tabs-inner">
+            <div class="top-tab" :class="{ 'top-tab-active': activeTopTab === 'local' }" @click="goLocal">
+              <text class="top-tab-txt" :class="{ 'top-tab-txt-active': activeTopTab === 'local' }">本地</text>
+            </div>
+            <div class="top-tab" :class="{ 'top-tab-active': activeTopTab === 'playlists' }" @click="goPlaylists">
+              <text class="top-tab-txt" :class="{ 'top-tab-txt-active': activeTopTab === 'playlists' }">歌单</text>
+            </div>
+            <div class="top-tab" :class="{ 'top-tab-active': activeTopTab === 'mine' }" @click="isLoggedIn ? goFav() : onLoginBtnClick()">
+              <text class="top-tab-txt" :class="{ 'top-tab-txt-active': activeTopTab === 'mine' }">我的</text>
+            </div>
+            <div class="top-tab" :class="{ 'top-tab-active': activeTopTab === 'daily' }" @click="goHot">
+              <text class="top-tab-txt" :class="{ 'top-tab-txt-active': activeTopTab === 'daily' }">每日推荐</text>
+            </div>
+            <div class="top-tab" :class="{ 'top-tab-active': activeTopTab === 'rank' }" @click="goRank">
+              <text class="top-tab-txt" :class="{ 'top-tab-txt-active': activeTopTab === 'rank' }">热榜</text>
+            </div>
           </div>
-          <div class="top-tab" :class="{ 'top-tab-active': activeTopTab === 'playlists' }" @click="goPlaylists">
-            <text class="top-tab-txt" :class="{ 'top-tab-txt-active': activeTopTab === 'playlists' }">歌单</text>
-          </div>
-          <div class="top-tab" :class="{ 'top-tab-active': activeTopTab === 'mine' }" @click="isLoggedIn ? goFav() : onLoginBtnClick()">
-            <text class="top-tab-txt" :class="{ 'top-tab-txt-active': activeTopTab === 'mine' }">我的</text>
-          </div>
-          <div class="top-tab" :class="{ 'top-tab-active': activeTopTab === 'daily' }" @click="goHot">
-            <text class="top-tab-txt" :class="{ 'top-tab-txt-active': activeTopTab === 'daily' }">每日推荐</text>
-          </div>
-          <div class="top-tab" :class="{ 'top-tab-active': activeTopTab === 'rank' }" @click="goRank">
-            <text class="top-tab-txt" :class="{ 'top-tab-txt-active': activeTopTab === 'rank' }">热榜</text>
-          </div>
-        </div>
+        </scroller>
 
-        <div class="top-right">
+        <div class="top-right" :class="{ 'top-right-grow': activeTopTab === 'rank' }">
           <div v-if="activeTopTab === 'rank'" class="rank-top">
             <scroller class="rank-strip" scroll-direction="horizontal" show-scrollbar="false">
               <div class="rank-strip-inner">
@@ -52,7 +54,9 @@
             </div>
           </div>
           <div v-else class="top-title-area">
-            <text class="content-title">{{ viewTitle }}</text>
+            <!-- 标题只在播放面板收起（主区够宽）时显示；面板展开时主区仅约 326 设计 px，
+                 标题会把 tabs 挤到只剩两三个，故此时让位给 tabs 和右侧操作按钮。 -->
+            <text v-if="panelCollapsed" class="content-title">{{ viewTitle }}</text>
             <div class="head-actions">
               <div v-if="activeTopTab !== 'mine' && activeTopTab !== 'local' && activeTopTab !== 'playlists' && tab !== 'history'" class="head-action head-action-muted" @click="goHistory">
                 <text class="head-action-txt">历史</text>
@@ -205,24 +209,19 @@
             >
               <div
                 class="song-card"
-                :class="{ 'song-card-active': nowPlaying.song_mid === s.song_mid }"
+                :class="{ 'song-card-v': !panelCollapsed }"
                 @click="onSongClick(s)"
+                @longpress="onSongLongPress(s)"
               >
-                <image class="song-cover" :src="s.cover" mode="aspectFill"></image>
-                <div class="song-meta">
-                  <text class="song-name">{{ s.title }}</text>
+                <image v-if="!panelCollapsed" class="song-cover-v" :src="s.cover" mode="aspectFill"></image>
+                <text v-if="!panelCollapsed" class="song-name-v" :class="{ 'song-name-v-active': nowPlaying.song_mid === s.song_mid }">{{ s.title }}</text>
+                <image v-if="panelCollapsed" class="song-cover" :src="s.cover" mode="aspectFill"></image>
+                <div v-if="panelCollapsed" class="song-meta">
+                  <text class="song-name" :class="{ 'song-name-active': nowPlaying.song_mid === s.song_mid }">{{ s.title }}</text>
                   <text class="song-sub">{{ s.singer_text || '未知歌手' }}</text>
-                  <div class="song-bottom-row">
-                    <text class="song-sub song-album">{{ formatMs(getSongDurationMs(s)) }}</text>
-                    <div class="song-bottom-btns">
-                      <div class="pl-save-btn" @click.stop="plOpenPickSong(s)">
-                        <text class="pl-save-txt">存歌单</text>
-                      </div>
-                      <div class="song-download-btn" @click.stop="downloadSong(s)">
-                        <text class="song-download-txt">{{ isSongDownloading(s) ? '下载中' : '下载' }}</text>
-                      </div>
-                    </div>
-                  </div>
+                <div class="song-bottom-row">
+                  <text class="song-sub song-album">{{ formatMs(getSongDurationMs(s)) }}</text>
+                </div>
                 </div>
               </div>
             </div>
@@ -263,7 +262,11 @@
       </div>
     </div>
 
-    <div class="player-panel">
+    <div class="panel-toggle" @click="togglePanel">
+      <text class="panel-toggle-txt">{{ panelCollapsed ? '◀' : '▶' }}</text>
+    </div>
+
+    <div v-if="!panelCollapsed" class="player-panel">
       <div class="now-playing-info">
         <image class="cover-art" :src="nowPlaying.cover || 'https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=150&auto=format&fit=crop'" mode="aspectFill"></image>
         <div class="track-details">
@@ -311,7 +314,29 @@
     </div>
 
     <!-- ================= 浮层组件 ================= -->
-    
+
+    <!-- 长按歌曲的底部操作卡：点击卡片外任意处关闭 -->
+    <div v-if="actionSheetSong" class="sheet-overlay" @click="closeActionSheet">
+      <div class="action-sheet" @click.stop="eatEvent">
+        <text class="sheet-song-title">{{ actionSheetSong.title || '未知歌曲' }}</text>
+        <text class="sheet-song-sub">{{ actionSheetSong.singer_text || '未知歌手' }}</text>
+        <div class="sheet-actions-row">
+          <div class="sheet-action" @click="sheetPlayNext">
+            <text class="sheet-action-txt">下一首播放</text>
+          </div>
+          <div class="sheet-action" @click="sheetAddQueue">
+            <text class="sheet-action-txt">添加到播放列表</text>
+          </div>
+          <div class="sheet-action" @click="sheetAddPlaylist">
+            <text class="sheet-action-txt">添加到歌单</text>
+          </div>
+          <div class="sheet-action" @click="sheetDownload">
+            <text class="sheet-action-txt">下载</text>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- 排行榜选择弹窗 -->
     <div v-if="showRankModal" class="modal-overlay" @click="showRankModal = false">
       <div class="modal-content" @click.stop="eatEvent">
@@ -436,7 +461,9 @@
 
     <!-- Toast 提示 -->
     <div v-if="toastMsg" class="toast-wrap">
-      <text class="toast-txt">{{ toastMsg }}</text>
+      <div class="toast-pill">
+        <text class="toast-txt">{{ toastMsg }}</text>
+      </div>
     </div>
 
   </div>
@@ -446,6 +473,7 @@
 import { MUSIC_API_URL, openKeyboard } from '../../res/base.js';
 import { clearDesktopActivity, markDesktopActivity } from '../../res/activity-status.js';
 import { playlistMixin } from '../../res/playlist.js';
+import { readSystemVolume, writeSystemVolume } from '../../res/system-volume.js';
 
 export default {
   mixins: [playlistMixin],
@@ -464,24 +492,24 @@ export default {
     return {
       bridge: null, Fetch: null, Dbase: null, Shell: null,
       baseUrl: MUSIC_API_URL,
-      
+
       songs: [], playlists: [], playlistSongs: [], playlistDetail: {},
       localSongs: [],
       isLoading: false, tipText: '...',
       tab: 'hot', prevTab: 'hot', viewTitle: '热门推荐', keyword: '',
-      
+
       // 遥控器UI状态
-      nowPlaying: { song_mid: '', title: '听你想听的音乐', singer_text: 'QQ音乐', quality: '' }, 
+      nowPlaying: { song_mid: '', title: '听你想听的音乐', singer_text: 'QQ音乐', quality: '' },
       audioPlaying: false, audioPaused: false,
       audioPosition: 0, audioDuration: 0, audioVolume: 1.0,
       playQueue: [], playQueueIdx: -1, playMode: 0,
-      syncTimer: null, 
-      displayQueueLimit: 20, drawerVisible: false, 
-      
+      syncTimer: null,
+      displayQueueLimit: 20, drawerVisible: false,
+
       showRankModal: false, showQueueModal: false, showLoginModal: false, showLogoutModal: false,
       selectedRank: 26,
       rankList: [ { id: 26, name: '热歌榜' }, { id: 27, name: '新歌榜' }, { id: 4, name: '流行指数' }, { id: 62, name: '飙升榜' }, { id: 57, name: '电音榜' }, { id: 28, name: '网络歌曲' } ],
-      
+
       isLoggedIn: false, credentials: null, userInfo: {},
       credentialStatus: 'none', cookieRefreshPromise: null,
       qrcodeBase64: '', loginStatusText: '请使用手机 QQ 扫码', qrsig: '', ptqrtoken: '', pollTimer: null,
@@ -491,6 +519,8 @@ export default {
       currentSongPage: 1,
       songRowsPerPage: 10,
       songColumnsPerRow: 3,
+      panelCollapsed: false,
+      actionSheetSong: null,
       // 本地歌单（与远程歌单 this.playlists 隔离，避免覆盖）
       plPlaylists: [], plViewMode: 'list', plCurrentId: '',
       plPickOpen: false, plPickSongs: [],
@@ -620,13 +650,14 @@ export default {
       this._bridgeInitTimer = null;
       if (!this._pageAlive) return;
       this.initBridge();
+      if (typeof this.refreshSystemVolume === 'function') this.refreshSystemVolume();
       this._initialLoadTimer = setTimeout(() => {
         this._initialLoadTimer = null;
         if (!this._pageAlive) return;
         this.loadCredentials();
         this.goHot();
         // 核心：启动高频读取桌面状态
-        this.startSyncDesktopState(); 
+        this.startSyncDesktopState();
       }, 300);
     }, 600);
   },
@@ -661,6 +692,14 @@ export default {
     resText(r) { return r.text ? r.text() : (r.body || r._body || ''); },
 
     // ================= 导航 =================
+    // 左上角「返回」：优先结束本页回到上一页（桌面），失败再显式跳桌面。
+    // 与 tools/shell.vue 的 goBack 保持同一约定。
+    goBack() {
+      try {
+        if (this.$page && typeof this.$page.finish === 'function') { this.$page.finish(); return; }
+      } catch (e) {}
+      try { $falcon.navTo('desktop', {}); } catch (e) {}
+    },
     goHot() { this.tab = 'hot'; this.prevTab = 'hot'; this.viewTitle = '热门推荐'; this.playlists = []; this.getHot(); },
     async goSearch() {
       this.prevTab = this.tab;
@@ -697,6 +736,58 @@ export default {
           this.Shell = actualM.Shell || M.Shell || null;
         }
       } catch (e) {}
+      this.loadPanelCollapsed();
+    },
+    togglePanel() {
+      this.panelCollapsed = !this.panelCollapsed;
+      try {
+        if (this.Dbase && typeof this.Dbase.write === 'function') {
+          this.Dbase.write('music_panel_state', { collapsed: this.panelCollapsed ? 1 : 0 });
+        }
+      } catch (e) {}
+    },
+    loadPanelCollapsed() {
+      try {
+        if (!this.Dbase || typeof this.Dbase.read !== 'function') return;
+        const st = this.Dbase.read('music_panel_state');
+        if (st && typeof st === 'object') this.panelCollapsed = st.collapsed === 1;
+      } catch (e) {}
+    },
+    onSongLongPress(s) {
+      if (!s) return;
+      this.actionSheetSong = s;
+    },
+    closeActionSheet() {
+      this.actionSheetSong = null;
+    },
+    sheetPlayNext() {
+      const s = this.actionSheetSong;
+      this.closeActionSheet();
+      if (!s) return;
+      const cur = this.playQueue[this.playQueueIdx];
+      if (cur && cur.song_mid === s.song_mid) { this.showToast('这首歌正在播放'); return; }
+      this.sendMusicCommand({ action: 'play_next', song: s });
+      this.showToast('已插入下一首播放');
+    },
+    sheetAddQueue() {
+      const s = this.actionSheetSong;
+      this.closeActionSheet();
+      if (!s) return;
+      const exists = (this.playQueue || []).some(q => q.song_mid === s.song_mid);
+      this.sendMusicCommand({ action: 'add_queue', song: s });
+      this.showToast(exists ? '已在播放列表中' : '已加入播放列表');
+    },
+    sheetAddPlaylist() {
+      const s = this.actionSheetSong;
+      this.closeActionSheet();
+      if (!s) return;
+      this.plOpenPickSong(s);
+    },
+    sheetDownload() {
+      const s = this.actionSheetSong;
+      this.closeActionSheet();
+      if (!s) return;
+      this.downloadSong(s);
     },
     getLocalMusicKey() {
       return 'qqmusic_local_songs';
@@ -948,6 +1039,15 @@ export default {
       if (!this.Fetch || !song || !song.song_mid) return null;
       const creds = this.credentials || null;
       const qualities = creds ? ['F000|flac', 'M800|mp3', 'M500|mp3', 'C400|m4a'] : ['M800|mp3', 'M500|mp3', 'C400|m4a'];
+      // 服务端会把 /cache/music 直链写成 api.loliyc.com 等其它节点，本机固定走
+      // 当前 MUSIC_API_URL；那些节点在设备上 DNS/证书不稳且缓存常 404，统一改写主机。
+      const rewriteHost = (u) => {
+        const base = String(this.baseUrl || '').replace(/\/+$/, '');
+        if (!base || !u) return u;
+        const m = String(u).match(/^https?:\/\/[^\/]+(\/.*)$/);
+        if (!m || m[1].indexOf('/cache/music/') !== 0) return u;
+        return base + m[1];
+      };
       try {
         const res = await this.Fetch.fetch(this.baseUrl + '/music/song/url/multi', {
           method: 'POST',
@@ -965,7 +1065,7 @@ export default {
           const found = urls.find(item => item && item.has_url && item.play_url);
           if (found) {
             return {
-              url: found.play_url,
+              url: rewriteHost(found.play_url),
               ext: found.quality === 'F000|flac' ? 'flac' : (found.quality === 'C400|m4a' ? 'm4a' : 'mp3')
             };
           }
@@ -990,7 +1090,7 @@ export default {
           const data = JSON.parse(this.resText(res));
           if (data && data.code === 1 && data.data && data.data.has_url && data.data.play_url) {
             return {
-              url: data.data.play_url,
+              url: rewriteHost(data.data.play_url),
               ext: quality === 'flac' ? 'flac' : (quality === 'm4a' ? 'm4a' : 'mp3')
             };
           }
@@ -1281,6 +1381,9 @@ export default {
     // 核心：读取桌面引擎的实时状态，刷新UI
     startSyncDesktopState() {
       if (!this.Dbase) return;
+      // 进度锚点：desktop_player_state 里的 position 是低频落盘的（状态变化 / 每 2s），
+      // 直接照抄会让进度条卡住不动。这里以落盘值为锚点，播放中按墙钟插值补齐。
+      if (!this._posAnchor) this._posAnchor = { pos: 0, at: 0, song: '' };
       this.syncTimer = setInterval(() => {
         try {
           let state = this.Dbase.read('desktop_player_state');
@@ -1289,13 +1392,45 @@ export default {
             if (state.nowPlaying && state.nowPlaying.song_mid) {
               this.nowPlaying = state.nowPlaying;
             }
-            
+
             this.audioPlaying = state.playing;
             this.audioPaused = state.paused;
-            this.audioPosition = state.position;
             this.audioDuration = this.normalizeDurationToMs(state.duration);
             this.playMode = state.mode;
-            this.audioVolume = state.volume !== undefined ? state.volume : 1.0;
+            // 音量不再照抄 desktop_player_state.volume（那是 App 自己写的副本，初值恒为
+            // 1.0，进页面永远显示 100%）。改成读当前输出设备的**真实系统音量**，
+            // 这样状态栏/设置里调过之后这里也跟着变。
+            if (typeof this.refreshSystemVolume === 'function') this.refreshSystemVolume();
+
+            // 进度：优先取原生 Audio 模块的实时状态（getState 返回 playing/paused/
+            // position/duration，就是当前正在播放的引擎），最准且能立刻反映 seek；
+            // 拿不到时退回 Dbase 的落盘值并按墙钟插值补齐（该表是低频落盘的，
+            // 直接照抄会让进度条卡在旧值、看着像没在播放）。
+            var live = null;
+            try {
+              var M = require('bridge');
+              var A = M && (M.Audio || (M.default && M.default.Audio));
+              if (A && typeof A.getState === 'function') live = A.getState();
+            } catch (e) {}
+            if (live && typeof live.position === 'number') {
+              this.audioPosition = Number(live.position) || 0;
+              if (Number(live.duration) > 0) this.audioDuration = Number(live.duration);
+              this._posAnchor = { pos: this.audioPosition, at: Date.now(), song: (this.nowPlaying && this.nowPlaying.song_mid) || '' };
+            } else {
+              var songMid = (this.nowPlaying && this.nowPlaying.song_mid) || '';
+              var rawPos = Number(state.position) || 0;
+              var a = this._posAnchor;
+              if (songMid !== a.song || rawPos !== a.pos) {
+                a.song = songMid; a.pos = rawPos; a.at = Date.now();
+              }
+              if (state.playing && !state.paused) {
+                var pos = a.pos + (Date.now() - a.at);
+                if (this.audioDuration > 0) pos = Math.min(pos, this.audioDuration);
+                this.audioPosition = Math.max(rawPos, pos);
+              } else {
+                this.audioPosition = rawPos;
+              }
+            }
           }
 
           let queue = this.Dbase.read('desktop_play_queue');
@@ -1307,7 +1442,7 @@ export default {
             this.playQueueIdx = -1;
           }
         } catch(e) {}
-      }, 500); 
+      }, 500);
     },
 
     // ================= 登录及注销 =================
@@ -1453,7 +1588,7 @@ export default {
     // 列表视图快捷播放
     plQuickPlay(plId) {
       let ok = this.plPlayPlaylist(plId, 0);
-      this.showToast(ok ? '已发送整单至桌面播控' : '歌单为空，无法播放');
+      this.showToast(ok ? '正在播放整个歌单' : '歌单为空，无法播放');
     },
     // 新建歌单（openKeyboard 输入，复用 base.js）
     async plOpenCreate() {
@@ -1484,11 +1619,16 @@ export default {
     plPlayCurrent() {
       if (!this.plCurrent) return;
       let ok = this.plPlayPlaylist(this.plCurrent.id, 0);
-      this.showToast(ok ? '已发送整单至桌面播控' : '歌单为空，无法播放');
+      this.showToast(ok ? '正在播放整个歌单' : '歌单为空，无法播放');
     },
+    // 本地歌单里点某一行：同样从这首开始播整个歌单
     plPlaySongAt(index) {
-      let ok = this.plPlayPlaylistSong(this.plCurrentId, index);
-      if (ok) this.showToast('已发送至桌面播控');
+      let ok = this.plPlayPlaylist(this.plCurrentId, index);
+      if (ok) {
+        let s = (this.plCurrent && this.plCurrent.songs && this.plCurrent.songs[index]) || {};
+        this.showToast('正在播放：' + (s.title || ''));
+      }
+      return ok;
     },
     plRemoveAt(index) {
       this.plRemoveSongFromPlaylist(this.plCurrentId, index);
@@ -1548,7 +1688,7 @@ export default {
       if (!this.plScanResults.length) return;
       this.sendMusicCommand({ action: 'play_list_at', list: this.plScanResults.slice(), index: 0 });
       this.plScanOpen = false;
-      this.showToast('已发送 ' + this.plScanResults.length + ' 首至桌面播控');
+      this.showToast('正在播放 ' + this.plScanResults.length + ' 首');
     },
     plScanAddAll() {
       if (!this.plScanResults.length) return;
@@ -1562,14 +1702,27 @@ export default {
     playAllCurrentView() {
       let list = this.tab === 'playlist_detail' ? this.playlistSongs : this.songs;
       if (!list || !list.length) return;
-      this.showToast('已发送完整列表至桌面播控');
+      this.showToast('正在播放整个列表');
       this.sendMusicCommand({ action: 'play_list', list: list });
     },
+    // 单击歌单/榜单/历史里的一首：从这首开始播**整个列表**（不是只播这一首），
+    // 否则播完之后「下一首」走的是旧队列，跟 QQ 音乐的手感不一致。
     onSongClick(s) {
-      this.showToast('已发送至桌面播控: ' + s.title);
       this.nowPlaying = { ...s, quality: 'loading' }; // 乐观UI：先变黄字转菊花
-      this.sendMusicCommand({ action: 'play_song', song: s });
       this.saveListenHistory(s);
+      let list = this.displaySongs || [];
+      let idx = list.indexOf(s);
+      if (idx < 0 && s && s.song_mid) {
+        for (let i = 0; i < list.length; i++) {
+          if (list[i] && list[i].song_mid === s.song_mid) { idx = i; break; }
+        }
+      }
+      if (idx >= 0) {
+        this.sendMusicCommand({ action: 'play_list_at', list: list.slice(), index: idx });
+      } else {
+        this.sendMusicCommand({ action: 'play_song', song: s });
+      }
+      this.showToast('正在播放：' + (s.title || ''));
     },
     jumpToQueue(idx) {
       if (idx < 0 || idx >= this.playQueue.length) return;
@@ -1640,8 +1793,30 @@ export default {
     playPrev() { this.sendMusicCommand({ action: 'prev' }); },
     playNext() { this.sendMusicCommand({ action: 'next' }); },
     togglePlayMode() { this.sendMusicCommand({ action: 'toggle_mode' }); },
-    volUp() { this.sendMusicCommand({ action: 'vol_up' }); },
-    volDown() { this.sendMusicCommand({ action: 'vol_down' }); },
+    // 音量是系统级的：本地直接读写真实系统音量（见 res/system-volume.js），
+    // 再把绝对值告诉桌面引擎做状态同步（不要再发 vol_up，否则会和本地的 +10 叠加）。
+    volUp() { this.stepVolumeBy(10); },
+    volDown() { this.stepVolumeBy(-10); },
+    stepVolumeBy(delta) {
+      var cur = Math.round((this.audioVolume || 0) * 100);
+      var next = Math.max(0, Math.min(100, cur + delta));
+      if (!writeSystemVolume(this.bridge, next)) return false;
+      this.audioVolume = next / 100;
+      this.sendMusicCommand({ action: 'volume_set', volume: next / 100 });
+      return true;
+    },
+    // 进页面 / 轮询时读真实系统音量，替掉以前那个恒为 100% 的假值
+    refreshSystemVolume() {
+      var r = readSystemVolume(this.bridge);
+      if (!r.ok) return false;
+      this.audioVolume = r.volume / 100;
+      if (!this._volLogged) {
+        this._volLogged = true;
+        console.log('[music.vue] 系统音量 device=' + (r.device || '?') + ' source=' + r.source +
+                    ' volume=' + r.volume + '%');
+      }
+      return true;
+    },
 
     saveListenHistory(s) {
       if (!this.Dbase || !s) return;
@@ -1749,19 +1924,25 @@ export default {
 }
 
 .top-tabs {
+  flex: 1;
+  flex-shrink: 1;
+  height: 34px;
+  margin-right: 6px;
+}
+
+.top-tabs-inner {
   flex-direction: row;
   align-items: center;
-  margin-right: 8px;
 }
 
 .top-tab {
-  height: 28px;
-  padding-left: 10px;
-  padding-right: 10px;
+  height: 26px;
+  padding-left: 8px;
+  padding-right: 8px;
   justify-content: center;
   align-items: center;
-  border-radius: 14px;
-  margin-right: 4px;
+  border-radius: 13px;
+  margin-right: 3px;
   background-color: transparent;
 }
 
@@ -1771,7 +1952,7 @@ export default {
 
 .top-tab-txt {
   color: #70788b;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 500;
 }
 
@@ -1781,9 +1962,16 @@ export default {
 }
 
 .top-right {
-  flex: 1;
+  flex-shrink: 0;
   height: 34px;
+  flex-direction: row;
+  align-items: center;
   overflow: hidden;
+}
+
+/* 热榜页的榜单条需要占满剩余宽度（它自己横向滚动） */
+.top-right-grow {
+  flex: 1;
 }
 
 .rank-top {
@@ -1830,36 +2018,36 @@ export default {
 }
 
 .top-title-area {
-  flex: 1;
   flex-direction: row;
   align-items: center;
-  justify-content: space-between;
 }
 
 .content-title {
   color: #eef2fb;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 700;
   lines: 1;
   text-overflow: ellipsis;
-  flex: 1;
+  max-width: 80px;
+  margin-right: 6px;
 }
 
 .head-actions {
   flex-direction: row;
   align-items: center;
-  margin-left: 8px;
+  flex-shrink: 0;
 }
 
 .head-action {
-  height: 24px;
-  padding-left: 10px;
-  padding-right: 10px;
-  border-radius: 12px;
+  height: 22px;
+  padding-left: 8px;
+  padding-right: 8px;
+  border-radius: 11px;
   background-color: #1d7df2;
   justify-content: center;
   align-items: center;
-  margin-left: 8px;
+  margin-left: 6px;
+  flex-shrink: 0;
 }
 
 .head-action-muted {
@@ -1875,6 +2063,7 @@ export default {
 .rank-playall {
   margin-left: 8px;
   background-color: #1d7df2;
+  flex-shrink: 0;
 }
 
 .content-scroll {
@@ -2126,6 +2315,42 @@ export default {
   overflow: hidden;
 }
 
+/* 面板展开时的竖版形态：裸封面 + 下方歌名，无卡片壳（覆盖横版基础样式，靠定义顺序生效） */
+.song-card-v {
+  height: 120px;
+  flex-direction: column;
+  align-items: stretch;
+  background-color: transparent;
+  border-radius: 0;
+}
+
+.song-card-v:active {
+  background-color: transparent;
+  opacity: 0.7;
+}
+
+.song-cover-v {
+  width: 100%;
+  height: 96px;
+  border-radius: 8px;
+  background-color: #262d3a;
+}
+
+.song-name-v {
+  color: #e2e8f0;
+  font-size: 13px;
+  font-weight: 600;
+  lines: 1;
+  text-overflow: ellipsis;
+  margin-top: 6px;
+  text-align: center;
+}
+
+.song-name-v-active,
+.song-name-active {
+  color: #30d158;
+}
+
 .song-bottom-row {
   flex-direction: row;
   align-items: center;
@@ -2197,6 +2422,85 @@ export default {
   border-left-color: rgba(255,255,255,0.03);
   padding: 12px;
   justify-content: space-between;
+}
+
+/* 播放面板折叠开关（常驻竖条，点击切换面板显隐） */
+.panel-toggle {
+  width: 22px;
+  justify-content: center;
+  align-items: center;
+  background-color: #121216;
+}
+
+.panel-toggle:active {
+  opacity: 0.6;
+}
+
+.panel-toggle-txt {
+  color: #5b6375;
+  font-size: 12px;
+}
+
+/* 长按歌曲的底部操作卡 */
+.sheet-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  background-color: rgba(0, 0, 0, 0.5);
+  justify-content: flex-end;
+}
+
+.action-sheet {
+  width: 100vw;
+  background-color: #161b24;
+  border-top-left-radius: 16px;
+  border-top-right-radius: 16px;
+  padding: 12px 14px 16px;
+}
+
+.sheet-song-title {
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.sheet-song-sub {
+  color: #70798b;
+  font-size: 11px;
+  margin-top: 2px;
+}
+
+.sheet-actions-row {
+  flex-direction: row;
+  margin-top: 12px;
+}
+
+.sheet-action {
+  flex: 1;
+  height: 56px;
+  margin-right: 8px;
+  justify-content: center;
+  align-items: center;
+  background-color: #1d2430;
+  border-radius: 10px;
+}
+
+.sheet-action:active {
+  background-color: #273041;
+}
+
+.sheet-action:last-child {
+  margin-right: 0;
+}
+
+.sheet-action-txt {
+  color: #d7deea;
+  font-size: 12px;
+  text-align: center;
 }
 
 .now-playing-info {
@@ -2379,18 +2683,18 @@ export default {
 }
 
 /* ================= 浮层组件 ================= */
-.modal-overlay { 
-  position: absolute; top: 0; left: 0; right: 0; bottom: 0; 
-  background-color: rgba(0,0,0,0.85); 
-  justify-content: center; 
-  align-items: center; 
+.modal-overlay {
+  position: absolute; top: 0; left: 0; right: 0; bottom: 0;
+  background-color: rgba(0,0,0,0.85);
+  justify-content: center;
+  align-items: center;
 }
-.modal-content { 
-  width: 280px; 
-  background-color: #15151A; 
-  border-radius: 12px; 
-  padding: 16px; 
-  align-items: center; 
+.modal-content {
+  width: 280px;
+  background-color: #15151A;
+  border-radius: 12px;
+  padding: 16px;
+  align-items: center;
   border-width: 1px;
   border-color: rgba(255,255,255,0.05);
 }
@@ -2406,9 +2710,9 @@ export default {
 .login-tip { color: #8E8E93; font-size: 11px; margin-bottom: 6px; text-align: center; }
 
 /* 播放队列 */
-.queue-modal-overlay { 
-  position: absolute; top: 0; left: 0; right: 0; bottom: 0; 
-  background-color: rgba(0,0,0,0); 
+.queue-modal-overlay {
+  position: absolute; top: 0; left: 0; right: 0; bottom: 0;
+  background-color: rgba(0,0,0,0);
   justify-content: center;
   align-items: center;
   transition-property: background-color;
@@ -2452,14 +2756,20 @@ export default {
 .queue-remove-txt { color: #f2f5fb; font-size: 10px; }
 
 /* Toast 提示 */
-.toast-wrap { 
-  position: absolute; 
-  bottom: 20px; 
-  left: 360px; 
-  background-color: #1ECE9B; 
-  border-radius: 12px; 
+.toast-wrap {
+  position: absolute;
+  bottom: 20px;
+  left: 0;
+  width: 100vw;
+  align-items: center;
+}
+
+.toast-pill {
+  background-color: #1ECE9B;
+  border-radius: 12px;
   padding: 6px 16px;
 }
+
 .toast-txt { color: #000000; font-size: 11px; font-weight: bold; }
 
 /* ================= 本地歌单 ================= */

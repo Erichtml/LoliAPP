@@ -5,6 +5,8 @@
 #include <mutex>
 #include <unordered_set>
 
+#include "Log/Log.h"
+
 // 引入各模块头文件
 #include "Shell/Shell.h"
 #include "Video/Video.h"
@@ -65,7 +67,7 @@ void ensureBridgeLifecycle(JSContext* ctx) {
 
 static int module_init(JSContext *ctx, JSModuleDef *m) {
     ensureBridgeLifecycle(ctx);
-    // 日志系统：所有模块运行时错误写入 /userdata/applog/loli_s6_dev.txt
+    // 日志系统：所有模块统一写入 /userdata/applog/LoliAPP.log
     loli_log_init();
     LOG_E("[bridge] module_init 开始，S6 版本");
 

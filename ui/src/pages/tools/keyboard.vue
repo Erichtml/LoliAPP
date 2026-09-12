@@ -3,7 +3,7 @@
     <!-- 左侧：显示与导航区 -->
     <div class="left-panel" :style="leftPanelStyle" :class="!darkTheme ? 't-light-leftpanel' : ''">
       <!-- 顶部操作栏 -->
-      <div class="action-bar" :class="!darkTheme ? 't-light-actionbar' : ''">
+      <div class="action-bar">
         <div class="action-btn cancel" @click="cancelAndReturn">
           <text class="action-btn-text cancel-text">Cancel</text>
         </div>
@@ -48,10 +48,10 @@
       <div v-if="!useSysKb" ref="charMeasureLine" class="char-measure-line">00000000000000000000</div>
 
       <div v-if="!useSysKb" class="nav-toolbar" :class="!darkTheme ? 't-light-navtb' : ''">
-        <div class="nav-btn nav-btn-dim" :class="!darkTheme ? 't-light-navbtn-dim' : ''" @click="moveCursor('start')"><text class="nav-icon" :class="!darkTheme ? 't-light-navicon' : ''">|<</text></div>
-        <div class="nav-btn nav-btn-dim" :class="!darkTheme ? 't-light-navbtn-dim' : ''" @click="moveCursor('left')"><text class="nav-icon" :class="!darkTheme ? 't-light-navicon' : ''"><</text></div>
-        <div class="nav-btn nav-btn-dim" :class="!darkTheme ? 't-light-navbtn-dim' : ''" @click="moveCursor('right')"><text class="nav-icon" :class="!darkTheme ? 't-light-navicon' : ''">></text></div>
-        <div class="nav-btn nav-btn-dim" :class="!darkTheme ? 't-light-navbtn-dim' : ''" @click="moveCursor('end')"><text class="nav-icon" :class="!darkTheme ? 't-light-navicon' : ''">>|</text></div>
+        <div class="nav-btn nav-btn-dim" :class="!darkTheme ? 't-light-navbtn-dim' : ''" @click="moveCursor('start')"><text class="nav-icon">|<</text></div>
+        <div class="nav-btn nav-btn-dim" :class="!darkTheme ? 't-light-navbtn-dim' : ''" @click="moveCursor('left')"><text class="nav-icon"><</text></div>
+        <div class="nav-btn nav-btn-dim" :class="!darkTheme ? 't-light-navbtn-dim' : ''" @click="moveCursor('right')"><text class="nav-icon">></text></div>
+        <div class="nav-btn nav-btn-dim" :class="!darkTheme ? 't-light-navbtn-dim' : ''" @click="moveCursor('end')"><text class="nav-icon">>|</text></div>
         <div class="nav-btn" :class="!darkTheme ? 't-light-navbtn' : ''" @click="toggleTheme"><text class="nav-icon" :class="!darkTheme ? 't-light-navicon' : ''">{{ darkTheme ? '亮' : '暗' }}</text></div>
       </div>
     </div>
@@ -60,10 +60,10 @@
     <div v-if="!useSysKb" class="keyboard-panel" :class="darkTheme ? 't-dark-panel' : ''" :style="keyboardPanelStyle">
       <div class="top-bar-container" :class="darkTheme ? 't-dark-topbar' : ''">
         <div class="tabs">
-          <div 
-            v-for="tab in tabs" 
+          <div
+            v-for="tab in tabs"
             :key="tab.id"
-            class="tab-item" 
+            class="tab-item"
             :class="[currentLayout === tab.id ? 'tab-active' : '', darkTheme ? (currentLayout === tab.id ? 't-dark-tab-active' : 't-dark-tab') : '']"
             @click="switchLayout(tab.id)"
           >
@@ -167,10 +167,10 @@
         <div class="keys-area" v-if="currentLayout === '9'">
           <div class="flex-row">
              <div class="key-wrapper w-25">
-                <div class="key special-dark" :class="[darkTheme ? 't-dark-sp' : '', !darkTheme ? 't-light-special-dark' : '', (darkTheme && isKeyPressed('sp-t9-del')) ? 't-sp-pressed-dark' : '']" @touchstart="markSpecialKeyPressed('sp-t9-del', true)" @touchend="markSpecialKeyPressed('sp-t9-del', false)" @touchcancel="markSpecialKeyPressed('sp-t9-del', false)" @click="handleCNBackspace"><text class="special-text" :class="darkTheme ? 't-dark-sp-text' : ''">DEL</text></div>
+                <div class="key special-dark" :class="[darkTheme ? 't-dark-sp' : '', (darkTheme && isKeyPressed('sp-t9-del')) ? 't-sp-pressed-dark' : '']" @touchstart="markSpecialKeyPressed('sp-t9-del', true)" @touchend="markSpecialKeyPressed('sp-t9-del', false)" @touchcancel="markSpecialKeyPressed('sp-t9-del', false)" @click="handleCNBackspace"><text class="special-text" :class="darkTheme ? 't-dark-sp-text' : ''">DEL</text></div>
              </div>
              <div class="key-wrapper w-25">
-                <div class="key special-dark" :class="[darkTheme ? 't-dark-sp' : '', !darkTheme ? 't-light-special-dark' : '', (darkTheme && isKeyPressed('sp-t9-retry')) ? 't-sp-pressed-dark' : '']" @touchstart="markSpecialKeyPressed('sp-t9-retry', true)" @touchend="markSpecialKeyPressed('sp-t9-retry', false)" @touchcancel="markSpecialKeyPressed('sp-t9-retry', false)" @click="resetPinyinState()"><text class="special-text" :class="darkTheme ? 't-dark-sp-text' : ''">重输</text></div>
+                <div class="key special-dark" :class="[darkTheme ? 't-dark-sp' : '', (darkTheme && isKeyPressed('sp-t9-retry')) ? 't-sp-pressed-dark' : '']" @touchstart="markSpecialKeyPressed('sp-t9-retry', true)" @touchend="markSpecialKeyPressed('sp-t9-retry', false)" @touchcancel="markSpecialKeyPressed('sp-t9-retry', false)" @click="resetPinyinState()"><text class="special-text" :class="darkTheme ? 't-dark-sp-text' : ''">重输</text></div>
              </div>
              <div class="key-wrapper w-25" v-for="(k, i) in t9KeysSlice1" :key="i">
                 <div class="key t9-key" :class="[darkTheme ? 't-dark' : '', isKeyPressed('t9-' + k.num) ? (darkTheme ? 't-key-pressed-dark' : 'key-pressed') : '']" @touchstart="onVirtualKeyTouch('down', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchmove="onVirtualKeyTouch('move', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchend="onVirtualKeyTouch('up', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @click="onVirtualKeyClick('t9-' + k.num, 'pinyin', k.char)">
@@ -180,7 +180,7 @@
           </div>
           <div class="flex-row">
              <div class="key-wrapper w-25">
-                <div class="key special-dark" :class="[darkTheme ? 't-dark-sp' : '', !darkTheme ? 't-light-special-dark' : '', (darkTheme && isKeyPressed('sp-t9-comma')) ? 't-sp-pressed-dark' : '']" @touchstart="markSpecialKeyPressed('sp-t9-comma', true)" @touchend="markSpecialKeyPressed('sp-t9-comma', false)" @touchcancel="markSpecialKeyPressed('sp-t9-comma', false)" @click="insert('，')"><text class="key-text" :class="darkTheme ? 't-dark-key-text' : ''">，</text></div>
+                <div class="key special-dark" :class="[darkTheme ? 't-dark-sp' : '', (darkTheme && isKeyPressed('sp-t9-comma')) ? 't-sp-pressed-dark' : '']" @touchstart="markSpecialKeyPressed('sp-t9-comma', true)" @touchend="markSpecialKeyPressed('sp-t9-comma', false)" @touchcancel="markSpecialKeyPressed('sp-t9-comma', false)" @click="insert('，')"><text class="key-text" :class="darkTheme ? 't-dark-key-text' : ''">，</text></div>
              </div>
              <div class="key-wrapper w-25" v-for="(k, i) in t9KeysSlice2" :key="i">
                 <div class="key t9-key" :class="[darkTheme ? 't-dark' : '', isKeyPressed('t9-' + k.num) ? (darkTheme ? 't-key-pressed-dark' : 'key-pressed') : '']" @touchstart="onVirtualKeyTouch('down', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchmove="onVirtualKeyTouch('move', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchend="onVirtualKeyTouch('up', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @click="onVirtualKeyClick('t9-' + k.num, 'pinyin', k.char)">
@@ -190,7 +190,7 @@
           </div>
           <div class="flex-row">
              <div class="key-wrapper w-25">
-                <div class="key special-dark" :class="[darkTheme ? 't-dark-sp' : '', !darkTheme ? 't-light-special-dark' : '', (darkTheme && isKeyPressed('sp-t9-period')) ? 't-sp-pressed-dark' : '']" @touchstart="markSpecialKeyPressed('sp-t9-period', true)" @touchend="markSpecialKeyPressed('sp-t9-period', false)" @touchcancel="markSpecialKeyPressed('sp-t9-period', false)" @click="insert('。')"><text class="key-text" :class="darkTheme ? 't-dark-key-text' : ''">。</text></div>
+                <div class="key special-dark" :class="[darkTheme ? 't-dark-sp' : '', (darkTheme && isKeyPressed('sp-t9-period')) ? 't-sp-pressed-dark' : '']" @touchstart="markSpecialKeyPressed('sp-t9-period', true)" @touchend="markSpecialKeyPressed('sp-t9-period', false)" @touchcancel="markSpecialKeyPressed('sp-t9-period', false)" @click="insert('。')"><text class="key-text" :class="darkTheme ? 't-dark-key-text' : ''">。</text></div>
              </div>
              <div class="key-wrapper w-25" v-for="(k, i) in t9KeysSlice3" :key="i">
                 <div class="key t9-key" :class="[darkTheme ? 't-dark' : '', isKeyPressed('t9-' + k.num) ? (darkTheme ? 't-key-pressed-dark' : 'key-pressed') : '']" @touchstart="onVirtualKeyTouch('down', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchmove="onVirtualKeyTouch('move', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchend="onVirtualKeyTouch('up', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @click="onVirtualKeyClick('t9-' + k.num, 'pinyin', k.char)">
@@ -233,17 +233,17 @@
         <div class="keys-area" v-if="currentLayout === 'edit'">
            <div class="flex-row" v-for="(row, rIndex) in editRows" :key="rIndex">
              <div class="key-wrapper w-20" v-for="(item, cIndex) in row" :key="cIndex">
-                <div 
-                  class="key edit-key" 
+                <div
+                  class="key edit-key"
                   :class="[
-                     item.highlight ? 'edit-highlight' : '', 
+                     item.highlight ? 'edit-highlight' : '',
                      (item.action === 'select' && selectionActive) ? 'toggle-active' : '',
                      darkTheme ? (item.highlight ? 't-dark-edit-highlight' : (item.action === 'select' && selectionActive ? '' : 't-dark-edit')) : ''
-                  ]" 
+                  ]"
                   @click="handleEditAction(item)"
                 >
-                   <text 
-                     class="small-text" 
+                   <text
+                     class="small-text"
                      :class="[
                        item.highlight ? 'text-white' : '',
                        (item.action === 'select' && selectionActive) ? 'text-white' : '',
@@ -267,8 +267,8 @@
             <div v-if="clipboardHistory.length === 0" class="clip-empty-row">
               <text class="clip-empty-text">暂无记录，复制内容后自动添加</text>
             </div>
-            <div 
-              v-for="(item, index) in clipboardHistory" 
+            <div
+              v-for="(item, index) in clipboardHistory"
               :key="index"
               class="clip-item"
               :class="darkTheme ? 't-dark-clip-item' : ''"
@@ -336,6 +336,7 @@ import {
   trimFrequencyMap
 } from '../../res/keyboard_core.js';
 import { normalizeRimeState, isRimeGenerationCurrent } from '../../res/rime_keyboard_core.js';
+import { DESIGN_W, DESIGN_H_REF } from '../../res/screen.js';
 
 // 模块级单例，避免每次调用重复构造
 var PY_TABLE = {
@@ -520,14 +521,14 @@ function checkRimeDict(bridge) {
 
 export default {
   name: 'UltraWideKeyboardReal',
-  
+
   props: {
     pageData: {
       type: Object,
       default: () => ({})
     }
   },
-  
+
   data() {
     return {
       content: "",
@@ -564,10 +565,10 @@ export default {
       inputMode: 'text',
       sessionPlaceholder: '请输入内容',
       keyboardPreferences: { lastTextLayout: 'cn', darkTheme: true },
-      screenWidth: 960,
-      screenHeight: 266,
+      screenWidth: DESIGN_W,
+      screenHeight: DESIGN_H_REF,
       displayScrollerH: 0,
-      charWidth: 12.8, // 每字符实测渲染宽度（设计坐标，已换算 960 视口），measureCharWidth 测量成功后覆盖
+      charWidth: 12.8, // 每字符实测渲染宽度（设计坐标，已按 DESIGN_W 视口换算），measureCharWidth 测量成功后覆盖
       keyPress: { id: '', label: '', character: false, cancelled: false, x: 0, y: 0 },
       userWordIndex: { cn: {}, t9: {} },
 
@@ -604,7 +605,7 @@ export default {
       selectionAnchor: -1,
 
       currentLayout: 'en',
-      
+
       pinyinBuffer: "",
       candidateList: [],
       predictionList: [],
@@ -648,7 +649,7 @@ export default {
 
       cnSyms: ["，","。","？","！","…","：","、","\"","\"","~","（","）","《","》","@","—","·","【","】","_"],
       enSyms: [",", ".", "?", "!", "^", ":", ";", "\"", "'", "`", "(", ")", "<", ">", "@", "_", "-", "=", "[", "]"],
-      
+
       numPadRows: [
         [{label: '1', val: '1'}, {label: '2', val: '2'}, {label: '3', val: '3'}, {label: '+', val: '+'}, {label: '-', val: '-'}],
         [{label: '4', val: '4'}, {label: '5', val: '5'}, {label: '6', val: '6'}, {label: '*', val: '*'}, {label: '/', val: '/'}],
@@ -664,7 +665,7 @@ export default {
 
     };
   },
-  
+
   computed: {
     scanErrorHint() {
       var h = this.scanHint || '';
@@ -716,7 +717,7 @@ export default {
       var viewContent = content.slice(sliceStart, sliceEnd);
       var len = viewContent.length;
       var cursorPos = Math.max(sliceStart, Math.min(totalLen, this.cursorIdx)) - sliceStart;
-      
+
       var selectStart = -1;
       var selectEnd = -1;
       if (this.selectionActive) {
@@ -727,7 +728,7 @@ export default {
       if (sliceStart > 0) {
         currentLine.push({ type: 'marker', char: '...', pos: -1, isSelect: false });
       }
-      
+
       var columns = Math.max(8, Math.floor((this.keyboardLayout.styleLeftWidth - 32) / (this.charWidth || 12.8)));
       var pendingText = '';
       var pendingStart = -1;
@@ -759,7 +760,7 @@ export default {
         }
         var absolutePos = sliceStart + i;
         var isSelect = this.selectionActive && absolutePos >= selectStart && absolutePos < selectEnd;
-        
+
         if (isNewline) {
           flushPending();
           lines.push(currentLine);
@@ -772,7 +773,7 @@ export default {
         }
       }
       flushPending();
-      
+
       if (cursorPos >= len) {
         currentLine.push({ type: 'cursor', pos: sliceEnd, isSelect: false });
       }
@@ -780,10 +781,10 @@ export default {
         currentLine.push({ type: 'marker', char: '...', pos: -1, isSelect: false });
       }
       lines.push(currentLine);
-      
+
       return lines;
     },
-    
+
     safeDisplayText() {
       var c = this.content || "";
       var len = c.length;
@@ -798,7 +799,7 @@ export default {
       var idx = Math.max(0, Math.min(len, this.cursorIdx));
       return c.slice(0, idx) + "┃" + c.slice(idx);
     },
-    
+
     selectionRange() {
       if (!this.selectionActive) return [this.cursorIdx, this.cursorIdx];
       var s = Math.min(this.selectionAnchor, this.cursorIdx);
@@ -806,7 +807,7 @@ export default {
       return [s, e];
     },
     selectionLength() { var r = this.selectionRange; return r[1] - r[0]; },
-    
+
     t9KeysSlice1() { return this.t9AllKeys.slice(0, 2); },
     t9KeysSlice2() { return this.t9AllKeys.slice(2, 5); },
     t9KeysSlice3() { return this.t9AllKeys.slice(5, 8); },
@@ -825,10 +826,12 @@ export default {
         this.$page.$npage.setSupportTopPanel(!1);
       }
     } catch(e) {}
-    this.init();
-    this.startSession(this.$page && this.$page.loadOptions ? this.$page.loadOptions : this.pageData);
-    this.loadClipboardHistory();
-    this.startCursorBlink();
+    // 单个初始化步骤失败绝不能让整页 mount 抛错：框架会反复重载挂载失败的页面，
+    // 每次重载都重启一次 rime 会话，最终把 JS 线程拖死、被看门狗杀掉（2026-09-11 实机复现）。
+    try { this.init(); } catch (e) { console.error('[keyboard] init 失败', e); }
+    try { this.startSession(this.$page && this.$page.loadOptions ? this.$page.loadOptions : this.pageData); } catch (e) { console.error('[keyboard] startSession 失败', e); }
+    try { this.loadClipboardHistory(); } catch (e) { console.error('[keyboard] loadClipboardHistory 失败', e); }
+    try { this.startCursorBlink(); } catch (e) { console.error('[keyboard] startCursorBlink 失败', e); }
   },
 
   onNewOptions(options) {
@@ -843,19 +846,9 @@ export default {
     if (this.scanEnabled && this.scans) {
       this.scans.refresh();
     }
-    this.startCursorBlink();
+    try { this.startCursorBlink(); } catch (e) {}
     this.measureDisplayScroller();
     this.measureCharWidth();
-  },
-
-  // 光标闪烁：首次进入（mounted）和每次重新显示（onShow）都启动，避免只 onShow 时首屏不闪
-  startCursorBlink() {
-    var self = this;
-    if (this.cursorBlinkTimer) clearInterval(this.cursorBlinkTimer);
-    this.cursorVisible = true;
-    this.cursorBlinkTimer = setInterval(function () {
-      self.cursorVisible = !self.cursorVisible;
-    }, 500);
   },
 
   beforeDestroy() {
@@ -906,6 +899,17 @@ export default {
   },
 
   methods: {
+    // 光标闪烁：首次进入（mounted）和每次重新显示（onShow）都启动，避免只 onShow 时首屏不闪。
+    // 注意：这里必须放在 methods 里——之前误写在根级，this.startCursorBlink 是 undefined，
+    // mounted 抛 TypeError 会让框架反复重载本页、每次重启 rime 会话，最终阻塞 JS 线程被看门狗杀掉。
+    startCursorBlink() {
+      var self = this;
+      if (this.cursorBlinkTimer) clearInterval(this.cursorBlinkTimer);
+      this.cursorVisible = true;
+      this.cursorBlinkTimer = setInterval(function () {
+        self.cursorVisible = !self.cursorVisible;
+      }, 500);
+    },
     sessionOptionsSignature(options) {
       var source = options && typeof options === 'object' ? options : {};
       return [
@@ -1260,11 +1264,6 @@ export default {
       if (!Array.isArray(states) || !states.length) return;
       var self = this;
       var gen = this.sessionGeneration;
-      // 同 sid 状态压缩：一批里只有最后一条需要整体应用（中间态必然被
-      // 覆盖），高速连击时把 N 次 applyRimeState + N 次候选区重渲染压成
-      // 1 次。中间态携带的 commit 不能丢（后续状态可能已无 commit），滚入最终态。
-      var latest = {};
-      var order = [];
       for (var i = 0; i < states.length; i++) {
         var st = states[i];
         if (!st || !st.sid) continue;
@@ -1276,26 +1275,7 @@ export default {
           continue;
         }
         if (!self.rimeSessionId || st.sid !== self.rimeSessionId) continue;
-        var prev = latest[st.sid];
-        if (!prev) {
-          latest[st.sid] = st;
-          order.push(st.sid);
-          continue;
-        }
-        var prevCommit = prev.commit || '';
-        var nextCommit = st.commit || '';
-        if (prevCommit && nextCommit !== prevCommit) {
-          // 两次不同提交都要保留，按序拼接（同串重复上报才去重）；
-          // next 为空说明提交发生在中间态、最终态已无 commit，前滚补上
-          var merged = {};
-          for (var k in st) merged[k] = st[k];
-          merged.commit = prevCommit + nextCommit;
-          st = merged;
-        }
-        latest[st.sid] = st;
-      }
-      for (var j = 0; j < order.length; j++) {
-        self.applyRimeState(latest[order[j]], gen);
+        self.applyRimeState(st, gen);
       }
     },
     mergeAsyncSearchResults(st) {
@@ -1393,7 +1373,7 @@ export default {
         var M = null;
         try { M = require('bridge'); } catch(e){}
         if (!M && typeof bridge !== 'undefined') M = bridge;
-        
+
         if (M) {
           // Spell 内部已合并 Rime 引擎：session API + 旧 search API 都在 Spell 上
           this.rime = M.Spell || (M.default && M.default.Spell);
@@ -1419,7 +1399,7 @@ export default {
           } else if (M.Dbase) {
             this.Dbase = M.Dbase;
           }
-          
+
           try {
             if (this.Dbase && typeof this.Dbase.read === 'function') {
               let configs = this.Dbase.read('sys_adaptation_configs');
@@ -1473,11 +1453,11 @@ export default {
     toggleSysKeyboard() {
       this.adaptationConfigs.nativeSoftKeyboard = !this.useSysKb;
       this.useSysKb = this.adaptationConfigs.nativeSoftKeyboard;
-      
+
       //if (this.Dbase) {
       //  try { this.Dbase.write('sys_adaptation_configs', this.adaptationConfigs); } catch(e) {}
       //}
-      
+
       if (this.useSysKb) {
         this.openSysKeyboard();
       } else {
@@ -1782,11 +1762,11 @@ export default {
             baseRank = query.length * 100 + 30;
           }
           if (keyInfo.type === 'full') baseRank += 20;
-          
+
           var freqMultiplier = isExact ? 10 : 2;
           var freqScore = Math.min(isExact ? 200 : 40, (this.userWordFreq[item.word] || 0) * freqMultiplier);
           rank = baseRank + freqScore;
-          
+
           var prev = resultMap[item.word];
           if (!prev || rank > prev.rank) {
             resultMap[item.word] = {
@@ -1842,29 +1822,29 @@ export default {
       var query = this.normalizePinyinInput(buffer, this.currentLayout === '9');
       if (!query) return [];
       var searchFunc = this.currentLayout === '9' ? this.spell.searchT9.bind(this.spell) : this.spell.search.bind(this.spell);
-      
+
       var list = [];
       var seenSystem = {};
-      
+
       for (var len = query.length; len >= 1; len--) {
         var partial = query.slice(0, len);
         var partialList = searchFunc(partial);
         if (!partialList || partialList.length === 0) continue;
-        
+
         var limit = len === query.length ? partialList.length : Math.min(15, partialList.length);
-        
+
         for (var i = 0; i < limit; i++) {
           var word = partialList[i];
           if (seenSystem[word]) continue;
           seenSystem[word] = true;
-          
+
           var freq = this.userWordFreq[word] || 0;
           var lengthScore = len * 100;
           var orderScore = Math.max(0, 30 - i);
           var freqScore = Math.min(200, freq * 5);
-          
+
           var rank = lengthScore + orderScore + freqScore;
-          
+
           list.push({
             word: word,
             source: 'system',
@@ -1874,7 +1854,7 @@ export default {
           });
         }
       }
-      
+
       list.sort((a, b) => b.rank - a.rank);
       return list.slice(0, 60);
     },
@@ -2335,7 +2315,7 @@ export default {
         this.userBigramFreq[bigramKey] = (this.userBigramFreq[bigramKey] || 0) + 1;
       }
       this.lastCommittedWord = word || '';
-      
+
       if (this.freqSaveTimer) clearTimeout(this.freqSaveTimer);
       this.freqSaveTimer = setTimeout(() => {
         try {
@@ -2536,21 +2516,21 @@ export default {
     removeClipItem(index) { this.clipboardHistory.splice(index, 1); this.scheduleClipboardSave(); },
     clearClipboardHistory() { this.clipboardHistory = []; this.clipboard = ""; this.scheduleClipboardSave(); },
     clipPreview(text) {
-      if (!text) return ''; var preview = text.replace(/\n/g, '↵'); 
+      if (!text) return ''; var preview = text.replace(/\n/g, '↵');
       if (preview.length > 60) return preview.substring(0, 60) + '...'; return preview;
     },
 
     deleteLogic() {
       if (this.selectionActive && this.selectionLength > 0) {
-        var r = this.selectionRange; this.content = this.content.slice(0, r[0]) + this.content.slice(r[1]); 
-        this.cursorIdx = r[0]; this.exitSelectionMode(); 
+        var r = this.selectionRange; this.content = this.content.slice(0, r[0]) + this.content.slice(r[1]);
+        this.cursorIdx = r[0]; this.exitSelectionMode();
       } else { this.backspace(); }
     },
     insertLogic(text) {
       if (!text) return; var startPos = this.cursorIdx;
       if (this.selectionActive && this.selectionLength > 0) {
         var r = this.selectionRange; this.content = this.content.slice(0, r[0]) + this.content.slice(r[1]);
-        startPos = r[0]; this.exitSelectionMode(); 
+        startPos = r[0]; this.exitSelectionMode();
       }
       this.content = this.content.slice(0, startPos) + text + this.content.slice(startPos);
       this.cursorIdx = startPos + text.length;
@@ -2631,11 +2611,11 @@ export default {
       }
       switch(item.action) {
         case 'select': this.toggleSelectionMode(); break;
-        case 'copy': 
-          if (this.selectionActive) { var r = this.selectionRange; if(r[0]!==r[1]) { this.clipboard = this.content.substring(r[0], r[1]); this.addToClipboardHistory(this.clipboard); } } 
+        case 'copy':
+          if (this.selectionActive) { var r = this.selectionRange; if(r[0]!==r[1]) { this.clipboard = this.content.substring(r[0], r[1]); this.addToClipboardHistory(this.clipboard); } }
           else { this.clipboard = this.content; this.addToClipboardHistory(this.clipboard); } break;
         case 'paste': if (this.clipboardHistory.length > 0) { this.insertLogic(this.clipboardHistory[0]); } else if (this.clipboard) { this.insertLogic(this.clipboard); } break;
-        case 'clear': 
+        case 'clear':
           if (item.label === 'Clear') {
             item.label = '确认清空';
             item.highlight = true;
@@ -2645,7 +2625,7 @@ export default {
               this.clearConfirmTimer = null;
             }, 2000);
           } else {
-            this.clear(); 
+            this.clear();
             item.label = 'Clear';
             item.highlight = false;
             if (this.clearConfirmTimer) { clearTimeout(this.clearConfirmTimer); this.clearConfirmTimer = null; }
@@ -2691,9 +2671,9 @@ export default {
         return;
       }
       if (typeof item.pos !== 'number' || item.pos < 0) return;
-      
+
       this._charTapped = true;
-      
+
       if (this.selectionActive) {
         this.cursorIdx = item.pos;
       } else {
@@ -2718,12 +2698,12 @@ export default {
 .wrapper {
   background-color: #000000;
   width: 100%;
-  height: 100%; 
+  height: 100%;
   flex-direction: row;
 }
 
 .left-panel {
-  width: 380px; 
+  width: 380px;
   background-color: #000000;
   flex-direction: column;
 }
@@ -2735,7 +2715,7 @@ export default {
   background-color: #000000;
   border-radius: 8px;
 }
-.t-light-displayscreen { background-color: #F2F2F7; }
+.t-light-displayscreen { background-color: #FFFFFF; }
 
 .display-inner {
   padding: 2px 6px;
@@ -2787,7 +2767,7 @@ export default {
 .nav-btn { flex: 1; background-color: #26262a; margin: 2px; border-radius: 8px; justify-content: center; align-items: center; }
 .nav-icon { color: #ebebf5; font-size: 14px; }
 .nav-btn-dim { background-color: rgba(38, 38, 42, 0.45); }
-.t-light-navtb { background-color: #F2F2F7; }
+.t-light-navtb { background-color: #E5E5EA; }
 .t-light-navbtn { background-color: #FFFFFF; }
 .t-light-navbtn-dim { background-color: rgba(255, 255, 255, 0.65); }
 .t-light-navicon { color: #3a3a3c; }
@@ -2818,28 +2798,28 @@ export default {
 .close-icon { color: #3c3c43; font-size: 20px; }
 
 /* ========== 核心按键间距重构 ========== */
-.keys-container { 
-  flex: 1; 
+.keys-container {
+  flex: 1;
   padding: 1px; /* 搭配 margin:3px，边缘间距将表现为 5px，非常协调 */
-  flex-direction: column; 
+  flex-direction: column;
 }
 
 .keyboard-panel { flex: 1; background-color: #d1d4db; flex-direction: column; padding-left: 4px; }
 .keys-area { flex: 1; flex-direction: column; }
-.flex-row { 
-  flex: 1; 
-  flex-direction: row; 
+.flex-row {
+  flex: 1;
+  flex-direction: row;
   /* 移除 margin-bottom，间距全权交给按键自身的 margin 控制 */
 }
 .row-padded { padding-left: 15px; padding-right: 15px; }
 
-.key { 
-  flex: 1; 
-  background-color: #ffffff; 
-  border-radius: 10px; 
-  margin: 1.5px; 
-  justify-content: center; 
-  align-items: center; 
+.key {
+  flex: 1;
+  background-color: #ffffff;
+  border-radius: 10px;
+  margin: 1.5px;
+  justify-content: center;
+  align-items: center;
 }
 .key-pressed {
   background-color: #c7c9ce;
@@ -2852,9 +2832,9 @@ export default {
   transform: translateY(-2px);
 }
 
-.key-wrapper { 
-  flex-direction: column; 
-  justify-content: flex-start; 
+.key-wrapper {
+  flex-direction: column;
+  justify-content: flex-start;
   /* 移除了导致错乱的 padding: 1px */
 }
 
@@ -2864,7 +2844,6 @@ export default {
 .toggle-active { background-color: #007aff; }
 .special { background-color: #aeaeb2; }
 .special-dark { background-color: #8e8e93; }
-.t-light-special-dark { background-color: #aeaeb2; }
 .action { background-color: #007aff; }
 .space { flex: 4; }
 .key-text { color: #000000; font-size: 18px; }
@@ -2886,7 +2865,6 @@ export default {
   padding-right: 10px;
   background-color: #000000;
 }
-.t-light-actionbar { background-color: #F2F2F7; }
 
 .action-bar-spacer { flex: 1; justify-content: center; align-items: center; }
 .action-count-text { color: #666666; font-size: 12px; }
@@ -2924,7 +2902,7 @@ export default {
   height: 40px;
   min-height: 40px;
   max-height: 40px;
-  overflow: hidden; 
+  overflow: hidden;
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
@@ -2936,7 +2914,7 @@ export default {
 .clip-header-text {
   color: #8e8e93;
   font-size: 13px;
-  height: 20px; 
+  height: 20px;
   flex: 1;
   line-height: 20px;
 }
@@ -2946,7 +2924,7 @@ export default {
   flex-shrink: 0;
   padding-left: 10px;
   padding-right: 10px;
-  height: 30px; 
+  height: 30px;
   background-color: rgba(255,69,58,0.12);
   border-radius: 6px;
   justify-content: center;
@@ -3160,9 +3138,9 @@ export default {
 
 /* ========== 暗色主题（亮/暗切换） ========== */
 .t-dark-panel { background-color: #202024; }
-.t-dark-topbar { background-color: #1c1c1e; }
-.t-dark-tab { background-color: #1c1c1e; }
-.t-dark-tab-active { background-color: #3A3A3C; border-radius: 8px; }
+.t-dark-topbar { background-color: #202024; }
+.t-dark-tab { background-color: #202024; }
+.t-dark-tab-active { background-color: #343438; border-radius: 8px; }
 .t-dark-tab-text { color: #8E8E93; }
 .t-dark-tab-text-active { color: #ffffff; font-weight: bold; }
 .t-dark-cand { background-color: #202024; }

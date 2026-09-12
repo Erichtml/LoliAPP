@@ -52,7 +52,7 @@ get_filename_component(TOOLCHAIN_ROOT_DIR "${TOOLCHAIN_BIN_DIR}" DIRECTORY)
 set(TARGET_TRIPLE "${GCC_TARGET_TRIPLE}")
 set(TOOLCHAIN_TARGET_DIR "${TOOLCHAIN_ROOT_DIR}/${TARGET_TRIPLE}")
 
-# DEPS_ROOT 由 build.sh 通过 -D 传入，指向 deps/x7 或 deps/s6
+# DEPS_ROOT 由 tools/build.sh 通过 -D 传入，指向 deps/x7、deps/s6 或 deps/a6
 if(NOT DEFINED DEPS_ROOT)
     set(DEPS_ROOT "${CMAKE_SOURCE_DIR}/lib")
 endif()
@@ -98,20 +98,27 @@ set(MID_LIB_NAME iot_sdk_lib)
 
 set(IOT_UI_SDK_PATH "${CMAKE_SOURCE_DIR}/iot-miniapp-sdk")
 
-# 根据目标架构选择源码/头文件目录
-#   aarch64 (x7/rk)  → src/
-#   arm     (a6/s6)  → src/ 打底 + src_s6/ 同名覆盖/追加
-if(DETECTED_PROCESSOR STREQUAL "aarch64")
-    set(JSAPI_SRC_DIR "${CMAKE_SOURCE_DIR}/src")
-    message("📁 源码目录: src/ (x7/rk, aarch64)")
-    include_directories(${JSAPI_SRC_DIR})
-else()
-    set(JSAPI_BASE_DIR "${CMAKE_SOURCE_DIR}/src")
-    set(JSAPI_S6_DIR   "${CMAKE_SOURCE_DIR}/src_s6")
-    message("📁 源码目录: src/ 打底 + src_s6/ 覆盖 (a6/s6, arm)")
-    # s6 头文件优先，确保 Video.h/Fetch.hpp 等覆盖 x7 版本
-    include_directories(${JSAPI_S6_DIR} ${JSAPI_BASE_DIR})
+# 公共代码位于 src/，平台目录只放真正的实现差异。
+# PLATFORM 可显式指定 rk/cvi/rka；未指定时按工具链架构推断。
+if(NOT DEFINED PLATFORM OR PLATFORM STREQUAL "")
+    if(DETECTED_PROCESSOR STREQUAL "aarch64")
+        set(PLATFORM "rk")
+    else()
+        set(PLATFORM "cvi")
+    endif()
 endif()
+if(PLATFORM STREQUAL "rk")
+    set(JSAPI_PLATFORM_DIR "${CMAKE_SOURCE_DIR}/src_rk")
+elseif(PLATFORM STREQUAL "cvi")
+    set(JSAPI_PLATFORM_DIR "${CMAKE_SOURCE_DIR}/src_cvi")
+elseif(PLATFORM STREQUAL "rka" OR PLATFORM STREQUAL "cvia")
+    set(JSAPI_PLATFORM_DIR "${CMAKE_SOURCE_DIR}/src_rka")
+else()
+    message(FATAL_ERROR "Unknown PLATFORM: ${PLATFORM} (expect rk / cvi / rka)")
+endif()
+set(JSAPI_BASE_DIR "${CMAKE_SOURCE_DIR}/src")
+message("源码目录: src/ 公共 + ${JSAPI_PLATFORM_DIR} 平台差异 (PLATFORM=${PLATFORM})")
+include_directories(${JSAPI_PLATFORM_DIR} ${JSAPI_BASE_DIR})
 
 include_directories(${DEPS_ROOT}/include)
 include_directories(${RIME_DEPS_ROOT}/include)
@@ -119,7 +126,7 @@ include_directories(${RIME_DEPS_ROOT}/include)
 # 项目本地库，只在项目目录找，不碰工具链系统库
 find_library(CURL_LIBRARY curl PATHS ${DEPS_ROOT}/lib NO_DEFAULT_PATH REQUIRED)
 find_library(SQLITE_LIBRARY sqlite3 PATHS ${DEPS_ROOT}/lib NO_DEFAULT_PATH REQUIRED)
-if(DETECTED_PROCESSOR STREQUAL "aarch64")
+if(EXISTS "${RIME_DEPS_ROOT}/lib/librime.a")
     find_library(RIME_LIBRARY rime PATHS ${RIME_DEPS_ROOT}/lib NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
     find_library(RIME_BOOST_REGEX_LIBRARY boost_regex PATHS ${RIME_DEPS_ROOT}/lib NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
     find_library(RIME_LEVELDB_LIBRARY leveldb PATHS ${RIME_DEPS_ROOT}/lib NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
@@ -129,14 +136,7 @@ if(DETECTED_PROCESSOR STREQUAL "aarch64")
     find_library(RIME_MINIZ_LIBRARY miniz PATHS ${RIME_DEPS_ROOT}/lib NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
     find_library(RIME_GLOG_LIBRARY glog PATHS ${RIME_DEPS_ROOT}/lib NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
 else()
-    set(RIME_LIBRARY "")
-    set(RIME_BOOST_REGEX_LIBRARY "")
-    set(RIME_LEVELDB_LIBRARY "")
-    set(RIME_MARISA_LIBRARY "")
-    set(RIME_OPENCC_LIBRARY "")
-    set(RIME_YAML_LIBRARY "")
-    set(RIME_MINIZ_LIBRARY "")
-    set(RIME_GLOG_LIBRARY "")
+    message(FATAL_ERROR "Stable Spell requires Rime dependencies. Set RIME_DEPS_ROOT to a target prefix containing librime.a.")
 endif()
 link_directories(${IOT_UI_SDK_PATH}/lib)
 
@@ -166,26 +166,19 @@ set_target_properties(${MID_LIB_NAME} PROPERTIES POSITION_INDEPENDENT_CODE ON)
 # ==============================================
 # 最终动态库
 # ==============================================
-if(DETECTED_PROCESSOR STREQUAL "aarch64")
-    file(GLOB_RECURSE SOURCES "${JSAPI_SRC_DIR}/*.cpp")
-    # RimeIme 已合并进 Spell，排除独立 RimeIme 目录避免符号冲突
-    file(GLOB_RECURSE RIME_IME_SOURCES "${JSAPI_SRC_DIR}/RimeIme/*.cpp")
-    list(REMOVE_ITEM SOURCES ${RIME_IME_SOURCES})
-else()
-    file(GLOB_RECURSE BASE_SOURCES "${JSAPI_BASE_DIR}/*.cpp")
-    file(GLOB_RECURSE S6_SOURCES  "${JSAPI_S6_DIR}/*.cpp")
-    # s6/a6 的 deps 没有 librime 依赖，排除 RimeIme 和 Spell（含 Rime）目录
-    file(GLOB_RECURSE RIME_IME_BASE_SOURCES "${JSAPI_BASE_DIR}/RimeIme/*.cpp")
-    list(REMOVE_ITEM BASE_SOURCES ${RIME_IME_BASE_SOURCES})
-    file(GLOB_RECURSE LEGACY_SPELL_SOURCES "${JSAPI_BASE_DIR}/Spell/*.cpp")
-    list(REMOVE_ITEM BASE_SOURCES ${LEGACY_SPELL_SOURCES})
-    # src_s6 同名文件覆盖 src 版本
-    foreach(S6_FILE ${S6_SOURCES})
-        file(RELATIVE_PATH REL_PATH "${JSAPI_S6_DIR}" "${S6_FILE}")
-        list(REMOVE_ITEM BASE_SOURCES "${JSAPI_BASE_DIR}/${REL_PATH}")
-    endforeach()
-    set(SOURCES ${BASE_SOURCES} ${S6_SOURCES})
-endif()
+file(GLOB_RECURSE BASE_SOURCES "${JSAPI_BASE_DIR}/*.cpp")
+file(GLOB_RECURSE PLATFORM_SOURCES "${JSAPI_PLATFORM_DIR}/*.cpp")
+# 平台同名实现覆盖公共实现；RimeIme 是旧实现，统一使用 stable 的 Spell。
+file(GLOB_RECURSE RIME_IME_SOURCES
+    "${JSAPI_BASE_DIR}/RimeIme/*.cpp"
+    "${JSAPI_PLATFORM_DIR}/RimeIme/*.cpp")
+list(REMOVE_ITEM BASE_SOURCES ${RIME_IME_SOURCES})
+list(REMOVE_ITEM PLATFORM_SOURCES ${RIME_IME_SOURCES})
+foreach(PLATFORM_FILE ${PLATFORM_SOURCES})
+    file(RELATIVE_PATH REL_PATH "${JSAPI_PLATFORM_DIR}" "${PLATFORM_FILE}")
+    list(REMOVE_ITEM BASE_SOURCES "${JSAPI_BASE_DIR}/${REL_PATH}")
+endforeach()
+set(SOURCES ${BASE_SOURCES} ${PLATFORM_SOURCES})
 add_library(${LIB_NAME} SHARED ${SOURCES})
 
 # 包含所有依赖库头文件

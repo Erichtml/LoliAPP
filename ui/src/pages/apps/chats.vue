@@ -1,13 +1,22 @@
 <template>
   <div class="app">
+    <div v-if="linkToast" class="link-toast">
+      <text class="link-toast-t">链接已复制</text>
+    </div>
+    <!-- 抽屉开关按钮 -->
+    <div class="sidebar-toggle" @click="sidebarVisible = true" v-show="!sidebarVisible">
+      <text class="sidebar-toggle-txt">☰</text>
+    </div>
+    <!-- 抽屉遮罩 -->
+    <div class="drawer-overlay" v-show="sidebarVisible" @click="sidebarVisible = false"></div>
     <!-- 左侧：对话列表 -->
-    <div class="sidebar" v-if="!sideCollapsed">
+    <div class="sidebar" v-show="sidebarVisible">
       <div class="side-header">
         <div style="flex-direction: row; align-items: center;">
-          <div class="hdr-btn" @click="showSettings = true" style="margin-left: 0; margin-right: 6px; background-color: rgba(124, 77, 255, 0.15);">
+          <div class="hdr-btn" @click="showSettings = true" style="margin-left: 0; margin-right: 8px; background-color: rgba(124, 77, 255, 0.15);">
             <text class="hdr-btn-t" style="color: #b388ff; font-weight: bold;">设</text>
           </div>
-          <div class="hdr-btn" @click="showPresetPanel = true" style="margin-left: 0; margin-right: 6px; background-color: rgba(0, 230, 118, 0.15);">
+          <div class="hdr-btn" @click="showPresetPanel = true" style="margin-left: 0; margin-right: 8px; background-color: rgba(0, 230, 118, 0.15);">
             <text class="hdr-btn-t" style="color: #00e676; font-weight: bold;">预</text>
           </div>
         </div>
@@ -15,7 +24,7 @@
           <div class="hdr-btn" @click="createNewChat">
             <text class="hdr-btn-t">+</text>
           </div>
-          <div class="hdr-btn" @click="sideCollapsed = true">
+          <div class="hdr-btn" @click="sidebarVisible = false">
             <text class="hdr-btn-t"><</text>
           </div>
         </div>
@@ -59,7 +68,7 @@
             <text class="cl-preview">{{ chat.lastMsg || '...' }}</text>
           </div>
           <div class="cl-del" @click="deleteChat(chat)">
-            <text class="cl-del-t" style="pointer-events: none;">×</text>
+            <text class="cl-del-t">×</text>
           </div>
         </div>
         <div v-if="chatList.length === 0" class="side-empty">
@@ -69,7 +78,7 @@
     </div>
 
     <!-- 中间：聊天主区 -->
-    <div class="chat-zone">
+    <div class="chat-zone" :style="{ marginLeft: chatZoneMargin }">
       <div class="chat-main">
         <scroller class="msg-scroll" ref="msgScroll">
           <div v-if="messages.length === 0" class="welcome">
@@ -92,10 +101,73 @@
                     <text class="msg-think-summary">{{ item.reasoningSummary }}</text>
                   </template>
                 </div>
-                <template v-for="(p, pi) in item.parsedParts">
-                  <text v-if="p.type === 'text'" :key="'pt'+pi" :class="['msg-txt', item.role === 'user' ? 'txt-u' : 'txt-a']">{{ p.text }}</text>
-                  <image v-else-if="p.type === 'image'" :key="'pi'+pi" class="msg-img" :src="p.src" resize="cover"></image>
-                </template>
+                <div class="msg-content">
+                  <template v-for="(block, bi) in item.parsedBlocks">
+                    <div v-if="block.type === 'line'" :key="'bl'+bi"
+                         :style="block.indent ? 'padding-left: ' + (block.indent * 16) + 'px;' : ''"
+                         :class="['msg-line', 'msg-line-' + block.variant, block.role === 'user' ? 'msg-line-u' : 'msg-line-a']">
+                      <text v-if="block.prefix"
+                            :class="['msg-prefix', 'msg-variant-' + block.variant, block.role === 'user' ? 'txt-u' : 'txt-a']">{{ block.prefix }}</text>
+                      <template v-for="(seg, si) in block.segments">
+                        <text v-if="seg.type === 'text'"
+                              :key="'sgt'+bi+'-'+si"
+                              :class="['msg-seg', 'msg-seg-text', 'msg-variant-' + block.variant, block.role === 'user' ? 'txt-u' : 'txt-a']">{{ seg.text }}</text>
+                        <text v-else-if="seg.type === 'bold'"
+                              :key="'sgb'+bi+'-'+si"
+                              :class="['msg-seg', 'msg-seg-bold', 'msg-variant-' + block.variant]">{{ seg.text }}</text>
+                        <text v-else-if="seg.type === 'bold_italic'"
+                              :key="'sgbi'+bi+'-'+si"
+                              :class="['msg-seg', 'msg-seg-bold-italic', 'msg-variant-' + block.variant]">{{ seg.text }}</text>
+                        <text v-else-if="seg.type === 'italic'"
+                              :key="'sgi'+bi+'-'+si"
+                              :class="['msg-seg', 'msg-seg-italic', 'msg-variant-' + block.variant, block.role === 'user' ? 'txt-u' : 'txt-a']">{{ seg.text }}</text>
+                        <text v-else-if="seg.type === 'strike'"
+                              :key="'sgs'+bi+'-'+si"
+                              :class="['msg-seg', 'msg-seg-strike', 'msg-variant-' + block.variant, block.role === 'user' ? 'txt-u' : 'txt-a']">{{ seg.text }}</text>
+                        <text v-else-if="seg.type === 'mark'"
+                              :key="'sgm'+bi+'-'+si"
+                              :class="['msg-seg', 'msg-seg-mark', 'msg-variant-' + block.variant, block.role === 'user' ? 'msg-seg-mark-u' : 'msg-seg-mark-a']">{{ seg.text }}</text>
+                        <text v-else-if="seg.type === 'link'"
+                              :key="'sgl'+bi+'-'+si"
+                              :class="['msg-seg', 'msg-seg-link', 'msg-variant-' + block.variant]"
+                              @click.stop="openLink(seg.url)">{{ seg.text }}</text>
+                        <text v-else-if="seg.type === 'code'"
+                              :key="'sgc'+bi+'-'+si"
+                              :class="['msg-seg', 'msg-seg-code', 'msg-variant-' + block.variant, block.role === 'user' ? 'msg-seg-code-u' : 'msg-seg-code-a']">{{ seg.text }}</text>
+                        <div v-else-if="seg.type === 'latex'"
+                             :key="'sgx'+bi+'-'+si+'-'+getLatexRenderKey(seg.value, seg.display)"
+                             :class="['msg-latex-wrap', seg.display === 'block' ? 'msg-latex-block' : 'msg-latex-inline']">
+                          <latex class="msg-latex"
+                                 :key="getLatexRenderKey(seg.value, seg.display)"
+                                 :style="'font-size: ' + (seg.display === 'block' ? '22px' : '17px') + '; color: ' + (block.role === 'user' ? '#e2e4e9' : '#c0c4d6') + ';'"
+                                 :value="seg.value"></latex>
+                        </div>
+                        <image v-else-if="seg.type === 'image_url'"
+                               :key="'sgiu'+bi+'-'+si"
+                               class="msg-img"
+                               :src="seg.url"></image>
+                      </template>
+                    </div>
+                    <div v-else-if="block.type === 'hr'" :key="'bh'+bi" class="msg-hr"></div>
+                    <div v-else-if="block.type === 'code'" :key="'bc'+bi" class="msg-code-block">
+                      <text v-if="block.lang" class="msg-code-lang">{{ block.lang }}</text>
+                      <text :class="['msg-code-text', block.role === 'user' ? 'msg-code-text-u' : 'msg-code-text-a']">{{ block.text }}</text>
+                    </div>
+                    <div v-else-if="block.type === 'table'" :key="'bt'+bi" class="msg-table">
+                      <div v-for="(row, ri) in block.allRows" :key="'tr'+ri" :class="['msg-table-row', ri === 0 ? 'msg-table-head' : '']">
+                        <text v-for="(cell, ci) in row" :key="'tc'+ri+'-'+ci" :class="['msg-table-cell', ri === 0 ? 'msg-table-cell-h' : 'msg-table-cell-b']">{{ cell }}</text>
+                      </div>
+                    </div>
+                    <div v-else-if="block.type === 'latex_block'" :key="'bx'+bi+'-'+getLatexRenderKey(block.value, 'block')" class="msg-latex-wrap msg-latex-block">
+                      <latex class="msg-latex"
+                             :key="getLatexRenderKey(block.value, 'block')"
+                             :style="'font-size: 22px; color: ' + (block.role === 'user' ? '#e2e4e9' : '#c0c4d6') + ';'"
+                             :value="block.value"></latex>
+                    </div>
+                    <image v-else-if="block.type === 'image'" :key="'bi'+bi" class="msg-img" :src="block.src" resize="cover"></image>
+                    <div v-else-if="block.type === 'spacer'" :key="'bs'+bi" class="msg-block-spacer"></div>
+                  </template>
+                </div>
               </div>
             </div>
 
@@ -142,13 +214,6 @@
               <text :class="['send-t', canSend ? 'send-t-on' : '']">发送</text>
             </div>
           </div>
-        </div>
-      </div>
-
-      <!-- 侧边栏展开悬浮按钮 -->
-      <div v-if="sideCollapsed" class="side-expand-hit" @click="sideCollapsed = false">
-        <div class="side-expand-btn">
-          <text class="hdr-btn-t">=</text>
         </div>
       </div>
     </div>
@@ -214,7 +279,7 @@
           </div>
 
           <div style="flex-direction: row; margin-top: 12px;">
-            <div style="flex: 1; margin-right: 10px;">
+            <div style="flex: 1; margin-right: 8px;">
               <text class="modal-label">总消息保留数</text>
               <div class="modal-input" @click="openKeyboard('totalRetention')">
                 <text class="modal-input-t">{{ totalRetention }}</text>
@@ -236,7 +301,7 @@
               <div :class="['toggle-thumb', reasoningDisplayEnabled ? 'toggle-thumb-on' : '']"></div>
             </div>
           </div>
-          <text class="modal-hint" style="text-align: left; color: #4a4f65;">-1 表示不限制。保持数仅限最近 n 条保留思维链。</text>
+          <text class="modal-hint" style="text-align: left; color: #8e8e93;">-1 表示不限制。保持数仅限最近 n 条保留思维链。</text>
         </scroller>
         <div class="modal-footer">
           <div class="modal-btn" @click="showSettings = false">
@@ -263,11 +328,11 @@
               <text :class="['mdl-name', currentPresetName === p.name ? 'text-accent' : '']">{{ p.name }}</text>
             </div>
             <div class="cl-del" @click="deletePreset(pi)">
-              <text class="cl-del-t" style="pointer-events: none;">×</text>
+              <text class="cl-del-t">×</text>
             </div>
           </div>
           <div v-if="presets.length === 0" style="padding: 20px; align-items: center;">
-            <text style="color: #4a4f65; font-size: 12px;">暂无预设，选中消息后可保存</text>
+            <text style="color: #8e8e93; font-size: 12px;">暂无预设，选中消息后可保存</text>
           </div>
         </scroller>
         <div class="modal-footer">
@@ -281,10 +346,13 @@
 </template>
 
 <script>
-import { CHATS_API_URL, createChatImageUrl, openKeyboard } from '../../res/base.js';
+import { chatSharedMixin } from '../../res/chat-shared.js';
+import { CHATS_API_URL, openKeyboard } from '../../res/base.js';
+import { parseMdContent } from '../../res/md-blocks.js';
 import { clearDesktopActivity, markDesktopActivity } from '../../res/activity-status.js';
 
 export default {
+  mixins: [chatSharedMixin],
   onShow: function() {
     markDesktopActivity(this, 'apps_chats');
     this.cleanupGallerySelection();
@@ -328,9 +396,10 @@ export default {
       streamCleanupTimer: null,
       pendingStreamHandles: [],
       saveTimer: null,
-      sideCollapsed: false,
+      sidebarVisible: false,
       editingIndex: null,
       selectedMsgIndex: null,
+      linkToast: false,
       _galleryHandler: null,
       _lastGalleryClick: 0,
 
@@ -348,16 +417,8 @@ export default {
   },
 
   computed: {
-    canSend: function() {
-      var hasContent = this.inputText.trim().length > 0 || this.pendingImages.length > 0;
-      return hasContent && !this.isLoading;
-    },
-    canRegenerate: function() {
-      if (this.isLoading) return false;
-      for (var i = this.messages.length - 1; i >= 0; i--) {
-        if (this.messages[i] && this.messages[i].role === 'user') return true;
-      }
-      return false;
+    chatZoneMargin: function () {
+      return this.sidebarVisible ? '200px' : '44px';
     },
     currentModelName: function() {
       for (var i = 0; i < this.modelList.length; i++) {
@@ -382,7 +443,7 @@ export default {
           role: msg && msg.role === 'user' ? 'user' : 'assistant',
           reasoning: reasoning,
           reasoningSummary: (reasoning && !this.reasoningDisplayEnabled) ? this.buildReasoningSummary(reasoning, msg, i) : '',
-          parsedParts: this.parseContent(renderableContent),
+          parsedBlocks: this.getParsedMessageBlocks(msg),
           displayText: this.buildDisplayTextFromRenderable(renderableContent)
         });
       }
@@ -408,12 +469,19 @@ export default {
 
   mounted: function() {
     var self = this;
+    this._pageAlive = true;
     this.updateReasoningSummaryTimer();
-    setTimeout(function() { self.initBridge(); }, 600);
+    this._bridgeInitTimer = setTimeout(function() {
+      self._bridgeInitTimer = null;
+      if (self._pageAlive) self.initBridge();
+    }, 600);
   },
 
   beforeDestroy: function() {
+    this._pageAlive = false;
     clearDesktopActivity(this, 'apps_chats');
+    if (this._bridgeInitTimer) clearTimeout(this._bridgeInitTimer);
+    this._bridgeInitTimer = null;
     try { this.stopStream(); } catch(e) {}
     this.stopReasoningSummaryTimer();
     if (this.streamCleanupTimer) { clearInterval(this.streamCleanupTimer); this.streamCleanupTimer = null; }
@@ -585,7 +653,7 @@ export default {
       var self = this;
       if (this.isLoading && this.editingIndex === null) return;
       if (typeof $falcon === 'undefined') return;
-      
+
       var now = Date.now();
       if (this._lastGalleryClick && (now - this._lastGalleryClick < 1000)) return;
       this._lastGalleryClick = now;
@@ -639,40 +707,13 @@ export default {
       self.pendingImages.push('file://' + path);
     },
 
-    removePendingImage: function(index) {
-      this.pendingImages.splice(index, 1);
-    },
 
     // ========== 消息操作 ==========
     onMsgTap: function(index) {
       this.selectedMsgIndex = (this.selectedMsgIndex === index) ? null : index;
     },
 
-    copyMessage: function() {
-      if (this.selectedMsgIndex === null || !this.messages[this.selectedMsgIndex]) return;
-      var text = this.getDisplayText(this.messages[this.selectedMsgIndex]);
-      try {
-        if (this.Dbase) {
-          var arr = [];
-          var r = this.Dbase.read('tools_clipboard_history');
-          if (Array.isArray(r)) arr = r;
-          var idx = arr.indexOf(text);
-          if (idx >= 0) arr.splice(idx, 1);
-          arr.unshift(text);
-          if (arr.length > 50) arr = arr.slice(0, 50);
-          this.Dbase.write('tools_clipboard_history', arr);
-        }
-      } catch(e) {}
-      this.selectedMsgIndex = null;
-    },
 
-    editMessage: function(index) {
-      if (this.isLoading) return;
-      if (!this.messages[index]) return;
-      this.editingIndex = index;
-      this.selectedMsgIndex = null;
-      this.openKeyboard('edit'); // 传入 edit 模式，不再污染 inputText
-    },
 
     applyEdit: function(newContent) {
       if (this.editingIndex === null) return;
@@ -765,7 +806,9 @@ export default {
         lastTime: Math.floor(Date.now() / 1000)
       });
 
+      this._flushCurrentShard(); // 切走前落盘旧会话
       this.currentChatId = newId;
+      this._loadShardIntoCache(newId);
       this.messages = this.messageStore[newId];
       this.selectedMsgIndex = null;
       this.pendingImages = [];
@@ -775,17 +818,12 @@ export default {
       this.scrollToBottom(true);
     },
 
-    saveAsPreset: function(index) {
-      if (index === null || !this.messages[index]) return;
-      this.editingIndex = index;
-      this.openKeyboard('presetName');
-    },
 
     applyPresetSave: function(name) {
       if (!name || !name.trim()) return;
       var index = this.editingIndex;
       if (index === null || !this.messages[index]) return;
-      
+
       var presetMessages = [];
       for (var i = 0; i <= index; i++) {
         var original = this.messages[i];
@@ -817,7 +855,7 @@ export default {
       } else {
         this.presets.push({ name: name, messages: presetMessages });
       }
-      
+
       this.editingIndex = null;
       this.selectedMsgIndex = null;
       this.scheduleSave();
@@ -841,8 +879,9 @@ export default {
       var name = '新对话 ' + this.chatCounter;
       this.chatList.unshift({ id: id, name: name, lastMsg: '', lastTime: Math.floor(Date.now() / 1000) });
       this.chatList = JSON.parse(JSON.stringify(this.chatList));
+      this._flushCurrentShard(); // 切走前落盘旧会话
       this.currentChatId = id;
-      if (!this.messageStore[id]) this.messageStore[id] = [];
+      this._loadShardIntoCache(id);
       this.messages = this.messageStore[id];
       this.inputText = '';
       this.pendingImages = [];
@@ -853,8 +892,9 @@ export default {
     switchChat: function(chat) {
       if (!chat) return;
       if (this.isLoading) this.stopStream();
+      this._flushCurrentShard(); // 切走前落盘旧会话
       this.currentChatId = String(chat.id);
-      if (!this.messageStore[this.currentChatId]) this.messageStore[this.currentChatId] = [];
+      this._loadShardIntoCache(this.currentChatId);
       this.messages = this.messageStore[this.currentChatId];
       this.selectedMsgIndex = null;
       this.pendingImages = [];
@@ -874,16 +914,21 @@ export default {
       this.chatList.splice(index, 1);
       this.chatList = JSON.parse(JSON.stringify(this.chatList));
 
-      // 清理消息
+      // 清理消息（连同其存储分片）
+      if (String(this.currentChatId) !== sid) this._flushCurrentShard();
       if (this.messageStore[sid]) {
         delete this.messageStore[sid];
       }
+      try {
+        if (this.Dbase && typeof this.Dbase.remove === 'function') this.Dbase.remove('ai_chat_msg_' + sid);
+        else if (this.Dbase) this.Dbase.write('ai_chat_msg_' + sid, []);
+      } catch (e) {}
 
       // 自动切换
       if (String(this.currentChatId) === sid) {
         if (this.chatList.length > 0) {
           this.currentChatId = String(this.chatList[0].id);
-          if (!this.messageStore[this.currentChatId]) this.messageStore[this.currentChatId] = [];
+          this._loadShardIntoCache(this.currentChatId);
           this.messages = this.messageStore[this.currentChatId];
         } else {
           this.createNewChat();
@@ -893,55 +938,11 @@ export default {
       this.scheduleSave();
     },
 
-    isCurrentChat: function(chat) {
-      return chat && String(chat.id) === String(this.currentChatId);
-    },
 
-    touchChat: function(id, lastMsg) {
-      var sid = String(id);
-      var found = -1;
-      for (var i = 0; i < this.chatList.length; i++) {
-        if (String(this.chatList[i].id) === sid) { found = i; break; }
-      }
-      var time = Math.floor(Date.now() / 1000);
-      if (found >= 0) {
-        var c = this.chatList[found];
-        if (lastMsg) c.lastMsg = String(lastMsg).slice(0, 30);
-        c.lastTime = time;
-        if (found > 0) { this.chatList.splice(found, 1); this.chatList.unshift(c); }
-      } else {
-        this.chatList.unshift({ id: sid, name: '对话', lastMsg: (lastMsg || '').slice(0, 30), lastTime: time });
-      }
-      this.chatList = this.chatList.slice();
-      this.scheduleSave();
-    },
 
-    maybeRenameChat: function(text) {
-      var sid = String(this.currentChatId);
-      for (var i = 0; i < this.chatList.length; i++) {
-        if (String(this.chatList[i].id) === sid) {
-          var name = this.chatList[i].name || '';
-          if (name.indexOf('对话') === 0 || name.indexOf('新对话') === 0) {
-            var t = (text || '').trim();
-            if (t.length > 14) t = t.slice(0, 14) + '...';
-            if (t.length > 0) this.chatList[i].name = t;
-          }
-          break;
-        }
-      }
-    },
 
     // ========== 输入与发送 ==========
-    clearInput: function() {
-      this.inputText = '';
-      this.pendingImages = [];
-      this.editingIndex = null;
-    },
 
-    quickSend: function(q) {
-      this.inputText = q;
-      this.sendMessage();
-    },
 
     buildAssistantMessage: function(content, reasoning) {
       return {
@@ -1093,30 +1094,21 @@ export default {
       var content = '';
       var reasoning = '';
       var pos = 0;
-      // 同时识别 <think>...</think> 与 <thinking>...</thinking>（取先出现的一种）
       while (pos < s.length) {
         var openIdx = lower.indexOf('<think>', pos);
-        var openLen = 7;
-        var closeTag = '</think>';
-        var openIdx2 = lower.indexOf('<thinking>', pos);
-        if (openIdx2 !== -1 && (openIdx === -1 || openIdx2 < openIdx)) {
-          openIdx = openIdx2;
-          openLen = 10;
-          closeTag = '</thinking>';
-        }
         if (openIdx === -1) {
           content += s.slice(pos);
           break;
         }
         content += s.slice(pos, openIdx);
-        pos = openIdx + openLen;
-        var closeIdx = lower.indexOf(closeTag, pos);
+        pos = openIdx + 7;
+        var closeIdx = lower.indexOf('</think>', pos);
         if (closeIdx === -1) {
           reasoning += s.slice(pos);
           break;
         }
         reasoning += s.slice(pos, closeIdx);
-        pos = closeIdx + closeTag.length;
+        pos = closeIdx + 8;
       }
       return { content: content, reasoning: reasoning };
     },
@@ -1151,40 +1143,14 @@ export default {
       if (msg.role === 'assistant' && includeReasoning) {
         var reasoning = this.getMessageReasoning(msg);
         if (typeof content === 'string') {
-          // 解析时已把 </think> 之后的内容（含原有换行）原样保留在 content 里，
-          // 重组时直接拼接，不再额外插入换行，避免上下文里思维链与正文之间出现预期外的空行
-          if (reasoning) content = '<think>' + reasoning + '</think>' + content;
+          if (reasoning) content = '<think>' + reasoning + '</think>' + (content ? '\n' + content : '');
         }
       }
       return { role: msg.role, content: content };
     },
 
-    estimateReasoningTokens: function(reasoning) {
-      var text = String(reasoning || '').replace(/\s+/g, '');
-      if (!text) return 0;
-      var cjkChars = (text.match(/[\u3400-\u9fff]/g) || []).length;
-      var otherChars = text.length - cjkChars;
-      return Math.max(1, Math.round(cjkChars + otherChars / 4));
-    },
 
-    formatThinkingTokens: function(count) {
-      var num = Math.max(0, Number(count) || 0);
-      if (num >= 1000) {
-        var kilo = Math.round((num / 1000) * 10) / 10;
-        return kilo + 'k tokens';
-      }
-      return num + ' tokens';
-    },
 
-    formatThinkingDuration: function(sec) {
-      var total = Math.max(0, Math.floor(Number(sec) || 0));
-      var h = Math.floor(total / 3600);
-      var m = Math.floor((total % 3600) / 60);
-      var s = total % 60;
-      if (h > 0) return h + 'h ' + m + 'm ' + s + 's';
-      if (m > 0) return m + 'm ' + s + 's';
-      return s + 's';
-    },
 
     buildReasoningSummary: function(reasoning, msg, index) {
       if (!reasoning) return '';
@@ -1255,7 +1221,7 @@ export default {
       if (!this.canRegenerate || !this.Fetch) return;
       if (this.isLoading) this.stopStream();
       this.ensureState();
-      
+
       if (!this.apiKey) {
         this.messages.push({ role: 'assistant', content: '【系统提示】请先点击左上角「设」配置 API Key。' });
         this.scrollToBottom(true);
@@ -1358,9 +1324,11 @@ export default {
               self.messages.push({ role: 'assistant', content: '[返回格式异常]' });
             }
           } catch(e) {
+            self._netLog('chats parse fail chat=' + self.currentChatId);
             self.messages.push({ role: 'assistant', content: '[解析失败]' });
           }
         } else {
+          self._netLog('chats http fail chat=' + self.currentChatId + ' status=' + res.status);
           self.messages.push({ role: 'assistant', content: '[HTTP ' + res.status + ']' });
         }
         self.isLoading = false;
@@ -1392,14 +1360,21 @@ export default {
         body: JSON.stringify(body)
       });
       var self = this;
-      this.streamTimer = setInterval(function() { self.pollStream(); }, 30);
+      this.scheduleStreamPoll(30);
     },
 
+    scheduleStreamPoll: function(delay) {
+      var self = this;
+      if (this.streamTimer) { clearTimeout(this.streamTimer); }
+      this.streamTimer = setTimeout(function() { self.pollStream(); }, delay);
+    },
     pollStream: function() {
       if (!this.streamHandle) return;
+      var gotData = false;
       try {
         var events = this.streamHandle.poll();
         if (events && events.length > 0) {
+          gotData = true;
           for (var i = 0; i < events.length; i++) {
             var evt = events[i];
             if (evt.type === 'header') { this.streamStatus = evt.status || 0; }
@@ -1409,8 +1384,11 @@ export default {
           }
         } else if (this.streamHandle.isFinished && this.streamHandle.isFinished()) {
           this.endStream();
+          return;
         }
-      } catch(e) { this.endStreamError(e.message || String(e)); }
+      } catch(e) { this.endStreamError(e.message || String(e)); return; }
+      if (!this.isLoading || !this.streamHandle) return;
+      this.scheduleStreamPoll(gotData ? 30 : 200);
     },
 
     consumeChunk: function(chunk) {
@@ -1451,14 +1429,7 @@ export default {
     appendReasoningText: function(text) {
       var idx = this.streamAssistantIndex;
       if (idx === null || !this.messages[idx] || !text) return;
-      // 流式增量直接续写（不能用 mergeReasoningText：它的兜底会补 '\n'，
-      // deepseek 这类按 reasoning_content 逐 token 推流的模型会变成一行一个 token）。
-      // 仅对上游重复推送完整思维链（新文本包含累计文本）做替换去重。
-      var acc = this.messages[idx].reasoning || '';
-      if (!acc || acc.indexOf(text) < 0) {
-        if (text.indexOf(acc) === 0 && text.length > acc.length) this.messages[idx].reasoning = text;
-        else this.messages[idx].reasoning = acc + text;
-      }
+      this.messages[idx].reasoning = this.mergeReasoningText(this.messages[idx].reasoning, text);
       this.scheduleSave();
       this.scrollToBottom();
     },
@@ -1546,7 +1517,7 @@ export default {
     },
 
     cleanStream: function() {
-      if (this.streamTimer) { clearInterval(this.streamTimer); this.streamTimer = null; }
+      if (this.streamTimer) { clearTimeout(this.streamTimer); this.streamTimer = null; }
       if (this.streamHandle) { this.enqueueStreamHandleForDestroy(this.streamHandle); this.streamHandle = null; }
       this.streamBuffer = '';
       this.streamRawText = '';
@@ -1575,17 +1546,22 @@ export default {
     },
 
     scrollToBottom: function(force) {
+      if (force !== true) {
+        var now = Date.now();
+        if (this._scrollTl && now < this._scrollTl) return;
+        this._scrollTl = now + 180;
+      }
       var self = this;
       var run = function() {
         try {
           var anchor = self.$refs.bottomAnchor;
           if (!anchor) return;
-          
+
           if (force === true) {
             self.$page.$dom.scrollToElement(anchor, { offset: 0 });
             return;
           }
-          
+
           if (self.$page && self.$page.$dom && self.$page.$dom.getComponentRect) {
             var scrollerRef = self.$refs.msgScroll;
             self.$page.$dom.getComponentRect(scrollerRef, function(scrollRect) {
@@ -1663,63 +1639,9 @@ export default {
       return this.buildDisplayTextFromRenderable(this.getRenderableContent(msg));
     },
 
-    isImageUrl: function(u) {
-      if (!u || typeof u !== 'string') return false;
-      if (/^https?:\/\/.+\.(png|jpe?g|gif|webp|bmp)(\?.*)?$/i.test(u)) return true;
-      if (/^file:\/\/.+\.(png|jpe?g|gif|webp|bmp)$/i.test(u)) return true;
-      return false;
-    },
+    // ========== Markdown + LaTeX 手动渲染 ==========
 
-    parseContent: function(content) {
-      if (!content) return [{ type: 'text', text: '' }];
-      if (Array.isArray(content)) {
-        var parts = [];
-        for (var i = 0; i < content.length; i++) {
-          var item = content[i];
-          if (item.type === 'text' && item.text) {
-            parts.push({ type: 'text', text: item.text });
-          } else if (item.type === 'image_url' && item.image_url && item.image_url.url) {
-            parts.push({ type: 'image', src: item.image_url.url });
-          }
-        }
-        if (parts.length === 0) parts.push({ type: 'text', text: '' });
-        return parts;
-      }
-      var s = String(content);
-      if (!s) return [{ type: 'text', text: '' }];
-      
-      var result = [];
-      // 1. 匹配 <image>内容</image> 标签
-      // 2. 匹配普通的 http/https 链接
-      var re = /(<image>([\s\S]*?)<\/image>)|(https?:\/\/[^\s]+)/g;
-      var last = 0;
-      var m;
-      while ((m = re.exec(s)) !== null) {
-        var idx = m.index;
-        if (idx > last) {
-          result.push({ type: 'text', text: s.slice(last, idx) });
-        }
-        
-        if (m[1]) {
-          // 匹配到了 <image> 标签
-          var tagContent = m[2] || '';
-          var imgSrc = createChatImageUrl(tagContent);
-          result.push({ type: 'image', src: imgSrc });
-        } else if (m[3]) {
-          // 匹配到了普通 URL
-          var url = m[3];
-          if (this.isImageUrl(url)) {
-            result.push({ type: 'image', src: url });
-          } else {
-            result.push({ type: 'text', text: url });
-          }
-        }
-        last = idx + m[0].length;
-      }
-      if (last < s.length) result.push({ type: 'text', text: s.slice(last) });
-      if (result.length === 0) result.push({ type: 'text', text: s });
-      return result;
-    },
+
 
     // ========== 数据持久化 ==========
     loadData: function() {
@@ -1728,20 +1650,20 @@ export default {
         var s = this.Dbase.read('ai_chat_history');
         if (s) {
           if (Array.isArray(s.chatList)) this.chatList = s.chatList;
-          if (s.messageStore && typeof s.messageStore === 'object') this.messageStore = s.messageStore;
+          // 消息不随索引整体读取：旧格式在下方迁移成分片，当前会话按需加载
           if (s.currentChatId) this.currentChatId = s.currentChatId;
           if (typeof s.chatCounter === 'number') this.chatCounter = s.chatCounter;
           if (s.model) this.model = s.model;
-          if (typeof s.sideCollapsed === 'boolean') this.sideCollapsed = s.sideCollapsed;
+          if (typeof s.sidebarVisible === 'boolean') this.sidebarVisible = s.sidebarVisible;
           if (typeof s.apiKey === 'string') this.apiKey = s.apiKey; // 读取保存的 Key
           if (typeof s.apiBase === 'string') this.apiBase = s.apiBase;
           if (typeof s.totalRetention === 'number') this.totalRetention = s.totalRetention;
           if (typeof s.cotRetention === 'number') this.cotRetention = s.cotRetention;
           if (typeof s.reasoningDisplayEnabled === 'boolean') this.reasoningDisplayEnabled = s.reasoningDisplayEnabled;
-          
+
           if (Array.isArray(s.presets)) this.presets = s.presets;
           if (typeof s.currentPresetName === 'string') this.currentPresetName = s.currentPresetName;
-          
+
           // 兼容旧版数据
           if (Array.isArray(s.messages) && (!s.chatList || s.chatList.length === 0)) {
             var id = String(Date.now()) + '_1';
@@ -1751,8 +1673,24 @@ export default {
             this.currentChatId = id;
             this.chatCounter = 1;
           }
+
+          // 分片迁移：旧版把所有会话消息都存在主键里，拆成每会话一个独立 key
+          if (s.messageStore && typeof s.messageStore === 'object') {
+            for (var mId in s.messageStore) {
+              if (Object.prototype.hasOwnProperty.call(s.messageStore, mId)) {
+                try { this.Dbase.write('ai_chat_msg_' + mId, s.messageStore[mId]); } catch (e2) {}
+              }
+            }
+          }
         }
       } catch(e) {}
+      // 只把当前会话的消息载入内存缓存，其余会话在切换时按需从分片读取
+      this.messageStore = {};
+      if (this.currentChatId && this.Dbase) {
+        var curArr = null;
+        try { curArr = this.Dbase.read('ai_chat_msg_' + this.currentChatId); } catch (e3) {}
+        this.messageStore[this.currentChatId] = Array.isArray(curArr) ? curArr : [];
+      }
       this.ensureState();
     },
 
@@ -1764,11 +1702,10 @@ export default {
       try {
         this.Dbase.write('ai_chat_history', {
           chatList: this.chatList,
-          messageStore: this.messageStore,
           currentChatId: this.currentChatId,
           chatCounter: this.chatCounter,
           model: this.model,
-          sideCollapsed: this.sideCollapsed,
+          sidebarVisible: this.sidebarVisible,
           apiKey: this.apiKey, // 保存 Key
           apiBase: this.apiBase,
           totalRetention: this.totalRetention,
@@ -1777,14 +1714,37 @@ export default {
           presets: this.presets,
           currentPresetName: this.currentPresetName
         });
+        // 消息分片：只写当前会话，避免每次保存整体序列化全部历史
+        if (this.currentChatId) {
+          this.Dbase.write('ai_chat_msg_' + this.currentChatId, this.messages);
+        }
       } catch(e) {}
     },
 
-    scheduleSave: function() {
-      var self = this;
-      if (self.saveTimer) clearTimeout(self.saveTimer);
-      self.saveTimer = setTimeout(function() { self.saveData(); }, 300);
+    _flushCurrentShard: function() {
+      var sid = String(this.currentChatId || '');
+      if (!sid || !this.Dbase || typeof this.Dbase.write !== 'function') return;
+      this.messageStore[sid] = this.messages;
+      try { this.Dbase.write('ai_chat_msg_' + sid, this.messages); } catch (e) {}
+      // 性能：已落盘即从内存释放，防止浏览过的大量历史会话常驻内存（嵌入式设备 RAM 有限）
+      delete this.messageStore[sid];
     },
+
+    _loadShardIntoCache: function(sid) {
+      sid = String(sid || '');
+      if (!sid) return [];
+      if (!this.messageStore[sid]) {
+        var arr = null;
+        try { arr = this.Dbase ? this.Dbase.read('ai_chat_msg_' + sid) : null; } catch (e) {}
+        this.messageStore[sid] = Array.isArray(arr) ? arr : [];
+      }
+      return this.messageStore[sid];
+    },
+
+    _netLog: function(msg) {
+      try { if (this.Dbase && typeof this.Dbase.appendLog === 'function') this.Dbase.appendLog('chats', String(msg || '')); } catch (e) {}
+    },
+
 
     ensureState: function() {
       if (!this.messageStore || typeof this.messageStore !== 'object') this.messageStore = {};
@@ -1806,6 +1766,7 @@ export default {
   height: 100%;
   background-color: #0d0f14;
   flex-direction: row;
+  position: relative;
 }
 
 .text-accent {
@@ -1814,13 +1775,21 @@ export default {
 }
 
 /* ===== 左侧边栏 ===== */
+.drawer-overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(0,0,0,0.4); z-index: 99; }
+.sidebar-toggle { position: fixed; top: 50%; left: 0; width: 44px; height: 64px; background-color: #2a2d33; border-top-right-radius: 8px; border-bottom-right-radius: 8px; justify-content: center; align-items: center; z-index: 200; transform: translateY(-32px); }
+.sidebar-toggle:active { background-color: #3a3d45; }
+.sidebar-toggle-txt { color: #d7d9de; font-size: 18px; }
 .sidebar {
-  width: 20%;
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 200px;
   height: 100%;
   background-color: #12141c;
   flex-direction: column;
   border-right-width: 1px;
   border-right-color: rgba(255,255,255,0.05);
+  z-index: 100;
 }
 
 .side-header {
@@ -1843,11 +1812,11 @@ export default {
 .hdr-btn {
   width: 32px;
   height: 32px;
-  border-radius: 6px;
+  border-radius: 8px;
   background-color: rgba(255,255,255,0.05);
   justify-content: center;
   align-items: center;
-  margin-left: 6px;
+  margin-left: 8px;
 }
 
 .hdr-btn-t {
@@ -1872,7 +1841,7 @@ export default {
   align-items: center;
   justify-content: space-between;
   background-color: #1a1d27;
-  border-radius: 6px;
+  border-radius: 8px;
   padding-left: 8px;
   padding-right: 8px;
   border-width: 1px;
@@ -1882,9 +1851,9 @@ export default {
 .model-dot {
   width: 6px;
   height: 6px;
-  border-radius: 3px;
+  border-radius: 4px;
   background-color: #7c4dff;
-  margin-right: 6px;
+  margin-right: 8px;
   flex-shrink: 0;
 }
 
@@ -1898,14 +1867,14 @@ export default {
 
 .model-arr {
   color: #62677d;
-  font-size: 9px;
+  font-size: 11px;
   margin-left: 4px;
 }
 
 .model-list-wrap {
-  margin-top: 6px;
+  margin-top: 8px;
   background-color: #1a1d27;
-  border-radius: 6px;
+  border-radius: 8px;
   border-width: 1px;
   border-color: rgba(255,255,255,0.05);
   overflow: hidden;
@@ -1923,7 +1892,7 @@ export default {
 
 .model-loading-t {
   color: #62677d;
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .mdl-item {
@@ -1958,7 +1927,7 @@ export default {
 
 .mdl-refresh-t {
   color: #7c4dff;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: bold;
 }
 
@@ -2007,13 +1976,13 @@ export default {
 
 .cl-time {
   color: #62677d;
-  font-size: 9px;
+  font-size: 11px;
   margin-left: 4px;
 }
 
 .cl-preview {
-  color: #4a4f65;
-  font-size: 10px;
+  color: #8e8e93;
+  font-size: 11px;
   lines: 1;
   text-overflow: ellipsis;
 }
@@ -2021,7 +1990,7 @@ export default {
 .cl-del {
   width: 32px;
   height: 32px;
-  border-radius: 6px;
+  border-radius: 8px;
   justify-content: center;
   align-items: center;
   margin-left: 4px;
@@ -2044,7 +2013,7 @@ export default {
 }
 
 .side-empty-t {
-  color: #4a4f65;
+  color: #8e8e93;
   font-size: 11px;
 }
 
@@ -2055,26 +2024,6 @@ export default {
   flex-direction: column;
   background-color: #0d0f14;
   position: relative;
-}
-
-.side-expand-hit {
-  position: absolute;
-  top: 12px;
-  left: 12px;
-  width: 44px;
-  height: 44px;
-  z-index: 999;
-}
-
-.side-expand-btn {
-  width: 32px;
-  height: 32px;
-  border-radius: 6px;
-  background-color: #1a1d27;
-  justify-content: center;
-  align-items: center;
-  border-width: 1px;
-  border-color: rgba(255,255,255,0.05);
 }
 
 /* ===== 消息主体 ===== */
@@ -2103,7 +2052,7 @@ export default {
   color: #7c4dff;
   font-size: 21px;
   font-weight: bold;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
   letter-spacing: 2px;
 }
 
@@ -2123,7 +2072,7 @@ export default {
 
 .msg-row {
   flex-direction: row;
-  margin-bottom: 14px;
+  margin-bottom: 12px;
   align-items: flex-start;
 }
 
@@ -2141,7 +2090,7 @@ export default {
   padding-bottom: 8px;
   padding-left: 12px;
   padding-right: 12px;
-  border-radius: 6px;
+  border-radius: 8px;
   border-width: 1px;
   border-color: transparent;
   flex-shrink: 1;
@@ -2178,6 +2127,88 @@ export default {
   font-size: 15px;
   line-height: 23px;
 }
+
+.msg-content { flex-direction: column; }
+.msg-line { flex-direction: row; flex-wrap: wrap; align-items: center; margin-bottom: 4px; }
+.msg-line:last-child { margin-bottom: 0; }
+.msg-line-heading1 { margin-bottom: 8px; }
+.msg-line-heading2, .msg-line-heading3 { margin-bottom: 8px; }
+.msg-line-heading4, .msg-line-heading5, .msg-line-heading6 { margin-bottom: 8px; }
+
+.msg-prefix { font-size: 15px; line-height: 23px; margin-right: 4px; }
+.msg-seg { font-size: 15px; line-height: 23px; }
+.msg-variant-heading1 { font-size: 19px; line-height: 27px; font-weight: bold; }
+.msg-variant-heading2 { font-size: 18px; line-height: 26px; font-weight: bold; }
+.msg-variant-heading3 { font-size: 17px; line-height: 25px; font-weight: bold; }
+.msg-variant-heading4 { font-size: 16px; line-height: 24px; font-weight: bold; }
+.msg-variant-heading5 { font-size: 15px; line-height: 23px; font-weight: bold; }
+.msg-variant-heading6 { font-size: 15px; line-height: 23px; font-weight: bold; }
+
+.msg-line-quote {
+  padding-left: 8px;
+  border-left-width: 2px;
+  border-left-color: rgba(179, 136, 255, 0.35);
+  background-color: rgba(179, 136, 255, 0.06);
+  border-radius: 8px;
+  align-items: flex-start;
+}
+
+.msg-seg-bold { color: #ffffff; }
+.msg-seg-bold-italic { color: #ffffff; font-style: italic; }
+.msg-seg-italic { font-style: italic; }
+.msg-seg-strike { text-decoration: line-through; }
+.msg-seg-mark { background-color: rgba(179, 136, 255, 0.18); border-radius: 4px; }
+.msg-seg-mark-u { color: #e2e4e9; }
+.msg-seg-mark-a { color: #d9c9ff; }
+.msg-seg-link { color: #b388ff; text-decoration: underline; }
+
+.msg-seg-code {
+  font-size: 13px;
+  line-height: 21px;
+  font-family: monospace;
+  padding-left: 4px;
+  padding-right: 4px;
+  border-radius: 4px;
+}
+.msg-seg-code-u { color: #e2e4e9; background-color: rgba(255,255,255,0.1); }
+.msg-seg-code-a { color: #cbb6f7; background-color: rgba(124,77,255,0.14); }
+
+.msg-latex-wrap { flex-direction: row; justify-content: center; flex-grow: 0; flex-shrink: 0; }
+.msg-latex-inline { width: auto; margin-left: 2px; margin-right: 2px; margin-top: 2px; margin-bottom: 0px; transform: translateY(1px); align-self: center; }
+.msg-latex-block { width: 100%; margin-top: 4px; margin-bottom: 8px; }
+.msg-latex { min-height: 22px; flex-grow: 0; flex-shrink: 0; }
+
+.msg-hr { height: 1px; width: 100%; background-color: rgba(255,255,255,0.10); margin-top: 8px; margin-bottom: 8px; }
+
+.msg-code-block {
+  margin-top: 4px;
+  margin-bottom: 8px;
+  padding-left: 12px;
+  padding-right: 12px;
+  padding-top: 10px;
+  padding-bottom: 10px;
+  border-radius: 12px;
+  background-color: #141218;
+  border-width: 1px;
+  border-color: rgba(255,255,255,0.06);
+}
+.msg-code-text { font-size: 13px; line-height: 20px; font-family: monospace; }
+.msg-code-text-u { color: #e2e4e9; }
+.msg-code-text-a { color: #c0c4d6; }
+.msg-code-lang { font-size: 11px; line-height: 16px; color: #8a7fb5; font-family: monospace; margin-bottom: 4px; }
+
+.msg-block-spacer { height: 8px; }
+
+.link-toast { position: absolute; left: 0; right: 0; bottom: 96px; align-items: center; z-index: 300; }
+.link-toast-t { color: #ffffff; font-size: 13px; background-color: rgba(20,18,24,0.92); border-radius: 8px; padding-left: 16px; padding-right: 16px; padding-top: 8px; padding-bottom: 8px; }
+
+.msg-table { margin-top: 4px; margin-bottom: 8px; border-width: 1px; border-color: rgba(179,136,255,0.25); border-radius: 8px; overflow: hidden; }
+.msg-table-row { flex-direction: row; }
+.msg-table-head { background-color: rgba(179,136,255,0.12); }
+.msg-table-cell { flex: 1; font-size: 13px; line-height: 20px; padding-left: 6px; padding-right: 6px; padding-top: 4px; padding-bottom: 4px; border-right-width: 1px; border-right-color: rgba(179,136,255,0.15); }
+.msg-table-cell-h { color: #e8dfff; font-weight: bold; }
+.msg-table-cell-b { color: #c0c4d6; }
+
 
 .txt-u {
   color: #e2e4e9;
@@ -2223,8 +2254,8 @@ export default {
 .msg-img {
   width: 180px;
   height: 180px;
-  border-radius: 6px;
-  margin-top: 6px;
+  border-radius: 8px;
+  margin-top: 8px;
   background-color: #161922;
 }
 
@@ -2261,7 +2292,7 @@ export default {
   width: 44px;
   height: 44px;
   margin-right: 8px;
-  border-radius: 6px;
+  border-radius: 8px;
   overflow: hidden;
   position: relative;
   border-width: 1px;
@@ -2271,7 +2302,7 @@ export default {
 .img-preview-thumb {
   width: 44px;
   height: 44px;
-  border-radius: 6px;
+  border-radius: 8px;
   background-color: #161922;
 }
 
@@ -2307,7 +2338,7 @@ export default {
   flex: 1;
   height: 32px;
   background-color: #1a1d27;
-  border-radius: 6px;
+  border-radius: 8px;
   padding-left: 12px;
   padding-right: 12px;
   justify-content: center;
@@ -2317,7 +2348,7 @@ export default {
 }
 
 .inp-ph {
-  color: #4a4f65;
+  color: #8e8e93;
   font-size: 13px;
 }
 
@@ -2362,7 +2393,7 @@ export default {
   padding-left: 16px;
   padding-right: 16px;
   background-color: #2a2d3d;
-  border-radius: 6px;
+  border-radius: 8px;
   justify-content: center;
   align-items: center;
 }
@@ -2372,7 +2403,7 @@ export default {
 }
 
 .send-t {
-  color: #4a4f65;
+  color: #8e8e93;
   font-size: 13px;
   font-weight: bold;
 }
@@ -2409,9 +2440,9 @@ export default {
 
 .ops-sec-title {
   color: #62677d;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: bold;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
   letter-spacing: 1px;
 }
 
@@ -2440,7 +2471,7 @@ export default {
 .nav-dot {
   width: 5px;
   height: 5px;
-  border-radius: 3px;
+  border-radius: 4px;
   margin-right: 8px;
   flex-shrink: 0;
 }
@@ -2455,7 +2486,7 @@ export default {
 
 .nav-text {
   color: #62677d;
-  font-size: 10px;
+  font-size: 11px;
   lines: 1;
   text-overflow: ellipsis;
   flex: 1;
@@ -2469,21 +2500,21 @@ export default {
   padding-bottom: 8px;
   padding-left: 8px;
   padding-right: 8px;
-  border-radius: 6px;
+  border-radius: 8px;
   border-width: 1px;
   border-color: rgba(255,255,255,0.04);
 }
 
 .ops-sel-role {
   color: #7c4dff;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: bold;
   margin-bottom: 4px;
 }
 
 .ops-sel-text {
   color: #9499b0;
-  font-size: 10px;
+  font-size: 11px;
   line-height: 14px;
   lines: 3;
   text-overflow: ellipsis;
@@ -2491,7 +2522,7 @@ export default {
 
 .ops-action-btns {
   flex-direction: row;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
 }
 
 .ops-abtn {
@@ -2531,14 +2562,14 @@ export default {
   align-items: center;
   background-color: rgba(124, 77, 255, 0.08);
   border-radius: 4px;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
   border-width: 1px;
   border-color: rgba(124, 77, 255, 0.2);
 }
 
 .ops-fork-t {
   color: #b388ff;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: bold;
   letter-spacing: 0.5px;
 }
@@ -2554,8 +2585,8 @@ export default {
 }
 
 .ops-cancel-t {
-  color: #4a4f65;
-  font-size: 10px;
+  color: #8e8e93;
+  font-size: 11px;
 }
 
 /* ===== 设置卡片弹窗 ===== */
@@ -2608,7 +2639,7 @@ export default {
 .modal-input {
   height: 40px;
   background-color: #1a1d27;
-  border-radius: 6px;
+  border-radius: 8px;
   padding-left: 12px;
   padding-right: 12px;
   justify-content: center;
@@ -2624,7 +2655,7 @@ export default {
 }
 
 .settings-toggle-row {
-  margin-top: 14px;
+  margin-top: 12px;
   min-height: 46px;
   padding-left: 12px;
   padding-right: 12px;
@@ -2660,7 +2691,7 @@ export default {
 .toggle {
   width: 36px;
   height: 20px;
-  border-radius: 10px;
+  border-radius: 8px;
   padding-left: 2px;
   padding-right: 2px;
   justify-content: center;
@@ -2702,7 +2733,7 @@ export default {
   height: 36px;
   width: 120px;
   background-color: #7c4dff;
-  border-radius: 18px;
+  border-radius: 16px;
   justify-content: center;
   align-items: center;
 }
@@ -2712,4 +2743,33 @@ export default {
   font-size: 14px;
   font-weight: bold;
 }
+
+/* auto-added press states */
+.drawer-overlay:active { opacity: 0.65; }
+.hdr-btn:active { opacity: 0.65; }
+.model-cur:active { opacity: 0.65; }
+.mdl-item:active { opacity: 0.65; }
+.mdl-active:active { opacity: 0.65; }
+.mdl-refresh:active { opacity: 0.65; }
+.cl-body:active { opacity: 0.65; }
+.msg-bbl:active { opacity: 0.65; }
+.bbl-u:active { opacity: 0.65; }
+.bbl-a:active { opacity: 0.65; }
+.bbl-sel:active { opacity: 0.65; }
+.msg-seg:active { opacity: 0.65; }
+.msg-seg-link:active { opacity: 0.65; }
+.img-preview-del:active { opacity: 0.65; }
+.ibtn:active { opacity: 0.65; }
+.inp-field:active { opacity: 0.65; }
+.send-btn:active { opacity: 0.65; }
+.send-on:active { opacity: 0.65; }
+.nav-item:active { opacity: 0.65; }
+.nav-active:active { opacity: 0.65; }
+.ops-abtn:active { opacity: 0.65; }
+.ops-abtn-red:active { opacity: 0.65; }
+.ops-fork-btn:active { opacity: 0.65; }
+.ops-cancel:active { opacity: 0.65; }
+.modal-input:active { opacity: 0.65; }
+.settings-toggle-row:active { opacity: 0.65; }
+.modal-btn:active { opacity: 0.65; }
 </style>

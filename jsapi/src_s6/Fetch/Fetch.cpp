@@ -1,6 +1,6 @@
 #include "Fetch.hpp"
 #include "CurlRuntime.hpp"
-#include "loli_log.h"
+#include "Log/Log.h"
 #include <algorithm>
 #include <cctype>
 #include <iostream>

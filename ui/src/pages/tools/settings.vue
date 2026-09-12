@@ -21,11 +21,11 @@
               <text class="account-name">登录砂糖云账号</text>
               <text class="account-hint">查看余额、同步数据</text>
             </div>
-            <text class="arrow" style="color: #555;">›</text>
+            <text class="arrow" style="color: #777777;">›</text>
           </div>
           <!-- 已登录状态 -->
           <div v-else class="account-row">
-            <image class="account-avatar" :src="userInfo.avatar || ''" v-if="userInfo.avatar"></image>
+            <image class="account-avatar" :src="userInfo.avatar || ''" mode="aspectFill" v-if="userInfo.avatar"></image>
             <div class="account-avatar-placeholder" v-else style="background-color: #34C759;">
               <text class="avatar-placeholder-text">{{ (userInfo.nick || '?')[0] }}</text>
             </div>
@@ -33,7 +33,7 @@
               <text class="account-name">{{ userInfo.nick || '已登录' }}</text>
               <text class="account-hint">{{ userInfo.id || '' }}</text>
             </div>
-            <text class="arrow" style="color: #555;">›</text>
+            <text class="arrow" style="color: #777777;">›</text>
           </div>
         </div>
         <!-- ========== 账号卡片结束 ========== -->
@@ -105,6 +105,42 @@
               <div class="badge-orange"><text class="badge-text-orange">实验</text></div>
             </div>
           </div>
+
+          <text class="section-title">音画同步（蓝牙/外放）</text>
+          <div class="card">
+            <div class="item">
+              <div class="item-body">
+                <text class="item-title">当前补偿量</text>
+                <text class="item-subtitle">声音比画面慢（口型先动）就调大＝延迟画面；未手动设置时默认 300ms，改完需重新开始播放生效</text>
+              </div>
+              <text class="status-text">{{ adaptationConfigs.avSyncDelayMs || 0 }} ms</text>
+            </div>
+            <div class="divider"></div>
+            <div class="item" @click="adjustAvSync(-100)">
+              <div class="item-body"><text class="item-title">声音更快 / 画面更早</text></div>
+              <text class="arrow">−100</text>
+            </div>
+            <div class="divider"></div>
+            <div class="item" @click="adjustAvSync(-20)">
+              <div class="item-body"><text class="item-title">微调 −20</text></div>
+              <text class="arrow">−20</text>
+            </div>
+            <div class="divider"></div>
+            <div class="item" @click="adjustAvSync(20)">
+              <div class="item-body"><text class="item-title">微调 +20</text></div>
+              <text class="arrow">+20</text>
+            </div>
+            <div class="divider"></div>
+            <div class="item" @click="adjustAvSync(100)">
+              <div class="item-body"><text class="item-title">声音更慢 / 画面更晚</text></div>
+              <text class="arrow">+100</text>
+            </div>
+            <div class="divider"></div>
+            <div class="item" @click="resetAvSync()">
+              <div class="item-body"><text class="item-title">重置为 0</text></div>
+              <text class="arrow">›</text>
+            </div>
+          </div>
         </div>
 
         <!-- ================= 9. 线路选择 ================= -->
@@ -112,12 +148,12 @@
           <text class="section-title">线路选择</text>
           <div class="card">
             <div v-for="(option, index) in networkRouteOptions" :key="option.value">
-              <div class="item" :class="{ 'item-disabled': option.disabled }" @click="option.disabled ? null : selectNetworkRoute(option.value)">
+              <div class="item" @click="selectNetworkRoute(option.value)">
                 <div class="item-body">
                   <text class="item-title">{{ option.label }}</text>
                   <text class="item-subtitle">{{ option.desc }}</text>
                 </div>
-                <div v-if="adaptationConfigs.networkRouteMode === option.value" class="mini-dot" style="background-color: #007AFF; width: 10px; height: 10px; border-radius: 5px;"></div>
+                <div v-if="adaptationConfigs.networkRouteMode === option.value" class="mini-dot" style="background-color: #007AFF; width: 10px; height: 10px; border-radius: 4px;"></div>
               </div>
               <div v-if="index < networkRouteOptions.length - 1" class="divider"></div>
             </div>
@@ -228,10 +264,10 @@
                 <div class="progress-track" style="width: 100%; height: 8px; margin-top: 0;">
                   <div class="progress-bar" :style="{ width: safePercent(storageInfo.percent) + '%', backgroundColor: '#1ECE9B' }"></div>
                 </div>
-                <text class="item-subtitle" style="margin-top: 6px;">{{ storageSubLine }}</text>
+                <text class="item-subtitle" style="margin-top: 8px;">{{ storageSubLine }}</text>
               </div>
               <div class="divider" style="margin-left: -16px; margin-right: -16px; margin-bottom: 16px;"></div>
-              
+
               <!-- 内存 -->
               <div style="margin-bottom: 16px;">
                 <div style="flex-direction: row; justify-content: space-between; margin-bottom: 8px;">
@@ -241,7 +277,7 @@
                 <div class="progress-track" style="width: 100%; height: 8px; margin-top: 0;">
                   <div class="progress-bar" :style="{ width: safePercent(memoryInfo.mem.percent) + '%', backgroundColor: '#ff9f0a' }"></div>
                 </div>
-                <text class="item-subtitle" style="margin-top: 6px;">{{ memorySubLine }}</text>
+                <text class="item-subtitle" style="margin-top: 8px;">{{ memorySubLine }}</text>
               </div>
               <div class="divider" style="margin-left: -16px; margin-right: -16px; margin-bottom: 16px;"></div>
 
@@ -254,7 +290,7 @@
                 <div class="progress-track" style="width: 100%; height: 8px; margin-top: 0;">
                   <div class="progress-bar" :style="{ width: safePercent(memoryInfo.swap.percent) + '%', backgroundColor: '#ff375f' }"></div>
                 </div>
-                <text class="item-subtitle" style="margin-top: 6px;">{{ swapSubLine }}</text>
+                <text class="item-subtitle" style="margin-top: 8px;">{{ swapSubLine }}</text>
               </div>
             </div>
 
@@ -281,12 +317,25 @@
                 <text class="item-subtitle">允许在桌面直接进入终端环境</text>
               </div>
               <div class="toggle" :style="{ backgroundColor: adaptationConfigs.enableShell ? '#34C759' : '#39393d' }">
-                <div class="toggle-thumb" :style="{ transform: adaptationConfigs.enableShell ? 'translateX(18px)' : 'translateX(0px)' }"></div>
+                 <div class="toggle-thumb" :style="{ transform: adaptationConfigs.enableShell ? 'translateX(18px)' : 'translateX(0px)' }"></div>
+               </div>
+             </div>
+           </div>
+
+          <text class="section-title">实验性功能</text>
+          <div class="card">
+            <div class="item" @click="toggleAdaptationConfig('experimentalCanvasPlayer', 'CVI Canvas 播放（实验性）')">
+              <div class="item-body">
+                <text class="item-title">CVI Canvas 播放（实验性）</text>
+                <text class="item-subtitle">允许视频内嵌播放，可能卡顿；关闭时使用全屏播放器，下次播放生效</text>
+              </div>
+              <div class="toggle" :style="{ backgroundColor: adaptationConfigs.experimentalCanvasPlayer ? '#34C759' : '#39393d' }">
+                <div class="toggle-thumb" :style="{ transform: adaptationConfigs.experimentalCanvasPlayer ? 'translateX(18px)' : 'translateX(0px)' }"></div>
               </div>
             </div>
           </div>
 
-          <text class="section-title">驱动状态</text>
+           <text class="section-title">驱动状态</text>
           <div class="card">
             <div class="item">
               <div class="item-body"><text class="item-title">音频驱动</text></div>
@@ -354,7 +403,7 @@
             </div>
           </div>
 
-          <div class="card" style="margin-top: 14px;">
+          <div class="card" style="margin-top: 12px;">
             <div class="item" @click="clearLogs">
               <div class="item-body"><text class="item-title" style="color: #FF3B30; text-align: center;">清空全部日志</text></div>
             </div>
@@ -391,7 +440,7 @@
           </div>
 
           <text class="section-title" v-if="changelogList.length > 0">版本更新记录</text>
-          <div class="card" v-for="(block, idx) in changelogList" :key="'log'+idx" style="margin-bottom: 14px; padding: 14px 16px;">
+          <div class="card" v-for="(block, idx) in changelogList" :key="'log'+idx" style="margin-bottom: 12px; padding: 14px 16px;">
             <text class="log-version-title">{{ block.version }}</text>
             <text class="log-line" v-for="(line, lidx) in block.lines" :key="'line'+lidx">{{ line }}</text>
           </div>
@@ -481,10 +530,30 @@
                 <div class="toggle-thumb" :style="{ transform: adaptationConfigs.useSystemVideoPlayer ? 'translateX(18px)' : 'translateX(0px)' }"></div>
               </div>
             </div>
+            <div class="divider"></div>
+            <div class="item" @click="toggleAdaptationConfig('cacheBeforePlay', '低性能先缓冲后播放')">
+              <div class="item-body">
+                <text class="item-title">低性能先缓冲后播放</text>
+                <text class="item-subtitle">先完整解码视频再播放，适合性能不足的设备</text>
+              </div>
+              <div class="toggle" :style="{ backgroundColor: adaptationConfigs.cacheBeforePlay ? '#34C759' : '#39393d' }">
+                <div class="toggle-thumb" :style="{ transform: adaptationConfigs.cacheBeforePlay ? 'translateX(18px)' : 'translateX(0px)' }"></div>
+              </div>
+            </div>
           </div>
 
           <text class="section-title">适配选项</text>
           <div class="card">
+            <div class="item" @click="toggleLocalSocksProxy">
+              <div class="item-body">
+                <text class="item-title">异地组网代理（ALL_PROXY）</text>
+                <text class="item-subtitle">开启后仅本软件的 QQ 连接和终端会走本地代理 socks5h://127.0.0.1:1055（异地组网），不影响系统其他程序</text>
+              </div>
+              <div class="toggle" :style="{ backgroundColor: adaptationConfigs.enableLocalSocksProxy ? '#34C759' : '#39393d' }">
+                <div class="toggle-thumb" :style="{ transform: adaptationConfigs.enableLocalSocksProxy ? 'translateX(18px)' : 'translateX(0px)' }"></div>
+              </div>
+            </div>
+            <div class="divider"></div>
             <div class="item" @click="toggleDisableSystemWhitelist()">
               <div class="item-body">
                 <text class="item-title">禁用系统软件白名单</text>
@@ -566,20 +635,19 @@
             <text v-if="loginError" class="login-error">{{ loginError }}</text>
 
             <!-- 登录按钮 -->
-            <div class="card" style="margin-top: 14px;">
+            <div class="card" style="margin-top: 12px;">
               <div class="login-btn-item" @click="doLogin" :style="{ opacity: loginLoading ? 0.5 : 1 }">
                 <text class="login-btn-text">{{ loginLoading ? '登录中...' : '登录' }}</text>
               </div>
             </div>
 
             <text class="login-footer-hint">账号为QQ号，密码为砂糖云密码</text>
-            <text class="login-register-hint">还没有账号？注册地址：auth.loliyo.cc</text>
           </div>
 
           <!-- 已登录：账号详情 -->
           <div v-else>
             <div class="login-hero">
-              <image class="profile-avatar-lg" :src="userInfo.avatar" v-if="userInfo.avatar"></image>
+              <image class="profile-avatar-lg" :src="userInfo.avatar" mode="aspectFill" v-if="userInfo.avatar"></image>
               <div class="login-logo-box" v-else style="background-color: #34C759;">
                 <text class="login-logo-text">{{ (userInfo.nick || '?')[0] }}</text>
               </div>
@@ -623,7 +691,7 @@
             </div>
 
             <!-- 退出登录 -->
-            <div class="card" style="margin-top: 14px;">
+            <div class="card" style="margin-top: 12px;">
               <div class="login-btn-item" @click="doLogout" style="background-color: transparent;">
                 <text class="login-btn-text" style="color: #FF3B30;">退出登录</text>
               </div>
@@ -634,19 +702,45 @@
 
         <!-- ================= 7. 鸣谢 ================= -->
         <div v-if="activeNav === 7" class="page">
-          <div v-for="(group, gi) in creditGroups" :key="'cg' + gi">
-            <text class="section-title" style="margin-top: 20px;">{{ group.title }}</text>
-            <div class="card">
-              <div v-for="(person, i) in group.people" :key="'cg' + gi + 'p' + i">
-                <div class="item">
-                  <image class="account-avatar" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + person.qq + '&s=100'"></image>
-                  <div class="item-body">
-                    <text class="item-title">{{ person.name }}</text>
-                    <text class="item-subtitle" v-if="person.role">{{ person.role }}</text>
-                  </div>
+          <text class="section-title">开发团队</text>
+          <div class="card">
+            <div v-for="(person, i) in devTeamList" :key="'dev'+i">
+              <div class="item">
+                <image class="account-avatar" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + person.qq + '&s=100'" mode="aspectFill"></image>
+                <div class="item-body">
+                  <text class="item-title">{{ person.name }}</text>
+                  <text class="item-subtitle">{{ person.role }}</text>
                 </div>
-                <div class="divider" v-if="i < group.people.length - 1"></div>
               </div>
+              <div class="divider" v-if="i < devTeamList.length - 1"></div>
+            </div>
+          </div>
+
+          <text class="section-title" style="margin-top: 20px;">鸣谢列表</text>
+          <div class="card">
+            <div v-for="(person, i) in thanksList" :key="'thanks'+i">
+              <div class="item">
+                <image class="account-avatar" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + person.qq + '&s=100'" mode="aspectFill"></image>
+                <div class="item-body">
+                  <text class="item-title">{{ person.name }}</text>
+                  <text class="item-subtitle">{{ person.role }}</text>
+                </div>
+              </div>
+              <div class="divider" v-if="i < thanksList.length - 1"></div>
+            </div>
+          </div>
+
+          <text class="section-title" style="margin-top: 20px;">开源使用声明</text>
+          <div class="card">
+            <div v-for="(project, i) in thirdPartyNotices" :key="'oss'+i">
+              <div class="item">
+                <div class="item-body">
+                  <text class="item-title">{{ project.name }} · {{ project.license }}</text>
+                  <text class="item-subtitle">{{ project.notice }}</text>
+                  <text class="item-subtitle">{{ project.url }}</text>
+                </div>
+              </div>
+              <div class="divider" v-if="i < thirdPartyNotices.length - 1"></div>
             </div>
           </div>
         </div>
@@ -692,7 +786,10 @@ import {
   openKeyboard,
   setActiveNetworkRoute
 } from '../../res/base.js';
-import { nowVersion, isCvi } from '../../res/version.js';
+import { nowVersion } from '../../res/version.js';
+import { getDevicePlatformSync, platformMatches } from '../../res/platform.js';
+import { issueContextToken, verifyMd5Secret } from '../../res/gate.js';
+import { setPermissionBridge } from '../../res/permission.js';
 
 export default {
   data() {
@@ -760,6 +857,9 @@ export default {
         p5VideoCoords: false,
         nativeSoftKeyboard: false,
         useSystemVideoPlayer: false,
+        experimentalCanvasPlayer: false,
+        cacheBeforePlay: false,
+        avSyncDelayMs: 0,
         disableSystemWhitelist: false,
         adbSkipPassword: false,
         developerPageUnlocked: false,
@@ -769,7 +869,8 @@ export default {
         useDesktopImageBackground: false,
         desktopBackgroundImagePath: '',
         hidePasswordChangeEntry: false,
-        enableShell: false
+        enableShell: false,
+        enableLocalSocksProxy: false
       },
 
       // ===== 新增：登录相关 =====
@@ -793,7 +894,7 @@ export default {
         pw: '' // 保存密码用于自动重连
       },
       showLogoutModal: false,
-      
+
       // ===== 设备信息数据 =====
       deviceInfoLoading: true,
       deviceInfoLoadingStep: '',
@@ -811,50 +912,69 @@ export default {
       rootFilesystem: { type: '', mountOptions: '', readWrite: '' },
       networkInterfaces: '',
 
-      // ===== 鸣谢列表（分组） =====
-      creditGroups: [
+      // ===== 鸣谢列表 =====
+      devTeamList: [
+        { name: '李子', qq: '3759823756', role: '创立POSC社区打通解锁安装全流程，为第三方开发提供可能' },
+        { name: '洛神赋', qq: '241898129', role: '从无到有独立开发LoliAPP至1.12.x' },
+        { name: '.', qq: '2779115061', role: '为v1.5、v1.10、v1.12.25开发对应cvi版本' },
+        { name: 'skylight', qq: '3505763475', role: '协同开发cvi版本并提供Q音解析服务' },
+        { name: '小爱', qq: '1329253961', role: '探索性开发更多实验性功能' },
+        { name: 'Huhu', qq: '3778463774', role: 'Android 版同步开发' }
+      ],
+      thanksList: [
+        { name: 'KillerZ', qq: '3115216193', role: '解决相机调用、视频播放等适配性难题' },
+        { name: '四夕', qq: '2815730361', role: '网易云贡献值 / 哔哩贡献者' },
+        { name: 'nval', qq: '1446153687', role: '离线浏览器开发者' },
+        { name: 'Eric', qq: '738301754', role: '旋转竖屏阅读器' }
+      ],
+      thirdPartyNotices: [
         {
-          title: '赞助支持',
-          people: [
-            { name: '雪球的小源', qq: '3319085316', role: '赞助资金k+' }
-          ]
+          name: 'librime 1.16.1',
+          license: 'BSD-3-Clause',
+          notice: '离线中文输入引擎；本项目针对 X7/S6 静态构建。',
+          url: 'https://github.com/rime/librime'
         },
         {
-          title: 'POSC 创始人',
-          people: [
-            { name: '李子', qq: '3759823756' },
-            { name: 'skylight', qq: '3505763475' }
-          ]
+          name: '万象拼音 Pure 17.2.5',
+          license: 'CC BY 4.0',
+          notice: '使用 Pure 词库；移除语法模型与 Lua 依赖，并增加项目九键方案。',
+          url: 'https://github.com/amzxyz/rime-wanxiang'
         },
         {
-          title: 'LoliAPP 创始人 & 主力开发',
-          people: [
-            { name: '洛神赋', qq: '241898129' }
-          ]
+          name: 'miniz 3.1.2',
+          license: 'MIT',
+          notice: '用于校验并解压 miniapp 内置的 Rime 离线资源包。',
+          url: 'https://github.com/richgel999/miniz'
         },
         {
-          title: 'Cvi & Rka 深度适配与长期维护',
-          people: [
-            { name: '.', qq: '2779115061' },
-            { name: 'skylight', qq: '3505763475' }
-          ]
+          name: 'Boost 1.89.0',
+          license: 'Boost Software License 1.0',
+          notice: 'librime 静态依赖。',
+          url: 'https://www.boost.org/'
         },
         {
-          title: 'Android & Lvgl 深度适配与长期维护',
-          people: [
-            { name: 'Huhu', qq: '3778463774' },
-            { name: '洛神赋', qq: '241898129' }
-          ]
+          name: 'LevelDB',
+          license: 'BSD-3-Clause',
+          notice: 'librime 用户词典存储依赖；版本提交已锁定。',
+          url: 'https://github.com/google/leveldb'
         },
         {
-          title: '部分贡献列表',
-          people: [
-            { name: '小爱', qq: '1329253961', role: '文件搜索、视频播放自适应屏幕、小说自动翻页' },
-            { name: 'KillerZ', qq: '3115216193', role: '解决相机调用、视频播放等适配性难题' },
-            { name: '四夕', qq: '2815730361', role: '网易云贡献值 / 哔哩贡献者' },
-            { name: 'nval', qq: '1446153687', role: '离线浏览器开发者' },
-            { name: 'Eric', qq: '738301754', role: '旋转竖屏阅读器' }
-          ]
+          name: 'OpenCC',
+          license: 'Apache-2.0',
+          notice: 'librime 字形转换依赖；版本提交已锁定。',
+          url: 'https://github.com/BYVoid/OpenCC'
+        },
+        {
+          name: 'yaml-cpp',
+          license: 'MIT',
+          notice: 'librime 配置解析依赖；版本提交已锁定。',
+          url: 'https://github.com/jbeder/yaml-cpp'
+        },
+        {
+          name: 'marisa-trie',
+          license: 'BSD-2-Clause OR LGPL-2.1-or-later',
+          notice: 'librime/OpenCC 词典索引依赖；本项目采用兼容的 BSD-2-Clause 条款。',
+          url: 'https://github.com/s-yata/marisa-trie'
         }
       ]
     };
@@ -908,7 +1028,7 @@ export default {
   },
   onShow() {
     // ★ 每次进入设置页：已登录则刷新砂糖云账户信息（余额/积分/权限/昵称头像）
-    if (this.isLoggedIn && typeof this.fetchUserInfo === 'function') {
+    if (this.isLoggedIn && typeof this.fetchUserInfo === "function") {
       setTimeout(() => this.fetchUserInfo(), 300);
     }
   },
@@ -933,6 +1053,12 @@ export default {
           this.bridgeModule = M;
           this.shell = M.Shell || (M.default && M.default.Shell) || M;
           this.Dbase = M.Datas || M.Dbase || (M.default && (M.default.Datas || M.default.Dbase));
+
+          // 注入 bridge：终端权限判定与页面自身 Dbase/Shell 同源（见 permission.js）
+          try {
+            var permBridge = M.default ? M.default : M;
+            if (permBridge) setPermissionBridge(permBridge);
+          } catch (e) {}
 
           this.loadAdaptationConfigs();
           this.adbState = !!this.adaptationConfigs.adbSkipPassword;
@@ -982,9 +1108,9 @@ export default {
           this.userInfo = Object.assign({}, this.userInfo, saved);
           this.log('检测到本地账号密码，正在恢复登录...', '#FF9500');
           setTimeout(async () => {
-            const r = await this.refreshCookieBySavedLogin();
+            const newCookie = await this.refreshCookieBySavedLogin();
             this.loginRefreshLoading = false;
-            if (r && r.ok) this.fetchUserInfo(true);
+            if (newCookie) this.fetchUserInfo(true);
           }, 800);
         }
       } catch(e) {}
@@ -1016,17 +1142,10 @@ export default {
       } catch(e) {}
     },
 
-    /** 使用本地保存的账号密码刷新 cookie
-     *  返回 { ok, cookie, reason, msg }：
-     *  - ok=true                          刷新成功
-     *  - reason='auth'    服务器明确拒绝（账号或密码错误等）→ 才允许自动退出登录
-     *  - reason='network' 网络异常/响应不可读/桥不可用 → 不能当作登录失败
-     *  - reason='nocred'  本地无保存凭证，无法刷新
-     *  - reason='busy'    已有一次刷新在进行中
-     */
+    /** 使用本地保存的账号密码刷新 cookie */
     async refreshCookieBySavedLogin() {
-      if (this.loginRefreshLoading) return { ok: false, reason: 'busy' };
-      if (!this.bridgeModule || !this.bridgeModule.Fetch) return { ok: false, reason: 'network' };
+      if (this.loginRefreshLoading) return null;
+      if (!this.bridgeModule || !this.bridgeModule.Fetch) return null;
 
       let session = null;
       if (this.Dbase) {
@@ -1046,11 +1165,11 @@ export default {
 
       if (!savedId || !savedPw) {
         this.log('本地未找到可用账号密码，无法自动刷新登录', '#FF9500');
-        return { ok: false, reason: 'nocred' };
+        return null;
       }
 
       const account = savedId.replace('@qq.com', '').trim();
-      if (!account) return { ok: false, reason: 'nocred' };
+      if (!account) return null;
 
       this.loginRefreshLoading = true;
       this.log('检测到登录过期，正在自动刷新 cookie...', '#FF9500');
@@ -1079,25 +1198,16 @@ export default {
           this.isLoggedIn = true;
           this.saveLoginSession();
           this.log('cookie 已自动刷新', '#34C759');
-          return { ok: true, cookie: data.cookie };
+          return data.cookie;
         }
 
-        if (data) {
-          // 服务器有响应且明确拒绝 → 真正的登录失败
-          this.loginRefreshLoading = false;
-          this.log('自动刷新 cookie 失败: ' + ((data && data.msg) || '账号或密码错误'), '#FF3B30');
-          return { ok: false, reason: 'auth', msg: (data && data.msg) || '账号或密码错误' };
-        }
-
-        // 有响应但读不出内容（网关错误页等）→ 视为网络问题，不算登录失败
-        this.loginRefreshLoading = false;
-        this.log('自动刷新 cookie 响应异常（无法解析服务器返回），保留登录状态', '#FF9500');
-        return { ok: false, reason: 'network' };
+        this.log('自动刷新 cookie 失败: ' + ((data && data.msg) || '账号或密码错误'), '#FF3B30');
       } catch (e) {
-        this.loginRefreshLoading = false;
-        this.log('自动刷新 cookie 异常: ' + (e && e.message ? e.message : e), '#FF9500');
-        return { ok: false, reason: 'network' };
+        this.log('自动刷新 cookie 异常: ' + (e && e.message ? e.message : e), '#FF3B30');
       }
+
+      this.loginRefreshLoading = false;
+      return null;
     },
 
     /** 执行登录 */
@@ -1201,8 +1311,6 @@ export default {
 
             // ★ 立即拉取完整用户信息
             this.fetchUserInfo();
-            // ★ 登录后同步 chaty 登录账号（用新 cookie 重连）
-            this.syncChatyLoginCookie();
           } else if (data) {
             this.loginError = data.msg || '账号或密码错误';
             this.log('业务失败: ' + this.loginError, '#FF3B30');
@@ -1280,28 +1388,22 @@ export default {
         } else if (result && result.code === 0) {
           // 凭证失效（新 API 返回"请登录"等）→ 用本地账号密码自动刷新
           if (retriedAfterRefresh) {
-            // 已用新 cookie 重试过仍被拒：多为服务端抖动，保留登录态，交由下次验证
             this.loginRefreshLoading = false;
-            this.log('登录态仍被服务器拒绝，已保留本地登录（可手动退出重试）', '#FF9500');
-            return;
-          }
-
-          const r = await this.refreshCookieBySavedLogin();
-          this.loginRefreshLoading = false;
-          if (r && r.ok) {
-            this.fetchUserInfo(true);
-            return;
-          }
-
-          if (r && r.reason === 'auth') {
-            // 只有服务器明确拒绝凭证（账号或密码错误等）才自动退出登录
-            this.log('登录凭证已被服务器拒绝（' + (r.msg || '账号或密码错误') + '），自动退出登录', '#FF3B30');
+            this.log('cookie 已过期且刷新失败，自动退出登录', '#FF3B30');
             this.executeLogout();
             return;
           }
 
-          // 网络异常 / 无本地凭证 / 刷新进行中：不退出，保留登录态等待下次重试
-          this.log('自动刷新登录未完成（网络问题或缺少本地凭证），保留登录状态', '#FF9500');
+          const newCookie = await this.refreshCookieBySavedLogin();
+          if (newCookie) {
+            this.loginRefreshLoading = false;
+            this.fetchUserInfo(true);
+            return;
+          }
+
+          this.loginRefreshLoading = false;
+          this.log('cookie 已过期且刷新失败，自动退出登录', '#FF3B30');
+          this.executeLogout();
         } else {
           this.loginRefreshLoading = false;
           this.log('获取用户信息失败', '#FF9500');
@@ -1310,31 +1412,6 @@ export default {
         this.loginRefreshLoading = false;
         this.log('用户信息请求异常: ' + err, '#FF9500');
       });
-    },
-
-    /** 登录/退出后同步 chaty 登录账号：更新 chaty_ws_config 的 wsToken 并通知后台重连 */
-    syncChatyLoginCookie() {
-      try {
-        if (!this.Dbase) return;
-        var session = null;
-        try { session = this.Dbase.read('sys_login_session'); } catch (e) {}
-        var cookie = (session && session.cookie) ? String(session.cookie || '') : '';
-        var cfg = null;
-        try { cfg = this.Dbase.read('chaty_ws_config'); } catch (e) {}
-        cfg = (cfg && typeof cfg === 'object') ? cfg : {};
-        var newToken = cookie || cfg.transportMac || cfg.selfId || '';
-        if (String(cfg.wsToken || '') === newToken) return;
-        cfg.wsToken = newToken;
-        cfg.sugarAuth = !!cookie;
-        try { this.Dbase.write('chaty_ws_config', cfg); } catch (e) {}
-        // 通知后台常驻 chaty 引擎重连（desktop 持有）
-        if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.trigger === 'function') {
-          $falcon.trigger('chaty_bg_command', {
-            action: 'connect',
-            data: { wsUrl: cfg.wsUrl || '', wsToken: newToken, force: true }
-          });
-        }
-      } catch (e) {}
     },
 
     /** 确认退出登录 */
@@ -1348,8 +1425,6 @@ export default {
       this.loginForm = { id: '', pw: '' };
       this.showLogoutModal = false;
       this.clearLoginSession();
-      // ★ 退出后同步 chaty 登录账号（清除 cookie，回退本机身份）
-      this.syncChatyLoginCookie();
       this.log('已退出登录', '#FF9500');
     },
 
@@ -1365,16 +1440,16 @@ export default {
       try {
         let history = this.Dbase.read('tools_clipboard_history');
         if (!Array.isArray(history)) history = [];
-        
+
         const cookieStr = String(this.userInfo.cookie);
         const idx = history.indexOf(cookieStr);
         if (idx >= 0) history.splice(idx, 1);
         history.unshift(cookieStr);
-        
+
         if (history.length > 50) {
           history = history.slice(0, 50);
         }
-        
+
         this.Dbase.write('tools_clipboard_history', history);
         this.log('Cookie 已复制到软键盘剪切板', '#34C759');
       } catch (e) {
@@ -1507,6 +1582,7 @@ export default {
         this.adaptationConfigs.pageTestSecretEnabled = !!this.adaptationConfigs.pageTestSecretEnabled;
         this.adaptationConfigs.disableSystemWhitelist = !!this.adaptationConfigs.disableSystemWhitelist;
         this.adaptationConfigs.adbSkipPassword = !!this.adaptationConfigs.adbSkipPassword;
+        this.adaptationConfigs.enableLocalSocksProxy = !!this.adaptationConfigs.enableLocalSocksProxy;
         this.adaptationConfigs.developerPageUnlocked = !!this.adaptationConfigs.developerPageUnlocked;
         this.adaptationConfigs.useDesktopImageBackground = !!this.adaptationConfigs.useDesktopImageBackground;
         this.adaptationConfigs.desktopBackgroundImagePath = String(this.adaptationConfigs.desktopBackgroundImagePath || '').replace(/^file:\/\//, '');
@@ -1551,11 +1627,35 @@ export default {
 
     toggleAdaptationConfig(key, label) {
       if (!this.adaptationConfigs.hasOwnProperty(key)) return;
-      this.adaptationConfigs[key] = !this.adaptationConfigs[key];
+      const nextState = !this.adaptationConfigs[key];
+      // 终端权限：任何用户都可在开发者选项中授予自己终端能力（不再要求内测身份），
+      // 权限判定统一走 permission.js（超管 / enableShell），gate 按 terminal 作用域放行。
+      this.adaptationConfigs[key] = nextState;
       if (this.Dbase) {
         try { this.Dbase.write('sys_adaptation_configs', this.adaptationConfigs); } catch(e) {}
       }
-      this.log(label + '已' + (this.adaptationConfigs[key] ? '开启' : '关闭'), '#34C759');
+      this.log(label + '已' + (nextState ? '开启' : '关闭'), '#34C759');
+    },
+
+    adjustAvSync(delta) {
+      var cur = parseInt(this.adaptationConfigs.avSyncDelayMs, 10);
+      if (isNaN(cur)) cur = 0;
+      var next = cur + Number(delta || 0);
+      if (next > 2000) next = 2000;
+      if (next < -2000) next = -2000;
+      this.applyAvSync(next);
+    },
+
+    resetAvSync() {
+      this.applyAvSync(0);
+    },
+
+    applyAvSync(ms) {
+      this.adaptationConfigs.avSyncDelayMs = ms;
+      if (this.Dbase) {
+        try { this.Dbase.write('sys_adaptation_configs', this.adaptationConfigs); } catch(e) {}
+      }
+      this.log('音画同步补偿已设为 ' + ms + ' ms（重新开始播放后生效）', '#34C759');
     },
 
     toggleHidePasswordChangeEntry() {
@@ -1574,7 +1674,7 @@ export default {
     },
 
 
-    normalizeNetworkRouteMode() {
+    normalizeNetworkRouteMode(mode) {
       // 固定为重庆线路，其余线路仅作展示且不可切换
       return 'chongqing';
     },
@@ -1708,6 +1808,17 @@ export default {
       this.shell.exec(`sh -c 'chmod +x /userdisk/skip_re/skip_login.sh'`);
     },
 
+    toggleLocalSocksProxy() {
+      if (!this.bridgeReady || !this.shell) return;
+      const nextState = !this.adaptationConfigs.enableLocalSocksProxy;
+      this.adaptationConfigs.enableLocalSocksProxy = nextState;
+      // 只记录开关状态，不做全局 export：ALL_PROXY 仅在软件内的终端会话里注入，不影响系统其他进程
+      if (this.Dbase) {
+        try { this.Dbase.write('sys_adaptation_configs', this.adaptationConfigs); } catch(e) {}
+      }
+      this.log(nextState ? '异地组网代理已开启（仅终端会话生效）' : '异地组网代理已关闭', nextState ? '#34C759' : '#FF9500');
+    },
+
     toggleDisableSystemWhitelist() {
       if (!this.shell) {
         this.log('Shell 不可用，无法执行该操作', '#FF3B30');
@@ -1805,7 +1916,9 @@ export default {
           let jsonStr = res.body || res.data;
           if (!jsonStr && typeof res.text === 'function') jsonStr = await res.text();
           let json = typeof jsonStr === 'string' ? JSON.parse(jsonStr) : jsonStr;
-          let latestVer = json ? (isCvi ? json.version_cvi : json.version) : null;
+          // 运行时检测平台：CVI/CVIA 只看 version_cvi，RK 只看 version，避免跨平台提示
+          let platformNow = getDevicePlatformSync();
+          let latestVer = json ? (platformNow !== 'rk' ? (json.version_cvi || null) : (json.version || null)) : null;
           if (json && latestVer) {
             this.latestVersion = latestVer;
             if (this.isNewerVersion(this.latestVersion, this.currentVersion)) {
@@ -1855,7 +1968,8 @@ export default {
 
     startDownload() {
       if (!this.shell) return;
-      const fileName = isCvi ? `cvi_v${this.latestVersion}.amr` : `loli_v${this.latestVersion}.amr`;
+      const platform = getDevicePlatformSync();
+      const fileName = (platform === 'rk' ? 'rk_v' : 'cvi_v') + `${this.latestVersion}.amr`;
       const downloadUrl = createAppDownloadUrl(fileName);
       this.downloadSavedPath = `/userdisk/Favorite/${fileName}`;
       this.updateStep = 'downloading';
@@ -1877,6 +1991,19 @@ export default {
 
     startInstall() {
       if (!this.shell) return;
+      // 安装前最后防线：更新包必须属于本设备平台
+      const platform = getDevicePlatformSync();
+      const accepted = platform === 'rk' ? ['rk', 'loli'] : ['cvi', 'cvia'];
+      let pkgOk = false;
+      for (let i = 0; i < accepted.length; i++) {
+        if (platformMatches(this.downloadSavedPath, accepted[i])) { pkgOk = true; break; }
+      }
+      if (!pkgOk) {
+        this.updateStep = 'ready';
+        this.log(`更新包与当前平台（${platform}）不符，已取消安装`, '#FF3B30');
+        try { this.shell.exec(`rm -f "${this.downloadSavedPath}"`); } catch (e) {}
+        return;
+      }
       this.updateStep = 'installing';
       this.log('正在执行安装指令...', '#FF9500');
       try {
@@ -2228,7 +2355,11 @@ export default {
         initText = String(this.adaptationConfigs.desktopEntrySecret || '');
       }
 
-      const input = await openKeyboard(initText);
+      var keyboardOptions = { loadOptions: { inputMode: 'text' } };
+      if (mode === 'loginPw' || mode === 'desktopEntrySecret') keyboardOptions.loadOptions.inputMode = 'password';
+      else if (mode === 'desktopLyricOffset') keyboardOptions.loadOptions.inputMode = 'number';
+      else if (mode === 'loginId') keyboardOptions.loadOptions.inputMode = 'english';
+      const input = await openKeyboard(initText, keyboardOptions);
       if (input === null) return;
 
       if (mode === 'search') {
@@ -2236,18 +2367,26 @@ export default {
         this.log('搜索: ' + this.searchText, '#007aff');
         var raw = String(this.searchText || '').trim();
         this.tryRevealHiddenPasswordEntry(raw);
-        if (raw === '喵！' && !this.adaptationConfigs.developerPageUnlocked) {
+        // 开发者页解锁暗号：喵！（全角感叹号；md5 摘要设备端对比，明文注释供调试，编译后不进产物）
+        var meowOk = await verifyMd5Secret(raw, '03bdf18ef0b07f90011985a3b4485c31');
+        if (meowOk && !this.adaptationConfigs.developerPageUnlocked) {
           this.adaptationConfigs.developerPageUnlocked = true;
           if (this.Dbase) {
             try { this.Dbase.write('sys_adaptation_configs', this.adaptationConfigs); } catch(e) {}
           }
           this.log('开发者页面已永久解锁', '#34C759');
         }
-        if (raw === 'admin123456' || /^admin[0-9]{1,20}$/.test(raw)) {
-          var token = raw.replace(/^admin/, '') || '123456';
+        // 管理口令：admin123456（明文仅注释便于调试，编译后不进产物；设备端 md5sum 对比）
+        var adminOk = await verifyMd5Secret(raw, 'a66abb5684c45962d887564f08346e8d');
+        if (adminOk) {
+          var token = String(raw).replace(/^admin/i, '') || '123456';
           var falcon = this.$falcon || (typeof $falcon !== 'undefined' ? $falcon : null);
           if (falcon && typeof falcon.navTo === 'function') {
-            falcon.navTo('tools_admin', { token: token, from: 'tools_settings' });
+            var adminPayload = { token: token, from: 'tools_settings' };
+            // 管理页属于 admin 权限：领管理员令牌后跳转（navTo 守卫校验）
+            var adminTok = issueContextToken('admin');
+            if (adminTok) adminPayload.__gate = adminTok;
+            falcon.navTo('tools_admin', adminPayload);
           } else {
             this.log('无法打开管理页：$falcon.navTo 不可用', '#FF3B30');
           }
@@ -2310,17 +2449,17 @@ export default {
 /* ===== 左侧导航栏 ===== */
 .sidebar { width: 288px; height: 100%; }
 .sidebar-content { padding: 18px; padding-right: 9px; }
-.header-title { font-size: 25px; font-weight: bold; color: #ffffff; margin-bottom: 14px; }
-.search-bar { flex-direction: row; align-items: center; background-color: #1c1c1e; border-radius: 18px; padding: 9px 13px; margin-bottom: 14px; }
-.search-icon { width: 14px; height: 14px; margin-right: 6px; }
+.header-title { font-size: 25px; font-weight: bold; color: #ffffff; margin-bottom: 12px; }
+.search-bar { flex-direction: row; align-items: center; background-color: #1c1c1e; border-radius: 16px; padding: 9px 13px; margin-bottom: 12px; }
+.search-icon { width: 14px; height: 14px; margin-right: 8px; }
 .search-text { color: #8e8e93; font-size: 13px; }
 
 /* ===== 账号卡片（新增） ===== */
 .account-card {
   background-color: #1c1c1e;
-  border-radius: 18px;
+  border-radius: 16px;
   padding: 12px 14px;
-  margin-bottom: 14px;
+  margin-bottom: 12px;
 }
 .account-card:active {
   background-color: #2c2c2e;
@@ -2332,7 +2471,7 @@ export default {
 .account-avatar-placeholder {
   width: 36px;
   height: 36px;
-  border-radius: 18px;
+  border-radius: 16px;
   background-color: #39393d;
   align-items: center;
   justify-content: center;
@@ -2346,9 +2485,8 @@ export default {
 .account-avatar {
   width: 36px;
   height: 36px;
-  border-radius: 18px;
+  border-radius: 16px;
   margin-right: 12px;
-  object-fit: cover;
 }
 .account-info {
   flex: 1;
@@ -2369,21 +2507,19 @@ export default {
 .main-panel { flex: 1; height: 100%; }
 .main-content { padding: 18px; padding-left: 9px; padding-bottom: 36px; }
 .page { flex-direction: column; }
-.section-title { font-size: 13px; color: #8e8e93; margin-left: 13px; margin-bottom: 7px; margin-top: 9px; }
+.section-title { font-size: 13px; color: #8e8e93; margin-left: 12px; margin-bottom: 8px; margin-top: 8px; }
 
 /* ===== 通用卡片与列表项 ===== */
-.card { background-color: #1c1c1e; border-radius: 22px; overflow: hidden; }
+.card { background-color: #1c1c1e; border-radius: 20px; overflow: hidden; }
 .item { flex-direction: row; align-items: center; padding: 14px 16px; }
 .item:active { background-color: #2c2c2e; }
-.item-disabled { opacity: 0.45; }
-.item-disabled:active { background-color: #1c1c1e; }
-.icon-box { width: 28px; height: 28px; border-radius: 7px; align-items: center; justify-content: center; margin-right: 14px; }
+.icon-box { width: 28px; height: 28px; border-radius: 8px; align-items: center; justify-content: center; margin-right: 12px; }
 .icon-img { width: 16px; height: 16px; }
 .item-body { flex: 1; justify-content: center; }
 .item-title { font-size: 14px; color: #ffffff; }
-.item-subtitle { font-size: 11px; color: #8e8e93; margin-top: 3px; }
+.item-subtitle { font-size: 11px; color: #8e8e93; margin-top: 4px; }
 .divider { height: 1px; background-color: #222020; }
-.arrow { font-size: 18px; color: #555555; margin-left: 9px; }
+.arrow { font-size: 18px; color: #8e8e93; margin-left: 8px; }
 .status-text { font-size: 13px; color: #8e8e93; }
 .adapt-input-box {
   min-width: 70px;
@@ -2398,22 +2534,22 @@ export default {
   border-color: rgba(255, 255, 255, 0.08);
 }
 .adapt-input-text { font-size: 13px; color: #d1d1d6; }
-.mini-dot { width: 7px; height: 7px; border-radius: 3.5px; margin-left: 9px; }
-.badge { background-color: #007aff; padding-top: 3px; padding-bottom: 3px; padding-left: 7px; padding-right: 7px; border-radius: 11px; }
-.badge-text { font-size: 9px; color: #ffffff; font-weight: bold; }
-.badge-orange { background-color: rgba(255, 149, 0, 0.2); padding-top: 3px; padding-bottom: 3px; padding-left: 7px; padding-right: 7px; border-radius: 11px; }
-.badge-text-orange { font-size: 9px; color: #FF9500; font-weight: bold; }
+.mini-dot { width: 7px; height: 7px; border-radius: 3.5px; margin-left: 8px; }
+.badge { background-color: #007aff; padding-top: 3px; padding-bottom: 3px; padding-left: 7px; padding-right: 7px; border-radius: 12px; }
+.badge-text { font-size: 11px; color: #ffffff; font-weight: bold; }
+.badge-orange { background-color: rgba(255, 149, 0, 0.2); padding-top: 3px; padding-bottom: 3px; padding-left: 7px; padding-right: 7px; border-radius: 12px; }
+.badge-text-orange { font-size: 11px; color: #FF9500; font-weight: bold; }
 
 /* ===== 开关 Toggle ===== */
-.toggle { width: 40px; height: 22px; border-radius: 11px; justify-content: center; padding: 2px; transition-property: background-color; transition-duration: 0.2s; }
-.toggle-thumb { width: 18px; height: 18px; border-radius: 9px; background-color: #ffffff; transition-property: transform; transition-duration: 0.2s; }
+.toggle { width: 40px; height: 22px; border-radius: 12px; justify-content: center; padding: 2px; transition-property: background-color; transition-duration: 0.2s; }
+.toggle-thumb { width: 18px; height: 18px; border-radius: 8px; background-color: #ffffff; transition-property: transform; transition-duration: 0.2s; }
 
 /* ===== 日志列表 ===== */
 .log-empty { padding: 27px; align-items: center; }
 .log-empty-text { color: #8e8e93; font-size: 13px; }
 .log-item { flex-direction: row; align-items: center; padding: 11px 16px; }
 .log-time { font-size: 11px; color: #8e8e93; font-family: monospace; width: 58px; }
-.log-dot { width: 5px; height: 5px; border-radius: 2.5px; margin-right: 9px; }
+.log-dot { width: 5px; height: 5px; border-radius: 2.5px; margin-right: 8px; }
 .log-msg { font-size: 13px; flex: 1; lines: 1; text-overflow: ellipsis; }
 
 /* ===== 设备信息专属样式 ===== */
@@ -2424,15 +2560,15 @@ export default {
 .update-header { align-items: center; }
 .app-brand { font-size: 28px; font-weight: bold; color: #D0B0FF; margin-top: 54px; margin-bottom: 8px; }
 .app-version { font-size: 12px; color: #8e8e93; margin-bottom: 62px; }
-.update-status { padding-top: 8px; padding-bottom: 8px; padding-left: 18px; padding-right: 18px; background-color: #1c1c1e; border-radius: 16px; }
+.update-status { padding-top: 8px; padding-bottom: 8px; padding-left: 18px; padding-right: 18px; background-color: #1c1c1e; border-radius: 12px; }
 .status-txt { font-size: 13px; color: #8e8e93; }
-.update-btn { background-color: #2c2c2e; border-width: 1px; border-color: #48484a; border-style: solid; padding-top: 11px; padding-bottom: 11px; padding-left: 22px; padding-right: 22px; border-radius: 8px; box-shadow: 0px 4px 10px #000000; align-items: center; justify-content: center; }
+.update-btn { background-color: #2c2c2e; border-width: 1px; border-color: #8e8e93; border-style: solid; padding-top: 11px; padding-bottom: 11px; padding-left: 22px; padding-right: 22px; border-radius: 8px; box-shadow: 0px 4px 10px #000000; align-items: center; justify-content: center; }
 .update-btn:active { background-color: #3a3a3c; }
 .ready-btn { background-color: #34C759; border-color: #34C759; }
 .ready-btn:active { background-color: #248a3d; }
 .update-btn-txt { font-size: 12px; color: #d1d1d6; font-weight: bold; }
 .update-progress-box { align-items: center; width: 260px; }
-.progress-track { width: 260px; height: 6px; background-color: #2c2c2e; border-radius: 3px; margin-top: 10px; overflow: hidden; }
+.progress-track { width: 260px; height: 6px; background-color: #2c2c2e; border-radius: 4px; margin-top: 8px; overflow: hidden; }
 .progress-bar { height: 6px; background-color: #007aff; }
 .blink { opacity: 0.7; }
 .log-version-title { font-size: 15px; font-weight: bold; color: #ffffff; margin-bottom: 8px; }
@@ -2440,16 +2576,16 @@ export default {
 
 /* ===== 弹窗 ===== */
 .update-popup-overlay, .modal-overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(0, 0, 0, 0.7); justify-content: center; align-items: center; }
-.update-popup-card { width: 320px; background-color: #1c1c1e; border-radius: 20px; padding: 24px; align-items: center; border: 1px solid rgba(255, 255, 255, 0.1); }
+.update-popup-card { width: 320px; background-color: #1c1c1e; border-radius: 12px; padding: 24px; align-items: center; border-width: 1px; border-style: solid; border-color: rgba(255, 255, 255, 0.1); }
 .popup-title { color: #ffffff; font-size: 18px; font-weight: bold; margin-bottom: 12px; }
 .popup-desc { color: #8e8e93; font-size: 14px; text-align: center; margin-bottom: 24px; line-height: 20px; }
 .popup-actions { flex-direction: row; width: 100%; justify-content: space-between; }
 .popup-btn { flex: 1; text-align: center; padding: 12px 0; border-radius: 12px; font-size: 14px; font-weight: bold; }
-.btn-later { background-color: #2c2c2e; color: #ffffff; margin-right: 10px; }
+.btn-later { background-color: #2c2c2e; color: #ffffff; margin-right: 8px; }
 .btn-later:active { background-color: #3a3a3c; }
-.btn-now { background-color: #34C759; color: #ffffff; margin-left: 10px; }
+.btn-now { background-color: #34C759; color: #ffffff; margin-left: 8px; }
 .btn-now:active { opacity: 0.8; }
-.modal-select-card { width: 100%; border-radius: 16px; }
+.modal-select-card { width: 100%; border-radius: 12px; }
 
 /* ===== 登录页专属样式（新增） ===== */
 .login-hero {
@@ -2460,11 +2596,11 @@ export default {
 .login-logo-box {
   width: 52px;
   height: 52px;
-  border-radius: 26px;
+  border-radius: 24px;
   background-color: #007aff;
   align-items: center;
   justify-content: center;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
 .login-logo-text {
   font-size: 24px;
@@ -2483,7 +2619,7 @@ export default {
 }
 .login-input-display {
   font-size: 14px;
-  color: #555;
+  color: #777777;
   max-width: 200px;
   lines: 1;
   text-overflow: ellipsis;
@@ -2499,7 +2635,7 @@ export default {
   align-items: center;
   justify-content: center;
   background-color: #007aff;
-  border-radius: 22px;
+  border-radius: 20px;
 }
 .login-btn-item:active {
   opacity: 0.8;
@@ -2511,21 +2647,20 @@ export default {
 }
 .login-footer-hint {
   font-size: 11px;
-  color: #555;
+  color: #777777;
   text-align: center;
-  margin-top: 14px;
-}
-.login-register-hint {
-  font-size: 11px;
-  color: #7c6cf0;
-  text-align: center;
-  margin-top: 6px;
+  margin-top: 12px;
 }
 .profile-avatar-lg {
   width: 52px;
   height: 52px;
-  border-radius: 26px;
-  margin-bottom: 10px;
-  object-fit: cover;
+  border-radius: 24px;
+  margin-bottom: 8px;
 }
+
+/* auto-added press states */
+.search-bar:active { opacity: 0.65; }
+.modal-overlay:active { opacity: 0.65; }
+.update-popup-card:active { opacity: 0.65; }
+.popup-btn:active { opacity: 0.65; }
 </style>

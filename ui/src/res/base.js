@@ -79,12 +79,30 @@ export const NETWORK_ROUTE_OPTIONS = [
   { value: NETWORK_ROUTE_MODE_CHONGQING, label: NETWORK_ROUTE_CONFIG_MAP[NETWORK_ROUTE_MODE_CHONGQING].label }
 ];
 
+function getBridgeModule() {
+  var module = null;
+  try {
+    module = require('bridge');
+  } catch (e) {}
+  if (!module && typeof bridge !== 'undefined') {
+    module = bridge;
+  }
+  return module;
+}
+
+function getBridgeDbase() {
+  var module = getBridgeModule();
+  if (!module) return null;
+  return module.Datas || module.Dbase || (module.default && (module.default.Datas || module.default.Dbase)) || null;
+}
+
 function normalizeNetworkRouteMode() {
   // 固定为重庆线路，其余线路仅作展示且不可切换
   return NETWORK_ROUTE_MODE_CHONGQING;
 }
 
 function readStoredNetworkRouteMode() {
+  // 固定为重庆线路
   return NETWORK_ROUTE_MODE_CHONGQING;
 }
 
@@ -99,6 +117,8 @@ export const AUTH_API_BASE_URL = 'https://auth.loliyo.cc/api';
 export const APP_UPDATE_BASE_URL = 'https://sq.loliyo.cc/a/posc';
 export const APP_UPDATE_LEGACY_BASE_URL = 'https://sq.loliyc.com/a/posc';
 export const FILES_CLOUD_API_BASE_URL = 'http://192.168.1.66:8000';
+export const BEIJIN_API_URL = 'http://183.66.27.21:10024';
+export const AI_ASSIS_FALLBACK_API_BASE = 'https://stc.loliyc.com/v1';
 
 // Module API URLs
 export let BILI_API_URL = '';
@@ -113,8 +133,9 @@ export let IWARA_API_URL = '';
 
 // Chat / websocket URLs
 export let CHATY_API_URL = '';
-export let CHATY_AVATAR_URL = '';
+export const CHATY_AVATAR_URL = 'https://api.loliyc.com/avatar';
 export let CHATY_WS_URL = '';
+export const WUZIQ_WS_URL = 'ws://loli.tesbin.top:66/';
 
 export function normalizeChatyAvatarUrl(candidate) {
   var value = typeof candidate === 'string' ? candidate.trim() : '';
@@ -124,6 +145,7 @@ export function normalizeChatyAvatarUrl(candidate) {
   var authority = authorityMatch[1];
   if (authority.indexOf('@') >= 0 || authority.indexOf('..') >= 0) return '';
   if (!/^(?:\[[0-9a-f:.]+\]|[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?)(?::[0-9]{1,5})?$/i.test(authority)) return '';
+  if (/^https:\/\/103\.40\.14\.174(?::27447)?\/avatar(?:[/?#]|$)/i.test(value)) return '';
   return value;
 }
 
@@ -154,7 +176,7 @@ export const APP_VERSION_JSON_URL = joinUrl(APP_UPDATE_LEGACY_BASE_URL, '/versio
 
 function applyNetworkRouteConfig(mode) {
   var normalizedMode = normalizeNetworkRouteMode(mode);
-  var config = NETWORK_ROUTE_CONFIG_MAP[normalizedMode] || NETWORK_ROUTE_CONFIG_MAP[NETWORK_ROUTE_MODE_CHONGQING];
+  var config = NETWORK_ROUTE_CONFIG_MAP[normalizedMode] || NETWORK_ROUTE_CONFIG_MAP[NETWORK_ROUTE_MODE_DIRECT];
 
   ACTIVE_NETWORK_ROUTE_MODE = normalizedMode;
   API_BASE_URL = config.apiBaseUrl;
@@ -168,7 +190,6 @@ function applyNetworkRouteConfig(mode) {
   XVIDS_API_URL = API_BASE_URL;
   IWARA_API_URL = API_BASE_URL;
   CHATY_API_URL = API_BASE_URL;
-  CHATY_AVATAR_URL = joinUrl(API_BASE_URL, '/avatar');
   CHATY_WS_URL = config.chatyWsUrl;
 }
 
@@ -224,6 +245,10 @@ export function openKeyboard(defaultText, options) {
     function settle(handler, value) {
       if (settled) return;
       settled = true;
+      if (fallbackTimer) {
+        clearTimeout(fallbackTimer);
+        fallbackTimer = null;
+      }
       cleanup(handler);
       resolve(value);
     }
@@ -232,6 +257,14 @@ export function openKeyboard(defaultText, options) {
       var result = normalizeKeyboardResultPayload(event);
       settle(handler, result.value);
     };
+
+    // 键盘页事件丢失/页面未返回时兜底，避免调用方 await 永久挂起。
+    // 注意：此兜底一旦触发会 resolve(null) 并注销监听，而键盘页此时可能仍开着（用户正在输入）。
+    // 若窗口太短（如 30s），打字较久的人点「确认」时结果事件已无人接收，整段输入会静默丢失。
+    // 因此窗口放宽到 10 分钟：正常输入绝不会被截断，只有键盘页真正丢失时才兜底返回。
+    var fallbackTimer = setTimeout(function() {
+      settle(handler, null);
+    }, 600000);
 
     var session = {
       resolve: function(value) {
@@ -257,7 +290,7 @@ export function openKeyboard(defaultText, options) {
 export function pushDesktopNotification(ctx, msg) {
   if (!msg || !msg.title) return;
 
-  var dbase = (ctx && (ctx.$Dbase || ctx.$qqDbase || ctx.$chatyBgDbase || ctx.$qqBgDbase || ctx.$rcBgDbase)) || null;
+  var dbase = (ctx && (ctx.$Dbase || ctx.$qqDbase || ctx.$chatyBgDbase || ctx.$qqBgDbase)) || null;
   if (!dbase || typeof dbase.read !== 'function' || typeof dbase.write !== 'function') return;
 
   try {
@@ -311,7 +344,7 @@ export function pushDesktopNotification(ctx, msg) {
         message: nextMsg,
         allMessages: JSON.parse(JSON.stringify(messages)) // 深度拷贝，防止 Vue 响应式丢失
       };
-      
+
       try {
         if (typeof $falcon.trigger === 'function') {
           $falcon.trigger('desktop_notification_pushed', payload);
@@ -350,7 +383,7 @@ export function pushDesktopNotification(ctx, msg) {
  * 清除特定类型的桌面消息
  */
 export function clearDesktopNotifications(ctx, route) {
-  var dbase = (ctx && (ctx.$Dbase || ctx.$qqDbase || ctx.$chatyBgDbase || ctx.$qqBgDbase || ctx.$rcBgDbase)) || null;
+  var dbase = (ctx && (ctx.$Dbase || ctx.$qqDbase || ctx.$chatyBgDbase || ctx.$qqBgDbase)) || null;
   if (!dbase || typeof dbase.read !== 'function' || typeof dbase.write !== 'function') return;
 
   try {
@@ -365,7 +398,7 @@ export function clearDesktopNotifications(ctx, route) {
     }
 
     dbase.write('ob_desktop_messages', filtered);
-    
+
     if (typeof $falcon !== 'undefined') {
       var payload = { allMessages: filtered };
       try {

@@ -1,7 +1,5 @@
 <template>
   <div class="page">
-    <hole class="video-hole" />
-
     <div class="dark-overlay" v-if="isDarkMode && !showEndScreen" @click="onScreenTap"></div>
 
     <div class="loading-mask" v-if="loading">
@@ -97,6 +95,11 @@ export default {
       playStartTime: 0,
       hasReceivedFrame: false,
       errorCheckCount: 0,
+      // 本页契约：固定 fb0 渲染，Canvas 实验模式由 tools_video 页负责。
+      // 字段保留供 setUseCanvasPlayer(false) 显式下发，防止同进程内
+      // 先前 Canvas 页遗留的 native 开关状态串台。
+      useCanvasPlayer: false,
+      cacheBeforePlay: false,
     };
   },
 
@@ -111,6 +114,8 @@ export default {
     this.videoPath = this.getVideoPath();
     this.playVideoPath = this.videoPath;
     this.videoTitle = this.getVideoTitle();
+    var options = (this.$page && this.$page.loadOptions) || {};
+    this.totalDuration = Math.max(1, Number(options.durationMs) || 0);
     this.preparePlaybackPath();
     var self = this;
     setTimeout(function() { self.initVideoPlayer(); }, 300);
@@ -153,11 +158,33 @@ export default {
       return !this.isLocalVideoPath(this.videoPath);
     },
 
+    isBiliVideoUrl(path) {
+      if (!path || typeof path !== 'string') return false;
+      var url = path.toLowerCase();
+      return url.indexOf('bilibili.com') >= 0
+        || url.indexOf('bilivideo.com') >= 0
+        || url.indexOf('akamaized.net') >= 0
+        || url.indexOf('mountaintoys.cn') >= 0
+        || url.indexOf('hdslb.com') >= 0
+        || url.indexOf('os=mcdn') >= 0
+        || url.indexOf('bvc=vod') >= 0;
+    },
+
     buildLocalProxyPath(path) {
       if (!path || typeof path !== 'string') return path;
       try {
         var M = this.getBridgeModule();
         if (!M || !M.Video || typeof M.Video.getProxyUrl !== 'function') return path;
+        // B 站 CDN（含中转返回的 mountaintoys.cn 等第三方镜像）需要防盗链头，
+        // 否则上游直链返回 403、解码 0 帧。与 tools/video.vue 的 Canvas 路径保持一致。
+        if (this.isBiliVideoUrl(path)) {
+          return M.Video.getProxyUrl(
+            path,
+            'https://www.bilibili.com',
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36',
+            'https://www.bilibili.com'
+          );
+        }
         return M.Video.getProxyUrl(path);
       } catch (e) {}
       return path;
@@ -208,6 +235,42 @@ export default {
       this.playStartTime = Date.now();
       this.hasReceivedFrame = false;
       this.errorCheckCount = 0;
+
+      // 读取设置
+      var avSyncMs = 0;
+      try {
+        var M = this.getBridgeModule();
+        var Dbase = M && (M.Datas || M.Dbase);
+        if (Dbase && typeof Dbase.read === 'function') {
+          var configs = Dbase.read('sys_adaptation_configs');
+          if (configs && typeof configs === 'object') {
+            // Dedicated fb0 page: Canvas is handled by tools_video when opted in.
+            this.useCanvasPlayer = false;
+            this.cacheBeforePlay = !!configs.cacheBeforePlay;
+            // A/V 同步补偿：>0 延迟画面（声音慢/蓝牙），<0 延迟声音
+            avSyncMs = parseInt(configs.avSyncDelayMs, 10);
+            if (isNaN(avSyncMs)) avSyncMs = null;   // 未手动设置过 → 按输出设备取默认
+          }
+        }
+      } catch(e) {}
+
+      // 未手动设置过补偿量时取默认：音频端积压 = FIFO(32KB≈170ms) + aplay ALSA 缓冲
+      // (≈120ms)，A2DP 编码传输本身几乎不额外增加延迟，故蓝牙/扬声器用同一默认值。
+      // 宁少勿多：不足由用户在设置里继续加；过量会让声音反过来超前。
+      if (avSyncMs === null) {
+        avSyncMs = 300;
+      }
+
+      // 通用播放设置
+      if (typeof this.player.setUseCanvasPlayer === 'function') {
+        this.player.setUseCanvasPlayer(!!this.useCanvasPlayer);
+      }
+      if (typeof this.player.setCacheBeforePlay === 'function') {
+        this.player.setCacheBeforePlay(!!this.cacheBeforePlay);
+      }
+      if (typeof this.player.setAvSyncDelayMs === 'function') {
+        this.player.setAvSyncDelayMs(avSyncMs);
+      }
 
       // 设置独立音轨（DASH分离流）
       if (this.audioTrackUrl) {
@@ -455,40 +518,48 @@ export default {
 
 <style scoped>
 .page { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: #000000; }
-.video-hole { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 1; }
 
 .dark-overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(0,0,0,0.5); z-index: 5; }
 .loading-mask { position: absolute; top: 0; left: 0; right: 0; bottom: 0; justify-content: center; align-items: center; z-index: 100; }
-.loading-content { width: 120px; height: 90px; background-color: rgba(0,0,0,0.8); border-radius: 10px; justify-content: center; align-items: center; }
+.loading-content { width: 120px; height: 90px; background-color: rgba(0,0,0,0.8); border-radius: 8px; justify-content: center; align-items: center; }
 @keyframes spin {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
 }
 .loading-spinner { width: 24px; height: 24px; border-width: 3px; border-style: solid; border-color: #ffffff; border-top-color: transparent; border-radius: 12px; animation: spin 0.8s linear infinite; }
-.loading-text { color: #ffffff; font-size: 14px; margin-top: 10px; }
-.error-mask { position: absolute; top: 0; left: 0; right: 0; bottom: 0; justify-content: center; align-items: center; background-color: rgba(0,0,0,0.55); z-index: 120; padding-left: 18px; padding-right: 18px; }
-.error-content { width: 100%; height: 60%; background-color: rgba(0,0,0,0.92); border-radius: 12px; padding: 14px; }
-.error-title { color: #ffffff; font-size: 15px; font-weight: 600; margin-bottom: 10px; }
+.loading-text { color: #ffffff; font-size: 14px; margin-top: 12px; }
+.error-mask { position: absolute; top: 0; left: 0; right: 0; bottom: 0; justify-content: center; align-items: center; background-color: rgba(0,0,0,0.55); z-index: 120; padding-left: 20px; padding-right: 20px; }
+.error-content { width: 100%; height: 60%; background-color: rgba(0,0,0,0.92); border-radius: 12px; padding: 16px; }
+.error-title { color: #ffffff; font-size: 15px; font-weight: 600; margin-bottom: 12px; }
 .error-scroller { flex: 1; width: 100%; }
 .error-text { color: rgba(255,255,255,0.85); font-size: 11px; line-height: 16px; }
-.error-actions { height: 44px; flex-direction: row; justify-content: flex-end; align-items: center; margin-top: 10px; }
-.error-btn { color: #FF6699; font-size: 14px; padding-left: 14px; padding-right: 14px; }
+.error-actions { height: 44px; flex-direction: row; justify-content: flex-end; align-items: center; margin-top: 12px; }
+.error-btn { color: #FF6699; font-size: 14px; padding-left: 16px; padding-right: 16px; }
 .tap-area { position: absolute; top: 60px; bottom: 60px; left: 0; right: 0; z-index: 6; }
-.top-bar { position: absolute; top: 0; left: 0; right: 0; height: 60px; background-image: linear-gradient(to bottom, rgba(0,0,0,0.8), rgba(0,0,0,0)); flex-direction: row; align-items: center; justify-content: space-between; padding-top: 5px; z-index: 10; }
-.top-left { width: 40px; height: 60px; flex-direction: row; justify-content: flex-start; align-items: center; padding-left: 14px; flex-shrink: 0; }
+.top-bar { position: absolute; top: 0; left: 0; right: 0; height: 60px; background-image: linear-gradient(to bottom, rgba(0,0,0,0.8), rgba(0,0,0,0)); flex-direction: row; align-items: center; justify-content: space-between; padding-top: 4px; z-index: 10; }
+.top-left { width: 40px; height: 60px; flex-direction: row; justify-content: flex-start; align-items: center; padding-left: 16px; flex-shrink: 0; }
 .icon-wrapper { width: 30px; height: 30px; justify-content: center; align-items: center; }
 .back-icon { width: 18px; height: 18px; }
-.video-title { color: #ffffff; font-size: 15px; flex: 1; text-align: left; lines: 1; text-overflow: ellipsis; margin-left: 8px; margin-right: 10px; }
-.top-right { flex-direction: row; align-items: center; height: 60px; padding-right: 18px; flex-shrink: 0; }
-.jump-buttons { flex-direction: row; align-items: center; height: 60px; margin-right: 10px; }
-.jump-btn { height: 60px; justify-content: center; align-items: center; background-color: transparent; margin-left: 3px; padding-left: 8px; padding-right: 8px; }
+.video-title { color: #ffffff; font-size: 15px; flex: 1; text-align: left; lines: 1; text-overflow: ellipsis; margin-left: 8px; margin-right: 12px; }
+.top-right { flex-direction: row; align-items: center; height: 60px; padding-right: 20px; flex-shrink: 0; }
+.jump-buttons { flex-direction: row; align-items: center; height: 60px; margin-right: 12px; }
+.jump-btn { height: 60px; justify-content: center; align-items: center; background-color: transparent; margin-left: 4px; padding-left: 8px; padding-right: 8px; }
 .jump-text { color: #ffffff; font-size: 12px; }
 .action-btn { height: 60px; padding-left: 12px; padding-right: 12px; justify-content: center; align-items: center; }
 .action-text { font-size: 14px; }
-.bottom-bar { position: absolute; bottom: 0; left: 0; right: 0; height: 60px; background-image: linear-gradient(to top, rgba(0,0,0,0.8), rgba(0,0,0,0)); flex-direction: row; align-items: center; z-index: 10; padding-bottom: 10px; }
-.play-btn { width: 55px; height: 50px; flex-direction: row; justify-content: flex-start; align-items: center; padding-left: 18px; margin-right: 0; }
+.bottom-bar { position: absolute; bottom: 0; left: 0; right: 0; height: 60px; background-image: linear-gradient(to top, rgba(0,0,0,0.8), rgba(0,0,0,0)); flex-direction: row; align-items: center; z-index: 10; padding-bottom: 12px; }
+.play-btn { width: 55px; height: 50px; flex-direction: row; justify-content: flex-start; align-items: center; padding-left: 20px; margin-right: 0; }
 .play-icon-img { width: 24px; height: 24px; }
-.time-current { width: 42px; color: #dddddd; font-size: 12px; text-align: center; margin-left: 4px; margin-right: 6px; }
-.time-total { width: 68px; color: #dddddd; font-size: 12px; text-align: center; margin-left: 5px; padding-right: 18px; }
+.time-current { width: 42px; color: #dddddd; font-size: 12px; text-align: center; margin-left: 4px; margin-right: 8px; }
+.time-total { width: 68px; color: #dddddd; font-size: 12px; text-align: center; margin-left: 4px; padding-right: 20px; }
 .video-seekbar { flex: 1; height: 40px; }
+
+/* auto-added press states */
+.dark-overlay:active { opacity: 0.65; }
+.error-btn:active { opacity: 0.65; }
+.tap-area:active { opacity: 0.65; }
+.top-left:active { opacity: 0.65; }
+.jump-btn:active { opacity: 0.65; }
+.action-btn:active { opacity: 0.65; }
+.play-btn:active { opacity: 0.65; }
 </style>

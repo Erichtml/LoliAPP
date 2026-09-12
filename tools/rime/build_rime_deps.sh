@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Reproducible librime 1.16.1 dependency builder for LoliAPP.
-# Usage: build_rime_deps.sh host|x7|s6 [work-dir] [install-prefix]
+# Usage: build_rime_deps.sh host|x7|s6|rka [work-dir] [install-prefix]
 
 target="${1:-}"
 work_dir="${2:-/tmp/loliapp-rime-${target}}"
@@ -22,14 +22,14 @@ case "$target" in
     cxx_bin="${cross_prefix}g++"
     processor="aarch64"
     ;;
-  s6)
+  s6|rka)
     cross_prefix="${S6_CROSS_PREFIX:-/mnt/d/Doc/youdao/Toolchains/armv7/bin/arm-unknown-linux-gnueabihf-}"
     cc_bin="${cross_prefix}gcc"
     cxx_bin="${cross_prefix}g++"
     processor="arm"
     ;;
   *)
-    echo "usage: $0 host|x7|s6 [work-dir] [install-prefix]" >&2
+    echo "usage: $0 host|x7|s6|rka [work-dir] [install-prefix]" >&2
     exit 2
     ;;
 esac

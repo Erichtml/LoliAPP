@@ -56,11 +56,6 @@
 
 #include "Fetch/CurlRuntime.hpp"
 
-// ============================================================
-//  日志系统（带等级）
-// ============================================================
-static FILE*      g_logFp    = nullptr;
-static std::mutex g_logMtx;
 static std::mutex g_videoBridgeRegistryMutex;
 static std::unordered_set<VideoBridge*> g_videoBridgeRegistry;
 
@@ -68,70 +63,6 @@ static void arm_child_parent_death_sig() {
     prctl(PR_SET_PDEATHSIG, SIGKILL);
     if (getppid() == 1) _exit(1);
 }
-static int        g_logLevel = LOG_ERROR;
-
-static const char* levelStr(int lv) {
-    switch(lv) {
-        case LOG_NET:   return "N";
-        case LOG_DEBUG: return "D";
-        case LOG_INFO:  return "I";
-        case LOG_WARN:  return "W";
-        case LOG_ERROR: return "E";
-        default:        return "?";
-    }
-}
-
-void loli_log_init() {
-    std::lock_guard<std::mutex> lk(g_logMtx);
-    if (g_logFp) return;
-    ::system("mkdir -p /userdata/applog 2>/dev/null");
-    g_logFp = fopen("/userdata/applog/loli_s6_dev.txt", "a");
-    if (!g_logFp) {
-        fprintf(stderr, "[loli] 无法打开日志文件: %s\n", strerror(errno));
-    }
-    // 读持久化等级
-    FILE* lf = fopen("/userdata/applog/loglevel", "r");
-    if (lf) {
-        int saved = LOG_ERROR;
-        if (fscanf(lf, "%d", &saved) == 1 && saved >= 0 && saved <= 4)
-            g_logLevel = saved;
-        fclose(lf);
-    }
-    if (g_logFp) {
-        time_t t = time(nullptr);
-        char tb[64];
-        strftime(tb, sizeof(tb), "%Y-%m-%d %H:%M:%S", localtime(&t));
-        fprintf(g_logFp, "\n=== LoliAPP S6 启动 %s  日志等级=%d ===\n", tb, g_logLevel);
-        fflush(g_logFp);
-    }
-}
-
-void loli_log_l(int level, const char* fmt, ...) {
-    if (level < g_logLevel) return;
-    char buf[2048];
-    va_list ap;
-    va_start(ap, fmt);
-    vsnprintf(buf, sizeof(buf), fmt, ap);
-    va_end(ap);
-    std::lock_guard<std::mutex> lk(g_logMtx);
-    fprintf(stderr, "[%s] %s\n", levelStr(level), buf);
-    if (g_logFp) {
-        fprintf(g_logFp, "[%s] %s\n", levelStr(level), buf);
-        fflush(g_logFp);
-    }
-}
-
-void loli_set_log_level(int level) {
-    if (level < 0) level = 0;
-    if (level > 4) level = 4;
-    { std::lock_guard<std::mutex> lk(g_logMtx); g_logLevel = level; }
-    FILE* lf = fopen("/userdata/applog/loglevel", "w");
-    if (lf) { fprintf(lf, "%d\n", level); fclose(lf); }
-    LOG_E("[Log] 日志等级已设置为 %d (%s)", level, levelStr(level));
-}
-
-int loli_get_log_level() { return g_logLevel; }
-
 // ============================================================
 //  工具函数
 // ============================================================
@@ -672,7 +603,7 @@ bool VideoBridge::startCombinedProcess(const std::string& path, double seekSec) 
         setsid();
         close(STDIN_FILENO);
         // stderr → 日志文件（记录 ffmpeg 详细输出）
-        int lfd = open("/userdata/applog/loli_s6_dev.txt", O_WRONLY|O_CREAT|O_APPEND, 0644);
+        int lfd = open(LOLI_LOG_PATH, O_WRONLY|O_CREAT|O_APPEND, 0644);
         if (lfd >= 0) { dup2(lfd, STDERR_FILENO); close(lfd); }
         dup2(pfd[1], STDOUT_FILENO);
         close(pfd[0]); close(pfd[1]);
@@ -750,7 +681,7 @@ bool VideoBridge::startCombinedProcess(const std::string& path, double seekSec) 
         {
             char ebuf[256];
             int len = snprintf(ebuf, sizeof(ebuf), "[E] [Video] execvp ffmpeg 失败: %s\n", strerror(errno));
-            int fd = open("/userdata/applog/loli_s6_dev.txt", O_WRONLY | O_APPEND | O_CREAT, 0644);
+            int fd = open(LOLI_LOG_PATH, O_WRONLY | O_APPEND | O_CREAT, 0644);
             if (fd >= 0) { write(fd, ebuf, (size_t)len); close(fd); }
         }
         fprintf(stderr, "[Video] execvp ffmpeg 失败: %s\n", strerror(errno));
@@ -788,7 +719,7 @@ pid_t VideoBridge::spawnAudioConsumer(bool drain, const std::string& dev) {
         arm_child_parent_death_sig();
         setsid();
         close(STDIN_FILENO); close(STDOUT_FILENO);
-        int lfd = open("/userdata/applog/loli_s6_dev.txt", O_WRONLY|O_CREAT|O_APPEND, 0644);
+        int lfd = open(LOLI_LOG_PATH, O_WRONLY|O_CREAT|O_APPEND, 0644);
         if (lfd >= 0) { dup2(lfd, STDERR_FILENO); close(lfd); }
 
         if (drain) {
@@ -972,7 +903,7 @@ bool VideoBridge::restartAudioAtCurrentPosition(bool preservePauseState) {
         setsid();
         close(STDIN_FILENO);
         close(STDOUT_FILENO);
-        int lfd = open("/userdata/applog/loli_s6_dev.txt", O_WRONLY|O_CREAT|O_APPEND, 0644);
+        int lfd = open(LOLI_LOG_PATH, O_WRONLY|O_CREAT|O_APPEND, 0644);
         if (lfd >= 0) { dup2(lfd, STDERR_FILENO); close(lfd); }
 
         char ssArg[32] = {0};
@@ -994,7 +925,7 @@ bool VideoBridge::restartAudioAtCurrentPosition(bool preservePauseState) {
             if (r != 1.0)    { char b[32]; snprintf(b,sizeof(b),",atempo=%.3f",r); filter += b; }
         }
         cmd += "' -vn -af " + filter + " -c:a pcm_s16le -f s16le -ar 48000 -ac 2 -"
-               " 2>>/userdata/applog/loli_s6_dev.txt"
+               " 2>>" LOLI_LOG_PATH
                " | aplay -q -f S16_LE -r 48000 -c 2 -D '";
         cmd += dev;
         cmd += "' -";
@@ -1768,7 +1699,7 @@ void VideoBridge::stopRecord(JQUTIL_NS::JQFunctionInfo& info) {
     if (!chk) { VLOG_E("临时文件不存在: %s",recTmp_.c_str()); info.GetReturnValue().Set(JS_NewString(ctx,"")); return; }
     fclose(chk);
     char cmd[2048]; int ret;
-    snprintf(cmd,sizeof(cmd),"ffmpeg -y -i \"%s\" -ac 1 -ar %d \"%s\" 2>>/userdata/applog/loli_s6_dev.txt",
+    snprintf(cmd,sizeof(cmd),"ffmpeg -y -i \"%s\" -ac 1 -ar %d \"%s\" 2>>" LOLI_LOG_PATH,
              recTmp_.c_str(),recRate_,recPath_.c_str());
     ret=system(cmd);
     if (ret!=0) { char cmd2[2048]; snprintf(cmd2,sizeof(cmd2),"cp \"%s\" \"%s\"",recTmp_.c_str(),recPath_.c_str()); system(cmd2); }
@@ -1933,7 +1864,7 @@ void VideoBridge::playAudio(JQUTIL_NS::JQFunctionInfo& info) {
     if (pid==0) {
         arm_child_parent_death_sig();
         setsid(); close(STDIN_FILENO); close(STDOUT_FILENO);
-        int lfd=open("/userdata/applog/loli_s6_dev.txt",O_WRONLY|O_CREAT|O_APPEND,0644);
+        int lfd=open(LOLI_LOG_PATH,O_WRONLY|O_CREAT|O_APPEND,0644);
         if (lfd>=0) { dup2(lfd,STDERR_FILENO); close(lfd); }
     // ffmpeg 解码 → 重采样到48kHz → atempo(不变调变速) → s16le → aplay 播放
     std::string filter = "aresample=48000";
@@ -1946,7 +1877,7 @@ void VideoBridge::playAudio(JQUTIL_NS::JQFunctionInfo& info) {
         execlp("sh","sh","-c",
             (std::string("ffmpeg -nostdin -hide_banner -loglevel error -i '") + path +
              "' -vn -af " + filter + " -c:a pcm_s16le -f s16le -ar 48000 -ac 2 -"
-             " 2>>/userdata/applog/loli_s6_dev.txt"
+             " 2>>" LOLI_LOG_PATH
              " | aplay -q -f S16_LE -r 48000 -c 2 -D '" + dev + "' -").c_str(),
             (char*)nullptr);
         _exit(1);
@@ -2023,7 +1954,7 @@ void VideoBridge::setAudioVolume(JQUTIL_NS::JQFunctionInfo& info) {
     if (vol>2.0) vol=2.0;
     int pct=(int)(vol*100.0);
     char cmd[128];
-    snprintf(cmd,sizeof(cmd),"amixer -q sset Master %d%% 2>>/userdata/applog/loli_s6_dev.txt",pct);
+    snprintf(cmd,sizeof(cmd),"amixer -q sset Master %d%% 2>>" LOLI_LOG_PATH,pct);
     if (system(cmd)!=0) VLOG_W("amixer 失败，音量可能未生效");
     else VLOG_I("音量设置 %.2f (%d%%)",vol,pct);
 }

@@ -1,6 +1,6 @@
 <template>
   <div class="app">
-    
+
     <!-- 顶部：标题栏 -->
     <div class="header">
       <text class="title">软件更新</text>
@@ -44,7 +44,7 @@
           <text class="label">最新版本：</text>
           <text class="val">{{ latestVersion }}</text>
         </div>
-        
+
         <div class="btn-group">
           <div class="btn btn-purple" @click="startDownload('64')">
             <text class="btn-txt">下载 aarch64</text>
@@ -64,12 +64,12 @@
       <!-- ================= 状态5：准备安装 ================= -->
       <div v-if="step === 'ready'" class="center-col">
         <text class="status-text">已确认文件下载完成</text>
-        
+
         <div class="btn btn-green" @click="startInstall">
           <text class="btn-txt">立即安装软件</text>
         </div>
       </div>
-      
+
       <!-- ================= 状态6：安装中 ================= -->
       <div v-if="step === 'installing'" class="center-col">
          <text class="status-text blink">正在安装...</text>
@@ -93,9 +93,9 @@ import { nowVersion } from '../../res/version.js';
 export default {
   data() {
     return {
-      currentTabs: nowVersion || '0.1', 
+      currentTabs: nowVersion || '0.1',
       latestVersion: '',
-      step: 'checking', 
+      step: 'checking',
       downloadUrl: '', savedPath: '', downloadFileName: '',
       fakeProgress: 0, progressTimer: null,
       isError: false, errorMsg: '',
@@ -148,7 +148,7 @@ export default {
           this.fakeProgress = 100;
           const check = this.Shell.exec(`ls -l "${this.savedPath}"`);
           const out = (typeof check === 'object' ? check.output : check) || "";
-          if (out.indexOf(fileName) !== -1) { this.step = 'ready'; } 
+          if (out.indexOf(fileName) !== -1) { this.step = 'ready'; }
           else { this.error("文件未找到"); this.step = 'found'; }
         } catch(e) { this.error("下载出错"); this.step = 'found'; }
       }, 200);
@@ -156,7 +156,7 @@ export default {
     startInstall() {
       if (!this.Shell) return;
       this.step = 'installing';
-      try { this.Shell.exec(`miniapp_cli install "${this.savedPath}"`); } 
+      try { this.Shell.exec(`miniapp_cli install "${this.savedPath}"`); }
       catch(e) { this.step = 'ready'; this.error("安装指令失败"); }
     }
   }

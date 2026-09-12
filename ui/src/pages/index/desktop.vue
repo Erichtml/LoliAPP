@@ -7,18 +7,15 @@
     <image v-if="desktopImageBgEnabled && desktopImageBgSrc" class="desktop-image-bg" :src="desktopImageBgSrc" resize="cover" />
     <div v-if="desktopImageBgEnabled && desktopImageBgSrc" class="desktop-image-bg-overlay"></div>
     <slider class="desktop-slider" vertical="true" infinite="false" :index="sliderIndex" auto-play="false" :scrollable="!lockDesktop" show-indicators="false">
-      
+
       <!-- 第 1 页 -->
       <div class="page">
         <scroller class="apps-h-scroller" scroll-direction="horizontal" show-scrollbar="false" over-scroll="160" over-fling="160">
           <div class="h-app-list">
             <div class="calculator-card">
               <div class="calculator-inner">
-                <div class="sys-title-row">
-                  <text class="sys-title">计算器</text>
-                  <div class="pro-badge"><text class="pro-badge-txt">Pro</text></div>
-                </div>
-                <text class="sys-version">{{ appVersion }} by 小源赞助开发</text>
+                <text class="sys-title">计算器</text>
+                <text class="sys-version">当前版本 {{ appVersion }}</text>
                 <div class="btn-update" @click="checkUpdate(false)" v-if="updateStep === 'idle' || updateStep === 'ready'">
                   <text class="btn-update-txt">检查更新</text>
                 </div>
@@ -38,13 +35,10 @@
             <div class="h-app-item" @click="openApp('qq')"><image class="app-icon" :src="require('./src/res/desktop/qq2.png')" /><text class="app-label">笔上 QQ</text></div>
             <div class="h-app-item" @click="openApp('chaty')"><image class="app-icon" :src="require('./src/res/desktop/chaty1.png')" /><text class="app-label">Chaty</text></div>
             <div class="h-app-item" @click="openApp('bilibili')"><image class="app-icon" :src="require('./src/res/desktop/bili5.png')" /><text class="app-label">哔哩</text></div>
-            <div class="h-app-item" @click="openApp('novel')"><image class="app-icon" :src="require('./src/res/desktop/novel.png')" /><text class="app-label">小说</text></div>
-            <div class="h-app-item" @click="openApp('foods')"><image class="app-icon" :src="require('./src/res/desktop/meituan.icon.png')" /><text class="app-label">你的胆子真是肥嘟嘟的</text></div>
-            <div class="h-app-item" @click="openApp('rccws')"><image class="app-icon" :src="require('./src/res/desktop/yuanchengkongzhi.icon.png')" /><text class="app-label">CC 远程</text></div>
+            <div class="h-app-item" @click="openApp('fanqie')"><image class="app-icon" :src="require('./src/res/desktop/fanqie3.png')" /><text class="app-label">番茄</text></div>
             <div class="h-app-item" @click="openApp('wyyyy')"><image class="app-icon" :src="require('./src/res/desktop/wyyyy0.png')" /><text class="app-label">网易云</text></div>
-            <div class="h-app-item" @click="openApp('timetable')"><image class="app-icon" :src="require('./src/res/desktop/timetable1.png')" /><text class="app-label">课程表</text></div>
             <div class="h-app-item" @click="openApp('shop')"><image class="app-icon" :src="require('./src/res/desktop/shop2.png')" /><text class="app-label">应用商店</text></div>
-            <div class="h-app-item" @click="openApp('assis')"><image class="app-icon" :src="require('./src/res/desktop/assis0.png')" /><text class="app-label">笔上 Ai</text></div>
+            <div class="h-app-item" @click="openApp('assis')"><image class="app-icon" :src="require('./src/res/desktop/assis0.png')" /><text class="app-label">千问助手</text></div>
             <div class="h-app-item" @click="openApp('tools')"><image class="app-icon" :src="require('./src/res/desktop/tools0.png')" /><text class="app-label">工具箱</text></div>
             <div v-if="enableShell" class="h-app-item" @click="openApp('shell')"><image class="app-icon" :src="require('./src/res/desktop/shell1.png')" /><text class="app-label">终端</text></div>
             <div class="h-app-item" @click="openApp('camera')"><image class="app-icon" :src="require('./src/res/desktop/xj1.png')" /><text class="app-label">拍照</text></div>
@@ -77,9 +71,7 @@
               <div class="date-row">
                   <image v-if="chatyBgRunning" class="qq-status-icon" :src="require('./src/res/desktop/chaty1.png')" @click="openApp('chaty')" />
                 <image v-if="qqBgRunning" class="qq-status-icon" :src="require('./src/res/desktop/qq2.png')" @click="openApp('qq')" />
-                <image v-if="rccwsBgRunning" class="qq-status-icon" :src="require('./src/res/desktop/yuanchengkongzhi.icon.png')" @click="openApp('rccws')" />
                 <text class="date-text">{{ date }}</text>
-                <text v-if="nextClassText" class="next-class-text" @click="openApp('timetable')">{{ nextClassText }}</text>
               </div>
               <!-- ★ 砂糖云账户状态（自 settings 迁移，进入桌面自动验证登录） -->
               <div class="account-status-row" @click="openAccountPage">
@@ -357,17 +349,17 @@
       <div class="chaty-popup-overlay" :class="[globalNotificationClosing ? 'chaty-popup-overlay-closing' : '']" @click="dismissGlobalNotification"></div>
       <div class="chaty-popup-stage">
         <div class="chaty-popup-card" :class="[globalNotificationClosing ? 'chaty-popup-card-closing' : '', globalNotificationExpanded ? 'chaty-popup-card-expanded' : 'chaty-popup-card-compact']">
-          
+
           <!-- 胶囊模式 -->
           <div v-if="!globalNotificationExpanded" class="chaty-popup-compact" @click="expandGlobalNotification">
-            <image class="chaty-popup-compact-icon" :src="getIslandIcon(globalNotificationData)" />
+            <image class="chaty-popup-compact-icon" :src="globalNotificationData.avatarUrl || globalNotificationData.icon || require('./src/res/desktop/settings1.png')" />
             <text class="chaty-popup-compact-text">{{ shortNotificationText }}</text>
           </div>
 
           <!-- 展开模式 -->
           <div v-if="globalNotificationExpanded" class="chaty-popup-expanded">
             <div class="chaty-popup-head">
-              <image class="chaty-popup-icon" :src="getIslandIcon(globalNotificationData)" />
+              <image class="chaty-popup-icon" :src="globalNotificationData.avatarUrl || globalNotificationData.icon || require('./src/res/desktop/settings1.png')" />
               <text class="chaty-popup-app">{{ globalNotificationData.title || '系统通知' }}</text>
             </div>
             <text class="chaty-popup-title">{{ globalNotificationData.desc || '你有一条新的消息' }}</text>
@@ -390,7 +382,6 @@
 import { musicMixin } from '../../res/music.js';
 import { qqBgMixin } from '../../res/qqbot.js';
 import { chatyBgMixin } from '../../res/chaty.js';
-import { rccBgMixin } from '../../rccws.js';
 import { otherMixin } from '../../res/other.js';
 import { playlistMixin } from '../../res/playlist.js';
 import {
@@ -400,25 +391,22 @@ import {
   writeDesktopRuntimeStatus
 } from '../../res/activity-status.js';
 import { APP_VERSION2_URL, AUTH_GET_URL, AUTH_LOGIN_URL, createAppDownloadUrl, openKeyboard } from '../../res/base.js';
-import { nowVersion, isCvi } from '../../res/version.js';
-import { TT_DB_KEY, ttNormalize, ttDesktopText } from '../../res/timetable.js';
+import { nowVersion } from '../../res/version.js';
+import { getDevice } from '../../res/platform.js';
 
 // Dbase.appendLog 是同步落盘（ensure_directory + fopen/fwrite/fclose），排查启动耗时才打开
 const DESKTOP_TRACE = false;
 
 export default {
   name: 'desktop',
-  mixins: [musicMixin, qqBgMixin, chatyBgMixin, rccBgMixin, otherMixin, playlistMixin],
-  
+  mixins: [musicMixin, qqBgMixin, chatyBgMixin, otherMixin, playlistMixin],
+
   data() {
     return {
       appVersion: nowVersion || 'V1.2.0',
-      // rccws 通知头像：.js 模块里 require png 打包器不解析（rccws.js 里
-      // 曾静默失败 → 桌面消息橙色色块 / 灵动岛设置图标），页面注入给 mixin
-      rcIconUrl: require('./src/res/desktop/yuanchengkongzhi.icon.png'),
       desktopMessages: [],
-      time: '12:00', 
-      date: '10 月 24 日 星期四', 
+      time: '12:00',
+      date: '10 月 24 日 星期四',
       timer: null,
       Shell: null,
       desktopLyricOffsetSeconds: 2,
@@ -430,7 +418,6 @@ export default {
       keepChatyEngineAlive: true,
 
       latestVersion: '',
-      nextClassText: '',
       updateStep: 'idle',
       updateProgress: 0,
       dlHandle: null,
@@ -533,10 +520,6 @@ export default {
     chatyBgRunning() {
       return this.chatyBgEnabled === true && this.chatyBgConnected === true;
     },
-    // CC 远程后台引擎在跑：桌面时钟旁挂图标，点击直达
-    rccwsBgRunning() {
-      return this.rcBgEnabled === true && this.rcBgConnected === true;
-    },
     blurredBgImage() {
       var cover = this.nowPlaying.cover || 'https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?q=80&w=1000&auto=format&fit=crop';
       return 'https://api.loliyc.com/blur?radius=200&url=' + encodeURIComponent(cover);
@@ -601,7 +584,7 @@ export default {
       });
     });
   },
-  
+
     beforeDestroy() {
     if (this.timer) clearInterval(this.timer);
     if (this.updateTimer) clearInterval(this.updateTimer);
@@ -609,7 +592,7 @@ export default {
     this.stopDlPoll();
     this.clearStartupTimers();
     this.stopDesktopStatusMonitor();
-    
+
     if (typeof $falcon !== 'undefined') {
       if (this._musicCommandBound) $falcon.off('music_command', this._musicCommandBound);
       if (this._notificationPushedBound) $falcon.off('desktop_notification_pushed', this._notificationPushedBound);
@@ -618,7 +601,7 @@ export default {
 
     writeDesktopRuntimeStatus(this, null);
   },
-  
+
   methods: {
     getEventValue(e) {
       if (typeof e === 'number') return e;
@@ -649,19 +632,12 @@ export default {
       if (/^(https?:\/\/|file:\/\/|data:image\/)/i.test(iconUrl)) return iconUrl;
       if (route === 'chaty') return require('./src/res/desktop/chaty1.png');
       if (route === 'qq') return require('./src/res/desktop/qq2.png');
-      // rccws1.png 实为 QQ 企鹅图（复制错的历史文件）：CC 远程用本 App 图标
-      if (route === 'rccws') return require('./src/res/desktop/yuanchengkongzhi.icon.png');
       if (route === 'bilibili') return require('./src/res/desktop/bili5.png');
       return require('./src/res/desktop/settings1.png');
     },
     onShow() {
       this.logDesktopTrace('page_on_show');
       clearDesktopActivity(this);
-      // 课程表改完回桌面立即刷新「下一节课」徽标（不等分钟翻转）
-      if (typeof this.refreshNextClass === 'function') {
-        this._ttMinuteKey = null;
-        this.refreshNextClass(new Date());
-      }
       // A directly opened Chaty page may temporarily own the singleton native
       // engine. Rebind the normal desktop background controller when returning.
       if (this.chatyBgEnabled && !this.chatyBgConnected && !this._chatyBgConnecting && this.initChatyBackground) {
@@ -819,24 +795,6 @@ export default {
       this.time = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
       var weekDays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
       this.date = (now.getMonth() + 1) + '月' + now.getDate() + '日 ' + weekDays[now.getDay()];
-      // 课程表徽标：时钟每秒跑，徽标分钟级才变——按分钟节流，读库也只在分钟翻转时做
-      var minuteKey = now.getHours() * 60 + now.getMinutes();
-      if (this._ttMinuteKey !== minuteKey) {
-        this._ttMinuteKey = minuteKey;
-        this.refreshNextClass(now);
-      }
-    },
-
-    /** 桌面「下一节课」徽标（与课程表 app 共享 Dbase 数据） */
-    refreshNextClass(now) {
-      var raw = null;
-      try {
-        if (this.$Dbase && typeof this.$Dbase.read === 'function') raw = this.$Dbase.read(TT_DB_KEY);
-      } catch (e) {}
-      if (!raw || typeof raw !== 'object') { this.nextClassText = ''; return; }
-      try {
-        this.nextClassText = ttDesktopText(ttNormalize(raw), now || new Date());
-      } catch (e) { this.nextClassText = ''; }
     },
 
     onCoverClick() {
@@ -1018,13 +976,12 @@ export default {
         }
       }
       markDesktopActivity(this, type);
-      var routes = { 
-        'files': 'tools_files', 'qq': 'apps_qqbot', 'claude': 'apps_chats', 'chaty': 'apps_chaty', 
-        'music': 'apps_music', 'bilibili': 'apps_bilis', 'shop': 'apps_shop', 'camera': 'tools_camera', 
+      var routes = {
+        'files': 'tools_files', 'qq': 'apps_qqbot', 'claude': 'apps_chats', 'chaty': 'apps_chaty',
+        'music': 'apps_music', 'bilibili': 'apps_bilis', 'shop': 'apps_shop', 'camera': 'tools_camera',
         'comic': 'apps_comic', 'browser': 'apps_webui', 'assis': 'apps_assis', 'wyyyy': 'apps_wyyyy',
-        'gallery': 'tools_gallery', 'settings': 'tools_settings',
-        'tools': 'apps_tools', 'shell': 'tools_shell', 'onion': 'apps_onion',
-        'rccws': 'apps_rccws', 'foods': 'apps_foods', 'novel': 'apps_novel', 'timetable': 'apps_timetable'
+        'gallery': 'tools_gallery', 'settings': 'tools_settings', 'fanqie': 'apps_fanqie',
+        'tools': 'apps_tools', 'shell': 'tools_shell', 'onion': 'apps_onion'
       };
       if (routes[type] && typeof $falcon !== 'undefined') {
         if (type === 'qq' && this.clearQQDesktopMessages) {
@@ -1032,9 +989,6 @@ export default {
         }
         if (type === 'chaty' && this.clearChatyDesktopMessages) {
           this.clearChatyDesktopMessages();
-        }
-        if (type === 'rccws' && this.clearRccwsDesktopMessages) {
-          this.clearRccwsDesktopMessages();
         }
         if (type === 'bilibili' && this.clearBiliDesktopMessages) {
           this.clearBiliDesktopMessages();
@@ -1091,9 +1045,9 @@ export default {
           this.logDesktopTrace('login', '检测到本地账号密码，正在恢复登录...');
           var self2 = this;
           setTimeout(async function() {
-            var r = await self2.refreshCookieBySavedLogin();
+            var newCookie = await self2.refreshCookieBySavedLogin();
             self2.loginRefreshLoading = false;
-            if (r && r.ok) self2.fetchUserInfo(true);
+            if (newCookie) self2.fetchUserInfo(true);
           }, 800);
         }
       } catch (e) {}
@@ -1143,13 +1097,10 @@ export default {
       this.logDesktopTrace('login', '已退出登录');
     },
 
-    /** 使用本地保存的账号密码刷新 cookie
-     *  返回 { ok, cookie, reason, msg }：reason='auth'=服务器明确拒绝（才允许自动退出登录）；
-     *  'network'=网络异常/响应不可读/桥不可用；'nocred'=本地无保存凭证；'busy'=已在刷新中
-     */
+    /** 使用本地保存的账号密码刷新 cookie */
     async refreshCookieBySavedLogin() {
-      if (this.loginRefreshLoading) return { ok: false, reason: 'busy' };
-      if (!this.$Fetch || typeof this.$Fetch.fetch !== 'function') return { ok: false, reason: 'network' };
+      if (this.loginRefreshLoading) return null;
+      if (!this.$Fetch || typeof this.$Fetch.fetch !== 'function') return null;
 
       var session = null;
       if (this.$Dbase && typeof this.$Dbase.read === 'function') {
@@ -1169,11 +1120,11 @@ export default {
 
       if (!savedId || !savedPw) {
         this.logDesktopTrace('login', '本地未找到可用账号密码，无法自动刷新登录');
-        return { ok: false, reason: 'nocred' };
+        return null;
       }
 
       var account = savedId.replace('@qq.com', '').trim();
-      if (!account) return { ok: false, reason: 'nocred' };
+      if (!account) return null;
 
       this.loginRefreshLoading = true;
       this.logDesktopTrace('login', '检测到登录过期，正在自动刷新 cookie...');
@@ -1202,25 +1153,16 @@ export default {
           this.isLoggedIn = true;
           this.saveLoginSession();
           this.logDesktopTrace('login', 'cookie 已自动刷新');
-          return { ok: true, cookie: data.cookie };
+          return data.cookie;
         }
 
-        if (data) {
-          // 服务器有响应且明确拒绝 → 真正的登录失败
-          this.loginRefreshLoading = false;
-          this.logDesktopTrace('login', '自动刷新 cookie 失败: ' + ((data && data.msg) || '账号或密码错误'));
-          return { ok: false, reason: 'auth', msg: (data && data.msg) || '账号或密码错误' };
-        }
-
-        // 有响应但读不出内容（网关错误页等）→ 视为网络问题，不算登录失败
-        this.loginRefreshLoading = false;
-        this.logDesktopTrace('login', '自动刷新 cookie 响应异常（无法解析服务器返回），保留登录状态');
-        return { ok: false, reason: 'network' };
+        this.logDesktopTrace('login', '自动刷新 cookie 失败: ' + ((data && data.msg) || '账号或密码错误'));
       } catch (e) {
-        this.loginRefreshLoading = false;
         this.logDesktopTrace('login', '自动刷新 cookie 异常: ' + (e && e.message ? e.message : e));
-        return { ok: false, reason: 'network' };
       }
+
+      this.loginRefreshLoading = false;
+      return null;
     },
 
     /** 拉取用户信息；cookie 过期时自动刷新并重试 */
@@ -1274,22 +1216,16 @@ export default {
             return;
           }
 
-          var r = await this.refreshCookieBySavedLogin();
-          this.loginRefreshLoading = false;
-          if (r && r.ok) {
+          var newCookie = await this.refreshCookieBySavedLogin();
+          if (newCookie) {
+            this.loginRefreshLoading = false;
             this.fetchUserInfo(true);
             return;
           }
 
-          if (r && r.reason === 'auth') {
-            // 只有服务器明确拒绝凭证（账号或密码错误等）才自动退出登录
-            this.logDesktopTrace('login', '登录凭证已被服务器拒绝（' + (r.msg || '账号或密码错误') + '），自动退出登录');
-            this.executeLogout();
-            return;
-          }
-
-          // 网络异常 / 无本地凭证 / 刷新进行中：不退出，保留登录态等待下次重试
-          this.logDesktopTrace('login', '自动刷新登录未完成（网络问题或缺少本地凭证），保留登录状态');
+          this.loginRefreshLoading = false;
+          this.logDesktopTrace('login', 'cookie 已过期且刷新失败，自动退出登录');
+          this.executeLogout();
         } else {
           this.loginRefreshLoading = false;
         }
@@ -1349,11 +1285,6 @@ export default {
         this.logDesktopTrace('initChatyBackground_begin');
         this.initChatyBackground(M);
         this.logDesktopTrace('initChatyBackground_end');
-      }
-      if (this.initRccwsBackground) {
-        this.logDesktopTrace('initRccwsBackground_begin');
-        this.initRccwsBackground(M);
-        this.logDesktopTrace('initRccwsBackground_end');
       }
       if (this.initOther) {
         this.logDesktopTrace('initOther_begin');
@@ -1542,12 +1473,12 @@ export default {
               if (self.audioPosition >= durationMs - 2000) shouldAutoNext = true;
             }
             if (lastPlayingState && lastPosition > 10000) shouldAutoNext = true;
-            
+
             if (shouldAutoNext) {
               self.audioPlaying = false; lastPosition = 0; lastPlayingState = false;
               self.stopAudioInfoPolling(); self.handleAutoNext();
-            } else { 
-              self.audioPlaying = false; lastPlayingState = false; 
+            } else {
+              self.audioPlaying = false; lastPlayingState = false;
             }
           }
         }
@@ -1622,7 +1553,7 @@ export default {
       }
       this.updateStep = 'checking';
       var self = this;
-      
+
       this.$Fetch.fetch(APP_VERSION2_URL, { method: 'GET', timeout: 5000 })
         .then(function(res) {
           self.logDesktopTrace('checkUpdate_fetch_resolved', 'ok=' + (!!(res && res.ok)));
@@ -1630,7 +1561,7 @@ export default {
             var jsonStr = res.body || res.data;
             if (!jsonStr && typeof res.text === 'function') jsonStr = res.text();
             var json = typeof jsonStr === 'string' ? JSON.parse(jsonStr) : jsonStr;
-            var latestVer = json ? (isCvi ? json.version_cvi : json.version) : null;
+            var latestVer = json ? (getDevice().platform !== 'rk' ? json.version_cvi : json.version) : null;
             if (json && latestVer) {
               if (self.isNewerVersion(latestVer, self.appVersion)) {
                 self.latestVersion = latestVer;
@@ -1677,7 +1608,7 @@ export default {
         }
         this.updateStep = 'downloading';
         this.updateProgress = 0;
-        var fileName = (isCvi ? 'cvi_v' : 'loli_v') + this.latestVersion + '.amr';
+        var fileName = (getDevice().platform !== 'rk' ? 'cvi_v' : 'loli_v') + this.latestVersion + '.amr';
         var downloadUrl = createAppDownloadUrl(fileName);
         this.downloadSavedPath = '/userdisk/Favorite/' + fileName;
         var self = this;
@@ -1716,7 +1647,7 @@ export default {
       }
       this.updateStep = 'downloading';
       this.updateProgress = 0;
-      var fileName = (isCvi ? 'cvi_v' : 'loli_v') + this.latestVersion + '.amr';
+      var fileName = (getDevice().platform !== 'rk' ? 'cvi_v' : 'loli_v') + this.latestVersion + '.amr';
       var downloadUrl = createAppDownloadUrl(fileName);
       this.downloadSavedPath = '/userdisk/Favorite/' + fileName;
       var self = this;
@@ -1823,31 +1754,10 @@ export default {
       try {
         var saved = this.$Dbase.read('ob_desktop_messages');
         if (Array.isArray(saved)) {
-          this.desktopMessages = this.healDesktopMessageIcons(saved);
+          this.desktopMessages = saved;
         }
       } catch (e) {}
       this.logDesktopTrace('desktop_messages_loaded', 'count=' + ((this.desktopMessages && this.desktopMessages.length) || 0));
-    },
-    // 旧版本推送没带 avatarUrl（rccws.js 里 .js 模块 require png 失败成空串，
-    // 消息卡退化成 color 色块）：载入时按 route 补上本 App 图标并回写，
-    // 不用等下一次推送才治好
-    healDesktopMessageIcons(list) {
-      var icon = this.rcIconUrl;
-      var healed = false;
-      var out = [];
-      for (var i = 0; i < list.length; i++) {
-        var m = list[i] || {};
-        if (m.route === 'rccws' && !(typeof m.avatarUrl === 'string' && m.avatarUrl) && icon) {
-          out.push(Object.assign({}, m, { avatarUrl: icon }));
-          healed = true;
-        } else {
-          out.push(m);
-        }
-      }
-      if (healed) {
-        try { this.$Dbase.write('ob_desktop_messages', out); } catch (e) {}
-      }
-      return out;
     },
 
     handleNotificationPushed(payload) {
@@ -1994,23 +1904,20 @@ export default {
 
 .apps-h-scroller { width: 100%; height: 100%; flex-direction: row; }
 .h-app-list { flex-direction: row; align-items: center; height: 100%; padding: 0 30px; }
-.calculator-card { width: 200px; height: 200px; margin-right: 50px; background-color: #7c3aed; border-radius: 24px; padding: 4px; }
-.calculator-inner { flex: 1; justify-content: center; align-items: flex-start; padding: 24px; }
-.sys-title { color: #ffffff; font-size: 24px; font-weight: bold; }
-.sys-title-row { flex-direction: row; align-items: center; margin-bottom: 8px; }
-.pro-badge { background-color: #ffe9b0; border-radius: 14px; padding: 2px 10px; margin-left: 10px; }
-.pro-badge-txt { color: #4a1d96; font-size: 13px; font-weight: bold; }
-.sys-version { color: rgba(255, 255, 255, 0.7); font-size: 12px; margin-bottom: 24px; }
-.btn-update { background-color: rgba(255, 255, 255, 0.2); padding: 8px 20px; border-radius: 16px; border-width: 1px; border-color: rgba(255, 255, 255, 0.5); }
+.calculator-card { width: 160px; height: 160px; margin-right: 40px; background-color: #7c3aed; border-radius: 20px; padding: 4px; }
+.calculator-inner { flex: 1; justify-content: center; align-items: flex-start; padding: 18px; }
+.sys-title { color: #ffffff; font-size: 19px; font-weight: bold; margin-bottom: 6px; }
+.sys-version { color: rgba(255, 255, 255, 0.7); font-size: 12px; margin-bottom: 18px; }
+.btn-update { background-color: rgba(255, 255, 255, 0.2); padding: 6px 16px; border-radius: 13px; border-width: 1px; border-color: rgba(255, 255, 255, 0.5); }
 .btn-update:active { opacity: 0.6; }
-.btn-update-txt { color: #ffffff; font-size: 13px; font-weight: bold; }
+.btn-update-txt { color: #ffffff; font-size: 12px; font-weight: bold; }
 .update-progress-box { width: 100%; align-items: flex-start; }
 .progress-txt { color: #ffffff; font-size: 12px; margin-bottom: 6px; font-weight: bold; }
 .progress-track { width: 100%; height: 6px; background-color: rgba(0,0,0,0.3); border-radius: 3px; overflow: hidden; }
-.h-app-item { width: 140px; height: 180px; justify-content: center; align-items: center; margin-right: 16px;  transform: scale(1); transition: transform 200ms ease; }
+.h-app-item { width: 112px; height: 144px; justify-content: center; align-items: center; margin-right: 14px;  transform: scale(1); transition: transform 200ms ease; }
 .h-app-item:active { opacity: 0.8; transform: scale(0.92); }
-.app-icon { width: 120px; height: 120px; margin-bottom: 12px; border-radius: 18px; object-fit: cover; }
-.app-label { color: #e2e8f0; font-size: 14px; }
+.app-icon { width: 96px; height: 96px; margin-bottom: 10px; border-radius: 14px; object-fit: cover; }
+.app-label { color: #e2e8f0; font-size: 13px; }
 
 .screen2-container { flex-direction: row; width: 100%; height: 100%; padding: 0; }
 .messages-section { flex: 1; margin: 0; padding-top: 20px; margin-left: 30px; }
@@ -2035,7 +1942,6 @@ export default {
 .qq-status-icon { width: 22px; height: 22px; border-radius: 5px; margin-right: 10px; }
 .qq-status-icon:active { opacity: 0.6; }
 .date-text { color: #64748b; font-size: 22px; letter-spacing: 1px; text-align: right; }
-.next-class-text { color: #c4b5fd; font-size: 22px; margin-left: 14px; text-align: right; font-weight: bold; }
 .account-status-row { flex-direction: row; align-items: center; justify-content: flex-end; margin-top: 14px; }
 .account-status-avatar { width: 28px; height: 28px; border-radius: 14px; margin-right: 8px; }
 .account-status-avatar-fallback { background-color: rgba(139, 92, 246, 0.35); align-items: center; justify-content: center; }
@@ -2046,34 +1952,40 @@ export default {
 .media-card { width: 100%; height: 100%; background-color: #0a0a0a; position: relative; overflow: hidden; border-radius: 18px; }
 .bg-image { position: absolute; top: 0; left: 0; right: 0; bottom: 0; }
 .bg-overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(0, 0, 0, 0.2); }
-.media-content { flex: 1; flex-direction: row; padding: 30px 40px; }
+/* 纵向预算：见 res/screen.js —— X5 designHeight()=203、936 族=191、S6=260。
+   播控页的固定内容（封面 + 进度区 + 控件区 + 上下 padding）必须 ≤191，
+   否则 overflow:hidden 会把最底部的播放控件整块裁掉（X5 上就看不到播放/暂停/上下首）。 */
+.media-content { flex: 1; flex-direction: row; padding: 18px 32px; }
 .media-left { flex: 1.2; flex-direction: column; justify-content: space-between; border-right-width: 1px; border-right-color: rgba(255, 255, 255, 0.1); padding-right: 32px; }
 .info-area { flex-direction: row; align-items: center; }
-.cover { width: 80px; height: 80px; border-radius: 14px; margin-right: 20px; background-color: #1a1a1a; }
-.song-title { color: #f8fafc; font-size: 22px; font-weight: bold; lines: 1; text-overflow: ellipsis; }
-.song-subtitle { color: #64748b; font-size: 14px; margin-top: 6px; lines: 1; text-overflow: ellipsis; }
-.progress-area { margin-top: 10px; }
-.audio-seekbar { width: 100%; height: 30px; margin-bottom: -6px; }
+.cover { width: 60px; height: 60px; border-radius: 12px; margin-right: 16px; background-color: #1a1a1a; }
+.song-title { color: #f8fafc; font-size: 20px; font-weight: bold; lines: 1; text-overflow: ellipsis; }
+.song-subtitle { color: #64748b; font-size: 13px; margin-top: 4px; lines: 1; text-overflow: ellipsis; }
+.progress-area { margin-top: 6px; }
+.audio-seekbar { width: 100%; height: 22px; margin-bottom: -6px; }
 .progress-bar { height: 6px; background-color: rgba(255, 255, 255, 0.1); border-radius: 3px; }
 .progress-current { height: 6px; background-color: #38bdf8; border-radius: 3px; }
-.time-text-box { flex-direction: row; justify-content: space-between; margin-top: 8px; }
+.time-text-box { flex-direction: row; justify-content: space-between; margin-top: 4px; }
 .time-text-small { color: #475569; font-size: 12px; }
 .control-area { flex-direction: row; justify-content: space-between; align-items: center; }
 .btn-text-group { flex-direction: column; align-items: center; }
-.btn-text { color: #94a3b8; font-size: 16px; }
-.btn-speed { font-size: 12px; color: #64748b; margin-top: 4px; }
-.btn-icon { width: 40px; height: 40px; justify-content: center; align-items: center; }
-.btn-icon-img { width: 28px; height: 28px; opacity: 0.8; }
+.btn-text { color: #94a3b8; font-size: 15px; }
+.btn-speed { font-size: 12px; color: #64748b; margin-top: 2px; }
+.btn-icon { width: 34px; height: 34px; justify-content: center; align-items: center; }
+.btn-icon-img { width: 22px; height: 22px; opacity: 0.8; }
 .btn-icon-img-next { transform: rotate(180deg); }
-.btn-play { width: 56px; height: 56px; justify-content: center; align-items: center; opacity: 0.8; }
-.btn-play-icon { width: 42px; height: 42px; }
+.btn-play { width: 44px; height: 44px; justify-content: center; align-items: center; opacity: 0.8; }
+.btn-play-icon { width: 34px; height: 34px; }
 .btn-text:active, .btn-play:active, .btn-icon:active { opacity: 0.5; }
 
 .media-right { flex: 1; padding: 0 20px; justify-content: center; align-items: center; }
-.lyric-mask { width: 100%; height: 180px; overflow: hidden; position: relative; }
+/* 歌词：单行放不下就自动换行（最多 2 行），不再用省略号截断。
+   行盒高度 44 必须与 music.js 的 lyricTransform 位移常量保持一致，否则当前行居中会错位。
+   mask 高度受纵向预算约束（X5 可用约 167，见 res/screen.js），故取 150。 */
+.lyric-mask { width: 100%; height: 150px; overflow: hidden; position: relative; }
 .empty-lyric { justify-content: center; align-items: center; }
-.lyric-wrapper { width: 100%; position: absolute; top: 72px; transition-property: transform; transition-duration: 0.4s; transition-timing-function: ease-in-out; }
-.lyric-line { width: 100%; height: 36px; line-height: 36px; text-align: center; color: rgba(255, 255, 255, 0.3); font-size: 15px; lines: 1; text-overflow: ellipsis; transition-property: color, font-size; transition-duration: 0.3s; }
+.lyric-wrapper { width: 100%; position: absolute; top: 53px; transition-property: transform; transition-duration: 0.4s; transition-timing-function: ease-in-out; }
+.lyric-line { width: 100%; height: 44px; line-height: 22px; text-align: center; color: rgba(255, 255, 255, 0.3); font-size: 15px; lines: 2; transition-property: color, font-size; transition-duration: 0.3s; }
 .lyric-active { color: #f8fafc; font-size: 19px; font-weight: bold; text-shadow: 0 0 15px rgba(56, 189, 248, 0.4); }
 
 .queue-overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(0,0,0,0); justify-content: center; align-items: center; transition-property: background-color; transition-duration: 0.3s; }

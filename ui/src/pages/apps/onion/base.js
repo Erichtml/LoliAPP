@@ -1,3 +1,6 @@
+import { FILES_CLOUD_API_BASE_URL } from '../../res/base.js';
+export { FILES_CLOUD_API_BASE_URL };
+
 function joinUrl(baseUrl, path) {
   return baseUrl + path;
 }
@@ -58,7 +61,6 @@ export const API_V1_BASE_URL = joinUrl(API_BASE_URL, '/v1');
 export const AUTH_API_BASE_URL = 'https://auth.loliyc.com/api';
 export const APP_UPDATE_BASE_URL = 'https://sq.loliyo.cc/a/posc';
 export const APP_UPDATE_LEGACY_BASE_URL = 'https://sq.loliyc.com/a/posc';
-export const FILES_CLOUD_API_BASE_URL = 'http://192.168.1.66:8000';
 export const BEIJIN_API_URL = 'http://117.50.76.17:7930';
 
 // Module API URLs

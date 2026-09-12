@@ -13,6 +13,7 @@
 #include "Spell/Spell.h"
 #include "Datas/Datas.h"
 #include "Chaty/Chaty.h"
+#include "Audio/Audio.hpp"
 
 static std::vector<std::string> exportList = {
     "Shell",
@@ -21,7 +22,8 @@ static std::vector<std::string> exportList = {
     "Fetch",
     "Spell",
     "Dbase",
-    "Chaty"
+    "Chaty",
+    "Audio"
 };
 
 namespace {
@@ -76,6 +78,7 @@ static int module_init(JSContext *ctx, JSModuleDef *m) {
     env->setModuleExport("Spell", SpellBridge::CreateClass(env.get()));
     env->setModuleExport("Dbase", DatasBridge::CreateClass(env.get()));
     env->setModuleExport("Chaty", ChatyBridge::CreateClass(env.get()));
+    env->setModuleExport("Audio", AudioBridge::CreateClass(env.get()));
 
     env->setModuleExportDone(JS_UNDEFINED, exportList);
     return 0;
