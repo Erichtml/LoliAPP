@@ -11,7 +11,6 @@
     "tools_reader": "pages/tools/reader.vue",
     "tools_gallery": "pages/tools/gallery.vue",
     "tools_shell": "pages/tools/shell.vue",
-    "tools_admin": "pages/tools/admin.vue",
     "apps_webui": "pages/apps/webui.vue",
     "apps_novel": "pages/apps/novel.vue",
     "apps_assis": "pages/apps/assis.vue",

@@ -2243,15 +2243,6 @@ export default {
           }
           this.log('开发者页面已永久解锁', '#34C759');
         }
-        if (raw === 'admin123456' || /^admin[0-9]{1,20}$/.test(raw)) {
-          var token = raw.replace(/^admin/, '') || '123456';
-          var falcon = this.$falcon || (typeof $falcon !== 'undefined' ? $falcon : null);
-          if (falcon && typeof falcon.navTo === 'function') {
-            falcon.navTo('tools_admin', { token: token, from: 'tools_settings' });
-          } else {
-            this.log('无法打开管理页：$falcon.navTo 不可用', '#FF3B30');
-          }
-        }
         if (this.activeNav === 1 && !this.developerUnlocked) {
           this.activeNav = 0;
         }
