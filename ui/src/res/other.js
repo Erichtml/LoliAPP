@@ -1573,10 +1573,9 @@ function _aiApplySearchOutcome(task, query, placeholder, resultsText) {
   if (loc && loc.msg && loc.msg.content && placeholder) {
     var c = loc.msg.content;
     if (c.indexOf(placeholder) !== -1) {
-      // 用函数式替换：resultsText 里的 $&/$1 等序列不会被当成反向引用展开
-      c = c.replace(placeholder, function () {
-        return '\n【搜索结果】' + (resultsText ? '\n' + resultsText : '\n（没有找到相关结果）');
-      });
+      // 搜索结果只回灌给模型（_aiBuildSearchResumeMessages 用 resultsText 构造），
+      // 不写进消息体展示给用户；拿到结果后直接移除占位符，消息保持正文干净
+      c = c.replace(placeholder, function () { return ''; });
       loc.msg.content = c;
       _aiTouch();
     }
@@ -1600,7 +1599,7 @@ function _aiBuildSearchResumeMessages(task, query, resultsText) {
 }
 
 function _aiStartResumeStream(task, apiMessages) {
-  // 无流式通道（非流式兜底路径）无法续答：搜索结果已展示在消息里，直接正常收尾
+  // 无流式通道（非流式兜底路径）无法续答，只能按已有内容收尾（搜索结果不展示给用户）
   if (!task || !_aiAssis.Fetch || typeof _aiAssis.Fetch.fetchStream !== 'function') { _aiFinishTask(task, false, ''); return; }
   var auth = _aiBuildAuthHeaders();
   var hasVision = false;

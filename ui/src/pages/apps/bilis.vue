@@ -600,15 +600,34 @@
           </div>
         </div>
       </div>
-    </div>
-
-    <!-- 评论区图片查看器 -->
-    <div v-if="commentImageViewerUrl" class="comment-image-viewer">
-      <div class="comment-image-viewer-backdrop" @click="closeCommentImage('backdrop')" @tap="closeCommentImage('backdrop')"></div>
-      <image v-if="!commentImageViewerError" class="comment-image-viewer-img" :style="commentImageViewerStyle" :src="commentImageViewerUrl" resize="contain" mode="aspectFit" @load="onCommentImageViewerLoad" @error="onCommentImageViewerError" @click="acceptCommentViewerImage" @tap="acceptCommentViewerImage"></image>
-      <div v-else class="comment-image-viewer-error"><text class="comment-image-viewer-error-txt">图片加载失败</text></div>
-      <div class="comment-image-viewer-close" @click="closeCommentImage('button')" @tap="closeCommentImage('button')">
-        <text class="comment-image-viewer-close-txt">×</text>
+      <!-- 评论区图片查看器（qqbot 同款：缩放/滚动/保存到相册）。
+           挂在 .ov 内部用 absolute 全屏（同分P选择弹窗的拓扑）：
+           笔原生悬浮视图最多 ~2 个，单独 fixed 的根+背景层会顶着 .ov 变第 3 个，
+           超限后整层不绘制（1.14.26 点了没反应的原因） -->
+      <div v-if="commentImageViewerUrl" class="image-viewer-overlay">
+        <div class="iv-bg-layer" @click="closeCommentImage('backdrop')" @tap="closeCommentImage('backdrop')"></div>
+        <div class="iv-preview-area" :style="viewerViewportStyle">
+          <scroller class="iv-preview-scroll" scroll-direction="vertical" show-scrollbar="false" :style="viewerScrollerStyle" @click="eatViewerEvent" @tap="eatViewerEvent">
+            <div class="iv-preview-canvas" :style="viewerCanvasStyle" @click="eatViewerEvent" @tap="eatViewerEvent">
+              <image v-if="!commentImageViewerError" class="image-viewer-img" :style="viewerImageStyle" :src="commentImageViewerUrl" resize="contain" @load="onCommentImageViewerLoad" @error="onCommentImageViewerError"></image>
+              <div v-else class="iv-error-box"><text class="iv-error-txt">图片加载失败</text></div>
+            </div>
+          </scroller>
+        </div>
+        <div class="iv-controls-left">
+          <div class="iv-zoom-btn" @click="closeCommentImage('button')" @tap="closeCommentImage('button')">
+            <image class="iv-btn-icon" :src="require('../../res/svg/back.png')" resize="contain"></image>
+          </div>
+          <div class="iv-zoom-btn" @click="viewerZoomIn" @tap="viewerZoomIn">
+            <image class="iv-btn-icon" :src="require('../../res/svg/big.png')" resize="contain"></image>
+          </div>
+          <div class="iv-zoom-btn" @click="viewerZoomOut" @tap="viewerZoomOut">
+            <image class="iv-btn-icon" :src="require('../../res/svg/small.png')" resize="contain"></image>
+          </div>
+        </div>
+        <div class="iv-save-btn" @click="saveViewerImage" @tap="saveViewerImage">
+          <text class="iv-save-txt">保存到相册</text>
+        </div>
       </div>
     </div>
 
@@ -689,6 +708,11 @@ export default {
       commentImageViewerError: false,
       commentImageViewerNaturalWidth: 0,
       commentImageViewerNaturalHeight: 0,
+      // qqbot 同款查看器：缩放档位 1~3（步进 0.5），打开/关闭复位
+      commentViewerScale: 1,
+      _savingViewerImage: false,
+      _saveHandle: null,
+      _savePollTimer: null,
       commentImageEventKey: '',
       commentImageEventAt: 0,
       commentImageTouchState: null,
@@ -963,26 +987,28 @@ export default {
       var name = this.videoOwnerName;
       return name ? name.substring(0, 1) : '?';
     },
-    commentImageViewerStyle: function () {
-      var stageWidth = Math.max(1, Number(this.screenWidth) || 960);
-      var stageHeight = Math.max(1, Math.round(stageWidth * 9 / 16));
-      var availableWidth = Math.max(1, stageWidth - 32);
-      var availableHeight = Math.max(1, stageHeight - 24);
-      var naturalWidth = Number(this.commentImageViewerNaturalWidth) || 0;
-      var naturalHeight = Number(this.commentImageViewerNaturalHeight) || 0;
-      var width = availableWidth;
-      var height = availableHeight;
-      if (naturalWidth > 0 && naturalHeight > 0) {
-        var scale = Math.min(availableWidth / naturalWidth, availableHeight / naturalHeight);
-        width = Math.max(1, Math.round(naturalWidth * scale));
-        height = Math.max(1, Math.round(naturalHeight * scale));
-      }
-      return {
-        width: width + 'px',
-        height: height + 'px',
-        left: Math.max(0, Math.round((stageWidth - width) / 2)) + 'px',
-        top: Math.max(0, Math.round((stageHeight - height) / 2)) + 'px'
-      };
+    // qqbot 同款查看器几何：视口 = 整屏，图片高等比缩放 commentViewerScale（1~3x），超出视口走竖向滚动
+    viewerViewportStyle: function () {
+      var vw = Math.max(1, Number(this.screenWidth) || 960);
+      var vh = Math.max(1, Number(this.screenHeight) || 280);
+      return { width: vw + 'px', height: vh + 'px' };
+    },
+    viewerScrollerStyle: function () {
+      var vw = Math.max(1, Number(this.screenWidth) || 960);
+      var vh = Math.max(1, Number(this.screenHeight) || 280);
+      return { width: vw + 'px', height: vh + 'px' };
+    },
+    viewerCanvasStyle: function () {
+      var vw = Math.max(1, Number(this.screenWidth) || 960);
+      var vh = Math.max(1, Number(this.screenHeight) || 280);
+      var imgH = Math.max(Math.floor(vh * (Number(this.commentViewerScale) || 1)), 1);
+      return { width: vw + 'px', height: Math.max(vh, imgH) + 'px' };
+    },
+    viewerImageStyle: function () {
+      var vw = Math.max(1, Number(this.screenWidth) || 960);
+      var vh = Math.max(1, Number(this.screenHeight) || 280);
+      var imgH = Math.max(Math.floor(vh * (Number(this.commentViewerScale) || 1)), 1);
+      return { width: vw + 'px', height: imgH + 'px' };
     },
     recommendLoadText: function () {
       if (this.tab !== 'rcmd' || this.videos.length === 0) return '';
@@ -2555,12 +2581,86 @@ export default {
       this.commentImageViewerError = false;
       this.commentImageViewerNaturalWidth = 0;
       this.commentImageViewerNaturalHeight = 0;
+      this.commentViewerScale = 1; // qqbot 同款：每次打开复位 1x
       this.commentImageViewerUrl = normalized;
       this.recordBiliImageLog('viewer_open', 'comment', normalized);
     },
-    acceptCommentViewerImage: function () {
-      this.commentImageEventKey = 'viewer_image';
-      this.commentImageEventAt = Date.now();
+    eatViewerEvent: function () {},
+    viewerZoomIn: function () {
+      this.commentViewerScale = Math.min(this.commentViewerScale + 0.5, 3);
+    },
+    viewerZoomOut: function () {
+      this.commentViewerScale = Math.max(this.commentViewerScale - 0.5, 1);
+    },
+    stopSavePoll: function () {
+      if (this._savePollTimer) { clearInterval(this._savePollTimer); this._savePollTimer = null; }
+    },
+    cleanupSaveHandle: function () {
+      if (this._saveHandle) {
+        try { this._saveHandle.destroy(); } catch (e) {}
+        this._saveHandle = null;
+      }
+      this.stopSavePoll();
+    },
+    viewerToast: function (msg) {
+      try { if (typeof $falcon !== 'undefined' && $falcon.toast) $falcon.toast(msg); } catch (e) {}
+    },
+    // qqbot 同款保存：轮询 poll() 事件 + isFinished 兜底，落 /userdisk/Pictures
+    saveViewerImage: function () {
+      var self = this;
+      if (self._savingViewerImage) return;
+      var src = String(self.commentImageViewerUrl || '').trim();
+      if (!src) return;
+      if (src.indexOf('data:') === 0 || src.indexOf('file://') === 0 || src.indexOf('/userdisk/') === 0) {
+        self.viewerToast('该图片来源暂不支持保存');
+        return;
+      }
+      if (!self.Fetch || !self.Fetch.downloadFile) { self.viewerToast('当前环境不支持保存'); return; }
+      self._savingViewerImage = true;
+      self.cleanupSaveHandle();
+      var n = new Date();
+      var pad = function (v) { return v < 10 ? '0' + v : '' + v; };
+      var ts = '' + n.getFullYear() + pad(n.getMonth() + 1) + pad(n.getDate()) + '_' + pad(n.getHours()) + pad(n.getMinutes()) + pad(n.getSeconds()) + '_' + String(n.getMilliseconds()).padStart(3, '0');
+      var q = src.indexOf('?'); var pathOnly = q >= 0 ? src.substring(0, q) : src;
+      var dot = pathOnly.lastIndexOf('.');
+      var ext = dot > pathOnly.lastIndexOf('/') ? pathOnly.substring(dot).toLowerCase().slice(0, 5) : '';
+      if (ext !== '.jpg' && ext !== '.jpeg' && ext !== '.png' && ext !== '.webp' && ext !== '.gif' && ext !== '.bmp') ext = '.jpg';
+      if (ext === '.jpeg') ext = '.jpg';
+      var savePath = '/userdisk/Pictures/IMG_' + ts + '_BILI' + ext;
+      self.viewerToast('正在保存...');
+      try {
+        self._saveHandle = self.Fetch.downloadFile(src, savePath, { timeout: 60 });
+      } catch (e) {
+        self.viewerToast('下载失败');
+        self._savingViewerImage = false;
+        return;
+      }
+      self._savePollTimer = setInterval(function () {
+        if (!self._saveHandle) { self.cleanupSaveHandle(); self._savingViewerImage = false; return; }
+        var isDone = false;
+        var isError = false;
+        try {
+          var events = self._saveHandle.poll() || [];
+          for (var i = 0; i < events.length; i++) {
+            var ev = events[i] || {};
+            if (ev.type === 'done') isDone = true;
+            if (ev.type === 'error') isError = true;
+          }
+        } catch (e) {}
+        if (!isDone && !isError) {
+          try { if (self._saveHandle.isFinished && self._saveHandle.isFinished()) isDone = true; } catch (e) {}
+        }
+        if (isDone) {
+          self.cleanupSaveHandle();
+          self.viewerToast('已保存到相册');
+          self._savingViewerImage = false;
+          self.recordBiliImageLog('viewer_saved', 'comment', savePath);
+        } else if (isError) {
+          self.cleanupSaveHandle();
+          self.viewerToast('保存失败');
+          self._savingViewerImage = false;
+        }
+      }, 200);
     },
     onCommentImageViewerLoad: function (event) {
       this.commentImageViewerError = false;
@@ -2587,7 +2687,10 @@ export default {
       this.commentImageViewerError = false;
       this.commentImageViewerNaturalWidth = 0;
       this.commentImageViewerNaturalHeight = 0;
+      this.commentViewerScale = 1;
       this.commentImageTouchState = null;
+      this.cleanupSaveHandle();
+      this._savingViewerImage = false;
     },
     setBiliActionLock: function (name, value) {
       var next = {};
@@ -5235,6 +5338,7 @@ export default {
     // ★ 页面销毁兜底：停弹幕同步/控制栏定时器/Tab 延迟定时器，
     //   并尽力停掉原生单例 Video（video-player 子组件 beforeDestroy 会 release，双保险）
     this.stopBiliDanmakuSync();
+    this.cleanupSaveHandle(); // qqbot 同款查看器：退出页面时停掉保存轮询
     if (this.bCtrlHideTimer) { clearTimeout(this.bCtrlHideTimer); this.bCtrlHideTimer = null; }
     if (this.detailTabDeferTimer) { clearInterval(this.detailTabDeferTimer); this.detailTabDeferTimer = null; }
     try { if (this.videoPlayer && this.videoPlayer.stop) this.videoPlayer.stop(); } catch (e) {}
@@ -5592,13 +5696,21 @@ export default {
 .cm-foot-txt { color: #636366; font-size: 12px; }
 .cm-more { background-color: #2c2c2e; border-radius: 8px; margin-top: 8px; }
 .cm-more-txt { color: #0a84ff; font-weight: 500; }
-.comment-image-viewer { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background-color: transparent; z-index: 40000; justify-content: center; align-items: center; }
-.comment-image-viewer-backdrop { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(0,0,0,0.94); z-index: 40001; }
-.comment-image-viewer-img { position: absolute; z-index: 40002; }
-.comment-image-viewer-error { position: absolute; left: 0; right: 0; top: 0; bottom: 0; z-index: 40002; justify-content: center; align-items: center; }
-.comment-image-viewer-error-txt { color: #ffffff; font-size: 15px; }
-.comment-image-viewer-close { position: absolute; top: 10px; right: 14px; width: 36px; height: 36px; border-radius: 18px; background-color: rgba(44,44,46,0.92); justify-content: center; align-items: center; z-index: 40003; }
-.comment-image-viewer-close-txt { color: #ffffff; font-size: 24px; font-weight: 500; }
+/* ========== 评论区图片查看器（qqbot 同款） ========== */
+/* 查看器整体 absolute 挂在 .ov 内（全屏 = .ov 的边界），不额外占悬浮视图名额 */
+.image-viewer-overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; justify-content: center; align-items: center; z-index: 40000; }
+.iv-bg-layer { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 1; background-color: rgba(10, 11, 14, 0.94); }
+.iv-preview-area { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 10; justify-content: center; align-items: center; }
+.iv-preview-scroll { justify-content: flex-start; align-items: center; }
+.iv-preview-canvas { justify-content: flex-start; align-items: center; }
+.image-viewer-img { background-color: transparent; }
+.iv-controls-left { position: absolute; top: 0; bottom: 0; left: 8px; width: 64px; z-index: 20; flex-direction: column; align-items: center; justify-content: flex-start; padding-top: 14px; }
+.iv-zoom-btn { width: 48px; height: 48px; border-radius: 12px; justify-content: center; align-items: center; margin-top: 8px; margin-bottom: 8px; background-color: #1a1b1f; }
+.iv-btn-icon { width: 22px; height: 22px; }
+.iv-save-btn { position: absolute; right: 40px; bottom: 40px; height: 32px; background-color: #2c3036; padding-left: 14px; padding-right: 14px; border-radius: 6px; justify-content: center; align-items: center; z-index: 20; }
+.iv-save-txt { color: #f3f4f6; font-size: 12px; }
+.iv-error-box { justify-content: center; align-items: center; }
+.iv-error-txt { color: #9da3ad; font-size: 14px; }
 
 /* ===== 分P列表 ===== */
 .pages-list { padding-bottom: 6px; }
