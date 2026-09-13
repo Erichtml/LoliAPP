@@ -1169,6 +1169,17 @@ static size_t proxyWriteCallback(char* contents, size_t size, size_t nmemb, void
 static void handleProxyClient(int clientFd, VideoBridge* bridge) {
     if (!bridge) { close(clientFd); return; }
 
+    CurlRuntime& curlRuntime = CurlRuntime::Instance();
+    if (!curlRuntime.EnsureLoaded()) {
+        const std::string detail = curlRuntime.GetLoadError();
+        LOG_E("[Video Proxy] libcurl load failed: %s", detail.c_str());
+        sendAllToSocket(clientFd, buildSimpleHttpResponse(
+            "502 Bad Gateway", "text/plain; charset=utf-8",
+            std::string("proxy error: ") + (detail.empty() ? "libcurl unavailable" : detail)));
+        close(clientFd);
+        return;
+    }
+
     std::string rawRequest;
     char buffer[4096];
     while (rawRequest.find("\r\n\r\n") == std::string::npos &&
