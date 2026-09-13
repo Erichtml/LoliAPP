@@ -1054,6 +1054,7 @@ struct ProxyHeaderState {
     std::vector<std::string> currentHeaders;
     std::string finalStatusLine;
     std::vector<std::string> finalHeaders;
+    size_t bytesForwarded = 0;
 };
 
 static void resetProxyResponseState(ProxyHeaderState& state) {
@@ -1061,6 +1062,7 @@ static void resetProxyResponseState(ProxyHeaderState& state) {
     state.currentHeaders.clear();
     state.finalStatusLine.clear();
     state.finalHeaders.clear();
+    state.bytesForwarded = 0;
 }
 
 static bool isRetryableProxyError(CURLcode code) {
@@ -1160,6 +1162,7 @@ static size_t proxyWriteCallback(char* contents, size_t size, size_t nmemb, void
         state->sendFailed = true;
         return 0;
     }
+    state->bytesForwarded += total;
     return total;
 }
 
@@ -1231,6 +1234,10 @@ static void handleProxyClient(int clientFd, VideoBridge* bridge) {
         headerList = curl_slist_append(headerList, target.headers[i].c_str());
     }
     headerList = curl_slist_append(headerList, "Accept-Encoding: identity");
+    // Bilibili CDN connections are more reliable on the X5 when each range
+    // request is a short-lived HTTP/1.1 transaction.
+    headerList = curl_slist_append(headerList, "Accept: */*");
+    headerList = curl_slist_append(headerList, "Connection: close");
     std::map<std::string, std::string>::const_iterator rangeIter = headers.find("range");
     if (rangeIter != headers.end() && !rangeIter->second.empty()) {
         headerList = curl_slist_append(headerList, ("Range: " + rangeIter->second).c_str());
@@ -1269,10 +1276,9 @@ static void handleProxyClient(int clientFd, VideoBridge* bridge) {
         curl_easy_setopt(curl, CURLOPT_WRITEDATA, &state);
         if (headOnly) curl_easy_setopt(curl, CURLOPT_NOBODY, 1L);
         if (headerList) curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headerList);
-        if (attempt == 2) {
-            curl_easy_setopt(curl, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
-            curl_easy_setopt(curl, CURLOPT_FRESH_CONNECT, 1L);
-        }
+        curl_easy_setopt(curl, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
+        curl_easy_setopt(curl, CURLOPT_FORBID_REUSE, 1L);
+        if (attempt == 2) curl_easy_setopt(curl, CURLOPT_FRESH_CONNECT, 1L);
 
         result = curl_easy_perform(curl);
         statusCode = 0;
@@ -1285,9 +1291,9 @@ static void handleProxyClient(int clientFd, VideoBridge* bridge) {
         curl_easy_getinfo(curl, CURLINFO_TOTAL_TIME, &totalTime);
         errorDetail = errorBuffer[0] ? errorBuffer : curl_easy_strerror(result);
 
-        LOG_I("[Video Proxy] token=%s method=%s attempt=%d curl=%d error=%s http=%ld headers=%d sendFailed=%d connect=%.3f ttfb=%.3f total=%.3f",
+        LOG_I("[Video Proxy] token=%s method=%s attempt=%d curl=%d error=%s http=%ld headers=%d sendFailed=%d bytes=%zu connect=%.3f ttfb=%.3f total=%.3f",
               token.c_str(), method.c_str(), attempt, static_cast<int>(result), errorDetail.c_str(),
-              statusCode, state.sentResponseHeaders ? 1 : 0, state.sendFailed ? 1 : 0,
+              statusCode, state.sentResponseHeaders ? 1 : 0, state.sendFailed ? 1 : 0, state.bytesForwarded,
               connectTime, startTransferTime, totalTime);
 
         curl_easy_cleanup(curl);
