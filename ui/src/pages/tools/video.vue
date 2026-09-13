@@ -160,6 +160,7 @@
 import { BILI_API_URL } from '@/res/base.js';
 import { buildVideoGeometry } from '@/res/video_geometry.js';
 import { getDevice, resolveCanvasPlayerPref } from '@/res/platform.js';
+import { physicalToDesign } from '@/res/screen.js';
 
 // 平台能力表（构建期决定）。用模块级常量而不是 this.caps：本文件不少分支在
 // setInterval/回调里，那些位置的 this 不是组件。
@@ -762,16 +763,28 @@ export default {
         var ch = Math.max(1, Number(this.screenHeight) || 266);
         var vw = Math.round(cw * 0.84);
         var vh = Math.round(ch * 0.94);
-        this.videoTop = Math.round((ch - vh) / 2);
-        this.videoLeft = Math.round((cw - vw) / 2);
-        this.videoWidth = vw;
-        this.videoHeight = vh;
+        var top = Math.round((ch - vh) / 2);
+        var left = Math.round((cw - vw) / 2);
+        if (CAPS.canvasExperiment) {
+          // Weex styles use the app's 640px design viewport, while the native
+          // Canvas buffer below uses physical pixels. Keep the two spaces
+          // separate to avoid the framework scaling physical values twice.
+          this.videoTop = physicalToDesign(top, { width: cw, height: ch });
+          this.videoLeft = physicalToDesign(left, { width: cw, height: ch });
+          this.videoWidth = Math.max(1, physicalToDesign(vw, { width: cw, height: ch }));
+          this.videoHeight = Math.max(1, physicalToDesign(vh, { width: cw, height: ch }));
+        } else {
+          this.videoTop = top;
+          this.videoLeft = left;
+          this.videoWidth = vw;
+          this.videoHeight = vh;
+        }
       }
       // Keep the native Canvas buffer at the actual standalone viewport size.
       // Embedded players retain the dimensions supplied by their host.
       if (CAPS.canvasExperiment && !this.embeddedMode) {
-        this.canvasWidth = Math.max(1, Math.round(this.videoWidth));
-        this.canvasHeight = Math.max(1, Math.round(this.videoHeight));
+        this.canvasWidth = Math.max(1, Math.round(Number(this.screenWidth) * 0.84));
+        this.canvasHeight = Math.max(1, Math.round(Number(this.screenHeight) * 0.94));
       }
       if (CAPS.danmakuScale === 's') {
         this.danmakuFontSize = this.isFullscreen ? 14 : 12;
