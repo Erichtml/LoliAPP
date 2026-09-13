@@ -92,14 +92,14 @@
       </div>
     </div>
 
-    <div class="v-leftbar" v-if="!embeddedMode && showControls && !showEndScreen && !errorPopup" @click.stop="eatEvent">
-      <div class="v-left-btn" @click="openTimeJumpDialog">
+    <div class="v-leftbar" :style="leftBarStyle" v-if="!embeddedMode && showControls && !showEndScreen && !errorPopup" @click.stop="eatEvent">
+      <div class="v-left-btn" :style="leftButtonStyle" @click="openTimeJumpDialog">
         <text class="v-btn-txt">跳转</text>
       </div>
-      <div class="v-left-btn" @click="togglePlay">
+      <div class="v-left-btn" :style="leftButtonStyle" @click="togglePlay">
         <image class="v-btn-icon" :src="isPlaying ? playIconPlay : playIconPause" resize="contain" />
       </div>
-      <div class="v-left-btn" @click="goBack">
+      <div class="v-left-btn" :style="leftButtonStyle" @click="goBack">
         <text class="v-btn-txt">退出</text>
       </div>
     </div>
@@ -160,7 +160,7 @@
 import { BILI_API_URL } from '@/res/base.js';
 import { buildVideoGeometry } from '@/res/video_geometry.js';
 import { getDevice, resolveCanvasPlayerPref } from '@/res/platform.js';
-import { physicalToDesign } from '@/res/screen.js';
+import { DESIGN_W, physicalToDesign } from '@/res/screen.js';
 
 // 平台能力表（构建期决定）。用模块级常量而不是 this.caps：本文件不少分支在
 // setInterval/回调里，那些位置的 this 不是组件。
@@ -308,6 +308,36 @@ export default {
         left: Math.max(0, (this.videoWidth - width) / 2) + 'px',
         top: Math.max(0, (this.videoHeight - height) / 2) + 'px',
         width: width + 'px', height: height + 'px'
+      };
+    },
+    // The standalone page is scaled from the physical screen width to the
+    // 640px design viewport. Keep the three left controls inside the visible
+    // design height on short displays such as A7.
+    leftControlMetrics() {
+      var physicalWidth = Math.max(1, Number(this.screenWidth) || 960);
+      var physicalHeight = Math.max(1, Number(this.screenHeight) || 266);
+      var designHeight = this.embeddedMode
+        ? Math.max(1, Number(this.uiScreenHeight) || 1)
+        : physicalHeight * DESIGN_W / physicalWidth;
+      var perButton = designHeight / 3;
+      var margin = Math.max(4, Math.min(12, Math.floor((perButton - 52) / 2)));
+      var height = Math.min(52, Math.floor(perButton - margin * 2));
+      if (height < 28) {
+        margin = 2;
+        height = Math.max(1, Math.floor(perButton - margin * 2));
+      }
+      return { height: height, margin: margin };
+    },
+    leftBarStyle() {
+      return { width: '52px' };
+    },
+    leftButtonStyle() {
+      var metrics = this.leftControlMetrics;
+      return {
+        width: '52px',
+        height: metrics.height + 'px',
+        marginTop: metrics.margin + 'px',
+        marginBottom: metrics.margin + 'px'
       };
     },
     playerPageStyle() {
