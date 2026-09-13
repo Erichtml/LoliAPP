@@ -1239,6 +1239,11 @@ export default {
       if (typeof this.player.setUseCanvasPlayer === 'function') {
         this.player.setUseCanvasPlayer(!!this.useCanvasPlayer);
       }
+      // Video bridge is shared with tools_fmpeg; reset its persistent scale
+      // mode so this page always preserves the source aspect ratio.
+      if (typeof this.player.setScaleMode === 'function') {
+        this.player.setScaleMode(true);
+      }
       if (typeof this.player.setCacheBeforePlay === 'function') {
         this.player.setCacheBeforePlay(!!this.cacheBeforePlay);
       }
