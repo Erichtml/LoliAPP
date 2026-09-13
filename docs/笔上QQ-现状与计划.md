@@ -88,7 +88,7 @@
 | 接入包校验 | `node scripts/apply-loliapp-merge.mjs --target <LoliAPP> --check` 通过；LoliAPP 内 `relay.loliyo.cc` / `relay.loliyc.com` 归零 |
 | 语法检查 | `node scripts/check-syntax.mjs`（139 个文件）通过 |
 | 全量测试 | `npm test`：153 个测试文件全部通过（其中 `test/loliapp-*.test.mjs` 64 个用例） |
-| 生产环境 | `https://qq.tesbin.top:10002` 上 `bixia-qq-server`、`bixia-qq-worker`、`nginx` active；`/api/health` 0.2.3；详情见笔上 QQ 工程 `docs/releases/0.2.3-account-flow-deployment.md` |
+| 生产环境 | `https://qq.tesbin.top:10002` 只读复核通过（2026-09-13）：`/api/health` 返回 `ok:true`、`version=0.2.3`；`/site/`、`/admin` 均 HTTP 200；服务与回滚点见笔上 QQ 工程 `docs/releases/0.2.3-account-flow-deployment.md` |
 
 ## 3. 目前暂未实现（逐条对照主人计划）
 
