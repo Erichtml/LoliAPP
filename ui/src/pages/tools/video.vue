@@ -201,7 +201,7 @@ export default {
       screenRotation: 0, screenXOffset: 0, screenYOffset: 0,
       touchRotation: 0, touchOffsetX: 0, touchOffsetY: 0, touchDevice: '',
       videoTop: 50, videoLeft: 0, videoWidth: 960, videoHeight: 166,
-      // Canvas 仅 CVI 实验开关可用（RK 走 GStreamer 硬件图层，无 Canvas 模式）
+      // Canvas 当前仅 RKA native 可用；CVI 待 native 接入后再开放。
       useCanvasPlayer: resolveCanvasPlayerPref(null), cacheBeforePlay: false,
       avSyncDelayMs: 0,
       showTimeJumpDialog: false, timeJumpH: 0, timeJumpM: 0, timeJumpS: 0,
@@ -513,7 +513,7 @@ export default {
               this.isP5Mode = !!configs.p5VideoCoords;
               this.useSystemVideoPlayer = !!configs.useSystemVideoPlayer;
               // Canvas 开关统一由 platform.resolveCanvasPlayerPref 解析：
-              // rka 默认启用；cvi 需显式实验开关；rk 恒 false（无 Canvas API）
+              // rka 默认启用；cvi/rk 暂时关闭（native 尚无 Canvas API）
               this.useCanvasPlayer = resolveCanvasPlayerPref(configs);
               if (configs.cacheBeforePlay !== undefined) this.cacheBeforePlay = !!configs.cacheBeforePlay;
               this.avSyncDelayMs = parseInt(configs.avSyncDelayMs, 10);
@@ -1674,7 +1674,7 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
 
     startCanvasTimer() {
       if (this.canvasTimer) clearInterval(this.canvasTimer);
-      if (CAPS.coordSpace !== 'logical' || !this.canvasContext || !this.imageData) return;
+      if (CAPS.coordSpace !== 'logical' || !this.useCanvasPlayer || !this.canvasContext || !this.imageData) return;
       var self = this;
       // Frame bookkeeping must not invalidate the reactive component every frame.
       var lastFrameCount = -1;

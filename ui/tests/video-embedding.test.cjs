@@ -47,15 +47,17 @@ function harness(file, isCvi, isRkA = false) {
 }
 
 for (const [isCvi, isRkA] of [[false, false], [true, false], [false, true]]) {
-  // cvi 与 rka 用的是同一族 native 实现（logical 坐标 / canvas / fmpeg 默认播放器），
-  // 只有 rk 走 GStreamer+hole；测试里用 cviFamily 表达这个分组。
-  const cviFamily = isCvi || isRkA;
+  // cvi/rka 使用 logical 坐标和 ffmpeg 默认播放器；当前只有 rka native 接入 Canvas。
+  const logicalFamily = isCvi || isRkA;
+  const canvasEnabled = isRkA;
+  const canvasMechanics = isCvi || isRkA;
   const h = harness('tools/video.vue', isCvi, isRkA);
   const host = harness('apps/bilis.vue', isCvi, isRkA);
   assert.match(host.source, /:embedded-session="embeddedVideo"/);
   assert.match(host.source, /@player-state="onEmbeddedVideoState"/);
   const session = { path: 'https://example.invalid/video.mp4', title: 'sample', generation: 4, context: { bvid: 'test', pages: [{cid: 1}, {cid: 2}], currentPageIndex: 0 } };
   const p = h.instance({ embeddedSession: session });
+  // 该段测试强制打开开关，只覆盖通用 Canvas 绘制机制；平台默认值单独断言如下。
   p.loadAdaptationSetting = () => { p.useCanvasPlayer = true; };
   p.validateLocalVideoAndStart = () => {};
   p.recordDanmakuState = () => {};
@@ -104,7 +106,7 @@ for (const [isCvi, isRkA] of [[false, false], [true, false], [false, true]]) {
   Object.defineProperty(p, 'lastFrameCount', { configurable: true, get: () => -1, set: () => reactiveFrameWrites++ });
   p.startCanvasTimer(); frames = 2; h.tick(33); frames = 3; h.tick(33);
   h.tick(33); // The same decoded frame must not be submitted again.
-  assert.equal(renders, cviFamily ? 2 : 0);
+  assert.equal(renders, canvasMechanics ? 2 : 0);
   assert.equal(reactiveFrameWrites, 0, 'frame bookkeeping must not trigger reactive updates');
   p.cleanup();
   assert.equal(h.jobs.size, 0, 'all player timers released');
@@ -122,7 +124,7 @@ for (const [isCvi, isRkA] of [[false, false], [true, false], [false, true]]) {
   b.Dbase = { read: () => ({useCanvasPlayer: true}) };
   assert.equal(b.embedSupportedOnDevice(), false, 'legacy Canvas preference must not enable CVI embedding');
   b.Dbase = { read: () => ({experimentalCanvasPlayer: true}) };
-  assert.equal(b.embedSupportedOnDevice(), cviFamily);
+  assert.equal(b.embedSupportedOnDevice(), canvasEnabled);
   b.shell = { getScreenSize: () => ({width: 254, height: 800}) };
   b.updateCardLayout();
   assert.equal(b.screenWidth, 640);
@@ -154,22 +156,22 @@ for (const [isCvi, isRkA] of [[false, false], [true, false], [false, true]]) {
     assert.equal(full.useCanvasPlayer, true, 'rka 默认启用 canvas');
     assert.equal(routes.length, 0, 'rka 默认 canvas 时不应跳 tools_fmpeg');
   }
-  if (cviFamily) {
+  if (logicalFamily) {
     const fbHarness = harness('tools/fmpeg.vue', isCvi, isRkA);
     const fb = fbHarness.instance();
     assert.equal(fb.useCanvasPlayer, false);
     assert.doesNotMatch(fbHarness.source, /videoCanvas|setRenderBuffer|putImageData/, 'dedicated fb0 page must not carry dead canvas code');
-    // Canvas 开关解析：rka 默认开（rkaCanvasPlayer=false 可关）；cvi 需显式实验开关；rk 恒 false
+    // Canvas 开关解析：rka 默认开；cvi/rk 暂时关闭（native 尚无 Canvas API）
     const pref = h.platform.resolveCanvasPlayerPref;
     assert.equal(pref(null), isRkA, 'rka 默认 canvas；cvi/rk 默认关');
     assert.equal(pref({}), isRkA);
-    assert.equal(pref({experimentalCanvasPlayer: true}), cviFamily);
+    assert.equal(pref({experimentalCanvasPlayer: true}), canvasEnabled);
     assert.equal(pref({experimentalCanvasPlayer: false}), isRkA, 'rka 不受该键影响（用 rkaCanvasPlayer 关）；cvi 显式 false 为关');
     assert.equal(pref({rkaCanvasPlayer: false}), false, 'rka 可用 rkaCanvasPlayer=false 显式关闭');
     assert.equal(pref({useCanvasPlayer: true}), isRkA, 'legacy 字段无效（rka 只是默认值本来为真）');
     // 内嵌开关与 canvas 默认值解耦：仍是显式实验开关
     const embedPref = h.platform.resolveEmbedPlayerPref;
-    assert.equal(embedPref({experimentalCanvasPlayer: true}), cviFamily);
+    assert.equal(embedPref({experimentalCanvasPlayer: true}), canvasEnabled);
     assert.equal(embedPref({}), false, '内嵌不跟随 rka 的 canvas 默认值');
     const canvas = h.instance({inlineRect: {width: 360, height: 203}, videoWidth: 640, videoHeight: 203});
     assert.equal(canvas.canvasWidth, 360);

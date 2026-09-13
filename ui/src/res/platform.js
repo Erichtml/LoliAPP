@@ -85,7 +85,8 @@ export function getDevice() {
     caps: {
       coordSpace: isRk ? 'native' : 'logical',      // play(path,lx,ly,lw,lh) 传哪套坐标
       defaultPlayer: isRk ? 'video' : 'fmpeg',      // 独立打开视频时的默认播放器
-      canvasExperiment: !isRk,                      // canvas 是否可用（native 有 Canvas API）
+      // 当前只有 rka native 接入了 Canvas API；cvi 暂时固定走 fb0。
+      canvasExperiment: isRkATarget,
       canvasDefault: isRkATarget,                   // rka（A6/A7）默认就用 canvas 播放
       danmakuScale: isRk ? 'l' : 's',               // 弹幕字号/轨数档位
       nativeAudioEgress: isRk ? 'gst' : (isRkATarget ? 'alsa-ffmpeg' : 'aplay'),
@@ -101,7 +102,7 @@ export function getDevice() {
  * 统一解析“Canvas 播放”开关（视频页渲染模式）。
  *
  * - rka（A6/A7）：**默认启用**（可用 rkaCanvasPlayer === false 显式关闭）；
- * - cvi（X5/S6/S7p）：只认显式实验开关 experimentalCanvasPlayer === true（canvas 是 opt-in）；
+ * - cvi（X5/S6/S7p）：暂不启用（native 尚未接入 Canvas API）；
  * - rk：恒为 false（native 走 GStreamer kmssink + hole，没有 Canvas API）。
  *
  * @param {object|null} configs sys_adaptation_configs（Dbase.read 结果，可为空）
@@ -115,14 +116,14 @@ export function resolveCanvasPlayerPref(configs) {
     // 而设备上它通常已被写成 false，会让默认值永远起不来。
     return !(configs && typeof configs === 'object' && configs.rkaCanvasPlayer === false);
   }
-  if (!caps.canvasExperiment) return false;   // rk：native 无 Canvas API（GStreamer kmssink + hole）
+  if (!caps.canvasExperiment) return false;   // rk/cvi：native 暂无 Canvas API
   if (!configs || typeof configs !== 'object') return false;
-  return configs.experimentalCanvasPlayer === true;   // cvi：显式实验开关
+  return configs.experimentalCanvasPlayer === true;
 }
 
 /**
  * 统一解析“B 站内嵌播放”开关（与 canvas 渲染默认值解耦）。
- * CVI 族内嵌仍是显式实验开关 opt-in（默认走全屏回调入口），rk 无 canvas/内嵌能力。
+ * rka 保留显式实验开关；cvi/rk 均走全屏回调入口。
  */
 export function resolveEmbedPlayerPref(configs) {
   const caps = getDevice().caps;
