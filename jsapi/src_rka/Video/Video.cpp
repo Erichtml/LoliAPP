@@ -1,10 +1,12 @@
 /**
- * Video.cpp — LoliAPP S6 版本
+ * Video.cpp — LoliAPP a6/uclibc 版本
  *
  * 设计原则：
  *  1. 视频帧：ffmpeg 解码 → rawvideo BGRA pipe → C++ → /dev/fb0 子区域
- *  2. 音频：同一 ffmpeg 命令解码音轨，通过命名管道(FIFO) → aplay/bluealsa-aplay 实时播放
- *     同一进程保证音视频天然同步，误差 < 100ms
+ *  2. 音频：与 Audio 引擎同款的进程内链路 —— 同一 ffmpeg 解码音轨 → pipe:3
+ *     → 本进程增益线程（软件音量，HAL 音量驱动）→ pipe → ffmpeg → ALSA hw:0,0。
+ *     a6 无 aplay 链路，音量统一在 PCM 软件层完成（不碰硬件 mixer）。
+ *     同一 ffmpeg 进程保证音视频天然同步，误差 < 100ms
  *  3. 倍速：同时对 vf setpts 和 af atempo 应用，音画保持同步
  *  4. 网络流(http/https/rtsp/rtmp)：直接传给 ffmpeg -i，无额外处理
  *  5. Bilibili CDN：自动附加 Referer 头
@@ -34,6 +36,7 @@
 
 #include <string>
 #include <vector>
+#include <deque>
 #include <thread>
 #include <mutex>
 #include <atomic>
@@ -56,6 +59,9 @@
 
 #include "Fetch/CurlRuntime.hpp"
 
+// ============================================================
+//  日志系统（带等级）
+// ============================================================
 static std::mutex g_videoBridgeRegistryMutex;
 static std::unordered_set<VideoBridge*> g_videoBridgeRegistry;
 
@@ -63,6 +69,7 @@ static void arm_child_parent_death_sig() {
     prctl(PR_SET_PDEATHSIG, SIGKILL);
     if (getppid() == 1) _exit(1);
 }
+
 // ============================================================
 //  工具函数
 // ============================================================
@@ -81,10 +88,7 @@ bool VideoBridge::needBiliHeader(const std::string& path) {
     return path.find("bilivideo.com") != std::string::npos
         || path.find("bilibili.com")  != std::string::npos
         || path.find("akamaized.net") != std::string::npos
-        || path.find("mountaintoys.cn") != std::string::npos
-        || path.find("hdslb.com")    != std::string::npos
-        || path.find("bvc=vod")      != std::string::npos
-        || path.find("os=mcdn")      != std::string::npos;
+        || path.find("bvc=vod")       != std::string::npos;
 }
 
 bool VideoBridge::queryFramebufferGeometry(int& physW, int& physH, int& virtW, int& virtH) {
@@ -117,32 +121,6 @@ bool VideoBridge::queryFramebufferGeometry(int& physW, int& physH, int& virtW, i
     return ok;
 }
 
-void VideoBridge::loadDisplayConfig() {
-    std::ifstream file("/etc/miniapp/resources/cfg.json");
-    if (!file.is_open()) return;
-    std::string content((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-    auto parseInt = [&content](const char* key, int fallback) {
-        const std::string needle = std::string("\"") + key + "\"";
-        const size_t keyPos = content.find(needle);
-        if (keyPos == std::string::npos) return fallback;
-        const size_t colon = content.find(':', keyPos + needle.size());
-        if (colon == std::string::npos) return fallback;
-        const size_t start = content.find_first_of("-0123456789", colon + 1);
-        if (start == std::string::npos) return fallback;
-        char* end = nullptr;
-        const long value = std::strtol(content.c_str() + start, &end, 10);
-        if (end == content.c_str() + start || value < INT_MIN || value > INT_MAX) return fallback;
-        return static_cast<int>(value);
-    };
-    const int rotation = parseInt("direction", cfgRotation_);
-    if (rotation == 0 || rotation == 90 || rotation == 180 || rotation == 270) cfgRotation_ = rotation;
-    cfgXOffset_ = std::max(-10000, std::min(10000, parseInt("xoffset", cfgXOffset_)));
-    cfgYOffset_ = std::max(-10000, std::min(10000, parseInt("yoffset", cfgYOffset_)));
-    videoRotate_ = cfgRotation_ == 270;
-    VLOG_I("显示配置: rotation=%d offset=(%d,%d) videoRotate=%d",
-           cfgRotation_, cfgXOffset_, cfgYOffset_, (int)videoRotate_);
-}
-
 bool VideoBridge::refreshDisplayGeometry() {
     int physW = physW_;
     int physH = physH_;
@@ -161,37 +139,78 @@ bool VideoBridge::refreshDisplayGeometry() {
 
     logicW_ = physH_;
     logicH_ = physW_;
-    loadDisplayConfig();
     return true;
 }
 
+// a6 固定输出设备：内置扬声器（/dev/snd/pcmC0D0p）
+static const char* const A6_ALSA_DEVICE = "hw:0,0";
+
+// 残留 ALSA 输出端清理：上次会话崩溃后 ffmpeg -f alsa hw:0,0 可能残留，
+// 占着 hw:0,0 导致新输出端打不开（视频无声）。按命令行精确匹配。
+static bool isNumericProcName(const char* name) {
+    if (!name || !*name) return false;
+    for (const char* p = name; *p; ++p) {
+        if (*p < '0' || *p > '9') return false;
+    }
+    return true;
+}
+
+static std::string readProcCmdline(pid_t pid) {
+    char path[64];
+    snprintf(path, sizeof(path), "/proc/%d/cmdline", (int)pid);
+    FILE* f = fopen(path, "rb");
+    if (!f) return "";
+    char buf[4096];
+    size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+    fclose(f);
+    if (n == 0) return "";
+    buf[n] = '\0';
+    std::string cmd(buf, n);
+    for (char& ch : cmd) {
+        if (ch == '\0') ch = ' ';
+    }
+    return cmd;
+}
+
+static bool isStaleAlsaOutputProcess(const std::string& cmd) {
+    // 与 Audio 引擎的 ALSA 输出端同款：ffmpeg ... -i pipe:0 ... -f alsa hw:0,0
+    return cmd.find("ffmpeg") != std::string::npos &&
+           cmd.find("pipe:0") != std::string::npos &&
+           cmd.find("hw:0,0") != std::string::npos;
+}
+
+static void killStaleAlsaOutputProcesses(const char* reason) {
+    DIR* dir = opendir("/proc");
+    if (!dir) return;
+
+    int killed = 0;
+    const pid_t self = getpid();
+    struct dirent* entry = nullptr;
+    while ((entry = readdir(dir)) != nullptr) {
+        if (!isNumericProcName(entry->d_name)) continue;
+        pid_t pid = (pid_t)atoi(entry->d_name);
+        if (pid <= 1 || pid == self) continue;
+        std::string cmd = readProcCmdline(pid);
+        if (!isStaleAlsaOutputProcess(cmd)) continue;
+        VLOG_W("%s: kill stale ALSA output pid=%d cmd=%s", reason, (int)pid, cmd.c_str());
+        if (kill(pid, SIGKILL) == 0) ++killed;
+    }
+    closedir(dir);
+    if (killed > 0) {
+        VLOG_I("%s: 清理残留 ALSA 输出端完成 killed=%d", reason, killed);
+        usleep(100000);
+    }
+}
+
 /**
- * 获取 ALSA 音频设备（基于 AudioOutputManager 扫描结果）
+ * 获取 ALSA 音频设备
  *
- * 优先级：用户手动指定 > snapshot.preferred（通常为内置扬声器）
- * 蓝牙设备仅在用户手动 SET_OUTPUT 时使用，不会自动选择。
+ * a6 视频音频固定走内置扬声器 hw:0,0（与 Audio 引擎一致：蓝牙/耳机/
+ * LINEOUT 不在 a6 侧载支持范围，用户设备选择仅作记录不生效）。
+ * 保持恒定返回值也避免 resume() 因设备变化反复重启播放链。
  */
 std::string VideoBridge::getAlsaDevice() {
-    // 优先使用手动指定的设备
-    if (!manualOutputName_.empty()) {
-        VLOG_I("getAlsaDevice: manual='%s'", manualOutputName_.c_str());
-        return manualOutputName_;
-    }
-    if (!audioOutputDevice_.empty()) {
-        VLOG_I("getAlsaDevice: audioOutputDevice_='%s'", audioOutputDevice_.c_str());
-        return audioOutputDevice_;
-    }
-
-    // 使用 snapshot 中的 preferred（内置扬声器）
-    if (!audioSnapshot_.preferred.name.empty()) {
-        VLOG_I("getAlsaDevice: preferred='%s' label='%s'",
-               audioSnapshot_.preferred.name.c_str(),
-               audioSnapshot_.preferred.label.c_str());
-        return audioSnapshot_.preferred.name;
-    }
-
-    VLOG_I("getAlsaDevice: fallback to 'default'");
-    return "default";
+    return A6_ALSA_DEVICE;
 }
 
 /**
@@ -201,26 +220,14 @@ std::string VideoBridge::getAlsaDevice() {
  */
 void VideoBridge::logicToPhys(int lx, int ly, int lw, int lh,
                               int& px, int& py, int& pw, int& ph) const {
-    // cfg.json 的 direction 描述逻辑横屏到 fb0 的旋转方向；偏移在物理坐标系应用。
-    switch (cfgRotation_) {
-        case 0:
-            px = lx; py = ly; pw = lw; ph = lh; break;
-        case 90:
-            px = physW_ - ly - lh; py = lx; pw = lh; ph = lw; break;
-        case 180:
-            px = physW_ - lx - lw; py = physH_ - ly - lh; pw = lw; ph = lh; break;
-        case 270:
-        default:
-            px = ly; py = physH_ - lx - lw; pw = lh; ph = lw; break;
-    }
-    px += cfgXOffset_;
-    py += cfgYOffset_;
-    if (px < 0) { pw += px; px = 0; }
-    if (py < 0) { ph += py; py = 0; }
+    px = ly;
+    py = physH_ - lx - lw;
+    pw = lh;
+    ph = lw;
+    if (px < 0) px = 0;
+    if (py < 0) py = 0;
     if (px + pw > physW_) pw = physW_ - px;
     if (py + ph > physH_) ph = physH_ - py;
-    pw = std::max(0, pw);
-    ph = std::max(0, ph);
 }
 
 int64_t VideoBridge::currentPlaybackPositionMs() const {
@@ -250,8 +257,8 @@ void VideoBridge::recalcVideoRectLocked() {
     int lw = vctx_.lw;
     int lh = vctx_.lh;
 
-    const int maxLw = std::max(1, logicW_ - VIDEO_LEFT_BAR_W - VIDEO_SIDE_PANEL_W);
-    const int maxLh = std::max(1, logicH_ - VIDEO_BOTTOM_BAR_H);
+    const int maxLw = std::max(1, autoLayout_ ? logicW_ - VIDEO_LEFT_BAR_W - VIDEO_SIDE_PANEL_W : logicW_);
+    const int maxLh = std::max(1, autoLayout_ ? logicH_ - VIDEO_BOTTOM_BAR_H : logicH_);
     if (autoLayout_ || lw <= 0 || lh <= 0) {
         lw = maxLw;
         lh = maxLh;
@@ -310,6 +317,23 @@ void VideoBridge::recalcVideoRectLocked() {
            vctx_.lx, vctx_.ly, vctx_.lw, vctx_.lh, maxLw, maxLh, (int)autoLayout_);
 }
 
+bool VideoBridge::canvasModeActive() const {
+    return useCanvasPlayer_ && renderCanvasBuf_ && renderCanvasW_ > 0 && renderCanvasH_ > 0;
+}
+
+void VideoBridge::updateRenderRectLocked(bool canvasMode) {
+    if (canvasMode) {
+        // canvas 模式：输出坐标直接取 canvas 尺寸，跳过 fb 布局余量计算
+        vctx_.px = 0;
+        vctx_.py = 0;
+        vctx_.pw = renderCanvasW_;
+        vctx_.ph = renderCanvasH_;
+        return;
+    }
+    recalcVideoRectLocked();
+    clearRegionOnAllPages(vctx_.px, vctx_.py, vctx_.pw, vctx_.ph);
+}
+
 void VideoBridge::clearRegionOnAllPages(int px, int py, int pw, int ph) {
     if (!fbBuf_ || fbLineBytes_ <= 0 || fbBytesPerPixel_ <= 0) return;
     int cw = std::min(pw, physW_ - px);
@@ -345,6 +369,26 @@ int64_t VideoBridge::probeDurationMs(const std::string& path) {
     }
     pclose(fp);
     return ms;
+}
+
+bool VideoBridge::probeVideoResolution(const std::string& path, int& w, int& h) {
+    w = 0; h = 0;
+    char cmd[2048];
+    snprintf(cmd, sizeof(cmd),
+        "ffprobe -v quiet -select_streams v:0 -show_entries stream=width,height -of csv=p=0 \"%s\" 2>/dev/null",
+        path.c_str());
+    FILE* fp = popen(cmd, "r");
+    if (!fp) return false;
+    char buf[128] = {0};
+    if (fgets(buf, sizeof(buf), fp)) {
+        if (sscanf(buf, "%d,%d", &w, &h) == 2 && w > 0 && h > 0) {
+            VLOG_I("视频分辨率: %dx%d", w, h);
+            pclose(fp);
+            return true;
+        }
+    }
+    pclose(fp);
+    return false;
 }
 
 // ============================================================
@@ -484,94 +528,132 @@ void VideoBridge::renderFrameToRegion(const uint8_t* frame, int px, int py, int 
 }
 
 // ============================================================
-//  核心：启动统一的 ffmpeg 进程
+//  核心：启动统一的 ffmpeg 进程 + ALSA 输出端
 //
 //  一个 ffmpeg 命令同时处理视频帧和音频：
 //    ffmpeg -i input
 //           -map 0:v -vf scale+setpts -f rawvideo -pix_fmt bgra pipe:1   (视频→stdout)
-//           -map 0:a -af aresample+atempo -f s16le /tmp/loli_audio.fifo  (音频→FIFO)
+//           -map 0:a -af aresample+atempo -f s16le -ar 48000 pipe:3      (音频→fd3)
 //
-//  同一个 ffmpeg 进程保证音视频天然同步，即使倍速也完全对齐
-//  aplay/bluealsa-aplay 以独立进程读取 FIFO 播放音频
+//  同一个 ffmpeg 进程保证音视频天然同步，即使倍速也完全对齐。
+//  音频不经过 aplay/FIFO（a6 无 aplay 链路）：pipe:3 → 本进程增益线程
+//  （软件音量 + HAL 音量驱动）→ pipe → 第二个 ffmpeg → ALSA hw:0,0。
 // ============================================================
 
-static const char* AUDIO_FIFO = "/tmp/loli_audio_s6.fifo";
-
 bool VideoBridge::startCombinedProcess(const std::string& path, double seekSec) {
-    // 创建音频 FIFO（如不存在则创建）
-    unlink(AUDIO_FIFO);
-    if (mkfifo(AUDIO_FIFO, 0666) < 0 && errno != EEXIST) {
-        VLOG_W("mkfifo 失败: %s，降级为纯视频", strerror(errno));
-    }
+    renderFrameCounter_.store(0);
+    // 清理上次异常退出残留的 ALSA 输出端 ffmpeg（占着 hw:0,0 会导致新输出端打不开）
+    killStaleAlsaOutputProcesses("startCombinedProcess");
 
     // ffmpeg 直接输出目标物理区域大小的帧。
     // 等比模式下使用 scale+pad 补黑边；拉伸模式下直接铺满。
-    const int pw = vctx_.pw;
-    const int ph = vctx_.ph;
+    int pw = vctx_.pw;
+    int ph = vctx_.ph;
+    // canvas 模式：输出尺寸必须与前端 canvas / ImageData 一致，
+    // 否则 putImageData 错位导致黑屏
+    bool canvasOk = canvasModeActive();
+    if (canvasOk) {
+        pw = renderCanvasW_;
+        ph = renderCanvasH_;
+    }
     double spd = playbackSpeed_;
     const char* rawPixFmt = "bgra";
-    if (fbBytesPerPixel_ == 2) rawPixFmt = "rgb565le";
+    if (canvasOk) {
+        // canvas ImageData 是 RGBA 顺序，ffmpeg 必须输出 rgba 避免 R/B 互换
+        rawPixFmt = "rgba";
+    } else if (fbBytesPerPixel_ == 2) rawPixFmt = "rgb565le";
     else if (fbBytesPerPixel_ == 3) rawPixFmt = "bgr24";
 
     char vf[512], af[256], sizeStr[32];
     snprintf(sizeStr, sizeof(sizeStr), "%dx%d", pw, ph);
 
-    if (spd < 0.99 || spd > 1.01) {
-        double pts_factor = 1.0 / spd;
-        if (videoRotate_) {
-            if (videoKeepAspect_) {
-                snprintf(vf, sizeof(vf),
-                    "scale=%d:%d:force_original_aspect_ratio=decrease:flags=fast_bilinear,"
-                    "pad=%d:%d:(ow-iw)/2:(oh-ih)/2:black,setpts=%.6f*PTS,transpose=2",
-                    ph, pw, ph, pw, pts_factor);
-            } else {
-                snprintf(vf, sizeof(vf),
-                    "scale=%d:%d:flags=fast_bilinear,setpts=%.6f*PTS,transpose=2",
-                    ph, pw, pts_factor);
-            }
+    // canvas 模式：输出尺寸必须严格等于 canvas 尺寸，
+    // transpose 会交换宽高导致与 canvas 错位，故禁用旋转
+    const bool effectiveRotate = videoRotate_ && !canvasOk;
+
+    // ── 构建视频滤镜（canvas 模式纯拉伸，fb0 模式支持旋转/等比/变速）──
+    if (canvasOk) {
+        if (spd < 0.99 || spd > 1.01) {
+            snprintf(vf, sizeof(vf), "scale=%d:%d:flags=fast_bilinear,format=rgba,setpts=%.6f*PTS",
+                     pw, ph, 1.0 / spd);
         } else {
-            if (videoKeepAspect_) {
-                snprintf(vf, sizeof(vf),
-                    "scale=%d:%d:force_original_aspect_ratio=decrease:flags=fast_bilinear,"
-                    "pad=%d:%d:(ow-iw)/2:(oh-ih)/2:black,setpts=%.6f*PTS",
-                    pw, ph, pw, ph, pts_factor);
-            } else {
-                snprintf(vf, sizeof(vf),
-                    "scale=%d:%d:flags=fast_bilinear,setpts=%.6f*PTS",
-                    pw, ph, pts_factor);
-            }
-        }
-        if (spd >= 0.5 && spd <= 2.0) {
-            snprintf(af, sizeof(af), "aresample=48000,atempo=%.4f", spd);
-        } else if (spd > 2.0) {
-            double a1 = sqrt(spd); double a2 = spd / a1;
-            snprintf(af, sizeof(af), "aresample=48000,atempo=%.4f,atempo=%.4f", a1, a2);
-        } else {
-            snprintf(af, sizeof(af), "aresample=48000,atempo=0.5,atempo=%.4f", spd/0.5);
-        }
-    } else {
-        if (videoRotate_) {
-            if (videoKeepAspect_) {
-                snprintf(vf, sizeof(vf),
-                    "scale=%d:%d:force_original_aspect_ratio=decrease:flags=fast_bilinear,"
-                    "pad=%d:%d:(ow-iw)/2:(oh-ih)/2:black,transpose=2",
-                    ph, pw, ph, pw);
-            } else {
-                snprintf(vf, sizeof(vf),
-                    "scale=%d:%d:flags=fast_bilinear,transpose=2", ph, pw);
-            }
-        } else {
-            if (videoKeepAspect_) {
-                snprintf(vf, sizeof(vf),
-                    "scale=%d:%d:force_original_aspect_ratio=decrease:flags=fast_bilinear,"
-                    "pad=%d:%d:(ow-iw)/2:(oh-ih)/2:black",
-                    pw, ph, pw, ph);
-            } else {
-                snprintf(vf, sizeof(vf),
-                    "scale=%d:%d:flags=fast_bilinear", pw, ph);
-            }
+            snprintf(vf, sizeof(vf), "scale=%d:%d:flags=fast_bilinear,format=rgba",
+                     pw, ph);
         }
         snprintf(af, sizeof(af), "aresample=48000");
+    } else {
+        if (spd < 0.99 || spd > 1.01) {
+            double pts_factor = 1.0 / spd;
+            if (effectiveRotate) {
+                if (videoKeepAspect_) {
+                    snprintf(vf, sizeof(vf),
+                        "scale=%d:%d:force_original_aspect_ratio=decrease:flags=fast_bilinear,"
+                        "pad=%d:%d:(ow-iw)/2:(oh-ih)/2:black,setpts=%.6f*PTS,transpose=2",
+                        ph, pw, ph, pw, pts_factor);
+                } else {
+                    snprintf(vf, sizeof(vf),
+                        "scale=%d:%d:flags=fast_bilinear,setpts=%.6f*PTS,transpose=2",
+                        ph, pw, pts_factor);
+                }
+            } else {
+                if (videoKeepAspect_) {
+                    snprintf(vf, sizeof(vf),
+                        "scale=%d:%d:force_original_aspect_ratio=decrease:flags=fast_bilinear,"
+                        "pad=%d:%d:(ow-iw)/2:(oh-ih)/2:black,setpts=%.6f*PTS",
+                        pw, ph, pw, ph, pts_factor);
+                } else {
+                    snprintf(vf, sizeof(vf),
+                        "scale=%d:%d:flags=fast_bilinear,setpts=%.6f*PTS",
+                        pw, ph, pts_factor);
+                }
+            }
+            if (spd >= 0.5 && spd <= 2.0) {
+                snprintf(af, sizeof(af), "aresample=48000,atempo=%.4f", spd);
+            } else if (spd > 2.0) {
+                double a1 = sqrt(spd); double a2 = spd / a1;
+                snprintf(af, sizeof(af), "aresample=48000,atempo=%.4f,atempo=%.4f", a1, a2);
+            } else {
+                snprintf(af, sizeof(af), "aresample=48000,atempo=0.5,atempo=%.4f", spd/0.5);
+            }
+        } else {
+            if (effectiveRotate) {
+                if (videoKeepAspect_) {
+                    snprintf(vf, sizeof(vf),
+                        "scale=%d:%d:force_original_aspect_ratio=decrease:flags=fast_bilinear,"
+                        "pad=%d:%d:(ow-iw)/2:(oh-ih)/2:black,transpose=2",
+                        ph, pw, ph, pw);
+                } else {
+                    snprintf(vf, sizeof(vf),
+                        "scale=%d:%d:flags=fast_bilinear,transpose=2", ph, pw);
+                }
+            } else {
+                if (videoKeepAspect_) {
+                    snprintf(vf, sizeof(vf),
+                        "scale=%d:%d:force_original_aspect_ratio=decrease:flags=fast_bilinear,"
+                        "pad=%d:%d:(ow-iw)/2:(oh-ih)/2:black",
+                        pw, ph, pw, ph);
+                } else {
+                    snprintf(vf, sizeof(vf),
+                        "scale=%d:%d:flags=fast_bilinear", pw, ph);
+                }
+            }
+            snprintf(af, sizeof(af), "aresample=48000");
+        }
+    }
+
+    // A/V 同步补偿：负值 = 声音快于画面，用 adelay 把整条音轨推后 |ms|；
+    // 正值 = 声音慢于画面（蓝牙/缓冲积压的常见情况），由渲染线程推迟画面提交实现。
+    {
+        int avMs = avSyncDelayMs_.load();
+        if (avMs < 0) {
+            size_t used = strlen(af);
+            if (used < sizeof(af)) {
+                snprintf(af + used, sizeof(af) - used, ",adelay=%d|%d", -avMs, -avMs);
+            }
+            VLOG_I("A/V 补偿: 音频延迟 %d ms", -avMs);
+        } else if (avMs > 0) {
+            VLOG_I("A/V 补偿: 画面延迟 %d ms", avMs);
+        }
     }
 
     bool isNet = isHttpUrl(path);
@@ -587,14 +669,22 @@ bool VideoBridge::startCombinedProcess(const std::string& path, double seekSec) 
     VLOG_I("启动 ffmpeg: vf=%s af=%s size=%s ss=%s net=%d bili=%d",
            vf, af, sizeStr, ssStr, (int)isNet, (int)needHdr);
 
-    // 管道：ffmpeg stdout → 视频帧
-    int pfd[2];
-    if (pipe(pfd) < 0) { VLOG_E("pipe: %s", strerror(errno)); return false; }
+    // 管道：
+    //   pfd  : ffmpeg stdout → 视频帧（渲染线程读取）
+    //   apcm : ffmpeg pipe:3 → 增益线程（音频 PCM s16le 48k/2ch）
+    //   again: 增益线程 → ALSA 端 ffmpeg stdin
+    int pfd[2], apcm[2], again[2];
+    if (pipe(pfd) < 0)   { VLOG_E("pipe(video): %s", strerror(errno)); return false; }
+    if (pipe(apcm) < 0)  { VLOG_E("pipe(audio): %s", strerror(errno)); close(pfd[0]); close(pfd[1]); return false; }
+    if (pipe(again) < 0) { VLOG_E("pipe(gain): %s", strerror(errno)); close(pfd[0]); close(pfd[1]); close(apcm[0]); close(apcm[1]); return false; }
+    // 加大音频管道缓冲（512KB ≈ 2.7s@48k/2ch），吸收解码抖动/网络停顿，避免 ALSA 欠载
+    fcntl(apcm[0], F_SETPIPE_SZ, 512 * 1024);
 
     pid_t pid = fork();
     if (pid < 0) {
         VLOG_E("fork: %s", strerror(errno));
-        close(pfd[0]); close(pfd[1]); return false;
+        close(pfd[0]); close(pfd[1]); close(apcm[0]); close(apcm[1]); close(again[0]); close(again[1]);
+        return false;
     }
 
     if (pid == 0) {
@@ -602,11 +692,16 @@ bool VideoBridge::startCombinedProcess(const std::string& path, double seekSec) 
         arm_child_parent_death_sig();
         setsid();
         close(STDIN_FILENO);
+        // 视频 → stdout(pipe:1)，音频 → fd3(pipe:3)
+        dup2(pfd[1], STDOUT_FILENO);
+        dup2(apcm[1], 3);
+        // 关闭除 stdout/fd3 外的所有管道端（fd3 即音频输出，切勿关闭）
+        for (int fd : {pfd[0], pfd[1], apcm[0], apcm[1], again[0], again[1]}) {
+            if (fd != STDOUT_FILENO && fd != 3) close(fd);
+        }
         // stderr → 日志文件（记录 ffmpeg 详细输出）
         int lfd = open(LOLI_LOG_PATH, O_WRONLY|O_CREAT|O_APPEND, 0644);
         if (lfd >= 0) { dup2(lfd, STDERR_FILENO); close(lfd); }
-        dup2(pfd[1], STDOUT_FILENO);
-        close(pfd[0]); close(pfd[1]);
 
         // 构建 ffmpeg 参数数组（避免 shell 注入，使用 execvp）
         std::vector<const char*> args;
@@ -619,8 +714,12 @@ bool VideoBridge::startCombinedProcess(const std::string& path, double seekSec) 
             args.push_back(headers);
         }
 
-        // 限速（本地文件用 -re，网络流不限）
-        if (!isNet) args.push_back("-re");
+        // The muted audio drain and Canvas reader provide no playback clock.
+        // Pace normal-speed streaming input as well, rather than decoding ahead
+        // and overwriting frames before the UI can display them. Keep cache fill
+        // and non-default rates unchanged.
+        if (!isNet || (canvasOk && !cacheBeforePlay_ && spd >= 0.99 && spd <= 1.01))
+            args.push_back("-re");
 
         // Seek
         if (ssStr[0]) { args.push_back("-ss"); args.push_back(ssStr); }
@@ -648,10 +747,10 @@ bool VideoBridge::startCombinedProcess(const std::string& path, double seekSec) 
         // ══════════════════════════════════════════════
         // 重要：ffmpeg 多输出时，每组输出选项必须紧跟
         // 其对应的输出文件名，且顺序不能混淆
-        // 正确顺序：[音频选项] FIFO  [视频选项] pipe:1
+        // 正确顺序：[音频选项] pipe:3  [视频选项] pipe:1
         // ══════════════════════════════════════════════
 
-        // ── 输出1：音频 → FIFO（始终输出，静音时由排水进程消费）──
+        // ── 输出1：音频 → fd3 pipe（始终输出，增益线程实时处理音量/静音）──
         {
             // 有独立音轨时从第二个输入取音频，否则从视频文件取
             args.push_back("-map");
@@ -659,10 +758,10 @@ bool VideoBridge::startCombinedProcess(const std::string& path, double seekSec) 
             args.push_back("-af"); args.push_back(af);
             args.push_back("-c:a"); args.push_back("pcm_s16le");
             args.push_back("-f"); args.push_back("s16le");
-            args.push_back("-ar"); args.push_back("44100");
+            args.push_back("-ar"); args.push_back("48000");
             args.push_back("-ac"); args.push_back("2");
             args.push_back("-vn");          // 此输出仅音频
-            args.push_back(AUDIO_FIFO);
+            args.push_back("pipe:3");
         }
 
         // ── 输出2：视频 → stdout (pipe:1) ──
@@ -689,6 +788,46 @@ bool VideoBridge::startCombinedProcess(const std::string& path, double seekSec) 
     }
 
     close(pfd[1]);
+    close(apcm[1]);
+    audioPcmRead_   = apcm[0];   // 增益线程读端（ffmpeg 独占 apcm[1] 写端）
+    audioGainWrite_ = again[1];  // 增益线程写端（ALSA 端独占 again[0] 读端）
+
+    // ── fork ALSA 输出端 ffmpeg：stdin ← 增益管道 → ALSA hw:0,0 ──
+    // 注意：again[0] 要等 ALSA 子进程 dup2 完成后再关闭
+    pid_t apid = fork();
+    if (apid < 0) {
+        VLOG_E("fork ALSA ffmpeg: %s", strerror(errno));
+        close(again[1]);
+        audioGainWrite_ = -1;   // 无输出端 → 增益线程转入静音排水（视频继续，无声）
+    } else if (apid == 0) {
+        arm_child_parent_death_sig();
+        setsid();
+        // stdin ← 增益管道读端（PCM 来自增益线程）
+        dup2(again[0], STDIN_FILENO);
+        close(again[0]); close(again[1]);
+        close(pfd[0]); close(pfd[1]);
+        close(apcm[0]); close(apcm[1]);
+        // stdout/stderr → 日志
+        int lfd = loli_log_open_child_stderr();
+        if (lfd >= 0) {
+            dup2(lfd, STDOUT_FILENO);
+            dup2(lfd, STDERR_FILENO);
+            close(lfd);
+        }
+        execlp("ffmpeg", "ffmpeg",
+               "-nostdin", "-v", "warning",
+               "-f", "s16le", "-ar", "48000", "-ac", "2",
+               "-i", "pipe:0",
+               "-f", "alsa", A6_ALSA_DEVICE,
+               (char*)nullptr);
+        fprintf(stderr, "[Video] execvp ALSA ffmpeg 失败: %s\n", strerror(errno));
+        _exit(1);
+    } else {
+        vctx_.apid = apid;
+        VLOG_I("ALSA 输出端 ffmpeg pid=%d dev=%s", (int)apid, A6_ALSA_DEVICE);
+    }
+    close(again[0]);   // 父进程不再需要读端（ALSA 子进程已持有）
+
     FILE* fp = fdopen(pfd[0], "rb");
     if (!fp) {
         VLOG_E("fdopen: %s", strerror(errno));
@@ -698,125 +837,427 @@ bool VideoBridge::startCombinedProcess(const std::string& path, double seekSec) 
     setvbuf(fp, nullptr, _IONBF, 0);
     vctx_.pid = pid;
     vctx_.fp  = fp;
-    VLOG_I("ffmpeg pid=%d 帧尺寸=%dx%d pixfmt=%s", (int)pid, pw, ph, rawPixFmt);
+    VLOG_I("ffmpeg pid=%d 帧尺寸=%dx%d pixfmt=%s vf=%s", (int)pid, pw, ph, rawPixFmt, vf);
     return true;
 }
 
-/**
- * 启动音频播放进程（读取 FIFO → aplay 或 bluealsa-aplay）
- * 在 startCombinedProcess 之后立即调用
- * 因为 ffmpeg 已经在写 FIFO，只需要打开 FIFO 读端播放
- */
-pid_t VideoBridge::spawnAudioConsumer(bool drain, const std::string& dev) {
-    VLOG_I("spawnAudioConsumer: drain=%d dev='%s'", drain ? 1 : 0, dev.c_str());
+// ============================================================
+//  视频音频：进程内软件增益 → ALSA hw:0,0（与 Audio 引擎同款链路）
+//
+//  a6 无 aplay 链路（见 Audio.hpp），音量统一在 PCM 软件层完成：
+//  目标增益 = JS附加增益 × (HAL音量/100)²，增益线程逐采样线性渐变
+//  （满幅 ~21ms@48k），静音↔非静音不爆音；音量变化绝不重启链路。
+// ============================================================
+
+// ── HAL 音量读取（hal-audio-volume 输出解析 volume=NN）──
+// 有效音量在 TEST 行：TEST type=0, volume=4, is_okay=1.；只采信 is_okay=1。
+static int parseVolumeFromOutput(const std::string& out) {
+    int ret = -1;
+    size_t pos = 0;
+    while (pos < out.size()) {
+        size_t lineEnd = out.find('\n', pos);
+        if (lineEnd == std::string::npos) lineEnd = out.size();
+        std::string line = out.substr(pos, lineEnd - pos);
+        pos = lineEnd + 1;
+
+        if (line.find("TEST") == std::string::npos) continue;
+        size_t vo = line.find("volume=");
+        if (vo == std::string::npos) continue;
+        int v = atoi(line.c_str() + vo + 7);
+        if (v < 0 || v > 100) continue;
+
+        size_t io = line.find("is_okay=");
+        if (io != std::string::npos && atoi(line.c_str() + io + 8) != 1) continue;
+
+        ret = v;
+    }
+    return ret;
+}
+
+static int runCommandParseVolume(const char* cmd, int timeoutMs, std::string* rawOut = nullptr) {
+    int pfd[2];
+    if (pipe(pfd) != 0) return -1;
+
     pid_t pid = fork();
     if (pid < 0) {
-        VLOG_E("%s fork: %s", drain ? "静音排水" : "音频", strerror(errno));
+        close(pfd[0]); close(pfd[1]);
         return -1;
     }
-
     if (pid == 0) {
-        arm_child_parent_death_sig();
-        setsid();
-        close(STDIN_FILENO); close(STDOUT_FILENO);
-        int lfd = open(LOLI_LOG_PATH, O_WRONLY|O_CREAT|O_APPEND, 0644);
-        if (lfd >= 0) { dup2(lfd, STDERR_FILENO); close(lfd); }
-
-        if (drain) {
-            VLOG_I("spawnAudioConsumer[child]: 启动 drain cat FIFO");
-            std::string cmd = std::string("cat '") + AUDIO_FIFO + "' > /dev/null";
-            execlp("sh", "sh", "-c", cmd.c_str(), (char*)nullptr);
-        } else {
-            VLOG_I("spawnAudioConsumer[child]: 启动 aplay -D '%s'", dev.c_str());
-            execlp("aplay", "aplay",
-                   "-f", "S16_LE", "-r", "48000", "-c", "2",
-                   "-D", dev.c_str(),
-                   AUDIO_FIFO, (char*)nullptr);
-        }
-        VLOG_E("spawnAudioConsumer[child]: execlp 失败: %s", strerror(errno));
-        _exit(1);
+        dup2(pfd[1], STDOUT_FILENO);
+        dup2(pfd[1], STDERR_FILENO);
+        close(pfd[0]); close(pfd[1]);
+        execl("/bin/sh", "sh", "-c", cmd, (char*)nullptr);
+        _exit(127);
     }
-    VLOG_I("spawnAudioConsumer: 子进程 pid=%d", (int)pid);
-    return pid;
+    close(pfd[1]);
+
+    std::string out;
+    char buf[512];
+    int waited = 0;
+    while (waited < timeoutMs) {
+        struct pollfd p;
+        p.fd = pfd[0];
+        p.events = POLLIN;
+        int r = poll(&p, 1, 50);
+        if (r > 0) {
+            ssize_t n = read(pfd[0], buf, sizeof(buf) - 1);
+            if (n > 0) {
+                buf[n] = '\0';
+                out += buf;
+            } else {
+                break;
+            }
+        } else if (r < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        waited += 50;
+    }
+
+    kill(pid, SIGKILL);
+    waitpid(pid, nullptr, 0);
+    close(pfd[0]);
+
+    if (rawOut) *rawOut = out;
+    return parseVolumeFromOutput(out);
 }
 
+// 读取一次 HAL 音量；成功返回 0~100，失败返回 -1。
+static int readHalVolumeOnce(int timeoutMs) {
+    static const char* kProbeCmds[] = {
+        "hal-audio-volume volum 2>&1",
+        "hal-audio-volume volume 2>&1",
+    };
+    for (size_t i = 0; i < sizeof(kProbeCmds) / sizeof(kProbeCmds[0]); ++i) {
+        int v = runCommandParseVolume(kProbeCmds[i], timeoutMs);
+        if (v >= 0) return v;
+    }
+    return -1;
+}
+
+// 扬声器状态检查（hal-audio-state → is_speaker_on）；返回 1=开 0=关 -1=未知
+static int checkSpeakerOn() {
+    FILE* fp = popen("hal-audio-state 2>/dev/null", "r");
+    if (!fp) {
+        VLOG_I("hal-audio-state 无法执行，视为未知");
+        return -1;
+    }
+    int result = -1;
+    char line[128];
+    while (fgets(line, sizeof(line), fp)) {
+        char key[32] = {0}, val[32] = {0};
+        if (sscanf(line, " %31[^:]: %31s", key, val) == 2 &&
+            strcmp(key, "is_speaker_on") == 0) {
+            if (strcmp(val, "true") == 0 || strcmp(val, "1") == 0 ||
+                strcmp(val, "yes") == 0) {
+                result = 1;
+            } else {
+                result = 0;
+            }
+            break;
+        }
+    }
+    pclose(fp);
+    VLOG_I("is_speaker_on=%d", result);
+    return result;
+}
+
+// 合成目标增益：静音 ? 0 : jsGain_ * halGain_
+void VideoBridge::setVideoTargetGain() {
+    std::lock_guard<std::mutex> lk(audioGainMutex_);
+    targetGain_ = videoMuted_ ? 0.0 : jsGain_ * halGain_;
+}
+
+// 增益线程：ffmpeg(pipe:3) → 逐采样渐变增益 → ffmpeg(ALSA)。
+// ALSA 端不可用（fork 失败/写端 EPIPE）时自动转入静音排水（只读丢弃），
+// 保证 ffmpeg 永远有读者、视频不卡死。
+void VideoBridge::audioGainFn() {
+    VLOG_I("audioGainFn 启动 pcm_fd=%d gain_fd=%d", audioPcmRead_, audioGainWrite_);
+
+    // 防止写入已退出的 ffmpeg(ALSA) 时被 SIGPIPE 干掉
+    sigset_t set;
+    sigemptyset(&set);
+    sigaddset(&set, SIGPIPE);
+    pthread_sigmask(SIG_BLOCK, &set, nullptr);
+
+    int16_t buf[4096];   // 8192 字节
+    const double kStep = 1.0 / 1024.0;   // 每采样最大渐变步进（~21ms 满幅@48k）
+    double cur = targetGain_;            // 初始即目标，避免开场爆音
+    bool discard = (audioGainWrite_ < 0);
+    int64_t totalBytes = 0;
+    bool firstChunk = true;
+
+    while (audioGainRunning_.load()) {
+        ssize_t n = read(audioPcmRead_, buf, sizeof(buf));
+        if (n <= 0) {
+            if (n < 0 && errno == EINTR) continue;
+            VLOG_I("audioGainFn: 读端 EOF/错误 n=%zd errno=%d(%s)，退出",
+                   n, errno, strerror(errno));
+            break;  // EOF：解码端已退出/被杀
+        }
+        totalBytes += n;
+        if (firstChunk) {
+            firstChunk = false;
+            VLOG_I("audioGainFn: 收到首批 PCM %zd 字节 discard=%d", n, (int)discard);
+        }
+
+        if (!discard) {
+            double tgt;
+            {
+                std::lock_guard<std::mutex> lk(audioGainMutex_);
+                tgt = targetGain_;
+            }
+            const ssize_t count = n / 2;
+            for (ssize_t i = 0; i < count; ++i) {
+                // 逐采样线性渐变到目标增益
+                if (cur < tgt) {
+                    cur += kStep;
+                    if (cur > tgt) cur = tgt;
+                } else if (cur > tgt) {
+                    cur -= kStep;
+                    if (cur < tgt) cur = tgt;
+                }
+                if (cur != 1.0) {
+                    double v = (double)buf[i] * cur;
+                    if (v > 32767.0) v = 32767.0;
+                    else if (v < -32768.0) v = -32768.0;
+                    buf[i] = (int16_t)v;
+                }
+            }
+
+            const char* p = (const char*)buf;
+            ssize_t remain = n;
+            while (remain > 0) {
+                ssize_t w = write(audioGainWrite_, p, (size_t)remain);
+                if (w < 0) {
+                    if (errno == EINTR) continue;
+                    VLOG_W("audioGainFn 写端失败(%s)，转入静音排水（视频继续，无声）",
+                           strerror(errno));
+                    discard = true;
+                    break;
+                }
+                p += w;
+                remain -= w;
+            }
+        }
+    }
+
+    VLOG_I("audioGainFn 退出（共转发 %lld 字节）", (long long)totalBytes);
+}
+
+// HAL 音量轮询线程（~200ms）：HAL V(0~100) → G=(V/100)²，与 JS 增益合成
+void VideoBridge::audioHalVolumeFn() {
+    VLOG_I("audioHalVolumeFn 启动");
+
+    int last = -1;
+    while (audioHalRunning_.load()) {
+        // 超时需大于 hal-audio-volume 内部 1000ms timeout，否则读不到值
+        int v = readHalVolumeOnce(1500);
+        if (v >= 0) {
+            audioHalVolume_ = v;
+            {
+                std::lock_guard<std::mutex> lk(audioGainMutex_);
+                halGain_ = ((double)v / 100.0) * ((double)v / 100.0);
+            }
+            setVideoTargetGain();
+            if (v != last) {
+                last = v;
+                VLOG_I("HAL 音量 V=%d → 增益=%.4f", v, halGain_);
+            }
+        }
+        usleep(200000);
+    }
+    VLOG_I("audioHalVolumeFn 退出");
+}
+
+// 启动增益/HAL 轮询线程（ALSA 输出端 ffmpeg 已在 startCombinedProcess fork）
 void VideoBridge::startAudioPlayer() {
-    if (videoMuted_) {
-        // 静音模式：启动排水进程，消费 FIFO 保持 ffmpeg 不阻塞
-        pid_t pid = spawnAudioConsumer(true, "");
-        if (pid <= 0) return;
-        vctx_.apid = pid;
-        vctx_.audioDevice = "__mute_drain__";
-        VLOG_I("静音排水进程 pid=%d", (int)pid);
-        return;
-    }
-    std::string dev = getAlsaDevice();
-    pid_t pid = spawnAudioConsumer(false, dev);
-    if (pid <= 0) return;
+    if (audioGainRunning_.load()) return;
 
-    // 检测 aplay 是否存活（蓝牙设备可能初始化失败）
-    usleep(100000);
-    int status = 0;
-    pid_t ret = waitpid(pid, &status, WNOHANG);
-    if (ret == pid) {
-        VLOG_W("startAudioPlayer: aplay 启动即退出(dev=%s) exit=%d，回退到静音排水",
-               dev.c_str(), WIFEXITED(status) ? WEXITSTATUS(status) : -1);
-        pid_t drainPid = spawnAudioConsumer(true, "");
-        if (drainPid > 0) {
-            vctx_.apid = drainPid;
-            vctx_.audioDevice = "__mute_drain__";
-            videoMuted_ = true;
-            VLOG_W("startAudioPlayer: 已回退到静音排水 pid=%d", (int)drainPid);
-        }
-        return;
+    // 扬声器状态门控（与 Audio 引擎一致）：关闭时保持静音，但视频照常播放
+    int spk = checkSpeakerOn();
+    if (spk == 0) {
+        VLOG_W("startAudioPlayer: 内置扬声器未开启(is_speaker_on=false)，视频静音");
+        videoMuted_ = true;
     }
 
-    vctx_.apid = pid;
-    vctx_.audioDevice = dev;
-    VLOG_I("音频播放器 pid=%d dev=%s", (int)pid, dev.c_str());
+    // 启动前读一次 HAL 音量，避免开场以错误音量出声
+    int v0 = readHalVolumeOnce(1500);
+    if (v0 < 0) {
+        VLOG_I("startAudioPlayer: 读取 HAL 音量失败，暂按 V=100");
+        v0 = 100;
+    }
+    {
+        std::lock_guard<std::mutex> lk(audioGainMutex_);
+        audioHalVolume_ = v0;
+        halGain_ = ((double)v0 / 100.0) * ((double)v0 / 100.0);
+    }
+    setVideoTargetGain();
+
+    vctx_.audioDevice = A6_ALSA_DEVICE;
+
+    audioGainRunning_.store(true);
+    audioGainThread_ = std::thread(&VideoBridge::audioGainFn, this);
+    audioHalRunning_.store(true);
+    audioHalThread_ = std::thread(&VideoBridge::audioHalVolumeFn, this);
+    VLOG_I("startAudioPlayer: 增益线程+HAL轮询已启动 初始V=%d 静音=%d ALSA pid=%d",
+           v0, videoMuted_ ? 1 : 0, (int)vctx_.apid);
 }
 
-void VideoBridge::startAudioDrain() {
-    pid_t pid = spawnAudioConsumer(true, "");
-    if (pid <= 0) return;
-    vctx_.apid = pid;
-    vctx_.audioDevice = "__mute_drain__";
-    VLOG_I("静音排水进程 pid=%d", (int)pid);
-}
-
-void VideoBridge::stopAudioPlayer(bool removeFifo) {
+void VideoBridge::stopAudioPlayer() {
+    audioGainRunning_.store(false);
+    audioHalRunning_.store(false);
+    // 先杀 ALSA 输出端（写端 EPIPE 让增益线程尽快退出），再 join 线程
     if (vctx_.apid > 0) {
         kill(vctx_.apid, SIGKILL);
         waitpid(vctx_.apid, nullptr, 0);
-        VLOG_D("音频播放器 pid=%d 已停止", (int)vctx_.apid);
+        VLOG_D("ALSA 输出端 ffmpeg pid=%d 已停止", (int)vctx_.apid);
         vctx_.apid = -1;
     }
+    if (audioGainThread_.joinable()) audioGainThread_.join();
+    if (audioHalThread_.joinable()) audioHalThread_.join();
+    if (audioPcmRead_ >= 0)   { close(audioPcmRead_);   audioPcmRead_   = -1; }
+    if (audioGainWrite_ >= 0) { close(audioGainWrite_); audioGainWrite_ = -1; }
     vctx_.audioDevice.clear();
-    if (removeFifo) unlink(AUDIO_FIFO);
 }
 
 // ============================================================
 //  渲染线程
 // ============================================================
 void VideoBridge::renderThreadFn() {
-    VLOG_I("渲染线程启动 帧=%dx%d", vctx_.pw, vctx_.ph);
-    const size_t frameBytes = (size_t)vctx_.pw * vctx_.ph * fbBytesPerPixel_;
-    std::vector<uint8_t> buf(frameBytes);
+    const bool canvasMode = canvasModeActive();
+    const int w = canvasMode ? renderCanvasW_ : vctx_.pw;
+    const int h = canvasMode ? renderCanvasH_ : vctx_.ph;
+    const size_t frameBytes = (size_t)w * h * (canvasMode ? 4 : fbBytesPerPixel_);
+    if (frameBytes == 0 || (!canvasMode && !fbBuf_)) {
+        renderRunning_.store(false);
+        return;
+    }
+
+    std::vector<uint8_t> tmpBuf;
+    uint8_t* dst = renderCanvasBuf_;
+    if (!canvasMode) {
+        tmpBuf.resize(frameBytes);
+        dst = tmpBuf.data();
+    }
+
+    VLOG_I("%s渲染线程启动 %dx%d frame=%zu cache=%d",
+           canvasMode ? "Canvas" : "fb0", w, h, frameBytes, (int)cacheBeforePlay_);
     uint64_t cnt = 0;
-    while (renderRunning_.load()) {
-        if (renderPaused_.load()) { usleep(20000); continue; }
-        if (!vctx_.fp) { usleep(5000); continue; }
-        size_t got = fread(buf.data(), 1, frameBytes, vctx_.fp);
-        if (got != frameBytes) {
-            if (ferror(vctx_.fp)) VLOG_W("fread错误: %s", strerror(errno));
-            else VLOG_I("视频结束，共%llu帧", (unsigned long long)cnt);
-            break;
+
+    if (cacheBeforePlay_) {
+        char tmpPath[256];
+        snprintf(tmpPath, sizeof(tmpPath), "/tmp/video_cache_%d.raw", (int)getpid());
+        FILE* cacheFp = fopen(tmpPath, "wb");
+        if (!cacheFp) {
+            VLOG_W("无法创建缓存文件 %s，降级为边解边播", tmpPath);
+            cacheBeforePlay_ = false;
+        } else {
+            VLOG_I("低性能模式：缓冲到 %s", tmpPath);
+            uint64_t total = 0;
+            while (renderRunning_.load()) {
+                if (!vctx_.fp) { usleep(5000); continue; }
+                size_t got = fread(dst, 1, frameBytes, vctx_.fp);
+                if (got != frameBytes) {
+                    if (ferror(vctx_.fp)) VLOG_W("缓冲 fread 错误: %s", strerror(errno));
+                    else VLOG_I("缓冲完成: %llu 帧", (unsigned long long)total);
+                    break;
+                }
+                if (fwrite(dst, 1, frameBytes, cacheFp) != frameBytes) {
+                    VLOG_W("缓存写入失败");
+                    break;
+                }
+                ++total;
+                // 缓冲期间递增帧计数，避免前端 20 秒加载超时
+                renderFrameCounter_.store(total);
+            }
+            fclose(cacheFp);
+            if (total > 0 && renderRunning_.load()) {
+                cacheFp = fopen(tmpPath, "rb");
+                if (cacheFp) {
+                    VLOG_I("从缓存播 %llu 帧", (unsigned long long)total);
+                    cnt = 0;
+                    while (renderRunning_.load()) {
+                        if (renderPaused_.load()) { usleep(20000); continue; }
+                        size_t got = fread(dst, 1, frameBytes, cacheFp);
+                        if (got != frameBytes) break;
+                        if (canvasMode) {
+                            uint32_t* px = reinterpret_cast<uint32_t*>(dst);
+                            for (size_t i = 0; i < frameBytes / 4; ++i) px[i] |= 0xFF000000u;
+                        } else {
+                            renderFrameToRegion(dst, vctx_.px, vctx_.py, vctx_.pw, vctx_.ph);
+                        }
+                        renderFrameCounter_.store(++cnt);
+                        usleep(33000);
+                    }
+                    fclose(cacheFp);
+                    VLOG_I("缓存播放完成 %llu 帧", (unsigned long long)cnt);
+                } else {
+                    VLOG_W("打开缓存文件失败");
+                }
+            }
+            unlink(tmpPath);
         }
-        renderFrameToRegion(buf.data(), vctx_.px, vctx_.py, vctx_.pw, vctx_.ph);
-        ++cnt;
+    }
+
+    if (!cacheBeforePlay_) {
+        // ── A/V 同步补偿（仅 fb0 直显路径）──────────────────────────
+        // 音频要排完音频缓冲 + ALSA(蓝牙 A2DP) 才出声，画面却是读一帧刷一帧，
+        // 于是画面系统性超前。avSyncDelayMs_ > 0 时用按墙钟计时的帧队列把提交到
+        // fb0 的时刻整体推后，与帧率无关；<=0 时保持原来的直显快路径。
+        const int64_t avDelayMs = (int64_t)avSyncDelayMs_.load();
+        const bool delayOn = (!canvasMode && avDelayMs > 0);
+        std::deque<std::pair<std::vector<uint8_t>, int64_t>> pending;
+        std::vector<std::vector<uint8_t>> bitPool;
+        std::vector<uint8_t> readBuf;
+        if (delayOn) readBuf.assign(frameBytes, 0);
+
+        while (renderRunning_.load()) {
+            if (renderPaused_.load()) {
+                if (delayOn && !pending.empty()) {
+                    int64_t frozen = nowMs();
+                    for (size_t i = 0; i < pending.size(); ++i) pending[i].second = frozen;
+                }
+                usleep(20000);
+                continue;
+            }
+            if (!vctx_.fp) { usleep(5000); continue; }
+
+            uint8_t* cur = delayOn ? readBuf.data() : dst;
+            size_t got = fread(cur, 1, frameBytes, vctx_.fp);
+            if (got != frameBytes) {
+                if (ferror(vctx_.fp)) VLOG_W("fread错误: %s", strerror(errno));
+                else VLOG_I("视频结束,共%llu帧", (unsigned long long)cnt);
+                break;
+            }
+
+            if (!delayOn) {
+                if (canvasMode) {
+                    uint32_t* px = reinterpret_cast<uint32_t*>(dst);
+                    for (size_t i = 0; i < frameBytes / 4; ++i) px[i] |= 0xFF000000u;
+                } else {
+                    renderFrameToRegion(dst, vctx_.px, vctx_.py, vctx_.pw, vctx_.ph);
+                }
+                renderFrameCounter_.store(++cnt);
+                continue;
+            }
+
+            pending.emplace_back(std::move(readBuf), nowMs());
+            if (!bitPool.empty()) { readBuf = std::move(bitPool.back()); bitPool.pop_back(); }
+            else readBuf.assign(frameBytes, 0);
+
+            while (!pending.empty() && nowMs() - pending.front().second >= avDelayMs) {
+                renderFrameToRegion(pending.front().first.data(),
+                                    vctx_.px, vctx_.py, vctx_.pw, vctx_.ph);
+                renderFrameCounter_.store(++cnt);
+                bitPool.push_back(std::move(pending.front().first));
+                pending.pop_front();
+            }
+        }
     }
     renderRunning_.store(false);
-    VLOG_I("渲染线程退出 共%llu帧", (unsigned long long)cnt);
+    VLOG_I("%s渲染线程退出 共%llu帧", canvasMode ? "Canvas" : "fb0", (unsigned long long)cnt);
 }
 
 // ============================================================
@@ -852,14 +1293,16 @@ bool VideoBridge::restartVideoAtCurrentPosition(bool preservePauseState) {
     const int64_t posMs = currentPlaybackPositionMs();
     const double sec = posMs / 1000.0;
 
-    stopVideoPipeline(false);
-    if (!openFb()) return false;
+stopVideoPipeline(false);
+    const bool canvasOk = canvasModeActive();
+    if (!canvasOk) {
+        if (!openFb()) return false;
+    }
     {
         std::lock_guard<std::mutex> lk(videoMtx_);
-        recalcVideoRectLocked();
-        clearRegionOnAllPages(vctx_.px, vctx_.py, vctx_.pw, vctx_.ph);
+        updateRenderRectLocked(canvasOk);
     }
-    if (!startCombinedProcess(videoPath_, sec)) return false;
+    if (!startCombinedProcess(videoPath_, sec)) { if (!canvasOk) closeFb(); return false; }
     usleep(100000);
     startAudioPlayer();
 
@@ -1054,6 +1497,7 @@ struct ProxyHeaderState {
     std::vector<std::string> currentHeaders;
     std::string finalStatusLine;
     std::vector<std::string> finalHeaders;
+    size_t bytesForwarded = 0;
 };
 
 static void resetProxyResponseState(ProxyHeaderState& state) {
@@ -1061,6 +1505,7 @@ static void resetProxyResponseState(ProxyHeaderState& state) {
     state.currentHeaders.clear();
     state.finalStatusLine.clear();
     state.finalHeaders.clear();
+    state.bytesForwarded = 0;
 }
 
 static bool isRetryableProxyError(CURLcode code) {
@@ -1160,11 +1605,23 @@ static size_t proxyWriteCallback(char* contents, size_t size, size_t nmemb, void
         state->sendFailed = true;
         return 0;
     }
+    state->bytesForwarded += total;
     return total;
 }
 
 static void handleProxyClient(int clientFd, VideoBridge* bridge) {
     if (!bridge) { close(clientFd); return; }
+
+    CurlRuntime& curlRuntime = CurlRuntime::Instance();
+    if (!curlRuntime.EnsureLoaded()) {
+        const std::string detail = curlRuntime.GetLoadError();
+        LOG_E("[Video Proxy] libcurl load failed: %s", detail.c_str());
+        sendAllToSocket(clientFd, buildSimpleHttpResponse(
+            "502 Bad Gateway", "text/plain; charset=utf-8",
+            std::string("proxy error: ") + (detail.empty() ? "libcurl unavailable" : detail)));
+        close(clientFd);
+        return;
+    }
 
     std::string rawRequest;
     char buffer[4096];
@@ -1231,6 +1688,9 @@ static void handleProxyClient(int clientFd, VideoBridge* bridge) {
         headerList = curl_slist_append(headerList, target.headers[i].c_str());
     }
     headerList = curl_slist_append(headerList, "Accept-Encoding: identity");
+    // A7 CDN connections are more reliable when range requests use short-lived HTTP/1.1 connections.
+    headerList = curl_slist_append(headerList, "Accept: */*");
+    headerList = curl_slist_append(headerList, "Connection: close");
     std::map<std::string, std::string>::const_iterator rangeIter = headers.find("range");
     if (rangeIter != headers.end() && !rangeIter->second.empty()) {
         headerList = curl_slist_append(headerList, ("Range: " + rangeIter->second).c_str());
@@ -1269,10 +1729,9 @@ static void handleProxyClient(int clientFd, VideoBridge* bridge) {
         curl_easy_setopt(curl, CURLOPT_WRITEDATA, &state);
         if (headOnly) curl_easy_setopt(curl, CURLOPT_NOBODY, 1L);
         if (headerList) curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headerList);
-        if (attempt == 2) {
-            curl_easy_setopt(curl, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
-            curl_easy_setopt(curl, CURLOPT_FRESH_CONNECT, 1L);
-        }
+        curl_easy_setopt(curl, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
+        curl_easy_setopt(curl, CURLOPT_FORBID_REUSE, 1L);
+        if (attempt == 2) curl_easy_setopt(curl, CURLOPT_FRESH_CONNECT, 1L);
 
         result = curl_easy_perform(curl);
         statusCode = 0;
@@ -1285,9 +1744,9 @@ static void handleProxyClient(int clientFd, VideoBridge* bridge) {
         curl_easy_getinfo(curl, CURLINFO_TOTAL_TIME, &totalTime);
         errorDetail = errorBuffer[0] ? errorBuffer : curl_easy_strerror(result);
 
-        LOG_I("[Video Proxy] token=%s method=%s attempt=%d curl=%d error=%s http=%ld headers=%d sendFailed=%d connect=%.3f ttfb=%.3f total=%.3f",
+        LOG_I("[Video Proxy] token=%s method=%s attempt=%d curl=%d error=%s http=%ld headers=%d sendFailed=%d bytes=%zu connect=%.3f ttfb=%.3f total=%.3f",
               token.c_str(), method.c_str(), attempt, static_cast<int>(result), errorDetail.c_str(),
-              statusCode, state.sentResponseHeaders ? 1 : 0, state.sendFailed ? 1 : 0,
+              statusCode, state.sentResponseHeaders ? 1 : 0, state.sendFailed ? 1 : 0, state.bytesForwarded,
               connectTime, startTransferTime, totalTime);
 
         curl_easy_cleanup(curl);
@@ -1403,44 +1862,51 @@ void VideoBridge::play(JQUTIL_NS::JQFunctionInfo& info) {
     std::string path = pc;
     JS_FreeCString(ctx, pc);
 
-    // 强制自动布局：完全忽略前端传入的手动尺寸
-    int lx = 0, ly = 0, lw = 0, lh = 0;
-    autoLayout_ = true;
-    VLOG_I("play: \"%s\" (强制自动布局，忽略手动尺寸)", path.c_str());
+    // 全零尺寸保留独立播放器的自动布局；内嵌调用使用显式逻辑矩形。
+    int32_t lx = 0, ly = 0, lw = 0, lh = 0;
+    if (info.Length() >= 5) {
+        JS_ToInt32(ctx, &lx, info[1]); JS_ToInt32(ctx, &ly, info[2]);
+        JS_ToInt32(ctx, &lw, info[3]); JS_ToInt32(ctx, &lh, info[4]);
+    }
+    const bool automatic = lx == 0 && ly == 0 && lw == 0 && lh == 0;
+    if (!automatic && (lx < 0 || ly < 0 || lw <= 0 || lh <= 0 ||
+                       lx > 10000 || ly > 10000 || lw > 10000 || lh > 10000)) {
+        info.GetReturnValue().Set(JS_NewBool(ctx, false)); return;
+    }
 
     stopVideoInternal();
+    autoLayout_ = automatic;
+    if (info.Length() >= 6) videoRotate_ = JS_ToBool(ctx, info[5]) == 1;
     videoPath_ = path;
     tDuration_ = probeDurationMs(path);
 
-    // 探测源是否包含音频流
-    {
-        char cmd[2048];
-        snprintf(cmd, sizeof(cmd),
-            "ffprobe -v quiet -select_streams a -show_entries stream=codec_type -of csv=p=0 \"%s\" 2>/dev/null",
-            path.c_str());
-        FILE* afp = popen(cmd, "r");
-        bool hasAudio = false;
-        if (afp) {
-            char abuf[32] = {0};
-            if (fgets(abuf, sizeof(abuf), afp)) {
-                hasAudio = (strstr(abuf, "audio") != nullptr);
-            }
-            pclose(afp);
-        }
-        VLOG_I("音频流探测: %s", hasAudio ? "有音频流" : (isHttpUrl(path) ? "网络流(跳过探测)" : "无音频流(纯视频)"));
-    }
+    // FFmpeg already validates the mapped audio stream. A synchronous ffprobe
+    // here only logged its result and blocked the UI while fetching network data.
 
-    if (!openFb()) { info.GetReturnValue().Set(JS_NewBool(ctx, false)); return; }
+    const bool canvasOk = canvasModeActive();
+    if (canvasOk) {
+        physW_ = renderCanvasW_;
+        physH_ = renderCanvasH_;
+        logicW_ = renderCanvasH_;
+        logicH_ = renderCanvasW_;
+        fbBytesPerPixel_ = 4;
+        fbBpp_ = 32;
+        VLOG_I("Canvas模式: %dx%d", renderCanvasW_, renderCanvasH_);
+    } else {
+        if (!openFb()) { info.GetReturnValue().Set(JS_NewBool(ctx, false)); return; }
+    }
     {
         std::lock_guard<std::mutex> lk(videoMtx_);
-        vctx_.lx = lx;
-        vctx_.ly = ly;
-        vctx_.lw = lw;
-        vctx_.lh = lh;
-        recalcVideoRectLocked();
-        clearRegionOnAllPages(vctx_.px, vctx_.py, vctx_.pw, vctx_.ph);
+        if (!canvasOk) {
+            vctx_.lx = lx;
+            vctx_.ly = ly;
+            vctx_.lw = lw;
+            vctx_.lh = lh;
+        }
+        updateRenderRectLocked(canvasOk);
+        if (canvasOk) VLOG_I("Canvas帧尺寸: %dx%d", vctx_.pw, vctx_.ph);
     }
-    VLOG_I("物理坐标: (%d,%d,%d,%d)", vctx_.px, vctx_.py, vctx_.pw, vctx_.ph);
+    VLOG_I("物理坐标: (%d,%d,%d,%d) canvas=%d", vctx_.px, vctx_.py, vctx_.pw, vctx_.ph, canvasOk ? 1 : 0);
 
     if (vctx_.pw <= 0 || vctx_.ph <= 0) {
         VLOG_E("物理尺寸无效 pw=%d ph=%d", vctx_.pw, vctx_.ph);
@@ -1517,6 +1983,116 @@ void VideoBridge::stop(JQUTIL_NS::JQFunctionInfo& info) {
     stopVideoInternal();
 }
 
+void VideoBridge::getFrameCounter(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext();
+    info.GetReturnValue().Set(JS_NewInt64(ctx, (int64_t)renderFrameCounter_.load()));
+}
+
+void VideoBridge::setRenderBuffer(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext();
+    if (info.Length() < 1) {
+        JS_ThrowTypeError(ctx, "setRenderBuffer: 需要 (arrayBuffer)");
+        return;
+    }
+    size_t bufLen = 0;
+    uint8_t* buf = JS_GetArrayBuffer(ctx, &bufLen, info[0]);
+    if (!buf) {
+        JS_ThrowTypeError(ctx, "setRenderBuffer: 无效 ArrayBuffer");
+        return;
+    }
+
+    // 可选参数：canvas 宽高。ffmpeg 输出尺寸直接采用它，
+    // 与前端 canvas / ImageData 保持一致，避免黑屏错位
+    int32_t w = 0, h = 0;
+    if (info.Length() >= 3 && JS_IsNumber(info[1]) && JS_IsNumber(info[2])) {
+        JS_ToInt32(ctx, &w, info[1]);
+        JS_ToInt32(ctx, &h, info[2]);
+        if (w <= 0 || h <= 0) { w = 0; h = 0; }
+    }
+
+    if (!JS_IsUndefined(renderCallback_)) {
+        JS_FreeValue(ctx, renderCallback_);
+        renderCallback_ = JS_UNDEFINED;
+    }
+    renderCanvasBuf_ = buf;
+    renderCanvasBufLen_ = bufLen;
+    if (w > 0 && h > 0) {
+        renderCanvasW_ = w;
+        renderCanvasH_ = h;
+    }
+    VLOG_I("canvas buffer 已注册: %zu 字节 %dx%d",
+           bufLen, renderCanvasW_, renderCanvasH_);
+}
+
+// ============================================================
+//  渲染几何接口（供前端弹幕对齐 / 内嵌播放）
+// ============================================================
+void VideoBridge::setRenderRect(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext();
+    if (info.Length() < 4 || !renderRunning_.load()) {
+        info.GetReturnValue().Set(JS_NewBool(ctx, false)); return;
+    }
+    int32_t lx = 0, ly = 0, lw = 0, lh = 0;
+    JS_ToInt32(ctx, &lx, info[0]); JS_ToInt32(ctx, &ly, info[1]);
+    JS_ToInt32(ctx, &lw, info[2]); JS_ToInt32(ctx, &lh, info[3]);
+    if (lx < 0 || ly < 0 || lw <= 0 || lh <= 0 || lw > 10000 || lh > 10000) {
+        info.GetReturnValue().Set(JS_NewBool(ctx, false)); return;
+    }
+    {
+        std::lock_guard<std::mutex> lk(videoMtx_);
+        autoLayout_ = false;
+        vctx_.lx = lx; vctx_.ly = ly; vctx_.lw = lw; vctx_.lh = lh;
+    }
+    info.GetReturnValue().Set(JS_NewBool(ctx, restartVideoAtCurrentPosition(true)));
+}
+
+void VideoBridge::getRenderGeometry(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext();
+    JSValue result = JS_NewObject(ctx);
+    int x = 0, y = 0, width = 0, height = 0;
+    {
+        std::lock_guard<std::mutex> lk(videoMtx_);
+        x = vctx_.lx; y = vctx_.ly; width = vctx_.lw; height = vctx_.lh;
+    }
+    auto makeRect = [&](int rx, int ry, int rw, int rh) {
+        JSValue rect = JS_NewObject(ctx);
+        JS_SetPropertyStr(ctx, rect, "x", JS_NewInt32(ctx, rx));
+        JS_SetPropertyStr(ctx, rect, "y", JS_NewInt32(ctx, ry));
+        JS_SetPropertyStr(ctx, rect, "width", JS_NewInt32(ctx, rw));
+        JS_SetPropertyStr(ctx, rect, "height", JS_NewInt32(ctx, rh));
+        return rect;
+    };
+    JS_SetPropertyStr(ctx, result, "valid", JS_NewBool(ctx, false));
+    JS_SetPropertyStr(ctx, result, "revision", JS_NewInt32(ctx, 0));
+    JS_SetPropertyStr(ctx, result, "fit", JS_NewString(ctx, "contain"));
+    JS_SetPropertyStr(ctx, result, "frameWidth", JS_NewInt32(ctx, 0));
+    JS_SetPropertyStr(ctx, result, "frameHeight", JS_NewInt32(ctx, 0));
+    JS_SetPropertyStr(ctx, result, "pixelAspectNumerator", JS_NewInt32(ctx, 1));
+    JS_SetPropertyStr(ctx, result, "pixelAspectDenominator", JS_NewInt32(ctx, 1));
+    JS_SetPropertyStr(ctx, result, "nativeEnvelope", makeRect(x, y, width, height));
+    JS_SetPropertyStr(ctx, result, "nativeVisible", makeRect(x, y, width, height));
+    info.GetReturnValue().Set(result);
+}
+
+void VideoBridge::setRenderViewport(JQUTIL_NS::JQFunctionInfo& info) {
+    // cvi 的帧缓冲渲染器沿用现有渲染矩形重启路径，视口约束暂以当前矩形为准
+    info.GetReturnValue().Set(JS_NewBool(info.GetContext(), false));
+}
+
+// ============================================================
+//  弹幕接口（cvi 无 KMS，返回 unsupported 桩，前端走 dom 后端）
+// ============================================================
+void VideoBridge::configureDanmakuOverlay(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext(); JSValue result = JS_NewObject(ctx);
+    JS_SetPropertyStr(ctx, result, "ok", JS_NewBool(ctx, false));
+    JS_SetPropertyStr(ctx, result, "backend", JS_NewString(ctx, "unsupported"));
+    JS_SetPropertyStr(ctx, result, "maxItems", JS_NewInt32(ctx, 0));
+    JS_SetPropertyStr(ctx, result, "error", JS_NewString(ctx, "drm_overlay_unsupported"));
+    info.GetReturnValue().Set(result);
+}
+void VideoBridge::renderDanmakuFrame(JQUTIL_NS::JQFunctionInfo& info) { info.GetReturnValue().Set(JS_NewBool(info.GetContext(), false)); }
+void VideoBridge::clearDanmakuOverlay(JQUTIL_NS::JQFunctionInfo& info) { info.GetReturnValue().Set(JS_NewBool(info.GetContext(), true)); }
+
 // ============================================================
 //  seek(ms) — 重启 ffmpeg 从精确位置开始，音视频同步
 // ============================================================
@@ -1533,13 +2109,15 @@ void VideoBridge::seek(JQUTIL_NS::JQFunctionInfo& info) {
     if (!wasRunning) return;
 
     double sec = ms / 1000.0;
-    if (!openFb()) return;
+    const bool canvasOk = canvasModeActive();
+    if (!canvasOk) {
+        if (!openFb()) return;
+    }
     {
         std::lock_guard<std::mutex> lk(videoMtx_);
-        recalcVideoRectLocked();
-        clearRegionOnAllPages(vctx_.px, vctx_.py, vctx_.pw, vctx_.ph);
+        updateRenderRectLocked(canvasOk);
     }
-    if (!startCombinedProcess(videoPath_, sec)) { closeFb(); return; }
+    if (!startCombinedProcess(videoPath_, sec)) { if (!canvasOk) closeFb(); return; }
     usleep(100000);
     startAudioPlayer();
 
@@ -1726,103 +2304,31 @@ void VideoBridge::getRecordInfo(JQUTIL_NS::JQFunctionInfo& info) {
 // ============================================================
 //  独立音频播放接口（用于音乐，不走 FIFO，直接 ffmpeg→ALSA）
 // ============================================================
-
-// 读取进程组（sh/ffmpeg/aplay）累计 CPU 时间（毫秒）。
-// 用于区分两种“超过时长”的情形：
-//  - 系统高负载导致解码变慢：进程组仍在消耗 CPU，绝不能杀；
-//  - aplay 卡死在 snd_pcm_drain：ffmpeg 已退出、进程组 CPU 长时间零增长，可兜底杀掉。
-static long long readAudioProcessGroupCpuMs(pid_t pgid) {
-    DIR* dir = opendir("/proc");
-    if (!dir) return -1;
-    long long ticks = 0;
-    struct dirent* de;
-    while ((de = readdir(dir)) != nullptr) {
-        if (de->d_name[0] < '0' || de->d_name[0] > '9') continue;
-        // d_name 最长 255 字节，需留足空间避免 -Wformat-truncation 截断
-        char p[320];
-        snprintf(p, sizeof(p), "/proc/%s/stat", de->d_name);
-        FILE* f = fopen(p, "r");
-        if (!f) continue;
-        char line[1024];
-        if (fgets(line, sizeof(line), f)) {
-            // comm 可能包含空格/括号，跳到最后一个 ')' 之后再解析
-            char* rp = strrchr(line, ')');
-            if (rp) {
-                // ')' 后字段：state ppid pgrp session tty_nr tpgid flags minflt cminflt majflt cmajflt utime stime
-                unsigned long fld[13];
-                int nf = 0;
-                char* tok = strtok(rp + 2, " ");
-                while (tok && nf < 13) {
-                    fld[nf++] = strtoul(tok, nullptr, 10);
-                    tok = strtok(nullptr, " ");
-                }
-                if (nf >= 13 && (long)fld[2] == (long)pgid) {
-                    ticks += (long long)fld[11] + (long long)fld[12];
-                }
-            }
-        }
-        fclose(f);
-    }
-    closedir(dir);
-    static long long clkTck = sysconf(_SC_CLK_TCK);
-    if (clkTck <= 0) clkTck = 100;
-    return ticks * 1000 / clkTck;
-}
-
 void VideoBridge::audioMonitorFn() {
-    // 本地文件时长未知时在后台线程异步探测（避免在 JS 线程同步 popen 阻塞 UI）
-    if (actx_.durationMs <= 0 && !actx_.url.empty() && !isHttpUrl(actx_.url)) {
-        std::string probePath = actx_.url;
-        int64_t probed = probeDurationMs(probePath);
-        if (probed > 0 && actx_.pid > 0 && actx_.url == probePath && actx_.durationMs <= 0) {
-            actx_.durationMs = probed;
-            VLOG_I("异步探测到音频时长 %lldms", (long long)probed);
-        }
-    }
-
-    long long lastGrpCpuMs = -1;
-    int cpuStallTicks = 0;
-
     while (audioMonRunning_.load()) {
         usleep(300000);
-        if (actx_.pid <= 0) { lastGrpCpuMs = -1; cpuStallTicks = 0; continue; }
+        if (actx_.pid <= 0) continue;
 
-        // 方式1：进程退出检测（正常结束的主判定）
+        // 方式1：进程退出检测
         int st;
         if (waitpid(actx_.pid,&st,WNOHANG)>0) {
             VLOG_I("音频进程 pid=%d 自然结束",(int)actx_.pid);
             actx_.pid=-1; actx_.paused=false;
-            lastGrpCpuMs = -1; cpuStallTicks = 0;
             continue;
         }
 
-        // 方式2：aplay 卡死兜底（sh/aplay 可能因 snd_pcm_drain 阻塞而不退出）。
-        // 旧实现仅凭墙钟进度超过时长 +1s 就杀进程：系统高负载（如 WebSocket
-        // 重连风暴抢占 CPU）时墙钟会大幅超前于实际播放进度，导致正在播放的音乐
-        // 被误杀、前端播放器状态被重置。现在要求同时满足：
-        //   a) 墙钟进度超过时长 + max(15s, 时长的10%)，留足负载滞后余量；
-        //   b) 进程组连续 ~3s CPU 零增长，确认 ffmpeg 已退出、aplay 真卡死。
+        // 方式2：基于时长的兜底检测
+        // sh/aplay 在歌曲结束后可能因 snd_pcm_drain 阻塞而不退出
         if (actx_.durationMs > 0 && !actx_.paused) {
-            long long grpCpuMs = readAudioProcessGroupCpuMs(actx_.pid);
-            if (lastGrpCpuMs >= 0 && grpCpuMs >= 0 && grpCpuMs - lastGrpCpuMs >= 10) {
-                cpuStallTicks = 0;
-            } else {
-                cpuStallTicks += 1;
-            }
-            lastGrpCpuMs = grpCpuMs;
-
             int64_t elapsed = nowMs() - actx_.startMs - actx_.pauseAcc;
             if (actx_.pauseAt > 0) elapsed -= (nowMs() - actx_.pauseAt);
             int64_t posMs = actx_.seekMs + elapsed;
-            int64_t margin = actx_.durationMs / 10;
-            if (margin < 15000) margin = 15000;
-            if (posMs >= actx_.durationMs + margin && cpuStallTicks >= 10) {
-                VLOG_I("音频播放超时且进程组 CPU 停滞 pos=%lldms dur=%lldms，判定卡死结束",
+            if (posMs >= actx_.durationMs + 1000) {
+                VLOG_I("音频播放到达时长 %lldms >= %lldms，判定结束",
                        (long long)posMs, (long long)actx_.durationMs);
                 kill(-actx_.pid, SIGKILL);
                 waitpid(actx_.pid, nullptr, 0);
                 actx_.pid=-1; actx_.paused=false;
-                lastGrpCpuMs = -1; cpuStallTicks = 0;
             }
         }
     }
@@ -1855,10 +2361,10 @@ void VideoBridge::playAudio(JQUTIL_NS::JQFunctionInfo& info) {
     VLOG_I("playAudio: %s", path.c_str());
     stopAudioInternal();
     std::string dev=getAlsaDevice();
-    // 优先用前端传入的时长；未知时长交给 audioMonitorFn 在后台线程
-    // 异步 ffprobe 并回填，避免在 JS 线程同步 popen 阻塞 UI。
+    // 优先用前端传入的时长，ffprobe 仅作为本地文件的兜底
     int64_t durationMs = 0;
     if (info.Length() >= 2) { int64_t d=0; JS_ToInt64(ctx,&d,info[1]); if(d>0) durationMs=d; }
+    if (durationMs <= 0) durationMs = probeDurationMs(path);
     pid_t pid=fork();
     if (pid<0) { VLOG_E("playAudio fork: %s",strerror(errno)); info.GetReturnValue().Set(JS_NewBool(ctx,false)); return; }
     if (pid==0) {
@@ -1951,12 +2457,13 @@ void VideoBridge::setAudioVolume(JQUTIL_NS::JQFunctionInfo& info) {
     if (info.Length()<1) return;
     double vol=1.0; JS_ToFloat64(ctx,&vol,info[0]);
     if (vol<0.0) vol=0.0;
-    if (vol>2.0) vol=2.0;
-    int pct=(int)(vol*100.0);
-    char cmd[128];
-    snprintf(cmd,sizeof(cmd),"amixer -q sset Master %d%% 2>>" LOLI_LOG_PATH,pct);
-    if (system(cmd)!=0) VLOG_W("amixer 失败，音量可能未生效");
-    else VLOG_I("音量设置 %.2f (%d%%)",vol,pct);
+    if (vol>1.0) vol=1.0;
+    {
+        std::lock_guard<std::mutex> lk(audioGainMutex_);
+        jsGain_=vol;
+    }
+    setVideoTargetGain();
+    VLOG_I("setAudioVolume: JS 增益=%.2f（软件增益，不碰硬件 mixer）",vol);
 }
 
 // ============================================================
@@ -1969,76 +2476,14 @@ void VideoBridge::setMuted(JQUTIL_NS::JQFunctionInfo& info) {
     if (JS_IsBool(info[0])) mute=(bool)JS_ToBool(ctx,info[0]);
     else { int32_t v=1; JS_ToInt32(ctx,&v,info[0]); mute=(v!=0); }
     VLOG_I("setMuted: %s", mute?"静音":"出声");
-    bool wasMuted = videoMuted_;
     if (videoMuted_ == mute) return;
     videoMuted_=mute;
     if (!renderRunning_.load() || videoPath_.empty()) return;
 
-    auto stopConsumerPid = [](pid_t pid) {
-        if (pid <= 0) return;
-        VLOG_I("stopConsumerPid: killing pid=%d", (int)pid);
-        kill(pid, SIGKILL);
-        waitpid(pid, nullptr, 0);
-        VLOG_I("stopConsumerPid: pid=%d 已回收", (int)pid);
-    };
-
-    // 已开声音频流 -> 切静音：只替换 FIFO 读端，避免重启视频链导致卡顿。
-    if (!wasMuted && mute && vctx_.pid > 0) {
-        pid_t oldPid = vctx_.apid;
-        VLOG_I("setMuted: 开声→静音 oldPid=%d", (int)oldPid);
-        pid_t newPid = spawnAudioConsumer(true, "");
-        VLOG_I("setMuted: drain spawn newPid=%d", (int)newPid);
-        if (newPid > 0) {
-            vctx_.apid = newPid;
-            vctx_.audioDevice = "__mute_drain__";
-            usleep(30000);
-            stopConsumerPid(oldPid);
-            VLOG_I("setMuted: 已切到静音排水模式 old=%d new=%d", (int)oldPid, (int)newPid);
-            return;
-        }
-    }
-
-    // 已有静音排水进程 -> 切回开声：直接接回 aplay，不重启视频链。
-    if (wasMuted && !mute && vctx_.pid > 0 && vctx_.apid > 0) {
-        pid_t oldPid = vctx_.apid;
-        std::string dev = getAlsaDevice();
-        VLOG_I("setMuted: 开声 oldPid=%d dev='%s' isBT=%d",
-               (int)oldPid, dev.c_str(), dev.compare(0, 9, "bluealsa:") == 0 ? 1 : 0);
-        pid_t newPid = spawnAudioConsumer(false, dev);
-        VLOG_I("setMuted: spawnAudioConsumer 返回 newPid=%d", (int)newPid);
-        if (newPid > 0) {
-            // 等 100ms 后检查新进程是否存活（蓝牙设备可能初始化失败）
-            usleep(100000);
-            int status = 0;
-            pid_t ret = waitpid(newPid, &status, WNOHANG);
-            VLOG_I("setMuted: waitpid(%d) ret=%d status=%d WIFEXITED=%d WEXITSTATUS=%d",
-                   (int)newPid, (int)ret, status,
-                   WIFEXITED(status) ? 1 : 0,
-                   WIFEXITED(status) ? WEXITSTATUS(status) : -1);
-            if (ret == newPid) {
-                // aplay 已退出（初始化失败），保留旧 drain，回退到静音
-                VLOG_W("setMuted: aplay 启动失败(dev=%s)，回退到静音排水", dev.c_str());
-                videoMuted_ = true;
-                return;
-            }
-            VLOG_I("setMuted: aplay 存活，杀旧 drain pid=%d", (int)oldPid);
-            vctx_.apid = newPid;
-            vctx_.audioDevice = dev;
-            stopConsumerPid(oldPid);
-            VLOG_I("setMuted: 已从静音排水模式恢复音频 old=%d new=%d dev=%s",
-                   (int)oldPid, (int)newPid, dev.c_str());
-            return;
-        } else {
-            VLOG_W("setMuted: spawnAudioConsumer 失败");
-        }
-    }
-
-    // 兜底：正常情况下不应走到这里（ffmpeg 始终输出音频，drain/aplay 可热切换）
-    VLOG_W("setMuted: drain/aplay 切换失败(vctx_.pid=%d vctx_.apid=%d)，尝试重启播放链",
-           (int)vctx_.pid, (int)vctx_.apid);
-    if (restartVideoAtCurrentPosition(true)) {
-        VLOG_I("setMuted: 已按当前位置重启播放链 mute=%d", mute ? 1 : 0);
-    }
+    // 软件增益实时渐变（~21ms 满幅），不重启链路、无爆音；
+    // 增益线程持续写 ALSA hw:0,0，开声恢复无延迟
+    setVideoTargetGain();
+    VLOG_I("setMuted: 已切换（增益渐变生效）");
 }
 
 // ============================================================
@@ -2050,6 +2495,9 @@ void VideoBridge::setPlaybackRate(JQUTIL_NS::JQFunctionInfo& info) {
     double rate=1.0; JS_ToFloat64(ctx,&rate,info[0]);
     if (rate<0.25) rate=0.25;
     if (rate>5.0) rate=5.0;
+    if (std::abs(playbackSpeed_ - rate) < 0.0001 && std::abs(audioPlaybackRate_ - rate) < 0.0001) {
+        info.GetReturnValue().Set(JS_NewBool(ctx, true)); return;
+    }
     VLOG_I("setPlaybackRate: %.2fx", rate);
     playbackSpeed_=rate;
     audioPlaybackRate_=rate;
@@ -2207,6 +2655,45 @@ void VideoBridge::setScaleMode(JQUTIL_NS::JQFunctionInfo& info) {
     }
 }
 
+void VideoBridge::setUseCanvasPlayer(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext();
+    if (info.Length() < 1) return;
+    bool use = true;
+    if (JS_IsBool(info[0])) use = (bool)JS_ToBool(ctx, info[0]);
+    else { int32_t v = 1; JS_ToInt32(ctx, &v, info[0]); use = (v != 0); }
+    if (useCanvasPlayer_ == use) return;
+
+    useCanvasPlayer_ = use;
+    VLOG_I("setUseCanvasPlayer: %s", use ? "canvas" : "fb0");
+
+    if (renderRunning_.load() && !videoPath_.empty()) {
+        restartVideoAtCurrentPosition(true);
+    }
+}
+
+void VideoBridge::setCacheBeforePlay(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext();
+    if (info.Length() < 1) return;
+    bool cache = false;
+    if (JS_IsBool(info[0])) cache = (bool)JS_ToBool(ctx, info[0]);
+    else { int32_t v = 0; JS_ToInt32(ctx, &v, info[0]); cache = (v != 0); }
+    cacheBeforePlay_ = cache;
+    VLOG_I("setCacheBeforePlay: %s", cache ? "on" : "off");
+}
+
+void VideoBridge::setAvSyncDelayMs(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext();
+    if (info.Length() < 1) return;
+    int32_t ms = 0;
+    if (JS_IsNumber(info[0])) JS_ToInt32(ctx, &ms, info[0]);
+    else if (JS_IsBool(info[0])) ms = JS_ToBool(ctx, info[0]) ? 1 : 0;
+    if (ms > 2000) ms = 2000;
+    if (ms < -2000) ms = -2000;
+    avSyncDelayMs_.store(ms);
+    VLOG_I("setAvSyncDelayMs: %d ms (%s)", ms,
+           ms > 0 ? "延迟画面" : (ms < 0 ? "延迟声音" : "关闭"));
+}
+
 void VideoBridge::setLogLevel(JQUTIL_NS::JQFunctionInfo& info) {
     JSContext* ctx=info.GetContext();
     if (info.Length()<1) return;
@@ -2266,7 +2753,7 @@ void VideoBridge::waitForProxyClients() {
 // ============================================================
 //  本地代理 — 类方法
 // ============================================================
-bool VideoBridge::ensureProxyServer(const std::string& host, int port) {
+bool VideoBridge::ensureProxyServer(const std::string& host, int port, int waitMs) {
     {
         std::lock_guard<std::mutex> lock(proxyMutex);
         if (proxyServerRunning.load() && proxyServerReady.load() &&
@@ -2314,8 +2801,7 @@ bool VideoBridge::ensureProxyServer(const std::string& host, int port) {
         close(serverFd);
     });
 
-    // bind+listen 已成功即认为就绪：内核会把新连接排入 backlog，
-    // accept 循环稍晚启动不影响调用方，无需在 JS 线程 sleep 等待。
+    if (waitMs > 0) std::this_thread::sleep_for(std::chrono::milliseconds(waitMs));
     return proxyServerReady.load();
 }
 
@@ -2394,7 +2880,7 @@ void VideoBridge::getProxyUrl(JQUTIL_NS::JQFunctionInfo& info) {
 
     bool ready = false;
     for (int port = 18180; port <= 18185; port++) {
-        if (ensureProxyServer("127.0.0.1", port)) { ready = true; break; }
+        if (ensureProxyServer("127.0.0.1", port, 20)) { ready = true; break; }
     }
     if (!ready) {
         JS_ThrowInternalError(ctx, "Failed to start local video proxy server");
@@ -2621,5 +3107,16 @@ JSValue VideoBridge::CreateClass(JQUTIL_NS::JQModuleEnv* env) {
     tpl->SetProtoMethod("getProxyUrl",      &VideoBridge::getProxyUrl);
     tpl->SetProtoMethod("pollMediaKeys",    &VideoBridge::pollMediaKeys);
     tpl->SetProtoMethod("release",          &VideoBridge::release);
+    tpl->SetProtoMethod("setUseCanvasPlayer", &VideoBridge::setUseCanvasPlayer);
+    tpl->SetProtoMethod("setCacheBeforePlay", &VideoBridge::setCacheBeforePlay);
+    tpl->SetProtoMethod("setAvSyncDelayMs",   &VideoBridge::setAvSyncDelayMs);
+    tpl->SetProtoMethod("setRenderBuffer",  &VideoBridge::setRenderBuffer);
+    tpl->SetProtoMethod("getFrameCounter",  &VideoBridge::getFrameCounter);
+    tpl->SetProtoMethod("setRenderRect",    &VideoBridge::setRenderRect);
+    tpl->SetProtoMethod("getRenderGeometry", &VideoBridge::getRenderGeometry);
+    tpl->SetProtoMethod("setRenderViewport", &VideoBridge::setRenderViewport);
+    tpl->SetProtoMethod("configureDanmakuOverlay", &VideoBridge::configureDanmakuOverlay);
+    tpl->SetProtoMethod("renderDanmakuFrame", &VideoBridge::renderDanmakuFrame);
+    tpl->SetProtoMethod("clearDanmakuOverlay", &VideoBridge::clearDanmakuOverlay);
     return tpl->CallConstructor();
 }

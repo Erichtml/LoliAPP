@@ -13,7 +13,7 @@
  *   - 逻辑横屏尺寸 = 物理高×物理宽（硬件旋转 270° CW）
  *   - 默认播放区域会自动避开右侧控制条和底部进度条
  *
- * 日志：所有平台统一写入 /userdata/applog/LoliAPP.log
+ * 日志：所有运行时错误写入 LOLI_LOG_PATH
  */
 #ifndef VIDEO_H
 #define VIDEO_H
@@ -32,7 +32,6 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdarg>
-#include <fstream>
 #include <sys/types.h>
 
 // ============================================================
@@ -75,6 +74,18 @@ public:
     void seek(JQUTIL_NS::JQFunctionInfo& info);   // (position_ms)
     void getInfo(JQUTIL_NS::JQFunctionInfo& info);// → {position, duration}
     void getState(JQUTIL_NS::JQFunctionInfo& info);// → {state, error, message}
+    void getFrameCounter(JQUTIL_NS::JQFunctionInfo& info);// → frame counter
+    void setRenderBuffer(JQUTIL_NS::JQFunctionInfo& info);// (arrayBuffer) canvas 渲染模式
+
+    // 渲染几何接口（供前端弹幕对齐 / 内嵌播放）
+    void setRenderRect(JQUTIL_NS::JQFunctionInfo& info);    // (lx, ly, lw, lh) 动态改渲染区域
+    void getRenderGeometry(JQUTIL_NS::JQFunctionInfo& info);// → {valid, revision, nativeEnvelope, ...}
+    void setRenderViewport(JQUTIL_NS::JQFunctionInfo& info);// (x,y,w,h) 视口约束
+
+    // 弹幕接口（cvi 无 KMS，返回 unsupported 桩，前端走 dom 后端）
+    void configureDanmakuOverlay(JQUTIL_NS::JQFunctionInfo& info);
+    void renderDanmakuFrame(JQUTIL_NS::JQFunctionInfo& info);
+    void clearDanmakuOverlay(JQUTIL_NS::JQFunctionInfo& info);
 
     // 录音接口（arecord）
     void startRecord(JQUTIL_NS::JQFunctionInfo& info);
@@ -93,7 +104,10 @@ public:
     void setMuted(JQUTIL_NS::JQFunctionInfo& info);  // true=静音,false=出声
     void setRotate(JQUTIL_NS::JQFunctionInfo& info);
     void setScaleMode(JQUTIL_NS::JQFunctionInfo& info);
-    void setAudioTrack(JQUTIL_NS::JQFunctionInfo& info);  // 设置独立音轨URL  // true=横屏(旋转270°),false=竖屏(不旋转)
+    void setAudioTrack(JQUTIL_NS::JQFunctionInfo& info);  // 设置独立音轨URL
+    void setUseCanvasPlayer(JQUTIL_NS::JQFunctionInfo& info); // true=canvas渲染, false=fb0渲染
+    void setCacheBeforePlay(JQUTIL_NS::JQFunctionInfo& info);  // true=先缓冲完整视频再播放
+    void setAvSyncDelayMs(JQUTIL_NS::JQFunctionInfo& info);  // A/V 同步补偿(ms)：>0 延迟画面, <0 延迟声音
     void setPlaybackRate(JQUTIL_NS::JQFunctionInfo& info);  // (rate: 0.25~5.0)
     void getProxyUrl(JQUTIL_NS::JQFunctionInfo& info);    // (url, [referer], [userAgent], [origin])
     bool getProxyTarget(const std::string& token, ProxyTarget& target);
@@ -131,24 +145,41 @@ private:
     std::mutex proxyClientMutex;
     std::condition_variable proxyClientCv;
 
-    bool ensureProxyServer(const std::string& host, int port);
+    bool ensureProxyServer(const std::string& host, int port, int waitMs);
     void stopProxyServer();
     std::string registerProxyTarget(const std::string& url, const std::vector<std::string>& headers);
     void waitForProxyClients();
 
     // ── 视频内部 ─────────────────────────────────────────────
     struct VideoCtx {
-        pid_t   pid    = -1;   // ffmpeg 统一进程（视频+音频通过FIFO）
+        pid_t   pid    = -1;   // ffmpeg 统一进程（视频→pipe:1，音频→pipe:3）
         FILE*   fp     = nullptr;
-        pid_t   apid   = -1;   // aplay/bluealsa-aplay 进程
+        pid_t   apid   = -1;   // ALSA 输出端 ffmpeg 进程（a6 固定 hw:0,0）
         std::string audioDevice; // 当前视频音频输出设备
         int lx=0, ly=0, lw=0, lh=0;
         int px=0, py=0, pw=0,  ph=0;
     } vctx_;
 
+    // ── 视频音频（a6：进程内软件增益 → ALSA hw:0,0，替代 aplay/FIFO）──
+    // 链路：ffmpeg(合并) --pipe:3--> 增益线程(本进程) --pipe--> ffmpeg(ALSA)
+    // 音量规则与 Audio 引擎一致：目标增益 = JS附加增益 × (HAL音量/100)²，
+    // PCM 逐采样线性渐变，静音↔非静音无爆音；音量变化不重启链路。
+    int        audioPcmRead_    = -1;   // 解码端 ffmpeg(pipe:3) → 增益线程
+    int        audioGainWrite_  = -1;   // 增益线程 → ALSA 端 ffmpeg(stdin)
+    std::thread audioGainThread_;
+    std::atomic<bool> audioGainRunning_{false};
+    std::thread audioHalThread_;
+    std::atomic<bool> audioHalRunning_{false};
+    std::mutex  audioGainMutex_;
+    double jsGain_     = 1.0;   // JS 附加增益（setAudioVolume 0.0~1.0）
+    double halGain_    = 1.0;   // HAL 音量增益 (V/100)²
+    double targetGain_ = 0.0;   // 生效目标：静音 ? 0 : jsGain_*halGain_
+    int    audioHalVolume_ = -1;   // 最近一次 HAL 音量 V(0~100)
+
     std::thread       renderThread_;
     std::atomic<bool> renderRunning_{false};
     std::atomic<bool> renderPaused_{false};
+    std::atomic<int>  avSyncDelayMs_{0};   // A/V 同步补偿：>0 推后画面提交到 fb0 的毫秒数
     std::mutex        videoMtx_;
 
     // fb0 双缓冲
@@ -167,9 +198,16 @@ private:
     int       physH_      = VIDEO_DEFAULT_PHYS_H;
     int       logicW_     = VIDEO_DEFAULT_PHYS_H;
     int       logicH_     = VIDEO_DEFAULT_PHYS_W;
-    int       cfgRotation_ = 270;
-    int       cfgXOffset_ = 0;
-    int       cfgYOffset_ = 0;
+
+    // Canvas 渲染模式（浏览器同款方案）
+    uint8_t*  renderCanvasBuf_ = nullptr;
+    size_t    renderCanvasBufLen_ = 0;
+    int       renderCanvasW_  = 0;
+    int       renderCanvasH_  = 0;
+    std::atomic<uint64_t> renderFrameCounter_{0};
+    JSValue   renderCallback_  = JS_UNDEFINED;
+    JSContext* renderCtx_      = nullptr;
+    std::vector<uint8_t> renderCache_;  // cacheBeforePlay 缓冲
 
     // 旋转临时缓冲（最大视频区域）
 
@@ -186,6 +224,8 @@ private:
     bool videoRotate_ = true;   // true=横屏(transpose=2), false=竖屏(无旋转)
     bool videoKeepAspect_ = true;  // true=等比缩放，false=拉伸铺满
     bool autoLayout_ = true;       // true=由 native 根据控件状态自动算区域
+    bool useCanvasPlayer_ = true;  // A7 默认走 Canvas；可由前端显式切回 fb0
+    bool cacheBeforePlay_ = false; // true=先缓冲完整视频再播放
     double playbackSpeed_ = 1.0;       // 视频播放倍速
     double audioPlaybackRate_ = 1.0;  // 独立音频倍速
     std::string audioOutputDevice_;   // 用户选择的音频输出设备（空=自动）
@@ -195,10 +235,14 @@ private:
     AudioOutputSnapshot  audioSnapshot_;
     std::string          manualOutputName_;   // 用户手动选择的设备名
 
-    void    loadDisplayConfig();
     bool    refreshDisplayGeometry();
     bool    openFb();
     void    closeFb();
+    // Canvas 渲染是否真正可用：开关 + 前端已注册同尺寸 buffer，缺一不可。
+    bool    canvasModeActive() const;
+    // 统一计算渲染矩形：canvas 模式直接取 canvas 尺寸，
+    // fb0 模式走布局余量计算并清屏（play/seek/restart 共用）。
+    void    updateRenderRectLocked(bool canvasMode);
     void    stopVideoPipeline(bool closeFramebuffer);
     bool    restartVideoAtCurrentPosition(bool preservePauseState);
     bool    restartAudioAtCurrentPosition(bool preservePauseState);
@@ -210,11 +254,13 @@ private:
     void    renderThreadFn();
     void    stopVideoInternal();
     bool    startCombinedProcess(const std::string& path, double seekSec);
-    void    startAudioPlayer();
-    void    startAudioDrain();
-    void    stopAudioPlayer(bool removeFifo = true);
-    pid_t   spawnAudioConsumer(bool drain, const std::string& dev);
+    void    startAudioPlayer();      // 启动增益/HAL 轮询线程（ALSA 端已在 startCombinedProcess fork）
+    void    stopAudioPlayer();       // 停止 ALSA 输出端 + 增益/HAL 线程，关闭管道
+    void    audioGainFn();           // PCM 实时软件增益线程
+    void    audioHalVolumeFn();      // HAL 音量轮询线程（~200ms）
+    void    setVideoTargetGain();    // 合成 targetGain_（静音?0 : jsGain_*halGain_）
     int64_t probeDurationMs(const std::string& path);
+    bool    probeVideoResolution(const std::string& path, int& w, int& h);
     static  int64_t nowMs();
     static  bool    isHttpUrl(const std::string& path);
     static  bool    needBiliHeader(const std::string& path);
