@@ -1,0 +1,926 @@
+// 笔上 QQ（LoliAPP 侧）自有服务对接层。
+//
+// 唯一外部服务是自有控制面（默认 QQBOT_SERVER_BASE_URL）。本文件里没有第三方中转：
+// 既没有 access_key 协议，也没有任何中转域名；NapCat 只通过控制面的实例通道暴露。
+//
+// 复用契约与 device/src/res/account-flow.js、account-runtime.js 完全一致，
+// 保证词典笔客户端、用户网站、LoliAPP 三端判定顺序相同。
+
+export const QQBOT_SERVER_BASE_URL = 'https://qq.tesbin.top:10002';
+
+const LEGACY_QQBOT_SERVER_BASE_URL = 'https://qq.tesbin.top';
+
+export const SERVER_BASE_URL_KEY = 'ob_qqbot_server_base';
+export const DEVICE_IDENTITY_KEY = 'ob_qqbot_device_identity';
+export const ACCOUNT_SESSION_KEY = 'ob_account_session';
+export const WS_CONFIG_KEY = 'ob_ws_config';
+export const DEVICE_TOKEN_KEY = 'ob_device_token';
+
+const CONNECTION_ID_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-';
+
+export const ENTRY_STATES = {
+  loading: 'loading',
+  thirdPartyLogin: 'third_party_login',
+  purchaseRequired: 'purchase_required',
+  accountMismatch: 'account_mismatch',
+  deploying: 'deploying',
+  waitingScan: 'waiting_scan',
+  ready: 'ready',
+  failed: 'failed',
+};
+
+const ENTRY_TEXTS = {
+  loading: '正在检查账号状态',
+  third_party_login: '请使用手机 QQ 扫码登录',
+  purchase_required: '请先购买或续费会员',
+  account_mismatch: '当前登录的 QQ 与购买账号不一致',
+  deploying: '正在准备 QQ 运行环境',
+  waiting_scan: '请使用手机 QQ 扫描二维码',
+  ready: 'QQ 已就绪',
+  failed: '暂时无法进入 QQ',
+};
+
+const NAPCAT_TEXTS = {
+  not_deployed: '正在准备 QQ 运行环境',
+  starting: '正在准备 QQ 运行环境',
+  waiting_qr: '正在准备登录二维码',
+  waiting_scan: '请使用手机 QQ 扫描二维码',
+  logged_in: 'QQ 已登录',
+  expired: '二维码已过期，请刷新',
+  failed: '暂时无法登录 QQ',
+};
+
+function text(value) { return String(value === undefined || value === null ? '' : value).trim(); }
+
+export function normalizeBaseUrl(value) {
+  let raw = text(value).replace(/\/+$/, '');
+  if (!raw) return QQBOT_SERVER_BASE_URL;
+  if (!/^https?:\/\//i.test(raw)) raw = `https://${raw}`;
+  return raw.toLowerCase() === LEGACY_QQBOT_SERVER_BASE_URL ? QQBOT_SERVER_BASE_URL : raw;
+}
+
+// 固件在读取失败或键不存在时会返回 {error, errorMessage} 包装对象（例如
+// `get storage failed!`）。这种对象不是业务数据，必须当成“没有值”，
+// 否则会被后续的读改写逻辑当作旧会话合并回存储。
+export function isStoreErrorEnvelope(value) {
+  if (!value || typeof value !== 'object') return false;
+  const code = value.error !== undefined ? value.error : value.errCode;
+  if (code === undefined || code === null || code === '' || code === 0 || code === '0' || code === false) return false;
+  return value.data === undefined && value.value === undefined && value.result === undefined;
+}
+
+// 宿主存储可能返回对象，也可能返回 JSON 文本（原生 Dbase 会原样吐出字符串）。
+function parseStoredValue(value) {
+  if (typeof value !== 'string') return value;
+  const raw = value.trim();
+  if (!raw) return value;
+  const head = raw.charAt(0);
+  if (head !== '{' && head !== '[' && head !== '"') return value;
+  try { return JSON.parse(raw); } catch (_) { return value; }
+}
+
+export function readStored(dbase, key) {
+  try {
+    const value = dbase && typeof dbase.read === 'function' ? dbase.read(key) : null;
+    const parsed = parseStoredValue(value);
+    if (parsed === '[object Object]') return null;
+    return isStoreErrorEnvelope(parsed) ? null : parsed;
+  } catch (_) { return null; }
+}
+
+export function credentialText(value) {
+  if (value && typeof value === 'object') return text(value.token || value.deviceToken || value.value || value.data);
+  const result = text(value);
+  return result === '[object Object]' ? '' : result;
+}
+
+export function writeStored(dbase, key, value) {
+  try { return Boolean(dbase && typeof dbase.write === 'function' && dbase.write(key, value) !== false); } catch (_) { return false; }
+}
+
+export function serverBaseUrl(dbase) {
+  return normalizeBaseUrl(readStored(dbase, SERVER_BASE_URL_KEY));
+}
+
+export function toWebSocketOrigin(baseUrl) {
+  const base = normalizeBaseUrl(baseUrl);
+  return base.replace(/^http:/i, 'ws:').replace(/^https:/i, 'wss:');
+}
+
+export function buildDeviceWsUrl(baseUrl, token, connectionId) {
+  const parts = [];
+  if (token) parts.push(`token=${encodeURIComponent(String(token))}`);
+  if (connectionId) parts.push(`connection_id=${encodeURIComponent(String(connectionId))}`);
+  return `${toWebSocketOrigin(baseUrl)}/ws/device${parts.length ? `?${parts.join('&')}` : ''}`;
+}
+
+// 单端口实例通道：/i/<instanceId>/ws。路径不是凭证，token 仍由服务端校验。
+export function buildInstanceWsUrl(baseUrl, instanceId, token) {
+  const id = text(instanceId);
+  const origin = toWebSocketOrigin(baseUrl);
+  if (!id) return buildDeviceWsUrl(baseUrl, token, '');
+  return `${origin}/i/${encodeURIComponent(id)}/ws?token=${encodeURIComponent(String(token || ''))}`;
+}
+
+// Falcon QuickJS 不保证有 URL 构造器（见 device/src/res/url-runtime.js 的兼容分支），
+// 这里只用正则取主机名，http/https/ws/wss 通用。
+const URI_HOST = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]+)/i;
+
+export function hostOf(value) {
+  const match = text(value).match(URI_HOST);
+  if (!match) return '';
+  const authority = match[1].toLowerCase();
+  if (authority.indexOf('@') >= 0) return '';
+  if (authority.charAt(0) === '[') {
+    const end = authority.indexOf(']');
+    return end > 0 ? authority.slice(0, end + 1) : '';
+  }
+  return authority.split(':')[0];
+}
+
+export function ownServerHost() { return hostOf(QQBOT_SERVER_BASE_URL); }
+
+export function isOwnServerUrl(value) {
+  const host = hostOf(value);
+  return Boolean(host) && host === ownServerHost();
+}
+
+export function readAccountSession(dbase) {
+  const value = readStored(dbase, ACCOUNT_SESSION_KEY);
+  if (!value || typeof value !== 'object') return null;
+  if (!value.qqUin) return null;
+  return {
+    qqUin: text(value.qqUin),
+    nickname: text(value.nickname),
+    accountId: text(value.accountId),
+    sessionToken: text(value.sessionToken),
+    deviceId: text(value.deviceId),
+    baseUrl: normalizeBaseUrl(value.baseUrl),
+    updatedAt: Number(value.updatedAt || 0),
+  };
+}
+
+export function hasWritableStore(value) {
+  return Boolean(value && typeof value.read === 'function' && typeof value.write === 'function');
+}
+
+export function isCurrentQqLoginRequest({ currentCxid = '', currentGeneration = 0, requestCxid = '', requestGeneration = 0 } = {}) {
+  const current = text(currentCxid);
+  const requested = text(requestCxid);
+  return Boolean(current && requested && current === requested
+    && Number(currentGeneration) === Number(requestGeneration));
+}
+
+export function writeAccountSession(dbase, patch) {
+  const merged = { ...(readStored(dbase, ACCOUNT_SESSION_KEY) || {}), ...(patch || {}), updatedAt: Date.now() };
+  writeStored(dbase, ACCOUNT_SESSION_KEY, merged);
+  return merged;
+}
+
+export function clearAccountSession(dbase) { writeStored(dbase, ACCOUNT_SESSION_KEY, null); }
+
+export function clearLocalQqSession(dbase) {
+  for (const key of [ACCOUNT_SESSION_KEY, DEVICE_IDENTITY_KEY, DEVICE_TOKEN_KEY, WS_CONFIG_KEY]) writeStored(dbase, key, null);
+}
+
+export function confirmLogout(modal, onConfirm) {
+  const run = () => { if (typeof onConfirm === 'function') onConfirm(); };
+  const isCancel = (result) => result === '取消' || result === 'cancel' || result === 'Cancel'
+    || result === false || result === 0 || result === '0' || result === null || result === undefined;
+  // 宿主 modal 可能来路不同（页面注入 / requireModule / jsapi），逐个尝试；
+  // 都拿不到时必须直接执行：用户点的就是"退出登录"，不能点了没反应。
+  const candidates = [modal];
+  try { if (typeof weex !== 'undefined' && weex.requireModule) candidates.push(weex.requireModule('modal')); } catch (_) {}
+  try { if (typeof require === 'function') candidates.push(require('modal')); } catch (_) {}
+  try { if (typeof $falcon !== 'undefined' && $falcon && $falcon.jsapi && $falcon.jsapi.modal) candidates.push($falcon.jsapi.modal); } catch (_) {}
+  const usable = candidates.find((item) => item && typeof item.confirm === 'function');
+  if (!usable) { run(); return true; }
+  let settled = false;
+  const finish = (result) => {
+    if (settled) return;
+    settled = true;
+    if (!isCancel(result)) run();
+  };
+  try {
+    usable.confirm({ message: '退出账号？本地登录状态将被清除。', okTitle: '退出登录', cancelTitle: '取消' }, finish);
+  } catch (_) {
+    run();
+    return true;
+  }
+  // 回调异常/不回调的宿主兜底：弹窗调用成功但 10 秒内没回调，就当取消处理，
+  // 避免 settle 悬挂；用户再点一次即可（此时不会再被 Promise 状态卡住）。
+  setTimeout(() => { settled = true; }, 10000);
+  return true;
+}
+
+// 购买页/用户网站需要一个能访问账号接口的短期凭证。设备尚未因付款激活时，
+// 设备令牌还不存在，回落到扫码刚签发的账号会话令牌即可；设备令牌优先，
+// 避免把账号会话暴露到已经可以使用设备通道的场景。
+export function websiteCredential(dbase) {
+  const deviceToken = credentialText(readStored(dbase, DEVICE_TOKEN_KEY));
+  if (deviceToken) return deviceToken;
+  // 不调用 readAccountSession：购买页可能刚从扫码结果恢复，账号展示字段
+  // 尚未完整写入，但 sessionToken 已经足够访问网站接口。
+  const session = readStored(dbase, ACCOUNT_SESSION_KEY);
+  return credentialText(session && session.sessionToken);
+}
+
+// 入口只在确实有账号会话和设备上下文时继续；首次打开不创建服务端设备。
+// 会话 Token 可以在设备 Token 尚未因购买激活时作为账号侧凭证使用。
+export function shouldStartQqLogin({ session = null, identity = null, deviceToken = '', bootstrapToken = '' } = {}) {
+  const accountQq = text(session && session.qqUin);
+  const deviceId = text(session && session.deviceId) || text(identity && identity.deviceId);
+  const credential = text(session && session.sessionToken) || text(deviceToken) || text(bootstrapToken);
+  return !accountQq || !deviceId || !credential;
+}
+
+// 第三方扫码完成后，服务端才会创建设备；把服务端返回的设备、引导令牌、
+// 账号会话统一落盘，避免登录页和入口页各自猜测响应结构。
+export function persistQqLoginResult(dbase, result = {}, localIdentity = {}, baseUrl = '') {
+  const payload = result && typeof result === 'object' ? result : {};
+  const device = payload.device && typeof payload.device === 'object' ? payload.device : {};
+  const account = payload.account && typeof payload.account === 'object' ? payload.account : {};
+  const session = payload.session && typeof payload.session === 'object' ? payload.session : {};
+  const stored = readStored(dbase, DEVICE_IDENTITY_KEY) || {};
+  const deviceId = text(device.id || payload.deviceId || stored.deviceId || localIdentity.deviceId);
+  const bootstrapToken = text(payload.bootstrapToken || device.bootstrapToken || stored.bootstrapToken);
+  const deviceToken = text(payload.deviceToken || device.deviceToken || device.token);
+  const sessionToken = text(payload.sessionToken || session.sessionToken);
+  const qqUin = text(account.qqUin || account.openId || account.openid || payload.qqUin);
+  // 不完整的响应不能覆盖上一台设备的会话，否则入口页会拿旧凭证反复重试。
+  // 服务器成功契约至少包含正式 device id、QQ 号和账号会话令牌。
+  if (!deviceId || !qqUin || !sessionToken) {
+    return { valid: false, deviceId, bootstrapToken: '', deviceToken: '', sessionToken: '', account, session: null };
+  }
+  if (!hasWritableStore(dbase)) {
+    return {
+      valid: false,
+      deviceId,
+      bootstrapToken: '',
+      deviceToken: '',
+      sessionToken: '',
+      account,
+      session: null,
+      errorCode: 'LOCAL_STORAGE_UNAVAILABLE',
+    };
+  }
+  const identity = {
+    ...stored,
+    ...(localIdentity && typeof localIdentity === 'object' ? localIdentity : {}),
+    ...(payload.identity && typeof payload.identity === 'object' ? payload.identity : {}),
+  };
+  if (deviceId) identity.deviceId = deviceId;
+  if (bootstrapToken) identity.bootstrapToken = bootstrapToken;
+  else delete identity.bootstrapToken;
+  if (!writeStored(dbase, DEVICE_IDENTITY_KEY, identity)) {
+    return { valid: false, deviceId, bootstrapToken: '', deviceToken: '', sessionToken: '', account, session: null, errorCode: 'LOCAL_STORAGE_UNAVAILABLE' };
+  }
+  if (!writeStored(dbase, DEVICE_TOKEN_KEY, deviceToken || null)) {
+    return { valid: false, deviceId, bootstrapToken: '', deviceToken: '', sessionToken: '', account, session: null, errorCode: 'LOCAL_STORAGE_UNAVAILABLE' };
+  }
+  const savedSession = writeAccountSession(dbase, {
+    qqUin,
+    nickname: text(account.nickname),
+    accountId: text(account.id || account.accountId),
+    sessionToken,
+    deviceId,
+    baseUrl: normalizeBaseUrl(baseUrl),
+  });
+  const persistedSession = readStored(dbase, ACCOUNT_SESSION_KEY);
+  if (!persistedSession || typeof persistedSession !== 'object'
+    || text(persistedSession.qqUin) !== qqUin
+    || text(persistedSession.deviceId) !== deviceId
+    || text(persistedSession.sessionToken) !== sessionToken) {
+    return { valid: false, deviceId, bootstrapToken: '', deviceToken: '', sessionToken: '', account, session: null, errorCode: 'LOCAL_STORAGE_UNAVAILABLE' };
+  }
+  return { valid: true, deviceId, bootstrapToken, deviceToken, sessionToken, account, session: savedSession };
+}
+
+// 连接参数缓存：登录页/部署页解析出实例后写入，聊天页只读，避免每次连接都请求服务端。
+export function writeConnectionConfig(dbase, { baseUrl, instanceId, deviceToken }) {
+  const cfg = { baseUrl: normalizeBaseUrl(baseUrl), instanceId: text(instanceId), deviceToken: text(deviceToken), updatedAt: Date.now() };
+  cfg.wsUrl = buildInstanceWsUrl(cfg.baseUrl, cfg.instanceId, cfg.deviceToken);
+  writeStored(dbase, WS_CONFIG_KEY, { wsUrl: cfg.wsUrl, wsToken: '' });
+  writeStored(dbase, DEVICE_TOKEN_KEY, cfg.deviceToken);
+  return cfg;
+}
+
+export function readConnectionConfig(dbase) {
+  const saved = readStored(dbase, WS_CONFIG_KEY);
+  const session = readAccountSession(dbase);
+  const stored = readStored(dbase, DEVICE_IDENTITY_KEY) || {};
+  // 账号会话可用于控制面和实例 WebSocket；设备令牌在会员激活后再优先使用。
+  const deviceToken = credentialText(readStored(dbase, DEVICE_TOKEN_KEY)) || credentialText(session && session.sessionToken);
+  const instanceId = text(saved && saved.instanceId || stored.instanceId);
+  const baseUrl = normalizeBaseUrl(saved && saved.baseUrl || session && session.baseUrl || '');
+  if (!deviceToken || !instanceId) return null;
+  return { baseUrl, instanceId, deviceToken, wsUrl: buildInstanceWsUrl(baseUrl, instanceId, deviceToken) };
+}
+
+export function randomConnectionId() {
+  let out = '';
+  for (let index = 0; index < 43; index += 1) {
+    out += CONNECTION_ID_ALPHABET.charAt(Math.floor(Math.random() * CONNECTION_ID_ALPHABET.length));
+  }
+  return out;
+}
+
+export function normalizeSerial(value) {
+  const raw = text(value).replace(/[^!-~]/g, '');
+  if (raw) return raw.slice(0, 128);
+  return `loliapp-${randomConnectionId().slice(0, 24)}`;
+}
+
+// 设备身份：优先硬件地址，读不到就落一个持久化的稳定标识（同一台机器保持不变）。
+export function resolveDeviceIdentity(dbase, hardwareSerial) {
+  const stored = readStored(dbase, DEVICE_IDENTITY_KEY) || {};
+  const serial = normalizeSerial(hardwareSerial || stored.serial);
+  let connectionId = text(stored.connectionId);
+  if (!/^[A-Za-z0-9_-]{43}$/.test(connectionId)) connectionId = randomConnectionId();
+  const identity = { serial, connectionId, updatedAt: Date.now() };
+  writeStored(dbase, DEVICE_IDENTITY_KEY, { ...stored, ...identity });
+  return identity;
+}
+
+export function rememberInstance(dbase, instanceId) {
+  const stored = readStored(dbase, DEVICE_IDENTITY_KEY) || {};
+  writeStored(dbase, DEVICE_IDENTITY_KEY, { ...stored, instanceId: text(instanceId) });
+}
+
+function unwrapHostModule(value) { return value && value.default ? value.default : value; }
+
+function hasHostModuleShape(value) {
+  return Boolean(value && (typeof value === 'object' || typeof value === 'function') && (
+    value.Fetch || value.Dbase || value.Datas || value.Shell || value.http || value.net || value.storage
+  ));
+}
+
+// C modules are resolved in the page bundle's require scope on some Falcon
+// builds, but not in an imported resource module's scope. Prefer a page-
+// resolved candidate and preserve named exports when a module namespace also
+// contains a default export.
+function selectHostModule(value) {
+  if (!value) return null;
+  if (hasHostModuleShape(value)) return value;
+  if (value.default && hasHostModuleShape(value.default)) return value.default;
+  // A page-scoped `$bridge` can be a truthy placeholder without exposing any
+  // native module. Do not let it mask the real bridge discovered elsewhere.
+  return null;
+}
+
+// Falcon exposes native modules on the BasePage instance as `$Dbase`,
+// `$Fetch`, and `$Shell`; Vue components reach that instance through `$page`.
+// Convert that shape into the same named-module shape used by `bridge`.
+function selectPageInjectedModule(value) {
+  if (!value || typeof value !== 'object') return null;
+  const owners = [value];
+  try { if (value.$page && typeof value.$page === 'object') owners.push(value.$page); } catch (_) {}
+  try { if (value.$_page && typeof value.$_page === 'object') owners.push(value.$_page); } catch (_) {}
+  try { if (value.$falcon && typeof value.$falcon === 'object') owners.push(value.$falcon, value.$falcon.jsapi); } catch (_) {}
+  const mapped = {};
+  const copy = (name, aliases) => {
+    for (const owner of owners) {
+      for (const alias of aliases) {
+        try {
+          if (owner[alias]) { mapped[name] = owner[alias]; return; }
+        } catch (_) {}
+      }
+    }
+  };
+  copy('Fetch', ['$Fetch', 'Fetch']);
+  copy('Dbase', ['$Dbase', '$Datas', 'Dbase', 'Datas']);
+  copy('Shell', ['$Shell', 'Shell']);
+  copy('Modal', ['$Modal', '$modal', 'Modal', 'modal']);
+  copy('http', ['$http', 'http']);
+  copy('net', ['$net', 'net']);
+  copy('WebSocket', ['$WebSocket', 'WebSocket']);
+  copy('storage', ['$storage', 'storage']);
+  return hasHostModuleShape(mapped) ? mapped : null;
+}
+
+// Some Falcon builds expose bridge classes instead of the already-created
+// module instance. Materialize those classes lazily so Dbase/Fetch retain the
+// same read/write/fetch surface as instance exports.
+function materializeHostModule(value) {
+  const module = unwrapHostModule(value);
+  if (!module || typeof module !== 'function') return module;
+  try {
+    const instance = new module();
+    if (instance && (typeof instance === 'object' || typeof instance === 'function')) return instance;
+  } catch (_) {}
+  try {
+    const instance = module();
+    if (instance && (typeof instance === 'object' || typeof instance === 'function')) return instance;
+  } catch (_) {}
+  return module;
+}
+
+// 部分固件的存储读取只接受回调（wx 风格）而不是 Promise，回调一直没有被
+// 调用时按失败处理，让上层继续探测其它调用约定。
+function getWithCallbacks(getApi, payload) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (value) => { if (!settled) { settled = true; resolve(value); } };
+    setTimeout(() => done(null), 1500);
+    try {
+      const returned = getApi({
+        ...payload,
+        success: (result) => done(result),
+        complete: (result) => done(result),
+        fail: () => done(null),
+      });
+      if (returned && typeof returned.then === 'function') returned.then(done, () => done(null));
+      else if (returned !== undefined) done(returned);
+    } catch (_) { done(null); }
+  });
+}
+
+function createFalconStorageAdapter(storage) {
+  if (!storage) return null;
+  const itemApi = typeof storage.getItem === 'function' && typeof storage.setItem === 'function';
+  const getApi = itemApi ? storage.getItem.bind(storage)
+    : typeof storage.getStorage === 'function' ? storage.getStorage.bind(storage) : null;
+  const set = itemApi ? storage.setItem.bind(storage)
+    : typeof storage.setStorage === 'function' ? storage.setStorage.bind(storage) : null;
+  const remove = typeof storage.removeItem === 'function' ? storage.removeItem.bind(storage)
+    : typeof storage.removeStorage === 'function' ? storage.removeStorage.bind(storage) : null;
+  const syncGet = typeof storage.getStorageSync === 'function' ? storage.getStorageSync.bind(storage)
+    : typeof storage.getItemSync === 'function' ? storage.getItemSync.bind(storage) : null;
+  if (!getApi && !syncGet) return null;
+  if (!set) return null;
+  const cache = Object.create(null);
+  const pendingWrites = [];
+  const track = (result) => {
+    if (!result || typeof result.then !== 'function') return result;
+    let tracked;
+    tracked = result.then(() => true, () => false).then((value) => {
+      const index = pendingWrites.indexOf(tracked);
+      if (index >= 0) pendingWrites.splice(index, 1);
+      return value;
+    });
+    pendingWrites.push(tracked);
+    return true;
+  };
+  // 读取调用约定在固件之间不一致：同步取键、{key} 对象、裸 key 字符串或
+  // 回调式都存在过。依次探测并记住第一个能取到值的方式，后续直接复用。
+  const readers = [];
+  if (syncGet) readers.push({ name: 'sync', run: (key) => syncGet(String(key)) });
+  if (getApi) {
+    readers.push({ name: 'object', run: (key) => getApi({ key: String(key) }) });
+    readers.push({ name: 'key', run: (key) => getApi(String(key)) });
+    readers.push({ name: 'callback', run: (key) => getWithCallbacks(getApi, { key: String(key) }) });
+  }
+  let activeReader = null;
+  let lastReadMode = '';
+  const unwrap = (result) => {
+    if (result === undefined || result === null) return null;
+    if (typeof result !== 'object') return result;
+    if (isStoreErrorEnvelope(result)) return null;
+    if (result.data !== undefined) return result.data;
+    if (result.value !== undefined) return result.value;
+    if (result.result !== undefined) return result.result;
+    return result;
+  };
+  const readRaw = async (key) => {
+    const candidates = activeReader ? [activeReader] : readers;
+    for (const reader of candidates) {
+      let value = null;
+      try { value = unwrap(await reader.run(key)); } catch (_) { value = null; }
+      if (value === null || value === undefined || value === '') continue;
+      if (!activeReader) activeReader = reader;
+      lastReadMode = reader.name;
+      return value;
+    }
+    if (!activeReader) lastReadMode = 'none';
+    return null;
+  };
+  const adapter = {
+    read: (key) => Object.prototype.hasOwnProperty.call(cache, key) ? cache[key] : null,
+    write: (key, value) => {
+      cache[key] = value;
+      try {
+        const encoded = value === null || value === undefined ? '' : JSON.stringify(value);
+        const result = value === null || value === undefined
+          ? (remove ? remove({ key: String(key) }) : set(itemApi ? { key: String(key), value: '' } : { key: String(key), data: '' }))
+          : set(itemApi ? { key: String(key), value: encoded } : { key: String(key), data: encoded });
+        return result && typeof result.then === 'function' ? track(result) : result !== false;
+      } catch (_) { return false; }
+    },
+    hydrate: async (keys) => {
+      for (const key of keys || []) {
+        try {
+          const raw = await readRaw(key);
+          if (raw === null || raw === undefined || raw === '') continue;
+          const parsed = parseStoredValue(raw);
+          if (parsed === null || parsed === undefined || parsed === '' || isStoreErrorEnvelope(parsed)) continue;
+          cache[key] = parsed;
+        } catch (_) {}
+      }
+      return adapter;
+    },
+    readMode: () => lastReadMode,
+    flush: async () => {
+      while (pendingWrites.length) await Promise.all(pendingWrites.slice());
+      return adapter;
+    },
+  };
+  return adapter;
+}
+
+function parseJsonValue(value) {
+  if (typeof value !== 'string') return value;
+  try { return JSON.parse(value); } catch (_) { return value; }
+}
+
+// Falcon storage 与原生 Dbase 在不同固件上各有失效场景：一个读不到、另一个
+// 能读到时必须还能继续跑。这里把两者组合起来，读取按 Falcon → 原生回落，
+// 写入失败时也尝试原生通道，避免单一通道异常导致整页“请先连接服务”。
+function composeHostStore(primary, fallback) {
+  const native = fallback && typeof fallback.read === 'function' ? fallback : null;
+  if (!primary) return native;
+  if (!native) return primary;
+  const usable = (value) => value !== null && value !== undefined && value !== ''
+    && !isStoreErrorEnvelope(value) && value !== '[object Object]';
+  const readFrom = (store, key) => {
+    if (!store || typeof store.read !== 'function') return null;
+    try {
+      const value = store.read(key);
+      const parsed = typeof value === 'string' ? parseStoredValue(value) : value;
+      return usable(parsed) ? parsed : null;
+    } catch (_) { return null; }
+  };
+  const store = {
+    read: (key) => {
+      const value = readFrom(primary, key);
+      if (value !== null) return value;
+      return readFrom(native, key);
+    },
+    write: (key, value) => {
+      let ok = false;
+      try { ok = primary.write(key, value) !== false; } catch (_) { ok = false; }
+      if (!ok) {
+        try { ok = native.write(key, value) !== false; } catch (_) { ok = false; }
+      }
+      return ok;
+    },
+    readMode: () => (primary.readMode ? primary.readMode() : '') || 'native',
+  };
+  if (typeof primary.hydrate === 'function') store.hydrate = primary.hydrate;
+  if (typeof primary.flush === 'function') store.flush = () => primary.flush();
+  return store;
+}
+
+function normalizeHostResponse(response) {
+  const outer = response && typeof response === 'object' && response.result !== undefined
+    ? parseJsonValue(response.result)
+    : parseJsonValue(response);
+  const status = Number(
+    outer && typeof outer === 'object' ? (outer.statusCode || outer.status) : 0,
+  ) || Number(response && (response.statusCode || response.status)) || 200;
+  const source = outer;
+  let body = source && typeof source === 'object' && source.data !== undefined ? source.data
+    : source && typeof source === 'object' && source.body !== undefined ? source.body : source;
+  if (body !== null && typeof body === 'object') {
+    try { body = JSON.stringify(body); } catch (_) { body = ''; }
+  }
+  body = String(body === undefined || body === null ? '' : body);
+  return {
+    ok: status >= 200 && status < 400,
+    status,
+    body,
+    text: function () { return body; },
+    json: function () { try { return JSON.parse(body); } catch (_) { return {}; } },
+  };
+}
+
+function createHostFetchAdapter(candidate) {
+  const module = unwrapHostModule(candidate);
+  if (!module) return null;
+  if (typeof module.fetch === 'function') {
+    return { fetch: function (url, options) { return module.fetch.call(module, url, options || {}); },
+      WebSocket: module.WebSocket };
+  }
+  if (typeof module.request === 'function') {
+    return {
+      fetch: async function (url, options) {
+        const opts = options || {};
+        const result = await module.request.call(module, {
+          url: String(url || ''),
+          method: opts.method || 'GET',
+          headers: opts.headers || {},
+          data: opts.body,
+          body: opts.body,
+          timeout: opts.timeout,
+        });
+        return normalizeHostResponse(result);
+      },
+      WebSocket: module.WebSocket || module.connectWebSocket,
+    };
+  }
+  return null;
+}
+
+function createHttpCallbackAdapter(http) {
+  const module = unwrapHostModule(http);
+  if (!module || typeof module.request !== 'function') return null;
+  return {
+    fetch: function (url, options) {
+      const opts = options || {};
+      return new Promise(function (resolve, reject) {
+        let settled = false;
+        const finish = function (error, value) {
+          if (settled) return;
+          settled = true;
+          if (error) reject(error); else resolve(normalizeHostResponse(value));
+        };
+        try {
+          const result = module.request.call(module, {
+            url: String(url || ''),
+            method: opts.method || 'GET',
+            headers: opts.headers || {},
+            header: opts.headers || {},
+            data: opts.body,
+            body: opts.body,
+            timeout: opts.timeout,
+          }, function (value) { finish(null, value); });
+          if (result && typeof result.then === 'function') result.then(function (value) { finish(null, value); }, finish);
+          else if (result && typeof result === 'object') finish(null, result);
+        } catch (error) { finish(error); }
+      });
+    },
+  };
+}
+
+// 宿主模块统一入口：优先使用原生 bridge；某些 LoliAPP 固件只暴露 Falcon
+// 高层 net/http 接口，因此在这里提供与 Fetch.fetch 相同的最小兼容面。
+export function loadHostModules(externalBridge = null) {
+  let falcon = null;
+  try { if (typeof $falcon !== 'undefined') falcon = $falcon; } catch (_) {}
+  if (!falcon && typeof globalThis !== 'undefined') falcon = globalThis.$falcon;
+  const jsapi = falcon && falcon.jsapi ? falcon.jsapi : null;
+  // 页面 bundle 有时会传入一个 truthy 占位 `$bridge`，而真正的模块仍
+  // 在 require('bridge') 或全局 bridge 中；逐个收集并按字段合并，避免
+  // 任一不完整来源遮住其它来源。
+  const candidates = [];
+  // 原始来源（未实例化）。WebSocket 构造器常挂在原始 bridge 或其 Fetch 模块的
+  // 静态属性上，materializeHostModule 会把函数模块实例化，静态属性会丢。
+  const rawSources = [];
+  const seen = new Set();
+  const add = (value) => {
+    if (value) {
+      rawSources.push(value);
+      const unwrapped = unwrapHostModule(value);
+      if (unwrapped && unwrapped !== value) rawSources.push(unwrapped);
+    }
+    const module = selectHostModule(value);
+    if (module && !seen.has(module)) { seen.add(module); candidates.push(module); }
+    const injected = selectPageInjectedModule(value);
+    if (injected && !seen.has(injected)) { seen.add(injected); candidates.push(injected); }
+  };
+  add(externalBridge);
+  try { if (typeof require === 'function') add(require('bridge')); } catch (_) {}
+  try { if (typeof bridge !== 'undefined' && bridge) add(bridge); } catch (_) {}
+  if (typeof globalThis !== 'undefined') add(globalThis.bridge);
+  add(jsapi);
+  if (!candidates.length) return null;
+  const pick = (name) => {
+    for (const module of candidates) {
+      if (module && module[name]) return materializeHostModule(module[name]);
+    }
+    return null;
+  };
+  // WebSocket 是构造器，不能像普通模块那样实例化，单独取原始引用。
+  const pickRaw = (name) => {
+    for (const module of candidates) {
+      if (module && module[name]) return module[name];
+    }
+    return null;
+  };
+  // 只接受函数：WebSocket 必须能 `new`。按原始 bridge → bridge.Fetch → jsapi →
+  // 全局对象逐个探测，兼容不同固件把构造器放在不同层级的情况。
+  const pickWebSocket = () => {
+    const probe = (holder, keys) => {
+      if (!holder) return null;
+      for (const key of keys) {
+        const value = holder[key];
+        if (typeof value === 'function') return value;
+      }
+      return null;
+    };
+    for (const source of rawSources) {
+      const direct = probe(source, ['WebSocket', 'connectWebSocket']);
+      if (direct) return direct;
+      const nested = probe(unwrapHostModule(source && source.Fetch), ['WebSocket', 'connectWebSocket']);
+      if (nested) return nested;
+    }
+    return probe(jsapi, ['WebSocket', 'connectWebSocket'])
+      || (typeof globalThis !== 'undefined' ? probe(globalThis, ['WebSocket']) : null);
+  };
+  const db = (pick('Datas') && typeof pick('Datas').read === 'function') ? pick('Datas')
+    : (pick('Dbase') && typeof pick('Dbase').read === 'function') ? pick('Dbase') : null;
+  const nativeFetch = createHostFetchAdapter(pick('Fetch'));
+  const netFetch = createHostFetchAdapter(pick('net'));
+  const httpFetch = createHttpCallbackAdapter(pick('http')
+    || (typeof globalThis !== 'undefined' ? globalThis.http : null));
+  const browserFetch = typeof globalThis !== 'undefined' && typeof globalThis.fetch === 'function'
+    ? { fetch: function (url, options) { return globalThis.fetch(url, options || {}); } } : null;
+  const storage = pick('storage') || (jsapi && jsapi.storage);
+  const storageAdapter = createFalconStorageAdapter(storage);
+  const fetchModule = nativeFetch || netFetch || httpFetch || browserFetch;
+  if (fetchModule && !fetchModule.WebSocket) {
+    const wsImpl = pickWebSocket() || pickRaw('WebSocket') || (jsapi && jsapi.WebSocket) || null;
+    if (wsImpl) fetchModule.WebSocket = wsImpl;
+  }
+  return {
+    Fetch: fetchModule,
+    // Falcon's per-app storage is the authoritative store on firmware where
+    // the native Dbase export is only a compatibility stub.
+    Dbase: composeHostStore(storageAdapter, db),
+    hydrate: storageAdapter && storageAdapter.hydrate,
+    Shell: pick('Shell') || null,
+    Modal: pick('Modal') || pick('modal') || null,
+  };
+}
+
+// 硬件标识：优先 wlan0 地址；读不到时由 resolveDeviceIdentity 落一个持久化标识。
+export function readHardwareSerial(shell) {
+  try {
+    if (shell && typeof shell.getWlan0Address === 'function') {
+      const value = shell.getWlan0Address();
+      if (value) return String(value).trim();
+    }
+  } catch (_) { /* 落到下一种读法 */ }
+  try {
+    if (shell && typeof shell.exec === 'function') {
+      const result = shell.exec('cat /sys/class/net/wlan0/address');
+      const output = result && result.data !== undefined ? result.data : result;
+      if (output) return String(output).trim();
+    }
+  } catch (_) { /* 交给持久化标识 */ }
+  return '';
+}
+
+export function toastWith(modal, message) {
+  try {
+    if (modal && typeof modal.toast === 'function') modal.toast({ message: String(message || ''), duration: 1.6 });
+  } catch (_) { /* 提示失败不影响主流程 */ }
+}
+
+export function napcatFromInstanceStatus(instance) {
+  const source = instance && typeof instance === 'object' ? instance : {};
+  const instanceExists = Boolean(source.id);
+  const state = text(source.state);
+  return {
+    state: instanceExists ? (state || 'not_deployed') : 'not_deployed',
+    qqUin: text(source.qqUin),
+    loginError: text(source.loginError),
+    isOffline: source.isOffline === true,
+    instanceExists,
+  };
+}
+
+export function decideEntryStep({ account = null, subscription = null, instance = null } = {}) {
+  const napcat = napcatFromInstanceStatus(instance);
+  if (!account || !text(account.qqUin)) {
+    return { state: ENTRY_STATES.thirdPartyLogin, route: 'apps_qqbot_login', action: 'start_qq_login', reason: '' };
+  }
+  if (!(subscription && subscription.authorized === true)) {
+    return { state: ENTRY_STATES.purchaseRequired, route: 'apps_qqbot_shop', action: 'open_shop', reason: '会员已到期或尚未购买' };
+  }
+  const qqUin = text(account.qqUin);
+  if (napcat.state === 'logged_in') {
+    if (napcat.qqUin && napcat.qqUin !== qqUin) {
+      return { state: ENTRY_STATES.accountMismatch, route: 'apps_qqbot_deploy', action: 'logout_napcat', reason: '当前登录的 QQ 不是同一个 QQ' };
+    }
+    return { state: ENTRY_STATES.ready, route: 'apps_qqbot', action: 'open_chat', reason: '' };
+  }
+  if (napcat.state === 'failed') {
+    return { state: ENTRY_STATES.failed, route: 'apps_qqbot_deploy', action: 'retry', reason: napcat.loginError };
+  }
+  if (napcat.state === 'not_deployed' && !napcat.instanceExists) {
+    return { state: ENTRY_STATES.deploying, route: 'apps_qqbot_deploy', action: 'ensure_instance', reason: '' };
+  }
+  if (napcat.state === 'waiting_qr' || napcat.state === 'expired') {
+    return { state: ENTRY_STATES.waitingScan, route: 'apps_qqbot_deploy', action: 'refresh_qr', reason: '' };
+  }
+  if (napcat.state === 'starting') {
+    return { state: ENTRY_STATES.deploying, route: 'apps_qqbot_deploy', action: 'wait', reason: '' };
+  }
+  return { state: ENTRY_STATES.waitingScan, route: 'apps_qqbot_deploy', action: 'show_qr', reason: '' };
+}
+
+export function describeEntryState(state) { return ENTRY_TEXTS[text(state)] || '账号状态未知'; }
+
+export function describeNapcatState(value) {
+  const napcat = napcatFromInstanceStatus(value);
+  if (napcat.state === 'waiting_qr' && napcat.isOffline) return 'QQ 已掉线，请重新扫码';
+  const base = NAPCAT_TEXTS[napcat.state] || 'QQ 登录状态未知';
+  return napcat.loginError && napcat.state === 'failed' ? `${base}：${napcat.loginError}` : base;
+}
+
+export function describeDecision(decision) {
+  const state = text(decision && decision.state);
+  const base = describeEntryState(state);
+  const reason = text(decision && decision.reason);
+  return reason && (state === ENTRY_STATES.accountMismatch || state === ENTRY_STATES.failed) ? `${base}：${reason}` : base;
+}
+
+export function formatExpireText(value) {
+  const stamp = Number(value || 0);
+  if (!stamp) return '未开通';
+  const date = new Date(stamp);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+// 用户网站入口：与控制面同域同端口，二维码把地址+设备凭证一起送到手机浏览器。
+// 网站打开后会立刻 history.replaceState 抹掉 URL 里的凭证。
+export function websiteUrl(baseUrl, deviceId, token) {
+  const base = normalizeBaseUrl(baseUrl).replace(/\/+$/, '');
+  if (!base) return '';
+  const parts = [];
+  if (text(deviceId)) parts.push(`device=${encodeURIComponent(text(deviceId))}`);
+  if (text(token)) parts.push(`t=${encodeURIComponent(text(token))}`);
+  return parts.length ? `${base}/site/?${parts.join('&')}` : `${base}/site/`;
+}
+
+function responseText(response) {
+  if (!response) return '';
+  try { if (typeof response.text === 'function') return response.text(); } catch (_) {}
+  return response.body || response._body || '';
+}
+
+async function parseJson(response) {
+  if (!response) return {};
+  let body = responseText(response);
+  if (body && typeof body.then === 'function') body = await body;
+  try { return JSON.parse(String(body || '')); } catch (_) { return {}; }
+}
+
+// 控制面客户端：只依赖宿主提供的 Fetch 模块，所有请求都带账号会话或设备 Token。
+export function createAccountClient({ fetchModule, baseUrl, token = '', deviceToken = '' } = {}) {
+  const base = normalizeBaseUrl(baseUrl);
+  const call = async (path, { method = 'GET', body, auth = token || deviceToken, timeout = 20, headers: extraHeaders = {} } = {}) => {
+    if (!fetchModule || typeof fetchModule.fetch !== 'function') throw new Error('网络模块不可用');
+    const headers = { 'Content-Type': 'application/json' };
+    if (auth) headers.Authorization = `Bearer ${auth}`;
+    if (extraHeaders && typeof extraHeaders === 'object') Object.assign(headers, extraHeaders);
+    const response = await fetchModule.fetch(`${base}${path}`, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      timeout,
+    });
+    const payload = await parseJson(response);
+    if (payload && payload.ok === false) {
+      const details = payload.error && typeof payload.error === 'object' ? payload.error : {};
+      const error = new Error(details.message || (typeof payload.error === 'string' ? payload.error : '') || '请求被拒绝');
+      error.code = details.code || 'REQUEST_FAILED';
+      error.status = Number(response && response.status) || 0;
+      error.details = details.details || null;
+      throw error;
+    }
+    const status = Number(response && response.status) || 0;
+    if (!response || response.ok === false || status >= 400) {
+      const error = new Error(status ? `HTTP ${status}` : '网络请求失败');
+      error.code = status ? `HTTP_${status}` : 'NETWORK_ERROR';
+      error.status = status;
+      error.details = null;
+      throw error;
+    }
+    return payload || {};
+  };
+  return {
+    baseUrl: base,
+    registerDevice: (identity) => call('/api/v1/device/register', { method: 'POST', body: identity, auth: '' }),
+    issueDeviceToken: (deviceId, bootstrapToken) => call('/api/v1/device/authorize', { method: 'POST', body: { deviceId, bootstrapToken }, auth: '' }),
+    issuePurchaseToken: (deviceId, bootstrapToken) => call('/api/v1/device/purchase-token', { method: 'POST', body: { deviceId, bootstrapToken }, auth: '' }),
+    // 设备登记：QQ号 + 密码（替代第三方扫码；会员按 QQ 号记账）。
+    qqPasswordLogin: (input = {}) => call('/api/v1/auth/qq/password-login', { method: 'POST', body: input || {}, auth: '' }),
+    // 首次登录匿名发起：只提交本地身份元数据，服务端等扫码成功后再登记设备。
+    qqLoginStart: (identity = {}) => {
+      const body = typeof identity === 'string' ? { deviceId: identity } : (identity || {});
+      return call('/api/v1/auth/qq/start', { method: 'POST', body, auth: token || deviceToken });
+    },
+    // cxid 已经绑定 start 时的元数据；匿名轮询凭据只走请求头，不放进 URL。
+    // 字符串第二参数继续解释为旧版已登记设备的 deviceId；新调用传对象
+    // { pollToken, legacyDeviceId }，以兼容两条路径。
+    qqLoginPoll: (cxid, options = '') => {
+      const config = options && typeof options === 'object' ? options : { legacyDeviceId: options };
+      const pollToken = String(config.pollToken || '').trim();
+      const legacyDeviceId = String(config.legacyDeviceId || config.deviceId || '').trim();
+      const suffix = legacyDeviceId ? `&deviceId=${encodeURIComponent(legacyDeviceId)}` : '';
+      const headers = pollToken ? { 'X-QQ-Poll-Token': pollToken } : {};
+      return call(`/api/v1/auth/qq/poll?cxid=${encodeURIComponent(String(cxid || ''))}${suffix}`, { headers });
+    },
+    accountMe: () => call('/api/v1/account/me'),
+    instanceStatus: () => call('/api/v1/instances/status'),
+    deployInstance: () => call('/api/v1/instances/deploy', { method: 'POST', body: {}, timeout: 60 }),
+    paymentProducts: () => call('/api/v1/payment/products'),
+    createOrder: (productId, type = 'wxpay') => call('/api/v1/account/orders', { method: 'POST', body: { productId, type }, timeout: 40 }),
+    refreshOrder: (orderId) => call(`/api/v1/payment/orders/${encodeURIComponent(String(orderId || ''))}/refresh`, { timeout: 30 }),
+    orders: () => call('/api/v1/account/orders'),
+    invoices: () => call('/api/v1/account/invoices'),
+    createInvoice: (input) => call('/api/v1/account/invoices', { method: 'POST', body: input }),
+  };
+}

@@ -1,181 +1,77 @@
 <template>
-  <div class="panel-page">
-    <!-- 顶栏 -->
-    <div class="panel-header">
-      <div class="header-back" @click="goBack">
-        <text class="header-back-icon">‹</text>
-        <text class="header-back-txt">返回</text>
+  <div class="page">
+    <div class="top">
+      <text class="title">笔上 QQ 账号</text>
+      <div class="top-actions"><div class="top-btn" @click="logout"><text class="top-btn-txt">退出登录</text></div><div class="top-btn" @click="goBack"><text class="top-btn-txt">返回</text></div></div>
+    </div>
+
+    <div class="tabs">
+      <div :class="['ptab', tab === 'account' ? 'ptab-active' : '']" @click="switchTab('account')">
+        <text :class="['ptab-txt', tab === 'account' ? 'ptab-txt-active' : '']">账号</text>
       </div>
-      <text class="header-title">砂糖云面板</text>
-      <div class="header-right">
-        <div class="header-link" @click="openInQqbot">
-          <text class="header-link-txt">打开 QQ 客户端</text>
-        </div>
+      <div :class="['ptab', tab === 'orders' ? 'ptab-active' : '']" @click="switchTab('orders')">
+        <text :class="['ptab-txt', tab === 'orders' ? 'ptab-txt-active' : '']">订单</text>
+      </div>
+      <div :class="['ptab', tab === 'invoice' ? 'ptab-active' : '']" @click="switchTab('invoice')">
+        <text :class="['ptab-txt', tab === 'invoice' ? 'ptab-txt-active' : '']">发票</text>
       </div>
     </div>
 
-    <!-- 顶部 tab -->
-    <div class="panel-tabs">
-      <div :class="['ptab', tab === 'buy' ? 'ptab-active' : '']" @click="switchTab('buy')">
-        <text :class="['ptab-txt', tab === 'buy' ? 'ptab-txt-active' : '']">购买</text>
-      </div>
-      <div :class="['ptab', tab === 'activate' ? 'ptab-active' : '']" @click="switchTab('activate')">
-        <text :class="['ptab-txt', tab === 'activate' ? 'ptab-txt-active' : '']">激活</text>
-      </div>
-      <div :class="['ptab', tab === 'manage' ? 'ptab-active' : '']" @click="switchTab('manage')">
-        <text :class="['ptab-txt', tab === 'manage' ? 'ptab-txt-active' : '']">管理</text>
-      </div>
-    </div>
-
-    <scroller class="panel-scroll" show-scrollbar="false">
-      <!-- ==================== 购买 ==================== -->
-      <div v-if="tab === 'buy'" class="tab-body">
-        <text class="section-title">套餐一览</text>
-        <div class="plan-row">
-          <div class="plan-card">
-            <text class="plan-name">按条数卡</text>
-            <text class="plan-price">价格：联系管理员</text>
-            <text class="plan-desc">按消息条数计费，适合低频 / 尝鲜使用，用多少扣多少。</text>
-            <div class="plan-btn" @click="redeemPlan('按条数卡')">
-              <text class="plan-btn-txt">兑换卡密</text>
-            </div>
-          </div>
-          <div class="plan-card">
-            <text class="plan-name">按天卡</text>
-            <text class="plan-price">价格：联系管理员</text>
-            <text class="plan-desc">按使用天数计费，期限内不限条数，适合日常稳定使用。</text>
-            <div class="plan-btn" @click="redeemPlan('按天卡')">
-              <text class="plan-btn-txt">兑换卡密</text>
-            </div>
-          </div>
-          <div class="plan-card plan-card-last">
-            <text class="plan-name">NapCat 容器卡</text>
-            <text class="plan-price">价格：联系管理员</text>
-            <text class="plan-desc">激活后自动开通 NapCat 容器，开箱即用，无需自建环境。</text>
-            <div class="plan-btn" @click="redeemPlan('NapCat 容器卡')">
-              <text class="plan-btn-txt">兑换卡密</text>
-            </div>
-          </div>
+    <scroller class="body" scroll-direction="vertical" show-scrollbar="false">
+      <div v-if="tab === 'account'" class="tab-body">
+        <div class="info-card">
+          <div class="info-row"><text class="info-label">账号 QQ</text><text class="info-value">{{ accountQq || '未登录' }}</text></div>
+          <div class="info-row"><text class="info-label">会员到期</text><text class="info-value">{{ expireText }}</text></div>
+          <div class="info-row"><text class="info-label">实例状态</text><text class="info-value">{{ instanceText }}</text></div>
+          <div class="info-row"><text class="info-label">服务器</text><text class="info-value">{{ baseUrl }}</text></div>
         </div>
-
-        <div class="help-box">
-          <text class="help-title">如何获取卡密？</text>
-          <text class="help-line">1. 联系管理员 / 砂糖云客服购买对应套餐，获取一串卡密（形如 XXXX-XXXX-XXXX-XXXX）。</text>
-          <text class="help-line">2. 点击上方套餐的「兑换卡密」，输入卡密即可完成激活。</text>
-          <text class="help-line">3. 激活成功后到「管理」页查询状态，或直接「保存为当前连接」返回 QQ 客户端自动连接。</text>
-          <text class="help-line">4. NapCat 容器卡激活后会自动开容器，无需任何额外操作。</text>
+        <text class="notice" v-if="notice">{{ notice }}</text>
+        <div class="btn-row">
+          <div class="form-btn form-btn-primary" @click="refreshAccount"><text class="form-btn-txt">刷新并重新连接</text></div>
+          <div class="form-btn" @click="openRoute('apps_qqbot_login')"><text class="form-btn-txt">重新扫码登录</text></div>
+          <div class="form-btn" @click="openRoute('apps_qqbot_deploy')"><text class="form-btn-txt">准备 QQ 运行环境</text></div>
+          <div class="form-btn" @click="openRoute('apps_qqbot_shop')"><text class="form-btn-txt">购买 / 续费会员</text></div>
         </div>
       </div>
 
-      <!-- ==================== 激活 ==================== -->
-      <div v-if="tab === 'activate'" class="tab-body">
-        <div class="act-card">
-          <text class="form-label">卡密（Card Code）</text>
-          <div class="form-input" @click="promptCardCode">
-            <text class="form-input-txt">{{ cardCode || '点此输入卡密，如 XXXX-XXXX-XXXX-XXXX' }}</text>
-          </div>
-          <div class="form-row">
-            <div class="form-btn form-btn-secondary" @click="queryCardStatus">
-              <text class="form-btn-txt">{{ checkingCard ? '查询中...' : '查询卡密状态' }}</text>
-            </div>
-          </div>
-          <text v-if="cardStatusText" class="form-status-text">{{ cardStatusText }}</text>
-
-          <text class="form-label form-label-gap">Access Key（可选，已激活过的账号可填）</text>
-          <div class="form-input" @click="promptAccessKey">
-            <text class="form-input-txt">{{ relayKey || '留空则自动创建新账号' }}</text>
-          </div>
-
-          <div class="form-btn form-btn-primary" @click="activateCard">
-            <text class="form-btn-txt">{{ activating ? '激活中...' : '激活' }}</text>
-          </div>
+      <div v-if="tab === 'orders'" class="tab-body">
+        <div v-for="order in orders" :key="order.id" class="list-card">
+          <div class="list-row"><text class="list-label">{{ order.packageNameSnapshot || order.productId }}</text><text class="list-value">{{ order.status }}</text></div>
+          <text class="list-sub">¥{{ order.money || order.amountCents }} · {{ timeText(order.createdAt) }}</text>
         </div>
-
-        <div v-if="activateResult" class="result-card">
-          <text class="result-title">激活成功</text>
-          <div class="result-row">
-            <text class="result-label">Access Key</text>
-            <text class="result-value">{{ activateResult.access_key }}</text>
-          </div>
-          <div class="result-row">
-            <text class="result-label">套餐</text>
-            <text class="result-value">{{ formatPlan(activateResult.plan) }}</text>
-          </div>
-          <div class="result-row">
-            <text class="result-label">卡类型</text>
-            <text class="result-value">{{ formatCardType(activateResult.card) }}</text>
-          </div>
-          <div class="result-row" v-if="activateResult.card && activateResult.card.quota !== undefined && activateResult.card.quota !== null">
-            <text class="result-label">额度</text>
-            <text class="result-value">{{ activateResult.card.quota }}</text>
-          </div>
-          <div class="result-row">
-            <text class="result-label">到期时间</text>
-            <text class="result-value">{{ formatExpire(activateResult.card) }}</text>
-          </div>
-          <div class="result-actions">
-            <div class="form-btn form-btn-primary" @click="autoDock(activateResult.access_key)">
-              <text class="form-btn-txt">自动对接</text>
-            </div>
-            <div class="form-btn form-btn-secondary" @click="goManage">
-              <text class="form-btn-txt">前往管理</text>
-            </div>
-          </div>
-        </div>
+        <text class="empty" v-if="!orders.length">暂无订单</text>
+        <div class="btn-row"><div class="form-btn" @click="loadOrders"><text class="form-btn-txt">刷新订单</text></div></div>
       </div>
 
-      <!-- ==================== 管理 ==================== -->
-      <div v-if="tab === 'manage'" class="tab-body">
-        <div class="act-card">
-          <text class="form-label">Access Key</text>
-          <div class="form-input" @click="promptManageKey">
-            <text class="form-input-txt">{{ manageKey || '点此输入 access_key（已从保存连接回填时直接显示）' }}</text>
-          </div>
-          <div class="form-btn form-btn-primary" @click="queryStatus">
-            <text class="form-btn-txt">{{ querying ? '查询中...' : '查询状态' }}</text>
-          </div>
+      <div v-if="tab === 'invoice'" class="tab-body">
+        <div class="form-field">
+          <text class="form-label">发票类型</text>
+          <div class="form-input" @click="toggleInvoiceType"><text class="form-input-txt">{{ invoice.type === 'company' ? '公司' : '个人' }}</text></div>
         </div>
-
-        <div v-if="infoResult" class="result-card">
-          <text class="result-title">账号状态</text>
-          <div class="result-row">
-            <text class="result-label">用户名</text>
-            <text class="result-value">{{ infoResult.username || '-' }}</text>
-          </div>
-          <div class="result-row">
-            <text class="result-label">Access Key</text>
-            <text class="result-value">{{ infoResult.access_key || '-' }}</text>
-          </div>
-          <div class="status-line">
-            <div :class="['dot', infoResult.upstream_online ? 'dot-green' : 'dot-red']"></div>
-            <text class="status-line-txt">Upstream 在线</text>
-          </div>
-          <div class="status-line">
-            <div :class="['dot', infoResult.client_online ? 'dot-green' : 'dot-red']"></div>
-            <text class="status-line-txt">客户端连接</text>
-          </div>
-          <div class="result-row">
-            <text class="result-label">消息数</text>
-            <text class="result-value">{{ infoResult.message_count !== undefined ? infoResult.message_count : '-' }}</text>
-          </div>
-          <div class="result-row">
-            <text class="result-label">套餐</text>
-            <text class="result-value">{{ formatPlan(infoResult.plan) }}</text>
-          </div>
-          <div class="result-row" v-if="infoResult.card && infoResult.card.expire_at">
-            <text class="result-label">到期时间</text>
-            <text class="result-value">{{ formatExpire(infoResult.card) }}</text>
-          </div>
-          <div class="result-actions">
-            <div class="form-btn form-btn-primary" @click="autoDock(manageKey)">
-              <text class="form-btn-txt">保存为当前连接并连接</text>
-            </div>
-          </div>
+        <div class="form-field">
+          <text class="form-label">发票抬头</text>
+          <div class="form-input" @click="editInvoiceField('title', '发票抬头')"><text class="form-input-txt">{{ invoice.title || '点击输入' }}</text></div>
+        </div>
+        <div class="form-field">
+          <text class="form-label">纳税人识别号（公司必填）</text>
+          <div class="form-input" @click="editInvoiceField('taxNo', '纳税人识别号')"><text class="form-input-txt">{{ invoice.taxNo || '点击输入' }}</text></div>
+        </div>
+        <div class="form-field">
+          <text class="form-label">接收邮箱</text>
+          <div class="form-input" @click="editInvoiceField('email', '接收邮箱')"><text class="form-input-txt">{{ invoice.email || '点击输入' }}</text></div>
+        </div>
+        <div class="btn-row">
+          <div class="form-btn form-btn-primary" @click="submitInvoice"><text class="form-btn-txt">提交申请</text></div>
+          <div class="form-btn" @click="loadInvoices"><text class="form-btn-txt">刷新记录</text></div>
+        </div>
+        <div v-for="item in invoices" :key="item.id" class="list-card">
+          <div class="list-row"><text class="list-label">{{ item.title }}</text><text class="list-value">{{ item.status }}</text></div>
+          <text class="list-sub">{{ item.type === 'company' ? '公司' : '个人' }} · {{ timeText(item.createdAt) }}</text>
         </div>
       </div>
 
       <div class="foot-note">
-        <text class="foot-note-txt">砂糖云中转 · relay.loliyo.cc · 由 LoliAPP 接入</text>
+        <text class="foot-note-txt">自有服务器 · {{ baseUrl }} · 无第三方中转</text>
       </div>
     </scroller>
   </div>
@@ -183,427 +79,225 @@
 
 <script>
 import { openKeyboard } from '../../../res/base.js';
-
-const RELAY_BASE = 'https://relay.loliyo.cc';
-const RELAY_WS_PREFIX = 'wss://relay.loliyo.cc/ws';
+import {
+  ACCOUNT_SESSION_KEY,
+  DEVICE_TOKEN_KEY,
+  createAccountClient,
+  formatExpireText,
+  loadHostModules,
+  readStored,
+  rememberInstance,
+  serverBaseUrl,
+  toastWith,
+  clearLocalQqSession,
+  confirmLogout,
+  credentialText,
+  writeAccountSession,
+  writeConnectionConfig,
+} from '../../../res/qq-account.js';
 
 export default {
   name: 'qqbot_panel',
   data: function () {
     return {
-      tab: 'buy',
-      Fetch: null,
-      Dbase: null,
-      modal: null,
-      // 激活
-      cardCode: '',
-      relayKey: '',
-      activating: false,
-      checkingCard: false,
-      cardStatusText: '',
-      activateResult: null,
-      // 管理
-      manageKey: '',
-      querying: false,
-      infoResult: null,
-      savedWsUrl: '',
-      statusMessage: ''
+      tab: 'account',
+      Fetch: null, Dbase: null, Modal: null,
+      baseUrl: '', accountQq: '', expireText: '未开通', instanceText: '未准备', notice: '',
+      orders: [], invoices: [],
+      invoice: { type: 'personal', title: '', taxNo: '', email: '' },
+      busy: false,
     };
   },
   mounted: function () {
     var self = this;
-    try { self.modal = weex.requireModule('modal'); } catch (e) {}
-    setTimeout(function () {
-      var M = null;
-      try { M = require('bridge'); } catch (e) {}
-      if (!M && typeof bridge !== 'undefined') M = bridge;
-      if (M) {
-        var actualM = M.default ? M.default : M;
-        if (actualM.Fetch) self.Fetch = actualM.Fetch;
-        self.Dbase = actualM.Datas || actualM.Dbase || null;
-      }
-      self.loadSavedConfig();
-    }, 500);
+    setTimeout(async function () {
+        var modules = loadHostModules((typeof $falcon !== 'undefined' && $falcon) || resolvePageBridge(self) || self);
+      if (modules) { self.Fetch = modules.Fetch; self.Dbase = modules.Dbase; self.Modal = modules.Modal; }
+      if (modules && modules.hydrate) await modules.hydrate(['ob_qqbot_device_identity', DEVICE_TOKEN_KEY, ACCOUNT_SESSION_KEY, 'ob_ws_config']);
+      self.baseUrl = serverBaseUrl(self.Dbase);
+      self.refreshAccount();
+      self.loadOrders();
+      self.loadInvoices();
+    }, 300);
   },
   methods: {
-    // ---------- 基础工具 ----------
-    callKeyboard: function (initVal, callback) {
-      openKeyboard(initVal || '').then(function (val) {
-        if (callback) callback(val);
-      }).catch(function () {
-        if (callback) callback(null);
+    toast: function (msg) { toastWith(this.Modal, msg); },
+    logout: function () {
+      var self = this;
+      confirmLogout(this.Modal, function () {
+        clearLocalQqSession(self.Dbase);
+        // 这里必须走本页已有的 openRoute（此前误用 entry 页才有的 navTo，回调直接抛错，
+        // 表现出来就是"点退出登录没反应"）。
+        self.openRoute('apps_qqbot_login');
       });
     },
-    resText: function (r) {
-      if (!r) return '';
-      if (typeof r.text === 'function') return r.text();
-      return r.body || r._body || '';
+    callKeyboard: function (initial, done) {
+      openKeyboard(initial || '').then(function (value) { if (done) done(value); })
+        .catch(function () { if (done) done(null); });
     },
-    toast: function (msg) {
-      if (this.modal && this.modal.toast) {
-        this.modal.toast({ message: String(msg || ''), duration: 1.5 });
-      }
-    },
-    buildQuery: function (params) {
-      var parts = [];
-      if (!params) return '';
-      for (var k in params) {
-        if (!Object.prototype.hasOwnProperty.call(params, k)) continue;
-        var v = params[k];
-        if (v === undefined || v === null) continue;
-        parts.push(encodeURIComponent(k) + '=' + encodeURIComponent(String(v)));
-      }
-      return parts.length ? '?' + parts.join('&') : '';
-    },
-    relayPost: function (path, body, timeout) {
-      if (!this.Fetch || !this.Fetch.fetch) return Promise.reject(new Error('无网络模块'));
-      var url = RELAY_BASE + path;
-      return this.Fetch.fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body || {}),
-        timeout: timeout || 20
+    client: function () {
+      var session = readStored(this.Dbase, ACCOUNT_SESSION_KEY) || {};
+      return createAccountClient({
+        fetchModule: this.Fetch,
+        baseUrl: this.baseUrl,
+        token: String(session.sessionToken || ''),
+        deviceToken: String(readStored(this.Dbase, DEVICE_TOKEN_KEY) || ''),
       });
     },
-    relayGet: function (path, params, timeout) {
-      if (!this.Fetch || !this.Fetch.fetch) return Promise.reject(new Error('无网络模块'));
-      var url = RELAY_BASE + path + this.buildQuery(params);
-      return this.Fetch.fetch(url, { method: 'GET', timeout: timeout || 20 });
+    timeText: function (value) {
+      var stamp = Number(value || 0);
+      if (!stamp) return '-';
+      var date = new Date(stamp);
+      var pad = function (n) { return String(n).padStart(2, '0'); };
+      return pad(date.getMonth() + 1) + '-' + pad(date.getDate()) + ' ' + pad(date.getHours()) + ':' + pad(date.getMinutes());
     },
-    parseRes: function (res) {
-      if (!res) return { code: 0, error: '无响应' };
-      if (!res.ok) return { code: 0, error: res.status ? ('HTTP ' + res.status) : '网络错误' };
-      try {
-        var data = JSON.parse(this.resText(res));
-        return (data && typeof data === 'object') ? data : { code: 0, error: '响应格式异常' };
-      } catch (e) {
-        return { code: 0, error: '响应解析失败' };
-      }
-    },
-    failToast: function (data, fallback) {
-      var msg = data && (data.error || data.message || data.msg);
-      this.toast(msg ? String(msg) : (fallback || '操作失败，请稍后重试'));
-    },
-
-    // ---------- 导航 ----------
     goBack: function () {
-      if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.navBack === 'function') {
-        try { $falcon.navBack(); return; } catch (e) {}
-      }
-      if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.navTo === 'function') {
-        $falcon.navTo('apps_qqbot', { from: 'apps_qqbot_panel' });
-      }
+      if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.navBack === 'function') { try { $falcon.navBack(); return; } catch (_) {} }
+      this.openRoute('apps_qqbot');
     },
-    openInQqbot: function () {
-      if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.navTo === 'function') {
-        $falcon.navTo('apps_qqbot', { from: 'apps_qqbot_panel' });
-      } else {
-        this.toast('无法跳转');
-      }
+    openRoute: function (route) {
+      try {
+        if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.navTo === 'function') { $falcon.navTo(route, { from: 'apps_qqbot_panel' }); return true; }
+      } catch (_) {}
+      try {
+        var nav = (typeof weex !== 'undefined' && weex.requireModule) ? weex.requireModule('navigator') : null;
+        if (nav && typeof nav.push === 'function') { nav.push({ url: route }); return true; }
+      } catch (_) {}
+      try { if (this.toast) this.toast('无法跳转，请返回桌面重进'); } catch (_) {}
+      return false;
     },
     switchTab: function (name) {
       this.tab = name;
-      if (name === 'manage' && !this.manageKey) this.prefillManageKey();
-      if (name === 'activate') this.cardStatusText = '';
+      if (name === 'orders') this.loadOrders();
+      if (name === 'invoice') this.loadInvoices();
     },
-    goManage: function () {
-      if (!this.manageKey && this.activateResult) this.manageKey = this.activateResult.access_key;
-      this.switchTab('manage');
-    },
-
-    // ---------- 配置读写 ----------
-    buildWsUrl: function (key) {
-      return RELAY_WS_PREFIX + '?access_key=' + encodeURIComponent(String(key || '').trim()) + '&role=client&ack=1';
-    },
-    extractKeyFromWs: function (url) {
+    async refreshAccount() {
+      if (this.busy) return;
+      this.busy = true;
+      this.notice = '';
       try {
-        var s = String(url || '');
-        var m = s.match(/[?&]access_key=([^&]+)/);
-        if (m && m[1]) return decodeURIComponent(m[1]);
-      } catch (e) {}
-      return '';
-    },
-    loadSavedConfig: function () {
-      var self = this;
-      if (!this.Dbase) return;
-      try {
-        var config = this.Dbase.read('ob_ws_config') || {};
-        if (config && typeof config === 'object' && config.wsUrl) {
-          self.savedWsUrl = String(config.wsUrl);
-          self.manageKey = self.extractKeyFromWs(self.savedWsUrl);
-        }
-      } catch (e) {}
-    },
-    prefillManageKey: function () {
-      var self = this;
-      if (!this.Dbase) return;
-      try {
-        var config = this.Dbase.read('ob_ws_config') || {};
-        if (config && typeof config === 'object' && config.wsUrl) {
-          self.savedWsUrl = String(config.wsUrl);
-          var k = self.extractKeyFromWs(self.savedWsUrl);
-          if (k) self.manageKey = k;
-        }
-      } catch (e) {}
-    },
-    writeRelayConfig: function (key) {
-      if (!key) { this.toast('没有可用的 Access Key'); return false; }
-      if (!this.Dbase || !this.Dbase.write) { this.toast('存储组件不可用'); return false; }
-      try {
-        var prev = null;
-        try { prev = this.Dbase.read('ob_ws_config') || {}; } catch (e) {}
-        if (!prev || typeof prev !== 'object') prev = {};
-        this.Dbase.write('ob_ws_config', {
-          wsUrl: this.buildWsUrl(key),
-          wsToken: '',
-          selfId: prev.selfId || '',
-          selfNick: prev.selfNick || ''
+        var me = await this.client().accountMe();
+        var account = me.account || {};
+        var subscription = me.subscription || {};
+        this.accountQq = String(account.qqUin || '');
+        this.expireText = subscription.authorized ? formatExpireText(subscription.expiresAt) : '未开通或已到期';
+        writeAccountSession(this.Dbase, {
+          qqUin: this.accountQq,
+          nickname: String(account.nickname || ''),
+          accountId: String(account.id || ''),
+          deviceId: String(account.deviceId || ''),
+          baseUrl: this.baseUrl,
         });
-        this.savedWsUrl = this.buildWsUrl(key);
-        return true;
-      } catch (e) {
-        this.toast('保存失败');
-        return false;
-      }
-    },
-
-    // ---------- 输入 ----------
-    promptCardCode: function () {
-      var self = this;
-      self.callKeyboard(self.cardCode || '', function (val) {
-        if (val !== undefined && val !== null) self.cardCode = String(val).trim();
-      });
-    },
-    promptAccessKey: function () {
-      var self = this;
-      self.callKeyboard(self.relayKey || '', function (val) {
-        if (val !== undefined && val !== null) self.relayKey = String(val).trim();
-      });
-    },
-    promptManageKey: function () {
-      var self = this;
-      self.callKeyboard(self.manageKey || '', function (val) {
-        if (val !== undefined && val !== null) {
-          self.manageKey = String(val).trim();
-          self.infoResult = null;
-        }
-      });
-    },
-
-    // ---------- 购买：兑换卡密 ----------
-    redeemPlan: function (planName) {
-      var self = this;
-      self.callKeyboard('', function (val) {
-        var code = String(val || '').trim();
-        if (!code) { self.toast('未输入卡密'); return; }
-        self.cardCode = code;
-        self.activateWithCode(code);
-      });
-    },
-
-    // ---------- 激活 ----------
-    activateCard: function () {
-      var code = String(this.cardCode || '').trim();
-      if (!code) { this.toast('请先输入卡密'); return; }
-      this.activateWithCode(code);
-    },
-    activateWithCode: function (code) {
-      var self = this;
-      var key = String(this.relayKey || '').trim();
-      self.activating = true;
-      self.cardStatusText = '';
-      self.relayPost('/api/user/activate', { card_code: code, access_key: key }, 25).then(function (res) {
-        var data = self.parseRes(res);
-        if (data.code === 1 && data.data && data.data.access_key) {
-          self.activateResult = data.data;
-          self.manageKey = data.data.access_key;
-          self.relayKey = data.data.access_key;
-          self.toast('激活成功');
-          self.switchTab('activate');
+        var status = await this.client().instanceStatus();
+        var instance = status.instance || {};
+        if (instance.id) rememberInstance(this.Dbase, instance.id);
+        if (instance.isLogin === true && instance.matchesAccount === false) {
+          this.instanceText = 'QQ 不一致，已拒绝进入聊天';
+          this.notice = '当前登录的 QQ 与账号不一致，请到“准备 QQ 运行环境”用账号 QQ 重新扫码。';
+        } else if (instance.isLogin === true) {
+          this.instanceText = 'QQ 已登录';
+          // 连接参数缓存后，聊天页可以直接按实例通道连接自有服务器。
+          writeConnectionConfig(this.Dbase, { baseUrl: this.baseUrl, instanceId: instance.id, deviceToken: credentialText(readStored(this.Dbase, DEVICE_TOKEN_KEY)) || credentialText((readStored(this.Dbase, ACCOUNT_SESSION_KEY) || {}).sessionToken) });
+          this.notifyChatReconnect();
         } else {
-          self.activateResult = null;
-          self.failToast(data, '激活失败，请检查卡密是否有效');
+          this.instanceText = instance.state ? ('实例状态：' + instance.state) : ('实例状态：' + (instance.status || '未知'));
         }
-      }).catch(function () {
-        self.activateResult = null;
-        self.toast('网络请求失败，请稍后重试');
-      }).then(function () {
-        self.activating = false;
-      });
+      } catch (error) {
+        this.notice = error && error.message ? error.message : '账号信息读取失败';
+      } finally { this.busy = false; }
     },
-    queryCardStatus: function () {
+    notifyChatReconnect: function () {
       var self = this;
-      var code = String(this.cardCode || '').trim();
-      if (!code) { this.toast('请先输入卡密'); return; }
-      self.checkingCard = true;
-      self.cardStatusText = '';
-      self.relayPost('/api/card/query', { card_code: code }, 25).then(function (res) {
-        var data = self.parseRes(res);
-        var status = data.data && (data.data.status || data.data.state || data.status);
-        if (data.code === 1 && status) {
-          var map = { unused: '未使用（可激活）', active: '已激活使用中', disabled: '已停用/失效' };
-          self.cardStatusText = '卡密状态：' + (map[status] || String(status));
-        } else {
-          self.failToast(data, '查询失败');
-        }
-      }).catch(function () {
-        self.toast('网络请求失败，请稍后重试');
-      }).then(function () {
-        self.checkingCard = false;
-      });
-    },
-    autoDock: function (key) {
-      var k = String(key || '').trim();
-      if (!k) { this.toast('没有可用的 Access Key'); return; }
-      if (!this.writeRelayConfig(k)) return;
-      // 通知后台引擎立即连接（后台模式开启时生效）
-      try {
-        if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.trigger === 'function') {
-          $falcon.trigger('qqbot_bg_command', {
-            action: 'connect',
-            data: { wsUrl: this.buildWsUrl(k), wsToken: '' }
-          });
-        }
-      } catch (e) {}
-      this.toast('已保存，正在自动对接...');
-      // 返回 QQ 客户端并触发前台重连（onShow 收到 relayApply 参数后调 connectWS）
-      this.goToQqbotApply(k);
-    },
-    goToQqbotApply: function (key) {
+      var options = { relayApply: 1, relayAt: Date.now() };
       if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.navTo === 'function') {
-        $falcon.navTo('apps_qqbot', {
-          from: 'apps_qqbot_panel',
-          relayApply: '1',
-          relayKey: String(key || ''),
-          relayAt: Date.now()
-        });
-      } else {
-        this.toast('已保存为当前连接，请返回 QQ 客户端连接');
+        setTimeout(function () { $falcon.navTo('apps_qqbot', options); }, 500);
       }
     },
-
-    // ---------- 管理 ----------
-    queryStatus: function () {
+    async loadOrders() {
+      try { this.orders = (await this.client().orders()).orders || []; } catch (_) { this.orders = []; }
+    },
+    async loadInvoices() {
+      try { this.invoices = (await this.client().invoices()).invoices || []; } catch (_) { this.invoices = []; }
+    },
+    toggleInvoiceType: function () {
+      this.invoice.type = this.invoice.type === 'company' ? 'personal' : 'company';
+    },
+    editInvoiceField: function (field, label) {
       var self = this;
-      var key = String(this.manageKey || '').trim();
-      if (!key) { this.toast('请先输入 Access Key'); return; }
-      self.querying = true;
-      self.relayGet('/api/user/info', { access_key: key }, 25).then(function (res) {
-        var data = self.parseRes(res);
-        if (data.code === 1 && data.data) {
-          self.infoResult = data.data;
-        } else {
-          self.infoResult = null;
-          self.failToast(data, '查询失败，请检查 Access Key 是否正确');
-        }
-      }).catch(function () {
-        self.infoResult = null;
-        self.toast('网络请求失败，请稍后重试');
-      }).then(function () {
-        self.querying = false;
+      this.callKeyboard(this.invoice[field] || '', function (value) {
+        if (value !== undefined && value !== null) self.invoice[field] = String(value).trim();
       });
     },
-    // ---------- 格式化 ----------
-    formatPlan: function (plan) {
-      if (!plan) return '-';
-      if (typeof plan === 'object') {
-        return plan.name || plan.label || plan.type || plan.title || '-';
-      }
-      return String(plan);
+    async submitInvoice() {
+      if (!this.invoice.title) { this.toast('请先填写发票抬头'); return; }
+      if (this.invoice.type === 'company' && !this.invoice.taxNo) { this.toast('公司发票需要纳税人识别号'); return; }
+      try {
+        await this.client().createInvoice(this.invoice);
+        this.toast('发票申请已提交');
+        this.loadInvoices();
+      } catch (error) { this.toast(error && error.message ? error.message : '提交失败'); }
     },
-    formatCardType: function (card) {
-      if (!card) return '-';
-      var t = card.type;
-      if (!t) return '-';
-      var map = { count: '按条数卡', day: '按天卡', time: '按天卡', napcat: 'NapCat 容器卡' };
-      return map[t] || String(t);
-    },
-    formatExpire: function (card) {
-      if (!card) return '-';
-      var t = card.expire_at;
-      if (t === undefined || t === null || t === '') return '长期/不限';
-      if (typeof t === 'number') {
-        var d = new Date(t * 1000);
-        if (isNaN(d.getTime())) return String(t);
-        var p = function (n) { return n < 10 ? '0' + n : '' + n; };
-        return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
-      }
-      return String(t).slice(0, 10);
-    }
-  }
+  },
 };
+
+function resolvePageBridge(page) {
+  var candidate = null;
+  if (!candidate) {
+    try { if (typeof require === 'function') candidate = require('bridge'); } catch (_) {}
+  }
+  if (!candidate) {
+    try { if (typeof bridge !== 'undefined' && bridge) candidate = bridge; } catch (_) {}
+  }
+  if (!candidate) {
+    try { if (page && page.$page) candidate = page.$page; } catch (_) {}
+  }
+  if (!candidate) {
+    try { if (page && page.$_page) candidate = page.$_page; } catch (_) {}
+  }
+  if (!candidate) {
+    try { if (page && page.$bridge) candidate = page.$bridge; } catch (_) {}
+  }
+  if (!candidate) {
+    try { if (page && page.bridge) candidate = page.bridge; } catch (_) {}
+  }
+  return candidate;
+}
 </script>
 
 <style>
-/* ========== 页面基础 ========== */
-.panel-page { width: 100%; height: 100%; background-color: #17181a; flex-direction: column; }
-
-/* ========== 顶栏 ========== */
-.panel-header { height: 52px; background-color: #22262b; flex-direction: row; align-items: center; padding-left: 14px; padding-right: 14px; border-bottom-width: 1px; border-bottom-color: #2c3036; }
-.header-back { flex-direction: row; align-items: center; width: 110px; }
-.header-back-icon { color: #0a84ff; font-size: 26px; margin-right: 4px; line-height: 28px; }
-.header-back-txt { color: #0a84ff; font-size: 14px; font-weight: 600; }
-.header-title { flex: 1; text-align: center; color: #f3f4f6; font-size: 16px; font-weight: 700; }
-.header-right { width: 110px; flex-direction: row; justify-content: flex-end; }
-.header-link { padding-top: 6px; padding-bottom: 6px; padding-left: 8px; padding-right: 8px; background-color: #2c3036; border-radius: 6px; }
-.header-link-txt { color: #0a84ff; font-size: 12px; font-weight: 600; }
-
-/* ========== 顶部 tab ========== */
-.panel-tabs { height: 42px; background-color: #1d1f23; flex-direction: row; align-items: center; padding-left: 16px; padding-right: 16px; }
-.ptab { height: 30px; padding-left: 18px; padding-right: 18px; margin-right: 8px; border-radius: 15px; justify-content: center; align-items: center; background-color: transparent; }
+.page { flex: 1; background-color: #1c1c1e; padding: 14px 18px; color: #f2f2f7; }
+.top { flex-direction: row; align-items: center; justify-content: space-between; height: 44px; }
+.top-actions { flex-direction: row; align-items: center; }
+.title { color: #f2f2f7; font-size: 20px; font-weight: bold; }
+.top-btn { height: 30px; padding-left: 12px; padding-right: 12px; border-radius: 8px; background-color: #2c2c2e; justify-content: center; align-items: center; }
+.top-btn-txt { color: #f2f2f7; font-size: 12px; }
+.tabs { flex-direction: row; margin-top: 6px; }
+.ptab { height: 30px; margin-right: 8px; padding-left: 14px; padding-right: 14px; border-radius: 8px; background-color: #2c2c2e; justify-content: center; align-items: center; }
 .ptab-active { background-color: #0a84ff; }
-.ptab-txt { color: #8f949d; font-size: 14px; font-weight: 600; }
-.ptab-txt-active { color: #ffffff; }
-
-/* ========== 滚动区 ========== */
-.panel-scroll { flex: 1; min-height: 0; }
-.tab-body { padding: 18px; padding-bottom: 8px; }
-
-/* ========== 区块标题 ========== */
-.section-title { color: #f3f4f6; font-size: 15px; font-weight: 700; margin-bottom: 12px; }
-
-/* ========== 套餐卡片 ========== */
-.plan-row { flex-direction: row; }
-.plan-card { flex: 1; background-color: #22262b; border-radius: 12px; padding: 16px; margin-right: 12px; }
-.plan-card-last { margin-right: 0; }
-.plan-name { color: #f3f4f6; font-size: 16px; font-weight: 700; margin-bottom: 6px; }
-.plan-price { color: #0a84ff; font-size: 13px; font-weight: 600; margin-bottom: 8px; }
-.plan-desc { color: #9197a1; font-size: 12px; line-height: 18px; flex-wrap: wrap; margin-bottom: 14px; height: 54px; }
-.plan-btn { height: 34px; background-color: #0a84ff; border-radius: 8px; justify-content: center; align-items: center; }
-.plan-btn-txt { color: #ffffff; font-size: 13px; font-weight: 600; }
-
-/* ========== 说明框 ========== */
-.help-box { margin-top: 20px; background-color: #1d1f23; border-radius: 10px; padding: 14px; }
-.help-title { color: #f3f4f6; font-size: 13px; font-weight: 700; margin-bottom: 8px; }
-.help-line { color: #9197a1; font-size: 12px; line-height: 19px; flex-wrap: wrap; }
-
-/* ========== 表单卡片 ========== */
-.act-card { background-color: #22262b; border-radius: 12px; padding: 16px; }
-.form-label { color: #9197a1; font-size: 12px; margin-bottom: 6px; font-weight: 500; }
-.form-label-gap { margin-top: 14px; }
-.form-input { height: 36px; background-color: #2c3036; border-radius: 8px; justify-content: center; padding-left: 12px; padding-right: 12px; }
-.form-input-txt { color: #f3f4f6; font-size: 13px; lines: 1; text-overflow: ellipsis; }
-.form-row { flex-direction: row; margin-top: 10px; }
-.form-btn { height: 36px; border-radius: 8px; justify-content: center; align-items: center; margin-top: 12px; }
+.ptab-txt { color: #aeaeb2; font-size: 13px; }
+.ptab-txt-active { color: #ffffff; font-weight: 600; }
+.body { flex: 1; margin-top: 10px; }
+.tab-body { flex-direction: column; }
+.info-card { padding: 14px; border-radius: 12px; background-color: #2c2c2e; }
+.info-row { flex-direction: row; justify-content: space-between; margin-top: 6px; }
+.info-label { color: #8e8e93; font-size: 12px; }
+.info-value { color: #f2f2f7; font-size: 12px; }
+.notice { margin-top: 10px; color: #ff9f0a; font-size: 12px; line-height: 17px; }
+.btn-row { flex-direction: row; margin-top: 12px; flex-wrap: wrap; }
+.form-btn { height: 34px; margin-right: 8px; margin-bottom: 8px; padding-left: 14px; padding-right: 14px; border-radius: 9px; background-color: #3a3a3c; justify-content: center; align-items: center; }
 .form-btn-primary { background-color: #0a84ff; }
-.form-btn-secondary { background-color: #3a3f47; margin-right: 10px; }
-.form-btn-txt { color: #ffffff; font-size: 14px; font-weight: 600; }
-.form-status-text { color: #ff9f0a; font-size: 12px; margin-top: 10px; }
-
-/* ========== 结果卡片 ========== */
-.result-card { margin-top: 14px; background-color: #22262b; border-radius: 12px; padding: 16px; }
-.result-title { color: #32d74b; font-size: 15px; font-weight: 700; margin-bottom: 10px; }
-.result-row { flex-direction: row; justify-content: space-between; align-items: center; padding-top: 6px; padding-bottom: 6px; }
-.result-label { color: #9197a1; font-size: 12px; margin-right: 12px; }
-.result-value { color: #f3f4f6; font-size: 12px; font-weight: 600; flex: 1; text-align: right; flex-wrap: wrap; }
-.status-line { flex-direction: row; align-items: center; padding-top: 6px; padding-bottom: 6px; }
-.dot { width: 10px; height: 10px; border-radius: 5px; margin-right: 8px; }
-.dot-green { background-color: #32d74b; }
-.dot-red { background-color: #ff453a; }
-.status-line-txt { color: #f3f4f6; font-size: 12px; font-weight: 500; }
-.result-actions { flex-direction: row; margin-top: 8px; }
-
-/* ========== 底部 ========== */
-.foot-note { padding-top: 14px; padding-bottom: 24px; align-items: center; }
-.foot-note-txt { color: #5a606b; font-size: 11px; }
+.form-btn-txt { color: #ffffff; font-size: 13px; font-weight: 600; }
+.form-field { margin-top: 10px; }
+.form-label { color: #8e8e93; font-size: 11px; }
+.form-input { height: 34px; margin-top: 5px; padding-left: 12px; padding-right: 12px; border-radius: 9px; background-color: #2c2c2e; justify-content: center; }
+.form-input-txt { color: #f2f2f7; font-size: 13px; }
+.list-card { margin-top: 8px; padding: 12px 14px; border-radius: 10px; background-color: #2c2c2e; }
+.list-row { flex-direction: row; justify-content: space-between; }
+.list-label { color: #f2f2f7; font-size: 13px; }
+.list-value { color: #32d74b; font-size: 12px; }
+.list-sub { margin-top: 4px; color: #8e8e93; font-size: 11px; }
+.empty { margin-top: 12px; color: #8e8e93; font-size: 12px; }
+.foot-note { margin-top: 16px; align-items: center; }
+.foot-note-txt { color: #636366; font-size: 10px; }
+.form-btn:active, .ptab:active { opacity: .75; }
 </style>

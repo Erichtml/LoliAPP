@@ -296,19 +296,19 @@
     <!-- 全局设置弹窗 -->
     <div v-if="showSettings" class="modal-overlay" @click="closeActiveModal">
       <div class="modal-box modal-box-scroll" @click.stop="" :style="{ height: modalCardH + 'px' }">
-        <text class="modal-title">连接设置</text>
+        <text class="modal-title">账号与服务器</text>
         <scroller class="modal-body-scroll">
 
         <div class="modal-tabs">
-          <div :class="['modal-tab', settingsTab === 'custom' ? 'modal-tab-active' : '']" @click="settingsTab = 'custom'">
+          <div v-if="false" :class="['modal-tab', settingsTab === 'custom' ? 'modal-tab-active' : '']" @click="settingsTab = 'custom'">
             <text :class="['modal-tab-txt', settingsTab === 'custom' ? 'modal-tab-txt-active' : '']">自定义连接</text>
           </div>
           <div class="modal-tab" @click="openRelayPanel">
-            <text class="modal-tab-txt">砂糖云部署</text>
+            <text class="modal-tab-txt">账号与服务器</text>
           </div>
         </div>
 
-        <div v-if="settingsTab === 'custom'">
+        <div v-if="false">
           <div class="modal-columns">
             <div class="modal-col">
               <div class="modal-field">
@@ -376,7 +376,7 @@
         <div class="modal-field">
           <text class="field-label">聊天记录</text>
           <div class="field-input" @click="toggleHistoryChatPicker">
-            <text class="field-input-txt">{{ historyPulling ? '正在拉取，稍候…' : (histPullStatus || '指定会话拉取历史记录') }}</text>
+            <text class="field-input-txt">{{ historyPulling ? ('正在拉取，稍候…' + (histPullNote ? ' ' + histPullNote : '')) : (histPullStatus || '指定会话拉取历史记录') }}</text>
           </div>
           <scroller v-if="showHistoryChatPicker" class="hist-pick-scroll" show-scrollbar="false">
             <div v-for="c in historyPickChats" :key="'hp' + c.type + '_' + c.id" class="hist-pick-row" @click="pullHistoryForPickedChat(c)">
@@ -405,7 +405,7 @@
           </div>
         </div>
         <div class="modal-field" v-if="isRelayWsUrl()">
-          <text class="field-label">服务器推送（砂糖云 relay）</text>
+          <text class="field-label">服务器推送（自有服务器）</text>
           <div class="field-input bg-toggle-row" @click="toggleCurrentChatRelayPush">
             <text class="field-input-txt">{{ getCurrentChatRelayPushText() }}</text>
             <div class="bg-toggle" :style="{ backgroundColor: !isCurrentChatRelayPushOff() ? '#32d74b' : '#39393d' }">
@@ -786,8 +786,22 @@ import {
   isOneBotParameterError,
   oneBotMessageFingerprint,
   qqFaceEmoji,
-  QQ_CLASSIC_FACE_PICKS
+  QQ_CLASSIC_FACE_PICKS,
+  qqPersistChatMessages
 } from '../../res/qqbot.js';
+import {
+  ACCOUNT_SESSION_KEY,
+  DEVICE_TOKEN_KEY,
+  createAccountClient,
+  credentialText,
+  isStoreErrorEnvelope,
+  isOwnServerUrl,
+  loadHostModules,
+  readConnectionConfig,
+  readStored,
+  serverBaseUrl,
+  writeConnectionConfig,
+} from '../../res/qq-account.js';
 
 const ALBUM_DIR = '/userdisk/Pictures';
 const QQBOT_DOWNLOAD_DIR = '/userdisk/Favorite/Down';
@@ -808,7 +822,7 @@ export default {
       showSettings: false,
       searchText: '',
       showAddCard: false,
-      settingsTab: 'custom',
+      settingsTab: 'account',
       relayKey: '',
       _relayAppliedAt: 0,
       showChatSettings: false,
@@ -985,6 +999,8 @@ export default {
     var self = this;
     // 启动动画（参考 bilis）：图标弹出；背后继续跑初始化，完成后淡出罩子
     var bootT0 = Date.now();
+    // 启动诊断：记录本页确实以新代码启动，并测量到"初始化完成"的耗时
+    self.recordQQPayload('boot', 'app', { status: 'mounted', elapsed: 0 });
     setTimeout(function () { self.iconScale = 1; }, 350);
     self._coverRevealTimer = setTimeout(function () { self.queueCoverReveal(bootT0); }, 3500);
     try { self.modal = weex.requireModule('modal'); } catch (e) {}
@@ -992,12 +1008,37 @@ export default {
     self._audioStateTimer = setInterval(function () {
       self.handleAudioPlaybackTick();
     }, 200);
-    setTimeout(function () {
+    setTimeout(async function () {
       var M = null;
       try { M = require('bridge'); } catch (e) {}
       if (!M && typeof bridge !== 'undefined') M = bridge;
 
       self.initQQBridge(M);
+      // 账号流程优先使用 Falcon storage/net；原生 Dbase 可能只是兼容存根。
+      var accountModules = loadHostModules(self);
+      self._hydrateStore = accountModules && accountModules.hydrate ? accountModules.hydrate : null;
+      if (self._hydrateStore) {
+        // ob_msg_cursor 一并预热：不预热时开机瞬间的存储读取会拿不到游标，
+        // 导致每次进应用都从"最新 100 条"重拉一遍。
+        await self._hydrateStore(['ob_qqbot_device_identity', DEVICE_TOKEN_KEY, ACCOUNT_SESSION_KEY, 'ob_ws_config', 'ob_msg_cursor', 'ob_chat_list']);
+      }
+      // 旧版本可能把自定义地址或 [object Object] 写进配置；账号通道恢复前先丢弃运行时副本。
+      self.wsUrl = '';
+      self.wsToken = '';
+      if (accountModules) {
+        if (accountModules.Dbase) self.$qqDbase = accountModules.Dbase;
+        if (accountModules.Fetch) { self.$qqFetch = accountModules.Fetch; self.Fetch = accountModules.Fetch; }
+      }
+      // 兜底：宿主 WebSocket 构造器只挂在原始 bridge 的 Fetch 模块上。
+      if (self.$qqFetch && !self.$qqFetch.WebSocket) {
+        var rawFetchModule = M && M.Fetch;
+        if (rawFetchModule && typeof rawFetchModule.WebSocket === 'function') {
+          self.$qqFetch.WebSocket = rawFetchModule.WebSocket;
+        }
+      }
+      self.applyOwnServerConnection();
+      self.bootstrapOwnConnection();
+      self.scheduleOwnConnectionRetry();
       if (M && M.Shell) {
         self.shell = M.Shell;
       }
@@ -1007,6 +1048,7 @@ export default {
       self.loadPopupNoticeMode();
       self.loadRelayPushRule();
       self.loadSideCollapsedState();
+      self.recordQQPayload('boot', 'app', { status: 'ready', elapsed: Date.now() - bootT0 });
       // 初始化完成 → 排队淡出启动罩子（罩子至少展示 900ms）
       self.queueCoverReveal(bootT0);
     }, 500);
@@ -1025,6 +1067,7 @@ export default {
   },
   beforeDestroy: function () {
     if (this._coverRevealTimer) { clearTimeout(this._coverRevealTimer); this._coverRevealTimer = null; }
+    if (this._ownConnTimer) { clearTimeout(this._ownConnTimer); this._ownConnTimer = null; }
     if (this._audioStateTimer) {
       clearInterval(this._audioStateTimer);
       this._audioStateTimer = null;
@@ -1558,13 +1601,20 @@ export default {
       if (this.$qqBgDbase) {
         try {
           var msgKey = 'ob_msg_' + ctx.chatType + '_' + ctx.chatId;
-          var msgs = this.$qqBgDbase.read(msgKey) || [];
+          // readStored：宿主可能返回原始 JSON 字符串，按字符串处理会写空整段历史
+          var msgsRaw = this.$qqBgDbase.read(msgKey);
+          var msgs = readStored(this.$qqBgDbase, msgKey) || [];
+          if (!Array.isArray(msgs)) msgs = [];
           var isDup = this.findRecentDuplicateMessage(msgs, msgObj);
 
-          if (!isDup) {
+          if (!isDup && !isStoreErrorEnvelope(msgsRaw)) {
             msgs.push(msgObj);
-            if (msgs.length > 500) msgs = msgs.slice(-500);
-            this.$qqBgDbase.write(msgKey, msgs);
+            // 热窗口 + 归档分页：不再丢弃 500 条以前的历史
+            var compStats = qqPersistChatMessages(this.$qqBgDbase, ctx.chatType, ctx.chatId, msgs);
+            this._storeDiag('write_comp', { key: ctx.chatType + '_' + ctx.chatId, n: msgs.length, rawType: typeof msgsRaw, hot: compStats && compStats.hot, archived: compStats && compStats.archived });
+          } else if (!isDup) {
+            // 读取失败时不落盘，避免把历史覆盖成刚收到的这一条
+            this._storeDiag('write_skip_comp', { key: ctx.chatType + '_' + ctx.chatId, n: msgs.length });
           }
 
           var chatList = this.$qqBgDbase.read('ob_chat_list') || [];
@@ -1692,8 +1742,8 @@ export default {
       this.toast(label + '发送失败' + (msg ? '：' + msg : ''));
     },
     openSettings: function () {
-      this.relayKey = this.extractRelayKeyFromWsUrl(this.wsUrl);
-      this.settingsTab = 'custom';
+      this.settingsTab = 'account';
+      this.applyOwnServerConnection();
       this.showSettings = true;
     },
     // 会话设置卡片：开/关都走方法（内联赋值 @click="x = true" 在 falcon
@@ -1710,21 +1760,22 @@ export default {
       this.showChatSettings = false;
     },
     extractRelayKeyFromWsUrl: function (url) {
+      // 自有服务器不再使用访问密钥，这里只回显实例 ID 供界面展示。
       try {
-        var s = String(url || '');
-        var m = s.match(/[?&]access_key=([^&]+)/);
+        var m = String(url || '').match(/\/i\/([^/]+)\/ws/);
         if (m && m[1]) return decodeURIComponent(m[1]);
       } catch (e) {}
       return '';
     },
     isRelayWsUrl: function () {
-      return /relay\.loliyo\.cc/i.test(String(this.wsUrl || '')) || /relay\.loliyc\.com/i.test(String(this.wsUrl || ''));
+      // 只认自有控制面：第三方中转地址不再被识别为有效连接。
+      return isOwnServerUrl(this.wsUrl);
     },
     openRelayPanel: function () {
       if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.navTo === 'function') {
         $falcon.navTo('apps_qqbot_panel', { from: 'apps_qqbot' });
       } else {
-        this.toast('无法打开砂糖云面板');
+        this.toast('无法打开账号与服务器面板');
       }
     },
     editRelayKey: function () {
@@ -1733,21 +1784,90 @@ export default {
         if (val !== undefined && val !== null) self.relayKey = String(val).trim();
       });
     },
+    applyOwnServerConnection: function () {
+      // 连接参数来自扫码登录后缓存的账号会话与实例，不再接受任何中转密钥。
+      var cfg = readConnectionConfig(this.$qqDbase);
+      if (!cfg || !cfg.wsUrl) return '';
+      this.wsUrl = cfg.wsUrl;
+      this.wsToken = '';
+      return cfg.wsUrl;
+    },
+    async bootstrapOwnConnection() {
+      if (!this.$qqDbase || !this.$qqFetch || !this.$qqFetch.WebSocket) return;
+      if (this.applyOwnServerConnection() && this.$qqFetch.WebSocket) { this.connectWS(); return; }
+      // 固件存储服务启动较慢时首次 hydrate 会读空；重新读取一次再决定，
+      // 避免首屏直接落到“请先连接 WebSocket 服务”。
+      if (typeof this._hydrateStore === 'function') {
+        try {
+          await this._hydrateStore(['ob_qqbot_device_identity', DEVICE_TOKEN_KEY, ACCOUNT_SESSION_KEY, 'ob_ws_config']);
+          if (this.applyOwnServerConnection()) { this.connectWS(); return; }
+        } catch (_) {}
+      }
+      if (typeof this.$qqFetch.fetch !== 'function') return;
+      try {
+        var session = readStored(this.$qqDbase, ACCOUNT_SESSION_KEY) || {};
+        var token = String(session.sessionToken || '');
+        if (!token) return;
+        var base = serverBaseUrl(this.$qqDbase);
+        var client = createAccountClient({ fetchModule: this.$qqFetch, baseUrl: base, token: token, deviceToken: String(readStored(this.$qqDbase, DEVICE_TOKEN_KEY) || '') });
+        var payload = await client.instanceStatus();
+        var instance = payload && payload.instance || {};
+        if (!instance.id) return;
+        var wsToken = credentialText(readStored(this.$qqDbase, DEVICE_TOKEN_KEY)) || token;
+        var cfg = writeConnectionConfig(this.$qqDbase, { baseUrl: base, instanceId: instance.id, deviceToken: wsToken });
+        this.wsUrl = cfg.wsUrl;
+        this.wsToken = '';
+        this.saveSettings();
+        if (this.$qqFetch.WebSocket) this.connectWS();
+      } catch (_) {
+        // 入口页/部署页负责展示详细错误；聊天页只保持可重试状态。
+      }
+    },
+    // 连接参数依赖本地会话；存储/服务就绪时间不确定，因此按退避节奏重试，
+    // 直到连上或用户手动断开。
+    scheduleOwnConnectionRetry: function () {
+      var self = this;
+      if (this._ownConnTimer) return;
+      var delays = [1500, 3000, 6000, 10000, 15000, 20000];
+      var index = 0;
+      var tick = function () {
+        self._ownConnTimer = null;
+        if (self.wsConnected || self.wsManualStop || self.backgroundMode) return;
+        // 旧版残留配置里已经有 wsUrl，但 WebSocket 模块要等 bridge 就绪；
+        // 每一轮都重新解析一次模块，不能因为 wsUrl 存在就直接放弃重试。
+        if (!self.$qqFetch || !self.$qqFetch.WebSocket) {
+          var refreshed = loadHostModules(self);
+          if (refreshed && refreshed.Fetch) {
+            self.$qqFetch = refreshed.Fetch;
+            self.Fetch = refreshed.Fetch;
+            if (refreshed.Dbase && !self.$qqDbase) self.$qqDbase = refreshed.Dbase;
+          }
+        }
+        var moduleReady = !!(self.$qqFetch && self.$qqFetch.WebSocket);
+        if (self.wsUrl && /^wss?:\/\//i.test(self.wsUrl) && moduleReady) {
+          if (self.wsState !== 'connecting' && self.wsState !== 'reconnecting') self.connectWS();
+        } else {
+          self.bootstrapOwnConnection();
+        }
+        if (index < delays.length - 1) {
+          index += 1;
+          self._ownConnTimer = setTimeout(tick, delays[index]);
+        }
+      };
+      this._ownConnTimer = setTimeout(tick, delays[0]);
+    },
     applyRelayConnection: function () {
-      var key = String(this.relayKey || '').trim();
-      if (!key) {
-        this.toast('请先输入砂糖云 Access Key');
+      if (!this.applyOwnServerConnection()) {
+        this.toast('请先扫码登录账号');
         return;
       }
-      this.wsUrl = 'wss://relay.loliyo.cc/ws?access_key=' + encodeURIComponent(key) + '&role=client&ack=1';
-      this.wsToken = '';
       this.saveSettings();
       this.connectWS();
       this.showSettings = false;
-      this.toast('已应用砂糖云连接');
+      this.toast('已连接自有服务器');
     },
     onNewOptions: function (options) {
-      // 从砂糖云面板「自动对接」返回时收到 relayApply 参数
+      // 从「账号与服务器」面板刷新后返回时收到 relayApply 参数
       try { this.consumeRelayApplyOptions(options || {}); } catch (e) {}
     },
     consumeRelayApplyOptions: function (opts) {
@@ -1764,10 +1884,8 @@ export default {
       } catch (e) {}
     },
     applyRelayConnectionFromPanel: function (key) {
-      if (key) {
-        this.relayKey = key;
-        this.wsUrl = 'wss://relay.loliyo.cc/ws?access_key=' + encodeURIComponent(key) + '&role=client&ack=1';
-        this.wsToken = '';
+      if (key) this.relayKey = key;
+      if (this.applyOwnServerConnection()) {
         this.saveSettings();
       } else {
         try {
@@ -1781,12 +1899,12 @@ export default {
       if (this.backgroundMode) {
         // 后台模式：面板已通知后台引擎连接，前台跟随状态即可
         this.wsState = 'connecting';
-        this.wsStatusMessage = '砂糖云后台连接中...';
+        this.wsStatusMessage = '自有服务器连接中...';
         return;
       }
       this.wsManualStop = false;
       this.connectWS();
-      this.toast('已应用砂糖云连接');
+      this.toast('已连接自有服务器');
     },
     getTimestampParts: function () {
       var n = new Date();
