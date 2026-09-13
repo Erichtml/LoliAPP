@@ -571,14 +571,29 @@ bool VideoBridge::startCombinedProcess(const std::string& path, double seekSec) 
     // transpose 会交换宽高导致与 canvas 错位，故禁用旋转
     const bool effectiveRotate = videoRotate_ && !canvasOk;
 
-    // ── 构建视频滤镜（canvas 模式纯拉伸，fb0 模式支持旋转/等比/变速）──
+    // ── 构建视频滤镜（Canvas/fb0 均遵守 setScaleMode 的等比设置）──
     if (canvasOk) {
         if (spd < 0.99 || spd > 1.01) {
-            snprintf(vf, sizeof(vf), "scale=%d:%d:flags=fast_bilinear,format=rgba,setpts=%.6f*PTS",
-                     pw, ph, 1.0 / spd);
+            if (videoKeepAspect_) {
+                snprintf(vf, sizeof(vf),
+                    "scale=%d:%d:force_original_aspect_ratio=decrease:flags=fast_bilinear,"
+                    "pad=%d:%d:(ow-iw)/2:(oh-ih)/2:black,format=rgba,setpts=%.6f*PTS",
+                    pw, ph, pw, ph, 1.0 / spd);
+            } else {
+                snprintf(vf, sizeof(vf),
+                    "scale=%d:%d:flags=fast_bilinear,format=rgba,setpts=%.6f*PTS",
+                    pw, ph, 1.0 / spd);
+            }
         } else {
-            snprintf(vf, sizeof(vf), "scale=%d:%d:flags=fast_bilinear,format=rgba",
-                     pw, ph);
+            if (videoKeepAspect_) {
+                snprintf(vf, sizeof(vf),
+                    "scale=%d:%d:force_original_aspect_ratio=decrease:flags=fast_bilinear,"
+                    "pad=%d:%d:(ow-iw)/2:(oh-ih)/2:black,format=rgba",
+                    pw, ph, pw, ph);
+            } else {
+                snprintf(vf, sizeof(vf), "scale=%d:%d:flags=fast_bilinear,format=rgba",
+                         pw, ph);
+            }
         }
         snprintf(af, sizeof(af), "aresample=48000");
     } else {
