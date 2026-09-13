@@ -148,7 +148,15 @@ build_install() {
   shift 2
   local build="$work_dir/build-$name"
   cmake -S "$source" -B "$build" "${cmake_common[@]}" "$@"
-  cmake --build "$build" --parallel 2
+  # OpenCC generates dictionaries by invoking its freshly built host tools.
+  # During a cross build those tools are not installed yet, so expose them
+  # from the build tree while running the build step.
+  if [[ "$name" == "opencc" ]]; then
+    opencc_tools="${OPENCC_HOST_TOOLS:-$build/src/tools}"
+    PATH="$opencc_tools:$PATH" cmake --build "$build" --parallel 2
+  else
+    cmake --build "$build" --parallel 2
+  fi
   cmake --install "$build"
 }
 
