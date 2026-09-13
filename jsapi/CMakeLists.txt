@@ -96,6 +96,9 @@ set(CMAKE_LINK_DEPENDS_USE_LINKER 0)
 set(LIB_NAME jsapi_bridge)
 set(MID_LIB_NAME iot_sdk_lib)
 
+option(LOLI_STATIC_LIBSTDCXX
+    "Statically link libstdc++/libgcc for devices with an older runtime" ON)
+
 set(IOT_UI_SDK_PATH "${CMAKE_SOURCE_DIR}/iot-miniapp-sdk")
 
 # 公共代码位于 src/，平台目录只放真正的实现差异。
@@ -210,3 +213,7 @@ target_link_options(${LIB_NAME} PRIVATE
     -fno-use-linker-plugin
     -Wl,--sysroot=${CMAKE_SYSROOT}
 )
+
+if(LOLI_STATIC_LIBSTDCXX)
+    target_link_options(${LIB_NAME} PRIVATE -static-libstdc++ -static-libgcc)
+endif()
