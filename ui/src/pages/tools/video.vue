@@ -767,6 +767,12 @@ export default {
         this.videoWidth = vw;
         this.videoHeight = vh;
       }
+      // Keep the native Canvas buffer at the actual standalone viewport size.
+      // Embedded players retain the dimensions supplied by their host.
+      if (CAPS.canvasExperiment && !this.embeddedMode) {
+        this.canvasWidth = Math.max(1, Math.round(this.videoWidth));
+        this.canvasHeight = Math.max(1, Math.round(this.videoHeight));
+      }
       if (CAPS.danmakuScale === 's') {
         this.danmakuFontSize = this.isFullscreen ? 14 : 12;
         this.danmakuCharWidth = this.isFullscreen ? 10 : 8.5;
