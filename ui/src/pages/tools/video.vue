@@ -1132,6 +1132,11 @@ export default {
     },
     confirmSound() {
       this.showSoundConfirm = false;
+      // Native video starts muted; the confirmation action must explicitly
+      // release that software mute before resuming playback.
+      if (this.player && typeof this.player.setMuted === 'function') {
+        try { this.player.setMuted(0); } catch (e) {}
+      }
       try {
         var volumeMod = null;
         try { volumeMod = require('volume'); } catch (e) {}
