@@ -180,7 +180,17 @@ export function writeAccountSession(dbase, patch) {
 export function clearAccountSession(dbase) { writeStored(dbase, ACCOUNT_SESSION_KEY, null); }
 
 export function clearLocalQqSession(dbase) {
-  for (const key of [ACCOUNT_SESSION_KEY, DEVICE_IDENTITY_KEY, DEVICE_TOKEN_KEY, WS_CONFIG_KEY]) writeStored(dbase, key, null);
+  for (const key of [ACCOUNT_SESSION_KEY, DEVICE_IDENTITY_KEY, DEVICE_TOKEN_KEY]) writeStored(dbase, key, null);
+  // 自定义 WS 连接不属于账号登录态：旧版自建 OneBot 配置与账号实例地址同存
+  // ob_ws_config，退出账号只清实例地址，保留用户自定义连接（否则被困登录页
+  // 的无账号用户一点「退出登录」就把仅存的连接配置洗掉了，2026-09-14 实踩）
+  try {
+    const saved = readStored(dbase, WS_CONFIG_KEY);
+    if (saved && typeof saved === 'object'
+      && typeof saved.wsUrl === 'string' && /^wss?:\/\//i.test(saved.wsUrl)
+      && !isOwnServerUrl(saved.wsUrl)) return; // 自定义地址：保留
+  } catch (_) {}
+  writeStored(dbase, WS_CONFIG_KEY, null);
 }
 
 export function confirmLogout(modal, onConfirm) {

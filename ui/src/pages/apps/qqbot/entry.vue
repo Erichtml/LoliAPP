@@ -30,6 +30,7 @@ import {
   describeDecision,
   describeEntryState,
   formatExpireText,
+  isOwnServerUrl,
   loadHostModules,
   readAccountSession,
   readStored,
@@ -90,6 +91,16 @@ export default {
         var credential = this.deviceCredential();
         var bootstrapToken = String(identity.bootstrapToken || '');
         if (shouldStartQqLogin({ session: session, identity: identity, deviceToken: credential, bootstrapToken: bootstrapToken })) {
+          // 无账号但已配置自定义 WS（自建 OneBot）：直接进聊天页用旧配置连，
+          // 不强制走账号登录；要改地址可从聊天页设置进登录页的「自定义连接」
+          var savedWs = readStored(this.Dbase, 'ob_ws_config') || {};
+          if (savedWs && typeof savedWs.wsUrl === 'string' && /^wss?:\/\//i.test(savedWs.wsUrl)
+              && !isOwnServerUrl(savedWs.wsUrl)) {
+            this.stateText = '正在进入聊天…';
+            this.detailText = '使用自定义连接';
+            this.navTo('apps_qqbot');
+            return;
+          }
           this.stateText = '请先扫码登录账号';
           this.detailText = '登录成功后会自动登记当前设备并继续';
           this.navTo('apps_qqbot_login');

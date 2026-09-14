@@ -4,7 +4,7 @@
       <text class="title">登录账号</text>
       <div class="top-actions"><div class="top-btn" @click="logout"><text class="top-btn-txt">退出登录</text></div><div class="top-btn" @click="goBack"><text class="top-btn-txt">稍后</text></div></div>
     </div>
-    <div class="body">
+    <scroller class="body" scroll-direction="vertical" show-scrollbar="false">
       <div class="form-card">
         <div class="field" @click="editQq">
           <text class="field-label">QQ号</text>
@@ -14,15 +14,20 @@
           <text class="field-label">密码</text>
           <text :class="password ? 'field-value' : 'field-placeholder'">{{ passwordMask || '点击输入密码' }}</text>
         </div>
+        <div class="field" @click="editCustomWs">
+          <text class="field-label">自定义连接</text>
+          <text :class="customSaved ? 'field-value' : 'field-placeholder'">{{ customSaved || '自建 OneBot 地址，可不用账号' }}</text>
+        </div>
         <div class="row">
           <div class="btn btn-primary" @click="submit"><text class="btn-txt">{{ busy ? '登录中…' : '登录 / 注册' }}</text></div>
           <div class="btn" @click="goShop"><text class="btn-txt">购买会员</text></div>
         </div>
         <text class="info-text">{{ statusText }}</text>
         <text class="info-warn" v-if="notice">{{ notice }}</text>
+        <text class="info-hint">自定义连接：自建 OneBot 服务（如 napcat）填 ws:// 地址与访问令牌直连，无需账号；已登录账号时账号连接优先。</text>
         <text class="info-hint">账号就是 QQ 号：第一次登录会自动注册，会员充到这个 QQ 号上，同一 QQ 的多台设备共用会员。登录成功后还需要用同一个 QQ 登录笔上 QQ 才能聊天。</text>
       </div>
-    </div>
+    </scroller>
   </div>
 </template>
 
@@ -33,6 +38,7 @@ import {
   DEVICE_TOKEN_KEY,
   createAccountClient,
   hasWritableStore,
+  isOwnServerUrl,
   loadHostModules,
   persistQqLoginResult,
   readStored,
@@ -52,6 +58,7 @@ export default {
       Fetch: null, Dbase: null, Shell: null, Modal: null,
       baseUrl: '', deviceId: '', credential: '', identity: null,
       qq: '', password: '', statusText: '正在准备登录…', notice: '', busy: false, opened: false,
+      customSaved: '',
       startupTimer: null,
     };
   },
@@ -118,6 +125,12 @@ export default {
       this.identity = resolveDeviceIdentity(this.Dbase, readHardwareSerial(this.Shell));
       this.deviceId = String(stored.deviceId || '');
       this.credential = String(readStored(this.Dbase, DEVICE_TOKEN_KEY) || '');
+      // 已配置的自定义连接：仅展示真正的自定义 ws(s):// 地址（账号实例地址不算）
+      var savedWs = readStored(this.Dbase, 'ob_ws_config') || {};
+      if (savedWs && typeof savedWs.wsUrl === 'string' && /^wss?:\/\//i.test(savedWs.wsUrl)
+          && !isOwnServerUrl(savedWs.wsUrl)) {
+        this.customSaved = savedWs.wsUrl;
+      }
       this.statusText = '请输入 QQ 号和密码（没有账号会自动注册）';
     },
     async submit() {
@@ -188,6 +201,38 @@ export default {
       if (this.opened) return;
       this.opened = true;
       setTimeout(function () { self.navTo('apps_qqbot_entry'); }, 600);
+    },
+    // ===== 自定义 WebSocket 登录（自建 OneBot 服务，不走账号体系）=====
+    // 键盘两步：地址 → 访问令牌（可空）；任一步取消即整体放弃（promptSeries 惯例）
+    editCustomWs: function () {
+      var self = this;
+      if (!this.Dbase) { this.statusText = '正在初始化，请稍候再试'; return; }
+      this.callKeyboard(this.customSaved || '', {}, function (value) {
+        if (value === null || value === undefined) return;
+        var url = String(value).trim();
+        if (!/^wss?:\/\//i.test(url)) { self.statusText = '地址需以 ws:// 或 wss:// 开头'; return; }
+        self.callKeyboard('', {}, function (tokenValue) {
+          if (tokenValue === null || tokenValue === undefined) return;
+          self.applyCustomConnection(url, String(tokenValue).trim());
+        });
+      });
+    },
+    applyCustomConnection: async function (url, token) {
+      if (!writeStored(this.Dbase, 'ob_ws_config', { wsUrl: url, wsToken: token })) {
+        this.statusText = '宿主存储模块不可用，无法保存连接';
+        return;
+      }
+      if (typeof this.Dbase.flush === 'function') { try { await this.Dbase.flush(); } catch (_) {} }
+      this.customSaved = url;
+      this.statusText = '已保存自定义连接，正在进入聊天…';
+      var self = this;
+      setTimeout(function () {
+        if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.navTo === 'function') {
+          // relayApply：聊天页 onOptions/onShow 消费后立即用新配置重连
+          // （applyRelayConnectionFromPanel 无账号配置时回落 ob_ws_config）
+          $falcon.navTo('apps_qqbot', { relayApply: 1, relayAt: Date.now() });
+        }
+      }, 500);
     },
   },
 };

@@ -1037,6 +1037,10 @@ export default {
         }
       }
       self.applyOwnServerConnection();
+      // 旧版自定义连接兼容：没有账号自有服务器配置时，回落旧版保存的
+      // ob_ws_config（旧格式 wsUrl/wsToken），升级用户不断连；已登录账号
+      // 则上面的 applyOwnServerConnection 已设好地址，账号配置优先不受影响
+      if (!self.wsUrl) self.applyLegacyConnectionConfig();
       self.bootstrapOwnConnection();
       self.scheduleOwnConnectionRetry();
       if (M && M.Shell) {
@@ -1773,7 +1777,13 @@ export default {
     },
     openRelayPanel: function () {
       if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.navTo === 'function') {
-        $falcon.navTo('apps_qqbot_panel', { from: 'apps_qqbot' });
+        // 无账号时账号面板（panel）全是死项——刷新/扫码/环境/购买一个都用不上，
+        // 唯一有意义的下一步还是登录页，连跳两页像"两个登录页面"；直接进登录页
+        // （含「自定义连接」入口），有账号会话才进账号管理面板
+        var session = null;
+        try { session = this.$qqDbase ? readStored(this.$qqDbase, ACCOUNT_SESSION_KEY) : null; } catch (e) {}
+        var hasAccount = !!(session && session.sessionToken);
+        $falcon.navTo(hasAccount ? 'apps_qqbot_panel' : 'apps_qqbot_login', { from: 'apps_qqbot' });
       } else {
         this.toast('无法打开账号与服务器面板');
       }
@@ -1791,6 +1801,22 @@ export default {
       this.wsUrl = cfg.wsUrl;
       this.wsToken = '';
       return cfg.wsUrl;
+    },
+    applyLegacyConnectionConfig: function () {
+      // 旧版自定义 WebSocket 连接回落：老版本把 wsUrl/wsToken 存在
+      // ob_ws_config（{wsUrl, wsToken}），无账号配置时用它续连，升级不断线。
+      // ws(s):// 前缀校验拦掉旧版可能写入的 [object Object] 等垃圾值；
+      // 走到这里说明 readConnectionConfig 为空（没有 deviceToken+instanceId），
+      // 存的必是旧版自定义地址，不会覆盖账号通道。
+      try {
+        var saved = this.$qqDbase ? this.$qqDbase.read('ob_ws_config') : null;
+        if (saved && typeof saved.wsUrl === 'string' && /^wss?:\/\//i.test(saved.wsUrl.trim())) {
+          this.wsUrl = saved.wsUrl.trim();
+          this.wsToken = typeof saved.wsToken === 'string' ? saved.wsToken : '';
+          return true;
+        }
+      } catch (e) {}
+      return false;
     },
     async bootstrapOwnConnection() {
       if (!this.$qqDbase || !this.$qqFetch || !this.$qqFetch.WebSocket) return;
@@ -1904,7 +1930,7 @@ export default {
       }
       this.wsManualStop = false;
       this.connectWS();
-      this.toast('已连接自有服务器');
+      this.toast(this.isRelayWsUrl() ? '已连接自有服务器' : '已连接自定义服务');
     },
     getTimestampParts: function () {
       var n = new Date();
