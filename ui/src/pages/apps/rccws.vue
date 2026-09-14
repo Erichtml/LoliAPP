@@ -1861,7 +1861,11 @@ export default {
           }
           this.refreshChannels();
           break;
-        case 'model_ack':  // set_model 回执：applied=false 表示进程未起，下次启动生效
+        case 'model_ack':  // set_model 回执：applied=false 表示进程未起/网关管理
+          if (this.sessBackend(this.rcSessionId) === 'openclaw') {
+            this.rcToast('OpenClaw 会话模型由网关侧配置管理');
+            break;
+          }
           this.rcToast(frame.applied === false
             ? '模型已保存（' + rcString(frame.channel) + ' ' + rcString(frame.model) + '），下次会话生效'
             : '模型已切换：' + rcString(frame.channel) + '（' + rcString(frame.model) + '）');
