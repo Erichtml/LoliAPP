@@ -33,6 +33,7 @@ import {
   isOwnServerUrl,
   loadHostModules,
   readAccountSession,
+  readConnectionConfig,
   readStored,
   rememberInstance,
   serverBaseUrl,
@@ -91,6 +92,16 @@ export default {
         var credential = this.deviceCredential();
         var bootstrapToken = String(identity.bootstrapToken || '');
         if (shouldStartQqLogin({ session: session, identity: identity, deviceToken: credential, bootstrapToken: bootstrapToken })) {
+          // 账号会话丢了/失效 ≠ 连接不可用：设备身份 + deviceToken + 实例 ID
+          // 还在时后台正靠它收消息，聊天页 bootstrapOwnConnection 也能照常连。
+          // 先放行进聊天页，别把已连接的用户踢去登录页重新输地址
+          // （2026-09-14 用户实踩"明明连上了还要求我"）。
+          if (this.usableDeviceConnection()) {
+            this.stateText = '正在进入聊天…';
+            this.detailText = '使用已登记设备连接';
+            this.navTo('apps_qqbot');
+            return;
+          }
           // 无账号但已配置自定义 WS（自建 OneBot）：直接进聊天页用旧配置连，
           // 不强制走账号登录；要改地址可从聊天页设置进登录页的「自定义连接」
           var savedWs = readStored(this.Dbase, 'ob_ws_config') || {};
@@ -126,6 +137,14 @@ export default {
         var instance = null;
         try { me = await client.accountMe(); } catch (error) {
           if (isAccountMissing(error)) {
+            if (this.usableDeviceConnection()) {
+              // 账号会话被服务端判失效，但设备连接仍可用：先进聊天页保持可用，
+              // 重新登录账号的入口在聊天页设置的「账号与服务器」里
+              this.stateText = '正在进入聊天…';
+              this.detailText = '账号需重新登录，现有连接不受影响';
+              this.navTo('apps_qqbot');
+              return;
+            }
             this.stateText = '请重新扫码登录账号';
             this.detailText = error && error.message ? error.message : '账号会话已失效';
             this.navTo('apps_qqbot_login');
@@ -159,6 +178,14 @@ export default {
       } finally { this.busy = false; }
     },
     deviceCredential: function () { return String(readStored(this.Dbase, DEVICE_TOKEN_KEY) || ''); },
+    usableDeviceConnection: function () {
+      // 设备连接可用 = deviceToken + 实例 ID 都在（后台引擎就靠它们连着收消息）。
+      // 与账号会话无关：会话失效只影响账号管理/会员校验，不影响实例 WebSocket。
+      try {
+        var cfg = readConnectionConfig(this.Dbase);
+        return !!(cfg && typeof cfg.wsUrl === 'string' && /^wss?:\/\//i.test(cfg.wsUrl));
+      } catch (e) { return false; }
+    },
     // 后台校验：不阻塞进聊天页；发现账号失效/会员过期再跳转，并把快照写回本地。
     verifyInBackground: function (client, deviceId) {
       var self = this;
@@ -180,6 +207,11 @@ export default {
           } catch (_) {}
           // 只在"真的不能用"时才打断用户：账号失效 → 登录页；会员过期 → 购买页
           var decision = decideEntryStep({ account: (me && me.account) || null, subscription: subscription, instance: instance });
+          // 账号会话失效但设备连接还在时，不把正在聊天的用户拽去登录页；
+          // 重新登录的入口留在聊天页设置的「账号与服务器」
+          if (decision.route === 'apps_qqbot_login' && self.usableDeviceConnection()) {
+            return;
+          }
           if (decision.route === 'apps_qqbot_login' || decision.route === 'apps_qqbot_shop' || decision.route === 'apps_qqbot_deploy') {
             self.navTo(decision.route);
           }
