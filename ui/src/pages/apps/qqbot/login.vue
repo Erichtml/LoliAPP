@@ -21,6 +21,7 @@
         <div class="row">
           <div class="btn btn-primary" @click="submit"><text class="btn-txt">{{ busy ? '登录中…' : '登录 / 注册' }}</text></div>
           <div class="btn" @click="goShop"><text class="btn-txt">购买会员</text></div>
+          <div class="btn" @click="copyConnDiag"><text class="btn-txt">复制诊断</text></div>
         </div>
         <text class="info-text">{{ statusText }}</text>
         <text class="info-warn" v-if="notice">{{ notice }}</text>
@@ -37,6 +38,7 @@ import {
   DEVICE_IDENTITY_KEY,
   DEVICE_TOKEN_KEY,
   createAccountClient,
+  hasUsableStoredConnection,
   hasWritableStore,
   isOwnServerUrl,
   loadHostModules,
@@ -203,6 +205,42 @@ export default {
       setTimeout(function () { self.navTo('apps_qqbot_entry'); }, 600);
     },
     // ===== 自定义 WebSocket 登录（自建 OneBot 服务，不走账号体系）=====
+    // 连接诊断：把当前存储里的连接状态写进键盘剪贴板历史，导出后对照排查
+    // 「后台已连接仍被踢登录页」——入口/聊天页判定都基于 hasUsableStoredConnection
+    copyConnDiag: function () {
+      if (!this.Dbase) { this.statusText = '存储模块未就绪，请稍后'; return; }
+      try {
+        var savedWs = readStored(this.Dbase, 'ob_ws_config') || {};
+        var wsUrl = String((savedWs && savedWs.wsUrl) || '');
+        var session = readStored(this.Dbase, 'ob_account_session') || {};
+        var identity = readStored(this.Dbase, DEVICE_IDENTITY_KEY) || {};
+        var usable = hasUsableStoredConnection(this.Dbase);
+        var parts = [
+          'v=1.14.43',
+          'usable=' + usable,
+          'wsUrl=' + (wsUrl ? wsUrl : '（空）'),
+          'wsToken=' + (savedWs.wsToken ? '有(' + String(savedWs.wsToken).length + '位)' : '（空）'),
+          'ownServer=' + (wsUrl ? (isOwnServerUrl(wsUrl) ? '是' : '否') : '-'),
+          'sessionQq=' + (session.qqUin || '（无）'),
+          'deviceId=' + (identity.deviceId || '（无）'),
+          'instanceId=' + (identity.instanceId || savedWs.instanceId || '（无）'),
+          'deviceToken=' + (readStored(this.Dbase, DEVICE_TOKEN_KEY) ? '有' : '（无）'),
+          'bgMode=' + (readStored(this.Dbase, 'ob_background_mode') === true ? '开' : '关')
+        ];
+        var report = 'qq连接诊断: ' + parts.join(' | ');
+        var history = this.Dbase.read('tools_clipboard_history');
+        if (!Array.isArray(history)) history = [];
+        var idx = history.indexOf(report);
+        if (idx >= 0) history.splice(idx, 1);
+        history.unshift(report);
+        if (history.length > 50) history = history.slice(0, 50);
+        this.Dbase.write('tools_clipboard_history', history);
+        if (typeof this.Dbase.flush === 'function') { try { this.Dbase.flush(); } catch (_) {} }
+        this.statusText = '诊断已复制：打开键盘剪贴板历史可见，发给客服排查';
+      } catch (e) {
+        this.statusText = '诊断导出失败: ' + ((e && e.message) || e);
+      }
+    },
     // 键盘两步：地址 → 访问令牌（可空）；任一步取消即整体放弃（promptSeries 惯例）
     editCustomWs: function () {
       var self = this;

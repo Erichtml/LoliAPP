@@ -30,9 +30,9 @@ import {
   describeDecision,
   describeEntryState,
   formatExpireText,
+  hasUsableStoredConnection,
   loadHostModules,
   readAccountSession,
-  readConnectionConfig,
   readStored,
   rememberInstance,
   serverBaseUrl,
@@ -169,20 +169,7 @@ export default {
       } finally { this.busy = false; }
     },
     deviceCredential: function () { return String(readStored(this.Dbase, DEVICE_TOKEN_KEY) || ''); },
-    usableStoredConnection: function () {
-      // 连接可用 = 能重建账号实例地址，或 ob_ws_config 里存着合法 ws(s)://
-      // 原始地址。后者是后台引擎实际使用的连接来源（直接读、不查账号键），
-      // 聊天页也有同样的回落路径，因此它与账号会话是否有效完全无关。
-      try {
-        var cfg = readConnectionConfig(this.Dbase);
-        if (cfg && typeof cfg.wsUrl === 'string' && /^wss?:\/\//i.test(cfg.wsUrl)) return true;
-      } catch (e) {}
-      try {
-        var saved = readStored(this.Dbase, 'ob_ws_config') || {};
-        return Boolean(saved && typeof saved.wsUrl === 'string' && /^wss?:\/\//i.test(String(saved.wsUrl).trim()));
-      } catch (e) {}
-      return false;
-    },
+    usableStoredConnection: function () { return hasUsableStoredConnection(this.Dbase); },
     // 后台校验：不阻塞进聊天页；发现账号失效/会员过期再跳转，并把快照写回本地。
     verifyInBackground: function (client, deviceId) {
       var self = this;

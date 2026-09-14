@@ -327,6 +327,22 @@ export function readConnectionConfig(dbase) {
   return { baseUrl, instanceId, deviceToken, wsUrl: buildInstanceWsUrl(baseUrl, instanceId, deviceToken) };
 }
 
+// 连接可用 = 能重建账号实例地址，或 ob_ws_config 里存着合法 ws(s):// 原始
+// 地址。后者是后台引擎实际使用的连接来源（startQQBackground 直接读、不查
+// 账号键），聊天页也有同样的回落，因此与账号会话是否有效完全无关。入口页
+// 判"要不要踢去登录"必须与此一致，不能把已连接的用户踢走。
+export function hasUsableStoredConnection(dbase) {
+  try {
+    const cfg = readConnectionConfig(dbase);
+    if (cfg && typeof cfg.wsUrl === 'string' && /^wss?:\/\//i.test(cfg.wsUrl)) return true;
+  } catch (_) {}
+  try {
+    const saved = readStored(dbase, WS_CONFIG_KEY) || {};
+    return Boolean(saved && typeof saved.wsUrl === 'string' && /^wss?:\/\//i.test(String(saved.wsUrl).trim()));
+  } catch (_) {}
+  return false;
+}
+
 export function randomConnectionId() {
   let out = '';
   for (let index = 0; index < 43; index += 1) {
