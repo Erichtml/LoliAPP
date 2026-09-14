@@ -1821,6 +1821,9 @@ export default {
     async bootstrapOwnConnection() {
       if (!this.$qqDbase || !this.$qqFetch || !this.$qqFetch.WebSocket) return;
       if (this.applyOwnServerConnection() && this.$qqFetch.WebSocket) { this.connectWS(); return; }
+      // 账号实例重建失败，但 applyLegacyConnectionConfig 已从 ob_ws_config
+      // 读到能连的原始地址（后台引擎就靠它连着）：直接连，不等重试节拍
+      if (this.wsUrl && /^wss?:\/\//i.test(this.wsUrl)) { this.connectWS(); return; }
       // 固件存储服务启动较慢时首次 hydrate 会读空；重新读取一次再决定，
       // 避免首屏直接落到“请先连接 WebSocket 服务”。
       if (typeof this._hydrateStore === 'function') {
