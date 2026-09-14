@@ -180,9 +180,9 @@
                 <text class="c-badge-txt">{{ sessUnread(h) > 99 ? '99+' : sessUnread(h) }}</text>
               </div>
               <text v-else-if="sessTime(h)" class="c-time">{{ sessTime(h) }}</text>
-              <!-- 行内销毁：@click.stop 直接放 text 上（嵌套可点派发不可靠的已验证对策），
-                   双击确认防误触；服务端 drop_session 连 turnlog/sess.json 一并删除 -->
-              <text class="c-row-del" @click.stop="onRowDeleteClick(h)">×</text>
+              <!-- 行内销毁：@click.stop 必须放 div 上（text 上的点击派发不可靠，
+                   点 × 会落成行点击=切会话）；双击确认防误触 -->
+              <div class="c-row-del" @click.stop="onRowDeleteClick(h)"><text class="c-row-del-txt">×</text></div>
             </div>
             <div class="c-sum-row">
               <text class="c-summary">{{ sessSummary(h) }}</text>
@@ -323,8 +323,8 @@
               <text class="field-label">OpenClaw 网关（点击行测试连通）</text>
               <div v-for="g in rcGateways" :key="'gwe-' + g.name" class="chan-item" @click="testBackend('openclaw:' + g.name)">
                 <text class="chan-name">{{ g.name }}{{ g.token_tail ? ' ····' + g.token_tail : '' }}</text>
-                <text class="chan-edit" @click.stop="editGateway(g.name)">编辑</text>
-                <text class="chan-del" @click.stop="armDeleteGateway(g.name)">×</text>
+                <div class="chan-edit" @click.stop="editGateway(g.name)"><text class="chan-edit-txt">编辑</text></div>
+                <div class="chan-del" @click.stop="armDeleteGateway(g.name)"><text class="chan-del-txt">×</text></div>
               </div>
               <div v-if="!rcGateways.length" class="chan-refresh" @click="refreshBackends">
                 <text class="chan-refresh-txt">{{ rcWsConnected ? '拉取网关列表' : '未连接，连上后可配置' }}</text>
@@ -364,7 +364,7 @@
               </div>
               <div v-for="ch in rcChannels" :key="'ch-' + ch.name" class="chan-item" @click="applyChannel(ch.name)">
                 <text class="chan-name">{{ ch.label }}{{ ch.key_tail ? ' ····' + ch.key_tail : '' }}</text>
-                <text class="chan-edit" @click.stop="editChannel(ch.name)">编辑</text>
+                <div class="chan-edit" @click.stop="editChannel(ch.name)"><text class="chan-edit-txt">编辑</text></div>
                 <text v-if="rcChannel === ch.name" class="chan-mark">● 当前</text>
               </div>
               <div v-if="!rcChannels.length" class="chan-refresh" @click="refreshChannels">
@@ -2671,8 +2671,9 @@ export default {
 .side-btn-txt { color: #f0eee8; font-size: 12px; font-weight: 600; }
 .session-scroller { flex: 1; min-height: 0; }
 .c-item { flex-direction: row; align-items: center; padding-left: 10px; padding-right: 10px; height: 54px; border-bottom-width: 1px; border-bottom-color: #2b2926; }
-.c-row-del { margin-left: 6px; padding: 4px; color: #6b675f; font-size: 14px; }
-.c-row-del:active { color: #e5484d; }
+.c-row-del { margin-left: 6px; padding: 5px 8px; }
+.c-row-del:active { opacity: 0.5; }
+.c-row-del-txt { color: #6b675f; font-size: 15px; }
 .new-sheet { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background-color: #232220; flex-direction: column; padding: 10px; }
 .new-sheet-title { color: #a8a29a; font-size: 12px; padding: 4px 2px 10px 2px; }
 .new-sheet-row { height: 58px; justify-content: center; padding-left: 10px; padding-right: 10px; border-bottom-width: 1px; border-bottom-color: #2b2926; }
@@ -2826,9 +2827,12 @@ export default {
 .chan-item:active { background-color: #332f2a; }
 .chan-name { color: #e8e6e0; font-size: 13px; lines: 1; text-overflow: ellipsis; flex: 1; margin-right: 8px; }
 .chan-mark { color: #7bc96f; font-size: 11px; font-weight: 600; }
-.chan-edit { color: #82b8c9; font-size: 11px; margin-left: 8px; padding-left: 10px; padding-top: 6px; padding-bottom: 6px; }
-.chan-del { color: #6b675f; font-size: 14px; margin-left: 4px; padding: 6px 2px 6px 8px; }
-.chan-del:active { color: #e5484d; }
+.chan-edit { margin-left: 8px; padding-left: 10px; padding-top: 6px; padding-bottom: 6px; }
+.chan-edit:active { opacity: 0.5; }
+.chan-edit-txt { color: #82b8c9; font-size: 11px; }
+.chan-del { margin-left: 4px; padding: 6px 2px 6px 8px; }
+.chan-del:active { opacity: 0.5; }
+.chan-del-txt { color: #6b675f; font-size: 14px; }
 .chan-refresh { height: 36px; border-width: 1px; border-color: #3a3833; border-radius: 8px; justify-content: center; align-items: center; margin-bottom: 8px; }
 .chan-refresh-txt { color: #87837b; font-size: 12px; }
 /* 测试结果（独立于 set-hint 的着色行） */
