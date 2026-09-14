@@ -21,7 +21,11 @@
         <div class="row">
           <div class="btn btn-primary" @click="submit"><text class="btn-txt">{{ busy ? '登录中…' : '登录 / 注册' }}</text></div>
           <div class="btn" @click="goShop"><text class="btn-txt">购买会员</text></div>
-          <div class="btn" @click="copyConnDiag"><text class="btn-txt">复制诊断</text></div>
+          <div class="btn" @click="showConnDiag"><text class="btn-txt">连接诊断</text></div>
+        </div>
+        <div v-if="diagLines.length" class="diag-box">
+          <text class="diag-line" v-for="(line, i) in diagLines" :key="'diag'+i">{{ line }}</text>
+          <text class="diag-tip">把上面各行读给客服对照排查</text>
         </div>
         <text class="info-text">{{ statusText }}</text>
         <text class="info-warn" v-if="notice">{{ notice }}</text>
@@ -61,6 +65,7 @@ export default {
       baseUrl: '', deviceId: '', credential: '', identity: null,
       qq: '', password: '', statusText: '正在准备登录…', notice: '', busy: false, opened: false,
       customSaved: '',
+      diagLines: [],
       startupTimer: null,
     };
   },
@@ -205,9 +210,9 @@ export default {
       setTimeout(function () { self.navTo('apps_qqbot_entry'); }, 600);
     },
     // ===== 自定义 WebSocket 登录（自建 OneBot 服务，不走账号体系）=====
-    // 连接诊断：把当前存储里的连接状态写进键盘剪贴板历史，导出后对照排查
-    // 「后台已连接仍被踢登录页」——入口/聊天页判定都基于 hasUsableStoredConnection
-    copyConnDiag: function () {
+    // 连接诊断：把当前存储里的连接状态直接分行显示在页面上（绕开剪贴板历史
+    // 跨实例不可见的问题），用户照着读给客服对照排查「后台已连接仍被踢登录页」
+    showConnDiag: function () {
       if (!this.Dbase) { this.statusText = '存储模块未就绪，请稍后'; return; }
       try {
         var savedWs = readStored(this.Dbase, 'ob_ws_config') || {};
@@ -215,30 +220,19 @@ export default {
         var session = readStored(this.Dbase, 'ob_account_session') || {};
         var identity = readStored(this.Dbase, DEVICE_IDENTITY_KEY) || {};
         var usable = hasUsableStoredConnection(this.Dbase);
-        var parts = [
-          'v=1.14.43',
-          'usable=' + usable,
-          'wsUrl=' + (wsUrl ? wsUrl : '（空）'),
-          'wsToken=' + (savedWs.wsToken ? '有(' + String(savedWs.wsToken).length + '位)' : '（空）'),
-          'ownServer=' + (wsUrl ? (isOwnServerUrl(wsUrl) ? '是' : '否') : '-'),
-          'sessionQq=' + (session.qqUin || '（无）'),
-          'deviceId=' + (identity.deviceId || '（无）'),
-          'instanceId=' + (identity.instanceId || savedWs.instanceId || '（无）'),
-          'deviceToken=' + (readStored(this.Dbase, DEVICE_TOKEN_KEY) ? '有' : '（无）'),
+        var urlShort = wsUrl ? (wsUrl.length > 46 ? wsUrl.slice(0, 43) + '…' : wsUrl) : '（空）';
+        this.diagLines = [
+          'v=1.14.44  usable=' + usable,
+          'wsUrl=' + urlShort,
+          'wsToken=' + (savedWs.wsToken ? '有' : '无') + '  ownServer=' + (wsUrl ? (isOwnServerUrl(wsUrl) ? '是' : '否') : '-'),
+          'sessionQq=' + (session.qqUin || '无') + '  deviceToken=' + (readStored(this.Dbase, DEVICE_TOKEN_KEY) ? '有' : '无'),
+          'deviceId=' + (identity.deviceId || '无'),
+          'instanceId=' + (identity.instanceId || savedWs.instanceId || '无'),
           'bgMode=' + (readStored(this.Dbase, 'ob_background_mode') === true ? '开' : '关')
         ];
-        var report = 'qq连接诊断: ' + parts.join(' | ');
-        var history = this.Dbase.read('tools_clipboard_history');
-        if (!Array.isArray(history)) history = [];
-        var idx = history.indexOf(report);
-        if (idx >= 0) history.splice(idx, 1);
-        history.unshift(report);
-        if (history.length > 50) history = history.slice(0, 50);
-        this.Dbase.write('tools_clipboard_history', history);
-        if (typeof this.Dbase.flush === 'function') { try { this.Dbase.flush(); } catch (_) {} }
-        this.statusText = '诊断已复制：打开键盘剪贴板历史可见，发给客服排查';
+        this.statusText = usable ? '已检测到可用连接，应从入口直达聊天页' : '未检测到可用连接，需登录或填自定义连接';
       } catch (e) {
-        this.statusText = '诊断导出失败: ' + ((e && e.message) || e);
+        this.diagLines = ['诊断读取失败: ' + ((e && e.message) || e)];
       }
     },
     // 键盘两步：地址 → 访问令牌（可空）；任一步取消即整体放弃（promptSeries 惯例）
@@ -322,5 +316,8 @@ function resolvePageBridge(page) {
 .btn-primary { background-color: #0a84ff; }
 .btn-txt { color: #ffffff; font-size: 13px; font-weight: 600; }
 .info-hint { margin-top: 12px; color: #8e8e93; font-size: 11px; line-height: 16px; }
+.diag-box { margin-top: 14px; padding: 12px; border-radius: 10px; background-color: #1c1c1e; border-width: 1px; border-color: #3a3a3c; }
+.diag-line { color: #d1d1d6; font-size: 11px; line-height: 17px; flex-wrap: wrap; }
+.diag-tip { margin-top: 8px; color: #0a84ff; font-size: 10px; }
 .btn:active { opacity: .75; }
 </style>
