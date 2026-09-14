@@ -54,7 +54,7 @@
           <div v-else-if="m.role === 'cc' && !m._collapsed" class="cc-block">
             <div class="cc-head">
               <text class="cc-glyph">●</text>
-              <text class="cc-name">Claude</text>
+              <text class="cc-name">{{ ccNameOf(m) }}</text>
               <text class="cc-state" v-if="m.state === 'streaming'">生成中</text>
               <text class="cc-state cc-state-err" v-else-if="m.state === 'error'">出错</text>
             </div>
@@ -103,7 +103,7 @@
           <!-- 提问卡片（ask） -->
           <div v-else-if="m.role === 'ask'" class="ask-card">
             <div class="ask-head">
-              <text class="ask-title">{{ m.kind === 'question' ? '? Claude 提问' : '⚠ 权限请求' }}</text>
+              <text class="ask-title">{{ m.kind === 'question' ? '? ' + ccNameOf(m) + ' 提问' : '⚠ 权限请求' }}</text>
               <div class="ask-tool-chip" v-if="m.toolName">
                 <text class="ask-tool-txt">{{ m.toolName }}</text>
               </div>
@@ -153,11 +153,14 @@
     </div>
 
     <!-- ===== 会话抽屉（悬浮展开，点遮罩收起）===== -->
-    <div v-if="sessionListOpen" class="drawer-mask" @click="sessionListOpen = false"></div>
+    <div v-if="sessionListOpen" class="drawer-mask" @click="closeSessionDrawer()"></div>
     <div class="side-drawer" v-if="sessionListOpen">
       <div class="side-top">
         <div class="side-btn side-btn-primary" @click="onNewSessionClick">
           <text class="side-btn-txt">＋ 新会话</text>
+        </div>
+        <div class="side-btn side-btn-ghost" style="margin-right: 6px;" @click="onRemarkClick">
+          <text class="side-btn-txt">备注</text>
         </div>
         <div class="side-btn side-btn-ghost" @click="onRefreshSessions">
           <text class="side-btn-txt">{{ rcSessionsLoading ? '拉取…' : '刷新' }}</text>
@@ -169,11 +172,17 @@
              @click="onPickSession(h)">
           <div class="c-body">
             <div class="c-name-row">
+              <div v-if="sessBackendLabel(h)" :class="sessBackendClass(h)">
+                <text class="c-be-txt">{{ sessBackendLabel(h) }}</text>
+              </div>
               <text class="c-name">{{ sessTitle(h) }}</text>
               <div v-if="sessUnread(h) > 0" class="c-badge">
                 <text class="c-badge-txt">{{ sessUnread(h) > 99 ? '99+' : sessUnread(h) }}</text>
               </div>
               <text v-else-if="sessTime(h)" class="c-time">{{ sessTime(h) }}</text>
+              <!-- 行内销毁：@click.stop 直接放 text 上（嵌套可点派发不可靠的已验证对策），
+                   双击确认防误触；服务端 drop_session 连 turnlog/sess.json 一并删除 -->
+              <text class="c-row-del" @click.stop="onRowDeleteClick(h)">×</text>
             </div>
             <div class="c-sum-row">
               <text class="c-summary">{{ sessSummary(h) }}</text>
@@ -185,6 +194,27 @@
           <text class="sess-empty-txt">暂无历史会话</text>
         </div>
       </scroller>
+
+      <!-- 新会话后端选择：抽屉内 absolute 覆盖层（悬浮视图名额不新增 fixed 层） -->
+      <div v-if="sessNewSheet" class="new-sheet">
+        <text class="new-sheet-title">新建会话类型</text>
+        <div class="new-sheet-row" @click="onPickNewBackend('claude', '')">
+          <text class="new-sheet-name">Claude</text>
+          <text class="new-sheet-sub">本机 CLI · 走渠道/模型设置</text>
+        </div>
+        <div v-for="(g, gi) in rcGateways" :key="'gw' + gi"
+             class="new-sheet-row" @click="onPickNewBackend('openclaw', g.name)">
+          <text class="new-sheet-name">OpenClaw · {{ g.name }}</text>
+          <text class="new-sheet-sub">{{ g.agent }} · {{ g.url }}</text>
+        </div>
+        <div v-if="rcGateways.length === 0" class="new-sheet-row new-sheet-off">
+          <text class="new-sheet-name">OpenClaw</text>
+          <text class="new-sheet-sub">未配置网关（网页端·后端设置里添加）</text>
+        </div>
+        <div class="new-sheet-row new-sheet-cancel" @click="sessNewSheet = false">
+          <text class="new-sheet-name">取消</text>
+        </div>
+      </div>
     </div>
     </div><!-- /chat-wrap -->
 
@@ -194,6 +224,9 @@
         <div class="set-nav">
           <div :class="['set-nav-item', setTab === 'conn' ? 'set-nav-active' : '']" @click="setTab = 'conn'">
             <text :class="['set-nav-txt', setTab === 'conn' ? 'set-nav-txt-on' : '']">连接</text>
+          </div>
+          <div :class="['set-nav-item', setTab === 'env' ? 'set-nav-active' : '']" @click="setTab = 'env'; refreshBackends()">
+            <text :class="['set-nav-txt', setTab === 'env' ? 'set-nav-txt-on' : '']">环境设置</text>
           </div>
           <div :class="['set-nav-item', setTab === 'ui' ? 'set-nav-active' : '']" @click="setTab = 'ui'">
             <text :class="['set-nav-txt', setTab === 'ui' ? 'set-nav-txt-on' : '']">UI 设置</text>
@@ -258,6 +291,63 @@
               <div class="modal-danger-line" @click="onRebuildLocalClick">
                 <text class="modal-danger-txt">重建本地记录（清污染后全量重拉）</text>
               </div>
+            </div>
+          </scroller>
+
+          <scroller v-else-if="setTab === 'env'" class="modal-scroll" show-scrollbar="false">
+            <div class="set-pane">
+              <text class="modal-title">环境设置</text>
+
+              <!-- 本机 CLI 路径：改完对新拉起的会话生效（运行中的进程不受影响） -->
+              <div class="modal-field">
+                <text class="field-label">Claude Code 路径</text>
+                <div class="field-input" @click="editClaudeBin">
+                  <text class="field-input-txt">{{ rcClaudeBin || '/usr/local/bin/claude' }}</text>
+                </div>
+              </div>
+              <div class="modal-field">
+                <text class="field-label">Codex 路径</text>
+                <div class="field-input" @click="editCodexBin">
+                  <text class="field-input-txt">{{ rcCodexBin || 'codex' }}</text>
+                </div>
+              </div>
+
+              <!-- 默认后端：不带 backend 参数新建会话时的兜底（网页端/其它客户端） -->
+              <text class="field-label">默认后端（未指定时新建）</text>
+              <div v-for="b in backendOptList" :key="'be-' + b.k" class="chan-item" @click="applyDefaultBackend(b.k)">
+                <text class="chan-name">{{ b.label }}</text>
+                <text v-if="rcDefaultBackend === b.k" class="chan-mark">● 当前</text>
+              </div>
+
+              <!-- OpenClaw 网关：点行 = 连通测试；行内「编辑 / ×」改配置、删网关 -->
+              <text class="field-label">OpenClaw 网关（点击行测试连通）</text>
+              <div v-for="g in rcGateways" :key="'gwe-' + g.name" class="chan-item" @click="testBackend('openclaw:' + g.name)">
+                <text class="chan-name">{{ g.name }}{{ g.token_tail ? ' ····' + g.token_tail : '' }}</text>
+                <text class="chan-edit" @click.stop="editGateway(g.name)">编辑</text>
+                <text class="chan-del" @click.stop="armDeleteGateway(g.name)">×</text>
+              </div>
+              <div v-if="!rcGateways.length" class="chan-refresh" @click="refreshBackends">
+                <text class="chan-refresh-txt">{{ rcWsConnected ? '拉取网关列表' : '未连接，连上后可配置' }}</text>
+              </div>
+              <div class="chan-refresh" @click="addGateway">
+                <text class="chan-refresh-txt">＋ 新增网关（地址 + Token）</text>
+              </div>
+
+              <!-- 本机后端连通测试：服务端代测 --version，结果就地展示 -->
+              <div class="modal-field">
+                <text class="field-label">本机后端连通测试</text>
+                <div class="field-input field-input-row" @click="testBackend('claude')">
+                  <text class="field-input-txt">Claude Code（--version）</text>
+                  <text class="field-input-switch">测试</text>
+                </div>
+                <div class="field-input field-input-row" style="margin-top: 6px;" @click="testBackend('codex')">
+                  <text class="field-input-txt">Codex（--version）</text>
+                  <text class="field-input-switch">测试</text>
+                </div>
+                <text v-if="backendTestResult" :class="['test-result', backendTestOk ? 'test-ok' : 'test-err']">{{ backendTestResult }}</text>
+              </div>
+
+              <text class="set-hint">本页配置存于服务端，对新会话生效；网关 Token 不回显，编辑时留空即保留原值</text>
             </div>
           </scroller>
 
@@ -412,6 +502,22 @@ export default {
       showSettings: true,
       sessionListOpen: false,
       rcChannels: [],
+      // 新会话后端选择浮层（抽屉内 absolute 层）：openclaw 网关列表来自 backends.list
+      sessNewSheet: false,
+      rcGateways: [],
+      // 环境设置（backends.list / backends.save）：本机 CLI 路径 + 默认后端
+      rcClaudeBin: '',
+      rcCodexBin: '',
+      rcDefaultBackend: 'claude',
+      backendOptList: [
+        { k: 'claude', label: 'Claude（本机 CLI）' },
+        { k: 'codex', label: 'Codex（本机 CLI）' },
+        { k: 'openclaw', label: 'OpenClaw（网关）' }
+      ],
+      // backends.test：进行中标记 + 结果展示（test-result 样式与渠道测试共用）
+      backendTesting: false,
+      backendTestOk: null,
+      backendTestResult: '',
       // 消息复制菜单（参考 chaty.vue）：text = 待复制内容，left/top = 弹出位置
       msgMenu: { visible: false, text: '', left: 240, top: 120 },
       // 上游模型拉取（channel.models）进行中标记
@@ -428,7 +534,7 @@ export default {
       rcLoadingSession: false, // 切会话/重连后云端补拉中：给显式等待提示
       rcSessionsLoading: false,
       rcModal: null,
-      setTab: 'conn', // 设置面板左侧分栏：conn 连接 | ui UI 设置 | channel 渠道设置
+      setTab: 'conn', // 设置面板左侧分栏：conn 连接 | env 环境设置 | ui UI 设置 | channel 渠道设置
       askMap: {},
       selChoices: [],
       // 本地历史翻页状态：当前会话已加载的 shard 游标
@@ -866,6 +972,13 @@ export default {
         this.rcToast('拉取超时（15s 无响应）');
         return;
       }
+      if (action === 'backends.test') {
+        // 服务端自带 15s 超时必回帧，这里是链路级兜底
+        this.backendTesting = false;
+        this.backendTestOk = false;
+        this.backendTestResult = '✗ 测试超时（无响应）';
+        return;
+      }
       this.pushSys(action + ' 请求超时');
       if (action === 'send') {
         this.insertOpenWorkdiv();
@@ -876,8 +989,19 @@ export default {
     },
 
     // ===== 会话管理 =====
+    closeSessionDrawer: function () {
+      this.sessionListOpen = false;
+      this.sessNewSheet = false; // 浮层随抽屉一起收，防止下次开抽屉残留在上面
+    },
     onNewSessionClick: function () {
       if (!this.rcWsConnected) { this.rcToast('请先连接服务器'); return; }
+      this.sessNewSheet = true; // 抽屉内浮层选后端（claude / openclaw 网关）
+      this.rcSend('backends.list', {}); // 网关清单由 onBackends 回填
+    },
+    onPickNewBackend: function (kind, gateway) {
+      if (!this.rcWsConnected) { this.rcToast('请先连接服务器'); return; }
+      if (kind === 'openclaw' && !gateway) return;
+      this.sessNewSheet = false;
       this.sessionListOpen = false; // 抽屉收起，回到对话
       var sid = rcShortId(Date.now());
       this.streamingMsg = null; // 同 onPickSession：旧会话的流式块不能带进新会话
@@ -885,8 +1009,9 @@ export default {
       this.rcLoadingSession = false; // 新会话没有拉数据过程
       this.rcSessionId = sid;
       this.rememberSession(sid);
+      this.setSessState(sid, { backend: kind }); // 徽标立即可见，不等 ready 帧
       this._notifyBgEngine('set_active', { sid: sid }); // 后台引擎据此判断「别的会话」事件要不要推通知
-      this.rcSend('new_session', { session_id: sid, permission_mode: this.permModeParam(), channel: this.rcChannel || undefined, model: this.channelBoundModel(this.rcChannel) || undefined });
+      this.rcSend('new_session', this.buildNewSessionParams(sid, false, kind, gateway));
       this.msgs = [];
       this.askMap = {};
       this.selChoices = [];
@@ -894,7 +1019,34 @@ export default {
       this.msgStartShard = 0;
       this.msgEndShard = -1;
       this.scheduleMsgSave();
-      this.pushSys('正在创建会话 ' + sid);
+      this.pushSys(kind === 'openclaw'
+        ? '正在创建 OpenClaw 会话 ' + sid + '（网关 ' + gateway + '）'
+        : '正在创建会话 ' + sid);
+    },
+    // new_session 参数统一构造：后端决定带不带渠道/模型。
+    // openclaw 用网关自己的模型（不传 channel/model）；codex 机器默认；
+    // claude 沿用渠道选择。resume 时后端取自本地会话状态（服务端 sess.json 也会兜底）。
+    buildNewSessionParams: function (sid, resume, backend, gateway) {
+      var be = backend || this.sessBackend(sid) || '';
+      var p = { session_id: sid, permission_mode: this.permModeForBackend(be) };
+      if (resume) p.resume = true;
+      if (be === 'openclaw') {
+        p.backend = 'openclaw';
+        if (gateway) p.gateway = gateway;
+      } else if (be === 'codex') {
+        p.backend = 'codex';
+      } else {
+        if (this.rcChannel) p.channel = this.rcChannel;
+        var m = this.channelBoundModel(this.rcChannel);
+        if (m) p.model = m;
+      }
+      return p;
+    },
+    // 权限等级按后端方言翻译：openclaw 是 read-only/guarded/workspace/full 四级
+    // （default/guarded 询问、full 放行）；codex 服务端自己认 claude 风格名，不用翻。
+    permModeForBackend: function (be) {
+      if (be === 'openclaw') return this.autoAllowPermissions ? 'full' : 'guarded';
+      return this.autoAllowPermissions ? 'bypassPermissions' : 'default';
     },
     onPickSession: function (sid) {
       if (!this.rcWsConnected) { this.rcToast('请先连接服务器'); return; }
@@ -927,7 +1079,7 @@ export default {
         return;
       }
       this.rcLoadingSession = true;
-      this.rcSend('new_session', { session_id: sid, resume: true, permission_mode: this.permModeParam(), channel: this.rcChannel || undefined, model: this.channelBoundModel(this.rcChannel) || undefined });
+      this.rcSend('new_session', this.buildNewSessionParams(sid, true));
       this.scrollBottom();
     },
     // 修复被污染的本地记录：清空该会话本地分片 + 水位，重新 resume 全量拉取
@@ -950,17 +1102,52 @@ export default {
       this.msgEndShard = -1;
       this.pushSys('本地记录已清空，正在全量重拉');
       this.rcLoadingSession = true;
-      this.rcSend('new_session', { session_id: sid, resume: true, permission_mode: this.permModeParam(), channel: this.rcChannel || undefined, model: this.channelBoundModel(this.rcChannel) || undefined });
+      this.rcSend('new_session', this.buildNewSessionParams(sid, true));
     },
     onDropSessionClick: function () {
       if (!this.rcWsConnected || !this.rcSessionId) { this.rcToast('无活动会话'); return; }
       this.rcSend('drop_session', { session_id: this.rcSessionId });
+      // 本地清理由 session_closed(dropped) 回帧统一做（forgetSession）
       this.streamingMsg = null;
       this.turnRunning = false;
-      this.msgs = [];
-      this.askMap = {};
-      this.selChoices = [];
-      this.pushSys('已请求销毁会话');
+    },
+    // 抽屉行内 ×：3 秒内连点两次才真正销毁（笔上无确认弹窗，双击防误触）
+    onRowDeleteClick: function (sid) {
+      if (!sid) return;
+      if (!this.rcWsConnected) { this.rcToast('销毁需要先连接服务器'); return; }
+      var arm = this._rowDelArm;
+      var t = Date.now();
+      if (arm && arm.sid === sid && t - arm.ts < 3000) {
+        this._rowDelArm = null;
+        this.rcSend('drop_session', { session_id: sid }); // 服务端删 turnlog/sess.json，回帧触发清理
+      } else {
+        this._rowDelArm = { sid: sid, ts: t };
+        this.rcToast('再点一次 × 确认销毁（云端记录一并删除）');
+      }
+    },
+    // 销毁后的本地清理：出列表、删状态、清本地分片仓；销毁的是当前会话则清空视图
+    forgetSession: function (sid) {
+      if (!sid) return;
+      try { rcMsgClear(this.$rccwsDbase, sid); } catch (e) {}
+      try { delete this.rcSessState[sid]; } catch (e) {}
+      try { this.$rccwsDbase.write(RCCWS_SESS_STATE_KEY, this.rcSessState); } catch (e) {}
+      var arr = (this.rcSessionHistory || []).slice();
+      var idx = arr.indexOf(sid);
+      if (idx >= 0) arr.splice(idx, 1);
+      this.rcSessionHistory = arr;
+      this.saveRccwsSettings();
+      if (sid === this.rcSessionId) {
+        this.rcSessionId = '';
+        this.msgs = [];
+        this.askMap = {};
+        this.selChoices = [];
+        this.streamingMsg = null;
+        this.turnRunning = false;
+        this.rcLoadingSession = false;
+        this.msgHasOlder = false;
+        this.msgStartShard = 0;
+        this.msgEndShard = -1;
+      }
     },
     onRefreshSessions: function () {
       if (!this.rcWsConnected) { this.rcToast('请先连接服务器'); return; }
@@ -985,12 +1172,59 @@ export default {
     sessRunning: function (sid) {
       return !!(this.rcSessState[sid] && this.rcSessState[sid].running);
     },
-    // 列表标题：第一条用户消息（服务端/本地都记），没有就退回短 ID
+    // 列表标题：手动备注 > 第一条用户消息（服务端/本地都记）> 短 ID
     sessTitle: function (sid) {
       var e = this.rcSessState[sid];
+      if (e && e.remark) return e.remark;
       if (e && e.title) return e.title;
       var s = rcString(sid);
       return s.length > 10 ? s.slice(0, 10) + '…' : (s || '未命名');
+    },
+    // 给会话设备注：空输入 = 清除备注，恢复自动标题
+    editSessRemark: function (sid) {
+      if (!sid) return;
+      var self = this;
+      var cur = (this.rcSessState[sid] || {}).remark || '';
+      this.rcToast(cur ? ('改备注：' + cur) : '输入备注，留空清除');
+      this.callKeyboard(cur, function (val) {
+        if (val === undefined || val === null) return;
+        var text = rcString(val).trim().slice(0, 30);
+        self.setSessState(sid, { remark: text });
+        self.rcToast(text ? '已设置备注' : '已清除备注');
+      });
+    },
+    // 抽屉头部「备注」按钮：作用于当前会话
+    onRemarkClick: function () {
+      if (!this.rcSessionId) { this.rcToast('无活动会话'); return; }
+      this.editSessRemark(this.rcSessionId);
+    },
+    // 后端类型徽标：sessions.list / session_ready 帧带 backend 字段，
+    // 本地 rcSessState 持久化；未知/缺省（claude 兼容旧数据）不显示
+    sessBackend: function (sid) {
+      var e = this.rcSessState[sid];
+      return e ? rcString(e.backend || '') : '';
+    },
+    // 对话区名字：按会话后端显示（旧会话/未知仍显示 Claude）
+    ccNameOf: function () {
+      var b = this.sessBackend(this.rcSessionId);
+      if (b === 'codex') return 'Codex';
+      if (b === 'openclaw') return 'OpenClaw';
+      return 'Claude';
+    },
+    sessBackendLabel: function (sid) {
+      var b = this.sessBackend(sid);
+      if (b === 'codex') return 'CDX';
+      if (b === 'openclaw') return '龙虾';
+      if (b === 'claude') return 'CC';
+      return '';
+    },
+    sessBackendClass: function (sid) {
+      var b = this.sessBackend(sid);
+      var cls = ['c-be'];
+      if (b === 'codex') cls.push('c-be-cdx');
+      else if (b === 'openclaw') cls.push('c-be-ocw');
+      else cls.push('c-be-cc');
+      return cls;
     },
     // 摘要行：最近一条回复（后台 lastText）；空则显示会话身份
     sessSummary: function (sid) {
@@ -1028,6 +1262,10 @@ export default {
         e.title = patch.title;
         if (patch.forceTitle) e.titleLocal = true;
       }
+      // 手动备注：空串也写入（= 清除），优先级高于自动标题
+      if (patch && patch.remark !== undefined) e.remark = patch.remark;
+      // 后端类型：只认非空值（桥端缺省=claude 兼容旧数据，不冲掉已记的）
+      if (patch && patch.backend) e.backend = patch.backend;
       if (patch && patch.lastText !== undefined) { e.lastText = patch.lastText; e.lastTime = Date.now(); }
       if (patch && patch.lastTurn !== undefined) e.lastTurn = patch.lastTurn; // 服务端 last_turn_at（秒），跨客户端未读判据
       if (clearUnread) e.unread = 0;
@@ -1198,9 +1436,11 @@ export default {
       }
       this.rcToast(this.autoAllowPermissions ? '已切换：工具权限由 CLI 直接放行' : '已切换：恢复逐条询问');
     },
-    // new_session 期望的权限等级：新会话直接按此等级拉起 CLI，省一次 set_permission
+    // new_session 期望的权限等级：新会话直接按此等级拉起 CLI，省一次 set_permission。
+    // send/sync/set_permission 也走这里：权限方言按当前会话后端翻译
+    // （openclaw 收到 claude 风格名会被服务端压成 read-only，必须翻）。
     permModeParam: function () {
-      return this.autoAllowPermissions ? 'bypassPermissions' : 'default';
+      return this.permModeForBackend(this.sessBackend(this.rcSessionId));
     },
     // ===== 模型渠道 =====
     channelOf: function (name) {
@@ -1213,12 +1453,140 @@ export default {
     refreshChannels: function () {
       if (this.rcWsConnected) this.rcSend('channels.list', {});
     },
+    // backends.list 回帧：网关清单 + 本机路径 + 默认后端
+    // （新会话浮层与环境设置页共用一份数据源）
+    onBackends: function (frame) {
+      var gws = frame && frame.gateways;
+      this.rcGateways = Array.isArray(gws) ? gws : [];
+      this.rcClaudeBin = rcString((frame && frame.claude_bin) || '');
+      this.rcCodexBin = rcString((frame && frame.codex_bin) || '');
+      var db = rcString((frame && frame.default_backend) || '');
+      this.rcDefaultBackend = db || 'claude';
+    },
+    refreshBackends: function () {
+      if (this.rcWsConnected) this.rcSend('backends.list', {});
+    },
+    // backends_saved 回帧（保存动作的确认；随后服务端会再推一帧 backends 刷新本地）
+    onBackendsSaved: function () {
+      this.rcToast('环境配置已保存');
+    },
+    editClaudeBin: function () {
+      var self = this;
+      this.callKeyboard(this.rcClaudeBin, function (val) {
+        if (val === null || val === undefined) return;
+        var v = rcString(val).trim() || '/usr/local/bin/claude';
+        self.rcSend('backends.save', { claude_bin: v });
+      });
+    },
+    editCodexBin: function () {
+      var self = this;
+      this.callKeyboard(this.rcCodexBin, function (val) {
+        if (val === null || val === undefined) return;
+        var v = rcString(val).trim() || 'codex';
+        self.rcSend('backends.save', { codex_bin: v });
+      });
+    },
+    applyDefaultBackend: function (k) {
+      if (k !== 'claude' && k !== 'codex' && k !== 'openclaw') return;
+      if (k === this.rcDefaultBackend) return;
+      this.rcSend('backends.save', { default_backend: k });
+    },
+    // 连通测试：claude/codex 跑 --version；openclaw:<name> 走网关握手
+    testBackend: function (target) {
+      if (!this.rcWsConnected) { this.rcToast('请先连接服务器'); return; }
+      if (this.backendTesting) return;
+      this.backendTesting = true;
+      this.backendTestOk = null;
+      this.backendTestResult = '';
+      var ok = this.rcSend('backends.test', { target: target });
+      if (!ok) {
+        this.backendTesting = false;
+        this.rcToast('发送失败：连接已断开');
+      }
+    },
+    onBackendTest: function (frame) {
+      this.backendTesting = false;
+      var ok = frame.ok === true;
+      this.backendTestOk = ok;
+      var d = rcString(frame.detail).replace(/\s+/g, ' ').slice(0, 70);
+      var ms = parseInt(frame.latency_ms, 10) || 0;
+      this.backendTestResult = (ok ? '✓ ' : '✗ ') + rcString(frame.target)
+        + (ms ? '（' + ms + 'ms）' : '') + (d ? ' ' + d : '');
+    },
+    gatewayOf: function (name) {
+      var list = this.rcGateways || [];
+      for (var i = 0; i < list.length; i++) {
+        if (list[i] && list[i].name === name) return list[i];
+      }
+      return null;
+    },
+    // 保存网关时的载荷：不带 token（服务端按名保留原值），新网关单独带
+    gatewayListPayload: function () {
+      return (this.rcGateways || []).map(function (g) {
+        return { name: g.name, url: g.url, agent: g.agent };
+      });
+    },
+    editGateway: function (name) {
+      var g = this.gatewayOf(name) || {};
+      var self = this;
+      this.promptSeries([
+        { key: 'url', label: '网关地址（ws:// 或 wss://）', init: g.url || '' },
+        { key: 'token', label: 'Token（留空保留原值）', init: '' },
+        { key: 'agent', label: 'Agent（默认 main）', init: g.agent || 'main' }
+      ], {}, function (out) {
+        var url = rcString(out.url).trim();
+        if (!/^wss?:\/\//i.test(url)) { self.rcToast('地址须以 ws:// 或 wss:// 开头'); return; }
+        var agent = rcString(out.agent).trim() || 'main';
+        var token = rcString(out.token).trim();
+        var list = self.gatewayListPayload().map(function (x) {
+          if (x.name !== name) return x;
+          var e = { name: name, url: url, agent: agent };
+          if (token) e.token = token;
+          return e;
+        });
+        self.rcSend('backends.save', { gateways: list });
+      });
+    },
+    addGateway: function () {
+      var self = this;
+      this.promptSeries([
+        { key: 'name', label: '网关名（字母数字-_，≤32）', init: '' },
+        { key: 'url', label: '网关地址（ws:// 或 wss://）', init: '' },
+        { key: 'token', label: 'Token', init: '' }
+      ], {}, function (out) {
+        var name = rcString(out.name).trim();
+        if (!/^[A-Za-z0-9_-]{1,32}$/.test(name)) { self.rcToast('网关名仅限字母数字-_'); return; }
+        if (self.gatewayOf(name)) { self.rcToast('网关「' + name + '」已存在'); return; }
+        var url = rcString(out.url).trim();
+        if (!/^wss?:\/\//i.test(url)) { self.rcToast('地址须以 ws:// 或 wss:// 开头'); return; }
+        var token = rcString(out.token).trim();
+        if (!token) { self.rcToast('新增网关需要 Token'); return; }
+        var list = self.gatewayListPayload();
+        list.push({ name: name, url: url, agent: 'main', token: token });
+        self.rcSend('backends.save', { gateways: list });
+      });
+    },
+    // 行内 ×：3 秒内连点两次确认（同会话列表删除的防误触策略）
+    armDeleteGateway: function (name) {
+      var arm = this._gwDelArm;
+      var t = Date.now();
+      if (arm && arm.name === name && t - arm.ts < 3000) {
+        this._gwDelArm = null;
+        var list = this.gatewayListPayload().filter(function (x) { return x.name !== name; });
+        this.rcSend('backends.save', { gateways: list });
+      } else {
+        this._gwDelArm = { name: name, ts: t };
+        this.rcToast('再点一次 × 确认删除网关「' + name + '」');
+      }
+    },
     // ===== 渠道管理（上游端点 + API Key，服务端持久化到 config.json）=====
     // 键盘逐项输入一串字段；任一步取消（键盘返回 null）即整体放弃
     promptSeries: function (fields, acc, done) {
       var self = this;
       if (!fields.length) { done(acc); return; }
       var f = fields[0];
+      // 键盘没有标题栏，toast 报当前在编辑哪个字段（渠道/网关编辑共用）
+      if (f.label) self.rcToast(f.label);
       self.callKeyboard(rcString(f.init), function (val) {
         if (val === null || val === undefined) return;
         acc[f.key] = rcString(val);
@@ -1444,6 +1812,9 @@ export default {
           break;
         case 'sessions': this.onSessionsList(frame); break;
         case 'channels': this.onChannels(frame); break;
+        case 'backends': this.onBackends(frame); break;
+        case 'backends_saved': this.onBackendsSaved(); break;
+        case 'backend_test': this.onBackendTest(frame); break;
         case 'channel_test': this.onChannelTest(frame); break;
         case 'channel_models': this.onChannelModels(frame); break;
         case 'channels_saved':
@@ -1500,6 +1871,13 @@ export default {
           break;
         case 'error': this.onError(frame); break;
         case 'session_closed':
+          // 主动销毁（dropped）：服务端已删 turnlog/sess.json，本地出列表+清分片仓
+          if (rcString(frame.reason) === 'dropped') {
+            var dropSid = sid || this.rcSessionId;
+            this.forgetSession(dropSid);
+            this.rcToast(dropSid === this.rcSessionId ? '当前会话已销毁' : '会话已销毁');
+            break;
+          }
           this.pushSys('会话已关闭（' + rcString(frame.reason) + '）');
           this.setSessState(sid || this.rcSessionId, { running: false });
           if (sid === this.rcSessionId) {
@@ -1529,6 +1907,8 @@ export default {
           lastText: rcString(frame.text).replace(/\s+/g, ' ').slice(0, 60) || '本轮已结束',
           lastTurn: Math.floor(Date.now() / 1000)
         }, false, true);
+      } else if (type === 'session_closed' && rcString(frame.reason) === 'dropped') {
+        this.forgetSession(sid); // 别的端销毁了它：本地同步出列表
       } else if (type === 'turn_aborted' || type === 'session_closed') {
         this.setSessState(sid, { running: false });
       } else if (type === 'delta' || type === 'tool_activity' || type === 'thinking' || type === 'cc_msg') {
@@ -1578,6 +1958,8 @@ export default {
         var cur = this.rcSessState[sidK] || {};
         var patch = {};
         if (this.sessRunning(sidK) !== isRun) patch.running = isRun;
+        var srvBackend = rcString(it.backend || '');
+        if (srvBackend && srvBackend !== rcString(cur.backend || '')) patch.backend = srvBackend;
         var srvTitle = rcString(it.title);
         // 标题回填：本地没记过（或非本地来源）的会话才用服务端的「最后一轮」标题，
         // 本地发起过对话的会话以客户端标题为准
@@ -1592,7 +1974,8 @@ export default {
           }
           if (srvTurn !== knownTurn) patch.lastTurn = srvTurn;
         }
-        if (patch.running !== undefined || patch.title !== undefined || patch.lastTurn !== undefined) {
+        if (patch.running !== undefined || patch.title !== undefined || patch.lastTurn !== undefined
+            || patch.backend !== undefined) {
           this.setSessState(sidK, patch, false, bump);
         }
       }
@@ -1629,12 +2012,21 @@ export default {
         this.streamingMsg = null;
       }
       this.rcLoadingSession = false; // 历史/补推帧在 ready 之前已到齐
-      // 以 CLI 实际权限等级为准同步开关（接管别的客户端开过的会话）
+      // 以 CLI 实际权限等级为准同步开关（接管别的客户端开过的会话）。
+      // 后端方言不同：openclaw full=放行 / guarded=询问；codex 是沙箱级
+      // （read-only 等），与开关无对应，不同步（否则每次开 codex 会话都被压成询问）
       if (frame.permission_mode) {
-        var bypass = frame.permission_mode === 'bypassPermissions';
-        if (this.autoAllowPermissions !== bypass) {
-          this.autoAllowPermissions = bypass;
-          this.saveRccwsSettings();
+        var rdyBackend = this.sessBackend(rcString(frame.session_id) || this.rcSessionId);
+        if (rdyBackend === 'codex') {
+          // codex 等级与开关无映射，跳过
+        } else {
+          var bypass = rdyBackend === 'openclaw'
+            ? frame.permission_mode === 'full'
+            : frame.permission_mode === 'bypassPermissions';
+          if (this.autoAllowPermissions !== bypass) {
+            this.autoAllowPermissions = bypass;
+            this.saveRccwsSettings();
+          }
         }
       }
       // 同步会话实际渠道（接管了别的客户端建的会话时以服务端为准）
@@ -1644,6 +2036,10 @@ export default {
           this.rcChannel = chName;
           this.saveRccwsSettings();
         }
+      }
+      // 后端类型徽标数据源：ready 帧带 backend（新建/接管都会发）
+      if (frame.session_id && frame.backend) {
+        this.setSessState(frame.session_id, { backend: rcString(frame.backend) });
       }
       // 接管/恢复时同步 turn 状态：上一轮还在跑则保持停止按钮可用
       if (midTurn) {
@@ -2211,7 +2607,7 @@ export default {
         }
         this._rcResendText = resend;
         this.pushSys(resend ? '会话在服务端已释放，重建后自动补发…' : '会话不存在，已重建');
-        this.rcSend('new_session', { session_id: this.rcSessionId, resume: true, permission_mode: this.permModeParam(), channel: this.rcChannel || undefined, model: this.channelBoundModel(this.rcChannel) || undefined });
+        this.rcSend('new_session', this.buildNewSessionParams(this.rcSessionId, true));
         return;
       }
       if (code === 'ask_timeout') {
@@ -2275,10 +2671,26 @@ export default {
 .side-btn-txt { color: #f0eee8; font-size: 12px; font-weight: 600; }
 .session-scroller { flex: 1; min-height: 0; }
 .c-item { flex-direction: row; align-items: center; padding-left: 10px; padding-right: 10px; height: 54px; border-bottom-width: 1px; border-bottom-color: #2b2926; }
+.c-row-del { margin-left: 6px; padding: 4px; color: #6b675f; font-size: 14px; }
+.c-row-del:active { color: #e5484d; }
+.new-sheet { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background-color: #232220; flex-direction: column; padding: 10px; }
+.new-sheet-title { color: #a8a29a; font-size: 12px; padding: 4px 2px 10px 2px; }
+.new-sheet-row { height: 58px; justify-content: center; padding-left: 10px; padding-right: 10px; border-bottom-width: 1px; border-bottom-color: #2b2926; }
+.new-sheet-row:active { background-color: #2c2a27; }
+.new-sheet-off { opacity: 0.45; }
+.new-sheet-name { color: #f0eee8; font-size: 15px; font-weight: 600; }
+.new-sheet-sub { color: #78716c; font-size: 11px; margin-top: 3px; lines: 1; text-overflow: ellipsis; }
+.new-sheet-cancel { align-items: center; border-bottom-width: 0; }
+.new-sheet-cancel .new-sheet-name { color: #a8a29a; font-weight: 400; }
 .c-item:active { background-color: #2c2a27; }
 .c-active { background-color: #2c2a27; border-left-width: 3px; border-left-color: #d97757; }
 .c-body { flex: 1; min-width: 0; }
 .c-name { color: #e8e6e0; font-size: 13px; lines: 1; text-overflow: ellipsis; flex: 1; }
+.c-be { height: 15px; border-radius: 6px; margin-right: 5px; padding-left: 4px; padding-right: 4px; justify-content: center; align-items: center; }
+.c-be-txt { color: #d8d4cc; font-size: 9px; }
+.c-be-cc { background-color: #5a3a26; }
+.c-be-cdx { background-color: #26405a; }
+.c-be-ocw { background-color: #46265a; }
 .c-summary { color: #87837b; font-size: 11px; margin-top: 2px; lines: 1; text-overflow: ellipsis; flex: 1; }
 .c-name-row { flex-direction: row; align-items: center; justify-content: space-between; }
 .c-sum-row { flex-direction: row; align-items: center; justify-content: space-between; margin-top: 2px; }
@@ -2415,6 +2827,8 @@ export default {
 .chan-name { color: #e8e6e0; font-size: 13px; lines: 1; text-overflow: ellipsis; flex: 1; margin-right: 8px; }
 .chan-mark { color: #7bc96f; font-size: 11px; font-weight: 600; }
 .chan-edit { color: #82b8c9; font-size: 11px; margin-left: 8px; padding-left: 10px; padding-top: 6px; padding-bottom: 6px; }
+.chan-del { color: #6b675f; font-size: 14px; margin-left: 4px; padding: 6px 2px 6px 8px; }
+.chan-del:active { color: #e5484d; }
 .chan-refresh { height: 36px; border-width: 1px; border-color: #3a3833; border-radius: 8px; justify-content: center; align-items: center; margin-bottom: 8px; }
 .chan-refresh-txt { color: #87837b; font-size: 12px; }
 /* 测试结果（独立于 set-hint 的着色行） */
