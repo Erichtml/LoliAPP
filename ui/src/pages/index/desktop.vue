@@ -1019,7 +1019,7 @@ export default {
       }
       markDesktopActivity(this, type);
       var routes = { 
-        'files': 'tools_files', 'qq': 'apps_qqbot_entry', 'claude': 'apps_chats', 'chaty': 'apps_chaty', 
+        'files': 'tools_files', 'qq': 'apps_qqbot', 'claude': 'apps_chats', 'chaty': 'apps_chaty', 
         'music': 'apps_music', 'bilibili': 'apps_bilis', 'shop': 'apps_shop', 'camera': 'tools_camera', 
         'comic': 'apps_comic', 'browser': 'apps_webui', 'assis': 'apps_assis', 'wyyyy': 'apps_wyyyy',
         'gallery': 'tools_gallery', 'settings': 'tools_settings',
