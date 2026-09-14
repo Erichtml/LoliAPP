@@ -25,6 +25,7 @@
         </div>
         <div v-if="diagLines.length" class="diag-box">
           <text class="diag-line" v-for="(line, i) in diagLines" :key="'diag'+i">{{ line }}</text>
+          <div v-if="nativeWsUrl" class="btn btn-primary diag-fix-btn" @click="adoptNativeConnection"><text class="btn-txt">用原生连接修复并进入聊天</text></div>
           <text class="diag-tip">把上面各行读给客服对照排查</text>
         </div>
         <text class="info-text">{{ statusText }}</text>
@@ -66,6 +67,8 @@ export default {
       qq: '', password: '', statusText: '正在准备登录…', notice: '', busy: false, opened: false,
       customSaved: '',
       diagLines: [],
+      nativeWsUrl: '',
+      nativeWsToken: '',
       startupTimer: null,
     };
   },
@@ -210,30 +213,53 @@ export default {
       setTimeout(function () { self.navTo('apps_qqbot_entry'); }, 600);
     },
     // ===== 自定义 WebSocket 登录（自建 OneBot 服务，不走账号体系）=====
-    // 连接诊断：把当前存储里的连接状态直接分行显示在页面上（绕开剪贴板历史
-    // 跨实例不可见的问题），用户照着读给客服对照排查「后台已连接仍被踢登录页」
+    // 连接诊断：Falcon storage 与原生 Dbase 是两条独立通道，固件上各存一份。
+    // 灵动岛通知说明配置存在某条通道里——分开查，看哪条有数据，照读给客服。
     showConnDiag: function () {
       if (!this.Dbase) { this.statusText = '存储模块未就绪，请稍后'; return; }
       try {
-        var savedWs = readStored(this.Dbase, 'ob_ws_config') || {};
-        var wsUrl = String((savedWs && savedWs.wsUrl) || '');
-        var session = readStored(this.Dbase, 'ob_account_session') || {};
-        var identity = readStored(this.Dbase, DEVICE_IDENTITY_KEY) || {};
+        var readNative = (typeof this.Dbase.readNative === 'function') ? this.Dbase.readNative : null;
+        var cfgF = readStored(this.Dbase, 'ob_ws_config') || {};
+        var cfgN = readNative ? (readNative('ob_ws_config') || {}) : null;
+        var urlF = String((cfgF && cfgF.wsUrl) || '');
+        var urlN = cfgN ? String(cfgN.wsUrl || '') : '';
+        var nativeBg = readNative ? readNative('ob_background_mode') : null;
         var usable = hasUsableStoredConnection(this.Dbase);
-        var urlShort = wsUrl ? (wsUrl.length > 46 ? wsUrl.slice(0, 43) + '…' : wsUrl) : '（空）';
-        this.diagLines = [
-          'v=1.14.44  usable=' + usable,
-          'wsUrl=' + urlShort,
-          'wsToken=' + (savedWs.wsToken ? '有' : '无') + '  ownServer=' + (wsUrl ? (isOwnServerUrl(wsUrl) ? '是' : '否') : '-'),
-          'sessionQq=' + (session.qqUin || '无') + '  deviceToken=' + (readStored(this.Dbase, DEVICE_TOKEN_KEY) ? '有' : '无'),
-          'deviceId=' + (identity.deviceId || '无'),
-          'instanceId=' + (identity.instanceId || savedWs.instanceId || '无'),
-          'bgMode=' + (readStored(this.Dbase, 'ob_background_mode') === true ? '开' : '关')
+        var short = function (u) { return u ? (u.length > 40 ? u.slice(0, 37) + '…' : u) : '（空）'; };
+        var lines = [
+          'v=1.14.45  usable=' + usable,
+          'Falcon通道 wsUrl=' + short(urlF),
+          '原生通道 wsUrl=' + (readNative ? short(urlN) : '（无此通道）'),
+          '原生 wsToken=' + (cfgN && cfgN.wsToken ? '有' : '无') + '  原生bgMode=' + (nativeBg === true ? '开' : '关/空')
         ];
-        this.statusText = usable ? '已检测到可用连接，应从入口直达聊天页' : '未检测到可用连接，需登录或填自定义连接';
+        if (urlN && !urlF) {
+          lines.push('→ 配置在原生通道，Falcon 是空的，点「用原生连接修复」');
+        }
+        this.diagLines = lines;
+        this.nativeWsUrl = urlN;
+        this.nativeWsToken = cfgN && cfgN.wsToken ? String(cfgN.wsToken) : '';
+        this.statusText = (urlF || urlN) ? '检测到连接配置' : '两条通道都没读到连接配置';
       } catch (e) {
         this.diagLines = ['诊断读取失败: ' + ((e && e.message) || e)];
       }
+    },
+    // 原生通道有配置而 Falcon 空时，把它写回（compose 写入会先走 Falcon），
+    // 让前台各页基于 Falcon 的判定也能读到，消除「后台连着前台说没连接」。
+    adoptNativeConnection: async function () {
+      if (!this.nativeWsUrl || !/^wss?:\/\//i.test(this.nativeWsUrl)) {
+        this.statusText = '原生通道没有可用地址'; return;
+      }
+      if (!writeStored(this.Dbase, 'ob_ws_config', { wsUrl: this.nativeWsUrl, wsToken: this.nativeWsToken })) {
+        this.statusText = '存储模块不可用，无法写入'; return;
+      }
+      if (typeof this.Dbase.flush === 'function') { try { await this.Dbase.flush(); } catch (_) {} }
+      this.statusText = '已采用原生连接，正在进入聊天…';
+      var self = this;
+      setTimeout(function () {
+        if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.navTo === 'function') {
+          $falcon.navTo('apps_qqbot', { relayApply: 1, relayAt: Date.now() });
+        }
+      }, 400);
     },
     // 键盘两步：地址 → 访问令牌（可空）；任一步取消即整体放弃（promptSeries 惯例）
     editCustomWs: function () {
@@ -319,5 +345,6 @@ function resolvePageBridge(page) {
 .diag-box { margin-top: 14px; padding: 12px; border-radius: 10px; background-color: #1c1c1e; border-width: 1px; border-color: #3a3a3c; }
 .diag-line { color: #d1d1d6; font-size: 11px; line-height: 17px; flex-wrap: wrap; }
 .diag-tip { margin-top: 8px; color: #0a84ff; font-size: 10px; }
+.diag-fix-btn { margin-top: 10px; }
 .btn:active { opacity: .75; }
 </style>

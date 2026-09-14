@@ -593,6 +593,9 @@ function composeHostStore(primary, fallback) {
   };
   if (typeof primary.hydrate === 'function') store.hydrate = primary.hydrate;
   if (typeof primary.flush === 'function') store.flush = () => primary.flush();
+  // 诊断用：直接读原生通道，绕过 Falcon storage 优先的 compose。两条通道在
+  // 不同固件上各有一份数据，排查「明明在收消息但配置读空」时必须分别看。
+  store.readNative = (key) => readFrom(native, key);
   return store;
 }
 
