@@ -168,26 +168,30 @@
       </div>
       <scroller class="session-scroller">
         <div v-for="(h, i) in rcSessionHistory" :key="'s'+i"
-             :class="['c-item', h === rcSessionId ? 'c-active' : '']"
-             @click="onPickSession(h)">
-          <div class="c-body">
-            <div class="c-name-row">
-              <div v-if="sessBackendLabel(h)" :class="sessBackendClass(h)">
-                <text class="c-be-txt">{{ sessBackendLabel(h) }}</text>
+             :class="['c-item', h === rcSessionId ? 'c-active' : '']">
+          <!-- 主区与销毁按钮为兄弟节点（行本身无 click）：
+               嵌套可点 + .stop 在笔端派发不可靠，点 × 会落成切会话 -->
+          <div class="c-main" @click="onPickSession(h)">
+            <div class="c-body">
+              <div class="c-name-row">
+                <div v-if="sessBackendLabel(h)" :class="sessBackendClass(h)">
+                  <text class="c-be-txt">{{ sessBackendLabel(h) }}</text>
+                </div>
+                <text class="c-name">{{ sessTitle(h) }}</text>
+                <div v-if="sessUnread(h) > 0" class="c-badge">
+                  <text class="c-badge-txt">{{ sessUnread(h) > 99 ? '99+' : sessUnread(h) }}</text>
+                </div>
+                <text v-else-if="sessTime(h)" class="c-time">{{ sessTime(h) }}</text>
               </div>
-              <text class="c-name">{{ sessTitle(h) }}</text>
-              <div v-if="sessUnread(h) > 0" class="c-badge">
-                <text class="c-badge-txt">{{ sessUnread(h) > 99 ? '99+' : sessUnread(h) }}</text>
+              <div class="c-sum-row">
+                <text class="c-summary">{{ sessSummary(h) }}</text>
+                <text v-if="sessRunning(h)" class="c-run">● 运行中</text>
               </div>
-              <text v-else-if="sessTime(h)" class="c-time">{{ sessTime(h) }}</text>
-              <!-- 行内销毁：@click.stop 必须放 div 上（text 上的点击派发不可靠，
-                   点 × 会落成行点击=切会话）；双击确认防误触 -->
-              <div class="c-row-del" @click.stop="onRowDeleteClick(h)"><text class="c-row-del-txt">×</text></div>
             </div>
-            <div class="c-sum-row">
-              <text class="c-summary">{{ sessSummary(h) }}</text>
-              <text v-if="sessRunning(h)" class="c-run">● 运行中</text>
-            </div>
+          </div>
+          <!-- 3 秒内再点=销毁；armed 态直接变红显示「确认」（toast 抽屉里易被忽略） -->
+          <div class="c-row-del" @click="onRowDeleteClick(h)">
+            <text :class="[isRowDelArmed(h) ? 'c-row-del-txt-armed' : 'c-row-del-txt']">{{ isRowDelArmed(h) ? '确认' : '×' }}</text>
           </div>
         </div>
         <div v-if="rcSessionHistory.length === 0" class="sess-empty">
@@ -319,12 +323,16 @@
                 <text v-if="rcDefaultBackend === b.k" class="chan-mark">● 当前</text>
               </div>
 
-              <!-- OpenClaw 网关：点行 = 连通测试；行内「编辑 / ×」改配置、删网关 -->
+              <!-- OpenClaw 网关：主区点行 = 连通测试；「编辑 / ×」为兄弟节点（嵌套派发不可靠） -->
               <text class="field-label">OpenClaw 网关（点击行测试连通）</text>
-              <div v-for="g in rcGateways" :key="'gwe-' + g.name" class="chan-item" @click="testBackend('openclaw:' + g.name)">
-                <text class="chan-name">{{ g.name }}{{ g.token_tail ? ' ····' + g.token_tail : '' }}</text>
-                <div class="chan-edit" @click.stop="editGateway(g.name)"><text class="chan-edit-txt">编辑</text></div>
-                <div class="chan-del" @click.stop="armDeleteGateway(g.name)"><text class="chan-del-txt">×</text></div>
+              <div v-for="g in rcGateways" :key="'gwe-' + g.name" class="chan-item">
+                <div class="chan-main" @click="testBackend('openclaw:' + g.name)">
+                  <text class="chan-name">{{ g.name }}{{ g.token_tail ? ' ····' + g.token_tail : '' }}</text>
+                </div>
+                <div class="chan-edit" @click="editGateway(g.name)"><text class="chan-edit-txt">编辑</text></div>
+                <div class="chan-del" @click="armDeleteGateway(g.name)">
+                  <text :class="[isGwDelArmed(g.name) ? 'chan-del-txt-armed' : 'chan-del-txt']">{{ isGwDelArmed(g.name) ? '确认' : '×' }}</text>
+                </div>
               </div>
               <div v-if="!rcGateways.length" class="chan-refresh" @click="refreshBackends">
                 <text class="chan-refresh-txt">{{ rcWsConnected ? '拉取网关列表' : '未连接，连上后可配置' }}</text>
@@ -355,17 +363,19 @@
             <div class="set-pane">
               <text class="modal-title">渠道设置</text>
 
-              <!-- 渠道列表：机器默认 + 服务端配置的上游。点行切换，行内「编辑」
-                   改端点/Key（@click.stop 防触发切换）；下面可新增/删除渠道 -->
+              <!-- 渠道列表：机器默认 + 服务端配置的上游。主区点行切换，
+                   「编辑」为兄弟节点（嵌套派发不可靠）；下面可新增/删除渠道 -->
               <text class="field-label">模型渠道（点击切换）</text>
               <div class="chan-item" @click="applyChannel('')">
                 <text class="chan-name">机器默认（继承服务端）</text>
                 <text v-if="!rcChannel" class="chan-mark">● 当前</text>
               </div>
-              <div v-for="ch in rcChannels" :key="'ch-' + ch.name" class="chan-item" @click="applyChannel(ch.name)">
-                <text class="chan-name">{{ ch.label }}{{ ch.key_tail ? ' ····' + ch.key_tail : '' }}</text>
-                <div class="chan-edit" @click.stop="editChannel(ch.name)"><text class="chan-edit-txt">编辑</text></div>
-                <text v-if="rcChannel === ch.name" class="chan-mark">● 当前</text>
+              <div v-for="ch in rcChannels" :key="'ch-' + ch.name" class="chan-item">
+                <div class="chan-main" @click="applyChannel(ch.name)">
+                  <text class="chan-name">{{ ch.label }}{{ ch.key_tail ? ' ····' + ch.key_tail : '' }}</text>
+                  <text v-if="rcChannel === ch.name" class="chan-mark">● 当前</text>
+                </div>
+                <div class="chan-edit" @click="editChannel(ch.name)"><text class="chan-edit-txt">编辑</text></div>
               </div>
               <div v-if="!rcChannels.length" class="chan-refresh" @click="refreshChannels">
                 <text class="chan-refresh-txt">{{ rcWsConnected ? '拉取渠道列表' : '未连接，连上后可拉取' }}</text>
@@ -504,6 +514,8 @@ export default {
       rcChannels: [],
       // 新会话后端选择浮层（抽屉内 absolute 层）：openclaw 网关列表来自 backends.list
       sessNewSheet: false,
+      rowDelArm: null, // 会话行 × 的待确认状态 {sid, ts}（进 data 驱动按钮态渲染）
+      gwDelArm: null, // 网关行 × 的待确认状态 {name, ts}
       rcGateways: [],
       // 环境设置（backends.list / backends.save）：本机 CLI 路径 + 默认后端
       rcClaudeBin: '',
@@ -1111,18 +1123,28 @@ export default {
       this.streamingMsg = null;
       this.turnRunning = false;
     },
-    // 抽屉行内 ×：3 秒内连点两次才真正销毁（笔上无确认弹窗，双击防误触）
+    // 抽屉行内 ×：3 秒内连点两次才真正销毁（armed 态按钮自身变红显示「确认」，
+    // toast 在抽屉场景易被忽略；rowDelArm 进 data 才能驱动重渲染）
+    isRowDelArmed: function (sid) {
+      var arm = this.rowDelArm;
+      return !!(arm && arm.sid === sid);
+    },
     onRowDeleteClick: function (sid) {
       if (!sid) return;
       if (!this.rcWsConnected) { this.rcToast('销毁需要先连接服务器'); return; }
-      var arm = this._rowDelArm;
+      var arm = this.rowDelArm;
       var t = Date.now();
       if (arm && arm.sid === sid && t - arm.ts < 3000) {
-        this._rowDelArm = null;
+        this.rowDelArm = null;
+        if (this._rowDelArmTimer) { clearTimeout(this._rowDelArmTimer); this._rowDelArmTimer = null; }
         this.rcSend('drop_session', { session_id: sid }); // 服务端删 turnlog/sess.json，回帧触发清理
       } else {
-        this._rowDelArm = { sid: sid, ts: t };
-        this.rcToast('再点一次 × 确认销毁（云端记录一并删除）');
+        this.rowDelArm = { sid: sid, ts: t };
+        if (this._rowDelArmTimer) clearTimeout(this._rowDelArmTimer);
+        this._rowDelArmTimer = setTimeout(() => {
+          this.rowDelArm = null;
+          this._rowDelArmTimer = null;
+        }, 3000);
       }
     },
     // 销毁后的本地清理：出列表、删状态、清本地分片仓；销毁的是当前会话则清空视图
@@ -1568,16 +1590,25 @@ export default {
     },
     // 行内 ×：3 秒内连点两次确认（同会话列表删除的防误触策略）
     armDeleteGateway: function (name) {
-      var arm = this._gwDelArm;
+      var arm = this.gwDelArm;
       var t = Date.now();
       if (arm && arm.name === name && t - arm.ts < 3000) {
-        this._gwDelArm = null;
+        this.gwDelArm = null;
+        if (this._gwDelArmTimer) { clearTimeout(this._gwDelArmTimer); this._gwDelArmTimer = null; }
         var list = this.gatewayListPayload().filter(function (x) { return x.name !== name; });
         this.rcSend('backends.save', { gateways: list });
       } else {
-        this._gwDelArm = { name: name, ts: t };
-        this.rcToast('再点一次 × 确认删除网关「' + name + '」');
+        this.gwDelArm = { name: name, ts: t };
+        if (this._gwDelArmTimer) clearTimeout(this._gwDelArmTimer);
+        this._gwDelArmTimer = setTimeout(() => {
+          this.gwDelArm = null;
+          this._gwDelArmTimer = null;
+        }, 3000);
       }
+    },
+    isGwDelArmed: function (name) {
+      var arm = this.gwDelArm;
+      return !!(arm && arm.name === name);
     },
     // ===== 渠道管理（上游端点 + API Key，服务端持久化到 config.json）=====
     // 键盘逐项输入一串字段；任一步取消（键盘返回 null）即整体放弃
@@ -2670,10 +2701,12 @@ export default {
 .side-btn-ghost { width: 56px; background-color: #2c2a27; }
 .side-btn-txt { color: #f0eee8; font-size: 12px; font-weight: 600; }
 .session-scroller { flex: 1; min-height: 0; }
-.c-item { flex-direction: row; align-items: center; padding-left: 10px; padding-right: 10px; height: 54px; border-bottom-width: 1px; border-bottom-color: #2b2926; }
-.c-row-del { margin-left: 6px; padding: 5px 8px; }
+.c-item { flex-direction: row; align-items: center; height: 54px; border-bottom-width: 1px; border-bottom-color: #2b2926; }
+.c-main { flex: 1; flex-direction: row; align-items: center; padding-left: 10px; min-width: 0; }
+.c-row-del { width: 44px; height: 54px; align-items: center; justify-content: center; }
 .c-row-del:active { opacity: 0.5; }
 .c-row-del-txt { color: #6b675f; font-size: 15px; }
+.c-row-del-txt-armed { color: #e5484d; font-size: 12px; }
 .new-sheet { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background-color: #232220; flex-direction: column; padding: 10px; }
 .new-sheet-title { color: #a8a29a; font-size: 12px; padding: 4px 2px 10px 2px; }
 .new-sheet-row { height: 58px; justify-content: center; padding-left: 10px; padding-right: 10px; border-bottom-width: 1px; border-bottom-color: #2b2926; }
@@ -2683,7 +2716,7 @@ export default {
 .new-sheet-sub { color: #78716c; font-size: 11px; margin-top: 3px; lines: 1; text-overflow: ellipsis; }
 .new-sheet-cancel { align-items: center; border-bottom-width: 0; }
 .new-sheet-cancel .new-sheet-name { color: #a8a29a; font-weight: 400; }
-.c-item:active { background-color: #2c2a27; }
+.c-main:active { background-color: #2c2a27; }
 .c-active { background-color: #2c2a27; border-left-width: 3px; border-left-color: #d97757; }
 .c-body { flex: 1; min-width: 0; }
 .c-name { color: #e8e6e0; font-size: 13px; lines: 1; text-overflow: ellipsis; flex: 1; }
@@ -2827,12 +2860,15 @@ export default {
 .chan-item:active { background-color: #332f2a; }
 .chan-name { color: #e8e6e0; font-size: 13px; lines: 1; text-overflow: ellipsis; flex: 1; margin-right: 8px; }
 .chan-mark { color: #7bc96f; font-size: 11px; font-weight: 600; }
-.chan-edit { margin-left: 8px; padding-left: 10px; padding-top: 6px; padding-bottom: 6px; }
+.chan-main { flex: 1; flex-direction: row; align-items: center; min-width: 0; }
+.chan-main:active { background-color: #2c2a27; }
+.chan-edit { margin-left: 8px; padding-left: 10px; padding-top: 6px; padding-bottom: 6px; padding-right: 4px; align-items: center; }
 .chan-edit:active { opacity: 0.5; }
 .chan-edit-txt { color: #82b8c9; font-size: 11px; }
-.chan-del { margin-left: 4px; padding: 6px 2px 6px 8px; }
+.chan-del { margin-left: 4px; padding: 6px 2px 6px 8px; align-items: center; }
 .chan-del:active { opacity: 0.5; }
 .chan-del-txt { color: #6b675f; font-size: 14px; }
+.chan-del-txt-armed { color: #e5484d; font-size: 11px; }
 .chan-refresh { height: 36px; border-width: 1px; border-color: #3a3833; border-radius: 8px; justify-content: center; align-items: center; margin-bottom: 8px; }
 .chan-refresh-txt { color: #87837b; font-size: 12px; }
 /* 测试结果（独立于 set-hint 的着色行） */
