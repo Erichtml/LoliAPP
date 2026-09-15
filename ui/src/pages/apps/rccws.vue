@@ -1977,6 +1977,24 @@ export default {
       }
       this.rcSessionHistory = merged.slice(0, 30);
       this.saveRccwsSettings();
+      // 服务端清单是权威：rcSessState 里不在清单上的孤儿条目（远端已 drop 的
+      // 会话/测试探针——后台引擎给它们的 final 记过未读）没有任何路径能清，
+      // rail 未读角标会永远挂着「1」。剪掉：超过 10 分钟没动静且不在清单 =
+      // 真孤儿（刚本地新建还没上清单的会话有 lastTime 保护，不误杀）
+      var liveIds = {};
+      for (var q = 0; q < ids.length; q++) liveIds[ids[q]] = 1;
+      var staleCut = Date.now() - 10 * 60 * 1000;
+      var stPrune = Object.assign({}, this.rcSessState);
+      var pruned = false;
+      Object.keys(stPrune).forEach(function (k) {
+        var ent = stPrune[k] || {};
+        if (!liveIds[k] && k !== this.rcSessionId
+            && (Number(ent.lastTime) || 0) < staleCut) {
+          delete stPrune[k];
+          pruned = true;
+        }
+      }, this);
+      if (pruned) { this.rcSessState = stPrune; this.saveSessState(); }
       // 用服务端 turn_active 同步「运行中」、turn_log 首条用户消息补标题、
       // last_turn_at 跨客户端推导「跑完未读」（其它客户端的会话帧不发到本连接，
       // 只有 sessions.list 能感知它们）
