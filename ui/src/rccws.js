@@ -703,11 +703,17 @@ const rccwsMixin = {
     },
 
     _handleBgStateChange: function (payload) {
+      var wasConn = this.rcWsConnected;
       if (payload.connected !== undefined) {
         this.rcWsConnected = payload.connected;
         this.rcWsState = payload.state || (payload.connected ? 'connected' : 'reconnecting');
       }
       if (payload.statusMessage !== undefined) this.rcStatusMessage = payload.statusMessage || '';
+      // 后台引擎的连接恢复（含页面打开时引擎已连着的首推）：备注待发队列
+      // 要在这里冲——这条路径不走 onRccwsConnected（连接不归页面持有）
+      if (payload.connected === true && !wasConn && this._rcDrainRemarkQ) {
+        try { this._rcDrainRemarkQ(); } catch (e) {}
+      }
     },
 
     // ===== 实时记录器（页面侧）：非当前会话内容帧实时落仓 + 水位维护 =====

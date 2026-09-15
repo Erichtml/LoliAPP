@@ -947,6 +947,7 @@ export default {
     // ===== 连接生命周期回调（mixin 调用）=====
     onRccwsConnected: function () {
       this._rcLiveInit();
+      this._rcDrainRemarkQ(); // 断线期间改过的备注先补传（要赶在对表之前）
       if (this.rcSessionId) {
         // 连接/重连不动本地消息区；万一当前是空的（页面重建后还没载入），
         // 先把本地历史补上屏，再等服务端增量同步 —— 不会清掉已有内容
@@ -1159,6 +1160,7 @@ export default {
     // 销毁后的本地清理：出列表、删状态、清本地分片仓；销毁的是当前会话则清空视图
     forgetSession: function (sid) {
       if (!sid) return;
+      if (this._rcRemarkQ) delete this._rcRemarkQ[sid]; // 会话没了，待传备注作废
       try { rcMsgClear(this.$rccwsDbase, sid); } catch (e) {}
       try { delete this.rcSessState[sid]; } catch (e) {}
       try { this.$rccwsDbase.write(RCCWS_SESS_STATE_KEY, this.rcSessState); } catch (e) {}
@@ -1221,8 +1223,25 @@ export default {
         if (val === undefined || val === null) return;
         var text = rcString(val).trim().slice(0, 30);
         self.setSessState(sid, { remark: text });
+        self._rcSyncRemark(sid, text); // 上云（跨设备）；断线进待发队列
         self.rcToast(text ? '已设置备注' : '已清除备注');
       });
+    },
+    // 备注上云：本地已先改好，这里只管送达。发不出去（断线/引擎未连）
+    // 记待发队列，重连时冲——否则服务端旧值会在下次对表时把本地新值冲掉
+    _rcSyncRemark: function (sid, text) {
+      if (!sid) return;
+      if (!this.rcSend('session.remark', { session_id: sid, remark: text })) {
+        if (!this._rcRemarkQ) this._rcRemarkQ = {};
+        this._rcRemarkQ[sid] = text;
+      }
+    },
+    // 冲待发队列（发失败会自动回队列，可安全重入）
+    _rcDrainRemarkQ: function () {
+      if (!this._rcRemarkQ) return;
+      var rq = this._rcRemarkQ;
+      this._rcRemarkQ = {};
+      for (var rsid in rq) this._rcSyncRemark(rsid, rq[rsid]);
     },
     // 抽屉头部「备注」按钮：作用于当前会话
     onRemarkClick: function () {
@@ -1910,6 +1929,7 @@ export default {
           break;
         case 'send_ack': break; // send 已受理（echo 立即清定时器；final 另行到达）
         case 'stop_ack': break;    // stop 回执：同上
+        case 'session_remark': break; // 备注上云回执（echo 已清，无额外动作）
         case 'permission_ack':     // set_permission 回执：按 CLI 实际值同步开关
           this.autoAllowPermissions = frame.mode === 'bypassPermissions';
           this.saveRccwsSettings();
@@ -2008,6 +2028,11 @@ export default {
       // 用服务端 turn_active 同步「运行中」、turn_log 首条用户消息补标题、
       // last_turn_at 跨客户端推导「跑完未读」（其它客户端的会话帧不发到本连接，
       // 只有 sessions.list 能感知它们）
+      // 存量备注迁移（一次性）：备注上云之前本地已有一批备注、服务端全空，
+      // 直接按服务端权威回填会把它们全清掉。首次对表：本地有而服务端空的
+      // 逐个上传；全部发出（队列清空）才落迁移标记，之后 last-write-wins
+      var remarkMig = false;
+      try { remarkMig = this.$rccwsDbase.read('rccws_remark_migrated') === true; } catch (e) {}
       for (var k = 0; k < list.length; k++) {
         var it = list[k];
         if (typeof it === 'string' || !it || it.queued) continue;
@@ -2023,6 +2048,16 @@ export default {
         }
         var cur = this.rcSessState[sidK] || {};
         var patch = {};
+        // 备注跨设备回填：服务端 sess.json 是权威（别的端改的）。有待传
+        // 本地版（断线窗口改的）的会话跳过——先传再对表，顺序在重连冲队列
+        var srvRemark = rcString(it.remark);
+        if (!remarkMig && it.remark !== undefined && srvRemark === '' && rcString(cur.remark || '')) {
+          this._rcSyncRemark(sidK, rcString(cur.remark));
+        } else if (it.remark !== undefined
+            && !(this._rcRemarkQ && this._rcRemarkQ[sidK] !== undefined)
+            && rcString(cur.remark || '') !== srvRemark) {
+          patch.remark = srvRemark;
+        }
         if (this.sessRunning(sidK) !== isRun) {
           patch.running = isRun;
           // 当前会话对账回写视图：切回时本地恢复的 running 若已失真（重连
@@ -2054,9 +2089,14 @@ export default {
           if (srvTurn !== knownTurn) patch.lastTurn = srvTurn;
         }
         if (patch.running !== undefined || patch.title !== undefined || patch.lastTurn !== undefined
-            || patch.backend !== undefined) {
+            || patch.backend !== undefined || patch.remark !== undefined) {
           this.setSessState(sidK, patch, false, bump);
         }
+      }
+      // 迁移完成判定：所有存量都已发出（队列空）才落标记；还有压在队列里的
+      // 说明连接不可用，下次对表重来
+      if (!remarkMig && !(this._rcRemarkQ && Object.keys(this._rcRemarkQ).length)) {
+        try { this.$rccwsDbase.write('rccws_remark_migrated', true); } catch (e) {}
       }
       if (!silent) this.rcToast('拉取到 ' + ids.length + ' 个活跃会话');
     },
@@ -2704,6 +2744,8 @@ export default {
       // 不 return，后续特定 code 的处理照常。已有专门分支的 code 跳过，
       // 避免双重提示
       var handledCodes = { busy: 1, bg_disconnected: 1, unknown_session: 1, ask_timeout: 1 };
+      // 旧版桥不认识备注上云（升级窗口）：纯本地备注照常用，不必弹错
+      if (code === 'unknown_action' && rcString(frame.action) === 'session.remark') return;
       if (this.showSettings && !handledCodes[code]) this.rcToast('[' + (code || 'unknown') + '] ' + message);
       // ask 相关错误：把对应卡片标记为失效，避免按钮还挂着
       var askId = rcString(frame.ask_id);
