@@ -1874,7 +1874,45 @@ export const qqbotMixin = {
       } else if (typeof d.push_list === 'string') {
         this.relayPushList = d.push_list.split(',').map(function (x) { return x.trim(); }).filter(Boolean);
       }
+      // 名单会话末条摘要：被关推送的会话没有新消息推进列表，本地清空后
+      // 条目（灰点+末条预览）只能靠这里补回
+      if (Array.isArray(d.chats) && d.chats.length) {
+        for (var ci = 0; ci < d.chats.length; ci++) {
+          try { this.upsertRuleChatEntry(d.chats[ci]); } catch (e) {}
+        }
+        try { this.saveChatListToDB(); } catch (e) {}
+      }
       this.saveRelayPushRule();
+    },
+
+    upsertRuleChatEntry: function (c) {
+      if (!c || !c.chat_type || !c.chat_id) return;
+      var type = c.chat_type === 'group' ? 'group' : 'private';
+      var id = String(c.chat_id);
+      var opts = {
+        lastMsg: c.text_preview || '',
+        lastTime: Number(c.timestamp) || 0
+      };
+      var name = this.lookupChatName(type, id);
+      if (name) opts.name = name;
+      this.updateChatEntry(type, id, opts);
+    },
+
+    lookupChatName: function (type, id) {
+      try {
+        var lists = type === 'group' ? this.groupList : this.friendList;
+        if (lists && lists.length) {
+          for (var i = 0; i < lists.length; i++) {
+            var it = lists[i] || {};
+            if (type === 'group') {
+              if (String(it.group_id) === String(id)) return it.group_name || null;
+            } else if (String(it.user_id) === String(id)) {
+              return it.remark || it.nickname || null;
+            }
+          }
+        }
+      } catch (e) {}
+      return null;
     },
 
     handleRelayMessage: function (data) {
