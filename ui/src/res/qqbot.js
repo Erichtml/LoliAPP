@@ -1042,6 +1042,16 @@ export const qqbotMixin = {
         var groups = this.$qqDbase.read('ob_bg_groups');
         if (Array.isArray(groups)) this.groupList = groups;
 
+        // 推送规则（灰点角标数据）：优先前台库；页面同时持有后台库句柄时兜底读后台库
+        var pushRule = this.$qqDbase.read('ob_relay_push_rule');
+        if (!pushRule && this.$qqBgDbase && this.$qqBgDbase.read) {
+          pushRule = this.$qqBgDbase.read('ob_relay_push_rule');
+        }
+        if (pushRule && pushRule.mode) {
+          this.relayPushMode = String(pushRule.mode);
+          this.relayPushList = Array.isArray(pushRule.list) ? pushRule.list.map(String) : [];
+        }
+
         if (this.currentChat) {
           var key = this.currentChat.type + '_' + this.currentChat.id;
           this.messageStore[key] = this.loadMessagesFromDB(this.currentChat.type, this.currentChat.id);
@@ -3313,6 +3323,7 @@ export const qqBgMixin = {
           try {
             this.qqBgWs.send(JSON.stringify({ action: 'get_friend_list', echo: 'e_friends' }));
             this.qqBgWs.send(JSON.stringify({ action: 'get_group_list', echo: 'e_groups' }));
+            this.qqBgWs.send(JSON.stringify({ action: '_relay_push', op: 'list', echo: '_relay_push_list' }));
           } catch(e) {}
         }
         this.syncQQBgState();
@@ -3329,6 +3340,14 @@ export const qqBgMixin = {
         this.flushBgMsgBuffer();
         this._resetQQBgLoopTimers();
         this._pushStateToFg();
+        // 重拉 relay 推送规则：连接由后台持有时，规则只落在后台库里，
+        // 前台挂载读自己的库读不到（灰点角标消失根因）。重发一次让
+        // 响应走 _qqFgActive 分支回传前台。
+        if (this.qqBgWs && this.qqBgConnected) {
+          try {
+            this.qqBgWs.send(JSON.stringify({ action: '_relay_push', op: 'list', echo: '_relay_push_list' }));
+          } catch(e) {}
+        }
       } else if (payload.action === 'fg_closed') {
         this._qqFgActive = false;
         this._resetQQBgLoopTimers();
