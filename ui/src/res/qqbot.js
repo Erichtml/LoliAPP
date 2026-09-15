@@ -1085,7 +1085,25 @@ export const qqbotMixin = {
           }
         }
 
-        if (!isDup) {
+        // 自己发的消息经 relay 回环：send_ack 可能比回流晚到（换 NapCat 版本后
+        // 实测回流先回），本地 sending 条目 msgId 还是 null 查重不中。这里直接
+        // 把回流的 msgId/时间并进 sending 条目，不再多推一条气泡
+        var mergedPending = false;
+        if (!isDup && msg.isSelf && msg.msgId) {
+          for (var si = msgArray.length - 1; si >= Math.max(0, msgArray.length - 20); si--) {
+            var pm = msgArray[si];
+            if (pm && pm.sendStatus === 'sending' && String(pm.text || '') === String(msg.text || '')) {
+              pm.msgId = msg.msgId;
+              if (msg.time) pm.time = msg.time;
+              pm.sendStatus = 'sent';
+              mergedPending = true;
+              break;
+            }
+          }
+          if (mergedPending) this.saveChatMessagesToDB(chatType, chatId);
+        }
+
+        if (!isDup && !mergedPending) {
           msgArray.push(msg);
         }
 
@@ -1990,6 +2008,13 @@ export const qqbotMixin = {
         var seen = this._seenKeysFor(chatType + '_' + chatId, msgArray);
         var dupKey = time + '|' + senderId + '|' + textPreview;
         var exists = !!seen[dupKey];
+        if (!exists && msgData.message_id !== undefined && msgData.message_id !== null) {
+          // 笔与服务器时钟差 ≥1s 时 time 键对不上：同 msgId 兜底判重，
+          // 防止刚发的消息在 _relay_history/回放里再叠一条
+          for (var ri = msgArray.length - 1; ri >= Math.max(0, msgArray.length - 50); ri--) {
+            if (msgArray[ri] && String(msgArray[ri].msgId || '') === String(msgData.message_id)) { exists = true; break; }
+          }
+        }
 
         if (!exists) {
           seen[dupKey] = true;
@@ -2748,6 +2773,29 @@ export const qqbotMixin = {
       };
 
       var msgArray = this.getMessagesArray(chatType, chatId);
+      // fg 直连模式同因修复合并：回流先到时把 msgId 并进本地 sending 条目
+      // （processedMsgIds 只有回执先到时才有键，挡不住回流先到的顺序）
+      if (isSelf && msgObj.msgId) {
+        var mergedSend = false;
+        for (var si = msgArray.length - 1; si >= Math.max(0, msgArray.length - 20); si--) {
+          var sm = msgArray[si];
+          if (sm && sm.sendStatus === 'sending' && String(sm.text || '') === textPreview) {
+            sm.msgId = msgObj.msgId;
+            if (time) sm.time = time;
+            sm.sendStatus = 'sent';
+            mergedSend = true;
+            break;
+          }
+        }
+        if (mergedSend) {
+          this.processedMsgIds[msgObj.msgId] = true;
+          this.saveChatMessagesToDB(chatType, chatId);
+          if (this.currentChat && String(this.currentChat.id) === chatId && this.currentChat.type === chatType) {
+            this.messages = msgArray;
+          }
+          return;
+        }
+      }
       msgArray.push(msgObj);
       this._seenKeysFor(chatType + '_' + chatId, msgArray)[time + '|' + senderId + '|' + textPreview] = true;
       this.saveChatMessagesToDB(chatType, chatId);
@@ -2815,6 +2863,15 @@ export const qqbotMixin = {
         item.senderName = this.selfNick || item.senderName || this.selfId || 'Me';
         item.senderId = String(this.selfId || item.senderId || '');
         msgArray.splice(i, 1, item);
+        // 回执比回流晚到、且文本比对没并中（CQ 格式差异）时，回流那条同 msgId
+        // 气泡已经先入列了：这里兜底删掉，保证一条消息只有一个气泡
+        if (messageId) {
+          for (var di = msgArray.length - 1; di >= Math.max(0, msgArray.length - 50); di--) {
+            if (di !== i && msgArray[di] && String(msgArray[di].msgId || '') === messageId) {
+              msgArray.splice(di, 1);
+            }
+          }
+        }
         this.saveChatMessagesToDB(pending.chatType, pending.chatId);
         if (this.currentChat && String(this.currentChat.id) === String(pending.chatId) && this.currentChat.type === pending.chatType) {
           this.messages = msgArray;
