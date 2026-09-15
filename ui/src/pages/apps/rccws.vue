@@ -1072,7 +1072,11 @@ export default {
       // 关键：流式块/轮次状态是「当前会话」的，切走必须一起清——
       // 否则新会话的 delta 会追加进旧会话的游离消息对象，两轮正文串页
       this.streamingMsg = null;
-      this.turnRunning = false; // 还在跑的会话由广播帧实时把 running 置回
+      // 切走清的是视图状态；切回的目标若上一轮还在跑，停止按钮要立即回来。
+      // 真相源 = 按会话的 running 标记（非当前帧 syncSessStateFromFrame /
+      // 服务端清单 onSessionsList 实时维护）。旧注释「由广播帧置回」从未
+      // 成立：内容帧不写 turnRunning，本地秒开路径也收不到 ready.turn_active
+      this.turnRunning = this.sessRunning(sid);
       this.rcSessionId = sid;
       this.rememberSession(sid);
       this._notifyBgEngine('set_active', { sid: sid }); // 同上：前台正看这个会话
@@ -2013,7 +2017,20 @@ export default {
         }
         var cur = this.rcSessState[sidK] || {};
         var patch = {};
-        if (this.sessRunning(sidK) !== isRun) patch.running = isRun;
+        if (this.sessRunning(sidK) !== isRun) {
+          patch.running = isRun;
+          // 当前会话对账回写视图：切回时本地恢复的 running 若已失真（重连
+          // 窗口里轮已结束），停止按钮/流式块不能挂着。真还在跑的轮随后
+          // 内容帧会经 _rcAssertTurnLive 自愈，不惧快照时序造成的误降
+          if (sidK === this.rcSessionId) {
+            if (isRun) this.turnRunning = true;
+            else if (this.turnRunning) {
+              this.turnRunning = false;
+              this.sealStreaming();
+              this.insertOpenWorkdiv();
+            }
+          }
+        }
         var srvBackend = rcString(it.backend || '');
         if (srvBackend && srvBackend !== rcString(cur.backend || '')) patch.backend = srvBackend;
         var srvTitle = rcString(it.title);
@@ -2290,6 +2307,7 @@ export default {
     onDelta: function (frame) {
       var text = rcString(frame.text);
       if (!text) return;
+      this._rcAssertTurnLive();
       if (!this.streamingMsg || this.streamingMsg.state === 'done' || this.streamingMsg.state === 'error') {
         this.streamingMsg = this.pushMsg('cc', { text: text, state: 'streaming', meta: '' });
       } else {
@@ -2333,6 +2351,7 @@ export default {
       var mid = rcString(frame.mid);
       var text = rcString(frame.text);
       if (!mid || !text) return;
+      this._rcAssertTurnLive();
       if (rcLiveSeen(this._rcLive, mid)) return;
       var sm = this.streamingMsg;
       if (sm && !sm.mid && (sm.state === 'streaming' || sm.state === 'thinking')) {
@@ -2347,6 +2366,8 @@ export default {
     },
 
     onThinking: function (frame) {
+      // 思考帧是静默期的存活心跳（长思考无 delta 可数分钟）：轮活性判定放最前
+      this._rcAssertTurnLive();
       // 服务端已去重累计，直接显示（不再累加，修"无限增长"）
       var tokens = Number(frame.tokens) || 0;
       if (!this.streamingMsg || this.streamingMsg.state === 'done' || this.streamingMsg.state === 'error') {
@@ -2500,7 +2521,16 @@ export default {
       this.streamingMsg = null;
     },
 
+    // 当前会话收到内容帧 = 轮确认还活着：自愈 turnRunning（切回后首帧、
+    // 对账误降后的复原）。只在跳变时写会话状态，不随帧逐次落盘
+    _rcAssertTurnLive: function () {
+      if (this.turnRunning) return;
+      this.turnRunning = true;
+      this.setSessState(this.rcSessionId, { running: true });
+    },
+
     onToolActivity: function (frame) {
+      this._rcAssertTurnLive();
       this.sealStreaming();
       var brief = rcSummarizeInput(frame.brief);
       var mid = rcString(frame.mid);
