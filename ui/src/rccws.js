@@ -126,11 +126,14 @@ function rcMsgShardKey(sid, index) {
   return RCCWS_MSG_PREFIX + sid + '_p' + index;
 }
 
-// 存前把中间态沉淀为终态：thinking/streaming/loading 无正文的丢，有正文的置 done
+// 存前把中间态沉淀为终态。在飞块（thinking/streaming/loading）一律不落：
+// 半截正文没有 mid、也没有权威文本来源，落盘后永远无法与后来的服务端
+// 权威版对账（前缀容差会把它判成"已有"）；不落则切换回来由广播/replay
+// 续流，边界封口时带 mid 的权威条目自然进仓
 function rcNormalizeMsgForStore(m) {
   var t = rcString(m && m.text);
   var state = m && m.state;
-  if ((state === 'thinking' || state === 'loading') && !t) return null;
+  if (state === 'thinking' || state === 'streaming' || state === 'loading') return null;
   var out = {
     id: m && m.id ? m.id : '',
     role: m && m.role ? m.role : 'sys',
@@ -270,6 +273,7 @@ function rcMsgAppend(dbase, sid, tailShard, messages) {
 // （页面关了）时所有会话都由它记账。切换会话 = 读本地仓，零网络零补推。
 const RCCWS_LOCAL_MID_KEY = 'rccws_local_mid'; // {sid: 最后已记消息 id} 水位表
 const RCCWS_ASK_ANS_KEY = 'rccws_ask_ans';     // {askId: allow|deny|timeout} 提问答复
+const RCCWS_TEXT_FIX_KEY = 'rccws_text_fix';   // {mid: 权威全文} 残缺条目修正层
 
 var rcLiveSeq = 0;
 
@@ -305,8 +309,50 @@ function rcWriteAskAns(dbase, askId, val) {
   } catch (e) {}
 }
 
+function rcReadTextFix(dbase) {
+  try {
+    var m = dbase.read(RCCWS_TEXT_FIX_KEY);
+    return (m && typeof m === 'object' && !Array.isArray(m)) ? m : {};
+  } catch (e) { return {}; }
+}
+
+// mid 同一性修正：流式拼接残缺（断线窗口漏 delta）或服务端 result 与落盘
+// 分歧会产生「同 mid 异文」。权威文本以服务端为准，但分片仓是双记录器
+// （页面渲染路径 / 后台引擎）并发只追加的，不能重写分片——修正落独立映射，
+// 载入/对齐时套用。条目超限按插入序淘汰最老的
+function rcWriteTextFix(dbase, mid, text) {
+  if (!dbase || !mid || !text) return;
+  try {
+    var m = rcReadTextFix(dbase);
+    if (m[mid] === text) return;
+    m[mid] = text;
+    var keys = Object.keys(m);
+    if (keys.length > 120) {
+      for (var i = 0; i < keys.length - 80; i++) delete m[keys[i]];
+    }
+    dbase.write(RCCWS_TEXT_FIX_KEY, m);
+  } catch (e) {}
+}
+
+// 套用修正层（就地改文本）：载入窗口 / 对齐工作副本用
+function rcApplyTextFix(dbase, messages) {
+  if (!dbase || !Array.isArray(messages) || !messages.length) return messages;
+  var m;
+  try { m = rcReadTextFix(dbase); } catch (e) { return messages; }
+  var keys = Object.keys(m);
+  if (!keys.length) return messages;
+  for (var i = 0; i < messages.length; i++) {
+    var e = messages[i];
+    if (e && e.id && m[e.id] && e.text !== m[e.id]
+        && (e.role === 'cc' || e.role === 'user')) {
+      e.text = m[e.id];
+    }
+  }
+  return messages;
+}
+
 function rcLiveNew() {
-  return { bufs: {}, shards: {}, timers: {}, mids: {}, asks: {}, wm: {} };
+  return { bufs: {}, timers: {}, mids: {}, asks: {}, wm: {} };
 }
 
 function rcLiveSeen(live, mid) {
@@ -372,13 +418,13 @@ function rcLiveFlush(live, dbase, sid) {
   live.bufs[sid] = [];
   if (live.timers[sid]) { clearTimeout(live.timers[sid]); live.timers[sid] = null; }
   if (!dbase) return;
-  if (live.shards[sid] === undefined) {
-    try { live.shards[sid] = rcMsgReadWindow(dbase, sid, 1).latestShard; } catch (e) { live.shards[sid] = -1; }
-  }
-  try {
-    var r = rcMsgAppend(dbase, sid, Math.max(0, live.shards[sid]), buf);
-    live.shards[sid] = r.shard;
-  } catch (e) {}
+  // 追加位置以盘上 meta 为准，不信内存缓存：渲染路径（当前会话）与实时
+  // 记录器（非当前/后台引擎）会在同一会话上交替追加，缓存的尾片号会落后。
+  // 按旧尾追加 = 新条目插进旧分片（末条总结跑到旧消息前面），旧片读失败时
+  // 还会整片覆盖丢数据。meta 是小 JSON，每次 flush 重读代价可忽略
+  var tail = -1;
+  try { tail = rcMsgNormalizeMeta(dbase.read(rcMsgMetaKey(sid))).latestShard; } catch (e) {}
+  try { rcMsgAppend(dbase, sid, Math.max(0, tail), buf); } catch (e) {}
 }
 
 function rcLiveFlushAll(live, dbase) {
@@ -439,6 +485,8 @@ function rcStoreAlignMerge(dbase, live, sid, frame) {
   rcLiveFlush(live, dbase, sid);
   var win = rcMsgReadWindow(dbase, sid, 1);
   var local = win.messages || [];
+  // 修正层先套用：本地残缺条目补齐后再对齐，文本比较才在同一基准上
+  rcApplyTextFix(dbase, local);
   var roleOf = function (r) { return r === 'tool' ? 'tool' : (r === 'user' ? 'user' : 'cc'); };
   var keyOf = function (role, text) {
     return role === 'tool' ? rcString(text).split('：')[0].split(':')[0].trim() : rcString(text);
@@ -453,10 +501,21 @@ function rcStoreAlignMerge(dbase, live, sid, frame) {
     if (!text) continue;
     var role = roleOf(item.role);
     var want = keyOf(role, text);
+    var smid = rcString(item.id);
     var found = -1;
     for (var k = p; k < baseLen && k < p + 200; k++) {
       var mk = local[k];
       if (!mk || mk.role !== role) continue;
+      // mid 同一性优先：同 mid = 同一条消息，异文即本地残缺/历史分歧，
+      // 服务端权威文本落修正层纠正（分片不重写，载入时套用）
+      if (smid && mk.id === smid) {
+        if (role !== 'tool' && rcString(mk.text) !== text) {
+          mk.text = text;
+          rcWriteTextFix(dbase, smid, text);
+        }
+        found = k;
+        break;
+      }
       if (keyOf(role, mk.text) === want) { found = k; break; }
       if (role === 'cc' && want.length >= 8) {
         var lt = rcString(mk.text);
@@ -486,8 +545,7 @@ function rcStoreAlignMerge(dbase, live, sid, frame) {
   }
   if (appended.length) {
     try {
-      var r = rcMsgAppend(dbase, sid, Math.max(0, win.endShard), appended);
-      if (live) live.shards[sid] = r.shard;
+      rcMsgAppend(dbase, sid, Math.max(0, win.endShard), appended);
     } catch (e2) {}
   }
   if (live && frame.last_mid) rcLiveNoteMid(dbase, live, sid, String(frame.last_mid));
@@ -1381,10 +1439,14 @@ export {
   rcWriteLocalMid,
   rcReadAskAns,
   rcWriteAskAns,
+  rcReadTextFix,
+  rcWriteTextFix,
+  rcApplyTextFix,
   RCCWS_DB_KEY,
   RCCWS_BG_MODE_KEY,
   RCCWS_MAX_HISTORY,
   RCCWS_SESS_STATE_KEY,
   RCCWS_LOCAL_MID_KEY,
-  RCCWS_ASK_ANS_KEY
+  RCCWS_ASK_ANS_KEY,
+  RCCWS_TEXT_FIX_KEY
 };

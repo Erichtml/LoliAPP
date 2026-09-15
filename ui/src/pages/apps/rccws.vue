@@ -493,6 +493,8 @@ import {
   rcLiveFlushAll,
   rcReadAskAns,
   rcWriteAskAns,
+  rcWriteTextFix,
+  rcApplyTextFix,
   RCCWS_DB_KEY,
   RCCWS_SESS_STATE_KEY
 } from '../../rccws.js';
@@ -1427,6 +1429,9 @@ export default {
         }
         arr.push(x);
       }
+      // 修正层套用：盘上曾落过的残缺条目（漏 delta 的末条总结等）按
+      // mid 换权威全文——分片只追加不重写，修正靠这层映射生效
+      rcApplyTextFix(this.$rccwsDbase, arr);
       this.msgs = arr;
       this.applyCollapseOnLoad();
       return true;
@@ -1440,6 +1445,7 @@ export default {
         return;
       }
       var older = win.messages;
+      rcApplyTextFix(this.$rccwsDbase, older); // 翻页窗口同样套用修正层
       var injected = [];
       for (var i = 0; i < older.length; i++) {
         var m = Object.assign({ id: 'h' + Date.now() + '_' + i, role: 'sys', _saved: true, _collapsed: false, _expanded: false }, older[i]);
@@ -2195,11 +2201,23 @@ export default {
         // 注意：哨兵只认 user/cc——全文本比对是强判据；tool 的 keyOf 只有
         // 工具名（尾部窗口内遍地同名），按名命中纯属误报，缺条会被误拦
         var slRole = roleOf(srvLast.role);
-        var slKey = keyOf(slRole, rcString(srvLast.text));
+        var slText = rcString(srvLast.text);
+        var slKey = keyOf(slRole, slText);
+        var slMid = rcString(srvLast.id);
         var sentHit = -1;
         for (var t0 = baseLen - 1; t0 >= 0 && t0 >= baseLen - 40; t0--) {
           var mt = local[t0];
           if (!mt || mt.role !== slRole) continue;
+          // mid 同一性：同 id 异文先纠正再判命中（哨兵命中=整段跳过，
+          // 不纠的话残缺的末条总结永远停在本地版本上）
+          if (slMid && mt.id === slMid) {
+            sentHit = t0;
+            if (rcString(mt.text) !== slText) {
+              mt.text = slText;
+              rcWriteTextFix(this.$rccwsDbase, slMid, slText);
+            }
+            break;
+          }
           var mtKey = keyOf(mt.role, mt.text);
           if (mtKey === slKey) { sentHit = t0; break; }
           // 生成中断线重连：本地冻结的流式块是服务端边界文本的超集（前缀）
@@ -2236,9 +2254,21 @@ export default {
         var want = keyOf(role, text);
         // 从上次对齐位置向后找一小窗：找到 = 本地已有，消费掉；找不到 = 本地缺
         var found = -1;
+        var smid = rcString(item.id);
         for (var k = p; k < baseLen && k < p + 200; k++) {
           var mk = local[k];
           if (!mk || mk.role !== role) continue;
+          // mid 同一性优先：同 mid = 同一条消息，异文即本地残缺/服务端
+          // result 分歧——权威文本就地替换并落修正层（前缀容差会把残缺
+          // 前缀判成"已有"，永远不纠，必须走 id 判）
+          if (smid && mk.id === smid) {
+            found = k;
+            if (role !== 'tool' && rcString(mk.text) !== text) {
+              mk.text = text;
+              rcWriteTextFix(this.$rccwsDbase, smid, text);
+            }
+            break;
+          }
           if (keyOf(role, mk.text) === want) { found = k; break; }
           // 前缀容差（生成中断线重连）：本地冻结的流式块包含 flush 之后继续
           // 收到的 delta，是服务端边界文本的超集；反向是漏了尾段 delta。
@@ -2549,8 +2579,16 @@ export default {
       var fmid = rcString(frame.mid);
       if (fmid) this._rcNoteMid(fsid, fmid);
       if (this.streamingMsg) {
-        // 正文已按 delta 分块展示：只收尾当前块，不再用整轮 result 覆盖（会重复）
-        if (!this.streamingMsg.text) this.streamingMsg.text = text; // 纯思考块没等到正文：回填结果
+        // 权威收口：final.text 与 turnlog 同 mid 条目同源，是服务端权威全文；
+        // 纯文本轮没有 cc_msg 兜底，final 是末条总结唯一的权威载体。delta
+        // 拼接若在断线窗口漏过帧就是残缺前缀——本地是权威文本前缀时采信
+        // 服务端全文（非前缀的分歧无法安全裁决，保留本地，交给对齐层按
+        // mid 同一性纠正）；已落过盘的残缺版由修正层在载入时纠正
+        var smText = rcString(this.streamingMsg.text);
+        if (text && text !== smText && text.slice(0, smText.length) === smText) {
+          if (fmid) rcWriteTextFix(this.$rccwsDbase, fmid, text);
+          this.streamingMsg.text = text;
+        }
         this.streamingMsg.state = frame.is_error ? 'error' : 'done';
         this.streamingMsg.meta = this.fmtUsage(frame);
         if (!this.streamingMsg.mid && fmid) this.streamingMsg.mid = fmid;
