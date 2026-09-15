@@ -614,6 +614,9 @@ const rccwsMixin = {
       // 连接在引擎手里也不影响对表：一次性增量同步（接管当前会话 + 补齐
       // 各会话水位之后的离线内容），之后靠转发帧实时记账，切换零网络
       if (this.rcSessionId) {
+        // 重开页面直接恢复上次会话：这也是"正在看的会话"，引擎别把它的
+        // 完成/提问推桌面（否则 set_active 空档里条条都当别的会话推通知）
+        this._notifyBgEngine('set_active', { sid: this.rcSessionId });
         this._rcLiveInit();
         this.rcSend('sessions.sync', { marks: this._rcMidMap(), attach: this.rcSessionId });
       }

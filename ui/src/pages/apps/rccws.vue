@@ -633,6 +633,9 @@ export default {
       // 页面重开：先把本地历史上屏（服务端 resume 的补推由 onHistory 去重合并）
       if (self.rcSessionId) {
         if (self.loadLocalMessages(self.rcSessionId)) self.scrollBottom();
+        // 恢复即进入该会话：关页期间引擎攒的未读在这里清掉，
+        // 否则 rail 角标一直挂着"没有新消息却显示 1"
+        self.markSessRead(self.rcSessionId);
       }
       if (self.rcToken && self.rcWsUrl) {
         self.showSettings = false;
