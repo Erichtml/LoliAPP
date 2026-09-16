@@ -1050,6 +1050,8 @@ export const qqbotMixin = {
         if (pushRule && pushRule.mode) {
           this.relayPushMode = String(pushRule.mode);
           this.relayPushList = Array.isArray(pushRule.list) ? pushRule.list.map(String) : [];
+          // TODO(debug): 灰点排查临时反馈，定位完删
+          if (this.toast) this.toast('规则缓存: ' + this.relayPushMode + '/' + this.relayPushList.length);
         }
 
         if (this.currentChat) {
@@ -1243,6 +1245,30 @@ export const qqbotMixin = {
           if (message) {
             messages.push(message);
             if (Number((stored[i] && stored[i].schemaVersion) || 0) < QQBOT_MESSAGE_SCHEMA_VERSION) migrated = true;
+          }
+        }
+        // 同 msgId 重复条目清洗（1.14.55 前回流+回执竞态入库的双气泡）：
+        // 保留首条删掉后面重复的，写回让存储自愈，旧的双消息打开即归一
+        if (messages.length > 1) {
+          var seenMsgIds = {};
+          var deduped = null;
+          for (var di = 0; di < messages.length; di++) {
+            var dm = messages[di];
+            var dmid = dm && dm.msgId ? String(dm.msgId) : '';
+            if (!dmid) {
+              if (deduped) deduped.push(dm);
+              continue;
+            }
+            if (seenMsgIds[dmid]) {
+              if (!deduped) deduped = messages.slice(0, di);
+              continue;
+            }
+            seenMsgIds[dmid] = true;
+            if (deduped) deduped.push(dm);
+          }
+          if (deduped) {
+            messages = deduped;
+            migrated = true;
           }
         }
         if (migrated && messages.length > 0) this.$qqDbase.write('ob_msg_' + chatType + '_' + chatId, messages);
@@ -1899,6 +1925,8 @@ export const qqbotMixin = {
           try { this.upsertRuleChatEntry(d.chats[ci]); } catch (e) {}
         }
         try { this.saveChatListToDB(); } catch (e) {}
+        // TODO(debug): 灰点排查临时反馈，定位完删
+        if (this.toast) this.toast('规则同步: ' + d.chats.length + ' 个被关会话补回列表');
       }
       this.saveRelayPushRule();
     },
