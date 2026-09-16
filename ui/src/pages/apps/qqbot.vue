@@ -58,6 +58,9 @@
               <text class="badge-t">{{ pendingAddRequestCount > 99 ? '99+' : pendingAddRequestCount }}</text>
             </div>
           </div>
+          <div v-if="mutedCountInList > 0" class="mute-banner" @click="showMutedOnly = !showMutedOnly">
+            <text class="mute-banner-t">已停推 {{ mutedCountInList }}/{{ chatList.length }} 个会话 · {{ showMutedOnly ? '显示全部' : '只看它们' }}</text>
+          </div>
           <div v-for="(c, i) in filteredChatList" :key="'chat_' + c.type + '_' + c.id"
                :class="['c-item', isCurrent(c) ? 'c-active' : '']"
                @click="selectChat(c)">
@@ -68,6 +71,7 @@
             <div class="c-body">
               <div class="c-row1">
                 <text class="c-name">{{ c.name }}</text>
+                <text v-if="isRelayPushOff(c.type, c.id)" class="c-mute-tag">停推</text>
                 <text class="c-time">{{ fmtTime(c.lastTime) }}</text>
               </div>
               <text class="c-preview">{{ c.lastMsg || ' ' }}</text>
@@ -807,6 +811,7 @@ export default {
     return {
       showSettings: false,
       searchText: '',
+      showMutedOnly: false,
       showAddCard: false,
       settingsTab: 'custom',
       relayKey: '',
@@ -909,10 +914,28 @@ export default {
     isSearching: function () {
       return String(this.searchText || '').trim().length > 0;
     },
+    // 会话列表里命中推送黑名单的条数（角标/停推标签的渲染依据）
+    mutedCountInList: function () {
+      if (String(this.relayPushMode) !== 'blacklist') return 0;
+      var list = this.relayPushList || [];
+      var n = 0;
+      for (var i = 0; i < this.chatList.length; i++) {
+        var c = this.chatList[i];
+        if (c && list.indexOf((c.type === 'group' ? 'g' : 'p') + String(c.id)) >= 0) n++;
+      }
+      return n;
+    },
     filteredChatList: function () {
+      var list = this.chatList;
+      if (this.showMutedOnly && String(this.relayPushMode) === 'blacklist') {
+        var pl = this.relayPushList || [];
+        list = list.filter(function (c) {
+          return !!(c && pl.indexOf((c.type === 'group' ? 'g' : 'p') + String(c.id)) >= 0);
+        });
+      }
       var kw = String(this.searchText || '').trim().toLowerCase();
-      if (!kw) return this.chatList;
-      return this.chatList.filter(function (c) {
+      if (!kw) return list;
+      return list.filter(function (c) {
         var name = String((c && c.name) || '').toLowerCase();
         var id = String((c && c.id) || '');
         return name.indexOf(kw) >= 0 || id.indexOf(kw) >= 0;
@@ -3740,6 +3763,9 @@ export default {
 <
 /* ========== qqbot 独有 ========== */
 .c-push-off-dot { position: absolute; bottom: -1px; right: -1px; width: 12px; height: 12px; border-radius: 6px; background-color: #9aa0a8; border-width: 2px; border-color: #1b1d22; }
+.mute-banner { flex-direction: row; align-items: center; margin: 6px 12px; padding: 6px 10px; background-color: #22252b; border-radius: 8px; }
+.mute-banner-t { color: #9aa0a8; font-size: 11px; }
+.c-mute-tag { color: #c3cad3; font-size: 9px; background-color: #333941; border-radius: 4px; padding: 1px 4px; margin-right: 4px; }
 .msg-role-badge { font-size: 9px; padding: 1px 5px; border-radius: 6px; margin-left: 5px; font-weight: 600; }
 .msg-role-owner { color: #422006; background-color: #f59e0b; }
 .msg-role-admin { color: #052e16; background-color: #4ade80; }
