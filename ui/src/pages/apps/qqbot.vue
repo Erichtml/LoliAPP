@@ -3762,7 +3762,9 @@ export default {
 }
 <
 /* ========== qqbot 独有 ========== */
-.c-push-off-dot { position: absolute; bottom: -1px; right: -1px; width: 12px; height: 12px; border-radius: 6px; background-color: #9aa0a8; border-width: 2px; border-color: #1b1d22; }
+/* 角标定位对齐本页 rail 头像的 status-dot（0px 偏移+无边框，实测可见）；
+   负偏移(bottom/right:-1px)+2px border 的写法在本框架不渲染 */
+.c-push-off-dot { position: absolute; bottom: 0px; right: 0px; width: 12px; height: 12px; border-radius: 6px; background-color: #9aa0a8; border-width: 0px; border-color: transparent; }
 .mute-banner { flex-direction: row; align-items: center; margin: 6px 12px; padding: 6px 10px; background-color: #22252b; border-radius: 8px; }
 .mute-banner-t { color: #9aa0a8; font-size: 11px; }
 .c-mute-tag { color: #c3cad3; font-size: 9px; background-color: #333941; border-radius: 4px; padding: 1px 4px; margin-right: 4px; }
