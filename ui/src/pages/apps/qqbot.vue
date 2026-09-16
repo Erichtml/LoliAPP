@@ -68,7 +68,6 @@
             <div class="c-body">
               <div class="c-row1">
                 <text class="c-name">{{ c.name }}</text>
-                <text v-if="isRelayPushOff(c.type, c.id)" class="c-mute-tag">停推</text>
                 <text class="c-time">{{ fmtTime(c.lastTime) }}</text>
               </div>
               <text class="c-preview">{{ c.lastMsg || ' ' }}</text>
@@ -3741,8 +3740,7 @@ export default {
 /* ========== qqbot 独有 ========== */
 /* 警告：本段上方曾有一行游离 "<" 字符吞掉过这条规则（灰点月余不显示的真凶，
    勿再引入）；-1px 偏移+边框写法本身可正常渲染（chaty online-dot-c 同款） */
-.c-push-off-dot { position: absolute; bottom: 0px; right: 0px; width: 10px; height: 10px; border-radius: 5px; background-color: #9aa0a8; border-width: 2px; border-color: #1b1d22; }
-.c-mute-tag { color: #c3cad3; font-size: 9px; background-color: #333941; border-radius: 4px; padding: 1px 4px; margin-right: 4px; }
+.c-push-off-dot { position: absolute; bottom: -1px; right: -1px; width: 12px; height: 12px; border-radius: 6px; background-color: #9aa0a8; border-width: 2px; border-color: #1b1d22; }
 .msg-role-badge { font-size: 9px; padding: 1px 5px; border-radius: 6px; margin-left: 5px; font-weight: 600; }
 .msg-role-owner { color: #422006; background-color: #f59e0b; }
 .msg-role-admin { color: #052e16; background-color: #4ade80; }
