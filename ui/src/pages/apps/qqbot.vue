@@ -3760,7 +3760,6 @@ export default {
   z-index: 1;
   background-color: rgba(10, 11, 14, 0.94);
 }
-<
 /* ========== qqbot 独有 ========== */
 /* 角标定位对齐本页 rail 头像的 status-dot（0px 偏移+无边框，实测可见）；
    负偏移(bottom/right:-1px)+2px border 的写法在本框架不渲染 */
