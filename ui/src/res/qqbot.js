@@ -1051,8 +1051,6 @@ export const qqbotMixin = {
           this.relayPushMode = String(pushRule.mode);
           this.relayPushList = Array.isArray(pushRule.list) ? pushRule.list.map(String) : [];
         }
-        // TODO(debug): 灰点排查临时上报，定位完删
-        this._dbgRuleReport('cache', { src: pushRule ? 'hit' : 'miss' });
 
         if (this.currentChat) {
           var key = this.currentChat.type + '_' + this.currentChat.id;
@@ -1884,31 +1882,6 @@ export const qqbotMixin = {
       } catch (e) {}
     },
 
-    // TODO(debug): 灰点排查临时上报（经 ws 发给 relay 记日志），定位完删
-    _dbgRuleReport: function (stage, extra) {
-      try {
-        // offInList：会话列表里实际命中黑名单的条数（= 角标应渲染数）。
-        // live 报上来 offInList>0 仍看不见灰点 → 问题在模板/渲染层
-        var offInList = 0;
-        if (String(this.relayPushMode) === 'blacklist') {
-          var cl = this.chatList || [];
-          for (var oi = 0; oi < cl.length; oi++) {
-            var oc = cl[oi];
-            if (oc && (this.relayPushList || []).indexOf((oc.type === 'group' ? 'g' : 'p') + String(oc.id)) >= 0) offInList++;
-          }
-        }
-        var params = {
-          stage: stage,
-          mode: String(this.relayPushMode || ''),
-          listN: (this.relayPushList || []).length,
-          chatLen: (this.chatList || []).length,
-          offInList: offInList
-        };
-        if (extra) { for (var k in extra) { if (Object.prototype.hasOwnProperty.call(extra, k)) params[k] = extra[k]; } }
-        this.wsSend({ action: '_dbg_rule', params: params });
-      } catch (e) {}
-    },
-
     requestRelayPushRule: function () {
       // 仅 relay 服务认识 _relay_push；直连 OneBot 实现时发了会被忽略，无害
       this.wsSend({ action: '_relay_push', op: 'list', echo: '_relay_push_list' });
@@ -1945,7 +1918,6 @@ export const qqbotMixin = {
       }
       // 名单会话末条摘要：被关推送的会话没有新消息推进列表，本地清空后
       // 条目（灰点+末条预览）只能靠这里补回
-      var dbgChatsN = Array.isArray(d.chats) ? d.chats.length : 0;
       if (Array.isArray(d.chats) && d.chats.length) {
         for (var ci = 0; ci < d.chats.length; ci++) {
           try { this.upsertRuleChatEntry(d.chats[ci]); } catch (e) {}
@@ -1953,8 +1925,6 @@ export const qqbotMixin = {
         try { this.saveChatListToDB(); } catch (e) {}
       }
       this.saveRelayPushRule();
-      // TODO(debug): 灰点排查临时上报，定位完删（upsert 后再报，offInList 是最终态）
-      this._dbgRuleReport('live', { chatsN: dbgChatsN });
     },
 
     upsertRuleChatEntry: function (c) {
@@ -4153,19 +4123,6 @@ export const qqBgMixin = {
             list: list
           });
         } catch (e) {}
-        // TODO(debug): 灰点排查临时上报，定位完删（bg 引擎直发 relay，证明响应到过 bg）
-        if (this.qqBgWs && this.qqBgConnected) {
-          try {
-            this.qqBgWs.send(JSON.stringify({
-              action: '_dbg_rule',
-              params: {
-                stage: 'bg_fwd',
-                chatsN: Array.isArray(data.data.chats) ? data.data.chats.length : 0,
-                fg: this._qqFgActive ? 1 : 0
-              }
-            }));
-          } catch (e) {}
-        }
         if (this._qqFgActive && typeof $falcon !== 'undefined') {
           $falcon.trigger('qqbot_bg_msg', { type: 'push_rule', data: data.data });
         }
