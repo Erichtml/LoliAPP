@@ -483,6 +483,8 @@ import {
   rcBuildQuestionAnswers,
   rcNormalizeMsgForStore,
   rcMsgReadWindow,
+  rcMsgNormalizeMeta,
+  rcMsgMetaKey,
   rcMsgAppend,
   rcMsgClear,
   rcLiveNew,
@@ -491,6 +493,7 @@ import {
   rcLiveRecordAux,
   rcLiveFlush,
   rcLiveFlushAll,
+  rcWriteLocalMid,
   rcReadAskAns,
   rcWriteAskAns,
   rcWriteTextFix,
@@ -652,11 +655,12 @@ export default {
     if (this._rccwsBridgeInitTimer) { clearTimeout(this._rccwsBridgeInitTimer); this._rccwsBridgeInitTimer = null; }
     this.stopSessPoll(); // 抽屉轮询定时器不带走
     if (this._rcStaleTimer) { clearTimeout(this._rcStaleTimer); this._rcStaleTimer = null; }
-    // 实时仓冲盘（未答缓冲 + 水位），后台引擎接手记账前不丢条目
-    try { rcLiveFlushAll(this._rcLive, this.$rccwsDbase); } catch (e) {}
-    // 退出页面前把未落盘的新消息立刻冲进本地（防抖定时器可能来不及触发）
+    // 退出页面前把未落盘的新消息立刻冲进本地（防抖定时器可能来不及触发）；
+    // 正文先于水位——核验式水位落盘要求它引用的正文确凿在盘
     if (this._msgSaveTimer) { clearTimeout(this._msgSaveTimer); this._msgSaveTimer = null; }
     try { this.saveLocalMessages(); } catch (e) {}
+    // 实时仓冲盘（未答缓冲 + 水位核验收敛），后台引擎接手记账前不丢条目
+    try { rcLiveFlushAll(this._rcLive, this.$rccwsDbase); } catch (e) {}
     // 后台模式下连接归桌面引擎持有，页面退出只需交还控制权
     this._stopBgSync();
     if (!this.backgroundMode) this.rcDisconnect();
@@ -1162,6 +1166,16 @@ export default {
       if (!sid) return;
       if (this._rcRemarkQ) delete this._rcRemarkQ[sid]; // 会话没了，待传备注作废
       try { rcMsgClear(this.$rccwsDbase, sid); } catch (e) {}
+      // 水位表同步清理：会话已销毁，标记留着只会让每次 sync 白带一个 sid
+      try {
+        this._rcLiveInit();
+        if (this._rcLive.wm && this._rcLive.wm[sid] !== undefined) {
+          delete this._rcLive.wm[sid];
+          if (this._rcLive.wmAligned) delete this._rcLive.wmAligned[sid];
+          if (this._rcLive.wmDirty) delete this._rcLive.wmDirty[sid];
+          rcWriteLocalMid(this.$rccwsDbase, this._rcLive.wm);
+        }
+      } catch (e) {}
       try { delete this.rcSessState[sid]; } catch (e) {}
       try { this.$rccwsDbase.write(RCCWS_SESS_STATE_KEY, this.rcSessState); } catch (e) {}
       var arr = (this.rcSessionHistory || []).slice();
@@ -1389,10 +1403,18 @@ export default {
       }
       if (fresh.length === 0) return; // 没有新内容：零写入（也天然防止空列表清库）
       try {
+        // 追加位置以盘上 meta 为准，不信内存缓存：实时记录器（非当前期间）
+        // /后台引擎可能在同一会话上并行追加过，缓存的尾片号会落后——按旧尾
+        // 追加 = 末条总结插进旧分片乱序甚至覆盖（与 rcLiveFlush 同款防线）
+        var tailShard = this.msgEndShard;
+        try {
+          tailShard = rcMsgNormalizeMeta(this.$rccwsDbase.read(rcMsgMetaKey(this.rcSessionId))).latestShard;
+        } catch (e2) {}
         var res = rcMsgAppend(this.$rccwsDbase, this.rcSessionId,
-          this.msgEndShard < 0 ? 0 : this.msgEndShard, fresh);
+          tailShard < 0 ? 0 : tailShard, fresh);
         this.msgEndShard = res.shard;
         for (var r = 0; r < refs.length; r++) refs[r]._saved = true;
+        this._rcWmConverge(); // 正文确凿在盘：note 过的脏水位此刻核验必过
       } catch (e) {}
     },
     // 打开/切换会话时从本地读最近窗口；返回是否读到了历史。
@@ -2212,7 +2234,12 @@ export default {
       var lastTs = Number(frame.last_ts) || 0;
       if (local.length && lastTs && Number(wmap[sid]) === lastTs) {
         this._histGapPending = false;
-        if (frame.last_mid) this._rcNoteMid(sid, rcString(frame.last_mid));
+        if (frame.last_mid) {
+          // 快路径 = 上次同 last_ts 的整段对齐成功过：先冲盘再确认水位
+          // （对齐确认的水位必须有正文背书）
+          this.saveLocalMessages();
+          this._rcAlignMid(sid, rcString(frame.last_mid));
+        }
         return;
       }
       var roleOf = function (r) { return r === 'tool' ? 'tool' : (r === 'user' ? 'user' : 'cc'); };
@@ -2266,7 +2293,11 @@ export default {
         }
         if (sentHit >= 0) {
           if (lastTs) { wmap[sid] = lastTs; this._persistHistWm(); }
-          if (frame.last_mid) this._rcNoteMid(sid, rcString(frame.last_mid));
+          if (frame.last_mid) {
+            // 哨兵命中的条目可能还压在 400ms 保存防抖里：先冲盘再确认水位
+            this.saveLocalMessages();
+            this._rcAlignMid(sid, rcString(frame.last_mid));
+          }
           this._histGapPending = false;
           return; // 本地已覆盖服务端全部内容：抬水位、零处理
         }
@@ -2275,10 +2306,11 @@ export default {
       // 一次滚动/落盘/折叠。逐条 pushMsg 会触发 N 次响应式渲染，百条级补推
       // 把设备渲染队列堵住约 10 秒——切换会话「正在同步」卡死的根源
       var batch = [];
-      var appendNew = function (role, text, ts) {
+      var appendNew = function (role, text, ts, mid) {
         var m = { role: role, text: text,
                   time: ts ? Number(ts) * 1000 : Date.now(),
                   _collapsed: false, _expanded: false };
+        if (mid) m.id = String(mid); // 服务端 mid 落成 id：水位核验/对齐去重认得出
         if (role === 'tool') { m.role = 'tool'; }
         else { m.state = 'done'; m.meta = ''; }
         local.push(m);
@@ -2346,11 +2378,13 @@ export default {
           }
           if (hitLocal >= 0) { p = hitLocal + 1; i += used; continue; }
         }
-        appendNew(role, text, item.ts);
+        appendNew(role, text, item.ts, smid);
       }
       if (batch.length) {
         var stamp = Date.now();
-        for (var b = 0; b < batch.length; b++) batch[b].id = 'bh' + stamp + '_' + b;
+        for (var b = 0; b < batch.length; b++) {
+          if (!batch[b].id) batch[b].id = 'bh' + stamp + '_' + b; // 有 mid 的保留服务端身份
+        }
         this.msgs = this.msgs.concat(batch); // 一次性替换：单次渲染
       }
       if (newCount > 0) {
@@ -2364,8 +2398,9 @@ export default {
       // 断线重连场景：补推过缺条 = 工具边界跨过了断线窗口，
       // onSessionReady 要据此封口冻结的流式块（否则续写会插到补推条目前面）
       this._histGapPending = newCount > 0;
-      if (frame.last_mid) this._rcNoteMid(sid, rcString(frame.last_mid));
+      // 补推条目先落盘（对齐确认的水位必须有正文背书），再确认水位
       this.saveLocalMessages();
+      if (frame.last_mid) this._rcAlignMid(sid, rcString(frame.last_mid));
       this.applyCollapseOnLoad(); // 补推的整轮同样按轮折叠
     },
 

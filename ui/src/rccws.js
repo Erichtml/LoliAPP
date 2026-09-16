@@ -129,13 +129,15 @@ function rcMsgShardKey(sid, index) {
 // 存前把中间态沉淀为终态。在飞块（thinking/streaming/loading）一律不落：
 // 半截正文没有 mid、也没有权威文本来源，落盘后永远无法与后来的服务端
 // 权威版对账（前缀容差会把它判成"已有"）；不落则切换回来由广播/replay
-// 续流，边界封口时带 mid 的权威条目自然进仓
+// 续流，边界封口时带 mid 的权威条目自然进仓。
+// id 落 mid 优先：服务端身份进分片仓，重开时的水位核验、对齐去重、
+// mid 同一性修正才认得出这条正文（本地临时 id 什么都对不上）
 function rcNormalizeMsgForStore(m) {
   var t = rcString(m && m.text);
   var state = m && m.state;
   if (state === 'thinking' || state === 'streaming' || state === 'loading') return null;
   var out = {
-    id: m && m.id ? m.id : '',
+    id: (m && m.mid) ? String(m.mid) : (m && m.id ? m.id : ''),
     role: m && m.role ? m.role : 'sys',
     text: t,
     state: (state === 'done' || state === 'error') ? state : 'done',
@@ -352,24 +354,90 @@ function rcApplyTextFix(dbase, messages) {
 }
 
 function rcLiveNew() {
-  return { bufs: {}, timers: {}, mids: {}, asks: {}, wm: {} };
+  return { bufs: {}, timers: {}, mids: {}, asks: {}, wm: {}, wmDirty: {}, wmAligned: {} };
 }
 
 function rcLiveSeen(live, mid) {
   return !!(live && mid && live.mids[mid] === 1);
 }
 
-// 记水位（sid 最后已记消息 id）：sessions.list 实时对表用；防抖落盘。
-// 顺带标记 mid 已见（当前会话渲染路径不进 rcLivePush，也走这里去重）
+// 服务端 mid 形态恒为 "<sid>-<seq>"（尾部 "-数字"）；本地临时 id
+// （m12 / lv3_1699… / hs… / bh… / w…）都不含 "-"，凭这一点区分
+function rcIsMidId(id) {
+  return typeof id === 'string' && /-\d+$/.test(id);
+}
+
+// 水位核验式落盘：一条 mid 只有在「盘上正文确凿存在」时才允许推进水位。
+// 想写的 mid 在尾分片里找不到 → 回夹到尾分片中最后一条服务端 mid；
+// 一条都没有（旧版渲染路径落的条目全是本地 id）→ 清空该会话水位，
+// 下次 sync 全量重放 + 哨兵对齐去重，把丢过的尾巴补回来。这是断电 /
+// 撕裂写 / 保存异常被吞之后唯一的自愈通道——宁可多重放，不可少一条
+function rcWmSafeWrite(dbase, live) {
+  if (!dbase || !live || !live.wm) return;
+  var dirty = live.wmDirty || {};
+  live.wmDirty = {};
+  var sids = Object.keys(dirty);
+  if (!sids.length) return;
+  for (var i = 0; i < sids.length; i++) {
+    var sid = sids[i];
+    var want = rcString(live.wm[sid]);
+    if (!want) continue;
+    // 对齐刚证明「服务端末条本地已有」的 mid 视同已验证：盘上老条目可能
+    // 是本地 id（mid 对不上）但正文确实在，水位允许直接推进——否则每次
+    // sync 都全量重放，死循环
+    if (live.wmAligned && rcString(live.wmAligned[sid]) === want) continue;
+    var win = null;
+    try { win = rcMsgReadWindow(dbase, sid, 1); } catch (e) { win = null; }
+    var msgs = (win && win.messages) || [];
+    var present = false;
+    var lastMid = '';
+    for (var k = 0; k < msgs.length; k++) {
+      var eid = msgs[k] && msgs[k].id;
+      if (typeof eid !== 'string' || !eid) continue;
+      if (eid === want) { present = true; break; }
+      if (rcIsMidId(eid)) lastMid = eid;
+    }
+    if (!present) live.wm[sid] = lastMid; // 回夹；尾分片全无 mid → ''
+  }
+  rcWriteLocalMid(dbase, live.wm);
+}
+
+// 存量核验：盘上水位整个过一遍核验（页面/引擎启动时用）——旧版本盲写
+// 的越界水位在这里回夹，首次 sync 就带安全标记，不等 sessions.list 对账兜底
+function rcWmVerifyAll(dbase, live) {
+  if (!dbase || !live || !live.wm) return;
+  var touched = false;
+  if (!live.wmDirty) live.wmDirty = {};
+  for (var sid in live.wm) {
+    if (!live.wmDirty[sid]) { live.wmDirty[sid] = 1; touched = true; }
+  }
+  if (touched) rcWmSafeWrite(dbase, live);
+}
+
+// 记水位（sid 最后已记消息 id）：sessions.list 实时对表用；防抖落盘走
+// 核验式。顺带标记 mid 已见（当前会话渲染路径不进 rcLivePush，也走这里去重）
 function rcLiveNoteMid(dbase, live, sid, mid) {
   if (!live || !sid || !mid) return;
   live.mids[mid] = 1;
   live.wm[sid] = String(mid);
+  if (!live.wmDirty) live.wmDirty = {};
+  live.wmDirty[sid] = 1;
   if (!live.wmTimer) {
     (function (l, d) {
-      l.wmTimer = setTimeout(function () { l.wmTimer = null; rcWriteLocalMid(d, l.wm); }, 800);
+      l.wmTimer = setTimeout(function () { l.wmTimer = null; rcWmSafeWrite(d, l); }, 800);
     })(live, dbase);
   }
+}
+
+// 对齐确认：文本对齐刚证明「服务端末条本地已有」（哨兵命中 / 逐条配平 /
+// 补推落盘完成）。此 mid 视同已验证，水位直接推进并立刻落盘——对齐结论
+// 不落的话，退出窗口内水位停在回夹值上，下次 sync 又全量重放一遍
+function rcLiveAlignMid(dbase, live, sid, mid) {
+  if (!live || !sid || !mid) return;
+  if (!live.wmAligned) live.wmAligned = {};
+  live.wmAligned[sid] = String(mid);
+  rcLiveNoteMid(dbase, live, sid, mid);
+  rcWmSafeWrite(dbase, live);
 }
 
 // 记一条成品消息（user_msg/cc_msg/tool_activity/final/ask）。
@@ -425,6 +493,8 @@ function rcLiveFlush(live, dbase, sid) {
   var tail = -1;
   try { tail = rcMsgNormalizeMeta(dbase.read(rcMsgMetaKey(sid))).latestShard; } catch (e) {}
   try { rcMsgAppend(dbase, sid, Math.max(0, tail), buf); } catch (e) {}
+  // 正文刚落盘：顺手核验收敛脏水位（此刻尾分片里找得到，必过，不等 800ms）
+  rcWmSafeWrite(dbase, live);
 }
 
 function rcLiveFlushAll(live, dbase) {
@@ -433,7 +503,12 @@ function rcLiveFlushAll(live, dbase) {
     if (live.bufs[sid] && live.bufs[sid].length) rcLiveFlush(live, dbase, sid);
   }
   if (live.wmTimer) { clearTimeout(live.wmTimer); live.wmTimer = null; }
-  if (live.wm && Object.keys(live.wm).length) rcWriteLocalMid(dbase, live.wm);
+  if (live.wm && Object.keys(live.wm).length) {
+    // 冲盘时刻全部重核验：内存水位可能带着从未验证过的新值（进程将死）
+    if (!live.wmDirty) live.wmDirty = {};
+    for (var s2 in live.wm) live.wmDirty[s2] = 1;
+    rcWmSafeWrite(dbase, live);
+  }
 }
 
 // 广播帧 → 记录器字段（页面非当前会话 / 后台引擎独守共用一份映射）
@@ -548,7 +623,8 @@ function rcStoreAlignMerge(dbase, live, sid, frame) {
       rcMsgAppend(dbase, sid, Math.max(0, win.endShard), appended);
     } catch (e2) {}
   }
-  if (live && frame.last_mid) rcLiveNoteMid(dbase, live, sid, String(frame.last_mid));
+  // 对齐完成的 last_mid 视同已验证（配平的条目本就读自盘、补的已 rcMsgAppend）
+  if (live && frame.last_mid) rcLiveAlignMid(dbase, live, sid, String(frame.last_mid));
   return appended.length;
 }
 
@@ -721,6 +797,10 @@ const rccwsMixin = {
       if (this._rcLive) return;
       this._rcLive = rcLiveNew();
       this._rcLive.wm = rcReadLocalMid(this.$rccwsDbase);
+      // 存量核验：旧版本盲写的水位可能已越过正文（在总结刚到就退出页/软件，
+      // 正文没落而水位先落，重开 replay 为空、总结永久消失的病根）。先回夹
+      // 再对表——首次 sync 就带安全水位，不等 sessions.list 对账兜底
+      try { rcWmVerifyAll(this.$rccwsDbase, this._rcLive); } catch (e) {}
     },
     _rcMidMap: function () {
       this._rcLiveInit();
@@ -731,6 +811,22 @@ const rccwsMixin = {
       if (!sid || !mid) return;
       this._rcLiveInit();
       rcLiveNoteMid(this.$rccwsDbase, this._rcLive, sid, String(mid));
+    },
+    // 对齐确认水位（onHistory 哨兵/配平/补推落盘后调用）
+    _rcAlignMid: function (sid, mid) {
+      if (!sid || !mid) return;
+      this._rcLiveInit();
+      rcLiveAlignMid(this.$rccwsDbase, this._rcLive, sid, String(mid));
+    },
+    // 渲染路径落盘成功后：当前会话的脏水位立即核验收敛（note 过但正文
+    // 未确认的 mid，此刻尾分片里找得到了）
+    _rcWmConverge: function () {
+      if (!this.$rccwsDbase || !this.rcSessionId) return;
+      this._rcLiveInit();
+      if (!this._rcLive.wm || !this._rcLive.wm[this.rcSessionId]) return;
+      if (!this._rcLive.wmDirty) this._rcLive.wmDirty = {};
+      this._rcLive.wmDirty[this.rcSessionId] = 1;
+      try { rcWmSafeWrite(this.$rccwsDbase, this._rcLive); } catch (e) {}
     },
 
     saveRccwsSettings: function () {
@@ -1269,6 +1365,9 @@ export const rccBgMixin = {
           if (!this._rcLiveRec) {
             this._rcLiveRec = rcLiveNew();
             this._rcLiveRec.wm = rcReadLocalMid(this.$rcBgDbase);
+            // 引擎常先于页面连上（App 冷启即带 marks 同步）：存量水位先核验
+            // 再上表——旧版盲写的越界水位在这是最后一次回夹机会
+            try { rcWmVerifyAll(this.$rcBgDbase, this._rcLiveRec); } catch (e) {}
           }
           var params = { marks: this._rcLiveRec.wm || {} };
           if (sid) params.attach = sid;
@@ -1430,11 +1529,17 @@ export {
   rcParseFrame,
   rcNormalizeMsgForStore,
   rcMsgReadWindow,
+  rcMsgNormalizeMeta,
+  rcMsgMetaKey,
   rcMsgAppend,
   rcMsgClear,
   rcLiveNew,
   rcLiveSeen,
   rcLiveNoteMid,
+  rcLiveAlignMid,
+  rcWmSafeWrite,
+  rcWmVerifyAll,
+  rcIsMidId,
   rcLivePush,
   rcLiveFlush,
   rcLiveFlushAll,
