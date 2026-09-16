@@ -203,13 +203,12 @@ export default {
   background-color: transparent;
   border-radius: 12px;
   margin-bottom: 4px;
-  transition-property: background-color, transform;
+  transition-property: background-color;
   transition-duration: 300ms;
   transition-timing-function: cubic-bezier(0.25, 0.1, 0.25, 1);
 }
 .memo-list-item:active {
   background-color: rgba(255, 255, 255, 0.05);
-  transform: scale(0.96);
 }
 .memo-list-item-active {
   background-color: rgba(255, 255, 255, 0.12);
@@ -252,13 +251,12 @@ export default {
   align-items: center;
   z-index: 50;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
-  transition-property: transform, opacity, background-color, box-shadow;
+  transition-property: opacity, background-color;
   transition-duration: 300ms;
   transition-timing-function: cubic-bezier(0.25, 0.1, 0.25, 1);
 }
 .memo-fab-apple:active {
-  opacity: 0.8;
-  transform: scale(0.9);
+  opacity: 0.7;
 }
 .memo-fab-icon-apple {
   color: #000000;
@@ -296,13 +294,12 @@ export default {
   lines: 2;
   text-overflow: ellipsis;
   margin-right: 12px;
-  transition-property: opacity, transform;
+  transition-property: opacity;
   transition-duration: 300ms;
   transition-timing-function: ease;
 }
 .memo-detail-title:active {
   opacity: 0.6;
-  transform: scale(0.98);
 }
 .memo-detail-actions {
   flex-direction: row;
@@ -318,13 +315,12 @@ export default {
   border-radius: 12px;
   font-weight: 500;
   flex-shrink: 0;
-  transition-property: background-color, opacity, transform;
+  transition-property: background-color, opacity;
   transition-duration: 300ms;
   transition-timing-function: ease;
 }
 .memo-act-btn:active {
-  opacity: 0.8;
-  transform: scale(0.92);
+  opacity: 0.6;
   background-color: rgba(255, 255, 255, 0.2);
 }
 .memo-act-danger {
