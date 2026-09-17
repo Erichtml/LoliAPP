@@ -108,6 +108,10 @@ export default {
         $falcon.navTo('desktop', { from: 'index' });;
         return;
       }
+      if (s === '985211') {
+        $falcon.navTo('safemod', { from: 'index' });;
+        return;
+      }
 
       if (!this.pageTestSecretEnabled) return;
 

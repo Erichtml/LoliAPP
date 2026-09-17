@@ -28,12 +28,15 @@
     "apps_onion": "pages/apps/onion.vue",
     "apps_widthtest": "pages/apps/widthtest.vue",
     "apps_foods": "pages/apps/foods.vue",
-    "apps_timetable": "pages/apps/timetable.vue"
+    "apps_timetable": "pages/apps/timetable.vue",
+    "safemod": "pages/index/safemod.vue"
   },
   "options": {
-      "style": {
-          "lessPaths": ["styles"]
-      }
+    "style": {
+      "lessPaths": [
+        "styles"
+      ]
+    }
   },
   "window": {
     "screenOrientation": "landscape"
