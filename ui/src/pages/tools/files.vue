@@ -32,6 +32,7 @@
 
         <scroller class="file-scroller">
           <div v-for="(item, index) in fileList" :key="index"
+               :ref="'fileItem' + index"
                :class="['file-item', selectedFile === item ? 'file-selected' : '']"
                @click="onFileClick(item)">
             <div :class="['type-tag', 'tag-' + item.type]">
@@ -44,8 +45,8 @@
         </scroller>
       </div>
 
-      <!-- 右侧操作区 (整体可滚动，避免矮屏遮挡按钮) -->
-      <div class="file-action-shell">
+      <!-- 右侧操作区 (整体可滚动，避免矮屏遮挡按钮；搜索页占满余宽时隐藏) -->
+      <div v-show="currentTab === 'files'" class="file-action-shell">
         <scroller class="file-action-area" scroll-y="true">
           <div class="file-action-inner">
             <div v-if="selectedFile" class="action-content">
@@ -265,6 +266,7 @@ export default {
       searchLongPressTimer: null,
       searchLongPressStartX: null,
       searchLongPressStartY: null,
+      searchLongPressActivated: false,
       searchSuppressClickUntil: 0,
       searchUninstallBusy: false,
       searchBusy: false,
@@ -546,7 +548,7 @@ export default {
       this.refreshFiles();
     },
 
-    refreshFiles() {
+    refreshFiles(selectName) {
       if (!this.filesBridge || !this.filesBridge.listFiles) return;
       try {
         const list = this.filesBridge.listFiles(this.currentPath);
@@ -554,7 +556,40 @@ export default {
         this.selectedFile = null;
         this.saveLastPath(); // 每次刷新目录时保存
         this.syncActiveDirPath();
+        // 搜索"定位到所在目录"带目标文件名进来：列表刷新后选中并滚动到该项
+        if (selectName) this.selectFileByName(selectName);
       } catch(e) {}
+    },
+    selectFileByName(name) {
+      const target = String(name || '');
+      if (!target) return;
+      const list = this.fileList || [];
+      let hit = null;
+      for (let i = 0; i < list.length; i++) {
+        if (list[i] && String(list[i].name || '') === target) { hit = list[i]; break; }
+      }
+      if (!hit) {
+        this.toast('已定位到所在目录，未找到 ' + target);
+        return;
+      }
+      this.selectedFile = hit;
+      this.scrollFileListToItem(hit);
+    },
+    scrollFileListToItem(item) {
+      const index = (this.fileList || []).indexOf(item);
+      if (index < 0) return;
+      const self = this;
+      const run = () => {
+        try {
+          const ref = self.$refs['fileItem' + index];
+          const el = Array.isArray(ref) ? ref[0] : ref;
+          if (el && self.$page && self.$page.$dom && self.$page.$dom.scrollToElement) {
+            self.$page.$dom.scrollToElement(el, { offset: -60 });
+          }
+        } catch (e) {}
+      };
+      if (typeof this.$nextTick === 'function') this.$nextTick(() => { setTimeout(run, 50); });
+      else setTimeout(run, 50);
     },
 
     navRoot() { this.currentPath = "/"; this.refreshFiles(); },
@@ -815,13 +850,19 @@ export default {
     },
     editSearchQuery() {
       openKeyboard(this.searchQuery).then((input) => {
-        this.searchQuery = String(input || '').trim();
-        if (this.searchQuery) this.runFileSearch();
+        const next = String(input || '').trim();
+        // 空输入 = 取消编辑：保留旧关键词，避免误清后还要重敲
+        if (!next) return;
+        this.searchQuery = next;
+        this.runFileSearch();
       }).catch(() => {});
     },
     editCustomSearchRoot() {
       openKeyboard(this.customSearchRoot || this.currentPath).then((input) => {
-        this.customSearchRoot = String(input || '').trim();
+        const next = String(input || '').trim();
+        // 空输入 = 取消：保留旧路径（清空会回落 / 变全盘搜索）
+        if (!next) return;
+        this.customSearchRoot = next;
       }).catch(() => {});
     },
     parseSizeInput(value) {
@@ -921,6 +962,7 @@ export default {
         this.searchMultiSelectMode = true;
         this.selectedSearchPaths = [item.path];
         this.searchSuppressClickUntil = Date.now() + 1000;
+        this.searchLongPressActivated = true;
         this.toast('已进入多选模式');
       }, 1500);
     },
@@ -940,8 +982,15 @@ export default {
       this.searchLongPressTimer = null;
       this.searchLongPressStartX = null;
       this.searchLongPressStartY = null;
+      this.searchLongPressActivated = false;
     },
     finishSearchLongPress() {
+      // 长按已激活多选时，松手后紧跟的合成 click 要继续吞掉（按多久松都吞），
+      // 否则长按 2.5s 以上松手会把刚选中的这一行反选掉
+      if (this.searchLongPressActivated) {
+        this.searchLongPressActivated = false;
+        this.searchSuppressClickUntil = Date.now() + 800;
+      }
       this.cancelSearchLongPress();
     },
     onSearchResultClick(item) {
@@ -1134,7 +1183,9 @@ export default {
     },
     locateSearchResult(item) {
       if (!item || !item.path) return;
-      const targetPath = this.normalizePath(item.isDir ? item.path : (item.parentPath || '/'));
+      // 父目录优先用索引回传的 parentPath，缺失时从完整路径现推，绝不回落到 /
+      const parentFromPath = String(item.path).split('/').slice(0, -1).join('/') || '/';
+      const targetPath = this.normalizePath(item.isDir ? item.path : (item.parentPath || parentFromPath));
       const targetName = item.isDir ? '' : String(item.name || item.path.split('/').pop() || '');
 
       if (!Array.isArray(this.dirWindows) || this.dirWindows.length === 0) this.initDirWindows();
