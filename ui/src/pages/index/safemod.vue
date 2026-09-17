@@ -6,227 +6,126 @@
     </div>
     <image v-if="desktopImageBgEnabled && desktopImageBgSrc" class="desktop-image-bg" :src="desktopImageBgSrc" resize="cover" />
     <div v-if="desktopImageBgEnabled && desktopImageBgSrc" class="desktop-image-bg-overlay"></div>
-    <slider class="desktop-slider" vertical="true" infinite="false" :index="sliderIndex" auto-play="false" :scrollable="!lockDesktop" show-indicators="false">
-      
-      <!-- 第 1 页 -->
-      <div class="page">
-        <scroller class="apps-h-scroller" scroll-direction="horizontal" show-scrollbar="false" over-scroll="160" over-fling="160">
-          <div class="h-app-list">
-            <div class="calculator-card">
-              <div class="calculator-inner">
-                <div class="sys-title-row">
-                  <text class="sys-title">计算器</text>
-                  <div class="pro-badge"><text class="pro-badge-txt">Pro</text></div>
-                </div>
-                <text class="sys-version">{{ appVersion }} by 小源赞助开发</text>
-                <div class="btn-update" @click="checkUpdate(false)" v-if="updateStep === 'idle' || updateStep === 'ready'">
-                  <text class="btn-update-txt">检查更新</text>
-                </div>
-                <div class="btn-update" v-if="updateStep === 'checking'">
-                  <text class="btn-update-txt">检查中...</text>
-                </div>
-                <div class="update-progress-box" v-if="updateStep === 'downloading'">
-                  <text class="progress-txt">下载中 {{ updateProgress }}%</text>
-                  <div class="progress-track">
-                    <div class="progress-bar" :style="{ width: updateProgress + '%' }"></div>
-                  </div>
-                </div>
+    <!-- 顶部状态条：时间左上 / 下一节课右上 -->
+    <div class="safe-top-bar">
+      <div class="safe-time-box">
+        <text class="safe-time">{{ time }}</text>
+        <text class="safe-date">{{ date }}</text>
+      </div>
+      <text v-if="nextClassText" class="safe-next-class" @click="openApp('timetable')">{{ nextClassText }}</text>
+    </div>
+
+    <!-- 单页：播控卡片 + 应用横排 -->
+    <scroller class="apps-h-scroller" scroll-direction="horizontal" show-scrollbar="false" over-scroll="160" over-fling="160">
+      <div class="h-app-list">
+        <!-- 播控卡片（替代版本卡） -->
+        <div class="media-mini-card">
+          <image class="media-mini-cover" :src="nowPlaying.cover || 'https://img.icons8.com/color/96/music-record.png'" resize="cover" />
+          <div class="media-mini-info">
+            <text class="media-mini-title">{{ nowPlaying.title || '听你想听的音乐' }}</text>
+            <text class="media-mini-subtitle">{{ nowPlaying.singer_text || '桌面播控' }}</text>
+            <div class="media-mini-progress-track">
+              <div class="media-mini-progress-bar" :style="{ width: mediaMiniProgress + '%' }"></div>
+            </div>
+            <div class="media-mini-time-row">
+              <text class="media-mini-time">{{ formatMs(currentDisplayAudioTime) }}</text>
+              <text class="media-mini-time">{{ formatMs(normalizedAudioDuration) }}</text>
+            </div>
+            <div class="media-mini-controls">
+              <image class="media-mini-btn" :src="require('./src/res/svg/front.png')" mode="aspectFit" @click="playPrev" />
+              <image class="media-mini-play" :src="audioPlaying ? require('./src/res/svg/zt.png') : require('./src/res/svg/bf.png')" mode="aspectFit" @click="togglePlayPause" />
+              <image class="media-mini-btn media-mini-btn-next" :src="require('./src/res/svg/front.png')" mode="aspectFit" @click="playNext" />
+              <text class="media-mini-text" @click="openQueueDrawer">列表</text>
+              <text class="media-mini-text" @click="openPlaylistDrawer">歌单</text>
+            </div>
+          </div>
+        </div>
+        <div class="h-app-item" @click="openApp('music')"><image class="app-icon" :src="require('./src/res/desktop/music1.png')" /><text class="app-label">QQ 音乐</text></div>
+        <div class="h-app-item" @click="openApp('wyyyy')"><image class="app-icon" :src="require('./src/res/desktop/wyyyy0.png')" /><text class="app-label">网易云</text></div>
+        <div class="h-app-item" @click="openApp('timetable')"><image class="app-icon" :src="require('./src/res/desktop/timetable1.png')" /><text class="app-label">课程表</text></div>
+        <div class="h-app-item" @click="openApp('assis')"><image class="app-icon" :src="require('./src/res/desktop/assis0.png')" /><text class="app-label">笔上 Ai</text></div>
+        <div class="h-app-item" @click="openApp('tools')"><image class="app-icon" :src="require('./src/res/desktop/tools0.png')" /><text class="app-label">工具箱</text></div>
+      </div>
+    </scroller>
+
+    <div v-if="showQueue" class="queue-overlay" :class="{'queue-overlay-show': drawerVisible}" @click="closeQueueDrawer">
+        <div class="queue-drawer" :class="{'queue-drawer-show': drawerVisible}" @click.stop="">
+          <div class="queue-header">
+            <text class="queue-title">播放队列 ({{ playQueue.length }})</text>
+            <div class="queue-header-actions">
+              <text class="queue-clear" @click="clearDesktopQueue">清空</text>
+            </div>
+          </div>
+          <scroller ref="queueScroller" class="queue-scroll">
+            <div v-if="playQueue.length === 0" class="empty-state"><text class="empty-txt">队列为空，请去音乐 App 添加</text></div>
+            <div
+              v-for="(qs, qi) in playQueue.slice(0, displayQueueLimit)"
+              :key="'q' + qi"
+              :ref="queueItemRef(qi)"
+              class="queue-item"
+              :class="{ 'queue-item-active': qi === playQueueIdx }"
+              @click="jumpToQueue(qi)"
+            >
+              <div class="queue-item-main">
+                <text class="queue-item-txt" :style="qi === playQueueIdx ? { color: '#38bdf8', fontWeight: 'bold' } : {}">{{ qs.title || '未知歌曲' }}</text>
+                <text class="queue-item-sub">{{ qs.singer_text || '未知歌手' }}</text>
+              </div>
+              <div class="queue-remove-btn" @click.stop="removeDesktopQueueItem(qi)">
+                <text class="queue-remove-txt">移除</text>
               </div>
             </div>
-            <div class="h-app-item" @click="openApp('music')"><image class="app-icon" :src="require('./src/res/desktop/music1.png')" /><text class="app-label">QQ 音乐</text></div>
-            <div class="h-app-item" @click="openApp('wyyyy')"><image class="app-icon" :src="require('./src/res/desktop/wyyyy0.png')" /><text class="app-label">网易云</text></div>
-            <div class="h-app-item" @click="openApp('timetable')"><image class="app-icon" :src="require('./src/res/desktop/timetable1.png')" /><text class="app-label">课程表</text></div>
-            <div class="h-app-item" @click="openApp('assis')"><image class="app-icon" :src="require('./src/res/desktop/assis0.png')" /><text class="app-label">笔上 Ai</text></div>
-            <div class="h-app-item" @click="openApp('tools')"><image class="app-icon" :src="require('./src/res/desktop/tools0.png')" /><text class="app-label">工具箱</text></div>
-          </div>
-        </scroller>
+          </scroller>
+        </div>
       </div>
-
-      <!-- 第 2 页 -->
-      <div class="page">
-        <div class="screen2-container">
-          <div class="messages-section">
-            <scroller class="msg-list" over-scroll="20" over-fling="20" @touchstart.stop @touchmove.stop @touchend.stop>
-              <div class="msg-item" v-for="(msg, index) in desktopMessages" :key="index" @click="handleMessageClick(msg, index)">
-                <div class="msg-icon-box" v-if="!msg.avatarUrl" :style="{ backgroundColor: msg.color }"><text class="msg-icon-txt">{{ msg.icon }}</text></div>
-                <image class="msg-avatar" v-if="msg.avatarUrl" :src="msg.avatarUrl"></image>
-                <div class="msg-content">
-                  <div class="msg-title-row"><text class="msg-title">{{ msg.title }}</text><text class="msg-time">{{ msg.time }}</text></div>
-                  <text class="msg-desc">{{ msg.desc }}</text>
+      <div v-if="showPlaylistDrawer" class="pl-overlay" :class="{'pl-overlay-show': playlistDrawerVisible}" @click="closePlaylistDrawer">
+        <div class="pl-drawer" :class="{'pl-drawer-show': playlistDrawerVisible}" @click.stop="">
+          <!-- 歌单列表视图 -->
+          <div v-if="playlistViewMode === 'list'" class="pl-view">
+            <div class="pl-header">
+              <text class="pl-title">本地歌单 ({{ playlists.length }})</text>
+              <div class="pl-header-actions">
+                <text class="pl-create" @click="createPlaylistByInput">新建</text>
+              </div>
+            </div>
+            <scroller class="pl-scroll">
+              <div v-if="playlists.length === 0" class="pl-empty"><text class="pl-empty-txt">暂无歌单，点右上角「新建」</text></div>
+              <div v-for="(pl, pi) in playlists" :key="'pl' + pi" class="pl-item" @click="openPlaylistDetail(pl.id)">
+                <div class="pl-item-main">
+                  <text class="pl-item-name">{{ pl.name || '未命名歌单' }}</text>
+                  <text class="pl-item-sub">{{ totalPlaylistSongs(pl) }} 首歌曲</text>
                 </div>
-                <div class="msg-count-dot" v-if="msg.count && msg.count > 1"><text class="msg-count-txt">{{ msg.count > 99 ? '99+' : msg.count }}</text></div>
+                <div class="pl-item-actions">
+                  <text class="pl-mng-btn" @click.stop="managePlaylist(pl.id)">管理</text>
+                </div>
               </div>
             </scroller>
           </div>
-          <div class="clock-section">
-            <div class="clock-widget">
-              <text class="time-text">{{ time }}</text>
-              <div class="date-row">
-                  <image v-if="chatyBgRunning" class="qq-status-icon" :src="require('./src/res/desktop/chaty1.png')" @click="openApp('chaty')" />
-                <image v-if="qqBgRunning" class="qq-status-icon" :src="require('./src/res/desktop/qq2.png')" @click="openApp('qq')" />
-                <image v-if="rccwsBgRunning" class="qq-status-icon" :src="require('./src/res/desktop/yuanchengkongzhi.icon.png')" @click="openApp('rccws')" />
-                <text class="date-text">{{ date }}</text>
-                <text v-if="nextClassText" class="next-class-text" @click="openApp('timetable')">{{ nextClassText }}</text>
-              </div>
-              <!-- ★ 砂糖云账户状态（自 settings 迁移，进入桌面自动验证登录） -->
-              <div class="account-status-row" @click="openAccountPage">
-                <image v-if="isLoggedIn && userInfo.avatar" class="account-status-avatar" :src="userInfo.avatar"></image>
-                <div class="account-status-avatar account-status-avatar-fallback" v-else>
-                  <text class="account-status-avatar-txt">{{ isLoggedIn ? (userInfo.nick || '?')[0] : '☁' }}</text>
-                </div>
-                <text class="account-status-name">{{ isLoggedIn ? (userInfo.nick || '已登录') : '未登录' }}</text>
-                <text class="account-status-money" v-if="isLoggedIn">{{ userInfo.money || 0 }}g</text>
+          <!-- 歌单详情视图 -->
+          <div v-else class="pl-view">
+            <div class="pl-header">
+              <text class="pl-back" @click="closePlaylistDetail">‹ 返回</text>
+              <text class="pl-title pl-title-detail">{{ activePlaylistName }}</text>
+              <div class="pl-header-actions">
+                <text class="pl-create" @click="playPlaylist(activePlaylistId, 0)">播放全部</text>
               </div>
             </div>
+            <scroller class="pl-scroll">
+              <div v-if="activePlaylistSongs.length === 0" class="pl-empty"><text class="pl-empty-txt">暂无歌曲，去音乐 App 添加</text></div>
+              <div v-for="(s, si) in activePlaylistSongs" :key="'s' + si" class="pl-song" @click="playPlaylistSong(activePlaylistId, si)">
+                <div class="pl-song-main">
+                  <text class="pl-song-title">{{ s.title || '未知歌曲' }}</text>
+                  <text class="pl-song-sub">{{ s.singer_text || '未知歌手' }} · {{ formatMs(s.duration_ms || s.duration || 0) }}</text>
+                </div>
+                <div class="pl-song-actions">
+                  <text class="pl-song-move" @click.stop="movePlaylistSong(si, -1)">上移</text>
+                  <text class="pl-song-move" @click.stop="movePlaylistSong(si, 1)">下移</text>
+                  <text class="pl-song-remove" @click.stop="removePlaylistSong(si)">移除</text>
+                </div>
+              </div>
+            </scroller>
           </div>
         </div>
       </div>
-
-      <!-- 第 3 页：播控中心 -->
-      <div class="page">
-        <div class="media-card">
-          <image class="bg-image" resize="cover" :src="blurredBgImage" />
-          <div class="bg-overlay"></div>
-          <div class="media-content">
-            <div class="media-left">
-              <div class="info-area">
-                <image class="cover" :src="nowPlaying.cover || 'https://img.icons8.com/color/96/music-record.png'" @click="onCoverClick" />
-                <div class="text-area">
-                  <text class="song-title">{{ nowPlaying.title || '听你想听的音乐' }}</text>
-                  <text class="song-subtitle">{{ nowPlaying.singer_text || 'QQ音乐 - 桌面播控' }}</text>
-                </div>
-              </div>
-              <div class="progress-area">
-                <seekbar class="audio-seekbar" :min="0" :max="normalizedAudioDuration" :value="currentDisplayAudioTime"
-                  active-color="#38bdf8" background-color="rgba(255, 255, 255, 0.1)"
-                  :track-size="6" :handle-size="16" handle-color="#ffffff"
-                  @changing="onAudioSeekChanging" @change="onAudioSeekChange" />
-                <div class="time-text-box"><text class="time-text-small">{{ formatMs(currentDisplayAudioTime) }}</text><text class="time-text-small">{{ formatMs(normalizedAudioDuration) }}</text></div>
-              </div>
-              <div class="control-area">
-                <div class="btn-text-group">
-                  <text class="btn-text" @click="togglePlayMode">{{ playModeText }}</text>
-                  <text class="btn-text btn-speed" @click="cycleSpeed">{{ speedLabel }}</text>
-                </div>
-                <div class="btn-icon" @click="playPrev">
-                  <image class="btn-icon-img" :src="require('./src/res/svg/front.png')" mode="aspectFit" />
-                </div>
-                <div class="btn-play" @click="togglePlayPause">
-                  <image class="btn-play-icon" :src="audioPlaying ? require('./src/res/svg/zt.png') : require('./src/res/svg/bf.png')" mode="aspectFit" />
-                </div>
-                <div class="btn-icon" @click="playNext">
-              <image class="btn-icon-img btn-icon-img-next" :src="require('./src/res/svg/front.png')" mode="aspectFit" />
-            </div>
-            <text class="btn-text" @click="openQueueDrawer">列表</text>
-            <text class="btn-text" @click="openPlaylistDrawer">歌单</text>
-          </div>
-        </div>
-        <div class="media-right">
-              <div v-if="parsedLyrics.length === 0" class="lyric-mask empty-lyric">
-                <text class="lyric-line">上滑/下滑切换桌面</text>
-                <text class="lyric-line lyric-active" :style="statusStyle">{{ statusText }}</text>
-                <text class="lyric-line">桌面后台播放引擎已就绪</text>
-              </div>
-              <div v-else class="lyric-mask">
-                <div class="lyric-wrapper" :style="lyricTransform">
-                  <text v-for="(line, index) in parsedLyrics" :key="index" class="lyric-line" :class="[index === currentLyricIndex ? 'lyric-active' : '']">{{ line.text || ' ' }}</text>
-                </div>
-              </div>
-            </div>
-          </div>
-          <div v-if="showQueue" class="queue-overlay" :class="{'queue-overlay-show': drawerVisible}" @click="closeQueueDrawer">
-            <div class="queue-drawer" :class="{'queue-drawer-show': drawerVisible}" @click.stop="">
-              <div class="queue-header">
-                <text class="queue-title">播放队列 ({{ playQueue.length }})</text>
-                <div class="queue-header-actions">
-                  <text class="queue-clear" @click="clearDesktopQueue">清空</text>
-                </div>
-              </div>
-              <scroller ref="queueScroller" class="queue-scroll">
-                <div v-if="playQueue.length === 0" class="empty-state"><text class="empty-txt">队列为空，请去音乐 App 添加</text></div>
-                <div
-                  v-for="(qs, qi) in playQueue.slice(0, displayQueueLimit)"
-                  :key="'q' + qi"
-                  :ref="queueItemRef(qi)"
-                  class="queue-item"
-                  :class="{ 'queue-item-active': qi === playQueueIdx }"
-                  @click="jumpToQueue(qi)"
-                >
-                  <div class="queue-item-main">
-                    <text class="queue-item-txt" :style="qi === playQueueIdx ? { color: '#38bdf8', fontWeight: 'bold' } : {}">{{ qs.title || '未知歌曲' }}</text>
-                    <text class="queue-item-sub">{{ qs.singer_text || '未知歌手' }}</text>
-                  </div>
-                  <div class="queue-remove-btn" @click.stop="removeDesktopQueueItem(qi)">
-                    <text class="queue-remove-txt">移除</text>
-                  </div>
-                </div>
-              </scroller>
-            </div>
-          </div>
-          <div v-if="showPlaylistDrawer" class="pl-overlay" :class="{'pl-overlay-show': playlistDrawerVisible}" @click="closePlaylistDrawer">
-            <div class="pl-drawer" :class="{'pl-drawer-show': playlistDrawerVisible}" @click.stop="">
-              <!-- 歌单列表视图 -->
-              <div v-if="playlistViewMode === 'list'" class="pl-view">
-                <div class="pl-header">
-                  <text class="pl-title">本地歌单 ({{ playlists.length }})</text>
-                  <div class="pl-header-actions">
-                    <text class="pl-create" @click="createPlaylistByInput">新建</text>
-                  </div>
-                </div>
-                <scroller class="pl-scroll">
-                  <div v-if="playlists.length === 0" class="pl-empty"><text class="pl-empty-txt">暂无歌单，点右上角「新建」</text></div>
-                  <div v-for="(pl, pi) in playlists" :key="'pl' + pi" class="pl-item" @click="openPlaylistDetail(pl.id)">
-                    <div class="pl-item-main">
-                      <text class="pl-item-name">{{ pl.name || '未命名歌单' }}</text>
-                      <text class="pl-item-sub">{{ totalPlaylistSongs(pl) }} 首歌曲</text>
-                    </div>
-                    <div class="pl-item-actions">
-                      <text class="pl-mng-btn" @click.stop="managePlaylist(pl.id)">管理</text>
-                    </div>
-                  </div>
-                </scroller>
-              </div>
-              <!-- 歌单详情视图 -->
-              <div v-else class="pl-view">
-                <div class="pl-header">
-                  <text class="pl-back" @click="closePlaylistDetail">‹ 返回</text>
-                  <text class="pl-title pl-title-detail">{{ activePlaylistName }}</text>
-                  <div class="pl-header-actions">
-                    <text class="pl-create" @click="playPlaylist(activePlaylistId, 0)">播放全部</text>
-                  </div>
-                </div>
-                <scroller class="pl-scroll">
-                  <div v-if="activePlaylistSongs.length === 0" class="pl-empty"><text class="pl-empty-txt">暂无歌曲，去音乐 App 添加</text></div>
-                  <div v-for="(s, si) in activePlaylistSongs" :key="'s' + si" class="pl-song" @click="playPlaylistSong(activePlaylistId, si)">
-                    <div class="pl-song-main">
-                      <text class="pl-song-title">{{ s.title || '未知歌曲' }}</text>
-                      <text class="pl-song-sub">{{ s.singer_text || '未知歌手' }} · {{ formatMs(s.duration_ms || s.duration || 0) }}</text>
-                    </div>
-                    <div class="pl-song-actions">
-                      <text class="pl-song-move" @click.stop="movePlaylistSong(si, -1)">上移</text>
-                      <text class="pl-song-move" @click.stop="movePlaylistSong(si, 1)">下移</text>
-                      <text class="pl-song-remove" @click.stop="removePlaylistSong(si)">移除</text>
-                    </div>
-                  </div>
-                </scroller>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-    </slider>
-
-    <div v-if="showLockDialog" class="update-popup-overlay" @click="cancelLockDesktop">
-      <div class="update-popup-card" @click.stop="">
-        <text class="popup-title">是否锁定在播控页面？</text>
-        <text class="popup-desc">锁定后将禁止轮番图滚动，始终停留在播控页面。</text>
-        <div class="popup-actions">
-          <text class="popup-btn btn-later" @click="cancelLockDesktop">取消</text>
-          <text class="popup-btn btn-now" @click="confirmLockDesktop">确定</text>
-        </div>
-      </div>
-    </div>
 
     <!-- 歌单管理弹窗 -->
     <div v-if="showPlaylistManageDialog" class="update-popup-overlay" @click="closePlaylistManageDialog">
@@ -252,16 +151,6 @@
       </div>
     </div>
 
-    <div v-if="showBetaDialog" class="update-popup-overlay" @click="showBetaDialog = false">
-      <div class="update-popup-card" @click.stop="">
-        <text class="popup-title">提示</text>
-        <text class="popup-desc">非内测账户无法使用</text>
-        <div class="popup-actions">
-          <text class="popup-btn btn-now" @click="showBetaDialog = false">确定</text>
-        </div>
-      </div>
-    </div>
-
     <div v-if="showUpdatePopup" class="update-popup-overlay update-popup-overlay-topmost">
       <div class="update-popup-card">
         <text class="popup-title">发现新版本 v{{ latestVersion }}</text>
@@ -274,100 +163,6 @@
 
     <!-- 悬浮小球被删除 -->
 
-    <!-- 控制中心下拉面板 -->
-    <modal
-      v-if="showControlPanel"
-      class="cp-modal"
-      :floating="true"
-      :focusable="true"
-      :cancelable="false"
-      :touch-through="false"
-      @dismiss="closeControlPanel"
-    >
-      <div class="cp-overlay" @click="closeControlPanel">
-        <div class="cp-panel" :class="controlPanelAnimClass" @click.stop="">
-          <div class="cp-content">
-            <!-- 左侧：消息列表 -->
-            <div class="cp-left">
-              <text class="cp-section-title">通知中心</text>
-              <scroller class="cp-msg-list" show-scrollbar="false">
-                <div v-if="desktopMessages.length === 0" class="cp-empty-msg">
-                  <text class="cp-empty-txt">暂无通知</text>
-                </div>
-                <div class="cp-msg-item" v-for="(msg, index) in desktopMessages" :key="index" @click="handleMessageClick(msg, index)">
-                  <div class="cp-msg-icon-box" v-if="!msg.avatarUrl" :style="{ backgroundColor: msg.color }"><text class="cp-msg-icon-txt">{{ msg.icon }}</text></div>
-                  <image class="cp-msg-avatar" v-if="msg.avatarUrl" :src="msg.avatarUrl"></image>
-                  <div class="cp-msg-content">
-                    <div class="cp-msg-title-row"><text class="cp-msg-title">{{ msg.title }}</text><text class="cp-msg-time">{{ msg.time }}</text></div>
-                    <text class="cp-msg-desc">{{ msg.desc }}</text>
-                  </div>
-                  <div class="cp-msg-count-dot" v-if="msg.count && msg.count > 1"><text class="cp-msg-count-txt">{{ msg.count > 99 ? '99+' : msg.count }}</text></div>
-                </div>
-              </scroller>
-            </div>
-            <!-- 右侧：控制按钮 -->
-            <div class="cp-right">
-              <text class="cp-section-title">控制中心</text>
-              <div class="cp-grid">
-                <div class="cp-btn" @click="doScreenshot">
-                  <image class="cp-btn-icon" :src="require('./src/res/desktop/settings1.png')" />
-                  <text class="cp-btn-txt">截屏</text>
-                </div>
-                <div class="cp-btn" @click="doCamera">
-                  <image class="cp-btn-icon" :src="require('./src/res/desktop/xj1.png')" />
-                  <text class="cp-btn-txt">相机</text>
-                </div>
-                <div class="cp-btn cp-btn-active" @click="doPlayPause">
-                  <image class="cp-btn-icon" :src="audioPlaying ? require('./src/res/svg/zt.png') : require('./src/res/svg/bf.png')" />
-                  <text class="cp-btn-txt">{{ audioPlaying ? '暂停' : '播放' }}</text>
-                </div>
-                <div class="cp-btn" @click="doNext">
-                  <image class="cp-btn-icon" :src="require('./src/res/svg/front.png')" style="transform: rotate(180deg);" />
-                  <text class="cp-btn-txt">下一首</text>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </modal>
-
-    <modal
-      v-if="globalNotificationVisible"
-      class="chaty-popup-modal"
-      :floating="true"
-      :focusable="true"
-      :cancelable="true"
-      :touch-through="false"
-      @dismiss="dismissGlobalNotification"
-    >
-      <div class="chaty-popup-overlay" :class="[globalNotificationClosing ? 'chaty-popup-overlay-closing' : '']" @click="dismissGlobalNotification"></div>
-      <div class="chaty-popup-stage">
-        <div class="chaty-popup-card" :class="[globalNotificationClosing ? 'chaty-popup-card-closing' : '', globalNotificationExpanded ? 'chaty-popup-card-expanded' : 'chaty-popup-card-compact']">
-          
-          <!-- 胶囊模式 -->
-          <div v-if="!globalNotificationExpanded" class="chaty-popup-compact" @click="expandGlobalNotification">
-            <image class="chaty-popup-compact-icon" :src="getIslandIcon(globalNotificationData)" />
-            <text class="chaty-popup-compact-text">{{ shortNotificationText }}</text>
-          </div>
-
-          <!-- 展开模式 -->
-          <div v-if="globalNotificationExpanded" class="chaty-popup-expanded">
-            <div class="chaty-popup-head">
-              <image class="chaty-popup-icon" :src="getIslandIcon(globalNotificationData)" />
-              <text class="chaty-popup-app">{{ globalNotificationData.title || '系统通知' }}</text>
-            </div>
-            <text class="chaty-popup-title">{{ globalNotificationData.desc || '你有一条新的消息' }}</text>
-            <text class="chaty-popup-desc" v-if="globalNotificationData.count > 1">共 {{ globalNotificationData.count }} 条未读</text>
-            <div class="chaty-popup-actions">
-              <text class="chaty-popup-btn chaty-popup-btn-secondary" @click="dismissGlobalNotification">稍后</text>
-              <text class="chaty-popup-btn chaty-popup-btn-primary" @click="openGlobalNotification">立即查看</text>
-            </div>
-          </div>
-
-        </div>
-      </div>
-    </modal>
 
 
   </div>
@@ -530,9 +325,13 @@ export default {
       return 'https://api.loliyc.com/blur?radius=200&url=' + encodeURIComponent(cover);
     },
 
-    sliderIndex() {
-      return this.lockDesktop ? 2 : 1;
+    mediaMiniProgress() {
+      var dur = this.normalizedAudioDuration || 0;
+      if (!dur) return 0;
+      var pct = (this.currentDisplayAudioTime || 0) / dur * 100;
+      return pct < 0 ? 0 : (pct > 100 ? 100 : pct);
     },
+
 
     desktopImageBgSrc() {
       var p = String(this.desktopImageBgPath || '').trim();
@@ -600,8 +399,6 @@ export default {
     
     if (typeof $falcon !== 'undefined') {
       if (this._musicCommandBound) $falcon.off('music_command', this._musicCommandBound);
-      if (this._notificationPushedBound) $falcon.off('desktop_notification_pushed', this._notificationPushedBound);
-      if (this._globalNotificationBound) $falcon.off('show_global_notification_modal', this._globalNotificationBound);
     }
 
     writeDesktopRuntimeStatus(this, null);
@@ -825,24 +622,8 @@ export default {
       } catch (e) { this.nextClassText = ''; }
     },
 
-    onCoverClick() {
-      this.coverClickCount++;
-      if (this.coverClickCount >= 5) {
-        this.coverClickCount = 0;
-        this.showLockDialog = true;
-      }
-    },
 
-    confirmLockDesktop() {
-      this.lockDesktop = true;
-      this.showLockDialog = false;
-      this.coverClickCount = 0;
-    },
 
-    cancelLockDesktop() {
-      this.showLockDialog = false;
-      this.coverClickCount = 0;
-    },
 
     queueItemRef(index) {
       return 'queueItem' + index;
@@ -1301,21 +1082,14 @@ export default {
       this.loadDesktopImageBackground();
       this.logDesktopTrace('loadDesktopImageBackground_end');
       this.loadEnableShell();
-      this.logDesktopTrace('loadDesktopMessages_begin');
-      this.loadDesktopMessages();
-      this.logDesktopTrace('loadDesktopMessages_end');
       // ★ 进入桌面自动恢复登录态并验证（cookie 过期会自动刷新）
       this.loadSavedLogin();
       this.logDesktopTrace('loadSavedLogin_end');
       if (typeof $falcon !== 'undefined') {
         var self = this;
         this._musicCommandBound = function(e) { self.handleMusicCommand(e); };
-        this._notificationPushedBound = function(e) { self.handleNotificationPushed(e); };
-        this._globalNotificationBound = function(e) { self.handleGlobalNotificationModal(e); };
 
         $falcon.on('music_command', this._musicCommandBound);
-        $falcon.on('desktop_notification_pushed', this._notificationPushedBound);
-        $falcon.on('show_global_notification_modal', this._globalNotificationBound);
         this.logDesktopTrace('falcon_handlers_bound');
       }
 
@@ -1529,27 +1303,6 @@ export default {
       }, 500);
     },
 
-    handleMessageClick(msg, index) {
-      if (msg && msg.route) {
-        var routeToClear = msg.route;
-        var nextMessages = [];
-        for (var i = 0; i < this.desktopMessages.length; i++) {
-          if (this.desktopMessages[i] && this.desktopMessages[i].route !== routeToClear) {
-            nextMessages.push(this.desktopMessages[i]);
-          }
-        }
-        this.desktopMessages = nextMessages;
-        if (this.$Dbase && typeof this.$Dbase.write === 'function') {
-          try { this.$Dbase.write('ob_desktop_messages', this.desktopMessages); } catch (e) {}
-        }
-        this.openApp(msg.route, msg);
-      } else if (index >= 0 && index < this.desktopMessages.length) {
-        this.desktopMessages.splice(index, 1);
-        if (this.$Dbase && typeof this.$Dbase.write === 'function') {
-          try { this.$Dbase.write('ob_desktop_messages', this.desktopMessages); } catch (e) {}
-        }
-      }
-    },
 
     checkPendingUpdate(hooks) {
       hooks = hooks || {};
@@ -1824,90 +1577,10 @@ export default {
       return out;
     },
 
-    handleNotificationPushed(payload) {
-      if (payload && Array.isArray(payload.allMessages)) {
-        this.desktopMessages = [].concat(payload.allMessages);
-      } else if (payload && payload.data && Array.isArray(payload.data.allMessages)) {
-        this.desktopMessages = [].concat(payload.data.allMessages);
-      } else {
-        this.loadDesktopMessages();
-      }
-      this.logDesktopTrace('desktop_notification_pushed', 'count=' + ((this.desktopMessages && this.desktopMessages.length) || 0));
-    },
 
-    handleGlobalNotificationModal(msg) {
-      var eventMsg = msg && msg.data !== undefined ? msg.data : msg;
-      if (eventMsg) {
-        this.logDesktopTrace('global_notification_modal', 'route=' + (eventMsg.route || '') + ', title=' + (eventMsg.title || ''));
-        var shouldReplace = !!(eventMsg && eventMsg.replaceExisting);
-        if (!shouldReplace && this.globalNotificationVisible && this.globalNotificationData && this.globalNotificationData.route === (eventMsg.route || '')) {
-          var nextCount = (this.globalNotificationData.count || 1) + (eventMsg.count || 1);
-          this.globalNotificationData = {
-            title: eventMsg.title || this.globalNotificationData.title || '',
-            desc: eventMsg.desc || this.globalNotificationData.desc || '',
-            time: eventMsg.time || this.globalNotificationData.time || '',
-            icon: eventMsg.icon || this.globalNotificationData.icon || '',
-            color: eventMsg.color || this.globalNotificationData.color || '#60a5fa',
-            route: eventMsg.route || this.globalNotificationData.route || '',
-            avatarUrl: typeof eventMsg.avatarUrl === 'string' && eventMsg.avatarUrl ? eventMsg.avatarUrl : (this.globalNotificationData.avatarUrl || ''),
-            _aiChatId: eventMsg._aiChatId || this.globalNotificationData._aiChatId || '',
-            count: nextCount
-          };
-          return;
-        }
-        this.globalNotificationData = {
-          title: eventMsg.title || '',
-          desc: eventMsg.desc || '',
-          time: eventMsg.time || '',
-          icon: eventMsg.icon || '',
-          color: eventMsg.color || '#60a5fa',
-          route: eventMsg.route || '',
-          avatarUrl: typeof eventMsg.avatarUrl === 'string' ? eventMsg.avatarUrl : '',
-          _aiChatId: eventMsg._aiChatId || '',
-          count: eventMsg.count || 1
-        };
-        this.globalNotificationClosing = false;
-        this.globalNotificationExpanded = false;
-        this.globalNotificationExpandAnimating = false;
-        this.globalNotificationVisible = true;
-      }
-    },
 
-    expandGlobalNotification() {
-      if (this.globalNotificationExpandAnimating) return;
-      this.globalNotificationExpandAnimating = true;
-      this.globalNotificationExpanded = true;
-      var self = this;
-      setTimeout(function() {
-        self.globalNotificationExpandAnimating = false;
-      }, 350); // 略长于 CSS transition 的 300ms
-    },
 
-    dismissGlobalNotification() {
-      if (this.globalNotificationClosing) return;
-      if (this.globalNotificationExpandAnimating) return; // 拦截展开动画期间的关闭
-      this.globalNotificationClosing = true;
-      var self = this;
-      setTimeout(function() {
-        self.globalNotificationVisible = false;
-        self.globalNotificationClosing = false;
-      }, 300);
-    },
 
-    openGlobalNotification() {
-      if (this.globalNotificationClosing) return;
-      this.globalNotificationClosing = true;
-      var msg = this.globalNotificationData;
-      var route = msg.route;
-      var self = this;
-      setTimeout(function() {
-        self.globalNotificationVisible = false;
-        self.globalNotificationClosing = false;
-        if (route) {
-          self.openApp(route, msg);
-        }
-      }, 300);
-    },
 
 
 
@@ -1921,43 +1594,37 @@ export default {
         .replace(/`/g, '\\`');
     },
 
-    toggleControlPanel() {
-      if (this.showControlPanel) {
-        this.closeControlPanel();
-      } else {
-        this.showControlPanel = true;
-        this.controlPanelAnimClass = 'panel-enter';
-      }
-    },
-    closeControlPanel() {
-      this.controlPanelAnimClass = 'panel-leave';
-      var self = this;
-      setTimeout(function() {
-        self.showControlPanel = false;
-      }, 300);
-    },
-    doScreenshot() {
-      if (typeof $falcon !== 'undefined' && $falcon.toast) {
-        $falcon.toast('截屏已触发');
-      }
-      this.closeControlPanel();
-    },
-    doCamera() {
-      this.openApp('camera');
-      this.closeControlPanel();
-    },
-    doPlayPause() {
-      this.togglePlayPause();
-    },
-    doNext() {
-      this.playNext();
-    }
   }
 }
 </script>
 
 <style scoped>
 .wrapper { background-color: #000000; width: 100%; height: 100%; position: relative; }
+
+/* ===== safemod 单页布局 ===== */
+.safe-top-bar { position: absolute; top: 0; left: 0; right: 0; height: 64px; flex-direction: row; justify-content: space-between; align-items: center; padding: 0 36px; z-index: 50; }
+.safe-time-box { flex-direction: row; align-items: baseline; }
+.safe-time { color: #e9d5ff; font-size: 44px; font-weight: 200; line-height: 48px; text-shadow: 0 0 16px rgba(139, 92, 246, 0.35); }
+.safe-date { color: rgba(255, 255, 255, 0.5); font-size: 15px; margin-left: 12px; }
+.safe-next-class { color: #c4b5fd; font-size: 18px; font-weight: bold; padding: 6px 14px; border-radius: 12px; background-color: rgba(139, 92, 246, 0.18); border-width: 1px; border-color: rgba(196, 181, 253, 0.35); }
+.safe-next-class:active { opacity: 0.6; }
+
+.media-mini-card { width: 300px; height: 180px; margin-right: 50px; background-color: rgba(124, 58, 237, 0.28); border-radius: 24px; padding: 20px; flex-direction: row; align-items: center; border-width: 1px; border-color: rgba(196, 181, 253, 0.25); }
+.media-mini-cover { width: 116px; height: 116px; border-radius: 16px; margin-right: 18px; background-color: rgba(255, 255, 255, 0.08); }
+.media-mini-info { flex: 1; flex-direction: column; justify-content: center; }
+.media-mini-title { color: #ffffff; font-size: 17px; font-weight: bold; lines: 1; text-overflow: ellipsis; margin-bottom: 4px; }
+.media-mini-subtitle { color: rgba(255, 255, 255, 0.55); font-size: 12px; lines: 1; text-overflow: ellipsis; margin-bottom: 10px; }
+.media-mini-progress-track { width: 100%; height: 4px; background-color: rgba(255, 255, 255, 0.15); border-radius: 2px; overflow: hidden; margin-bottom: 4px; }
+.media-mini-progress-bar { height: 4px; background-color: #38bdf8; border-radius: 2px; }
+.media-mini-time-row { width: 100%; flex-direction: row; justify-content: space-between; margin-bottom: 10px; }
+.media-mini-time { color: rgba(255, 255, 255, 0.45); font-size: 10px; }
+.media-mini-controls { width: 100%; flex-direction: row; align-items: center; }
+.media-mini-btn { width: 26px; height: 26px; margin-right: 14px; }
+.media-mini-btn-next { margin-right: 18px; }
+.media-mini-play { width: 34px; height: 34px; margin-right: 18px; }
+.media-mini-btn:active, .media-mini-play:active { opacity: 0.5; }
+.media-mini-text { color: rgba(255, 255, 255, 0.75); font-size: 13px; margin-right: 10px; padding: 4px 8px; border-radius: 8px; background-color: rgba(255, 255, 255, 0.1); }
+.media-mini-text:active { opacity: 0.5; }
 .startup-cover { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: #1c1c1e; z-index: 1000; justify-content: center; align-items: center; flex-direction: column; }
 .startup-icon { width: 80px; height: 80px; transition-property: transform; transition-duration: 300ms; transition-timing-function: cubic-bezier(0.175, 0.885, 0.32, 1.275); }
 .startup-text { color: rgba(255, 255, 255, 0.7); font-size: 14px; margin-top: 18px; }
