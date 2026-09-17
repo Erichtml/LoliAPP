@@ -87,6 +87,7 @@ struct GstLib {
     void* handle = nullptr;
     void* gobject_handle = nullptr;
     void* glib_handle = nullptr;
+    void* video_handle = nullptr;   // libgstvideo-1.0 (GstVideoOverlay)
     bool loaded = false;
 
     // 基础函数
@@ -117,6 +118,10 @@ struct GstLib {
 
     // Bin 操作
     void* (*gst_bin_get_by_name)(GstElement *bin, const char *name) = nullptr;
+
+    // GstVideoOverlay（运行时改 kmssink render-rectangle，播放中生效）
+    int (*gst_video_overlay_set_render_rectangle)(void *overlay, int x, int y,
+                                                  int width, int height) = nullptr;
 
     // GObject
     void (*g_object_set)(void *object, const char *first_property_name, ...) = nullptr;
@@ -162,11 +167,17 @@ public:
     void stop(JQUTIL_NS::JQFunctionInfo &info);
     void seek(JQUTIL_NS::JQFunctionInfo &info);
     void setPlaybackRate(JQUTIL_NS::JQFunctionInfo &info);
+    void setGeometry(JQUTIL_NS::JQFunctionInfo &info);
     void getInfo(JQUTIL_NS::JQFunctionInfo &info);
     void getState(JQUTIL_NS::JQFunctionInfo &info);
     void getProxyUrl(JQUTIL_NS::JQFunctionInfo &info);
     void getAudioProxyUrl(JQUTIL_NS::JQFunctionInfo &info);
     void pollMediaKeys(JQUTIL_NS::JQFunctionInfo &info);
+
+    // JS API - 触控监听（evdev 多点，绕过框架单指限制）
+    void startTouchMonitor(JQUTIL_NS::JQFunctionInfo &info);
+    void stopTouchMonitor(JQUTIL_NS::JQFunctionInfo &info);
+    void pollTouch(JQUTIL_NS::JQFunctionInfo &info);
 
     // JS API - 音频播放
     void playAudio(JQUTIL_NS::JQFunctionInfo &info);
@@ -275,6 +286,28 @@ private:
     void startMediaKeyMonitor();
     void stopMediaKeyMonitor();
     void mediaKeyMonitorFn();
+
+    // ── 触控监听（evdev 直读多点，只读不 grab，UI 不受影响）─────
+public:
+    struct TouchEvent {
+        int id;      // slot 序号（同一指从按下到抬起保持不变）
+        int phase;   // 0=按下 1=移动 2=抬起
+        int x;       // 归一化 0..10000（触控面板原始坐标系）
+        int y;
+    };
+private:
+    int  touchFd_ = -1;
+    int  touchWakeupFd_[2] = {-1, -1};
+    std::thread touchThread_;
+    std::atomic<bool> touchRunning_{false};
+    std::mutex touchMutex_;
+    std::queue<TouchEvent> touchQueue_;
+    int touchXMin_ = 0, touchXMax_ = 10000, touchYMin_ = 0, touchYMax_ = 10000;
+    bool touchSwapXY_ = false;   // 面板坐标系与屏幕方向不一致时由 JS 端换算
+
+    void startTouchMonitorInternal();
+    void stopTouchMonitorInternal();
+    void touchMonitorFn();
 };
 
 #endif // VIDEO_H

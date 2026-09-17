@@ -121,6 +121,23 @@ GstLib::GstLib() {
         }
     }
 
+    // 加载 GstVideoOverlay（kmssink 运行时改 render-rectangle 用；
+    // 插件已依赖 libgstvideo，通常 dlopen 同名 soname 即复用已加载句柄）
+    const char* gstvideo_paths[] = {
+        "libgstvideo-1.0.so.0", "libgstvideo-1.0.so",
+        "/usr/lib/libgstvideo-1.0.so.0",
+        "/lib64/libgstvideo-1.0.so.0", NULL
+    };
+    for (int i = 0; gstvideo_paths[i]; i++) {
+        video_handle = dlopen(gstvideo_paths[i], RTLD_LAZY | RTLD_GLOBAL);
+        if (video_handle) break;
+    }
+    if (video_handle) {
+        gst_video_overlay_set_render_rectangle =
+            (decltype(gst_video_overlay_set_render_rectangle))dlsym(
+                video_handle, "gst_video_overlay_set_render_rectangle");
+    }
+
     if (gst_init) {
         gst_init(nullptr, nullptr);
         loaded = true;
@@ -676,6 +693,7 @@ VideoBridge::~VideoBridge() {
     cleanup();
     stopProxyServer();
     stopMediaKeyMonitor();
+    stopTouchMonitorInternal();
     // 停止录音线程
     if (recordState.load() == RecordState::Recording)
         recordState = RecordState::Stopping;
@@ -987,7 +1005,8 @@ void VideoBridge::play(JQUTIL_NS::JQFunctionInfo &info) {
                                   + std::to_string(w) + ","
                                   + std::to_string(h) + ">";
 
-    std::string video_sink = "kmssink plane-id=75 driver-name=rockchip "
+    // name=vsink: 供 setGeometry 运行时 gst_bin_get_by_name 取元素改 render-rectangle
+    std::string video_sink = "kmssink name=vsink plane-id=75 driver-name=rockchip "
                              "sync=true force-aspect-ratio=true "
                              "render-rectangle=\"" + render_rect + "\"";
 
@@ -1370,6 +1389,45 @@ void VideoBridge::setPlaybackRate(JQUTIL_NS::JQFunctionInfo &info) {
         if (restartStandaloneAudio(wasPaused)) {
             ret = true;
         }
+    }
+
+    info.GetReturnValue().Set(JS_NewBool(ctx, ret));
+}
+
+// =========================================================
+//  setGeometry: 播放中移动/缩放视频（kmssink render-rectangle）
+//  坐标为 CRTC 屏幕空间（当前 280x960），下一帧生效，
+//  不重建管线、不重新协商，硬件 plane scaler 完成缩放。
+// =========================================================
+void VideoBridge::setGeometry(JQUTIL_NS::JQFunctionInfo &info) {
+    JSContext* ctx = info.GetContext();
+
+    if (info.Length() < 4) {
+        JS_ThrowTypeError(ctx, "Args: x, y, w, h");
+        return;
+    }
+
+    auto& gst = GstLib::get();
+    if (!pipeline || !gst.loaded || !gst.gst_video_overlay_set_render_rectangle) {
+        info.GetReturnValue().Set(JS_NewBool(ctx, false));
+        return;
+    }
+
+    int32_t x, y, w, h;
+    JS_ToInt32(ctx, &x, info[0]);
+    JS_ToInt32(ctx, &y, info[1]);
+    JS_ToInt32(ctx, &w, info[2]);
+    JS_ToInt32(ctx, &h, info[3]);
+
+    bool ret = false;
+    // 取命名 sink（play() 里 kmssink name=vsink）
+    void* sink = gst.gst_bin_get_by_name(pipeline, "vsink");
+    if (sink) {
+        // kmssink 实现 GstVideoOverlay；render-rectangle 属性运行时可写，
+        // force-aspect-ratio=true 保持宽高比（矩形是窗口，视频内部适配）
+        gst.gst_video_overlay_set_render_rectangle(sink, x, y, w, h);
+        gst.gst_object_unref(sink);
+        ret = true;
     }
 
     info.GetReturnValue().Set(JS_NewBool(ctx, ret));
@@ -2322,6 +2380,225 @@ void VideoBridge::pollMediaKeys(JQUTIL_NS::JQFunctionInfo& info) {
     info.GetReturnValue().Set(arr);
 }
 
+// =========================================================
+//  触控监听：evdev 直读多点触控（MT 协议 B）
+//  框架 UI 只给单指事件；这里并行开只读 fd 观察同一设备，
+//  不 EVIOCGRAB，UI 收事件完全不受影响。
+//  坐标归一化到 0..10000，JS 端按屏幕分辨率换算。
+// =========================================================
+
+#ifndef ABS_MT_SLOT
+#define ABS_MT_SLOT         0x2f    /* 47 */
+#endif
+#ifndef ABS_MT_POSITION_X
+#define ABS_MT_POSITION_X   0x35    /* 53 */
+#endif
+#ifndef ABS_MT_POSITION_Y
+#define ABS_MT_POSITION_Y   0x36    /* 54 */
+#endif
+#ifndef ABS_MT_TRACKING_ID
+#define ABS_MT_TRACKING_ID  0x39    /* 57 */
+#endif
+#ifndef SYN_MT_REPORT
+#define SYN_MT_REPORT       2
+#endif
+
+namespace {
+    // 有 ABS_MT_POSITION_X/Y 能力的设备即视为多点触控屏
+    bool isTouchInputDevice(int fd) {
+        unsigned long absBits[ABS_CNT / (sizeof(unsigned long) * 8) + 1];
+        memset(absBits, 0, sizeof(absBits));
+        if (ioctl(fd, EVIOCGBIT(EV_ABS, sizeof(absBits)), absBits) < 0) return false;
+        auto has = [&](int code) {
+            return (absBits[code / (sizeof(unsigned long) * 8)] &
+                    (1UL << (code % (sizeof(unsigned long) * 8)))) != 0;
+        };
+        return has(ABS_MT_POSITION_X) && has(ABS_MT_POSITION_Y);
+    }
+}
+
+void VideoBridge::startTouchMonitorInternal() {
+    if (touchRunning_.load()) return;
+
+    DIR* dir = opendir("/dev/input");
+    if (!dir) return;
+
+    std::string foundPath;
+    struct dirent* entry;
+    while ((entry = readdir(dir)) != nullptr) {
+        if (strncmp(entry->d_name, "event", 5) != 0) continue;
+        std::string path = std::string("/dev/input/") + entry->d_name;
+        int fd = open(path.c_str(), O_RDONLY | O_NONBLOCK);
+        if (fd < 0) continue;
+        if (isTouchInputDevice(fd)) {
+            foundPath = path;
+            touchFd_ = fd;
+            break;
+        }
+        close(fd);
+    }
+    closedir(dir);
+
+    if (touchFd_ < 0) {
+        fprintf(stderr, "[Video-Touch] 未找到多点触控 input 设备\n");
+        return;
+    }
+
+    // 读坐标范围用于归一化
+    struct input_absinfo ai;
+    if (ioctl(touchFd_, EVIOCGABS(ABS_MT_POSITION_X), &ai) == 0) {
+        touchXMin_ = ai.minimum; touchXMax_ = ai.maximum;
+    }
+    if (ioctl(touchFd_, EVIOCGABS(ABS_MT_POSITION_Y), &ai) == 0) {
+        touchYMin_ = ai.minimum; touchYMax_ = ai.maximum;
+    }
+
+    if (pipe(touchWakeupFd_) < 0) {
+        fprintf(stderr, "[Video-Touch] 创建唤醒 pipe 失败\n");
+        close(touchFd_);
+        touchFd_ = -1;
+        return;
+    }
+
+    touchRunning_.store(true);
+    touchThread_ = std::thread(&VideoBridge::touchMonitorFn, this);
+    fprintf(stderr, "[Video-Touch] 启动监控 %s (x:%d-%d y:%d-%d)\n",
+            foundPath.c_str(), touchXMin_, touchXMax_, touchYMin_, touchYMax_);
+}
+
+void VideoBridge::stopTouchMonitorInternal() {
+    if (!touchRunning_.load()) return;
+    touchRunning_.store(false);
+
+    if (touchWakeupFd_[1] >= 0) write(touchWakeupFd_[1], "q", 1);
+
+    if (touchThread_.joinable()) touchThread_.join();
+
+    if (touchFd_ >= 0) { close(touchFd_); touchFd_ = -1; }
+    if (touchWakeupFd_[0] >= 0) { close(touchWakeupFd_[0]); touchWakeupFd_[0] = -1; }
+    if (touchWakeupFd_[1] >= 0) { close(touchWakeupFd_[1]); touchWakeupFd_[1] = -1; }
+
+    std::lock_guard<std::mutex> lk(touchMutex_);
+    std::queue<TouchEvent>().swap(touchQueue_);
+    fprintf(stderr, "[Video-Touch] 已停止监控\n");
+}
+
+void VideoBridge::touchMonitorFn() {
+    fprintf(stderr, "[Video-Touch] 监控线程启动 fd=%d\n", touchFd_);
+
+    static const int kMaxSlots = 10;
+    struct SlotState {
+        int trackingId = -1;   // -1 = 空闲（手指已抬起）
+        int x = 0, y = 0;
+        bool changed = false;
+        bool wasDown = false;
+        bool everDownSent = false;  // 收到过按下，才允许发对应抬起（过滤初始空 slot）
+    } slots[kMaxSlots];
+
+    int curSlot = 0;
+
+    struct input_event ev;
+    while (touchRunning_.load()) {
+        int fd = touchFd_;
+        if (fd < 0) break;
+
+        struct pollfd pfd[2];
+        pfd[0].fd = fd;
+        pfd[0].events = POLLIN;
+        pfd[1].fd = touchWakeupFd_[0];
+        pfd[1].events = POLLIN;
+
+        int ret = poll(pfd, 2, -1);
+        if (ret < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        if (pfd[1].revents & POLLIN) break;   // 退出唤醒
+        if (!(pfd[0].revents & POLLIN)) continue;
+
+        ssize_t n = read(fd, &ev, sizeof(ev));
+        if (n < 0) {
+            if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK) continue;
+            break;
+        }
+        if (n != sizeof(ev)) continue;
+
+        if (ev.type == EV_ABS) {
+            if (ev.code == ABS_MT_SLOT) {
+                if (ev.value >= 0 && ev.value < kMaxSlots) curSlot = ev.value;
+            } else if (ev.code == ABS_MT_TRACKING_ID) {
+                if (curSlot < kMaxSlots) {
+                    slots[curSlot].trackingId = (int)ev.value;
+                    slots[curSlot].changed = true;
+                }
+            } else if (ev.code == ABS_MT_POSITION_X) {
+                if (curSlot < kMaxSlots) { slots[curSlot].x = (int)ev.value; slots[curSlot].changed = true; }
+            } else if (ev.code == ABS_MT_POSITION_Y) {
+                if (curSlot < kMaxSlots) { slots[curSlot].y = (int)ev.value; slots[curSlot].changed = true; }
+            }
+        } else if (ev.type == EV_SYN && ev.code == SYN_REPORT) {
+            // 一组事件结束：把本帧有变化的 slot 转成 TouchEvent 入队
+            std::lock_guard<std::mutex> lk(touchMutex_);
+            for (int i = 0; i < kMaxSlots; i++) {
+                if (!slots[i].changed) continue;
+                slots[i].changed = false;
+
+                bool down = slots[i].trackingId >= 0;
+                int phase = down ? (slots[i].wasDown ? 1 : 0) : 2;   // 0按下 1移动 2抬起
+                slots[i].wasDown = down;
+                if (!down && !slots[i].everDownSent) { /* 从未按下的空 slot 忽略 */ continue; }
+                if (down) slots[i].everDownSent = true; else slots[i].everDownSent = false;
+
+                int span;
+                TouchEvent te;
+                te.id = i;
+                te.phase = phase;
+                span = touchXMax_ > touchXMin_ ? touchXMax_ - touchXMin_ : 1;
+                te.x = (slots[i].x - touchXMin_) * 10000 / span;
+                span = touchYMax_ > touchYMin_ ? touchYMax_ - touchYMin_ : 1;
+                te.y = (slots[i].y - touchYMin_) * 10000 / span;
+                if (te.x < 0) te.x = 0;
+                if (te.x > 10000) te.x = 10000;
+                if (te.y < 0) te.y = 0;
+                if (te.y > 10000) te.y = 10000;
+
+                if (touchQueue_.size() < 128) touchQueue_.push(te);
+            }
+        }
+    }
+    fprintf(stderr, "[Video-Touch] 监控线程退出\n");
+}
+
+void VideoBridge::startTouchMonitor(JQUTIL_NS::JQFunctionInfo& info) {
+    startTouchMonitorInternal();
+    std::lock_guard<std::mutex> lk(touchMutex_);
+    info.GetReturnValue().Set(JS_NewBool(info.GetContext(), touchRunning_.load()));
+}
+
+void VideoBridge::stopTouchMonitor(JQUTIL_NS::JQFunctionInfo& info) {
+    stopTouchMonitorInternal();
+    info.GetReturnValue().Set(JS_NewBool(info.GetContext(), true));
+}
+
+void VideoBridge::pollTouch(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx = info.GetContext();
+    JSValue arr = JS_NewArray(ctx);
+    int idx = 0;
+
+    std::lock_guard<std::mutex> lk(touchMutex_);
+    while (!touchQueue_.empty()) {
+        const TouchEvent& ev = touchQueue_.front();
+        JSValue obj = JS_NewObject(ctx);
+        JS_SetPropertyStr(ctx, obj, "id", JS_NewInt32(ctx, ev.id));
+        JS_SetPropertyStr(ctx, obj, "phase", JS_NewInt32(ctx, ev.phase));
+        JS_SetPropertyStr(ctx, obj, "x", JS_NewInt32(ctx, ev.x));
+        JS_SetPropertyStr(ctx, obj, "y", JS_NewInt32(ctx, ev.y));
+        JS_DefinePropertyValueUint32(ctx, arr, (uint32_t)idx++, obj, JS_PROP_C_W_E);
+        touchQueue_.pop();
+    }
+    info.GetReturnValue().Set(arr);
+}
+
 // ---------------------------------------------------------
 // Module Registration
 // ---------------------------------------------------------
@@ -2346,6 +2623,12 @@ JSValue VideoBridge::CreateClass(JQUTIL_NS::JQModuleEnv* env) {
     tpl->SetProtoMethod("getProxyUrl", &VideoBridge::getProxyUrl);
     tpl->SetProtoMethod("getAudioProxyUrl", &VideoBridge::getAudioProxyUrl);
     tpl->SetProtoMethod("pollMediaKeys", &VideoBridge::pollMediaKeys);
+
+    // 运行时改视频窗口位置/大小 + 多点触控监听
+    tpl->SetProtoMethod("setGeometry",        &VideoBridge::setGeometry);
+    tpl->SetProtoMethod("startTouchMonitor",  &VideoBridge::startTouchMonitor);
+    tpl->SetProtoMethod("stopTouchMonitor",   &VideoBridge::stopTouchMonitor);
+    tpl->SetProtoMethod("pollTouch",          &VideoBridge::pollTouch);
 
     // 音频播放
     tpl->SetProtoMethod("playAudio",       &VideoBridge::playAudio);

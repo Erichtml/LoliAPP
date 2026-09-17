@@ -38,7 +38,7 @@
       </div>
     </div>
 
-    <div class="dark-overlay" v-if="!embedded && isDarkMode && !showEndScreen && !errorPopup && !showPagePicker" @click="onScreenTap"></div>
+    <div class="dark-overlay" v-if="!embedded && isDarkMode && !showEndScreen && !errorPopup && !showPagePicker" @click="onScreenTap" @touchstart="onGeoTouchStart" @touchmove="onGeoTouchMove" @touchend="onGeoTouchEnd" @touchcancel="onGeoTouchEnd"></div>
 
     <div class="loading-mask" v-if="loading">
       <div class="loading-content">
@@ -85,7 +85,7 @@
       </div>
     </div>
 
-    <div class="tap-area" v-if="!embedded && !showEndScreen && !errorPopup && !showPagePicker" @click="onScreenTap"></div>
+    <div class="tap-area" v-if="!embedded && !showEndScreen && !errorPopup && !showPagePicker" @click="onScreenTap" @touchstart="onGeoTouchStart" @touchmove="onGeoTouchMove" @touchend="onGeoTouchEnd" @touchcancel="onGeoTouchEnd"></div>
 
     <div class="top-bar" v-if="!embedded && showControls && !showEndScreen && !errorPopup">
       <div class="top-left" v-if="!embedded" @click="goBack">
@@ -177,7 +177,7 @@ export default {
       videoPath: '', playVideoPath: '', videoTitle: '',
       updateTimer: null, hideTimer: null, seekResetTimer: null,
       lastCheckTime: -1, stallCount: 0,
-      lastSeekAt: 0, lastSeekTarget: 0, seekResumeTimer: null,
+      lastSeekAt: 0, lastSeekTarget: 0, seekResumeTimer: null, nullInfoCount: 0,
       playIconPlay: require('./src/res/video/bf.png'),
       playIconPause: require('./src/res/video/play.png'),
       backIcon: require('./src/res/video/back.png'),
@@ -208,6 +208,14 @@ export default {
       playbackRateIndex: 0,
       videoValidationGeneration: 0,
       playerPageDestroyed: false,
+
+      // ★ 视频窗口手势：双指捏合缩放 / 手势中单指拖动（evdev 多点触控，绕过框架单指限制）
+      geoStart: null,            // 手势锚点 {touches:[{x,y}](native), rect:{x,y,w,h}}
+      geoMoved: false,           // 本次按压已构成拖/捏 → 抑制 click 切控制栏
+      geoActive: false,
+      geoRect: null,           // 当前 native 视频矩形 {x,y,w,h}
+      geoLogCount: 0,
+      geoTouchMap: { swapXY: false, flipX: false, flipY: false },  // 面板→屏幕校准，装机后按 [video-geo] 日志调
 
       // ★ 新增：播放启动检测相关
       loadingTimeoutTimer: null,    // 加载超时定时器
@@ -352,6 +360,7 @@ export default {
       this.danmakuFetchBvid = '';
       this.positionZeroCount = 0;
       this.lastCheckTime = -1;
+      this.nullInfoCount = 0;
       this.stallCount = 0;
       this.hasReceivedFrame = false;
       this.errorCheckCount = 0;
@@ -831,6 +840,7 @@ export default {
       this.videoEnded = false;
       this.positionZeroCount = 0;
       this.lastCheckTime = -1;
+      this.nullInfoCount = 0;
       this.stallCount = 0;
       this.hasReceivedFrame = false;
       this.errorCheckCount = 0;
@@ -953,6 +963,9 @@ if (!ok) {
 
       // ★ 启动加载超时检测
       this.startLoadingTimeout();
+
+      // ★ 启动手势监听（双指缩放/拖动视频窗口；内嵌/不支持时静默跳过）
+      this.startVideoGesture();
     },
 
     // ★ 加载超时检测：网络视频 20 秒，本地视频 10 秒
@@ -1007,7 +1020,19 @@ var detail = '';
           }
 
           var info = self.player.getInfo();
-          if (!info) return;
+          if (!info) {
+            // ★ EOS 形态三：播完后 getInfo 直接变空——连播停摆点之一。
+            //   连续 2 次空且上次进度已到片尾区 → 视为播完（防单次抖动误判）
+            self.nullInfoCount = (self.nullInfoCount || 0) + 1;
+            if (self.nullInfoCount >= 2 && self.isPlaying && !self.isSeeking
+                && self.totalDuration > 0 && self.currentTime >= self.totalDuration - 3000) {
+              self.isPlaying = false;
+              self.videoEnded = true;
+              self.onVideoEnd();
+            }
+            return;
+          }
+          self.nullInfoCount = 0;
 
           // ★ 收到有效播放数据后，关闭 loading 并取消超时
           if (!self.hasReceivedFrame) {
@@ -1040,6 +1065,19 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
               }
               return;  // 还在等 loading，不更新进度条
             }
+          }
+
+          // ★ EOS 形态二：B站代理网络流播完时 position 常直接掉回 0（而非冻结在片尾），
+          //   上一 tick 还在片尾区、本 tick 归零且无 seek/拖拽 → 判播完（连播停摆点）
+          if (self.isPlaying && !self.isSeeking && !self.isDragging && !self.videoEnded
+              && info.position === 0 && self.lastCheckTime > 0 && self.totalDuration > 0
+              && self.lastCheckTime >= self.totalDuration - 3000
+              && Date.now() - (self.lastSeekAt || 0) > 4000) {
+            self.isPlaying = false;
+            self.stallCount = 0;
+            self.videoEnded = true;
+            self.onVideoEnd();
+            return;
           }
 
           // ★ position=0 保护
@@ -1134,7 +1172,7 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
     },
 
     replayVideo() {
-      this.showEndScreen = false; this.videoEnded = false;
+      this.showEndScreen = false; this.videoEnded = false; this.lastCheckTime = -1;
       if (this.player) { this.player.seek(0); this.player.resume(); this.isPlaying = true; this.currentTime = 0; this.resetDanmakuState(); this.scheduleHideControls(); }
     },
 
@@ -1145,8 +1183,169 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
 
     onScreenTap() {
       if (this.showEndScreen) return;
+      if (this.geoMoved) return;  // 刚拖/捏完，别把控制栏点出来
       this.showControls = !this.showControls;
       if (this.showControls) this.scheduleHideControls();
+    },
+
+    // ========== 视频窗口手势（播放中移动/缩放 native 视频面）==========
+    // 走框架 touch 事件（changedTouches 天然带双指，投屏 app 实证可行），
+    // 不再用 native evdev 轮询。坐标：逻辑横屏 CSS px → native CRTC 竖屏（转置 nx=cssY, ny=cssX）。
+    cssToNative(cx, cy) {
+      var m = this.geoTouchMap;
+      var x = cy, y = cx;
+      if (m.flipX) x = Math.max(1, this.screenHeight) - cy;   // native 宽 = 逻辑短边(280)
+      if (m.flipY) y = Math.max(1, this.screenWidth) - cx;    // native 高 = 逻辑长边(936)
+      return { x: x, y: y };
+    },
+
+    _geoEventTouches(e) {
+      var src = null;
+      if (e) {
+        if (e.touches && e.touches.length) src = e.touches;
+        else if (e.changedTouches && e.changedTouches.length) src = e.changedTouches;
+        else if (e.detail) {
+          if (e.detail.touches && e.detail.touches.length) src = e.detail.touches;
+          else if (e.detail.changedTouches && e.detail.changedTouches.length) src = e.detail.changedTouches;
+        }
+      }
+      var out = [];
+      if (src) {
+        for (var i = 0; i < src.length; i++) {
+          var t = src[i] || {};
+          var cx = (typeof t.clientX === 'number') ? t.clientX : t.x;
+          var cy = (typeof t.clientY === 'number') ? t.clientY : t.y;
+          if (typeof cx === 'number' && typeof cy === 'number') out.push(this.cssToNative(cx, cy));
+        }
+      }
+      return out;
+    },
+
+    startVideoGesture() {
+      // ★ 内嵌模式：native 面矩形由宿主 inlineRect 对齐，不开放移动
+      if (this.embedded) return;
+      if (!this.player || typeof this.player.setGeometry !== 'function') {
+        if (!this.geoNoApiLogged) {
+          this.geoNoApiLogged = true;
+          try { console.warn('[video-geo] setGeometry 不可用（旧 .so？），手势关闭'); } catch (e) {}
+        }
+        return;
+      }
+      this.geoRect = { x: this.nativeVideoX, y: this.nativeVideoY, w: this.nativeVideoWidth, h: this.nativeVideoHeight };
+      this.geoStart = null;
+      this.geoMoved = false;
+    },
+
+    stopVideoGesture() {
+      this.geoStart = null;
+      this.geoMoved = false;
+      // 兼容旧实现的 native 监听：兜底停一下（无害）
+      try { if (this.player && typeof this.player.stopTouchMonitor === 'function') this.player.stopTouchMonitor(); } catch (e) {}
+    },
+
+    onGeoTouchStart(e) {
+      if (this.embedded || !this.player || typeof this.player.setGeometry !== 'function') return;
+      if (!this.geoRect) {
+        this.geoRect = { x: this.nativeVideoX, y: this.nativeVideoY, w: this.nativeVideoWidth, h: this.nativeVideoHeight };
+      }
+      var ts = this._geoEventTouches(e);
+      this.geoStart = {
+        touches: ts,
+        rect: { x: this.geoRect.x, y: this.geoRect.y, w: this.geoRect.w, h: this.geoRect.h }
+      };
+      this.geoMoved = false;
+      // 前 8 次按压打日志：校准 cssToNative 的 flip 方向
+      if (this.geoLogCount < 8 && ts.length) {
+        this.geoLogCount++;
+        var raw = (e && e.touches && e.touches[0]) || (e && e.changedTouches && e.changedTouches[0]) || {};
+        var rx = (typeof raw.clientX === 'number') ? raw.clientX : raw.x;
+        var ry = (typeof raw.clientY === 'number') ? raw.clientY : raw.y;
+        try { console.warn('[video-geo] touch n=' + ts.length + ' css=' + rx + ',' + ry + ' -> native=' + Math.round(ts[0].x) + ',' + Math.round(ts[0].y)); } catch (err) {}
+      }
+    },
+
+    onGeoTouchMove(e) {
+      if (!this.geoStart || !this.geoRect) return;
+      var ts = this._geoEventTouches(e);
+      if (!ts.length) return;
+      // 指数变化（加指/抬指）→ 以当前矩形重新锚定，画面不跳变
+      if (ts.length !== this.geoStart.touches.length) {
+        this.geoStart = {
+          touches: ts,
+          rect: { x: this.geoRect.x, y: this.geoRect.y, w: this.geoRect.w, h: this.geoRect.h }
+        };
+        return;
+      }
+      var s = this.geoStart, r0 = s.rect;
+      var rect = { x: r0.x, y: r0.y, w: r0.w, h: r0.h };
+      var SW = Math.max(1, this.screenHeight);
+      var SH = Math.max(1, this.screenWidth);
+      var MINW = 96, MINH = 96;
+      var moved = false;
+
+      // 双指：绕锚点质心等比缩放（矩形是窗口，kmssink force-aspect-ratio 内部保比例）
+      if (ts.length >= 2) {
+        var dx0 = s.touches[0].x - s.touches[1].x, dy0 = s.touches[0].y - s.touches[1].y;
+        var dx1 = ts[0].x - ts[1].x, dy1 = ts[0].y - ts[1].y;
+        var d0 = Math.sqrt(dx0 * dx0 + dy0 * dy0);
+        var d1 = Math.sqrt(dx1 * dx1 + dy1 * dy1);
+        if (d0 > 8) {
+          var nw = r0.w * d1 / d0, nh = r0.h * d1 / d0;
+          if (nw < MINW) { nh *= MINW / nw; nw = MINW; }
+          if (nh < MINH) { nw *= MINH / nh; nh = MINH; }
+          if (nw > SW) { nh *= SW / nw; nw = SW; }
+          if (nh > SH) { nw *= SH / nh; nh = SH; }
+          var kx = nw / r0.w, ky = nh / r0.h;
+          var bcx = (s.touches[0].x + s.touches[1].x) / 2;
+          var bcy = (s.touches[0].y + s.touches[1].y) / 2;
+          // 只绕锚点质心缩放；质心位移由下面平移块统一加，避免双重叠加
+          rect.x = bcx - (bcx - r0.x) * kx;
+          rect.y = bcy - (bcy - r0.y) * ky;
+          rect.w = nw; rect.h = nh;
+          moved = true;
+        }
+      }
+
+      // 平移：质心位移（单指拖动 / 双指跟手）
+      var c0x = s.touches[0].x, c0y = s.touches[0].y, c1x = ts[0].x, c1y = ts[0].y;
+      if (ts.length >= 2) {
+        c0x = (s.touches[0].x + s.touches[1].x) / 2;
+        c0y = (s.touches[0].y + s.touches[1].y) / 2;
+        c1x = (ts[0].x + ts[1].x) / 2;
+        c1y = (ts[0].y + ts[1].y) / 2;
+      }
+      var tdx = c1x - c0x, tdy = c1y - c0y;
+      if (tdx || tdy) { rect.x += tdx; rect.y += tdy; moved = true; }
+      if (!moved) return;
+
+      if (ts.length >= 2 || Math.abs(tdx) + Math.abs(tdy) > 3) this.geoMoved = true;
+      // 收边到屏幕内并取整
+      if (rect.x < 0) rect.x = 0;
+      if (rect.y < 0) rect.y = 0;
+      if (rect.x > SW - rect.w) rect.x = SW - rect.w;
+      if (rect.y > SH - rect.h) rect.y = SH - rect.h;
+      rect.x = Math.round(rect.x); rect.y = Math.round(rect.y);
+      rect.w = Math.round(rect.w); rect.h = Math.round(rect.h);
+      this.geoRect = rect;
+      try { this.player.setGeometry(rect.x, rect.y, rect.w, rect.h); } catch (e) {}
+    },
+
+    onGeoTouchEnd(e) {
+      if (!this.geoStart) return;
+      // touchend/touchcancel：e.touches = 仍按着的指（可能为空）
+      var remaining = (e && e.touches && e.touches.length) ? this._geoEventTouches(e) : [];
+      if (!remaining.length) {
+        this.geoStart = null;
+        // click 在 touchend 后立即触发：延迟清标志，确保本次拖动不引发控制栏切换
+        var self = this;
+        setTimeout(function() { self.geoMoved = false; }, 80);
+      } else if (this.geoRect) {
+        // 还有指按着：以当前矩形重新锚定继续手势
+        this.geoStart = {
+          touches: remaining,
+          rect: { x: this.geoRect.x, y: this.geoRect.y, w: this.geoRect.w, h: this.geoRect.h }
+        };
+      }
     },
 
     goBack() {
@@ -1465,6 +1664,7 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
     },
 
     cleanup() {
+      this.stopVideoGesture();  // ★ 先停手势轮询（含 native 触控监听）
       if (this.initPlayerTimer) { clearTimeout(this.initPlayerTimer); this.initPlayerTimer = null; }  // ★ 取消未触发的原生初始化
       if (this.updateTimer) clearInterval(this.updateTimer);
       if (this.hideTimer) clearTimeout(this.hideTimer);
