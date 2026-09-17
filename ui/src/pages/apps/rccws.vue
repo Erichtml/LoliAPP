@@ -788,6 +788,14 @@ export default {
     // ===== Markdown 解析（参考 assis.vue，裁剪版）=====
     // 块级：``` 代码块 / # 标题1-6 / > 引用 / - * 有序无序列表 / --- 分割线 / 整行图片
     // 行内：**加粗** *斜体* `行内代码` [链接](url) ![图](url) 裸图片URL；流式时正文尾部带 ▌ 光标
+    // 桥媒体代理相对路径（/oc-media/…，openclaw 图片块）按桥地址补全成绝对 URL：
+    // rcWsUrl wss://host[:port][/前缀]/ws → http(s)://host[:port][/前缀]
+    rcMediaUrl: function (url) {
+      var u = rcString(url).trim();
+      if (u.indexOf('/oc-media/') !== 0) return u;
+      var base = rcString(this.rcWsUrl).trim().replace(/^ws/i, 'http').replace(/\/ws[/?]?.*$/, '');
+      return base + u;
+    },
     rcMdSegments: function (text) {
       var source = String(text || '');
       var parts = [];
@@ -796,7 +804,7 @@ export default {
       var last = 0, m;
       while ((m = regex.exec(source))) {
         if (m.index > last) parts.push({ type: 'text', text: source.slice(last, m.index) });
-        if (m[1] !== undefined && m[2]) parts.push({ type: 'image', text: m[1] || '[图片]', alt: m[1] || '', url: m[2] });
+        if (m[1] !== undefined && m[2]) parts.push({ type: 'image', text: m[1] || '[图片]', alt: m[1] || '', url: this.rcMediaUrl(m[2]) });
         else if (m[3]) parts.push({ type: 'bold', text: m[3] });
         else if (m[4]) parts.push({ type: 'italic', text: m[4] });
         else if (m[5]) parts.push({ type: 'code', text: m[5] });
@@ -835,7 +843,7 @@ export default {
         if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) { blocks.push({ type: 'hr' }); continue; }
         // ★ 整行图片独占一块展示（markdown 图 / 裸图片链接），不与文字混排
         var imgMd = trimmed.match(/^!\[([^\]]*)\]\(([^)\s]+)\)$/);
-        if (imgMd) { blocks.push({ type: 'image', url: imgMd[2], alt: imgMd[1] || '' }); continue; }
+        if (imgMd) { blocks.push({ type: 'image', url: this.rcMediaUrl(imgMd[2]), alt: imgMd[1] || '' }); continue; }
         var imgBare = trimmed.match(/^(https?:\/\/[^\s"'<>()\[\]（），。；：！？]+\.(?:png|jpe?g|gif|webp|bmp)(?:[?#][^\s"'<>()\[\]（），。；：！？]*)?)$/i);
         if (imgBare) { blocks.push({ type: 'image', url: imgBare[1], alt: '' }); continue; }
         var h = trimmed.match(/^(#{1,6})\s+(.+)$/);
