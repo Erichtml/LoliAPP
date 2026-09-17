@@ -1,7 +1,7 @@
 {
   "name": "计算器",
   "appid": "8001687764241341",
-  "version": "1.12.94",
+  "version": "1.12.208",
   "description": "词典笔计算器",
   "quickjs": {
     "version": "20200705",
@@ -9,7 +9,36 @@
   },
   "props": {
     "page_rotation_sku": {
-      "y03": { "index": 270, "tools/video": 270 },
+      "y03": {
+        "index": 270,
+        "tools/video": 270,
+        "desktop": 270,
+        "tools_files": 270,
+        "tools_video": 270,
+        "tools_fmpeg": 270,
+        "tools_camera": 270,
+        "tools_keyboard": 270,
+        "tools_settings": 270,
+        "tools_reader": 270,
+        "tools_gallery": 270,
+        "tools_shell": 270,
+        "tools_admin": 270,
+        "apps_webui": 270,
+        "apps_fanqie": 270,
+        "apps_assis": 270,
+        "apps_chaty": 270,
+        "apps_music": 270,
+        "apps_chats": 270,
+        "apps_bilis": 270,
+        "apps_qqbot": 270,
+        "apps_xvids": 270,
+        "apps_comic": 270,
+        "apps_iwara": 270,
+        "apps_shop": 270,
+        "apps_tools": 270,
+        "apps_wyyyy": 270,
+        "apps_onion": 270
+      },
       "y05": { "index": 270, "tools/video": 270 },
       "y07": { "index": 270, "tools/video": 270 }
     }

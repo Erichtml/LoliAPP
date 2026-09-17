@@ -1,3 +1,5 @@
+// 竖屏设备横屏适配: 实际入口在 BasePage 生命周期内, 此处仅用于状态查询
+import { getState } from './landscape.js'
 import { BasePage } from './base-page.js'
 
 function releaseNativeBridgeResources() {
@@ -35,6 +37,13 @@ class App extends $falcon.App {
     // 当 viewPort 设置750时, 所有元素尺寸可按照设计稿为 750px 宽度标准编写,
     // 最后系统会动态计算屏幕实际尺寸并显示.
     // this.setViewPort(750)
+
+    // 旋转在 BasePage 生命周期内按页应用, 此处仅打印一次最终状态
+    try {
+      var ls = getState()
+      console.warn('[landscape] app 启动时状态: active=' + ls.active +
+        ' angle=' + ls.angle + ' scale=' + ls.scale)
+    } catch (e) {}
 
     // 设置页面基类,应用全局的$falcon.Page将被替换成此处指定的BasePage.
     // 继承自$falcon.Page的页面将继承自改基类.

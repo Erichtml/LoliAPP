@@ -16,6 +16,7 @@ function _collectFalconEventIds(name, callback)
 }
 
 import { AUTH_LOGIN_URL } from './res/base.js';
+import { applyToPage } from './landscape.js';
 
 class PageRes extends $falcon.Page {
   constructor() {
@@ -159,6 +160,9 @@ export class BasePage extends PageRes {
   onLoad(options) {
     super.onLoad(options)
     this.options = options
+    // 竖屏设备横屏适配: 此处 require/globalThis.bridge 已就绪,
+    // 且所有页面共用本基类, 一处调用即可全局覆盖
+    try { applyToPage(this) } catch (e) {}
   }
 
   /**
@@ -179,6 +183,9 @@ export class BasePage extends PageRes {
    */
   onShow() {
     super.onShow()
+
+    // 竖屏适配: onLoad 时 $root 尚未创建, 此处补一次以包装根实例
+    try { applyToPage(this) } catch (e) {}
 
     //onshow以后组件才创建,可以调用组件的方法
     if (this.$root.onShow) {
