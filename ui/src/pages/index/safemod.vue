@@ -650,11 +650,7 @@ export default {
         this._ttMinuteKey = null;
         this.refreshNextClass(new Date());
       }
-      // A directly opened Chaty page may temporarily own the singleton native
-      // engine. Rebind the normal desktop background controller when returning.
-      if (this.chatyBgEnabled && !this.chatyBgConnected && !this._chatyBgConnecting && this.initChatyBackground) {
-        this.initChatyBackground(null);
-      }
+      // safemod 不持有 Chaty 引擎（initDesktop 不再 init），无需回场重绑
       if (typeof this.restoreState === 'function') {
         this.restoreState();
       }
@@ -1329,22 +1325,7 @@ export default {
         else if (M.Shell) this.Shell = M.Shell;
       }
 
-      if (this.initQQBackground) {
-        this.logDesktopTrace('initQQBackground_begin');
-        this.initQQBackground(M);
-        this.logDesktopTrace('initQQBackground_end');
-        // ★ 不再写 this.qqBgRunning = true，改用 computed 自动判断
-      }
-      if (this.initChatyBackground) {
-        this.logDesktopTrace('initChatyBackground_begin');
-        this.initChatyBackground(M);
-        this.logDesktopTrace('initChatyBackground_end');
-      }
-      if (this.initRccwsBackground) {
-        this.logDesktopTrace('initRccwsBackground_begin');
-        this.initRccwsBackground(M);
-        this.logDesktopTrace('initRccwsBackground_end');
-      }
+      // safemod 受限桌面：不启动 QQ/Chaty/CC远程 后台引擎（即使配置里开着）
       if (this.initOther) {
         this.logDesktopTrace('initOther_begin');
         this.initOther(M);
