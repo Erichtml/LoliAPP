@@ -65,13 +65,26 @@
                        :class="['md-line', blk.variant === 'quote' ? 'md-line-quote' : '']"
                        :style="blk.indent ? 'padding-left: ' + (blk.indent * 16) + 'px;' : ''">
                     <text v-if="blk.prefix" :class="['md-' + blk.variant, 'md-prefix']">{{ blk.prefix }}</text>
-                    <text v-for="(seg, si) in blk.segments" :key="'s' + si"
-                          :class="['md-' + blk.variant, segCls(seg)]"
-                          @click="onMdSegClick(seg, $event)">{{ seg.text }}</text>
+                    <template v-for="(seg, si) in blk.segments">
+                      <!-- 行内图片（![alt](url) / 裸图片链接）：加载失败降级为可复制的文本 -->
+                      <image v-if="seg.type === 'image' && !isBadImg(seg.url)" :key="'s' + si"
+                             class="md-img" :src="seg.url" resize="contain"
+                             @click="openImageViewer(seg.url, $event)" @error="onMdImageError(seg)"></image>
+                      <text v-else :key="'s' + si"
+                            :class="['md-' + blk.variant, segCls(seg)]"
+                            @click="onMdSegClick(seg, $event)">{{ segTextOf(seg) }}</text>
+                    </template>
                   </div>
                   <div v-else-if="blk.type === 'code'" :key="'c' + bi" class="md-codeblock"
                        @click="openMsgMenu(blk.text, $event)">
                     <text class="md-codeblock-txt">{{ blk.text }}</text>
+                  </div>
+                  <!-- 整行图片块：行内只有一张图时独占一行展示，点击全屏预览 -->
+                  <div v-else-if="blk.type === 'image'" :key="'i' + bi" class="md-img-wrap">
+                    <image v-if="!isBadImg(blk.url)" class="md-img md-img-block" :src="blk.url" resize="contain"
+                           @click="openImageViewer(blk.url, $event)" @error="onMdImageError(blk)"></image>
+                    <text v-else class="md-paragraph md-img-err" @click="openMsgMenu(blk.url, $event)">[图片加载失败] {{ blk.alt || blk.url }}</text>
+                    <text v-if="blk.alt && !isBadImg(blk.url)" class="md-img-alt">{{ blk.alt }}</text>
                   </div>
                   <div v-else-if="blk.type === 'hr'" :key="'h' + bi" class="md-hr"></div>
                   <div v-else-if="blk.type === 'spacer'" :key="'sp' + bi" class="md-spacer"></div>
@@ -470,6 +483,13 @@
         </div>
       </div>
     </div>
+
+    <!-- ===== 图片全屏预览（splash/msg-menu 同款 absolute 满屏拓扑：点击任意处关闭）===== -->
+    <div v-if="imgViewerUrl" class="img-viewer" @click="closeImageViewer">
+      <image v-if="!imgViewerError" class="img-viewer-img" :src="imgViewerUrl" resize="contain"
+             @error="onImgViewerError" @click="closeImageViewer"></image>
+      <text v-else class="img-viewer-err">图片加载失败</text>
+    </div>
   </div>
 </template>
 
@@ -537,6 +557,10 @@ export default {
       backendTestResult: '',
       // 消息复制菜单（参考 chaty.vue）：text = 待复制内容，left/top = 弹出位置
       msgMenu: { visible: false, text: '', left: 240, top: 120 },
+      // 图片解析展示：全屏预览态 + 加载失败黑名单（失败降级为可复制文本行）
+      imgViewerUrl: '',
+      imgViewerError: false,
+      imgErrors: [],
       // 上游模型拉取（channel.models）进行中标记
       rcModelsLoading: false,
       // 渠道/模型测试（channel.test）：进行中标记 + 结果展示
@@ -762,19 +786,22 @@ export default {
     },
 
     // ===== Markdown 解析（参考 assis.vue，裁剪版）=====
-    // 块级：``` 代码块 / # 标题1-6 / > 引用 / - * 有序无序列表 / --- 分割线
-    // 行内：**加粗** *斜体* `行内代码` [链接](url)；流式时正文尾部带 ▌ 光标
+    // 块级：``` 代码块 / # 标题1-6 / > 引用 / - * 有序无序列表 / --- 分割线 / 整行图片
+    // 行内：**加粗** *斜体* `行内代码` [链接](url) ![图](url) 裸图片URL；流式时正文尾部带 ▌ 光标
     rcMdSegments: function (text) {
       var source = String(text || '');
       var parts = [];
-      var regex = /\*\*([^\n]+?)\*\*|\*([^\n]+?)\*|`([^`\n]+?)`|\[([^\]]+)\]\(([^)]+)\)/g;
+      // ★ 图片规则必须排在链接前面：否则 ![alt](url) 的 [alt](url) 会先被链接吃掉、留下孤 "!"
+      var regex = /!\[([^\]]*)\]\(([^)\s]+)\)|\*\*([^\n]+?)\*\*|\*([^\n]+?)\*|`([^`\n]+?)`|\[([^\]]+)\]\(([^)]+)\)|(https?:\/\/[^\s"'<>()\[\]（），。；：！？]+\.(?:png|jpe?g|gif|webp|bmp)(?:[?#][^\s"'<>()\[\]（），。；：！？]*)?)/gi;
       var last = 0, m;
       while ((m = regex.exec(source))) {
         if (m.index > last) parts.push({ type: 'text', text: source.slice(last, m.index) });
-        if (m[1]) parts.push({ type: 'bold', text: m[1] });
-        else if (m[2]) parts.push({ type: 'italic', text: m[2] });
-        else if (m[3]) parts.push({ type: 'code', text: m[3] });
-        else if (m[4]) parts.push({ type: 'link', text: m[4], url: m[5] });
+        if (m[1] !== undefined && m[2]) parts.push({ type: 'image', text: m[1] || '[图片]', alt: m[1] || '', url: m[2] });
+        else if (m[3]) parts.push({ type: 'bold', text: m[3] });
+        else if (m[4]) parts.push({ type: 'italic', text: m[4] });
+        else if (m[5]) parts.push({ type: 'code', text: m[5] });
+        else if (m[6]) parts.push({ type: 'link', text: m[6], url: m[7] });
+        else if (m[8]) parts.push({ type: 'image', text: '[图片]', alt: '', url: m[8] });
         last = regex.lastIndex;
       }
       if (last < source.length) parts.push({ type: 'text', text: source.slice(last) });
@@ -806,6 +833,11 @@ export default {
           continue;
         }
         if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) { blocks.push({ type: 'hr' }); continue; }
+        // ★ 整行图片独占一块展示（markdown 图 / 裸图片链接），不与文字混排
+        var imgMd = trimmed.match(/^!\[([^\]]*)\]\(([^)\s]+)\)$/);
+        if (imgMd) { blocks.push({ type: 'image', url: imgMd[2], alt: imgMd[1] || '' }); continue; }
+        var imgBare = trimmed.match(/^(https?:\/\/[^\s"'<>()\[\]（），。；：！？]+\.(?:png|jpe?g|gif|webp|bmp)(?:[?#][^\s"'<>()\[\]（），。；：！？]*)?)$/i);
+        if (imgBare) { blocks.push({ type: 'image', url: imgBare[1], alt: '' }); continue; }
         var h = trimmed.match(/^(#{1,6})\s+(.+)$/);
         if (h) { var lv = h[1].length > 3 ? 3 : h[1].length; blocks.push(this.rcMdLine('heading' + lv, h[2], '', 0)); continue; }
         var q = line.match(/^\s*>\s?(.*)$/);
@@ -833,13 +865,47 @@ export default {
       if (seg.type === 'italic') return 'md-italic';
       if (seg.type === 'code') return 'md-code';
       if (seg.type === 'link') return 'md-link';
+      if (seg.type === 'image') return this.isBadImg(seg.url) ? 'md-img-err' : '';
       return '';
     },
 
+    // ===== 图片解析展示 =====
+    // seg 文本取值：图片段降级时显示 "[图片] url"（可点复制），正常段原样
+    segTextOf: function (seg) {
+      if (!seg) return '';
+      if (seg.type === 'image') return '[图片] ' + (seg.alt || seg.url || '');
+      return seg.text;
+    },
+    isBadImg: function (url) {
+      return !!url && this.imgErrors.indexOf(url) >= 0;
+    },
+    onMdImageError: function (seg) {
+      var url = seg && seg.url;
+      if (url && this.imgErrors.indexOf(url) < 0) this.imgErrors.push(url);
+    },
+    openImageViewer: function (url) {
+      url = rcString(url);
+      if (!url) return;
+      this.imgViewerUrl = url;
+      this.imgViewerError = false;
+    },
+    closeImageViewer: function () {
+      this.imgViewerUrl = '';
+      this.imgViewerError = false;
+    },
+    onImgViewerError: function () {
+      this.imgViewerError = true;
+    },
+
     // ===== 消息复制（参考 chaty.vue：点击弹出选项框 → 写入剪贴板历史）=====
-    // 行内片段点击：只响应行内代码（`code`），普通文本不弹
+    // 行内片段点击：行内代码（`code`）弹复制；加载失败的图片段同样弹复制（复制原链接）
     onMdSegClick: function (seg, event) {
-      if (!seg || seg.type !== 'code' || !seg.text) return;
+      if (!seg) return;
+      if (seg.type === 'image') {
+        if (this.isBadImg(seg.url)) this.openMsgMenu(seg.url, event);
+        return;
+      }
+      if (seg.type !== 'code' || !seg.text) return;
       this.openMsgMenu(seg.text, event);
     },
     // 从事件里取触点坐标（chaty 同款兼容链：changedTouches/touches/data/detail）
@@ -2969,6 +3035,15 @@ export default {
 .msg-menu-txt { color: #f0eee8; font-size: 14px; font-weight: 600; }
 .md-hr { height: 1px; background-color: #3a3833; margin-top: 8px; margin-bottom: 8px; }
 .md-spacer { height: 6px; }
+/* ===== 消息内图片（解析自 ![alt](url) / 裸图片链接）===== */
+.md-img-wrap { flex-direction: column; margin-top: 4px; margin-bottom: 8px; }
+.md-img { width: 260px; height: 150px; border-radius: 8px; background-color: #191817; }
+.md-img-block { width: 320px; height: 180px; }
+.md-img-alt { color: #87837b; font-size: 11px; margin-top: 4px; }
+.md-img-err { color: #d97757; }
+.img-viewer { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 1000; background-color: rgba(6, 7, 10, 0.92); justify-content: center; align-items: center; }
+.img-viewer-img { width: 700px; height: 360px; }
+.img-viewer-err { color: #d97757; font-size: 14px; }
 .think-row { flex-direction: row; align-items: center; padding-top: 2px; padding-bottom: 2px; }
 .think-glyph { color: #d97757; font-size: 13px; margin-right: 6px; }
 .think-txt { color: #a09c93; font-size: 12px; }
