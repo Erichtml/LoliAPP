@@ -610,7 +610,7 @@
          按钮换回 chaty/qqbot 同款图标（back/big/small.png） -->
     <div v-if="commentImageViewerUrl" class="comment-image-viewer">
       <div class="comment-image-viewer-backdrop" @click="closeCommentImage('backdrop')" @tap="closeCommentImage('backdrop')"></div>
-      <image v-if="!commentImageViewerError" class="comment-image-viewer-img" :style="commentImageViewerStyle" :src="commentImageViewerUrl" resize="contain" @load="onCommentImageViewerLoad" @error="onCommentImageViewerError" @click="eatViewerEvent" @tap="eatViewerEvent"></image>
+      <image v-if="!commentImageViewerError" class="comment-image-viewer-img" :style="commentImageViewerStyle" :src="commentImageViewerUrl" resize="contain" @load="onCommentImageViewerLoad" @error="onCommentImageViewerError" @click="eatViewerEvent" @tap="eatViewerEvent" @touchstart="onViewerImageTouch('down', $event)" @touchmove="onViewerImageTouch('move', $event)" @touchend="onViewerImageTouch('up', $event)" @touchcancel="onViewerImageTouch('cancel', $event)"></image>
       <div v-else class="comment-image-viewer-error"><text class="comment-image-viewer-error-txt">图片加载失败</text></div>
       <div class="iv-controls-left">
         <div class="iv-zoom-btn" @click="closeCommentImage('button')" @tap="closeCommentImage('button')">
@@ -707,6 +707,9 @@ export default {
       commentImageViewerNaturalHeight: 0,
       // qqbot 同款查看器：缩放档位 1~3（步进 0.5），打开/关闭复位
       commentViewerScale: 1,
+      // 放大后的拖拽平移量（触摸拖动；缩放<=1 或图片小于舞台时恒为 0）
+      commentViewerPanX: 0,
+      commentViewerPanY: 0,
       _savingViewerImage: false,
       _saveHandle: null,
       _savePollTimer: null,
@@ -994,27 +997,20 @@ export default {
       var name = this.videoOwnerName;
       return name ? name.substring(0, 1) : '?';
     },
-    // 查看器图片几何：contain 进整屏舞台后再乘缩放档位（1~3x），居中、越界钳到 0
+    // 查看器图片几何：contain 进整屏舞台后再乘缩放档位（1~3x），居中；放大后
+    // 允许负 left/top（越界居中）并叠加触摸拖拽平移量 commentViewerPanX/Y。
+    // 平移量按溢出量钳制：图片小于舞台的轴锁 0，大于舞台的轴最多拖到边缘对齐
     commentImageViewerStyle: function () {
-      var stageWidth = Math.max(1, Number(this.screenWidth) || 960);
-      var stageHeight = Math.max(1, Number(this.screenHeight) || 280);
-      var naturalWidth = Number(this.commentImageViewerNaturalWidth) || 0;
-      var naturalHeight = Number(this.commentImageViewerNaturalHeight) || 0;
-      var width = stageWidth;
-      var height = stageHeight;
-      if (naturalWidth > 0 && naturalHeight > 0) {
-        var fit = Math.min(stageWidth / naturalWidth, stageHeight / naturalHeight);
-        width = naturalWidth * fit;
-        height = naturalHeight * fit;
-      }
-      var zoom = Math.max(1, Number(this.commentViewerScale) || 1);
-      width = Math.max(1, Math.round(width * zoom));
-      height = Math.max(1, Math.round(height * zoom));
+      var g = this.commentViewerGeometry();
+      var maxPanX = Math.max(0, (g.width - g.stageWidth) / 2);
+      var maxPanY = Math.max(0, (g.height - g.stageHeight) / 2);
+      var panX = Math.max(-maxPanX, Math.min(maxPanX, Number(this.commentViewerPanX) || 0));
+      var panY = Math.max(-maxPanY, Math.min(maxPanY, Number(this.commentViewerPanY) || 0));
       return {
-        width: width + 'px',
-        height: height + 'px',
-        left: Math.max(0, Math.round((stageWidth - width) / 2)) + 'px',
-        top: Math.max(0, Math.round((stageHeight - height) / 2)) + 'px'
+        width: g.width + 'px',
+        height: g.height + 'px',
+        left: Math.round((g.stageWidth - g.width) / 2 + panX) + 'px',
+        top: Math.round((g.stageHeight - g.height) / 2 + panY) + 'px'
       };
     },
     recommendLoadText: function () {
@@ -2620,15 +2616,70 @@ export default {
       this.commentImageViewerNaturalWidth = 0;
       this.commentImageViewerNaturalHeight = 0;
       this.commentViewerScale = 1; // qqbot 同款：每次打开复位 1x
+      this.commentViewerPanX = 0;
+      this.commentViewerPanY = 0;
       this.commentImageViewerUrl = normalized;
       this.recordBiliImageLog('viewer_open', 'comment', normalized);
+    },
+    // 查看器当前帧几何（舞台尺寸 + 缩放后图片尺寸），样式与平移钳制共用
+    commentViewerGeometry: function () {
+      var stageWidth = Math.max(1, Number(this.screenWidth) || 960);
+      var stageHeight = Math.max(1, Number(this.screenHeight) || 280);
+      var naturalWidth = Number(this.commentImageViewerNaturalWidth) || 0;
+      var naturalHeight = Number(this.commentImageViewerNaturalHeight) || 0;
+      var width = stageWidth;
+      var height = stageHeight;
+      if (naturalWidth > 0 && naturalHeight > 0) {
+        var fit = Math.min(stageWidth / naturalWidth, stageHeight / naturalHeight);
+        width = naturalWidth * fit;
+        height = naturalHeight * fit;
+      }
+      var zoom = Math.max(1, Number(this.commentViewerScale) || 1);
+      width = Math.max(1, Math.round(width * zoom));
+      height = Math.max(1, Math.round(height * zoom));
+      return { stageWidth: stageWidth, stageHeight: stageHeight, width: width, height: height };
+    },
+    // 缩放档位变化后把平移量钳回合法范围；回到 1x 直接归零
+    clampViewerPan: function () {
+      var g = this.commentViewerGeometry();
+      var maxPanX = Math.max(0, (g.width - g.stageWidth) / 2);
+      var maxPanY = Math.max(0, (g.height - g.stageHeight) / 2);
+      this.commentViewerPanX = Math.max(-maxPanX, Math.min(maxPanX, Number(this.commentViewerPanX) || 0));
+      this.commentViewerPanY = Math.max(-maxPanY, Math.min(maxPanY, Number(this.commentViewerPanY) || 0));
+    },
+    // 放大后触摸拖动平移：onCommentImageTouch 同款触点提取，拖动阈值 6px；
+    // 未拖动视为点按，保持 eatViewerEvent 语义（不关查看器）
+    onViewerImageTouch: function (phase, event) {
+      var point = this.commentImageTouchPoint(event);
+      if (phase === 'down') {
+        this._viewerDrag = point ? {
+          x: point.x, y: point.y,
+          panX: Number(this.commentViewerPanX) || 0,
+          panY: Number(this.commentViewerPanY) || 0,
+          moved: false
+        } : null;
+        return;
+      }
+      var drag = this._viewerDrag;
+      if (!drag) return;
+      if (phase === 'up' || phase === 'cancel') { this._viewerDrag = null; return; }
+      if (!point) return;
+      var dx = point.x - drag.x;
+      var dy = point.y - drag.y;
+      if (!drag.moved && Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+      drag.moved = true;
+      this.commentViewerPanX = drag.panX + dx;
+      this.commentViewerPanY = drag.panY + dy;
+      this.clampViewerPan();
     },
     eatViewerEvent: function () {},
     viewerZoomIn: function () {
       this.commentViewerScale = Math.min(this.commentViewerScale + 0.5, 3);
+      this.clampViewerPan();
     },
     viewerZoomOut: function () {
       this.commentViewerScale = Math.max(this.commentViewerScale - 0.5, 1);
+      this.clampViewerPan();
     },
     stopSavePoll: function () {
       if (this._savePollTimer) { clearInterval(this._savePollTimer); this._savePollTimer = null; }
@@ -2726,6 +2777,9 @@ export default {
       this.commentImageViewerNaturalWidth = 0;
       this.commentImageViewerNaturalHeight = 0;
       this.commentViewerScale = 1;
+      this.commentViewerPanX = 0;
+      this.commentViewerPanY = 0;
+      this._viewerDrag = null;
       this.commentImageTouchState = null;
       this.cleanupSaveHandle();
       this._savingViewerImage = false;
