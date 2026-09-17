@@ -816,15 +816,17 @@ export default {
 
     updateTime() {
       var now = new Date();
-      this.time = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+      // 分钟位没变就不赋值：time/date 是响应式的，每秒无条件赋值会让
+      // 2000+ 行的桌面模板整页 diff 一秒一次（弱设备上持续底噪卡顿）
+      var timeText = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+      var minuteKey = now.getHours() * 60 + now.getMinutes();
+      if (this._lastMinuteKey === minuteKey) return;
+      this._lastMinuteKey = minuteKey;
+      this.time = timeText;
       var weekDays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
       this.date = (now.getMonth() + 1) + '月' + now.getDate() + '日 ' + weekDays[now.getDay()];
       // 课程表徽标：时钟每秒跑，徽标分钟级才变——按分钟节流，读库也只在分钟翻转时做
-      var minuteKey = now.getHours() * 60 + now.getMinutes();
-      if (this._ttMinuteKey !== minuteKey) {
-        this._ttMinuteKey = minuteKey;
-        this.refreshNextClass(now);
-      }
+      this.refreshNextClass(now);
     },
 
     /** 桌面「下一节课」徽标（与课程表 app 共享 Dbase 数据） */

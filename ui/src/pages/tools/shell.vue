@@ -661,6 +661,11 @@ export default {
       var M = require('bridge');
       if (M.__pageContext) M.__pageContext.setPageId('tools_shell');
     } catch (e) { console.error(e); }
+    // 恢复切页时暂停的 PTY 轮询/光标闪烁（两个方法都先清旧定时器，幂等）
+    if (this.ptyRunning) {
+      this.startReadLoop();
+      this.startBlink();
+    }
     this.loadClipboardHistory();
     try {
       var p = this.$page && this.$page.options && this.$page.options.initPath;
@@ -672,6 +677,14 @@ export default {
         }
       }
     } catch (e) { console.error(e); }
+  },
+  onHide() {
+    // 页面切走必须停表：50ms PTY 轮询 + 500ms 光标闪烁若在后台继续跑，
+    // JS 线程（全 app 单线程）被持续占用，表现为"整个 app 都卡"。
+    // onShow 里恢复。PTY 本身不受影响，切回后下一轮 read 会补上输出。
+    if (this.readTimer) { clearTimeout(this.readTimer); this.readTimer = null; }
+    if (this.blinkTimer) { clearInterval(this.blinkTimer); this.blinkTimer = null; }
+    if (this._candTimer) { clearTimeout(this._candTimer); this._candTimer = null; }
   },
   beforeDestroy() {
     this.closeSysKeyboard();
@@ -773,7 +786,10 @@ export default {
             return;
           }
         } catch (e) { console.error(e); }
-        self.readTimer = setTimeout(loop, 50);
+        // 空闲退避：有输出时 50ms 跟手，持续 1.5s 无输出降到 150ms
+        //（降低常驻 JS 唤醒频率；写命令时会刷新 _lastPtyDataTime，回显不受影响）
+        var idleMs = Date.now() - (self._lastPtyDataTime || 0);
+        self.readTimer = setTimeout(loop, idleMs < 1500 ? 50 : 150);
       }
       loop();
     },
@@ -814,6 +830,7 @@ export default {
     },
     writeTerminal(text) {
       if (!this.shell || !this.ptyRunning) return;
+      this._lastPtyDataTime = Date.now();  // 空闲退避下也保证回显跟手
       try { this.shell.writePty(text); } catch (e) { console.error(e); }
     },
     getInputLineFromScreen() {
@@ -1217,6 +1234,16 @@ export default {
     },
     updateCandidates() {
       if (!this.pinyinBuffer) { this.candidateList = []; return; }
+      // 60ms 尾沿防抖：每键的候选合并（用户词典全扫 + O(N) 前缀同步查词）
+      // 在 JS 线程开销很大，快速连按只算最后一次，能力不变
+      var self = this;
+      if (this._candTimer) clearTimeout(this._candTimer);
+      this._candTimer = setTimeout(function () {
+        self._candTimer = null;
+        self.doUpdateCandidates();
+      }, 60);
+    },
+    doUpdateCandidates() {
       var merged = [];
       var seen = {};
       var all = this.buildUserCandidates(this.pinyinBuffer).concat(this.buildSystemCandidates(this.pinyinBuffer));

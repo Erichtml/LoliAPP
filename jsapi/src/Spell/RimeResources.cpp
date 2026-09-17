@@ -248,7 +248,7 @@ public:
 
 bool ValidateTree(const fs::path& root, const ResourcePackageDescriptor& descriptor,
                   std::atomic<bool>& cancelled, const StatusCallback& callback,
-                  const std::string& reason) {
+                  const std::string& reason, bool deep = true) {
     std::error_code ec;
     std::ifstream complete(root / ".complete");
     std::string seal;
@@ -262,6 +262,12 @@ bool ValidateTree(const fs::path& root, const ResourcePackageDescriptor& descrip
         fs::path target = root / file.path;
         if (!fs::is_regular_file(target, ec) || fs::is_symlink(target, ec) ||
             fs::file_size(target, ec) != file.size) return false;
+    }
+    // 浅校验（常规启动）到此为止：seal 在安装时全量哈希通过后才写入，
+    // 之后信任 size 一致即内容一致；静默损坏由 rime 初始化失败触发深度重试兜底
+    if (!deep) {
+        Report(callback, "validating", descriptor.source, 100, reason);
+        return true;
     }
     std::vector<const ResourceFileDescriptor*> ordered;
     ordered.reserve(descriptor.files.size());
@@ -399,7 +405,9 @@ bool Activate(const fs::path& temporary, const fs::path& destination,
 
 bool PrepareBundledResources(const fs::path& slotRoot, const std::string& expectedDataVersion,
                              std::atomic<bool>& cancelled, const StatusCallback& callback,
-                             ResourcePaths* paths, std::string* errorCategory) {
+                             ResourcePaths* paths, std::string* errorCategory,
+                             bool deepVerify, bool* fullyVerified) {
+    if (fullyVerified) *fullyVerified = false;
     ResourcePackageDescriptor descriptor;
     Report(callback, "checking", "bundled", 0);
     BundledArchiveProvider provider;
@@ -423,7 +431,8 @@ bool PrepareBundledResources(const fs::path& slotRoot, const std::string& expect
 
     std::string reason = fs::exists(destination, ec) ? "corrupt" :
         (fs::is_empty(resources, ec) ? "missing" : "version_changed");
-    if (ValidateTree(destination, descriptor, cancelled, callback, reason)) {
+    if (ValidateTree(destination, descriptor, cancelled, callback, reason, deepVerify)) {
+        if (fullyVerified) *fullyVerified = deepVerify;
         paths->shared = destination / "shared";
         paths->prebuilt = destination / "build";
         CleanupChildrenExcept(resources, descriptor.packageId);
@@ -462,7 +471,7 @@ bool PrepareBundledResources(const fs::path& slotRoot, const std::string& expect
         provisional << descriptor.archiveSha256 << "\n";
     }
     Report(callback, "validating", descriptor.source, 0, reason);
-    if (!ValidateTree(temporary, descriptor, cancelled, callback, reason)) {
+    if (!ValidateTree(temporary, descriptor, cancelled, callback, reason, /*deep=*/true)) {
         fs::remove_all(temporary, ec);
         if (errorCategory) *errorCategory = cancelled.load() ? "cancelled" : "payload_invalid";
         return false;
@@ -476,6 +485,7 @@ bool PrepareBundledResources(const fs::path& slotRoot, const std::string& expect
     CleanupChildrenExcept(resources, descriptor.packageId);
     paths->shared = destination / "shared";
     paths->prebuilt = destination / "build";
+    if (fullyVerified) *fullyVerified = true;
     Report(callback, "ready", descriptor.source, 100, reason);
     return true;
 }

@@ -1070,7 +1070,10 @@ void WebSocketSession::Connect(const std::string& url,
 
 void WebSocketSession::RecvLoop() {
     while (!shouldClose.load()) {
-        if (!WaitReadable(50)) {
+        // 500ms 只是空闲轮询上限：数据到达或 Close()（WakeSocket→shutdown）
+        // 都会立刻唤醒 select，收发延迟不受影响；只是把空闲时 20 次/秒的
+        // 空转唤醒降到 2 次/秒，弱设备上减少常驻底噪
+        if (!WaitReadable(500)) {
             continue;
         }
 

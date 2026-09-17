@@ -1592,6 +1592,8 @@ void ChatyEngine::HandleHttpProxy(const chaty::Json& params) {
 
 void ChatyEngine::RunProxyJob(ProxyJobSpec spec, std::shared_ptr<std::atomic<bool>> abort,
                               ProxyJob* job) {
+    // 代理拉取（最多 2MB 多轮拷贝+RC4+base64）降优先级：不与音频/渲染抢 CPU
+    ::setpriority(PRIO_PROCESS, 0, 5);
     std::string body;
     long status = 0;
     std::string err;
