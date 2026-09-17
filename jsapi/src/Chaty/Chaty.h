@@ -73,7 +73,7 @@ private:
     void SendHeartbeat(int64_t nowMs);
     void SendInitialSync(int64_t nowMs);
     void ScheduleReconnect(int64_t nowMs);
-    void HandleDisconnect(int64_t nowMs, const char* reason);
+    void HandleDisconnect(int64_t nowMs, const char* reason, uint16_t closeCode = 0);
     void FlushPendingSends();
     void PushStateEvent();
     void CheckRequestTimeouts(int64_t nowMs);
@@ -141,6 +141,11 @@ private:
     int64_t healthCheckSentAt = 0;
     int reconnectAttempt = 0;
     int healthFailCount = 0;
+    // 被服务器 1012「replaced by new connection」顶替的连续次数：
+    // 同 MAC 双会话（前台 JS WS + native 引擎）是设计内场景，被踢后立刻
+    // 重连会反手踢掉对方形成互踢循环，ScheduleReconnect 按此计数拉长退避。
+    // 会话存活 ≥60s（稳定阈值）证明共存成功时清零。
+    int replacedKickCount = 0;
     bool authSent = false;
     bool healthChecking = false;
     std::string authEcho;        // 本次会话 auth 的 echo
@@ -192,6 +197,11 @@ private:
     // ---------- engine 线程 ----------
     std::thread engineThread;
     std::atomic<bool> engineRunning{false};
+    // JS 线程的强制重连请求（ForceReconnect / Start 配置变更）：
+    // 断连要 delete ws，而 engine 线程的 Tick 正在无锁使用 ws——JS 线程
+    // 直接 HandleDisconnect 就是 UAF。置标志 + WakeEngine，engine 线程
+    // 在 Tick 顶部消费，保证 ws 只在 engine 线程上销毁。
+    std::atomic<bool> pendingForceReconnect{false};
     std::mutex wakeMutex;
     std::condition_variable wakeCv;
     // 唤醒粘滞标志：notify 到达时 engine 可能正在 Tick（不在 wait 上），

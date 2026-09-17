@@ -565,9 +565,10 @@ bool ChatyEngine::Start(const chaty::Json& options) {
         engineThread = std::thread([this]() { EngineLoop(); });
     }
     if (configChanged && engineRunning.load()) {
-        // url/token 变化：断开旧连接，立即用新配置重连
-        HandleDisconnect(NowMs(), "config_changed");
-        reconnectAttempt = 0;
+        // url/token 变化：断开旧连接、立即用新配置重连。断连要 delete ws，
+        // 只能在 engine 线程做（JS 线程直接 HandleDisconnect 会与 Tick 中
+        // 无锁的 ws 使用构成 UAF→崩溃/堆损坏），置标志由下个 tick 消费。
+        pendingForceReconnect.store(true);
     }
     nextReconnectAt = 0;  // 立即尝试连接
     lastAttemptAt = 0;    // 绕过连接节流
@@ -613,11 +614,10 @@ bool ChatyEngine::UpdateConfig(const chaty::Json& options) {
 
 void ChatyEngine::ForceReconnect() {
     if (!enabled.load()) return;
-    int64_t now = NowMs();
-    HandleDisconnect(now, "force_reconnect");
-    reconnectAttempt = 0;
-    nextReconnectAt = 0;
-    lastAttemptAt = 0;
+    // 不在 JS 线程直接 HandleDisconnect：engine 线程的 Tick 无锁使用 ws，
+    // 这里 delete 就是 UAF。置标志 + 唤醒，engine 线程在 Tick 顶部消费
+    // （消费时会清零退避与节流，立即重连）。
+    pendingForceReconnect.store(true);
     WakeEngine();
 }
 
@@ -774,6 +774,15 @@ void ChatyEngine::Tick(int64_t nowMs) {
 
     if (!enabled.load()) return;
 
+    // JS 线程的强制重连请求（ForceReconnect / Start 配置变更）在此消费：
+    // ws 只在 engine 线程销毁，杜绝与 Tick 的并发 UAF
+    if (pendingForceReconnect.exchange(false)) {
+        HandleDisconnect(nowMs, "force_reconnect");
+        reconnectAttempt = 0;
+        nextReconnectAt = 0;  // 立即重连
+        lastAttemptAt = 0;    // 绕过连接节流
+    }
+
     // 跨线程投递的发送请求并入 engine 队列
     {
         std::vector<std::string> incoming;
@@ -915,7 +924,7 @@ void ChatyEngine::ProcessWsEvents(int64_t nowMs) {
                 break;
             }
             case WSEventType::CLOSE:
-                HandleDisconnect(nowMs, "ws_close");
+                HandleDisconnect(nowMs, "ws_close", evt.closeCode);
                 return;
             case WSEventType::ERROR:
                 HandleDisconnect(nowMs, "ws_error");
@@ -1067,15 +1076,22 @@ void ChatyEngine::SendInitialSync(int64_t nowMs) {
 // 断开 / 重连（engine 线程）
 // ============================================================
 
-void ChatyEngine::HandleDisconnect(int64_t nowMs, const char* reason) {
+void ChatyEngine::HandleDisconnect(int64_t nowMs, const char* reason, uint16_t closeCode) {
     // 只置 abort 不 join（幂等非阻塞）：worker 观察到后立即停止 fetch 与分片发送。
     // 断线后回传的分片服务器侧按过期 job 丢弃，继续发只是浪费流量。
     AbortProxyJobs();
     PtyClose();
+    if (closeCode == 1012) {
+        // 服务器「replaced by new connection」：同 MAC 另一会话发起 auth 把
+        // 本会话踢了（前台 JS WS 与 native 引擎双开是设计内场景）。立刻重连
+        // 会反手把对方踢掉形成互踢共振，计数交给 ScheduleReconnect 拉长退避。
+        replacedKickCount++;
+    }
     if (sessionStartAt > 0) {
         lastSessionDuration = nowMs - sessionStartAt;
         if (lastSessionDuration >= kReconnectStableThresholdMs) {
             reconnectAttempt = 0;
+            replacedKickCount = 0;  // 存活≥60s 证明双会话共存成功，清零互踢计数
         }
     } else {
         lastSessionDuration = 0;
@@ -1108,6 +1124,15 @@ void ChatyEngine::ScheduleReconnect(int64_t nowMs) {
         if (delay < kReconnectMinUnstableDelayMs) delay = kReconnectMinUnstableDelayMs;
     }
     if (delay > kReconnectMaxDelayMs) delay = kReconnectMaxDelayMs;
+    // 互踢退避：被 1012「replaced by new connection」顶替后立刻重连，
+    // auth 会反手把同 MAC 的另一会话踢掉（服务器对 idle 超阈值的旧会话
+    // 执行互踢），两边无限互踢。按连续被踢次数 30s/60s/90s… 递增退避，
+    // 给对方心跳留出刷新窗口；会话稳定存活 60s 后计数清零恢复常态。
+    if (replacedKickCount > 0) {
+        int64_t kickDelay = 30000LL * replacedKickCount;
+        if (kickDelay > kReconnectMaxDelayMs) kickDelay = kReconnectMaxDelayMs;
+        if (delay < kickDelay) delay = kickDelay;
+    }
     // 抖动 0.75 ~ 1.25
     double jitter = 0.75 + ((NowMs() % 1000) / 1000.0) * 0.5;
     delay = (int64_t)(delay * jitter);

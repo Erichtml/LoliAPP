@@ -947,17 +947,27 @@ export default {
     },
     friendDeviceTypeOf: function (id) {
       var sid = String(id || '');
+      // 模板里每个会话/群消息行的设备标签都会调本方法（同一行还调 2 次），
+      // 未缓存时每帧是对 friendList 的几十次线性扫描。400ms 短 TTL 与
+      // getAvatarUrl 同理：渲染突发全部命中，设备类型变更最多晚 400ms。
+      var cache = this._friendDeviceTypeCache;
+      if (!cache) cache = this._friendDeviceTypeCache = {};
+      var now = Date.now();
+      var hit = cache[sid];
+      if (hit && hit.expire > now) return hit.value;
+      var value = '';
       if (this.onlineUsers && this.onlineUsers[sid] && this.onlineUsers[sid].deviceType) {
-        return this.onlineUsers[sid].deviceType;
-      }
-      if (Array.isArray(this.friendList)) {
+        value = this.onlineUsers[sid].deviceType;
+      } else if (Array.isArray(this.friendList)) {
         for (var i = 0; i < this.friendList.length; i++) {
           if (String(this.friendList[i].user_id) === sid && this.friendList[i].device_type) {
-            return this.friendList[i].device_type;
+            value = this.friendList[i].device_type;
+            break;
           }
         }
       }
-      return '';
+      cache[sid] = { expire: now + 400, value: value };
+      return value;
     },
 
     isSelfId: function (id) {
@@ -2043,20 +2053,27 @@ export default {
       return String(full || '').replace(/\r?\n/g, ' ');
     },
     getReplyParts: function (m) {
+      // 每行渲染要调 3 次（v-for + getBodyParts 的 v-if/v-for 配套），
+      // 与 getMsgParts 一样把过滤结果缓存在消息对象上；撤回会改 parts
+      // 语义，recalled 时不读不写缓存。
+      if (m && !m.recalled && m._replyParts) return m._replyParts;
       var parts = this.getMsgParts(m);
       var out = [];
       for (var i = 0; i < parts.length; i++) {
         if (parts[i] && parts[i].type === 'reply') out.push(parts[i]);
       }
+      if (m && !m.recalled && Array.isArray(m.parts)) m._replyParts = out;
       return out;
     },
     getBodyParts: function (m) {
+      if (m && !m.recalled && m._bodyParts) return m._bodyParts;
       var parts = this.getMsgParts(m);
       var out = [];
       for (var i = 0; i < parts.length; i++) {
         if (!parts[i] || parts[i].type === 'reply') continue;
         out.push(parts[i]);
       }
+      if (m && !m.recalled && Array.isArray(m.parts)) m._bodyParts = out;
       return out;
     },
 

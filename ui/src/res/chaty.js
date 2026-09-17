@@ -1714,12 +1714,28 @@ export const chatyMixin = {
     getAvatarUrl: function (type, id, explicitAvatar) {
       var sid = String(id === undefined || id === null ? '' : id);
       var key = String(type || 'private') + ':' + sid;
+      // 模板同一头像位每次渲染会调本方法 2 次（v-if + :src），且页面上
+      // 任意响应式变更都会整树重渲——findChatyAvatarCandidate 内部要
+      // 线性扫 friendList/groupList 并 normalize URL，未缓存时一帧就是
+      // 几百次全表扫描（点啥都卡的直接原因）。400ms 短 TTL：同一次渲染
+      // 突发全部命中缓存，好友/群头像变更最多晚 400ms 生效；加载失败与
+      // 重置路径在 onChatyAvatarError/resetChatyAvatarFailures 里即时
+      // 清键，不受 TTL 影响。
+      var cache = this._chatyAvatarUrlCache;
+      if (!cache) cache = this._chatyAvatarUrlCache = {};
+      var now = Date.now();
+      var explicitKey = explicitAvatar ? String(explicitAvatar) : '';
+      var hit = cache[key];
+      if (hit && hit.expire > now && hit.explicitKey === explicitKey) return hit.url;
       var primary = this.findChatyAvatarCandidate(type, sid, explicitAvatar);
       var state = this.avatarLoadState && this.avatarLoadState[key];
-      if (!state || state.primary !== primary) return primary || createChatyAvatarProxyUrl(sid);
-      if (state.stage === 'fallback') return createChatyAvatarProxyUrl(sid);
-      if (state.stage === 'failed') return '';
-      return primary || createChatyAvatarProxyUrl(sid);
+      var url;
+      if (!state || state.primary !== primary) url = primary || createChatyAvatarProxyUrl(sid);
+      else if (state.stage === 'fallback') url = createChatyAvatarProxyUrl(sid);
+      else if (state.stage === 'failed') url = '';
+      else url = primary || createChatyAvatarProxyUrl(sid);
+      cache[key] = { expire: now + 400, explicitKey: explicitKey, url: url };
+      return url;
     },
 
     onChatyAvatarError: function (type, id, explicitAvatar) {
@@ -1731,17 +1747,20 @@ export const chatyMixin = {
       var nextState = Object.assign({}, this.avatarLoadState || {});
       nextState[key] = { primary: primary, stage: nextStage };
       this.avatarLoadState = nextState;
+      if (this._chatyAvatarUrlCache) delete this._chatyAvatarUrlCache[key];
     },
 
     resetChatyAvatarFailures: function (type, id) {
       if (type === undefined || id === undefined) {
         this.avatarLoadState = {};
+        this._chatyAvatarUrlCache = {};
         return;
       }
       var key = String(type || 'private') + ':' + String(id);
       var nextState = Object.assign({}, this.avatarLoadState || {});
       delete nextState[key];
       this.avatarLoadState = nextState;
+      if (this._chatyAvatarUrlCache) delete this._chatyAvatarUrlCache[key];
     },
 
     getChatyAvatarInitial: function (name) {
@@ -2445,7 +2464,10 @@ export const chatyMixin = {
     clearUnread: function (type, id) {
       var sid = String(id);
       this.updateChatEntry(type, sid, { resetUnread: true, createIfMissing: false });
-      this.saveChatListToDB();
+      // 别在这里同步 saveChatListToDB：点一次会话就整表 BSON 序列化落盘，
+      // 是"点会话卡一下"的来源之一。updateChatEntry 与本行都走 1s 防抖，
+      // 页面销毁时 flushChatListSave 兜底，不丢数据。
+      this.scheduleChatListSave();
       this._notifyBgEngine('chat_seen', {
         chatType: type,
         chatId: sid
@@ -5270,12 +5292,28 @@ export const chatyBgMixin = {
     getAvatarUrl: function (type, id, explicitAvatar) {
       var sid = String(id === undefined || id === null ? '' : id);
       var key = String(type || 'private') + ':' + sid;
+      // 模板同一头像位每次渲染会调本方法 2 次（v-if + :src），且页面上
+      // 任意响应式变更都会整树重渲——findChatyAvatarCandidate 内部要
+      // 线性扫 friendList/groupList 并 normalize URL，未缓存时一帧就是
+      // 几百次全表扫描（点啥都卡的直接原因）。400ms 短 TTL：同一次渲染
+      // 突发全部命中缓存，好友/群头像变更最多晚 400ms 生效；加载失败与
+      // 重置路径在 onChatyAvatarError/resetChatyAvatarFailures 里即时
+      // 清键，不受 TTL 影响。
+      var cache = this._chatyAvatarUrlCache;
+      if (!cache) cache = this._chatyAvatarUrlCache = {};
+      var now = Date.now();
+      var explicitKey = explicitAvatar ? String(explicitAvatar) : '';
+      var hit = cache[key];
+      if (hit && hit.expire > now && hit.explicitKey === explicitKey) return hit.url;
       var primary = this.findChatyAvatarCandidate(type, sid, explicitAvatar);
       var state = this.avatarLoadState && this.avatarLoadState[key];
-      if (!state || state.primary !== primary) return primary || createChatyAvatarProxyUrl(sid);
-      if (state.stage === 'fallback') return createChatyAvatarProxyUrl(sid);
-      if (state.stage === 'failed') return '';
-      return primary || createChatyAvatarProxyUrl(sid);
+      var url;
+      if (!state || state.primary !== primary) url = primary || createChatyAvatarProxyUrl(sid);
+      else if (state.stage === 'fallback') url = createChatyAvatarProxyUrl(sid);
+      else if (state.stage === 'failed') url = '';
+      else url = primary || createChatyAvatarProxyUrl(sid);
+      cache[key] = { expire: now + 400, explicitKey: explicitKey, url: url };
+      return url;
     },
 
     onChatyAvatarError: function (type, id, explicitAvatar) {
@@ -5287,17 +5325,20 @@ export const chatyBgMixin = {
       var nextState = Object.assign({}, this.avatarLoadState || {});
       nextState[key] = { primary: primary, stage: nextStage };
       this.avatarLoadState = nextState;
+      if (this._chatyAvatarUrlCache) delete this._chatyAvatarUrlCache[key];
     },
 
     resetChatyAvatarFailures: function (type, id) {
       if (type === undefined || id === undefined) {
         this.avatarLoadState = {};
+        this._chatyAvatarUrlCache = {};
         return;
       }
       var key = String(type || 'private') + ':' + String(id);
       var nextState = Object.assign({}, this.avatarLoadState || {});
       delete nextState[key];
       this.avatarLoadState = nextState;
+      if (this._chatyAvatarUrlCache) delete this._chatyAvatarUrlCache[key];
     },
 
     getChatyAvatarInitial: function (name) {
