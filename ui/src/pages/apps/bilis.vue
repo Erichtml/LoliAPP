@@ -1,5 +1,5 @@
 <template>
-  <div class="app">
+  <div class="app" ref="appRoot">
     <!-- ★ 内嵌播放器 native 视频面：X7 平台只通过“页面根持有的 hole”暴露 KMS 视频面，
          弹窗/scroller 内嵌的 hole 无法穿透页面根渲染层、且会被不透明弹窗遮罩盖住（历史验证结论）。
          因此按详情弹窗左半屏(.dt-left)的屏幕矩形在页面根挂固定定位 hole，让视频面透出弹窗遮罩之上。 -->
@@ -154,7 +154,7 @@
         </div>
       </scroller>
 
-      <scroller v-else-if="tab === 'local'" class="scroll">
+      <scroller v-else-if="tab === 'local'" class="scroll" :scroll-top="healScrollTop" @scroll="onListScroll">
         <div class="fav-layout">
           <div class="fav-side">
             <div class="fav-side-item" :style="{ backgroundColor: localSubTab === 'downloads' ? '#2c2c2e' : 'transparent' }" @click="setLocalSubTab('downloads')" @tap="setLocalSubTab('downloads')">
@@ -226,6 +226,8 @@
         class="scroll"
         scrollToBegin="false"
         loadmoreoffset="240"
+        :scroll-top="healScrollTop"
+        @scroll="onListScroll"
         @loadmore="onMainLoadMore"
       >
         <div v-if="tab === 'up_space' && currentUp" class="up-head">
@@ -600,34 +602,29 @@
           </div>
         </div>
       </div>
-      <!-- 评论区图片查看器（qqbot 同款：缩放/滚动/保存到相册）。
-           挂在 .ov 内部用 absolute 全屏（同分P选择弹窗的拓扑）：
-           笔原生悬浮视图最多 ~2 个，单独 fixed 的根+背景层会顶着 .ov 变第 3 个，
-           超限后整层不绘制（1.14.26 点了没反应的原因） -->
-      <div v-if="commentImageViewerUrl" class="image-viewer-overlay">
-        <div class="iv-bg-layer" @click="closeCommentImage('backdrop')" @tap="closeCommentImage('backdrop')"></div>
-        <div class="iv-preview-area" :style="viewerViewportStyle">
-          <scroller class="iv-preview-scroll" scroll-direction="vertical" show-scrollbar="false" :style="viewerScrollerStyle" @click="eatViewerEvent" @tap="eatViewerEvent">
-            <div class="iv-preview-canvas" :style="viewerCanvasStyle" @click="eatViewerEvent" @tap="eatViewerEvent">
-              <image v-if="!commentImageViewerError" class="image-viewer-img" :style="viewerImageStyle" :src="commentImageViewerUrl" resize="contain" @load="onCommentImageViewerLoad" @error="onCommentImageViewerError"></image>
-              <div v-else class="iv-error-box"><text class="iv-error-txt">图片加载失败</text></div>
-            </div>
-          </scroller>
+    </div>
+
+    <!-- 评论区图片查看器：骨架回到 1.14.25 真机验证过的拓扑（页面级 fixed 根 +
+         absolute 各层）。1.14.26/27 的 scroller 嵌套树两版真机都不绘制，
+         1.14.48 实锤元凶是 scroller（require 图标在本页导航栏一直正常），
+         按钮换回 chaty/qqbot 同款图标（back/big/small.png） -->
+    <div v-if="commentImageViewerUrl" class="comment-image-viewer">
+      <div class="comment-image-viewer-backdrop" @click="closeCommentImage('backdrop')" @tap="closeCommentImage('backdrop')"></div>
+      <image v-if="!commentImageViewerError" class="comment-image-viewer-img" :style="commentImageViewerStyle" :src="commentImageViewerUrl" resize="contain" @load="onCommentImageViewerLoad" @error="onCommentImageViewerError" @click="eatViewerEvent" @tap="eatViewerEvent"></image>
+      <div v-else class="comment-image-viewer-error"><text class="comment-image-viewer-error-txt">图片加载失败</text></div>
+      <div class="iv-controls-left">
+        <div class="iv-zoom-btn" @click="closeCommentImage('button')" @tap="closeCommentImage('button')">
+          <image class="iv-btn-icon" :src="require('../../res/svg/back.png')" resize="contain"></image>
         </div>
-        <div class="iv-controls-left">
-          <div class="iv-zoom-btn" @click="closeCommentImage('button')" @tap="closeCommentImage('button')">
-            <image class="iv-btn-icon" :src="require('../../res/svg/back.png')" resize="contain"></image>
-          </div>
-          <div class="iv-zoom-btn" @click="viewerZoomIn" @tap="viewerZoomIn">
-            <image class="iv-btn-icon" :src="require('../../res/svg/big.png')" resize="contain"></image>
-          </div>
-          <div class="iv-zoom-btn" @click="viewerZoomOut" @tap="viewerZoomOut">
-            <image class="iv-btn-icon" :src="require('../../res/svg/small.png')" resize="contain"></image>
-          </div>
+        <div class="iv-zoom-btn" @click="viewerZoomIn" @tap="viewerZoomIn">
+          <image class="iv-btn-icon" :src="require('../../res/svg/big.png')" resize="contain"></image>
         </div>
-        <div class="iv-save-btn" @click="saveViewerImage" @tap="saveViewerImage">
-          <text class="iv-save-txt">保存到相册</text>
+        <div class="iv-zoom-btn" @click="viewerZoomOut" @tap="viewerZoomOut">
+          <image class="iv-btn-icon" :src="require('../../res/svg/small.png')" resize="contain"></image>
         </div>
+      </div>
+      <div class="iv-save-btn" @click="saveViewerImage" @tap="saveViewerImage">
+        <text class="iv-save-txt">保存到相册</text>
       </div>
     </div>
 
@@ -777,6 +774,7 @@ export default {
       pendingRelatedTimer: null,
       screenWidth: 0,
       screenHeight: 280,
+      viewportWidth: 0, // 实测视口宽（样式坐标）：966 设备 getScreenSize 返回物理宽≠视口宽，布局须用它
       cardWidth: 0,
       cardImgHeight: 130,
       recommendNoMore: false,
@@ -820,6 +818,10 @@ export default {
       embeddedVideo: null,
       embeddedHoleParked: false,
       contentEpoch: 0,
+      // ★ 补洞重挂时的列表位置保留：@scroll 只记私有字段，healScrollTop 仅在
+      //   关闭详情触发重挂前一次性赋值——新 scroller 出生即带位置，不与用户
+      //   滚动对抗（qqbot 曾因持续绑定 scroll-top 被旧值拽回，这里只在重建时用）
+      healScrollTop: null,
       // ★ 播放请求代数：closeVideoModal/onCardClick 时 +1，异步拉取播放地址完成后校验，
       //   代数不符说明用户已离开原详情（关弹窗/切推荐），丢弃迟到的 startEmbeddedPlayback，
       //   防止把上一个视频的流挂进新详情形成“半初始化/无属主”原生播放器（设备重启根因）
@@ -901,19 +903,24 @@ export default {
         height: '100%'
       };
     },
-    // ★ 内嵌播放器：root hole / 视频面的屏幕矩形（= 详情弹窗 .dt-left 实际区域：pn-full 无内边距，左列占满剩余 = 屏宽 − 右列280px；全屏时占满全屏）
+    // ★ 内嵌播放器：root hole / 视频面的屏幕矩形（= 详情弹窗 .dt-left 实际区域：pn-full 无内边距，左列占满剩余 = 视口宽 − 右列280px；全屏时占满全屏）
     embeddedVideoRect: function () {
       var w = Math.max(1, Number(this.screenWidth) || 960);
+      var vw = Math.max(0, Number(this.viewportWidth) || 0);
       var h = Math.max(1, Number(this.screenHeight) || 280);
+      // 966 设备物理宽≠视口宽：高度同比例折回视口单位（hole 超高虽透明但会越界）
+      if (vw > 0 && w > 0 && vw < w) h = Math.max(1, Math.floor(h * vw / w));
       var leftW;
       if (this.biliFullscreen) {
-        leftW = w;
+        leftW = vw > 0 ? vw : w;
       } else if (Number(this.embedLeftWidth) > 0) {
-        // ★ 实测 .dt-left 渲染宽度：936 设备 screenWidth≈视口宽；966 设备 getScreenSize
-        //   返回物理宽比视口宽约 30px，w-280 会超出右栏遮住 UI，必须用实测值
+        // ★ 实测 .dt-left 渲染宽度（弹窗打开 120ms 后落地，最准）
         leftW = this.embedLeftWidth;
+      } else if (vw > 0) {
+        // ★ 实测视口宽 − 右栏固定 280：首帧即正确（966 上旧比例式会偏宽 21px 盖住右栏）
+        leftW = Math.max(1, vw - 280);
       } else {
-        // 右栏保持 280px 不动，左栏宽度按屏宽比例折算：左 = w − (280/936)×w（936 为基准屏宽）
+        // 兜底：右栏保持 280px 不动，左栏宽度按屏宽比例折算：左 = w − (280/936)×w（936 为基准屏宽）
         leftW = Math.max(1, w - Math.round(w * 280 / 936));
       }
       return { top: 0, left: 0, width: leftW, height: h };
@@ -987,28 +994,28 @@ export default {
       var name = this.videoOwnerName;
       return name ? name.substring(0, 1) : '?';
     },
-    // qqbot 同款查看器几何：视口 = 整屏，图片高等比缩放 commentViewerScale（1~3x），超出视口走竖向滚动
-    viewerViewportStyle: function () {
-      var vw = Math.max(1, Number(this.screenWidth) || 960);
-      var vh = Math.max(1, Number(this.screenHeight) || 280);
-      return { width: vw + 'px', height: vh + 'px' };
-    },
-    viewerScrollerStyle: function () {
-      var vw = Math.max(1, Number(this.screenWidth) || 960);
-      var vh = Math.max(1, Number(this.screenHeight) || 280);
-      return { width: vw + 'px', height: vh + 'px' };
-    },
-    viewerCanvasStyle: function () {
-      var vw = Math.max(1, Number(this.screenWidth) || 960);
-      var vh = Math.max(1, Number(this.screenHeight) || 280);
-      var imgH = Math.max(Math.floor(vh * (Number(this.commentViewerScale) || 1)), 1);
-      return { width: vw + 'px', height: Math.max(vh, imgH) + 'px' };
-    },
-    viewerImageStyle: function () {
-      var vw = Math.max(1, Number(this.screenWidth) || 960);
-      var vh = Math.max(1, Number(this.screenHeight) || 280);
-      var imgH = Math.max(Math.floor(vh * (Number(this.commentViewerScale) || 1)), 1);
-      return { width: vw + 'px', height: imgH + 'px' };
+    // 查看器图片几何：contain 进整屏舞台后再乘缩放档位（1~3x），居中、越界钳到 0
+    commentImageViewerStyle: function () {
+      var stageWidth = Math.max(1, Number(this.screenWidth) || 960);
+      var stageHeight = Math.max(1, Number(this.screenHeight) || 280);
+      var naturalWidth = Number(this.commentImageViewerNaturalWidth) || 0;
+      var naturalHeight = Number(this.commentImageViewerNaturalHeight) || 0;
+      var width = stageWidth;
+      var height = stageHeight;
+      if (naturalWidth > 0 && naturalHeight > 0) {
+        var fit = Math.min(stageWidth / naturalWidth, stageHeight / naturalHeight);
+        width = naturalWidth * fit;
+        height = naturalHeight * fit;
+      }
+      var zoom = Math.max(1, Number(this.commentViewerScale) || 1);
+      width = Math.max(1, Math.round(width * zoom));
+      height = Math.max(1, Math.round(height * zoom));
+      return {
+        width: width + 'px',
+        height: height + 'px',
+        left: Math.max(0, Math.round((stageWidth - width) / 2)) + 'px',
+        top: Math.max(0, Math.round((stageHeight - height) / 2)) + 'px'
+      };
     },
     recommendLoadText: function () {
       if (this.tab !== 'rcmd' || this.videos.length === 0) return '';
@@ -1048,8 +1055,10 @@ export default {
       self.initBridge();
       self.restoreBackgroundAudioState();
       self.updateCardLayout();
+      self.measureViewportWidth();
       setTimeout(function () {
         self.updateCardLayout();
+        self.measureViewportWidth();
         self.loadCredentials();
         self.loadSearchHistory();
         if (self.isLoggedIn) { self.tab = 'rcmd'; self.getRecommend(); }
@@ -1230,6 +1239,21 @@ export default {
           } catch (e) {}
         }
         this.Dbase.write('bili_auto_next_queue', { mode: this.autoPlayMode || 'seq', videos: list, currentBvid: cur });
+      } catch (e) {}
+    },
+    // ★ 后台听开始时对齐连播队列指针：本集在队列里才挪（不在=非本合集，保持原位）
+    syncAutoNextQueueCurrent: function (v) {
+      if (!this.Dbase || !v || !v.bvid) return;
+      try {
+        var q = this.Dbase.read('bili_auto_next_queue');
+        if (!q || !Array.isArray(q.videos) || q.currentBvid === v.bvid) return;
+        var hit = false;
+        for (var i = 0; i < q.videos.length; i++) {
+          if (q.videos[i] && q.videos[i].bvid === v.bvid) { hit = true; break; }
+        }
+        if (!hit) return;
+        q.currentBvid = v.bvid;
+        this.Dbase.write('bili_auto_next_queue', q);
       } catch (e) {}
     },
     toggleCollectionAutoPlay: function () {
@@ -1831,6 +1855,9 @@ export default {
         self.bgAudioPaused = false;
         if (ended) {
           self.stopBackgroundAudioInfoPolling();
+          // ★ 合集连播对接后台听：音频播完取连播队列下一集继续后台放；
+          //   没开连播/队列已空才走原有停止路径
+          if (self.autoPlayOn && self.consumeAutoNextBackground()) return;
           self.clearBackgroundAudioStoredState();
           self.resetBackgroundAudioLocalState();
           return;
@@ -1903,6 +1930,9 @@ export default {
         return;
       }
       this.bgNowPlaying = this.buildBackgroundAudioMeta(v, usedUrl);
+      // ★ 连播锚点对齐：直接对某合集视频开后台听时，把队列 currentBvid 拉到本集，
+      //   后续后台连播从本集往后走（本集不在队列里不动；没队列不新建——没开过连播）
+      if (this.autoPlayOn) this.syncAutoNextQueueCurrent(v);
       this.bgAudioPlaying = true;
       this.bgAudioPaused = false;
       this.bgAudioPosition = 0;
@@ -1927,7 +1957,9 @@ export default {
       this.syncBackgroundAudioState();
       this.startBackgroundAudioInfoPolling();
       this.videoUrl = '已转为后台播放';
-      this.closeVideoModal();
+      // 手动点「后台听」时详情弹窗必开着；后台连播自动续集时人可能正浏览别的
+      // 详情——那时不关弹窗（closeVideoModal 会把用户正在看的详情一并拆掉）
+      if (this.showModal) this.closeVideoModal();
       if (typeof $falcon !== 'undefined' && $falcon.toast) $falcon.toast('已开始后台听视频');
     },
     onBackgroundListenClick: function () {
@@ -2274,6 +2306,12 @@ export default {
       this.videos = [];
       this.tipText = '...';
     },
+    // ★ 列表滚动跟随：只记私有偏移，供关闭详情补洞重挂时恢复位置
+    onListScroll: function (e) {
+      if (!e) return;
+      this._listScrollTop = e.scrollTop || 0;
+    },
+
     onMainLoadMore: function () {
       if (this.isLoading) return;
       switch (this.tab) {
@@ -2570,9 +2608,9 @@ export default {
     },
     openCommentImage: function (url, source) {
       var normalized = this.getCommentImageUrl(url, 'viewer');
-      if (!normalized) return;
+      if (!normalized) { this.viewerToast('查看器：图片地址无效'); return; }
       var now = Date.now();
-      if (now < Number(this.commentImageSuppressUntil || 0)) return;
+      if (now < Number(this.commentImageSuppressUntil || 0)) { this.viewerToast('刚滚动过，稍等半秒再点'); return; }
       var key = 'open:' + String(url || '').length;
       if (this.commentImageEventKey === key && now - this.commentImageEventAt < 360) return;
       if ((source === 'click' || source === 'tap') && now - this.commentImageEventAt < 360 && this.commentImageEventKey === key) return;
@@ -3008,6 +3046,9 @@ export default {
           setTimeout(function () {
             if (selfClose.embeddedCloseGen !== closeGen) return;
             try { console.warn('[bili-embed] remount list content to heal hole region'); } catch (e) {}
+            // 重挂前把记录的滚动位置交给新 scroller 的出生态：列表不再跳回顶部
+            var st = selfClose._listScrollTop;
+            if (typeof st === 'number' && st > 0) selfClose.healScrollTop = st;
             selfClose.contentEpoch++;
           }, 120);
         }, 200);
@@ -3166,12 +3207,30 @@ export default {
     measureEmbedLeftWidth: function () {
       var self = this;
       try {
-        var dom = (typeof weex !== 'undefined' && weex.requireModule) ? weex.requireModule('dom') : null;
-        if (!dom || !dom.getComponentRect || !self.$refs.dtLeft) return;
+        // ★ dom 模块取法走 $page.$dom（chaty/chats 日用验证）；weex.requireModule 本引擎不存在
+        var dom = (self.$page && self.$page.$dom && self.$page.$dom.getComponentRect) ? self.$page.$dom : null;
+        if (!dom || !self.$refs.dtLeft) return;
         dom.getComponentRect(self.$refs.dtLeft, function (res) {
-          if (res && res.result === 'success' && res.size && res.size.width > 0) {
+          if (res && res.size && Number(res.size.width) > 0) {
             var measured = Math.floor(Number(res.size.width));
             if (measured > 0) self.embedLeftWidth = measured;
+          }
+        });
+      } catch (e) {}
+    },
+
+    // ★ 实测视口宽（样式坐标单位）：getScreenSize 在 966 设备返回物理宽（比视口宽约 30px），
+    //   内嵌播放器等 fixed 布局若按物理宽算会超出右栏（偏宽根因）。根节点 .app 铺满视口，
+    //   getComponentRect 量它即得样式坐标系下的真实视口宽，启动时测一次即可。
+    measureViewportWidth: function () {
+      var self = this;
+      try {
+        var dom = (self.$page && self.$page.$dom && self.$page.$dom.getComponentRect) ? self.$page.$dom : null;
+        if (!dom || !self.$refs.appRoot) return;
+        dom.getComponentRect(self.$refs.appRoot, function (res) {
+          if (res && res.size && Number(res.size.width) > 0) {
+            var measured = Math.floor(Number(res.size.width));
+            if (measured > 0) self.viewportWidth = measured;
           }
         });
       } catch (e) {}
@@ -4686,6 +4745,12 @@ export default {
           if (self.autoPlayOn && self.tab === 'collection' && self.videos.length > 1) {
             self.writeAutoNextQueue(v.bvid);
             extraOpts = { autoNext: self.autoPlayMode === 'random' ? 'random' : 'seq' };
+            // 连播 armed 提示：真机排查"连播不生效"——能看到它说明本集播完会自动续
+            try { if ($falcon && $falcon.toast) $falcon.toast('连播已就绪(' + (self.autoPlayMode === 'random' ? '随机' : '顺序') + ')，播完自动下一集'); } catch (e) {}
+          } else if (self.autoPlayOn) {
+            // 开着连播但本次没挂上：把原因说清楚，不再无声失效
+            var why = (self.tab !== 'collection') ? '已离开合集页' : ((self.videos.length || 0) <= 1 ? '合集里只有1个视频' : '未知原因');
+            try { if ($falcon && $falcon.toast) $falcon.toast('连播本次未生效：' + why); } catch (e) {}
           }
           if (self.showModal) {
             // ★ 详情弹窗打开状态：内嵌到左半屏播放，不 navTo 全屏（连播换源也走这里）
@@ -5105,7 +5170,42 @@ export default {
       if (!next || !next.bvid) { self.turnOffAutoPlay(); return; }
       q.currentBvid = next.bvid || '';
       try { self.Dbase.write('bili_auto_next_queue', q); } catch (e) {}
+      // 正向反馈 + 排查锚点：能看到它说明 auto_next 事件已到达且队列正常
+      try { if ($falcon && $falcon.toast) $falcon.toast('连播：下一集 ' + String(next.title || next.bvid || '').substring(0, 24)); } catch (e) {}
       self.playBiliVideo({ bvid: next.bvid, title: next.title || '', author: next.author || '', cover: next.cover || '', play: next.play || 0, danmaku: next.danmaku || 0 });
+    },
+
+    // ★ 后台听连播：后台音频播完，按 bili_auto_next_queue 取下一集转后台音频续播。
+    //   与前台 consumeAutoNext 共用同一队列/同一推进规则（随机剔除当前、顺序末尾回绕），
+    //   但不重开内嵌/全屏播放器——人不在哔哩页时也能一集接一集听下去。
+    //   返回 false = 无队列/推不动（调用方走原有停止路径，不动连播开关）
+    consumeAutoNextBackground: function () {
+      var self = this;
+      if (!self.Dbase) return false;
+      var q = null;
+      try { q = self.Dbase.read('bili_auto_next_queue'); } catch (e) {}
+      if (!q || !Array.isArray(q.videos) || q.videos.length <= 1) return false;
+      var mode = (q.mode === 'random') ? 'random' : 'seq';
+      var cur = q.currentBvid || (self.bgNowPlaying && self.bgNowPlaying.bvid) || '';
+      var idx = -1;
+      for (var i = 0; i < q.videos.length; i++) { if (q.videos[i] && q.videos[i].bvid === cur) { idx = i; break; } }
+      var next = null;
+      if (mode === 'random') {
+        var candidates = [];
+        for (var j = 0; j < q.videos.length; j++) { if (q.videos[j] && q.videos[j].bvid !== cur) candidates.push(q.videos[j]); }
+        if (candidates.length === 0) return false;
+        next = candidates[Math.floor(Math.random() * candidates.length)];
+      } else {
+        var nidx = idx + 1;
+        if (nidx >= q.videos.length) nidx = 0; // 与前台连播一致：顺序到末尾回到开头
+        next = q.videos[nidx];
+      }
+      if (!next || !next.bvid) return false;
+      q.currentBvid = next.bvid;
+      try { self.Dbase.write('bili_auto_next_queue', q); } catch (e) {}
+      try { if ($falcon && $falcon.toast) $falcon.toast('连播：下一集 ' + String(next.title || next.bvid || '').substring(0, 24)); } catch (e) {}
+      self.startBiliBackgroundAudio({ bvid: next.bvid, title: next.title || '', author: next.author || '', cover: next.cover || '', play: next.play || 0, danmaku: next.danmaku || 0, duration: next.duration || 0 });
+      return true;
     },
 
     // ★ 移除播放器事件监听
@@ -5696,21 +5796,17 @@ export default {
 .cm-foot-txt { color: #636366; font-size: 12px; }
 .cm-more { background-color: #2c2c2e; border-radius: 8px; margin-top: 8px; }
 .cm-more-txt { color: #0a84ff; font-weight: 500; }
-/* ========== 评论区图片查看器（qqbot 同款） ========== */
-/* 查看器整体 absolute 挂在 .ov 内（全屏 = .ov 的边界），不额外占悬浮视图名额 */
-.image-viewer-overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; justify-content: center; align-items: center; z-index: 40000; }
-.iv-bg-layer { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 1; background-color: rgba(10, 11, 14, 0.94); }
-.iv-preview-area { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 10; justify-content: center; align-items: center; }
-.iv-preview-scroll { justify-content: flex-start; align-items: center; }
-.iv-preview-canvas { justify-content: flex-start; align-items: center; }
-.image-viewer-img { background-color: transparent; }
-.iv-controls-left { position: absolute; top: 0; bottom: 0; left: 8px; width: 64px; z-index: 20; flex-direction: column; align-items: center; justify-content: flex-start; padding-top: 14px; }
+/* ========== 评论区图片查看器（骨架同 1.14.25；qqbot 同款按钮） ========== */
+.comment-image-viewer { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background-color: transparent; z-index: 40000; justify-content: center; align-items: center; }
+.comment-image-viewer-backdrop { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(0,0,0,0.94); z-index: 40001; }
+.comment-image-viewer-img { position: absolute; z-index: 40002; background-color: transparent; }
+.comment-image-viewer-error { position: absolute; left: 0; right: 0; top: 0; bottom: 0; z-index: 40002; justify-content: center; align-items: center; }
+.comment-image-viewer-error-txt { color: #ffffff; font-size: 15px; }
+.iv-controls-left { position: absolute; top: 0; bottom: 0; left: 8px; width: 64px; z-index: 40003; flex-direction: column; align-items: center; justify-content: flex-start; padding-top: 14px; }
 .iv-zoom-btn { width: 48px; height: 48px; border-radius: 12px; justify-content: center; align-items: center; margin-top: 8px; margin-bottom: 8px; background-color: #1a1b1f; }
 .iv-btn-icon { width: 22px; height: 22px; }
-.iv-save-btn { position: absolute; right: 40px; bottom: 40px; height: 32px; background-color: #2c3036; padding-left: 14px; padding-right: 14px; border-radius: 6px; justify-content: center; align-items: center; z-index: 20; }
+.iv-save-btn { position: absolute; right: 40px; bottom: 40px; height: 32px; background-color: rgba(44,48,54,0.92); padding-left: 14px; padding-right: 14px; border-radius: 6px; justify-content: center; align-items: center; z-index: 40003; }
 .iv-save-txt { color: #f3f4f6; font-size: 12px; }
-.iv-error-box { justify-content: center; align-items: center; }
-.iv-error-txt { color: #9da3ad; font-size: 14px; }
 
 /* ===== 分P列表 ===== */
 .pages-list { padding-bottom: 6px; }
