@@ -4601,8 +4601,19 @@ export const chatyBgMixin = {
       if (!data) return;
       this._chatyBgPendingOnlineStatus = null;
       this._chatyBgLastOnlineStatusAt = Date.now();
-      if (this.$chatyBgDbase) {
-        try { this.$chatyBgDbase.write('chaty_bg_online_status', data); } catch(e) {}
+      // 全量在线名单是 ~百KB 级大包（全体注册用户都在里面）：每次广播都同步落盘，
+      // JS 回落模式下断开风暴期几秒一包，同步闪存写把整个 UI 周期性卡死。
+      // Dbase 只是前台打开 chaty 页时的种子数据，改 30s 尾随防抖（窗口内只写最新
+      // 一份），前台列表的实时性走下面的内存推送不受影响。
+      this._chatyOnlineStatusForDb = data;
+      if (!this._chatyOnlineStatusDbTimer) {
+        var self = this;
+        this._chatyOnlineStatusDbTimer = setTimeout(function () {
+          self._chatyOnlineStatusDbTimer = null;
+          var latest = self._chatyOnlineStatusForDb;
+          if (!latest || !self.$chatyBgDbase) return;
+          try { self.$chatyBgDbase.write('chaty_bg_online_status', latest); } catch(e) {}
+        }, 30000);
       }
       this._chatyPushListToFg('online_status', data);
     },
