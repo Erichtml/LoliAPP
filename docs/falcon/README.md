@@ -5,11 +5,13 @@
 > 官方资料来源：[docs.posc.net](https://docs.posc.net/)，提取日期：2026-09-13。
 > 当前项目资料来源：本仓库代码、测试、交接文档和 `ui` 源码。
 
-> **本副本说明（LoliAPP 仓库）**：这份文档包同时存在于「笔上 QQ」工程的 `docs/falcon/`，
-> 这里是随源码一起上传的副本。在本仓库里，文中 `ui/`、`ui/src/...` 指本站点
-> （计算器 / LoliAPP）源码；文中 `device/`、`server/`、`worker/`、`integrations/loliapp/`
-> 指笔上 QQ 工程（不在本仓库）。笔上 QQ 的现状、未实现清单与后续计划见
-> [笔上QQ-现状与计划.md](../笔上QQ-现状与计划.md)。
+> **本副本说明（LoliAPP 仓库）**：这份文档包同时存在于「笔上 QQ」工程工作区的 `docs/falcon/`，
+> 这里是随源码上传的**镜像副本**，**唯一事实源是笔上 QQ 工作区的 `docs/falcon/`**——不要只改这里。
+> 在本仓库里，文中 `ui/`、`ui/src/...` 指本站点（计算器 / LoliAPP）源码；
+> 文中 `device/`、`server/`、`worker/`、`integrations/loliapp/` 指笔上 QQ 工程（不在本仓库）。
+> 镜像与事实源的差异规则：把事实源中的 `source-loli/ui` 替换为 `ui`（本说明块除外）。
+> 笔上 QQ 的现状、未实现清单与后续计划见 [笔上QQ-现状与计划.md](../笔上QQ-现状与计划.md)。
+> 同步校验：在笔上 QQ 工作区运行 `npm run check:docs`（脚本 `scripts/check-falcon-docs-sync.mjs`，只读）。
 
 ## 这份文档包解决什么问题
 
@@ -245,8 +247,7 @@
 
 ## 计算器：独立 Falcon UI 应用
 
-计算器（LoliAPP）源码位于本仓库 `ui/`，与笔上 QQ 工程 `device/src/app.json` 是两份应用配置。
-以下文档说明它如何使用 Falcon UI 和导航能力，同时保留集成状态边界。
+计算器源码位于 `ui`，与笔上 QQ 的 `device/src/app.json` 是两份应用配置。以下文档说明它如何使用 Falcon UI 和导航能力，同时保留集成状态边界。
 
 - [计算器总览](calculator/README.md)
 - [页面与交互](calculator/页面与交互.md)
@@ -261,7 +262,7 @@
 - [Falcon API 到笔上 QQ](maps/Falcon%20API到笔上QQ.md)
 - [Falcon API 到计算器](maps/Falcon%20API到计算器.md)
 - [官方页面来源表（112 页）](maps/官方页面来源表.md)
-- 本次整理的设计记录：笔上 QQ 工程 `docs/superpowers/specs/2026-09-13-falcon-docs-integration-design.md`
+- [本次整理的设计记录](../superpowers/specs/2026-09-13-falcon-docs-integration-design.md)
 - [官方提取侧栏快照](official/_source/sidebar.md)
 - [官方封面页快照](official/_source/coverpage.md)
 
@@ -282,3 +283,32 @@
 2. 代码行为以仓库源码和测试为准；如果实现变化，先更新对应项目文档和本索引的链接/状态。
 3. 新增或移除官方页面时同步更新[官方页面来源表](maps/官方页面来源表.md)和本目录树。
 4. 项目自身的示例路径、Token、密码和私钥只能以占位符出现；官方页面中保留的 `/home/walos` 仅表示厂商设备工作目录，不代表本机路径或秘密。
+
+## 单一事实源与镜像
+
+本目录（笔上 QQ 工作区 `docs/falcon/`）是 Falcon 文档包的**唯一事实源**。
+
+计算器仓库里另有一份**镜像副本** `loli/docs/falcon/`（随源码上传，便于在计算器仓库内直接翻阅）。
+两份不是各管一半，而是「改事实源 → 同步镜像」的单一方向：
+
+| 事实源 | 镜像 | 适配规则（事实源 → 镜像） |
+|---|---|---|
+| `docs/falcon/**`（131 份） | `loli/docs/falcon/**` | ① 所有文件：把表示计算器源码目录的前缀（事实源里写作 `source-loli` + `/ui`）替换成 `ui`（路径措辞按镜像所在仓库调整）；② `README.md` 额外在「当前项目资料来源」段后插入镜像说明块 |
+| `docs/笔上QQ-现状与计划.md` | `loli/docs/笔上QQ-现状与计划.md` | 交接报告相对链接改指工作区：`](交接报告-2026-09-20.md)` → `](../../docs/交接报告-2026-09-20.md)` |
+
+**校验（只读，退出码 0 = 同步，1 = 漂移）**：
+
+```powershell
+npm run check:docs     # = node scripts/check-falcon-docs-sync.mjs
+```
+
+**同步镜像**（改了事实源之后执行，会写 `loli/docs/`）：
+
+```powershell
+node scripts/check-falcon-docs-sync.mjs --sync
+```
+
+比较前会去掉 UTF-8 BOM 并把 CRLF 归一成 LF，所以**换行符差异不算漂移**
+（当前 `loli/` 仓库没有 `.gitattributes`，镜像侧是 CRLF，这是已知且可接受的）。
+除上面两条适配规则外，镜像必须与事实源逐字一致；只在一侧出现的文件也算漂移。
+改了 `docs/falcon/` 就应同步 `loli/docs/falcon/` 并跑一次 `npm run check:docs`。
