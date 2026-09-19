@@ -25,6 +25,8 @@ import {
   shouldCollapseText,
   collapseLongText,
   textClampStyle,
+  applyRecallMark,
+  recallLabel,
   LONG_TEXT_LIMIT,
 } from './qq-text.js';
 import {
@@ -597,7 +599,7 @@ function qqDispatchNotice(ctx, data) {
     }
   }
 
-  // 撤回：把已缓冲/已渲染的原消息替换成占位（含 bg 缓冲内，随 flush 持久化）
+  // 撤回：给已缓冲/已渲染的原消息**加标记**（原文保留，气泡里显示「原消息 + 已撤回」）
   if (tip.recallMsgId) qqApplyRecall(ctx, tip.chatType, tip.chatId, tip.recallMsgId);
 }
 
@@ -609,9 +611,8 @@ function qqApplyRecall(ctx, chatType, chatId, msgId) {
     for (var bi = buf.msgs.length - 1; bi >= Math.max(0, buf.msgs.length - 100); bi--) {
       var bm = buf.msgs[bi];
       if (bm && String(bm.msgId) === String(msgId) && !bm.recalled) {
-        bm.recalled = true;
-        bm.text = '消息已撤回';
-        bm.parts = [{ type: 'text', text: '消息已撤回' }];
+        // 只加标记：parttext 原样保留，气泡里原消息 + 「已撤回」一起显示。
+        applyRecallMark(bm);
       }
     }
   }
@@ -621,9 +622,7 @@ function qqApplyRecall(ctx, chatType, chatId, msgId) {
     for (var fi = arr.length - 1; fi >= Math.max(0, arr.length - 100); fi--) {
       var fm = arr[fi];
       if (fm && String(fm.msgId) === String(msgId) && !fm.recalled) {
-        fm.recalled = true;
-        fm.text = '消息已撤回';
-        fm.parts = [{ type: 'text', text: '消息已撤回' }];
+        applyRecallMark(fm);
         touched = true;
       }
     }
@@ -3500,7 +3499,8 @@ export const qqbotMixin = {
         var item = msgArray[i];
         if (!item) continue;
         var text = String(item.text || '').trim();
-        if (text) return text;
+        // 已撤回的消息在会话列表里标出来（气泡里仍然保留原消息）。
+        if (text) return recallLabel(item) ? ('[' + recallLabel(item) + '] ' + text) : text;
       }
       return '';
     },
@@ -3511,11 +3511,9 @@ export const qqbotMixin = {
       if (idx < 0) return false;
 
       var item = msgArray[idx] || {};
-      item.text = '[已撤回]';
-      item.parts = [{ type: 'text', text: '[已撤回]' }];
-      // 撤回替换了 parts，必须同时失效渲染缓存，否则气泡仍显示原内容
+      // 自己撤回的消息同样保留原文：只标记，不覆盖 parts。
+      applyRecallMark(item);
       item._renderParts = null;
-      item.isRecalled = true;
       item.sendStatus = 'sent';
       delete item.sendError;
       msgArray.splice(idx, 1, item);
@@ -3988,6 +3986,15 @@ export const qqbotMixin = {
       this._setImgState('textExpanded', this._imgKey(message, partIndex), !this.isTextExpanded(message, partIndex));
     },
 
+    // 撤回标记：原消息仍在，气泡里额外显示这个角标。
+    isMessageRecalled: function (message) {
+      return Boolean(recallLabel(message));
+    },
+
+    recallChipText: function (message) {
+      return recallLabel(message);
+    },
+
     fmtTime: function (ts) {
       if (!ts) return '';
       var d = new Date(Number(ts) * 1000);
@@ -4063,7 +4070,7 @@ export const qqbotMixin = {
       // 解析结果缓存在消息对象上：模板里每条消息会调用 getReplyParts/getBodyParts/
       // isOnlyImage/isMessageGroupContinuation 共 ~11 次，不缓存则每次都跑
       // CQ 正则全量重解析（50 条消息一次渲染 ~550 次），是聊天页卡顿主因。
-      // rawMessage/rawPacket 创建后不再变化（撤回只改 text/parts/isRecalled 标志），
+      // rawMessage/rawPacket 创建后不再变化（撤回只加 recalled/isRecalled 标记，不动 text/parts），
       // 缓存按消息对象隔离，安全。
       if (m && Array.isArray(m._renderParts)) return m._renderParts;
       // 当前 schema 的 parts 是入库时由同一解析器从 rawMessage 生成的结果，

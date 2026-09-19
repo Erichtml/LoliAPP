@@ -43,3 +43,21 @@ export function collapseLongText(text, { expanded = false, limit = LONG_TEXT_LIM
 export function textClampStyle(collapsed) {
   return collapsed ? { lines: COLLAPSED_LINES } : {};
 }
+
+// ---- 撤回（阶段 4 C4）----
+// 主人要求：显示「原消息 + 已撤回」。所以撤回只加标记，**绝不**覆盖 text/parts——
+// 覆盖了原消息就再也拿不回来，群里的上下文也断了。
+export const RECALL_TEXT = '已撤回';
+
+export function applyRecallMark(message) {
+  if (!message || message.recalled === true || message.isRecalled === true) return false;
+  message.recalled = true;
+  message.isRecalled = true;
+  message.recallText = RECALL_TEXT;
+  return true;
+}
+
+export function recallLabel(message) {
+  if (!message) return '';
+  return (message.recalled === true || message.isRecalled === true) ? RECALL_TEXT : '';
+}

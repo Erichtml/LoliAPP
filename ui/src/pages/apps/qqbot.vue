@@ -185,6 +185,9 @@
                   </div>
                 </template>
 
+                <!-- 撤回：原消息照常显示，只多一个「已撤回」角标 -->
+                <text v-if="isMessageRecalled(m)" class="msg-recall-chip">{{ recallChipText(m) }}</text>
+
                 <div v-if="getBodyParts(m).length > 0" class="msg-bubble-body">
                   <template v-for="(p, pi) in getBodyParts(m)" :key="'body_'+pi">
                     <text v-if="p.type === 'at'" class="msg-at-txt">@{{ atNameOf(p) }} </text>
@@ -3752,6 +3755,7 @@ export default {
 
 .msg-text { color: #f3f4f6; font-size: 15px; line-height: 20px; max-width: 100%; flex-wrap: wrap; }
 .msg-text-toggle { margin-top: 2px; color: #0a84ff; font-size: 12px; }
+.msg-recall-chip { align-self: flex-start; margin-bottom: 4px; padding-left: 6px; padding-right: 6px; border-radius: 4px; background-color: rgba(255,255,255,0.14); color: #c4cad3; font-size: 11px; }
 .msg-text-other { color: #f3f4f6; }
 .msg-text-self { color: #ffffff; }
 
