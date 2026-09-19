@@ -920,7 +920,7 @@ export function createAccountClient({ fetchModule, baseUrl, token = '', deviceTo
     customChannel: () => call('/api/v1/channels/custom'),
     createCustomChannel: (input) => call('/api/v1/channels/custom', { method: 'POST', body: input || {}, timeout: 40 }),
     verifyCustomChannel: (input) => call('/api/v1/channels/custom/verify', { method: 'POST', body: input || {}, timeout: 40 }),
-    deleteCustomChannel: (channelId) => call(`/api/v1/channels/custom/${encodeURIComponent(String(channelId || ''))}`, { method: 'DELETE' }),
+    deleteCustomChannel: (channelId) => call('/api/v1/channels/custom/' + encodeURIComponent(String(channelId || '')), { method: 'DELETE' }),
     // 「新版代码」权益（spec §8）。
     entitlements: () => call('/api/v1/entitlements', { timeout: 20 }),
     paymentProducts: () => call('/api/v1/payment/products'),
