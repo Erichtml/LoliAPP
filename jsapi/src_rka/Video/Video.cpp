@@ -938,15 +938,37 @@ static int runCommandParseVolume(const char* cmd, int timeoutMs, std::string* ra
     return parseVolumeFromOutput(out);
 }
 
-// 读取一次 HAL 音量；成功返回 0~100，失败返回 -1。
+// 读取一次系统音量；成功返回 0~100，失败返回 -1。
+//
+// 本机（RV1106 / Y09）没有 amixer，播放侧唯一的真实音量控件是 card0 的
+// `DAC LINEOUT Volume`（量程 0..30，dB = -39 + 1.5*v），只能靠 tinymix 读写。
+// 旧的 `hal-audio-volume volum` / `volume` 是**非法选项**，而且即使写对成 `-g -D 0`，
+// 该 CLI 实测也是 is_okay=0 / ret=34(ERANGE) —— 所以它不能作为真相源，直接弃用。
 static int readHalVolumeOnce(int timeoutMs) {
-    static const char* kProbeCmds[] = {
-        "hal-audio-volume volum 2>&1",
-        "hal-audio-volume volume 2>&1",
-    };
-    for (size_t i = 0; i < sizeof(kProbeCmds) / sizeof(kProbeCmds[0]); ++i) {
-        int v = runCommandParseVolume(kProbeCmds[i], timeoutMs);
-        if (v >= 0) return v;
+    // 1) tinymix 真实控件：raw(0..30) → 0..100
+    {
+        std::string out;
+        (void)runCommandParseVolume("tinymix -D 0 get \"DAC LINEOUT Volume\" 2>&1", timeoutMs, &out);
+        for (size_t i = 0; i < out.size(); ++i) {
+            if (out[i] < '0' || out[i] > '9') continue;
+            const int v = atoi(out.c_str() + i);
+            if (v >= 0 && v <= 30) return v * 100 / 30;
+            break;   // 第一个数字不是合法量程就放弃，避免把 "(range 0->30)" 解析错
+        }
+    }
+    // 2) sys_config 持久化值（HAL 在 shm 失败时也读这里）
+    {
+        std::string out;
+        (void)runCommandParseVolume("sys_config spk_volume 2>/dev/null", timeoutMs, &out);
+        const size_t b = out.find_first_not_of(" \t\r\n");
+        if (b != std::string::npos) {
+            const size_t e = out.find_last_not_of(" \t\r\n");
+            const std::string s = out.substr(b, e - b + 1);
+            if (!s.empty() && s.find_first_not_of("0123456789") == std::string::npos) {
+                const int v = atoi(s.c_str());
+                if (v >= 0 && v <= 100) return v;
+            }
+        }
     }
     return -1;
 }
@@ -1061,27 +1083,27 @@ void VideoBridge::audioGainFn() {
     VLOG_I("audioGainFn 退出（共转发 %lld 字节）", (long long)totalBytes);
 }
 
-// HAL 音量轮询线程（~200ms）：HAL V(0~100) → G=(V/100)²，与 JS 增益合成
+// 系统音量轮询线程（2s，仅用于诊断/日志）
+//
+// ⚠️ 这里**不再**把系统音量折算成软件增益。
+// 本机 RV1106 的 `DAC LINEOUT Volume` 是真实硬件音量（dB 线性），我们写进 card0 的
+// PCM 会被它统一缩放；再在软件里乘一次 (V/100)² 就是**二次衰减**，且永远到不了 +6dB。
+// 所以 halGain_ 恒为 1.0（音量全交硬件），这个线程只负责把读到的值记进日志。
 void VideoBridge::audioHalVolumeFn() {
-    VLOG_I("audioHalVolumeFn 启动");
+    VLOG_I("audioHalVolumeFn 启动（仅诊断，halGain_ 恒 1.0）");
 
     int last = -1;
     while (audioHalRunning_.load()) {
-        // 超时需大于 hal-audio-volume 内部 1000ms timeout，否则读不到值
         int v = readHalVolumeOnce(1500);
         if (v >= 0) {
             audioHalVolume_ = v;
-            {
-                std::lock_guard<std::mutex> lk(audioGainMutex_);
-                halGain_ = ((double)v / 100.0) * ((double)v / 100.0);
-            }
-            setVideoTargetGain();
             if (v != last) {
                 last = v;
-                VLOG_I("HAL 音量 V=%d → 增益=%.4f", v, halGain_);
+                VLOG_I("系统音量 V=%d%%（硬件控件 DAC LINEOUT，软件增益不叠加）", v);
             }
         }
-        usleep(200000);
+        // 2s 一次即可：音量由硬件负责，这里只是日志
+        usleep(2000000);
     }
     VLOG_I("audioHalVolumeFn 退出");
 }
@@ -1097,16 +1119,13 @@ void VideoBridge::startAudioPlayer() {
         videoMuted_ = true;
     }
 
-    // 启动前读一次 HAL 音量，避免开场以错误音量出声
+    // 读一次系统音量只为日志/自检；软件增益不参与（硬件控件负责响度）
     int v0 = readHalVolumeOnce(1500);
-    if (v0 < 0) {
-        VLOG_I("startAudioPlayer: 读取 HAL 音量失败，暂按 V=100");
-        v0 = 100;
-    }
+    if (v0 < 0) v0 = -1;
     {
         std::lock_guard<std::mutex> lk(audioGainMutex_);
         audioHalVolume_ = v0;
-        halGain_ = ((double)v0 / 100.0) * ((double)v0 / 100.0);
+        halGain_ = 1.0;      // 音量全交 DAC LINEOUT，软件不再叠乘
     }
     setVideoTargetGain();
 
@@ -1116,7 +1135,7 @@ void VideoBridge::startAudioPlayer() {
     audioGainThread_ = std::thread(&VideoBridge::audioGainFn, this);
     audioHalRunning_.store(true);
     audioHalThread_ = std::thread(&VideoBridge::audioHalVolumeFn, this);
-    VLOG_I("startAudioPlayer: 增益线程+HAL轮询已启动 初始V=%d 静音=%d ALSA pid=%d",
+    VLOG_I("startAudioPlayer: 增益线程+音量轮询已启动 系统音量=%d%% 静音=%d ALSA pid=%d",
            v0, videoMuted_ ? 1 : 0, (int)vctx_.apid);
 }
 
@@ -1946,15 +1965,15 @@ void VideoBridge::play(JQUTIL_NS::JQFunctionInfo& info) {
 
     VLOG_I("play 成功 时长=%lldms 静音=%d", (long long)tDuration_, videoMuted_);
 
-    // 记录当前系统音量状态，便于排查无声问题
+    // 记录当前系统音量状态，便于排查无声问题（本机没有 amixer，读 tinymix 控件）
     {
-        FILE* vfp = popen("amixer -M sget 'Speaker' 2>/dev/null || amixer -M sget 'Master' 2>/dev/null || amixer -M sget 'Headphone' 2>/dev/null", "r");
+        FILE* vfp = popen("tinymix -D 0 get \"DAC LINEOUT Volume\" 2>/dev/null", "r");
         if (vfp) {
             char vbuf[256] = {0};
             if (fgets(vbuf, sizeof(vbuf), vfp)) {
                 size_t vlen = strlen(vbuf);
                 while (vlen > 0 && (vbuf[vlen-1] == '\n' || vbuf[vlen-1] == '\r')) vbuf[--vlen] = '\0';
-                VLOG_I("amixer 音量: %s", vbuf);
+                VLOG_I("DAC LINEOUT Volume: %s", vbuf);
             }
             pclose(vfp);
         }
@@ -2024,19 +2043,35 @@ void VideoBridge::setRenderBuffer(JQUTIL_NS::JQFunctionInfo& info) {
         JS_ToInt32(ctx, &h, info[2]);
         if (w <= 0 || h <= 0) { w = 0; h = 0; }
     }
+    if (w <= 0 || h <= 0) {
+        VLOG_W("setRenderBuffer 拒绝: 缺少有效的宽高（收到 %dx%d）", (int)w, (int)h);
+        return;
+    }
+    // 长度校验：渲染线程固定按 w*h*4 写入，缓冲偏小就是**越界写 JS 堆**
+    // （花屏/崩溃的经典来源）。宁可退回 fb0 直画也不能越界。
+    const size_t need = (size_t)w * (size_t)h * 4u;
+    if (bufLen < need) {
+        VLOG_W("setRenderBuffer 拒绝: buffer %zu 字节 < %dx%d 需要的 %zu 字节",
+               bufLen, (int)w, (int)h, need);
+        return;
+    }
 
     if (!JS_IsUndefined(renderCallback_)) {
         JS_FreeValue(ctx, renderCallback_);
         renderCallback_ = JS_UNDEFINED;
     }
+    // 换缓冲：先放掉旧引用，再持有新引用（不 Dup 的话 JS 侧换 imageData
+    // 后这块堆会被回收，渲染线程继续写就是 UAF）
+    if (!JS_IsUndefined(renderCanvasValue_)) {
+        JS_FreeValue(ctx, renderCanvasValue_);
+        renderCanvasValue_ = JS_UNDEFINED;
+    }
+    renderCanvasValue_ = JS_DupValue(ctx, info[0]);
     renderCanvasBuf_ = buf;
     renderCanvasBufLen_ = bufLen;
-    if (w > 0 && h > 0) {
-        renderCanvasW_ = w;
-        renderCanvasH_ = h;
-    }
-    VLOG_I("canvas buffer 已注册: %zu 字节 %dx%d",
-           bufLen, renderCanvasW_, renderCanvasH_);
+    renderCanvasW_ = w;
+    renderCanvasH_ = h;
+    VLOG_I("canvas buffer 已注册: %zu 字节 %dx%d (need=%zu)", bufLen, w, h, need);
 }
 
 // ============================================================
@@ -2271,10 +2306,9 @@ void VideoBridge::startRecord(JQUTIL_NS::JQFunctionInfo& info) {
         char rs[16]; snprintf(rs,sizeof(rs),"%d",recRate_);
         // 自动检测录音设备（plughw 会自动处理格式转换）
         std::string recDev = detectRecordDevice();
-        // 录音前取消麦克风静音（部分设备默认静音）
-        system("amixer -q sset 'Mic' unmute 100% 2>/dev/null || true");
-        system("amixer -q sset 'Capture' unmute 100% 2>/dev/null || true");
-        system("amixer -q sset 'Mic Boost' 1 2>/dev/null || true");
+        // 录音前取消麦克风静音：本机没有 amixer，`DAC LINEOUT` 之外播放侧无 mute，
+        // 采集侧 `ADC MIC Left/Right Switch` 默认就是 Work —— 无需额外解静音。
+        // 注意：本机录音工具是 tinycap（没有 arecord），录音链路待另修。
         fprintf(stderr, "[Video] 录音设备: %s\n", recDev.c_str());
         execlp("arecord","arecord","-D",recDev.c_str(),"-f","S16_LE","-r",rs,"-c","2",recTmp_.c_str(),(char*)nullptr);
         _exit(1);

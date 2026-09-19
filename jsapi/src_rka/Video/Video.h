@@ -204,6 +204,11 @@ private:
     size_t    renderCanvasBufLen_ = 0;
     int       renderCanvasW_  = 0;
     int       renderCanvasH_  = 0;
+    // 前端 ArrayBuffer 的**强引用**：只存裸指针的话，JS 侧一旦替换 imageData
+    // 就会 GC 掉这块堆内存，而渲染线程还在往里写（UAF → 花屏/偶发崩溃）。
+    // 在 setRenderBuffer 里 JS_DupValue，替换时 JS_FreeValue；析构不释放
+    // （那时 QuickJS runtime 可能已经销毁，Free 会崩，代价只是一次性的泄漏）。
+    JSValue   renderCanvasValue_ = JS_UNDEFINED;
     std::atomic<uint64_t> renderFrameCounter_{0};
     JSValue   renderCallback_  = JS_UNDEFINED;
     JSContext* renderCtx_      = nullptr;

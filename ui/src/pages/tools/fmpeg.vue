@@ -70,6 +70,8 @@
 </template>
 
 <script>
+import { installAutoTest } from '@/res/autotest.js';
+
 export default {
   data() {
     return {
@@ -117,6 +119,13 @@ export default {
     var options = (this.$page && this.$page.loadOptions) || {};
     this.totalDuration = Math.max(1, Number(options.durationMs) || 0);
     this.preparePlaybackPath();
+    // 自检驱动（默认关闭；bridge 必须从页面作用域传入，import 进来的模块里没有 require）
+    try {
+      var atBridge = null;
+      try { atBridge = require('bridge'); } catch (e) {}
+      if (!atBridge && typeof bridge !== 'undefined') atBridge = bridge;
+      installAutoTest(this, 'video', atBridge);
+    } catch (e) {}
     var self = this;
     setTimeout(function() { self.initVideoPlayer(); }, 300);
   },
@@ -283,6 +292,11 @@ export default {
         this.showPlayError('视频启动失败\n\n文件路径: ' + this.videoPath + '\n\n可能原因:\n• 文件不存在或路径错误\n• 视频格式不支持\n• 系统解码器未就绪');
         return;
       }
+
+      // 用户主动打开的视频默认出声（native 默认 videoMuted_=true，静音按钮仍可随时切回）。
+      // 音量大小由硬件 DAC LINEOUT 决定，这里只解锁软件静音。
+      this.videoMuted = false;
+      try { if (typeof this.player.setMuted === 'function') this.player.setMuted(0); } catch (e) {}
 
       this.isPlaying = true;
       this.loading = true;

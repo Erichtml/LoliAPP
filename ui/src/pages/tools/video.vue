@@ -161,6 +161,7 @@ import { BILI_API_URL } from '@/res/base.js';
 import { buildVideoGeometry } from '@/res/video_geometry.js';
 import { getDevice, resolveCanvasPlayerPref } from '@/res/platform.js';
 import { DESIGN_W, physicalToDesign } from '@/res/screen.js';
+import { installAutoTest } from '@/res/autotest.js';
 
 // 平台能力表（构建期决定）。用模块级常量而不是 this.caps：本文件不少分支在
 // setInterval/回调里，那些位置的 this 不是组件。
@@ -183,8 +184,12 @@ export default {
     return {
       caps: CAPS,
       startTimer: null, canvasTimer: null,
+      // canvasWidth/Height 是**物理像素**的 native 渲染缓冲尺寸，必须始终等于视频区
+      // （见 calculateLayout/applyCanvasSurfaceSize）。初始值只是占位，布局算完会纠偏。
       canvasWidth: Math.max(1, Math.round(Number(this.inlineRect && this.inlineRect.width) || 960)),
       canvasHeight: Math.max(1, Math.round(Number(this.inlineRect && this.inlineRect.height) || 166)),
+      // 注意：这里刻意**不用** :key 重建 canvas 元素（key 变化会让 $refs 永久消失）
+      canvasKey: 0,
       audioTrackUrl: '',
       player: null, isPlaying: false, currentTime: 0, totalDuration: 1,
       loading: true, showControls: true, isDarkMode: false, isLooping: false,
@@ -304,9 +309,13 @@ export default {
     canvasStyle() {
       var scale = Math.min(this.videoWidth / this.canvasWidth, this.videoHeight / this.canvasHeight);
       var width = this.canvasWidth * scale, height = this.canvasHeight * scale;
+      // 独立页的 canvas 直接挂在整页 .page 下（playerPageStyle 为空），
+      // 必须自己补上视频区原点，否则缓冲会被画到页面左上角而不是居中区域。
+      var originLeft = this.embeddedMode ? 0 : (Number(this.videoLeft) || 0);
+      var originTop = this.embeddedMode ? 0 : (Number(this.videoTop) || 0);
       return {
-        left: Math.max(0, (this.videoWidth - width) / 2) + 'px',
-        top: Math.max(0, (this.videoHeight - height) / 2) + 'px',
+        left: originLeft + Math.max(0, (this.videoWidth - width) / 2) + 'px',
+        top: originTop + Math.max(0, (this.videoHeight - height) / 2) + 'px',
         width: width + 'px', height: height + 'px'
       };
     },
@@ -432,6 +441,14 @@ export default {
     }
     this.activeDanmakuMode = this.normalizeDanmakuMode(this.danmakuMode);
     this.danmakuOn = this.activeDanmakuMode !== 'off';
+    // 自检驱动（默认关闭，只有 Dbase 里有 debug_autotest 才生效）
+    // bridge 必须从页面作用域传入：import 进来的模块里没有 require/bridge。
+    try {
+      var atBridge = null;
+      try { atBridge = require('bridge'); } catch (e) {}
+      if (!atBridge && typeof bridge !== 'undefined') atBridge = bridge;
+      installAutoTest(this, 'video', atBridge);
+    } catch (e) {}
     if (this.embeddedSession && this.embeddedSession.path) {
       this.embeddedMode = true;
       this.videoPath = String(this.embeddedSession.path || '');
@@ -810,11 +827,25 @@ export default {
           this.videoHeight = vh;
         }
       }
-      // Keep the native Canvas buffer at the actual standalone viewport size.
-      // Embedded players retain the dimensions supplied by their host.
-      if (CAPS.canvasExperiment && !this.embeddedMode) {
-        this.canvasWidth = Math.max(1, Math.round(Number(this.screenWidth) * 0.84));
-        this.canvasHeight = Math.max(1, Math.round(Number(this.screenHeight) * 0.94));
+      // Canvas 缓冲尺寸必须**始终等于视频区**，而且单位是**设计像素**（不是物理像素！）。
+      //
+      // 框架里 <canvas> 的 width/height 是设计空间尺寸，渲染时框架自己按
+      // designScale = 物理宽/DESIGN_W（A7: 1020/640 = 1.594）把整块表面等比放大到物理像素。
+      // 之前这里给的是物理尺寸（857x226），框架又放大一次 → 屏幕上 x 被放大 1.594、
+      // y 只放大 1.0（高度取的是样式值），实测满幅 16:9 彩条被拉成 639x226（AR 2.83，正确是 1.778）。
+      // 给设计尺寸（538x142）后 x/y 放大倍数一致 = 1.594，比例恢复正常；
+      // 视频自身的黑边（左右留白）由 native 滤镜的 force_original_aspect_ratio=decrease + pad 负责。
+      // browser.vue 用 getComponentRect（返回的也是设计单位）来定 canvas 尺寸，同一个道理。
+      if (CAPS.canvasExperiment) {
+        var wantCanvasW = Math.max(1, Math.round(Number(this.videoWidth) || 1));
+        var wantCanvasH = Math.max(1, Math.round(Number(this.videoHeight) || 1));
+        // 兜底：全屏内嵌时 uiScreenWidth 可能直接取到物理宽（1020），超过设计视口宽就整体换算回设计单位
+        if (wantCanvasW > DESIGN_W) {
+          var backToDesign = DESIGN_W / wantCanvasW;
+          wantCanvasW = DESIGN_W;
+          wantCanvasH = Math.max(1, Math.round(wantCanvasH * backToDesign));
+        }
+        this.applyCanvasSurfaceSize(wantCanvasW, wantCanvasH);
       }
       if (CAPS.danmakuScale === 's') {
         this.danmakuFontSize = this.isFullscreen ? 14 : 12;
@@ -828,6 +859,117 @@ export default {
       this.bottomBarPadding = this.topBarPadding;
       this.updateRenderGeometry(null, previousDanmakuWidth, previousTrackCount);
       this.recordVideoPipeline('layout', 'ready', 0);
+    },
+
+    /**
+     * 把 canvas 缓冲尺寸对齐到 w x h（物理像素）。尺寸没变时什么都不做。
+     * 变了就重建 canvas surface + 重新注册 native 渲染缓冲；若正在播放，
+     * 还要让 native 按新的帧长重启链路，否则会按旧 stride 写坏画面。
+     */
+    /**
+     * 把 canvas 缓冲尺寸对齐到 w x h（物理像素）。尺寸没变时什么都不做。
+     *
+     * ⚠️ 不要用 `:key` 强制重建 canvas 元素：这套框架下 key 变化后
+     * `$refs.videoCanvas` 会消失且不再回来，随后 initVideoPlayer 走到
+     * 「视频画布未就绪」直接弹窗 → 视频彻底播不了（实测回归）。
+     * 这里只改尺寸（模板 :width/:height 绑定 + 下面显式赋值），再原地重建
+     * context/ImageData 并重新注册给 native。首次绑定的正确尺寸来自
+     * startSelectedVideoPlayer → getScreenSize → calculateLayout。
+     */
+    applyCanvasSurfaceSize(w, h) {
+      w = Math.max(1, Math.round(Number(w) || 0));
+      h = Math.max(1, Math.round(Number(h) || 0));
+      if (!w || !h) return false;
+      if (w === this.canvasWidth && h === this.canvasHeight) return false;
+      var wasPlaying = !!this.isPlaying;
+      var oldW = this.canvasWidth, oldH = this.canvasHeight;
+      var wasBound = !!this.imageData;
+      this.canvasWidth = w;
+      this.canvasHeight = h;
+      console.warn('[video-canvas] buffer resize ' + oldW + 'x' + oldH + ' → ' + w + 'x' + h +
+                   (wasPlaying ? ' (播放中，重启链路)' : ''));
+      // 只有已经绑定过 surface 才需要重建（首次绑定由 initVideoPlayer 负责）
+      if (!wasBound) return true;
+      this.imageData = null;
+      this.canvasContext = null;
+      var self = this;
+      this.$nextTick(function () {
+        self.$nextTick(function () {
+          self.bindCanvasSurface();
+          if (wasPlaying) self.restartForCanvasResize();
+        });
+      });
+      return true;
+    },
+
+    /**
+     * 创建/重建 canvas 上下文与 ImageData，并把缓冲注册给 native。
+     * 注意 `.buffer` 兜底：这套框架的 ImageData 有可能既没有 `.buffer` 也没有
+     * `.data.buffer`（browser.vue 就为此加了 probeBuffer）。没有兜底时
+     * setRenderBuffer 不会被调用 → canvasModeActive() 为假 → native 悄悄回落
+     * 到 fb0 直画，而页面上那块 canvas 只有一次黑填充 → 黑屏/花屏。
+     */
+    bindCanvasSurface() {
+      var canvas = this.$refs.videoCanvas;
+      if (!canvas) return false;
+      var w = Math.max(1, Math.round(Number(this.canvasWidth) || 1));
+      var h = Math.max(1, Math.round(Number(this.canvasHeight) || 1));
+      try {
+        var ctx = typeof createCanvasContext === 'function'
+          ? createCanvasContext(canvas)
+          : canvas.getContext('2d');
+        if (!ctx) { console.warn('[video-canvas] 无 2d context'); return false; }
+        canvas.width = w;
+        canvas.height = h;
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(0, 0, w, h);
+        var imageData = ctx.getImageData(0, 0, w, h);
+        var probeBuffer = null;
+        var buffer = imageData && (imageData.buffer || (imageData.data && imageData.data.buffer));
+        if (!buffer) {
+          probeBuffer = new ArrayBuffer(w * h * 4);
+          buffer = probeBuffer;
+        }
+        this.canvasContext = ctx;
+        this.imageData = imageData;
+        this.lastFrameCount = -1;
+        if (typeof this.player.setRenderBuffer === 'function') {
+          this.player.setRenderBuffer(buffer, w, h);
+        }
+        console.warn('[video-canvas] surface ' + w + 'x' + h +
+                     ' imageData=' + (imageData ? 1 : 0) +
+                     ' src=' + (probeBuffer ? 'probeBuffer' : 'imageData') +
+                     ' bytes=' + (w * h * 4));
+        return true;
+      } catch (e) {
+        console.error('[video-canvas] surface 初始化失败: ' + String(e));
+        return false;
+      }
+    },
+
+    /**
+     * canvas 缓冲尺寸在播放中变化：native 的 ffmpeg 输出尺寸/帧长不会自己跟着变，
+     * 用 setRenderRect 重设一次渲染矩形即可让它按当前位置重启播放链。
+     */
+    restartForCanvasResize() {
+      if (!this.player) return false;
+      try {
+        if (this.embeddedMode) {
+          var rect = this.cviNativeLogicalRect({ left: this.videoLeft, top: this.videoTop, width: this.videoWidth, height: this.videoHeight });
+          if (rect && typeof this.player.setRenderRect === 'function') {
+            this.player.setRenderRect(rect.x, rect.y, rect.width, rect.height);
+            return true;
+          }
+        }
+        if (typeof this.player.setRenderRect === 'function' &&
+            Number(this.nativeVideoWidth) > 0 && Number(this.nativeVideoHeight) > 0) {
+          this.player.setRenderRect(this.nativeVideoX, this.nativeVideoY, this.nativeVideoWidth, this.nativeVideoHeight);
+          return true;
+        }
+      } catch (e) {
+        console.warn('[video-canvas] 重启链路失败: ' + String(e));
+      }
+      return false;
     },
 
     cviUiScaleX() {
@@ -1318,24 +1460,8 @@ export default {
         return;
       }
       if (canvas) {
-        try {
-          var ctx = typeof createCanvasContext === 'function'
-            ? createCanvasContext(canvas)
-            : canvas.getContext('2d');
-          canvas.width = this.canvasWidth;
-          canvas.height = this.canvasHeight;
-          ctx.fillStyle = '#000000';
-          ctx.fillRect(0, 0, this.canvasWidth, this.canvasHeight);
-          this.imageData = ctx.getImageData(0, 0, this.canvasWidth, this.canvasHeight);
-          this.canvasContext = ctx;
-          this.lastFrameCount = -1;
-          var buffer = this.imageData.buffer || this.imageData.data.buffer;
-          if (buffer && this.player.setRenderBuffer) {
-            this.player.setRenderBuffer(buffer, this.canvasWidth, this.canvasHeight);
-          }
-        } catch (e) {
-          console.error('video canvas buffer init failed', e);
-        }
+        // 尺寸先跟视频区对齐（内嵌时 inlineRect 可能刚拿到），再绑定 surface
+        this.bindCanvasSurface();
       }
       if (CAPS.audioTrackSplit && this.player.setAudioTrack) this.player.setAudioTrack(this.audioTrackUrl);
       var ok;
@@ -1353,6 +1479,14 @@ if (!ok) {
 // ★ play() 直接返回 false，立即弹窗
         this.showPlayError('视频启动失败\n\n文件路径: ' + this.videoPath + '\n\n可能原因:\n• 文件不存在或路径错误\n• 视频格式不支持\n• 系统解码器未就绪');
         return;
+      }
+
+      // 声音：native 的 videoMuted_ 默认 true（历史遗留：内嵌信息流自动播放不该突然出声）。
+      // 但独立播放页是用户**主动点开一个视频**，默认静音等于「视频没声音」，
+      // 所以这里显式开声；内嵌（bilis）保持原样，仍由声音按钮/确认框控制。
+      // 音量由硬件 DAC LINEOUT 决定，这里只解锁软件静音，不动系统音量。
+      if (!this.embeddedMode && this.player && typeof this.player.setMuted === 'function') {
+        try { this.player.setMuted(0); } catch (e) {}
       }
 
       this.isPlaying = true;
