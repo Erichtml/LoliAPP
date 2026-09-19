@@ -90,6 +90,7 @@ export default {
   onHide: function () {
     this.hidden = true;
     this.slowHint = false;
+    this.recordEntryDiag('hide', {});
     if (this._escapeTimer) { clearTimeout(this._escapeTimer); this._escapeTimer = null; }
   },
   methods: {
@@ -215,7 +216,7 @@ export default {
           this.stateText = '正在进入聊天…';
           this.detailText = '后台校验账号与会员状态';
           this.hidden = false;
-          this.armSlowHint();
+          // navTo 内部会武装兜底出口（armEscape），这里不再单独调用。
           this.navTo('apps_qqbot');
           this.verifyInBackground(client, deviceId);
           return;
@@ -303,7 +304,7 @@ export default {
     fail: function (message) {
       this.failed = true;
       this.slowHint = false;
-      if (this._slowTimer) { clearTimeout(this._slowTimer); this._slowTimer = null; }
+      if (this._escapeTimer) { clearTimeout(this._escapeTimer); this._escapeTimer = null; }
       this.stateText = '暂时无法进入 QQ';
       this.detailText = message || '请稍后重试';
     },

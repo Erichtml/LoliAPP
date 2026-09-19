@@ -352,11 +352,23 @@ export function persistQqLoginResult(dbase, result = {}, localIdentity = {}, bas
 }
 
 // 连接参数缓存：登录页/部署页解析出实例后写入，聊天页只读，避免每次连接都请求服务端。
+// 连接凭证：优先设备令牌；设备令牌要等会员激活后才换发，未激活时是空的，
+// 这时必须回退到账号会话令牌（服务端两种都认）。否则连接地址会带一个空 token，
+// 设备连不上——真机上表现为「切到自有接入后一直请先连接 WebSocket 服务」。
+export function resolveWsCredential(dbase) {
+  const deviceToken = credentialText(readStored(dbase, DEVICE_TOKEN_KEY));
+  if (deviceToken) return deviceToken;
+  const session = readStored(dbase, ACCOUNT_SESSION_KEY);
+  return text(session && session.sessionToken);
+}
+
 export function writeConnectionConfig(dbase, { baseUrl, instanceId, deviceToken }) {
-  const cfg = { baseUrl: normalizeBaseUrl(baseUrl), instanceId: text(instanceId), deviceToken: text(deviceToken), updatedAt: Date.now() };
+  const credential = text(deviceToken) || resolveWsCredential(dbase);
+  const cfg = { baseUrl: normalizeBaseUrl(baseUrl), instanceId: text(instanceId), deviceToken: credential, updatedAt: Date.now() };
   cfg.wsUrl = buildInstanceWsUrl(cfg.baseUrl, cfg.instanceId, cfg.deviceToken);
   writeStored(dbase, WS_CONFIG_KEY, { wsUrl: cfg.wsUrl, wsToken: '' });
-  writeStored(dbase, DEVICE_TOKEN_KEY, cfg.deviceToken);
+  // 空凭证绝不能覆盖已有设备令牌，否则会把上一次换发到的令牌抹掉。
+  if (credential) writeStored(dbase, DEVICE_TOKEN_KEY, cfg.deviceToken);
   return cfg;
 }
 
