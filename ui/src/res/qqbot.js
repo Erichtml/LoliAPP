@@ -3767,11 +3767,13 @@ export const qqbotMixin = {
       this.saveReadCursor(type, sid, lastId);
       var request = buildMarkReadRequest({ chatType: type, chatId: sid, messageId: lastId });
       if (!request) return false;
-      if (!this.wsConnected) return false;
+      if (!this.ws || typeof this.ws.send !== 'function') return false;
       try {
-        var sent = this.wsSend({ action: request.action, params: request.params, echo: 'markread_' + (++this.echoCounter) });
+        // 必须用 wsSendRaw：wsSend 是纯 fire-and-forget（返回 undefined），
+        // 用它判断「发出去了没」会把成功一律记成 mark_read_unsent（真机诊断里出现过）。
+        var sent = this.wsSendRaw({ action: request.action, params: request.params, echo: 'markread_' + (++this.echoCounter) });
         if (!sent) this._syncDiag('mark_read_unsent', { action: request.action });
-        return Boolean(sent);
+        return sent === true;
       } catch (e) { return false; }
     },
 
