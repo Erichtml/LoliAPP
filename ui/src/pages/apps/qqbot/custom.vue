@@ -4,7 +4,7 @@
       <text class="title">自有 NapCat</text>
       <div class="top-actions"><div class="top-btn" @click="goBack"><text class="top-btn-txt">返回</text></div></div>
     </div>
-    <div class="body">
+    <scroller class="body" scroll-direction="vertical" show-scrollbar="false">
       <div class="card">
         <text class="card-title">{{ stepTitle }}</text>
         <text class="card-sub">{{ stepHint }}</text>
@@ -56,7 +56,7 @@
 
         <text class="info-warn" v-if="statusText">{{ statusText }}</text>
       </div>
-    </div>
+    </scroller>
   </div>
 </template>
 
@@ -254,7 +254,7 @@ export default {
 .title { color: #f2f2f7; font-size: 20px; font-weight: bold; }
 .top-btn { height: 30px; padding-left: 12px; padding-right: 12px; border-radius: 8px; background-color: #2c2c2e; justify-content: center; align-items: center; }
 .top-btn-txt { color: #f2f2f7; font-size: 12px; }
-.body { flex: 1; padding-top: 8px; }
+.body { flex: 1; min-height: 0; padding-top: 8px; }
 .card { padding: 16px; border-radius: 14px; background-color: #2c2c2e; }
 .card-title { color: #ffffff; font-size: 17px; font-weight: bold; }
 .card-sub { margin-top: 6px; color: #aeaeb2; font-size: 12px; line-height: 18px; }

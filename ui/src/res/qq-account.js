@@ -98,6 +98,18 @@ export function writeStored(dbase, key, value) {
   try { return Boolean(dbase && typeof dbase.write === 'function' && dbase.write(key, value) !== false); } catch (_) { return false; }
 }
 
+// 宿主 storage 的写入是异步的。跨页交接（本页写标记 → 跳转 → 目标页 hydrate 读回）
+// 必须先等落盘，否则目标页读到旧值——真机上表现为「选了官方服务又弹回选择接入方式」。
+// 永远 resolve：没有 flush 能力或 flush 失败时退化为立即跳转，不能把用户卡在按钮上。
+export function flushStored(dbase) {
+  try {
+    if (dbase && typeof dbase.flush === 'function') {
+      return Promise.resolve(dbase.flush()).then(() => undefined, () => undefined);
+    }
+  } catch (_) {}
+  return Promise.resolve();
+}
+
 export function serverBaseUrl(dbase) {
   return normalizeBaseUrl(readStored(dbase, SERVER_BASE_URL_KEY));
 }
@@ -820,6 +832,20 @@ export function napcatFromInstanceStatus(instance) {
     isOffline: source.isOffline === true,
     instanceExists,
   };
+}
+
+// 入口「缓存优先」捷径是否成立。
+// 真机回归（2026-09-20）：只认服务端最近一次确认过的 snapshot.instanceId，
+// 绝不能用本地记忆的 identity.instanceId —— 通道失效后它不会被清空，会走进
+// 「进不去聊天、页面也没有任何按钮」的死路。authorized 必须是显式 true：
+// 没写过快照时 {"authorized": undefined} 不能算「已授权」。
+export function decideCachedEntry({ session = null, snapshot = null, now = Date.now() } = {}) {
+  const hasSession = Boolean(session && (session.accountId || session.qqUin));
+  const instanceId = String((snapshot && snapshot.instanceId) || '');
+  if (!hasSession || !instanceId) return false;
+  if (snapshot.authorized !== true) return false;
+  const expiresAt = Number(snapshot.expiresAt || 0);
+  return !expiresAt || expiresAt > now;
 }
 
 export function decideEntryStep({ account = null, subscription = null, instance = null } = {}) {

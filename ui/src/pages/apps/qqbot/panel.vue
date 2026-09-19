@@ -90,6 +90,7 @@ import {
   SHOP_FOCUS_NEWCODE,
   createAccountClient,
   formatExpireText,
+  flushStored,
   loadHostModules,
   readStored,
   rememberInstance,
@@ -165,9 +166,17 @@ export default {
       this.openRoute('apps_qqbot');
     },
     // 开通「新版代码」：记下要聚焦的套餐，复用现有付款页。
+    // 付款页 hydrate 读这个标记，必须先等写入落盘再跳转。
     openNewcode: function () {
-      try { if (this.Dbase) writeStored(this.Dbase, SHOP_FOCUS_KEY, SHOP_FOCUS_NEWCODE); } catch (_) {}
-      this.openRoute('apps_qqbot_shop');
+      var self = this;
+      try {
+        if (!this.Dbase) {
+          var modules = loadHostModules(this) || loadHostModules((typeof $falcon !== 'undefined' && $falcon) || this);
+          if (modules) this.Dbase = modules.Dbase;
+        }
+        writeStored(this.Dbase, SHOP_FOCUS_KEY, SHOP_FOCUS_NEWCODE);
+      } catch (_) {}
+      flushStored(this.Dbase).then(function () { self.openRoute('apps_qqbot_shop'); });
     },
     openRoute: function (route) {      try {
         if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.navTo === 'function') { $falcon.navTo(route, { from: 'apps_qqbot_panel' }); return true; }

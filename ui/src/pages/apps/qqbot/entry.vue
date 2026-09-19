@@ -14,6 +14,14 @@
           <div class="btn btn-primary" @click="bootstrap"><text class="btn-txt">重试</text></div>
           <div class="btn" @click="openShop"><text class="btn-txt">购买 / 续费</text></div>
         </div>
+        <!-- 真机回归（2026-09-20）：入口页出现过「只剩一行字、没有任何按钮」的死角
+             （Falcon 复用页面实例时可能不触发 onShow，重查也就没发生）。这里**永远**
+             留一个可点出口，卡在哪一步用户都能自己重来。 -->
+        <div class="row">
+          <div class="btn btn-primary" v-if="slowHint" @click="retryNav"><text class="btn-txt">{{ navLabel }}</text></div>
+          <div class="btn" v-if="!failed" :class="{ 'btn-primary': !slowHint }" @click="bootstrap"><text class="btn-txt">重新检查</text></div>
+        </div>
+        <text class="card-sub" v-if="slowHint">等太久没反应了，点上面按钮继续。</text>
       </div>
       <text class="hint">笔上 QQ 只连接自有服务器；手机端可打开用户网站查看订单与发票。</text>
     </div>
@@ -28,6 +36,7 @@ import {
   DEVICE_TOKEN_KEY,
   MODE_CHOICE_KEY,
   createAccountClient,
+  decideCachedEntry,
   decideEntryStep,
   decideModeRoute,
   describeDecision,
@@ -51,33 +60,109 @@ export default {
   data: function () {
     return {
       Fetch: null, Dbase: null, Shell: null, Modal: null,
-      baseUrl: '', busy: false, failed: false,
+      baseUrl: '', busy: false, failed: false, slowHint: false, hidden: false,
+      navTarget: '', navLabel: '',
       stateText: '正在检查账号状态', detailText: '', accountQq: '', expireText: '',
     };
   },
   mounted: function () {
     var self = this;
+    this.recordEntryDiag('mount', {});
     setTimeout(function () { self.bootstrap(); }, 300);
   },
   // 登录页返回时，Falcon 通常复用此前隐藏的入口页实例，不会再次触发 mounted。
   // 每次页面重新显示都重新读取本地会话，避免继续展示登录前的旧状态。
   onShow: function () {
-    if (this.busy) return;
+    this.recordEntryDiag('show', { busy: this.busy });
+    this.hidden = false;
+    this.slowHint = false;
     this.bootstrap();
+  },
+  // Falcon 的页面复用不一定触发 onShow；keep-alive 路线走 activated。两个都接上，
+  // 保证「重新显示时一定重新读会话」，不再停在登录前的旧文字上。
+  activated: function () {
+    this.recordEntryDiag('activated', { busy: this.busy });
+    this.hidden = false;
+    this.slowHint = false;
+    this.bootstrap();
+  },
+  // 页面被隐藏 = 跳转确实生效了；据此取消「没跳走」的兜底提示。
+  onHide: function () {
+    this.hidden = true;
+    this.slowHint = false;
+    if (this._escapeTimer) { clearTimeout(this._escapeTimer); this._escapeTimer = null; }
   },
   methods: {
     toast: function (msg) { toastWith(this.Modal, msg); },
+    // 入口页的诊断环，便于真机排查「到底走到哪个分支」（与聊天页的 ob_sync_diag 同款用法）。
+    // mounted/onShow 触发时宿主存储还没拿到，所以先缓存在内存里，等 Dbase 就绪再一起落盘
+    // ——否则最关键的「生命周期到底有没有触发」这类证据会丢，真机排查就变成猜。
+    recordEntryDiag: function (stage, extra) {
+      var item = { stage: String(stage || ''), ts: Date.now() };
+      if (extra) { for (var key in extra) { if (Object.prototype.hasOwnProperty.call(extra, key)) item[key] = extra[key]; } }
+      var queue = this._diagQueue || (this._diagQueue = []);
+      queue.push(item);
+      if (!this.Dbase) return;
+      this.flushEntryDiag();
+    },
+    flushEntryDiag: function () {
+      var queue = this._diagQueue || (this._diagQueue = []);
+      if (!this.Dbase || !queue.length) return;
+      try {
+        var list = readStored(this.Dbase, 'ob_entry_diag');
+        if (!Array.isArray(list)) list = [];
+        while (queue.length) list.push(queue.shift());
+        while (list.length > 12) list.shift();
+        writeStored(this.Dbase, 'ob_entry_diag', list);
+      } catch (_) {}
+    },
+    // 真机回归：入口页只要「该跳走却没跳走」，就不能只剩一行字。任何一个跳转意图都
+    // 先武装兜底出口，5 秒后页面还没被隐藏（没跳成 / 后台校验挂了），就露出可点的按钮。
+    armEscape: function (route) {
+      var labels = {
+        apps_qqbot: '进入聊天', apps_qqbot_deploy: '去处理运行环境', apps_qqbot_login: '去登录',
+        apps_qqbot_shop: '购买 / 续费', apps_qqbot_mode: '选择接入方式', apps_qqbot_custom: '配置自有接入',
+      };
+      this.navTarget = String(route || 'apps_qqbot_deploy');
+      this.navLabel = labels[this.navTarget] || '继续';
+      var self = this;
+      if (this._escapeTimer) { clearTimeout(this._escapeTimer); this._escapeTimer = null; }
+      this._escapeTimer = setTimeout(function () {
+        self._escapeTimer = null;
+        if (self.hidden) return;
+        self.slowHint = true;
+        self.recordEntryDiag('escape_shown', { target: self.navTarget });
+      }, 5000);
+    },
+    retryNav: function () { this.slowHint = false; this.navTo(this.navTarget || 'apps_qqbot_deploy'); },
     logout: function () { confirmLogout(this.Modal, function () { clearLocalQqSession(this.Dbase); this.navTo('apps_qqbot_login'); }.bind(this)); },
     goDesktop: function () {
       if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.navTo === 'function') $falcon.navTo('desktop');
     },
     navTo: function (route) {
-      if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.navTo === 'function') { $falcon.navTo(route, { from: 'apps_qqbot_entry' }); return true; }
+      this.armEscape(route);
+      var hasNavTo = typeof $falcon !== 'undefined' && $falcon && typeof $falcon.navTo === 'function';
+      if (hasNavTo) {
+        var ok = false;
+        try {
+          var returned = $falcon.navTo(route, { from: 'apps_qqbot_entry' });
+          ok = returned !== false;
+          this.recordEntryDiag('nav', { route: String(route), returned: String(returned === undefined ? 'undefined' : returned) });
+        } catch (error) {
+          this.recordEntryDiag('nav_error', { route: String(route), message: String((error && error.message) || error) });
+        }
+        if (ok) return true;
+      } else {
+        this.recordEntryDiag('nav_missing', { route: String(route) });
+      }
       this.toast('无法跳转页面');
       return false;
     },
     async bootstrap() {
-      if (this.busy) return;
+      // 真机回归：登录回来时 onShow 可能在上一轮校验还没跑完时触发。原来的写法直接
+      // return，重查就被丢掉了，页面停在登录前的旧文字上。改成排队补跑一次。
+      if (this.busy) { this.bootAgain = true; return; }
+      this.bootAgain = false;
       this.busy = true;
       this.failed = false;
       this.stateText = '正在连接自有服务器';
@@ -85,8 +170,9 @@ export default {
       try {
         var modules = loadHostModules((typeof $falcon !== 'undefined' && $falcon) || resolvePageBridge(this) || this);
         if (!modules || !modules.Fetch) { this.fail('宿主网络模块不可用'); return; }
-        if (modules.hydrate) await modules.hydrate([DEVICE_IDENTITY_KEY, DEVICE_TOKEN_KEY, ACCOUNT_SESSION_KEY, 'ob_ws_config']);
+        if (modules.hydrate) await modules.hydrate([DEVICE_IDENTITY_KEY, DEVICE_TOKEN_KEY, ACCOUNT_SESSION_KEY, 'ob_ws_config', MODE_CHOICE_KEY, CUSTOM_CHANNEL_KEY, 'ob_account_snapshot', 'ob_entry_diag']);
         this.Fetch = modules.Fetch; this.Dbase = modules.Dbase; this.Shell = modules.Shell; this.Modal = modules.Modal;
+        this.flushEntryDiag();
         this.baseUrl = serverBaseUrl(this.Dbase);
         var identity = readStored(this.Dbase, DEVICE_IDENTITY_KEY) || {};
         var session = readAccountSession(this.Dbase);
@@ -112,17 +198,24 @@ export default {
         // 账号/订阅/实例校验放到后台继续跑（发现问题再跳转）。
         // 否则每次打开都要等 2 个串行 HTTP 往返，这就是"进消息页超过 3 秒"的主因。
         var snapshot = readStored(this.Dbase, 'ob_account_snapshot') || {};
-        // 2026-09-20 真机修正：没有实例时，就算账号会话有效也进不了聊天（聊天页只能
-        // 提示「请先连接 WebSocket 服务」）；而后台校验失败会被 catch 吞掉，页面就停在
-        // 「正在进入聊天…」这个没有按钮的死角。所以快照必须带实例才走捷径。
-        var cachedInstanceId = String(identity.instanceId || snapshot.instanceId || '');
-        var cachedOk = Boolean(session && (session.accountId || session.qqUin))
-          && Boolean(cachedInstanceId)
-          && snapshot.authorized !== false
-          && (!snapshot.expiresAt || Number(snapshot.expiresAt) > Date.now());
+        // 2026-09-20 真机回归：捷径只能用「服务端最近一次确认过的」快照实例，不能用
+        // identity.instanceId —— 后者是本地记忆，通道失效后不会被清空，于是会走进一条
+        // 「进不去聊天、页面也没有任何按钮」的死路。
+        var snapshotInstanceId = String(snapshot.instanceId || '');
+        var cachedOk = decideCachedEntry({ session: session, snapshot: snapshot, now: Date.now() });
+        this.recordEntryDiag('decide', {
+          modeRoute: String(modeRoute || ''),
+          hasSession: Boolean(session && (session.accountId || session.qqUin)),
+          identityInstanceId: String(identity.instanceId || ''),
+          snapshotInstanceId: snapshotInstanceId,
+          snapshotAuthorized: String(snapshot.authorized),
+          cachedOk: cachedOk,
+        });
         if (cachedOk) {
           this.stateText = '正在进入聊天…';
           this.detailText = '后台校验账号与会员状态';
+          this.hidden = false;
+          this.armSlowHint();
           this.navTo('apps_qqbot');
           this.verifyInBackground(client, deviceId);
           return;
@@ -161,7 +254,10 @@ export default {
         this.navTo(decision.route);
       } catch (error) {
         this.fail(error && error.message ? error.message : '连接失败');
-      } finally { this.busy = false; }
+      } finally {
+        this.busy = false;
+        if (this.bootAgain) { this.bootAgain = false; this.bootstrap(); }
+      }
     },
     deviceCredential: function () { return String(readStored(this.Dbase, DEVICE_TOKEN_KEY) || ''); },
     // 后台校验：不阻塞进聊天页；发现账号失效/会员过期再跳转，并把快照写回本地。
@@ -185,11 +281,17 @@ export default {
           } catch (_) {}
           // 只在"真的不能用"时才打断用户：账号失效 → 登录页；会员过期 → 购买页
           var decision = decideEntryStep({ account: (me && me.account) || null, subscription: subscription, instance: instance });
+          self.recordEntryDiag('bg', { route: String(decision.route || ''), action: String(decision.action || ''), state: String(decision.state || '') });
           if (decision.route === 'apps_qqbot_login' || decision.route === 'apps_qqbot_shop' || decision.route === 'apps_qqbot_deploy') {
             self.navTo(decision.route);
           }
-        } catch (_) {
-          // 后台校验失败不影响已进入的聊天页（下次打开会用新快照再判）
+        } catch (error) {
+          // 2026-09-20 真机回归：后台校验失败原来被静默吞掉，走捷径的页面就永远停在
+          // 「正在进入聊天…」——没按钮、不自恢复。这里必须给出可点的出口：
+          // 清掉可能过期的快照（让重试走完整网络校验）并露出重试按钮。
+          self.recordEntryDiag('bg_error', { message: String((error && error.message) || error), code: String((error && error.code) || '') });
+          try { writeStored(self.Dbase, 'ob_account_snapshot', null); } catch (_) {}
+          self.fail((error && error.message) || '后台校验失败，请检查网络后重试');
         }
       }, 0);
     },
@@ -200,6 +302,8 @@ export default {
     openShop: function () { this.navTo('apps_qqbot_shop'); },
     fail: function (message) {
       this.failed = true;
+      this.slowHint = false;
+      if (this._slowTimer) { clearTimeout(this._slowTimer); this._slowTimer = null; }
       this.stateText = '暂时无法进入 QQ';
       this.detailText = message || '请稍后重试';
     },

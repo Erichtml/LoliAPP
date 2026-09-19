@@ -18,7 +18,7 @@
 </template>
 
 <script>
-import { SHOP_FOCUS_KEY, SHOP_FOCUS_NEWCODE, loadHostModules, writeStored } from '../../../res/qq-account.js';
+import { SHOP_FOCUS_KEY, SHOP_FOCUS_NEWCODE, flushStored, loadHostModules, writeStored } from '../../../res/qq-account.js';
 
 export default {
   name: 'qqbot_newcode',
@@ -27,13 +27,18 @@ export default {
   },
   mounted: function () {
     var self = this;
-    setTimeout(function () {
-      var modules = loadHostModules(self);
-      if (!modules || !modules.Fetch) modules = loadHostModules((typeof $falcon !== 'undefined' && $falcon) || self);
-      if (modules) self.Dbase = modules.Dbase;
-    }, 200);
+    setTimeout(function () { self.ensureStore(); }, 200);
   },
   methods: {
+    // 宿主模块异步就绪；早于它就点按钮会写丢标记（付款页就读不到聚焦项）。
+    ensureStore: function () {
+      if (this.Dbase) return true;
+      var modules = loadHostModules(this);
+      if (!modules || !modules.Fetch) modules = loadHostModules((typeof $falcon !== 'undefined' && $falcon) || this);
+      if (!modules) return false;
+      this.Dbase = modules.Dbase;
+      return Boolean(this.Dbase);
+    },
     navTo: function (route) {
       if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.navTo === 'function') { $falcon.navTo(route, { from: 'apps_qqbot_newcode' }); return true; }
       return false;
@@ -41,8 +46,10 @@ export default {
     chooseYes: function () {
       if (this.busy) return;
       this.busy = true;
-      if (this.Dbase) writeStored(this.Dbase, SHOP_FOCUS_KEY, SHOP_FOCUS_NEWCODE);
-      this.navTo('apps_qqbot_shop');
+      var self = this;
+      this.ensureStore();
+      writeStored(this.Dbase, SHOP_FOCUS_KEY, SHOP_FOCUS_NEWCODE);
+      flushStored(this.Dbase).then(function () { self.navTo('apps_qqbot_shop'); });
     },
     chooseNo: function () { this.navTo('apps_qqbot'); },
   },

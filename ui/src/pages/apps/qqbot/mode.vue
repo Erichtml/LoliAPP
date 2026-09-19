@@ -30,6 +30,7 @@ import {
   MODE_CHOICE_OFFICIAL,
   clearLocalQqSession,
   confirmLogout,
+  flushStored,
   loadHostModules,
   writeStored,
 } from '../../../res/qq-account.js';
@@ -41,22 +42,33 @@ export default {
   },
   mounted: function () {
     var self = this;
-    setTimeout(async function () {
-      var modules = loadHostModules(self);
-      if (!modules || !modules.Fetch) modules = loadHostModules((typeof $falcon !== 'undefined' && $falcon) || self);
-      if (modules) { self.Dbase = modules.Dbase; self.Modal = modules.Modal; }
-    }, 200);
+    setTimeout(function () { self.ensureStore(); }, 200);
   },
   methods: {
+    // 宿主模块是异步拿到的；用户可能在 mounted 的 setTimeout 之前就点按钮，
+    // 那样 Dbase 还是 null，写入会丢（真机确认为「选了官方又弹回本页」的成因之一）。
+    ensureStore: function () {
+      if (this.Dbase) return true;
+      var modules = loadHostModules(this);
+      if (!modules || !modules.Fetch) modules = loadHostModules((typeof $falcon !== 'undefined' && $falcon) || this);
+      if (!modules) return false;
+      this.Dbase = modules.Dbase;
+      this.Modal = modules.Modal;
+      return Boolean(this.Dbase);
+    },
     navTo: function (route) {
       if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.navTo === 'function') { $falcon.navTo(route, { from: 'apps_qqbot_mode' }); return true; }
       return false;
     },
     chooseCustom: function () { this.navTo('apps_qqbot_custom'); },
     // 官方服务：记下选择，让入口状态机直接走原有流程，不再弹回本页。
+    // 宿主 storage 写入是异步的，必须等落盘后再跳转，否则入口页 hydrate 读到的还是空值。
     chooseOfficial: function () {
-      if (this.Dbase) writeStored(this.Dbase, MODE_CHOICE_KEY, MODE_CHOICE_OFFICIAL);
-      this.navTo('apps_qqbot_entry');
+      var self = this;
+      this.ensureStore();
+      var store = this.Dbase;
+      writeStored(store, MODE_CHOICE_KEY, MODE_CHOICE_OFFICIAL);
+      flushStored(store).then(function () { self.navTo('apps_qqbot_entry'); });
     },
     goDesktop: function () {
       if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.navTo === 'function') $falcon.navTo('desktop');
