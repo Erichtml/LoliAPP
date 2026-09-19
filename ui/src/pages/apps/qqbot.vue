@@ -189,8 +189,18 @@
                   <template v-for="(p, pi) in getBodyParts(m)" :key="'body_'+pi">
                     <text v-if="p.type === 'at'" class="msg-at-txt">@{{ p.name || getAtName(p.qq) }} </text>
                     <text v-if="p.type === 'text'" :class="['msg-text', m.isSelf ? 'msg-text-self' : 'msg-text-other']">{{ p.text }}</text>
-                    <image v-if="p.type === 'image'" class="msg-image" :src="p.src" resize="cover" @load="onMsgImageLoaded" @click="openImageViewer(p.src)"></image>
-                    <image v-if="p.type === 'mface' && p.src" class="msg-meme" :src="p.src" resize="cover" @load="onMsgImageLoaded" @click="openImageViewer(p.src)"></image>
+                    <template v-if="p.type === 'image'">
+                      <image v-if="!isImageFailed(m, pi)" class="msg-image" :src="displayImageSrc(p, m, pi)" resize="cover" @load="onMsgImageLoaded" @error="onMsgImageError(p, m, pi)" @click="openImageViewer(displayImageSrc(p, m, pi))"></image>
+                      <div v-else class="msg-image msg-image-failed" @click="retryImage(p, m, pi)">
+                        <text class="msg-image-failed-txt">{{ imagePlaceholderText(m, pi) }}</text>
+                      </div>
+                    </template>
+                    <template v-if="p.type === 'mface' && p.src">
+                      <image v-if="!isImageFailed(m, pi)" class="msg-meme" :src="displayImageSrc(p, m, pi)" resize="cover" @load="onMsgImageLoaded" @error="onMsgImageError(p, m, pi)" @click="openImageViewer(displayImageSrc(p, m, pi))"></image>
+                      <div v-else class="msg-meme msg-image-failed" @click="retryImage(p, m, pi)">
+                        <text class="msg-image-failed-txt">{{ imagePlaceholderText(m, pi) }}</text>
+                      </div>
+                    </template>
                     <div v-if="p.type === 'record'" :class="['msg-record', isPlayingRecordPart(p) ? 'msg-record-playing' : '', isLoadingRecordPart(p) ? 'msg-record-loading' : '']" @click="toggleRecordPartPlayback(p)">
                       <text class="msg-record-icon">{{ isLoadingRecordPart(p) ? '…' : (isPlayingRecordPart(p) ? '■' : '▶') }}</text>
                       <div class="msg-record-main">
@@ -626,8 +636,18 @@
               <template v-for="(p, pi) in getForwardItemBodyParts(item)" :key="'forward_body_' + index + '_' + pi">
                 <text v-if="p.type === 'at'" class="msg-at-txt">@{{ p.name || getAtName(p.qq) }} </text>
                 <text v-if="p.type === 'text'" class="msg-text msg-text-other forward-item-text-part">{{ p.text }}</text>
-                <image v-if="p.type === 'image'" class="msg-image" :src="p.src" resize="cover" @click="openImageViewer(p.src)"></image>
-                <image v-if="p.type === 'mface' && p.src" class="msg-meme" :src="p.src" resize="cover" @click="openImageViewer(p.src)"></image>
+                <template v-if="p.type === 'image'">
+                  <image v-if="!isImageFailed(item, pi, 'fwd_' + index)" class="msg-image" :src="displayImageSrc(p, item, pi, 'fwd_' + index)" resize="cover" @error="onMsgImageError(p, item, pi, 'fwd_' + index)" @click="openImageViewer(displayImageSrc(p, item, pi, 'fwd_' + index))"></image>
+                  <div v-else class="msg-image msg-image-failed" @click="retryImage(p, item, pi, 'fwd_' + index)">
+                    <text class="msg-image-failed-txt">{{ imagePlaceholderText(item, pi, 'fwd_' + index) }}</text>
+                  </div>
+                </template>
+                <template v-if="p.type === 'mface' && p.src">
+                  <image v-if="!isImageFailed(item, pi, 'fwd_' + index)" class="msg-meme" :src="displayImageSrc(p, item, pi, 'fwd_' + index)" resize="cover" @error="onMsgImageError(p, item, pi, 'fwd_' + index)" @click="openImageViewer(displayImageSrc(p, item, pi, 'fwd_' + index))"></image>
+                  <div v-else class="msg-meme msg-image-failed" @click="retryImage(p, item, pi, 'fwd_' + index)">
+                    <text class="msg-image-failed-txt">{{ imagePlaceholderText(item, pi, 'fwd_' + index) }}</text>
+                  </div>
+                </template>
                 <div v-if="p.type === 'record'" :class="['msg-record', isPlayingRecordPart(p) ? 'msg-record-playing' : '', isLoadingRecordPart(p) ? 'msg-record-loading' : '']" @click="toggleRecordPartPlayback(p)">
                   <text class="msg-record-icon">{{ isLoadingRecordPart(p) ? '…' : (isPlayingRecordPart(p) ? '■' : '▶') }}</text>
                   <div class="msg-record-main">
@@ -3735,6 +3755,8 @@ export default {
 
 .msg-image { width: 160px; height: 160px; border-radius: 8px; margin-top: 6px; margin-bottom: 6px; background-color: #23262c; }
 .msg-meme { width: 108px; height: 108px; border-radius: 10px; margin-top: 6px; margin-bottom: 6px; background-color: #23262c; }
+.msg-image-failed { justify-content: center; align-items: center; background-color: #2b2f36; border-width: 1px; border-color: #3a3f47; border-style: dashed; }
+.msg-image-failed-txt { color: #9aa1ab; font-size: 11px; text-align: center; padding-left: 8px; padding-right: 8px; }
 .msg-time { color: #818791; font-size: 11px; margin-top: 4px; }
 .msg-time-separator { flex-direction: row; align-items: center; justify-content: center; margin-top: 12px; margin-bottom: 12px; }
 .msg-time-separator-text { color: #8c929c; font-size: 11px; background-color: transparent; }

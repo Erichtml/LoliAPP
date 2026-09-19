@@ -1,0 +1,41 @@
+// 图片容错：QQ 的图片 URL 带时效（rkey/key），过期后会「概率性」加载不出来。
+// 这里放纯逻辑：重试次数/退避、缓存穿透用的 token、失败占位文案。
+// 页面只负责把状态画出来，判断都在这里，便于设备外自动化验证。
+
+export const IMAGE_MAX_RETRIES = 2;
+
+// 每个 part 的稳定键：消息 ID + 部件下标（同一条消息里可能有多张图）。
+export function imageStateKey(messageId, partIndex) {
+  return String(messageId || '') + '#' + String(partIndex);
+}
+
+// 指数退避，最长 4 秒；attempt 从 0 开始。
+export function imageRetryDelay(attempt) {
+  const step = Math.max(0, Math.floor(Number(attempt) || 0));
+  return Math.min(4000, 600 * Math.pow(2, step));
+}
+
+export function shouldRetryImage(attempt) {
+  return (Number(attempt) || 0) < IMAGE_MAX_RETRIES;
+}
+
+// 重试时给 URL 加一个变化量，绕过宿主对失败 URL 的缓存；原 URL 不动。
+export function withRetryToken(url, attempt) {
+  const text = String(url || '');
+  const step = Number(attempt) || 0;
+  if (!text || step <= 0) return text;
+  const token = 'bixia_r' + step;
+  return text.indexOf('#') >= 0 ? `${text}${token}` : `${text}#${token}`;
+}
+
+// QQ 图床/带时效参数的 URL：加载失败时值得重试（URL 过期要靠 get_msg/get_file 重新取）。
+export function isLikelyExpiredImageUrl(url) {
+  const text = String(url || '');
+  if (!text) return false;
+  if (/[?&#](rkey|key|is_origin|term)=\d+/i.test(text)) return true;
+  return /(multimedia\.nt\.qq\.com|gchat\.qpic\.cn|qpic\.cn|qlogo\.cn|\.qq\.com\/)/i.test(text);
+}
+
+export function imagePlaceholderText(failed) {
+  return failed ? '图片加载失败，点击重试' : '图片加载中…';
+}

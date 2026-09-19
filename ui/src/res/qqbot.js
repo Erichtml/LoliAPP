@@ -12,6 +12,14 @@ import {
 // 所有 ob_* 读取统一走 readStored 解析。
 import { readStored, isStoreErrorEnvelope } from './qq-account.js';
 import {
+  imageStateKey,
+  imageRetryDelay,
+  shouldRetryImage,
+  withRetryToken,
+  isLikelyExpiredImageUrl,
+  imagePlaceholderText,
+} from './qq-media.js';
+import {
   readCursorKey,
   buildMarkReadRequest,
   locateUnreadStart,
@@ -877,6 +885,9 @@ export const qqbotMixin = {
       
       _bgSyncActive: false,
       pendingImages: [],
+      // 图片容错状态：{ [msgId#partIndex]: 已重试次数 } / { ...: true 表示已放弃 }
+      imgRetry: {},
+      imgFailed: {},
       _wsPollMs: 0,
       _wsIdleTicks: 0
     };
@@ -3864,6 +3875,62 @@ export const qqbotMixin = {
     // 气泡图片异步加载完成后高度展开：跟随补偿（人在上方会被距离闸门拦住）
     onMsgImageLoaded: function () {
       this.scrollToBottom();
+    },
+
+    // ---- 图片容错（阶段 4 C2）----
+    // QQ 图片 URL 带时效，过期后「概率性」加载不出来：失败先退避重试两次，
+    // 仍失败就给可点占位；重试通过给 URL 加 token 绕过宿主对失败地址的缓存。
+    _imgKey: function (message, partIndex, scope) {
+      var base = String((message && message.msgId) || '');
+      if (scope) base = String(scope) + ':' + base;
+      return imageStateKey(base, partIndex);
+    },
+
+    displayImageSrc: function (part, message, partIndex, scope) {
+      if (!part || !part.src) return '';
+      return withRetryToken(part.src, this.imgRetry ? Number(this.imgRetry[this._imgKey(message, partIndex, scope)]) || 0 : 0);
+    },
+
+    isImageFailed: function (message, partIndex, scope) {
+      return Boolean(this.imgFailed && this.imgFailed[this._imgKey(message, partIndex, scope)]);
+    },
+
+    imagePlaceholderText: function (message, partIndex, scope) {
+      return imagePlaceholderText(this.isImageFailed(message, partIndex, scope));
+    },
+
+    _setImgState: function (bucket, key, value) {
+      if (!this[bucket]) this[bucket] = {};
+      // Vue2 里新增键不是响应式的，必须走 $set 才会重渲染。
+      if (typeof this.$set === 'function') this.$set(this[bucket], key, value);
+      else this[bucket][key] = value;
+    },
+
+    onMsgImageError: function (part, message, partIndex, scope) {
+      var key = this._imgKey(message, partIndex, scope);
+      var attempt = Number(this.imgRetry && this.imgRetry[key]) || 0;
+      var expired = isLikelyExpiredImageUrl(part && part.src) ? 1 : 0;
+      if (!shouldRetryImage(attempt)) {
+        this._setImgState('imgFailed', key, true);
+        this._syncDiag('image_failed', { attempt: attempt, expired: expired });
+        return;
+      }
+      // 退避：等一会儿再换 token（src 变化才会触发重拉），避免连续失败把网络打满。
+      var self = this;
+      if (!this._imgRetryTimers) this._imgRetryTimers = {};
+      if (this._imgRetryTimers[key]) clearTimeout(this._imgRetryTimers[key]);
+      this._imgRetryTimers[key] = setTimeout(function () {
+        self._imgRetryTimers[key] = null;
+        if (self.imgFailed && self.imgFailed[key]) return;
+        self._setImgState('imgRetry', key, attempt + 1);
+        self._syncDiag('image_retry', { attempt: attempt + 1, expired: expired });
+      }, imageRetryDelay(attempt));
+    },
+
+    retryImage: function (part, message, partIndex, scope) {
+      var key = this._imgKey(message, partIndex, scope);
+      this._setImgState('imgFailed', key, false);
+      this._setImgState('imgRetry', key, (Number(this.imgRetry && this.imgRetry[key]) || 0) + 1);
     },
 
     fmtTime: function (ts) {
