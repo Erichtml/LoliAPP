@@ -41,20 +41,56 @@ export function scopedStoreKey(key, qqUin) {
   return accountStorePrefix(qqUin) + text;
 }
 
+// 旧数据归属标记：没有前缀的历史键只能被**一个**账号认领，
+// 否则第二个账号会读到别人的聊天记录。
+export const LEGACY_OWNER_KEY = 'ob_legacy_owner';
+
+export function legacyOwner(dbase) {
+  if (!dbase || typeof dbase.read !== 'function') return '';
+  try { const raw = dbase.read(LEGACY_OWNER_KEY); return raw == null ? '' : String(raw).trim(); } catch (_) { return ''; }
+}
+
+// 认领/读取旧数据归属：空着就写自己（首个账号），已有归属时只有本人能读旧键。
+export function claimLegacyOwner(dbase, qqUin) {
+  const owner = String(qqUin || '').trim();
+  if (!dbase || !owner) return false;
+  const existing = legacyOwner(dbase);
+  if (!existing) {
+    try { dbase.write(LEGACY_OWNER_KEY, owner); return true; } catch (_) { return false; }
+  }
+  return existing === owner;
+}
+
 // 把宿主 Dbase 包成「当前账号视角」：read/write/keys 都自动换算。
-export function createAccountScopedStore(dbase, qqUin) {
+//
+// allowLegacyFallback：宿主不支持 keys()（枚举不到旧键）时用。
+// 读不到前缀键就回退读旧键，读到后顺手落一份进本账号命名空间——
+// 这样不需要枚举也能把老数据「按需迁移」，而且只有旧数据归属账号能回退（不串号）。
+export function createAccountScopedStore(dbase, qqUin, { allowLegacyFallback = false } = {}) {
   if (!dbase || typeof dbase.read !== 'function' || typeof dbase.write !== 'function' || !qqUin) return dbase;
   const prefix = accountStorePrefix(qqUin);
   const store = {
-    read(key) { return dbase.read(scopedStoreKey(key, qqUin)); },
+    read(key) {
+      const scoped = scopedStoreKey(key, qqUin);
+      let value = dbase.read(scoped);
+      if (value !== null && value !== undefined) return value;
+      if (!allowLegacyFallback || scoped === key) return value;
+      if (GLOBAL_STORE_KEYS.indexOf(String(key)) >= 0) return value;
+      if (!claimLegacyOwner(dbase, qqUin)) return null;
+      const legacy = dbase.read(key);
+      if (legacy === null || legacy === undefined) return legacy;
+      try { dbase.write(scoped, legacy); } catch (_) { /* 落一份失败也不影响本次读取 */ }
+      return legacy;
+    },
     write(key, value) { return dbase.write(scopedStoreKey(key, qqUin), value); },
     keys() {
       let all = [];
       try { all = typeof dbase.keys === 'function' ? dbase.keys() : []; } catch (_) { all = []; }
-      if (!Array.isArray(all)) return [];
-      const mine = all.filter((item) => String(item).indexOf(prefix) === 0).map((item) => String(item).slice(prefix.length));
-      const global = all.filter((item) => GLOBAL_STORE_KEYS.indexOf(String(item)) >= 0);
-      return mine.concat(global);
+      const list = Array.isArray(all) ? all : [];
+      const mine = list.filter((item) => String(item).indexOf(prefix) === 0).map((item) => String(item).slice(prefix.length));
+      const global = list.filter((item) => GLOBAL_STORE_KEYS.indexOf(String(item)) >= 0);
+      const extra = allowLegacyFallback ? list.filter((item) => GLOBAL_STORE_KEYS.indexOf(String(item)) < 0 && String(item).indexOf('acct_') < 0 && claimLegacyOwner(dbase, qqUin)) : [];
+      return mine.concat(global, extra);
     },
   };
   // 标记：重复 initAccountScope 时用来识别「已经包过了」，避免套娃；

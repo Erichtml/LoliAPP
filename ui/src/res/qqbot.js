@@ -19,7 +19,7 @@ import {
   pickActiveAccount,
   createAccountScopedStore,
   migrateLegacyStoreToAccount,
-  accountStorePrefix,
+  claimLegacyOwner,
   ACCOUNT_SCOPED_STATE_KEYS,
 } from './qq-multi-account.js';
 import {
@@ -4140,23 +4140,14 @@ export const qqbotMixin = {
       var active = pickActiveAccount(raw);
       var useQq = qqUin || String((active && active.qqUin) || '');
       if (!useQq) return false;
-      // 安全闸：宿主不支持 keys() 时无法枚举旧键、也无法确认迁移结果。
-      // 这时**不能**切到前缀存储——读不到旧键会让用户以为聊天历史丢了。
-      // 宁可不做隔离（退回原来的单账号行为），也不能拿用户数据冒险。
+      // 宿主不支持 keys() 时枚举不到旧键：改用「按需惰性迁移」——
+      // 读不到前缀键就回退读旧键并落一份进本账号命名空间；
+      // 只有旧数据的归属账号能回退（ob_legacy_owner 认领），第二个账号读不到，不会串号。
       var canEnumerate = typeof raw.keys === 'function';
-      var hasScopedData = false;
-      if (canEnumerate) {
-        try {
-          hasScopedData = raw.keys().some(function (item) { return String(item).indexOf(accountStorePrefix(useQq)) === 0; });
-        } catch (e) { hasScopedData = false; }
-      }
-      if (!canEnumerate && !hasScopedData) {
-        this.$qqDbase = raw;
-        this.accountScopeBlocked = true;
-        this._storeDiag('account_scope_skipped', { reason: 'keys_unavailable' });
-        return false;
-      }
-      this.$qqDbase = createAccountScopedStore(raw, useQq);
+      this.accountScopeBlocked = !canEnumerate;
+      if (!canEnumerate) this._storeDiag('account_scope_lazy', { reason: 'keys_unavailable', qqUin: useQq });
+      this.$qqDbase = createAccountScopedStore(raw, useQq, { allowLegacyFallback: !canEnumerate });
+      if (!canEnumerate) claimLegacyOwner(raw, useQq);
       this.activeAccountQq = useQq;
       return true;
     },
