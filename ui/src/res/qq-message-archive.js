@@ -97,6 +97,14 @@ function qqMsgArchiveStateFor(db, chatType, chatId) {
 function qqPersistChatMessages(db, chatType, chatId, msgs, opts) {
   if (!db || typeof db.write !== 'function') return { hot: 0, archived: 0, pages: 0 };
   var list = Array.isArray(msgs) ? msgs : [];
+  // 防写短护栏（与 qqbot.js 的 write_skip 双保险）：调用方读到空表/半截表时，
+  // 绝不能把库里已有的热窗口冲掉——真机上出现过 group_147697117 从 144 条掉到 3 条。
+  // 确实要清空/替换的调用方必须显式传 { allowShrink: true }，避免悄悄丢历史。
+  var allowShrink = Boolean(opts && opts.allowShrink);
+  if (!allowShrink) {
+    var stored = qqReadStoredJson(db, 'ob_msg_' + chatType + '_' + chatId);
+    if (Array.isArray(stored) && stored.length > list.length) list = qqMergeMessageArrays(stored, list);
+  }
   var hotSize = Math.max(1, Number(opts && opts.hotSize) || QQBOT_MSG_HOT_SIZE);
   var hotStart = Math.max(0, list.length - hotSize);
   try { db.write('ob_msg_' + chatType + '_' + chatId, qqSerializeMessagesForStore(list.slice(hotStart))); } catch (e) {}
