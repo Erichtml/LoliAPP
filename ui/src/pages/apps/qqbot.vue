@@ -448,6 +448,12 @@
           </div>
         </div>
         <div class="modal-field">
+          <text class="field-label">语音发送</text>
+          <div class="field-input" @click="probeVoiceCapability">
+            <text class="field-input-txt">{{ voiceCapableText || '点击探测是否支持发语音（录音请在设备的录音工具里完成）' }}</text>
+          </div>
+        </div>
+        <div class="modal-field">
           <text class="field-label">会话</text>
           <div class="field-input" @click="closeCurrentChat">
             <text class="field-input-txt">关闭会话（收到新消息自动恢复）</text>
@@ -1179,6 +1185,8 @@ export default {
     this.cleanupSaveHandle();
     this.cancelForwardRequest();
     this.cancelCustomFaceRequest();
+    // 阶段 5 D6：退出页面释放会话级图片/文本缓存，别把整棵聊天数据留在内存里
+    if (typeof this.releaseChatResources === 'function') this.releaseChatResources();
   },
 
   methods: {

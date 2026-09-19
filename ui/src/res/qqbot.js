@@ -929,6 +929,8 @@ export const qqbotMixin = {
       groupEssenceText: '',
       // 阶段 5 D3：当前账号（账号隔离的键前缀由它决定）
       activeAccountQq: '',
+      // 阶段 5 D2：语音能力探测结果
+      voiceCapableText: '',
       _wsPollMs: 0,
       _wsIdleTicks: 0
     };
@@ -3755,6 +3757,11 @@ export const qqbotMixin = {
     selectChat: function (chat) {
       var sid = String(chat.id);
       var type = chat.type;
+      // 切到别的会话时先释放上一个会话的图片/文本缓存，并顺手收敛内存里的会话数
+      if (this.currentChat && (String(this.currentChat.id) !== sid || this.currentChat.type !== type)) {
+        this.releaseChatResources();
+      }
+      this.trimMessageStoreCache();
       var openT0 = Date.now();
       // SEL 日志放最前：后面任何一步抛错，绿字至少能看到 SEL，不再出现"既没滚动也没日志"
       this._dbgScroll('SEL ' + sid + ' t=' + type + ' n=' + (this.messages ? this.messages.length : 0));
@@ -4177,6 +4184,70 @@ export const qqbotMixin = {
       var raw = this.$qqRawDbase || this.$qqDbase;
       upsertAccount(raw, { qqUin: target });
       return this.switchAccount(target);
+    },
+
+    // ===== 阶段 5 D6：内存占用缓解 =====
+    // 说明：QQ 内存持续上涨的根因在 QQNT/NapCat 上游（本仓库改不了），
+    // 这里只做「离开会话就释放本页自己攒的缓存」，把增幅压下来。
+    releaseChatResources: function () {
+      this.pendingImages = [];
+      this.imgRetry = {};
+      this.imgFailed = {};
+      this.textExpanded = {};
+      this.forwardPreviewItems = [];
+      var timers = this._imgRetryTimers || {};
+      for (var key in timers) { if (timers[key]) { clearTimeout(timers[key]); timers[key] = null; } }
+      this._imgRetryTimers = {};
+    },
+
+    // 内存里的会话消息只留最近 keep 个：其余从宿主库里按需重读（归档已经保证不丢数据）。
+    trimMessageStoreCache: function (keep) {
+      if (!this.messageStore) return 0;
+      var limit = Math.max(2, Number(keep) || 6);
+      var keys = Object.keys(this.messageStore);
+      if (keys.length <= limit) return 0;
+      var self = this;
+      var currentKey = this.currentChat ? String(this.currentChat.type) + '_' + String(this.currentChat.id) : '';
+      // 保留当前会话 + 最近活跃的几个（chatList 已按 lastTime 排序）
+      var keepKeys = {};
+      if (currentKey) keepKeys[currentKey] = true;
+      for (var i = 0; i < this.chatList.length && Object.keys(keepKeys).length < limit; i++) {
+        var chat = this.chatList[i] || {};
+        keepKeys[String(chat.type) + '_' + String(chat.id)] = true;
+      }
+      var dropped = 0;
+      for (var k = 0; k < keys.length; k++) {
+        if (keepKeys[keys[k]]) continue;
+        delete self.messageStore[keys[k]];
+        dropped += 1;
+      }
+      if (dropped) this._storeDiag('mem_trim', { dropped: dropped, kept: Object.keys(this.messageStore).length });
+      return dropped;
+    },
+
+    // ---- 阶段 5 D2：语音（能力探测 + 发送；录音来源在设备侧）----
+    probeVoiceCapability: function () {
+      var self = this;
+      this.voiceCapableText = '正在探测…';
+      // can_send_record 无参数，返回 { yes: true|false }（见 reference-NapCatQQ/…/CanSendRecord.ts）
+      this.memberOp('can_send_record', {}, '', function (packet) {
+        var yes = isOneBotSuccess(packet) && packet.data && packet.data.yes === true;
+        self.voiceCapableText = yes
+          ? '当前环境支持发送语音'
+          : ('当前环境不支持发送语音' + (isOneBotSuccess(packet) ? '（NapCat 返回 no）' : '（探测失败）'));
+      });
+    },
+
+    // 把设备上的录音文件作为 record 段发出去；录音本身在设备的录音工具里完成。
+    sendVoiceFile: function (file) {
+      var target = String(file || '').trim();
+      if (!target) { this.toastWithLocal('没有可发送的录音文件'); return false; }
+      if (!this.currentChat) { this.toastWithLocal('请先选择会话'); return false; }
+      if (!this.wsConnected) { this.toastWithLocal('当前未连接'); return false; }
+      if (typeof this.doSend !== 'function') { this.toastWithLocal('当前版本不支持发送语音'); return false; }
+      var echo = this.doSend([{ type: 'record', data: { file: target } }]);
+      if (!echo) { this.toastWithLocal('语音发送失败，请重试'); return false; }
+      return true;
     },
 
     // ---- @ / 引用 / 长句（阶段 4 C3）----
