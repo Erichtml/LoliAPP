@@ -1289,6 +1289,81 @@ export const qqbotMixin = {
       return seen;
     },
 
+    // ===== 同步缓存预热（消息不丢的前提）=====
+    // 关键事实：宿主 Falcon 存储的同步 read 只能看到"本会话 hydrate 过的键"，
+    // 未预热的键会 miss 回原生 Dbase（Falcon 写进去的数据不在那里），读回来是
+    // 空对象。表现就是"文件里明明有整段聊天记录，进应用却是空的"，紧接着把
+    // 历史覆盖成最新 1 条。所以启动/打开会话时必须按会话键显式预热一次。
+    hydrateStoredKeys: async function (keys) {
+      if (!this._hydrateStore || !Array.isArray(keys) || !keys.length) return 0;
+      if (!this._hydratedKeys) this._hydratedKeys = {};
+      var todo = [];
+      for (var i = 0; i < keys.length; i++) {
+        var k = String(keys[i] || '');
+        if (!k || this._hydratedKeys[k]) continue;
+        this._hydratedKeys[k] = true;
+        todo.push(k);
+      }
+      if (!todo.length) return 0;
+      try { await this._hydrateStore(todo); } catch (e) {}
+      return todo.length;
+    },
+
+    // 单会话预热：热窗口 + 归档元数据 + 最近几页归档
+    hydrateChatMessages: async function (chatType, chatId) {
+      var prefix = chatType + '_' + chatId;
+      await this.hydrateStoredKeys(['ob_msg_' + prefix, 'ob_msgarc_meta_' + prefix]);
+      var meta = null;
+      try { meta = readStored(this.$qqDbase, 'ob_msgarc_meta_' + prefix); } catch (e) { meta = null; }
+      var sealed = Math.max(0, Number(meta && meta.sealed) || 0);
+      var pages = [];
+      var from = Math.max(0, sealed - QQBOT_MSG_ARCHIVE_LOAD_PAGES + 1);
+      for (var p = from; p <= sealed; p++) pages.push('ob_msgarc_' + prefix + '_' + p);
+      if (pages.length) await this.hydrateStoredKeys(pages);
+      return true;
+    },
+
+    // 启动时预热所有已知会话的消息键（上限 400 个键，避免异常列表拖慢启动）
+    hydrateAllChatMessages: async function () {
+      var list = Array.isArray(this.chatList) ? this.chatList : [];
+      var keys = [];
+      for (var i = 0; i < list.length && keys.length < 400; i++) {
+        var c = list[i];
+        if (!c || !c.id || !c.type) continue;
+        keys.push('ob_msg_' + c.type + '_' + c.id);
+        keys.push('ob_msgarc_meta_' + c.type + '_' + c.id);
+      }
+      return this.hydrateStoredKeys(keys);
+    },
+
+    // 预热完把当前会话重新读一遍：内存里可能还是启动早期读到的空表
+    reloadCurrentChatFromStore: function () {
+      if (!this.currentChat) return false;
+      var type = this.currentChat.type;
+      var id = this.currentChat.id;
+      var arr = this.loadMessagesFromDB(type, id);
+      if (!Array.isArray(arr)) return false;
+      this.messageStore[type + '_' + id] = arr;
+      this.messages = arr;
+      return true;
+    },
+
+    // 打开会话时预热该会话（异步，条数变多才替换，避免闪回旧内容）
+    hydrateChatMessagesThenReload: function (chatType, chatId) {
+      var self = this;
+      if (typeof this.hydrateChatMessages !== 'function') return;
+      this.hydrateChatMessages(chatType, chatId).then(function () {
+        if (!self.currentChat) return;
+        if (String(self.currentChat.id) !== String(chatId) || self.currentChat.type !== chatType) return;
+        var arr = self.loadMessagesFromDB(chatType, chatId);
+        var have = self.messages ? self.messages.length : 0;
+        if (Array.isArray(arr) && arr.length > have) {
+          self.messageStore[chatType + '_' + chatId] = arr;
+          self.messages = arr;
+        }
+      }).catch(function () {});
+    },
+
     loadMessagesFromDB: function (chatType, chatId) {
       if (!this.$qqDbase || !this.dbInitialized) return [];
       try {
@@ -1481,6 +1556,21 @@ export const qqbotMixin = {
           guard = storedNow.length;
         }
         // 热窗口写 ob_msg_，超出部分进归档分页 —— 不再丢弃 500 条以前的历史。
+        // 会话内护栏：同一会话本次运行已经写过的条数不允许被后来的写覆盖变少
+        // （读空、前后台并发写都会命中），用内存里保留的上一版合并回去。
+        if (!this._hotWrittenMsgs) this._hotWrittenMsgs = {};
+        var prevWritten = this._hotWrittenMsgs[key];
+        if (Array.isArray(prevWritten) && prevWritten.length > msgs.length) {
+          msgs = qqMergeMessageArrays(prevWritten, msgs);
+          this.messageStore[key] = msgs;
+          guard = Math.max(guard, prevWritten.length);
+        }
+        if (!msgs.length) {
+          this._storeDiag('write_skip', { key: key, reason: 'empty', n: 0 });
+          return;
+        }
+        this._hotWrittenMsgs[key] = msgs;
+
         var stats = qqPersistChatMessages(this.$qqDbase, chatType, chatId, msgs);
         this._storeDiag('write', { key: key, n: msgs.length, hot: stats && stats.hot, archived: stats && stats.archived, src: 'fg', guard: guard });
       } catch (e) {}
@@ -3520,6 +3610,7 @@ export const qqbotMixin = {
       // 首屏只渲染 30 条：低配设备上 50 条含头像/富文本的行会明显拖慢"点开即见"。
       this.displayCount = 30;
       this.messages = this.getMessagesArray(type, sid);
+      this.hydrateChatMessagesThenReload(type, sid);
       this._syncDiag('open', { ms: Date.now() - openT0, n: this.messages ? this.messages.length : 0 });
       try {
         this.clearUnread(type, sid);

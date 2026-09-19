@@ -1048,6 +1048,12 @@ export default {
       self.loadPopupNoticeMode();
       self.loadRelayPushRule();
       self.loadSideCollapsedState();
+      // 宿主存储同步读只对 hydrate 过的键可见：先把会话列表与消息键预热，
+      // 否则进应用会把本地聊天记录读成空表，紧接着写短覆盖。
+      self.loadAllChatsFromDB();
+      try { await self.hydrateAllChatMessages(); } catch (e) {}
+      try { self.reloadCurrentChatFromStore(); } catch (e) {}
+
       self.recordQQPayload('boot', 'app', { status: 'ready', elapsed: Date.now() - bootT0 });
       // 初始化完成 → 排队淡出启动罩子（罩子至少展示 900ms）
       self.queueCoverReveal(bootT0);
