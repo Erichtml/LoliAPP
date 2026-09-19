@@ -15,6 +15,7 @@
 #include <experimental/filesystem>
 #include <fstream>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <random>
 #include <sstream>
@@ -140,12 +141,22 @@ public:
     void Start() {
         std::lock_guard<std::mutex> lock(mutex_);
         if (state_ == EngineState::Starting || state_ == EngineState::Ready) return;
-        if (worker_.joinable()) worker_.join();
-        cancelRequested_.store(false);
+
+        // ⚠️ 绝不 join 上一轮的 worker。
+        // 本函数跑在 JS 线程上，而上一轮 worker 可能正在做 34MB 归档 sha256、
+        // 73MB 解包（逐文件 fsync）或 librime 建表 —— 在单核 + 92MB 内存的 rka 上
+        // 那是分钟级的。在这里 join 会把 JS 线程卡死，宿主 watchdog 随后就会
+        // 重启框架（键盘页首启正好命中这条路径）。
+        // 改为：detach 掉它，用「取消 token + epoch」让它自己安静退出、结果作废。
+        if (worker_.joinable()) worker_.detach();
+
+        auto token = std::make_shared<std::atomic<bool>>(false);
+        cancelToken_ = token;
+        const uint64_t epoch = ++runEpoch_;
         errorCategory_.clear();
         resourceStatus_ = {};
         state_ = EngineState::Starting;
-        worker_ = std::thread([this]() { Initialize(); });
+        worker_ = std::thread([this, token, epoch]() { Initialize(token, epoch); });
     }
 
     EngineState State() const {
@@ -320,14 +331,19 @@ public:
     }
 
     void ReleaseAll() {
-        cancelRequested_.store(true);
-        std::thread joiner;
-        {
-            std::lock_guard<std::mutex> lock(mutex_);
-            if (worker_.joinable()) joiner = std::move(worker_);
-        }
-        if (joiner.joinable()) joiner.join();
         std::lock_guard<std::mutex> lock(mutex_);
+
+        // 1) 通知当前这一轮取消（token 是 per-run 的，不会误伤下一轮）
+        if (cancelToken_) cancelToken_->store(true);
+
+        // 2) ⚠️ 绝不 join。ReleaseAll 由 Spell.reload()（JS 线程，键盘页装完词库就调）
+        //    和宿主生命周期清理调用；worker 可能正处在分钟级的解包/librime 初始化里，
+        //    join 会把 JS 线程卡到 watchdog 重启框架。detach 后由 worker 自己收尾。
+        if (worker_.joinable()) worker_.detach();
+
+        // 3) api_ 非空 ⇒ 没有 worker 在跑（api_ 只在 Initialize 末尾、且 epoch 校验
+        //    通过后才发布），可以安全同步释放；api_ 为空 ⇒ 那个还在跑的 worker
+        //    用的是它自己的局部 api，会自行 finalize，这里不要碰。
         if (api_) {
             for (const auto& pair : sessions_) api_->destroy_session(pair.second.nativeId);
             sessions_.clear();
@@ -476,10 +492,15 @@ private:
                api_->find_session(it->second.nativeId);
     }
 
-    void Initialize() {
+    // token / epoch 由 Start() 为「这一轮」单独发放：
+    //   · token 取消标志只属于本轮，ReleaseAll 取消它不会误伤下一轮；
+    //   · epoch 用于确认本轮结果是否仍然有效（被新一轮取代就作废）。
+    void Initialize(std::shared_ptr<std::atomic<bool>> token, uint64_t epoch) {
         // 后台初始化降优先级：sha256 校验/librime 部署耗时长，
-        // 不能抢占音频管线（ffmpeg|aplay）的 CPU，否则播放卡顿
+        // 不能抢占音频管线的 CPU，否则播放卡顿
         ::setpriority(PRIO_PROCESS, 0, 10);
+
+        auto cancelled = [&token]() { return token->load(); };
 
         std::string error;
         fs::path slotRoot = ResolveSlotRoot(error);
@@ -489,7 +510,7 @@ private:
 
         if (error.empty()) {
             bool prepared = loli::rime::PrepareBundledResources(
-                slotRoot, kDataVersion, cancelRequested_,
+                slotRoot, kDataVersion, *token,
                 [this](const loli::rime::ResourceStatus& status) {
                     std::fprintf(stderr,
                                  "[Spell/Rime] source=%s state=%s progress=%d reason=%s error=%s\n",
@@ -502,6 +523,9 @@ private:
                 &resources, &error);
             if (!prepared && error.empty()) error = "resource_unavailable";
         }
+        // 资源准备完就已经被取消（页面关掉 / 又调了 reload）→ 直接退出，
+        // 不要再去碰 librime（那才是真正慢的一段）
+        if (cancelled()) return;
         std::error_code ec;
         if (error.empty()) {
             fs::create_directories(user, ec);
@@ -517,6 +541,9 @@ private:
             api = rime_get_api();
             if (!api) error = "api_unavailable";
         }
+        // librime 建表是整条初始化里最慢的一段（73MB 词库），进之前再确认一次没被取消。
+        // 此时还没 api->setup()，直接返回即可，无需 finalize。
+        if (!error.empty() || cancelled()) return;
         if (error.empty()) {
             RimeTraits traits = {};
             RIME_STRUCT_INIT(RimeTraits, traits);
@@ -542,17 +569,26 @@ private:
             if (!error.empty()) api->finalize();
         }
 
-        std::lock_guard<std::mutex> lock(mutex_);
-        if (error.empty()) {
-            api_ = api;
-            userDir_ = user;
-            state_ = EngineState::Ready;
-        } else {
-            api_ = nullptr;
-            errorCategory_ = error;
-            resourceStatus_.state = "error";
-            resourceStatus_.errorCategory = error;
-            state_ = EngineState::Error;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            // 本轮已被取消、或已被新一轮取代 → 结果作废，并且**自己**释放刚建的 librime
+            // （不要发布到 api_，那是新一轮要用的位置）。state_ 由 ReleaseAll / 新一轮负责。
+            if (cancelled() || epoch != runEpoch_) {
+                // error 非空时上面已经 finalize 过了，这里只处理「建成功但要丢掉」
+                if (api && error.empty()) api->finalize();
+                return;
+            }
+            if (error.empty()) {
+                api_ = api;
+                userDir_ = user;
+                state_ = EngineState::Ready;
+            } else {
+                api_ = nullptr;
+                errorCategory_ = error;
+                resourceStatus_.state = "error";
+                resourceStatus_.errorCategory = error;
+                state_ = EngineState::Error;
+            }
         }
     }
 
@@ -930,7 +966,11 @@ private:
     }
 
     mutable std::mutex mutex_;
-    std::atomic<bool> cancelRequested_{false};
+    // 当前这一轮初始化的取消标志（per-run：Start() 每次发一个新的，
+    // ReleaseAll 只取消当前这个，不会误伤下一轮）
+    std::shared_ptr<std::atomic<bool>> cancelToken_;
+    // 初始化轮次。worker 发布结果前校验，防止「被取消/被取代的旧轮」覆盖新状态。
+    uint64_t runEpoch_ = 0;
     EngineState state_ = EngineState::Idle;
     std::string errorCategory_;
     loli::rime::ResourceStatus resourceStatus_;

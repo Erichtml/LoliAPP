@@ -22,8 +22,20 @@ case "$target" in
     cxx_bin="${cross_prefix}g++"
     processor="aarch64"
     ;;
-  s6|rka)
+  s6)
+    # s6 / cvi 是 glibc（arm-unknown-linux-gnueabihf）
     cross_prefix="${S6_CROSS_PREFIX:-/mnt/d/Doc/youdao/Toolchains/armv7/bin/arm-unknown-linux-gnueabihf-}"
+    cc_bin="${cross_prefix}gcc"
+    cxx_bin="${cross_prefix}g++"
+    processor="arm"
+    ;;
+  rka)
+    # ⚠️ rka 是 **uclibc**（arm-buildroot-linux-uclibcgnueabihf），绝不能和 s6 共用工具链。
+    # 混用会出人命：librime 用 s6 的 glibc libstdc++ 头编译，而 bridge 用 uclibc 工具链，
+    # 两边 std::filesystem::path 的内联析构 ABI 不一致 —— 键盘页一初始化 rime（api->setup
+    # → rime::SetupDeployer）就 SIGSEGV，宿主被 runDictPen 拉起 = 「键盘导致框架重启」。
+    # 默认指向仓库内 build.sh 下载好的 rka 工具链，可用 RKA_CROSS_PREFIX 覆盖。
+    cross_prefix="${RKA_CROSS_PREFIX:-$repo_root/toolchains/rka/armv7-eabihf--uclibc--bleeding-edge-2018.11-1/bin/arm-buildroot-linux-uclibcgnueabihf-}"
     cc_bin="${cross_prefix}gcc"
     cxx_bin="${cross_prefix}g++"
     processor="arm"
@@ -37,6 +49,13 @@ esac
 for tool in git cmake curl shasum tar; do
   command -v "$tool" >/dev/null || { echo "missing tool: $tool" >&2; exit 1; }
 done
+
+# work_dir / install_prefix 必须转成绝对路径：
+# boost 的 b2 是 `cd $boost_source && ./b2 --user-config=$work_dir/user-config.jam`，
+# 相对路径会被解析成 $boost_source/$work_dir/... 而报 "Configuration file not found"。
+mkdir -p "$work_dir" "$install_prefix"
+work_dir="$(cd "$work_dir" && pwd)"
+install_prefix="$(cd "$install_prefix" && pwd)"
 if command -v ninja >/dev/null 2>&1; then
   cmake_generator="-G Ninja"
 else
@@ -44,6 +63,17 @@ else
 fi
 command -v "$cc_bin" >/dev/null || { echo "missing compiler: $cc_bin" >&2; exit 1; }
 command -v "$cxx_bin" >/dev/null || { echo "missing compiler: $cxx_bin" >&2; exit 1; }
+
+# 记录构建用的目标三元组 + GCC 版本：CMake 侧据此断言 librime 与 bridge 完全同源。
+# 只比 libc 不够 —— rka 曾出现「librime 与 bridge 同为 uclibc，但设备自带 libstdc++ 是
+# GCC 9(6.0.28)、工具链是 GCC 8.2」：std::filesystem::path 的对象布局在 GCC 8→9 之间
+# 变过，键盘页一初始化 rime（rime::SetupDeployer）就 SIGSEGV、宿主被守护脚本拉起。
+mkdir -p "$install_prefix"
+{
+  "$cxx_bin" -dumpmachine
+  "$cxx_bin" -dumpversion
+} > "$install_prefix/RIME_TOOLCHAIN"
+echo "Rime deps toolchain: $(tr '\n' ' ' < "$install_prefix/RIME_TOOLCHAIN")→ $install_prefix"
 
 librime_commit="de4700e9f6b75b109910613df907965e3cbe0567"
 boost_version="1.89.0"

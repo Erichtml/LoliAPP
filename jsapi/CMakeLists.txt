@@ -138,6 +138,27 @@ if(EXISTS "${RIME_DEPS_ROOT}/lib/librime.a")
     find_library(RIME_YAML_LIBRARY yaml-cpp PATHS ${RIME_DEPS_ROOT}/lib NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
     find_library(RIME_MINIZ_LIBRARY miniz PATHS ${RIME_DEPS_ROOT}/lib NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
     find_library(RIME_GLOG_LIBRARY glog PATHS ${RIME_DEPS_ROOT}/lib NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+
+    # librime 必须与 bridge 用**同一套工具链/libc** 编译。
+    # 曾经 rka（uclibc）误用了 s6 的 glibc 版 librime：两边 std::filesystem::path 的
+    # 内联析构 ABI 不一致，键盘页初始化 rime（api->setup → rime::SetupDeployer）即 SIGSEGV，
+    # 宿主被守护脚本拉起 → 表现为「键盘导致框架重启」。这里做个前置断言。
+    if(EXISTS "${RIME_DEPS_ROOT}/RIME_TOOLCHAIN")
+        file(READ "${RIME_DEPS_ROOT}/RIME_TOOLCHAIN" RIME_TOOLCHAIN_TRIPLE)
+        string(STRIP "${RIME_TOOLCHAIN_TRIPLE}" RIME_TOOLCHAIN_TRIPLE)
+        message("Rime 依赖工具链: ${RIME_TOOLCHAIN_TRIPLE} (bridge: ${GCC_TARGET_TRIPLE})")
+        if(PLATFORM STREQUAL "rka" AND NOT RIME_TOOLCHAIN_TRIPLE MATCHES "uclibc")
+            message(FATAL_ERROR
+                "rka 的 librime 是用 '${RIME_TOOLCHAIN_TRIPLE}' 编的，不是 uclibc。\n"
+                "  混用 libc/libstdc++ 会让 rime 初始化直接段错误（键盘页 → 框架重启）。\n"
+                "  请重新生成： tools/rime/build_rime_deps.sh rka <work-dir> ${RIME_DEPS_ROOT}")
+        endif()
+    else()
+        message(WARNING
+            "缺少 ${RIME_DEPS_ROOT}/RIME_TOOLCHAIN 标记，无法确认 librime 与 bridge 工具链一致。\n"
+            "  rka 上若出现『键盘页一开就重启框架』，先按 "
+            "tools/rime/build_rime_deps.sh rka 重新生成 librime。")
+    endif()
 else()
     message(FATAL_ERROR "Stable Spell requires Rime dependencies. Set RIME_DEPS_ROOT to a target prefix containing librime.a.")
 endif()
@@ -205,6 +226,14 @@ target_link_libraries(${LIB_NAME} PRIVATE
     stdc++fs
     pthread
     dl
+    # ★ 关键：把本 .so 内部的函数调用绑定到**自己的**定义，禁止动态链接器插桩。
+    # bridge 是 dlopen 的共享库，librime 的 std::filesystem 符号会被导出；宿主进程的全局
+    # 作用域里还有设备自带的 libstdc++（GCC 9）的同名符号，默认会优先命中它 —— 而
+    # librime/bridge 里的 path 对象是按我们工具链（GCC 8.2）的布局构造的，于是
+    # rime::SetupDeployer 里析构 path 就拿到野指针（实测 r0/r8=0x1b）→ 键盘页一初始化
+    # 就 SIGSEGV、宿主被守护脚本拉起。独立可执行程序不会有这个问题（自带一份实现），
+    # 所以「同样的 librime，可执行文件能跑、桥接库崩」。
+    -Wl,-Bsymbolic-functions
     -Wl,-unresolved-symbols=ignore-all
 )
 
