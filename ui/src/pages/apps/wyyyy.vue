@@ -352,6 +352,8 @@ import {
   saveListenHistory
 } from './wyyyy/netease.js';
 import { clearDesktopActivity, markDesktopActivity } from '../../res/activity-status.js';
+import { readSystemVolume } from '../../res/system-volume.js';
+import { installAutoTest } from '../../res/autotest.js';
 
 export default {
   onShow() {
@@ -537,6 +539,13 @@ export default {
   mounted() {
     this._pageAlive = true;
     this._activeDownloadTasks = [];
+    // 自检驱动（默认关闭；bridge 必须从页面作用域传入，import 的模块里没有 require）
+    try {
+      var atBridge = null;
+      try { atBridge = require('bridge'); } catch (e) {}
+      if (!atBridge && typeof bridge !== 'undefined') atBridge = bridge;
+      installAutoTest(this, 'music', atBridge);
+    } catch (e) {}
     this._bridgeInitTimer = setTimeout(() => {
       this._bridgeInitTimer = null;
       if (!this._pageAlive) return;
@@ -877,7 +886,10 @@ export default {
             this.audioPosition = state.position;
             this.audioDuration = this.normalizeDurationToMs(state.duration);
             this.playMode = state.mode;
-            this.audioVolume = state.volume !== undefined ? state.volume : 1.0;
+            // 音量不照抄 desktop_player_state.volume（那是 App 自己写的副本，
+            // 系统侧用音量键改过就不同步了）。优先读真实系统音量，读不到才退回副本。
+            this.refreshSystemVolume();
+            if (this._sysVolOk !== true && state.volume !== undefined) this.audioVolume = state.volume;
           }
           let queue = this.Dbase.read('desktop_play_queue');
           if (Array.isArray(queue)) {
@@ -1289,6 +1301,13 @@ export default {
     playPrev() { this.sendMusicCommand({ action: 'prev' }); },
     playNext() { this.sendMusicCommand({ action: 'next' }); },
     togglePlayMode() { this.sendMusicCommand({ action: 'toggle_mode' }); },
+    // 读真实系统音量（± 仍然是让桌面引擎去写系统音量，见 music.js 的 stepSystemVolume）
+    refreshSystemVolume() {
+      var r = readSystemVolume(this.bridge);
+      this._sysVolOk = !!(r && r.ok);
+      if (this._sysVolOk) this.audioVolume = r.volume / 100;
+      return this._sysVolOk;
+    },
     volUp() { this.sendMusicCommand({ action: 'vol_up' }); },
     volDown() { this.sendMusicCommand({ action: 'vol_down' }); }
   },

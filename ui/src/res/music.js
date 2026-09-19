@@ -980,6 +980,16 @@ export const musicMixin = {
             }
           }
         }
+        // ── 系统音量回读（同步方向必须双向）──
+        // 音量可能被状态栏 / 音量键 / 设置页改掉，桌面引擎必须定期回读，
+        // 否则 this.audioVolume 会一直停在初始值，desktop_player_state.volume 也永远不更新。
+        // Audio.getSystemVolume() 在原生侧只读缓存（后台线程每 3s 刷），所以这里 2s 一次很廉价；
+        // 值变了本 tick 末尾的 syncStateToDbase() 会落盘。
+        if ((self._volPollTick = (self._volPollTick || 0) + 1) >= 4) {
+          self._volPollTick = 0;
+          if (typeof self.refreshSystemVolume === 'function') self.refreshSystemVolume();
+        }
+
         self.syncStateToDbase();
       }, 500);
     },

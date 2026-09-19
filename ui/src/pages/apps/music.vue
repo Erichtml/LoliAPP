@@ -474,6 +474,7 @@ import { MUSIC_API_URL, openKeyboard } from '../../res/base.js';
 import { clearDesktopActivity, markDesktopActivity } from '../../res/activity-status.js';
 import { playlistMixin } from '../../res/playlist.js';
 import { readSystemVolume, writeSystemVolume } from '../../res/system-volume.js';
+import { installAutoTest } from '../../res/autotest.js';
 
 export default {
   mixins: [playlistMixin],
@@ -646,6 +647,13 @@ export default {
   mounted() {
     this._pageAlive = true;
     this._activeDownloadTasks = [];
+    // 自检驱动（默认关闭；bridge 必须从页面作用域传入，import 的模块里没有 require）
+    try {
+      var atBridge = null;
+      try { atBridge = require('bridge'); } catch (e) {}
+      if (!atBridge && typeof bridge !== 'undefined') atBridge = bridge;
+      installAutoTest(this, 'music', atBridge);
+    } catch (e) {}
     this._bridgeInitTimer = setTimeout(() => {
       this._bridgeInitTimer = null;
       if (!this._pageAlive) return;

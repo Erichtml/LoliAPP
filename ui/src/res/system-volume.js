@@ -8,7 +8,9 @@
  *
  * 现在的取值顺序：
  *   1) 自家 bridge 的 Audio.getSystemVolume / setSystemVolume
- *      （jsapi/src_cvi/Audio/Audio.cpp：按厂商 HAL libydhal_devices.so 的方式实现，
+ *      （cvi/rka：jsapi/src_cvi|src_rka/Audio/Audio.cpp；
+ *        rk  ：jsapi/src_rk/Audio/SysVolume.hpp —— 按本机 HAL profile 用 card0/numid3（扬声器）
+ *              与 card0/numid5（模拟耳机），曲线与 libydhal_devices.so 一致）
  *        值来自 sysconfig 的 spk_volume/ahs_volume/dhs_volume/bt_volume，
  *        与状态栏/设置页同源；写入时按 HAL 的 101 项曲线写 mixer 并落盘）
  *   2) 宿主提供的 volume 模块（系统级 JSAPI，部分机型才有）

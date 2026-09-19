@@ -694,8 +694,18 @@ export default {
       return this.currentLayout === 'cn' || this.currentLayout === '9';
     },
     rimeStatusText() {
-      if (this.rimeEngineState === 'error') return '万象拼音资源不可用';
-      if (this.rimeResourceState === 'checking' || this.rimeResourceState === 'validating') return '正在检查万象拼音';
+      if (this.rimeEngineState === 'error') {
+        if (this.rimeErrorCategory === 'status_timeout') return '万象拼音准备超时，点重试';
+        if (this.rimeErrorCategory === 'package_manifest_invalid' ||
+            this.rimeErrorCategory === 'archive_invalid') return '万象拼音资源损坏，点重试';
+        if (this.rimeErrorCategory === 'insufficient_space') return '存储空间不足，请清理后重试';
+        return '万象拼音资源不可用';
+      }
+      // validating 是首启最慢的一段（要对 77MB 解包结果逐个校验 sha256），必须给出进度，
+      // 否则用户只看到一行「正在检查」干等（单核 822 上可达数秒）
+      if (this.rimeResourceState === 'checking' || this.rimeResourceState === 'validating') {
+        return '正在检查万象拼音' + (this.rimeResourceProgress > 0 ? ' ' + this.rimeResourceProgress + '%' : '');
+      }
       if (this.rimeResourceState === 'extracting' || this.rimeResourceState === 'activating') {
         var prefix = this.rimeRepairReason === 'corrupt' ? '正在修复万象拼音' : '正在安装万象拼音';
         return prefix + (this.rimeResourceProgress > 0 ? ' ' + this.rimeResourceProgress + '%' : '');
@@ -1139,7 +1149,7 @@ export default {
       } catch(e) {}
     },
     startRimeEngine() {
-      if (!this.rime) { console.error('[RimeDBG] no rime'); return; }
+      if (!this.rime) { console.warn('[Rime] no rime module'); return; }
       try {
         // 注册原生异步状态回调：打字热路径的 Rime 全量切分转到后台线程，
         // 结果经此回调推送，JS 线程不阻塞（参考 Chaty 事件模型）
@@ -1147,11 +1157,11 @@ export default {
           this._rimeStateCbRegistered = true;
           try { this.rime.setStateCallback(this.onRimeStatePush.bind(this)); } catch(cbErr) {}
         }
+        this._rimePollElapsed = 0;
         var status = this.rime.start({ fullSchema: 'loli_wanxiang_pure', t9Schema: 'loli_wanxiang_t9' }) || {};
-        console.error('[RimeDBG] start status=' + JSON.stringify(status));
         this.applyRimeEngineStatus(status);
       } catch(e) {
-        console.error('[RimeDBG] start exc=' + (e && e.message));
+        console.warn('[Rime] start exc=' + (e && e.message));
         this.rimeEngineState = 'error';
         this.rimeErrorCategory = 'start_failed';
       }
@@ -1166,29 +1176,56 @@ export default {
     applyRimeEngineStatus(status) {
       status = status && typeof status === 'object' ? status : {};
       this.rimeEngineState = String(status.state || 'starting');
-      console.error('[RimeDBG] apply state=' + this.rimeEngineState + ' raw=' + JSON.stringify(status));
       this.rimeDataVersion = String(status.dataVersion || '');
       this.rimeResourceState = String(status.resourceState || 'checking');
       this.rimeResourceProgress = Math.max(0, Math.min(100, Number(status.resourceProgress || 0)));
       this.rimeRepairReason = String(status.repairReason || '');
       this.rimeErrorCategory = String(status.errorCategory || '');
+      // 只在「状态/资源阶段/进度」真正变化时记一行，并且用 warn（原来是每次应用都
+      // console.error：轮询 120ms + 原生推送双路 ≈ 8 条/秒，首启 validating 期间会把
+      // 宿主 syslog 刷满，822 上实测就是这么刷的）。
+      var sig = this.rimeEngineState + '|' + this.rimeResourceState + '|' + this.rimeResourceProgress +
+                '|' + this.rimeErrorCategory;
+      if (sig !== this._lastRimeLogSig) {
+        this._lastRimeLogSig = sig;
+        console.warn('[Rime] state=' + this.rimeEngineState +
+                     ' res=' + this.rimeResourceState + ' ' + this.rimeResourceProgress + '%' +
+                     (this.rimeRepairReason ? ' reason=' + this.rimeRepairReason : '') +
+                     (this.rimeErrorCategory ? ' err=' + this.rimeErrorCategory : ''));
+      }
       if (this.rimeEngineState === 'ready') {
         this.ensureRimeSessionForLayout();
         this.migrateLegacyWordsOnce();
       }
     },
-    scheduleRimeStatusPoll() {
+    scheduleRimeStatusPoll(delay) {
       if (this.rimeStatusTimer) clearTimeout(this.rimeStatusTimer);
       if (!this.rime || this.rimeEngineState === 'ready') return;
       var self = this;
       var generation = this.sessionGeneration;
+      // 指数退避：120ms 死循环轮询在单核 822 上是纯浪费（首启 validating 要几秒到几十秒）。
+      // 200 → 400 → 800 → 1600 → 2000 封顶；累计约 90s 仍未就绪就判超时，交 UI 给「重试」。
+      var wait = delay || 200;
+      this._rimePollElapsed = (this._rimePollElapsed || 0) + wait;
+      if (this._rimePollElapsed > 90000) {
+        this.rimeEngineState = 'error';
+        this.rimeErrorCategory = this.rimeErrorCategory || 'status_timeout';
+        return;
+      }
       this.rimeStatusTimer = setTimeout(function () {
         self.rimeStatusTimer = null;
         if (!self.rime || generation !== self.sessionGeneration) return;
         try { self.applyRimeEngineStatus(self.rime.getStatus() || {}); }
-        catch(e) { console.error('[RimeDBG] poll exc=' + (e && e.message)); self.rimeEngineState = 'error'; self.rimeErrorCategory = 'status_failed'; }
-        if (self.rimeEngineState === 'starting') self.scheduleRimeStatusPoll();
-      }, 120);
+        catch(e) {
+          console.warn('[Rime] poll exc=' + (e && e.message));
+          self.rimeEngineState = 'error'; self.rimeErrorCategory = 'status_failed';
+        }
+        if (self.rimeEngineState === 'starting') {
+          self.scheduleRimeStatusPoll(Math.min(wait * 2, 2000));
+        } else {
+          self._rimePollElapsed = 0;
+        }
+      }, wait);
     },
     destroyRimeSession(sync) {
       var sessionId = this.rimeSessionId;
