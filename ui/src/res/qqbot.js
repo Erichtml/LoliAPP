@@ -48,6 +48,14 @@ import {
   syncGapWarningText,
 } from './qq-seq.js';
 import {
+  buildQzonePost,
+  describeUgcRight,
+  normalizeAlbumList,
+  normalizeAlbumMedia,
+  albumListText,
+  albumMediaText,
+} from './qq-qzone.js';
+import {
   readCursorKey,
   buildMarkReadRequest,
   locateUnreadStart,
@@ -932,6 +940,16 @@ export const qqbotMixin = {
       activeAccountQq: '',
       // 阶段 5 D2：语音能力探测结果
       voiceCapableText: '',
+      // 阶段 5：QQ 空间发动态（worker_required，失败如实显示）
+      qzoneContent: '',
+      qzoneImages: [],
+      qzoneUgcRight: 1,
+      qzoneTargetUins: '',
+      qzoneResultText: '',
+      // 阶段 5：群相册
+      groupAlbums: [],
+      groupAlbumMedia: [],
+      groupAlbumText: '',
       // 阶段 5 D3：宿主不支持枚举键时置 true（此时退回单账号行为，不做隔离）
       accountScopeBlocked: false,
       _wsPollMs: 0,
@@ -4266,6 +4284,90 @@ export const qqbotMixin = {
       var echo = this.doSend([{ type: 'record', data: { file: target } }]);
       if (!echo) { this.toastWithLocal('语音发送失败，请重试'); return false; }
       return true;
+    },
+
+    // ---- 阶段 5：QQ 空间发动态 + 群相册（worker_required，失败要如实显示）----
+    qzoneStatusText: function () {
+      var right = Number(this.qzoneUgcRight) || 1;
+      return describeUgcRight(right);
+    },
+
+    cycleQzoneUgcRight: function () {
+      var order = [1, 4, 16, 64];
+      var current = Number(this.qzoneUgcRight) || 1;
+      var index = order.indexOf(current);
+      this.qzoneUgcRight = order[(index + 1) % order.length];
+      this.qzoneResultText = '查看权限：' + this.qzoneStatusText();
+    },
+
+    editQzoneContent: function () {
+      var self = this;
+      this.callKeyboard(this.qzoneContent || '', function (val) {
+        if (val !== undefined && val !== null) self.qzoneContent = String(val);
+      });
+    },
+
+    editQzoneTargets: function () {
+      var self = this;
+      this.callKeyboard(this.qzoneTargetUins || '', function (val) {
+        if (val !== undefined && val !== null) self.qzoneTargetUins = String(val);
+      });
+    },
+
+    // 发表说说：参数校验在纯模块里做，这里只负责发与回报结果。
+    publishQzonePost: function () {
+      var built = buildQzonePost({
+        content: this.qzoneContent,
+        images: this.qzoneImages,
+        ugcRight: this.qzoneUgcRight,
+        targetUins: String(this.qzoneTargetUins || '').split(/[\s,，]+/),
+      });
+      if (!built.ok) { this.qzoneResultText = built.message; this.toastWithLocal(built.message); return false; }
+      var self = this;
+      this.qzoneResultText = '正在发表…';
+      this.memberOp(built.request.action, built.request.params, '已发表到 QQ 空间', function (packet) {
+        if (isOneBotSuccess(packet)) {
+          var tid = packet && packet.data && packet.data.tid ? String(packet.data.tid) : '';
+          self.qzoneResultText = '发表成功' + (tid ? '（tid ' + tid + '）' : '');
+          self.qzoneContent = '';
+        } else {
+          var msg = (packet && (packet.wording || packet.message)) || '';
+          self.qzoneResultText = '发表失败' + (msg ? '：' + msg : '（当前环境不支持，见 Worker 能力）');
+        }
+      });
+      return true;
+    },
+
+    // 群相册：列相册 / 看某个相册的媒体
+    loadGroupAlbumList: function () {
+      if (!this.currentChat || this.currentChat.type !== 'group') { this.toastWithLocal('只有群聊有相册'); return; }
+      var self = this;
+      this.groupAlbumText = '正在读取群相册…';
+      this.memberOp('get_qun_album_list', { group_id: String(this.currentChat.id), attach_info: '' }, '', function (packet) {
+        if (!isOneBotSuccess(packet)) {
+          self.groupAlbumText = '群相册读取失败（当前环境可能不支持）';
+          return;
+        }
+        self.groupAlbums = normalizeAlbumList(packet.data);
+        self.groupAlbumText = albumListText(self.groupAlbums);
+      });
+    },
+
+    loadGroupAlbumMedia: function () {
+      if (!this.currentChat || this.currentChat.type !== 'group') return;
+      var album = (this.groupAlbums || [])[0];
+      if (!album) { this.groupAlbumText = '先点一下读取相册列表'; return; }
+      var self = this;
+      this.groupAlbumText = '正在读取「' + album.name + '」…';
+      this.memberOp('get_group_album_media_list', { group_id: String(this.currentChat.id), album_id: album.albumId, attach_info: '' }, '', function (packet) {
+        if (!isOneBotSuccess(packet)) {
+          self.groupAlbumText = '相册内容读取失败（当前环境可能不支持）';
+          return;
+        }
+        var media = normalizeAlbumMedia(packet.data);
+        self.groupAlbumMedia = media;
+        self.groupAlbumText = '「' + album.name + '」' + albumMediaText(media);
+      });
     },
 
     // ---- @ / 引用 / 长句（阶段 4 C3）----

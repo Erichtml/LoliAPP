@@ -343,6 +343,22 @@
             <text class="field-input-txt">＋ 添加账号（登录另一个 QQ）</text>
           </div>
         </div>
+        <!-- 阶段 5：QQ 空间发动态（NapCat 侧标 worker_required，不支持时如实报错） -->
+        <div class="modal-field">
+          <text class="field-label">QQ 空间</text>
+          <div class="field-input" @click="editQzoneContent">
+            <text class="field-input-txt">{{ qzoneContent || '点这里写说说内容' }}</text>
+          </div>
+          <div class="field-input" @click="cycleQzoneUgcRight">
+            <text class="field-input-txt">查看权限：{{ qzoneStatusText() }}（点一下切换）</text>
+          </div>
+          <div class="field-input" @click="editQzoneTargets">
+            <text class="field-input-txt">{{ qzoneTargetUins ? ('指定好友：' + qzoneTargetUins) : '指定好友（仅「部分好友」权限需要）' }}</text>
+          </div>
+          <div class="field-input" @click="publishQzonePost">
+            <text class="field-input-txt">{{ qzoneResultText || '发表说说' }}</text>
+          </div>
+        </div>
 
         <div class="modal-tabs">
           <div v-if="false" :class="['modal-tab', settingsTab === 'custom' ? 'modal-tab-active' : '']" @click="settingsTab = 'custom'">
@@ -476,6 +492,15 @@
             <text class="field-label">群精华</text>
             <div class="field-input" @click="loadGroupEssence">
               <text class="field-input-txt">{{ groupEssenceText || '点击读取群精华' }}</text>
+            </div>
+          </div>
+          <div class="modal-field">
+            <text class="field-label">群相册</text>
+            <div class="field-input" @click="loadGroupAlbumList">
+              <text class="field-input-txt">{{ groupAlbumText || '点击读取群相册列表' }}</text>
+            </div>
+            <div class="field-input" @click="loadGroupAlbumMedia">
+              <text class="field-input-txt">查看第一个相册的内容</text>
             </div>
           </div>
         </template>
