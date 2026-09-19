@@ -10,7 +10,17 @@ import {
 // 宿主存储对同一个键有时返回数组对象、有时返回原始 JSON 字符串；
 // 读错形态再写回去会把整段聊天记录冲掉（历史里出现过 144 条 → 3 条），
 // 所有 ob_* 读取统一走 readStored 解析。
-import { readStored, isStoreErrorEnvelope } from './qq-account.js';
+import { readStored, isStoreErrorEnvelope, ACCOUNT_SESSION_KEY, writeAccountSession } from './qq-account.js';
+import {
+  readAccounts,
+  upsertAccount,
+  setCurrentAccount,
+  currentAccountQq,
+  pickActiveAccount,
+  createAccountScopedStore,
+  migrateLegacyStoreToAccount,
+  ACCOUNT_SCOPED_STATE_KEYS,
+} from './qq-multi-account.js';
 import {
   imageStateKey,
   imageRetryDelay,
@@ -917,6 +927,8 @@ export const qqbotMixin = {
       groupSignText: '',
       groupNoticeText: '',
       groupEssenceText: '',
+      // 阶段 5 D3：当前账号（账号隔离的键前缀由它决定）
+      activeAccountQq: '',
       _wsPollMs: 0,
       _wsIdleTicks: 0
     };
@@ -1027,6 +1039,7 @@ export const qqbotMixin = {
       }
 
       this.initDatabase();
+      this.initAccountScope();
       this.loadSettings();
       this.loadAllChatsFromDB();
       this.loadAddRequestsFromDB();
@@ -4087,6 +4100,85 @@ export const qqbotMixin = {
     toastWithLocal: function (message) {
       if (this.toast) this.toast(message);
     },
+    // ===== 阶段 5 D3：多账号并存与切换 =====
+    // 一支笔可以登录多个 QQ：所有按账号的数据加 acct_<qq>_ 前缀，
+    // 设备身份/令牌/账号表这类全局键保持共享。
+    initAccountScope: function () {
+      var raw = this.$qqRawDbase || this.$qqDbase;
+      if (!raw || typeof raw.read !== 'function') return false;
+      this.$qqRawDbase = raw;
+      var session = readStored(raw, ACCOUNT_SESSION_KEY) || {};
+      var qqUin = String(session.qqUin || '').trim() || currentAccountQq(raw);
+      if (qqUin) {
+        upsertAccount(raw, {
+          qqUin: qqUin,
+          accountId: String(session.accountId || ''),
+          sessionToken: String(session.sessionToken || ''),
+        });
+        if (!currentAccountQq(raw)) setCurrentAccount(raw, qqUin);
+        // 老用户的历史键没有前缀，只搬一次（目标为空才搬，不覆盖已有账号数据）。
+        migrateLegacyStoreToAccount(raw, qqUin);
+      }
+      var active = pickActiveAccount(raw);
+      var useQq = qqUin || String((active && active.qqUin) || '');
+      if (!useQq) return false;
+      this.$qqDbase = createAccountScopedStore(raw, useQq);
+      this.activeAccountQq = useQq;
+      return true;
+    },
+
+    accountList: function () {
+      return readAccounts(this.$qqRawDbase || this.$qqDbase);
+    },
+
+    // 切换账号：断旧通道 → 清上一个账号的内存态 → 换作用域存储 → 用新账号的数据重建 → 重连。
+    // 顺序很关键：先清再读，否则会把旧账号的消息画到新账号页面上。
+    switchAccount: function (qqUin) {
+      var target = String(qqUin || '').trim();
+      var raw = this.$qqRawDbase || this.$qqDbase;
+      if (!raw || !target || target === this.activeAccountQq) return false;
+      var account = null;
+      var list = readAccounts(raw);
+      for (var i = 0; i < list.length; i++) if (list[i].qqUin === target) account = list[i];
+      if (!account) { this.toastWithLocal('该账号不在本机，请先登录'); return false; }
+
+      if (typeof this.disconnectWS === 'function') { try { this.disconnectWS(true); } catch (e) {} }
+      // 清掉上一个账号的内存态：不清就会串消息
+      for (var k = 0; k < ACCOUNT_SCOPED_STATE_KEYS.length; k++) {
+        var field = ACCOUNT_SCOPED_STATE_KEYS[k];
+        if (Array.isArray(this[field])) this[field] = [];
+        else if (typeof this[field] === 'string') this[field] = '';
+        else if (typeof this[field] === 'number') this[field] = 0;
+        else this[field] = (field === 'messageStore' || field === 'groupMembers') ? {} : null;
+      }
+      this.messages = [];
+      this.messageStore = {};
+
+      setCurrentAccount(raw, target);
+      writeAccountSession(raw, { qqUin: target, accountId: String(account.accountId || ''), sessionToken: String(account.sessionToken || '') });
+      this.$qqDbase = createAccountScopedStore(raw, target);
+      this.activeAccountQq = target;
+      // 游标与实例都属于账号：切账号必须一起重置，否则会按旧账号的游标补拉
+      this._syncSeq = 0;
+      this._syncInstanceId = '';
+      this._syncInFlight = false;
+      this.saveSyncCursor();
+      this.loadAllChatsFromDB();
+      this.loadAddRequestsFromDB();
+      this.loadHiddenChats();
+      if (typeof this.connectWS === 'function') { try { this.connectWS(); } catch (e) {} }
+      this.toastWithLocal('已切换到 QQ ' + target);
+      return true;
+    },
+
+    addAccountAndSwitch: function (qqUin) {
+      var target = String(qqUin || '').trim();
+      if (!target) return false;
+      var raw = this.$qqRawDbase || this.$qqDbase;
+      upsertAccount(raw, { qqUin: target });
+      return this.switchAccount(target);
+    },
+
     // ---- @ / 引用 / 长句（阶段 4 C3）----
     // 群里的 @ 用「群名片 > 群昵称 > 好友昵称 > QQ 号」，之前只看好友列表，
     // 群成员（非好友）会退化成裸 QQ 号，看起来就是「@ 显示不完整」。

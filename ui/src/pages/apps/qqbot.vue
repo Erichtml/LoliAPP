@@ -330,6 +330,20 @@
         <text class="modal-title">账号与服务器</text>
         <scroller class="modal-body-scroll">
 
+        <!-- 阶段 5 D3：本机多账号，点一下切换（每个账号的消息/未读/游标互相隔离） -->
+        <div class="modal-field">
+          <text class="field-label">本机账号（{{ accountList().length }} 个）</text>
+          <div v-for="acc in accountList()" :key="'acct_row_' + acc.qqUin" class="field-input" @click="switchAccount(acc.qqUin)">
+            <text class="field-input-txt">{{ accountRowText(acc) }}</text>
+          </div>
+          <div v-if="accountList().length === 0" class="field-input">
+            <text class="field-input-txt">暂无账号，请先登录</text>
+          </div>
+          <div class="field-input" @click="goAddAccount">
+            <text class="field-input-txt">＋ 添加账号（登录另一个 QQ）</text>
+          </div>
+        </div>
+
         <div class="modal-tabs">
           <div v-if="false" :class="['modal-tab', settingsTab === 'custom' ? 'modal-tab-active' : '']" @click="settingsTab = 'custom'">
             <text :class="['modal-tab-txt', settingsTab === 'custom' ? 'modal-tab-txt-active' : '']">自定义连接</text>
@@ -1831,6 +1845,21 @@ export default {
       this.settingsTab = 'account';
       this.applyOwnServerConnection();
       this.showSettings = true;
+    },
+    // 账号行文案：当前账号打点，其余提示可切换
+    accountRowText: function (acc) {
+      var qq = String((acc && acc.qqUin) || '');
+      var nick = String((acc && acc.nickname) || '');
+      var current = qq && qq === String(this.activeAccountQq || '');
+      return (current ? '● ' : '○ ') + 'QQ ' + qq + (nick ? '（' + nick + '）' : '') + (current ? ' — 当前账号' : ' — 点击切换');
+    },
+    goAddAccount: function () {
+      this.showSettings = false;
+      var self = this;
+      // 交给登录页：登录成功后会把新 QQ 登记并设为当前账号
+      if (typeof this.navTo === 'function') this.navTo('apps_qqbot_login');
+      else if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.navTo === 'function') { try { $falcon.navTo('apps_qqbot_login'); } catch (e) {} }
+      return self;
     },
     // 会话设置卡片：开/关都走方法（内联赋值 @click="x = true" 在 falcon
     // 编译器下不可靠，且空会话时静默无声——这里明确提示）
