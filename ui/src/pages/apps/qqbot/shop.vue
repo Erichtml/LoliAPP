@@ -50,6 +50,7 @@ import {
   createAccountClient,
   formatExpireText,
   loadHostModules,
+  paymentPayloadOf,
   readStored,
   serverBaseUrl,
   toastWith,
@@ -67,7 +68,10 @@ export default {
       Fetch: null, Dbase: null, Modal: null,
       baseUrl: '', products: [], memberText: '正在读取会员状态…',
       payingId: '', order: null, payQr: '', payStatus: '', siteQr: '', siteUrl: '',
-      timer: null, count: 0, busy: false, done: false,
+      // statusText 必须在 data 里声明：以前写成 this.statusText 只在实例上挂了个不可响应的字段，
+      // 结果「创建订单失败：…」这类提示页面上一个字都看不到，用户只觉得点了没反应。
+      statusText: '',
+      ready: false, timer: null, count: 0, busy: false, done: false,
     };
   },
   mounted: function () {
@@ -94,14 +98,16 @@ export default {
       });
     },
     async start() {
+      if (this.ready) return true;
       var modules = loadHostModules((typeof $falcon !== 'undefined' && $falcon) || resolvePageBridge(this) || this);
-      if (!modules || !modules.Fetch) { this.memberText = '宿主网络模块不可用'; return; }
+      if (!modules || !modules.Fetch) { this.memberText = '宿主网络模块不可用'; this.statusText = '宿主网络模块不可用，请重启应用后重试'; return false; }
       if (modules.hydrate) await modules.hydrate([DEVICE_IDENTITY_KEY, DEVICE_TOKEN_KEY, ACCOUNT_SESSION_KEY, 'ob_ws_config', 'ob_shop_products']);
       this.Fetch = modules.Fetch; this.Dbase = modules.Dbase; this.Modal = modules.Modal;
       this.baseUrl = serverBaseUrl(this.Dbase);
       var stored = readStored(this.Dbase, DEVICE_IDENTITY_KEY) || {};
       this.siteUrl = websiteUrl(this.baseUrl, stored.deviceId || '', websiteCredential(this.Dbase));
       this.renderSiteQr();
+      this.ready = true;
       // 先渲染本地缓存套餐，再并行刷新账号与套餐：原来 accountMe 与 paymentProducts
       // 是串行两次 HTTP 往返，用户必须等完才看到套餐 —— 这就是购买/续费页加载慢的原因。
       var cachedProducts = readStored(this.Dbase, 'ob_shop_products');
@@ -139,23 +145,41 @@ export default {
       this.payingId = product.id;
       this.statusText = '正在创建订单…';
       try {
+        // 页面刚打开就点套餐：start() 可能还没跑完（宿主模块未就绪），
+        // 这时直接下单必然拿到一个说不清的失败，所以先等就绪。
+        if (!this.ready) {
+          var ready = await this.start();
+          if (!ready) { this.payingId = ''; this.statusText = '页面尚未就绪，请稍后重试'; return; }
+        }
         var created = await this.client().createOrder(product.id, 'wxpay');
         this.order = created.order || null;
         this.payStatus = '请使用微信扫码支付';
+        this.statusText = '';
         this.renderPayQr();
+        if (!this.payQr && !paymentPayloadOf(this.order)) {
+          // 渠道没给付款码：明确告诉用户可以重试，而不是一直显示「生成中」。
+          this.payStatus = '暂时没有拿到付款码，请点击「我已支付」重试，或取消后重新下单';
+          this.statusText = (created.providerError && created.providerError.message) ? ('支付渠道返回：' + created.providerError.message) : '';
+        }
         this.startPoll();
       } catch (error) {
         this.payingId = '';
+        this.order = null;
+        this.payQr = '';
         this.statusText = '创建订单失败：' + (error.message || '请稍后重试');
       } finally { this.busy = false; }
     },
     renderPayQr() {
       var self = this;
-      var payment = (this.order && this.order.payment) || {};
-      var payload = payment.qrPayload || payment.payUrl || this.order && this.order.payUrl || this.order && this.order.qrPayload || '';
+      var payload = paymentPayloadOf(this.order);
       if (!payload) { this.payStatus = '正在生成付款码…'; this.payQr = ''; return; }
       makeQrDataUrlAsync(String(payload), { errorCorrection: 'M', moduleSize: 4, margin: 4, sliceBudgetMs: 6 })
-        .then(function (result) { self.payQr = result && result.dataUrl ? result.dataUrl : ''; })
+        .then(function (result) {
+          self.payQr = result && result.dataUrl ? result.dataUrl : '';
+          // 二维码是异步渲染的：渲染成功后要把「生成中」改成可支付，否则第一次购买
+          // 会出现「码已经在了、文案还写着生成中」的错位。
+          if (self.payQr && /生成中/.test(String(self.payStatus || ''))) self.payStatus = '请使用微信扫码支付';
+        })
         .catch(function () { self.payQr = ''; });
     },
     startPoll: function () {
@@ -177,7 +201,7 @@ export default {
         if (this.order.status === 'expired' || this.order.status === 'cancelled') { this.stopPoll(); this.payStatus = '订单已过期，请重新下单'; return; }
         if (this.order.status === 'paid') { this.onPaid(); return; }
         this.renderPayQr();
-        if (!silent) this.payStatus = this.payQr ? '请使用微信扫码支付' : '支付码生成中，请稍后再查询';
+        if (!silent) this.payStatus = paymentPayloadOf(this.order) ? '请使用微信扫码支付' : '支付码生成中，请稍后再查询';
         this.startPoll();
       } catch (error) {
         if (error && error.code === 'ORDER_EXPIRED') { this.stopPoll(); this.payStatus = '订单已过期，请重新下单'; return; }
@@ -206,7 +230,7 @@ export default {
       this.done = true;
       setTimeout(function () { self.navTo('apps_qqbot_deploy'); }, 800);
     },
-    cancelPay: function () { this.stopPoll(); this.order = null; this.payQr = ''; this.payingId = ''; this.payStatus = ''; },
+    cancelPay: function () { this.stopPoll(); this.order = null; this.payQr = ''; this.payingId = ''; this.payStatus = ''; this.statusText = ''; },
   },
 };
 

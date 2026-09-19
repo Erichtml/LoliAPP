@@ -237,6 +237,22 @@ export function websiteCredential(dbase) {
   return credentialText(session && session.sessionToken);
 }
 
+// 付款码取值的唯一入口：订单创建响应、订单刷新响应、用户网站返回的形状都要能吃。
+// 以前各处自己拼 `payment.qrPayload || payment.payUrl || order.payUrl || ...`，
+// 漏一种形状就表现为「第一次购买二维码出不来」。
+export function paymentPayloadOf(order) {
+  if (!order || typeof order !== 'object') return '';
+  const payment = order.payment && typeof order.payment === 'object' ? order.payment : {};
+  const candidates = [
+    payment.qrPayload, payment.payUrl, order.qrPayload, order.payUrl, order.payInfo, order.codeUrl,
+  ];
+  for (const candidate of candidates) {
+    const text = credentialText(candidate);
+    if (text) return text;
+  }
+  return '';
+}
+
 // 入口只在确实有账号会话和设备上下文时继续；首次打开不创建服务端设备。
 // 会话 Token 可以在设备 Token 尚未因购买激活时作为账号侧凭证使用。
 export function shouldStartQqLogin({ session = null, identity = null, deviceToken = '', bootstrapToken = '' } = {}) {
