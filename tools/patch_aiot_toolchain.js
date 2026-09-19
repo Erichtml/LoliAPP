@@ -65,13 +65,15 @@ patch('node_modules/aiot-vue-cli/src/steps/manifest.js', source => {
   ].join('\n'));
 });
 
-const requestedNativeTarget = String(
-  process.env.LOLIAPP_NATIVE_TARGET ||
-  (process.env.ISCVI === 'true' ? 's6' : 'x7')
+const versionSource = fs.readFileSync(path.join(uiRoot, 'src', 'res', 'version.js'), 'utf8');
+const configuredType = (versionSource.match(/export const deviceType = '([^']+)'/) || [])[1];
+const requestedType = String(
+  process.env.LOLIAPP_DEVICE_TYPE || process.env.LOLIAPP_NATIVE_TARGET ||
+  (process.env.ISCVI === 'true' ? 'cvi' : '') || configuredType || 'rk'
 ).toLowerCase();
-if (requestedNativeTarget !== 'x7' && requestedNativeTarget !== 's6') {
-  throw new Error('Unsupported native target: ' + requestedNativeTarget);
-}
+const nativeTargets = { rk: 'x7', x7: 'x7', cvi: 'cvi', s6: 'cvi', rka: 'cva', cva: 'cva' };
+const requestedNativeTarget = nativeTargets[requestedType];
+if (!requestedNativeTarget) throw new Error('Unsupported device type: ' + requestedType);
 const nativeSource = path.join(
   repoRoot,
   'jsapi',

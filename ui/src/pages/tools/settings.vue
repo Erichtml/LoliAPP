@@ -692,7 +692,8 @@ import {
   openKeyboard,
   setActiveNetworkRoute
 } from '../../res/base.js';
-import { nowVersion, isCvi } from '../../res/version.js';
+import { nowVersion } from '../../res/version.js';
+import { appVersionForDevice, appPackageNameForDevice } from '../../res/device-type.js';
 
 export default {
   data() {
@@ -1805,8 +1806,9 @@ export default {
           let jsonStr = res.body || res.data;
           if (!jsonStr && typeof res.text === 'function') jsonStr = await res.text();
           let json = typeof jsonStr === 'string' ? JSON.parse(jsonStr) : jsonStr;
-          let latestVer = json ? (isCvi ? json.version_cvi : json.version) : null;
+          let latestVer = appVersionForDevice(json);
           if (json && latestVer) {
+            this._updateManifest = json;
             this.latestVersion = latestVer;
             if (this.isNewerVersion(this.latestVersion, this.currentVersion)) {
               this.updateStep = 'found';
@@ -1855,7 +1857,7 @@ export default {
 
     startDownload() {
       if (!this.shell) return;
-      const fileName = isCvi ? `cvi_v${this.latestVersion}.amr` : `loli_v${this.latestVersion}.amr`;
+      const fileName = appPackageNameForDevice(this.latestVersion, undefined, this._updateManifest);
       const downloadUrl = createAppDownloadUrl(fileName);
       this.downloadSavedPath = `/userdisk/Favorite/${fileName}`;
       this.updateStep = 'downloading';

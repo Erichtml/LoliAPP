@@ -146,7 +146,7 @@
 </template>
 
 <script>
-import { isCvi } from '@/res/version.js';
+import { currentDeviceType } from '@/res/device-type.js';
 import { BILI_API_URL } from '@/res/base.js';
 
 export default {
@@ -269,7 +269,7 @@ export default {
   },
 
   mounted() {
-    if (isCvi && !this.embedded) {
+    if (currentDeviceType() === 'cvi' && !this.embedded) {
       var opt = (this.$page && this.$page.loadOptions) ? this.$page.loadOptions : {};
       var path = opt.path || '';
       var title = opt.title || '';

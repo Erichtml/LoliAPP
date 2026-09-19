@@ -30,7 +30,7 @@ node node_modules/aiot-vue-cli/src/cli.js build -c -q -p -s
 # 产物：ui/<appid>.<version>.amr
 ```
 
-交叉编译原生库时同步 `LOLIAPP_NATIVE_TARGET`（默认 x7）。
+X/S/A 三型号统一通过 `LOLIAPP_DEVICE_TYPE` 选择，值分别为 `rk`、`cvi`、`rka`（默认读取 `ui/src/res/version.js`），原生库与版本号会同步选择。完整映射和发布流程见 [设备型号与版本发布](docs/device-types.md)。旧 `LOLIAPP_NATIVE_TARGET` 值 `x7`、`s6`、`cva` 仍兼容。
 
 ## 交叉编译原生库（X7 / aarch64）
 

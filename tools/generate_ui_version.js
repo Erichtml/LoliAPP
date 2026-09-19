@@ -16,9 +16,11 @@ function pad2(value) { return String(value).padStart(2, '0'); }
 
 const buildCode = (date => `${date.getFullYear()}${pad2(date.getMonth() + 1)}${pad2(date.getDate())}${pad2(date.getHours())}${pad2(date.getMinutes())}`)(new Date());
 const clib = process.env.LOLIAPP_CLIB || process.env.CLIB || readValue(versionFile, /export const clib = '([^']+)'/, 'glibc');
-const isCvi = process.env.ISCVI !== undefined
-  ? process.env.ISCVI === 'true'
-  : readValue(versionFile, /export const isCvi = (true|false)/, 'false') === 'true';
+const oldIsCvi = readValue(versionFile, /export const isCvi = (true|false)/, 'false') === 'true';
+const deviceType = (process.env.LOLIAPP_DEVICE_TYPE ||
+  (process.env.ISCVI !== undefined ? (process.env.ISCVI === 'true' ? 'cvi' : 'rk') : '') ||
+  readValue(versionFile, /export const deviceType = '([^']+)'/, oldIsCvi ? 'cvi' : 'rk')).toLowerCase();
+if (!['rk', 'cvi', 'rka'].includes(deviceType)) throw new Error(`Invalid LOLIAPP_DEVICE_TYPE: ${deviceType}`);
 
 const output =
   `export const nowVersion = '${pkg.version}';\n` +
@@ -27,7 +29,8 @@ const output =
   `export const updateDir = 'toolchains/${clib}';\n` +
   `export const appid = '${pkg.appid}';\n` +
   `export const pstoreBaseUrl = 'https://store.posc.net';\n` +
-  `export const isCvi = ${isCvi};\n`;
+  `export const deviceType = '${deviceType}';\n` +
+  `export const isCvi = deviceType === 'cvi';\n`;
 
 fs.writeFileSync(versionFile, output, 'utf8');
-process.stdout.write(`Generated ui version: version=${pkg.version} buildCode=${buildCode} appid=${pkg.appid}\n`);
+process.stdout.write(`Generated ui version: version=${pkg.version} target=${deviceType} buildCode=${buildCode} appid=${pkg.appid}\n`);

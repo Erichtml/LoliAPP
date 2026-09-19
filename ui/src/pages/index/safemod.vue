@@ -182,7 +182,8 @@ import {
   writeDesktopRuntimeStatus
 } from '../../res/activity-status.js';
 import { APP_VERSION2_URL, AUTH_GET_URL, AUTH_LOGIN_URL, createAppDownloadUrl, openKeyboard } from '../../res/base.js';
-import { nowVersion, isCvi } from '../../res/version.js';
+import { nowVersion } from '../../res/version.js';
+import { appVersionForDevice, appPackageNameForDevice } from '../../res/device-type.js';
 import { TT_DB_KEY, ttNormalize, ttDesktopText } from '../../res/timetable.js';
 
 // Dbase.appendLog 是同步落盘（ensure_directory + fopen/fwrite/fclose），排查启动耗时才打开
@@ -1336,8 +1337,9 @@ export default {
             var jsonStr = res.body || res.data;
             if (!jsonStr && typeof res.text === 'function') jsonStr = res.text();
             var json = typeof jsonStr === 'string' ? JSON.parse(jsonStr) : jsonStr;
-            var latestVer = json ? (isCvi ? json.version_cvi : json.version) : null;
+            var latestVer = appVersionForDevice(json);
             if (json && latestVer) {
+              self._updateManifest = json;
               if (self.isNewerVersion(latestVer, self.appVersion)) {
                 self.latestVersion = latestVer;
                 self.logDesktopTrace('checkUpdate_update_found', 'version=' + latestVer);
@@ -1347,12 +1349,12 @@ export default {
                     self.Shell.exec('miniapp_cli uninstall 800999911110002');
                   }
                 } catch(e) {}
-                if (typeof hooks.onUpdateFound === 'function') hooks.onUpdateFound(json.version);
+                if (typeof hooks.onUpdateFound === 'function') hooks.onUpdateFound(latestVer);
                 self.startDownload(hooks);
               } else {
                 self.updateStep = 'idle';
-                self.logDesktopTrace('checkUpdate_latest', 'version=' + json.version);
-                if (typeof hooks.onLatest === 'function') hooks.onLatest(json.version);
+                self.logDesktopTrace('checkUpdate_latest', 'version=' + latestVer);
+                if (typeof hooks.onLatest === 'function') hooks.onLatest(latestVer);
                 if (!isSilent && typeof $falcon !== 'undefined') $falcon.toast('已经是最新版本');
               }
             } else {
@@ -1383,7 +1385,7 @@ export default {
         }
         this.updateStep = 'downloading';
         this.updateProgress = 0;
-        var fileName = (isCvi ? 'cvi_v' : 'loli_v') + this.latestVersion + '.amr';
+        var fileName = appPackageNameForDevice(this.latestVersion, undefined, this._updateManifest);
         var downloadUrl = createAppDownloadUrl(fileName);
         this.downloadSavedPath = '/userdisk/Favorite/' + fileName;
         var self = this;
@@ -1422,7 +1424,7 @@ export default {
       }
       this.updateStep = 'downloading';
       this.updateProgress = 0;
-      var fileName = (isCvi ? 'cvi_v' : 'loli_v') + this.latestVersion + '.amr';
+      var fileName = appPackageNameForDevice(this.latestVersion, undefined, this._updateManifest);
       var downloadUrl = createAppDownloadUrl(fileName);
       this.downloadSavedPath = '/userdisk/Favorite/' + fileName;
       var self = this;

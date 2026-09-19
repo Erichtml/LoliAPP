@@ -472,6 +472,7 @@
 <script>
 import { AUTH_GET_URL, AUTH_LOGIN_URL, CHATY_AVATAR_URL, CHATY_WS_URL } from '../../res/base.js';
 import { clearDesktopActivity, markDesktopActivity } from '../../res/activity-status.js';
+import { chatyDeviceSuffix } from '../../res/device-type.js';
 
 import { chatyMixin, chatyBgMixin, chatyIsSelfId, stripChatyDeviceSuffix } from '../../res/chaty.js';
 
@@ -1417,8 +1418,8 @@ export default {
           self.wsToken = token;
           self.transportMac = token;
           self.sugarAuth = false;
-          if (!self.selfId || self.selfId === 'unknown') {
-            self.selfId = (token && token !== 'unknown' && token.indexOf('_') < 0) ? token + '_rk' : token;
+          if (!self.selfId || self.selfId === 'unknown' || stripChatyDeviceSuffix(self.selfId) === token) {
+            self.selfId = (token && token !== 'unknown' && token.indexOf('_') < 0) ? token + chatyDeviceSuffix() : token;
           }
           if (!self.selfNick) {
             var rawMac = token.replace(/:/g, '');
@@ -1458,8 +1459,8 @@ export default {
             }
             self.transportMac = macToken;
             // selfId/selfNick 先用 MAC 兜底，服务端 bg_login 返回后会回填砂糖云身份
-            if (!self.selfId || self.selfId === 'unknown') {
-              self.selfId = (macToken && macToken.indexOf('_') < 0) ? macToken + '_rk' : macToken;
+            if (!self.selfId || self.selfId === 'unknown' || stripChatyDeviceSuffix(self.selfId) === macToken) {
+              self.selfId = (macToken && macToken.indexOf('_') < 0) ? macToken + chatyDeviceSuffix() : macToken;
             }
             if (!self.selfNick) {
               var rawMac = macToken.replace(/:/g, '');

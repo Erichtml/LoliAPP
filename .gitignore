@@ -10,9 +10,7 @@ versionInfo.tar
 jsapi/versions.txt
 .vscode
 .claude
-tools/build.sh
 tools/up.sh
-tools/updata.sh
 ui/package.json
 ui/pnpm-lock.yaml
 ui/src/pages/apps/qqbot.py

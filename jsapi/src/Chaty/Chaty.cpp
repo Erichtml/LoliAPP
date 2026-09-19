@@ -547,6 +547,7 @@ bool ChatyEngine::Start(const chaty::Json& options) {
             if ((v = options.get("nickname")) && v->isStr()) cfgNick = v->strVal;
             if ((v = options.get("clientPassword")) && v->isStr()) cfgClientPassword = v->strVal;
             if ((v = options.get("selfId")) && v->isStr()) cfgSelfId = v->strVal;
+            if ((v = options.get("deviceType")) && v->isStr()) cfgDeviceType = v->strVal;
             if ((v = options.get("lastSeq")) && v->isNum()) cfgLastSeq = (long long)v->numVal;
             if ((v = options.get("protocolVersion")) && v->isNum()) cfgProtocolVersion = (long long)v->numVal;
             if ((v = options.get("clientVersion")) && v->isStr()) cfgClientVersion = v->strVal;
@@ -602,6 +603,7 @@ bool ChatyEngine::UpdateConfig(const chaty::Json& options) {
         if ((v = options.get("nickname")) && v->isStr()) cfgNick = v->strVal;
         if ((v = options.get("clientPassword")) && v->isStr()) cfgClientPassword = v->strVal;
         if ((v = options.get("selfId")) && v->isStr()) cfgSelfId = v->strVal;
+        if ((v = options.get("deviceType")) && v->isStr()) cfgDeviceType = v->strVal;
         if ((v = options.get("lastSeq")) && v->isNum()) cfgLastSeq = (long long)v->numVal;
         if ((v = options.get("protocolVersion")) && v->isNum()) cfgProtocolVersion = (long long)v->numVal;
         if ((v = options.get("clientVersion")) && v->isStr()) cfgClientVersion = v->strVal;
@@ -966,11 +968,12 @@ void ChatyEngine::ReadBattery(int& level, std::string& status) {
 }
 
 void ChatyEngine::SendAuth(int64_t nowMs) {
-    std::string selfId, nick, mac, token, activity, clientVersion, buildCode;
+    std::string selfId, nick, mac, token, activity, clientVersion, buildCode, deviceType;
     long long lastSeq = 0, protocolVersion = 1;
     {
         std::lock_guard<std::mutex> lock(cfgMutex);
         selfId = cfgSelfId;
+        deviceType = cfgDeviceType;
         nick = cfgNick;
         mac = cfgMac;
         token = cfgToken;
@@ -991,12 +994,16 @@ void ChatyEngine::SendAuth(int64_t nowMs) {
     const bool isCookieLogin = StartsWith(token, "ck-");
     params.set("access_token", chaty::Json::ofStr(isCookieLogin ? token : (!selfId.empty() ? selfId : token)));
     params.set("mac_address", chaty::Json::ofStr(NormalizeMac(mac)));
-    // 设备类型：从 selfId 后缀解析（_rk/_a/_cvi），cookie 登录时服务端也据此识别设备
+    // 优先使用当前包明确传入的机型；旧客户端才从 selfId 后缀推断。
     {
-        std::string devType;
-        if (selfId.size() >= 3 && selfId.compare(selfId.size() - 3, 3, "_rk") == 0) devType = "rk";
-        else if (selfId.size() >= 2 && selfId.compare(selfId.size() - 2, 2, "_a") == 0) devType = "android";
-        else if (selfId.size() >= 4 && selfId.compare(selfId.size() - 4, 4, "_cvi") == 0) devType = "cvi";
+        std::string devType = deviceType;
+        if (devType != "rk" && devType != "cvi" && devType != "rka") devType.clear();
+        if (devType.empty()) {
+            if (selfId.size() >= 4 && selfId.compare(selfId.size() - 4, 4, "_rka") == 0) devType = "rka";
+            else if (selfId.size() >= 3 && selfId.compare(selfId.size() - 3, 3, "_rk") == 0) devType = "rk";
+            else if (selfId.size() >= 4 && selfId.compare(selfId.size() - 4, 4, "_cvi") == 0) devType = "cvi";
+            else if (selfId.size() >= 2 && selfId.compare(selfId.size() - 2, 2, "_a") == 0) devType = "android";
+        }
         if (!devType.empty()) params.set("device_type", chaty::Json::ofStr(devType));
     }
     params.set("nickname", chaty::Json::ofStr(nick));

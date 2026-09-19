@@ -19,6 +19,10 @@ public:
     // Returns: data (object/string/etc) or undefined if not found
     void read(JQUTIL_NS::JQFunctionInfo &info);
 
+    // JS: Dbase.flush(tableName) -> boolean
+    // Synchronously commit one cached table to disk (atomic replace + fsync).
+    void flush(JQUTIL_NS::JQFunctionInfo &info);
+
     // 3. 删除数据
     // JS: Dbase.remove(tableName)
     void remove(JQUTIL_NS::JQFunctionInfo &info);

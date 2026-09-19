@@ -77,7 +77,7 @@
             </div>
           </div>
           <div v-if="filteredChatList.length === 0" class="empty-hint">
-            <text class="empty-t">{{ loadingHistory ? '加载中...' : (searchText ? '没有匹配的会话' : '暂无会话') }}</text>
+            <text class="empty-t">{{ loadingHistory ? '加载中...' : (searchText ? '没有匹配的会话' : (qqLegacyUnassigned ? '旧版记录已保留，待确认 QQ 归属后显示' : '暂无会话')) }}</text>
           </div>
         </div>
 
@@ -135,14 +135,9 @@
             </div>
           </div>
           <!-- 本地记录已全部展开：向服务器（NapCat）继续拉更早的消息 -->
-          <div v-else-if="currentChat && !historyNoMore" class="load-more-wrap" @click="pullOlderHistory">
+          <div v-else-if="currentChat" class="load-more-wrap" @click="pullOlderHistory">
             <div class="load-more-btn">
-              <text class="load-more-txt">{{ historyPulling ? '正在同步...' : '同步更早消息' }}</text>
-            </div>
-          </div>
-          <div v-else-if="currentChat && historyPulling" class="load-more-wrap">
-            <div class="load-more-btn">
-              <text class="load-more-txt">正在同步...</text>
+              <text class="load-more-txt">{{ historyPulling ? '正在同步...' : (historyNoMore ? '暂无更早消息 · 点击重试' : '同步更早消息') }}</text>
             </div>
           </div>
 
@@ -221,6 +216,7 @@
                 </div>
 
               </div>
+              <text v-if="m.isSelf && (m.sendStatus === 'sending' || m.sendStatus === 'uncertain' || m.sendStatus === 'failed')" class="msg-send-status">{{ m.sendStatus === 'sending' ? '发送中…' : (m.sendStatus === 'uncertain' ? (m.sendError || '送达未确认') : (m.sendError || '发送失败')) }}</text>
             </div>
             <div class="msg-av-wrap" v-if="m.isSelf" :class="isMessageGroupContinuation(m, i) ? 'msg-av-hidden' : ''" @click="recallImageMessage(m)">
               <image class="msg-av-img" :src="selfId ? 'https://q1.qlogo.cn/g?b=qq&nk=' + selfId + '&s=640' : ''"></image>
@@ -305,6 +301,9 @@
           </div>
           <div class="modal-tab" @click="openRelayPanel">
             <text class="modal-tab-txt">砂糖云部署</text>
+          </div>
+          <div class="modal-tab" @click="openAccountConnection">
+            <text class="modal-tab-txt">账户登录</text>
           </div>
         </div>
 
@@ -785,6 +784,7 @@ import {
   isOneBotSuccess,
   isOneBotParameterError,
   oneBotMessageFingerprint,
+  qqIsDuplicateHistoryMessage,
   qqFaceEmoji,
   QQ_CLASSIC_FACE_PICKS
 } from '../../res/qqbot.js';
@@ -811,6 +811,7 @@ export default {
       settingsTab: 'custom',
       relayKey: '',
       _relayAppliedAt: 0,
+      _connectionAppliedAt: 0,
       showChatSettings: false,
       showHistoryChatPicker: false,
       viewerVisible: false,
@@ -1016,6 +1017,7 @@ export default {
     if (this.showCover) { this.showCover = false; }
     this.cleanupGallerySelection();
     this.checkRelayApplyOptions();
+    this.syncStoredConnectionOnShow();
     // 桌面往返（onHide/onShow 保活）后原生层可能重绘丢掉滚动位置：此时没有
     // 任何数据变化、selectChat 不会跑（也无日志），这里对已打开会话补一次回底
     if (this.currentChat && this.messages && this.messages.length > 0) {
@@ -1039,6 +1041,41 @@ export default {
   },
 
   methods: {
+    syncStoredConnectionOnShow: function () {
+      if (!this.$qqDbase) return;
+      var saved = null;
+      try { saved = this.$qqDbase.read('ob_ws_config'); } catch (e) {}
+      if (!saved) return;
+      var nextUrl = String(saved.wsUrl || '');
+      var nextToken = String(saved.wsToken || '');
+      if (!nextUrl) this.disconnectWS();
+      var ownerForNewConnection = nextUrl && saved.source === 'account' ? String(saved.selfId || '') : '';
+      var mustChangeOwner = !nextUrl || saved.source === 'account' || nextUrl !== String(this.wsUrl || '');
+      if (mustChangeOwner && typeof this._switchQQDataOwner === 'function'
+          && !this._switchQQDataOwner(ownerForNewConnection)) {
+        this.toast('旧账号消息尚未落盘，稍后重试切换');
+        return;
+      }
+      if (nextUrl === String(this.wsUrl || '') && nextToken === String(this.wsToken || '')) return;
+      this.wsUrl = nextUrl;
+      this.wsToken = nextToken;
+      if (!nextUrl) {
+        this.wsStatusMessage = '账户已退出，请配置连接';
+        this.toast('账户连接已断开');
+        return;
+      }
+      if (this.backgroundMode) {
+        this.wsConnected = false;
+        this._qqBgIdentityReadyForSend = false;
+        this._notifyBgEngine('connect', { wsUrl: nextUrl, wsToken: nextToken });
+        this.wsState = 'connecting';
+        this.wsStatusMessage = saved.source === 'account' ? '账户实例后台连接中...' : '后台连接中...';
+      } else {
+        this.wsManualStop = false;
+        this.connectWS();
+      }
+      this.toast(saved.source === 'account' ? '已切换到账户实例连接' : '已恢复自定义连接');
+    },
     // 启动罩子：初始化完成后排队淡出；罩子至少展示 900ms，避免闪屏
     queueCoverReveal: function (t0) {
       var self = this;
@@ -1399,19 +1436,7 @@ export default {
       };
     },
     findRecentDuplicateMessage: function (msgArray, msgObj) {
-      if (!Array.isArray(msgArray) || !msgObj) return false;
-      if (msgObj.msgId) {
-        for (var i = msgArray.length - 1; i >= Math.max(0, msgArray.length - 50); i--) {
-          if (msgArray[i] && msgArray[i].msgId === msgObj.msgId) return true;
-        }
-      }
-      for (var j = msgArray.length - 1; j >= Math.max(0, msgArray.length - 20); j--) {
-        var ex = msgArray[j];
-        if (!ex) continue;
-        var oldFingerprint = ex.fingerprint || oneBotMessageFingerprint(ex.rawMessage !== undefined ? ex.rawMessage : ex.parts);
-        if (Number(ex.time || 0) === Number(msgObj.time || 0) && String(ex.senderId || '') === String(msgObj.senderId || '') && oldFingerprint === msgObj.fingerprint) return true;
-      }
-      return false;
+      return qqIsDuplicateHistoryMessage(msgArray, msgObj);
     },
     buildPrivateChatName: function (chatId, senderName, isSelf) {
       var name = this.findFriendName(chatId);
@@ -1453,6 +1478,8 @@ export default {
             ? (this.findGroupName(ctx.chatId) || ('群' + ctx.chatId))
             : this.buildPrivateChatName(ctx.chatId, ctx.senderName, ctx.isSelf);
           this.touchChatSilent(ctx.chatType, ctx.chatId, chatName, textPreview, time, ctx.isSelf);
+          if (this.currentChat && String(this.currentChat.id) === ctx.chatId && this.currentChat.type === ctx.chatType) this.messages = msgArray;
+          return msgObj;
         }
 
         if (this.currentChat && String(this.currentChat.id) === ctx.chatId && this.currentChat.type === ctx.chatType) {
@@ -1727,6 +1754,12 @@ export default {
         this.toast('无法打开砂糖云面板');
       }
     },
+    openAccountConnection: function () {
+      this.showSettings = false;
+      if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.navTo === 'function') {
+        $falcon.navTo('apps_qqbot_account', { from: 'apps_qqbot' });
+      } else this.toast('无法打开账户连接页面');
+    },
     editRelayKey: function () {
       var self = this;
       self.callKeyboard(self.relayKey, function (val) {
@@ -1749,6 +1782,7 @@ export default {
     onNewOptions: function (options) {
       // 从砂糖云面板「自动对接」返回时收到 relayApply 参数
       try { this.consumeRelayApplyOptions(options || {}); } catch (e) {}
+      try { this.consumeConnectionApplyOptions(options || {}); } catch (e2) {}
     },
     consumeRelayApplyOptions: function (opts) {
       var apply = opts.relayApply === 1 || opts.relayApply === '1' || opts.relayApply === true;
@@ -1760,8 +1794,39 @@ export default {
     },
     checkRelayApplyOptions: function () {
       try {
-        if (this.$page && this.$page.loadOptions) this.consumeRelayApplyOptions(this.$page.loadOptions);
+        if (this.$page && this.$page.loadOptions) {
+          this.consumeRelayApplyOptions(this.$page.loadOptions);
+          this.consumeConnectionApplyOptions(this.$page.loadOptions);
+        }
       } catch (e) {}
+    },
+    consumeConnectionApplyOptions: function (opts) {
+      var apply = opts.connectionApply === 1 || opts.connectionApply === '1' || opts.connectionApply === true;
+      if (!apply) return;
+      var at = Number(opts.connectionAt) || 0;
+      if (at <= (this._connectionAppliedAt || 0)) return;
+      this._connectionAppliedAt = at;
+      var saved = null;
+      try { saved = this.$qqDbase ? this.$qqDbase.read('ob_ws_config') : null; } catch (e) {}
+      if (!saved || !saved.wsUrl) { this.toast('账户连接配置不存在'); return; }
+      if (saved.source === 'account' && typeof this._switchQQDataOwner === 'function'
+          && !this._switchQQDataOwner(String(saved.selfId || ''))) {
+        this.toast('旧账号消息尚未落盘，稍后重试切换');
+        return;
+      }
+      this.wsUrl = String(saved.wsUrl);
+      this.wsToken = String(saved.wsToken || '');
+      if (this.backgroundMode) {
+        this.wsConnected = false;
+        this._qqBgIdentityReadyForSend = false;
+        this._notifyBgEngine('connect', { wsUrl: this.wsUrl, wsToken: this.wsToken });
+        this.wsState = 'connecting';
+        this.wsStatusMessage = '账户实例后台连接中...';
+      } else {
+        this.wsManualStop = false;
+        this.connectWS();
+      }
+      this.toast('已切换到账户实例连接');
     },
     applyRelayConnectionFromPanel: function (key) {
       if (key) {
@@ -3135,10 +3200,10 @@ export default {
       if (!this.wsConnected && !this.backgroundMode) return;
       
       var self = this;
-      self.callKeyboard('', function (val) {
+      self.callKeyboard(self.qqDraftText || '', function (val) {
         var text = (val || '').trim();
         if (text.length > 0 || self.pendingImages.length > 0) {
-          self.sendWithImages(text);
+          if (!self.sendWithImages(text)) self.qqDraftText = text;
         }
       });
     },
@@ -3156,9 +3221,14 @@ export default {
         }
       }
       if (msg) {
-        this.doSend(msg);
-        this.pendingImages = [];
+        var result = this.doSend(msg);
+        if (result) {
+          this.pendingImages = [];
+          this.qqDraftText = '';
+        }
+        return result;
       }
+      return false;
     },
 
     toggleBackgroundMode: function () {
@@ -3594,6 +3664,7 @@ export default {
 .bubble-selected { background-color: #353942; }
 .bubble-image-only { background-color: transparent; border-width: 0px; padding: 0px; }
 .msg-bubble-body { max-width: 100%; flex-direction: row; flex-wrap: wrap; align-items: center; align-self: flex-start; }
+.msg-send-status { color: #ffb020; font-size: 10px; line-height: 14px; margin-top: 3px; }
 
 .msg-text { color: #f3f4f6; font-size: 15px; line-height: 20px; }
 .msg-text-other { color: #f3f4f6; }

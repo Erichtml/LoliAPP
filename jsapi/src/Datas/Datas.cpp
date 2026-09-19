@@ -2,10 +2,12 @@
 #include "jqutil_v2/jqmisc.h"
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <fcntl.h>
 #include <unistd.h>
 #include <fstream>
 #include <sstream>
 #include <cstdio>
+#include <cstdlib>
 #include <dirent.h>
 #include <cstring>
 #include <algorithm>
@@ -17,6 +19,7 @@
 #include <set>
 #include <thread>
 #include <unordered_map>
+#include <vector>
 
 // Helper to ensure directory exists (recursive)
 static bool ensure_directory(const std::string& path) {
@@ -94,6 +97,38 @@ static bool write_string_to_file(const std::string& filePath, const std::string&
         ok = false;
     }
     return ok;
+}
+
+static bool sync_parent_directory(const std::string& filePath) {
+    const size_t slash = filePath.find_last_of('/');
+    if (slash == std::string::npos) return false;
+    const std::string parent = filePath.substr(0, slash);
+    int fd = open(parent.c_str(), O_RDONLY | O_DIRECTORY);
+    if (fd < 0) return false;
+    bool ok = fsync(fd) == 0;
+    if (close(fd) != 0) ok = false;
+    return ok;
+}
+
+static bool write_string_to_file_durable(const std::string& filePath, const std::string& content) {
+    std::string tempTemplate = filePath + ".sync.XXXXXX";
+    std::vector<char> tempBuffer(tempTemplate.begin(), tempTemplate.end());
+    tempBuffer.push_back('\0');
+    int tempFd = mkstemp(tempBuffer.data());
+    if (tempFd < 0) return false;
+    const std::string tempPath(tempBuffer.data());
+    FILE* fp = fdopen(tempFd, "wb");
+    if (!fp) { close(tempFd); ::remove(tempPath.c_str()); return false; }
+    bool ok = fwrite(content.data(), 1, content.size(), fp) == content.size();
+    if (ok && fflush(fp) != 0) ok = false;
+    if (ok && fsync(fileno(fp)) != 0) ok = false;
+    if (fclose(fp) != 0) ok = false;
+    if (!ok) { ::remove(tempPath.c_str()); return false; }
+    if (rename(tempPath.c_str(), filePath.c_str()) != 0) {
+        ::remove(tempPath.c_str());
+        return false;
+    }
+    return sync_parent_directory(filePath);
 }
 
 static bool append_string_to_file(const std::string& filePath, const std::string& content) {
@@ -306,6 +341,43 @@ public:
         executeFlushTasks(tasks);
     }
 
+    bool flushTableNow(const std::string& tableName) {
+        for (int attempt = 0; attempt < 4; ++attempt) {
+            FlushTask task;
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                std::unordered_map<std::string, CacheEntry>::const_iterator it = cache_.find(tableName);
+                if (it == cache_.end() || !it->second.loaded) return false;
+                task.tableName = tableName;
+                task.json = it->second.json;
+                task.deleted = it->second.deleted;
+                task.version = it->second.version;
+            }
+
+            std::lock_guard<std::mutex> diskLock(diskMutex_);
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                std::unordered_map<std::string, CacheEntry>::const_iterator it = cache_.find(tableName);
+                if (it == cache_.end() || it->second.version != task.version) continue;
+            }
+            if (!ensure_directory(baseDir_)) return false;
+            bool ok = task.deleted
+                ? (::remove(getFilePath(tableName).c_str()) == 0 || errno == ENOENT)
+                : write_string_to_file_durable(getFilePath(tableName), task.json);
+            if (ok && task.deleted) ok = sync_parent_directory(getFilePath(tableName));
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                std::unordered_map<std::string, CacheEntry>::iterator it = cache_.find(tableName);
+                if (it == cache_.end() || it->second.version != task.version) continue;
+                if (!ok) { it->second.lastUpdate = Clock::now(); return false; }
+                if (task.deleted) cache_.erase(it);
+                else it->second.dirty = false;
+            }
+            return true;
+        }
+        return false;
+    }
+
 private:
     explicit DatasCacheManager(const std::string& baseDir)
         : baseDir_(baseDir), worker_(&DatasCacheManager::workerLoop, this) {
@@ -347,12 +419,25 @@ private:
 
         for (size_t i = 0; i < tasks.size(); ++i) {
             const FlushTask& task = tasks[i];
+            std::lock_guard<std::mutex> diskLock(diskMutex_);
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                std::unordered_map<std::string, CacheEntry>::const_iterator current = cache_.find(task.tableName);
+                if (current == cache_.end() || !current->second.dirty
+                    || current->second.version != task.version) continue;
+            }
             bool ok = false;
 
             if (task.deleted) {
                 ok = (::remove(getFilePath(task.tableName).c_str()) == 0 || errno == ENOENT);
+                if (ok && task.tableName.compare(0, 3, "ob_") == 0) {
+                    ok = sync_parent_directory(getFilePath(task.tableName));
+                }
             } else {
-                ok = write_string_to_file(getFilePath(task.tableName), task.json);
+                // QQ 表即使由延迟后台写盘，也不能截断已经同步落盘的旧版本。
+                ok = task.tableName.compare(0, 3, "ob_") == 0
+                    ? write_string_to_file_durable(getFilePath(task.tableName), task.json)
+                    : write_string_to_file(getFilePath(task.tableName), task.json);
             }
 
             std::lock_guard<std::mutex> lock(mutex_);
@@ -407,6 +492,7 @@ private:
     std::string baseDir_;
     std::unordered_map<std::string, CacheEntry> cache_;
     std::mutex mutex_;
+    std::mutex diskMutex_;
     std::condition_variable cv_;
     bool stop_ = false;
     std::thread worker_;
@@ -475,6 +561,19 @@ void DatasBridge::read(JQUTIL_NS::JQFunctionInfo &info) {
 
     JSValue result = JQUTIL_NS::bsonToJSValue(ctx, bson);
     info.GetReturnValue().Set(result);
+}
+
+void DatasBridge::flush(JQUTIL_NS::JQFunctionInfo &info) {
+    JSContext* ctx = info.GetContext();
+    if (info.Length() < 1 || !JS_IsString(info[0])) {
+        info.GetReturnValue().Set(JS_NewBool(ctx, false));
+        return;
+    }
+    const char* tableNameC = JS_ToCString(ctx, info[0]);
+    std::string tableName = sanitize_log_channel(tableNameC ? tableNameC : "");
+    JS_FreeCString(ctx, tableNameC);
+    bool ok = DatasCacheManager::instance(baseDir).flushTableNow(tableName);
+    info.GetReturnValue().Set(JS_NewBool(ctx, ok));
 }
 
 void DatasBridge::remove(JQUTIL_NS::JQFunctionInfo &info) {
@@ -551,6 +650,7 @@ JSValue DatasBridge::CreateClass(JQUTIL_NS::JQModuleEnv* env) {
 
     tpl->SetProtoMethod("write", &DatasBridge::write);
     tpl->SetProtoMethod("read", &DatasBridge::read);
+    tpl->SetProtoMethod("flush", &DatasBridge::flush);
     tpl->SetProtoMethod("remove", &DatasBridge::remove);
     tpl->SetProtoMethod("list", &DatasBridge::list);
     tpl->SetProtoMethod("appendLog", &DatasBridge::appendLog);

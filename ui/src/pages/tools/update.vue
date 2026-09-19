@@ -87,8 +87,9 @@
 
 <script>
 // 这里逻辑部分完全不动，只改UI表现，保证功能正常
-import { APP_VERSION_JSON_URL, createLegacyAppDownloadUrl } from '../../res/base.js';
+import { APP_VERSION2_URL, createAppDownloadUrl } from '../../res/base.js';
 import { nowVersion } from '../../res/version.js';
+import { appVersionForDevice, appPackageNameForDevice, isNewerAppVersion } from '../../res/device-type.js';
 
 export default {
   data() {
@@ -120,21 +121,23 @@ export default {
       if (!this.Fetch) this.initBridge();
       this.step = 'checking'; this.isError = false; this.fakeProgress = 0;
       try {
-        const res = await this.Fetch.fetch(APP_VERSION_JSON_URL, { method: 'GET', timeout: 5000 });
+        const res = await this.Fetch.fetch(APP_VERSION2_URL, { method: 'GET', timeout: 5000 });
         if (res.ok) {
           let json = JSON.parse(res.body || await res.text());
-          if (json && json.version) {
-            this.latestVersion = json.version;
-            this.step = (this.latestVersion !== this.currentTabs) ? 'found' : 'latest';
+          const latestVersion = appVersionForDevice(json);
+          if (latestVersion) {
+            this._updateManifest = json;
+            this.latestVersion = latestVersion;
+            this.step = isNewerAppVersion(this.latestVersion, this.currentTabs) ? 'found' : 'latest';
           } else { this.step = 'latest'; this.error("版本信息无效"); }
         } else { this.step = 'latest'; this.error("请求失败"); }
       } catch (e) { this.step = 'latest'; this.error("网络连接超时"); }
     },
     startDownload() {
       if (!this.Shell) return;
-      const fileName = `loli_v${this.latestVersion}.amr`;
+      const fileName = appPackageNameForDevice(this.latestVersion, undefined, this._updateManifest);
       this.downloadFileName = fileName;
-      this.downloadUrl = createLegacyAppDownloadUrl(fileName);
+      this.downloadUrl = createAppDownloadUrl(fileName);
       this.savedPath = `/userdisk/Favorite/${fileName}`;
       this.step = 'downloading';
       //this.Shell.exec('mkdir -p /userdisk/Favorite/');

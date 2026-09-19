@@ -110,6 +110,7 @@ private:
     std::string cfgNick;
     std::string cfgClientPassword;
     std::string cfgSelfId;
+    std::string cfgDeviceType;
     long long cfgLastSeq = 0;
     // 协议版本握手：auth 携带 protocol_version/client_version/build_code，
     // 服务端据此识别客户端代际（0/缺省=旧版）。JS 侧 Start/UpdateConfig 注入。

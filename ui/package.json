@@ -1,7 +1,7 @@
 {
   "name": "计算器",
   "appid": "8001687764241342",
-  "version": "1.14.83",
+  "version": "1.14.85",
   "description": "词典笔计算器",
   "quickjs": {
     "version": "20200705",

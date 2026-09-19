@@ -2,6 +2,7 @@
 import { CHATY_AVATAR_URL, CHATY_WS_URL, openKeyboard, pushDesktopNotification, clearDesktopNotifications, normalizeChatyAvatarUrl, createChatyAvatarProxyUrl } from './base.js';
 import { readDesktopActivity, readDesktopRuntimeStatus } from './activity-status.js';
 import { nowVersion, buildCode } from './version.js';
+import { currentDeviceType, chatyDeviceSuffix } from './device-type.js';
 
 // 协议代际：0=旧客户端（auth 不带版本字段，服务端默认值），1=首个带版本握手的代际。
 // 以后协议要变形（如 seq 语义、批次格式）先递增此值，服务端按值分流，不再靠猜。
@@ -106,9 +107,8 @@ function getChatyShell(ctx) {
 }
 
 export function stripChatyDeviceSuffix(id) {
-  // 去掉设备后缀 _rk/_a/_cvi（mac 登录时服务器回推的 user_id 是纯 mac，
-  // 而本机 selfId 带 _rk 后缀，直接 === 永远判不成自己）
-  return String(id || '').trim().replace(/_(rk|a|cvi)$/i, '');
+  // _a 是旧 Android 后缀；A 系列使用独立的 _rka。
+  return String(id || '').trim().replace(/_(rk|rka|a|cvi)$/i, '');
 }
 
 var CHATY_SYSTEM_NOTICE_ID = 'system_notice';
@@ -222,13 +222,13 @@ function applyChatyIdentityConfig(config, token) {
     config.transportMac = normalized;
     changed = true;
   }
-  if (!config.selfId) {
-    config.selfId = normalized + '_rk';
-    changed = true;
-  } else if (config.selfId.indexOf('_') < 0) {
-    // 旧配置的纯 MAC 身份迁移为带 _rk 后缀（本机 = rk 设备）
-    config.selfId = normalized + '_rk';
-    changed = true;
+  var expectedSelfId = normalized + chatyDeviceSuffix();
+  if (!config.selfId || normalizeMacAddress(stripChatyDeviceSuffix(config.selfId)) === normalized) {
+    // 旧版固定 _rk 的本机身份随当前机型迁移；不触碰非 MAC 的账号身份。
+    if (config.selfId !== expectedSelfId) {
+      config.selfId = expectedSelfId;
+      changed = true;
+    }
   }
   if (!config.selfNick) {
     var rawMac = normalized.replace(/:/g, '');
@@ -1370,12 +1370,11 @@ export const chatyMixin = {
     resolveChatySelfId: function (id) {
       var value = String(id || '').trim();
       if (!value) return value;
-      // 已带设备后缀（_rk/_a/_cvi）则保持原样
-      if (/_rk$/i.test(value) || /_a$/i.test(value) || /_cvi$/i.test(value)) return value;
-      // 服务端返回的纯 MAC：若与本机 MAC 一致，视为本机身份，补 _rk 后缀
+      // 本机 MAC 即使带旧机型后缀，也应按当前包的机型恢复。
       var cfg = this.$chatyBgDbase ? (readChatyConfig(this.$chatyBgDbase) || {}) : {};
       var localMac = normalizeMacAddress(cfg.transportMac || this.transportMac || '');
-      if (localMac && normalizeMacAddress(value) === localMac) return value + '_rk';
+      if (localMac && normalizeMacAddress(stripChatyDeviceSuffix(value)) === localMac) return localMac + chatyDeviceSuffix();
+      if (/_(rk|rka|a|cvi)$/i.test(value)) return value;
       return value;
     },
 
@@ -1383,6 +1382,7 @@ export const chatyMixin = {
       var dt = String(deviceType || '').trim().toLowerCase();
       if (dt) {
         if (dt === 'rk') return 'rk';
+        if (dt === 'rka' || dt === 'cva') return 'rka';
         if (dt === 'cvi') return 'cvi';
         if (dt === 'android' || dt === 'a') return 'Android';
         return dt;
@@ -1391,6 +1391,7 @@ export const chatyMixin = {
       if (!value) return '';
       if (chatyIsSystemNoticeId(value)) return '';
       if (/_rk$/i.test(value)) return 'rk';
+      if (/_rka$/i.test(value)) return 'rka';
       if (/_cvi$/i.test(value)) return 'cvi';
       if (/_a$/i.test(value)) return 'Android';
       return '未知设备';
@@ -3640,7 +3641,8 @@ export const chatyBgMixin = {
           verifySSL: false,
           protocolVersion: CHATY_PROTOCOL_VERSION,
           clientVersion: nowVersion,
-          buildCode: buildCode
+          buildCode: buildCode,
+          deviceType: currentDeviceType()
         }) === true;
         if (!nativeStarted) throw new Error('native start returned false');
         this.appendChatyStartupLog('native_start', { native: true, started: true });
@@ -4137,12 +4139,11 @@ export const chatyBgMixin = {
     resolveChatySelfId: function (id) {
       var value = String(id || '').trim();
       if (!value) return value;
-      // 已带设备后缀（_rk/_a/_cvi）则保持原样
-      if (/_rk$/i.test(value) || /_a$/i.test(value) || /_cvi$/i.test(value)) return value;
-      // 服务端返回的纯 MAC：若与本机 MAC 一致，视为本机身份，补 _rk 后缀
+      // 本机 MAC 即使带旧机型后缀，也应按当前包的机型恢复。
       var cfg = this.$chatyBgDbase ? (readChatyConfig(this.$chatyBgDbase) || {}) : {};
       var localMac = normalizeMacAddress(cfg.transportMac || this.transportMac || '');
-      if (localMac && normalizeMacAddress(value) === localMac) return value + '_rk';
+      if (localMac && normalizeMacAddress(stripChatyDeviceSuffix(value)) === localMac) return localMac + chatyDeviceSuffix();
+      if (/_(rk|rka|a|cvi)$/i.test(value)) return value;
       return value;
     },
 
@@ -4150,6 +4151,7 @@ export const chatyBgMixin = {
       var dt = String(deviceType || '').trim().toLowerCase();
       if (dt) {
         if (dt === 'rk') return 'rk';
+        if (dt === 'rka' || dt === 'cva') return 'rka';
         if (dt === 'cvi') return 'cvi';
         if (dt === 'android' || dt === 'a') return 'Android';
         return dt;
@@ -4158,6 +4160,7 @@ export const chatyBgMixin = {
       if (!value) return '';
       if (chatyIsSystemNoticeId(value)) return '';
       if (/_rk$/i.test(value)) return 'rk';
+      if (/_rka$/i.test(value)) return 'rka';
       if (/_cvi$/i.test(value)) return 'cvi';
       if (/_a$/i.test(value)) return 'Android';
       return '未知设备';
