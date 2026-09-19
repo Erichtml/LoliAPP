@@ -39,3 +39,16 @@ export function isLikelyExpiredImageUrl(url) {
 export function imagePlaceholderText(failed) {
   return failed ? '图片加载失败，点击重试' : '图片加载中…';
 }
+
+// 视频消息里可能带首帧缩略图的字段（按优先级）。QQ 各版本字段名不统一，
+// 列表集中在这里，解析处只按这个顺序取值。
+export const VIDEO_THUMBNAIL_KEYS = Object.freeze(['thumbnail', 'thumb', 'thumbnailUrl', 'thumbUrl', 'cover', 'coverUrl', 'pic']);
+
+// 预览角标：「视频」或「视频 00:12」。
+export function videoDurationLabel(durationMs) {
+  const ms = Number(durationMs) || 0;
+  if (!(ms > 0)) return '视频';
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const pad = (value) => (value < 10 ? '0' : '') + value;
+  return '视频 ' + pad(Math.floor(total / 60)) + ':' + pad(total % 60);
+}

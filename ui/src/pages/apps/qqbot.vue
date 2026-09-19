@@ -236,8 +236,10 @@
                     </div>
 
                     <div v-if="p.type === 'video'" class="msg-video" @click="openVideoViewer(p.src)">
+                      <!-- 首帧缩略图：QQ 的 thumbnail/cover 字段；没有就只显示占位块 -->
+                      <image v-if="p.thumb" class="msg-video-thumb" :src="p.thumb" resize="cover" @error="onMsgImageError(p, m, pi)"></image>
                       <text class="msg-video-play">▶</text>
-                      <text class="msg-video-txt">视频</text>
+                      <text class="msg-video-txt">{{ videoLabelText(p) }}</text>
                     </div>
                   </template>
                 </div>
@@ -682,8 +684,9 @@
                   <text class="msg-forward-action">{{ isLoadingForwardPart(p) ? '...' : '查看' }}</text>
                 </div>
                 <div v-if="p.type === 'video'" class="msg-video" @click="openVideoViewer(p.src)">
+                  <image v-if="p.thumb" class="msg-video-thumb" :src="p.thumb" resize="cover" @error="onMsgImageError(p, item, pi, 'fwd_' + index)"></image>
                   <text class="msg-video-play">▶</text>
-                  <text class="msg-video-txt">视频</text>
+                  <text class="msg-video-txt">{{ videoLabelText(p) }}</text>
                 </div>
               </template>
             </div>
@@ -3982,9 +3985,10 @@ export default {
 .msg-forward-title { color: #f3f4f6; font-size: 14px; font-weight: 600; lines: 1; text-overflow: ellipsis; }
 .msg-forward-meta { color: #aeb4bd; font-size: 11px; margin-top: 4px; lines: 2; text-overflow: ellipsis; }
 .msg-forward-action { color: #7dd3fc; font-size: 13px; font-weight: 600; margin-left: 12px; }
-.msg-video { flex-direction: row; align-items: center; height: 40px; border-radius: 10px; padding-left: 12px; padding-right: 12px; margin-top: 6px; margin-bottom: 6px; background-color: rgba(255,255,255,0.10); }
-.msg-video-play { color: #ffffff; font-size: 16px; margin-right: 8px; }
-.msg-video-txt { color: #f3f4f6; font-size: 14px; font-weight: 600; }
+.msg-video { flex-direction: row; align-items: center; justify-content: center; height: 110px; width: 160px; border-radius: 10px; margin-top: 6px; margin-bottom: 6px; background-color: rgba(255,255,255,0.10); position: relative; overflow: hidden; }
+.msg-video-thumb { position: absolute; top: 0; left: 0; width: 160px; height: 110px; }
+.msg-video-play { color: #ffffff; font-size: 22px; margin-right: 8px; }
+.msg-video-txt { color: #f3f4f6; font-size: 12px; font-weight: 600; }
 .meme-picker-tabs { flex-direction: row; align-items: center; margin-bottom: 12px; }
 .meme-tab { padding-left: 12px; padding-right: 12px; height: 30px; border-radius: 8px; justify-content: center; align-items: center; background-color: #2c3036; margin-right: 8px; }
 .meme-tab-active { background-color: #2f6fe4; }

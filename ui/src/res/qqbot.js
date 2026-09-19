@@ -18,6 +18,8 @@ import {
   withRetryToken,
   isLikelyExpiredImageUrl,
   imagePlaceholderText,
+  VIDEO_THUMBNAIL_KEYS,
+  videoDurationLabel,
 } from './qq-media.js';
 import {
   atDisplayName,
@@ -192,6 +194,12 @@ function qqCreateMediaPart(type, data) {
     result.name = qqString(qqFirstValue(raw, ['name', 'file_name', 'filename']) || '语音消息');
     result.durationMs = Number(qqFirstValue(raw, ['duration_ms', 'durationMs', 'duration', 'time'])) || 0;
     if (result.durationMs > 0 && result.durationMs < 1000) result.durationMs *= 1000;
+  }
+  if (type === 'video') {
+    // 视频消息的缩略图字段：QQ 通常给 thumbnail/cover，没有缩略图就只能显示占位块。
+    var thumb = qqSafeMediaUrl(qqFirstValue(raw, VIDEO_THUMBNAIL_KEYS));
+    if (thumb) result.thumb = thumb;
+    result.durationMs = Number(qqFirstValue(raw, ['duration_ms', 'durationMs', 'duration'])) || 0;
   }
   return result;
 }
@@ -3993,6 +4001,11 @@ export const qqbotMixin = {
 
     recallChipText: function (message) {
       return recallLabel(message);
+    },
+
+    // 视频预览角标：有缩略图就显示首帧，时长以「视频 00:12」形式标出。
+    videoLabelText: function (part) {
+      return videoDurationLabel(part && part.durationMs);
     },
 
     fmtTime: function (ts) {
