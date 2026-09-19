@@ -916,6 +916,13 @@ export function createAccountClient({ fetchModule, baseUrl, token = '', deviceTo
     accountMe: () => call('/api/v1/account/me'),
     instanceStatus: () => call('/api/v1/instances/status'),
     deployInstance: () => call('/api/v1/instances/deploy', { method: 'POST', body: {}, timeout: 60 }),
+    // 自有 NapCat 通道（spec §6）：一个账号一条；反向模式的明文 token 只在创建/重配时返回一次。
+    customChannel: () => call('/api/v1/channels/custom'),
+    createCustomChannel: (input) => call('/api/v1/channels/custom', { method: 'POST', body: input || {}, timeout: 40 }),
+    verifyCustomChannel: (input) => call('/api/v1/channels/custom/verify', { method: 'POST', body: input || {}, timeout: 40 }),
+    deleteCustomChannel: (channelId) => call(`/api/v1/channels/custom/${encodeURIComponent(String(channelId || ''))}`, { method: 'DELETE' }),
+    // 「新版代码」权益（spec §8）。
+    entitlements: () => call('/api/v1/entitlements', { timeout: 20 }),
     paymentProducts: () => call('/api/v1/payment/products'),
     createOrder: (productId, type = 'wxpay') => call('/api/v1/account/orders', { method: 'POST', body: { productId, type }, timeout: 40 }),
     refreshOrder: (orderId) => call(`/api/v1/payment/orders/${encodeURIComponent(String(orderId || ''))}/refresh`, { timeout: 30 }),
