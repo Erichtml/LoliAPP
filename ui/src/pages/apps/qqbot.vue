@@ -1129,6 +1129,9 @@ export default {
         if (accountModules.Dbase) self.$qqDbase = accountModules.Dbase;
         if (accountModules.Fetch) { self.$qqFetch = accountModules.Fetch; self.Fetch = accountModules.Fetch; }
       }
+      // 账号作用域必须在这里建立：上面这一行才把 $qqDbase 换成真正的 Falcon 存储，
+      // 早于它做隔离会被整个丢掉（2026-09-20 真机实测：隔离与迁移都没生效）。
+      self.initAccountScope();
       // 兜底：宿主 WebSocket 构造器只挂在原始 bridge 的 Fetch 模块上。
       if (self.$qqFetch && !self.$qqFetch.WebSocket) {
         var rawFetchModule = M && M.Fetch;

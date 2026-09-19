@@ -45,7 +45,7 @@ export function scopedStoreKey(key, qqUin) {
 export function createAccountScopedStore(dbase, qqUin) {
   if (!dbase || typeof dbase.read !== 'function' || typeof dbase.write !== 'function' || !qqUin) return dbase;
   const prefix = accountStorePrefix(qqUin);
-  return {
+  const store = {
     read(key) { return dbase.read(scopedStoreKey(key, qqUin)); },
     write(key, value) { return dbase.write(scopedStoreKey(key, qqUin), value); },
     keys() {
@@ -57,6 +57,12 @@ export function createAccountScopedStore(dbase, qqUin) {
       return mine.concat(global);
     },
   };
+  // 标记：重复 initAccountScope 时用来识别「已经包过了」，避免套娃；
+  // __bixiaInner 方便切回原始句柄（页面可能重新赋值 $qqDbase）。
+  Object.defineProperty(store, '__bixiaAccountScoped', { value: true, enumerable: false });
+  Object.defineProperty(store, '__bixiaAccountQq', { value: String(qqUin), enumerable: false });
+  Object.defineProperty(store, '__bixiaInner', { value: dbase, enumerable: false });
+  return store;
 }
 
 // ---- 账号登记表 ----

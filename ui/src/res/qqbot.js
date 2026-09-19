@@ -4114,7 +4114,15 @@ export const qqbotMixin = {
     // 一支笔可以登录多个 QQ：所有按账号的数据加 acct_<qq>_ 前缀，
     // 设备身份/令牌/账号表这类全局键保持共享。
     initAccountScope: function () {
-      var raw = this.$qqRawDbase || this.$qqDbase;
+      var current = this.$qqDbase;
+      // 幂等：已经包过（含切账号时新包的）就不再套一层
+      if (current && current.__bixiaAccountScoped) {
+        this.$qqRawDbase = current.__bixiaInner || this.$qqRawDbase;
+        return true;
+      }
+      // 关键：每次页面把 $qqDbase 换成真正的 Falcon 存储后都要重跑本函数，
+      // 否则隔离会落在旧句柄上被丢掉（2026-09-20 真机实测过这个坑）。
+      var raw = current || this.$qqRawDbase;
       if (!raw || typeof raw.read !== 'function') return false;
       this.$qqRawDbase = raw;
       var session = readStored(raw, ACCOUNT_SESSION_KEY) || {};
