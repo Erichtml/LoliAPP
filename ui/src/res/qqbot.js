@@ -912,6 +912,11 @@ export const qqbotMixin = {
       textExpanded: {},
       // 跳号对账：「部分消息可能未同步，下拉重试」
       syncGapWarning: '',
+      // 阶段 5 D1/D2：关闭会话（本地隐藏）与群工具展示
+      hiddenChats: [],
+      groupSignText: '',
+      groupNoticeText: '',
+      groupEssenceText: '',
       _wsPollMs: 0,
       _wsIdleTicks: 0
     };
@@ -1025,6 +1030,7 @@ export const qqbotMixin = {
       this.loadSettings();
       this.loadAllChatsFromDB();
       this.loadAddRequestsFromDB();
+      this.loadHiddenChats();
     },
 
     initDatabase: function () {
@@ -3119,7 +3125,10 @@ export const qqbotMixin = {
       });
     },
 
-    memberOp: function (action, params, okText) {
+    // 通用 OneBot 调用（复用 memberop 回包通道）：
+    // 传 onResult 时由调用方自己展示结果（读类接口：群公告/精华），
+    // 不传则沿用「成功 toast + 刷新群成员」的写操作行为。
+    memberOp: function (action, params, okText, onResult) {
       if (!this.wsConnected && !this.backgroundMode) { if (this.toast) this.toast('当前未连接'); return; }
       if (this.memberOpBusy) return;
       this.memberOpBusy = true;
@@ -3131,10 +3140,12 @@ export const qqbotMixin = {
       this._memberOpTimer = setTimeout(function () {
         self._memberOpTimer = null;
         self.memberOpBusy = false;
+        self._memberOpCallback = null;
         if (self.toast) self.toast('操作超时，请重试');
       }, 10000);
       this._memberOpEcho = echo;
       this._memberOpOkText = okText || '操作成功';
+      this._memberOpCallback = typeof onResult === 'function' ? onResult : null;
     },
 
     handleMemberOpResult: function (packet) {
@@ -3142,6 +3153,13 @@ export const qqbotMixin = {
       if (this._memberOpTimer) { clearTimeout(this._memberOpTimer); this._memberOpTimer = null; }
       this._memberOpEcho = '';
       this.memberOpBusy = false;
+      var callback = this._memberOpCallback;
+      this._memberOpCallback = null;
+      if (callback) {
+        // 读类接口：结果怎么展示由调用方决定（成功/失败都要回，不能吞）
+        try { callback(packet); } catch (error) { this._syncDiag('tool_result_error', { message: String((error && error.message) || error) }); }
+        return;
+      }
       if (isOneBotSuccess(packet)) {
         if (this.toast) this.toast(this._memberOpOkText || '操作成功');
         // 名片/头衔变更后刷新缓存里的对应字段（全量刷新太重）
@@ -3643,6 +3661,8 @@ export const qqbotMixin = {
     touchChat: function (type, id, name, lastMsg, lastTime, isSelf) {
       var sid = String(id);
       var isCurrentChat = this.currentChat && String(this.currentChat.id) === sid && this.currentChat.type === type;
+      // 新消息到达时自动恢复被「关闭会话」隐藏的会话（主人要求：关掉的会话来消息要回来）。
+      if (!isSelf) this.restoreHiddenChat(type, sid);
       this.updateChatEntry(type, sid, {
         name: name,
         lastMsg: lastMsg,
@@ -3971,6 +3991,102 @@ export const qqbotMixin = {
       this._setImgState('imgRetry', key, (Number(this.imgRetry && this.imgRetry[key]) || 0) + 1);
     },
 
+    // ===== 阶段 5 D1/D2：会话与群工具 =====
+    // 关闭会话（本地隐藏，不动服务端数据；新消息到达自动恢复）
+    isChatHidden: function (type, id) {
+      var key = String(type) + '_' + String(id);
+      return (this.hiddenChats || []).indexOf(key) >= 0;
+    },
+
+    closeCurrentChat: function () {
+      if (!this.currentChat) return;
+      var key = String(this.currentChat.type) + '_' + String(this.currentChat.id);
+      var list = (this.hiddenChats || []).slice();
+      if (list.indexOf(key) < 0) list.push(key);
+      this.hiddenChats = list.slice(-200);
+      this.persistHiddenChats();
+      this.showChatSettings = false;
+      this.toastWithLocal('已关闭会话，收到新消息会自动恢复');
+    },
+
+    restoreHiddenChat: function (type, id) {
+      var key = String(type) + '_' + String(id);
+      var list = (this.hiddenChats || []).filter(function (item) { return item !== key; });
+      if (list.length === (this.hiddenChats || []).length) return;
+      this.hiddenChats = list;
+      this.persistHiddenChats();
+    },
+
+    persistHiddenChats: function () {
+      if (!this.$qqDbase || !this.dbInitialized) return;
+      try { this.$qqDbase.write('ob_hidden_chats', this.hiddenChats || []); } catch (e) {}
+    },
+
+    loadHiddenChats: function () {
+      if (!this.$qqDbase || !this.dbInitialized) return;
+      try {
+        var saved = readStored(this.$qqDbase, 'ob_hidden_chats');
+        this.hiddenChats = Array.isArray(saved) ? saved.filter(function (item) { return typeof item === 'string'; }) : [];
+      } catch (e) { this.hiddenChats = []; }
+    },
+
+    // 拍一拍：群聊 group_poke、私聊 friend_poke
+    pokeCurrentChat: function () {
+      if (!this.currentChat) return;
+      var isGroup = this.currentChat.type === 'group';
+      var params = isGroup
+        ? { group_id: String(this.currentChat.id) }
+        : { user_id: String(this.currentChat.id) };
+      this.memberOp(isGroup ? 'group_poke' : 'friend_poke', params, '已拍一拍');
+    },
+
+    // 群签到：set_group_sign 读取/执行同一入口，群里每天一次
+    signCurrentGroup: function () {
+      if (!this.currentChat || this.currentChat.type !== 'group') { this.toastWithLocal('只有群聊可以签到'); return; }
+      var self = this;
+      this.groupSignText = '正在签到…';
+      this.memberOp('set_group_sign', { group_id: String(this.currentChat.id) }, '签到成功', function (packet) {
+        self.groupSignText = isOneBotSuccess(packet) ? '今日已签到' : ('签到失败：' + ((packet && (packet.wording || packet.message)) || '可能不支持'));
+        if (isOneBotSuccess(packet) && self.toast) self.toast('签到成功');
+      });
+    },
+
+    // 群公告：_get_group_notice（只读展示；发送/删除需要管理员权限，本批不做）
+    loadGroupNotice: function () {
+      if (!this.currentChat || this.currentChat.type !== 'group') return;
+      var self = this;
+      this.groupNoticeText = '正在读取群公告…';
+      this.memberOp('_get_group_notice', { group_id: String(this.currentChat.id) }, '', function (packet) {
+        var list = (packet && packet.data) || [];
+        if (!isOneBotSuccess(packet) || !Array.isArray(list) || !list.length) {
+          self.groupNoticeText = isOneBotSuccess(packet) ? '暂无群公告' : '群公告读取失败';
+          return;
+        }
+        var newest = list[list.length - 1] || {};
+        var text = String(newest.notice || newest.message || '').replace(/\s+/g, ' ').trim();
+        self.groupNoticeText = text ? `（${list.length} 条）` + text.slice(0, 200) : '暂无群公告';
+      });
+    },
+
+    // 群精华：get_essence_msg_list（只读展示）
+    loadGroupEssence: function () {
+      if (!this.currentChat || this.currentChat.type !== 'group') return;
+      var self = this;
+      this.groupEssenceText = '正在读取群精华…';
+      this.memberOp('get_essence_msg_list', { group_id: String(this.currentChat.id) }, '', function (packet) {
+        var list = (packet && packet.data) || [];
+        if (!isOneBotSuccess(packet) || !Array.isArray(list)) { self.groupEssenceText = '群精华读取失败'; return; }
+        if (!list.length) { self.groupEssenceText = '暂无群精华'; return; }
+        var first = list[0] || {};
+        var raw = first.content || first.message || '';
+        var text = typeof raw === 'string' ? raw : '';
+        self.groupEssenceText = `（${list.length} 条）` + (text ? text.replace(/\s+/g, ' ').slice(0, 120) : '（含媒体消息）');
+      });
+    },
+
+    toastWithLocal: function (message) {
+      if (this.toast) this.toast(message);
+    },
     // ---- @ / 引用 / 长句（阶段 4 C3）----
     // 群里的 @ 用「群名片 > 群昵称 > 好友昵称 > QQ 号」，之前只看好友列表，
     // 群成员（非好友）会退化成裸 QQ 号，看起来就是「@ 显示不完整」。

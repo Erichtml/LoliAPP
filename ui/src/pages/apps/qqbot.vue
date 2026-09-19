@@ -183,7 +183,8 @@
                     (messageContextMenu.visible && messageContextMenu.msg === m) ? 'bubble-selected' : '',
                     isMessageGroupContinuation(displayedMessages[i + 1], i + 1) ? (m.isSelf ? 'bubble-self-cont' : 'bubble-other-cont') : ''
                   ]"
-                  @click="openMessageMenu($event, m)">
+                  @click="openMessageMenu($event, m)"
+                  @longpress="openMessageMenu($event, m)">
                 
                 <template v-for="(p, pi) in getReplyParts(m)" :key="'reply_'+pi">
                   <div class="msg-reply-box" @click.stop="openReplyPreview(p)">
@@ -425,6 +426,39 @@
             <text class="field-input-txt">{{ groupMembersLoading ? '正在获取成员...' : '查看群成员（角色 / 头衔）' }}</text>
           </div>
         </div>
+        <!-- 阶段 5 D1/D2：互动与群工具 -->
+        <div class="modal-field">
+          <text class="field-label">互动</text>
+          <div class="field-input" @click="pokeCurrentChat">
+            <text class="field-input-txt">拍一拍 {{ currentChat ? currentChat.name : '' }}</text>
+          </div>
+        </div>
+        <div class="modal-field">
+          <text class="field-label">会话</text>
+          <div class="field-input" @click="closeCurrentChat">
+            <text class="field-input-txt">关闭会话（收到新消息自动恢复）</text>
+          </div>
+        </div>
+        <template v-if="currentChat && currentChat.type === 'group'">
+          <div class="modal-field">
+            <text class="field-label">群签到</text>
+            <div class="field-input" @click="signCurrentGroup">
+              <text class="field-input-txt">{{ groupSignText || '点击签到' }}</text>
+            </div>
+          </div>
+          <div class="modal-field">
+            <text class="field-label">群公告</text>
+            <div class="field-input" @click="loadGroupNotice">
+              <text class="field-input-txt">{{ groupNoticeText || '点击读取最新群公告' }}</text>
+            </div>
+          </div>
+          <div class="modal-field">
+            <text class="field-label">群精华</text>
+            <div class="field-input" @click="loadGroupEssence">
+              <text class="field-input-txt">{{ groupEssenceText || '点击读取群精华' }}</text>
+            </div>
+          </div>
+        </template>
         <div class="modal-field">
           <text class="field-label">灵动岛消息提示</text>
           <div class="field-input bg-toggle-row" @click="toggleCurrentChatNotice">
@@ -965,9 +999,14 @@ export default {
       return String(this.searchText || '').trim().length > 0;
     },
     filteredChatList: function () {
+      var self = this;
+      // 「关闭会话」只隐藏会话本身：联系人/群列表里仍能找到它，重新点开会自动恢复。
+      var visible = this.chatList.filter(function (c) {
+        return !(c && typeof self.isChatHidden === 'function' && self.isChatHidden(c.type, c.id));
+      });
       var kw = String(this.searchText || '').trim().toLowerCase();
-      if (!kw) return this.chatList;
-      return this.chatList.filter(function (c) {
+      if (!kw) return visible;
+      return visible.filter(function (c) {
         var name = String((c && c.name) || '').toLowerCase();
         var id = String((c && c.id) || '');
         return name.indexOf(kw) >= 0 || id.indexOf(kw) >= 0;
