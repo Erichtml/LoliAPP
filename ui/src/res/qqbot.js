@@ -32,6 +32,11 @@ import {
   LONG_TEXT_LIMIT,
 } from './qq-text.js';
 import {
+  seqGapInfo,
+  shouldWarnSyncGap,
+  syncGapWarningText,
+} from './qq-seq.js';
+import {
   readCursorKey,
   buildMarkReadRequest,
   locateUnreadStart,
@@ -905,6 +910,8 @@ export const qqbotMixin = {
       imgFailed: {},
       // 长句折叠：{ [msgId#partIndex]: true 表示已展开 }
       textExpanded: {},
+      // 跳号对账：「部分消息可能未同步，下拉重试」
+      syncGapWarning: '',
       _wsPollMs: 0,
       _wsIdleTicks: 0
     };
@@ -2187,7 +2194,22 @@ export const qqbotMixin = {
 
     noteEventSeq: function (evt) {
       var seq = Number((evt && evt.bixia_instance_seq) || 0);
-      if (!seq || seq <= (Number(this._syncSeq) || 0)) return;
+      var last = Number(this._syncSeq) || 0;
+      if (!seq || seq <= last) return;
+      var info = seqGapInfo({ lastSeq: last, seq: seq });
+      if (info.gap) {
+        // 跳号 = 中间有消息没收到。游标必须停在最后一个连续序号上，
+        // 直接推到新序号会让丢的那条永远补不回来（消息遗漏的根因）。
+        this._seqGaps = (Number(this._seqGaps) || 0) + 1;
+        this._syncDiag('seq_gap', { last: last, got: seq, missing: info.missing, count: this._seqGaps });
+        this._histDiag('seq_gap', { path: 'seq' + last, gap: info.missing });
+        if (shouldWarnSyncGap(this._seqGaps)) this.syncGapWarning = syncGapWarningText();
+        // 补拉：从最后一个连续序号发起，把缺的那几条拉回来。
+        this.requestMessageSync();
+        return;
+      }
+      this._seqGaps = 0;
+      this.syncGapWarning = '';
       this._syncSeq = seq;
       this.scheduleSyncCursorSave();
     },

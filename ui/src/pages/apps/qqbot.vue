@@ -135,6 +135,12 @@
               <text class="load-more-txt">{{ unreadProgress }}</text>
             </div>
           </div>
+          <!-- 序号跳号且补拉没补上：明确告诉用户可以下拉重试 -->
+          <div v-if="syncGapWarning" class="load-more-wrap" @click="requestMessageSync">
+            <div class="load-more-btn">
+              <text class="load-more-txt">{{ syncGapWarning }}</text>
+            </div>
+          </div>
           <div v-if="hasMoreMessages" class="load-more-wrap" @click="loadMoreMessages">
             <div class="load-more-btn">
               <text class="load-more-txt">加载更多 ({{ messages.length - displayCount }})</text>
