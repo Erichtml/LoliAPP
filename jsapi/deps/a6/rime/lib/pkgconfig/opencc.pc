@@ -1,0 +1,11 @@
+prefix=/home/skysight/loli/tmp/LoliAPP-merge-staging/work/rime-rka-prefix
+exec_prefix=${prefix}
+libdir=/home/skysight/loli/tmp/LoliAPP-merge-staging/work/rime-rka-prefix/lib
+includedir=/home/skysight/loli/tmp/LoliAPP-merge-staging/work/rime-rka-prefix/include
+
+Name: opencc
+Description: Open Chinese Convert
+Version: 1.1.9
+Requires:
+Libs: -L${libdir} -lopencc
+Cflags: -I${includedir}/opencc

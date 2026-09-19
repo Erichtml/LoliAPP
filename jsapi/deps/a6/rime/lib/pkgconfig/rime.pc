@@ -1,0 +1,12 @@
+prefix=/home/skysight/loli/tmp/LoliAPP-merge-staging/work/rime-rka-prefix
+exec_prefix=/home/skysight/loli/tmp/LoliAPP-merge-staging/work/rime-rka-prefix
+libdir=/home/skysight/loli/tmp/LoliAPP-merge-staging/work/rime-rka-prefix/lib
+includedir=/home/skysight/loli/tmp/LoliAPP-merge-staging/work/rime-rka-prefix/include
+pkgdatadir=/home/skysight/loli/tmp/LoliAPP-merge-staging/work/rime-rka-prefix/share/rime-data
+pluginsdir=/home/skysight/loli/tmp/LoliAPP-merge-staging/work/rime-rka-prefix/lib/rime-plugins
+
+Name: Rime
+Description: Rime Input Method Engine
+Version: 1.16.1
+Cflags: -I${includedir}
+Libs: -L${libdir} -lrime
