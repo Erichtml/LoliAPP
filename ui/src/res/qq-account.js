@@ -234,6 +234,44 @@ export function shouldStartQqLogin({ session = null, identity = null, deviceToke
   return !accountQq || !deviceId || !credential;
 }
 
+// ===== 自有 NapCat 接入：模式选择与配置步进（spec §7）=====
+
+export const MODE_CHOICE_KEY = 'ob_mode_choice';
+export const MODE_CHOICE_OFFICIAL = 'official';
+
+// 入口路由决策：
+//   已有自有通道 → 直接进聊天页（不再问模式）；
+//   用户已经选过「官方服务」或已有官方实例 → 返回空串，交给原有 entry 状态机；
+//   否则先去模式选择页。
+export function decideModeRoute({ hasCustomChannel = false, hasOfficialInstance = false, modeChoice = '' } = {}) {
+  if (hasCustomChannel) return 'apps_qqbot';
+  if (String(modeChoice || '') === MODE_CHOICE_OFFICIAL) return '';
+  if (hasOfficialInstance) return '';
+  return 'apps_qqbot_mode';
+}
+
+// 自有配置页的步进：还没选协议 → 选协议；正向 → 填地址；反向 → 显示我们生成的接入地址。
+export function decideCustomStep({ channel = null, mode = '' } = {}) {
+  const picked = String(mode || '');
+  const kind = String((channel && channel.kind) || '');
+  if (!picked) return kind ? 'ready' : 'pick-mode';
+  if (picked === 'forward') return kind === 'custom-forward' ? 'ready' : 'forward-form';
+  return kind === 'custom-reverse' ? 'ready' : 'reverse-setup';
+}
+
+// 连接失败的服务端错误码 → 面向用户的中文文案（只做兜底，优先用服务端给的 reason）。
+export function describeCustomChannelError(code) {
+  const table = {
+    CUSTOM_WS_UNREACHABLE: '无法连接到该地址，请检查地址、端口与网络',
+    CUSTOM_WS_TOKEN_INVALID: 'NapCat 访问令牌无效，请检查 token',
+    CUSTOM_WS_NOT_ONEBOT: '该地址不是 OneBot 协议，请确认 NapCat 已开启 WebSocket 服务',
+    CUSTOM_CHANNEL_ENDPOINT_REQUIRED: '请先填写 NapCat 的 WebSocket 地址',
+    CUSTOM_CHANNEL_MODE_INVALID: '请选择正向或反向 WebSocket',
+    CUSTOM_CHANNEL_VERIFY_UNSUPPORTED: '反向模式由你的 NapCat 主动连入，填好后会自动显示连通状态',
+  };
+  return table[String(code || '')] || '连接失败，请稍后重试';
+}
+
 // 第三方扫码完成后，服务端才会创建设备；把服务端返回的设备、引导令牌、
 // 账号会话统一落盘，避免登录页和入口页各自猜测响应结构。
 export function persistQqLoginResult(dbase, result = {}, localIdentity = {}, baseUrl = '') {
