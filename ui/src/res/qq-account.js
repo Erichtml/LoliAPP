@@ -253,6 +253,33 @@ export function paymentPayloadOf(order) {
   return '';
 }
 
+// 实例状态人话化：控制面会返回 provisioning / waiting_login / stopped 这类内部状态码，
+// 直接印给用户就是「停了但没说明原因」。入口/部署/账号面板统一走这里，避免各页各写一份。
+export const INSTANCE_STATE_TEXTS = Object.freeze({
+  not_deployed: '还没有准备 QQ 运行环境',
+  provisioning: '正在创建 QQ 运行环境',
+  starting: '正在准备 QQ 运行环境',
+  running: 'QQ 运行环境已就绪',
+  ready: 'QQ 运行环境已就绪',
+  waiting_qr: '正在准备登录二维码',
+  waiting_login: '等待使用手机 QQ 扫码登录',
+  waiting_scan: '请使用手机 QQ 扫描二维码',
+  logged_in: 'QQ 已登录',
+  expired: '二维码已过期，正在换一张',
+  stopped: 'QQ 运行环境已暂停',
+  failed: '准备 QQ 运行环境失败',
+  deleting: '正在清理 QQ 运行环境',
+});
+
+export function describeInstanceState(instance) {
+  if (!instance || !instance.id) return '还没有准备 QQ 运行环境，请先完成部署';
+  if (instance.isLogin === true) return 'QQ 已登录';
+  if (instance.matchesAccount === false) return 'QQ 不一致：当前登录的 QQ 与账号不是同一个，请用账号 QQ 重新扫码';
+  if (instance.isOffline === true) return 'QQ 已掉线，正在等待重新登录';
+  const key = String(instance.state || instance.status || '');
+  return INSTANCE_STATE_TEXTS[key] || '正在准备 QQ 运行环境，请稍候（可点「重新检查」）';
+}
+
 // 入口只在确实有账号会话和设备上下文时继续；首次打开不创建服务端设备。
 // 会话 Token 可以在设备 Token 尚未因购买激活时作为账号侧凭证使用。
 export function shouldStartQqLogin({ session = null, identity = null, deviceToken = '', bootstrapToken = '' } = {}) {

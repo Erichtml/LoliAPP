@@ -88,6 +88,7 @@ import {
   createAccountClient,
   formatExpireText,
   flushStored,
+  describeInstanceState,
   loadHostModules,
   readStored,
   rememberInstance,
@@ -206,7 +207,8 @@ export default {
           writeConnectionConfig(this.Dbase, { baseUrl: this.baseUrl, instanceId: instance.id, deviceToken: credentialText(readStored(this.Dbase, DEVICE_TOKEN_KEY)) || credentialText((readStored(this.Dbase, ACCOUNT_SESSION_KEY) || {}).sessionToken) });
           this.notifyChatReconnect();
         } else {
-          this.instanceText = instance.state ? ('实例状态：' + instance.state) : ('实例状态：' + (instance.status || '未知'));
+          // 不再直接印 provisioning / stopped 这类内部状态码。
+          this.instanceText = describeInstanceState(instance);
         }
       } catch (error) {
         this.notice = error && error.message ? error.message : '账号信息读取失败';

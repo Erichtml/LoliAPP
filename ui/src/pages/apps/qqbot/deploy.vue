@@ -34,6 +34,7 @@ import {
   DEVICE_IDENTITY_KEY,
   DEVICE_TOKEN_KEY,
   createAccountClient,
+  describeInstanceState,
   loadHostModules,
   readStored,
   rememberInstance,
@@ -94,7 +95,9 @@ export default {
       // 同样可用（client() 本身就是 sessionToken 优先）。原来的守卫只看设备令牌，
       // 导致首次部署一进页就报「设备尚未登记」，用户必须手点按钮才能绕过。
       if (!this.deviceId || !(this.credential() || String(session.sessionToken || ''))) {
-        this.statusText = '设备尚未登记，请返回重试';
+        // 原来的文案「设备尚未登记」是口径 #2 之前的说法：现在不登记设备，
+        // 真实原因是本地凭据缺失，必须让用户知道下一步是回上一页重新登录。
+        this.statusText = '本地登录凭据缺失，请返回上一页重新登录后再来部署';
         return;
       }
       this.deploy();
@@ -143,9 +146,10 @@ export default {
       } else if (state === 'starting') {
         this.statusText = '正在准备 QQ 运行环境…';
       } else if (state === 'failed') {
-        this.statusText = '准备失败：' + (instance.loginError || '请点重试');
+        this.statusText = '准备失败：' + (instance.loginError || '请点「重新检查」再试一次');
       } else {
-        this.statusText = '实例状态：' + (instance.status || state || '未知');
+        // 不再把 provisioning / stopped 这类内部状态码直接印给用户。
+        this.statusText = describeInstanceState(instance);
       }
       this.paintQr(instance.qrcode);
     },
