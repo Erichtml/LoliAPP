@@ -19,6 +19,7 @@ import {
   pickActiveAccount,
   createAccountScopedStore,
   migrateLegacyStoreToAccount,
+  accountStorePrefix,
   ACCOUNT_SCOPED_STATE_KEYS,
 } from './qq-multi-account.js';
 import {
@@ -931,6 +932,8 @@ export const qqbotMixin = {
       activeAccountQq: '',
       // 阶段 5 D2：语音能力探测结果
       voiceCapableText: '',
+      // 阶段 5 D3：宿主不支持枚举键时置 true（此时退回单账号行为，不做隔离）
+      accountScopeBlocked: false,
       _wsPollMs: 0,
       _wsIdleTicks: 0
     };
@@ -4129,6 +4132,22 @@ export const qqbotMixin = {
       var active = pickActiveAccount(raw);
       var useQq = qqUin || String((active && active.qqUin) || '');
       if (!useQq) return false;
+      // 安全闸：宿主不支持 keys() 时无法枚举旧键、也无法确认迁移结果。
+      // 这时**不能**切到前缀存储——读不到旧键会让用户以为聊天历史丢了。
+      // 宁可不做隔离（退回原来的单账号行为），也不能拿用户数据冒险。
+      var canEnumerate = typeof raw.keys === 'function';
+      var hasScopedData = false;
+      if (canEnumerate) {
+        try {
+          hasScopedData = raw.keys().some(function (item) { return String(item).indexOf(accountStorePrefix(useQq)) === 0; });
+        } catch (e) { hasScopedData = false; }
+      }
+      if (!canEnumerate && !hasScopedData) {
+        this.$qqDbase = raw;
+        this.accountScopeBlocked = true;
+        this._storeDiag('account_scope_skipped', { reason: 'keys_unavailable' });
+        return false;
+      }
       this.$qqDbase = createAccountScopedStore(raw, useQq);
       this.activeAccountQq = useQq;
       return true;
