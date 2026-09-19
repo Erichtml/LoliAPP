@@ -11,6 +11,13 @@ import {
 // 读错形态再写回去会把整段聊天记录冲掉（历史里出现过 144 条 → 3 条），
 // 所有 ob_* 读取统一走 readStored 解析。
 import { readStored, isStoreErrorEnvelope } from './qq-account.js';
+import {
+  readCursorKey,
+  buildMarkReadRequest,
+  locateUnreadStart,
+  formatUnreadProgress,
+  latestMessageId,
+} from './qq-unread.js';
 
 const QQBOT_DB_KEY_POPUP_NOTICE = 'ob_popup_notice_enabled';
 const QQBOT_MESSAGE_SCHEMA_VERSION = 2;
@@ -861,6 +868,10 @@ export const qqbotMixin = {
       dbInitialized: false,
       loadingHistory: false,
       historyLoaded: false,
+      // 未读进度提示：「正在加载未读消息，共 x 条，已加载 x 条」；空串表示不显示。
+      unreadProgress: '',
+      unreadTotal: 0,
+      unreadLoaded: 0,
 
       backgroundMode: false,
       
@@ -1361,6 +1372,8 @@ export const qqbotMixin = {
           self.messageStore[chatType + '_' + chatId] = arr;
           self.messages = arr;
         }
+        // 本地补齐后重算未读进度：全部到位就自动收起提示行。
+        if (typeof self.updateUnreadProgress === 'function') self.updateUnreadProgress();
       }).catch(function () {});
     },
 
@@ -3598,6 +3611,65 @@ export const qqbotMixin = {
       this.saveChatListToDB();
     },
 
+    // ---- 离线未读（阶段 4 C1）----
+    // 本地已读游标：只记「读到哪条消息」，用于算未读条数与进度；
+    // 读失败一律当「没有游标」，绝不当成空列表（历史上写短聊天记录就是这么来的）。
+    readCursorFor: function (type, id) {
+      if (!this.$qqDbase) return '';
+      try {
+        var stored = readStored(this.$qqDbase, readCursorKey(type, id));
+        if (typeof stored === 'string') return stored;
+        if (stored && typeof stored === 'object') return String(stored.messageId || '');
+        return '';
+      } catch (e) { return ''; }
+    },
+
+    saveReadCursor: function (type, id, messageId) {
+      if (!this.$qqDbase || !this.dbInitialized) return;
+      var mid = String(messageId || '');
+      if (!mid) return;
+      try { this.$qqDbase.write(readCursorKey(type, id), { messageId: mid, updatedAt: Date.now() }); } catch (e) {}
+    },
+
+    // 只加载未读：按游标算出未读条数并显示进度；返回未读起点下标。
+    beginUnreadLoad: function (type, id, messages) {
+      var info = locateUnreadStart(messages, this.readCursorFor(type, id));
+      this.unreadTotal = info.total;
+      this.unreadLoaded = info.known ? 0 : info.total;
+      this._unreadStartIndex = info.index;
+      this.unreadProgress = formatUnreadProgress(this.unreadLoaded, this.unreadTotal);
+      return info;
+    },
+
+    finishUnreadLoad: function (loaded) {
+      this.unreadLoaded = Number(loaded) || 0;
+      this.unreadProgress = formatUnreadProgress(this.unreadLoaded, this.unreadTotal);
+    },
+
+    // 按当前消息列表现算「已加载多少条未读」，全部到位就把进度行收起来。
+    updateUnreadProgress: function () {
+      if (!Number(this.unreadTotal)) { this.unreadProgress = ''; return; }
+      var start = Number(this._unreadStartIndex) || 0;
+      var list = Array.isArray(this.messages) ? this.messages.slice(start) : [];
+      this.finishUnreadLoad(list.filter(function (item) { return !item || item.isSelf !== true; }).length);
+    },
+
+    // 把「已读」同步给 QQ：本地清了不算真已读，手机 QQ 上的红点也要消。
+    // 回执是尽力而为：失败只留诊断，不阻塞阅读（下次进会话再补）。
+    markChatReadOnServer: function (type, id, messageId) {
+      var sid = String(id);
+      var lastId = String(messageId || '') || latestMessageId(this.messages);
+      this.saveReadCursor(type, sid, lastId);
+      var request = buildMarkReadRequest({ chatType: type, chatId: sid, messageId: lastId });
+      if (!request) return false;
+      if (!this.wsConnected) return false;
+      try {
+        var sent = this.wsSend({ action: request.action, params: request.params, echo: 'markread_' + (++this.echoCounter) });
+        if (!sent) this._syncDiag('mark_read_unsent', { action: request.action });
+        return Boolean(sent);
+      } catch (e) { return false; }
+    },
+
     selectChat: function (chat) {
       var sid = String(chat.id);
       var type = chat.type;
@@ -3613,7 +3685,16 @@ export const qqbotMixin = {
       this.hydrateChatMessagesThenReload(type, sid);
       this._syncDiag('open', { ms: Date.now() - openT0, n: this.messages ? this.messages.length : 0 });
       try {
+        // 先按本地已读游标算出未读条数与起点，再清未读：顺序反了就算不出「共 x 条」。
+        var unreadInfo = this.beginUnreadLoad(type, sid, this.messages);
         this.clearUnread(type, sid);
+        // 真已读回执：本地清零不算数，要让 QQ 侧也标已读。
+        this.markChatReadOnServer(type, sid, (this.messages && this.messages.length) ? latestMessageId(this.messages) : '');
+        if (unreadInfo && unreadInfo.total > 0 && unreadInfo.index > 0) {
+          // 只加载未读：把渲染窗口扩到刚好覆盖未读起点，不多取更早的消息。
+          var needCount = (this.messages ? this.messages.length : 0) - unreadInfo.index;
+          if (needCount > this.displayCount) this.displayCount = needCount;
+        }
         // 主动补齐：每个会话每次前台会话补一次最新记录，堵断连窗口漏掉的消息
         var bkey = type + '_' + sid;
         this.historyNoMore = !!this._histExhausted[bkey];

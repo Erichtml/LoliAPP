@@ -129,6 +129,12 @@
     <div class="chat-zone">
       <div v-if="currentChat" class="chat-main">
         <scroller class="msg-scroll" ref="msgScroller">
+          <!-- 离线补收时的未读进度：进会话先按本地已读游标算「共 x 条」，随加载推进 -->
+          <div v-if="unreadProgress" class="load-more-wrap">
+            <div class="load-more-btn">
+              <text class="load-more-txt">{{ unreadProgress }}</text>
+            </div>
+          </div>
           <div v-if="hasMoreMessages" class="load-more-wrap" @click="loadMoreMessages">
             <div class="load-more-btn">
               <text class="load-more-txt">加载更多 ({{ messages.length - displayCount }})</text>
