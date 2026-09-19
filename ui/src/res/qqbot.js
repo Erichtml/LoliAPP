@@ -20,6 +20,14 @@ import {
   imagePlaceholderText,
 } from './qq-media.js';
 import {
+  atDisplayName,
+  replyPreviewText,
+  shouldCollapseText,
+  collapseLongText,
+  textClampStyle,
+  LONG_TEXT_LIMIT,
+} from './qq-text.js';
+import {
   readCursorKey,
   buildMarkReadRequest,
   locateUnreadStart,
@@ -888,6 +896,8 @@ export const qqbotMixin = {
       // 图片容错状态：{ [msgId#partIndex]: 已重试次数 } / { ...: true 表示已放弃 }
       imgRetry: {},
       imgFailed: {},
+      // 长句折叠：{ [msgId#partIndex]: true 表示已展开 }
+      textExpanded: {},
       _wsPollMs: 0,
       _wsIdleTicks: 0
     };
@@ -3931,6 +3941,51 @@ export const qqbotMixin = {
       var key = this._imgKey(message, partIndex, scope);
       this._setImgState('imgFailed', key, false);
       this._setImgState('imgRetry', key, (Number(this.imgRetry && this.imgRetry[key]) || 0) + 1);
+    },
+
+    // ---- @ / 引用 / 长句（阶段 4 C3）----
+    // 群里的 @ 用「群名片 > 群昵称 > 好友昵称 > QQ 号」，之前只看好友列表，
+    // 群成员（非好友）会退化成裸 QQ 号，看起来就是「@ 显示不完整」。
+    groupMemberNameOf: function (groupId, userId) {
+      var list = (this.groupMembers && this.groupMembers[String(groupId || '')]) || [];
+      for (var i = 0; i < list.length; i++) {
+        var item = list[i] || {};
+        if (String(item.user_id || '') !== String(userId || '')) continue;
+        return String(item.card || item.nickname || '');
+      }
+      return '';
+    },
+
+    atNameOf: function (part) {
+      var qq = part && part.qq;
+      var memberName = '';
+      if (this.currentChat && this.currentChat.type === 'group') memberName = this.groupMemberNameOf(this.currentChat.id, qq);
+      return atDisplayName({ name: part && part.name, qq: qq, memberName: memberName });
+    },
+
+    // 引用摘要：单行 + 截断；原文拿不到时给出说明而不是空白框。
+    replyTextOf: function (full) {
+      return replyPreviewText(full);
+    },
+
+    isTextExpanded: function (message, partIndex) {
+      return Boolean(this.textExpanded && this.textExpanded[this._imgKey(message, partIndex)]);
+    },
+
+    isTextCollapsible: function (part) {
+      return shouldCollapseText(part && part.text);
+    },
+
+    displayTextOf: function (part, message, partIndex) {
+      return collapseLongText(part && part.text, { expanded: this.isTextExpanded(message, partIndex) });
+    },
+
+    textClampStyleOf: function (part, message, partIndex) {
+      return textClampStyle(this.isTextCollapsible(part) && !this.isTextExpanded(message, partIndex));
+    },
+
+    toggleTextExpand: function (part, message, partIndex) {
+      this._setImgState('textExpanded', this._imgKey(message, partIndex), !this.isTextExpanded(message, partIndex));
     },
 
     fmtTime: function (ts) {

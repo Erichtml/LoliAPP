@@ -187,8 +187,11 @@
 
                 <div v-if="getBodyParts(m).length > 0" class="msg-bubble-body">
                   <template v-for="(p, pi) in getBodyParts(m)" :key="'body_'+pi">
-                    <text v-if="p.type === 'at'" class="msg-at-txt">@{{ p.name || getAtName(p.qq) }} </text>
-                    <text v-if="p.type === 'text'" :class="['msg-text', m.isSelf ? 'msg-text-self' : 'msg-text-other']">{{ p.text }}</text>
+                    <text v-if="p.type === 'at'" class="msg-at-txt">@{{ atNameOf(p) }} </text>
+                    <template v-if="p.type === 'text'">
+                      <text :class="['msg-text', m.isSelf ? 'msg-text-self' : 'msg-text-other']" :style="textClampStyleOf(p, m, pi)">{{ displayTextOf(p, m, pi) }}</text>
+                      <text v-if="isTextCollapsible(p)" class="msg-text-toggle" @click.stop="toggleTextExpand(p, m, pi)">{{ isTextExpanded(m, pi) ? '收起' : '展开全文' }}</text>
+                    </template>
                     <template v-if="p.type === 'image'">
                       <image v-if="!isImageFailed(m, pi)" class="msg-image" :src="displayImageSrc(p, m, pi)" resize="cover" @load="onMsgImageLoaded" @error="onMsgImageError(p, m, pi)" @click="openImageViewer(displayImageSrc(p, m, pi))"></image>
                       <div v-else class="msg-image msg-image-failed" @click="retryImage(p, m, pi)">
@@ -3400,15 +3403,17 @@ export default {
     getAtName: function(qq) {
       if (!qq) return '用户';
       if (String(qq) === 'all') return '全体成员';
-      var name = this.findFriendName(qq);
+      // 群里优先用群名片/群昵称：只看好友列表时，非好友群成员会退化成裸 QQ 号。
+      var memberName = (this.currentChat && this.currentChat.type === 'group') ? this.groupMemberNameOf(this.currentChat.id, qq) : '';
+      var name = memberName || this.findFriendName(qq);
       if (name && name !== String(qq)) return name;
       return qq; // 如果找不到昵称，返回 QQ 号兜底
     },
 
     // ========== 新增：获取被回复消息的真实内容 ==========
     getReplyText: function(p) {
-      var full = this.resolveReplyFullText(p);
-      return String(full || '').replace(/\r?\n/g, ' ');
+      // 一行摘要 + 超长截断；原文没加载时给说明，不留空白引用框。
+      return this.replyTextOf(this.resolveReplyFullText(p));
     },
     // 稳定渲染 key：新消息到达时 displayedMessages 整体后移，索引 key 会让
     // Vue 把所有行当新节点全量重建；按 msgId/localId 复用旧行（与 chaty 一致）
@@ -3745,7 +3750,8 @@ export default {
 .bubble-image-only { background-color: transparent; border-width: 0px; padding: 0px; }
 .msg-bubble-body { max-width: 100%; flex-direction: row; flex-wrap: wrap; align-items: center; align-self: flex-start; }
 
-.msg-text { color: #f3f4f6; font-size: 15px; line-height: 20px; }
+.msg-text { color: #f3f4f6; font-size: 15px; line-height: 20px; max-width: 100%; flex-wrap: wrap; }
+.msg-text-toggle { margin-top: 2px; color: #0a84ff; font-size: 12px; }
 .msg-text-other { color: #f3f4f6; }
 .msg-text-self { color: #ffffff; }
 
