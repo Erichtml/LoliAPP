@@ -26,7 +26,6 @@
     "apps_qqbot_deploy": "pages/apps/qqbot/deploy.vue",
     "apps_qqbot_mode": "pages/apps/qqbot/mode.vue",
     "apps_qqbot_custom": "pages/apps/qqbot/custom.vue",
-    "apps_qqbot_newcode": "pages/apps/qqbot/newcode.vue",
     "apps_rccws": "pages/apps/rccws.vue",
     "apps_comic": "pages/apps/comic.vue",
     "apps_shop": "pages/apps/shop.vue",

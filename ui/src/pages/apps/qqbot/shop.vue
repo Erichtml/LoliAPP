@@ -8,7 +8,6 @@
       <scroller class="left" scroll-direction="vertical" show-scrollbar="false">
         <text class="member">{{ memberText }}</text>
         <text class="section">选择套餐</text>
-        <text class="status" v-if="focusNotice">{{ focusNotice }}</text>
         <div v-for="product in products" :key="product.id" class="product" @click="select(product)">
           <div class="product-copy">
             <text class="product-name">{{ product.name }}</text>
@@ -52,7 +51,6 @@ import {
   formatExpireText,
   loadHostModules,
   readStored,
-  SHOP_FOCUS_KEY,
   serverBaseUrl,
   toastWith,
   websiteCredential,
@@ -67,7 +65,7 @@ export default {
   data: function () {
     return {
       Fetch: null, Dbase: null, Modal: null,
-      baseUrl: '', products: [], memberText: '正在读取会员状态…', focusNotice: '',
+      baseUrl: '', products: [], memberText: '正在读取会员状态…',
       payingId: '', order: null, payQr: '', payStatus: '', siteQr: '', siteUrl: '',
       timer: null, count: 0, busy: false, done: false,
     };
@@ -79,21 +77,6 @@ export default {
   beforeDestroy: function () { this.stopPoll(); },
   methods: {
     toast: function (msg) { toastWith(this.Modal, msg); },
-    // 从「新版代码」入口进来时把对应套餐置顶并提示一次；提示用完即清，不影响下次进入。
-    applyFocus: function (list) {
-      var focus = '';
-      try { focus = String(readStored(this.Dbase, SHOP_FOCUS_KEY) || ''); } catch (_) {}
-      if (!focus) return list;
-      var items = list.slice();
-      var index = -1;
-      for (var i = 0; i < items.length; i += 1) { if (String(items[i].id) === focus) { index = i; break; } }
-      if (index < 0) return list;
-      var picked = items.splice(index, 1)[0];
-      items.unshift(picked);
-      this.focusNotice = '已为你选中：' + String(picked.name || '新版代码');
-      try { writeStored(this.Dbase, SHOP_FOCUS_KEY, null); } catch (_) {}
-      return items;
-    },
     logout: function () { confirmLogout(this.Modal, function () { clearLocalQqSession(this.Dbase); this.navTo('apps_qqbot_login'); }.bind(this)); },
     money: function (cents) { return (Number(cents || 0) / 100).toFixed(2); },
     goBack: function () { this.stopPoll(); this.navTo('apps_qqbot_entry'); },
@@ -113,7 +96,7 @@ export default {
     async start() {
       var modules = loadHostModules((typeof $falcon !== 'undefined' && $falcon) || resolvePageBridge(this) || this);
       if (!modules || !modules.Fetch) { this.memberText = '宿主网络模块不可用'; return; }
-      if (modules.hydrate) await modules.hydrate([DEVICE_IDENTITY_KEY, DEVICE_TOKEN_KEY, ACCOUNT_SESSION_KEY, 'ob_ws_config', SHOP_FOCUS_KEY, 'ob_shop_products']);
+      if (modules.hydrate) await modules.hydrate([DEVICE_IDENTITY_KEY, DEVICE_TOKEN_KEY, ACCOUNT_SESSION_KEY, 'ob_ws_config', 'ob_shop_products']);
       this.Fetch = modules.Fetch; this.Dbase = modules.Dbase; this.Modal = modules.Modal;
       this.baseUrl = serverBaseUrl(this.Dbase);
       var stored = readStored(this.Dbase, DEVICE_IDENTITY_KEY) || {};
@@ -132,7 +115,7 @@ export default {
       var productPromise = this.client().paymentProducts().then(function (payload) {
         var list = (payload.products || []).filter(function (item) { return item.enabled !== false; });
         if (list.length) {
-          self.products = self.applyFocus(list);
+          self.products = list;
           try { writeStored(self.Dbase, 'ob_shop_products', self.products); } catch (_) {}
         }
       }).catch(function (error) {

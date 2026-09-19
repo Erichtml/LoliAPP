@@ -252,9 +252,6 @@ export const MODE_CHOICE_KEY = 'ob_mode_choice';
 export const MODE_CHOICE_OFFICIAL = 'official';
 // 本地记住「当前用的是自有通道」，让入口页不必为了判断模式多发一次网络请求。
 export const CUSTOM_CHANNEL_KEY = 'ob_custom_channel';
-// 付款页据此把「新版代码」套餐置顶/预选。
-export const SHOP_FOCUS_KEY = 'ob_shop_focus';
-export const SHOP_FOCUS_NEWCODE = 'newcode_monthly';
 
 // 入口路由决策：
 //   已有自有通道 → 直接进聊天页（不再问模式）；
@@ -1003,7 +1000,6 @@ export function createAccountClient({ fetchModule, baseUrl, token = '', deviceTo
     verifyCustomChannel: (input) => call('/api/v1/channels/custom/verify', { method: 'POST', body: input || {}, timeout: 40 }),
     deleteCustomChannel: (channelId) => call('/api/v1/channels/custom/' + encodeURIComponent(String(channelId || '')), { method: 'DELETE' }),
     // 「新版代码」权益（spec §8）。
-    entitlements: () => call('/api/v1/entitlements', { timeout: 20 }),
     paymentProducts: () => call('/api/v1/payment/products'),
     createOrder: (productId, type = 'wxpay') => call('/api/v1/account/orders', { method: 'POST', body: { productId, type }, timeout: 40 }),
     refreshOrder: (orderId) => call(`/api/v1/payment/orders/${encodeURIComponent(String(orderId || ''))}/refresh`, { timeout: 30 }),

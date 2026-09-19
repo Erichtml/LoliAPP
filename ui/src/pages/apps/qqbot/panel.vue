@@ -33,7 +33,6 @@
           <div class="form-btn" @click="openRoute('apps_qqbot_deploy')"><text class="form-btn-txt">准备 QQ 运行环境</text></div>
           <div class="form-btn" @click="openRoute('apps_qqbot_shop')"><text class="form-btn-txt">购买 / 续费会员</text></div>
           <div class="form-btn" @click="openRoute('apps_qqbot_custom')"><text class="form-btn-txt">自有接入管理</text></div>
-          <div class="form-btn" @click="openNewcode"><text class="form-btn-txt">开通新版代码</text></div>
         </div>
       </div>
 
@@ -86,8 +85,6 @@ import {
   ACCOUNT_SESSION_KEY,
   CUSTOM_CHANNEL_KEY,
   DEVICE_TOKEN_KEY,
-  SHOP_FOCUS_KEY,
-  SHOP_FOCUS_NEWCODE,
   createAccountClient,
   formatExpireText,
   flushStored,
@@ -164,19 +161,6 @@ export default {
     goBack: function () {
       if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.navBack === 'function') { try { $falcon.navBack(); return; } catch (_) {} }
       this.openRoute('apps_qqbot');
-    },
-    // 开通「新版代码」：记下要聚焦的套餐，复用现有付款页。
-    // 付款页 hydrate 读这个标记，必须先等写入落盘再跳转。
-    openNewcode: function () {
-      var self = this;
-      try {
-        if (!this.Dbase) {
-          var modules = loadHostModules(this) || loadHostModules((typeof $falcon !== 'undefined' && $falcon) || this);
-          if (modules) this.Dbase = modules.Dbase;
-        }
-        writeStored(this.Dbase, SHOP_FOCUS_KEY, SHOP_FOCUS_NEWCODE);
-      } catch (_) {}
-      flushStored(this.Dbase).then(function () { self.openRoute('apps_qqbot_shop'); });
     },
     openRoute: function (route) {      try {
         if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.navTo === 'function') { $falcon.navTo(route, { from: 'apps_qqbot_panel' }); return true; }
