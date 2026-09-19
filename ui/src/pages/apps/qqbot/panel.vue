@@ -23,6 +23,7 @@
           <div class="info-row"><text class="info-label">账号 QQ</text><text class="info-value">{{ accountQq || '未登录' }}</text></div>
           <div class="info-row"><text class="info-label">会员到期</text><text class="info-value">{{ expireText }}</text></div>
           <div class="info-row"><text class="info-label">实例状态</text><text class="info-value">{{ instanceText }}</text></div>
+          <div class="info-row"><text class="info-label">接入方式</text><text class="info-value">{{ accessText }}</text></div>
           <div class="info-row"><text class="info-label">服务器</text><text class="info-value">{{ baseUrl }}</text></div>
         </div>
         <text class="notice" v-if="notice">{{ notice }}</text>
@@ -31,6 +32,8 @@
           <div class="form-btn" @click="openRoute('apps_qqbot_login')"><text class="form-btn-txt">重新扫码登录</text></div>
           <div class="form-btn" @click="openRoute('apps_qqbot_deploy')"><text class="form-btn-txt">准备 QQ 运行环境</text></div>
           <div class="form-btn" @click="openRoute('apps_qqbot_shop')"><text class="form-btn-txt">购买 / 续费会员</text></div>
+          <div class="form-btn" @click="openRoute('apps_qqbot_custom')"><text class="form-btn-txt">自有接入管理</text></div>
+          <div class="form-btn" @click="openNewcode"><text class="form-btn-txt">开通新版代码</text></div>
         </div>
       </div>
 
@@ -81,7 +84,10 @@
 import { openKeyboard } from '../../../res/base.js';
 import {
   ACCOUNT_SESSION_KEY,
+  CUSTOM_CHANNEL_KEY,
   DEVICE_TOKEN_KEY,
+  SHOP_FOCUS_KEY,
+  SHOP_FOCUS_NEWCODE,
   createAccountClient,
   formatExpireText,
   loadHostModules,
@@ -94,6 +100,7 @@ import {
   credentialText,
   writeAccountSession,
   writeConnectionConfig,
+  writeStored,
 } from '../../../res/qq-account.js';
 
 export default {
@@ -103,6 +110,7 @@ export default {
       tab: 'account',
       Fetch: null, Dbase: null, Modal: null,
       baseUrl: '', accountQq: '', expireText: '未开通', instanceText: '未准备', notice: '',
+      accessText: '官方服务',
       orders: [], invoices: [],
       invoice: { type: 'personal', title: '', taxNo: '', email: '' },
       busy: false,
@@ -113,8 +121,9 @@ export default {
     setTimeout(async function () {
         var modules = loadHostModules((typeof $falcon !== 'undefined' && $falcon) || resolvePageBridge(self) || self);
       if (modules) { self.Fetch = modules.Fetch; self.Dbase = modules.Dbase; self.Modal = modules.Modal; }
-      if (modules && modules.hydrate) await modules.hydrate(['ob_qqbot_device_identity', DEVICE_TOKEN_KEY, ACCOUNT_SESSION_KEY, 'ob_ws_config']);
+      if (modules && modules.hydrate) await modules.hydrate(['ob_qqbot_device_identity', DEVICE_TOKEN_KEY, ACCOUNT_SESSION_KEY, 'ob_ws_config', CUSTOM_CHANNEL_KEY]);
       self.baseUrl = serverBaseUrl(self.Dbase);
+      self.accessText = readStored(self.Dbase, CUSTOM_CHANNEL_KEY) ? '自有 NapCat' : '官方服务';
       self.refreshAccount();
       self.loadOrders();
       self.loadInvoices();
@@ -155,8 +164,12 @@ export default {
       if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.navBack === 'function') { try { $falcon.navBack(); return; } catch (_) {} }
       this.openRoute('apps_qqbot');
     },
-    openRoute: function (route) {
-      try {
+    // 开通「新版代码」：记下要聚焦的套餐，复用现有付款页。
+    openNewcode: function () {
+      try { if (this.Dbase) writeStored(this.Dbase, SHOP_FOCUS_KEY, SHOP_FOCUS_NEWCODE); } catch (_) {}
+      this.openRoute('apps_qqbot_shop');
+    },
+    openRoute: function (route) {      try {
         if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.navTo === 'function') { $falcon.navTo(route, { from: 'apps_qqbot_panel' }); return true; }
       } catch (_) {}
       try {

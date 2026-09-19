@@ -23,10 +23,13 @@
 <script>
 import {
   ACCOUNT_SESSION_KEY,
+  CUSTOM_CHANNEL_KEY,
   DEVICE_IDENTITY_KEY,
   DEVICE_TOKEN_KEY,
+  MODE_CHOICE_KEY,
   createAccountClient,
   decideEntryStep,
+  decideModeRoute,
   describeDecision,
   describeEntryState,
   formatExpireText,
@@ -95,6 +98,14 @@ export default {
           this.navTo('apps_qqbot_login');
           return;
         }
+        // 接入模式分流（spec §7）：已配好自有接入直接进聊天；选过官方服务的照旧；
+        // 两者都没有（既没自有接入、本地也没有官方实例）时先让用户选模式。
+        var modeRoute = decideModeRoute({
+          hasCustomChannel: Boolean(readStored(this.Dbase, CUSTOM_CHANNEL_KEY)),
+          hasOfficialInstance: Boolean(String(identity.instanceId || '')),
+          modeChoice: readStored(this.Dbase, MODE_CHOICE_KEY),
+        });
+        if (modeRoute) { this.stateText = '请选择接入方式'; this.detailText = ''; this.navTo(modeRoute); return; }
         var deviceId = String(session && session.deviceId || identity.deviceId || '');
         var client = createAccountClient({ fetchModule: this.Fetch, baseUrl: this.baseUrl, deviceToken: credential, token: this.accountToken() });
         // 缓存优先：本地已有账号会话且上次校验没过期时，立刻进聊天页，

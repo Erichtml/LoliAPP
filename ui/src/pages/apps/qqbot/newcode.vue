@@ -18,11 +18,7 @@
 </template>
 
 <script>
-import { loadHostModules, writeStored } from '../../../res/qq-account.js';
-
-// 付款页据此把「新版代码」套餐置顶/预选。
-export const SHOP_FOCUS_KEY = 'ob_shop_focus';
-export const SHOP_FOCUS_NEWCODE = 'newcode_monthly';
+import { SHOP_FOCUS_KEY, SHOP_FOCUS_NEWCODE, loadHostModules, writeStored } from '../../../res/qq-account.js';
 
 export default {
   name: 'qqbot_newcode',

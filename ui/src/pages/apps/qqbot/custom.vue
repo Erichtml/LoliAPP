@@ -64,6 +64,7 @@
 import { openKeyboard } from '../../../res/base.js';
 import {
   ACCOUNT_SESSION_KEY,
+  CUSTOM_CHANNEL_KEY,
   createAccountClient,
   decideCustomStep,
   describeCustomChannelError,
@@ -74,6 +75,7 @@ import {
   serverBaseUrl,
   toWebSocketOrigin,
   writeConnectionConfig,
+  writeStored,
 } from '../../../res/qq-account.js';
 
 export default {
@@ -214,6 +216,8 @@ export default {
       if (!channel.id) { this.toast('通道信息不完整，请重试'); return; }
       // 让聊天页按该通道连接：记住实例并写连接参数（与部署页 finish() 同款）。
       try { rememberInstance(this.Dbase, channel.id); } catch (_) {}
+      // 本地标记「当前是自有接入」，入口页据此分流，不必多发一次网络请求。
+      try { writeStored(this.Dbase, CUSTOM_CHANNEL_KEY, channel.id); } catch (_) {}
       try {
         writeConnectionConfig(this.Dbase, {
           baseUrl: this.baseUrl,
@@ -231,6 +235,7 @@ export default {
       if (!channel.id) { this.switchMode(); return; }
       try {
         await this.client().deleteCustomChannel(channel.id);
+        try { writeStored(this.Dbase, CUSTOM_CHANNEL_KEY, null); } catch (_) {}
         this.channel = null; this.mode = ''; this.endpoint = ''; this.token = ''; this.issuedToken = ''; this.reverseUrl = '';
         this.step = 'pick-mode';
         this.statusText = '已删除自有接入';
