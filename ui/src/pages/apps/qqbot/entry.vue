@@ -90,7 +90,7 @@ export default {
         var credential = this.deviceCredential();
         var bootstrapToken = String(identity.bootstrapToken || '');
         if (shouldStartQqLogin({ session: session, identity: identity, deviceToken: credential, bootstrapToken: bootstrapToken })) {
-          this.stateText = '请先扫码登录账号';
+          this.stateText = '请先登录账号';
           this.detailText = '登录成功后会自动登记当前设备并继续';
           this.navTo('apps_qqbot_login');
           return;
@@ -101,7 +101,12 @@ export default {
         // 账号/订阅/实例校验放到后台继续跑（发现问题再跳转）。
         // 否则每次打开都要等 2 个串行 HTTP 往返，这就是"进消息页超过 3 秒"的主因。
         var snapshot = readStored(this.Dbase, 'ob_account_snapshot') || {};
+        // 2026-09-20 真机修正：没有实例时，就算账号会话有效也进不了聊天（聊天页只能
+        // 提示「请先连接 WebSocket 服务」）；而后台校验失败会被 catch 吞掉，页面就停在
+        // 「正在进入聊天…」这个没有按钮的死角。所以快照必须带实例才走捷径。
+        var cachedInstanceId = String(identity.instanceId || snapshot.instanceId || '');
         var cachedOk = Boolean(session && (session.accountId || session.qqUin))
+          && Boolean(cachedInstanceId)
           && snapshot.authorized !== false
           && (!snapshot.expiresAt || Number(snapshot.expiresAt) > Date.now());
         if (cachedOk) {
@@ -115,7 +120,7 @@ export default {
         var instance = null;
         try { me = await client.accountMe(); } catch (error) {
           if (isAccountMissing(error)) {
-            this.stateText = '请重新扫码登录账号';
+            this.stateText = '请重新登录账号';
             this.detailText = error && error.message ? error.message : '账号会话已失效';
             this.navTo('apps_qqbot_login');
             return;

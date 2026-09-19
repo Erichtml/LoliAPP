@@ -90,7 +90,13 @@ export default {
       var session = readStored(this.Dbase, ACCOUNT_SESSION_KEY) || {};
       this.deviceId = String(session.deviceId || '');
       this.accountQq = String(session.qqUin || '');
-      if (!this.deviceId || !this.credential()) { this.statusText = '设备尚未登记，请返回重试'; return; }
+      // 2026-09-20 真机修正：设备令牌要等会员激活后才换发，首次部署时账号会话令牌
+      // 同样可用（client() 本身就是 sessionToken 优先）。原来的守卫只看设备令牌，
+      // 导致首次部署一进页就报「设备尚未登记」，用户必须手点按钮才能绕过。
+      if (!this.deviceId || !(this.credential() || String(session.sessionToken || ''))) {
+        this.statusText = '设备尚未登记，请返回重试';
+        return;
+      }
       this.deploy();
     },
     async deploy() {
