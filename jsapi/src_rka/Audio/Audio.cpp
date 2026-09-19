@@ -62,15 +62,27 @@ static std::string readProcCmdline(pid_t pid) {
     return cmd;
 }
 
-static bool isStaleCviAudioProcess(const std::string& cmd) {
+// 是否是「我们自己上一轮遗留的」音频进程。
+//
+// 注意刻意**不匹配** /oem/YoudaoDictPen/output/SoundPlayer：那是厂商守护进程，
+// 系统提示音/播放器都靠它，杀掉会连带影响整机声音。它与我们抢 card0 时表现为 EBUSY，
+// 按 doc 的建议后续应走 ydubus stop，而不是 kill。
+static bool isStaleLoliAudioProcess(const std::string& cmd) {
     if (cmd.empty()) return false;
-    if (cmd.find("aplay") != std::string::npos) return true;
+
+    // 本机（RV1106）的链路：解码端 ffmpeg(pipe:1) + 输出端 ffmpeg(-f alsa hw:0,0)
     if (cmd.find("ffmpeg") != std::string::npos &&
-        cmd.find("-nostdin -hide_banner -loglevel error -i") != std::string::npos) {
+        cmd.find("-f alsa") != std::string::npos) {
         return true;
     }
     if (cmd.find("ffmpeg") != std::string::npos &&
         cmd.find("/tmp/loli_audio_prog.fifo") != std::string::npos) {
+        return true;
+    }
+    // 旧版本遗留（cvi/s6 的 aplay 链路），一并回收
+    if (cmd.find("aplay") != std::string::npos) return true;
+    if (cmd.find("ffmpeg") != std::string::npos &&
+        cmd.find("-nostdin -hide_banner -loglevel error -i") != std::string::npos) {
         return true;
     }
     if (cmd.find("/tmp/loli_audio_s6.fifo") != std::string::npos &&
@@ -80,7 +92,7 @@ static bool isStaleCviAudioProcess(const std::string& cmd) {
     return false;
 }
 
-static void killStaleCviAudioProcesses(const char* reason) {
+static void killStaleLoliAudioProcesses(const char* reason) {
     DIR* dir = opendir("/proc");
     if (!dir) {
         ALOG_W("清理旧音频进程失败: opendir(/proc): %s", strerror(errno));
@@ -95,7 +107,7 @@ static void killStaleCviAudioProcesses(const char* reason) {
         pid_t pid = (pid_t)atoi(entry->d_name);
         if (pid <= 1 || pid == self) continue;
         std::string cmd = readProcCmdline(pid);
-        if (!isStaleCviAudioProcess(cmd)) continue;
+        if (!isStaleLoliAudioProcess(cmd)) continue;
         ALOG_W("%s: kill stale audio pid=%d cmd=%s", reason, (int)pid, cmd.c_str());
         if (kill(pid, SIGKILL) == 0) ++killed;
     }
@@ -142,24 +154,18 @@ AudioBridge::~AudioBridge() {
 // ============================================================
 
 std::string AudioBridge::getAlsaDevice() {
-    if (!audio_device_.empty()) return audio_device_;
-
-    // 复用与视频路径同一套输出探测（AudioOutputManager）。它返回的名字就是
-    // /etc/asound.conf 里定义好的 PCM，路由与厂商 youdao_hal_audio_config.json
-    // 的 card 映射一致：speaker→hw:1,0(card1)、tc_analog→hw:3,0(card3)、
-    // tc_digital→plughw:4,0(card4)、蓝牙→bluealsa。
-    // 旧实现只探测「蓝牙，否则 default」，而 asound.conf 把 default 固定成 speaker，
-    // 于是插有线耳机时系统声走 card3/card4、音乐却仍从扬声器出——输出到了错的卡。
-    AudioOutputManager mgr;
-    AudioOutputSnapshot snap = mgr.Scan();
-    if (!snap.preferred.name.empty()) {
-        ALOG_I("自动选择输出: %s [%s]",
-               snap.preferred.name.c_str(), snap.preferred.label.c_str());
-        return snap.preferred.name;
+    // 本机（RV1106 / Y09）只有一张声卡：card0 = rv1106-acodec，播放端 pcmC0D0p。
+    // /etc/asound.conf 里的 speaker/tc_analog/tc_digital 指向 card1/3/4 与
+    // "Master Playback Volume"，在本机全部不存在 —— 用它只会打开失败。
+    //
+    // 所以这里固定 hw:0,0（与 Video 模块的 A6_ALSA_DEVICE 一致）。
+    // audio_device.cfg 里可能残留旧版本写下的 asound.conf 名字，这里不再采信，
+    // 只记一行日志，避免"设备名看着对、实际打不开"。
+    if (!audio_device_.empty() && audio_device_ != "hw:0,0") {
+        ALOG_W("忽略持久化的输出设备 '%s'（本机只有 card0，统一用 hw:0,0）",
+               audio_device_.c_str());
     }
-
-    ALOG_I("自动选择输出: fallback 'default'");
-    return "default";
+    return "hw:0,0";
 }
 
 // ============================================================
@@ -249,15 +255,15 @@ void AudioBridge::monitorFn() {
         usleep(200000);  // 200ms 轮询
         if (ffmpeg_pid_ <= 0) break;
 
-        // aplay 先于 ffmpeg 退出 = 输出设备没了（蓝牙断开 / 耳机拔掉 / 声卡被占）：
+        // ALSA 输出端先于解码端退出 = 输出设备没了（声卡被占 / 路由变化）：
         // 这是「被打断」，绝不能当成自然播完，否则前端会一路自动切歌。
-        if (aplay_pid_ > 0) {
+        if (sink_pid_ > 0) {
             int ast = 0;
-            pid_t ar = waitpid(aplay_pid_, &ast, WNOHANG);
-            if (ar == aplay_pid_) {
-                aplay_pid_ = -1;
+            pid_t ar = waitpid(sink_pid_, &ast, WNOHANG);
+            if (ar == sink_pid_) {
+                sink_pid_ = -1;
                 if (ffmpeg_pid_ > 0) {
-                    ALOG_W("aplay 提前退出（输出设备丢失？）exit=%d sig=%d → 判定为被打断",
+                    ALOG_W("ALSA 输出端提前退出（输出设备丢失？）exit=%d sig=%d → 判定为被打断",
                            WIFEXITED(ast) ? WEXITSTATUS(ast) : -1,
                            WIFSIGNALED(ast) ? WTERMSIG(ast) : -1);
                     natural_end_.store(false);
@@ -344,30 +350,30 @@ void AudioBridge::stopInternal() {
     threads_running_.store(false);
     natural_end_.store(false);   // 主动停止/切歌/seek 都不算「自然播完」
 
-    // 先杀 ffmpeg（它关闭写端后 aplay 读到 EOF 会自然退出）
+    // 先杀解码端（它关闭写端后输出端读到 EOF 会自然退出）
     if (ffmpeg_pid_ > 0) {
         kill(ffmpeg_pid_, SIGKILL);
         waitpid(ffmpeg_pid_, nullptr, 0);
         ffmpeg_pid_ = -1;
     }
 
-    // 关闭管道（促使 aplay stdin 得到 EOF 尽快退出）
+    // 关闭管道（促使输出端 stdin 得到 EOF 尽快退出）
     if (pipe_write_ >= 0) { close(pipe_write_); pipe_write_ = -1; }
     if (pipe_read_  >= 0) { close(pipe_read_);  pipe_read_  = -1; }
 
-    // 等 aplay 自然退出（最多 1s）；超时就强杀
-    if (aplay_pid_ > 0) {
+    // 等输出端自然退出（最多 1s）；超时就强杀
+    if (sink_pid_ > 0) {
         for (int i = 0; i < 10; i++) {
             int st;
-            int r = waitpid(aplay_pid_, &st, WNOHANG);
+            int r = waitpid(sink_pid_, &st, WNOHANG);
             // >0 已退出；<0(ECHILD) 说明已被 monitorFn 收掉，同样可以收工
-            if (r != 0) { aplay_pid_ = -1; break; }
+            if (r != 0) { sink_pid_ = -1; break; }
             usleep(100000);
         }
-        if (aplay_pid_ > 0) {
-            kill(aplay_pid_, SIGKILL);
-            waitpid(aplay_pid_, nullptr, 0);
-            aplay_pid_ = -1;
+        if (sink_pid_ > 0) {
+            kill(sink_pid_, SIGKILL);
+            waitpid(sink_pid_, nullptr, 0);
+            sink_pid_ = -1;
         }
     }
 
@@ -476,19 +482,22 @@ bool AudioBridge::startProcesses(const std::string& path, int64_t startMs) {
     close(pfd[1]);  // 父进程关闭写端；ffmpeg 独占写端
     // 注：pipe_write_ 在 fork 前已经关闭，这里不需要额外保存
 
-    // ── fork aplay ───────────────────────────────────────────
+    // ── fork ALSA 输出端 ─────────────────────────────────────
+    // 本机（RV1106）没有 aplay，也没有 libasound 的 aplay 封装；
+    // 唯一可用的输出是 ffmpeg 的 alsa muxer（/usr/bin/ffmpeg 4.4.1，libavdevice NEEDED libasound.so.2）。
+    // 与 Video 模块的链路保持一致：解码 ffmpeg → PCM 管道 → 输出 ffmpeg -f alsa hw:0,0。
     pid_t apid = fork();
     if (apid < 0) {
-        ALOG_E("fork aplay: %s", strerror(errno));
+        ALOG_E("fork alsa consumer: %s", strerror(errno));
         kill(fpid, SIGKILL); waitpid(fpid, nullptr, 0);
         close(pfd[0]);
         return false;
     }
 
     if (apid == 0) {
-        // 子进程：aplay
+        // 子进程：ALSA 输出端（ffmpeg）
         setsid();
-        // stdin → 管道读端（PCM 来自 ffmpeg）
+        // stdin → 管道读端（PCM 来自解码端）
         dup2(pfd[0], STDIN_FILENO);
         close(pfd[0]);
         // stdout/stderr → 日志
@@ -500,21 +509,22 @@ bool AudioBridge::startProcesses(const std::string& path, int64_t startMs) {
             close(lfd);
         }
 
-        execlp("aplay", "aplay",
-               "-f", "S16_LE", "-r", "44100", "-c", "2",
-               "-D", dev.c_str(),
-               "-",
+        execlp("ffmpeg", "ffmpeg",
+               "-nostdin", "-v", "warning",
+               "-f", "s16le", "-ar", "44100", "-ac", "2",
+               "-i", "pipe:0",
+               "-f", "alsa", dev.c_str(),
                (char*)nullptr);
-        fprintf(stderr, "[Audio] execvp aplay 失败: %s\n", strerror(errno));
+        fprintf(stderr, "[Audio] execvp ffmpeg(alsa) 失败: %s\n", strerror(errno));
         _exit(1);
     }
 
-    // 父进程关闭读端（aplay 独占）
+    // 父进程关闭读端（ALSA 输出端独占）
     close(pfd[0]);
 
     ffmpeg_pid_ = fpid;
-    aplay_pid_  = apid;
-    pipe_read_  = -1;   // 已交给 aplay
+    sink_pid_  = apid;
+    pipe_read_  = -1;   // 已交给 ALSA 输出端
     pipe_write_ = -1;   // 已交给 ffmpeg
 
     ALOG_I("ffmpeg pid=%d  aplay pid=%d  dev=%s", (int)fpid, (int)apid, dev.c_str());
@@ -553,7 +563,7 @@ void AudioBridge::play(JQUTIL_NS::JQFunctionInfo& info) {
 
     ALOG_I("play: \"%s\" startMs=%lld", path.c_str(), (long long)startMs);
 
-    killStaleCviAudioProcesses("Audio.play");
+    killStaleLoliAudioProcesses("Audio.play");
     stopInternal();
 
     current_path_      = path;
@@ -598,7 +608,7 @@ void AudioBridge::pause(JQUTIL_NS::JQFunctionInfo& info) {
     // 先停 ffmpeg（解码），再停 aplay（播放）
     // 顺序：先停 ffmpeg 避免管道再写入，再停 aplay 让它保留当前缓冲
     if (ffmpeg_pid_ > 0) kill(ffmpeg_pid_, SIGSTOP);
-    if (aplay_pid_  > 0) kill(aplay_pid_,  SIGSTOP);
+    if (sink_pid_  > 0) kill(sink_pid_,  SIGSTOP);
 
     is_paused_.store(true);
     pause_at_ms_ = nowMs();
@@ -618,7 +628,7 @@ void AudioBridge::resume(JQUTIL_NS::JQFunctionInfo& info) {
     if (!is_playing_.load() || !is_paused_.load()) return;
 
     // 先恢复 aplay（开始消费缓冲），再恢复 ffmpeg（继续解码）
-    if (aplay_pid_  > 0) kill(aplay_pid_,  SIGCONT);
+    if (sink_pid_  > 0) kill(sink_pid_,  SIGCONT);
     if (ffmpeg_pid_ > 0) kill(ffmpeg_pid_, SIGCONT);
 
     if (pause_at_ms_ > 0) {
@@ -775,395 +785,29 @@ void AudioBridge::poll(JQUTIL_NS::JQFunctionInfo& info) {
 }
 
 // ============================================================
-//  系统音量：与厂商 HAL（SoundPlayer / libydhal_devices.so）同源
+//  系统音量：RV1106 (rv1106-acodec) 的真实链路
 //
-//  逆向 /usr/lib/libydhal_devices.so（YDAL 音频 HAL）得到的结论：
-//    · 系统音量按输出设备分别存成百分比（0~100），落盘 /data/cfg/sys_config.conf，
-//      键名 spk_volume / ahs_volume / dhs_volume / bt_volume，
-//      由 /usr/bin/sys_config <key> [value] 读写（sysconfig-manager 提供服务）。
-//      `sys_config <key> <v>` 只改配置、不会自己落到硬件，必须由调用方写 mixer。
-//    · mixer 类输出（扬声器 / 模拟耳机 / 数字耳机）不是线性映射，而是查一张
-//      101 项的表（控件为 0~255、0.18dB/step）。实测 80% → 225，与设备上
-//      card3(模拟耳机) Master Playback Volume=225、ahs_volume=80 完全吻合。
-//    · 蓝牙 A2DP 走 bluealsa 的 "… - A2DP Playback Volume" 控件（AVRCP 绝对音量，
-//      量程 0~127）。HAL 对这支控件用的是 amixer_cset 的 force=1 分支：入参是百分比，
-//      由 cset 自己换算成 min + (max-min)*p/100。绝不能把百分比当原始值直接写——
-//      那样 80% 只到 63%，而且永远到不了 100%（这是之前蓝牙音量"坏了"的原因）。
-//  这样 App 自己就能读写真正的系统音量：不再依赖系统级 JSAPI 的 volume 模块，
-//  也不会再出现「界面永远 100%、与实际音量无关」的假值。
-//  卡号/numid 对齐 /usr/configs/youdao_hal_audio_config.json 的
-//  Cherry_Cvitek_1826_V0 profile（speaker card1 numid7、analog_hs card3 numid5）。
+//  本机没有 amixer / aplay，也不能用 /etc/asound.conf 里的 card1/2/7 与
+//  "Master Playback Volume"（那些都是别的机型的陈旧配置）。
+//  唯一的播放控件是 card0 的 `DAC LINEOUT Volume`，走 tinymix。
+//  详细事实与逆向依据见 work/rka-822/AUDIO_REVERSE_Y09_RV1106.md。
+//
+//  与 Video 模块共用同一个蓝牙能力判断（AudioOutputManager::BluetoothAvailable），
+//  无蓝牙的机型不会去调 bluealsa。
 // ============================================================
 
-namespace {
+#include "SysVolume.hpp"
+using namespace loli_rka_sysvol;
 
-// 百分比 → mixer 原始值（取自 HAL .data 0x207a8；0x2093c 的第二份与其完全一致）
-const int kVolumeCurve[101] = {
-    0, 3, 12, 21, 30, 39, 48, 57, 66, 75,
-    77, 79, 82, 86, 90, 92, 94, 96, 98, 100,
-    103, 106, 109, 111, 115, 117, 119, 121, 123, 125,
-    128, 131, 134, 136, 140, 142, 144, 146, 148, 150,
-    153, 156, 159, 161, 165, 167, 169, 171, 173, 175,
-    176, 178, 180, 182, 184, 186, 187, 189, 190, 191,
-    193, 195, 197, 199, 201, 203, 204, 205, 206, 207,
-    209, 211, 213, 215, 217, 219, 220, 221, 222, 223,
-    225, 227, 229, 231, 233, 235, 236, 237, 238, 239,
-    241, 243, 245, 247, 249, 251, 252, 253, 254, 255,
-    255
-};
-
-const char* const kSysConfigPath = "/data/cfg/sys_config.conf";
-const char* const kSysConfigBin  = "/usr/bin/sys_config";
-
-std::string TrimStr(const std::string& s) {
-    size_t b = s.find_first_not_of(" \t\r\n");
-    if (b == std::string::npos) return "";
-    size_t e = s.find_last_not_of(" \t\r\n");
-    return s.substr(b, e - b + 1);
-}
-
-// 单调时钟毫秒（RunCmdCapture 的超时判断用）
-int64_t monoMs() {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
-}
-
-// 带超时的命令执行。
-// 之前的 popen 有个致命问题：只要子进程卡住（实测设备上 `amixer -c 1 cget` 访问声卡
-// 控件会瞬时挂死、>200s 不返回），调用线程就被永久堵住；而音量轮询跑在 JS 主线程上，
-// 一堵整个 App 就冻死，随后被 JQuick-Watchdog 杀掉。这里改成 fork/exec + 非阻塞读 +
-// poll 超时，到点直接 SIGKILL 子进程，最坏也只阻塞 timeoutMs。
-std::string RunCmdCapture(const std::string& cmd, int timeoutMs = 400) {
-    std::string out;
-    int fds[2];
-    if (pipe(fds) != 0) return out;
-
-    pid_t pid = fork();
-    if (pid < 0) { close(fds[0]); close(fds[1]); return out; }
-    if (pid == 0) {
-        close(fds[0]);
-        dup2(fds[1], STDOUT_FILENO);
-        close(fds[1]);
-        int devnull = open("/dev/null", O_WRONLY);
-        if (devnull >= 0) { dup2(devnull, STDERR_FILENO); close(devnull); }
-        execl("/bin/sh", "sh", "-c", cmd.c_str(), (char*)nullptr);
-        _exit(127);
-    }
-
-    close(fds[1]);
-    fcntl(fds[0], F_SETFL, O_NONBLOCK);
-    const int64_t deadline = monoMs() + (timeoutMs > 0 ? timeoutMs : 400);
-    bool timedOut = false;
-    char buf[512];
-    for (;;) {
-        int64_t remain = deadline - monoMs();
-        if (remain <= 0) { timedOut = true; break; }
-
-        struct pollfd pfd;
-        pfd.fd = fds[0];
-        pfd.events = POLLIN;
-        pfd.revents = 0;
-        int slice = (int)(remain > 50 ? 50 : remain);
-        int pr = poll(&pfd, 1, slice);
-        if (pr > 0) {
-            if (pfd.revents & (POLLIN | POLLHUP | POLLERR)) {
-                ssize_t n = read(fds[0], buf, sizeof(buf));
-                if (n > 0) out.append(buf, (size_t)n);
-                else if (n == 0) break;                        // EOF：子进程结束
-                else if (errno != EAGAIN && errno != EINTR) break;
-            }
-        } else if (pr < 0 && errno != EINTR) {
-            break;
-        }
-    }
-    close(fds[0]);
-
-    if (timedOut) {
-        // 注意：本进程 SIGCHLD 被框架设成 SIG_IGN，子进程会被自动回收，waitpid 拿不到
-        // 状态；这里只做一次尽力而为的 SIGKILL。
-        kill(pid, SIGKILL);
-        ALOG_W("命令超时 %dms 已杀掉: %s（已读到 %u 字节）",
-               timeoutMs, cmd.c_str(), (unsigned)out.size());
-    }
-    return out;
-}
-
-// 执行 shell 命令。返回值不可靠：miniapp 框架把 SIGCHLD 设为 SIG_IGN，
-// 子进程收不上来，system() 会返回 -1（命令本身已执行）。需要判断成败时请回读校验。
-int RunCmdSilent(const std::string& cmd) {
-    int rc = system(cmd.c_str());
-    if (rc == -1 || !WIFEXITED(rc)) return -1;
-    return WEXITSTATUS(rc);
-}
-
-// 当前输出设备对应的音量载体
-struct SysVolTarget {
-    bool        ok = false;
-    std::string device;    // speaker / analog_hs / digital_hs / bt
-    std::string key;       // sys_config 键名
-    std::string cardArg;   // amixer 的卡参数："-c 3" 或 "-D bluealsa"
-    int         numid = -1;
-    bool        useCurve = true;  // true=查 101 项曲线；false=百分比按控件量程换算
-    int         vmin = 0;         // 控件量程（仅 useCurve=false 时有意义）
-    int         vmax = 0;
-    std::string reason;    // 失败原因（便于日志排查）
-};
-
-// 对齐 HAL 的 amixer_find_numid_by_name_needle：在指定卡上按控件名关键字找 numid
-int FindNumidByNeedle(const std::string& cardArg, const std::string& needle) {
-    const std::string out = RunCmdCapture("amixer " + cardArg + " controls 2>/dev/null");
-    size_t pos = 0;
-    while (pos < out.size()) {
-        size_t eol = out.find('\n', pos);
-        const std::string line = out.substr(pos, eol == std::string::npos ? std::string::npos : eol - pos);
-        pos = (eol == std::string::npos) ? out.size() : eol + 1;
-        if (line.find(needle) == std::string::npos) continue;
-        size_t n = line.find("numid=");
-        if (n == std::string::npos) continue;
-        return atoi(line.c_str() + n + 6);
-    }
-    return -1;
-}
-
-// amixer cget 的解析结果
-struct MixerControlInfo {
-    bool ok = false;
-    int  min = 0;
-    int  max = 0;
-    int  value = 0;
-};
-
-// 解析 `amixer <card> cget numid=N`：
-//   ; type=INTEGER,access=rw---R--,values=2,min=0,max=127,step=1
-//   : values=20,20
-// 两个坑：① 类型行里的 values= 是通道数，真正的值在 ": values=" 行；
-//        ② dBrange 行里还有 rangemin= / dBminmax-min=，所以量程只在 type 行里找。
-MixerControlInfo QueryControl(const std::string& cardArg, int numid) {
-    MixerControlInfo info;
-    if (numid < 0 || cardArg.empty()) return info;
-    const std::string out = RunCmdCapture("amixer " + cardArg + " cget numid=" +
-                                          std::to_string(numid) + " 2>/dev/null");
-    const size_t typeLine = out.find("type=");
-    if (typeLine != std::string::npos) {
-        size_t eol = out.find('\n', typeLine);
-        if (eol == std::string::npos) eol = out.size();
-        const std::string head = out.substr(typeLine, eol - typeLine);
-        const size_t mn = head.find(",min=");
-        const size_t mx = head.find(",max=");
-        if (mn != std::string::npos) info.min = atoi(head.c_str() + mn + 5);
-        if (mx != std::string::npos) info.max = atoi(head.c_str() + mx + 5);
-    }
-    const size_t v = out.find(": values=");
-    if (v == std::string::npos) return info;
-    info.value = atoi(out.c_str() + v + 9);
-    info.ok = true;
-    return info;
-}
-
-void ReadControlRange(const std::string& cardArg, int numid, int* vmin, int* vmax) {
-    const MixerControlInfo info = QueryControl(cardArg, numid);
-    if (info.ok) { *vmin = info.min; *vmax = info.max; }
-}
-
-SysVolTarget ResolveSysVolTargetUncached() {
-    SysVolTarget t;
-
-    AudioOutputManager mgr;
-    const AudioOutputSnapshot snap = mgr.Scan();
-    const std::string name = snap.preferred.name;
-
-    // 蓝牙：AudioOutputManager 认出 kBluetooth，或设备名是 bluealsa / MAC 形式
-    const bool isBt = (snap.preferred.type == AudioOutputType::kBluetooth) ||
-                      (name.rfind("bluealsa", 0) == 0) ||
-                      (name.size() >= 17 && name[2] == ':' && name[5] == ':');
-    if (isBt) {
-        t.device   = "bt";
-        t.key      = "bt_volume";
-        t.cardArg  = "-D bluealsa";
-        t.useCurve = false;   // A2DP 的那支控件是 AVRCP 绝对音量，量程 0~127
-        // needle 对齐 HAL（libydhal_devices.so 里是 "A2DP Playback Volum"）
-        t.numid    = FindNumidByNeedle(t.cardArg, "A2DP Playback Volum");
-        if (t.numid < 0) t.numid = FindNumidByNeedle(t.cardArg, "Playback Volume");
-        if (t.numid < 0) t.numid = FindNumidByNeedle(t.cardArg, "Master");
-        if (t.numid >= 0) ReadControlRange(t.cardArg, t.numid, &t.vmin, &t.vmax);
-        // 量程读不到（min==max）就没法按百分比换算，直接判失败，别乱写
-        t.ok = (t.numid >= 0 && t.vmax > t.vmin);
-        if (!t.ok) t.reason = "bluealsa 无可用音量控件（耳机未连接或未开 --a2dp-volume）";
-        return t;
-    }
-
-    if (name == "tc_digital") {
-        t.device  = "digital_hs";
-        t.key     = "dhs_volume";
-        t.cardArg = "-c 4";
-        // HAL 里只有 type 0 与 2/3（扬声器/两路模拟耳机）查曲线表，其余走 force=1
-        // 的百分比换算；USB 声卡的控件量程又是任意的，所以这里按量程换算更稳。
-        t.useCurve = false;
-        t.numid   = FindNumidByNeedle(t.cardArg, "Playback Volume");
-        if (t.numid >= 0) ReadControlRange(t.cardArg, t.numid, &t.vmin, &t.vmax);
-        t.ok      = (t.numid >= 0 && t.vmax > t.vmin);
-        if (!t.ok) t.reason = "card4 无可用音量控件";
-        return t;
-    }
-
-    if (name == "tc_analog") {
-        // 3.5mm 与 Type-C 模拟耳机共用 card3 的 numid 5（见 HAL profile）
-        t.device  = "analog_hs";
-        t.key     = "ahs_volume";
-        t.cardArg = "-c 3";
-        t.numid   = 5;
-        t.ok      = true;
-        return t;
-    }
-
-    // 内置扬声器（含 default 兜底）
-    t.device  = "speaker";
-    t.key     = "spk_volume";
-    t.cardArg = "-c 1";
-    t.numid   = 7;   // Master Playback Volume (AW883xx)
-    t.ok      = true;
-    return t;
-}
-
-// 带缓存的目标解析：探测一次要跑 bluealsa-aplay/aplay（AudioOutputManager::Scan）
-// 再跑 amixer 找 numid/量程，而前端每 2s 就会读一次音量——输出设备不可能那么快变，
-// 缓存 5s，避免把单核 CPU 反复花在 popen 上（实测缓存前每次轮询 5 个 popen）。
-SysVolTarget ResolveSysVolTarget() {
-    static SysVolTarget cached;
-    static int64_t cachedAtMs = 0;
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    const int64_t now = (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
-    if (cachedAtMs != 0 && now - cachedAtMs < 5000) return cached;
-    cachedAtMs = now;
-    cached = ResolveSysVolTargetUncached();
-    return cached;
-}
-
-// 读系统音量百分比（0~100）；拿不到返回 -1
-//
-// 先问 sysconfig-manager（/usr/bin/sys_config <key>）：它是权威值且即时。
-// /data/cfg/sys_config.conf 只是落盘副本，实测有明显延迟（写完立刻读还是旧值，
-// 隔几秒才一致），所以只作为兜底。
-int ReadSysConfigPercent(const std::string& key) {
-    const std::string out = TrimStr(RunCmdCapture(std::string(kSysConfigBin) + " " + key + " 2>/dev/null"));
-    if (!out.empty()) {
-        bool numeric = true;
-        for (size_t i = 0; i < out.size(); ++i) {
-            if (out[i] < '0' || out[i] > '9') { numeric = false; break; }
-        }
-        if (numeric) return atoi(out.c_str());
-    }
-
-    FILE* f = fopen(kSysConfigPath, "r");
-    if (f) {
-        char line[256];
-        while (fgets(line, sizeof(line), f)) {
-            std::string s(line);
-            const size_t eq = s.find('=');
-            if (eq == std::string::npos) continue;
-            if (TrimStr(s.substr(0, eq)) != key) continue;
-            fclose(f);
-            return atoi(TrimStr(s.substr(eq + 1)).c_str());
-        }
-        fclose(f);
-    }
-    return -1;
-}
-
-// 读 mixer 原始值；拿不到返回 -1
-int ReadMixerRaw(const SysVolTarget& t) {
-    const MixerControlInfo info = QueryControl(t.cardArg, t.numid);
-    return info.ok ? info.value : -1;
-}
-
-// 曲线反查：mixer 原始值 → 最接近的百分比
-int CurveToPercent(int raw) {
-    if (raw < 0) return -1;
-    if (raw > kVolumeCurve[100]) return 100;
-    int best = 0, bestDiff = 1 << 30;
-    for (int i = 0; i <= 100; ++i) {
-        const int d = kVolumeCurve[i] > raw ? kVolumeCurve[i] - raw : raw - kVolumeCurve[i];
-        if (d < bestDiff) { bestDiff = d; best = i; }
-    }
-    return best;
-}
-
-// 百分比 → 控件原始值
-//   · 扬声器 / 模拟耳机 / 数字耳机：HAL 的 101 项曲线表（force=0，直接写原始值）
-//   · 蓝牙 A2DP：HAL 的 force=1 语义——min + (max-min)*p/100（四舍五入）。
-//     bluealsa 那支控件是 AVRCP 绝对音量，量程 0~127，绝不能把百分比直接当原始值写：
-//     那样 80% 只到 63%，而且永远摸不到 100%。
-int PercentToRaw(const SysVolTarget& t, int percent) {
-    if (t.useCurve) return kVolumeCurve[percent];
-    if (t.vmax <= t.vmin) return -1;
-    return t.vmin + (int)(((long long)(t.vmax - t.vmin) * percent + 50) / 100);
-}
-
-// 控件原始值 → 百分比（曲线反查 / 按量程线性换算）
-int RawToPercent(const SysVolTarget& t, int raw) {
-    if (raw < 0) return -1;
-    if (t.useCurve) return CurveToPercent(raw);
-    if (t.vmax <= t.vmin) return -1;
-    int r = raw;
-    if (r < t.vmin) r = t.vmin;
-    if (r > t.vmax) r = t.vmax;
-    const long long span = t.vmax - t.vmin;
-    return (int)(((long long)(r - t.vmin) * 100 + span / 2) / span);
-}
-
-// 写 mixer + 落盘 sysconfig
-//
-// 不用 system()/pclose() 的退出码判断成败：miniapp 框架把 SIGCHLD 设成了 SIG_IGN，
-// 这种情况下 system() 拿不到子进程状态、一律返回 -1（实测：命令其实已经执行，
-// 但 rc 非 0）。所以改成「写完回读校验」，既不依赖 SIGCHLD，又能真正证明生效。
-bool SetSystemVolumePercent(int percent, SysVolTarget* used) {
-    if (percent < 0) percent = 0;
-    if (percent > 100) percent = 100;
-
-    SysVolTarget t = ResolveSysVolTarget();
-    if (used) *used = t;
-
-    int  raw     = -1;
-    bool applied = false;
-    if (t.ok) {
-        raw = PercentToRaw(t, percent);
-        RunCmdSilent("amixer " + t.cardArg + " cset numid=" + std::to_string(t.numid) +
-                     " " + std::to_string(raw) + " >/dev/null 2>&1");
-        for (int i = 0; i < 3 && !applied && raw >= 0; ++i) {
-            if (i) usleep(60000);
-            applied = (ReadMixerRaw(t) == raw);
-        }
-        if (!applied && raw >= 0) {
-            ALOG_W("系统音量: mixer 回读不一致 device=%s numid=%d 期望=%d 实际=%d",
-                   t.device.c_str(), t.numid, raw, ReadMixerRaw(t));
-        }
-    }
-
-    // 落盘：状态栏 / 设置页读到的就是同一个值
-    RunCmdSilent(std::string(kSysConfigBin) + " " + t.key + " " + std::to_string(percent) +
-                 " >/dev/null 2>&1");
-    bool persisted = false;
-    for (int i = 0; i < 3 && !persisted; ++i) {
-        if (i) usleep(60000);
-        persisted = (ReadSysConfigPercent(t.key) == percent);
-    }
-
-    ALOG_I("系统音量 setSystemVolume: device=%s key=%s %d%% -> raw=%d applied=%d persisted=%d%s%s",
-           t.device.c_str(), t.key.c_str(), percent, raw, (int)applied, (int)persisted,
-           t.reason.empty() ? "" : " reason=", t.reason.c_str());
-    return applied || persisted;
-}
-
-}  // namespace
 
 void AudioBridge::storeVolumeCache(int percent, int raw, bool ok,
-                                   const std::string& device, const std::string& source,
+                                   const std::string& device, const std::string& key,
+                                   const std::string& source,
                                    const std::string& reason) {
     {
         std::lock_guard<std::mutex> lk(vol_mutex_);
         vol_device_ = device;
+        vol_key_    = key;
         vol_source_ = source;
         vol_reason_ = reason;
     }
@@ -1173,32 +817,17 @@ void AudioBridge::storeVolumeCache(int percent, int raw, bool ok,
     vol_updated_ms_.store(monoMs());
 }
 
-// 后台刷音量缓存（只有这里会 popen，且有 400ms 超时上限）
+// 后台刷音量缓存。
+//
+// 判定逻辑全部在 SysVolume.hpp 的 ReadCurrentPercent()：扬声器（唯一能控硬件的一路）
+// 以 tinymix 回读的 `DAC LINEOUT Volume` 为准，其余路由读 sysconfig。
 void AudioBridge::refreshVolumeCache() {
     const SysVolTarget t = ResolveSysVolTarget();
-    int percent = -1;
     int raw = -1;
     std::string source = "none";
+    const int percent = ReadCurrentPercent(t, &raw, &source);
 
-    // 蓝牙 A2DP：bluealsa 控件才是真实音量（耳机自己的音量键改的就是它），优先读控件；
-    // 其余输出：sysconfig 是权威且即时的值，读不到再退回反查 mixer。
-    if (t.ok) {
-        if (!t.useCurve) {
-            raw = ReadMixerRaw(t);
-            if (raw >= 0) { percent = RawToPercent(t, raw); if (percent >= 0) source = "mixer"; }
-            if (percent < 0) { percent = ReadSysConfigPercent(t.key); if (percent >= 0) source = "sysconf"; }
-        } else {
-            percent = ReadSysConfigPercent(t.key);
-            if (percent >= 0) {
-                source = "sysconf";
-            } else {
-                raw = ReadMixerRaw(t);
-                if (raw >= 0) { percent = RawToPercent(t, raw); if (percent >= 0) source = "mixer"; }
-            }
-        }
-    }
-
-    storeVolumeCache(percent, raw, (t.ok && percent >= 0), t.device, source, t.reason);
+    storeVolumeCache(percent, raw, (percent >= 0), t.device, t.key, source, t.reason);
 
     // 只在值/设备变化时打日志，避免刷屏
     static int lastPercent = -2;
@@ -1239,8 +868,8 @@ void AudioBridge::ensureVolumeMonitor() {
 // ============================================================
 
 void AudioBridge::setVolume(JQUTIL_NS::JQFunctionInfo& info) {
-    // 旧实现 `amixer -q sset Master N%` 没带 -c，固定落到 card0（snd_aloop 虚拟卡、
-    // 没有任何控件）→ 一直静默失败。现在按厂商 HAL 的方式写「当前输出设备」的音量。
+    // (0.0~1.0) → 系统音量。本机走 tinymix 写 card0 的 "DAC LINEOUT Volume"
+    // 并把百分比落盘到 sys_config（见 SysVolume.hpp）。
     JSContext* ctx = info.GetContext();
     if (info.Length() < 1) { info.GetReturnValue().Set(JS_NewBool(ctx, false)); return; }
     double vol = 1.0;
@@ -1250,7 +879,8 @@ void AudioBridge::setVolume(JQUTIL_NS::JQFunctionInfo& info) {
     int pct = (int)(vol * 100.0 + 0.5);
     SysVolTarget used;
     const bool ok = SetSystemVolumePercent(pct, &used);
-    if (ok) storeVolumeCache(pct, PercentToRaw(used, pct), true, used.device, "set", used.reason);
+    if (ok) storeVolumeCache(pct, used.hwControllable ? PercentToRaw(pct) : -1,
+                             true, used.device, used.key, "set", used.reason);
     info.GetReturnValue().Set(JS_NewBool(ctx, ok));
 }
 
@@ -1265,7 +895,7 @@ void AudioBridge::getSystemVolume(JQUTIL_NS::JQFunctionInfo& info) {
     bool     ok = false;
     int      percent = -1, raw = -1;
     int64_t  updatedMs = 0;
-    std::string device, source, reason;
+    std::string device, key, source, reason;
     {
         std::lock_guard<std::mutex> lk(vol_mutex_);
         ok        = vol_ok_.load();
@@ -1273,6 +903,7 @@ void AudioBridge::getSystemVolume(JQUTIL_NS::JQFunctionInfo& info) {
         raw       = vol_raw_.load();
         updatedMs = vol_updated_ms_.load();
         device    = vol_device_;
+        key       = vol_key_;
         source    = vol_source_;
         reason    = vol_reason_;
     }
@@ -1282,7 +913,7 @@ void AudioBridge::getSystemVolume(JQUTIL_NS::JQFunctionInfo& info) {
     JS_SetPropertyStr(ctx, obj, "ok",     JS_NewBool(ctx, ok));
     JS_SetPropertyStr(ctx, obj, "volume", JS_NewInt32(ctx, percent));
     JS_SetPropertyStr(ctx, obj, "device", JS_NewString(ctx, device.c_str()));
-    JS_SetPropertyStr(ctx, obj, "key",    JS_NewString(ctx, ""));
+    JS_SetPropertyStr(ctx, obj, "key",    JS_NewString(ctx, key.c_str()));
     JS_SetPropertyStr(ctx, obj, "raw",    JS_NewInt32(ctx, raw));
     JS_SetPropertyStr(ctx, obj, "source", JS_NewString(ctx, source.c_str()));
     JS_SetPropertyStr(ctx, obj, "reason", JS_NewString(ctx, reason.c_str()));
@@ -1297,8 +928,8 @@ void AudioBridge::setSystemVolume(JQUTIL_NS::JQFunctionInfo& info) {
     if (JS_ToInt32(ctx, &percent, info[0]) != 0) { info.GetReturnValue().Set(JS_NewBool(ctx, false)); return; }
     SysVolTarget used;
     const bool ok = SetSystemVolumePercent((int)percent, &used);
-    if (ok) storeVolumeCache((int)percent, PercentToRaw(used, (int)percent), true,
-                             used.device, "set", used.reason);
+    if (ok) storeVolumeCache((int)percent, used.hwControllable ? PercentToRaw((int)percent) : -1,
+                             true, used.device, used.key, "set", used.reason);
     info.GetReturnValue().Set(JS_NewBool(ctx, ok));
 }
 
@@ -1329,57 +960,38 @@ void AudioBridge::listAudioDevices(JQUTIL_NS::JQFunctionInfo& info) {
     JSValue arr = JS_NewArray(ctx);
     int idx = 0;
 
-    // 蓝牙 A2DP
-    FILE* bt = popen("bluealsa-aplay -L 2>/dev/null", "r");
-    if (bt) {
-        char buf[256];
-        while (fgets(buf, sizeof(buf), bt)) {
-            buf[strcspn(buf, "\r\n")] = '\0';
-            if (strncmp(buf, "bluealsa:", 9) != 0 || !strstr(buf, "a2dp")) continue;
-            std::string pcm(buf);
-            std::string label = "蓝牙 A2DP: ";
-            size_t s = pcm.find("DEV="), e = pcm.find(",", s);
-            if (s != std::string::npos && e != std::string::npos)
-                label += pcm.substr(s + 4, e - s - 4);
-            JSValue obj = JS_NewObject(ctx);
-            JS_SetPropertyStr(ctx, obj, "name",  JS_NewString(ctx, pcm.c_str()));
-            JS_SetPropertyStr(ctx, obj, "type",  JS_NewString(ctx, "bt"));
-            JS_SetPropertyStr(ctx, obj, "label", JS_NewString(ctx, label.c_str()));
-            JS_DefinePropertyValueUint32(ctx, arr, (uint32_t)idx++, obj, JS_PROP_C_W_E);
-        }
-        pclose(bt);
-    }
-
-    // ALSA 声卡
-    FILE* al = popen("aplay -l 2>/dev/null | grep '^card' | head -4", "r");
-    if (al) {
-        char buf[256];
-        while (fgets(buf, sizeof(buf), al)) {
-            buf[strcspn(buf, "\r\n")] = '\0';
-            int cardN = -1, devM = 0;
-            sscanf(buf, "card %d:", &cardN);
-            char* dp = strstr(buf, "device ");
-            if (dp) sscanf(dp, "device %d:", &devM);
-            if (cardN < 0) continue;
-            char devName[32]; snprintf(devName, sizeof(devName), "hw:%d,%d", cardN, devM);
-            std::string label = "声卡: " + std::string(buf);
-            if (label.length() > 40) label = label.substr(0, 40);
-            JSValue obj = JS_NewObject(ctx);
-            JS_SetPropertyStr(ctx, obj, "name",  JS_NewString(ctx, devName));
-            JS_SetPropertyStr(ctx, obj, "type",  JS_NewString(ctx, "alsa"));
-            JS_SetPropertyStr(ctx, obj, "label", JS_NewString(ctx, label.c_str()));
-            JS_DefinePropertyValueUint32(ctx, arr, (uint32_t)idx++, obj, JS_PROP_C_W_E);
-        }
-        pclose(al);
-    }
-
-    // default
+    // 本机唯一可用输出：card0 = rv1106-acodec，播放端 pcmC0D0p → hw:0,0
     {
         JSValue obj = JS_NewObject(ctx);
-        JS_SetPropertyStr(ctx, obj, "name",  JS_NewString(ctx, "default"));
+        JS_SetPropertyStr(ctx, obj, "name",  JS_NewString(ctx, "hw:0,0"));
         JS_SetPropertyStr(ctx, obj, "type",  JS_NewString(ctx, "alsa"));
-        JS_SetPropertyStr(ctx, obj, "label", JS_NewString(ctx, "系统默认 (default)"));
+        JS_SetPropertyStr(ctx, obj, "label", JS_NewString(ctx, "内置扬声器 (rv1106-acodec card0)"));
+        JS_SetPropertyStr(ctx, obj, "active", JS_NewBool(ctx, true));
         JS_DefinePropertyValueUint32(ctx, arr, (uint32_t)idx++, obj, JS_PROP_C_W_E);
+    }
+
+    // 无蓝牙机型直接跳过，不执行 bluealsa-aplay（避免刷日志 / 白等超时）
+    if (AudioOutputManager::BluetoothAvailable()) {
+        FILE* bt = popen("bluealsa-aplay -L 2>/dev/null", "r");
+        if (bt) {
+            char buf[256];
+            while (fgets(buf, sizeof(buf), bt)) {
+                buf[strcspn(buf, "\r\n")] = '\0';
+                if (strncmp(buf, "bluealsa:", 9) != 0 || !strstr(buf, "a2dp")) continue;
+                std::string pcm(buf);
+                std::string label = "蓝牙 A2DP: ";
+                size_t s = pcm.find("DEV="), e = pcm.find(",", s);
+                if (s != std::string::npos && e != std::string::npos)
+                    label += pcm.substr(s + 4, e - s - 4);
+                JSValue obj = JS_NewObject(ctx);
+                JS_SetPropertyStr(ctx, obj, "name",  JS_NewString(ctx, pcm.c_str()));
+                JS_SetPropertyStr(ctx, obj, "type",  JS_NewString(ctx, "bt"));
+                JS_SetPropertyStr(ctx, obj, "label", JS_NewString(ctx, label.c_str()));
+                JS_SetPropertyStr(ctx, obj, "active", JS_NewBool(ctx, false));
+                JS_DefinePropertyValueUint32(ctx, arr, (uint32_t)idx++, obj, JS_PROP_C_W_E);
+            }
+            pclose(bt);
+        }
     }
 
     info.GetReturnValue().Set(arr);

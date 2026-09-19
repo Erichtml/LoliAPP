@@ -37,6 +37,20 @@ class AudioOutputManager {
 public:
     AudioOutputSnapshot Scan() const;
 
+    /**
+     * 本机是否具备蓝牙音频能力。
+     *
+     * 部分 rka 机型（如无蓝牙的 Y09 变体）根本没有 BT 适配器，bluealsa / bluealsa-aplay
+     * 要么不存在、要么每次调用都报错。音频模块在跑任何 bluealsa 探测之前必须先问这个，
+     * 否则要么白等、要么把 "bluealsa not found" 之类的日志刷满。
+     *
+     * 判定（全部廉价 stat，结果缓存 60s）：
+     *   · 有 BT 适配器：/sys/class/bluetooth/hci0 存在
+     *   · 有 bluealsa 工具：/usr/bin/bluealsa-aplay 或 /usr/bin/bluealsa 存在
+     * 两者缺一即视为「无蓝牙」，直接跳过所有 bluealsa 调用。
+     */
+    static bool BluetoothAvailable();
+
 private:
     static std::string RunCommand(const std::string& command);
     static std::string Trim(const std::string& input);

@@ -13,8 +13,11 @@
 #include "AudioOutputManager.h"
 #include "Log/Log.h"
 
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
+#include <mutex>
 #include <sstream>
 #include <sys/stat.h>
 
@@ -22,9 +25,38 @@
 //  工具函数
 // ============================================================
 
+bool AudioOutputManager::BluetoothAvailable() {
+    // 缓存 60s：适配器可能是 USB 后插的，不做永久缓存；但也不能每次探测都 stat 一遍
+    static std::mutex mtx;
+    static bool cached = false;
+    static int64_t cachedAtMs = 0;
+
+    std::lock_guard<std::mutex> lk(mtx);
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    const int64_t now = (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+    if (cachedAtMs != 0 && now - cachedAtMs < 60000) return cached;
+    cachedAtMs = now;
+
+    struct stat st;
+    const bool hasAdapter = (stat("/sys/class/bluetooth/hci0", &st) == 0);
+    const bool hasTool    = (stat("/usr/bin/bluealsa-aplay", &st) == 0) ||
+                            (stat("/usr/bin/bluealsa", &st) == 0);
+    cached = hasAdapter && hasTool;
+
+    static bool logged = false;
+    if (!logged) {
+        logged = true;
+        LOG_I("[AudioOutputManager] 蓝牙能力: adapter=%d tool=%d → %s",
+              (int)hasAdapter, (int)hasTool, cached ? "可用" : "不可用（跳过所有 bluealsa 探测）");
+    }
+    return cached;
+}
+
 std::string AudioOutputManager::RunCommand(const std::string& command) {
     std::string result;
-    LOG_I("[AudioOutputManager] RunCommand begin: %s", command.c_str());
+    // 探测命令本身不记 INFO：Scan() 每 5s 一轮，日志会被刷屏。需要时开 DEBUG 级。
+    LOG_D("[AudioOutputManager] RunCommand begin: %s", command.c_str());
     FILE* fp = popen(command.c_str(), "r");
     if (!fp) return result;
 
@@ -33,7 +65,7 @@ std::string AudioOutputManager::RunCommand(const std::string& command) {
         result += buf;
     }
     int rc = pclose(fp);
-    LOG_I("[AudioOutputManager] RunCommand end: rc=%d bytes=%zu", rc, result.size());
+    LOG_D("[AudioOutputManager] RunCommand end: rc=%d bytes=%zu", rc, result.size());
     return result;
 }
 
@@ -116,6 +148,9 @@ std::vector<AudioOutput> AudioOutputManager::DetectAlsaOutputs() {
 
 std::vector<AudioOutput> AudioOutputManager::DetectBluetoothOutputs() {
     std::vector<AudioOutput> results;
+    // 无蓝牙机型直接返回，连 bluealsa-aplay 都不执行（避免找不到命令/守护进程时刷日志）
+    if (!BluetoothAvailable()) return results;
+
     const std::string output = RunCommand("bluealsa-aplay -L 2>/dev/null");
     if (output.empty()) return results;
 
@@ -181,7 +216,7 @@ std::string AudioOutputManager::BuildSignature(
 
 AudioOutputSnapshot AudioOutputManager::Scan() const {
     AudioOutputSnapshot snapshot;
-    LOG_I("[AudioOutputManager] Scan begin");
+    LOG_D("[AudioOutputManager] Scan begin");
 
     snapshot.outputs = DetectAlsaOutputs();
     const auto btOutputs = DetectBluetoothOutputs();
@@ -218,10 +253,20 @@ AudioOutputSnapshot AudioOutputManager::Scan() const {
         snapshot.preferred = snapshot.outputs.front();
     }
 
-    LOG_I("[AudioOutputManager] Scan end: outputs=%zu preferred=%s [%s]",
-           snapshot.outputs.size(),
-           snapshot.preferred.label.c_str(),
-           snapshot.preferred.name.c_str());
+    // 只在输出集合真正变化时打一行，避免每 5s 一轮把日志刷满
+    static std::string lastSig;
+    if (snapshot.signature != lastSig) {
+        lastSig = snapshot.signature;
+        LOG_I("[AudioOutputManager] 输出变化: outputs=%zu preferred=%s [%s]",
+              snapshot.outputs.size(),
+              snapshot.preferred.label.c_str(),
+              snapshot.preferred.name.c_str());
+    } else {
+        LOG_D("[AudioOutputManager] Scan end: outputs=%zu preferred=%s [%s]",
+              snapshot.outputs.size(),
+              snapshot.preferred.label.c_str(),
+              snapshot.preferred.name.c_str());
+    }
 
     return snapshot;
 }

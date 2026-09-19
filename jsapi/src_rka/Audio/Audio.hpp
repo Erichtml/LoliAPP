@@ -94,7 +94,7 @@ public:
 private:
     // ── 进程句柄 ────────────────────────────────────────────
     pid_t   ffmpeg_pid_  = -1;
-    pid_t   aplay_pid_   = -1;
+    pid_t   sink_pid_   = -1;
 
     // 音频管道：ffmpeg stdout → aplay stdin
     int     pipe_read_  = -1;   // aplay 读端
@@ -140,8 +140,8 @@ private:
     void pushEvent(AudioEvent evt);
 
     // ── 后台音量监视 ────────────────────────────────────────
-    // 所有取音量的命令（sys_config / amixer / bluealsa-aplay）都只在这个线程里跑，
-    // JS 线程的 getSystemVolume() 只读下面的缓存。
+    // 所有取音量的命令（tinymix / sys_config / hal-audio-state / bluealsa-aplay）
+    // 都只在这个线程里跑，JS 线程的 getSystemVolume() 只读下面的缓存。
     std::thread          vol_thread_;
     std::atomic<bool>    vol_thread_run_{false};
     std::atomic<int64_t> vol_last_query_ms_{0};   // 最近一次被 JS 查询的时间
@@ -150,14 +150,14 @@ private:
     std::atomic<int>     vol_percent_{-1};
     std::atomic<int>     vol_raw_{-1};
     std::mutex           vol_mutex_;
-    std::string          vol_device_, vol_source_, vol_reason_;
+    std::string          vol_device_, vol_key_, vol_source_, vol_reason_;
 
     void ensureVolumeMonitor();
     void volumeMonitorFn();
     void refreshVolumeCache();
     void storeVolumeCache(int percent, int raw, bool ok,
-                          const std::string& device, const std::string& source,
-                          const std::string& reason);
+                          const std::string& device, const std::string& key,
+                          const std::string& source, const std::string& reason);
 
     // ── 内部操作 ────────────────────────────────────────────
     void stopInternal();    // kill 两个进程 + join 线程 + 重置状态
