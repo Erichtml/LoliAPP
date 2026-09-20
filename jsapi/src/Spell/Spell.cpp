@@ -486,20 +486,26 @@ private:
         loli::rime::ResourcePaths resources;
         fs::path user = "/userdisk/loliapp/rime/user";
         fs::path staging = "/userdisk/loliapp/rime/staging";
+        bool fullyVerified = false;
+
+        loli::rime::StatusCallback report =
+            [this](const loli::rime::ResourceStatus& status) {
+                std::fprintf(stderr,
+                             "[Spell/Rime] source=%s state=%s progress=%d reason=%s error=%s\n",
+                             status.source.c_str(), status.state.c_str(), status.progress,
+                             status.repairReason.empty() ? "none" : status.repairReason.c_str(),
+                             status.errorCategory.empty() ? "none" : status.errorCategory.c_str());
+                std::lock_guard<std::mutex> lock(mutex_);
+                resourceStatus_ = status;
+            };
 
         if (error.empty()) {
+            // 常规启动浅校验：词库几十上百 MB 的全量 SHA-256 在弱 ARM 上要烧数秒
+            // CPU（每次启动都做，开机即卡）。seal+size 一致即信任，静默损坏由
+            // 下面探针失败后的深度修复重试兜底。
             bool prepared = loli::rime::PrepareBundledResources(
-                slotRoot, kDataVersion, cancelRequested_,
-                [this](const loli::rime::ResourceStatus& status) {
-                    std::fprintf(stderr,
-                                 "[Spell/Rime] source=%s state=%s progress=%d reason=%s error=%s\n",
-                                 status.source.c_str(), status.state.c_str(), status.progress,
-                                 status.repairReason.empty() ? "none" : status.repairReason.c_str(),
-                                 status.errorCategory.empty() ? "none" : status.errorCategory.c_str());
-                    std::lock_guard<std::mutex> lock(mutex_);
-                    resourceStatus_ = status;
-                },
-                &resources, &error);
+                slotRoot, kDataVersion, cancelRequested_, report,
+                &resources, &error, /*deepVerify=*/false, &fullyVerified);
             if (!prepared && error.empty()) error = "resource_unavailable";
         }
         std::error_code ec;
@@ -517,7 +523,24 @@ private:
             api = rime_get_api();
             if (!api) error = "api_unavailable";
         }
-        if (error.empty()) {
+        // 两次尝试：浅校验直起 → 探针失败且树未经全量验证时，深度校验修复后再起
+        for (int attempt = 0; attempt < 2 && error.empty(); ++attempt) {
+            if (attempt == 1) {
+                if (fullyVerified) {
+                    // 树已全量验证过仍起不来，问题不在词库
+                    error = "schema_unavailable";
+                    api->finalize();
+                    break;
+                }
+                api->finalize();
+                loli::rime::ResourcePaths retryResources;
+                bool repaired = loli::rime::PrepareBundledResources(
+                    slotRoot, kDataVersion, cancelRequested_, report,
+                    &retryResources, &error, /*deepVerify=*/true);
+                if (!repaired && error.empty()) error = "resource_unavailable";
+                if (!repaired) break;
+                resources = retryResources;
+            }
             RimeTraits traits = {};
             RIME_STRUCT_INIT(RimeTraits, traits);
             std::string sharedStr = resources.shared.string();
@@ -537,9 +560,14 @@ private:
             api->setup(&traits);
             api->initialize(&traits);
             RimeSessionId probe = api->create_session();
-            if (!probe || !api->select_schema(probe, kFullSchema)) error = "schema_unavailable";
-            if (probe) api->destroy_session(probe);
-            if (!error.empty()) api->finalize();
+            if (!probe || !api->select_schema(probe, kFullSchema)) {
+                if (probe) api->destroy_session(probe);
+                if (attempt == 0) continue;   // 触发深度修复重试
+                error = "schema_unavailable";
+                api->finalize();
+            } else if (probe) {
+                api->destroy_session(probe);
+            }
         }
 
         std::lock_guard<std::mutex> lock(mutex_);

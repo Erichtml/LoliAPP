@@ -64,12 +64,19 @@ public:
     }
 };
 
+// deepVerify=false（常规启动）：只校验 seal+文件存在+size，跳过逐文件 SHA-256
+// （词库几十上百 MB，弱 ARM 上全量哈希要烧数秒 CPU，每次启动都做拖慢整个 app）。
+// fullyVerified 出参告知本次激活的树是否经过完整哈希：false 时调用方应在
+// rime 初始化失败后用 deepVerify=true 重试一次（保留静默损坏自愈能力）。
+// 修复/新装路径始终全量哈希，安装时完整性门禁不变。
 bool PrepareBundledResources(const std::experimental::filesystem::path& slotRoot,
                              const std::string& expectedDataVersion,
                              std::atomic<bool>& cancelled,
                              const StatusCallback& callback,
                              ResourcePaths* paths,
-                             std::string* errorCategory);
+                             std::string* errorCategory,
+                             bool deepVerify = true,
+                             bool* fullyVerified = nullptr);
 
 }  // namespace loli::rime
 

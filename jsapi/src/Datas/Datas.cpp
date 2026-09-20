@@ -383,7 +383,12 @@ private:
 
             {
                 std::unique_lock<std::mutex> lock(mutex_);
-                cv_.wait_for(lock, std::chrono::milliseconds(kWorkerTickMs), [this]() {
+                // 事件驱动 + 短兜底：cacheWrite/erase/delete 均已 notify_one，
+                // 唤醒后若距上次写入不足 kFlushDelayMs 则本轮跳过，此时只能靠
+                // 超时再醒——所以兜底间隔取 kFlushDelayMs+100ms，保证最坏落盘
+                // 延迟（≈600ms）不劣于旧 200ms 轮询（最坏 ≈700ms），空闲时
+                // 唤醒频率反而从 5 次/秒降到 1.7 次/秒。
+                cv_.wait_for(lock, std::chrono::milliseconds(kFlushDelayMs + 100), [this]() {
                     return stop_;
                 });
 

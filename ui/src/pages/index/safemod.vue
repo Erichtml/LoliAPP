@@ -458,28 +458,7 @@ export default {
       this.verifyLogin();
     },
     onHide() {
-      // 熄屏/后台时关闭远程 PTY，避免持续网络传输阻止 WiFi 芯片低功耗
-      if (this._chatyRemotePtyActive) {
-        this._chatyRemotePtyActive = false;
-        if (this._chatyRemotePtyTimer) {
-          clearInterval(this._chatyRemotePtyTimer);
-          this._chatyRemotePtyTimer = null;
-        }
-        try {
-          var shell = this.$shell || (this.$root && this.$root.$shell);
-          if (shell && typeof shell.closePty === 'function') shell.closePty();
-        } catch(e) {}
-        // 原生引擎模式下 PTY 由引擎管理；旧固件 JS WS 模式才需要手动发 close 包
-        if (!this.$chatyBgChaty && this.chatyBgWs && this._chatyBgAuthed) {
-          try {
-            this._sendChatyBgPacket({
-              post_type: 'remote_pty',
-              action: 'remote_pty_close',
-              reason: 'app_hidden'
-            });
-          } catch(e2) {}
-        }
-      }
+      // 远程 PTY 已全程由原生引擎管理（remote_pty_* 不再进 JS），熄屏无需 JS 侧清理
     },
     resetDesktopTraceSession(reason) {
       var now = Date.now();

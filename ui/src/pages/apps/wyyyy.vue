@@ -869,21 +869,34 @@ export default {
         try {
           let state = this.Dbase.read('desktop_player_state');
           if (state) {
-            if (state.nowPlaying && state.nowPlaying.song_mid) {
+            // read() 每次产出全新对象，无条件赋值会因引用不同每 500ms
+            // 触发整页重渲——逐字段比对，内容没变就不碰响应式数据
+            if (state.nowPlaying && state.nowPlaying.song_mid &&
+                (!this.nowPlaying || this.nowPlaying.song_mid !== state.nowPlaying.song_mid)) {
               this.nowPlaying = state.nowPlaying;
             }
-            this.audioPlaying = state.playing;
-            this.audioPaused = state.paused;
-            this.audioPosition = state.position;
-            this.audioDuration = this.normalizeDurationToMs(state.duration);
-            this.playMode = state.mode;
-            this.audioVolume = state.volume !== undefined ? state.volume : 1.0;
+            if (this.audioPlaying !== state.playing) this.audioPlaying = state.playing;
+            if (this.audioPaused !== state.paused) this.audioPaused = state.paused;
+            if (this.audioPosition !== state.position) this.audioPosition = state.position;
+            var dur = this.normalizeDurationToMs(state.duration);
+            if (this.audioDuration !== dur) this.audioDuration = dur;
+            if (this.playMode !== state.mode) this.playMode = state.mode;
+            var vol = state.volume !== undefined ? state.volume : 1.0;
+            if (this.audioVolume !== vol) this.audioVolume = vol;
           }
           let queue = this.Dbase.read('desktop_play_queue');
           if (Array.isArray(queue)) {
-            this.playQueue = queue;
-            this.playQueueIdx = this.nowPlaying.song_mid ? this.playQueue.findIndex(q => q.song_mid === this.nowPlaying.song_mid) : -1;
-          } else {
+            // 队列几乎不变：签名（长度+首尾曲 id+当前曲）没变就跳过整组赋值
+            var qsig = queue.length + ':' + (queue.length ? queue[0].song_mid : '') +
+                       ':' + (queue.length ? queue[queue.length - 1].song_mid : '');
+            var npId = this.nowPlaying && this.nowPlaying.song_mid;
+            if (qsig !== this._lastQueueSig || npId !== this._lastQueueNpId) {
+              this._lastQueueSig = qsig;
+              this._lastQueueNpId = npId;
+              this.playQueue = queue;
+              this.playQueueIdx = npId ? this.playQueue.findIndex(q => q.song_mid === npId) : -1;
+            }
+          } else if (this.playQueue && this.playQueue.length) {
             this.playQueue = [];
             this.playQueueIdx = -1;
           }

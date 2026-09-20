@@ -1392,7 +1392,9 @@ export default {
         body: JSON.stringify(body)
       });
       var self = this;
-      this.streamTimer = setInterval(function() { self.pollStream(); }, 30);
+      // 100ms 轮询：30ms 在弱设备上会把下游每 chunk 的重渲染/滚动开销放大
+      // 3 倍多，肉眼对流畅度无感知差异
+      this.streamTimer = setInterval(function() { self.pollStream(); }, 100);
     },
 
     pollStream: function() {
@@ -1576,6 +1578,16 @@ export default {
 
     scrollToBottom: function(force) {
       var self = this;
+      if (force !== true) {
+        // 流式期间每个 chunk 都会调这里，非强制路径每次做 2 次
+        // getComponentRect 原生桥往返 + 布局。节流为首沿立即 + 300ms 尾沿，
+        // 最后一次仍会滚到底
+        if (this._scrollThrottleTimer) { this._scrollPending = true; return; }
+        this._scrollThrottleTimer = setTimeout(function () {
+          self._scrollThrottleTimer = null;
+          if (self._scrollPending) { self._scrollPending = false; self.scrollToBottom(); }
+        }, 300);
+      }
       var run = function() {
         try {
           var anchor = self.$refs.bottomAnchor;

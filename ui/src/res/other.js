@@ -569,6 +569,7 @@ var _aiAssis = {
   state: null,
   rev: 0,
   persistTimer: null,
+  metaPersistTimer: null,
   metaOnly: false,
   subscribers: [],
   tasks: {}
@@ -880,11 +881,21 @@ function _aiLoadState() {
 function _aiSchedulePersist() {
   if (!_aiAssis.Dbase || typeof _aiAssis.Dbase.write !== 'function') return;
   if (_aiAssis.metaOnly) return; // Desktop shouldn't persist state
+  // 全量 state 含 messageStore 全部会话历史，Dbase.write 在 JS 线程同步做
+  // BSON 序列化（MB 级）。流式输出每 chunk 都触发这里，200ms 全量双写会把
+  // 整个 app 卡住——拆开：正文静默 1s 后落盘（流式停顿/结束即触发），
+  // meta（会话列表等，很小）保持 200ms 快存。
   if (_aiAssis.persistTimer) clearTimeout(_aiAssis.persistTimer);
   _aiAssis.persistTimer = setTimeout(function () {
     _aiAssis.persistTimer = null;
-    try { 
-      _aiAssis.Dbase.write(_aiAssis.storageKey, _aiAssis.state); 
+    try {
+      _aiAssis.Dbase.write(_aiAssis.storageKey, _aiAssis.state);
+    } catch (e) {}
+  }, 1000);
+  if (_aiAssis.metaPersistTimer) return;
+  _aiAssis.metaPersistTimer = setTimeout(function () {
+    _aiAssis.metaPersistTimer = null;
+    try {
       var metaState = Object.assign({}, _aiAssis.state);
       delete metaState.messageStore;
       _aiAssis.Dbase.write(_aiAssis.storageKey + '_meta', metaState);
@@ -1173,11 +1184,53 @@ function _aiBuildApiMessagesForChat(chatId) {
   if (!Array.isArray(list)) list = [];
   var api = [];
   for (var i = 0; i < list.length; i++) {
-    api.push({ role: list[i].role, content: list[i].content });
+    var m = list[i];
+    var rec = { role: m.role, content: m.content };
+    // run_shell 工具轮按 OpenAI 原生结构回放：assistant.tool_calls + role:'tool'
+    if (m.role === 'assistant' && Array.isArray(m.tool_calls) && m.tool_calls.length > 0) {
+      rec.tool_calls = m.tool_calls;
+    }
+    if (m.role === 'tool' && m.tool_call_id) rec.tool_call_id = m.tool_call_id;
+    api.push(rec);
   }
   var filtered = api;
   var totalRetention = _aiAssis.state.totalRetention;
   if (totalRetention > 0 && api.length > totalRetention) filtered = api.slice(-totalRetention);
+  // 工具轮配对清洗：打断/删消息/裁剪可能留下半截交换（tool 缺所属 tool_calls、
+  // 或 tool_calls 缺 tool 回复），成对的消息才回传，否则上游直接 400
+  var tcIds = {};    // assistant 宣告过的 tool_call_id
+  var answered = {}; // 已有 tool 回复的 tool_call_id
+  var x, y;
+  for (x = 0; x < filtered.length; x++) {
+    var rec0 = filtered[x];
+    if (rec0.role === 'assistant' && Array.isArray(rec0.tool_calls)) {
+      for (y = 0; y < rec0.tool_calls.length; y++) {
+        if (rec0.tool_calls[y] && rec0.tool_calls[y].id) tcIds[rec0.tool_calls[y].id] = true;
+      }
+    } else if (rec0.role === 'tool' && rec0.tool_call_id) {
+      answered[rec0.tool_call_id] = true;
+    }
+  }
+  var cleaned = [];
+  for (x = 0; x < filtered.length; x++) {
+    var rec1 = filtered[x];
+    if (rec1.role === 'tool') {
+      if (rec1.tool_call_id && tcIds[rec1.tool_call_id] && answered[rec1.tool_call_id]) cleaned.push(rec1);
+      continue;
+    }
+    if (rec1.role === 'assistant' && Array.isArray(rec1.tool_calls)) {
+      var keptCalls = [];
+      for (y = 0; y < rec1.tool_calls.length; y++) {
+        var cc = rec1.tool_calls[y];
+        if (cc && cc.id && tcIds[cc.id] && answered[cc.id]) keptCalls.push(cc);
+      }
+      if (keptCalls.length > 0) rec1.tool_calls = keptCalls;
+      else delete rec1.tool_calls;
+    }
+    cleaned.push(rec1);
+  }
+  filtered = cleaned;
+  while (filtered.length > 0 && filtered[0].role === 'tool') filtered.shift();
   if (_aiAssis.state.currentPresetName) {
     var p = null;
     for (var j = 0; j < _aiAssis.state.presets.length; j++) {
@@ -1189,6 +1242,9 @@ function _aiBuildApiMessagesForChat(chatId) {
     role: 'system',
     content: '你是一个智能学习助手。请始终使用标准的Markdown和LaTeX语法进行回复。\n\n如果你需要出选择题，请严格使用以下格式：\n[MCQ]\n题目：这里是题目内容\nA. 选项A\nB. 选项B\nC. 选项C\nD. 选项D\n[/MCQ]\n\n如果你想提供推荐回复供用户快捷点击，请在回复的最后使用以下格式：\n[SUGGEST]\n- 推荐回复1\n- 推荐回复2\n- 推荐回复3\n[/SUGGEST]\n\n当你需要获取实时信息、最新新闻或用户明确要求查询的资料时，请单独输出一行：[SEARCH]搜索关键词[/SEARCH]，然后停止输出，等待搜索结果。收到搜索结果后，基于搜索结果继续回答，不要再输出[SEARCH]标记。'
   };
+  if (_aiShellSwitchOn()) {
+    systemPrompt.content += '\n\n你可以调用 run_shell 工具在这台词典笔的本地 shell 上执行命令（查看文件、系统状态、进程等本机信息）。需要本机信息或本机操作时直接调用工具，拿到执行结果后再继续回答。只执行能快速返回、无破坏性的命令。';
+  }
   filtered.unshift(systemPrompt);
   return filtered;
 }
@@ -1216,6 +1272,7 @@ function _aiStartChatTask(chatId, apiMessages) {
   var model = _aiAssis.flashModel;
   var body = { model: model, messages: apiMessages, stream: true };
   _aiApplyThinkingLevel(body);
+  _aiApplyShellTools(body);
   if (hasVision) body.max_tokens = 4096;
   var list2 = _aiAssis.state.messageStore[sid];
   if (!Array.isArray(list2)) list2 = _aiAssis.state.messageStore[sid] = [];
@@ -1243,7 +1300,9 @@ function _aiStartChatTask(chatId, apiMessages) {
     handle: null,
     timer: null,
     _searchPending: [],
-    _searchRounds: 0
+    _searchRounds: 0,
+    _toolCalls: [],
+    _toolRounds: 0
   };
   _aiAssis.tasks[sid] = task;
   if (_aiAssis.Fetch.fetchStream) {
@@ -1255,7 +1314,7 @@ function _aiStartChatTask(chatId, apiMessages) {
       headers: reqHeaders,
       body: JSON.stringify(body)
     });
-    task.timer = setInterval(function () { _aiPollTask(task); }, 30);
+    task.timer = setInterval(function () { _aiPollTask(task); }, 100);
     _aiTouch();
     _aiSyncDesktopMessages(_aiAssis.Dbase);
     _aiNotifyStart(task);
@@ -1281,6 +1340,9 @@ function _aiStartChatTask(chatId, apiMessages) {
           var content = _aiNormalizeReasoningText(message.content);
           var reasoning = _aiNormalizeReasoningText(message.reasoning_content || message.reasoning);
           _aiAppendToAssistant(task, content, reasoning);
+          if (Array.isArray(message.tool_calls)) {
+            for (var tci = 0; tci < message.tool_calls.length; tci++) _aiCollectToolCall(task, message.tool_calls[tci]);
+          }
         } else {
           _aiAppendToAssistant(task, '[返回格式异常]', '');
         }
@@ -1353,6 +1415,10 @@ function _aiConsumeChunk(task, chunk) {
         var parts = _aiExtractDelta(data);
         if (parts.reasoning) _aiAppendToAssistant(task, '', parts.reasoning);
         if (parts.content) _aiAppendToAssistant(task, parts.content, '');
+        var choice = data.choices && data.choices[0] ? data.choices[0] : null;
+        if (choice && choice.delta && Array.isArray(choice.delta.tool_calls)) {
+          for (var ti = 0; ti < choice.delta.tool_calls.length; ti++) _aiCollectToolCall(task, choice.delta.tool_calls[ti]);
+        }
       } catch (e) {}
     }
   }
@@ -1467,7 +1533,7 @@ function _aiFinishTask(task, isError, errMsg) {
 }
 
 // ============================================================
-// [SEARCH] 格式化输出搜索（上游不支持工具调用，改用标记协议）
+// [SEARCH] 格式化输出搜索（标记协议，早于原生工具调用接入，保留兼容）
 // 模型按 system prompt 约定输出 [SEARCH]关键词[/SEARCH]，
 // 前端流式剔除标记、执行 /search/web、把结果回灌给模型续答。
 // ============================================================
@@ -1513,6 +1579,23 @@ function _aiHandleStreamDone(task) {
     var query = pending.shift();
     task._searchRounds = rounds + 1;
     _aiExecSearch(task, query);
+    return;
+  }
+  // 工具调用轮：上游原生 tool_calls（run_shell），在设备本机执行后回灌续答
+  var pendingCalls = [];
+  var calls = Array.isArray(task._toolCalls) ? task._toolCalls : [];
+  for (var ci = 0; ci < calls.length; ci++) {
+    if (calls[ci] && calls[ci].name) pendingCalls.push(calls[ci]);
+  }
+  task._toolCalls = [];
+  if (pendingCalls.length > 0 && _aiShellSwitchOn()) {
+    if ((task._toolRounds || 0) >= _aiShellToolMaxRounds) {
+      _aiAppendToAssistant(task, '\n\n[终端工具调用已达上限，已停止执行]', '');
+      _aiFinishTask(task, false, '');
+      return;
+    }
+    task._toolRounds = (task._toolRounds || 0) + 1;
+    _aiExecToolCalls(task, pendingCalls);
     return;
   }
   _aiFinishTask(task, false, '');
@@ -1609,6 +1692,7 @@ function _aiStartResumeStream(task, apiMessages) {
   var model = _aiAssis.flashModel;
   var body = { model: model, messages: apiMessages, stream: true };
   _aiApplyThinkingLevel(body);
+  _aiApplyShellTools(body);
   if (hasVision) body.max_tokens = 4096;
   var resumeHeaders = Object.assign({ "Content-Type": "application/json" }, auth || {});
   _aiMcdApply(body, resumeHeaders);
@@ -1619,14 +1703,206 @@ function _aiStartResumeStream(task, apiMessages) {
     body: JSON.stringify(body)
   });
   if (!task.timer) {
-    task.timer = setInterval(function () { _aiPollTask(task); }, 30);
+    task.timer = setInterval(function () { _aiPollTask(task); }, 100);
   }
-  task._streamDoneHandled = false;  // 续答流的 done 需要重新允许处理（下一轮搜索/收尾）
+  task._streamDoneHandled = false;  // 续答流的 done 需要重新允许处理（下一轮搜索/工具/收尾）
   task.startedAt = Date.now();
   task.status = 0;
   task.buffer = '';
   _aiTouch();
   _aiSyncDesktopMessages(_aiAssis.Dbase);
+}
+
+// ============================================================
+// run_shell 本地工具（跟随桌面 sys_adaptation_configs.enableShell 开关）
+// 请求侧走 OpenAI tools 原生协议；工具轮按原生结构落库回放：
+// assistant.tool_calls + role:'tool'（_cmd 字段仅供页面渲染终端小卡，回传 API 时忽略）
+// 请求侧走 OpenAI tools 原生协议下发；上游返回 tool_calls 后在本机执行。
+// 执行结果沿用 [SEARCH] 已验证的通道以 system 消息回灌续答
+// （网关对 role:'tool' 的转发未经验证，不依赖）。
+// ============================================================
+var _aiShellToolMaxRounds = 5;
+var _aiShellOutputMaxLen = 2000;
+var _aiShellToolDef = {
+  type: 'function',
+  function: {
+    name: 'run_shell',
+    description: '在这台词典笔设备的本地 shell 上执行一条命令并返回输出（普通权限，非交互）。适合查看设备信息、文件、进程等。命令应能快速返回，不要执行交互式、长驻或破坏性命令。',
+    parameters: {
+      type: 'object',
+      properties: {
+        command: { type: 'string', description: '要执行的 shell 命令，例如：ls /sdcard' }
+      },
+      required: ['command']
+    }
+  }
+};
+
+function _aiShellSwitchOn() {
+  var db = _aiAssis.Dbase;
+  if (!db || typeof db.read !== 'function') return false;
+  try {
+    var configs = db.read('sys_adaptation_configs');
+    return !!(configs && typeof configs === 'object' && configs.enableShell);
+  } catch (e) { return false; }
+}
+
+function _aiApplyShellTools(body) {
+  if (!body || !_aiShellSwitchOn()) return false;
+  body.tools = [_aiShellToolDef];
+  body.tool_choice = 'auto';
+  return true;
+}
+
+function _aiCollectToolCall(task, tc) {
+  if (!task || !tc) return;
+  if (!Array.isArray(task._toolCalls)) task._toolCalls = [];
+  var idx = typeof tc.index === 'number' ? tc.index : task._toolCalls.length;
+  var slot = task._toolCalls[idx];
+  if (!slot) slot = task._toolCalls[idx] = { id: '', name: '', args: '' };
+  if (tc.id) slot.id = String(tc.id);
+  var fn = tc.function || {};
+  if (fn.name) slot.name += String(fn.name);
+  if (fn.arguments) slot.args += String(fn.arguments);
+}
+
+function _aiShellExtractOutput(res) {
+  if (res && typeof res === 'object') {
+    if (typeof res.output === 'string') return res.output;
+    try { return JSON.stringify(res); } catch (e) { return ''; }
+  }
+  return (res === undefined || res === null) ? '' : String(res);
+}
+
+function _aiShellCapOutput(text) {
+  var t = _aiSafeStr(text);
+  if (t.length > _aiShellOutputMaxLen) t = t.slice(0, _aiShellOutputMaxLen) + '\n…(输出过长，已截断)';
+  return t;
+}
+
+function _aiResolveShell() {
+  if (_aiAssis.Shell && typeof _aiAssis.Shell.exec === 'function') return _aiAssis.Shell;
+  try {
+    var M = require('bridge');
+    var actualM = M && M.default ? M.default : M;
+    var S = (actualM && actualM.Shell) || (M && M.Shell);
+    if (S && typeof S.exec === 'function') { _aiAssis.Shell = S; return S; }
+  } catch (e) {}
+  return null;
+}
+
+function _aiExecOneShell(cmd, onDone) {
+  var shell = _aiResolveShell();
+  if (!shell) { onDone('（Shell 模块不可用）'); return; }
+  var finish = function (res) { onDone(_aiShellCapOutput(_aiShellExtractOutput(res))); };
+  // 优先异步执行（不阻塞 UI 线程）；旧构建无 execAsync 才退同步 exec
+  if (typeof shell.execAsync === 'function') {
+    try {
+      shell.execAsync(cmd).then(finish).catch(function () { finish(''); });
+      return;
+    } catch (e) { /* 落到同步 exec */ }
+  }
+  var out = '';
+  try { out = shell.exec(cmd); } catch (e2) { out = ''; }
+  finish(out);
+}
+
+// 把一条工具执行结果落进消息库（紧跟在带 tool_calls 的 assistant 消息之后），
+// 页面按 role:'tool' 渲染成终端小卡；_cmd 仅用于展示，回传 API 时会被忽略
+function _aiPushToolResult(task, toolCallId, output, cmd) {
+  var list = _aiAssis.state.messageStore[task.chatId];
+  if (!Array.isArray(list)) return;
+  list.push({ role: 'tool', tool_call_id: toolCallId, content: output, _cmd: cmd || '' });
+  _aiTouch();
+}
+
+// 工具轮封口（参考 rccws「正文↔工具」交替节奏）：当前 assistant 块携 tool_calls
+// 封存，续答正文落到新条目。渲染顺序即成 正文块 → 终端小卡 → 新正文块，
+// 间隙文本不再合并回第一条消息
+function _aiSealToolRoundBlock(task) {
+  var list = _aiAssis.state.messageStore[task.chatId];
+  if (!Array.isArray(list)) return;
+  var newId = 'a_' + String(task.taskId || 'x') + '_r' + String(task._toolRounds || 0);
+  list.push(_aiBuildAssistantMessage('', '', newId));
+  var idx = list.length - 1;
+  list[idx]._thinkingStartedAt = _aiNowSec();
+  list[idx]._thinkingEndedAt = 0;
+  task.assistantMsgId = newId;
+  task.assistantIndex = idx;
+  // 新块重新等待首字节：typing 指示回到「整理中」，首字节超时兜底对续答流同样生效
+  task.hasContent = false;
+  var run = _aiEnsureRun(task.chatId);
+  if (run) run.hasContent = false;
+  _aiTouch();
+}
+
+function _aiExecToolCalls(task, calls) {
+  if (!task || _aiAssis.tasks[task.chatId] !== task) return;
+  var loc = _aiLocateAssistantMessage(task);
+  if (!loc || !loc.msg) { _aiFinishTask(task, false, ''); return; }
+  // tool_calls 挂到当前 assistant 消息上持久化，之后按 OpenAI 原生格式回放
+  var host = loc.msg;
+  if (!Array.isArray(host.tool_calls)) host.tool_calls = [];
+  var pending = [];
+  for (var k = 0; k < calls.length; k++) {
+    var call = calls[k] || {};
+    var name = _aiSafeStr(call.name);
+    if (!name) continue;
+    var tcId = _aiSafeStr(call.id) || ('call_' + String(task.taskId || 'x') + '_' + String(k));
+    var rawArgs = _aiSafeStr(call.args) || '{}';
+    host.tool_calls.push({ id: tcId, type: 'function', function: { name: name, arguments: rawArgs } });
+    pending.push({ id: tcId, name: name, args: rawArgs });
+  }
+  _aiTouch();
+  if (pending.length === 0) { _aiFinishTask(task, false, ''); return; }
+  var runOne = function (i) {
+    if (_aiAssis.tasks[task.chatId] !== task) return; // 已被打断或收尾
+    if (i >= pending.length) {
+      // 交换已完整落库（assistant.tool_calls + role:'tool'），重建消息即可续流；
+      // 续答前封口开新块（仅在有流式通道时——否则新块会是空泡）
+      if (_aiAssis.Fetch && typeof _aiAssis.Fetch.fetchStream === 'function') _aiSealToolRoundBlock(task);
+      var resume = _aiBuildToolResumeMessages(task);
+      if (!resume) { _aiFinishTask(task, false, ''); return; }
+      _aiStartResumeStream(task, resume);
+      return;
+    }
+    var item = pending[i];
+    if (item.name !== 'run_shell') {
+      // 只实现了 run_shell；未知工具给占位结果，避免模型干等
+      _aiPushToolResult(task, item.id, '（未知工具：' + item.name + '）', '');
+      runOne(i + 1);
+      return;
+    }
+    var cmd = '';
+    try {
+      var args = JSON.parse(item.args || '{}');
+      cmd = _aiSafeStr(args && args.command).trim();
+    } catch (e) {
+      cmd = _aiSafeStr(item.args).trim();
+    }
+    if (cmd.length > 500) cmd = cmd.slice(0, 500);
+    if (!cmd) {
+      _aiPushToolResult(task, item.id, '（参数缺少 command）', '');
+      runOne(i + 1);
+      return;
+    }
+    _aiExecOneShell(cmd, function (output) {
+      if (_aiAssis.tasks[task.chatId] !== task) return; // 等待期间被打断
+      _aiPushToolResult(task, item.id, output, cmd);
+      runOne(i + 1);
+    });
+  };
+  runOne(0);
+}
+
+function _aiBuildToolResumeMessages(task) {
+  if (!task) return null;
+  var base = _aiBuildApiMessagesForChat(task.chatId);
+  if (!Array.isArray(base) || base.length === 0) return null;
+  var api = [];
+  for (var i = 0; i < base.length; i++) api.push(base[i]);
+  api.push({ role: 'system', content: '以上 run_shell 工具的执行结果已给出。请基于执行结果继续回答用户的问题，不要重复调用相同命令。' });
+  return api;
 }
 
 function _aiStopChat(chatId) {
