@@ -1002,7 +1002,12 @@ export function createAccountClient({ fetchModule, baseUrl, token = '', deviceTo
       timeout,
     });
     const payload = await parseJson(response);
-    if (payload && payload.ok === false) {
+    // 宿主的 Fetch/http 在部分固件上拿不到 HTTP 状态码，4xx 响应会被当成正常结果返回；
+    // 只要响应体是服务端的错误信封（有 error、且没有 ok:true），就必须按失败处理，
+    // 否则真实原因（例如「这台设备已绑定其他 QQ」）会被上层显示成「响应不完整」。
+    const errorEnvelope = payload && typeof payload === 'object'
+      && (payload.ok === false || (payload.ok === undefined && Boolean(payload.error)));
+    if (errorEnvelope) {
       const details = payload.error && typeof payload.error === 'object' ? payload.error : {};
       const error = new Error(details.message || (typeof payload.error === 'string' ? payload.error : '') || '请求被拒绝');
       error.code = details.code || 'REQUEST_FAILED';

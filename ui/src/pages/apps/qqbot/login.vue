@@ -173,6 +173,7 @@ export default {
         else if (code === 'QQ_PASSWORD_INVALID') this.statusText = '密码长度需为 6-64 位';
         else if (code === 'QQ_NUMBER_INVALID') this.statusText = 'QQ号需为 5-12 位数字';
         else if (code === 'ACCOUNT_DISABLED') this.statusText = '这个账号已被禁用，请联系管理员';
+        else if (code === 'DEVICE_QQ_MISMATCH') this.statusText = '这台设备已绑定其他 QQ，请使用原绑定 QQ 登录';
         else if (code === 'ACCOUNT_SESSION_INVALID' || code === 'ACCOUNT_REQUIRED') this.statusText = '登录状态异常，请重试';
         else this.statusText = '登录失败：' + ((error && error.message) || '请检查网络后重试');
       } finally {
