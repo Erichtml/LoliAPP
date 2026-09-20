@@ -159,6 +159,10 @@
           </div>
 
                     <div v-for="(m, i) in displayedMessages" :key="messageRenderKey(m, i)">
+            <!-- 未读分界线：进会话时按本地已读游标定位，明确标出「以下为未读」，不依赖瞬时进度 -->
+            <div v-if="showUnreadDivider(i)" class="msg-unread-divider">
+              <text class="msg-unread-divider-txt">{{ unreadDividerText }}</text>
+            </div>
             <div v-if="shouldShowTimeSeparator(m, i)" class="msg-time-separator">
               <text class="msg-time-separator-text">{{ fmtTime(m.time) }}</text>
             </div>
@@ -183,7 +187,6 @@
                     (messageContextMenu.visible && messageContextMenu.msg === m) ? 'bubble-selected' : '',
                     isMessageGroupContinuation(displayedMessages[i + 1], i + 1) ? (m.isSelf ? 'bubble-self-cont' : 'bubble-other-cont') : ''
                   ]"
-                  @click="openMessageMenu($event, m)"
                   @longpress="openMessageMenu($event, m)">
                 
                 <template v-for="(p, pi) in getReplyParts(m)" :key="'reply_'+pi">
@@ -199,18 +202,17 @@
                   <template v-for="(p, pi) in getBodyParts(m)" :key="'body_'+pi">
                     <text v-if="p.type === 'at'" class="msg-at-txt">@{{ atNameOf(p) }} </text>
                     <template v-if="p.type === 'text'">
-                      <text :class="['msg-text', m.isSelf ? 'msg-text-self' : 'msg-text-other']" :style="textClampStyleOf(p, m, pi)">{{ displayTextOf(p, m, pi) }}</text>
-                      <text v-if="isTextCollapsible(p)" class="msg-text-toggle" @click.stop="toggleTextExpand(p, m, pi)">{{ isTextExpanded(m, pi) ? '收起' : '展开全文' }}</text>
+                      <text :class="['msg-text', m.isSelf ? 'msg-text-self' : 'msg-text-other']" :style="textClampStyleOf(p, m, pi)" @longpress.stop="openMessageMenu($event, m)">{{ displayTextOf(p, m, pi) }}</text>
                     </template>
                     <template v-if="p.type === 'image'">
-                      <image v-if="!isImageFailed(m, pi)" class="msg-image" :src="displayImageSrc(p, m, pi)" resize="cover" @load="onMsgImageLoaded" @error="onMsgImageError(p, m, pi)" @click="openImageViewer(displayImageSrc(p, m, pi))"></image>
-                      <div v-else class="msg-image msg-image-failed" @click="retryImage(p, m, pi)">
+                      <image v-if="!isImageFailed(m, pi)" class="msg-image" :src="displayImageSrc(p, m, pi)" resize="cover" @load="onMsgImageLoaded(p, m, pi)" @error="onMsgImageError(p, m, pi)" @click="openImageViewer(displayImageSrc(p, m, pi), p, m, pi)" @longpress.stop="openMessageMenu($event, m)"></image>
+                      <div v-else class="msg-image msg-image-failed" @click="retryImage(p, m, pi)" @longpress.stop="openMessageMenu($event, m)">
                         <text class="msg-image-failed-txt">{{ imagePlaceholderText(m, pi) }}</text>
                       </div>
                     </template>
                     <template v-if="p.type === 'mface' && p.src">
-                      <image v-if="!isImageFailed(m, pi)" class="msg-meme" :src="displayImageSrc(p, m, pi)" resize="cover" @load="onMsgImageLoaded" @error="onMsgImageError(p, m, pi)" @click="openImageViewer(displayImageSrc(p, m, pi))"></image>
-                      <div v-else class="msg-meme msg-image-failed" @click="retryImage(p, m, pi)">
+                      <image v-if="!isImageFailed(m, pi)" class="msg-meme" :src="displayImageSrc(p, m, pi)" resize="cover" @load="onMsgImageLoaded(p, m, pi)" @error="onMsgImageError(p, m, pi)" @click="openImageViewer(displayImageSrc(p, m, pi), p, m, pi)" @longpress.stop="openMessageMenu($event, m)"></image>
+                      <div v-else class="msg-meme msg-image-failed" @click="retryImage(p, m, pi)" @longpress.stop="openMessageMenu($event, m)">
                         <text class="msg-image-failed-txt">{{ imagePlaceholderText(m, pi) }}</text>
                       </div>
                     </template>
@@ -242,11 +244,12 @@
                       <text class="msg-forward-action">{{ isLoadingForwardPart(p) ? '...' : '查看' }}</text>
                     </div>
 
-                    <div v-if="p.type === 'video'" class="msg-video" @click="openVideoViewer(p.src)">
-                      <!-- 首帧缩略图：QQ 的 thumbnail/cover 字段；没有就只显示占位块 -->
-                      <image v-if="p.thumb" class="msg-video-thumb" :src="p.thumb" resize="cover" @error="onMsgImageError(p, m, pi)"></image>
+                    <div v-if="p.type === 'video'" class="msg-video" @click="openVideoPart(p, m, pi)" @longpress.stop="openMessageMenu($event, m)">
+                      <!-- 首帧缩略图：优先本地 ffmpeg 生成的首帧，其次 QQ 给的 thumbnail/cover -->
+                      <image v-if="videoThumbSrc(p, m, pi)" class="msg-video-thumb" :src="videoThumbSrc(p, m, pi)" resize="cover"></image>
                       <text class="msg-video-play">▶</text>
                       <text class="msg-video-txt">{{ videoLabelText(p) }}</text>
+                      <text v-if="videoCoverHint(p, m, pi)" class="msg-video-cover-hint">{{ videoCoverHint(p, m, pi) }}</text>
                     </div>
                   </template>
                 </div>
@@ -289,6 +292,10 @@
             <div class="fab-btn fab-meme-icon" @click="openMemePicker">
               <image class="fab-icon fab-icon-meme" resize="contain" :src="require('./chaty/face.png')"></image>
             </div>
+            <!-- 语音发送：从会话设置移到这里，位置在表情包图标右边（主人 2026-09-20 要求） -->
+            <div class="fab-btn fab-voice-icon" @click="openVoicePicker">
+              <image class="fab-icon fab-icon-voice" resize="contain" :src="require('./qqbot/voice.png')"></image>
+            </div>
             <div class="fab-btn-wrap" @click="openGallery">
               <div class="fab-btn fab-img-icon"><image class="fab-icon fab-icon-image" :src="require('../../res/svg/image.png')"></image></div>
             </div>
@@ -318,8 +325,11 @@
           <div class="msg-menu-item" @click="doMsgCopy"><image class="msg-menu-icon" :src="require('./chaty/copy.png')"></image><text class="msg-menu-txt">复制</text></div>
           <div class="msg-menu-item" @click="doMsgQuote"><image class="msg-menu-icon" :src="require('./chaty/reply.png')"></image><text class="msg-menu-txt">引用</text></div>
           <div class="msg-menu-item" @click="doMsgAt"><image class="msg-menu-icon" :src="require('./chaty/at.png')"></image><text class="msg-menu-txt">At</text></div>
+          <!-- 展开全文/收起：原来挂在文字上点击无效，改到长按任务栏里 -->
+          <div v-if="canExpandContextMessage" class="msg-menu-item" @click="doMsgToggleExpand">
+            <text class="msg-menu-txt">{{ contextMessageExpanded ? '收起' : '展开全文' }}</text>
+          </div>
           <div v-if="canRecallContextMessage" class="msg-menu-item" @click="doMsgRecall"><image class="msg-menu-icon" :src="require('./chaty/trash.png')"></image><text class="msg-menu-txt">撤回</text></div>
-          <div class="msg-menu-item" @click="probeLayers"><text class="msg-menu-txt" style="color:#ffb020;">诊断</text></div>
         </div>
       </div>
     </div>
@@ -456,19 +466,6 @@
             <text class="field-input-txt">{{ groupMembersLoading ? '正在获取成员...' : '查看群成员（角色 / 头衔）' }}</text>
           </div>
         </div>
-        <!-- 阶段 5 D1/D2：互动与群工具 -->
-        <div class="modal-field">
-          <text class="field-label">互动</text>
-          <div class="field-input" @click="pokeCurrentChat">
-            <text class="field-input-txt">拍一拍 {{ currentChat ? currentChat.name : '' }}</text>
-          </div>
-        </div>
-        <div class="modal-field">
-          <text class="field-label">语音发送</text>
-          <div class="field-input" @click="probeVoiceCapability">
-            <text class="field-input-txt">{{ voiceCapableText || '点击探测是否支持发语音（录音请在设备的录音工具里完成）' }}</text>
-          </div>
-        </div>
         <div class="modal-field">
           <text class="field-label">会话</text>
           <div class="field-input" @click="closeCurrentChat">
@@ -586,6 +583,10 @@
           </div>
         </div>
         <div class="memcard-grid">
+          <!-- 拍一拍：从会话设置移到这里，点对方头像弹出的卡片里（主人 2026-09-20 要求） -->
+          <div class="memcard-btn" v-if="!selectedMember.isSelf && currentChat && currentChat.type === 'group'" @click="memberCardPoke">
+            <text class="memcard-btn-txt">拍一拍</text>
+          </div>
           <div class="memcard-btn" @click="memberCardAt">
             <text class="memcard-btn-txt">@Ta</text>
           </div>
@@ -686,6 +687,40 @@
             <text class="modal-btn-txt">关闭</text>
           </div>
     </div>
+      </div>
+    </div>
+    <!-- 发送语音：扫描设备录音目录，选一条作为 record 段发出去 -->
+    <div v-if="showVoicePicker" class="modal-overlay" @click="closeActiveModal">
+      <div class="modal-box modal-box-small modal-box-scroll" :style="{ height: modalCardH + 'px' }" @click.stop="">
+        <text class="modal-title">发送语音</text>
+        <scroller class="modal-body-scroll">
+          <div class="modal-field">
+            <text class="field-label">服务器能力</text>
+            <div class="field-input" @click="probeVoiceCapability">
+              <text class="field-input-txt">{{ voiceCapableText || '点击探测是否支持发语音' }}</text>
+            </div>
+          </div>
+          <div class="modal-field">
+            <text class="field-label">录音文件</text>
+            <div class="field-input" @click="loadVoiceFiles">
+              <text class="field-input-txt">{{ voicePickStatus }}</text>
+            </div>
+          </div>
+          <div class="modal-field">
+            <text class="field-label">选一条发送（{{ voiceFiles.length }} 条）</text>
+            <div v-for="(f, fi) in voiceFiles" :key="'vf' + fi" class="field-input" @click="sendVoicePick(f)">
+              <text class="field-input-txt">{{ voiceFileLabel(f) }}</text>
+            </div>
+            <div v-if="voiceFiles.length === 0" class="field-input">
+              <text class="field-input-txt">没找到录音：先去设备上的「录音」工具录一段，再回来点上面那行刷新。</text>
+            </div>
+          </div>
+        </scroller>
+        <div class="modal-btns">
+          <div class="modal-btn modal-btn-secondary" @click="closeVoicePicker">
+            <text class="modal-btn-txt">关闭</text>
+          </div>
+        </div>
       </div>
     </div>
     <!-- 引用全文 -->
@@ -922,6 +957,7 @@ import {
   serverBaseUrl,
   writeConnectionConfig,
 } from '../../res/qq-account.js';
+import { MEDIA_CACHE_DIR, mediaCacheFileName } from '../../res/qq-media.js';
 
 const ALBUM_DIR = '/userdisk/Pictures';
 const QQBOT_DOWNLOAD_DIR = '/userdisk/Favorite/Down';
@@ -1039,6 +1075,30 @@ export default {
       if (!message || !message.isSelf || !message.msgId || message.recalled) return false;
       // QQ 撤回通常限制在 2 分钟内
       return Math.floor(Date.now() / 1000) - Number(message.time || 0) <= 120;
+    },
+    // 未读分界线的文字：有未读才显示（空串=不画）
+    unreadDividerText: function () {
+      var n = Number(this.unreadDividerCount) || 0;
+      return n > 0 ? ('以下为未读消息（共 ' + n + ' 条）') : '';
+    },
+    // 「展开全文/收起」原来挂在文字上点不出来，现在放进长按任务栏里，
+    // 所以这里要判断当前长按的这条消息是否真的有可折叠的长文本。
+    contextCollapsiblePartIndex: function () {      var message = this.messageContextMenu.msg;
+      if (!message || typeof this.getBodyParts !== 'function') return -1;
+      var parts = this.getBodyParts(message);
+      for (var i = 0; i < parts.length; i++) {
+        var p = parts[i];
+        if (p && p.type === 'text' && typeof this.isTextCollapsible === 'function' && this.isTextCollapsible(p)) return i;
+      }
+      return -1;
+    },
+    canExpandContextMessage: function () {
+      return this.contextCollapsiblePartIndex >= 0;
+    },
+    contextMessageExpanded: function () {
+      var idx = this.contextCollapsiblePartIndex;
+      if (idx < 0 || !this.messageContextMenu.msg) return false;
+      return !!(this.textExpanded && this.textExpanded[this._imgKey(this.messageContextMenu.msg, idx)]);
     },
     isSearching: function () {
       return String(this.searchText || '').trim().length > 0;
@@ -3500,6 +3560,159 @@ export default {
       }
       this.toast('不支持播放视频');
     },
+
+    // ---- 视频（2026-09-20 修 C5）----
+    // NapCat 的 video 段 url 是**容器内本地路径**（/app/.config/QQ/...），设备访问不到；
+    // 控制面新增的 /api/v1/media/instance-file 会把它转发成 https。
+    // 首帧封面用设备自带的 ffmpeg 从下载下来的视频里抽（gallery.vue 同款命令）。
+    connectionConfigSafe: function () {
+      try { return readConnectionConfig(this.$qqDbase) || null; } catch (e) { return null; }
+    },
+
+    videoSourceUrl: function (p) {
+      if (!p) return '';
+      var raw = String(p.src || '');
+      if (/^https?:\/\//i.test(raw) || raw.indexOf('file://') === 0) return raw;
+      var containerPath = String(p.containerPath || raw || '');
+      if (containerPath.indexOf('/app/.config/QQ/') !== 0) return '';
+      var cfg = this.connectionConfigSafe();
+      if (!cfg || !cfg.baseUrl || !cfg.instanceId || !cfg.deviceToken) return '';
+      return String(cfg.baseUrl).replace(/\/+$/, '') + '/api/v1/media/instance-file'
+        + '?instanceId=' + encodeURIComponent(cfg.instanceId)
+        + '&path=' + encodeURIComponent(containerPath)
+        + '&access_token=' + encodeURIComponent(cfg.deviceToken);
+    },
+
+    _videoKey: function (m, pi) {
+      return String(this._imgKey(m, pi)) + ':v';
+    },
+
+    videoLocalPath: function (m, pi) {
+      var key = this._videoKey(m, pi);
+      return String((this.videoLocal && this.videoLocal[key]) || '');
+    },
+
+    videoThumbSrc: function (p, m, pi) {
+      var key = this._videoKey(m, pi);
+      var local = String((this.videoThumbLocal && this.videoThumbLocal[key]) || '');
+      if (local) return 'file://' + local;
+      if (p && p.thumb && /^https?:\/\//i.test(String(p.thumb))) return p.thumb;
+      // 没有现成封面就顺手生成一张（下载视频 → ffmpeg 抽首帧）
+      this.ensureVideoCover(p, m, pi);
+      return '';
+    },
+
+    videoCoverHint: function (p, m, pi) {
+      var key = this._videoKey(m, pi);
+      if (this.videoThumbBusy && this.videoThumbBusy[key]) return '正在生成封面…';
+      return '';
+    },
+
+    ensureVideoCover: function (p, m, pi) {
+      var key = this._videoKey(m, pi);
+      if (!this.videoThumbBusy) this.videoThumbBusy = {};
+      if (this.videoThumbBusy[key]) return;
+      if (this.videoThumbLocal && this.videoThumbLocal[key]) return;
+      if (!p || p.type !== 'video') return;
+      var url = this.videoSourceUrl(p);
+      if (!url) return;
+      var self = this;
+      if (typeof this.$set === 'function') this.$set(this.videoThumbBusy, key, true);
+      else this.videoThumbBusy[key] = true;
+      if (!p.thumb) {
+        this._downloadVideoThenCover(key, url, m, pi);
+        return;
+      }
+      // 有远端封面：先试远端，失败再下载视频自己抽
+      this.fetchToFile(url, this._videoCachePath(key), function (ok) {
+        self._setImgState('videoThumbBusy', key, false);
+        if (!ok) return;
+        self._setImgState('videoLocal', key, self._videoCachePath(key));
+        self._extractVideoCover(key, self._videoCachePath(key));
+      });
+    },
+
+    _videoCachePath: function (key) {
+      return MEDIA_CACHE_DIR + '/' + mediaCacheFileName(key, '.mp4', '.mp4');
+    },
+
+    _downloadVideoThenCover: function (key, url, m, pi) {
+      var self = this;
+      var videoPath = this._videoCachePath(key);
+      this.fetchToFile(url, videoPath, function (ok) {
+        self._setImgState('videoThumbBusy', key, false);
+        if (!ok) { self._syncDiag('video_download_failed', {}); return; }
+        self._setImgState('videoLocal', key, videoPath);
+        self._extractVideoCover(key, videoPath);
+      });
+    },
+
+    _extractVideoCover: function (key, videoPath) {
+      var self = this;
+      var thumbPath = String(videoPath).replace(/\.[A-Za-z0-9]+$/, '') + '.jpg';
+      // 同 gallery.vue：已经抽过就不重复抽
+      this.execShell('sh -c \'test -s "' + thumbPath + '" || ffmpeg -y -ss 00:00:00 -i "' + videoPath + '" -frames:v 1 -q:v 6 "' + thumbPath + '" >/dev/null 2>&1\'');
+      // shell.exec 是同步的，但给宿主一点落盘时间再确认
+      setTimeout(function () {
+        var out = String(self._shellExecText('test -s "' + thumbPath + '" && echo yes || echo no') || '').trim();
+        if (out === 'yes') {
+          self._setImgState('videoThumbLocal', key, thumbPath);
+          self._syncDiag('video_cover_ok', {});
+        } else {
+          self._syncDiag('video_cover_failed', {});
+        }
+      }, 1500);
+    },
+
+    openVideoPart: function (p, m, pi) {
+      var key = this._videoKey(m, pi);
+      var local = this.videoLocalPath(m, pi);
+      if (local) { this.openVideoViewer(local); return; }
+      var url = this.videoSourceUrl(p);
+      if (!url) { this.toast('这个视频拿不到可播放的地址'); return; }
+      if (this.videoLocalLoading && this.videoLocalLoading[key]) { this.toast('正在下载视频…'); return; }
+      var self = this;
+      if (!this.videoLocalLoading) this.videoLocalLoading = {};
+      if (typeof this.$set === 'function') this.$set(this.videoLocalLoading, key, true);
+      else this.videoLocalLoading[key] = true;
+      this.toast('正在下载视频…');
+      var videoPath = this._videoCachePath(key);
+      this.fetchToFile(url, videoPath, function (ok) {
+        self._setImgState('videoLocalLoading', key, false);
+        if (!ok) { self.toast('视频下载失败'); return; }
+        self._setImgState('videoLocal', key, videoPath);
+        self.openVideoViewer(videoPath);
+      });
+    },
+
+    // 通用「下载到本地文件」，独立于文件下载的界面状态机
+    fetchToFile: function (url, savePath, cb) {
+      var done = typeof cb === 'function' ? cb : function () {};
+      if (!this.Fetch || typeof this.Fetch.downloadFile !== 'function') { done(false, 'no-fetch'); return; }
+      this.ensureDir(MEDIA_CACHE_DIR);
+      var handle = null;
+      try { handle = this.Fetch.downloadFile(this.normalizeDownloadUrl(url), savePath, { timeout: 300 }); }
+      catch (e) { done(false, String((e && e.message) || e)); return; }
+      var ticks = 0;
+      var timer = setInterval(function () {
+        ticks += 1;
+        var finished = false;
+        var failed = false;
+        try {
+          var events = (handle && typeof handle.poll === 'function') ? (handle.poll() || []) : [];
+          for (var i = 0; i < events.length; i++) {
+            var ev = events[i] || {};
+            if (ev.type === 'done') finished = true;
+            else if (ev.type === 'error') failed = true;
+          }
+          if (!handle) failed = true;
+        } catch (e) { failed = true; }
+        if (!finished && !failed && ticks < 1200) return;
+        clearInterval(timer);
+        try { if (handle && typeof handle.destroy === 'function') handle.destroy(); } catch (e) {}
+        done(finished && !failed, finished ? '' : 'download-failed');
+      }, 250);
+    },
     
     closeImageViewer: function() {
       this.viewerScale = VIEWER_SCALE_MIN;
@@ -3728,7 +3941,17 @@ export default {
         this.recallSelectedMessage();
       }
       this.closeMessageMenu();
-    }
+    },
+    // 长按任务栏里的「展开全文/收起」：作用于当前消息里第一个可折叠的文本段
+    doMsgToggleExpand: function() {
+      var m = this.messageContextMenu.msg;
+      var idx = this.contextCollapsiblePartIndex;
+      if (m && idx >= 0) {
+        var parts = this.getBodyParts(m);
+        this.toggleTextExpand(parts[idx], m, idx);
+      }
+      this.closeMessageMenu();
+    },
   }
 };
 </script>
@@ -3840,6 +4063,9 @@ export default {
 .msg-scroll { flex: 1; min-height: 0; padding-top: 72px; padding-bottom: 12px; padding-left: 16px; padding-right: 16px; }
 
 .load-more-wrap { justify-content: center; align-items: center; padding-top: 6px; padding-bottom: 12px; }
+/* 未读分界线：明确标出「以下为未读」，进会话即显示，不依赖瞬时进度文案 */
+.msg-unread-divider { flex-direction: row; align-items: center; justify-content: center; margin-top: 12px; margin-bottom: 10px; }
+.msg-unread-divider-txt { color: #ffb020; font-size: 11px; background-color: transparent; }
 .load-more-btn { background-color: #23262c; border-width: 0px; border-color: transparent; border-radius: 16px; padding-left: 16px; padding-right: 16px; height: 32px; justify-content: center; align-items: center; }
 .load-more-txt { color: #aeb4bd; font-size: 13px; font-weight: 500; }
 
@@ -3867,7 +4093,6 @@ export default {
 .msg-bubble-body { max-width: 100%; flex-direction: row; flex-wrap: wrap; align-items: center; align-self: flex-start; }
 
 .msg-text { color: #f3f4f6; font-size: 15px; line-height: 20px; max-width: 100%; flex-wrap: wrap; }
-.msg-text-toggle { margin-top: 2px; color: #0a84ff; font-size: 12px; }
 .msg-recall-chip { align-self: flex-start; margin-bottom: 4px; padding-left: 6px; padding-right: 6px; border-radius: 4px; background-color: rgba(255,255,255,0.14); color: #c4cad3; font-size: 11px; }
 .msg-text-other { color: #f3f4f6; }
 .msg-text-self { color: #ffffff; }
@@ -3900,6 +4125,7 @@ export default {
 .fab-btn-wrap { position: relative; margin-left: 8px; }
 .fab-btn { width: 50px; height: 50px; border-radius: 25px; justify-content: center; align-items: center; background-color: #2a2d33; }
 .fab-meme-icon { margin-left: 8px; }
+.fab-voice-icon { margin-left: 8px; }
 .fab-img-icon { margin-left: 8px; }
 .fab-send-icon { background-color: #2f6fe4; }
 .fab-icon { width: 24px; height: 24px; }
@@ -3988,6 +4214,7 @@ export default {
 .meme-picker-label { color: #f3f4f6; font-size: 12px; font-weight: 600; margin-top: 8px; lines: 1; text-overflow: ellipsis; }
 .meme-picker-id { color: #8f949d; font-size: 10px; margin-top: 4px; lines: 1; text-overflow: ellipsis; }
 .fab-icon-meme { width: 34px; height: 18px; }
+.fab-icon-voice { width: 26px; height: 26px; }
 .reply-preview-modal { width: 420px; padding: 18px; }
 .reply-preview-scroll { max-height: 260px; background-color: #2c3036; border-radius: 8px; padding: 12px; }
 .reply-preview-text { color: #f3f4f6; font-size: 13px; line-height: 20px; flex-wrap: wrap; }
@@ -4099,6 +4326,7 @@ export default {
 .msg-video-thumb { position: absolute; top: 0; left: 0; width: 160px; height: 110px; }
 .msg-video-play { color: #ffffff; font-size: 22px; margin-right: 8px; }
 .msg-video-txt { color: #f3f4f6; font-size: 12px; font-weight: 600; }
+.msg-video-cover-hint { position: absolute; left: 0; right: 0; bottom: 4px; text-align: center; color: #c4cad3; font-size: 10px; }
 .meme-picker-tabs { flex-direction: row; align-items: center; margin-bottom: 12px; }
 .meme-tab { padding-left: 12px; padding-right: 12px; height: 30px; border-radius: 8px; justify-content: center; align-items: center; background-color: #2c3036; margin-right: 8px; }
 .meme-tab-active { background-color: #2f6fe4; }

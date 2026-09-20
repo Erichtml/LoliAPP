@@ -31,6 +31,8 @@ import {
   imagePlaceholderText,
   VIDEO_THUMBNAIL_KEYS,
   videoDurationLabel,
+  MEDIA_CACHE_DIR,
+  mediaCacheFileName,
 } from './qq-media.js';
 import {
   atDisplayName,
@@ -211,9 +213,20 @@ function qqCreateMediaPart(type, data) {
     : type === 'record'
       ? ['url', 'file', 'path', 'record', 'src']
       : ['url', 'file', 'path', 'image', 'src'];
-  var src = qqSafeMediaUrl(qqFirstValue(raw, sourceKeys));
-  if (!src) return { type: 'text', text: type === 'video' ? '[视频]' : type === 'record' ? '[语音]' : '[图片]' };
+  var rawSrc = qqString(qqFirstValue(raw, sourceKeys));
+  // NapCat 的视频段 url 常常是**容器内的本地路径**（/app/.config/QQ/...），设备访问不到。
+  // 控制面的 /api/v1/media/instance-file 能把它转发成 https，所以这里单独留住别丢，
+  // 否则整段视频会退化成「[视频]」三个字（真机上就是这个现象）。
+  var containerPath = '';
+  if (rawSrc.indexOf('/app/') === 0) {
+    containerPath = rawSrc;
+    rawSrc = qqString(qqFirstValue(raw, ['file', 'path', 'video', 'src']));
+  }
+  var src = qqSafeMediaUrl(rawSrc);
+  if (!src && !containerPath) return { type: 'text', text: type === 'video' ? '[视频]' : type === 'record' ? '[语音]' : '[图片]' };
   var result = { type: type, src: src };
+  // 容器路径单独留一份：src 保持空，播放/下载时由控制面转发成 https。
+  if (containerPath) result.containerPath = containerPath;
   if (type === 'record') {
     result.name = qqString(qqFirstValue(raw, ['name', 'file_name', 'filename']) || '语音消息');
     result.durationMs = Number(qqFirstValue(raw, ['duration_ms', 'durationMs', 'duration', 'time'])) || 0;
@@ -919,7 +932,24 @@ export const qqbotMixin = {
       unreadProgress: '',
       unreadTotal: 0,
       unreadLoaded: 0,
+      // 未读分界线：进会话时按本地已读游标定位，显示「以下为未读消息（共 N 条）」。
+      unreadDividerCount: 0,
+      unreadDividerAt: -1,
 
+      // 图片/视频本地缓存：{ [msgId#partIndex]: 设备上的本地路径 }
+      // 依赖宿主 <image> 直接加载 QQ 的 rkey 直链在这台设备上画不出来，
+      // 改成先用宿主下载 API 落盘再以 file:// 渲染（同应用的文件/语音下载就是这么做的）。
+      imgLocal: {},
+      imgLoading: {},
+      videoLocal: {},
+      videoLocalLoading: {},
+      videoThumbLocal: {},
+      videoThumbBusy: {},
+
+      // 发送语音：扫描设备录音目录后列出候选
+      showVoicePicker: false,
+      voicePickStatus: '',
+      voiceFiles: [],
       backgroundMode: false,
       
       _bgSyncActive: false,
@@ -3101,6 +3131,18 @@ export const qqbotMixin = {
       });
     },
 
+    // 拍一拍：从「会话设置」移到这里——点对方消息头像弹出的成员卡片里
+    // （主人 2026-09-20 要求）。群聊走 group_poke 并指定 user_id。
+    memberCardPoke: function () {
+      if (!this.selectedMember || !this.currentChat) return;
+      if (this.currentChat.type !== 'group') { this.toastWithLocal('只有群聊可以拍一拍'); return; }
+      var uid = String(this.selectedMember.userId || '');
+      if (!uid) return;
+      var gid = String(this.currentChat.id);
+      this.closeMemberCard();
+      this.memberOp('group_poke', { group_id: gid, user_id: uid }, '已拍一拍');
+    },
+
     memberCardPrivate: function () {
       if (!this.selectedMember || this.selectedMember.isSelf) return;
       var uid = this.selectedMember.userId;
@@ -3742,8 +3784,21 @@ export const qqbotMixin = {
       this.unreadTotal = info.total;
       this.unreadLoaded = info.known ? 0 : info.total;
       this._unreadStartIndex = info.index;
+      // 未读分界线：只有「确实知道未读起点」且真的有未读时才画，游标缺失时不猜。
+      // 用消息对象身份定位（displayedMessages 是 messages 的切片，下标对不上）。
+      var hasUnread = info.known && info.total > 0;
+      this._unreadDividerMessage = hasUnread ? (messages && messages[info.index]) || null : null;
+      this.unreadDividerCount = hasUnread ? info.total : 0;
       this.unreadProgress = formatUnreadProgress(this.unreadLoaded, this.unreadTotal);
       return info;
+    },
+
+    // 模板用：当前这条消息前面要不要画未读分界线
+    showUnreadDivider: function (i) {
+      if (!(Number(this.unreadDividerCount) > 0)) return false;
+      var target = this._unreadDividerMessage;
+      if (!target || !this.displayedMessages) return false;
+      return this.displayedMessages[i] === target;
     },
 
     finishUnreadLoad: function (loaded) {
@@ -3974,22 +4029,101 @@ export const qqbotMixin = {
     },
 
     // 气泡图片异步加载完成后高度展开：跟随补偿（人在上方会被距离闸门拦住）
-    onMsgImageLoaded: function () {
+    onMsgImageLoaded: function (part, message, partIndex, scope) {
+      var key = this._imgKey(message, partIndex, scope);
+      if (this.imgLoading) this.imgLoading[key] = false;
       this.scrollToBottom();
     },
 
-    // ---- 图片容错（阶段 4 C2）----
-    // QQ 图片 URL 带时效，过期后「概率性」加载不出来：失败先退避重试两次，
-    // 仍失败就给可点占位；重试通过给 URL 加 token 绕过宿主对失败地址的缓存。
+    // ---- 图片加载（阶段 4 C2 + 2026-09-20 真机修复）----
+    // 宿主 <image> 在这台设备上直接加载 QQ 的 rkey 直链画不出来（同一条 URL 用 curl
+    // 能下到 200 + 合法 JPEG，但 <image> 既不发 load 也不发 error，只留一个灰底）。
+    // 因此：先用宿主下载 API 落盘 → 以 file:// 渲染；本地还没好时先退回直链渲染，
+    // 失败再走原来的退避重试 + 可点占位。
     _imgKey: function (message, partIndex, scope) {
       var base = String((message && message.msgId) || '');
+      if (!base) {
+        // 本地发出/解析失败的消息没有 msgId：用「时间 + 发送者」兜底。
+        // 共用一个空 key 会让一张图失败后把整屏图片都判成失败。
+        base = 't' + String((message && message.time) || '') + '-' + String((message && message.senderId) || '');
+      }
       if (scope) base = String(scope) + ':' + base;
       return imageStateKey(base, partIndex);
     },
 
+    imageLocalPath: function (message, partIndex, scope) {
+      var key = this._imgKey(message, partIndex, scope);
+      return String((this.imgLocal && this.imgLocal[key]) || '');
+    },
+
     displayImageSrc: function (part, message, partIndex, scope) {
+      var local = this.imageLocalPath(message, partIndex, scope);
+      if (local) return 'file://' + local;
       if (!part || !part.src) return '';
-      return withRetryToken(part.src, this.imgRetry ? Number(this.imgRetry[this._imgKey(message, partIndex, scope)]) || 0 : 0);
+      // 渲染期不做响应式写入，只打一个非响应式的「在下载」标记并延后启动下载。
+      var key = this._imgKey(message, partIndex, scope);
+      if (this.imgLoading && !this.imgLoading[key]) {
+        if (!this.imgLocal) this.imgLocal = {};
+        if (this.imgLocal[key]) return withRetryToken(part.src, 0);
+        this.imgLoading[key] = true;
+        // 同时在下的图太多会拖慢低配设备：超过 3 张时错开一点再开始。
+        this._imgFetchActive = (this._imgFetchActive || 0) + 1;
+        var self = this;
+        var delay = this._imgFetchActive > 3 ? 1200 : 0;
+        setTimeout(function () { self._downloadImageToCache(part, message, partIndex, scope); }, delay);
+      }
+      return withRetryToken(part.src, this.imgRetry ? Number(this.imgRetry[key]) || 0 : 0);
+    },
+
+    // 把图片下载到设备本地，成功后 imgLocal[key] = 本地路径（响应式，会触发重渲染成 file://）
+    _downloadImageToCache: function (part, message, partIndex, scope) {
+      var self = this;
+      var key = this._imgKey(message, partIndex, scope);
+      var src = String((part && part.src) || '');
+      if (!src || (this.imgLocal && this.imgLocal[key])) { if (this.imgLoading) this.imgLoading[key] = false; return; }
+      if (!this.Fetch || typeof this.Fetch.downloadFile !== 'function') {
+        if (this.imgLoading) this.imgLoading[key] = false;
+        this._syncDiag('image_cache_unavailable', {});
+        return;
+      }
+      this.ensureDir(MEDIA_CACHE_DIR);
+      var savePath = MEDIA_CACHE_DIR + '/' + mediaCacheFileName(key, src, '.jpg');
+      var handle = null;
+      try {
+        handle = this.Fetch.downloadFile(this.normalizeDownloadUrl(src), savePath, { timeout: 60 });
+      } catch (e) {
+        if (this.imgLoading) this.imgLoading[key] = false;
+        this._syncDiag('image_cache_throw', { reason: String((e && e.message) || e) });
+        return;
+      }
+      var ticks = 0;
+      var timer = setInterval(function () {
+        ticks += 1;
+        var done = false;
+        var failed = false;
+        try {
+          var events = (handle && typeof handle.poll === 'function') ? (handle.poll() || []) : [];
+          for (var i = 0; i < events.length; i++) {
+            var ev = events[i] || {};
+            if (ev.type === 'done') done = true;
+            else if (ev.type === 'error') failed = true;
+          }
+          if (!handle) failed = true;
+        } catch (e) { failed = true; }
+        if (!done && !failed && ticks < 240) return;
+        clearInterval(timer);
+        if (self.imgLoading) self.imgLoading[key] = false;
+        self._imgFetchActive = Math.max(0, (self._imgFetchActive || 1) - 1);
+        try { if (handle && typeof handle.destroy === 'function') handle.destroy(); } catch (e) {}
+        if (done && !failed) {
+          self._setImgState('imgLocal', key, savePath);
+          self._setImgState('imgFailed', key, false);
+          self._syncDiag('image_cached', {});
+          setTimeout(function () { self.scrollToBottom(); }, 0);
+        } else {
+          self._syncDiag('image_cache_failed', { timeout: ticks >= 240 ? 1 : 0 });
+        }
+      }, 250);
     },
 
     isImageFailed: function (message, partIndex, scope) {
@@ -4009,9 +4143,12 @@ export const qqbotMixin = {
 
     onMsgImageError: function (part, message, partIndex, scope) {
       var key = this._imgKey(message, partIndex, scope);
+      // 本地缓存失败不代表图片没救：只要本地还没下好就先不判死，等缓存结果。
+      if (this.imgLocal && this.imgLocal[key]) return;
       var attempt = Number(this.imgRetry && this.imgRetry[key]) || 0;
       var expired = isLikelyExpiredImageUrl(part && part.src) ? 1 : 0;
       if (!shouldRetryImage(attempt)) {
+        if (this.imgLoading && this.imgLoading[key]) return;
         this._setImgState('imgFailed', key, true);
         this._syncDiag('image_failed', { attempt: attempt, expired: expired });
         return;
@@ -4032,6 +4169,12 @@ export const qqbotMixin = {
       var key = this._imgKey(message, partIndex, scope);
       this._setImgState('imgFailed', key, false);
       this._setImgState('imgRetry', key, (Number(this.imgRetry && this.imgRetry[key]) || 0) + 1);
+      // 点一下也重新排一次本地缓存（直链过期时本地缓存才是出路）
+      if (this.imgLoading && !this.imgLoading[key]) {
+        this.imgLoading[key] = true;
+        var self = this;
+        setTimeout(function () { self._downloadImageToCache(part, message, partIndex, scope); }, 0);
+      }
     },
 
     // ===== 阶段 5 D1/D2：会话与群工具 =====
@@ -4089,7 +4232,7 @@ export const qqbotMixin = {
       var self = this;
       this.groupSignText = '正在签到…';
       this.memberOp('set_group_sign', { group_id: String(this.currentChat.id) }, '签到成功', function (packet) {
-        self.groupSignText = isOneBotSuccess(packet) ? '今日已签到' : ('签到失败：' + ((packet && (packet.wording || packet.message)) || '可能不支持'));
+        self.groupSignText = isOneBotSuccess(packet) ? '今日已签到' : ('签到失败：' + self.describeOneBotFailure(packet, '可能不支持'));
         if (isOneBotSuccess(packet) && self.toast) self.toast('签到成功');
       });
     },
@@ -4104,7 +4247,7 @@ export const qqbotMixin = {
         done();
         var list = (packet && packet.data) || [];
         if (!isOneBotSuccess(packet) || !Array.isArray(list) || !list.length) {
-          self.groupNoticeText = isOneBotSuccess(packet) ? '暂无群公告' : '群公告读取失败';
+          self.groupNoticeText = isOneBotSuccess(packet) ? '暂无群公告' : self.describeOneBotFailure(packet, '群公告读取失败');
           return;
         }
         var newest = list[list.length - 1] || {};
@@ -4122,7 +4265,7 @@ export const qqbotMixin = {
       this.memberOp('get_essence_msg_list', { group_id: String(this.currentChat.id) }, '', function (packet) {
         done();
         var list = (packet && packet.data) || [];
-        if (!isOneBotSuccess(packet) || !Array.isArray(list)) { self.groupEssenceText = '群精华读取失败'; return; }
+        if (!isOneBotSuccess(packet) || !Array.isArray(list)) { self.groupEssenceText = self.describeOneBotFailure(packet, '群精华读取失败'); return; }
         if (!list.length) { self.groupEssenceText = '暂无群精华'; return; }
         var first = list[0] || {};
         var raw = first.content || first.message || '';
@@ -4133,6 +4276,22 @@ export const qqbotMixin = {
 
     toastWithLocal: function (message) {
       if (this.toast) this.toast(message);
+    },
+
+    // NapCat 的失败原因直接抛给用户往往是黑话。生产实测里最典型的一条是
+    // 「packetBackend不可用」——它意味着这台服务器上 NapCat 的数据包后端没工作，
+    // 群签到/群公告/群精华/群相册/发说说/拉聊天记录这一整类接口都会一起失败。
+    // 这里翻成人话（说明是哪一层的问题 + 还能怎么办），结构化原因原样附在后面。
+    describeOneBotFailure: function (packet, fallback) {
+      var raw = String((packet && (packet.wording || packet.message)) || '').trim();
+      if (!raw) return String(fallback || '操作失败');
+      if (raw.indexOf('packetBackend') >= 0) {
+        return '服务器上的 QQ 数据包后端不可用（NapCat 侧问题，不是笔上 QQ 的 bug），这一整类功能暂时都用不了。原始原因：' + raw;
+      }
+      if (/timeout|超时/i.test(raw)) {
+        return '服务器上的 QQ 没有响应（多半是不支持这个接口）。原始原因：' + raw;
+      }
+      return raw;
     },
     // ===== 阶段 5 D3：多账号并存与切换 =====
     // 一支笔可以登录多个 QQ：所有按账号的数据加 acct_<qq>_ 前缀，
@@ -4292,6 +4451,72 @@ export const qqbotMixin = {
       return true;
     },
 
+    // ---- 发送语音（2026-09-20：入口从「会话设置」移到右上角表情包图标右边）----
+    // 录音由设备上的「录音」工具产生（RecordPanel.vue 写到 /userdisk/loli/tyc/rec_*.wav），
+    // 这里只负责扫描候选目录 + 把选中的文件作为 record 段发出去。
+    openVoicePicker: function () {
+      this.showVoicePicker = true;
+      this.voiceFiles = [];
+      this.loadVoiceFiles();
+      // 顺手探测一次服务器能力（入口从会话设置搬过来了，能力状态跟着一起搬）
+      if (typeof this.probeVoiceCapability === 'function') this.probeVoiceCapability();
+    },
+
+    closeVoicePicker: function () {
+      this.showVoicePicker = false;
+    },
+
+    _shellExecText: function (cmd) {
+      if (!this.shell || typeof this.shell.exec !== 'function') return '';
+      try {
+        var r = this.shell.exec(cmd);
+        if (r && typeof r === 'object') {
+          if (typeof r.output === 'string') return r.output;
+          if (r.data !== undefined && r.data !== null) return String(r.data);
+          return '';
+        }
+        return r === undefined || r === null ? '' : String(r);
+      } catch (e) { return ''; }
+    },
+
+    loadVoiceFiles: function () {
+      var dirs = ['/userdisk/loli/tyc', '/userdisk/Favorite/Record', '/userdisk/Favorite'];
+      if (!this.shell || typeof this.shell.exec !== 'function') {
+        this.voiceFiles = [];
+        this.voicePickStatus = '当前环境不能读取录音目录';
+        return;
+      }
+      var found = [];
+      for (var i = 0; i < dirs.length; i++) {
+        var text = this._shellExecText('ls -1 "' + dirs[i] + '" 2>/dev/null | grep -iE "\\.(wav|mp3|amr|silk|m4a|ogg)$" | head -20');
+        var lines = String(text || '').split('\n');
+        for (var j = 0; j < lines.length; j++) {
+          var name = lines[j].trim();
+          if (!name || name.indexOf('/') >= 0) continue;
+          var full = dirs[i] + '/' + name;
+          if (found.indexOf(full) < 0) found.push(full);
+        }
+      }
+      this.voiceFiles = found.slice(0, 40);
+      this.voicePickStatus = this.voiceFiles.length
+        ? ('找到 ' + this.voiceFiles.length + ' 条录音，点下面选一条发送')
+        : '没找到录音：先去设备上的「录音」工具录一段，再点这一行刷新';
+    },
+
+    voiceFileLabel: function (file) {
+      var s = String(file || '');
+      var parts = s.split('/');
+      return parts[parts.length - 1] || s;
+    },
+
+    sendVoicePick: function (file) {
+      if (!String(file || '').trim()) return;
+      if (this.sendVoiceFile(file)) {
+        this.showVoicePicker = false;
+        this.toastWithLocal('已发送语音');
+      }
+    },
+
     // ---- 阶段 5：QQ 空间发动态 + 群相册（worker_required，失败要如实显示）----
     // 这些接口大多标 worker_required，NapCat 侧可能**直接不返回**。
     // 生产实测（2026-09-20）：`_get_group_notice` 与 `send_qzone_msg` 20 秒无响应；
@@ -4351,8 +4576,7 @@ export const qqbotMixin = {
           self.qzoneResultText = '发表成功' + (tid ? '（tid ' + tid + '）' : '');
           self.qzoneContent = '';
         } else {
-          var msg = (packet && (packet.wording || packet.message)) || '';
-          self.qzoneResultText = '发表失败' + (msg ? '：' + msg : '（当前环境不支持，见 Worker 能力）');
+          self.qzoneResultText = '发表失败：' + self.describeOneBotFailure(packet, '（当前环境不支持，见 Worker 能力）');
         }
       });
       return true;
@@ -4367,7 +4591,7 @@ export const qqbotMixin = {
       this.memberOp('get_qun_album_list', { group_id: String(this.currentChat.id), attach_info: '' }, '', function (packet) {
         done();
         if (!isOneBotSuccess(packet)) {
-          self.groupAlbumText = '群相册读取失败（当前环境可能不支持）';
+          self.groupAlbumText = self.describeOneBotFailure(packet, '群相册读取失败（当前环境可能不支持）');
           return;
         }
         self.groupAlbums = normalizeAlbumList(packet.data);
@@ -4385,7 +4609,7 @@ export const qqbotMixin = {
       this.memberOp('get_group_album_media_list', { group_id: String(this.currentChat.id), album_id: album.albumId, attach_info: '' }, '', function (packet) {
         done();
         if (!isOneBotSuccess(packet)) {
-          self.groupAlbumText = '相册内容读取失败（当前环境可能不支持）';
+          self.groupAlbumText = self.describeOneBotFailure(packet, '相册内容读取失败（当前环境可能不支持）');
           return;
         }
         var media = normalizeAlbumMedia(packet.data);

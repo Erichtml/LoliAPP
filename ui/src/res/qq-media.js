@@ -40,6 +40,21 @@ export function imagePlaceholderText(failed) {
   return failed ? '图片加载失败，点击重试' : '图片加载中…';
 }
 
+// 2026-09-20 真机修复：这台设备上宿主 <image> 直接加载 QQ 的 rkey 直链画不出来
+// （同一条 URL 用 curl 能下到 200 + 合法 JPEG，但 <image> 既不触发 load 也不触发 error，
+// 只留一个灰底）。所以改成先用宿主下载 API 落盘，再以 file:// 渲染本地文件。
+export const MEDIA_CACHE_DIR = '/userdisk/loli/qqbot-media';
+
+// 缓存文件名：消息键只保留可辨认字符，后缀按来源 URL 推断（只允许常见图片扩展名）。
+export function mediaCacheFileName(stateKey, src, fallbackExt) {
+  const base = String(stateKey || 'media').replace(/[^A-Za-z0-9]/g, '_');
+  const text = String(src || '').split(/[?#]/)[0];
+  const match = /\.([A-Za-z0-9]{2,5})$/.exec(text);
+  let ext = match ? `.${match[1].toLowerCase()}` : String(fallbackExt || '.jpg');
+  if (!/^\.(jpg|jpeg|png|gif|webp|bmp|mp4|amr|silk|wav|mp3)$/.test(ext)) ext = String(fallbackExt || '.jpg');
+  return `m_${base}${ext}`;
+}
+
 // 视频消息里可能带首帧缩略图的字段（按优先级）。QQ 各版本字段名不统一，
 // 列表集中在这里，解析处只按这个顺序取值。
 export const VIDEO_THUMBNAIL_KEYS = Object.freeze(['thumbnail', 'thumb', 'thumbnailUrl', 'thumbUrl', 'cover', 'coverUrl', 'pic']);
