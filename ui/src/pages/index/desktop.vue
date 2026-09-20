@@ -39,7 +39,7 @@
             <div class="h-app-item" @click="openApp('chaty')"><image class="app-icon" :src="require('./src/res/desktop/chaty1.png')" /><text class="app-label">Chaty</text></div>
             <div class="h-app-item" @click="openApp('bilibili')"><image class="app-icon" :src="require('./src/res/desktop/bili5.png')" /><text class="app-label">哔哩</text></div>
             <div class="h-app-item" @click="openApp('novel')"><image class="app-icon" :src="require('./src/res/desktop/novel.png')" /><text class="app-label">小说</text></div>
-            <div class="h-app-item" @click="openApp('foods')"><image class="app-icon" :src="require('./src/res/desktop/meituan.icon.png')" /><text class="app-label">你的胆子真是肥嘟嘟的</text></div>
+            <div v-if="enableFoods" class="h-app-item" @click="openApp('foods')"><image class="app-icon" :src="require('./src/res/desktop/meituan.icon.png')" /><text class="app-label">你的胆子真是肥嘟嘟的</text></div>
             <div class="h-app-item" @click="openApp('rccws')"><image class="app-icon" :src="require('./src/res/desktop/yuanchengkongzhi.icon.png')" /><text class="app-label">CC 远程</text></div>
             <div class="h-app-item" @click="openApp('wyyyy')"><image class="app-icon" :src="require('./src/res/desktop/wyyyy0.png')" /><text class="app-label">网易云</text></div>
             <div class="h-app-item" @click="openApp('timetable')"><image class="app-icon" :src="require('./src/res/desktop/timetable1.png')" /><text class="app-label">课程表</text></div>
@@ -425,6 +425,7 @@ export default {
       desktopImageBgEnabled: false,
       desktopImageBgPath: '',
       enableShell: false,
+      enableFoods: false,
       // ★ 常驻 Chaty 引擎持有者：退出桌面页不停引擎（原生 Stop 只置 enabled=false
       //   但引擎线程仍活着，重进 Start 会 join 死锁 -> 系统死机），保持常驻
       keepChatyEngineAlive: true,
@@ -1491,15 +1492,18 @@ export default {
 
     loadEnableShell() {
       var enabled = false;
+      var foodsEnabled = false;
       if (this.$Dbase) {
         try {
           var configs = this.$Dbase.read('sys_adaptation_configs');
           if (configs && typeof configs === 'object') {
             enabled = !!configs.enableShell;
+            foodsEnabled = !!configs.enableFoods;
           }
         } catch(e) {}
       }
       this.enableShell = enabled;
+      this.enableFoods = foodsEnabled;
       this.logDesktopTrace('enable_shell_loaded', 'enabled=' + enabled);
     },
 
