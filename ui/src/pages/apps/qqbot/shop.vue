@@ -7,13 +7,19 @@
     <div class="body">
       <scroller class="left" scroll-direction="vertical" show-scrollbar="false">
         <text class="member">{{ memberText }}</text>
+        <!-- 付款期间把操作指引顶到最上面：左栏本身会滚动，塞在套餐列表下面用户根本看不到。 -->
+        <text class="pay-hint" v-if="order">用手机扫右侧二维码付款，付完点「我已支付，查询结果」；二维码 15 分钟内有效。支付渠道可能另收费用，以支付页显示为准。</text>
         <text class="section">选择套餐</text>
-        <div v-for="product in products" :key="product.id" class="product" @click="select(product)">
+        <div v-for="product in products" :key="product.id" class="product">
           <div class="product-copy">
             <text class="product-name">{{ product.name }}</text>
             <text class="product-detail">{{ product.durationDays }} 天 · ¥{{ money(product.amountCents) }}</text>
           </div>
-          <text class="product-buy">{{ product.available === false ? '暂不可用' : (payingId === product.id ? '支付中' : '购买') }}</text>
+          <div class="product-actions" v-if="product.available !== false">
+            <div class="product-buy" @click="select(product, 'wxpay')"><text class="product-buy-txt">{{ payingKey === product.id + ':wxpay' ? '支付中…' : '微信购买' }}</text></div>
+            <div class="product-buy-alipay" @click="select(product, 'alipay')"><text class="product-buy-txt">{{ payingKey === product.id + ':alipay' ? '支付中…' : '支付宝购买' }}</text></div>
+          </div>
+          <text class="product-off" v-else>暂不可用</text>
         </div>
         <text class="empty" v-if="!products.length">正在读取套餐…</text>
         <text class="status">{{ statusText }}</text>
@@ -31,8 +37,10 @@
           <text class="site-hint">手机上可查订单、开发票、看 QQ 登录状态</text>
         </div>
         <div class="pay-card" v-if="order">
-          <text class="pay-title">应付 ¥{{ order.money || money(order.payAmountCents) }}</text>
+          <text class="pay-title">应付 ¥{{ money(order.amountCents) }}</text>
+          <text class="pay-sub">实付 ¥{{ order.money || money(order.payAmountCents) }}（{{ money(order.amountCents) }} × {{ feePercentText() }}%）</text>
           <image v-if="payQr" class="pay-qr" :src="payQr" resize="contain"></image>
+          <div v-else class="pay-qr pay-qr-empty"><text class="pay-qr-empty-txt">{{ qrGenerating ? '正在生成二维码…' : '二维码暂不可用' }}</text></div>
           <text class="pay-status">{{ payStatus }}</text>
           <div class="row">
             <div class="btn btn-primary" @click="checkOrder"><text class="btn-txt">我已支付，查询结果</text></div>
@@ -70,7 +78,11 @@ export default {
     return {
       Fetch: null, Dbase: null, Modal: null,
       baseUrl: '', products: [], memberText: '正在读取会员状态…',
-      payingId: '', order: null, payQr: '', payStatus: '', siteQr: '', siteUrl: '',
+      payingKey: '', order: null, payQr: '', payStatus: '',
+      // 生成二维码是异步分片渲染的：必须有独立状态位，否则点了购买到码出来之间
+      // 页面什么都不说，用户只会以为卡死了（主人 2026-09-20 要求有「正在生成二维码」）。
+      qrGenerating: false,
+      siteQr: '', siteUrl: '',
       // statusText 必须在 data 里声明：以前写成 this.statusText 只在实例上挂了个不可响应的字段，
       // 结果「创建订单失败：…」这类提示页面上一个字都看不到，用户只觉得点了没反应。
       statusText: '',
@@ -142,48 +154,72 @@ export default {
         .then(function (result) { self.siteQr = result && result.dataUrl ? result.dataUrl : ''; })
         .catch(function () { self.siteQr = ''; });
     },
-    async select(product) {
+    // 系数必须动态来自订单数据：服务端 BIXIA_PAYMENT_FEE_RATE 一改，界面跟着变，不会自相矛盾。
+    feePercentText() {
+      var order = this.order || {};
+      var rate = Number(order.feeRate);
+      if (!isFinite(rate) || rate < 0) {
+        var base = Number(order.amountCents || 0);
+        var pay = Number(order.payAmountCents || 0);
+        rate = base > 0 && pay > 0 ? (pay / base - 1) : 0;
+      }
+      return ((1 + rate) * 100).toFixed(1);
+    },
+    payMethodText() {
+      return String((this.order && (this.order.type || this.order.paymentType)) || '') === 'alipay'
+        ? '请使用支付宝扫码支付' : '请使用微信扫码支付';
+    },
+    async select(product, type) {
+      var method = type === 'alipay' ? 'alipay' : 'wxpay';
       if (this.busy || !product || product.available === false) { if (product && product.available === false) this.statusText = '该地区套餐暂不可用，请选择大陆套餐'; return; }
       this.busy = true;
-      this.payingId = product.id;
+      this.payingKey = product.id + ':' + method;
       this.statusText = '正在创建订单…';
       try {
         // 页面刚打开就点套餐：start() 可能还没跑完（宿主模块未就绪），
         // 这时直接下单必然拿到一个说不清的失败，所以先等就绪。
         if (!this.ready) {
           var ready = await this.start();
-          if (!ready) { this.payingId = ''; this.statusText = '页面尚未就绪，请稍后重试'; return; }
+          if (!ready) { this.payingKey = ''; this.statusText = '页面尚未就绪，请稍后重试'; return; }
         }
-        var created = await this.client().createOrder(product.id, 'wxpay');
+        var created = await this.client().createOrder(product.id, method);
         this.order = created.order || null;
-        this.payStatus = '请使用微信扫码支付';
+        this.payQr = '';
+        this.qrGenerating = true;
+        this.payStatus = '正在生成二维码…';
         this.statusText = '';
         this.renderPayQr();
         if (!this.payQr && !paymentPayloadOf(this.order)) {
           // 渠道没给付款码：明确告诉用户可以重试，而不是一直显示「生成中」。
+          this.qrGenerating = false;
           this.payStatus = '暂时没有拿到付款码，请点击「我已支付」重试，或取消后重新下单';
           this.statusText = (created.providerError && created.providerError.message) ? ('支付渠道返回：' + created.providerError.message) : '';
         }
         this.startPoll();
       } catch (error) {
-        this.payingId = '';
+        this.payingKey = '';
         this.order = null;
         this.payQr = '';
+        this.qrGenerating = false;
         this.statusText = '创建订单失败：' + (error.message || '请稍后重试');
       } finally { this.busy = false; }
     },
     renderPayQr() {
       var self = this;
       var payload = paymentPayloadOf(this.order);
-      if (!payload) { this.payStatus = '正在生成付款码…'; this.payQr = ''; return; }
+      if (!payload) { this.qrGenerating = false; this.payStatus = '正在生成付款码…'; this.payQr = ''; return; }
+      // 已经有码就别再退回「生成中」（轮询会反复调用这里）。
+      if (!this.payQr) { this.qrGenerating = true; this.payStatus = '正在生成二维码…'; }
       makeQrDataUrlAsync(String(payload), { errorCorrection: 'M', moduleSize: 4, margin: 4, sliceBudgetMs: 6 })
         .then(function (result) {
+          self.qrGenerating = false;
           self.payQr = result && result.dataUrl ? result.dataUrl : '';
           // 二维码是异步渲染的：渲染成功后要把「生成中」改成可支付，否则第一次购买
           // 会出现「码已经在了、文案还写着生成中」的错位。
-          if (self.payQr && /生成中/.test(String(self.payStatus || ''))) self.payStatus = '请使用微信扫码支付';
+          if (self.payQr) self.payStatus = self.payMethodText();
+          else self.payStatus = '二维码生成失败，请点「我已支付，查询结果」重试';
         })
-        .catch(function () { self.payQr = ''; });
+        .catch(function () { self.qrGenerating = false; self.payQr = ''; self.payStatus = '二维码生成失败，请点「我已支付，查询结果」重试'; });
     },
     startPoll: function () {
       var self = this;
@@ -204,7 +240,7 @@ export default {
         if (this.order.status === 'expired' || this.order.status === 'cancelled') { this.stopPoll(); this.payStatus = '订单已过期，请重新下单'; return; }
         if (this.order.status === 'paid') { this.onPaid(); return; }
         this.renderPayQr();
-        if (!silent) this.payStatus = paymentPayloadOf(this.order) ? '请使用微信扫码支付' : '支付码生成中，请稍后再查询';
+        if (!silent) this.payStatus = paymentPayloadOf(this.order) ? this.payMethodText() : '支付码生成中，请稍后再查询';
         this.startPoll();
       } catch (error) {
         if (error && error.code === 'ORDER_EXPIRED') { this.stopPoll(); this.payStatus = '订单已过期，请重新下单'; return; }
@@ -214,7 +250,7 @@ export default {
     },
     async onPaid() {
       this.stopPoll();
-      this.payingId = '';
+      this.payingKey = '';
       this.payStatus = '支付成功，正在开通会员…';
       try {
         var stored = readStored(this.Dbase, DEVICE_IDENTITY_KEY) || {};
@@ -233,7 +269,7 @@ export default {
       this.done = true;
       setTimeout(function () { self.navTo('apps_qqbot_deploy'); }, 800);
     },
-    cancelPay: function () { this.stopPoll(); this.order = null; this.payQr = ''; this.payingId = ''; this.payStatus = ''; this.statusText = ''; },
+    cancelPay: function () { this.stopPoll(); this.order = null; this.payQr = ''; this.qrGenerating = false; this.payingKey = ''; this.payStatus = ''; this.statusText = ''; },
   },
 };
 
@@ -278,7 +314,13 @@ function resolvePageBridge(page) {
 .product-copy { flex-direction: column; }
 .product-name { color: #ffffff; font-size: 15px; font-weight: bold; }
 .product-detail { margin-top: 4px; color: #8e8e93; font-size: 12px; }
-.product-buy { color: #0a84ff; font-size: 13px; font-weight: 600; }
+.product-buy { height: 30px; margin-left: 8px; padding-left: 12px; padding-right: 12px; border-radius: 8px; background-color: #0a84ff; justify-content: center; align-items: center; }
+.product-buy-alipay { height: 30px; margin-left: 8px; padding-left: 12px; padding-right: 12px; border-radius: 8px; background-color: #1677ff; justify-content: center; align-items: center; }
+.product-buy-txt { color: #ffffff; font-size: 12px; font-weight: 600; }
+.product-actions { flex-direction: row; align-items: center; }
+.product-off { color: #8e8e93; font-size: 13px; }
+/* 付款时的操作指引：放左栏顶部，不占右栏二维码的空间。 */
+.pay-hint { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background-color: #2c2c2e; color: #d1d1d6; font-size: 11px; line-height: 15px; }
 .empty { margin-top: 10px; color: #8e8e93; font-size: 12px; }
 .status { margin-top: 12px; color: #aeaeb2; font-size: 12px; line-height: 17px; }
 .right { width: 210px; margin-left: 16px; min-height: 0; }
@@ -289,9 +331,12 @@ function resolvePageBridge(page) {
 .site-url { margin-top: 6px; color: #8e8e93; font-size: 10px; text-align: center; }
 .site-hint { margin-top: 4px; color: #636366; font-size: 10px; line-height: 14px; text-align: center; }
 .pay-card { margin-top: 10px; padding: 12px; border-radius: 12px; background-color: #2c2c2e; align-items: center; }
-.pay-title { color: #32d74b; font-size: 14px; font-weight: bold; }
-.pay-qr { width: 130px; height: 130px; margin-top: 8px; border-radius: 8px; background-color: #ffffff; }
-.pay-status { margin-top: 8px; color: #aeaeb2; font-size: 11px; text-align: center; }
+.pay-title { color: #32d74b; font-size: 13px; font-weight: bold; }
+.pay-sub { color: #aeaeb2; font-size: 11px; text-align: center; }
+.pay-qr { width: 130px; height: 130px; margin-top: 4px; border-radius: 8px; background-color: #ffffff; }
+.pay-qr-empty { background-color: #3a3a3c; justify-content: center; align-items: center; }
+.pay-qr-empty-txt { color: #aeaeb2; font-size: 11px; text-align: center; }
+.pay-status { margin-top: 4px; color: #aeaeb2; font-size: 11px; text-align: center; }
 .row { flex-direction: row; margin-top: 10px; }
 .btn { height: 30px; margin-right: 6px; padding-left: 10px; padding-right: 10px; border-radius: 8px; background-color: #3a3a3c; justify-content: center; align-items: center; }
 .btn-primary { background-color: #0a84ff; }
