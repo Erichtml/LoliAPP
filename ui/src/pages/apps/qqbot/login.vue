@@ -44,7 +44,7 @@ import {
   clearLocalQqSession,
   confirmLogout,
 } from '../../../res/qq-account.js';
-import { upsertAccount, setCurrentAccount } from '../../../res/qq-multi-account.js';
+import { upsertAccount, setCurrentAccount, readAccounts } from '../../../res/qq-multi-account.js';
 
 export default {
   name: 'qqbot_login',
@@ -148,12 +148,19 @@ export default {
           return;
         }
         if (this.Dbase && typeof this.Dbase.flush === 'function') await this.Dbase.flush();
-        // 多账号（阶段 5 D3）：把这次登录的 QQ 登记进本机账号表并设为当前账号，
-        // 这样「添加账号」后进入的是新账号，而不是停在原来那个。
+        // 多账号（阶段 5 D3）：必须真的写进本机账号表。写不进去，隔离层就拿不到 qqUin，
+        // 两个 QQ 会共用同一套消息键（真机上表现为「聊天记录合并」）。所以写失败要如实告知，
+        // 不能让「登录成功」把这个问题盖过去。
+        var loggedQq = String(saved.account.qqUin || '');
+        var registered = false;
         try {
-          upsertAccount(this.Dbase, { qqUin: String(saved.account.qqUin || ''), accountId: String(saved.account.id || ''), sessionToken: String(saved.sessionToken || ''), nickname: String(saved.account.nickname || '') });
-          setCurrentAccount(this.Dbase, String(saved.account.qqUin || ''));
-        } catch (_) { /* 账号表写入失败不阻塞登录 */ }
+          upsertAccount(this.Dbase, { qqUin: loggedQq, accountId: String(saved.account.id || ''), sessionToken: String(saved.sessionToken || ''), nickname: String(saved.account.nickname || '') });
+          setCurrentAccount(this.Dbase, loggedQq);
+          registered = readAccounts(this.Dbase).some(function (item) { return String(item.qqUin) === loggedQq; });
+        } catch (_) { registered = false; }
+        if (!registered) {
+          this.notice = '本机账号表写入失败：这次登录不会与其它 QQ 隔离（多账号切换也看不到它）';
+        }
         this.deviceId = saved.deviceId;
         this.credential = saved.deviceToken || this.credential;
         // 新设备在购买会员前只有 bootstrapToken；授权接口会返回 401，
