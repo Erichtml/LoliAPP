@@ -8,6 +8,9 @@ QuickJS 桥接库 `libjsapi_bridge.so` 提供。
 
 ```
 ui/      小程序前端（aiot-vue-cli 构建，页面在 src/pages/）
+  src/pages/apps/qqbot.vue     笔上 QQ 聊天主页面（本分支接入）
+  src/pages/apps/qqbot/*.vue   笔上 QQ 流程页：entry/login/shop/deploy/panel/mode/custom
+  src/res/qq-*.js              笔上 QQ 对接层、归档、未读、游标、媒体、多账号、QQ 空间
 jsapi/   原生桥接库（QuickJS C++ 扩展：视频/Shell/输入法/Chaty 等）
   src/       X7/RK (aarch64) 源码
   src_s6/    S6/CVI (armv7) 源码（同名文件覆盖 src/）
@@ -15,7 +18,22 @@ jsapi/   原生桥接库（QuickJS C++ 扩展：视频/Shell/输入法/Chaty 等
   deps/      各平台依赖（curl/sqlite3/rime 静态库）
 rime/    输入法词库资源包
 tools/   构建辅助脚本
+docs/    文档：笔上 QQ 现状与计划 + Falcon/WalOS HaaS UI 文档包
 ```
+
+## 笔上 QQ 集成（本分支特有）
+
+本仓库是 `Loliyer520/LoliAPP` 的 `stable` 分支的分叉，在计算器宿主里**接入了笔上 QQ**
+（自有控制面 + NapCat Worker 路线的 QQ 客户端）。版本号**保持 1.14.27**，与上游 v1.14.85 分叉。
+
+- 现状、已实现 / 暂未实现清单与后续路线：[`docs/笔上QQ-现状与计划.md`](docs/笔上QQ-现状与计划.md)
+- Falcon / WalOS HaaS UI 文档与项目实现索引：[`docs/falcon/README.md`](docs/falcon/README.md)
+
+> ⚠️ **不要点宿主弹出的「发现新版本 → 立即重启」**：appid `8001687764241342` 就是 LoliAPP 本体，
+> 官方包装上去会把接入的笔上 QQ 整个覆盖。
+>
+> ⚠️ 本站的 `docs/falcon/**` 是**镜像副本**，唯一事实源在「笔上 QQ」工程工作区的 `docs/falcon/`；
+> 不要只改这里，改完事实源要用 `scripts/check-falcon-docs-sync.mjs --sync` 同步。
 
 ## 构建 UI 包（.amr）
 
