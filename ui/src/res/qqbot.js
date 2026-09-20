@@ -20,6 +20,7 @@ import {
   createAccountScopedStore,
   migrateLegacyStoreToAccount,
   claimLegacyOwner,
+  accountStorePrefix,
   ACCOUNT_SCOPED_STATE_KEYS,
 } from './qq-multi-account.js';
 import {
@@ -2224,12 +2225,25 @@ export const qqbotMixin = {
     // 服务端把每条事件落进 messageLog 并打上 bixia_instance_seq；设备只记
     // "我收到过的最新 seq"，重连时按游标拉缺的那一段（整页批量下发）。
     // 相比逐帧回放 500 条，这里通常 1~3 帧就能补齐，重连后几秒内完成。
+    // 账号命名空间下的键名。同步游标必须「读写同一个键」：
+    // $qqDbase 在页面重挂载的瞬间可能还是原始 Falcon 句柄（initAccountScope 还没重跑），
+    // 那时 read 走无前缀旧键、write 走带前缀新键 —— 真机实测读 276 / 写 1523，
+    // 结果每次进页面都从 276 重拉 1300+ 条事件（服务端日志 7 次 after=276…），
+    // 设备 JS 线程被占满，用户点什么接口都超时，看起来「全部无响应」。
+    accountScopedKey: function (key) {
+      var raw = this.$qqRawDbase || this.$qqDbase;
+      var qq = String(this.activeAccountQq || '');
+      if (!qq) { try { qq = currentAccountQq(raw) || ''; } catch (e) { qq = ''; } }
+      return qq ? accountStorePrefix(qq) + String(key) : String(key);
+    },
+
     loadSyncCursor: function (instanceId) {
       this._syncInstanceId = String(instanceId || '');
       this._syncSeq = 0;
-      if (!this.$qqDbase) return 0;
+      var raw = this.$qqRawDbase || this.$qqDbase;
+      if (!raw || typeof raw.read !== 'function') return 0;
       try {
-        var saved = this.$qqDbase.read('ob_msg_cursor');
+        var saved = raw.read(this.accountScopedKey('ob_msg_cursor'));
         // 宿主存储对不同键可能返回原始 JSON 字符串，这里两种形态都要认。
         if (typeof saved === 'string') { try { saved = JSON.parse(saved); } catch (e) { saved = null; } }
         if (saved && String(saved.instanceId || '') === this._syncInstanceId) {
@@ -2296,9 +2310,10 @@ export const qqbotMixin = {
     },
 
     saveSyncCursor: function () {
-      if (!this.$qqDbase || !this._syncInstanceId || !this.dbInitialized) return;
+      var raw = this.$qqRawDbase || this.$qqDbase;
+      if (!raw || typeof raw.write !== 'function' || !this._syncInstanceId || !this.dbInitialized) return;
       try {
-        this.$qqDbase.write('ob_msg_cursor', {
+        raw.write(this.accountScopedKey('ob_msg_cursor'), {
           instanceId: this._syncInstanceId,
           seq: Number(this._syncSeq) || 0,
           updatedAt: Date.now()
@@ -2742,6 +2757,19 @@ export const qqbotMixin = {
       };
       if (isGroup) params.group_id = String(chatId);
       else params.user_id = String(chatId);
+      // NapCat 的私聊历史**不接受 message_seq:0**（回「消息0不存在」，真机 8 个好友实测全失败），
+      // 群聊传 0 却可以。所以私聊拉最新时改给一个真实存在的锚点：本地已有消息的 message_id。
+      if (!isGroup && o.fromLatest) {
+        var anchorId = '';
+        try {
+          var localList = typeof this.getMessagesArray === 'function' ? this.getMessagesArray(chatType, chatId) : [];
+          for (var li = (localList ? localList.length : 0) - 1; li >= 0; li--) {
+            var mid = String((localList[li] && localList[li].msgId) || '').trim();
+            if (mid) { anchorId = mid; break; }
+          }
+        } catch (e) { anchorId = ''; }
+        if (anchorId) { params.message_id = anchorId; delete params.message_seq; }
+      }
       this.historyPulling = true;
       this._histPull.startedAt = Date.now();
       if (!o.silent) this.histPullStatus = '正在向服务器拉取…';
@@ -4118,7 +4146,8 @@ export const qqbotMixin = {
         if (done && !failed) {
           self._setImgState('imgLocal', key, savePath);
           self._setImgState('imgFailed', key, false);
-          self._syncDiag('image_cached', {});
+          // 不写成功诊断：每次缓存成功都记一条会把同步诊断环挤掉（真机实测），
+          // 只在失败时留证据。
           setTimeout(function () { self.scrollToBottom(); }, 0);
         } else {
           self._syncDiag('image_cache_failed', { timeout: ticks >= 240 ? 1 : 0 });
