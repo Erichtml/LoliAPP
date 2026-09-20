@@ -88,6 +88,8 @@ export default {
     this.recordEntryDiag('show', { busy: this.busy });
     this.hidden = false;
     this.slowHint = false;
+    // 每次重新显示入口页都要重新问一次（Falcon 会复用页面实例，不重跑 mounted）。
+    this.picked = false;
     this.bootstrap();
   },
   // Falcon 的页面复用不一定触发 onShow；keep-alive 路线走 activated。两个都接上，
@@ -96,6 +98,7 @@ export default {
     this.recordEntryDiag('activated', { busy: this.busy });
     this.hidden = false;
     this.slowHint = false;
+    this.picked = false;
     this.bootstrap();
   },
   // 页面被隐藏 = 跳转确实生效了；据此取消「没跳走」的兜底提示。
