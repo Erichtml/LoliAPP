@@ -957,7 +957,7 @@ import {
   serverBaseUrl,
   writeConnectionConfig,
 } from '../../res/qq-account.js';
-import { MEDIA_CACHE_DIR, mediaCacheFileName } from '../../res/qq-media.js';
+import { MEDIA_CACHE_DIR, mediaCacheFileName, videoThumbPathFromOrigin } from '../../res/qq-media.js';
 
 const ALBUM_DIR = '/userdisk/Pictures';
 const QQBOT_DOWNLOAD_DIR = '/userdisk/Favorite/Down';
@@ -3587,6 +3587,27 @@ export default {
       return String(this._imgKey(m, pi)) + ':v';
     },
 
+    // 真机取证（2026-09-20）：QQ 会把视频首帧存成 PNG，
+    //   .../nt_data/Video/<YYYY-MM>/Ori/<md5>.mp4  →  .../nt_data/Video/<YYYY-MM>/Thumb/<md5>_0.png
+    // 路径推导在 qq-media.js 里（纯函数，有据可查）。封面直接取这张小图，
+    // 不用下载整个视频，也不用在笔上跑 ffmpeg。
+    videoThumbSourceUrl: function (p) {
+      if (!p) return '';
+      var thumbPath = videoThumbPathFromOrigin(String(p.containerPath || ''));
+      if (thumbPath) {
+        var cfg = this.connectionConfigSafe();
+        if (cfg && cfg.baseUrl && cfg.instanceId && cfg.deviceToken) {
+          return String(cfg.baseUrl).replace(/\/+$/, '') + '/api/v1/media/instance-file'
+            + '?instanceId=' + encodeURIComponent(cfg.instanceId)
+            + '&path=' + encodeURIComponent(thumbPath)
+            + '&access_token=' + encodeURIComponent(cfg.deviceToken);
+        }
+      }
+      var thumb = String((p && p.thumb) || '');
+      if (/^https?:\/\//i.test(thumb)) return thumb;
+      return '';
+    },
+
     videoLocalPath: function (m, pi) {
       var key = this._videoKey(m, pi);
       return String((this.videoLocal && this.videoLocal[key]) || '');
@@ -3596,15 +3617,14 @@ export default {
       var key = this._videoKey(m, pi);
       var local = String((this.videoThumbLocal && this.videoThumbLocal[key]) || '');
       if (local) return 'file://' + local;
-      if (p && p.thumb && /^https?:\/\//i.test(String(p.thumb))) return p.thumb;
-      // 没有现成封面就顺手生成一张（下载视频 → ffmpeg 抽首帧）
+      // 没有现成封面就顺手取一张（只取小图，不下载视频）
       this.ensureVideoCover(p, m, pi);
       return '';
     },
 
     videoCoverHint: function (p, m, pi) {
       var key = this._videoKey(m, pi);
-      if (this.videoThumbBusy && this.videoThumbBusy[key]) return '正在生成封面…';
+      if (this.videoThumbBusy && this.videoThumbBusy[key]) return '正在取封面…';
       return '';
     },
 
@@ -3613,22 +3633,17 @@ export default {
       if (!this.videoThumbBusy) this.videoThumbBusy = {};
       if (this.videoThumbBusy[key]) return;
       if (this.videoThumbLocal && this.videoThumbLocal[key]) return;
-      if (!p || p.type !== 'video') return;
-      var url = this.videoSourceUrl(p);
+      var url = this.videoThumbSourceUrl(p);
       if (!url) return;
       var self = this;
       if (typeof this.$set === 'function') this.$set(this.videoThumbBusy, key, true);
       else this.videoThumbBusy[key] = true;
-      if (!p.thumb) {
-        this._downloadVideoThenCover(key, url, m, pi);
-        return;
-      }
-      // 有远端封面：先试远端，失败再下载视频自己抽
-      this.fetchToFile(url, this._videoCachePath(key), function (ok) {
+      var thumbPath = MEDIA_CACHE_DIR + '/' + mediaCacheFileName(key + '_thumb', '.png', '.png');
+      this.fetchToFile(url, thumbPath, function (ok) {
         self._setImgState('videoThumbBusy', key, false);
-        if (!ok) return;
-        self._setImgState('videoLocal', key, self._videoCachePath(key));
-        self._extractVideoCover(key, self._videoCachePath(key));
+        if (!ok) { self._syncDiag('video_cover_failed', {}); return; }
+        self._setImgState('videoThumbLocal', key, thumbPath);
+        self._syncDiag('video_cover_ok', {});
       });
     },
 
@@ -3636,31 +3651,16 @@ export default {
       return MEDIA_CACHE_DIR + '/' + mediaCacheFileName(key, '.mp4', '.mp4');
     },
 
-    _downloadVideoThenCover: function (key, url, m, pi) {
-      var self = this;
-      var videoPath = this._videoCachePath(key);
-      this.fetchToFile(url, videoPath, function (ok) {
-        self._setImgState('videoThumbBusy', key, false);
-        if (!ok) { self._syncDiag('video_download_failed', {}); return; }
-        self._setImgState('videoLocal', key, videoPath);
-        self._extractVideoCover(key, videoPath);
-      });
-    },
-
+    // 兜底：确实没有 Thumb 小图、但用户点开过视频（本地已有文件）时，用设备自带
+    // ffmpeg 抽首帧当封面（与 gallery.vue 同款命令）。
     _extractVideoCover: function (key, videoPath) {
       var self = this;
       var thumbPath = String(videoPath).replace(/\.[A-Za-z0-9]+$/, '') + '.jpg';
-      // 同 gallery.vue：已经抽过就不重复抽
       this.execShell('sh -c \'test -s "' + thumbPath + '" || ffmpeg -y -ss 00:00:00 -i "' + videoPath + '" -frames:v 1 -q:v 6 "' + thumbPath + '" >/dev/null 2>&1\'');
-      // shell.exec 是同步的，但给宿主一点落盘时间再确认
       setTimeout(function () {
         var out = String(self._shellExecText('test -s "' + thumbPath + '" && echo yes || echo no') || '').trim();
-        if (out === 'yes') {
-          self._setImgState('videoThumbLocal', key, thumbPath);
-          self._syncDiag('video_cover_ok', {});
-        } else {
-          self._syncDiag('video_cover_failed', {});
-        }
+        if (out === 'yes') self._setImgState('videoThumbLocal', key, thumbPath);
+        else self._syncDiag('video_cover_extract_failed', {});
       }, 1500);
     },
 
@@ -3681,6 +3681,8 @@ export default {
         self._setImgState('videoLocalLoading', key, false);
         if (!ok) { self.toast('视频下载失败'); return; }
         self._setImgState('videoLocal', key, videoPath);
+        // 还没有封面时，用刚下好的视频抽一帧
+        if (!(self.videoThumbLocal && self.videoThumbLocal[key])) self._extractVideoCover(key, videoPath);
         self.openVideoViewer(videoPath);
       });
     },

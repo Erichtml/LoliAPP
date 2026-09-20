@@ -67,3 +67,16 @@ export function videoDurationLabel(durationMs) {
   const pad = (value) => (value < 10 ? '0' : '') + value;
   return '视频 ' + pad(Math.floor(total / 60)) + ':' + pad(total % 60);
 }
+
+// 视频首帧：QQ 自己会存一张 PNG，
+//   .../nt_data/Video/<YYYY-MM>/Ori/<md5>.mp4
+//   .../nt_data/Video/<YYYY-MM>/Thumb/<md5>_0.png
+// 已用生产数据核对：某条视频段 url 以 20753d7e6f1e385a6fea59a4dc3fcff5.mp4 结尾，
+// 同月 Thumb 下正好有 20753d7e6f1e385a6fea59a4dc3fcff5_0.png。
+// 拿到这条路径就能直接取封面，不必下载整个视频，也不用在设备上跑 ffmpeg。
+export function videoThumbPathFromOrigin(containerPath) {
+  const text = String(containerPath || '');
+  const match = /^(.*\/nt_data\/Video\/[^/]+)\/Ori\/([^/]+?)(?:\.[A-Za-z0-9]+)?$/.exec(text);
+  if (!match) return '';
+  return `${match[1]}/Thumb/${match[2]}_0.png`;
+}
