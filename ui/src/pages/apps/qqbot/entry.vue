@@ -64,7 +64,7 @@ import {
   writeAccountSession,
   writeStored,
 } from '../../../res/qq-account.js';
-import { readAccounts, setCurrentAccount } from '../../../res/qq-multi-account.js';
+import { readAccounts, setCurrentAccount, currentAccountQq } from '../../../res/qq-multi-account.js';
 
 export default {
   name: 'qqbot_entry',
@@ -334,6 +334,13 @@ export default {
       var identity = readStored(this.Dbase, DEVICE_IDENTITY_KEY) || {};
       this.picked = true;
       this.recordEntryDiag('pick', { qqUin: qq });
+      var previous = currentAccountQq(this.Dbase);
+      // 实例/连接缓存是全局键：换账号必须清掉，否则新账号会拿着上一个账号的
+      // 实例 id 去连通道（真机上表现为「连到别人的会话、一直重连」）。
+      if (previous && previous !== qq) {
+        try { this.Dbase.write('ob_ws_config', null); } catch (_) {}
+        try { this.Dbase.write('ob_account_snapshot', null); } catch (_) {}
+      }
       setCurrentAccount(this.Dbase, qq);
       writeAccountSession(this.Dbase, {
         qqUin: qq,
