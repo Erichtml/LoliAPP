@@ -289,6 +289,15 @@ export function shouldStartQqLogin({ session = null, identity = null, deviceToke
   return !accountQq || !deviceId || !credential;
 }
 
+// 2026-09-20 真机回归：账号面板一打开就自动跳回消息页，把用户紧接着点开的
+// 商店一起顶掉（商店正是面板里的入口），表现为「根本没时间点订单」。
+// 统一守卫：延迟 / 后台跳转只在页面仍然是当前可见页、且目标明确时才允许执行。
+// 页面已被隐藏（onHide）= 用户已经自己跳走了，排队中的跳转必须放弃。
+export function shouldAutoNavigate({ pageVisible = false, targetRoute = '' } = {}) {
+  if (pageVisible !== true) return false;
+  return Boolean(text(targetRoute));
+}
+
 // ===== 自有 NapCat 接入：模式选择与配置步进（spec §7）=====
 
 export const MODE_CHOICE_KEY = 'ob_mode_choice';

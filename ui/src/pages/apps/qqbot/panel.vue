@@ -28,7 +28,7 @@
         </div>
         <text class="notice" v-if="notice">{{ notice }}</text>
         <div class="btn-row">
-          <div class="form-btn form-btn-primary" @click="refreshAccount"><text class="form-btn-txt">刷新并重新连接</text></div>
+          <div class="form-btn form-btn-primary" @click="refreshAndReconnect"><text class="form-btn-txt">刷新并重新连接</text></div>
           <div class="form-btn" @click="openRoute('apps_qqbot_login')"><text class="form-btn-txt">重新扫码登录</text></div>
           <div class="form-btn" @click="openRoute('apps_qqbot_deploy')"><text class="form-btn-txt">准备 QQ 运行环境</text></div>
           <div class="form-btn" @click="openRoute('apps_qqbot_shop')"><text class="form-btn-txt">购买 / 续费会员</text></div>
@@ -93,6 +93,7 @@ import {
   readStored,
   rememberInstance,
   serverBaseUrl,
+  shouldAutoNavigate,
   toastWith,
   clearLocalQqSession,
   confirmLogout,
@@ -113,8 +114,18 @@ export default {
       orders: [], invoices: [],
       invoice: { type: 'personal', title: '', taxNo: '', email: '' },
       busy: false,
+      // 2026-09-20 真机回归：面板自己排的「重连后回消息页」跳转必须知道用户有没有先跳走。
+      hidden: false,
     };
   },
+  // 页面被隐藏 = 用户已经自己跳走了；此刻任何排队中的跳转都要作废，
+  // 否则会把用户刚打开的商店顶回消息页。
+  onHide: function () {
+    this.hidden = true;
+    this.cancelPendingNav();
+  },
+  onShow: function () { this.hidden = false; },
+  beforeDestroy: function () { this.cancelPendingNav(); },
   mounted: function () {
     var self = this;
     setTimeout(async function () {
@@ -123,7 +134,9 @@ export default {
       if (modules && modules.hydrate) await modules.hydrate(['ob_qqbot_device_identity', DEVICE_TOKEN_KEY, ACCOUNT_SESSION_KEY, 'ob_ws_config', CUSTOM_CHANNEL_KEY]);
       self.baseUrl = serverBaseUrl(self.Dbase);
       self.accessText = readStored(self.Dbase, CUSTOM_CHANNEL_KEY) ? '自有 NapCat' : '官方服务';
-      self.refreshAccount();
+      // 打开面板只同步账号 / 连接参数，不自动跳走：以前这里会排一个 500ms 的
+      // navTo('apps_qqbot')，结果刚点开「购买 / 续费会员」就被顶回消息页。
+      self.refreshAccount(false);
       self.loadOrders();
       self.loadInvoices();
     }, 300);
@@ -178,7 +191,7 @@ export default {
       if (name === 'orders') this.loadOrders();
       if (name === 'invoice') this.loadInvoices();
     },
-    async refreshAccount() {
+    async refreshAccount(reconnect) {
       if (this.busy) return;
       this.busy = true;
       this.notice = '';
@@ -205,7 +218,8 @@ export default {
           this.instanceText = 'QQ 已登录';
           // 连接参数缓存后，聊天页可以直接按实例通道连接自有服务器。
           writeConnectionConfig(this.Dbase, { baseUrl: this.baseUrl, instanceId: instance.id, deviceToken: credentialText(readStored(this.Dbase, DEVICE_TOKEN_KEY)) || credentialText((readStored(this.Dbase, ACCOUNT_SESSION_KEY) || {}).sessionToken) });
-          this.notifyChatReconnect();
+          // 只有用户显式点「刷新并重新连接」才跳回聊天页；打开面板时只写连接参数。
+          if (reconnect === true) this.notifyChatReconnect();
         } else {
           // 不再直接印 provisioning / stopped 这类内部状态码。
           this.instanceText = describeInstanceState(instance);
@@ -214,11 +228,23 @@ export default {
         this.notice = error && error.message ? error.message : '账号信息读取失败';
       } finally { this.busy = false; }
     },
+    // 清掉排队中的「重连后回消息页」跳转：页面已经销毁 / 已经被隐藏时它只会抢用户当前页。
+    cancelPendingNav: function () {
+      if (this._chatNavTimer) { clearTimeout(this._chatNavTimer); this._chatNavTimer = null; }
+    },
+    // 只由「刷新并重新连接」按钮触发：用户明确要求重连，才允许跳回聊天页。
+    refreshAndReconnect: function () { this.refreshAccount(true); },
     notifyChatReconnect: function () {
       var self = this;
+      this.cancelPendingNav();
       var options = { relayApply: 1, relayAt: Date.now() };
       if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.navTo === 'function') {
-        setTimeout(function () { $falcon.navTo('apps_qqbot', options); }, 500);
+        // 半秒后要再确认「面板仍是当前页」：否则用户中途打开的商店会被这个跳转顶掉。
+        this._chatNavTimer = setTimeout(function () {
+          self._chatNavTimer = null;
+          if (!shouldAutoNavigate({ pageVisible: !self.hidden, targetRoute: 'apps_qqbot' })) return;
+          $falcon.navTo('apps_qqbot', options);
+        }, 500);
       }
     },
     async loadOrders() {
