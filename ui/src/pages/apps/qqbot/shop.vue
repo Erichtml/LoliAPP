@@ -19,8 +19,11 @@
         <text class="status">{{ statusText }}</text>
         <div class="scroll-tail"></div>
       </scroller>
-      <div class="right">
-        <div class="site-card">
+      <scroller class="right" scroll-direction="vertical" show-scrollbar="false">
+        <!-- 2026-09-20 真机（936×280）：右栏内容区只有约 198px，网站卡(≈225px) + 付款卡(≈254px)
+             放不下。付款时让网站卡退场，付款码排到最上面（码底边≈191px）才能被手机扫到；
+             右栏同时是可滚动容器，任何情况下都不会再有「码在屏幕外够不到」的死角。 -->
+        <div class="site-card" v-if="!order">
           <text class="site-title">用户网站</text>
           <image v-if="siteQr" class="site-qr" :src="siteQr" resize="contain"></image>
           <div v-else class="site-qr site-qr-empty"></div>
@@ -36,7 +39,7 @@
             <div class="btn" @click="cancelPay"><text class="btn-txt">取消</text></div>
           </div>
         </div>
-      </div>
+      </scroller>
     </div>
   </div>
 </template>
@@ -278,7 +281,7 @@ function resolvePageBridge(page) {
 .product-buy { color: #0a84ff; font-size: 13px; font-weight: 600; }
 .empty { margin-top: 10px; color: #8e8e93; font-size: 12px; }
 .status { margin-top: 12px; color: #aeaeb2; font-size: 12px; line-height: 17px; }
-.right { width: 210px; margin-left: 16px; }
+.right { width: 210px; margin-left: 16px; min-height: 0; }
 .site-card { padding: 12px; border-radius: 12px; background-color: #2c2c2e; align-items: center; }
 .site-title { color: #f2f2f7; font-size: 12px; font-weight: bold; }
 .site-qr { width: 140px; height: 140px; margin-top: 8px; border-radius: 8px; background-color: #ffffff; }
