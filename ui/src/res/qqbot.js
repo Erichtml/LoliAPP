@@ -4099,7 +4099,9 @@ export const qqbotMixin = {
       if (!this.currentChat || this.currentChat.type !== 'group') return;
       var self = this;
       this.groupNoticeText = '正在读取群公告…';
+      var done = this.toolDeadline('groupNoticeText', '正在读取群公告…', '群公告接口无响应（本环境 NapCat 未返回，实测 20 秒超时）');
       this.memberOp('_get_group_notice', { group_id: String(this.currentChat.id) }, '', function (packet) {
+        done();
         var list = (packet && packet.data) || [];
         if (!isOneBotSuccess(packet) || !Array.isArray(list) || !list.length) {
           self.groupNoticeText = isOneBotSuccess(packet) ? '暂无群公告' : '群公告读取失败';
@@ -4116,7 +4118,9 @@ export const qqbotMixin = {
       if (!this.currentChat || this.currentChat.type !== 'group') return;
       var self = this;
       this.groupEssenceText = '正在读取群精华…';
+      var done = this.toolDeadline('groupEssenceText', '正在读取群精华…', '群精华接口无响应（本环境 NapCat 未返回）');
       this.memberOp('get_essence_msg_list', { group_id: String(this.currentChat.id) }, '', function (packet) {
+        done();
         var list = (packet && packet.data) || [];
         if (!isOneBotSuccess(packet) || !Array.isArray(list)) { self.groupEssenceText = '群精华读取失败'; return; }
         if (!list.length) { self.groupEssenceText = '暂无群精华'; return; }
@@ -4289,6 +4293,18 @@ export const qqbotMixin = {
     },
 
     // ---- 阶段 5：QQ 空间发动态 + 群相册（worker_required，失败要如实显示）----
+    // 这些接口大多标 worker_required，NapCat 侧可能**直接不返回**。
+    // 生产实测（2026-09-20）：`_get_group_notice` 与 `send_qzone_msg` 20 秒无响应；
+    // `can_send_record` / `get_essence_msg_list` / `get_qun_album_list` 正常返回。
+    // 到点就把「正在…」改成明确结论，免得界面停在「正在读取…」让人以为卡死。
+    toolDeadline: function (field, pendingText, failText, ms) {
+      var self = this;
+      var timer = setTimeout(function () {
+        if (String(self[field] || '') === pendingText) self[field] = failText;
+      }, Number(ms) || 12000);
+      return function () { clearTimeout(timer); };
+    },
+
     qzoneStatusText: function () {
       var right = Number(this.qzoneUgcRight) || 1;
       return describeUgcRight(right);
@@ -4327,7 +4343,9 @@ export const qqbotMixin = {
       if (!built.ok) { this.qzoneResultText = built.message; this.toastWithLocal(built.message); return false; }
       var self = this;
       this.qzoneResultText = '正在发表…';
+      var done = this.toolDeadline('qzoneResultText', '正在发表…', 'NapCat 侧无响应：这个环境不支持 QQ 空间发说说');
       this.memberOp(built.request.action, built.request.params, '已发表到 QQ 空间', function (packet) {
+        done();
         if (isOneBotSuccess(packet)) {
           var tid = packet && packet.data && packet.data.tid ? String(packet.data.tid) : '';
           self.qzoneResultText = '发表成功' + (tid ? '（tid ' + tid + '）' : '');
@@ -4345,7 +4363,9 @@ export const qqbotMixin = {
       if (!this.currentChat || this.currentChat.type !== 'group') { this.toastWithLocal('只有群聊有相册'); return; }
       var self = this;
       this.groupAlbumText = '正在读取群相册…';
+      var done = this.toolDeadline('groupAlbumText', '正在读取群相册…', '群相册接口无响应（本环境 NapCat 未返回）');
       this.memberOp('get_qun_album_list', { group_id: String(this.currentChat.id), attach_info: '' }, '', function (packet) {
+        done();
         if (!isOneBotSuccess(packet)) {
           self.groupAlbumText = '群相册读取失败（当前环境可能不支持）';
           return;
@@ -4361,7 +4381,9 @@ export const qqbotMixin = {
       if (!album) { this.groupAlbumText = '先点一下读取相册列表'; return; }
       var self = this;
       this.groupAlbumText = '正在读取「' + album.name + '」…';
+      var done = this.toolDeadline('groupAlbumText', '正在读取「' + album.name + '」…', '相册内容接口无响应（本环境 NapCat 未返回）');
       this.memberOp('get_group_album_media_list', { group_id: String(this.currentChat.id), album_id: album.albumId, attach_info: '' }, '', function (packet) {
+        done();
         if (!isOneBotSuccess(packet)) {
           self.groupAlbumText = '相册内容读取失败（当前环境可能不支持）';
           return;
