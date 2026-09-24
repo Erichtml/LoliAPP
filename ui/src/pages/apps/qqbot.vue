@@ -9,7 +9,7 @@
       <!-- 左侧竖列导航 -->
       <div class="nav-rail">
         <div class="rail-av-wrap" @click="openProfilePage">
-          <image class="avatar-img-s" v-if="selfId" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + selfId + '&s=640'"></image>
+          <image class="avatar-img-s" v-if="selfId" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + selfId + '&s=140'"></image>
           <div class="avatar-small" v-else>
             <text class="av-char">?</text>
           </div>
@@ -84,7 +84,7 @@
         <div v-if="activeTab === 'groups'">
           <div v-for="(g, i) in filteredGroupList" :key="'group_' + g.group_id" class="c-item" @click="openGroup(g)">
             <div class="c-av-wrap">
-              <image class="c-av-img" :src="'https://p.qlogo.cn/gh/' + g.group_id + '/' + g.group_id + '/640/'"></image>
+              <image class="c-av-img" :src="'https://p.qlogo.cn/gh/' + g.group_id + '/' + g.group_id + '/140/'"></image>
             </div>
             <div class="c-body">
               <text class="c-name">{{ g.group_name || g.group_id }}</text>
@@ -111,7 +111,7 @@
           </div>
           <div v-for="(f, i) in filteredFriendList" :key="'friend_' + f.user_id" class="c-item" @click="openFriend(f)">
             <div class="c-av-wrap">
-              <image class="c-av-img" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + f.user_id + '&s=640'"></image>
+              <image class="c-av-img" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + f.user_id + '&s=140'"></image>
             </div>
             <div class="c-body">
               <text class="c-name">{{ f.remark || f.nickname || f.user_id }}</text>
@@ -259,7 +259,7 @@
               </div>
             </div>
             <div class="msg-av-wrap" v-if="m.isSelf" :class="isMessageGroupContinuation(m, i) ? 'msg-av-hidden' : ''" @click="recallImageMessage(m)">
-              <image class="msg-av-img" :src="selfId ? 'https://q1.qlogo.cn/g?b=qq&nk=' + selfId + '&s=640' : ''"></image>
+              <image class="msg-av-img" :src="selfId ? 'https://q1.qlogo.cn/g?b=qq&nk=' + selfId + '&s=140' : ''"></image>
             </div>
             </div>
           </div>
@@ -565,7 +565,7 @@
       <div class="modal-box modal-box-small" @click.stop="">
         <template v-if="selectedMember">
         <div class="memcard-head">
-          <image class="memcard-av" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + selectedMember.userId + '&s=640'"></image>
+          <image class="memcard-av" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + selectedMember.userId + '&s=140'"></image>
           <div class="memcard-head-main">
             <text class="memcard-name">{{ selectedMember.name }}</text>
             <text class="memcard-sub">QQ {{ selectedMember.userId }} · {{ memberRoleText(selectedMember.role) + (selectedMember.title ? ' · ' + selectedMember.title : '') }}</text>
@@ -846,7 +846,7 @@
     <div v-if="profileOpen" class="profile-page">
       <div class="profile-side">
         <div class="profile-side-head">
-          <image class="profile-side-av" v-if="selfId" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + selfId + '&s=640'"></image>
+          <image class="profile-side-av" v-if="selfId" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + selfId + '&s=140'"></image>
           <div class="avatar-small" v-else><text class="av-char">?</text></div>
           <text class="profile-side-name">{{ selfNick || selfId || '未登录' }}</text>
         </div>
@@ -867,7 +867,7 @@
       <div class="profile-content">
         <!-- 个人资料 -->
         <scroller v-if="profileTab === 'profile'" class="profile-scroll">
-          <image class="profile-big-av" v-if="selfId" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + selfId + '&s=640'"></image>
+          <image class="profile-big-av" v-if="selfId" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + selfId + '&s=140'"></image>
           <div class="modal-field">
             <text class="field-label">昵称</text>
             <div class="field-input" @click="editSelfNick">
@@ -890,7 +890,7 @@
         <!-- 好友申请 -->
         <scroller v-else-if="profileTab === 'requests'" class="profile-scroll">
           <div v-for="r in addRequests" :key="'preq_' + r.id" class="req-row">
-            <image class="req-av" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + r.userId + '&s=640'"></image>
+            <image class="req-av" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + r.userId + '&s=140'"></image>
             <div class="req-main">
               <text class="req-title">{{ (r.userName || r.userId) + ' · ' + requestKindText(r) }}</text>
               <text class="req-sub">{{ requestTargetText(r) }}</text>
