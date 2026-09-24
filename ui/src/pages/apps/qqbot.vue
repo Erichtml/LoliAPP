@@ -3686,7 +3686,41 @@ export default {
       if (local) { this.openVideoViewer(local); return; }
       // 已经换到的新地址优先（经控制面转发，不会过期）
       var fresh = String((this.mediaFreshUrl && this.mediaFreshUrl[key]) || '');
-      var url = fresh || this.videoSourceUrl(p);
+      if (fresh) {
+        this._suppressMsgMenuUntil = Date.now() + 500;
+        this.openVideoViewer(fresh);
+        this.refreshVideoUrl(p, m, pi);
+        return;
+      }
+      var url = this.videoSourceUrl(p);
+      var self = this;
+      // 2026-09-25（主人：「视频和图片都不稳定，经常看不了」）：QQ 直链的 rkey 会过期，
+      // 第一次点就用它 → 经常播不出来（第二次才对）。现在对**直链**先用最多 2.5 秒换一次
+      // 不过期的地址（get_file 动作链 → 控制面 instance-file 转发）：换到就播新地址，
+      // 换不到退回原直链。容器路径本来就不过期，直接播。
+      var needsRefresh = !!url && !(p && p.containerPath);
+      if (needsRefresh) {
+        this.toast('正在取播放地址…');
+        this._suppressMsgMenuUntil = Date.now() + 500;
+        var settled = false;
+        var fallback = setTimeout(function () {
+          if (settled) return;
+          settled = true;
+          self.openVideoViewer(url);
+        }, 2500);
+        this.refreshMediaUrl(p, 'video', function (freshUrl) {
+          if (freshUrl) {
+            if (!self.mediaFreshUrl) self.mediaFreshUrl = {};
+            if (typeof self.$set === 'function') self.$set(self.mediaFreshUrl, key, freshUrl);
+            else self.mediaFreshUrl[key] = freshUrl;
+          }
+          if (settled) return; // 兜底已经先播了原直链
+          settled = true;
+          clearTimeout(fallback);
+          self.openVideoViewer(freshUrl || url);
+        });
+        return;
+      }
       if (!url) {
         // 一条地址都拼不出来：给出可操作的反馈，并顺手换一次地址（下次点就能用）
         this.toast('这个视频拿不到可播放的地址');

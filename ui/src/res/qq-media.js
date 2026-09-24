@@ -112,8 +112,25 @@ export function mediaDownscaleFilter(maxWidth) {
 // 真机实测：一张 12.6MP 图 852ms、间隔 1.5s → 约 36% 占空比，一次会话扫完 100+ 张可接受。
 export const MEDIA_DOWNSCALE_SWEEP_MAX = 120;
 
-// NapCat 容器内的媒体路径（/app/.config/QQ/... 或 /root/.config/QQ/...）：
-// 设备直接访问不到，必须经控制面 /api/v1/media/instance-file 转发。
+// 控制面 /api/v1/media/instance-file 只允许读这个前缀下的文件（server/src/http-server.mjs
+// 的 INSTANCE_FILE_PREFIX；别的路径一律 400 INSTANCE_FILE_PATH_FORBIDDEN）。
+// 2026-09-25：NapCat 有时回的是 /root/.config/QQ/... 之类（同一份 QQ 数据目录），
+// 直接拼地址会被服务端拒掉、图还是看不了 —— 这里统一映射到允许的前缀。
+export const INSTANCE_FILE_PREFIX = '/app/.config/QQ/';
+
+// 把 NapCat 给的路径映射成服务端允许的形式；映射不出来返回空串（宁可不换地址，
+// 也不要拼一个必然 400 的链接）。
+export function toInstanceFilePath(path) {
+  const raw = String(path == null ? '' : path).trim();
+  if (!raw) return '';
+  if (raw.indexOf(INSTANCE_FILE_PREFIX) === 0) return raw;
+  const marker = '.config/QQ/';
+  const at = raw.indexOf(marker);
+  if (at >= 0) return INSTANCE_FILE_PREFIX + raw.slice(at + marker.length);
+  return '';
+}
+
+// NapCat 容器内的媒体路径：设备直接访问不到，必须经控制面转发。
 export function isContainerMediaPath(path) {
   const text = String(path == null ? '' : path).trim();
   if (!text) return false;
@@ -127,7 +144,7 @@ export function mediaInstanceFileUrl(baseUrl, instanceId, deviceToken, container
   const base = String(baseUrl || '').replace(/\/+$/, '');
   const id = String(instanceId || '');
   const token = String(deviceToken || '');
-  const path = String(containerPath == null ? '' : containerPath);
+  const path = toInstanceFilePath(containerPath);
   if (!base || !id || !path) return '';
   return base + '/api/v1/media/instance-file'
     + '?instanceId=' + encodeURIComponent(id)

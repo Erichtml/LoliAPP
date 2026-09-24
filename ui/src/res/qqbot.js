@@ -4189,7 +4189,7 @@ export const qqbotMixin = {
         return 'file://' + local;
       }
       // 既没本地文件也没缩略图：挂一个看门狗，超时还没出图就转成可点占位
-      this.watchImageRender(key, part);
+      this.watchImageRender(key, part, message, partIndex, scope);
       return this.displayImageSrc(part, message, partIndex, scope);
     },
 
@@ -4198,14 +4198,15 @@ export const qqbotMixin = {
     // 既不触发 load 也不触发 error，下载又可能长时间不收尾，于是永远走不到失败分支。
     // 这里从首次渲染开始计时，超时仍没出图就判失败：**任何渲染不出来的图都会变成带
     // 「重新下载」按钮的占位**，不再留死灰框。渲染期只做一次赋值+定时器，不做 shell 探测。
-    watchImageRender: function (key, part) {
+    watchImageRender: function (key, part, message, partIndex, scope) {
       var self = this;
       if (!key) return;
       var timers = this._imgWatchTimers || (this._imgWatchTimers = {});
       if (timers[key]) return;
-      // 连可下载地址都没有（老消息丢过 url）：直接判失败，不用等
+      // 连可下载地址都没有（老消息丢过 url）：直接判失败 + 自动换一次地址，不用等
       if (!(part && part.src)) {
         this._setImgState('imgFailed', key, true);
+        this.autoRefreshImageUrl(key, part, message, partIndex, scope);
         return;
       }
       timers[key] = setTimeout(function () {
@@ -4213,9 +4214,48 @@ export const qqbotMixin = {
         if (self.imgLocal && self.imgLocal[key]) return;   // 已经出图
         if (self.imgThumb && self.imgThumb[key]) return;   // 缩略图已就绪
         if (self.imgFailed && self.imgFailed[key]) return; // 已是失败态
+        // 2026-09-25：还在下载中就不判失败（慢网络下大图可能十几秒）—— 再等一轮，
+        // 否则会把"正在下载"误判成"看不了"（主人反馈的核心症状之一）。
+        if (self.imgLoading && self.imgLoading[key]) {
+          self.watchImageRender(key, part, message, partIndex, scope);
+          return;
+        }
         self._setImgState('imgFailed', key, true);
         self._syncDiag('image_render_timeout', {});
+        // 直链过期是"看不了"的最常见原因：自动换一次新地址重下，不再等主人手点
+        self.autoRefreshImageUrl(key, part, message, partIndex, scope);
       }, 8000);
+    },
+
+    // 图片真正就绪：写 imgLocal，并**清掉失败态/重试计数/看门狗**。
+    // 2026-09-25（主人：「图片不稳定，经常看不了」）：失败态是"粘住"的 —— 模板是
+    // v-if="!isImageFailed(...)"，一旦被判失败，即使下载后来成功了也照样渲染占位；
+    // 必须在这里显式清掉，否则"慢一点的图/自动重试成功的图"永远看不到。
+    markImageReady: function (key, path) {
+      this.clearImageWatch(key);
+      this._setImgState('imgFailed', key, false);
+      this._setImgState('imgRetry', key, 0);
+      this._setImgState('imgLocal', key, path);
+    },
+
+    // 失败时自动向 NapCat 换一次新地址再重下（每个 key 只自动试一次，避免失败循环；
+    // 主人仍可手点「重新下载」）。换到的新地址经控制面转发，不会过期。
+    autoRefreshImageUrl: function (key, part, message, partIndex, scope) {
+      var self = this;
+      var tried = this._imgAutoRefresh || (this._imgAutoRefresh = {});
+      if (tried[key]) return false;
+      tried[key] = 1;
+      return this.refreshMediaUrl(part, 'image', function (fresh) {
+        if (!fresh) return;
+        if (!self.mediaFreshUrl) self.mediaFreshUrl = {};
+        self.mediaFreshUrl[key] = fresh;
+        self._syncDiag('image_auto_refresh', {});
+        self._setImgState('imgFailed', key, false);
+        var local = self.imageLocalPath(message, partIndex, scope);
+        if (local) self.removeMediaFile(local);
+        self._setImgState('imgLoading', key, true);
+        setTimeout(function () { self._downloadImageToCache(part, message, partIndex, scope); }, 0);
+      });
     },
 
     clearImageWatch: function (key) {
@@ -4390,6 +4430,8 @@ export const qqbotMixin = {
             self.removeMediaFile(savePath);
             self._setImgState('imgFailed', key, true);
             self._syncDiag('image_cache_invalid', { size: probe.size, head: probe.head ? 1 : 0 });
+            // 自动换一次不过期的新地址重下（不再等主人手点）
+            self.autoRefreshImageUrl(key, part, message, partIndex, scope);
           } else {
             // 落盘的就是图：大图先降采样再用（原图留 .orig 供保存），
             // 否则渲染 12.6MP 原图会把笔卡死 —— 与消息条数无关。
@@ -4409,6 +4451,8 @@ export const qqbotMixin = {
           }
           // 显式判失败：渲染出可点重试的占位，而不是空白框
           self._setImgState('imgFailed', key, true);
+          // 下载失败/超时同样自动换一次新地址重下
+          self.autoRefreshImageUrl(key, part, message, partIndex, scope);
           self._syncDiag('image_cache_failed', { timeout: ticks >= 240 ? 1 : 0 });
         }
       }, 250);
@@ -4433,7 +4477,7 @@ export const qqbotMixin = {
       var origProbe = this.mediaFileProbe(origPath);
       var hasOrig = !!(origProbe && mediaFileLooksUsable(origProbe.size, origProbe.head));
       var show = function (path) {
-        self._setImgState('imgLocal', key, path);
+        self.markImageReady(key, path);
         setTimeout(function () { self.scrollToBottom(); }, 0);
       };
 
