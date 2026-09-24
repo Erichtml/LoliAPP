@@ -24,6 +24,7 @@ import {
   videoDurationLabel,
   MEDIA_CACHE_DIR,
   mediaCacheFileName,
+  mediaFileLooksUsable,
 } from './qq-media.js';
 import {
   atDisplayName,
@@ -4141,15 +4142,61 @@ export const qqbotMixin = {
         self._imgFetchActive = Math.max(0, (self._imgFetchActive || 1) - 1);
         try { if (handle && typeof handle.destroy === 'function') handle.destroy(); } catch (e) {}
         if (done && !failed) {
-          self._setImgState('imgLocal', key, savePath);
-          self._setImgState('imgFailed', key, false);
-          // 不写成功诊断：每次缓存成功都记一条会把同步诊断环挤掉（真机实测），
-          // 只在失败时留证据。
-          setTimeout(function () { self.scrollToBottom(); }, 0);
+          // 宿主只认「传输结束」，400 + JSON 错误报文（rkey 过期）也会走到这里，
+          // 所以落盘之后必须验货：像图才算缓存成功。
+          var probe = self.mediaFileProbe(savePath);
+          if (probe && !mediaFileLooksUsable(probe.size, probe.head)) {
+            // 脏文件：删掉，并**显式**判失败。宿主对 rkey 直链既不触发 load 也不触发
+            // error，不显式判失败的话这里就是一个永远点不动的空框。
+            self.removeMediaFile(savePath);
+            self._setImgState('imgFailed', key, true);
+            self._syncDiag('image_cache_invalid', { size: probe.size, head: probe.head ? 1 : 0 });
+          } else {
+            self._setImgState('imgLocal', key, savePath);
+            self._setImgState('imgFailed', key, false);
+            // 不写成功诊断：每次缓存成功都记一条会把同步诊断环挤掉（真机实测），
+            // 只在失败时留证据。
+            setTimeout(function () { self.scrollToBottom(); }, 0);
+          }
         } else {
           self._syncDiag('image_cache_failed', { timeout: ticks >= 240 ? 1 : 0 });
         }
       }, 250);
+    },
+
+    // 读落盘产物的「字节数 + 前 8 字节十六进制」。宿主没有文件读取接口，
+    // 但 Shell 一定在（ensureDir 就靠它建目录），一条命令同时取两样。
+    // 拿不到（没有 shell / 命令异常）返回 null，调用方按未知处理，不改变旧行为。
+    mediaFileProbe: function (savePath) {
+      var path = String(savePath || '');
+      if (!path || !this.shell || typeof this.shell.exec !== 'function') return null;
+      try {
+        var quoted = typeof this.quoteShellSingle === 'function'
+          ? this.quoteShellSingle(path) : '"' + path.replace(/"/g, '\\"') + '"';
+        var out = this.shell.exec(
+          'stat -c %s ' + quoted + ' 2>/dev/null || echo 0; '
+          + 'head -c 8 ' + quoted + " 2>/dev/null | od -An -tx1 | tr -d ' \\n'; echo"
+        );
+        var text = (out && typeof out === 'object' && typeof out.output === 'string')
+          ? out.output : (typeof out === 'string' ? out : '');
+        var lines = String(text).replace(/\r/g, '').split('\n');
+        var size = parseInt(lines[0], 10);
+        return {
+          size: isNaN(size) ? 0 : size,
+          head: String(lines[1] || '').replace(/[^0-9a-fA-F]/g, '').slice(0, 16),
+        };
+      } catch (e) { return null; }
+    },
+
+    // 删掉判定为非图片的脏缓存，避免下次渲染又把它当本地缓存读出来。
+    removeMediaFile: function (savePath) {
+      var path = String(savePath || '');
+      if (!path || !this.shell || typeof this.shell.exec !== 'function') return;
+      try {
+        var quoted = typeof this.quoteShellSingle === 'function'
+          ? this.quoteShellSingle(path) : '"' + path.replace(/"/g, '\\"') + '"';
+        this.shell.exec('rm -f ' + quoted);
+      } catch (e) {}
     },
 
     isImageFailed: function (message, partIndex, scope) {

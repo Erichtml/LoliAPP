@@ -122,7 +122,7 @@
 | 项 | 状态 | 关键实现 / 证据 |
 |---|---|---|
 | C1 离线未读 | `已实现`，画面待主人复看 | `res/qq-unread.js` + 已读游标 + 常驻分界线「以下为未读消息（共 N 条）」；已读回执走 `wsSendRaw`（有真实返回值，不再 fire-and-forget 误判） |
-| C2 图片概率不显示 | `已实现` | 真机取证：宿主 `<image>` 加载 QQ rkey 直链**既不触发 `load` 也不触发 `error`**（同 URL 用设备 curl 是 200 + 合法 JPEG）→ 改成**先落盘 `/userdisk/loli/qqbot-media` 再用 `file://` 渲染**，未下好先退回直链 + 退避重试 + 可点占位 |
+| C2 图片概率不显示 | `已实现` + `自动化通过`，装机后画面待主人复看 | ① 宿主 `<image>` 加载 QQ rkey 直链**既不触发 `load` 也不触发 `error`**（同 URL 用设备 curl 是 200 + 合法 JPEG）→ 改成**先落盘 `/userdisk/loli/qqbot-media` 再用 `file://` 渲染**，未下好先退回直链 + 退避重试 + 可点占位。② 2026-09-24 真机取证（主人报「图片位置只有一个黑框」）：rkey 过期后 CDN 回 **HTTP 400 + 70 字节 JSON**（`retcode -5503007 download url has expired`），宿主 `downloadFile` 只认「传输结束」照样报 `done`，脏报文被当图片落盘并记成缓存成功 → 空框且无提示；设备 282 个缓存文件里 91 个 70 字节、26 个 0 字节、2 个 120 字节（`{"ok`）全是这类脏数据。现落盘后**验货**（`mediaFileLooksUsable`：≥128 字节 **且** JPEG/PNG/GIF/WEBP 魔数之一），不合法就删文件 + 显式判失败 → 至少出现「图片加载失败，点击重试」占位；**rkey 过期后重新取链**（NapCat `get_image` 换新直链）仍属未实现 |
 | C3 @ 与引用 / 长句 | `已实现` | @ 走「群名片 > 群昵称 > 好友昵称 > QQ 号」；引用单行摘要 + 截断；长句折叠 + 任务栏「展开全文/收起」 |
 | C4 撤回 | `已实现` | `applyRecallMark` **只加标记不覆盖原文**；气泡角标 + 会话列表预览「[已撤回] 原文」 |
 | C5 视频 / 转发 | `已实现` | NapCat video 段 `url` 是**容器内路径**，改由控制面 `/api/v1/media/instance-file` 转发；封面直接取 QQ 自存的 `Video/<月>/Thumb/<md5>_0.png`（生产取证），不下载整段视频 |

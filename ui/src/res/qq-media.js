@@ -45,6 +45,45 @@ export function imagePlaceholderText(failed) {
 // 只留一个灰底）。所以改成先用宿主下载 API 落盘，再以 file:// 渲染本地文件。
 export const MEDIA_CACHE_DIR = '/userdisk/loli/qqbot-media';
 
+// 2026-09-24 真机修复（主人实测：图片位置只有一个点不动的黑框）：
+//   rkey 过期后 QQ CDN 返回 **HTTP 400 + 70 字节 JSON**，不是图片：
+//     {"retcode":-5503007,"retmsg":"download url has expired","retryflag":0}
+//   宿主 Fetch.downloadFile 只认「传输结束」，400 也报 done，于是这段 JSON 被当图片落盘
+//   并记成缓存成功；<image> 拿去解码当然画不出来，而成功分支又让 imgFailed 永远为 false，
+//   连「图片加载失败，点击重试」都不显示 —— 用户只看到一个点不动的空框。
+//   真机取证：/userdisk/loli/qqbot-media 共 282 个文件，91 个恰好 70 字节（就是上面那段
+//   JSON）、26 个 0 字节、2 个 120 字节（{"ok... ），其余才是真图
+//   （如 m_1162609030_0.jpg = 525782 字节，文件头 ff d8 ff e0 ... JFIF）。
+// 所以落盘之后必须验货：像图才算成功。
+export const MEDIA_MIN_USABLE_BYTES = 128;
+
+// 常见图片魔数（十六进制前缀，小写比较）。webp 是 RIFF 容器，按前缀认。
+const IMAGE_HEAD_PREFIXES = ['ffd8ff', '89504e47', '474946', '52494646', '424d'];
+
+// 文件头探针输出归一化：od/tr 的输出可能带空格换行，大小写也不保证。
+export function normalizeMediaHeadHex(head) {
+  return String(head == null ? '' : head).toLowerCase().replace(/[^0-9a-f]/g, '');
+}
+
+// 头部像不像图片。拿不到头部（空串）时返回 true：这种时候只按大小兜底，不误杀好图。
+export function looksLikeImageHead(head) {
+  const hex = normalizeMediaHeadHex(head);
+  if (!hex) return true;
+  for (let i = 0; i < IMAGE_HEAD_PREFIXES.length; i++) {
+    const prefix = IMAGE_HEAD_PREFIXES[i];
+    if (hex.length >= prefix.length && hex.slice(0, prefix.length) === prefix) return true;
+  }
+  return false;
+}
+
+// 落盘产物能不能当图片用：先卡大小（挡掉 70/0/120 字节的错误报文与空文件），
+// 再卡魔数（挡掉 HTTP 错误页、JSON 等「够大但不是图」的内容）。
+export function mediaFileLooksUsable(size, head) {
+  const bytes = Number(size);
+  if (!isFinite(bytes) || bytes < MEDIA_MIN_USABLE_BYTES) return false;
+  return looksLikeImageHead(head);
+}
+
 // 缓存文件名：消息键只保留可辨认字符，后缀按来源 URL 推断（只允许常见图片扩展名）。
 export function mediaCacheFileName(stateKey, src, fallbackExt) {
   const base = String(stateKey || 'media').replace(/[^A-Za-z0-9]/g, '_');
