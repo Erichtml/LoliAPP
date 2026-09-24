@@ -4068,13 +4068,35 @@ export const qqbotMixin = {
           var dom = (self.$page && self.$page.$dom) || null;
           if (!anchor || !dom || !dom.scrollToElement) return;
           if (force === true) {
+            // 强制跟随（开会话 / 自己发言 / 桌面往返）：用户明确要到底部，状态同步为"在底部"
+            self.msgAtBottom = true;
+            // 顺手量一次视口高度：onMsgScroll 判底部要用。进会话走的就是这条强制路径，
+            // 不在这里量的话，刚进会话的头几次上滑还拦不住自动回底（真机验证过）。
+            if (dom.getComponentRect && self.$refs.msgScroller) {
+              dom.getComponentRect(self.$refs.msgScroller, function (sr) {
+                var fs = sr && sr.size;
+                if (fs && isFinite(fs.height) && fs.height > 0) self._msgViewportH = fs.height;
+              });
+            }
             dom.scrollToElement(anchor, { offset: 0 });
+            return;
+          }
+          // 2026-09-24「滑动不跟手」：scroll 事件已把精确的底部状态写在 msgAtBottom 上。
+          // 用户不在底部时**一律不回底** —— 之前只靠「锚点距视口 >150px」的启发式，
+          // 在底部附近（<150px）任何新消息/图片加载都会立刻把人拽回去（群聊里尤其明显）。
+          if (self.msgAtBottom === false) {
+            self._dbgScroll('SB hold notBottom');
             return;
           }
           if (dom.getComponentRect && self.$refs.msgScroller) {
             dom.getComponentRect(self.$refs.msgScroller, function (sr) {
               var sv = sr && (sr.size || sr.position);
               if (!sv || !isFinite(sv.bottom)) { dom.scrollToElement(anchor, { offset: 0 }); return; }
+              // 顺手量一次视口高度（onMsgScroll 判底部要用）：整个会话期间基本不变
+              var vh = (sr.size && isFinite(sr.size.height) && sr.size.height > 0)
+                ? sr.size.height
+                : (isFinite(sv.bottom) && isFinite(sv.top) ? sv.bottom - sv.top : 0);
+              if (vh > 0) self._msgViewportH = vh;
               dom.getComponentRect(anchor, function (ar) {
                 var av = ar && (ar.size || ar.position);
                 if (!av || !isFinite(av.top)) { dom.scrollToElement(anchor, { offset: 0 }); return; }

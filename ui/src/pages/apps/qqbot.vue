@@ -128,7 +128,7 @@
 
     <div class="chat-zone">
       <div v-if="currentChat" class="chat-main">
-        <scroller class="msg-scroll" ref="msgScroller">
+        <scroller class="msg-scroll" ref="msgScroller" @scroll="onMsgScroll">
           <!-- 离线补收时的未读进度：进会话先按本地已读游标算「共 x 条」，随加载推进 -->
           <div v-if="unreadProgress" class="load-more-wrap">
             <div class="load-more-btn">
@@ -1036,7 +1036,10 @@ export default {
       loadingRecordKey: '',
       // 启动罩子永久禁用：它占用并可能残留一个全屏原生层名额（导致第3个
       // 悬浮视图永不绘制的疑似元凶之一），不值得为一个开机动画冒险
-      showCover: false, coverOpacity: 1, iconScale: 0.5
+      showCover: false, coverOpacity: 1, iconScale: 0.5,
+      // 用户是否停在消息列表底部（2026-09-24「滑动不跟手」修复）：
+      // 不在底部时一律不做非强制回底，否则新消息 / 图片加载会把人反复拽回底部。
+      msgAtBottom: true,
     }
   },
   computed: {
@@ -1424,6 +1427,27 @@ export default {
     zoomOutViewer: function () {
       this.viewerScale = Math.max(this.viewerScale - VIEWER_SCALE_STEP, VIEWER_SCALE_MIN);
     },
+    // 消息列表滚动位置感知（2026-09-24「上下滑动不跟手」修复）。
+    // 主人反馈四种表现同时存在：响应发涩、被拽回底部、滑动中跳一下、只在消息多/有图时犯。
+    // 「被拽回去」的根因是原先只靠「锚点距视口 >150px」这个启发式判断用户是否在上翻，
+    // 在底部附近（<150px）时任何新消息 / 图片加载都会立刻回底，群聊里就变成"拽回去"。
+    // 这里用 Weex scroll 事件自带的 contentOffset/contentSize 精确判断：只做两次加法和
+    // 一次比较，且只在状态**变化**时才写响应式字段，滚动过程中不产生额外重渲染。
+    onMsgScroll: function (event) {
+      var e = event || {};
+      var offset = e.contentOffset || {};
+      var size = e.contentSize || {};
+      var y = Number(offset.y);
+      var height = Number(size.height);
+      if (!isFinite(y) || !isFinite(height) || height <= 0) return;
+      var viewport = Number(this._msgViewportH) || 0;
+      if (!(viewport > 0)) return; // 还没量到视口高度：保守处理，不改变跟随状态
+      this._msgScrollY = y;
+      this._msgContentH = height;
+      var atBottom = (y + viewport) >= (height - 24);
+      if (atBottom !== this.msgAtBottom) this.msgAtBottom = atBottom;
+    },
+
     handleAudioPlaybackTick: function () {
       if (!this.playingRecordKey) return;
       var video = this.getVideoModule();
