@@ -3736,23 +3736,8 @@ export default {
       if (m && m.localId) return 'local_' + m.localId;
       return 'fallback_' + [m && m.senderId ? m.senderId : 'u', m && m.time ? m.time : 0, i].join('_');
     },
-    getReplyParts: function (m) {
-      var parts = this.getMsgParts(m);
-      var out = [];
-      for (var i = 0; i < parts.length; i++) {
-        if (parts[i] && parts[i].type === 'reply') out.push(parts[i]);
-      }
-      return out;
-    },
-    getBodyParts: function (m) {
-      var parts = this.getMsgParts(m);
-      var out = [];
-      for (var i = 0; i < parts.length; i++) {
-        if (!parts[i] || parts[i].type === 'reply') continue;
-        out.push(parts[i]);
-      }
-      return out;
-    },
+    // getReplyParts / getBodyParts 定义在 qqbotMixin（res/qqbot.js）：
+    // 它们只依赖 getMsgParts，放 mixin 里能用真行为单测缓存，也避免同一函数两份实现。
 
     shouldShowTimeSeparator: function (m, i) {
       if (!m || !m.time) return false;

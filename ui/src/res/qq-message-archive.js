@@ -12,6 +12,11 @@
 const QQBOT_MSG_HOT_SIZE = 200;
 const QQBOT_MSG_ARCHIVE_PAGE = 400;
 const QQBOT_MSG_ARCHIVE_LOAD_PAGES = 2;
+// 单次「进会话」最多一次渲染多少行。2026-09-24 卡顿修复（主人：「消息一多就卡，消息少都不卡」）：
+// 未读多时旧逻辑把渲染窗口直接抬到未读条数（99+ 未读 = 一次渲染上百行含头像/富文本的行），
+// 而列表不做虚拟化，行数就是卡顿量。这里给初次渲染设上限：未读起点落在窗口之前时，
+// 未读分隔线钉在窗口顶部（见 qqbot.js#showUnreadDivider），信息不丢、行数有界。
+const QQBOT_MSG_UNREAD_RENDER_MAX = 80;
 // 归档去重键只保留最近一段（防止前台 / 后台引擎并发写时重复归档），
 // 不随历史无限增长。
 const QQBOT_MSG_ARCHIVE_KEY_WINDOW = 3000;
@@ -211,6 +216,7 @@ export {
   QQBOT_MSG_HOT_SIZE,
   QQBOT_MSG_ARCHIVE_PAGE,
   QQBOT_MSG_ARCHIVE_LOAD_PAGES,
+  QQBOT_MSG_UNREAD_RENDER_MAX,
   qqMsgArchiveMetaKey,
   qqMsgArchivePageKey,
   qqSerializeMessagesForStore,

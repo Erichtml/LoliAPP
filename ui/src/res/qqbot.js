@@ -4,6 +4,7 @@ import { createFollowCoalescer } from './qq-follow.js';
 import {
   QQBOT_MSG_HOT_SIZE,
   QQBOT_MSG_ARCHIVE_LOAD_PAGES,
+  QQBOT_MSG_UNREAD_RENDER_MAX,
   qqPersistChatMessages,
   qqLoadArchivedMessages,
   qqLoadOlderArchivePage,
@@ -57,7 +58,10 @@ import {
   locateUnreadStart,
   formatUnreadProgress,
   latestMessageId,
+  unreadDividerVisible,
+  unreadTargetBeforeWindow,
 } from './qq-unread.js';
+import { cachedReplyParts, cachedBodyParts } from './qq-parts.js';
 
 const QQBOT_DB_KEY_POPUP_NOTICE = 'ob_popup_notice_enabled';
 const QQBOT_MESSAGE_SCHEMA_VERSION = 2;
@@ -3831,12 +3835,21 @@ export const qqbotMixin = {
       return info;
     },
 
-    // 模板用：当前这条消息前面要不要画未读分界线
+    // 模板用：当前这条消息前面要不要画未读分界线。
+    // 纯逻辑在 res/qq-unread.js#unreadDividerVisible：命中未读起点按行身份定位；
+    // 未读起点落在渲染窗口之前（未读超过单次渲染上限）时钉在窗口顶部，
+    // 信息不丢又不必一次渲染上百行（2026-09-24：主人反馈「消息一多就卡」）。
     showUnreadDivider: function (i) {
-      if (!(Number(this.unreadDividerCount) > 0)) return false;
       var target = this._unreadDividerMessage;
-      if (!target || !this.displayedMessages) return false;
-      return this.displayedMessages[i] === target;
+      var shown = this.displayedMessages;
+      if (!target || !shown) return false;
+      return unreadDividerVisible(i, {
+        unreadCount: this.unreadDividerCount,
+        isTargetRow: shown[i] === target,
+        targetBeforeWindow: unreadTargetBeforeWindow(
+          this._unreadStartIndex, (this.messages || []).length, shown.length,
+        ),
+      });
     },
 
     finishUnreadLoad: function (loaded) {
@@ -3897,8 +3910,12 @@ export const qqbotMixin = {
         this.markChatReadOnServer(type, sid, (this.messages && this.messages.length) ? latestMessageId(this.messages) : '');
         if (unreadInfo && unreadInfo.total > 0 && unreadInfo.index > 0) {
           // 只加载未读：把渲染窗口扩到刚好覆盖未读起点，不多取更早的消息。
+          // 2026-09-24：未读太多时不再一次铺满（99+ 未读 = 上百行，列表不做虚拟化，
+          // 行数就是卡顿量）；超出上限时未读分隔线钉在窗口顶部，信息不丢。
           var needCount = (this.messages ? this.messages.length : 0) - unreadInfo.index;
-          if (needCount > this.displayCount) this.displayCount = needCount;
+          if (needCount > this.displayCount) {
+            this.displayCount = Math.min(needCount, QQBOT_MSG_UNREAD_RENDER_MAX);
+          }
         }
         // 主动补齐：每个会话每次前台会话补一次最新记录，堵断连窗口漏掉的消息
         var bkey = type + '_' + sid;
@@ -4833,6 +4850,18 @@ export const qqbotMixin = {
       var result = this._parseMsgPartsUncached(m);
       if (m) { try { m._renderParts = result; } catch (e) {} }
       return result;
+    },
+
+    // 2026-09-24 卡顿修复（主人：「消息一多就卡，消息少都不卡」——卡顿随行数线性增长）：
+    // 模板里每条消息会调用 getReplyParts/getBodyParts/isOnlyImage/isMessageGroupContinuation
+    // 共 ~10 次，每次都要新建数组 + 全量过滤 parts。过滤结果按「消息对象 + 源数组身份」缓存，
+    // 纯逻辑在 res/qq-parts.js（可在设备外单测），源数组换了会自动失效。
+    getReplyParts: function (m) {
+      return cachedReplyParts(m, this.getMsgParts(m));
+    },
+
+    getBodyParts: function (m) {
+      return cachedBodyParts(m, this.getMsgParts(m));
     },
 
     _parseMsgPartsUncached: function(m) {

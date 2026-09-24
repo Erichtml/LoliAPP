@@ -52,3 +52,23 @@ export function latestMessageId(messages) {
   }
   return '';
 }
+
+// 未读分隔线该不该画在第 index 行（纯逻辑，2026-09-24 卡顿修复）：
+//   · 未读起点就在渲染窗口里 → 按行身份定位（调用方传 isTargetRow）
+//   · 未读条数超过单次渲染上限、起点落在窗口之前 → 窗口里每条都是未读，钉在窗口顶部，
+//     这样信息不丢，又不必一次渲染上百行
+export function unreadDividerVisible(index, options) {
+  const o = options || {};
+  if (!(Number(o.unreadCount) > 0)) return false;
+  if (o.isTargetRow === true) return true;
+  return Number(index) === 0 && o.targetBeforeWindow === true;
+}
+
+// 未读起点是否落在渲染窗口之前。displayedMessages 是 messages 的尾切片。
+export function unreadTargetBeforeWindow(unreadStartIndex, totalMessages, shownCount) {
+  const start = Number(unreadStartIndex);
+  const total = Number(totalMessages) || 0;
+  const shown = Number(shownCount) || 0;
+  if (!(start >= 0) || total <= 0 || shown <= 0) return false;
+  return start < (total - shown);
+}
