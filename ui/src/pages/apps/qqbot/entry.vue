@@ -23,16 +23,6 @@
         </div>
         <text class="card-sub" v-if="slowHint">等太久没反应了，点上面按钮继续。</text>
       </div>
-      <!-- 方案 B：本机 ≥2 个账号时每次进入都先选账号（各账号历史/未读/实例互相独立）。 -->
-      <div class="acct-list" v-if="accounts.length >= 2">
-        <div class="acct-item" v-for="item in accounts" :key="item.qqUin" @click="enterAccount(item)">
-          <text class="acct-qq">QQ {{ item.qqUin }}</text>
-          <text class="acct-nick">{{ item.nickname || '（未设置昵称）' }}</text>
-        </div>
-        <div class="row">
-          <div class="btn" @click="navTo('apps_qqbot_login')"><text class="btn-txt">＋ 添加账号</text></div>
-        </div>
-      </div>
       <text class="hint">笔上 QQ 只连接自有服务器；手机端可打开用户网站查看订单与发票。</text>
     </div>
   </div>
@@ -64,7 +54,6 @@ import {
   writeAccountSession,
   writeStored,
 } from '../../../res/qq-account.js';
-import { readAccounts, setCurrentAccount, currentAccountQq } from '../../../res/qq-multi-account.js';
 
 export default {
   name: 'qqbot_entry',
@@ -73,7 +62,6 @@ export default {
       Fetch: null, Dbase: null, Shell: null, Modal: null,
       baseUrl: '', busy: false, failed: false, slowHint: false, hidden: false,
       navTarget: '', navLabel: '',
-      accounts: [], picked: false,
       stateText: '正在检查账号状态', detailText: '', accountQq: '', expireText: '',
     };
   },
@@ -88,8 +76,6 @@ export default {
     this.recordEntryDiag('show', { busy: this.busy });
     this.hidden = false;
     this.slowHint = false;
-    // 每次重新显示入口页都要重新问一次（Falcon 会复用页面实例，不重跑 mounted）。
-    this.picked = false;
     this.bootstrap();
   },
   // Falcon 的页面复用不一定触发 onShow；keep-alive 路线走 activated。两个都接上，
@@ -98,7 +84,6 @@ export default {
     this.recordEntryDiag('activated', { busy: this.busy });
     this.hidden = false;
     this.slowHint = false;
-    this.picked = false;
     this.bootstrap();
   },
   // 页面被隐藏 = 跳转确实生效了；据此取消「没跳走」的兜底提示。
@@ -190,17 +175,7 @@ export default {
         this.Fetch = modules.Fetch; this.Dbase = modules.Dbase; this.Shell = modules.Shell; this.Modal = modules.Modal;
         this.flushEntryDiag();
         this.baseUrl = serverBaseUrl(this.Dbase);
-        // 方案 B：本机有 ≥2 个账号时，每次进入都先让主人选一个。选择即写会话，
-        // 后续的实例解析、游标、消息命名空间全部按所选账号的口径走。
-        var accountList = readAccounts(this.Dbase);
-        this.recordEntryDiag('accounts', { count: accountList.length, picked: this.picked });
-        if (accountList.length >= 2 && !this.picked) {
-          this.accounts = accountList;
-          this.stateText = '请选择要进入的账号';
-          this.detailText = '每个 QQ 的历史、未读与实例各自独立';
-          return;
-        }
-        this.accounts = [];
+        // 一台设备 = 一个 QQ：不再有「先选账号」这一步，直接按本地会话/快照进。
         var identity = readStored(this.Dbase, DEVICE_IDENTITY_KEY) || {};
         var session = readAccountSession(this.Dbase);
         var credential = this.deviceCredential();
@@ -326,32 +301,6 @@ export default {
       var session = readStored(this.Dbase, ACCOUNT_SESSION_KEY);
       return session && session.sessionToken ? String(session.sessionToken) : '';
     },
-    // 选账号进入：先把该账号写成「当前会话」，再走原有校验流程。
-    // 不写会话就进聊天页，连接会带着上一个账号的令牌，两个 QQ 就会串在一起。
-    enterAccount: function (item) {
-      var qq = String((item && item.qqUin) || '').trim();
-      if (!qq || !this.Dbase) return;
-      var identity = readStored(this.Dbase, DEVICE_IDENTITY_KEY) || {};
-      this.picked = true;
-      this.recordEntryDiag('pick', { qqUin: qq });
-      var previous = currentAccountQq(this.Dbase);
-      // 实例/连接缓存是全局键：换账号必须清掉，否则新账号会拿着上一个账号的
-      // 实例 id 去连通道（真机上表现为「连到别人的会话、一直重连」）。
-      if (previous && previous !== qq) {
-        try { this.Dbase.write('ob_ws_config', null); } catch (_) {}
-        try { this.Dbase.write('ob_account_snapshot', null); } catch (_) {}
-      }
-      setCurrentAccount(this.Dbase, qq);
-      writeAccountSession(this.Dbase, {
-        qqUin: qq,
-        nickname: String(item.nickname || ''),
-        accountId: String(item.accountId || ''),
-        sessionToken: String(item.sessionToken || ''),
-        deviceId: String(item.deviceId || identity.deviceId || ''),
-        baseUrl: this.baseUrl,
-      });
-      this.bootstrap();
-    },
     openShop: function () { this.navTo('apps_qqbot_shop'); },
     fail: function (message) {
       this.failed = true;
@@ -409,9 +358,5 @@ function resolvePageBridge(page) {
 .btn-primary { background-color: #0a84ff; }
 .btn-txt { color: #ffffff; font-size: 13px; font-weight: 600; }
 .hint { margin-top: 12px; color: #8e8e93; font-size: 11px; line-height: 16px; }
-.acct-list { margin-top: 10px; }
-.acct-item { flex-direction: row; align-items: center; justify-content: space-between; height: 40px; margin-bottom: 8px; padding-left: 14px; padding-right: 14px; border-radius: 10px; background-color: #2c2c2e; }
-.acct-qq { color: #ffffff; font-size: 15px; font-weight: 600; }
-.acct-nick { color: #aeaeb2; font-size: 12px; }
 .btn:active { opacity: .75; }
 </style>

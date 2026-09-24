@@ -340,19 +340,6 @@
         <text class="modal-title">账号与服务器</text>
         <scroller class="modal-body-scroll">
 
-        <!-- 阶段 5 D3：本机多账号，点一下切换（每个账号的消息/未读/游标互相隔离） -->
-        <div class="modal-field">
-          <text class="field-label">本机账号（{{ accountList().length }} 个）</text>
-          <div v-for="acc in accountList()" :key="'acct_row_' + acc.qqUin" class="field-input" @click="switchAccount(acc.qqUin)">
-            <text class="field-input-txt">{{ accountRowText(acc) }}</text>
-          </div>
-          <div v-if="accountList().length === 0" class="field-input">
-            <text class="field-input-txt">暂无账号，请先登录</text>
-          </div>
-          <div class="field-input" @click="goAddAccount">
-            <text class="field-input-txt">＋ 添加账号（登录另一个 QQ）</text>
-          </div>
-        </div>
         <!-- 阶段 5：QQ 空间发动态（NapCat 侧标 worker_required，不支持时如实报错） -->
         <div class="modal-field">
           <text class="field-label">QQ 空间</text>
@@ -1214,9 +1201,12 @@ export default {
         if (accountModules.Dbase) self.$qqDbase = accountModules.Dbase;
         if (accountModules.Fetch) { self.$qqFetch = accountModules.Fetch; self.Fetch = accountModules.Fetch; }
       }
-      // 账号作用域必须在这里建立：上面这一行才把 $qqDbase 换成真正的 Falcon 存储，
-      // 早于它做隔离会被整个丢掉（2026-09-20 真机实测：隔离与迁移都没生效）。
-      self.initAccountScope();
+      // 回迁句柄必须在这里建立：上面这一行才把 $qqDbase 换成真正的 Falcon 存储，
+      // 早于它装回退读会被整个丢掉（2026-09-20 真机实测：作用域与迁移都没生效）。
+      self.migrateAccountScopedStoreBack();
+      // 先把 acct_<qq>_ 历史键预热完，再读会话列表/消息；否则 Falcon 同步 read
+      // 看不到没 hydrate 的旧键，回退读会静默 miss（用户就"看不到旧数据"）。
+      if (self._legacyHydratePromise) { try { await self._legacyHydratePromise; } catch (e) {} }
       // 兜底：宿主 WebSocket 构造器只挂在原始 bridge 的 Fetch 模块上。
       if (self.$qqFetch && !self.$qqFetch.WebSocket) {
         var rawFetchModule = M && M.Fetch;
@@ -1941,21 +1931,6 @@ export default {
       this.settingsTab = 'account';
       this.applyOwnServerConnection();
       this.showSettings = true;
-    },
-    // 账号行文案：当前账号打点，其余提示可切换
-    accountRowText: function (acc) {
-      var qq = String((acc && acc.qqUin) || '');
-      var nick = String((acc && acc.nickname) || '');
-      var current = qq && qq === String(this.activeAccountQq || '');
-      return (current ? '● ' : '○ ') + 'QQ ' + qq + (nick ? '（' + nick + '）' : '') + (current ? ' — 当前账号' : ' — 点击切换');
-    },
-    goAddAccount: function () {
-      this.showSettings = false;
-      var self = this;
-      // 交给登录页：登录成功后会把新 QQ 登记并设为当前账号
-      if (typeof this.navTo === 'function') this.navTo('apps_qqbot_login');
-      else if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.navTo === 'function') { try { $falcon.navTo('apps_qqbot_login'); } catch (e) {} }
-      return self;
     },
     // 会话设置卡片：开/关都走方法（内联赋值 @click="x = true" 在 falcon
     // 编译器下不可靠，且空会话时静默无声——这里明确提示）

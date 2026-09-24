@@ -11,18 +11,8 @@ import {
 // 读错形态再写回去会把整段聊天记录冲掉（历史里出现过 144 条 → 3 条），
 // 所有 ob_* 读取统一走 readStored 解析。
 import { readStored, isStoreErrorEnvelope, ACCOUNT_SESSION_KEY, writeAccountSession } from './qq-account.js';
-import {
-  readAccounts,
-  upsertAccount,
-  setCurrentAccount,
-  currentAccountQq,
-  pickActiveAccount,
-  createAccountScopedStore,
-  migrateLegacyStoreToAccount,
-  claimLegacyOwner,
-  accountStorePrefix,
-  ACCOUNT_SCOPED_STATE_KEYS,
-} from './qq-multi-account.js';
+// 一次性回迁：把多账号时期遗留的 acct_<qq>_ 前缀键合并回裸键（详见模块头注释）。
+import { legacyStoreKeyKind, legacyAccountKey, createLegacyFallbackStore } from './qq-legacy-merge.js';
 import {
   imageStateKey,
   imageRetryDelay,
@@ -834,6 +824,7 @@ function shouldPushQQBotNotice(dbase, chatType, chatId) {
   return readQQBotChatNoticeEnabled(dbase, chatType, chatId);
 }
 
+
 // qqbot.js - 前后台 QQ 连接逻辑
 
 // ============================================================================
@@ -967,8 +958,6 @@ export const qqbotMixin = {
       groupSignText: '',
       groupNoticeText: '',
       groupEssenceText: '',
-      // 阶段 5 D3：当前账号（账号隔离的键前缀由它决定）
-      activeAccountQq: '',
       // 阶段 5 D2：语音能力探测结果
       voiceCapableText: '',
       // 阶段 5：QQ 空间发动态（worker_required，失败如实显示）
@@ -981,8 +970,6 @@ export const qqbotMixin = {
       groupAlbums: [],
       groupAlbumMedia: [],
       groupAlbumText: '',
-      // 阶段 5 D3：宿主不支持枚举键时置 true（此时退回单账号行为，不做隔离）
-      accountScopeBlocked: false,
       _wsPollMs: 0,
       _wsIdleTicks: 0
     };
@@ -1093,7 +1080,8 @@ export const qqbotMixin = {
       }
 
       this.initDatabase();
-      this.initAccountScope();
+      // 数据库就绪后、读消息之前把历史 acct_<qq>_ 键接回裸键（一次性回迁）。
+      this.migrateAccountScopedStoreBack();
       this.loadSettings();
       this.loadAllChatsFromDB();
       this.loadAddRequestsFromDB();
@@ -1416,22 +1404,32 @@ export const qqbotMixin = {
     hydrateStoredKeys: async function (keys) {
       if (!this._hydrateStore || !Array.isArray(keys) || !keys.length) return 0;
       if (!this._hydratedKeys) this._hydratedKeys = {};
+      var self = this;
+      // 历史 acct_<qq>_ 键也必须一起预热：Falcon 存储的同步 read 只能看到 hydrate
+      // 过的键，没预热的话回退读永远 miss，回迁会静默失效（用户就"看不到旧数据"）。
+      var legacyQq = String(this._legacyAccountQq || '');
       var todo = [];
-      for (var i = 0; i < keys.length; i++) {
-        var k = String(keys[i] || '');
-        if (!k || this._hydratedKeys[k]) continue;
-        this._hydratedKeys[k] = true;
+      var enqueue = function (value) {
+        var k = String(value == null ? '' : value);
+        if (!k || self._hydratedKeys[k]) return;
+        self._hydratedKeys[k] = true;
         todo.push(k);
-      }
+        var legacy = legacyAccountKey(k, legacyQq);
+        if (legacy && !self._hydratedKeys[legacy]) {
+          self._hydratedKeys[legacy] = true;
+          todo.push(legacy);
+        }
+      };
+      for (var i = 0; i < keys.length; i++) enqueue(keys[i]);
       if (!todo.length) return 0;
       try { await this._hydrateStore(todo); } catch (e) {}
       return todo.length;
     },
 
-    // 单会话预热：热窗口 + 归档元数据 + 最近几页归档
+    // 单会话预热：热窗口 + 归档元数据 + 最近几页归档 + 已读游标
     hydrateChatMessages: async function (chatType, chatId) {
       var prefix = chatType + '_' + chatId;
-      await this.hydrateStoredKeys(['ob_msg_' + prefix, 'ob_msgarc_meta_' + prefix]);
+      await this.hydrateStoredKeys(['ob_msg_' + prefix, 'ob_msgarc_meta_' + prefix, readCursorKey(chatType, chatId)]);
       var meta = null;
       try { meta = readStored(this.$qqDbase, 'ob_msgarc_meta_' + prefix); } catch (e) { meta = null; }
       var sealed = Math.max(0, Number(meta && meta.sealed) || 0);
@@ -1446,13 +1444,21 @@ export const qqbotMixin = {
     hydrateAllChatMessages: async function () {
       var list = Array.isArray(this.chatList) ? this.chatList : [];
       var keys = [];
-      for (var i = 0; i < list.length && keys.length < 400; i++) {
+      var cursorKeys = [];
+      for (var i = 0; i < list.length; i++) {
         var c = list[i];
         if (!c || !c.id || !c.type) continue;
-        keys.push('ob_msg_' + c.type + '_' + c.id);
-        keys.push('ob_msgarc_meta_' + c.type + '_' + c.id);
+        // 已读游标单独一批：不能挤占 400 个消息键的额度（会话多时会把消息预热挤掉）。
+        if (keys.length < 400) {
+          keys.push('ob_msg_' + c.type + '_' + c.id);
+          keys.push('ob_msgarc_meta_' + c.type + '_' + c.id);
+        }
+        if (cursorKeys.length < 400) cursorKeys.push(readCursorKey(c.type, c.id));
+        if (keys.length >= 400 && cursorKeys.length >= 400) break;
       }
-      return this.hydrateStoredKeys(keys);
+      var hydratedMessages = await this.hydrateStoredKeys(keys);
+      var hydratedCursors = await this.hydrateStoredKeys(cursorKeys);
+      return hydratedMessages + hydratedCursors;
     },
 
     // 预热完把当前会话重新读一遍：内存里可能还是启动早期读到的空表
@@ -2225,25 +2231,16 @@ export const qqbotMixin = {
     // 服务端把每条事件落进 messageLog 并打上 bixia_instance_seq；设备只记
     // "我收到过的最新 seq"，重连时按游标拉缺的那一段（整页批量下发）。
     // 相比逐帧回放 500 条，这里通常 1~3 帧就能补齐，重连后几秒内完成。
-    // 账号命名空间下的键名。同步游标必须「读写同一个键」：
-    // $qqDbase 在页面重挂载的瞬间可能还是原始 Falcon 句柄（initAccountScope 还没重跑），
-    // 那时 read 走无前缀旧键、write 走带前缀新键 —— 真机实测读 276 / 写 1523，
-    // 结果每次进页面都从 276 重拉 1300+ 条事件（服务端日志 7 次 after=276…），
-    // 设备 JS 线程被占满，用户点什么接口都超时，看起来「全部无响应」。
-    accountScopedKey: function (key) {
-      var raw = this.$qqRawDbase || this.$qqDbase;
-      var qq = String(this.activeAccountQq || '');
-      if (!qq) { try { qq = currentAccountQq(raw) || ''; } catch (e) { qq = ''; } }
-      return qq ? accountStorePrefix(qq) + String(key) : String(key);
-    },
-
+    //
+    // 一台设备 = 一个 QQ：游标就用裸键 ob_msg_cursor。$qqDbase 在回迁之后已经是
+    // 「裸键优先 + acct_ 回退」的句柄，读写同一个键，不会再出现旧版那种
+    // 「读无前缀 / 写带前缀」的错位（历史 acct_<qq>_ob_msg_cursor 会被回退读搬回来）。
     loadSyncCursor: function (instanceId) {
       this._syncInstanceId = String(instanceId || '');
       this._syncSeq = 0;
-      var raw = this.$qqRawDbase || this.$qqDbase;
-      if (!raw || typeof raw.read !== 'function') return 0;
+      if (!this.$qqDbase || typeof this.$qqDbase.read !== 'function') return 0;
       try {
-        var saved = raw.read(this.accountScopedKey('ob_msg_cursor'));
+        var saved = this.$qqDbase.read('ob_msg_cursor');
         // 宿主存储对不同键可能返回原始 JSON 字符串，这里两种形态都要认。
         if (typeof saved === 'string') { try { saved = JSON.parse(saved); } catch (e) { saved = null; } }
         if (saved && String(saved.instanceId || '') === this._syncInstanceId) {
@@ -2310,10 +2307,10 @@ export const qqbotMixin = {
     },
 
     saveSyncCursor: function () {
-      var raw = this.$qqRawDbase || this.$qqDbase;
-      if (!raw || typeof raw.write !== 'function' || !this._syncInstanceId || !this.dbInitialized) return;
+      if (!this.$qqDbase || typeof this.$qqDbase.write !== 'function' || !this._syncInstanceId || !this.dbInitialized) return;
       try {
-        raw.write(this.accountScopedKey('ob_msg_cursor'), {
+        // 一台设备 = 一个 QQ：游标写裸键 ob_msg_cursor（回退句柄的 write 保证只写裸键）。
+        this.$qqDbase.write('ob_msg_cursor', {
           instanceId: this._syncInstanceId,
           seq: Number(this._syncSeq) || 0,
           updatedAt: Date.now()
@@ -4322,98 +4319,50 @@ export const qqbotMixin = {
       }
       return raw;
     },
-    // ===== 阶段 5 D3：多账号并存与切换 =====
-    // 一支笔可以登录多个 QQ：所有按账号的数据加 acct_<qq>_ 前缀，
-    // 设备身份/令牌/账号表这类全局键保持共享。
-    initAccountScope: function () {
+    // ===== 一次性回迁：建立「裸键优先 + acct_<qq>_ 回退」的存储句柄 =====
+    // 一台设备 = 一个 QQ：账号命名空间整个删除，消息/游标/已读/归档/隐藏会话
+    // 全部回到裸键。为了让笔上已经存在的 acct_<qq>_ 历史键还能被读到（不丢数据），
+    // 这里把 $qqDbase 包成回退句柄（见 readStoreWithLegacy / createLegacyFallbackStore）。
+    //
+    // 当前 QQ 只能从 ob_account_session.qqUin 取 —— 账号表（ob_accounts）已经删除。
+    // 取不到（还没登录 / 会话没 hydrate）就跳过：不假装迁移过，也不包句柄，
+    // 此时读写退化为普通裸键读写。
+    migrateAccountScopedStoreBack: function () {
       var current = this.$qqDbase;
-      // 幂等：已经包过（含切账号时新包的）就不再套一层
-      if (current && current.__bixiaAccountScoped) {
-        this.$qqRawDbase = current.__bixiaInner || this.$qqRawDbase;
-        return true;
+      // 幂等：已经是回退句柄就不再套一层。页面重挂载时会把 $qqDbase 换成新的
+      // Falcon 句柄，那时必须重跑本函数，所以这里不能只依赖 data 里的状态。
+      if (current && current.__bixiaLegacyFallback) return true;
+      if (!current || typeof current.read !== 'function' || typeof current.write !== 'function') return false;
+      var session = readStored(current, ACCOUNT_SESSION_KEY) || {};
+      var qqUin = String(session.qqUin || '').trim();
+      if (!qqUin) {
+        this._storeDiag('legacy_migrate_skip', { reason: 'no_session_qq' });
+        return false;
       }
-      // 关键：每次页面把 $qqDbase 换成真正的 Falcon 存储后都要重跑本函数，
-      // 否则隔离会落在旧句柄上被丢掉（2026-09-20 真机实测过这个坑）。
-      var raw = current || this.$qqRawDbase;
-      if (!raw || typeof raw.read !== 'function') return false;
-      this.$qqRawDbase = raw;
-      var session = readStored(raw, ACCOUNT_SESSION_KEY) || {};
-      var qqUin = String(session.qqUin || '').trim() || currentAccountQq(raw);
-      if (qqUin) {
-        upsertAccount(raw, {
+      var self = this;
+      this._legacyAccountQq = qqUin;
+      this.$qqDbase = createLegacyFallbackStore(current, qqUin, function (key) {
+        // 真的发生了一次「acct_ 键复制回裸键」：记诊断，便于真机核对搬回了什么。
+        self._legacyMigrated = (Number(self._legacyMigrated) || 0) + 1;
+        self._storeDiag('legacy_migrate', {
+          key: String(key),
+          kind: legacyStoreKeyKind(key),
           qqUin: qqUin,
-          accountId: String(session.accountId || ''),
-          sessionToken: String(session.sessionToken || ''),
+          count: self._legacyMigrated,
         });
-        if (!currentAccountQq(raw)) setCurrentAccount(raw, qqUin);
-        // 老用户的历史键没有前缀，只搬一次（目标为空才搬，不覆盖已有账号数据）。
-        migrateLegacyStoreToAccount(raw, qqUin);
+      });
+      this._storeDiag('legacy_migrate_ready', { qqUin: qqUin });
+      // Falcon 存储的同步 read 只能看到 hydrate 过的键：核心的非消息键必须现在就
+      // 连带 acct_ 历史键一起预热，否则回退读永远 miss（回迁静默失效）。
+      // 消息/归档键由 hydrateAllChatMessages / hydrateChatMessages 负责预热，
+      // 它们内部已改成同时预热 acct_ 变体。
+      if (this._hydrateStore) {
+        this._legacyHydratePromise = this.hydrateStoredKeys([
+          'ob_msg_cursor', 'ob_chat_list', 'ob_hidden_chats', 'ob_add_requests',
+          'ob_relay_push_rule', 'ob_background_mode',
+        ]);
       }
-      var active = pickActiveAccount(raw);
-      var useQq = qqUin || String((active && active.qqUin) || '');
-      if (!useQq) return false;
-      // 宿主不支持 keys() 时枚举不到旧键：改用「按需惰性迁移」——
-      // 读不到前缀键就回退读旧键并落一份进本账号命名空间；
-      // 只有旧数据的归属账号能回退（ob_legacy_owner 认领），第二个账号读不到，不会串号。
-      var canEnumerate = typeof raw.keys === 'function';
-      this.accountScopeBlocked = !canEnumerate;
-      if (!canEnumerate) this._storeDiag('account_scope_lazy', { reason: 'keys_unavailable', qqUin: useQq });
-      this.$qqDbase = createAccountScopedStore(raw, useQq, { allowLegacyFallback: !canEnumerate });
-      if (!canEnumerate) claimLegacyOwner(raw, useQq);
-      this.activeAccountQq = useQq;
       return true;
-    },
-
-    accountList: function () {
-      return readAccounts(this.$qqRawDbase || this.$qqDbase);
-    },
-
-    // 切换账号：断旧通道 → 清上一个账号的内存态 → 换作用域存储 → 用新账号的数据重建 → 重连。
-    // 顺序很关键：先清再读，否则会把旧账号的消息画到新账号页面上。
-    switchAccount: function (qqUin) {
-      var target = String(qqUin || '').trim();
-      var raw = this.$qqRawDbase || this.$qqDbase;
-      if (!raw || !target || target === this.activeAccountQq) return false;
-      var account = null;
-      var list = readAccounts(raw);
-      for (var i = 0; i < list.length; i++) if (list[i].qqUin === target) account = list[i];
-      if (!account) { this.toastWithLocal('该账号不在本机，请先登录'); return false; }
-
-      if (typeof this.disconnectWS === 'function') { try { this.disconnectWS(true); } catch (e) {} }
-      // 清掉上一个账号的内存态：不清就会串消息
-      for (var k = 0; k < ACCOUNT_SCOPED_STATE_KEYS.length; k++) {
-        var field = ACCOUNT_SCOPED_STATE_KEYS[k];
-        if (Array.isArray(this[field])) this[field] = [];
-        else if (typeof this[field] === 'string') this[field] = '';
-        else if (typeof this[field] === 'number') this[field] = 0;
-        else this[field] = (field === 'messageStore' || field === 'groupMembers') ? {} : null;
-      }
-      this.messages = [];
-      this.messageStore = {};
-
-      setCurrentAccount(raw, target);
-      writeAccountSession(raw, { qqUin: target, accountId: String(account.accountId || ''), sessionToken: String(account.sessionToken || '') });
-      this.$qqDbase = createAccountScopedStore(raw, target);
-      this.activeAccountQq = target;
-      // 游标与实例都属于账号：切账号必须一起重置，否则会按旧账号的游标补拉
-      this._syncSeq = 0;
-      this._syncInstanceId = '';
-      this._syncInFlight = false;
-      this.saveSyncCursor();
-      this.loadAllChatsFromDB();
-      this.loadAddRequestsFromDB();
-      this.loadHiddenChats();
-      if (typeof this.connectWS === 'function') { try { this.connectWS(); } catch (e) {} }
-      this.toastWithLocal('已切换到 QQ ' + target);
-      return true;
-    },
-
-    addAccountAndSwitch: function (qqUin) {
-      var target = String(qqUin || '').trim();
-      if (!target) return false;
-      var raw = this.$qqRawDbase || this.$qqDbase;
-      upsertAccount(raw, { qqUin: target });
-      return this.switchAccount(target);
     },
 
     // ===== 阶段 5 D6：内存占用缓解 =====
@@ -4871,6 +4820,14 @@ export const qqBgMixin = {
       this.$qqBgFetch = (actualM.Fetch && typeof actualM.Fetch.fetch === 'function') ? actualM.Fetch : null;
 
       if (!this.$qqBgDbase) return;
+
+      // 后台引擎同样读 ob_msg_*/ob_chat_list/ob_msg_cursor：也套一层回退读，
+      // 否则笔上历史 acct_<qq>_ 数据在后台看不见，后台一写回就把裸键写成空表。
+      var bgSession = readStored(this.$qqBgDbase, ACCOUNT_SESSION_KEY) || {};
+      var bgQqUin = String(bgSession.qqUin || '').trim();
+      if (bgQqUin && !this.$qqBgDbase.__bixiaLegacyFallback) {
+        this.$qqBgDbase = createLegacyFallbackStore(this.$qqBgDbase, bgQqUin);
+      }
 
       try {
         var val = this.$qqBgDbase.read('ob_background_mode');
