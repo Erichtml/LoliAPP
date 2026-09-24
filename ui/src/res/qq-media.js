@@ -84,6 +84,30 @@ export function mediaFileLooksUsable(size, head) {
   return looksLikeImageHead(head);
 }
 
+// 大图降采样（2026-09-24「图片页面哪怕只有一张图也卡」）真机取证：
+//   QQ 发来的是原图 —— 缓存里抽到 3072×4096（12.6MP，未压缩位图约 48MB）的 JPEG，
+//   而笔屏只有 936×280、可用内存 229MB。直接渲染原图必然卡，与消息条数无关。
+//   设备自带 ffmpeg 4.4.1，实测把 12.6MP 降到 936 宽只要 852ms、产物 222KB。
+// 策略：落盘产物够大时生成一张「不超过屏宽」的显示副本用于渲染；
+//      原图改名成 <名>.orig.<ext> 留着 —— 保存到相册时优先用原图。
+export const MEDIA_DOWNSCALE_MIN_BYTES = 262144;
+
+// m_1_0.jpg → m_1_0.orig.jpg（没有扩展名时直接追加 .orig）
+export function mediaOriginalSiblingPath(displayPath) {
+  const text = String(displayPath == null ? '' : displayPath);
+  if (!text) return '';
+  const slash = text.lastIndexOf('/');
+  const dot = text.lastIndexOf('.');
+  if (dot <= slash) return text + '.orig';
+  return text.slice(0, dot) + '.orig' + text.slice(dot);
+}
+
+// ffmpeg -vf 参数：只缩不放（min(屏宽, 原宽)），高度按比例、偶数对齐
+export function mediaDownscaleFilter(maxWidth) {
+  const width = Math.floor(Number(maxWidth) || 0);
+  return 'scale=min(' + (width > 0 ? width : 936) + '\\,iw):-2';
+}
+
 // 缓存文件名：消息键只保留可辨认字符，后缀按来源 URL 推断（只允许常见图片扩展名）。
 export function mediaCacheFileName(stateKey, src, fallbackExt) {
   const base = String(stateKey || 'media').replace(/[^A-Za-z0-9]/g, '_');

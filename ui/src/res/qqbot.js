@@ -28,6 +28,9 @@ import {
   MEDIA_CACHE_DIR,
   mediaCacheFileName,
   mediaFileLooksUsable,
+  mediaOriginalSiblingPath,
+  mediaDownscaleFilter,
+  MEDIA_DOWNSCALE_MIN_BYTES,
 } from './qq-media.js';
 import {
   atDisplayName,
@@ -4171,7 +4174,9 @@ export const qqbotMixin = {
       var cached = this.mediaFileProbe(savePath);
       if (cached && mediaFileLooksUsable(cached.size, cached.head)) {
         release();
-        this._setImgState('imgLocal', key, savePath);
+        // 复用路径也要过大图降采样：已经躺在缓存里的原图（几十张 MB 级）不会重下，
+        // 只有走这里才能在首次渲染时把它们换成显示副本。
+        this._useMediaDisplayFile(key, savePath, cached.size);
         this._setImgState('imgFailed', key, false);
         return;
       }
@@ -4212,14 +4217,74 @@ export const qqbotMixin = {
             self._setImgState('imgFailed', key, true);
             self._syncDiag('image_cache_invalid', { size: probe.size, head: probe.head ? 1 : 0 });
           } else {
-            self._setImgState('imgLocal', key, savePath);
+            // 落盘的就是图：大图先降采样再用（原图留 .orig 供保存），
+            // 否则渲染 12.6MP 原图会把笔卡死 —— 与消息条数无关。
+            self._useMediaDisplayFile(key, savePath, probe ? probe.size : 0);
             self._setImgState('imgFailed', key, false);
             // 不写成功诊断：每次缓存成功都记一条会把同步诊断环挤掉（真机实测），
             // 只在失败时留证据。
-            setTimeout(function () { self.scrollToBottom(); }, 0);
           }
         } else {
           self._syncDiag('image_cache_failed', { timeout: ticks >= 240 ? 1 : 0 });
+        }
+      }, 250);
+    },
+
+    // 大图降采样：>256KB 的落盘产物用设备自带 ffmpeg 生成「不超过屏宽」的显示副本再渲染，
+    // 原图改名 <名>.orig.<ext> 保留（保存到相册时优先用原图）。ffmpeg 在后台跑，
+    // 期间**不渲染原图**（渲染原图正是卡的原因），完成后切到显示副本；失败则退回原图。
+    // 真机实测：3072×4096 / 12.6MB 的 JPEG → 936×1248 / 222KB，耗时 852ms。
+    _useMediaDisplayFile: function (key, savePath, size) {
+      var self = this;
+      var usable = function (path) {
+        var probe = self.mediaFileProbe(path);
+        return probe && mediaFileLooksUsable(probe.size, probe.head);
+      };
+      if (!(Number(size) >= MEDIA_DOWNSCALE_MIN_BYTES)
+        || !this.shell || typeof this.shell.exec !== 'function') {
+        this._setImgState('imgLocal', key, savePath);
+        setTimeout(function () { self.scrollToBottom(); }, 0);
+        return;
+      }
+      var maxWidth = Math.max(320, Math.floor(Number(this.screenWidth) || 936));
+      var origPath = mediaOriginalSiblingPath(savePath);
+      // 已经有 .orig 兄弟文件 → savePath 本身就是降采样后的显示副本（269KB 这类大小仍会
+      // 超过阈值）：直接渲染，绝不能再降一次 —— 否则会把真原图覆盖成"缩略图的缩略图"。
+      if (typeof this.fileExistsOnDevice === 'function' && this.fileExistsOnDevice(origPath)) {
+        this._setImgState('imgLocal', key, savePath);
+        setTimeout(function () { self.scrollToBottom(); }, 0);
+        return;
+      }
+      var quote = typeof this.quoteShellSingle === 'function'
+        ? this.quoteShellSingle.bind(this)
+        : function (v) { return '"' + String(v).replace(/"/g, '\\"') + '"'; };
+      try {
+        // 原图先挪到 .orig（覆盖旧的），再后台跑 ffmpeg 产出显示副本
+        this.shell.exec('mv -f ' + quote(savePath) + ' ' + quote(origPath));
+        var cmd = 'ffmpeg -y -loglevel quiet -i ' + quote(origPath)
+          + " -vf '" + mediaDownscaleFilter(maxWidth) + "' -q:v 3 " + quote(savePath)
+          + ' >/dev/null 2>&1 &';
+        this.shell.exec("sh -c '" + cmd.replace(/'/g, "'\\''") + "'");
+      } catch (e) {
+        this._setImgState('imgLocal', key, origPath);
+        this._syncDiag('image_downscale_throw', { reason: String((e && e.message) || e) });
+        return;
+      }
+      // 轮询等显示副本就绪（最多 ~12 秒）；就绪前不把原图塞进渲染
+      var ticks = 0;
+      var timer = setInterval(function () {
+        ticks += 1;
+        if (usable(savePath)) {
+          clearInterval(timer);
+          self._setImgState('imgLocal', key, savePath);
+          setTimeout(function () { self.scrollToBottom(); }, 0);
+          return;
+        }
+        if (ticks >= 48) {
+          clearInterval(timer);
+          // ffmpeg 不可用/失败：退回原图，至少能看
+          self._setImgState('imgLocal', key, origPath);
+          self._syncDiag('image_downscale_failed', { size: Number(size) || 0 });
         }
       }, 250);
     },

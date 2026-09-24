@@ -946,7 +946,7 @@ import {
   serverBaseUrl,
   writeConnectionConfig,
 } from '../../res/qq-account.js';
-import { MEDIA_CACHE_DIR, mediaCacheFileName, videoThumbPathFromOrigin } from '../../res/qq-media.js';
+import { MEDIA_CACHE_DIR, mediaCacheFileName, videoThumbPathFromOrigin, mediaOriginalSiblingPath } from '../../res/qq-media.js';
 
 const ALBUM_DIR = '/userdisk/Pictures';
 const QQBOT_DOWNLOAD_DIR = '/userdisk/Favorite/Down';
@@ -3044,6 +3044,13 @@ export default {
       // 本地文件复制
       if (src.indexOf('file://') === 0 || src.indexOf('/userdisk/') === 0) {
         var realPath = self.stripFilePrefix(src);
+        // 大图渲染用的是降采样显示副本（<名>.orig.<ext> 才是原图）：保存到相册优先给原图，
+        // 避免"保存下来变成 936 宽"（2026-09-24 大图卡顿修复）。
+        var origSibling = mediaOriginalSiblingPath(realPath);
+        if (origSibling && origSibling !== realPath
+          && typeof self.fileExistsOnDevice === 'function' && self.fileExistsOnDevice(origSibling)) {
+          realPath = origSibling;
+        }
         if (realPath.indexOf(ALBUM_DIR + '/') === 0) {
           self.toast('已在相册中');
           self._savingViewerImage = false;
