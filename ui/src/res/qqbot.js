@@ -4220,12 +4220,45 @@ export const qqbotMixin = {
       if (thumb) return 'file://' + thumb;
       var local = this.imageLocalPath(message, partIndex, scope);
       if (local) {
-        this._ensureMediaThumb(key, local);
+        // 2026-09-25 严重回归修复（主人：「怎么进去聊天页这么卡」）：
+        // 缩略图生成的**第一步是一次同步的文件探测**。在渲染期直接调它，一屏 20~30 行图片
+        // 就是 20~30 次同步 fork，而且每张还会起一个 ffmpeg：进会话瞬间就是几十个进程，
+        // 界面必然卡死。渲染期只排队，绝不阻塞（测试会盯着渲染期不许出现同步探测）。
+        this._scheduleMediaThumb(key, local);
         return 'file://' + local;
       }
       // 既没本地文件也没缩略图：挂一个看门狗，超时还没出图就转成可点占位
       this.watchImageRender(key, part, message, partIndex, scope);
       return this.displayImageSrc(part, message, partIndex, scope);
+    },
+
+
+
+    // 缩略图任务队列：**串行**执行（一次只跑一个 probe/ffmpeg），
+    // 避免进会话时几十个任务同时 fork 把设备打死。
+    _scheduleMediaThumb: function (key, localPath) {
+      var scheduled = this._thumbScheduled || (this._thumbScheduled = {});
+      if (scheduled[key]) return;
+      scheduled[key] = 1;
+      var queue = this._thumbQueue || (this._thumbQueue = []);
+      queue.push({ key: key, path: localPath });
+      this._pumpThumbQueue();
+    },
+
+    _pumpThumbQueue: function () {
+      var self = this;
+      if (this._thumbPumping) return;
+      var queue = this._thumbQueue || (this._thumbQueue = []);
+      if (!queue.length) return;
+      this._thumbPumping = true;
+      var next = queue.shift();
+      setTimeout(function () {
+        self._ensureMediaThumb(next.key, next.path, function () {
+          self._thumbPumping = false;
+          // 每张之间留一点空隙，别把 CPU 占满
+          setTimeout(function () { self._pumpThumbQueue(); }, 120);
+        });
+      }, 0);
     },
 
     // 渲染看门狗（2026-09-24，主人：「我并没有看到重试的按钮」）：
@@ -4307,14 +4340,16 @@ export const qqbotMixin = {
 
     // 懒生成缩略图：已有就复用（一次 shell 探测），没有就后台 ffmpeg 生成。
     // 源用显示副本（已是 ≤屏宽 的有效 jpg），不碰 .orig 原图。
-    _ensureMediaThumb: function (key, displayPath) {
+    _ensureMediaThumb: function (key, displayPath, cb) {
+      // cb：无论成功/失败/复用，都必须回调一次（缩略图队列靠它推进下一个）
+      var finish = function () { if (typeof cb === 'function') { try { cb(); } catch (e) {} } };
       var self = this;
       var path = String(displayPath || '');
-      if (!path) return;
-      if (this.imgThumb && this.imgThumb[key]) return;
+if (!path) { finish(); return; }
+if (this.imgThumb && this.imgThumb[key]) { finish(); return; }
       var busy = this._thumbBusy || (this._thumbBusy = {});
-      if (busy[key]) return;
-      if (!this.shell || typeof this.shell.exec !== 'function') return;
+if (busy[key]) { finish(); return; }
+if (!this.shell || typeof this.shell.exec !== 'function') { finish(); return; }
       busy[key] = 1;
       var thumbPath = mediaThumbPath(path);
       var usable = function (p) {
@@ -4323,10 +4358,11 @@ export const qqbotMixin = {
       };
       var done = function (ok) {
         delete busy[key];
+        finish();
         if (ok) self._setImgState('imgThumb', key, thumbPath);
       };
       // 上一会话已经生成过：探测一次直接用，不再跑 ffmpeg
-      if (usable(thumbPath)) { done(true); return; }
+      if (usable(thumbPath)) { done(true); return; } // done 里已回调 finish
       var quote = typeof this.quoteShellSingle === 'function'
         ? this.quoteShellSingle.bind(this)
         : function (v) { return '"' + String(v).replace(/"/g, '\\"') + '"'; };

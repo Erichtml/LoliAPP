@@ -2204,8 +2204,14 @@ export default {
       try { return this.shell.exec(cmd); } catch (e) { return null; }
     },
     ensureDir: function (path) {
-      if (!path) return;
-      this.execShell('mkdir -p "' + String(path) + '"');
+      // 2026-09-25：mkdir -p 是**同步 fork**，而下载/缩略图/抽帧都会调它 ——
+      // 图片多的时候就是几十次多余 fork。同一路径只建一次。
+      var p = String(path || '');
+      if (!p) return;
+      var done = this._dirEnsured || (this._dirEnsured = {});
+      if (done[p]) return;
+      done[p] = 1;
+      this.execShell('mkdir -p "' + p + '"');
     },
     ensureAlbumDir: function () {
       this.execShell('mkdir -p "' + ALBUM_DIR + '"');
