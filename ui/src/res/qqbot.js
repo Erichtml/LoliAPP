@@ -4500,7 +4500,13 @@ if (!this.shell || typeof this.shell.exec !== 'function') { finish(); return; }
             // error，不显式判失败的话这里就是一个永远点不动的空框。
             self.removeMediaFile(savePath);
             self._setImgState('imgFailed', key, true);
-            self._syncDiag('image_cache_invalid', { size: probe.size, head: probe.head ? 1 : 0 });
+            // 2026-09-25：诊断环被连发的失败刷满过（60 条全是 invalid），把换地址的证据全挤掉了。
+            // 这里带 key 且每个 key 只记一次 —— 排查要的是"哪些图失败了"，不是"失败了多少次"。
+            var invSeen = self._invalidLogged || (self._invalidLogged = {});
+            if (!invSeen[key]) {
+              invSeen[key] = 1;
+              self._syncDiag('image_cache_invalid', { size: probe.size, key: String(key).slice(0, 28) });
+            }
             // 自动换一次不过期的新地址重下（不再等主人手点）
             self.autoRefreshImageUrl(key, part, message, partIndex, scope);
           } else {
@@ -4524,7 +4530,11 @@ if (!this.shell || typeof this.shell.exec !== 'function') { finish(); return; }
           self._setImgState('imgFailed', key, true);
           // 下载失败/超时同样自动换一次新地址重下
           self.autoRefreshImageUrl(key, part, message, partIndex, scope);
-          self._syncDiag('image_cache_failed', { timeout: ticks >= 240 ? 1 : 0 });
+          var failSeen = self._failLogged || (self._failLogged = {});
+          if (!failSeen[key]) {
+            failSeen[key] = 1;
+            self._syncDiag('image_cache_failed', { timeout: ticks >= 240 ? 1 : 0, key: String(key).slice(0, 28) });
+          }
         }
       }, 250);
     },
@@ -4887,7 +4897,12 @@ if (!this.shell || typeof this.shell.exec !== 'function') { finish(); return; }
       var finish = typeof cb === 'function' ? cb : function () {};
       // 段里带的 file 优先；老消息只存了直链就从 URL 的 fileid= 取
       var file = pickMediaFileId(part);
-      if (!file) { finish(''); return false; }
+      if (!file) {
+        // 静默早退曾经让"没换地址"完全查不出来（真机诊断里一条记录都没有）
+        this._syncDiag('media_url_no_file_id', { kind: type, src: String((part && part.src) || '').slice(0, 60) });
+        finish('');
+        return false;
+      }
       var chain = type === 'video'
         ? [{ action: 'get_file', params: { file_id: file } }, { action: 'get_file', params: { file: file } }]
         : type === 'record'
