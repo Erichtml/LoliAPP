@@ -3684,14 +3684,43 @@ export default {
       var key = this._videoKey(m, pi);
       var local = this.videoLocalPath(m, pi);
       if (local) { this.openVideoViewer(local); return; }
-      var url = this.videoSourceUrl(p);
-      if (!url) { this.toast('这个视频拿不到可播放的地址'); return; }
+      // 已经换到的新地址优先（经控制面转发，不会过期）
+      var fresh = String((this.mediaFreshUrl && this.mediaFreshUrl[key]) || '');
+      var url = fresh || this.videoSourceUrl(p);
+      if (!url) {
+        // 一条地址都拼不出来：给出可操作的反馈，并顺手换一次地址（下次点就能用）
+        this.toast('这个视频拿不到可播放的地址');
+        this.refreshVideoUrl(p, m, pi);
+        return;
+      }
       // 2026-09-24 主人要求「视频要以秒级速度打开」：**不再先把整包下完再播**。
       // video.vue 的 preparePlaybackPath() 会把非本地路径交给原生 Video.getProxyUrl()
       // 做本地代理，播放器边下边播 —— 20MB 的 mp4 以前要等整包（十几秒甚至几分钟），
       // 现在点开 1 秒级出画面。本地已有缓存时仍优先用本地，避免白耗流量。
       this._suppressMsgMenuUntil = Date.now() + 500;
       this.openVideoViewer(url);
+      // 后台再换一次不过期的新地址：这次直链若播不出来/过期，下次点开就用新地址。
+      this.refreshVideoUrl(p, m, pi);
+    },
+
+    // 视频换新地址（get_file 链）——拿到就记在 mediaFreshUrl[key]，供下一次点开使用
+    refreshVideoUrl: function (p, m, pi) {
+      var self = this;
+      var key = this._videoKey(m, pi);
+      if (!p || !p.src && !p.containerPath) return;
+      if (this.videoUrlBusy && this.videoUrlBusy[key]) return;
+      if (this.mediaFreshUrl && this.mediaFreshUrl[key]) return;
+      if (!this.videoUrlBusy) this.videoUrlBusy = {};
+      if (typeof this.$set === 'function') this.$set(this.videoUrlBusy, key, true);
+      else this.videoUrlBusy[key] = true;
+      this.refreshMediaUrl(p, 'video', function (fresh) {
+        self._setImgState('videoUrlBusy', key, false);
+        if (fresh) {
+          if (!self.mediaFreshUrl) self.mediaFreshUrl = {};
+          if (typeof self.$set === 'function') self.$set(self.mediaFreshUrl, key, fresh);
+          else self.mediaFreshUrl[key] = fresh;
+        }
+      });
     },
 
     // 通用「下载到本地文件」，独立于文件下载的界面状态机

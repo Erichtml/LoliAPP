@@ -4756,17 +4756,51 @@ export const qqbotMixin = {
 
     // 图片直链过期 → 向 NapCat 换一次新地址。取不到返回空串（调用方保持原状）。
     refreshImageUrl: function (part, message, partIndex, scope, cb) {
+      return this.refreshMediaUrl(part, 'image', cb);
+    },
+
+    // 按媒体类型换取新地址（2026-09-24 主人：「把换链接扩展到视频」）。
+    // 客户端本来就是自己的 OneBot 通道，动作链逐个尝试，**第一个给出可用地址的胜出**；
+    // 每一步的结果都写诊断（media_url_attempt_failed 带 retcode），真机上才能核对
+    // NapCat 到底支持哪个动作/参数形状 —— 不靠猜，也不假装成功。
+    //   image  → get_image {file}
+    //   video  → get_file {file_id} → get_file {file}
+    //   record → get_record {file, out_format}
+    refreshMediaUrl: function (part, kind, cb) {
       var self = this;
-      // file 标识优先取段里的；老消息只存了直链，就从 URL 的 fileid= 取（QQ 的地址自带）
+      var type = String(kind || 'image');
+      var finish = typeof cb === 'function' ? cb : function () {};
+      // 段里带的 file 优先；老消息只存了直链就从 URL 的 fileid= 取
       var file = pickMediaFileId(part);
-      if (!file) { if (cb) cb(''); return false; }
-      return this.requestNapCatAction('get_image', { file: file }, function (data) {
-        var fresh = self.resolveNapcatMediaUrl(data);
-        if (typeof self._syncDiag === 'function') {
-          self._syncDiag(fresh ? 'image_url_refreshed' : 'image_url_refresh_empty', {});
+      if (!file) { finish(''); return false; }
+      var chain = type === 'video'
+        ? [{ action: 'get_file', params: { file_id: file } }, { action: 'get_file', params: { file: file } }]
+        : type === 'record'
+          ? [{ action: 'get_record', params: { file: file, out_format: 'mp3' } }]
+          : [{ action: 'get_image', params: { file: file } }];
+      var index = 0;
+      var attempt = function () {
+        if (index >= chain.length) {
+          self._syncDiag('media_url_refresh_empty', { kind: type });
+          finish('');
+          return;
         }
-        if (cb) cb(fresh);
-      }, 8000);
+        var step = chain[index];
+        index += 1;
+        self.requestNapCatAction(step.action, step.params, function (data) {
+          var fresh = self.resolveNapcatMediaUrl(data);
+          if (fresh) {
+            self._syncDiag('media_url_refreshed', { kind: type, via: String(step.action) });
+            finish(fresh);
+            return;
+          }
+          var code = (data && data.retcode !== undefined) ? Number(data.retcode) : -1;
+          self._syncDiag('media_url_attempt_failed', { kind: type, via: String(step.action), retcode: code });
+          attempt();
+        }, 8000);
+      };
+      attempt();
+      return true;
     },
 
     // 把 get_image / get_record / get_file 的回包解析成设备可访问的 https：
