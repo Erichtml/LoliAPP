@@ -112,11 +112,25 @@ export function mediaDownscaleFilter(maxWidth) {
 // 真机实测：一张 12.6MP 图 852ms、间隔 1.5s → 约 36% 占空比，一次会话扫完 100+ 张可接受。
 export const MEDIA_DOWNSCALE_SWEEP_MAX = 120;
 
+// 降采样期间的临时产物：m_1_0.jpg → m_1_0.down.jpg
+// 必须让**显示路径全程保持是一张有效图片**：真机踩过 —— 先把原图 mv 走、再让 ffmpeg 写回
+// 同一个路径时，正在显示的 <image> 在那一瞬间找不到文件就变成灰白空框，而 src 没变，
+// Weex 不会重新加载（主人看到"图片呢？"，退出再进聊天页才恢复）。
+// 所以：cp 备份原图 → ffmpeg 写 .down.jpg → mv 原子换入。
+export function mediaDownscaleTempPath(displayPath) {
+  const text = String(displayPath == null ? '' : displayPath);
+  if (!text) return '';
+  const slash = text.lastIndexOf('/');
+  const dot = text.lastIndexOf('.');
+  if (dot <= slash) return text + '.down';
+  return text.slice(0, dot) + '.down' + text.slice(dot);
+}
+
 // 只处理这几种图片后缀：视频（qqbot-media 里有 20MB 的 mp4）不能按图片降采样。
 // 实际落盘一律是 .jpg（qqbot.js 的 mediaCacheFileName(key, src, '.jpg')）。
 export const MEDIA_IMAGE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp'];
 
-// 扫描命令：列出「够大、且不是 .orig 原图」的 jpg。
+// 扫描命令：列出「够大、且不是 .orig 原图 / .down 临时产物」的 jpg。
 // 2026-09-24：被动降采样只在图片被渲染时才发生，存量里几十张 MB 级大图永远轮不到 ——
 // 主人仍会一张张撞上"第一次打开就卡"。这个扫描让后台可以主动把它们挨个换掉。
 //
@@ -127,7 +141,7 @@ export function mediaDownscaleScanCommand(dir, minBytes) {
   const base = String(dir == null ? '' : dir).replace(/\/+$/, '');
   const kib = Math.max(1, Math.ceil((Number(minBytes) || MEDIA_DOWNSCALE_MIN_BYTES) / 1024));
   return "find '" + base + "' -maxdepth 1 -type f -name '*.jpg' -size +" + kib
-    + "k ! -name '*.orig.jpg' -print 2>/dev/null";
+    + "k ! -name '*.orig.jpg' ! -name '*.down.jpg' -print 2>/dev/null";
 }
 
 // 解析扫描输出：绝对路径、不含空格、不是 .orig 原图的都算候选（按出现顺序，去重）

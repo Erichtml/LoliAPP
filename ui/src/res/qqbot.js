@@ -29,6 +29,7 @@ import {
   mediaCacheFileName,
   mediaFileLooksUsable,
   mediaOriginalSiblingPath,
+  mediaDownscaleTempPath,
   mediaDownscaleFilter,
   mediaDownscaleScanCommand,
   parseMediaDownscaleCandidate,
@@ -4271,33 +4272,39 @@ export const qqbotMixin = {
     },
 
     // 真正干活的：把 displayPath 换成「.orig 原图 + 屏宽显示副本」。done(ok) 回调。
-    // origAlreadyMoved=true 表示原图已在 .orig（重做场景），不再 mv。
-    // 同一路径可能被"渲染时的被动降采样"和"存量清扫"同时点到：同一时刻只允许一个进程写
-    // 那个输出文件（两个 ffmpeg 同时 -y 写同一个文件会得到交错损坏的 JPEG），后到的只等结果。
+    // origAlreadyMoved=true 表示原图已在 .orig（重做场景），不再备份。
+    //
+    // 关键约束（2026-09-24 真机："图片呢？"）：**显示路径全程必须是一张有效图片**。
+    // 早期实现先 `mv` 原图到 .orig 再让 ffmpeg 写回同一路径 —— 正在显示的 <image> 在那一瞬间
+    // 找不到文件，就变成灰白空框；src 又没变，Weex 不会重新加载，只有退出重进才恢复。
+    // 现在：cp 备份原图 → ffmpeg 写 .down.jpg → mv 原子换入。
+    // 另外同一路径可能被"渲染时的被动降采样"和"存量清扫"同时点到：同一时刻只允许一个进程
+    // 写那个输出文件（两个 ffmpeg 同时 -y 写同一个文件会得到交错损坏的 JPEG），后到的只等结果。
     _downscaleMediaFile: function (displayPath, origAlreadyMoved, done) {
       var self = this;
       var path = String(displayPath || '');
       var finish = typeof done === 'function' ? done : function () {};
       if (!path || !this.shell || typeof this.shell.exec !== 'function') { finish(false); return; }
       var origPath = mediaOriginalSiblingPath(path);
+      var tempPath = mediaDownscaleTempPath(path);
       var usable = function (p) {
         var probe = self.mediaFileProbe(p);
         return !!(probe && mediaFileLooksUsable(probe.size, probe.head));
       };
+      var quote = typeof this.quoteShellSingle === 'function'
+        ? this.quoteShellSingle.bind(this)
+        : function (v) { return '"' + String(v).replace(/"/g, '\\"') + '"'; };
       var busy = this._downscaleBusy || (this._downscaleBusy = {});
       if (!busy[path]) {
         busy[path] = 1;
         var maxWidth = Math.max(320, Math.floor(Number(this.screenWidth) || 936));
-        var quote = typeof this.quoteShellSingle === 'function'
-          ? this.quoteShellSingle.bind(this)
-          : function (v) { return '"' + String(v).replace(/"/g, '\\"') + '"'; };
         try {
           if (!origAlreadyMoved) {
-            // 原图先挪到 .orig（覆盖旧的），再后台跑 ffmpeg 产出显示副本
-            this.shell.exec('mv -f ' + quote(path) + ' ' + quote(origPath));
+            // cp 而不是 mv：显示路径在这一步之后仍然指着原图（画面不会断）
+            this.shell.exec('cp -f ' + quote(path) + ' ' + quote(origPath));
           }
           var cmd = 'ffmpeg -y -loglevel quiet -i ' + quote(origPath)
-            + " -vf '" + mediaDownscaleFilter(maxWidth) + "' -q:v 3 " + quote(path)
+            + " -vf '" + mediaDownscaleFilter(maxWidth) + "' -q:v 3 " + quote(tempPath)
             + ' >/dev/null 2>&1 &';
           this.shell.exec("sh -c '" + cmd.replace(/'/g, "'\\''") + "'");
         } catch (e) {
@@ -4307,19 +4314,21 @@ export const qqbotMixin = {
           return;
         }
       }
-      // 轮询等显示副本就绪（最多 ~12 秒）；等待者与发起者走同一条路径
+      // 轮询等临时产物就绪，再原子换入（等待者与发起者走同一条路径）
       var ticks = 0;
       var timer = setInterval(function () {
         ticks += 1;
-        if (usable(path)) {
+        if (usable(tempPath)) {
           clearInterval(timer);
           delete busy[path];
-          finish(true);
+          try { self.shell.exec('mv -f ' + quote(tempPath) + ' ' + quote(path)); } catch (e) {}
+          finish(usable(path));
           return;
         }
         if (ticks >= 48) {
           clearInterval(timer);
           delete busy[path];
+          try { self.shell.exec('rm -f ' + quote(tempPath)); } catch (e) {}
           finish(false);
         }
       }, 250);
