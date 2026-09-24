@@ -129,31 +129,24 @@
     <div class="chat-zone">
       <div v-if="currentChat" class="chat-main">
         <scroller class="msg-scroll" ref="msgScroller" @scroll="onMsgScroll">
-          <!-- 离线补收时的未读进度：进会话先按本地已读游标算「共 x 条」，随加载推进 -->
-          <div v-if="unreadProgress" class="load-more-wrap">
-            <div class="load-more-btn">
+          <!-- 列表头部**恒定占一行高度**（2026-09-24「滑动中跳一下」修复）：
+               原先未读进度 / 补拉提示 / 加载更多是各自 v-if，一出现或消失就把下面的
+               消息整体顶动约 50px —— 用户正滚在顶部附近时就是肉眼可见的"跳一下"。
+               现在只保留一个 wrapper（高度固定），里面的按钮互斥切换，高度不再变化。 -->
+          <div class="load-more-wrap">
+            <div v-if="unreadProgress" class="load-more-btn">
               <text class="load-more-txt">{{ unreadProgress }}</text>
             </div>
-          </div>
-          <!-- 序号跳号且补拉没补上：明确告诉用户可以下拉重试 -->
-          <div v-if="syncGapWarning" class="load-more-wrap" @click="requestMessageSync">
-            <div class="load-more-btn">
+            <div v-else-if="syncGapWarning" class="load-more-btn" @click="requestMessageSync">
               <text class="load-more-txt">{{ syncGapWarning }}</text>
             </div>
-          </div>
-          <div v-if="hasMoreMessages" class="load-more-wrap" @click="loadMoreMessages">
-            <div class="load-more-btn">
+            <div v-else-if="hasMoreMessages" class="load-more-btn" @click="loadMoreMessages">
               <text class="load-more-txt">加载更多 ({{ messages.length - displayCount }})</text>
             </div>
-          </div>
-          <!-- 本地记录已全部展开：向服务器（NapCat）继续拉更早的消息 -->
-          <div v-else-if="currentChat && !historyNoMore" class="load-more-wrap" @click="pullOlderHistory">
-            <div class="load-more-btn">
+            <div v-else-if="currentChat && !historyNoMore" class="load-more-btn" @click="pullOlderHistory">
               <text class="load-more-txt">{{ historyPulling ? '正在同步...' : '同步更早消息' }}</text>
             </div>
-          </div>
-          <div v-else-if="currentChat && historyPulling" class="load-more-wrap">
-            <div class="load-more-btn">
+            <div v-else-if="currentChat && historyPulling" class="load-more-btn">
               <text class="load-more-txt">正在同步...</text>
             </div>
           </div>
@@ -4069,7 +4062,7 @@ export default {
 .chat-main { flex: 1; flex-direction: column; position: relative; min-height: 0; }
 .msg-scroll { flex: 1; min-height: 0; padding-top: 72px; padding-bottom: 12px; padding-left: 16px; padding-right: 16px; }
 
-.load-more-wrap { justify-content: center; align-items: center; padding-top: 6px; padding-bottom: 12px; }
+.load-more-wrap { justify-content: center; align-items: center; padding-top: 6px; padding-bottom: 12px; height: 50px; }
 /* 未读分界线：明确标出「以下为未读」，进会话即显示，不依赖瞬时进度文案 */
 .msg-unread-divider { flex-direction: row; align-items: center; justify-content: center; margin-top: 12px; margin-bottom: 10px; }
 .msg-unread-divider-txt { color: #ffb020; font-size: 11px; background-color: transparent; }

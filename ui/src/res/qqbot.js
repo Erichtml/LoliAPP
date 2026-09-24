@@ -32,6 +32,7 @@ import {
   mediaDownscaleTempPath,
   mediaDownscaleFilter,
   mediaDownscaleScanCommand,
+  mediaJunkScanCommand,
   parseMediaDownscaleCandidate,
   parseMediaDownscaleCandidates,
   MEDIA_DOWNSCALE_MIN_BYTES,
@@ -4207,11 +4208,21 @@ export const qqbotMixin = {
         this._setImgState('imgFailed', key, false);
         return;
       }
+      if (cached && Number(cached.size) > 0 && !mediaFileLooksUsable(cached.size, cached.head)) {
+        // 2026-09-24 真机取证：缓存里有 106 个脏文件（70 字节的 rkey 过期报文 + 0 字节空文件）。
+        // 旧实现发现脏文件只是"不复用"就往下走，脏文件一直留在盘上；一旦这次下载又失败，
+        // 渲染就会回退到过期直链（宿主既不触发 load 也不触发 error）→ 永久空白框。
+        // 这里先删掉，别让它继续冒充缓存。
+        this.removeMediaFile(savePath);
+        this._syncDiag('image_cache_stale_removed', { size: Number(cached.size) || 0 });
+      }
       var handle = null;
       try {
         handle = this.Fetch.downloadFile(this.normalizeDownloadUrl(src), savePath, { timeout: 60 });
       } catch (e) {
         release();
+        // 连下载都发不出去：同样显式判失败，别留一个点不动的空白框
+        this._setImgState('imgFailed', key, true);
         this._syncDiag('image_cache_throw', { reason: String((e && e.message) || e) });
         return;
       }
@@ -4252,6 +4263,16 @@ export const qqbotMixin = {
             // 只在失败时留证据。
           }
         } else {
+          // 下载失败 / 超时：也可能已经落了一段脏字节（宿主的 400+JSON 报文、0 字节空文件）。
+          // 2026-09-24 真机取证：旧实现这里只写诊断，脏文件留在盘上又来不及判失败，
+          // 结果渲染回退到过期直链 —— 宿主对 rkey 直链既不触发 load 也不触发 error，
+          // 就是一个永远点不动的空白框（主人：「图片呢？」）。
+          var tail = self.mediaFileProbe(savePath);
+          if (tail && Number(tail.size) > 0 && !mediaFileLooksUsable(tail.size, tail.head)) {
+            self.removeMediaFile(savePath);
+          }
+          // 显式判失败：渲染出可点重试的占位，而不是空白框
+          self._setImgState('imgFailed', key, true);
           self._syncDiag('image_cache_failed', { timeout: ticks >= 240 ? 1 : 0 });
         }
       }, 250);
@@ -4389,7 +4410,49 @@ export const qqbotMixin = {
         });
       };
       // 进聊天页后先让首屏稳定下来再开始扫
-      this._mediaSweepTimer = setTimeout(step, 2500);
+      this._mediaSweepTimer = setTimeout(function () {
+        // 先清存量脏缓存（空白框的源头），再开始大图降采样
+        self._cleanMediaJunk(80);
+        step();
+      }, 2500);
+    },
+
+    // 存量脏缓存清理：0 字节空文件 / 70 字节的「rkey 过期」报文。
+    // 真机取证：360 张缓存里有 106 个这种文件（约 30%），它们让渲染回退到过期直链 ——
+    // 宿主对 rkey 直链既不触发 load 也不触发 error，于是就是一片空白框。
+    // 逐个用 mediaFileLooksUsable 精确判定后再删（不靠文件大小一刀切）。
+    _cleanMediaJunk: function (limit) {
+      var self = this;
+      if (!this.shell || typeof this.shell.exec !== 'function') return 0;
+      var list = [];
+      try {
+        list = parseMediaDownscaleCandidates(this.shell.exec(mediaJunkScanCommand(MEDIA_CACHE_DIR)));
+      } catch (e) {
+        self._syncDiag('media_junk_scan_throw', { reason: String((e && e.message) || e) });
+        return 0;
+      }
+      var max = Math.max(1, Number(limit) || 60);
+      var removed = 0;
+      for (var i = 0; i < list.length && removed < max; i += 1) {
+        var probe = this.mediaFileProbe(list[i]);
+        if (!probe) continue; // 没有 shell：不动任何东西
+        // 0 字节也是脏文件（探针把"文件不存在"和"空文件"都报成 0，但候选来自 find，
+        // 列出来的文件当时确实存在；真删多一次 rm -f 也无害）。
+        // 旧实现把 size<=0 直接跳过 → 0 字节空文件永远清不掉（真机验证时被抓出来）。
+        if (Number(probe.size) > 0 && mediaFileLooksUsable(probe.size, probe.head)) continue;
+        this.removeMediaFile(list[i]);
+        removed += 1;
+      }
+      // 环形诊断会被后续事件挤掉，清理结果单独持久化一份，方便真机核对（每会话最多写一次）
+      try {
+        if (this.$qqDbase && typeof this.$qqDbase.write === 'function') {
+          this.$qqDbase.write('ob_media_junk_last', {
+            at: Date.now(), candidates: list.length, removed: removed, limit: max,
+          });
+        }
+      } catch (e) {}
+      if (removed > 0) this._syncDiag('media_junk_removed', { count: removed });
+      return removed;
     },
 
     // 取下一个待处理的大图：扫描结果里跳过 .orig 原图、跳过已降过（有 .orig 兄弟）的。

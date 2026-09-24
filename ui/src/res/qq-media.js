@@ -130,6 +130,17 @@ export function mediaDownscaleTempPath(displayPath) {
 // 实际落盘一律是 .jpg（qqbot.js 的 mediaCacheFileName(key, src, '.jpg')）。
 export const MEDIA_IMAGE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp'];
 
+// 脏缓存扫描：列出「小到不可能是图」的 jpg（0 字节空文件 / 70 字节的 rkey 过期报文）。
+// 2026-09-24 真机取证：缓存里 360 张有 106 个这种文件（约 30%）——它们是空白框的源头。
+// 用 -size 粗筛后由 JS 用 mediaFileLooksUsable 精确判定，避免误删正常小图。
+// 注意 find 的 -size 是**向上取整**到单位块的：70 字节 = 1 个 1k 块，所以
+// `-size -1k` 只会匹配 0 字节文件（真机踩过：脏文件一个都没被清掉），必须用 -2k。
+export function mediaJunkScanCommand(dir) {
+  const base = String(dir == null ? '' : dir).replace(/\/+$/, '');
+  return "find '" + base + "' -maxdepth 1 -type f -name '*.jpg' -size -2k"
+    + " ! -name '*.orig.jpg' ! -name '*.down.jpg' -print 2>/dev/null";
+}
+
 // 扫描命令：列出「够大、且不是 .orig 原图 / .down 临时产物」的 jpg。
 // 2026-09-24：被动降采样只在图片被渲染时才发生，存量里几十张 MB 级大图永远轮不到 ——
 // 主人仍会一张张撞上"第一次打开就卡"。这个扫描让后台可以主动把它们挨个换掉。
