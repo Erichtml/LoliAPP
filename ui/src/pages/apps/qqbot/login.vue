@@ -34,6 +34,7 @@ import {
   createAccountClient,
   hasWritableStore,
   loadHostModules,
+  pageBridge,
   persistQqLoginResult,
   readStored,
   readHardwareSerial,
@@ -41,6 +42,7 @@ import {
   serverBaseUrl,
   toastWith,
   writeStored,
+  writeIdentityStored,
   clearLocalQqSession,
   confirmLogout,
 } from '../../../res/qq-account.js';
@@ -49,7 +51,7 @@ export default {
   name: 'qqbot_login',
   data: function () {
     return {
-      Fetch: null, Dbase: null, Shell: null, Modal: null,
+      Fetch: null, Dbase: null, Shell: null, Modal: null, Native: null,
       baseUrl: '', deviceId: '', credential: '', identity: null,
       qq: '', password: '', statusText: '正在准备登录…', notice: '', busy: false, opened: false,
       startupTimer: null,
@@ -105,7 +107,7 @@ export default {
       });
     },
     async start() {
-      var modules = loadHostModules((typeof $falcon !== 'undefined' && $falcon) || resolvePageBridge(this) || this);
+      var modules = loadHostModules(pageRawBridge() || pageBridge(this) || (typeof $falcon !== 'undefined' && $falcon) || resolvePageBridge(this) || this);
       if (!modules || !modules.Fetch) { this.statusText = '宿主网络模块不可用'; return; }
       if (modules.hydrate) await modules.hydrate([DEVICE_IDENTITY_KEY, DEVICE_TOKEN_KEY, 'ob_account_session', 'ob_ws_config']);
       if (!hasWritableStore(modules.Dbase)) {
@@ -113,15 +115,23 @@ export default {
         return;
       }
       this.Fetch = modules.Fetch; this.Dbase = modules.Dbase; this.Shell = modules.Shell; this.Modal = modules.Modal;
+      this.Native = modules.Native || null;
       this.baseUrl = serverBaseUrl(this.Dbase);
       var stored = readStored(this.Dbase, DEVICE_IDENTITY_KEY) || {};
-      // 2026-09-25：把 shell 一起传进去 —— 身份会另外落一份到存储之外
-      // （/userdisk/loli/qqbot-identity.json），本地被清空时也能恢复同一身份，
-      // 否则会重新登记成"新设备"、实例绑定漂移（真机事故复盘）。
+      // 2026-09-25：把 shell 与**原生 Dbase** 一起传进去 —— 身份会同时落三处：
+      // Falcon 存储、原生 Dbase（/userdisk/loli/datas，清空存储也不丢）、以及
+      // 存储之外的身份文件；否则会重新登记成"新设备"、实例绑定漂移（真机事故复盘）。
       var selfId = this;
-      this.identity = resolveDeviceIdentity(this.Dbase, readHardwareSerial(this.Shell, function (source, value) {
-        try { writeStored(selfId.Dbase, 'ob_identity_serial_src', { source: String(source), value: String(value).slice(0, 40) }); } catch (e) {}
-      }), this.Shell);
+      this.identity = resolveDeviceIdentity(this.Dbase, readHardwareSerial(this.Shell, function (source, value, extra) {
+        try {
+          writeStored(selfId.Dbase, 'ob_identity_serial_src', {
+            source: String(source),
+            value: String(value).slice(0, 40),
+            hasShell: Boolean(extra && extra.hasShell),
+            attempts: (extra && extra.attempts ? extra.attempts : []).slice(0, 8),
+          });
+        } catch (e) {}
+      }), this.Shell, this.Native);
       this.deviceId = String(stored.deviceId || '');
       this.credential = String(readStored(this.Dbase, DEVICE_TOKEN_KEY) || '');
       this.statusText = '请输入 QQ 号和密码（没有账号会自动注册）';
@@ -136,7 +146,7 @@ export default {
       this.notice = '';
       this.statusText = '正在登录并登记设备…';
       try {
-        var identity = this.identity || resolveDeviceIdentity(this.Dbase, readHardwareSerial(this.Shell), this.Shell);
+        var identity = this.identity || resolveDeviceIdentity(this.Dbase, readHardwareSerial(this.Shell), this.Shell, this.Native);
         this.identity = identity;
         var result = await this.client().qqPasswordLogin({
           qq: qq,
@@ -198,6 +208,56 @@ export default {
     },
   },
 };
+
+// 页面作用域里取原生 bridge：require(bridge) 只在**页面**的 require 作用域里可用，
+// 在 res/*.js 这种被 import 的资源模块作用域里拿不到（真机证据：native:false / shell:false）。
+// 聊天页就是这么拿的，M.Shell（ffmpeg / 文件操作）与 M.Datas（原生 Dbase）都在它上面。
+function pageWeexModule(name) {
+  try {
+    if (typeof weex !== 'undefined' && weex && typeof weex.requireModule === 'function') {
+      var mod = weex.requireModule(name);
+      if (mod) return mod;
+    }
+  } catch (e) {}
+  return null;
+}
+
+// 页面作用域里取原生 bridge。真机取证（2026-09-25 1.14.123）：入口页里
+// `typeof require !== "function"`、全局 `bridge` 也不存在（诊断 via=no-require），
+// 所以拿不到 Shell 与原生 Datas —— 这两样正是「身份不丢」的关键。
+// 但聊天页用 `weex.requireModule("modal")` 成功过，说明 weex 全局在页面里可用，
+// 于是这里再按模块名探一轮（Dbase/Datas/Shell/storage/Fetch），命中就拼成 bridge。
+function pageRawBridge() {
+  var out = null;
+  var via = 'none';
+  try {
+    if (typeof require === 'function') {
+      var mod = require('bridge');
+      if (mod) { out = mod; via = 'require'; } else { via = 'require-empty'; }
+    } else { via = 'no-require'; }
+  } catch (e) { via = 'require-threw:' + String((e && e.message) || e).slice(0, 24); }
+  if (!out) { try { if (typeof bridge !== 'undefined' && bridge) { out = bridge; via = 'global'; } } catch (e) {} }
+  if (!out) {
+    var names = ['Dbase', 'Datas', 'Shell', 'storage', 'Fetch', 'dbase', 'datas'];
+    var probe = {};
+    var found = [];
+    for (var i = 0; i < names.length; i += 1) {
+      var got = pageWeexModule(names[i]);
+      if (got) { probe[names[i]] = got; found.push(names[i] + (typeof got.read === "function" ? ":read" : ":nor ead")); }
+    }
+    if (found.length) { out = probe; via = "weex"; }
+    pageRawBridge.weexFound = found.join("|").slice(0, 140);
+  }
+  var real = out && out.default ? out.default : out;
+  pageRawBridge.lastVia = via;
+  pageRawBridge.lastKeys = out ? Object.keys(out).join(String.fromCharCode(44)).slice(0, 140) : "";
+  pageRawBridge.lastDatas = real ? typeof real.Datas : "none";
+  pageRawBridge.lastDatasRead = real && real.Datas ? typeof real.Datas.read : "none";
+  pageRawBridge.lastDbase = real ? typeof real.Dbase : "none";
+  pageRawBridge.lastDbaseRead = real && real.Dbase ? typeof real.Dbase.read : "none";
+  pageRawBridge.lastShell = real ? typeof real.Shell : "none";
+  return out;
+}
 
 function resolvePageBridge(page) {
   var candidate = null;

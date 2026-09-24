@@ -44,6 +44,7 @@ import {
   ensureDeviceRegistered,
   formatExpireText,
   loadHostModules,
+  pageBridge,
   readAccountSession,
   readStored,
   rememberInstance,
@@ -59,7 +60,7 @@ export default {
   name: 'qqbot_entry',
   data: function () {
     return {
-      Fetch: null, Dbase: null, Shell: null, Modal: null,
+      Fetch: null, Dbase: null, Shell: null, Modal: null, Native: null,
       baseUrl: '', busy: false, failed: false, slowHint: false, hidden: false,
       navTarget: '', navLabel: '',
       stateText: '正在检查账号状态', detailText: '', accountQq: '', expireText: '',
@@ -169,10 +170,26 @@ export default {
       this.stateText = '正在连接自有服务器';
       this.detailText = '';
       try {
-        var modules = loadHostModules((typeof $falcon !== 'undefined' && $falcon) || resolvePageBridge(this) || this);
+        var modules = loadHostModules(pageRawBridge() || pageBridge(this) || (typeof $falcon !== 'undefined' && $falcon) || resolvePageBridge(this) || this);
         if (!modules || !modules.Fetch) { this.fail('宿主网络模块不可用'); return; }
         if (modules.hydrate) await modules.hydrate([DEVICE_IDENTITY_KEY, DEVICE_TOKEN_KEY, ACCOUNT_SESSION_KEY, 'ob_ws_config', MODE_CHOICE_KEY, CUSTOM_CHANNEL_KEY, 'ob_account_snapshot', 'ob_entry_diag']);
         this.Fetch = modules.Fetch; this.Dbase = modules.Dbase; this.Shell = modules.Shell; this.Modal = modules.Modal;
+        this.Native = modules.Native || null;
+        try {
+          this.recordEntryDiag('env', {
+            via: String(pageRawBridge.lastVia || ''),
+            weexFound: String(pageRawBridge.weexFound || ''),
+            keys: String(pageRawBridge.lastKeys || '').slice(0, 140),
+            datas: String(pageRawBridge.lastDatas || ''),
+            datasRead: String(pageRawBridge.lastDatasRead || ''),
+            dbase: String(pageRawBridge.lastDbase || ''),
+            dbaseRead: String(pageRawBridge.lastDbaseRead || ''),
+            shell: String(pageRawBridge.lastShell || ''),
+            native: Boolean(modules.Native),
+            nativeRead: modules.Native ? typeof modules.Native.read : "none",
+            storeRead: modules.Dbase ? typeof modules.Dbase.read : "none",
+          });
+        } catch (e) {}
         this.flushEntryDiag();
         this.baseUrl = serverBaseUrl(this.Dbase);
         // ===== 设备优先入口（2026-09-25）=====
@@ -192,11 +209,25 @@ export default {
               client: client,
               dbase: this.Dbase,
               shell: this.Shell,
+              nativeStore: this.Native,
               appVersion: 'loliapp',
-              onSource: function (source, value) {
-                try { writeStored(selfEnroll.Dbase, 'ob_identity_serial_src', { source: String(source), value: String(value).slice(0, 40) }); } catch (e) {}
+              onSource: function (source, value, extra) {
+                try {
+                  writeStored(selfEnroll.Dbase, 'ob_identity_serial_src', {
+                    source: String(source),
+                    value: String(value).slice(0, 40),
+                    hasShell: Boolean(extra && extra.hasShell),
+                    attempts: (extra && extra.attempts ? extra.attempts : []).slice(0, 8),
+                  });
+                } catch (e) {}
               },
-              onStage: function (stage, info) { selfEnroll.recordEntryDiag('enroll_' + stage, info || {}); },
+              onStage: function (stage, info) {
+                var payload = {};
+                if (info) { for (var key in info) { if (Object.prototype.hasOwnProperty.call(info, key)) payload[key] = info[key]; } }
+                payload.native = Boolean(selfEnroll.Native);
+                payload.shell = Boolean(selfEnroll.Shell);
+                selfEnroll.recordEntryDiag('enroll_' + stage, payload);
+              },
             });
           } catch (error) {
             this.recordEntryDiag('enroll_error', { message: String((error && error.message) || error), code: String((error && error.code) || '') });
@@ -266,7 +297,7 @@ export default {
           this.expireText = me.subscription && me.subscription.authorized ? formatExpireText(me.subscription.expiresAt) : '';
           writeAccountSession(this.Dbase, { qqUin: this.accountQq, nickname: me.account && me.account.nickname || '', accountId: me.account && me.account.id || '', deviceId: deviceId, baseUrl: this.baseUrl });
           try { instance = (await client.instanceStatus()).instance || null; } catch (_) { instance = null; }
-          if (instance && instance.id) rememberInstance(this.Dbase, instance.id);
+          if (instance && instance.id) rememberInstance(this.Dbase, instance.id, this.Native);
         }
         try {
           writeStored(this.Dbase, 'ob_account_snapshot', {
@@ -309,7 +340,7 @@ export default {
           var me = await client.accountMe();
           var instance = null;
           try { instance = (await client.instanceStatus()).instance || null; } catch (_) {}
-          if (instance && instance.id) rememberInstance(self.Dbase, instance.id);
+          if (instance && instance.id) rememberInstance(self.Dbase, instance.id, self.Native);
           var subscription = (me && me.subscription) || {};
           try {
             writeStored(self.Dbase, 'ob_account_snapshot', {
@@ -364,6 +395,56 @@ export default {
 function isAccountMissing(error) {
   var code = error && error.code;
   return code === 'ACCOUNT_REQUIRED' || code === 'ACCOUNT_NOT_CONFIGURED';
+}
+
+// 页面作用域里取原生 bridge：require(bridge) 只在**页面**的 require 作用域里可用，
+// 在 res/*.js 这种被 import 的资源模块作用域里拿不到（真机证据：native:false / shell:false）。
+// 聊天页就是这么拿的，M.Shell（ffmpeg / 文件操作）与 M.Datas（原生 Dbase）都在它上面。
+function pageWeexModule(name) {
+  try {
+    if (typeof weex !== 'undefined' && weex && typeof weex.requireModule === 'function') {
+      var mod = weex.requireModule(name);
+      if (mod) return mod;
+    }
+  } catch (e) {}
+  return null;
+}
+
+// 页面作用域里取原生 bridge。真机取证（2026-09-25 1.14.123）：入口页里
+// `typeof require !== "function"`、全局 `bridge` 也不存在（诊断 via=no-require），
+// 所以拿不到 Shell 与原生 Datas —— 这两样正是「身份不丢」的关键。
+// 但聊天页用 `weex.requireModule("modal")` 成功过，说明 weex 全局在页面里可用，
+// 于是这里再按模块名探一轮（Dbase/Datas/Shell/storage/Fetch），命中就拼成 bridge。
+function pageRawBridge() {
+  var out = null;
+  var via = 'none';
+  try {
+    if (typeof require === 'function') {
+      var mod = require('bridge');
+      if (mod) { out = mod; via = 'require'; } else { via = 'require-empty'; }
+    } else { via = 'no-require'; }
+  } catch (e) { via = 'require-threw:' + String((e && e.message) || e).slice(0, 24); }
+  if (!out) { try { if (typeof bridge !== 'undefined' && bridge) { out = bridge; via = 'global'; } } catch (e) {} }
+  if (!out) {
+    var names = ['Dbase', 'Datas', 'Shell', 'storage', 'Fetch', 'dbase', 'datas'];
+    var probe = {};
+    var found = [];
+    for (var i = 0; i < names.length; i += 1) {
+      var got = pageWeexModule(names[i]);
+      if (got) { probe[names[i]] = got; found.push(names[i] + (typeof got.read === "function" ? ":read" : ":nor ead")); }
+    }
+    if (found.length) { out = probe; via = "weex"; }
+    pageRawBridge.weexFound = found.join("|").slice(0, 140);
+  }
+  var real = out && out.default ? out.default : out;
+  pageRawBridge.lastVia = via;
+  pageRawBridge.lastKeys = out ? Object.keys(out).join(String.fromCharCode(44)).slice(0, 140) : "";
+  pageRawBridge.lastDatas = real ? typeof real.Datas : "none";
+  pageRawBridge.lastDatasRead = real && real.Datas ? typeof real.Datas.read : "none";
+  pageRawBridge.lastDbase = real ? typeof real.Dbase : "none";
+  pageRawBridge.lastDbaseRead = real && real.Dbase ? typeof real.Dbase.read : "none";
+  pageRawBridge.lastShell = real ? typeof real.Shell : "none";
+  return out;
 }
 
 function resolvePageBridge(page) {

@@ -393,16 +393,17 @@ export function decideDeviceEntry({
 // 硬件串号走统一稳定来源链（qq-device-id.js），并同时落一份到存储之外的身份文件，
 // 避免本地被清空后重新登记成"新设备"、实例绑定漂移。
 export async function ensureDeviceRegistered({
-  client, dbase, shell = null, appVersion = 'loliapp', screen = null, onSource = null, onStage = null,
+  client, dbase, shell = null, nativeStore = null, appVersion = 'loliapp', screen = null, onSource = null, onStage = null,
 } = {}) {
   const stage = typeof onStage === 'function' ? onStage : function () {};
-  const identity = resolveDeviceIdentity(dbase, readHardwareSerial(shell, onSource), shell);
-  const existingDeviceId = text(readStored(dbase, DEVICE_IDENTITY_KEY).deviceId);
-  const existingToken = text(readStored(dbase, DEVICE_TOKEN_KEY));
+  const identity = resolveDeviceIdentity(dbase, readHardwareSerial(shell, onSource), shell, nativeStore);
+  const storedIdentity = readIdentityStored(dbase, nativeStore, DEVICE_IDENTITY_KEY) || {};
+  const existingDeviceId = text(storedIdentity.deviceId);
+  const existingToken = text(readIdentityStored(dbase, nativeStore, DEVICE_TOKEN_KEY));
   // 老用户：设备 + 令牌都在，直接用
   if (existingDeviceId && existingToken) {
     stage('reuse', { deviceId: existingDeviceId });
-    return { created: false, reused: true, deviceId: existingDeviceId, deviceToken: existingToken, identity: readStored(dbase, DEVICE_IDENTITY_KEY) };
+    return { created: false, reused: true, deviceId: existingDeviceId, deviceToken: existingToken, identity: storedIdentity };
   }
   if (!client || typeof client.registerDevice !== 'function') throw new Error('网络模块不可用');
   stage('register', { serial: String(identity.serial || '') });
@@ -415,9 +416,9 @@ export async function ensureDeviceRegistered({
   const device = (result && result.device) || {};
   const deviceId = text(device.id || (result && result.deviceId) || existingDeviceId);
   if (!deviceId) throw new Error('设备登记返回信息不完整');
-  const bootstrapToken = text((result && result.bootstrapToken) || device.bootstrapToken || readStored(dbase, DEVICE_IDENTITY_KEY).bootstrapToken);
-  const next = { ...readStored(dbase, DEVICE_IDENTITY_KEY), ...identity, deviceId, bootstrapToken };
-  writeStored(dbase, DEVICE_IDENTITY_KEY, next);
+  const bootstrapToken = text((result && result.bootstrapToken) || device.bootstrapToken || storedIdentity.bootstrapToken);
+  const next = { ...storedIdentity, ...identity, deviceId, bootstrapToken };
+  writeIdentityStored(dbase, nativeStore, DEVICE_IDENTITY_KEY, next);
   if (shell) writeIdentityFile(shell, next);
   // 用引导令牌换长期设备令牌；换不到（网络抖动）也不算失败，后面还能再换
   let deviceToken = existingToken;
@@ -429,7 +430,7 @@ export async function ensureDeviceRegistered({
       stage('token_failed', { code: String((error && error.code) || ''), message: String((error && error.message) || error) });
     }
   }
-  if (deviceToken) writeStored(dbase, DEVICE_TOKEN_KEY, deviceToken);
+  if (deviceToken) writeIdentityStored(dbase, nativeStore, DEVICE_TOKEN_KEY, deviceToken);
   stage('registered', { deviceId, created: Boolean(result && result.created), hasToken: Boolean(deviceToken) });
   return {
     created: Boolean(result && result.created),
@@ -437,7 +438,7 @@ export async function ensureDeviceRegistered({
     deviceId,
     deviceToken,
     bootstrapToken,
-    identity: readStored(dbase, DEVICE_IDENTITY_KEY),
+    identity: readIdentityStored(dbase, nativeStore, DEVICE_IDENTITY_KEY) || next,
     device,
   };
 }
@@ -564,6 +565,38 @@ export function normalizeSerial(value) {
   return `loliapp-${randomConnectionId().slice(0, 24)}`;
 }
 
+// 设备身份 / 设备令牌是"清空存储也不能丢"的数据。
+//
+// 真机取证（2026-09-25）：宿主有两套存储 ——
+//   ① Falcon 存储（`preferences.json`）：`miniapp_cli uninstall` / 清空时会没（真机事故：
+//      18.9MB → 4KB），而 `loadHostModules().Dbase` 的写入只走这一套；
+//   ② 原生 Dbase（`/userdisk/loli/datas/*.db`）：**不被清空**，聊天页的 `$qqDbase` 一直用它。
+// 身份原来只写了 ①，所以一被清空就重新登记成"新设备"、实例绑定漂移。
+// 现在身份与令牌同时写 ②（并在读取时以 ② 为准，因为它是更耐久的那份）。
+function nativeRead(nativeStore, key) {
+  if (!nativeStore || typeof nativeStore.read !== 'function') return null;
+  try {
+    const parsed = parseStoredValue(nativeStore.read(key));
+    if (parsed === null || parsed === undefined || parsed === '' || parsed === '[object Object]') return null;
+    return isStoreErrorEnvelope(parsed) ? null : parsed;
+  } catch (_) { return null; }
+}
+
+function nativeWrite(nativeStore, key, value) {
+  if (!nativeStore || typeof nativeStore.write !== 'function') return false;
+  try { return nativeStore.write(key, value) !== false; } catch (_) { return false; }
+}
+
+export function readIdentityStored(dbase, nativeStore, key) {
+  return nativeRead(nativeStore, key) || readStored(dbase, key);
+}
+
+export function writeIdentityStored(dbase, nativeStore, key, value) {
+  const primary = writeStored(dbase, key, value);
+  const native = nativeWrite(nativeStore, key, value);
+  return primary || native;
+}
+
 // 设备身份文件：宿主存储（Dbase）之外的备份。真机事故复盘（2026-09-25）：本地存储被清空后
 // 应用重新登记成"新设备"、实例绑定漂移。设备在服务端是按 serialHash 认的，所以只要身份
 // 文件能恢复同一个 serial，重新登记也会命中同一台设备。
@@ -603,12 +636,19 @@ export function writeIdentityFile(shell, identity) {
 }
 
 // 设备身份：优先硬件地址，读不到就落一个持久化的稳定标识（同一台机器保持不变）。
+// 第 4 个参数是原生 Dbase（`loadHostModules().Native`）：身份在那里，清空 Falcon 存储也不丢。
 export function resolveDeviceIdentity(dbase, hardwareSerial) {
-  const stored = readStored(dbase, DEVICE_IDENTITY_KEY) || {};
-  // 存储里没有身份时，先看存储之外的备份文件（本地被清空的场景），再退回硬件/随机串号
   const shell = arguments.length > 2 ? arguments[2] : null;
+  const nativeStore = arguments.length > 3 ? arguments[3] : null;
+  const stored = readIdentityStored(dbase, nativeStore, DEVICE_IDENTITY_KEY) || {};
+  // 存储里没有身份时，先看存储之外的备份文件（本地被清空的场景），再退回硬件/随机串号
   const fileIdentity = (!stored.serial && shell) ? readIdentityFile(shell) : null;
-  const serial = normalizeSerial(hardwareSerial || stored.serial || (fileIdentity && fileIdentity.serial));
+  // 串号优先级：**已存身份 > 硬件 > 身份文件**。
+  // 为什么已存身份优先：服务端按 serialHash 认设备、会员也挂在设备上，所以"串号变了"等于
+  // 变成新设备（丢会员、丢实例绑定）。真机上当前存的还是早期随机串，万一以后某版把硬件
+  // 读取修好了（或换固件后 shell 可用了），硬件串号绝不能**静默顶掉**老设备已有的身份 ——
+  // 那会让所有在用设备一次性"重新登记"。硬件串号只在没有已存身份（真·新设备）时采用。
+  const serial = normalizeSerial(stored.serial || hardwareSerial || (fileIdentity && fileIdentity.serial));
   let connectionId = text(stored.connectionId || (fileIdentity && fileIdentity.connectionId));
   if (!/^[A-Za-z0-9_-]{43}$/.test(connectionId)) connectionId = randomConnectionId();
   // deviceId / bootstrapToken 也一起从备份文件捡回来：服务端按 serialHash 认设备，
@@ -622,15 +662,30 @@ export function resolveDeviceIdentity(dbase, hardwareSerial) {
   };
   if (!identity.deviceId) delete identity.deviceId;
   if (!identity.bootstrapToken) delete identity.bootstrapToken;
-  writeStored(dbase, DEVICE_IDENTITY_KEY, { ...stored, ...identity });
+  writeIdentityStored(dbase, nativeStore, DEVICE_IDENTITY_KEY, { ...stored, ...identity });
   if (shell) writeIdentityFile(shell, { ...stored, ...identity });
   else if (dbase && typeof dbase.read === 'function') { /* 没有 shell 时只能留在存储里 */ }
   return identity;
 }
 
 export function rememberInstance(dbase, instanceId) {
-  const stored = readStored(dbase, DEVICE_IDENTITY_KEY) || {};
-  writeStored(dbase, DEVICE_IDENTITY_KEY, { ...stored, instanceId: text(instanceId) });
+  const nativeStore = arguments.length > 2 ? arguments[2] : null;
+  const stored = readIdentityStored(dbase, nativeStore, DEVICE_IDENTITY_KEY) || {};
+  writeIdentityStored(dbase, nativeStore, DEVICE_IDENTITY_KEY, { ...stored, instanceId: text(instanceId) });
+}
+
+// 页面里取原生 bridge 的统一写法。
+//
+// 真机证据（2026-09-25）：入口页/登录页原来传的是 `$falcon`（或页面实例），`loadHostModules`
+// 从那里**拿不到** `Shell` 与原生 `Datas` —— 诊断里 `hasShell:false`，原生 Dbase 里也从来没有
+// 身份文件（adbd 以 root 能读 /var/lib/dbus/machine-id，app 那边却一个来源都读不到）。
+// 而聊天页（qqbot.vue）是直接 `require('bridge')` 拿到 `M.Shell` / `M.Datas` 的，并且**确实能用**
+// （缩略图 ffmpeg、垃圾清理都靠它）。所以各页面统一走这条取法。
+export function pageBridge(page) {
+  try { if (typeof require === 'function') { const mod = require('bridge'); if (mod) return mod; } } catch (_) { /* 资源模块作用域里可能没有 require */ }
+  try { if (typeof bridge !== 'undefined' && bridge) return bridge; } catch (_) {}
+  try { if (page && page.$falcon) return page.$falcon; } catch (_) {}
+  return page || null;
 }
 
 function unwrapHostModule(value) { return value && value.default ? value.default : value; }
@@ -1022,6 +1077,9 @@ export function loadHostModules(externalBridge = null) {
     // Falcon's per-app storage is the authoritative store on firmware where
     // the native Dbase export is only a compatibility stub.
     Dbase: composeHostStore(storageAdapter, db),
+    // 原生 Dbase（/userdisk/loli/datas）：不被 miniapp_cli uninstall / Falcon 存储清空影响，
+    // 设备身份与设备令牌必须同时写在这里，否则清一次存储就变成"新设备"（真机事故复盘）。
+    Native: db,
     hydrate: storageAdapter && storageAdapter.hydrate,
     Shell: pick('Shell') || null,
     Modal: pick('Modal') || pick('modal') || null,
@@ -1046,9 +1104,28 @@ function shellReadText(shell, cmd) {
 
 export function readHardwareSerial(shell, onSource) {
   const note = typeof onSource === 'function' ? onSource : function () {};
+  const hasShell = Boolean(shell && typeof shell.exec === 'function');
+  const attempts = [];
+  // 真机取证（2026-09-25）：入口页那一次六个来源全返回空（诊断里 source=none），
+  // 而聊天页的 `shell.exec` 是**确定可用**的（缩略图 / 垃圾清理都靠它）—— 差别在于
+  // qqbot.js 里所有命令都包成 `sh -c '...'`。所以两种写法都试，并把每一次的原始结果
+  // （截断）记进诊断，下次真机一眼就能看出是"没有 shell"还是"命令写法不对"。
+  const attemptsSummary = () => attempts.slice(0, 8);
+  const run = (cmd) => {
+    const text = String(cmd || '');
+    if (!hasShell) { attempts.push(text.slice(0, 24) + '|no-shell'); return ''; }
+    const quoted = "sh -c '" + text.replace(/'/g, "'\\''") + "'";
+    let wrapped = '';
+    try { wrapped = shellReadText(shell, quoted); } catch (_) { wrapped = ''; }
+    if (wrapped) { attempts.push(text.slice(0, 24) + '|sh=' + wrapped.slice(0, 16)); return wrapped; }
+    let plain = '';
+    try { plain = shellReadText(shell, text.replace(/\s*2>\/dev\/null/g, '')); } catch (_) { plain = ''; }
+    attempts.push(text.slice(0, 24) + '|raw=' + String(plain).slice(0, 16));
+    return plain;
+  };
   // 先走统一来源链（machine-id → CPU Serial → wlan0 MAC 三种读法）
   const picked = resolveDeviceId({
-    run: function (cmd) { return shellReadText(shell, cmd); },
+    run: run,
     nativeWlan0: function () {
       if (shell && typeof shell.getWlan0Address === 'function') {
         const v = shell.getWlan0Address();
@@ -1057,11 +1134,11 @@ export function readHardwareSerial(shell, onSource) {
       return '';
     },
   });
-  if (picked.id) { note(picked.source, picked.id); return picked.id; }
+  if (picked.id) { note(picked.source, picked.id, { hasShell, attempts: attemptsSummary() }); return picked.id; }
   // 兜底：部分固件把硬件串号放在 property 里
-  const prop = shellReadText(shell, 'getprop ro.serialno');
-  if (prop) { note('getprop-serialno', prop); return prop; }
-  note('none', '');
+  const prop = run('getprop ro.serialno');
+  if (prop) { note('getprop-serialno', prop, { hasShell, attempts: attemptsSummary() }); return prop; }
+  note('none', '', { hasShell, attempts: attemptsSummary() });
   return '';
 }
 
