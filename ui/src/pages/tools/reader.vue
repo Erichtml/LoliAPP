@@ -2,6 +2,12 @@
   <div class="app">
     <div class="reader-page-shell" :style="pageBrightnessStyle">
 
+    <div v-if="readerInitError" class="reader-init-error">
+      <text class="reader-init-title">文件组件未就绪</text>
+      <text class="reader-init-desc">请稍后重试，当前文件尚未读取</text>
+      <div class="reader-init-retry" @click="retryReaderLoad"><text class="reader-init-retry-text">重试</text></div>
+    </div>
+
     <!-- ===== 默认隐藏的覆盖控制栏 ===== -->
     <div v-if="false && controlsVisible"
       :class="['panel-shell', handMode === 'left' ? 'panel-left' : handMode === 'full' ? 'panel-full' : 'panel-right']">
@@ -185,7 +191,7 @@
           >{{ line }}</text>
         </div>
         <div v-if="!controlsVisible" :class="['reader-hint', handMode === 'left' ? 'reader-hint-left' : handMode === 'full' ? 'reader-hint-full' : 'reader-hint-right']">
-          <text class="reader-hint-text">{{ currentPage }}/{{ totalPages }} ? {{ progressPercent }}%</text>
+          <text class="reader-hint-text">{{ currentPage }}/{{ totalPages }} · {{ progressPercent }}%</text>
         </div>
         <div v-if="!paginationReady" :class="['pagination-badge', handMode === 'left' ? 'pagination-badge-left' : handMode === 'full' ? 'pagination-badge-full' : 'pagination-badge-right']">
           <text class="pagination-badge-text">正在分页 {{ paginationProgress }}%</text>
@@ -205,6 +211,7 @@
           <div class="p-header">
             <div class="panel-title-row">
               <text class="panel-kicker">阅读设置</text>
+              <div class="p-close" :style="!fileEditable ? { opacity: '0.35' } : {}" @click="editCurrentPage"><text class="p-bt">编辑本页</text></div>
               <div class="p-close" @click="hideControls"><text class="p-bt">收起</text></div>
             </div>
             <text class="p-title">{{ bookTitle }}</text>
@@ -219,46 +226,46 @@
             <div class="prog-bg">
               <div class="prog-fill" :style="{width: progressPercent + '%'}"></div>
             </div>
-            <text class="prog-info">{{ fileSize }} ? {{ progressPercent }}% ? ?? {{ paginationProgress }}%</text>
+            <text class="prog-info">{{ fileSize }} · {{ progressPercent }}% · 分页{{ paginationProgress }}%</text>
           </div>
 
           <div class="sep"></div>
 
           <div class="controls-menu-tabs">
             <div :class="['controls-menu-tab', controlsMenu === 'settings' ? 'controls-menu-tab-active' : '']" @click="controlsMenu = 'settings'">
-              <text :class="['controls-menu-tab-text', controlsMenu === 'settings' ? 'controls-menu-tab-text-active' : '']">??</text>
+              <text :class="['controls-menu-tab-text', controlsMenu === 'settings' ? 'controls-menu-tab-text-active' : '']">设置</text>
             </div>
             <div :class="['controls-menu-tab', controlsMenu === 'toc' ? 'controls-menu-tab-active' : '']" @click="controlsMenu = 'toc'">
-              <text :class="['controls-menu-tab-text', controlsMenu === 'toc' ? 'controls-menu-tab-text-active' : '']">??</text>
+              <text :class="['controls-menu-tab-text', controlsMenu === 'toc' ? 'controls-menu-tab-text-active' : '']">目录</text>
             </div>
           </div>
 
           <div v-if="controlsMenu === 'settings'">
-            <text class="group-title">??</text>
+            <text class="group-title">翻页</text>
             <div class="p-row p-nav-row">
-              <div class="p-btn nav-btn" @click="prevPage"><text class="p-bt">?</text></div>
+              <div class="p-btn nav-btn" @click="prevPage"><text class="p-bt">◀</text></div>
               <text class="p-val" style="flex:1">{{ currentPage }}/{{ totalPages }}</text>
-              <div class="p-btn nav-btn" @click="nextPage"><text class="p-bt">?</text></div>
+              <div class="p-btn nav-btn" @click="nextPage"><text class="p-bt">▶</text></div>
             </div>
 
             <div class="sep"></div>
 
-            <text class="group-title">????</text>
+            <text class="group-title">单手模式</text>
             <div class="hand-switch">
               <div :class="['hand-btn', handMode === 'left' ? 'hand-btn-active' : '']" @click="confirmHandModeChange('left')">
-                <text :class="['hand-text', handMode === 'left' ? 'hand-text-active' : '']">????</text>
+                <text :class="['hand-text', handMode === 'left' ? 'hand-text-active' : '']">左手模式</text>
               </div>
               <div :class="['hand-btn', handMode === 'full' ? 'hand-btn-active' : '']" @click="confirmHandModeChange('full')">
-                <text :class="['hand-text', handMode === 'full' ? 'hand-text-active' : '']">????</text>
+                <text :class="['hand-text', handMode === 'full' ? 'hand-text-active' : '']">双手模式</text>
               </div>
               <div :class="['hand-btn', handMode === 'right' ? 'hand-btn-active' : '']" @click="confirmHandModeChange('right')">
-                <text :class="['hand-text', handMode === 'right' ? 'hand-text-active' : '']">????</text>
+                <text :class="['hand-text', handMode === 'right' ? 'hand-text-active' : '']">右手模式</text>
               </div>
             </div>
 
             <div class="p-row mt6">
               <div class="p-inp" @click="openJumpKeyboard">
-                <text class="p-inp-text" :class="[jumpInput ? 'p-inp-has' : 'p-inp-placeholder']">{{ jumpInput || '??' }}</text>
+                <text class="p-inp-text" :class="[jumpInput ? 'p-inp-has' : 'p-inp-placeholder']">{{ jumpInput || '页码' }}</text>
               </div>
               <div class="p-btn primary" @click="jumpToPage">
                 <text class="p-bt">GO</text>
@@ -268,8 +275,8 @@
             <div class="p-reading-modes mt6">
               <div class="toggle-row">
                 <div class="toggle-copy">
-                  <text class="toggle-title">????</text>
-                  <text class="toggle-desc">?????????????</text>
+                  <text class="toggle-title">滑动翻页</text>
+                  <text class="toggle-desc">开启后支持左右滑动切换章节</text>
                 </div>
                 <div class="toggle-switch" :class="[swipePagingEnabled ? 'toggle-switch-on' : '']" @click="toggleSwipePaging">
                   <div class="toggle-thumb" :class="[swipePagingEnabled ? 'toggle-thumb-on' : '']"></div>
@@ -277,8 +284,8 @@
               </div>
               <div class="toggle-row toggle-row-last">
                 <div class="toggle-copy">
-                  <text class="toggle-title">????</text>
-                  <text class="toggle-desc">?????????????</text>
+                  <text class="toggle-title">自动翻页</text>
+                  <text class="toggle-desc">开启后按设定间隔自动翻页</text>
                 </div>
                 <div class="toggle-switch" :class="[autoPageEnabled ? 'toggle-switch-on' : '']" @click="toggleAutoPage">
                   <div class="toggle-thumb" :class="[autoPageEnabled ? 'toggle-thumb-on' : '']"></div>
@@ -286,39 +293,39 @@
               </div>
               <div class="auto-speed-card">
                 <div class="p-row">
-                  <text class="toggle-title">????</text>
+                  <text class="toggle-title">翻页时延</text>
                   <text class="auto-speed-value">{{ autoPageSpeedLabel }}</text>
                 </div>
                 <seekbar class="reader-speed-seekbar" :min="0" :max="4" :value="autoPageSpeedIndex"
                   active-color="#00e676" background-color="#262626" :track-size="3" :handle-size="14" handle-color="#ffffff"
                   @changing="onAutoSpeedChanging" @change="onAutoSpeedChange" />
                 <div class="speed-marks">
-                  <text class="speed-mark" v-for="seconds in [2, 3, 4, 5, 6]" :key="seconds">{{ seconds }}?</text>
+                  <text class="speed-mark" v-for="seconds in [2, 3, 4, 5, 6]" :key="seconds">{{ seconds }}秒</text>
                 </div>
               </div>
             </div>
 
             <div class="sep"></div>
 
-            <text class="group-title">??</text>
+            <text class="group-title">排版</text>
             <div class="p-row">
-              <text class="p-label">??</text>
+              <text class="p-label">字号</text>
               <div class="p-btn sq" @click="changeFontSize(-1)"><text class="p-bt">A-</text></div>
               <text class="p-val">{{ fontSize }}</text>
               <div class="p-btn sq" @click="changeFontSize(1)"><text class="p-bt">A+</text></div>
             </div>
 
             <div class="p-row mt6">
-              <text class="p-label">??</text>
+              <text class="p-label">行距</text>
               <div class="p-btn sq" @click="changeLineHeight(-2)"><text class="p-bt">-</text></div>
               <text class="p-val">{{ lineHeight }}</text>
               <div class="p-btn sq" @click="changeLineHeight(2)"><text class="p-bt">+</text></div>
             </div>
 
             <div class="p-brightness mt6">
-              <text class="group-title group-title-compact">??</text>
+              <text class="group-title group-title-compact">亮度</text>
               <div class="p-row">
-                <text class="p-label">??</text>
+                <text class="p-label">亮度</text>
                 <text class="p-val bright-val">{{ playbackBrightnessLabel }}</text>
               </div>
               <seekbar class="reader-brightness-seekbar" :min="20" :max="100" :value="Math.round(pageBrightness * 100)"
@@ -327,35 +334,35 @@
             </div>
 
             <div class="p-back" @click="goBack">
-              <text class="p-bt">? ????</text>
+              <text class="p-bt">← 返回系统</text>
             </div>
           </div>
 
           <div v-else>
-            <text class="group-title">????</text>
+            <text class="group-title">目录</text>
             <div class="current-chapter-card">
-              <text class="current-chapter-title">{{ currentChapterTitle || '?????' }}</text>
-              <text class="current-chapter-page">? {{ currentPage }} / {{ totalPages }} ?</text>
+              <text class="current-chapter-title">{{ currentChapterTitle || '未命名章节' }}</text>
+              <text class="current-chapter-page">第 {{ currentPage }} / {{ totalPages }} 页</text>
             </div>
 
             <div class="sep"></div>
 
-            <text class="group-title">????</text>
+            <text class="group-title">章节搜索</text>
             <div class="chapter-search-row">
               <div class="chapter-search-input" @click="openChapterSearchKeyboard">
-                <text :class="['chapter-search-text', chapterSearchQuery ? 'chapter-search-text-active' : '']">{{ chapterSearchQuery || '???????' }}</text>
+                <text :class="['chapter-search-text', chapterSearchQuery ? 'chapter-search-text-active' : '']">{{ chapterSearchQuery || '输入章节名搜索' }}</text>
               </div>
               <div class="chapter-search-clear" @click="clearChapterSearch">
-                  <text class="chapter-search-clear-text">??</text>
+                  <text class="chapter-search-clear-text">清空</text>
               </div>
             </div>
 
             <div class="sep"></div>
 
-            <text class="group-title">{{ chapterSearchQuery ? '????' : '????' }}</text>
-            <text class="chapter-list-hint">{{ chapterSearchQuery ? ('? ' + chapterMenuItems.length + ' ????????') : '???????????????' }}</text>
+            <text class="group-title">{{ chapterSearchQuery ? '搜索结果' : '全部章节' }}</text>
+            <text class="chapter-list-hint">{{ chapterSearchQuery ? ('共 ' + chapterMenuItems.length + ' 个搜索结果') : ('共 ' + chapterMenuItems.length + ' 个章节') }}</text>
             <div v-if="chapterMenuItems.length === 0" class="chapter-empty">
-              <text class="chapter-empty-text">???????</text>
+              <text class="chapter-empty-text">暂无匹配的章节</text>
             </div>
             <div v-else class="chapter-list">
               <div :class="['chapter-item', chapter._active ? 'chapter-item-active' : '']" v-for="chapter in chapterMenuItems" :key="chapter._originIndex" @click="jumpToChapter(chapter)">
@@ -370,14 +377,14 @@
 
     <div v-if="handModeConfirmVisible" class="reader-confirm-mask">
       <div class="reader-confirm-card">
-        <text class="reader-confirm-title">????????</text>
+        <text class="reader-confirm-title">切换单手模式确认</text>
         <text class="reader-confirm-message">{{ handModeConfirmMessage }}</text>
         <div class="reader-confirm-actions">
           <div class="reader-confirm-btn reader-confirm-cancel" @click="cancelHandModeChange">
-            <text class="reader-confirm-btn-text">??</text>
+            <text class="reader-confirm-btn-text">取消</text>
           </div>
           <div class="reader-confirm-btn reader-confirm-ok" @click="applyPendingHandMode">
-            <text class="reader-confirm-ok-text">??</text>
+            <text class="reader-confirm-ok-text">确定</text>
           </div>
         </div>
       </div>
@@ -519,8 +526,20 @@ export default {
       // 书籍元数据
       filePath: '',
       bookTitle: '加载中...',
+      routeBookTitle: '',
+      returnPath: '',
       fileSize: '0 KB',
       fullContent: '',
+      fileVersion: '',
+      fileHadBom: false,
+      fileNewlineStyle: 'lf',
+      fileEditable: true,
+      editPending: false,
+      pendingReaderOptions: null,
+      readerInitAttempts: 0,
+      readerInitError: false,
+      readerInitTimer: null,
+      readerLoadGeneration: 0,
       
       // 分页引擎数据
       pages: [],          // 存放所有页的数据，二维数组： pages[页码][行数组]
@@ -615,7 +634,7 @@ export default {
       return idx >= 0 ? idx : AUTO_PAGE_SPEEDS.indexOf(AUTO_PAGE_DEFAULT_SECONDS);
     },
     autoPageSpeedLabel() {
-      return this.autoPageSeconds + '?/?';
+      return this.autoPageSeconds + '秒/页';
     },
     currentChapterIndex() {
       if (!this.chapterIndex || !this.chapterIndex.length) return -1;
@@ -709,11 +728,11 @@ export default {
     setTimeout(() => {
       this.rotationMode = readRotationMode();
       this.initBridge();
-      this.readerLoadTimer = setTimeout(() => {
-        this.readerLoadTimer = null;
-        this.loadBookFromParams();
-      }, READER_LOAD_DELAY_MS);
+      this.queueReaderLoad(this.$page && (this.$page.options || this.$page.loadOptions));
     }, 200);
+  },
+  onNewOptions(options) {
+    this.queueReaderLoad(options);
   },
 
   destroyed() {
@@ -724,6 +743,8 @@ export default {
     if (this.paginationNoticeTimer) clearTimeout(this.paginationNoticeTimer);
     if (this.paginationCacheSaveTimer) clearTimeout(this.paginationCacheSaveTimer);
     if (this.readerLoadTimer) clearTimeout(this.readerLoadTimer);
+    if (this.readerInitTimer) clearTimeout(this.readerInitTimer);
+    this.readerLoadGeneration += 1;
     if (this.chapterScanTimer) clearTimeout(this.chapterScanTimer);
     if (this.paginationClockTimer) clearInterval(this.paginationClockTimer);
   },
@@ -805,6 +826,44 @@ export default {
       this.loadPlaybackSettings();
     },
 
+    queueReaderLoad(options) {
+      this.pendingReaderOptions = options || this.pendingReaderOptions || null;
+      this.readerInitAttempts = 0;
+      this.readerInitError = false;
+      this.readerLoadGeneration += 1;
+      this.tryReaderLoad(this.readerLoadGeneration);
+    },
+
+    tryReaderLoad(generation) {
+      if (generation !== this.readerLoadGeneration) return;
+      if (!this.filesBridge || typeof this.filesBridge.readFile !== 'function') this.initBridge();
+      if (this.filesBridge && typeof this.filesBridge.readFile === 'function') {
+        this.readerInitAttempts = 0;
+        this.readerInitError = false;
+        this.loadBookFromParams(this.pendingReaderOptions);
+        return;
+      }
+      this.readerInitAttempts += 1;
+      if (this.readerInitAttempts >= 20) {
+        this.bookTitle = '文件组件未就绪';
+        this.readerInitError = true;
+        this.toast('文件组件未就绪，请返回后重试');
+        return;
+      }
+      var self = this;
+      if (this.readerInitTimer) clearTimeout(this.readerInitTimer);
+      this.readerInitTimer = setTimeout(function () {
+        self.readerInitTimer = null;
+        self.tryReaderLoad(generation);
+      }, READER_LOAD_DELAY_MS);
+    },
+
+    retryReaderLoad() {
+      this.readerInitError = false;
+      this.initBridge();
+      this.queueReaderLoad(this.pendingReaderOptions);
+    },
+
     loadPlaybackSettings() {
       this.playbackSettings = readPlaybackSettings(this.Dbase);
       this.pageBrightness = readScopedBrightness(this.Dbase, PAGE_BRIGHTNESS_KEYS.reader, this.playbackSettings.brightness);
@@ -849,37 +908,70 @@ export default {
       } catch (e) {}
     },
 
-    loadBookFromParams() {
-      let opt = this.$page && (this.$page.options || this.$page.loadOptions);
+    loadBookFromParams(options) {
+      let opt = options || (this.$page && (this.$page.options || this.$page.loadOptions));
       let path = '';
+      let title = '';
+      let returnPath = '';
       if (opt && typeof opt === 'object') path = opt.path || opt.filePath || '';
+      if (opt && typeof opt === 'object') {
+        title = opt.title || '';
+        returnPath = opt.initialPath || opt.returnPath || '';
+      }
       
       if (!path && weex && weex.config && weex.config.bundleUrl) {
         let m = String(weex.config.bundleUrl).match(/[?&]path=([^&#]+)/);
         if (m) path = m[1];
+      }
+      if (!title && weex && weex.config && weex.config.bundleUrl) {
+        let m = String(weex.config.bundleUrl).match(/[?&]title=([^&#]+)/);
+        if (m) title = m[1];
+      }
+      if (!returnPath && weex && weex.config && weex.config.bundleUrl) {
+        let m = String(weex.config.bundleUrl).match(/[?&](?:initialPath|returnPath)=([^&#]+)/);
+        if (m) returnPath = m[1];
       }
 
       if (path) {
         try { this.filePath = decodeURIComponent(String(path).replace(/\+/g, '%20')); }
         catch(e) { this.filePath = String(path); }
       }
+      if (title) {
+        try { this.routeBookTitle = decodeURIComponent(String(title).replace(/\+/g, '%20')); }
+        catch(e) { this.routeBookTitle = String(title); }
+      } else {
+        this.routeBookTitle = '';
+      }
+      if (returnPath) {
+        try { this.returnPath = decodeURIComponent(String(returnPath).replace(/\+/g, '%20')); }
+        catch(e) { this.returnPath = String(returnPath); }
+      } else {
+        this.returnPath = '';
+      }
 
-      if (!this.filePath) { this.bookTitle = '?????'; return; }
+      if (!this.filePath) { this.bookTitle = '未指定文件'; return; }
+      if (this.routeBookTitle) this.bookTitle = this.routeBookTitle;
       if (this.filePath !== this.lastLoadedPath) this.loadBook();
     },
 
     loadBook() {
       if (!this.filesBridge || !this.filesBridge.readFile) {
-        this.toast('?????????'); return;
+        this.toast('文件读取组件不可用'); return;
       }
       try {
         let r = this.filesBridge.readFile(this.filePath);
         if (r.code === 0) {
           this.resetPaginationState();
-          // 清理可能导致排版混乱的特殊字符(如BOM头)
-          this.fullContent = (r.content || '').replace(/^\uFEFF/, '').replace(/\r/g, '');
-          this.bookTitle = this.filePath.split(/[\/]/).pop() || '???';
-          let bytes = this.fullContent.length * 2;
+          let rawContent = String(r.content || '');
+          this.fileVersion = String(r.version || '');
+          this.fileHadBom = rawContent.charCodeAt(0) === 0xFEFF;
+          if (this.fileHadBom) rawContent = rawContent.substring(1);
+          this.fileNewlineStyle = rawContent.indexOf('\r\n') >= 0 ? 'crlf' : 'lf';
+          let binaryControls = rawContent.match(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g) || [];
+          this.fileEditable = rawContent.indexOf('\u0000') < 0 && binaryControls.length <= Math.max(2, Math.floor(rawContent.length * 0.01));
+          this.fullContent = rawContent.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+          this.bookTitle = this.routeBookTitle || this.filePath.split(/[\/]/).pop() || '未命名';
+          let bytes = Number(r.size) || this.fullContent.length * 2;
           this.fileSize = bytes < 1048576 ? (bytes/1024).toFixed(1) + ' KB' : (bytes/1048576).toFixed(1) + ' MB';
           this.lastLoadedPath = this.filePath;
 
@@ -888,10 +980,10 @@ export default {
           if (!this.restorePaginationCache()) this.startPagination(false);
           this.scheduleChapterExtraction();
         } else {
-          this.toast('????: ' + r.msg);
+          this.toast('读取失败: ' + r.msg);
         }
       } catch(e) {
-        this.toast('????');
+        this.toast('系统异常');
       }
     },
 
@@ -938,7 +1030,7 @@ export default {
       if (this.paginationNoticeTimer) clearTimeout(this.paginationNoticeTimer);
       this.paginationNoticeTimer = setTimeout(() => {
         this.paginationNoticeTimer = null;
-        this.toast(message || '????????');
+        this.toast(message || '正在排版，请稍候');
       }, 180);
     },
 
@@ -1157,7 +1249,7 @@ export default {
       this.paginationStartedAt = Date.now();
       this.paginationElapsedSeconds = 0;
       this.beginPaginationClock();
-      this.notifyPaginationWaiting('????????');
+      this.notifyPaginationWaiting('正在排版，请稍候');
       this.paginationToken += 1;
       this.pages = [];
       this.pageOffsets = [];
@@ -1347,8 +1439,52 @@ export default {
       this.goToAdjacentPage(1, 'button');
     },
 
+    async editCurrentPage() {
+      if (this.editPending) return;
+      if (!this.fileEditable) { this.toast('检测到二进制内容，仅支持阅读'); return; }
+      if (!this.filesBridge || typeof this.filesBridge.fsAction !== 'function') { this.toast('文件写入组件不可用'); return; }
+      var pageIndex = Math.max(0, this.currentPage - 1);
+      var start = Number(this.pageOffsets[pageIndex]);
+      if (!Number.isFinite(start)) start = 0;
+      var end = pageIndex + 1 < this.pageOffsets.length ? Number(this.pageOffsets[pageIndex + 1]) : this.fullContent.length;
+      if (!Number.isFinite(end) || end < start) end = this.fullContent.length;
+      var original = this.fullContent.substring(start, end);
+      this.editPending = true;
+      try {
+        var edited = await openKeyboard(original, { loadOptions: { editorMode: 'reader_page' } });
+        if (edited === null || edited === original) return;
+        edited = String(edited);
+        var nextContent = this.fullContent.substring(0, start) + edited + this.fullContent.substring(end);
+        var diskContent = this.fileNewlineStyle === 'crlf' ? nextContent.replace(/\n/g, '\r\n') : nextContent;
+        if (this.fileHadBom) diskContent = '\uFEFF' + diskContent;
+        var result = this.filesBridge.fsAction({
+          cmd: 'write_atomic',
+          path: this.filePath,
+          data: diskContent,
+          expectedVersion: this.fileVersion
+        });
+        if (!result || Number(result.code) !== 0) {
+          if (result && Number(result.code) === 3) this.toast('文件已在外部变化，请重新打开后再编辑');
+          else this.toast('保存失败，原文件未修改');
+          return;
+        }
+        this.fullContent = nextContent;
+        this.fileVersion = String(result.version || '');
+        var bytes = Number(result.size) || diskContent.length;
+        this.fileSize = bytes < 1048576 ? (bytes / 1024).toFixed(1) + ' KB' : (bytes / 1048576).toFixed(1) + ' MB';
+        this.currentPage = Math.max(1, this.findPageByOffset(start));
+        this.startPagination(true);
+        this.scheduleChapterExtraction();
+        this.toast('本页已保存');
+      } catch (e) {
+        this.toast('保存失败，原文件未修改');
+      } finally {
+        this.editPending = false;
+      }
+    },
+
     async openJumpKeyboard() {
-      const input = await openKeyboard(this.jumpInput || '');
+      const input = await openKeyboard(this.jumpInput || '', { loadOptions: { inputMode: 'number', placeholder: '输入页码' } });
       if (input !== null) this.jumpInput = input;
     },
 
@@ -1364,7 +1500,7 @@ export default {
     jumpToPage() {
       let p = parseInt(this.jumpInput);
       if (isNaN(p) || p < 1 || p > this.totalPages) {
-        this.toast(`??? 1~${this.totalPages} ?????`); return;
+        this.toast(`页码需在 1~${this.totalPages} 之间`); return;
       }
       if (p === this.currentPage) return;
       this.goToPage(p, p > this.currentPage ? 1 : -1, 'jump');
@@ -1376,7 +1512,7 @@ export default {
       let p = chapter.page || this.findPageByOffset(chapter.charStart || 0);
       if (p > this.totalPages) p = this.totalPages;
       if (p < 1) p = 1;
-      if (!this.paginationReady && p >= this.totalPages) this.toast('????????????');
+      if (!this.paginationReady && p >= this.totalPages) this.toast('正在排版，请稍后再试');
       this.goToPage(p, p > this.currentPage ? 1 : -1, 'chapter');
       this.hideControls();
     },
@@ -1420,9 +1556,9 @@ export default {
     },
 
     handModeLabel(mode) {
-      if (mode === 'left') return '????';
-      if (mode === 'full') return '????';
-      return '????';
+      if (mode === 'left') return '左手模式';
+      if (mode === 'full') return '双手模式';
+      return '右手模式';
     },
 
     isConfirmResult(result) {
@@ -1558,14 +1694,14 @@ export default {
     toggleSwipePaging() {
       this.swipePagingEnabled = !this.swipePagingEnabled;
       this.saveInteractionSettings();
-      this.toast(this.swipePagingEnabled ? '???????' : '???????');
+      this.toast(this.swipePagingEnabled ? '已开启滑动翻页' : '已关闭滑动翻页');
     },
 
     toggleAutoPage() {
       this.autoPageEnabled = !this.autoPageEnabled;
       this.saveInteractionSettings();
       this.syncAutoPageTimer();
-      this.toast(this.autoPageEnabled ? `??????? ${this.autoPageSeconds}?/?` : '???????');
+      this.toast(this.autoPageEnabled ? `已开启自动翻页 ${this.autoPageSeconds}秒/页` : '已关闭自动翻页');
     },
 
     onAutoSpeedChanging(e) {
@@ -1585,7 +1721,7 @@ export default {
       this.autoPageSeconds = seconds;
       this.saveInteractionSettings();
       this.syncAutoPageTimer();
-      if (showToast) this.toast(`?????? ${seconds}?/?`);
+      if (showToast) this.toast(`自动翻页间隔 ${seconds}秒/页`);
     },
 
     syncAutoPageTimer() {
@@ -1605,23 +1741,23 @@ export default {
 
     goToAdjacentPage(delta, source) {
       if (!this.paginationReady && delta > 0 && this.currentPage + delta >= this.totalPages) {
-        if (source !== 'auto') this.toast('?????????');
+        if (source !== 'auto') this.toast('正在排版，稍后再试');
         return;
       }
       let target = this.currentPage + delta;
       if (target < 1) {
-        if (source !== 'auto') this.toast('?????');
+        if (source !== 'auto') this.toast('已是第一页');
         return;
       }
       if (target > this.totalPages) {
         if (source === 'auto') {
           this.autoPageEnabled = false;
           this.saveInteractionSettings();
-          this.toast('??????????????');
+          this.toast('已是最后一页，自动翻页已停止');
           this.syncAutoPageTimer();
           return;
         }
-        this.toast('??????');
+        this.toast('已是最后一页');
         return;
       }
       this.goToPage(target, delta > 0 ? 1 : -1, source);
@@ -1767,6 +1903,7 @@ export default {
         parts.pop();
         parentPath = parts.join('/') || '/';
       } catch (e) {}
+      if (this.returnPath) parentPath = this.returnPath;
       try {
         if (this.Dbase && parentPath) this.Dbase.write('files_last_path', parentPath);
       } catch (e) {}
@@ -1778,7 +1915,7 @@ export default {
       } catch (e) {}
       try {
         if (typeof $falcon !== 'undefined' && typeof $falcon.navTo === 'function') {
-          $falcon.navTo('tools_files', { path: parentPath });
+          $falcon.navTo('tools_files', { initialPath: parentPath });
           return;
         }
       } catch (e) {}
@@ -1788,7 +1925,7 @@ export default {
           return;
         }
       } catch (e) {}
-      this.toast('?????');
+      this.toast('返回不可用');
     }
   }
 };
@@ -2427,6 +2564,29 @@ export default {
   font-size: 8px;
   margin-top: 1px;
 }
+.reader-init-error {
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 500;
+  background-color: #101114;
+  justify-content: center;
+  align-items: center;
+}
+.reader-init-title { color: #f3f4f6; font-size: 18px; }
+.reader-init-desc { color: #8b93a1; font-size: 11px; margin-top: 8px; }
+.reader-init-retry {
+  width: 92px;
+  height: 34px;
+  margin-top: 18px;
+  border-radius: 8px;
+  background-color: #00b86b;
+  justify-content: center;
+  align-items: center;
+}
+.reader-init-retry-text { color: #ffffff; font-size: 13px; }
 /* 🌟 单行文本 (绝对防换行、防溢出) 🌟 */
 .r-line {
   color: #d0d0d0;

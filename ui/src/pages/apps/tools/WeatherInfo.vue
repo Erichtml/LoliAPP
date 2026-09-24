@@ -156,29 +156,34 @@ export default {
             this.showAnim = true;
           }, 50);
         });
+        this.startWeatherTimers();
       } else {
         this.showAnim = false;
+        this.stopWeatherTimers();
       }
     }
   },
   mounted() {
     this.fetchData();
-    this.timer = setInterval(() => {
-      this.currentTime = formatDate(new Date()) + ' ' + formatTime();
-    }, 60000);
-    this.pulseTimer = setInterval(() => {
-      this.loadingAnim = !this.loadingAnim;
-    }, 800);
+    if (this.active) this.startWeatherTimers();
   },
   destroyed() {
-    if (this.timer) {
-      clearInterval(this.timer);
-    }
-    if (this.pulseTimer) {
-      clearInterval(this.pulseTimer);
-    }
+    this.stopWeatherTimers();
   },
   methods: {
+    startWeatherTimers() {
+      if (this.timer) return;
+      this.timer = setInterval(() => {
+        this.currentTime = formatDate(new Date()) + ' ' + formatTime();
+      }, 60000);
+      this.pulseTimer = setInterval(() => {
+        this.loadingAnim = !this.loadingAnim;
+      }, 800);
+    },
+    stopWeatherTimers() {
+      if (this.timer) { clearInterval(this.timer); this.timer = null; }
+      if (this.pulseTimer) { clearInterval(this.pulseTimer); this.pulseTimer = null; }
+    },
     onSliderChange(e) {
       this.showAnim = false;
       this.$nextTick(() => {

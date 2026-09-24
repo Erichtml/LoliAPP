@@ -150,7 +150,10 @@ bool VideoBridge::needBiliHeader(const std::string& path) {
     return path.find("bilivideo.com") != std::string::npos
         || path.find("bilibili.com")  != std::string::npos
         || path.find("akamaized.net") != std::string::npos
-        || path.find("bvc=vod")       != std::string::npos;
+        || path.find("mountaintoys.cn") != std::string::npos
+        || path.find("hdslb.com")    != std::string::npos
+        || path.find("bvc=vod")      != std::string::npos
+        || path.find("os=mcdn")      != std::string::npos;
 }
 
 bool VideoBridge::queryFramebufferGeometry(int& physW, int& physH, int& virtW, int& virtH) {
@@ -183,6 +186,32 @@ bool VideoBridge::queryFramebufferGeometry(int& physW, int& physH, int& virtW, i
     return ok;
 }
 
+void VideoBridge::loadDisplayConfig() {
+    std::ifstream file("/etc/miniapp/resources/cfg.json");
+    if (!file.is_open()) return;
+    std::string content((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    auto parseInt = [&content](const char* key, int fallback) {
+        const std::string needle = std::string("\"") + key + "\"";
+        const size_t keyPos = content.find(needle);
+        if (keyPos == std::string::npos) return fallback;
+        const size_t colon = content.find(':', keyPos + needle.size());
+        if (colon == std::string::npos) return fallback;
+        const size_t start = content.find_first_of("-0123456789", colon + 1);
+        if (start == std::string::npos) return fallback;
+        char* end = nullptr;
+        const long value = std::strtol(content.c_str() + start, &end, 10);
+        if (end == content.c_str() + start || value < INT_MIN || value > INT_MAX) return fallback;
+        return static_cast<int>(value);
+    };
+    const int rotation = parseInt("direction", cfgRotation_);
+    if (rotation == 0 || rotation == 90 || rotation == 180 || rotation == 270) cfgRotation_ = rotation;
+    cfgXOffset_ = std::max(-10000, std::min(10000, parseInt("xoffset", cfgXOffset_)));
+    cfgYOffset_ = std::max(-10000, std::min(10000, parseInt("yoffset", cfgYOffset_)));
+    videoRotate_ = cfgRotation_ == 270;
+    VLOG_I("显示配置: rotation=%d offset=(%d,%d) videoRotate=%d",
+           cfgRotation_, cfgXOffset_, cfgYOffset_, (int)videoRotate_);
+}
+
 bool VideoBridge::refreshDisplayGeometry() {
     int physW = physW_;
     int physH = physH_;
@@ -201,6 +230,7 @@ bool VideoBridge::refreshDisplayGeometry() {
 
     logicW_ = physH_;
     logicH_ = physW_;
+    loadDisplayConfig();
     return true;
 }
 
@@ -240,14 +270,26 @@ std::string VideoBridge::getAlsaDevice() {
  */
 void VideoBridge::logicToPhys(int lx, int ly, int lw, int lh,
                               int& px, int& py, int& pw, int& ph) const {
-    px = ly;
-    py = physH_ - lx - lw;
-    pw = lh;
-    ph = lw;
-    if (px < 0) px = 0;
-    if (py < 0) py = 0;
+    // cfg.json 的 direction 描述逻辑横屏到 fb0 的旋转方向；偏移在物理坐标系应用。
+    switch (cfgRotation_) {
+        case 0:
+            px = lx; py = ly; pw = lw; ph = lh; break;
+        case 90:
+            px = physW_ - ly - lh; py = lx; pw = lh; ph = lw; break;
+        case 180:
+            px = physW_ - lx - lw; py = physH_ - ly - lh; pw = lw; ph = lh; break;
+        case 270:
+        default:
+            px = ly; py = physH_ - lx - lw; pw = lh; ph = lw; break;
+    }
+    px += cfgXOffset_;
+    py += cfgYOffset_;
+    if (px < 0) { pw += px; px = 0; }
+    if (py < 0) { ph += py; py = 0; }
     if (px + pw > physW_) pw = physW_ - px;
     if (py + ph > physH_) ph = physH_ - py;
+    pw = std::max(0, pw);
+    ph = std::max(0, ph);
 }
 
 int64_t VideoBridge::currentPlaybackPositionMs() const {
@@ -1083,6 +1125,31 @@ struct ProxyHeaderState {
     std::vector<std::string> finalHeaders;
 };
 
+static void resetProxyResponseState(ProxyHeaderState& state) {
+    state.currentStatusLine.clear();
+    state.currentHeaders.clear();
+    state.finalStatusLine.clear();
+    state.finalHeaders.clear();
+}
+
+static bool isRetryableProxyError(CURLcode code) {
+    switch (code) {
+        case CURLE_COULDNT_RESOLVE_PROXY:
+        case CURLE_COULDNT_RESOLVE_HOST:
+        case CURLE_COULDNT_CONNECT:
+        case CURLE_OPERATION_TIMEDOUT:
+        case CURLE_SEND_ERROR:
+        case CURLE_RECV_ERROR:
+        case CURLE_GOT_NOTHING:
+        case CURLE_PARTIAL_FILE:
+        case CURLE_HTTP2:
+        case CURLE_HTTP2_STREAM:
+            return true;
+        default:
+            return false;
+    }
+}
+
 static std::string normalizeStatusLine(const std::string& rawStatusLine, long fallbackStatusCode) {
     std::string line = trimString(rawStatusLine);
     if (!line.empty() && line.rfind("HTTP/", 0) == 0) {
@@ -1228,17 +1295,11 @@ static void handleProxyClient(int clientFd, VideoBridge* bridge) {
         return;
     }
 
-    CURL* curl = curl_easy_init();
-    if (!curl) {
-        sendAllToSocket(clientFd, buildSimpleHttpResponse("500 Internal Server Error", "text/plain; charset=utf-8", "curl init failed"));
-        close(clientFd);
-        return;
-    }
-
     struct curl_slist* headerList = nullptr;
     for (size_t i = 0; i < target.headers.size(); i++) {
         headerList = curl_slist_append(headerList, target.headers[i].c_str());
     }
+    headerList = curl_slist_append(headerList, "Accept-Encoding: identity");
     std::map<std::string, std::string>::const_iterator rangeIter = headers.find("range");
     if (rangeIter != headers.end() && !rangeIter->second.empty()) {
         headerList = curl_slist_append(headerList, ("Range: " + rangeIter->second).c_str());
@@ -1248,33 +1309,73 @@ static void handleProxyClient(int clientFd, VideoBridge* bridge) {
     state.clientFd = clientFd;
     state.headOnly = headOnly;
 
-    curl_easy_setopt(curl, CURLOPT_URL, target.url.c_str());
-    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
-    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
-    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
-    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 10L);
-    curl_easy_setopt(curl, CURLOPT_TIMEOUT, 0L);
-    curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
-    curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, proxyHeaderCallback);
-    curl_easy_setopt(curl, CURLOPT_HEADERDATA, &state);
-    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, proxyWriteCallback);
-    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &state);
-    if (headOnly) curl_easy_setopt(curl, CURLOPT_NOBODY, 1L);
-    if (headerList) curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headerList);
-
-    CURLcode result = curl_easy_perform(curl);
+    CURLcode result = CURLE_FAILED_INIT;
     long statusCode = 0;
-    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &statusCode);
+    std::string errorDetail = "curl init failed";
 
-    if (result != CURLE_OK && !state.sentResponseHeaders) {
-        std::string body = std::string("proxy error: ") + curl_easy_strerror(result);
+    for (int attempt = 1; attempt <= 2; ++attempt) {
+        CURL* curl = curl_easy_init();
+        if (!curl) break;
+
+        resetProxyResponseState(state);
+        char errorBuffer[CURL_ERROR_SIZE] = {0};
+        curl_easy_setopt(curl, CURLOPT_URL, target.url.c_str());
+        curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
+        curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 10L);
+        curl_easy_setopt(curl, CURLOPT_TIMEOUT, 0L);
+        curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, 1L);
+        curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, 30L);
+        curl_easy_setopt(curl, CURLOPT_TCP_KEEPALIVE, 1L);
+        curl_easy_setopt(curl, CURLOPT_TCP_KEEPIDLE, 30L);
+        curl_easy_setopt(curl, CURLOPT_TCP_KEEPINTVL, 15L);
+        curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+        curl_easy_setopt(curl, CURLOPT_ERRORBUFFER, errorBuffer);
+        curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, proxyHeaderCallback);
+        curl_easy_setopt(curl, CURLOPT_HEADERDATA, &state);
+        curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, proxyWriteCallback);
+        curl_easy_setopt(curl, CURLOPT_WRITEDATA, &state);
+        if (headOnly) curl_easy_setopt(curl, CURLOPT_NOBODY, 1L);
+        if (headerList) curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headerList);
+        if (attempt == 2) {
+            curl_easy_setopt(curl, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
+            curl_easy_setopt(curl, CURLOPT_FRESH_CONNECT, 1L);
+        }
+
+        result = curl_easy_perform(curl);
+        statusCode = 0;
+        double connectTime = 0.0;
+        double startTransferTime = 0.0;
+        double totalTime = 0.0;
+        curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &statusCode);
+        curl_easy_getinfo(curl, CURLINFO_CONNECT_TIME, &connectTime);
+        curl_easy_getinfo(curl, CURLINFO_STARTTRANSFER_TIME, &startTransferTime);
+        curl_easy_getinfo(curl, CURLINFO_TOTAL_TIME, &totalTime);
+        errorDetail = errorBuffer[0] ? errorBuffer : curl_easy_strerror(result);
+
+        LOG_I("[Video Proxy] token=%s method=%s attempt=%d curl=%d error=%s http=%ld headers=%d sendFailed=%d connect=%.3f ttfb=%.3f total=%.3f",
+              token.c_str(), method.c_str(), attempt, static_cast<int>(result), errorDetail.c_str(),
+              statusCode, state.sentResponseHeaders ? 1 : 0, state.sendFailed ? 1 : 0,
+              connectTime, startTransferTime, totalTime);
+
+        curl_easy_cleanup(curl);
+
+        const bool canRetry = attempt == 1 && result != CURLE_OK &&
+                              isRetryableProxyError(result) &&
+                              !state.sentResponseHeaders && !state.sendFailed;
+        if (!canRetry) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    }
+
+    if (result != CURLE_OK && !state.sentResponseHeaders && !state.sendFailed) {
+        std::string body = std::string("proxy error: ") + errorDetail;
         sendAllToSocket(clientFd, buildSimpleHttpResponse("502 Bad Gateway", "text/plain; charset=utf-8", body));
-    } else if (!state.sentResponseHeaders) {
+    } else if (!state.sentResponseHeaders && !state.sendFailed) {
         sendProxyResponseHeaders(&state, statusCode);
     }
 
     if (headerList) curl_slist_free_all(headerList);
-    curl_easy_cleanup(curl);
     close(clientFd);
 }
 
@@ -1694,31 +1795,103 @@ void VideoBridge::getRecordInfo(JQUTIL_NS::JQFunctionInfo& info) {
 // ============================================================
 //  独立音频播放接口（用于音乐，不走 FIFO，直接 ffmpeg→ALSA）
 // ============================================================
+
+// 读取进程组（sh/ffmpeg/aplay）累计 CPU 时间（毫秒）。
+// 用于区分两种“超过时长”的情形：
+//  - 系统高负载导致解码变慢：进程组仍在消耗 CPU，绝不能杀；
+//  - aplay 卡死在 snd_pcm_drain：ffmpeg 已退出、进程组 CPU 长时间零增长，可兜底杀掉。
+static long long readAudioProcessGroupCpuMs(pid_t pgid) {
+    DIR* dir = opendir("/proc");
+    if (!dir) return -1;
+    long long ticks = 0;
+    struct dirent* de;
+    while ((de = readdir(dir)) != nullptr) {
+        if (de->d_name[0] < '0' || de->d_name[0] > '9') continue;
+        // d_name 最长 255 字节，需留足空间避免 -Wformat-truncation 截断
+        char p[320];
+        snprintf(p, sizeof(p), "/proc/%s/stat", de->d_name);
+        FILE* f = fopen(p, "r");
+        if (!f) continue;
+        char line[1024];
+        if (fgets(line, sizeof(line), f)) {
+            // comm 可能包含空格/括号，跳到最后一个 ')' 之后再解析
+            char* rp = strrchr(line, ')');
+            if (rp) {
+                // ')' 后字段：state ppid pgrp session tty_nr tpgid flags minflt cminflt majflt cmajflt utime stime
+                unsigned long fld[13];
+                int nf = 0;
+                char* tok = strtok(rp + 2, " ");
+                while (tok && nf < 13) {
+                    fld[nf++] = strtoul(tok, nullptr, 10);
+                    tok = strtok(nullptr, " ");
+                }
+                if (nf >= 13 && (long)fld[2] == (long)pgid) {
+                    ticks += (long long)fld[11] + (long long)fld[12];
+                }
+            }
+        }
+        fclose(f);
+    }
+    closedir(dir);
+    static long long clkTck = sysconf(_SC_CLK_TCK);
+    if (clkTck <= 0) clkTck = 100;
+    return ticks * 1000 / clkTck;
+}
+
 void VideoBridge::audioMonitorFn() {
+    // 本地文件时长未知时在后台线程异步探测（避免在 JS 线程同步 popen 阻塞 UI）
+    if (actx_.durationMs <= 0 && !actx_.url.empty() && !isHttpUrl(actx_.url)) {
+        std::string probePath = actx_.url;
+        int64_t probed = probeDurationMs(probePath);
+        if (probed > 0 && actx_.pid > 0 && actx_.url == probePath && actx_.durationMs <= 0) {
+            actx_.durationMs = probed;
+            VLOG_I("异步探测到音频时长 %lldms", (long long)probed);
+        }
+    }
+
+    long long lastGrpCpuMs = -1;
+    int cpuStallTicks = 0;
+
     while (audioMonRunning_.load()) {
         usleep(300000);
-        if (actx_.pid <= 0) continue;
+        if (actx_.pid <= 0) { lastGrpCpuMs = -1; cpuStallTicks = 0; continue; }
 
-        // 方式1：进程退出检测
+        // 方式1：进程退出检测（正常结束的主判定）
         int st;
         if (waitpid(actx_.pid,&st,WNOHANG)>0) {
             VLOG_I("音频进程 pid=%d 自然结束",(int)actx_.pid);
             actx_.pid=-1; actx_.paused=false;
+            lastGrpCpuMs = -1; cpuStallTicks = 0;
             continue;
         }
 
-        // 方式2：基于时长的兜底检测
-        // sh/aplay 在歌曲结束后可能因 snd_pcm_drain 阻塞而不退出
+        // 方式2：aplay 卡死兜底（sh/aplay 可能因 snd_pcm_drain 阻塞而不退出）。
+        // 旧实现仅凭墙钟进度超过时长 +1s 就杀进程：系统高负载（如 WebSocket
+        // 重连风暴抢占 CPU）时墙钟会大幅超前于实际播放进度，导致正在播放的音乐
+        // 被误杀、前端播放器状态被重置。现在要求同时满足：
+        //   a) 墙钟进度超过时长 + max(15s, 时长的10%)，留足负载滞后余量；
+        //   b) 进程组连续 ~3s CPU 零增长，确认 ffmpeg 已退出、aplay 真卡死。
         if (actx_.durationMs > 0 && !actx_.paused) {
+            long long grpCpuMs = readAudioProcessGroupCpuMs(actx_.pid);
+            if (lastGrpCpuMs >= 0 && grpCpuMs >= 0 && grpCpuMs - lastGrpCpuMs >= 10) {
+                cpuStallTicks = 0;
+            } else {
+                cpuStallTicks += 1;
+            }
+            lastGrpCpuMs = grpCpuMs;
+
             int64_t elapsed = nowMs() - actx_.startMs - actx_.pauseAcc;
             if (actx_.pauseAt > 0) elapsed -= (nowMs() - actx_.pauseAt);
             int64_t posMs = actx_.seekMs + elapsed;
-            if (posMs >= actx_.durationMs + 1000) {
-                VLOG_I("音频播放到达时长 %lldms >= %lldms，判定结束",
+            int64_t margin = actx_.durationMs / 10;
+            if (margin < 15000) margin = 15000;
+            if (posMs >= actx_.durationMs + margin && cpuStallTicks >= 10) {
+                VLOG_I("音频播放超时且进程组 CPU 停滞 pos=%lldms dur=%lldms，判定卡死结束",
                        (long long)posMs, (long long)actx_.durationMs);
                 kill(-actx_.pid, SIGKILL);
                 waitpid(actx_.pid, nullptr, 0);
                 actx_.pid=-1; actx_.paused=false;
+                lastGrpCpuMs = -1; cpuStallTicks = 0;
             }
         }
     }
@@ -1751,10 +1924,10 @@ void VideoBridge::playAudio(JQUTIL_NS::JQFunctionInfo& info) {
     VLOG_I("playAudio: %s", path.c_str());
     stopAudioInternal();
     std::string dev=getAlsaDevice();
-    // 优先用前端传入的时长，ffprobe 仅作为本地文件的兜底
+    // 优先用前端传入的时长；未知时长交给 audioMonitorFn 在后台线程
+    // 异步 ffprobe 并回填，避免在 JS 线程同步 popen 阻塞 UI。
     int64_t durationMs = 0;
     if (info.Length() >= 2) { int64_t d=0; JS_ToInt64(ctx,&d,info[1]); if(d>0) durationMs=d; }
-    if (durationMs <= 0) durationMs = probeDurationMs(path);
     pid_t pid=fork();
     if (pid<0) { VLOG_E("playAudio fork: %s",strerror(errno)); info.GetReturnValue().Set(JS_NewBool(ctx,false)); return; }
     if (pid==0) {
@@ -2162,7 +2335,7 @@ void VideoBridge::waitForProxyClients() {
 // ============================================================
 //  本地代理 — 类方法
 // ============================================================
-bool VideoBridge::ensureProxyServer(const std::string& host, int port, int waitMs) {
+bool VideoBridge::ensureProxyServer(const std::string& host, int port) {
     {
         std::lock_guard<std::mutex> lock(proxyMutex);
         if (proxyServerRunning.load() && proxyServerReady.load() &&
@@ -2210,7 +2383,8 @@ bool VideoBridge::ensureProxyServer(const std::string& host, int port, int waitM
         close(serverFd);
     });
 
-    if (waitMs > 0) std::this_thread::sleep_for(std::chrono::milliseconds(waitMs));
+    // bind+listen 已成功即认为就绪：内核会把新连接排入 backlog，
+    // accept 循环稍晚启动不影响调用方，无需在 JS 线程 sleep 等待。
     return proxyServerReady.load();
 }
 
@@ -2289,7 +2463,7 @@ void VideoBridge::getProxyUrl(JQUTIL_NS::JQFunctionInfo& info) {
 
     bool ready = false;
     for (int port = 18180; port <= 18185; port++) {
-        if (ensureProxyServer("127.0.0.1", port, 20)) { ready = true; break; }
+        if (ensureProxyServer("127.0.0.1", port)) { ready = true; break; }
     }
     if (!ready) {
         JS_ThrowInternalError(ctx, "Failed to start local video proxy server");
@@ -2372,7 +2546,7 @@ void VideoBridge::startMediaKeyMonitor() {
 void VideoBridge::stopMediaKeyMonitor() {
     if (!mediaKeyRunning_.load()) return;
     mediaKeyRunning_.store(false);
-    
+
     if (mediaKeyWakeupFd_[1] >= 0) {
         write(mediaKeyWakeupFd_[1], "q", 1);
     }
@@ -2380,7 +2554,7 @@ void VideoBridge::stopMediaKeyMonitor() {
     if (mediaKeyThread_.joinable()) {
         mediaKeyThread_.join();
     }
-    
+
     if (mediaKeyFd_ >= 0) {
         close(mediaKeyFd_);
         mediaKeyFd_ = -1;
@@ -2414,7 +2588,7 @@ void VideoBridge::mediaKeyMonitorFn() {
             if (errno == EINTR) continue;
             break;
         }
-        
+
         if (pfd[1].revents & POLLIN) {
             // 被唤醒退出
             break;

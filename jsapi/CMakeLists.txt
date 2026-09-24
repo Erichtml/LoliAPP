@@ -57,11 +57,18 @@ if(NOT DEFINED DEPS_ROOT)
     set(DEPS_ROOT "${CMAKE_SOURCE_DIR}/lib")
 endif()
 
+# Rime 依赖（librime/boost/leveldb/marisa/opencc/yaml-cpp/miniz）静态库
+# 供 Spell 引擎内部调用 librime API
+if(NOT DEFINED RIME_DEPS_ROOT)
+    set(RIME_DEPS_ROOT "${DEPS_ROOT}/rime")
+endif()
+
 set(CMAKE_FIND_ROOT_PATH
     "${TOOLCHAIN_TARGET_DIR}/libc"
     "${TOOLCHAIN_TARGET_DIR}/sysroot"
     "${TOOLCHAIN_TARGET_DIR}"
     "${DEPS_ROOT}/lib"
+    "${RIME_DEPS_ROOT}/lib"
 )
 
 # 5. 【修复红色高亮：用系统shell的echo -e，兼容所有cmake版本，无命令报错】
@@ -107,14 +114,35 @@ else()
 endif()
 
 include_directories(${DEPS_ROOT}/include)
+include_directories(${RIME_DEPS_ROOT}/include)
 
 # 项目本地库，只在项目目录找，不碰工具链系统库
 find_library(CURL_LIBRARY curl PATHS ${DEPS_ROOT}/lib NO_DEFAULT_PATH REQUIRED)
 find_library(SQLITE_LIBRARY sqlite3 PATHS ${DEPS_ROOT}/lib NO_DEFAULT_PATH REQUIRED)
+if(DETECTED_PROCESSOR STREQUAL "aarch64")
+    find_library(RIME_LIBRARY rime PATHS ${RIME_DEPS_ROOT}/lib NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+    find_library(RIME_BOOST_REGEX_LIBRARY boost_regex PATHS ${RIME_DEPS_ROOT}/lib NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+    find_library(RIME_LEVELDB_LIBRARY leveldb PATHS ${RIME_DEPS_ROOT}/lib NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+    find_library(RIME_MARISA_LIBRARY marisa PATHS ${RIME_DEPS_ROOT}/lib NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+    find_library(RIME_OPENCC_LIBRARY opencc PATHS ${RIME_DEPS_ROOT}/lib NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+    find_library(RIME_YAML_LIBRARY yaml-cpp PATHS ${RIME_DEPS_ROOT}/lib NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+    find_library(RIME_MINIZ_LIBRARY miniz PATHS ${RIME_DEPS_ROOT}/lib NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+    find_library(RIME_GLOG_LIBRARY glog PATHS ${RIME_DEPS_ROOT}/lib NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+else()
+    set(RIME_LIBRARY "")
+    set(RIME_BOOST_REGEX_LIBRARY "")
+    set(RIME_LEVELDB_LIBRARY "")
+    set(RIME_MARISA_LIBRARY "")
+    set(RIME_OPENCC_LIBRARY "")
+    set(RIME_YAML_LIBRARY "")
+    set(RIME_MINIZ_LIBRARY "")
+    set(RIME_GLOG_LIBRARY "")
+endif()
 link_directories(${IOT_UI_SDK_PATH}/lib)
 
 message("CURL_LIBRARY: ${CURL_LIBRARY}")
 message("SQLITE_LIBRARY: ${SQLITE_LIBRARY}")
+message("RIME_LIBRARY: ${RIME_LIBRARY}")
 
 set(CMAKE_CXX_STANDARD 17)
 add_compile_options(-Wall -Werror=return-type -Wno-psabi)
@@ -139,15 +167,19 @@ set_target_properties(${MID_LIB_NAME} PROPERTIES POSITION_INDEPENDENT_CODE ON)
 # 最终动态库
 # ==============================================
 if(DETECTED_PROCESSOR STREQUAL "aarch64")
-    # x7 logging is implemented in src/loli_log.c.
-    file(GLOB_RECURSE SOURCES
-        "${JSAPI_SRC_DIR}/*.cpp"
-        "${JSAPI_SRC_DIR}/*.c"
-    )
+    file(GLOB_RECURSE SOURCES "${JSAPI_SRC_DIR}/*.cpp")
+    # RimeIme 已合并进 Spell，排除独立 RimeIme 目录避免符号冲突
+    file(GLOB_RECURSE RIME_IME_SOURCES "${JSAPI_SRC_DIR}/RimeIme/*.cpp")
+    list(REMOVE_ITEM SOURCES ${RIME_IME_SOURCES})
 else()
     # Keep base C sources out of arm builds: src_s6/Video owns the S6 log ABI.
     file(GLOB_RECURSE BASE_SOURCES "${JSAPI_BASE_DIR}/*.cpp")
     file(GLOB_RECURSE S6_SOURCES  "${JSAPI_S6_DIR}/*.cpp")
+    # s6/a6 的 deps 没有 librime 依赖，排除 RimeIme 和 Spell（含 Rime）目录
+    file(GLOB_RECURSE RIME_IME_BASE_SOURCES "${JSAPI_BASE_DIR}/RimeIme/*.cpp")
+    list(REMOVE_ITEM BASE_SOURCES ${RIME_IME_BASE_SOURCES})
+    file(GLOB_RECURSE LEGACY_SPELL_SOURCES "${JSAPI_BASE_DIR}/Spell/*.cpp")
+    list(REMOVE_ITEM BASE_SOURCES ${LEGACY_SPELL_SOURCES})
     # src_s6 同名文件覆盖 src 版本
     foreach(S6_FILE ${S6_SOURCES})
         file(RELATIVE_PATH REL_PATH "${JSAPI_S6_DIR}" "${S6_FILE}")
@@ -165,6 +197,17 @@ target_link_libraries(${LIB_NAME} PRIVATE
     ${MID_LIB_NAME}
     ${CURL_LIBRARY}
     ${SQLITE_LIBRARY}
+    ${RIME_LIBRARY}
+    ${RIME_BOOST_REGEX_LIBRARY}
+    ${RIME_LEVELDB_LIBRARY}
+    ${RIME_MARISA_LIBRARY}
+    ${RIME_OPENCC_LIBRARY}
+    ${RIME_YAML_LIBRARY}
+    ${RIME_MINIZ_LIBRARY}
+    ${RIME_GLOG_LIBRARY}
+    # <experimental/filesystem> 的实现在独立静态库里，必须排在目标文件之后才会被收录。
+    # 放进 target_link_options 会被 CMake 排到 .o 之前，静态库被整体丢弃。
+    stdc++fs
     pthread
     dl
     -Wl,-unresolved-symbols=ignore-all

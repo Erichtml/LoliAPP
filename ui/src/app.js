@@ -1,6 +1,103 @@
 import { BasePage } from './base-page.js'
 
-function getBridgeModule() {
+// ---- 拼音词库自动更新 ----
+// 启动后从服务器拉取最新词库到 /userdisk 持久分区，安装包不内嵌大词库。
+// 流程：延迟 3s（避开首屏流量）→ 下载到 .tmp → 校验大小 → 与现有文件比对
+// → 有变化则原子替换并热重载 Spell 引擎；无变化/失败则清理 .tmp 静默退出。
+const SPELL_DICT_URL = 'https://sq.loliyc.com/a/posc/spell_dict.txt'
+const SPELL_DICT_PATH = '/userdisk/loli/spell_dict.txt'
+const SPELL_DICT_TMP = SPELL_DICT_PATH + '.tmp'
+const SPELL_DICT_MIN_BYTES = 1024
+
+function pickBridgeModule(name) {
+  let bridge = null
+  try { bridge = require('bridge') } catch (err) {}
+  if (!bridge) return null
+  return bridge[name] || (bridge.default && bridge.default[name]) || null
+}
+
+// 执行瞬时 shell 命令（wc/cmp/mv/rm），优先异步避免阻塞 JS 线程
+function shellExec(Shell, cmd) {
+  if (Shell && typeof Shell.execAsync === 'function') {
+    return Shell.execAsync(cmd).then((r) => (typeof r === 'object' ? r.output : r) || '')
+  }
+  return new Promise((resolve) => {
+    let out = ''
+    try {
+      const r = Shell.exec(cmd)
+      out = (typeof r === 'object' ? r.output : r) || ''
+    } catch (err) {}
+    resolve(out)
+  })
+}
+
+function installSpellDict(Shell, Spell) {
+  const exec = (cmd) => shellExec(Shell, cmd)
+  const cleanup = () => exec('rm -f "' + SPELL_DICT_TMP + '"').catch(() => {})
+  return exec('wc -c < "' + SPELL_DICT_TMP + '"')
+    .then((out) => {
+      const size = parseInt(String(out).trim(), 10)
+      if (!size || size < SPELL_DICT_MIN_BYTES) return cleanup()
+      // 内容未变化则跳过安装（避免无谓的热重载）
+      return exec('cmp -s "' + SPELL_DICT_TMP + '" "' + SPELL_DICT_PATH + '" && echo SAME')
+        .then((same) => {
+          if (String(same).indexOf('SAME') !== -1) return cleanup()
+          return exec('mkdir -p /userdisk/loli')
+            .then(() => exec('mv -f "' + SPELL_DICT_TMP + '" "' + SPELL_DICT_PATH + '"'))
+            .then(() => {
+              // 引擎可能已用内嵌词库初始化（用户先打开了键盘），换库后热重载
+              try { if (Spell && typeof Spell.reload === 'function') Spell.reload() } catch (err) {}
+            })
+        })
+    })
+    .catch(() => cleanup())
+}
+
+function downloadSpellDictViaFetch(Fetch, Shell, Spell) {
+  let handle = null
+  try { handle = Fetch.downloadFile(SPELL_DICT_URL, SPELL_DICT_TMP, { timeout: 120, verifySSL: false }) } catch (err) { return }
+  if (!handle || typeof handle.poll !== 'function') return
+  let ticks = 0
+  const timer = setInterval(() => {
+    ticks++
+    let events = []
+    try { events = handle.poll() || [] } catch (err) { events = [{ type: 'error' }] }
+    let done = false
+    let hasErr = false
+    for (let i = 0; i < events.length; i++) {
+      const ev = events[i] || {}
+      if (ev.type === 'done') done = true
+      else if (ev.type === 'error') { done = true; hasErr = true }
+    }
+    if (!done && ticks < 240) return // 500ms * 240 = 120s 兜底
+    clearInterval(timer)
+    if (hasErr) { shellExec(Shell, 'rm -f "' + SPELL_DICT_TMP + '"').catch(() => {}); return }
+    installSpellDict(Shell, Spell)
+  }, 500)
+}
+
+// 无 downloadFile 时用 curl 兜底（与 update.vue 的下载方式一致）
+function downloadSpellDictViaCurl(Shell, Spell) {
+  shellExec(Shell, 'curl -k -L --max-time 110 -o "' + SPELL_DICT_TMP + '" "' + SPELL_DICT_URL + '"')
+    .then(() => installSpellDict(Shell, Spell))
+    .catch(() => {})
+}
+
+function startSpellDictAutoUpdate() {
+  const Fetch = pickBridgeModule('Fetch')
+  const Shell = pickBridgeModule('Shell')
+  const Spell = pickBridgeModule('Spell')
+  const launch = () => {
+    try {
+      if (Fetch && typeof Fetch.downloadFile === 'function') downloadSpellDictViaFetch(Fetch, Shell, Spell)
+      else if (Shell) downloadSpellDictViaCurl(Shell, Spell)
+    } catch (err) {}
+  }
+  if (typeof setTimeout === 'function') setTimeout(launch, 3000)
+  else launch()
+}
+
+function releaseNativeBridgeResources() {
   let bridge = null
   try { bridge = require('bridge') } catch (err) {}
   return bridge
@@ -64,15 +161,9 @@ class App extends $falcon.App {
     // 如页面未指定js,直接指向.vue文件,页面创建时会默认创建该类的实例
     $falcon.useDefaultBasePageClass(BasePage)
 
-    const originalNavTo = $falcon.navTo.bind($falcon)
-    $falcon.navTo = function (pageKey, navOptions) {
-      const nextOptions = navOptions || {}
-      nextOptions._pageKey = String(pageKey)
-      return originalNavTo(pageKey, nextOptions)
-    }
-
-    const initialPageKey = options && (options._pageKey || options.pageKey)
-    setPageIdentity(initialPageKey || 'index')
+    // 后台静默更新本地拼音词库（fire-and-forget，不阻塞启动）
+    startSpellDictAutoUpdate()
+    // Rime 万象词库下载入口已移至 keyboard.vue（进入键盘页时按需下载并显示进度）
   }
 
   /**

@@ -2,6 +2,7 @@
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <sys/sysinfo.h>
+#include <sys/resource.h>
 #include <sys/wait.h>
 #include <dirent.h>
 #include <unistd.h>
@@ -626,6 +627,9 @@ void FilesBridge::getFileIndexStatusAsync(JQUTIL_NS::JQAsyncInfo &info) {
 }
 
 void FilesBridge::buildFileIndexAsync(JQUTIL_NS::JQAsyncInfo &info) {
+    // 全盘扫描+sqlite 写入是重 CPU/IO：降优先级（对齐 Spell 初始化的做法），
+    // 建索引期间不拖慢音频与渲染
+    ::setpriority(PRIO_PROCESS, 0, 10);
     std::lock_guard<std::mutex> lock(fileIndexBuildMutex());
     const int64_t startedElapsedAt = fileIndexElapsedMs();
 

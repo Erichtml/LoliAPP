@@ -4,8 +4,9 @@
       <!-- 目录窗口竖栏 -->
       <div class="dirbar">
         <div class="dirbar-top">
-          <div class="dirbar-btn" @click="cloneActiveDirWindow"><text class="dirbar-btn-txt">新</text></div>
-          <div class="dirbar-btn" @click="closeActiveDirWindow"><text class="dirbar-btn-txt">关</text></div>
+          <div class="dirbar-btn" @click="toggleMainTab"><text class="dirbar-btn-txt">{{ currentTab === 'search' ? '文件' : '搜索' }}</text></div>
+          <div class="dirbar-btn" @click="cloneActiveDirWindow"><text class="dirbar-btn-txt">新建窗口</text></div>
+          <div class="dirbar-btn" @click="closeActiveDirWindow"><text class="dirbar-btn-txt">关闭此页</text></div>
         </div>
         <scroller class="dirbar-list">
           <div v-for="w in dirWindows" :key="w.id"
@@ -18,7 +19,7 @@
       </div>
 
       <!-- 左侧列表区 -->
-      <div class="file-list-area">
+      <div v-show="currentTab === 'files'" class="file-list-area">
         <div class="list-header">
           <div class="path-box" @click="editCurrentPath">
             <text class="path-txt">{{ currentPath }}</text>
@@ -31,6 +32,7 @@
 
         <scroller class="file-scroller">
           <div v-for="(item, index) in fileList" :key="index"
+               :ref="'fileItem' + index"
                :class="['file-item', selectedFile === item ? 'file-selected' : '']"
                @click="onFileClick(item)">
             <div :class="['type-tag', 'tag-' + item.type]">
@@ -43,8 +45,8 @@
         </scroller>
       </div>
 
-      <!-- 右侧操作区 (整体可滚动，避免矮屏遮挡按钮) -->
-      <div class="file-action-shell">
+      <!-- 右侧操作区 (整体可滚动，避免矮屏遮挡按钮；搜索页占满余宽时隐藏) -->
+      <div v-show="currentTab === 'files'" class="file-action-shell">
         <scroller class="file-action-area" scroll-y="true">
           <div class="file-action-inner">
             <div v-if="selectedFile" class="action-content">
@@ -90,6 +92,110 @@
           <div class="square-btn" @click="openFileSearch"><text class="sq-text">搜索</text></div>
         </div>
       </div>
+
+      <!-- 搜索页 -->
+      <div v-show="currentTab === 'search'" class="panel-search">
+        <scroller class="search-page-scroller" scroll-y="true" scroll-direction="vertical" show-scrollbar="true">
+          <div class="search-page-content">
+            <div class="search-toolbar">
+              <div class="search-query-box" @click="editSearchQuery">
+                <text :class="['search-query-text', searchQuery ? 'search-query-active' : '']">{{ searchQuery || '输入文件名或路径关键词' }}</text>
+              </div>
+              <div :class="['mini-btn', searchBusy || !hasUsableIndex ? 'btn-disabled' : 'highlight-btn']" @click="runFileSearch">
+                <text :class="['mini-btn-txt', searchBusy || !hasUsableIndex ? 'text-disabled' : 'highlight-txt']">{{ searchBusy ? '搜索中' : '搜索' }}</text>
+              </div>
+            </div>
+
+            <div class="search-section-label"><text class="search-section-title">搜索范围</text></div>
+            <div class="search-segment-row">
+              <div v-for="scope in searchScopeOptions" :key="scope.id"
+                   :class="['search-segment', searchScope === scope.id ? 'search-segment-active' : '']"
+                   @click="selectSearchScope(scope.id)">
+                <text :class="['search-segment-text', searchScope === scope.id ? 'search-segment-text-active' : '']">{{ scope.label }}</text>
+              </div>
+            </div>
+            <div v-if="searchScope === 'custom'" class="search-custom-row">
+              <div class="search-custom-path" @click="editCustomSearchRoot">
+                <text class="search-custom-path-text">{{ customSearchRoot || '输入绝对路径' }}</text>
+              </div>
+            </div>
+
+            <div class="search-section-label search-section-label-tight"><text class="search-section-title">结果类型</text></div>
+            <div class="search-segment-row search-type-row">
+              <div v-for="filter in searchTypeOptions" :key="filter.id"
+                   :class="['search-segment', searchType === filter.id ? 'search-segment-active' : '']"
+                   @click="searchType = filter.id">
+                <text :class="['search-segment-text', searchType === filter.id ? 'search-segment-text-active' : '']">{{ filter.label }}</text>
+              </div>
+            </div>
+
+            <div class="search-section-label search-section-label-tight"><text class="search-section-title">大小筛选</text></div>
+            <div class="search-segment-row search-size-row">
+              <div v-for="filter in searchSizeOptions" :key="filter.id"
+                   :class="['search-segment', searchSizeMode === filter.id ? 'search-segment-active' : '']"
+                   @click="selectSearchSize(filter.id)">
+                <text :class="['search-segment-text', searchSizeMode === filter.id ? 'search-segment-text-active' : '']">{{ filter.label }}</text>
+              </div>
+            </div>
+            <div v-if="searchSizeMode === 'custom'" class="search-custom-row search-size-custom-row">
+              <div class="search-custom-path search-size-input" @click="editSearchMinSize">
+                <text class="search-custom-path-text">最小 {{ searchMinSizeText || '不限' }}</text>
+              </div>
+              <div class="search-custom-path search-size-input" @click="editSearchMaxSize">
+                <text class="search-custom-path-text">最大 {{ searchMaxSizeText || '不限' }}</text>
+              </div>
+            </div>
+
+            <div class="search-index-row">
+              <div class="search-index-copy">
+                <text class="search-index-title">{{ indexStatusLabel }}</text>
+                <text class="search-index-subtitle">{{ indexStatusDetail }}</text>
+              </div>
+              <div :class="['mini-btn', indexBusy ? 'btn-disabled' : 'highlight-btn']" @click="buildFileIndex">
+                <text :class="['mini-btn-txt', indexBusy ? 'text-disabled' : 'highlight-txt']">{{ indexBusy ? '建立中' : '建立索引' }}</text>
+              </div>
+            </div>
+
+            <div v-if="searchMessage" class="search-message-row"><text class="search-message-text">{{ searchMessage }}</text></div>
+
+            <div v-if="searchMultiSelectMode" class="search-bulk-row">
+              <div :class="['mini-btn', searchSelectableCount ? 'highlight-btn' : 'btn-disabled']" @click="toggleSearchSelectAll">
+                <text :class="['mini-btn-txt', searchSelectableCount ? 'highlight-txt' : 'text-disabled']">{{ allSearchResultsSelected ? '取消全选' : '全选文件' }}</text>
+              </div>
+              <text class="search-selected-count">已选 {{ selectedSearchPaths.length }} 项</text>
+              <div :class="['mini-btn', selectedSearchPaths.length ? 'search-uninstall-btn' : 'btn-disabled']" @click="openSearchUninstallModal">
+                <text :class="['mini-btn-txt', selectedSearchPaths.length ? 'search-uninstall-txt' : 'text-disabled']">卸载所选</text>
+              </div>
+              <div class="mini-btn" @click="exitSearchMultiSelectMode"><text class="mini-btn-txt">退出多选</text></div>
+            </div>
+
+            <div class="search-results-list">
+              <div v-for="(item, index) in searchResults" :key="item.path || index"
+                   :class="['search-result-row', isSearchResultSelected(item) ? 'search-result-selected' : '']"
+                   @click="onSearchResultClick(item)"
+                   @touchstart="startSearchLongPress(item, $event)"
+                   @touchmove="handleSearchLongPressMove"
+                   @touchend="finishSearchLongPress"
+                   @touchcancel="cancelSearchLongPress">
+                <div v-if="searchMultiSelectMode && !item.isDir" class="search-select-box" @click.stop="toggleSearchResultSelection(item)">
+                  <text :class="['search-select-text', isSearchResultSelected(item) ? 'search-select-active' : '']">{{ isSearchResultSelected(item) ? '✓' : '○' }}</text>
+                </div>
+                <div :class="['type-tag', item.isDir ? 'tag-folder' : 'tag-file']">
+                  <text class="tag-txt">{{ item.isDir ? '目录' : '文件' }}</text>
+                </div>
+                <div class="search-result-copy">
+                  <text class="search-result-name">{{ item.name }}</text>
+                  <text class="search-result-path">{{ item.parentPath }}</text>
+                </div>
+                <text class="file-size search-result-size">{{ item.size }}</text>
+              </div>
+              <div v-if="!searchBusy && searchQuery && hasUsableIndex && searchResults.length === 0" class="search-empty-row">
+                <text class="search-empty-text">未找到匹配项</text>
+              </div>
+            </div>
+          </div>
+        </scroller>
+      </div>
     </div>
 
     <div v-if="showDeleteModal" class="confirm-mask">
@@ -99,6 +205,34 @@
         <div class="confirm-actions">
           <div class="confirm-btn" @click="cancelDeleteModal"><text class="confirm-btn-text">取消</text></div>
           <div class="confirm-btn confirm-btn-danger" @click="confirmDeleteModal"><text class="confirm-btn-text confirm-btn-danger-text">删除</text></div>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="showSearchActionModal" class="search-action-mask" @click="closeSearchActionModal">
+      <div class="search-action-box">
+        <text class="search-action-title">{{ searchActionItem ? searchActionItem.name : '' }}</text>
+        <div class="search-action-btn" @click.stop="performSearchResultAction(searchActionItem && searchActionItem.isDir ? 'enter' : 'locate')">
+          <text class="search-action-text">{{ searchActionItem && searchActionItem.isDir ? '进入目录' : '定位到所在目录' }}</text>
+        </div>
+        <div v-if="!searchActionItem || !searchActionItem.isDir" class="search-action-btn" @click.stop="performSearchResultAction('open')">
+          <text class="search-action-text">打开文件</text>
+        </div>
+        <div class="search-action-btn" @click.stop="closeSearchActionModal">
+          <text class="search-action-text">取消</text>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="showSearchUninstallModal" class="search-action-mask" @click="closeSearchUninstallModal">
+      <div class="search-action-box search-uninstall-box">
+        <text class="search-action-title">卸载确认</text>
+        <text class="search-action-message">将先卸载可识别的 AMR 应用，再删除所选文件。确认继续吗？</text>
+        <div class="search-action-btn search-uninstall-btn" @click.stop="confirmSearchUninstall">
+          <text class="search-action-text search-uninstall-txt">卸载并删除</text>
+        </div>
+        <div class="search-action-btn" @click.stop="closeSearchUninstallModal">
+          <text class="search-action-text">取消</text>
         </div>
       </div>
     </div>
@@ -119,6 +253,38 @@ export default {
       currentPath: '/userdisk/data',
       initialPath: '',
       selectedFile: null,
+      currentTab: 'files',
+
+      searchQuery: '',
+      searchScope: 'current',
+      customSearchRoot: '',
+      searchType: 'all',
+      searchResults: [],
+      searchMatchedCount: 0,
+      searchTruncated: false,
+      searchElapsedMs: 0,
+      searchMessage: '',
+      searchSizeMode: 'all',
+      searchMinSizeText: '',
+      searchMaxSizeText: '',
+      selectedSearchPaths: [],
+      searchMultiSelectMode: false,
+      searchLongPressTimer: null,
+      searchLongPressStartX: null,
+      searchLongPressStartY: null,
+      searchLongPressActivated: false,
+      searchSuppressClickUntil: 0,
+      searchUninstallBusy: false,
+      searchBusy: false,
+      indexBusy: false,
+      indexStatus: { status: 'missing', entryCount: 0, builtAt: 0, buildDurationMs: 0 },
+      indexStatusLoaded: false,
+      indexPrompted: false,
+      searchChangeSeq: 0,
+      indexedChangeSeq: 0,
+      showSearchActionModal: false,
+      searchActionItem: null,
+      showSearchUninstallModal: false,
 
       dirWindows: [],
       activeDirId: null,
@@ -132,12 +298,77 @@ export default {
     }
   },
   computed: {
-    canPaste() { return !!(this.clipboard && this.clipboard.path && this.clipboard.name); }
+    canPaste() { return !!(this.clipboard && this.clipboard.path && this.clipboard.name); },
+    searchScopeOptions() {
+      return [
+        { id: 'current', label: '当前目录' },
+        { id: 'userdisk', label: '用户存储' },
+        { id: 'root', label: '全系统' },
+        { id: 'custom', label: '自定义' }
+      ];
+    },
+    searchTypeOptions() {
+      return [
+        { id: 'all', label: '全部' },
+        { id: 'file', label: '文件' },
+        { id: 'directory', label: '文件夹' }
+      ];
+    },
+    searchSizeOptions() {
+      return [
+        { id: 'all', label: '全部大小' },
+        { id: '1mb', label: '≥1 MB' },
+        { id: '10mb', label: '≥10 MB' },
+        { id: '100mb', label: '≥100 MB' },
+        { id: 'custom', label: '自定义' }
+      ];
+    },
+    searchSizeBounds() {
+      const presets = { all: 0, '1mb': 1024 * 1024, '10mb': 10 * 1024 * 1024, '100mb': 100 * 1024 * 1024 };
+      if (this.searchSizeMode !== 'custom') return { min: presets[this.searchSizeMode] || 0, max: -1, invalid: false };
+      const min = this.parseSizeInput(this.searchMinSizeText);
+      const max = this.parseSizeInput(this.searchMaxSizeText);
+      const hasMin = String(this.searchMinSizeText || '').trim() !== '';
+      const hasMax = String(this.searchMaxSizeText || '').trim() !== '';
+      return {
+        min: hasMin ? min : 0,
+        max: hasMax ? max : -1,
+        invalid: (hasMin && min === null) || (hasMax && max === null) || (hasMin && hasMax && min !== null && max !== null && min > max)
+      };
+    },
+    searchSelectableCount() {
+      return (this.searchResults || []).filter((item) => item && !item.isDir).length;
+    },
+    allSearchResultsSelected() {
+      return this.searchSelectableCount > 0 && this.selectedSearchPaths.length === this.searchSelectableCount;
+    },
+    hasUsableIndex() {
+      return this.indexStatus && this.indexStatus.status === 'ready';
+    },
+    indexIsStale() {
+      return this.searchChangeSeq !== this.indexedChangeSeq;
+    },
+    indexStatusLabel() {
+      if (this.indexBusy) return '正在建立文件索引';
+      if (!this.hasUsableIndex) return this.indexStatus.status === 'incompatible' ? '索引版本不兼容' : '尚未建立索引';
+      return this.indexIsStale ? '索引可能已过期' : '索引已就绪';
+    },
+    indexStatusDetail() {
+      if (this.indexBusy) return '首次建立会扫描全盘文件，请稍候';
+      if (!this.hasUsableIndex) return '建立索引后才能开始搜索';
+      const count = this.indexStatus.entryCount || 0;
+      const duration = this.indexStatus.buildDurationMs ? `，建立耗时 ${this.indexStatus.buildDurationMs} ms` : '';
+      const time = this.indexStatus.builtAt ? `，建立于 ${this.formatIndexTime(this.indexStatus.builtAt)}` : '';
+      return `${count} 项${duration}${time}` + (this.indexIsStale ? '，建议重新建立' : '');
+    }
   },
   mounted() {
     this.applyInitialPathOptions();
     try { this.modal = weex.requireModule('modal'); } catch(e) {}
     setTimeout(() => { this.initBridge(); }, 500);
+  },
+  beforeDestroy() {
+    this.cancelSearchLongPress();
   },
   onNewOptions(options) {
     this.applyInitialPathOptions(options);
@@ -150,6 +381,8 @@ export default {
       this.currentPath = this.initialPath;
       if (this.filesBridge) {
         this.initDirWindows();
+        this.currentPath = this.initialPath;
+        this.syncActiveDirPath();
         this.refreshFiles();
       }
     },
@@ -185,6 +418,10 @@ export default {
             this.loadLastPath();
             if (this.initialPath) this.currentPath = this.initialPath;
             this.initDirWindows();
+            if (this.initialPath) {
+              this.currentPath = this.initialPath;
+              this.syncActiveDirPath();
+            }
             this.refreshFiles();
           }
         }
@@ -317,7 +554,7 @@ export default {
       this.refreshFiles();
     },
 
-    refreshFiles() {
+    refreshFiles(selectName) {
       if (!this.filesBridge || !this.filesBridge.listFiles) return;
       try {
         const list = this.filesBridge.listFiles(this.currentPath);
@@ -325,7 +562,40 @@ export default {
         this.selectedFile = null;
         this.saveLastPath(); // 每次刷新目录时保存
         this.syncActiveDirPath();
+        // 搜索"定位到所在目录"带目标文件名进来：列表刷新后选中并滚动到该项
+        if (selectName) this.selectFileByName(selectName);
       } catch(e) {}
+    },
+    selectFileByName(name) {
+      const target = String(name || '');
+      if (!target) return;
+      const list = this.fileList || [];
+      let hit = null;
+      for (let i = 0; i < list.length; i++) {
+        if (list[i] && String(list[i].name || '') === target) { hit = list[i]; break; }
+      }
+      if (!hit) {
+        this.toast('已定位到所在目录，未找到 ' + target);
+        return;
+      }
+      this.selectedFile = hit;
+      this.scrollFileListToItem(hit);
+    },
+    scrollFileListToItem(item) {
+      const index = (this.fileList || []).indexOf(item);
+      if (index < 0) return;
+      const self = this;
+      const run = () => {
+        try {
+          const ref = self.$refs['fileItem' + index];
+          const el = Array.isArray(ref) ? ref[0] : ref;
+          if (el && self.$page && self.$page.$dom && self.$page.$dom.scrollToElement) {
+            self.$page.$dom.scrollToElement(el, { offset: -60 });
+          }
+        } catch (e) {}
+      };
+      if (typeof this.$nextTick === 'function') this.$nextTick(() => { setTimeout(run, 50); });
+      else setTimeout(run, 50);
     },
 
     navRoot() { this.currentPath = "/"; this.refreshFiles(); },
@@ -412,7 +682,11 @@ export default {
     openWithReader(file) {
       if (!file) return;
       const fullPath = (this.currentPath === '/' ? '' : this.currentPath) + '/' + file.name;
-      $falcon.navTo('tools_reader', { path: fullPath, title: file.name || '' });
+      $falcon.navTo('tools_reader', {
+        path: fullPath,
+        title: file.name || '',
+        initialPath: this.currentPath,
+      });
     },
     canOpenFile(file) {
       if (!file) return false;
@@ -435,11 +709,18 @@ export default {
         this.enterDir(file.name);
       } else {
         const fullPath = (this.currentPath === '/' ? '' : this.currentPath) + '/' + file.name;
-        if (this.isVideoFile(file.name)) this.openVideoPlayer(fullPath, file.name);
-        else if (this.isAudioFile(file.name)) this.openAudioPlayer(fullPath, file.name);
-        else if (this.isImageFile(file.name)) this.openImageViewer(fullPath, file.name);
-        else if (file.type === 'text' || file.name.toLowerCase().endsWith('.txt')) $falcon.navTo('tools_reader', { path: fullPath, title: file.name || '' });
-        else this.toast('当前文件类型没有专用打开方式');
+        if (this.isVideoFile(file.name)) this.openVideoPlayer(fullPath);
+        else if (file.name.toLowerCase().endsWith('.txt')) {
+          $falcon.navTo('tools_reader', {
+            path: fullPath,
+            title: file.name || '',
+            initialPath: this.currentPath,
+          });
+        }
+        else if (this.filesBridge && this.filesBridge.openFile) {
+          this.toast("正在打开: " + file.name);
+          this.filesBridge.openFile(fullPath);
+        }
       }
     },
     
@@ -476,10 +757,462 @@ export default {
         this.toast('Shell 模块不可用');
       }
     },
-    openVideoPlayer(videoPath, title) { $falcon.navTo('tools_video', { path: videoPath, title: title || '' }); },
-    openAudioPlayer(audioPath, title) { $falcon.navTo('tools_audio', { path: audioPath, title: title || '' }); },
-    openImageViewer(imagePath, title) { $falcon.navTo('tools_image', { path: imagePath, title: title || '' }); },
-    openFileSearch() { $falcon.navTo('tools_files_legacy', { initialTab: 'search' }); },
+    openVideoPlayer(videoPath) { $falcon.navTo('tools_video', { path: videoPath }); },
+    openFileSearch() {
+      this.currentTab = 'search';
+      this.enterSearchTab();
+    },
+    toggleMainTab() {
+      this.switchTab(this.currentTab === 'search' ? 'files' : 'search');
+    },
+    switchTab(tab) {
+      if (tab !== 'files' && tab !== 'search') return;
+      this.currentTab = tab;
+      if (tab === 'search') this.enterSearchTab();
+      if (tab === 'files') this.refreshFiles();
+    },
+    loadSearchState() {
+      if (!this.Dbase) return;
+      try { this.indexPrompted = this.Dbase.read('files_search_index_prompted_v1') === true; } catch(e) {}
+      try { this.searchChangeSeq = Number(this.Dbase.read('files_search_change_seq_v1')) || 0; } catch(e) {}
+      try { this.indexedChangeSeq = Number(this.Dbase.read('files_search_indexed_seq_v1')) || 0; } catch(e) {}
+    },
+    saveSearchState() {
+      if (!this.Dbase) return;
+      try { this.Dbase.write('files_search_index_prompted_v1', !!this.indexPrompted); } catch(e) {}
+      try { this.Dbase.write('files_search_change_seq_v1', this.searchChangeSeq); } catch(e) {}
+      try { this.Dbase.write('files_search_indexed_seq_v1', this.indexedChangeSeq); } catch(e) {}
+    },
+    markSearchIndexStale() {
+      this.searchChangeSeq += 1;
+      this.saveSearchState();
+    },
+    formatIndexTime(value) {
+      const date = new Date(Number(value) || 0);
+      if (!date || isNaN(date.getTime())) return '未知时间';
+      const pad = (v) => String(v).padStart(2, '0');
+      return `${date.getMonth() + 1}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    },
+    refreshFileIndexStatus(showPrompt) {
+      if (!this.filesBridge || !this.filesBridge.getFileIndexStatusAsync) {
+        this.indexStatusLoaded = true;
+        this.indexStatus = { status: 'missing', entryCount: 0, builtAt: 0, buildDurationMs: 0 };
+        return Promise.resolve();
+      }
+      return this.filesBridge.getFileIndexStatusAsync().then((status) => {
+        this.indexStatus = status || { status: 'missing', entryCount: 0, builtAt: 0, buildDurationMs: 0 };
+        this.indexStatusLoaded = true;
+        if (showPrompt && !this.hasUsableIndex && !this.indexPrompted) this.promptBuildFileIndex();
+      }).catch((error) => {
+        this.indexStatusLoaded = true;
+        this.searchMessage = '无法读取索引状态: ' + (error && error.message ? error.message : String(error));
+      });
+    },
+    enterSearchTab() {
+      this.loadSearchState();
+      if (!this.indexStatusLoaded) this.refreshFileIndexStatus(true);
+    },
+    promptBuildFileIndex() {
+      this.indexPrompted = true;
+      this.saveSearchState();
+      const startBuild = () => this.buildFileIndex();
+      if (this.modal && this.modal.confirm) {
+        this.modal.confirm({
+          message: '建立文件索引后才能搜索。首次建立会扫描全盘文件，之后搜索会更快。现在建立吗？',
+          okTitle: '建立索引',
+          cancelTitle: '暂不建立'
+        }, (result) => {
+          if (result === '建立索引' || result === 'OK' || result === 'ok' || result === true) startBuild();
+        });
+      } else {
+        this.searchMessage = '请点击“建立索引”开始全盘索引';
+      }
+    },
+    buildFileIndex() {
+      if (this.indexBusy) return;
+      if (!this.filesBridge || !this.filesBridge.buildFileIndexAsync) {
+        this.searchMessage = '当前原生组件不支持文件索引';
+        return;
+      }
+      this.indexBusy = true;
+      this.searchMessage = '正在建立索引，请稍候...';
+      const buildChangeSeq = this.searchChangeSeq;
+      this.filesBridge.buildFileIndexAsync().then((status) => {
+        this.indexStatus = status || { status: 'ready', entryCount: 0 };
+        this.indexStatusLoaded = true;
+        this.indexedChangeSeq = buildChangeSeq;
+        this.searchResults = [];
+        this.searchMatchedCount = 0;
+        this.searchTruncated = false;
+        this.saveSearchState();
+        this.searchMessage = `索引建立完成，共 ${this.indexStatus.entryCount || 0} 项`;
+      }).catch((error) => {
+        this.searchMessage = '索引建立失败: ' + (error && error.message ? error.message : String(error));
+        this.refreshFileIndexStatus(false);
+      }).finally(() => { this.indexBusy = false; });
+    },
+    selectSearchScope(scope) {
+      this.searchScope = scope;
+      if (scope === 'custom' && !this.customSearchRoot) this.customSearchRoot = this.currentPath;
+    },
+    editSearchQuery() {
+      openKeyboard(this.searchQuery).then((input) => {
+        const next = String(input || '').trim();
+        // 空输入 = 取消编辑：保留旧关键词，避免误清后还要重敲
+        if (!next) return;
+        this.searchQuery = next;
+        this.runFileSearch();
+      }).catch(() => {});
+    },
+    editCustomSearchRoot() {
+      openKeyboard(this.customSearchRoot || this.currentPath).then((input) => {
+        const next = String(input || '').trim();
+        // 空输入 = 取消：保留旧路径（清空会回落 / 变全盘搜索）
+        if (!next) return;
+        this.customSearchRoot = next;
+      }).catch(() => {});
+    },
+    parseSizeInput(value) {
+      const raw = String(value || '').trim().toUpperCase().replace(/,/g, '');
+      if (!raw) return null;
+      const match = raw.match(/^([0-9]+(?:\.[0-9]+)?)\s*(B|KB|MB|GB|TB)?$/);
+      if (!match) return null;
+      const units = { B: 1, KB: 1024, MB: 1024 * 1024, GB: 1024 * 1024 * 1024, TB: 1024 * 1024 * 1024 * 1024 };
+      return Math.round(Number(match[1]) * (units[match[2] || 'B'] || 1));
+    },
+    selectSearchSize(mode) {
+      this.searchSizeMode = mode;
+      if (mode === 'custom' && !this.searchMinSizeText && !this.searchMaxSizeText) this.editSearchMinSize();
+    },
+    editSearchMinSize() {
+      openKeyboard(this.searchMinSizeText).then((input) => {
+        this.searchMinSizeText = String(input || '').trim();
+      }).catch(() => {});
+    },
+    editSearchMaxSize() {
+      openKeyboard(this.searchMaxSizeText).then((input) => {
+        this.searchMaxSizeText = String(input || '').trim();
+      }).catch(() => {});
+    },
+    searchRootPath() {
+      if (this.searchScope === 'root') return '/';
+      if (this.searchScope === 'userdisk') return '/userdisk';
+      if (this.searchScope === 'custom') return this.normalizePath(this.customSearchRoot);
+      return this.normalizePath(this.currentPath);
+    },
+    runFileSearch() {
+      if (this.searchBusy) return;
+      if (!this.filesBridge || !this.filesBridge.searchFileIndexAsync) {
+        this.searchMessage = '当前原生组件不支持索引搜索';
+        return;
+      }
+      if (!this.hasUsableIndex) {
+        this.searchMessage = '请先建立索引';
+        return;
+      }
+      const query = String(this.searchQuery || '').trim();
+      if (!query) {
+        this.searchMessage = '请输入文件名或路径关键词';
+        return;
+      }
+      const sizeBounds = this.searchSizeBounds;
+      if (sizeBounds.invalid) {
+        this.searchMessage = '大小范围无效，请输入数字或 KB、MB、GB';
+        return;
+      }
+      if (this.searchScope === 'custom' && String(this.customSearchRoot || '').trim().charAt(0) !== '/') {
+        this.searchMessage = '自定义目录必须是绝对路径';
+        return;
+      }
+      const root = this.searchRootPath();
+      if (!root || root[0] !== '/') {
+        this.searchMessage = '搜索目录必须是绝对路径';
+        return;
+      }
+      this.searchBusy = true;
+      this.searchMessage = '';
+      this.selectedSearchPaths = [];
+      this.searchMultiSelectMode = false;
+      this.cancelSearchLongPress();
+      const startedAt = Date.now();
+      this.filesBridge.searchFileIndexAsync({ query, root, type: this.searchType, maxResults: 500, minSizeBytes: sizeBounds.min, maxSizeBytes: sizeBounds.max }).then((response) => {
+        this.searchResults = response && Array.isArray(response.results) ? response.results : [];
+        this.searchMatchedCount = response && Number(response.matchedCount) || 0;
+        this.searchTruncated = !!(response && response.truncated);
+        const elapsed = response && Number(response.elapsedMs) || (Date.now() - startedAt);
+        this.searchElapsedMs = elapsed;
+        const staleText = this.indexIsStale ? '，索引可能已过期' : '';
+        this.searchMessage = `找到 ${this.searchMatchedCount} 项，耗时 ${elapsed} ms${staleText}` + (this.searchTruncated ? '，仅显示前 500 项' : '');
+      }).catch((error) => {
+        this.searchResults = [];
+        this.searchMatchedCount = 0;
+        this.searchMessage = '搜索失败: ' + (error && error.message ? error.message : String(error));
+      }).finally(() => { this.searchBusy = false; });
+    },
+    getSearchTouchPoint(event) {
+      const touches = event && (event.changedTouches || event.touches);
+      const touch = touches && touches.length ? touches[0] : null;
+      if (!touch) return null;
+      const x = Number(touch.pageX !== undefined ? touch.pageX : (touch.clientX !== undefined ? touch.clientX : touch.screenX));
+      const y = Number(touch.pageY !== undefined ? touch.pageY : (touch.clientY !== undefined ? touch.clientY : touch.screenY));
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+      return { x, y };
+    },
+    startSearchLongPress(item, event) {
+      this.cancelSearchLongPress();
+      if (this.searchMultiSelectMode || !item || item.isDir || !item.path) return;
+      const point = this.getSearchTouchPoint(event);
+      this.searchLongPressStartX = point ? point.x : null;
+      this.searchLongPressStartY = point ? point.y : null;
+      this.searchLongPressTimer = setTimeout(() => {
+        this.searchLongPressTimer = null;
+        this.searchMultiSelectMode = true;
+        this.selectedSearchPaths = [item.path];
+        this.searchSuppressClickUntil = Date.now() + 1000;
+        this.searchLongPressActivated = true;
+        this.toast('已进入多选模式');
+      }, 1500);
+    },
+    handleSearchLongPressMove(event) {
+      if (!this.searchLongPressTimer) return;
+      const point = this.getSearchTouchPoint(event);
+      if (!point || this.searchLongPressStartX === null || this.searchLongPressStartY === null) {
+        this.cancelSearchLongPress();
+        return;
+      }
+      const deltaX = point.x - this.searchLongPressStartX;
+      const deltaY = point.y - this.searchLongPressStartY;
+      if ((deltaX * deltaX) + (deltaY * deltaY) > 196) this.cancelSearchLongPress();
+    },
+    cancelSearchLongPress() {
+      if (this.searchLongPressTimer) clearTimeout(this.searchLongPressTimer);
+      this.searchLongPressTimer = null;
+      this.searchLongPressStartX = null;
+      this.searchLongPressStartY = null;
+      this.searchLongPressActivated = false;
+    },
+    finishSearchLongPress() {
+      // 长按已激活多选时，松手后紧跟的合成 click 要继续吞掉（按多久松都吞），
+      // 否则长按 2.5s 以上松手会把刚选中的这一行反选掉
+      if (this.searchLongPressActivated) {
+        this.searchLongPressActivated = false;
+        this.searchSuppressClickUntil = Date.now() + 800;
+      }
+      this.cancelSearchLongPress();
+    },
+    onSearchResultClick(item) {
+      if (Date.now() < this.searchSuppressClickUntil) return;
+      if (this.searchMultiSelectMode) {
+        if (!item || item.isDir) return;
+        this.toggleSearchResultSelection(item);
+        return;
+      }
+      this.openSearchResultActions(item);
+    },
+    exitSearchMultiSelectMode() {
+      this.cancelSearchLongPress();
+      this.searchMultiSelectMode = false;
+      this.selectedSearchPaths = [];
+      this.searchSuppressClickUntil = 0;
+    },
+    openSearchResultActions(item) {
+      if (!item || !item.path) return;
+      this.searchActionItem = item;
+      this.showSearchActionModal = true;
+    },
+    closeSearchActionModal() {
+      this.showSearchActionModal = false;
+      this.searchActionItem = null;
+    },
+    openSearchResult(item) {
+      if (!item || !item.path) return;
+      if (item.isDir) {
+        this.locateSearchResult(item);
+        return;
+      }
+      const name = String(item.name || '').toLowerCase();
+      if (this.isVideoFile(name)) {
+        this.openVideoPlayer(item.path, item.name);
+      } else if (item.type === 'text' || name.endsWith('.txt')) {
+        $falcon.navTo('tools_reader', {
+          path: item.path,
+          title: item.name || '',
+          initialPath: item.parentPath || this.currentPath,
+        });
+      } else if (this.filesBridge && this.filesBridge.openFile) {
+        this.toast('正在打开: ' + (item.name || item.path));
+        this.filesBridge.openFile(item.path);
+      } else {
+        this.toast('当前文件类型无法直接打开');
+      }
+    },
+    async performSearchResultAction(action) {
+      const item = this.searchActionItem;
+      this.closeSearchActionModal();
+      if (!item) return;
+      if (!(await this.searchResultExists(item))) {
+        this.toast('文件不存在，建议重建索引');
+        return;
+      }
+      if (action === 'enter' || action === 'locate') this.locateSearchResult(item);
+      else if (action === 'open') this.openSearchResult(item);
+    },
+    isSearchResultSelected(item) {
+      return !!(item && this.selectedSearchPaths.indexOf(item.path) >= 0);
+    },
+    toggleSearchResultSelection(item) {
+      if (!item || item.isDir || !item.path) return;
+      const index = this.selectedSearchPaths.indexOf(item.path);
+      if (index >= 0) this.selectedSearchPaths.splice(index, 1);
+      else this.selectedSearchPaths.push(item.path);
+    },
+    toggleSearchSelectAll() {
+      const files = (this.searchResults || []).filter((item) => item && !item.isDir && item.path);
+      if (!files.length) {
+        this.toast('当前结果没有可卸载的文件');
+        return;
+      }
+      this.selectedSearchPaths = this.allSearchResultsSelected ? [] : files.map((item) => item.path);
+    },
+    shellEscape(value) {
+      return String(value || '').replace(/["\\$`]/g, '\\$&');
+    },
+    async runSearchShellCommand(command) {
+      if (!this.shell || !this.shell.exec) return { code: -1, output: '' };
+      try {
+        const result = typeof this.shell.execAsync === 'function'
+          ? await this.shell.execAsync(command)
+          : this.shell.exec(command);
+        if (result && typeof result === 'object') {
+          return { code: Number(result.code), output: String(result.output || '') };
+        }
+        return { code: 0, output: result === undefined || result === null ? '' : String(result) };
+      } catch (e) {
+        return { code: -1, output: e && e.message ? e.message : String(e) };
+      }
+    },
+    async searchResultExists(item) {
+      if (!item || !item.path) return false;
+      if (!this.shell || !this.shell.exec) return true;
+      const quotedPath = '"' + this.shellEscape(item.path) + '"';
+      const result = await this.runSearchShellCommand('test -e ' + quotedPath + ' || test -L ' + quotedPath);
+      if (result.code < 0) return true;
+      return result.code === 0;
+    },
+    async tryUninstallAmrApp(item) {
+      if (!item || !this.isAmrFile(item.name)) return { attempted: false, success: false };
+      if (!this.shell || !this.shell.exec) return { attempted: true, success: false, reason: 'Shell unavailable' };
+      try {
+        const manifestResult = await this.runSearchShellCommand('unzip -p "' + this.shellEscape(item.path) + '" manifest.json');
+        if (manifestResult.code !== 0) return { attempted: true, success: false, reason: 'Invalid package' };
+        const manifest = JSON.parse(manifestResult.output);
+        const appid = manifest && String(manifest.appid || '').trim();
+        if (!/^[0-9]{6,20}$/.test(appid) || appid === '8001687764241341') {
+          return { attempted: true, success: false, reason: 'Protected or invalid app id' };
+        }
+        const uninstallResult = await this.runSearchShellCommand('miniapp_cli uninstall "' + this.shellEscape(appid) + '"');
+        const retMatch = uninstallResult.output.match(/"ret"\s*:\s*(-?\d+)/);
+        const success = uninstallResult.code === 0 && (!retMatch || Number(retMatch[1]) === 0);
+        return { attempted: true, success, appid, reason: success ? '' : uninstallResult.output };
+      } catch (e) {
+        return { attempted: true, success: false, reason: e && e.message ? e.message : String(e) };
+      }
+    },
+    deleteSearchTarget(item) {
+      if (!item || !item.path || !this.filesBridge || !this.filesBridge.fsAction) return false;
+      try {
+        const result = this.filesBridge.fsAction({ cmd: 'rm', path: item.path });
+        return result === true || !!(result && typeof result === 'object' && Number(result.code) === 0);
+      } catch (e) {
+        return false;
+      }
+    },
+    yieldSearchUi() {
+      return new Promise((resolve) => setTimeout(resolve, 0));
+    },
+    getSelectedSearchTargets() {
+      return (this.searchResults || []).filter((item) => item && !item.isDir && this.selectedSearchPaths.indexOf(item.path) >= 0);
+    },
+    openSearchUninstallModal() {
+      if (this.searchUninstallBusy) return;
+      const targets = this.getSelectedSearchTargets();
+      if (!targets.length) {
+        this.toast('请先选择要卸载的文件');
+        return;
+      }
+      this.showSearchUninstallModal = true;
+    },
+    closeSearchUninstallModal() {
+      this.showSearchUninstallModal = false;
+    },
+    async confirmSearchUninstall() {
+      if (this.searchUninstallBusy) return;
+      const targets = this.getSelectedSearchTargets();
+      this.showSearchUninstallModal = false;
+      if (!targets.length) return;
+      this.searchUninstallBusy = true;
+      const removedPaths = [];
+      let appCount = 0;
+      let failed = 0;
+      try {
+        for (let i = 0; i < targets.length; i++) {
+          const item = targets[i];
+          const uninstall = await this.tryUninstallAmrApp(item);
+          if (uninstall.attempted && !uninstall.success) {
+            failed += 1;
+            continue;
+          }
+          if (uninstall.success) appCount += 1;
+          if (this.deleteSearchTarget(item)) removedPaths.push(item.path);
+          else failed += 1;
+          if ((i + 1) % 8 === 0) await this.yieldSearchUi();
+        }
+
+        this.selectedSearchPaths = [];
+        this.searchMultiSelectMode = false;
+        if (removedPaths.length) {
+          this.markSearchIndexStale();
+          this.searchResults = this.searchResults.filter((item) => removedPaths.indexOf(item.path) < 0);
+          this.searchMatchedCount = Math.max(0, this.searchMatchedCount - removedPaths.length);
+        }
+
+        if (appCount || removedPaths.length) {
+          let message = appCount ? `已卸载 ${appCount} 个应用` : '';
+          if (removedPaths.length) message += `${message ? '，' : ''}已删除 ${removedPaths.length} 个文件`;
+          if (failed) message += `，${failed} 项失败`;
+          this.toast(message);
+        } else {
+          this.toast('卸载失败，安装包已保留');
+        }
+      } finally {
+        this.searchUninstallBusy = false;
+      }
+    },
+    locateSearchResult(item) {
+      if (!item || !item.path) return;
+      // 父目录优先用索引回传的 parentPath，缺失时从完整路径现推，绝不回落到 /
+      const parentFromPath = String(item.path).split('/').slice(0, -1).join('/') || '/';
+      const targetPath = this.normalizePath(item.isDir ? item.path : (item.parentPath || parentFromPath));
+      const targetName = item.isDir ? '' : String(item.name || item.path.split('/').pop() || '');
+
+      if (!Array.isArray(this.dirWindows) || this.dirWindows.length === 0) this.initDirWindows();
+      let activeIndex = this.dirWindows.findIndex((window) => window && window.id === this.activeDirId);
+      if (activeIndex < 0 && this.dirWindows.length > 0) {
+        activeIndex = 0;
+        this.activeDirId = this.dirWindows[0].id;
+      }
+      if (activeIndex < 0) {
+        const id = String(Date.now());
+        this.dirWindows = [{ id, path: targetPath }];
+        this.activeDirId = id;
+      } else {
+        this.dirWindows[activeIndex].path = targetPath;
+      }
+
+      this.currentPath = targetPath;
+      this.currentTab = 'files';
+      this.refreshFiles(targetName);
+    },
     getTagText(type) {
       const map = { 'folder':'目录', 'text':'文档', 'img':'图片', 'video':'视频', 'arm':'应用', 'file':'文件' };
       return map[type] || '文件';
@@ -507,7 +1240,7 @@ export default {
   overflow: hidden;
 }
 .dirbar {
-  width: 64px;
+  width: 96px;
   background-color: #111115;
   border-right-width: 1px;
   border-right-color: rgba(255,255,255,0.03);
@@ -516,36 +1249,40 @@ export default {
 }
 .dirbar-top { align-items: center; }
 .dirbar-btn {
-  width: 44px;
-  height: 34px;
+  width: 76px;
+  min-height: 34px;
   background-color: #1C1C22;
   border-radius: 10px;
   justify-content: center;
   align-items: center;
   margin-bottom: 8px;
+  padding-left: 4px;
+  padding-right: 4px;
 }
 .dirbar-btn:active { background-color: #2C2C30; }
-.dirbar-btn-txt { color: #EBEBF5; font-size: 12px; font-weight: bold; }
+.dirbar-btn-txt { color: #EBEBF5; font-size: 11px; font-weight: bold; lines: 1; text-align: center; }
 .dirbar-list { flex: 1; }
 .dirbar-item {
-  width: 44px;
-  height: 44px;
+  width: 76px;
+  min-height: 44px;
   border-radius: 12px;
   justify-content: center;
   align-items: center;
   margin-left: 10px;
   margin-bottom: 8px;
+  padding-left: 4px;
+  padding-right: 4px;
   background-color: #1C1C22;
   border-width: 1px;
   border-color: transparent;
 }
 .dirbar-item:active { background-color: #2C2C30; }
 .dirbar-item-active { border-color: rgba(30,206,155,0.5); background-color: rgba(30,206,155,0.08); }
-.dirbar-item-txt { color: #8E8E93; font-size: 10px; font-weight: bold; lines: 1; text-overflow: ellipsis; }
+.dirbar-item-txt { color: #8E8E93; font-size: 10px; font-weight: bold; lines: 1; text-overflow: ellipsis; text-align: center; }
 .dirbar-item-txt-active { color: #1ECE9B; }
 
 .file-list-area { 
-  flex: 1; 
+  flex: 2.2;
   border-right-width: 1px; 
   border-right-color: rgba(255,255,255,0.03); 
   padding: 12px; 
@@ -739,5 +1476,111 @@ export default {
 }
 .confirm-btn-danger-text {
   color: #FF453A;
+}
+
+/* 搜索页 */
+.panel-search {
+  flex: 1;
+  height: 100%;
+  background-color: #0B0B0E;
+  overflow: hidden;
+}
+.search-page-scroller { flex: 1; }
+.search-page-content { padding: 12px 16px 16px 16px; }
+.search-toolbar { flex-direction: row; align-items: center; margin-bottom: 12px; }
+.search-query-box { flex: 1; background-color: #1C1C22; padding: 6px 10px; border-radius: 6px; margin-right: 10px; }
+.search-query-text { color: #636366; font-size: 11px; lines: 1; text-overflow: ellipsis; }
+.search-query-active { color: #EBEBF5; }
+.search-section-label { margin-top: 4px; margin-bottom: 8px; }
+.search-section-label-tight { margin-top: 12px; }
+.search-section-title { color: #EBEBF5; font-size: 11px; font-weight: bold; }
+.search-segment-row { flex-direction: row; margin-bottom: 10px; flex-wrap: wrap; }
+.search-type-row { margin-bottom: 8px; }
+.search-size-row { margin-bottom: 8px; }
+.search-segment { background-color: #1C1C22; padding: 6px 10px; border-radius: 6px; margin-right: 8px; margin-bottom: 6px; border-width: 1px; border-color: transparent; }
+.search-segment:active { background-color: #2C2C30; }
+.search-segment-active { background-color: rgba(30,206,155,0.12); border-color: rgba(30,206,155,0.25); }
+.search-segment-text { color: #8E8E93; font-size: 11px; font-weight: bold; }
+.search-segment-text-active { color: #1ECE9B; }
+.search-custom-row { flex-direction: row; margin-bottom: 10px; }
+.search-custom-path { flex: 1; background-color: #1C1C22; padding: 6px 10px; border-radius: 6px; }
+.search-custom-path-text { color: #EBEBF5; font-size: 11px; lines: 1; text-overflow: ellipsis; font-family: monospace; }
+.search-size-custom-row { margin-top: -2px; margin-bottom: 10px; }
+.search-size-input { flex: 1; margin-right: 8px; }
+.search-size-input:last-child { margin-right: 0; }
+.search-index-row { flex-direction: row; align-items: center; background-color: #111115; padding: 10px 12px; border-radius: 8px; margin-bottom: 10px; }
+.search-index-copy { flex: 1; }
+.search-index-title { color: #EBEBF5; font-size: 11px; font-weight: bold; }
+.search-index-subtitle { color: #8E8E93; font-size: 10px; margin-top: 4px; lines: 2; text-overflow: ellipsis; }
+.search-message-row { margin-top: 2px; margin-bottom: 10px; }
+.search-message-text { color: #8E8E93; font-size: 10px; lines: 2; text-overflow: ellipsis; }
+.search-bulk-row { flex-direction: row; align-items: center; margin-bottom: 10px; }
+.search-selected-count { color: #8E8E93; font-size: 10px; margin-left: 10px; margin-right: 10px; }
+.search-results-list { }
+.search-result-row { flex-direction: row; align-items: center; padding: 8px 10px; border-radius: 8px; margin-bottom: 2px; border-width: 1px; border-color: transparent; }
+.search-result-row:active { background-color: #1C1C22; }
+.search-result-selected { background-color: rgba(30,206,155,0.08); border-color: rgba(30,206,155,0.22); }
+.search-select-box { width: 28px; height: 24px; border-radius: 4px; align-items: center; justify-content: center; background-color: #1C1C22; margin-right: 10px; }
+.search-select-text { color: #8E8E93; font-size: 14px; }
+.search-select-active { color: #1ECE9B; }
+.search-result-copy { flex: 1; }
+.search-result-name { color: #EBEBF5; font-size: 12px; lines: 1; text-overflow: ellipsis; }
+.search-result-path { color: #636366; font-size: 10px; lines: 1; text-overflow: ellipsis; margin-top: 2px; font-family: monospace; }
+.search-result-size { margin-left: 10px; }
+.search-empty-row { padding-top: 12px; padding-bottom: 12px; align-items: center; }
+.search-empty-text { color: #636366; font-size: 11px; }
+.search-action-mask {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  background-color: rgba(0,0,0,0.55);
+  align-items: center;
+  justify-content: center;
+}
+.search-action-box {
+  width: 220px;
+  background-color: #1C1C22;
+  border-radius: 12px;
+  padding: 14px;
+  border-width: 1px;
+  border-color: rgba(255,255,255,0.08);
+}
+.search-action-title {
+  color: #FFFFFF;
+  font-size: 13px;
+  font-weight: bold;
+  margin-bottom: 12px;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+.search-action-message {
+  color: #8E8E93;
+  font-size: 11px;
+  lines: 2;
+  margin-bottom: 12px;
+}
+.search-action-btn {
+  height: 34px;
+  border-radius: 8px;
+  background-color: #2C2C30;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 8px;
+}
+.search-action-text {
+  color: #EBEBF5;
+  font-size: 11px;
+  font-weight: bold;
+}
+.search-uninstall-btn {
+  background-color: rgba(255,69,58,0.16);
+}
+.search-uninstall-txt {
+  color: #FF453A;
+}
+.search-uninstall-box {
+  width: 250px;
 }
 </style>

@@ -175,6 +175,17 @@ static bool isHttpUrl(const std::string& path) {
     return (path.rfind("http://", 0) == 0 || path.rfind("https://", 0) == 0);
 }
 
+// 判断是否为 B 站 CDN 直链（需携带 Referer 防盗链头，否则返回 403）
+static bool needBiliHeader(const std::string& path) {
+    return path.find("bilivideo.com") != std::string::npos
+        || path.find("bilibili.com")  != std::string::npos
+        || path.find("akamaized.net") != std::string::npos
+        || path.find("mountaintoys.cn") != std::string::npos
+        || path.find("hdslb.com")    != std::string::npos
+        || path.find("bvc=vod")      != std::string::npos
+        || path.find("os=mcdn")      != std::string::npos;
+}
+
 static long long nowMs();
 
 static void arm_audio_child_parent_death_sig() {
@@ -357,6 +368,31 @@ struct ProxyHeaderState {
     std::vector<std::string> finalHeaders;
 };
 
+static void resetProxyResponseState(ProxyHeaderState& state) {
+    state.currentStatusLine.clear();
+    state.currentHeaders.clear();
+    state.finalStatusLine.clear();
+    state.finalHeaders.clear();
+}
+
+static bool isRetryableProxyError(CURLcode code) {
+    switch (code) {
+        case CURLE_COULDNT_RESOLVE_PROXY:
+        case CURLE_COULDNT_RESOLVE_HOST:
+        case CURLE_COULDNT_CONNECT:
+        case CURLE_OPERATION_TIMEDOUT:
+        case CURLE_SEND_ERROR:
+        case CURLE_RECV_ERROR:
+        case CURLE_GOT_NOTHING:
+        case CURLE_PARTIAL_FILE:
+        case CURLE_HTTP2:
+        case CURLE_HTTP2_STREAM:
+            return true;
+        default:
+            return false;
+    }
+}
+
 static std::string normalizeStatusLine(const std::string& rawStatusLine, long fallbackStatusCode) {
     std::string line = trimString(rawStatusLine);
     if (!line.empty() && line.rfind("HTTP/", 0) == 0) {
@@ -502,17 +538,11 @@ static void handleProxyClient(int clientFd, VideoBridge* bridge) {
         return;
     }
 
-    CURL* curl = curl_easy_init();
-    if (!curl) {
-        sendAllToSocket(clientFd, buildSimpleHttpResponse("500 Internal Server Error", "text/plain; charset=utf-8", "curl init failed"));
-        close(clientFd);
-        return;
-    }
-
     struct curl_slist* headerList = nullptr;
     for (size_t i = 0; i < target.headers.size(); i++) {
         headerList = curl_slist_append(headerList, target.headers[i].c_str());
     }
+    headerList = curl_slist_append(headerList, "Accept-Encoding: identity");
     std::map<std::string, std::string>::const_iterator rangeIter = headers.find("range");
     if (rangeIter != headers.end() && !rangeIter->second.empty()) {
         headerList = curl_slist_append(headerList, ("Range: " + rangeIter->second).c_str());
@@ -522,33 +552,74 @@ static void handleProxyClient(int clientFd, VideoBridge* bridge) {
     state.clientFd = clientFd;
     state.headOnly = headOnly;
 
-    curl_easy_setopt(curl, CURLOPT_URL, target.url.c_str());
-    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
-    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
-    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
-    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 10L);
-    curl_easy_setopt(curl, CURLOPT_TIMEOUT, 0L);
-    curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
-    curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, proxyHeaderCallback);
-    curl_easy_setopt(curl, CURLOPT_HEADERDATA, &state);
-    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, proxyWriteCallback);
-    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &state);
-    if (headOnly) curl_easy_setopt(curl, CURLOPT_NOBODY, 1L);
-    if (headerList) curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headerList);
-
-    CURLcode result = curl_easy_perform(curl);
+    CURLcode result = CURLE_FAILED_INIT;
     long statusCode = 0;
-    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &statusCode);
+    std::string errorDetail = "curl init failed";
 
-    if (result != CURLE_OK && !state.sentResponseHeaders) {
-        std::string body = std::string("proxy error: ") + curl_easy_strerror(result);
+    for (int attempt = 1; attempt <= 2; ++attempt) {
+        CURL* curl = curl_easy_init();
+        if (!curl) break;
+
+        resetProxyResponseState(state);
+        char errorBuffer[CURL_ERROR_SIZE] = {0};
+        curl_easy_setopt(curl, CURLOPT_URL, target.url.c_str());
+        curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
+        curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 10L);
+        curl_easy_setopt(curl, CURLOPT_TIMEOUT, 0L);
+        curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, 1L);
+        curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, 30L);
+        curl_easy_setopt(curl, CURLOPT_TCP_KEEPALIVE, 1L);
+        curl_easy_setopt(curl, CURLOPT_TCP_KEEPIDLE, 30L);
+        curl_easy_setopt(curl, CURLOPT_TCP_KEEPINTVL, 15L);
+        curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+        curl_easy_setopt(curl, CURLOPT_ERRORBUFFER, errorBuffer);
+        curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, proxyHeaderCallback);
+        curl_easy_setopt(curl, CURLOPT_HEADERDATA, &state);
+        curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, proxyWriteCallback);
+        curl_easy_setopt(curl, CURLOPT_WRITEDATA, &state);
+        if (headOnly) curl_easy_setopt(curl, CURLOPT_NOBODY, 1L);
+        if (headerList) curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headerList);
+        if (attempt == 2) {
+            curl_easy_setopt(curl, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
+            curl_easy_setopt(curl, CURLOPT_FRESH_CONNECT, 1L);
+        }
+
+        result = curl_easy_perform(curl);
+        statusCode = 0;
+        double connectTime = 0.0;
+        double startTransferTime = 0.0;
+        double totalTime = 0.0;
+        curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &statusCode);
+        curl_easy_getinfo(curl, CURLINFO_CONNECT_TIME, &connectTime);
+        curl_easy_getinfo(curl, CURLINFO_STARTTRANSFER_TIME, &startTransferTime);
+        curl_easy_getinfo(curl, CURLINFO_TOTAL_TIME, &totalTime);
+        errorDetail = errorBuffer[0] ? errorBuffer : curl_easy_strerror(result);
+
+        fprintf(stderr,
+            "[Video Proxy] token=%s method=%s attempt=%d curl=%d error=%s http=%ld headers=%d sendFailed=%d connect=%.3f ttfb=%.3f total=%.3f\n",
+            token.c_str(), method.c_str(), attempt, static_cast<int>(result), errorDetail.c_str(),
+            statusCode, state.sentResponseHeaders ? 1 : 0, state.sendFailed ? 1 : 0,
+            connectTime, startTransferTime, totalTime);
+
+        curl_easy_cleanup(curl);
+
+        const bool canRetry = attempt == 1 && result != CURLE_OK &&
+                              isRetryableProxyError(result) &&
+                              !state.sentResponseHeaders && !state.sendFailed;
+        if (!canRetry) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    }
+
+    if (result != CURLE_OK && !state.sentResponseHeaders && !state.sendFailed) {
+        std::string body = std::string("proxy error: ") + errorDetail;
         sendAllToSocket(clientFd, buildSimpleHttpResponse("502 Bad Gateway", "text/plain; charset=utf-8", body));
-    } else if (!state.sentResponseHeaders) {
+    } else if (!state.sentResponseHeaders && !state.sendFailed) {
         sendProxyResponseHeaders(&state, statusCode);
     }
 
     if (headerList) curl_slist_free_all(headerList);
-    curl_easy_cleanup(curl);
     close(clientFd);
 }
 
@@ -616,8 +687,17 @@ VideoBridge::~VideoBridge() {
 
 void VideoBridge::cleanup() {
     if (pipeline && GstLib::get().loaded) {
-        GstLib::get().gst_element_set_state(pipeline, GST_STATE_NULL);
-        GstLib::get().gst_object_unref(pipeline);
+        auto& gst = GstLib::get();
+        gst.gst_element_set_state(pipeline, GST_STATE_NULL);
+        // ★ 等待状态迁移真正完成再释放：否则 kmssink 的 DRM 视频平面可能未被禁用，
+        //   停止后残留最后一帧/黑帧，被后续 UI 整体重绘时透出（关详情页黑屏根因）。
+        if (gst.gst_element_get_state) {
+            GstState cur = GST_STATE_VOID_PENDING;
+            GstState pending = GST_STATE_VOID_PENDING;
+            gst.gst_element_get_state(pipeline, &cur, &pending, 1LL * GST_SECOND);
+            printf("[Video] pipeline stopped, state=%d pending=%d\n", (int)cur, (int)pending);
+        }
+        gst.gst_object_unref(pipeline);
         pipeline = nullptr;
     }
     current_playback_rate = 1.0;
@@ -627,7 +707,7 @@ void VideoBridge::cleanupAudio() {
     stopAudioInternal();
 }
 
-bool VideoBridge::ensureProxyServer(const std::string& host, int port, int waitMs) {
+bool VideoBridge::ensureProxyServer(const std::string& host, int port) {
     {
         std::lock_guard<std::mutex> lock(proxyMutex);
         if (proxyServerRunning.load() && proxyServerReady.load() &&
@@ -675,7 +755,8 @@ bool VideoBridge::ensureProxyServer(const std::string& host, int port, int waitM
         close(serverFd);
     });
 
-    if (waitMs > 0) std::this_thread::sleep_for(std::chrono::milliseconds(waitMs));
+    // bind+listen 已成功即认为就绪：内核会把新连接排入 backlog，
+    // accept 循环稍晚启动不影响调用方，无需在 JS 线程 sleep 等待。
     return proxyServerReady.load();
 }
 
@@ -844,7 +925,7 @@ void VideoBridge::getProxyUrl(JQUTIL_NS::JQFunctionInfo &info) {
 
     bool ready = false;
     for (int port = 18180; port <= 18185; port++) {
-        if (ensureProxyServer("127.0.0.1", port, 20)) { ready = true; break; }
+        if (ensureProxyServer("127.0.0.1", port)) { ready = true; break; }
     }
     if (!ready) {
         JS_ThrowInternalError(ctx, "Failed to start local video proxy server");
@@ -915,8 +996,7 @@ void VideoBridge::play(JQUTIL_NS::JQFunctionInfo &info) {
     std::string alsaSinkSuffix = (audioDevice.find("bluealsa") != std::string::npos)
         ? " buffer-time=500000 latency-time=50000"
         : "";
-    // ts-offset=1000000000: 延迟音频1秒，补偿 mppvideodec 约1秒的硬件解码延迟，防止音频领先画面
-    std::string alsa_sink_str = "alsasink device=" + audioDevice + alsaSinkSuffix + " ts-offset=1000000000";
+    std::string alsa_sink_str = "alsasink device=" + audioDevice + alsaSinkSuffix;
     // 用于 outer decodebin 场景（d. 已是解码后 PCM，不需要再过 decodebin）
     std::string audio_tail = "queue max-size-buffers=0 max-size-time=1500000000 max-size-bytes=0 ! "
                              "audioconvert ! audioresample ! " + alsa_sink_str;
@@ -949,9 +1029,16 @@ void VideoBridge::play(JQUTIL_NS::JQFunctionInfo &info) {
 
     auto buildPipeStr = [&](bool includeAudio, bool forceDecodebin) -> std::string {
         std::string pipeStr;
+        // B站防盗链兜底：直连 CDN（未走本地代理）时给 souphttpsrc 附加 Referer 头
+        std::string httpExtra;
+        if (isHttpUrl(path) && needBiliHeader(path)) {
+            httpExtra = " extra-headers=\"Referer: https://www.bilibili.com\\r\\n"
+                        "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36\\r\\n"
+                        "Origin: https://www.bilibili.com\"";
+        }
         if (localAvi || dashM4s) {
             if (isHttpUrl(path)) {
-                pipeStr = "souphttpsrc location=\"" + path + "\" blocksize=65536 "
+                pipeStr = "souphttpsrc location=\"" + path + "\" blocksize=65536 " + httpExtra +
                           "! decodebin name=d "
                           "d. ! queue max-size-buffers=50 max-size-time=2500000000 max-size-bytes=0 "
                           + generic_rotate_filter + "! " + video_sink;
@@ -965,7 +1052,7 @@ void VideoBridge::play(JQUTIL_NS::JQFunctionInfo &info) {
 
         if (!rotate || forceDecodebin) {
             if (isHttpUrl(path)) {
-                pipeStr = "souphttpsrc location=\"" + path + "\" blocksize=65536 "
+                pipeStr = "souphttpsrc location=\"" + path + "\" blocksize=65536 " + httpExtra +
                           "! decodebin name=d "
                           "d. ! queue max-size-buffers=50 max-size-time=2500000000 max-size-bytes=0 "
                           + generic_rotate_filter + "! " + video_sink;
@@ -980,7 +1067,7 @@ void VideoBridge::play(JQUTIL_NS::JQFunctionInfo &info) {
 
         if (isHttpUrl(path)) {
             pipeStr = "souphttpsrc location=\"" + path + "\" "
-                      "blocksize=65536 "
+                      "blocksize=65536 " + httpExtra +
                       "! queue max-size-buffers=0 max-size-time=2500000000 max-size-bytes=0 "
                       "! qtdemux name=d "
                       "d.video_0 ! queue max-size-buffers=50 max-size-time=2500000000 max-size-bytes=0 "
@@ -1027,7 +1114,7 @@ void VideoBridge::play(JQUTIL_NS::JQFunctionInfo &info) {
         std::string vs_bin = rotate
             ? "videoconvert ! videoflip video-direction=90l qos=false ! " + escaped_vs
             : escaped_vs;
-        std::string as_bin = "audioconvert ! audioresample ! alsasink device=" + audioDevice + alsaSinkSuffix + " ts-offset=1000000000";
+        std::string as_bin = "audioconvert ! audioresample ! " + alsa_sink_str;
         std::string pipeStr = "playbin3 uri=\"" + path + "\" "
                               "video-sink=\"" + vs_bin + "\" "
                               "audio-sink=\"" + as_bin + "\" "
@@ -1360,6 +1447,48 @@ int64_t VideoBridge::probeAudioDurationMs(const std::string& path, bool allowNet
     return ms;
 }
 
+// 读取进程组（sh/ffmpeg/aplay）累计 CPU 时间（毫秒）。
+// 用于区分两种“超过时长”的情形：
+//  - 系统高负载导致解码变慢：进程组仍在消耗 CPU，绝不能杀；
+//  - aplay 卡死在 snd_pcm_drain：ffmpeg 已退出、进程组 CPU 长时间零增长，可兜底杀掉。
+static long long readAudioProcessGroupCpuMs(pid_t pgid) {
+    DIR* dir = opendir("/proc");
+    if (!dir) return -1;
+    long long ticks = 0;
+    struct dirent* de;
+    while ((de = readdir(dir)) != nullptr) {
+        if (de->d_name[0] < '0' || de->d_name[0] > '9') continue;
+        // d_name 最长 255 字节，需留足空间避免 -Wformat-truncation 截断
+        char p[320];
+        snprintf(p, sizeof(p), "/proc/%s/stat", de->d_name);
+        FILE* f = fopen(p, "r");
+        if (!f) continue;
+        char line[1024];
+        if (fgets(line, sizeof(line), f)) {
+            // comm 可能包含空格/括号，跳到最后一个 ')' 之后再解析
+            char* rp = strrchr(line, ')');
+            if (rp) {
+                // ')' 后字段：state ppid pgrp session tty_nr tpgid flags minflt cminflt majflt cmajflt utime stime
+                unsigned long fld[13];
+                int nf = 0;
+                char* tok = strtok(rp + 2, " ");
+                while (tok && nf < 13) {
+                    fld[nf++] = strtoul(tok, nullptr, 10);
+                    tok = strtok(nullptr, " ");
+                }
+                if (nf >= 13 && (long)fld[2] == (long)pgid) {
+                    ticks += (long long)fld[11] + (long long)fld[12];
+                }
+            }
+        }
+        fclose(f);
+    }
+    closedir(dir);
+    static long long clkTck = sysconf(_SC_CLK_TCK);
+    if (clkTck <= 0) clkTck = 100;
+    return ticks * 1000 / clkTck;
+}
+
 void VideoBridge::audioMonitorFn() {
     // 网络流（如在线音乐）在启动时通常无法立即拿到时长，这里异步探测一次并回填
     if (audioDurationMs_ <= 0 && !currentAudioPath.empty()) {
@@ -1371,31 +1500,53 @@ void VideoBridge::audioMonitorFn() {
         }
     }
 
+    long long lastGrpCpuMs = -1;
+    int cpuStallTicks = 0;
+
     while (audioMonRunning_.load()) {
         std::this_thread::sleep_for(std::chrono::milliseconds(300));
-        if (audioPid_ <= 0) continue;
+        if (audioPid_ <= 0) { lastGrpCpuMs = -1; cpuStallTicks = 0; continue; }
 
-        // 方式1：进程退出检测
+        // 方式1：进程退出检测（正常结束的主判定）
         int st;
         if (waitpid(audioPid_, &st, WNOHANG) > 0) {
             printf("[Audio] pid=%d 自然结束\n", (int)audioPid_);
             audioPid_ = -1;
             audioPaused = false;
+            lastGrpCpuMs = -1;
+            cpuStallTicks = 0;
             continue;
         }
 
-        // 方式2：基于时长的兜底检测（aplay 可能因 snd_pcm_drain 阻塞而不退出）
+        // 方式2：aplay 卡死兜底（aplay 可能因 snd_pcm_drain 阻塞而不退出）。
+        // 旧实现仅凭墙钟进度超过时长 +1s 就杀进程：系统高负载（如 WebSocket
+        // 重连风暴抢占 CPU）时墙钟会大幅超前于实际播放进度，导致正在播放的音乐
+        // 被误杀、前端播放器状态被重置。现在要求同时满足：
+        //   a) 墙钟进度超过时长 + max(15s, 时长的10%)，留足负载滞后余量；
+        //   b) 进程组连续 ~3s CPU 零增长，确认 ffmpeg 已退出、aplay 真卡死。
         if (audioDurationMs_ > 0 && !audioPaused) {
+            long long grpCpuMs = readAudioProcessGroupCpuMs(audioPid_);
+            if (lastGrpCpuMs >= 0 && grpCpuMs >= 0 && grpCpuMs - lastGrpCpuMs >= 10) {
+                cpuStallTicks = 0;
+            } else {
+                cpuStallTicks += 1;
+            }
+            lastGrpCpuMs = grpCpuMs;
+
             int64_t elapsed = nowMs() - audioStartMs_ - audioPauseAcc_;
             if (audioPauseAt_ > 0) elapsed -= (nowMs() - audioPauseAt_);
             int64_t posMs = audioSeekMs_ + (int64_t)(elapsed * audioPlaybackRate_);
-            if (posMs >= audioDurationMs_ + 1000) {
-                printf("[Audio] 播放到达时长 %lldms >= %lldms，判定结束\n",
+            int64_t margin = audioDurationMs_ / 10;
+            if (margin < 15000) margin = 15000;
+            if (posMs >= audioDurationMs_ + margin && cpuStallTicks >= 10) {
+                printf("[Audio] 播放超时且进程组 CPU 停滞 pos=%lldms dur=%lldms，判定卡死结束\n",
                        (long long)posMs, (long long)audioDurationMs_);
                 kill(-audioPid_, SIGKILL);
                 waitpid(audioPid_, nullptr, 0);
                 audioPid_ = -1;
                 audioPaused = false;
+                lastGrpCpuMs = -1;
+                cpuStallTicks = 0;
             }
         }
     }
@@ -1517,7 +1668,8 @@ void VideoBridge::playAudio(JQUTIL_NS::JQFunctionInfo &info) {
         JS_ToInt64(ctx, &d, info[1]);
         if (d > 0) durationMs = d;
     }
-    if (durationMs <= 0) durationMs = probeAudioDurationMs(path);
+    // 未知时长不在 JS 线程同步 ffprobe（会阻塞 UI 数百 ms），
+    // 交给 audioMonitorFn 在后台线程异步探测并回填 audioDurationMs_。
 
     pid_t pid = fork();
     if (pid < 0) {

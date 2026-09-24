@@ -14,8 +14,11 @@
           <div class="h-app-list">
             <div class="calculator-card">
               <div class="calculator-inner">
-                <text class="sys-title">计算器</text>
-                <text class="sys-version">当前版本 {{ appVersion }}</text>
+                <div class="sys-title-row">
+                  <text class="sys-title">计算器</text>
+                  <div class="pro-badge"><text class="pro-badge-txt">Pro</text></div>
+                </div>
+                <text class="sys-version">{{ appVersion }} by 小源赞助开发</text>
                 <div class="btn-update" @click="checkUpdate(false)" v-if="updateStep === 'idle' || updateStep === 'ready'">
                   <text class="btn-update-txt">检查更新</text>
                 </div>
@@ -32,18 +35,18 @@
             </div>
             <div class="h-app-item" @click="openApp('music')"><image class="app-icon" :src="require('./src/res/desktop/music1.png')" /><text class="app-label">QQ 音乐</text></div>
             <div class="h-app-item" @click="openApp('claude')"><image class="app-icon" :src="require('./src/res/desktop/ai5.png')" /><text class="app-label">Ai 聊天</text></div>
-            <div class="h-app-item" @click="openApp('browser')"><image class="app-icon" :src="require('./src/res/desktop/browser1.png')" /><text class="app-label">浏览器</text></div>
             <div class="h-app-item" @click="openApp('qq')"><image class="app-icon" :src="require('./src/res/desktop/qq2.png')" /><text class="app-label">笔上 QQ</text></div>
             <div class="h-app-item" @click="openApp('chaty')"><image class="app-icon" :src="require('./src/res/desktop/chaty1.png')" /><text class="app-label">Chaty</text></div>
-            <div class="h-app-item" @click="openApp('onion')"><image class="app-icon" :src="require('./src/res/desktop/onion0.png')" /><text class="app-label">洋葱</text></div>
             <div class="h-app-item" @click="openApp('bilibili')"><image class="app-icon" :src="require('./src/res/desktop/bili5.png')" /><text class="app-label">哔哩</text></div>
-            <div class="h-app-item" @click="openApp('fanqie')"><image class="app-icon" :src="require('./src/res/desktop/fanqie3.png')" /><text class="app-label">番茄</text></div>
-            <div class="h-app-item" @click="openApp('comic')"><image class="app-icon" :src="require('./src/res/desktop/comic2.png')" /><text class="app-label">漫画</text></div>
+            <div class="h-app-item" @click="openApp('novel')"><image class="app-icon" :src="require('./src/res/desktop/novel.png')" /><text class="app-label">小说</text></div>
+            <div v-if="enableFoods" class="h-app-item" @click="openApp('foods')"><image class="app-icon" :src="require('./src/res/desktop/meituan.icon.png')" /><text class="app-label">你的胆子真是肥嘟嘟的</text></div>
+            <div class="h-app-item" @click="openApp('rccws')"><image class="app-icon" :src="require('./src/res/desktop/yuanchengkongzhi.icon.png')" /><text class="app-label">CC 远程</text></div>
             <div class="h-app-item" @click="openApp('wyyyy')"><image class="app-icon" :src="require('./src/res/desktop/wyyyy0.png')" /><text class="app-label">网易云</text></div>
+            <div class="h-app-item" @click="openApp('timetable')"><image class="app-icon" :src="require('./src/res/desktop/timetable1.png')" /><text class="app-label">课程表</text></div>
             <div class="h-app-item" @click="openApp('shop')"><image class="app-icon" :src="require('./src/res/desktop/shop2.png')" /><text class="app-label">应用商店</text></div>
-            <div class="h-app-item" @click="openApp('assis')"><image class="app-icon" :src="require('./src/res/desktop/assis0.png')" /><text class="app-label">千问助手</text></div>
-            <div class="h-app-item" @click="openApp('games')"><image class="app-icon" :src="require('./src/res/desktop/games1.png')" /><text class="app-label">游戏中心</text></div>
+            <div class="h-app-item" @click="openApp('assis')"><image class="app-icon" :src="require('./src/res/desktop/assis0.png')" /><text class="app-label">笔上 Ai</text></div>
             <div class="h-app-item" @click="openApp('tools')"><image class="app-icon" :src="require('./src/res/desktop/tools0.png')" /><text class="app-label">工具箱</text></div>
+            <div v-if="enableShell" class="h-app-item" @click="openApp('shell')"><image class="app-icon" :src="require('./src/res/desktop/shell1.png')" /><text class="app-label">终端</text></div>
             <div class="h-app-item" @click="openApp('camera')"><image class="app-icon" :src="require('./src/res/desktop/xj1.png')" /><text class="app-label">拍照</text></div>
             <div class="h-app-item" @click="openApp('gallery')"><image class="app-icon" :src="require('./src/res/desktop/xc1.png')" /><text class="app-label">相册</text></div>
             <div class="h-app-item" @click="openApp('files')"><image class="app-icon" :src="require('./src/res/desktop/files1.png')" /><text class="app-label">文件管理</text></div>
@@ -74,7 +77,18 @@
               <div class="date-row">
                   <image v-if="chatyBgRunning" class="qq-status-icon" :src="require('./src/res/desktop/chaty1.png')" @click="openApp('chaty')" />
                 <image v-if="qqBgRunning" class="qq-status-icon" :src="require('./src/res/desktop/qq2.png')" @click="openApp('qq')" />
+                <image v-if="rccwsBgRunning" class="qq-status-icon" :src="require('./src/res/desktop/yuanchengkongzhi.icon.png')" @click="openApp('rccws')" />
                 <text class="date-text">{{ date }}</text>
+                <text v-if="nextClassText" class="next-class-text" @click="openApp('timetable')">{{ nextClassText }}</text>
+              </div>
+              <!-- ★ 砂糖云账户状态（自 settings 迁移，进入桌面自动验证登录） -->
+              <div class="account-status-row" @click="openAccountPage">
+                <image v-if="isLoggedIn && userInfo.avatar" class="account-status-avatar" :src="userInfo.avatar"></image>
+                <div class="account-status-avatar account-status-avatar-fallback" v-else>
+                  <text class="account-status-avatar-txt">{{ isLoggedIn ? (userInfo.nick || '?')[0] : '☁' }}</text>
+                </div>
+                <text class="account-status-name">{{ isLoggedIn ? (userInfo.nick || '已登录') : '未登录' }}</text>
+                <text class="account-status-money" v-if="isLoggedIn">{{ userInfo.money || 0 }}g</text>
               </div>
             </div>
           </div>
@@ -117,6 +131,7 @@
               <image class="btn-icon-img btn-icon-img-next" :src="require('./src/res/svg/front.png')" mode="aspectFit" />
             </div>
             <text class="btn-text" @click="openQueueDrawer">列表</text>
+            <text class="btn-text" @click="openPlaylistDrawer">歌单</text>
           </div>
         </div>
         <div class="media-right">
@@ -161,6 +176,55 @@
               </scroller>
             </div>
           </div>
+          <div v-if="showPlaylistDrawer" class="pl-overlay" :class="{'pl-overlay-show': playlistDrawerVisible}" @click="closePlaylistDrawer">
+            <div class="pl-drawer" :class="{'pl-drawer-show': playlistDrawerVisible}" @click.stop="">
+              <!-- 歌单列表视图 -->
+              <div v-if="playlistViewMode === 'list'" class="pl-view">
+                <div class="pl-header">
+                  <text class="pl-title">本地歌单 ({{ playlists.length }})</text>
+                  <div class="pl-header-actions">
+                    <text class="pl-create" @click="createPlaylistByInput">新建</text>
+                  </div>
+                </div>
+                <scroller class="pl-scroll">
+                  <div v-if="playlists.length === 0" class="pl-empty"><text class="pl-empty-txt">暂无歌单，点右上角「新建」</text></div>
+                  <div v-for="(pl, pi) in playlists" :key="'pl' + pi" class="pl-item" @click="openPlaylistDetail(pl.id)">
+                    <div class="pl-item-main">
+                      <text class="pl-item-name">{{ pl.name || '未命名歌单' }}</text>
+                      <text class="pl-item-sub">{{ totalPlaylistSongs(pl) }} 首歌曲</text>
+                    </div>
+                    <div class="pl-item-actions">
+                      <text class="pl-mng-btn" @click.stop="managePlaylist(pl.id)">管理</text>
+                    </div>
+                  </div>
+                </scroller>
+              </div>
+              <!-- 歌单详情视图 -->
+              <div v-else class="pl-view">
+                <div class="pl-header">
+                  <text class="pl-back" @click="closePlaylistDetail">‹ 返回</text>
+                  <text class="pl-title pl-title-detail">{{ activePlaylistName }}</text>
+                  <div class="pl-header-actions">
+                    <text class="pl-create" @click="playPlaylist(activePlaylistId, 0)">播放全部</text>
+                  </div>
+                </div>
+                <scroller class="pl-scroll">
+                  <div v-if="activePlaylistSongs.length === 0" class="pl-empty"><text class="pl-empty-txt">暂无歌曲，去音乐 App 添加</text></div>
+                  <div v-for="(s, si) in activePlaylistSongs" :key="'s' + si" class="pl-song" @click="playPlaylistSong(activePlaylistId, si)">
+                    <div class="pl-song-main">
+                      <text class="pl-song-title">{{ s.title || '未知歌曲' }}</text>
+                      <text class="pl-song-sub">{{ s.singer_text || '未知歌手' }} · {{ formatMs(s.duration_ms || s.duration || 0) }}</text>
+                    </div>
+                    <div class="pl-song-actions">
+                      <text class="pl-song-move" @click.stop="movePlaylistSong(si, -1)">上移</text>
+                      <text class="pl-song-move" @click.stop="movePlaylistSong(si, 1)">下移</text>
+                      <text class="pl-song-remove" @click.stop="removePlaylistSong(si)">移除</text>
+                    </div>
+                  </div>
+                </scroller>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -173,6 +237,30 @@
         <div class="popup-actions">
           <text class="popup-btn btn-later" @click="cancelLockDesktop">取消</text>
           <text class="popup-btn btn-now" @click="confirmLockDesktop">确定</text>
+        </div>
+      </div>
+    </div>
+
+    <!-- 歌单管理弹窗 -->
+    <div v-if="showPlaylistManageDialog" class="update-popup-overlay" @click="closePlaylistManageDialog">
+      <div class="update-popup-card" @click.stop="">
+        <text class="popup-title">管理歌单</text>
+        <text class="popup-desc">{{ playlistManageTargetName }}</text>
+        <div class="popup-actions">
+          <text class="popup-btn btn-later" @click="renamePlaylistByInput">重命名</text>
+          <text class="popup-btn btn-now" @click="askDeletePlaylist">删除</text>
+        </div>
+      </div>
+    </div>
+
+    <!-- 删除歌单确认弹窗 -->
+    <div v-if="showPlaylistDeleteDialog" class="update-popup-overlay" @click="cancelDeletePlaylist">
+      <div class="update-popup-card" @click.stop="">
+        <text class="popup-title">删除歌单</text>
+        <text class="popup-desc">确定删除「{{ playlistManageTargetName }}」？删除后不可恢复。</text>
+        <div class="popup-actions">
+          <text class="popup-btn btn-later" @click="cancelDeletePlaylist">取消</text>
+          <text class="popup-btn btn-now" @click="doDeletePlaylist">删除</text>
         </div>
       </div>
     </div>
@@ -272,14 +360,14 @@
           
           <!-- 胶囊模式 -->
           <div v-if="!globalNotificationExpanded" class="chaty-popup-compact" @click="expandGlobalNotification">
-            <image class="chaty-popup-compact-icon" :src="globalNotificationData.avatarUrl || globalNotificationData.icon || require('./src/res/desktop/settings1.png')" />
+            <image class="chaty-popup-compact-icon" :src="getIslandIcon(globalNotificationData)" />
             <text class="chaty-popup-compact-text">{{ shortNotificationText }}</text>
           </div>
 
           <!-- 展开模式 -->
           <div v-if="globalNotificationExpanded" class="chaty-popup-expanded">
             <div class="chaty-popup-head">
-              <image class="chaty-popup-icon" :src="globalNotificationData.avatarUrl || globalNotificationData.icon || require('./src/res/desktop/settings1.png')" />
+              <image class="chaty-popup-icon" :src="getIslandIcon(globalNotificationData)" />
               <text class="chaty-popup-app">{{ globalNotificationData.title || '系统通知' }}</text>
             </div>
             <text class="chaty-popup-title">{{ globalNotificationData.desc || '你有一条新的消息' }}</text>
@@ -302,25 +390,33 @@
 import { musicMixin } from '../../res/music.js';
 import { qqBgMixin } from '../../res/qqbot.js';
 import { chatyBgMixin } from '../../res/chaty.js';
+import { rccBgMixin } from '../../rccws.js';
 import { otherMixin } from '../../res/other.js';
+import { playlistMixin } from '../../res/playlist.js';
 import {
   clearDesktopActivity,
   markDesktopActivity,
   readDesktopActivity,
   writeDesktopRuntimeStatus
 } from '../../res/activity-status.js';
-import { APP_VERSION2_URL, createAppDownloadUrl } from '../../res/base.js';
-import { isReducedMotionEnabled } from '../../res/reduced-motion.js';
+import { APP_VERSION2_URL, AUTH_GET_URL, AUTH_LOGIN_URL, createAppDownloadUrl, openKeyboard } from '../../res/base.js';
 import { nowVersion, isCvi } from '../../res/version.js';
+import { TT_DB_KEY, ttNormalize, ttDesktopText } from '../../res/timetable.js';
+
+// Dbase.appendLog 是同步落盘（ensure_directory + fopen/fwrite/fclose），排查启动耗时才打开
+const DESKTOP_TRACE = false;
 
 export default {
   name: 'desktop',
-  mixins: [musicMixin, qqBgMixin, chatyBgMixin, otherMixin],
+  mixins: [musicMixin, qqBgMixin, chatyBgMixin, rccBgMixin, otherMixin, playlistMixin],
   
   data() {
     var reduceAnimations = isReducedMotionEnabled();
     return {
       appVersion: nowVersion || 'V1.2.0',
+      // rccws 通知头像：.js 模块里 require png 打包器不解析（rccws.js 里
+      // 曾静默失败 → 桌面消息橙色色块 / 灵动岛设置图标），页面注入给 mixin
+      rcIconUrl: require('./src/res/desktop/yuanchengkongzhi.icon.png'),
       desktopMessages: [],
       time: '12:00', 
       date: '10 月 24 日 星期四', 
@@ -329,8 +425,14 @@ export default {
       desktopLyricOffsetSeconds: 2,
       desktopImageBgEnabled: false,
       desktopImageBgPath: '',
+      enableShell: false,
+      enableFoods: false,
+      // ★ 常驻 Chaty 引擎持有者：退出桌面页不停引擎（原生 Stop 只置 enabled=false
+      //   但引擎线程仍活着，重进 Start 会 join 死锁 -> 系统死机），保持常驻
+      keepChatyEngineAlive: true,
 
       latestVersion: '',
+      nextClassText: '',
       updateStep: 'idle',
       updateProgress: 0,
       dlHandle: null,
@@ -353,6 +455,13 @@ export default {
       showBetaDialog: false,
       displayQueueLimit: 20,
       drawerVisible: false,
+      showPlaylistDrawer: false,
+      playlistDrawerVisible: false,
+      playlistViewMode: 'list',
+      activePlaylistId: '',
+      showPlaylistManageDialog: false,
+      showPlaylistDeleteDialog: false,
+      playlistManageTargetId: '',
       desktopStatusMonitorTimer: null,
       lastDesktopRuntimeStatusStr: '',
 
@@ -371,7 +480,23 @@ export default {
       desktopTraceLastAt: 0,
       desktopTraceSeq: 0,
       desktopTraceBuffer: [],
-      desktopLogFilePath: ''
+      desktopLogFilePath: '',
+
+      // ===== 砂糖云账户系统（自 settings.vue 迁移，进入桌面自动验证登录）=====
+      isLoggedIn: false,
+      loginRefreshLoading: false,
+      userInfo: {
+        id: '',
+        nick: '',
+        avatar: '',
+        money: 0,
+        point: 0,
+        power: 0,
+        powerText: '普通用户',
+        cookie: '',
+        pw: '' // 保存密码用于自动刷新 cookie
+      },
+      lastAuthVerifyAt: 0 // 自动验证节流时间戳（30s 内不重复请求）
     }
   },
 
@@ -411,6 +536,10 @@ export default {
     chatyBgRunning() {
       return this.chatyBgEnabled === true && this.chatyBgConnected === true;
     },
+    // CC 远程后台引擎在跑：桌面时钟旁挂图标，点击直达
+    rccwsBgRunning() {
+      return this.rcBgEnabled === true && this.rcBgConnected === true;
+    },
     blurredBgImage() {
       var cover = this.nowPlaying.cover || 'https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?q=80&w=1000&auto=format&fit=crop';
       return 'https://api.loliyc.com/blur?radius=200&url=' + encodeURIComponent(cover);
@@ -426,6 +555,18 @@ export default {
       if (/^https?:\/\//i.test(p)) return p;
       if (/^file:\/\//i.test(p)) return p;
       return 'file://' + p;
+    },
+    activePlaylistSongs() {
+      var pl = this.playlistById(this.activePlaylistId);
+      return pl && Array.isArray(pl.songs) ? pl.songs : [];
+    },
+    activePlaylistName() {
+      var pl = this.playlistById(this.activePlaylistId);
+      return pl ? (pl.name || '未命名歌单') : '';
+    },
+    playlistManageTargetName() {
+      var pl = this.playlistById(this.playlistManageTargetId);
+      return pl ? (pl.name || '未命名歌单') : '';
     }
   },
 
@@ -512,16 +653,35 @@ export default {
       if (/^(https?:\/\/|file:\/\/|data:image\/)/i.test(iconUrl)) return iconUrl;
       if (route === 'chaty') return require('./src/res/desktop/chaty1.png');
       if (route === 'qq') return require('./src/res/desktop/qq2.png');
+      // rccws1.png 实为 QQ 企鹅图（复制错的历史文件）：CC 远程用本 App 图标
+      if (route === 'rccws') return require('./src/res/desktop/yuanchengkongzhi.icon.png');
       if (route === 'bilibili') return require('./src/res/desktop/bili5.png');
       return require('./src/res/desktop/settings1.png');
     },
     onShow() {
       this.logDesktopTrace('page_on_show');
       clearDesktopActivity(this);
+      // 课程表改完回桌面立即刷新「下一节课」徽标（不等分钟翻转）
+      if (typeof this.refreshNextClass === 'function') {
+        this._ttMinuteKey = null;
+        this.refreshNextClass(new Date());
+      }
+      // A directly opened Chaty page may temporarily own the singleton native
+      // engine. Rebind the normal desktop background controller when returning.
+      if (this.chatyBgEnabled && !this.chatyBgConnected && !this._chatyBgConnecting && this.initChatyBackground) {
+        this.initChatyBackground(null);
+      }
       if (typeof this.restoreState === 'function') {
         this.restoreState();
       }
       this.syncDesktopRuntimeStatus();
+      this.loadEnableShell();
+      // ★ 回到桌面自动同步登录态并验证（cookie 过期会自动刷新）
+      this.syncLoginState();
+      this.verifyLogin();
+    },
+    onHide() {
+      // 远程 PTY 已全程由原生引擎管理（remote_pty_* 不再进 JS），熄屏无需 JS 侧清理
     },
     resetDesktopTraceSession(reason) {
       var now = Date.now();
@@ -546,6 +706,7 @@ export default {
       }
     },
     logDesktopTrace(step, detail) {
+      if (!DESKTOP_TRACE) return;
       try {
         var now = Date.now();
         if (!this.desktopTraceStartAt) this.desktopTraceStartAt = now;
@@ -646,9 +807,29 @@ export default {
 
     updateTime() {
       var now = new Date();
-      this.time = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+      // 分钟位没变就不赋值：time/date 是响应式的，每秒无条件赋值会让
+      // 2000+ 行的桌面模板整页 diff 一秒一次（弱设备上持续底噪卡顿）
+      var timeText = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+      var minuteKey = now.getHours() * 60 + now.getMinutes();
+      if (this._lastMinuteKey === minuteKey) return;
+      this._lastMinuteKey = minuteKey;
+      this.time = timeText;
       var weekDays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
       this.date = (now.getMonth() + 1) + '月' + now.getDate() + '日 ' + weekDays[now.getDay()];
+      // 课程表徽标：时钟每秒跑，徽标分钟级才变——按分钟节流，读库也只在分钟翻转时做
+      this.refreshNextClass(now);
+    },
+
+    /** 桌面「下一节课」徽标（与课程表 app 共享 Dbase 数据） */
+    refreshNextClass(now) {
+      var raw = null;
+      try {
+        if (this.$Dbase && typeof this.$Dbase.read === 'function') raw = this.$Dbase.read(TT_DB_KEY);
+      } catch (e) {}
+      if (!raw || typeof raw !== 'object') { this.nextClassText = ''; return; }
+      try {
+        this.nextClassText = ttDesktopText(ttNormalize(raw), now || new Date());
+      } catch (e) { this.nextClassText = ''; }
     },
 
     onCoverClick() {
@@ -695,6 +876,98 @@ export default {
       }, 300);
     },
 
+    // ===== 本地歌单抽屉 =====
+    openPlaylistDrawer() {
+      this.loadPlaylists();
+      this.playlistViewMode = 'list';
+      this.showPlaylistDrawer = true;
+      let self = this;
+      setTimeout(() => {
+        self.playlistDrawerVisible = true;
+      }, 30);
+    },
+
+    closePlaylistDrawer() {
+      this.playlistDrawerVisible = false;
+      let self = this;
+      setTimeout(() => {
+        self.showPlaylistDrawer = false;
+      }, 300);
+    },
+
+    async createPlaylistByInput() {
+      var input = await openKeyboard('新建歌单');
+      var name = String(input || '').trim();
+      if (!name) return;
+      var id = this.createPlaylist(name);
+      this.playlistViewMode = 'detail';
+      this.activePlaylistId = id;
+    },
+
+    openPlaylistDetail(plId) {
+      if (!plId) return;
+      this.activePlaylistId = plId;
+      this.playlistViewMode = 'detail';
+    },
+
+    closePlaylistDetail() {
+      this.playlistViewMode = 'list';
+      this.activePlaylistId = '';
+    },
+
+    movePlaylistSong(index, dir) {
+      var to = index + dir;
+      var total = this.activePlaylistSongs.length;
+      if (to < 0 || to >= total) return;
+      this.moveSongInPlaylist(this.activePlaylistId, index, to);
+    },
+
+    removePlaylistSong(index) {
+      this.removeSongFromPlaylist(this.activePlaylistId, index);
+    },
+
+    managePlaylist(plId) {
+      if (!plId) return;
+      this.playlistManageTargetId = plId;
+      this.showPlaylistManageDialog = true;
+    },
+
+    closePlaylistManageDialog() {
+      this.showPlaylistManageDialog = false;
+      this.playlistManageTargetId = '';
+    },
+
+    async renamePlaylistByInput() {
+      var pl = this.playlistById(this.playlistManageTargetId);
+      if (!pl) return;
+      var input = await openKeyboard(pl.name || '');
+      var name = String(input || '').trim();
+      if (!name) return;
+      this.renamePlaylist(this.playlistManageTargetId, name);
+      this.showPlaylistManageDialog = false;
+      this.playlistManageTargetId = '';
+    },
+
+    askDeletePlaylist() {
+      this.showPlaylistManageDialog = false;
+      this.showPlaylistDeleteDialog = true;
+    },
+
+    cancelDeletePlaylist() {
+      this.showPlaylistDeleteDialog = false;
+    },
+
+    doDeletePlaylist() {
+      var plId = this.playlistManageTargetId;
+      this.deletePlaylist(plId);
+      if (this.activePlaylistId === plId) {
+        this.playlistViewMode = 'list';
+        this.activePlaylistId = '';
+      }
+      this.showPlaylistDeleteDialog = false;
+      this.playlistManageTargetId = '';
+    },
+
     scrollQueueToCurrent() {
       if (this.playQueueIdx < 0) return;
       var self = this;
@@ -729,17 +1002,22 @@ export default {
     },
 
     openApp(type, payload) {
-      if (['browser', 'games', 'comic'].indexOf(type) !== -1) {
-        this.showBetaDialog = true;
-        return;
+      if (['browser', 'shell', 'comic'].indexOf(type) !== -1) {
+        if (type === 'shell' && this.enableShell) {
+          // pass
+        } else {
+          this.showBetaDialog = true;
+          return;
+        }
       }
       markDesktopActivity(this, type);
       var routes = { 
-        'files': 'tools_files', 'qq': 'apps_qqbot', 'claude': 'apps_chats', 'chaty': 'apps_chaty', 
+        'files': 'tools_files', 'qq': 'apps_qqbot_entry', 'claude': 'apps_chats', 'chaty': 'apps_chaty', 
         'music': 'apps_music', 'bilibili': 'apps_bilis', 'shop': 'apps_shop', 'camera': 'tools_camera', 
         'comic': 'apps_comic', 'browser': 'apps_webui', 'assis': 'apps_assis', 'wyyyy': 'apps_wyyyy',
-        'gallery': 'tools_gallery', 'settings': 'tools_settings', 'fanqie': 'apps_fanqie' , 'games': 'apps_games',
-        'tools': 'apps_tools', 'onion': 'apps_onion'
+        'gallery': 'tools_gallery', 'settings': 'tools_settings',
+        'tools': 'apps_tools', 'shell': 'tools_shell', 'onion': 'apps_onion',
+        'rccws': 'apps_rccws', 'foods': 'apps_foods', 'novel': 'apps_novel', 'timetable': 'apps_timetable'
       };
       if (routes[type] && typeof $falcon !== 'undefined') {
         if (type === 'qq' && this.clearQQDesktopMessages) {
@@ -748,6 +1026,9 @@ export default {
         if (type === 'chaty' && this.clearChatyDesktopMessages) {
           this.clearChatyDesktopMessages();
         }
+        if (type === 'rccws' && this.clearRccwsDesktopMessages) {
+          this.clearRccwsDesktopMessages();
+        }
         if (type === 'bilibili' && this.clearBiliDesktopMessages) {
           this.clearBiliDesktopMessages();
         }
@@ -755,6 +1036,260 @@ export default {
         if (payload && payload._aiChatId) navPayload.chatId = String(payload._aiChatId);
         $falcon.navTo(routes[type], navPayload);
       }
+    },
+
+    // ==========================================
+    // 砂糖云账户系统（自 settings.vue 迁移，进入桌面自动验证登录）
+    // ==========================================
+
+    /** 点击桌面账户状态条：跳转设置页（settings 内可登录/退出） */
+    openAccountPage() {
+      this.openApp('settings');
+    },
+
+    /** 从本地数据库同步登录态（settings 登录/退出后回桌面即时刷新状态） */
+    syncLoginState() {
+      if (!this.$Dbase || typeof this.$Dbase.read !== 'function') return;
+      try {
+        var saved = this.$Dbase.read('sys_login_session');
+        if (saved && saved.id && saved.cookie) {
+          if (!this.isLoggedIn || this.userInfo.id !== saved.id) {
+            this.userInfo = Object.assign({}, this.userInfo, saved);
+          }
+          this.isLoggedIn = true;
+        } else {
+          this.isLoggedIn = false;
+        }
+        // ★ 登录/退出后同步 chaty 登录账号（cookie 变化则更新 wsToken 并重连）
+        if (typeof this.refreshChatyBgCookie === 'function') {
+          this.refreshChatyBgCookie();
+        }
+      } catch (e) {}
+    },
+
+    /** 从本地数据库恢复登录态并自动验证 */
+    loadSavedLogin() {
+      if (!this.$Dbase || typeof this.$Dbase.read !== 'function') return;
+      try {
+        var saved = this.$Dbase.read('sys_login_session');
+        if (saved && saved.id && saved.cookie) {
+          this.userInfo = Object.assign({}, this.userInfo, saved);
+          this.isLoggedIn = true;
+          this.logDesktopTrace('login', '已恢复登录: ' + saved.id);
+          // 恢复后静默验证登录态（cookie 过期会自动刷新）
+          var self = this;
+          setTimeout(function() { self.verifyLogin(); }, 800);
+        } else if (saved && saved.id && saved.pw) {
+          this.userInfo = Object.assign({}, this.userInfo, saved);
+          this.logDesktopTrace('login', '检测到本地账号密码，正在恢复登录...');
+          var self2 = this;
+          setTimeout(async function() {
+            var r = await self2.refreshCookieBySavedLogin();
+            self2.loginRefreshLoading = false;
+            if (r && r.ok) self2.fetchUserInfo(true);
+          }, 800);
+        }
+      } catch (e) {}
+    },
+
+    /** 自动验证登录：每次回到桌面都拉取最新用户信息，避免显示旧缓存；cookie 过期内部自动刷新 */
+    verifyLogin() {
+      if (!this.isLoggedIn || !this.userInfo.cookie) return;
+      this.fetchUserInfo();
+    },
+
+    /** 保存登录态到本地数据库 */
+    saveLoginSession() {
+      if (!this.$Dbase || typeof this.$Dbase.write !== 'function') return;
+      try {
+        this.$Dbase.write('sys_login_session', {
+          id: this.userInfo.id,
+          nick: this.userInfo.nick,
+          avatar: this.userInfo.avatar,
+          money: this.userInfo.money,
+          point: this.userInfo.point,
+          power: this.userInfo.power,
+          powerText: this.userInfo.powerText,
+          cookie: this.userInfo.cookie,
+          pw: this.userInfo.pw
+        });
+      } catch (e) {}
+    },
+
+    /** 清除本地登录态 */
+    clearLoginSession() {
+      if (!this.$Dbase || typeof this.$Dbase.write !== 'function') return;
+      try {
+        this.$Dbase.write('sys_login_session', null);
+      } catch (e) {}
+    },
+
+    /** 退出登录：清除登录态与账户信息（cookie 过期且无法刷新时调用） */
+    executeLogout() {
+      this.isLoggedIn = false;
+      this.userInfo = {
+        id: '', nick: '', avatar: '',
+        money: 0, point: 0, power: 0,
+        powerText: '普通用户', cookie: '', pw: ''
+      };
+      this.clearLoginSession();
+      this.logDesktopTrace('login', '已退出登录');
+    },
+
+    /** 使用本地保存的账号密码刷新 cookie
+     *  返回 { ok, cookie, reason, msg }：reason='auth'=服务器明确拒绝（才允许自动退出登录）；
+     *  'network'=网络异常/响应不可读/桥不可用；'nocred'=本地无保存凭证；'busy'=已在刷新中
+     */
+    async refreshCookieBySavedLogin() {
+      if (this.loginRefreshLoading) return { ok: false, reason: 'busy' };
+      if (!this.$Fetch || typeof this.$Fetch.fetch !== 'function') return { ok: false, reason: 'network' };
+
+      var session = null;
+      if (this.$Dbase && typeof this.$Dbase.read === 'function') {
+        try { session = this.$Dbase.read('sys_login_session'); } catch (e) {}
+      }
+
+      var savedId = '';
+      var savedPw = '';
+
+      if (session && session.id && session.pw) {
+        savedId = String(session.id || '');
+        savedPw = String(session.pw || '');
+      } else if (this.userInfo.id && this.userInfo.pw) {
+        savedId = String(this.userInfo.id || '');
+        savedPw = String(this.userInfo.pw || '');
+      }
+
+      if (!savedId || !savedPw) {
+        this.logDesktopTrace('login', '本地未找到可用账号密码，无法自动刷新登录');
+        return { ok: false, reason: 'nocred' };
+      }
+
+      var account = savedId.replace('@qq.com', '').trim();
+      if (!account) return { ok: false, reason: 'nocred' };
+
+      this.loginRefreshLoading = true;
+      this.logDesktopTrace('login', '检测到登录过期，正在自动刷新 cookie...');
+
+      try {
+        var res = await this.$Fetch.fetch(
+          AUTH_LOGIN_URL,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: account, pw: savedPw }),
+            timeout: 15,
+            verifySSL: false
+          }
+        );
+
+        var data = null;
+        try { data = res.json(); } catch (e) {
+          try { data = JSON.parse(res.text()); } catch (e2) {}
+        }
+
+        if (data && data.code === 1 && data.cookie) {
+          this.userInfo.id = savedId;
+          this.userInfo.pw = savedPw;
+          this.userInfo.cookie = data.cookie;
+          this.isLoggedIn = true;
+          this.saveLoginSession();
+          this.logDesktopTrace('login', 'cookie 已自动刷新');
+          return { ok: true, cookie: data.cookie };
+        }
+
+        if (data) {
+          // 服务器有响应且明确拒绝 → 真正的登录失败
+          this.loginRefreshLoading = false;
+          this.logDesktopTrace('login', '自动刷新 cookie 失败: ' + ((data && data.msg) || '账号或密码错误'));
+          return { ok: false, reason: 'auth', msg: (data && data.msg) || '账号或密码错误' };
+        }
+
+        // 有响应但读不出内容（网关错误页等）→ 视为网络问题，不算登录失败
+        this.loginRefreshLoading = false;
+        this.logDesktopTrace('login', '自动刷新 cookie 响应异常（无法解析服务器返回），保留登录状态');
+        return { ok: false, reason: 'network' };
+      } catch (e) {
+        this.loginRefreshLoading = false;
+        this.logDesktopTrace('login', '自动刷新 cookie 异常: ' + (e && e.message ? e.message : e));
+        return { ok: false, reason: 'network' };
+      }
+    },
+
+    /** 拉取用户信息；cookie 过期时自动刷新并重试 */
+    async fetchUserInfo(retriedAfterRefresh) {
+      if (!this.$Fetch || typeof this.$Fetch.fetch !== 'function' || !this.userInfo.cookie) return;
+
+      this.logDesktopTrace('login', '正在获取用户信息...');
+
+      this.$Fetch.fetch(
+        AUTH_GET_URL,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ cookie: this.userInfo.cookie }),
+          timeout: 10,
+          verifySSL: false
+        }
+      ).then(async res => {
+        var result = null;
+        try { result = res.json(); } catch (e) {
+          try { result = JSON.parse(res.text()); } catch (e2) {}
+        }
+
+        if (result && result.code === 1 && result.data) {
+          var d = result.data;
+
+          this.userInfo.nick = d.nick || this.userInfo.nick;
+          this.userInfo.id = d.id || this.userInfo.id;
+          this.userInfo.money = d.money !== undefined ? d.money : this.userInfo.money;
+          this.userInfo.point = d.point !== undefined ? d.point : this.userInfo.point;
+          this.userInfo.power = d.power !== undefined ? d.power : this.userInfo.power;
+          this.userInfo.powerText = ['普通用户', '管理员'][parseInt(this.userInfo.power)] || '普通用户';
+
+          // 头像：优先服务器返回，否则用 QQ 头像 API
+          if (d.avatar) {
+            this.userInfo.avatar = d.avatar;
+          } else {
+            var qq = String(d.id || this.userInfo.id).replace('@qq.com', '');
+            if (qq && /^\d+$/.test(qq)) {
+              this.userInfo.avatar = 'https://q1.qlogo.cn/g?b=qq&nk=' + qq + '&s=100';
+            }
+          }
+
+          this.saveLoginSession();
+          this.loginRefreshLoading = false;
+        } else if (result && result.code === 0) {
+          // 凭证失效（新 API 返回"请登录"/"登录已过期"等）→ 用本地账号密码自动刷新
+          if (retriedAfterRefresh) {
+            this.loginRefreshLoading = false;
+            this.logDesktopTrace('login', 'cookie 刷新后仍获取失败，请重新登录');
+            return;
+          }
+
+          var r = await this.refreshCookieBySavedLogin();
+          this.loginRefreshLoading = false;
+          if (r && r.ok) {
+            this.fetchUserInfo(true);
+            return;
+          }
+
+          if (r && r.reason === 'auth') {
+            // 只有服务器明确拒绝凭证（账号或密码错误等）才自动退出登录
+            this.logDesktopTrace('login', '登录凭证已被服务器拒绝（' + (r.msg || '账号或密码错误') + '），自动退出登录');
+            this.executeLogout();
+            return;
+          }
+
+          // 网络异常 / 无本地凭证 / 刷新进行中：不退出，保留登录态等待下次重试
+          this.logDesktopTrace('login', '自动刷新登录未完成（网络问题或缺少本地凭证），保留登录状态');
+        } else {
+          this.loginRefreshLoading = false;
+        }
+      }).catch(err => {
+        this.loginRefreshLoading = false;
+        this.logDesktopTrace('login', '用户信息请求异常: ' + err);
+      });
     },
 
     // ★ 修复：移除 qqBgRunning 的硬编码赋值
@@ -775,6 +1310,9 @@ export default {
       this.logDesktopTrace('loadDesktopMessages_begin');
       this.loadDesktopMessages();
       this.logDesktopTrace('loadDesktopMessages_end');
+      // ★ 进入桌面自动恢复登录态并验证（cookie 过期会自动刷新）
+      this.loadSavedLogin();
+      this.logDesktopTrace('loadSavedLogin_end');
       if (typeof $falcon !== 'undefined') {
         var self = this;
         this._musicCommandBound = function(e) { self.handleMusicCommand(e); };
@@ -803,6 +1341,11 @@ export default {
         this.logDesktopTrace('initChatyBackground_begin');
         this.initChatyBackground(M);
         this.logDesktopTrace('initChatyBackground_end');
+      }
+      if (this.initRccwsBackground) {
+        this.logDesktopTrace('initRccwsBackground_begin');
+        this.initRccwsBackground(M);
+        this.logDesktopTrace('initRccwsBackground_end');
       }
       if (this.initOther) {
         this.logDesktopTrace('initOther_begin');
@@ -895,8 +1438,12 @@ export default {
     },
 
     syncDesktopRuntimeStatus() {
-      var runtime = this.buildDesktopRuntimeStatus();
-      var nextStr = JSON.stringify(runtime || {});
+      var runtime = this.buildDesktopRuntimeStatus() || {};
+      // updatedAt 每次都变，不能进比较键，否则去重永远不生效
+      var nextStr = JSON.stringify([
+        runtime.status, runtime.scene, runtime.source, runtime.priority,
+        runtime.pageKey, runtime.songTitle, runtime.songArtist
+      ]);
       if (nextStr === this.lastDesktopRuntimeStatusStr) return;
       this.lastDesktopRuntimeStatusStr = nextStr;
       writeDesktopRuntimeStatus(this, runtime);
@@ -932,6 +1479,23 @@ export default {
       this.desktopImageBgEnabled = enabled;
       this.desktopImageBgPath = path;
       this.logDesktopTrace('desktop_image_background_loaded', 'enabled=' + enabled + ', path=' + (path ? 'set' : 'empty'));
+    },
+
+    loadEnableShell() {
+      var enabled = false;
+      var foodsEnabled = false;
+      if (this.$Dbase) {
+        try {
+          var configs = this.$Dbase.read('sys_adaptation_configs');
+          if (configs && typeof configs === 'object') {
+            enabled = !!configs.enableShell;
+            foodsEnabled = !!configs.enableFoods;
+          }
+        } catch(e) {}
+      }
+      this.enableShell = enabled;
+      this.enableFoods = foodsEnabled;
+      this.logDesktopTrace('enable_shell_loaded', 'enabled=' + enabled);
     },
 
     startAudioInfoPolling() {
@@ -1254,10 +1818,31 @@ export default {
       try {
         var saved = this.$Dbase.read('ob_desktop_messages');
         if (Array.isArray(saved)) {
-          this.desktopMessages = saved;
+          this.desktopMessages = this.healDesktopMessageIcons(saved);
         }
       } catch (e) {}
       this.logDesktopTrace('desktop_messages_loaded', 'count=' + ((this.desktopMessages && this.desktopMessages.length) || 0));
+    },
+    // 旧版本推送没带 avatarUrl（rccws.js 里 .js 模块 require png 失败成空串，
+    // 消息卡退化成 color 色块）：载入时按 route 补上本 App 图标并回写，
+    // 不用等下一次推送才治好
+    healDesktopMessageIcons(list) {
+      var icon = this.rcIconUrl;
+      var healed = false;
+      var out = [];
+      for (var i = 0; i < list.length; i++) {
+        var m = list[i] || {};
+        if (m.route === 'rccws' && !(typeof m.avatarUrl === 'string' && m.avatarUrl) && icon) {
+          out.push(Object.assign({}, m, { avatarUrl: icon }));
+          healed = true;
+        } else {
+          out.push(m);
+        }
+      }
+      if (healed) {
+        try { this.$Dbase.write('ob_desktop_messages', out); } catch (e) {}
+      }
+      return out;
     },
 
     handleNotificationPushed(payload) {
@@ -1406,8 +1991,11 @@ export default {
 .h-app-list { flex-direction: row; align-items: center; height: 100%; padding: 0 30px; }
 .calculator-card { width: 200px; height: 200px; margin-right: 50px; background-color: #7c3aed; border-radius: 24px; padding: 4px; }
 .calculator-inner { flex: 1; justify-content: center; align-items: flex-start; padding: 24px; }
-.sys-title { color: #ffffff; font-size: 24px; font-weight: bold; margin-bottom: 8px; }
-.sys-version { color: rgba(255, 255, 255, 0.7); font-size: 14px; margin-bottom: 24px; }
+.sys-title { color: #ffffff; font-size: 24px; font-weight: bold; }
+.sys-title-row { flex-direction: row; align-items: center; margin-bottom: 8px; }
+.pro-badge { background-color: #ffe9b0; border-radius: 14px; padding: 2px 10px; margin-left: 10px; }
+.pro-badge-txt { color: #4a1d96; font-size: 13px; font-weight: bold; }
+.sys-version { color: rgba(255, 255, 255, 0.7); font-size: 12px; margin-bottom: 24px; }
 .btn-update { background-color: rgba(255, 255, 255, 0.2); padding: 8px 20px; border-radius: 16px; border-width: 1px; border-color: rgba(255, 255, 255, 0.5); }
 .btn-update:active { opacity: 0.6; }
 .btn-update-txt { color: #ffffff; font-size: 13px; font-weight: bold; }
@@ -1442,6 +2030,13 @@ export default {
 .qq-status-icon { width: 22px; height: 22px; border-radius: 5px; margin-right: 10px; }
 .qq-status-icon:active { opacity: 0.6; }
 .date-text { color: #64748b; font-size: 22px; letter-spacing: 1px; text-align: right; }
+.next-class-text { color: #c4b5fd; font-size: 22px; margin-left: 14px; text-align: right; font-weight: bold; }
+.account-status-row { flex-direction: row; align-items: center; justify-content: flex-end; margin-top: 14px; }
+.account-status-avatar { width: 28px; height: 28px; border-radius: 14px; margin-right: 8px; }
+.account-status-avatar-fallback { background-color: rgba(139, 92, 246, 0.35); align-items: center; justify-content: center; }
+.account-status-avatar-txt { color: #e9d5ff; font-size: 14px; font-weight: 600; }
+.account-status-name { color: #94a3b8; font-size: 20px; margin-right: 10px; }
+.account-status-money { color: #fbbf24; font-size: 18px; }
 
 .media-card { width: 100%; height: 100%; background-color: #0a0a0a; position: relative; overflow: hidden; border-radius: 18px; }
 .bg-image { position: absolute; top: 0; left: 0; right: 0; bottom: 0; }
@@ -1599,4 +2194,37 @@ export default {
 .cp-btn-active { background-color: rgba(10, 132, 255, 0.15); border-width: 1px; border-color: rgba(10, 132, 255, 0.3); }
 .cp-btn-icon { width: 32px; height: 32px; margin-bottom: 8px; opacity: 0.9; }
 .cp-btn-txt { color: #ffffff; font-size: 14px; font-weight: 600; }
+
+/* ===== 本地歌单抽屉 ===== */
+.pl-overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(0,0,0,0); justify-content: center; align-items: center; transition-property: background-color; transition-duration: 0.3s; }
+.pl-overlay-show { background-color: rgba(0,0,0,0.6); }
+.pl-drawer { position: absolute; right: 0; top: 0; bottom: 0; width: 360px; height: 100%; background-color: #10141c; padding: 18px 16px 14px; border-left-width: 1px; border-left-color: rgba(255,255,255,0.08); transform: translateX(360px); transition-property: transform; transition-duration: 0.3s; transition-timing-function: ease-out; }
+.pl-drawer-show { transform: translateX(0); }
+.pl-view { flex: 1; height: 100%; }
+.pl-header { flex-direction: row; justify-content: space-between; align-items: center; margin-bottom: 14px; border-bottom-width: 1px; border-bottom-color: rgba(255,255,255,0.08); padding-bottom: 12px; }
+.pl-title { color: #f8fafc; font-size: 15px; font-weight: bold; }
+.pl-title-detail { flex: 1; text-align: center; }
+.pl-header-actions { flex-direction: row; align-items: center; }
+.pl-back { color: #94a3b8; font-size: 13px; padding: 6px 10px; }
+.pl-create { color: #38bdf8; font-size: 12px; padding: 6px 10px; }
+.pl-back:active, .pl-create:active, .pl-mng-btn:active { opacity: 0.6; }
+.pl-scroll { flex: 1; }
+.pl-empty { align-items: center; justify-content: center; padding-top: 40px; }
+.pl-empty-txt { color: #64748b; font-size: 12px; }
+.pl-item { flex-direction: row; align-items: center; padding: 12px; border-radius: 14px; margin-bottom: 8px; background-color: rgba(255,255,255,0.04); }
+.pl-item:active { background-color: #1C1C22; }
+.pl-item-main { flex: 1; min-width: 0px; }
+.pl-item-name { color: #dbeafe; font-size: 14px; lines: 1; text-overflow: ellipsis; }
+.pl-item-sub { color: #64748b; font-size: 11px; margin-top: 4px; }
+.pl-item-actions { flex-direction: row; align-items: center; }
+.pl-mng-btn { height: 30px; min-width: 48px; padding: 0 12px; border-radius: 15px; justify-content: center; align-items: center; background-color: rgba(255,255,255,0.07); margin-left: 12px; color: #f8fafc; font-size: 11px; }
+.pl-song { flex-direction: row; align-items: center; padding: 12px; border-radius: 14px; margin-bottom: 8px; background-color: rgba(255,255,255,0.04); }
+.pl-song:active { background-color: #1C1C22; }
+.pl-song-main { flex: 1; min-width: 0px; }
+.pl-song-title { color: #dbeafe; font-size: 14px; lines: 1; text-overflow: ellipsis; }
+.pl-song-sub { color: #64748b; font-size: 11px; margin-top: 4px; lines: 1; text-overflow: ellipsis; }
+.pl-song-actions { flex-direction: row; align-items: center; }
+.pl-song-move { height: 26px; min-width: 40px; padding: 0 8px; border-radius: 13px; justify-content: center; align-items: center; background-color: rgba(255,255,255,0.06); margin-left: 6px; color: #94a3b8; font-size: 10px; }
+.pl-song-remove { height: 26px; min-width: 44px; padding: 0 10px; border-radius: 13px; justify-content: center; align-items: center; background-color: rgba(255, 59, 48, 0.16); margin-left: 6px; color: #ff453a; font-size: 10px; }
+.pl-song-move:active, .pl-song-remove:active { opacity: 0.6; }
 </style>

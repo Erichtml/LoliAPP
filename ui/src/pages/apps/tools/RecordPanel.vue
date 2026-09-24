@@ -56,12 +56,25 @@ export default {
   created() {
     this.initDbase();
     this.loadState();
-    this.tickTimer = setInterval(this.handleTick, 50);
+    if (this.active) this.startTickTimer();
+  },
+  watch: {
+    active(newVal) {
+      if (newVal) this.startTickTimer();
+      else this.stopTickTimer();
+    }
   },
   beforeDestroy() {
-    if (this.tickTimer) clearInterval(this.tickTimer);
+    this.stopTickTimer();
   },
   methods: {
+    startTickTimer() {
+      if (this.tickTimer) return;
+      this.tickTimer = setInterval(this.handleTick, 200); // 50ms→200ms：20fps 驱动整组件重渲在弱 ARM 上太贵，秒级精度 200ms 足够
+    },
+    stopTickTimer() {
+      if (this.tickTimer) { clearInterval(this.tickTimer); this.tickTimer = null; }
+    },
     initDbase() {
       try {
         var M = null;

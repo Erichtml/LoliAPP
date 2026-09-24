@@ -5,19 +5,16 @@
       <div class="chat-shell">
         <div class="side-toolbar">
           <div class="side-tool-btn side-tool-btn-history" @click="toggleHistoryPanel">
-            <text class="side-tool-btn-t" style="color: #b388ff; font-weight: bold;">历</text>
+            <image class="side-tool-icon" :src="require('../../res/assis/history.png')" resize="contain"></image>
           </div>
           <div class="side-tool-btn side-tool-btn-guide" @click="openGuideDrawer">
-            <text class="side-tool-btn-t" style="color: #b388ff; font-weight: bold;">导</text>
-          </div>
-          <div class="side-tool-btn side-tool-btn-preset" @click="showPresetPanel = true">
-            <text class="side-tool-btn-t" style="color: #00e676; font-weight: bold;">预</text>
+            <image class="side-tool-icon" :src="require('../../res/assis/guide.png')" resize="contain"></image>
           </div>
           <div class="side-tool-btn side-tool-btn-settings" @click="showSettings = true">
-            <text class="side-tool-btn-t" style="color: #ffd54f; font-weight: bold;">设</text>
+            <image class="side-tool-icon" :src="require('../../res/assis/settings.png')" resize="contain"></image>
           </div>
           <div class="side-tool-btn side-tool-btn-new" @click="createNewChat()">
-            <text class="side-tool-btn-t">+</text>
+            <image class="side-tool-icon" :src="require('../../res/assis/new_chat.png')" resize="contain"></image>
           </div>
           <div class="side-tool-btn side-tool-btn-search" @click="openSearch">
             <text class="side-tool-btn-t" style="color: #80d8ff; font-weight: bold;">搜</text>
@@ -144,8 +141,8 @@
               <div ref="bottomAnchor" style="height: 120px;"></div>
             </scroller>
           </div>
-          <!-- 输入栏 -->
-          <div class="input-bar-wrap">
+          <!-- 输入栏（可收纳成球） -->
+          <div class="input-bar-wrap" v-if="!inputBarCollapsed">
             <div class="img-preview-bar" v-if="pendingImages.length > 0">
               <div v-for="(img, ii) in pendingImages" :key="'pimg-'+ii" class="img-preview-item">
                 <image class="img-preview-thumb" :src="img"></image>
@@ -169,14 +166,17 @@
               </div>
             </div>
             <div class="input-bar">
-              <div :class="['mic-btn', ttsAvailable === false ? 'mic-btn-disabled' : '']" @click="onMicClick">
-                <text :class="['mic-btn-t', ttsAvailable === false ? 'mic-btn-t-disabled' : '']">🎙</text>
+              <div :class="['think-lv', 'think-lv-' + thinkingLevel]" @click="toggleThinking">
+                <text :class="['think-lv-t', thinkingLevel === 'off' ? 'think-lv-t-off' : '']">思考·{{ thinkingLevelText }}</text>
               </div>
               <div class="inp-field" @click="openKeyboard('input')">
-                <text class="inp-ph" v-if="!inputText">{{ editingIndex !== null ? '正在修改提问...' : '输入你的问题或教材内容...' }}</text>
+                <text class="inp-ph" v-if="!inputText">{{ editingIndex !== null ? '正在修改提问...' : '输入问题' }}</text>
                 <text class="inp-val" v-if="inputText">{{ inputText }}</text>
               </div>
               <div class="inp-btns">
+                <div class="ibtn" @click="collapseInputBar" v-if="!isLoading">
+                  <text class="ibtn-t stow-t">收</text>
+                </div>
                 <div class="ibtn" @click="openGallery">
                   <text class="ibtn-t">图片</text>
                 </div>
@@ -194,6 +194,11 @@
                 </div>
               </div>
             </div>
+          </div>
+          <!-- 收纳后的悬浮球 -->
+          <div class="input-ball" v-if="inputBarCollapsed" @click="expandInputBar">
+            <text class="input-ball-t">✎</text>
+            <div class="input-ball-dot" v-if="isLoading"></div>
           </div>
         </div>
       </div>
@@ -272,9 +277,6 @@
               <text class="ops-abtn-t-red">抹除</text>
             </div>
           </div>
-          <div class="ops-fork-btn" @click="saveAsPreset(selectedMsgIndex)">
-            <text class="ops-fork-t">★ 截止到此消息保存为预设</text>
-          </div>
           <div class="ops-fork-btn" @click="forkChatAtSelected">
             <text class="ops-fork-t">↳ 截到此处创建副本</text>
           </div>
@@ -292,7 +294,7 @@
       </div>
     </div>
 
-    <!-- 预设选择悬浮卡片 -->
+    <!-- 设置悬浮卡片 -->
     <div class="modal-mask" v-if="showSettings">
       <div class="modal-card modal-card-settings">
         <text class="modal-title">设置</text>
@@ -324,85 +326,24 @@
               <div :class="['toggle-thumb', reasoningDisplayEnabled ? 'toggle-thumb-on' : '']"></div>
             </div>
           </div>
-
-          <text class="settings-section-title">小娅服务</text>
-          <div class="xiaoya-mode-control">
-            <div :class="['xiaoya-mode-option', xiaoyaSettingsMode === 'managed' ? 'xiaoya-mode-option-active' : '']"
-                 @click="selectXiaoyaServiceMode('managed')">
-              <text :class="['xiaoya-mode-option-t', xiaoyaSettingsMode === 'managed' ? 'xiaoya-mode-option-t-active' : '']">托管服务</text>
+          <div class="settings-item" @click="toggleMcd">
+            <div class="settings-item-copy">
+              <text class="settings-item-title">麦当劳MCP</text>
+              <text class="settings-item-desc">{{ mcdEnabled ? '已开启，使用下方本机 Token' : '已关闭，未配置时走普通对话' }}</text>
             </div>
-            <div :class="['xiaoya-mode-option', xiaoyaSettingsMode === 'custom' ? 'xiaoya-mode-option-active' : '']"
-                 @click="selectXiaoyaServiceMode('custom')">
-              <text :class="['xiaoya-mode-option-t', xiaoyaSettingsMode === 'custom' ? 'xiaoya-mode-option-t-active' : '']">自定义服务</text>
+            <div :class="['toggle', mcdEnabled ? 'toggle-on' : 'toggle-off']">
+              <div :class="['toggle-thumb', mcdEnabled ? 'toggle-thumb-on' : '']"></div>
             </div>
           </div>
-
-          <template v-if="xiaoyaSettingsMode === 'managed'">
-            <div class="settings-item">
-              <div class="settings-item-copy">
-                <text class="settings-item-title">公共代理</text>
-                <text class="settings-item-desc">{{ xiaoyaManagedRecoveryRequired ? xiaoyaManagedRecoveryMessage : (xiaoyaManagedRegistered ? '设备已注册，可查看额度' : '首次调用时自动注册设备') }}</text>
-              </div>
-              <div class="settings-value-chip">
-                <text class="settings-value-chip-t">gpt-5.4</text>
-              </div>
+          <div class="settings-item" @click="openKeyboard('mcdToken')">
+            <div class="settings-item-copy">
+              <text class="settings-item-title">MCP Token</text>
+              <text class="settings-item-desc">open.mcd.cn/mcp 获取，仅保存在本机</text>
             </div>
-            <div v-if="xiaoyaSettingsMode === 'managed' && xiaoyaManagedRecoveryRequired"
-                 class="settings-item"
-                 @click="openKeyboard('xiaoyaRecoveryCode')">
-              <div class="settings-item-copy">
-                <text class="settings-item-title">一次性恢复码</text>
-                <text class="settings-item-desc">{{ xiaoyaRecoveryCodeMasked }}</text>
-              </div>
-            </div>
-            <div v-if="xiaoyaSettingsMode === 'managed' && xiaoyaManagedRecoveryRequired" class="xiaoya-service-actions">
-              <div :class="['xiaoya-action-btn', 'xiaoya-action-primary', (xiaoyaServiceBusy || !xiaoyaRecoveryCode) ? 'xiaoya-action-btn-disabled' : '']"
-                   @click="recoverXiaoyaManagedService">
-                <text class="xiaoya-action-btn-t xiaoya-action-primary-t">恢复设备</text>
-              </div>
-            </div>
-          </template>
-
-          <template v-else>
-            <div class="settings-item" @click="openKeyboard('xiaoyaBaseUrl')">
-              <div class="settings-item-copy">
-                <text class="settings-item-title">HTTPS API Base</text>
-                <text class="settings-item-desc">{{ xiaoyaDraftBaseUrl || xiaoyaCustomBaseUrl || '例如 https://example.com/v1' }}</text>
-              </div>
-            </div>
-            <div class="settings-item" @click="openKeyboard('xiaoyaApiKey')">
-              <div class="settings-item-copy">
-                <text class="settings-item-title">API Key</text>
-                <text class="settings-item-desc">仅加密保存在本机</text>
-              </div>
-              <div class="settings-value-chip">
-                <text class="settings-value-chip-t">{{ xiaoyaDisplayedKey }}</text>
-              </div>
-            </div>
-            <div class="settings-item" @click="openKeyboard('xiaoyaModel')">
-              <div class="settings-item-copy">
-                <text class="settings-item-title">模型名</text>
-                <text class="settings-item-desc">OpenAI 兼容模型 ID</text>
-              </div>
-              <div class="settings-value-chip">
-                <text class="settings-value-chip-t">{{ xiaoyaDraftModel || xiaoyaCustomModel }}</text>
-              </div>
-            </div>
-            <text v-if="xiaoyaConfigError" class="xiaoya-service-error">配置读取失败：{{ xiaoyaConfigError }}</text>
-          </template>
-
-          <div class="xiaoya-service-actions">
-            <div :class="['xiaoya-action-btn', xiaoyaServiceBusy ? 'xiaoya-action-btn-disabled' : '']" @click="testXiaoyaService">
-              <text class="xiaoya-action-btn-t">{{ xiaoyaServiceBusy ? '测试中' : '测试' }}</text>
-            </div>
-            <div v-if="xiaoyaSettingsMode === 'custom'" :class="['xiaoya-action-btn', 'xiaoya-action-primary', xiaoyaServiceBusy ? 'xiaoya-action-btn-disabled' : '']" @click="saveXiaoyaCustomService">
-              <text class="xiaoya-action-btn-t xiaoya-action-primary-t">保存并使用</text>
-            </div>
-            <div v-if="xiaoyaSettingsMode === 'custom' && xiaoyaCustomConfigured" class="xiaoya-action-btn xiaoya-action-danger" @click="clearXiaoyaCustomService">
-              <text class="xiaoya-action-btn-t xiaoya-action-danger-t">清除</text>
+            <div class="settings-value-chip">
+              <text class="settings-value-chip-t">{{ mcdTokenMasked }}</text>
             </div>
           </div>
-          <text v-if="xiaoyaServiceStatus" class="xiaoya-service-status">{{ xiaoyaServiceStatus }}</text>
         </scroller>
         <div class="modal-footer">
           <div class="modal-btn" @click="closeAssistantSettings">
@@ -411,39 +352,6 @@
         </div>
       </div>
     </div>
-
-    <!-- 预设选择悬浮卡片 -->
-    <div class="modal-mask" v-if="showPresetPanel">
-      <div class="modal-card">
-        <text class="modal-title">预设上下文</text>
-        <scroller class="modal-body">
-          <div :class="['mdl-item', currentPresetName === '' ? 'mdl-active' : '']"
-               style="height: 40px;"
-               @click="selectPreset('')">
-            <text :class="['mdl-name', currentPresetName === '' ? 'text-accent' : '']">（空）</text>
-          </div>
-          <div v-for="(p, pi) in presets" :key="'pre-'+pi"
-               :class="['mdl-item', currentPresetName === p.name ? 'mdl-active' : '']"
-               style="height: 40px; flex-direction: row; align-items: center; justify-content: space-between;">
-            <div style="flex: 1; height: 40px; justify-content: center;" @click="selectPreset(p.name)">
-              <text :class="['mdl-name', currentPresetName === p.name ? 'text-accent' : '']">{{ p.name }}</text>
-            </div>
-            <div class="cl-del" @click="deletePreset(pi)">
-              <text class="cl-del-t" style="pointer-events: none;">×</text>
-            </div>
-          </div>
-          <div v-if="presets.length === 0" style="padding: 20px; align-items: center;">
-            <text style="color: #4a4f65; font-size: 14.4px;">暂无预设，选中消息后可保存</text>
-          </div>
-        </scroller>
-        <div class="modal-footer">
-          <div class="modal-btn" @click="showPresetPanel = false">
-            <text class="modal-btn-t">关闭</text>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
     <!--搜索工具面板 -->
     <div class="search-ov" v-if="showSearchPanel" @click.self="showSearchPanel = false">
       <div class="search-pn">
@@ -468,6 +376,9 @@
         <div v-if="searchLoading" class="search-loading">
           <text class="search-loading-t">搜索中...</text>
         </div>
+        <div v-if="!searchLoading && searchError" class="search-error">
+          <text class="search-error-t">{{ searchError }}</text>
+        </div>
         <scroller class="search-list" v-if="searchResults.length > 0">
           <div v-for="(item, si) in searchResults" :key="'sr'+si" class="search-item">
             <text class="search-item-title">{{ item.title }}</text>
@@ -484,37 +395,7 @@
 <script>
 import { openKeyboard, API_BASE_URL } from '../../res/base.js';
 import { clearDesktopActivity, markDesktopActivity } from '../../res/activity-status.js';
-import { acquireFetchUpdater, releaseFetchUpdater } from '../../base-page.js';
-import {
-  detectXiaoyaVoiceBridgeAvailable,
-  maskXiaoyaApiKey,
-  XIAOYA_CHANNEL_ID,
-  XIAOYA_DEFAULT_MODEL,
-  XIAOYA_MODE_CUSTOM,
-  XIAOYA_MODE_MANAGED
-} from '../../res/xiaoya.js';
-import {
-  aiAssisMixin,
-  aiAssisEditMessage,
-  aiAssisDeleteMessage,
-  aiAssisSetSelectedModel,
-  aiAssisSetXiaoyaServiceMode,
-  aiAssisSaveXiaoyaCustomService,
-  aiAssisClearXiaoyaCustomService,
-  aiAssisTestXiaoyaCustomService,
-  aiAssisGetXiaoyaQuota,
-  aiAssisRecoverXiaoyaManagedService,
-  aiAssisSetReasoningDisplayEnabled,
-  aiAssisSetRetention,
-  aiAssisSetCurrentPresetName,
-  aiAssisSavePresetFromChat,
-  aiAssisDeletePresetByIndex,
-  aiAssisCreateChatWithMessages,
-  aiAssisHasRunningTasks,
-  aiAssisGetState,
-  aiAssisGetRev,
-  aiAssisGetChatRun
-} from '../../res/other.js';
+import { aiAssisMixin, aiAssisEditMessage, aiAssisDeleteMessage, aiAssisSetThinkingEnabled, aiAssisSetThinkingLevel, aiAssisSetReasoningDisplayEnabled, aiAssisSetRetention, aiAssisSetMcd, aiAssisCreateChatWithMessages, aiAssisGetState, aiAssisGetRev, aiAssisGetChatRun } from '../../res/other.js';
 
 export default {
   mixins: [aiAssisMixin],
@@ -534,32 +415,11 @@ export default {
     return {
       storageKey: 'ai_assis_history',
       loginSessionKey: 'sys_login_session',
-      fixedApiBase: 'https://stc.loliyc.com/v1',
-      flashModel: 'qwen3.6-plus',
-      plusModel: 'qwen3.7-plus',
-      xiaoyaModel: XIAOYA_CHANNEL_ID,
-      selectedModel: 'qwen3.6-plus',
-      xiaoyaServiceMode: XIAOYA_MODE_MANAGED,
-      xiaoyaSettingsMode: XIAOYA_MODE_MANAGED,
-      xiaoyaCustomConfigured: false,
-      xiaoyaCustomBaseUrl: '',
-      xiaoyaCustomModel: XIAOYA_DEFAULT_MODEL,
-      xiaoyaCustomApiKeyMasked: '',
-      xiaoyaConfigError: '',
-      xiaoyaDeviceId: '',
-      xiaoyaManagedRegistered: false,
-      xiaoyaManagedRecoveryRequired: false,
-      xiaoyaManagedRecoveryMessage: '',
-      xiaoyaRecoveryCode: '',
-      xiaoyaDraftBaseUrl: '',
-      xiaoyaDraftApiKey: '',
-      xiaoyaDraftModel: XIAOYA_DEFAULT_MODEL,
-      xiaoyaServiceBusy: false,
-      xiaoyaServiceStatus: '',
-      ttsAvailable: null,
+      fixedApiBase: 'https://ai.loliyo.cc/v1',
+      fixedSearchApiBase: 'https://api.loliyc.com',
+      flashModel: 'qwen3.8-flash',
       bridge: null,
       Fetch: null,
-      fetchUpdateToken: null,
       Dbase: null,
       shell: null,
 
@@ -577,9 +437,11 @@ export default {
       totalRetention: -1,
       cotRetention: -1,
       thinkingEnabled: false,
+      thinkingLevel: 'off',
+      inputBarCollapsed: false,
       presets: [],
       currentPresetName: '',
-      apiBase: 'https://stc.loliyc.com/v1',
+      apiBase: 'https://ai.loliyo.cc/v1',
       apiKey: '',
       streamAssistantIndex: null,
       streamBuffer: '',
@@ -592,14 +454,16 @@ export default {
       pendingOpenChatId: '',
       showSettings: false,
       reasoningDisplayEnabled: true,
+      mcdEnabled: false,
+      mcdToken: '',
       reasoningSummaryNowSec: Math.floor(Date.now() / 1000),
       reasoningSummaryTimer: null,
 
-      showPresetPanel: false,
       showSearchPanel: false,
       searchQuery: '',
       searchResults: [],
-      searchLoading: false
+      searchLoading: false,
+      searchError: ''
     }
   },
 
@@ -620,6 +484,15 @@ export default {
         return 'qwen-vl-plus';
       }
       return 'deepseek-thinking';
+    },
+    thinkingLevelText: function() {
+      return { off: '关', low: '低', medium: '中', high: '高' }[this.thinkingLevel] || '关';
+    },
+    mcdTokenMasked: function() {
+      var t = String(this.mcdToken || '').trim();
+      if (!t) return '未设置';
+      if (t.length <= 8) return '****';
+      return t.slice(0, 4) + '****' + t.slice(-4);
     },
     streamHasContent: function() {
       if (!this.isLoading) return false;
@@ -658,12 +531,6 @@ export default {
     if (this.aiAssisPullTimer) {
       clearTimeout(this.aiAssisPullTimer);
       this.aiAssisPullTimer = null;
-    }
-    if (this.fetchUpdateToken) {
-      if (!aiAssisHasRunningTasks()) {
-        releaseFetchUpdater(this.fetchUpdateToken);
-        this.fetchUpdateToken = null;
-      }
     }
   },
 
@@ -743,13 +610,13 @@ export default {
           this.bridge = actualM;
           if (actualM.Fetch || M.Fetch) {
             this.Fetch = actualM.Fetch || M.Fetch;
-            this.fetchUpdateToken = acquireFetchUpdater(this.Fetch, 32);
           }
           if (actualM.Datas || M.Datas) { this.Dbase = actualM.Datas || M.Datas; }
           else if (actualM.Dbase || M.Dbase) { this.Dbase = actualM.Dbase || M.Dbase; }
           if (actualM.Shell || M.Shell) { this.shell = actualM.Shell || M.Shell; }
         }
       } catch (e) {}
+      this.loadUiState();
       this.initAiAssis(M);
       this.consumeLaunchChatRequest();
     },
@@ -813,21 +680,12 @@ export default {
       this.totalRetention = typeof s.totalRetention === 'number' ? s.totalRetention : -1;
       this.cotRetention = typeof s.cotRetention === 'number' ? s.cotRetention : -1;
       this.thinkingEnabled = !!s.thinkingEnabled;
-      this.selectedModel = typeof s.selectedModel === 'string' ? s.selectedModel : this.flashModel;
-      this.xiaoyaServiceMode = s.xiaoyaServiceMode === XIAOYA_MODE_CUSTOM ? XIAOYA_MODE_CUSTOM : XIAOYA_MODE_MANAGED;
-      if (!this.showSettings) this.xiaoyaSettingsMode = this.xiaoyaServiceMode;
-      this.xiaoyaCustomConfigured = !!s.xiaoyaCustomConfigured;
-      this.xiaoyaCustomBaseUrl = typeof s.xiaoyaCustomBaseUrl === 'string' ? s.xiaoyaCustomBaseUrl : '';
-      this.xiaoyaCustomModel = typeof s.xiaoyaCustomModel === 'string' && s.xiaoyaCustomModel ? s.xiaoyaCustomModel : XIAOYA_DEFAULT_MODEL;
-      this.xiaoyaCustomApiKeyMasked = typeof s.xiaoyaCustomApiKeyMasked === 'string' ? s.xiaoyaCustomApiKeyMasked : '';
-      this.xiaoyaConfigError = typeof s.xiaoyaConfigError === 'string' ? s.xiaoyaConfigError : '';
-      this.xiaoyaDeviceId = typeof s.xiaoyaDeviceId === 'string' ? s.xiaoyaDeviceId : '';
-      this.xiaoyaManagedRegistered = !!s.xiaoyaManagedRegistered;
-      this.xiaoyaManagedRecoveryRequired = !!s.xiaoyaManagedRecoveryRequired;
-      this.xiaoyaManagedRecoveryMessage = typeof s.xiaoyaManagedRecoveryMessage === 'string' ? s.xiaoyaManagedRecoveryMessage : '';
-      if (!this.showSettings || !this.xiaoyaDraftBaseUrl) this.xiaoyaDraftBaseUrl = this.xiaoyaCustomBaseUrl;
-      if (!this.showSettings || !this.xiaoyaDraftModel) this.xiaoyaDraftModel = this.xiaoyaCustomModel;
+      this.thinkingLevel = (typeof s.thinkingLevel === 'string' && ['off', 'low', 'medium', 'high'].indexOf(s.thinkingLevel) >= 0)
+        ? s.thinkingLevel
+        : (s.thinkingEnabled ? 'medium' : 'off');
       this.reasoningDisplayEnabled = s.reasoningDisplayEnabled !== false;
+      this.mcdEnabled = !!s.mcdEnabled;
+      this.mcdToken = typeof s.mcdToken === 'string' ? s.mcdToken : '';
       if (this.presets !== s.presets) this.presets = Array.isArray(s.presets) ? s.presets : [];
       this.currentPresetName = typeof s.currentPresetName === 'string' ? s.currentPresetName : '';
 
@@ -842,136 +700,41 @@ export default {
       this.tryOpenPendingChat();
     },
 
-    selectModel: function(model) {
+    toggleThinking: function() {
+      // 思考开关 → 循环切换思考强度：关 → 低 → 中 → 高 → 关
       if (this.isLoading) return;
-      if (!aiAssisSetSelectedModel(model)) return;
+      var order = ['off', 'low', 'medium', 'high'];
+      var idx = order.indexOf(this.thinkingLevel);
+      if (idx < 0) idx = 0;
+      var next = order[(idx + 1) % order.length];
+      aiAssisSetThinkingLevel(next);
       this.pullAiAssisState();
     },
-    showAssistantToast: function(message) {
+    collapseInputBar: function() {
+      this.inputBarCollapsed = true;
+      this.saveUiState();
+    },
+    expandInputBar: function() {
+      this.inputBarCollapsed = false;
+      this.saveUiState();
+    },
+    saveUiState: function() {
+      if (!this.Dbase) return;
+      try { this.Dbase.write('ai_assis_ui', { inputBarCollapsed: !!this.inputBarCollapsed }); } catch (e) {}
+    },
+    loadUiState: function() {
+      if (!this.Dbase) return;
       try {
-        if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.toast === 'function') {
-          $falcon.toast(message);
-          return;
-        }
+        var s = this.Dbase.read('ai_assis_ui');
+        if (s && typeof s === 'object') this.inputBarCollapsed = !!s.inputBarCollapsed;
       } catch (e) {}
-      try {
-        var ui = this.bridge && this.bridge.UI;
-        if (ui && typeof ui.Toast === 'function') ui.Toast(message);
-        else if (ui && ui.Toast && typeof ui.Toast.show === 'function') ui.Toast.show(message);
-      } catch (e2) {}
-    },
-    onMicClick: function() {
-      var self = this;
-      detectXiaoyaVoiceBridgeAvailable(this.bridge).then(function(available) {
-        self.ttsAvailable = !!available;
-        self.showAssistantToast('语音输入即将上线，请先用文字输入');
-        self.openKeyboard('input');
-      }).catch(function() {
-        self.ttsAvailable = false;
-        self.showAssistantToast('语音输入即将上线，请先用文字输入');
-        self.openKeyboard('input');
-      });
-    },
-    selectXiaoyaServiceMode: function(mode) {
-      if (this.xiaoyaServiceBusy) return;
-      this.xiaoyaSettingsMode = mode === XIAOYA_MODE_CUSTOM ? XIAOYA_MODE_CUSTOM : XIAOYA_MODE_MANAGED;
-      if (this.xiaoyaSettingsMode !== XIAOYA_MODE_MANAGED) this.xiaoyaRecoveryCode = '';
-      this.xiaoyaServiceStatus = '';
-      if (this.xiaoyaSettingsMode === XIAOYA_MODE_CUSTOM && !this.xiaoyaCustomConfigured) return;
-      if (aiAssisSetXiaoyaServiceMode(this.xiaoyaSettingsMode)) this.pullAiAssisState();
-    },
-    saveXiaoyaCustomService: function() {
-      if (this.xiaoyaServiceBusy) return;
-      try {
-        aiAssisSaveXiaoyaCustomService({
-          baseUrl: this.xiaoyaDraftBaseUrl || this.xiaoyaCustomBaseUrl,
-          apiKey: this.xiaoyaDraftApiKey,
-          model: this.xiaoyaDraftModel || this.xiaoyaCustomModel || XIAOYA_DEFAULT_MODEL
-        });
-        this.xiaoyaDraftApiKey = '';
-        this.xiaoyaSettingsMode = XIAOYA_MODE_CUSTOM;
-        this.xiaoyaServiceStatus = '已加密保存并切换到自定义服务';
-        this.pullAiAssisState();
-      } catch (error) {
-        this.xiaoyaServiceStatus = '保存失败：' + String(error && error.message ? error.message : error);
-      }
-    },
-    clearXiaoyaCustomService: function() {
-      if (this.xiaoyaServiceBusy) return;
-      aiAssisClearXiaoyaCustomService();
-      this.xiaoyaDraftBaseUrl = '';
-      this.xiaoyaDraftApiKey = '';
-      this.xiaoyaDraftModel = XIAOYA_DEFAULT_MODEL;
-      this.xiaoyaSettingsMode = XIAOYA_MODE_MANAGED;
-      this.xiaoyaServiceStatus = '自定义配置已清除，已切回托管服务';
-      this.pullAiAssisState();
-    },
-    closeAssistantSettings: function() {
-      this.xiaoyaRecoveryCode = '';
-      this.showSettings = false;
-    },
-    recoverXiaoyaManagedService: function() {
-      if (this.xiaoyaServiceBusy || !this.xiaoyaRecoveryCode) return;
-      var self = this;
-      var recoveryCode = String(this.xiaoyaRecoveryCode || '').trim();
-      this.xiaoyaServiceBusy = true;
-      this.xiaoyaServiceStatus = '';
-      var request;
-      try {
-        request = aiAssisRecoverXiaoyaManagedService(recoveryCode);
-        recoveryCode = '';
-      } catch (error) {
-        recoveryCode = '';
-        self.xiaoyaRecoveryCode = '';
-        self.xiaoyaServiceBusy = false;
-        self.xiaoyaServiceStatus = '恢复失败，恢复码可能已失效，请向管理员获取新码';
-        return;
-      }
-      self.xiaoyaRecoveryCode = '';
-      Promise.resolve(request).then(function() {
-        self.xiaoyaServiceStatus = '设备恢复成功，可重新使用托管服务';
-        self.pullAiAssisState();
-      }).catch(function(error) {
-        self.xiaoyaServiceStatus = '恢复失败，恢复码可能已失效，请向管理员获取新码';
-      }).then(function() {
-        self.xiaoyaServiceBusy = false;
-      });
-    },
-    testXiaoyaService: function() {
-      if (this.xiaoyaServiceBusy) return;
-      var self = this;
-      this.xiaoyaServiceBusy = true;
-      this.xiaoyaServiceStatus = '';
-      var request;
-      try {
-        request = this.xiaoyaSettingsMode === XIAOYA_MODE_CUSTOM
-          ? aiAssisTestXiaoyaCustomService({
-              baseUrl: this.xiaoyaDraftBaseUrl || this.xiaoyaCustomBaseUrl,
-              apiKey: this.xiaoyaDraftApiKey,
-              model: this.xiaoyaDraftModel || this.xiaoyaCustomModel || XIAOYA_DEFAULT_MODEL
-            })
-          : aiAssisGetXiaoyaQuota();
-      } catch (error) {
-        this.xiaoyaServiceBusy = false;
-        this.xiaoyaServiceStatus = '测试失败：' + String(error && error.message ? error.message : error);
-        return;
-      }
-      Promise.resolve(request).then(function(result) {
-        if (self.xiaoyaSettingsMode === XIAOYA_MODE_CUSTOM) {
-          self.xiaoyaServiceStatus = result && result.modelFound === false ? '连接成功，但模型列表中未找到该模型' : '连接成功';
-        } else {
-          var remaining = result && result.remaining;
-          self.xiaoyaServiceStatus = remaining && remaining.day !== undefined ? ('托管服务可用，今日剩余 ' + remaining.day + ' 次') : '托管服务可用';
-        }
-        self.pullAiAssisState();
-      }).catch(function(error) {
-        self.xiaoyaServiceStatus = '测试失败：' + String(error && error.message ? error.message : error);
-      }).then(function() {
-        self.xiaoyaServiceBusy = false;
-      });
     },
     toggleReasoningDisplay: function() {
       aiAssisSetReasoningDisplayEnabled(!this.reasoningDisplayEnabled);
+      this.pullAiAssisState();
+    },
+    toggleMcd: function() {
+      aiAssisSetMcd(!this.mcdEnabled, this.mcdToken);
       this.pullAiAssisState();
     },
 
@@ -1026,16 +789,8 @@ export default {
         initText = String(self.totalRetention);
       } else if (mode === 'cotRetention') {
         initText = String(self.cotRetention);
-      } else if (mode === 'presetName') {
-        initText = '新预设';
-      } else if (mode === 'xiaoyaBaseUrl') {
-        initText = self.xiaoyaDraftBaseUrl || self.xiaoyaCustomBaseUrl;
-      } else if (mode === 'xiaoyaApiKey') {
-        initText = '';
-      } else if (mode === 'xiaoyaRecoveryCode') {
-        initText = '';
-      } else if (mode === 'xiaoyaModel') {
-        initText = self.xiaoyaDraftModel || self.xiaoyaCustomModel || XIAOYA_DEFAULT_MODEL;
+      } else if (mode === 'mcdToken') {
+        initText = self.mcdToken;
       } else {
         mode = 'input';
         initText = self.inputText;
@@ -1046,8 +801,6 @@ export default {
 
       if (mode === 'edit') {
         self.applyEdit(input);
-      } else if (mode === 'presetName') {
-        self.applyPresetSave(input);
       } else if (mode === 'totalRetention') {
         var val = parseInt(input.trim());
         if (!isNaN(val)) {
@@ -1060,18 +813,10 @@ export default {
           aiAssisSetRetention(self.totalRetention, val2);
           self.pullAiAssisState();
         }
-      } else if (mode === 'xiaoyaBaseUrl') {
-        self.xiaoyaDraftBaseUrl = String(input || '').trim();
-        self.xiaoyaServiceStatus = '';
-      } else if (mode === 'xiaoyaApiKey') {
-        self.xiaoyaDraftApiKey = String(input || '').trim();
-        self.xiaoyaServiceStatus = '';
-      } else if (mode === 'xiaoyaRecoveryCode') {
-        self.xiaoyaRecoveryCode = String(input || '').trim();
-        self.xiaoyaServiceStatus = '';
-      } else if (mode === 'xiaoyaModel') {
-        self.xiaoyaDraftModel = String(input || '').trim() || XIAOYA_DEFAULT_MODEL;
-        self.xiaoyaServiceStatus = '';
+      } else if (mode === 'mcdToken') {
+        var tok = String(input || '').trim();
+        aiAssisSetMcd(self.mcdEnabled, tok);
+        self.pullAiAssisState();
       } else {
         self.inputText = input;
       }
@@ -1242,35 +987,6 @@ export default {
       this.pendingImages = [];
 
       this.scrollToBottom();
-    },
-
-    saveAsPreset: function(index) {
-      if (index === null || !this.messages[index]) return;
-      this.editingIndex = index;
-      this.openKeyboard('presetName');
-    },
-
-    applyPresetSave: function(name) {
-      if (!name || !name.trim()) return;
-      var index = this.editingIndex;
-      if (index === null || !this.messages[index]) return;
-      aiAssisSavePresetFromChat(this.currentChatId, index, name.trim());
-      this.editingIndex = null;
-      this.selectedMsgIndex = null;
-      this.opsExpanded = false;
-      this.pullAiAssisState();
-    },
-
-    deletePreset: function(index) {
-      if (typeof index !== 'number' || !this.presets[index]) return;
-      aiAssisDeletePresetByIndex(index);
-      this.pullAiAssisState();
-    },
-    
-    selectPreset: function(name) {
-      aiAssisSetCurrentPresetName(typeof name === 'string' ? name : '');
-      this.showPresetPanel = false;
-      this.pullAiAssisState();
     },
 
     // ========== 对话管理 ==========
@@ -1836,8 +1552,8 @@ export default {
     },
 
     openLink: function(url) {
-      if (!url || typeof $falcon === 'undefined' || !$falcon.navTo) return;
-      $falcon.navTo('apps_browser', { url: url });
+      if (!url) return;
+      console.log('Open link (browser removed):', url);
     },
 
     parseContent: function(content, enableLatex, role) {
@@ -1849,7 +1565,14 @@ export default {
           if (item.type === 'text' && item.text) {
             this.appendParsedBlocks(parts, item.text, enableLatex, role || 'assistant');
           } else if (item.type === 'image_url' && item.image_url && item.image_url.url) {
-            parts.push(this.buildLineBlock(role || 'assistant', 'paragraph', '[图片]', '', false));
+            parts.push({
+              type: 'line',
+              role: role || 'assistant',
+              variant: 'paragraph',
+              prefix: '',
+              segments: [{ type: 'image_url', url: item.image_url.url }],
+              indent: 0
+            });
           }
         }
         if (parts.length === 0) parts.push(this.buildLineBlock(role || 'assistant', 'paragraph', '', '', false));
@@ -1943,24 +1666,65 @@ export default {
         if (text !== null && text !== undefined) self.searchQuery = text;
       }).catch(function() {});
     },
+    getSearchUrls: function() {
+      var urls = [];
+      var addUrl = function(url) {
+        var next = String(url || '').trim();
+        if (!next) return;
+        if (urls.indexOf(next) !== -1) return;
+        urls.push(next);
+      };
+      // 稳定可用的搜索接口优先，避免网络路由模式(CDN/宿迁)下 API_BASE_URL 指向未实现该接口的后端
+      addUrl(this.fixedSearchApiBase + '/search/web');
+      addUrl(API_BASE_URL + '/search/web');
+      addUrl('https://api.loliyc.com/search/web');
+      return urls;
+    },
     doSearch: function() {
       var self = this;
-      if (!self.searchQuery.trim() || self.searchLoading) return;
-      if (!self.Fetch) return;
+      self.searchError = '';
+      if (!self.searchQuery.trim()) {
+        self.searchError = '请输入搜索词';
+        return;
+      }
+      if (self.searchLoading) return;
+      var fetcher = self.Fetch || (self.bridge && self.bridge.Fetch) || self.$Fetch || null;
+      if (!fetcher || typeof fetcher.fetch !== 'function') {
+        self.searchError = '网络模块初始化失败，请重进页面后重试';
+        return;
+      }
       self.searchLoading = true;
       self.searchResults = [];
-      var url = API_BASE_URL + '/search/web';
       var body = JSON.stringify({ query: self.searchQuery.trim(), count: 10 });
-      var p = self.Fetch.fetch(url, { method: 'POST', body: body, headers: { 'Content-Type': 'application/json' }, timeout: 20 });
-      p.then(function(res) {
-        self.searchLoading = false;
-        if (res.ok) {
-          var data = JSON.parse(self.resText(res));
-          if (data.code === 1 && data.data && data.data.results) {
-            self.searchResults = data.data.results;
-          }
+      var urls = self.getSearchUrls();
+      var tryIndex = 0;
+      var tryNext = function() {
+        if (tryIndex >= urls.length) {
+          self.searchLoading = false;
+          self.searchError = '搜索失败，请检查网络后重试';
+          return;
         }
-      }).catch(function() { self.searchLoading = false; });
+        var url = urls[tryIndex++];
+        fetcher.fetch(url, { method: 'POST', body: body, headers: { 'Content-Type': 'application/json' }, timeout: 8 }).then(function(res) {
+          if (!res || !res.ok) {
+            tryNext();
+            return;
+          }
+          var data = null;
+          try {
+            data = JSON.parse(self.resText(res));
+          } catch (e) {}
+          if (data && data.code === 1 && data.data && Array.isArray(data.data.results)) {
+            self.searchResults = data.data.results;
+            self.searchLoading = false;
+            return;
+          }
+          tryNext();
+        }).catch(function() {
+          tryNext();
+        });
+      };
+      tryNext();
     },
     injectResult: function(item) {
       var text = '[\u641c\u7d22\u7ed3\u679c] ' + item.title + '\n' + (item.url || '') + '\n' + (item.snippet || item.summary || '');
@@ -2053,42 +1817,6 @@ export default {
 .hdr-btn-t {
   color: #CAC4D0;
   font-size: 16.8px;
-}
-
-.mdl-item {
-  height: 28px;
-  padding-left: 10px;
-  padding-right: 10px;
-  justify-content: center;
-  border-bottom-width: 1px;
-  border-bottom-color: rgba(255,255,255,0.02);
-}
-
-.mdl-active {
-  background-color: rgba(208, 188, 255, 0.12);
-  border-left-width: 2px;
-  border-left-color: #D0BCFF;
-}
-
-.mdl-name {
-  color: #CAC4D0;
-  font-size: 13.2px;
-  lines: 1;
-  text-overflow: ellipsis;
-}
-
-.mdl-refresh {
-  height: 28px;
-  justify-content: center;
-  align-items: center;
-  border-top-width: 1px;
-  border-top-color: rgba(255,255,255,0.08);
-}
-
-.mdl-refresh-t {
-  color: #D0BCFF;
-  font-size: 12px;
-  font-weight: bold;
 }
 
 /* ===== 对话列表 ===== */
@@ -2229,16 +1957,17 @@ export default {
   font-weight: bold;
 }
 
+.side-tool-icon {
+  width: 26px;
+  height: 26px;
+}
+
 .side-tool-btn-history {
   background-color: rgba(208, 188, 255, 0.12);
 }
 
 .side-tool-btn-guide {
   background-color: rgba(208, 188, 255, 0.12);
-}
-
-.side-tool-btn-preset {
-  background-color: rgba(163, 204, 181, 0.12);
 }
 
 .side-tool-btn-settings {
@@ -2258,10 +1987,6 @@ export default {
 
 .hdr-btn-history {
   background-color: rgba(208, 188, 255, 0.18);
-}
-
-.hdr-btn-preset {
-  background-color: rgba(163, 204, 181, 0.15);
 }
 
 .hdr-btn-new {
@@ -2830,20 +2555,117 @@ export default {
   flex-shrink: 0;
 }
 
-.mic-btn {
-  width: 32px;
-  height: 32px;
-  margin-right: 8px;
-  border-radius: 16px;
+/* 思考强度胶囊：点击循环 关→低→中→高→关 */
+.think-lv {
+  height: 30px;
+  padding-left: 12px;
+  padding-right: 12px;
+  margin-right: 10px;
+  border-radius: 15px;
   justify-content: center;
   align-items: center;
   background-color: rgba(208, 188, 255, 0.14);
   flex-shrink: 0;
+  border-width: 1px;
 }
 
-.mic-btn-disabled { background-color: rgba(255,255,255,0.04); }
-.mic-btn-t { color: #D0BCFF; font-size: 19.2px; }
-.mic-btn-t-disabled { color: #79747E; }
+.think-lv-off {
+  background-color: rgba(255,255,255,0.05);
+  border-color: rgba(255,255,255,0.10);
+}
+
+.think-lv-low {
+  background-color: rgba(107, 170, 141, 0.18);
+  border-color: rgba(107, 170, 141, 0.45);
+}
+
+.think-lv-medium {
+  background-color: rgba(255, 180, 84, 0.16);
+  border-color: rgba(255, 180, 84, 0.45);
+}
+
+.think-lv-high {
+  background-color: rgba(208, 188, 255, 0.18);
+  border-color: rgba(208, 188, 255, 0.55);
+}
+
+.think-lv-t {
+  color: #E6E1E5;
+  font-size: 14.4px;
+  font-weight: bold;
+}
+
+.think-lv-t-off {
+  color: #938F99;
+  font-weight: normal;
+}
+
+/* 收纳后的输入悬浮球 */
+.input-ball {
+  position: absolute;
+  bottom: 16px;
+  right: 16px;
+  width: 54px;
+  height: 54px;
+  border-radius: 27px;
+  background-color: #3a2d55;
+  border-width: 1px;
+  border-color: rgba(208, 188, 255, 0.5);
+  justify-content: center;
+  align-items: center;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
+}
+
+.input-ball:active {
+  background-color: #4a3b6d;
+}
+
+.input-ball-t {
+  color: #EADDFF;
+  font-size: 25.2px;
+}
+
+.input-ball-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 10px;
+  height: 10px;
+  border-radius: 5px;
+  background-color: #ff1744;
+}
+
+.stow-t {
+  color: #938F99;
+}
+
+.toggle {
+  width: 36px;
+  height: 20px;
+  border-radius: 10px;
+  padding-left: 2px;
+  padding-right: 2px;
+  justify-content: center;
+}
+
+.toggle-on {
+  background-color: #D0BCFF;
+}
+
+.toggle-off {
+  background-color: #303034;
+}
+
+.toggle-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 8px;
+  background-color: #ffffff;
+}
+
+.toggle-thumb-on {
+  margin-left: 16px;
+}
 
 .inp-field {
   flex: 1;
@@ -3490,6 +3312,14 @@ export default {
 .search-loading-t {
   color: #80d8ff;
   font-size: 14px;
+}
+.search-error {
+  align-items: center;
+  padding: 10px;
+}
+.search-error-t {
+  color: #ff8a80;
+  font-size: 13px;
 }
 .search-list {
   flex: 1;

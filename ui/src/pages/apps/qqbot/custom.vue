@@ -1,0 +1,274 @@
+<template>
+  <div class="page">
+    <div class="top">
+      <text class="title">自有 NapCat</text>
+      <div class="top-actions"><div class="top-btn" @click="goBack"><text class="top-btn-txt">返回</text></div></div>
+    </div>
+    <scroller class="body" scroll-direction="vertical" show-scrollbar="false">
+      <div class="card">
+        <text class="card-title">{{ stepTitle }}</text>
+        <text class="card-sub">{{ stepHint }}</text>
+
+        <!-- 1) 选协议 -->
+        <div class="row" v-if="step === 'pick-mode'">
+          <div class="btn btn-primary" @click="pickMode('forward')"><text class="btn-txt">正向 WS</text></div>
+          <div class="btn" @click="pickMode('reverse')"><text class="btn-txt">反向 WS</text></div>
+        </div>
+        <text class="hint" v-if="step === 'pick-mode'">正向：你的 NapCat 开 WebSocket 服务，我们连过去。反向：你的 NapCat 反连我们。</text>
+
+        <!-- 2a) 正向：填地址 + token -->
+        <div v-if="step === 'forward-form'">
+          <div class="field" @click="editEndpoint">
+            <text class="field-label">NapCat 地址</text>
+            <text class="field-value">{{ endpoint || '点击输入，例如 ws://1.2.3.4:3001' }}</text>
+          </div>
+          <div class="field" @click="editToken">
+            <text class="field-label">访问令牌</text>
+            <text class="field-value">{{ token ? '已填写' : '点击输入（NapCat 的 token）' }}</text>
+          </div>
+          <div class="row">
+            <div class="btn btn-primary" @click="connectForward"><text class="btn-txt">{{ busy ? '连接中…' : '验证并连接' }}</text></div>
+            <div class="btn" @click="switchMode"><text class="btn-txt">改用反向</text></div>
+          </div>
+          <text class="hint">在 NapCat 的配置里开启 websocketServers（host 填 0.0.0.0、设置 port 与 token）。</text>
+        </div>
+
+        <!-- 2b) 反向：显示我们生成的接入地址 -->
+        <div v-if="step === 'reverse-setup'">
+          <text class="field-label">把下面这行填进 NapCat 的 websocketClients.url</text>
+          <div class="copy-box"><text class="copy-txt">{{ reverseUrl || '正在生成…' }}</text></div>
+          <div class="row">
+            <div class="btn btn-primary" @click="confirmReverse"><text class="btn-txt">我已填好，连接</text></div>
+            <div class="btn" @click="switchMode"><text class="btn-txt">改用正向</text></div>
+          </div>
+          <text class="hint">这串地址里的 token 只显示这一次；填好后 NapCat 会自动连上来。</text>
+        </div>
+
+        <!-- 3) 已配置好 -->
+        <div v-if="step === 'ready'">
+          <text class="info-line">当前模式：{{ modeText }}</text>
+          <div class="row">
+            <div class="btn btn-primary" @click="enterChat"><text class="btn-txt">进入聊天</text></div>
+            <div class="btn" @click="switchMode"><text class="btn-txt">重新配置</text></div>
+            <div class="btn" @click="removeChannel"><text class="btn-txt">删除接入</text></div>
+          </div>
+        </div>
+
+        <text class="info-warn" v-if="statusText">{{ statusText }}</text>
+      </div>
+    </scroller>
+  </div>
+</template>
+
+<script>
+import { openKeyboard } from '../../../res/base.js';
+import {
+  ACCOUNT_SESSION_KEY,
+  CUSTOM_CHANNEL_KEY,
+  createAccountClient,
+  decideCustomStep,
+  describeCustomChannelError,
+  DEVICE_TOKEN_KEY,
+  loadHostModules,
+  readStored,
+  rememberInstance,
+  serverBaseUrl,
+  toWebSocketOrigin,
+  writeConnectionConfig,
+  writeStored,
+} from '../../../res/qq-account.js';
+
+export default {
+  name: 'qqbot_custom',
+  data: function () {
+    return {
+      Fetch: null, Dbase: null, Modal: null,
+      baseUrl: '', session: null, channel: null,
+      mode: '', endpoint: '', token: '', issuedToken: '', reverseUrl: '',
+      step: 'pick-mode', busy: false, statusText: '',
+    };
+  },
+  computed: {
+    stepTitle: function () {
+      if (this.step === 'pick-mode') return '选择连接方式';
+      if (this.step === 'forward-form') return '正向 WebSocket';
+      if (this.step === 'reverse-setup') return '反向 WebSocket';
+      return '自有接入已配置';
+    },
+    stepHint: function () {
+      if (this.step === 'pick-mode') return '请选择你的 NapCat 用哪种方式对接';
+      if (this.step === 'forward-form') return '填写你 NapCat 的 WebSocket 地址与令牌';
+      if (this.step === 'reverse-setup') return '把你的 NapCat 指向下面的地址';
+      return '可以直接进入聊天，或重新配置';
+    },
+    modeText: function () {
+      if (String(this.mode || (this.channel && this.channel.mode) || '') === 'forward') return '正向 WS';
+      return '反向 WS';
+    },
+  },
+  mounted: function () {
+    var self = this;
+    setTimeout(function () { self.start(); }, 300);
+  },
+  methods: {
+    navTo: function (route) {
+      if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.navTo === 'function') { $falcon.navTo(route, { from: 'apps_qqbot_custom' }); return true; }
+      return false;
+    },
+    goBack: function () { this.navTo('apps_qqbot_entry'); },
+    toast: function (message) {
+      if (this.Modal && typeof this.Modal.toast === 'function') { try { this.Modal.toast({ message: String(message || '') }); return; } catch (_) {} }
+      this.statusText = String(message || '');
+    },
+    client: function () {
+      return createAccountClient({
+        fetchModule: this.Fetch,
+        baseUrl: this.baseUrl,
+        token: String((this.session && this.session.sessionToken) || ''),
+        deviceToken: String(readStored(this.Dbase, DEVICE_TOKEN_KEY) || ''),
+      });
+    },
+    edit: function (initial, options, apply) {
+      openKeyboard(initial || '', options || {}).then(function (value) { apply(value); }).catch(function () {});
+    },
+    async start() {
+      var modules = loadHostModules(this);
+      if (!modules || !modules.Fetch) modules = loadHostModules((typeof $falcon !== 'undefined' && $falcon) || this);
+      if (!modules || !modules.Fetch) { this.statusText = '宿主网络模块不可用'; return; }
+      if (modules.hydrate) await modules.hydrate([ACCOUNT_SESSION_KEY, DEVICE_TOKEN_KEY, 'ob_ws_config']);
+      this.Fetch = modules.Fetch; this.Dbase = modules.Dbase; this.Modal = modules.Modal;
+      this.baseUrl = serverBaseUrl(this.Dbase);
+      this.session = readStored(this.Dbase, ACCOUNT_SESSION_KEY) || null;
+      await this.refreshChannel();
+    },
+    async refreshChannel() {
+      try {
+        var payload = await this.client().customChannel();
+        this.channel = payload && payload.channel ? payload.channel : null;
+      } catch (error) {
+        this.channel = null;
+        this.statusText = this.describe(error);
+      }
+      this.mode = String((this.channel && this.channel.mode) || this.mode || '');
+      this.step = decideCustomStep({ channel: this.channel, mode: this.mode });
+    },
+    pickMode: function (mode) {
+      this.mode = mode;
+      this.statusText = '';
+      this.step = decideCustomStep({ channel: this.channel, mode: this.mode });
+      if (this.step === 'reverse-setup') this.ensureReverseChannel();
+    },
+    switchMode: function () { this.mode = ''; this.step = 'pick-mode'; this.statusText = ''; },
+    editEndpoint: function () {
+      var self = this;
+      this.edit(this.endpoint, {}, function (value) { if (value !== null && value !== undefined) self.endpoint = String(value).trim(); });
+    },
+    editToken: function () {
+      var self = this;
+      this.edit('', { loadOptions: { inputMode: 'password' } }, function (value) { if (value !== null && value !== undefined) self.token = String(value).trim(); });
+    },
+    describe: function (error) {
+      var code = String((error && error.code) || '');
+      return String((error && error.message) || '') || describeCustomChannelError(code);
+    },
+    async connectForward() {
+      if (this.busy) return;
+      if (!this.endpoint) { this.toast('请先填写 NapCat 地址'); return; }
+      this.busy = true;
+      this.statusText = '正在验证并保存…';
+      try {
+        await this.client().createCustomChannel({ mode: 'forward', endpoint: this.endpoint, token: this.token });
+        var verified = await this.client().verifyCustomChannel({ endpoint: this.endpoint, token: this.token });
+        if (!verified || verified.verified !== true) {
+          this.statusText = verified && verified.reason ? verified.reason : describeCustomChannelError(verified && verified.code);
+          this.toast(this.statusText);
+          return;
+        }
+        await this.refreshChannel();
+        this.afterReady('连接成功');
+      } catch (error) {
+        this.statusText = this.describe(error);
+        this.toast(this.statusText);
+      } finally { this.busy = false; }
+    },
+    async ensureReverseChannel() {
+      if (this.channel && this.channel.kind === 'custom-reverse') { this.buildReverseUrl(); return; }
+      try {
+        var payload = await this.client().createCustomChannel({ mode: 'reverse' });
+        this.channel = payload && payload.channel ? payload.channel : null;
+        this.issuedToken = String((payload && payload.issuedToken) || '');
+        this.buildReverseUrl();
+      } catch (error) {
+        this.statusText = this.describe(error);
+      }
+    },
+    buildReverseUrl: function () {
+      var channel = this.channel || {};
+      var suffix = this.issuedToken ? ('?token=' + encodeURIComponent(this.issuedToken)) : '';
+      this.reverseUrl = channel.endpoint ? (toWebSocketOrigin(this.baseUrl) + channel.endpoint + suffix) : '';
+    },
+    confirmReverse: async function () {
+      if (!this.channel) { this.toast('还没有生成接入地址，请稍后重试'); return; }
+      this.afterReady('已配置，等待你的 NapCat 连入');
+    },
+    afterReady: function (message) {
+      var channel = this.channel || {};
+      if (!channel.id) { this.toast('通道信息不完整，请重试'); return; }
+      // 让聊天页按该通道连接：记住实例并写连接参数（与部署页 finish() 同款）。
+      try { rememberInstance(this.Dbase, channel.id); } catch (_) {}
+      // 本地标记「当前是自有接入」，入口页据此分流，不必多发一次网络请求。
+      try { writeStored(this.Dbase, CUSTOM_CHANNEL_KEY, channel.id); } catch (_) {}
+      try {
+        writeConnectionConfig(this.Dbase, {
+          baseUrl: this.baseUrl,
+          instanceId: channel.id,
+          deviceToken: String(readStored(this.Dbase, DEVICE_TOKEN_KEY) || ''),
+        });
+      } catch (_) {}
+      this.step = 'ready';
+      this.statusText = message || '';
+      this.toast(message || '已配置');
+    },
+    enterChat: function () { this.navTo('apps_qqbot'); },
+    async removeChannel() {
+      var channel = this.channel || {};
+      if (!channel.id) { this.switchMode(); return; }
+      try {
+        await this.client().deleteCustomChannel(channel.id);
+        try { writeStored(this.Dbase, CUSTOM_CHANNEL_KEY, null); } catch (_) {}
+        this.channel = null; this.mode = ''; this.endpoint = ''; this.token = ''; this.issuedToken = ''; this.reverseUrl = '';
+        this.step = 'pick-mode';
+        this.statusText = '已删除自有接入';
+      } catch (error) {
+        this.statusText = this.describe(error);
+      }
+    },
+  },
+};
+</script>
+
+<style>
+.page { flex: 1; background-color: #1c1c1e; padding: 16px 20px; color: #f2f2f7; }
+.top { flex-direction: row; align-items: center; justify-content: space-between; height: 44px; }
+.top-actions { flex-direction: row; align-items: center; }
+.title { color: #f2f2f7; font-size: 20px; font-weight: bold; }
+.top-btn { height: 30px; padding-left: 12px; padding-right: 12px; border-radius: 8px; background-color: #2c2c2e; justify-content: center; align-items: center; }
+.top-btn-txt { color: #f2f2f7; font-size: 12px; }
+.body { flex: 1; min-height: 0; padding-top: 8px; }
+.card { padding: 16px; border-radius: 14px; background-color: #2c2c2e; }
+.card-title { color: #ffffff; font-size: 17px; font-weight: bold; }
+.card-sub { margin-top: 6px; color: #aeaeb2; font-size: 12px; line-height: 18px; }
+.field { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background-color: #1c1c1e; }
+.field-label { color: #8e8e93; font-size: 11px; }
+.field-value { margin-top: 4px; color: #f2f2f7; font-size: 13px; }
+.copy-box { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background-color: #1c1c1e; border-width: 1px; border-color: #3a3a3c; }
+.copy-txt { color: #32d74b; font-size: 12px; }
+.row { flex-direction: row; margin-top: 14px; }
+.btn { height: 34px; margin-right: 8px; padding-left: 14px; padding-right: 14px; border-radius: 9px; background-color: #3a3a3c; justify-content: center; align-items: center; }
+.btn-primary { background-color: #0a84ff; }
+.btn-txt { color: #ffffff; font-size: 13px; font-weight: 600; }
+.info-line { margin-top: 8px; color: #32d74b; font-size: 12px; }
+.info-warn { margin-top: 10px; color: #ff9f0a; font-size: 12px; line-height: 17px; }
+.hint { margin-top: 10px; color: #8e8e93; font-size: 11px; line-height: 16px; }
+.btn:active { opacity: .75; }
+</style>

@@ -14,27 +14,15 @@ if (!command) {
 
 const original = fs.readFileSync(versionFile);
 let status = 1;
-
 try {
-  const generated = spawnSync(process.execPath, [generator], {
-    cwd: repoRoot,
-    env: process.env,
-    stdio: 'inherit',
-  });
-  if (generated.status !== 0) {
-    status = generated.status || 1;
-  } else {
-    const child = spawnSync(command, args, {
-      cwd: process.cwd(),
-      env: process.env,
-      shell: process.platform === 'win32',
-      stdio: 'inherit',
-    });
+  const generated = spawnSync(process.execPath, [generator], { cwd: repoRoot, env: process.env, stdio: 'inherit' });
+  if (generated.status !== 0) status = generated.status || 1;
+  else {
+    const child = spawnSync(command, args, { cwd: process.cwd(), env: process.env, shell: process.platform === 'win32', stdio: 'inherit' });
     if (child.error) process.stderr.write(`${child.error.message}\n`);
     status = child.status === null ? 1 : child.status;
   }
 } finally {
   fs.writeFileSync(versionFile, original);
 }
-
 process.exit(status);

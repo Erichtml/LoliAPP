@@ -15,88 +15,7 @@ function _collectFalconEventIds(name, callback)
   return []
 }
 
-import { Fetch } from 'bridge';
 import { AUTH_LOGIN_URL } from './res/base.js';
-
-const fetchUpdateEntries = []
-
-function normalizeFetchUpdateMs(ms) {
-  var n = parseInt(ms, 10)
-  if (isNaN(n) || n < 16) return 32
-  return n
-}
-
-function findFetchUpdateEntry(fetchModule) {
-  for (var i = 0; i < fetchUpdateEntries.length; i++) {
-    if (fetchUpdateEntries[i].fetchModule === fetchModule) {
-      return fetchUpdateEntries[i]
-    }
-  }
-  return null
-}
-
-function startFetchUpdateTimer(entry) {
-  if (!entry || !entry.fetchModule || typeof entry.fetchModule.__update !== 'function') return
-  if (entry.timer) clearInterval(entry.timer)
-  entry.timer = setInterval(function () {
-    try {
-      entry.fetchModule.__update()
-    } catch (err) {
-      DEBUG && console.log('[FetchUpdater]', err)
-    }
-  }, entry.intervalMs)
-}
-
-export function acquireFetchUpdater(fetchModule, intervalMs) {
-  if (!fetchModule || typeof fetchModule.__update !== 'function') return null
-
-  var nextMs = normalizeFetchUpdateMs(intervalMs)
-  var entry = findFetchUpdateEntry(fetchModule)
-  if (!entry) {
-    entry = {
-      fetchModule: fetchModule,
-      intervalMs: nextMs,
-      callerIntervals: [],
-      refCount: 0,
-      timer: null
-    }
-    fetchUpdateEntries.push(entry)
-  } else if (nextMs < entry.intervalMs) {
-    entry.intervalMs = nextMs
-    if (entry.timer) startFetchUpdateTimer(entry)
-  }
-
-  entry.refCount += 1
-  entry.callerIntervals.push(nextMs)
-  if (!entry.timer) startFetchUpdateTimer(entry)
-
-  return { fetchModule: fetchModule, intervalMs: nextMs }
-}
-
-export function releaseFetchUpdater(token) {
-  if (!token || !token.fetchModule) return
-
-  for (var i = 0; i < fetchUpdateEntries.length; i++) {
-    var entry = fetchUpdateEntries[i]
-    if (entry.fetchModule !== token.fetchModule) continue
-
-    entry.refCount -= 1
-    var idx = entry.callerIntervals.indexOf(token.intervalMs)
-    if (idx !== -1) entry.callerIntervals.splice(idx, 1)
-
-    if (entry.refCount <= 0) {
-      if (entry.timer) clearInterval(entry.timer)
-      fetchUpdateEntries.splice(i, 1)
-    } else if (entry.callerIntervals.length > 0) {
-      var newMin = Math.min.apply(null, entry.callerIntervals)
-      if (newMin > entry.intervalMs) {
-        entry.intervalMs = newMin
-        startFetchUpdateTimer(entry)
-      }
-    }
-    return
-  }
-}
 
 class PageRes extends $falcon.Page {
   constructor() {
@@ -104,8 +23,6 @@ class PageRes extends $falcon.Page {
     this.falconOnTokens = []  // [[token, name], ...]
     this.timeoutTokens = new Set()  // [token, ...]
     this.intervalTokens = new Set()  // [token, ...]
-
-    this._fetchUpdateToken = acquireFetchUpdater(Fetch, 64)
   }
 
   on(name, callback) {
@@ -154,10 +71,6 @@ class PageRes extends $falcon.Page {
     clearInterval(token)
   }
   release() {
-    if (this._fetchUpdateToken) {
-      releaseFetchUpdater(this._fetchUpdateToken)
-      this._fetchUpdateToken = null
-    }
     for (let [token, name] of this.falconOnTokens) {
       DEBUG && console.log(`release $falcon.on token ${token}`)
       $falcon.off(name, token)

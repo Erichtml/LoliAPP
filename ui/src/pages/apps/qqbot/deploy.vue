@@ -1,0 +1,234 @@
+<template>
+  <div class="page">
+    <div class="top">
+      <text class="title">准备 QQ 运行环境</text>
+      <div class="top-actions"><div class="top-btn" @click="logout"><text class="top-btn-txt">退出登录</text></div><div class="top-btn" @click="goBack"><text class="top-btn-txt">返回</text></div></div>
+    </div>
+    <div class="body">
+      <div class="qr-card">
+        <image v-if="qrImage" class="qr" :src="qrImage" resize="contain"></image>
+        <div v-else class="qr-empty"><text class="qr-empty-txt">{{ statusText }}</text></div>
+        <text class="qr-caption" v-if="qrImage">用手机 QQ 扫一扫登录</text>
+      </div>
+      <div class="info">
+        <text class="info-title">部署进度</text>
+        <text class="info-text">{{ statusText }}</text>
+        <text class="info-warn" v-if="notice">{{ notice }}</text>
+        <text class="info-line" v-if="instanceId">实例 {{ instanceId }}</text>
+        <text class="info-line" v-if="accountQq">账号 QQ {{ accountQq }}</text>
+        <div class="row">
+          <div class="btn btn-primary" @click="deploy"><text class="btn-txt">部署 / 刷新二维码</text></div>
+          <div class="btn" @click="refresh"><text class="btn-txt">刷新状态</text></div>
+          <div class="btn" @click="goShop"><text class="btn-txt">购买 / 续费</text></div>
+        </div>
+        <text class="info-hint">登录的 QQ 必须与购买时用的 QQ 一致；不一致会被服务端拒绝并要求重新扫码。</text>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script>
+import { makeQrDataUrlAsync } from '../../../res/qr_async.js';
+import {
+  ACCOUNT_SESSION_KEY,
+  DEVICE_IDENTITY_KEY,
+  DEVICE_TOKEN_KEY,
+  createAccountClient,
+  describeInstanceState,
+  loadHostModules,
+  readStored,
+  rememberInstance,
+  serverBaseUrl,
+  toastWith,
+  clearLocalQqSession,
+  confirmLogout,
+  writeConnectionConfig,
+} from '../../../res/qq-account.js';
+
+var POLL_INTERVAL_MS = 4000;
+
+export default {
+  name: 'qqbot_deploy',
+  data: function () {
+    return {
+      Fetch: null, Dbase: null, Modal: null,
+      baseUrl: '', deviceId: '', accountQq: '', instanceId: '',
+      qrImage: '', qrValue: '', statusText: '正在检查账号与会员…', notice: '', timer: null, busy: false, opened: false,
+    };
+  },
+  mounted: function () {
+    var self = this;
+    setTimeout(function () { self.start(); }, 300);
+  },
+  beforeDestroy: function () { this.stopPoll(); },
+  methods: {
+    toast: function (msg) { toastWith(this.Modal, msg); },
+    logout: function () { confirmLogout(this.Modal, function () { clearLocalQqSession(this.Dbase); this.navTo('apps_qqbot_login'); }.bind(this)); },
+    goBack: function () { this.stopPoll(); this.navTo('apps_qqbot_entry'); },
+    goShop: function () { this.stopPoll(); this.navTo('apps_qqbot_shop'); },
+    navTo: function (route) {
+      if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.navTo === 'function') $falcon.navTo(route, { from: 'apps_qqbot_deploy' });
+    },
+    stopPoll: function () { if (this.timer) { clearTimeout(this.timer); this.timer = null; } },
+    credential: function () { return String(readStored(this.Dbase, DEVICE_TOKEN_KEY) || ''); },
+    client: function () {
+      var session = readStored(this.Dbase, ACCOUNT_SESSION_KEY) || {};
+      return createAccountClient({
+        fetchModule: this.Fetch,
+        baseUrl: this.baseUrl,
+        token: String(session.sessionToken || ''),
+        deviceToken: this.credential(),
+      });
+    },
+    async start() {
+      // 部署页在部分 Falcon 页面栈里只把网络模块注入组件/$page，不能只依赖全局 $falcon 占位对象。
+      var modules = loadHostModules(resolvePageBridge(this) || this);
+      if (!modules || !modules.Fetch) modules = loadHostModules((typeof $falcon !== 'undefined' && $falcon) || this);
+      if (!modules || !modules.Fetch) { this.statusText = '宿主网络模块不可用'; return; }
+      if (modules.hydrate) await modules.hydrate([DEVICE_IDENTITY_KEY, DEVICE_TOKEN_KEY, ACCOUNT_SESSION_KEY, 'ob_ws_config']);
+      this.Fetch = modules.Fetch; this.Dbase = modules.Dbase; this.Modal = modules.Modal;
+      this.baseUrl = serverBaseUrl(this.Dbase);
+      var session = readStored(this.Dbase, ACCOUNT_SESSION_KEY) || {};
+      this.deviceId = String(session.deviceId || '');
+      this.accountQq = String(session.qqUin || '');
+      // 2026-09-20 真机修正：设备令牌要等会员激活后才换发，首次部署时账号会话令牌
+      // 同样可用（client() 本身就是 sessionToken 优先）。原来的守卫只看设备令牌，
+      // 导致首次部署一进页就报「设备尚未登记」，用户必须手点按钮才能绕过。
+      if (!this.deviceId || !(this.credential() || String(session.sessionToken || ''))) {
+        // 原来的文案「设备尚未登记」是口径 #2 之前的说法：现在不登记设备，
+        // 真实原因是本地凭据缺失，必须让用户知道下一步是回上一页重新登录。
+        this.statusText = '本地登录凭据缺失，请返回上一页重新登录后再来部署';
+        return;
+      }
+      this.deploy();
+    },
+    async deploy() {
+      if (this.busy) return;
+      this.busy = true;
+      this.statusText = '正在准备 QQ 运行环境…';
+      try {
+        var result = await this.client().deployInstance();
+        if (result.action === 'reset_login') this.notice = result.reason || '当前登录的 QQ 与账号不一致，已清除登录态';
+        else if (result.action === 'already_logged_in') this.notice = '';
+        this.instanceId = result.instance && result.instance.id || this.instanceId;
+        if (this.instanceId) rememberInstance(this.Dbase, this.instanceId);
+      } catch (error) {
+        this.statusText = '部署请求失败：' + (error.message || '请稍后重试');
+      } finally { this.busy = false; }
+      await this.refresh();
+    },
+    async refresh() {
+      this.stopPoll();
+      try {
+        var payload = await this.client().instanceStatus();
+        var instance = payload.instance || {};
+        this.instanceId = instance.id || this.instanceId;
+        if (this.instanceId) rememberInstance(this.Dbase, this.instanceId);
+        this.applyStatus(instance);
+      } catch (error) {
+        this.statusText = '状态读取失败：' + (error.message || '请稍后重试');
+      }
+      this.schedulePoll();
+    },
+    applyStatus(instance) {
+      var state = String(instance.state || '');
+      if (instance.matchesAccount === false) {
+        this.notice = '当前登录的 QQ 与账号不一致，请用账号 QQ 重新扫码';
+      }
+      if (instance.isLogin === true) {
+        if (instance.matchesAccount === false) { this.statusText = 'QQ 不一致，已拒绝进入聊天'; return; }
+        this.statusText = 'QQ 已登录，正在进入聊天…';
+        this.finish();
+        return;
+      }
+      if (state === 'waiting_scan' || state === 'waiting_qr' || state === 'expired') {
+        this.statusText = state === 'expired' ? '二维码已过期，正在换一张…' : '请使用手机 QQ 扫描二维码';
+      } else if (state === 'starting') {
+        this.statusText = '正在准备 QQ 运行环境…';
+      } else if (state === 'failed') {
+        this.statusText = '准备失败：' + (instance.loginError || '请点「重新检查」再试一次');
+      } else {
+        // 不再把 provisioning / stopped 这类内部状态码直接印给用户。
+        this.statusText = describeInstanceState(instance);
+      }
+      this.paintQr(instance.qrcode);
+    },
+    paintQr(payload) {
+      var self = this;
+      var value = String(payload || '');
+      if (!value) { this.qrImage = ''; this.qrValue = ''; return; }
+      if (value === this.qrValue && this.qrImage) return;
+      this.qrValue = value;
+      // NapCat 返回的是二维码登录地址，不是保证可被词典笔图片组件加载的图片 URL。
+      // 在设备本地重新编码，避免远程图片策略、证书或重定向导致二维码空白。
+      if (/^data:image\//i.test(value)) { this.qrImage = value; return; }
+      makeQrDataUrlAsync(value, { errorCorrection: 'M', moduleSize: 4, margin: 4, sliceBudgetMs: 6 })
+        .then(function (result) { self.qrImage = result && result.dataUrl ? result.dataUrl : ''; })
+        .catch(function () { self.qrImage = ''; });
+    },
+    schedulePoll: function () {
+      var self = this;
+      this.stopPoll();
+      this.timer = setTimeout(function () { self.timer = null; self.refresh(); }, POLL_INTERVAL_MS);
+    },
+    finish() {
+      if (this.opened) return;
+      this.opened = true;
+      this.stopPoll();
+      // 连接参数一次解析后缓存，聊天页只读，不再重复请求服务端。
+      writeConnectionConfig(this.Dbase, { baseUrl: this.baseUrl, instanceId: this.instanceId, deviceToken: this.credential() });
+      var self = this;
+      setTimeout(function () { self.navTo('apps_qqbot'); }, 600);
+    },
+  },
+};
+
+function resolvePageBridge(page) {
+  var candidate = null;
+  if (!candidate) {
+    try { if (typeof require === 'function') candidate = require('bridge'); } catch (_) {}
+  }
+  if (!candidate) {
+    try { if (typeof bridge !== 'undefined' && bridge) candidate = bridge; } catch (_) {}
+  }
+  if (!candidate) {
+    try { if (page && page.$page) candidate = page.$page; } catch (_) {}
+  }
+  if (!candidate) {
+    try { if (page && page.$_page) candidate = page.$_page; } catch (_) {}
+  }
+  if (!candidate) {
+    try { if (page && page.$bridge) candidate = page.$bridge; } catch (_) {}
+  }
+  if (!candidate) {
+    try { if (page && page.bridge) candidate = page.bridge; } catch (_) {}
+  }
+  return candidate;
+}
+</script>
+
+<style>
+.page { flex: 1; background-color: #1c1c1e; padding: 16px 20px; color: #f2f2f7; }
+.top { flex-direction: row; align-items: center; justify-content: space-between; height: 44px; }
+.top-actions { flex-direction: row; align-items: center; }
+.title { color: #f2f2f7; font-size: 20px; font-weight: bold; }
+.top-btn { height: 30px; padding-left: 12px; padding-right: 12px; border-radius: 8px; background-color: #2c2c2e; justify-content: center; align-items: center; }
+.top-btn-txt { color: #f2f2f7; font-size: 12px; }
+.body { flex: 1; flex-direction: row; align-items: center; padding-top: 8px; }
+.qr-card { width: 190px; align-items: center; }
+.qr { width: 180px; height: 180px; border-radius: 12px; background-color: #ffffff; }
+.qr-empty { width: 180px; height: 180px; border-radius: 12px; background-color: #2c2c2e; align-items: center; justify-content: center; padding: 12px; }
+.qr-empty-txt { color: #8e8e93; font-size: 12px; text-align: center; }
+.qr-caption { margin-top: 6px; color: #8e8e93; font-size: 11px; }
+.info { flex: 1; margin-left: 18px; }
+.info-title { color: #8e8e93; font-size: 11px; }
+.info-text { margin-top: 4px; color: #f2f2f7; font-size: 14px; line-height: 20px; }
+.info-warn { margin-top: 6px; color: #ff9f0a; font-size: 11px; line-height: 16px; }
+.info-line { margin-top: 4px; color: #8e8e93; font-size: 11px; }
+.row { flex-direction: row; margin-top: 14px; }
+.btn { height: 34px; margin-right: 8px; padding-left: 14px; padding-right: 14px; border-radius: 9px; background-color: #3a3a3c; justify-content: center; align-items: center; }
+.btn-primary { background-color: #0a84ff; }
+.btn-txt { color: #ffffff; font-size: 13px; font-weight: 600; }
+.info-hint { margin-top: 12px; color: #636366; font-size: 11px; line-height: 16px; }
+.btn:active { opacity: .75; }
+</style>

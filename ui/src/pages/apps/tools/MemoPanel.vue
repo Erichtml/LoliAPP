@@ -292,8 +292,10 @@ export default {
   font-size: 24px;
   font-weight: bold;
   flex: 1;
+  min-width: 0px;
   lines: 2;
   text-overflow: ellipsis;
+  margin-right: 12px;
   transition-property: opacity, transform;
   transition-duration: 300ms;
   transition-timing-function: ease;
@@ -305,6 +307,7 @@ export default {
 .memo-detail-actions {
   flex-direction: row;
   align-items: center;
+  flex-shrink: 0;
 }
 .memo-act-btn {
   color: #ffffff;
@@ -314,6 +317,7 @@ export default {
   background-color: rgba(255, 255, 255, 0.12);
   border-radius: 12px;
   font-weight: 500;
+  flex-shrink: 0;
   transition-property: background-color, opacity, transform;
   transition-duration: 300ms;
   transition-timing-function: ease;

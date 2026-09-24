@@ -71,6 +71,7 @@ export const otherMixin = {
     return {
       otherShell: null,
       otherFetch: null,
+      otherFiles: null,
       biliDlTasks: [],
       biliDlPollTimer: null
     };
@@ -108,6 +109,12 @@ export const otherMixin = {
         var actualM = M.default ? M.default : M;
         this.otherShell = actualM.Shell || M.Shell || actualM;
         this.otherFetch = actualM.Fetch || M.Fetch || (actualM.downloadFile ? actualM : null);
+        try {
+          var FilesCtor = actualM.Files || M.Files;
+          this.otherFiles = FilesCtor ? new FilesCtor() : actualM;
+        } catch (e) {
+          this.otherFiles = actualM.Files || M.Files || actualM;
+        }
       }
       
       if (typeof $falcon !== 'undefined') {
@@ -176,35 +183,61 @@ export const otherMixin = {
         if (typeof $falcon !== 'undefined' && $falcon.toast) $falcon.toast('下载任务参数不完整');
         return;
       }
-      
+
+      var partVideoPath = task.partVideoPath || (task.dir + '/' + task.name + '.mp4.part');
+      var finalVideoPath = task.finalVideoPath || (task.dir + '/' + task.name + '.mp4');
+      for (var i = 0; i < this.biliDlTasks.length; i++) {
+        var activeTask = this.biliDlTasks[i];
+        if (activeTask && activeTask.status === 'downloading' && activeTask.finalVideoPath === finalVideoPath) {
+          if (typeof $falcon !== 'undefined' && $falcon.toast) $falcon.toast('该视频正在下载');
+          return;
+        }
+      }
+      var coverFilePath = task.dir + '/' + task.name + '.jpg';
+      var coverPartPath = coverFilePath + '.part';
       var coverHandle = null;
       if (task.coverUrl) {
-        coverHandle = fetcher.downloadFile(task.coverUrl, task.dir + '/' + task.name + '.jpg', { timeout: 30 });
+        coverHandle = fetcher.downloadFile(task.coverUrl, coverPartPath, { timeout: 30 });
       }
-      
-      var videoHandle = fetcher.downloadFile(task.playUrl, task.dir + '/' + task.name + '.mp4', { timeout: 600 });
-      
+
+      var videoHandle = fetcher.downloadFile(task.playUrl, partVideoPath, { timeout: 600 });
+
       var taskObj = {
         taskId: 'bili_' + Date.now() + '_' + Math.floor(Math.random() * 100000),
         name: task.name,
         dir: task.dir,
         coverHandle: coverHandle,
         videoHandle: videoHandle,
+        partVideoPath: partVideoPath,
+        finalVideoPath: finalVideoPath,
+        coverFilePath: coverFilePath,
+        coverPartPath: coverPartPath,
+        coverCandidateReady: false,
+        coverReady: false,
+        sawCoverDone: false,
+        sawCoverError: false,
+        localMeta: task.localMeta || task.v || {},
         progress: 0,
         status: 'downloading',
         coverUrl: task.coverUrl,
         errorMsg: '',
+        sawVideoDone: false,
+        sawVideoError: false,
+        lastDownloaded: 0,
+        lastTotal: 0,
+        terminalMissingTicks: 0,
+        finalizing: false,
         finishedAt: 0,
         createdAt: Date.now()
       };
       this.biliDlTasks.push(taskObj);
-      
+
       if (typeof $falcon !== 'undefined' && $falcon.toast) {
         $falcon.toast('开始下载: ' + task.name);
       }
-      
+
       this.updateBiliDownloadMessage();
-      
+
       if (typeof $falcon !== 'undefined') {
         triggerOtherFalconEvent('show_global_notification_modal', {
           title: '哔哩',
@@ -215,8 +248,168 @@ export const otherMixin = {
           replaceExisting: true
         });
       }
-      
+
       this.startBiliDlPoll();
+    },
+    removeBiliPartFile(task) {
+      var files = this.otherFiles;
+      if (!files || typeof files.fsAction !== 'function' || !task || !task.partVideoPath) return;
+      try { files.fsAction({ cmd: 'rm', path: task.partVideoPath }); } catch (e) {}
+    },
+    removeBiliCoverPartFile(task) {
+      var files = this.otherFiles;
+      if (!files || typeof files.fsAction !== 'function' || !task || !task.coverPartPath) return;
+      try { files.fsAction({ cmd: 'rm', path: task.coverPartPath }); } catch (e) {}
+    },
+    finishBiliDownloadTask(task, errorMsg) {
+      if (!task || task.status !== 'downloading') return;
+      task.status = errorMsg ? 'error' : 'done';
+      task.errorMsg = errorMsg || '';
+      task.finishedAt = Date.now();
+      task.finalizing = false;
+      if (task.coverHandle) {
+        try { task.coverHandle.destroy(); } catch(e) {}
+        task.coverHandle = null;
+        task.coverReady = false;
+      }
+      if (errorMsg || !task.coverReady) this.removeBiliCoverPartFile(task);
+      if (task.videoHandle) { try { task.videoHandle.destroy(); } catch(e){} task.videoHandle = null; }
+      triggerOtherFalconEvent('show_global_notification_modal', {
+        title: '哔哩',
+        desc: errorMsg
+          ? ('下载失败：' + task.name + ' (' + errorMsg + ')')
+          : ('下载已完成：' + task.name),
+        avatarUrl: this.getBiliDownloadAvatar(),
+        count: 1,
+        route: 'bilibili',
+        replaceExisting: true
+      });
+      this.updateBiliDownloadMessage();
+    },
+    saveCompletedBiliMeta(task) {
+      var dbase = getOtherDbase(this);
+      if (!dbase || typeof dbase.read !== 'function' || typeof dbase.write !== 'function') return false;
+      try {
+        var v = task.localMeta || {};
+        var list = dbase.read('bili_local_videos');
+        if (!Array.isArray(list)) list = [];
+        for (var i = 0; i < list.length; i++) {
+          if (list[i] && list[i].bvid === v.bvid) { list.splice(i, 1); break; }
+        }
+        list.unshift({
+          bvid: v.bvid || '',
+          title: v.title || task.name || '',
+          author: v.author || '',
+          author_mid: v.author_mid || v.mid || '',
+          cover: v.cover || task.coverUrl || '',
+          play: v.play || 0,
+          danmaku: v.danmaku || 0,
+          dir: task.dir,
+          name: task.name,
+          videoFile: task.finalVideoPath,
+          coverFile: task.coverReady ? task.coverFilePath : '',
+          complete: true,
+          time: Date.now()
+        });
+        dbase.write('bili_local_videos', list);
+        var saved = dbase.read('bili_local_videos');
+        if (!Array.isArray(saved)) return false;
+        for (var j = 0; j < saved.length; j++) {
+          if (saved[j] && saved[j].bvid === (v.bvid || '') && saved[j].videoFile === task.finalVideoPath) return true;
+        }
+        return false;
+      } catch (e) {
+        return false;
+      }
+    },
+    finalizeBiliDownload(task) {
+      if (!task || task.finalizing || task.status !== 'downloading') return;
+      task.finalizing = true;
+      var self = this;
+      var shell = getOtherShell(this);
+      if (!shell || typeof shell.getFileSizeAsync !== 'function') {
+        self.removeBiliPartFile(task);
+        self.finishBiliDownloadTask(task, '无法校验下载文件');
+        return;
+      }
+
+      var backupPath = task.finalVideoPath + '.backup.' + task.taskId;
+      var backedUp = false;
+      var published = false;
+      var committed = false;
+      var coverSizePromise = task.coverCandidateReady
+        ? Promise.resolve(shell.getFileSizeAsync(task.coverPartPath)).then(function(value) { return Number(value); }).catch(function() { return -1; })
+        : Promise.resolve(-1);
+
+      Promise.all([
+        Promise.resolve(shell.getFileSizeAsync(task.partVideoPath)),
+        Promise.resolve(shell.getFileSizeAsync(task.finalVideoPath)),
+        coverSizePromise
+      ]).then(function(values) {
+        var size = Number(values[0]);
+        var oldSize = Number(values[1]);
+        var coverSize = Number(values[2]);
+        if (!(size > 0)) throw new Error('下载文件为空');
+        if (task.lastTotal > 0 && size !== task.lastTotal) throw new Error('下载文件不完整');
+
+        var files = self.otherFiles;
+        if (!files || typeof files.fsAction !== 'function') throw new Error('文件模块未就绪');
+        if (oldSize >= 0) {
+          var backupResult = files.fsAction({ cmd: 'cp', path: task.finalVideoPath, newPath: backupPath });
+          if (!backupResult || Number(backupResult.code) !== 0) throw new Error('无法备份旧视频');
+          backedUp = true;
+        }
+
+        var renamed = files.fsAction({ cmd: 'rename', path: task.partVideoPath, newPath: task.finalVideoPath });
+        if (!renamed || Number(renamed.code) !== 0) throw new Error((renamed && renamed.msg) || '提交文件失败');
+        published = true;
+        task.coverReady = false;
+        if (!self.saveCompletedBiliMeta(task)) throw new Error('收藏记录写入失败');
+        committed = true;
+
+        if (backedUp) {
+          var backupRemoved = files.fsAction({ cmd: 'rm', path: backupPath });
+          if (backupRemoved && Number(backupRemoved.code) === 0) backedUp = false;
+        }
+
+        try {
+          if (task.coverCandidateReady && coverSize > 0) {
+            var coverRenamed = files.fsAction({ cmd: 'rename', path: task.coverPartPath, newPath: task.coverFilePath });
+            task.coverReady = !!coverRenamed && Number(coverRenamed.code) === 0;
+            if (task.coverReady) self.saveCompletedBiliMeta(task);
+          }
+        } catch (e) {
+          task.coverReady = false;
+        }
+        if (!task.coverReady) self.removeBiliCoverPartFile(task);
+        self.finishBiliDownloadTask(task, '');
+      }).catch(function(err) {
+        if (committed) {
+          self.removeBiliCoverPartFile(task);
+          self.finishBiliDownloadTask(task, '');
+          return;
+        }
+
+        var rollbackError = '';
+        var files = self.otherFiles;
+        if (files && typeof files.fsAction === 'function') {
+          if (published && backedUp) {
+            var restored = files.fsAction({ cmd: 'rename', path: backupPath, newPath: task.finalVideoPath });
+            if (restored && Number(restored.code) === 0) backedUp = false;
+            else rollbackError = '，且旧视频恢复失败';
+          } else if (published) {
+            var removed = files.fsAction({ cmd: 'rm', path: task.finalVideoPath });
+            if (!removed || Number(removed.code) !== 0) rollbackError = '，且新视频清理失败';
+          } else if (backedUp) {
+            var removedBackup = files.fsAction({ cmd: 'rm', path: backupPath });
+            if (removedBackup && Number(removedBackup.code) === 0) backedUp = false;
+          }
+        } else if (published || backedUp) {
+          rollbackError = '，且文件模块不可用，无法回滚';
+        }
+        self.removeBiliPartFile(task);
+        self.finishBiliDownloadTask(task, (err && err.message ? err.message : String(err)) + rollbackError);
+      });
     },
     updateBiliDownloadMessage() {
       var dbase = getOtherDbase(this);
@@ -247,75 +440,77 @@ export const otherMixin = {
       this.biliDlPollTimer = setInterval(function() {
         var allDone = true;
         var changed = false;
-        
+
         for (var i = 0; i < self.biliDlTasks.length; i++) {
           var task = self.biliDlTasks[i];
           if (task.status !== 'downloading') continue;
           allDone = false;
-          
-          var coverDone = true, videoDone = false, videoErr = false, errMsg = '';
+          if (task.finalizing) continue;
+
           if (task.coverHandle) {
-            var cE = task.coverHandle.poll();
+            var cE = [];
+            try { cE = task.coverHandle.poll(); } catch (e) {}
             for (var j = 0; j < cE.length; j++) {
-              if (cE[j].type === 'done' || cE[j].type === 'error') coverDone = true;
+              if (cE[j].type === 'done') task.sawCoverDone = true;
+              else if (cE[j].type === 'error') task.sawCoverError = true;
             }
-            if (task.coverHandle.isFinished()) coverDone = true;
+            var coverFinished = false;
+            try { coverFinished = !!task.coverHandle.isFinished(); } catch (e) {}
+            if (coverFinished) {
+              try { task.coverHandle.destroy(); } catch(e) {}
+              task.coverHandle = null;
+              task.coverCandidateReady = task.sawCoverDone && !task.sawCoverError;
+              if (!task.coverCandidateReady) self.removeBiliCoverPartFile(task);
+            }
           }
-          
-          if (task.videoHandle) {
-            var vE = task.videoHandle.poll();
-            for (var k = 0; k < vE.length; k++) {
-              var e = vE[k];
-              if (e.type === 'progress') {
-                if (e.total > 0) {
-                  var p = Math.round((e.downloaded / e.total) * 100);
-                  if (p !== task.progress) {
-                    task.progress = p;
-                    changed = true;
-                  }
+
+          if (!task.videoHandle) {
+            self.removeBiliPartFile(task);
+            self.finishBiliDownloadTask(task, '下载句柄无效');
+            continue;
+          }
+
+          var vE = task.videoHandle.poll();
+          for (var k = 0; k < vE.length; k++) {
+            var e = vE[k];
+            if (e.type === 'progress') {
+              task.lastDownloaded = Number(e.downloaded) || 0;
+              task.lastTotal = Number(e.total) || task.lastTotal || 0;
+              if (task.lastTotal > 0) {
+                var p = Math.round((task.lastDownloaded / task.lastTotal) * 100);
+                if (p !== task.progress) {
+                  task.progress = p;
+                  changed = true;
                 }
-              } else if (e.type === 'done') {
-                videoDone = true;
-              } else if (e.type === 'error') {
-                videoDone = true; videoErr = true; errMsg = e.message || '';
               }
+            } else if (e.type === 'done') {
+              task.sawVideoDone = true;
+            } else if (e.type === 'error') {
+              task.sawVideoError = true;
+              task.errorMsg = e.message || '下载失败';
             }
-            if (task.videoHandle.isFinished()) videoDone = true;
+          }
+
+          var finished = false;
+          try { finished = !!task.videoHandle.isFinished(); } catch (e) {}
+          if (!finished) continue;
+
+          if (task.sawVideoError) {
+            self.removeBiliPartFile(task);
+            self.finishBiliDownloadTask(task, task.errorMsg || '下载失败');
+          } else if (task.sawVideoDone) {
+            self.finalizeBiliDownload(task);
           } else {
-            videoDone = true;
-          }
-          
-          if (coverDone && videoDone) {
-            task.status = videoErr ? 'error' : 'done';
-            task.errorMsg = errMsg || '';
-            task.finishedAt = Date.now();
-            changed = true;
-            
-            if (task.coverHandle) { try { task.coverHandle.destroy(); } catch(e){} task.coverHandle = null; }
-            if (task.videoHandle) { try { task.videoHandle.destroy(); } catch(e){} task.videoHandle = null; }
-            
-            if (typeof $falcon !== 'undefined') {
-              triggerOtherFalconEvent('show_global_notification_modal', {
-                title: '哔哩',
-                desc: videoErr
-                  ? ('下载失败：' + task.name + (errMsg ? (' (' + errMsg + ')') : ''))
-                  : ('下载已完成：' + task.name),
-                avatarUrl: self.getBiliDownloadAvatar(),
-                count: 1,
-                route: 'bilibili',
-                replaceExisting: true
-              });
+            task.terminalMissingTicks++;
+            if (task.terminalMissingTicks >= 2) {
+              self.removeBiliPartFile(task);
+              self.finishBiliDownloadTask(task, '下载结束但缺少完成状态');
             }
           }
         }
-        
-        if (changed) {
-          self.updateBiliDownloadMessage();
-        }
-        
-        if (allDone) {
-          self.stopBiliDlPoll();
-        }
+
+        if (changed) self.updateBiliDownloadMessage();
+        if (allDone) self.stopBiliDlPoll();
       }, 500);
     },
     stopBiliDlPoll() {
@@ -374,18 +569,16 @@ var _aiAssis = {
   Shell: null,
   storageKey: 'ai_assis_history',
   loginSessionKey: 'sys_login_session',
-  apiBase: 'https://api.loliyc.com/v1',
-  flashModel: 'qwen3.6-plus',
-  plusModel: 'qwen3.7-plus',
-  xiaoyaModel: xiaoya.XIAOYA_CHANNEL_ID,
-  xiaoyaIdentity: null,
-  xiaoyaCustomConfig: null,
-  xiaoyaCustomLoaded: false,
-  xiaoyaDeviceSession: null,
-  xiaoyaRegistrationPromise: null,
+  // 上游必须是 ai.loliyo.cc（笔上 Ai 的 fixedApiBase，登录 cookie 也只对这个域有效）。
+  // 2026-09-11 事故：默认值曾是 stc.loliyc.com，课程表 one-shot 没开过笔上 Ai 时
+  // 带 loliyo cookie 打砂糖云 → 全部 402"invalid api key"（那网关把一切拒绝并成 402）。
+  apiBase: 'https://ai.loliyo.cc/v1',
+  flashModel: 'qwen3.8-flash',
+  plusModel: 'qwen3.8-max',
   state: null,
   rev: 0,
   persistTimer: null,
+  metaPersistTimer: null,
   metaOnly: false,
   subscribers: [],
   tasks: {}
@@ -753,21 +946,12 @@ function _aiEnsureState() {
       totalRetention: -1,
       cotRetention: -1,
       thinkingEnabled: false,
-      selectedModel: _aiAssis.flashModel,
-      xiaoyaServiceMode: xiaoya.XIAOYA_MODE_MANAGED,
-      xiaoyaCustomConfigured: false,
-      xiaoyaCustomBaseUrl: '',
-      xiaoyaCustomModel: xiaoya.XIAOYA_DEFAULT_MODEL,
-      xiaoyaCustomApiKeyMasked: '',
-      xiaoyaConfigError: '',
-      xiaoyaDeviceId: '',
-      xiaoyaIdentitySource: '',
-      xiaoyaManagedRegistered: false,
-      xiaoyaManagedRecoveryRequired: false,
-      xiaoyaManagedRecoveryMessage: '',
+      thinkingLevel: 'off',
       reasoningDisplayEnabled: true,
       presets: [],
       currentPresetName: '',
+      mcdEnabled: false,
+      mcdToken: '',
       runs: {}
     };
   }
@@ -792,7 +976,14 @@ function _aiEnsureState() {
   delete _aiAssis.state.xiaoaiTokenAvailable;
   _aiAssis.state.thinkingEnabled = _aiAssis.state.selectedModel === _aiAssis.plusModel;
   if (typeof _aiAssis.state.reasoningDisplayEnabled !== 'boolean') _aiAssis.state.reasoningDisplayEnabled = true;
-  _aiRefreshXiaoyaPublicState();
+  if (typeof _aiAssis.state.mcdEnabled !== 'boolean') _aiAssis.state.mcdEnabled = false;
+  if (typeof _aiAssis.state.mcdToken !== 'string') _aiAssis.state.mcdToken = '';
+  // 思考强度：off / low / medium / high（旧版只有布尔开关，迁移为 medium）
+  if (typeof _aiAssis.state.thinkingLevel !== 'string'
+      || ['off', 'low', 'medium', 'high'].indexOf(_aiAssis.state.thinkingLevel) < 0) {
+    _aiAssis.state.thinkingLevel = _aiAssis.state.thinkingEnabled ? 'medium' : 'off';
+  }
+  _aiAssis.state.thinkingEnabled = _aiAssis.state.thinkingLevel !== 'off';
 }
 
 function _aiLoadState() {
@@ -836,11 +1027,21 @@ function _aiLoadState() {
 function _aiSchedulePersist() {
   if (!_aiAssis.Dbase || typeof _aiAssis.Dbase.write !== 'function') return;
   if (_aiAssis.metaOnly) return; // Desktop shouldn't persist state
+  // 全量 state 含 messageStore 全部会话历史，Dbase.write 在 JS 线程同步做
+  // BSON 序列化（MB 级）。流式输出每 chunk 都触发这里，200ms 全量双写会把
+  // 整个 app 卡住——拆开：正文静默 1s 后落盘（流式停顿/结束即触发），
+  // meta（会话列表等，很小）保持 200ms 快存。
   if (_aiAssis.persistTimer) clearTimeout(_aiAssis.persistTimer);
   _aiAssis.persistTimer = setTimeout(function () {
     _aiAssis.persistTimer = null;
-    try { 
-      _aiAssis.Dbase.write(_aiAssis.storageKey, _aiAssis.state); 
+    try {
+      _aiAssis.Dbase.write(_aiAssis.storageKey, _aiAssis.state);
+    } catch (e) {}
+  }, 1000);
+  if (_aiAssis.metaPersistTimer) return;
+  _aiAssis.metaPersistTimer = setTimeout(function () {
+    _aiAssis.metaPersistTimer = null;
+    try {
       var metaState = Object.assign({}, _aiAssis.state);
       delete metaState.messageStore;
       _aiAssis.Dbase.write(_aiAssis.storageKey + '_meta', metaState);
@@ -997,9 +1198,30 @@ function _aiDeleteMessage(chatId, index) {
   _aiTouch();
 }
 
+// 按思考强度设置请求体思考参数（qwen3.8-flash 实测：thinking_budget 低/中/高 = 1024/4096/16384）
+function _aiApplyThinkingLevel(body) {
+  var level = _aiAssis.state.thinkingLevel;
+  if (typeof level !== 'string' || ['off', 'low', 'medium', 'high'].indexOf(level) < 0) {
+    level = _aiAssis.state.thinkingEnabled ? 'medium' : 'off';
+  }
+  if (level === 'off') {
+    body.enable_thinking = false;
+    return;
+  }
+  body.enable_thinking = true;
+  body.thinking_budget = level === 'low' ? 1024 : (level === 'high' ? 16384 : 4096);
+}
+
 function _aiSetThinkingEnabled(enabled) {
   _aiAssis.state.thinkingEnabled = !!enabled;
-  _aiAssis.state.selectedModel = enabled ? _aiAssis.plusModel : _aiAssis.flashModel;
+  _aiAssis.state.thinkingLevel = enabled ? 'medium' : 'off';
+  _aiTouch();
+}
+
+function _aiSetThinkingLevel(level) {
+  if (typeof level !== 'string' || ['off', 'low', 'medium', 'high'].indexOf(level) < 0) return;
+  _aiAssis.state.thinkingLevel = level;
+  _aiAssis.state.thinkingEnabled = level !== 'off';
   _aiTouch();
 }
 
@@ -1080,6 +1302,22 @@ function _aiTestXiaoyaCustomService(config) {
 function _aiSetReasoningDisplayEnabled(enabled) {
   _aiAssis.state.reasoningDisplayEnabled = !!enabled;
   _aiTouch();
+}
+
+// 麦当劳MCP：本机 Token 开关与设置（Token 只存本机 Dbase，经 X-Mcd-Token 头带给中转；
+// 未开启时中转回落到账号在 pen.loliyo.cc 配置的服务端存档 Token）
+function _aiSetMcd(enabled, token) {
+  _aiEnsureState();
+  _aiAssis.state.mcdEnabled = !!enabled;
+  if (typeof token === 'string') _aiAssis.state.mcdToken = token.trim();
+  _aiTouch();
+}
+
+function _aiMcdApply(body, headers) {
+  if (!_aiAssis.state.mcdEnabled || !_aiAssis.state.mcdToken) return false;
+  body.mcp = 'mcd';
+  if (headers) headers['X-Mcd-Token'] = _aiAssis.state.mcdToken;
+  return true;
 }
 
 function _aiSetRetention(totalRetention, cotRetention) {
@@ -1166,11 +1404,53 @@ function _aiBuildApiMessagesForChat(chatId) {
   if (!Array.isArray(list)) list = [];
   var api = [];
   for (var i = 0; i < list.length; i++) {
-    api.push({ role: list[i].role, content: list[i].content });
+    var m = list[i];
+    var rec = { role: m.role, content: m.content };
+    // run_shell 工具轮按 OpenAI 原生结构回放：assistant.tool_calls + role:'tool'
+    if (m.role === 'assistant' && Array.isArray(m.tool_calls) && m.tool_calls.length > 0) {
+      rec.tool_calls = m.tool_calls;
+    }
+    if (m.role === 'tool' && m.tool_call_id) rec.tool_call_id = m.tool_call_id;
+    api.push(rec);
   }
   var filtered = api;
   var totalRetention = _aiAssis.state.totalRetention;
   if (totalRetention > 0 && api.length > totalRetention) filtered = api.slice(-totalRetention);
+  // 工具轮配对清洗：打断/删消息/裁剪可能留下半截交换（tool 缺所属 tool_calls、
+  // 或 tool_calls 缺 tool 回复），成对的消息才回传，否则上游直接 400
+  var tcIds = {};    // assistant 宣告过的 tool_call_id
+  var answered = {}; // 已有 tool 回复的 tool_call_id
+  var x, y;
+  for (x = 0; x < filtered.length; x++) {
+    var rec0 = filtered[x];
+    if (rec0.role === 'assistant' && Array.isArray(rec0.tool_calls)) {
+      for (y = 0; y < rec0.tool_calls.length; y++) {
+        if (rec0.tool_calls[y] && rec0.tool_calls[y].id) tcIds[rec0.tool_calls[y].id] = true;
+      }
+    } else if (rec0.role === 'tool' && rec0.tool_call_id) {
+      answered[rec0.tool_call_id] = true;
+    }
+  }
+  var cleaned = [];
+  for (x = 0; x < filtered.length; x++) {
+    var rec1 = filtered[x];
+    if (rec1.role === 'tool') {
+      if (rec1.tool_call_id && tcIds[rec1.tool_call_id] && answered[rec1.tool_call_id]) cleaned.push(rec1);
+      continue;
+    }
+    if (rec1.role === 'assistant' && Array.isArray(rec1.tool_calls)) {
+      var keptCalls = [];
+      for (y = 0; y < rec1.tool_calls.length; y++) {
+        var cc = rec1.tool_calls[y];
+        if (cc && cc.id && tcIds[cc.id] && answered[cc.id]) keptCalls.push(cc);
+      }
+      if (keptCalls.length > 0) rec1.tool_calls = keptCalls;
+      else delete rec1.tool_calls;
+    }
+    cleaned.push(rec1);
+  }
+  filtered = cleaned;
+  while (filtered.length > 0 && filtered[0].role === 'tool') filtered.shift();
   if (_aiAssis.state.currentPresetName) {
     var p = null;
     for (var j = 0; j < _aiAssis.state.presets.length; j++) {
@@ -1180,8 +1460,11 @@ function _aiBuildApiMessagesForChat(chatId) {
   }
   var systemPrompt = {
     role: 'system',
-    content: '你是一个智能学习助手。请始终使用标准的Markdown和LaTeX语法进行回复。\n\n如果你需要出选择题，请严格使用以下格式：\n[MCQ]\n题目：这里是题目内容\nA. 选项A\nB. 选项B\nC. 选项C\nD. 选项D\n[/MCQ]\n\n如果你想提供推荐回复供用户快捷点击，请在回复的最后使用以下格式：\n[SUGGEST]\n- 推荐回复1\n- 推荐回复2\n- 推荐回复3\n[/SUGGEST]'
+    content: '你是一个智能学习助手。请始终使用标准的Markdown和LaTeX语法进行回复。\n\n如果你需要出选择题，请严格使用以下格式：\n[MCQ]\n题目：这里是题目内容\nA. 选项A\nB. 选项B\nC. 选项C\nD. 选项D\n[/MCQ]\n\n如果你想提供推荐回复供用户快捷点击，请在回复的最后使用以下格式：\n[SUGGEST]\n- 推荐回复1\n- 推荐回复2\n- 推荐回复3\n[/SUGGEST]\n\n当你需要获取实时信息、最新新闻或用户明确要求查询的资料时，请单独输出一行：[SEARCH]搜索关键词[/SEARCH]，然后停止输出，等待搜索结果。收到搜索结果后，基于搜索结果继续回答，不要再输出[SEARCH]标记。'
   };
+  if (_aiShellSwitchOn()) {
+    systemPrompt.content += '\n\n你可以调用 run_shell 工具在这台词典笔的本地 shell 上执行命令（查看文件、系统状态、进程等本机信息）。需要本机信息或本机操作时直接调用工具，拿到执行结果后再继续回答。只执行能快速返回、无破坏性的命令。';
+  }
   filtered.unshift(systemPrompt);
   return filtered;
 }
@@ -1387,9 +1670,12 @@ function _aiStartChatTask(chatId, apiMessages) {
   for (var k = 0; k < apiMessages.length; k++) {
     if (Array.isArray(apiMessages[k].content)) { hasVision = true; break; }
   }
-  var model = selectedModel;
+  // 模型固定 flash；思考开关只调思考强度（DashScope 实测：enable_thinking + thinking_budget 生效，
+  // reasoning:{enabled} 与 reasoning_effort 均被上游忽略）
+  var model = _aiAssis.flashModel;
   var body = { model: model, messages: apiMessages, stream: true };
-  if (model === _aiAssis.plusModel) body.reasoning = { enabled: true };
+  _aiApplyThinkingLevel(body);
+  _aiApplyShellTools(body);
   if (hasVision) body.max_tokens = 4096;
   var list2 = _aiAssis.state.messageStore[sid];
   if (!Array.isArray(list2)) list2 = _aiAssis.state.messageStore[sid] = [];
@@ -1416,9 +1702,10 @@ function _aiStartChatTask(chatId, apiMessages) {
     startedAt: Date.now(),
     handle: null,
     timer: null,
-    isXiaoya: useXiaoya,
-    xiaoyaServiceMode: useXiaoya ? _aiAssis.state.xiaoyaServiceMode : '',
-    remoteTaskId: ''
+    _searchPending: [],
+    _searchRounds: 0,
+    _toolCalls: [],
+    _toolRounds: 0
   };
   _aiAssis.tasks[sid] = task;
   if (useXiaoya) {
@@ -1440,23 +1727,27 @@ function _aiStartChatTask(chatId, apiMessages) {
     return true;
   }
   if (_aiAssis.Fetch.fetchStream) {
+    var reqHeaders = Object.assign({ "Content-Type": "application/json" }, auth);
+    _aiMcdApply(body, reqHeaders);
     task.handle = _aiAssis.Fetch.fetchStream(_aiAssis.apiBase + '/chat/completions', {
       method: 'POST',
       timeout: 120,
-      headers: Object.assign({ "Content-Type": "application/json" }, auth),
+      headers: reqHeaders,
       body: JSON.stringify(body)
     });
-    task.timer = setInterval(function () { _aiPollTask(task); }, 30);
+    task.timer = setInterval(function () { _aiPollTask(task); }, 100);
     _aiTouch();
     _aiSyncDesktopMessages(_aiAssis.Dbase);
     _aiNotifyStart(task);
     return true;
   }
   body.stream = false;
+  var reqHeaders2 = Object.assign({ "Content-Type": "application/json" }, auth);
+  _aiMcdApply(body, reqHeaders2);
   _aiAssis.Fetch.fetch(_aiAssis.apiBase + '/chat/completions', {
     method: 'POST',
     timeout: 120,
-    headers: Object.assign({ "Content-Type": "application/json" }, auth),
+    headers: reqHeaders2,
     body: JSON.stringify(body)
   }).then(function (res) {
     task.status = res && res.status ? res.status : 0;
@@ -1470,6 +1761,9 @@ function _aiStartChatTask(chatId, apiMessages) {
           var content = _aiNormalizeReasoningText(message.content);
           var reasoning = _aiNormalizeReasoningText(message.reasoning_content || message.reasoning);
           _aiAppendToAssistant(task, content, reasoning);
+          if (Array.isArray(message.tool_calls)) {
+            for (var tci = 0; tci < message.tool_calls.length; tci++) _aiCollectToolCall(task, message.tool_calls[tci]);
+          }
         } else {
           _aiAppendToAssistant(task, '[返回格式异常]', '');
         }
@@ -1479,7 +1773,7 @@ function _aiStartChatTask(chatId, apiMessages) {
     } else {
       _aiAppendToAssistant(task, '[HTTP ' + String(task.status || (res ? res.status : 0)) + ']', '');
     }
-    _aiFinishTask(task, false, '');
+    _aiHandleStreamDone(task);
   }).catch(function (err) {
     _aiAppendToAssistant(task, '[网络错误: ' + _aiSafeStr(err && err.message ? err.message : err) + ']', '');
     _aiFinishTask(task, true, _aiSafeStr(err && err.message ? err.message : err));
@@ -1519,6 +1813,7 @@ function _aiAppendToAssistant(task, contentDelta, reasoningDelta) {
     if (!loc.msg.content) loc.msg.content = '';
     loc.msg.content += contentDelta;
     task.hasContent = true;
+    _aiPurgeSearchMarkers(task);
   }
   var run = _aiEnsureRun(task.chatId);
   if (run) run.hasContent = !!task.hasContent;
@@ -1535,19 +1830,32 @@ function _aiConsumeChunk(task, chunk) {
     if (!line) continue;
     if (line.indexOf('data:') === 0) {
       var payload = line.slice(5).trim();
-      if (payload === '[DONE]') { _aiFinishTask(task, false, ''); return; }
+      if (payload === '[DONE]') { _aiHandleStreamDone(task); return; }
       try {
         var data = JSON.parse(payload);
         var parts = _aiExtractDelta(data);
         if (parts.reasoning) _aiAppendToAssistant(task, '', parts.reasoning);
         if (parts.content) _aiAppendToAssistant(task, parts.content, '');
+        var choice = data.choices && data.choices[0] ? data.choices[0] : null;
+        if (choice && choice.delta && Array.isArray(choice.delta.tool_calls)) {
+          for (var ti = 0; ti < choice.delta.tool_calls.length; ti++) _aiCollectToolCall(task, choice.delta.tool_calls[ti]);
+        }
       } catch (e) {}
     }
   }
 }
 
+// native fetchStream 无总传输超时(CURLOPT_TIMEOUT 未设置)，仅 CONNECTTIMEOUT 120s + LOW_SPEED 300s。
+// 服务器连接成功后若静默挂起，30ms 空轮询最长空转 300s。这里加首字节兜底，早于 native 超时结束。
+var _aiStreamFirstByteTimeoutMs = 240000;
+
 function _aiPollTask(task) {
   if (!task || !task.handle) return;
+  if (!task.hasContent && Date.now() - task.startedAt > _aiStreamFirstByteTimeoutMs) {
+    _aiAppendToAssistant(task, '[响应超时]', '');
+    _aiFinishTask(task, true, '响应超时');
+    return;
+  }
   try {
     var events = task.handle.poll();
     if (events && events.length > 0) {
@@ -1562,12 +1870,12 @@ function _aiPollTask(task) {
           _aiFinishTask(task, true, _aiSafeStr(evt.data || 'error'));
           return;
         } else if (evt.type === 'done') {
-          _aiFinishTask(task, false, '');
+          _aiHandleStreamDone(task);
           return;
         }
       }
     } else if (task.handle.isFinished && task.handle.isFinished()) {
-      _aiFinishTask(task, false, '');
+      _aiHandleStreamDone(task);
       return;
     }
   } catch (e2) {
@@ -1645,6 +1953,379 @@ function _aiFinishTask(task, isError, errMsg) {
   _aiNotifyDone(task, !!isError, errMsg || '');
 }
 
+// ============================================================
+// [SEARCH] 格式化输出搜索（标记协议，早于原生工具调用接入，保留兼容）
+// 模型按 system prompt 约定输出 [SEARCH]关键词[/SEARCH]，
+// 前端流式剔除标记、执行 /search/web、把结果回灌给模型续答。
+// ============================================================
+var _aiSearchApiUrl = 'https://api.loliyc.com/search/web';
+var _aiSearchMaxRounds = 2;
+var _aiSearchMaxQueryLen = 60;
+
+function _aiPurgeSearchMarkers(task) {
+  if (!task) return;
+  var loc = _aiLocateAssistantMessage(task);
+  if (!loc || !loc.msg || !loc.msg.content) return;
+  if (loc.msg.content.indexOf('[SEARCH]') === -1) return;
+  var pending = task._searchPending || (task._searchPending = []);
+  var content = loc.msg.content;
+  var re = /\[SEARCH\]([\s\S]*?)\[\/SEARCH\]/g;
+  var cleaned = '';
+  var last = 0;
+  var m;
+  while ((m = re.exec(content)) !== null) {
+    var q = String(m[1] || '').replace(/\s+/g, ' ').trim();
+    if (q) pending.push(q.slice(0, _aiSearchMaxQueryLen));
+    cleaned += content.slice(last, m.index);
+    last = m.index + m[0].length;
+  }
+  cleaned += content.slice(last);
+  if (cleaned !== content) {
+    loc.msg.content = cleaned;
+    _aiTouch();
+  }
+}
+
+function _aiHandleStreamDone(task) {
+  if (!task) return;
+  if (_aiAssis.tasks[task.chatId] !== task) return;
+  // 防重入：[DONE] 行、native done 事件、isFinished() 可能先后触发多次；
+  // 否则第二次调用会在搜索在途时提前 _aiFinishTask 销毁任务，续答永远不会发生
+  if (task._streamDoneHandled) return;
+  task._streamDoneHandled = true;
+  _aiPurgeSearchMarkers(task);
+  var pending = task._searchPending || [];
+  var rounds = task._searchRounds || 0;
+  if (pending.length > 0 && rounds < _aiSearchMaxRounds) {
+    var query = pending.shift();
+    task._searchRounds = rounds + 1;
+    _aiExecSearch(task, query);
+    return;
+  }
+  // 工具调用轮：上游原生 tool_calls（run_shell），在设备本机执行后回灌续答
+  var pendingCalls = [];
+  var calls = Array.isArray(task._toolCalls) ? task._toolCalls : [];
+  for (var ci = 0; ci < calls.length; ci++) {
+    if (calls[ci] && calls[ci].name) pendingCalls.push(calls[ci]);
+  }
+  task._toolCalls = [];
+  if (pendingCalls.length > 0 && _aiShellSwitchOn()) {
+    if ((task._toolRounds || 0) >= _aiShellToolMaxRounds) {
+      _aiAppendToAssistant(task, '\n\n[终端工具调用已达上限，已停止执行]', '');
+      _aiFinishTask(task, false, '');
+      return;
+    }
+    task._toolRounds = (task._toolRounds || 0) + 1;
+    _aiExecToolCalls(task, pendingCalls);
+    return;
+  }
+  _aiFinishTask(task, false, '');
+}
+
+function _aiExecSearch(task, query) {
+  if (!task || !_aiAssis.Fetch) {
+    _aiFinishTask(task, true, '搜索失败');
+    return;
+  }
+  var placeholder = '\n[正在搜索: ' + query + '...]';
+  _aiAppendToAssistant(task, placeholder, '');
+  var auth = _aiBuildAuthHeaders();
+  _aiAssis.Fetch.fetch(_aiSearchApiUrl, {
+    method: 'POST',
+    timeout: 8,
+    headers: Object.assign({ "Content-Type": "application/json" }, auth || {}),
+    body: JSON.stringify({ query: query, count: 5 })
+  }).then(function (res) {
+    var resultsText = '';
+    if (res && res.ok) {
+      var text = '';
+      try { text = res.text ? res.text() : res.body || res._body || ''; } catch (e) {}
+      try {
+        var data = JSON.parse(text);
+        if (data && data.code === 1 && data.data && Array.isArray(data.data.results)) {
+          resultsText = _aiFormatSearchResults(data.data.results);
+        }
+      } catch (e2) {}
+    }
+    _aiApplySearchOutcome(task, query, placeholder, resultsText);
+  }).catch(function () {
+    _aiApplySearchOutcome(task, query, placeholder, '');
+  });
+}
+
+function _aiFormatSearchResults(results) {
+  var parts = [];
+  var n = Math.min(results.length, 5);
+  for (var i = 0; i < n; i++) {
+    var item = results[i] || {};
+    var title = _aiSafeStr(item.title).trim() || '无标题';
+    var url = _aiSafeStr(item.url).trim();
+    var snip = _aiSafeStr(item.snippet || item.summary || '').trim();
+    if (snip.length > 200) snip = snip.slice(0, 200) + '…';
+    var line = (i + 1) + '. ' + title;
+    if (url) line += '\n   ' + url;
+    if (snip) line += '\n   ' + snip;
+    parts.push(line);
+  }
+  return parts.join('\n');
+}
+
+function _aiApplySearchOutcome(task, query, placeholder, resultsText) {
+  if (!task) return;
+  if (_aiAssis.tasks[task.chatId] !== task) return;
+  var loc = _aiLocateAssistantMessage(task);
+  if (loc && loc.msg && loc.msg.content && placeholder) {
+    var c = loc.msg.content;
+    if (c.indexOf(placeholder) !== -1) {
+      // 搜索结果只回灌给模型（_aiBuildSearchResumeMessages 用 resultsText 构造），
+      // 不写进消息体展示给用户；拿到结果后直接移除占位符，消息保持正文干净
+      c = c.replace(placeholder, function () { return ''; });
+      loc.msg.content = c;
+      _aiTouch();
+    }
+  }
+  var resume = _aiBuildSearchResumeMessages(task, query, resultsText);
+  if (!resume) { _aiFinishTask(task, false, ''); return; }
+  _aiStartResumeStream(task, resume);
+}
+
+function _aiBuildSearchResumeMessages(task, query, resultsText) {
+  if (!task) return null;
+  var base = _aiBuildApiMessagesForChat(task.chatId);
+  if (!Array.isArray(base) || base.length === 0) return null;
+  var api = [];
+  for (var i = 0; i < base.length; i++) api.push(base[i]);
+  var guide = '这是针对搜索词「' + query + '」的实时搜索结果：\n'
+    + (resultsText || '（没有找到相关结果）')
+    + '\n\n请基于以上搜索结果直接回答用户的问题，并在回答中适当引用搜索结果。不要再输出[SEARCH]标记。';
+  api.push({ role: 'system', content: guide });
+  return api;
+}
+
+function _aiStartResumeStream(task, apiMessages) {
+  // 无流式通道（非流式兜底路径）无法续答，只能按已有内容收尾（搜索结果不展示给用户）
+  if (!task || !_aiAssis.Fetch || typeof _aiAssis.Fetch.fetchStream !== 'function') { _aiFinishTask(task, false, ''); return; }
+  var auth = _aiBuildAuthHeaders();
+  var hasVision = false;
+  for (var k = 0; k < apiMessages.length; k++) {
+    if (Array.isArray(apiMessages[k].content)) { hasVision = true; break; }
+  }
+  var model = _aiAssis.flashModel;
+  var body = { model: model, messages: apiMessages, stream: true };
+  _aiApplyThinkingLevel(body);
+  _aiApplyShellTools(body);
+  if (hasVision) body.max_tokens = 4096;
+  var resumeHeaders = Object.assign({ "Content-Type": "application/json" }, auth || {});
+  _aiMcdApply(body, resumeHeaders);
+  task.handle = _aiAssis.Fetch.fetchStream(_aiAssis.apiBase + '/chat/completions', {
+    method: 'POST',
+    timeout: 120,
+    headers: resumeHeaders,
+    body: JSON.stringify(body)
+  });
+  if (!task.timer) {
+    task.timer = setInterval(function () { _aiPollTask(task); }, 100);
+  }
+  task._streamDoneHandled = false;  // 续答流的 done 需要重新允许处理（下一轮搜索/工具/收尾）
+  task.startedAt = Date.now();
+  task.status = 0;
+  task.buffer = '';
+  _aiTouch();
+  _aiSyncDesktopMessages(_aiAssis.Dbase);
+}
+
+// ============================================================
+// run_shell 本地工具（跟随桌面 sys_adaptation_configs.enableShell 开关）
+// 请求侧走 OpenAI tools 原生协议；工具轮按原生结构落库回放：
+// assistant.tool_calls + role:'tool'（_cmd 字段仅供页面渲染终端小卡，回传 API 时忽略）
+// 请求侧走 OpenAI tools 原生协议下发；上游返回 tool_calls 后在本机执行。
+// 执行结果沿用 [SEARCH] 已验证的通道以 system 消息回灌续答
+// （网关对 role:'tool' 的转发未经验证，不依赖）。
+// ============================================================
+var _aiShellToolMaxRounds = 5;
+var _aiShellOutputMaxLen = 2000;
+var _aiShellToolDef = {
+  type: 'function',
+  function: {
+    name: 'run_shell',
+    description: '在这台词典笔设备的本地 shell 上执行一条命令并返回输出（普通权限，非交互）。适合查看设备信息、文件、进程等。命令应能快速返回，不要执行交互式、长驻或破坏性命令。',
+    parameters: {
+      type: 'object',
+      properties: {
+        command: { type: 'string', description: '要执行的 shell 命令，例如：ls /sdcard' }
+      },
+      required: ['command']
+    }
+  }
+};
+
+function _aiShellSwitchOn() {
+  var db = _aiAssis.Dbase;
+  if (!db || typeof db.read !== 'function') return false;
+  try {
+    var configs = db.read('sys_adaptation_configs');
+    return !!(configs && typeof configs === 'object' && configs.enableShell);
+  } catch (e) { return false; }
+}
+
+function _aiApplyShellTools(body) {
+  if (!body || !_aiShellSwitchOn()) return false;
+  body.tools = [_aiShellToolDef];
+  body.tool_choice = 'auto';
+  return true;
+}
+
+function _aiCollectToolCall(task, tc) {
+  if (!task || !tc) return;
+  if (!Array.isArray(task._toolCalls)) task._toolCalls = [];
+  var idx = typeof tc.index === 'number' ? tc.index : task._toolCalls.length;
+  var slot = task._toolCalls[idx];
+  if (!slot) slot = task._toolCalls[idx] = { id: '', name: '', args: '' };
+  if (tc.id) slot.id = String(tc.id);
+  var fn = tc.function || {};
+  if (fn.name) slot.name += String(fn.name);
+  if (fn.arguments) slot.args += String(fn.arguments);
+}
+
+function _aiShellExtractOutput(res) {
+  if (res && typeof res === 'object') {
+    if (typeof res.output === 'string') return res.output;
+    try { return JSON.stringify(res); } catch (e) { return ''; }
+  }
+  return (res === undefined || res === null) ? '' : String(res);
+}
+
+function _aiShellCapOutput(text) {
+  var t = _aiSafeStr(text);
+  if (t.length > _aiShellOutputMaxLen) t = t.slice(0, _aiShellOutputMaxLen) + '\n…(输出过长，已截断)';
+  return t;
+}
+
+function _aiResolveShell() {
+  if (_aiAssis.Shell && typeof _aiAssis.Shell.exec === 'function') return _aiAssis.Shell;
+  try {
+    var M = require('bridge');
+    var actualM = M && M.default ? M.default : M;
+    var S = (actualM && actualM.Shell) || (M && M.Shell);
+    if (S && typeof S.exec === 'function') { _aiAssis.Shell = S; return S; }
+  } catch (e) {}
+  return null;
+}
+
+function _aiExecOneShell(cmd, onDone) {
+  var shell = _aiResolveShell();
+  if (!shell) { onDone('（Shell 模块不可用）'); return; }
+  var finish = function (res) { onDone(_aiShellCapOutput(_aiShellExtractOutput(res))); };
+  // 优先异步执行（不阻塞 UI 线程）；旧构建无 execAsync 才退同步 exec
+  if (typeof shell.execAsync === 'function') {
+    try {
+      shell.execAsync(cmd).then(finish).catch(function () { finish(''); });
+      return;
+    } catch (e) { /* 落到同步 exec */ }
+  }
+  var out = '';
+  try { out = shell.exec(cmd); } catch (e2) { out = ''; }
+  finish(out);
+}
+
+// 把一条工具执行结果落进消息库（紧跟在带 tool_calls 的 assistant 消息之后），
+// 页面按 role:'tool' 渲染成终端小卡；_cmd 仅用于展示，回传 API 时会被忽略
+function _aiPushToolResult(task, toolCallId, output, cmd) {
+  var list = _aiAssis.state.messageStore[task.chatId];
+  if (!Array.isArray(list)) return;
+  list.push({ role: 'tool', tool_call_id: toolCallId, content: output, _cmd: cmd || '' });
+  _aiTouch();
+}
+
+// 工具轮封口（参考 rccws「正文↔工具」交替节奏）：当前 assistant 块携 tool_calls
+// 封存，续答正文落到新条目。渲染顺序即成 正文块 → 终端小卡 → 新正文块，
+// 间隙文本不再合并回第一条消息
+function _aiSealToolRoundBlock(task) {
+  var list = _aiAssis.state.messageStore[task.chatId];
+  if (!Array.isArray(list)) return;
+  var newId = 'a_' + String(task.taskId || 'x') + '_r' + String(task._toolRounds || 0);
+  list.push(_aiBuildAssistantMessage('', '', newId));
+  var idx = list.length - 1;
+  list[idx]._thinkingStartedAt = _aiNowSec();
+  list[idx]._thinkingEndedAt = 0;
+  task.assistantMsgId = newId;
+  task.assistantIndex = idx;
+  // 新块重新等待首字节：typing 指示回到「整理中」，首字节超时兜底对续答流同样生效
+  task.hasContent = false;
+  var run = _aiEnsureRun(task.chatId);
+  if (run) run.hasContent = false;
+  _aiTouch();
+}
+
+function _aiExecToolCalls(task, calls) {
+  if (!task || _aiAssis.tasks[task.chatId] !== task) return;
+  var loc = _aiLocateAssistantMessage(task);
+  if (!loc || !loc.msg) { _aiFinishTask(task, false, ''); return; }
+  // tool_calls 挂到当前 assistant 消息上持久化，之后按 OpenAI 原生格式回放
+  var host = loc.msg;
+  if (!Array.isArray(host.tool_calls)) host.tool_calls = [];
+  var pending = [];
+  for (var k = 0; k < calls.length; k++) {
+    var call = calls[k] || {};
+    var name = _aiSafeStr(call.name);
+    if (!name) continue;
+    var tcId = _aiSafeStr(call.id) || ('call_' + String(task.taskId || 'x') + '_' + String(k));
+    var rawArgs = _aiSafeStr(call.args) || '{}';
+    host.tool_calls.push({ id: tcId, type: 'function', function: { name: name, arguments: rawArgs } });
+    pending.push({ id: tcId, name: name, args: rawArgs });
+  }
+  _aiTouch();
+  if (pending.length === 0) { _aiFinishTask(task, false, ''); return; }
+  var runOne = function (i) {
+    if (_aiAssis.tasks[task.chatId] !== task) return; // 已被打断或收尾
+    if (i >= pending.length) {
+      // 交换已完整落库（assistant.tool_calls + role:'tool'），重建消息即可续流；
+      // 续答前封口开新块（仅在有流式通道时——否则新块会是空泡）
+      if (_aiAssis.Fetch && typeof _aiAssis.Fetch.fetchStream === 'function') _aiSealToolRoundBlock(task);
+      var resume = _aiBuildToolResumeMessages(task);
+      if (!resume) { _aiFinishTask(task, false, ''); return; }
+      _aiStartResumeStream(task, resume);
+      return;
+    }
+    var item = pending[i];
+    if (item.name !== 'run_shell') {
+      // 只实现了 run_shell；未知工具给占位结果，避免模型干等
+      _aiPushToolResult(task, item.id, '（未知工具：' + item.name + '）', '');
+      runOne(i + 1);
+      return;
+    }
+    var cmd = '';
+    try {
+      var args = JSON.parse(item.args || '{}');
+      cmd = _aiSafeStr(args && args.command).trim();
+    } catch (e) {
+      cmd = _aiSafeStr(item.args).trim();
+    }
+    if (cmd.length > 500) cmd = cmd.slice(0, 500);
+    if (!cmd) {
+      _aiPushToolResult(task, item.id, '（参数缺少 command）', '');
+      runOne(i + 1);
+      return;
+    }
+    _aiExecOneShell(cmd, function (output) {
+      if (_aiAssis.tasks[task.chatId] !== task) return; // 等待期间被打断
+      _aiPushToolResult(task, item.id, output, cmd);
+      runOne(i + 1);
+    });
+  };
+  runOne(0);
+}
+
+function _aiBuildToolResumeMessages(task) {
+  if (!task) return null;
+  var base = _aiBuildApiMessagesForChat(task.chatId);
+  if (!Array.isArray(base) || base.length === 0) return null;
+  var api = [];
+  for (var i = 0; i < base.length; i++) api.push(base[i]);
+  api.push({ role: 'system', content: '以上 run_shell 工具的执行结果已给出。请基于执行结果继续回答用户的问题，不要重复调用相同命令。' });
+  return api;
+}
+
 function _aiStopChat(chatId) {
   var sid = String(chatId || '');
   if (!sid) return;
@@ -1717,10 +2398,16 @@ export function aiAssisInit(ctx, M, metaOnly) {
     _aiAssis.Fetch = actualM.Fetch || M.Fetch || _aiAssis.Fetch;
     _aiAssis.Dbase = actualM.Datas || actualM.Dbase || M.Datas || M.Dbase || _aiAssis.Dbase;
     _aiAssis.Shell = actualM.Shell || M.Shell || _aiAssis.Shell;
-  } else if (ctx) {
+  }
+  if (ctx) {
     _aiAssis.Fetch = ctx.Fetch || (ctx.bridge && ctx.bridge.Fetch) || _aiAssis.Fetch;
     _aiAssis.Dbase = ctx.Dbase || ctx.$Dbase || _aiAssis.Dbase;
     _aiAssis.Shell = ctx.shell || ctx.Shell || _aiAssis.Shell;
+    if (ctx.fixedApiBase || ctx.apiBase) _aiAssis.apiBase = ctx.fixedApiBase || ctx.apiBase;
+    if (ctx.flashModel) _aiAssis.flashModel = ctx.flashModel;
+    if (ctx.plusModel) _aiAssis.plusModel = ctx.plusModel;
+    if (ctx.storageKey) _aiAssis.storageKey = ctx.storageKey;
+    if (ctx.loginSessionKey) _aiAssis.loginSessionKey = ctx.loginSessionKey;
   }
   if (!_aiAssis.inited) {
     _aiAssis.inited = true;
@@ -1805,31 +2492,77 @@ export function aiAssisCreateChatWithMessages(messages, name, switchTo) {
   return id;
 }
 export function aiAssisSetThinkingEnabled(enabled) { _aiSetThinkingEnabled(enabled); }
-export function aiAssisSetSelectedModel(model) { return _aiSetSelectedModel(model); }
-export function aiAssisSetXiaoyaServiceMode(mode) { return _aiSetXiaoyaServiceMode(mode); }
-export function aiAssisSaveXiaoyaCustomService(config) { return _aiSaveXiaoyaCustomService(config); }
-export function aiAssisClearXiaoyaCustomService() { return _aiClearXiaoyaCustomService(); }
-export function aiAssisTestXiaoyaCustomService(config) { return _aiTestXiaoyaCustomService(config); }
-export function aiAssisGetXiaoyaDeviceIdentity() {
-  var identity = _aiGetXiaoyaIdentity();
-  return identity ? JSON.parse(JSON.stringify(identity)) : null;
-}
-export function aiAssisGetXiaoyaQuota() {
-  return _aiEnsureXiaoyaManagedSession().then(function (session) {
-    return xiaoya.getXiaoyaQuota({ Fetch: _aiAssis.Fetch, deviceToken: session.deviceToken });
-  });
-}
-export function aiAssisRecoverXiaoyaManagedService(recoveryCode) {
-  return _aiRecoverXiaoyaManagedService(recoveryCode);
-}
+export function aiAssisSetThinkingLevel(level) { _aiSetThinkingLevel(level); }
 export function aiAssisSetReasoningDisplayEnabled(enabled) { _aiSetReasoningDisplayEnabled(enabled); }
 export function aiAssisSetRetention(totalRetention, cotRetention) { _aiSetRetention(totalRetention, cotRetention); }
+export function aiAssisSetMcd(enabled, token) { _aiSetMcd(enabled, token); }
 export function aiAssisSetCurrentPresetName(name) { _aiSetCurrentPresetName(name); }
 export function aiAssisSavePresetFromChat(chatId, index, name) { _aiSavePresetFromChat(chatId, index, name); }
 export function aiAssisDeletePresetByIndex(index) { _aiDeletePresetByIndex(index); }
 export function aiAssisSend(chatId, text, images) { return _aiSend(chatId, text, images); }
 export function aiAssisRegenerate(chatId) { return _aiRegenerate(chatId); }
 export function aiAssisStopChat(chatId) { _aiStopChat(chatId); }
+
+// 一次性问答（非流式、不进聊天记录）：供课程表识别等页面级 AI 功能直接调用。
+// ctx 可传 { Fetch, Dbase, model }（页面从 bridge require 拿到后注入），
+// 缺省回落到 assis 已初始化的上下文。auth 复用砂糖云登录 cookie。
+export function aiAssisOneShot(apiMessages, opts, ctx) {
+  opts = opts || {};
+  ctx = ctx || {};
+  var Fetch = ctx.Fetch || _aiAssis.Fetch;
+  var Dbase = ctx.Dbase || _aiAssis.Dbase;
+  var apiBase = ctx.apiBase || _aiAssis.apiBase;
+  var model = ctx.model || opts.model || _aiAssis.flashModel;
+  if (!Fetch) return Promise.resolve({ ok: false, error: 'no_fetch' });
+  var cookie = '';
+  try {
+    var session = Dbase && typeof Dbase.read === 'function' ? Dbase.read(_aiAssis.loginSessionKey) : null;
+    if (session && typeof session === 'object' && session.cookie) cookie = String(session.cookie).trim();
+  } catch (e) {}
+  if (!cookie) return Promise.resolve({ ok: false, error: 'not_logged_in' });
+  var body = { model: model, messages: apiMessages, stream: false, max_tokens: opts.maxTokens || 2048 };
+  return new Promise(function (resolve) {
+    Fetch.fetch(apiBase + '/chat/completions', {
+      method: 'POST',
+      timeout: opts.timeout || 180,
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + cookie },
+      body: JSON.stringify(body)
+    }).then(function (res) {
+      try {
+        var text = '';
+        try {
+          if (typeof res.text === 'function') text = res.text();
+          else text = res.text || res.body || res._body || res.data || '';
+        } catch (eText) {}
+        if (typeof text !== 'string') { try { text = JSON.stringify(text); } catch (eStr) { text = ''; } }
+        if (!res || !res.ok) {
+          // 该网关把 鉴权失败/模型不存在/欠费 全并成 402，必须把 body 里的 message 带出来才能分辨
+          var detail = '';
+          try {
+            var eo = JSON.parse(text);
+            detail = (eo.error && (eo.error.message || eo.error.code)) || eo.message || eo.code || '';
+          } catch (eParse) { detail = String(text || '').slice(0, 120); }
+          return resolve({ ok: false, error: 'http_' + (res && res.status ? res.status : 0), detail: String(detail).slice(0, 160) });
+        }
+        var data = JSON.parse(text);
+        var msg = data.choices && data.choices[0] && data.choices[0].message ? data.choices[0].message : {};
+        var content = msg.content || '';
+        if (Array.isArray(content)) {
+          var parts = [];
+          for (var i = 0; i < content.length; i++) if (content[i] && content[i].text) parts.push(content[i].text);
+          content = parts.join('');
+        }
+        resolve({ ok: true, text: String(content) });
+      } catch (e) {
+        resolve({ ok: false, error: 'parse' });
+      }
+    }, function () {
+      resolve({ ok: false, error: 'network' });
+    }).catch(function () {
+      resolve({ ok: false, error: 'network' });
+    });
+  });
+}
 
 export const aiAssisMixin = {
   data: function () {
@@ -1888,18 +2621,12 @@ export const aiAssisMixin = {
       this.totalRetention = typeof s.totalRetention === 'number' ? s.totalRetention : -1;
       this.cotRetention = typeof s.cotRetention === 'number' ? s.cotRetention : -1;
       this.thinkingEnabled = !!s.thinkingEnabled;
-      this.selectedModel = typeof s.selectedModel === 'string' ? s.selectedModel : _aiAssis.flashModel;
-      this.xiaoyaServiceMode = s.xiaoyaServiceMode === xiaoya.XIAOYA_MODE_CUSTOM ? xiaoya.XIAOYA_MODE_CUSTOM : xiaoya.XIAOYA_MODE_MANAGED;
-      this.xiaoyaCustomConfigured = !!s.xiaoyaCustomConfigured;
-      this.xiaoyaCustomBaseUrl = _aiSafeStr(s.xiaoyaCustomBaseUrl);
-      this.xiaoyaCustomModel = _aiSafeStr(s.xiaoyaCustomModel) || xiaoya.XIAOYA_DEFAULT_MODEL;
-      this.xiaoyaCustomApiKeyMasked = _aiSafeStr(s.xiaoyaCustomApiKeyMasked);
-      this.xiaoyaConfigError = _aiSafeStr(s.xiaoyaConfigError);
-      this.xiaoyaDeviceId = _aiSafeStr(s.xiaoyaDeviceId);
-      this.xiaoyaManagedRegistered = !!s.xiaoyaManagedRegistered;
-      this.xiaoyaManagedRecoveryRequired = !!s.xiaoyaManagedRecoveryRequired;
-      this.xiaoyaManagedRecoveryMessage = _aiSafeStr(s.xiaoyaManagedRecoveryMessage);
+      this.thinkingLevel = (typeof s.thinkingLevel === 'string' && ['off', 'low', 'medium', 'high'].indexOf(s.thinkingLevel) >= 0)
+        ? s.thinkingLevel
+        : (s.thinkingEnabled ? 'medium' : 'off');
       if (this.reasoningDisplayEnabled !== undefined) this.reasoningDisplayEnabled = s.reasoningDisplayEnabled !== false;
+      this.mcdEnabled = !!s.mcdEnabled;
+      this.mcdToken = typeof s.mcdToken === 'string' ? s.mcdToken : '';
       this.presets = Array.isArray(s.presets) ? s.presets : [];
       this.currentPresetName = typeof s.currentPresetName === 'string' ? s.currentPresetName : '';
       if (this.currentChatId && this.messageStore[this.currentChatId]) this.messages = this.messageStore[this.currentChatId];

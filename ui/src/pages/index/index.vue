@@ -108,6 +108,10 @@ export default {
         $falcon.navTo('desktop', { from: 'index' });;
         return;
       }
+      if (s === '985211') {
+        $falcon.navTo('safemod', { from: 'index' });;
+        return;
+      }
 
       if (!this.pageTestSecretEnabled) return;
 
@@ -125,20 +129,14 @@ export default {
         $falcon.navTo('apps_bilis', { from: 'index' });;
       } else if (s === '1981') {
         $falcon.navTo('apps_qqbot', { from: 'index' });;
-      } else if (hashCode(s) === 1449682530) {
-        $falcon.navTo('apps_xvids', { from: 'index' });;
       } else if (s === '198315149998') {
         $falcon.navTo('apps_comic', { from: 'index' });;
-      } else if (hashCode(s) === 1449682531) {
-        $falcon.navTo('apps_iwara', { from: 'index' });;
       } else if (s === '1985') {
         $falcon.navTo('tools_voice', { from: 'index' });;
-      } else if (s === '1992') {
-        $falcon.navTo('game_wuziq', { from: 'index' });;
       } else if (s === '19910000') {
         $falcon.navTo('apps_webui', { from: 'index' });;
-      } else if (s === '1000') {
-        $falcon.navTo('game_wuziq', { from: 'index' });;
+      } else if (s === '114514') {
+        $falcon.navTo('apps_widthtest', { from: 'index' });;
       }
     },
     click(expr) {

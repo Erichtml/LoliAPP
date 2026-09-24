@@ -175,7 +175,6 @@ export default {
       Fetch: null,
       Dbase: null,
       shell: null,
-      fetchUpdateTimer: null,
       
       serverUrl: ONION_SERVER_URL,
       token: '',
@@ -321,13 +320,6 @@ export default {
     }, 100);
   },
 
-  beforeDestroy() {
-    if (this.fetchUpdateTimer) {
-      clearInterval(this.fetchUpdateTimer);
-      this.fetchUpdateTimer = null;
-    }
-  },
-
   methods: {
     fullVideoName(name) {
       if (!name) return '';
@@ -430,10 +422,6 @@ export default {
           this.shell = M.Shell || (M.default && M.default.Shell) || M;
           if (M.Fetch) {
             this.Fetch = M.Fetch;
-            if (this.Fetch.__update) {
-              var F = this.Fetch;
-              this.fetchUpdateTimer = setInterval(function() { F.__update(); }, 64);
-            }
           }
           this.Dbase = M.Datas || M.Dbase || null;
         }

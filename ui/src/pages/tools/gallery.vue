@@ -158,7 +158,7 @@ const DEFAULT_SCREEN_HEIGHT = 266;
 const PREVIEW_SCALE_STEP = 0.5;
 const PREVIEW_SCALE_MIN = 1;
 const PREVIEW_SCALE_MAX = 3;
-const SELECTION_SOURCES = ['apps_chats', 'apps_chaty', 'apps_qqbot', 'apps_assis', 'tools_settings'];
+const SELECTION_SOURCES = ['apps_chats', 'apps_chaty', 'apps_qqbot', 'apps_assis', 'tools_settings', 'apps_timetable'];
 
 export default {
   data() {

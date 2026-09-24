@@ -119,7 +119,7 @@
           <text class="section-title">线路选择</text>
           <div class="card">
             <div v-for="(option, index) in networkRouteOptions" :key="option.value">
-              <div class="item" @click="selectNetworkRoute(option.value)">
+              <div class="item" :class="{ 'item-disabled': option.disabled }" @click="option.disabled ? null : selectNetworkRoute(option.value)">
                 <div class="item-body">
                   <text class="item-title">{{ option.label }}</text>
                   <text class="item-subtitle">{{ option.desc }}</text>
@@ -587,6 +587,7 @@
             </div>
 
             <text class="login-footer-hint">账号为QQ号，密码为砂糖云密码</text>
+            <text class="login-register-hint">还没有账号？注册地址：auth.loliyo.cc</text>
           </div>
 
           <!-- 已登录：账号详情 -->
@@ -647,31 +648,19 @@
 
         <!-- ================= 7. 鸣谢 ================= -->
         <div v-if="activeNav === 7" class="page">
-          <text class="section-title">开发团队</text>
-          <div class="card">
-            <div v-for="(person, i) in devTeamList" :key="'dev'+i">
-              <div class="item">
-                <image class="account-avatar" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + person.qq + '&s=100'"></image>
-                <div class="item-body">
-                  <text class="item-title">{{ person.name }}</text>
-                  <text class="item-subtitle">{{ person.role }}</text>
+          <div v-for="(group, gi) in creditGroups" :key="'cg' + gi">
+            <text class="section-title" style="margin-top: 20px;">{{ group.title }}</text>
+            <div class="card">
+              <div v-for="(person, i) in group.people" :key="'cg' + gi + 'p' + i">
+                <div class="item">
+                  <image class="account-avatar" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + person.qq + '&s=100'"></image>
+                  <div class="item-body">
+                    <text class="item-title">{{ person.name }}</text>
+                    <text class="item-subtitle" v-if="person.role">{{ person.role }}</text>
+                  </div>
                 </div>
+                <div class="divider" v-if="i < group.people.length - 1"></div>
               </div>
-              <div class="divider" v-if="i < devTeamList.length - 1"></div>
-            </div>
-          </div>
-
-          <text class="section-title" style="margin-top: 20px;">鸣谢列表</text>
-          <div class="card">
-            <div v-for="(person, i) in thanksList" :key="'thanks'+i">
-              <div class="item">
-                <image class="account-avatar" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + person.qq + '&s=100'"></image>
-                <div class="item-body">
-                  <text class="item-title">{{ person.name }}</text>
-                  <text class="item-subtitle">{{ person.role }}</text>
-                </div>
-              </div>
-              <div class="divider" v-if="i < thanksList.length - 1"></div>
             </div>
           </div>
         </div>
@@ -783,7 +772,10 @@ export default {
       networkRouteOptions: NETWORK_ROUTE_OPTIONS.map(option => ({
         value: option.value,
         label: option.label,
-        desc: option.value === 'cdn_cn2' ? '适合电信 / CN2 网络环境' : (option.value === 'suqian_bgp' ? '国内直连访问节点' : '默认推荐，适合大多数网络环境')
+        desc: option.value === 'chongqing'
+          ? '当前固定线路（默认）'
+          : (option.value === 'cdn_cn2' ? '适合电信 / CN2 网络环境' : '默认推荐，适合大多数网络环境'),
+        disabled: option.value !== 'chongqing'
       })),
       adaptationConfigs: {
         networkRouteMode: ACTIVE_NETWORK_ROUTE_MODE,
@@ -792,6 +784,8 @@ export default {
         useSystemVideoPlayer: false,
         reduceAnimations: false,
         disableSystemWhitelist: false,
+        adbSkipPassword: false,
+        developerPageUnlocked: false,
         desktopLyricOffsetSeconds: -1.1,
         desktopEntrySecret: '1999',
         pageTestSecretEnabled: true,
@@ -840,18 +834,51 @@ export default {
       rootFilesystem: { type: '', mountOptions: '', readWrite: '' },
       networkInterfaces: '',
 
-      // ===== 鸣谢列表 =====
-      devTeamList: [
-        { name: '李子', qq: '3759823756', role: '框架奠基人' },
-        { name: '洛神赋', qq: '241898129', role: '全栈开发者' },
-        { name: '.', qq: '2779115061', role: 'Cvi开发者' },
-        { name: 'skylight', qq: '3505763475', role: 'Q音开发者' },
-        { name: 'KillerZ', qq: '3115216193', role: 'GST贡献者' },
-        { name: '小爱', qq: '1329253961', role: '功能辅助开发' },
-        { name: 'Huhu', qq: '3778463774', role: 'Android版 开发' }
-      ],
-      thanksList: [
-        { name: '四夕', qq: '2815730361', role: '网易云贡献者 / 哔哩贡献者' }
+      // ===== 鸣谢列表（分组） =====
+      creditGroups: [
+        {
+          title: '赞助支持',
+          people: [
+            { name: '雪球的小源', qq: '3319085316', role: '赞助资金k+' }
+          ]
+        },
+        {
+          title: 'POSC 创始人',
+          people: [
+            { name: '李子', qq: '3759823756' },
+            { name: 'skylight', qq: '3505763475' }
+          ]
+        },
+        {
+          title: 'LoliAPP 创始人 & 主力开发',
+          people: [
+            { name: '洛神赋', qq: '241898129' }
+          ]
+        },
+        {
+          title: 'Cvi & Rka 深度适配与长期维护',
+          people: [
+            { name: '.', qq: '2779115061' },
+            { name: 'skylight', qq: '3505763475' }
+          ]
+        },
+        {
+          title: 'Android & Lvgl 深度适配与长期维护',
+          people: [
+            { name: 'Huhu', qq: '3778463774' },
+            { name: '洛神赋', qq: '241898129' }
+          ]
+        },
+        {
+          title: '部分贡献列表',
+          people: [
+            { name: '小爱', qq: '1329253961', role: '文件搜索、视频播放自适应屏幕、小说自动翻页' },
+            { name: 'KillerZ', qq: '3115216193', role: '解决相机调用、视频播放等适配性难题' },
+            { name: '四夕', qq: '2815730361', role: '网易云贡献值 / 哔哩贡献者' },
+            { name: 'nval', qq: '1446153687', role: '离线浏览器开发者' },
+            { name: 'Eric', qq: '738301754', role: '旋转竖屏阅读器' }
+          ]
+        }
       ]
     };
   },
@@ -861,7 +888,7 @@ export default {
       return 'Level ' + this.btQuality;
     },
     developerUnlocked() {
-      return String(this.searchText || '').trim() === '喵！';
+      return !!this.adaptationConfigs.developerPageUnlocked || String(this.searchText || '').trim() === '喵！';
     },
     currentNetworkRouteLabel() {
       return this.getNetworkRouteLabel(this.adaptationConfigs.networkRouteMode);
@@ -903,10 +930,10 @@ export default {
     setTimeout(() => this.init(), 400);
   },
   onShow() {
-    this.forwardSettingsManagementLifecycle('onShow');
-  },
-  onHide() {
-    this.forwardSettingsManagementLifecycle('onHide');
+    // ★ 每次进入设置页：已登录则刷新砂糖云账户信息（余额/积分/权限/昵称头像）
+    if (this.isLoggedIn && typeof this.fetchUserInfo === 'function') {
+      setTimeout(() => this.fetchUserInfo(), 300);
+    }
   },
   beforeDestroy() {
     if (this.updateTimer) clearInterval(this.updateTimer);
@@ -935,6 +962,7 @@ export default {
           this.Dbase = M.Datas || M.Dbase || (M.default && (M.default.Datas || M.default.Dbase));
 
           this.loadAdaptationConfigs();
+          this.adbState = !!this.adaptationConfigs.adbSkipPassword;
           this.loadBtStartupQuality();
           this.loadSavedLogin(); // 加载已保存的登录状态
 
@@ -981,9 +1009,9 @@ export default {
           this.userInfo = Object.assign({}, this.userInfo, saved);
           this.log('检测到本地账号密码，正在恢复登录...', '#FF9500');
           setTimeout(async () => {
-            const newCookie = await this.refreshCookieBySavedLogin();
+            const r = await this.refreshCookieBySavedLogin();
             this.loginRefreshLoading = false;
-            if (newCookie) this.fetchUserInfo(true);
+            if (r && r.ok) this.fetchUserInfo(true);
           }, 800);
         }
       } catch(e) {}
@@ -1015,10 +1043,17 @@ export default {
       } catch(e) {}
     },
 
-    /** 使用本地保存的账号密码刷新 cookie */
+    /** 使用本地保存的账号密码刷新 cookie
+     *  返回 { ok, cookie, reason, msg }：
+     *  - ok=true                          刷新成功
+     *  - reason='auth'    服务器明确拒绝（账号或密码错误等）→ 才允许自动退出登录
+     *  - reason='network' 网络异常/响应不可读/桥不可用 → 不能当作登录失败
+     *  - reason='nocred'  本地无保存凭证，无法刷新
+     *  - reason='busy'    已有一次刷新在进行中
+     */
     async refreshCookieBySavedLogin() {
-      if (this.loginRefreshLoading) return null;
-      if (!this.bridgeModule || !this.bridgeModule.Fetch) return null;
+      if (this.loginRefreshLoading) return { ok: false, reason: 'busy' };
+      if (!this.bridgeModule || !this.bridgeModule.Fetch) return { ok: false, reason: 'network' };
 
       let session = null;
       if (this.Dbase) {
@@ -1038,11 +1073,11 @@ export default {
 
       if (!savedId || !savedPw) {
         this.log('本地未找到可用账号密码，无法自动刷新登录', '#FF9500');
-        return null;
+        return { ok: false, reason: 'nocred' };
       }
 
       const account = savedId.replace('@qq.com', '').trim();
-      if (!account) return null;
+      if (!account) return { ok: false, reason: 'nocred' };
 
       this.loginRefreshLoading = true;
       this.log('检测到登录过期，正在自动刷新 cookie...', '#FF9500');
@@ -1071,16 +1106,25 @@ export default {
           this.isLoggedIn = true;
           this.saveLoginSession();
           this.log('cookie 已自动刷新', '#34C759');
-          return data.cookie;
+          return { ok: true, cookie: data.cookie };
         }
 
-        this.log('自动刷新 cookie 失败: ' + ((data && data.msg) || '账号或密码错误'), '#FF3B30');
-      } catch (e) {
-        this.log('自动刷新 cookie 异常: ' + (e && e.message ? e.message : e), '#FF3B30');
-      }
+        if (data) {
+          // 服务器有响应且明确拒绝 → 真正的登录失败
+          this.loginRefreshLoading = false;
+          this.log('自动刷新 cookie 失败: ' + ((data && data.msg) || '账号或密码错误'), '#FF3B30');
+          return { ok: false, reason: 'auth', msg: (data && data.msg) || '账号或密码错误' };
+        }
 
-      this.loginRefreshLoading = false;
-      return null;
+        // 有响应但读不出内容（网关错误页等）→ 视为网络问题，不算登录失败
+        this.loginRefreshLoading = false;
+        this.log('自动刷新 cookie 响应异常（无法解析服务器返回），保留登录状态', '#FF9500');
+        return { ok: false, reason: 'network' };
+      } catch (e) {
+        this.loginRefreshLoading = false;
+        this.log('自动刷新 cookie 异常: ' + (e && e.message ? e.message : e), '#FF9500');
+        return { ok: false, reason: 'network' };
+      }
     },
 
     /** 执行登录 */
@@ -1184,6 +1228,8 @@ export default {
 
             // ★ 立即拉取完整用户信息
             this.fetchUserInfo();
+            // ★ 登录后同步 chaty 登录账号（用新 cookie 重连）
+            this.syncChatyLoginCookie();
           } else if (data) {
             this.loginError = data.msg || '账号或密码错误';
             this.log('业务失败: ' + this.loginError, '#FF3B30');
@@ -1258,22 +1304,31 @@ export default {
           this.saveLoginSession();
           this.log('用户信息已更新: ' + this.userInfo.nick, '#34C759');
           this.loginRefreshLoading = false;
-        } else if (result && result.code === 0 && String(result.msg || '').indexOf('登录已过期') !== -1) {
+        } else if (result && result.code === 0) {
+          // 凭证失效（新 API 返回"请登录"等）→ 用本地账号密码自动刷新
           if (retriedAfterRefresh) {
+            // 已用新 cookie 重试过仍被拒：多为服务端抖动，保留登录态，交由下次验证
             this.loginRefreshLoading = false;
-            this.log('cookie 刷新后仍获取失败，请重新登录', '#FF3B30');
+            this.log('登录态仍被服务器拒绝，已保留本地登录（可手动退出重试）', '#FF9500');
             return;
           }
 
-          const newCookie = await this.refreshCookieBySavedLogin();
-          if (newCookie) {
-            this.loginRefreshLoading = false;
+          const r = await this.refreshCookieBySavedLogin();
+          this.loginRefreshLoading = false;
+          if (r && r.ok) {
             this.fetchUserInfo(true);
             return;
           }
 
-          this.loginRefreshLoading = false;
-          this.log('自动刷新 cookie 失败，请重新登录', '#FF3B30');
+          if (r && r.reason === 'auth') {
+            // 只有服务器明确拒绝凭证（账号或密码错误等）才自动退出登录
+            this.log('登录凭证已被服务器拒绝（' + (r.msg || '账号或密码错误') + '），自动退出登录', '#FF3B30');
+            this.executeLogout();
+            return;
+          }
+
+          // 网络异常 / 无本地凭证 / 刷新进行中：不退出，保留登录态等待下次重试
+          this.log('自动刷新登录未完成（网络问题或缺少本地凭证），保留登录状态', '#FF9500');
         } else {
           this.loginRefreshLoading = false;
           this.log('获取用户信息失败', '#FF9500');
@@ -1282,6 +1337,31 @@ export default {
         this.loginRefreshLoading = false;
         this.log('用户信息请求异常: ' + err, '#FF9500');
       });
+    },
+
+    /** 登录/退出后同步 chaty 登录账号：更新 chaty_ws_config 的 wsToken 并通知后台重连 */
+    syncChatyLoginCookie() {
+      try {
+        if (!this.Dbase) return;
+        var session = null;
+        try { session = this.Dbase.read('sys_login_session'); } catch (e) {}
+        var cookie = (session && session.cookie) ? String(session.cookie || '') : '';
+        var cfg = null;
+        try { cfg = this.Dbase.read('chaty_ws_config'); } catch (e) {}
+        cfg = (cfg && typeof cfg === 'object') ? cfg : {};
+        var newToken = cookie || cfg.transportMac || cfg.selfId || '';
+        if (String(cfg.wsToken || '') === newToken) return;
+        cfg.wsToken = newToken;
+        cfg.sugarAuth = !!cookie;
+        try { this.Dbase.write('chaty_ws_config', cfg); } catch (e) {}
+        // 通知后台常驻 chaty 引擎重连（desktop 持有）
+        if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.trigger === 'function') {
+          $falcon.trigger('chaty_bg_command', {
+            action: 'connect',
+            data: { wsUrl: cfg.wsUrl || '', wsToken: newToken, force: true }
+          });
+        }
+      } catch (e) {}
     },
 
     /** 确认退出登录 */
@@ -1295,6 +1375,8 @@ export default {
       this.loginForm = { id: '', pw: '' };
       this.showLogoutModal = false;
       this.clearLoginSession();
+      // ★ 退出后同步 chaty 登录账号（清除 cookie，回退本机身份）
+      this.syncChatyLoginCookie();
       this.log('已退出登录', '#FF9500');
     },
 
@@ -1358,9 +1440,13 @@ export default {
         try {
           let checkAdb = this.shell.exec(`ls ${this.adbFilePath}`);
           let out = (typeof checkAdb === 'object' ? checkAdb.output : checkAdb) || "";
-          this.adbState = out.indexOf('No such file') === -1 && out.trim() !== '';
+          let fileExists = out.indexOf('No such file') === -1 && out.trim() !== '';
+          this.adbState = !!this.adaptationConfigs.adbSkipPassword || fileExists;
+          if (this.adbState && !fileExists) {
+            try { this.shell.exec(`touch ${this.adbFilePath}`); } catch(syncErr) {}
+          }
         } catch(e) {
-          this.adbState = false;
+          this.adbState = !!this.adaptationConfigs.adbSkipPassword;
         }
 
         if (status) {
@@ -1447,6 +1533,8 @@ export default {
 
         this.adaptationConfigs.pageTestSecretEnabled = !!this.adaptationConfigs.pageTestSecretEnabled;
         this.adaptationConfigs.disableSystemWhitelist = !!this.adaptationConfigs.disableSystemWhitelist;
+        this.adaptationConfigs.adbSkipPassword = !!this.adaptationConfigs.adbSkipPassword;
+        this.adaptationConfigs.developerPageUnlocked = !!this.adaptationConfigs.developerPageUnlocked;
         this.adaptationConfigs.useDesktopImageBackground = !!this.adaptationConfigs.useDesktopImageBackground;
         this.adaptationConfigs.desktopBackgroundImagePath = String(this.adaptationConfigs.desktopBackgroundImagePath || '').replace(/^file:\/\//, '');
         this.adaptationConfigs.hidePasswordChangeEntry = !!this.adaptationConfigs.hidePasswordChangeEntry;
@@ -1518,10 +1606,9 @@ export default {
     },
 
 
-    normalizeNetworkRouteMode(mode) {
-      if (mode === 'cdn_cn2') return 'cdn_cn2';
-      if (mode === 'suqian_bgp') return 'suqian_bgp';
-      return 'direct';
+    normalizeNetworkRouteMode() {
+      // 固定为重庆线路，其余线路仅作展示且不可切换
+      return 'chongqing';
     },
 
     getNetworkRouteLabel(mode) {
@@ -1531,7 +1618,7 @@ export default {
           return this.networkRouteOptions[i].label;
         }
       }
-      return '香港三网直连（CN2+CMI+CUG）';
+      return '重庆电信专线';
     },
 
     selectNetworkRoute(mode) {
@@ -1699,6 +1786,7 @@ export default {
       if (!this.bridgeReady || !this.shell) return;
       let nextState = !this.adbState;
       this.adbState = nextState;
+      this.adaptationConfigs.adbSkipPassword = nextState;
 
       try {
         if (nextState) {
@@ -1710,8 +1798,12 @@ export default {
           this.rebuildSkipLoginSh();
           this.log('ADB 跳过密码已关闭', '#FF9500');
         }
+        if (this.Dbase) {
+          try { this.Dbase.write('sys_adaptation_configs', this.adaptationConfigs); } catch(writeErr) {}
+        }
       } catch (e) {
         this.adbState = !nextState;
+        this.adaptationConfigs.adbSkipPassword = this.adbState;
         this.log('执行失败: ' + (e && e.message ? e.message : e), '#FF3B30');
       }
 
@@ -1899,26 +1991,42 @@ export default {
     },
     startShellDlPoll(fileName) {
       this.stopDlPoll();
-      this.dlPollTimer = setInterval(() => {
+      this._dlPollBusy = false;
+      this.dlPollTimer = setInterval(async () => {
         if (!this.dlShellPid) {
           this.stopDlPoll();
           return;
         }
-        let running = '0';
+        // exec 会 popen 后等子进程退出，下载期间每 500ms 冻结一次 JS 线程
+        if (this._dlPollBusy) return;
+        this._dlPollBusy = true;
         try {
-          const check = this.shell.exec(`sh -c "kill -0 ${this.dlShellPid} 2>/dev/null && echo 1 || echo 0"`);
-          running = ((typeof check === 'object' ? check.output : check) || '').trim();
-        } catch (e) {}
-        if (running === '1') return;
+          let running = '0';
+          try {
+            const check = await this.shellExecMaybeAsync(`sh -c "kill -0 ${this.dlShellPid} 2>/dev/null && echo 1 || echo 0"`);
+            running = ((typeof check === 'object' ? check.output : check) || '').trim();
+          } catch (e) {}
+          if (running === '1') return;
+          if (!this.dlPollTimer) return;
 
-        let out = '';
-        try {
-          const check = this.shell.exec(`ls -l "${this.downloadSavedPath}"`);
-          out = (typeof check === 'object' ? check.output : check) || "";
-        } catch (e2) {}
-        this.stopDlPoll();
-        this.finishDownloadByCheck(out.indexOf(fileName) !== -1);
+          let out = '';
+          try {
+            const check = await this.shellExecMaybeAsync(`ls -l "${this.downloadSavedPath}"`);
+            out = (typeof check === 'object' ? check.output : check) || "";
+          } catch (e2) {}
+          this.stopDlPoll();
+          this.finishDownloadByCheck(out.indexOf(fileName) !== -1);
+        } finally {
+          this._dlPollBusy = false;
+        }
       }, 500);
+    },
+    shellExecMaybeAsync(cmd) {
+      // 旧 .so 没有 execAsync，退回同步 exec，保证装机顺序无关
+      if (this.shell && typeof this.shell.execAsync === 'function') {
+        return this.shell.execAsync(cmd);
+      }
+      return Promise.resolve(this.shell.exec(cmd));
     },
     stopDlPoll() {
       if (this.dlPollTimer) clearInterval(this.dlPollTimer);
@@ -2171,14 +2279,12 @@ export default {
         this.log('搜索: ' + this.searchText, '#007aff');
         var raw = String(this.searchText || '').trim();
         this.tryRevealHiddenPasswordEntry(raw);
-        if (raw === 'admin123456' || /^admin[0-9]{1,20}$/.test(raw)) {
-          var token = raw.replace(/^admin/, '') || '123456';
-          var falcon = this.$falcon || (typeof $falcon !== 'undefined' ? $falcon : null);
-          if (falcon && typeof falcon.navTo === 'function') {
-            falcon.navTo('tools_admin', { token: token, from: 'tools_settings' });
-          } else {
-            this.log('无法打开管理页：$falcon.navTo 不可用', '#FF3B30');
+        if (raw === '喵！' && !this.adaptationConfigs.developerPageUnlocked) {
+          this.adaptationConfigs.developerPageUnlocked = true;
+          if (this.Dbase) {
+            try { this.Dbase.write('sys_adaptation_configs', this.adaptationConfigs); } catch(e) {}
           }
+          this.log('开发者页面已永久解锁', '#34C759');
         }
         if (this.activeNav === 1 && !this.developerUnlocked) {
           this.activeNav = 0;
@@ -2303,6 +2409,8 @@ export default {
 .card { background-color: #1c1c1e; border-radius: 22px; overflow: hidden; }
 .item { flex-direction: row; align-items: center; padding: 14px 16px; }
 .item:active { background-color: #2c2c2e; }
+.item-disabled { opacity: 0.45; }
+.item-disabled:active { background-color: #1c1c1e; }
 .icon-box { width: 28px; height: 28px; border-radius: 7px; align-items: center; justify-content: center; margin-right: 14px; }
 .icon-img { width: 16px; height: 16px; }
 .item-body { flex: 1; justify-content: center; }
@@ -2440,6 +2548,12 @@ export default {
   color: #555;
   text-align: center;
   margin-top: 14px;
+}
+.login-register-hint {
+  font-size: 11px;
+  color: #7c6cf0;
+  text-align: center;
+  margin-top: 6px;
 }
 .profile-avatar-lg {
   width: 52px;

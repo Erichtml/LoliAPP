@@ -191,6 +191,17 @@ public:
     void Ping(const std::string& data = "");
 
     std::vector<WSEvent> DrainEvents();
+
+    // 唤醒钩子：PushEvent 入队后回调（如上层引擎 WakeEngine），
+    // 让事件在到达时即被上层处理，而不必等上层的轮询 tick。
+    // 需在 Connect 前设置；回调不得阻塞、不得递归再触碰本对象。
+    void SetWaker(std::function<void()> wakerFn);
+
+    // 事件推送：注册后由 recv 线程经 postJSThread 主动回调，JS 侧不必再轮询 poll()。
+    // 两个方法都只允许在 JS 线程上调用，callbackFunc 的引用计数由调用方持有的那一侧负责。
+    void SetEventCallback(JSContext* ctx, JSValue func);
+    void ClearEventCallback();
+
     WSReadyState GetReadyState() const { return readyState.load(); }
     bool IsTerminated() const { return readyState.load() == WSReadyState::CLOSED; }
 
@@ -229,12 +240,25 @@ private:
     size_t recvBufferOffset = 0;
     std::mutex recvBufferMutex;
 
+    // 事件推送回调
+    std::mutex callbackMutex;
+    JSContext* callbackCtx = nullptr;
+    JSValue callbackFunc;
+    // 一串帧只排一次 JS 线程投递，投递到达后再一次性 drain，避免每帧一次 hop
+    std::atomic<bool> dispatchScheduled{false};
+
     // 内部方法
     void PushEvent(WSEvent evt);
+    void ScheduleDispatch();
+    void NotifyWaker();
     void RecvLoop();
     void SenderLoop();
     bool QueueFrame(uint8_t opcode, std::string payload, bool prioritize);
     void WakeSocket();
+
+    // 唤醒钩子保护（SetWaker/NotifyWaker）
+    std::mutex wakerMutex;
+    std::function<void()> waker;
 
     // WebSocket 帧手动编解码
     bool DoHandshake(const std::string& host, const std::string& path, int port,
@@ -273,19 +297,20 @@ public:
     static WebSocketSession* GetWebSocket(uint32_t id);
     static void DestroyWebSocket(uint32_t id);
 
-    static void Update();
+    // 模块初始化时注入 JS 线程环境，worker 线程借它把结果投递回 JS 线程
+    static void SetEnv(JQUTIL_NS::JQTemplateEnv* env);
+    static JQuick::sp<JQUTIL_NS::JQTemplateEnv> GetEnv();
+    static bool IsShuttingDown() { return shuttingDown.load(); }
+
     static void ReleaseAll();
 
 private:
-    struct TaskResult {
-        JSContext* ctx;
-        JSValue resolveFunc;
-        JSValue rejectFunc;
-        FetchResponseData data;
-    };
+    // 在 JS 线程上构造响应对象并兑现 promise
+    static void DeliverFetchResult(JSContext* ctx, JSValue resolveFunc, JSValue rejectFunc,
+                                   const FetchResponseData& data);
 
-    static std::mutex queueMutex;
-    static std::queue<TaskResult> resultQueue;
+    static std::mutex envMutex;
+    static JQuick::sp<JQUTIL_NS::JQTemplateEnv> jsEnv;
 
     static std::mutex streamMutex;
     static std::unordered_map<uint32_t, std::unique_ptr<StreamSession>> streams;
@@ -316,6 +341,7 @@ public:
     static JSValue JsWsClose(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv);
     static JSValue JsWsPing(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv);
     static JSValue JsWsPoll(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv);
+    static JSValue JsWsSetEventCallback(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv);
     static JSValue JsWsGetReadyState(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv);
     static JSValue JsWsDestroy(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv);
 

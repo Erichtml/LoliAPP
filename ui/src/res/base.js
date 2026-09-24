@@ -54,7 +54,7 @@ import { readDesktopActivity } from './activity-status.js';
 
 const NETWORK_ROUTE_MODE_DIRECT = 'direct';
 const NETWORK_ROUTE_MODE_CDN_CN2 = 'cdn_cn2';
-const NETWORK_ROUTE_MODE_SUQIAN = 'suqian_bgp';
+const NETWORK_ROUTE_MODE_CHONGQING = 'chongqing';
 
 const NETWORK_ROUTE_CONFIG_MAP = {};
 NETWORK_ROUTE_CONFIG_MAP[NETWORK_ROUTE_MODE_DIRECT] = {
@@ -67,51 +67,25 @@ NETWORK_ROUTE_CONFIG_MAP[NETWORK_ROUTE_MODE_CDN_CN2] = {
   apiBaseUrl: 'https://cdn-api.loliyc.com',
   chatyWsUrl: 'wss://cdn-ws.loliyc.com'
 };
-NETWORK_ROUTE_CONFIG_MAP[NETWORK_ROUTE_MODE_SUQIAN] = {
-  label: '宿迁京东云（三线BGP）',
-  apiBaseUrl: 'http://103.40.14.174:27447',
-  chatyWsUrl: 'ws://103.40.14.174:27448/ws'
+NETWORK_ROUTE_CONFIG_MAP[NETWORK_ROUTE_MODE_CHONGQING] = {
+  label: '重庆电信专线',
+  apiBaseUrl: 'http://183.66.27.21:10024',
+  chatyWsUrl: 'ws://loli.tesbin.top:66/'
 };
 
 export const NETWORK_ROUTE_OPTIONS = [
   { value: NETWORK_ROUTE_MODE_DIRECT, label: NETWORK_ROUTE_CONFIG_MAP[NETWORK_ROUTE_MODE_DIRECT].label },
   { value: NETWORK_ROUTE_MODE_CDN_CN2, label: NETWORK_ROUTE_CONFIG_MAP[NETWORK_ROUTE_MODE_CDN_CN2].label },
-  { value: NETWORK_ROUTE_MODE_SUQIAN, label: NETWORK_ROUTE_CONFIG_MAP[NETWORK_ROUTE_MODE_SUQIAN].label }
+  { value: NETWORK_ROUTE_MODE_CHONGQING, label: NETWORK_ROUTE_CONFIG_MAP[NETWORK_ROUTE_MODE_CHONGQING].label }
 ];
 
-function getBridgeModule() {
-  var module = null;
-  try {
-    module = require('bridge');
-  } catch (e) {}
-  if (!module && typeof bridge !== 'undefined') {
-    module = bridge;
-  }
-  return module;
-}
-
-function getBridgeDbase() {
-  var module = getBridgeModule();
-  if (!module) return null;
-  return module.Datas || module.Dbase || (module.default && (module.default.Datas || module.default.Dbase)) || null;
-}
-
-function normalizeNetworkRouteMode(mode) {
-  if (mode === NETWORK_ROUTE_MODE_CDN_CN2) return NETWORK_ROUTE_MODE_CDN_CN2;
-  if (mode === NETWORK_ROUTE_MODE_SUQIAN) return NETWORK_ROUTE_MODE_SUQIAN;
-  return NETWORK_ROUTE_MODE_DIRECT;
+function normalizeNetworkRouteMode() {
+  // 固定为重庆线路，其余线路仅作展示且不可切换
+  return NETWORK_ROUTE_MODE_CHONGQING;
 }
 
 function readStoredNetworkRouteMode() {
-  var dbase = getBridgeDbase();
-  if (!dbase || typeof dbase.read !== 'function') return NETWORK_ROUTE_MODE_DIRECT;
-  try {
-    var configs = dbase.read('sys_adaptation_configs');
-    if (configs && typeof configs === 'object') {
-      return normalizeNetworkRouteMode(configs.networkRouteMode);
-    }
-  } catch (e) {}
-  return NETWORK_ROUTE_MODE_DIRECT;
+  return NETWORK_ROUTE_MODE_CHONGQING;
 }
 
 export let ACTIVE_NETWORK_ROUTE_MODE = readStoredNetworkRouteMode();
@@ -121,11 +95,10 @@ export let API_BASE_URL = '';
 export let API_SS_BASE_URL = '';
 export let API_V1_BASE_URL = '';
 
-export const AUTH_API_BASE_URL = 'https://auth.loliyc.com/api';
+export const AUTH_API_BASE_URL = 'https://auth.loliyo.cc/api';
 export const APP_UPDATE_BASE_URL = 'https://sq.loliyo.cc/a/posc';
 export const APP_UPDATE_LEGACY_BASE_URL = 'https://sq.loliyc.com/a/posc';
 export const FILES_CLOUD_API_BASE_URL = 'http://192.168.1.66:8000';
-export const BEIJIN_API_URL = 'http://103.40.14.174:27447';
 
 // Module API URLs
 export let BILI_API_URL = '';
@@ -140,9 +113,34 @@ export let IWARA_API_URL = '';
 
 // Chat / websocket URLs
 export let CHATY_API_URL = '';
-export const CHATY_AVATAR_URL = 'http://103.40.14.174:27447/avatar';
+export let CHATY_AVATAR_URL = '';
 export let CHATY_WS_URL = '';
-export const WUZIQ_WS_URL = 'ws://103.40.14.174:27448/ws';
+
+export function normalizeChatyAvatarUrl(candidate) {
+  var value = typeof candidate === 'string' ? candidate.trim() : '';
+  if (!value || /\s/.test(value)) return '';
+  var authorityMatch = value.match(/^https:\/\/([^/?#]+)(?:[/?#]|$)/i);
+  if (!authorityMatch) return '';
+  var authority = authorityMatch[1];
+  if (authority.indexOf('@') >= 0 || authority.indexOf('..') >= 0) return '';
+  if (!/^(?:\[[0-9a-f:.]+\]|[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?)(?::[0-9]{1,5})?$/i.test(authority)) return '';
+  return value;
+}
+
+export function createChatyAvatarProxyUrl(id) {
+  var safeId = String(id === undefined || id === null ? '' : id).trim();
+  if (!safeId) return '';
+  return CHATY_AVATAR_URL + '?cache=' + encodeURIComponent(safeId);
+}
+
+export function resolveChatyAvatarUrl(candidates, id) {
+  var list = Array.isArray(candidates) ? candidates : [candidates];
+  for (var i = 0; i < list.length; i++) {
+    var normalized = normalizeChatyAvatarUrl(list[i]);
+    if (normalized) return normalized;
+  }
+  return createChatyAvatarProxyUrl(id);
+}
 
 // Auth URLs
 export const AUTH_LOGIN_URL = joinUrl(AUTH_API_BASE_URL, '/login');
@@ -156,7 +154,7 @@ export const APP_VERSION_JSON_URL = joinUrl(APP_UPDATE_LEGACY_BASE_URL, '/versio
 
 function applyNetworkRouteConfig(mode) {
   var normalizedMode = normalizeNetworkRouteMode(mode);
-  var config = NETWORK_ROUTE_CONFIG_MAP[normalizedMode] || NETWORK_ROUTE_CONFIG_MAP[NETWORK_ROUTE_MODE_DIRECT];
+  var config = NETWORK_ROUTE_CONFIG_MAP[normalizedMode] || NETWORK_ROUTE_CONFIG_MAP[NETWORK_ROUTE_MODE_CHONGQING];
 
   ACTIVE_NETWORK_ROUTE_MODE = normalizedMode;
   API_BASE_URL = config.apiBaseUrl;
@@ -170,6 +168,7 @@ function applyNetworkRouteConfig(mode) {
   XVIDS_API_URL = API_BASE_URL;
   IWARA_API_URL = API_BASE_URL;
   CHATY_API_URL = API_BASE_URL;
+  CHATY_AVATAR_URL = joinUrl(API_BASE_URL, '/avatar');
   CHATY_WS_URL = config.chatyWsUrl;
 }
 
@@ -258,7 +257,7 @@ export function openKeyboard(defaultText, options) {
 export function pushDesktopNotification(ctx, msg) {
   if (!msg || !msg.title) return;
 
-  var dbase = (ctx && (ctx.$Dbase || ctx.$qqDbase || ctx.$chatyBgDbase || ctx.$qqBgDbase)) || null;
+  var dbase = (ctx && (ctx.$Dbase || ctx.$qqDbase || ctx.$chatyBgDbase || ctx.$qqBgDbase || ctx.$rcBgDbase)) || null;
   if (!dbase || typeof dbase.read !== 'function' || typeof dbase.write !== 'function') return;
 
   try {
@@ -351,7 +350,7 @@ export function pushDesktopNotification(ctx, msg) {
  * 清除特定类型的桌面消息
  */
 export function clearDesktopNotifications(ctx, route) {
-  var dbase = (ctx && (ctx.$Dbase || ctx.$qqDbase || ctx.$chatyBgDbase || ctx.$qqBgDbase)) || null;
+  var dbase = (ctx && (ctx.$Dbase || ctx.$qqDbase || ctx.$chatyBgDbase || ctx.$qqBgDbase || ctx.$rcBgDbase)) || null;
   if (!dbase || typeof dbase.read !== 'function' || typeof dbase.write !== 'function') return;
 
   try {

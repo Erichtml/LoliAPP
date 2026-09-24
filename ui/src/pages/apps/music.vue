@@ -18,6 +18,9 @@
           <div class="top-tab" :class="{ 'top-tab-active': activeTopTab === 'local' }" @click="goLocal">
             <text class="top-tab-txt" :class="{ 'top-tab-txt-active': activeTopTab === 'local' }">本地</text>
           </div>
+          <div class="top-tab" :class="{ 'top-tab-active': activeTopTab === 'playlists' }" @click="goPlaylists">
+            <text class="top-tab-txt" :class="{ 'top-tab-txt-active': activeTopTab === 'playlists' }">歌单</text>
+          </div>
           <div class="top-tab" :class="{ 'top-tab-active': activeTopTab === 'mine' }" @click="isLoggedIn ? goFav() : onLoginBtnClick()">
             <text class="top-tab-txt" :class="{ 'top-tab-txt-active': activeTopTab === 'mine' }">我的</text>
           </div>
@@ -51,13 +54,28 @@
           <div v-else class="top-title-area">
             <text class="content-title">{{ viewTitle }}</text>
             <div class="head-actions">
-              <div v-if="activeTopTab !== 'mine' && activeTopTab !== 'local' && tab !== 'history'" class="head-action head-action-muted" @click="goHistory">
+              <div v-if="activeTopTab !== 'mine' && activeTopTab !== 'local' && activeTopTab !== 'playlists' && tab !== 'history'" class="head-action head-action-muted" @click="goHistory">
                 <text class="head-action-txt">历史</text>
               </div>
-              <div v-if="activeTopTab !== 'mine' && activeTopTab !== 'local' && isLoggedIn && tab !== 'fav' && tab !== 'playlist_detail'" class="head-action head-action-muted" @click="goFav">
+              <div v-if="activeTopTab !== 'mine' && activeTopTab !== 'local' && activeTopTab !== 'playlists' && isLoggedIn && tab !== 'fav' && tab !== 'playlist_detail'" class="head-action head-action-muted" @click="goFav">
                 <text class="head-action-txt">收藏</text>
               </div>
-              <div v-if="displaySongs.length > 0" class="head-action" @click="playAllCurrentView">
+              <div v-if="activeTopTab === 'local'" class="head-action head-action-muted" @click="plOpenScan">
+                <text class="head-action-txt">扫描文件夹</text>
+              </div>
+              <div v-if="activeTopTab === 'playlists' && plViewMode === 'list'" class="head-action" @click="plOpenCreate">
+                <text class="head-action-txt">新建歌单</text>
+              </div>
+              <div v-if="activeTopTab === 'playlists' && plViewMode === 'detail'" class="head-action head-action-muted" @click="plBackToList">
+                <text class="head-action-txt">返回</text>
+              </div>
+              <div v-if="activeTopTab === 'playlists' && plViewMode === 'detail'" class="head-action head-action-muted" @click="plDeleteCurrent">
+                <text class="head-action-txt">删除</text>
+              </div>
+              <div v-if="activeTopTab === 'playlists' && plViewMode === 'detail'" class="head-action" @click="plPlayCurrent">
+                <text class="head-action-txt">整单播放</text>
+              </div>
+              <div v-if="displaySongs.length > 0 && activeTopTab !== 'playlists'" class="head-action" @click="playAllCurrentView">
                 <text class="head-action-txt">全部播放</text>
               </div>
               <div v-if="tab === 'playlist_detail'" class="head-action head-action-muted" @click="closePlaylistDetail">
@@ -69,6 +87,45 @@
       </div>
 
       <scroller class="content-scroll">
+        <div v-if="activeTopTab === 'playlists' && plViewMode === 'list'" class="pl-view">
+          <div class="pl-create-row">
+            <div class="pl-create-btn" @click="plOpenCreate">
+              <text class="pl-create-txt">＋ 新建歌单</text>
+            </div>
+          </div>
+          <div v-if="plPlaylists.length === 0" class="empty">
+            <text class="empty-txt">还没有本地歌单</text>
+            <text class="empty-sub">点击右上角「新建歌单」创建</text>
+          </div>
+          <div v-for="(pl, pi) in plPlaylists" :key="'lpl' + (pl.id || pi)" class="pl-item" @click="plOpenDetail(pl)">
+            <image class="pl-item-cover" :src="pl.cover || 'https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=150&auto=format&fit=crop'" mode="aspectFill"></image>
+            <div class="pl-item-meta">
+              <text class="pl-item-name">{{ pl.name }}</text>
+              <text class="pl-item-sub">{{ pl.songs && pl.songs.length ? pl.songs.length + ' 首' : '空歌单' }}</text>
+            </div>
+            <div class="pl-item-play" @click.stop="plQuickPlay(pl.id)">
+              <text class="pl-item-play-txt">播放</text>
+            </div>
+          </div>
+        </div>
+
+        <div v-else-if="activeTopTab === 'playlists' && plViewMode === 'detail'" class="pl-view pl-detail">
+          <div v-if="!plCurrent || !plCurrent.songs || plCurrent.songs.length === 0" class="empty">
+            <text class="empty-txt">歌单暂无歌曲</text>
+            <text class="empty-sub">在歌曲行点「存歌单」添加</text>
+          </div>
+          <div v-for="(s, si) in (plCurrent ? plCurrent.songs : [])" :key="'pls' + si" class="pl-song-row" @click="plPlaySongAt(si)">
+            <div class="pl-song-main">
+              <text class="pl-song-title">{{ s.title || '未知歌曲' }}</text>
+              <text class="pl-song-sub">{{ s.singer_text || '未知歌手' }}</text>
+            </div>
+            <text class="pl-song-dur">{{ formatMs(getSongDurationMs(s)) }}</text>
+            <div class="pl-song-remove" @click.stop="plRemoveAt(si)">
+              <text class="pl-song-remove-txt">移除</text>
+            </div>
+          </div>
+        </div>
+
         <div v-if="activeTopTab === 'mine'" class="mine-hero">
           <div class="mine-hero-main">
             <div class="mine-avatar">
@@ -76,7 +133,7 @@
             </div>
             <div class="mine-meta">
               <text class="mine-name">{{ isLoggedIn ? (userInfo.nick || 'QQ 音乐用户') : '未登录 QQ 音乐' }}</text>
-              <text class="mine-sub">{{ isLoggedIn ? ('账号 ' + (credentials && credentials.qq_number ? credentials.qq_number : '已连接')) : '登录后可同步收藏歌单' }}</text>
+              <text class="mine-sub">{{ isLoggedIn ? ('账号 ' + (credentials && credentials.qq_number ? credentials.qq_number : '已连接') + qqCredentialStatusText) : '登录后可同步收藏歌单' }}</text>
             </div>
             <div v-if="isLoggedIn" class="mine-login-btn" style="background-color: rgba(30,206,155,0.15);" @click="manualRefreshCookie">
               <text class="mine-login-btn-txt" style="color: #1ece9b;">刷新</text>
@@ -102,7 +159,7 @@
           <text class="empty-sub">账号信息卡片可进行登录</text>
         </div>
 
-        <div v-else-if="tab !== 'playlist_detail' && playlists.length > 0">
+        <div v-else-if="activeTopTab !== 'playlists' && tab !== 'playlist_detail' && playlists.length > 0">
           <div v-for="(row, ri) in playlistRows" :key="'pl' + ri" class="content-row">
             <div
               v-for="(pl, ci) in row"
@@ -122,7 +179,7 @@
           </div>
         </div>
 
-        <div v-else-if="displaySongs.length > 0">
+        <div v-else-if="activeTopTab !== 'playlists' && displaySongs.length > 0">
           <div v-if="totalSongPages > 1" class="pagination-wrap">
             <div class="page-btn" :class="{ 'page-btn-disabled': currentSongPage <= 1 }" @click="setSongPage(currentSongPage - 1)">
               <text class="page-btn-txt">上一页</text>
@@ -150,7 +207,6 @@
                 class="song-card"
                 :class="{ 'song-card-active': nowPlaying.song_mid === s.song_mid }"
                 @click="onSongClick(s)"
-                @tap="onSongClick(s)"
               >
                 <image class="song-cover" :src="s.cover" mode="aspectFill"></image>
                 <div class="song-meta">
@@ -158,8 +214,13 @@
                   <text class="song-sub">{{ s.singer_text || '未知歌手' }}</text>
                   <div class="song-bottom-row">
                     <text class="song-sub song-album">{{ formatMs(getSongDurationMs(s)) }}</text>
-                    <div class="song-download-btn" @click.stop="downloadSong(s)" @tap.stop="downloadSong(s)">
-                      <text class="song-download-txt" style="pointer-events: none;">{{ isSongDownloading(s) ? '下载中' : '下载' }}</text>
+                    <div class="song-bottom-btns">
+                      <div class="pl-save-btn" @click.stop="plOpenPickSong(s)">
+                        <text class="pl-save-txt">存歌单</text>
+                      </div>
+                      <div class="song-download-btn" @click.stop="downloadSong(s)">
+                        <text class="song-download-txt">{{ isSongDownloading(s) ? '下载中' : '下载' }}</text>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -187,11 +248,11 @@
           </div>
         </div>
 
-        <div v-else-if="isLoading" class="empty">
+        <div v-else-if="activeTopTab !== 'playlists' && isLoading" class="empty">
           <text class="empty-txt">正在从QQ音乐加载...</text>
         </div>
 
-        <div v-else class="empty">
+        <div v-else-if="activeTopTab !== 'playlists'" class="empty">
           <text class="empty-txt">{{ tipText || '暂无数据' }}</text>
           <text v-if="tab === 'search'" class="empty-sub">使用左侧搜索按钮查找歌曲</text>
         </div>
@@ -253,7 +314,7 @@
     
     <!-- 排行榜选择弹窗 -->
     <div v-if="showRankModal" class="modal-overlay" @click="showRankModal = false">
-      <div class="modal-content" @click="eatEvent">
+      <div class="modal-content" @click.stop="eatEvent">
         <text class="modal-title">选择排行榜</text>
         <scroller class="modal-scroll">
           <div v-for="(rk, ri) in rankList" :key="'rk' + ri" class="modal-list-item" @click="loadRank(rk.id, rk.name)">
@@ -261,6 +322,53 @@
           </div>
         </scroller>
         <div class="modal-close-btn" @click="showRankModal = false"><text class="btn-txt">关闭</text></div>
+      </div>
+    </div>
+
+    <!-- 歌单选择器弹窗 -->
+    <div v-if="plPickOpen" class="modal-overlay" @click="plPickClose">
+      <div class="modal-content" @click.stop="eatEvent">
+        <text class="modal-title">加入歌单（{{ plPickSongs.length }} 首）</text>
+        <scroller class="modal-scroll pl-pick-scroll">
+          <div v-if="plPlaylists.length === 0" class="pl-pick-empty">
+            <text class="modal-list-txt">还没有歌单，先新建一个吧</text>
+          </div>
+          <div v-for="(pl, pi) in plPlaylists" :key="'pk' + (pl.id || pi)" class="modal-list-item" @click="plPickAdd(pl.id)">
+            <text class="modal-list-txt">{{ pl.name }}（{{ pl.songs && pl.songs.length ? pl.songs.length : 0 }}首）</text>
+          </div>
+        </scroller>
+        <div class="modal-close-btn" style="background-color: rgba(29,125,242,0.25);" @click="plPickCreate">
+          <text class="btn-txt" style="color: #5ea6ff;">新建歌单并加入</text>
+        </div>
+        <div class="modal-close-btn" @click="plPickClose"><text class="btn-txt">取消</text></div>
+      </div>
+    </div>
+
+    <!-- 文件夹扫描预览弹窗 -->
+    <div v-if="plScanOpen" class="modal-overlay" @click="plScanClose">
+      <div class="modal-content" @click.stop="eatEvent">
+        <text class="modal-title">{{ playlistScanning ? '扫描中...' : ('扫描结果 ' + plScanResults.length + ' 首') }}</text>
+        <scroller class="modal-scroll pl-scan-scroll">
+          <div v-if="playlistScanning" class="pl-scan-loading">
+            <text class="modal-list-txt">正在扫描文件夹，请稍候...</text>
+          </div>
+          <div v-else-if="plScanResults.length === 0" class="pl-scan-loading">
+            <text class="modal-list-txt">未发现音频文件</text>
+          </div>
+          <div v-for="(s, si) in plScanResults" :key="'sc' + si" class="pl-scan-item">
+            <text class="pl-scan-name">{{ s.title || '未知歌曲' }}</text>
+            <text class="pl-scan-sub">{{ s.singer_text || '未知歌手' }} · {{ formatMs(getSongDurationMs(s)) }}</text>
+          </div>
+        </scroller>
+        <div v-if="!playlistScanning && plScanResults.length > 0" class="pl-scan-actions">
+          <div class="modal-close-btn" style="margin-top:0;" @click="plScanPlayAll">
+            <text class="btn-txt">直接播放</text>
+          </div>
+          <div class="modal-close-btn" style="margin-top:0; background-color: rgba(29,125,242,0.25);" @click="plScanAddAll">
+            <text class="btn-txt" style="color: #5ea6ff;">全部加入歌单</text>
+          </div>
+        </div>
+        <div class="modal-close-btn" @click="plScanClose"><text class="btn-txt">关闭</text></div>
       </div>
     </div>
 
@@ -297,7 +405,7 @@
 
     <!-- 登录弹窗 -->
     <div v-if="showLoginModal" class="modal-overlay" @click="closeLoginModal">
-      <div class="modal-content" @click="eatEvent">
+      <div class="modal-content" @click.stop="eatEvent">
         <text class="modal-title">QQ 扫码登录</text>
         <div v-if="qrcodeBase64" class="qrcode-wrap">
           <image class="qrcode-img" :src="qrcodeBase64"></image>
@@ -312,7 +420,7 @@
 
     <!-- 退出登录确认弹窗 (修复此处) -->
     <div v-if="showLogoutModal" class="modal-overlay" @click="showLogoutModal = false">
-      <div class="modal-content" @click="eatEvent">
+      <div class="modal-content" @click.stop="eatEvent">
         <text class="modal-title">退出登录</text>
         <text class="login-tip" style="margin-bottom: 24px;">确定要退出当前账号吗？</text>
         <div style="flex-direction: row; justify-content: space-around; width: 100%;">
@@ -335,13 +443,16 @@
 </template>
 
 <script>
-import { MUSIC_API_URL, API_BASE_URL, openKeyboard } from '../../res/base.js';
+import { MUSIC_API_URL, openKeyboard } from '../../res/base.js';
 import { clearDesktopActivity, markDesktopActivity } from '../../res/activity-status.js';
+import { playlistMixin } from '../../res/playlist.js';
 
 export default {
+  mixins: [playlistMixin],
   onShow() {
     markDesktopActivity(this, 'apps_music');
     if (this.tab === 'local') this.loadLocalSongs();
+    this.plLoadPlaylists();
   },
   onHide() {
     clearDesktopActivity(this, 'apps_music');
@@ -371,14 +482,19 @@ export default {
       selectedRank: 26,
       rankList: [ { id: 26, name: '热歌榜' }, { id: 27, name: '新歌榜' }, { id: 4, name: '流行指数' }, { id: 62, name: '飙升榜' }, { id: 57, name: '电音榜' }, { id: 28, name: '网络歌曲' } ],
       
-      isLoggedIn: false, credentials: null, userInfo: {}, 
+      isLoggedIn: false, credentials: null, userInfo: {},
+      credentialStatus: 'none', cookieRefreshPromise: null,
       qrcodeBase64: '', loginStatusText: '请使用手机 QQ 扫码', qrsig: '', ptqrtoken: '', pollTimer: null,
       toastMsg: '', toastTimer: null,
       downloadingMap: {},
       localDurationRepairing: false,
       currentSongPage: 1,
       songRowsPerPage: 10,
-      songColumnsPerRow: 3
+      songColumnsPerRow: 3,
+      // 本地歌单（与远程歌单 this.playlists 隔离，避免覆盖）
+      plPlaylists: [], plViewMode: 'list', plCurrentId: '',
+      plPickOpen: false, plPickSongs: [],
+      plScanOpen: false, plScanResults: [], plScanPath: ''
     };
   },
 
@@ -399,6 +515,13 @@ export default {
       if (!this.Fetch) return '#ff453a';
       if (this.isLoading) return '#ff9f0a';
       return '#1ece9b';
+    },
+    qqCredentialStatusText() {
+      if (this.credentialStatus === 'refreshing') return ' · 验证中';
+      if (this.credentialStatus === 'network_error') return ' · 暂未验证';
+      if (this.credentialStatus === 'valid') return ' · 已验证';
+      if (this.credentialStatus === 'invalid') return ' · 已失效';
+      return '';
     },
     displaySongs() {
       return this.tab === 'playlist_detail' ? this.playlistSongs : this.songs;
@@ -459,10 +582,18 @@ export default {
       return rows;
     },
     activeTopTab() {
+      if (this.tab === 'playlists') return 'playlists';
       if (this.tab === 'local') return 'local';
       if (this.showRankModal || this.tab === 'rank') return 'rank';
       if (this.tab === 'fav' || this.tab === 'history' || (this.tab === 'playlist_detail' && this.prevTab === 'fav')) return 'mine';
       return 'daily';
+    },
+    plCurrent() {
+      if (!this.plCurrentId) return null;
+      for (let i = 0; i < this.plPlaylists.length; i++) {
+        if (this.plPlaylists[i] && this.plPlaylists[i].id === this.plCurrentId) return this.plPlaylists[i];
+      }
+      return null;
     },
     progressPercent() {
       if (!this.audioDuration || this.audioDuration <= 0) return 0;
@@ -483,9 +614,15 @@ export default {
   },
 
   mounted() {
-    setTimeout(() => {
+    this._pageAlive = true;
+    this._activeDownloadTasks = [];
+    this._bridgeInitTimer = setTimeout(() => {
+      this._bridgeInitTimer = null;
+      if (!this._pageAlive) return;
       this.initBridge();
-      setTimeout(() => {
+      this._initialLoadTimer = setTimeout(() => {
+        this._initialLoadTimer = null;
+        if (!this._pageAlive) return;
         this.loadCredentials();
         this.goHot();
         // 核心：启动高频读取桌面状态
@@ -545,6 +682,7 @@ export default {
     goHistory() { this.tab = 'history'; this.prevTab = 'history'; this.viewTitle = '播放历史'; this.playlists = []; this.loadHistory(); },
     goFav() { this.tab = 'fav'; this.prevTab = 'fav'; this.viewTitle = '我的收藏歌单'; this.songs = []; this.getUserPlaylists(); },
     goLocal() { this.tab = 'local'; this.prevTab = 'local'; this.viewTitle = '本地音乐'; this.playlists = []; this.loadLocalSongs(); },
+    goPlaylists() { this.tab = 'playlists'; this.prevTab = 'playlists'; this.viewTitle = '本地歌单'; this.songs = []; this.playlists = []; this.plViewMode = 'list'; this.plCurrentId = ''; this.plLoadPlaylists(); },
 
     // ================= 初始化 =================
     initBridge() {
@@ -749,7 +887,21 @@ export default {
     },
     waitForDownload(handle, song, savedPath, ext) {
       return new Promise((resolve, reject) => {
-        let timer = setInterval(() => {
+        const task = { timer: null, handle: handle, reject: reject, settled: false };
+        if (!Array.isArray(this._activeDownloadTasks)) this._activeDownloadTasks = [];
+        this._activeDownloadTasks.push(task);
+        const finishTask = (error) => {
+          if (task.settled) return;
+          task.settled = true;
+          if (task.timer) clearInterval(task.timer);
+          this._activeDownloadTasks = (this._activeDownloadTasks || []).filter(item => item !== task);
+          if (handle && typeof handle.destroy === 'function') {
+            try { handle.destroy(); } catch (e) {}
+          }
+          if (error) reject(error);
+          else Promise.resolve(this.saveLocalSongMeta(song, savedPath, ext)).then(resolve).catch(reject);
+        };
+        task.timer = setInterval(() => {
           try {
             let events = handle && typeof handle.poll === 'function' ? handle.poll() : [];
             let done = false;
@@ -765,25 +917,31 @@ export default {
             }
             if (!done && handle && typeof handle.isFinished === 'function' && handle.isFinished()) done = true;
             if (!done) return;
-            clearInterval(timer);
-            if (handle && typeof handle.destroy === 'function') {
-              try { handle.destroy(); } catch (e) {}
-            }
             if (errorMsg) {
-              reject(new Error(errorMsg));
+              finishTask(new Error(errorMsg));
               return;
             }
-            Promise.resolve(this.saveLocalSongMeta(song, savedPath, ext)).then(() => {
-              resolve();
-            }).catch(reject);
+            finishTask(null);
           } catch (e) {
-            clearInterval(timer);
-            if (handle && typeof handle.destroy === 'function') {
-              try { handle.destroy(); } catch (e2) {}
-            }
-            reject(e);
+            finishTask(e);
           }
         }, 400);
+      });
+    },
+    cancelActiveDownloads() {
+      const tasks = Array.isArray(this._activeDownloadTasks) ? this._activeDownloadTasks.slice() : [];
+      this._activeDownloadTasks = [];
+      tasks.forEach(task => {
+        if (!task || task.settled) return;
+        task.settled = true;
+        if (task.timer) clearInterval(task.timer);
+        if (task.handle && typeof task.handle.abort === 'function') {
+          try { task.handle.abort(); } catch (e) {}
+        }
+        if (task.handle && typeof task.handle.destroy === 'function') {
+          try { task.handle.destroy(); } catch (e) {}
+        }
+        if (typeof task.reject === 'function') task.reject(new Error('page closed'));
       });
     },
     async resolveDownloadUrl(song) {
@@ -873,80 +1031,251 @@ export default {
         } else {
           throw new Error('download unavailable');
         }
-        this.showToast('下载完成');
+        if (this._pageAlive) this.showToast('下载完成');
       } catch (e) {
-        this.showToast('下载失败');
+        if (this._pageAlive) this.showToast('下载失败');
       } finally {
-        this.setSongDownloading(song.song_mid, false);
+        if (this._pageAlive) this.setSongDownloading(song.song_mid, false);
       }
+    },
+    normalizeQqMusicCredentials(raw) {
+      if (!raw || typeof raw !== 'object') return null;
+      let musicKey = String(raw.music_key || raw.musickey || '').trim();
+      let refreshKey = String(raw.refresh_key || '').trim();
+      let refreshToken = String(raw.refresh_token || '').trim();
+      let uin = String(raw.qq_number || raw.uin || '').trim();
+      let nickname = String(raw.nickname || raw.nick || '').trim();
+      if (!musicKey) return null;
+      return Object.assign({}, raw, {
+        music_key: musicKey,
+        musickey: musicKey,
+        qq_number: uin || String(raw.qq_number || '').trim(),
+        uin: uin || String(raw.uin || '').trim(),
+        refresh_key: refreshKey,
+        refresh_token: refreshToken,
+        nickname: nickname || String(raw.nickname || '').trim()
+      });
+    },
+    extractRefreshCredentials(payload) {
+      if (!payload || typeof payload !== 'object') return null;
+      let data = payload.data && typeof payload.data === 'object' ? payload.data : null;
+      let candidates = [];
+      if (data) {
+        if (data.credentials && typeof data.credentials === 'object') candidates.push(data.credentials);
+        if (data.cookie && typeof data.cookie === 'object') candidates.push(data.cookie);
+        candidates.push(data);
+      }
+      candidates.push(payload);
+      for (let i = 0; i < candidates.length; i++) {
+        let normalized = this.normalizeQqMusicCredentials(candidates[i]);
+        if (normalized) return normalized;
+      }
+      return null;
+    },
+    getRefreshErrorMessage(payload) {
+      if (!payload || typeof payload !== 'object') return '未知错误';
+      return payload.error || payload.message || payload.msg || '未知错误';
+    },
+    describeQqRefreshPayload(payload) {
+      let fields = [];
+      const safeName = (name) => {
+        let text = String(name || '').replace(/[^a-zA-Z0-9_.\[\]-]/g, '_');
+        return text.slice(0, 48) || 'field';
+      };
+      const walk = (value, path, depth) => {
+        if (fields.length >= 48 || depth > 5) return;
+        if (Array.isArray(value)) {
+          fields.push({ path: path || '$', type: 'array', length: value.length });
+          for (let i = 0; i < value.length && i < 8; i++) walk(value[i], (path || '$') + '[' + i + ']', depth + 1);
+          return;
+        }
+        if (value && typeof value === 'object') {
+          fields.push({ path: path || '$', type: 'object', length: Object.keys(value).length });
+          Object.keys(value).slice(0, 24).forEach((key) => {
+            walk(value[key], (path ? path + '.' : '') + safeName(key), depth + 1);
+          });
+          return;
+        }
+        fields.push({
+          path: path || '$',
+          type: value === null ? 'null' : typeof value,
+          length: typeof value === 'string' ? value.length : 0
+        });
+      };
+      walk(payload, '', 0);
+      return fields;
+    },
+    appendQqRefreshLog(stage, res, payload, result) {
+      if (!this.Dbase || typeof this.Dbase.appendLog !== 'function') return;
+      try {
+        let rawCode = payload && typeof payload === 'object' ? payload.code : null;
+        let numericCode = rawCode === null || rawCode === undefined || rawCode === '' ? null : Number(rawCode);
+        this.Dbase.appendLog('qqmusic_refresh', JSON.stringify({
+          time: new Date().toISOString(),
+          stage: String(stage || 'unknown').slice(0, 32),
+          http: res && Number.isFinite(Number(res.status)) ? Number(res.status) : 0,
+          code: Number.isFinite(numericCode) ? numericCode : null,
+          result: String(result || '').slice(0, 32),
+          fields: this.describeQqRefreshPayload(payload)
+        }));
+      } catch (e) {}
+    },
+    isQqInPlaceRefreshSuccess(payload) {
+      if (!payload || typeof payload !== 'object' || Number(payload.code) !== 0) return false;
+      return String(payload.error || payload.message || payload.msg || '').trim() === '访问成功';
+    },
+    getQqRefreshState(uin) {
+      if (!this.Dbase || !uin) return null;
+      try {
+        let state = this.Dbase.read('qqmusic_last_refresh_v2');
+        if (!state || typeof state !== 'object') return null;
+        if (String(state.uin || '') !== String(uin)) return null;
+        let refreshedAt = Number(state.refreshed_at || 0);
+        return refreshedAt > 0 ? { uin: String(uin), refreshed_at: refreshedAt } : null;
+      } catch (e) { return null; }
+    },
+    saveQqRefreshState(uin, refreshedAt) {
+      if (!this.Dbase || !uin) return;
+      try {
+        this.Dbase.write('qqmusic_last_refresh_v2', {
+          uin: String(uin),
+          refreshed_at: Number(refreshedAt || Date.now())
+        });
+      } catch (e) {}
+    },
+    clearQqRefreshState() {
+      if (!this.Dbase) return;
+      try { this.Dbase.delete('qqmusic_last_refresh'); } catch (e) {}
+      try { this.Dbase.delete('qqmusic_last_refresh_v2'); } catch (e) {}
+    },
+    isConfirmedQqCredentialError(payload) {
+      let message = this.getRefreshErrorMessage(payload).toLowerCase();
+      return /cookie|music.?key|credential|token|登录|失效|过期|无效|凭证/.test(message);
     },
     loadCredentials() {
       if (!this.Dbase) return;
       try {
-        let c = this.Dbase.read('qqmusic_credentials');
-        if (c && c.music_key) { 
-          this.credentials = c; 
-          this.isLoggedIn = true; 
-          this.userInfo = { nick: c.nickname || c.qq_number || '' }; 
+        let c = this.normalizeQqMusicCredentials(this.Dbase.read('qqmusic_credentials'));
+        if (c && c.music_key) {
+          this.credentials = c;
+          this.isLoggedIn = true;
+          this.credentialStatus = 'refreshing';
+          this.userInfo = { nick: c.nickname || c.qq_number || '' };
+          this.Dbase.write('qqmusic_credentials', c);
           this.refreshCookie();
         }
       } catch (e) {}
     },
     manualRefreshCookie() {
+      if (this.cookieRefreshPromise) {
+        this.showToast('Cookie 正在刷新，请稍候');
+        return this.cookieRefreshPromise;
+      }
       this.showToast('正在刷新 Cookie...');
-      this.refreshCookie(true);
+      return this.refreshCookie(true);
     },
     refreshCookie(manual = false) {
-      if (!this.Fetch || !this.credentials) return;
+      if (!this.Fetch || !this.credentials) return Promise.resolve(false);
+      if (this.cookieRefreshPromise) return this.cookieRefreshPromise;
+      let currentCreds = this.normalizeQqMusicCredentials(this.credentials);
+      let uin = String((currentCreds && (currentCreds.qq_number || currentCreds.uin)) || '').trim();
+      let musicKey = String((currentCreds && currentCreds.music_key) || '').trim();
+      if (!uin || !musicKey) {
+        this.credentialStatus = 'invalid';
+        this.isLoggedIn = false;
+        if (manual) this.showToast('刷新失败: 缺少账号或 music_key');
+        return Promise.resolve(false);
+      }
       if (!manual) {
-        try {
-          let lastRefresh = this.Dbase ? (this.Dbase.read('qqmusic_last_refresh') || 0) : 0;
-          if (Date.now() - lastRefresh < 12 * 3600 * 1000) return; // 12小时内不重复刷新
-        } catch (e) {}
+        let refreshState = this.getQqRefreshState(uin);
+        if (refreshState && Date.now() - refreshState.refreshed_at < 12 * 3600 * 1000) {
+          this.credentialStatus = 'valid';
+          return Promise.resolve(true);
+        }
       }
 
-      let payload = {
-        uin: String(this.credentials.qq_number || this.credentials.uin || ''),
-        musickey: String(this.credentials.music_key || this.credentials.musickey || '')
+      let requestBody = {
+        uin: uin,
+        musickey: musicKey,
+        music_key: musicKey
       };
-      // 过期 cookie 刷新时需要携带 refresh_key / refresh_token
-      if (this.credentials.refresh_key) payload.refresh_key = this.credentials.refresh_key;
-      if (this.credentials.refresh_token) payload.refresh_token = this.credentials.refresh_token;
+      // 兼容未来返回 refresh material 的服务端；空字段不发送。
+      if (currentCreds && currentCreds.refresh_key) requestBody.refresh_key = currentCreds.refresh_key;
+      if (currentCreds && currentCreds.refresh_token) requestBody.refresh_token = currentCreds.refresh_token;
 
-      this.Fetch.fetch((typeof API_BASE_URL !== 'undefined' ? API_BASE_URL : 'https://api.loliyc.com') + '/music/cookie/refresh', {
+      // 该接口仅 api.loliyc.com（direct 节点）有部署，宿迁等节点旧版后端无此路由，固定域名避免随路由模式漂移
+      this.credentialStatus = 'refreshing';
+      let task = this.Fetch.fetch('https://api.loliyc.com/music/cookie/refresh', {
         method: 'POST',
-        timeout: 15,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(requestBody),
+        timeout: 15
       }).then(res => {
-        if (res.ok) {
-          let data = JSON.parse(this.resText(res));
-          if (data.code === 1 && data.data) {
-            // 兼容 data.data.credentials 和 data.data 直接是凭证两种格式
-            let creds = (data.data.credentials && data.data.credentials.music_key)
-              ? data.data.credentials
-              : (data.data.music_key ? data.data : null);
-            if (creds && creds.music_key) {
-              // 合并而非覆盖，保留 nickname / qq_number 等本地字段
-              this.credentials = Object.assign({}, this.credentials, creds);
-              if (this.Dbase) {
-                this.Dbase.write('qqmusic_credentials', this.credentials);
-                this.Dbase.write('qqmusic_last_refresh', Date.now());
-              }
-              if (manual) this.showToast('Cookie 刷新成功');
-            } else {
-              if (manual) this.showToast('刷新失败: 无效的凭证');
-            }
-          } else {
-            if (manual) this.showToast('刷新失败: ' + (data.error || '未知错误'));
-          }
-        } else {
-          let text = this.resText(res);
-          if (manual) this.showToast('请求异常: ' + res.status + ' ' + (text ? text.slice(0, 15) : ''));
+        let data = null;
+        try {
+          data = JSON.parse(this.resText(res));
+        } catch (e) {
+          this.credentialStatus = 'network_error';
+          this.appendQqRefreshLog('json_error', res, null, 'temporary_failure');
+          if (manual) this.showToast('刷新服务返回异常');
+          return false;
         }
+        let creds = this.extractRefreshCredentials(data);
+        if ((data.code === 1 || data.code === 200 || data.code === 0) && creds && creds.music_key) {
+          if (!creds.nickname && currentCreds && currentCreds.nickname) creds.nickname = currentCreds.nickname;
+          if (!creds.qq_number && currentCreds && currentCreds.qq_number) creds.qq_number = currentCreds.qq_number;
+          if (!creds.uin && currentCreds && currentCreds.uin) creds.uin = currentCreds.uin;
+          if (!creds.refresh_key && currentCreds && currentCreds.refresh_key) creds.refresh_key = currentCreds.refresh_key;
+          if (!creds.refresh_token && currentCreds && currentCreds.refresh_token) creds.refresh_token = currentCreds.refresh_token;
+          this.credentials = this.normalizeQqMusicCredentials(Object.assign({}, currentCreds || {}, this.credentials || {}, creds));
+          this.isLoggedIn = true;
+          this.credentialStatus = 'valid';
+          if (this.Dbase) this.Dbase.write('qqmusic_credentials', this.credentials);
+          this.saveQqRefreshState(uin, Date.now());
+          this.userInfo = { nick: this.credentials.nickname || this.credentials.qq_number || '' };
+          this.appendQqRefreshLog('response', res, data, 'success_credentials');
+          if (manual) this.showToast('Cookie 刷新成功');
+          return true;
+        }
+        // 当前代理会把 vkeys 的就地续期成功包装成 HTTP 500/code=0/“访问成功”，
+        // 且不会返回新 musickey。此时保留原 key 即为正确结果。
+        if (this.isQqInPlaceRefreshSuccess(data)) {
+          this.credentials = this.normalizeQqMusicCredentials(Object.assign({}, currentCreds || {}, this.credentials || {}));
+          this.isLoggedIn = true;
+          this.credentialStatus = 'valid';
+          if (this.Dbase) this.Dbase.write('qqmusic_credentials', this.credentials);
+          this.saveQqRefreshState(uin, Date.now());
+          this.userInfo = { nick: this.credentials.nickname || this.credentials.qq_number || '' };
+          this.appendQqRefreshLog('response', res, data, 'success_in_place');
+          if (manual) this.showToast('Cookie 刷新成功');
+          return true;
+        }
+        if (this.isConfirmedQqCredentialError(data)) {
+          this.credentialStatus = 'invalid';
+          this.isLoggedIn = false;
+        } else {
+          this.credentialStatus = 'network_error';
+        }
+        this.appendQqRefreshLog(res && res.ok ? 'business_error' : 'http_error', res, data,
+          this.credentialStatus === 'invalid' ? 'credential_invalid' : 'temporary_failure');
+        if (manual || this.credentialStatus === 'invalid') {
+          this.showToast(this.credentialStatus === 'invalid' ? 'Cookie 已失效，请重新登录' : '刷新服务暂时不可用');
+        }
+        return false;
       }).catch((e) => {
-        if (manual) this.showToast('请求异常: ' + String(e.message || e).slice(0, 20));
+        this.credentialStatus = 'network_error';
+        this.appendQqRefreshLog('network_error', null, null, 'temporary_failure');
+        if (manual) this.showToast('刷新服务暂时不可用');
+        return false;
       });
+      this.cookieRefreshPromise = task.then((result) => {
+        this.cookieRefreshPromise = null;
+        return result;
+      }, (error) => {
+        this.cookieRefreshPromise = null;
+        throw error;
+      });
+      return this.cookieRefreshPromise;
     },
 
     // 核心：读取桌面引擎的实时状态，刷新UI
@@ -956,34 +1285,47 @@ export default {
         try {
           let state = this.Dbase.read('desktop_player_state');
           if (state) {
-            // 修复 1：绝对服从桌面的 nowPlaying 状态，解决闪烁问题
-            if (state.nowPlaying && state.nowPlaying.song_mid) {
+            // 修复 1：绝对服从桌面的 nowPlaying 状态，解决闪烁问题。
+            // 修复 2：read() 每次产出全新对象，无条件赋值会因引用不同每 500ms
+            // 触发整页重渲——逐字段比对，内容没变就不碰响应式数据
+            if (state.nowPlaying && state.nowPlaying.song_mid &&
+                (!this.nowPlaying || this.nowPlaying.song_mid !== state.nowPlaying.song_mid)) {
               this.nowPlaying = state.nowPlaying;
             }
-            
-            this.audioPlaying = state.playing;
-            this.audioPaused = state.paused;
-            this.audioPosition = state.position;
-            this.audioDuration = this.normalizeDurationToMs(state.duration);
-            this.playMode = state.mode;
-            this.audioVolume = state.volume !== undefined ? state.volume : 1.0;
+
+            if (this.audioPlaying !== state.playing) this.audioPlaying = state.playing;
+            if (this.audioPaused !== state.paused) this.audioPaused = state.paused;
+            if (this.audioPosition !== state.position) this.audioPosition = state.position;
+            var dur = this.normalizeDurationToMs(state.duration);
+            if (this.audioDuration !== dur) this.audioDuration = dur;
+            if (this.playMode !== state.mode) this.playMode = state.mode;
+            var vol = state.volume !== undefined ? state.volume : 1.0;
+            if (this.audioVolume !== vol) this.audioVolume = vol;
           }
 
           let queue = this.Dbase.read('desktop_play_queue');
           if (Array.isArray(queue)) {
-            this.playQueue = queue;
-            this.playQueueIdx = this.nowPlaying.song_mid ? this.playQueue.findIndex(q => q.song_mid === this.nowPlaying.song_mid) : -1;
-          } else {
+            // 队列几乎不变：签名（长度+首尾曲 id+当前曲）没变就跳过整组赋值
+            var qsig = queue.length + ':' + (queue.length ? queue[0].song_mid : '') +
+                       ':' + (queue.length ? queue[queue.length - 1].song_mid : '');
+            var npId = this.nowPlaying && this.nowPlaying.song_mid;
+            if (qsig !== this._lastQueueSig || npId !== this._lastQueueNpId) {
+              this._lastQueueSig = qsig;
+              this._lastQueueNpId = npId;
+              this.playQueue = queue;
+              this.playQueueIdx = npId ? this.playQueue.findIndex(q => q.song_mid === npId) : -1;
+            }
+          } else if (this.playQueue && this.playQueue.length) {
             this.playQueue = [];
             this.playQueueIdx = -1;
           }
         } catch(e) {}
-      }, 500); 
+      }, 500);
     },
 
     // ================= 登录及注销 =================
     onLoginBtnClick() { if (this.isLoggedIn) { this.showLogoutModal = true; } else { this.showLoginModal = true; this.initLogin(); } },
-    logout() { this.isLoggedIn = false; this.credentials = null; this.userInfo = {}; this.showLogoutModal = false; if (this.Dbase) { this.Dbase.delete('qqmusic_credentials'); } this.showToast('已安全退出登录'); this.goHot(); },
+    logout() { this.isLoggedIn = false; this.credentials = null; this.userInfo = {}; this.credentialStatus = 'none'; this.showLogoutModal = false; if (this.Dbase) { this.Dbase.delete('qqmusic_credentials'); } this.clearQqRefreshState(); this.showToast('已安全退出登录'); this.goHot(); },
     initLogin() {
       if (!this.Fetch) return; this.qrcodeBase64 = ''; this.loginStatusText = '正在获取二维码...';
       this.Fetch.fetch(this.baseUrl + '/music/login/qrcode/generate', { method: 'GET', timeout: 15 }).then(res => {
@@ -1007,10 +1349,12 @@ export default {
               else if (status === 'success') {
                 this.loginStatusText = '登录成功！正在加载...';
                 this.stopPolling();
-                let creds = data.data.credentials;
+                let creds = this.normalizeQqMusicCredentials(data.data.credentials);
                 if (creds && creds.music_key) {
+                  this.clearQqRefreshState();
                   this.credentials = creds;
                   this.isLoggedIn = true;
+                  this.credentialStatus = 'valid';
                   this.userInfo = { nick: creds.nickname || creds.qq_number };
                   if (this.Dbase) this.Dbase.write('qqmusic_credentials', creds);
                   // ⚠️ 修复重点：强制关闭登录弹窗
@@ -1065,6 +1409,167 @@ export default {
       this.Fetch.fetch(url, opts).then(res => { this.isLoading = false; if (res.ok) { let data = JSON.parse(this.resText(res)); if (data.code === 1 && data.data) this.playlistSongs = data.data.songs || []; } }).catch(() => { this.isLoading = false; });
     },
     closePlaylistDetail() { this.tab = this.prevTab; this.playlistSongs = []; let m = { hot: '热门推荐', fav: '我的收藏歌单', rank: '排行榜单', history: '播放历史' }; this.viewTitle = m[this.tab] || ''; },
+
+    // ================= 本地歌单（pl 前缀：包装 playlistMixin，与远程歌单 this.playlists 隔离） =================
+    plLoadPlaylists() {
+      let db = this.Dbase || null;
+      if (!db) return [];
+      try {
+        let list = db.read('desktop_playlists');
+        this.plPlaylists = Array.isArray(list) ? list : [];
+      } catch (e) {
+        this.plPlaylists = [];
+      }
+      return this.plPlaylists;
+    },
+    plCreatePlaylist(name) {
+      this.playlists = this.plPlaylists.slice(); // 混入方法操作 this.playlists，先同步为本地快照
+      let id = this.createPlaylist(name);
+      this.plLoadPlaylists();
+      return id;
+    },
+    plPlaylistById(plId) {
+      if (!plId) return null;
+      for (let i = 0; i < this.plPlaylists.length; i++) {
+        if (this.plPlaylists[i] && this.plPlaylists[i].id === plId) return this.plPlaylists[i];
+      }
+      return null;
+    },
+    plDeletePlaylist(plId) {
+      this.playlists = this.plPlaylists.slice();
+      this.deletePlaylist(plId);
+      this.plLoadPlaylists();
+    },
+    plAddSongsToPlaylist(plId, songs) {
+      this.playlists = this.plPlaylists.slice();
+      let n = this.addSongsToPlaylist(plId, songs);
+      this.plLoadPlaylists();
+      return n;
+    },
+    plRemoveSongFromPlaylist(plId, index) {
+      this.playlists = this.plPlaylists.slice();
+      this.removeSongFromPlaylist(plId, index);
+      this.plLoadPlaylists();
+    },
+    plPlayPlaylist(plId, startIndex) {
+      let pl = this.plPlaylistById(plId);
+      if (!pl || !pl.songs || !pl.songs.length) return false;
+      this.sendMusicCommand({ action: 'play_list_at', list: pl.songs.slice(), index: typeof startIndex === 'number' ? startIndex : 0 });
+      return true;
+    },
+    plPlayPlaylistSong(plId, index) {
+      let pl = this.plPlaylistById(plId);
+      if (!pl || !pl.songs || typeof index !== 'number' || index < 0 || index >= pl.songs.length) return false;
+      this.sendMusicCommand({ action: 'play_song', song: pl.songs[index] });
+      return true;
+    },
+    // 列表视图快捷播放
+    plQuickPlay(plId) {
+      let ok = this.plPlayPlaylist(plId, 0);
+      this.showToast(ok ? '已发送整单至桌面播控' : '歌单为空，无法播放');
+    },
+    // 新建歌单（openKeyboard 输入，复用 base.js）
+    async plOpenCreate() {
+      let name = await openKeyboard('新歌单');
+      if (name === null) return;
+      name = String(name || '').trim();
+      if (!name) name = '新建歌单';
+      let id = this.plCreatePlaylist(name);
+      this.plViewMode = 'detail';
+      this.plCurrentId = id;
+      this.showToast('已创建歌单「' + name + '」');
+    },
+    // 歌单详情
+    plOpenDetail(pl) {
+      if (!pl || !pl.id) return;
+      this.plCurrentId = pl.id;
+      this.plViewMode = 'detail';
+    },
+    plBackToList() { this.plViewMode = 'list'; this.plCurrentId = ''; },
+    plDeleteCurrent() {
+      if (!this.plCurrent) return;
+      let name = this.plCurrent.name || '';
+      this.plDeletePlaylist(this.plCurrent.id);
+      this.plViewMode = 'list';
+      this.plCurrentId = '';
+      this.showToast('已删除歌单「' + name + '」');
+    },
+    plPlayCurrent() {
+      if (!this.plCurrent) return;
+      let ok = this.plPlayPlaylist(this.plCurrent.id, 0);
+      this.showToast(ok ? '已发送整单至桌面播控' : '歌单为空，无法播放');
+    },
+    plPlaySongAt(index) {
+      let ok = this.plPlayPlaylistSong(this.plCurrentId, index);
+      if (ok) this.showToast('已发送至桌面播控');
+    },
+    plRemoveAt(index) {
+      this.plRemoveSongFromPlaylist(this.plCurrentId, index);
+      if (!this.plCurrent || !this.plCurrent.songs || this.plCurrent.songs.length === 0) {
+        this.plViewMode = 'list';
+        this.plCurrentId = '';
+      }
+    },
+    // 歌单选择器
+    plOpenPickSong(s) {
+      if (!s) return;
+      this.plPickSongs = [s];
+      this.plPickOpen = true;
+    },
+    plPickAdd(plId) {
+      let n = this.plAddSongsToPlaylist(plId, this.plPickSongs);
+      let pl = this.plPlaylistById(plId);
+      this.plPickOpen = false;
+      this.plPickSongs = [];
+      this.showToast(n > 0 ? ('已加入「' + (pl ? pl.name : '') + '」' + n + ' 首') : '歌曲已在歌单中');
+    },
+    async plPickCreate() {
+      let name = await openKeyboard('新歌单');
+      if (name === null) return;
+      name = String(name || '').trim();
+      if (!name) name = '新建歌单';
+      let id = this.plCreatePlaylist(name);
+      let n = this.plAddSongsToPlaylist(id, this.plPickSongs);
+      this.plPickOpen = false;
+      this.plPickSongs = [];
+      this.showToast('已创建「' + name + '」并加入 ' + n + ' 首');
+    },
+    plPickClose() { this.plPickOpen = false; this.plPickSongs = []; },
+    // 本地文件夹扫描
+    async plOpenScan() {
+      let path = await openKeyboard('/userdisk/loli/music/qqmusic');
+      if (path === null) return;
+      path = String(path || '').trim();
+      if (!path) { this.showToast('请输入文件夹路径'); return; }
+      this.plScanPath = path;
+      this.plScanResults = [];
+      this.plScanOpen = true;
+      this.playlistScanning = true;
+      try {
+        let list = await this.scanFolderForMusic(path, { recursive: true, includeVideo: true });
+        this.plScanResults = Array.isArray(list) ? list : [];
+        if (this.plScanResults.length > 0) this.addMusicFolder(path);
+        else this.showToast('未发现音频文件');
+      } catch (e) {
+        this.plScanResults = [];
+        this.showToast('扫描失败: ' + (e && e.message ? e.message : '未知错误'));
+      } finally {
+        this.playlistScanning = false;
+      }
+    },
+    plScanPlayAll() {
+      if (!this.plScanResults.length) return;
+      this.sendMusicCommand({ action: 'play_list_at', list: this.plScanResults.slice(), index: 0 });
+      this.plScanOpen = false;
+      this.showToast('已发送 ' + this.plScanResults.length + ' 首至桌面播控');
+    },
+    plScanAddAll() {
+      if (!this.plScanResults.length) return;
+      this.plPickSongs = this.plScanResults.slice();
+      this.plPickOpen = true;
+    },
+    plScanClose() { this.plScanOpen = false; this.plScanResults = []; },
+
 
     // ================= 播放指令发送 (遥控器) =================
     playAllCurrentView() {
@@ -1171,7 +1676,13 @@ export default {
   },
 
   beforeDestroy() {
+    this._pageAlive = false;
     clearDesktopActivity(this, 'apps_music');
+    if (this._bridgeInitTimer) clearTimeout(this._bridgeInitTimer);
+    if (this._initialLoadTimer) clearTimeout(this._initialLoadTimer);
+    this._bridgeInitTimer = null;
+    this._initialLoadTimer = null;
+    this.cancelActiveDownloads();
     this.stopPolling();
     if (this.syncTimer) clearInterval(this.syncTimer);
     if (this.toastTimer) clearTimeout(this.toastTimer);
@@ -1963,4 +2474,38 @@ export default {
   padding: 6px 16px;
 }
 .toast-txt { color: #000000; font-size: 11px; font-weight: bold; }
+
+/* ================= 本地歌单 ================= */
+.pl-view { padding-bottom: 8px; }
+.pl-create-row { flex-direction: row; justify-content: flex-end; margin-bottom: 10px; }
+.pl-create-btn { height: 26px; padding-left: 12px; padding-right: 12px; border-radius: 13px; background-color: #1d7df2; justify-content: center; align-items: center; }
+.pl-create-txt { color: #ffffff; font-size: 11px; font-weight: 600; }
+.pl-item { flex-direction: row; align-items: center; background-color: #11161f; border-radius: 14px; padding: 10px; margin-bottom: 10px; }
+.pl-item:active { background-color: #182130; }
+.pl-item-cover { width: 48px; height: 48px; border-radius: 8px; background-color: #262d3a; flex-shrink: 0; margin-right: 10px; }
+.pl-item-meta { flex: 1; min-width: 0px; }
+.pl-item-name { color: #ffffff; font-size: 13px; font-weight: 600; lines: 1; text-overflow: ellipsis; margin-bottom: 4px; }
+.pl-item-sub { color: #70798b; font-size: 11px; lines: 1; text-overflow: ellipsis; }
+.pl-item-play { height: 26px; min-width: 52px; padding-left: 10px; padding-right: 10px; border-radius: 13px; background-color: rgba(30,206,155,0.15); justify-content: center; align-items: center; margin-left: 10px; }
+.pl-item-play-txt { color: #1ece9b; font-size: 11px; font-weight: 600; }
+.pl-detail { padding-top: 2px; }
+.pl-song-row { flex-direction: row; align-items: center; background-color: #11161f; border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; }
+.pl-song-row:active { background-color: #182130; }
+.pl-song-main { flex: 1; min-width: 0px; }
+.pl-song-title { color: #eef2fb; font-size: 12px; font-weight: 600; lines: 1; text-overflow: ellipsis; }
+.pl-song-sub { color: #77839b; font-size: 10px; margin-top: 3px; lines: 1; text-overflow: ellipsis; }
+.pl-song-dur { color: #4e5a6e; font-size: 10px; margin-left: 10px; }
+.pl-song-remove { height: 24px; min-width: 44px; padding-left: 10px; padding-right: 10px; border-radius: 12px; justify-content: center; align-items: center; background-color: rgba(255,255,255,0.06); margin-left: 10px; }
+.pl-song-remove-txt { color: #f2f5fb; font-size: 10px; }
+.song-bottom-btns { flex-direction: row; align-items: center; }
+.pl-save-btn { height: 22px; min-width: 44px; padding-left: 8px; padding-right: 8px; border-radius: 11px; background-color: rgba(30,206,155,0.15); justify-content: center; align-items: center; margin-left: 8px; }
+.pl-save-txt { color: #1ece9b; font-size: 9px; font-weight: 600; }
+.pl-pick-scroll { max-height: 180px; }
+.pl-pick-empty { padding: 14px 0; align-items: center; }
+.pl-scan-scroll { max-height: 180px; }
+.pl-scan-loading { padding: 14px 0; align-items: center; }
+.pl-scan-item { padding: 8px 2px; border-bottom-width: 1px; border-bottom-color: rgba(255,255,255,0.03); }
+.pl-scan-name { color: #ebebf5; font-size: 11px; lines: 1; text-overflow: ellipsis; }
+.pl-scan-sub { color: #8e8e93; font-size: 10px; margin-top: 3px; lines: 1; text-overflow: ellipsis; }
+.pl-scan-actions { flex-direction: row; justify-content: space-around; width: 100%; margin-top: 12px; }
 </style>
