@@ -34,7 +34,8 @@
     "test:qqbot": "node ../tools/test_qqbot_payloads.js",
     "test:keyboard": "node ../tools/test_keyboard.js",
     "test:regressions": "node ../tools/test_regressions.js && node ../tools/test_qr_async.js",
-    "test:stable-fixes": "node ../tools/test_stable_login_chaty.js"
+    "test:stable-fixes": "node ../tools/test_stable_login_chaty.js",
+    "check:terminal-removed": "node ../tools/check_terminal_removed.js"
   },
   "devDependencies": {
     "@rollup/plugin-typescript": "^12.1.3",

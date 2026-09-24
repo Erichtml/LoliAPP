@@ -7,41 +7,16 @@
 // ── 全部已知页面 key（来自 app.json，编译时硬编码） ──
 // 只有这些页面身份能被 bridge 接受
 static const char* kKnownPageKeys[] = {
-    // Upstream app.json.
     "index", "desktop",
-    "tools_files", "tools_video", "tools_camera", "tools_keyboard",
-    "tools_settings", "tools_reader", "tools_gallery",
-    "tools_admin",
-    "apps_browser", "apps_webui", "apps_fanqie", "apps_assis",
-    "apps_chaty", "apps_music", "apps_chats", "apps_bilis",
-    "apps_qqbot", "apps_xvids", "apps_comic", "apps_iwara",
-    "apps_games",
-    "apps_games_action", "apps_games_puzzle", "apps_games_board",
-    "apps_games_react", "apps_games_math", "apps_games_creative",
-    "apps_games_full", "apps_shop", "apps_tools", "apps_wyyyy",
-    "apps_onion",
-    "game_wuziq", "game_gamer", "game_snake", "game_tetris",
-    "game_flappybird", "game_breakout", "game_spaceshooter",
-    "game_pong", "game_catchfruit", "game_dodge", "game_balloon",
-    "game_platformer", "game_puzzle2048", "game_minesweeper",
-    "game_sudoku", "game_sliding15", "game_sokoban",
-    "game_lightsout", "game_maze", "game_nonogram", "game_gobang",
-    "game_blackjack", "game_match3", "game_slots", "game_tictactoe",
-    "game_connectfour", "game_reversi", "game_highlow",
-    "game_solitaire", "game_stonepaper", "game_dice",
-    "game_numberlink", "game_whackamole", "game_whackmole",
-    "game_memory", "game_simonsays", "game_reactiontest",
-    "game_numbertap", "game_matchpairs", "game_flipcard",
-    "game_quickmath", "game_guessnumber", "game_twentyfour",
-    "game_mathfill", "game_colormix", "game_trivia", "game_hangman",
-    "game_typing", "game_pixelart", "game_wordchain",
-    "game_pathfinder", "game_counter", "game_fortune",
-    "game_gravity", "game_colorswitch", "game_flippuzzle",
-    "game_piano", "game_wordsearch",
-
-    // Preserved local pages and hidden routes.
-    "tools_settings_legacy", "tools_files_legacy",
-    "tools_audio", "tools_image",
+    "tools_files", "tools_files_legacy", "tools_audio", "tools_image",
+    "tools_video", "tools_fmpeg", "tools_camera", "tools_keyboard",
+    "tools_settings", "tools_settings_legacy", "tools_reader", "tools_gallery",
+    "apps_webui", "apps_novel", "apps_assis", "apps_chaty", "apps_music",
+    "apps_chats", "apps_bilis", "apps_qqbot", "apps_qqbot_panel",
+    "apps_qqbot_entry", "apps_qqbot_login", "apps_qqbot_shop",
+    "apps_qqbot_deploy", "apps_qqbot_mode", "apps_qqbot_custom",
+    "apps_rccws", "apps_comic", "apps_shop", "apps_tools", "apps_wyyyy",
+    "apps_onion", "apps_widthtest", "apps_foods", "apps_timetable", "safemod",
 };
 
 static bool isKnownPage(const char* pageKey) {

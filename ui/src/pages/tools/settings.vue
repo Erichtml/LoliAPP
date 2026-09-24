@@ -934,6 +934,10 @@ export default {
     if (this.isLoggedIn && typeof this.fetchUserInfo === 'function') {
       setTimeout(() => this.fetchUserInfo(), 300);
     }
+    this.forwardSettingsManagementLifecycle('onShow');
+  },
+  onHide() {
+    this.forwardSettingsManagementLifecycle('onHide');
   },
   beforeDestroy() {
     if (this.updateTimer) clearInterval(this.updateTimer);

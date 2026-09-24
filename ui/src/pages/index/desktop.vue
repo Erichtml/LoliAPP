@@ -46,7 +46,6 @@
             <div class="h-app-item" @click="openApp('shop')"><image class="app-icon" :src="require('./src/res/desktop/shop2.png')" /><text class="app-label">应用商店</text></div>
             <div class="h-app-item" @click="openApp('assis')"><image class="app-icon" :src="require('./src/res/desktop/assis0.png')" /><text class="app-label">笔上 Ai</text></div>
             <div class="h-app-item" @click="openApp('tools')"><image class="app-icon" :src="require('./src/res/desktop/tools0.png')" /><text class="app-label">工具箱</text></div>
-            <div v-if="enableShell" class="h-app-item" @click="openApp('shell')"><image class="app-icon" :src="require('./src/res/desktop/shell1.png')" /><text class="app-label">终端</text></div>
             <div class="h-app-item" @click="openApp('camera')"><image class="app-icon" :src="require('./src/res/desktop/xj1.png')" /><text class="app-label">拍照</text></div>
             <div class="h-app-item" @click="openApp('gallery')"><image class="app-icon" :src="require('./src/res/desktop/xc1.png')" /><text class="app-label">相册</text></div>
             <div class="h-app-item" @click="openApp('files')"><image class="app-icon" :src="require('./src/res/desktop/files1.png')" /><text class="app-label">文件管理</text></div>
@@ -425,7 +424,6 @@ export default {
       desktopLyricOffsetSeconds: 2,
       desktopImageBgEnabled: false,
       desktopImageBgPath: '',
-      enableShell: false,
       enableFoods: false,
       // ★ 常驻 Chaty 引擎持有者：退出桌面页不停引擎（原生 Stop 只置 enabled=false
       //   但引擎线程仍活着，重进 Start 会 join 死锁 -> 系统死机），保持常驻
@@ -1003,12 +1001,12 @@ export default {
 
     openApp(type, payload) {
       if (['browser', 'shell', 'comic'].indexOf(type) !== -1) {
-        if (type === 'shell' && this.enableShell) {
-          // pass
-        } else {
+        if (type !== 'shell') {
           this.showBetaDialog = true;
           return;
         }
+        this.showBetaDialog = true;
+        return;
       }
       markDesktopActivity(this, type);
       var routes = { 
@@ -1016,7 +1014,7 @@ export default {
         'music': 'apps_music', 'bilibili': 'apps_bilis', 'shop': 'apps_shop', 'camera': 'tools_camera', 
         'comic': 'apps_comic', 'browser': 'apps_webui', 'assis': 'apps_assis', 'wyyyy': 'apps_wyyyy',
         'gallery': 'tools_gallery', 'settings': 'tools_settings',
-        'tools': 'apps_tools', 'shell': 'tools_shell', 'onion': 'apps_onion',
+        'tools': 'apps_tools', 'onion': 'apps_onion',
         'rccws': 'apps_rccws', 'foods': 'apps_foods', 'novel': 'apps_novel', 'timetable': 'apps_timetable'
       };
       if (routes[type] && typeof $falcon !== 'undefined') {
@@ -1482,20 +1480,17 @@ export default {
     },
 
     loadEnableShell() {
-      var enabled = false;
       var foodsEnabled = false;
       if (this.$Dbase) {
         try {
           var configs = this.$Dbase.read('sys_adaptation_configs');
           if (configs && typeof configs === 'object') {
-            enabled = !!configs.enableShell;
             foodsEnabled = !!configs.enableFoods;
           }
         } catch(e) {}
       }
-      this.enableShell = enabled;
       this.enableFoods = foodsEnabled;
-      this.logDesktopTrace('enable_shell_loaded', 'enabled=' + enabled);
+      this.logDesktopTrace('desktop_optional_features_loaded', 'foods=' + foodsEnabled);
     },
 
     startAudioInfoPolling() {
