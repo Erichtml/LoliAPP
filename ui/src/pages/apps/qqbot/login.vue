@@ -115,7 +115,13 @@ export default {
       this.Fetch = modules.Fetch; this.Dbase = modules.Dbase; this.Shell = modules.Shell; this.Modal = modules.Modal;
       this.baseUrl = serverBaseUrl(this.Dbase);
       var stored = readStored(this.Dbase, DEVICE_IDENTITY_KEY) || {};
-      this.identity = resolveDeviceIdentity(this.Dbase, readHardwareSerial(this.Shell));
+      // 2026-09-25：把 shell 一起传进去 —— 身份会另外落一份到存储之外
+      // （/userdisk/loli/qqbot-identity.json），本地被清空时也能恢复同一身份，
+      // 否则会重新登记成"新设备"、实例绑定漂移（真机事故复盘）。
+      var selfId = this;
+      this.identity = resolveDeviceIdentity(this.Dbase, readHardwareSerial(this.Shell, function (source, value) {
+        try { writeStored(selfId.Dbase, 'ob_identity_serial_src', { source: String(source), value: String(value).slice(0, 40) }); } catch (e) {}
+      }), this.Shell);
       this.deviceId = String(stored.deviceId || '');
       this.credential = String(readStored(this.Dbase, DEVICE_TOKEN_KEY) || '');
       this.statusText = '请输入 QQ 号和密码（没有账号会自动注册）';
@@ -130,7 +136,7 @@ export default {
       this.notice = '';
       this.statusText = '正在登录并登记设备…';
       try {
-        var identity = this.identity || resolveDeviceIdentity(this.Dbase, readHardwareSerial(this.Shell));
+        var identity = this.identity || resolveDeviceIdentity(this.Dbase, readHardwareSerial(this.Shell), this.Shell);
         this.identity = identity;
         var result = await this.client().qqPasswordLogin({
           qq: qq,

@@ -450,11 +450,16 @@ export function normalizeSerial(value) {
 // 设备身份：优先硬件地址，读不到就落一个持久化的稳定标识（同一台机器保持不变）。
 export function resolveDeviceIdentity(dbase, hardwareSerial) {
   const stored = readStored(dbase, DEVICE_IDENTITY_KEY) || {};
-  const serial = normalizeSerial(hardwareSerial || stored.serial);
-  let connectionId = text(stored.connectionId);
+  // 存储里没有身份时，先看存储之外的备份文件（本地被清空的场景），再退回硬件/随机串号
+  const shell = arguments.length > 2 ? arguments[2] : null;
+  const fileIdentity = (!stored.serial && shell) ? readIdentityFile(shell) : null;
+  const serial = normalizeSerial(hardwareSerial || stored.serial || (fileIdentity && fileIdentity.serial));
+  let connectionId = text(stored.connectionId || (fileIdentity && fileIdentity.connectionId));
   if (!/^[A-Za-z0-9_-]{43}$/.test(connectionId)) connectionId = randomConnectionId();
   const identity = { serial, connectionId, updatedAt: Date.now() };
   writeStored(dbase, DEVICE_IDENTITY_KEY, { ...stored, ...identity });
+  if (shell) writeIdentityFile(shell, identity);
+  else if (dbase && typeof dbase.read === 'function') { /* 没有 shell 时只能留在存储里 */ }
   return identity;
 }
 
@@ -859,20 +864,42 @@ export function loadHostModules(externalBridge = null) {
 }
 
 // 硬件标识：优先 wlan0 地址；读不到时由 resolveDeviceIdentity 落一个持久化标识。
-export function readHardwareSerial(shell) {
+// 2026-09-25 真机复盘：设计上"优先硬件地址"，但实际拿到的是随机串 —— 说明下面这些读法
+// 在 app 进程里全部失败（adb 以 root 能读 /sys，app 未必）。这里把可用的读法都试一遍，
+// 并把"最终用了哪个来源"记进诊断（identity_serial），下次真机一眼就能看出读没读到。
+function shellReadText(shell, cmd) {
   try {
-    if (shell && typeof shell.getWlan0Address === 'function') {
-      const value = shell.getWlan0Address();
-      if (value) return String(value).trim();
-    }
-  } catch (_) { /* 落到下一种读法 */ }
-  try {
-    if (shell && typeof shell.exec === 'function') {
-      const result = shell.exec('cat /sys/class/net/wlan0/address');
-      const output = result && result.data !== undefined ? result.data : result;
-      if (output) return String(output).trim();
-    }
-  } catch (_) { /* 交给持久化标识 */ }
+    if (!shell || typeof shell.exec !== 'function') return '';
+    const result = shell.exec(cmd);
+    const output = result && result.data !== undefined ? result.data : result;
+    return output ? String(output).trim() : '';
+  } catch (_) { return ''; }
+}
+
+export function readHardwareSerial(shell, onSource) {
+  const note = typeof onSource === 'function' ? onSource : function () {};
+  const sources = [
+    ['native-wlan0', function () {
+      if (shell && typeof shell.getWlan0Address === 'function') {
+        const v = shell.getWlan0Address();
+        return v ? String(v).trim() : '';
+      }
+      return '';
+    }],
+    ['sys-wlan0', function () { return shellReadText(shell, 'cat /sys/class/net/wlan0/address'); }],
+    ['ip-link', function () {
+      const t = shellReadText(shell, 'ip link show wlan0');
+      const m = /link\/ether\s+([0-9a-fA-F:]{17})/.exec(t);
+      return m ? m[1] : '';
+    }],
+    ['getprop-serialno', function () { return shellReadText(shell, 'getprop ro.serialno'); }],
+  ];
+  for (let i = 0; i < sources.length; i += 1) {
+    let value = '';
+    try { value = sources[i][1](); } catch (_) { value = ''; }
+    if (value) { note(sources[i][0], value); return value; }
+  }
+  note('none', '');
   return '';
 }
 
