@@ -958,6 +958,8 @@ export const qqbotMixin = {
       historyLoaded: false,
       // 未读进度提示：「正在加载未读消息，共 x 条，已加载 x 条」；空串表示不显示。
       unreadProgress: '',
+      // 全屏未读进度遮罩（2026-09-25）：拉未读期间盖住界面，收口或 8 秒兜底后消失
+      unreadOverlayVisible: false,
       unreadTotal: 0,
       unreadLoaded: 0,
       // 未读分界线：进会话时按本地已读游标定位，显示「以下为未读消息（共 N 条）」。
@@ -3864,7 +3866,36 @@ export const qqbotMixin = {
       this._unreadDividerMessage = hasUnread ? (messages && messages[info.index]) || null : null;
       this.unreadDividerCount = hasUnread ? info.total : 0;
       this.unreadProgress = formatUnreadProgress(this.unreadLoaded, this.unreadTotal);
+      // 2026-09-25 主人要求：拉未读时**全屏**显示「正在获取未读消息，共 X 条，已获取 Y 条」
+      if (hasUnread) this.showUnreadOverlay();
+      else this.hideUnreadOverlay();
       return info;
+    },
+
+    // 全屏未读进度遮罩。一定带兜底定时器 —— 任何原因没走到收口也必须自己消失，
+    // 绝不能长期挡住界面（低配设备上卡住就再也点不动了）。
+    showUnreadOverlay: function () {
+      var self = this;
+      if (!(Number(this.unreadTotal) > 0)) return;
+      this.unreadOverlayVisible = true;
+      if (this._unreadOverlayTimer) clearTimeout(this._unreadOverlayTimer);
+      this._unreadOverlayTimer = setTimeout(function () {
+        self._unreadOverlayTimer = null;
+        self.unreadOverlayVisible = false;
+      }, 8000);
+    },
+
+    hideUnreadOverlay: function () {
+      if (this._unreadOverlayTimer) { clearTimeout(this._unreadOverlayTimer); this._unreadOverlayTimer = null; }
+      this.unreadOverlayVisible = false;
+    },
+
+    // 遮罩文案：优先用统一格式的进度文案，没有就用「共 X 条」
+    unreadOverlayText: function () {
+      if (this.unreadProgress) return this.unreadProgress;
+      var total = Number(this.unreadTotal) || 0;
+      if (!total) return '';
+      return '正在获取未读消息，共 ' + total + ' 条';
     },
 
     // 模板用：当前这条消息前面要不要画未读分界线。
@@ -3887,6 +3918,10 @@ export const qqbotMixin = {
     finishUnreadLoad: function (loaded) {
       this.unreadLoaded = Number(loaded) || 0;
       this.unreadProgress = formatUnreadProgress(this.unreadLoaded, this.unreadTotal);
+      // 全部到位（或压根没有未读）就收起全屏遮罩
+      if (!(Number(this.unreadTotal) > 0) || this.unreadLoaded >= Number(this.unreadTotal)) {
+        this.hideUnreadOverlay();
+      }
     },
 
     // 按当前消息列表现算「已加载多少条未读」，全部到位就把进度行收起来。

@@ -127,6 +127,11 @@
     </div>
 
     <div class="chat-zone">
+      <!-- 2026-09-25 主人要求：拉未读时**全屏**显示「正在获取未读消息，共 X 条，已获取 Y 条」。
+           原来只是列表里的一行，容易被忽略；现在盖住整个会话区，收口或 8 秒兜底后消失。 -->
+      <div v-if="unreadOverlayVisible" class="unread-overlay">
+        <text class="unread-overlay-txt">{{ unreadOverlayText() }}</text>
+      </div>
       <div v-if="currentChat" class="chat-main">
         <scroller class="msg-scroll" ref="msgScroller" @scroll="onMsgScroll">
           <!-- 列表头部**恒定占一行高度**（2026-09-24「滑动中跳一下」修复）：
@@ -1264,6 +1269,7 @@ export default {
     if (this._coverRevealTimer) { clearTimeout(this._coverRevealTimer); this._coverRevealTimer = null; }
     if (this._ownConnTimer) { clearTimeout(this._ownConnTimer); this._ownConnTimer = null; }
     // 存量大图清扫要停：页面没了还在跑 ffmpeg 会白烧 CPU
+    if (this._unreadOverlayTimer) { clearTimeout(this._unreadOverlayTimer); this._unreadOverlayTimer = null; }
     this._mediaSweepStop = true;
     if (this._mediaSweepTimer) { clearTimeout(this._mediaSweepTimer); this._mediaSweepTimer = null; }
     if (this._audioStateTimer) {
@@ -4117,6 +4123,9 @@ export default {
 /* ========== Chat Zone ========== */
 .chat-zone { flex: 1; height: 100%; flex-direction: column; background-color: #14161a; }
 .chat-main { flex: 1; flex-direction: column; position: relative; min-height: 0; }
+.unread-overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 9000;
+  background-color: rgba(10, 12, 16, 0.92); justify-content: center; align-items: center; }
+.unread-overlay-txt { color: #e8eaed; font-size: 14px; text-align: center; padding-left: 24px; padding-right: 24px; }
 .msg-scroll { flex: 1; min-height: 0; padding-top: 72px; padding-bottom: 12px; padding-left: 16px; padding-right: 16px; }
 
 .load-more-wrap { justify-content: center; align-items: center; padding-top: 6px; padding-bottom: 12px; height: 50px; }

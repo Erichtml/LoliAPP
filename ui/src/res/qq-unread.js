@@ -1,7 +1,7 @@
 // 「离线未读」相关的纯逻辑：游标键、已读回执请求、未读定位与进度文案。
 //
 // 主人 2026-09-20 的要求：进消息页后把当前消息标为已读、只加载未读、
-// 并给出「正在加载未读消息，共 x 条，已加载 x 条」的进度提示。
+// 并给出「正在获取未读消息，共 x 条，已获取 x 条」的进度提示（2026-09-25 主人要求：拉未读时全屏显示该进度）。
 // 这些逻辑放在独立模块里，才能在设备外做自动化验证。
 
 export function readCursorKey(chatType, chatId) {
@@ -34,13 +34,13 @@ export function locateUnreadStart(messages, cursorMessageId) {
   return { index: found + 1, total: countIncoming(rest), known: true };
 }
 
-// 进度文案：加载完就不显示（返回空串），调用方据此隐藏这一行。
+// 进度文案：获取完就不显示（返回空串），调用方据此隐藏这一行/收起全屏遮罩。
 export function formatUnreadProgress(loaded, total) {
   const totalCount = Number(total);
   if (!Number.isFinite(totalCount) || totalCount <= 0) return '';
   const loadedCount = Math.max(0, Math.min(totalCount, Number(loaded) || 0));
   if (loadedCount >= totalCount) return '';
-  return `正在加载未读消息，共 ${totalCount} 条，已加载 ${loadedCount} 条`;
+  return `正在获取未读消息，共 ${totalCount} 条，已获取 ${loadedCount} 条`;
 }
 
 // 已读游标取「当前消息列表里最后一条有 msgId 的消息」。

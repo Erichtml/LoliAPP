@@ -172,15 +172,18 @@ export function pickMediaFileId(part) {
   return /\./.test(base) ? base : '';
 }
 
-// 从 get_image / get_record / get_file 的回包里挑出一个可用地址：
-//   data.url 是现成直链时直接返回；data.file / data.path 是 NapCat 容器内路径时交给调用方转发。
+// 从 get_image / get_record / get_file 的回包里挑出一个可用地址。
+// 2026-09-25（主人：「图片/视频不稳定」）关键顺序：**优先容器内路径**。
+// NapCat 的回包常常同时给 file(容器路径) 和 url —— 而那个 url 往往是 NapCat 自己
+// 缓存的**同样会过期**的 CDN 直链；只有容器路径经控制面转发才永不失效。
+// 以前优先取 url，导致"换了新地址还是 70 字节过期报文"，白换一场。
 export function pickNapcatMediaSource(response) {
   const d = (response && response.data) || {};
+  const file = String(d.file || d.path || '').trim();
+  if (isContainerMediaPath(file)) return { kind: 'path', value: file };
   const url = String(d.url || '').trim();
   if (/^https?:\/\//i.test(url)) return { kind: 'url', value: url };
-  const file = String(d.file || d.path || '').trim();
   if (/^https?:\/\//i.test(file)) return { kind: 'url', value: file };
-  if (isContainerMediaPath(file)) return { kind: 'path', value: file };
   return { kind: '', value: '' };
 }
 

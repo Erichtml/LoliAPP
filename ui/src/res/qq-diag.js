@@ -15,7 +15,9 @@ export const DIAG_FLUSH_MS = 60000;
 export const STORE_DIAG_KEY = 'ob_store_diag';
 export const SYNC_DIAG_KEY = 'ob_sync_diag';
 export const STORE_DIAG_LIMIT = 40;
-export const SYNC_DIAG_LIMIT = 20;
+// 2026-09-25：媒体换地址/下载失败会连着刷十几条（一次连拍就把历史挤没了），20 条不够排查，
+// 提到 60。仍然是内存环形 + 节流落盘，每次只写这一个键的一份，写库体积不变。
+export const SYNC_DIAG_LIMIT = 60;
 
 // 诊断记录：stage + ts 打头，其余字段原样带上（与旧格式一致，真机读法不变）。
 export function diagRecord(stage, info, ts) {
