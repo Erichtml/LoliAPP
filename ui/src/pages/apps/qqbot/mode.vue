@@ -28,6 +28,7 @@
 import {
   MODE_CHOICE_KEY,
   MODE_CHOICE_OFFICIAL,
+  MODE_CHOICE_CUSTOM,
   clearLocalQqSession,
   confirmLogout,
   flushStored,
@@ -60,7 +61,14 @@ export default {
       if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.navTo === 'function') { $falcon.navTo(route, { from: 'apps_qqbot_mode' }); return true; }
       return false;
     },
-    chooseCustom: function () { this.navTo('apps_qqbot_custom'); },
+    // 自由部署：记下选择再去配置页。不记的话入口页每次都会把用户弹回本页
+    // （主人 2026-09-25：「选自由部署则不管他」—— 不能再拦着他选第二遍）。
+    chooseCustom: function () {
+      this.ensureStore();
+      writeStored(this.Dbase, MODE_CHOICE_KEY, MODE_CHOICE_CUSTOM);
+      flushStored(this.Dbase);
+      this.navTo('apps_qqbot_custom');
+    },
     // 官方服务：记下选择，让入口状态机直接走原有流程，不再弹回本页。
     // 宿主 storage 写入是异步的，必须等落盘后再跳转，否则入口页 hydrate 读到的还是空值。
     chooseOfficial: function () {

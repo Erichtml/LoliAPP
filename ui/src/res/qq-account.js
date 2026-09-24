@@ -6,6 +6,8 @@
 // 复用契约与 device/src/res/account-flow.js、account-runtime.js 完全一致，
 // 保证词典笔客户端、用户网站、LoliAPP 三端判定顺序相同。
 
+import { resolveDeviceId } from './qq-device-id.js';
+
 export const QQBOT_SERVER_BASE_URL = 'https://qq.tesbin.top:10002';
 
 const LEGACY_QQBOT_SERVER_BASE_URL = 'https://qq.tesbin.top';
@@ -20,6 +22,10 @@ const CONNECTION_ID_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuv
 
 export const ENTRY_STATES = {
   loading: 'loading',
+  registering: 'registering',
+  chooseMode: 'choose_mode',
+  custom: 'custom',
+  bindQq: 'bind_qq',
   thirdPartyLogin: 'third_party_login',
   purchaseRequired: 'purchase_required',
   accountMismatch: 'account_mismatch',
@@ -31,6 +37,10 @@ export const ENTRY_STATES = {
 
 const ENTRY_TEXTS = {
   loading: '正在检查账号状态',
+  registering: '正在登记这台设备',
+  choose_mode: '请选择部署方式',
+  custom: '请配置自有 NapCat 接入',
+  bind_qq: '请扫码登录 QQ',
   third_party_login: '请使用手机 QQ 扫码登录',
   purchase_required: '请先购买或续费会员',
   account_mismatch: '当前登录的 QQ 与购买账号不一致',
@@ -302,6 +312,8 @@ export function shouldAutoNavigate({ pageVisible = false, targetRoute = '' } = {
 
 export const MODE_CHOICE_KEY = 'ob_mode_choice';
 export const MODE_CHOICE_OFFICIAL = 'official';
+// 2026-09-25：自由部署也要记住选择，否则入口页每次都会再弹一次模式选择。
+export const MODE_CHOICE_CUSTOM = 'custom';
 // 本地记住「当前用的是自有通道」，让入口页不必为了判断模式多发一次网络请求。
 export const CUSTOM_CHANNEL_KEY = 'ob_custom_channel';
 
@@ -323,6 +335,111 @@ export function decideCustomStep({ channel = null, mode = '' } = {}) {
   if (!picked) return kind ? 'ready' : 'pick-mode';
   if (picked === 'forward') return kind === 'custom-forward' ? 'ready' : 'forward-form';
   return kind === 'custom-reverse' ? 'ready' : 'reverse-setup';
+}
+
+// ===== 设备优先入口决策（2026-09-25 主人定的新用户 / 老用户流程）=====
+//
+// 原话：新用户打开笔上QQ → 自动把设备注册为新设备（不输账号密码）→ 给「自由部署 / 官方部署」
+// 选择页；选自由部署则不管他；选官方部署 → 商店页（会员直接充到设备上）→ 部署官方实例 →
+// 最后扫码登 QQ。老用户凭设备直接进去。
+//
+// 所以这一步**不再要求先有 QQ 号**：设备本身就是身份主键，账号只是最后的锦上添花。
+export function decideDeviceEntry({
+  registered = false,
+  hasCustomChannel = false,
+  modeChoice = '',
+  hasOfficialInstance = false,
+  subscription = null,
+  instance = null,
+  account = null,
+} = {}) {
+  // ① 本地还没有设备身份 → 交给调用方静默登记，登记完再回来重新决策
+  if (!registered) return { step: 'register', state: ENTRY_STATES.registering, route: '', action: 'register_device', reason: '设备尚未登记' };
+  // ② 自由部署：自有通道配好就直接进聊天，官方那套（会员 / 官方实例）完全不参与
+  if (hasCustomChannel) return { step: 'ready', state: ENTRY_STATES.ready, route: 'apps_qqbot', action: 'open_chat', reason: '' };
+  const mode = String(modeChoice || '');
+  if (mode === MODE_CHOICE_CUSTOM) return { step: 'custom', state: ENTRY_STATES.custom, route: 'apps_qqbot_custom', action: 'configure_custom', reason: '' };
+  // ③ 没选过部署方式、也还没有官方实例（老设备）→ 先让用户选
+  if (mode !== MODE_CHOICE_OFFICIAL && !hasOfficialInstance) {
+    return { step: 'choose_mode', state: ENTRY_STATES.chooseMode, route: 'apps_qqbot_mode', action: 'choose_mode', reason: '' };
+  }
+  // ④ 官方部署：会员（充到设备）→ 官方实例 / NapCat → 最后扫码登 QQ
+  if (!(subscription && subscription.authorized === true)) {
+    return { step: 'purchase', state: ENTRY_STATES.purchaseRequired, route: 'apps_qqbot_shop', action: 'open_shop', reason: '会员已到期或尚未购买' };
+  }
+  const napcat = napcatFromInstanceStatus(instance);
+  if (napcat.state === 'logged_in') {
+    const qq = text(account && account.qqUin);
+    // QQ 运行环境已经就绪，最后一步才是扫码绑定 QQ 号
+    if (!qq) return { step: 'bind_qq', state: ENTRY_STATES.bindQq, route: 'apps_qqbot_login', action: 'start_qq_login', reason: '聊天环境已就绪，最后一步扫码登录 QQ' };
+    if (napcat.qqUin && napcat.qqUin !== qq) {
+      return { step: 'account_mismatch', state: ENTRY_STATES.accountMismatch, route: 'apps_qqbot_deploy', action: 'logout_napcat', reason: '当前登录的 QQ 不是同一个 QQ' };
+    }
+    return { step: 'ready', state: ENTRY_STATES.ready, route: 'apps_qqbot', action: 'open_chat', reason: '' };
+  }
+  if (napcat.state === 'failed') return { step: 'failed', state: ENTRY_STATES.failed, route: 'apps_qqbot_deploy', action: 'retry', reason: napcat.loginError };
+  if (napcat.state === 'starting') return { step: 'deploying', state: ENTRY_STATES.deploying, route: 'apps_qqbot_deploy', action: 'wait', reason: '' };
+  if (napcat.state === 'not_deployed' && !napcat.instanceExists) {
+    return { step: 'deploying', state: ENTRY_STATES.deploying, route: 'apps_qqbot_deploy', action: 'ensure_instance', reason: '' };
+  }
+  if (napcat.state === 'waiting_qr' || napcat.state === 'expired') {
+    return { step: 'waiting_scan', state: ENTRY_STATES.waitingScan, route: 'apps_qqbot_deploy', action: 'refresh_qr', reason: '' };
+  }
+  return { step: 'waiting_scan', state: ENTRY_STATES.waitingScan, route: 'apps_qqbot_deploy', action: 'show_qr', reason: '' };
+}
+
+// 新用户不输账号密码：本地没有登记过就静默把**这台设备**登记成新设备（设备 = 身份主键）。
+// 老用户（本地已有 deviceId + 设备令牌）直接复用，不打任何网络请求。
+// 硬件串号走统一稳定来源链（qq-device-id.js），并同时落一份到存储之外的身份文件，
+// 避免本地被清空后重新登记成"新设备"、实例绑定漂移。
+export async function ensureDeviceRegistered({
+  client, dbase, shell = null, appVersion = 'loliapp', screen = null, onSource = null, onStage = null,
+} = {}) {
+  const stage = typeof onStage === 'function' ? onStage : function () {};
+  const identity = resolveDeviceIdentity(dbase, readHardwareSerial(shell, onSource), shell);
+  const existingDeviceId = text(readStored(dbase, DEVICE_IDENTITY_KEY).deviceId);
+  const existingToken = text(readStored(dbase, DEVICE_TOKEN_KEY));
+  // 老用户：设备 + 令牌都在，直接用
+  if (existingDeviceId && existingToken) {
+    stage('reuse', { deviceId: existingDeviceId });
+    return { created: false, reused: true, deviceId: existingDeviceId, deviceToken: existingToken, identity: readStored(dbase, DEVICE_IDENTITY_KEY) };
+  }
+  if (!client || typeof client.registerDevice !== 'function') throw new Error('网络模块不可用');
+  stage('register', { serial: String(identity.serial || '') });
+  const result = await client.registerDevice({
+    serial: String(identity.serial || ''),
+    connectionId: String(identity.connectionId || ''),
+    appVersion,
+    screen: screen && typeof screen === 'object' ? screen : undefined,
+  });
+  const device = (result && result.device) || {};
+  const deviceId = text(device.id || (result && result.deviceId) || existingDeviceId);
+  if (!deviceId) throw new Error('设备登记返回信息不完整');
+  const bootstrapToken = text((result && result.bootstrapToken) || device.bootstrapToken || readStored(dbase, DEVICE_IDENTITY_KEY).bootstrapToken);
+  const next = { ...readStored(dbase, DEVICE_IDENTITY_KEY), ...identity, deviceId, bootstrapToken };
+  writeStored(dbase, DEVICE_IDENTITY_KEY, next);
+  if (shell) writeIdentityFile(shell, next);
+  // 用引导令牌换长期设备令牌；换不到（网络抖动）也不算失败，后面还能再换
+  let deviceToken = existingToken;
+  if (bootstrapToken) {
+    try {
+      const issued = await client.issueDeviceToken(deviceId, bootstrapToken);
+      deviceToken = text(issued && issued.token) || deviceToken;
+    } catch (error) {
+      stage('token_failed', { code: String((error && error.code) || ''), message: String((error && error.message) || error) });
+    }
+  }
+  if (deviceToken) writeStored(dbase, DEVICE_TOKEN_KEY, deviceToken);
+  stage('registered', { deviceId, created: Boolean(result && result.created), hasToken: Boolean(deviceToken) });
+  return {
+    created: Boolean(result && result.created),
+    reused: false,
+    deviceId,
+    deviceToken,
+    bootstrapToken,
+    identity: readStored(dbase, DEVICE_IDENTITY_KEY),
+    device,
+  };
 }
 
 // 连接失败的服务端错误码 → 面向用户的中文文案（只做兜底，优先用服务端给的 reason）。
@@ -447,6 +564,44 @@ export function normalizeSerial(value) {
   return `loliapp-${randomConnectionId().slice(0, 24)}`;
 }
 
+// 设备身份文件：宿主存储（Dbase）之外的备份。真机事故复盘（2026-09-25）：本地存储被清空后
+// 应用重新登记成"新设备"、实例绑定漂移。设备在服务端是按 serialHash 认的，所以只要身份
+// 文件能恢复同一个 serial，重新登记也会命中同一台设备。
+export const DEVICE_IDENTITY_FILE = '/userdisk/loli/qqbot-identity.json';
+
+function shellWriteText(shell, cmd) {
+  try {
+    if (shell && typeof shell.exec === 'function') shell.exec(cmd);
+  } catch (_) { /* 写不进去不影响主流程 */ }
+}
+
+// 读身份文件；读不到 / 内容不是 JSON 一律返回 null（不能因为备份坏了就让登录流程炸掉）。
+export function readIdentityFile(shell) {
+  const raw = shellReadText(shell, `cat ${DEVICE_IDENTITY_FILE} 2>/dev/null`);
+  if (!raw) return null;
+  try {
+    const value = JSON.parse(raw);
+    return value && typeof value === 'object' ? value : null;
+  } catch (_) { return null; }
+}
+
+export function writeIdentityFile(shell, identity) {
+  const source = identity && typeof identity === 'object' ? identity : {};
+  let payload = '';
+  try {
+    payload = JSON.stringify({
+      serial: text(source.serial),
+      connectionId: text(source.connectionId),
+      deviceId: text(source.deviceId),
+      bootstrapToken: text(source.bootstrapToken),
+      updatedAt: Number(source.updatedAt || Date.now()),
+    });
+  } catch (_) { return; }
+  // JSON 里只可能出现双引号，单引号包起来即可；保险起见仍转义单引号。
+  const quoted = payload.replace(/'/g, `'\\''`);
+  shellWriteText(shell, `mkdir -p /userdisk/loli 2>/dev/null; printf '%s' '${quoted}' > ${DEVICE_IDENTITY_FILE} 2>/dev/null`);
+}
+
 // 设备身份：优先硬件地址，读不到就落一个持久化的稳定标识（同一台机器保持不变）。
 export function resolveDeviceIdentity(dbase, hardwareSerial) {
   const stored = readStored(dbase, DEVICE_IDENTITY_KEY) || {};
@@ -456,9 +611,19 @@ export function resolveDeviceIdentity(dbase, hardwareSerial) {
   const serial = normalizeSerial(hardwareSerial || stored.serial || (fileIdentity && fileIdentity.serial));
   let connectionId = text(stored.connectionId || (fileIdentity && fileIdentity.connectionId));
   if (!/^[A-Za-z0-9_-]{43}$/.test(connectionId)) connectionId = randomConnectionId();
-  const identity = { serial, connectionId, updatedAt: Date.now() };
+  // deviceId / bootstrapToken 也一起从备份文件捡回来：服务端按 serialHash 认设备，
+  // 本地这两个值丢了会白白多一次"新设备"登记（并可能让实例绑定对不上）。
+  const identity = {
+    serial,
+    connectionId,
+    deviceId: text(stored.deviceId || (fileIdentity && fileIdentity.deviceId)),
+    bootstrapToken: text(stored.bootstrapToken || (fileIdentity && fileIdentity.bootstrapToken)),
+    updatedAt: Date.now(),
+  };
+  if (!identity.deviceId) delete identity.deviceId;
+  if (!identity.bootstrapToken) delete identity.bootstrapToken;
   writeStored(dbase, DEVICE_IDENTITY_KEY, { ...stored, ...identity });
-  if (shell) writeIdentityFile(shell, identity);
+  if (shell) writeIdentityFile(shell, { ...stored, ...identity });
   else if (dbase && typeof dbase.read === 'function') { /* 没有 shell 时只能留在存储里 */ }
   return identity;
 }
@@ -863,10 +1028,13 @@ export function loadHostModules(externalBridge = null) {
   };
 }
 
-// 硬件标识：优先 wlan0 地址；读不到时由 resolveDeviceIdentity 落一个持久化标识。
-// 2026-09-25 真机复盘：设计上"优先硬件地址"，但实际拿到的是随机串 —— 说明下面这些读法
-// 在 app 进程里全部失败（adb 以 root 能读 /sys，app 未必）。这里把可用的读法都试一遍，
+// 硬件标识：走 qq-device-id 的统一稳定来源链（machine-id → CPU Serial → wlan0 MAC），
+// 读不到时由 resolveDeviceIdentity 落一个持久化标识。
+// 2026-09-25 真机复盘：设计上"优先硬件地址"，但实际拿到的是随机串 —— 说明 wlan0 的三种读法
+// 在 app 进程里全部失败（adb 以 root 能读 /sys，app 未必）。真机上确认可读的是
+// /var/lib/dbus/machine-id 与 /proc/cpuinfo 的 Serial，所以把它们提到最前；
 // 并把"最终用了哪个来源"记进诊断（identity_serial），下次真机一眼就能看出读没读到。
+// 注意：这里**不包含** /proc/sys/kernel/random/uuid —— 那个值每次读都变，不能当身份。
 function shellReadText(shell, cmd) {
   try {
     if (!shell || typeof shell.exec !== 'function') return '';
@@ -878,27 +1046,21 @@ function shellReadText(shell, cmd) {
 
 export function readHardwareSerial(shell, onSource) {
   const note = typeof onSource === 'function' ? onSource : function () {};
-  const sources = [
-    ['native-wlan0', function () {
+  // 先走统一来源链（machine-id → CPU Serial → wlan0 MAC 三种读法）
+  const picked = resolveDeviceId({
+    run: function (cmd) { return shellReadText(shell, cmd); },
+    nativeWlan0: function () {
       if (shell && typeof shell.getWlan0Address === 'function') {
         const v = shell.getWlan0Address();
         return v ? String(v).trim() : '';
       }
       return '';
-    }],
-    ['sys-wlan0', function () { return shellReadText(shell, 'cat /sys/class/net/wlan0/address'); }],
-    ['ip-link', function () {
-      const t = shellReadText(shell, 'ip link show wlan0');
-      const m = /link\/ether\s+([0-9a-fA-F:]{17})/.exec(t);
-      return m ? m[1] : '';
-    }],
-    ['getprop-serialno', function () { return shellReadText(shell, 'getprop ro.serialno'); }],
-  ];
-  for (let i = 0; i < sources.length; i += 1) {
-    let value = '';
-    try { value = sources[i][1](); } catch (_) { value = ''; }
-    if (value) { note(sources[i][0], value); return value; }
-  }
+    },
+  });
+  if (picked.id) { note(picked.source, picked.id); return picked.id; }
+  // 兜底：部分固件把硬件串号放在 property 里
+  const prop = shellReadText(shell, 'getprop ro.serialno');
+  if (prop) { note('getprop-serialno', prop); return prop; }
   note('none', '');
   return '';
 }
@@ -927,10 +1089,13 @@ export function napcatFromInstanceStatus(instance) {
 // 绝不能用本地记忆的 identity.instanceId —— 通道失效后它不会被清空，会走进
 // 「进不去聊天、页面也没有任何按钮」的死路。authorized 必须是显式 true：
 // 没写过快照时 {"authorized": undefined} 不能算「已授权」。
-export function decideCachedEntry({ session = null, snapshot = null, now = Date.now() } = {}) {
+export function decideCachedEntry({ session = null, snapshot = null, now = Date.now(), deviceRegistered = false } = {}) {
   const hasSession = Boolean(session && (session.accountId || session.qqUin));
   const instanceId = String((snapshot && snapshot.instanceId) || '');
-  if (!hasSession || !instanceId) return false;
+  // 设备主键（2026-09-25）「老用户凭设备直接进去」：设备令牌本身就是身份，
+  // 只要服务端最近一次确认过「会员有效 + 有实例」，账号会话过期也先进聊天页；
+  // 后台校验发现问题再跳转（和原来的会话捷径共用同一套兜底出口）。
+  if ((!hasSession && !deviceRegistered) || !instanceId) return false;
   if (snapshot.authorized !== true) return false;
   const expiresAt = Number(snapshot.expiresAt || 0);
   return !expiresAt || expiresAt > now;

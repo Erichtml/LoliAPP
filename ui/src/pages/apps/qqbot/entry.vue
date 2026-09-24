@@ -35,19 +35,19 @@ import {
   DEVICE_IDENTITY_KEY,
   DEVICE_TOKEN_KEY,
   MODE_CHOICE_KEY,
+  MODE_CHOICE_OFFICIAL,
   createAccountClient,
   decideCachedEntry,
-  decideEntryStep,
-  decideModeRoute,
+  decideDeviceEntry,
   describeDecision,
   describeEntryState,
+  ensureDeviceRegistered,
   formatExpireText,
   loadHostModules,
   readAccountSession,
   readStored,
   rememberInstance,
   serverBaseUrl,
-  shouldStartQqLogin,
   toastWith,
   clearLocalQqSession,
   confirmLogout,
@@ -175,38 +175,66 @@ export default {
         this.Fetch = modules.Fetch; this.Dbase = modules.Dbase; this.Shell = modules.Shell; this.Modal = modules.Modal;
         this.flushEntryDiag();
         this.baseUrl = serverBaseUrl(this.Dbase);
-        // 一台设备 = 一个 QQ：不再有「先选账号」这一步，直接按本地会话/快照进。
+        // ===== 设备优先入口（2026-09-25）=====
+        // 主人定的流程：新用户打开笔上QQ → **自动把设备注册成新设备（不输账号密码）** →
+        // 「自由部署 / 官方部署」选择页；官方部署 = 先充会员（充到设备）→ 部署官方实例 →
+        // 最后扫码登 QQ。老用户凭设备（本地 deviceId + 设备令牌）直接进去。
         var identity = readStored(this.Dbase, DEVICE_IDENTITY_KEY) || {};
         var session = readAccountSession(this.Dbase);
         var credential = this.deviceCredential();
-        var bootstrapToken = String(identity.bootstrapToken || '');
-        if (shouldStartQqLogin({ session: session, identity: identity, deviceToken: credential, bootstrapToken: bootstrapToken })) {
-          this.stateText = '请先登录账号';
-          this.detailText = '登录成功后会自动登记当前设备并继续';
-          this.navTo('apps_qqbot_login');
+        var client = createAccountClient({ fetchModule: this.Fetch, baseUrl: this.baseUrl, deviceToken: credential, token: this.accountToken() });
+        if (!String(identity.deviceId || '') || !credential) {
+          this.stateText = '正在登记这台设备…';
+          this.detailText = '不用输入账号密码，登记后自动绑定会员';
+          var selfEnroll = this;
+          try {
+            await ensureDeviceRegistered({
+              client: client,
+              dbase: this.Dbase,
+              shell: this.Shell,
+              appVersion: 'loliapp',
+              onSource: function (source, value) {
+                try { writeStored(selfEnroll.Dbase, 'ob_identity_serial_src', { source: String(source), value: String(value).slice(0, 40) }); } catch (e) {}
+              },
+              onStage: function (stage, info) { selfEnroll.recordEntryDiag('enroll_' + stage, info || {}); },
+            });
+          } catch (error) {
+            this.recordEntryDiag('enroll_error', { message: String((error && error.message) || error), code: String((error && error.code) || '') });
+            this.fail((error && error.message) || '设备登记失败，请检查网络后重试');
+            return;
+          }
+          identity = readStored(this.Dbase, DEVICE_IDENTITY_KEY) || identity;
+          credential = this.deviceCredential();
+          client = createAccountClient({ fetchModule: this.Fetch, baseUrl: this.baseUrl, deviceToken: credential, token: this.accountToken() });
+        }
+        var registered = Boolean(String(identity.deviceId || '') && credential);
+        var hasCustomChannel = Boolean(readStored(this.Dbase, CUSTOM_CHANNEL_KEY));
+        var modeChoice = readStored(this.Dbase, MODE_CHOICE_KEY);
+        // 本地已有官方实例记录的老设备按官方走，不再弹模式选择（否则会在升级后被多问一次）
+        var hasOfficialInstance = Boolean(String(identity.instanceId || ''));
+        var deviceId = String(identity.deviceId || (session && session.deviceId) || '');
+        // 接入模式分流：已配好自有接入直接进聊天；两者都没有（既没自有接入、也没有官方实例）
+        // 时先让用户选模式 —— 这一步对**新用户**就是「自由部署 / 官方部署」选择页。
+        if (registered && !hasCustomChannel && String(modeChoice || '') !== MODE_CHOICE_OFFICIAL && !hasOfficialInstance) {
+          this.stateText = '请选择部署方式';
+          this.detailText = '自由部署用你自己的服务，官方部署由官方提供运行环境';
+          this.navTo('apps_qqbot_mode');
           return;
         }
-        // 接入模式分流（spec §7）：已配好自有接入直接进聊天；选过官方服务的照旧；
-        // 两者都没有（既没自有接入、本地也没有官方实例）时先让用户选模式。
-        var modeRoute = decideModeRoute({
-          hasCustomChannel: Boolean(readStored(this.Dbase, CUSTOM_CHANNEL_KEY)),
-          hasOfficialInstance: Boolean(String(identity.instanceId || '')),
-          modeChoice: readStored(this.Dbase, MODE_CHOICE_KEY),
-        });
-        if (modeRoute) { this.stateText = '请选择接入方式'; this.detailText = ''; this.navTo(modeRoute); return; }
-        var deviceId = String(session && session.deviceId || identity.deviceId || '');
-        var client = createAccountClient({ fetchModule: this.Fetch, baseUrl: this.baseUrl, deviceToken: credential, token: this.accountToken() });
         // 缓存优先：本地已有账号会话且上次校验没过期时，立刻进聊天页，
         // 账号/订阅/实例校验放到后台继续跑（发现问题再跳转）。
         // 否则每次打开都要等 2 个串行 HTTP 往返，这就是"进消息页超过 3 秒"的主因。
+        // 设备主键后，老用户即使账号会话过期，只要服务端确认过会员+实例也能走这条捷径。
         var snapshot = readStored(this.Dbase, 'ob_account_snapshot') || {};
         // 2026-09-20 真机回归：捷径只能用「服务端最近一次确认过的」快照实例，不能用
         // identity.instanceId —— 后者是本地记忆，通道失效后不会被清空，于是会走进一条
         // 「进不去聊天、页面也没有任何按钮」的死路。
         var snapshotInstanceId = String(snapshot.instanceId || '');
-        var cachedOk = decideCachedEntry({ session: session, snapshot: snapshot, now: Date.now() });
+        var cachedOk = decideCachedEntry({ session: session, snapshot: snapshot, now: Date.now(), deviceRegistered: registered });
         this.recordEntryDiag('decide', {
-          modeRoute: String(modeRoute || ''),
+          registered: registered,
+          modeChoice: String(modeChoice || ''),
+          hasCustomChannel: hasCustomChannel,
           hasSession: Boolean(session && (session.accountId || session.qqUin)),
           identityInstanceId: String(identity.instanceId || ''),
           snapshotInstanceId: snapshotInstanceId,
@@ -250,9 +278,20 @@ export default {
           });
         } catch (_) {}
 
-        var decision = decideEntryStep({ account: me && me.account || null, subscription: me && me.subscription || null, instance: instance });
+        // 设备优先决策：会员（设备口径）→ 官方实例 → 最后扫码登 QQ
+        var decision = decideDeviceEntry({
+          registered: registered,
+          hasCustomChannel: hasCustomChannel,
+          modeChoice: modeChoice,
+          hasOfficialInstance: hasOfficialInstance || Boolean(instance && instance.id),
+          subscription: me && me.subscription || null,
+          instance: instance,
+          account: me && me.account || null,
+        });
+        this.recordEntryDiag('decision', { step: String(decision.step || ''), route: String(decision.route || ''), action: String(decision.action || '') });
         this.stateText = describeDecision(decision);
         this.detailText = decision.action === 'open_chat' ? '正在进入聊天…' : describeEntryState(decision.state);
+        if (!decision.route) { this.fail('暂时无法判断下一步，请点「重新检查」'); return; }
         this.navTo(decision.route);
       } catch (error) {
         this.fail(error && error.message ? error.message : '连接失败');
@@ -281,8 +320,18 @@ export default {
               updatedAt: Date.now(),
             });
           } catch (_) {}
-          // 只在"真的不能用"时才打断用户：账号失效 → 登录页；会员过期 → 购买页
-          var decision = decideEntryStep({ account: (me && me.account) || null, subscription: subscription, instance: instance });
+          // 只在"真的不能用"时才打断用户：设备/会员/实例走到哪一步就跳哪一步
+          // （设备优先：不再因为"还没绑 QQ"就一律弹登录页）
+          var identity = readStored(self.Dbase, DEVICE_IDENTITY_KEY) || {};
+          var decision = decideDeviceEntry({
+            registered: true,
+            hasCustomChannel: Boolean(readStored(self.Dbase, CUSTOM_CHANNEL_KEY)),
+            modeChoice: readStored(self.Dbase, MODE_CHOICE_KEY),
+            hasOfficialInstance: Boolean(String(identity.instanceId || '')),
+            subscription: subscription,
+            instance: instance,
+            account: (me && me.account) || null,
+          });
           self.recordEntryDiag('bg', { route: String(decision.route || ''), action: String(decision.action || ''), state: String(decision.state || '') });
           if (decision.route === 'apps_qqbot_login' || decision.route === 'apps_qqbot_shop' || decision.route === 'apps_qqbot_deploy') {
             self.navTo(decision.route);
