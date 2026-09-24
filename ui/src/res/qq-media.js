@@ -112,6 +112,41 @@ export function mediaDownscaleFilter(maxWidth) {
 // 真机实测：一张 12.6MP 图 852ms、间隔 1.5s → 约 36% 占空比，一次会话扫完 100+ 张可接受。
 export const MEDIA_DOWNSCALE_SWEEP_MAX = 120;
 
+// NapCat 容器内的媒体路径（/app/.config/QQ/... 或 /root/.config/QQ/...）：
+// 设备直接访问不到，必须经控制面 /api/v1/media/instance-file 转发。
+export function isContainerMediaPath(path) {
+  const text = String(path == null ? '' : path).trim();
+  if (!text) return false;
+  return text.indexOf('/app/') === 0 || text.indexOf('/root/') === 0
+    || text.indexOf('/home/') === 0 || text.indexOf('/opt/') === 0;
+}
+
+// 容器内路径 → 设备可访问的 https（控制面转发，带设备凭据，支持 Range）。
+// 图片与视频共用这一份实现（2026-09-24 抽出，避免两处各写一遍 URL 拼接）。
+export function mediaInstanceFileUrl(baseUrl, instanceId, deviceToken, containerPath) {
+  const base = String(baseUrl || '').replace(/\/+$/, '');
+  const id = String(instanceId || '');
+  const token = String(deviceToken || '');
+  const path = String(containerPath == null ? '' : containerPath);
+  if (!base || !id || !path) return '';
+  return base + '/api/v1/media/instance-file'
+    + '?instanceId=' + encodeURIComponent(id)
+    + '&path=' + encodeURIComponent(path)
+    + (token ? '&access_token=' + encodeURIComponent(token) : '');
+}
+
+// 从 get_image / get_record / get_file 的回包里挑出一个可用地址：
+//   data.url 是现成直链时直接返回；data.file / data.path 是 NapCat 容器内路径时交给调用方转发。
+export function pickNapcatMediaSource(response) {
+  const d = (response && response.data) || {};
+  const url = String(d.url || '').trim();
+  if (/^https?:\/\//i.test(url)) return { kind: 'url', value: url };
+  const file = String(d.file || d.path || '').trim();
+  if (/^https?:\/\//i.test(file)) return { kind: 'url', value: file };
+  if (isContainerMediaPath(file)) return { kind: 'path', value: file };
+  return { kind: '', value: '' };
+}
+
 // 气泡缩略图宽度。气泡显示框是 160×160（表情 108×108），320 宽已经足够清晰（本机整屏才 936），
 // 解码后约 0.16MP ≈ 0.55MB —— 比 936 宽的显示副本（936×1248 ≈ 1.2MP ≈ 4.6MB）小一个数量级。
 // 2026-09-24 主人要求「让图片加载后不再占用资源」，这是最关键的一步。

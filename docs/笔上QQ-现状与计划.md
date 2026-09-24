@@ -199,6 +199,10 @@
 
 **第六轮补记（2026-09-24，列表虚拟化的失败尝试）** —— 为让"离屏行的图片位图被释放"，把消息列表从 `<scroller>` + 全量 `v-for` 改成 Weex 原生回收的 `<list>/<cell>`：构建无模板报错（`ok:true`、无非 `<list>` 相关告警），但装机后**整页空白** —— `Page(apps_qqbot) Elm=0`（此前 678~715）、截图仅 1747 字节，判定宿主运行时**没有注册 `list`/`cell`**，模板渲染整体失败。已回滚模板、重装并验证恢复（`Elm=423`、页面完整），装机版本 v1.14.105（功能等同 v1.14.103）。**结论：本机不能走 `<list>` 做虚拟化**，只能在 JS 侧做窗口化（只渲染最近 N 行 + 分页），或先验证其它候选容器。
 
+**第七轮（2026-09-25，主人：过期 rkey 取新链接 + 「重新下载」按钮 + 视频秒级打开）** —— ① **过期 rkey 换新链接**：客户端本来就能用自己的 OneBot WebSocket 直接调 NapCat（`wsSendRaw({action,params,echo})` 按 `echo` 前缀配对回包），所以**不用改服务端**。新增 `requestNapCatAction`（超时/发不出去都回调 null，不假装成功）→ `refreshImageUrl`（`get_image`）→ `resolveNapcatMediaUrl`：回包给现成直链就直接用，给**容器内路径**（`/app/.config/QQ/...`）就经控制面 `GET /api/v1/media/instance-file` 转发成带凭据、支持 Range 的 https（**不过期**）。图片段补存 NapCat 的 `file` 标识（原来被丢掉，等于无从换地址）；`retryImage` 改成**先换新地址再下载**（换不到才回退原直链）并先删坏缓存；界面在失败占位里加了可点的**「重新下载」**按钮。纯逻辑抽到 `qq-media.js#isContainerMediaPath / mediaInstanceFileUrl / pickNapcatMediaSource`（图片与视频共用一份 URL 实现）。② **视频秒级打开**：旧流程是先把**整包**下完才播（缓存里见过 20.7MB 的 mp4）；而 `tools/video.vue#preparePlaybackPath()` 本就会把非本地路径交给原生 `Video.getProxyUrl()` 做本地代理、边下边播。改成**直接把地址交给播放页**（本地已有缓存时仍优先本地）。
+
+**待做（主人 2026-09-25 新要求）· 离线未读同步重构**：① 设备端掉线重连后**约 2 秒内**完成离线消息同步；② 用户在设备端**读过的消息**（打开当前消息列表后把该列表里的消息全部标记为已读）在重连后**不再拉取**，只新增未读；③ 拉未读时**全屏**显示「正在获取未读消息，共 X 条，已获取 Y 条」。现状：客户端有全局 `ob_msg_cursor`（seq）+ 服务端 `device_ready → message_sync_request` 游标补拉，以及每会话的已读游标 `ob_read_<type>_<id>` 与未读分界线 `locateUnreadStart`；重构要点是把"拉取"从全局 seq 改成**按会话读游标过滤**（已读的直接跳过、不进列表），并把未读进度从列表内的一行升级为全屏遮罩。
+
 **装机与实测（2026-09-24，`修复卡顿.amr` = v1.14.86，sha256 `cf3003eb…`，A/B 槽 `b/`）**：
 同一账号、同一页面下 CPU 由 **811 → 154 jiffies/20s（−81%）**；设备端 `ob_store_diag` 环形 40 条覆盖的时间由 ~50 秒拉长到 **118.4 秒**，`legacy_migrate` 由**每条消息 3 条**降到**每 2 分钟 1 条**，`ob_sync_diag` 由常满 20 条降到 5 条；图片缓存目录 30 秒内 **0 变化**（旧版每次渲染都重下）。
 另有一条与旧记录冲突的实测事实：**A/B 装机 + `miniapp_cli start` 之后新代码即时生效**（`miniapp` 进程 PID 不变，但页面已用新槽位的 bundle；本次与图片修复那次都可由设备端行为变化证伪「必须重启运行时才生效」）。仍需 `adb reboot` 的情况没人验证过，且规则上禁止。

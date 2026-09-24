@@ -203,6 +203,12 @@
                       <image v-if="!isImageFailed(m, pi)" class="msg-image" :src="imageThumbSrc(p, m, pi)" resize="cover" @load="onMsgImageLoaded(p, m, pi)" @error="onMsgImageError(p, m, pi)" @click="openImageViewer(imageViewerSrc(p, m, pi), p, m, pi)" @longpress.stop="openMessageMenu($event, m)"></image>
                       <div v-else class="msg-image msg-image-failed" @click="retryImage(p, m, pi)" @longpress.stop="openMessageMenu($event, m)">
                         <text class="msg-image-failed-txt">{{ imagePlaceholderText(m, pi) }}</text>
+                        <!-- 2026-09-24 主人要求：失败时旁边给一个可点的「重新下载」按钮。
+                             点它会先向 NapCat 换一次不过期的新地址（get_image → 控制面转发），
+                             换到了就用新地址重下；换不到才退回原直链重试。 -->
+                        <div class="msg-image-retry-btn" @click.stop="retryImage(p, m, pi)">
+                          <text class="msg-image-retry-txt">重新下载</text>
+                        </div>
                       </div>
                     </template>
                     <template v-if="p.type === 'mface' && p.src">
@@ -939,7 +945,7 @@ import {
   serverBaseUrl,
   writeConnectionConfig,
 } from '../../res/qq-account.js';
-import { MEDIA_CACHE_DIR, mediaCacheFileName, videoThumbPathFromOrigin, mediaOriginalSiblingPath } from '../../res/qq-media.js';
+import { MEDIA_CACHE_DIR, mediaCacheFileName, videoThumbPathFromOrigin, mediaOriginalSiblingPath, mediaInstanceFileUrl } from '../../res/qq-media.js';
 
 const ALBUM_DIR = '/userdisk/Pictures';
 const QQBOT_DOWNLOAD_DIR = '/userdisk/Favorite/Down';
@@ -3586,14 +3592,11 @@ export default {
       if (!p) return '';
       var raw = String(p.src || '');
       if (/^https?:\/\//i.test(raw) || raw.indexOf('file://') === 0) return raw;
+      // 容器内路径 → 控制面 instance-file（图片/视频共用 mediaInstanceFileUrl 一份实现）
       var containerPath = String(p.containerPath || raw || '');
-      if (containerPath.indexOf('/app/.config/QQ/') !== 0) return '';
       var cfg = this.connectionConfigSafe();
       if (!cfg || !cfg.baseUrl || !cfg.instanceId || !cfg.deviceToken) return '';
-      return String(cfg.baseUrl).replace(/\/+$/, '') + '/api/v1/media/instance-file'
-        + '?instanceId=' + encodeURIComponent(cfg.instanceId)
-        + '&path=' + encodeURIComponent(containerPath)
-        + '&access_token=' + encodeURIComponent(cfg.deviceToken);
+      return mediaInstanceFileUrl(cfg.baseUrl, cfg.instanceId, cfg.deviceToken, containerPath);
     },
 
     _videoKey: function (m, pi) {
@@ -3683,21 +3686,12 @@ export default {
       if (local) { this.openVideoViewer(local); return; }
       var url = this.videoSourceUrl(p);
       if (!url) { this.toast('这个视频拿不到可播放的地址'); return; }
-      if (this.videoLocalLoading && this.videoLocalLoading[key]) { this.toast('正在下载视频…'); return; }
-      var self = this;
-      if (!this.videoLocalLoading) this.videoLocalLoading = {};
-      if (typeof this.$set === 'function') this.$set(this.videoLocalLoading, key, true);
-      else this.videoLocalLoading[key] = true;
-      this.toast('正在下载视频…');
-      var videoPath = this._videoCachePath(key);
-      this.fetchToFile(url, videoPath, function (ok) {
-        self._setImgState('videoLocalLoading', key, false);
-        if (!ok) { self.toast('视频下载失败'); return; }
-        self._setImgState('videoLocal', key, videoPath);
-        // 还没有封面时，用刚下好的视频抽一帧
-        if (!(self.videoThumbLocal && self.videoThumbLocal[key])) self._extractVideoCover(key, videoPath);
-        self.openVideoViewer(videoPath);
-      });
+      // 2026-09-24 主人要求「视频要以秒级速度打开」：**不再先把整包下完再播**。
+      // video.vue 的 preparePlaybackPath() 会把非本地路径交给原生 Video.getProxyUrl()
+      // 做本地代理，播放器边下边播 —— 20MB 的 mp4 以前要等整包（十几秒甚至几分钟），
+      // 现在点开 1 秒级出画面。本地已有缓存时仍优先用本地，避免白耗流量。
+      this._suppressMsgMenuUntil = Date.now() + 500;
+      this.openVideoViewer(url);
     },
 
     // 通用「下载到本地文件」，独立于文件下载的界面状态机
@@ -4103,8 +4097,10 @@ export default {
 
 .msg-image { width: 160px; height: 160px; border-radius: 8px; margin-top: 6px; margin-bottom: 6px; background-color: #23262c; }
 .msg-meme { width: 108px; height: 108px; border-radius: 10px; margin-top: 6px; margin-bottom: 6px; background-color: #23262c; }
-.msg-image-failed { justify-content: center; align-items: center; background-color: #2b2f36; border-width: 1px; border-color: #3a3f47; border-style: dashed; }
+.msg-image-failed { justify-content: center; align-items: center; flex-direction: column; background-color: #2b2f36; border-width: 1px; border-color: #3a3f47; border-style: dashed; }
 .msg-image-failed-txt { color: #9aa1ab; font-size: 11px; text-align: center; padding-left: 8px; padding-right: 8px; }
+.msg-image-retry-btn { margin-top: 6px; height: 26px; padding-left: 12px; padding-right: 12px; border-radius: 13px; background-color: #3a4048; justify-content: center; align-items: center; }
+.msg-image-retry-txt { color: #e8eaed; font-size: 12px; }
 .msg-time { color: #818791; font-size: 11px; margin-top: 4px; }
 .msg-time-separator { flex-direction: row; align-items: center; justify-content: center; margin-top: 12px; margin-bottom: 12px; }
 .msg-time-separator-text { color: #8c929c; font-size: 11px; background-color: transparent; }

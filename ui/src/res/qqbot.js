@@ -32,6 +32,9 @@ import {
   mediaDownscaleTempPath,
   mediaThumbPath,
   MEDIA_THUMB_WIDTH,
+  isContainerMediaPath,
+  mediaInstanceFileUrl,
+  pickNapcatMediaSource,
   mediaDownscaleFilter,
   mediaDownscaleScanCommand,
   mediaJunkScanCommand,
@@ -234,6 +237,10 @@ function qqCreateMediaPart(type, data) {
   var src = qqSafeMediaUrl(rawSrc);
   if (!src && !containerPath) return { type: 'text', text: type === 'video' ? '[视频]' : type === 'record' ? '[语音]' : '[图片]' };
   var result = { type: type, src: src };
+  // 2026-09-24：留住 NapCat 的 file 标识 —— 直链过期后要靠它调 get_image 取一次新地址。
+  var qqFileId = qqString(qqFirstValue(raw, ['file']));
+  if (qqFileId) result.file = qqFileId;
+
   // 容器路径单独留一份：src 保持空，播放/下载时由控制面转发成 https。
   if (containerPath) result.containerPath = containerPath;
   if (type === 'record') {
@@ -982,6 +989,9 @@ export const qqbotMixin = {
       // 1.2MP ≈ 4.6MB 位图，一屏 20~30 张就是 90~140MB（进程 VmRSS 实测 656MB）。
       // 缩略图解码后约 0.16MP ≈ 0.55MB，内存与解码时间都降一个数量级。
       imgThumb: {},
+      // 直链过期后从 NapCat 取到的新地址（2026-09-24「过期 rkey 取新链接」）：
+      // { [msgId#partIndex]: 设备可访问的 https }。只在下载时读取，不参与渲染。
+      mediaFreshUrl: {},
       // 长句折叠：{ [msgId#partIndex]: true 表示已展开 }
       textExpanded: {},
       // 跳号对账：「部分消息可能未同步，下拉重试」
@@ -3491,6 +3501,11 @@ export const qqbotMixin = {
         }
         return;
       }
+      if (echo.indexOf('media_url_') === 0) {
+        // 媒体地址换取结果（2026-09-24 过期 rkey 取新链接：get_image 等）
+        this.handleMediaUrlResult(data);
+        return;
+      }
       if (echo.indexOf('add_req_') === 0) {
         // 加好友 / 加群 请求回包（NapCat 扩展动作）
         if (typeof this.handleAddRequestResult === 'function') {
@@ -4263,6 +4278,10 @@ export const qqbotMixin = {
       var self = this;
       var key = this._imgKey(message, partIndex, scope);
       var src = String((part && part.src) || '');
+      // 直链过期换到的新地址优先（2026-09-24）：它经控制面转发，不会过期。
+      var fresh = String((this.mediaFreshUrl && this.mediaFreshUrl[key]) || '');
+      if (fresh) src = fresh;
+
       var released = false;
       var release = function () {
         if (released) return;
@@ -4645,15 +4664,89 @@ export const qqbotMixin = {
     },
 
     retryImage: function (part, message, partIndex, scope) {
+      var self = this;
       var key = this._imgKey(message, partIndex, scope);
       this._setImgState('imgFailed', key, false);
       this._setImgState('imgRetry', key, (Number(this.imgRetry && this.imgRetry[key]) || 0) + 1);
-      // 点一下也重新排一次本地缓存（直链过期时本地缓存才是出路）
-      if (this.imgLoading && !this.imgLoading[key]) {
-        this.imgLoading[key] = true;
-        var self = this;
-        setTimeout(function () { self._downloadImageToCache(part, message, partIndex, scope); }, 0);
+      // 先把坏缓存删掉：过期 rkey 落下的 70 字节报文会被"复用分支"当成已有缓存反复探测
+      var local = this.imageLocalPath(message, partIndex, scope);
+      if (local) this.removeMediaFile(local);
+      // 2026-09-24（主人：「过期 rkey 在下载失败时向 NapCat 取一次新链接」）：
+      // 点一下先用 get_image 换一次**不过期**的地址（NapCat 容器内文件 → 控制面 instance-file
+      // 转发成 https），拿到就用新地址下载；拿不到才退回原来的直链重试。
+      this.refreshImageUrl(part, message, partIndex, scope, function (fresh) {
+        if (fresh) {
+          if (!self.mediaFreshUrl) self.mediaFreshUrl = {};
+          self.mediaFreshUrl[key] = fresh;
+        }
+        if (self.imgLoading && !self.imgLoading[key]) {
+          self.imgLoading[key] = true;
+          setTimeout(function () { self._downloadImageToCache(part, message, partIndex, scope); }, 0);
+        }
+      });
+    },
+
+    // 发一个 NapCat 动作并等回包：回包由 handleEcho 按 'media_url_' 前缀分发到这里。
+    // 超时/发不出去都回调 null，调用方按"没换到"处理，绝不假装成功。
+    requestNapCatAction: function (action, params, cb, timeoutMs) {
+      var self = this;
+      var echo = 'media_url_' + (++this.echoCounter);
+      var waiters = this._napcatWaiters || (this._napcatWaiters = {});
+      var done = typeof cb === 'function' ? cb : function () {};
+      var finished = false;
+      var finish = function (data) {
+        if (finished) return;
+        finished = true;
+        if (waiters[echo] && waiters[echo].timer) clearTimeout(waiters[echo].timer);
+        delete waiters[echo];
+        done(data);
+      };
+      waiters[echo] = { finish: finish };
+      waiters[echo].timer = setTimeout(function () { finish(null); }, Math.max(1000, Number(timeoutMs) || 8000));
+      var sent = false;
+      try { sent = this.wsSendRaw({ action: action, params: params || {}, echo: echo }); } catch (e) { sent = false; }
+      if (sent !== true) {
+        if (typeof this._syncDiag === 'function') this._syncDiag('media_url_unsent', { action: String(action) });
+        finish(null);
       }
+      return sent === true;
+    },
+
+    handleMediaUrlResult: function (data) {
+      var echo = String((data && data.echo) || '');
+      var waiters = this._napcatWaiters || {};
+      if (waiters[echo]) waiters[echo].finish(data);
+    },
+
+    // 图片直链过期 → 向 NapCat 换一次新地址。取不到返回空串（调用方保持原状）。
+    refreshImageUrl: function (part, message, partIndex, scope, cb) {
+      var self = this;
+      var file = String((part && part.file) || '').trim();
+      if (!file) { if (cb) cb(''); return false; }
+      return this.requestNapCatAction('get_image', { file: file }, function (data) {
+        var fresh = self.resolveNapcatMediaUrl(data);
+        if (typeof self._syncDiag === 'function') {
+          self._syncDiag(fresh ? 'image_url_refreshed' : 'image_url_refresh_empty', {});
+        }
+        if (cb) cb(fresh);
+      }, 8000);
+    },
+
+    // 把 get_image / get_record / get_file 的回包解析成设备可访问的 https：
+    //   回包给的是现成直链 → 直接用；给的是容器内路径 → 经控制面 instance-file 转发。
+    resolveNapcatMediaUrl: function (data) {
+      var picked = pickNapcatMediaSource(data);
+      if (picked.kind === 'url') return picked.value;
+      if (picked.kind === 'path') return this.instanceFileUrlFor(picked.value);
+      return '';
+    },
+
+    // 容器内路径 → 控制面 https（带设备凭据、支持 Range）。缺配置就返回空串。
+    instanceFileUrlFor: function (containerPath) {
+      if (!isContainerMediaPath(containerPath)) return '';
+      var cfg = typeof this.connectionConfigSafe === 'function' ? this.connectionConfigSafe() : null;
+      if (!cfg || !cfg.baseUrl || !cfg.instanceId || !cfg.deviceToken) return '';
+      return mediaInstanceFileUrl(cfg.baseUrl, cfg.instanceId, cfg.deviceToken, containerPath);
     },
 
     // ===== 阶段 5 D1/D2：会话与群工具 =====
