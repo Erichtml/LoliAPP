@@ -1237,6 +1237,9 @@ export default {
       self.recordQQPayload('boot', 'app', { status: 'ready', elapsed: Date.now() - bootT0 });
       // 初始化完成 → 排队淡出启动罩子（罩子至少展示 900ms）
       self.queueCoverReveal(bootT0);
+      // 存量清扫：把缓存里几十张 MB 级大图后台挨个换成屏宽显示副本。
+      // 被动降采样只在图片被渲染时才发生，主人会一张张撞上「第一次打开就卡」。
+      if (typeof self._startMediaDownscaleSweep === 'function') self._startMediaDownscaleSweep();
     }, 500);
   },
   onHide: function () {
@@ -1258,6 +1261,9 @@ export default {
   beforeDestroy: function () {
     if (this._coverRevealTimer) { clearTimeout(this._coverRevealTimer); this._coverRevealTimer = null; }
     if (this._ownConnTimer) { clearTimeout(this._ownConnTimer); this._ownConnTimer = null; }
+    // 存量大图清扫要停：页面没了还在跑 ffmpeg 会白烧 CPU
+    this._mediaSweepStop = true;
+    if (this._mediaSweepTimer) { clearTimeout(this._mediaSweepTimer); this._mediaSweepTimer = null; }
     if (this._audioStateTimer) {
       clearInterval(this._audioStateTimer);
       this._audioStateTimer = null;

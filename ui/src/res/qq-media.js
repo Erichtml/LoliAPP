@@ -108,6 +108,53 @@ export function mediaDownscaleFilter(maxWidth) {
   return 'scale=min(' + (width > 0 ? width : 936) + '\\,iw):-2';
 }
 
+// 单次会话最多批量转换多少张（存量清扫有上限，别把笔占满）。
+// 真机实测：一张 12.6MP 图 852ms、间隔 1.5s → 约 36% 占空比，一次会话扫完 100+ 张可接受。
+export const MEDIA_DOWNSCALE_SWEEP_MAX = 120;
+
+// 只处理这几种图片后缀：视频（qqbot-media 里有 20MB 的 mp4）不能按图片降采样。
+// 实际落盘一律是 .jpg（qqbot.js 的 mediaCacheFileName(key, src, '.jpg')）。
+export const MEDIA_IMAGE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp'];
+
+// 扫描命令：列出「够大、且不是 .orig 原图」的 jpg。
+// 2026-09-24：被动降采样只在图片被渲染时才发生，存量里几十张 MB 级大图永远轮不到 ——
+// 主人仍会一张张撞上"第一次打开就卡"。这个扫描让后台可以主动把它们挨个换掉。
+//
+// 真机教训：第一版用 `for f in "$D"/*; do case ... in *.jpg|*.png) ...` 这种一行多语法，
+// 单独 sh 跑没问题，但经宿主 shell.exec 传入时语法被噎住（`unexpected "("`），
+// 结果静默返回空 → 清扫一次都没跑，且没有任何诊断。这里改成 find，只用最朴素的谓词。
+export function mediaDownscaleScanCommand(dir, minBytes) {
+  const base = String(dir == null ? '' : dir).replace(/\/+$/, '');
+  const kib = Math.max(1, Math.ceil((Number(minBytes) || MEDIA_DOWNSCALE_MIN_BYTES) / 1024));
+  return "find '" + base + "' -maxdepth 1 -type f -name '*.jpg' -size +" + kib
+    + "k ! -name '*.orig.jpg' -print 2>/dev/null";
+}
+
+// 解析扫描输出：绝对路径、不含空格、不是 .orig 原图的都算候选（按出现顺序，去重）
+export function parseMediaDownscaleCandidates(raw) {
+  const text = (raw && typeof raw === 'object' && typeof raw.output === 'string')
+    ? raw.output : (typeof raw === 'string' ? raw : '');
+  const lines = String(text).replace(/\r/g, '').split('\n');
+  const out = [];
+  const seen = {};
+  for (let i = 0; i < lines.length && out.length < 50; i += 1) {
+    const line = lines[i].trim();
+    if (line.charAt(0) !== '/') continue;
+    if (line.indexOf(' ') >= 0) continue;
+    if (/\.orig\./.test(line)) continue;
+    if (seen[line]) continue;
+    seen[line] = 1;
+    out.push(line);
+  }
+  return out;
+}
+
+// 只要第一个候选（旧调用点用）
+export function parseMediaDownscaleCandidate(raw) {
+  const list = parseMediaDownscaleCandidates(raw);
+  return list.length ? list[0] : '';
+}
+
 // 缓存文件名：消息键只保留可辨认字符，后缀按来源 URL 推断（只允许常见图片扩展名）。
 export function mediaCacheFileName(stateKey, src, fallbackExt) {
   const base = String(stateKey || 'media').replace(/[^A-Za-z0-9]/g, '_');

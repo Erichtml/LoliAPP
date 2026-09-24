@@ -30,7 +30,11 @@ import {
   mediaFileLooksUsable,
   mediaOriginalSiblingPath,
   mediaDownscaleFilter,
+  mediaDownscaleScanCommand,
+  parseMediaDownscaleCandidate,
+  parseMediaDownscaleCandidates,
   MEDIA_DOWNSCALE_MIN_BYTES,
+  MEDIA_DOWNSCALE_SWEEP_MAX,
 } from './qq-media.js';
 import {
   atDisplayName,
@@ -4234,59 +4238,161 @@ export const qqbotMixin = {
     // 原图改名 <名>.orig.<ext> 保留（保存到相册时优先用原图）。ffmpeg 在后台跑，
     // 期间**不渲染原图**（渲染原图正是卡的原因），完成后切到显示副本；失败则退回原图。
     // 真机实测：3072×4096 / 12.6MB 的 JPEG → 936×1248 / 222KB，耗时 852ms。
+    //
+    // 2026-09-24 修正（主人「有图片还是卡」）：判断"有没有降过"必须用**无缓存**的
+    // mediaFileProbe。fileExistsOnDevice 是永不失效的缓存，曾导致两种错判：
+    // ① 显示副本丢失（上次 ffmpeg 被打断）时误以为降过 → 直接渲染一个不存在的路径（坏图）；
+    // ② 反过来会把已经降好的副本再降一次，把真原图覆盖成"缩略图的缩略图"。
     _useMediaDisplayFile: function (key, savePath, size) {
       var self = this;
       var usable = function (path) {
         var probe = self.mediaFileProbe(path);
-        return probe && mediaFileLooksUsable(probe.size, probe.head);
+        return !!(probe && mediaFileLooksUsable(probe.size, probe.head));
       };
-      if (!(Number(size) >= MEDIA_DOWNSCALE_MIN_BYTES)
-        || !this.shell || typeof this.shell.exec !== 'function') {
-        this._setImgState('imgLocal', key, savePath);
-        setTimeout(function () { self.scrollToBottom(); }, 0);
-        return;
-      }
-      var maxWidth = Math.max(320, Math.floor(Number(this.screenWidth) || 936));
       var origPath = mediaOriginalSiblingPath(savePath);
-      // 已经有 .orig 兄弟文件 → savePath 本身就是降采样后的显示副本（269KB 这类大小仍会
-      // 超过阈值）：直接渲染，绝不能再降一次 —— 否则会把真原图覆盖成"缩略图的缩略图"。
-      if (typeof this.fileExistsOnDevice === 'function' && this.fileExistsOnDevice(origPath)) {
-        this._setImgState('imgLocal', key, savePath);
+      var origProbe = this.mediaFileProbe(origPath);
+      var hasOrig = !!(origProbe && mediaFileLooksUsable(origProbe.size, origProbe.head));
+      var show = function (path) {
+        self._setImgState('imgLocal', key, path);
         setTimeout(function () { self.scrollToBottom(); }, 0);
-        return;
+      };
+
+      // ① 显示副本与原图都在 → 已经降过，直接用（绝不再降一次）
+      if (hasOrig && usable(savePath)) { show(savePath); return; }
+      // ② 没有 shell：不处理，有什么用什么
+      if (!this.shell || typeof this.shell.exec !== 'function') { show(hasOrig ? origPath : savePath); return; }
+      // ③ 从未处理过的小图：不动
+      if (!hasOrig && !(Number(size) >= MEDIA_DOWNSCALE_MIN_BYTES)) { show(savePath); return; }
+      // ④ 需要降采样；hasOrig 为真表示显示副本丢了/坏了 → 从原图重做
+      this._downscaleMediaFile(savePath, hasOrig, function (ok) {
+        if (!ok) self._syncDiag('image_downscale_failed', { size: Number(size) || 0 });
+        show(ok ? savePath : origPath);
+      });
+    },
+
+    // 真正干活的：把 displayPath 换成「.orig 原图 + 屏宽显示副本」。done(ok) 回调。
+    // origAlreadyMoved=true 表示原图已在 .orig（重做场景），不再 mv。
+    // 同一路径可能被"渲染时的被动降采样"和"存量清扫"同时点到：同一时刻只允许一个进程写
+    // 那个输出文件（两个 ffmpeg 同时 -y 写同一个文件会得到交错损坏的 JPEG），后到的只等结果。
+    _downscaleMediaFile: function (displayPath, origAlreadyMoved, done) {
+      var self = this;
+      var path = String(displayPath || '');
+      var finish = typeof done === 'function' ? done : function () {};
+      if (!path || !this.shell || typeof this.shell.exec !== 'function') { finish(false); return; }
+      var origPath = mediaOriginalSiblingPath(path);
+      var usable = function (p) {
+        var probe = self.mediaFileProbe(p);
+        return !!(probe && mediaFileLooksUsable(probe.size, probe.head));
+      };
+      var busy = this._downscaleBusy || (this._downscaleBusy = {});
+      if (!busy[path]) {
+        busy[path] = 1;
+        var maxWidth = Math.max(320, Math.floor(Number(this.screenWidth) || 936));
+        var quote = typeof this.quoteShellSingle === 'function'
+          ? this.quoteShellSingle.bind(this)
+          : function (v) { return '"' + String(v).replace(/"/g, '\\"') + '"'; };
+        try {
+          if (!origAlreadyMoved) {
+            // 原图先挪到 .orig（覆盖旧的），再后台跑 ffmpeg 产出显示副本
+            this.shell.exec('mv -f ' + quote(path) + ' ' + quote(origPath));
+          }
+          var cmd = 'ffmpeg -y -loglevel quiet -i ' + quote(origPath)
+            + " -vf '" + mediaDownscaleFilter(maxWidth) + "' -q:v 3 " + quote(path)
+            + ' >/dev/null 2>&1 &';
+          this.shell.exec("sh -c '" + cmd.replace(/'/g, "'\\''") + "'");
+        } catch (e) {
+          delete busy[path];
+          this._syncDiag('image_downscale_throw', { reason: String((e && e.message) || e) });
+          finish(false);
+          return;
+        }
       }
-      var quote = typeof this.quoteShellSingle === 'function'
-        ? this.quoteShellSingle.bind(this)
-        : function (v) { return '"' + String(v).replace(/"/g, '\\"') + '"'; };
-      try {
-        // 原图先挪到 .orig（覆盖旧的），再后台跑 ffmpeg 产出显示副本
-        this.shell.exec('mv -f ' + quote(savePath) + ' ' + quote(origPath));
-        var cmd = 'ffmpeg -y -loglevel quiet -i ' + quote(origPath)
-          + " -vf '" + mediaDownscaleFilter(maxWidth) + "' -q:v 3 " + quote(savePath)
-          + ' >/dev/null 2>&1 &';
-        this.shell.exec("sh -c '" + cmd.replace(/'/g, "'\\''") + "'");
-      } catch (e) {
-        this._setImgState('imgLocal', key, origPath);
-        this._syncDiag('image_downscale_throw', { reason: String((e && e.message) || e) });
-        return;
-      }
-      // 轮询等显示副本就绪（最多 ~12 秒）；就绪前不把原图塞进渲染
+      // 轮询等显示副本就绪（最多 ~12 秒）；等待者与发起者走同一条路径
       var ticks = 0;
       var timer = setInterval(function () {
         ticks += 1;
-        if (usable(savePath)) {
+        if (usable(path)) {
           clearInterval(timer);
-          self._setImgState('imgLocal', key, savePath);
-          setTimeout(function () { self.scrollToBottom(); }, 0);
+          delete busy[path];
+          finish(true);
           return;
         }
         if (ticks >= 48) {
           clearInterval(timer);
-          // ffmpeg 不可用/失败：退回原图，至少能看
-          self._setImgState('imgLocal', key, origPath);
-          self._syncDiag('image_downscale_failed', { size: Number(size) || 0 });
+          delete busy[path];
+          finish(false);
         }
       }, 250);
+    },
+
+    // 存量清扫：把缓存里所有「够大且没换过」的图片挨个换成显示副本。
+    // 被动降采样只在图片被渲染时才发生，几十张 MB 级存量永远轮不到，主人就会一张张撞上
+    // 「第一次打开就卡」。这里后台串行做（一次一张、间隔 1.5 秒、单会话上限 40 张）。
+    _startMediaDownscaleSweep: function () {
+      var self = this;
+      if (this._mediaSweepRunning || this._mediaSweepStop) return;
+      if (!this.shell || typeof this.shell.exec !== 'function') return;
+      var now = Date.now();
+      if (this._mediaSweepAt && (now - this._mediaSweepAt) < 300000) return;
+      this._mediaSweepAt = now;
+      this._mediaSweepRunning = true;
+      var converted = 0;
+      var finish = function () { self._mediaSweepRunning = false; };
+      this._syncDiag('media_sweep_start', {});
+      var step = function () {
+        if (self._mediaSweepStop || converted >= MEDIA_DOWNSCALE_SWEEP_MAX) { finish(); return; }
+        var next = self._nextMediaDownscaleCandidate();
+        // null = 本轮探测额度用完（列表里前面那些多是已降过的），下一轮接着查；
+        // '' = 整张列表走完，确实没有待处理的了 —— 只有这种情况才能收工。
+        if (next === null) { self._mediaSweepTimer = setTimeout(step, 800); return; }
+        if (!next) {
+          // 扫到空也要留证据：第一版就是这里静默返回，导致"清扫一次没跑"查不出来
+          self._syncDiag('media_sweep_none', { converted: converted });
+          finish();
+          return;
+        }
+        self._downscaleMediaFile(next, false, function (ok) {
+          if (ok) converted += 1;
+          self._syncDiag('media_sweep_item', { name: String(next).split('/').pop(), ok: ok ? 1 : 0 });
+          self._mediaSweepTimer = setTimeout(step, 1500);
+        });
+      };
+      // 进聊天页后先让首屏稳定下来再开始扫
+      this._mediaSweepTimer = setTimeout(step, 2500);
+    },
+
+    // 取下一个待处理的大图：扫描结果里跳过 .orig 原图、跳过已降过（有 .orig 兄弟）的。
+    // 返回值：路径 = 找到；'' = 整张列表都查完，没有待处理；null = 本轮探测额度用完，下轮继续。
+    // 真机教训：最初只探测前 3 个就收工，而 find 开头那批大多是已降过的显示副本，
+    // 于是清扫一轮就 `media_sweep_none` 退出，后面几十张真原图永远排不到。
+    _nextMediaDownscaleCandidate: function () {
+      var list = [];
+      try {
+        list = parseMediaDownscaleCandidates(
+          this.shell.exec(mediaDownscaleScanCommand(MEDIA_CACHE_DIR, MEDIA_DOWNSCALE_MIN_BYTES))
+        );
+      } catch (e) {
+        this._syncDiag('media_sweep_scan_throw', { reason: String((e && e.message) || e) });
+        return '';
+      }
+      var skip = this._mediaSweepSkip || (this._mediaSweepSkip = {});
+      var probed = 0;
+      for (var i = 0; i < list.length; i += 1) {
+        var path = list[i];
+        if (skip[path]) continue;
+        if (probed >= 15) return null;
+        probed += 1;
+        var probe = this.mediaFileProbe(path);
+        if (!(probe && mediaFileLooksUsable(probe.size, probe.head))) { skip[path] = 1; continue; }
+        var origProbe = this.mediaFileProbe(mediaOriginalSiblingPath(path));
+        if (origProbe && mediaFileLooksUsable(origProbe.size, origProbe.head)) {
+          // 已经降过了（显示副本本身也可能 >256KB，所以不能只靠 find 的大小过滤）
+          skip[path] = 1;
+          continue;
+        }
+        return path;
+      }
+      return '';
     },
 
     // 读落盘产物的「字节数 + 前 8 字节十六进制」。宿主没有文件读取接口，
