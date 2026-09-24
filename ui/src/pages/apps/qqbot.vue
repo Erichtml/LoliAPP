@@ -200,13 +200,13 @@
                       <text :class="['msg-text', m.isSelf ? 'msg-text-self' : 'msg-text-other']" :style="textClampStyleOf(p, m, pi)" @longpress.stop="openMessageMenu($event, m)">{{ displayTextOf(p, m, pi) }}</text>
                     </template>
                     <template v-if="p.type === 'image'">
-                      <image v-if="!isImageFailed(m, pi)" class="msg-image" :src="displayImageSrc(p, m, pi)" resize="cover" @load="onMsgImageLoaded(p, m, pi)" @error="onMsgImageError(p, m, pi)" @click="openImageViewer(displayImageSrc(p, m, pi), p, m, pi)" @longpress.stop="openMessageMenu($event, m)"></image>
+                      <image v-if="!isImageFailed(m, pi)" class="msg-image" :src="imageThumbSrc(p, m, pi)" resize="cover" @load="onMsgImageLoaded(p, m, pi)" @error="onMsgImageError(p, m, pi)" @click="openImageViewer(imageViewerSrc(p, m, pi), p, m, pi)" @longpress.stop="openMessageMenu($event, m)"></image>
                       <div v-else class="msg-image msg-image-failed" @click="retryImage(p, m, pi)" @longpress.stop="openMessageMenu($event, m)">
                         <text class="msg-image-failed-txt">{{ imagePlaceholderText(m, pi) }}</text>
                       </div>
                     </template>
                     <template v-if="p.type === 'mface' && p.src">
-                      <image v-if="!isImageFailed(m, pi)" class="msg-meme" :src="displayImageSrc(p, m, pi)" resize="cover" @load="onMsgImageLoaded(p, m, pi)" @error="onMsgImageError(p, m, pi)" @click="openImageViewer(displayImageSrc(p, m, pi), p, m, pi)" @longpress.stop="openMessageMenu($event, m)"></image>
+                      <image v-if="!isImageFailed(m, pi)" class="msg-meme" :src="imageThumbSrc(p, m, pi)" resize="cover" @load="onMsgImageLoaded(p, m, pi)" @error="onMsgImageError(p, m, pi)" @click="openImageViewer(imageViewerSrc(p, m, pi), p, m, pi)" @longpress.stop="openMessageMenu($event, m)"></image>
                       <div v-else class="msg-meme msg-image-failed" @click="retryImage(p, m, pi)" @longpress.stop="openMessageMenu($event, m)">
                         <text class="msg-image-failed-txt">{{ imagePlaceholderText(m, pi) }}</text>
                       </div>
@@ -747,13 +747,13 @@
                 <text v-if="p.type === 'at'" class="msg-at-txt">@{{ p.name || getAtName(p.qq) }} </text>
                 <text v-if="p.type === 'text'" class="msg-text msg-text-other forward-item-text-part">{{ p.text }}</text>
                 <template v-if="p.type === 'image'">
-                  <image v-if="!isImageFailed(item, pi, 'fwd_' + index)" class="msg-image" :src="displayImageSrc(p, item, pi, 'fwd_' + index)" resize="cover" @error="onMsgImageError(p, item, pi, 'fwd_' + index)" @click="openImageViewer(displayImageSrc(p, item, pi, 'fwd_' + index))"></image>
+                  <image v-if="!isImageFailed(item, pi, 'fwd_' + index)" class="msg-image" :src="imageThumbSrc(p, item, pi, 'fwd_' + index)" resize="cover" @error="onMsgImageError(p, item, pi, 'fwd_' + index)" @click="openImageViewer(imageViewerSrc(p, item, pi, 'fwd_' + index))"></image>
                   <div v-else class="msg-image msg-image-failed" @click="retryImage(p, item, pi, 'fwd_' + index)">
                     <text class="msg-image-failed-txt">{{ imagePlaceholderText(item, pi, 'fwd_' + index) }}</text>
                   </div>
                 </template>
                 <template v-if="p.type === 'mface' && p.src">
-                  <image v-if="!isImageFailed(item, pi, 'fwd_' + index)" class="msg-meme" :src="displayImageSrc(p, item, pi, 'fwd_' + index)" resize="cover" @error="onMsgImageError(p, item, pi, 'fwd_' + index)" @click="openImageViewer(displayImageSrc(p, item, pi, 'fwd_' + index))"></image>
+                  <image v-if="!isImageFailed(item, pi, 'fwd_' + index)" class="msg-meme" :src="imageThumbSrc(p, item, pi, 'fwd_' + index)" resize="cover" @error="onMsgImageError(p, item, pi, 'fwd_' + index)" @click="openImageViewer(imageViewerSrc(p, item, pi, 'fwd_' + index))"></image>
                   <div v-else class="msg-meme msg-image-failed" @click="retryImage(p, item, pi, 'fwd_' + index)">
                     <text class="msg-image-failed-txt">{{ imagePlaceholderText(item, pi, 'fwd_' + index) }}</text>
                   </div>

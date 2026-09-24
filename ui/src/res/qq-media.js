@@ -112,6 +112,21 @@ export function mediaDownscaleFilter(maxWidth) {
 // 真机实测：一张 12.6MP 图 852ms、间隔 1.5s → 约 36% 占空比，一次会话扫完 100+ 张可接受。
 export const MEDIA_DOWNSCALE_SWEEP_MAX = 120;
 
+// 气泡缩略图宽度。气泡显示框是 160×160（表情 108×108），320 宽已经足够清晰（本机整屏才 936），
+// 解码后约 0.16MP ≈ 0.55MB —— 比 936 宽的显示副本（936×1248 ≈ 1.2MP ≈ 4.6MB）小一个数量级。
+// 2026-09-24 主人要求「让图片加载后不再占用资源」，这是最关键的一步。
+export const MEDIA_THUMB_WIDTH = 320;
+
+// m_1_0.jpg → m_1_0.thumb.jpg（没有扩展名时直接追加 .thumb）
+export function mediaThumbPath(displayPath) {
+  const text = String(displayPath == null ? '' : displayPath);
+  if (!text) return '';
+  const slash = text.lastIndexOf('/');
+  const dot = text.lastIndexOf('.');
+  if (dot <= slash) return text + '.thumb';
+  return text.slice(0, dot) + '.thumb' + text.slice(dot);
+}
+
 // 降采样期间的临时产物：m_1_0.jpg → m_1_0.down.jpg
 // 必须让**显示路径全程保持是一张有效图片**：真机踩过 —— 先把原图 mv 走、再让 ffmpeg 写回
 // 同一个路径时，正在显示的 <image> 在那一瞬间找不到文件就变成灰白空框，而 src 没变，
@@ -138,7 +153,7 @@ export const MEDIA_IMAGE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.gif', '.bmp', 
 export function mediaJunkScanCommand(dir) {
   const base = String(dir == null ? '' : dir).replace(/\/+$/, '');
   return "find '" + base + "' -maxdepth 1 -type f -name '*.jpg' -size -2k"
-    + " ! -name '*.orig.jpg' ! -name '*.down.jpg' -print 2>/dev/null";
+    + " ! -name '*.orig.jpg' ! -name '*.down.jpg' ! -name '*.thumb.jpg' -print 2>/dev/null";
 }
 
 // 扫描命令：列出「够大、且不是 .orig 原图 / .down 临时产物」的 jpg。
@@ -152,7 +167,7 @@ export function mediaDownscaleScanCommand(dir, minBytes) {
   const base = String(dir == null ? '' : dir).replace(/\/+$/, '');
   const kib = Math.max(1, Math.ceil((Number(minBytes) || MEDIA_DOWNSCALE_MIN_BYTES) / 1024));
   return "find '" + base + "' -maxdepth 1 -type f -name '*.jpg' -size +" + kib
-    + "k ! -name '*.orig.jpg' ! -name '*.down.jpg' -print 2>/dev/null";
+    + "k ! -name '*.orig.jpg' ! -name '*.down.jpg' ! -name '*.thumb.jpg' -print 2>/dev/null";
 }
 
 // 解析扫描输出：绝对路径、不含空格、不是 .orig 原图的都算候选（按出现顺序，去重）

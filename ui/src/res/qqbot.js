@@ -30,6 +30,8 @@ import {
   mediaFileLooksUsable,
   mediaOriginalSiblingPath,
   mediaDownscaleTempPath,
+  mediaThumbPath,
+  MEDIA_THUMB_WIDTH,
   mediaDownscaleFilter,
   mediaDownscaleScanCommand,
   mediaJunkScanCommand,
@@ -975,6 +977,11 @@ export const qqbotMixin = {
       // 图片容错状态：{ [msgId#partIndex]: 已重试次数 } / { ...: true 表示已放弃 }
       imgRetry: {},
       imgFailed: {},
+      // 气泡用的 320px 缩略图路径（2026-09-24「加载图片就卡、加载后一直占资源」修复）：
+      // 气泡显示框只有 160×160，此前却渲染 936 宽的显示副本 —— 一张 936×1248 解码后是
+      // 1.2MP ≈ 4.6MB 位图，一屏 20~30 张就是 90~140MB（进程 VmRSS 实测 656MB）。
+      // 缩略图解码后约 0.16MP ≈ 0.55MB，内存与解码时间都降一个数量级。
+      imgThumb: {},
       // 长句折叠：{ [msgId#partIndex]: true 表示已展开 }
       textExpanded: {},
       // 跳号对账：「部分消息可能未同步，下拉重试」
@@ -4148,6 +4155,80 @@ export const qqbotMixin = {
     imageLocalPath: function (message, partIndex, scope) {
       var key = this._imgKey(message, partIndex, scope);
       return String((this.imgLocal && this.imgLocal[key]) || '');
+    },
+
+    // 气泡实际渲染用的地址：**优先 320px 缩略图**，没有就先用显示副本，同时排一次懒生成。
+    // 2026-09-24 主人要求「让图片加载后不再占用资源」：气泡显示框只有 160×160，
+    // 却一直在解码 936 宽的显示副本（≈4.6MB 位图/张，一屏 20~30 张 = 90~140MB）。
+    // 缩略图解码后 ≈0.55MB，内存与解码时间都降一个数量级。
+    // 渲染期只读内存里的 imgThumb（不做 shell 探测），生成完成后 $set 回来触发一次重渲染换图。
+    imageThumbSrc: function (part, message, partIndex, scope) {
+      var key = this._imgKey(message, partIndex, scope);
+      var thumb = String((this.imgThumb && this.imgThumb[key]) || '');
+      if (thumb) return 'file://' + thumb;
+      var local = this.imageLocalPath(message, partIndex, scope);
+      if (local) this._ensureMediaThumb(key, local);
+      if (local) return 'file://' + local;
+      return this.displayImageSrc(part, message, partIndex, scope);
+    },
+
+    // 查看器用的地址：要的是**大图**（显示副本），没有才退回缩略图/远程。
+    imageViewerSrc: function (part, message, partIndex, scope) {
+      var local = this.imageLocalPath(message, partIndex, scope);
+      if (local) return 'file://' + local;
+      return this.displayImageSrc(part, message, partIndex, scope);
+    },
+
+    // 懒生成缩略图：已有就复用（一次 shell 探测），没有就后台 ffmpeg 生成。
+    // 源用显示副本（已是 ≤屏宽 的有效 jpg），不碰 .orig 原图。
+    _ensureMediaThumb: function (key, displayPath) {
+      var self = this;
+      var path = String(displayPath || '');
+      if (!path) return;
+      if (this.imgThumb && this.imgThumb[key]) return;
+      var busy = this._thumbBusy || (this._thumbBusy = {});
+      if (busy[key]) return;
+      if (!this.shell || typeof this.shell.exec !== 'function') return;
+      busy[key] = 1;
+      var thumbPath = mediaThumbPath(path);
+      var usable = function (p) {
+        var probe = self.mediaFileProbe(p);
+        return !!(probe && mediaFileLooksUsable(probe.size, probe.head));
+      };
+      var done = function (ok) {
+        delete busy[key];
+        if (ok) self._setImgState('imgThumb', key, thumbPath);
+      };
+      // 上一会话已经生成过：探测一次直接用，不再跑 ffmpeg
+      if (usable(thumbPath)) { done(true); return; }
+      var quote = typeof this.quoteShellSingle === 'function'
+        ? this.quoteShellSingle.bind(this)
+        : function (v) { return '"' + String(v).replace(/"/g, '\\"') + '"'; };
+      var tempPath = thumbPath + '.part';
+      try {
+        // -f mjpeg 必须有：临时产物以 .part 结尾，ffmpeg 无法从扩展名推断输出格式，
+        // 会直接报 "Unable to find a suitable output format"（真机实测：不加就一张都生成不了）。
+        var cmd = 'ffmpeg -y -loglevel quiet -i ' + quote(path)
+          + " -vf '" + mediaDownscaleFilter(MEDIA_THUMB_WIDTH) + "' -q:v 4 -f mjpeg " + quote(tempPath)
+          + ' && mv -f ' + quote(tempPath) + ' ' + quote(thumbPath)
+          + ' >/dev/null 2>&1 &';
+        this.shell.exec("sh -c '" + cmd.replace(/'/g, "'\\''") + "'");
+      } catch (e) {
+        delete busy[key];
+        this._syncDiag('image_thumb_throw', { reason: String((e && e.message) || e) });
+        return;
+      }
+      var ticks = 0;
+      var timer = setInterval(function () {
+        ticks += 1;
+        if (usable(thumbPath)) { clearInterval(timer); done(true); return; }
+        if (ticks >= 32) {
+          clearInterval(timer);
+          try { self.shell.exec('rm -f ' + quote(tempPath) + ' ' + quote(thumbPath)); } catch (e) {}
+          self._syncDiag('image_thumb_failed', {});
+          done(false);
+        }
+      }, 250);
     },
 
     displayImageSrc: function (part, message, partIndex, scope) {
