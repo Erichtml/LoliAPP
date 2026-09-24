@@ -1,4 +1,6 @@
 import { openKeyboard, pushDesktopNotification, clearDesktopNotifications } from './base.js';
+import { createDiagBuffer } from './qq-diag.js';
+import { createFollowCoalescer } from './qq-follow.js';
 import {
   QQBOT_MSG_HOT_SIZE,
   QQBOT_MSG_ARCHIVE_LOAD_PAGES,
@@ -806,18 +808,28 @@ function readQQBotChatNoticeEnabled(dbase, chatType, chatId) {
 }
 
 // 本地存储写放大诊断（模块级，前台/后台两个 mixin 都能用；最多 40 条）
+//
+// 2026-09-24 卡顿修复：诊断过去是「每条事件写一次存储」，而宿主写一个键就整份重写
+// preferences.json（真机实测 2.19MB / 每分钟 54 次整份重写）。现在先进内存环形缓冲，
+// 按 DIAG_FLUSH_MS 节流落盘（默认 60 秒一次），页面隐藏/销毁时立刻落盘 —— 真机读法
+// 与字段完全不变，但写放大从「每条事件」降到「每分钟一次」。
+const _qqDiag = createDiagBuffer({});
+
+// 诊断键直连宿主存储：不经过 legacy 回迁层。回迁对诊断没有意义，反而会把几周前的
+// 旧环合并回来、并触发一次回写。
+function diagTarget(db) {
+  return (db && db.__bixiaInner) || db || null;
+}
+
 function qqStoreDiag(db, stage, info) {
-  if (!db || typeof db.write !== 'function') return;
-  try {
-    var rec = { stage: String(stage || ''), ts: Date.now() };
-    if (info && typeof info === 'object') {
-      for (var k in info) { if (Object.prototype.hasOwnProperty.call(info, k)) rec[k] = info[k]; }
-    }
-    var list = readStored(db, 'ob_store_diag');
-    if (!Array.isArray(list)) list = [];
-    list.push(rec);
-    db.write('ob_store_diag', list.slice(-40));
-  } catch (e) {}
+  const target = diagTarget(db);
+  if (!target) return;
+  _qqDiag.pushStore(target, stage, info);
+}
+
+// 节流窗口未到也强制落盘（页面隐藏/销毁、或排查前手动 dump 时用）。
+function qqFlushDiag(db) {
+  return _qqDiag.flush(diagTarget(db));
 }
 
 function shouldPushQQBotNotice(dbase, chatType, chatId) {
@@ -1789,8 +1801,10 @@ export const qqbotMixin = {
     },
 
     getAvatarUrl: function (type, id) {
+      // 会话列表每行都要一张头像：显示框只有 40px，取 640px 是白付 20 多倍的解码成本
+      // （2026-09-24 卡顿修复，滚动时尤其明显）。s=140 在 3 倍屏下仍然清晰。
       if (type === 'group') return 'https://p.qlogo.cn/gh/' + id + '/' + id + '/640/';
-      return 'https://q1.qlogo.cn/g?b=qq&nk=' + id + '&s=640';
+      return 'https://q1.qlogo.cn/g?b=qq&nk=' + id + '&s=140';
     },
 
     isCurrent: function (c) {
@@ -2215,18 +2229,16 @@ export const qqbotMixin = {
     // ===== 增量消息同步（服务端 messageLog 游标补拉）=====
     // 专用诊断键：ob_sync_diag（最多 20 条）——真机上直接读这个键就能看到
     // 补拉请求有没有发出去、回包多大、耗时多久。
+    // 2026-09-24：与 ob_store_diag 一样先进内存缓冲、节流落盘（见 qq-diag.js 顶部说明）。
     _syncDiag: function (stage, info) {
-      if (!this.$qqDbase) return;
-      try {
-        var rec = { stage: String(stage || ''), ts: Date.now() };
-        if (info && typeof info === 'object') {
-          for (var k in info) { if (Object.prototype.hasOwnProperty.call(info, k)) rec[k] = info[k]; }
-        }
-        var list = this.$qqDbase.read('ob_sync_diag');
-        if (!Array.isArray(list)) list = [];
-        list.push(rec);
-        this.$qqDbase.write('ob_sync_diag', list.slice(-20));
-      } catch (e) {}
+      var db = diagTarget(this.$qqDbase);
+      if (!db) return;
+      _qqDiag.pushSync(db, stage, info);
+    },
+
+    // 把攒在内存里的诊断立刻写进存储（页面隐藏/销毁、排查前手动 dump 时调用）。
+    flushQQDiag: function () {
+      return qqFlushDiag(this.$qqDbase);
     },
 
     // 服务端把每条事件落进 messageLog 并打上 bixia_instance_seq；设备只记
@@ -4017,6 +4029,14 @@ export const qqbotMixin = {
     scrollToBottom: function (force) {
       var self = this;
       if (!self.currentChat || !self.messages || self.messages.length === 0) return;
+      // 非强制跟随（新消息 / 图片展开 / 缓存成功）在 150ms 窗口内合并成一次回底：
+      // 一屏几十张图各自触发一次的话，就是几十次 getComponentRect + 布局。
+      if (!self._followQueue) self._followQueue = createFollowCoalescer({});
+      self._followQueue.request(function () { self._runScrollToBottom(force === true); }, force === true);
+    },
+
+    _runScrollToBottom: function (force) {
+      var self = this;
       var run = function () {
         try {
           var anchor = self.$refs.msgBottomAnchor;
@@ -4093,32 +4113,56 @@ export const qqbotMixin = {
         if (this.imgLocal[key]) return withRetryToken(part.src, 0);
         this.imgLoading[key] = true;
         // 同时在下的图太多会拖慢低配设备：超过 3 张时错开一点再开始。
-        this._imgFetchActive = (this._imgFetchActive || 0) + 1;
+        // 计数由 _downloadImageToCache 负责 ++/--（旧实现只在排程时 ++、提前返回不 --，
+        // 计数只涨不落，最后每张图都被错开 1.2 秒）。
         var self = this;
-        var delay = this._imgFetchActive > 3 ? 1200 : 0;
+        var delay = (this._imgFetchActive || 0) > 3 ? 1200 : 0;
         setTimeout(function () { self._downloadImageToCache(part, message, partIndex, scope); }, delay);
       }
       return withRetryToken(part.src, this.imgRetry ? Number(this.imgRetry[key]) || 0 : 0);
     },
 
     // 把图片下载到设备本地，成功后 imgLocal[key] = 本地路径（响应式，会触发重渲染成 file://）
+    //
+    // 2026-09-24 卡顿修复（三处，真机取证见 qq-diag.js / qq-media.js 顶部）：
+    //   ① 先复用设备上已下好的缓存：文件名由 msgId#part 决定，同一张图只该下一次。
+    //      旧行为是每次渲染都重新下载（切会话还会清空内存缓存）→「图片加载很慢」。
+    //   ② `_imgFetchActive` 改成「进函数 ++ / 出函数 --」，所有返回路径统一释放。
+    //      旧实现提前返回时不释放，计数只涨不落，最后每张图都被 1.2s 错开。
+    //   ③ 缓存成功后只排一次跟随滚动（走合并器），不再每张图各排一条链路。
     _downloadImageToCache: function (part, message, partIndex, scope) {
       var self = this;
       var key = this._imgKey(message, partIndex, scope);
       var src = String((part && part.src) || '');
-      if (!src || (this.imgLocal && this.imgLocal[key])) { if (this.imgLoading) this.imgLoading[key] = false; return; }
+      var released = false;
+      var release = function () {
+        if (released) return;
+        released = true;
+        if (self.imgLoading) self.imgLoading[key] = false;
+        self._imgFetchActive = Math.max(0, (self._imgFetchActive || 1) - 1);
+      };
+      this._imgFetchActive = (this._imgFetchActive || 0) + 1;
+      if (!src || (this.imgLocal && this.imgLocal[key])) { release(); return; }
       if (!this.Fetch || typeof this.Fetch.downloadFile !== 'function') {
-        if (this.imgLoading) this.imgLoading[key] = false;
+        release();
         this._syncDiag('image_cache_unavailable', {});
         return;
       }
       this.ensureDir(MEDIA_CACHE_DIR);
       var savePath = MEDIA_CACHE_DIR + '/' + mediaCacheFileName(key, src, '.jpg');
+      // ① 复用已下好的文件；仍然验货（可能是上一版留下的 70 字节脏缓存）。
+      var cached = this.mediaFileProbe(savePath);
+      if (cached && mediaFileLooksUsable(cached.size, cached.head)) {
+        release();
+        this._setImgState('imgLocal', key, savePath);
+        this._setImgState('imgFailed', key, false);
+        return;
+      }
       var handle = null;
       try {
         handle = this.Fetch.downloadFile(this.normalizeDownloadUrl(src), savePath, { timeout: 60 });
       } catch (e) {
-        if (this.imgLoading) this.imgLoading[key] = false;
+        release();
         this._syncDiag('image_cache_throw', { reason: String((e && e.message) || e) });
         return;
       }
@@ -4138,8 +4182,7 @@ export const qqbotMixin = {
         } catch (e) { failed = true; }
         if (!done && !failed && ticks < 240) return;
         clearInterval(timer);
-        if (self.imgLoading) self.imgLoading[key] = false;
-        self._imgFetchActive = Math.max(0, (self._imgFetchActive || 1) - 1);
+        release();
         try { if (handle && typeof handle.destroy === 'function') handle.destroy(); } catch (e) {}
         if (done && !failed) {
           // 宿主只认「传输结束」，400 + JSON 错误报文（rkey 过期）也会走到这里，

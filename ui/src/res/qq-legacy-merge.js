@@ -69,6 +69,22 @@ function legacyEntryId(item) {
 }
 
 function mergeLegacyArray(current, legacy) {
+  var currentIds = Object.create(null);
+  for (var c = 0; c < current.length; c += 1) {
+    var curKey = legacyEntryId(current[c]);
+    if (curKey) currentIds[curKey] = true;
+  }
+  // 2026-09-24 卡顿修复：裸键已经把 acct_ 的条目全包含了（acct_ 是冻结的备份，这是稳态）
+  // 时，数据没有任何增量 —— 直接返回裸键原样。旧实现会把这些条目按 acct_ 的顺序重排，
+  // 于是「合并结果 ≠ 裸键」永远成立，**每读一次就回写一次整份存储**：真机实测每条消息
+  // 触发 3 次 legacy 回迁写回，整份 2.19MB 存储每分钟被重写 54 次。这里保持一致顺序，
+  // 让回迁真正幂等（写一次即收敛）。
+  var missingFromBare = false;
+  for (var m = 0; m < legacy.length; m += 1) {
+    var legacyId = legacyEntryId(legacy[m]);
+    if (!legacyId || !currentIds[legacyId]) { missingFromBare = true; break; }
+  }
+  if (!missingFromBare) return current;
   var legacyIds = Object.create(null);
   for (var i = 0; i < legacy.length; i += 1) {
     var id = legacyEntryId(legacy[i]);
@@ -142,8 +158,32 @@ export function readStoreWithLegacy(dbase, key, qqUin, onMigrate) {
 // 标记 __bixiaLegacyFallback 让重复安装幂等；__bixiaInner 保留原始句柄。
 export function createLegacyFallbackStore(dbase, qqUin, onMigrate) {
   if (!dbase || typeof dbase.read !== 'function' || typeof dbase.write !== 'function') return dbase;
+  // 本次会话已经处理过的键：acct_ 是**冻结备份、永不新写**，第一次处理（回迁成功或
+  // 确认没有增量）之后就没有再读再合并的意义。不记的话每次读都要再读一遍 acct_ 大值、
+  // 再跑一次深度合并 + JSON.stringify 比对 —— 真机上这是收消息时的 JS 热点。
+  // 回写失败时不记，下个窗口还会重试（保留「写失败不影响本次读取」的语义）。
+  var settled = Object.create(null);
+  function readWithLegacyMemo(key) {
+    var name = String(key == null ? '' : key);
+    var value = readStored(dbase, name);
+    if (settled[name]) return value;
+    var legacyKey = legacyAccountKey(name, qqUin);
+    if (!legacyKey) { settled[name] = true; return value; }
+    var legacy = readStored(dbase, legacyKey);
+    if (!hasStoredValue(legacy)) { settled[name] = true; return value; }
+    var merged = hasStoredValue(value) ? mergeLegacyValue(value, legacy) : legacy;
+    if (sameStoredValue(merged, value)) { settled[name] = true; return merged; }
+    try {
+      // 只做合并；不动、不删 legacyKey。
+      if (dbase.write(name, merged) !== false) {
+        settled[name] = true;
+        if (typeof onMigrate === 'function') onMigrate(name);
+      }
+    } catch (_) { /* 写回失败不影响本次读取，下次读会再试 */ }
+    return merged;
+  }
   var store = {
-    read: function (key) { return readStoreWithLegacy(dbase, key, qqUin, onMigrate); },
+    read: readWithLegacyMemo,
     // 写路径一律写裸键，永不新写 acct_* 键。
     write: function (key, value) { return dbase.write(String(key == null ? '' : key), value); },
   };

@@ -172,7 +172,9 @@
             </div>
             <div v-if="!m.isTip" :class="['msg-wrapper', m.isSelf ? 'msg-self' : 'msg-other', isMessageGroupContinuation(m, i) ? 'msg-group-continuation' : '', isMessageGroupContinuation(displayedMessages[i + 1], i + 1) ? 'msg-group-previous' : '']">
             <div class="msg-av-wrap" v-if="!m.isSelf" :class="isMessageGroupContinuation(m, i) ? 'msg-av-hidden' : ''" @click="openMemberCard(m)">
-              <image class="msg-av-img" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + m.senderId + '&s=640'"></image>
+              <!-- v-if 而不是 opacity:0：连续消息的头像不必再去下 640px 的图；
+                   s=140 已经远超 32px 显示框所需（原来 640 是 21 倍面积的解码）。 -->
+              <image v-if="!isMessageGroupContinuation(m, i)" class="msg-av-img" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + m.senderId + '&s=140'"></image>
             </div>
             <div :class="['msg-content', m.isSelf ? 'msg-content-self' : 'msg-content-other']">
               <div class="msg-sender-row" v-if="!m.isSelf && currentChat.type === 'group' && !isMessageGroupContinuation(m, i)">
@@ -539,7 +541,7 @@
         </div>
         <scroller class="member-list-scroll">
           <div v-for="u in memberRows" :key="'mem_' + u.user_id" class="member-row" @click="openMemberCardByUser(u)">
-            <image class="member-av" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + u.user_id + '&s=640'"></image>
+            <image class="member-av" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + u.user_id + '&s=140'"></image>
             <div class="member-main">
               <text class="member-name">{{ u.card || u.nickname || u.user_id }}</text>
               <text class="member-sub">{{ u.user_id + (u.title ? ' · ' + u.title : '') }}</text>
@@ -1237,6 +1239,10 @@ export default {
       self.queueCoverReveal(bootT0);
     }, 500);
   },
+  onHide: function () {
+    // 诊断是「内存缓冲 + 节流落盘」：离开页面时立刻落盘，保证真机上随时读得到证据。
+    if (typeof this.flushQQDiag === 'function') this.flushQQDiag();
+  },
   onShow: function () {
     // 兜底：回到页面时罩子还在（任何原因卡住）立即拆除，绝不让它拦点击
     if (this.showCover) { this.showCover = false; }
@@ -1265,6 +1271,8 @@ export default {
     this.cancelCustomFaceRequest();
     // 阶段 5 D6：退出页面释放会话级图片/文本缓存，别把整棵聊天数据留在内存里
     if (typeof this.releaseChatResources === 'function') this.releaseChatResources();
+    // 诊断是内存缓冲：销毁前落盘一次，不让最后的证据随页面一起消失。
+    if (typeof this.flushQQDiag === 'function') this.flushQQDiag();
   },
 
   methods: {
