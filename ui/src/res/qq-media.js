@@ -135,6 +135,26 @@ export function mediaInstanceFileUrl(baseUrl, instanceId, deviceToken, container
     + (token ? '&access_token=' + encodeURIComponent(token) : '');
 }
 
+// 取一个能交给 NapCat get_image 的 file 标识（2026-09-24）：
+//   ① 新消息的段里直接带 file/file_id → 直接用；
+//   ② 老消息只存了直链，但 QQ 的地址本身就带 `fileid=`（例如
+//      https://multimedia.nt.qq.com.cn/download?appid=1407&fileid=EhT...）→ 从这里取；
+//   ③ 都不行就退回 URL 里的文件名。
+// 没有它就没法向 NapCat 换新地址（老消息因此一直"重试也修不好"）。
+export function pickMediaFileId(part) {
+  const p = part && typeof part === 'object' ? part : {};
+  const direct = String(p.file || p.fileId || p.file_id || '').trim();
+  if (direct) return direct;
+  const src = String(p.src || '').trim();
+  if (!src) return '';
+  const m = /[?&](?:fileid|file_id|file)=(.*?)(?:&|#|$)/i.exec(src);
+  if (m && m[1]) {
+    try { return decodeURIComponent(m[1]).trim(); } catch (_) { return String(m[1]).trim(); }
+  }
+  const base = src.split(/[?#]/)[0].split('/').pop() || '';
+  return /\./.test(base) ? base : '';
+}
+
 // 从 get_image / get_record / get_file 的回包里挑出一个可用地址：
 //   data.url 是现成直链时直接返回；data.file / data.path 是 NapCat 容器内路径时交给调用方转发。
 export function pickNapcatMediaSource(response) {

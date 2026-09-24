@@ -35,6 +35,7 @@ import {
   isContainerMediaPath,
   mediaInstanceFileUrl,
   pickNapcatMediaSource,
+  pickMediaFileId,
   mediaDownscaleFilter,
   mediaDownscaleScanCommand,
   mediaJunkScanCommand,
@@ -4148,6 +4149,7 @@ export const qqbotMixin = {
     onMsgImageLoaded: function (part, message, partIndex, scope) {
       var key = this._imgKey(message, partIndex, scope);
       if (this.imgLoading) this.imgLoading[key] = false;
+      this.clearImageWatch(key);
       this.scrollToBottom();
     },
 
@@ -4182,9 +4184,43 @@ export const qqbotMixin = {
       var thumb = String((this.imgThumb && this.imgThumb[key]) || '');
       if (thumb) return 'file://' + thumb;
       var local = this.imageLocalPath(message, partIndex, scope);
-      if (local) this._ensureMediaThumb(key, local);
-      if (local) return 'file://' + local;
+      if (local) {
+        this._ensureMediaThumb(key, local);
+        return 'file://' + local;
+      }
+      // 既没本地文件也没缩略图：挂一个看门狗，超时还没出图就转成可点占位
+      this.watchImageRender(key, part);
       return this.displayImageSrc(part, message, partIndex, scope);
+    },
+
+    // 渲染看门狗（2026-09-24，主人：「我并没有看到重试的按钮」）：
+    // 气泡既没有本地文件、又没判失败时，界面上就是一块**点不动的灰框** —— 宿主对 rkey 直链
+    // 既不触发 load 也不触发 error，下载又可能长时间不收尾，于是永远走不到失败分支。
+    // 这里从首次渲染开始计时，超时仍没出图就判失败：**任何渲染不出来的图都会变成带
+    // 「重新下载」按钮的占位**，不再留死灰框。渲染期只做一次赋值+定时器，不做 shell 探测。
+    watchImageRender: function (key, part) {
+      var self = this;
+      if (!key) return;
+      var timers = this._imgWatchTimers || (this._imgWatchTimers = {});
+      if (timers[key]) return;
+      // 连可下载地址都没有（老消息丢过 url）：直接判失败，不用等
+      if (!(part && part.src)) {
+        this._setImgState('imgFailed', key, true);
+        return;
+      }
+      timers[key] = setTimeout(function () {
+        delete timers[key];
+        if (self.imgLocal && self.imgLocal[key]) return;   // 已经出图
+        if (self.imgThumb && self.imgThumb[key]) return;   // 缩略图已就绪
+        if (self.imgFailed && self.imgFailed[key]) return; // 已是失败态
+        self._setImgState('imgFailed', key, true);
+        self._syncDiag('image_render_timeout', {});
+      }, 8000);
+    },
+
+    clearImageWatch: function (key) {
+      var timers = this._imgWatchTimers || {};
+      if (timers[key]) { clearTimeout(timers[key]); delete timers[key]; }
     },
 
     // 查看器用的地址：要的是**大图**（显示副本），没有才退回缩略图/远程。
@@ -4721,7 +4757,8 @@ export const qqbotMixin = {
     // 图片直链过期 → 向 NapCat 换一次新地址。取不到返回空串（调用方保持原状）。
     refreshImageUrl: function (part, message, partIndex, scope, cb) {
       var self = this;
-      var file = String((part && part.file) || '').trim();
+      // file 标识优先取段里的；老消息只存了直链，就从 URL 的 fileid= 取（QQ 的地址自带）
+      var file = pickMediaFileId(part);
       if (!file) { if (cb) cb(''); return false; }
       return this.requestNapCatAction('get_image', { file: file }, function (data) {
         var fresh = self.resolveNapcatMediaUrl(data);
