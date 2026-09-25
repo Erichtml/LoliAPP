@@ -43,6 +43,7 @@ import {
   clearLocalQqSession,
   confirmLogout,
   writeConnectionConfig,
+  pageBridge,
 } from '../../../res/qq-account.js';
 
 var POLL_INTERVAL_MS = 4000;
@@ -82,7 +83,7 @@ export default {
     },
     async start() {
       // 部署页在部分 Falcon 页面栈里只把网络模块注入组件/$page，不能只依赖全局 $falcon 占位对象。
-      var modules = loadHostModules(resolvePageBridge(this) || this);
+      var modules = loadHostModules([pageBridge(this), this, resolvePageBridge(this), (typeof $falcon !== 'undefined' && $falcon)]);
       if (!modules || !modules.Fetch) modules = loadHostModules((typeof $falcon !== 'undefined' && $falcon) || this);
       if (!modules || !modules.Fetch) { this.statusText = '宿主网络模块不可用'; return; }
       if (modules.hydrate) await modules.hydrate([DEVICE_IDENTITY_KEY, DEVICE_TOKEN_KEY, ACCOUNT_SESSION_KEY, 'ob_ws_config']);

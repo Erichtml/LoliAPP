@@ -107,7 +107,7 @@ export default {
       });
     },
     async start() {
-      var modules = loadHostModules(pageRawBridge() || pageBridge(this) || (typeof $falcon !== 'undefined' && $falcon) || resolvePageBridge(this) || this);
+      var modules = loadHostModules([pageRawBridge(), pageBridge(this), this, resolvePageBridge(this), (typeof $falcon !== 'undefined' && $falcon)]);
       if (!modules || !modules.Fetch) { this.statusText = '宿主网络模块不可用'; return; }
       if (modules.hydrate) await modules.hydrate([DEVICE_IDENTITY_KEY, DEVICE_TOKEN_KEY, 'ob_account_session', 'ob_ws_config']);
       if (!hasWritableStore(modules.Dbase)) {
@@ -233,11 +233,10 @@ var PAGE_BRIDGE_MODULE_NAMES = ["bridge", "Dbase", "dbase", "Datas", "datas", "S
 function pageRawBridge() {
   var out = null;
   var via = "none";
+  // 静态 require（不要加 typeof 守卫：打包器只改写调用，不改 typeof，守卫会把可用路径挡掉）
   try {
-    if (typeof require === 'function') {
-      var mod = require('bridge');
-      if (mod) { out = mod; via = 'require'; } else { via = 'require-empty'; }
-    } else { via = 'no-require'; }
+    var mod = require('bridge');
+    if (mod) { out = mod; via = 'require'; } else { via = 'require-empty'; }
   } catch (e) { via = 'require-threw:' + String((e && e.message) || e).slice(0, 24); }
   if (!out) { try { if (typeof bridge !== 'undefined' && bridge) { out = bridge; via = 'global'; } } catch (e) {} }
   var weexType = "none";

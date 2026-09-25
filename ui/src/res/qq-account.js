@@ -364,7 +364,13 @@ export function decideDeviceEntry({
     return { step: 'choose_mode', state: ENTRY_STATES.chooseMode, route: 'apps_qqbot_mode', action: 'choose_mode', reason: '' };
   }
   // ④ 官方部署：会员（充到设备）→ 官方实例 / NapCat → 最后扫码登 QQ
-  if (!(subscription && subscription.authorized === true)) {
+  //
+  // 2026-09-24 真机事故复盘：**只有服务端明确说"未授权"才送商店**。
+  // `subscription` 为 null/undefined 表示"这次没问到会员状态"（宿主 Fetch 偶尔把失败的请求
+  // 变成空的 2xx），此时把一个付过费的设备扔进商店页，用户看到的就是"会员没了"。
+  // 没问到就照旧往下走（进部署/聊天），真正的闸门在服务端实例通道上。
+  const subscriptionKnown = Boolean(subscription && typeof subscription === 'object');
+  if (subscriptionKnown && subscription.authorized !== true) {
     return { step: 'purchase', state: ENTRY_STATES.purchaseRequired, route: 'apps_qqbot_shop', action: 'open_shop', reason: '会员已到期或尚未购买' };
   }
   const napcat = napcatFromInstanceStatus(instance);
@@ -686,7 +692,8 @@ export function pageBridge(page) {
   // **只有 app 级作用域**有模块系统 —— 页面里 require 不是函数、全局 bridge 与 weex 都不存在。
   // app 把 require('bridge') 的结果挂到 globalThis.__bixiaNativeBridge（见 res/qq-native-bridge.js）。
   try { if (typeof globalThis !== 'undefined' && globalThis.__bixiaNativeBridge) return globalThis.__bixiaNativeBridge; } catch (_) {}
-  try { if (typeof require === 'function') { const mod = require('bridge'); if (mod) return mod; } } catch (_) { /* 资源模块作用域里可能没有 require */ }
+  // 静态 require（见 res/qqbot.js#initQQBridge：资源模块里同样能被 Falcon 模块解析插件改写）
+  try { const mod = require('bridge'); if (mod) return mod; } catch (_) { /* 没有模块系统时静默 */ }
   try { if (typeof bridge !== 'undefined' && bridge) return bridge; } catch (_) {}
   try { if (page && page.$falcon) return page.$falcon; } catch (_) {}
   return page || null;
@@ -1022,7 +1029,15 @@ export function loadHostModules(externalBridge = null) {
     const injected = selectPageInjectedModule(value);
     if (injected && !seen.has(injected)) { seen.add(injected); candidates.push(injected); }
   };
-  add(externalBridge);
+  // 2026-09-24 真机取证（关键）：主页面 desktop.vue 用的是**页面注入模块** `this.$Dbase` / `this.Shell`，
+  // 并且确实在写原生 `/userdisk/loli/datas/*.db`。而入口/登录页原来只把 `$falcon` 交给这里，
+  // 链条在 `$falcon`（真值）处就短路了，**页面实例 `this` 从来没被检查过** —— 于是诊断里
+  // native:false / shell:false。现在接受候选数组：按优先级依次 add，全部都会被 pick() 扫到。
+  const addCandidate = (value) => {
+    if (Array.isArray(value)) { for (const item of value) addCandidate(item); return; }
+    add(value);
+  };
+  addCandidate(externalBridge);
   // app 级注入的原生 bridge 也作为候选（页面 bundle 里拿不到 require/weex）
   try { if (typeof globalThis !== 'undefined' && globalThis.__bixiaNativeBridge) add(globalThis.__bixiaNativeBridge); } catch (_) {}
   try { if (typeof require === 'function') add(require('bridge')); } catch (_) {}

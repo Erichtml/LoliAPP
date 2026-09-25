@@ -70,6 +70,7 @@ import {
   writeStored,
   clearLocalQqSession,
   confirmLogout,
+  pageBridge,
 } from '../../../res/qq-account.js';
 
 export default {
@@ -114,7 +115,7 @@ export default {
     },
     async start() {
       if (this.ready) return true;
-      var modules = loadHostModules((typeof $falcon !== 'undefined' && $falcon) || resolvePageBridge(this) || this);
+      var modules = loadHostModules([pageBridge(this), this, resolvePageBridge(this), (typeof $falcon !== 'undefined' && $falcon)]);
       if (!modules || !modules.Fetch) { this.memberText = '宿主网络模块不可用'; this.statusText = '宿主网络模块不可用，请重启应用后重试'; return false; }
       if (modules.hydrate) await modules.hydrate([DEVICE_IDENTITY_KEY, DEVICE_TOKEN_KEY, ACCOUNT_SESSION_KEY, 'ob_ws_config', 'ob_shop_products']);
       this.Fetch = modules.Fetch; this.Dbase = modules.Dbase; this.Modal = modules.Modal;

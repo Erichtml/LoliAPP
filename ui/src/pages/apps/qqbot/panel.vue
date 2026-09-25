@@ -101,6 +101,7 @@ import {
   writeAccountSession,
   writeConnectionConfig,
   writeStored,
+  pageBridge,
 } from '../../../res/qq-account.js';
 
 export default {
@@ -129,7 +130,7 @@ export default {
   mounted: function () {
     var self = this;
     setTimeout(async function () {
-        var modules = loadHostModules((typeof $falcon !== 'undefined' && $falcon) || resolvePageBridge(self) || self);
+        var modules = loadHostModules([pageBridge(self), self, resolvePageBridge(self), (typeof $falcon !== 'undefined' && $falcon)]);
       if (modules) { self.Fetch = modules.Fetch; self.Dbase = modules.Dbase; self.Modal = modules.Modal; }
       if (modules && modules.hydrate) await modules.hydrate(['ob_qqbot_device_identity', DEVICE_TOKEN_KEY, ACCOUNT_SESSION_KEY, 'ob_ws_config', CUSTOM_CHANNEL_KEY]);
       self.baseUrl = serverBaseUrl(self.Dbase);

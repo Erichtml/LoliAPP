@@ -46,6 +46,7 @@ import {
   loadHostModules,
   pageBridge,
   readAccountSession,
+  readIdentityStored,
   readStored,
   rememberInstance,
   serverBaseUrl,
@@ -53,6 +54,7 @@ import {
   clearLocalQqSession,
   confirmLogout,
   writeAccountSession,
+  writeIdentityStored,
   writeStored,
 } from '../../../res/qq-account.js';
 
@@ -170,7 +172,7 @@ export default {
       this.stateText = '正在连接自有服务器';
       this.detailText = '';
       try {
-        var modules = loadHostModules(pageRawBridge() || pageBridge(this) || (typeof $falcon !== 'undefined' && $falcon) || resolvePageBridge(this) || this);
+        var modules = loadHostModules([pageRawBridge(), pageBridge(this), this, resolvePageBridge(this), (typeof $falcon !== 'undefined' && $falcon)]);
         if (!modules || !modules.Fetch) { this.fail('宿主网络模块不可用'); return; }
         if (modules.hydrate) await modules.hydrate([DEVICE_IDENTITY_KEY, DEVICE_TOKEN_KEY, ACCOUNT_SESSION_KEY, 'ob_ws_config', MODE_CHOICE_KEY, CUSTOM_CHANNEL_KEY, 'ob_account_snapshot', 'ob_entry_diag']);
         this.Fetch = modules.Fetch; this.Dbase = modules.Dbase; this.Shell = modules.Shell; this.Modal = modules.Modal;
@@ -198,7 +200,8 @@ export default {
         // 主人定的流程：新用户打开笔上QQ → **自动把设备注册成新设备（不输账号密码）** →
         // 「自由部署 / 官方部署」选择页；官方部署 = 先充会员（充到设备）→ 部署官方实例 →
         // 最后扫码登 QQ。老用户凭设备（本地 deviceId + 设备令牌）直接进去。
-        var identity = readStored(this.Dbase, DEVICE_IDENTITY_KEY) || {};
+        // 身份优先读原生 Dbase（Falcon 存储被清空时它是唯一活下来的那份）
+        var identity = readIdentityStored(this.Dbase, this.Native, DEVICE_IDENTITY_KEY) || {};
         var session = readAccountSession(this.Dbase);
         var credential = this.deviceCredential();
         var client = createAccountClient({ fetchModule: this.Fetch, baseUrl: this.baseUrl, deviceToken: credential, token: this.accountToken() });
@@ -236,7 +239,7 @@ export default {
             this.fail((error && error.message) || '设备登记失败，请检查网络后重试');
             return;
           }
-          identity = readStored(this.Dbase, DEVICE_IDENTITY_KEY) || identity;
+          identity = readIdentityStored(this.Dbase, this.Native, DEVICE_IDENTITY_KEY) || identity;
           credential = this.deviceCredential();
           client = createAccountClient({ fetchModule: this.Fetch, baseUrl: this.baseUrl, deviceToken: credential, token: this.accountToken() });
         }
@@ -285,19 +288,77 @@ export default {
         }
         var me = null;
         var instance = null;
+        var credentialBad = false;
         try { me = await client.accountMe(); } catch (error) {
+          var meCode = String((error && error.code) || '');
+          var meStatus = Number((error && error.status) || 0);
+          this.recordEntryDiag('me_error', { code: meCode, status: meStatus, message: String((error && error.message) || error).slice(0, 90) });
           if (isAccountMissing(error)) {
             this.stateText = '请重新登录账号';
             this.detailText = error && error.message ? error.message : '账号会话已失效';
             this.navTo('apps_qqbot_login');
             return;
           }
-          throw error;
+          // 凭据失效（真机：笔上设备令牌在多次重装 / 服务端重启后可能已失效，表现是入口页停在错误卡）
+          credentialBad = meCode === 'TOKEN_INVALID' || meCode === 'BOOTSTRAP_INVALID'
+            || meCode === 'DEVICE_NOT_FOUND' || meStatus === 401;
+          if (!credentialBad) throw error;
+        }
+        // 自愈一次：清掉本地设备令牌 → 重新登记（服务端按 serialHash 认**同一台设备**，
+        // 实例绑定不变）→ 换到新令牌 → 再查一次。只做一次，避免失败循环。
+        if (!me && credentialBad) {
+          this.stateText = '正在刷新设备凭据…';
+          this.detailText = '重新登记这台设备（不影响实例绑定）';
+          this.recordEntryDiag('credential_heal', {});
+          var selfHeal = this;
+          try {
+            writeIdentityStored(this.Dbase, this.Native, DEVICE_TOKEN_KEY, '');
+            credential = '';
+            var healed = await ensureDeviceRegistered({
+              client: client,
+              dbase: this.Dbase,
+              shell: this.Shell,
+              nativeStore: this.Native,
+              appVersion: 'loliapp',
+              onStage: function (stage, info) { selfHeal.recordEntryDiag('heal_' + stage, info || {}); },
+            });
+            credential = healed.deviceToken || this.deviceCredential();
+            client = createAccountClient({ fetchModule: this.Fetch, baseUrl: this.baseUrl, deviceToken: credential, token: this.accountToken() });
+            me = await client.accountMe();
+            this.recordEntryDiag('credential_healed', { hasToken: Boolean(credential), deviceId: String(healed.deviceId || '') });
+          } catch (healError) {
+            this.recordEntryDiag('credential_heal_failed', { message: String((healError && healError.message) || healError).slice(0, 90) });
+            this.fail((healError && healError.message) || '设备凭据刷新失败，请检查网络后重试');
+            return;
+          }
+        }
+        // 2026-09-24 真机事故（我自己引入）：宿主 Fetch 在个别情况下会把一次失败的请求
+        // 变成"空的 2xx"（body 丢失），于是 me = {} —— 旧代码会据此①把存储里的账号会话
+        // 覆盖成空值、②把快照写成 authorized:false、③把用户直接送去商店页。
+        // 结果是"一次网络抖动 = 会员看起来消失了"。现在严格区分"服务端明确说了什么"和
+        // "这次没问到"：只有真拿到 account/subscription 才写存储与做会员判定。
+        var meUsable = Boolean(me && (me.account || me.subscription));
+        this.recordEntryDiag('me', {
+          usable: meUsable,
+          hasAccount: Boolean(me && me.account),
+          hasSubscription: Boolean(me && me.subscription),
+          qqUin: String((me && me.account && me.account.qqUin) || ''),
+          authorized: String(Boolean(me && me.subscription && me.subscription.authorized)),
+        });
+        if (!meUsable) {
+          // 没问到就什么都别改：保留原会话/快照，给一个可点的重试出口（不跳商店）
+          this.fail('暂时没拿到账号与会员状态，请检查网络后点「重新检查」');
+          return;
         }
         if (me) {
-          this.accountQq = me.account && me.account.qqUin || '';
+          var meQq = String((me.account && me.account.qqUin) || '');
+          var meAccountId = String((me.account && me.account.id) || '');
+          this.accountQq = meQq;
           this.expireText = me.subscription && me.subscription.authorized ? formatExpireText(me.subscription.expiresAt) : '';
-          writeAccountSession(this.Dbase, { qqUin: this.accountQq, nickname: me.account && me.account.nickname || '', accountId: me.account && me.account.id || '', deviceId: deviceId, baseUrl: this.baseUrl });
+          // 只在真拿到身份时才写会话：绝不能把一份好的会话覆盖成空值
+          if (meQq || meAccountId) {
+            writeAccountSession(this.Dbase, { qqUin: meQq, nickname: me.account && me.account.nickname || '', accountId: meAccountId, deviceId: deviceId, baseUrl: this.baseUrl });
+          }
           try { instance = (await client.instanceStatus()).instance || null; } catch (_) { instance = null; }
           if (instance && instance.id) rememberInstance(this.Dbase, instance.id, this.Native);
         }
@@ -333,7 +394,8 @@ export default {
         if (this.bootAgain) { this.bootAgain = false; this.bootstrap(); }
       }
     },
-    deviceCredential: function () { return String(readStored(this.Dbase, DEVICE_TOKEN_KEY) || ''); },
+    // 设备令牌同样原生优先（与服务端登记时写的是同一份）
+    deviceCredential: function () { return String(readIdentityStored(this.Dbase, this.Native, DEVICE_TOKEN_KEY) || ''); },
     // 后台校验：不阻塞进聊天页；发现账号失效/会员过期再跳转，并把快照写回本地。
     verifyInBackground: function (client, deviceId) {
       var self = this;
@@ -341,9 +403,15 @@ export default {
         try {
           var me = await client.accountMe();
           var instance = null;
+          // 与前台同一条判据：没真拿到 account/subscription 就当"这次没问到"，
+          // 什么都不写、也不跳转（否则一次响应异常就会把快照写成"未授权"并把用户送进商店）。
+          if (!(me && (me.account || me.subscription))) {
+            self.recordEntryDiag('bg_skipped', { reason: 'me-unusable' });
+            return;
+          }
           try { instance = (await client.instanceStatus()).instance || null; } catch (_) {}
           if (instance && instance.id) rememberInstance(self.Dbase, instance.id, self.Native);
-          var subscription = (me && me.subscription) || {};
+          var subscription = (me && me.subscription) || null;
           try {
             writeStored(self.Dbase, 'ob_account_snapshot', {
               qqUin: (me && me.account && me.account.qqUin) || '',
@@ -355,7 +423,7 @@ export default {
           } catch (_) {}
           // 只在"真的不能用"时才打断用户：设备/会员/实例走到哪一步就跳哪一步
           // （设备优先：不再因为"还没绑 QQ"就一律弹登录页）
-          var identity = readStored(self.Dbase, DEVICE_IDENTITY_KEY) || {};
+          var identity = readIdentityStored(self.Dbase, self.Native, DEVICE_IDENTITY_KEY) || {};
           var decision = decideDeviceEntry({
             registered: true,
             hasCustomChannel: Boolean(readStored(self.Dbase, CUSTOM_CHANNEL_KEY)),
@@ -423,11 +491,10 @@ var PAGE_BRIDGE_MODULE_NAMES = ["bridge", "Dbase", "dbase", "Datas", "datas", "S
 function pageRawBridge() {
   var out = null;
   var via = "none";
+  // 静态 require（不要加 typeof 守卫：打包器只改写调用，不改 typeof，守卫会把可用路径挡掉）
   try {
-    if (typeof require === 'function') {
-      var mod = require('bridge');
-      if (mod) { out = mod; via = 'require'; } else { via = 'require-empty'; }
-    } else { via = 'no-require'; }
+    var mod = require('bridge');
+    if (mod) { out = mod; via = 'require'; } else { via = 'require-empty'; }
   } catch (e) { via = 'require-threw:' + String((e && e.message) || e).slice(0, 24); }
   if (!out) { try { if (typeof bridge !== 'undefined' && bridge) { out = bridge; via = 'global'; } } catch (e) {} }
   var weexType = "none";

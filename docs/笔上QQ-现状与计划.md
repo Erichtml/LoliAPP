@@ -43,7 +43,7 @@
 笔上 QQ 工程 integrations/loliapp/overlay/**   ← 接入后的完整文件快照（唯一事实源）
         │  node scripts/apply-loliapp-merge.mjs --target <LoliAPP 检出>
         ▼
-本仓库 ui/src/**                               ← 快照落位 + app.json / desktop.vue 两处定点改写
+本仓库 ui/src/**                               ← 快照落位 + app.json / desktop.vue / app.js 三处定点改写
         │  node scripts/apply-loliapp-merge.mjs --target <dir> --check   （只读，退出码 0 = 一致）
         ▼
       校验通过
@@ -52,7 +52,7 @@
 - `qqbot.vue` / `qqbot.js` 相对上游改动过大，从 2026-09-13 起**整文件进 overlay**，不再用锚点逐处改写
   （锚点找不到时脚本**直接报错退出**，绝不静默漏改）。
 - 改了本仓库的这几个文件后，**必须回灌 overlay 并重跑 `--check`**，否则接入包与真实产物分叉。
-- 当前 overlay 共 **18 个文件** + `ui/src/app.json`、`ui/src/pages/index/desktop.vue` 两处定点改写。
+- 当前 overlay 共 **18 个文件** + `ui/src/app.json`、`ui/src/pages/index/desktop.vue`、`ui/src/app.js` 三处定点改写。
 
 ### 1.3 与上游的关系（重要）
 
@@ -100,6 +100,7 @@
 | `res/qqbot.js` | 消息引擎：归档落盘、批量历史合并、游标、已读回执、存储读回解析、写放大诊断 |
 | `src/app.json`（定点改写） | 注册 7 个流程页：`apps_qqbot_entry/login/shop/deploy/mode/custom` + 原有 `apps_qqbot_panel` |
 | `pages/index/desktop.vue`（定点改写） | 桌面「笔上 QQ」入口 `apps_qqbot` → **`apps_qqbot_entry`**（先进状态机） |
+| `src/app.js`（定点改写，2026-09-24） | `onLaunch` 调 `exposeNativeBridgeToPages()`：把 app 级 `require('bridge')` 挂到 `globalThis.__bixiaNativeBridge` 供页面取用（页面 bundle 里没有模块系统），并落能力探针 |
 
 状态机函数（都在 `qq-account.js`）：`decideModeRoute`、`decideCustomStep`、`decideEntryStep`、`decideCachedEntry`、`describeInstanceState`、`shouldStartQqLogin`。
 
