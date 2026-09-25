@@ -25,8 +25,6 @@ export const ENTRY_STATES = {
   registering: 'registering',
   chooseMode: 'choose_mode',
   custom: 'custom',
-  bindQq: 'bind_qq',
-  thirdPartyLogin: 'third_party_login',
   purchaseRequired: 'purchase_required',
   accountMismatch: 'account_mismatch',
   deploying: 'deploying',
@@ -40,8 +38,6 @@ const ENTRY_TEXTS = {
   registering: '正在登记这台设备',
   choose_mode: '请选择部署方式',
   custom: '请配置自有 NapCat 接入',
-  bind_qq: '请扫码登录 QQ',
-  third_party_login: '请使用手机 QQ 扫码登录',
   purchase_required: '请先购买或续费会员',
   account_mismatch: '当前登录的 QQ 与购买账号不一致',
   deploying: '正在准备 QQ 运行环境',
@@ -191,12 +187,6 @@ export function hasWritableStore(value) {
   return Boolean(value && typeof value.read === 'function' && typeof value.write === 'function');
 }
 
-export function isCurrentQqLoginRequest({ currentCxid = '', currentGeneration = 0, requestCxid = '', requestGeneration = 0 } = {}) {
-  const current = text(currentCxid);
-  const requested = text(requestCxid);
-  return Boolean(current && requested && current === requested
-    && Number(currentGeneration) === Number(requestGeneration));
-}
 
 export function writeAccountSession(dbase, patch) {
   const merged = { ...(readStored(dbase, ACCOUNT_SESSION_KEY) || {}), ...(patch || {}), updatedAt: Date.now() };
@@ -295,14 +285,6 @@ export function describeInstanceState(instance) {
   return INSTANCE_STATE_TEXTS[key] || '正在准备 QQ 运行环境，请稍候（可点「重新检查」）';
 }
 
-// 入口只在确实有账号会话和设备上下文时继续；首次打开不创建服务端设备。
-// 会话 Token 可以在设备 Token 尚未因购买激活时作为账号侧凭证使用。
-export function shouldStartQqLogin({ session = null, identity = null, deviceToken = '', bootstrapToken = '' } = {}) {
-  const accountQq = text(session && session.qqUin);
-  const deviceId = text(session && session.deviceId) || text(identity && identity.deviceId);
-  const credential = text(session && session.sessionToken) || text(deviceToken) || text(bootstrapToken);
-  return !accountQq || !deviceId || !credential;
-}
 
 // 2026-09-20 真机回归：账号面板一打开就自动跳回消息页，把用户紧接着点开的
 // 商店一起顶掉（商店正是面板里的入口），表现为「根本没时间点订单」。
@@ -387,10 +369,13 @@ export function decideDeviceEntry({
   }
   const napcat = napcatFromInstanceStatus(instance);
   if (napcat.state === 'logged_in') {
+    // 2026-09-25 主人要求：「把 QQ 号登录完全删干净」—— 官方部署的"最后扫码登 QQ"就是**部署页里
+    // 的 NapCat 扫码**，NapCat 登录成功后服务端已经拿到 QQ 号（instance.qqUin），
+    // 所以**不再有独立的账号登录步骤**（也删掉了 `bind_qq → apps_qqbot_login` 这条路由）。
+    // 账号行只用于用户网站/订单展示，缺失不影响进聊天。
     const qq = text(account && account.qqUin);
-    // QQ 运行环境已经就绪，最后一步才是扫码绑定 QQ 号
-    if (!qq) return { step: 'bind_qq', state: ENTRY_STATES.bindQq, route: 'apps_qqbot_login', action: 'start_qq_login', reason: '聊天环境已就绪，最后一步扫码登录 QQ' };
-    if (napcat.qqUin && napcat.qqUin !== qq) {
+    // 只有账号**已经绑了 QQ** 且与 NapCat 当前登录的 QQ 不一致时才算"不是同一个 QQ"
+    if (qq && napcat.qqUin && napcat.qqUin !== qq) {
       return { step: 'account_mismatch', state: ENTRY_STATES.accountMismatch, route: 'apps_qqbot_deploy', action: 'logout_napcat', reason: '当前登录的 QQ 不是同一个 QQ' };
     }
     return { step: 'ready', state: ENTRY_STATES.ready, route: 'apps_qqbot', action: 'open_chat', reason: '' };
@@ -474,67 +459,6 @@ export function describeCustomChannelError(code) {
   return table[String(code || '')] || '连接失败，请稍后重试';
 }
 
-// 第三方扫码完成后，服务端才会创建设备；把服务端返回的设备、引导令牌、
-// 账号会话统一落盘，避免登录页和入口页各自猜测响应结构。
-export function persistQqLoginResult(dbase, result = {}, localIdentity = {}, baseUrl = '') {
-  const payload = result && typeof result === 'object' ? result : {};
-  const device = payload.device && typeof payload.device === 'object' ? payload.device : {};
-  const account = payload.account && typeof payload.account === 'object' ? payload.account : {};
-  const session = payload.session && typeof payload.session === 'object' ? payload.session : {};
-  const stored = readStored(dbase, DEVICE_IDENTITY_KEY) || {};
-  const deviceId = text(device.id || payload.deviceId || stored.deviceId || localIdentity.deviceId);
-  const bootstrapToken = text(payload.bootstrapToken || device.bootstrapToken || stored.bootstrapToken);
-  const deviceToken = text(payload.deviceToken || device.deviceToken || device.token);
-  const sessionToken = text(payload.sessionToken || session.sessionToken);
-  const qqUin = text(account.qqUin || account.openId || account.openid || payload.qqUin);
-  // 不完整的响应不能覆盖上一台设备的会话，否则入口页会拿旧凭证反复重试。
-  // 服务器成功契约至少包含正式 device id、QQ 号和账号会话令牌。
-  if (!deviceId || !qqUin || !sessionToken) {
-    return { valid: false, deviceId, bootstrapToken: '', deviceToken: '', sessionToken: '', account, session: null };
-  }
-  if (!hasWritableStore(dbase)) {
-    return {
-      valid: false,
-      deviceId,
-      bootstrapToken: '',
-      deviceToken: '',
-      sessionToken: '',
-      account,
-      session: null,
-      errorCode: 'LOCAL_STORAGE_UNAVAILABLE',
-    };
-  }
-  const identity = {
-    ...stored,
-    ...(localIdentity && typeof localIdentity === 'object' ? localIdentity : {}),
-    ...(payload.identity && typeof payload.identity === 'object' ? payload.identity : {}),
-  };
-  if (deviceId) identity.deviceId = deviceId;
-  if (bootstrapToken) identity.bootstrapToken = bootstrapToken;
-  else delete identity.bootstrapToken;
-  if (!writeStored(dbase, DEVICE_IDENTITY_KEY, identity)) {
-    return { valid: false, deviceId, bootstrapToken: '', deviceToken: '', sessionToken: '', account, session: null, errorCode: 'LOCAL_STORAGE_UNAVAILABLE' };
-  }
-  if (!writeStored(dbase, DEVICE_TOKEN_KEY, deviceToken || null)) {
-    return { valid: false, deviceId, bootstrapToken: '', deviceToken: '', sessionToken: '', account, session: null, errorCode: 'LOCAL_STORAGE_UNAVAILABLE' };
-  }
-  const savedSession = writeAccountSession(dbase, {
-    qqUin,
-    nickname: text(account.nickname),
-    accountId: text(account.id || account.accountId),
-    sessionToken,
-    deviceId,
-    baseUrl: normalizeBaseUrl(baseUrl),
-  });
-  const persistedSession = readStored(dbase, ACCOUNT_SESSION_KEY);
-  if (!persistedSession || typeof persistedSession !== 'object'
-    || text(persistedSession.qqUin) !== qqUin
-    || text(persistedSession.deviceId) !== deviceId
-    || text(persistedSession.sessionToken) !== sessionToken) {
-    return { valid: false, deviceId, bootstrapToken: '', deviceToken: '', sessionToken: '', account, session: null, errorCode: 'LOCAL_STORAGE_UNAVAILABLE' };
-  }
-  return { valid: true, deviceId, bootstrapToken, deviceToken, sessionToken, account, session: savedSession };
-}
 
 // 连接参数缓存：登录页/部署页解析出实例后写入，聊天页只读，避免每次连接都请求服务端。
 // 连接凭证：优先设备令牌；设备令牌要等会员激活后才换发，未激活时是空的，
@@ -1246,35 +1170,6 @@ export function decideCachedEntry({ session = null, snapshot = null, now = Date.
   return !expiresAt || expiresAt > now;
 }
 
-export function decideEntryStep({ account = null, subscription = null, instance = null } = {}) {
-  const napcat = napcatFromInstanceStatus(instance);
-  if (!account || !text(account.qqUin)) {
-    return { state: ENTRY_STATES.thirdPartyLogin, route: 'apps_qqbot_login', action: 'start_qq_login', reason: '' };
-  }
-  if (!(subscription && subscription.authorized === true)) {
-    return { state: ENTRY_STATES.purchaseRequired, route: 'apps_qqbot_shop', action: 'open_shop', reason: '会员已到期或尚未购买' };
-  }
-  const qqUin = text(account.qqUin);
-  if (napcat.state === 'logged_in') {
-    if (napcat.qqUin && napcat.qqUin !== qqUin) {
-      return { state: ENTRY_STATES.accountMismatch, route: 'apps_qqbot_deploy', action: 'logout_napcat', reason: '当前登录的 QQ 不是同一个 QQ' };
-    }
-    return { state: ENTRY_STATES.ready, route: 'apps_qqbot', action: 'open_chat', reason: '' };
-  }
-  if (napcat.state === 'failed') {
-    return { state: ENTRY_STATES.failed, route: 'apps_qqbot_deploy', action: 'retry', reason: napcat.loginError };
-  }
-  if (napcat.state === 'not_deployed' && !napcat.instanceExists) {
-    return { state: ENTRY_STATES.deploying, route: 'apps_qqbot_deploy', action: 'ensure_instance', reason: '' };
-  }
-  if (napcat.state === 'waiting_qr' || napcat.state === 'expired') {
-    return { state: ENTRY_STATES.waitingScan, route: 'apps_qqbot_deploy', action: 'refresh_qr', reason: '' };
-  }
-  if (napcat.state === 'starting') {
-    return { state: ENTRY_STATES.deploying, route: 'apps_qqbot_deploy', action: 'wait', reason: '' };
-  }
-  return { state: ENTRY_STATES.waitingScan, route: 'apps_qqbot_deploy', action: 'show_qr', reason: '' };
-}
 
 export function describeEntryState(state) { return ENTRY_TEXTS[text(state)] || '账号状态未知'; }
 
@@ -1367,25 +1262,11 @@ export function createAccountClient({ fetchModule, baseUrl, token = '', deviceTo
     registerDevice: (identity) => call('/api/v1/device/register', { method: 'POST', body: identity, auth: '' }),
     issueDeviceToken: (deviceId, bootstrapToken) => call('/api/v1/device/authorize', { method: 'POST', body: { deviceId, bootstrapToken }, auth: '' }),
     issuePurchaseToken: (deviceId, bootstrapToken) => call('/api/v1/device/purchase-token', { method: 'POST', body: { deviceId, bootstrapToken }, auth: '' }),
-    // 设备登记：QQ号 + 密码（替代第三方扫码；会员按 QQ 号记账）。
-    qqPasswordLogin: (input = {}) => call('/api/v1/auth/qq/password-login', { method: 'POST', body: input || {}, auth: '' }),
     // 首次登录匿名发起：只提交本地身份元数据，服务端等扫码成功后再登记设备。
-    qqLoginStart: (identity = {}) => {
-      const body = typeof identity === 'string' ? { deviceId: identity } : (identity || {});
-      return call('/api/v1/auth/qq/start', { method: 'POST', body, auth: token || deviceToken });
-    },
-    // cxid 已经绑定 start 时的元数据；匿名轮询凭据只走请求头，不放进 URL。
+        // cxid 已经绑定 start 时的元数据；匿名轮询凭据只走请求头，不放进 URL。
     // 字符串第二参数继续解释为旧版已登记设备的 deviceId；新调用传对象
     // { pollToken, legacyDeviceId }，以兼容两条路径。
-    qqLoginPoll: (cxid, options = '') => {
-      const config = options && typeof options === 'object' ? options : { legacyDeviceId: options };
-      const pollToken = String(config.pollToken || '').trim();
-      const legacyDeviceId = String(config.legacyDeviceId || config.deviceId || '').trim();
-      const suffix = legacyDeviceId ? `&deviceId=${encodeURIComponent(legacyDeviceId)}` : '';
-      const headers = pollToken ? { 'X-QQ-Poll-Token': pollToken } : {};
-      return call(`/api/v1/auth/qq/poll?cxid=${encodeURIComponent(String(cxid || ''))}${suffix}`, { headers });
-    },
-    accountMe: () => call('/api/v1/account/me'),
+        accountMe: () => call('/api/v1/account/me'),
     instanceStatus: () => call('/api/v1/instances/status'),
     deployInstance: () => call('/api/v1/instances/deploy', { method: 'POST', body: {}, timeout: 60 }),
     // 自有 NapCat 通道（spec §6）：一个账号一条；反向模式的明文 token 只在创建/重配时返回一次。

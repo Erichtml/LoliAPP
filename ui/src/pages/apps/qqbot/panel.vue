@@ -2,7 +2,7 @@
   <div class="page">
     <div class="top">
       <text class="title">笔上 QQ 账号</text>
-      <div class="top-actions"><div class="top-btn" @click="logout"><text class="top-btn-txt">退出登录</text></div><div class="top-btn" @click="goBack"><text class="top-btn-txt">返回</text></div></div>
+      <div class="top-actions"><div class="top-btn" @click="goBack"><text class="top-btn-txt">返回</text></div></div>
     </div>
 
     <div class="tabs">
@@ -29,7 +29,7 @@
         <text class="notice" v-if="notice">{{ notice }}</text>
         <div class="btn-row">
           <div class="form-btn form-btn-primary" @click="refreshAndReconnect"><text class="form-btn-txt">刷新并重新连接</text></div>
-          <div class="form-btn" @click="openRoute('apps_qqbot_login')"><text class="form-btn-txt">重新扫码登录</text></div>
+          <div class="form-btn" @click="openRoute('apps_qqbot_deploy')"><text class="form-btn-txt">重新扫码登录</text></div>
           <div class="form-btn" @click="openRoute('apps_qqbot_deploy')"><text class="form-btn-txt">准备 QQ 运行环境</text></div>
           <div class="form-btn" @click="openRoute('apps_qqbot_shop')"><text class="form-btn-txt">购买 / 续费会员</text></div>
           <div class="form-btn" @click="openRoute('apps_qqbot_custom')"><text class="form-btn-txt">自有接入管理</text></div>
@@ -95,8 +95,6 @@ import {
   serverBaseUrl,
   shouldAutoNavigate,
   toastWith,
-  clearLocalQqSession,
-  confirmLogout,
   credentialText,
   writeAccountSession,
   writeConnectionConfig,
@@ -144,15 +142,6 @@ export default {
   },
   methods: {
     toast: function (msg) { toastWith(this.Modal, msg); },
-    logout: function () {
-      var self = this;
-      confirmLogout(this.Modal, function () {
-        clearLocalQqSession(self.Dbase);
-        // 这里必须走本页已有的 openRoute（此前误用 entry 页才有的 navTo，回调直接抛错，
-        // 表现出来就是"点退出登录没反应"）。
-        self.openRoute('apps_qqbot_login');
-      });
-    },
     callKeyboard: function (initial, done) {
       openKeyboard(initial || '').then(function (value) { if (done) done(value); })
         .catch(function () { if (done) done(null); });

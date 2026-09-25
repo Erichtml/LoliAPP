@@ -2,7 +2,7 @@
   <div class="page">
     <div class="top">
       <text class="title">购买 / 续费会员</text>
-      <div class="top-actions"><div class="top-btn" @click="logout"><text class="top-btn-txt">退出登录</text></div><div class="top-btn" @click="goBack"><text class="top-btn-txt">返回</text></div></div>
+      <div class="top-actions"><div class="top-btn" @click="goBack"><text class="top-btn-txt">返回</text></div></div>
     </div>
     <div class="body">
       <scroller class="left" scroll-direction="vertical" show-scrollbar="false">
@@ -68,8 +68,6 @@ import {
   websiteCredential,
   websiteUrl,
   writeStored,
-  clearLocalQqSession,
-  confirmLogout,
   pageBridge,
 } from '../../../res/qq-account.js';
 
@@ -97,7 +95,6 @@ export default {
   beforeDestroy: function () { this.stopPoll(); },
   methods: {
     toast: function (msg) { toastWith(this.Modal, msg); },
-    logout: function () { confirmLogout(this.Modal, function () { clearLocalQqSession(this.Dbase); this.navTo('apps_qqbot_login'); }.bind(this)); },
     money: function (cents) { return (Number(cents || 0) / 100).toFixed(2); },
     goBack: function () { this.stopPoll(); this.navTo('apps_qqbot_entry'); },
     navTo: function (route) {

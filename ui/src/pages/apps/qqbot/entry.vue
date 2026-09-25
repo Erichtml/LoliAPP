@@ -2,7 +2,7 @@
   <div class="page">
     <div class="top">
       <text class="title">笔上 QQ</text>
-      <div class="top-actions"><div class="top-btn" @click="logout"><text class="top-btn-txt">退出登录</text></div><div class="top-btn" @click="goDesktop"><text class="top-btn-txt">返回桌面</text></div></div>
+      <div class="top-actions"><div class="top-btn" @click="goDesktop"><text class="top-btn-txt">返回桌面</text></div></div>
     </div>
     <div class="body">
       <div class="card">
@@ -53,8 +53,6 @@ import {
   rememberInstance,
   serverBaseUrl,
   toastWith,
-  clearLocalQqSession,
-  confirmLogout,
   writeAccountSession,
   writeIdentityStored,
   writeStored,
@@ -132,7 +130,7 @@ export default {
     // 先武装兜底出口，5 秒后页面还没被隐藏（没跳成 / 后台校验挂了），就露出可点的按钮。
     armEscape: function (route) {
       var labels = {
-        apps_qqbot: '进入聊天', apps_qqbot_deploy: '去处理运行环境', apps_qqbot_login: '去登录',
+        apps_qqbot: '进入聊天', apps_qqbot_deploy: '去处理运行环境', apps_qqbot_mode: '去选择部署方式',
         apps_qqbot_shop: '购买 / 续费', apps_qqbot_mode: '选择接入方式', apps_qqbot_custom: '配置自有接入',
       };
       this.navTarget = String(route || 'apps_qqbot_deploy');
@@ -147,7 +145,6 @@ export default {
       }, 5000);
     },
     retryNav: function () { this.slowHint = false; this.navTo(this.navTarget || 'apps_qqbot_deploy'); },
-    logout: function () { confirmLogout(this.Modal, function () { clearLocalQqSession(this.Dbase); this.navTo('apps_qqbot_login'); }.bind(this)); },
     goDesktop: function () {
       if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.navTo === 'function') $falcon.navTo('desktop');
     },
@@ -374,9 +371,11 @@ export default {
           var meStatus = Number((error && error.status) || 0);
           this.recordEntryDiag('me_error', { code: meCode, status: meStatus, message: String((error && error.message) || error).slice(0, 90) });
           if (isAccountMissing(error)) {
-            this.stateText = '请重新登录账号';
-            this.detailText = error && error.message ? error.message : '账号会话已失效';
-            this.navTo('apps_qqbot_login');
+            // 2026-09-25：账号登录已整条删除（设备即身份），这里不再跳"登录账号"页，
+            // 给一个可点的重试出口即可。
+            this.stateText = '账号状态未就绪';
+            this.detailText = (error && error.message) || '请稍后点「重新检查」';
+            this.fail(this.detailText);
             return;
           }
           // 凭据失效（真机：笔上设备令牌在多次重装 / 服务端重启后可能已失效，表现是入口页停在错误卡）
@@ -544,7 +543,7 @@ export default {
           });
           self.recordEntryDiag('bg', { route: String(decision.route || ''), action: String(decision.action || ''), state: String(decision.state || '') });
           // 也要接受 apps_qqbot_mode：没有有效会员时它会引导用户先选部署方式（2026-09-25 主人要求）
-          if (decision.route === 'apps_qqbot_login' || decision.route === 'apps_qqbot_shop' || decision.route === 'apps_qqbot_deploy' || decision.route === 'apps_qqbot_mode') {
+          if (decision.route === 'apps_qqbot_shop' || decision.route === 'apps_qqbot_deploy' || decision.route === 'apps_qqbot_mode') {
             self.navTo(decision.route);
           }
         } catch (error) {

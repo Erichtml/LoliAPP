@@ -2,7 +2,7 @@
   <div class="page">
     <div class="top">
       <text class="title">准备 QQ 运行环境</text>
-      <div class="top-actions"><div class="top-btn" @click="logout"><text class="top-btn-txt">退出登录</text></div><div class="top-btn" @click="goBack"><text class="top-btn-txt">返回</text></div></div>
+      <div class="top-actions"><div class="top-btn" @click="goBack"><text class="top-btn-txt">返回</text></div></div>
     </div>
     <div class="body">
       <div class="qr-card">
@@ -40,8 +40,6 @@ import {
   rememberInstance,
   serverBaseUrl,
   toastWith,
-  clearLocalQqSession,
-  confirmLogout,
   writeConnectionConfig,
   pageBridge,
 } from '../../../res/qq-account.js';
@@ -64,7 +62,6 @@ export default {
   beforeDestroy: function () { this.stopPoll(); },
   methods: {
     toast: function (msg) { toastWith(this.Modal, msg); },
-    logout: function () { confirmLogout(this.Modal, function () { clearLocalQqSession(this.Dbase); this.navTo('apps_qqbot_login'); }.bind(this)); },
     goBack: function () { this.stopPoll(); this.navTo('apps_qqbot_entry'); },
     goShop: function () { this.stopPoll(); this.navTo('apps_qqbot_shop'); },
     navTo: function (route) {

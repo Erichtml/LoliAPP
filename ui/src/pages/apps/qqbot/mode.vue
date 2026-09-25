@@ -2,7 +2,7 @@
   <div class="page">
     <div class="top">
       <text class="title">选择接入方式</text>
-      <div class="top-actions"><div class="top-btn" @click="logout"><text class="top-btn-txt">退出登录</text></div><div class="top-btn" @click="goDesktop"><text class="top-btn-txt">返回桌面</text></div></div>
+      <div class="top-actions"><div class="top-btn" @click="goDesktop"><text class="top-btn-txt">返回桌面</text></div></div>
     </div>
     <div class="body">
       <div class="choices">
@@ -30,8 +30,6 @@ import {
   MODE_CHOICE_OFFICIAL,
   MODE_CHOICE_CUSTOM,
   writeIdentityStored,
-  clearLocalQqSession,
-  confirmLogout,
   flushStored,
   loadHostModules,
   writeStored,
@@ -90,10 +88,6 @@ export default {
     },
     goDesktop: function () {
       if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.navTo === 'function') $falcon.navTo('desktop');
-    },
-    logout: function () {
-      var self = this;
-      confirmLogout(this.Modal, function () { clearLocalQqSession(self.Dbase); self.navTo('apps_qqbot_login'); });
     },
   },
 };
