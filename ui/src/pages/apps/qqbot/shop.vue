@@ -14,6 +14,8 @@
           <div class="product-copy">
             <text class="product-name">{{ product.name }}</text>
             <text class="product-detail">{{ product.durationDays }} 天 · ¥{{ money(product.amountCents) }}</text>
+            <!-- 2026-09-25 定价：首次优惠价 + 之后常规价（服务端按设备判断，笔上只展示）。 -->
+            <text class="product-detail" v-if="product.isFirstPurchase && product.regularAmountCents > product.amountCents">首次优惠价 · 之后 ¥{{ money(product.regularAmountCents) }}</text>
           </div>
           <div class="product-actions" v-if="product.available !== false">
             <div class="product-buy" @click="select(product, 'wxpay')"><text class="product-buy-txt">{{ payingKey === product.id + ':wxpay' ? '支付中…' : '微信购买' }}</text></div>
