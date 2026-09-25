@@ -99,7 +99,7 @@
 | `pages/apps/qqbot/entry.vue` | 设备优先状态机：自动登记 → 二选一 →（官方）账号密码 / 会员 / 官方实例 → 进聊天（命中完整快照先进聊天页再后台校验） |
 | `pages/apps/qqbot/signup.vue` | **本站账号密码设置页**（`apps_qqbot_signup`）：QQ 号 + 密码 + 二次确认；只有官方部署这条路会进 |
 | `pages/apps/qqbot/shop.vue` | 购买/续费：套餐、微信/支付宝下单、付款码轮询、用户网站二维码 |
-| `pages/apps/qqbot/deploy.vue` | 部署：无实例则建、有实例刷新二维码、QQ 不一致拒绝进入、本地重编码二维码 |
+| `pages/apps/qqbot/deploy.vue` | 部署：无实例则建、有实例刷新二维码、QQ 不一致拒绝进入、本地重编码二维码；扫码被风控反复拒绝时可用「重置实例数据」自救（警告确认 → 服务端强制 60 秒冷却，期间不出码） |
 | `pages/apps/qqbot/panel.vue` | 账号面板：账号/会员/实例/订单/发票 + 跳转入口 |
 | `pages/apps/qqbot/mode.vue` | 选择接入方式：自有 NapCat（自由部署）/ 官方服务（官方部署） |
 | `pages/apps/qqbot/custom.vue` | 自有接入配置：正向 WS / 反向 WS 两种协议 |

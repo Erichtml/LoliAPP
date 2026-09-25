@@ -17,9 +17,13 @@
         <text class="info-line" v-if="instanceId">实例 {{ instanceId }}</text>
         <text class="info-line" v-if="accountQq">账号 QQ {{ accountQq }}</text>
         <div class="row">
-          <div class="btn btn-primary" @click="deploy"><text class="btn-txt">部署 / 刷新二维码</text></div>
+          <div class="btn btn-primary" :class="{ 'btn-disabled': cooldownLeft > 0 || busy }" @click="deploy"><text class="btn-txt">部署 / 刷新二维码</text></div>
           <div class="btn" @click="refresh"><text class="btn-txt">刷新状态</text></div>
           <div class="btn" @click="goShop"><text class="btn-txt">购买 / 续费</text></div>
+        </div>
+        <div class="row row-secondary">
+          <div class="btn btn-danger" :class="{ 'btn-disabled': resetBusy || cooldownLeft > 0 }" @click="askReset"><text class="btn-txt">重置实例数据</text></div>
+          <text class="reset-hint">扫码一直失败时用它：清掉这台笔的 QQ 登录数据后重新登记（需重新扫码）</text>
         </div>
         <text class="info-hint">登录的 QQ 必须与购买时用的 QQ 一致；不一致会被服务端拒绝并要求重新扫码。</text>
       </div>
@@ -34,6 +38,7 @@ import {
   DEVICE_IDENTITY_KEY,
   DEVICE_TOKEN_KEY,
   createAccountClient,
+  confirmWith,
   describeInstanceState,
   loadHostModules,
   readStored,
@@ -53,11 +58,22 @@ const DEPLOY_ERRORS = {
   WORKER_CONTROL_UNAVAILABLE: 'QQ 运行环境节点暂时不可用，请稍后重试',
   INSTANCE_UNAVAILABLE: '实例服务未配置，请联系管理员',
   SUBSCRIPTION_REQUIRED: '请先购买会员，再部署运行环境',
+  INSTANCE_RESET_COOLDOWN: '实例正在重置，请等倒计时结束再获取二维码',
 };
 function describeDeployError(error) {
   const code = String((error && error.code) || '');
   return DEPLOY_ERRORS[code] || String((error && error.message) || '') || '部署失败，请稍后重试';
 }
+
+// 自助重置的警告文案：必须把代价讲清楚（清掉登录数据 + 一段时间拿不到二维码），
+// 否则用户以为只是"刷新一下"，登录态就被清掉了。
+const RESET_CONFIRM = {
+  message: '重置会清除这台笔的 QQ 登录数据与设备指纹，之后必须用手机 QQ 重新扫码；重置后 1 分钟内无法获取二维码。确定重置？',
+  okTitle: '确认重置',
+  cancelTitle: '取消',
+};
+// 服务端没给秒数时的兜底（服务端规则同样是 60 秒）。
+const RESET_COOLDOWN_FALLBACK_SECONDS = 60;
 
 export default {
   name: 'qqbot_deploy',
@@ -66,6 +82,9 @@ export default {
       Fetch: null, Dbase: null, Modal: null,
       baseUrl: '', deviceId: '', accountQq: '', instanceId: '',
       qrImage: '', qrValue: '', statusText: '正在检查账号与会员…', notice: '', timer: null, busy: false, opened: false,
+      // 自助重置：resetBusy 防重复点击；cooldownLeft 是"距离能取码还剩几秒"，
+      // 秒数以服务端为准（重进页面也绕不过），本地计时器只让它平滑走动。
+      resetBusy: false, cooldownLeft: 0, cooldownTimer: null,
       // 部署失败的原因（优先展示，别被随后的状态刷新覆盖 —— 2026-09-25 真机踩坑）
       deployError: '',
     };
@@ -74,10 +93,10 @@ export default {
     var self = this;
     setTimeout(function () { self.start(); }, 300);
   },
-  beforeDestroy: function () { this.stopPoll(); },
+  beforeDestroy: function () { this.stopPoll(); this.stopCooldown(); },
   methods: {
     toast: function (msg) { toastWith(this.Modal, msg); },
-    goBack: function () { this.stopPoll(); this.navTo('apps_qqbot_entry'); },
+    goBack: function () { this.stopPoll(); this.stopCooldown(); this.navTo('apps_qqbot_entry'); },
     goShop: function () { this.stopPoll(); this.navTo('apps_qqbot_shop'); },
     navTo: function (route) {
       if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.navTo === 'function') $falcon.navTo(route, { from: 'apps_qqbot_deploy' });
@@ -117,6 +136,11 @@ export default {
     },
     async deploy() {
       if (this.busy) return;
+      // 冷却期不给码：服务端同样会拦（重进页面也拿不到），这里只是别让用户白点。
+      if (this.cooldownLeft > 0) {
+        this.toast('重置中，' + this.cooldownLeft + ' 秒后可获取二维码');
+        return;
+      }
       this.busy = true;
       this.statusText = '正在准备 QQ 运行环境…';
       try {
@@ -153,8 +177,64 @@ export default {
       }
       this.schedulePoll();
     },
+    // 重置是不可逆的（这台笔的 QQ 登录数据会被清掉），必须先过警告确认；
+    // 拿不到宿主弹窗时**绝不放行**（fail-closed）：宁可让用户重试，也不能没警告就清数据。
+    askReset: function () {
+      if (this.resetBusy || this.cooldownLeft > 0) return;
+      var confirmed = confirmWith(this.Modal, RESET_CONFIRM, this.doReset);
+      if (!confirmed) this.toast('无法弹出确认框，请稍后再试');
+    },
+    async doReset() {
+      if (this.resetBusy) return;
+      this.resetBusy = true;
+      this.stopPoll();
+      this.qrImage = ''; this.qrValue = '';
+      this.deployError = '';
+      this.notice = '';
+      this.statusText = '正在重置实例数据…';
+      var started = false;
+      try {
+        var result = await this.client().resetInstance();
+        started = true;
+        this.notice = '已重置：倒计时结束后请用手机 QQ 重新扫码';
+        this.startCooldown(Number(result && result.cooldownSecondsLeft) || RESET_COOLDOWN_FALLBACK_SECONDS);
+      } catch (error) {
+        this.statusText = describeDeployError(error);
+      } finally { this.resetBusy = false; }
+      // 没进入冷却（例如重置失败）就恢复正常轮询，别让页面停在"正在重置"。
+      if (!started) await this.refresh();
+    },
+    // 倒计时秒数以服务端为准（服务端那条闸拦得住重进页面/重启 App），
+    // 本地秒表只负责让显示平滑走动；归零后自动去取新二维码。
+    startCooldown: function (seconds) {
+      var self = this;
+      this.stopCooldown();
+      this.cooldownLeft = Math.max(1, Math.ceil(Number(seconds) || RESET_COOLDOWN_FALLBACK_SECONDS));
+      this.paintCooldown();
+      this.cooldownTimer = setInterval(function () {
+        self.cooldownLeft = Math.max(0, self.cooldownLeft - 1);
+        self.paintCooldown();
+        if (self.cooldownLeft <= 0) { self.stopCooldown(); self.refresh(); }
+      }, 1000);
+    },
+    paintCooldown: function () {
+      if (this.cooldownLeft <= 0) return false;
+      this.qrImage = ''; this.qrValue = '';
+      this.statusText = '重置中，' + this.cooldownLeft + ' 秒后可获取二维码';
+      return true;
+    },
+    stopCooldown: function () {
+      if (this.cooldownTimer) { clearInterval(this.cooldownTimer); this.cooldownTimer = null; }
+    },
     applyStatus(instance) {
       var state = String(instance.state || '');
+      var cooldownSeconds = Number(instance.cooldownSecondsLeft || 0);
+      // 服务端在重置冷却期内返回 state=resetting + cooldownSecondsLeft，一律以它为准。
+      if (cooldownSeconds > 0 || state === 'resetting') {
+        this.startCooldown(cooldownSeconds > 0 ? cooldownSeconds : RESET_COOLDOWN_FALLBACK_SECONDS);
+        return;
+      }
+      if (this.cooldownLeft > 0) { this.stopCooldown(); this.cooldownLeft = 0; }
       if (instance.matchesAccount === false) {
         this.notice = '当前登录的 QQ 与账号不一致，请用账号 QQ 重新扫码';
       }
@@ -258,6 +338,10 @@ function pageRawBridge() {
 .info-warn { margin-top: 6px; color: #ff9f0a; font-size: 11px; line-height: 16px; }
 .info-line { margin-top: 4px; color: #8e8e93; font-size: 11px; }
 .row { flex-direction: row; margin-top: 14px; }
+.row-secondary { margin-top: 10px; align-items: center; }
+.btn-danger { background-color: #4a2b2b; }
+.btn-disabled { opacity: .4; }
+.reset-hint { margin-left: 10px; color: #636366; font-size: 10px; }
 .btn { height: 34px; margin-right: 8px; padding-left: 14px; padding-right: 14px; border-radius: 9px; background-color: #3a3a3c; justify-content: center; align-items: center; }
 .btn-primary { background-color: #0a84ff; }
 .btn-txt { color: #ffffff; font-size: 13px; font-weight: 600; }

@@ -200,18 +200,25 @@ export function clearLocalQqSession(dbase) {
   for (const key of [ACCOUNT_SESSION_KEY, DEVICE_IDENTITY_KEY, DEVICE_TOKEN_KEY, WS_CONFIG_KEY]) writeStored(dbase, key, null);
 }
 
-export function confirmLogout(modal, onConfirm) {
+// 通用二次确认（2026-09-25）。销毁性操作（例如「重置实例数据」）必须**失败关闭**：
+// 宿主弹窗拿不到时绝不能"当作已确认"直接执行 —— 那等于没有任何警告就清掉用户数据。
+// 返回值表示是否真的弹出了确认框，调用方据此提示"无法弹出确认框，请重试"。
+export function confirmWith(modal, options = {}, onConfirm) {
+  const opts = options && typeof options === 'object' ? options : {};
   const run = () => { if (typeof onConfirm === 'function') onConfirm(); };
   const isCancel = (result) => result === '取消' || result === 'cancel' || result === 'Cancel'
     || result === false || result === 0 || result === '0' || result === null || result === undefined;
-  // 宿主 modal 可能来路不同（页面注入 / requireModule / jsapi），逐个尝试；
-  // 都拿不到时必须直接执行：用户点的就是"退出登录"，不能点了没反应。
+  // 宿主 modal 可能来路不同（页面注入 / requireModule / jsapi），逐个尝试。
   const candidates = [modal];
   try { if (typeof weex !== 'undefined' && weex.requireModule) candidates.push(weex.requireModule('modal')); } catch (_) {}
   try { if (typeof require === 'function') candidates.push(require('modal')); } catch (_) {}
   try { if (typeof $falcon !== 'undefined' && $falcon && $falcon.jsapi && $falcon.jsapi.modal) candidates.push($falcon.jsapi.modal); } catch (_) {}
   const usable = candidates.find((item) => item && typeof item.confirm === 'function');
-  if (!usable) { run(); return true; }
+  if (!usable) {
+    // 默认失败关闭；只有调用方显式声明 fallback:'run'（用户意图已经明确、且不需要警告的动作）才直放行。
+    if (opts.fallback === 'run') run();
+    return false;
+  }
   let settled = false;
   const finish = (result) => {
     if (settled) return;
@@ -219,15 +226,30 @@ export function confirmLogout(modal, onConfirm) {
     if (!isCancel(result)) run();
   };
   try {
-    usable.confirm({ message: '退出账号？本地登录状态将被清除。', okTitle: '退出登录', cancelTitle: '取消' }, finish);
+    usable.confirm({
+      message: String(opts.message || ''),
+      okTitle: String(opts.okTitle || '确定'),
+      cancelTitle: String(opts.cancelTitle || '取消'),
+    }, finish);
   } catch (_) {
-    run();
-    return true;
+    if (opts.fallback === 'run') run();
+    return false;
   }
   // 回调异常/不回调的宿主兜底：弹窗调用成功但 10 秒内没回调，就当取消处理，
   // 避免 settle 悬挂；用户再点一次即可（此时不会再被 Promise 状态卡住）。
   setTimeout(() => { settled = true; }, 10000);
   return true;
+}
+
+export function confirmLogout(modal, onConfirm) {
+  // 「退出登录」用户意图已经很明确，且清的是本地登录态（重新登录即可恢复）：
+  // 拿不到弹窗时直放行，不能点了没反应。
+  return confirmWith(modal, {
+    message: '退出账号？本地登录状态将被清除。',
+    okTitle: '退出登录',
+    cancelTitle: '取消',
+    fallback: 'run',
+  }, onConfirm);
 }
 
 // 购买页/用户网站需要一个能访问账号接口的短期凭证。设备尚未因付款激活时，
@@ -271,6 +293,7 @@ export const INSTANCE_STATE_TEXTS = Object.freeze({
   waiting_scan: '请使用手机 QQ 扫描二维码',
   logged_in: 'QQ 已登录',
   expired: '二维码已过期，正在换一张',
+  resetting: '正在重置 QQ 运行环境，稍后可获取二维码',
   stopped: 'QQ 运行环境已暂停',
   failed: '准备 QQ 运行环境失败',
   deleting: '正在清理 QQ 运行环境',
@@ -1272,6 +1295,10 @@ export function createAccountClient({ fetchModule, baseUrl, token = '', deviceTo
         accountMe: () => call('/api/v1/account/me'),
     instanceStatus: () => call('/api/v1/instances/status'),
     deployInstance: () => call('/api/v1/instances/deploy', { method: 'POST', body: {}, timeout: 60 }),
+    // 自助重置（2026-09-25 真机）：清掉这台实例的 QQ 数据与设备指纹后重新扫码，
+    // 用于扫码授权被风控反复拒绝（手机「扫码授权失败」/ NapCat 持续 ErrCode 5）时自救。
+    // 重置要重建容器（实测约 23 秒），超时必须放宽；响应里带冷却剩余秒数。
+    resetInstance: () => call('/api/v1/instances/reset', { method: 'POST', body: {}, timeout: 90 }),
     // 2026-09-25 方案 A：设备侧自报 QQ 号（自有部署按 QQ 号建通道；账号登录已删除，所以要用户填一次）。
     bindAccountQq: (input) => call('/api/v1/account/qq', { method: 'POST', body: input || {}, timeout: 30 }),
     // 2026-09-25：笔上设置/修改"本站账号密码"（官方部署分支在进商店前调用；网站用它登录）。
