@@ -28,8 +28,9 @@
 import {
   MODE_CHOICE_KEY,
   MODE_CHOICE_OFFICIAL,
-  writeIdentityStored,
   MODE_CHOICE_CUSTOM,
+  MODE_CHOSEN_AT_KEY,
+  writeIdentityStored,
   clearLocalQqSession,
   confirmLogout,
   flushStored,
@@ -72,6 +73,7 @@ export default {
       this.ensureStore();
       writeStored(this.Dbase, MODE_CHOICE_KEY, MODE_CHOICE_CUSTOM);
       try { writeIdentityStored(this.Dbase, this.Native, MODE_CHOICE_KEY, MODE_CHOICE_CUSTOM); } catch (e) {}
+      try { writeIdentityStored(this.Dbase, this.Native, MODE_CHOSEN_AT_KEY, Date.now()); } catch (e) {}
       flushStored(this.Dbase);
       this.navTo('apps_qqbot_custom');
     },
@@ -84,6 +86,8 @@ export default {
       writeStored(store, MODE_CHOICE_KEY, MODE_CHOICE_OFFICIAL);
       // 同时镜像到原生 Dbase：入口页按原生优先读这个键（省一次 500ms 的 Falcon 读）
       try { writeIdentityStored(store, this.Native, MODE_CHOICE_KEY, MODE_CHOICE_OFFICIAL); } catch (e) {}
+      // 记下"刚选过官方部署"的时刻：没有会员时入口页据此直接进商店，而不是再弹一次选择页
+      try { writeIdentityStored(store, this.Native, MODE_CHOSEN_AT_KEY, Date.now()); } catch (e) {}
       flushStored(store).then(function () { self.navTo('apps_qqbot_entry'); });
     },
     goDesktop: function () {

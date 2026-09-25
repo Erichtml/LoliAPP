@@ -321,6 +321,12 @@ export const MODE_CHOICE_OFFICIAL = 'official';
 export const MODE_CHOICE_CUSTOM = 'custom';
 // 本地记住「当前用的是自有通道」，让入口页不必为了判断模式多发一次网络请求。
 export const CUSTOM_CHANNEL_KEY = 'ob_custom_channel';
+// 用户**最后一次选择部署方式**的时刻（2026-09-25）。
+// 用途：没有有效会员时，入口页应该先给"自由部署 / 官方部署"选择页；
+// 但如果用户**刚刚**选了官方部署、正在购买流程里，再弹一次选择页就是死循环。
+// 所以用"新鲜度"区分：刚选过（30 分钟内）→ 直接去商店；否则 → 给选择页。
+export const MODE_CHOSEN_AT_KEY = 'ob_mode_chosen_at';
+export const MODE_CHOSEN_FRESH_MS = 30 * 60 * 1000;
 
 // 入口路由决策：
 //   已有自有通道 → 直接进聊天页（不再问模式）；
@@ -353,6 +359,7 @@ export function decideDeviceEntry({
   registered = false,
   hasCustomChannel = false,
   modeChoice = '',
+  modeChosenAt = 0,
   hasOfficialInstance = false,
   subscription = null,
   instance = null,
@@ -363,20 +370,28 @@ export function decideDeviceEntry({
   // ② 自由部署：自有通道配好就直接进聊天，官方那套（会员 / 官方实例）完全不参与
   if (hasCustomChannel) return { step: 'ready', state: ENTRY_STATES.ready, route: 'apps_qqbot', action: 'open_chat', reason: '' };
   const mode = String(modeChoice || '');
+  const official = mode === MODE_CHOICE_OFFICIAL;
   if (mode === MODE_CHOICE_CUSTOM) return { step: 'custom', state: ENTRY_STATES.custom, route: 'apps_qqbot_custom', action: 'configure_custom', reason: '' };
   // ③ 没选过部署方式、也还没有官方实例（老设备）→ 先让用户选
   if (mode !== MODE_CHOICE_OFFICIAL && !hasOfficialInstance) {
     return { step: 'choose_mode', state: ENTRY_STATES.chooseMode, route: 'apps_qqbot_mode', action: 'choose_mode', reason: '' };
   }
-  // ④ 官方部署：会员（充到设备）→ 官方实例 / NapCat → 最后扫码登 QQ
+  // ④ 官方部署：**没有有效会员时先给用户选择**（自由部署 / 官方部署），
+  //    只有"刚刚选过官方部署"（MODE_CHOSEN_FRESH_MS 内）才直接进商店 ——
+  //    否则用户刚从商店返回入口页又会被弹一次选择页，来回跳。
+  //    主人 2026-09-25 明确要求：「会员到期了或者没开通会员的新用户应该先进选择，
+  //    自由部署还是官方部署；应该给用户一个选择，不要直接推进'请先购买会员'界面」。
   //
-  // 2026-09-24 真机事故复盘：**只有服务端明确说"未授权"才送商店**。
-  // `subscription` 为 null/undefined 表示"这次没问到会员状态"（宿主 Fetch 偶尔把失败的请求
-  // 变成空的 2xx），此时把一个付过费的设备扔进商店页，用户看到的就是"会员没了"。
-  // 没问到就照旧往下走（进部署/聊天），真正的闸门在服务端实例通道上。
+  //    另外（2026-09-24 真机事故）：`subscription` 为 null/undefined 表示"这次没问到会员状态"
+  //    （宿主 Fetch 偶尔把失败的请求变成空的 2xx），不当成"未授权"处理。
   const subscriptionKnown = Boolean(subscription && typeof subscription === 'object');
   if (subscriptionKnown && subscription.authorized !== true) {
-    return { step: 'purchase', state: ENTRY_STATES.purchaseRequired, route: 'apps_qqbot_shop', action: 'open_shop', reason: '会员已到期或尚未购买' };
+    const modeChosenFreshly = Number(modeChosenAt || 0) > 0
+      && (Date.now() - Number(modeChosenAt)) < MODE_CHOSEN_FRESH_MS;
+    if (official && modeChosenFreshly) {
+      return { step: 'purchase', state: ENTRY_STATES.purchaseRequired, route: 'apps_qqbot_shop', action: 'open_shop', reason: '会员已到期或尚未购买' };
+    }
+    return { step: 'choose_mode', state: ENTRY_STATES.chooseMode, route: 'apps_qqbot_mode', action: 'choose_mode', reason: '没有有效会员，请先选择部署方式' };
   }
   const napcat = napcatFromInstanceStatus(instance);
   if (napcat.state === 'logged_in') {
