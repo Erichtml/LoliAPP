@@ -976,10 +976,6 @@ export const qqbotMixin = {
       videoThumbLocal: {},
       videoThumbBusy: {},
 
-      // 发送语音：扫描设备录音目录后列出候选
-      showVoicePicker: false,
-      voicePickStatus: '',
-      voiceFiles: [],
       backgroundMode: false,
       
       _bgSyncActive: false,
@@ -1004,8 +1000,6 @@ export const qqbotMixin = {
       groupSignText: '',
       groupNoticeText: '',
       groupEssenceText: '',
-      // 阶段 5 D2：语音能力探测结果
-      voiceCapableText: '',
       // 阶段 5：QQ 空间发动态（worker_required，失败如实显示）
       qzoneContent: '',
       qzoneImages: [],
@@ -5151,46 +5145,6 @@ if (!this.shell || typeof this.shell.exec !== 'function') { finish(); return; }
       return dropped;
     },
 
-    // ---- 阶段 5 D2：语音（能力探测 + 发送；录音来源在设备侧）----
-    probeVoiceCapability: function () {
-      var self = this;
-      this.voiceCapableText = '正在探测…';
-      // can_send_record 无参数，返回 { yes: true|false }（见 reference-NapCatQQ/…/CanSendRecord.ts）
-      this.memberOp('can_send_record', {}, '', function (packet) {
-        var yes = isOneBotSuccess(packet) && packet.data && packet.data.yes === true;
-        self.voiceCapableText = yes
-          ? '当前环境支持发送语音'
-          : ('当前环境不支持发送语音' + (isOneBotSuccess(packet) ? '（NapCat 返回 no）' : '（探测失败）'));
-      });
-    },
-
-    // 把设备上的录音文件作为 record 段发出去；录音本身在设备的录音工具里完成。
-    sendVoiceFile: function (file) {
-      var target = String(file || '').trim();
-      if (!target) { this.toastWithLocal('没有可发送的录音文件'); return false; }
-      if (!this.currentChat) { this.toastWithLocal('请先选择会话'); return false; }
-      if (!this.wsConnected) { this.toastWithLocal('当前未连接'); return false; }
-      if (typeof this.doSend !== 'function') { this.toastWithLocal('当前版本不支持发送语音'); return false; }
-      var echo = this.doSend([{ type: 'record', data: { file: target } }]);
-      if (!echo) { this.toastWithLocal('语音发送失败，请重试'); return false; }
-      return true;
-    },
-
-    // ---- 发送语音（2026-09-20：入口从「会话设置」移到右上角表情包图标右边）----
-    // 录音由设备上的「录音」工具产生（RecordPanel.vue 写到 /userdisk/loli/tyc/rec_*.wav），
-    // 这里只负责扫描候选目录 + 把选中的文件作为 record 段发出去。
-    openVoicePicker: function () {
-      this.showVoicePicker = true;
-      this.voiceFiles = [];
-      this.loadVoiceFiles();
-      // 顺手探测一次服务器能力（入口从会话设置搬过来了，能力状态跟着一起搬）
-      if (typeof this.probeVoiceCapability === 'function') this.probeVoiceCapability();
-    },
-
-    closeVoicePicker: function () {
-      this.showVoicePicker = false;
-    },
-
     _shellExecText: function (cmd) {
       if (!this.shell || typeof this.shell.exec !== 'function') return '';
       try {
@@ -5202,44 +5156,6 @@ if (!this.shell || typeof this.shell.exec !== 'function') { finish(); return; }
         }
         return r === undefined || r === null ? '' : String(r);
       } catch (e) { return ''; }
-    },
-
-    loadVoiceFiles: function () {
-      var dirs = ['/userdisk/loli/tyc', '/userdisk/Favorite/Record', '/userdisk/Favorite'];
-      if (!this.shell || typeof this.shell.exec !== 'function') {
-        this.voiceFiles = [];
-        this.voicePickStatus = '当前环境不能读取录音目录';
-        return;
-      }
-      var found = [];
-      for (var i = 0; i < dirs.length; i++) {
-        var text = this._shellExecText('ls -1 "' + dirs[i] + '" 2>/dev/null | grep -iE "\\.(wav|mp3|amr|silk|m4a|ogg)$" | head -20');
-        var lines = String(text || '').split('\n');
-        for (var j = 0; j < lines.length; j++) {
-          var name = lines[j].trim();
-          if (!name || name.indexOf('/') >= 0) continue;
-          var full = dirs[i] + '/' + name;
-          if (found.indexOf(full) < 0) found.push(full);
-        }
-      }
-      this.voiceFiles = found.slice(0, 40);
-      this.voicePickStatus = this.voiceFiles.length
-        ? ('找到 ' + this.voiceFiles.length + ' 条录音，点下面选一条发送')
-        : '没找到录音：先去设备上的「录音」工具录一段，再点这一行刷新';
-    },
-
-    voiceFileLabel: function (file) {
-      var s = String(file || '');
-      var parts = s.split('/');
-      return parts[parts.length - 1] || s;
-    },
-
-    sendVoicePick: function (file) {
-      if (!String(file || '').trim()) return;
-      if (this.sendVoiceFile(file)) {
-        this.showVoicePicker = false;
-        this.toastWithLocal('已发送语音');
-      }
     },
 
     // ---- 阶段 5：QQ 空间发动态 + 群相册（worker_required，失败要如实显示）----

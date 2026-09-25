@@ -298,10 +298,6 @@
             <div class="fab-btn fab-meme-icon" @click="openMemePicker">
               <image class="fab-icon fab-icon-meme" resize="contain" :src="require('./chaty/face.png')"></image>
             </div>
-            <!-- 语音发送：从会话设置移到这里，位置在表情包图标右边（主人 2026-09-20 要求） -->
-            <div class="fab-btn fab-voice-icon" @click="openVoicePicker">
-              <image class="fab-icon fab-icon-voice" resize="contain" :src="require('./qqbot/voice.png')"></image>
-            </div>
             <div class="fab-btn-wrap" @click="openGallery">
               <div class="fab-btn fab-img-icon"><image class="fab-icon fab-icon-image" :src="require('../../res/svg/image.png')"></image></div>
             </div>
@@ -680,40 +676,6 @@
             <text class="modal-btn-txt">关闭</text>
           </div>
     </div>
-      </div>
-    </div>
-    <!-- 发送语音：扫描设备录音目录，选一条作为 record 段发出去 -->
-    <div v-if="showVoicePicker" class="modal-overlay" @click="closeActiveModal">
-      <div class="modal-box modal-box-small modal-box-scroll" :style="{ height: modalCardH + 'px' }" @click.stop="">
-        <text class="modal-title">发送语音</text>
-        <scroller class="modal-body-scroll">
-          <div class="modal-field">
-            <text class="field-label">服务器能力</text>
-            <div class="field-input" @click="probeVoiceCapability">
-              <text class="field-input-txt">{{ voiceCapableText || '点击探测是否支持发语音' }}</text>
-            </div>
-          </div>
-          <div class="modal-field">
-            <text class="field-label">录音文件</text>
-            <div class="field-input" @click="loadVoiceFiles">
-              <text class="field-input-txt">{{ voicePickStatus }}</text>
-            </div>
-          </div>
-          <div class="modal-field">
-            <text class="field-label">选一条发送（{{ voiceFiles.length }} 条）</text>
-            <div v-for="(f, fi) in voiceFiles" :key="'vf' + fi" class="field-input" @click="sendVoicePick(f)">
-              <text class="field-input-txt">{{ voiceFileLabel(f) }}</text>
-            </div>
-            <div v-if="voiceFiles.length === 0" class="field-input">
-              <text class="field-input-txt">没找到录音：先去设备上的「录音」工具录一段，再回来点上面那行刷新。</text>
-            </div>
-          </div>
-        </scroller>
-        <div class="modal-btns">
-          <div class="modal-btn modal-btn-secondary" @click="closeVoicePicker">
-            <text class="modal-btn-txt">关闭</text>
-          </div>
-        </div>
       </div>
     </div>
     <!-- 引用全文 -->
@@ -4199,7 +4161,6 @@ export default {
 .fab-btn-wrap { position: relative; margin-left: 8px; }
 .fab-btn { width: 50px; height: 50px; border-radius: 25px; justify-content: center; align-items: center; background-color: #2a2d33; }
 .fab-meme-icon { margin-left: 8px; }
-.fab-voice-icon { margin-left: 8px; }
 .fab-img-icon { margin-left: 8px; }
 .fab-send-icon { background-color: #2f6fe4; }
 .fab-icon { width: 24px; height: 24px; }
@@ -4225,7 +4186,7 @@ export default {
 .quick-card-actions { flex-direction: row; }
 .quick-card-btn { height: 30px; min-width: 52px; margin-right: 6px; padding-left: 10px; padding-right: 10px; border-radius: 8px; background-color: #3a3f47; justify-content: center; align-items: center; }
 .quick-card-btn-txt { color: #f3f4f6; font-size: 13px; font-weight: 600; }
-.chat-info-capsule { height: 50px; border-radius: 25px; background-color: rgba(42, 45, 51, 0.92); flex-direction: row; align-items: center; padding-left: 16px; padding-right: 10px; margin-right: 0px; flex-shrink: 0; box-shadow: 0px 10px 28px rgba(0, 0, 0, 0.42); }
+.chat-info-capsule { height: 50px; border-radius: 25px; background-color: rgba(42, 45, 51, 0.92); flex-direction: row; align-items: center; padding-left: 16px; padding-right: 10px; margin-right: 0px; flex-shrink: 0; }
 .chat-info-capsule-text { flex: 1; flex-direction: column; justify-content: center; align-items: flex-start; margin-right: 8px; overflow: hidden; }
 .chat-info-capsule-title { width: 100%; color: #f3f4f6; font-size: 14px; font-weight: 600; text-overflow: ellipsis; lines: 1; }
 .chat-info-capsule-sub { width: 100%; color: #aeb4bd; font-size: 11px; margin-top: 2px; text-overflow: ellipsis; lines: 1; }
@@ -4288,7 +4249,6 @@ export default {
 .meme-picker-label { color: #f3f4f6; font-size: 12px; font-weight: 600; margin-top: 8px; lines: 1; text-overflow: ellipsis; }
 .meme-picker-id { color: #8f949d; font-size: 10px; margin-top: 4px; lines: 1; text-overflow: ellipsis; }
 .fab-icon-meme { width: 34px; height: 18px; }
-.fab-icon-voice { width: 26px; height: 26px; }
 .reply-preview-modal { width: 420px; padding: 18px; }
 .reply-preview-scroll { max-height: 260px; background-color: #2c3036; border-radius: 8px; padding: 12px; }
 .reply-preview-text { color: #f3f4f6; font-size: 13px; line-height: 20px; flex-wrap: wrap; }
