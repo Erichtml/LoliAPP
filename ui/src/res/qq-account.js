@@ -321,12 +321,7 @@ export const MODE_CHOICE_OFFICIAL = 'official';
 export const MODE_CHOICE_CUSTOM = 'custom';
 // 本地记住「当前用的是自有通道」，让入口页不必为了判断模式多发一次网络请求。
 export const CUSTOM_CHANNEL_KEY = 'ob_custom_channel';
-// 用户**最后一次选择部署方式**的时刻（2026-09-25）。
-// 用途：没有有效会员时，入口页应该先给"自由部署 / 官方部署"选择页；
-// 但如果用户**刚刚**选了官方部署、正在购买流程里，再弹一次选择页就是死循环。
-// 所以用"新鲜度"区分：刚选过（30 分钟内）→ 直接去商店；否则 → 给选择页。
-export const MODE_CHOSEN_AT_KEY = 'ob_mode_chosen_at';
-export const MODE_CHOSEN_FRESH_MS = 30 * 60 * 1000;
+
 
 // 入口路由决策：
 //   已有自有通道 → 直接进聊天页（不再问模式）；
@@ -359,7 +354,6 @@ export function decideDeviceEntry({
   registered = false,
   hasCustomChannel = false,
   modeChoice = '',
-  modeChosenAt = 0,
   hasOfficialInstance = false,
   subscription = null,
   instance = null,
@@ -376,21 +370,19 @@ export function decideDeviceEntry({
   if (mode !== MODE_CHOICE_OFFICIAL && !hasOfficialInstance) {
     return { step: 'choose_mode', state: ENTRY_STATES.chooseMode, route: 'apps_qqbot_mode', action: 'choose_mode', reason: '' };
   }
-  // ④ 官方部署：**没有有效会员时先给用户选择**（自由部署 / 官方部署），
-  //    只有"刚刚选过官方部署"（MODE_CHOSEN_FRESH_MS 内）才直接进商店 ——
-  //    否则用户刚从商店返回入口页又会被弹一次选择页，来回跳。
-  //    主人 2026-09-25 明确要求：「会员到期了或者没开通会员的新用户应该先进选择，
-  //    自由部署还是官方部署；应该给用户一个选择，不要直接推进'请先购买会员'界面」。
+  // ④ 官方部署：**只要没有有效会员，一律先给"自由部署 / 官方部署"二选一**，无例外。
+  //
+  //    主人 2026-09-25 两次明确要求：「会员到期了或者没开通会员的新用户应该是先进选择，
+  //    自由部署还是官方部署界面；应该给用户一个选择，不要直接推进'请先购买会员'界面」。
+  //    曾经加过"刚选过官方就直进商店"的例外（怕商店↔选择页来回跳），但真机表现就是
+  //    用户点过一次官方之后，再进笔上QQ 直接被推进商店、看不到选择页 —— 所以去掉例外。
+  //    防止来回跳改在**跳转方向**上解决：模式页选官方后直接去商店（见 mode.vue），
+  //    商店不再绕回入口页，于是不会"入口页判未购买 → 商店 → 返回 → 又判"地循环。
   //
   //    另外（2026-09-24 真机事故）：`subscription` 为 null/undefined 表示"这次没问到会员状态"
   //    （宿主 Fetch 偶尔把失败的请求变成空的 2xx），不当成"未授权"处理。
   const subscriptionKnown = Boolean(subscription && typeof subscription === 'object');
   if (subscriptionKnown && subscription.authorized !== true) {
-    const modeChosenFreshly = Number(modeChosenAt || 0) > 0
-      && (Date.now() - Number(modeChosenAt)) < MODE_CHOSEN_FRESH_MS;
-    if (official && modeChosenFreshly) {
-      return { step: 'purchase', state: ENTRY_STATES.purchaseRequired, route: 'apps_qqbot_shop', action: 'open_shop', reason: '会员已到期或尚未购买' };
-    }
     return { step: 'choose_mode', state: ENTRY_STATES.chooseMode, route: 'apps_qqbot_mode', action: 'choose_mode', reason: '没有有效会员，请先选择部署方式' };
   }
   const napcat = napcatFromInstanceStatus(instance);

@@ -36,7 +36,6 @@ import {
   DEVICE_TOKEN_KEY,
   MODE_CHOICE_KEY,
   MODE_CHOICE_OFFICIAL,
-  MODE_CHOSEN_AT_KEY,
   createAccountClient,
   decideCachedEntry,
   decideDeviceEntry,
@@ -314,9 +313,6 @@ export default {
         this.recordEntryDiag('identity_backup', { shell: Boolean(this.Shell), file: Boolean(identityBackedUp), native: Boolean(this.Native) });
         var hasCustomChannel = Boolean(readIdentityStored(this.Dbase, this.Native, CUSTOM_CHANNEL_KEY));
         var modeChoice = readIdentityStored(this.Dbase, this.Native, MODE_CHOICE_KEY);
-        // 「最后一次选择部署方式的时刻」：没有会员时，入口页据此判断"用户是不是刚选了官方部署"
-        // （刚选过 → 直接进商店，避免从商店返回又弹选择页；没选过/很久以前 → 给选择页）。
-        var modeChosenAt = Number(readIdentityStored(this.Dbase, this.Native, MODE_CHOSEN_AT_KEY) || 0) || 0;
         // 兜底（2026-09-25 真机死循环复盘）：原生副本缺失时必须补一次**单键** hydrate。
         // 否则模式选择被读成空值 → 入口页把用户弹回"选择部署方式" → 点了官方又跳回来（无限循环）。
         // 只补这一个键（约 0.5s 且仅发生在原生缺失时），不恢复整表 hydrate 的 3.5s。
@@ -473,7 +469,6 @@ export default {
           registered: registered,
           hasCustomChannel: hasCustomChannel,
           modeChoice: modeChoice,
-          modeChosenAt: modeChosenAt,
           hasOfficialInstance: hasOfficialInstance || Boolean(instance && instance.id),
           subscription: me && me.subscription || null,
           instance: instance,
@@ -542,7 +537,6 @@ export default {
             // 用 readStored 会读成空 → 后台校验又会把用户弹回选择页）。
             hasCustomChannel: Boolean(readIdentityStored(self.Dbase, self.Native, CUSTOM_CHANNEL_KEY)),
             modeChoice: readIdentityStored(self.Dbase, self.Native, MODE_CHOICE_KEY),
-            modeChosenAt: Number(readIdentityStored(self.Dbase, self.Native, MODE_CHOSEN_AT_KEY) || 0) || 0,
             hasOfficialInstance: Boolean(String(identity.instanceId || '')),
             subscription: subscription,
             instance: instance,

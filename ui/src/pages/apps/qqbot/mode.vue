@@ -29,7 +29,6 @@ import {
   MODE_CHOICE_KEY,
   MODE_CHOICE_OFFICIAL,
   MODE_CHOICE_CUSTOM,
-  MODE_CHOSEN_AT_KEY,
   writeIdentityStored,
   clearLocalQqSession,
   confirmLogout,
@@ -73,12 +72,13 @@ export default {
       this.ensureStore();
       writeStored(this.Dbase, MODE_CHOICE_KEY, MODE_CHOICE_CUSTOM);
       try { writeIdentityStored(this.Dbase, this.Native, MODE_CHOICE_KEY, MODE_CHOICE_CUSTOM); } catch (e) {}
-      try { writeIdentityStored(this.Dbase, this.Native, MODE_CHOSEN_AT_KEY, Date.now()); } catch (e) {}
       flushStored(this.Dbase);
       this.navTo('apps_qqbot_custom');
     },
-    // 官方服务：记下选择，让入口状态机直接走原有流程，不再弹回本页。
-    // 宿主 storage 写入是异步的，必须等落盘后再跳转，否则入口页 hydrate 读到的还是空值。
+    // 官方服务：记下选择（后续流程据此知道用户选了官方），然后**直接去商店页**。
+    // 2026-09-25：不再绕回入口页 —— 入口页在"没有有效会员"时会再给一次二选一（主人要求无例外），
+    // 绕回去就会出现"选择页 → 入口页 → 选择页"的来回跳；直接去商店即可。
+    // 宿主 storage 写入是异步的，所以先 flush 再跳（否则目标页读到旧值）。
     chooseOfficial: function () {
       var self = this;
       this.ensureStore();
@@ -86,9 +86,7 @@ export default {
       writeStored(store, MODE_CHOICE_KEY, MODE_CHOICE_OFFICIAL);
       // 同时镜像到原生 Dbase：入口页按原生优先读这个键（省一次 500ms 的 Falcon 读）
       try { writeIdentityStored(store, this.Native, MODE_CHOICE_KEY, MODE_CHOICE_OFFICIAL); } catch (e) {}
-      // 记下"刚选过官方部署"的时刻：没有会员时入口页据此直接进商店，而不是再弹一次选择页
-      try { writeIdentityStored(store, this.Native, MODE_CHOSEN_AT_KEY, Date.now()); } catch (e) {}
-      flushStored(store).then(function () { self.navTo('apps_qqbot_entry'); });
+      flushStored(store).then(function () { self.navTo('apps_qqbot_shop'); });
     },
     goDesktop: function () {
       if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.navTo === 'function') $falcon.navTo('desktop');
