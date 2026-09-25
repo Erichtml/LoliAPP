@@ -29,6 +29,12 @@
           <div class="btn" @click="pickMode('reverse')"><text class="btn-txt">反向 WS</text></div>
         </div>
         <text class="hint" v-if="step === 'pick-mode'">正向：你的 NapCat 开 WebSocket 服务，我们连过去。反向：你的 NapCat 反连我们。</text>
+        <!-- 2026-09-25：把"正在用哪个 QQ 号"显示出来（原来页面不说，用户看不出为什么没让他填）。
+             只要还没有通道/实例依赖它，点一下就能改；有依赖时服务端会明确拒绝并说明原因。 -->
+        <div class="field" v-if="accountQq && step !== 'need-qq'" @click="editQq">
+          <text class="field-label">当前 QQ 号</text>
+          <text class="field-value">{{ accountQq }}（点击可改）</text>
+        </div>
 
         <!-- 2a) 正向：填地址 + token -->
         <div v-if="step === 'forward-form'">
@@ -51,6 +57,10 @@
         <div v-if="step === 'reverse-setup'">
           <text class="field-label">把下面这行填进 NapCat 的 websocketClients.url</text>
           <div class="copy-box"><text class="copy-txt">{{ reverseUrl || '正在生成…' }}</text></div>
+        <text class="hint" v-if="!reverseUrl && statusText">{{ statusText }}</text>
+        <div class="row" v-if="!reverseUrl">
+          <div class="btn btn-primary" @click="ensureReverseChannel"><text class="btn-txt">重新生成地址</text></div>
+        </div>
           <div class="row">
             <div class="btn btn-primary" @click="confirmReverse"><text class="btn-txt">我已填好，连接</text></div>
             <div class="btn" @click="switchMode"><text class="btn-txt">改用正向</text></div>
@@ -159,8 +169,10 @@ export default {
     // 2026-09-25 方案 A：账号行的 QQ 号是权威来源（设备主体可能还没绑 QQ）。
     try {
       var me = await this.client().accountMe();
-      this.accountQq = String((me && me.account && me.account.qqUin) || (this.session && this.session.qqUin) || '');
+      this.accountQq = String((me && me.account && me.account.qqUin) || '');
     } catch (error) {
+      // 只有"这次没问到"才回落到本地会话（服务端是权威：它说没绑 QQ 就不能拿旧会话兜底，
+      // 否则页面以为有 QQ、直接去建通道又被 QQ_REQUIRED 拒掉，界面只剩「正在生成…」）。
       this.accountQq = String((this.session && this.session.qqUin) || '');
     }
       await this.refreshChannel();
@@ -239,14 +251,26 @@ export default {
       } finally { this.busy = false; }
     },
     async ensureReverseChannel() {
-      if (this.channel && this.channel.kind === 'custom-reverse') { this.buildReverseUrl(); return; }
+      // 2026-09-25 真机事故（主人报「一直显示正在生成」）：反向地址里的明文 token **只在创建时下发**。
+      // 原来这里只要内存里有一个 custom-reverse 通道就直接 buildReverseUrl() —— 于是「重进页面」
+      // 或「通道被删过」时拼不出地址，界面永远停在「正在生成…」，既不报错也不重试。
+      // 服务端对同一通道重复 createCustomChannel 是**幂等**的，并且会再次返回 token，
+      // 所以这里改成：没有内存 token 就重新要一次。
+      if (this.channel && this.channel.kind === 'custom-reverse' && this.issuedToken) { this.buildReverseUrl(); return; }
+      this.statusText = '正在生成接入地址…';
       try {
         var payload = await this.client().createCustomChannel({ mode: 'reverse' });
         this.channel = payload && payload.channel ? payload.channel : null;
         this.issuedToken = String((payload && payload.issuedToken) || '');
         this.buildReverseUrl();
+        this.statusText = this.reverseUrl ? '' : '服务端没有返回接入地址，请重试';
       } catch (error) {
         this.statusText = this.describe(error);
+        // 缺 QQ 号是自有部署最常见的失败（账号登录已删除，QQ 由用户自己填）→ 直接把人引导去填号，
+        // 而不是让他对着「正在生成…」发呆。
+        if (String((error && error.code) || '') === 'QQ_REQUIRED') {
+          this.step = 'need-qq';
+        }
       }
     },
     buildReverseUrl: function () {
