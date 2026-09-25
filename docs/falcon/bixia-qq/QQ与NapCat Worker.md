@@ -39,12 +39,18 @@
 - Action 的读写、凭据、人工确认和未实现状态由服务端策略层决定。
 - Worker 与 NapCat 的 Docker 数据目录不属于设备端文件系统。
 
-**NapCat 镜像必须跟上游（否则新登录会被 QQ 拒）**：`BIXIA_NAPCAT_IMAGE` 是**按 digest 固定**的，
-digest 一冻，里面的 QQNT 版本就冻住了。真机现象（2026-09-25）：部署/扫码时报
-`serverErrorCode: 45` /「你当前使用的QQ版本过低，请前往QQ官网下载最新版QQ后重试」—— 这不是我们的 bug，
-是镜像太旧（当时钉的是 `v4.18.19`，2026-08-14）。处理：把 digest 换到当前正式版（`v4.18.28`，
-`sha256:2cc70b45244ae3fabc657ffc3aaa4de8fb893518171e519659ab83d80e6d36b5`）→ 重启 **worker**（镜像在 worker
-启动时读一次）→ 重新部署受影响的实例 → 让用户重新扫码。已经登录成功的实例不受影响（它们是在版本还没被拒之前登进去的）。
+**NapCat 镜像里的 QQ/QQNT 会过期（否则新登录会被 QQ 拒）**：真机现象（2026-09-25）：部署/扫码时报
+`serverErrorCode: 45`/「你当前使用的QQ版本过低，请前往QQ官网下载最新版QQ后重试」—— 不是我们的业务代码问题，
+是容器里的 QQ 版本低于 QQ 服务端当前门槛。
+
+- **生产实际用的是自建镜像**：`BIXIA_NAPCAT_IMAGE=localhost/bixia-napcat:<QQ构建号>`（当时是 `qq40990`，
+  另有一个 `qq40990-test2` 测试构建）。所以处理办法 = **用更新的 QQ/NapCat 重建这个本地镜像**，
+  而不是把 env 换成上游镜像（上游 `mlikiowa/napcat-docker` 只是仓库里的默认值：`.env.example` 里那份，
+  当前已升到 `v4.18.28` / `sha256:2cc70b45…36b5`，只在没有 env 覆盖时生效）。
+- 换镜像必须**重启 worker**（镜像在 worker 启动时读一次）。⚠️ 而按本部署的既有记录，
+  **重启 worker 会把所有 `bixia-napcat-*` 容器一起带走**（`KillMode=control-group`）→ 全体用户掉线，
+  需要逐个 `POST /api/v1/admin/instances/:id/restart` 恢复、多数要重新扫码。**必须选低峰期并提前告知用户。**
+- 已经登录成功的实例不受版本门槛影响（它们是在门槛生效前登进去的），所以在换镜像前它们仍可正常使用。
 
 ## 验证边界
 
