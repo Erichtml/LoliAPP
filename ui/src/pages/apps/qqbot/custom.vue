@@ -9,6 +9,20 @@
         <text class="card-title">{{ stepTitle }}</text>
         <text class="card-sub">{{ stepHint }}</text>
 
+        <!-- 0) 先填 QQ 号（2026-09-25 方案 A）
+             自有通道在服务端**按 QQ 号**建（一个 QQ 一条），而账号登录已整条删除 ——
+             所以这里让用户填一次自己的 QQ 号，只填号码、不需要密码。 -->
+        <div v-if="step === 'need-qq'">
+          <div class="field" @click="editQq">
+            <text class="field-label">你的 QQ 号</text>
+            <text class="field-value">{{ accountQq || '点击填写（5~12 位数字）' }}</text>
+          </div>
+          <div class="row">
+            <div class="btn btn-primary" @click="editQq"><text class="btn-txt">{{ busy ? '处理中…' : '填写并继续' }}</text></div>
+          </div>
+          <text class="hint">自有部署要按 QQ 号建接入通道：填你要用哪个 QQ 连你自己的 NapCat，不需要密码。</text>
+        </div>
+
         <!-- 1) 选协议 -->
         <div class="row" v-if="step === 'pick-mode'">
           <div class="btn btn-primary" @click="pickMode('forward')"><text class="btn-txt">正向 WS</text></div>
@@ -84,19 +98,21 @@ export default {
   data: function () {
     return {
       Fetch: null, Dbase: null, Modal: null,
-      baseUrl: '', session: null, channel: null,
+      baseUrl: '', session: null, channel: null, accountQq: '',
       mode: '', endpoint: '', token: '', issuedToken: '', reverseUrl: '',
       step: 'pick-mode', busy: false, statusText: '',
     };
   },
   computed: {
     stepTitle: function () {
+      if (this.step === 'need-qq') return '先填你的 QQ 号';
       if (this.step === 'pick-mode') return '选择连接方式';
       if (this.step === 'forward-form') return '正向 WebSocket';
       if (this.step === 'reverse-setup') return '反向 WebSocket';
       return '自有接入已配置';
     },
     stepHint: function () {
+      if (this.step === 'need-qq') return '自有部署按 QQ 号建通道，只需要号码，不需要密码';
       if (this.step === 'pick-mode') return '请选择你的 NapCat 用哪种方式对接';
       if (this.step === 'forward-form') return '填写你 NapCat 的 WebSocket 地址与令牌';
       if (this.step === 'reverse-setup') return '把你的 NapCat 指向下面的地址';
@@ -140,6 +156,13 @@ export default {
       this.Fetch = modules.Fetch; this.Dbase = modules.Dbase; this.Modal = modules.Modal;
       this.baseUrl = serverBaseUrl(this.Dbase);
       this.session = readStored(this.Dbase, ACCOUNT_SESSION_KEY) || null;
+    // 2026-09-25 方案 A：账号行的 QQ 号是权威来源（设备主体可能还没绑 QQ）。
+    try {
+      var me = await this.client().accountMe();
+      this.accountQq = String((me && me.account && me.account.qqUin) || (this.session && this.session.qqUin) || '');
+    } catch (error) {
+      this.accountQq = String((this.session && this.session.qqUin) || '');
+    }
       await this.refreshChannel();
     },
     async refreshChannel() {
@@ -151,15 +174,38 @@ export default {
         this.statusText = this.describe(error);
       }
       this.mode = String((this.channel && this.channel.mode) || this.mode || '');
-      this.step = decideCustomStep({ channel: this.channel, mode: this.mode });
+      this.step = decideCustomStep({ channel: this.channel, mode: this.mode, qqUin: this.accountQq });
     },
     pickMode: function (mode) {
       this.mode = mode;
       this.statusText = '';
-      this.step = decideCustomStep({ channel: this.channel, mode: this.mode });
+      this.step = decideCustomStep({ channel: this.channel, mode: this.mode, qqUin: this.accountQq });
       if (this.step === 'reverse-setup') this.ensureReverseChannel();
     },
     switchMode: function () { this.mode = ''; this.step = 'pick-mode'; this.statusText = ''; },
+    // 2026-09-25 方案 A：填一次自己的 QQ 号（只填号码），写进这台设备的账号行。
+    editQq: function () {
+      var self = this;
+      this.edit(this.accountQq, { loadOptions: { inputMode: 'number' } }, function (value) {
+        if (value === null || value === undefined) return;
+        self.bindQq(String(value).trim());
+      });
+    },
+    bindQq: async function (qq) {
+      if (!/^\d{5,12}$/.test(String(qq || ''))) { this.toast('QQ 号应为 5~12 位数字'); return; }
+      if (this.busy) return;
+      this.busy = true;
+      this.statusText = '正在记住 QQ 号…';
+      try {
+        var payload = await this.client().bindAccountQq({ qqUin: String(qq) });
+        this.accountQq = String((payload && payload.account && payload.account.qqUin) || qq);
+        this.statusText = '';
+        await this.refreshChannel();
+      } catch (error) {
+        this.statusText = this.describe(error);
+        this.toast(this.statusText);
+      } finally { this.busy = false; }
+    },
     editEndpoint: function () {
       var self = this;
       this.edit(this.endpoint, {}, function (value) { if (value !== null && value !== undefined) self.endpoint = String(value).trim(); });

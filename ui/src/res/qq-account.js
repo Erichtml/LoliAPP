@@ -317,7 +317,10 @@ export function decideModeRoute({ hasCustomChannel = false, hasOfficialInstance 
 }
 
 // 自有配置页的步进：还没选协议 → 选协议；正向 → 填地址；反向 → 显示我们生成的接入地址。
-export function decideCustomStep({ channel = null, mode = '' } = {}) {
+export function decideCustomStep({ channel = null, mode = '', qqUin = '' } = {}) {
+  // 2026-09-25 方案 A：自有通道在服务端**按 QQ 号**建（缺 QQ 直接 400/401 QQ_REQUIRED），
+  // 而账号登录已整条删除 —— 所以这一步必须先把"你的 QQ 号"填出来，再谈选协议/填地址。
+  if (!String(qqUin || '').trim()) return 'need-qq';
   const picked = String(mode || '');
   const kind = String((channel && channel.kind) || '');
   if (!picked) return kind ? 'ready' : 'pick-mode';
@@ -1269,6 +1272,8 @@ export function createAccountClient({ fetchModule, baseUrl, token = '', deviceTo
         accountMe: () => call('/api/v1/account/me'),
     instanceStatus: () => call('/api/v1/instances/status'),
     deployInstance: () => call('/api/v1/instances/deploy', { method: 'POST', body: {}, timeout: 60 }),
+    // 2026-09-25 方案 A：设备侧自报 QQ 号（自有部署按 QQ 号建通道；账号登录已删除，所以要用户填一次）。
+    bindAccountQq: (input) => call('/api/v1/account/qq', { method: 'POST', body: input || {}, timeout: 30 }),
     // 自有 NapCat 通道（spec §6）：一个账号一条；反向模式的明文 token 只在创建/重配时返回一次。
     customChannel: () => call('/api/v1/channels/custom'),
     createCustomChannel: (input) => call('/api/v1/channels/custom', { method: 'POST', body: input || {}, timeout: 40 }),
