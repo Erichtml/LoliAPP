@@ -47,9 +47,11 @@
   另有一个 `qq40990-test2` 测试构建）。所以处理办法 = **用更新的 QQ/NapCat 重建这个本地镜像**，
   而不是把 env 换成上游镜像（上游 `mlikiowa/napcat-docker` 只是仓库里的默认值：`.env.example` 里那份，
   当前已升到 `v4.18.28` / `sha256:2cc70b45…36b5`，只在没有 env 覆盖时生效）。
-- 换镜像必须**重启 worker**（镜像在 worker 启动时读一次）。⚠️ 而按本部署的既有记录，
-  **重启 worker 会把所有 `bixia-napcat-*` 容器一起带走**（`KillMode=control-group`）→ 全体用户掉线，
-  需要逐个 `POST /api/v1/admin/instances/:id/restart` 恢复、多数要重新扫码。**必须选低峰期并提前告知用户。**
+- 换镜像必须**重启 worker**（镜像在 worker 启动时读一次）。**2026-09-25 深夜起 `KillMode` 已由
+  `control-group` 改为 `process`，重启 worker 不再带走容器**（线上实测：11 个容器全部存活、Uptime 连续、
+  实例保持 `logged_in`、无需重新扫码）。但**换镜像本身仍需重建容器**（`restart` 不换镜像），
+  那一步才会让用户掉登录、需要重新扫码 —— **必须选低峰期并提前告知用户**。
+  细节见 `docs/linux-deployment.md` §4。
 - 已经登录成功的实例不受版本门槛影响（它们是在门槛生效前登进去的），所以在换镜像前它们仍可正常使用。
 
 ## 验证边界
