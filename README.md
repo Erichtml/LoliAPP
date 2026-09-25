@@ -106,6 +106,9 @@ kashic-hub**：`https://sq.kashic.cn`，本项目 slug = `loliapp`。
   客户端按机型取其中一个（`version` 是默认值）。
 - **资产文件名必须按规则命名**：`loli_v<版本>.amr`（CVI 机型是 `cvi_v<版本>.amr`）——
   客户端就是照这个规则拼下载地址的，改名字会 404。
+- **设置页的「版本更新记录」读的是 `/p/loliapp/files/versionInfo.txt`**（纯文本，客户端
+  `settings.vue#parseChangelog` 按 `# vX.Y.Z` 分块渲染），**不是**发布契约里的 `notes`。
+  只推 `components` 不更新这份文件，笔上就只会变版本号、看不到更新记录 —— 见发布流程第 6 步。
 
 ### 发布一个新版本
 
@@ -135,6 +138,20 @@ kashic-hub**：`https://sq.kashic.cn`，本项目 slug = `loliapp`。
    `version4.json` 里只有被推送的机型版本会变（本项目按分量推 `loli` 时，`version_loli` 与
    默认 `version` 更新，`version_cvi` 等保持旧值 —— 这正是「只给有包的机型发更新」）。
    注意回读要等一两秒，服务端契约不是瞬时刷新。
+
+6. **更新记录（`versionInfo.txt`）**：把新版本块加到这份纯文本**最前面**（格式 `# vX.Y.Z`，
+   下面 `重要：` / `新增功能：` / `优化修复：` 各一段、条目用 `-` 开头），再用同一个
+   components 接口上传 —— **文件名保持不变即原地替换**（资产名就是上传的文件名）：
+
+   ```sh
+   curl -s -X POST https://sq.kashic.cn/api/projects/loliapp/components \
+     -H "Authorization: Bearer $KASHIC_HUB_KEY" \
+     -F "name=versionInfo.txt" -F "version=1.15.1" -F "file=@./versionInfo.txt"
+   ```
+
+   实测副作用：服务端会把它当成一个「分量」，于是 `version4.json` 多出一个
+   `version_versionInfo.txt` 键、`latest.json` 多列一个资产；**客户端只读 `version` / `version_cvi`，
+   对更新判定没有影响**（上传前建议先把旧的那份留个本地备份）。
 
 设备侧链路：拉 `version4.json` 比版本 → 拼 `loli_v<新版本>.amr` → 从 `/p/loliapp/files/` 下载 →
 交给 Shell 执行 `miniapp_cli install` 装进 A/B 槽（运行中的小程序要重启运行时才换成新包）。
