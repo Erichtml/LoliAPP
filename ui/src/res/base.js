@@ -97,13 +97,13 @@ export let API_V1_BASE_URL = '';
 
 export const AUTH_API_BASE_URL = 'https://auth.loliyo.cc/api';
 // 2026-09-25：分发站搬迁。旧站 sq.loliyo.cc/a/posc 即将过期，新站是 kashic-hub
-// （sq.kashic.cn），项目 slug = loliapp。kashic 把「契约」和「资产」分成两段路径，
-// 不再共用一个基址，所以这里拆成两个常量：
-//   契约：/p/<slug>/version4.json · shops.json · versionInfo.txt · version.json
-//   资产：/p/<slug>/files/<文件名>（AMR、词库等）
+// （sq.kashic.cn），项目 slug = loliapp。kashic 的路径模型与旧站不同：**只有服务端
+// 生成出来的契约**放在 /p/<slug>/ 下（version4.json、latest.json），其余一切文件
+// ——shops.json、versionInfo.txt、version.json、AMR、词库——都在 /p/<slug>/files/ 下。
+// 所以这里拆成两个基址常量，别把静态文件拼到 /p/<slug>/ 上（那是 404）。
 export const APP_UPDATE_BASE_URL = 'https://sq.kashic.cn/p/loliapp';
 export const APP_UPDATE_FILES_BASE_URL = 'https://sq.kashic.cn/p/loliapp/files';
-// 遗留口径（version.json 与 tools/update.vue 的下载）与资产同址。
+// 遗留口径（version.json 与 tools/update.vue 的下载）与静态文件同址。
 export const APP_UPDATE_LEGACY_BASE_URL = APP_UPDATE_FILES_BASE_URL;
 export const FILES_CLOUD_API_BASE_URL = 'http://192.168.1.66:8000';
 
@@ -153,10 +153,10 @@ export function resolveChatyAvatarUrl(candidates, id) {
 export const AUTH_LOGIN_URL = joinUrl(AUTH_API_BASE_URL, '/login');
 export const AUTH_GET_URL = joinUrl(AUTH_API_BASE_URL, '/get');
 
-// Update / app store URLs
-export const SHOP_LIST_URL = joinUrl(APP_UPDATE_BASE_URL, '/shops.json');
+// Update / app store URLs（version4.json 是服务端生成的契约，其余是静态文件）
+export const SHOP_LIST_URL = joinUrl(APP_UPDATE_FILES_BASE_URL, '/shops.json');
 export const APP_VERSION2_URL = joinUrl(APP_UPDATE_BASE_URL, '/version4.json');
-export const APP_VERSION_INFO_URL = joinUrl(APP_UPDATE_BASE_URL, '/versionInfo.txt');
+export const APP_VERSION_INFO_URL = joinUrl(APP_UPDATE_FILES_BASE_URL, '/versionInfo.txt');
 export const APP_VERSION_JSON_URL = joinUrl(APP_UPDATE_LEGACY_BASE_URL, '/version.json');
 
 function applyNetworkRouteConfig(mode) {

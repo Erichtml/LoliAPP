@@ -86,18 +86,22 @@ kashic-hub**：`https://sq.kashic.cn`，本项目 slug = `loliapp`。
 | 用途 | 地址 |
 |---|---|
 | 版本契约（客户端检查更新） | `https://sq.kashic.cn/p/loliapp/version4.json` |
-| 应用商店列表 | `https://sq.kashic.cn/p/loliapp/shops.json` |
-| 版本信息日志 | `https://sq.kashic.cn/p/loliapp/versionInfo.txt` |
+| 契约最新版（含 sha256） | `https://sq.kashic.cn/p/loliapp/latest.json` |
+| 应用商店列表 | `https://sq.kashic.cn/p/loliapp/files/shops.json` |
+| 版本信息日志 | `https://sq.kashic.cn/p/loliapp/files/versionInfo.txt` |
 | 遗留 `version.json` | `https://sq.kashic.cn/p/loliapp/files/version.json` |
 | 资产（AMR / 词库等） | `https://sq.kashic.cn/p/loliapp/files/<文件名>` |
-| 契约最新版（含 sha256） | `https://sq.kashic.cn/p/loliapp/latest.json` |
 
 要点：
 
-- kashic 把**契约**和**资产**分开放在两段路径下（`/p/<slug>/` 与 `/p/<slug>/files/`），
-  不再是旧站那种「一个基址全包」，所以 `ui/src/res/base.js` 里有
-  `APP_UPDATE_BASE_URL`（契约）与 `APP_UPDATE_FILES_BASE_URL`（资产）两个常量，
-  下载地址由 `createAppDownloadUrl()` 用后者拼。`ui/src/pages/apps/onion/base.js` 有一份历史拷贝，同步改。
+- **kashic 的路径模型和旧站不一样**：只有**服务端生成的契约**在 `/p/<slug>/` 下
+  （`version4.json`、`latest.json`），**其余一切文件**都在 `/p/<slug>/files/` 下
+  （`shops.json`、`versionInfo.txt`、`version.json`、AMR、词库……）。
+  把静态文件拼到 `/p/<slug>/` 上会 **404** —— 这是本次搬迁实际踩到的坑，改地址时务必逐个 curl 验证。
+- 因此 `ui/src/res/base.js` 有两个基址常量：`APP_UPDATE_BASE_URL`（生成的契约）与
+  `APP_UPDATE_FILES_BASE_URL`（静态文件）；四类地址由 `APP_VERSION2_URL`、`SHOP_LIST_URL`、
+  `APP_VERSION_INFO_URL`、`APP_VERSION_JSON_URL` 分别拼出，下载走 `createAppDownloadUrl()`。
+  `ui/src/pages/apps/onion/base.js` 有一份历史拷贝，同步改。
 - `version4.json` 与旧站同形：`{version, version_cvi, version_cva, version_loli, version_rk, version_rka}`，
   客户端按机型取其中一个（`version` 是默认值）。
 - **资产文件名必须按规则命名**：`loli_v<版本>.amr`（CVI 机型是 `cvi_v<版本>.amr`）——
@@ -126,25 +130,33 @@ kashic-hub**：`https://sq.kashic.cn`，本项目 slug = `loliapp`。
 
 4. **回读契约核对**（这步不能省）：`curl -s https://sq.kashic.cn/p/loliapp/latest.json`
    的 `tag_name` 与资产 `digest` 必须和本地 `sha256` 一致，才算发布成功。
+5. **再 spot-check 一遍设备真正会打的地址**（全部要 200）：`version4.json`、
+   `files/shops.json`、`files/versionInfo.txt`、`files/version.json`、`files/loli_v<版本>.amr`。
+   `version4.json` 里只有被推送的机型版本会变（本项目按分量推 `loli` 时，`version_loli` 与
+   默认 `version` 更新，`version_cvi` 等保持旧值 —— 这正是「只给有包的机型发更新」）。
+   注意回读要等一两秒，服务端契约不是瞬时刷新。
 
 设备侧链路：拉 `version4.json` 比版本 → 拼 `loli_v<新版本>.amr` → 从 `/p/loliapp/files/` 下载 →
 交给 Shell 执行 `miniapp_cli install` 装进 A/B 槽（运行中的小程序要重启运行时才换成新包）。
 
 ### 旧址搬迁记录（2026-09-25）
 
-旧分发站 `https://sq.loliyo.cc/a/posc`（契约与资产）与 `https://sq.loliyc.com/a/posc`（遗留）
-即将过期，已迁到上面的 kashic 地址。核对结果：
+旧分发站 `https://sq.loliyo.cc/a/posc`（契约与资产同目录）与 `https://sq.loliyc.com/a/posc`（遗留）
+即将过期，已迁到上面的 kashic 地址。逐项核对结果（旧站路径 → 新站路径）：
 
 | 资源 | 旧站 | kashic | 处理 |
 |---|---|---|---|
-| `version4.json` / `shops.json` / `versionInfo.txt` / `version.json` | 200 | 200，内容一致 | 已迁 |
-| AMR（`loli_` / `cvi_` / `cva_` / `rka_` / `rk_`） | 200 | 200，sha256 一致 | 已迁 |
-| Rime 词库 `wanxiang-pure-17.2.5+loli.1.zip` | 200 | 200，sha256 一致（`a7c5a9ec…`） | 已迁 |
+| `version4.json` | `/a/posc/version4.json` 200 | `/p/loliapp/version4.json` 200，**服务端生成**、已报 1.15.0 | 已迁 |
+| `shops.json` | `/a/posc/shops.json` 200 | `/p/loliapp/files/shops.json` 200（6059B，内容一致） | 已迁 |
+| `versionInfo.txt` | `/a/posc/versionInfo.txt` 200 | `/p/loliapp/files/versionInfo.txt` 200（10287B，内容一致） | 已迁 |
+| `version.json` | 遗留站 404 | `/p/loliapp/files/version.json` 200 | 已迁 |
+| AMR（`loli_` / `cvi_` / `cva_` / `rka_` / `rk_`） | `/a/posc/<文件>` 200 | `/p/loliapp/files/<文件>` 200，sha256 一致 | 已迁 |
+| Rime 词库 `wanxiang-pure-17.2.5+loli.1.zip` | `/a/posc/…` 200 | `/p/loliapp/files/…` 200，sha256 一致（`a7c5a9ec…`） | 已迁 |
 | `a.tar`（`pages/apps/webui.vue` 的网页包） | **404** | 无此文件 | 两边都没有，属早已失效的引用，本次未处理 |
 | `spell_dict.txt`（`app.js` 的拼写词典） | **404** | 无此文件 | 同上 |
 
-也就是说：**更新链路（契约 + AMR + 词库）已经全部不在旧站上了**；剩下两处旧站引用本来就已经
-404，功能和本次搬迁无关。要复活它们，需要先把文件本身找回来再发布。
+也就是说：**更新链路（版本契约 + 商店列表 + AMR + 词库）已经全部不在旧站上了**；剩下两处旧站引用
+本来就已经 404，功能和本次搬迁无关。要复活它们，需要先把文件本身找回来再发布。
 
 ## 部署到设备
 

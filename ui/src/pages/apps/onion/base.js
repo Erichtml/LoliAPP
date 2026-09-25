@@ -57,8 +57,8 @@ export const API_V1_BASE_URL = joinUrl(API_BASE_URL, '/v1');
 
 export const AUTH_API_BASE_URL = 'https://auth.loliyc.com/api';
 // 2026-09-25：与 res/base.js 同步，分发站从 sq.loliyo.cc/a/posc 迁到 kashic（sq.kashic.cn/p/loliapp）。
-// 契约走 /p/<slug>/，资产走 /p/<slug>/files/，故拆两个常量。本文件当前只有 openKeyboard 被引用，
-// 这里的更新常量属于历史拷贝，保留同步以免后来者照抄过期地址。
+// 路径模型：服务端生成的契约在 /p/<slug>/，其余静态文件在 /p/<slug>/files/，故拆两个常量。
+// 本文件当前只有 openKeyboard 被引用，这里的更新常量属于历史拷贝，保留同步以免后来者照抄过期地址。
 export const APP_UPDATE_BASE_URL = 'https://sq.kashic.cn/p/loliapp';
 export const APP_UPDATE_FILES_BASE_URL = 'https://sq.kashic.cn/p/loliapp/files';
 export const APP_UPDATE_LEGACY_BASE_URL = APP_UPDATE_FILES_BASE_URL;
@@ -86,10 +86,10 @@ export const WUZIQ_WS_URL = 'ws://117.50.76.17:7950/ws';
 export const AUTH_LOGIN_URL = joinUrl(AUTH_API_BASE_URL, '/login');
 export const AUTH_GET_URL = joinUrl(AUTH_API_BASE_URL, '/get');
 
-// Update / app store URLs
-export const SHOP_LIST_URL = joinUrl(APP_UPDATE_BASE_URL, '/shops.json');
+// Update / app store URLs（version4.json 是服务端生成的契约，其余是静态文件）
+export const SHOP_LIST_URL = joinUrl(APP_UPDATE_FILES_BASE_URL, '/shops.json');
 export const APP_VERSION2_URL = joinUrl(APP_UPDATE_BASE_URL, '/version4.json');
-export const APP_VERSION_INFO_URL = joinUrl(APP_UPDATE_BASE_URL, '/versionInfo.txt');
+export const APP_VERSION_INFO_URL = joinUrl(APP_UPDATE_FILES_BASE_URL, '/versionInfo.txt');
 export const APP_VERSION_JSON_URL = joinUrl(APP_UPDATE_LEGACY_BASE_URL, '/version.json');
 
 // URL builders
