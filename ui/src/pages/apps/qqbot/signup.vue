@@ -1,11 +1,22 @@
 <template>
   <div class="page">
     <div class="top">
-      <text class="title">设置账号密码</text>
+      <text class="title">{{ alreadySet ? '账号密码已设置' : '设置账号密码' }}</text>
       <div class="top-actions"><div class="top-btn" @click="goBack"><text class="top-btn-txt">返回</text></div></div>
     </div>
     <scroller class="body" scroll-direction="vertical" show-scrollbar="false">
-      <div class="card">
+      <!-- 已经设过本站密码（第二次/老用户点「官方部署」进来）：不再要求输密码，
+           可直接继续去商店；想改密码再展开表单。主人 2026-09-25 踩坑：第一次设完没买就退，
+           再点官方又被要求输一遍密码。 -->
+      <div class="card" v-if="alreadySet">
+        <text class="card-title">已设置（QQ {{ qq || '（未知）' }}）</text>
+        <text class="card-sub">账号密码已经设过，不用重新输入。要继续进商店直接点「继续」；想换密码或换 QQ 再点「修改账号密码」。</text>
+        <div class="row">
+          <div class="btn btn-primary" @click="continueToShop"><text class="btn-txt">继续</text></div>
+          <div class="btn" @click="wantChange"><text class="btn-txt">修改账号密码</text></div>
+        </div>
+      </div>
+      <div class="card" v-else>
         <text class="card-title">账号密码（登录用户网站用）</text>
         <text class="card-sub">填你的 QQ 号，并给用户网站设一个密码。之后用「QQ 号 + 这个密码」登录网站看会员、订单与发票。</text>
 
@@ -86,6 +97,10 @@ export default {
       if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.navTo === 'function') $falcon.navTo(route, { from: 'apps_qqbot_signup' });
     },
     goBack: function () { this.navTo('apps_qqbot_mode'); },
+    // 已设过：不再问密码，直接去商店（官方分支的下一步）
+    continueToShop: function () { this.navTo('apps_qqbot_shop'); },
+    // 想改密码/换 QQ：展开表单重新设置（服务端把同一设备重复调用当作「修改密码」）
+    wantChange: function () { this.alreadySet = false; },
     toast: function (message) {
       if (this.Modal && typeof this.Modal.toast === 'function') { try { this.Modal.toast({ message: String(message || '') }); return; } catch (_) {} }
       this.statusText = String(message || '');
