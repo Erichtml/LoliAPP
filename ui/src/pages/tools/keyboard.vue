@@ -389,7 +389,9 @@ function getGlobalModule() {
 // 模块级状态：页面销毁后下载继续，重进页面通过 listener 续显进度。
 // 安装包只带小清单，30MB+ 词库独立下载到 /userdisk 持久分区，
 // C++ 侧（Spell 内化的 Rime 引擎）启动时按清单校验 size/sha256 后解压。
-var RIME_DICT_URL = 'https://sq.loliyo.cc/a/posc/wanxiang-pure-17.2.5+loli.1.zip';
+// 2026-09-25：随分发站搬迁改到 kashic（旧站 sq.loliyo.cc/a/posc 即将过期）。
+// 该文件在两家站上 sha256 完全一致（a7c5a9ec…），C++ 侧按清单校验的 size/sha256 不受影响。
+var RIME_DICT_URL = 'https://sq.kashic.cn/p/loliapp/files/wanxiang-pure-17.2.5+loli.1.zip';
 var RIME_DICT_PATH = '/userdisk/loliapp/rime/packages/wanxiang-pure-17.2.5+loli.1.zip';
 var RIME_DICT_TMP = RIME_DICT_PATH + '.tmp';
 var RIME_DICT_MIN_BYTES = 30 * 1024 * 1024;

@@ -56,8 +56,12 @@ export const API_SS_BASE_URL = joinUrl(API_BASE_URL, '/ss');
 export const API_V1_BASE_URL = joinUrl(API_BASE_URL, '/v1');
 
 export const AUTH_API_BASE_URL = 'https://auth.loliyc.com/api';
-export const APP_UPDATE_BASE_URL = 'https://sq.loliyo.cc/a/posc';
-export const APP_UPDATE_LEGACY_BASE_URL = 'https://sq.loliyc.com/a/posc';
+// 2026-09-25：与 res/base.js 同步，分发站从 sq.loliyo.cc/a/posc 迁到 kashic（sq.kashic.cn/p/loliapp）。
+// 契约走 /p/<slug>/，资产走 /p/<slug>/files/，故拆两个常量。本文件当前只有 openKeyboard 被引用，
+// 这里的更新常量属于历史拷贝，保留同步以免后来者照抄过期地址。
+export const APP_UPDATE_BASE_URL = 'https://sq.kashic.cn/p/loliapp';
+export const APP_UPDATE_FILES_BASE_URL = 'https://sq.kashic.cn/p/loliapp/files';
+export const APP_UPDATE_LEGACY_BASE_URL = APP_UPDATE_FILES_BASE_URL;
 export const FILES_CLOUD_API_BASE_URL = 'http://192.168.1.66:8000';
 export const BEIJIN_API_URL = 'http://117.50.76.17:7930';
 
@@ -90,7 +94,7 @@ export const APP_VERSION_JSON_URL = joinUrl(APP_UPDATE_LEGACY_BASE_URL, '/versio
 
 // URL builders
 export function createAppDownloadUrl(fileName) {
-  return joinUrl(APP_UPDATE_BASE_URL, '/' + fileName);
+  return joinUrl(APP_UPDATE_FILES_BASE_URL, '/' + fileName);
 }
 
 export function createLegacyAppDownloadUrl(fileName) {
