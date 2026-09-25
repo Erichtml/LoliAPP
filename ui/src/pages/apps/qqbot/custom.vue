@@ -76,6 +76,7 @@ import {
   toWebSocketOrigin,
   writeConnectionConfig,
   writeStored,
+  pageBridge,
 } from '../../../res/qq-account.js';
 
 export default {
@@ -132,8 +133,8 @@ export default {
       openKeyboard(initial || '', options || {}).then(function (value) { apply(value); }).catch(function () {});
     },
     async start() {
-      var modules = loadHostModules(pageRawBridge() || this);
-      if (!modules || !modules.Fetch) modules = loadHostModules(pageRawBridge() || (typeof $falcon !== 'undefined' && $falcon) || this);
+      var modules = loadHostModules([pageRawBridge(), pageBridge(this), this, (typeof $falcon !== 'undefined' && $falcon)]);
+      if (!modules || !modules.Fetch) modules = loadHostModules([pageRawBridge(), this, (typeof $falcon !== 'undefined' && $falcon)]);
       if (!modules || !modules.Fetch) { this.statusText = '宿主网络模块不可用'; return; }
       if (modules.hydrate) await modules.hydrate([ACCOUNT_SESSION_KEY, DEVICE_TOKEN_KEY, 'ob_ws_config']);
       this.Fetch = modules.Fetch; this.Dbase = modules.Dbase; this.Modal = modules.Modal;

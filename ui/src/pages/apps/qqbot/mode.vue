@@ -33,6 +33,7 @@ import {
   flushStored,
   loadHostModules,
   writeStored,
+  pageBridge,
 } from '../../../res/qq-account.js';
 
 export default {
@@ -49,8 +50,8 @@ export default {
     // 那样 Dbase 还是 null，写入会丢（真机确认为「选了官方又弹回本页」的成因之一）。
     ensureStore: function () {
       if (this.Dbase) return true;
-      var modules = loadHostModules(pageRawBridge() || this);
-      if (!modules || !modules.Fetch) modules = loadHostModules(pageRawBridge() || (typeof $falcon !== 'undefined' && $falcon) || this);
+      var modules = loadHostModules([pageRawBridge(), pageBridge(this), this, (typeof $falcon !== 'undefined' && $falcon)]);
+      if (!modules || !modules.Fetch) modules = loadHostModules([pageRawBridge(), this, (typeof $falcon !== 'undefined' && $falcon)]);
       if (!modules) return false;
       this.Dbase = modules.Dbase;
       this.Modal = modules.Modal;
