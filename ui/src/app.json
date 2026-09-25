@@ -34,7 +34,8 @@
     "apps_widthtest": "pages/apps/widthtest.vue",
     "apps_foods": "pages/apps/foods.vue",
     "apps_timetable": "pages/apps/timetable.vue",
-    "safemod": "pages/index/safemod.vue"
+    "safemod": "pages/index/safemod.vue",
+    "apps_qqbot_signup": "pages/apps/qqbot/signup.vue"
   },
   "options": {
     "style": {

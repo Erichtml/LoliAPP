@@ -1,8 +1,8 @@
 # 笔上 QQ × LoliAPP（计算器）现状与计划
 
-> **时效**：2026-09-20 现状稿（**取代** 2026-09-13 基线稿）。
+> **时效**：2026-09-20 现状稿（**取代** 2026-09-13 基线稿），2026-09-25 按「设备即身份 + 网站本站账号密码」补记。
 > **资料类型**：项目现状整理 + 主人计划逐条对账。
-> **事实来源**：LoliAPP 检出（本仓库 `ui/` 源码 + 45 个改造提交）、笔上 QQ 工程（`server/`、`worker/`、`device/`、`integrations/loliapp/`、`test/`）、
+> **事实来源**：LoliAPP 检出（本仓库 `ui/` 源码 + 改造提交）、笔上 QQ 工程（`server/`、`worker/`、`integrations/loliapp/`、`test/`）、
 > 构建与装机记录、生产探测输出。**不引用旧文档措辞**。
 > **标记口径**：
 > `已实现` = 源码 + 调用链存在；`自动化通过` = 有新鲜测试/静态校验证据；
@@ -14,10 +14,15 @@
 **计算器（LoliAPP）侧的笔上 QQ 改造已经全部落地到源码，并五次装机验证。**
 
 主流程真机跑通（有直接证据）：
-部署官方实例 → 部署页里扫码登 QQ（NapCat）→ 实例通道 WebSocket → 聊天页消息同步**；
-部署官方实例 → 部署页里扫码登 QQ（NapCat）→ 实例通道 WebSocket → 聊天页消息同步**；
+**自动登记设备（不输账号密码）→「自由部署 / 官方部署」二选一 → 官方分支：部署官方实例 →
+部署页里扫码登 QQ（NapCat）→ 实例通道 WebSocket → 聊天页消息同步**。
+
 （2026-09-25 起：**独立的账号登录页已整条删除** —— 设备即身份，`apps_qqbot_login` 不再存在；
-没有有效会员时一律先给二选一，历史记录中的"QQ 号+密码登录"属于当时的真实流程快照。）
+没有有效会员时一律先给二选一，历史记录中的"QQ 号+密码登录"属于当时的真实流程快照。
+同日起：**网站登录改用「QQ 号 + 用户在笔上自设的本站密码」**（`POST /api/v1/auth/site/login`，
+会话 30 天），密码**只能在笔上**设置/修改（`POST /api/v1/account/credentials`），网站不做设置与找回；
+设备端两套登录（`/api/v1/auth/qq/password-login`、`/api/v1/auth/qq/start` + `/auth/qq/poll`）
+与网站旧登录（`/api/v1/auth/account/password-login`）一律 **404**；独立设备端应用 `device/` 已整目录删除。）
 阶段 4 的七项消息体验问题（离线未读 / 消息遗漏 / 图片 / @ 与引用 / 长句 / 撤回 / 视频与转发）全部改完并装机；
 阶段 5 的搜索、关闭会话、群管理、表情包、加好友、拍一拍、长按菜单、QQ 空间、群相册也都进了包。
 
@@ -34,9 +39,9 @@
 | 半边 | 在哪里 | 内容 |
 |---|---|---|
 | **计算器宿主 + 笔上 QQ 集成码**（**本仓库**） | `LoliAPP` `stable` 分支（本地检出 `loli/`） | `ui/` 全部前端源码：计算器本体 + 被接入的 QQ 客户端（`ui/src/pages/apps/qqbot*`、`ui/src/res/qq-*.js`） |
-| 笔上 QQ 工程 | `D:\DSH\工作区\笔上QQ`（工作区仓库） | `server/`（控制面）、`worker/`（NapCat 运行体）、`device/`（独立 AMR 路线）、`integrations/loliapp/`（接入包）、`test/`、`docs/` |
+| 笔上 QQ 工程 | `D:\DSH\工作区\笔上QQ`（工作区仓库） | `server/`（控制面）、`worker/`（NapCat 运行体）、`integrations/loliapp/`（接入包）、`test/`、`docs/` |
 
-**本仓库看不到** `server/`、`worker/`、`device/`、`NapCat`——它们不在 LoliAPP 里，只在笔上 QQ 工程里。
+**本仓库看不到** `server/`、`worker/`、`NapCat`——它们不在 LoliAPP 里，只在笔上 QQ 工程里。
 
 ### 1.2 改造是怎么落进本仓库的
 
@@ -46,7 +51,7 @@
 笔上 QQ 工程 integrations/loliapp/overlay/**   ← 接入后的完整文件快照（唯一事实源）
         │  node scripts/apply-loliapp-merge.mjs --target <LoliAPP 检出>
         ▼
-本仓库 ui/src/**                               ← 快照落位 + app.json / desktop.vue / app.js 三处定点改写
+本仓库 ui/src/**                               ← 快照落位 + app.json / desktop.vue 两处定点改写
         │  node scripts/apply-loliapp-merge.mjs --target <dir> --check   （只读，退出码 0 = 一致）
         ▼
       校验通过
@@ -55,7 +60,7 @@
 - `qqbot.vue` / `qqbot.js` 相对上游改动过大，从 2026-09-13 起**整文件进 overlay**，不再用锚点逐处改写
   （锚点找不到时脚本**直接报错退出**，绝不静默漏改）。
 - 改了本仓库的这几个文件后，**必须回灌 overlay 并重跑 `--check`**，否则接入包与真实产物分叉。
-- 当前 overlay 共 **18 个文件** + `ui/src/app.json`、`ui/src/pages/index/desktop.vue`、`ui/src/app.js` 三处定点改写。
+- 当前 overlay 共 **22 个文件** + `ui/src/app.json`、`ui/src/pages/index/desktop.vue` 两处定点改写。
 
 ### 1.3 与上游的关系（重要）
 
@@ -65,7 +70,7 @@
 | 本地分叉基线 | `a3240273`（v1.14.27，2026-09-13 锁定） |
 | 本地 `stable` 领先基线 | **45 个提交**（笔上 QQ 改造 + 上游摘取） |
 | 上游 `stable` 当前 | `a494480e`（**v1.14.85**，2026-09-19） |
-| 版本号策略 | **保留 1.14.27**——AMR 名与回滚点不变，不去追 1.14.85 的版本号 |
+| 版本号策略 | **每次构建 +0.01**（主人 2026-09-24 要求）；**只有一个事实源** `integrations/loliapp/overlay/ui/src/res/version.js#nowVersion`（本次实测 **1.14.148**），回灌脚本同步进 `ui/package.json`（决定 AMR 文件名与包内 `manifest.version`） |
 
 > ⚠️ **风险**：真机上 LoliAPP 宿主会弹「发现新版本 v1.14.85 → 立即重启」。**绝不能点**——
 > appid `8001687764241342` 就是 LoliAPP 本体，官方包一旦装上会把集成的笔上 QQ 整个覆盖掉。
@@ -78,19 +83,25 @@
 
 | 文件 | 作用 |
 |---|---|
-| `res/qq-account.js` | **对接层（唯一入口）**：唯一服务地址、旧地址迁移、设备登记、账号会话读写、入口状态机、实例通道 URL、REST 客户端、存储适配、自有接入与模式选择 |
+| `res/qq-account.js` | **对接层（唯一入口）**：唯一服务地址、旧地址迁移、匿名设备登记、设备会话读写、入口状态机、实例通道 URL、REST 客户端、存储适配、自有接入与模式选择 |
+| `res/qq-device-id.js` | **稳定设备 ID 来源链**：`/var/lib/dbus/machine-id` → `/proc/cpuinfo` 的 `Serial` → 原生 wlan0 → `/sys/class/net/wlan0/address` → `ip link show wlan0`；**明确不含** `/proc/sys/kernel/random/uuid`（每次读都变） |
 | `res/qq-message-archive.js` | 聊天记录本地归档：热区截断、分页回读、消息合并去重、**防写短护栏** |
 | `res/qq-legacy-merge.js` | 一次性把多账号遗留的 `acct_<qq>_` 前缀键单调合并回裸键（宿主无 `keys()`，只能做在读取端） |
 | `res/qq-unread.js` | 离线未读：已读游标、未读分界、加载进度、真已读回执 |
 | `res/qq-seq.js` | 同步游标与**跳号判定**（跳号不推进游标，触发补拉） |
-| `res/qq-media.js` | 媒体 URL 解析：容器内路径、视频首帧（QQ Thumb 小图）、转发媒体 |
+| `res/qq-media.js` | 媒体 URL 解析：容器内路径、视频首帧（QQ Thumb 小图）、转发媒体、过期 rkey 换新链接、显示副本/缩略图/降采样 |
+| `res/qq-parts.js` | 消息 parts 派生缓存：按「消息对象 + 源数组身份」缓存正文/引用段 |
 | `res/qq-text.js` | @ 显示名优先级（群名片 > 群昵称 > 好友昵称 > QQ 号）、引用摘要 |
 | `res/qq-qzone.js` | QQ 空间发说说（`ugc_right` 枚举、指定好友、图片来源白名单） |
-| `pages/apps/qqbot/entry.vue` | 设备优先状态机：自动登记 → 二选一 → 会员 → 官方实例 → 进聊天（命中完整快照先进聊天页再后台校验） |
+| `res/qq-follow.js` | 跟随滚动合并器：短窗口内多次回底请求合并成一次 |
+| `res/qq-diag.js` | 诊断环形缓冲：内存优先 + 节流落盘 |
+| `res/version.js` | **版本号唯一事实源** `nowVersion`：决定桌面卡片 / 设置页显示的版本，回灌脚本同步进 `ui/package.json` |
+| `pages/apps/qqbot/entry.vue` | 设备优先状态机：自动登记 → 二选一 →（官方）账号密码 / 会员 / 官方实例 → 进聊天（命中完整快照先进聊天页再后台校验） |
+| `pages/apps/qqbot/signup.vue` | **本站账号密码设置页**（`apps_qqbot_signup`）：QQ 号 + 密码 + 二次确认；只有官方部署这条路会进 |
 | `pages/apps/qqbot/shop.vue` | 购买/续费：套餐、微信/支付宝下单、付款码轮询、用户网站二维码 |
 | `pages/apps/qqbot/deploy.vue` | 部署：无实例则建、有实例刷新二维码、QQ 不一致拒绝进入、本地重编码二维码 |
 | `pages/apps/qqbot/panel.vue` | 账号面板：账号/会员/实例/订单/发票 + 跳转入口 |
-| `pages/apps/qqbot/mode.vue` | 选择接入方式：自有 NapCat / 官方服务 |
+| `pages/apps/qqbot/mode.vue` | 选择接入方式：自有 NapCat（自由部署）/ 官方服务（官方部署） |
 | `pages/apps/qqbot/custom.vue` | 自有接入配置：正向 WS / 反向 WS 两种协议 |
 | `pages/apps/qqbot/voice.png` | 语音发送入口图标 |
 
@@ -100,11 +111,16 @@
 |---|---|
 | `pages/apps/qqbot.vue` | 聊天主页面：连接层改走账号会话派生的 `/i/<instanceId>/ws`；会话/群/联系人三栏、搜索、消息渲染、群工具、设置 |
 | `res/qqbot.js` | 消息引擎：归档落盘、批量历史合并、游标、已读回执、存储读回解析、写放大诊断 |
-| `src/app.json`（定点改写） | 注册 7 个流程页：`apps_qqbot_entry/login/shop/deploy/mode/custom` + 原有 `apps_qqbot_panel` |
-| `pages/index/desktop.vue`（定点改写） | 桌面「笔上 QQ」入口 `apps_qqbot` → **`apps_qqbot_entry`**（先进状态机） |
-| `src/app.js`（定点改写，2026-09-24） | `onLaunch` 调 `exposeNativeBridgeToPages()`：把 app 级 `require('bridge')` 挂到 `globalThis.__bixiaNativeBridge` 供页面取用（页面 bundle 里没有模块系统），并落能力探针 |
+| `src/app.json`（定点改写） | 注册流程页 `apps_qqbot_entry/signup/shop/deploy/mode/custom` + 原有 `apps_qqbot_panel`；**已删除的账号登录页 `apps_qqbot_login` 由合并脚本强制移除，出现即校验失败** |
+| `pages/index/desktop.vue`（定点改写） | 桌面「笔上 QQ」入口 `apps_qqbot` → **`apps_qqbot_entry`**（先进状态机）；并记录 bridge 就绪与点击时刻用于启动诊断 |
 
-状态机函数（都在 `qq-account.js`）：`decideModeRoute`、`decideCustomStep`、`decideEntryStep`、`decideCachedEntry`、`describeInstanceState`、`shouldStartQqLogin`。
+> **历史备注**：2026-09-24 曾在 `src/app.js` 定点注入 `exposeNativeBridgeToPages()`；2026-09-25 真机证明
+> 该固件的 app 级作用域拿不到 bridge，注入**已整个撤掉**（定点改写从三处回到两处），
+> 页面级静态 `require('bridge')` 才是正路。
+
+状态机函数（都在 `qq-account.js`）：`decideModeRoute`、`decideCustomStep`、`decideDeviceEntry`、
+`decideCachedEntry`、`shouldAutoNavigate`、`describeInstanceState`
+（`decideEntryStep` / `shouldStartQqLogin` 已随账号登录一起删除）。
 
 ### 2.2 聊天主页面能力（`pages/apps/qqbot.vue`）
 
@@ -283,7 +299,7 @@
 | 项 | 说明 |
 |---|---|
 | 45 个上游提交未合入 | 官方 `stable` 已到 v1.14.85；本地**代码**基线仍是 `a3240273`（v1.14.27，构建版本号已按「每次 +0.01」推进到 1.14.86）。已**摘取**三批（性能优化 + chaty 原生化链、safemod 受限桌面链、files/bilis 三处 UI 修复 + chaty 防抖），其余未摘 |
-| 版本号 | 2026-09-24 起按主人要求「每次构建 +0.01」，当前 **1.14.87**。**只有一个事实源**：`integrations/loliapp/overlay/ui/src/res/version.js#nowVersion`（决定桌面卡片/设置页显示的版本），回灌脚本同步进 `ui/package.json`（决定 AMR 文件名与 `manifest.version`），不一致时 `--check` 失败。此前长期停 1.14.27：既会让官方自更新提示一直出现（点一下即覆盖笔上 QQ），也让商店按旧 manifest 判定需要更新 |
+| 版本号 | 2026-09-24 起按主人要求「每次构建 +0.01」，**当前 1.14.148**。**只有一个事实源**：`integrations/loliapp/overlay/ui/src/res/version.js#nowVersion`（决定桌面卡片/设置页显示的版本），回灌脚本同步进 `ui/package.json`（决定 AMR 文件名与 `manifest.version`），不一致时 `--check` 失败。此前长期停 1.14.27：既会让官方自更新提示一直出现（点一下即覆盖笔上 QQ），也让商店按旧 manifest 判定需要更新 |
 | cvi / cvia 平台 | 未验证（只有 rk 平台有真机结论） |
 
 ## 4. 未来怎么做（路线图）
@@ -337,7 +353,8 @@ apply-loliapp-merge --check  →  语法检查  →  相关测试  →  AMR 构�
 
 ## 5. 关键边界与风险
 
-1. **NapCat / QQNT 只能运行在 Worker**，不进入 AMR；设备不持有 Admin / Worker / NapCat WebUI 凭据与 QQ 密码。
+1. **NapCat / QQNT 只能运行在 Worker**，不进入 AMR；笔端不持有 Admin / Worker / NapCat WebUI 凭据与 QQ 密码；
+   **服务端也不保存任何 QQ 密码**（设备端旧登录接口与 `qqAccounts` 已删除）；本站账号密码只用于网站登录，且只能在笔上重设。
 2. **每台设备只能访问绑定 Worker**；一个 QQ 不能同时登录两个实例。
 3. **上游自更新是最大运行风险**：官方 v1.14.85 提示一旦被点「立即重启」，笔上 QQ 会被整个覆盖。
 4. **不要用 `podman restart` 重启 NapCat 容器**（本机实测 SIGTERM 超时 + netavark 清理失败，会丢掉登录态且没有免扫码退路）。
@@ -348,7 +365,7 @@ apply-loliapp-merge --check  →  语法检查  →  相关测试  →  AMR 构�
 
 **本仓库内**
 
-- [Falcon / WalOS HaaS UI 文档与项目实现索引](falcon/README.md)（官方 112 页快照 + 本项目实现导读，131 份；本仓库是随源码上传的**镜像副本**）
+- [Falcon / WalOS HaaS UI 文档与项目实现索引](falcon/README.md)（官方 112 页快照 + 本项目实现导读，127 份；本仓库是随源码上传的**镜像副本**）
 - `README.md`（LoliAPP 本体的目录结构、构建、交叉编译、部署说明）
 
 **笔上 QQ 工程内（不在本仓库）**
@@ -366,7 +383,7 @@ apply-loliapp-merge --check  →  语法检查  →  相关测试  →  AMR 构�
 
 | 事实源 | 镜像 | 适配规则 |
 |---|---|---|
-| `docs/falcon/**`（131 份） | 本仓库 `docs/falcon/**` | 把表示计算器源码目录的前缀替换成 `ui`；`README.md` 额外插入镜像说明块 |
+| `docs/falcon/**`（127 份） | 本仓库 `docs/falcon/**` | 把表示计算器源码目录的前缀替换成 `ui`；`README.md` 额外插入镜像说明块 |
 | `docs/笔上QQ-现状与计划.md` | 本仓库 `docs/笔上QQ-现状与计划.md` | 只改相对链接指向 |
 
 ```powershell

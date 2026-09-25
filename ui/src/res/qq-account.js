@@ -1274,6 +1274,8 @@ export function createAccountClient({ fetchModule, baseUrl, token = '', deviceTo
     deployInstance: () => call('/api/v1/instances/deploy', { method: 'POST', body: {}, timeout: 60 }),
     // 2026-09-25 方案 A：设备侧自报 QQ 号（自有部署按 QQ 号建通道；账号登录已删除，所以要用户填一次）。
     bindAccountQq: (input) => call('/api/v1/account/qq', { method: 'POST', body: input || {}, timeout: 30 }),
+    // 2026-09-25：笔上设置/修改"本站账号密码"（官方部署分支在进商店前调用；网站用它登录）。
+    saveCredentials: (input) => call('/api/v1/account/credentials', { method: 'POST', body: input || {}, timeout: 30 }),
     // 自有 NapCat 通道（spec §6）：一个账号一条；反向模式的明文 token 只在创建/重配时返回一次。
     customChannel: () => call('/api/v1/channels/custom'),
     createCustomChannel: (input) => call('/api/v1/channels/custom', { method: 'POST', body: input || {}, timeout: 40 }),

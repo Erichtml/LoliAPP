@@ -8,7 +8,7 @@
 > **本副本说明（LoliAPP 仓库）**：这份文档包同时存在于「笔上 QQ」工程工作区的 `docs/falcon/`，
 > 这里是随源码上传的**镜像副本**，**唯一事实源是笔上 QQ 工作区的 `docs/falcon/`**——不要只改这里。
 > 在本仓库里，文中 `ui/`、`ui/src/...` 指本站点（计算器 / LoliAPP）源码；
-> 文中 `device/`、`server/`、`worker/`、`integrations/loliapp/` 指笔上 QQ 工程（不在本仓库）。
+> 文中 `server/`、`worker/`、`integrations/loliapp/` 指笔上 QQ 工程（不在本仓库）。
 > 镜像与事实源的差异规则：把事实源中的 `source-loli/ui` 替换为 `ui`（本说明块除外）。
 > 笔上 QQ 的现状、未实现清单与后续计划见 [笔上QQ-现状与计划.md](../笔上QQ-现状与计划.md)。
 > 同步校验：在笔上 QQ 工作区运行 `npm run check:docs`（脚本 `scripts/check-falcon-docs-sync.mjs`，只读）。
@@ -18,8 +18,8 @@
 本目录把 Falcon 小程序框架资料拆成可检索的 Markdown 文件，并把它和当前两个应用的实现放在同一张导航图上：
 
 - **官方 Falcon 文档**：按官方侧栏保留 112 个页面，统一了标题、站内链接、路径占位符和来源标记。
-- **笔上 QQ**：从 `device/`、`server/`、`worker/` 和现有测试中提炼设备端架构、生命周期、授权、更新、Worker 路由及设备能力。
-- **计算器**：从 `ui` 提炼页面、按键、表达式引擎和权限入口，并明确它目前是独立源码，不冒充已经并入笔上 QQ AMR。
+- **笔上 QQ**：从 `server/`、`worker/` 和 `integrations/loliapp/overlay/` 中提炼客户端生命周期与路由、QQ 与 NapCat Worker、设备能力与验证边界。
+- **计算器**：从 `ui` 提炼页面、按键、表达式引擎和权限入口，并说明它与笔上 QQ 接入包共用同一份 LoliAPP 检出与 `app.json` 的关系。
 - **交叉映射**：把 Falcon API 和两个应用的代码位置、验证状态放在一起，便于从概念追到实现。
 
 ## 先看这里
@@ -29,9 +29,9 @@
 | 了解 Falcon 是什么 | [Falcon 框架介绍](official/index.md) |
 | 按官方章节浏览全部页面 | [官方文档目录](#官方-falcon-文档) |
 | 查每个页面的官方 URL | [官方页面来源表](maps/官方页面来源表.md) |
-| 了解笔上 QQ 的真实架构 | [笔上 QQ说明](bixia-qq/README.md) |
+| 了解笔上 QQ 的真实架构 | [Falcon 生命周期与路由](bixia-qq/Falcon生命周期与路由.md) |
 | 了解计算器的当前实现 | [计算器说明](calculator/README.md) |
-| 按 API 查项目代码 | [Falcon API → 笔上 QQ](maps/Falcon%20API到笔上QQ.md) · [Falcon API → 计算器](maps/Falcon%20API到计算器.md) |
+| 按 API 查项目代码 | [Falcon API → 计算器](maps/Falcon%20API到计算器.md) |
 | 查看提取追溯资料 | [官方原始侧栏](official/_source/sidebar.md) · [封面页快照](official/_source/coverpage.md) |
 
 ## 推荐阅读路线
@@ -47,12 +47,10 @@
 
 ### 接手笔上 QQ
 
-1. [设备端架构](bixia-qq/设备端架构.md)
-2. [Falcon 生命周期与路由](bixia-qq/Falcon生命周期与路由.md)
-3. [授权、账号与更新](bixia-qq/授权账号与更新.md)
-4. [QQ 与 NapCat Worker](<bixia-qq/QQ与NapCat Worker.md>)
-5. [媒体、键盘与设备能力](bixia-qq/媒体键盘与设备能力.md)
-6. [验证边界与未完成项](bixia-qq/验证边界与未完成项.md)
+1. [Falcon 生命周期与路由](bixia-qq/Falcon生命周期与路由.md)
+2. [QQ 与 NapCat Worker](<bixia-qq/QQ与NapCat Worker.md>)
+3. [媒体、键盘与设备能力](bixia-qq/媒体键盘与设备能力.md)
+4. [验证边界与未完成项](bixia-qq/验证边界与未完成项.md)
 
 ### 接手计算器
 
@@ -235,19 +233,18 @@
 
 这里记录的是本仓库可以定位到的实现，不把桌面预览、构建成功或历史截图写成真机通过。
 
-- [笔上 QQ总览](bixia-qq/README.md)
-- [设备端架构](bixia-qq/设备端架构.md)
-- [Falcon 生命周期与路由](bixia-qq/Falcon生命周期与路由.md)
-- [授权、账号与更新](bixia-qq/授权账号与更新.md)
+- [笔上 QQ 生命周期与路由](bixia-qq/Falcon生命周期与路由.md)
 - [QQ 与 NapCat Worker](<bixia-qq/QQ与NapCat Worker.md>)
 - [媒体、键盘与设备能力](bixia-qq/媒体键盘与设备能力.md)
 - [验证边界与未完成项](bixia-qq/验证边界与未完成项.md)
 
-关键边界：NapCat/QQNT 只运行在 Worker；设备不持有管理员、Worker、NapCat WebUI 凭据或 QQ 密码；每台设备只能访问绑定 Worker。真实硬件、扫码后的 QQ 行为和最终 AMR 安装/升级仍按验证矩阵记录。
+关键边界：NapCat/QQNT 只运行在 Worker；笔端不持有管理员、Worker、NapCat WebUI 凭据或 QQ 密码（服务端也不保存任何 QQ 密码）。真实硬件、扫码后的 QQ 行为和最终 AMR 安装/升级仍按验证矩阵记录。
 
-## 计算器：独立 Falcon UI 应用
+## 计算器：LoliAPP 宿主与笔上 QQ 接入包
 
-计算器源码位于 `ui`，与笔上 QQ 的 `device/src/app.json` 是两份应用配置。以下文档说明它如何使用 Falcon UI 和导航能力，同时保留集成状态边界。
+计算器源码位于 `ui`。笔上 QQ 不是独立应用，而是挂在同一份 LoliAPP 检出上的 overlay 接入包
+（事实源 `integrations/loliapp/overlay/ui/src/`），两者共用宿主 `ui/src/app.json` 页面配置。
+以下文档说明计算器如何使用 Falcon UI 和导航能力，同时保留集成状态边界。
 
 - [计算器总览](calculator/README.md)
 - [页面与交互](calculator/页面与交互.md)
@@ -259,7 +256,6 @@
 
 ## 交叉映射与追溯
 
-- [Falcon API 到笔上 QQ](maps/Falcon%20API到笔上QQ.md)
 - [Falcon API 到计算器](maps/Falcon%20API到计算器.md)
 - [官方页面来源表（112 页）](maps/官方页面来源表.md)
 - [本次整理的设计记录](../superpowers/specs/2026-09-13-falcon-docs-integration-design.md)
@@ -293,7 +289,7 @@
 
 | 事实源 | 镜像 | 适配规则（事实源 → 镜像） |
 |---|---|---|
-| `docs/falcon/**`（131 份） | `loli/docs/falcon/**` | ① 所有文件：把表示计算器源码目录的前缀（事实源里写作 `source-loli` + `/ui`）替换成 `ui`（路径措辞按镜像所在仓库调整）；② `README.md` 额外在「当前项目资料来源」段后插入镜像说明块 |
+| `docs/falcon/**`（127 份） | `loli/docs/falcon/**` | ① 所有文件：把表示计算器源码目录的前缀（事实源里写作 `source-loli` + `/ui`）替换成 `ui`（路径措辞按镜像所在仓库调整）；② `README.md` 额外在「当前项目资料来源」段后插入镜像说明块 |
 | `docs/笔上QQ-现状与计划.md` | `loli/docs/笔上QQ-现状与计划.md` | 交接报告相对链接改指工作区：`](交接报告-2026-09-20.md)` → `](../../docs/交接报告-2026-09-20.md)` |
 
 **校验（只读，退出码 0 = 同步，1 = 漂移）**：

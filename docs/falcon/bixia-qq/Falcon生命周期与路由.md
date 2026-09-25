@@ -1,52 +1,58 @@
 # Falcon 生命周期与路由在笔上 QQ 中的落地
 
 > 资料类型：官方 API 与本项目代码的映射
+>
+> 笔上 QQ 以 LoliAPP（计算器）宿主 + overlay 接入包的形式落地，页面代码在
+> `integrations/loliapp/overlay/ui/src/pages/apps/qqbot/`，合并进宿主检出后为
+> `ui/src/pages/apps/qqbot/`。
 
 ## 生命周期映射
 
 | Falcon 概念 | 笔上 QQ 实现 | 说明 |
 |---|---|---|
-| `App.onLaunch` | `device/src/app.js` | 初始化 Bridge、设备 profile 和页面基类 |
-| `App.onShow` | `device/src/app.js` | 发出 `bixia_app_show`，恢复前台相关逻辑 |
-| `App.onHide` | `device/src/app.js` | 发出 `bixia_app_hide`，暂停或清理前台逻辑 |
-| 页面 `onLoad` | 各页面组件/`BasePage` | 首次创建时设置数据和根组件 |
-| 页面 `onShow` | 登录页、QQ 页等 | 恢复轮询、连接和可见状态 |
-| 页面 `onHide` | 登录页、QQ 页等 | 停止轮询、释放监听或保存状态 |
+| `App.onLaunch` | 宿主 `ui/src/app.js`（LoliAPP 本体，本项目不改结构） | 初始化 Bridge、设备 profile 和页面基类 |
+| `App.onShow` / `App.onHide` | 宿主 `ui/src/app.js` | 应用前后台切换 |
+| 页面 `onLoad` | overlay 各流程页组件 | 首次创建时设置数据和根组件 |
+| 页面 `onShow` | `entry.vue`、`qqbot.vue` 等 | 恢复状态机判定、轮询和连接 |
+| 页面 `onHide` | `entry.vue`、`qqbot.vue` 等 | 停止轮询、释放监听或保存状态 |
 | `onUnload` | 页面自身清理逻辑 | 解除事件、定时器和临时资源 |
+
+页面里访问原生能力必须用**静态 `require('bridge')` + try/catch**，不要写
+`typeof require === 'function'` 这类守卫：打包器会把 `require('bridge')` 的调用改写成
+Falcon 模块表查找，而 `typeof require` 在页面作用域里仍是 `undefined`，守卫会永远进不去。
 
 ## 路由调用
 
-官方 `$falcon.navTo(target, options)` 在项目中主要用于：
+官方 `$falcon.navTo(target, options)` 在项目中的实际用法：
 
-- `index → login/service/shop/apps_qqbot`；
-- 登录页与键盘页之间传递文本；
-- 媒体确认页返回图库、QQ 会话或播放器；
-- 桌面预览和隐藏页面之间的状态跳转。
+- 桌面入口 `ui/src/pages/index/desktop.vue`：`apps_qqbot` → **`apps_qqbot_entry`**（先走状态机）；
+- 状态机按判定结果 `navTo` 到 `apps_qqbot_mode` / `apps_qqbot_shop` / `apps_qqbot_deploy` / `apps_qqbot_custom`；
+- 部署页与账号面板之间跳转（账号面板的「重新扫码登录」指向部署页）；
+- 页面返回桌面用 `navTo('desktop')`。
 
 页面关闭使用 `$page.finish()` 或 `$falcon.closePageBy*` 的封装，具体权限由页面和运行时决定。
 
 ## 入口状态机
 
+状态机 `decideDeviceEntry()` 在 `integrations/loliapp/overlay/ui/src/res/qq-account.js`，由 `entry.vue` 调用：
+
 ```text
-首次使用
+桌面入口（apps_qqbot_entry）
   ↓
-用户名与设备身份
+自动登记设备（不输账号密码）
   ↓
-更新检查
-  ├─ 可延迟错误 → 继续授权
-  └─ 平台/签名/安装错误 → 阻断并显示原因
-  ↓
-设备授权
-  ├─ pending/expired/frozen/disabled/revoked → 停止并清理会话
-  └─ allowed → 查询账号、订阅和实例
-  ↓
-账号/订阅/实例分流
-  ├─ 缺账号或需登录 → login
-  ├─ 会员无效 → shop
-  └─ 其余 → 登录页继续推进或进入 QQ
+「自由部署 / 官方部署」二选一（apps_qqbot_mode）
+  ├─ 官方部署
+  │    ├─ 还没有本站账号密码 → 设置账号密码（apps_qqbot_signup，不可跳过）
+  │    ├─ 没有有效会员 → 商店（apps_qqbot_shop，会员充到设备）
+  │    ├─ 无实例 / 未登录 → 部署页（apps_qqbot_deploy）→ 扫码登 QQ（NapCat）
+  │    └─ 其余 → 聊天页（apps_qqbot）
+  └─ 自由部署 → 自有 NapCat 配置（apps_qqbot_custom，需先填一次自己的 QQ 号）→ 聊天页
 ```
 
-该状态机的设备端入口位于 `device/src/pages/index/index.vue`，分流判断位于 `device/src/res/account-runtime.js`。
+- 设备身份、设备令牌与设备登记由 `res/qq-account.js` 负责；「一台设备 = 一个 QQ」由服务端把关。
+- **没有独立的账号登录页**：官方部署的「扫码登 QQ」就是部署页里的 NapCat 扫码。
+- 会话失效但服务端确认过会员与实例时，允许先进聊天页再由后台校验兜底。
 
 ## 事件使用约定
 
@@ -54,7 +60,9 @@
 
 ## 计算器入口关系
 
-当前计算器源码位于 `ui`，桌面卡片通过 `$falcon.navTo('index', ...)` 打开计算器页。它与当前 `device/src/app.json` 的笔上 QQ 路由不是同一份页面配置，集成状态见 [计算器源码映射](../calculator/源码映射.md)。
+计算器源码（`ui`）是 LoliAPP 的本体页面；桌面卡片通过 `$falcon.navTo` 打开计算器页。
+笔上 QQ 是同一份 LoliAPP 检出上的 overlay 接入包，两者共用同一个 `ui/src/app.json` 页面配置，
+注册关系见 [计算器源码映射](../calculator/源码映射.md)。
 
 ## 官方参考
 

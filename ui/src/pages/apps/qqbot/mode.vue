@@ -85,7 +85,8 @@ export default {
       writeStored(store, MODE_CHOICE_KEY, MODE_CHOICE_OFFICIAL);
       // 同时镜像到原生 Dbase：入口页按原生优先读这个键（省一次 500ms 的 Falcon 读）
       try { writeIdentityStored(store, this.Native, MODE_CHOICE_KEY, MODE_CHOICE_OFFICIAL); } catch (e) {}
-      flushStored(store).then(function () { self.navTo('apps_qqbot_shop'); });
+      // 官方部署：先去设置「账号密码」（QQ 号 + 密码，网站登录用它），设完由入口状态机带去商店。
+      flushStored(store).then(function () { self.navTo('apps_qqbot_signup'); });
     },
     goDesktop: function () {
       if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.navTo === 'function') $falcon.navTo('desktop');

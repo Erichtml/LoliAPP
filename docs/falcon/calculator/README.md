@@ -6,7 +6,7 @@
 
 ## 身份与集成状态
 
-`ui/package.json` 将该应用声明为“计算器”，使用 Falcon UI、Vue 和 TypeScript 构建。它目前是独立的计算器应用源码，页面配置与笔上 QQ 的 `device/src/app.json` 分开；本目录不把它描述成已经并入笔上 QQ AMR。
+`ui/package.json` 将该应用声明为“计算器”，使用 Falcon UI、Vue 和 TypeScript 构建。它是 LoliAPP 的本体页面源码；笔上 QQ 以 overlay 接入包合并进同一份检出，两者共用宿主 `ui/src/app.json` 页面配置。本目录只描述计算器本身。
 
 ## 功能概览
 
