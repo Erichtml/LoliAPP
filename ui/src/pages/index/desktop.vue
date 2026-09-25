@@ -1000,6 +1000,7 @@ export default {
         }
       }
       markDesktopActivity(this, type);
+      try { if (this.$Dbase && typeof this.$Dbase.write === 'function') this.$Dbase.write('ob_boot_trace', { stage: 'tap_' + String(type), at: Date.now() }); } catch (e) {}
       var routes = { 
         'files': 'tools_files', 'qq': 'apps_qqbot_entry', 'claude': 'apps_chats', 'chaty': 'apps_chaty', 
         'music': 'apps_music', 'bilibili': 'apps_bilis', 'shop': 'apps_shop', 'camera': 'tools_camera', 
@@ -1287,6 +1288,7 @@ export default {
       if (this.initBridge) {
         this.logDesktopTrace('initBridge_begin');
         this.initBridge(M);
+      try { if (this.$Dbase && typeof this.$Dbase.write === 'function') this.$Dbase.write('ob_boot_trace', { stage: 'desktop_ready', at: Date.now() }); } catch (e) {}
         this.logDesktopTrace('initBridge_end');
       }
       this.flushDesktopTraceBuffer();

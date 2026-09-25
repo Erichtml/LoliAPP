@@ -72,6 +72,8 @@ export default {
   },
   mounted: function () {
     var self = this;
+    // 2026-09-25 性能埋点：记录页面挂载时刻，后面算 mount → env → nav 各段耗时
+    this._mountedAt = Date.now();
     this.recordEntryDiag('mount', {});
     setTimeout(function () { self.bootstrap(); }, 300);
   },
@@ -111,15 +113,19 @@ export default {
       if (!this.Dbase) return;
       this.flushEntryDiag();
     },
+    // 2026-09-25 性能：诊断环改落**原生 Dbase**（文件写，毫秒级），不再占 Falcon 存储的读配额
+    // （入口页曾经为它单独花 500ms hydrate）。读取用 `adb pull /userdisk/loli/datas/ob_entry_diag.db`。
     flushEntryDiag: function () {
       var queue = this._diagQueue || (this._diagQueue = []);
-      if (!this.Dbase || !queue.length) return;
+      if (!queue.length) return;
+      var store = this.Native || this.Dbase;
+      if (!store) return;
       try {
-        var list = readStored(this.Dbase, 'ob_entry_diag');
+        var list = readStored(store, 'ob_entry_diag');
         if (!Array.isArray(list)) list = [];
         while (queue.length) list.push(queue.shift());
         while (list.length > 12) list.shift();
-        writeStored(this.Dbase, 'ob_entry_diag', list);
+        writeStored(store, 'ob_entry_diag', list);
       } catch (_) {}
     },
     // 真机回归：入口页只要「该跳走却没跳走」，就不能只剩一行字。任何一个跳转意图都
@@ -176,11 +182,47 @@ export default {
       try {
         var modules = loadHostModules([pageRawBridge(), pageBridge(this), this, resolvePageBridge(this), (typeof $falcon !== 'undefined' && $falcon)]);
         if (!modules || !modules.Fetch) { this.fail('宿主网络模块不可用'); return; }
-        if (modules.hydrate) await modules.hydrate([DEVICE_IDENTITY_KEY, DEVICE_TOKEN_KEY, ACCOUNT_SESSION_KEY, 'ob_ws_config', MODE_CHOICE_KEY, CUSTOM_CHANNEL_KEY, 'ob_account_snapshot', 'ob_entry_diag']);
+        // 2026-09-25 性能：每个键的读取在真机上约 0.5s（hydrate 已改并发），
+        // 所以这里只 hydrate **真正用得到的**：ob_ws_config 是聊天/部署页才用的，入口页不需要。
+        // 2026-09-25 性能（真机量化）：宿主 storage 单键读取约 500ms，且**内部串行** ——
+        // 并发并不能加速（7 键并发仍是 3.5s），所以只能**减少键数**。
+        // 这里只留 1 个确实要读 Falcon 的键；身份/令牌/模式/自有通道/快照都走**原生 Dbase 优先**
+        // （`readIdentityStored`，文件读，毫秒级），诊断环也改落原生存储（见 recordEntryDiag）。
+        // 2026-09-25 性能：**不再 hydrate Falcon**。组合存储已改为"写入同时落两份"，
+        // 入口页用到的键（身份/令牌/会话/模式/自有通道/快照）都从原生 Dbase 读（毫秒级），
+        // 少了每键约 500ms 的 Falcon 读 —— mount → env 从 ~3.8s 降到近 0。
+        // 一次性迁移（2026-09-25）：双写改造**之前**写的键只在 Falcon 里，而入口页已不 hydrate Falcon，
+        // 直接原生优先会把这些键读成空（真机表现：模式选择被读空、跳到选择页）。
+        // 这里在**首次**运行时把那几个键 hydrate 一次并补写进原生存储，然后用标记位保证只做一次。
+        var MIRROR_FLAG = 'ob_native_mirror_v1';
+        // 只迁移**真正决定路由**且可能只在 Falcon 里的两个键（模式 / 自有通道）：
+        // 身份与令牌在更早的版本就已双写；快照会由第一次完整路径原生写回。
+        // 少读 4 个键 = 一次性代价从 8.6s 降到 ~1-2s（这一步只在升级后的第一次运行发生）。
+        var legacyKeys = [MODE_CHOICE_KEY, CUSTOM_CHANNEL_KEY];
+        // 注意：这里必须用 modules.Native —— `this.Native` 在这几行之后才赋值（踩过：写成 this.Native 时
+        // 迁移被整块跳过，表现就是老键读空、入口页跳去模式选择页）。
+        var nativeStore = modules.Native || null;
+        var alreadyMirrored = false;
+        try { alreadyMirrored = readStored(nativeStore, MIRROR_FLAG) === true; } catch (e) {}
+        var tMigrate0 = Date.now();
+        if (!alreadyMirrored && nativeStore) {
+          try { if (modules.hydrate) await modules.hydrate(legacyKeys); } catch (e) {}
+          for (var mi = 0; mi < legacyKeys.length; mi += 1) {
+            var mk = legacyKeys[mi];
+            try {
+              var mv = readStored(this.Dbase, mk);
+              if (mv !== null && mv !== undefined && mv !== '') writeStored(nativeStore, mk, mv);
+            } catch (e) {}
+          }
+          try { writeStored(nativeStore, MIRROR_FLAG, true); } catch (e) {}
+        }
+        this._msHydrate = Date.now() - tMigrate0;
         this.Fetch = modules.Fetch; this.Dbase = modules.Dbase; this.Shell = modules.Shell; this.Modal = modules.Modal;
         this.Native = modules.Native || null;
         try {
           this.recordEntryDiag('env', {
+            msSinceMount: Date.now() - (this._mountedAt || Date.now()),
+            msHydrate: Number(this._msHydrate || 0),
             via: String(pageRawBridge.lastVia || ''),
             weexFound: String(pageRawBridge.weexFound || ''),
             weexType: String(pageRawBridge.weexType || ''),
@@ -203,8 +245,8 @@ export default {
         // 「自由部署 / 官方部署」选择页；官方部署 = 先充会员（充到设备）→ 部署官方实例 →
         // 最后扫码登 QQ。老用户凭设备（本地 deviceId + 设备令牌）直接进去。
         // 身份优先读原生 Dbase（Falcon 存储被清空时它是唯一活下来的那份）
-        var identity = readIdentityStored(this.Dbase, this.Native, DEVICE_IDENTITY_KEY) || {};
-        var session = readAccountSession(this.Dbase);
+        var identity = readIdentityStored(this.Dbase, this.Native, DEVICE_IDENTITY_KEY) || {}; // 原生优先（Falcon 不做 hydrate，省 500ms）
+        var session = readAccountSession(this.Dbase, this.Native); // 原生优先（双写保证新鲜）
         var credential = this.deviceCredential();
         var client = createAccountClient({ fetchModule: this.Fetch, baseUrl: this.baseUrl, deviceToken: credential, token: this.accountToken() });
         if (!String(identity.deviceId || '') || !credential) {
@@ -269,8 +311,16 @@ export default {
         try { identityBackedUp = backupIdentityFile(this.Shell, this.Dbase, this.Native); } catch (e) {}
         var registered = Boolean(String(identity.deviceId || '') && credential);
         this.recordEntryDiag('identity_backup', { shell: Boolean(this.Shell), file: Boolean(identityBackedUp), native: Boolean(this.Native) });
-        var hasCustomChannel = Boolean(readStored(this.Dbase, CUSTOM_CHANNEL_KEY));
-        var modeChoice = readStored(this.Dbase, MODE_CHOICE_KEY);
+        var hasCustomChannel = Boolean(readIdentityStored(this.Dbase, this.Native, CUSTOM_CHANNEL_KEY));
+        var modeChoice = readIdentityStored(this.Dbase, this.Native, MODE_CHOICE_KEY);
+        // 兜底（2026-09-25 真机死循环复盘）：原生副本缺失时必须补一次**单键** hydrate。
+        // 否则模式选择被读成空值 → 入口页把用户弹回"选择部署方式" → 点了官方又跳回来（无限循环）。
+        // 只补这一个键（约 0.5s 且仅发生在原生缺失时），不恢复整表 hydrate 的 3.5s。
+        if (!modeChoice && modules.hydrate) {
+          try { await modules.hydrate([MODE_CHOICE_KEY]); } catch (e) {}
+          modeChoice = readStored(this.Dbase, MODE_CHOICE_KEY) || '';
+          if (modeChoice) { try { writeStored(this.Native, MODE_CHOICE_KEY, modeChoice); } catch (e) {} }
+        }
         // 本地已有官方实例记录的老设备按官方走，不再弹模式选择（否则会在升级后被多问一次）
         var hasOfficialInstance = Boolean(String(identity.instanceId || ''));
         var deviceId = String(identity.deviceId || (session && session.deviceId) || '');
@@ -286,7 +336,7 @@ export default {
         // 账号/订阅/实例校验放到后台继续跑（发现问题再跳转）。
         // 否则每次打开都要等 2 个串行 HTTP 往返，这就是"进消息页超过 3 秒"的主因。
         // 设备主键后，老用户即使账号会话过期，只要服务端确认过会员+实例也能走这条捷径。
-        var snapshot = readStored(this.Dbase, 'ob_account_snapshot') || {};
+        var snapshot = readIdentityStored(this.Dbase, this.Native, 'ob_account_snapshot') || {};
         // 2026-09-20 真机回归：捷径只能用「服务端最近一次确认过的」快照实例，不能用
         // identity.instanceId —— 后者是本地记忆，通道失效后不会被清空，于是会走进一条
         // 「进不去聊天、页面也没有任何按钮」的死路。
@@ -314,6 +364,11 @@ export default {
         var me = null;
         var instance = null;
         var credentialBad = false;
+        // 2026-09-25 性能：instanceStatus 与 accountMe 互不依赖，**并发发起**（省一趟往返 ~200ms）。
+        // 包一层 catch，避免前面提前 return 时留下未处理的 rejection。
+        var tMe0 = Date.now();
+        var instancePromise = null;
+        try { instancePromise = client.instanceStatus().catch(function () { return null; }); } catch (_) { instancePromise = null; }
         try { me = await client.accountMe(); } catch (error) {
           var meCode = String((error && error.code) || '');
           var meStatus = Number((error && error.status) || 0);
@@ -349,6 +404,8 @@ export default {
             });
             credential = healed.deviceToken || this.deviceCredential();
             client = createAccountClient({ fetchModule: this.Fetch, baseUrl: this.baseUrl, deviceToken: credential, token: this.accountToken() });
+            // 换了新凭据，实例查询要重新发起（旧 promise 是旧令牌的）
+            try { instancePromise = client.instanceStatus().catch(function () { return null; }); } catch (_) { instancePromise = null; }
             me = await client.accountMe();
             this.recordEntryDiag('credential_healed', { hasToken: Boolean(credential), deviceId: String(healed.deviceId || '') });
           } catch (healError) {
@@ -357,6 +414,7 @@ export default {
             return;
           }
         }
+        // 2026-09-25 性能：accountMe 与 instanceStatus 互不依赖，并发发起（省一趟往返 ~200ms）。
         // 2026-09-24 真机事故（我自己引入）：宿主 Fetch 在个别情况下会把一次失败的请求
         // 变成"空的 2xx"（body 丢失），于是 me = {} —— 旧代码会据此①把存储里的账号会话
         // 覆盖成空值、②把快照写成 authorized:false、③把用户直接送去商店页。
@@ -384,11 +442,20 @@ export default {
           if (meQq || meAccountId) {
             writeAccountSession(this.Dbase, { qqUin: meQq, nickname: me.account && me.account.nickname || '', accountId: meAccountId, deviceId: deviceId, baseUrl: this.baseUrl });
           }
-          try { instance = (await client.instanceStatus()).instance || null; } catch (_) { instance = null; }
+          // 用上面并发发起的那次请求（已被 catch 包过，失败给 null）
+          try {
+            var instResp = instancePromise ? await instancePromise : null;
+            instance = (instResp && instResp.instance) || null;
+          } catch (_) { instance = null; }
           if (instance && instance.id) rememberInstance(this.Dbase, instance.id, this.Native);
         }
+        this.recordEntryDiag('perf', {
+          msHydrate: Number(this._msHydrate || 0),
+          msAccountMe: Date.now() - tMe0,
+          msSinceMount: Date.now() - (this._mountedAt || Date.now()),
+        });
         try {
-          writeStored(this.Dbase, 'ob_account_snapshot', {
+          writeIdentityStored(this.Dbase, this.Native, 'ob_account_snapshot', {
             qqUin: this.accountQq || '',
             authorized: Boolean(me && me.subscription && me.subscription.authorized),
             expiresAt: Number(me && me.subscription && me.subscription.expiresAt || 0) || 0,
@@ -453,7 +520,7 @@ export default {
             }
           } catch (_) {}
           try {
-            writeStored(self.Dbase, 'ob_account_snapshot', {
+            writeIdentityStored(self.Dbase, self.Native, 'ob_account_snapshot', {
               qqUin: (me && me.account && me.account.qqUin) || '',
               authorized: Boolean(subscription.authorized),
               expiresAt: Number(subscription.expiresAt || 0) || 0,

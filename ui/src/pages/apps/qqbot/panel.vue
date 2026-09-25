@@ -130,7 +130,7 @@ export default {
   mounted: function () {
     var self = this;
     setTimeout(async function () {
-        var modules = loadHostModules([pageBridge(self), self, resolvePageBridge(self), (typeof $falcon !== 'undefined' && $falcon)]);
+        var modules = loadHostModules([pageRawBridge(), pageBridge(self), self, resolvePageBridge(self), (typeof $falcon !== 'undefined' && $falcon)]);
       if (modules) { self.Fetch = modules.Fetch; self.Dbase = modules.Dbase; self.Modal = modules.Modal; }
       if (modules && modules.hydrate) await modules.hydrate(['ob_qqbot_device_identity', DEVICE_TOKEN_KEY, ACCOUNT_SESSION_KEY, 'ob_ws_config', CUSTOM_CHANNEL_KEY]);
       self.baseUrl = serverBaseUrl(self.Dbase);
@@ -308,6 +308,15 @@ function resolvePageBridge(page) {
     try { if (page && page.bridge) candidate = page.bridge; } catch (_) {}
   }
   return candidate;
+}
+
+// 页面作用域里取原生 bridge：`require('bridge')` 只在**页面**的 require 作用域里可用，
+// 在 res/*.js 这种被 import 的资源模块作用域里拿不到。有它才能拿到 Shell / 原生 Dbase
+// （组合存储的"双写"后一半依赖 modules.Native，缺它就是这套流程页读到陈旧/空值）。
+function pageRawBridge() {
+  try { var mod = require('bridge'); if (mod) return mod; } catch (e) {}
+  try { if (typeof bridge !== 'undefined' && bridge) return bridge; } catch (e) {}
+  return null;
 }
 </script>
 

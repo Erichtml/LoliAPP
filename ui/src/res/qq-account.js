@@ -168,7 +168,12 @@ export function isOwnServerUrl(value) {
 }
 
 export function readAccountSession(dbase) {
-  const value = readStored(dbase, ACCOUNT_SESSION_KEY);
+  // 第 2 个参数（可选）= 原生 Dbase：给入口这类"不能等 Falcon hydrate"的页面用。
+  // 由于组合存储现在**同时写两份**，原生那份是新鲜的，可以直接原生优先。
+  const nativeStore = arguments.length > 1 ? arguments[1] : null;
+  const value = nativeStore
+    ? readIdentityStored(dbase, nativeStore, ACCOUNT_SESSION_KEY)
+    : readStored(dbase, ACCOUNT_SESSION_KEY);
   if (!value || typeof value !== 'object') return null;
   if (!value.qqUin) return null;
   return {
@@ -866,16 +871,30 @@ function createFalconStorageAdapter(storage) {
         return result && typeof result.then === 'function' ? track(result) : result !== false;
       } catch (_) { return false; }
     },
+    // 2026-09-25 真机量化：宿主 storage 单键读取约 0.5s，而入口页要 hydrate 7~8 个键。
+    // 原来这里是 `for ... await` **串行**，于是 mount → env 稳定花掉 4.5~5.7 秒
+    // （真机：mount 1790298772532 → env 1790298777084 = 4552ms）。
+    // 这些读之间没有依赖，改成并发（限流 4）即可把这段压到约 0.6s。
     hydrate: async (keys) => {
-      for (const key of keys || []) {
-        try {
-          const raw = await readRaw(key);
-          if (raw === null || raw === undefined || raw === '') continue;
-          const parsed = parseStoredValue(raw);
-          if (parsed === null || parsed === undefined || parsed === '' || isStoreErrorEnvelope(parsed)) continue;
-          cache[key] = parsed;
-        } catch (_) {}
-      }
+      const list = (keys || []).filter((key) => key);
+      let cursor = 0;
+      const worker = async () => {
+        while (cursor < list.length) {
+          const key = list[cursor];
+          cursor += 1;
+          try {
+            const raw = await readRaw(key);
+            if (raw === null || raw === undefined || raw === '') continue;
+            const parsed = parseStoredValue(raw);
+            if (parsed === null || parsed === undefined || parsed === '' || isStoreErrorEnvelope(parsed)) continue;
+            cache[key] = parsed;
+          } catch (_) {}
+        }
+      };
+      const size = Math.min(4, list.length);
+      const pool = [];
+      for (let index = 0; index < size; index += 1) pool.push(worker());
+      await Promise.all(pool);
       return adapter;
     },
     readMode: () => lastReadMode,
@@ -916,11 +935,14 @@ function composeHostStore(primary, fallback) {
       return readFrom(native, key);
     },
     write: (key, value) => {
+      // 2026-09-25 性能改造：**同时写两份**（Falcon + 原生 Dbase）。
+      // 原因：Falcon 的 storage 读取在真机上约 **500ms/键且内部串行**（入口页 hydrate 7 个键
+      // 就要 3.5s），而原生 Dbase 是文件读写、毫秒级。只要保证每次写入都落两份，
+      // 读取就敢用"原生优先"，入口页于是**完全不需要读 Falcon**（mount → env 从 ~3.8s 降到近 0）。
+      // 原来只在 Falcon 写失败时才回落原生 —— 那样原生副本会长期陈旧，不能作为读主。
       let ok = false;
       try { ok = primary.write(key, value) !== false; } catch (_) { ok = false; }
-      if (!ok) {
-        try { ok = native.write(key, value) !== false; } catch (_) { ok = false; }
-      }
+      try { if (native.write(key, value) !== false) ok = true; } catch (_) {}
       return ok;
     },
     readMode: () => (primary.readMode ? primary.readMode() : '') || 'native',

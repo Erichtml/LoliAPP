@@ -28,6 +28,7 @@
 import {
   MODE_CHOICE_KEY,
   MODE_CHOICE_OFFICIAL,
+  writeIdentityStored,
   MODE_CHOICE_CUSTOM,
   clearLocalQqSession,
   confirmLogout,
@@ -39,7 +40,7 @@ import {
 export default {
   name: 'qqbot_mode',
   data: function () {
-    return { Dbase: null, Modal: null };
+    return { Dbase: null, Modal: null, Native: null };
   },
   mounted: function () {
     var self = this;
@@ -50,11 +51,15 @@ export default {
     // 那样 Dbase 还是 null，写入会丢（真机确认为「选了官方又弹回本页」的成因之一）。
     ensureStore: function () {
       if (this.Dbase) return true;
-      var modules = loadHostModules(this);
-      if (!modules || !modules.Fetch) modules = loadHostModules((typeof $falcon !== 'undefined' && $falcon) || this);
+      var modules = loadHostModules(pageRawBridge() || this);
+      if (!modules || !modules.Fetch) modules = loadHostModules(pageRawBridge() || (typeof $falcon !== 'undefined' && $falcon) || this);
       if (!modules) return false;
       this.Dbase = modules.Dbase;
       this.Modal = modules.Modal;
+      // 2026-09-25 真机事故（死循环）：入口页现在**只读原生 Dbase**（不 hydrate Falcon），
+      // 所以模式选择必须同时写进原生那份。这里没设置 this.Native 时，镜像写会静默跳过 →
+      // 入口页读到的模式是空值 → 又把用户弹回"选择部署方式" → 点了官方又跳回来。
+      this.Native = modules.Native || null;
       return Boolean(this.Dbase);
     },
     navTo: function (route) {
@@ -66,6 +71,7 @@ export default {
     chooseCustom: function () {
       this.ensureStore();
       writeStored(this.Dbase, MODE_CHOICE_KEY, MODE_CHOICE_CUSTOM);
+      try { writeIdentityStored(this.Dbase, this.Native, MODE_CHOICE_KEY, MODE_CHOICE_CUSTOM); } catch (e) {}
       flushStored(this.Dbase);
       this.navTo('apps_qqbot_custom');
     },
@@ -76,6 +82,8 @@ export default {
       this.ensureStore();
       var store = this.Dbase;
       writeStored(store, MODE_CHOICE_KEY, MODE_CHOICE_OFFICIAL);
+      // 同时镜像到原生 Dbase：入口页按原生优先读这个键（省一次 500ms 的 Falcon 读）
+      try { writeIdentityStored(store, this.Native, MODE_CHOICE_KEY, MODE_CHOICE_OFFICIAL); } catch (e) {}
       flushStored(store).then(function () { self.navTo('apps_qqbot_entry'); });
     },
     goDesktop: function () {
@@ -87,6 +95,15 @@ export default {
     },
   },
 };
+
+// 页面作用域里取原生 bridge：`require('bridge')` 只在**页面**的 require 作用域里可用，
+// 在 res/*.js 这种被 import 的资源模块作用域里拿不到。有它才能拿到 Shell / 原生 Dbase
+// （组合存储的"双写"后一半依赖 modules.Native，缺它就是这套流程页读到陈旧/空值）。
+function pageRawBridge() {
+  try { var mod = require('bridge'); if (mod) return mod; } catch (e) {}
+  try { if (typeof bridge !== 'undefined' && bridge) return bridge; } catch (e) {}
+  return null;
+}
 </script>
 
 <style>
