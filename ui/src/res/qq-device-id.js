@@ -19,13 +19,21 @@ export const DEVICE_ID_SOURCES = Object.freeze([
   'ip-link',
 ]);
 
-// 归一化：去掉空白/连字符等，保留十六进制主体（machine-id、CPU Serial、MAC 都是十六进制）
+// 归一化：去掉空白/连字符等，保留十六进制主体（machine-id、CPU Serial、MAC 都是十六进制）。
+// 2026-09-25 真机教训：Shell 读出来的是对象时，String() 会得到 "[object Object]" ——
+// 老实现把里面的字母也当十六进制拼成"串号"，等于给设备落了一个垃圾身份。
+// 现在硬件来源必须是**纯十六进制且够长**（machine-id 32 位、CPU Serial ~16 位、MAC 12 位），
+// 否则返回空串，让调用方继续退级（已存身份 → 身份文件 → 随机标识）。
 export function normalizeDeviceId(value) {
   const raw = String(value == null ? '' : value).trim();
   if (!raw) return '';
-  const hex = raw.replace(/[^0-9a-fA-F]/g, '');
-  if (hex.length >= 8) return hex.slice(0, 128).toLowerCase();
-  return raw.replace(/\s+/g, '').slice(0, 128);
+  const compact = raw.replace(/\s+/g, '');
+  // 只接受十六进制字符（可带冒号/连字符分隔，方便 MAC）
+  if (/^[0-9a-fA-F:-]+$/.test(compact)) {
+    const hex = compact.replace(/[^0-9a-fA-F]/g, '');
+    return hex.length >= 12 ? hex.slice(0, 128).toLowerCase() : '';
+  }
+  return '';
 }
 
 // /proc/cpuinfo 里形如：Serial		: 9463828916c5e6e5

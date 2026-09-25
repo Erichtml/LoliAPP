@@ -641,6 +641,18 @@ export function writeIdentityFile(shell, identity) {
   shellWriteText(shell, `mkdir -p /userdisk/loli 2>/dev/null; printf '%s' '${quoted}' > ${DEVICE_IDENTITY_FILE} 2>/dev/null`);
 }
 
+// 身份文件备份（Falcon 存储 / 原生 Dbase 之外的**第三份**）。
+// 真机取证（2026-09-25）：静态 require 修好之后页面终于拿到了 Shell，这份文件才写得出来；
+// 入口页每次进入维护一次，于是"清空存储也能恢复同一设备"有三条路可走。
+// 拿不到 Shell 或没有身份时返回 false（静默，不影响主流程）。
+export function backupIdentityFile(shell, dbase, nativeStore) {
+  if (!shell || typeof shell.exec !== 'function') return false;
+  const identity = readIdentityStored(dbase, nativeStore, DEVICE_IDENTITY_KEY) || {};
+  if (!text(identity.serial)) return false;
+  writeIdentityFile(shell, identity);
+  return true;
+}
+
 // 设备身份：优先硬件地址，读不到就落一个持久化的稳定标识（同一台机器保持不变）。
 // 第 4 个参数是原生 Dbase（`loadHostModules().Native`）：身份在那里，清空 Falcon 存储也不丢。
 export function resolveDeviceIdentity(dbase, hardwareSerial) {
@@ -688,10 +700,6 @@ export function rememberInstance(dbase, instanceId) {
 // 而聊天页（qqbot.vue）是直接 `require('bridge')` 拿到 `M.Shell` / `M.Datas` 的，并且**确实能用**
 // （缩略图 ffmpeg、垃圾清理都靠它）。所以各页面统一走这条取法。
 export function pageBridge(page) {
-  // app.js 在 onLaunch 里挂的原生 bridge 最先用：真机取证（2026-09-24，9 次装机逐条否证）显示
-  // **只有 app 级作用域**有模块系统 —— 页面里 require 不是函数、全局 bridge 与 weex 都不存在。
-  // app 把 require('bridge') 的结果挂到 globalThis.__bixiaNativeBridge（见 res/qq-native-bridge.js）。
-  try { if (typeof globalThis !== 'undefined' && globalThis.__bixiaNativeBridge) return globalThis.__bixiaNativeBridge; } catch (_) {}
   // 静态 require（见 res/qqbot.js#initQQBridge：资源模块里同样能被 Falcon 模块解析插件改写）
   try { const mod = require('bridge'); if (mod) return mod; } catch (_) { /* 没有模块系统时静默 */ }
   try { if (typeof bridge !== 'undefined' && bridge) return bridge; } catch (_) {}
@@ -1038,8 +1046,6 @@ export function loadHostModules(externalBridge = null) {
     add(value);
   };
   addCandidate(externalBridge);
-  // app 级注入的原生 bridge 也作为候选（页面 bundle 里拿不到 require/weex）
-  try { if (typeof globalThis !== 'undefined' && globalThis.__bixiaNativeBridge) add(globalThis.__bixiaNativeBridge); } catch (_) {}
   try { if (typeof require === 'function') add(require('bridge')); } catch (_) {}
   try { if (typeof bridge !== 'undefined' && bridge) add(bridge); } catch (_) {}
   if (typeof globalThis !== 'undefined') add(globalThis.bridge);
@@ -1118,8 +1124,20 @@ function shellReadText(shell, cmd) {
   try {
     if (!shell || typeof shell.exec !== 'function') return '';
     const result = shell.exec(cmd);
-    const output = result && result.data !== undefined ? result.data : result;
-    return output ? String(output).trim() : '';
+    if (result === null || result === undefined) return '';
+    if (typeof result === 'string') return result.trim();
+    // 2026-09-25 真机取证：Shell.exec 返回的是 `{output: '...'}` —— 仓库里另外两处
+    // （res/qqbot.js#_shellExecText、app.js#shellExec）都读 `.output`。此前这里读 `.data`，
+    // 拿到的是对象、String() 之后变成 "[object Object]"，还被归一化当成"串号"用了（严重）。
+    const picked = result.output !== undefined ? result.output
+      : (result.data !== undefined ? result.data : result);
+    if (picked && typeof picked === 'object') {
+      // 少数固件把文本再包一层
+      const nested = picked.output !== undefined ? picked.output
+        : (picked.data !== undefined ? picked.data : '');
+      return nested ? String(nested).trim() : '';
+    }
+    return picked ? String(picked).trim() : '';
   } catch (_) { return ''; }
 }
 

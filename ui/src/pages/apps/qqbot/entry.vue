@@ -46,6 +46,8 @@ import {
   loadHostModules,
   pageBridge,
   readAccountSession,
+  backupIdentityFile,
+  readHardwareSerial,
   readIdentityStored,
   readStored,
   rememberInstance,
@@ -243,7 +245,30 @@ export default {
           credential = this.deviceCredential();
           client = createAccountClient({ fetchModule: this.Fetch, baseUrl: this.baseUrl, deviceToken: credential, token: this.accountToken() });
         }
+        // 硬件串号链的**真机验证**（不清存储也能证明）：每次都读一遍并记下来源。
+        // 已存身份仍然优先（见 resolveDeviceIdentity 注释），所以这里只观测、绝不改身份 ——
+        // 既能证明"新设备能拿到 machine-id / CPU Serial"，又不会让这台在用设备变成"新设备"。
+        if (this.Shell) {
+          var selfProbe = this;
+          try {
+            readHardwareSerial(this.Shell, function (source, value, extra) {
+              try {
+                writeStored(selfProbe.Dbase, 'ob_identity_serial_src', {
+                  source: String(source),
+                  value: String(value).slice(0, 40),
+                  hasShell: Boolean(extra && extra.hasShell),
+                  attempts: (extra && extra.attempts ? extra.attempts : []).slice(0, 8),
+                  at: Date.now(),
+                });
+              } catch (e) {}
+            });
+          } catch (e) {}
+        }
+        // 身份文件第三份冗余（Shell 可用时维护；失败不影响主流程）
+        var identityBackedUp = false;
+        try { identityBackedUp = backupIdentityFile(this.Shell, this.Dbase, this.Native); } catch (e) {}
         var registered = Boolean(String(identity.deviceId || '') && credential);
+        this.recordEntryDiag('identity_backup', { shell: Boolean(this.Shell), file: Boolean(identityBackedUp), native: Boolean(this.Native) });
         var hasCustomChannel = Boolean(readStored(this.Dbase, CUSTOM_CHANNEL_KEY));
         var modeChoice = readStored(this.Dbase, MODE_CHOICE_KEY);
         // 本地已有官方实例记录的老设备按官方走，不再弹模式选择（否则会在升级后被多问一次）
