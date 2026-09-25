@@ -682,6 +682,10 @@ export function rememberInstance(dbase, instanceId) {
 // 而聊天页（qqbot.vue）是直接 `require('bridge')` 拿到 `M.Shell` / `M.Datas` 的，并且**确实能用**
 // （缩略图 ffmpeg、垃圾清理都靠它）。所以各页面统一走这条取法。
 export function pageBridge(page) {
+  // app.js 在 onLaunch 里挂的原生 bridge 最先用：真机取证（2026-09-24，9 次装机逐条否证）显示
+  // **只有 app 级作用域**有模块系统 —— 页面里 require 不是函数、全局 bridge 与 weex 都不存在。
+  // app 把 require('bridge') 的结果挂到 globalThis.__bixiaNativeBridge（见 res/qq-native-bridge.js）。
+  try { if (typeof globalThis !== 'undefined' && globalThis.__bixiaNativeBridge) return globalThis.__bixiaNativeBridge; } catch (_) {}
   try { if (typeof require === 'function') { const mod = require('bridge'); if (mod) return mod; } } catch (_) { /* 资源模块作用域里可能没有 require */ }
   try { if (typeof bridge !== 'undefined' && bridge) return bridge; } catch (_) {}
   try { if (page && page.$falcon) return page.$falcon; } catch (_) {}
@@ -1019,6 +1023,8 @@ export function loadHostModules(externalBridge = null) {
     if (injected && !seen.has(injected)) { seen.add(injected); candidates.push(injected); }
   };
   add(externalBridge);
+  // app 级注入的原生 bridge 也作为候选（页面 bundle 里拿不到 require/weex）
+  try { if (typeof globalThis !== 'undefined' && globalThis.__bixiaNativeBridge) add(globalThis.__bixiaNativeBridge); } catch (_) {}
   try { if (typeof require === 'function') add(require('bridge')); } catch (_) {}
   try { if (typeof bridge !== 'undefined' && bridge) add(bridge); } catch (_) {}
   if (typeof globalThis !== 'undefined') add(globalThis.bridge);

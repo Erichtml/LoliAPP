@@ -1,4 +1,5 @@
 import { BasePage } from './base-page.js'
+import { exposeNativeBridgeToPages } from './res/qq-native-bridge.js'
 
 // ---- 拼音词库自动更新 ----
 // 启动后从服务器拉取最新词库到 /userdisk 持久分区，安装包不内嵌大词库。
@@ -126,6 +127,8 @@ class App extends $falcon.App {
    */
   onLaunch(options) {
     super.onLaunch(options)
+    // 笔上 QQ：把 app 级原生能力暴露给页面（页面 bundle 没有模块系统，见该文件注释）
+    exposeNativeBridgeToPages()
     // 屏幕分辨率适配机制:
     // 按 960px 设计稿宽度作为基准, 让现有 px 布局随设备宽度等比缩放.
     this.setViewPort(936)

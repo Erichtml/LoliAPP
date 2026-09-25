@@ -222,14 +222,17 @@ function pageWeexModule(name) {
   return null;
 }
 
-// 页面作用域里取原生 bridge。真机取证（2026-09-25 1.14.123）：入口页里
-// `typeof require !== "function"`、全局 `bridge` 也不存在（诊断 via=no-require），
-// 所以拿不到 Shell 与原生 Datas —— 这两样正是「身份不丢」的关键。
-// 但聊天页用 `weex.requireModule("modal")` 成功过，说明 weex 全局在页面里可用，
-// 于是这里再按模块名探一轮（Dbase/Datas/Shell/storage/Fetch），命中就拼成 bridge。
+// 原生模块名（`RimeRegisterModule` 注册）：Dbase / storage / Shell / Fetch / fetch / bridge。
+var PAGE_BRIDGE_MODULE_NAMES = ["bridge", "Dbase", "dbase", "Datas", "datas", "Shell", "shell", "storage", "Fetch", "fetch"];
+
+// 页面作用域里取原生 bridge。真机取证（2026-09-24）：
+//   1.14.123：入口页 typeof require !== "function"、全局 bridge 不存在（via=no-require）；
+//   1.14.124：weex.requireModule('Dbase'|'Datas'|'Shell'|'storage'|'Fetch') 全空；
+// 但聊天页确实拿到了 M.Shell / M.Datas，而原生侧注册的模块里**有一个就叫 bridge**。
+// 所以这里补上：① 记录 weex 到底在不在；② 把 bridge 这个名字也试一遍；③ 命中就用它当 bridge。
 function pageRawBridge() {
   var out = null;
-  var via = 'none';
+  var via = "none";
   try {
     if (typeof require === 'function') {
       var mod = require('bridge');
@@ -237,20 +240,29 @@ function pageRawBridge() {
     } else { via = 'no-require'; }
   } catch (e) { via = 'require-threw:' + String((e && e.message) || e).slice(0, 24); }
   if (!out) { try { if (typeof bridge !== 'undefined' && bridge) { out = bridge; via = 'global'; } } catch (e) {} }
-  if (!out) {
-    var names = ['Dbase', 'Datas', 'Shell', 'storage', 'Fetch', 'dbase', 'datas'];
+  var weexType = "none";
+  var weexHasRequire = false;
+  try { weexType = typeof weex; if (weexType !== 'undefined' && weex && typeof weex.requireModule === 'function') weexHasRequire = true; } catch (e) { weexType = 'threw'; }
+  var found = [];
+  if (!out && weexHasRequire) {
     var probe = {};
-    var found = [];
-    for (var i = 0; i < names.length; i += 1) {
-      var got = pageWeexModule(names[i]);
-      if (got) { probe[names[i]] = got; found.push(names[i] + (typeof got.read === "function" ? ":read" : ":nor ead")); }
+    for (var i = 0; i < PAGE_BRIDGE_MODULE_NAMES.length; i += 1) {
+      var name = PAGE_BRIDGE_MODULE_NAMES[i];
+      var got = pageWeexModule(name);
+      if (!got) continue;
+      var shape = typeof got.read === "function" ? "read" : (typeof got.exec === "function" ? "exec" : (typeof got.fetch === "function" ? "fetch" : Object.keys(got || {}).slice(0, 6).join("+")));
+      found.push(name + ":" + shape);
+      probe[name] = got;
     }
-    if (found.length) { out = probe; via = "weex"; }
-    pageRawBridge.weexFound = found.join("|").slice(0, 140);
+    if (probe.bridge) { out = probe.bridge; via = "weex-bridge"; }
+    else if (Object.keys(probe).length) { out = probe; via = "weex"; }
   }
+  pageRawBridge.weexFound = found.join("|").slice(0, 200);
+  pageRawBridge.weexType = weexType;
+  pageRawBridge.weexHasRequire = weexHasRequire;
   var real = out && out.default ? out.default : out;
   pageRawBridge.lastVia = via;
-  pageRawBridge.lastKeys = out ? Object.keys(out).join(String.fromCharCode(44)).slice(0, 140) : "";
+  pageRawBridge.lastKeys = out ? Object.keys(out).join(String.fromCharCode(44)).slice(0, 160) : "";
   pageRawBridge.lastDatas = real ? typeof real.Datas : "none";
   pageRawBridge.lastDatasRead = real && real.Datas ? typeof real.Datas.read : "none";
   pageRawBridge.lastDbase = real ? typeof real.Dbase : "none";
@@ -258,6 +270,8 @@ function pageRawBridge() {
   pageRawBridge.lastShell = real ? typeof real.Shell : "none";
   return out;
 }
+
+
 
 function resolvePageBridge(page) {
   var candidate = null;
