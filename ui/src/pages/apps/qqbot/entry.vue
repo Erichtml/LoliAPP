@@ -437,6 +437,21 @@ export default {
           try { instance = (await client.instanceStatus()).instance || null; } catch (_) {}
           if (instance && instance.id) rememberInstance(self.Dbase, instance.id, self.Native);
           var subscription = (me && me.subscription) || null;
+          // 会话自修（2026-09-25）：快速路径不查 me，所以存储里的账号会话可能停在旧值/空值上。
+          // 后台校验既然真拿到了账号，就顺手把会话补回正确值（**仍然只在有身份时才写**）。
+          try {
+            var bgQq = String((me.account && me.account.qqUin) || '');
+            var bgAccountId = String((me.account && me.account.id) || '');
+            if (bgQq || bgAccountId) {
+              writeAccountSession(self.Dbase, {
+                qqUin: bgQq,
+                nickname: String((me.account && me.account.nickname) || ''),
+                accountId: bgAccountId,
+                deviceId: String((me.account && me.account.deviceId) || ''),
+                baseUrl: self.baseUrl,
+              });
+            }
+          } catch (_) {}
           try {
             writeStored(self.Dbase, 'ob_account_snapshot', {
               qqUin: (me && me.account && me.account.qqUin) || '',

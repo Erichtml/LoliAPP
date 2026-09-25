@@ -198,17 +198,29 @@ export default {
       this.notice = '';
       try {
         var me = await this.client().accountMe();
-        var account = me.account || {};
-        var subscription = me.subscription || {};
-        this.accountQq = String(account.qqUin || '');
-        this.expireText = subscription.authorized ? formatExpireText(subscription.expiresAt) : '未开通或已到期';
-        writeAccountSession(this.Dbase, {
-          qqUin: this.accountQq,
-          nickname: String(account.nickname || ''),
-          accountId: String(account.id || ''),
-          deviceId: String(account.deviceId || ''),
-          baseUrl: this.baseUrl,
-        });
+        // 与入口页同一条判据（2026-09-25 真机事故）：**没真拿到 account/subscription 就什么都不写**。
+        // 本页 mounted 会自动调 refreshAccount，原来无条件 writeAccountSession —— 一次响应异常
+        // 就会把存储里的账号会话覆盖成空值，表现为"账号/会员没了"。
+        var account = (me && me.account) || null;
+        var subscription = (me && me.subscription) || null;
+        if (!account && !subscription) {
+          this.busy = false;
+          this.notice = '暂时没拿到账号信息，请稍后重试';
+          return;
+        }
+        var meQq = String((account && account.qqUin) || '');
+        var meAccountId = String((account && account.id) || '');
+        this.accountQq = meQq;
+        this.expireText = subscription && subscription.authorized ? formatExpireText(subscription.expiresAt) : '未开通或已到期';
+        if (meQq || meAccountId) {
+          writeAccountSession(this.Dbase, {
+            qqUin: meQq,
+            nickname: String((account && account.nickname) || ''),
+            accountId: meAccountId,
+            deviceId: String((account && account.deviceId) || ''),
+            baseUrl: this.baseUrl,
+          });
+        }
         var status = await this.client().instanceStatus();
         var instance = status.instance || {};
         if (instance.id) rememberInstance(this.Dbase, instance.id);
