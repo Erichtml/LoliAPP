@@ -46,6 +46,19 @@ import {
 
 var POLL_INTERVAL_MS = 4000;
 
+// 部署失败的常见原因 → 用户能照着做的提示（服务端消息偏"管理台口径"，普通用户做不了）。
+const DEPLOY_ERRORS = {
+  INSTANCE_BOUND_TO_OTHER_DEVICE: '这个 QQ 已经在另一台设备上用过了：请换一个没在笔上用过的新 QQ，或联系管理员把实例改绑到这台设备',
+  WORKER_BINDING_REQUIRED: '暂时没有可用的 QQ 运行环境节点，请稍后重试或联系管理员',
+  WORKER_CONTROL_UNAVAILABLE: 'QQ 运行环境节点暂时不可用，请稍后重试',
+  INSTANCE_UNAVAILABLE: '实例服务未配置，请联系管理员',
+  SUBSCRIPTION_REQUIRED: '请先购买会员，再部署运行环境',
+};
+function describeDeployError(error) {
+  const code = String((error && error.code) || '');
+  return DEPLOY_ERRORS[code] || String((error && error.message) || '') || '部署失败，请稍后重试';
+}
+
 export default {
   name: 'qqbot_deploy',
   data: function () {
@@ -53,6 +66,8 @@ export default {
       Fetch: null, Dbase: null, Modal: null,
       baseUrl: '', deviceId: '', accountQq: '', instanceId: '',
       qrImage: '', qrValue: '', statusText: '正在检查账号与会员…', notice: '', timer: null, busy: false, opened: false,
+      // 部署失败的原因（优先展示，别被随后的状态刷新覆盖 —— 2026-09-25 真机踩坑）
+      deployError: '',
     };
   },
   mounted: function () {
@@ -106,14 +121,19 @@ export default {
       this.statusText = '正在准备 QQ 运行环境…';
       try {
         var result = await this.client().deployInstance();
+        this.deployError = '';
         if (result.action === 'reset_login') this.notice = result.reason || '当前登录的 QQ 与账号不一致，已清除登录态';
         else if (result.action === 'already_logged_in') this.notice = '';
         this.instanceId = result.instance && result.instance.id || this.instanceId;
         if (this.instanceId) rememberInstance(this.Dbase, this.instanceId);
       } catch (error) {
-        this.statusText = '部署请求失败：' + (error.message || '请稍后重试');
+        // 2026-09-25 真机：部署失败的原因会被紧接着的 refresh() 状态错误覆盖掉，
+        // 用户在屏幕上只看到"实例不存在"，看不到真正的原因（例如 QQ 已在别的设备上用过）。
+        this.deployError = describeDeployError(error);
+        this.statusText = this.deployError;
       } finally { this.busy = false; }
       await this.refresh();
+      if (this.deployError) this.statusText = this.deployError;
     },
     async refresh() {
       this.stopPoll();
@@ -124,7 +144,12 @@ export default {
         if (this.instanceId) rememberInstance(this.Dbase, this.instanceId);
         this.applyStatus(instance);
       } catch (error) {
-        this.statusText = '状态读取失败：' + (error.message || '请稍后重试');
+        if (String((error && error.code) || '') === 'INSTANCE_NOT_FOUND') {
+          // 还没创建实例是**正常状态**（刚买完会员还没部署），别吓人。
+          this.statusText = this.deployError || '还没有创建实例：点「部署 / 刷新二维码」开始创建';
+        } else {
+          this.statusText = '状态读取失败：' + (error.message || '请稍后重试');
+        }
       }
       this.schedulePoll();
     },
