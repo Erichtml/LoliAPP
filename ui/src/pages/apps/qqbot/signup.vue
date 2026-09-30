@@ -66,7 +66,7 @@ function pageRawBridge() {
 const SIGNUP_ERRORS = {
   QQ_NUMBER_INVALID: 'QQ 号需为 5~12 位数字',
   PASSWORD_INVALID: '密码长度需为 6~64 位',
-  ACCOUNT_QQ_CONFLICT: '这台设备已绑定其他 QQ；要换号请先注销已有的接入通道与实例',
+  ACCOUNT_QQ_CONFLICT: '这台笔已经绑了其他 QQ 并建好了接入；换 QQ 需要管理员帮你改绑（把这条提示截图发给管理员即可）',
   DEVICE_NOT_FOUND: '设备身份异常，请返回重试',
   ACCOUNT_NOT_FOUND: '账号还没建立好，请返回重试',
 };
