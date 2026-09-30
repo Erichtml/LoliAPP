@@ -39,6 +39,7 @@ import {
   DEVICE_TOKEN_KEY,
   createAccountClient,
   confirmWith,
+  healDeviceCredential,
   describeInstanceState,
   loadHostModules,
   readStored,
@@ -104,12 +105,25 @@ export default {
     stopPoll: function () { if (this.timer) { clearTimeout(this.timer); this.timer = null; } },
     credential: function () { return String(readStored(this.Dbase, DEVICE_TOKEN_KEY) || ''); },
     client: function () {
+      var self = this;
       var session = readStored(this.Dbase, ACCOUNT_SESSION_KEY) || {};
       return createAccountClient({
         fetchModule: this.Fetch,
         baseUrl: this.baseUrl,
         token: String(session.sessionToken || ''),
         deviceToken: this.credential(),
+        // 凭据失效自愈（2026-10-01 事故）：设备令牌服务端不认时（401），当场重新登记换新令牌
+        // 并重试一次 —— 否则部署页会永远停在「正在准备 QQ 运行环境，请稍候（可点「重新检查」）」，
+        // 点什么都没反应（真机上就是这么卡死的）。
+        // 登记用 auth:'' 的裸 client，不吃旧凭据，因此不会递归触发自愈。
+        onCredentialStale: function () {
+          return healDeviceCredential({
+            client: createAccountClient({ fetchModule: self.Fetch, baseUrl: self.baseUrl }),
+            dbase: self.Dbase,
+            shell: self.Shell,
+            nativeStore: self.Native,
+          });
+        },
       });
     },
     async start() {
@@ -119,6 +133,9 @@ export default {
       if (!modules || !modules.Fetch) { this.statusText = '宿主网络模块不可用'; return; }
       if (modules.hydrate) await modules.hydrate([DEVICE_IDENTITY_KEY, DEVICE_TOKEN_KEY, ACCOUNT_SESSION_KEY, 'ob_ws_config']);
       this.Fetch = modules.Fetch; this.Dbase = modules.Dbase; this.Modal = modules.Modal;
+      // 原生存储/Shell 也要留住：凭据自愈要用它们把「已存串号」读回来，否则重新登记
+      // 可能按当前硬件串号漂移成新设备（实例绑定与会员都会丢）。
+      this.Shell = modules.Shell || null; this.Native = modules.Native || null;
       this.baseUrl = serverBaseUrl(this.Dbase);
       var session = readStored(this.Dbase, ACCOUNT_SESSION_KEY) || {};
       this.deviceId = String(session.deviceId || '');

@@ -472,6 +472,21 @@ export async function ensureDeviceRegistered({
   };
 }
 
+// 凭据自愈（2026-10-01 事故的根本修复）：服务端不认本地设备令牌（401）时，
+// 先清掉它再重新登记 —— 服务端按 serialHash 认**同一台设备**，而串号取「已存身份」
+// （见 resolveDeviceIdentity 的优先级），所以 deviceId 不会漂移，实例绑定与会员都不会丢。
+// 各页面把它接进 createAccountClient 的 onCredentialStale 即可自动恢复。
+export async function healDeviceCredential({
+  client, dbase, shell = null, nativeStore = null, appVersion = 'loliapp', onStage = null,
+} = {}) {
+  writeIdentityStored(dbase, nativeStore, DEVICE_TOKEN_KEY, '');
+  const healed = await ensureDeviceRegistered({ client, dbase, shell, nativeStore, appVersion, onStage });
+  const token = String((healed && healed.deviceToken) || '');
+  if (!token) throw new Error('设备凭据刷新失败，请检查网络后重试');
+  writeIdentityStored(dbase, nativeStore, DEVICE_TOKEN_KEY, token);
+  return token;
+}
+
 // 连接失败的服务端错误码 → 面向用户的中文文案（只做兜底，优先用服务端给的 reason）。
 export function describeCustomChannelError(code) {
   const table = {
@@ -1246,13 +1261,27 @@ async function parseJson(response) {
   try { return JSON.parse(String(body || '')); } catch (_) { return {}; }
 }
 
+// 凭据失效判据（2026-10-01）：服务端不认这台设备的令牌。入口页原本也认这几个码，
+// 但那条自愈被上面的「缓存捷径」提前 return 跳过了 —— 这里把判据下沉到请求层，任何页面都能受益。
+export function isCredentialStale(error) {
+  const status = Number((error && error.status) || 0);
+  const code = String((error && error.code) || '');
+  return status === 401 || code === 'HTTP_401' || code === 'TOKEN_INVALID'
+    || code === 'BOOTSTRAP_INVALID' || code === 'DEVICE_NOT_FOUND';
+}
+
 // 控制面客户端：只依赖宿主提供的 Fetch 模块，所有请求都带账号会话或设备 Token。
-export function createAccountClient({ fetchModule, baseUrl, token = '', deviceToken = '' } = {}) {
+// onCredentialStale：请求撞上 401 时的自愈回调（重新登记换新令牌，返回新令牌字符串）。
+export function createAccountClient({ fetchModule, baseUrl, token = '', deviceToken = '', onCredentialStale = null } = {}) {
   const base = normalizeBaseUrl(baseUrl);
-  const call = async (path, { method = 'GET', body, auth = token || deviceToken, timeout = 20, headers: extraHeaders = {} } = {}) => {
+  // 令牌必须**可变**：自愈换到新令牌后，后续请求要用新的。原来是闭包里的常量，
+  // 换了也带不进来 —— 2026-10-01 事故里正是这一点让笔握着废令牌永久卡死。
+  let activeDeviceToken = String(deviceToken || '');
+  const send = async (path, { method = 'GET', body, auth, timeout = 20, headers: extraHeaders = {} } = {}) => {
     if (!fetchModule || typeof fetchModule.fetch !== 'function') throw new Error('网络模块不可用');
+    const credential = auth !== undefined ? auth : (token || activeDeviceToken);
     const headers = { 'Content-Type': 'application/json' };
-    if (auth) headers.Authorization = `Bearer ${auth}`;
+    if (credential) headers.Authorization = `Bearer ${credential}`;
     if (extraHeaders && typeof extraHeaders === 'object') Object.assign(headers, extraHeaders);
     const response = await fetchModule.fetch(`${base}${path}`, {
       method,
@@ -1283,6 +1312,20 @@ export function createAccountClient({ fetchModule, baseUrl, token = '', deviceTo
       throw error;
     }
     return payload || {};
+  };
+  // 凭据失效自愈（2026-10-01 事故的根本修复）：撞上 401 时回调一次拿新令牌，
+  // 然后用新令牌**重试一次**。只重试一次，绝不失败循环；
+  // 拿不到新令牌（离线、服务端仍拒绝）就把原错误照常抛出去。
+  const call = async (path, options = {}) => {
+    try {
+      return await send(path, options);
+    } catch (error) {
+      if (typeof onCredentialStale !== 'function' || !isCredentialStale(error)) throw error;
+      const fresh = String((await onCredentialStale(error)) || '');
+      if (!fresh) throw error;
+      activeDeviceToken = fresh;
+      return await send(path, options);
+    }
   };
   return {
     baseUrl: base,

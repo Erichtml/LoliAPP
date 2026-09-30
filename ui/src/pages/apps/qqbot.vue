@@ -903,6 +903,7 @@ import {
   ACCOUNT_SESSION_KEY,
   DEVICE_TOKEN_KEY,
   createAccountClient,
+  healDeviceCredential,
   credentialText,
   isStoreErrorEnvelope,
   isOwnServerUrl,
@@ -1995,12 +1996,27 @@ export default {
         } catch (_) {}
       }
       if (typeof this.$qqFetch.fetch !== 'function') return;
+      var self = this;
       try {
         var session = readStored(this.$qqDbase, ACCOUNT_SESSION_KEY) || {};
         var token = String(session.sessionToken || '');
         if (!token) return;
         var base = serverBaseUrl(this.$qqDbase);
-        var client = createAccountClient({ fetchModule: this.$qqFetch, baseUrl: base, token: token, deviceToken: String(readStored(this.$qqDbase, DEVICE_TOKEN_KEY) || '') });
+        var client = createAccountClient({
+          fetchModule: this.$qqFetch,
+          baseUrl: base,
+          token: token,
+          deviceToken: String(readStored(this.$qqDbase, DEVICE_TOKEN_KEY) || ''),
+          // 凭据失效自愈（2026-10-01 事故）：设备令牌服务端不认时（401）重新登记换新令牌
+          // 并重试一次 —— 否则聊天页会一直连不上，也永远不会自己恢复。
+          onCredentialStale: function () {
+            return healDeviceCredential({
+              client: createAccountClient({ fetchModule: self.$qqFetch, baseUrl: base }),
+              dbase: self.$qqDbase,
+              shell: self.shell || null,
+            });
+          },
+        });
         var payload = await client.instanceStatus();
         var instance = payload && payload.instance || {};
         if (!instance.id) return;
