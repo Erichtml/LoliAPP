@@ -478,6 +478,7 @@ export function describeCustomChannelError(code) {
     CUSTOM_WS_UNREACHABLE: '无法连接到该地址，请检查地址、端口与网络',
     CUSTOM_WS_TOKEN_INVALID: 'NapCat 访问令牌无效，请检查 token',
     CUSTOM_WS_NOT_ONEBOT: '该地址不是 OneBot 协议，请确认 NapCat 已开启 WebSocket 服务',
+    CUSTOM_WS_LOGIN_REQUIRED: '已连上 NapCat，但它里面还没有登录 QQ：请先在 NapCat 里扫码登录，再回来验证',
     CUSTOM_CHANNEL_ENDPOINT_REQUIRED: '请先填写 NapCat 的 WebSocket 地址',
     CUSTOM_CHANNEL_MODE_INVALID: '请选择正向或反向 WebSocket',
     CUSTOM_CHANNEL_VERIFY_UNSUPPORTED: '反向模式由你的 NapCat 主动连入，填好后会自动显示连通状态',

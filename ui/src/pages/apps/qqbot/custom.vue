@@ -236,13 +236,16 @@ export default {
       this.busy = true;
       this.statusText = '正在验证并保存…';
       try {
-        await this.client().createCustomChannel({ mode: 'forward', endpoint: this.endpoint, token: this.token });
+        // 2026-10-01 线上反馈修：原来是「先建通道、再验证」，验证失败也会在服务端留下
+        // 一个从没连通的 custom-forward 通道（之后被网关永久重连）。改成先用本次填的
+        // 地址验证连通，通过了才保存。
         var verified = await this.client().verifyCustomChannel({ endpoint: this.endpoint, token: this.token });
         if (!verified || verified.verified !== true) {
           this.statusText = verified && verified.reason ? verified.reason : describeCustomChannelError(verified && verified.code);
           this.toast(this.statusText);
           return;
         }
+        await this.client().createCustomChannel({ mode: 'forward', endpoint: this.endpoint, token: this.token });
         await this.refreshChannel();
         this.afterReady('连接成功');
       } catch (error) {
