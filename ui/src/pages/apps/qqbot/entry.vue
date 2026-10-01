@@ -29,6 +29,7 @@
 </template>
 
 <script>
+import { createQqSwitchClient } from '../../../res/qq-switch.js';
 import {
   ACCOUNT_SESSION_KEY,
   CUSTOM_CHANNEL_KEY,
@@ -54,6 +55,7 @@ import {
   serverBaseUrl,
   toastWith,
   writeAccountSession,
+  writeConnectionConfig,
   writeIdentityStored,
   writeStored,
 } from '../../../res/qq-account.js';
@@ -99,6 +101,43 @@ export default {
     if (this._escapeTimer) { clearTimeout(this._escapeTimer); this._escapeTimer = null; }
   },
   methods: {
+    checkQqSwitchEntry: async function () {
+      var client = createQqSwitchClient({ fetchModule: this.Fetch, baseUrl: this.baseUrl, deviceToken: this.deviceCredential() });
+      try {
+        var result = await client.get();
+        var operation = result && result.operation;
+        if (operation && !['completed', 'cancelled'].includes(String(operation.status || ''))) {
+          this.stateText = '正在换号'; this.detailText = '旧账号正在安全停止，请稍候'; this.navTo('apps_qqbot_switch'); return false;
+        }
+        var applied = readStored(this.Dbase, 'qq_switch_entry_completed');
+        if (operation && String(operation.status || '') === 'cancelled' && String(operation.stage || '') === 'rolled_back' && applied !== 'rollback:' + operation.id) {
+          this._qqSwitchReleased = true;
+          writeIdentityStored(this.Dbase, this.Native, ACCOUNT_SESSION_KEY, null); writeIdentityStored(this.Dbase, this.Native, 'ob_ws_config', null); writeIdentityStored(this.Dbase, this.Native, 'ob_account_snapshot', null); writeIdentityStored(this.Dbase, this.Native, 'qq_switch_fence', null); writeIdentityStored(this.Dbase, this.Native, 'qq_switch_entry_completed', 'rollback:' + operation.id); this._qqSwitchBindingRefresh = true;
+        }
+        if (operation && String(operation.status || '') === 'completed' && applied !== operation.id) {
+          this._qqSwitchReleased = true;
+          // 终态只清旧绑定；设备身份和设备令牌属于设备，不随换号清除。
+          writeIdentityStored(this.Dbase, this.Native, ACCOUNT_SESSION_KEY, null);
+          writeIdentityStored(this.Dbase, this.Native, 'ob_ws_config', null);
+          writeIdentityStored(this.Dbase, this.Native, 'ob_account_snapshot', null);
+          writeIdentityStored(this.Dbase, this.Native, 'qq_switch_entry_completed', operation.id);
+          this._qqSwitchBindingRefresh = true;
+        }
+        return true;
+      } catch (error) {
+        this.stateText = '无法确认换号状态'; this.detailText = '网络异常时不会进入旧聊天，请稍后重试'; this.fail(this.detailText); return false;
+      }
+    },
+    // 换号终态（回退 / 换号完成）且本地绑定已写回后，通知仍然活着的聊天页实例重建运行时并重连。
+    // 只在本次进入确实判定过终态时广播一次；事件丢了也不影响，聊天页 onShow 还有兜底。
+    announceSwitchReleased: function () {
+      if (!this._qqSwitchReleased) return false;
+      this._qqSwitchReleased = false;
+      try {
+        if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.trigger === 'function') $falcon.trigger('qqbot_switch_released', { from: 'apps_qqbot_entry' });
+      } catch (_) {}
+      return true;
+    },
     toast: function (msg) { toastWith(this.Modal, msg); },
     // 入口页的诊断环，便于真机排查「到底走到哪个分支」（与聊天页的 ob_sync_diag 同款用法）。
     // mounted/onShow 触发时宿主存储还没拿到，所以先缓存在内存里，等 Dbase 就绪再一起落盘
@@ -333,12 +372,14 @@ export default {
         // 账号/订阅/实例校验放到后台继续跑（发现问题再跳转）。
         // 否则每次打开都要等 2 个串行 HTTP 往返，这就是"进消息页超过 3 秒"的主因。
         // 设备主键后，老用户即使账号会话过期，只要服务端确认过会员+实例也能走这条捷径。
+        if (!(await this.checkQqSwitchEntry())) return;
         var snapshot = readIdentityStored(this.Dbase, this.Native, 'ob_account_snapshot') || {};
         // 2026-09-20 真机回归：捷径只能用「服务端最近一次确认过的」快照实例，不能用
         // identity.instanceId —— 后者是本地记忆，通道失效后不会被清空，于是会走进一条
         // 「进不去聊天、页面也没有任何按钮」的死路。
         var snapshotInstanceId = String(snapshot.instanceId || '');
-        var cachedOk = decideCachedEntry({ session: session, snapshot: snapshot, now: Date.now(), deviceRegistered: registered });
+        var bindingCfg = readStored(this.Dbase, 'ob_ws_config') || {};
+        var cachedOk = !this._qqSwitchBindingRefresh && Boolean(session && session.accountId && session.qqUin && bindingCfg.instanceId) && decideCachedEntry({ session: session, snapshot: snapshot, now: Date.now(), deviceRegistered: registered });
         this.recordEntryDiag('decide', {
           registered: registered,
           modeChoice: String(modeChoice || ''),
@@ -447,6 +488,14 @@ export default {
             instance = (instResp && instResp.instance) || null;
           } catch (_) { instance = null; }
           if (instance && instance.id) rememberInstance(this.Dbase, instance.id, this.Native);
+          if (instance && instance.id && meAccountId && meQq) {
+            var connection = writeConnectionConfig(this.Dbase, { baseUrl: this.baseUrl, instanceId: instance.id, deviceToken: credential });
+            var connectionRecord = Object.assign({}, readStored(this.Dbase, 'ob_ws_config') || {}, { instanceId: String(instance.id), baseUrl: this.baseUrl });
+            writeIdentityStored(this.Dbase, this.Native, 'ob_ws_config', connectionRecord);
+            writeIdentityStored(this.Dbase, this.Native, ACCOUNT_SESSION_KEY, readStored(this.Dbase, ACCOUNT_SESSION_KEY));
+            this._qqSwitchBindingRefresh = false;
+            this.announceSwitchReleased();
+          }
         }
         this.recordEntryDiag('perf', {
           msHydrate: Number(this._msHydrate || 0),
@@ -477,6 +526,11 @@ export default {
         this.stateText = describeDecision(decision);
         this.detailText = decision.action === 'open_chat' ? '正在进入聊天…' : describeEntryState(decision.state);
         if (!decision.route) { this.fail('暂时无法判断下一步，请点「重新检查」'); return; }
+        if (decision.route === 'apps_qqbot') {
+          var chatSession = readStored(this.Dbase, ACCOUNT_SESSION_KEY) || {};
+          var chatConfig = readStored(this.Dbase, 'ob_ws_config') || {};
+          if (!chatSession.accountId || !chatSession.qqUin || !chatConfig.instanceId) { this.fail('账号绑定尚未完整，请重新检查'); return; }
+        }
         this.navTo(decision.route);
       } catch (error) {
         this.fail(error && error.message ? error.message : '连接失败');

@@ -1163,12 +1163,13 @@ export default {
       var M = null;
       try { M = require('bridge'); } catch (e) {}
       if (!M && typeof bridge !== 'undefined') M = bridge;
-      self.initQQBridge(M);
+      await self.initQQBridge(M);
+      if (!self.$qqDbase) { if (typeof $falcon !== 'undefined' && $falcon.navTo) $falcon.navTo('apps_qqbot_entry'); return; }
       self.markQQStartup('bridge_ready');
       var accountModules = loadHostModules(self);
-      self._hydrateStore = accountModules && accountModules.hydrate ? accountModules.hydrate : null;
+      self._hydrateStore = self.$qqDbase.hydrate ? self.$qqDbase.hydrate.bind(self.$qqDbase) : null;
       if (accountModules) {
-        if (accountModules.Dbase) self.$qqDbase = accountModules.Dbase;
+
         if (accountModules.Fetch) { self.$qqFetch = accountModules.Fetch; self.Fetch = accountModules.Fetch; }
       }
       // 最小连接快路径：先恢复本地身份和已保存连接配置，再尝试连接。
@@ -1198,8 +1199,6 @@ export default {
         if (generation !== self._startupGeneration) return;
         try {
           if (self._hydrateStore) await self._hydrateStore(['ob_qqbot_device_identity', DEVICE_TOKEN_KEY, ACCOUNT_SESSION_KEY, 'ob_ws_config', 'ob_msg_cursor', 'ob_chat_list']);
-          self.migrateAccountScopedStoreBack();
-          if (self._legacyHydratePromise) { try { await self._legacyHydratePromise; } catch (_) {} }
           if (generation !== self._startupGeneration) return;
           self.loadSettings();
           self.loadPopupNoticeMode();
@@ -1225,6 +1224,10 @@ export default {
   onShow: function () {
     // 兜底：回到页面时罩子还在（任何原因卡住）立即拆除，绝不让它拦点击
     if (this.showCover) { this.showCover = false; }
+    // 2026-10-01 真机事故：换号回退/完成后 Falcon 复用本页实例（不再走 mounted），
+    // 而换号的 stop 钩子把运行时钉死成 stopped + store invalidated，于是永远停在
+    // 「请先连接 WebSocket 服务」、连按钮也点不动。onShow 是唯一还会触发的时机，必须在此重建。
+    if (this._qqSwitchStopped) this.resumeQQBridgeAfterSwitch();
     this.cleanupGallerySelection();
     this.checkRelayApplyOptions();
     // 桌面往返（onHide/onShow 保活）后原生层可能重绘丢掉滚动位置：此时没有
@@ -1992,7 +1995,7 @@ export default {
       return cfg.wsUrl;
     },
     async bootstrapOwnConnection() {
-      if (!this.$qqDbase || !this.$qqFetch || !this.$qqFetch.WebSocket) return;
+      if (this._qqSwitchStopped || !this.$qqDbase || !this.$qqDbase.isActive || !this.$qqDbase.isActive() || !this.$qqFetch || !this.$qqFetch.WebSocket) return;
       if (this.applyOwnServerConnection() && this.$qqFetch.WebSocket) { this.connectWS(); return; }
       // 固件存储服务启动较慢时首次 hydrate 会读空；重新读取一次再决定，
       // 避免首屏直接落到“请先连接 WebSocket 服务”。
@@ -2041,12 +2044,12 @@ export default {
     // 直到连上或用户手动断开。
     scheduleOwnConnectionRetry: function () {
       var self = this;
-      if (this._ownConnTimer) return;
+      if (this._qqSwitchStopped || this._ownConnTimer) return;
       var delays = [1500, 3000, 6000, 10000, 15000, 20000];
       var index = 0;
       var tick = function () {
         self._ownConnTimer = null;
-        if (self.wsConnected || self.wsManualStop || self.backgroundMode) return;
+        if (self._qqSwitchStopped || self.wsConnected || self.wsManualStop || self.backgroundMode) return;
         // 旧版残留配置里已经有 wsUrl，但 WebSocket 模块要等 bridge 就绪；
         // 每一轮都重新解析一次模块，不能因为 wsUrl 存在就直接放弃重试。
         if (!self.$qqFetch || !self.$qqFetch.WebSocket) {
@@ -2054,7 +2057,7 @@ export default {
           if (refreshed && refreshed.Fetch) {
             self.$qqFetch = refreshed.Fetch;
             self.Fetch = refreshed.Fetch;
-            if (refreshed.Dbase && !self.$qqDbase) self.$qqDbase = refreshed.Dbase;
+
           }
         }
         var moduleReady = !!(self.$qqFetch && self.$qqFetch.WebSocket);

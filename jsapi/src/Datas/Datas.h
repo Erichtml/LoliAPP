@@ -34,6 +34,15 @@ public:
     void appendLog(JQUTIL_NS::JQFunctionInfo &info);
 
     // 静态工厂方法：用于注册到 JS 环境
+    void qqCleanupCapabilities(JQUTIL_NS::JQFunctionInfo &info);
+    void flush(JQUTIL_NS::JQFunctionInfo &info);
+    void readFresh(JQUTIL_NS::JQFunctionInfo &info);
+    void removeDurable(JQUTIL_NS::JQFunctionInfo &info);
+    void listFresh(JQUTIL_NS::JQFunctionInfo &info);
+    void mediaList(JQUTIL_NS::JQFunctionInfo &info);
+    void mediaInspect(JQUTIL_NS::JQFunctionInfo &info);
+    void mediaRemove(JQUTIL_NS::JQFunctionInfo &info);
+
     static JSValue CreateClass(JQUTIL_NS::JQModuleEnv* env);
 
     // App 销毁时调用，立即落盘所有脏缓存数据

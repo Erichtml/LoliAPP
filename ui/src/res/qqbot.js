@@ -14,9 +14,7 @@ import {
 // 宿主存储对同一个键有时返回数组对象、有时返回原始 JSON 字符串；
 // 读错形态再写回去会把整段聊天记录冲掉（历史里出现过 144 条 → 3 条），
 // 所有 ob_* 读取统一走 readStored 解析。
-import { readStored, isStoreErrorEnvelope, ACCOUNT_SESSION_KEY, writeAccountSession } from './qq-account.js';
-// 一次性回迁：把多账号时期遗留的 acct_<qq>_ 前缀键合并回裸键（详见模块头注释）。
-import { legacyStoreKeyKind, legacyAccountKey, createLegacyFallbackStore } from './qq-legacy-merge.js';
+import { readStored, isStoreErrorEnvelope, ACCOUNT_SESSION_KEY, writeAccountSession, loadHostModules } from './qq-account.js';
 import {
   createMediaJobRegistry,
   imageStateKey,
@@ -81,6 +79,87 @@ import {
 import { cachedReplyParts, cachedBodyParts } from './qq-parts.js';
 import { createMessageWindow } from './qq-message-window.js';
 import { createStartupTimeline } from './qq-startup.js';
+
+// Native adapter is owned by the main thread; no legacy or unscoped fallback.
+import { configureQqChatStore, registerQqRuntime } from './qq-native-cleanup.js';
+
+function qqRuntimeBlocked(owner) {
+  if (!owner || owner._qqSwitchStopped) return true;
+  var meta = owner.$qqRuntimeMeta;
+  if (!meta) return true;
+  try {
+    var fence = readStored(meta, 'qq_switch_fence');
+    return Boolean(fence && (fence.active === true || (fence.status && !['completed', 'cancelled'].includes(fence.status))));
+  } catch (_) { return true; }
+}
+
+async function configureRuntimeStore(owner, raw, nativeStore) {
+  owner.$qqRuntimeMeta = nativeStore || raw;
+  if (!raw || qqRuntimeBlocked(owner)) return null;
+  if (typeof raw.hydrate === 'function') await raw.hydrate([ACCOUNT_SESSION_KEY, 'ob_ws_config', 'qq_switch_fence']);
+  var session = readStored(raw, ACCOUNT_SESSION_KEY) || {};
+  var cfg = readStored(raw, 'ob_ws_config') || {};
+  var binding = { accountId: String(session.accountId || ''), qqUin: String(session.qqUin || ''), instanceId: String(cfg.instanceId || '') };
+  if (!binding.accountId || !binding.qqUin || !binding.instanceId || qqRuntimeBlocked(owner)) return null;
+  var scoped = await configureQqChatStore({ dbase: raw, nativeStore: nativeStore || raw, binding });
+  if (!scoped || !scoped.scopeId) throw new Error('QQ_SCOPED_STORE_REQUIRED');
+  await scoped.ready;
+  if (qqRuntimeBlocked(owner)) { if (scoped.invalidate) scoped.invalidate(); return null; }
+  // A live metadata fence protects even callbacks from already-started producers.
+  var guarded = Object.create(scoped);
+  guarded.read = function () { if (qqRuntimeBlocked(owner)) return undefined; return scoped.read.apply(scoped, arguments); };
+  guarded.write = function () { if (qqRuntimeBlocked(owner)) return false; return scoped.write.apply(scoped, arguments); };
+  if (scoped.hydrate) guarded.hydrate = async function (keys) { if (qqRuntimeBlocked(owner)) throw new Error('QQ_SWITCH_ACTIVE'); await scoped.hydrate(keys); if (qqRuntimeBlocked(owner)) throw new Error('QQ_SWITCH_ACTIVE'); return guarded; };
+  return guarded;
+}
+
+function installRuntimeLifecycle(owner, store, background) {
+  var stop = async function () {
+    owner._qqSwitchStopped = true;
+    owner._startupGeneration = (owner._startupGeneration || 0) + 1;
+    if (owner._ownConnTimer) { clearTimeout(owner._ownConnTimer); owner._ownConnTimer = null; }
+    if (background) owner.stopQQBackground();
+    else {
+      owner.disconnectWS(); owner._stopBgSync(); owner.cancelHistoryPull();
+      owner._mediaSweepStop = true;
+      owner._thumbQueue = [];
+      _qqMediaJobs.releaseOwner('thumb-queue');
+      if (owner._mediaSweepTimer) { clearTimeout(owner._mediaSweepTimer); owner._mediaSweepTimer = null; }
+      for (var name of ['cleanupFileDownload', 'cleanupAudioDownload', 'stopRecordPlayback', 'cleanupSaveHandle', 'cancelForwardRequest', 'cancelCustomFaceRequest', 'releaseChatResources']) {
+        if (typeof owner[name] === 'function') owner[name]();
+      }
+    }
+    if (store.flush) await store.flush();
+    if (store.invalidate) store.invalidate();
+  };
+  owner._qqRuntimeUnsubscribe = registerQqRuntime({ scopeId: store.scopeId, stop: stop });
+  if (typeof $falcon !== 'undefined') {
+    owner._qqSwitchPrepare = async function (event) {
+      var data = event && event.data || event || {};
+      if (data.oldScopeId && data.oldScopeId !== store.scopeId) return;
+      await stop();
+      $falcon.trigger('qqbot_switch_stopped', { operationId: data.operationId, oldScopeId: store.scopeId, runtime: background ? 'background' : 'foreground', stopped: true });
+    };
+    // Completion refreshes via the normal entry; a stopped old runtime is never resurrected.
+    owner._qqSwitchCompleted = function () {
+      if (!background && $falcon.navTo) $falcon.navTo('apps_qqbot_entry');
+    };
+    // 入口页把绑定写回本地后广播释放事件；活着的聊天页收到就重建运行时并重连。
+    owner._qqSwitchReleased = function () { if (!background) owner.resumeQQBridgeAfterSwitch(); };
+    $falcon.on('qqbot_switch_prepare', owner._qqSwitchPrepare);
+    $falcon.on('qqbot_switch_completed', owner._qqSwitchCompleted);
+    $falcon.on('qqbot_switch_released', owner._qqSwitchReleased);
+  }
+}
+
+function removeRuntimeLifecycle(owner) {
+  if (owner._qqRuntimeUnsubscribe) { owner._qqRuntimeUnsubscribe(); owner._qqRuntimeUnsubscribe = null; }
+  if (typeof $falcon !== 'undefined') {
+    if (owner._qqSwitchPrepare) $falcon.off('qqbot_switch_prepare', owner._qqSwitchPrepare);
+    if (owner._qqSwitchCompleted) $falcon.off('qqbot_switch_completed', owner._qqSwitchCompleted);
+    if (owner._qqSwitchReleased) { $falcon.off('qqbot_switch_released', owner._qqSwitchReleased); owner._qqSwitchReleased = null; }
+  }
+}
 
 const QQBOT_DB_KEY_POPUP_NOTICE = 'ob_popup_notice_enabled';
 const QQBOT_MESSAGE_SCHEMA_VERSION = 2;
@@ -1072,6 +1151,7 @@ export const qqbotMixin = {
   },
 
   beforeDestroy: function () {
+    removeRuntimeLifecycle(this);
     this._stopBgSync();
     if (!this.backgroundMode) {
       this.disconnectWS();
@@ -1171,7 +1251,7 @@ export const qqbotMixin = {
       return older.length;
     },
 
-    initQQBridge: function (externalBridge) {
+    initQQBridge: async function (externalBridge) {
       var M = externalBridge || null;
       if (!M) { try { M = require('bridge'); } catch (e) {} }
       if (!M && typeof bridge !== 'undefined') M = bridge;
@@ -1180,17 +1260,69 @@ export const qqbotMixin = {
         var actualM = M.default ? M.default : M;
         this.$qqBridge = actualM;
         this.$qqFetch = (actualM.Fetch && typeof actualM.Fetch.fetch === 'function') ? actualM.Fetch : null;
-        this.$qqDbase = (actualM.Datas && typeof actualM.Datas.read === 'function') ? actualM.Datas
+        var raw = (actualM.Datas && typeof actualM.Datas.read === 'function') ? actualM.Datas
                       : (actualM.Dbase && typeof actualM.Dbase.read === 'function') ? actualM.Dbase : null;
       }
 
+      this.$qqDbase = null;
+      var modules = loadHostModules([externalBridge, this]);
+      raw = modules.Dbase || raw;
+      var scoped = await configureRuntimeStore(this, raw, modules.Native || (actualM && actualM.Dbase));
+      if (!scoped) return false;
+      this.$qqDbase = scoped;
+      this._hydrateStore = scoped.hydrate ? scoped.hydrate.bind(scoped) : null;
+      installRuntimeLifecycle(this, scoped, false);
       this.initDatabase();
-      // 数据库就绪后、读消息之前把历史 acct_<qq>_ 键接回裸键（一次性回迁）。
-      this.migrateAccountScopedStoreBack();
       this.loadSettings();
       this.loadAllChatsFromDB();
       this.loadAddRequestsFromDB();
       this.loadHiddenChats();
+    },
+
+    // 换号 fence 释放且本地绑定恢复后，在同一页面实例上重建运行时并重连。
+    // 失败时保持 stopped（下次 onShow / 释放事件还能再试），绝不假装已恢复。
+    resumeQQBridgeAfterSwitch: async function (externalBridge) {
+      if (!this._qqSwitchStopped) return false;
+      if (this._qqSwitchResumePromise) return this._qqSwitchResumePromise;
+      var self = this;
+      this._qqSwitchResumePromise = Promise.resolve().then(async function () {
+        // 只有存储证明「换号已释放」才允许恢复：读不到 fence 一律不恢复。
+        var fence;
+        try { fence = readStored(self.$qqRuntimeMeta, 'qq_switch_fence'); } catch (_) { return false; }
+        if (fence && (fence.active === true || (fence.status && String(fence.status) !== 'completed' && String(fence.status) !== 'cancelled'))) return false;
+        removeRuntimeLifecycle(self);
+        if (self._ownConnTimer) { clearTimeout(self._ownConnTimer); self._ownConnTimer = null; }
+        if (self.$qqDbase && typeof self.$qqDbase.invalidate === 'function') self.$qqDbase.invalidate();
+        self.$qqDbase = null;
+        self._hydrateStore = null;
+        self.dbInitialized = false;
+        self.wsUrl = '';
+        self.wsToken = '';
+        // 换号可能换账号，而且换号终态会把旧 scope 的物理键清掉：会话/消息的内存缓存
+        // 绝不能跨 scope 复用 —— 否则下一条消息会把旧账号的会话整表写进新 scope。
+        // 回退（旧数据保留）时这些内容会在重建后从同一 scope 重新读回来。
+        if (self._chatListSaveTimer) { clearTimeout(self._chatListSaveTimer); self._chatListSaveTimer = null; }
+        self._chatListDirty = false;
+        self.chatList = [];
+        self.groupList = [];
+        self.friendList = [];
+        self.messageStore = {};
+        self.messages = [];
+        self.currentChat = null;
+        self._msgSeenMap = null;
+        self._msgArchiveNextOlderPage = null;
+        self._qqSwitchStopped = false;
+        try { await self.initQQBridge(externalBridge); } catch (_) {}
+        // initQQBridge 只以 $qqDbase 表示成功（它本身没有返回值，和首次 mounted 的判断一致）。
+        if (!self.$qqDbase) { self._qqSwitchStopped = true; return false; }
+        // 与首次 mounted 完全同一条路：先按已恢复的绑定重新解析连接配置，再决定重连。
+        try { if (typeof self.applyOwnServerConnection === 'function') self.applyOwnServerConnection(); } catch (_) {}
+        if (self.backgroundMode) self._startBgSync();
+        else if (self.wsUrl && self.$qqFetch && self.$qqFetch.WebSocket) self.connectWS();
+        else if (typeof self.bootstrapOwnConnection === 'function') self.bootstrapOwnConnection();
+        return true;
+      }).then(function (value) { self._qqSwitchResumePromise = null; return value; }, function () { self._qqSwitchResumePromise = null; return false; });
+      return this._qqSwitchResumePromise;
     },
 
     initDatabase: function () {
@@ -1250,6 +1382,7 @@ export const qqbotMixin = {
     },
 
     _startBgSync: function () {
+      if (qqRuntimeBlocked(this)) return;
       if (this._bgSyncActive) return;
       this._bgSyncActive = true;
       var self = this;
@@ -1510,20 +1643,12 @@ export const qqbotMixin = {
       if (!this._hydrateStore || !Array.isArray(keys) || !keys.length) return 0;
       if (!this._hydratedKeys) this._hydratedKeys = {};
       var self = this;
-      // 历史 acct_<qq>_ 键也必须一起预热：Falcon 存储的同步 read 只能看到 hydrate
-      // 过的键，没预热的话回退读永远 miss，回迁会静默失效（用户就"看不到旧数据"）。
-      var legacyQq = String(this._legacyAccountQq || '');
       var todo = [];
       var enqueue = function (value) {
         var k = String(value == null ? '' : value);
         if (!k || self._hydratedKeys[k]) return;
         self._hydratedKeys[k] = true;
         todo.push(k);
-        var legacy = legacyAccountKey(k, legacyQq);
-        if (legacy && !self._hydratedKeys[legacy]) {
-          self._hydratedKeys[legacy] = true;
-          todo.push(legacy);
-        }
       };
       for (var i = 0; i < keys.length; i++) enqueue(keys[i]);
       if (!todo.length) return 0;
@@ -2007,6 +2132,7 @@ export const qqbotMixin = {
     },
 
     connectWS: function () {
+      if (qqRuntimeBlocked(this)) return;
       var normalizedUrl = String(this.wsUrl || '').trim();
       if (!/^wss?:\/\//i.test(normalizedUrl)) {
         if (typeof this.bootstrapOwnConnection === 'function' && this.$qqDbase) {
@@ -4371,6 +4497,7 @@ export const qqbotMixin = {
       this._thumbPumping = true;
       var next = queue.shift();
       setTimeout(function () {
+        if (qqRuntimeBlocked(self)) { self._thumbPumping = false; return; }
         _qqMediaJobs.request('thumb:' + next.key, function () {
           return new Promise(function (resolve) {
             self._ensureMediaThumb(next.key, next.path, function () { resolve(); });
@@ -5193,51 +5320,8 @@ if (!this.shell || typeof this.shell.exec !== 'function') { finish(); return; }
       }
       return raw;
     },
-    // ===== 一次性回迁：建立「裸键优先 + acct_<qq>_ 回退」的存储句柄 =====
-    // 一台设备 = 一个 QQ：账号命名空间整个删除，消息/游标/已读/归档/隐藏会话
-    // 全部回到裸键。为了让笔上已经存在的 acct_<qq>_ 历史键还能被读到（不丢数据），
-    // 这里把 $qqDbase 包成回退句柄（见 readStoreWithLegacy / createLegacyFallbackStore）。
-    //
-    // 当前 QQ 只能从 ob_account_session.qqUin 取 —— 账号表（ob_accounts）已经删除。
-    // 取不到（还没登录 / 会话没 hydrate）就跳过：不假装迁移过，也不包句柄，
-    // 此时读写退化为普通裸键读写。
-    migrateAccountScopedStoreBack: function () {
-      var current = this.$qqDbase;
-      // 幂等：已经是回退句柄就不再套一层。页面重挂载时会把 $qqDbase 换成新的
-      // Falcon 句柄，那时必须重跑本函数，所以这里不能只依赖 data 里的状态。
-      if (current && current.__bixiaLegacyFallback) return true;
-      if (!current || typeof current.read !== 'function' || typeof current.write !== 'function') return false;
-      var session = readStored(current, ACCOUNT_SESSION_KEY) || {};
-      var qqUin = String(session.qqUin || '').trim();
-      if (!qqUin) {
-        this._storeDiag('legacy_migrate_skip', { reason: 'no_session_qq' });
-        return false;
-      }
-      var self = this;
-      this._legacyAccountQq = qqUin;
-      this.$qqDbase = createLegacyFallbackStore(current, qqUin, function (key) {
-        // 真的发生了一次「acct_ 键复制回裸键」：记诊断，便于真机核对搬回了什么。
-        self._legacyMigrated = (Number(self._legacyMigrated) || 0) + 1;
-        self._storeDiag('legacy_migrate', {
-          key: String(key),
-          kind: legacyStoreKeyKind(key),
-          qqUin: qqUin,
-          count: self._legacyMigrated,
-        });
-      });
-      this._storeDiag('legacy_migrate_ready', { qqUin: qqUin });
-      // Falcon 存储的同步 read 只能看到 hydrate 过的键：核心的非消息键必须现在就
-      // 连带 acct_ 历史键一起预热，否则回退读永远 miss（回迁静默失效）。
-      // 消息/归档键由 hydrateAllChatMessages / hydrateChatMessages 负责预热，
-      // 它们内部已改成同时预热 acct_ 变体。
-      if (this._hydrateStore) {
-        this._legacyHydratePromise = this.hydrateStoredKeys([
-          'ob_msg_cursor', 'ob_chat_list', 'ob_hidden_chats', 'ob_add_requests',
-          'ob_relay_push_rule', 'ob_background_mode',
-        ]);
-      }
-      return true;
-    },
+    // Scoped adapter owns chat data; legacy fallback is intentionally disabled.
+    migrateAccountScopedStoreBack: function () { return Boolean(this.$qqDbase && this.$qqDbase.scopeId); },
 
     // ===== 阶段 5 D6：内存占用缓解 =====
     // 说明：QQ 内存持续上涨的根因在 QQNT/NapCat 上游（本仓库改不了），
@@ -5611,6 +5695,7 @@ export const qqBgMixin = {
     };
   },
   beforeDestroy: function () {
+    removeRuntimeLifecycle(this);
     this.stopQQBackground();
     if (typeof $falcon !== 'undefined' && this._qqBgCmdHandler) {
       try { $falcon.off('qqbot_bg_command', this._qqBgCmdHandler); } catch(e) {}
@@ -5618,24 +5703,23 @@ export const qqBgMixin = {
     }
   },
   methods: {
-    initQQBackground: function (bridgeModule) {
+    initQQBackground: async function (bridgeModule) {
       if (typeof this.logDesktopTrace === 'function') this.logDesktopTrace('qq_init_background_begin');
       if (!bridgeModule) return;
       var actualM = bridgeModule.default ? bridgeModule.default : bridgeModule;
 
-      this.$qqBgDbase = (actualM.Datas && typeof actualM.Datas.read === 'function') ? actualM.Datas
+      var raw = (actualM.Datas && typeof actualM.Datas.read === 'function') ? actualM.Datas
                        : (actualM.Dbase && typeof actualM.Dbase.read === 'function') ? actualM.Dbase : null;
       this.$qqBgFetch = (actualM.Fetch && typeof actualM.Fetch.fetch === 'function') ? actualM.Fetch : null;
 
-      if (!this.$qqBgDbase) return;
+      this.$qqBgDbase = null;
+      var modules = loadHostModules([actualM, this]);
+      raw = modules.Dbase || raw;
+      var scoped = await configureRuntimeStore(this, raw, modules.Native || actualM.Dbase);
+      if (!scoped) return false;
+      this.$qqBgDbase = scoped;
+      installRuntimeLifecycle(this, scoped, true);
 
-      // 后台引擎同样读 ob_msg_*/ob_chat_list/ob_msg_cursor：也套一层回退读，
-      // 否则笔上历史 acct_<qq>_ 数据在后台看不见，后台一写回就把裸键写成空表。
-      var bgSession = readStored(this.$qqBgDbase, ACCOUNT_SESSION_KEY) || {};
-      var bgQqUin = String(bgSession.qqUin || '').trim();
-      if (bgQqUin && !this.$qqBgDbase.__bixiaLegacyFallback) {
-        this.$qqBgDbase = createLegacyFallbackStore(this.$qqBgDbase, bgQqUin);
-      }
 
       try {
         var val = this.$qqBgDbase.read('ob_background_mode');
@@ -5670,6 +5754,7 @@ export const qqBgMixin = {
     },
 
     handleQQBgCommand: function (e) {
+      if (qqRuntimeBlocked(this)) return;
       var payload = e.data || e;
       if (!payload || !payload.action) return;
 
@@ -5779,6 +5864,7 @@ export const qqBgMixin = {
     },
 
     startQQBackground: function () {
+      if (qqRuntimeBlocked(this)) return;
       if (typeof this.logDesktopTrace === 'function') this.logDesktopTrace('qq_startQQBackground_enter');
       if (!this.$qqBgFetch || !this.$qqBgDbase) {
         this.qqBgState = 'network_error';
@@ -5889,6 +5975,7 @@ export const qqBgMixin = {
     },
 
     scheduleQQBgReconnect: function () {
+      if (qqRuntimeBlocked(this)) return;
       if (!this.qqBgEnabled || this.qqBgManualStop || this.qqBgState === 'auth_error' || this.qqBgReconnectTimer) return;
       var delays = [1000, 2000, 5000, 10000, 30000];
       var delay = delays[Math.min(this.qqBgRetryIndex, delays.length - 1)];

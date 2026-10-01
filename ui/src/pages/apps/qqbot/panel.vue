@@ -32,6 +32,7 @@
           <div class="form-btn" @click="openRoute('apps_qqbot_deploy')"><text class="form-btn-txt">重新扫码登录</text></div>
           <div class="form-btn" @click="openRoute('apps_qqbot_deploy')"><text class="form-btn-txt">准备 QQ 运行环境</text></div>
           <div class="form-btn" @click="openRoute('apps_qqbot_shop')"><text class="form-btn-txt">购买 / 续费会员</text></div>
+          <div class="form-btn" @click="openRoute('apps_qqbot_switch')"><text class="form-btn-txt">更换 QQ（旧数据不保留）</text></div>
           <div class="form-btn" @click="openRoute('apps_qqbot_custom')"><text class="form-btn-txt">自有接入管理</text></div>
         </div>
       </div>

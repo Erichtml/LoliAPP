@@ -789,7 +789,29 @@ function getWithCallbacks(getApi, payload) {
   });
 }
 
-function createFalconStorageAdapter(storage) {
+// Only enumerate this application's host-owned KV file; never mutate it through Shell.
+export function createFalconKeyEnumerator({ shell, dataDir, appId } = {}) {
+  if (typeof dataDir === 'string') dataDir = dataDir.replace(/\/+/g, '/').replace(/\/+$/, '');
+  if (!shell || typeof shell.execAsync !== 'function') throw new Error('QQ_STORAGE_HOST_SHELL_MISSING');
+  if (!/^\d{16}$/.test(String(appId || ''))) throw new Error('QQ_STORAGE_APP_INVALID');
+  if (typeof dataDir === 'string' && !dataDir.replace(/\/+$/, '').endsWith('/' + appId + '/data')) throw new Error('QQ_STORAGE_DIR_LAYOUT_UNSUPPORTED');
+  if (!/^\d{16}$/.test(String(appId || ''))
+    || typeof dataDir !== 'string' || !/^\/[A-Za-z0-9_./-]+\/?$/.test(dataDir)
+    || dataDir.split('/').some(part => part === '..' || part === '.')
+    || !dataDir.replace(/\/+$/, '').endsWith('/' + appId + '/data')) throw new Error('QQ_STORAGE_PATH_UNTRUSTED');
+  const file = dataDir.replace(/\/+$/, '') + '/sharedpreferences/preferences.json';
+  const dirs = file.split('/').slice(1,-1).map((_,i,a) => '/' + a.slice(0,i+1).join('/'));
+  const guards = dirs.concat(file).map(path => 'test ! -L "' + path + '"').join(' && ');
+  return async () => {
+    const result = await shell.execAsync(guards + ' && test -f "' + file + '" && test "$(wc -c < "' + file + '")" -le 16777216 && cat "' + file + '"');
+    const raw = typeof result === 'string' ? result : result && result.output;
+    if (typeof raw !== 'string' || !raw || raw.length > 16777216) throw new Error('QQ_STORAGE_ENUMERATE_FAILED');
+    let value; try { value = JSON.parse(raw); } catch (_) { throw new Error('QQ_STORAGE_ENUMERATE_FAILED'); }
+    if (!value || Array.isArray(value) || typeof value !== 'object') throw new Error('QQ_STORAGE_ENUMERATE_FAILED');
+    return Object.keys(value);
+  };
+}
+export function createFalconStorageAdapter(storage, { enumerateKeys } = {}) {
   if (!storage) return null;
   const itemApi = typeof storage.getItem === 'function' && typeof storage.setItem === 'function';
   const getApi = itemApi ? storage.getItem.bind(storage)
@@ -886,6 +908,22 @@ function createFalconStorageAdapter(storage) {
       await Promise.all(pool);
       return adapter;
     },
+    readFresh: async (key) => {
+      if (!getApi && !syncGet) throw new Error('QQ_STORAGE_READ_UNSUPPORTED');
+      const result = itemApi ? await getApi({ key: String(key) }) : await getApi(String(key));
+      if (isStoreErrorEnvelope(result)) throw new Error('QQ_STORAGE_READ_FAILED');
+      const value = unwrap(result); cache[key] = parseStoredValue(value); return cache[key];
+    },
+    remove: async (key) => {
+      if (!remove) throw new Error('QQ_STORAGE_DELETE_UNSUPPORTED');
+      const result = itemApi ? await remove({ key: String(key) }) : await remove(String(key));
+      if (result === false || (typeof result === 'number' && result !== 0)) throw new Error('QQ_STORAGE_DELETE_FAILED');
+      delete cache[key]; return true;
+    },
+    listFresh: async () => {
+      if (typeof storage.getStorageKeys !== 'function') { if (typeof enumerateKeys === 'function') return enumerateKeys(); throw new Error('QQ_STORAGE_ENUMERATE_UNSUPPORTED'); }
+      const result = await storage.getStorageKeys(); if (!Array.isArray(result)) throw new Error('QQ_STORAGE_ENUMERATE_FAILED');return result;
+    },
     readMode: () => lastReadMode,
     flush: async () => {
       while (pendingWrites.length) await Promise.all(pendingWrites.slice());
@@ -903,7 +941,7 @@ function parseJsonValue(value) {
 // Falcon storage 与原生 Dbase 在不同固件上各有失效场景：一个读不到、另一个
 // 能读到时必须还能继续跑。这里把两者组合起来，读取按 Falcon → 原生回落，
 // 写入失败时也尝试原生通道，避免单一通道异常导致整页“请先连接服务”。
-function composeHostStore(primary, fallback) {
+export function composeHostStore(primary, fallback) {
   const native = fallback && typeof fallback.read === 'function' ? fallback : null;
   if (!primary) return native;
   if (!native) return primary;
@@ -937,7 +975,19 @@ function composeHostStore(primary, fallback) {
     readMode: () => (primary.readMode ? primary.readMode() : '') || 'native',
   };
   if (typeof primary.hydrate === 'function') store.hydrate = primary.hydrate;
-  if (typeof primary.flush === 'function') store.flush = () => primary.flush();
+  store.flush = async () => {
+    if (typeof primary.flush === 'function') await primary.flush();
+    if (typeof native.flush === 'function' && await native.flush() === false) throw new Error('QQ_NATIVE_FLUSH_FAILED');
+    return true;
+  };
+  if (typeof primary.readFresh === 'function' && typeof native.readFresh === 'function') store.readFresh = async (key) => {
+    const value = await primary.readFresh(key); const second = await native.readFresh(key);
+    return value === null || value === undefined || value === '' ? second : value;
+  };
+  if (typeof primary.remove === 'function' && typeof native.removeDurable === 'function') store.remove = async (key) => {
+    if (await primary.remove(key) !== true || await native.removeDurable(key) !== true) throw new Error('QQ_REPLICA_DELETE_FAILED');return true;
+  };
+  if (typeof primary.listFresh === 'function' && typeof native.listFresh === 'function') store.listFresh = async () => [...new Set([...(await primary.listFresh()), ...(await native.listFresh())])];
   return store;
 }
 
@@ -1103,8 +1153,31 @@ export function loadHostModules(externalBridge = null) {
     || (typeof globalThis !== 'undefined' ? globalThis.http : null));
   const browserFetch = typeof globalThis !== 'undefined' && typeof globalThis.fetch === 'function'
     ? { fetch: function (url, options) { return globalThis.fetch(url, options || {}); } } : null;
-  const storage = pick('storage') || (jsapi && jsapi.storage);
-  const storageAdapter = createFalconStorageAdapter(storage);
+  let storage = pick('storage') || (jsapi && jsapi.storage);
+  // Prefer the actual Falcon KV module; page-injected compatibility stubs may lack enumeration.
+  const storageCandidates = candidates.map(module => module && materializeHostModule(module.storage));
+  try { storageCandidates.push(materializeHostModule(require('storage'))); } catch (_) {}
+  const enumerableStorage = storageCandidates.find(item => item && typeof item.getStorageKeys === 'function'
+    && typeof item.getStorage === 'function' && typeof item.setStorage === 'function');
+  if (enumerableStorage) storage = enumerableStorage;
+  let enumerateKeys;
+  if (storage && typeof storage.getStorageKeys !== 'function') {
+    const host = falcon || {};
+    const scalar = (name) => {
+      const values = [externalBridge, ...(Array.isArray(externalBridge) ? externalBridge : []), host,
+        typeof globalThis !== 'undefined' ? globalThis : null];
+      for (const value of values) { try { if (value && value[name]) return value[name]; } catch (_) {} }
+      return null;
+    };
+    const dataDir = host.$dataDir || scalar('$dataDir');
+    const appId = host.$appid || scalar('$appid');
+    try { enumerateKeys = createFalconKeyEnumerator({ shell: pick('Shell'), dataDir, appId }); } catch (failure) {
+      const reason = failure && /^QQ_[A-Z0-9_]+$/.test(String(failure.message)) ? failure.message : !dataDir ? 'QQ_STORAGE_HOST_DIR_MISSING' : !appId ? 'QQ_STORAGE_HOST_APP_MISSING'
+        : !pick('Shell') || typeof pick('Shell').execAsync !== 'function' ? 'QQ_STORAGE_HOST_SHELL_MISSING' : 'QQ_STORAGE_PATH_UNTRUSTED';
+      enumerateKeys = async () => { throw new Error(reason); };
+    }
+  }
+  const storageAdapter = createFalconStorageAdapter(storage, { enumerateKeys });
   const fetchModule = nativeFetch || netFetch || httpFetch || browserFetch;
   if (fetchModule && !fetchModule.WebSocket) {
     const wsImpl = pickWebSocket() || pickRaw('WebSocket') || (jsapi && jsapi.WebSocket) || null;

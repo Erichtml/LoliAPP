@@ -1,4 +1,6 @@
 #include "Datas/Datas.h"
+#include "qq_cleanup_posix.h"
+// QQ_NATIVE_CLEANUP_V2
 #include "jqutil_v2/jqmisc.h"
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -297,14 +299,34 @@ public:
     }
 
     // 立即同步落盘所有脏数据，不停止后台线程；用于 App 生命周期结束时的即时 flush
-    void flushAllNow() {
+    bool flushAllNow() {
+        std::lock_guard<std::mutex> fence(flushMutex_);
+        std::lock_guard<std::mutex> lock(mutex_);
         std::vector<FlushTask> tasks;
-        {
-            std::lock_guard<std::mutex> lock(mutex_);
-            collectFlushTasks(tasks, true);
-        }
-        executeFlushTasks(tasks);
+        collectFlushTasks(tasks, true);
+        return executeFlushTasksLocked(tasks);
     }
+    qq_cleanup::ReadStatus readFresh(const std::string& key, std::string& json) {
+        std::lock_guard<std::mutex> fence(flushMutex_);
+        std::lock_guard<std::mutex> lock(mutex_);
+        return qq_cleanup::readDurableStatus(getFilePath(key), json);
+    }
+    bool removeDurable(const std::string& key) {
+        std::lock_guard<std::mutex> fence(flushMutex_);
+        std::lock_guard<std::mutex> lock(mutex_);
+        CacheEntry& entry=cache_[key];
+        entry.json.clear(); entry.loaded=true; entry.dirty=true; entry.deleted=true; ++entry.version;
+        if(!qq_cleanup::removeDurableFile(getFilePath(key)))return false;
+        // Tombstone retained: any previously collected background task fails its version check.
+        entry.dirty=false;
+        return true;
+    }
+    bool listFresh(std::vector<std::string>& keys) {
+        std::lock_guard<std::mutex> fence(flushMutex_);
+        return qq_cleanup::listKeys(baseDir_, keys);
+    }
+
+
 
 private:
     explicit DatasCacheManager(const std::string& baseDir)
@@ -340,41 +362,24 @@ private:
     }
 
     void executeFlushTasks(const std::vector<FlushTask>& tasks) {
-        if (tasks.empty()) {
-            return;
-        }
-        ensure_directory(baseDir_);
-
-        for (size_t i = 0; i < tasks.size(); ++i) {
-            const FlushTask& task = tasks[i];
-            bool ok = false;
-
-            if (task.deleted) {
-                ok = (::remove(getFilePath(task.tableName).c_str()) == 0 || errno == ENOENT);
-            } else {
-                ok = write_string_to_file(getFilePath(task.tableName), task.json);
-            }
-
-            std::lock_guard<std::mutex> lock(mutex_);
-            std::unordered_map<std::string, CacheEntry>::iterator it = cache_.find(task.tableName);
-            if (it == cache_.end()) {
-                continue;
-            }
-            if (it->second.version != task.version) {
-                continue;
-            }
-
-            if (ok) {
-                if (task.deleted) {
-                    cache_.erase(it);
-                } else {
-                    it->second.dirty = false;
-                }
-            } else {
-                it->second.lastUpdate = Clock::now();
-            }
-        }
+        std::lock_guard<std::mutex> fence(flushMutex_);
+        std::lock_guard<std::mutex> lock(mutex_);
+        executeFlushTasksLocked(tasks);
     }
+    bool executeFlushTasksLocked(const std::vector<FlushTask>& tasks) {
+        if(tasks.empty())return true;
+        if(!ensure_directory(baseDir_))return false;
+        bool all=true;
+        for(const FlushTask& task: tasks) {
+            auto it=cache_.find(task.tableName);
+            if(it==cache_.end() || it->second.version!=task.version || !it->second.dirty)continue;
+            bool ok=task.deleted ? qq_cleanup::removeDurableFile(getFilePath(task.tableName)) : qq_cleanup::writeDurable(getFilePath(task.tableName),task.json);
+            if(ok)it->second.dirty=false;
+            else {it->second.lastUpdate=Clock::now();all=false;}
+        }
+        return all;
+    }
+
 
     void workerLoop() {
         while (true) {
@@ -407,6 +412,7 @@ private:
     std::string baseDir_;
     std::unordered_map<std::string, CacheEntry> cache_;
     std::mutex mutex_;
+    std::mutex flushMutex_;
     std::condition_variable cv_;
     bool stop_ = false;
     std::thread worker_;
@@ -542,6 +548,22 @@ void DatasBridge::appendLog(JQUTIL_NS::JQFunctionInfo &info) {
     info.GetReturnValue().Set(JS_NewString(ctx, filePath.c_str()));
 }
 
+namespace {
+const char* qqMediaRoot="/userdisk/loli/qqbot-media";
+static JSValue qqError(JSContext* ctx){return JS_ThrowInternalError(ctx,"QQ_NATIVE_CLEANUP_FAILED");}
+static bool qqArgument(JQUTIL_NS::JQFunctionInfo& info,std::string& s){JSContext*c=info.GetContext();if(info.Length()!=1||!JS_IsString(info[0]))return false;size_t len=0;const char*p=JS_ToCStringLen(c,&len,info[0]);if(!p)return false;s.assign(p,len);JS_FreeCString(c,p);return s.find('\0')==std::string::npos;}
+static bool qqKey(JQUTIL_NS::JQFunctionInfo& info,std::string& s){if(!qqArgument(info,s))return false;s=qq_cleanup::sanitizeKey(s);return !s.empty();}
+static JSValue qqMediaObject(JSContext*c,const qq_cleanup::MediaEntry&e){JSValue o=JS_NewObject(c);JS_SetPropertyStr(c,o,"path",JS_NewString(c,e.path.c_str()));JS_SetPropertyStr(c,o,"size",JS_NewInt64(c,e.size));JS_SetPropertyStr(c,o,"nlink",JS_NewInt64(c,e.nlink));JS_SetPropertyStr(c,o,"exists",JS_NewBool(c,e.exists));JS_SetPropertyStr(c,o,"isFile",JS_NewBool(c,e.isFile));JS_SetPropertyStr(c,o,"isSymbolicLink",JS_NewBool(c,e.isSymbolicLink));return o;}
+}
+void DatasBridge::qqCleanupCapabilities(JQUTIL_NS::JQFunctionInfo &info){JSContext*c=info.GetContext();JSValue o=JS_NewObject(c);JS_SetPropertyStr(c,o,"version",JS_NewInt32(c,1));for(const char*k:{"durableStore","enumerate","noFollow"})JS_SetPropertyStr(c,o,k,JS_NewBool(c,1));JS_SetPropertyStr(c,o,"mediaRoot",JS_NewString(c,qqMediaRoot));info.GetReturnValue().Set(o);}
+void DatasBridge::flush(JQUTIL_NS::JQFunctionInfo &info){info.GetReturnValue().Set(JS_NewBool(info.GetContext(),DatasCacheManager::instance(baseDir).flushAllNow()));}
+void DatasBridge::readFresh(JQUTIL_NS::JQFunctionInfo &info){JSContext*c=info.GetContext();std::string key,json;if(!qqKey(info,key)){info.GetReturnValue().Set(qqError(c));return;}auto status=DatasCacheManager::instance(baseDir).readFresh(key,json);if(status==qq_cleanup::ReadStatus::Missing){info.GetReturnValue().Set(JS_UNDEFINED);return;}if(status==qq_cleanup::ReadStatus::Error){info.GetReturnValue().Set(qqError(c));return;}std::string err;auto b=JQUTIL_NS::Bson::parse(json,err);info.GetReturnValue().Set(err.empty()?JQUTIL_NS::bsonToJSValue(c,b):qqError(c));}
+void DatasBridge::removeDurable(JQUTIL_NS::JQFunctionInfo &info){std::string key;bool ok=qqKey(info,key)&&DatasCacheManager::instance(baseDir).removeDurable(key);info.GetReturnValue().Set(JS_NewBool(info.GetContext(),ok));}
+void DatasBridge::listFresh(JQUTIL_NS::JQFunctionInfo &info){JSContext*c=info.GetContext();std::vector<std::string>keys;if(!DatasCacheManager::instance(baseDir).listFresh(keys)){info.GetReturnValue().Set(qqError(c));return;}JSValue a=JS_NewArray(c);for(size_t i=0;i<keys.size();i++)JS_SetPropertyUint32(c,a,i,JS_NewString(c,keys[i].c_str()));info.GetReturnValue().Set(a);}
+void DatasBridge::mediaList(JQUTIL_NS::JQFunctionInfo &info){JSContext*c=info.GetContext();int raw=-1;auto status=qq_cleanup::openRootChecked(qqMediaRoot,raw);qq_cleanup::Fd fd(raw);std::vector<qq_cleanup::MediaEntry>entries;if(info.Length()!=0||status==qq_cleanup::RootStatus::Error||(status!=qq_cleanup::RootStatus::Missing&&!qq_cleanup::listAt(fd.value,entries))){info.GetReturnValue().Set(qqError(c));return;}JSValue a=JS_NewArray(c);for(size_t i=0;i<entries.size();i++){entries[i].path=std::string(qqMediaRoot)+"/"+entries[i].path;JS_SetPropertyUint32(c,a,i,qqMediaObject(c,entries[i]));}info.GetReturnValue().Set(a);}
+void DatasBridge::mediaInspect(JQUTIL_NS::JQFunctionInfo &info){JSContext*c=info.GetContext();std::string p,n;qq_cleanup::MediaEntry e;int raw=-1;auto status=qq_cleanup::openRootChecked(qqMediaRoot,raw);qq_cleanup::Fd fd(raw);if(!qqArgument(info,p)||!qq_cleanup::flatName(qqMediaRoot,p,n)||status==qq_cleanup::RootStatus::Error||(status!=qq_cleanup::RootStatus::Missing&&!qq_cleanup::inspectAt(fd.value,n,e))){info.GetReturnValue().Set(qqError(c));return;}e.path=p;info.GetReturnValue().Set(qqMediaObject(c,e));}
+void DatasBridge::mediaRemove(JQUTIL_NS::JQFunctionInfo &info){std::string p,n;qq_cleanup::Fd fd(qq_cleanup::openRoot(qqMediaRoot));bool ok=qqArgument(info,p)&&qq_cleanup::flatName(qqMediaRoot,p,n)&&fd.value>=0&&qq_cleanup::removeAt(fd.value,n);info.GetReturnValue().Set(JS_NewBool(info.GetContext(),ok));}
+
 JSValue DatasBridge::CreateClass(JQUTIL_NS::JQModuleEnv* env) {
     JQUTIL_NS::JQFunctionTemplateRef tpl = JQUTIL_NS::JQFunctionTemplate::New(env, "Dbase");
     
@@ -554,6 +576,14 @@ JSValue DatasBridge::CreateClass(JQUTIL_NS::JQModuleEnv* env) {
     tpl->SetProtoMethod("remove", &DatasBridge::remove);
     tpl->SetProtoMethod("list", &DatasBridge::list);
     tpl->SetProtoMethod("appendLog", &DatasBridge::appendLog);
+    tpl->SetProtoMethod("qqCleanupCapabilities", &DatasBridge::qqCleanupCapabilities);
+    tpl->SetProtoMethod("flush", &DatasBridge::flush);
+    tpl->SetProtoMethod("readFresh", &DatasBridge::readFresh);
+    tpl->SetProtoMethod("removeDurable", &DatasBridge::removeDurable);
+    tpl->SetProtoMethod("listFresh", &DatasBridge::listFresh);
+    tpl->SetProtoMethod("mediaList", &DatasBridge::mediaList);
+    tpl->SetProtoMethod("mediaInspect", &DatasBridge::mediaInspect);
+    tpl->SetProtoMethod("mediaRemove", &DatasBridge::mediaRemove);
 
     return tpl->CallConstructor();
 }
