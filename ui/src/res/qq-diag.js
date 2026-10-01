@@ -19,7 +19,78 @@ export const STORE_DIAG_LIMIT = 40;
 // 提到 60。仍然是内存环形 + 节流落盘，每次只写这一个键的一份，写库体积不变。
 export const SYNC_DIAG_LIMIT = 60;
 
+// 诊断事件白名单：只允许记录可用于定位性能问题的有限事件。
+export const DIAG_EVENT_NAMES = Object.freeze([
+  'media-request',
+  'media-cache-hit',
+  'media-cache-miss',
+  'thumb-start',
+  'thumb-ready',
+  'thumb-failed',
+  'viewer-start',
+  'viewer-ready',
+  'viewer-failed',
+  'media-refresh-start',
+  'media-refresh-failed',
+  'message-window-change',
+  'row-compute',
+]);
+
+const REDACTED_DIAG_KEYS = new Set([
+  'deviceToken',
+  'workerToken',
+  'adminToken',
+  'cookie',
+  'cookies',
+  'password',
+  'qr',
+  'qrCode',
+  'messageText',
+  'payload',
+]);
+
+const DIAG_NUMBER_LIMITS = Object.freeze({
+  bytes: 999999999,
+  elapsedMs: 999999999,
+  width: 20000,
+  height: 20000,
+  retryCount: 20,
+  renderedRows: 10000,
+  logicalRows: 1000000,
+  windowStart: 1000000,
+  windowEnd: 1000000,
+});
+
+export function sanitizeDiagValue(value, key = '') {
+  if (typeof value === 'string') {
+    if (String(key) === 'url' || String(key) === 'remoteUrl' || /^https?:\/\//i.test(value)) return '[redacted-url]';
+    if (REDACTED_DIAG_KEYS.has(String(key)) || /token|sig|cookie|auth|key=/i.test(value)) return '[redacted]';
+    return value.length > 256 ? '[truncated]' : value;
+  }
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    const max = DIAG_NUMBER_LIMITS[key];
+    if (max) return Math.min(max, Math.max(0, Math.floor(value)));
+    return value;
+  }
+  if (value == null || typeof value === 'boolean') return value;
+  return '[redacted]';
+}
+
+export function normalizeDiagInfo(info) {
+  const source = info && typeof info === 'object' && !Array.isArray(info) ? info : {};
+  const result = {};
+  for (const key of Object.keys(source)) result[key] = sanitizeDiagValue(source[key], key);
+  return result;
+}
+
+
 // 诊断记录：stage + ts 打头，其余字段原样带上（与旧格式一致，真机读法不变）。
+export function diagEventRecord(stage, info, ts) {
+  const name = String(stage == null ? '' : stage);
+  if (!DIAG_EVENT_NAMES.includes(name)) return null;
+  return { stage: name, ts: Number(ts) || Date.now(), ...normalizeDiagInfo(info) };
+}
+
 export function diagRecord(stage, info, ts) {
   const rec = { stage: String(stage == null ? '' : stage), ts: Number(ts) || Date.now() };
   if (info && typeof info === 'object') {
@@ -132,6 +203,13 @@ export function createDiagBuffer(options) {
     pushSync(db, stage, info) {
       state.sync = pushDiagRing(state.sync, diagRecord(stage, info, now()), SYNC_DIAG_LIMIT);
       schedule(db);
+    },
+    pushEvent(db, stage, info) {
+      const record = diagEventRecord(stage, info, now());
+      if (!record) return false;
+      state.sync = pushDiagRing(state.sync, record, SYNC_DIAG_LIMIT);
+      schedule(db);
+      return true;
     },
     flush,
     pending() {

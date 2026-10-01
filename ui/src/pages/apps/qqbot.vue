@@ -9,7 +9,7 @@
       <!-- 左侧竖列导航 -->
       <div class="nav-rail">
         <div class="rail-av-wrap" @click="openProfilePage">
-          <image class="avatar-img-s" v-if="selfId" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + selfId + '&s=140'"></image>
+          <image class="avatar-img-s" v-if="selfId" @load="markQQStartup('avatar_loaded')" :src="avatarUrl || ('https://q1.qlogo.cn/g?b=qq&nk=' + selfId + '&s=140')"></image>
           <div class="avatar-small" v-else>
             <text class="av-char">?</text>
           </div>
@@ -156,6 +156,7 @@
             </div>
           </div>
 
+                    <div v-if="messageWindowTopSpacer > 0" class="msg-window-spacer" :style="{ height: messageWindowTopSpacer + 'px' }"></div>
                     <div v-for="(m, i) in displayedMessages" :key="messageRenderKey(m, i)">
             <!-- 未读分界线：进会话时按本地已读游标定位，明确标出「以下为未读」，不依赖瞬时进度 -->
             <div v-if="showUnreadDivider(i)" class="msg-unread-divider">
@@ -168,7 +169,9 @@
             <div v-if="m.isTip" class="msg-tip-row">
               <text class="msg-tip-txt">{{ m.text }}</text>
             </div>
-            <div v-if="!m.isTip" :class="['msg-wrapper', m.isSelf ? 'msg-self' : 'msg-other', isMessageGroupContinuation(m, i) ? 'msg-group-continuation' : '', isMessageGroupContinuation(displayedMessages[i + 1], i + 1) ? 'msg-group-previous' : '']">
+            <div v-if="!m.isTip" :class="['msg-wrapper', m.isSelf ? 'msg-self' : 'msg-other', isMessageGroupContinuation(m, i) ? 'msg-group-continuation' : '', isMessageGroupContinuation(displayedMessages[i + 1], i + 1) ? 'msg-group-previous' : '']"
+              >
+
             <div class="msg-av-wrap" v-if="!m.isSelf" :class="isMessageGroupContinuation(m, i) ? 'msg-av-hidden' : ''" @click="openMemberCard(m)">
               <!-- v-if 而不是 opacity:0：连续消息的头像不必再去下 640px 的图；
                    s=140 已经远超 32px 显示框所需（原来 640 是 21 倍面积的解码）。 -->
@@ -180,15 +183,15 @@
                 <text v-if="msgRoleBadge(m)" :class="['msg-role-badge', msgRoleBadge(m).cls]">{{ msgRoleBadge(m).text }}</text>
                 <text v-if="msgTitleChip(m)" class="msg-title-chip">{{ msgTitleChip(m) }}</text>
               </div>
-              
+
               <div :class="[
-                    'msg-bubble', 
-                    isOnlyImage(m) ? 'bubble-image-only' : (m.isSelf ? 'bubble-self' : 'bubble-other'), 
+                    'msg-bubble',
+                    isOnlyImage(m) ? 'bubble-image-only' : (m.isSelf ? 'bubble-self' : 'bubble-other'),
                     (messageContextMenu.visible && messageContextMenu.msg === m) ? 'bubble-selected' : '',
                     isMessageGroupContinuation(displayedMessages[i + 1], i + 1) ? (m.isSelf ? 'bubble-self-cont' : 'bubble-other-cont') : ''
                   ]"
-                  @longpress="openMessageMenu($event, m)">
-                
+                  @longpress="openMessageMenu(m, $event)">
+
                 <template v-for="(p, pi) in getReplyParts(m)" :key="'reply_'+pi">
                   <div class="msg-reply-box" @click.stop="openReplyPreview(p)">
                     <text class="msg-reply-txt">↪ {{ getReplyText(p) }}</text>
@@ -202,11 +205,11 @@
                   <template v-for="(p, pi) in getBodyParts(m)" :key="'body_'+pi">
                     <text v-if="p.type === 'at'" class="msg-at-txt">@{{ atNameOf(p) }} </text>
                     <template v-if="p.type === 'text'">
-                      <text :class="['msg-text', m.isSelf ? 'msg-text-self' : 'msg-text-other']" :style="textClampStyleOf(p, m, pi)" @longpress.stop="openMessageMenu($event, m)">{{ displayTextOf(p, m, pi) }}</text>
+                      <text :class="['msg-text', m.isSelf ? 'msg-text-self' : 'msg-text-other']" :style="textClampStyleOf(p, m, pi)">{{ displayTextOf(p, m, pi) }}</text>
                     </template>
                     <template v-if="p.type === 'image'">
-                      <image v-if="!isImageFailed(m, pi)" class="msg-image" :src="imageThumbSrc(p, m, pi)" resize="cover" @load="onMsgImageLoaded(p, m, pi)" @error="onMsgImageError(p, m, pi)" @click="openImageViewer(imageViewerSrc(p, m, pi), p, m, pi)" @longpress.stop="openMessageMenu($event, m)"></image>
-                      <div v-else class="msg-image msg-image-failed" @click="retryImage(p, m, pi)" @longpress.stop="openMessageMenu($event, m)">
+                      <image v-if="!isImageFailed(m, pi)" class="msg-image" :src="imageThumbSrc(p, m, pi)" resize="cover" @load="onMsgImageLoaded(p, m, pi)" @error="onMsgImageError(p, m, pi)" @click="openImageViewer(imageViewerSrc(p, m, pi), p, m, pi)"></image>
+                      <div v-else class="msg-image msg-image-failed" @click="retryImage(p, m, pi)">
                         <text class="msg-image-failed-txt">{{ imagePlaceholderText(m, pi) }}</text>
                         <!-- 2026-09-24 主人要求：失败时旁边给一个可点的「重新下载」按钮。
                              点它会先向 NapCat 换一次不过期的新地址（get_image → 控制面转发），
@@ -217,8 +220,8 @@
                       </div>
                     </template>
                     <template v-if="p.type === 'mface' && p.src">
-                      <image v-if="!isImageFailed(m, pi)" class="msg-meme" :src="imageThumbSrc(p, m, pi)" resize="cover" @load="onMsgImageLoaded(p, m, pi)" @error="onMsgImageError(p, m, pi)" @click="openImageViewer(imageViewerSrc(p, m, pi), p, m, pi)" @longpress.stop="openMessageMenu($event, m)"></image>
-                      <div v-else class="msg-meme msg-image-failed" @click="retryImage(p, m, pi)" @longpress.stop="openMessageMenu($event, m)">
+                      <image v-if="!isImageFailed(m, pi)" class="msg-meme" :src="imageThumbSrc(p, m, pi)" resize="cover" @load="onMsgImageLoaded(p, m, pi)" @error="onMsgImageError(p, m, pi)" @click="openImageViewer(imageViewerSrc(p, m, pi), p, m, pi)"></image>
+                      <div v-else class="msg-meme msg-image-failed" @click="retryImage(p, m, pi)">
                         <text class="msg-image-failed-txt">{{ imagePlaceholderText(m, pi) }}</text>
                       </div>
                     </template>
@@ -250,7 +253,7 @@
                       <text class="msg-forward-action">{{ isLoadingForwardPart(p) ? '...' : '查看' }}</text>
                     </div>
 
-                    <div v-if="p.type === 'video'" class="msg-video" @click="openVideoPart(p, m, pi)" @longpress.stop="openMessageMenu($event, m)">
+                    <div v-if="p.type === 'video'" class="msg-video" @click="openVideoPart(p, m, pi)">
                       <!-- 首帧缩略图：优先本地 ffmpeg 生成的首帧，其次 QQ 给的 thumbnail/cover -->
                       <image v-if="videoThumbSrc(p, m, pi)" class="msg-video-thumb" :src="videoThumbSrc(p, m, pi)" resize="cover"></image>
                       <text class="msg-video-play">▶</text>
@@ -268,6 +271,7 @@
             </div>
           </div>
 
+          <div v-if="messageWindowBottomSpacer > 0" class="msg-window-spacer" :style="{ height: messageWindowBottomSpacer + 'px' }"></div>
           <div v-if="displayedMessages.length === 0" class="empty-hint" style="margin-top:80px;">
             <text class="empty-t">暂无消息</text>
           </div>
@@ -909,10 +913,12 @@ import {
   isOwnServerUrl,
   loadHostModules,
   readConnectionConfig,
+  readCachedQQIdentity,
   readStored,
   serverBaseUrl,
   writeConnectionConfig,
 } from '../../res/qq-account.js';
+import { createStartupTimeline } from '../../res/qq-startup.js';
 import { MEDIA_CACHE_DIR, mediaCacheFileName, videoThumbPathFromOrigin, mediaOriginalSiblingPath, mediaInstanceFileUrl } from '../../res/qq-media.js';
 
 const ALBUM_DIR = '/userdisk/Pictures';
@@ -1141,76 +1147,76 @@ export default {
   },
   mounted: function () {
     var self = this;
-    // 启动动画（参考 bilis）：图标弹出；背后继续跑初始化，完成后淡出罩子
+    // 启动动画与连接快路径并行；不再用固定 500ms 延迟阻塞 WebSocket。
     var bootT0 = Date.now();
-    // 启动诊断：记录本页确实以新代码启动，并测量到"初始化完成"的耗时
+    self._qqStartupTimeline = createStartupTimeline();
+    self.markQQStartup('page_mounted');
     self.recordQQPayload('boot', 'app', { status: 'mounted', elapsed: 0 });
     setTimeout(function () { self.iconScale = 1; }, 350);
     self._coverRevealTimer = setTimeout(function () { self.queueCoverReveal(bootT0); }, 3500);
     try { self.modal = weex.requireModule('modal'); } catch (e) {}
     if (!self.modal && typeof modal !== 'undefined') self.modal = modal;
-    self._audioStateTimer = setInterval(function () {
-      self.handleAudioPlaybackTick();
-    }, 200);
-    setTimeout(async function () {
+    self._audioStateTimer = setInterval(function () { self.handleAudioPlaybackTick(); }, 200);
+    self._startupGeneration = (self._startupGeneration || 0) + 1;
+    var generation = self._startupGeneration;
+    Promise.resolve().then(async function () {
       var M = null;
       try { M = require('bridge'); } catch (e) {}
       if (!M && typeof bridge !== 'undefined') M = bridge;
-
       self.initQQBridge(M);
-      // 账号流程优先使用 Falcon storage/net；原生 Dbase 可能只是兼容存根。
+      self.markQQStartup('bridge_ready');
       var accountModules = loadHostModules(self);
       self._hydrateStore = accountModules && accountModules.hydrate ? accountModules.hydrate : null;
-      if (self._hydrateStore) {
-        // ob_msg_cursor 一并预热：不预热时开机瞬间的存储读取会拿不到游标，
-        // 导致每次进应用都从"最新 100 条"重拉一遍。
-        await self._hydrateStore(['ob_qqbot_device_identity', DEVICE_TOKEN_KEY, ACCOUNT_SESSION_KEY, 'ob_ws_config', 'ob_msg_cursor', 'ob_chat_list']);
-      }
-      // 旧版本可能把自定义地址或 [object Object] 写进配置；账号通道恢复前先丢弃运行时副本。
-      self.wsUrl = '';
-      self.wsToken = '';
       if (accountModules) {
         if (accountModules.Dbase) self.$qqDbase = accountModules.Dbase;
         if (accountModules.Fetch) { self.$qqFetch = accountModules.Fetch; self.Fetch = accountModules.Fetch; }
       }
-      // 回迁句柄必须在这里建立：上面这一行才把 $qqDbase 换成真正的 Falcon 存储，
-      // 早于它装回退读会被整个丢掉（2026-09-20 真机实测：作用域与迁移都没生效）。
-      self.migrateAccountScopedStoreBack();
-      // 先把 acct_<qq>_ 历史键预热完，再读会话列表/消息；否则 Falcon 同步 read
-      // 看不到没 hydrate 的旧键，回退读会静默 miss（用户就"看不到旧数据"）。
-      if (self._legacyHydratePromise) { try { await self._legacyHydratePromise; } catch (e) {} }
-      // 兜底：宿主 WebSocket 构造器只挂在原始 bridge 的 Fetch 模块上。
-      if (self.$qqFetch && !self.$qqFetch.WebSocket) {
-        var rawFetchModule = M && M.Fetch;
-        if (rawFetchModule && typeof rawFetchModule.WebSocket === 'function') {
-          self.$qqFetch.WebSocket = rawFetchModule.WebSocket;
+      // 最小连接快路径：先恢复本地身份和已保存连接配置，再尝试连接。
+      try {
+        var cachedIdentity = readCachedQQIdentity(self.$qqDbase);
+        if (cachedIdentity.selfId) {
+          self.selfId = cachedIdentity.selfId;
+          self.selfNick = cachedIdentity.selfNick || self.selfNick;
+          self.avatarUrl = cachedIdentity.avatarUrl;
         }
-      }
+      } catch (_) {}
+      self.loadSettings();
+      self.markQQStartup('minimal_store_ready');
+      if (self.selfId) self.markQQStartup('cached_identity_ready');
+      if (self.avatarUrl || self.selfId) self.markQQStartup('avatar_source_ready');
+      if (M && M.Shell) self.shell = M.Shell;
+      if (M && M.Fetch) self.Fetch = M.Fetch;
       self.applyOwnServerConnection();
-      self.bootstrapOwnConnection();
+      // 后台已持有连接时只订阅后台状态，避免前台再开第二条 WebSocket 触发 4001 替换。
+      if (self.backgroundMode) {
+        self._startBgSync();
+      } else if (self.wsUrl && self.$qqFetch && self.$qqFetch.WebSocket) self.connectWS();
+      else self.bootstrapOwnConnection();
       self.scheduleOwnConnectionRetry();
-      if (M && M.Shell) {
-        self.shell = M.Shell;
-      }
-      if (M && M.Fetch) {
-        self.Fetch = M.Fetch;
-      }
-      self.loadPopupNoticeMode();
-      self.loadRelayPushRule();
-      self.loadSideCollapsedState();
-      // 宿主存储同步读只对 hydrate 过的键可见：先把会话列表与消息键预热，
-      // 否则进应用会把本地聊天记录读成空表，紧接着写短覆盖。
-      self.loadAllChatsFromDB();
-      try { await self.hydrateAllChatMessages(); } catch (e) {}
-      try { self.reloadCurrentChatFromStore(); } catch (e) {}
-
-      self.recordQQPayload('boot', 'app', { status: 'ready', elapsed: Date.now() - bootT0 });
-      // 初始化完成 → 排队淡出启动罩子（罩子至少展示 900ms）
-      self.queueCoverReveal(bootT0);
-      // 存量清扫：把缓存里几十张 MB 级大图后台挨个换成屏宽显示副本。
-      // 被动降采样只在图片被渲染时才发生，主人会一张张撞上「第一次打开就卡」。
-      if (typeof self._startMediaDownscaleSweep === 'function') self._startMediaDownscaleSweep();
-    }, 500);
+      // 后台恢复：保留 hydrate / 旧键迁移安全顺序，但不阻塞首连。
+      setTimeout(async function () {
+        if (generation !== self._startupGeneration) return;
+        try {
+          if (self._hydrateStore) await self._hydrateStore(['ob_qqbot_device_identity', DEVICE_TOKEN_KEY, ACCOUNT_SESSION_KEY, 'ob_ws_config', 'ob_msg_cursor', 'ob_chat_list']);
+          self.migrateAccountScopedStoreBack();
+          if (self._legacyHydratePromise) { try { await self._legacyHydratePromise; } catch (_) {} }
+          if (generation !== self._startupGeneration) return;
+          self.loadSettings();
+          self.loadPopupNoticeMode();
+          self.loadRelayPushRule();
+          self.loadSideCollapsedState();
+          self.loadAllChatsFromDB();
+          try { await self.hydrateAllChatMessages(); } catch (_) {}
+          if (generation !== self._startupGeneration) return;
+          try { self.reloadCurrentChatFromStore(); } catch (_) {}
+          self.recordQQPayload('boot', 'app', { status: 'ready', elapsed: Date.now() - bootT0 });
+          self.queueCoverReveal(bootT0);
+          if (typeof self._startMediaDownscaleSweep === 'function') self._startMediaDownscaleSweep();
+        } catch (_) {}
+      }, 0);
+    }).catch(function () {
+      self.recordQQPayload('boot', 'app', { status: 'failed', elapsed: Date.now() - bootT0 });
+    });
   },
   onHide: function () {
     // 诊断是「内存缓冲 + 节流落盘」：离开页面时立刻落盘，保证真机上随时读得到证据。
@@ -1414,6 +1420,7 @@ export default {
       this._msgContentH = height;
       var atBottom = (y + viewport) >= (height - 24);
       if (atBottom !== this.msgAtBottom) this.msgAtBottom = atBottom;
+      if (typeof this._refreshMessageWindowFromScroll === 'function') this._refreshMessageWindowFromScroll();
     },
 
     handleAudioPlaybackTick: function () {
@@ -3146,7 +3153,7 @@ export default {
       var self = this;
       if (!this.currentChat) return;
       if (typeof $falcon === 'undefined') return;
-      
+
       var now = Date.now();
       if (this._lastGalleryClick && (now - this._lastGalleryClick < 1000)) return;
       this._lastGalleryClick = now;
@@ -3471,7 +3478,7 @@ export default {
     openInputKB: function () {
       if (!this.currentChat) return;
       if (!this.wsConnected && !this.backgroundMode) return;
-      
+
       var self = this;
       self.callKeyboard('', function (val) {
         var text = (val || '').trim();
@@ -3775,7 +3782,7 @@ export default {
         done(finished && !failed, finished ? '' : 'download-failed');
       }, 250);
     },
-    
+
     closeImageViewer: function() {
       this.viewerScale = VIEWER_SCALE_MIN;
       this.viewerVisible = false;
@@ -3926,31 +3933,33 @@ export default {
       return this.parseMessageParts(message);
     },
 
-    openMessageMenu: function(e, m) {
-      if (!m) return;
-      if (this._suppressMsgMenuUntil && Date.now() < this._suppressMsgMenuUntil) return;
-      var x = 280;
-      var y = 120;
-      
-      if (e && e.data) {
-        x = e.data.pageX || x;
-        y = e.data.pageY || y;
-      } else if (e && e.changedTouches && e.changedTouches[0]) {
-        x = e.changedTouches[0].pageX || x;
-        y = e.changedTouches[0].pageY || y;
+    getLongPressPoint: function(e) {
+      var candidates = [e, e && e.changedTouches && e.changedTouches[0], e && e.touches && e.touches[0], e && e.data, e && e.detail];
+      for (var i = 0; i < candidates.length; i++) {
+        var item = candidates[i] || {};
+        var x = item.pageX;
+        var y = item.pageY;
+        if (x === undefined || y === undefined) { x = item.screenX; y = item.screenY; }
+        if (x === undefined || y === undefined) { x = item.x; y = item.y; }
+        x = parseFloat(x);
+        y = parseFloat(y);
+        if (!isNaN(x) && !isNaN(y)) return { x: x, y: y };
       }
+      return null;
+    },
 
-      // 避免菜单超出屏幕右侧
-      if (x > 450) x = 450;
-      // 避免菜单超出屏幕底部
-      if (y > 400) y = 400;
-
+    openMessageMenu: function(message, event) {
+      if (!message) return;
+      var point = this.getLongPressPoint(event);
+      var left = point ? point.x - 108 : (message.isSelf ? 500 : 280);
+      var top = point ? point.y - 92 : 120;
       this.messageContextMenu = {
         visible: true,
-        msg: m,
-        left: x,
-        top: y
+        msg: message,
+        left: Math.max(250, Math.min(520, left)),
+        top: Math.max(12, Math.min(200, top))
       };
+      this.selectedMsg = message;
     },
     closeMessageMenu: function() {
       this.messageContextMenu.visible = false;
@@ -4110,6 +4119,7 @@ export default {
 .unread-overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 9000;
   background-color: rgba(10, 12, 16, 0.92); justify-content: center; align-items: center; }
 .unread-overlay-txt { color: #e8eaed; font-size: 14px; text-align: center; padding-left: 24px; padding-right: 24px; }
+.msg-window-spacer { width: 1px; opacity: 0; }
 .msg-scroll { flex: 1; min-height: 0; padding-top: 72px; padding-bottom: 12px; padding-left: 16px; padding-right: 16px; }
 
 .load-more-wrap { justify-content: center; align-items: center; padding-top: 6px; padding-bottom: 12px; height: 50px; }

@@ -6,6 +6,7 @@ import {
   QQBOT_MSG_ARCHIVE_LOAD_PAGES,
   QQBOT_MSG_UNREAD_RENDER_MAX,
   qqPersistChatMessages,
+  appendNewMessages,
   qqLoadArchivedMessages,
   qqLoadOlderArchivePage,
   qqMergeMessageArrays,
@@ -17,6 +18,7 @@ import { readStored, isStoreErrorEnvelope, ACCOUNT_SESSION_KEY, writeAccountSess
 // 一次性回迁：把多账号时期遗留的 acct_<qq>_ 前缀键合并回裸键（详见模块头注释）。
 import { legacyStoreKeyKind, legacyAccountKey, createLegacyFallbackStore } from './qq-legacy-merge.js';
 import {
+  createMediaJobRegistry,
   imageStateKey,
   imageRetryDelay,
   shouldRetryImage,
@@ -77,6 +79,8 @@ import {
   unreadTargetBeforeWindow,
 } from './qq-unread.js';
 import { cachedReplyParts, cachedBodyParts } from './qq-parts.js';
+import { createMessageWindow } from './qq-message-window.js';
+import { createStartupTimeline } from './qq-startup.js';
 
 const QQBOT_DB_KEY_POPUP_NOTICE = 'ob_popup_notice_enabled';
 const QQBOT_MESSAGE_SCHEMA_VERSION = 2;
@@ -837,6 +841,7 @@ function readQQBotChatNoticeEnabled(dbase, chatType, chatId) {
 // 按 DIAG_FLUSH_MS 节流落盘（默认 60 秒一次），页面隐藏/销毁时立刻落盘 —— 真机读法
 // 与字段完全不变，但写放大从「每条事件」降到「每分钟一次」。
 const _qqDiag = createDiagBuffer({});
+const _qqMediaJobs = createMediaJobRegistry({ maxConcurrent: 1 });
 
 // 诊断键直连宿主存储：不经过 legacy 回迁层。回迁对诊断没有意义，反而会把几周前的
 // 旧环合并回来、并触发一次回写。
@@ -883,6 +888,8 @@ export const qqbotMixin = {
       wsAttemptStartedAt: 0,
       selfId: '',
       selfNick: '',
+      avatarUrl: '',
+      startupSnapshot: null,
 
       showSettings: false,
       activeTab: 'chats',
@@ -909,6 +916,7 @@ export const qqbotMixin = {
       messages: [],
 
       displayCount: 50,
+      messageWindowSnapshot: { startIndex: 0, endIndex: -1, visibleMessages: [], topSpacerHeight: 0, bottomSpacerHeight: 0, logicalCount: 0, renderedCount: 0, shouldFollowBottom: false },
       echoCounter: 0,
       localMessageSeed: 0,
       pendingOutgoingByEcho: {},
@@ -1025,9 +1033,13 @@ export const qqbotMixin = {
       return labels[this.wsState] || '未连接';
     },
     displayedMessages: function () {
-      if (!this.messages || this.messages.length === 0) return [];
-      if (this.messages.length <= this.displayCount) return this.messages;
-      return this.messages.slice(this.messages.length - this.displayCount);
+      return this._ensureMessageWindow().visibleMessages;
+    },
+    messageWindowTopSpacer: function () {
+      return Number(this._ensureMessageWindow().topSpacerHeight) || 0;
+    },
+    messageWindowBottomSpacer: function () {
+      return Number(this._ensureMessageWindow().bottomSpacerHeight) || 0;
     },
     hasMoreMessages: function () {
       return this.messages && this.messages.length > this.displayCount;
@@ -1071,13 +1083,66 @@ export const qqbotMixin = {
   },
 
   methods: {
+    markQQStartup: function (stage, detail) {
+      if (!this._qqStartupTimeline) return null;
+      var event = this._qqStartupTimeline.mark(stage, detail);
+      if (event) {
+        this.startupSnapshot = this._qqStartupTimeline.snapshot();
+        this._syncDiagEvent('startup-' + stage, { elapsed: event.elapsed });
+      }
+      return event;
+    },
+
+    getQQStartupSnapshot: function () {
+      return this._qqStartupTimeline ? this._qqStartupTimeline.snapshot() : null;
+    },
+
+    _messageWindowSourceSignature: function () {
+      var list = Array.isArray(this.messages) ? this.messages : [];
+      var first = list.length ? list[0] : null;
+      var last = list.length ? list[list.length - 1] : null;
+      var key = function (m) { return m ? String(m.msgId || m.localId || m.time || '') : ''; };
+      return String(list.length) + ':' + String(this.displayCount) + ':' + key(first) + ':' + key(last);
+    },
+
+    _updateMessageWindowSnapshot: function (snapshot) {
+      var prev = this.messageWindowSnapshot || {};
+      if (!snapshot) return prev;
+      if (prev.startIndex === snapshot.startIndex && prev.endIndex === snapshot.endIndex
+        && prev.logicalCount === snapshot.logicalCount
+        && prev.topSpacerHeight === snapshot.topSpacerHeight
+        && prev.bottomSpacerHeight === snapshot.bottomSpacerHeight
+        && prev.shouldFollowBottom === snapshot.shouldFollowBottom) return prev;
+      this.messageWindowSnapshot = snapshot;
+      return snapshot;
+    },
+
+    _ensureMessageWindow: function () {
+      var signature = this._messageWindowSourceSignature();
+      if (!this._messageWindow || this._messageWindowSignature !== signature) {
+        if (this._messageWindow && typeof this._messageWindow.destroy === 'function') this._messageWindow.destroy();
+        var list = Array.isArray(this.messages) ? this.messages : [];
+        var logical = list.length > this.displayCount ? list.slice(list.length - this.displayCount) : list.slice();
+        this._messageWindow = createMessageWindow({ messages: logical, overscanBefore: 20, overscanAfter: 20, maxRendered: 80, estimatedRowHeight: 64 });
+        this._messageWindowSignature = signature;
+        this.messageWindowSnapshot = this._messageWindow.getSnapshot();
+      }
+      return this.messageWindowSnapshot || this._messageWindow.getSnapshot();
+    },
+
+    _refreshMessageWindowFromScroll: function () {
+      if (!this._messageWindow) this._ensureMessageWindow();
+      if (!this._messageWindow) return;
+      this._updateMessageWindowSnapshot(this._messageWindow.onScroll(this._msgScrollY || 0, this._msgViewportH || 0));
+    },
+
     loadMoreMessages: function () {
       // 内存里还有没显示的 → 直接多显示 50 条；
       // 当前内存已显示完 → 先从归档分页取更早的一页（本地永久保留的历史）
-      if (this.messages && this.messages.length > this.displayCount) { this.displayCount += 50; return; }
+      if (this.messages && this.messages.length > this.displayCount) { this.displayCount += 50; this._messageWindowSignature = ''; this._ensureMessageWindow(); return; }
       var chat = this.currentChat;
       if (!chat) return;
-      if (this.loadOlderMessages(chat.type, chat.id) > 0) this.displayCount += 50;
+      if (this.loadOlderMessages(chat.type, chat.id) > 0) { this.displayCount += 50; this._messageWindowSignature = ''; this._ensureMessageWindow(); }
     },
 
     // 从归档分页加载更早的聊天记录（每次一页，追加到内存列表头部）
@@ -1979,6 +2044,7 @@ export const qqbotMixin = {
       this.wsManualStop = false;
       this.wsState = this.wsRetryIndex > 0 ? 'reconnecting' : 'connecting';
       this.wsAttemptStartedAt = Date.now();
+      this.markQQStartup('ws_create');
       this.recordQQConnection('foreground_connect', '', 0);
       var generation = ++this.wsGeneration;
       try {
@@ -2066,6 +2132,7 @@ export const qqbotMixin = {
       if (this.wsConnectTimer) { clearTimeout(this.wsConnectTimer); this.wsConnectTimer = null; }
       this.wsConnected = true;
       this.wsState = 'connected';
+      this.markQQStartup('ws_open');
       this.wsStatusMessage = '';
       this.wsRetryIndex = 0;
       this.recordQQConnection('foreground_connected', '', this.wsAttemptStartedAt);
@@ -2263,6 +2330,13 @@ export const qqbotMixin = {
       _qqDiag.pushSync(db, stage, info);
     },
 
+    // 新的性能诊断通道：白名单 + 脱敏，不改变旧诊断格式。
+    _syncDiagEvent: function (stage, info) {
+      var db = diagTarget(this.$qqDbase);
+      if (!db || typeof _qqDiag.pushEvent !== 'function') return false;
+      return _qqDiag.pushEvent(db, stage, info);
+    },
+
     // 把攒在内存里的诊断立刻写进存储（页面隐藏/销毁、排查前手动 dump 时调用）。
     flushQQDiag: function () {
       return qqFlushDiag(this.$qqDbase);
@@ -2359,6 +2433,7 @@ export const qqbotMixin = {
     },
 
     handleDeviceReady: function (data) {
+      this.markQQStartup('device_ready');
       var instanceId = String((data && data.instance_id) || '');
       if (instanceId && instanceId !== this._syncInstanceId) this.loadSyncCursor(instanceId);
       // 收到 device_ready 说明链路已经通了，但此时本地的 wsConnected 可能还没置真
@@ -2454,19 +2529,31 @@ export const qqbotMixin = {
         else self._flushPendingMessageSync();
       };
       if (!events.length) { finish(); return true; }
-      // 整页批量合并 + 跨 tick 分块：一次落盘/一次刷会话/一次重绘，
-      // 同时每 40 条让出主线程，避免低配设备上整页解析把界面卡死。
+      // messageLog 批次已经是断线期间的增量：按会话分组后只追加新消息。
+      // 不在进入会话或每次补拉时重新序列化整个 messageStore。
+      var grouped = {};
+      for (var ei = 0; ei < events.length; ei++) {
+        var event = events[ei];
+        var target = self._messageEventTarget ? self._messageEventTarget(event) : null;
+        if (!target) continue;
+        var key = target.chatType + '_' + target.chatId;
+        if (!grouped[key]) grouped[key] = { chatType: target.chatType, chatId: target.chatId, messages: [] };
+        grouped[key].messages.push(target.message);
+      }
+      for (var groupKey in grouped) {
+        if (!Object.prototype.hasOwnProperty.call(grouped, groupKey)) continue;
+        var group = grouped[groupKey];
+        appendNewMessages(self.$qqDbase, group.chatType, group.chatId, group.messages);
+      }
+      // 统一分发仍保留，用于会话列表、未读状态和当前会话内存更新；不再触发历史批量写入。
       var chunkSize = 40;
       var index = 0;
-      if (!this._syncChunkActive) { this._histBulkBegin(); this._syncChunkActive = true; }
       var runChunk = function () {
         var end = Math.min(events.length, index + chunkSize);
         for (; index < end; index++) {
           try { self.onData(events[index]); } catch (e) {}
         }
         if (index < events.length) { setTimeout(runChunk, 0); return; }
-        self._syncChunkActive = false;
-        try { self._histBulkEnd(); } catch (e) {}
         finish();
       };
       runChunk();
@@ -2587,8 +2674,12 @@ export const qqbotMixin = {
     handleRelayMessage: function (data) {
       var relayType = data.relay_type;
       if (relayType === 'login_info' && data.data) {
+        this.markQQStartup('login_info');
         this.selfId = String(data.data.user_id || '');
         this.selfNick = data.data.nickname || this.selfId;
+        this.avatarUrl = 'https://q1.qlogo.cn/g?b=qq&nk=' + encodeURIComponent(this.selfId) + '&s=140';
+        this.markQQStartup('self_id_ready');
+        this.markQQStartup('avatar_source_ready');
         this.saveSettings();
         return;
       }
@@ -2863,9 +2954,13 @@ export const qqbotMixin = {
     },
 
     cancelHistoryPull: function (reason) {
+      // Lifecycle teardown can run after partial initialization; normalize state before touching generation/timers.
+      if (!this._histPull || typeof this._histPull !== 'object') {
+        this._histPull = { echo: '', gen: 0, timer: null, noteTimer: null, target: null, startedAt: 0 };
+      }
       var wasPulling = !!this.historyPulling;
-      var target = this._histPull ? this._histPull.target : null;
-      this._histPull.gen += 1;
+      var target = this._histPull.target || null;
+      this._histPull.gen = (Number(this._histPull.gen) || 0) + 1;
       if (this._histPull.timer) { clearTimeout(this._histPull.timer); this._histPull.timer = null; }
       if (this._histPull.noteTimer) { clearInterval(this._histPull.noteTimer); this._histPull.noteTimer = null; }
       this._histPull.echo = '';
@@ -3548,6 +3643,38 @@ export const qqbotMixin = {
       }
     },
 
+    _messageEventTarget: function (data) {
+      if (!data || data.post_type !== 'message') return null;
+      var isGroup = data.message_type === 'group';
+      var chatType = isGroup ? 'group' : 'private';
+      var senderId = String(data.user_id || '');
+      var isSelf = senderId === String(this.selfId);
+      var chatId = String(isGroup ? data.group_id : (isSelf && data.target_id !== undefined && data.target_id !== null ? data.target_id : data.user_id));
+      if (!chatId) return null;
+      var rawMsg = data.message;
+      var msgId = data.message_id;
+      var text = this.extractText(rawMsg);
+      return {
+        chatType: chatType,
+        chatId: chatId,
+        message: {
+          schemaVersion: QQBOT_MESSAGE_SCHEMA_VERSION,
+          msgId: msgId !== undefined && msgId !== null ? String(msgId) : null,
+          senderName: data.sender ? (data.sender.card || data.sender.nickname || senderId) : '',
+          senderId: senderId,
+          text: text,
+          parts: this.parseMessageParts(rawMsg, data),
+          time: data.time || Math.floor(Date.now() / 1000),
+          isSelf: isSelf,
+          senderRole: (data.sender && data.sender.role) || '',
+          senderTitle: (data.sender && (data.sender.title || data.sender.special_title)) || '',
+          rawMessage: rawMsg,
+          seq: Number(data.bixia_instance_seq || 0) || 0,
+          fingerprint: oneBotMessageFingerprint(rawMsg)
+        }
+      };
+    },
+
     handleIncomingMsg: function (data) {
       var msgId = data.message_id;
       if (msgId !== undefined && msgId !== null) {
@@ -3978,14 +4105,9 @@ export const qqbotMixin = {
             this.displayCount = Math.min(needCount, QQBOT_MSG_UNREAD_RENDER_MAX);
           }
         }
-        // 主动补齐：每个会话每次前台会话补一次最新记录，堵断连窗口漏掉的消息
+        // 进入会话只显示本地已同步内容；历史接口只由“加载更多/主动补齐”路径调用。
         var bkey = type + '_' + sid;
         this.historyNoMore = !!this._histExhausted[bkey];
-        // 标记只在真正发起时才打：离线时进会话不消耗补齐机会，连上后再进仍会补
-        if (!this._histBackfilled[bkey] && this.wsConnected) {
-          this._histBackfilled[bkey] = true;
-          this.backfillChatHistory(type, sid, true);
-        }
         // 群聊：先展示缓存的成员角色/头衔，过期后自动向 NapCat 刷新
         if (type === 'group') {
           if (!Array.isArray(this.groupMembers[sid]) || this.groupMembers[sid].length === 0) this.loadCachedGroupMembers(sid);
@@ -4179,6 +4301,7 @@ export const qqbotMixin = {
       var key = this._imgKey(message, partIndex, scope);
       if (this.imgLoading) this.imgLoading[key] = false;
       this.clearImageWatch(key);
+      this._syncDiagEvent('thumb-ready', { mediaKey: key, sourceKind: 'image-load' });
       this.scrollToBottom();
     },
 
@@ -4236,6 +4359,7 @@ export const qqbotMixin = {
       scheduled[key] = 1;
       var queue = this._thumbQueue || (this._thumbQueue = []);
       queue.push({ key: key, path: localPath });
+      this._syncDiagEvent('thumb-start', { mediaKey: key, sourceKind: 'local-cache' });
       this._pumpThumbQueue();
     },
 
@@ -4247,9 +4371,16 @@ export const qqbotMixin = {
       this._thumbPumping = true;
       var next = queue.shift();
       setTimeout(function () {
-        self._ensureMediaThumb(next.key, next.path, function () {
+        _qqMediaJobs.request('thumb:' + next.key, function () {
+          return new Promise(function (resolve) {
+            self._ensureMediaThumb(next.key, next.path, function () { resolve(); });
+          });
+        }, { owner: 'thumb-queue' }).then(function () {
           self._thumbPumping = false;
           // 每张之间留一点空隙，别把 CPU 占满
+          setTimeout(function () { self._pumpThumbQueue(); }, 120);
+        }, function () {
+          self._thumbPumping = false;
           setTimeout(function () { self._pumpThumbQueue(); }, 120);
         });
       }, 0);
@@ -4327,6 +4458,7 @@ export const qqbotMixin = {
 
     // 查看器用的地址：要的是**大图**（显示副本），没有才退回缩略图/远程。
     imageViewerSrc: function (part, message, partIndex, scope) {
+      this._syncDiagEvent('viewer-start', { mediaKey: this._imgKey(message, partIndex, scope), sourceKind: 'viewer' });
       var local = this.imageLocalPath(message, partIndex, scope);
       if (local) return 'file://' + local;
       return this.displayImageSrc(part, message, partIndex, scope);
@@ -4803,6 +4935,7 @@ if (!this.shell || typeof this.shell.exec !== 'function') { finish(); return; }
       if (!shouldRetryImage(attempt)) {
         if (this.imgLoading && this.imgLoading[key]) return;
         this._setImgState('imgFailed', key, true);
+        this._syncDiagEvent('thumb-failed', { mediaKey: key, retryCount: attempt, sourceKind: expired ? 'expired' : 'image' });
         this._syncDiag('image_failed', { attempt: attempt, expired: expired });
         return;
       }

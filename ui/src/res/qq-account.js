@@ -85,6 +85,22 @@ function parseStoredValue(value) {
   try { return JSON.parse(raw); } catch (_) { return value; }
 }
 
+export function buildCachedAvatarUrl(selfId) {
+  const id = String(selfId || '').trim();
+  return id ? 'https://q1.qlogo.cn/g?b=qq&nk=' + encodeURIComponent(id) + '&s=140' : '';
+}
+
+export function readCachedQQIdentity(dbase) {
+  let config = null;
+  let session = null;
+  try { config = readStored(dbase, 'ob_ws_config') || {}; } catch (_) {}
+  try { session = readStored(dbase, ACCOUNT_SESSION_KEY) || {}; } catch (_) {}
+  const selfId = String((config && config.selfId) || (session && session.qqUin) || '').trim();
+  const selfNick = String((config && config.selfNick) || '').trim();
+  const source = config && config.selfId ? 'ws_config' : (session && session.qqUin ? 'account_session' : '');
+  return { selfId, selfNick, avatarUrl: buildCachedAvatarUrl(selfId), source };
+}
+
 export function readStored(dbase, key) {
   try {
     const value = dbase && typeof dbase.read === 'function' ? dbase.read(key) : null;

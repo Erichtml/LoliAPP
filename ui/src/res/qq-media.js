@@ -192,6 +192,157 @@ export function pickNapcatMediaSource(response) {
 // 2026-09-24 主人要求「让图片加载后不再占用资源」，这是最关键的一步。
 export const MEDIA_THUMB_WIDTH = 320;
 
+// 媒体记录只保存路径和元数据，不保存二进制内容；聊天气泡和查看器使用不同来源。
+
+
+export function createMediaJobRegistry(options) {
+  const opts = options || {};
+  const maxConcurrent = Math.max(1, Math.floor(Number(opts.maxConcurrent) || 1));
+  const active = new Map();
+  const queued = [];
+  let running = 0;
+
+  function cancellationError() {
+    const error = new Error('media job cancelled');
+    error.code = 'MEDIA_JOB_CANCELLED';
+    return error;
+  }
+
+  function pump() {
+    while (running < maxConcurrent && queued.length) {
+      const job = queued.shift();
+      if (job.cancelled) {
+        job.reject(cancellationError());
+        continue;
+      }
+      running += 1;
+      job.started = true;
+      Promise.resolve().then(job.task).then(job.resolve, job.reject).finally(() => {
+        running -= 1;
+        active.delete(job.key);
+        pump();
+      });
+    }
+  }
+
+  function request(key, task, requestOptions) {
+    const jobKey = String(key || '');
+    if (!jobKey || typeof task !== 'function') return Promise.reject(new TypeError('media job key and task are required'));
+    const existing = active.get(jobKey);
+    if (existing) return existing.promise;
+    let resolvePromise;
+    let rejectPromise;
+    const promise = new Promise((resolve, reject) => { resolvePromise = resolve; rejectPromise = reject; });
+    const job = {
+      key: jobKey,
+      task,
+      owner: requestOptions && requestOptions.owner ? String(requestOptions.owner) : '',
+      promise,
+      resolve: resolvePromise,
+      reject: rejectPromise,
+      started: false,
+      cancelled: false,
+    };
+    active.set(jobKey, job);
+    queued.push(job);
+    pump();
+    return promise;
+  }
+
+  function releaseOwner(owner) {
+    const target = String(owner || '');
+    if (!target) return 0;
+    let count = 0;
+    for (const job of queued) {
+      if (!job.started && job.owner === target && !job.cancelled) { job.cancelled = true; count += 1; }
+    }
+    pump();
+    return count;
+  }
+
+  return {
+    request,
+    releaseOwner,
+    pending() { return { queued: queued.filter(job => !job.cancelled).length, running }; },
+  };
+}
+
+export function createMediaRecord(input) {
+  const source = input && typeof input === 'object' ? input : {};
+  return {
+    key: String(source.key || ''),
+    kind: String(source.kind || 'image'),
+    remoteUrl: String(source.remoteUrl || ''),
+    thumbPath: null,
+    originalPath: null,
+    status: 'empty',
+    sourceKind: null,
+    width: null,
+    height: null,
+    byteSize: null,
+    retryCount: 0,
+    lastAccessAt: 0,
+  };
+}
+
+export function transitionMedia(record, event) {
+  if (!record || typeof record !== 'object' || !event || typeof event !== 'object') return record;
+  const next = { ...record };
+  const type = String(event.type || '');
+  if (type === 'original-loading' && (record.status === 'empty' || record.status === 'failed' || record.status === 'expired')) {
+    next.status = 'loading-original';
+  } else if (type === 'original-ready' && (record.status === 'loading-original' || record.status === 'empty')) {
+    next.status = 'original-ready';
+    next.originalPath = String(event.path || '');
+    next.sourceKind = 'original-cache';
+    next.byteSize = Number.isFinite(event.bytes) ? Math.max(0, Math.floor(event.bytes)) : record.byteSize;
+    next.width = Number.isFinite(event.width) ? Math.max(0, Math.floor(event.width)) : record.width;
+    next.height = Number.isFinite(event.height) ? Math.max(0, Math.floor(event.height)) : record.height;
+  } else if (type === 'thumb-loading' && (record.status === 'original-ready' || record.status === 'thumb-failed' || record.status === 'empty')) {
+    next.status = 'generating-thumb';
+  } else if (type === 'thumb-ready' && (record.status === 'generating-thumb' || record.status === 'original-ready')) {
+    next.status = 'thumb-ready';
+    next.thumbPath = String(event.path || '');
+    next.sourceKind = 'thumbnail-cache';
+    next.byteSize = Number.isFinite(event.bytes) ? Math.max(0, Math.floor(event.bytes)) : record.byteSize;
+    next.width = Number.isFinite(event.width) ? Math.max(0, Math.floor(event.width)) : record.width;
+    next.height = Number.isFinite(event.height) ? Math.max(0, Math.floor(event.height)) : record.height;
+  } else if (type === 'viewer-loading' && (record.status === 'thumb-ready' || record.status === 'original-ready')) {
+    next.status = 'viewer-loading';
+  } else if (type === 'viewer-ready' && (record.status === 'viewer-loading' || record.status === 'original-ready' || record.status === 'thumb-ready')) {
+    next.status = 'viewer-ready';
+    next.originalPath = String(event.path || record.originalPath || '');
+    next.sourceKind = 'viewer-original';
+  } else if (type === 'failed' && record.status !== 'empty') {
+    next.status = record.thumbPath ? 'thumb-failed' : 'failed';
+    next.retryCount = record.retryCount + 1;
+  } else if (type === 'expired' && record.status !== 'empty') {
+    next.status = 'expired';
+  } else {
+    return record;
+  }
+  next.lastAccessAt = Number.isFinite(event.lastAccessAt) ? Math.max(0, Math.floor(event.lastAccessAt)) : record.lastAccessAt;
+  return next;
+}
+
+export function getMediaDisplaySource(record, mode) {
+  const current = record && typeof record === 'object' ? record : {};
+  if (String(mode) === 'bubble') {
+    if (current.thumbPath && (current.status === 'thumb-ready' || current.status === 'viewer-ready')) {
+      return { path: current.thumbPath, kind: 'thumbnail' };
+    }
+    return { path: '', kind: 'placeholder' };
+  }
+  if (current.originalPath && ['original-ready', 'thumb-ready', 'viewer-loading', 'viewer-ready'].includes(current.status)) {
+    return { path: current.originalPath, kind: 'original' };
+  }
+  if (current.thumbPath && current.status === 'thumb-ready') {
+    return { path: current.thumbPath, kind: 'thumbnail' };
+  }
+  return { path: '', kind: 'placeholder' };
+}
+
+
 // m_1_0.jpg → m_1_0.thumb.jpg（没有扩展名时直接追加 .thumb）
 export function mediaThumbPath(displayPath) {
   const text = String(displayPath == null ? '' : displayPath);

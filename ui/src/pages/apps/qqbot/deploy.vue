@@ -33,6 +33,7 @@
 
 <script>
 import { makeQrDataUrlAsync } from '../../../res/qr_async.js';
+import { mapDeployError } from '../../../res/qq-deploy-state.js';
 import {
   ACCOUNT_SESSION_KEY,
   DEVICE_IDENTITY_KEY,
@@ -62,6 +63,8 @@ const DEPLOY_ERRORS = {
   INSTANCE_RESET_COOLDOWN: '实例正在重置，请等倒计时结束再获取二维码',
 };
 function describeDeployError(error) {
+  var mapped = mapDeployError(error);
+  if (mapped && mapped.title) return mapped.title;
   const code = String((error && error.code) || '');
   return DEPLOY_ERRORS[code] || String((error && error.message) || '') || '部署失败，请稍后重试';
 }
@@ -88,6 +91,7 @@ export default {
       resetBusy: false, cooldownLeft: 0, cooldownTimer: null,
       // 部署失败的原因（优先展示，别被随后的状态刷新覆盖 —— 2026-09-25 真机踩坑）
       deployError: '',
+      statusError: '',
     };
   },
   mounted: function () {
@@ -163,6 +167,7 @@ export default {
       try {
         var result = await this.client().deployInstance();
         this.deployError = '';
+        this.statusError = '';
         if (result.action === 'reset_login') this.notice = result.reason || '当前登录的 QQ 与账号不一致，已清除登录态';
         else if (result.action === 'already_logged_in') this.notice = '';
         this.instanceId = result.instance && result.instance.id || this.instanceId;
@@ -185,11 +190,12 @@ export default {
         if (this.instanceId) rememberInstance(this.Dbase, this.instanceId);
         this.applyStatus(instance);
       } catch (error) {
+        this.statusError = describeDeployError(error);
         if (String((error && error.code) || '') === 'INSTANCE_NOT_FOUND') {
           // 还没创建实例是**正常状态**（刚买完会员还没部署），别吓人。
           this.statusText = this.deployError || '还没有创建实例：点「部署 / 刷新二维码」开始创建';
         } else {
-          this.statusText = '状态读取失败：' + (error.message || '请稍后重试');
+          this.statusText = this.deployError || '状态读取失败：' + (error.message || '请稍后重试');
         }
       }
       this.schedulePoll();

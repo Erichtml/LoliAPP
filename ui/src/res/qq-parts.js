@@ -32,3 +32,43 @@ export function cachedReplyParts(message, parts) {
 export function cachedBodyParts(message, parts) {
   return cachedFilter(message, parts, '_bodyParts', '_bodyPartsFrom', (p) => Boolean(p) && p.type !== 'reply');
 }
+
+
+// 当前渲染窗口使用的轻量消息视图模型：只缓存派生字段，不复制 rawPacket 或媒体二进制。
+export function buildMessageViewModel(message, context) {
+  const m = message && typeof message === 'object' ? message : {};
+  const ctx = context && typeof context === 'object' ? context : {};
+  if (m._qqViewModel && m._qqViewModelSource === ctx) return m._qqViewModel;
+  const bodyParts = typeof ctx.getBodyParts === 'function'
+    ? ctx.getBodyParts()
+    : (Array.isArray(ctx.bodyParts) ? ctx.bodyParts : []);
+  const view = {
+    key: String(m.msgId || m.localId || m.time || ''),
+    rawMessageRef: m,
+    replyParts: Array.isArray(ctx.replyParts) ? ctx.replyParts : [],
+    bodyParts,
+    showAvatar: ctx.showAvatar !== false,
+    showNickname: ctx.showNickname !== false,
+    showTime: ctx.showTime !== false,
+    isContinuation: ctx.isContinuation === true,
+    roleBadge: ctx.roleBadge || null,
+    titleChip: String(ctx.titleChip || ''),
+    mediaKey: ctx.mediaKey || null,
+    isUnreadDivider: ctx.isUnreadDivider === true,
+    canExpand: ctx.canExpand === true,
+    expanded: ctx.expanded === true,
+    rowHeightHint: Number.isFinite(ctx.rowHeightHint) ? Math.max(0, Math.floor(ctx.rowHeightHint)) : 0,
+  };
+  try { m._qqViewModel = view; m._qqViewModelSource = ctx; } catch (_) {}
+  return view;
+}
+
+export function invalidateMessageViewModel(message, reason) {
+  if (!message || typeof message !== 'object') return false;
+  try {
+    delete message._qqViewModel;
+    delete message._qqViewModelSource;
+    if (reason) message._qqViewInvalidation = String(reason).slice(0, 64);
+  } catch (_) { return false; }
+  return true;
+}

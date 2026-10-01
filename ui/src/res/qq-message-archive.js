@@ -100,7 +100,7 @@ function qqMsgArchiveStateFor(db, chatType, chatId) {
 // （后台引擎从 ob_msg_ 读回来的那一段）。已归档过的消息带 _archived 标记，
 // 不会被重复归档；热窗口以外的未标记消息就是本轮要归档的内容。
 function qqPersistChatMessages(db, chatType, chatId, msgs, opts) {
-  if (!db || typeof db.write !== 'function') return { hot: 0, archived: 0, pages: 0 };
+  if (!db || typeof db.write !== 'function') return { hot: 0, archived: 0, pages: 0, ok: false };
   var list = Array.isArray(msgs) ? msgs : [];
   // 防写短护栏（与 qqbot.js 的 write_skip 双保险）：调用方读到空表/半截表时，
   // 绝不能把库里已有的热窗口冲掉——真机上出现过 group_147697117 从 144 条掉到 3 条。
@@ -112,7 +112,8 @@ function qqPersistChatMessages(db, chatType, chatId, msgs, opts) {
   }
   var hotSize = Math.max(1, Number(opts && opts.hotSize) || QQBOT_MSG_HOT_SIZE);
   var hotStart = Math.max(0, list.length - hotSize);
-  try { db.write('ob_msg_' + chatType + '_' + chatId, qqSerializeMessagesForStore(list.slice(hotStart))); } catch (e) {}
+  var hotWriteOk = false;
+  try { hotWriteOk = db.write('ob_msg_' + chatType + '_' + chatId, qqSerializeMessagesForStore(list.slice(hotStart))) !== false; } catch (e) {}
   var state = qqMsgArchiveStateFor(db, chatType, chatId);
   if (!state) return { hot: list.length - hotStart, archived: 0, pages: 0 };
   var fresh = [];
@@ -151,7 +152,8 @@ function qqPersistChatMessages(db, chatType, chatId, msgs, opts) {
   return {
     hot: list.length - hotStart,
     archived: state.sealed * QQBOT_MSG_ARCHIVE_PAGE + state.open.length,
-    pages: state.sealed
+    pages: state.sealed,
+    ok: hotWriteOk
   };
 }
 
@@ -187,6 +189,64 @@ function qqLoadOlderArchivePage(db, chatType, chatId, pageIndex) {
   if (!db || typeof db.read !== 'function' || !(Number(pageIndex) >= 0)) return [];
   var page = qqReadStoredJson(db, qqMsgArchivePageKey(chatType, chatId, pageIndex));
   return Array.isArray(page) ? page : [];
+}
+// 只追加同步游标之后的新消息；没有新消息时不写任何聊天键。
+export function appendNewMessages(db, chatType, chatId, incoming) {
+  const list = Array.isArray(incoming) ? incoming : [];
+  const current = qqReadStoredJson(db, 'ob_msg_' + chatType + '_' + chatId);
+  const existing = Array.isArray(current) ? current : [];
+  const seen = {};
+  for (let i = 0; i < existing.length; i++) {
+    const key = qqMessageStoreKey(existing[i]);
+    if (key) seen[key] = true;
+  }
+  const fresh = [];
+  for (let i = 0; i < list.length; i++) {
+    const item = list[i];
+    const key = qqMessageStoreKey(item);
+    if (!key || seen[key]) continue;
+    seen[key] = true;
+    fresh.push(item);
+  }
+  if (!fresh.length) return { added: 0, wroteHot: false, wroteArchive: false, hot: existing.length, archived: 0 };
+  const merged = existing.concat(fresh);
+  const hotSize = QQBOT_MSG_HOT_SIZE;
+  const hot = merged.slice(Math.max(0, merged.length - hotSize));
+  const evicted = merged.slice(0, Math.max(0, merged.length - hotSize));
+  let wroteArchive = false;
+  if (evicted.length) {
+    const result = qqPersistChatMessages(db, chatType, chatId, merged);
+    return { added: fresh.length, wroteHot: true, wroteArchive: result.archived > 0, hot: result.hot, archived: result.archived, ok: result.ok !== false };
+  }
+  let ok = false;
+  try { ok = db.write('ob_msg_' + chatType + '_' + chatId, qqSerializeMessagesForStore(hot)) !== false; } catch (_) {}
+  return { added: fresh.length, wroteHot: ok, wroteArchive: false, hot: hot.length, archived: 0, ok };
+}
+
+// 统一的聊天窗口读取接口：首次只读热窗口，before 指向归档页时按页向前读取。
+export function loadConversationWindow(db, chatType, chatId, options) {
+  const opts = options || {};
+  const limit = Math.max(1, Math.floor(Number(opts.limit) || 50));
+  const hot = qqReadStoredJson(db, 'ob_msg_' + chatType + '_' + chatId);
+  const meta = qqReadStoredJson(db, qqMsgArchiveMetaKey(chatType, chatId));
+  const sealed = Math.max(0, Number(meta && meta.sealed) || 0);
+  const total = Math.max(0, Number(meta && meta.total) || (Array.isArray(hot) ? hot.length : 0));
+  const before = opts.before === undefined || opts.before === null ? null : Number(opts.before);
+  if (before !== null && Number.isFinite(before) && before >= 0) {
+    const page = qqLoadOlderArchivePage(db, chatType, chatId, Math.floor(before));
+    const messages = page.length > limit ? page.slice(page.length - limit) : page;
+    const nextBefore = Math.floor(before) - 1;
+    return { messages, hasMore: nextBefore >= 0, nextBefore: nextBefore >= 0 ? nextBefore : null, total };
+  }
+  const list = Array.isArray(hot) ? hot : [];
+  const messages = list.length > limit ? list.slice(list.length - limit) : list;
+  const nextBefore = sealed > 0 ? sealed - 1 : null;
+  return { messages, hasMore: nextBefore !== null, nextBefore, total };
+}
+
+export function appendMessagesSafely(db, chatType, chatId, messages, options) {
+  const opts = { ...(options || {}), allowShrink: false };
+  return qqPersistChatMessages(db, chatType, chatId, messages, opts);
 }
 
 // 合并两段消息（按 msgId / 时间+发送者+文本去重，按时间排序）。
