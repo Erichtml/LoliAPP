@@ -2219,8 +2219,10 @@ export const qqbotMixin = {
       this.wsSend({ action: 'get_group_list', echo: 'e_groups' });
       // 老历史不再走 _relay_history 整包（直连 OneBot 不认识该 action），
       // 改由服务端 messageLog 游标补拉（device_ready → message_sync_request）+ 会话级 backfill。
-      // 主动查询 relay 推送规则（黑名单会话列表灰点用）
-      this.requestRelayPushRule();
+      // 直连（2026-10-05）：对面就是 NapCat 本体，没有 device_ready / messageLog，
+      // 推送规则与游标补拉都是 relay 专属，直接跳过；离线消息靠 NapCat 事件推送 + 会话级 backfill。
+      var isDirect = this._isDirectConnection === true;
+      if (!isDirect) this.requestRelayPushRule();
       // 连上才进群的场景：补拉当前群的成员角色/头衔（selectChat 时未连接则没拉）
       if (this.currentChat && this.currentChat.type === 'group') this.ensureGroupMembers(this.currentChat.id);
       // 重连后当前会话可能缺最新消息（断线期间只补了离线推送），静默补一次历史，
@@ -2228,6 +2230,7 @@ export const qqbotMixin = {
       if (this.currentChat && typeof this.backfillChatHistory === 'function') {
         this.backfillChatHistory(this.currentChat.type, this.currentChat.id, true);
       }
+      if (isDirect) return;
       // 按服务端 messageLog 游标补拉断线期间缺的消息（通常 1~3 帧补齐）
       var syncInstanceId = this._syncInstanceId || this.syncInstanceIdFromUrl();
       if (!syncInstanceId) {

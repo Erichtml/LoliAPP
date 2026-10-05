@@ -909,6 +909,7 @@ import {
   isOwnServerUrl,
   loadHostModules,
   readConnectionConfig,
+  readCustomDirect,
   readStored,
   serverBaseUrl,
   writeConnectionConfig,
@@ -1164,7 +1165,7 @@ export default {
       if (self._hydrateStore) {
         // ob_msg_cursor 一并预热：不预热时开机瞬间的存储读取会拿不到游标，
         // 导致每次进应用都从"最新 100 条"重拉一遍。
-        await self._hydrateStore(['ob_qqbot_device_identity', DEVICE_TOKEN_KEY, ACCOUNT_SESSION_KEY, 'ob_ws_config', 'ob_msg_cursor', 'ob_chat_list']);
+        await self._hydrateStore(['ob_qqbot_device_identity', DEVICE_TOKEN_KEY, ACCOUNT_SESSION_KEY, 'ob_ws_config', 'ob_msg_cursor', 'ob_chat_list', 'ob_custom_channel']);
       }
       // 旧版本可能把自定义地址或 [object Object] 写进配置；账号通道恢复前先丢弃运行时副本。
       self.wsUrl = '';
@@ -1977,6 +1978,17 @@ export default {
       });
     },
     applyOwnServerConnection: function () {
+      // 直连优先（2026-10-05）：自有接入配置存在时，笔直接 ws 到用户的 NapCat，
+      // 不经过控制面实例通道。endpoint 存在即生效，token 交给 connectWS 拼 access_token。
+      var direct = null;
+      try { direct = readCustomDirect(this.$qqDbase, this.$qqNative || null); } catch (e) { direct = null; }
+      if (direct && direct.endpoint) {
+        this._isDirectConnection = true;
+        this.wsUrl = direct.endpoint;
+        this.wsToken = direct.token || '';
+        return direct.endpoint;
+      }
+      this._isDirectConnection = false;
       // 连接参数来自扫码登录后缓存的账号会话与实例，不再接受任何中转密钥。
       var cfg = readConnectionConfig(this.$qqDbase);
       if (!cfg || !cfg.wsUrl) return '';
@@ -1991,7 +2003,7 @@ export default {
       // 避免首屏直接落到“请先连接 WebSocket 服务”。
       if (typeof this._hydrateStore === 'function') {
         try {
-          await this._hydrateStore(['ob_qqbot_device_identity', DEVICE_TOKEN_KEY, ACCOUNT_SESSION_KEY, 'ob_ws_config']);
+          await this._hydrateStore(['ob_qqbot_device_identity', DEVICE_TOKEN_KEY, ACCOUNT_SESSION_KEY, 'ob_ws_config', 'ob_custom_channel']);
           if (this.applyOwnServerConnection()) { this.connectWS(); return; }
         } catch (_) {}
       }

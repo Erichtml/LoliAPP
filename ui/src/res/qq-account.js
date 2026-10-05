@@ -487,6 +487,31 @@ export async function healDeviceCredential({
   return token;
 }
 
+// ===== 自有接入·直连模式（2026-10-05）=====
+// 自有接入不再经过控制面（不建通道、不验购买凭证）：endpoint + NapCat token 只存本地，
+// 聊天页直接 ws 到用户的 NapCat。CUSTOM_CHANNEL_KEY 里存的是对象 {endpoint, token, mode:'direct'}；
+// 旧版本存的是通道 id 字符串，读出来不是对象就当没有（老用户重新保存一次即可切直连）。
+export function readCustomDirect(dbase, nativeStore) {
+  const raw = readIdentityStored(dbase, nativeStore, CUSTOM_CHANNEL_KEY);
+  if (!raw || typeof raw !== 'object') return null;
+  const endpoint = text(raw.endpoint);
+  if (!/^wss?:\/\//i.test(endpoint)) return null;
+  return { endpoint, token: text(raw.token), mode: 'direct' };
+}
+
+export function writeCustomDirect(dbase, nativeStore, endpoint, token) {
+  const value = { endpoint: text(endpoint), token: text(token), mode: 'direct', updatedAt: Date.now() };
+  writeIdentityStored(dbase, nativeStore, CUSTOM_CHANNEL_KEY, value);
+  // 同步刷新聊天页读的 ws 配置：直连地址优先于一切实例通道缓存。
+  writeStored(dbase, WS_CONFIG_KEY, { wsUrl: value.endpoint, wsToken: value.token, direct: true, updatedAt: value.updatedAt });
+  return value;
+}
+
+export function clearCustomDirect(dbase, nativeStore) {
+  writeIdentityStored(dbase, nativeStore, CUSTOM_CHANNEL_KEY, null);
+  writeStored(dbase, WS_CONFIG_KEY, null);
+}
+
 // 连接失败的服务端错误码 → 面向用户的中文文案（只做兜底，优先用服务端给的 reason）。
 export function describeCustomChannelError(code) {
   const table = {

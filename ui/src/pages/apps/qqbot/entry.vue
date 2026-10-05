@@ -46,6 +46,7 @@ import {
   loadHostModules,
   pageBridge,
   readAccountSession,
+  readCustomDirect,
   backupIdentityFile,
   readHardwareSerial,
   readIdentityStored,
@@ -237,6 +238,18 @@ export default {
         } catch (e) {}
         this.flushEntryDiag();
         this.baseUrl = serverBaseUrl(this.Dbase);
+        // ===== 直连早退（2026-10-05）=====
+        // 自有接入已改成直连用户自己的 NapCat（配置只存本地）：这类用户不需要设备登记、
+        // 不需要会员/购买凭证，更不需要任何控制面请求——直接进聊天页。
+        var directCfg = readCustomDirect(this.Dbase, this.Native);
+        if (directCfg) {
+          this.recordEntryDiag('direct_entry', { endpoint: String(directCfg.endpoint).slice(0, 60) });
+          this.stateText = '正在进入聊天…';
+          this.detailText = '直连你的 NapCat';
+          this.hidden = false;
+          this.navTo('apps_qqbot');
+          return;
+        }
         // ===== 设备优先入口（2026-09-25）=====
         // 主人定的流程：新用户打开笔上QQ → **自动把设备注册成新设备（不输账号密码）** →
         // 「自由部署 / 官方部署」选择页；官方部署 = 先充会员（充到设备）→ 部署官方实例 →
@@ -308,7 +321,7 @@ export default {
         try { identityBackedUp = backupIdentityFile(this.Shell, this.Dbase, this.Native); } catch (e) {}
         var registered = Boolean(String(identity.deviceId || '') && credential);
         this.recordEntryDiag('identity_backup', { shell: Boolean(this.Shell), file: Boolean(identityBackedUp), native: Boolean(this.Native) });
-        var hasCustomChannel = Boolean(readIdentityStored(this.Dbase, this.Native, CUSTOM_CHANNEL_KEY));
+        var hasCustomChannel = Boolean(readCustomDirect(this.Dbase, this.Native));
         var modeChoice = readIdentityStored(this.Dbase, this.Native, MODE_CHOICE_KEY);
         // 兜底（2026-09-25 真机死循环复盘）：原生副本缺失时必须补一次**单键** hydrate。
         // 否则模式选择被读成空值 → 入口页把用户弹回"选择部署方式" → 点了官方又跳回来（无限循环）。
@@ -534,7 +547,7 @@ export default {
             registered: true,
             // 2026-09-25：这里也必须**原生优先**读（入口页已不 hydrate Falcon，
             // 用 readStored 会读成空 → 后台校验又会把用户弹回选择页）。
-            hasCustomChannel: Boolean(readIdentityStored(self.Dbase, self.Native, CUSTOM_CHANNEL_KEY)),
+            hasCustomChannel: Boolean(readCustomDirect(self.Dbase, self.Native)),
             modeChoice: readIdentityStored(self.Dbase, self.Native, MODE_CHOICE_KEY),
             hasOfficialInstance: Boolean(String(identity.instanceId || '')),
             subscription: subscription,
