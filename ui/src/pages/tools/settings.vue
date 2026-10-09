@@ -21,7 +21,7 @@
               <text class="account-name">登录砂糖云账号</text>
               <text class="account-hint">查看余额、同步数据</text>
             </div>
-            <text class="arrow" style="color: #555;">›</text>
+            <text class="arrow" style="color: #8e918f;">›</text>
           </div>
           <!-- 已登录状态 -->
           <div v-else class="account-row">
@@ -33,14 +33,14 @@
               <text class="account-name">{{ userInfo.nick || '已登录' }}</text>
               <text class="account-hint">{{ userInfo.id || '' }}</text>
             </div>
-            <text class="arrow" style="color: #555;">›</text>
+            <text class="arrow" style="color: #8e918f;">›</text>
           </div>
         </div>
         <!-- ========== 账号卡片结束 ========== -->
 
         <div class="card">
           <div v-for="(item, i) in visibleNavItems" :key="item.id">
-            <div class="item" @click="selectNav(item.id)" :style="{ backgroundColor: activeNav === item.id ? '#2c2c2e' : 'transparent' }">
+            <div class="item" @click="selectNav(item.id)" :style="{ backgroundColor: activeNav === item.id ? '#4f378b' : 'transparent' }">
               <div class="icon-box" :style="{ backgroundColor: item.bg }">
                 <image class="icon-img" :src="item.icon" resize="contain"></image>
               </div>
@@ -68,7 +68,7 @@
                 <text class="item-title">SBC Quality</text>
                 <text class="item-subtitle">当前蓝牙音频编码等级</text>
               </div>
-              <text class="status-text" :style="{ color: btQuality >= 2 ? '#34C759' : '#8e8e93' }">{{ btQualityLabel }}</text>
+              <text class="status-text" :style="{ color: btQuality >= 2 ? '#34C759' : '#8e918f' }">{{ btQualityLabel }}</text>
             </div>
             <div class="divider"></div>
             <div class="item">
@@ -117,7 +117,7 @@
                   <text class="item-title">{{ option.label }}</text>
                   <text class="item-subtitle">{{ option.desc }}</text>
                 </div>
-                <div v-if="adaptationConfigs.networkRouteMode === option.value" class="mini-dot" style="background-color: #007AFF; width: 10px; height: 10px; border-radius: 5px;"></div>
+                <div v-if="adaptationConfigs.networkRouteMode === option.value" class="mini-dot" style="background-color: #d0bcff; width: 10px; height: 10px; border-radius: 5px;"></div>
               </div>
               <div v-if="index < networkRouteOptions.length - 1" class="divider"></div>
             </div>
@@ -226,7 +226,7 @@
                   <text class="status-text">{{ storageLine }}</text>
                 </div>
                 <div class="progress-track" style="width: 100%; height: 8px; margin-top: 0;">
-                  <div class="progress-bar" :style="{ width: safePercent(storageInfo.percent) + '%', backgroundColor: '#1ECE9B' }"></div>
+                  <div class="progress-bar" :style="{ width: safePercent(storageInfo.percent) + '%', backgroundColor: '#d0bcff' }"></div>
                 </div>
                 <text class="item-subtitle" style="margin-top: 6px;">{{ storageSubLine }}</text>
               </div>
@@ -270,7 +270,7 @@
                 <text class="item-title">ADB 跳过密码</text>
                 <text class="item-subtitle">{{ adbState ? '验证文件已存在' : '验证文件不存在' }}</text>
               </div>
-              <div class="toggle" :style="{ backgroundColor: adbState ? '#007aff' : '#39393d' }">
+              <div class="toggle" :style="{ backgroundColor: adbState ? '#7c3aed' : '#232428' }">
                 <div class="toggle-thumb" :style="{ transform: adbState ? 'translateX(18px)' : 'translateX(0px)' }"></div>
               </div>
             </div>
@@ -280,7 +280,7 @@
                 <text class="item-title">开启桌面终端</text>
                 <text class="item-subtitle">允许在桌面直接进入终端环境</text>
               </div>
-              <div class="toggle" :style="{ backgroundColor: adaptationConfigs.enableShell ? '#34C759' : '#39393d' }">
+              <div class="toggle" :style="{ backgroundColor: adaptationConfigs.enableShell ? '#7c3aed' : '#232428' }">
                 <div class="toggle-thumb" :style="{ transform: adaptationConfigs.enableShell ? 'translateX(18px)' : 'translateX(0px)' }"></div>
               </div>
             </div>
@@ -425,7 +425,7 @@
                 <text class="item-title">使用图片作为桌面背景</text>
                 <text class="item-subtitle">开启后桌面将显示自定义图片背景</text>
               </div>
-              <div class="toggle" :style="{ backgroundColor: adaptationConfigs.useDesktopImageBackground ? '#34C759' : '#39393d' }">
+              <div class="toggle" :style="{ backgroundColor: adaptationConfigs.useDesktopImageBackground ? '#7c3aed' : '#232428' }">
                 <div class="toggle-thumb" :style="{ transform: adaptationConfigs.useDesktopImageBackground ? 'translateX(18px)' : 'translateX(0px)' }"></div>
               </div>
             </div>
@@ -454,7 +454,7 @@
                 <text class="item-title">页面测试暗号入口</text>
                 <text class="item-subtitle">关闭后，1998/1997 等暗号无法跳转页面</text>
               </div>
-              <div class="toggle" :style="{ backgroundColor: adaptationConfigs.pageTestSecretEnabled ? '#34C759' : '#39393d' }">
+              <div class="toggle" :style="{ backgroundColor: adaptationConfigs.pageTestSecretEnabled ? '#7c3aed' : '#232428' }">
                 <div class="toggle-thumb" :style="{ transform: adaptationConfigs.pageTestSecretEnabled ? 'translateX(18px)' : 'translateX(0px)' }"></div>
               </div>
             </div>
@@ -467,7 +467,7 @@
                 <text class="item-title">使用原生软键盘</text>
                 <text class="item-subtitle">在输入框获得焦点时调用系统的虚拟键盘</text>
               </div>
-              <div class="toggle" :style="{ backgroundColor: adaptationConfigs.nativeSoftKeyboard ? '#34C759' : '#39393d' }">
+              <div class="toggle" :style="{ backgroundColor: adaptationConfigs.nativeSoftKeyboard ? '#7c3aed' : '#232428' }">
                 <div class="toggle-thumb" :style="{ transform: adaptationConfigs.nativeSoftKeyboard ? 'translateX(18px)' : 'translateX(0px)' }"></div>
               </div>
             </div>
@@ -477,7 +477,7 @@
                 <text class="item-title">使用系统视频播放器</text>
                 <text class="item-subtitle">播放时跳转到系统播放器，支持倍速与缩放</text>
               </div>
-              <div class="toggle" :style="{ backgroundColor: adaptationConfigs.useSystemVideoPlayer ? '#34C759' : '#39393d' }">
+              <div class="toggle" :style="{ backgroundColor: adaptationConfigs.useSystemVideoPlayer ? '#7c3aed' : '#232428' }">
                 <div class="toggle-thumb" :style="{ transform: adaptationConfigs.useSystemVideoPlayer ? 'translateX(18px)' : 'translateX(0px)' }"></div>
               </div>
             </div>
@@ -490,7 +490,7 @@
                 <text class="item-title">禁用系统软件白名单</text>
                 <text class="item-subtitle">开启后可防止第三方软件被系统删除</text>
               </div>
-              <div class="toggle" :style="{ backgroundColor: adaptationConfigs.disableSystemWhitelist ? '#34C759' : '#39393d' }">
+              <div class="toggle" :style="{ backgroundColor: adaptationConfigs.disableSystemWhitelist ? '#7c3aed' : '#232428' }">
                 <div class="toggle-thumb" :style="{ transform: adaptationConfigs.disableSystemWhitelist ? 'translateX(18px)' : 'translateX(0px)' }"></div>
               </div>
             </div>
@@ -500,7 +500,7 @@
                 <text class="item-title">P5 视频坐标</text>
                 <text class="item-subtitle">针对特定屏幕比例修复视频画面偏移问题</text>
               </div>
-              <div class="toggle" :style="{ backgroundColor: adaptationConfigs.p5VideoCoords ? '#34C759' : '#39393d' }">
+              <div class="toggle" :style="{ backgroundColor: adaptationConfigs.p5VideoCoords ? '#7c3aed' : '#232428' }">
                 <div class="toggle-thumb" :style="{ transform: adaptationConfigs.p5VideoCoords ? 'translateX(18px)' : 'translateX(0px)' }"></div>
               </div>
             </div>
@@ -510,7 +510,7 @@
                 <text class="item-title">隐藏密码修改入口</text>
                 <text class="item-subtitle">在搜索框重复输入密码两次可再次显示</text>
               </div>
-              <div class="toggle" :style="{ backgroundColor: adaptationConfigs.hidePasswordChangeEntry ? '#34C759' : '#39393d' }">
+              <div class="toggle" :style="{ backgroundColor: adaptationConfigs.hidePasswordChangeEntry ? '#7c3aed' : '#232428' }">
                 <div class="toggle-thumb" :style="{ transform: adaptationConfigs.hidePasswordChangeEntry ? 'translateX(18px)' : 'translateX(0px)' }"></div>
               </div>
             </div>
@@ -547,7 +547,7 @@
                 <div class="item-body">
                   <text class="item-title">账号</text>
                 </div>
-                <text class="login-input-display" :style="{ color: loginForm.id ? '#fff' : '#555' }">
+                <text class="login-input-display" :style="{ color: loginForm.id ? '#e3e3e3' : '#8e918f' }">
                   {{ loginForm.id || '请输入QQ号' }}
                 </text>
               </div>
@@ -556,7 +556,7 @@
                 <div class="item-body">
                   <text class="item-title">密码</text>
                 </div>
-                <text class="login-input-display" :style="{ color: loginForm.pw ? '#fff' : '#555' }">
+                <text class="login-input-display" :style="{ color: loginForm.pw ? '#e3e3e3' : '#8e918f' }">
                   {{ loginForm.pw ? '••••••••' : '请输入密码' }}
                 </text>
               </div>
@@ -1119,7 +1119,7 @@ export default {
 
       this.loginError = '';
       this.loginLoading = true;
-      this.log('正在登录...', '#007aff');
+      this.log('正在登录...', '#d0bcff');
 
       try {
         const requestBody = JSON.stringify({
@@ -1127,8 +1127,8 @@ export default {
           pw: this.loginForm.pw
         });
 
-        this.log('发送请求: POST /api/login', '#8e8e93');
-        this.log('Body: ' + requestBody, '#8e8e93');
+        this.log('发送请求: POST /api/login', '#8e918f');
+        this.log('Body: ' + requestBody, '#8e918f');
 
         const res = await this.bridgeModule.Fetch.fetch(
           AUTH_LOGIN_URL,
@@ -1234,7 +1234,7 @@ export default {
     async fetchUserInfo(retriedAfterRefresh) {
       if (!this.bridgeModule || !this.bridgeModule.Fetch || !this.userInfo.cookie) return;
 
-      this.log('正在获取用户信息...', '#8e8e93');
+      this.log('正在获取用户信息...', '#8e918f');
 
       this.bridgeModule.Fetch.fetch(
         AUTH_GET_URL,
@@ -1251,7 +1251,7 @@ export default {
           try { result = JSON.parse(res.text()); } catch(e2) {}
         }
 
-        this.log('用户接口返回: ' + JSON.stringify(result), '#8e8e93');
+        this.log('用户接口返回: ' + JSON.stringify(result), '#8e918f');
 
         if (result && result.code === 1 && result.data) {
           let d = result.data;
@@ -1719,7 +1719,7 @@ export default {
 
       try {
         if (nextState) {
-          this.log('正在应用 Hosts 覆盖规则...', '#007aff');
+          this.log('正在应用 Hosts 覆盖规则...', '#d0bcff');
 
           this.shell.exec(
             `sh -c 'cp /etc/hosts /userdisk/myhosts; ` +
@@ -1730,7 +1730,7 @@ export default {
           this.rebuildSkipLoginSh();
           this.log('禁用系统软件白名单已开启', '#34C759');
         } else {
-          this.log('正在恢复 Hosts...', '#007aff');
+          this.log('正在恢复 Hosts...', '#d0bcff');
           try {
             this.shell.exec(`sh -c 'umount /etc/hosts || umount -l /etc/hosts'`);
           } catch(e) {}
@@ -1797,7 +1797,7 @@ export default {
         return;
       }
       this.updateStep = 'checking';
-      this.log('正在获取版本信息...', '#007aff');
+      this.log('正在获取版本信息...', '#d0bcff');
 
       try {
         const res = await this.bridgeModule.Fetch.fetch(APP_VERSION2_URL, { method: 'GET', timeout: 5000 });
@@ -1860,7 +1860,7 @@ export default {
       this.downloadSavedPath = `/userdisk/Favorite/${fileName}`;
       this.updateStep = 'downloading';
       this.updateProgress = 0;
-      this.log(`开始下载: ${fileName}`, '#007aff');
+      this.log(`开始下载: ${fileName}`, '#d0bcff');
 
       this.updateTimer = setInterval(() => {
         if (this.updateProgress < 95) this.updateProgress += 2;
@@ -2032,7 +2032,7 @@ export default {
     setBtQuality(level) {
       if (!this.bridgeReady || this.btBusy) return;
       this.btBusy = true;
-      this.log(`请求注入 SBC Quality=${level} ...`, '#007aff');
+      this.log(`请求注入 SBC Quality=${level} ...`, '#d0bcff');
       this.shell.setBtQuality(level);
       setTimeout(() => {
         this.checkAll();
@@ -2187,7 +2187,7 @@ export default {
       let timeStr = String(now.getHours()).padStart(2, '0') + ':' +
                     String(now.getMinutes()).padStart(2, '0') + ':' +
                     String(now.getSeconds()).padStart(2, '0');
-      this.logs.push({ msg, color: color || '#8e8e93', time: timeStr });
+      this.logs.push({ msg, color: color || '#8e918f', time: timeStr });
       if (this.logs.length > 100) this.logs.splice(0, this.logs.length - 100);
       this.$nextTick(() => this.scrollLogToBottom());
     },
@@ -2233,7 +2233,7 @@ export default {
 
       if (mode === 'search') {
         this.searchText = String(input || '').trim();
-        this.log('搜索: ' + this.searchText, '#007aff');
+        this.log('搜索: ' + this.searchText, '#d0bcff');
         var raw = String(this.searchText || '').trim();
         this.tryRevealHiddenPasswordEntry(raw);
         if (raw === '喵！' && !this.adaptationConfigs.developerPageUnlocked) {
@@ -2295,26 +2295,26 @@ export default {
   width: 100%;
   height: 100%;
   flex-direction: row;
-  background-color: #000000;
+  background-color: #080a0c;
 }
 
 /* ===== 左侧导航栏 ===== */
 .sidebar { width: 288px; height: 100%; }
 .sidebar-content { padding: 18px; padding-right: 9px; }
-.header-title { font-size: 25px; font-weight: bold; color: #ffffff; margin-bottom: 14px; }
-.search-bar { flex-direction: row; align-items: center; background-color: #1c1c1e; border-radius: 18px; padding: 9px 13px; margin-bottom: 14px; }
+.header-title { font-size: 25px; font-weight: bold; color: #e3e3e3; margin-bottom: 14px; }
+.search-bar { flex-direction: row; align-items: center; background-color: #232428; border-radius: 18px; padding: 9px 13px; margin-bottom: 14px; }
 .search-icon { width: 14px; height: 14px; margin-right: 6px; }
-.search-text { color: #8e8e93; font-size: 13px; }
+.search-text { color: #8e918f; font-size: 13px; }
 
 /* ===== 账号卡片（新增） ===== */
 .account-card {
-  background-color: #1c1c1e;
+  background-color: #1a1b1f;
   border-radius: 18px;
   padding: 12px 14px;
   margin-bottom: 14px;
 }
 .account-card:active {
-  background-color: #2c2c2e;
+  background-color: #232428;
 }
 .account-row {
   flex-direction: row;
@@ -2324,14 +2324,14 @@ export default {
   width: 36px;
   height: 36px;
   border-radius: 18px;
-  background-color: #39393d;
+  background-color: #4f378b;
   align-items: center;
   justify-content: center;
   margin-right: 12px;
 }
 .avatar-placeholder-text {
   font-size: 15px;
-  color: #8e8e93;
+  color: #eaddff;
   font-weight: bold;
 }
 .account-avatar {
@@ -2347,12 +2347,12 @@ export default {
 }
 .account-name {
   font-size: 14px;
-  color: #ffffff;
+  color: #e3e3e3;
   font-weight: 600;
 }
 .account-hint {
   font-size: 11px;
-  color: #8e8e93;
+  color: #8e918f;
   margin-top: 2px;
 }
 
@@ -2360,38 +2360,38 @@ export default {
 .main-panel { flex: 1; height: 100%; }
 .main-content { padding: 18px; padding-left: 9px; padding-bottom: 36px; }
 .page { flex-direction: column; }
-.section-title { font-size: 13px; color: #8e8e93; margin-left: 13px; margin-bottom: 7px; margin-top: 9px; }
+.section-title { font-size: 13px; color: #8e918f; margin-left: 13px; margin-bottom: 7px; margin-top: 9px; }
 
 /* ===== 通用卡片与列表项 ===== */
-.card { background-color: #1c1c1e; border-radius: 22px; overflow: hidden; }
+.card { background-color: #1a1b1f; border-radius: 22px; overflow: hidden; }
 .item { flex-direction: row; align-items: center; padding: 14px 16px; }
-.item:active { background-color: #2c2c2e; }
+.item:active { background-color: #232428; }
 .item-disabled { opacity: 0.45; }
-.item-disabled:active { background-color: #1c1c1e; }
+.item-disabled:active { background-color: #1a1b1f; }
 .icon-box { width: 28px; height: 28px; border-radius: 7px; align-items: center; justify-content: center; margin-right: 14px; }
 .icon-img { width: 16px; height: 16px; }
 .item-body { flex: 1; justify-content: center; }
-.item-title { font-size: 14px; color: #ffffff; }
-.item-subtitle { font-size: 11px; color: #8e8e93; margin-top: 3px; }
-.divider { height: 1px; background-color: #222020; }
-.arrow { font-size: 18px; color: #555555; margin-left: 9px; }
-.status-text { font-size: 13px; color: #8e8e93; }
+.item-title { font-size: 14px; color: #e3e3e3; }
+.item-subtitle { font-size: 11px; color: #8e918f; margin-top: 3px; }
+.divider { height: 1px; background-color: #232428; }
+.arrow { font-size: 18px; color: #8e918f; margin-left: 9px; }
+.status-text { font-size: 13px; color: #8e918f; }
 .adapt-input-box {
   min-width: 70px;
   padding-left: 10px;
   padding-right: 10px;
   height: 28px;
   border-radius: 8px;
-  background-color: #2c2c2e;
+  background-color: #232428;
   justify-content: center;
   align-items: center;
   border-width: 1px;
   border-color: rgba(255, 255, 255, 0.08);
 }
-.adapt-input-text { font-size: 13px; color: #d1d1d6; }
+.adapt-input-text { font-size: 13px; color: #e3e3e3; }
 .mini-dot { width: 7px; height: 7px; border-radius: 3.5px; margin-left: 9px; }
-.badge { background-color: #007aff; padding-top: 3px; padding-bottom: 3px; padding-left: 7px; padding-right: 7px; border-radius: 11px; }
-.badge-text { font-size: 9px; color: #ffffff; font-weight: bold; }
+.badge { background-color: #4f378b; padding-top: 3px; padding-bottom: 3px; padding-left: 7px; padding-right: 7px; border-radius: 11px; }
+.badge-text { font-size: 9px; color: #eaddff; font-weight: bold; }
 .badge-orange { background-color: rgba(255, 149, 0, 0.2); padding-top: 3px; padding-bottom: 3px; padding-left: 7px; padding-right: 7px; border-radius: 11px; }
 .badge-text-orange { font-size: 9px; color: #FF9500; font-weight: bold; }
 
@@ -2401,44 +2401,44 @@ export default {
 
 /* ===== 日志列表 ===== */
 .log-empty { padding: 27px; align-items: center; }
-.log-empty-text { color: #8e8e93; font-size: 13px; }
+.log-empty-text { color: #8e918f; font-size: 13px; }
 .log-item { flex-direction: row; align-items: center; padding: 11px 16px; }
-.log-time { font-size: 11px; color: #8e8e93; font-family: monospace; width: 58px; }
+.log-time { font-size: 11px; color: #8e918f; font-family: monospace; width: 58px; }
 .log-dot { width: 5px; height: 5px; border-radius: 2.5px; margin-right: 9px; }
 .log-msg { font-size: 13px; flex: 1; lines: 1; text-overflow: ellipsis; }
 
 /* ===== 设备信息专属样式 ===== */
 .update-time { padding-top: 12px; align-items: center; }
-.update-time-text { font-size: 11px; color: #8e8e93; opacity: 0.7; }
+.update-time-text { font-size: 11px; color: #8e918f; opacity: 0.7; }
 
 /* ===== 软件更新 ===== */
 .update-header { align-items: center; }
-.app-brand { font-size: 28px; font-weight: bold; color: #D0B0FF; margin-top: 54px; margin-bottom: 8px; }
-.app-version { font-size: 12px; color: #8e8e93; margin-bottom: 62px; }
-.update-status { padding-top: 8px; padding-bottom: 8px; padding-left: 18px; padding-right: 18px; background-color: #1c1c1e; border-radius: 16px; }
-.status-txt { font-size: 13px; color: #8e8e93; }
-.update-btn { background-color: #2c2c2e; border-width: 1px; border-color: #48484a; border-style: solid; padding-top: 11px; padding-bottom: 11px; padding-left: 22px; padding-right: 22px; border-radius: 8px; box-shadow: 0px 4px 10px #000000; align-items: center; justify-content: center; }
-.update-btn:active { background-color: #3a3a3c; }
-.ready-btn { background-color: #34C759; border-color: #34C759; }
-.ready-btn:active { background-color: #248a3d; }
-.update-btn-txt { font-size: 12px; color: #d1d1d6; font-weight: bold; }
+.app-brand { font-size: 28px; font-weight: bold; color: #d0bcff; margin-top: 54px; margin-bottom: 8px; }
+.app-version { font-size: 12px; color: #8e918f; margin-bottom: 62px; }
+.update-status { padding-top: 8px; padding-bottom: 8px; padding-left: 18px; padding-right: 18px; background-color: #1a1b1f; border-radius: 16px; }
+.status-txt { font-size: 13px; color: #8e918f; }
+.update-btn { background-color: #232428; padding-top: 11px; padding-bottom: 11px; padding-left: 22px; padding-right: 22px; border-radius: 22px; align-items: center; justify-content: center; }
+.update-btn:active { background-color: #2e2f33; }
+.ready-btn { background-color: #4f378b; }
+.ready-btn:active { background-color: #3d2b6e; }
+.update-btn-txt { font-size: 12px; color: #e3e3e3; font-weight: bold; }
 .update-progress-box { align-items: center; width: 260px; }
-.progress-track { width: 260px; height: 6px; background-color: #2c2c2e; border-radius: 3px; margin-top: 10px; overflow: hidden; }
-.progress-bar { height: 6px; background-color: #007aff; }
+.progress-track { width: 260px; height: 6px; background-color: #232428; border-radius: 3px; margin-top: 10px; overflow: hidden; }
+.progress-bar { height: 6px; background-color: #d0bcff; }
 .blink { opacity: 0.7; }
-.log-version-title { font-size: 15px; font-weight: bold; color: #ffffff; margin-bottom: 8px; }
-.log-line { font-size: 13px; color: #8e8e93; margin-bottom: 4px; line-height: 18px; }
+.log-version-title { font-size: 15px; font-weight: bold; color: #e3e3e3; margin-bottom: 8px; }
+.log-line { font-size: 13px; color: #8e918f; margin-bottom: 4px; line-height: 18px; }
 
 /* ===== 弹窗 ===== */
 .update-popup-overlay, .modal-overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(0, 0, 0, 0.7); justify-content: center; align-items: center; }
-.update-popup-card { width: 320px; background-color: #1c1c1e; border-radius: 20px; padding: 24px; align-items: center; border: 1px solid rgba(255, 255, 255, 0.1); }
-.popup-title { color: #ffffff; font-size: 18px; font-weight: bold; margin-bottom: 12px; }
-.popup-desc { color: #8e8e93; font-size: 14px; text-align: center; margin-bottom: 24px; line-height: 20px; }
+.update-popup-card { width: 320px; background-color: #1a1b1f; border-radius: 28px; padding: 24px; align-items: center; }
+.popup-title { color: #e3e3e3; font-size: 18px; font-weight: bold; margin-bottom: 12px; }
+.popup-desc { color: #8e918f; font-size: 14px; text-align: center; margin-bottom: 24px; line-height: 20px; }
 .popup-actions { flex-direction: row; width: 100%; justify-content: space-between; }
-.popup-btn { flex: 1; text-align: center; padding: 12px 0; border-radius: 12px; font-size: 14px; font-weight: bold; }
-.btn-later { background-color: #2c2c2e; color: #ffffff; margin-right: 10px; }
-.btn-later:active { background-color: #3a3a3c; }
-.btn-now { background-color: #34C759; color: #ffffff; margin-left: 10px; }
+.popup-btn { flex: 1; text-align: center; padding: 12px 0; border-radius: 22px; font-size: 14px; font-weight: bold; }
+.btn-later { background-color: #232428; color: #e3e3e3; margin-right: 10px; }
+.btn-later:active { background-color: #2e2f33; }
+.btn-now { background-color: #4f378b; color: #eaddff; margin-left: 10px; }
 .btn-now:active { opacity: 0.8; }
 .modal-select-card { width: 100%; border-radius: 16px; }
 
@@ -2452,36 +2452,36 @@ export default {
   width: 52px;
   height: 52px;
   border-radius: 26px;
-  background-color: #007aff;
+  background-color: #4f378b;
   align-items: center;
   justify-content: center;
   margin-bottom: 10px;
 }
 .login-logo-text {
   font-size: 24px;
-  color: #ffffff;
+  color: #eaddff;
 }
 .login-brand {
   font-size: 20px;
   font-weight: bold;
-  color: #ffffff;
+  color: #e3e3e3;
   margin-bottom: 4px;
 }
 .login-slogan {
   font-size: 12px;
-  color: #8e8e93;
+  color: #8e918f;
   margin-bottom: 8px;
 }
 .login-input-display {
   font-size: 14px;
-  color: #555;
+  color: #8e918f;
   max-width: 200px;
   lines: 1;
   text-overflow: ellipsis;
 }
 .login-error {
   font-size: 12px;
-  color: #FF3B30;
+  color: #ffd6db;
   margin-top: 8px;
   margin-left: 16px;
 }
@@ -2489,7 +2489,7 @@ export default {
   padding: 13px 16px;
   align-items: center;
   justify-content: center;
-  background-color: #007aff;
+  background-color: #4f378b;
   border-radius: 22px;
 }
 .login-btn-item:active {
@@ -2497,18 +2497,18 @@ export default {
 }
 .login-btn-text {
   font-size: 15px;
-  color: #ffffff;
+  color: #eaddff;
   font-weight: 600;
 }
 .login-footer-hint {
   font-size: 11px;
-  color: #555;
+  color: #8e918f;
   text-align: center;
   margin-top: 14px;
 }
 .login-register-hint {
   font-size: 11px;
-  color: #7c6cf0;
+  color: #d0bcff;
   text-align: center;
   margin-top: 6px;
 }

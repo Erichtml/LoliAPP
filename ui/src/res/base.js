@@ -96,13 +96,11 @@ export let API_SS_BASE_URL = '';
 export let API_V1_BASE_URL = '';
 
 export const AUTH_API_BASE_URL = 'https://auth.loliyo.cc/api';
-// 2026-09-25：分发站搬迁。旧站 sq.loliyo.cc/a/posc 即将过期，新站是 kashic-hub
-// （sq.kashic.cn），项目 slug = loliapp。kashic 的路径模型与旧站不同：**只有服务端
-// 生成出来的契约**放在 /p/<slug>/ 下（version4.json、latest.json），其余一切文件
-// ——shops.json、versionInfo.txt、version.json、AMR、词库——都在 /p/<slug>/files/ 下。
-// 所以这里拆成两个基址常量，别把静态文件拼到 /p/<slug>/ 上（那是 404）。
-export const APP_UPDATE_BASE_URL = 'https://sq.kashic.cn/p/loliapp';
-export const APP_UPDATE_FILES_BASE_URL = 'https://sq.kashic.cn/p/loliapp/files';
+// 2026-10-05（临时）：更新分发走自有商店站 sq.loliyo.cc（旧站 /a/posc 目录布局，
+// 契约与静态文件同目录）。kashic（sq.kashic.cn/p/loliapp）仍是上游事实源，
+// 要切回去把这两个常量改回 kashic 地址即可。
+export const APP_UPDATE_BASE_URL = 'https://sq.loliyo.cc/a/posc';
+export const APP_UPDATE_FILES_BASE_URL = 'https://sq.loliyo.cc/a/posc';
 // 遗留口径（version.json 与 tools/update.vue 的下载）与静态文件同址。
 export const APP_UPDATE_LEGACY_BASE_URL = APP_UPDATE_FILES_BASE_URL;
 export const FILES_CLOUD_API_BASE_URL = 'http://192.168.1.66:8000';
@@ -255,6 +253,65 @@ export function openKeyboard(defaultText, options) {
       settle(handler, null);
     }
   });
+}
+
+// ---- 跨应用键盘 HTTP 回传服务 ----
+// native Shell.startLocalHttpServer 是纯静态 GET/HEAD 文件服务（不能当 POST 路由），
+// 但对本用途刚好够用：① /__ping__ 健康检查；② /@file/<绝对路径> 旁路与 rootPath、
+// 端口占用者均无关（Shell.cpp ResolveRequestedLocalPath），任一应用的本地服务实例
+// 都能按绝对路径回文件。跨应用键盘结果本就落盘 /userdisk/loli/datas/kb_ext_result_<kbReq>.db
+// （Datas 落盘 = baseDir + 键名 + ".db"，内容为 JSON 文本），所以只需保证本进程有一个
+// 实例在跑，其他应用无需 Shell/Datas，用 HTTP GET 即可取结果。端口 18080 被其他应用
+// 占用时依 native 惯例落 18081-18085。
+//
+// ★ 2026-10-07 真机排障（LoliMedia v1.21.9/1.21.10 教训）：require('bridge') 只在
+// 页面 bundle 作用域可用，本文件是被所有页面导入的共享 chunk——裸 require 拿不到
+// 原生模块（HTTP 服务从未真正拉起）。调用方（app.js / keyboard.vue）页面作用域里
+// 已有可用 bridge，改为显式传入 + 页面注册兜底。
+var _kbHttpEnsured = false;
+var _chunkBridge = null;
+export function registerChunkBridge(M) {
+  if (M && M.default && !M.Shell && !M.Datas && !M.Fetch &&
+      (M.default.Shell || M.default.Datas || M.default.Fetch)) {
+    M = M.default;
+  }
+  if (M) _chunkBridge = M;
+  return M;
+}
+export function ensureKeyboardHttpResultService(externalBridge) {
+  if (_kbHttpEnsured) return true;
+  var M = externalBridge || _chunkBridge || null;
+  if (!M) { try { M = require('bridge'); } catch (e) {} }
+  if (!M && typeof bridge !== 'undefined' && bridge) M = bridge;
+  if (!M && typeof $falcon !== 'undefined' && $falcon && $falcon.jsapi) M = $falcon.jsapi;
+  if (!M) return false;
+  if (M.default) M = M.default;
+  var Shell = M.Shell || null;
+  if (!Shell || typeof Shell.startLocalHttpServer !== 'function') return false;
+  for (var port = 18080; port <= 18085; port++) {
+    var info = null;
+    try { info = Shell.startLocalHttpServer({ rootPath: '/userdisk/loli/datas', port: port, host: '127.0.0.1' }); } catch (e2) {}
+    if (info && info.running) {
+      _kbHttpEnsured = true;
+      // 协议自描述清单：调用方 GET /@file//userdisk/loli/datas/kb_api_info.db 即可发现本 API
+      try {
+        var Datas = M.Datas || null;
+        if (Datas && typeof Datas.write === 'function') {
+          Datas.write('kb_api_info', {
+            api: 'kaxi-keyboard',
+            version: 1,
+            appid: '8001687764241341',
+            page: 'tools_keyboard',
+            resultPrefix: 'kb_ext_result_',
+            baseUrl: 'http://127.0.0.1:' + (info.port || port),
+            ts: Date.now()
+          });
+        }
+      } catch (e3) {}
+      return true;
+    }
+  }
+  return false;
 }
 
 /**

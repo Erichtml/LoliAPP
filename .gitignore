@@ -33,3 +33,7 @@ ui/package.json.bak*
 *.js.bak-*
 __pycache__/
 *.pyc
+jsapi/build
+jsapi/rime
+jsapi/X7versionInfo.tar.gz
+jsapi/produce/*.bak-*

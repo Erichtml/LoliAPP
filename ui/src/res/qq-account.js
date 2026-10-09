@@ -499,17 +499,118 @@ export function readCustomDirect(dbase, nativeStore) {
   return { endpoint, token: text(raw.token), mode: 'direct' };
 }
 
-export function writeCustomDirect(dbase, nativeStore, endpoint, token) {
+// ===== 直连配置·持久文件层（2026-10-05 第二轮真机回归）=====
+// 1.15.8 只补了"Falcon → 原生"的自愈，真机还是弹回配置页 —— 说明 Falcon 里也没有了
+// （更新安装会清 Falcon 存储；后台引擎只是靠进程内存里的旧连接撑着，制造了"还连着"的假象）。
+// 所以把配置再落一层**文件**：/userdisk/loli/ 与身份文件同目录，清存储、更新都不掉。
+// 读路径最后兜底这层文件；一旦命中立刻回补存储各层（见 ensureCustomDirectReadable）。
+export const DIRECT_CHANNEL_FILE = '/userdisk/loli/qqbot-direct-channel.json';
+
+export function readDirectChannelFile(shell) {
+  const raw = shellReadText(shell, `cat ${DIRECT_CHANNEL_FILE} 2>/dev/null`);
+  if (!raw) return null;
+  try {
+    const value = JSON.parse(raw);
+    if (!value || typeof value !== 'object') return null;
+    const endpoint = text(value.endpoint);
+    if (!/^wss?:\/\//i.test(endpoint)) return null;
+    return { endpoint, token: text(value.token) };
+  } catch (_) { return null; }
+}
+
+// 写完立刻 cat 回来验证：写失败（无 Shell / 只读 fs）返回 false，调用方能当场提示，
+// 而不是等下次进笔上QQ才发现"配置根本没存上"。
+export function writeDirectChannelFile(shell, endpoint, token) {
+  if (!shell || typeof shell.exec !== 'function') return false;
+  let payload = '';
+  try {
+    payload = JSON.stringify({ endpoint: text(endpoint), token: text(token), mode: 'direct', updatedAt: Number(Date.now()) });
+  } catch (_) { return false; }
+  // JSON 里只可能出现双引号，单引号包起来即可；保险起见仍转义单引号。
+  const quoted = payload.replace(/'/g, `'\\''`);
+  shellWriteText(shell, `mkdir -p /userdisk/loli 2>/dev/null; printf '%s' '${quoted}' > ${DIRECT_CHANNEL_FILE} 2>/dev/null`);
+  const back = readDirectChannelFile(shell);
+  return Boolean(back && back.endpoint === text(endpoint));
+}
+
+export function writeCustomDirect(dbase, nativeStore, endpoint, token, shell) {
   const value = { endpoint: text(endpoint), token: text(token), mode: 'direct', updatedAt: Date.now() };
   writeIdentityStored(dbase, nativeStore, CUSTOM_CHANNEL_KEY, value);
   // 同步刷新聊天页读的 ws 配置：直连地址优先于一切实例通道缓存。
   writeStored(dbase, WS_CONFIG_KEY, { wsUrl: value.endpoint, wsToken: value.token, direct: true, updatedAt: value.updatedAt });
+  // 真机回归：存储两层都可能保不住（原生副本写不成 + Falcon 被更新清掉），顺手落文件层。
+  if (shell) writeDirectChannelFile(shell, value.endpoint, value.token);
   return value;
 }
 
-export function clearCustomDirect(dbase, nativeStore) {
+export function clearCustomDirect(dbase, nativeStore, shell) {
   writeIdentityStored(dbase, nativeStore, CUSTOM_CHANNEL_KEY, null);
   writeStored(dbase, WS_CONFIG_KEY, null);
+  if (shell) shellWriteText(shell, `rm -f ${DIRECT_CHANNEL_FILE} 2>/dev/null`);
+}
+
+// 存储层自愈补写：命中旧值后把原生副本 / 文件层都补齐，ob_ws_config 也一并刷新
+//（哪层缺补哪层；都齐了就是一次无害重写）。
+function healDirectChannel(dbase, nativeStore, shell, value) {
+  try {
+    const clean = { endpoint: text(value.endpoint), token: text(value.token), mode: 'direct', updatedAt: Date.now() };
+    nativeWrite(nativeStore, CUSTOM_CHANNEL_KEY, clean);
+    writeDirectChannelFile(shell, clean.endpoint, clean.token);
+    writeStored(dbase, WS_CONFIG_KEY, { wsUrl: clean.endpoint, wsToken: clean.token, direct: true, updatedAt: clean.updatedAt });
+  } catch (_) {}
+}
+
+// 自有接入配置的**五层兜底读取**（2026-10-05 第三轮真机回归）：
+//   ① 原生 Dbase / 组合存储（毫秒级，命中即回）
+//   ② 一轮 hydrate 后从 Falcon 存储读（约 0.5s，仅①落空时发生；相关键一次装满）
+//   ③ 后台引擎写下的 ob_ws_config（direct 标记）—— 后台引擎一直拿它连着网，
+//      是**活配置**：就算 ob_custom_channel 各层都丢了，引擎手里的 endpoint 就是真的
+//   ④ 持久文件 /userdisk/loli/qqbot-direct-channel.json（与身份文件同目录，
+//      清存储、更新安装都不掉）
+//   命中②③④时回补原生副本 + 文件层 + ob_ws_config（healDirectChannel），下次①毫秒级直读。
+// 1.15.8 只有①②，真机仍弹回配置页 —— 配置早已不在存储里，③④就是为这个加的。
+export async function ensureCustomDirectReadable({ dbase = null, nativeStore = null, hydrate = null, shell = null } = {}) {
+  const direct = readCustomDirect(dbase, nativeStore);
+  if (direct) return direct;
+  if (typeof hydrate === 'function') {
+    try { await hydrate([CUSTOM_CHANNEL_KEY, WS_CONFIG_KEY, 'ob_bg_state', 'ob_background_mode']); } catch (_) {}
+  }
+  // 原生已确认没有，绕过原生直接走组合存储（此刻 Falcon 缓存已被 hydrate 装载）
+  let healed = readCustomDirect(dbase, null);
+  let from = 'falcon';
+  if (!healed) {
+    const wsCfg = readStored(dbase, WS_CONFIG_KEY);
+    if (wsCfg && wsCfg.direct === true && /^wss?:\/\//i.test(text(wsCfg.wsUrl))) {
+      healed = { endpoint: text(wsCfg.wsUrl), token: text(wsCfg.wsToken), mode: 'direct' };
+      from = 'ws_config';
+    }
+  }
+  if (!healed) {
+    const fromFile = readDirectChannelFile(shell);
+    if (fromFile) {
+      healed = { endpoint: fromFile.endpoint, token: text(fromFile.token), mode: 'direct' };
+      from = 'file';
+    }
+  }
+  if (healed) {
+    healDirectChannel(dbase, nativeStore, shell, healed);
+    healed.__directFrom = from;
+  }
+  return healed;
+}
+
+// 后台引擎活着 = "配置存在且有效"的活证据（主人 2026-10-05 拍板的语义）：
+// 开着后台自动连接、引擎已经连上时，打开笔上QQ 必须**直接进聊天**，
+// 不许再让入口页把关、更不许弹回配置页让用户"再连一遍"。
+// 只对直连用户放开（ob_ws_config.direct 标记 / 文件层 / 模式选了自有接入），
+// 官方部署用户仍走原校验 —— 会员与实例校验不能被这条捷径绕过。
+export function readBgEngineLive(dbase, nativeStore, modeChoice) {
+  const bgState = readIdentityStored(dbase, nativeStore, 'ob_bg_state') || null;
+  if (!bgState || bgState.connected !== true) return null;
+  const wsCfg = readStored(dbase, WS_CONFIG_KEY) || null;
+  const directMarked = Boolean(wsCfg && wsCfg.direct === true && /^wss?:\/\//i.test(text(wsCfg.wsUrl)));
+  if (!directMarked && String(modeChoice || '') !== MODE_CHOICE_CUSTOM) return null;
+  return { connected: true, endpoint: wsCfg ? text(wsCfg.wsUrl) : '' };
 }
 
 // 连接失败的服务端错误码 → 面向用户的中文文案（只做兜底，优先用服务端给的 reason）。

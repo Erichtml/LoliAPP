@@ -1,4 +1,5 @@
 import { BasePage } from './base-page.js'
+import { ensureKeyboardHttpResultService, registerChunkBridge } from './res/base.js'
 
 // ---- 拼音词库自动更新 ----
 // 启动后从服务器拉取最新词库到 /userdisk 持久分区，安装包不内嵌大词库。
@@ -140,6 +141,19 @@ class App extends $falcon.App {
 
     // 后台静默更新本地拼音词库（fire-and-forget，不阻塞启动）
     startSpellDictAutoUpdate()
+    // 拉起本地静态 HTTP 服务，把跨应用键盘结果文件暴露给其他应用
+    // （/__ping__ + /@file/ 绝对路径旁路，键盘页 emitKeyboardResult 会再兜底确保）。
+    // 入口作用域的 require('bridge') 可用（共享 chunk 里不可用——2026-10-07 真机教训），
+    // 取到后显式传入并注册给共享模块。
+    try {
+      let bridgeModule = null
+      try { bridgeModule = require('bridge') } catch (err) {}
+      if (bridgeModule) {
+        registerChunkBridge(bridgeModule)
+        if (typeof setTimeout === 'function') setTimeout(() => { try { ensureKeyboardHttpResultService(bridgeModule) } catch (err) {} }, 1500)
+        else ensureKeyboardHttpResultService(bridgeModule)
+      }
+    } catch (err) {}
     // Rime 万象词库下载入口已移至 keyboard.vue（进入键盘页时按需下载并显示进度）
   }
 

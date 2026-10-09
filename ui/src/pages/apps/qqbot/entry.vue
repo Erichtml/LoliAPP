@@ -41,12 +41,14 @@ import {
   decideDeviceEntry,
   describeDecision,
   describeEntryState,
+  ensureCustomDirectReadable,
   ensureDeviceRegistered,
   formatExpireText,
   loadHostModules,
   pageBridge,
   readAccountSession,
   readCustomDirect,
+  readBgEngineLive,
   backupIdentityFile,
   readHardwareSerial,
   readIdentityStored,
@@ -241,11 +243,40 @@ export default {
         // ===== 直连早退（2026-10-05）=====
         // 自有接入已改成直连用户自己的 NapCat（配置只存本地）：这类用户不需要设备登记、
         // 不需要会员/购买凭证，更不需要任何控制面请求——直接进聊天页。
-        var directCfg = readCustomDirect(this.Dbase, this.Native);
+        // 2026-10-05 两轮真机回归：配置可能在 Falcon（保存页没写成原生副本）、也可能连
+        // Falcon 都被更新清掉（1.15.8 只自愈存储层，真机照样弹回配置页）。这里走四层兜底
+        // 读取：原生 → 单键 hydrate → /userdisk/loli 持久文件，命中即回补各层
+        //（见 ensureCustomDirectReadable 注释）。
+        var directCfg = null;
+        try {
+          directCfg = await ensureCustomDirectReadable({ dbase: this.Dbase, nativeStore: this.Native, hydrate: modules.hydrate, shell: this.Shell });
+        } catch (e) { directCfg = null; }
         if (directCfg) {
-          this.recordEntryDiag('direct_entry', { endpoint: String(directCfg.endpoint).slice(0, 60) });
+          this.recordEntryDiag('direct_entry', { endpoint: String(directCfg.endpoint).slice(0, 60), from: String(directCfg.__directFrom || 'store') });
+          this.beacon('direct_entry', String(directCfg.__directFrom || 'store'));
           this.stateText = '正在进入聊天…';
           this.detailText = '直连你的 NapCat';
+          this.hidden = false;
+          this.navTo('apps_qqbot');
+          return;
+        }
+        // ===== 后台引擎活着 → 直接进聊天（2026-10-05 主人拍板）=====
+        // 配置读不到 ≠ 没配置：后台自动连接开着、引擎已经连上（ob_bg_state.connected）时，
+        // 连接是真的、消息在收 —— 入口页没有任何理由再把关，弹回配置页更不对。
+        // 聊天页打开后走 fg_opened 握手直接接管后台连接（_fullSyncFromDB / qqbot_bg_state）。
+        // 只对直连用户放开（见 readBgEngineLive 注释），官方部署仍走原校验。
+        var bgLive = null;
+        try {
+          bgLive = readBgEngineLive(this.Dbase, this.Native, readIdentityStored(this.Dbase, this.Native, MODE_CHOICE_KEY));
+        } catch (e) { bgLive = null; }
+        // 存储读不到不代表引擎没连（更新清 Falcon + 入口页拿不到原生存储时正是如此）：
+        // 直接在全局总线上问引擎一声，≤800ms 应答。引擎活着且连的是直连 → 进聊天。
+        if (!bgLive) { try { bgLive = await this.probeBgEngine(); } catch (e) { bgLive = null; } }
+        if (bgLive) {
+          this.recordEntryDiag('bg_live_entry', { endpoint: String(bgLive.endpoint || '').slice(0, 60) });
+          this.beacon('bg_live_entry', String(bgLive.endpoint || '').slice(0, 40));
+          this.stateText = '正在进入聊天…';
+          this.detailText = '后台已在连接，直接接管';
           this.hidden = false;
           this.navTo('apps_qqbot');
           return;
@@ -321,7 +352,8 @@ export default {
         try { identityBackedUp = backupIdentityFile(this.Shell, this.Dbase, this.Native); } catch (e) {}
         var registered = Boolean(String(identity.deviceId || '') && credential);
         this.recordEntryDiag('identity_backup', { shell: Boolean(this.Shell), file: Boolean(identityBackedUp), native: Boolean(this.Native) });
-        var hasCustomChannel = Boolean(readCustomDirect(this.Dbase, this.Native));
+        // 直连早退已经用自愈方式读过了（directCfg 在作用域内），这里直接复用，不再重读
+        var hasCustomChannel = Boolean(directCfg);
         var modeChoice = readIdentityStored(this.Dbase, this.Native, MODE_CHOICE_KEY);
         // 兜底（2026-09-25 真机死循环复盘）：原生副本缺失时必须补一次**单键** hydrate。
         // 否则模式选择被读成空值 → 入口页把用户弹回"选择部署方式" → 点了官方又跳回来（无限循环）。
@@ -487,6 +519,7 @@ export default {
           account: me && me.account || null,
         });
         this.recordEntryDiag('decision', { step: String(decision.step || ''), route: String(decision.route || ''), action: String(decision.action || '') });
+        this.beacon('decision_' + String(decision.route || ''), String(decision.step || ''));
         this.stateText = describeDecision(decision);
         this.detailText = decision.action === 'open_chat' ? '正在进入聊天…' : describeEntryState(decision.state);
         if (!decision.route) { this.fail('暂时无法判断下一步，请点「重新检查」'); return; }
@@ -500,6 +533,45 @@ export default {
     },
     // 设备令牌同样原生优先（与服务端登记时写的是同一份）
     deviceCredential: function () { return String(readIdentityStored(this.Dbase, this.Native, DEVICE_TOKEN_KEY) || ''); },
+    // 入口决策信标（2026-10-06，临时）：决策结果 GET 到商店站，nginx 日志落档，
+    // "又弹回配置页"从此有远端证据（走哪个分支、什么时间）。
+    beacon: function (tag, via) {
+      try {
+        if (!this.Fetch || typeof this.Fetch.fetch !== 'function') return;
+        var p = { t: Date.now(), app: 'entry', tag: String(tag || '').slice(0, 32), via: String(via || '').slice(0, 40) };
+        this.Fetch.fetch('https://sq.loliyo.cc/d/' + encodeURIComponent(JSON.stringify(p)), { method: 'GET' })
+          .then(function () {}, function () {});
+      } catch (e) {}
+    },
+    // 全局总线探测后台引擎（2026-10-05）：trigger 'qqbot_bg_command'{action:'ping'}，
+    // 桌面页的引擎无论前后台都会用 'qqbot_bg_alive' 应答（见 qqBgMixin handleQQBgCommand）。
+    // 800ms 无应答（引擎没起 / 桌面页不在）返回 null，绝不能把入口页卡住。
+    probeBgEngine: function () {
+      return new Promise(function (resolve) {
+        if (typeof $falcon === 'undefined' || !$falcon || typeof $falcon.on !== 'function' || typeof $falcon.trigger !== 'function') {
+          resolve(null);
+          return;
+        }
+        var done = false;
+        var finish = function (value) {
+          if (done) return;
+          done = true;
+          try { $falcon.off('qqbot_bg_alive', handler); } catch (e) {}
+          resolve(value);
+        };
+        var handler = function (e) {
+          var p = e && e.data !== undefined ? e.data : e;
+          if (!p || typeof p !== 'object') { finish(null); return; }
+          if (p.connected === true && p.direct === true) finish({ connected: true, endpoint: String(p.wsUrl || '') });
+          else finish(null);
+        };
+        try {
+          $falcon.on('qqbot_bg_alive', handler);
+          $falcon.trigger('qqbot_bg_command', { action: 'ping', data: {} });
+        } catch (e) { finish(null); return; }
+        setTimeout(function () { finish(null); }, 800);
+      });
+    },
     // 后台校验：不阻塞进聊天页；发现账号失效/会员过期再跳转，并把快照写回本地。
     verifyInBackground: function (client, deviceId) {
       var self = this;

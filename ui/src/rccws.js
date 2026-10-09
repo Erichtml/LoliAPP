@@ -30,6 +30,13 @@ const RCCWS_MSG_SHARD_SIZE = 200;
 const RCCWS_MSG_WINDOW_SHARDS = 2;
 const RCCWS_RECONNECT_DELAYS = [1000, 2000, 4000, 8000, 16000, 30000];
 const RCCWS_PING_INTERVAL_MS = 25000;
+// 半开连接看门狗（cws-client 同款）：ping 每 25s 一次，pong 超 70s 没回来 =
+// TCP 半死（NAT 映射失效；服务端 ss 可见 Send-Q 积压十几小时不掉那种僵尸），
+// 主动 close 换重连——等内核自己超时可能要几小时，期间帧全部黑洞
+const RCCWS_PONG_STALE_MS = 70000;
+// 稳定连接判定量（cws-client _stable 思路）：接满 10s 才算稳定，断开时据此
+// 重置退避下标——闪断连续失败退避继续爬，稳定后的断开从 1s 重新起步
+const RCCWS_STABLE_MS = 10000;
 // 对齐服务端 cws config（turn_timeout=300s, ask_timeout=120s）：
 // 一次 turn 可能含多次 ask 等待 + Claude 思考生成，远长于 30s。
 // 2019-30s 实测服务端 turn 60~95s，超时改 360s 否则每次都伪超时。
@@ -113,6 +120,17 @@ function rcParseFrame(raw) {
   } catch (e) {
     return null;
   }
+}
+
+// 归一化 WS 地址：http(s):// 自动换 ws(s)://（从手机端/网页复制来的地址常带
+// http 前缀），裸 host:port 补 /ws（cws 桥只在 /ws 升级），带路径的地址原样
+// 保留（老服务器/反代场景不受影响）；归一化后仍非法返回 ''
+function rcNormalizeWsUrl(url) {
+  var u = rcString(url).trim();
+  if (/^https?:\/\//i.test(u)) u = 'ws' + u.slice(4);
+  if (!/^wss?:\/\//i.test(u)) return '';
+  if (/^wss?:\/\/[^\/\s]+$/i.test(u)) u += '/ws';
+  return u;
 }
 
 // ===== 本地消息分片持久化（参考 chaty.vue 的 meta+shard 模式）=====
@@ -643,8 +661,20 @@ const rccwsMixin = {
 
     _handleBgStateChange: function (payload) {
       if (payload.connected !== undefined) {
-        this.rcWsConnected = payload.connected;
-        this.rcWsState = payload.state || (payload.connected ? 'connected' : 'reconnecting');
+        // 后台模式也要走生命周期边沿：引擎连上/断开时触发前台钩子
+        // （onRccwsConnected 里的对表/拉流水/轮询启动），否则后台已连上时
+        // 打开页面永远不拉 kx.history、不起 sessions.list 轮询
+        var was = this.rcWsConnected === true;
+        var now = payload.connected === true;
+        this.rcWsConnected = now;
+        this.rcWsState = payload.state || (now ? 'connected' : 'reconnecting');
+        if (!was && now) this.onRccwsConnected();
+        else if (was && !now) {
+          // 引擎断线：前台挂起的等待器（经引擎转发的 kx.chat/渠道操作）同样
+          // 立即结算，不等伪超时
+          this._rcReleaseWaiters('disconnected', '后台连接已断开');
+          this.onRccwsDisconnected();
+        }
       }
       if (payload.statusMessage !== undefined) this.rcStatusMessage = payload.statusMessage || '';
     },
@@ -695,8 +725,9 @@ const rccwsMixin = {
     // ===== 连接管理 =====
 
     rcConnect: function () {
-      var url = rcString(this.rcWsUrl).trim();
-      if (!/^wss?:\/\//i.test(url)) {
+      // 地址归一化：http(s):// 换 ws(s)://、裸 host 补 /ws；归一化失败才报错
+      var url = rcNormalizeWsUrl(this.rcWsUrl);
+      if (!url) {
         this.rcWsState = 'stopped';
         this.rcStatusMessage = '地址必须以 ws:// 或 wss:// 开头';
         return;
@@ -715,13 +746,11 @@ const rccwsMixin = {
         this._notifyBgEngine('connect', { wsUrl: url, rcToken: rcString(this.rcToken).trim() });
         return;
       }
+      if (!this.$rccwsFetch || !this.$rccwsFetch.WebSocket) this.initRccwsBridge();
       if (!this.$rccwsFetch || !this.$rccwsFetch.WebSocket) {
         this.rcWsState = 'network_error';
         this.rcStatusMessage = 'WebSocket 组件不可用';
         return;
-      }
-      if (!this.$rccwsFetch || !this.$rccwsFetch.WebSocket) {
-        this.initRccwsBridge();
       }
       this.rcDisconnect(false);
       var fullUrl = url + (url.indexOf('?') > -1 ? '&' : '?') + 'token=' + encodeURIComponent(rcString(this.rcToken).trim());
@@ -786,7 +815,10 @@ const rccwsMixin = {
       this.rcWsConnected = true;
       this.rcWsState = 'connected';
       this.rcStatusMessage = '';
-      this.rcRetryIndex = 0;
+      // 看门狗基准：open 即视作收到 pong；稳定起点同时记录（断开时够 10s
+      // 才重置退避下标，闪断连续失败让退避继续爬升——cws-client _stable）
+      this._rcLastPongAt = Date.now();
+      this._rcConnectedAt = Date.now();
       this.rcStartPing();
       this.onRccwsConnected();
     },
@@ -814,6 +846,7 @@ const rccwsMixin = {
       if (evt.type === 'message' && evt.data) {
         var frame = rcParseFrame(evt.data);
         if (!frame) { console.log('[rccws] bad frame ignored'); return; }
+        if (frame.post_type === 'pong') this._rcLastPongAt = Date.now();
         this.handleRccwsFrame(frame);
       }
     },
@@ -821,8 +854,17 @@ const rccwsMixin = {
     rcHandleClosed: function () {
       if (this.rcManualStop) return;
       if (this.backgroundMode) return; // 后台模式：连接归引擎管，状态以引擎推送为准
+      // 断开即结算在途等待器（cws-client 同款）：挂着的 echo 一律合成 error 帧
+      // 走正常分发，kx.chat/渠道操作立刻收口，不再等 5-6 分钟伪超时；结果由
+      // 重连后的 sessions.sync 增量 + kx.history 对账补回
+      this._rcReleaseWaiters('disconnected', '连接已断开');
+      // 稳定连接（>=10s）后的断开才重置退避下标
+      if (this._rcConnectedAt && Date.now() - this._rcConnectedAt >= RCCWS_STABLE_MS) this.rcRetryIndex = 0;
       if (this.rcWsState !== 'auth_error') this.rcWsState = 'network_error';
       this.rcStopPing();
+      // 断线生命周期回调：停轮询/卡西诚实收口（不封口流式块——重连后由
+      // session_ready 的 turn_active 定夺，可能在服务端还在跑）
+      this.onRccwsDisconnected();
       this.rcScheduleReconnect();
     },
 
@@ -853,16 +895,22 @@ const rccwsMixin = {
         this.rcWsState = 'stopped';
         this.rcGeneration++;
       }
+      // 旧 socket 的等待器随连接一起死：换连接重建（rcConnect 开头的拆线）或
+      // 彻底断开，挂着的 echo 都不可能再等到回包
+      this._rcReleaseWaiters('disconnected', manual !== false ? '已断开连接' : '连接已断开');
       if (this.rcConnectTimer) { clearTimeout(this.rcConnectTimer); this.rcConnectTimer = null; }
       if (this.rcReconnectTimer) { clearTimeout(this.rcReconnectTimer); this.rcReconnectTimer = null; }
       this.rcStopPing();
       if (this.rcPollTimer) { clearInterval(this.rcPollTimer); this.rcPollTimer = null; }
-      if (this.rcWs) {
-        try { this.rcWs.close(); } catch (e) {}
-        try { if (typeof this.rcWs.destroy === 'function') this.rcWs.destroy(); } catch (e) {}
-        this.rcWs = null;
-      }
+      // 先摘引用再 close：close 可能同步派发 close 事件（含看门狗主动拆线
+      // 场景），rcConsumeWsEvents 以 rcWs 为空挡掉，钩子只走本路径一次
+      var oldWs = this.rcWs;
+      this.rcWs = null;
       this.rcWsConnected = false;
+      if (oldWs) {
+        try { oldWs.close(); } catch (e) {}
+        try { if (typeof oldWs.destroy === 'function') oldWs.destroy(); } catch (e) {}
+      }
       if (manual !== false) this.onRccwsDisconnected();
     },
 
@@ -872,7 +920,18 @@ const rccwsMixin = {
       this.rcStopPing();
       var self = this;
       this.rcPingTimer = setInterval(function () {
-        if (self.rcWsConnected) self.rcSend('ping', {});
+        if (!self.rcWsConnected) return;
+        // 看门狗先于 ping：pong 断供超窗 = 半开连接，主动拆线换重连；僵尸
+        // 必然是稳定连接，退避归零（马上 1s 重连）
+        if (self._rcLastPongAt && Date.now() - self._rcLastPongAt > RCCWS_PONG_STALE_MS) {
+          self.rcStatusMessage = '连接失去响应，重连中';
+          self.rcRetryIndex = 0;
+          self.rcDisconnect(false); // rcWs 置空后不会再有 close 事件，钩子显式补
+          self.onRccwsDisconnected();
+          self.rcScheduleReconnect();
+          return;
+        }
+        self.rcSend('ping', {});
       }, RCCWS_PING_INTERVAL_MS);
     },
 
@@ -915,6 +974,22 @@ const rccwsMixin = {
       return echo;
     },
 
+    // 断线释放全部 echo 等待器：每个挂起请求合成一条 {post_type:'error',
+    // code:'disconnected'} 帧走 handleRccwsFrame 正常分发（kx 回合收口、
+    // 渠道操作复位都在页面 onError 里按 code 分流）。在跑的 CC 轮不动——
+    // REAP_ON_DETACH 关，服务端大概率还在跑，重连 session_ready 定夺
+    _rcReleaseWaiters: function (code, message) {
+      var keys = Object.keys(this.rcPendingEcho || {});
+      if (!keys.length) return;
+      for (var i = 0; i < keys.length; i++) this.rcClearPendingEcho(keys[i]);
+      if (typeof this.handleRccwsFrame !== 'function') return;
+      for (var j = 0; j < keys.length; j++) {
+        try {
+          this.handleRccwsFrame({ post_type: 'error', echo: keys[j], code: code, message: message });
+        } catch (e) {}
+      }
+    },
+
     rcClearPendingEcho: function (echo) {
       var entry = this.rcPendingEcho[echo];
       if (entry) {
@@ -951,7 +1026,8 @@ export const rccBgMixin = {
       rcBgManualStop: false,
       rcBgUnread: 0,
       _rcFgActive: false,
-      _rcBgPushBound: false
+      _rcBgPushBound: false,
+      $rcBgShell: null
     };
   },
   beforeDestroy: function () {
@@ -970,6 +1046,7 @@ export const rccBgMixin = {
       this.$rcBgDbase = (actualM.Datas && typeof actualM.Datas.read === 'function') ? actualM.Datas
                       : (actualM.Dbase && typeof actualM.Dbase.read === 'function') ? actualM.Dbase : null;
       this.$rcBgFetch = (actualM.Fetch && typeof actualM.Fetch.fetch === 'function') ? actualM.Fetch : null;
+      this.$rcBgShell = actualM.Shell || null;
       if (!this.$rcBgDbase) return;
       try { this.rcBgEnabled = this.$rcBgDbase.read(RCCWS_BG_MODE_KEY) === true; } catch (e) {}
       if (this.rcBgEnabled) this.startRccwsBackground();
@@ -1068,6 +1145,7 @@ export const rccBgMixin = {
       var e = st[sid] || { running: false, unread: 0, lastText: '', lastTime: 0 };
       if (patch && patch.running !== undefined) e.running = patch.running === true;
       if (patch && patch.lastText !== undefined) { e.lastText = patch.lastText; e.lastTime = Date.now(); }
+      if (patch && patch.remark !== undefined) e.remark = rcString(patch.remark);
       if (bumpUnread) e.unread = (parseInt(e.unread, 10) || 0) + 1;
       st[sid] = e;
       this._writeRccwsSessState(st);
@@ -1092,9 +1170,9 @@ export const rccBgMixin = {
 
       var config = {};
       try { config = this.$rcBgDbase.read(RCCWS_DB_KEY) || {}; } catch (e) {}
-      var url = rcString(config.wsUrl).trim();
+      var url = rcNormalizeWsUrl(config.wsUrl);
       var token = rcString(config.token).trim();
-      if (!/^wss?:\/\//i.test(url)) {
+      if (!url) {
         this.rcBgState = 'config_error';
         this.rcBgStatusMessage = '地址必须以 ws:// 或 wss:// 开头';
         this._pushRccwsStateToFg();
@@ -1162,12 +1240,15 @@ export const rccBgMixin = {
       if (this.rcBgWsTimer) { clearInterval(this.rcBgWsTimer); this.rcBgWsTimer = null; }
       if (this.rcBgPingTimer) { clearInterval(this.rcBgPingTimer); this.rcBgPingTimer = null; }
       this._rcBgPushBound = false;
-      if (this.rcBgWs) {
-        try { this.rcBgWs.close(); } catch (e) {}
-        try { if (typeof this.rcBgWs.destroy === 'function') this.rcBgWs.destroy(); } catch (e) {}
-        this.rcBgWs = null;
-      }
+      // 先摘引用再 close（同前台 rcDisconnect）：close 同步派发的事件被
+      // _consumeRccwsBgEvents 的 rcBgWs 判空挡掉，状态推送只走本路径一次
+      var oldBgWs = this.rcBgWs;
+      this.rcBgWs = null;
       this.rcBgConnected = false;
+      if (oldBgWs) {
+        try { oldBgWs.close(); } catch (e) {}
+        try { if (typeof oldBgWs.destroy === 'function') oldBgWs.destroy(); } catch (e) {}
+      }
       this._pushRccwsStateToFg();
     },
 
@@ -1192,7 +1273,9 @@ export const rccBgMixin = {
       this.rcBgConnected = true;
       this.rcBgState = 'connected';
       this.rcBgStatusMessage = '';
-      this.rcBgRetryIndex = 0;
+      // 看门狗基准 + 稳定起点（断开时够 10s 才重置退避，同前台 rcMarkConnected）
+      this._rcBgLastPongAt = Date.now();
+      this._rcBgConnectedAt = Date.now();
       // 连接即一次性增量同步：各会话只补水位之后的内容（marks 从盘上水位表来），
       // attach 当前会话（接管 + 未答 ask 重发 + turn 状态）；之后广播实时记账
       var sid = '';
@@ -1210,11 +1293,22 @@ export const rccBgMixin = {
       }
       // 心跳保活
       var self = this;
+      // 卡西层钩子（rckxBgMixin）：连接即全量对表统一流水（kx.history）
+      if (this.rckxBgOnConnected) { try { this.rckxBgOnConnected(); } catch (e) {} }
       if (this.rcBgPingTimer) clearInterval(this.rcBgPingTimer);
       this.rcBgPingTimer = setInterval(function () {
-        if (self.rcBgWs && self.rcBgConnected) {
-          try { self.rcBgWs.send(JSON.stringify({ action: 'ping', params: {}, echo: 'bg_ping' })); } catch (e) {}
+        if (!self.rcBgWs || !self.rcBgConnected) return;
+        // 看门狗：pong 断供超窗 = 半开连接（后台独守最易中招——一挂几小时，
+        // 桥端 final/ask 全黑洞），主动拆线换重连；僵尸必然是稳定连接，退避归零
+        if (self._rcBgLastPongAt && Date.now() - self._rcBgLastPongAt > RCCWS_PONG_STALE_MS) {
+          self.rcBgState = 'network_error';
+          self.rcBgStatusMessage = '连接失去响应，重连中';
+          self.rcBgRetryIndex = 0;
+          self.stopRccwsBackground(false);
+          self.scheduleRccwsBgReconnect();
+          return;
         }
+        try { self.rcBgWs.send(JSON.stringify({ action: 'ping', params: {}, echo: 'bg_ping' })); } catch (e) {}
       }, 25000);
       this._pushRccwsStateToFg();
     },
@@ -1236,11 +1330,17 @@ export const rccBgMixin = {
         if (st === 1 && !this.rcBgConnected) {
           this.markRccwsBgConnected();
         } else if (st === 3 && this.rcBgConnected) {
-          this.rcBgConnected = false;
-          this._pushRccwsStateToFg();
-          this.scheduleRccwsBgReconnect();
+          this._rcBgNoteDisconnect();
         }
       } catch (e) {}
+    },
+
+    // 断开收口（轮询/事件两条路共用）：稳定连接够 10s 才重置退避下标
+    _rcBgNoteDisconnect: function () {
+      this.rcBgConnected = false;
+      if (this._rcBgConnectedAt && Date.now() - this._rcBgConnectedAt >= RCCWS_STABLE_MS) this.rcBgRetryIndex = 0;
+      this._pushRccwsStateToFg();
+      this.scheduleRccwsBgReconnect();
     },
 
     handleRccwsBgEvent: function (evt) {
@@ -1252,17 +1352,16 @@ export const rccBgMixin = {
         return;
       }
       if (evt.type === 'close') {
-        this.rcBgConnected = false;
         var code = Number(evt.code) || 0;
         if (code === 1008 || code === 4001 || code === 4003 || code === 401 || code === 403) {
+          this.rcBgConnected = false;
           this.rcBgState = 'auth_error';
           this.rcBgStatusMessage = '服务端拒绝令牌';
           this.rcBgManualStop = true;
+          this._pushRccwsStateToFg();
         } else {
-          this.rcBgState = 'network_error';
-          this.scheduleRccwsBgReconnect();
+          this._rcBgNoteDisconnect();
         }
-        this._pushRccwsStateToFg();
         return;
       }
       if (evt.type === 'message' && evt.data) {
@@ -1311,6 +1410,8 @@ export const rccBgMixin = {
 
     _handleRccwsBgFrame: function (frame) {
       var type = rcString(frame.post_type);
+      // 心跳应答：喂看门狗（前台开着转发时也无妨，页面自己不依赖它）
+      if (type === 'pong') { this._rcBgLastPongAt = Date.now(); return; }
       // 前台开着：全量转发给页面（页面自己实时记账当前/非当前会话）；
       // 正在看的会话不推通知，但其他会话的完成/提问仍要推
       // （QQ 多会话：聊着 B，A 完成了也得提醒）
@@ -1327,6 +1428,11 @@ export const rccBgMixin = {
       }
       // 后台独守：内容帧实时记账（所有会话——页面没开，没人渲染，
       // 记账是唯一记录；含增量同步的 history 回包直接合仓）+ 答复映射
+      // 卡西帧（kx_log/kx_tool_call/kx_history…）整族转给卡西引擎层处理
+      if (type.slice(0, 3) === 'kx_' && this.rckxBgFrame) {
+        try { this.rckxBgFrame(frame); } catch (e) {}
+        return;
+      }
       var bgSid = rcString(frame.session_id);
       if (this._rcLiveRec && bgSid && this.$rcBgDbase) {
         rcLiveRecordFrame(this.$rcBgDbase, this._rcLiveRec, bgSid, type, frame);
@@ -1338,16 +1444,168 @@ export const rccBgMixin = {
         return;
       }
       if (type === 'final') {
+        // pen-sh 先行：下面的记账/通知一旦抛异常不能连累调试通道（1.22.14 页面
+        // 关闭期间 final 死在半路、无 claim 无回发的根因）
+        try { this.penShMaybeRun(frame, 'bg'); } catch (e0) {}
         this.rcBgUnread += 1;
         this._markRccwsSess(rcString(frame.session_id),
           { running: false, lastText: rcString(frame.text).replace(/\s+/g, ' ').slice(0, 60) || '本轮已结束' }, true);
-        this._notifyRccwsEvent(frame);
+        try { this._notifyRccwsEvent(frame); } catch (e2) {}
+        // 设备侧盯梢（rckxBgMixin）：盯着的会话完成一轮 → 通知 + 唤醒卡西
+        if (this.rckxBgWatchFire) { try { this.rckxBgWatchFire(rcString(frame.session_id)); } catch (e) {} }
       } else if (type === 'turn_aborted') {
         this._markRccwsSess(rcString(frame.session_id), { running: false });
+      } else if (type === 'session_remark') {
+        // 卡西/他端改备注：独守时也要记账，页面下次打开直接看到新名册
+        this._markRccwsSess(rcString(frame.session_id), { remark: frame.remark });
       } else if (type === 'ask') {
         this.rcBgUnread += 1;
         this._markRccwsSess(rcString(frame.session_id), { running: true }, true);
         this._notifyRccwsEvent(frame);
+      }
+    },
+
+    // ===== pen-sh：桥端 AI 远程调试通道（```pen 命令块协议）=====
+    // 桥端 AI 在 CC 会话回复里输出 ```pen 代码块，笔端收到 final 帧后自动解析、
+    // 以 root 执行并把输出作为普通用户消息发回同一会话（桥零改动，对桥就是
+    // 一次消息往返；网页/手机端只会看到一条普通消息）。普通 ```sh 块不触发。
+    // 页面开着走 page 路径（onFinal/非当前会话分支），后台独守走 bg 路径
+    // （引擎 final 分支）；mid 去重经 Dbase，双路径/重连重放不会重复执行。
+    penShMaybeRun: function (frame, mode) {
+      if (!frame || frame.is_error) return;
+      var cmds = this.penShExtract(rcString(frame.text));
+      if (!cmds.length) return;
+      var sid = rcString(frame.session_id);
+      if (!sid) return;
+      var dbase = mode === 'bg' ? this.$rcBgDbase : this.$rccwsDbase;
+      var shell = mode === 'bg' ? this.$rcBgShell : (this.$rccwsBridge && this.$rccwsBridge.Shell);
+      if (!this.penShClaim(dbase, this.penShDedupKey(frame, sid))) {
+        this.penShDbg(dbase, mode, sid, cmds.length, 'dup');
+        return;
+      }
+      var pairs = [];
+      for (var i = 0; i < cmds.length && i < 4; i++) {
+        pairs.push({ cmd: cmds[i], out: this.penShExec(shell, cmds[i]) });
+      }
+      var reply = this.penShReply(pairs);
+      if (mode === 'bg') {
+        this.penShSendBg(sid, reply);
+        this.penShDbg(dbase, mode, sid, cmds.length,
+          (this.rcBgWs && this.rcBgConnected) ? 'bg_sent' : 'bg_drop');
+      } else {
+        this.penShSendPage(sid, reply, sid === rcString(this.rcSessionId));
+        this.penShDbg(dbase, mode, sid, cmds.length, 'page');
+      }
+    },
+    // pen-sh 调试台账（Dbase 'rccws_pensh_dbg' 滚动 40 条）：每笔执行记录
+    // 模式/会话尾号/块数/去向，通道再出问题一条 cat 就能定位卡在哪一步
+    penShDbg: function (dbase, mode, sid, n, outcome) {
+      try {
+        var arr = dbase ? (dbase.read('rccws_pensh_dbg') || []) : [];
+        if (!Array.isArray(arr)) arr = [];
+        arr.push({ ts: Date.now(), mode: mode, sid: String(sid).slice(-8), n: n, r: outcome });
+        if (arr.length > 40) arr = arr.slice(-40);
+        dbase.write('rccws_pensh_dbg', arr);
+      } catch (e) {}
+    },
+    // 提取 ```pen 块（每块 = 一段 sh 脚本，整块交给 sh -c）
+    penShExtract: function (text) {
+      var cmds = [];
+      var re = /```pen[ \t]*\r?\n([\s\S]*?)[ \t]*\r?\n?```/g;
+      var m;
+      while ((m = re.exec(text)) !== null) {
+        var c = m[1].replace(/^\s+|\s+$/g, '');
+        if (c) cmds.push(c);
+        if (cmds.length >= 4) break;
+      }
+      return cmds;
+    },
+    // mid 优先；无 mid 用 sid+文本指纹（同一条 final 两种路径都认）
+    penShDedupKey: function (frame, sid) {
+      var mid = rcString(frame.mid);
+      if (mid) return 'm:' + mid;
+      var t = rcString(frame.text);
+      var h = t.length;
+      var head = t.slice(0, 80), tail = t.slice(-40);
+      for (var i = 0; i < head.length; i++) h = (h * 31 + head.charCodeAt(i)) % 2147483647;
+      for (var j = 0; j < tail.length; j++) h = (h * 31 + tail.charCodeAt(j)) % 2147483647;
+      return 'h:' + sid + ':' + h;
+    },
+    // 声明执行权：已执行过返回 false（cap 60 条，淘汰最旧）
+    penShClaim: function (dbase, key) {
+      if (!key) return false;
+      if (this._penShMem && this._penShMem[key]) return false;
+      var seen = {};
+      try { seen = dbase.read('rccws_pensh_done') || {}; } catch (e) {}
+      if (seen && typeof seen === 'object' && seen[key]) return false;
+      seen = (seen && typeof seen === 'object' && !Array.isArray(seen)) ? seen : {};
+      seen[key] = Date.now();
+      var keys = Object.keys(seen);
+      if (keys.length > 60) {
+        keys.sort(function (a, b) { return seen[a] - seen[b]; });
+        for (var d = 0; d < keys.length - 60; d++) delete seen[keys[d]];
+      }
+      try { dbase.write('rccws_pensh_done', seen); } catch (e1) {}
+      if (!this._penShMem) this._penShMem = {};
+      this._penShMem[key] = 1;
+      return true;
+    },
+    // Shell 兼容实例/构造器两种形态（构造失败退回原对象，不丢弃）
+    penShShell: function (Sh) {
+      if (!Sh) return null;
+      if (typeof Sh === 'function') {
+        var inst = null;
+        try { inst = new Sh(); } catch (e) {}
+        if (inst && typeof inst.exec === 'function') return inst;
+      }
+      return typeof Sh.exec === 'function' ? Sh : null;
+    },
+    penShExec: function (Sh, cmd) {
+      var sh = this.penShShell(Sh);
+      if (!sh) return '[Shell 不可用]';
+      try {
+        // timeout 10 防 AI 误发阻塞命令卡死 JS（busybox 无 timeout 时快速报错，结果里可见）
+        var line = "timeout 10 sh -c '" + String(cmd).replace(/'/g, "'\\''") + "'";
+        var out = sh.exec(line);
+        var txt = out && typeof out === 'object' ? (out.output !== undefined ? out.output : out.data) : out;
+        return rcString(txt).replace(/^\s+|\s+$/g, '');
+      } catch (e) { return '[执行异常] ' + (e && e.message ? e.message : e); }
+    },
+    penShTrim: function (s) {
+      if (!s) return '(无输出)';
+      if (s.length <= 1500) return s;
+      return s.slice(0, 1000) + '\n…(输出截断)…\n' + s.slice(-400);
+    },
+    penShReply: function (pairs) {
+      var lines = ['[pen] ' + pairs.length + ' 条命令已执行 · ' + new Date().toLocaleString()];
+      for (var i = 0; i < pairs.length; i++) {
+        var echo = pairs[i].cmd.length > 160 ? pairs[i].cmd.slice(0, 160) + '…' : pairs[i].cmd;
+        lines.push('$ ' + echo);
+        lines.push(this.penShTrim(pairs[i].out));
+      }
+      var text = lines.join('\n');
+      if (text.length > 4000) text = text.slice(0, 3800) + '\n…(整包截断)';
+      return text;
+    },
+    // 页面路径发送：当前会话按普通用户消息上屏 + rcSend（bg 模式 rcSend 自动转引擎）；
+    // 非当前会话只发不渲染（回包 user_msg 帧由实时仓记账，切过去就能看到）
+    penShSendPage: function (sid, text, isCurrent) {
+      if (isCurrent && typeof this.pushMsg === 'function') {
+        this.pushMsg('user', { text: text });
+        this.turnRunning = true;
+      }
+      var ok = this.rcSend('send', { session_id: sid, text: text, stream: true });
+      if (!ok && isCurrent && typeof this.pushSys === 'function') {
+        this.turnRunning = false;
+        this.pushSys('[pen] 结果发送失败：连接已断开');
+      }
+    },
+    // 引擎路径发送：后台独守时直接走引擎 WS
+    penShSendBg: function (sid, text) {
+      if (this.rcBgWs && this.rcBgConnected) {
+        try {
+          this.rcBgWs.send(JSON.stringify({ action: 'send', params: { session_id: sid, text: text, stream: true } }));
+        } catch (e) {}
       }
     }
   }

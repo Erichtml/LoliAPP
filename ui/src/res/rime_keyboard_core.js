@@ -18,7 +18,9 @@
     highlightedIndex: Number(source.highlightedIndex === undefined ? -1 : source.highlightedIndex),
     commit: source.commit === undefined || source.commit === null ? '' : String(source.commit),
     schema: String(source.schema || ''),
-    errorCategory: String(source.errorCategory || '')
+    errorCategory: String(source.errorCategory || ''),
+    kc: source.kc === undefined || source.kc === null ? -1 : Number(source.kc),
+    partial: source.partial === 1 || source.partial === true
   };
 }
 

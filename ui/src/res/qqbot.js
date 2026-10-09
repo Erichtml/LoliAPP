@@ -1177,9 +1177,14 @@ export const qqbotMixin = {
     saveSettings: function () {
       if (!this.$qqDbase) return;
       try {
+        // direct 标记必须带着旧值续写（2026-10-05）：入口页判断"后台引擎连的是不是
+        // 直连"全靠它，这里一洗掉，下次进笔上QQ 就认不出直连用户了。
+        var prev = null;
+        try { prev = this.$qqDbase.read('ob_ws_config') || null; } catch (e) {}
         this.$qqDbase.write('ob_ws_config', {
           wsUrl: this.wsUrl, wsToken: this.wsToken,
-          selfId: this.selfId, selfNick: this.selfNick
+          selfId: this.selfId, selfNick: this.selfNick,
+          direct: this._isDirectConnection === true || (prev && prev.direct === true) || false
         });
       } catch (e) {}
     },
@@ -1243,8 +1248,11 @@ export const qqbotMixin = {
       try {
         var bgState = readStored(this.$qqDbase, 'ob_bg_state') || readStored(this.$qqDbase, 'qqbot_bg_state');
         if (bgState) {
-          this.wsConnected = bgState.connected || false;
-          this.wsState = bgState.state || (this.wsConnected ? 'connected' : 'idle');
+          // 直连用户前台自持连接，不被引擎的落盘状态覆盖（同 _handleBgStateChange）
+          if (this._isDirectConnection !== true) {
+            this.wsConnected = bgState.connected || false;
+            this.wsState = bgState.state || (this.wsConnected ? 'connected' : 'idle');
+          }
           this.selfNick = bgState.nick || this.selfNick;
         }
 
@@ -1295,9 +1303,8 @@ export const qqbotMixin = {
           }
         }
 
-        if (!isDup) {
-          msgArray.push(msg);
-        }
+        if (isDup) return;
+        msgArray.push(msg);
 
         this.touchChat(chatType, chatId, chatName, msg.text, msg.time, msg.isSelf);
 
@@ -1383,7 +1390,11 @@ export const qqbotMixin = {
     },
 
     _handleBgStateChange: function (payload) {
-      if (payload.connected !== undefined) {
+      // 直连（2026-10-05）：前台有自己的连接，横幅状态只反映自己的 socket。
+      // 引擎可能因原生存储里的旧配置自己抖动重连，若放它覆盖前台状态，
+      // 表现就是"时连时断"（实际前台连接一直是好的）。
+      var directOwn = this._isDirectConnection === true;
+      if (!directOwn && payload.connected !== undefined) {
         this.wsConnected = payload.connected;
         this.wsState = payload.state || (payload.connected ? 'connected' : (this.wsManualStop ? 'stopped' : 'reconnecting'));
       }
@@ -1955,7 +1966,19 @@ export const qqbotMixin = {
       }
       this.wsUrl = normalizedUrl;
       this.saveSettings();
-      if (this.backgroundMode) {
+      // 直连·引擎配置同步（2026-10-05）：引擎读的是原生存储里的 ob_ws_config，
+      // 可能还停着旧地址/旧 token（引擎 403 循环 = 横幅"时连时断"的来源之一）。
+      // 每次页面打开把自己的现行配置推给引擎一次，让它对齐后重连。只推一次，
+      // 不跟着前台的重试循环反复触发。
+      if (this._isDirectConnection === true && !this._directEngineSynced) {
+        this._directEngineSynced = true;
+        this._notifyBgEngine('connect', { wsUrl: this.wsUrl, wsToken: this.wsToken });
+      }
+      // 直连（2026-10-05）：直连用户前台**自己持连接**。"后台引擎转发"那套是给官方
+      // relay 设计的（前台哑终端 + 跨页事件转发），引擎只回传少数几个前缀的回包，
+      // 发消息的 send_N 回执根本到不了前台；直连 NapCat 也没有 relay 的游标/推送规则。
+      // 直连时引擎照常跑（桌面推送靠它），前台消息双通道按 msgId 去重。
+      if (this.backgroundMode && this._isDirectConnection !== true) {
         this.wsState = 'connecting';
         this._notifyBgEngine('connect', {
           wsUrl: this.wsUrl,
@@ -2046,7 +2069,7 @@ export const qqbotMixin = {
       }
       if (this.wsConnectTimer) { clearTimeout(this.wsConnectTimer); this.wsConnectTimer = null; }
       if (this.wsReconnectTimer) { clearTimeout(this.wsReconnectTimer); this.wsReconnectTimer = null; }
-      if (this.backgroundMode) {
+      if (this.backgroundMode && this._isDirectConnection !== true) {
         this._notifyBgEngine('disconnect', {});
         return;
       }
@@ -2081,7 +2104,9 @@ export const qqbotMixin = {
     },
 
     scheduleWSReconnect: function () {
-      if (this.wsManualStop || this.backgroundMode || !this.wsUrl || this.wsReconnectTimer) return;
+      // 直连用户前台自持连接：断线必须照常重连（backgroundMode 的拦截是给
+      // "前台哑终端 + 引擎转发"模式用的，直连套用会把连接变成"断了就死"）。
+      if (this.wsManualStop || (this.backgroundMode && this._isDirectConnection !== true) || !this.wsUrl || this.wsReconnectTimer) return;
       var delays = [1000, 2000, 5000, 10000, 30000];
       var delay = delays[Math.min(this.wsRetryIndex, delays.length - 1)];
       this.wsRetryIndex += 1;
@@ -2151,10 +2176,40 @@ export const qqbotMixin = {
       }
     },
 
+    // 直连诊断信标（2026-10-06，临时）：把前台连接的每个关键事件 GET 到自有商店站，
+    // nginx 访问日志即落档（无需后端）。真机侧"时连时断"这类问题从此有客观时间线，
+    // 不用再隔空推断。只对直连用户生效，2s 节流，fire-and-forget 绝不影响主流程。
+    _directDiagBeacon: function (stage, errorCategory, startedAt) {
+      try {
+        if (this._isDirectConnection !== true) return;
+        if (!this.$qqFetch || typeof this.$qqFetch.fetch !== 'function') return;
+        // 按 stage 分开节流（各 2s）：connect→connected 常在 2s 内连发，
+        // 全局节流会把最关键的"连上了"事件吞掉。
+        var stageKey = String(stage || '').slice(0, 24);
+        var now = Date.now();
+        if (!this._diagBeaconAtMap) this._diagBeaconAtMap = {};
+        if (this._diagBeaconAtMap[stageKey] && now - this._diagBeaconAtMap[stageKey] < 2000) return;
+        this._diagBeaconAtMap[stageKey] = now;
+        var payload = {
+          t: now, stage: String(stage || '').slice(0, 24),
+          st: String(this.wsState || '').slice(0, 16), wc: this.wsConnected === true,
+          err: String(errorCategory || '').slice(0, 16),
+          rty: Math.max(0, Number(this.wsRetryIndex) || 0),
+          ms: startedAt ? Math.max(0, now - Number(startedAt)) : 0
+        };
+        var self = this;
+        try {
+          this.$qqFetch.fetch('https://sq.loliyo.cc/d/' + encodeURIComponent(JSON.stringify(payload)), { method: 'GET' })
+            .then(function () {}, function () {});
+        } catch (e) {}
+      } catch (e) {}
+    },
+
     recordQQConnection: function (stage, errorCategory, startedAt) {
       // 连接记录先入内存缓冲，3s 后批量落盘一次。
       // 避免 WebSocket 重连风暴时每个 connect/timeout/reconnect 事件都触发
       // dbase 整表读+写（大 JSON 序列化会抢占 JS 线程、加剧系统负载）。
+      this._directDiagBeacon(stage, errorCategory, startedAt);
       if (!this.$qqDbase) return;
       try {
         if (!Array.isArray(this._qqConnPending)) this._qqConnPending = [];
@@ -2195,7 +2250,10 @@ export const qqbotMixin = {
     },
 
     wsSend: function (obj) {
-      if (this.backgroundMode) {
+      // 直连（2026-10-05）：直连用户前台有自己的 WS，发送走自己的连接。
+      // 经引擎转发的话回包（e_login / send_N）到引擎就被丢弃——前台拿不到
+      // 自己的账号信息、发出的消息永远停在"发送中"。
+      if (this.backgroundMode && this._isDirectConnection !== true) {
         this._notifyBgEngine('ws_send', obj);
         return;
       }
@@ -2207,7 +2265,7 @@ export const qqbotMixin = {
     // 不走 wsConnected 判定的发送口：device_ready 这类帧到达时本地可能还没标记已连接，
     // 但链路实际可用（游标补拉必须能在此刻发出去）。
     wsSendRaw: function (obj) {
-      if (this.backgroundMode) { this._notifyBgEngine('ws_send', obj); return true; }
+      if (this.backgroundMode && this._isDirectConnection !== true) { this._notifyBgEngine('ws_send', obj); return true; }
       if (!this.ws || typeof this.ws.send !== 'function') return false;
       try { this.ws.send(JSON.stringify(obj)); return true; } catch (e) { return false; }
     },
@@ -2246,7 +2304,7 @@ export const qqbotMixin = {
     },
 
     refreshData: function () {
-      if (this.backgroundMode) {
+      if (this.backgroundMode && this._isDirectConnection !== true) {
         this._fullSyncFromDB();
         this._notifyBgEngine('refresh', {});
         return;
@@ -3591,6 +3649,15 @@ export const qqbotMixin = {
       };
 
       var msgArray = this.getMessagesArray(chatType, chatId);
+      // 双通道去重（2026-10-05 直连）：前台自有 WS 与后台引擎推送可能交付同一条
+      // 消息。processedMsgIds 只认识走本函数的，引擎推送插入的不在册 —— 补一次
+      // 会话尾部 msgId 复核（与 _handleBgPush 的去重对称）。
+      if (msgId !== undefined && msgId !== null) {
+        var dupTailKey = String(msgId);
+        for (var dt = msgArray.length - 1; dt >= Math.max(0, msgArray.length - 50); dt--) {
+          if (msgArray[dt] && msgArray[dt].msgId === dupTailKey) return;
+        }
+      }
       msgArray.push(msgObj);
       this._seenKeysFor(chatType + '_' + chatId, msgArray)[time + '|' + senderId + '|' + textPreview] = true;
 
@@ -5575,6 +5642,20 @@ export const qqBgMixin = {
       } else if (payload.action === 'fg_closed') {
         this._qqFgActive = false;
         this._resetQQBgLoopTimers();
+      } else if (payload.action === 'ping') {
+        // 入口页探测（2026-10-05）：更新装完 Falcon 存储被清、入口页又可能拿不到
+        // 原生存储 —— 本地各层都可能读不到配置，但**引擎活着且连着**就是配置有效的
+        // 活证据。无论前台是否激活都应答，把连接状态与直连标记一并带回。
+        var pingCfg = {};
+        try { pingCfg = (this.$qqBgDbase && this.$qqBgDbase.read('ob_ws_config')) || {}; } catch (e) {}
+        if (typeof $falcon !== 'undefined') {
+          $falcon.trigger('qqbot_bg_alive', {
+            connected: this.qqBgConnected === true,
+            state: String(this.qqBgState || ''),
+            wsUrl: String(pingCfg.wsUrl || ''),
+            direct: pingCfg.direct === true
+          });
+        }
       } else if (payload.action === 'connect') {
         this.qqBgEnabled = true;
         if (this.$qqBgDbase) {

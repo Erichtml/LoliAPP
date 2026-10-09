@@ -90,7 +90,8 @@
 
     <!-- 大图预览遮罩 -->
     <div v-if="previewImg" class="overlay">
-      <div class="preview-area" :style="previewViewportStyle" @click="closePreview" @tap="closePreview">
+      <div class="preview-area" :style="previewViewportStyle" @click="closePreview" @tap="closePreview"
+           @touchstart="onPreviewTouchStart" @touchmove="onPreviewTouchMove" @touchend="onPreviewTouchEnd" @touchcancel="onPreviewTouchEnd">
         <scroller
           class="preview-v-scroll"
           scroll-direction="vertical"
@@ -98,8 +99,10 @@
           :style="previewVScrollerStyle"
           @click="eatEvent"
           @tap="eatEvent"
+          @touchstart="onPreviewTouchStart" @touchmove="onPreviewTouchMove" @touchend="onPreviewTouchEnd" @touchcancel="onPreviewTouchEnd"
         >
-          <div class="preview-canvas" :style="previewCanvasStyle" @click="eatEvent" @tap="eatEvent">
+          <div class="preview-canvas" :style="previewCanvasStyle" @click="eatEvent" @tap="eatEvent"
+               @touchstart="onPreviewTouchStart" @touchmove="onPreviewTouchMove" @touchend="onPreviewTouchEnd" @touchcancel="onPreviewTouchEnd">
             <image
               class="preview"
               :style="previewImageStyle"
@@ -157,7 +160,7 @@ const DEFAULT_SCREEN_WIDTH = 960;
 const DEFAULT_SCREEN_HEIGHT = 266;
 const PREVIEW_SCALE_STEP = 0.5;
 const PREVIEW_SCALE_MIN = 1;
-const PREVIEW_SCALE_MAX = 3;
+const PREVIEW_SCALE_MAX = 4;
 const SELECTION_SOURCES = ['apps_chats', 'apps_chaty', 'apps_qqbot', 'apps_assis', 'tools_settings', 'apps_timetable'];
 
 export default {
@@ -512,6 +515,8 @@ export default {
       }
       this.updateScreenSize();
       this.previewScale = PREVIEW_SCALE_MIN;
+      this._pinch = null;
+      this._pinchSuppressUntil = 0;
       this.previewImg = item;
     },
 
@@ -590,11 +595,78 @@ export default {
     },
 
     closePreview() {
+      // 双指缩放抬起后残留的 click/tap 不应触发关闭
+      if (this._pinchSuppressUntil && Date.now() < this._pinchSuppressUntil) return;
       this.previewScale = PREVIEW_SCALE_MIN;
       this.previewImg = null;
     },
 
     eatEvent() {},
+
+    // ===== 双指缩放（硬件/运行时若只报单点触摸则自动退化为不生效，按钮缩放仍可用） =====
+    getTouchPoints(event) {
+      const data = (event && event.data) || event || {};
+      const touches = data.touches || data.changedTouches ||
+        (event && event.touches) || (event && event.changedTouches);
+      return touches && touches.length ? touches : null;
+    },
+
+    readTouchPoint(t) {
+      const x = Number(t.x == null ? t.pageX : t.x);
+      const y = Number(t.y == null ? t.pageY : t.y);
+      return { x: Number.isFinite(x) ? x : 0, y: Number.isFinite(y) ? y : 0 };
+    },
+
+    touchDistance(touches) {
+      const a = this.readTouchPoint(touches[0]);
+      const b = this.readTouchPoint(touches[1]);
+      const dx = a.x - b.x;
+      const dy = a.y - b.y;
+      return Math.sqrt(dx * dx + dy * dy);
+    },
+
+    onPreviewTouchStart(event) {
+      const touches = this.getTouchPoints(event);
+      if (touches && touches.length >= 2) {
+        const dist = this.touchDistance(touches);
+        if (dist > 0) {
+          // 非响应式：捏合状态全程不进 data，避免每次 touchmove 整页重渲染
+          this._pinch = {
+            startDist: dist,
+            startScale: this.previewScale,
+            lastApplied: this.previewScale,
+          };
+          this._pinchSuppressUntil = Date.now() + 600;
+        }
+      }
+    },
+
+    onPreviewTouchMove(event) {
+      if (!this._pinch) return;
+      const touches = this.getTouchPoints(event);
+      if (!touches || touches.length < 2) return;
+      const dist = this.touchDistance(touches);
+      if (dist <= 0 || !this._pinch.startDist) return;
+      let scale = this._pinch.startScale * dist / this._pinch.startDist;
+      scale = Math.max(PREVIEW_SCALE_MIN, Math.min(scale, PREVIEW_SCALE_MAX));
+      // 节流：变化超过 0.03 才写响应式 previewScale
+      if (Math.abs(scale - this._pinch.lastApplied) >= 0.03) {
+        this._pinch.lastApplied = scale;
+        this.previewScale = Math.round(scale * 100) / 100;
+      }
+      this._pinchSuppressUntil = Date.now() + 600;
+    },
+
+    onPreviewTouchEnd(event) {
+      if (!this._pinch) return;
+      // touches = 仍按在屏上的手指；不足两根则结束捏合
+      const data = (event && event.data) || event || {};
+      const remain = data.touches || (event && event.touches);
+      if (!remain || remain.length < 2) {
+        this._pinch = null;
+        this._pinchSuppressUntil = Date.now() + 600;
+      }
+    },
 
     zoomIn() {
       this.previewScale = Math.min(this.previewScale + PREVIEW_SCALE_STEP, PREVIEW_SCALE_MAX);

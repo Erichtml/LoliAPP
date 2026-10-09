@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <condition_variable>
 #include <cstdio>
@@ -33,12 +34,19 @@ namespace {
 constexpr const char* kDataVersion = "wanxiang-pure-17.2.5+loli.1";
 constexpr const char* kFullSchema = "loli_wanxiang_pure";
 constexpr const char* kT9Schema = "loli_wanxiang_t9";
+// 按键合批上限与单批时间预算：T9 单键全量切分在弱 ARM 上可达数百毫秒，
+// 无界合批会把 Rime 串行锁连续占用秒级，拖死 JS 线程的一切同步调用。
+constexpr size_t kKeyBatchLimit = 8;
+constexpr int kKeyBatchBudgetMs = 180;
 
 enum class EngineState { Idle, Starting, Ready, Error };
 
 struct SessionRecord {
     RimeSessionId nativeId = 0;
     std::string schema;
+    // 该会话累计已执行的 process_key 次数（含未处理的键）：随终态 dump 以
+    // "kc" 下发，前端用它对账乐观显示——kc == 前端提交数即这帧已追平
+    unsigned long long keys = 0;
 };
 
 std::string stateName(EngineState state) {
@@ -149,8 +157,9 @@ public:
     }
 
     EngineState State() const {
-        std::lock_guard<std::mutex> lock(mutex_);
-        return state_;
+        // atomic 读，绝不碰 mutex_：starting 期的状态轮询若等锁，会被
+        // worker 的重切分临界区一起拖住。
+        return state_.load(std::memory_order_acquire);
     }
 
     std::string ErrorCategory() const {
@@ -319,7 +328,7 @@ public:
         return true;
     }
 
-    void ReleaseAll() {
+    void ReleaseAll(bool keepCallback) {
         cancelRequested_.store(true);
         std::thread joiner;
         {
@@ -327,6 +336,22 @@ public:
             if (worker_.joinable()) joiner = std::move(worker_);
         }
         if (joiner.joinable()) joiner.join();
+        // 先停异步 worker 并回收线程：它消化最后一个 job 需要拿 mutex_，
+        // join 必须发生在任何 mutex_ 临界区之外（等待上限 = 单 job 耗时，
+        // 按键 job 的时间预算保证有界）。
+        stopWorker_.store(true);
+        jobCv_.notify_all();
+        if (asyncWorker_.joinable()) asyncWorker_.join();
+        workerRunning_.store(false);
+        {
+            std::lock_guard<std::mutex> l(jobMutex_);
+            jobs_.clear();
+        }
+        {
+            std::lock_guard<std::mutex> l(pushMutex_);
+            pendingStates_.clear();
+            pushScheduled_ = false;
+        }
         std::lock_guard<std::mutex> lock(mutex_);
         if (api_) {
             for (const auto& pair : sessions_) api_->destroy_session(pair.second.nativeId);
@@ -339,25 +364,23 @@ public:
         }
         state_ = EngineState::Idle;
         errorCategory_.clear();
-        // 停异步 worker 并释放回调（async worker 为 detached，置标志让其尽快退出）
-        stopWorker_.store(true);
-        jobCv_.notify_all();
-        {
+        if (!keepCallback) {
+            // 仅模块卸载时释放 JS 回调。引擎 reload（词库更新）必须保留：
+            // 键盘页的回调注册是一次性的，这里清掉后没人重注册，异步通道
+            // 永久失效，键盘退化成同步逐键模式——T9 每键全量切分直接卡死
+            // JS 线程（九键死机的实锤根因之一）。
             std::lock_guard<std::mutex> lock(cbMutex_);
             if (stateCbCtx_ && !JS_IsUndefined(stateCbFunc_))
                 JS_FreeValue(stateCbCtx_, stateCbFunc_);
             stateCbCtx_ = nullptr;
             stateCbFunc_ = JS_UNDEFINED;
             asyncMode_.store(false, std::memory_order_release);
-        }
-        {
-            std::lock_guard<std::mutex> l(jobMutex_);
-            jobs_.clear();
-        }
-        {
-            std::lock_guard<std::mutex> l(pushMutex_);
-            pendingStates_.clear();
-            pushScheduled_ = false;
+        } else {
+            // reload：回调还在（asyncMode 仍开）就必须把 worker 重新拉起，
+            // 否则 SubmitKey 继续入队却无人消费——按键石沉大海。
+            std::lock_guard<std::mutex> lock(cbMutex_);
+            if (stateCbCtx_ && !JS_IsUndefined(stateCbFunc_))
+                StartAsyncWorkerLocked();
         }
     }
 
@@ -679,10 +702,13 @@ private:
 
     void StartAsyncWorkerLocked() {
         if (workerRunning_.load()) return;
+        // 旧 worker 置 stop 后到真正退出之间存在窗口：此时 workerRunning_
+        // 仍为 true，跳过启动，旧线程随即退出，队列从此无人消费——所有
+        // 按键投递石沉大海、键盘永久无响应的元凶。先 join 回收旧线程再启新。
+        if (asyncWorker_.joinable()) asyncWorker_.join();
         stopWorker_.store(false);
         workerRunning_.store(true);
-        std::thread t([this]() { WorkerLoop(); });
-        t.detach();
+        asyncWorker_ = std::thread([this]() { WorkerLoop(); });
     }
 
     static std::string JsonEscape(const std::string& s) {
@@ -743,13 +769,14 @@ private:
             }
             // 合批：快速连按时队列会堆积同会话的多个按键任务。逐键顺序执行
             // （终态与逐键处理完全一致），但把 N 次的 get_context+JSON 序列化
-            // +前端重渲染合并成 1 次，消除打字回显的排队滞后。上限 16 键
-            // 防止单批过长放大延迟，剩余留给下一轮。
+            // +前端重渲染合并成 1 次，消除打字回显的排队滞后。上限与时间预算
+            // 双保险（kKeyBatchLimit/kKeyBatchBudgetMs）：断批后剩余键保序
+            // 插回队首下一轮继续，锁占用被钉死在单键耗时级别。
             std::vector<AsyncJob> keyBatch;
             if (job.kind == 0) {
                 keyBatch.push_back(std::move(job));
                 std::lock_guard<std::mutex> lock(jobMutex_);
-                for (auto iter = jobs_.begin(); iter != jobs_.end() && keyBatch.size() < 16;) {
+                for (auto iter = jobs_.begin(); iter != jobs_.end() && keyBatch.size() < kKeyBatchLimit;) {
                     if (iter->kind == 0 && iter->token == keyBatch.front().token) {
                         keyBatch.push_back(std::move(*iter));
                         iter = jobs_.erase(iter);
@@ -764,15 +791,23 @@ private:
                 std::string json;
                 if (!keyBatch.empty()) {
                     auto it = sessions_.find(keyBatch.front().token);
+                    bool sessionValid = ReadySession(it);
                     std::vector<std::string> midCommits;
-                    if (ReadySession(it)) {
+                    size_t consumed = 0;
+                    if (sessionValid) {
+                        const auto batchDeadline = std::chrono::steady_clock::now()
+                                                 + std::chrono::milliseconds(kKeyBatchBudgetMs);
                         for (const AsyncJob& kj : keyBatch) {
                             // 会话可能在批量中途被销毁
                             if (!api_->find_session(it->second.nativeId)) { handled = false; break; }
                             handled = api_->process_key(it->second.nativeId, kj.a, kj.b);
-                            // 批内可能产生多次提交（连续标点/快速连选）；终态 dump 只带
-                            // 最后一次，先逐键捕获（get_commit 很轻，不拷候选菜单），
-                            // 回推时按序滚给 JS（前端压缩渲染，commit 拼接后一次插入）
+                            ++consumed;
+                            // kc 与前端逐次 processKey 提交计数一一对应（未处理的键也计：
+                            // 前端无法区分），用于乐观显示对账「这帧反映到第几键」
+                            ++it->second.keys;
+                            // 批内可能产生多次提交（连续标点/快速连选）；commit 队列
+                            // 在这里就被排空，终态 dump 的 get_commit 拿不到任何东西，
+                            // 必须逐键捕获（get_commit 很轻，不拷候选菜单）全部回推
                             RimeCommit mid = {};
                             RIME_STRUCT_INIT(RimeCommit, mid);
                             if (api_->get_commit(it->second.nativeId, &mid)) {
@@ -780,14 +815,60 @@ private:
                                     midCommits.push_back(mid.text);
                                 api_->free_commit(&mid);
                             }
+                            // 时间预算：T9 单键切分可达数百毫秒，无预算的一批会把
+                            // mutex_ 连续持有秒级，JS 线程的所有同步调用（重输/切
+                            // 布局/关页面）一起冻结——九键「死机」体感的主因。
+                            if (consumed < keyBatch.size()
+                                && std::chrono::steady_clock::now() > batchDeadline) {
+                                break;
+                            }
                         }
                     }
-                    json = DumpStateJsonLocked(keyBatch.front().token, handled);
-                    for (size_t ci = 0; ci + 1 < midCommits.size(); ++ci) {
-                        // 最后一次提交已包含在终态 dump 里，只补前面的
-                        PushStateToJs(keyBatch.front().token,
-                            "{\"handled\":true,\"sid\":\"" + JsonEscape(keyBatch.front().token) +
-                            "\",\"commit\":\"" + JsonEscape(midCommits[ci]) + "\"}");
+                    if (!sessionValid) {
+                        // 会话已销毁（切布局/重输竞态）：这批键已无意义，原样回队
+                        // 会永远空转，直接丢批并推一帧空状态让前端自愈
+                        json = DumpStateJsonLocked(keyBatch.front().token, false);
+                        PushStateToJs(keyBatch.front().token, json);
+                    } else {
+                        if (consumed < keyBatch.size()) {
+                            // 未消化的键保序放回队首（按键绝不可丢弃）
+                            std::lock_guard<std::mutex> jl(jobMutex_);
+                            for (size_t ri = keyBatch.size(); ri > consumed; --ri)
+                                jobs_.push_front(std::move(keyBatch[ri - 1]));
+                        }
+                        // 积压判定：本批没消化完，或队列里还有同会话按键在排队
+                        bool backlog = consumed < keyBatch.size();
+                        if (!backlog) {
+                            std::lock_guard<std::mutex> jl(jobMutex_);
+                            for (const auto& pending : jobs_) {
+                                if (pending.kind == 0 && pending.token == keyBatch.front().token) {
+                                    backlog = true;
+                                    break;
+                                }
+                            }
+                        }
+                        if (backlog) {
+                            // 追赶期（用户正在连击）：中间态候选没有人看，每轮的
+                            // dump+推送+前端整页渲染全是白烧的 CPU，还和切分抢
+                            // 时间片拉长积压。有 commit 必须推（文字上屏不能丢，
+                            // 推 partial 轻帧，前端只上屏不动候选显示），无 commit
+                            // 整帧跳过——CPU 全留给切分本身，尽快追平。
+                            for (size_t ci = 0; ci < midCommits.size(); ++ci) {
+                                PushStateToJs(keyBatch.front().token,
+                                    "{\"handled\":true,\"sid\":\"" + JsonEscape(keyBatch.front().token) +
+                                    "\",\"partial\":1,\"commit\":\"" + JsonEscape(midCommits[ci]) + "\"}");
+                            }
+                        } else {
+                            // 追平：批内 commit 全部经 partial 轻帧滚给前端（终态
+                            // dump 不含它们），再推终态
+                            for (size_t ci = 0; ci < midCommits.size(); ++ci) {
+                                PushStateToJs(keyBatch.front().token,
+                                    "{\"handled\":true,\"sid\":\"" + JsonEscape(keyBatch.front().token) +
+                                    "\",\"partial\":1,\"commit\":\"" + JsonEscape(midCommits[ci]) + "\"}");
+                            }
+                            json = DumpStateJsonLocked(keyBatch.front().token, handled);
+                            PushStateToJs(keyBatch.front().token, json);
+                        }
                     }
                 } else {
                     auto it = sessions_.find(job.token);
@@ -810,8 +891,8 @@ private:
                     } else {
                         json = DumpStateJsonLocked(job.token, handled);
                     }
+                    PushStateToJs(job.token, json);
                 }
-                PushStateToJs(keyBatch.empty() ? job.token : keyBatch.front().token, json);
             }
         }
     }
@@ -888,6 +969,7 @@ private:
             RIME_STRUCT_INIT(RimeContext, context);
             if (api_->get_context(it->second.nativeId, &context)) {
                 std::string composition = context.composition.preedit ? context.composition.preedit : "";
+                ss << ",\"kc\":" << it->second.keys;
                 ss << ",\"composition\":\"" << JsonEscape(composition.substr(0, 256)) << "\"";
                 ss << ",\"cursor\":" << std::max(0, context.composition.cursor_pos);
                 int count = std::max(0, std::min(20, context.menu.num_candidates));
@@ -959,7 +1041,8 @@ private:
 
     mutable std::mutex mutex_;
     std::atomic<bool> cancelRequested_{false};
-    EngineState state_ = EngineState::Idle;
+    // atomic：State()（starting 期 120ms 轮询）无锁读取，不等 worker 临界区
+    std::atomic<EngineState> state_{EngineState::Idle};
     std::string errorCategory_;
     loli::rime::ResourceStatus resourceStatus_;
     RimeApi* api_ = nullptr;
@@ -973,6 +1056,9 @@ private:
     std::deque<AsyncJob> jobs_;
     std::atomic<bool> workerRunning_{false};
     std::atomic<bool> stopWorker_{false};
+    // 可 join 的 worker 线程句柄（此前 detached + 仅以 workerRunning_ 判活，
+    // stop/重启窗口期会漏启新线程，队列从此无人消费——键盘永久无响应）
+    std::thread asyncWorker_;
     JQuick::sp<JQUTIL_NS::JQTemplateEnv> spellEnv_;
     JSContext* stateCbCtx_ = nullptr;
     JSValue stateCbFunc_ = JS_UNDEFINED;
@@ -1075,8 +1161,9 @@ void SpellBridge::dumpDict(JQUTIL_NS::JQFunctionInfo &info) {
 }
 
 void SpellBridge::reload(JQUTIL_NS::JQFunctionInfo &info) {
-    // 重新启动 Rime 引擎（词库可能已更新）
-    RimeEngine::Instance().ReleaseAll();
+    // 重新启动 Rime 引擎（词库可能已更新）。必须保留 JS 状态回调：
+    // 键盘页只在挂载时注册一次，清掉后无人重注册，异步通道永久失效。
+    RimeEngine::Instance().ReleaseAll(/*keepCallback=*/true);
     RimeEngine::Instance().Start();
     info.GetReturnValue().Set(JS_NewBool(info.GetContext(), true));
 }
@@ -1231,7 +1318,7 @@ void SpellBridge::clearLearning(JQUTIL_NS::JQFunctionInfo& info) {
 }
 
 void SpellBridge::ForceReleaseAll() {
-    RimeEngine::Instance().ReleaseAll();
+    RimeEngine::Instance().ReleaseAll(/*keepCallback=*/false);
 }
 
 JSValue SpellBridge::CreateClass(JQUTIL_NS::JQModuleEnv* env) {

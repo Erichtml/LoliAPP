@@ -70,8 +70,13 @@
             <text class="sr-sub" v-if="deviceAppsLoaded">设备 {{ deviceApps.length }} 个 · 商店匹配 {{ installedShopCount }} 个</text>
             <text class="sr-sub" v-else>从设备软件列表读取安装状态</text>
           </div>
-          <div class="sr-close" @click="reloadDeviceApps" @tap="reloadDeviceApps">
-            <text class="sr-close-txt">{{ isLoadingDeviceApps ? '刷新中' : '刷新设备' }}</text>
+          <div class="sr-chip-group">
+            <div class="sr-close sr-chip-lead" @click="toggleAutoUpdate" @tap="toggleAutoUpdate">
+              <text class="sr-close-txt">自动更新: {{ autoUpdate ? '开' : '关' }}</text>
+            </div>
+            <div class="sr-close" @click="reloadDeviceApps" @tap="reloadDeviceApps">
+              <text class="sr-close-txt">{{ isLoadingDeviceApps ? '刷新中' : '刷新设备' }}</text>
+            </div>
           </div>
         </div>
 
@@ -93,6 +98,7 @@
               <div class="card-body">
                 <text class="card-name">{{ app.name }}</text>
                 <text class="card-desc">{{ app.desc }}</text>
+                <text v-if="hasStoreUpdate(app)" class="card-update">⟳ 可更新到 {{ shopVersionOf(app) }}</text>
               </div>
             </div>
             <div v-if="row.length < 2" class="card card-ph"></div>
@@ -125,6 +131,10 @@
               <div class="dl-kv-row border-b" v-if="currentApp.version">
                 <text class="dl-kv-k">版本</text>
                 <text class="dl-kv-v">{{ currentApp.version }}</text>
+              </div>
+              <div class="dl-kv-row border-b" v-if="hasStoreUpdate(currentApp)">
+                <text class="dl-kv-k">更新</text>
+                <text class="dl-kv-v">{{ shopVersionOf(currentApp) }} 可更新</text>
               </div>
               <div class="dl-kv-row border-b" v-if="currentApp.id">
                 <text class="dl-kv-k">AppID</text>
@@ -179,7 +189,7 @@
                     <div class="dr-list-dl-track"><div class="dr-list-dl-fill" :style="{ width: dlProgress + '%' }"></div></div>
                   </div>
                   <div v-else class="dr-list-btn" @click="onDownload(ch)" @tap="onDownload(ch)">
-                    <text class="dr-list-btn-txt">{{ ch._downloading ? '下载中' : '获取' }}</text>
+                    <text class="dr-list-btn-txt">{{ ch._downloading ? '下载中' : (isInstalled(currentApp) ? '更新' : '获取') }}</text>
                   </div>
                 </div>
               </div>
@@ -233,6 +243,11 @@ export default {
       isLoadingShops: false,
       shopsError: '',
 
+      // 商店自动更新：已安装的商店应用落后于商店版本时，进店自动下载安装
+      autoUpdate: true,
+      autoUpdateTried: {},
+      autoUpdateBusy: false,
+
       dlHandle: null,
       dlPollTimer: null,
       dlTimeoutTimer: null,
@@ -260,6 +275,7 @@ export default {
     setTimeout(function () {
       self.initBridge();
       self.loadInstalledIds();
+      self.loadAutoUpdatePref();
       self.loadDeviceApps(true);
       self.fetchShopList();
     }, 300);
@@ -687,6 +703,7 @@ export default {
           return an > bn ? 1 : (an < bn ? -1 : 0);
         });
         this.installedApps = list;
+        this.maybeAutoUpdate();
         return;
       }
 
@@ -701,8 +718,88 @@ export default {
       }
       this.installedApps = localList;
     },
-    fetchShopList: async function () {
-      var url = SHOP_LIST_URL;
+    // ===== 商店自动更新 =====
+    loadAutoUpdatePref: function () {
+      try {
+        if (this.Dbase && this.Dbase.read) {
+          var v = this.Dbase.read('apps_shop_auto_update');
+          if (v === false || v === 'false') this.autoUpdate = false;
+        }
+      } catch (e) {}
+    },
+    toggleAutoUpdate: function () {
+      this.autoUpdate = !this.autoUpdate;
+      try {
+        if (this.Dbase && this.Dbase.write) this.Dbase.write('apps_shop_auto_update', this.autoUpdate);
+      } catch (e) {}
+      this.toast(this.autoUpdate ? '自动更新已开启' : '自动更新已关闭');
+      if (this.autoUpdate) this.maybeAutoUpdate();
+    },
+    compareVersion: function (a, b) {
+      var pa = String(a || '').split('.');
+      var pb = String(b || '').split('.');
+      var n = Math.max(pa.length, pb.length);
+      for (var i = 0; i < n; i++) {
+        var x = parseInt(pa[i], 10) || 0;
+        var y = parseInt(pb[i], 10) || 0;
+        if (x !== y) return x > y ? 1 : -1;
+      }
+      return 0;
+    },
+    getShopAppById: function (appId) {
+      var id = this.normalizeText(appId).trim();
+      if (!id) return null;
+      for (var i = 0; i < this.allApps.length; i++) {
+        if (this.allApps[i] && String(this.allApps[i].id) === id) return this.allApps[i];
+      }
+      return null;
+    },
+    shopVersionOf: function (app) {
+      var shop = this.getShopAppById(app && app.id) || app;
+      return this.normalizeText(shop && shop.version).trim();
+    },
+    hasStoreUpdate: function (app) {
+      if (!app || !app.id || !this.deviceAppsLoaded) return false;
+      var shop = this.getShopAppById(app.id) || app;
+      var shopVersion = this.normalizeText(shop.version).trim();
+      if (!shopVersion) return false;
+      var urls = Array.isArray(shop.channels) ? shop.channels : [];
+      if (!urls.length || !this.cleanUrl(urls[0].url)) return false;
+      var dev = null;
+      for (var j = 0; j < this.deviceApps.length; j++) {
+        if (String(this.deviceApps[j].id) === String(app.id)) { dev = this.deviceApps[j]; break; }
+      }
+      if (!dev) return false;
+      var devVersion = this.normalizeText(dev.version).trim();
+      if (!devVersion) return false;
+      return this.compareVersion(shopVersion, devVersion) > 0;
+    },
+    maybeAutoUpdate: function () {
+      if (!this.autoUpdate || this.autoUpdateBusy || this.dlActive || this.showModalDetail) return;
+      if (!this.deviceAppsLoaded || !this.allApps.length) return;
+      var cand = null;
+      for (var i = 0; i < this.allApps.length; i++) {
+        var app = this.allApps[i];
+        if (!app || !app.id || this.autoUpdateTried[String(app.id)]) continue;
+        if (!this.hasStoreUpdate(app)) continue;
+        cand = app;
+        break;
+      }
+      if (!cand) return;
+      // 本次进店只试一次，失败不重试风暴，详情页仍可手动更新
+      this.autoUpdateTried[String(cand.id)] = true;
+      var chUrl = this.cleanUrl(cand.channels[0].url);
+      if (!chUrl) return;
+      var self = this;
+      this.autoUpdateBusy = true;
+      this.toast('发现 ' + cand.name + ' 新版本 ' + this.shopVersionOf(cand) + '，自动更新中');
+      setTimeout(function () {
+        self.autoUpdateBusy = false;
+        if (self.dlActive || !self.autoUpdate) return;
+        self.downloadAndInstall(chUrl, cand, null);
+      }, 600);
+    },
+    fetchShopList: async function () {      var url = SHOP_LIST_URL;
       this.isLoadingShops = true;
       this.shopsError = '';
       try {
@@ -919,6 +1016,13 @@ export default {
         self.refreshInstalledApps();
       }
       self.queueDeviceAppsReload(2200);
+      // 同应用内广播：桌面监听后立即刷新 LoliMedio 联动入口
+      // （packages.json 真正写入可能还要几秒，桌面侧自带重试兜底）
+      try {
+        if (typeof $falcon !== 'undefined' && typeof $falcon.trigger === 'function') {
+          $falcon.trigger('shop_app_installed', { appid: app && app.id });
+        }
+      } catch (eTrig) {}
       self.toast('安装完成');
       self._cleanDownloadState(ch);
       self.closeDetail();
@@ -1319,6 +1423,21 @@ export default {
   border-radius: 20px;
   border-width: 1px;
   border-color: rgba(255, 255, 255, 0.06);
+}
+
+.sr-chip-group {
+  flex-direction: row;
+  align-items: center;
+}
+
+.sr-chip-lead {
+  margin-right: 8px;
+}
+
+.card-update {
+  color: #c2e7ff;
+  font-size: 11px;
+  margin-top: 4px;
 }
 
 .sr-close-txt {

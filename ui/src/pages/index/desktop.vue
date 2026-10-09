@@ -15,10 +15,9 @@
             <div class="calculator-card">
               <div class="calculator-inner">
                 <div class="sys-title-row">
-                  <text class="sys-title">计算器</text>
-                  <div class="pro-badge"><text class="pro-badge-txt">Pro</text></div>
+                  <text class="sys-title">LoliAPP</text>
                 </div>
-                <text class="sys-version">{{ appVersion }} by 小源赞助开发</text>
+                <text class="sys-version">桌面版本 {{ appVersion }} 预览</text>
                 <div class="btn-update" @click="checkUpdate(false)" v-if="updateStep === 'idle' || updateStep === 'ready'">
                   <text class="btn-update-txt">检查更新</text>
                 </div>
@@ -33,15 +32,10 @@
                 </div>
               </div>
             </div>
-            <div class="h-app-item" @click="openApp('music')"><image class="app-icon" :src="require('./src/res/desktop/music1.png')" /><text class="app-label">QQ 音乐</text></div>
-            <div class="h-app-item" @click="openApp('claude')"><image class="app-icon" :src="require('./src/res/desktop/ai5.png')" /><text class="app-label">Ai 聊天</text></div>
             <div class="h-app-item" @click="openApp('qq')"><image class="app-icon" :src="require('./src/res/desktop/qq2.png')" /><text class="app-label">笔上 QQ</text></div>
             <div class="h-app-item" @click="openApp('chaty')"><image class="app-icon" :src="require('./src/res/desktop/chaty1.png')" /><text class="app-label">Chaty</text></div>
-            <div class="h-app-item" @click="openApp('bilibili')"><image class="app-icon" :src="require('./src/res/desktop/bili5.png')" /><text class="app-label">哔哩</text></div>
-            <div class="h-app-item" @click="openApp('novel')"><image class="app-icon" :src="require('./src/res/desktop/novel.png')" /><text class="app-label">小说</text></div>
             <div v-if="enableFoods" class="h-app-item" @click="openApp('foods')"><image class="app-icon" :src="require('./src/res/desktop/meituan.icon.png')" /><text class="app-label">你的胆子真是肥嘟嘟的</text></div>
             <div class="h-app-item" @click="openApp('rccws')"><image class="app-icon" :src="require('./src/res/desktop/yuanchengkongzhi.icon.png')" /><text class="app-label">CC 远程</text></div>
-            <div class="h-app-item" @click="openApp('wyyyy')"><image class="app-icon" :src="require('./src/res/desktop/wyyyy0.png')" /><text class="app-label">网易云</text></div>
             <div class="h-app-item" @click="openApp('timetable')"><image class="app-icon" :src="require('./src/res/desktop/timetable1.png')" /><text class="app-label">课程表</text></div>
             <div class="h-app-item" @click="openApp('shop')"><image class="app-icon" :src="require('./src/res/desktop/shop2.png')" /><text class="app-label">应用商店</text></div>
             <div class="h-app-item" @click="openApp('assis')"><image class="app-icon" :src="require('./src/res/desktop/assis0.png')" /><text class="app-label">笔上 Ai</text></div>
@@ -51,6 +45,7 @@
             <div class="h-app-item" @click="openApp('gallery')"><image class="app-icon" :src="require('./src/res/desktop/xc1.png')" /><text class="app-label">相册</text></div>
             <div class="h-app-item" @click="openApp('files')"><image class="app-icon" :src="require('./src/res/desktop/files1.png')" /><text class="app-label">文件管理</text></div>
             <div class="h-app-item" @click="openApp('settings')"><image class="app-icon" :src="require('./src/res/desktop/settings1.png')"/><text class="app-label">系统设置</text></div>
+            <div v-if="loliMediaInstalled" class="h-app-item" @click="openApp('lolimedia')"><image class="app-icon" :src="require('./src/res/desktop/bili5.png')" /><text class="app-label">LoliMedio</text></div>
           </div>
         </scroller>
       </div>
@@ -111,7 +106,7 @@
               </div>
               <div class="progress-area">
                 <seekbar class="audio-seekbar" :min="0" :max="normalizedAudioDuration" :value="currentDisplayAudioTime"
-                  active-color="#38bdf8" background-color="rgba(255, 255, 255, 0.1)"
+                  active-color="#d0bcff" background-color="rgba(255, 255, 255, 0.1)"
                   :track-size="6" :handle-size="16" handle-color="#ffffff"
                   @changing="onAudioSeekChanging" @change="onAudioSeekChange" />
                 <div class="time-text-box"><text class="time-text-small">{{ formatMs(currentDisplayAudioTime) }}</text><text class="time-text-small">{{ formatMs(normalizedAudioDuration) }}</text></div>
@@ -166,7 +161,7 @@
                   @click="jumpToQueue(qi)"
                 >
                   <div class="queue-item-main">
-                    <text class="queue-item-txt" :style="qi === playQueueIdx ? { color: '#38bdf8', fontWeight: 'bold' } : {}">{{ qs.title || '未知歌曲' }}</text>
+                    <text class="queue-item-txt" :style="qi === playQueueIdx ? { color: '#d0bcff', fontWeight: 'bold' } : {}">{{ qs.title || '未知歌曲' }}</text>
                     <text class="queue-item-sub">{{ qs.singer_text || '未知歌手' }}</text>
                   </div>
                   <div class="queue-remove-btn" @click.stop="removeDesktopQueueItem(qi)">
@@ -382,6 +377,26 @@
       </div>
     </modal>
 
+    <!-- 悬浮键盘（v1.22.8）：跨应用键盘请求不再 navTo 跳页——本桌面页后台轮询
+         Datas 键 kb_ext_pending，发现请求即点亮此 modal（灵动岛同款置顶合成通道，
+         浮在调用方应用上方），输入完成写 kb_ext_result_<kbReq> 后关闭。
+         全程零应用切换，调用方页面原地不动。 -->
+    <modal
+      v-if="floatingKbVisible"
+      class="floating-kb-modal"
+      :floating="true"
+      :focusable="true"
+      :cancelable="false"
+      :touch-through="false"
+    >
+      <keyboard-comp
+        :page-data="floatingKbOptions"
+        :page-bridge="desktopBridge"
+        :floating="true"
+        @done="onFloatingKbDone"
+      ></keyboard-comp>
+    </modal>
+
 
   </div>
 </template>
@@ -391,7 +406,8 @@ import { musicMixin } from '../../res/music.js';
 import { qqBgMixin } from '../../res/qqbot.js';
 import { chatyBgMixin } from '../../res/chaty.js';
 import { rccBgMixin } from '../../rccws.js';
-import { otherMixin } from '../../res/other.js';
+import { rckxBgMixin } from '../../rckx.js';
+import { otherMixin, readLocalApps } from '../../res/other.js';
 import { playlistMixin } from '../../res/playlist.js';
 import {
   clearDesktopActivity,
@@ -402,13 +418,15 @@ import {
 import { APP_VERSION2_URL, AUTH_GET_URL, AUTH_LOGIN_URL, createAppDownloadUrl, openKeyboard } from '../../res/base.js';
 import { nowVersion, isCvi } from '../../res/version.js';
 import { TT_DB_KEY, ttNormalize, ttDesktopText } from '../../res/timetable.js';
+import KeyboardComp from '../tools/keyboard.vue';
 
 // Dbase.appendLog 是同步落盘（ensure_directory + fopen/fwrite/fclose），排查启动耗时才打开
 const DESKTOP_TRACE = false;
 
 export default {
   name: 'desktop',
-  mixins: [musicMixin, qqBgMixin, chatyBgMixin, rccBgMixin, otherMixin, playlistMixin],
+  components: { KeyboardComp },
+  mixins: [musicMixin, qqBgMixin, chatyBgMixin, rccBgMixin, rckxBgMixin, otherMixin, playlistMixin],
   
   data() {
     return {
@@ -425,6 +443,7 @@ export default {
       desktopImageBgEnabled: false,
       desktopImageBgPath: '',
       enableShell: false,
+      loliMediaInstalled: false,
       enableFoods: false,
       // ★ 常驻 Chaty 引擎持有者：退出桌面页不停引擎（原生 Stop 只置 enabled=false
       //   但引擎线程仍活着，重进 Start 会 join 死锁 -> 系统死机），保持常驻
@@ -465,6 +484,20 @@ export default {
 
       isAudioDragging: false,
       dragAudioTime: 0,
+
+      // 悬浮键盘（跨应用输入，灵动岛同款置顶弹层）
+      desktopBridge: null,
+      floatingKbVisible: false,
+      floatingKbOptions: {},
+      floatingKbPollTimer: null,
+      floatingKbLastTs: 0,
+      floatingKbLastHeartbeatAt: 0,
+      floatingKbOpenedAt: 0,
+
+      // jsapi httpserver 通道（v1.22.9）：原生模块存在则请求/结果全程 HTTP 长轮询，
+      // kb_ext_pending 文件轮询退为旧版调用方兜底。模块名与原生侧注册名必须一致。
+      kbHttpServer: null,
+      kbHttpPending: null,
 
       globalNotificationVisible: false,
       globalNotificationClosing: false,
@@ -584,7 +617,10 @@ export default {
       var M = null;
       try { M = require('bridge'); } catch(e) {}
       if (!M && typeof bridge !== 'undefined') M = bridge;
+      this.desktopBridge = M; // 悬浮键盘组件用（组件可能进共享 chunk，那里 require 拿不到）
       this.logDesktopTrace('bridge_resolved', 'hasBridge=' + (!!M));
+      this.startFloatingKbPoll();
+      this.startKbHttpServer();
 
       var self = this;
       this.startStartupSequence(function() {
@@ -604,6 +640,11 @@ export default {
   },
   
     beforeDestroy() {
+    if (this._lmRetryTimer) { clearTimeout(this._lmRetryTimer); this._lmRetryTimer = null; }
+    if (this.floatingKbPollTimer) { clearInterval(this.floatingKbPollTimer); this.floatingKbPollTimer = null; }
+    if (this._shopInstallBound && this._shopInstallHandler) {
+      try { $falcon.off('shop_app_installed', this._shopInstallHandler); } catch (e) {}
+    }
     if (this.timer) clearInterval(this.timer);
     if (this.updateTimer) clearInterval(this.updateTimer);
     if (this.audioInfoTimer) clearInterval(this.audioInfoTimer);
@@ -641,6 +682,289 @@ export default {
       }
       this.audioPosition = val;
     },
+    // ---- 悬浮键盘（v1.22.8）：后台轮询跨应用键盘请求 ----
+    // 调用方（LoliMedia 等）把请求写进本应用 Datas 键 kb_ext_pending
+    // （{kbReq, data, placeholder, inputMode, ts}，落盘 /userdisk/loli/datas/），
+    // 本页 600ms 轮询，发现新 ts 即点亮置顶键盘弹层；心跳键 kb_ext_heartbeat
+    // 让调用方判断悬浮通道是否可用（不新鲜则退回 navTo 页面链路）。
+    // 后台存活已由灵动岛/chaty 后台收消息证明（桌面页在后台 JS 持续执行）。
+    startFloatingKbPoll() {
+      if (this.floatingKbPollTimer) return;
+      var self = this;
+      this.floatingKbPollTimer = setInterval(function () { self.pollFloatingKb(); }, 600);
+    },
+    pollFloatingKb() {
+      var dbase = this.$Dbase;
+      if (!dbase || typeof dbase.read !== 'function') return;
+      // 心跳（10s 节流）：调用方据此判断本应用桌面页是否后台存活
+      var now = Date.now();
+      if (now - this.floatingKbLastHeartbeatAt > 10000) {
+        this.floatingKbLastHeartbeatAt = now;
+        try { dbase.write('kb_ext_heartbeat', { ts: now, v: '1.22.13' }); } catch (e0) {}
+        // v1.22.12：自愈驱动——探针没成过或 start 没成过都在这重试（10s 一拍）
+        if (!this.kbHttpServer || !this._kbStartOk) this.startKbHttpServer();
+        // 诊断快照（write 通道，appendLog 实测在桌面页写不出来）
+        this.kbDbg({ k: 'tick', vis: this.floatingKbVisible ? 1 : 0,
+          pend: this.kbHttpPending ? this.kbHttpPending.id : 0,
+          st: this._kbStartOk ? 1 : 0,
+          gs: (this.kbHttpServer && typeof this.kbHttpServer.getState === 'function') ? 1 : 0,
+          lastTs: this.floatingKbLastTs || 0,
+          srv: this.kbState() });
+      }
+      var req = null;
+      try { req = dbase.read('kb_ext_pending'); } catch (e1) {}
+      if (!req || typeof req !== 'object' || !req.kbReq || !req.ts) {
+        // v1.22.12：调用方（LoliMedia）是 Shell printf 直写文件，DatasCacheManager
+        // 的读缓存可能永远看不到——Shell cat 直读兜底，兼作缓存不同步的诊断信号
+        var sh = this.Shell;
+        if (typeof sh === 'function') { try { sh = new sh(); } catch (e5) { sh = null; } }
+        if (sh && typeof sh.exec === 'function') {
+          try {
+            var out = sh.exec('cat /userdisk/loli/datas/kb_ext_pending.db 2>/dev/null');
+            var txt = out && typeof out === 'object' ? (out.output !== undefined ? out.output : out.data) : out;
+            txt = txt ? String(txt).trim() : '';
+            if (txt && txt.charAt(0) === '{') {
+              var fres = null;
+              try { fres = JSON.parse(txt); } catch (e6) {}
+              if (fres && fres.kbReq && fres.ts) {
+                req = fres;
+                this._kbShellMiss = (this._kbShellMiss || 0) + 1;
+                if (this._kbShellMiss <= 3) this.kbDbg({ k: 'cachemiss', kbReq: String(fres.kbReq) });
+              }
+            }
+          } catch (e7) {}
+        }
+      }
+      if (this.floatingKbVisible) {
+        // 僵尸弹层自愈：弹层可见超 90s 且调用方又发来新请求——用户停在键盘上输入时
+        // 调用方不在前台发不了新请求，新请求+超时并存 = 上一次弹层已死（done 没触发
+        // 或弹层根本没渲染），直接顶掉重开，不再永久卡死
+        if (req && req.kbReq && req.ts > (this.floatingKbLastTs || 0)
+            && now - (this.floatingKbOpenedAt || 0) > 90000) {
+          this.kbDbg({ k: 'heal', kbReq: String(req.kbReq),
+            ago: now - (this.floatingKbOpenedAt || 0) });
+          this.floatingKbVisible = false;
+          this.kbHttpPending = null;
+          // 落到下面按新请求正常消费
+        } else {
+          return; // 一次只服务一个请求
+        }
+      }
+      if (!req || typeof req !== 'object' || !req.kbReq || !req.ts) return;
+      if (req.ts <= (this.floatingKbLastTs || 0)) return;
+      this.floatingKbLastTs = req.ts;
+      // 过期请求（30s 前）不响应——应用不在时积压的，调用方早已超时
+      if (now - req.ts > 30000) return;
+      this.kbLog('legacyKb kbReq=' + req.kbReq);
+      this.openFloatingKeyboard(req);
+    },
+    openFloatingKeyboard(req) {
+      this.kbLog('openKb kbReq=' + req.kbReq);
+      this.kbDbg({ k: 'open', kbReq: String(req.kbReq) });
+      this.floatingKbOptions = {
+        data: typeof req.data === 'string' ? req.data : '',
+        kbReq: String(req.kbReq),
+        placeholder: typeof req.placeholder === 'string' ? req.placeholder : '请输入内容',
+        inputMode: typeof req.inputMode === 'string' ? req.inputMode : 'text'
+      };
+      this.floatingKbVisible = true;
+      this.floatingKbOpenedAt = Date.now();
+      // 立即消费请求：调用方 20s 未消费回退检查时看 pending 是否还在，
+      // 清掉 = 已点亮弹层，用户在键盘上停留再久也不会被回退 navTo 打扰
+      try {
+        if (this.$Dbase && typeof this.$Dbase.write === 'function') this.$Dbase.write('kb_ext_pending', {});
+      } catch (e) {}
+    },
+    onFloatingKbDone(result) {
+      this.floatingKbVisible = false;
+      // jsapi httpserver 通道：调用方正挂着长轮询等结果，直接回响应
+      var pend = this.kbHttpPending;
+      this.kbHttpPending = null;
+      this.kbLog('kbDone cancelled=' + (!result || result.cancelled === true ? 1 : 0)
+        + ' len=' + (result && typeof result.value === 'string' ? result.value.length : -1)
+        + ' pendId=' + (pend ? pend.id : 0));
+      this.kbDbg({ k: 'done', cancelled: !result || result.cancelled === true ? 1 : 0,
+        len: result && typeof result.value === 'string' ? result.value.length : -1,
+        id: pend ? pend.id : 0 });
+      if (pend) {
+        this.kbHttpRespond(pend.id, 200, {
+          value: result && typeof result.value === 'string' ? result.value : '',
+          cancelled: !result || result.cancelled === true,
+          ts: Date.now()
+        });
+      }
+      // 清掉已消费的请求，防重读
+      try {
+        if (this.$Dbase && typeof this.$Dbase.write === 'function') this.$Dbase.write('kb_ext_pending', {});
+      } catch (e) {}
+    },
+
+    // v1.22.10 埋点：排「第二次点不开键盘」用，定位后下版本摘
+    kbLog(msg) {
+      try {
+        if (this.$Dbase && typeof this.$Dbase.appendLog === 'function') {
+          this.$Dbase.appendLog('kb_host', Date.now() + ' ' + msg);
+        }
+      } catch (e) {}
+    },
+    // v1.22.11 诊断主通道：appendLog 在桌面页实测写不出（kb_host 目录从未创建），
+    // 而 $Dbase.write 实证可用（心跳就是它写的）——滚动数组进 kb_dbg 键，
+    // cat /userdisk/loli/datas/kb_dbg.db 即得全程时间线
+    kbDbg(o) {
+      try {
+        if (!this.$Dbase || typeof this.$Dbase.write !== 'function') return;
+        var arr = null;
+        try { arr = this.$Dbase.read('kb_dbg'); } catch (e1) {}
+        if (!Array.isArray(arr)) arr = [];
+        o.t = Date.now();
+        arr.push(o);
+        if (arr.length > 40) arr = arr.slice(-40);
+        this.$Dbase.write('kb_dbg', arr);
+      } catch (e) {}
+    },
+    kbState() {
+      try {
+        var srv = this.kbHttpServer;
+        if (srv && typeof srv.getState === 'function') return JSON.stringify(srv.getState());
+      } catch (e) {}
+      return '';
+    },
+
+    // ---- jsapi HttpServer 键盘通道（v1.22.9）----
+    // 原生 HttpServer 模块（$falcon.jsapi.HttpServer，运行时探测，绝不 require——
+    // 页面 require 未实现的原生模块会登记进模块表，加载即黑屏）在本应用起 18090
+    // 动态 HTTP 服务；LoliMedia 等调用方 GET /kb 挂起等待，键盘完成即随响应返回，
+    // 全程零文件零轮询。模块不存在（旧固件/未烧入）时静默退回文件轮询通道。
+    startKbHttpServer() {
+      // v1.22.12：tick 驱动的自愈版——句柄已有但 start 没成过 → 重试（残留进程
+      // 释放端口后自动接管）；句柄还没有 → 重探（jsapi 晚就绪也能补上）
+      if (this.kbHttpServer) {
+        if (this._kbStartOk) return;
+        var r2 = null;
+        try { r2 = this.kbHttpServer.start({ port: 18090, bind: '127.0.0.1' }); } catch (e1) { r2 = null; }
+        if (r2 !== false) {
+          this._kbStartOk = true;
+          this.kbDbg({ k: 'startok', via: 'retry' });
+        } else {
+          this._kbStartFails = (this._kbStartFails || 0) + 1;
+          if (this._kbStartFails <= 12) this.kbDbg({ k: 'startfail', n: this._kbStartFails });
+        }
+        return;
+      }
+      var srv = null;
+      try {
+        if (typeof $falcon !== 'undefined' && $falcon && $falcon.jsapi) {
+          // bridge 导出名 PascalCase（与 Shell/Fetch/Chaty 同批），小写形态兜底
+          srv = $falcon.jsapi.HttpServer || $falcon.jsapi.httpserver || null;
+        }
+      } catch (e) {}
+      var via = 'jsapi';
+      if (!srv) {
+        // v1.22.13：$falcon.jsapi 实测可能不透出自研模块（kb_dbg 28 tick 无 init，
+        // 探测从未成功+18090 无监听）。bridge 是铁证可 require 模块，exportList 里
+        // HttpServer 与 Shell 同批导出——直接取 bridge 模块导出兜底
+        var M2 = this.desktopBridge;
+        if (!M2) { try { M2 = require('bridge'); } catch (e8) {} }
+        if (!M2) { try { M2 = (typeof bridge !== 'undefined') ? bridge : null; } catch (e9) {} }
+        if (M2 && M2.default) M2 = M2.default;
+        srv = M2 ? (M2.HttpServer || M2.httpserver || null) : null;
+        via = srv ? 'bridge' : 'none';
+      }
+      // 某些 jsapi 形态给的是构造器而非实例：实例化失败必须退回原对象，不能丢弃
+      if (typeof srv === 'function') {
+        var inst = null;
+        try { inst = new srv(); } catch (e0) {}
+        if (inst && typeof inst.start === 'function') srv = inst;
+      }
+      if (!srv || typeof srv.start !== 'function' || typeof srv.setEventCallback !== 'function') {
+        // 模块还没就绪/不存在：按分钟打点一次（每 tick 重探），别刷屏
+        this._kbProbeFails = (this._kbProbeFails || 0) + 1;
+        if (this._kbProbeFails % 6 === 1) this.kbDbg({ k: 'probefail', n: this._kbProbeFails });
+        return;
+      }
+      this.kbHttpServer = srv;
+      var started = null;
+      try { started = srv.start({ port: 18090, bind: '127.0.0.1' }); } catch (e1) { started = null; }
+      this._kbStartOk = started !== false;
+      var self = this;
+      try {
+        srv.setEventCallback(function (events) {
+          try {
+            for (var i = 0; i < (events ? events.length : 0); i++) self.onKbHttpEvent(events[i]);
+          } catch (e2) {}
+        });
+      } catch (e3) {}
+      this.kbDbg({ k: 'init', via: via, start: this._kbStartOk ? 'ok' : 'false',
+        gs: typeof srv.getState === 'function' ? 1 : 0 });
+    },
+    onKbHttpEvent(evt) {
+      if (!evt || typeof evt !== 'object') return;
+      this.kbLog('evt ' + evt.type + ' path=' + (evt.path || '-') + ' id=' + evt.id
+        + ' visible=' + (this.floatingKbVisible ? 1 : 0)
+        + ' pend=' + (this.kbHttpPending ? this.kbHttpPending.id : 0));
+      this.kbDbg({ k: 'evt', type: evt.type, path: evt.path || '',
+        id: evt.id, vis: this.floatingKbVisible ? 1 : 0 });
+      if (evt.type === 'abort') {
+        // 调用方断连（放弃/超时）且正是当前挂起请求 → 键盘留着没意义，收起
+        if (this.kbHttpPending && this.kbHttpPending.id === evt.id) {
+          this.kbHttpPending = null;
+          this.floatingKbVisible = false;
+        }
+        return;
+      }
+      if (evt.type !== 'request') return;
+      var path = typeof evt.path === 'string' ? evt.path : '';
+      var q = evt.query && typeof evt.query === 'object' ? evt.query : {};
+      if (path === '/ping') {
+        this.kbHttpRespond(evt.id, 200, { ok: 1, v: '1.22.13' });
+        return;
+      }
+      if (path !== '/kb') {
+        this.kbHttpRespond(evt.id, 404, { error: 'not_found' });
+        return;
+      }
+      var kbReq = typeof q.kbReq === 'string' && q.kbReq ? q.kbReq : ('h' + evt.id);
+      // 同一 kbReq 重挂（调用方长轮询超时后重连）：顶掉旧连接，同一次输入继续等
+      if (this.floatingKbVisible && this.kbHttpPending && this.kbHttpPending.kbReq === kbReq) {
+        var oldId = this.kbHttpPending.id;
+        this.kbHttpPending.id = evt.id;
+        this.kbHttpRespond(oldId, 409, { error: 'replaced' });
+        return;
+      }
+      if (this.floatingKbVisible) {
+        // 僵尸弹层自愈（与 legacy 轮询同判定）：弹层可见超 90s 还来新请求 =
+        // 上一次弹层已死，顶掉重开；90s 内的新请求仍按 busy 拒绝防误顶
+        if (Date.now() - (this.floatingKbOpenedAt || 0) > 90000) {
+          this.kbDbg({ k: 'healjs', id: evt.id, kbReq: kbReq,
+            ago: Date.now() - (this.floatingKbOpenedAt || 0) });
+          this.floatingKbVisible = false;
+          this.kbHttpPending = null;
+        } else {
+          this.kbLog('kb 409 busy');
+          this.kbDbg({ k: 'busy', id: evt.id,
+            ago: Date.now() - (this.floatingKbOpenedAt || 0) });
+          this.kbHttpRespond(evt.id, 409, { error: 'busy' });
+          return;
+        }
+      }
+      this.kbHttpPending = { id: evt.id, kbReq: kbReq };
+      this.openFloatingKeyboard({
+        kbReq: kbReq,
+        data: typeof q.data === 'string' ? q.data : '',
+        placeholder: typeof q.placeholder === 'string' ? q.placeholder : '请输入内容',
+        inputMode: typeof q.inputMode === 'string' ? q.inputMode : 'text'
+      });
+    },
+    kbHttpRespond(id, status, obj) {
+      var srv = this.kbHttpServer;
+      if (!srv || typeof srv.respond !== 'function') return;
+      var ok = false;
+      try { ok = srv.respond(id, status, JSON.stringify(obj || {}), 'application/json'); } catch (e) {}
+      if (ok === false) {
+        this.kbLog('resp false id=' + id + ' status=' + status);
+        this.kbDbg({ k: 'respfalse', id: id, status: status });
+      }
+    },
     getIslandIcon(data) {
       if (!data) return require('./src/res/desktop/settings1.png');
       var avatarUrl = typeof data.avatarUrl === 'string' ? data.avatarUrl.trim() : '';
@@ -673,6 +997,8 @@ export default {
       }
       this.syncDesktopRuntimeStatus();
       this.loadEnableShell();
+      this.ensureShopInstallListener();
+      this.detectLoliMedia();
       // ★ 回到桌面自动同步登录态并验证（cookie 过期会自动刷新）
       this.syncLoginState();
       this.verifyLogin();
@@ -990,8 +1316,62 @@ export default {
       this.removeQueueItem(index);
     },
 
+    // 检测设备是否安装了 LoliMedio（appid 尾9），装了就在桌面显示入口。
+    // 两个坑都堵上：① 桌面刚启动时页面 Shell 可能还没初始化（readLocalApps 现在自带
+    // bridge 兜底）；② miniapp_cli install 是后台异步的，回到桌面时 packages.json
+    // 可能还没写入新应用——所以未命中时按 1.5s/3s/5s/8s/12s 重试，直到扫到为止
+    detectLoliMedia() {
+      this.loliMediaInstalled = this._scanLoliMedia();
+      this._scheduleLoliMediaRetry();
+    },
+    _scanLoliMedia() {
+      try {
+        var apps = readLocalApps(this) || [];
+        for (var i = 0; i < apps.length; i++) {
+          var id = String((apps[i] && (apps[i].appid || apps[i].appId || apps[i].id)) || '').trim();
+          if (id === '8001687764241349') return true;
+        }
+      } catch (e) {}
+      return false;
+    },
+    _scheduleLoliMediaRetry() {
+      var self = this;
+      if (this._lmRetryTimer) { clearTimeout(this._lmRetryTimer); this._lmRetryTimer = null; }
+      if (this.loliMediaInstalled) return;
+      var delays = [1500, 3000, 5000, 8000, 12000];
+      var idx = 0;
+      var step = function () {
+        if (self.loliMediaInstalled || idx >= delays.length) return;
+        var d = delays[idx++];
+        self._lmRetryTimer = setTimeout(function () {
+          self._lmRetryTimer = null;
+          if (self._scanLoliMedia()) { self.loliMediaInstalled = true; return; }
+          step();
+        }, d);
+      };
+      step();
+    },
+    // 商店装完应用会 $falcon.trigger('shop_app_installed')（同应用内事件可达），
+    // 桌面监听它即时刷新联动入口，不等重试节奏
+    ensureShopInstallListener() {
+      if (this._shopInstallBound) return;
+      this._shopInstallBound = true;
+      var self = this;
+      try {
+        if (typeof $falcon !== 'undefined' && typeof $falcon.on === 'function') {
+          this._shopInstallHandler = function () { self.detectLoliMedia(); };
+          $falcon.on('shop_app_installed', this._shopInstallHandler);
+        }
+      } catch (e) {}
+    },
+
     openApp(type, payload) {
-      if (['browser', 'shell', 'comic'].indexOf(type) !== -1) {
+      if (type === 'lolimedia') {
+        // LoliMedio（appid 尾9）已独立安装，走应用间跳转
+        try { $falcon.navTo('falcon://8001687764241349/index'); } catch (e) {}
+        return;
+      }
+      if (['browser', 'shell'].indexOf(type) !== -1) {
         if (type === 'shell' && this.enableShell) {
           // pass
         } else {
@@ -1003,11 +1383,11 @@ export default {
       try { if (this.$Dbase && typeof this.$Dbase.write === 'function') this.$Dbase.write('ob_boot_trace', { stage: 'tap_' + String(type), at: Date.now() }); } catch (e) {}
       var routes = { 
         'files': 'tools_files', 'qq': 'apps_qqbot_entry', 'claude': 'apps_chats', 'chaty': 'apps_chaty', 
-        'music': 'apps_music', 'bilibili': 'apps_bilis', 'shop': 'apps_shop', 'camera': 'tools_camera', 
-        'comic': 'apps_comic', 'browser': 'apps_webui', 'assis': 'apps_assis', 'wyyyy': 'apps_wyyyy',
+        'shop': 'apps_shop', 'camera': 'tools_camera', 
+        'browser': 'apps_webui', 'assis': 'apps_assis',
         'gallery': 'tools_gallery', 'settings': 'tools_settings',
         'tools': 'apps_tools', 'shell': 'tools_shell', 'onion': 'apps_onion',
-        'rccws': 'apps_rccws', 'foods': 'apps_foods', 'novel': 'apps_novel', 'timetable': 'apps_timetable'
+        'rccws': 'apps_rccws', 'foods': 'apps_foods', 'timetable': 'apps_timetable'
       };
       if (routes[type] && typeof $falcon !== 'undefined') {
         if (type === 'qq' && this.clearQQDesktopMessages) {
@@ -1018,9 +1398,6 @@ export default {
         }
         if (type === 'rccws' && this.clearRccwsDesktopMessages) {
           this.clearRccwsDesktopMessages();
-        }
-        if (type === 'bilibili' && this.clearBiliDesktopMessages) {
-          this.clearBiliDesktopMessages();
         }
         var navPayload = { from: 'desktop' };
         if (payload && payload._aiChatId) navPayload.chatId = String(payload._aiChatId);
@@ -1338,6 +1715,13 @@ export default {
         this.logDesktopTrace('initRccwsBackground_begin');
         this.initRccwsBackground(M);
         this.logDesktopTrace('initRccwsBackground_end');
+      }
+      // 卡西引擎层（闹钟/计时真定时器 + 独守时的 kx 流水/工具）：必须在
+      // initRccwsBackground 之后（$rcBgDbase 由它设置）
+      if (this.initRckxBackground) {
+        this.logDesktopTrace('initRckxBackground_begin');
+        this.initRckxBackground();
+        this.logDesktopTrace('initRckxBackground_end');
       }
       if (this.initOther) {
         this.logDesktopTrace('initOther_begin');
@@ -1860,7 +2244,7 @@ export default {
             desc: eventMsg.desc || this.globalNotificationData.desc || '',
             time: eventMsg.time || this.globalNotificationData.time || '',
             icon: eventMsg.icon || this.globalNotificationData.icon || '',
-            color: eventMsg.color || this.globalNotificationData.color || '#60a5fa',
+            color: eventMsg.color || this.globalNotificationData.color || '#d0bcff',
             route: eventMsg.route || this.globalNotificationData.route || '',
             avatarUrl: typeof eventMsg.avatarUrl === 'string' && eventMsg.avatarUrl ? eventMsg.avatarUrl : (this.globalNotificationData.avatarUrl || ''),
             _aiChatId: eventMsg._aiChatId || this.globalNotificationData._aiChatId || '',
@@ -1873,7 +2257,7 @@ export default {
           desc: eventMsg.desc || '',
           time: eventMsg.time || '',
           icon: eventMsg.icon || '',
-          color: eventMsg.color || '#60a5fa',
+          color: eventMsg.color || '#d0bcff',
           route: eventMsg.route || '',
           avatarUrl: typeof eventMsg.avatarUrl === 'string' ? eventMsg.avatarUrl : '',
           _aiChatId: eventMsg._aiChatId || '',
@@ -1971,9 +2355,9 @@ export default {
 
 <style scoped>
 .wrapper { background-color: #000000; width: 100%; height: 100%; position: relative; }
-.startup-cover { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: #1c1c1e; z-index: 1000; justify-content: center; align-items: center; flex-direction: column; }
+.startup-cover { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: #080a0c; z-index: 1000; justify-content: center; align-items: center; flex-direction: column; }
 .startup-icon { width: 80px; height: 80px; transition-property: transform; transition-duration: 300ms; transition-timing-function: cubic-bezier(0.175, 0.885, 0.32, 1.275); }
-.startup-text { color: rgba(255, 255, 255, 0.7); font-size: 14px; margin-top: 18px; }
+.startup-text { color: #8e918f; font-size: 14px; margin-top: 18px; }
 .desktop-image-bg { position: absolute; left: 0; right: 0; bottom: 0; top: 0; }
 .desktop-image-bg-overlay { position: absolute; left: 0; right: 0; bottom: 0; top: 0; background-color: rgba(0, 0, 0, 0.35); }
 .desktop-slider { width: 100%; height: 100%; z-index: 1; }
@@ -1981,14 +2365,12 @@ export default {
 
 .apps-h-scroller { width: 100%; height: 100%; flex-direction: row; }
 .h-app-list { flex-direction: row; align-items: center; height: 100%; padding: 0 30px; }
-.calculator-card { width: 200px; height: 200px; margin-right: 50px; background-color: #7c3aed; border-radius: 24px; padding: 4px; }
+.calculator-card { width: 200px; height: 200px; margin-right: 50px; background-color: #7c3aed; border-radius: 28px; padding: 4px; }
 .calculator-inner { flex: 1; justify-content: center; align-items: flex-start; padding: 24px; }
 .sys-title { color: #ffffff; font-size: 24px; font-weight: bold; }
 .sys-title-row { flex-direction: row; align-items: center; margin-bottom: 8px; }
-.pro-badge { background-color: #ffe9b0; border-radius: 14px; padding: 2px 10px; margin-left: 10px; }
-.pro-badge-txt { color: #4a1d96; font-size: 13px; font-weight: bold; }
 .sys-version { color: rgba(255, 255, 255, 0.7); font-size: 12px; margin-bottom: 24px; }
-.btn-update { background-color: rgba(255, 255, 255, 0.2); padding: 8px 20px; border-radius: 16px; border-width: 1px; border-color: rgba(255, 255, 255, 0.5); }
+.btn-update { background-color: rgba(255, 255, 255, 0.22); padding: 9px 22px; border-radius: 24px; }
 .btn-update:active { opacity: 0.6; }
 .btn-update-txt { color: #ffffff; font-size: 13px; font-weight: bold; }
 .update-progress-box { width: 100%; align-items: flex-start; }
@@ -1996,59 +2378,59 @@ export default {
 .progress-track { width: 100%; height: 6px; background-color: rgba(0,0,0,0.3); border-radius: 3px; overflow: hidden; }
 .h-app-item { width: 140px; height: 180px; justify-content: center; align-items: center; margin-right: 16px;  transform: scale(1); transition: transform 200ms ease; }
 .h-app-item:active { opacity: 0.8; transform: scale(0.92); }
-.app-icon { width: 120px; height: 120px; margin-bottom: 12px; border-radius: 18px; object-fit: cover; }
-.app-label { color: #e2e8f0; font-size: 14px; }
+.app-icon { width: 120px; height: 120px; margin-bottom: 12px; border-radius: 28px; object-fit: cover; }
+.app-label { color: #e3e3e3; font-size: 14px; }
 
 .screen2-container { flex-direction: row; width: 100%; height: 100%; padding: 0; }
 .messages-section { flex: 1; margin: 0; padding-top: 20px; margin-left: 30px; }
 .msg-list { flex: 1; }
-.msg-item { flex-direction: row; align-items: center; padding: 16px; background-color: #ffffff; border-radius: 20px; margin-bottom: 12px; }
+.msg-item { flex-direction: row; align-items: center; padding: 16px; background-color: #1a1b1f; border-radius: 22px; margin-bottom: 12px; }
 .msg-item:active { opacity: 0.7; }
 .msg-icon-box { width: 44px; height: 44px; border-radius: 22px; justify-content: center; align-items: center; margin-right: 16px; }
 .msg-icon-txt { font-size: 20px; }
 .msg-content { flex: 1; }
 .msg-title-row { flex-direction: row; justify-content: space-between; align-items: center; margin-bottom: 4px; }
-.msg-title { color: #1e293b; font-size: 16px; font-weight: bold; }
-.msg-time { color: #94a3b8; font-size: 12px; }
-.msg-desc { color: #64748b; font-size: 13px; lines: 1; text-overflow: ellipsis; }
-.msg-avatar { width: 44px; height: 44px; border-radius: 22px; margin-right: 16px; background-color: #e5e5e7; }
-.msg-count-dot { min-width: 22px; height: 22px; border-radius: 11px; background-color: #636366; justify-content: center; align-items: center; padding-left: 6px; padding-right: 6px; margin-left: 8px; }
-.msg-count-txt { color: #ffffff; font-size: 11px; font-weight: bold; }
+.msg-title { color: #e3e3e3; font-size: 16px; font-weight: bold; }
+.msg-time { color: #8e918f; font-size: 12px; }
+.msg-desc { color: #8e918f; font-size: 13px; lines: 1; text-overflow: ellipsis; }
+.msg-avatar { width: 44px; height: 44px; border-radius: 22px; margin-right: 16px; background-color: #080a0c; }
+.msg-count-dot { min-width: 22px; height: 22px; border-radius: 11px; background-color: #4f378b; justify-content: center; align-items: center; padding-left: 6px; padding-right: 6px; margin-left: 8px; }
+.msg-count-txt { color: #eaddff; font-size: 11px; font-weight: bold; }
 
 .clock-section { flex: 1; justify-content: center; align-items: center; margin-right: 30px; }
 .clock-widget { align-items: flex-end; width: 100%; }
-.time-text { color: #e9d5ff; font-size: 96px; font-weight: 200; line-height: 100px; text-shadow: 0 0 20px rgba(139, 92, 246, 0.4); text-align: right; }
+.time-text { color: #eaddff; font-size: 96px; font-weight: 200; line-height: 100px; text-shadow: 0 0 20px rgba(208, 188, 255, 0.35); text-align: right; }
 .date-row { flex-direction: row; align-items: center; justify-content: flex-end; margin-top: 10px; }
-.qq-status-icon { width: 22px; height: 22px; border-radius: 5px; margin-right: 10px; }
+.qq-status-icon { width: 22px; height: 22px; border-radius: 7px; margin-right: 10px; }
 .qq-status-icon:active { opacity: 0.6; }
-.date-text { color: #64748b; font-size: 22px; letter-spacing: 1px; text-align: right; }
-.next-class-text { color: #c4b5fd; font-size: 22px; margin-left: 14px; text-align: right; font-weight: bold; }
+.date-text { color: #8e918f; font-size: 22px; letter-spacing: 1px; text-align: right; }
+.next-class-text { color: #d0bcff; font-size: 22px; margin-left: 14px; text-align: right; font-weight: bold; }
 .account-status-row { flex-direction: row; align-items: center; justify-content: flex-end; margin-top: 14px; }
 .account-status-avatar { width: 28px; height: 28px; border-radius: 14px; margin-right: 8px; }
-.account-status-avatar-fallback { background-color: rgba(139, 92, 246, 0.35); align-items: center; justify-content: center; }
-.account-status-avatar-txt { color: #e9d5ff; font-size: 14px; font-weight: 600; }
-.account-status-name { color: #94a3b8; font-size: 20px; margin-right: 10px; }
+.account-status-avatar-fallback { background-color: #4f378b; align-items: center; justify-content: center; }
+.account-status-avatar-txt { color: #eaddff; font-size: 14px; font-weight: 600; }
+.account-status-name { color: #8e918f; font-size: 20px; margin-right: 10px; }
 .account-status-money { color: #fbbf24; font-size: 18px; }
 
-.media-card { width: 100%; height: 100%; background-color: #0a0a0a; position: relative; overflow: hidden; border-radius: 18px; }
+.media-card { width: 100%; height: 100%; background-color: #080a0c; position: relative; overflow: hidden; border-radius: 24px; }
 .bg-image { position: absolute; top: 0; left: 0; right: 0; bottom: 0; }
 .bg-overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(0, 0, 0, 0.2); }
 .media-content { flex: 1; flex-direction: row; padding: 30px 40px; }
 .media-left { flex: 1.2; flex-direction: column; justify-content: space-between; border-right-width: 1px; border-right-color: rgba(255, 255, 255, 0.1); padding-right: 32px; }
 .info-area { flex-direction: row; align-items: center; }
-.cover { width: 80px; height: 80px; border-radius: 14px; margin-right: 20px; background-color: #1a1a1a; }
-.song-title { color: #f8fafc; font-size: 22px; font-weight: bold; lines: 1; text-overflow: ellipsis; }
-.song-subtitle { color: #64748b; font-size: 14px; margin-top: 6px; lines: 1; text-overflow: ellipsis; }
+.cover { width: 80px; height: 80px; border-radius: 16px; margin-right: 20px; background-color: #232428; }
+.song-title { color: #e3e3e3; font-size: 22px; font-weight: bold; lines: 1; text-overflow: ellipsis; }
+.song-subtitle { color: #8e918f; font-size: 14px; margin-top: 6px; lines: 1; text-overflow: ellipsis; }
 .progress-area { margin-top: 10px; }
 .audio-seekbar { width: 100%; height: 30px; margin-bottom: -6px; }
 .progress-bar { height: 6px; background-color: rgba(255, 255, 255, 0.1); border-radius: 3px; }
-.progress-current { height: 6px; background-color: #38bdf8; border-radius: 3px; }
+.progress-current { height: 6px; background-color: #d0bcff; border-radius: 3px; }
 .time-text-box { flex-direction: row; justify-content: space-between; margin-top: 8px; }
-.time-text-small { color: #475569; font-size: 12px; }
+.time-text-small { color: #8e918f; font-size: 12px; }
 .control-area { flex-direction: row; justify-content: space-between; align-items: center; }
 .btn-text-group { flex-direction: column; align-items: center; }
-.btn-text { color: #94a3b8; font-size: 16px; }
-.btn-speed { font-size: 12px; color: #64748b; margin-top: 4px; }
+.btn-text { color: #e3e3e3; font-size: 16px; }
+.btn-speed { font-size: 12px; color: #8e918f; margin-top: 4px; }
 .btn-icon { width: 40px; height: 40px; justify-content: center; align-items: center; }
 .btn-icon-img { width: 28px; height: 28px; opacity: 0.8; }
 .btn-icon-img-next { transform: rotate(180deg); }
@@ -2061,39 +2443,40 @@ export default {
 .empty-lyric { justify-content: center; align-items: center; }
 .lyric-wrapper { width: 100%; position: absolute; top: 72px; transition-property: transform; transition-duration: 0.4s; transition-timing-function: ease-in-out; }
 .lyric-line { width: 100%; height: 36px; line-height: 36px; text-align: center; color: rgba(255, 255, 255, 0.3); font-size: 15px; lines: 1; text-overflow: ellipsis; transition-property: color, font-size; transition-duration: 0.3s; }
-.lyric-active { color: #f8fafc; font-size: 19px; font-weight: bold; text-shadow: 0 0 15px rgba(56, 189, 248, 0.4); }
+.lyric-active { color: #e3e3e3; font-size: 19px; font-weight: bold; text-shadow: 0 0 15px rgba(208, 188, 255, 0.4); }
 
 .queue-overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(0,0,0,0); justify-content: center; align-items: center; transition-property: background-color; transition-duration: 0.3s; }
 .queue-overlay-show { background-color: rgba(0,0,0,0.6); }
-.queue-drawer { position: absolute; right: 0; top: 0; bottom: 0; width: 360px; height: 100%; background-color: #10141c; padding: 18px 16px 14px; border-left-width: 1px; border-left-color: rgba(255,255,255,0.08); transform: translateX(360px); transition-property: transform; transition-duration: 0.3s; transition-timing-function: ease-out; }
+.queue-drawer { position: absolute; right: 0; top: 0; bottom: 0; width: 360px; height: 100%; background-color: #1a1b1f; padding: 18px 16px 14px; transform: translateX(360px); transition-property: transform; transition-duration: 0.3s; transition-timing-function: ease-out; }
 .queue-drawer-show { transform: translateX(0); }
-.queue-header { flex-direction: row; justify-content: space-between; align-items: center; margin-bottom: 14px; border-bottom-width: 1px; border-bottom-color: rgba(255,255,255,0.08); padding-bottom: 12px; }
-.queue-title { color: #f8fafc; font-size: 15px; font-weight: bold; }
+.queue-header { flex-direction: row; justify-content: space-between; align-items: center; margin-bottom: 14px; border-bottom-width: 1px; border-bottom-color: #232428; padding-bottom: 12px; }
+.queue-title { color: #e3e3e3; font-size: 15px; font-weight: bold; }
 .queue-header-actions { flex-direction: row; align-items: center; }
-.queue-clear { color: #94a3b8; font-size: 12px; padding: 6px 10px; }
+.queue-clear { color: #8e918f; font-size: 12px; padding: 6px 10px; }
 .queue-scroll { flex: 1; }
-.queue-item { flex-direction: row; align-items: center; padding: 12px; border-radius: 14px; margin-bottom: 8px; background-color: rgba(255,255,255,0.04); border-width: 1px; border-color: transparent; }
-.queue-item-active { background-color: rgba(56,189,248,0.12); border-color: rgba(56,189,248,0.24); }
-.queue-item:active { background-color: #1C1C22; }
+.queue-item { flex-direction: row; align-items: center; padding: 12px; border-radius: 15px; margin-bottom: 8px; background-color: #232428; border-width: 1px; border-color: transparent; }
+.queue-item-active { background-color: #4f378b; border-color: rgba(208, 188, 255, 0.35); }
+.queue-item:active { opacity: 0.7; }
 .queue-item-main { flex: 1; min-width: 0px; }
-.queue-item-txt { color: #dbeafe; font-size: 14px; lines: 1; text-overflow: ellipsis; }
-.queue-item-sub { color: #64748b; font-size: 11px; margin-top: 4px; lines: 1; text-overflow: ellipsis; }
-.queue-remove-btn { height: 30px; min-width: 48px; padding: 0 12px; border-radius: 15px; justify-content: center; align-items: center; background-color: rgba(255,255,255,0.07); margin-left: 12px; }
-.queue-remove-txt { color: #f8fafc; font-size: 11px; }
+.queue-item-txt { color: #e3e3e3; font-size: 14px; lines: 1; text-overflow: ellipsis; }
+.queue-item-sub { color: #8e918f; font-size: 11px; margin-top: 4px; lines: 1; text-overflow: ellipsis; }
+.queue-remove-btn { height: 30px; min-width: 48px; padding: 0 12px; border-radius: 15px; justify-content: center; align-items: center; background-color: #1a1b1f; margin-left: 12px; }
+.queue-remove-txt { color: #e3e3e3; font-size: 11px; }
 .empty-state { align-items: center; justify-content: center; padding-top: 40px; }
-.empty-txt { color: #64748b; font-size: 12px; }
+.empty-txt { color: #8e918f; font-size: 12px; }
 
 .update-popup-overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(0, 0, 0, 0.7); justify-content: center; align-items: center; z-index: 999; }
 .update-popup-overlay-topmost { z-index: 1100; }
-.update-popup-card { width: 320px; background-color: #1c1c1e; border-radius: 20px; padding: 24px; align-items: center; border: 1px solid rgba(255, 255, 255, 0.1); }
-.popup-title { color: #ffffff; font-size: 18px; font-weight: bold; margin-bottom: 12px; }
-.popup-desc { color: #8e8e93; font-size: 14px; text-align: center; margin-bottom: 24px; line-height: 20px; }
+.update-popup-card { width: 320px; background-color: #1a1b1f; border-radius: 28px; padding: 24px; align-items: center; }
+.popup-title { color: #e3e3e3; font-size: 18px; font-weight: bold; margin-bottom: 12px; }
+.popup-desc { color: #8e918f; font-size: 14px; text-align: center; margin-bottom: 24px; line-height: 20px; }
 .popup-actions { flex-direction: row; width: 100%; justify-content: space-between; }
-.popup-btn { flex: 1; text-align: center; padding: 12px 0; border-radius: 12px; font-size: 14px; font-weight: bold; }
-.btn-later { background-color: #2c2c2e; color: #ffffff; margin-right: 10px; }
-.btn-later:active { background-color: #3a3a3c; }
-.btn-now { background-color: #34C759; color: #ffffff; margin-left: 0; }
+.popup-btn { flex: 1; text-align: center; padding: 12px 0; border-radius: 22px; font-size: 14px; font-weight: bold; }
+.btn-later { background-color: #232428; color: #e3e3e3; margin-right: 10px; }
+.btn-later:active { opacity: 0.7; }
+.btn-now { background-color: #4f378b; color: #eaddff; margin-left: 0; }
 .chaty-popup-modal { position: absolute; top: 0; left: 0; right: 0; bottom: 0; width: 100%; height: 100%; justify-content: flex-start; align-items: center; }
+.floating-kb-modal { position: absolute; top: 0; left: 0; right: 0; bottom: 0; width: 100%; height: 100%; }
 .chaty-popup-stage { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 1; width: 100%; height: 100%; justify-content: flex-start; align-items: center; flex-direction: column; padding-top: 18px; }
 
 @keyframes popupOverlayFadeIn {
@@ -2115,7 +2498,7 @@ export default {
   0% { transform: translateY(0); }
   100% { transform: translateY(-100%); }
 }
-.chaty-popup-card { position: relative; z-index: 1; overflow: hidden; background-color: rgba(8, 8, 10, 0.96); border-width: 1px; border-color: rgba(255,255,255,0.09); box-shadow: 0 18px 40px rgba(0,0,0,0.48); animation-name: popupCardDropIn; animation-duration: 400ms; animation-timing-function: ease-out; animation-fill-mode: both; transition-property: width, height, border-radius, padding; transition-duration: 300ms; transition-timing-function: ease-in-out; }
+.chaty-popup-card { position: relative; z-index: 1; overflow: hidden; background-color: rgba(8, 10, 12, 0.96); animation-name: popupCardDropIn; animation-duration: 400ms; animation-timing-function: ease-out; animation-fill-mode: both; transition-property: width, height, border-radius, padding; transition-duration: 300ms; transition-timing-function: ease-in-out; }
 .chaty-popup-card-expanded { width: 430px; height: 160px; border-radius: 34px; padding: 18px 20px 16px; }
 .chaty-popup-card-compact { width: 240px; height: 48px; border-radius: 26px; padding: 8px 16px 8px 8px; }
 
@@ -2126,26 +2509,26 @@ export default {
 
 .chaty-popup-compact { flex-direction: row; align-items: center; width: 100%; height: 32px; animation-name: contentFadeIn; animation-duration: 300ms; animation-fill-mode: both; }
 .chaty-popup-compact-icon { width: 32px; height: 32px; border-radius: 16px; margin-right: 10px; }
-.chaty-popup-compact-text { color: #ffffff; font-size: 14px; font-weight: bold; lines: 1; text-overflow: ellipsis; flex: 1; }
+.chaty-popup-compact-text { color: #e3e3e3; font-size: 14px; font-weight: bold; lines: 1; text-overflow: ellipsis; flex: 1; }
 
 .chaty-popup-expanded { flex-direction: column; width: 100%; height: 126px; animation-name: contentFadeIn; animation-duration: 400ms; animation-fill-mode: both; }
 
 .chaty-popup-card-closing { animation-name: popupCardDropOut; animation-duration: 300ms; animation-timing-function: ease-in; animation-fill-mode: both; }
 .chaty-popup-head { flex-direction: row; align-items: center; margin-bottom: 10px; }
 .chaty-popup-icon { width: 34px; height: 34px; border-radius: 17px; margin-right: 10px; }
-.chaty-popup-app { color: #f5f5f7; font-size: 15px; font-weight: bold; opacity: 0.92; }
-.chaty-popup-title { color: #ffffff; font-size: 18px; font-weight: bold; margin-bottom: 8px; lines: 1; text-overflow: ellipsis; }
-.chaty-popup-desc { color: rgba(255,255,255,0.68); font-size: 13px; line-height: 18px; margin-bottom: 14px; }
+.chaty-popup-app { color: #e3e3e3; font-size: 15px; font-weight: bold; opacity: 0.92; }
+.chaty-popup-title { color: #e3e3e3; font-size: 18px; font-weight: bold; margin-bottom: 8px; lines: 1; text-overflow: ellipsis; }
+.chaty-popup-desc { color: #8e918f; font-size: 13px; line-height: 18px; margin-bottom: 14px; }
 .chaty-popup-actions { flex-direction: row; justify-content: space-between; width: 100%; }
-.chaty-popup-btn { flex: 1; text-align: center; padding: 10px 0; border-radius: 18px; font-size: 13px; font-weight: bold; }
-.chaty-popup-btn-secondary { color: rgba(255,255,255,0.82); background-color: rgba(255,255,255,0.08); margin-right: 10px; }
-.chaty-popup-btn-primary { color: #ffffff; background-color: rgba(255,255,255,0.16); }
+.chaty-popup-btn { flex: 1; text-align: center; padding: 10px 0; border-radius: 20px; font-size: 13px; font-weight: bold; }
+.chaty-popup-btn-secondary { color: #e3e3e3; background-color: #232428; margin-right: 10px; }
+.chaty-popup-btn-primary { color: #eaddff; background-color: #4f378b; }
 
 
 
 .cp-modal { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 1050; }
 .cp-overlay { width: 100%; height: 100%; background-color: rgba(0, 0, 0, 0.6); justify-content: flex-start; align-items: center; }
-.cp-panel { width: 90%; max-width: 800px; height: 360px; background-color: rgba(28, 28, 30, 0.85); border-radius: 32px; margin-top: 40px; padding: 24px; border-width: 1px; border-color: rgba(255,255,255,0.1); backdrop-filter: blur(20px); overflow: hidden; }
+.cp-panel { width: 90%; max-width: 800px; height: 360px; background-color: rgba(26, 27, 31, 0.92); border-radius: 32px; margin-top: 40px; padding: 24px; backdrop-filter: blur(20px); overflow: hidden; }
 
 .panel-enter { transform: translateY(-40px); opacity: 0; animation-name: cpEnter; animation-duration: 0.3s; animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1); animation-fill-mode: forwards; }
 .panel-leave { animation-name: cpLeave; animation-duration: 0.3s; animation-timing-function: ease-in; animation-fill-mode: forwards; }
@@ -2162,61 +2545,61 @@ export default {
 .cp-content { flex-direction: row; width: 100%; height: 100%; }
 .cp-left { flex: 1.2; margin-right: 20px; border-right-width: 1px; border-right-color: rgba(255,255,255,0.1); padding-right: 20px; }
 .cp-right { flex: 1; }
-.cp-section-title { color: #ffffff; font-size: 16px; font-weight: bold; margin-bottom: 16px; margin-left: 8px; }
+.cp-section-title { color: #e3e3e3; font-size: 16px; font-weight: bold; margin-bottom: 16px; margin-left: 8px; }
 
 .cp-msg-list { flex: 1; }
 .cp-empty-msg { align-items: center; justify-content: center; margin-top: 40px; }
-.cp-empty-txt { color: rgba(255,255,255,0.4); font-size: 14px; }
-.cp-msg-item { flex-direction: row; align-items: center; padding: 12px; background-color: rgba(255,255,255,0.05); border-radius: 16px; margin-bottom: 10px; }
-.cp-msg-item:active { background-color: rgba(255,255,255,0.1); }
+.cp-empty-txt { color: #8e918f; font-size: 14px; }
+.cp-msg-item { flex-direction: row; align-items: center; padding: 12px; background-color: #232428; border-radius: 16px; margin-bottom: 10px; }
+.cp-msg-item:active { opacity: 0.7; }
 .cp-msg-icon-box { width: 36px; height: 36px; border-radius: 18px; justify-content: center; align-items: center; margin-right: 12px; }
 .cp-msg-icon-txt { font-size: 16px; }
-.cp-msg-avatar { width: 36px; height: 36px; border-radius: 18px; margin-right: 12px; background-color: rgba(255,255,255,0.1); }
+.cp-msg-avatar { width: 36px; height: 36px; border-radius: 18px; margin-right: 12px; background-color: #080a0c; }
 .cp-msg-content { flex: 1; }
 .cp-msg-title-row { flex-direction: row; justify-content: space-between; align-items: center; margin-bottom: 2px; }
-.cp-msg-title { color: #ffffff; font-size: 14px; font-weight: bold; }
-.cp-msg-time { color: rgba(255,255,255,0.5); font-size: 11px; }
-.cp-msg-desc { color: rgba(255,255,255,0.6); font-size: 12px; lines: 1; text-overflow: ellipsis; }
-.cp-msg-count-dot { min-width: 18px; height: 18px; border-radius: 9px; background-color: #0a84ff; justify-content: center; align-items: center; padding: 0 4px; margin-left: 8px; }
-.cp-msg-count-txt { color: #ffffff; font-size: 10px; font-weight: bold; }
+.cp-msg-title { color: #e3e3e3; font-size: 14px; font-weight: bold; }
+.cp-msg-time { color: #8e918f; font-size: 11px; }
+.cp-msg-desc { color: #8e918f; font-size: 12px; lines: 1; text-overflow: ellipsis; }
+.cp-msg-count-dot { min-width: 18px; height: 18px; border-radius: 9px; background-color: #4f378b; justify-content: center; align-items: center; padding: 0 4px; margin-left: 8px; }
+.cp-msg-count-txt { color: #eaddff; font-size: 10px; font-weight: bold; }
 
 .cp-grid { flex-direction: row; flex-wrap: wrap; justify-content: space-between; }
-.cp-btn { width: 47%; height: 100px; background-color: rgba(255,255,255,0.05); border-radius: 24px; justify-content: center; align-items: center; margin-bottom: 16px; transition-property: background-color, transform; transition-duration: 0.2s; }
-.cp-btn:active { background-color: rgba(255,255,255,0.1); transform: scale(0.95); }
-.cp-btn-active { background-color: rgba(10, 132, 255, 0.15); border-width: 1px; border-color: rgba(10, 132, 255, 0.3); }
+.cp-btn { width: 47%; height: 100px; background-color: #232428; border-radius: 24px; justify-content: center; align-items: center; margin-bottom: 16px; transition-property: background-color, transform; transition-duration: 0.2s; }
+.cp-btn:active { opacity: 0.7; transform: scale(0.95); }
+.cp-btn-active { background-color: #4f378b; }
 .cp-btn-icon { width: 32px; height: 32px; margin-bottom: 8px; opacity: 0.9; }
-.cp-btn-txt { color: #ffffff; font-size: 14px; font-weight: 600; }
+.cp-btn-txt { color: #e3e3e3; font-size: 14px; font-weight: 600; }
 
 /* ===== 本地歌单抽屉 ===== */
 .pl-overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(0,0,0,0); justify-content: center; align-items: center; transition-property: background-color; transition-duration: 0.3s; }
 .pl-overlay-show { background-color: rgba(0,0,0,0.6); }
-.pl-drawer { position: absolute; right: 0; top: 0; bottom: 0; width: 360px; height: 100%; background-color: #10141c; padding: 18px 16px 14px; border-left-width: 1px; border-left-color: rgba(255,255,255,0.08); transform: translateX(360px); transition-property: transform; transition-duration: 0.3s; transition-timing-function: ease-out; }
+.pl-drawer { position: absolute; right: 0; top: 0; bottom: 0; width: 360px; height: 100%; background-color: #1a1b1f; padding: 18px 16px 14px; transform: translateX(360px); transition-property: transform; transition-duration: 0.3s; transition-timing-function: ease-out; }
 .pl-drawer-show { transform: translateX(0); }
 .pl-view { flex: 1; height: 100%; }
-.pl-header { flex-direction: row; justify-content: space-between; align-items: center; margin-bottom: 14px; border-bottom-width: 1px; border-bottom-color: rgba(255,255,255,0.08); padding-bottom: 12px; }
-.pl-title { color: #f8fafc; font-size: 15px; font-weight: bold; }
+.pl-header { flex-direction: row; justify-content: space-between; align-items: center; margin-bottom: 14px; border-bottom-width: 1px; border-bottom-color: #232428; padding-bottom: 12px; }
+.pl-title { color: #e3e3e3; font-size: 15px; font-weight: bold; }
 .pl-title-detail { flex: 1; text-align: center; }
 .pl-header-actions { flex-direction: row; align-items: center; }
-.pl-back { color: #94a3b8; font-size: 13px; padding: 6px 10px; }
-.pl-create { color: #38bdf8; font-size: 12px; padding: 6px 10px; }
+.pl-back { color: #8e918f; font-size: 13px; padding: 6px 10px; }
+.pl-create { color: #d0bcff; font-size: 12px; padding: 6px 10px; }
 .pl-back:active, .pl-create:active, .pl-mng-btn:active { opacity: 0.6; }
 .pl-scroll { flex: 1; }
 .pl-empty { align-items: center; justify-content: center; padding-top: 40px; }
-.pl-empty-txt { color: #64748b; font-size: 12px; }
-.pl-item { flex-direction: row; align-items: center; padding: 12px; border-radius: 14px; margin-bottom: 8px; background-color: rgba(255,255,255,0.04); }
-.pl-item:active { background-color: #1C1C22; }
+.pl-empty-txt { color: #8e918f; font-size: 12px; }
+.pl-item { flex-direction: row; align-items: center; padding: 12px; border-radius: 15px; margin-bottom: 8px; background-color: #232428; }
+.pl-item:active { opacity: 0.7; }
 .pl-item-main { flex: 1; min-width: 0px; }
-.pl-item-name { color: #dbeafe; font-size: 14px; lines: 1; text-overflow: ellipsis; }
-.pl-item-sub { color: #64748b; font-size: 11px; margin-top: 4px; }
+.pl-item-name { color: #e3e3e3; font-size: 14px; lines: 1; text-overflow: ellipsis; }
+.pl-item-sub { color: #8e918f; font-size: 11px; margin-top: 4px; }
 .pl-item-actions { flex-direction: row; align-items: center; }
-.pl-mng-btn { height: 30px; min-width: 48px; padding: 0 12px; border-radius: 15px; justify-content: center; align-items: center; background-color: rgba(255,255,255,0.07); margin-left: 12px; color: #f8fafc; font-size: 11px; }
-.pl-song { flex-direction: row; align-items: center; padding: 12px; border-radius: 14px; margin-bottom: 8px; background-color: rgba(255,255,255,0.04); }
-.pl-song:active { background-color: #1C1C22; }
+.pl-mng-btn { height: 30px; min-width: 48px; padding: 0 12px; border-radius: 15px; justify-content: center; align-items: center; background-color: #1a1b1f; margin-left: 12px; color: #e3e3e3; font-size: 11px; }
+.pl-song { flex-direction: row; align-items: center; padding: 12px; border-radius: 15px; margin-bottom: 8px; background-color: #232428; }
+.pl-song:active { opacity: 0.7; }
 .pl-song-main { flex: 1; min-width: 0px; }
-.pl-song-title { color: #dbeafe; font-size: 14px; lines: 1; text-overflow: ellipsis; }
-.pl-song-sub { color: #64748b; font-size: 11px; margin-top: 4px; lines: 1; text-overflow: ellipsis; }
+.pl-song-title { color: #e3e3e3; font-size: 14px; lines: 1; text-overflow: ellipsis; }
+.pl-song-sub { color: #8e918f; font-size: 11px; margin-top: 4px; lines: 1; text-overflow: ellipsis; }
 .pl-song-actions { flex-direction: row; align-items: center; }
-.pl-song-move { height: 26px; min-width: 40px; padding: 0 8px; border-radius: 13px; justify-content: center; align-items: center; background-color: rgba(255,255,255,0.06); margin-left: 6px; color: #94a3b8; font-size: 10px; }
-.pl-song-remove { height: 26px; min-width: 44px; padding: 0 10px; border-radius: 13px; justify-content: center; align-items: center; background-color: rgba(255, 59, 48, 0.16); margin-left: 6px; color: #ff453a; font-size: 10px; }
+.pl-song-move { height: 26px; min-width: 40px; padding: 0 8px; border-radius: 13px; justify-content: center; align-items: center; background-color: #1a1b1f; margin-left: 6px; color: #8e918f; font-size: 10px; }
+.pl-song-remove { height: 26px; min-width: 44px; padding: 0 10px; border-radius: 13px; justify-content: center; align-items: center; background-color: #7a0f1c; margin-left: 6px; color: #ffd6db; font-size: 10px; }
 .pl-song-move:active, .pl-song-remove:active { opacity: 0.6; }
 </style>

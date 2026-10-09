@@ -1,14 +1,27 @@
 export function getOtherShell(ctx) {
-  return (ctx && (ctx.otherShell || ctx.Shell || ctx.shell || ctx.$qqShell)) || null;
+  var s = (ctx && (ctx.otherShell || ctx.Shell || ctx.shell || ctx.$qqShell)) || null;
+  if (s && s.exec) return s;
+  // 页面自己还没初始化 Shell（如桌面刚启动）时直接找 bridge 要，
+  // 否则 readLocalApps 永远拿不到 shell，桌面联动入口要等开过商店才出现
+  try {
+    var M = null;
+    try { M = require('bridge'); } catch (e) {}
+    if (!M && typeof bridge !== 'undefined') M = bridge;
+    if (M && M.default) M = M.default;
+    s = (M && (M.Shell || M.shell)) || null;
+    if (s && s.exec) return s;
+  } catch (e2) {}
+  return s || null;
 }
 
 export function readLocalApps(ctx) {
   var shell = getOtherShell(ctx);
   if (!shell || !shell.exec) return [];
-  
+
   var paths = [
     '/userdata/miniapp/data/mini_app/pkg/packages.json',
-    '/userdisk/secondary/miniapp/data/mini_app/pkg/packages.json'
+    '/userdisk/secondary/miniapp/data/mini_app/pkg/packages.json',
+    '/userdisk/miniapp/data/mini_app/pkg/packages.json'
   ];
   
   var raw = '';

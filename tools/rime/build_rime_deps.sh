@@ -126,6 +126,10 @@ cmake_common=(
   -DCMAKE_INSTALL_PREFIX="$install_prefix"
   -DCMAKE_C_COMPILER="$cc_bin"
   -DCMAKE_CXX_COMPILER="$cxx_bin"
+  # 2018.11 老工具链 gcc 默认 gnu++14，marisa-trie 等用 string_view 需要显式 C++17
+  # （各 dep 自带 set(CMAKE_CXX_STANDARD) 会在目录作用域遮蔽本缓存值，不受影响）
+  -DCMAKE_CXX_STANDARD=17
+  -DCMAKE_CXX_STANDARD_REQUIRED=ON
   -DCMAKE_POSITION_INDEPENDENT_CODE=ON
   -DBUILD_SHARED_LIBS=OFF
 )
@@ -163,7 +167,8 @@ build_install miniz "$miniz_source" \
   -DBUILD_EXAMPLES=OFF -DBUILD_FUZZERS=OFF -DBUILD_TESTS=OFF \
   -DBUILD_SHARED_LIBS=OFF -DINSTALL_PROJECT=ON
 build_install glog "$source_dir/deps/glog" \
-  -DBUILD_TESTING=OFF -DWITH_GFLAGS=OFF -DWITH_UNWIND=OFF
+  -DBUILD_TESTING=OFF -DWITH_GFLAGS=OFF -DWITH_UNWIND=OFF \
+  -DCMAKE_CXX_STANDARD=14 -DCMAKE_CXX_STANDARD_REQUIRED=OFF
 build_install marisa "$source_dir/deps/marisa-trie" \
   -DCMAKE_DISABLE_FIND_PACKAGE_GoogleTest=TRUE
 
@@ -174,10 +179,22 @@ if [[ "$target" == "host" ]]; then
 else
   rime_shared=OFF
 fi
+# gcc<8（如 2018.11 工具链 7.3）没有 <filesystem> 头（只有 <experimental/filesystem>），
+# librime 1.16 无条件 #include <filesystem>——探测缺失时生成 shim 头注入 include 路径
+# （最终 .so 链接侧 jsapi/CMakeLists 已带 stdc++fs，运行期符号齐）
+rime_extra_cxx_flags=""
+if ! printf '#include <filesystem>\nint main(){}\n' | "$cxx_bin" --sysroot="$($cc_bin -print-sysroot)" -std=c++17 -x c++ -fsyntax-only - >/dev/null 2>&1; then
+  mkdir -p "$work_dir/fs-shim"
+  printf '#pragma once\n#include <experimental/filesystem>\nnamespace std { namespace filesystem = experimental::filesystem; }\n' \
+    > "$work_dir/fs-shim/filesystem"
+  rime_extra_cxx_flags="-I$work_dir/fs-shim"
+  echo "note: <filesystem> missing on this toolchain, using experimental shim: $work_dir/fs-shim" >&2
+fi
 cmake -S "$source_dir" -B "$rime_build" "${cmake_common[@]}" \
   -DCMAKE_PREFIX_PATH="$install_prefix" -DBOOST_ROOT="$install_prefix" \
   -DBoost_USE_STATIC_LIBS=ON -DBoost_USE_STATIC_RUNTIME=ON \
   -DBUILD_SHARED_LIBS="$rime_shared" \
+  -DCMAKE_CXX_FLAGS="$rime_extra_cxx_flags" \
   -DBUILD_STATIC=ON -DBUILD_TEST=OFF -DBUILD_SAMPLE=OFF -DBUILD_DATA=OFF \
   -DBUILD_MERGED_PLUGINS=ON -DBUILD_SEPARATE_LIBS=OFF
 cmake --build "$rime_build" --parallel 2

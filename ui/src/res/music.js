@@ -1,6 +1,6 @@
 // music.js - 修复跳过歌曲导致封面/歌词错位
 import { FANQIE_API_URL, MUSIC_API_URL } from './base.js';
-import { getSongUrlInfo as getNeteaseSongUrlInfo, getLyric as getNeteaseLyric } from '../pages/apps/wyyyy/netease.js';
+import { getSongUrlInfo as getNeteaseSongUrlInfo, getLyric as getNeteaseLyric } from './netease.js';
 
 export const musicMixin = {
   data() {

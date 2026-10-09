@@ -72,9 +72,9 @@
         </div>
 
         <!-- 候选词遮罩 -->
-        <div class="candidate-box" :class="darkTheme ? 't-dark-cand' : ''" v-if="pinyinBuffer.length > 0 || predictionList.length > 0">
-          <div class="pinyin-preview" :class="darkTheme ? 't-dark-cand' : ''" v-if="pinyinBuffer.length > 0">
-            <text class="pinyin-text" :class="darkTheme ? 't-dark-cand-text' : ''">{{ pinyinBuffer }}</text>
+        <div class="candidate-box" :class="darkTheme ? 't-dark-cand' : ''" v-if="displayPinyinBuffer.length > 0 || predictionList.length > 0">
+          <div class="pinyin-preview" :class="darkTheme ? 't-dark-cand' : ''" v-if="displayPinyinBuffer.length > 0">
+            <text class="pinyin-text" :class="darkTheme ? 't-dark-cand-text' : ''">{{ displayPinyinBuffer }}</text>
           </div>
           <scroller class="candidate-scroll" scroll-direction="horizontal" show-scrollbar="false">
             <div class="candidate-inner">
@@ -336,6 +336,7 @@ import {
   trimFrequencyMap
 } from '../../res/keyboard_core.js';
 import { normalizeRimeState, isRimeGenerationCurrent } from '../../res/rime_keyboard_core.js';
+import { ensureKeyboardHttpResultService, pushDesktopNotification, registerChunkBridge } from '../../res/base.js';
 
 // 模块级单例，避免每次调用重复构造
 var PY_TABLE = {
@@ -391,7 +392,7 @@ function getGlobalModule() {
 // C++ 侧（Spell 内化的 Rime 引擎）启动时按清单校验 size/sha256 后解压。
 // 2026-09-25：随分发站搬迁改到 kashic（旧站 sq.loliyo.cc/a/posc 即将过期）。
 // 该文件在两家站上 sha256 完全一致（a7c5a9ec…），C++ 侧按清单校验的 size/sha256 不受影响。
-var RIME_DICT_URL = 'https://sq.kashic.cn/p/loliapp/files/wanxiang-pure-17.2.5+loli.1.zip';
+var RIME_DICT_URL = 'https://sq.loliyo.cc/a/posc/wanxiang-pure-17.2.5+loli.1.zip';
 var RIME_DICT_PATH = '/userdisk/loliapp/rime/packages/wanxiang-pure-17.2.5+loli.1.zip';
 var RIME_DICT_TMP = RIME_DICT_PATH + '.tmp';
 var RIME_DICT_MIN_BYTES = 30 * 1024 * 1024;
@@ -527,6 +528,20 @@ export default {
     pageData: {
       type: Object,
       default: () => ({})
+    },
+    // v1.22.8 悬浮键盘模式：作为 desktop.vue 的子组件挂在灵动岛同款置顶弹层里，
+    // 跨应用调用不再 navTo 跳页——悬浮层浮在调用方应用上方，零应用切换。
+    // floating=true 时：startSession 只吃 pageData、不动 setSupportTopPanel、
+    // 完成/取消 $emit('done') 由宿主隐藏弹层（绝不可 $page.finish——宿主是桌面页）。
+    floating: {
+      type: Boolean,
+      default: false
+    },
+    // 宿主页面作用域拿到的 bridge（组件代码可能被打进共享 chunk，
+    // 那里 require('bridge') 拿不到原生模块——老教训，显式传入最稳）
+    pageBridge: {
+      type: Object,
+      default: null
     }
   },
   
@@ -554,7 +569,6 @@ export default {
       candidateGeneration: 0,
       candidatePerfBuffer: [],
       candidatePerfTimer: null,
-      candidateNativeCalls: 0,
       dictDownloading: false,
       dictProgress: 0,
       _sessionOptions: null,
@@ -570,7 +584,10 @@ export default {
       screenHeight: 266,
       displayScrollerH: 0,
       charWidth: 12.8, // 每字符实测渲染宽度（设计坐标，已换算 960 视口），measureCharWidth 测量成功后覆盖
-      keyPress: { id: '', label: '', character: false, cancelled: false, x: 0, y: 0 },
+      // 按键高亮的最小响应式状态：按下中的键 id + 是否已滑出取消。
+      // 完整触摸轨迹放非响应式 this._keyPress（move 事件 60Hz 原地改，不触发整键盘重渲染）
+      pressedKeyId: '',
+      pressedCancelled: false,
       userWordIndex: { cn: {}, t9: {} },
 
       composingOriginalBuffer: "",
@@ -587,6 +604,7 @@ export default {
       },
 
       shell: null,
+      bridgeModule: null,
       bridgeReady: false,
       shellReady: false,
 
@@ -608,6 +626,8 @@ export default {
       currentLayout: 'en',
       
       pinyinBuffer: "",
+      // T9 乐观预览（null=未启用；串=本地拼接的数字预览，worker 追平后清空）
+      t9Optimistic: null,
       candidateList: [],
       predictionList: [],
 
@@ -689,7 +709,11 @@ export default {
       return new Array((this.content || '').length + 1).join('•');
     },
     candidates() {
-      return this.pinyinBuffer.length > 0 ? this.candidateList : this.predictionList;
+      return this.displayPinyinBuffer.length > 0 ? this.candidateList : this.predictionList;
+    },
+    displayPinyinBuffer() {
+      var opt = this.t9Optimistic;
+      return opt !== null && opt !== undefined ? opt : this.pinyinBuffer;
     },
     isChineseLayout() {
       return this.currentLayout === 'cn' || this.currentLayout === '9';
@@ -823,12 +847,17 @@ export default {
 
   mounted() {
     try {
-      if (this.$page && this.$page.$npage && typeof this.$page.$npage.setSupportTopPanel === 'function') {
+      if (!this.floating && this.$page && this.$page.$npage && typeof this.$page.$npage.setSupportTopPanel === 'function') {
         this.$page.$npage.setSupportTopPanel(!1);
       }
     } catch(e) {}
+    // v1.22.10 埋点：排「第二次点不开键盘」用，定位后下版本摘
+    if (this.floating) this.kbTrace('kbcomp mounted');
     this.init();
-    this.startSession(this.$page && this.$page.loadOptions ? this.$page.loadOptions : this.pageData);
+    var bootOptions = this.floating
+      ? (this.pageData || {})
+      : (this.$page && this.$page.loadOptions ? this.$page.loadOptions : this.pageData);
+    this.startSession(bootOptions);
     this.loadClipboardHistory();
     this.startCursorBlink();
   },
@@ -856,17 +885,25 @@ export default {
     if (this.cursorBlinkTimer) clearInterval(this.cursorBlinkTimer);
     this.cursorVisible = true;
     this.cursorBlinkTimer = setInterval(function () {
+      // 打字高峰期暂停闪烁：blink 每 500ms 翻转响应式字段 = 整页重渲染，
+      // 与按键渲染叠加会把弱机 JS 线程持续打满（连击死机的放大器）。
+      // 击键后 1.2s 内光标保持常亮，停手后恢复闪烁。
+      if (Date.now() - (self._lastTypeAt || 0) < 1200) {
+        if (!self.cursorVisible) self.cursorVisible = true;
+        return;
+      }
       self.cursorVisible = !self.cursorVisible;
     }, 500);
   },
 
   beforeDestroy() {
+    if (this.floating) this.kbTrace('kbcomp destroy settled=' + (this._sessionSettled ? 1 : 0));
     if (this.cursorBlinkTimer) {
       clearInterval(this.cursorBlinkTimer);
       this.cursorBlinkTimer = null;
     }
     try {
-      if (this.$page && this.$page.$npage && typeof this.$page.$npage.setSupportTopPanel === 'function') {
+      if (!this.floating && this.$page && this.$page.$npage && typeof this.$page.$npage.setSupportTopPanel === 'function') {
         this.$page.$npage.setSupportTopPanel(!0);
       }
     } catch(e) {}
@@ -878,6 +915,7 @@ export default {
     }
     if (this.candidateTimer) clearTimeout(this.candidateTimer);
     if (this.candidateEnrichTimer) clearTimeout(this.candidateEnrichTimer);
+    if (this._rimePushTimer) { clearTimeout(this._rimePushTimer); this._rimePushTimer = null; this._rimePushPending = null; }
     if (this.candidatePerfTimer) clearTimeout(this.candidatePerfTimer);
     this.clearPendingClickFallbacks();
     this.candidateGeneration++;
@@ -908,6 +946,14 @@ export default {
   },
 
   methods: {
+    // v1.22.10 埋点：排「第二次点不开键盘」用，定位后下版本摘（与桌面宿主同文件共时间线）
+    kbTrace(msg) {
+      try {
+        if (this.Dbase && typeof this.Dbase.appendLog === 'function') {
+          this.Dbase.appendLog('kb_host', Date.now() + ' ' + msg);
+        }
+      } catch (e) {}
+    },
     sessionOptionsSignature(options) {
       var source = options && typeof options === 'object' ? options : {};
       return [
@@ -961,6 +1007,10 @@ export default {
       if (this.rimeEngineState === 'starting') this.scheduleRimeStatusPoll();
     },
     getLoadOption(key, fallbackValue) {
+      if (this.floating) {
+        if (this.pageData && this.pageData[key] !== undefined) return this.pageData[key];
+        return fallbackValue;
+      }
       if (this._sessionOptions && this._sessionOptions[key] !== undefined) return this._sessionOptions[key];
       if (this.$page && this.$page.loadOptions && this.$page.loadOptions[key] !== undefined) {
         return this.$page.loadOptions[key];
@@ -979,7 +1029,9 @@ export default {
       } catch(e) {}
     },
     clearKeyPress() {
-      this.keyPress = { id: '', label: '', character: false, cancelled: false, x: 0, y: 0 };
+      this._keyPress = null;
+      this.pressedKeyId = '';
+      this.pressedCancelled = false;
       this._candidateTouch = null;
     },
     clearPendingClickFallbacks() {
@@ -1016,13 +1068,20 @@ export default {
     },
     markSpecialKeyPressed(id, pressed) {
       var key = String(id || '');
-      if (pressed) { this.keyPress = { id: key, cancelled: false }; return; }
-      if (this.keyPress && this.keyPress.id === key) this.clearKeyPress();
+      if (pressed) {
+        this._lastTypeAt = Date.now();
+        this._keyPress = { id: key, cancelled: false };
+        this.pressedKeyId = key;
+        this.pressedCancelled = false;
+        return;
+      }
+      if (this._keyPress && this._keyPress.id === key) this.clearKeyPress();
     },
     isKeyPressed(id) {
-      return !!(this.keyPress && this.keyPress.id === String(id || '') && !this.keyPress.cancelled);
+      return this.pressedKeyId === String(id || '') && !this.pressedCancelled;
     },
     performVirtualKeyAction(kind, value) {
+      this._lastTypeAt = Date.now();
       if (kind === 'insert') this.insert(String(value === undefined ? '' : value));
       else if (kind === 'pinyin') this.handlePinyinInput(String(value || ''));
       else if (kind === 'generic') this.handleGenericInput(value || {});
@@ -1035,20 +1094,32 @@ export default {
       else if (kind === 'layout') this.switchLayout(String(value || 'en'));
     },
     onVirtualKeyTouch(phase, id, label, kind, value, event, character) {
+      var key = String(id || '');
       if (phase === 'down') {
-        this.cancelPendingClickFallback(id);
-        this._suppressedClicks[String(id || '')] = Date.now() + 700;
-        this.keyPress = beginKeyPress(id, label, character === true, event, Date.now());
+        this.cancelPendingClickFallback(key);
+        // 注意：touchstart 不设 click 压制——touchend 被原生丢掉时，140ms 后的
+        // click 兜底是唯一的救命路径，压了它就整键丢失（断触根因）
+        this._keyPress = beginKeyPress(key, label, character === true, event, Date.now());
+        this.pressedKeyId = key;
+        this.pressedCancelled = false;
         return;
       }
-      if (!this.keyPress || this.keyPress.id !== String(id || '')) return;
+      var kp = this._keyPress;
+      if (!kp || kp.id !== key) return;
       if (phase === 'move') {
-        this.keyPress = moveKeyPress(this.keyPress, event, 34);
+        // 原地更新非响应式轨迹；仅 cancelled 翻转才动响应式字段（一次重渲染），
+        // 不再每帧换对象触发整键盘 isKeyPressed 重算
+        var next = moveKeyPress(kp, event, 34);
+        var flipped = next.cancelled !== kp.cancelled;
+        kp.x = next.x; kp.y = next.y; kp.cancelled = next.cancelled;
+        if (flipped) this.pressedCancelled = next.cancelled;
         return;
       }
-      var finished = finishKeyPress(this.keyPress, phase === 'cancel');
+      var finished = finishKeyPress(kp, phase === 'cancel');
       this.cancelPendingClickFallback(finished.id);
-      this._suppressedClicks[finished.id] = Date.now() + 420;
+      // 只在确认提交后压制紧随其后的合成 click（防双击入）；滑出取消/未提交的
+      // 不压制——那种情况下 click 兜底必须放行，否则按键被吞
+      if (finished.commit) this._suppressedClicks[finished.id] = Date.now() + 420;
       this.clearKeyPress();
       if (finished.commit) this.performVirtualKeyAction(kind, value);
     },
@@ -1064,19 +1135,24 @@ export default {
       var id = 'candidate-' + String(candidate && candidate.rimeIndex !== undefined ? candidate.rimeIndex : '') + '-' + word;
       if (phase === 'down') {
         this.cancelPendingClickFallback(id);
-        this._suppressedClicks[id] = Date.now() + 700;
         this._candidateTouch = candidate;
-        this.keyPress = beginKeyPress(id, word, true, event, Date.now());
+        this._keyPress = beginKeyPress(id, word, true, event, Date.now());
+        this.pressedKeyId = id;
+        this.pressedCancelled = false;
         return;
       }
-      if (!this.keyPress || this.keyPress.id !== id) return;
+      var kp = this._keyPress;
+      if (!kp || kp.id !== id) return;
       if (phase === 'move') {
-        this.keyPress = moveKeyPress(this.keyPress, event, 38);
+        var next = moveKeyPress(kp, event, 38);
+        var flipped = next.cancelled !== kp.cancelled;
+        kp.x = next.x; kp.y = next.y; kp.cancelled = next.cancelled;
+        if (flipped) this.pressedCancelled = next.cancelled;
         return;
       }
-      var finished = finishKeyPress(this.keyPress, phase === 'cancel');
+      var finished = finishKeyPress(kp, phase === 'cancel');
       this.cancelPendingClickFallback(finished.id);
-      this._suppressedClicks[id] = Date.now() + 420;
+      if (finished.commit) this._suppressedClicks[id] = Date.now() + 420;
       var selected = this._candidateTouch;
       this.clearKeyPress();
       if (finished.commit) this.selectCandidate(selected);
@@ -1140,10 +1216,15 @@ export default {
       if (!this.rime) { console.error('[RimeDBG] no rime'); return; }
       try {
         // 注册原生异步状态回调：打字热路径的 Rime 全量切分转到后台线程，
-        // 结果经此回调推送，JS 线程不阻塞（参考 Chaty 事件模型）
-        if (!this._rimeStateCbRegistered) {
+        // 结果经此回调推送，JS 线程不阻塞（参考 Chaty 事件模型）。
+        // 每次都注册（原生侧幂等覆盖）：一次性标志挡住重注册的话，回调
+        // 一旦丢失（注册异常/引擎重载）键盘就永久退化成同步逐键模式，
+        // T9 每键全量切分直接卡死 JS 线程。失败不置位，ready 时自愈重试。
+        try {
+          this.rime.setStateCallback(this.onRimeStatePush.bind(this));
           this._rimeStateCbRegistered = true;
-          try { this.rime.setStateCallback(this.onRimeStatePush.bind(this)); } catch(cbErr) {}
+        } catch(cbErr) {
+          this._rimeStateCbRegistered = false;
         }
         var status = this.rime.start({ fullSchema: 'loli_wanxiang_pure', t9Schema: 'loli_wanxiang_t9' }) || {};
         console.error('[RimeDBG] start status=' + JSON.stringify(status));
@@ -1171,6 +1252,13 @@ export default {
       this.rimeRepairReason = String(status.repairReason || '');
       this.rimeErrorCategory = String(status.errorCategory || '');
       if (this.rimeEngineState === 'ready') {
+        // 自愈：回调注册曾失败（或引擎重载丢回调的旧版本 .so）时补注册
+        if (!this._rimeStateCbRegistered && this.rime) {
+          try {
+            this.rime.setStateCallback(this.onRimeStatePush.bind(this));
+            this._rimeStateCbRegistered = true;
+          } catch (healErr) {}
+        }
         this.ensureRimeSessionForLayout();
         this.migrateLegacyWordsOnce();
       }
@@ -1214,6 +1302,7 @@ export default {
         if (created.ok && created.sessionId) {
           this.rimeSessionId = String(created.sessionId);
           this.rimeSessionSchema = schema;
+          this._t9SentKeys = 0;   // kc 对账从新会话重新起数
           return true;
         }
         this.rimeEngineState = String(created.state || 'error');
@@ -1227,17 +1316,46 @@ export default {
     applyRimeState(state, generation) {
       if (!isRimeGenerationCurrent(generation, this.sessionGeneration)) return;
       var normalized = normalizeRimeState(state);
+      if (normalized.partial) {
+        // 追赶期 commit-only 轻帧：只上屏文字，不动 composition/候选显示
+        //（显示由乐观预览或上一帧真实态继续顶着，追平帧会修正）
+        if (normalized.commit) {
+          this.insertLogic(normalized.commit);
+          this.recordWordFrequency(normalized.commit);
+        }
+        return;
+      }
       if (normalized.errorCategory && normalized.errorCategory !== 'page_boundary') {
         this.rimeErrorCategory = normalized.errorCategory;
       }
+      // T9 乐观预览对账：帧的 kc（rime 侧已处理按键数）追上提交数、或带上
+      // 屏/无计数（旧 .so、同步路径、会话失效帧）时真实态接管；kc 落后说明
+      // 是追赶中间帧，乐观值继续显示（候选照常刷新，拼音串用本地拼接）
+      if (this.t9Optimistic !== null
+          && (normalized.kc < 0 || normalized.commit || normalized.kc >= (this._t9SentKeys || 0))) {
+        this.t9Optimistic = null;
+      }
       this.pinyinBuffer = normalized.composition;
-      this.candidateList = normalized.candidates;
+      // 非响应式跟踪：rime 侧是否还有组合串。空 buffer 时 resetPinyinState
+      // 不必发原生 clearComposition（同步调用要等 worker 的 Rime 串行锁）
+      this._rimeHadComposition = !!normalized.composition;
+      // 候选数组每次都是新对象，直接赋值必触发整页重渲染；词序列没变就跳过，
+      // 连击时大量推送的候选首页与上一帧完全相同，这一步省掉一半渲染
+      var nextCands = normalized.candidates;
+      var prevCands = this.candidateList;
+      var same = prevCands.length === nextCands.length;
+      if (same) {
+        for (var ci = 0; ci < nextCands.length; ci++) {
+          if (prevCands[ci].word !== nextCands[ci].word || prevCands[ci].rimeIndex !== nextCands[ci].rimeIndex) { same = false; break; }
+        }
+      }
+      if (!same) this.candidateList = nextCands;
       if (normalized.commit) {
         var committed = normalized.commit;
         this.insertLogic(committed);
         this.recordWordFrequency(committed);
         this.predictionList = this.buildNextWordPredictions(committed);
-      } else if (this.pinyinBuffer) {
+      } else if (this.pinyinBuffer && this.predictionList.length) {
         this.predictionList = [];
       }
     },
@@ -1245,16 +1363,23 @@ export default {
       if (!this.ensureRimeSessionForLayout()) return false;
       var generation = this.sessionGeneration;
       try {
-        this.candidateNativeCalls++;
+        // 非响应式计数（挂 data 里的话每次按键多一次整页重渲染）
+        this._candidateNativeCalls = (Number(this._candidateNativeCalls) || 0) + 1;
         var st = this.rime.processKey(this.rimeSessionId, keyCode, modifiers || 0);
         // 异步模式（原生 setStateCallback 已注册）：重切分在后台线程，
         // 返回占位 {async:true}，真实候选经 onRimeStatePush 回调更新，
         // JS 线程不被 Rime 全量切分阻塞。
-        if (st && st.async === true) return true;
+        if (st && st.async === true) {
+          // kc 对账计数：与原生 worker 侧每次 process_key 的 ++ 一一对应
+          this._t9SentKeys = (Number(this._t9SentKeys) || 0) + 1;
+          return true;
+        }
         this.applyRimeState(st || {}, generation);
+        this.t9Optimistic = null;   // 同步回退路径的帧无 kc，乐观值无法对账
         return true;
       } catch(e) {
         this.rimeErrorCategory = 'process_failed';
+        this.t9Optimistic = null;
         return false;
       }
     },
@@ -1296,9 +1421,48 @@ export default {
         }
         latest[st.sid] = st;
       }
-      for (var j = 0; j < order.length; j++) {
-        self.applyRimeState(latest[order[j]], gen);
+      if (!order.length) return;
+      // 渲染节流：连击时推送可能每秒十几条，每条 applyRimeState 都是整页重渲染，
+      // 弱机 JS 线程会被持续打满（死机根因之一）。带 commit 的（文字上屏）立即
+      // 应用不延迟；纯候选刷新按 70ms 合并，定时器只留最新一帧。
+      // 注意：commit 路径会把挂起的旧候选帧丢弃——原生按序产出，commit 帧必然
+      // 比挂起帧新，旧的纯候选帧已无价值。
+      var hasCommit = false;
+      for (var hc = 0; hc < order.length; hc++) {
+        if (latest[order[hc]].commit) { hasCommit = true; break; }
       }
+      if (hasCommit) {
+        if (this._rimePushTimer) { clearTimeout(this._rimePushTimer); this._rimePushTimer = null; }
+        this._rimePushPending = null;
+        this._rimePushAt = Date.now();
+        for (var j = 0; j < order.length; j++) {
+          self.applyRimeState(latest[order[j]], gen);
+        }
+        return;
+      }
+      var elapsed = Date.now() - (this._rimePushAt || 0);
+      if (elapsed >= 70) {
+        // 距上次应用超过 70ms（非连击期）：立即应用，不加定时器延迟
+        this._rimePushPending = null;
+        this._rimePushAt = Date.now();
+        for (var j0 = 0; j0 < order.length; j0++) {
+          self.applyRimeState(latest[order[j0]], gen);
+        }
+        return;
+      }
+      this._rimePushPending = { latest: latest, order: order };
+      if (this._rimePushTimer) return;
+      var wait = 70 - elapsed;
+      this._rimePushTimer = setTimeout(function () {
+        self._rimePushTimer = null;
+        self._rimePushAt = Date.now();
+        var p = self._rimePushPending;
+        self._rimePushPending = null;
+        if (!p) return;
+        for (var j2 = 0; j2 < p.order.length; j2++) {
+          self.applyRimeState(p.latest[p.order[j2]], gen);
+        }
+      }, wait);
     },
     mergeAsyncSearchResults(st) {
       if (!st || !Array.isArray(st.candidates) || !st.candidates.length) return;
@@ -1325,7 +1489,8 @@ export default {
       if (!added.length) return;
       this.candidateList = this.candidateList.concat(added);
       this.candidateList.sort(function (a, b) { return b.rank - a.rank; });
-      this.candidateList = this.candidateList.slice(0, 60);
+      // 24 上限：候选 chips 逐个渲染，长列表在弱机上是纯负担
+      this.candidateList = this.candidateList.slice(0, 24);
     },
     migrateLegacyWordsOnce() {
       if (this.rimeMigrationStarted || !this.rime || this.rimeEngineState !== 'ready') return;
@@ -1381,22 +1546,67 @@ export default {
     emitKeyboardResult(value, cancelled) {
       if (this._sessionSettled) return;
       this._sessionSettled = true;
+      if (this.floating) this.kbTrace('kbcomp emit cancelled=' + (cancelled === true ? 1 : 0) + ' len=' + (typeof value === 'string' ? value.length : -1));
       var eventName = this.getLoadOption('eventName', 'tools_keyboard');
-      if (this.$falcon && typeof this.$falcon.trigger === 'function') {
+      if (!this.floating && this.$falcon && typeof this.$falcon.trigger === 'function') {
         this.$falcon.trigger(eventName, {
           data: value,
           cancelled: cancelled === true
         });
       }
+      // 跨应用键盘调用（如 LoliMedio → falcon://8001687764241341/tools_keyboard?kbReq=xxx）：
+      // $falcon 自定义事件仅限当前应用（官方文档），结果改写 Datas 共享存储
+      // （bridge Datas 落盘 /userdisk/loli/datas/，全应用同目录），调用方按键名轮询。
+      // v1.22.4 起同时保证本地 HTTP 服务在跑：结果文件落盘的同时即可被其他应用
+      // GET http://127.0.0.1:1808x/@file//userdisk/loli/datas/kb_ext_result_<kbReq>.db
+      // 取走（/@file/ 旁路与端口占用者无关），调用方无需 Shell/Datas。
+      var kbReq = this.getLoadOption('kbReq', '');
+      if (kbReq) {
+        try { registerChunkBridge(this.bridgeModule); } catch (e00) {}
+        try { ensureKeyboardHttpResultService(this.bridgeModule); } catch (e0) {}
+        try {
+          if (this.Dbase && typeof this.Dbase.write === 'function') {
+            this.Dbase.write('kb_ext_result_' + String(kbReq), {
+              value: typeof value === 'string' ? value : '',
+              cancelled: cancelled === true,
+              ts: Date.now()
+            });
+          }
+        } catch (e) {}
+        // 桌面灵动岛置顶提示（实测可跨应用悬浮），_mergeKey 合并连续调用计数；
+        // 悬浮键盘模式下弹层消失本身就是反馈，不再叠一个岛
+        if (!this.floating) {
+          try {
+            pushDesktopNotification({ $Dbase: this.Dbase }, {
+              title: '软键盘',
+              desc: cancelled === true ? '已取消输入，已回传调用方' : '输入已完成，已回传调用方',
+              color: '#60a5fa',
+              route: '',
+              _mergeKey: 'kb_ext_result'
+            });
+          } catch (e2) {}
+        }
+      }
+      // 悬浮模式：通知宿主（desktop.vue）隐藏键盘弹层；结果随事件带上，
+      // 宿主 jsapi httpserver 通道直接把它回给挂起等待的调用方
+      if (this.floating) {
+        try {
+          this.$emit('done', {
+            value: typeof value === 'string' ? value : '',
+            cancelled: cancelled === true
+          });
+        } catch (e3) {}
+      }
     },
 
     init() {
       try {
-        var M = null;
-        try { M = require('bridge'); } catch(e){}
+        var M = this.pageBridge || null;
+        if (!M) { try { M = require('bridge'); } catch(e){} }
         if (!M && typeof bridge !== 'undefined') M = bridge;
         
         if (M) {
+          this.bridgeModule = M; // 页面作用域 bridge（共享 chunk 里 require 不可用，emitKeyboardResult 显式传入）
           // Spell 内部已合并 Rime 引擎：session API + 旧 search API 都在 Spell 上
           this.rime = M.Spell || (M.default && M.default.Spell);
           if (this.rime) {
@@ -1534,9 +1744,9 @@ export default {
         } catch(e) {}
         try { g.closeTextEdit && g.closeTextEdit(self.sysKbUuid); } catch(e) {}
         self.sysKbUuid = '';
-        // 回传结果并关闭页面
+        // 回传结果并关闭页面（悬浮模式只 emit，由宿主隐藏弹层）
         self.emitKeyboardResult(self.content, false);
-        if (self.$page && typeof self.$page.finish === 'function') self.$page.finish();
+        if (!self.floating) self.finishKeyboardPage();
       };
       if (g.textEditFinished && typeof g.textEditFinished.on === 'function') {
         g.textEditFinished.on(self._sysKbHandler);
@@ -1567,13 +1777,21 @@ export default {
 
     handlePinyinInput(char) {
       if (this.selectionActive) this.exitSelectionMode();
-      this.predictionList = [];
+      // 空数组重复赋值也是响应式写，会触发整页重渲染；有内容才清
+      if (this.predictionList.length) this.predictionList = [];
       char = char.toLowerCase();
       // RimeIme 就绪：每次按键一次原生调用（持久会话），不再循环 spell.search
       if (this.rimeEngineState === 'ready') {
         if (this.currentLayout === '9') {
           var digit = this.charToT9Digit(char);
+          // T9 乐观预览：composition 就是数字串，按键瞬间本地拼给用户看，
+          // worker 追平后由真实 composition 按 kc 无缝接管——连击时拼音串
+          // 实时增长，不再跟着候选一起「卡一会再追上来」
+          var base = this.t9Optimistic !== null ? this.t9Optimistic
+            : (this.pinyinBuffer || '').replace(/[^0-9]/g, '');
+          this.t9Optimistic = base + digit;
           if (this.processRimeKey(digit.charCodeAt(0), 0)) return;
+          this.t9Optimistic = null;   // 投递失败：回退真实态
         } else if (char && char.length === 1) {
           if (this.processRimeKey(char.charCodeAt(0), 0)) return;
         }
@@ -2228,7 +2446,7 @@ export default {
           candidateCount: Math.max(0, Number(candidateCount) || 0),
           elapsed: startedAt ? Math.max(0, Date.now() - Number(startedAt)) : 0,
           cacheHit: cacheHit === true,
-          nativeCalls: Math.max(0, Number(this.candidateNativeCalls) || 0)
+          nativeCalls: Math.max(0, Number(this._candidateNativeCalls) || 0)
       });
       if (this.candidatePerfBuffer.length > 24) this.candidatePerfBuffer = this.candidatePerfBuffer.slice(-24);
       if (this.candidatePerfTimer) return;
@@ -2247,8 +2465,13 @@ export default {
     },
 
     handleCNBackspace() {
-      if (this.pinyinBuffer.length > 0) {
+      // 用乐观显示值判空：追赶期 pinyinBuffer 还停在旧帧，第一键后立刻按
+      // 退格会误判「无组合串」而删掉正文
+      var displayBuf = this.t9Optimistic !== null ? this.t9Optimistic : this.pinyinBuffer;
+      if (displayBuf.length > 0) {
         if (this.rimeEngineState === 'ready') {
+          // T9 backspace 在 preedit 非空时就是删末位，乐观值同步回退
+          if (this.t9Optimistic !== null) this.t9Optimistic = this.t9Optimistic.slice(0, -1);
           this.processRimeKey(0xff08, 0);
           return;
         }
@@ -2366,9 +2589,14 @@ export default {
       }, 1000);
     },
     resetPinyinState(shouldLearnCurrentWord) {
-      if (this.rime && this.rimeSessionId) {
+      // 只在 rime 侧确有组合串时才发原生清组合：clearComposition 是同步
+      // 调用，worker 忙于 T9 重切分时这次锁往返可能等上一键的耗时——
+      // 「重输」/空 buffer 场景直接省掉
+      if (this._rimeHadComposition && this.rime && this.rimeSessionId) {
         try { this.rime.clearComposition(this.rimeSessionId); } catch(e) {}
       }
+      this._rimeHadComposition = false;
+      this.t9Optimistic = null;
       this.pinyinBuffer = "";
       this.candidateList = [];
       this.predictionList = [];
@@ -2383,14 +2611,16 @@ export default {
       });
     },
     handleCNSpace() {
-      if (this.pinyinBuffer.length > 0) {
+      var displayBuf = this.t9Optimistic !== null ? this.t9Optimistic : this.pinyinBuffer;
+      if (displayBuf.length > 0) {
         if (this.rimeEngineState === 'ready') { this.processRimeKey(0x20, 0); return; }
         if (this.candidates.length > 0) { this.selectCandidate(this.candidates[0]); return; }
       }
       this.insert(' ');
     },
     handleCNEnter() {
-      if (this.pinyinBuffer.length > 0) {
+      var displayBuf = this.t9Optimistic !== null ? this.t9Optimistic : this.pinyinBuffer;
+      if (displayBuf.length > 0) {
         if (this.rimeEngineState === 'ready') {
           this.processRimeKey(0xff0d, 0);
         } else if (this.candidates.length > 0) {
@@ -2673,18 +2903,56 @@ export default {
       }
     },
 
+    // 跨应用调用（kbReq）收尾：finish 只会回到本应用桌面（调用发生时本应用原本就在
+    // 栈里），调用方应用被压在应用栈下方。am.moveToBack() 把本应用整体下移（仍在
+    // 栈中、桌面页保活灵动岛），栈下方调用方回到前台——用户回到发起输入的页面。
+    // ★ v1.22.7：不再 require('am')——原生模块名会登记进页面 bundle 模块表，设备 runtime
+    //   若未实现该模块，加载页面时直接崩掉黑屏（1.22.6 实测）。改为只走 $falcon.am 全局
+    //   通道（$falcon 全应用可达，官方示例 am 即挂在 $falcon.$am / $falcon 下），拿不到
+    //   就退回普通 finish。
+    finishKeyboardPage() {
+      var self = this;
+      if (this.getLoadOption('kbReq', '')) {
+        try {
+          var amApi = null;
+          try { if (typeof $falcon !== 'undefined' && $falcon && $falcon.am) amApi = $falcon.am; } catch (e1) {}
+          try { if (!amApi && typeof $falcon !== 'undefined' && $falcon && $falcon.$am) amApi = $falcon.$am; } catch (e2) {}
+          if (amApi && typeof amApi.moveToBack === 'function') {
+            try { amApi.moveToBack(); } catch (e4) {}
+            setTimeout(function () {
+              try { if (self.$page && typeof self.$page.finish === 'function') self.$page.finish(); } catch (e5) {}
+            }, 300);
+            return;
+          }
+          // am 全局通道都没有：退回 $falcon.navTo 应用间跳转把调用方拉回前台
+          // （跨应用调用本身就是 navTo 发起的，该通道铁定可用），再关掉本键盘页。
+          var caller = this.getLoadOption('kbCaller', '');
+          if (caller && typeof $falcon !== 'undefined' && $falcon && typeof $falcon.navTo === 'function') {
+            try { $falcon.navTo(caller, {}); } catch (e6) {}
+            setTimeout(function () {
+              try { if (self.$page && typeof self.$page.finish === 'function') self.$page.finish(); } catch (e7) {}
+            }, 300);
+            return;
+          }
+        } catch (e0) {}
+      }
+      if (this.$page && typeof this.$page.finish === 'function') this.$page.finish();
+    },
+
     confirmAndReturn() {
       this.flushCandidatePerf();
       this.closeSysKeyboard();
       this.emitKeyboardResult(this.content, false);
-      if (this.$page && typeof this.$page.finish === 'function') this.$page.finish();
+      if (this.floating) return; // emitKeyboardResult 已 $emit('done')，宿主隐藏弹层
+      this.finishKeyboardPage();
     },
 
     cancelAndReturn() {
       this.flushCandidatePerf();
       this.closeSysKeyboard();
       this.emitKeyboardResult('', true);
-      if (this.$page && typeof this.$page.finish === 'function') this.$page.finish();
+      if (this.floating) return;
+      this.finishKeyboardPage();
     },
 
     onCharTap(item) {
@@ -2794,7 +3062,7 @@ export default {
 .t-light-navbtn-dim { background-color: rgba(255, 255, 255, 0.65); }
 .t-light-navicon { color: #3a3a3c; }
 .nav-btn-dim .nav-icon { color: #8e8e93; }
-.top-bar-container { height: 40px; background-color: #d1d4db; flex-direction: row; position: relative; }
+.top-bar-container { height: 44px; background-color: #d1d4db; flex-direction: row; position: relative; }
 .dict-download-mask { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(0, 0, 0, 0.82); justify-content: center; align-items: center; z-index: 500; }
 .dict-download-card { width: 460px; padding: 24px; background-color: #1c1c1e; border-radius: 14px; align-items: center; }
 .dict-download-title { color: #ffffff; font-size: 18px; font-weight: bold; }

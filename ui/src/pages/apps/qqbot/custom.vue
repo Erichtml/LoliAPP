@@ -45,8 +45,10 @@
 import { openKeyboard } from '../../../res/base.js';
 import {
   clearCustomDirect,
+  ensureCustomDirectReadable,
+  flushStored,
   loadHostModules,
-  readCustomDirect,
+  readDirectChannelFile,
   writeCustomDirect,
   pageBridge,
 } from '../../../res/qq-account.js';
@@ -55,7 +57,7 @@ export default {
   name: 'qqbot_custom',
   data: function () {
     return {
-      Fetch: null, Dbase: null, Modal: null, Native: null,
+      Fetch: null, Dbase: null, Modal: null, Native: null, Shell: null,
       endpoint: '', token: '',
       step: 'form', busy: false, statusText: '',
     };
@@ -91,9 +93,15 @@ export default {
       var modules = loadHostModules([pageRawBridge(), pageBridge(this), this, (typeof $falcon !== 'undefined' && $falcon)]);
       if (!modules || !modules.Dbase) modules = loadHostModules([pageRawBridge(), this, (typeof $falcon !== 'undefined' && $falcon)]);
       if (!modules || !modules.Dbase) { this.statusText = '宿主存储模块不可用'; return; }
-      this.Fetch = modules.Fetch; this.Dbase = modules.Dbase; this.Modal = modules.Modal; this.Native = modules.Native || null;
+      this.Fetch = modules.Fetch; this.Dbase = modules.Dbase; this.Modal = modules.Modal; this.Native = modules.Native || null; this.Shell = modules.Shell || null;
       // 已配置过 → 直接进就绪态（不再请求控制面：直连模式下配置只存在本地）。
-      var saved = readCustomDirect(this.Dbase, this.Native);
+      // 2026-10-05 真机回归：存储各层可能缺副本（原生写不成 / Falcon 被更新清掉），
+      // 这里走五层兜底读取（原生 → hydrate → 后台引擎的 ob_ws_config → 持久文件），
+      // 命中即回补各层 —— 页面不再"明明配好了还显示空表单"。
+      var saved = null;
+      try {
+        saved = await ensureCustomDirectReadable({ dbase: this.Dbase, nativeStore: this.Native, hydrate: modules.hydrate, shell: this.Shell });
+      } catch (e) { saved = null; }
       if (saved) {
         this.endpoint = saved.endpoint;
         this.token = saved.token || '';
@@ -109,16 +117,23 @@ export default {
       this.edit('', { loadOptions: { inputMode: 'password' } }, function (value) { if (value !== null && value !== undefined) self.token = String(value).trim(); });
     },
     // 直连（2026-10-05）：只做本地校验与保存，不再 verify/create 通道 —— 服务器链路整体删掉。
-    connectDirect: function () {
+    connectDirect: async function () {
       var ep = String(this.endpoint || '').trim();
       if (!ep) { this.toast('请先填写 NapCat 地址'); return; }
       if (!/^wss?:\/\//i.test(ep)) { this.toast('地址必须以 ws:// 或 wss:// 开头'); return; }
       this.busy = true;
       try {
-        writeCustomDirect(this.Dbase, this.Native, ep, String(this.token || '').trim());
+        var tok = String(this.token || '').trim();
+        writeCustomDirect(this.Dbase, this.Native, ep, tok, this.Shell);
+        // 文件层写完内部会 cat 回来验证：拿不到 Shell / 只读 fs 时给一句提示，
+        // 不算失败（存储各层已写），但要让用户知道持久底线没落地。
+        var fileOk = readDirectChannelFile(this.Shell) !== null;
         this.step = 'ready';
-        this.statusText = '';
+        this.statusText = fileOk ? '' : '已保存到应用存储；本机持久备份没写成（下次更新后可能需要重配一次）';
         this.toast('已保存，正在进入聊天');
+        // 跨页交接必须先 flush：Falcon 存储写入是异步落盘，不等落盘就跳转，
+        // 聊天页/后台引擎 hydrate 可能读到旧值（真机表现："选了又像没选"）。
+        try { await flushStored(this.Dbase); } catch (_) {}
         var self = this;
         setTimeout(function () { self.enterChat(); }, 400);
       } catch (e) {
@@ -127,7 +142,7 @@ export default {
     },
     enterChat: function () { this.navTo('apps_qqbot'); },
     removeChannel: function () {
-      try { clearCustomDirect(this.Dbase, this.Native); } catch (_) {}
+      try { clearCustomDirect(this.Dbase, this.Native, this.Shell); } catch (_) {}
       this.endpoint = ''; this.token = '';
       this.step = 'form';
       this.statusText = '已删除自有接入';

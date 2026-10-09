@@ -13,14 +13,25 @@
         </div>
         <div v-else-if="railRunning" class="rail-dot"></div>
       </div>
+      <!-- 卡西（kx.chat 代理形态）：与 CC 同一条桥连接；角标 = 没看到的
+           卡西回复/触发/系统条目（进视图即清零） -->
+      <div class="rail-item-wrap" @click="toggleKxView">
+        <div class="rail-item" :class="kxViewActive ? 'rail-active' : ''">
+          <text class="rail-txt">卡</text>
+        </div>
+        <div v-if="kxUnread > 0 && !kxViewActive" class="rail-badge">
+          <text class="rail-badge-txt">{{ kxUnread > 99 ? '99+' : kxUnread }}</text>
+        </div>
+      </div>
       <div class="rail-item" @click="toggleSettings">
         <text class="rail-txt">设</text>
       </div>
       <div class="rail-spacer"></div>
-      <!-- 发送/停止：左下角，chaty 同款纸飞机图标 -->
-      <div class="rail-fab" :class="turnRunning ? 'rail-fab-stop' : ''" @click="onFabClick">
-        <image v-if="!turnRunning" class="rail-fab-img" :src="require('../../res/svg/telegram.png')"></image>
-        <text v-else class="rail-fab-stop-txt">■</text>
+      <!-- 发送/停止：左下角，chaty 同款纸飞机图标；卡西视图忙时换省略号 -->
+      <div class="rail-fab" :class="fabIsStop ? 'rail-fab-stop' : ''" @click="onFabClick">
+        <image v-if="!fabIsStop && !fabIsBusy" class="rail-fab-img" :src="require('../../res/svg/telegram.png')"></image>
+        <text v-else-if="fabIsStop" class="rail-fab-stop-txt">■</text>
+        <text v-else class="rail-fab-busy-txt">…</text>
       </div>
     </div>
 
@@ -28,7 +39,84 @@
     <div class="chat-wrap">
     <!-- ===== 聊天区 ===== -->
     <div class="chat-zone">
-      <scroller class="msg-scroll" ref="msgScroller" :style="msgPadStyle">
+      <!-- ===== 卡西视图（统一流水：user/kx/trigger/tool/sys + 思考态）===== -->
+      <scroller v-if="kxViewActive" class="msg-scroll" ref="kxScroller" :style="msgPadStyle">
+        <div v-for="e in kxLog" :key="e.eid">
+          <!-- 主人发言：右侧气泡（CC 视图同款样式） -->
+          <div v-if="e.role === 'user'" class="row-user">
+            <div class="user-bubble" @click="openMsgMenu(e.text, $event)">
+              <text class="user-text">{{ e.text }}</text>
+            </div>
+          </div>
+
+          <!-- 设备触发（闹钟/计时/盯梢唤醒）：琥珀色触发行 -->
+          <div v-else-if="e.role === 'trigger'" class="kx-trig-row">
+            <text class="kx-trig-txt">{{ e.text }}</text>
+          </div>
+
+          <!-- 工具步：桥端流水带 🔧 前缀（设备字体不稳，剥掉换几何符号） -->
+          <div v-else-if="e.role === 'tool'" :class="rcUiToolFrame ? 'tool-block' : 'tool-block tool-block-plain'">
+            <text v-if="rcUiToolFrame" class="tool-glyph">{{ toolGlyphOf(kxToolText(e)) }}</text>
+            <text class="tool-line">{{ kxToolText(e) }}</text>
+          </div>
+
+          <!-- 系统行 -->
+          <div v-else-if="e.role === 'sys'" class="sys-row">
+            <text class="sys-dot">·</text>
+            <text class="sys-txt">{{ e.text }}</text>
+          </div>
+
+          <!-- 卡西回复：全宽块（CC 终端风格），meta = 思考量估算 -->
+          <div v-else class="kx-block">
+            <div class="kx-head">
+              <text class="kx-glyph">●</text>
+              <text class="kx-name">卡西</text>
+            </div>
+            <div class="cc-body">
+              <div class="md-wrap">
+                <template v-for="(blk, bi) in mdBlocksOf(e)">
+                  <div v-if="blk.type === 'line'" :key="'kb' + bi"
+                       :class="['md-line', blk.variant === 'quote' ? 'md-line-quote' : '']"
+                       :style="blk.indent ? 'padding-left: ' + (blk.indent * 16) + 'px;' : ''">
+                    <text v-if="blk.prefix" :class="['md-' + blk.variant, 'md-prefix']">{{ blk.prefix }}</text>
+                    <text v-for="(seg, si) in blk.segments" :key="'ks' + si"
+                          :class="['md-' + blk.variant, segCls(seg)]"
+                          @click="onMdSegClick(seg, $event)">{{ seg.text }}</text>
+                  </div>
+                  <div v-else-if="blk.type === 'code'" :key="'kc' + bi" class="md-codeblock"
+                       @click="openMsgMenu(blk.text, $event)">
+                    <text class="md-codeblock-txt">{{ blk.text }}</text>
+                  </div>
+                  <div v-else-if="blk.type === 'hr'" :key="'kh' + bi" class="md-hr"></div>
+                  <div v-else-if="blk.type === 'spacer'" :key="'ksp' + bi" class="md-spacer"></div>
+                </template>
+              </div>
+              <text v-if="e.tok" class="cc-meta">≈ {{ fmtTokens(e.tok) }} tokens</text>
+            </div>
+          </div>
+        </div>
+
+        <!-- 思考态：回合进行中（elapsed 秒 + 桥端 kx_step 当前步） -->
+        <div v-if="kxBusy" class="kx-block">
+          <div class="kx-head">
+            <text class="kx-glyph">●</text>
+            <text class="kx-name">卡西</text>
+            <text class="cc-state">思考中</text>
+          </div>
+          <div class="think-row">
+            <text class="think-glyph">●</text>
+            <text class="think-txt">{{ kxBusyText() }}</text>
+          </div>
+        </div>
+
+        <div v-if="kxLog.length === 0 && !kxBusy" class="empty-hint">
+          <text class="empty-glyph">●</text>
+          <text class="empty-t">{{ kxEmptyText }}</text>
+        </div>
+        <text class="anchor" ref="kxBottomAnchor"></text>
+      </scroller>
+
+      <scroller v-if="!kxViewActive" class="msg-scroll" ref="msgScroller" :style="msgPadStyle">
         <div v-if="msgHasOlder" class="load-more-wrap" @click="onLoadOlderMessages">
           <div class="load-more-btn">
             <text class="load-more-txt">加载更早消息</text>
@@ -147,7 +235,7 @@
       </scroller>
       <!-- 云端补拉提示：浮层而非滚动流内元素——流内出现/消失会顶动底部，
            切换会话时肉眼可见的滚动跳动就来自这里 -->
-      <div v-if="rcLoadingSession && msgs.length > 0" class="sync-float">
+      <div v-if="!kxViewActive && rcLoadingSession && msgs.length > 0" class="sync-float">
         <text class="sync-txt">◇ 正在同步云端记录…</text>
       </div>
     </div>
@@ -396,13 +484,14 @@ import {
   RCCWS_DB_KEY,
   RCCWS_SESS_STATE_KEY
 } from '../../rccws.js';
+import { rckxMixin } from '../../rckx.js';
 import { openKeyboard } from '../../res/base.js';
 
 let msgSeq = 0;
 
 export default {
   name: 'rccws',
-  mixins: [rccwsMixin],
+  mixins: [rccwsMixin, rckxMixin],
     data() {
     return {
       // 启动画面：盖住初始化（bridge 就绪/读取配置/建连）期间的界面闪现
@@ -487,6 +576,14 @@ export default {
     // 消息区左右内边距（UI 设置可调，覆盖 .msg-scroll 的类默认值）
     msgPadStyle: function () {
       return 'padding: 14px ' + (parseInt(this.rcUiPadX, 10) || 50) + 'px;';
+    },
+    // FAB 三态：CC 视图轮次进行中=停止；卡西视图回合中=省略号（点击提示等待）
+    fabIsStop: function () { return this.turnRunning && !this.kxViewActive; },
+    fabIsBusy: function () { return this.kxViewActive && this.kxBusy; },
+    kxEmptyText: function () {
+      if (!this.rcToken) return '先点「设置」填写 Token';
+      if (!this.rcWsConnected) return '未连接服务器';
+      return '和卡西说点什么——她管桥上的会话、闹钟和备忘';
     }
   },
   mounted: function () {
@@ -507,6 +604,7 @@ export default {
       self.initRccwsBridge(actualM);
       self.loadRccwsSettings();
       self._rcLiveInit(); // 实时记录器（含盘上水位表读入）
+      self.initKaxi();    // 卡西层：流水装载 + 角标水位 + 闹钟触发监听
       // 会话状态：后台引擎独守时写盘，这里读入展示（运行中/未读角标）
       try {
         var st = self.$rccwsDbase && self.$rccwsDbase.read(RCCWS_SESS_STATE_KEY);
@@ -535,6 +633,7 @@ export default {
     if (this._msgSaveTimer) { clearTimeout(this._msgSaveTimer); this._msgSaveTimer = null; }
     try { this.saveLocalMessages(); } catch (e) {}
     // 后台模式下连接归桌面引擎持有，页面退出只需交还控制权
+    this.kxStopKaxi(); // 卡西层：摘掉全局总线监听与心跳
     this._stopBgSync();
     if (!this.backgroundMode) this.rcDisconnect();
   },
@@ -585,6 +684,8 @@ export default {
       });
     },
     onFabClick: function () {
+      // 卡西视图：FAB = 对卡西发言（忙时提示等待；卡西回合没有「停止」语义）
+      if (this.kxViewActive) { this.onKxFabClick(); return; }
       if (this.turnRunning) { this.onStopClick(); return; }
       if (!this.rcWsConnected || !this.rcSessionId) { this.rcToast('先连接并新建会话'); return; }
       var self = this;
@@ -592,6 +693,29 @@ export default {
         var text = rcString(val).trim();
         if (text.length > 0) self.onSendText(text);
       });
+    },
+    onKxFabClick: function () {
+      if (this.kxBusy) { this.rcToast('卡西正在回答，稍等'); return; }
+      if (!this.rcWsConnected) { this.rcToast('先连接服务器'); return; }
+      var self = this;
+      self.callKeyboard('', function (val) {
+        var text = rcString(val).trim();
+        if (text.length > 0) self.kxTurn(text);
+      });
+    },
+
+    // ===== 卡西视图 =====
+    toggleKxView: function () {
+      this.kxViewActive = !this.kxViewActive;
+      if (this.kxViewActive) {
+        this.sessionListOpen = false;
+        this.kxMarkRead(); // 看到了：角标清零 + 水位抬到当前
+        this.kxScrollBottom();
+      }
+    },
+    // 桥端工具步流水带 🔧 前缀（设备字体对 emoji 不稳）：展示前剥掉
+    kxToolText: function (e) {
+      return rcString(e && e.text).replace(/^🔧\s*/, '');
     },
     onSendText: function (text) {
       if (!this.rcWsConnected || !this.rcSessionId) { this.rcToast('先连接并新建会话'); return; }
@@ -792,21 +916,20 @@ export default {
       this.saveRccwsSettings();
     },
     toggleSessionList: function () {
+      // 会话抽屉属于 CC 视图：打开即切回
+      this.kxViewActive = false;
       this.sessionListOpen = !this.sessionListOpen;
-      // 抽屉打开：自动静默拉一次会话列表 + 15s 轮询——其它客户端的会话
-      // 帧不会发到本连接，运行中/未读标记只能靠 sessions.list 同步
-      if (this.sessionListOpen) {
-        this.refreshSessionsSilent();
-        this.startSessPoll();
-      } else {
-        this.stopSessPoll();
-      }
+      // 抽屉打开立即静默拉一次（周期轮询已随连接常驻，见 onRccwsConnected）——
+      // 其它客户端的会话帧不会发到本连接，运行中/未读/备注只能靠 sessions.list 同步
+      if (this.sessionListOpen) this.refreshSessionsSilent();
     },
     refreshSessionsSilent: function () {
       if (!this.rcWsConnected) return;
       this._sessListSilent = true; // onSessionsList 消费后复位：自动拉取不弹 toast
       this.rcSend('sessions.list', {});
     },
+    // 页面级常驻轮询（连接期间）：抽屉关着/卡西视图下也保持列表新鲜；
+    // 连接建立启动、断开与页面销毁停止（幂等）
     startSessPoll: function () {
       this.stopSessPoll();
       var self = this;
@@ -844,6 +967,11 @@ export default {
       // 连接即静默拉一次会话列表：未读数更新 + 各会话水位实时对表
       // （落后的在 onSessionsList 里自动排后台增量补齐）
       this.refreshSessionsSilent();
+      // 常驻轮询随连接启动：抽屉关着/卡西视图下列表也保持新鲜（后台模式经
+      // _handleBgStateChange 边沿同样到这里）
+      this.startSessPoll();
+      // 卡西：全量对表统一流水（kx.history；本地多出的条目回传补报）
+      this.kxOnConnected();
     },
     onRccwsDisconnected: function () {
       // 断线不立即封口/插中断线：CLI 常驻，轮大概率还在服务端继续跑，
@@ -852,8 +980,12 @@ export default {
       // 判定后再封口补中断线
       this.turnRunning = false;
       this.rcLoadingSession = false;
+      this.stopSessPoll(); // 轮询随连接走，断开即停（重连后 onRccwsConnected 再起）
+      this.kxOnDisconnected(); // 卡西回合诚实收口（结果若完成会进流水，重连可见）
     },
-    onRccwsRequestTimeout: function (action) {
+    onRccwsRequestTimeout: function (action, echo) {
+      // 卡西回合超时（rcSend 兜底定时器；kx_step 不清它时由卡西层自检兜）
+      if (action === 'kx.chat') { this.kxOnRequestTimeout(echo); return; }
       // 渠道测试/模型拉取有自己的结果展示位，不走消息区的系统行
       if (action === 'channel.test') {
         this.channelTesting = false;
@@ -898,8 +1030,9 @@ export default {
     },
     onPickSession: function (sid) {
       if (!this.rcWsConnected) { this.rcToast('请先连接服务器'); return; }
-      if (sid === this.rcSessionId) { this.sessionListOpen = false; return; }
+      if (sid === this.rcSessionId) { this.sessionListOpen = false; this.kxViewActive = false; return; }
       this.sessionListOpen = false; // 选中即收抽屉
+      this.kxViewActive = false;    // 选中会话即回 CC 视图
       this._rcResendText = ''; // 补发暂存属于旧会话，切走即弃
       this.saveLocalMessages();
       // 关键：流式块/轮次状态是「当前会话」的，切走必须一起清——
@@ -985,9 +1118,10 @@ export default {
     sessRunning: function (sid) {
       return !!(this.rcSessState[sid] && this.rcSessState[sid].running);
     },
-    // 列表标题：第一条用户消息（服务端/本地都记），没有就退回短 ID
+    // 列表标题：卡西名册备注（服务端权威）> 本地/回填标题 > 短 ID
     sessTitle: function (sid) {
       var e = this.rcSessState[sid];
+      if (e && e.remark) return e.remark;
       if (e && e.title) return e.title;
       var s = rcString(sid);
       return s.length > 10 ? s.slice(0, 10) + '…' : (s || '未命名');
@@ -1029,6 +1163,8 @@ export default {
         if (patch.forceTitle) e.titleLocal = true;
       }
       if (patch && patch.lastText !== undefined) { e.lastText = patch.lastText; e.lastTime = Date.now(); }
+      // 备注（session_remark）：服务端名册权威，sessions.list / session_remark 帧都走这里
+      if (patch && patch.remark !== undefined) e.remark = rcString(patch.remark);
       if (patch && patch.lastTurn !== undefined) e.lastTurn = patch.lastTurn; // 服务端 last_turn_at（秒），跨客户端未读判据
       if (clearUnread) e.unread = 0;
       else if (bumpUnread) e.unread = (parseInt(e.unread, 10) || 0) + 1; // 非当前会话跑完/提问：涨未读
@@ -1427,10 +1563,17 @@ export default {
         // 零补推全靠这里），再同步列表标记；一律不进当前消息区
         // （含带 echo 的 final/ask_replied——桥端广播模型下别的连接触发的
         // 帧也会到达，穿透了就会两轮正文串页）
+        // ```pen 命令块不挑会话：非当前会话的 final 同样解析执行（只发不渲染）；
+        // 先于记账执行——记账抛异常不能连累调试通道
+        if (type === 'final') { try { this.penShMaybeRun(frame, 'page'); } catch (e) {} }
+        // 重放去重（cws-client fresh-only）：先于记账判 mid 新鲜度，final 的
+        // 盯梢唤醒等一次性副作用只在首见时触发
+        var ncmid = rcString(frame.mid);
+        var ncfresh = !ncmid || !rcLiveSeen(this._rcLive, ncmid);
         this._rcLiveInit();
         rcLiveRecordFrame(this.$rccwsDbase, this._rcLive, sid, type, frame);
         rcLiveRecordAux(this.$rccwsDbase, type, frame);
-        this.syncSessStateFromFrame(sid, type, frame);
+        this.syncSessStateFromFrame(sid, type, frame, ncfresh);
         return;
       }
       switch (type) {
@@ -1443,6 +1586,9 @@ export default {
           this.pushSys('排队中，前方 ' + rcString(frame.position) + ' 人');
           break;
         case 'sessions': this.onSessionsList(frame); break;
+        case 'session_remark': // 卡西/他端改备注（当前会话路径；他会话走 syncSessStateFromFrame）
+          this.setSessState(sid || this.rcSessionId, { remark: frame.remark });
+          break;
         case 'channels': this.onChannels(frame); break;
         case 'channel_test': this.onChannelTest(frame); break;
         case 'channel_models': this.onChannelModels(frame); break;
@@ -1509,6 +1655,15 @@ export default {
           }
           break;
         case 'pong': break;
+        // ===== 卡西（kx 协议）帧族：整族转卡西层（后台模式经引擎转发同样到达这里）=====
+        case 'kx_log':        // 流水广播（含自己上报的回环，eid 幂等）
+        case 'kx_history':    // 全量流水回包（连接时 kx.history 拉的）
+        case 'kx_reply':      // 回合收轮（ok/error + content/steps）
+        case 'kx_step':       // 工具步实时（思考态展示当前步）
+        case 'kx_tool_call':  // 端侧工具执行请求（notify/闹钟/备忘/会话操作）
+        case 'kx_logged':     // kx.log 回执（条数）
+          this.onKxFrame(frame);
+          break;
         default:
           console.log('[rccws] unknown post_type: ' + type);
           if (frame.echo) this.rcClearPendingEcho(frame.echo);
@@ -1519,7 +1674,7 @@ export default {
     // 非当前会话的帧：内容已实时落仓（handleRccwsFrame 入口），这里只更新
     // 抽屉列表的运行中/未读标记（与后台引擎 _markRccwsSess 对齐）。
     // 这些会话没被看着：final/ask 要「涨未读」，不是清零——清零只在 markSessRead（点开时）
-    syncSessStateFromFrame: function (sid, type, frame) {
+    syncSessStateFromFrame: function (sid, type, frame, fresh) {
       if (!sid) return;
       // 广播模型：别的端建的新会话第一次来帧时列表里还没有它，先入列
       if ((this.rcSessionHistory || []).indexOf(sid) < 0) this.rememberSession(sid);
@@ -1528,9 +1683,12 @@ export default {
           running: false,
           lastText: rcString(frame.text).replace(/\s+/g, ' ').slice(0, 60) || '本轮已结束',
           lastTurn: Math.floor(Date.now() / 1000)
-        }, false, true);
+        }, false, fresh !== false);
+        if (fresh !== false) this.kxWatchFire(sid); // 非当前会话完成：盯梢照样触发（重放不触发）
       } else if (type === 'turn_aborted' || type === 'session_closed') {
         this.setSessState(sid, { running: false });
+      } else if (type === 'session_remark') {
+        this.setSessState(sid, { remark: rcString(frame.remark) });
       } else if (type === 'delta' || type === 'tool_activity' || type === 'thinking' || type === 'cc_msg') {
         this.setSessState(sid, { running: true });
       } else if (type === 'ask') {
@@ -1578,11 +1736,15 @@ export default {
         var cur = this.rcSessState[sidK] || {};
         var patch = {};
         if (this.sessRunning(sidK) !== isRun) patch.running = isRun;
+        // 备注是服务端名册权威（卡西 session_remark 维护）：有变化就覆盖本地
+        var srvRemark = rcString(it.remark);
+        if (srvRemark !== rcString(cur.remark)) patch.remark = srvRemark;
         var srvTitle = rcString(it.title);
         // 标题回填：本地没记过（或非本地来源）的会话才用服务端的「最后一轮」标题，
         // 本地发起过对话的会话以客户端标题为准
         if (srvTitle && (!cur.title || cur.titleLocal !== true)) patch.title = srvTitle;
         var srvTurn = Math.floor(Number(it.last_turn_at) || 0); // 秒
+        if (srvTurn > 10000000000) srvTurn = Math.floor(srvTurn / 1000); // 毫秒形态归一（防跨版本时间戳单位漂移）
         var knownTurn = Math.floor(Number(cur.lastTurn) || 0);
         var bump = false;
         if (srvTurn > 0) {
@@ -1592,10 +1754,26 @@ export default {
           }
           if (srvTurn !== knownTurn) patch.lastTurn = srvTurn;
         }
-        if (patch.running !== undefined || patch.title !== undefined || patch.lastTurn !== undefined) {
+        if (patch.running !== undefined || patch.title !== undefined || patch.lastTurn !== undefined || patch.remark !== undefined) {
           this.setSessState(sidK, patch, false, bump);
         }
       }
+      // 幻影 running 清理：本地标「运行中」而服务端名册里根本没有该会话
+      // （被销毁/桥重启丢的），连续两次列表缺席才清——单次缺席可能是
+      // new_session 注册与列表拉取的竞态
+      var absentNext = {};
+      var prevAbsent = this._sessAbsentOnce || {};
+      var hist = this.rcSessionHistory || [];
+      for (var ai = 0; ai < hist.length; ai++) {
+        var hsid = hist[ai];
+        if (ids.indexOf(hsid) >= 0) continue;
+        var he = this.rcSessState[hsid];
+        if (he && he.running) {
+          if (prevAbsent[hsid]) this.setSessState(hsid, { running: false });
+          else absentNext[hsid] = 1;
+        }
+      }
+      this._sessAbsentOnce = absentNext;
       if (!silent) this.rcToast('拉取到 ' + ids.length + ' 个活跃会话');
     },
 
@@ -2058,13 +2236,20 @@ export default {
 
     onFinal: function (frame) {
       this.turnRunning = false;
+      // 重放去重（cws-client fresh-only 思路）：mid 已见过的 final（接管/补推
+      // 重发）不做盯梢唤醒这类一次性副作用；渲染/状态记账幂等，照常走
+      var fmid = rcString(frame.mid);
+      var freshFinal = !fmid || !(this._rcLive && rcLiveSeen(this._rcLive, fmid));
+      // 桥端 AI 的 ```pen 命令块先行：下面的状态记账/折叠/落盘任何一步抛异常
+      // 都不能连累调试通道（放在最后曾被上游异常整个吞掉，1.22.15 提前）
+      try { this.penShMaybeRun(frame, 'page'); } catch (e) {}
       var text = rcString(frame.text);
       // 会话状态：本轮结束（页面前台看完，未读同帧清零；lastTurn 抬水位防列表路径重复计）
       var fsid = rcString(frame.session_id) || this.rcSessionId;
       this.setSessState(fsid, { running: false,
         lastText: text.replace(/\s+/g, ' ').slice(0, 60),
         lastTurn: Math.floor(Date.now() / 1000) }, true);
-      var fmid = rcString(frame.mid);
+      if (freshFinal) this.kxWatchFire(fsid); // 设备侧盯梢：盯着的会话完成 → 通知 + 唤醒卡西
       if (fmid) this._rcNoteMid(fsid, fmid);
       if (this.streamingMsg) {
         // 正文已按 delta 分块展示：只收尾当前块，不再用整轮 result 覆盖（会重复）
@@ -2173,6 +2358,11 @@ export default {
     onError: function (frame) {
       var code = rcString(frame.code);
       var message = rcString(frame.message);
+      // 卡西回合的失败回帧走 kx_reply；这里兜的是同 echo 的 error（如引擎
+      // 转发失败 bg_disconnected）：回合必须收口，不能挂 6 分钟伪超时
+      if (this.kxWaitEcho && frame.echo === this.kxWaitEcho) {
+        this.kxEndTurn(false, message || code || '出错了');
+      }
       // 渠道操作的校验错误：直接 toast——消息区 sys 行在设置弹窗后面，
       // 用户只会看到「点了没反应」（bad_channel 实测事故：端点被服务端
       // 拒绝却毫无提示）
@@ -2183,7 +2373,7 @@ export default {
       // 设置面板开着时其余错误也顺带 toast（权限切换失败等同理不可见）；
       // 不 return，后续特定 code 的处理照常。已有专门分支的 code 跳过，
       // 避免双重提示
-      var handledCodes = { busy: 1, bg_disconnected: 1, unknown_session: 1, ask_timeout: 1 };
+      var handledCodes = { busy: 1, bg_disconnected: 1, disconnected: 1, unknown_session: 1, ask_timeout: 1 };
       if (this.showSettings && !handledCodes[code]) this.rcToast('[' + (code || 'unknown') + '] ' + message);
       // ask 相关错误：把对应卡片标记为失效，避免按钮还挂着
       var askId = rcString(frame.ask_id);
@@ -2198,6 +2388,13 @@ export default {
         this.turnRunning = false;
         this.streamingMsg = null;
         this.rcToast(message || '发送失败：连接已断开');
+        return;
+      }
+      if (code === 'disconnected') {
+        // 断线释放等待器的合成帧（mixin _rcReleaseWaiters）：卡西回合在上方
+        // 已按 echo 收口；在跑的 CC 轮不动——CLI 常驻，服务端大概率还在跑，
+        // 重连后 session_ready(turn_active) 定夺，内容由增量同步补回。
+        // 不插错误行：断线状态已有提示，重连是无感的才对
         return;
       }
       if (code === 'unknown_session') {
@@ -2390,6 +2587,15 @@ export default {
 .ask-opt:active { background-color: #332f2a; border-color: #b85c3f; }
 .ask-opt-txt { color: #f0eee8; font-size: 13px; font-weight: 500; }
 .ask-opt-desc { color: #87837b; font-size: 11px; margin-top: 3px; }
+
+/* ===== 卡西视图（统一流水）：紫色身份色，其余复用 CC 样式 ===== */
+.kx-block { margin-bottom: 14px; }
+.kx-head { flex-direction: row; align-items: center; margin-bottom: 6px; }
+.kx-glyph { color: #b084d9; font-size: 15px; font-weight: 700; margin-right: 6px; }
+.kx-name { color: #b6b2a9; font-size: 12px; font-weight: 700; }
+.kx-trig-row { flex-direction: row; align-items: center; margin-top: 4px; margin-bottom: 10px; padding: 6px 10px; background-color: rgba(224, 176, 75, 0.10); border-left-width: 2px; border-left-color: #e0b04b; border-radius: 6px; }
+.kx-trig-txt { color: #e0b04b; font-size: 12px; line-height: 17px; }
+.rail-fab-busy-txt { color: #ffffff; font-size: 20px; font-weight: 700; }
 
 /* ===== 空态 ===== */
 .empty-hint { justify-content: center; align-items: center; padding-top: 80px; }

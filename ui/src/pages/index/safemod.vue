@@ -40,8 +40,6 @@
             </div>
           </div>
         </div>
-        <div class="h-app-item" @click="openApp('music')"><image class="app-icon" :src="require('./src/res/desktop/music1.png')" /><text class="app-label">QQ 音乐</text></div>
-        <div class="h-app-item" @click="openApp('wyyyy')"><image class="app-icon" :src="require('./src/res/desktop/wyyyy0.png')" /><text class="app-label">网易云</text></div>
         <div class="h-app-item" @click="openApp('timetable')"><image class="app-icon" :src="require('./src/res/desktop/timetable1.png')" /><text class="app-label">课程表</text></div>
         <div class="h-app-item" @click="openApp('assis')"><image class="app-icon" :src="require('./src/res/desktop/assis0.png')" /><text class="app-label">笔上 Ai</text></div>
         <div class="h-app-item" @click="openApp('tools')"><image class="app-icon" :src="require('./src/res/desktop/tools0.png')" /><text class="app-label">工具箱</text></div>
@@ -755,7 +753,7 @@ export default {
     },
 
     openApp(type, payload) {
-      if (['browser', 'shell', 'comic'].indexOf(type) !== -1) {
+      if (['browser', 'shell'].indexOf(type) !== -1) {
         if (type === 'shell' && this.enableShell) {
           // pass
         } else {
@@ -766,11 +764,11 @@ export default {
       markDesktopActivity(this, type);
       var routes = { 
         'files': 'tools_files', 'qq': 'apps_qqbot', 'claude': 'apps_chats', 'chaty': 'apps_chaty', 
-        'music': 'apps_music', 'bilibili': 'apps_bilis', 'shop': 'apps_shop', 'camera': 'tools_camera', 
-        'comic': 'apps_comic', 'browser': 'apps_webui', 'assis': 'apps_assis', 'wyyyy': 'apps_wyyyy',
+        'shop': 'apps_shop', 'camera': 'tools_camera', 
+        'browser': 'apps_webui', 'assis': 'apps_assis',
         'gallery': 'tools_gallery', 'settings': 'tools_settings',
         'tools': 'apps_tools', 'shell': 'tools_shell', 'onion': 'apps_onion',
-        'rccws': 'apps_rccws', 'foods': 'apps_foods', 'novel': 'apps_novel', 'timetable': 'apps_timetable'
+        'rccws': 'apps_rccws', 'foods': 'apps_foods', 'timetable': 'apps_timetable'
       };
       if (routes[type] && typeof $falcon !== 'undefined') {
         if (type === 'qq' && this.clearQQDesktopMessages) {
@@ -781,9 +779,6 @@ export default {
         }
         if (type === 'rccws' && this.clearRccwsDesktopMessages) {
           this.clearRccwsDesktopMessages();
-        }
-        if (type === 'bilibili' && this.clearBiliDesktopMessages) {
-          this.clearBiliDesktopMessages();
         }
         var navPayload = { from: 'desktop' };
         if (payload && payload._aiChatId) navPayload.chatId = String(payload._aiChatId);

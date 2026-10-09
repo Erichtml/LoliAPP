@@ -2051,7 +2051,7 @@ export default {
       var index = 0;
       var tick = function () {
         self._ownConnTimer = null;
-        if (self.wsConnected || self.wsManualStop || self.backgroundMode) return;
+        if (self.wsConnected || self.wsManualStop || (self.backgroundMode && self._isDirectConnection !== true)) return;
         // 旧版残留配置里已经有 wsUrl，但 WebSocket 模块要等 bridge 就绪；
         // 每一轮都重新解析一次模块，不能因为 wsUrl 存在就直接放弃重试。
         if (!self.$qqFetch || !self.$qqFetch.WebSocket) {

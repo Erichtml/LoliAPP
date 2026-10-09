@@ -82,16 +82,21 @@ export default {
   },
 
   mounted() {
-    setTimeout(() => {
+    // 非响应式内部状态：_previewStarting 启动中防重入、_pageDead/_pageHidden 退出后禁启动、_mountedTimer 启动定时器
+    this._previewStarting = false;
+    this._pageDead = false;
+    this._pageHidden = false;
+    this._mountedTimer = setTimeout(() => {
+      this._mountedTimer = null;
       this.initBridge();
       this.startPreview();
     }, 500);
   },
 
   beforeDestroy() {
-    this.clearRecordTimer();
-    this.stopRecording();
-    this.stopPreview();
+    this._pageDead = true;
+    if (this._mountedTimer) { clearTimeout(this._mountedTimer); this._mountedTimer = null; }
+    this.cleanupCameraProcesses();
   },
 
   methods: {
@@ -198,26 +203,46 @@ export default {
       return crop;
     },
 
-    async startPreview() {
-      if (this.isPreviewing || !this.bridgeReady) return;
-      await this.applyCropForDevice(PREVIEW_DEVICE);
-      
-      const renderRect = this.getRenderRectangleParam();
-      const rotation = this.getRotationParam();
-      
-      // 增加日志输出，方便在 /userdata/applog/gst_preview.log 查看最终生成的坐标
-      const previewCaps = `video/x-raw,width=${PREVIEW_ROTATED_WIDTH},height=${PREVIEW_ROTATED_HEIGHT},pixel-aspect-ratio=1/1`;
-      const cmd = `gst-launch-1.0 v4l2src device=${PREVIEW_DEVICE} ! video/x-raw,width=${PREVIEW_WIDTH},height=${PREVIEW_HEIGHT},framerate=30/1,pixel-aspect-ratio=1/1 ! ${rotation} ! videoscale ! ${previewCaps} ! kmssink plane-id=75 sync=false driver-name=rockchip force-aspect-ratio=true ${renderRect} > /userdata/applog/gst_preview.log 2>&1 & echo $!`;
-      
+    // 按设备节点清扫残留的 gst-launch 预览/录像进程（上次退出没杀掉、JS 上下文被直接销毁等场景兜底）
+    sweepGstProcesses(device) {
+      if (!this.shell || !this.shell.exec) return;
       try {
-        const result = await this.execCmd(cmd);
-        const pid = String(result).trim();
-        if (pid && !isNaN(parseInt(pid))) {
-          this.previewPid = pid;
-          this.isPreviewing = true;
+        this.shell.exec("for p in $(ps | grep '[g]st-launch' | grep '" + device + "' | awk '{print $1}'); do kill -9 $p 2>/dev/null; done; echo ok");
+      } catch (e) {}
+    },
+
+    async startPreview() {
+      // _previewStarting 关闭竞争窗口：isPreviewing 要等 execCmd 返回后才置位，
+      // mounted 定时器与 onShow 若几乎同时触发会各拉一个 gst-launch，pid 只留最后一个，先启动的那个永久泄漏
+      if (this._pageDead || this._pageHidden) return;
+      if (this.isPreviewing || this._previewStarting || !this.bridgeReady) return;
+      this._previewStarting = true;
+      try {
+        await this.applyCropForDevice(PREVIEW_DEVICE);
+        // 启动前先清扫历史遗留的预览进程，保证不会越积越多
+        this.sweepGstProcesses(PREVIEW_DEVICE);
+
+        const renderRect = this.getRenderRectangleParam();
+        const rotation = this.getRotationParam();
+
+        // 增加日志输出，方便在 /userdata/applog/gst_preview.log 查看最终生成的坐标
+        const previewCaps = `video/x-raw,width=${PREVIEW_ROTATED_WIDTH},height=${PREVIEW_ROTATED_HEIGHT},pixel-aspect-ratio=1/1`;
+        const cmd = `gst-launch-1.0 v4l2src device=${PREVIEW_DEVICE} ! video/x-raw,width=${PREVIEW_WIDTH},height=${PREVIEW_HEIGHT},framerate=30/1,pixel-aspect-ratio=1/1 ! ${rotation} ! videoscale ! ${previewCaps} ! kmssink plane-id=75 sync=false driver-name=rockchip force-aspect-ratio=true ${renderRect} > /userdata/applog/gst_preview.log 2>&1 & echo $!`;
+
+        try {
+          const result = await this.execCmd(cmd);
+          const pid = String(result).trim();
+          if (pid && !isNaN(parseInt(pid))) {
+            this.previewPid = pid;
+            this.isPreviewing = true;
+            // 启动期间页面已退出/隐藏：立即把刚拉起的进程杀掉
+            if (this._pageDead || this._pageHidden) this.stopPreview(true);
+          }
+        } catch (e) {
+          this.showError('预览启动失败');
         }
-      } catch (e) {
-        this.showError('预览启动失败');
+      } finally {
+        this._previewStarting = false;
       }
     },
 
@@ -363,12 +388,23 @@ export default {
       if (typeof res === 'object' && typeof res.output === 'string') return res.output;
       return String(res);
     },
-    async stopPreview() {
-      if (this.previewPid) {
-        await this.execCmd(`kill -9 ${this.previewPid}`);
-        this.previewPid = null;
-        this.isPreviewing = false;
-      }
+    async stopPreview(sweep) {
+      const pid = this.previewPid;
+      this.previewPid = null;
+      this.isPreviewing = false;
+      if (!this.shell || !this.shell.exec) return;
+      try {
+        if (pid) await this.execCmd(`kill -9 ${pid} 2>/dev/null; echo ok`);
+        // 退出路径按模式再扫一遍，pid 丢失/重复启动残留的进程一并清掉
+        if (sweep) this.sweepGstProcesses(PREVIEW_DEVICE);
+      } catch (e) {}
+    },
+
+    // 所有退出路径（beforeDestroy/onHide/onUnload）的统一清理入口
+    cleanupCameraProcesses() {
+      this.clearRecordTimer();
+      this.stopRecording().catch(() => {});
+      this.stopPreview(true).catch(() => {});
     },
     async checkStorage(minSpaceMb = MIN_SPACE_MB, targetPath = STORAGE_PATH_UP) {
       try {
@@ -424,11 +460,20 @@ export default {
     toast(m) { if (this.modal) this.modal.toast({ message: m, duration: 1.5 }); },
     showInfo(m) { this.toast(m); },
     showError(m) { this.toast('错误: ' + m); },
-    onShow() { if (!this.isPreviewing) this.startPreview(); },
+    onShow() {
+      this._pageHidden = false;
+      if (!this.isPreviewing) this.startPreview();
+    },
     onHide() {
-      this.clearRecordTimer();
-      this.stopRecording();
-      this.stopPreview();
+      this._pageHidden = true;
+      if (this._mountedTimer) { clearTimeout(this._mountedTimer); this._mountedTimer = null; }
+      this.cleanupCameraProcesses();
+    },
+    // 页面卸载：框架不保证 beforeDestroy 一定触发，onUnload 是 BasePage 显式派发的卸载钩子
+    onUnload() {
+      this._pageDead = true;
+      if (this._mountedTimer) { clearTimeout(this._mountedTimer); this._mountedTimer = null; }
+      this.cleanupCameraProcesses();
     }
   }
 };

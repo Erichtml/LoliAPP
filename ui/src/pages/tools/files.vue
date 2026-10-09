@@ -61,8 +61,8 @@
                 <text class="big-btn-text">用小说阅读器打开</text>
               </div>
 
-              <div v-if="selectedFile.type !== 'folder' && !selectedFile.is_dir && isAmrFile(selectedFile.name)" class="big-btn" style="margin-top: 8px; background-color: #0A84FF;" @click="installAmr(selectedFile)">
-                <text class="big-btn-text" style="color: #FFFFFF;">安装</text>
+              <div v-if="selectedFile.type !== 'folder' && !selectedFile.is_dir && isAmrFile(selectedFile.name)" class="big-btn" style="margin-top: 8px; background-color: #4f378b;" @click="installAmr(selectedFile)">
+                <text class="big-btn-text" style="color: #eaddff;">安装</text>
               </div>
 
               <image v-if="selectedFile.type !== 'folder' && !selectedFile.is_dir && isImageFile(selectedFile.name)" class="image-preview" :src="getImagePreviewUrl(selectedFile)" resize="contain"></image>
@@ -1222,7 +1222,7 @@ export default {
 .app {
   width: 100%; 
   height: 100%;
-  background-color: #0B0B0E;
+  background-color: #080a0c;
   overflow: hidden;
 }
 
@@ -1234,7 +1234,7 @@ export default {
 }
 .dirbar {
   width: 96px;
-  background-color: #111115;
+  background-color: #101114;
   border-right-width: 1px;
   border-right-color: rgba(255,255,255,0.03);
   padding-top: 12px;
@@ -1244,35 +1244,35 @@ export default {
 .dirbar-btn {
   width: 76px;
   min-height: 34px;
-  background-color: #1C1C22;
-  border-radius: 10px;
+  background-color: #232428;
+  border-radius: 14px;
   justify-content: center;
   align-items: center;
   margin-bottom: 8px;
   padding-left: 4px;
   padding-right: 4px;
 }
-.dirbar-btn:active { background-color: #2C2C30; }
-.dirbar-btn-txt { color: #EBEBF5; font-size: 11px; font-weight: bold; lines: 1; text-align: center; }
+.dirbar-btn:active { background-color: #2e2f33; }
+.dirbar-btn-txt { color: #e3e3e3; font-size: 11px; font-weight: bold; lines: 1; text-align: center; }
 .dirbar-list { flex: 1; }
 .dirbar-item {
   width: 76px;
   min-height: 44px;
-  border-radius: 12px;
+  border-radius: 16px;
   justify-content: center;
   align-items: center;
   margin-left: 10px;
   margin-bottom: 8px;
   padding-left: 4px;
   padding-right: 4px;
-  background-color: #1C1C22;
+  background-color: #232428;
   border-width: 1px;
   border-color: transparent;
 }
-.dirbar-item:active { background-color: #2C2C30; }
-.dirbar-item-active { border-color: rgba(30,206,155,0.5); background-color: rgba(30,206,155,0.08); }
-.dirbar-item-txt { color: #8E8E93; font-size: 10px; font-weight: bold; lines: 1; text-overflow: ellipsis; text-align: center; }
-.dirbar-item-txt-active { color: #1ECE9B; }
+.dirbar-item:active { background-color: #2e2f33; }
+.dirbar-item-active { border-color: rgba(208,188,255,0.5); background-color: rgba(79,55,139,0.45); }
+.dirbar-item-txt { color: #8e918f; font-size: 10px; font-weight: bold; lines: 1; text-overflow: ellipsis; text-align: center; }
+.dirbar-item-txt-active { color: #d0bcff; }
 
 .file-list-area { 
   flex: 2.2;
@@ -1283,43 +1283,43 @@ export default {
 .list-header { flex-direction: row; align-items: center; margin-bottom: 12px; }
 .path-box { 
   flex: 1; 
-  background-color: #1C1C22; 
+  background-color: #232428; 
   padding: 6px 10px; 
-  border-radius: 6px; 
+  border-radius: 12px; 
   margin-right: 10px; 
 }
-.path-txt { color: #EBEBF5; font-size: 11px; lines: 1; text-overflow: ellipsis; font-family: monospace; }
+.path-txt { color: #e3e3e3; font-size: 11px; lines: 1; text-overflow: ellipsis; font-family: monospace; }
 
 /* 小导航按钮 */
 .nav-mini-btns { flex-direction: row; }
 .mini-btn { 
-  background-color: #1C1C22; 
+  background-color: #232428; 
   padding: 6px 12px; 
-  border-radius: 6px; 
+  border-radius: 12px; 
   margin-left: 6px; 
   justify-content: center; 
 }
-.mini-btn:active { background-color: #2C2C30; }
-.mini-btn-txt { color: #8E8E93; font-size: 11px; font-weight: bold; }
-.highlight-btn { background-color: rgba(30,206,155,0.1); }
-.highlight-txt { color: #1ECE9B; }
+.mini-btn:active { background-color: #2e2f33; }
+.mini-btn-txt { color: #8e918f; font-size: 11px; font-weight: bold; }
+.highlight-btn { background-color: #4f378b; }
+.highlight-txt { color: #eaddff; }
 
 /* 列表项 */
 .file-item { 
   flex-direction: row; 
   align-items: center; 
   padding: 8px 10px; 
-  border-radius: 8px; 
+  border-radius: 12px; 
   margin-bottom: 2px; 
   /* 修复2：默认加上透明边框，防止选中时高度发生跳动 */
   border-width: 1px;
   border-color: transparent;
 }
-.file-item:active { background-color: #1C1C22; }
+.file-item:active { background-color: #232428; }
 .file-selected { 
-  background-color: #15151A; 
+  background-color: rgba(79,55,139,0.3); 
   /* 修复2：只改变颜色，不改变宽度 */
-  border-color: rgba(30,206,155,0.3); 
+  border-color: rgba(208,188,255,0.35); 
 }
 
 /* 文件图标高对比度 */
@@ -1327,20 +1327,20 @@ export default {
 .tag-txt { font-size: 10px; font-weight: bold; color: #FFFFFF; }
 
 .tag-folder { background-color: #FF9F0A; } 
-.tag-text { background-color: #0A84FF; }   
+.tag-text { background-color: #4f378b; }   
 .tag-img { background-color: #32ADE6; }    
 .tag-video { background-color: #FF375F; }  
-.tag-file { background-color: #8E8E93; }   
+.tag-file { background-color: #8e918f; }   
 
-.file-name { color: #EBEBF5; font-size: 12px; flex: 1; lines: 1; text-overflow: ellipsis; }
-.text-selected { color: #1ECE9B; font-weight: bold; }
-.file-size { color: #8E8E93; font-size: 10px; width: 60px; text-align: right; font-family: monospace; }
+.file-name { color: #e3e3e3; font-size: 12px; flex: 1; lines: 1; text-overflow: ellipsis; }
+.text-selected { color: #d0bcff; font-weight: bold; }
+.file-size { color: #8e918f; font-size: 10px; width: 60px; text-align: right; font-family: monospace; }
 
 /* 右侧操作区 (紧凑型) */
 .file-action-shell {
   width: 228px;
   height: 100%;
-  background-color: #121216;
+  background-color: #101114;
   overflow: hidden;
   flex-direction: column;
 }
@@ -1353,7 +1353,7 @@ export default {
 }
 .action-content { padding-bottom: 8px; }
 .sel-info { 
-  color: #1ECE9B; 
+  color: #d0bcff; 
   font-size: 12px; 
   margin-bottom: 12px; 
   font-weight: bold; 
@@ -1361,7 +1361,7 @@ export default {
   text-overflow: ellipsis; 
 }
 .clip-info {
-  color: #8E8E93;
+  color: #8e918f;
   font-size: 10px;
   margin-bottom: 10px;
   lines: 1;
@@ -1373,37 +1373,37 @@ export default {
 .square-btn { 
   flex: 1; 
   height: 36px; 
-  background-color: #1C1C22; 
-  border-radius: 8px; 
+  background-color: #232428; 
+  border-radius: 16px; 
   border-width: 1px;
   border-color: rgba(255,255,255,0.06);
   justify-content: center; 
   align-items: center; 
   margin: 0 4px; 
 }
-.square-btn:active { background-color: #2C2C30; }
-.sq-text { color: #EBEBF5; font-size: 11px; font-weight: bold; }
-.red-btn { background-color: rgba(255,69,58,0.1); }
-.red-text { color: #FF453A; }
+.square-btn:active { background-color: #2e2f33; }
+.sq-text { color: #e3e3e3; font-size: 11px; font-weight: bold; }
+.red-btn { background-color: rgba(122,15,28,0.45); }
+.red-text { color: #ffd6db; }
 .btn-disabled { opacity: 0.35; }
-.text-disabled { color: #636366; }
+.text-disabled { color: #6e7276; }
 
 /* 操作按钮高对比度 */
-.big-btn { height: 40px; border-radius: 8px; justify-content: center; align-items: center; }
-.big-btn-text { color: #000000; font-size: 12px; font-weight: bold; }
-.primary { background-color: #1ECE9B; } 
-.secondary { background-color: #EBEBF5; } 
+.big-btn { height: 40px; border-radius: 20px; justify-content: center; align-items: center; }
+.big-btn-text { color: #eaddff; font-size: 12px; font-weight: bold; }
+.primary { background-color: #4f378b; } 
+.secondary { background-color: #232428; } 
 
 .image-preview {
   width: 228px;
   height: 228px;
   margin-top: 12px;
-  border-radius: 8px;
-  background-color: #1C1C22;
+  border-radius: 16px;
+  background-color: #232428;
 }
 
 .empty-tip { flex: 1; align-items: center; justify-content: center; }
-.tip-text { color: #636366; font-size: 11px; }
+.tip-text { color: #6e7276; font-size: 11px; }
 
 .global-actions { 
   flex-direction: row; 
@@ -1412,7 +1412,7 @@ export default {
   border-top-width: 1px; 
   border-top-color: rgba(255,255,255,0.03); 
   padding-top: 12px; 
-  background-color: #121216;
+  background-color: #101114;
 }
 
 .confirm-mask {
@@ -1427,19 +1427,17 @@ export default {
 }
 .confirm-box {
   width: 340px;
-  background-color: #1C1C22;
-  border-radius: 12px;
+  background-color: #1a1b1f;
+  border-radius: 24px;
   padding: 16px;
-  border-width: 1px;
-  border-color: rgba(255,255,255,0.08);
 }
 .confirm-title {
-  color: #FFFFFF;
+  color: #e3e3e3;
   font-size: 15px;
   font-weight: bold;
 }
 .confirm-msg {
-  color: #EBEBF5;
+  color: #e3e3e3;
   font-size: 12px;
   margin-top: 10px;
   lines: 2;
@@ -1453,75 +1451,75 @@ export default {
 .confirm-btn {
   flex: 1;
   height: 36px;
-  border-radius: 8px;
-  background-color: #2C2C30;
+  border-radius: 18px;
+  background-color: #2e2f33;
   align-items: center;
   justify-content: center;
   margin: 0 4px;
 }
 .confirm-btn-text {
-  color: #EBEBF5;
+  color: #e3e3e3;
   font-size: 12px;
   font-weight: bold;
 }
 .confirm-btn-danger {
-  background-color: rgba(255,69,58,0.2);
+  background-color: #7a0f1c;
 }
 .confirm-btn-danger-text {
-  color: #FF453A;
+  color: #ffd6db;
 }
 
 /* 搜索页 */
 .panel-search {
   flex: 1;
   height: 100%;
-  background-color: #0B0B0E;
+  background-color: #080a0c;
   overflow: hidden;
 }
 .search-page-scroller { flex: 1; }
 .search-page-content { padding: 12px 16px 16px 16px; }
 .search-toolbar { flex-direction: row; align-items: center; margin-bottom: 12px; }
-.search-query-box { flex: 1; background-color: #1C1C22; padding: 6px 10px; border-radius: 6px; margin-right: 10px; }
-.search-query-text { color: #636366; font-size: 11px; lines: 1; text-overflow: ellipsis; }
-.search-query-active { color: #EBEBF5; }
+.search-query-box { flex: 1; background-color: #232428; padding: 6px 10px; border-radius: 12px; margin-right: 10px; }
+.search-query-text { color: #6e7276; font-size: 11px; lines: 1; text-overflow: ellipsis; }
+.search-query-active { color: #e3e3e3; }
 .search-section-label { margin-top: 4px; margin-bottom: 8px; }
 .search-section-label-tight { margin-top: 12px; }
-.search-section-title { color: #EBEBF5; font-size: 11px; font-weight: bold; }
+.search-section-title { color: #e3e3e3; font-size: 11px; font-weight: bold; }
 .search-segment-row { flex-direction: row; margin-bottom: 10px; flex-wrap: wrap; }
 .search-type-row { margin-bottom: 8px; }
 .search-size-row { margin-bottom: 8px; }
-.search-segment { background-color: #1C1C22; padding: 6px 10px; border-radius: 6px; margin-right: 8px; margin-bottom: 6px; border-width: 1px; border-color: transparent; }
-.search-segment:active { background-color: #2C2C30; }
-.search-segment-active { background-color: rgba(30,206,155,0.12); border-color: rgba(30,206,155,0.25); }
-.search-segment-text { color: #8E8E93; font-size: 11px; font-weight: bold; }
-.search-segment-text-active { color: #1ECE9B; }
+.search-segment { background-color: #232428; padding: 6px 10px; border-radius: 14px; margin-right: 8px; margin-bottom: 6px; border-width: 1px; border-color: transparent; }
+.search-segment:active { background-color: #2e2f33; }
+.search-segment-active { background-color: rgba(79,55,139,0.45); border-color: rgba(208,188,255,0.35); }
+.search-segment-text { color: #8e918f; font-size: 11px; font-weight: bold; }
+.search-segment-text-active { color: #d0bcff; }
 .search-custom-row { flex-direction: row; margin-bottom: 10px; }
-.search-custom-path { flex: 1; background-color: #1C1C22; padding: 6px 10px; border-radius: 6px; }
-.search-custom-path-text { color: #EBEBF5; font-size: 11px; lines: 1; text-overflow: ellipsis; font-family: monospace; }
+.search-custom-path { flex: 1; background-color: #232428; padding: 6px 10px; border-radius: 12px; }
+.search-custom-path-text { color: #e3e3e3; font-size: 11px; lines: 1; text-overflow: ellipsis; font-family: monospace; }
 .search-size-custom-row { margin-top: -2px; margin-bottom: 10px; }
 .search-size-input { flex: 1; margin-right: 8px; }
 .search-size-input:last-child { margin-right: 0; }
-.search-index-row { flex-direction: row; align-items: center; background-color: #111115; padding: 10px 12px; border-radius: 8px; margin-bottom: 10px; }
+.search-index-row { flex-direction: row; align-items: center; background-color: #101114; padding: 10px 12px; border-radius: 16px; margin-bottom: 10px; }
 .search-index-copy { flex: 1; }
-.search-index-title { color: #EBEBF5; font-size: 11px; font-weight: bold; }
-.search-index-subtitle { color: #8E8E93; font-size: 10px; margin-top: 4px; lines: 2; text-overflow: ellipsis; }
+.search-index-title { color: #e3e3e3; font-size: 11px; font-weight: bold; }
+.search-index-subtitle { color: #8e918f; font-size: 10px; margin-top: 4px; lines: 2; text-overflow: ellipsis; }
 .search-message-row { margin-top: 2px; margin-bottom: 10px; }
-.search-message-text { color: #8E8E93; font-size: 10px; lines: 2; text-overflow: ellipsis; }
+.search-message-text { color: #8e918f; font-size: 10px; lines: 2; text-overflow: ellipsis; }
 .search-bulk-row { flex-direction: row; align-items: center; margin-bottom: 10px; }
-.search-selected-count { color: #8E8E93; font-size: 10px; margin-left: 10px; margin-right: 10px; }
+.search-selected-count { color: #8e918f; font-size: 10px; margin-left: 10px; margin-right: 10px; }
 .search-results-list { }
-.search-result-row { flex-direction: row; align-items: center; padding: 8px 10px; border-radius: 8px; margin-bottom: 2px; border-width: 1px; border-color: transparent; }
-.search-result-row:active { background-color: #1C1C22; }
-.search-result-selected { background-color: rgba(30,206,155,0.08); border-color: rgba(30,206,155,0.22); }
-.search-select-box { width: 28px; height: 24px; border-radius: 4px; align-items: center; justify-content: center; background-color: #1C1C22; margin-right: 10px; }
-.search-select-text { color: #8E8E93; font-size: 14px; }
-.search-select-active { color: #1ECE9B; }
+.search-result-row { flex-direction: row; align-items: center; padding: 8px 10px; border-radius: 12px; margin-bottom: 2px; border-width: 1px; border-color: transparent; }
+.search-result-row:active { background-color: #232428; }
+.search-result-selected { background-color: rgba(79,55,139,0.3); border-color: rgba(208,188,255,0.3); }
+.search-select-box { width: 28px; height: 24px; border-radius: 8px; align-items: center; justify-content: center; background-color: #232428; margin-right: 10px; }
+.search-select-text { color: #8e918f; font-size: 14px; }
+.search-select-active { color: #d0bcff; }
 .search-result-copy { flex: 1; }
-.search-result-name { color: #EBEBF5; font-size: 12px; lines: 1; text-overflow: ellipsis; }
-.search-result-path { color: #636366; font-size: 10px; lines: 1; text-overflow: ellipsis; margin-top: 2px; font-family: monospace; }
+.search-result-name { color: #e3e3e3; font-size: 12px; lines: 1; text-overflow: ellipsis; }
+.search-result-path { color: #6e7276; font-size: 10px; lines: 1; text-overflow: ellipsis; margin-top: 2px; font-family: monospace; }
 .search-result-size { margin-left: 10px; }
 .search-empty-row { padding-top: 12px; padding-bottom: 12px; align-items: center; }
-.search-empty-text { color: #636366; font-size: 11px; }
+.search-empty-text { color: #6e7276; font-size: 11px; }
 .search-action-mask {
   position: fixed;
   left: 0;
@@ -1534,14 +1532,12 @@ export default {
 }
 .search-action-box {
   width: 220px;
-  background-color: #1C1C22;
-  border-radius: 12px;
+  background-color: #1a1b1f;
+  border-radius: 24px;
   padding: 14px;
-  border-width: 1px;
-  border-color: rgba(255,255,255,0.08);
 }
 .search-action-title {
-  color: #FFFFFF;
+  color: #e3e3e3;
   font-size: 13px;
   font-weight: bold;
   margin-bottom: 12px;
@@ -1549,29 +1545,29 @@ export default {
   text-overflow: ellipsis;
 }
 .search-action-message {
-  color: #8E8E93;
+  color: #8e918f;
   font-size: 11px;
   lines: 2;
   margin-bottom: 12px;
 }
 .search-action-btn {
   height: 34px;
-  border-radius: 8px;
-  background-color: #2C2C30;
+  border-radius: 17px;
+  background-color: #2e2f33;
   align-items: center;
   justify-content: center;
   margin-bottom: 8px;
 }
 .search-action-text {
-  color: #EBEBF5;
+  color: #e3e3e3;
   font-size: 11px;
   font-weight: bold;
 }
 .search-uninstall-btn {
-  background-color: rgba(255,69,58,0.16);
+  background-color: rgba(122,15,28,0.45);
 }
 .search-uninstall-txt {
-  color: #FF453A;
+  color: #ffd6db;
 }
 .search-uninstall-box {
   width: 250px;

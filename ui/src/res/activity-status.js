@@ -2,13 +2,9 @@ const DESKTOP_ACTIVITY_KEY = 'desktop_activity_status';
 const DESKTOP_RUNTIME_KEY = 'desktop_runtime_status';
 
 export const DESKTOP_ACTIVITY_PRESETS = {
-  apps_music: { scene: 'music', label: '听歌ing', priority: 120, kind: 'software' },
-  apps_wyyyy: { scene: 'music', label: '听歌ing', priority: 120, kind: 'software' },
   apps_assis: { scene: 'assis', label: '学习ing', priority: 118, kind: 'software' },
   apps_chats: { scene: 'chat', label: '聊天ing', priority: 116, kind: 'software' },
   apps_chaty: { scene: 'chaty', label: '水群ing', priority: 114, kind: 'software' },
-  apps_bilis: { scene: 'bilibili', label: '哔哩ing', priority: 112, kind: 'software' },
-  apps_novel: { scene: 'novel', label: '小说ing', priority: 110, kind: 'software' },
   apps_rccws: { scene: 'cc', label: 'CCing', priority: 111, kind: 'software' },
   tools_camera: { scene: 'tool', label: '摸鱼ing', priority: 60, kind: 'tool' },
   tools_settings: { scene: 'tool', label: '摸鱼ing', priority: 60, kind: 'tool' },
@@ -16,13 +12,9 @@ export const DESKTOP_ACTIVITY_PRESETS = {
 };
 
 export const DESKTOP_ACTIVITY_ALIASES = {
-  music: 'apps_music',
-  wyyyy: 'apps_wyyyy',
   assis: 'apps_assis',
   claude: 'apps_chats',
   chaty: 'apps_chaty',
-  bilibili: 'apps_bilis',
-  novel: 'apps_novel',
   rccws: 'apps_rccws',
   camera: 'tools_camera',
   settings: 'tools_settings',

@@ -125,12 +125,8 @@ export default {
         $falcon.navTo('apps_webui', { from: 'index' });;
       } else if (s === '1994') {
         $falcon.navTo('tools_keyboard', { from: 'index' });;
-      } else if (s === '1980') {
-        $falcon.navTo('apps_bilis', { from: 'index' });;
       } else if (s === '1981') {
         $falcon.navTo('apps_qqbot', { from: 'index' });;
-      } else if (s === '198315149998') {
-        $falcon.navTo('apps_comic', { from: 'index' });;
       } else if (s === '1985') {
         $falcon.navTo('tools_voice', { from: 'index' });;
       } else if (s === '19910000') {
