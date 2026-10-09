@@ -564,7 +564,7 @@ export default {
       clipboard: '',
       clipboardHistory: [],
       clipMaxHistory: 50,
-      clipboardSaveTimer: null,
+      clipboardRefreshTimer: null,
       userWordFreq: {},
       userWordDict: [],
       clearConfirmTimer: null,
@@ -647,7 +647,7 @@ export default {
       this.spell = M.Spell || (M.default && M.default.Spell) || null;
       if (this.spell && this.spell.init) this.spell.init();
       this.Dbase = M.Datas || M.Dbase || null;
-      this.loadClipboardHistory();
+      this.startClipboardRefresh();
       this.userWordFreq = (this.Dbase && this.Dbase.read) ? (this.Dbase.read('tools_keyboard_user_freq') || {}) : {};
       this.userWordDict = this.normalizeUserWordDict(this.Dbase && this.Dbase.read ? this.Dbase.read('tools_keyboard_user_dict') : []);
     } catch (e) { console.error(e); }
@@ -666,7 +666,7 @@ export default {
       this.startReadLoop();
       this.startBlink();
     }
-    this.loadClipboardHistory();
+    this.startClipboardRefresh();
     try {
       var p = this.$page && this.$page.options && this.$page.options.initPath;
       if (p) {
@@ -679,6 +679,7 @@ export default {
     } catch (e) { console.error(e); }
   },
   onHide() {
+    this.stopClipboardRefresh();
     // 页面切走必须停表：50ms PTY 轮询 + 500ms 光标闪烁若在后台继续跑，
     // JS 线程（全 app 单线程）被持续占用，表现为"整个 app 都卡"。
     // onShow 里恢复。PTY 本身不受影响，切回后下一轮 read 会补上输出。
@@ -688,7 +689,7 @@ export default {
   },
   beforeDestroy() {
     this.closeSysKeyboard();
-    if (this.clipboardSaveTimer) clearTimeout(this.clipboardSaveTimer);
+    this.stopClipboardRefresh();
     if (this.freqSaveTimer) clearTimeout(this.freqSaveTimer);
     if (this.userWordDictSaveTimer) clearTimeout(this.userWordDictSaveTimer);
     if (this.clearConfirmTimer) clearTimeout(this.clearConfirmTimer);
@@ -968,6 +969,7 @@ export default {
           this.addToClipboardHistory(this.clipboard);
           break;
         case 'paste':
+          this.loadClipboardHistory();
           if (this.clipboardHistory.length > 0) this.insertLogic(this.clipboardHistory[0]);
           else if (this.clipboard) this.insertLogic(this.clipboard);
           break;
@@ -1353,34 +1355,39 @@ export default {
       this.resetPinyinState();
       this.exitSelectionMode();
       this.currentLayout = id;
+      if (id === 'clip') this.loadClipboardHistory();
     },
-    loadClipboardHistory() {
+    applyClipboardOperation(operation, text) {
       try {
-        if (this.Dbase) {
-          var arr = this.Dbase.read('tools_clipboard_history');
-          if (Array.isArray(arr)) this.clipboardHistory = arr.slice(0, this.clipMaxHistory);
-        }
-      } catch (e) {}
+        if (!this.Dbase || typeof this.Dbase.clipboard !== 'function') return false;
+        var arr = text === undefined ? this.Dbase.clipboard(operation) : this.Dbase.clipboard(operation, text);
+        if (!Array.isArray(arr)) return false;
+        arr = arr.slice(0, this.clipMaxHistory);
+        if (JSON.stringify(arr) !== JSON.stringify(this.clipboardHistory)) this.clipboardHistory = arr;
+        this.clipboard = arr.length ? arr[0] : '';
+        return true;
+      } catch (e) { return false; }
     },
-    saveClipboardHistory() {
-      try { if (this.Dbase) this.Dbase.write('tools_clipboard_history', this.clipboardHistory); } catch (e) {}
-    },
-    scheduleClipboardSave() {
+    loadClipboardHistory() { this.applyClipboardOperation('read'); },
+    startClipboardRefresh() {
+      this.stopClipboardRefresh();
+      this.loadClipboardHistory();
       var self = this;
-      if (self.clipboardSaveTimer) clearTimeout(self.clipboardSaveTimer);
-      self.clipboardSaveTimer = setTimeout(function () { self.saveClipboardHistory(); }, 200);
+      this.clipboardRefreshTimer = setInterval(function () { self.loadClipboardHistory(); }, 1000);
+    },
+    stopClipboardRefresh() {
+      if (this.clipboardRefreshTimer !== null) clearInterval(this.clipboardRefreshTimer);
+      this.clipboardRefreshTimer = null;
     },
     addToClipboardHistory(text) {
-      if (!text || text.length === 0) return;
-      var idx = this.clipboardHistory.indexOf(text);
-      if (idx >= 0) this.clipboardHistory.splice(idx, 1);
-      this.clipboardHistory.unshift(text);
-      if (this.clipboardHistory.length > this.clipMaxHistory) this.clipboardHistory = this.clipboardHistory.slice(0, this.clipMaxHistory);
-      this.scheduleClipboardSave();
+      if (text && text.length) this.applyClipboardOperation('add', text);
     },
     pasteFromHistory(index) { var text = this.clipboardHistory[index]; if (text) this.insertLogic(text); },
-    removeClipItem(index) { this.clipboardHistory.splice(index, 1); this.scheduleClipboardSave(); },
-    clearClipboardHistory() { this.clipboardHistory = []; this.clipboard = ''; this.scheduleClipboardSave(); },
+    removeClipItem(index) {
+      var text = this.clipboardHistory[index];
+      if (typeof text === 'string') this.applyClipboardOperation('remove', text);
+    },
+    clearClipboardHistory() { this.applyClipboardOperation('clear'); },
     clipPreview(text) {
       if (!text) return '';
       var preview = text.replace(/\n/g, '↵');

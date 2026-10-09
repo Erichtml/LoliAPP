@@ -1363,19 +1363,7 @@ export default {
         return;
       }
       try {
-        let history = this.Dbase.read('tools_clipboard_history');
-        if (!Array.isArray(history)) history = [];
-        
-        const cookieStr = String(this.userInfo.cookie);
-        const idx = history.indexOf(cookieStr);
-        if (idx >= 0) history.splice(idx, 1);
-        history.unshift(cookieStr);
-        
-        if (history.length > 50) {
-          history = history.slice(0, 50);
-        }
-        
-        this.Dbase.write('tools_clipboard_history', history);
+        this.Dbase.clipboard('add', String(this.userInfo.cookie));
         this.log('Cookie 已复制到软键盘剪切板', '#34C759');
       } catch (e) {
         this.log('写入剪切板失败: ' + (e && e.message ? e.message : e), '#FF3B30');

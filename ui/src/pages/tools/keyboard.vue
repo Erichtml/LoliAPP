@@ -540,7 +540,7 @@ export default {
       Dbase: null,
       clipboardHistory: [],
       clipMaxHistory: 50,
-      clipboardSaveTimer: null,
+      clipboardRefreshTimer: null,
       maxRenderChars: 360,
       userWordFreq: {},
       userBigramFreq: {},
@@ -829,7 +829,7 @@ export default {
     } catch(e) {}
     this.init();
     this.startSession(this.$page && this.$page.loadOptions ? this.$page.loadOptions : this.pageData);
-    this.loadClipboardHistory();
+    this.startClipboardRefresh();
     this.startCursorBlink();
   },
 
@@ -841,7 +841,7 @@ export default {
   },
 
   onShow() {
-    this.loadClipboardHistory();
+    this.startClipboardRefresh();
     if (this.scanEnabled && this.scans) {
       this.scans.refresh();
     }
@@ -860,6 +860,8 @@ export default {
     }, 500);
   },
 
+  onHide() { this.stopClipboardRefresh(); },
+
   beforeDestroy() {
     if (this.cursorBlinkTimer) {
       clearInterval(this.cursorBlinkTimer);
@@ -872,10 +874,7 @@ export default {
     } catch(e) {}
     // 解绑词库下载进度监听（模块级下载继续，重进页面续显）
     rimeDictState.listener = null;
-    if (this.clipboardSaveTimer) {
-      clearTimeout(this.clipboardSaveTimer);
-      this.clipboardSaveTimer = null;
-    }
+    this.stopClipboardRefresh();
     if (this.candidateTimer) clearTimeout(this.candidateTimer);
     if (this.candidateEnrichTimer) clearTimeout(this.candidateEnrichTimer);
     if (this.candidatePerfTimer) clearTimeout(this.candidatePerfTimer);
@@ -2411,6 +2410,7 @@ export default {
       this.resetPinyinState(); this.destroyRimeSession(false); this.exitSelectionMode();
       if (this.currentLayout === 'scan' && id !== 'scan') this.closeScan();
       this.currentLayout = id;
+      if (id === 'clip') this.loadClipboardHistory();
       this.ensureRimeSessionForLayout();
       if (this.inputMode === 'text' && ['cn', '9', 'en'].indexOf(id) >= 0) {
         this.keyboardPreferences.lastTextLayout = id;
@@ -2510,33 +2510,37 @@ export default {
       this.scanning = false;
     },
 
-    loadClipboardHistory() {
+    applyClipboardOperation(operation, text) {
       try {
-        if (this.Dbase) {
-          var arr = this.Dbase.read('tools_clipboard_history');
-          if (Array.isArray(arr)) this.clipboardHistory = arr.slice(0, this.clipMaxHistory);
-        }
-      } catch(e) {}
+        if (!this.Dbase || typeof this.Dbase.clipboard !== 'function') return false;
+        var arr = text === undefined ? this.Dbase.clipboard(operation) : this.Dbase.clipboard(operation, text);
+        if (!Array.isArray(arr)) return false;
+        arr = arr.slice(0, this.clipMaxHistory);
+        if (JSON.stringify(arr) !== JSON.stringify(this.clipboardHistory)) this.clipboardHistory = arr;
+        this.clipboard = arr.length ? arr[0] : '';
+        return true;
+      } catch (e) { return false; }
     },
-    saveClipboardHistory() { try { if (this.Dbase) this.Dbase.write('tools_clipboard_history', this.clipboardHistory); } catch(e) {} },
-    scheduleClipboardSave() {
+    loadClipboardHistory() { this.applyClipboardOperation('read'); },
+    startClipboardRefresh() {
+      this.stopClipboardRefresh();
+      this.loadClipboardHistory();
       var self = this;
-      if (self.clipboardSaveTimer) clearTimeout(self.clipboardSaveTimer);
-      self.clipboardSaveTimer = setTimeout(function() { self.saveClipboardHistory(); }, 200);
+      this.clipboardRefreshTimer = setInterval(function () { self.loadClipboardHistory(); }, 1000);
     },
-
+    stopClipboardRefresh() {
+      if (this.clipboardRefreshTimer !== null) clearInterval(this.clipboardRefreshTimer);
+      this.clipboardRefreshTimer = null;
+    },
     addToClipboardHistory(text) {
-      if (!text || text.length === 0) return;
-      var idx = this.clipboardHistory.indexOf(text);
-      if (idx >= 0) this.clipboardHistory.splice(idx, 1);
-      this.clipboardHistory.unshift(text);
-      if (this.clipboardHistory.length > this.clipMaxHistory) this.clipboardHistory = this.clipboardHistory.slice(0, this.clipMaxHistory);
-      this.scheduleClipboardSave();
+      if (text && text.length) this.applyClipboardOperation('add', text);
     },
-
     pasteFromHistory(index) { var text = this.clipboardHistory[index]; if (text) this.insertLogic(text); },
-    removeClipItem(index) { this.clipboardHistory.splice(index, 1); this.scheduleClipboardSave(); },
-    clearClipboardHistory() { this.clipboardHistory = []; this.clipboard = ""; this.scheduleClipboardSave(); },
+    removeClipItem(index) {
+      var text = this.clipboardHistory[index];
+      if (typeof text === 'string') this.applyClipboardOperation('remove', text);
+    },
+    clearClipboardHistory() { this.applyClipboardOperation('clear'); },
     clipPreview(text) {
       if (!text) return ''; var preview = text.replace(/\n/g, '↵'); 
       if (preview.length > 60) return preview.substring(0, 60) + '...'; return preview;
@@ -2636,7 +2640,7 @@ export default {
         case 'copy': 
           if (this.selectionActive) { var r = this.selectionRange; if(r[0]!==r[1]) { this.clipboard = this.content.substring(r[0], r[1]); this.addToClipboardHistory(this.clipboard); } } 
           else { this.clipboard = this.content; this.addToClipboardHistory(this.clipboard); } break;
-        case 'paste': if (this.clipboardHistory.length > 0) { this.insertLogic(this.clipboardHistory[0]); } else if (this.clipboard) { this.insertLogic(this.clipboard); } break;
+        case 'paste': this.loadClipboardHistory(); if (this.clipboardHistory.length > 0) { this.insertLogic(this.clipboardHistory[0]); } else if (this.clipboard) { this.insertLogic(this.clipboard); } break;
         case 'clear': 
           if (item.label === 'Clear') {
             item.label = '确认清空';

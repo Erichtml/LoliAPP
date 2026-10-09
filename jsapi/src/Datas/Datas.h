@@ -33,6 +33,9 @@ public:
     // Returns: current log file path
     void appendLog(JQUTIL_NS::JQFunctionInfo &info);
 
+    // Fresh, locked clipboard read/add/remove/clear; bypasses the delayed cache.
+    void clipboard(JQUTIL_NS::JQFunctionInfo &info);
+
     // 静态工厂方法：用于注册到 JS 环境
     static JSValue CreateClass(JQUTIL_NS::JQModuleEnv* env);
 

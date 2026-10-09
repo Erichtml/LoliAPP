@@ -1,4 +1,5 @@
 #include "Datas/Datas.h"
+#include "Datas/SharedClipboardFile.h"
 #include "jqutil_v2/jqmisc.h"
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -48,6 +49,79 @@ static bool ensure_directory(const std::string& path) {
 }
 
 namespace {
+
+class ClipboardValue {
+public:
+    ClipboardValue(JSContext* ctx, JSValue value) : ctx_(ctx), value_(value) {}
+    ~ClipboardValue() { JS_FreeValue(ctx_, value_); }
+    JSValue get() const { return value_; }
+    JSValue release() { JSValue result = value_; value_ = JS_UNDEFINED; return result; }
+    ClipboardValue(const ClipboardValue&) = delete;
+    ClipboardValue& operator=(const ClipboardValue&) = delete;
+private:
+    JSContext* ctx_;
+    JSValue value_;
+};
+
+static std::string clipboard_string(JSContext* ctx, JSValueConst value) {
+    if (!JS_IsString(value)) throw std::runtime_error("Clipboard value must be a string");
+    size_t length = 0;
+    const char* text = JS_ToCStringLen(ctx, &length, value);
+    if (!text) {
+        JS_FreeValue(ctx, JS_GetException(ctx));
+        throw std::runtime_error("Clipboard string conversion failed");
+    }
+    try {
+        std::string result(text, length);
+        JS_FreeCString(ctx, text);
+        return result;
+    } catch (...) { JS_FreeCString(ctx, text); throw; }
+}
+
+static JSValue clipboard_value(JSContext* ctx, const std::string& baseDir,
+                               const std::string& operation, const std::string& text) {
+    if (text.size() > 16384 || (operation != "read" && operation != "add"
+        && operation != "remove" && operation != "clear")) throw std::runtime_error("Invalid clipboard operation");
+    if (!ensure_directory(baseDir)) throw std::runtime_error("Clipboard directory unavailable");
+    SharedClipboardFile file(baseDir);
+    const std::string serialized = file.read();
+    ClipboardValue previous(ctx, JS_ParseJSON(ctx, serialized.data(), serialized.size(), "clipboard"));
+    if (JS_IsException(previous.get())) {
+        JS_FreeValue(ctx, JS_GetException(ctx));
+        throw std::runtime_error("Clipboard file is not valid JSON");
+    }
+    if (!JS_IsArray(ctx, previous.get())) throw std::runtime_error("Clipboard file must contain an array");
+    std::vector<std::string> entries;
+    ClipboardValue length(ctx, JS_GetPropertyStr(ctx, previous.get(), "length"));
+    uint32_t count = 0;
+    if (JS_ToUint32(ctx, &count, length.get()) < 0) return JS_EXCEPTION;
+    for (uint32_t index = 0; index < std::min(count, 50u); ++index) {
+        ClipboardValue item(ctx, JS_GetPropertyUint32(ctx, previous.get(), index));
+        if (JS_IsException(item.get())) return JS_EXCEPTION;
+        if (JS_IsString(item.get())) {
+            const std::string value = clipboard_string(ctx, item.get());
+            if (!value.empty() && value.size() <= 16384
+                && std::find(entries.begin(), entries.end(), value) == entries.end()) entries.push_back(value);
+        }
+    }
+    if (operation == "clear") entries.clear();
+    if (operation == "add" || operation == "remove") entries.erase(std::remove(entries.begin(), entries.end(), text), entries.end());
+    if (operation == "add" && !text.empty()) entries.insert(entries.begin(), text);
+    if (entries.size() > 50) entries.resize(50);
+    ClipboardValue result(ctx, JS_NewArray(ctx));
+    if (JS_IsException(result.get())) return JS_EXCEPTION;
+    for (size_t index = 0; index < entries.size(); ++index) {
+        JSValue item = JS_NewStringLen(ctx, entries[index].data(), entries[index].size());
+        if (JS_IsException(item)) return JS_EXCEPTION;
+        if (JS_SetPropertyUint32(ctx, result.get(), static_cast<uint32_t>(index), item) < 0) return JS_EXCEPTION;
+    }
+    if (operation != "read") {
+        ClipboardValue json(ctx, JS_JSONStringify(ctx, result.get(), JS_UNDEFINED, JS_UNDEFINED));
+        if (JS_IsException(json.get())) return JS_EXCEPTION;
+        file.write(clipboard_string(ctx, json.get()));
+    }
+    return result.release();
+}
 
 using Clock = std::chrono::steady_clock;
 
@@ -439,6 +513,11 @@ void DatasBridge::write(JQUTIL_NS::JQFunctionInfo &info) {
     std::string tableName = sanitize_log_channel(tableNameC ? tableNameC : "");
     JS_FreeCString(ctx, tableNameC);
 
+    if (tableName == "tools_clipboard_history") {
+        info.GetReturnValue().ThrowInternalError("Use Datas.clipboard for atomic clipboard updates");
+        return;
+    }
+
     JSValue data = info[1];
     
     // Convert JSValue to Bson (JSON)
@@ -458,6 +537,12 @@ void DatasBridge::read(JQUTIL_NS::JQFunctionInfo &info) {
     const char* tableNameC = JS_ToCString(ctx, info[0]);
     std::string tableName = sanitize_log_channel(tableNameC ? tableNameC : "");
     JS_FreeCString(ctx, tableNameC);
+
+    if (tableName == "tools_clipboard_history") {
+        try { info.GetReturnValue().Set(clipboard_value(ctx, baseDir, "read", "")); }
+        catch (const std::exception& error) { info.GetReturnValue().ThrowInternalError(error.what()); }
+        return;
+    }
 
     std::string content;
     if (!DatasCacheManager::instance(baseDir).readCachedOrDisk(tableName, content)) {
@@ -486,6 +571,12 @@ void DatasBridge::remove(JQUTIL_NS::JQFunctionInfo &info) {
     const char* tableNameC = JS_ToCString(ctx, info[0]);
     std::string tableName = sanitize_log_channel(tableNameC ? tableNameC : "");
     JS_FreeCString(ctx, tableNameC);
+
+    if (tableName == "tools_clipboard_history") {
+        try { if (!ensure_directory(baseDir)) throw std::runtime_error("Clipboard directory unavailable"); SharedClipboardFile(baseDir).remove(); }
+        catch (const std::exception& error) { info.GetReturnValue().ThrowInternalError(error.what()); }
+        return;
+    }
 
     DatasCacheManager::instance(baseDir).cacheRemove(tableName);
 }
@@ -554,6 +645,17 @@ JSValue DatasBridge::CreateClass(JQUTIL_NS::JQModuleEnv* env) {
     tpl->SetProtoMethod("remove", &DatasBridge::remove);
     tpl->SetProtoMethod("list", &DatasBridge::list);
     tpl->SetProtoMethod("appendLog", &DatasBridge::appendLog);
+    tpl->SetProtoMethod("clipboard", &DatasBridge::clipboard);
 
     return tpl->CallConstructor();
+}
+
+void DatasBridge::clipboard(JQUTIL_NS::JQFunctionInfo &info) {
+    try {
+        JSContext* ctx = info.GetContext();
+        if (info.Length() < 1) throw std::runtime_error("Clipboard operation required");
+        const std::string operation = clipboard_string(ctx, info[0]);
+        const std::string text = info.Length() > 1 ? clipboard_string(ctx, info[1]) : "";
+        info.GetReturnValue().Set(clipboard_value(ctx, baseDir, operation, text));
+    } catch (const std::exception& error) { info.GetReturnValue().ThrowInternalError(error.what()); }
 }
