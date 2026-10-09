@@ -1316,15 +1316,9 @@ export default {
         f.forwardPreviewVisible = false;
         f.viewerVisible = false;
         try {
-          var arr = [];
-          if (f.$qqDbase) {
-            var r = f.$qqDbase.read('tools_clipboard_history');
-            if (Array.isArray(r)) arr = r;
-          }
-          arr.unshift(report);
-          if (arr.length > 50) arr = arr.slice(0, 50);
-          if (f.$qqDbase) f.$qqDbase.write('tools_clipboard_history', arr);
-        } catch (e) {}
+          if (!f.$qqDbase) throw new Error('Clipboard unavailable');
+          f.$qqDbase.clipboard('add', report);
+        } catch (e) { if (f.toast) f.toast('诊断复制失败'); return; }
         if (f.toast) f.toast('诊断已复制');
       } catch (e) { try { this.toast('诊断崩:' + ((e && e.message) || e)); } catch (e2) {} }
     },

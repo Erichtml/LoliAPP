@@ -563,16 +563,8 @@ export default {
       var value = String(text || '');
       if (!value) return false;
       try {
-        var arr = [];
-        if (this.$qqDbase) {
-          var r = this.$qqDbase.read('tools_clipboard_history');
-          if (Array.isArray(r)) arr = r;
-        }
-        var idx = arr.indexOf(value);
-        if (idx >= 0) arr.splice(idx, 1);
-        arr.unshift(value);
-        if (arr.length > 50) arr = arr.slice(0, 50);
-        if (this.$qqDbase) this.$qqDbase.write('tools_clipboard_history', arr);
+        if (!this.$qqDbase) return false;
+        this.$qqDbase.clipboard('add', value);
         return true;
       } catch (e) {
         console.error(e);

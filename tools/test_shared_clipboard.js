@@ -33,6 +33,12 @@ function storage() {
   };
 }
 
+function copyMethod(file, name) {
+  const source = fs.readFileSync(path.join(__dirname, '../ui/src/pages/apps', file + '.vue'), 'utf8');
+  const method = source.match(new RegExp('    ' + name + ': function[\\s\\S]*?\\n    \\},'))[0];
+  return vm.runInNewContext('({' + method + '})')[name];
+}
+
 for (const name of ['keyboard', 'shell']) {
   test(name + ': external copies appear while visible; hide stops reads and show refreshes', () => {
     let nextId = 0;
@@ -108,4 +114,31 @@ test('all copy entry points append through the atomic clipboard API', () => {
   const video = component('pages/tools/video.vue');
   video.methods.copyErrorLog.call({ getBridgeModule() { return { Datas: store }; }, errorPopupText: 'test-video-error' });
   assert.deepEqual(store.clipboard('read'), ['test-video-error', 'test-cookie', 'chaty', 'qqbot']);
+});
+
+test('assistant, chat, QQ and RCCWS copies preserve other writers and report failed commits', () => {
+  const store = storage();
+  for (const name of ['assis', 'chats']) {
+    const ctx = { Dbase: store, selectedMsgIndex: 0, messages: [name], getDisplayText(message) { return message; } };
+    copyMethod(name, 'copyMessage').call(ctx);
+    assert.equal(ctx.selectedMsgIndex, null);
+  }
+  for (const [file, method, field] of [['qqbot_new', 'copyTextToClipboard', '$qqDbase'], ['rccws', 'rcCopyText', '$rccwsDbase']]) {
+    const copy = copyMethod(file, method);
+    assert.equal(copy.call({ [field]: store }, file), true);
+    assert.equal(copy.call({ [field]: null }, 'uncommitted'), false);
+  }
+  assert.deepEqual(store.clipboard('read'), ['rccws', 'qqbot_new', 'chats', 'assis']);
+});
+
+test('QQ diagnostic copy acknowledges only successful clipboard commits', () => {
+  const copy = copyMethod('qqbot', 'probeLayers');
+  const store = storage(), notices = [];
+  const ctx = { $qqDbase: store, messageContextMenu: { visible: true }, toast(message) { notices.push(message); } };
+  copy.call(ctx);
+  assert.equal(store.clipboard('read').length, 1);
+  assert.equal(notices[0], '诊断已复制');
+  ctx.$qqDbase = { clipboard() { throw Error('disk failure'); } };
+  copy.call(ctx);
+  assert.equal(notices[1], '诊断复制失败');
 });

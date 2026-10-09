@@ -653,14 +653,7 @@ export default {
       var text = this.getDisplayText(this.messages[this.selectedMsgIndex]);
       try {
         if (this.Dbase) {
-          var arr = [];
-          var r = this.Dbase.read('tools_clipboard_history');
-          if (Array.isArray(r)) arr = r;
-          var idx = arr.indexOf(text);
-          if (idx >= 0) arr.splice(idx, 1);
-          arr.unshift(text);
-          if (arr.length > 50) arr = arr.slice(0, 50);
-          this.Dbase.write('tools_clipboard_history', arr);
+          this.Dbase.clipboard('add', text);
         }
       } catch(e) {}
       this.selectedMsgIndex = null;
