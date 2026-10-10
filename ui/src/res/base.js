@@ -1,3 +1,4 @@
+import { gatewayBase, gatewayWsUrl, gatewayRequestUrl } from './api-gateway-client.js';
 function joinUrl(baseUrl, path) {
   return baseUrl + path;
 }
@@ -95,7 +96,7 @@ export let API_BASE_URL = '';
 export let API_SS_BASE_URL = '';
 export let API_V1_BASE_URL = '';
 
-export const AUTH_API_BASE_URL = 'https://auth.loliyo.cc/api';
+export const AUTH_API_BASE_URL = gatewayBase('account-auth') + '/api';
 // 2026-09-25：分发站搬迁。旧站 sq.loliyo.cc/a/posc 即将过期，新站是 kashic-hub
 // （sq.kashic.cn），项目 slug = loliapp。kashic 的路径模型与旧站不同：**只有服务端
 // 生成出来的契约**放在 /p/<slug>/ 下（version4.json、latest.json），其余一切文件
@@ -137,7 +138,7 @@ export function normalizeChatyAvatarUrl(candidate) {
 export function createChatyAvatarProxyUrl(id) {
   var safeId = String(id === undefined || id === null ? '' : id).trim();
   if (!safeId) return '';
-  return CHATY_AVATAR_URL + '?cache=' + encodeURIComponent(safeId);
+  return gatewayRequestUrl('chaty', 'http', '/avatar?cache=' + encodeURIComponent(safeId));
 }
 
 export function resolveChatyAvatarUrl(candidates, id) {
@@ -169,14 +170,14 @@ function applyNetworkRouteConfig(mode) {
   API_V1_BASE_URL = joinUrl(API_BASE_URL, '/v1');
   CHATS_API_URL = API_V1_BASE_URL;
   CHATS_ZIMAGE_URL = joinUrl(API_BASE_URL, '/zimage');
-  BILI_API_URL = API_BASE_URL;
-  FANQIE_API_URL = API_BASE_URL;
-  MUSIC_API_URL = API_BASE_URL;
+  BILI_API_URL = gatewayBase('bilibili');
+  FANQIE_API_URL = gatewayBase('novel');
+  MUSIC_API_URL = gatewayBase('qqmusic');
   XVIDS_API_URL = API_BASE_URL;
   IWARA_API_URL = API_BASE_URL;
-  CHATY_API_URL = API_BASE_URL;
-  CHATY_AVATAR_URL = joinUrl(API_BASE_URL, '/avatar');
-  CHATY_WS_URL = config.chatyWsUrl;
+  CHATY_API_URL = gatewayBase('chaty');
+  CHATY_AVATAR_URL = joinUrl(CHATY_API_URL, '/avatar');
+  CHATY_WS_URL = gatewayWsUrl();
 }
 
 export function setActiveNetworkRoute(mode) {

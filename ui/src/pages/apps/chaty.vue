@@ -466,10 +466,21 @@
     </div>
 
     <!-- 个人主页（覆盖列表与消息区）：左侧选项，右侧内容 -->
-  </div>
+      <modal v-if="gatewayWarningVisible" :floating="true" :focusable="true" :cancelable="true" :touch-through="false" @dismiss="closeGatewayWarning">
+      <div style="width: 460px; padding: 22px; background-color: #20202a; border-radius: 18px;">
+        <text style="font-size: 22px; color: #ffffff; margin-bottom: 12px;">版本过低</text>
+        <text style="font-size: 15px; color: #c9c5d5; margin-bottom: 18px;">{{ gatewayLatestVersion ? '请更新至 ' + gatewayLatestVersion + ' 后再使用此功能' : '请更新计算器后再使用此功能' }}</text>
+        <div style="flex-direction: row; justify-content: flex-end;">
+          <text style="font-size: 15px; color: #b799f2; padding: 10px;" @click="closeGatewayWarning">我知道了</text>
+          <text style="font-size: 15px; color: #ffffff; background-color: #7c3aed; padding: 10px; border-radius: 8px;" @click="checkGatewayUpdate">去检查更新</text>
+        </div>
+      </div>
+    </modal>
+</div>
 </template>
 
 <script>
+import { gatewayWarningMixin, gatewayWsUrl } from '../../res/api-gateway-client.js';
 import { AUTH_GET_URL, AUTH_LOGIN_URL, CHATY_AVATAR_URL, CHATY_WS_URL } from '../../res/base.js';
 import { clearDesktopActivity, markDesktopActivity } from '../../res/activity-status.js';
 
@@ -496,7 +507,7 @@ function buildChatyMemeToken(id) {
 }
 
 const ALBUM_DIR = '/userdisk/Pictures';
-const DEFAULT_WS_URL = 'ws://loli.tesbin.top:66/';
+const DEFAULT_WS_URL = gatewayWsUrl();
 const CHATY_DB_KEY_INIT = 'chaty_db_init';
 const CHATY_DB_KEY_DESKTOP_NOTICE = 'chaty_desktop_notice_enabled';
 const CHATY_DB_KEY_POPUP_NOTICE = 'chaty_popup_notice_enabled';
@@ -645,7 +656,7 @@ function persistChatyPageMsgWindow(dbase, chatType, chatId, startShard, messages
 
 export default {
   name: 'chaty',
-  mixins: [chatyBgMixin, chatyMixin],
+  mixins: [gatewayWarningMixin, chatyBgMixin, chatyMixin],
   data() {
     return {
       showSettings: false,
@@ -862,7 +873,7 @@ export default {
         self.shell = actualM.Shell;
       }
       if (actualM && actualM.Fetch) {
-        self.Fetch = actualM.Fetch;
+        self.Fetch = self.bindGatewayFetch(actualM.Fetch);
       }
       self.resetForegroundSessionState();
       // 好友/群/会话列表由 setupFixedConnection → _startBgSync → _fullSyncFromDB

@@ -649,10 +649,21 @@
         </div>
       </div>
     </div>
-  </div>
+      <modal v-if="gatewayWarningVisible" :floating="true" :focusable="true" :cancelable="true" :touch-through="false" @dismiss="closeGatewayWarning">
+      <div style="width: 460px; padding: 22px; background-color: #20202a; border-radius: 18px;">
+        <text style="font-size: 22px; color: #ffffff; margin-bottom: 12px;">版本过低</text>
+        <text style="font-size: 15px; color: #c9c5d5; margin-bottom: 18px;">{{ gatewayLatestVersion ? '请更新至 ' + gatewayLatestVersion + ' 后再使用此功能' : '请更新计算器后再使用此功能' }}</text>
+        <div style="flex-direction: row; justify-content: flex-end;">
+          <text style="font-size: 15px; color: #b799f2; padding: 10px;" @click="closeGatewayWarning">我知道了</text>
+          <text style="font-size: 15px; color: #ffffff; background-color: #7c3aed; padding: 10px; border-radius: 8px;" @click="checkGatewayUpdate">去检查更新</text>
+        </div>
+      </div>
+    </modal>
+</div>
 </template>
 
 <script>
+import { gatewayWarningMixin, rewriteGatewayUrl, inspectGatewayResponse } from '../../res/api-gateway-client.js';
 import { BILI_API_URL, openKeyboard } from '../../res/base.js';
 import { clearDesktopActivity, markDesktopActivity } from '../../res/activity-status.js';
 import { BROWSER_UA, SEED_BUVID, encWbi, keyFromUrl, hmacSha256Hex } from '../../res/bili-api.js';
@@ -662,7 +673,7 @@ import VideoPlayer from '../tools/video.vue';
 
 export default {
   components: { VideoPlayer },
-  mixins: [playlistMixin],
+  mixins: [gatewayWarningMixin, playlistMixin],
   onShow: function () {
     markDesktopActivity(this, 'apps_bilis');
     if (this.restoreBackgroundAudioState) this.restoreBackgroundAudioState();
@@ -3410,7 +3421,7 @@ export default {
           this.bridge = actualM;
           this.shell = actualM.Shell || M.Shell || actualM;
           if (actualM.Fetch || M.Fetch) {
-            this.Fetch = actualM.Fetch || M.Fetch;
+            this.Fetch = this.bindGatewayFetch(actualM.Fetch || M.Fetch);
           }
           this.Dbase = actualM.Datas || actualM.Dbase || M.Datas || M.Dbase || null;
           this.videoPlayer = actualM.Video || M.Video || null;
@@ -3639,7 +3650,7 @@ export default {
       if (!/^[A-Za-z0-9_-]{1,160}$/.test(key) || generation !== this.pollGeneration) {
         return Promise.reject(new Error('invalid qrcode key'));
       }
-      var url = 'https://passport.bilibili.com/x/passport-login/web/qrcode/poll?qrcode_key=' + key;
+      var url = rewriteGatewayUrl('https://passport.bilibili.com/x/passport-login/web/qrcode/poll?qrcode_key=' + key);
       // key is strictly allow-listed above; all remaining values are static.
       // -D - keeps every official Set-Cookie line in memory without a server,
       // cookie jar or persistent credential file.
@@ -3663,7 +3674,7 @@ export default {
           httpStatus: Number(response.status) || 0,
           setCookieCount: Number(response.setCookieCount) || 0
         });
-        return response;
+        return inspectGatewayResponse(response, function (data) { self.openGatewayWarning(data); });
       });
     },
     startPolling: function (generation) {

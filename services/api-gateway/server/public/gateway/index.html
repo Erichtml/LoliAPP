@@ -1,0 +1,9 @@
+<!-- GENERATED FILE: DO NOT EDIT MANUALLY -->
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>统一 API 控制面板</title><link rel="stylesheet" href="/gateway-assets/style.css"><script type="module" src="/gateway-assets/app.js"></script></head>
+<body><header><div class="brand">LoliAPP <span>API GATEWAY</span></div><a href="https://luoli.tesbin.top:10002/admin/" target="_blank" rel="noopener noreferrer">反馈后台 ↗</a></header>
+<main><section class="intro"><p class="eyebrow">统一入口 · 在线换源</p><h1>统一 API 控制面板</h1><p>保存后，新请求立即使用新地址。正在进行的请求不中断，长连接在下次重连时切换。</p></section>
+<div id="notice" role="status" aria-live="polite"></div>
+<form id="login"><h2>管理员登录</h2><label>用户名<input id="username" autocomplete="username" required maxlength="128"></label><label>密码<input id="password" type="password" autocomplete="current-password" required maxlength="256"></label><button type="submit">登录控制面板</button><p class="hint">与反馈后台会话隔离，不使用 QQ 或发布 Key 登录。</p></form>
+<section id="workspace" hidden><div class="toolbar"><div><span class="pill" id="revision"></span><span class="pill" id="minimum"></span></div><div class="actions"><button id="refresh" type="button" class="secondary">刷新</button><button id="rollback" type="button" class="secondary">回滚上一份</button><button id="save" type="button">保存全部配置</button><button id="logout" type="button" class="secondary">退出</button></div></div><div id="providers" class="grid"></div><p class="hint">测试是固定只读接口探测，不代表登录、播放、阅读和消息闭环已经验收。替换地址需接口协议兼容。漫画暂未接入，QQ 不转发。</p></section>
+</main><footer>地址保存在服务器，计算器不需要为换源重新打包。</footer></body></html>

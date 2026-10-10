@@ -1,3 +1,4 @@
+import { wrapGatewayFetch, ensureGatewayVersion, checkChatyReconnectVersion } from './api-gateway-client.js';
 // chaty.js - Chaty 专用前后台 Mixin
 import { CHATY_AVATAR_URL, CHATY_WS_URL, openKeyboard, pushDesktopNotification, clearDesktopNotifications, normalizeChatyAvatarUrl, createChatyAvatarProxyUrl } from './base.js';
 import { readDesktopActivity, readDesktopRuntimeStatus } from './activity-status.js';
@@ -2641,6 +2642,7 @@ export const chatyBgMixin = {
       this._chatyBgConnecting = !!st.connecting;
       this._chatyBgAuthed = !!st.authed;
       var usable = !!st.connected && !!st.authed;
+      if (!usable) checkChatyReconnectVersion(this);
       if (usable && !this.chatyBgConnected) {
         // 鉴权完成（原生引擎已完成心跳/初始同步调度）
         this._chatyBgConnecting = false;
@@ -3296,8 +3298,8 @@ export const chatyBgMixin = {
       this.$chatyBgDbase = (actualM.Datas && typeof actualM.Datas.read === 'function') ? actualM.Datas
                        : (actualM.Dbase && typeof actualM.Dbase.read === 'function') ? actualM.Dbase
                        : (actualM && typeof actualM.read === 'function') ? actualM : null;
-      this.$chatyBgFetch = (actualM.Fetch && typeof actualM.Fetch.fetch === 'function') ? actualM.Fetch
-                       : (actualM && typeof actualM.fetch === 'function') ? actualM : null;
+      this.$chatyBgFetch = this.bindGatewayFetch ? this.bindGatewayFetch((actualM.Fetch && typeof actualM.Fetch.fetch === 'function') ? actualM.Fetch : actualM)
+                       : wrapGatewayFetch((actualM.Fetch && typeof actualM.Fetch.fetch === 'function') ? actualM.Fetch : actualM);
       this.$chatyBgShell = (actualM.Shell && typeof actualM.Shell.exec === 'function') ? actualM.Shell : null;
       // 原生 Chaty 引擎：连接/鉴权/心跳/重连/RC4加密/远程PTY 全部在 native 线程
       this.$chatyBgChaty = (actualM.Chaty && typeof actualM.Chaty.start === 'function') ? actualM.Chaty : null;
@@ -3626,6 +3628,22 @@ export const chatyBgMixin = {
         return;
       }
       this._chatyBgManualStop = false;
+      if (Date.now() > (this._gatewayChatyAllowedUntil || 0)) {
+        if (this._gatewayChatyChecking) return;
+        this._gatewayChatyChecking = true;
+        var versionSelf = this;
+        ensureGatewayVersion(this.$chatyBgFetch, 'chaty').then(function () {
+          versionSelf._gatewayChatyChecking = false;
+          if (versionSelf._chatyBgManualStop || versionSelf._gatewayPageDead) return;
+          versionSelf._gatewayChatyAllowedUntil = Date.now() + 5000;
+          versionSelf.startChatyBackground(reason);
+        }).catch(function () {
+          versionSelf._gatewayChatyChecking = false;
+          versionSelf._chatyBgConnecting = false;
+          versionSelf.appendChatyStartupLog('gateway_version_check_failed', { native: true });
+        });
+        return;
+      }
       try {
         var natLastSeq = parseInt(natConfig.lastSeq, 10);
         if (isNaN(natLastSeq) || natLastSeq < 0) natLastSeq = 0;
@@ -3637,7 +3655,7 @@ export const chatyBgMixin = {
           clientPassword: natConfig.clientPassword || '',
           selfId: String(natConfig.selfId || ''),
           lastSeq: natLastSeq,
-          verifySSL: false,
+          verifySSL: true,
           protocolVersion: CHATY_PROTOCOL_VERSION,
           clientVersion: nowVersion,
           buildCode: buildCode

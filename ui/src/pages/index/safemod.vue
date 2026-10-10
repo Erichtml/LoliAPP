@@ -165,10 +165,21 @@
 
 
 
-  </div>
+      <modal v-if="gatewayWarningVisible" :floating="true" :focusable="true" :cancelable="true" :touch-through="false" @dismiss="closeGatewayWarning">
+      <div style="width: 460px; padding: 22px; background-color: #20202a; border-radius: 18px;">
+        <text style="font-size: 22px; color: #ffffff; margin-bottom: 12px;">版本过低</text>
+        <text style="font-size: 15px; color: #c9c5d5; margin-bottom: 18px;">{{ gatewayLatestVersion ? '请更新至 ' + gatewayLatestVersion + ' 后再使用此功能' : '请更新计算器后再使用此功能' }}</text>
+        <div style="flex-direction: row; justify-content: flex-end;">
+          <text style="font-size: 15px; color: #b799f2; padding: 10px;" @click="closeGatewayWarning">我知道了</text>
+          <text style="font-size: 15px; color: #ffffff; background-color: #7c3aed; padding: 10px; border-radius: 8px;" @click="checkGatewayUpdate">去检查更新</text>
+        </div>
+      </div>
+    </modal>
+</div>
 </template>
 
 <script>
+import { gatewayWarningMixin } from '../../res/api-gateway-client.js';
 import { musicMixin } from '../../res/music.js';
 import { qqBgMixin } from '../../res/qqbot.js';
 import { chatyBgMixin } from '../../res/chaty.js';
@@ -190,7 +201,7 @@ const DESKTOP_TRACE = false;
 
 export default {
   name: 'safemod',
-  mixins: [musicMixin, qqBgMixin, chatyBgMixin, rccBgMixin, otherMixin, playlistMixin],
+  mixins: [gatewayWarningMixin, musicMixin, qqBgMixin, chatyBgMixin, rccBgMixin, otherMixin, playlistMixin],
   
   data() {
     return {

@@ -326,10 +326,21 @@
     <div v-if="toastMsg" class="toast-wrap">
       <text class="toast-txt">{{ toastMsg }}</text>
     </div>
-  </div>
+      <modal v-if="gatewayWarningVisible" :floating="true" :focusable="true" :cancelable="true" :touch-through="false" @dismiss="closeGatewayWarning">
+      <div style="width: 460px; padding: 22px; background-color: #20202a; border-radius: 18px;">
+        <text style="font-size: 22px; color: #ffffff; margin-bottom: 12px;">版本过低</text>
+        <text style="font-size: 15px; color: #c9c5d5; margin-bottom: 18px;">{{ gatewayLatestVersion ? '请更新至 ' + gatewayLatestVersion + ' 后再使用此功能' : '请更新计算器后再使用此功能' }}</text>
+        <div style="flex-direction: row; justify-content: flex-end;">
+          <text style="font-size: 15px; color: #b799f2; padding: 10px;" @click="closeGatewayWarning">我知道了</text>
+          <text style="font-size: 15px; color: #ffffff; background-color: #7c3aed; padding: 10px; border-radius: 8px;" @click="checkGatewayUpdate">去检查更新</text>
+        </div>
+      </div>
+    </modal>
+</div>
 </template>
 
 <script>
+import { gatewayWarningMixin } from '../../res/api-gateway-client.js';
 import { openKeyboard } from '../../res/base.js';
 import {
   NETEASE_QUALITY_OPTIONS,
@@ -354,6 +365,7 @@ import {
 import { clearDesktopActivity, markDesktopActivity } from '../../res/activity-status.js';
 
 export default {
+  mixins: [gatewayWarningMixin],
   onShow() {
     markDesktopActivity(this, 'apps_wyyyy');
     if (this.tab === 'local') this.loadLocalSongs();
@@ -544,7 +556,7 @@ export default {
       this._initialLoadTimer = setTimeout(async () => {
         this._initialLoadTimer = null;
         if (!this._pageAlive) return;
-        this.baseUrl = 'http://38.76.172.57:45678/';
+        this.baseUrl = 'https://luoli.tesbin.top:10003/';
         this.searchHistory = loadSearchHistory(this.Dbase);
         await this.restoreSession();
         if (!this._pageAlive) return;
@@ -595,7 +607,7 @@ export default {
         if (M) {
           let actualM = M.default ? M.default : M;
           this.bridge = actualM;
-          if (actualM.Fetch || M.Fetch) this.Fetch = actualM.Fetch || M.Fetch;
+          if (actualM.Fetch || M.Fetch) this.Fetch = this.bindGatewayFetch(actualM.Fetch || M.Fetch);
           this.Dbase = actualM.Datas || actualM.Dbase || M.Datas || M.Dbase || null;
           this.Shell = actualM.Shell || M.Shell || null;
         }

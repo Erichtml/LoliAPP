@@ -1,3 +1,4 @@
+import { wrapGatewayFetch } from './api-gateway-client.js';
 // music.js - 修复跳过歌曲导致封面/歌词错位
 import { FANQIE_API_URL, MUSIC_API_URL } from './base.js';
 import { getSongUrlInfo as getNeteaseSongUrlInfo, getLyric as getNeteaseLyric } from '../pages/apps/wyyyy/netease.js';
@@ -90,7 +91,7 @@ export const musicMixin = {
         if (M) {
           var actualM = M.default ? M.default : M;
           this.$bridge = actualM;
-          this.$Fetch = actualM.Fetch || actualM;
+          this.$Fetch = this.bindGatewayFetch ? this.bindGatewayFetch(actualM.Fetch || actualM) : wrapGatewayFetch(actualM.Fetch || actualM);
           this.$Dbase = actualM.Datas || actualM.Dbase || actualM;
           this.$videoPlayer = actualM.Video || actualM;
           this._bridgeReady = true;

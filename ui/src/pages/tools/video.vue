@@ -142,14 +142,26 @@
         @changing="onSeekChanging" @change="onSeekChange" />
       <text class="time-total">{{ formatTime(totalDuration) }}</text>
     </div>
-  </div>
+      <modal v-if="gatewayWarningVisible" :floating="true" :focusable="true" :cancelable="true" :touch-through="false" @dismiss="closeGatewayWarning">
+      <div style="width: 460px; padding: 22px; background-color: #20202a; border-radius: 18px;">
+        <text style="font-size: 22px; color: #ffffff; margin-bottom: 12px;">版本过低</text>
+        <text style="font-size: 15px; color: #c9c5d5; margin-bottom: 18px;">{{ gatewayLatestVersion ? '请更新至 ' + gatewayLatestVersion + ' 后再使用此功能' : '请更新计算器后再使用此功能' }}</text>
+        <div style="flex-direction: row; justify-content: flex-end;">
+          <text style="font-size: 15px; color: #b799f2; padding: 10px;" @click="closeGatewayWarning">我知道了</text>
+          <text style="font-size: 15px; color: #ffffff; background-color: #7c3aed; padding: 10px; border-radius: 8px;" @click="checkGatewayUpdate">去检查更新</text>
+        </div>
+      </div>
+    </modal>
+</div>
 </template>
 
 <script>
+import { gatewayWarningMixin } from '../../res/api-gateway-client.js';
 import { isCvi } from '@/res/version.js';
 import { BILI_API_URL } from '@/res/base.js';
 
 export default {
+  mixins: [gatewayWarningMixin],
   // ★ 支持被 bilis 收藏页详情弹窗内嵌（tools_video 路由独立用法不带 props，行为不变）
   props: {
     loadOptions: { type: Object, default: null },  // { path, title, autoNext? } 优先于 $page.loadOptions/$route.query
@@ -461,7 +473,7 @@ export default {
       if (!bvid || this.danmakuFetchBvid === bvid) return;
       this.danmakuFetchBvid = bvid;
       var M = this.getBridgeModule();
-      var Fetch = (M && M.Fetch && typeof M.Fetch.fetch === 'function') ? M.Fetch : null;
+      var Fetch = (M && M.Fetch && typeof M.Fetch.fetch === 'function') ? this.bindGatewayFetch(M.Fetch) : null;
       if (!Fetch) return;
       Fetch.fetch(this.getBiliApiBase() + '/bili/video/danmaku/' + bvid, { method: 'GET', timeout: 8 })
         .then(function (res) {
@@ -1219,7 +1231,7 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
     fetchPageVideoUrl(idx, targetPage) {
       var self = this;
       var M = this.getBridgeModule();
-      var Fetch = (M && M.Fetch && typeof M.Fetch.fetch === 'function') ? M.Fetch : null;
+      var Fetch = (M && M.Fetch && typeof M.Fetch.fetch === 'function') ? this.bindGatewayFetch(M.Fetch) : null;
       if (!Fetch || !this.ctxBvid) { this.notifyPageSwitchError(); return; }
       if (this.pageSwitching) return;
       this.pageSwitching = true;
@@ -1249,7 +1261,7 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
     fetchPageDanmaku(cid) {
       var self = this;
       var M = this.getBridgeModule();
-      var Fetch = (M && M.Fetch && typeof M.Fetch.fetch === 'function') ? M.Fetch : null;
+      var Fetch = (M && M.Fetch && typeof M.Fetch.fetch === 'function') ? this.bindGatewayFetch(M.Fetch) : null;
       this.danmakuList = [];
       this.resetDanmakuState();
       if (!Fetch || !cid) return;

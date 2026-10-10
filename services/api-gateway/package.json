@@ -1,0 +1,15 @@
+{
+  "_generated": "<!-- GENERATED FILE: DO NOT EDIT MANUALLY -->",
+  "name": "loliapp-api-gateway",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server/src/gateway/index.mjs"
+  },
+  "dependencies": {
+    "ws": "8.21.3"
+  }
+}

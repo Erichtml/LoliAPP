@@ -1,4 +1,5 @@
-const NETEASE_DEFAULT_API_URL = 'http://38.76.172.57:45678/';
+import { gatewayBase, wrapGatewayFetch } from '../../../res/api-gateway-client.js';
+const NETEASE_DEFAULT_API_URL = gatewayBase('netease');
 
 export const NETEASE_API_BASE_KEY = 'wyyyy_netease_api_base';
 export const NETEASE_SESSION_KEY = 'wyyyy_netease_session';
@@ -107,6 +108,7 @@ function resText(res) {
 }
 
 export async function requestNeteaseJson(Fetch, Dbase, path, options) {
+  Fetch = wrapGatewayFetch(Fetch);
   if (!Fetch || typeof Fetch.fetch !== 'function') return null;
   var opts = options || {};
   var method = opts.method || 'GET';
@@ -589,6 +591,7 @@ export function clearListenHistory(Dbase) {
 }
 
 export async function probeNeteaseApi(Fetch, Dbase) {
+  Fetch = wrapGatewayFetch(Fetch);
   if (!Fetch || typeof Fetch.fetch !== 'function') {
     return { ok: false, status: 0, message: '网络模块不可用' };
   }

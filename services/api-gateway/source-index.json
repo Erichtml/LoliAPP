@@ -1,0 +1,112 @@
+{
+  "_generated": "<!-- GENERATED FILE: DO NOT EDIT MANUALLY -->",
+  "generator": "scripts/export-loliapp-gateway.mjs",
+  "generatorVersion": "1.0",
+  "generatedAt": "2026-10-10T23:33:55.276Z",
+  "sourceCommit": "5ad1965fbfe44ea57c79c189b63de64b4749763f",
+  "workingTreeUncommitted": true,
+  "inputScope": "Explicit runtime/public/deployment whitelist; no env, sessions, data, credentials or dependencies",
+  "command": "node scripts/export-loliapp-gateway.mjs --target loli",
+  "files": [
+    {
+      "source": "server/src/gateway/error.mjs",
+      "file": "server/src/gateway/error.mjs",
+      "sha256": "3ffd401d91cd2abe3428231a42394d522fb51f871b9c8393b96ac6b08b53f185"
+    },
+    {
+      "source": "server/src/gateway/http.mjs",
+      "file": "server/src/gateway/http.mjs",
+      "sha256": "f15ae1605019cd19ed88fcaeed82960eb2b446a421dc49079c07e34e3ce1db3c"
+    },
+    {
+      "source": "server/src/gateway/index.mjs",
+      "file": "server/src/gateway/index.mjs",
+      "sha256": "06ba53966d550a9416402e208bd623f1c568692d7bed023293cb52575fa25044"
+    },
+    {
+      "source": "server/src/gateway/probe.mjs",
+      "file": "server/src/gateway/probe.mjs",
+      "sha256": "0ae05a95b11da8e2da70c0e8a47d985ae34dde0295fc61863f240cbbbaa32a78"
+    },
+    {
+      "source": "server/src/gateway/providers.mjs",
+      "file": "server/src/gateway/providers.mjs",
+      "sha256": "5ce7ea5cd8dea93897ada64243d8b13cb171f30e89af79d50712f392d9419adb"
+    },
+    {
+      "source": "server/src/gateway/proxy.mjs",
+      "file": "server/src/gateway/proxy.mjs",
+      "sha256": "85259a8f00609bdc1db34c144199f089eb986df17589f85e3e2c7f8792a3122c"
+    },
+    {
+      "source": "server/src/gateway/registry.mjs",
+      "file": "server/src/gateway/registry.mjs",
+      "sha256": "50eebddc5c4870ef4961711394dd3b1495c8ea9a4d088135eadb65512787dc17"
+    },
+    {
+      "source": "server/src/gateway/targets.mjs",
+      "file": "server/src/gateway/targets.mjs",
+      "sha256": "6d80bede9e13795587d9ce239dd6b127828348ce15b1b5aafe2ca2fa0e0bc0d8"
+    },
+    {
+      "source": "server/src/gateway/version.mjs",
+      "file": "server/src/gateway/version.mjs",
+      "sha256": "806a36b55343a394af81b87217fd57f2f2c4782f0bef9cedac2cf7c212e12cd9"
+    },
+    {
+      "source": "server/public/gateway/app.js",
+      "file": "server/public/gateway/app.js",
+      "sha256": "5d36924af1568a1403827861a203ccb2c7e8be40102b73375e8373e797f419e0"
+    },
+    {
+      "source": "server/public/gateway/index.html",
+      "file": "server/public/gateway/index.html",
+      "sha256": "16f2a455978c48443b9a34df17107804ece2faad89341ca0b07efb55b2bdb2bb"
+    },
+    {
+      "source": "server/public/gateway/style.css",
+      "file": "server/public/gateway/style.css",
+      "sha256": "c828b5b264a21a013e403bc95fc9abc1cc23e4975cdbe318c196cae4487227ff"
+    },
+    {
+      "source": "server/src/auth-service.mjs",
+      "file": "server/src/auth-service.mjs",
+      "sha256": "89970e5eff478273ec7d5a7e8298352e9770e4a7561d5b97cdbbfb0f81c4c444"
+    },
+    {
+      "source": "server/src/device-service.mjs",
+      "file": "server/src/device-service.mjs",
+      "sha256": "33e0e7c1d427fc5d26aa64da3adc9678437e8d849b75aa072b0fe95b76f8adb0"
+    },
+    {
+      "source": "server/src/state-store.mjs",
+      "file": "server/src/state-store.mjs",
+      "sha256": "22d1e20ec1b42834df488470a3bb126910de83a0940ee35fbec4fec3382a219b"
+    },
+    {
+      "source": "server/src/support/http.mjs",
+      "file": "compat/support/http.mjs",
+      "sha256": "e66fdfac525a85ce6b98ec5d6388239e009e180338adae28db37b85043f5d2f7"
+    },
+    {
+      "source": "server/src/support/index.mjs",
+      "file": "compat/support/index.mjs",
+      "sha256": "ede4e97d653916cf7c616fe90702e47909924ece28fe8875384f5943564b6eab"
+    },
+    {
+      "source": "deploy/api-gateway/calculator-api-gateway.service",
+      "file": "deploy/calculator-api-gateway.service",
+      "sha256": "da971a0fcc96df610fca5df23fd5c553f2a857e18dfa8ca80cd31db93997b85e"
+    },
+    {
+      "source": "deploy/api-gateway/calculator-support.gateway.conf",
+      "file": "deploy/calculator-support.gateway.conf",
+      "sha256": "66071ae4f1d416b9b45baa79b25edd762be4e4c12be2567e4a99cb509d130aff"
+    },
+    {
+      "source": "deploy/api-gateway/gateway.env.example",
+      "file": "deploy/gateway.env.example",
+      "sha256": "940c7d337a0cc6ff8832221fc1816bc375a8d8b8015b448294e58b39cc196b72"
+    }
+  ]
+}

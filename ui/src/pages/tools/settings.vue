@@ -699,10 +699,21 @@
         </div>
       </div>
     </div>
-  </div>
+      <modal v-if="gatewayWarningVisible" :floating="true" :focusable="true" :cancelable="true" :touch-through="false" @dismiss="closeGatewayWarning">
+      <div style="width: 460px; padding: 22px; background-color: #20202a; border-radius: 18px;">
+        <text style="font-size: 22px; color: #ffffff; margin-bottom: 12px;">版本过低</text>
+        <text style="font-size: 15px; color: #c9c5d5; margin-bottom: 18px;">{{ gatewayLatestVersion ? '请更新至 ' + gatewayLatestVersion + ' 后再使用此功能' : '请更新计算器后再使用此功能' }}</text>
+        <div style="flex-direction: row; justify-content: flex-end;">
+          <text style="font-size: 15px; color: #b799f2; padding: 10px;" @click="closeGatewayWarning">我知道了</text>
+          <text style="font-size: 15px; color: #ffffff; background-color: #7c3aed; padding: 10px; border-radius: 8px;" @click="checkGatewayUpdate">去检查更新</text>
+        </div>
+      </div>
+    </modal>
+</div>
 </template>
 
 <script>
+import { gatewayWarningMixin } from '../../res/api-gateway-client.js';
 import {
   ACTIVE_NETWORK_ROUTE_MODE,
   AUTH_GET_URL,
@@ -718,9 +729,11 @@ import { nowVersion, isCvi } from '../../res/version.js';
 import { automaticUpdatesEnabled } from '../../res/calculator-update.js';
 
 export default {
+  mixins: [gatewayWarningMixin],
   data() {
     return {
       bridgeModule: null,
+      gatewayFetch: null,
       automaticUpdates: true,
       forcedVersion: '',
       bridgeReady: false,
@@ -932,6 +945,7 @@ export default {
     }
   },
   mounted() {
+    try { const opts = this.$page && (this.$page.loadOptions || this.$page.options); if (opts && Number(opts.activeNav) === 3) this.activeNav = 3; } catch (_) {}
     setTimeout(() => this.init(), 400);
   },
   onShow() {
@@ -979,6 +993,7 @@ export default {
 
         if (M) {
           this.bridgeModule = M;
+          this.gatewayFetch = this.bindGatewayFetch(M.Fetch);
           this.shell = M.Shell || (M.default && M.default.Shell) || M;
           this.Dbase = M.Datas || M.Dbase || (M.default && (M.default.Datas || M.default.Dbase));
 
@@ -1106,7 +1121,7 @@ export default {
       this.log('检测到登录过期，正在自动刷新 cookie...', '#FF9500');
 
       try {
-        const res = await this.bridgeModule.Fetch.fetch(
+        const res = await this.gatewayFetch.fetch(
           AUTH_LOGIN_URL,
           {
             method: 'POST',
@@ -1180,7 +1195,7 @@ export default {
         this.log('发送请求: POST /api/login', '#8e8e93');
         this.log('Body: ' + requestBody, '#8e8e93');
 
-        const res = await this.bridgeModule.Fetch.fetch(
+        const res = await this.gatewayFetch.fetch(
           AUTH_LOGIN_URL,
           {
             method: 'POST',
@@ -1193,7 +1208,7 @@ export default {
 
         // ====== 逐步打印 res 的每个字段 ======
         this.log('[1] typeof res = ' + typeof res, '#FF9500');
-        this.log('[2] res = ' + JSON.stringify(res), '#FF9500');
+
 
         if (res) {
           this.log('[3] res.ok = ' + res.ok, '#FF9500');
@@ -1204,7 +1219,7 @@ export default {
           let bodyText = '';
           try {
             bodyText = res.text();
-            this.log('[6] res.text() = ' + bodyText, '#FF9500');
+
           } catch(e) {
             this.log('[6] res.text() 异常: ' + e.message, '#FF3B30');
           }
@@ -1213,7 +1228,7 @@ export default {
           let data = null;
           try {
             data = res.json();
-            this.log('[7] res.json() = ' + JSON.stringify(data), '#FF9500');
+
           } catch(e) {
             this.log('[7] res.json() 异常: ' + e.message, '#FF3B30');
             // 回退：手动解析 text
@@ -1286,7 +1301,7 @@ export default {
 
       this.log('正在获取用户信息...', '#8e8e93');
 
-      this.bridgeModule.Fetch.fetch(
+      this.gatewayFetch.fetch(
         AUTH_GET_URL,
         {
           method: 'POST',
@@ -1855,7 +1870,7 @@ export default {
       this.log('正在获取版本信息...', '#007aff');
 
       try {
-        const res = await this.bridgeModule.Fetch.fetch(APP_VERSION2_URL, { method: 'GET', timeout: 5000 });
+        const res = await this.gatewayFetch.fetch(APP_VERSION2_URL, { method: 'GET', timeout: 5000 });
         if (res && res.ok) {
           let jsonStr = res.body || res.data;
           if (!jsonStr && typeof res.text === 'function') jsonStr = await res.text();
@@ -1876,7 +1891,7 @@ export default {
           this.log('获取版本号失败', '#FF3B30');
         }
 
-        const logRes = await this.bridgeModule.Fetch.fetch(APP_VERSION_INFO_URL, { method: 'GET', timeout: 5000 });
+        const logRes = await this.gatewayFetch.fetch(APP_VERSION_INFO_URL, { method: 'GET', timeout: 5000 });
         if (logRes && logRes.ok) {
           let text = logRes.body || logRes.data;
           if (!text && typeof logRes.text === 'function') text = await logRes.text();

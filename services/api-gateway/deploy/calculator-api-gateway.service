@@ -1,0 +1,25 @@
+# <!-- GENERATED FILE: DO NOT EDIT MANUALLY -->
+[Unit]
+Description=LoliAPP configurable API gateway
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=calculator-api-gateway
+Group=calculator-api-gateway
+WorkingDirectory=/opt/bixia-api-gateway/current
+EnvironmentFile=/opt/bixia-api-gateway/run/gateway.env
+ExecStart=/usr/bin/node /opt/bixia-api-gateway/current/server/src/gateway/index.mjs
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/bixia-api-gateway/data
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target
