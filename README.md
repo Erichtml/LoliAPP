@@ -228,3 +228,28 @@ cp build_docker/libjsapi_bridge.so produce/libjsapi_bridge_x7.so
 
 `/etc/miniapp/resources/cfg.json` 支持 `width/height/direction/xoffset/yoffset`，
 原生侧 `Shell.getScreenSize()` 会全部返回，视频坐标按其旋转/偏移映射。
+
+## 1.17.0 稳定版（2026-10-11）
+
+本次引入跨应用键盘、Rime改进、Desktop外观、文件管理样式与相机生命周期修复，新增兼容QQ正向笔端直连，并保留现有换号/隔离/性能恢复及捐赠反馈能力。appid、1999入口和kashic更新地址不变。桌面仅显示实际版本号，鸣谢“小娅”位于主力开发且不显示贡献说明。
+
+- [完整更新说明与安装包校验](docs/releases/1.17.0.md)
+- [跨应用键盘 API](docs/cross-app-keyboard.md)，调用SDK：`tools/keyboard-client.js`。
+- `ui/src/res/version.js` 是本仓库版本事实源；本轮版本为1.17.0，ui/package.json同步一致。
+- X7原生包已构建；S6未重编，不把源码注册等同于S6二进制可用。
+
+### 原生编译说明修正
+
+前文Debian bookworm/glibc2.36方案仅是旧平台路线，**不适用于需兼容GLIBC_2.17的本次发布目标**。1.17.0实际使用aarch64-buildroot-linux-gnu GCC7.3.0，静态链接libstdc++/libgcc。配置前设置 `CROSS_TOOLCHAIN_PREFIX` 为实际工具链前缀，并准备经审计的X7和Rime依赖目录：
+
+```sh
+export CROSS_TOOLCHAIN_PREFIX=/path/to/aarch64-buildroot-linux-gnu-
+cmake -S jsapi -B jsapi/build_legacy_toolchain \
+  -DDEPS_ROOT=/path/to/x7-deps \
+  -DRIME_DEPS_ROOT=/path/to/x7-deps/rime \
+  -DCMAKE_BUILD_TYPE=Release \
+  '-DCMAKE_SHARED_LINKER_FLAGS=-static-libstdc++ -static-libgcc'
+cmake --build jsapi/build_legacy_toolchain -j4
+```
+
+上述 `/path/to` 为配置占位符，不是随仓库提供的目录。发布前须核验AArch64与最高GLIBC_2.17依赖，并保持原生QQ清理接口及HttpServer/createRequestId能力。

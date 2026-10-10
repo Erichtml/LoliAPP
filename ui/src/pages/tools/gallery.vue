@@ -158,11 +158,12 @@ const DEFAULT_SCREEN_HEIGHT = 266;
 const PREVIEW_SCALE_STEP = 0.5;
 const PREVIEW_SCALE_MIN = 1;
 const PREVIEW_SCALE_MAX = 3;
-const SELECTION_SOURCES = ['apps_chats', 'apps_chaty', 'apps_qqbot', 'apps_assis', 'tools_settings', 'apps_timetable'];
+const SELECTION_SOURCES = ['apps_chats', 'apps_chaty', 'apps_qqbot', 'apps_assis', 'tools_settings', 'apps_timetable', 'tools_support'];
 
 export default {
   data() {
     return {
+      supportSelectionOptions: null,
       filesBridge: null,
       shell: null,
       modal: null,
@@ -408,6 +409,7 @@ export default {
     },
 
     getSelectionSource() {
+      if (this.supportSelectionOptions) return this.supportSelectionOptions.from || '';
       try {
         if (this.$page && this.$page.loadOptions && this.$page.loadOptions.from) {
           return this.$page.loadOptions.from;
@@ -421,6 +423,11 @@ export default {
       return '';
     },
 
+    onNewOptions(options) { if (options && typeof options.from === 'string') this.supportSelectionOptions = options; },
+    getSelectionSessionId() {
+      const options = this.supportSelectionOptions || (this.$page && (this.$page.loadOptions || this.$page.options)) || (this.$route && this.$route.query) || {};
+      return String(options.selectionId || '');
+    },
     isSelectionMode() {
       return SELECTION_SOURCES.indexOf(this.getSelectionSource()) !== -1;
     },
@@ -626,7 +633,7 @@ export default {
       if (!this.previewImg || !this.showSelectButton) return;
       try {
         if (typeof $falcon !== 'undefined' && $falcon.trigger) {
-          $falcon.trigger('tools_gallery', { path: this.previewImg.path });
+          $falcon.trigger('tools_gallery', { path: this.previewImg.path, from: this.getSelectionSource(), selectionId: this.getSelectionSessionId() });
         }
         if (this.$page && typeof this.$page.finish === 'function') this.$page.finish();
         else this.previewImg = null;

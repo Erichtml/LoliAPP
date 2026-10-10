@@ -1,3 +1,4 @@
+import {createDirectIdentityGate} from './qq-custom-direct.js';
 import { openKeyboard, pushDesktopNotification, clearDesktopNotifications } from './base.js';
 import { createDiagBuffer } from './qq-diag.js';
 import { createFollowCoalescer } from './qq-follow.js';
@@ -83,6 +84,32 @@ import { createStartupTimeline } from './qq-startup.js';
 // Native adapter is owned by the main thread; no legacy or unscoped fallback.
 import { configureQqChatStore, registerQqRuntime } from './qq-native-cleanup.js';
 
+
+function acceptDirectRuntimeFrame(owner, packet, background) {
+  const gate = owner._directGate;
+  if (!gate) return true;
+  const wasVerified = gate.verified;
+  const result = gate.accept(packet);
+  if (result.error) {
+    if (background) {
+      owner.stopQQBackground(); owner.qqBgManualStop = true;
+      owner.qqBgState = 'auth_error'; owner.qqBgStatusMessage = '直连QQ身份不一致或未通过验证，请重新配置';
+      owner.syncQQBgState(); owner._pushStateToFg();
+    } else {
+      owner.disconnectWS(); owner.wsManualStop = true;
+      owner.wsState = 'auth_error'; owner.wsStatusMessage = '直连QQ身份不一致或未通过验证，请重新配置';
+    }
+    return false;
+  }
+  if (!result.allow) return false;
+  if (!wasVerified && gate.verified) {
+    if (background) owner.markQQBgConnected(); else owner.markWSConnected();
+    for (const item of result.replay || []) {
+      if (background) owner.handleQQBgEvent({type:'message',data:JSON.stringify(item)});else owner.onData(item);
+    }
+  }
+  return true;
+}
 function qqRuntimeBlocked(owner) {
   if (!owner || owner._qqSwitchStopped) return true;
   var meta = owner.$qqRuntimeMeta;
@@ -963,6 +990,7 @@ export const qqbotMixin = {
     return {
       wsUrl: '',
       wsToken: '',
+      directConnection: false,
       wsConnected: false,
       wsState: 'idle',
       wsStatusMessage: '',
@@ -1408,6 +1436,7 @@ export const qqbotMixin = {
       try {
         var saved = this.$qqDbase.read('ob_ws_config');
         if (saved) {
+          this.directConnection = saved.direct === true;
           if (saved.wsUrl) this.wsUrl = saved.wsUrl;
           if (saved.wsToken) this.wsToken = saved.wsToken;
           if (saved.selfId) this.selfId = saved.selfId;
@@ -2227,6 +2256,9 @@ export const qqbotMixin = {
         return;
       }
       this.disconnectWS(false);
+      var directConfig = readStored(this.$qqDbase, 'ob_ws_config') || {};
+      this._directGate = directConfig.direct === true ? createDirectIdentityGate(directConfig.verifiedQq, 'e_login') : null;
+      this._directHandshakeSent = false;
       var url = this.ensureRelayAckParam(this.wsUrl);
       if (this.wsToken && !/[?&]access_token=/i.test(url)) url += (url.indexOf('?') > -1 ? '&' : '?') + 'access_token=' + encodeURIComponent(this.wsToken);
       // sync=1：告诉服务端本设备用 messageLog 游标补拉，不必逐帧回放离线消息
@@ -2238,7 +2270,7 @@ export const qqbotMixin = {
       this.recordQQConnection('foreground_connect', '', 0);
       var generation = ++this.wsGeneration;
       try {
-        this.ws = new this.$qqFetch.WebSocket(url, [], { verifySSL: false });
+        this.ws = new this.$qqFetch.WebSocket(url, [], { verifySSL: Boolean(this._directGate) });
         this.wsConnected = false;
         this._wsIdleTicks = 0;
         this._attachWsEvents();
@@ -2323,6 +2355,14 @@ export const qqbotMixin = {
     },
 
     markWSConnected: function () {
+      if (this._directGate && !this._directGate.verified) {
+        this.wsConnected = false; this.wsState = 'connecting'; this.wsStatusMessage = '正在验证直连QQ身份';
+        if (!this._directHandshakeSent) {
+          this._directHandshakeSent = true;
+          try {this.ws.send(JSON.stringify({action:'get_login_info',echo:'e_login'}));} catch (_) {}
+        }
+        return;
+      }
       if (this.wsConnectTimer) { clearTimeout(this.wsConnectTimer); this.wsConnectTimer = null; }
       this.wsConnected = true;
       this.wsState = 'connected';
@@ -2645,6 +2685,7 @@ export const qqbotMixin = {
     },
 
     requestMessageSync: function (isFollowUp) {
+      if(this.directConnection || this._directGate){return {ok:false,code:'RELAY_FEATURE_UNSUPPORTED',reason:'笔端直连不提供中转离线补拉或推送规则'};}
       // 注意：不看 wsConnected —— device_ready 可能先于 open 判定到达，
       // 能收到帧就说明链路可用（否则重连补拉会被静默跳过）。
       // 已经有一轮补拉在跑时把请求排队，等这一轮收口再发（旧实现直接丢弃，
@@ -2763,6 +2804,7 @@ export const qqbotMixin = {
 
     onData: function (data) {
       if (!data) return;
+      if (this._directGate && !acceptDirectRuntimeFrame(this,data,false)) return;
       // 服务端 messageLog 游标：任何带 bixia_instance_seq 的帧都推进本地游标，
       // 重连后只补拉游标之后的增量，不再逐帧回放离线消息。
       this.noteEventSeq(data);
@@ -2836,11 +2878,13 @@ export const qqbotMixin = {
     },
 
     requestRelayPushRule: function () {
+      if(this.directConnection || this._directGate){return {ok:false,code:'RELAY_FEATURE_UNSUPPORTED',reason:'笔端直连不提供中转离线补拉或推送规则'};}
       // 仅 relay 服务认识 _relay_push；直连 OneBot 实现时发了会被忽略，无害
       this.wsSend({ action: '_relay_push', op: 'list', echo: '_relay_push_list' });
     },
 
     sendRelayPushOp: function (op, chatType, chatId) {
+      if(this.directConnection || this._directGate){return {ok:false,code:'RELAY_FEATURE_UNSUPPORTED',reason:'笔端直连不提供中转离线补拉或推送规则'};}
       this.wsSend({
         action: '_relay_push',
         op: op,
@@ -2851,6 +2895,7 @@ export const qqbotMixin = {
     },
 
     toggleRelayPushForChat: function (chatType, chatId) {
+      if(this.directConnection || this._directGate){if(this.toast)this.toast('笔端直连不支持中转推送规则');return {ok:false,code:'RELAY_FEATURE_UNSUPPORTED',reason:'笔端直连不提供中转离线补拉或推送规则'};}
       if (!this.wsConnected) {
         if (this.toast) this.toast('未连接服务器，无法修改推送设置');
         return;
@@ -5980,6 +6025,8 @@ export const qqBgMixin = {
           return;
         }
 
+        this._directGate = config.direct === true ? createDirectIdentityGate(config.verifiedQq, 'bg_login') : null;
+        this._directHandshakeSent = false;
         var url = this.ensureRelayAckParam(String(config.wsUrl).trim());
         if (config.wsToken) {
           if (!/[?&]access_token=/i.test(url)) url += (url.indexOf('?') > -1 ? '&' : '?') + 'access_token=' + encodeURIComponent(config.wsToken);
@@ -5996,7 +6043,7 @@ export const qqBgMixin = {
         this.qqBgAttemptStartedAt = Date.now();
         this.recordQQBgConnection('background_connect', '', 0);
         var generation = ++this.qqBgGeneration;
-        this.qqBgWs = new this.$qqBgFetch.WebSocket(url, [], { verifySSL: false });
+        this.qqBgWs = new this.$qqBgFetch.WebSocket(url, [], { verifySSL: Boolean(this._directGate) });
         this.qqBgConnected = false;
         this.qqBgNick = config.selfNick || '';
         this._qqBgIdleTicks = 0;
@@ -6095,6 +6142,14 @@ export const qqBgMixin = {
     },
 
     markQQBgConnected: function () {
+      if (this._directGate && !this._directGate.verified) {
+        this.qqBgConnected = false; this.qqBgState = 'connecting'; this.qqBgStatusMessage = '正在验证直连QQ身份';
+        if (!this._directHandshakeSent) {
+          this._directHandshakeSent = true;
+          try {this.qqBgWs.send(JSON.stringify({action:'get_login_info',echo:'bg_login'}));} catch (_) {}
+        }
+        return;
+      }
       if (this.qqBgConnectTimer) { clearTimeout(this.qqBgConnectTimer); this.qqBgConnectTimer = null; }
       this.qqBgConnected = true;
       this.qqBgState = 'connected';
@@ -6105,8 +6160,10 @@ export const qqBgMixin = {
         this.qqBgWs.send(JSON.stringify({ action: 'get_login_info', echo: 'bg_login' }));
         this.qqBgWs.send(JSON.stringify({ action: 'get_friend_list', echo: 'e_friends' }));
         this.qqBgWs.send(JSON.stringify({ action: 'get_group_list', echo: 'e_groups' }));
-        this.qqBgWs.send(JSON.stringify({ action: '_relay_history', params: { limit: 200 }, echo: '_relay_history' }));
-        this.qqBgWs.send(JSON.stringify({ action: '_relay_push', op: 'list', echo: '_relay_push_list' }));
+        if(!this._directGate) {
+          this.qqBgWs.send(JSON.stringify({ action: '_relay_history', params: { limit: 200 }, echo: '_relay_history' }));
+          this.qqBgWs.send(JSON.stringify({ action: '_relay_push', op: 'list', echo: '_relay_push_list' }));
+        }
       } catch(e) {}
       // 断线重连：按服务端 messageLog 游标把这段掉线期间的消息补回来
       // （旧实现只发 _relay_history 拿最近 200 条，长时间掉线中间那段会缺）
@@ -6162,6 +6219,7 @@ export const qqBgMixin = {
     },
 
     bgRequestMessageSync: function (isFollowUp) {
+      if(this._directGate){return {ok:false,code:'RELAY_FEATURE_UNSUPPORTED',reason:'笔端直连不提供中转离线补拉或推送规则'};}
       if (!this.qqBgWs || !this.qqBgConnected) return false;
       if (this._bgSyncInFlight && !isFollowUp) { this._bgSyncPending = true; return false; }
       if (!isFollowUp) this.bgLoadSyncCursor();
@@ -6274,6 +6332,7 @@ export const qqBgMixin = {
       if (evt.type !== 'message' || !evt.data) return;
       try {
         var data = JSON.parse(evt.data);
+        if (this._directGate && !acceptDirectRuntimeFrame(this,data,true)) return;
         if (data.echo === 'bg_login' && data.data) {
           this.qqBgNick = data.data.nickname || '';
           var selfId = String(data.data.user_id || '');

@@ -36,7 +36,8 @@
     "apps_timetable": "pages/apps/timetable.vue",
     "safemod": "pages/index/safemod.vue",
     "apps_qqbot_signup": "pages/apps/qqbot/signup.vue",
-    "apps_qqbot_switch": "pages/apps/qqbot/switch.vue"
+    "apps_qqbot_switch": "pages/apps/qqbot/switch.vue",
+    "tools_support": "pages/tools/support.vue"
   },
   "options": {
     "style": {

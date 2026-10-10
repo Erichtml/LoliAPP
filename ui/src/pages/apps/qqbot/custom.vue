@@ -26,8 +26,10 @@
         <!-- 1) 选协议 -->
         <div class="row" v-if="step === 'pick-mode'">
           <div class="btn btn-primary" @click="pickMode('forward')"><text class="btn-txt">正向 WS</text></div>
+          <div class="btn" @click="pickDirect"><text class="btn-txt">正向笔端直连</text></div>
           <div class="btn" @click="pickMode('reverse')"><text class="btn-txt">反向 WS</text></div>
         </div>
+        <text class="hint" v-if="forwardDirect">笔端直连收发消息，仍需本站登记及通道校验；不提供中转离线补拉和推送规则。</text>
         <text class="hint" v-if="step === 'pick-mode'">正向：你的 NapCat 开 WebSocket 服务，我们连过去。反向：你的 NapCat 反连我们。</text>
         <!-- 2026-09-25：把"正在用哪个 QQ 号"显示出来（原来页面不说，用户看不出为什么没让他填）。
              只要还没有通道/实例依赖它，点一下就能改；有依赖时服务端会明确拒绝并说明原因。 -->
@@ -85,6 +87,7 @@
 </template>
 
 <script>
+import {probeDirectNapCat,writeVerifiedCustomDirect,stopCustomConnectionRuntime,syncVerifiedCustomAccount} from '../../../res/qq-custom-direct.js';
 import { openKeyboard } from '../../../res/base.js';
 import {
   ACCOUNT_SESSION_KEY,
@@ -103,6 +106,8 @@ import {
   writeConnectionConfig,
   writeStored,
   pageBridge,
+  flushStored,
+  writeIdentityStored,
 } from '../../../res/qq-account.js';
 
 export default {
@@ -111,6 +116,7 @@ export default {
     return {
       Fetch: null, Dbase: null, Modal: null,
       baseUrl: '', session: null, channel: null, accountQq: '',
+      forwardDirect: false, bindingBlocked: false,
       mode: '', endpoint: '', token: '', issuedToken: '', reverseUrl: '',
       step: 'pick-mode', busy: false, statusText: '',
     };
@@ -131,7 +137,7 @@ export default {
       return '可以直接进入聊天，或重新配置';
     },
     modeText: function () {
-      if (String(this.mode || (this.channel && this.channel.mode) || '') === 'forward') return '正向 WS';
+      if (String(this.mode || (this.channel && this.channel.mode) || '') === 'forward') return this.forwardDirect ? '正向笔端直连' : '正向 WS';
       return '反向 WS';
     },
   },
@@ -179,11 +185,16 @@ export default {
     try {
       var me = await this.client().accountMe();
       this.accountQq = String((me && me.account && me.account.qqUin) || '');
+      this.cacheVerifiedAccount(me && me.account);
     } catch (error) {
       // 只有"这次没问到"才回落到本地会话（服务端是权威：它说没绑 QQ 就不能拿旧会话兜底，
       // 否则页面以为有 QQ、直接去建通道又被 QQ_REQUIRED 拒掉，界面只剩「正在生成…」）。
       this.accountQq = String((this.session && this.session.qqUin) || '');
     }
+      var savedDirect = readIdentityStored(this.Dbase, this.Native, 'ob_ws_config');
+      if (savedDirect && savedDirect.direct === true && String(savedDirect.verifiedQq || '') === this.accountQq) {
+        this.forwardDirect = true; this.endpoint = String(savedDirect.wsUrl || ''); this.token = String(savedDirect.wsToken || '');
+      }
       await this.refreshChannel();
     },
     async refreshChannel() {
@@ -197,13 +208,19 @@ export default {
       this.mode = String((this.channel && this.channel.mode) || this.mode || '');
       this.step = decideCustomStep({ channel: this.channel, mode: this.mode, qqUin: this.accountQq });
     },
+    cacheVerifiedAccount: function (account) {
+      try {this.session = syncVerifiedCustomAccount({dbase:this.Dbase,nativeStore:this.Native,account});this.bindingBlocked = false;return true;}
+      catch(error) {this.bindingBlocked = true;this.statusText = error.message;return false;}
+    },
+    pickDirect: function () {this.pickMode('forward');this.forwardDirect = true;this.step = 'forward-form';},
     pickMode: function (mode) {
+      this.forwardDirect = false;
       this.mode = mode;
       this.statusText = '';
       this.step = decideCustomStep({ channel: this.channel, mode: this.mode, qqUin: this.accountQq });
       if (this.step === 'reverse-setup') this.ensureReverseChannel();
     },
-    switchMode: function () { this.mode = ''; this.step = 'pick-mode'; this.statusText = ''; },
+    switchMode: function () { this.forwardDirect = false; this.mode = ''; this.step = 'pick-mode'; this.statusText = ''; },
     // 2026-09-25 方案 A：填一次自己的 QQ 号（只填号码），写进这台设备的账号行。
     editQq: function () {
       var self = this;
@@ -220,6 +237,8 @@ export default {
       try {
         var payload = await this.client().bindAccountQq({ qqUin: String(qq) });
         this.accountQq = String((payload && payload.account && payload.account.qqUin) || qq);
+        if (!this.cacheVerifiedAccount(payload && payload.account)) return;
+        await flushStored(this.Dbase);
         this.statusText = '';
         await this.refreshChannel();
       } catch (error) {
@@ -241,6 +260,7 @@ export default {
     },
     async connectForward() {
       if (this.busy) return;
+      if (this.bindingBlocked) {this.toast('请先返回入口完成账号绑定恢复');return;}
       if (!this.endpoint) { this.toast('请先填写 NapCat 地址'); return; }
       this.busy = true;
       this.statusText = '正在验证并保存…';
@@ -254,9 +274,20 @@ export default {
           this.toast(this.statusText);
           return;
         }
+        var penVerified = null;
+        if (this.forwardDirect) {
+          this.statusText = '正在从笔端验证NapCat身份…';
+          penVerified = await probeDirectNapCat({fetchModule:this.Fetch,endpoint:this.endpoint,token:this.token,expectedQq:this.accountQq});
+        }
         await this.client().createCustomChannel({ mode: 'forward', endpoint: this.endpoint, token: this.token });
         await this.refreshChannel();
-        this.afterReady('连接成功');
+        var directConfig = null;
+        if (this.forwardDirect) {
+          await stopCustomConnectionRuntime(this.Dbase);
+          directConfig = writeVerifiedCustomDirect({dbase:this.Dbase,nativeStore:this.Native,baseUrl:this.baseUrl,channel:this.channel,endpoint:this.endpoint,token:this.token,verified:penVerified,expectedQq:this.accountQq});
+          await flushStored(this.Dbase);
+        }
+        this.afterReady(this.forwardDirect ? '连接成功（笔端直连）' : '连接成功', directConfig);
       } catch (error) {
         this.statusText = this.describe(error);
         this.toast(this.statusText);
@@ -294,7 +325,7 @@ export default {
       if (!this.channel) { this.toast('还没有生成接入地址，请稍后重试'); return; }
       this.afterReady('已配置，等待你的 NapCat 连入');
     },
-    afterReady: function (message) {
+    afterReady: function (message, directConfig) {
       var channel = this.channel || {};
       if (!channel.id) { this.toast('通道信息不完整，请重试'); return; }
       // 让聊天页按该通道连接：记住实例并写连接参数（与部署页 finish() 同款）。
@@ -302,7 +333,7 @@ export default {
       // 本地标记「当前是自有接入」，入口页据此分流，不必多发一次网络请求。
       try { writeStored(this.Dbase, CUSTOM_CHANNEL_KEY, channel.id); } catch (_) {}
       try {
-        writeConnectionConfig(this.Dbase, {
+        if (!directConfig) writeConnectionConfig(this.Dbase, {
           baseUrl: this.baseUrl,
           instanceId: channel.id,
           deviceToken: String(readStored(this.Dbase, DEVICE_TOKEN_KEY) || ''),
@@ -312,12 +343,18 @@ export default {
       this.statusText = message || '';
       this.toast(message || '已配置');
     },
-    enterChat: function () { this.navTo('apps_qqbot'); },
+    enterChat: function () { if(this.bindingBlocked){this.goBack();return;}this.navTo('apps_qqbot'); },
     async removeChannel() {
       var channel = this.channel || {};
       if (!channel.id) { this.switchMode(); return; }
       try {
         await this.client().deleteCustomChannel(channel.id);
+        if (this.forwardDirect) {
+          await stopCustomConnectionRuntime(this.Dbase);
+          writeIdentityStored(this.Dbase,this.Native,'ob_ws_config',null);
+          await flushStored(this.Dbase);
+        }
+        this.forwardDirect = false;
         try { writeStored(this.Dbase, CUSTOM_CHANNEL_KEY, null); } catch (_) {}
         this.channel = null; this.mode = ''; this.endpoint = ''; this.token = ''; this.issuedToken = ''; this.reverseUrl = '';
         this.step = 'pick-mode';

@@ -13,6 +13,7 @@
 #include "Spell/Spell.h"
 #include "Datas/Datas.h"
 #include "Chaty/Chaty.h"
+#include "HttpServer/HttpServer.h"
 
 static std::vector<std::string> exportList = {
     "Shell",
@@ -21,7 +22,8 @@ static std::vector<std::string> exportList = {
     "Fetch",
     "Spell",
     "Dbase",
-    "Chaty"
+    "Chaty",
+    "HttpServer"
 };
 
 namespace {
@@ -35,6 +37,7 @@ void cleanupBridgeResources() {
     VideoBridge::ForceReleaseAll();
     FetchAsyncManager::ReleaseAll();
     ChatyBridge::ForceReleaseAll();
+    HttpServerBridge::ForceReleaseAll();
 }
 
 void onBridgeLifecycle(JQuick::LifecycleState state, const std::string& appid) {
@@ -84,6 +87,7 @@ static int module_init(JSContext *ctx, JSModuleDef *m) {
     env->setModuleExport("Dbase", DatasBridge::CreateClass(env.get()));
     LOG_D("[bridge] Dbase 模块注册完成");
     env->setModuleExport("Chaty", ChatyBridge::CreateClass(env.get()));
+    env->setModuleExport("HttpServer", HttpServerBridge::CreateClass(env.get()));
     LOG_D("[bridge] Chaty 模块注册完成");
 
     env->setModuleExportDone(JS_UNDEFINED, exportList);

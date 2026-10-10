@@ -19,7 +19,7 @@
         </div>
       </div>
 
-      <div :class="['btn-rotate-wrapper', (isCapturing || isRecording) ? 'btn-disabled' : '']" @click="cycleCaptureRotation">
+      <div :class="['btn-rotate-wrapper', (isCapturing || isRecording) ? 'btn-disabled' : '', (isCapturing || isRecording) ? 'btn-rotate-disabled' : '']" @click="cycleCaptureRotation">
         <text :class="['btn-rotate-label', { 'btn-rotate-label-disabled': (isCapturing || isRecording) }]">{{ getCaptureRotationLabel() }}</text>
       </div>
     </div>
@@ -82,16 +82,19 @@ export default {
   },
 
   mounted() {
-    setTimeout(() => {
+    this._pageDead = false;
+    this._pageHidden = false;
+    this._cameraGeneration = this._cameraGeneration || 0;
+    this._mountedTimer = setTimeout(() => {
+      this._mountedTimer = null;
+      if (this._pageDead || this._pageHidden) return;
       this.initBridge();
-      this.startPreview();
+      this.startPreview().catch(() => {});
     }, 500);
   },
 
   beforeDestroy() {
-    this.clearRecordTimer();
-    this.stopRecording();
-    this.stopPreview();
+    this.onUnload();
   },
 
   methods: {
@@ -199,25 +202,33 @@ export default {
     },
 
     async startPreview() {
-      if (this.isPreviewing || !this.bridgeReady) return;
+      if (this.isPreviewing || this._previewStarting || !this.bridgeReady || this._pageHidden || this._pageDead) return;
+      const generation = this._cameraGeneration || 0;
+      this._previewStarting = true;
+      const ownerToken = this.ensureCameraOwner();
+      try {
       await this.applyCropForDevice(PREVIEW_DEVICE);
+      if (!this.cameraCurrent(generation)) return;
       
       const renderRect = this.getRenderRectangleParam();
       const rotation = this.getRotationParam();
       
       // 增加日志输出，方便在 /userdata/applog/gst_preview.log 查看最终生成的坐标
       const previewCaps = `video/x-raw,width=${PREVIEW_ROTATED_WIDTH},height=${PREVIEW_ROTATED_HEIGHT},pixel-aspect-ratio=1/1`;
-      const cmd = `gst-launch-1.0 v4l2src device=${PREVIEW_DEVICE} ! video/x-raw,width=${PREVIEW_WIDTH},height=${PREVIEW_HEIGHT},framerate=30/1,pixel-aspect-ratio=1/1 ! ${rotation} ! videoscale ! ${previewCaps} ! kmssink plane-id=75 sync=false driver-name=rockchip force-aspect-ratio=true ${renderRect} > /userdata/applog/gst_preview.log 2>&1 & echo $!`;
+      const cmd = `env LOLI_CAMERA_OWNER=${ownerToken} gst-launch-1.0 v4l2src device=${PREVIEW_DEVICE} ! video/x-raw,width=${PREVIEW_WIDTH},height=${PREVIEW_HEIGHT},framerate=30/1,pixel-aspect-ratio=1/1 ! ${rotation} ! videoscale ! ${previewCaps} ! kmssink plane-id=75 sync=false driver-name=rockchip force-aspect-ratio=true ${renderRect} > /userdata/applog/gst_preview.log 2>&1 & echo $!`;
       
-      try {
         const result = await this.execCmd(cmd);
         const pid = String(result).trim();
-        if (pid && !isNaN(parseInt(pid))) {
+        if (this.validCameraPid(pid)) {
+          if (!this.cameraCurrent(generation)) {await this.execCmd(this.cameraKillCommand(pid, '-9'));return;}
           this.previewPid = pid;
           this.isPreviewing = true;
         }
       } catch (e) {
-        this.showError('预览启动失败');
+        if (this.cameraCurrent(generation)) this.showError('预览启动失败');
+      } finally {
+        this._previewStarting = false;
+        if (!this._pageHidden && !this._pageDead && generation !== (this._cameraGeneration || 0)) this.startPreview().catch(() => {});
       }
     },
 
@@ -269,7 +280,10 @@ export default {
     },
 
     async startRecording() {
-      if (this.isRecording || this.isCapturing) return;
+      if (this.isRecording || this.isCapturing || this._recordStarting || this._pageHidden || this._pageDead) return;
+      const generation = this._cameraGeneration || 0;
+      this._recordStarting = true;
+      const ownerToken = this.ensureCameraOwner();
       try {
         await this.ensureDirectory(STORAGE_PATH_VIDEO);
         if (!(await this.checkStorage(MIN_VIDEO_SPACE_MB, STORAGE_PATH_VIDEO))) {
@@ -278,14 +292,16 @@ export default {
         }
         await this.loadDeviceId();
         await this.applyCropForDevice(CAMERA_DEVICE);
+        if (!this.cameraCurrent(generation)) return;
 
         const outputPath = `${STORAGE_PATH_VIDEO}/${this.getRecordFileName()}`;
         const captureCaps = `video/x-raw,format=NV12,width=${RECORD_WIDTH},height=${RECORD_HEIGHT},framerate=${RECORD_FPS}/1,pixel-aspect-ratio=1/1`;
-        const cmd = `gst-launch-1.0 -e v4l2src device=${CAMERA_DEVICE} ! ${captureCaps} ! jpegenc ! avimux ! filesink location="${outputPath}" > /userdata/applog/gst_record.log 2>&1 & echo $!`;
+        const cmd = `env LOLI_CAMERA_OWNER=${ownerToken} gst-launch-1.0 -e v4l2src device=${CAMERA_DEVICE} ! ${captureCaps} ! jpegenc ! avimux ! filesink location="${outputPath}" > /userdata/applog/gst_record.log 2>&1 & echo $!`;
 
         const result = await this.execCmd(cmd);
         const pid = String(result).trim();
-        if (!pid || isNaN(parseInt(pid))) throw new Error('record-pid-invalid');
+        if (!this.validCameraPid(pid)) throw new Error('record-pid-invalid');
+        if (!this.cameraCurrent(generation)) {await this.execCmd(this.cameraKillCommand(pid, '-INT'));return;}
 
         this.recordPid = pid;
         this.recordPath = outputPath;
@@ -297,12 +313,12 @@ export default {
         this.recordPath = '';
         this.isRecording = false;
         this.clearRecordTimer();
-        this.showError('录像启动失败');
-      }
+        if (this.cameraCurrent(generation)) this.showError('录像启动失败');
+      } finally {this._recordStarting = false;}
     },
 
     async stopRecording() {
-      if (!this.recordPid) return;
+      if (!this.validCameraPid(this.recordPid)) {this.recordPid = null;this.isRecording = false;this.clearRecordTimer();return;}
       const pid = this.recordPid;
       const outputPath = this.recordPath;
       this.recordPid = null;
@@ -310,7 +326,8 @@ export default {
       this.isRecording = false;
       this.clearRecordTimer();
       try {
-        await this.execCmd(`sh -c 'kill -INT ${pid} 2>/dev/null || true; for i in 1 2 3 4 5; do kill -0 ${pid} 2>/dev/null || exit 0; sleep 1; done; kill -TERM ${pid} 2>/dev/null || true; for i in 1 2 3; do kill -0 ${pid} 2>/dev/null || exit 0; sleep 1; done; kill -9 ${pid} 2>/dev/null || true'`);
+        const owned = this.cameraOwnsPidCommand(pid);
+        await this.execCmd('owned() { ' + owned + '; }; owned || exit 0; kill -INT ' + pid + ' 2>/dev/null || true; for i in 1 2 3 4 5; do owned || exit 0; sleep 1; done; owned && kill -TERM ' + pid + ' 2>/dev/null; for i in 1 2 3; do owned || exit 0; sleep 1; done; owned && kill -9 ' + pid + ' 2>/dev/null');
         if (outputPath) await this.execCmd(`ls -l "${outputPath}"`);
         this.showInfo('录像已保存');
       } catch (e) {
@@ -319,7 +336,8 @@ export default {
     },
 
     async takePhoto() {
-      if (this.isCapturing || this.isRecording) return;
+      if (this.isCapturing || this.isRecording || this._pageHidden || this._pageDead) return;
+      const generation = this._cameraGeneration || 0;
       this.isCapturing = true;
       this.isAnimating = true;
       this.showFlash = true;
@@ -332,6 +350,7 @@ export default {
         if (!(await this.checkStorage())) return;
         await this.loadDeviceId();
         await this.applyCropForDevice(CAMERA_DEVICE);
+        if (!this.cameraCurrent(generation)) return;
         const { date, time, ms } = this.getTimestampParts();
         const fileName = `IMG_${date}_${time}_${ms}_1_${this.deviceId}.JPG`;
         const outputPath = `${STORAGE_PATH_UP}/${fileName}`;
@@ -340,6 +359,7 @@ export default {
         const cmdCapture = `v4l2-ctl -d ${CAMERA_DEVICE} --silent --set-fmt-video=width=${CAPTURE_WIDTH},height=${CAPTURE_HEIGHT},pixelformat=UYVY --stream-skip=1 --stream-mmap=1 --stream-poll --stream-count=1 --stream-to=/tmp/gc.yuv`;
         
         await this.execCmd(cmdCapture);
+        if (!this.cameraCurrent(generation)) return;
         
         const cmdConvert = `ffmpeg -y -f rawvideo -video_size ${CAPTURE_WIDTH}x${CAPTURE_HEIGHT} -pixel_format uyvy422 -i /tmp/gc.yuv -vf "${this.getCaptureRotationFilter()}" -frames:v 1 -q:v 2 "${outputPath}"`;
         
@@ -363,12 +383,29 @@ export default {
       if (typeof res === 'object' && typeof res.output === 'string') return res.output;
       return String(res);
     },
+    ensureCameraOwner() {
+      if (!this._cameraOwnerToken) this._cameraOwnerToken = 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2,14);
+      return this._cameraOwnerToken;
+    },
+    validCameraPid(pid) { return typeof pid === 'string' && /^[1-9][0-9]*$/.test(pid) && Number(pid) > 1; },
+    cameraCurrent(generation) {return !this._pageDead && !this._pageHidden && generation === (this._cameraGeneration || 0);},
+    cameraOwnsPidCommand(pid) {
+      if (!this.validCameraPid(pid) || !/^[A-Za-z0-9_]{1,64}$/.test(this._cameraOwnerToken || '')) return 'false';
+      return "tr '\\0' '\\n' < /proc/" + pid + "/environ 2>/dev/null | grep -Fx 'LOLI_CAMERA_OWNER=" + this._cameraOwnerToken + "' >/dev/null";
+    },
+    cameraKillCommand(pid, signal) {
+      return 'if ' + this.cameraOwnsPidCommand(pid) + '; then kill ' + signal + ' ' + pid + ' 2>/dev/null; fi';
+    },
     async stopPreview() {
-      if (this.previewPid) {
-        await this.execCmd(`kill -9 ${this.previewPid}`);
-        this.previewPid = null;
-        this.isPreviewing = false;
-      }
+      const pid = this.previewPid;
+      this.previewPid = null;
+      this.isPreviewing = false;
+      if (!this.validCameraPid(pid) || !this._cameraOwnerToken || !this.shell || !this.shell.exec) return;
+      try {await this.execCmd(this.cameraKillCommand(pid, '-9'));} catch (_) {}
+    },
+    async cleanupCameraProcesses() {
+      this.clearRecordTimer();
+      await Promise.all([this.stopRecording().catch(() => {}), this.stopPreview().catch(() => {})]);
     },
     async checkStorage(minSpaceMb = MIN_SPACE_MB, targetPath = STORAGE_PATH_UP) {
       try {
@@ -424,12 +461,19 @@ export default {
     toast(m) { if (this.modal) this.modal.toast({ message: m, duration: 1.5 }); },
     showInfo(m) { this.toast(m); },
     showError(m) { this.toast('错误: ' + m); },
-    onShow() { if (!this.isPreviewing) this.startPreview(); },
+    onShow() {
+      if (this._pageDead) return;
+      this._pageHidden = false;
+      if (!this.bridgeReady) this.initBridge();
+      if (!this.isPreviewing) this.startPreview().catch(() => {});
+    },
     onHide() {
-      this.clearRecordTimer();
-      this.stopRecording();
-      this.stopPreview();
-    }
+      this._pageHidden = true;
+      this._cameraGeneration = (this._cameraGeneration || 0) + 1;
+      if (this._mountedTimer) {clearTimeout(this._mountedTimer);this._mountedTimer = null;}
+      this.cleanupCameraProcesses().catch(() => {});
+    },
+    onUnload() {this._pageDead = true;this.onHide();}
   }
 };
 </script>
@@ -592,7 +636,7 @@ export default {
   background-color: #666666;
 }
 
-.btn-rotate-wrapper.btn-disabled {
+.btn-rotate-disabled {
   border-color: rgba(102, 102, 102, 0.8);
   background-color: rgba(102, 102, 102, 0.15);
 }

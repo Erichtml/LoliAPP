@@ -729,6 +729,7 @@ export default {
       activeNav: 0,
 
       navItems: [
+        { id: 10, label: '捐赠与反馈', sub: '支持开发与问题反馈', icon: require('./src/res/imgs/thinks.png'), bg: '#34A58A' },
         { id: 0, label: '蓝牙', sub: '音频编码设置', icon: require('./src/res/imgs/bluetooth.png'), bg: '#3A9BFF' },
         { id: 9, label: '线路选择', sub: '接口访问线路', icon: require('./src/res/imgs/route.png'), bg: '#007AFF' },
         { id: 8, label: '设备信息', sub: '系统运行状态', icon: require('./src/res/imgs/device.png'), bg: '#007AFF' },
@@ -856,7 +857,8 @@ export default {
         {
           title: 'LoliAPP 创始人 & 主力开发',
           people: [
-            { name: '洛神赋', qq: '241898129' }
+            { name: '洛神赋', qq: '241898129' },
+            { name: '小娅', qq: '1329253961' }
           ]
         },
         {
@@ -876,7 +878,6 @@ export default {
         {
           title: '部分贡献列表',
           people: [
-            { name: '小爱', qq: '1329253961', role: '文件搜索、视频播放自适应屏幕、小说自动翻页' },
             { name: 'KillerZ', qq: '3115216193', role: '解决相机调用、视频播放等适配性难题' },
             { name: '四夕', qq: '2815730361', role: '网易云贡献值 / 哔哩贡献者' },
             { name: 'nval', qq: '1446153687', role: '离线浏览器开发者' },
@@ -1483,6 +1484,10 @@ export default {
     },
 
     selectNav(i) {
+      if (i === 10) {
+        if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.navTo === 'function') $falcon.navTo('tools_support', { from: 'tools_settings' });
+        return;
+      }
       this.activeNav = i;
       if (i === 2) {
         this.$nextTick(() => this.scrollLogToBottom());

@@ -1505,6 +1505,7 @@ export default {
       return this.isRelayPushOff(this.currentChat.type, this.currentChat.id);
     },
     getCurrentChatRelayPushText: function () {
+      if(this.directConnection || this._directGate)return '笔端直连不提供中转推送规则';
       if (!this.wsConnected) return '未连接服务器';
       return this.isCurrentChatRelayPushOff() ? '已关闭 (服务器不再推送该会话)' : '已开启 (服务器正常推送)';
     },
@@ -2009,7 +2010,8 @@ export default {
       var cfg = readConnectionConfig(this.$qqDbase);
       if (!cfg || !cfg.wsUrl) return '';
       this.wsUrl = cfg.wsUrl;
-      this.wsToken = '';
+      this.wsToken = cfg.wsToken || '';
+      this.directConnection = cfg.direct === true;
       return cfg.wsUrl;
     },
     async bootstrapOwnConnection() {
@@ -4320,7 +4322,6 @@ export default {
   z-index: 1;
   background-color: rgba(10, 11, 14, 0.94);
 }
-<
 /* ========== qqbot 独有 ========== */
 .c-push-off-dot { position: absolute; bottom: -1px; right: -1px; width: 12px; height: 12px; border-radius: 6px; background-color: #9aa0a8; border-width: 2px; border-color: #1b1d22; }
 .msg-role-badge { font-size: 9px; padding: 1px 5px; border-radius: 6px; margin-left: 5px; font-weight: 600; }

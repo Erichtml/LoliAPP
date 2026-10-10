@@ -1,4 +1,5 @@
 import { BasePage } from './base-page.js'
+import { ensureExternalKeyboardService, disposeExternalKeyboardService } from './res/keyboard-external-service.js'
 import { queryCalculatorUpdatePolicy } from './res/calculator-update.js'
 
 // ---- 拼音词库自动更新 ----
@@ -146,6 +147,12 @@ class App extends $falcon.App {
 
     // 后台静默更新本地拼音词库（fire-and-forget，不阻塞启动）
     startSpellDictAutoUpdate()
+    // Cross-app keyboard uses only the bounded dynamic native service, not file HTTP.
+    try {
+      let keyboardBridge = null
+      try { keyboardBridge = require('bridge') } catch (_) {}
+      if (keyboardBridge) ensureExternalKeyboardService(keyboardBridge)
+    } catch (_) { /* Explicit page fallback remains available on older bridges. */ }
     // Rime 万象词库下载入口已移至 keyboard.vue（进入键盘页时按需下载并显示进度）
   }
 
@@ -167,6 +174,7 @@ class App extends $falcon.App {
    * 应用生命周期:应用销毁前触发
    */
   onDestroy() {
+    disposeExternalKeyboardService()
     releaseNativeBridgeResources()
     super.onDestroy()
   }

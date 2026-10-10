@@ -13,6 +13,7 @@
 #include "Spell/Spell.h"
 #include "Datas/Datas.h"
 #include "Chaty/Chaty.h"
+#include "HttpServer/HttpServer.h"
 
 static std::vector<std::string> exportList = {
     "Shell",
@@ -37,6 +38,7 @@ void cleanupBridgeResources() {
     SpellBridge::ForceReleaseAll();
     DatasBridge::ForceReleaseAll();
     ChatyBridge::ForceReleaseAll();
+    HttpServerBridge::ForceReleaseAll();
 }
 
 void onBridgeLifecycle(JQuick::LifecycleState state, const std::string& appid) {
@@ -76,6 +78,7 @@ static int module_init(JSContext *ctx, JSModuleDef *m) {
     env->setModuleExport("Spell", SpellBridge::CreateClass(env.get()));
     env->setModuleExport("Dbase", DatasBridge::CreateClass(env.get()));
     env->setModuleExport("Chaty", ChatyBridge::CreateClass(env.get()));
+    env->setModuleExport("HttpServer", HttpServerBridge::CreateClass(env.get()));
 
     env->setModuleExportDone(JS_UNDEFINED, exportList);
     return 0;

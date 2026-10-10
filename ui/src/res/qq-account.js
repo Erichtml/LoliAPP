@@ -566,6 +566,10 @@ export function readConnectionConfig(dbase) {
   const stored = readStored(dbase, DEVICE_IDENTITY_KEY) || {};
   // 账号会话可用于控制面和实例 WebSocket；设备令牌在会员激活后再优先使用。
   const deviceToken = credentialText(readStored(dbase, DEVICE_TOKEN_KEY)) || credentialText(session && session.sessionToken);
+  if (saved && saved.direct === true) {
+    if (!session || text(saved.accountId) !== text(session.accountId) || text(saved.verifiedQq) !== text(session.qqUin) || !text(saved.instanceId) || !/^wss?:\/\//i.test(text(saved.wsUrl))) return null;
+    return {...saved, baseUrl:normalizeBaseUrl(saved.baseUrl), deviceToken, wsToken:text(saved.wsToken)};
+  }
   const instanceId = text(saved && saved.instanceId || stored.instanceId);
   const baseUrl = normalizeBaseUrl(saved && saved.baseUrl || session && session.baseUrl || '');
   if (!deviceToken || !instanceId) return null;
