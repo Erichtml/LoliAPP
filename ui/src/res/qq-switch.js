@@ -1,3 +1,4 @@
+import { isCredentialStale } from './qq-account.js';
 // Device-only switch client. No credentials or channel secrets are persisted here.
 const ROOT = '/api/v1/account/qq-switch';
 export function DecideQqSwitchStep(operation) {
@@ -17,13 +18,32 @@ export async function runCleanup(operation, performLocalCleanup) {
 }
 
 export class QqSwitchClient {
-  constructor({ fetchModule, fetchImpl, baseUrl, deviceToken } = {}) {
+  constructor({ fetchModule, fetchImpl, baseUrl, deviceToken, onCredentialStale = null } = {}) {
     this.fetch = fetchImpl || (fetchModule && fetchModule.fetch && fetchModule.fetch.bind(fetchModule));
     this.base = String(baseUrl || '').replace(/\/+$/, '');
     this.deviceToken = String(deviceToken || '');
     this.beginPromise = null;
+    this.onCredentialStale = onCredentialStale;
+    this.recovery = null;
   }
   async request(path, method = 'GET', body) {
+    const attemptedToken = this.deviceToken;
+    try { return await this.requestOnce(path, method, body); }
+    catch (error) {
+      if (typeof this.onCredentialStale !== 'function' || !isCredentialStale(error)) throw error;
+      if (this.deviceToken === attemptedToken) {
+        if (!this.recovery) {
+          this.recovery = Promise.resolve().then(() => this.onCredentialStale(error)).then(value => {
+            if (!value) throw error;
+            this.deviceToken = String(value);
+          }).then(() => { this.recovery = null; }, failure => { this.recovery = null; throw failure; });
+        }
+        await this.recovery;
+      }
+      return await this.requestOnce(path, method, body);
+    }
+  }
+  async requestOnce(path, method = 'GET', body) {
     if (!this.fetch || !this.deviceToken) throw new Error('网络模块或设备凭据不可用');
     const response = await this.fetch(this.base + path, {
       method, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + this.deviceToken },
@@ -40,6 +60,7 @@ export class QqSwitchClient {
     if (!response || response.ok === false || Number(response.status) >= 400 || !payload || payload.ok !== true) {
       const error = new Error('换号请求失败，请刷新操作状态');
       error.code = payload && payload.error && payload.error.code || 'QQ_SWITCH_REQUEST_FAILED';
+      error.status = Number(response && response.status) || 0;
       // Do not echo server error bodies that might contain a submitted secret.
       throw error;
     }

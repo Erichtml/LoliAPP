@@ -61,6 +61,8 @@ import {
   DEVICE_TOKEN_KEY,
   ACCOUNT_SESSION_KEY,
   createAccountClient,
+  healDeviceCredential,
+  readIdentityStored,
   formatExpireText,
   loadHostModules,
   paymentPayloadOf,
@@ -104,12 +106,19 @@ export default {
     },
     stopPoll: function () { if (this.timer) { clearTimeout(this.timer); this.timer = null; } },
     client: function () {
+      var self = this;
       var session = readStored(this.Dbase, ACCOUNT_SESSION_KEY) || {};
       return createAccountClient({
         fetchModule: this.Fetch,
         baseUrl: this.baseUrl,
         token: String(session.sessionToken || ''),
-        deviceToken: String(readStored(this.Dbase, DEVICE_TOKEN_KEY) || ''),
+        deviceToken: String(readIdentityStored(this.Dbase, this.Native, DEVICE_TOKEN_KEY) || ''),
+        onCredentialStale: function () {
+          return healDeviceCredential({
+            client: createAccountClient({ fetchModule: self.Fetch, baseUrl: self.baseUrl }),
+            dbase: self.Dbase, nativeStore: self.Native, shell: self.Shell, appVersion: 'loliapp',
+          });
+        },
       });
     },
     async start() {
@@ -117,7 +126,7 @@ export default {
       var modules = loadHostModules([pageRawBridge(), pageBridge(this), this, resolvePageBridge(this), (typeof $falcon !== 'undefined' && $falcon)]);
       if (!modules || !modules.Fetch) { this.memberText = '宿主网络模块不可用'; this.statusText = '宿主网络模块不可用，请重启应用后重试'; return false; }
       if (modules.hydrate) await modules.hydrate([DEVICE_IDENTITY_KEY, DEVICE_TOKEN_KEY, ACCOUNT_SESSION_KEY, 'ob_ws_config', 'ob_shop_products']);
-      this.Fetch = modules.Fetch; this.Dbase = modules.Dbase; this.Modal = modules.Modal;
+      this.Fetch = modules.Fetch; this.Dbase = modules.Dbase; this.Modal = modules.Modal; this.Native = modules.Native; this.Shell = modules.Shell;
       this.baseUrl = serverBaseUrl(this.Dbase);
       var stored = readStored(this.Dbase, DEVICE_IDENTITY_KEY) || {};
       this.siteUrl = websiteUrl(this.baseUrl, stored.deviceId || '', websiteCredential(this.Dbase));

@@ -12,7 +12,7 @@ export async function stopQqRuntime(scopeId){await Promise.all([...(runtimes.get
 function nativeReady(native){return native&&['qqCleanupCapabilities','removeDurable','readFresh','listFresh','flush','mediaList','mediaInspect','mediaRemove'].every(k=>typeof native[k]==='function');}
 function nativeAdapter(dbase,native){
  if(adapters.has(dbase))return adapters.get(dbase);
- const adapter={read:key=>dbase.read(key),write:(key,value)=>dbase.write(key,value),hydrate:typeof dbase.hydrate==='function'?keys=>dbase.hydrate(keys):undefined,
+ const adapter={read:key=>{const value=native.read(key);return value===null||value===undefined||value===''?dbase.read(key):value;},write:(key,value)=>{if(dbase.write(key,value)===false)return false;return dbase===native?true:native.write(key,value)!==false;},hydrate:typeof dbase.hydrate==='function'?keys=>dbase.hydrate(keys):undefined,
   async flush(){if(typeof dbase.flush==='function'&&await dbase.flush()===false)throw error('QQ_CLEANUP_FLUSH_FAILED');if(await native.flush()!==true)throw error('QQ_CLEANUP_FLUSH_FAILED');return true;},
   async readFresh(key){const value=await native.readFresh(key);if(dbase!==native){if(typeof dbase.readFresh!=='function')throw error('QQ_REPLICA_CLEANUP_UNSUPPORTED');const replica=await dbase.readFresh(key);if(value==null&&replica!=null)return replica;}return value;},
   async remove(key){if(dbase!==native){if(typeof dbase.remove!=='function')throw error('QQ_REPLICA_CLEANUP_UNSUPPORTED');if(await dbase.remove(key)===false)throw error('QQ_CLEANUP_DELETE_FAILED');}if(await native.removeDurable(key)!==true)throw error('QQ_CLEANUP_DELETE_FAILED');return true;},

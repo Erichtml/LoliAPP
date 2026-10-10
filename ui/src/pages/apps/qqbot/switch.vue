@@ -51,7 +51,7 @@
 </template>
 <script>
 import { openKeyboard } from '../../../res/base.js';
-import { loadHostModules, pageBridge, DEVICE_TOKEN_KEY, readStored, serverBaseUrl, confirmWith } from '../../../res/qq-account.js';
+import { loadHostModules, pageBridge, DEVICE_TOKEN_KEY, readStored, serverBaseUrl, confirmWith, createAccountClient, healDeviceCredential, readIdentityStored } from '../../../res/qq-account.js';
 import { createQqSwitchClient, DecideQqSwitchStep } from '../../../res/qq-switch.js';
 import { createQqNativeCleanupProvider, configureQqChatStore, stopQqRuntime } from '../../../res/qq-native-cleanup.js';
 import { makeQrDataUrlAsync } from '../../../res/qr_async.js';
@@ -77,7 +77,9 @@ export default {
       self.Fetch = modules && modules.Fetch; self.Dbase = modules && modules.Dbase; self.Modal = modules && modules.Modal;
       try {
         if (modules && modules.hydrate) await modules.hydrate([DEVICE_TOKEN_KEY, 'ob_ws_config', 'ob_account_session']);
-        self.api = createQqSwitchClient({ fetchModule: self.Fetch, baseUrl: serverBaseUrl(self.Dbase), deviceToken: readStored(self.Dbase, DEVICE_TOKEN_KEY) });
+        self.api = createQqSwitchClient({ fetchModule: self.Fetch, baseUrl: serverBaseUrl(self.Dbase), deviceToken: readIdentityStored(self.Dbase, modules.Native, DEVICE_TOKEN_KEY),
+          onCredentialStale: function () { return healDeviceCredential({ client: createAccountClient({ fetchModule: self.Fetch, baseUrl: serverBaseUrl(self.Dbase) }), dbase: self.Dbase, nativeStore: modules.Native, shell: modules.Shell }); },
+        });
         var session = readStored(self.Dbase, 'ob_account_session') || {};
         var connection = readStored(self.Dbase, 'ob_ws_config') || {};
         self.nativeBinding = { accountId: session.accountId, qqUin: session.qqUin, instanceId: connection.instanceId };
@@ -87,10 +89,12 @@ export default {
       } catch (_) { self.notice = '设备或网络模块不可用，无法恢复换号操作'; }
     }, 300);
   },
-  onHide: function () { this.hidden = true; this.cancelInlineConfirmation(); clearTimeout(this.timer); this.clearSecrets(); },
-  onShow: function () { this.hidden = false; if (this.api) this.refresh(); },
+
+
   beforeDestroy: function () { this.hidden = true; clearTimeout(this.timer); clearTimeout(this.confirmTimer); this.clearSecrets(); },
   methods: {
+    onHide: function () { this.hidden = true; this.cancelInlineConfirmation(); clearTimeout(this.timer); this.clearSecrets(); },
+    onShow: function () { this.hidden = false; if (this.api) this.refresh(); },
     openInlineConfirmation: function (target, action, kind) {
       this.confirmationKind = kind || 'switch';
       clearTimeout(this.confirmTimer); this.confirming = true; this.confirmTargetQq = target;

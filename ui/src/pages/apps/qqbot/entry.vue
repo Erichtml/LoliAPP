@@ -43,6 +43,7 @@ import {
   describeDecision,
   describeEntryState,
   ensureDeviceRegistered,
+  healDeviceCredential,
   formatExpireText,
   loadHostModules,
   pageBridge,
@@ -75,16 +76,11 @@ export default {
     // 2026-09-25 性能埋点：记录页面挂载时刻，后面算 mount → env → nav 各段耗时
     this._mountedAt = Date.now();
     this.recordEntryDiag('mount', {});
-    setTimeout(function () { self.bootstrap(); }, 300);
+    self.bootstrap();
   },
   // 登录页返回时，Falcon 通常复用此前隐藏的入口页实例，不会再次触发 mounted。
   // 每次页面重新显示都重新读取本地会话，避免继续展示登录前的旧状态。
-  onShow: function () {
-    this.recordEntryDiag('show', { busy: this.busy });
-    this.hidden = false;
-    this.slowHint = false;
-    this.bootstrap();
-  },
+
   // Falcon 的页面复用不一定触发 onShow；keep-alive 路线走 activated。两个都接上，
   // 保证「重新显示时一定重新读会话」，不再停在登录前的旧文字上。
   activated: function () {
@@ -94,15 +90,23 @@ export default {
     this.bootstrap();
   },
   // 页面被隐藏 = 跳转确实生效了；据此取消「没跳走」的兜底提示。
-  onHide: function () {
-    this.hidden = true;
-    this.slowHint = false;
-    this.recordEntryDiag('hide', {});
-    if (this._escapeTimer) { clearTimeout(this._escapeTimer); this._escapeTimer = null; }
-  },
+
   methods: {
+    onShow: function () {
+      this.recordEntryDiag('show', { busy: this.busy });
+      this.hidden = false;
+      this.slowHint = false;
+      this.bootstrap();
+    },
+    onHide: function () {
+      this.hidden = true;
+      this.slowHint = false;
+      this.recordEntryDiag('hide', {});
+      if (this._escapeTimer) { clearTimeout(this._escapeTimer); this._escapeTimer = null; }
+    },
     checkQqSwitchEntry: async function () {
-      var client = createQqSwitchClient({ fetchModule: this.Fetch, baseUrl: this.baseUrl, deviceToken: this.deviceCredential() });
+      var self = this;
+      var client = createQqSwitchClient({ fetchModule: this.Fetch, baseUrl: this.baseUrl, deviceToken: this.deviceCredential(), onCredentialStale: function () { return self.recoverEntryCredential(); } });
       try {
         var result = await client.get();
         var operation = result && result.operation;
@@ -125,6 +129,7 @@ export default {
         }
         return true;
       } catch (error) {
+        this.recordEntryDiag('switch_preflight_error', { code: String((error && error.code) || ''), status: Number((error && error.status) || 0) });
         this.stateText = '无法确认换号状态'; this.detailText = '网络异常时不会进入旧聊天，请稍后重试'; this.fail(this.detailText); return false;
       }
     },
@@ -284,7 +289,7 @@ export default {
         var identity = readIdentityStored(this.Dbase, this.Native, DEVICE_IDENTITY_KEY) || {}; // 原生优先（Falcon 不做 hydrate，省 500ms）
         var session = readAccountSession(this.Dbase, this.Native); // 原生优先（双写保证新鲜）
         var credential = this.deviceCredential();
-        var client = createAccountClient({ fetchModule: this.Fetch, baseUrl: this.baseUrl, deviceToken: credential, token: this.accountToken() });
+        var client = this.createEntryClient(credential);
         if (!String(identity.deviceId || '') || !credential) {
           this.stateText = '正在登记这台设备…';
           this.detailText = '不用输入账号密码，登记后自动绑定会员';
@@ -321,7 +326,7 @@ export default {
           }
           identity = readIdentityStored(this.Dbase, this.Native, DEVICE_IDENTITY_KEY) || identity;
           credential = this.deviceCredential();
-          client = createAccountClient({ fetchModule: this.Fetch, baseUrl: this.baseUrl, deviceToken: credential, token: this.accountToken() });
+          client = this.createEntryClient(credential);
         }
         // 硬件串号链的**真机验证**（不清存储也能证明）：每次都读一遍并记下来源。
         // 已存身份仍然优先（见 resolveDeviceIdentity 注释），所以这里只观测、绝不改身份 ——
@@ -373,12 +378,14 @@ export default {
         // 否则每次打开都要等 2 个串行 HTTP 往返，这就是"进消息页超过 3 秒"的主因。
         // 设备主键后，老用户即使账号会话过期，只要服务端确认过会员+实例也能走这条捷径。
         if (!(await this.checkQqSwitchEntry())) return;
+        credential = this.deviceCredential();
+        client = this.createEntryClient(credential);
         var snapshot = readIdentityStored(this.Dbase, this.Native, 'ob_account_snapshot') || {};
         // 2026-09-20 真机回归：捷径只能用「服务端最近一次确认过的」快照实例，不能用
         // identity.instanceId —— 后者是本地记忆，通道失效后不会被清空，于是会走进一条
         // 「进不去聊天、页面也没有任何按钮」的死路。
         var snapshotInstanceId = String(snapshot.instanceId || '');
-        var bindingCfg = readStored(this.Dbase, 'ob_ws_config') || {};
+        var bindingCfg = readIdentityStored(this.Dbase, this.Native, 'ob_ws_config') || {};
         var cachedOk = !this._qqSwitchBindingRefresh && Boolean(session && session.accountId && session.qqUin && bindingCfg.instanceId) && decideCachedEntry({ session: session, snapshot: snapshot, now: Date.now(), deviceRegistered: registered });
         this.recordEntryDiag('decide', {
           registered: registered,
@@ -401,7 +408,6 @@ export default {
         }
         var me = null;
         var instance = null;
-        var credentialBad = false;
         // 2026-09-25 性能：instanceStatus 与 accountMe 互不依赖，**并发发起**（省一趟往返 ~200ms）。
         // 包一层 catch，避免前面提前 return 时留下未处理的 rejection。
         var tMe0 = Date.now();
@@ -419,40 +425,7 @@ export default {
             this.fail(this.detailText);
             return;
           }
-          // 凭据失效（真机：笔上设备令牌在多次重装 / 服务端重启后可能已失效，表现是入口页停在错误卡）
-          credentialBad = meCode === 'TOKEN_INVALID' || meCode === 'BOOTSTRAP_INVALID'
-            || meCode === 'DEVICE_NOT_FOUND' || meStatus === 401;
-          if (!credentialBad) throw error;
-        }
-        // 自愈一次：清掉本地设备令牌 → 重新登记（服务端按 serialHash 认**同一台设备**，
-        // 实例绑定不变）→ 换到新令牌 → 再查一次。只做一次，避免失败循环。
-        if (!me && credentialBad) {
-          this.stateText = '正在刷新设备凭据…';
-          this.detailText = '重新登记这台设备（不影响实例绑定）';
-          this.recordEntryDiag('credential_heal', {});
-          var selfHeal = this;
-          try {
-            writeIdentityStored(this.Dbase, this.Native, DEVICE_TOKEN_KEY, '');
-            credential = '';
-            var healed = await ensureDeviceRegistered({
-              client: client,
-              dbase: this.Dbase,
-              shell: this.Shell,
-              nativeStore: this.Native,
-              appVersion: 'loliapp',
-              onStage: function (stage, info) { selfHeal.recordEntryDiag('heal_' + stage, info || {}); },
-            });
-            credential = healed.deviceToken || this.deviceCredential();
-            client = createAccountClient({ fetchModule: this.Fetch, baseUrl: this.baseUrl, deviceToken: credential, token: this.accountToken() });
-            // 换了新凭据，实例查询要重新发起（旧 promise 是旧令牌的）
-            try { instancePromise = client.instanceStatus().catch(function () { return null; }); } catch (_) { instancePromise = null; }
-            me = await client.accountMe();
-            this.recordEntryDiag('credential_healed', { hasToken: Boolean(credential), deviceId: String(healed.deviceId || '') });
-          } catch (healError) {
-            this.recordEntryDiag('credential_heal_failed', { message: String((healError && healError.message) || healError).slice(0, 90) });
-            this.fail((healError && healError.message) || '设备凭据刷新失败，请检查网络后重试');
-            return;
-          }
+          throw error;
         }
         // 2026-09-25 性能：accountMe 与 instanceStatus 互不依赖，并发发起（省一趟往返 ~200ms）。
         // 2026-09-24 真机事故（我自己引入）：宿主 Fetch 在个别情况下会把一次失败的请求
@@ -489,7 +462,7 @@ export default {
           } catch (_) { instance = null; }
           if (instance && instance.id) rememberInstance(this.Dbase, instance.id, this.Native);
           if (instance && instance.id && meAccountId && meQq) {
-            var connection = writeConnectionConfig(this.Dbase, { baseUrl: this.baseUrl, instanceId: instance.id, deviceToken: credential });
+            var connection = writeConnectionConfig(this.Dbase, { baseUrl: this.baseUrl, instanceId: instance.id, deviceToken: this.deviceCredential() });
             var connectionRecord = Object.assign({}, readStored(this.Dbase, 'ob_ws_config') || {}, { instanceId: String(instance.id), baseUrl: this.baseUrl });
             writeIdentityStored(this.Dbase, this.Native, 'ob_ws_config', connectionRecord);
             writeIdentityStored(this.Dbase, this.Native, ACCOUNT_SESSION_KEY, readStored(this.Dbase, ACCOUNT_SESSION_KEY));
@@ -536,8 +509,26 @@ export default {
         this.fail(error && error.message ? error.message : '连接失败');
       } finally {
         this.busy = false;
-        if (this.bootAgain) { this.bootAgain = false; this.bootstrap(); }
+        if (this.bootAgain) { this.bootAgain = false; if (!this.hidden) this.bootstrap(); }
       }
+    },
+    recoverEntryCredential: function () {
+      var self = this;
+      self.recordEntryDiag('credential_heal', {});
+      return healDeviceCredential({
+        client: createAccountClient({ fetchModule: self.Fetch, baseUrl: self.baseUrl }),
+        dbase: self.Dbase, nativeStore: self.Native, shell: self.Shell, appVersion: 'loliapp',
+        onStage: function (stage, info) {
+          self.recordEntryDiag('heal_' + stage, { code: String((info && info.code) || ''), hasToken: Boolean(info && info.hasToken) });
+        },
+      });
+    },
+    createEntryClient: function (credential) {
+      var self = this;
+      return createAccountClient({
+        fetchModule: this.Fetch, baseUrl: this.baseUrl, deviceToken: credential, token: this.accountToken(),
+        onCredentialStale: function () { return self.recoverEntryCredential(); },
+      });
     },
     // 设备令牌同样原生优先（与服务端登记时写的是同一份）
     deviceCredential: function () { return String(readIdentityStored(this.Dbase, this.Native, DEVICE_TOKEN_KEY) || ''); },
@@ -555,7 +546,12 @@ export default {
             return;
           }
           try { instance = (await client.instanceStatus()).instance || null; } catch (_) {}
-          if (instance && instance.id) rememberInstance(self.Dbase, instance.id, self.Native);
+          if (instance && instance.id) {
+            rememberInstance(self.Dbase, instance.id, self.Native);
+            writeConnectionConfig(self.Dbase, { baseUrl: self.baseUrl, instanceId: instance.id, deviceToken: self.deviceCredential() });
+            var refreshedConfig = Object.assign({}, readStored(self.Dbase, 'ob_ws_config') || {}, { instanceId: String(instance.id), baseUrl: self.baseUrl });
+            writeIdentityStored(self.Dbase, self.Native, 'ob_ws_config', refreshedConfig);
+          }
           var subscription = (me && me.subscription) || null;
           // 会话自修（2026-09-25）：快速路径不查 me，所以存储里的账号会话可能停在旧值/空值上。
           // 后台校验既然真拿到了账号，就顺手把会话补回正确值（**仍然只在有身份时才写**）。

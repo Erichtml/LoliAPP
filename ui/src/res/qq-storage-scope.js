@@ -16,13 +16,34 @@ function id(value) { if (typeof value !== 'string' || !value.trim() || /[\x00-\x
 export function makeQqScopeId({ accountId, qqUin, instanceId } = {}) {
   return [accountId, qqUin, instanceId].map(v => encodeURIComponent(id(v))).join(':');
 }
-export function encodeQqPhysicalId(value) {
-  return Array.from(String(value)).map(ch => { const n=ch.codePointAt(0);return n.toString(16).padStart(6,'0'); }).join('');
+// 32 位 FNV-1a。两个不同种子的 lane 拼成 16 位十六进制摘要，够短又足够区分 scope。
+function fnv1a32(input, seed) {
+  let h = seed >>> 0;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i) & 0xff;
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h >>> 0;
 }
+// 2026-10-01 真机事故：笔上存储把「一个逻辑键 = 一个文件名」，文件系统拒绝超过 255 字节的名字。
+// 旧实现把 scope 逐字符展开成 6 位十六进制（真实 scope 元组约 282 字符），生成的文件名超过 300
+// 字节，所有 scoped 聊天/清理记录写入在真机上静默失败。这里改成固定 16 字符摘要，保住隔离性。
+export function encodeQqPhysicalId(value) {
+  const s = String(value);
+  const a = fnv1a32(s, 0x811c9dc5);
+  const b = fnv1a32(s + '#' + a.toString(16), 0x01000193);
+  return (a >>> 0).toString(16).padStart(8, '0') + (b >>> 0).toString(16).padStart(8, '0');
+}
+export const QQ_SCOPE_KEY_PREFIX = 'qq_scope_';
+// 255 字节是文件系统上限；留足余量，超限宁可报错也不静默丢数据。
+export const MAX_QQ_PHYSICAL_KEY = 180;
 export function scopeStorageKey(scopeId, key) {
   id(scopeId);
   if (typeof key !== 'string' || !key) fail('INVALID_KEY');
-  return isQqChatStorageKey(key) ? 'qq_scope_' + encodeQqPhysicalId(scopeId) + '_' + key : key;
+  if (!isQqChatStorageKey(key)) return key;
+  const physical = QQ_SCOPE_KEY_PREFIX + encodeQqPhysicalId(scopeId) + '_' + key;
+  if (physical.length > MAX_QQ_PHYSICAL_KEY) fail('SCOPE_KEY_TOO_LONG');
+  return physical;
 }
 function ownsLegacy(owner, scopeId, key) {
   return owner && owner.confirmed === true && owner.scopeId === scopeId

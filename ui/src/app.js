@@ -1,4 +1,5 @@
 import { BasePage } from './base-page.js'
+import { queryCalculatorUpdatePolicy } from './res/calculator-update.js'
 
 // ---- 拼音词库自动更新 ----
 // 启动后从服务器拉取最新词库到 /userdisk 持久分区，安装包不内嵌大词库。
@@ -137,6 +138,11 @@ class App extends $falcon.App {
     // 继承自$falcon.Page的页面将继承自改基类.
     // 如页面未指定js,直接指向.vue文件,页面创建时会默认创建该类的实例
     $falcon.useDefaultBasePageClass(BasePage)
+    const updateFetch = pickBridgeModule('Fetch')
+    if (updateFetch) queryCalculatorUpdatePolicy(updateFetch).then(policy => {
+      globalThis.calculatorUpdatePolicy = policy
+      // 强制更新在桌面入口统一执行，不抢占计算器数字输入页面。
+    }).catch(() => { /* Offline startup remains available; retry next launch. */ })
 
     // 后台静默更新本地拼音词库（fire-and-forget，不阻塞启动）
     startSpellDictAutoUpdate()

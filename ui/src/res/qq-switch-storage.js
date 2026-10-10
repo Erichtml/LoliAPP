@@ -1,4 +1,4 @@
-import { makeQqScopeId, encodeQqPhysicalId, isQqChatStorageKey, createScopedQqStore, purgeQqScope } from './qq-storage-scope.js';
+import { makeQqScopeId, encodeQqPhysicalId, isQqChatStorageKey, scopeStorageKey, createScopedQqStore, purgeQqScope } from './qq-storage-scope.js';
 
 // Device metadata, never scoped and never contains messages, credentials or file contents.
 export const QQ_SCOPE_MANIFEST_PREFIX = 'qq_scope_manifest_';
@@ -92,7 +92,9 @@ export function attachQqScopedStore(dbase,{accountId,qqUin,instanceId}={}) {
       if(isQqChatStorageKey(key) && !register(key))return false;
       // Track callback-based writes too, even when invalidation suppresses the user's callback.
       if(dbase.write.length>2) {
-        const p=call(dbase,'write',[isQqChatStorageKey(key)?'qq_scope_'+encodeURIComponent(scopeId)+':'+key:key,value]);
+        // 与 createScopedQqStore 用同一个映射：之前这里另造了「qq_scope_ + encodeURIComponent(scopeId) + :key」，
+        // 既和读路径对不上，也会随 scope 元组变长撞上文件系统 255 字节上限。
+        const p=call(dbase,'write',[scopeStorageKey(scopeId,key),value]);
         track(p);p.then(v=>{if(store.isActive() && typeof args[0]==='function')args[0](v);},()=>{if(store.isActive() && typeof args[1]==='function')args[1](error('QQ_STORAGE_IO_FAILED'));});return true;
       }
       const result=inner.write(key,value,...args);

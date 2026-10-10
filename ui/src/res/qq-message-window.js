@@ -38,6 +38,11 @@ export function createMessageWindow(options) {
   function snapshot() {
     const logicalCount = messages.length;
     if (!logicalCount) return { startIndex: 0, endIndex: -1, visibleMessages: [], topSpacerHeight: 0, bottomSpacerHeight: 0, logicalCount: 0, renderedCount: 0, shouldFollowBottom };
+    // 首屏已经限制到 30～80 行，直接交给原生布局，图片/语音高度不能用固定值猜。
+    if (opts.renderSmallWindow === true && logicalCount <= maxRendered) {
+      return { startIndex: 0, endIndex: logicalCount - 1, visibleMessages: messages.slice(),
+        topSpacerHeight: 0, bottomSpacerHeight: 0, logicalCount, renderedCount: logicalCount, shouldFollowBottom };
+    }
     const center = indexForOffset(Math.max(0, scrollOffset));
     let startIndex = Math.max(0, center - before);
     let endIndex = Math.min(logicalCount - 1, center + after);

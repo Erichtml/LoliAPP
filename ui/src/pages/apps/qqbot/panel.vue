@@ -87,6 +87,8 @@ import {
   CUSTOM_CHANNEL_KEY,
   DEVICE_TOKEN_KEY,
   createAccountClient,
+  healDeviceCredential,
+  readIdentityStored,
   formatExpireText,
   flushStored,
   describeInstanceState,
@@ -120,17 +122,14 @@ export default {
   },
   // 页面被隐藏 = 用户已经自己跳走了；此刻任何排队中的跳转都要作废，
   // 否则会把用户刚打开的商店顶回消息页。
-  onHide: function () {
-    this.hidden = true;
-    this.cancelPendingNav();
-  },
-  onShow: function () { this.hidden = false; },
+
+
   beforeDestroy: function () { this.cancelPendingNav(); },
   mounted: function () {
     var self = this;
     setTimeout(async function () {
         var modules = loadHostModules([pageRawBridge(), pageBridge(self), self, resolvePageBridge(self), (typeof $falcon !== 'undefined' && $falcon)]);
-      if (modules) { self.Fetch = modules.Fetch; self.Dbase = modules.Dbase; self.Modal = modules.Modal; }
+      if (modules) { self.Fetch = modules.Fetch; self.Dbase = modules.Dbase; self.Modal = modules.Modal; self.Native = modules.Native; self.Shell = modules.Shell; }
       if (modules && modules.hydrate) await modules.hydrate(['ob_qqbot_device_identity', DEVICE_TOKEN_KEY, ACCOUNT_SESSION_KEY, 'ob_ws_config', CUSTOM_CHANNEL_KEY]);
       self.baseUrl = serverBaseUrl(self.Dbase);
       self.accessText = readStored(self.Dbase, CUSTOM_CHANNEL_KEY) ? '自有 NapCat' : '官方服务';
@@ -142,18 +141,30 @@ export default {
     }, 300);
   },
   methods: {
+    onHide: function () {
+      this.hidden = true;
+      this.cancelPendingNav();
+    },
+    onShow: function () { this.hidden = false; },
     toast: function (msg) { toastWith(this.Modal, msg); },
     callKeyboard: function (initial, done) {
       openKeyboard(initial || '').then(function (value) { if (done) done(value); })
         .catch(function () { if (done) done(null); });
     },
     client: function () {
+      var self = this;
       var session = readStored(this.Dbase, ACCOUNT_SESSION_KEY) || {};
       return createAccountClient({
         fetchModule: this.Fetch,
         baseUrl: this.baseUrl,
         token: String(session.sessionToken || ''),
-        deviceToken: String(readStored(this.Dbase, DEVICE_TOKEN_KEY) || ''),
+        deviceToken: String(readIdentityStored(this.Dbase, this.Native, DEVICE_TOKEN_KEY) || ''),
+        onCredentialStale: function () {
+          return healDeviceCredential({
+            client: createAccountClient({ fetchModule: self.Fetch, baseUrl: self.baseUrl }),
+            dbase: self.Dbase, nativeStore: self.Native, shell: self.Shell, appVersion: 'loliapp',
+          });
+        },
       });
     },
     timeText: function (value) {

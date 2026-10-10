@@ -366,6 +366,9 @@
           <div class="update-header">
             <text class="app-brand">LoliAPP</text>
             <text class="app-version">当前版本：v{{ currentVersion }}</text>
+            <div class="update-btn" @click="toggleAutomaticUpdates"><text class="update-btn-txt">自动更新：{{ automaticUpdates ? '开启' : '关闭' }}（点击切换）</text></div>
+            <text class="status-txt">普通更新可取消；强制更新将自动执行</text>
+            <text v-if="forcedVersion" class="status-txt">服务器要求更新至 v{{ forcedVersion }}，请下载并退出后安装</text>
 
             <div v-if="updateStep === 'checking'" class="update-status">
               <text class="status-txt">正在检查更新...</text>
@@ -655,6 +658,25 @@
     </scroller>
 
     <!-- 数据库删除确认弹窗 -->
+    <div v-if="showUpdateNotice" class="modal-overlay" @click="cancelUpdateNotice">
+      <div class="update-notice-card" @click.stop>
+        <div class="update-notes-pane">
+          <text class="popup-title">发现新版本 v{{ latestVersion }}</text>
+          <scroller class="release-notes-scroll" show-scrollbar="true">
+            <div v-if="changelogList.length" >
+              <text class="log-version-title">{{ changelogList[0].version }}</text>
+              <text class="log-line" v-for="(line, idx) in changelogList[0].lines" :key="'notice'+idx">{{ line }}</text>
+            </div>
+            <text v-else class="log-line">{{ updateNotesStatus }}</text>
+          </scroller>
+        </div>
+        <div class="update-notice-actions">
+          <div class="update-notice-confirm" @click="confirmUpdateNotice"><text class="update-btn-txt">确认更新</text></div>
+          <div class="update-notice-cancel" @click="cancelUpdateNotice"><text class="update-btn-txt">取消本次更新</text></div>
+        </div>
+      </div>
+    </div>
+
     <div v-if="showDbDeleteModal" class="modal-overlay" @click="showDbDeleteModal = false">
       <div class="update-popup-card" @click.stop>
         <text class="popup-title">确认删除</text>
@@ -693,11 +715,14 @@ import {
   setActiveNetworkRoute
 } from '../../res/base.js';
 import { nowVersion, isCvi } from '../../res/version.js';
+import { automaticUpdatesEnabled } from '../../res/calculator-update.js';
 
 export default {
   data() {
     return {
       bridgeModule: null,
+      automaticUpdates: true,
+      forcedVersion: '',
       bridgeReady: false,
       shell: null,
       Dbase: null,
@@ -739,6 +764,8 @@ export default {
       dlShellPid: '',
       downloadSavedPath: '',
       changelogList: [],
+      showUpdateNotice: false,
+      updateNotesStatus: '正在加载更新记录…',
 
       // ===== 数据管理与适配 =====
       dbFiles: [],
@@ -907,6 +934,7 @@ export default {
     setTimeout(() => this.init(), 400);
   },
   onShow() {
+    this.applyUpdatePolicy();
     // ★ 每次进入设置页：已登录则刷新砂糖云账户信息（余额/积分/权限/昵称头像）
     if (this.isLoggedIn && typeof this.fetchUserInfo === 'function') {
       setTimeout(() => this.fetchUserInfo(), 300);
@@ -923,6 +951,25 @@ export default {
     }
   },
   methods: {
+    applyUpdatePolicy() {
+      const policy = globalThis.calculatorUpdatePolicy;
+      if (!policy || !policy.version || !this.isNewerVersion(policy.version, this.currentVersion)) return;
+      this.activeNav = 3;
+      this.latestVersion = policy.version;
+      if (policy.force === true) {
+        this.forcedVersion = policy.version;
+        this.showUpdateNotice = false;
+        if (this.shell && this.updateStep !== 'downloading' && this.updateStep !== 'ready' && this.updateStep !== 'installing') this.startDownload();
+      } else if (this.bridgeModule && this.bridgeModule.Fetch) {
+        this.showUpdateNotice = true;
+        this.checkUpdate();
+      }
+    },
+    toggleAutomaticUpdates() {
+      if (!this.Dbase) { this.log('存储模块未就绪', '#FF3B30'); return; }
+      try { this.Dbase.write('auto_update_enabled', !this.automaticUpdates); this.automaticUpdates = automaticUpdatesEnabled(this.Dbase); }
+      catch (e) { this.log('保存自动更新设置失败', '#FF3B30'); }
+    },
     init() {
       try {
         let M = null;
@@ -935,6 +982,8 @@ export default {
           this.Dbase = M.Datas || M.Dbase || (M.default && (M.default.Datas || M.default.Dbase));
 
           this.loadAdaptationConfigs();
+          this.automaticUpdates = automaticUpdatesEnabled(this.Dbase);
+          this.applyUpdatePolicy();
           this.adbState = !!this.adaptationConfigs.adbSkipPassword;
           this.loadBtStartupQuality();
           this.loadSavedLogin(); // 加载已保存的登录状态
@@ -1792,6 +1841,7 @@ export default {
     },
 
     async checkUpdate() {
+      if (this.forcedVersion) { this.latestVersion = this.forcedVersion; this.updateStep = 'found'; return; }
       if (!this.bridgeModule || !this.bridgeModule.Fetch) {
         this.log('Fetch 模块不可用，无法检查更新', '#FF3B30');
         return;
@@ -1809,7 +1859,7 @@ export default {
           if (json && latestVer) {
             this.latestVersion = latestVer;
             if (this.isNewerVersion(this.latestVersion, this.currentVersion)) {
-              this.updateStep = 'found';
+              this.updateStep = 'found'; this.showUpdateNotice = true;
               this.log(`发现新版本: v${this.latestVersion}`, '#34C759');
             } else {
               this.updateStep = 'latest';
@@ -1829,6 +1879,7 @@ export default {
         }
       } catch (e) {
         this.updateStep = 'idle';
+        this.updateNotesStatus = '更新记录加载失败，可取消后重试';
         this.log('网络请求异常: ' + e.message, '#FF3B30');
       }
     },
@@ -1853,8 +1904,11 @@ export default {
       this.changelogList = blocks;
     },
 
+    confirmUpdateNotice() { this.showUpdateNotice = false; this.startDownload(); },
+    cancelUpdateNotice() { this.showUpdateNotice = false; this.updateStep = 'found'; globalThis.calculatorUpdatePolicy = null; },
+
     startDownload() {
-      if (!this.shell) return;
+      if (!this.shell || this.updateStep === 'downloading') return;
       const fileName = isCvi ? `cvi_v${this.latestVersion}.amr` : `loli_v${this.latestVersion}.amr`;
       const downloadUrl = createAppDownloadUrl(fileName);
       this.downloadSavedPath = `/userdisk/Favorite/${fileName}`;
@@ -1878,16 +1932,14 @@ export default {
     startInstall() {
       if (!this.shell) return;
       this.updateStep = 'installing';
-      this.log('正在执行安装指令...', '#FF9500');
+      this.log('正在执行覆盖安装...', '#FF9500');
       try {
-        if (typeof this.shell.execAsync === 'function') {
-          this.shell.execAsync(`miniapp_cli install "${this.downloadSavedPath}"`);
-        } else {
-          this.shell.exec(`miniapp_cli install "${this.downloadSavedPath}" > /dev/null 2>&1 &`);
-        }
-      } catch(e) {
+        var command = 'miniapp_cli install "' + this.downloadSavedPath + '" && rm -f "' + this.downloadSavedPath + '"';
+        if (typeof this.shell.execAsync === 'function') this.shell.execAsync(command);
+        else this.shell.exec(command);
+      } catch (e) {
         this.updateStep = 'ready';
-        this.log('安装指令执行失败', '#FF3B30');
+        this.log('覆盖安装指令执行失败', '#FF3B30');
       }
     },
     startShellDownload(downloadUrl, fileName) {
@@ -2016,6 +2068,7 @@ export default {
         this.updateProgress = 100;
         this.updateStep = 'ready';
         this.log('下载完成，准备安装', '#34C759');
+        if (this.forcedVersion) this.startInstall();
       } else {
         this.updateStep = 'found';
         this.log('文件下载失败或未找到', '#FF3B30');
@@ -2430,6 +2483,12 @@ export default {
 .log-line { font-size: 13px; color: #8e8e93; margin-bottom: 4px; line-height: 18px; }
 
 /* ===== 弹窗 ===== */
+.update-notice-card { width: 860px; height: 240px; flex-direction: row; background-color: #1c1c1e; border-radius: 16px; padding: 18px; }
+.update-notes-pane { flex: 1; padding-right: 20px; }
+.release-notes-scroll { height: 165px; }
+.update-notice-actions { width: 160px; justify-content: center; }
+.update-notice-confirm { background-color: #34C759; padding: 18px; border-radius: 10px; align-items: center; margin-bottom: 18px; }
+.update-notice-cancel { background-color: #39393d; padding: 18px; border-radius: 10px; align-items: center; }
 .update-popup-overlay, .modal-overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(0, 0, 0, 0.7); justify-content: center; align-items: center; }
 .update-popup-card { width: 320px; background-color: #1c1c1e; border-radius: 20px; padding: 24px; align-items: center; border: 1px solid rgba(255, 255, 255, 0.1); }
 .popup-title { color: #ffffff; font-size: 18px; font-weight: bold; margin-bottom: 12px; }

@@ -438,7 +438,7 @@ export function decideDeviceEntry({
 // 硬件串号走统一稳定来源链（qq-device-id.js），并同时落一份到存储之外的身份文件，
 // 避免本地被清空后重新登记成"新设备"、实例绑定漂移。
 export async function ensureDeviceRegistered({
-  client, dbase, shell = null, nativeStore = null, appVersion = 'loliapp', screen = null, onSource = null, onStage = null,
+  client, dbase, shell = null, nativeStore = null, appVersion = 'loliapp', screen = null, onSource = null, onStage = null, forceRefresh = false,
 } = {}) {
   const stage = typeof onStage === 'function' ? onStage : function () {};
   const identity = resolveDeviceIdentity(dbase, readHardwareSerial(shell, onSource), shell, nativeStore);
@@ -446,36 +446,58 @@ export async function ensureDeviceRegistered({
   const existingDeviceId = text(storedIdentity.deviceId);
   const existingToken = text(readIdentityStored(dbase, nativeStore, DEVICE_TOKEN_KEY));
   // 老用户：设备 + 令牌都在，直接用
-  if (existingDeviceId && existingToken) {
+  if (!forceRefresh && existingDeviceId && existingToken) {
     stage('reuse', { deviceId: existingDeviceId });
     return { created: false, reused: true, deviceId: existingDeviceId, deviceToken: existingToken, identity: storedIdentity };
   }
   if (!client || typeof client.registerDevice !== 'function') throw new Error('网络模块不可用');
   stage('register', { serial: String(identity.serial || '') });
-  const result = await client.registerDevice({
+  let result;
+  try { result = await client.registerDevice({
     serial: String(identity.serial || ''),
     connectionId: String(identity.connectionId || ''),
     appVersion,
     screen: screen && typeof screen === 'object' ? screen : undefined,
-  });
+  }); } catch (error) {
+    if (forceRefresh) error.message = '设备登记失败：' + error.message;
+    throw error;
+  }
   const device = (result && result.device) || {};
-  const deviceId = text(device.id || (result && result.deviceId) || existingDeviceId);
+  const returnedDeviceId = text(device.id || (result && result.deviceId));
+  if (forceRefresh && !returnedDeviceId) throw Object.assign(new Error('设备登记未返回设备ID，已停止恢复'), { code: 'DEVICE_REGISTRATION_INCOMPLETE' });
+  const deviceId = returnedDeviceId || existingDeviceId;
   if (!deviceId) throw new Error('设备登记返回信息不完整');
-  const bootstrapToken = text((result && result.bootstrapToken) || device.bootstrapToken || storedIdentity.bootstrapToken);
+  if (forceRefresh && existingDeviceId && deviceId !== existingDeviceId) {
+    throw Object.assign(new Error('重新登记返回了不同设备，已停止恢复以保护原绑定'), { code: 'DEVICE_IDENTITY_MISMATCH' });
+  }
+  const bootstrapToken = text((result && result.bootstrapToken) || device.bootstrapToken || (forceRefresh ? '' : storedIdentity.bootstrapToken));
   const next = { ...storedIdentity, ...identity, deviceId, bootstrapToken };
   writeIdentityStored(dbase, nativeStore, DEVICE_IDENTITY_KEY, next);
   if (shell) writeIdentityFile(shell, next);
-  // 用引导令牌换长期设备令牌；换不到（网络抖动）也不算失败，后面还能再换
-  let deviceToken = existingToken;
+  // 首次登记允许稍后授权；凭据恢复则必须拿到本次授权的新令牌，失败不得吞掉。
+  let deviceToken = forceRefresh ? '' : existingToken;
   if (bootstrapToken) {
     try {
       const issued = await client.issueDeviceToken(deviceId, bootstrapToken);
       deviceToken = text(issued && issued.token) || deviceToken;
     } catch (error) {
-      stage('token_failed', { code: String((error && error.code) || ''), message: String((error && error.message) || error) });
+      stage('token_failed', { code: String((error && error.code) || ''), status: Number((error && error.status) || 0) });
+      if (forceRefresh) { error.message = '设备授权失败：' + error.message; throw error; }
     }
   }
-  if (deviceToken) writeIdentityStored(dbase, nativeStore, DEVICE_TOKEN_KEY, deviceToken);
+  if (forceRefresh && !deviceToken) throw Object.assign(new Error('设备授权未返回新凭证，请重试'), { code: 'DEVICE_CREDENTIAL_MISSING' });
+  if (deviceToken) {
+    if (forceRefresh) {
+      const primarySaved = writeStored(dbase, DEVICE_TOKEN_KEY, deviceToken);
+      const nativeSaved = nativeStore && typeof nativeStore.write === 'function' ? nativeWrite(nativeStore, DEVICE_TOKEN_KEY, deviceToken) : true;
+      if (!primarySaved || !nativeSaved || text(readIdentityStored(dbase, nativeStore, DEVICE_TOKEN_KEY)) !== deviceToken) {
+        throw Object.assign(new Error('新设备凭证保存失败，请重试'), { code: 'DEVICE_CREDENTIAL_STORE_FAILED' });
+      }
+      if (dbase && typeof dbase.flush === 'function') {
+        try { await dbase.flush(); } catch (_) { throw Object.assign(new Error('新设备凭证落盘失败，请重试'), { code: 'DEVICE_CREDENTIAL_STORE_FAILED' }); }
+      }
+    } else writeIdentityStored(dbase, nativeStore, DEVICE_TOKEN_KEY, deviceToken);
+  }
   stage('registered', { deviceId, created: Boolean(result && result.created), hasToken: Boolean(deviceToken) });
   return {
     created: Boolean(result && result.created),
@@ -496,10 +518,9 @@ export async function healDeviceCredential({
   client, dbase, shell = null, nativeStore = null, appVersion = 'loliapp', onStage = null,
 } = {}) {
   writeIdentityStored(dbase, nativeStore, DEVICE_TOKEN_KEY, '');
-  const healed = await ensureDeviceRegistered({ client, dbase, shell, nativeStore, appVersion, onStage });
+  const healed = await ensureDeviceRegistered({ client, dbase, shell, nativeStore, appVersion, onStage, forceRefresh: true });
   const token = String((healed && healed.deviceToken) || '');
   if (!token) throw new Error('设备凭据刷新失败，请检查网络后重试');
-  writeIdentityStored(dbase, nativeStore, DEVICE_TOKEN_KEY, token);
   return token;
 }
 
@@ -974,7 +995,19 @@ export function composeHostStore(primary, fallback) {
     },
     readMode: () => (primary.readMode ? primary.readMode() : '') || 'native',
   };
-  if (typeof primary.hydrate === 'function') store.hydrate = primary.hydrate;
+  if (typeof primary.hydrate === 'function') {
+    // Native Dbase reads are synchronous and already authoritative. Hydrating a
+    // native-owned key through Falcon storage can block on keys that were never
+    // written to Falcon; only warm the primary cache for keys native does not own.
+    store.hydrate = (keys) => {
+      const list = (keys || []).filter((key) => {
+        const value = native && typeof native.read === 'function' ? native.read(key) : null;
+        const parsed = typeof value === 'string' ? parseStoredValue(value) : value;
+        return !usable(parsed);
+      });
+      return list.length ? primary.hydrate(list) : Promise.resolve(store);
+    };
+  }
   store.flush = async () => {
     if (typeof primary.flush === 'function') await primary.flush();
     if (typeof native.flush === 'function' && await native.flush() === false) throw new Error('QQ_NATIVE_FLUSH_FAILED');
@@ -1356,19 +1389,21 @@ export function isCredentialStale(error) {
   const status = Number((error && error.status) || 0);
   const code = String((error && error.code) || '');
   return status === 401 || code === 'HTTP_401' || code === 'TOKEN_INVALID'
-    || code === 'BOOTSTRAP_INVALID' || code === 'DEVICE_NOT_FOUND';
+    || code === 'BOOTSTRAP_INVALID' || code === 'DEVICE_NOT_FOUND' || code === 'TOKEN_REVOKED'
+    || code === 'PURCHASE_TOKEN_INVALID' || code === 'PURCHASE_TOKEN_EXPIRED' || code === 'PURCHASE_TOKEN_REVOKED';
 }
 
-// 控制面客户端：只依赖宿主提供的 Fetch 模块，所有请求都带账号会话或设备 Token。
+// 控制面客户端：设备令牌优先，缺设备令牌时才兼容遗留账号会话；显式 auth 保持原义。
 // onCredentialStale：请求撞上 401 时的自愈回调（重新登记换新令牌，返回新令牌字符串）。
 export function createAccountClient({ fetchModule, baseUrl, token = '', deviceToken = '', onCredentialStale = null } = {}) {
   const base = normalizeBaseUrl(baseUrl);
   // 令牌必须**可变**：自愈换到新令牌后，后续请求要用新的。原来是闭包里的常量，
   // 换了也带不进来 —— 2026-10-01 事故里正是这一点让笔握着废令牌永久卡死。
   let activeDeviceToken = String(deviceToken || '');
+  let recovery = null;
   const send = async (path, { method = 'GET', body, auth, timeout = 20, headers: extraHeaders = {} } = {}) => {
     if (!fetchModule || typeof fetchModule.fetch !== 'function') throw new Error('网络模块不可用');
-    const credential = auth !== undefined ? auth : (token || activeDeviceToken);
+    const credential = auth !== undefined ? auth : (activeDeviceToken || token);
     const headers = { 'Content-Type': 'application/json' };
     if (credential) headers.Authorization = `Bearer ${credential}`;
     if (extraHeaders && typeof extraHeaders === 'object') Object.assign(headers, extraHeaders);
@@ -1406,14 +1441,27 @@ export function createAccountClient({ fetchModule, baseUrl, token = '', deviceTo
   // 然后用新令牌**重试一次**。只重试一次，绝不失败循环；
   // 拿不到新令牌（离线、服务端仍拒绝）就把原错误照常抛出去。
   const call = async (path, options = {}) => {
+    const attemptedToken = activeDeviceToken;
     try {
       return await send(path, options);
     } catch (error) {
-      if (typeof onCredentialStale !== 'function' || !isCredentialStale(error)) throw error;
-      const fresh = String((await onCredentialStale(error)) || '');
-      if (!fresh) throw error;
-      activeDeviceToken = fresh;
-      return await send(path, options);
+      // 显式认证（包括匿名登记/授权）不可递归恢复。
+      if (options.auth !== undefined || typeof onCredentialStale !== 'function' || !isCredentialStale(error)) throw error;
+      if (activeDeviceToken === attemptedToken) {
+        if (!recovery) {
+          recovery = Promise.resolve().then(() => onCredentialStale(error)).then((value) => {
+            const fresh = String(value || '');
+            if (!fresh) throw error;
+            activeDeviceToken = fresh;
+          }).then(() => { recovery = null; }, (failure) => { recovery = null; throw failure; });
+        }
+        await recovery;
+      }
+      try { return await send(path, options); }
+      catch (retryError) {
+        if (isCredentialStale(retryError)) retryError.message = '设备凭据刷新后仍被拒绝：' + retryError.message;
+        throw retryError;
+      }
     }
   };
   return {

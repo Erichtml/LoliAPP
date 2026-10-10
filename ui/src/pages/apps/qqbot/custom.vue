@@ -90,6 +90,8 @@ import {
   ACCOUNT_SESSION_KEY,
   CUSTOM_CHANNEL_KEY,
   createAccountClient,
+  healDeviceCredential,
+  readIdentityStored,
   decideCustomStep,
   describeCustomChannelError,
   DEVICE_TOKEN_KEY,
@@ -148,11 +150,18 @@ export default {
       this.statusText = String(message || '');
     },
     client: function () {
+      var self = this;
       return createAccountClient({
         fetchModule: this.Fetch,
         baseUrl: this.baseUrl,
         token: String((this.session && this.session.sessionToken) || ''),
-        deviceToken: String(readStored(this.Dbase, DEVICE_TOKEN_KEY) || ''),
+        deviceToken: String(readIdentityStored(this.Dbase, this.Native, DEVICE_TOKEN_KEY) || ''),
+        onCredentialStale: function () {
+          return healDeviceCredential({
+            client: createAccountClient({ fetchModule: self.Fetch, baseUrl: self.baseUrl }),
+            dbase: self.Dbase, nativeStore: self.Native, shell: self.Shell, appVersion: 'loliapp',
+          });
+        },
       });
     },
     edit: function (initial, options, apply) {
@@ -163,7 +172,7 @@ export default {
       if (!modules || !modules.Fetch) modules = loadHostModules([pageRawBridge(), this, (typeof $falcon !== 'undefined' && $falcon)]);
       if (!modules || !modules.Fetch) { this.statusText = '宿主网络模块不可用'; return; }
       if (modules.hydrate) await modules.hydrate([ACCOUNT_SESSION_KEY, DEVICE_TOKEN_KEY, 'ob_ws_config']);
-      this.Fetch = modules.Fetch; this.Dbase = modules.Dbase; this.Modal = modules.Modal;
+      this.Fetch = modules.Fetch; this.Dbase = modules.Dbase; this.Modal = modules.Modal; this.Native = modules.Native; this.Shell = modules.Shell;
       this.baseUrl = serverBaseUrl(this.Dbase);
       this.session = readStored(this.Dbase, ACCOUNT_SESSION_KEY) || null;
     // 2026-09-25 方案 A：账号行的 QQ 号是权威来源（设备主体可能还没绑 QQ）。

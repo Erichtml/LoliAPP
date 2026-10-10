@@ -139,6 +139,9 @@
                消息整体顶动约 50px —— 用户正滚在顶部附近时就是肉眼可见的"跳一下"。
                现在只保留一个 wrapper（高度固定），里面的按钮互斥切换，高度不再变化。 -->
           <div class="load-more-wrap">
+            <div v-if="displayCount > 30" class="load-more-btn" @click="showLatestMessagePage">
+              <text class="load-more-txt">回到最新消息</text>
+            </div>
             <div v-if="unreadProgress" class="load-more-btn">
               <text class="load-more-txt">{{ unreadProgress }}</text>
             </div>
@@ -208,7 +211,8 @@
                       <text :class="['msg-text', m.isSelf ? 'msg-text-self' : 'msg-text-other']" :style="textClampStyleOf(p, m, pi)">{{ displayTextOf(p, m, pi) }}</text>
                     </template>
                     <template v-if="p.type === 'image'">
-                      <image v-if="!isImageFailed(m, pi)" class="msg-image" :src="imageThumbSrc(p, m, pi)" resize="cover" @load="onMsgImageLoaded(p, m, pi)" @error="onMsgImageError(p, m, pi)" @click="openImageViewer(imageViewerSrc(p, m, pi), p, m, pi)"></image>
+                      <div v-if="isMessageThumbnailPending(p, m, pi)" class="msg-image msg-image-failed" @click="openImageViewer(imageViewerSrc(p, m, pi), p, m, pi)"><text class="msg-image-failed-txt">点击查看原图</text></div>
+                      <image v-else-if="!isImageFailed(m, pi)" class="msg-image" :src="imageThumbSrc(p, m, pi)" resize="cover" @load="onMsgImageLoaded(p, m, pi)" @error="onMsgImageError(p, m, pi)" @click="openImageViewer(imageViewerSrc(p, m, pi), p, m, pi)"></image>
                       <div v-else class="msg-image msg-image-failed" @click="retryImage(p, m, pi)">
                         <text class="msg-image-failed-txt">{{ imagePlaceholderText(m, pi) }}</text>
                         <!-- 2026-09-24 主人要求：失败时旁边给一个可点的「重新下载」按钮。
@@ -1146,6 +1150,7 @@ export default {
     }
   },
   mounted: function () {
+    this._qqPageDestroyed = false;
     var self = this;
     // 启动动画与连接快路径并行；不再用固定 500ms 延迟阻塞 WebSocket。
     var bootT0 = Date.now();
@@ -1183,6 +1188,7 @@ export default {
       } catch (_) {}
       self.loadSettings();
       self.markQQStartup('minimal_store_ready');
+      self.queueCoverReveal(bootT0);
       if (self.selfId) self.markQQStartup('cached_identity_ready');
       if (self.avatarUrl || self.selfId) self.markQQStartup('avatar_source_ready');
       if (M && M.Shell) self.shell = M.Shell;
@@ -1194,6 +1200,8 @@ export default {
       } else if (self.wsUrl && self.$qqFetch && self.$qqFetch.WebSocket) self.connectWS();
       else self.bootstrapOwnConnection();
       self.scheduleOwnConnectionRetry();
+      self._mediaSweepStop = false;
+      self._startMediaDownscaleSweep();
       // 后台恢复：保留 hydrate / 旧键迁移安全顺序，但不阻塞首连。
       setTimeout(async function () {
         if (generation !== self._startupGeneration) return;
@@ -1210,34 +1218,17 @@ export default {
           try { self.reloadCurrentChatFromStore(); } catch (_) {}
           self.recordQQPayload('boot', 'app', { status: 'ready', elapsed: Date.now() - bootT0 });
           self.queueCoverReveal(bootT0);
-          if (typeof self._startMediaDownscaleSweep === 'function') self._startMediaDownscaleSweep();
         } catch (_) {}
       }, 0);
     }).catch(function () {
       self.recordQQPayload('boot', 'app', { status: 'failed', elapsed: Date.now() - bootT0 });
     });
   },
-  onHide: function () {
-    // 诊断是「内存缓冲 + 节流落盘」：离开页面时立刻落盘，保证真机上随时读得到证据。
-    if (typeof this.flushQQDiag === 'function') this.flushQQDiag();
-  },
-  onShow: function () {
-    // 兜底：回到页面时罩子还在（任何原因卡住）立即拆除，绝不让它拦点击
-    if (this.showCover) { this.showCover = false; }
-    // 2026-10-01 真机事故：换号回退/完成后 Falcon 复用本页实例（不再走 mounted），
-    // 而换号的 stop 钩子把运行时钉死成 stopped + store invalidated，于是永远停在
-    // 「请先连接 WebSocket 服务」、连按钮也点不动。onShow 是唯一还会触发的时机，必须在此重建。
-    if (this._qqSwitchStopped) this.resumeQQBridgeAfterSwitch();
-    this.cleanupGallerySelection();
-    this.checkRelayApplyOptions();
-    // 桌面往返（onHide/onShow 保活）后原生层可能重绘丢掉滚动位置：此时没有
-    // 任何数据变化、selectChat 不会跑（也无日志），这里对已打开会话补一次回底
-    if (this.currentChat && this.messages && this.messages.length > 0) {
-      var self = this;
-      setTimeout(function () { self.scrollToBottom(true); }, 300);
-    }
-  },
+
+
   beforeDestroy: function () {
+    this._qqPageDestroyed = true;
+    this.flushPendingChatWrites().catch(function () {});
     if (this._coverRevealTimer) { clearTimeout(this._coverRevealTimer); this._coverRevealTimer = null; }
     if (this._ownConnTimer) { clearTimeout(this._ownConnTimer); this._ownConnTimer = null; }
     // 存量大图清扫要停：页面没了还在跑 ffmpeg 会白烧 CPU
@@ -1262,12 +1253,40 @@ export default {
   },
 
   methods: {
-    // 启动罩子：初始化完成后排队淡出；罩子至少展示 900ms，避免闪屏
+    onHide: function () {
+      this.flushPendingChatWrites().catch(function () {});
+      // 诊断是「内存缓冲 + 节流落盘」：离开页面时立刻落盘，保证真机上随时读得到证据。
+      if (typeof this.flushQQDiag === 'function') this.flushQQDiag();
+    },
+    onShow: function () {
+      // 兜底：回到页面时罩子还在（任何原因卡住）立即拆除，绝不让它拦点击
+      if (this.showCover) { this.showCover = false; }
+      // 2026-10-01 真机事故：换号回退/完成后 Falcon 复用本页实例（不再走 mounted），
+      // 而换号的 stop 钩子把运行时钉死成 stopped + store invalidated，于是永远停在
+      // 「请先连接 WebSocket 服务」、连按钮也点不动。onShow 是唯一还会触发的时机，必须在此重建。
+      if (this._qqPageDestroyed) return;
+      var owner = this;
+      var restored = this._qqSwitchStopped ? this.resumeQQBridgeAfterSwitch() : this.ensureQQRuntimeOnShow();
+      Promise.resolve(restored).then(function (ready) {
+        if (!ready || owner._qqPageDestroyed || owner._qqSwitchStopped) return;
+        owner._mediaSweepStop = false;
+        owner._startMediaDownscaleSweep();
+      }).catch(function () {});
+      this.cleanupGallerySelection();
+      this.checkRelayApplyOptions();
+      // 桌面往返（onHide/onShow 保活）后原生层可能重绘丢掉滚动位置：此时没有
+      // 任何数据变化、selectChat 不会跑（也无日志），这里对已打开会话补一次回底
+      if (this.currentChat && this.messages && this.messages.length > 0) {
+        var self = this;
+        setTimeout(function () { self.scrollToBottom(true); }, 300);
+      }
+    },
+    // 本地初始化完成即可撤去罩子，网络同步继续在后台运行。
     queueCoverReveal: function (t0) {
       var self = this;
       if (self._coverQueued || self._coverRevealed) return;
       self._coverQueued = true;
-      var wait = Math.max(0, 900 - (Date.now() - (t0 || 0)));
+      var wait = 0;
       setTimeout(function () { self.revealCover(); }, wait);
     },
     revealCover: function () {
@@ -1423,7 +1442,6 @@ export default {
       this._msgContentH = height;
       var atBottom = (y + viewport) >= (height - 24);
       if (atBottom !== this.msgAtBottom) this.msgAtBottom = atBottom;
-      if (typeof this._refreshMessageWindowFromScroll === 'function') this._refreshMessageWindowFromScroll();
     },
 
     handleAudioPlaybackTick: function () {

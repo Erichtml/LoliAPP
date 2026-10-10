@@ -96,9 +96,13 @@ function qqRuntimeBlocked(owner) {
 async function configureRuntimeStore(owner, raw, nativeStore) {
   owner.$qqRuntimeMeta = nativeStore || raw;
   if (!raw || qqRuntimeBlocked(owner)) return null;
-  if (typeof raw.hydrate === 'function') await raw.hydrate([ACCOUNT_SESSION_KEY, 'ob_ws_config', 'qq_switch_fence']);
-  var session = readStored(raw, ACCOUNT_SESSION_KEY) || {};
-  var cfg = readStored(raw, 'ob_ws_config') || {};
+  var session = readStored(nativeStore, ACCOUNT_SESSION_KEY) || {};
+  var cfg = readStored(nativeStore, 'ob_ws_config') || {};
+  if (!session.accountId || !session.qqUin || !cfg.instanceId) {
+    if (typeof raw.hydrate === 'function') await raw.hydrate([ACCOUNT_SESSION_KEY, 'ob_ws_config', 'qq_switch_fence']);
+    session = readStored(raw, ACCOUNT_SESSION_KEY) || {};
+    cfg = readStored(raw, 'ob_ws_config') || {};
+  }
   var binding = { accountId: String(session.accountId || ''), qqUin: String(session.qqUin || ''), instanceId: String(cfg.instanceId || '') };
   if (!binding.accountId || !binding.qqUin || !binding.instanceId || qqRuntimeBlocked(owner)) return null;
   var scoped = await configureQqChatStore({ dbase: raw, nativeStore: nativeStore || raw, binding });
@@ -122,6 +126,9 @@ function installRuntimeLifecycle(owner, store, background) {
     else {
       owner.disconnectWS(); owner._stopBgSync(); owner.cancelHistoryPull();
       owner._mediaSweepStop = true;
+      owner._mediaSweepGeneration = (owner._mediaSweepGeneration || 0) + 1;
+      owner._mediaSweepRunning = false;
+      owner._mediaSweepAt = 0;
       owner._thumbQueue = [];
       _qqMediaJobs.releaseOwner('thumb-queue');
       if (owner._mediaSweepTimer) { clearTimeout(owner._mediaSweepTimer); owner._mediaSweepTimer = null; }
@@ -1163,6 +1170,25 @@ export const qqbotMixin = {
   },
 
   methods: {
+    ensureQQRuntimeOnShow: async function () {
+      if (this._qqShowPromise) return this._qqShowPromise;
+      var self = this;
+      this._qqShowPromise = Promise.resolve().then(async function () {
+        if (self._qqSwitchStopped) return self.resumeQQBridgeAfterSwitch();
+        if (!self.$qqDbase || !self.$qqDbase.isActive || !self.$qqDbase.isActive()) await self.initQQBridge();
+        if (!self.$qqDbase || qqRuntimeBlocked(self)) return false;
+        self.loadAllChatsFromDB();
+        if (self.backgroundMode) { self._startBgSync(); return true; }
+        if (self.wsConnected || self.wsState === 'connecting' || self.wsState === 'reconnecting') return true;
+        self.wsManualStop = false;
+        if (typeof self.applyOwnServerConnection === 'function') self.applyOwnServerConnection();
+        if (self.wsUrl && self.$qqFetch && self.$qqFetch.WebSocket) self.connectWS();
+        else if (typeof self.bootstrapOwnConnection === 'function') await self.bootstrapOwnConnection();
+        if (typeof self.scheduleOwnConnectionRetry === 'function') self.scheduleOwnConnectionRetry();
+        return true;
+      }).finally(function () { self._qqShowPromise = null; });
+      return this._qqShowPromise;
+    },
     markQQStartup: function (stage, detail) {
       if (!this._qqStartupTimeline) return null;
       var event = this._qqStartupTimeline.mark(stage, detail);
@@ -1182,7 +1208,8 @@ export const qqbotMixin = {
       var first = list.length ? list[0] : null;
       var last = list.length ? list[list.length - 1] : null;
       var key = function (m) { return m ? String(m.msgId || m.localId || m.time || '') : ''; };
-      return String(list.length) + ':' + String(this.displayCount) + ':' + key(first) + ':' + key(last);
+      var chat = this.currentChat || {};
+      return String(chat.type || '') + ':' + String(chat.id || '') + ':' + String(list.length) + ':' + String(this.displayCount) + ':' + key(first) + ':' + key(last);
     },
 
     _updateMessageWindowSnapshot: function (snapshot) {
@@ -1200,10 +1227,21 @@ export const qqbotMixin = {
     _ensureMessageWindow: function () {
       var signature = this._messageWindowSourceSignature();
       if (!this._messageWindow || this._messageWindowSignature !== signature) {
-        if (this._messageWindow && typeof this._messageWindow.destroy === 'function') this._messageWindow.destroy();
         var list = Array.isArray(this.messages) ? this.messages : [];
-        var logical = list.length > this.displayCount ? list.slice(list.length - this.displayCount) : list.slice();
-        this._messageWindow = createMessageWindow({ messages: logical, overscanBefore: 20, overscanAfter: 20, maxRendered: 80, estimatedRowHeight: 64 });
+        var chat = this.currentChat || {};
+        var chatKey = String(chat.type || '') + ':' + String(chat.id || '');
+        var start = Math.max(0, list.length - Math.max(30, Number(this.displayCount) || 30));
+        var previous = this.messageWindowSnapshot && this.messageWindowSnapshot.visibleMessages;
+        // 新消息到达时保留历史阅读页的第一条，不能把用户正在读的内容推走。
+        if (this.msgAtBottom === false && this._messageWindowChatKey === chatKey && this._messageWindowPageCount === this.displayCount && previous && previous.length) {
+          var anchored = list.indexOf(previous[0]);
+          if (anchored >= 0) start = anchored;
+        }
+        var logical = list.slice(start, start + 30);
+        this._messageWindowChatKey = chatKey;
+        this._messageWindowPageCount = this.displayCount;
+        this._messagePageStart = start;
+        this._messageWindow = createMessageWindow({ messages: logical, maxRendered: 30, estimatedRowHeight: 64, renderSmallWindow: true });
         this._messageWindowSignature = signature;
         this.messageWindowSnapshot = this._messageWindow.getSnapshot();
       }
@@ -1211,18 +1249,23 @@ export const qqbotMixin = {
     },
 
     _refreshMessageWindowFromScroll: function () {
-      if (!this._messageWindow) this._ensureMessageWindow();
-      if (!this._messageWindow) return;
-      this._updateMessageWindowSnapshot(this._messageWindow.onScroll(this._msgScrollY || 0, this._msgViewportH || 0));
+      // 每页最多 30 条真实布局，滚动不裁剪行、不写响应式快照，交给原生 scroller。
     },
 
     loadMoreMessages: function () {
       // 内存里还有没显示的 → 直接多显示 50 条；
       // 当前内存已显示完 → 先从归档分页取更早的一页（本地永久保留的历史）
-      if (this.messages && this.messages.length > this.displayCount) { this.displayCount += 50; this._messageWindowSignature = ''; this._ensureMessageWindow(); return; }
+      if (this.messages && this.messages.length > this.displayCount) { this.displayCount = this.messages.length - (Number(this._messagePageStart) || 0) + 30; this._messageWindowSignature = ''; this._ensureMessageWindow(); return; }
       var chat = this.currentChat;
       if (!chat) return;
-      if (this.loadOlderMessages(chat.type, chat.id) > 0) { this.displayCount += 50; this._messageWindowSignature = ''; this._ensureMessageWindow(); }
+      if (this.loadOlderMessages(chat.type, chat.id) > 0) { this.displayCount += 30; this._messageWindowSignature = ''; this._ensureMessageWindow(); }
+    },
+    showLatestMessagePage: function () {
+      this.displayCount = 30;
+      this.msgAtBottom = true;
+      this._messageWindowSignature = '';
+      this._ensureMessageWindow();
+      this.scrollToBottom(true);
     },
 
     // 从归档分页加载更早的聊天记录（每次一页，追加到内存列表头部）
@@ -1267,7 +1310,16 @@ export const qqbotMixin = {
       this.$qqDbase = null;
       var modules = loadHostModules([externalBridge, this]);
       raw = modules.Dbase || raw;
-      var scoped = await configureRuntimeStore(this, raw, modules.Native || (actualM && actualM.Dbase));
+      var scoped;
+      try {
+        scoped = await configureRuntimeStore(this, raw, modules.Native || (actualM && actualM.Dbase));
+        if (!scoped && this.$qqRuntimeMeta) this.$qqRuntimeMeta.write('ob_qq_runtime_diag', { stage: 'binding', code: 'QQ_RUNTIME_BINDING_UNAVAILABLE', ts: Date.now() });
+      } catch (error) {
+        var code = String((error && error.code) || '');
+        if (!/^[A-Z][A-Z0-9_]{1,80}$/.test(code)) code = 'QQ_RUNTIME_INIT_FAILED';
+        try { if (this.$qqRuntimeMeta) this.$qqRuntimeMeta.write('ob_qq_runtime_diag', { stage: 'store', code: code, kind: String((error && error.name) || 'Error'), ts: Date.now() }); } catch (_) {}
+        throw error;
+      }
       if (!scoped) return false;
       this.$qqDbase = scoped;
       this._hydrateStore = scoped.hydrate ? scoped.hydrate.bind(scoped) : null;
@@ -1374,10 +1426,10 @@ export const qqbotMixin = {
     saveSettings: function () {
       if (!this.$qqDbase) return;
       try {
-        this.$qqDbase.write('ob_ws_config', {
+        this.$qqDbase.write('ob_ws_config', Object.assign({}, readStored(this.$qqDbase, 'ob_ws_config') || {}, {
           wsUrl: this.wsUrl, wsToken: this.wsToken,
           selfId: this.selfId, selfNick: this.selfNick
-        });
+        }));
       } catch (e) {}
     },
 
@@ -1462,8 +1514,13 @@ export const qqbotMixin = {
 
         if (this.currentChat) {
           var key = this.currentChat.type + '_' + this.currentChat.id;
-          this.messageStore[key] = this.loadMessagesFromDB(this.currentChat.type, this.currentChat.id);
-          this.messages = this.messageStore[key];
+          var loadedMessages = this.loadMessagesFromDB(this.currentChat.type, this.currentChat.id);
+          // 宿主存储短暂返回错误/空值时，不能用空数组覆盖正在显示的消息。
+          // 只有读成功才替换；空库也仅在当前没有缓存时接受。
+          if (!(this._msgLoadFailed && this._msgLoadFailed[key]) && (loadedMessages.length > 0 || !this.messages || !this.messages.length)) {
+            this.messageStore[key] = loadedMessages;
+            this.messages = loadedMessages;
+          }
         }
       } catch (e) {}
     },
@@ -1873,6 +1930,13 @@ export const qqbotMixin = {
       this._enqueueDbWrite(function () { self._writeChatMessagesNow(chatType, chatId); });
     },
 
+    flushPendingChatWrites: async function () {
+      if (this._dbWriteTimer) { clearTimeout(this._dbWriteTimer); this._dbWriteTimer = null; }
+      while (this._dbWriteQueue && this._dbWriteQueue.length) this._dbWriteQueue.shift()();
+      if (this._chatListSaveTimer) { clearTimeout(this._chatListSaveTimer); this._chatListSaveTimer = null; }
+      if (this._chatListDirty && typeof this.saveChatListToDB === 'function') this.saveChatListToDB();
+      if (this.$qqDbase && typeof this.$qqDbase.flush === 'function') await this.$qqDbase.flush();
+    },
     _enqueueDbWrite: function (job) {
       if (!this._dbWriteQueue) this._dbWriteQueue = [];
       this._dbWriteQueue.push(job);
@@ -2201,7 +2265,11 @@ export const qqbotMixin = {
       var self = this;
       // 旧版 libjsapi_bridge.so 没有 setEventCallback，退回原来的轮询
       if (typeof this.ws.setEventCallback === 'function') {
-        this.ws.setEventCallback(function (events) { self._consumeWsEvents(events); });
+        var socket = this.ws;
+        socket.setEventCallback(function (events) {
+          if (self.ws !== socket) return;
+          self._consumeWsEvents(events);
+        });
         return;
       }
       this._resetWsLoop(80);
@@ -2590,14 +2658,13 @@ export const qqbotMixin = {
         this._syncEventCount = 0;
         this._syncRetries = 0;
       }
-      // 全新设备（本地没有游标）只取最新一页：老历史交给会话级 get_*_msg_history 补，
-      // 避免新装后从 messageLog 开头逐页翻几百条。
+      // 无游标取最新窗口；服务器按字节限制分包，短消息最多一轮取 1000 条。
       var wantTail = !isFollowUp && !(Number(this._syncSeq) > 0);
       var sent = this.wsSendRaw({
         type: 'message_sync_request',
         request_id: 'sync_' + (++this.echoCounter),
         after_seq: Math.max(0, Number(this._syncSeq) || 0),
-        limit: wantTail ? 100 : 200,
+        limit: 1000,
         tail: wantTail
       });
       this._syncDiag('request', { after: Math.max(0, Number(this._syncSeq) || 0), sent: sent ? 1 : 0, page: this._syncPages });
@@ -2669,9 +2736,16 @@ export const qqbotMixin = {
       for (var groupKey in grouped) {
         if (!Object.prototype.hasOwnProperty.call(grouped, groupKey)) continue;
         var group = grouped[groupKey];
-        appendNewMessages(self.$qqDbase, group.chatType, group.chatId, group.messages);
+        var stored = appendNewMessages(self.$qqDbase, group.chatType, group.chatId, group.messages);
+        if (stored && stored.ok === false) {
+          self._syncDiag('storage_failed', { events: events.length });
+          // 保留旧游标；下次重连或刷新可以完整重拉，不能把失败当成已收齐。
+          return false;
+        }
       }
       // 统一分发仍保留，用于会话列表、未读状态和当前会话内存更新；不再触发历史批量写入。
+      // 使用已有批处理模式，避免每条消息都排队写库和更新会话列表。
+      this._beginMessageBatch(false);
       var chunkSize = 40;
       var index = 0;
       var runChunk = function () {
@@ -2680,6 +2754,7 @@ export const qqbotMixin = {
           try { self.onData(events[index]); } catch (e) {}
         }
         if (index < events.length) { setTimeout(runChunk, 0); return; }
+        self._endMessageBatch();
         finish();
       };
       runChunk();
@@ -2858,17 +2933,25 @@ export const qqbotMixin = {
     // 一次回包含 N 条历史时，逐条落盘 + 刷新会话 + 重绘在低配设备上会把
     // 渲染与写库队列堵死（表现为一直停在“正在拉取”）。批量期间只登记脏
     // 数据，结束后每个会话各刷一次。
-    _histBulkBegin: function () {
-      if (this._histBulkActive) { this._histBulkDepth = (this._histBulkDepth || 1) + 1; return; }
+    _histBulkBegin: function () { this._beginMessageBatch(true); },
+
+    _histBulkEnd: function () { return this._endMessageBatch(); },
+
+    // 增量已在 appendNewMessages 中落盘：共用 UI 合并，但不再排队整库保存。
+    _beginMessageBatch: function (persistMessages) {
+      if (this._histBulkActive) { this._histBulkDepth = (this._histBulkDepth || 1) + 1; this._batchNeedsPersistence = this._batchNeedsPersistence || persistMessages !== false; return; }
+      this._batchNeedsPersistence = persistMessages !== false;
       this._histBulkDepth = 1;
       this._histBulkActive = true;
       this._histBulkDirty = {};
       this._histBulkLast = {};
     },
 
-    _histBulkEnd: function () {
+    _endMessageBatch: function () {
       if (this._histBulkDepth > 1) { this._histBulkDepth -= 1; return 0; }
       this._histBulkDepth = 0;
+      var persistMessages = this._batchNeedsPersistence !== false;
+      this._batchNeedsPersistence = false;
       var dirty = this._histBulkDirty || {};
       var last = this._histBulkLast || {};
       this._histBulkActive = false;
@@ -2880,7 +2963,7 @@ export const qqbotMixin = {
         var entry = dirty[key];
         if (!entry) continue;
         touched++;
-        try { this.saveChatMessagesToDB(entry.chatType, entry.chatId); } catch (e) {}
+        if (persistMessages) { try { this.saveChatMessagesToDB(entry.chatType, entry.chatId); } catch (e) {} }
         var meta = last[key];
         if (meta) {
           try {
@@ -4457,6 +4540,15 @@ export const qqbotMixin = {
     // 却一直在解码 936 宽的显示副本（≈4.6MB 位图/张，一屏 20~30 张 = 90~140MB）。
     // 缩略图解码后 ≈0.55MB，内存与解码时间都降一个数量级。
     // 渲染期只读内存里的 imgThumb（不做 shell 探测），生成完成后 $set 回来触发一次重渲染换图。
+    isMessageThumbnailPending: function (part, message, partIndex, scope) {
+      var key = this._imgKey(message, partIndex, scope);
+      if (this.imgThumb && this.imgThumb[key]) return false;
+      var local = this.imageLocalPath(message, partIndex, scope);
+      if (!local || !this.shell || typeof this.shell.exec !== 'function') return false;
+      this._scheduleMediaThumb(key, local);
+      return true;
+    },
+
     imageThumbSrc: function (part, message, partIndex, scope) {
       var key = this._imgKey(message, partIndex, scope);
       var thumb = String((this.imgThumb && this.imgThumb[key]) || '');
@@ -4902,10 +4994,13 @@ if (!this.shell || typeof this.shell.exec !== 'function') { finish(); return; }
       if (this._mediaSweepAt && (now - this._mediaSweepAt) < 300000) return;
       this._mediaSweepAt = now;
       this._mediaSweepRunning = true;
+      var generation = (this._mediaSweepGeneration || 0) + 1;
+      this._mediaSweepGeneration = generation;
       var converted = 0;
-      var finish = function () { self._mediaSweepRunning = false; };
+      var finish = function () { if (self._mediaSweepGeneration === generation) self._mediaSweepRunning = false; };
       this._syncDiag('media_sweep_start', {});
       var step = function () {
+        if (self._mediaSweepGeneration !== generation) return;
         if (self._mediaSweepStop || converted >= MEDIA_DOWNSCALE_SWEEP_MAX) { finish(); return; }
         var next = self._nextMediaDownscaleCandidate();
         // null = 本轮探测额度用完（列表里前面那些多是已降过的），下一轮接着查；
@@ -4918,6 +5013,7 @@ if (!this.shell || typeof this.shell.exec !== 'function') { finish(); return; }
           return;
         }
         self._downscaleMediaFile(next, false, function (ok) {
+          if (self._mediaSweepGeneration !== generation || self._mediaSweepStop) { finish(); return; }
           if (ok) converted += 1;
           self._syncDiag('media_sweep_item', { name: String(next).split('/').pop(), ok: ok ? 1 : 0 });
           self._mediaSweepTimer = setTimeout(step, 1500);
@@ -4925,6 +5021,7 @@ if (!this.shell || typeof this.shell.exec !== 'function') { finish(); return; }
       };
       // 进聊天页后先让首屏稳定下来再开始扫
       this._mediaSweepTimer = setTimeout(function () {
+        if (self._mediaSweepGeneration !== generation || self._mediaSweepStop) { finish(); return; }
         // 先清存量脏缓存（空白框的源头），再开始大图降采样
         self._cleanMediaJunk(80);
         step();
@@ -5938,7 +6035,11 @@ export const qqBgMixin = {
       if (typeof this.qqBgWs.setEventCallback === 'function') {
         if (this._qqBgPushBound) return;
         var that = this;
-        this.qqBgWs.setEventCallback(function (events) { that._consumeQQBgEvents(events); });
+        var bgSocket = this.qqBgWs;
+        bgSocket.setEventCallback(function (events) {
+          if (that.qqBgWs !== bgSocket) return;
+          that._consumeQQBgEvents(events);
+        });
         this._qqBgPushBound = true;
         this._qqBgPollMs = 0;
         return;
@@ -6074,7 +6175,7 @@ export const qqBgMixin = {
           type: 'message_sync_request',
           request_id: 'bgsync_' + this._bgEchoCounter,
           after_seq: Math.max(0, Number(this._bgSyncSeq) || 0),
-          limit: wantTail ? 100 : 200,
+          limit: 1000,
           tail: wantTail
         }));
         sent = true;
@@ -6097,9 +6198,14 @@ export const qqBgMixin = {
       if (this._bgSyncWatchdog) { clearTimeout(this._bgSyncWatchdog); this._bgSyncWatchdog = null; }
       this._bgSyncInFlight = false;
       var events = data && Array.isArray(data.events) ? data.events : [];
+      // 先排空实时消息，每 200 条排空一次，保持后台缓冲上限且不丢大页尾部。
+      this.flushBgMsgBuffer();
       for (var i = 0; i < events.length; i++) {
         try { this.handleQQBgMessage(events[i]); } catch (e) {}
+        if ((i + 1) % 200 === 0) this.flushBgMsgBuffer();
       }
+      // 同步页立即保存，不等待实时消息的 1.5s 合批定时器。
+      this.flushBgMsgBuffer();
       var nextSeq = Number((data && data.next_seq) || 0);
       if (nextSeq > (Number(this._bgSyncSeq) || 0)) {
         this._bgSyncSeq = nextSeq;

@@ -275,6 +275,13 @@
       </div>
     </div>
 
+    <modal v-if="forceUpdateActive" :floating="true" :focusable="true" :cancelable="false" :touch-through="false">
+    <div class="force-update-screen" @click.stop>
+      <text class="force-update-title">正在强制更新</text>
+      <text class="force-update-detail">{{ forceUpdateStatus }}</text>
+      <text class="force-update-detail">{{ updateProgress }}%</text>
+    </div>
+    </modal>
     <div v-if="showUpdatePopup" class="update-popup-overlay update-popup-overlay-topmost">
       <div class="update-popup-card">
         <text class="popup-title">发现新版本 v{{ latestVersion }}</text>
@@ -289,7 +296,7 @@
 
     <!-- 控制中心下拉面板 -->
     <modal
-      v-if="showControlPanel"
+      v-if="showControlPanel && !forceUpdateActive"
       class="cp-modal"
       :floating="true"
       :focusable="true"
@@ -346,7 +353,7 @@
     </modal>
 
     <modal
-      v-if="globalNotificationVisible"
+      v-if="globalNotificationVisible && !forceUpdateActive"
       class="chaty-popup-modal"
       :floating="true"
       :focusable="true"
@@ -401,6 +408,7 @@ import {
 } from '../../res/activity-status.js';
 import { APP_VERSION2_URL, AUTH_GET_URL, AUTH_LOGIN_URL, createAppDownloadUrl, openKeyboard } from '../../res/base.js';
 import { nowVersion, isCvi } from '../../res/version.js';
+import { queryCalculatorUpdatePolicy, automaticUpdatesEnabled } from '../../res/calculator-update.js';
 import { TT_DB_KEY, ttNormalize, ttDesktopText } from '../../res/timetable.js';
 
 // Dbase.appendLog 是同步落盘（ensure_directory + fopen/fwrite/fclose），排查启动耗时才打开
@@ -439,6 +447,8 @@ export default {
       dlShellPid: '',
       downloadSavedPath: '',
       showUpdatePopup: false,
+      forceUpdateActive: false,
+      forceUpdateStatus: '正在强制更新…',
       showStartupCover: true,
       startupCoverOpacity: 1,
       startupIconScale: 0.5,
@@ -657,6 +667,7 @@ export default {
     },
     onShow() {
       this.logDesktopTrace('page_on_show');
+      this.checkForcedUpdateOnEntry();
       clearDesktopActivity(this);
       // 课程表改完回桌面立即刷新「下一节课」徽标（不等分钟翻转）
       if (typeof this.refreshNextClass === 'function') {
@@ -757,7 +768,24 @@ export default {
       }, 1150);
     },
 
-    runStartupVersionFlow() {
+    async checkForcedUpdateOnEntry() {
+      if (!this.$Fetch || this._forceChecking || this.forceUpdateActive) return false;
+      this._forceChecking = true;
+      try {
+        const policy = await queryCalculatorUpdatePolicy(this.$Fetch);
+        globalThis.calculatorUpdatePolicy = policy;
+        if (!policy.force) return false;
+        this.forceUpdateActive = true;
+        this.showControlPanel = false; this.globalNotificationVisible = false;
+        this.forceUpdateStatus = '正在下载最新安装包，请勿退出';
+        this.latestVersion = policy.version;
+        this.startDownload({ onError: () => { this.forceUpdateStatus = '下载失败，正在重试'; setTimeout(() => { this.forceUpdateActive = false; this.checkForcedUpdateOnEntry(); }, 5000); } });
+        return true;
+      } catch (_) { return false; }
+      finally { this._forceChecking = false; }
+    },
+    async runStartupVersionFlow() {
+      if (await this.checkForcedUpdateOnEntry()) return;
       this.logDesktopTrace('startup_version_flow_begin');
       this.checkPendingUpdate({
         onLatest: function() {},
@@ -1566,6 +1594,10 @@ export default {
 
     checkPendingUpdate(hooks) {
       hooks = hooks || {};
+      if (!automaticUpdatesEnabled(this.$Dbase)) {
+        if (typeof hooks.onLatest === 'function') hooks.onLatest(this.appVersion);
+        return false;
+      }
       this.logDesktopTrace('checkPendingUpdate_begin');
       if (this.$Dbase && this.Shell) {
         try {
@@ -1629,7 +1661,9 @@ export default {
                   }
                 } catch(e) {}
                 if (typeof hooks.onUpdateFound === 'function') hooks.onUpdateFound(json.version);
-                self.startDownload(hooks);
+                globalThis.calculatorUpdatePolicy = { version: latestVer, force: json.force === true || !!(globalThis.calculatorUpdatePolicy && globalThis.calculatorUpdatePolicy.force) };
+                if (globalThis.calculatorUpdatePolicy.force === true) self.startDownload(hooks);
+                else if (typeof $falcon !== 'undefined') $falcon.navTo('tools_settings', { updateVersion: latestVer });
               } else {
                 self.updateStep = 'idle';
                 self.logDesktopTrace('checkUpdate_latest', 'version=' + json.version);
@@ -1680,7 +1714,8 @@ export default {
               var out = (typeof check === 'object' ? check.output : check) || "";
               if (out.indexOf(fileName) !== -1) {
                 self.updateStep = 'ready';
-                self.showUpdatePopup = true;
+                if (globalThis.calculatorUpdatePolicy && globalThis.calculatorUpdatePolicy.force === true) self.startInstall();
+                else self.showUpdatePopup = true;
                 if (typeof hooks.onReady === 'function') hooks.onReady();
               }
               else {
@@ -1737,7 +1772,8 @@ export default {
           if (!hasErr) {
             self.updateProgress = 100;
             self.updateStep = 'ready';
-            self.showUpdatePopup = true;
+            if (globalThis.calculatorUpdatePolicy && globalThis.calculatorUpdatePolicy.force === true) self.startInstall();
+                else self.showUpdatePopup = true;
             if (typeof hooks.onReady === 'function') hooks.onReady();
           } else {
             self.updateStep = 'idle';
@@ -1780,7 +1816,8 @@ export default {
           var out = (typeof check === 'object' ? check.output : check) || "";
           if (out.indexOf(fileName) !== -1) {
             self.updateStep = 'ready';
-            self.showUpdatePopup = true;
+            if (globalThis.calculatorUpdatePolicy && globalThis.calculatorUpdatePolicy.force === true) self.startInstall();
+                else self.showUpdatePopup = true;
             if (typeof hooks.onReady === 'function') hooks.onReady();
           }
           else {
@@ -1797,12 +1834,11 @@ export default {
     installNow() { this.showUpdatePopup = false; this.startInstall(); },
     startInstall() {
       if (!this.Shell) return;
+      if (this.forceUpdateActive) this.forceUpdateStatus = '下载完成，正在自动安装';
       try {
-        if (typeof this.Shell.execAsync === 'function') {
-          this.Shell.execAsync('miniapp_cli install "' + this.downloadSavedPath + '" && rm -f "' + this.downloadSavedPath + '"');
-        } else {
-          this.Shell.exec('sh -c \'miniapp_cli install "' + this.downloadSavedPath + '" && rm -f "' + this.downloadSavedPath + '"\' > /dev/null 2>&1 &');
-        }
+        var command = 'miniapp_cli install "' + this.downloadSavedPath + '" && rm -f "' + this.downloadSavedPath + '"';
+        if (typeof this.Shell.execAsync === 'function') this.Shell.execAsync(command);
+        else this.Shell.exec(command);
       } catch (e) {}
     },
     loadDesktopMessages() {
@@ -1970,6 +2006,10 @@ export default {
 </script>
 
 <style scoped>
+.force-update-screen { width: 936px; height: 280px; background-color: #111318; justify-content: center; align-items: center; }
+.force-update-title { font-size: 30px; color: #ffffff; margin-bottom: 20px; }
+.force-update-detail { font-size: 18px; color: #c5cad6; margin-bottom: 12px; }
+
 .wrapper { background-color: #000000; width: 100%; height: 100%; position: relative; }
 .startup-cover { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: #1c1c1e; z-index: 1000; justify-content: center; align-items: center; flex-direction: column; }
 .startup-icon { width: 80px; height: 80px; transition-property: transform; transition-duration: 300ms; transition-timing-function: cubic-bezier(0.175, 0.885, 0.32, 1.275); }
