@@ -630,16 +630,10 @@ export default {
         var M = this.getBridgeModule();
         if (!M) return;
         var Dbase = M.Datas || M.Dbase;
-        if (Dbase && typeof Dbase.read === 'function' && typeof Dbase.write === 'function') {
+        if (Dbase && typeof Dbase.clipboard === 'function') {
           var text = String(this.errorPopupText || '');
           if (!text) return;
-          var arr = Dbase.read('tools_clipboard_history');
-          if (!Array.isArray(arr)) arr = [];
-          var idx = arr.indexOf(text);
-          if (idx >= 0) arr.splice(idx, 1);
-          arr.unshift(text);
-          if (arr.length > 50) arr = arr.slice(0, 50);
-          Dbase.write('tools_clipboard_history', arr);
+          Dbase.clipboard('add', text);
           
           var modal = null;
           try { modal = weex.requireModule('modal'); } catch(e) {}

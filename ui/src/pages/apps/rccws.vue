@@ -750,21 +750,13 @@ export default {
       if (!text) return;
       this.rcToast(this.rcCopyText(text) ? '已复制' : '复制失败');
     },
-    // 与 chaty/键盘工具同约定：写入 tools_clipboard_history（键盘可粘贴）
+    // Shared calculator TXT clipboard (native atomic operation).
     rcCopyText: function (text) {
       var value = String(text || '');
       if (!value) return false;
       try {
-        var arr = [];
-        if (this.$rccwsDbase) {
-          var r = this.$rccwsDbase.read('tools_clipboard_history');
-          if (Array.isArray(r)) arr = r;
-        }
-        var idx = arr.indexOf(value);
-        if (idx >= 0) arr.splice(idx, 1);
-        arr.unshift(value);
-        if (arr.length > 50) arr = arr.slice(0, 50);
-        if (this.$rccwsDbase) this.$rccwsDbase.write('tools_clipboard_history', arr);
+        if (!this.$rccwsDbase) throw new Error('Clipboard unavailable');
+        this.$rccwsDbase.clipboard('add', value);
         return true;
       } catch (e) {
         return false;

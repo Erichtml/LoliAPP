@@ -2176,17 +2176,9 @@ export const qqbotMixin = {
       if (!this.selectedMsg || !this.selectedMsg.text) { this.selectedMsg = null; return; }
       var text = String(this.selectedMsg.text);
       try {
-        var arr = [];
-        if (this.$qqDbase) {
-          var r = this.$qqDbase.read('tools_clipboard_history');
-          if (Array.isArray(r)) arr = r;
-        }
-        var idx = arr.indexOf(text);
-        if (idx >= 0) arr.splice(idx, 1);
-        arr.unshift(text);
-        if (arr.length > 50) arr = arr.slice(0, 50);
-        if (this.$qqDbase) this.$qqDbase.write('tools_clipboard_history', arr);
-      } catch(e) {}
+        if (!this.$qqDbase) throw new Error('Clipboard unavailable');
+        this.$qqDbase.clipboard('add', text);
+      } catch(e) { try { var modal = weex.requireModule('modal'); if (modal && modal.toast) modal.toast({ message: '剪切板复制失败', duration: 2 }); } catch (_) {} return; }
       this.selectedMsg = null;
     },
 

@@ -43,6 +43,9 @@ public:
     void mediaInspect(JQUTIL_NS::JQFunctionInfo &info);
     void mediaRemove(JQUTIL_NS::JQFunctionInfo &info);
 
+    // Calculator TXT operations bypass the delayed cache.
+    void clipboard(JQUTIL_NS::JQFunctionInfo &info);
+
     static JSValue CreateClass(JQUTIL_NS::JQModuleEnv* env);
 
     // App 销毁时调用，立即落盘所有脏缓存数据

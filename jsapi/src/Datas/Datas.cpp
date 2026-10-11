@@ -1,4 +1,5 @@
 #include "Datas/Datas.h"
+#include "SharedClipboardFile.h"
 #include "qq_cleanup_posix.h"
 // QQ_NATIVE_CLEANUP_V2
 #include "jqutil_v2/jqmisc.h"
@@ -435,6 +436,54 @@ std::string DatasBridge::getLogFilePath(const std::string& channel) {
     return logBaseDir + safeChannel + "/" + build_log_file_date() + ".log";
 }
 
+
+namespace {
+static JSValue clipboardOperation(JSContext* ctx,const std::string& directory,const std::string& operation,const std::string& text) {
+    if(operation!="read" && operation!="add" && operation!="remove" && operation!="clear")throw std::runtime_error("CLIPBOARD_OPERATION_INVALID");
+    if(text.size()>16384)throw std::runtime_error("CLIPBOARD_TEXT_TOO_LARGE");
+    if(!ensure_directory(directory))throw std::runtime_error("CLIPBOARD_DIRECTORY_UNAVAILABLE");
+    SharedClipboardFile file(directory);
+    std::string raw;
+    bool exists=file.read(raw),legacy=false;
+    if(!exists)legacy=file.readLegacy(raw);
+    if(!exists && !legacy)raw="[]";
+    std::string error;
+    JQUTIL_NS::Bson parsed=JQUTIL_NS::Bson::parse(raw,error);
+    if(!error.empty() || !parsed.is_array())throw std::runtime_error("CLIPBOARD_JSON_INVALID");
+    std::vector<std::string> entries;
+    const JQUTIL_NS::Bson::array& items=parsed.array_items();
+    for(size_t i=0;i<items.size();++i) {
+        if(!items[i].is_string())throw std::runtime_error("CLIPBOARD_ENTRY_INVALID");
+        const std::string value=items[i].string_value();
+        if(value.size()>16384)throw std::runtime_error("CLIPBOARD_TEXT_TOO_LARGE");
+        if(entries.size()<50 && !value.empty() && std::find(entries.begin(),entries.end(),value)==entries.end())entries.push_back(value);
+    }
+    if(operation=="clear")entries.clear();
+    if(operation=="add" || operation=="remove")entries.erase(std::remove(entries.begin(),entries.end(),text),entries.end());
+    if(operation=="add" && !text.empty())entries.insert(entries.begin(),text);
+    if(entries.size()>50)entries.resize(50);
+    JQUTIL_NS::Bson::array array;
+    for(size_t i=0;i<entries.size();++i)array.push_back(JQUTIL_NS::Bson(entries[i]));
+    JQUTIL_NS::Bson result(array);
+    JSValue js=JQUTIL_NS::bsonToJSValue(ctx,result);
+    if(JS_IsException(js))return js;
+    try {
+        if(legacy)file.backupLegacy(raw);
+        if(!exists || operation!="read")file.write(result.dump());
+    } catch(...) { JS_FreeValue(ctx,js);throw; }
+    return js;
+}
+}
+void DatasBridge::clipboard(JQUTIL_NS::JQFunctionInfo& info) {
+    JSContext* ctx=info.GetContext();
+    try {
+        if(info.Length()<1 || !JS_IsString(info[0]) || (info.Length()>1 && !JS_IsString(info[1])))throw std::runtime_error("CLIPBOARD_ARGUMENT_INVALID");
+        const std::string operation=JQUTIL_NS::JSValueToBson(ctx,info[0]).string_value();
+        const std::string text=info.Length()>1?JQUTIL_NS::JSValueToBson(ctx,info[1]).string_value():"";
+        info.GetReturnValue().Set(clipboardOperation(ctx,baseDir,operation,text));
+    } catch(const std::exception& error) { info.GetReturnValue().ThrowInternalError(error.what()); }
+}
+
 void DatasBridge::write(JQUTIL_NS::JQFunctionInfo &info) {
     JSContext* ctx = info.GetContext();
     if (info.Length() < 2 || !JS_IsString(info[0])) {
@@ -444,6 +493,8 @@ void DatasBridge::write(JQUTIL_NS::JQFunctionInfo &info) {
     const char* tableNameC = JS_ToCString(ctx, info[0]);
     std::string tableName = sanitize_log_channel(tableNameC ? tableNameC : "");
     JS_FreeCString(ctx, tableNameC);
+    if(tableName == "tools_clipboard_history") { info.GetReturnValue().ThrowInternalError("Use Datas.clipboard for atomic TXT updates"); return; }
+
 
     JSValue data = info[1];
     
@@ -464,6 +515,12 @@ void DatasBridge::read(JQUTIL_NS::JQFunctionInfo &info) {
     const char* tableNameC = JS_ToCString(ctx, info[0]);
     std::string tableName = sanitize_log_channel(tableNameC ? tableNameC : "");
     JS_FreeCString(ctx, tableNameC);
+    if(tableName == "tools_clipboard_history") {
+        try { info.GetReturnValue().Set(clipboardOperation(ctx,baseDir,"read","")); }
+        catch(const std::exception& error) { info.GetReturnValue().ThrowInternalError(error.what()); }
+        return;
+    }
+
 
     std::string content;
     if (!DatasCacheManager::instance(baseDir).readCachedOrDisk(tableName, content)) {
@@ -492,6 +549,12 @@ void DatasBridge::remove(JQUTIL_NS::JQFunctionInfo &info) {
     const char* tableNameC = JS_ToCString(ctx, info[0]);
     std::string tableName = sanitize_log_channel(tableNameC ? tableNameC : "");
     JS_FreeCString(ctx, tableNameC);
+    if(tableName == "tools_clipboard_history") {
+        try { info.GetReturnValue().Set(clipboardOperation(ctx,baseDir,"clear","")); }
+        catch(const std::exception& error) { info.GetReturnValue().ThrowInternalError(error.what()); }
+        return;
+    }
+
 
     DatasCacheManager::instance(baseDir).cacheRemove(tableName);
 }
@@ -576,6 +639,7 @@ JSValue DatasBridge::CreateClass(JQUTIL_NS::JQModuleEnv* env) {
     tpl->SetProtoMethod("remove", &DatasBridge::remove);
     tpl->SetProtoMethod("list", &DatasBridge::list);
     tpl->SetProtoMethod("appendLog", &DatasBridge::appendLog);
+    tpl->SetProtoMethod("clipboard", &DatasBridge::clipboard);
     tpl->SetProtoMethod("qqCleanupCapabilities", &DatasBridge::qqCleanupCapabilities);
     tpl->SetProtoMethod("flush", &DatasBridge::flush);
     tpl->SetProtoMethod("readFresh", &DatasBridge::readFresh);

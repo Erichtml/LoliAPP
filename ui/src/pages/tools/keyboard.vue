@@ -557,7 +557,7 @@ export default {
       Dbase: null,
       clipboardHistory: [],
       clipMaxHistory: 50,
-      clipboardSaveTimer: null,
+      clipboardRefreshTimer: null,
       maxRenderChars: 360,
       userWordFreq: {},
       userBigramFreq: {},
@@ -860,7 +860,7 @@ export default {
       ? (this.pageData || {})
       : (this.$page && this.$page.loadOptions ? this.$page.loadOptions : this.pageData);
     this.startSession(bootOptions);
-    this.loadClipboardHistory();
+    this.startClipboardRefresh();
     this.startCursorBlink();
   },
 
@@ -872,7 +872,7 @@ export default {
   },
 
   onShow() {
-    this.loadClipboardHistory();
+    this.startClipboardRefresh();
     if (this.scanEnabled && this.scans) {
       this.scans.refresh();
     }
@@ -898,6 +898,8 @@ export default {
     }, 500);
   },
 
+  onHide() { this.stopClipboardRefresh(); },
+
   beforeDestroy() {
     if (!this._sessionSettled && this.getLoadOption('kbReq', '')) this.emitKeyboardResult('', true);
     if (this.cursorBlinkTimer) {
@@ -911,10 +913,7 @@ export default {
     } catch(e) {}
     // 解绑词库下载进度监听（模块级下载继续，重进页面续显）
     rimeDictState.listener = null;
-    if (this.clipboardSaveTimer) {
-      clearTimeout(this.clipboardSaveTimer);
-      this.clipboardSaveTimer = null;
-    }
+    this.stopClipboardRefresh();
     if (this.candidateTimer) clearTimeout(this.candidateTimer);
     if (this.candidateEnrichTimer) clearTimeout(this.candidateEnrichTimer);
     if (this._rimePushTimer) { clearTimeout(this._rimePushTimer); this._rimePushTimer = null; this._rimePushPending = null; }
@@ -1235,8 +1234,10 @@ export default {
         } catch(cbErr) {
           this._rimeStateCbRegistered = false;
         }
-        var status = this.rime.start({ fullSchema: 'loli_wanxiang_pure', t9Schema: 'loli_wanxiang_t9' }) || {};        this.applyRimeEngineStatus(status);
-      } catch(e) {        this.rimeEngineState = 'error';
+        var status = this.rime.start({ fullSchema: 'loli_wanxiang_pure', t9Schema: 'loli_wanxiang_t9' }) || {};
+        this.applyRimeEngineStatus(status);
+      } catch(e) {
+        this.rimeEngineState = 'error';
         this.rimeErrorCategory = 'start_failed';
       }
       this.scheduleRimeStatusPoll();
@@ -1249,7 +1250,8 @@ export default {
     },
     applyRimeEngineStatus(status) {
       status = status && typeof status === 'object' ? status : {};
-      this.rimeEngineState = String(status.state || 'starting');      this.rimeDataVersion = String(status.dataVersion || '');
+      this.rimeEngineState = String(status.state || 'starting');
+      this.rimeDataVersion = String(status.dataVersion || '');
       this.rimeResourceState = String(status.resourceState || 'checking');
       this.rimeResourceProgress = Math.max(0, Math.min(100, Number(status.resourceProgress || 0)));
       this.rimeRepairReason = String(status.repairReason || '');
@@ -2614,6 +2616,7 @@ export default {
       this.resetPinyinState(); this.destroyRimeSession(false); this.exitSelectionMode();
       if (this.currentLayout === 'scan' && id !== 'scan') this.closeScan();
       this.currentLayout = id;
+      if (id === 'clip') this.loadClipboardHistory();
       this.ensureRimeSessionForLayout();
       if (this.inputMode === 'text' && ['cn', '9', 'en'].indexOf(id) >= 0) {
         this.keyboardPreferences.lastTextLayout = id;
@@ -2713,33 +2716,48 @@ export default {
       this.scanning = false;
     },
 
-    loadClipboardHistory() {
+    notifyClipboardError() {
+      try { var modal = weex.requireModule('modal'); if (modal && modal.toast) modal.toast({ message: '剪切板操作失败，请稍后重试', duration: 2 }); } catch (e) {}
+    },
+    applyClipboardOperation(operation, text, quiet) {
       try {
-        if (this.Dbase) {
-          var arr = this.Dbase.read('tools_clipboard_history');
-          if (Array.isArray(arr)) this.clipboardHistory = arr.slice(0, this.clipMaxHistory);
-        }
-      } catch(e) {}
+        if (!this.Dbase || typeof this.Dbase.clipboard !== 'function') throw new Error('Clipboard bridge unavailable');
+        var arr = text === undefined ? this.Dbase.clipboard(operation) : this.Dbase.clipboard(operation, text);
+        if (!Array.isArray(arr)) throw new Error('Invalid clipboard response');
+        arr = arr.slice(0, this.clipMaxHistory);
+        if (JSON.stringify(arr) !== JSON.stringify(this.clipboardHistory)) this.clipboardHistory = arr;
+        this.clipboard = arr.length ? arr[0] : '';
+        return true;
+      } catch (e) { if (!quiet) this.notifyClipboardError(); return false; }
     },
-    saveClipboardHistory() { try { if (this.Dbase) this.Dbase.write('tools_clipboard_history', this.clipboardHistory); } catch(e) {} },
-    scheduleClipboardSave() {
+    loadClipboardHistory(quiet) { return this.applyClipboardOperation('read', undefined, quiet); },
+    startClipboardRefresh() {
+      this.stopClipboardRefresh();
+      this.loadClipboardHistory(true);
       var self = this;
-      if (self.clipboardSaveTimer) clearTimeout(self.clipboardSaveTimer);
-      self.clipboardSaveTimer = setTimeout(function() { self.saveClipboardHistory(); }, 200);
+      this.clipboardRefreshTimer = setInterval(function () { self.loadClipboardHistory(true); }, 1000);
     },
-
-    addToClipboardHistory(text) {
-      if (!text || text.length === 0) return;
-      var idx = this.clipboardHistory.indexOf(text);
-      if (idx >= 0) this.clipboardHistory.splice(idx, 1);
-      this.clipboardHistory.unshift(text);
-      if (this.clipboardHistory.length > this.clipMaxHistory) this.clipboardHistory = this.clipboardHistory.slice(0, this.clipMaxHistory);
-      this.scheduleClipboardSave();
+    stopClipboardRefresh() {
+      if (this.clipboardRefreshTimer !== null) clearInterval(this.clipboardRefreshTimer);
+      this.clipboardRefreshTimer = null;
     },
-
-    pasteFromHistory(index) { var text = this.clipboardHistory[index]; if (text) this.insertLogic(text); },
-    removeClipItem(index) { this.clipboardHistory.splice(index, 1); this.scheduleClipboardSave(); },
-    clearClipboardHistory() { this.clipboardHistory = []; this.clipboard = ""; this.scheduleClipboardSave(); },
+    addToClipboardHistory(text) { return !!text && this.applyClipboardOperation('add', text); },
+    pasteLatestClipboard() {
+      if (!this.loadClipboardHistory()) return false;
+      if (this.clipboardHistory.length) this.insertLogic(this.clipboardHistory[0]);
+      return true;
+    },
+    pasteFromHistory(index) {
+      var text = this.clipboardHistory[index];
+      if (!this.loadClipboardHistory()) return false;
+      if (typeof text !== 'string' || this.clipboardHistory.indexOf(text) < 0) return false;
+      this.insertLogic(text); return true;
+    },
+    removeClipItem(index) {
+      var text = this.clipboardHistory[index];
+      return typeof text === 'string' && this.applyClipboardOperation('remove', text);
+    },
+    clearClipboardHistory() { return this.applyClipboardOperation('clear'); },
     clipPreview(text) {
       if (!text) return ''; var preview = text.replace(/\n/g, '↵'); 
       if (preview.length > 60) return preview.substring(0, 60) + '...'; return preview;
@@ -2837,9 +2855,9 @@ export default {
       switch(item.action) {
         case 'select': this.toggleSelectionMode(); break;
         case 'copy': 
-          if (this.selectionActive) { var r = this.selectionRange; if(r[0]!==r[1]) { this.clipboard = this.content.substring(r[0], r[1]); this.addToClipboardHistory(this.clipboard); } } 
-          else { this.clipboard = this.content; this.addToClipboardHistory(this.clipboard); } break;
-        case 'paste': if (this.clipboardHistory.length > 0) { this.insertLogic(this.clipboardHistory[0]); } else if (this.clipboard) { this.insertLogic(this.clipboard); } break;
+          if (this.selectionActive) { var r = this.selectionRange; if(r[0]!==r[1]) { this.addToClipboardHistory(this.content.substring(r[0], r[1])); } } 
+          else { this.addToClipboardHistory(this.content); } break;
+        case 'paste': this.pasteLatestClipboard(); break;
         case 'clear': 
           if (item.label === 'Clear') {
             item.label = '确认清空';

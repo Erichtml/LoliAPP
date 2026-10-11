@@ -1,5 +1,7 @@
 # LoliAPP
 
+> 1.17.04：原剪切板旧历史自动迁移，可与云浏览器共享剪切板；修复历史覆盖与刷新。更新后正常退出重开。兼容边界与测试见 [发布说明](docs/releases/1.17.04.md)。
+
 词典笔（有道 YDPX7-6 / RK 平台）上的多功能小程序：计算器、Bilibili 客户端、键盘、
 QQ 机器人、音乐、阅读器等。基于 aiot/falcon（weex 风格 Vue 2）开发，原生能力通过
 QuickJS 桥接库 `libjsapi_bridge.so` 提供。
