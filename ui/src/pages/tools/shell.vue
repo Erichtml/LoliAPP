@@ -316,6 +316,9 @@
 </template>
 
 <script>
+// 剪切板历史刷新间隔：原生 read 是同步桥调用（开锁+读文件+解析+转 JS），
+// 每秒一次会让唯一 JS 线程持续有底噪；历史上同文件的 500ms 光标闪烁已因此加过护栏。
+const CLIPBOARD_REFRESH_MS = 5000;
 var _gm = null;
 function getGlobalModule() {
   if (_gm) return _gm;
@@ -537,7 +540,6 @@ TermBuffer.prototype._handleSGR = function (ps) {
     else if (p >= 100 && p <= 107) { this.attrBg = p - 100 + 8; }
   }
 };
-
 export default {
   name: 'shell',
   data() {
@@ -564,7 +566,10 @@ export default {
       clipboard: '',
       clipboardHistory: [],
       clipMaxHistory: 50,
+
       clipboardRefreshTimer: null,
+
+      clipboardHistoryFingerprint: null,
       userWordFreq: {},
       userWordDict: [],
       clearConfirmTimer: null,
@@ -1357,13 +1362,27 @@ export default {
     notifyClipboardError() {
       try { var modal = weex.requireModule('modal'); if (modal && modal.toast) modal.toast({ message: '剪切板操作失败，请稍后重试', duration: 2 }); } catch (e) {}
     },
+    // 指纹只描述「条数 + 每条长度」，避免每秒对最多 50 条各最长 16KB 的内容做全量 stringify。
+    clipboardFingerprintOf(arr) {
+      var list = Array.isArray(arr) ? arr : [];
+      var parts = [String(list.length)];
+      for (var i = 0; i < list.length; i++) {
+        parts.push(typeof list[i] === 'string' ? String(list[i].length) : 'x');
+      }
+      return parts.join(':');
+    },
+
     applyClipboardOperation(operation, text, quiet) {
       try {
         if (!this.Dbase || typeof this.Dbase.clipboard !== 'function') throw new Error('Clipboard bridge unavailable');
         var arr = text === undefined ? this.Dbase.clipboard(operation) : this.Dbase.clipboard(operation, text);
         if (!Array.isArray(arr)) throw new Error('Invalid clipboard response');
         arr = arr.slice(0, this.clipMaxHistory);
-        if (JSON.stringify(arr) !== JSON.stringify(this.clipboardHistory)) this.clipboardHistory = arr;
+        var fingerprint = this.clipboardFingerprintOf(arr);
+      if (fingerprint !== this.clipboardHistoryFingerprint) {
+        this.clipboardHistoryFingerprint = fingerprint;
+        this.clipboardHistory = arr;
+      }
         this.clipboard = arr.length ? arr[0] : '';
         return true;
       } catch (e) { if (!quiet) this.notifyClipboardError(); return false; }
@@ -1373,7 +1392,7 @@ export default {
       this.stopClipboardRefresh();
       this.loadClipboardHistory(true);
       var self = this;
-      this.clipboardRefreshTimer = setInterval(function () { self.loadClipboardHistory(true); }, 1000);
+      this.clipboardRefreshTimer = setInterval(function () { self.loadClipboardHistory(true); }, CLIPBOARD_REFRESH_MS);
     },
     stopClipboardRefresh() {
       if (this.clipboardRefreshTimer !== null) clearInterval(this.clipboardRefreshTimer);

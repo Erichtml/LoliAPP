@@ -111,3 +111,47 @@ export function createMessageWindow(options) {
     destroy() { messages = []; heights.clear(); anchor = null; shouldFollowBottom = false; },
   };
 }
+
+// ---------------------------------------------------------------------------
+// 快照内容指纹与复用（QQ 页卡顿修复）
+//
+// 背景：displayedMessages / messageWindowTopSpacer / messageWindowBottomSpacer 三个
+// computed 都走 _ensureMessageWindow()，而它在 computed 求值期间把新快照写进响应式字段
+// messageWindowSnapshot。模板消息区每行还会调 isMessageGroupContinuation 7 次，
+// 于是渲染期反复触碰这三个 computed，形成「渲染 -> 写响应式 -> 再渲染」的持续开销。
+//
+// 原来的 _updateMessageWindowSnapshot 想做去重，但它的比较键不含 visibleMessages，
+// 窗口内容换了而 start/end/spacer 不变时会返回上一批消息（新消息不显示），
+// 所以从未被接线。这里补上含消息身份的比较，纯逻辑、可在设备外单测。
+//
+// 用「首条 key + 末条 key + 条数」代表窗口内容身份：聊天窗口是顺序追加/整页替换，
+// 首尾相同且条数相同即视为同一批渲染内容；不做逐条字符串比较，避免每次求值都全量序列化。
+export function messageWindowSnapshotKey(snapshot) {
+  const s = snapshot && typeof snapshot === 'object' ? snapshot : {};
+  const visible = Array.isArray(s.visibleMessages) ? s.visibleMessages : [];
+  const idOf = (m) => {
+    if (!m || typeof m !== 'object') return '';
+    if (m.key != null) return String(m.key);
+    if (m.msgId != null) return String(m.msgId);
+    if (m.localId != null) return String(m.localId);
+    return '';
+  };
+  return [
+    Number(s.startIndex) || 0,
+    Number(s.endIndex) || 0,
+    Number(s.logicalCount) || 0,
+    Number(s.topSpacerHeight) || 0,
+    Number(s.bottomSpacerHeight) || 0,
+    s.shouldFollowBottom === true ? 1 : 0,
+    visible.length,
+    idOf(visible[0]),
+    idOf(visible[visible.length - 1]),
+  ].join('|');
+}
+
+// 内容没变就返回旧对象（调用方据此决定是否写响应式字段）；变了返回新对象。
+export function reuseMessageWindowSnapshot(previous, next) {
+  if (!next) return previous || null;
+  if (!previous) return next;
+  return messageWindowSnapshotKey(previous) === messageWindowSnapshotKey(next) ? previous : next;
+}

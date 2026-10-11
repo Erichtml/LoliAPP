@@ -78,7 +78,7 @@ import {
   unreadTargetBeforeWindow,
 } from './qq-unread.js';
 import { cachedReplyParts, cachedBodyParts } from './qq-parts.js';
-import { createMessageWindow } from './qq-message-window.js';
+import { createMessageWindow, reuseMessageWindowSnapshot } from './qq-message-window.js';
 import { createStartupTimeline } from './qq-startup.js';
 
 // Native adapter is owned by the main thread; no legacy or unscoped fallback.
@@ -1240,17 +1240,6 @@ export const qqbotMixin = {
       return String(chat.type || '') + ':' + String(chat.id || '') + ':' + String(list.length) + ':' + String(this.displayCount) + ':' + key(first) + ':' + key(last);
     },
 
-    _updateMessageWindowSnapshot: function (snapshot) {
-      var prev = this.messageWindowSnapshot || {};
-      if (!snapshot) return prev;
-      if (prev.startIndex === snapshot.startIndex && prev.endIndex === snapshot.endIndex
-        && prev.logicalCount === snapshot.logicalCount
-        && prev.topSpacerHeight === snapshot.topSpacerHeight
-        && prev.bottomSpacerHeight === snapshot.bottomSpacerHeight
-        && prev.shouldFollowBottom === snapshot.shouldFollowBottom) return prev;
-      this.messageWindowSnapshot = snapshot;
-      return snapshot;
-    },
 
     _ensureMessageWindow: function () {
       var signature = this._messageWindowSourceSignature();
@@ -1271,7 +1260,11 @@ export const qqbotMixin = {
         this._messagePageStart = start;
         this._messageWindow = createMessageWindow({ messages: logical, maxRendered: 30, estimatedRowHeight: 64, renderSmallWindow: true });
         this._messageWindowSignature = signature;
-        this.messageWindowSnapshot = this._messageWindow.getSnapshot();
+        // 内容没变时复用旧快照对象：这个函数会在 computed 求值期间被调用，
+        // 无条件写响应式字段会让渲染期反复触发重渲染（QQ 页持续卡顿的主因之一）。
+        var nextSnapshot = this._messageWindow.getSnapshot();
+        var keptSnapshot = reuseMessageWindowSnapshot(this.messageWindowSnapshot, nextSnapshot);
+        if (keptSnapshot !== this.messageWindowSnapshot) this.messageWindowSnapshot = keptSnapshot;
       }
       return this.messageWindowSnapshot || this._messageWindow.getSnapshot();
     },
