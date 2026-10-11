@@ -254,6 +254,6 @@ cmake --build jsapi/build_legacy_toolchain -j4
 
 上述 `/path/to` 为配置占位符，不是随仓库提供的目录。发布前须核验AArch64与最高GLIBC_2.17依赖，并保持原生QQ清理接口及HttpServer/createRequestId能力。
 
-## 统一 API 网关（1.17.02）
+## 统一 API 网关（1.17.03）
 
-网易云、QQ音乐、番茄、B站、Chaty与第三方账号认证经自有可在线换源网关；漫画暂缓，QQ不转发。网关管理位于luoli:10003/admin，反馈管理移至luoli:10002/admin，原10003反馈设备/支付路径兼容。服务器样例验证与X7覆盖安装通过，1.17.02发布；真实账号和完整笔端业务尚待验收，服务器强制更新已关闭。部署源码与安全边界见 [services/api-gateway/README.md](services/api-gateway/README.md)，更新说明见 [docs/releases/1.17.02.md](docs/releases/1.17.02.md)。
+网易云、QQ音乐、番茄、B站、Chaty与第三方账号认证经自有可在线换源网关；漫画暂缓，QQ不转发。网关管理位于luoli:10003/admin，反馈管理移至luoli:10002/admin，原10003反馈设备/支付路径兼容。服务器样例验证与X7覆盖安装通过，1.17.03发布；真实账号和完整笔端业务尚待验收，服务器强制更新已关闭。部署源码与安全边界见 [services/api-gateway/README.md](services/api-gateway/README.md)，更新说明见 [docs/releases/1.17.03.md](docs/releases/1.17.03.md)。

@@ -466,7 +466,7 @@
     </div>
 
     <!-- 个人主页（覆盖列表与消息区）：左侧选项，右侧内容 -->
-      <modal v-if="gatewayWarningVisible" :floating="true" :focusable="true" :cancelable="true" :touch-through="false" @dismiss="closeGatewayWarning">
+      <modal v-if="gatewayWarningVisible" style="position: absolute; top: 0; left: 0; right: 0; bottom: 0; width: 100%; height: 100%; justify-content: center; align-items: center; background-color: rgba(0, 0, 0, 0.45);" :floating="true" :focusable="true" :cancelable="true" :touch-through="false" @dismiss="closeGatewayWarning">
       <div style="width: 460px; padding: 22px; background-color: #20202a; border-radius: 18px;">
         <text style="font-size: 22px; color: #ffffff; margin-bottom: 12px;">版本过低</text>
         <text style="font-size: 15px; color: #c9c5d5; margin-bottom: 18px;">{{ gatewayLatestVersion ? '请更新至 ' + gatewayLatestVersion + ' 后再使用此功能' : '请更新计算器后再使用此功能' }}</text>
