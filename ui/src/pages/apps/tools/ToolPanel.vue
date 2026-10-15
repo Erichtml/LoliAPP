@@ -26,6 +26,15 @@
             <div :class="['switch-thumb', isResourceBalanced ? 'thumb-on' : 'thumb-off']"></div>
           </div>
         </div>
+
+        <!-- 蓝牙/设备已是顶部独立标签页；开发者选项深链进软件设置的开发者子页 -->
+        <div class="tool-card" v-if="developerUnlocked" @click="openDeviceSettings(1)">
+          <div class="tool-info">
+            <text class="tool-name">开发者选项</text>
+            <text class="tool-desc">底层驱动与调试</text>
+          </div>
+          <text class="tool-arrow">›</text>
+        </div>
       </scroller>
     </div>
   </div>
@@ -57,7 +66,8 @@ export default {
       isResourceBalanced: false,
       isApplying: false,
       miniappPids: [],
-      originalNiceByPid: {}
+      originalNiceByPid: {},
+      developerUnlocked: false
     };
   },
   computed: {
@@ -99,7 +109,21 @@ export default {
       if (!M && typeof bridge !== 'undefined') M = bridge;
       if (M) {
         this.shell = M.Shell || (M.default && M.default.Shell);
+        var dbase = M.Datas || M.Dbase || (M.default && (M.default.Datas || M.default.Dbase));
+        if (dbase) {
+          try {
+            var cfg = dbase.read('sys_adaptation_configs');
+            this.developerUnlocked = !!(cfg && cfg.developerPageUnlocked);
+          } catch (e) {}
+        }
       }
+    },
+    openDeviceSettings: function(nav) {
+      try {
+        if (typeof $falcon !== 'undefined' && $falcon.navTo) {
+          $falcon.navTo('tools_settings', { nav: nav });
+        }
+      } catch (e) {}
     },
     execCmd: function(cmd) {
       if (!this.shell || !this.shell.exec) return '';
@@ -292,8 +316,7 @@ export default {
   padding: 20px;
   margin-bottom: 12px;
   border-radius: 20px; /* Android 15 Large Rounded Corners */
-  transition-property: background-color;
-  transition-duration: 200ms;
+  /* ★ :active 设过的背景不进 transition：伪类回滚+同帧重渲染=样式卡死（MemoPanel 同根因） */
 }
 
 .tool-card:active {
@@ -317,6 +340,12 @@ export default {
   color: #8E9099; /* On Surface Variant */
   font-size: 13px;
   line-height: 18px;
+}
+
+.tool-arrow {
+  color: #8E9099;
+  font-size: 22px;
+  margin-left: 8px;
 }
 
 /* Android 15 Style Switch */

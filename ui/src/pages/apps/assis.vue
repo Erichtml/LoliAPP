@@ -16,125 +16,210 @@
           <div class="side-tool-btn side-tool-btn-new" @click="createNewChat()">
             <image class="side-tool-icon" :src="require('../../res/assis/new_chat.png')" resize="contain"></image>
           </div>
-          <div class="side-tool-btn side-tool-btn-search" @click="openSearch">
-            <text class="side-tool-btn-t" style="color: #80d8ff; font-weight: bold;">搜</text>
-          </div>
         </div>
         <div class="chat-content">
           <div class="chat-main">
             <scroller class="msg-scroll" ref="msgScroll">
               <div v-if="messages.length === 0" class="welcome">
-                <text class="welcome-t1">千问助学</text>
-                <text class="welcome-t2">拍照答题、梳理知识点，帮你更高效地学习。</text>
+                <div class="welcome-hero">
+                  <text class="welcome-glyph">●</text>
+                  <text class="welcome-t1">千问助学</text>
+                  <text class="welcome-t2">拍照答题、梳理知识点，帮你更高效地学习</text>
+                </div>
                 <div class="quick-row">
-                  <div class="quick-btn" @click="openGallery">
-                    <text class="quick-t">拍照答题</text>
+                  <div class="quick-card" @click="openGallery">
+                    <text class="quick-card-t">拍照答题</text>
+                    <text class="quick-card-d">拍题上传，秒出解析</text>
                   </div>
-                  <div class="quick-btn" @click="startReview">
-                    <text class="quick-t">带我复习</text>
+                  <div class="quick-card" @click="startReview">
+                    <text class="quick-card-t">带我复习</text>
+                    <text class="quick-card-d">梳理知识，查漏补缺</text>
                   </div>
                 </div>
               </div>
 
               <div class="msg-list">
-                <div v-for="(msg, mi) in messages" :key="getMessageNodeKey(msg, mi)"
-                     :ref="'msgNode'+mi"
-                     :class="['msg-row', msg.role === 'user' ? 'msg-row-r' : 'msg-row-l']">
-                    <div :class="['msg-bbl', msg.role === 'user' ? 'bbl-u' : 'bbl-a']"
-                         @click="onMsgTap(mi)">
-                    <div v-if="msg.reasoning" class="msg-think">
-                      <template v-if="reasoningDisplayEnabled">
-                        <text class="msg-think-label">思考</text>
-                        <div class="msg-think-body">
-                          <text class="msg-think-t">{{ getShortReasoning(msg.reasoning) }}</text>
-                        </div>
-                      </template>
-                      <template v-else>
-                        <div class="msg-think-body">
-                          <text class="msg-think-summary">{{ getReasoningSummary(msg, mi) }}</text>
-                        </div>
-                      </template>
-                    </div>
-                    <div class="msg-content">
+                <div v-if="visibleStart > 0" class="load-earlier" @click="loadEarlier">
+                  <text class="load-earlier-t">显示更早的 {{ loadEarlierCount }} 条（上面还有 {{ visibleStart }} 条）</text>
+                </div>
+                <div v-for="(msg, mi) in visibleMessages" :key="getMessageNodeKey(msg, absIdx(mi))"
+                     :ref="'msgNode' + absIdx(mi)" class="msg-node">
+
+                  <!-- 用户：右侧气泡 -->
+                  <div v-if="msg.role === 'user'" class="u-row">
+                    <div :class="['u-bbl', selectedMsgIndex === absIdx(mi) ? 'u-sel' : '']"
+                         @click="onMsgTap(absIdx(mi))">
                       <template v-for="(block, bi) in getParsedMessageBlocks(msg)">
                         <div v-if="block.type === 'line'" :key="'bl'+bi"
                              :style="block.indent ? 'padding-left: ' + (block.indent * 16) + 'px;' : ''"
-                             :class="['msg-line', 'msg-line-' + block.variant, block.role === 'user' ? 'msg-line-u' : 'msg-line-a']">
+                             :class="['msg-line', 'msg-line-' + block.variant, 'msg-line-u']">
                           <text v-if="block.prefix"
-                                :class="['msg-prefix', 'msg-variant-' + block.variant, block.role === 'user' ? 'txt-u' : 'txt-a']">{{ block.prefix }}</text>
-              <template v-for="(seg, si) in block.segments">
-                <text v-if="seg.type === 'text'"
-                      :key="'sgt'+bi+'-'+si"
-                      :class="['msg-seg', 'msg-seg-text', 'msg-variant-' + block.variant, block.role === 'user' ? 'txt-u' : 'txt-a']">{{ seg.text }}</text>
-                <text v-else-if="seg.type === 'bold'"
-                      :key="'sgb'+bi+'-'+si"
-                      :class="['msg-seg', 'msg-seg-bold', 'msg-variant-' + block.variant]">{{ seg.text }}</text>
-                <text v-else-if="seg.type === 'bold_italic'"
-                      :key="'sgbi'+bi+'-'+si"
-                      :class="['msg-seg', 'msg-seg-bold-italic', 'msg-variant-' + block.variant]">{{ seg.text }}</text>
-                <text v-else-if="seg.type === 'italic'"
-                      :key="'sgi'+bi+'-'+si"
-                      :class="['msg-seg', 'msg-seg-italic', 'msg-variant-' + block.variant, block.role === 'user' ? 'txt-u' : 'txt-a']">{{ seg.text }}</text>
-                <text v-else-if="seg.type === 'strike'"
-                      :key="'sgs'+bi+'-'+si"
-                      :class="['msg-seg', 'msg-seg-strike', 'msg-variant-' + block.variant, block.role === 'user' ? 'txt-u' : 'txt-a']">{{ seg.text }}</text>
-                <text v-else-if="seg.type === 'mark'"
-                      :key="'sgm'+bi+'-'+si"
-                      :class="['msg-seg', 'msg-seg-mark', 'msg-variant-' + block.variant, block.role === 'user' ? 'msg-seg-mark-u' : 'msg-seg-mark-a']">{{ seg.text }}</text>
-                <text v-else-if="seg.type === 'link'"
-                      :key="'sgl'+bi+'-'+si"
-                      :class="['msg-seg', 'msg-seg-link', 'msg-variant-' + block.variant]"
-                      @click.stop="openLink(seg.url)">{{ seg.text }}</text>
-                <text v-else-if="seg.type === 'code'"
-                      :key="'sgc'+bi+'-'+si"
-                      :class="['msg-seg', 'msg-seg-code', 'msg-variant-' + block.variant, block.role === 'user' ? 'msg-seg-code-u' : 'msg-seg-code-a']">{{ seg.text }}</text>
-                <div v-else-if="seg.type === 'latex'"
-                     :key="'sgx'+bi+'-'+si+'-'+getLatexRenderKey(seg.value, seg.display)"
-                     :class="['msg-latex-wrap', seg.display === 'block' ? 'msg-latex-block' : 'msg-latex-inline']">
-                  <latex class="msg-latex"
-                         :key="getLatexRenderKey(seg.value, seg.display)"
-                         :style="'font-size: ' + (seg.display === 'block' ? '24px' : '19.2px') + '; color: ' + (block.role === 'user' ? '#e2e4e9' : '#c0c4d6') + ';'"
-                         :value="seg.value"></latex>
-                </div>
-                <image v-else-if="seg.type === 'image_url'"
-                       :key="'sgiu'+bi+'-'+si"
-                       class="msg-img"
-                       :src="seg.url"></image>
-              </template>
+                                :class="['msg-prefix', 'msg-variant-' + block.variant, 'txt-u']">{{ block.prefix }}</text>
+                          <template v-for="(seg, si) in block.segments">
+                            <text v-if="seg.type === 'text'"
+                                  :key="'sgt'+bi+'-'+si"
+                                  :class="['msg-seg', 'msg-seg-text', 'msg-variant-' + block.variant, 'txt-u']">{{ seg.text }}</text>
+                            <text v-else-if="seg.type === 'bold'"
+                                  :key="'sgb'+bi+'-'+si"
+                                  :class="['msg-seg', 'msg-seg-bold', 'msg-variant-' + block.variant]">{{ seg.text }}</text>
+                            <text v-else-if="seg.type === 'bold_italic'"
+                                  :key="'sgbi'+bi+'-'+si"
+                                  :class="['msg-seg', 'msg-seg-bold-italic', 'msg-variant-' + block.variant]">{{ seg.text }}</text>
+                            <text v-else-if="seg.type === 'italic'"
+                                  :key="'sgi'+bi+'-'+si"
+                                  :class="['msg-seg', 'msg-seg-italic', 'msg-variant-' + block.variant, 'txt-u']">{{ seg.text }}</text>
+                            <text v-else-if="seg.type === 'strike'"
+                                  :key="'sgs'+bi+'-'+si"
+                                  :class="['msg-seg', 'msg-seg-strike', 'msg-variant-' + block.variant, 'txt-u']">{{ seg.text }}</text>
+                            <text v-else-if="seg.type === 'mark'"
+                                  :key="'sgm'+bi+'-'+si"
+                                  :class="['msg-seg', 'msg-seg-mark', 'msg-variant-' + block.variant, 'msg-seg-mark-u']">{{ seg.text }}</text>
+                            <text v-else-if="seg.type === 'link'"
+                                  :key="'sgl'+bi+'-'+si"
+                                  :class="['msg-seg', 'msg-seg-link', 'msg-variant-' + block.variant]"
+                                  @click.stop="openLink(seg.url)">{{ seg.text }}</text>
+                            <text v-else-if="seg.type === 'code'"
+                                  :key="'sgc'+bi+'-'+si"
+                                  :class="['msg-seg', 'msg-seg-code', 'msg-variant-' + block.variant, 'msg-seg-code-u']">{{ seg.text }}</text>
+                            <div v-else-if="seg.type === 'latex'"
+                                 :key="'sgx'+bi+'-'+si+'-'+getLatexRenderKey(seg.value, seg.display)"
+                                 :class="['msg-latex-wrap', seg.display === 'block' ? 'msg-latex-block' : 'msg-latex-inline']">
+                              <latex class="msg-latex"
+                                     :key="getLatexRenderKey(seg.value, seg.display)"
+                                     :style="'font-size: ' + (seg.display === 'block' ? '24px' : '19.2px') + '; color: #e2e4e9;'"
+                                     :value="seg.value"></latex>
+                            </div>
+                            <image v-else-if="seg.type === 'image_url'"
+                                   :key="'sgiu'+bi+'-'+si"
+                                   class="msg-img"
+                                   :src="seg.url"></image>
+                          </template>
                         </div>
                         <div v-else-if="block.type === 'hr'" :key="'bh'+bi" class="msg-hr"></div>
-                        <div v-else-if="block.type === 'code'" :key="'bc'+bi" class="msg-code-block">
-                          <text :class="['msg-code-text', block.role === 'user' ? 'msg-code-text-u' : 'msg-code-text-a']">{{ block.text }}</text>
+                        <div v-else-if="block.type === 'code'" :key="'bc'+bi" class="code-card">
+                          <text class="code-txt code-txt-u">{{ block.text }}</text>
                         </div>
                         <div v-else-if="block.type === 'latex_block'" :key="'bx'+bi+'-'+getLatexRenderKey(block.value, 'block')" class="msg-latex-wrap msg-latex-block">
                           <latex class="msg-latex"
                                  :key="getLatexRenderKey(block.value, 'block')"
-                                 :style="'font-size: 24px; color: ' + (block.role === 'user' ? '#e2e4e9' : '#c0c4d6') + ';'"
+                                 style="font-size: 24px; color: #e2e4e9;"
                                  :value="block.value"></latex>
-                        </div>
-                        <div v-else-if="block.type === 'mcq'" :key="'bmc'+bi" class="msg-mcq">
-                          <text class="msg-mcq-q">{{ block.question }}</text>
-                          <div class="msg-mcq-opts">
-                            <div v-for="(opt, oi) in block.options" :key="'opt'+oi" class="msg-mcq-opt" @click="quickSend(opt.label + '. ' + opt.text)">
-                              <div class="msg-mcq-opt-label-wrap">
-                                <text class="msg-mcq-opt-label">{{ opt.label }}</text>
-                              </div>
-                              <text class="msg-mcq-opt-text">{{ opt.text }}</text>
-                            </div>
-                          </div>
-                        </div>
-                        <div v-else-if="block.type === 'suggest'" :key="'bsg'+bi" class="msg-suggests">
-                          <div v-for="(sug, sui) in block.suggests" :key="'sug'+sui" class="msg-suggest-btn" @click="quickSend(sug)">
-                            <text class="msg-suggest-t">{{ sug }}</text>
-                          </div>
                         </div>
                         <div v-else-if="block.type === 'spacer'" :key="'bs'+bi" class="msg-block-spacer"></div>
                       </template>
                     </div>
                   </div>
+
+                  <!-- 工具结果：不再展示（内容照常进模型上下文；AI 块上仍留 tool_calls 调用行） -->
+                  <div v-else-if="msg.role === 'tool'" class="tool-hidden"></div>
+
+                  <!-- AI：整块无气泡（头部行 + 思考 + 正文 + 工具调用行） -->
+                  <div v-else
+                       :class="['ai-block', selectedMsgIndex === absIdx(mi) ? 'ai-sel' : '']"
+                       @click="onMsgTap(absIdx(mi))">
+                    <div class="ai-head">
+                      <text class="ai-glyph">●</text>
+                      <text class="ai-name">千问</text>
+                      <text class="ai-state" v-if="isStreamingMsg(absIdx(mi))">生成中</text>
+                    </div>
+                    <div v-if="msg.reasoning" class="ai-think">
+                      <template v-if="reasoningDisplayEnabled">
+                        <text class="ai-think-label">思考</text>
+                        <text class="ai-think-t">{{ getShortReasoningOf(msg) }}</text>
+                      </template>
+                      <template v-else>
+                        <text class="ai-think-summary">{{ getReasoningSummary(msg, absIdx(mi)) }}</text>
+                      </template>
+                    </div>
+                    <div class="ai-body">
+                      <template v-for="(block, bi) in getParsedMessageBlocks(msg)">
+                        <div v-if="block.type === 'line'" :key="'bl'+bi"
+                             :style="block.indent ? 'padding-left: ' + (block.indent * 16) + 'px;' : ''"
+                             :class="['msg-line', 'msg-line-' + block.variant, 'msg-line-a']">
+                          <text v-if="block.prefix"
+                                :class="['msg-prefix', 'msg-variant-' + block.variant, 'txt-a']">{{ block.prefix }}</text>
+                          <template v-for="(seg, si) in block.segments">
+                            <text v-if="seg.type === 'text'"
+                                  :key="'sgt'+bi+'-'+si"
+                                  :class="['msg-seg', 'msg-seg-text', 'msg-variant-' + block.variant, 'txt-a', 'msg-seg-a']">{{ seg.text }}</text>
+                            <text v-else-if="seg.type === 'bold'"
+                                  :key="'sgb'+bi+'-'+si"
+                                  :class="['msg-seg', 'msg-seg-bold', 'msg-variant-' + block.variant, 'msg-seg-a']">{{ seg.text }}</text>
+                            <text v-else-if="seg.type === 'bold_italic'"
+                                  :key="'sgbi'+bi+'-'+si"
+                                  :class="['msg-seg', 'msg-seg-bold-italic', 'msg-variant-' + block.variant, 'msg-seg-a']">{{ seg.text }}</text>
+                            <text v-else-if="seg.type === 'italic'"
+                                  :key="'sgi'+bi+'-'+si"
+                                  :class="['msg-seg', 'msg-seg-italic', 'msg-variant-' + block.variant, 'txt-a', 'msg-seg-a']">{{ seg.text }}</text>
+                            <text v-else-if="seg.type === 'strike'"
+                                  :key="'sgs'+bi+'-'+si"
+                                  :class="['msg-seg', 'msg-seg-strike', 'msg-variant-' + block.variant, 'txt-a', 'msg-seg-a']">{{ seg.text }}</text>
+                            <text v-else-if="seg.type === 'mark'"
+                                  :key="'sgm'+bi+'-'+si"
+                                  :class="['msg-seg', 'msg-seg-mark', 'msg-variant-' + block.variant, 'msg-seg-mark-a', 'msg-seg-a']">{{ seg.text }}</text>
+                            <text v-else-if="seg.type === 'link'"
+                                  :key="'sgl'+bi+'-'+si"
+                                  :class="['msg-seg', 'msg-seg-link', 'msg-variant-' + block.variant, 'msg-seg-a']"
+                                  @click.stop="openLink(seg.url)">{{ seg.text }}</text>
+                            <text v-else-if="seg.type === 'code'"
+                                  :key="'sgc'+bi+'-'+si"
+                                  :class="['msg-seg', 'msg-seg-code', 'msg-variant-' + block.variant, 'msg-seg-code-a', 'msg-seg-a']">{{ seg.text }}</text>
+                            <div v-else-if="seg.type === 'latex'"
+                                 :key="'sgx'+bi+'-'+si+'-'+getLatexRenderKey(seg.value, seg.display)"
+                                 :class="['msg-latex-wrap', seg.display === 'block' ? 'msg-latex-block' : 'msg-latex-inline']">
+                              <latex class="msg-latex"
+                                     :key="getLatexRenderKey(seg.value, seg.display)"
+                                     :style="'font-size: ' + (seg.display === 'block' ? '24px' : '19.2px') + '; color: #c0c4d6;'"
+                                     :value="seg.value"></latex>
+                            </div>
+                            <image v-else-if="seg.type === 'image_url'"
+                                   :key="'sgiu'+bi+'-'+si"
+                                   class="msg-img"
+                                   :src="seg.url"></image>
+                          </template>
+                        </div>
+                        <div v-else-if="block.type === 'hr'" :key="'bh'+bi" class="msg-hr"></div>
+                        <div v-else-if="block.type === 'code'" :key="'bc'+bi" class="code-card">
+                          <text class="code-txt code-txt-a">{{ block.text }}</text>
+                        </div>
+                        <div v-else-if="block.type === 'latex_block'" :key="'bx'+bi+'-'+getLatexRenderKey(block.value, 'block')" class="msg-latex-wrap msg-latex-block">
+                          <latex class="msg-latex"
+                                 :key="getLatexRenderKey(block.value, 'block')"
+                                 style="font-size: 24px; color: #c0c4d6;"
+                                 :value="block.value"></latex>
+                        </div>
+                        <div v-else-if="block.type === 'mcq'" :key="'bmc'+bi" class="mcq-card">
+                          <div class="mcq-head">
+                            <text class="mcq-tag">选择题</text>
+                          </div>
+                          <text class="mcq-q">{{ block.question }}</text>
+                          <div class="mcq-opts">
+                            <div v-for="(opt, oi) in block.options" :key="'opt'+oi" class="mcq-opt" @click.stop="quickSend(opt.label + '. ' + opt.text)">
+                              <div class="mcq-opt-label-wrap">
+                                <text class="mcq-opt-label">{{ opt.label }}</text>
+                              </div>
+                              <text class="mcq-opt-text">{{ opt.text }}</text>
+                            </div>
+                          </div>
+                        </div>
+                        <div v-else-if="block.type === 'suggest'" :key="'bsg'+bi" class="sg-row">
+                          <div v-for="(sug, sui) in block.suggests" :key="'sug'+sui" class="sg-chip" @click.stop="quickSend(sug)">
+                            <text class="sg-t">{{ sug }}</text>
+                          </div>
+                        </div>
+                        <div v-else-if="block.type === 'spacer'" :key="'bs'+bi" class="msg-block-spacer"></div>
+                      </template>
+                    </div>
+                    <div v-for="(tc, ti) in toolCallsOf(msg)" :key="'tc' + absIdx(mi) + '-' + ti" class="tool-row">
+                      <text class="tool-glyph">›</text>
+                      <text class="tool-line">{{ toolLineOf(tc) }}</text>
+                    </div>
+                  </div>
+
                 </div>
 
                 <div v-if="isLoading && !streamHasContent" class="typing-row">
+                  <text class="typing-glyph">●</text>
                   <text class="typing-t">正在整理知识点...</text>
                 </div>
               </div>
@@ -181,10 +266,15 @@
               </div>
             </div>
           </div>
-          <!-- 收纳后的悬浮球 -->
-          <div class="input-ball" v-if="inputBarCollapsed" @click="expandInputBar">
-            <text class="input-ball-t">✎</text>
-            <div class="input-ball-dot" v-if="isLoading"></div>
+          <!-- 收纳后的悬浮岛：球（展开输入栏）+ 置底按钮 -->
+          <div class="input-island" v-if="inputBarCollapsed">
+            <div class="input-ball" @click="expandInputBar">
+              <text class="input-ball-t">✎</text>
+              <div class="input-ball-dot" v-if="isLoading"></div>
+            </div>
+            <div class="input-ball input-ball-down" @click="jumpToLatest">
+              <text class="input-ball-t input-ball-down-t">↓</text>
+            </div>
           </div>
         </div>
       </div>
@@ -237,11 +327,11 @@
         <div class="ops-section" v-if="selectedMsgIndex === null">
           <text class="ops-sec-title">记忆锚点</text>
           <scroller class="nav-scroll">
-            <div v-for="(msg, ni) in messages" :key="'nav-'+ni"
-                 :class="['nav-item', selectedMsgIndex === ni ? 'nav-active' : '']"
-                 @click="scrollToMsg(ni)">
-              <div :class="['nav-dot', msg.role === 'user' ? 'nav-dot-u' : 'nav-dot-a']"></div>
-              <text class="nav-text">{{ getDisplayText(msg).slice(0, 15) || '...' }}</text>
+            <div v-for="nv in navItems" :key="'nav-'+nv.absIdx"
+                 :class="['nav-item', selectedMsgIndex === nv.absIdx ? 'nav-active' : '']"
+                 @click="scrollToMsg(nv.absIdx)">
+              <div :class="['nav-dot', nv.msg.role === 'user' ? 'nav-dot-u' : 'nav-dot-a']"></div>
+              <text class="nav-text">{{ getDisplayText(nv.msg).slice(0, 15) || '...' }}</text>
             </div>
           </scroller>
         </div>
@@ -249,7 +339,7 @@
         <div class="ops-section" v-if="selectedMsgIndex !== null && messages[selectedMsgIndex]">
           <text class="ops-sec-title">节点操作 #{{ selectedMsgIndex }}</text>
           <div class="ops-sel-preview">
-            <text class="ops-sel-role">{{ messages[selectedMsgIndex].role === 'user' ? '你' : 'AI' }}</text>
+            <text class="ops-sel-role">{{ opsRoleText(messages[selectedMsgIndex]) }}</text>
             <text class="ops-sel-text">{{ getDisplayText(messages[selectedMsgIndex]).slice(0, 40) }}...</text>
           </div>
           <div class="ops-action-btns">
@@ -274,7 +364,7 @@
       </scroller>
 
       <div class="ops-bottom">
-        <div class="ops-bbtn" @click="scrollToBottom" v-if="selectedMsgIndex === null">
+        <div class="ops-bbtn" @click="jumpToLatest" v-if="selectedMsgIndex === null">
           <text class="ops-bbtn-t">跃迁至最新</text>
         </div>
       </div>
@@ -301,6 +391,15 @@
             </div>
             <div class="settings-value-chip">
               <text class="settings-value-chip-t">{{ cotRetention }}</text>
+            </div>
+          </div>
+          <div class="settings-item" @click="openKeyboard('toolRounds')">
+            <div class="settings-item-copy">
+              <text class="settings-item-title">工具调用轮数上限</text>
+              <text class="settings-item-desc">单次回答最多执行几轮终端命令（1-50）</text>
+            </div>
+            <div class="settings-value-chip">
+              <text class="settings-value-chip-t">{{ toolMaxRounds }}</text>
             </div>
           </div>
           <div class="settings-item" @click="toggleReasoningDisplay">
@@ -376,12 +475,13 @@
         </scroller>
       </div>
     </div>
+  </div>
 </template>
 
 <script>
 import { openKeyboard, API_BASE_URL } from '../../res/base.js';
 import { clearDesktopActivity, markDesktopActivity } from '../../res/activity-status.js';
-import { aiAssisMixin, aiAssisEditMessage, aiAssisDeleteMessage, aiAssisSetThinkingEnabled, aiAssisSetThinkingLevel, aiAssisSetReasoningDisplayEnabled, aiAssisSetRetention, aiAssisSetMcd, aiAssisCreateChatWithMessages, aiAssisGetState, aiAssisGetRev, aiAssisGetChatRun } from '../../res/other.js';
+import { aiAssisMixin, aiAssisEditMessage, aiAssisDeleteMessage, aiAssisSetThinkingEnabled, aiAssisSetThinkingLevel, aiAssisSetReasoningDisplayEnabled, aiAssisSetRetention, aiAssisSetToolMaxRounds, aiAssisSetMcd, aiAssisCreateChatWithMessages, aiAssisGetState, aiAssisGetRev, aiAssisGetChatRun, aiAssisPeekChatRun } from '../../res/other.js';
 
 export default {
   mixins: [aiAssisMixin],
@@ -399,7 +499,7 @@ export default {
     return {
       storageKey: 'ai_assis_history',
       loginSessionKey: 'sys_login_session',
-      fixedApiBase: 'https://ai.loliyo.cc/v1',
+      fixedApiBase: 'https://ai.loliyc.com/v1',
       fixedSearchApiBase: 'https://api.loliyc.com',
       flashModel: 'qwen3.8-flash',
       bridge: null,
@@ -420,12 +520,13 @@ export default {
       chatCounter: 0,
       totalRetention: -1,
       cotRetention: -1,
+      toolMaxRounds: 12,
       thinkingEnabled: false,
       thinkingLevel: 'off',
       inputBarCollapsed: false,
       presets: [],
       currentPresetName: '',
-      apiBase: 'https://ai.loliyo.cc/v1',
+      apiBase: 'https://ai.loliyc.com/v1',
       apiKey: '',
       streamAssistantIndex: null,
       streamBuffer: '',
@@ -433,6 +534,11 @@ export default {
       aiBoundState: null,
       historyExpanded: false,
       opsExpanded: false,
+      // 渲染窗口：长会话只渲染最后 40 条，点「显示更早」逐步加宽
+      renderExtra: 0,
+      // 自动跟随底部：流式期间引擎每次动消息都拉状态，此标记决定要不要跟着滚
+      // （跳旧锚点/看更早=关；发消息/重试/置底=开）
+      followBottom: true,
       editingIndex: null,
       selectedMsgIndex: null,
       pendingOpenChatId: '',
@@ -486,12 +592,39 @@ export default {
         return !!((m.content && m.content.length > 0) || (m.reasoning && m.reasoning.length > 0));
       }
       return false;
+    },
+    // ===== 渲染窗口：Weex 无虚拟列表，几百条消息全铺=每次整页渲染上百 ms =====
+    visibleStart: function() {
+      var len = (this.messages || []).length;
+      var start = len - 40 - this.renderExtra;
+      return start > 0 ? start : 0;
+    },
+    visibleMessages: function() {
+      return (this.messages || []).slice(this.visibleStart);
+    },
+    loadEarlierCount: function() {
+      return this.visibleStart > 40 ? 40 : this.visibleStart;
+    },
+    navItems: function() {
+      var msgs = this.messages || [];
+      var cap = 60;
+      var start = msgs.length > cap ? msgs.length - cap : 0;
+      var arr = [];
+      // 工具结果已不渲染成节点，锚点里再列它=点了跳到隐形位置，跳过
+      for (var i = start; i < msgs.length; i++) {
+        if (msgs[i] && msgs[i].role === 'tool') continue;
+        arr.push({ msg: msgs[i], absIdx: i });
+      }
+      return arr;
     }
   },
 
   mounted: function() {
     var self = this;
     this.reasoningSummaryTimer = setInterval(function() {
+      // 只有生成中的 Thinking 计时行需要秒跳；空闲时写这个响应式字段
+      // = 每秒一次整页重渲染（页面开着就永久心跳），必须拦掉
+      if (!self.isLoading) return;
       self.reasoningSummaryNowSec = Math.floor(Date.now() / 1000);
     }, 1000);
     setTimeout(function() { self.initBridge(); }, 600);
@@ -562,15 +695,33 @@ export default {
     },
     getReasoningSummary: function(msg, index) {
       if (!msg || !msg.reasoning) return '';
-      var run = aiAssisGetChatRun(this.currentChatId);
+      // 轻量 run 读取（旧版这里每条消息每次渲染做一次 JSON 深拷贝）+ token 估算按消息记忆
+      var run = aiAssisPeekChatRun(this.currentChatId);
       var isStreamingCurrent = !!(run && run.running && index === this.messages.length - 1);
       var startAt = Number(msg._thinkingStartedAt || (isStreamingCurrent ? run.startedAt : 0) || 0);
       var endAt = Number(msg._thinkingEndedAt || 0);
       if (!endAt && isStreamingCurrent) endAt = this.reasoningSummaryNowSec;
       if (!endAt && startAt) endAt = startAt;
       var durationSec = startAt && endAt ? Math.max(0, endAt - startAt) : 0;
-      var tokenText = this.formatThinkingTokens(this.estimateReasoningTokens(msg.reasoning));
-      return 'Thinking · ' + this.formatThinkingDuration(durationSec) + ' · ' + tokenText;
+      var tok;
+      if (msg.__rsnTokRef === msg.reasoning) {
+        tok = msg.__rsnTok;
+      } else {
+        tok = this.estimateReasoningTokens(msg.reasoning);
+        msg.__rsnTokRef = msg.reasoning;
+        msg.__rsnTok = tok;
+      }
+      return 'Thinking · ' + this.formatThinkingDuration(durationSec) + ' · ' + this.formatThinkingTokens(tok);
+    },
+
+    // 思考摘要按消息记忆：整页每次重渲染都要 split 全文长思维链，这里只算一次
+    getShortReasoningOf: function(msg) {
+      if (!msg || !msg.reasoning) return '';
+      if (msg.__shortRsnRef === msg.reasoning) return msg.__shortRsn || '';
+      var v = this.getShortReasoning(msg.reasoning);
+      msg.__shortRsnRef = msg.reasoning;
+      msg.__shortRsn = v;
+      return v;
     },
 
     // ========== 初始化 ==========
@@ -632,6 +783,7 @@ export default {
       this.selectedMsgIndex = null;
       this.historyExpanded = false;
       this.opsExpanded = false;
+      this.followBottom = true;
       this.$nextTick(this.scrollToBottom);
       return true;
     },
@@ -640,6 +792,7 @@ export default {
       var s = aiAssisGetState();
       if (!s || typeof s !== 'object') return;
       this.aiAssisRev = aiAssisGetRev();
+      var prevCount = this.messages ? this.messages.length : 0;
 
       if (this.aiBoundState !== s) {
         this.aiBoundState = s;
@@ -653,6 +806,7 @@ export default {
       this.chatCounter = typeof s.chatCounter === 'number' ? s.chatCounter : 0;
       this.totalRetention = typeof s.totalRetention === 'number' ? s.totalRetention : -1;
       this.cotRetention = typeof s.cotRetention === 'number' ? s.cotRetention : -1;
+      this.toolMaxRounds = typeof s.toolMaxRounds === 'number' && s.toolMaxRounds >= 1 ? s.toolMaxRounds : 12;
       this.thinkingEnabled = !!s.thinkingEnabled;
       this.thinkingLevel = (typeof s.thinkingLevel === 'string' && ['off', 'low', 'medium', 'high'].indexOf(s.thinkingLevel) >= 0)
         ? s.thinkingLevel
@@ -671,6 +825,14 @@ export default {
       this.streamAssistantIndex = null;
       this.streamBuffer = '';
       this.streamStatus = 0;
+
+      // 自动跟随底部：流式/工具轮落消息时跟着滚（旧版只在发送瞬间滚一次，
+      // 生成过程长出来的一段永远在视口外）。用户跳去旧锚点即停跟随。
+      var nextCount = this.messages ? this.messages.length : 0;
+      if (this.followBottom && (this.isLoading || nextCount !== prevCount)) {
+        this.scrollToBottom();
+      }
+
       this.tryOpenPendingChat();
     },
 
@@ -763,6 +925,8 @@ export default {
         initText = String(self.totalRetention);
       } else if (mode === 'cotRetention') {
         initText = String(self.cotRetention);
+      } else if (mode === 'toolRounds') {
+        initText = String(self.toolMaxRounds);
       } else if (mode === 'mcdToken') {
         initText = self.mcdToken;
       } else {
@@ -785,6 +949,12 @@ export default {
         var val2 = parseInt(input.trim());
         if (!isNaN(val2)) {
           aiAssisSetRetention(self.totalRetention, val2);
+          self.pullAiAssisState();
+        }
+      } else if (mode === 'toolRounds') {
+        var val3 = parseInt(input.trim());
+        if (!isNaN(val3)) {
+          aiAssisSetToolMaxRounds(val3);
           self.pullAiAssisState();
         }
       } else if (mode === 'mcdToken') {
@@ -868,7 +1038,7 @@ export default {
       this.pendingImages.splice(index, 1);
     },
 
-    // ========== 娑堟伅鎿嶄綔 ==========
+    // ========== 消息操作 ==========
     onMsgTap: function(index) {
       this.selectedMsgIndex = (this.selectedMsgIndex === index) ? null : index;
       if (this.selectedMsgIndex !== null) {
@@ -910,6 +1080,7 @@ export default {
         return;
       }
       var index = this.editingIndex;
+      this.followBottom = true; // 改写重发=跟着新答案走（选中旧消息编辑时已把跟随关了）
       aiAssisEditMessage(this.currentChatId, index, newContent.trim());
       this.editingIndex = null;
       this.pullAiAssisState();
@@ -941,7 +1112,13 @@ export default {
           contentCopy = original.content;
         }
         if (typeof original.reasoning === 'string') reasoningCopy = original.reasoning;
-        forkedMessages.push({ role: original.role, content: contentCopy, reasoning: reasoningCopy });
+        var copy = { role: original.role, content: contentCopy, reasoning: reasoningCopy };
+        // 工具轮结构必须随分支走：assistant.tool_calls / tool.tool_call_id / 终端卡命令名。
+        // 丢了的话纯工具调用的 assistant 变空消息污染上下文，模型也不再延续调工具的模式
+        if (Array.isArray(original.tool_calls)) copy.tool_calls = JSON.parse(JSON.stringify(original.tool_calls));
+        if (original.tool_call_id) copy.tool_call_id = original.tool_call_id;
+        if (original._cmd) copy._cmd = original._cmd;
+        forkedMessages.push(copy);
       }
       if (forkedMessages.length === 0) return;
 
@@ -959,6 +1136,7 @@ export default {
       this.pullAiAssisState();
       this.selectedMsgIndex = null;
       this.pendingImages = [];
+      this.renderExtra = 0;
 
       this.scrollToBottom();
     },
@@ -973,6 +1151,7 @@ export default {
       this.editingIndex = null;
       this.historyExpanded = false;
       this.opsExpanded = false;
+      this.renderExtra = 0;
     },
 
     switchChat: function(chat) {
@@ -982,6 +1161,8 @@ export default {
       this.pendingImages = [];
       this.historyExpanded = false;
       this.opsExpanded = false;
+      this.renderExtra = 0;
+      this.followBottom = true; // 换会话回到最新
     },
 
     deleteChat: function(chat) {
@@ -1155,7 +1336,11 @@ export default {
     },
 
     sendMessage: function() {
-      if (!this.canSend) return;
+      if (!this.canSend) {
+        // isLoading 期间 quickSend/发送都是静默无反应——给个提示，别让用户白点
+        if (this.isLoading) this.toastBusy();
+        return;
+      }
       var self = this;
 
       var text = self.inputText.trim();
@@ -1163,13 +1348,30 @@ export default {
 
       self.inputText = '';
       self.pendingImages = [];
-      self.aiSendMessage(self.currentChatId, text, images);
+      self.followBottom = true; // 发新消息=重新跟随
+      var sent = self.aiSendMessage(self.currentChatId, text, images);
+      if (!sent) {
+        // 引擎闸掉（会话被判定运行中/未登录）：输入退回，不能静默吞掉
+        self.inputText = text;
+        self.pendingImages = images;
+        self.toastBusy();
+        return;
+      }
       self.pullAiAssisState();
       self.scrollToBottom();
     },
 
+    toastBusy: function() {
+      try {
+        if (typeof $falcon !== 'undefined' && $falcon.toast) {
+          $falcon.toast('当前对话还在生成中，请稍候或点「打断」');
+        }
+      } catch (e) {}
+    },
+
     regenerate: function() {
       if (!this.canRegenerate) return;
+      this.followBottom = true;
       this.aiRegenerate(this.currentChatId);
       this.pullAiAssisState();
       this.scrollToBottom();
@@ -1181,10 +1383,23 @@ export default {
     },
 
     // ========== 滚动 ==========
+    // 窗口内相对序号 → 全局序号（selectedMsgIndex/scrollToMsg/$refs 全用全局）
+    absIdx: function(mi) {
+      return this.visibleStart + mi;
+    },
+    loadEarlier: function() {
+      this.renderExtra += 40;
+      this.followBottom = false; // 在翻历史，别跟着流式滚
+    },
     scrollToMsg: function(index) {
       this.selectedMsgIndex = index;
       this.historyExpanded = false;
       this.opsExpanded = true;
+      this.followBottom = false; // 跳旧锚点=停跟随
+      // 目标在渲染窗口外：先把窗口扩到包含它（上方留 5 条余量）再滚
+      if (index < this.visibleStart) {
+        this.renderExtra = Math.max(this.renderExtra, this.messages.length - 40 - Math.max(0, index - 5));
+      }
       var self = this;
       var run = function() {
         try {
@@ -1219,6 +1434,15 @@ export default {
       }
     },
 
+    // 抽屉里的「跃迁至最新」：先合上两侧抽屉再跳底。原来抽屉开着盖住
+    // 聊天区（还有全屏 ops-mask），滚了也看不见，体感就是按了没反应
+    jumpToLatest: function() {
+      this.opsExpanded = false;
+      this.historyExpanded = false;
+      this.followBottom = true;
+      this.scrollToBottom();
+    },
+
     // ========== 工具方法 ==========
     fmtRelative: function(ts) {
       if (!ts) return '';
@@ -1244,10 +1468,15 @@ export default {
 
     getDisplayText: function(msg) {
       if (!msg) return '';
+      // 按消息记忆（导航/预览列表每条每次渲染都要全文拼接，长会话很贵）
+      if (msg.__dispRef === msg.content) return msg.__disp || '';
+      var v = '';
       var c = msg.content;
-      if (!c) return msg.reasoning || '';
-      if (typeof c === 'string') return c;
-      if (Array.isArray(c)) {
+      if (!c) {
+        v = msg.reasoning || '';
+      } else if (typeof c === 'string') {
+        v = c;
+      } else if (Array.isArray(c)) {
         var texts = [];
         for (var i = 0; i < c.length; i++) {
           if (c[i] && c[i].type === 'text' && c[i].text) {
@@ -1256,9 +1485,13 @@ export default {
             texts.push('[图片]');
           }
         }
-        return texts.join(' ');
+        v = texts.join(' ');
+      } else {
+        v = String(c);
       }
-      return String(c);
+      msg.__dispRef = msg.content;
+      msg.__disp = v;
+      return v;
     },
 
     parseMessageContent: function(msg) {
@@ -1270,6 +1503,47 @@ export default {
     getMessageNodeKey: function(msg, index) {
       if (msg && msg._id) return String(msg._id);
       return 'm-' + String(index);
+    },
+
+    // 最后一条 assistant 且仍在流式 = 头部挂「生成中」
+    isStreamingMsg: function(mi) {
+      if (!this.isLoading) return false;
+      if (mi !== this.messages.length - 1) return false;
+      var m = this.messages[mi];
+      return !!(m && m.role === 'assistant');
+    },
+
+    // assistant 消息上挂的 OpenAI 原生 tool_calls（无则空数组，模板直接 v-for）
+    toolCallsOf: function(msg) {
+      return (msg && Array.isArray(msg.tool_calls)) ? msg.tool_calls : [];
+    },
+
+    // 工具调用行文案：run_shell 取 command 预览（单行），其余工具只显示名（按 tc 记忆，免得每次渲染 JSON.parse）
+    toolLineOf: function(tc) {
+      if (!tc) return '';
+      if (tc.__line) return tc.__line;
+      var fn = tc.function || {};
+      var name = fn.name || 'tool';
+      var cmd = '';
+      try {
+        var o = JSON.parse(fn.arguments || '{}');
+        cmd = String((o && o.command) || '');
+      } catch (e) {
+        cmd = String(fn.arguments || '');
+      }
+      cmd = cmd.replace(/\s+/g, ' ').trim();
+      if (cmd.length > 60) cmd = cmd.slice(0, 60) + '…';
+      var v = cmd ? (name + ' · ' + cmd) : name;
+      tc.__line = v;
+      return v;
+    },
+
+    // 节点操作面板的角色名（工具消息单独标识）
+    opsRoleText: function(msg) {
+      if (!msg) return '';
+      if (msg.role === 'user') return '你';
+      if (msg.role === 'tool') return '终端';
+      return 'AI';
     },
 
     getParsedMessageBlocks: function(msg) {
@@ -1713,178 +1987,28 @@ export default {
 </script>
 <style scoped>
 /* =========================================
-   千问助学 · Android 15 深色主题
+   千问助学 · doge 深色 × Material You 紫族
+   2026-10-10 二阶重写（结构级，参考 rccws 显示语言）：
+     消息流无气泡化 —— 用户=右侧气泡；AI=整块（头部 ●行 + 思考竖条 + 正文）；
+     工具调用=紧凑单行 tool-row；工具结果=终端小卡 term-card（$ 命令头 + 输出）
+     输入岛拉高 25%（44→55，控件 32→40）
+     卡片按功能重做：欢迎双卡 / 选择题左紫条题卡 / 追问描边胶囊 / 代码终端风
+   规矩：只用单层类名，禁后代选择器/伪类（:active 除外，真机已验）
    ========================================= */
 .app {
   flex: 1;
   height: 100%;
-  background-color: #0F0F11;
+  background-color: #080a0c;
   flex-direction: row;
   position: relative;
 }
 
 .text-accent {
-  color: #D0BCFF;
+  color: #d0bcff;
   font-weight: bold;
 }
 
-/* ===== 左侧边栏 ===== */
-.sidebar {
-  width: 168px;
-  height: 100%;
-  background-color: #18181B;
-  flex-direction: column;
-  border-right-width: 1px;
-  border-right-color: rgba(255,255,255,0.08);
-}
-
-.side-header {
-  height: 36px;
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  padding-left: 12px;
-  padding-right: 8px;
-  border-bottom-width: 1px;
-  border-bottom-color: rgba(255,255,255,0.08);
-  background-color: #1D1D20;
-  flex-shrink: 0;
-}
-
-.side-btns {
-  flex-direction: row;
-}
-
-.side-header-hdr-btn {
-  width: 28px;
-  height: 28px;
-  border-radius: 6px;
-}
-
-.side-header-hdr-btn-t {
-  font-size: 19.2px;
-}
-
-.hdr-btn {
-  width: 24px;
-  height: 24px;
-  border-radius: 4px;
-  background-color: rgba(255,255,255,0.05);
-  justify-content: center;
-  align-items: center;
-  margin-left: 6px;
-}
-
-.hdr-btn-guide {
-  margin-left: 0;
-  margin-right: 6px;
-  background-color: rgba(208, 188, 255, 0.16);
-}
-
-.hdr-btn-t {
-  color: #CAC4D0;
-  font-size: 16.8px;
-}
-
-/* ===== 对话列表 ===== */
-.side-scroll {
-  flex: 1;
-}
-
-.cl-item {
-  flex-direction: row;
-  align-items: center;
-  padding-top: 10px;
-  padding-bottom: 10px;
-  padding-left: 10px;
-  padding-right: 8px;
-  border-bottom-width: 1px;
-  border-bottom-color: rgba(255,255,255,0.02);
-}
-
-.cl-active {
-  background-color: rgba(208, 188, 255, 0.08);
-  border-left-width: 2px;
-  border-left-color: #D0BCFF;
-}
-
-.cl-body {
-  flex: 1;
-  flex-direction: column;
-}
-
-.cl-row1 {
-  flex-direction: row;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 4px;
-}
-
-.cl-name {
-  color: #E6E1E5;
-  font-size: 16.8px;
-  font-weight: 500;
-  flex: 1;
-  lines: 1;
-  text-overflow: ellipsis;
-}
-
-.cl-time {
-  color: #CAC4D0;
-  font-size: 13.2px;
-  margin-left: 4px;
-}
-
-.cl-preview {
-  color: #938F99;
-  font-size: 14.4px;
-  lines: 1;
-  text-overflow: ellipsis;
-}
-
-.cl-del {
-  width: 32px;
-  height: 32px;
-  border-radius: 6px;
-  justify-content: center;
-  align-items: center;
-  margin-left: 4px;
-  background-color: rgba(255,255,255,0.05);
-}
-
-.cl-del:active {
-  background-color: rgba(255, 23, 68, 0.2);
-}
-
-.cl-del-t {
-  color: #CAC4D0;
-  font-size: 16.8px;
-}
-
-.side-empty {
-  justify-content: center;
-  align-items: center;
-  padding-top: 40px;
-}
-
-.side-empty-t {
-  color: #938F99;
-  font-size: 13.2px;
-}
-
-.chat-zone {
-  flex: 1;
-  height: 100%;
-  position: relative;
-  background-color: #0F0F11;
-}
-
-.chat-shell {
-  flex: 1;
-  height: 100%;
-  flex-direction: row;
-}
-
+/* ===== 左侧竖排工具条 ===== */
 .side-toolbar {
   width: 80px;
   height: 100%;
@@ -1892,36 +2016,25 @@ export default {
   padding-bottom: 14px;
   flex-direction: column;
   align-items: center;
-  background-color: #18181B;
+  background-color: #1a1b1f;
   border-right-width: 1px;
-  border-right-color: rgba(255,255,255,0.08);
+  border-right-color: rgba(255, 255, 255, 0.06);
   flex-shrink: 0;
 }
 
 .side-tool-btn {
   width: 52px;
   height: 52px;
-  margin-top: 0;
-  margin-right: 0;
   margin-bottom: 14px;
-  margin-left: 0;
-  border-radius: 16px;
-  background-color: rgba(255, 255, 255, 0.03);
-  border-width: 1px;
-  border-color: rgba(255,255,255,0.08);
+  border-radius: 18px;
+  background-color: #232428;
   justify-content: center;
   align-items: center;
   align-self: center;
 }
 
-.side-tool-btn:last-child {
-  margin-bottom: 0;
-}
-
-.side-tool-btn-t {
-  color: #CAC4D0;
-  font-size: 24px;
-  font-weight: bold;
+.side-tool-btn:active {
+  background-color: rgba(208, 188, 255, 0.16);
 }
 
 .side-tool-icon {
@@ -1930,19 +2043,33 @@ export default {
 }
 
 .side-tool-btn-history {
-  background-color: rgba(208, 188, 255, 0.12);
+  background-color: rgba(208, 188, 255, 0.14);
 }
 
 .side-tool-btn-guide {
-  background-color: rgba(208, 188, 255, 0.12);
+  background-color: rgba(208, 188, 255, 0.14);
 }
 
 .side-tool-btn-settings {
-  background-color: rgba(255, 213, 79, 0.12);
+  background-color: rgba(255, 213, 79, 0.10);
 }
 
 .side-tool-btn-new {
-  background-color: rgba(255,255,255,0.05);
+  background-color: #4f378b;
+}
+
+/* ===== 聊天区骨架 ===== */
+.chat-zone {
+  flex: 1;
+  height: 100%;
+  position: relative;
+  background-color: #080a0c;
+}
+
+.chat-shell {
+  flex: 1;
+  height: 100%;
+  flex-direction: row;
 }
 
 .chat-content {
@@ -1952,15 +2079,6 @@ export default {
   position: relative;
 }
 
-.hdr-btn-history {
-  background-color: rgba(208, 188, 255, 0.18);
-}
-
-.hdr-btn-new {
-  background-color: rgba(255,255,255,0.05);
-}
-
-/* ===== 消息主体 ===== */
 .chat-main {
   flex: 1;
   flex-direction: column;
@@ -1975,52 +2093,73 @@ export default {
   bottom: 0;
 }
 
-/* 欢迎页 */
+/* ===== 欢迎页：品牌头 + 功能双卡 ===== */
 .welcome {
-  height: 180px;
-  justify-content: center;
+  padding-top: 60px;
+  padding-bottom: 30px;
   align-items: center;
 }
 
+.welcome-hero {
+  align-items: center;
+  margin-bottom: 26px;
+}
+
+.welcome-glyph {
+  color: #d0bcff;
+  font-size: 18px;
+  margin-bottom: 12px;
+}
+
 .welcome-t1 {
-  color: #D0BCFF;
-  font-size: 26.4px;
+  color: #f4eff4;
+  font-size: 26px;
   font-weight: bold;
-  margin-bottom: 6px;
-  letter-spacing: 2px;
+  letter-spacing: 3px;
+  margin-bottom: 8px;
 }
 
 .welcome-t2 {
-  color: #CAC4D0;
-  font-size: 16.8px;
-  margin-bottom: 16px;
+  color: #938f99;
+  font-size: 14px;
 }
 
 .quick-row {
   flex-direction: row;
 }
 
-.quick-btn {
-  height: 28px;
+.quick-card {
+  width: 150px;
+  background-color: #1a1b1f;
+  border-width: 1px;
+  border-color: rgba(208, 188, 255, 0.22);
+  border-radius: 16px;
+  padding-top: 14px;
+  padding-bottom: 14px;
   padding-left: 14px;
   padding-right: 14px;
-  background-color: rgba(255,255,255,0.04);
-  border-radius: 4px;
-  justify-content: center;
+  margin-left: 8px;
+  margin-right: 8px;
   align-items: center;
-  margin-left: 6px;
-  margin-right: 6px;
-  border-width: 1px;
-  border-color: rgba(208, 188, 255, 0.2);
 }
 
-.quick-t {
-  color: #E6E1E5;
-  font-size: 15.6px;
-  font-weight: 500;
+.quick-card:active {
+  background-color: rgba(208, 188, 255, 0.12);
 }
 
-/* 消息列表 */
+.quick-card-t {
+  color: #eaddff;
+  font-size: 16px;
+  font-weight: bold;
+  margin-bottom: 4px;
+}
+
+.quick-card-d {
+  color: #938f99;
+  font-size: 11px;
+}
+
+/* ===== 消息列表 ===== */
 .msg-list {
   padding-top: 16px;
   padding-bottom: 14px;
@@ -2028,57 +2167,164 @@ export default {
   padding-right: 16px;
 }
 
-.msg-row {
+/* ===== 消息流（参考 rccws：用户右气泡，AI 整块无气泡，工具=终端小卡） ===== */
+.msg-node {
+  flex-direction: column;
+}
+
+/* 工具结果隐藏占位（保持 v-else-if 链完整，零高度不占版面） */
+.tool-hidden {
+  height: 0;
+}
+
+/* 渲染窗口顶部的「显示更早」胶囊 */
+.load-earlier {
+  align-self: center;
+  margin-top: 4px;
+  margin-bottom: 10px;
+  padding-top: 8px;
+  padding-bottom: 8px;
+  padding-left: 16px;
+  padding-right: 16px;
+  background-color: #1a1b1f;
+  border-radius: 16px;
+}
+
+.load-earlier:active {
+  background-color: rgba(208, 188, 255, 0.14);
+}
+
+.load-earlier-t {
+  color: #d0bcff;
+  font-size: 13px;
+}
+
+/* 用户：右侧气泡 */
+.u-row {
   flex-direction: row;
-  margin-bottom: 18px;
-  align-items: flex-start;
-}
-
-.msg-row-r {
   justify-content: flex-end;
+  margin-bottom: 14px;
 }
 
-.msg-row-l {
-  justify-content: flex-start;
-}
-
-/* 气泡 */
-.msg-bbl {
-  padding-top: 14px;
-  padding-bottom: 14px;
-  padding-left: 18px;
-  padding-right: 18px;
-  border-radius: 20px;
-  border-width: 0px;
-  border-color: transparent;
+.u-bbl {
+  max-width: 80%;
+  background-color: #4f378b;
+  border-radius: 16px;
+  border-bottom-right-radius: 6px;
+  padding-top: 10px;
+  padding-bottom: 10px;
+  padding-left: 14px;
+  padding-right: 14px;
   flex-shrink: 1;
 }
 
-.bbl-u {
-  background-color: #313033;
+.u-sel {
+  background-color: #5a4496;
 }
 
-.bbl-a {
-  background-color: #1D1B20;
+/* AI：整块无气泡，头部行 + 正文 */
+.ai-block {
+  margin-bottom: 16px;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  padding-left: 6px;
+  padding-right: 6px;
+  border-radius: 12px;
 }
 
-.bbl-sel {
-  background-color: #313033;
+.ai-sel {
+  background-color: rgba(208, 188, 255, 0.07);
 }
 
-.msg-content {
-  flex-direction: column;
+.ai-head {
+  flex-direction: row;
+  align-items: center;
+  margin-bottom: 6px;
 }
+
+.ai-glyph {
+  color: #d0bcff;
+  font-size: 13px;
+  margin-right: 6px;
+}
+
+.ai-name {
+  color: #cac4d0;
+  font-size: 12px;
+  font-weight: bold;
+  letter-spacing: 1px;
+}
+
+.ai-state {
+  color: #d0bcff;
+  font-size: 11px;
+  margin-left: 8px;
+}
+
+.ai-body {
+  padding-left: 2px;
+}
+
+/* 思考：左竖线引述条，不占卡片 */
+.ai-think {
+  border-left-width: 2px;
+  border-left-color: rgba(208, 188, 255, 0.40);
+  padding-left: 10px;
+  padding-top: 2px;
+  padding-bottom: 2px;
+  margin-bottom: 8px;
+}
+
+.ai-think-label {
+  color: #938f99;
+  font-size: 12px;
+  font-weight: bold;
+  margin-bottom: 2px;
+}
+
+.ai-think-t {
+  color: #938f99;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.ai-think-summary {
+  color: #b8b0c7;
+  font-size: 12.5px;
+}
+
+/* 工具调用行：无气泡纯文本行（AI 块尾巴上，对应 rccws tool-block） */
+.tool-row {
+  flex-direction: row;
+  align-items: center;
+  padding-top: 2px;
+  padding-bottom: 2px;
+  padding-left: 2px;
+  margin-top: 4px;
+}
+
+.tool-glyph {
+  color: #d0bcff;
+  font-size: 12px;
+  font-weight: bold;
+  margin-right: 8px;
+}
+
+.tool-line {
+  flex: 1;
+  color: #938f99;
+  font-size: 12px;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+/* term-* 工具结果卡样式已随 v2.0.39 隐藏功能一并移除 */
 
 .msg-line {
   flex-direction: row;
   flex-wrap: wrap;
   align-items: center;
   margin-bottom: 4px;
-}
-
-.msg-line:last-child {
-  margin-bottom: 0;
 }
 
 .msg-line-heading1 {
@@ -2096,6 +2342,17 @@ export default {
   margin-bottom: 6px;
 }
 
+.msg-line-quote {
+  padding-left: 10px;
+  padding-top: 2px;
+  padding-bottom: 2px;
+  border-left-width: 3px;
+  border-left-color: rgba(208, 188, 255, 0.45);
+  background-color: rgba(208, 188, 255, 0.08);
+  border-radius: 8px;
+  align-items: flex-start;
+}
+
 .msg-prefix {
   font-size: 20.4px;
   line-height: 31.2px;
@@ -2105,6 +2362,12 @@ export default {
 .msg-seg {
   font-size: 20.4px;
   line-height: 31.2px;
+}
+
+/* AI 回复正文整体小一号（用户气泡保持原大小）；声明在 .msg-seg 之后确保覆盖 */
+.msg-seg-a {
+  font-size: 19.2px;
+  line-height: 29.4px;
 }
 
 .msg-variant-heading1 {
@@ -2143,21 +2406,12 @@ export default {
   font-weight: bold;
 }
 
-.msg-line-quote {
-  padding-left: 8px;
-  border-left-width: 2px;
-  border-left-color: rgba(208, 188, 255, 0.35);
-  background-color: rgba(208, 188, 255, 0.06);
-  border-radius: 6px;
-  align-items: flex-start;
-}
-
 .msg-seg-bold {
-  color: #FFFFFF;
+  color: #ffffff;
 }
 
 .msg-seg-bold-italic {
-  color: #FFFFFF;
+  color: #ffffff;
   font-style: italic;
 }
 
@@ -2170,7 +2424,7 @@ export default {
 }
 
 .msg-seg-link {
-  color: #D0BCFF;
+  color: #d0bcff;
   text-decoration: underline;
 }
 
@@ -2178,17 +2432,17 @@ export default {
   line-height: 26.4px;
   padding-left: 4px;
   padding-right: 4px;
-  border-radius: 4px;
+  border-radius: 6px;
 }
 
 .msg-seg-mark-u {
-  color: #141218;
-  background-color: rgba(208, 188, 255, 0.9);
+  color: #381e72;
+  background-color: #d0bcff;
 }
 
 .msg-seg-mark-a {
-  color: #141218;
-  background-color: rgba(208, 188, 255, 0.72);
+  color: #381e72;
+  background-color: rgba(208, 188, 255, 0.85);
 }
 
 .msg-seg-code {
@@ -2198,19 +2452,28 @@ export default {
   padding-right: 6px;
   padding-top: 2px;
   padding-bottom: 2px;
-  border-radius: 4px;
+  border-radius: 6px;
 }
 
 .msg-seg-code-u {
-  color: #F4EFF4;
-  background-color: rgba(255,255,255,0.12);
+  color: #f4eff4;
+  background-color: rgba(255, 255, 255, 0.16);
 }
 
 .msg-seg-code-a {
-  color: #EADDFF;
+  color: #eaddff;
   background-color: rgba(208, 188, 255, 0.14);
 }
 
+.txt-u {
+  color: #eaddff;
+}
+
+.txt-a {
+  color: #e6e1e5;
+}
+
+/* LaTeX */
 .msg-latex-wrap {
   flex-direction: row;
   justify-content: center;
@@ -2243,7 +2506,7 @@ export default {
 .msg-hr {
   height: 1px;
   width: 100%;
-  background-color: rgba(255,255,255,0.10);
+  background-color: rgba(255, 255, 255, 0.10);
   margin-top: 6px;
   margin-bottom: 6px;
 }
@@ -2251,189 +2514,182 @@ export default {
 .msg-img {
   width: 200px;
   height: 200px;
-  border-radius: 8px;
+  border-radius: 12px;
   margin-top: 4px;
   margin-bottom: 4px;
 }
 
-.msg-code-block {
+/* 代码块：终端风（左绿条 + 深底），与工具小卡同族 */
+.code-card {
   margin-top: 4px;
   margin-bottom: 8px;
   padding-left: 12px;
   padding-right: 12px;
   padding-top: 10px;
   padding-bottom: 10px;
-  border-radius: 12px;
-  background-color: #141218;
-  border-width: 1px;
-  border-color: rgba(255,255,255,0.06);
+  border-radius: 10px;
+  background-color: #101114;
+  border-left-width: 2px;
+  border-left-color: #6baa8d;
 }
 
-.msg-code-text {
-  font-size: 16.8px;
-  line-height: 25.2px;
+.code-txt {
+  font-size: 14px;
+  line-height: 21px;
 }
 
-.msg-code-text-u {
-  color: #F4EFF4;
+.code-txt-u {
+  color: #f4eff4;
 }
 
-.msg-code-text-a {
-  color: #E6E1E5;
+.code-txt-a {
+  color: #a3ccb5;
 }
 
 .msg-block-spacer {
   height: 8px;
 }
 
-.msg-mcq {
-  background-color: rgba(255,255,255,0.04);
-  border-radius: 12px;
+/* 选择题卡片：左紫条题卡 + 选项行 */
+.mcq-card {
+  background-color: #14161a;
+  border-radius: 14px;
+  border-left-width: 3px;
+  border-left-color: #d0bcff;
   padding-left: 12px;
   padding-right: 12px;
   padding-top: 12px;
   padding-bottom: 12px;
   margin-top: 6px;
-  margin-bottom: 6px;
-  border-width: 1px;
-  border-color: rgba(255,255,255,0.08);
+  margin-bottom: 8px;
 }
-.msg-mcq-q {
-  color: #E6E1E5;
-  font-size: 16.8px;
-  line-height: 26.4px;
-  margin-bottom: 12px;
+
+.mcq-head {
+  flex-direction: row;
+  margin-bottom: 6px;
+}
+
+.mcq-tag {
+  color: #d0bcff;
+  font-size: 11px;
+  font-weight: bold;
+  letter-spacing: 2px;
+}
+
+.mcq-q {
+  color: #f4eff4;
+  font-size: 16px;
+  line-height: 24px;
+  margin-bottom: 10px;
   font-weight: bold;
 }
-.msg-mcq-opts {
+
+.mcq-opts {
   flex-direction: column;
 }
-.msg-mcq-opt {
+
+.mcq-opt {
   flex-direction: row;
   align-items: center;
-  background-color: rgba(255,255,255,0.06);
-  border-radius: 8px;
+  background-color: #1a1b1f;
+  border-radius: 12px;
   padding-left: 10px;
   padding-right: 10px;
   padding-top: 10px;
   padding-bottom: 10px;
   margin-bottom: 8px;
-}
-.msg-mcq-opt:active {
-  background-color: rgba(208, 188, 255, 0.15);
-}
-.msg-mcq-opt-label-wrap {
-  width: 28px;
-  height: 28px;
-  border-radius: 14px;
-  background-color: rgba(208, 188, 255, 0.2);
-  justify-content: center;
-  align-items: center;
-  margin-right: 10px;
-}
-.msg-mcq-opt-label {
-  color: #D0BCFF;
-  font-size: 14.4px;
-  font-weight: bold;
-}
-.msg-mcq-opt-text {
-  color: #CAC4D0;
-  font-size: 15.6px;
-  flex: 1;
-}
-
-.msg-suggests {
-  flex-direction: row;
-  flex-wrap: wrap;
-  margin-top: 8px;
-  margin-bottom: 4px;
-}
-.msg-suggest-btn {
-  background-color: rgba(208, 188, 255, 0.1);
-  border-radius: 16px;
-  padding-left: 14px;
-  padding-right: 14px;
-  padding-top: 8px;
-  padding-bottom: 8px;
-  margin-right: 8px;
-  margin-bottom: 8px;
-  border-width: 1px;
-  border-color: rgba(208, 188, 255, 0.2);
-}
-.msg-suggest-btn:active {
-  background-color: rgba(208, 188, 255, 0.25);
-}
-.msg-suggest-t {
-  color: #D0BCFF;
-  font-size: 14.4px;
-}
-
-.txt-u {
-  color: #CAC4D0;
-}
-
-.txt-a {
-  color: #CAC4D0;
-}
-
-.msg-think {
-  background-color: #141218;
-  padding-left: 16px;
-  padding-right: 16px;
-  padding-top: 12px;
-  padding-bottom: 12px;
-  margin-top: 4px;
-  margin-bottom: 12px;
-  border-radius: 16px;
   border-width: 1px;
   border-color: rgba(255, 255, 255, 0.05);
 }
 
-.msg-think-body {
+.mcq-opt:active {
+  background-color: rgba(208, 188, 255, 0.14);
+  border-color: rgba(208, 188, 255, 0.40);
 }
 
-.msg-think-label {
-  color: #CAC4D0;
-  font-size: 15.6px;
-  font-weight: 600;
-  margin-bottom: 6px;
+.mcq-opt-label-wrap {
+  width: 26px;
+  height: 26px;
+  border-radius: 13px;
+  background-color: #4f378b;
+  justify-content: center;
+  align-items: center;
+  margin-right: 10px;
 }
 
-.msg-think-t {
-  color: #938F99;
-  font-size: 16.8px;
-  line-height: 25.2px;
-  padding-right: 4px;
+.mcq-opt-label {
+  color: #eaddff;
+  font-size: 13px;
+  font-weight: bold;
 }
 
-.msg-think-summary {
-  color: #B8B0C7;
-  font-size: 16.8px;
-  line-height: 24px;
+.mcq-opt-text {
+  color: #e6e1e5;
+  font-size: 14px;
+  line-height: 20px;
+  flex: 1;
 }
 
-/* 打字指示器 */
+/* 建议追问：描边胶囊 */
+.sg-row {
+  flex-direction: row;
+  flex-wrap: wrap;
+  margin-top: 6px;
+  margin-bottom: 4px;
+}
+
+.sg-chip {
+  border-width: 1px;
+  border-color: rgba(208, 188, 255, 0.35);
+  border-radius: 16px;
+  padding-left: 12px;
+  padding-right: 12px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+  margin-right: 8px;
+  margin-bottom: 8px;
+}
+
+.sg-chip:active {
+  background-color: rgba(208, 188, 255, 0.14);
+}
+
+.sg-t {
+  color: #d0bcff;
+  font-size: 13px;
+}
+
+/* 打字指示器：与 AI 头部同语言的小圆点行 */
 .typing-row {
-  padding-left: 16px;
-  padding-top: 4px;
+  flex-direction: row;
+  align-items: center;
+  padding-left: 6px;
+  padding-top: 2px;
+  padding-bottom: 2px;
+}
+
+.typing-glyph {
+  color: #d0bcff;
+  font-size: 13px;
+  margin-right: 6px;
 }
 
 .typing-t {
-  color: #D0BCFF;
-  font-size: 16.8px;
+  color: #938f99;
+  font-size: 13px;
 }
 
-/* ===== 输入栏 ===== */
+/* ===== 输入栏（悬浮胶囊卡） ===== */
 .input-bar-wrap {
   position: absolute;
   bottom: 16px;
   right: 16px;
   width: 50%;
   flex-direction: column;
-  padding-top: 8px;
-  background-color: #1D1B20;
+  padding-top: 10px;
+  background-color: #1a1b1f;
   border-width: 1px;
-  border-color: rgba(255,255,255,0.08);
+  border-color: rgba(255, 255, 255, 0.07);
   border-radius: 24px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
 }
@@ -2444,25 +2700,25 @@ export default {
   padding-left: 12px;
   padding-right: 12px;
   padding-top: 0;
-  padding-bottom: 2px;
+  padding-bottom: 4px;
 }
 
 .img-preview-item {
   width: 44px;
   height: 44px;
   margin-right: 8px;
-  border-radius: 6px;
+  border-radius: 10px;
   overflow: hidden;
   position: relative;
   border-width: 1px;
-  border-color: rgba(255,255,255,0.08);
+  border-color: rgba(255, 255, 255, 0.08);
 }
 
 .img-preview-thumb {
   width: 44px;
   height: 44px;
-  border-radius: 6px;
-  background-color: #1D1D20;
+  border-radius: 10px;
+  background-color: #232428;
 }
 
 .img-preview-del {
@@ -2472,35 +2728,35 @@ export default {
   width: 16px;
   height: 16px;
   border-radius: 8px;
-  background-color: #ff1744;
+  background-color: #ff8a80;
   justify-content: center;
   align-items: center;
 }
 
 .img-preview-del-t {
-  color: #ffffff;
+  color: #141218;
   font-size: 13.2px;
   font-weight: bold;
 }
 
-/* 输入栏主体 */
+/* 输入栏主体（输入岛整体拉高 25%：44→55） */
 .input-bar {
-  height: 44px;
+  height: 55px;
   flex-direction: row;
   align-items: center;
   padding-left: 12px;
   padding-right: 12px;
-  padding-bottom: 10px;
+  padding-bottom: 12px;
   flex-shrink: 0;
 }
 
 /* 思考强度胶囊：点击循环 关→低→中→高→关 */
 .think-lv {
-  height: 30px;
+  height: 38px;
   padding-left: 12px;
   padding-right: 12px;
   margin-right: 10px;
-  border-radius: 15px;
+  border-radius: 19px;
   justify-content: center;
   align-items: center;
   flex-shrink: 0;
@@ -2508,58 +2764,79 @@ export default {
 }
 
 .think-lv-off {
-  background-color: rgba(255,255,255,0.05);
-  border-color: rgba(255,255,255,0.10);
+  background-color: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.10);
 }
 
 .think-lv-low {
-  background-color: rgba(107, 170, 141, 0.18);
-  border-color: rgba(107, 170, 141, 0.45);
+  background-color: rgba(107, 170, 141, 0.16);
+  border-color: rgba(107, 170, 141, 0.40);
 }
 
 .think-lv-medium {
-  background-color: rgba(255, 180, 84, 0.16);
-  border-color: rgba(255, 180, 84, 0.45);
+  background-color: rgba(255, 180, 84, 0.14);
+  border-color: rgba(255, 180, 84, 0.40);
 }
 
 .think-lv-high {
-  background-color: rgba(208, 188, 255, 0.18);
-  border-color: rgba(208, 188, 255, 0.55);
+  background-color: rgba(208, 188, 255, 0.16);
+  border-color: rgba(208, 188, 255, 0.50);
 }
 
 .think-lv-t {
-  color: #E6E1E5;
-  font-size: 14.4px;
+  color: #e6e1e5;
+  font-size: 15.6px;
   font-weight: bold;
 }
 
 .think-lv-t-off {
-  color: #938F99;
+  color: #938f99;
   font-weight: normal;
 }
 
-/* 收纳后的输入悬浮球 */
-.input-ball {
+/* 收纳后的悬浮岛：球（展开输入）+ 置底按钮 纵向堆叠 */
+.input-island {
   position: absolute;
   bottom: 16px;
   right: 16px;
+  flex-direction: column;
+  align-items: center;
+}
+
+.input-ball {
+  position: relative;
   width: 54px;
   height: 54px;
   border-radius: 27px;
-  background-color: #3a2d55;
-  border-width: 1px;
-  border-color: rgba(208, 188, 255, 0.5);
+  background-color: #4f378b;
   justify-content: center;
   align-items: center;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
 }
 
 .input-ball:active {
-  background-color: #4a3b6d;
+  background-color: #5a4496;
+}
+
+/* 置底按钮：比主球小一号 */
+.input-ball-down {
+  width: 44px;
+  height: 44px;
+  border-radius: 22px;
+  margin-top: 10px;
+  background-color: #37343f;
+}
+
+.input-ball-down:active {
+  background-color: #454151;
+}
+
+.input-ball-down-t {
+  font-size: 22px;
 }
 
 .input-ball-t {
-  color: #EADDFF;
+  color: #eaddff;
   font-size: 25.2px;
 }
 
@@ -2570,60 +2847,27 @@ export default {
   width: 10px;
   height: 10px;
   border-radius: 5px;
-  background-color: #ff1744;
+  background-color: #ff8a80;
 }
 
-.stow-t {
-  color: #938F99;
-}
-
-.toggle {
-  width: 36px;
-  height: 20px;
-  border-radius: 10px;
-  padding-left: 2px;
-  padding-right: 2px;
-  justify-content: center;
-}
-
-.toggle-on {
-  background-color: #D0BCFF;
-}
-
-.toggle-off {
-  background-color: #303034;
-}
-
-.toggle-thumb {
-  width: 16px;
-  height: 16px;
-  border-radius: 8px;
-  background-color: #ffffff;
-}
-
-.toggle-thumb-on {
-  margin-left: 16px;
-}
-
+/* 输入框 */
 .inp-field {
   flex: 1;
-  height: 32px;
-  background-color: #232327;
-  border-radius: 16px;
-  padding-left: 12px;
-  padding-right: 12px;
+  height: 40px;
+  background-color: #232428;
+  border-radius: 20px;
+  padding-left: 14px;
+  padding-right: 14px;
   justify-content: center;
-  border-width: 1px;
-  border-color: rgba(255,255,255,0.08);
 }
 
 .inp-ph {
-  color: #938F99;
+  color: #938f99;
   font-size: 16.8px;
 }
 
 .inp-val {
-  color: #F4EFF4;
+  color: #f4eff4;
   font-size: 16.8px;
   lines: 1;
   text-overflow: ellipsis;
@@ -2636,52 +2880,61 @@ export default {
 }
 
 .ibtn {
-  height: 32px;
+  height: 40px;
   padding-left: 10px;
   padding-right: 10px;
   background-color: transparent;
-  border-radius: 4px;
+  border-radius: 20px;
   justify-content: center;
   align-items: center;
   margin-right: 4px;
 }
 
+.ibtn:active {
+  background-color: rgba(255, 255, 255, 0.06);
+}
+
 .ibtn-t {
-  color: #CAC4D0;
-  font-size: 15.6px;
+  color: #cac4d0;
+  font-size: 16.8px;
   font-weight: bold;
 }
 
+.stow-t {
+  color: #938f99;
+}
+
 .regen-t {
-  color: #A3CCB5;
+  color: #a3ccb5;
 }
 
 .stop-t {
-  color: #ff1744;
+  color: #ff8a80;
 }
 
+/* 发送按钮：激活态=M3 主色反白 */
 .send-btn {
-  height: 32px;
+  height: 40px;
   padding-left: 16px;
   padding-right: 16px;
-  background-color: #303034;
-  border-radius: 16px;
+  background-color: #333438;
+  border-radius: 20px;
   justify-content: center;
   align-items: center;
 }
 
 .send-on {
-  background-color: #D0BCFF;
+  background-color: #d0bcff;
 }
 
 .send-t {
-  color: #938F99;
+  color: #938f99;
   font-size: 16.8px;
   font-weight: bold;
 }
 
 .send-t-on {
-  color: #141218;
+  color: #381e72;
 }
 
 /* ===== 左右悬浮面板 ===== */
@@ -2691,7 +2944,7 @@ export default {
   top: 0;
   bottom: 0;
   width: 220px;
-  background-color: #18181B;
+  background-color: #1a1b1f;
   flex-direction: column;
   z-index: 30;
   transition-property: transform;
@@ -2701,13 +2954,13 @@ export default {
 .history-panel {
   left: 0;
   border-right-width: 1px;
-  border-right-color: rgba(255,255,255,0.08);
+  border-right-color: rgba(255, 255, 255, 0.06);
 }
 
 .ops {
   right: 0;
   border-left-width: 1px;
-  border-left-color: rgba(255,255,255,0.08);
+  border-left-color: rgba(255, 255, 255, 0.06);
 }
 
 .ops-mask {
@@ -2716,7 +2969,7 @@ export default {
   left: 0;
   right: 0;
   bottom: 0;
-  background-color: rgba(0, 0, 0, 0.38);
+  background-color: rgba(0, 0, 0, 0.45);
   z-index: 25;
 }
 
@@ -2738,21 +2991,20 @@ export default {
 
 .history-header,
 .ops-header {
-  height: 36px;
+  height: 40px;
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
   padding-left: 12px;
   padding-right: 12px;
   border-bottom-width: 1px;
-  border-bottom-color: rgba(255,255,255,0.08);
-  background-color: #1D1D20;
+  border-bottom-color: rgba(255, 255, 255, 0.06);
   flex-shrink: 0;
 }
 
 .history-title,
 .ops-title {
-  color: #F4EFF4;
+  color: #f4eff4;
   font-size: 15.6px;
   font-weight: bold;
   letter-spacing: 1px;
@@ -2763,12 +3015,30 @@ export default {
   align-items: center;
 }
 
+.hdr-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  background-color: rgba(255, 255, 255, 0.05);
+  justify-content: center;
+  align-items: center;
+  margin-left: 6px;
+}
+
+.hdr-btn-new {
+  background-color: rgba(208, 188, 255, 0.16);
+}
+
 .hdr-btn-history-action {
   width: 24px;
   height: 24px;
   margin-left: 0;
   margin-right: 6px;
-  border-radius: 6px;
+}
+
+.hdr-btn-t {
+  color: #cac4d0;
+  font-size: 16.8px;
 }
 
 .ops-close {
@@ -2776,12 +3046,12 @@ export default {
   height: 24px;
   justify-content: center;
   align-items: center;
-  border-radius: 6px;
-  background-color: rgba(255,255,255,0.05);
+  border-radius: 8px;
+  background-color: rgba(255, 255, 255, 0.05);
 }
 
 .ops-close-t {
-  color: #CAC4D0;
+  color: #cac4d0;
   font-size: 16.8px;
 }
 
@@ -2798,14 +3068,96 @@ export default {
 }
 
 .ops-sec-title {
-  color: #CAC4D0;
+  color: #938f99;
   font-size: 12px;
   font-weight: bold;
   margin-bottom: 6px;
   letter-spacing: 1px;
 }
 
-/* 消息导航 */
+/* ===== 历史列表（圆角条目 + 紫调选中） ===== */
+.cl-item {
+  flex-direction: row;
+  align-items: center;
+  padding-top: 10px;
+  padding-bottom: 10px;
+  padding-left: 10px;
+  padding-right: 8px;
+  margin-left: 6px;
+  margin-right: 6px;
+  margin-bottom: 2px;
+  border-radius: 12px;
+}
+
+.cl-active {
+  background-color: rgba(208, 188, 255, 0.12);
+}
+
+.cl-body {
+  flex: 1;
+  flex-direction: column;
+}
+
+.cl-row1 {
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 4px;
+}
+
+.cl-name {
+  color: #e6e1e5;
+  font-size: 16.8px;
+  font-weight: 500;
+  flex: 1;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.cl-time {
+  color: #938f99;
+  font-size: 13.2px;
+  margin-left: 4px;
+}
+
+.cl-preview {
+  color: #938f99;
+  font-size: 14.4px;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.cl-del {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  justify-content: center;
+  align-items: center;
+  margin-left: 4px;
+  background-color: transparent;
+}
+
+.cl-del:active {
+  background-color: rgba(255, 138, 128, 0.14);
+}
+
+.cl-del-t {
+  color: #938f99;
+  font-size: 16.8px;
+}
+
+.side-empty {
+  justify-content: center;
+  align-items: center;
+  padding-top: 40px;
+}
+
+.side-empty-t {
+  color: #938f99;
+  font-size: 13.2px;
+}
+
+/* ===== 消息导航（记忆锚点） ===== */
 .nav-scroll {
   max-height: 140px;
 }
@@ -2817,12 +3169,12 @@ export default {
   padding-bottom: 5px;
   padding-left: 6px;
   padding-right: 6px;
-  border-radius: 4px;
+  border-radius: 8px;
   margin-bottom: 2px;
 }
 
 .nav-active {
-  background-color: rgba(208, 188, 255, 0.1);
+  background-color: rgba(208, 188, 255, 0.12);
 }
 
 .nav-dot {
@@ -2834,43 +3186,41 @@ export default {
 }
 
 .nav-dot-u {
-  background-color: #CAC4D0;
+  background-color: #938f99;
 }
 
 .nav-dot-a {
-  background-color: #D0BCFF;
+  background-color: #d0bcff;
 }
 
 .nav-text {
-  color: #CAC4D0;
+  color: #cac4d0;
   font-size: 12px;
   lines: 1;
   text-overflow: ellipsis;
   flex: 1;
 }
 
-/* 消息操作面板 */
+/* ===== 节点操作面板 ===== */
 .ops-sel-preview {
   margin-bottom: 8px;
-  background-color: rgba(255,255,255,0.02);
+  background-color: rgba(255, 255, 255, 0.03);
   padding-top: 8px;
   padding-bottom: 8px;
   padding-left: 8px;
   padding-right: 8px;
-  border-radius: 6px;
-  border-width: 1px;
-  border-color: rgba(255,255,255,0.04);
+  border-radius: 10px;
 }
 
 .ops-sel-role {
-  color: #D0BCFF;
+  color: #d0bcff;
   font-size: 12px;
   font-weight: bold;
   margin-bottom: 4px;
 }
 
 .ops-sel-text {
-  color: #CAC4D0;
+  color: #cac4d0;
   font-size: 12px;
   line-height: 16.8px;
   lines: 3;
@@ -2884,48 +3234,54 @@ export default {
 
 .ops-abtn {
   flex: 1;
-  height: 28px;
-  background-color: #232327;
-  border-radius: 4px;
+  height: 30px;
+  background-color: #232428;
+  border-radius: 10px;
   justify-content: center;
   align-items: center;
   margin-right: 4px;
-  border-width: 1px;
-  border-color: rgba(255,255,255,0.08);
+}
+
+.ops-abtn:active {
+  background-color: rgba(208, 188, 255, 0.14);
 }
 
 .ops-abtn-t {
-  color: #E6E1E5;
+  color: #e6e1e5;
   font-size: 13.2px;
   font-weight: bold;
 }
 
 .ops-abtn-red {
   margin-right: 0;
-  border-color: rgba(255, 23, 68, 0.15);
+  background-color: rgba(255, 138, 128, 0.10);
 }
 
 .ops-abtn-t-red {
-  color: #ff1744;
+  color: #ff8a80;
   font-size: 13.2px;
   font-weight: bold;
 }
 
-/* 截到此处创建副本按钮 */
+/* 截到此处创建副本 */
 .ops-fork-btn {
-  height: 30px;
+  height: 32px;
   flex-direction: row;
   justify-content: center;
   align-items: center;
-  background-color: rgba(208, 188, 255, 0.08);
-  border-radius: 4px;
+  background-color: rgba(208, 188, 255, 0.10);
+  border-radius: 16px;
   margin-bottom: 6px;
   border-width: 1px;
-  border-color: rgba(208, 188, 255, 0.2);
+  border-color: rgba(208, 188, 255, 0.22);
+}
+
+.ops-fork-btn:active {
+  background-color: rgba(208, 188, 255, 0.20);
 }
 
 .ops-fork-t {
-  color: #EADDFF;
+  color: #eaddff;
   font-size: 12px;
   font-weight: bold;
   letter-spacing: 0.5px;
@@ -2936,17 +3292,17 @@ export default {
   height: 26px;
   justify-content: center;
   align-items: center;
-  border-radius: 4px;
+  border-radius: 13px;
   border-width: 1px;
-  border-color: rgba(255,255,255,0.08);
+  border-color: rgba(255, 255, 255, 0.08);
 }
 
 .ops-cancel-t {
-  color: #938F99;
+  color: #938f99;
   font-size: 12px;
 }
 
-/* 底部固定按钮 */
+/* 底部固定按钮：跃迁至最新=主操作 */
 .ops-bottom {
   flex-shrink: 0;
   padding-left: 10px;
@@ -2954,33 +3310,36 @@ export default {
   padding-top: 8px;
   padding-bottom: 8px;
   border-top-width: 1px;
-  border-top-color: rgba(255,255,255,0.08);
+  border-top-color: rgba(255, 255, 255, 0.06);
 }
 
 .ops-bbtn {
-  height: 28px;
-  background-color: #232327;
-  border-radius: 6px;
+  height: 30px;
+  background-color: #4f378b;
+  border-radius: 15px;
   justify-content: center;
   align-items: center;
   margin-bottom: 4px;
-  border-width: 1px;
-  border-color: rgba(255,255,255,0.08);
+}
+
+.ops-bbtn:active {
+  background-color: #5a4496;
 }
 
 .ops-bbtn-t {
-  color: #CAC4D0;
+  color: #eaddff;
   font-size: 13.2px;
   font-weight: bold;
 }
 
+/* ===== 设置弹窗（28px 去描边） ===== */
 .modal-mask {
   position: absolute;
   top: 0;
   left: 0;
   right: 0;
   bottom: 0;
-  background-color: rgba(0, 0, 0, 0.6);
+  background-color: rgba(0, 0, 0, 0.55);
   justify-content: center;
   align-items: center;
 }
@@ -2990,10 +3349,8 @@ export default {
   width: 300px;
   height: 80%;
   max-height: 80%;
-  background-color: #1D1D20;
-  border-radius: 16px;
-  border-width: 1px;
-  border-color: rgba(255,255,255,0.08);
+  background-color: #232428;
+  border-radius: 28px;
   padding: 20px;
   box-sizing: border-box;
   flex-direction: column;
@@ -3001,7 +3358,7 @@ export default {
 
 .modal-title {
   flex-shrink: 0;
-  color: #F4EFF4;
+  color: #f4eff4;
   font-size: 19.2px;
   font-weight: bold;
   margin-bottom: 12px;
@@ -3019,139 +3376,272 @@ export default {
   justify-content: center;
   flex-shrink: 0;
 }
+
+.modal-btn {
+  height: 36px;
+  padding-left: 28px;
+  padding-right: 28px;
+  border-radius: 18px;
+  background-color: #4f378b;
+  justify-content: center;
+  align-items: center;
+}
+
+.modal-btn:active {
+  background-color: #5a4496;
+}
+
+.modal-btn-t {
+  color: #eaddff;
+  font-size: 15.6px;
+  font-weight: bold;
+}
+
+/* 设置行： tonal 卡片（此前这组类没有样式，裸奔） */
+.settings-item {
+  flex-direction: row;
+  align-items: center;
+  background-color: rgba(255, 255, 255, 0.03);
+  border-radius: 16px;
+  padding-left: 14px;
+  padding-right: 14px;
+  padding-top: 10px;
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+}
+
+.settings-item:active {
+  background-color: rgba(208, 188, 255, 0.08);
+}
+
+.settings-item-copy {
+  flex: 1;
+  flex-direction: column;
+}
+
+.settings-item-title {
+  color: #e6e1e5;
+  font-size: 15.6px;
+  font-weight: 500;
+}
+
+.settings-item-desc {
+  color: #938f99;
+  font-size: 12px;
+  margin-top: 2px;
+}
+
+.settings-value-chip {
+  height: 24px;
+  padding-left: 10px;
+  padding-right: 10px;
+  border-radius: 12px;
+  background-color: rgba(208, 188, 255, 0.12);
+  justify-content: center;
+  align-items: center;
+  margin-left: 8px;
+  flex-shrink: 0;
+}
+
+.settings-value-chip-t {
+  color: #eaddff;
+  font-size: 13.2px;
+  font-weight: bold;
+}
+
+/* 开关：开=主色轨+深紫钮，关=灰轨+浅灰钮 */
+.toggle {
+  width: 36px;
+  height: 20px;
+  border-radius: 10px;
+  padding-left: 2px;
+  padding-right: 2px;
+  justify-content: center;
+}
+
+.toggle-on {
+  background-color: #d0bcff;
+}
+
+.toggle-off {
+  background-color: #49454f;
+}
+
+.toggle-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 8px;
+  background-color: #cac4d0;
+}
+
+.toggle-thumb-on {
+  margin-left: 16px;
+  background-color: #381e72;
+}
+
+/* ===== 网页搜索面板（归队 doge 色系） ===== */
 .search-ov {
   position: fixed;
-  top: 0; left: 0; right: 0; bottom: 0;
-  background-color: rgba(0,0,0,0.6);
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: rgba(0, 0, 0, 0.55);
   justify-content: center;
   align-items: center;
   z-index: 999;
 }
+
 .search-pn {
   width: 90%;
   max-height: 80%;
-  background-color: #1a1a2e;
-  border-radius: 12px;
+  background-color: #1a1b1f;
+  border-radius: 28px;
   padding: 16px;
   flex-direction: column;
 }
+
 .search-hdr {
   flex-direction: row;
   justify-content: space-between;
   align-items: center;
   margin-bottom: 12px;
 }
+
 .search-hdr-t {
-  color: #e0e0e0;
+  color: #f4eff4;
   font-size: 16px;
   font-weight: bold;
 }
+
 .search-close {
   width: 28px;
   height: 28px;
+  border-radius: 8px;
+  background-color: rgba(255, 255, 255, 0.05);
   align-items: center;
   justify-content: center;
 }
+
 .search-close-t {
-  color: #aaa;
+  color: #cac4d0;
   font-size: 20px;
 }
+
 .search-inp-row {
-  background-color: #252540;
-  border-radius: 8px;
+  background-color: #232428;
+  border-radius: 16px;
   padding: 10px 14px;
   margin-bottom: 10px;
   min-height: 40px;
   justify-content: center;
 }
+
 .search-inp-ph {
-  color: #666;
+  color: #938f99;
   font-size: 14px;
 }
+
 .search-inp-val {
-  color: #e0e0e0;
+  color: #f4eff4;
   font-size: 14px;
 }
+
 .search-action-row {
   flex-direction: row;
   align-items: center;
   margin-bottom: 10px;
 }
+
 .search-btn {
-  background-color: #7c4dff;
-  border-radius: 8px;
+  background-color: #4f378b;
+  border-radius: 17px;
   padding: 8px 20px;
   align-items: center;
   justify-content: center;
   margin-right: 10px;
 }
+
+.search-btn:active {
+  background-color: #5a4496;
+}
+
 .search-btn-t {
-  color: #fff;
+  color: #eaddff;
   font-size: 14px;
   font-weight: bold;
 }
+
 .search-inject-all-btn {
   flex: 1;
-  background-color: #1565c0;
-  border-radius: 8px;
+  background-color: #232428;
+  border-radius: 17px;
   padding: 8px 12px;
   align-items: center;
   justify-content: center;
 }
+
 .search-inject-all-t {
-  color: #fff;
+  color: #d0bcff;
   font-size: 13px;
 }
+
 .search-loading {
   align-items: center;
   padding: 10px;
 }
+
 .search-loading-t {
-  color: #80d8ff;
+  color: #d0bcff;
   font-size: 14px;
 }
+
 .search-error {
   align-items: center;
   padding: 10px;
 }
+
 .search-error-t {
   color: #ff8a80;
   font-size: 13px;
 }
+
 .search-list {
   flex: 1;
 }
+
 .search-item {
-  background-color: #252540;
-  border-radius: 8px;
+  background-color: #232428;
+  border-radius: 16px;
   padding: 12px;
   margin-bottom: 8px;
   flex-direction: column;
 }
+
 .search-item-title {
-  color: #b388ff;
+  color: #d0bcff;
   font-size: 14px;
   font-weight: bold;
   margin-bottom: 4px;
 }
+
 .search-item-snippet {
-  color: #aaa;
+  color: #938f99;
   font-size: 12px;
   margin-bottom: 8px;
 }
+
 .search-inject-btn {
-  background-color: #1a237e;
-  border-radius: 6px;
+  background-color: rgba(208, 188, 255, 0.12);
+  border-radius: 13px;
   padding: 6px 14px;
   align-self: flex-end;
   align-items: center;
   justify-content: center;
 }
+
 .search-inject-t {
-  color: #80d8ff;
+  color: #eaddff;
   font-size: 13px;
-}
-.side-tool-btn-search {
-  background-color: #0d1a2a;
 }
 </style>

@@ -56,11 +56,11 @@ export const API_SS_BASE_URL = joinUrl(API_BASE_URL, '/ss');
 export const API_V1_BASE_URL = joinUrl(API_BASE_URL, '/v1');
 
 export const AUTH_API_BASE_URL = 'https://auth.loliyc.com/api';
-// 2026-10-05：与 res/base.js 同步，分发临时走自有商店站 sq.loliyo.cc/a/posc。
+// 2026-10-05：与 res/base.js 同步，分发临时走自有商店站 sq.loliyc.com/a/posc。
 // 路径模型：服务端生成的契约在 /p/<slug>/，其余静态文件在 /p/<slug>/files/，故拆两个常量。
 // 本文件当前只有 openKeyboard 被引用，这里的更新常量属于历史拷贝，保留同步以免后来者照抄过期地址。
-export const APP_UPDATE_BASE_URL = 'https://sq.loliyo.cc/a/posc';
-export const APP_UPDATE_FILES_BASE_URL = 'https://sq.loliyo.cc/a/posc';
+export const APP_UPDATE_BASE_URL = 'https://sq.loliyc.com/a/posc';
+export const APP_UPDATE_FILES_BASE_URL = 'https://sq.loliyc.com/a/posc';
 export const APP_UPDATE_LEGACY_BASE_URL = APP_UPDATE_FILES_BASE_URL;
 export const FILES_CLOUD_API_BASE_URL = 'http://192.168.1.66:8000';
 export const BEIJIN_API_URL = 'http://117.50.76.17:7930';

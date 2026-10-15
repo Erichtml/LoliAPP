@@ -175,7 +175,7 @@
 |---|---|
 | 唯一服务地址 | `https://qq.tesbin.top:10002`（`QQBOT_SERVER_BASE_URL`）；旧的无端口地址 `https://qq.tesbin.top` 由 `normalizeBaseUrl` 自动迁移 |
 | 第三方中转域名归零 | `ui/src` 内 `relay.loliyo.cc` / `relay.loliyc.com` **0 命中**（`apply-loliapp-merge.mjs` 每次校验） |
-| 明确保留 | `q1.qlogo.cn` / `p.qlogo.cn`（腾讯官方头像 CDN）；`res/base.js` 里的 `auth.loliyo.cc` 等属 **LoliAPP 其他应用**，不在笔上 QQ 范围 |
+| 明确保留 | `q1.qlogo.cn` / `p.qlogo.cn`（腾讯官方头像 CDN）；`res/base.js` 里的 `auth.loliyc.com` 等属 **LoliAPP 其他应用**，不在笔上 QQ 范围 |
 | 设备不持有 | Admin Token、Worker Token、NapCat WebUI Token、QQ 密码一概不进设备存储 |
 | 包内可核验 | `verify-loliapp-amr.mjs` 断言包内 `baseUrl` 与 `accountEntry` |
 

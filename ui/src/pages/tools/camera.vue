@@ -51,6 +51,13 @@ const RECORD_FPS = 30;
 const RECORD_WIDTH = 1280;
 const RECORD_HEIGHT = 720;
 
+// ★ v2.0.35 看门狗文件（tmpfs，重启自清）：预览/录像 gst 进程的 pid 与页面心跳。
+// 页面每 2s 写心跳；setsid 脱离应用的看门狗 sh 发现心跳超 8s（页面 JS 上下文被
+// 销毁/整机杀应用，JS 清理钩子全部失效的场景）就替页面杀进程。
+const CAM_HB_FILE = '/tmp/loli_cam.hb';
+const CAM_PREV_PID_FILE = '/tmp/loli_cam_prev.pid';
+const CAM_REC_PID_FILE = '/tmp/loli_cam_rec.pid';
+
 export default {
   data() {
     return {
@@ -69,6 +76,10 @@ export default {
       captureRotationIndex: 0,
       modal: null,
       shell: null,
+      // ★ 原生 Camera 模块句柄（$falcon.jsapi.Camera 或 bridge.Camera），
+      // 拿到后所有进程生命周期由 native 层管控（pdeathsig+waitpid 收尸+应用销毁回调），
+      // JS 侧不再负责杀进程，只发指令。
+      cam: null,
       deviceId: 'UNKNOWN',
       deviceIdLoaded: false,
       // 默认物理值，防止获取失败
@@ -107,6 +118,13 @@ export default {
         if (!M && typeof bridge !== 'undefined') M = bridge;
         if (M) {
           this.shell = M.Shell || (M.default && M.default.Shell) || M;
+          // 取原生 Camera 模块（bridge 注册的导出，v2.0.36 起可用）
+          const rawCam = M.Camera || (M.default && M.default.Camera) || null;
+          if (rawCam) this.cam = rawCam;
+          // 兜底探测 $falcon.jsapi 形态
+          if (!this.cam && typeof $falcon !== 'undefined' && $falcon.jsapi && $falcon.jsapi.Camera) {
+            this.cam = $falcon.jsapi.Camera;
+          }
           if (this.shell && this.shell.exec) {
             this.bridgeReady = true;
             let size = this.shell.getScreenSize();
@@ -204,11 +222,51 @@ export default {
     },
 
     // 按设备节点清扫残留的 gst-launch 预览/录像进程（上次退出没杀掉、JS 上下文被直接销毁等场景兜底）
+    // ★ v2.0.35：设备 busybox ps 只显 comm 不带参数，旧版 grep 设备节点恒不中=清扫从未生效；
+    // 改扫 /proc/<pid>/cmdline（\0 分隔先 tr 成空格）。必须排除 $$——本清扫脚本自己的
+    // cmdline 就同时含 gst-launch 与设备节点，不排除会自杀中断循环（e2e 实测抓出）
     sweepGstProcesses(device) {
       if (!this.shell || !this.shell.exec) return;
       try {
-        this.shell.exec("for p in $(ps | grep '[g]st-launch' | grep '" + device + "' | awk '{print $1}'); do kill -9 $p 2>/dev/null; done; echo ok");
+        this.shell.exec("for f in /proc/[0-9]*/cmdline; do p=$(echo $f | cut -d/ -f3); [ \"$p\" = \"$$\" ] && continue; c=$(tr '\\0' ' ' < $f 2>/dev/null); case \"$c\" in *gst-launch*'" + device + "'*) kill -9 $p 2>/dev/null;; esac; done; echo ok");
       } catch (e) {}
+    },
+
+    // ===== v2.0.35 看门狗：页面死亡也带走 gst 进程 =====
+    // 心跳：预览或录像存活期间每 2s 写一次当前秒数
+    camWriteHeartbeat() {
+      if (!this.shell || !this.shell.exec) return;
+      try { this.shell.exec('date +%s > ' + CAM_HB_FILE); } catch (e) {}
+    },
+    startCamHeartbeat() {
+      if (this._camHbTimer) return;
+      this.camWriteHeartbeat();
+      var self = this;
+      this._camHbTimer = setInterval(function () { self.camWriteHeartbeat(); }, 2000);
+    },
+    stopCamHeartbeat() {
+      if (this._camHbTimer) { clearInterval(this._camHbTimer); this._camHbTimer = null; }
+      // 心跳归零=页面主动退场，看门狗下个 3s 拍即退出（此时进程已被正常杀掉）
+      if (this.shell && this.shell.exec) {
+        try { this.shell.exec('rm -f ' + CAM_HB_FILE + ' ' + CAM_PREV_PID_FILE + ' ' + CAM_REC_PID_FILE); } catch (e) {}
+      }
+    },
+    // setsid 脱离应用进程的看门狗（与 dualkey 守护同款拉起手法）：
+    // 每 3s 检查一次——进程死了即退；cmdline 已不是 gst-launch（pid 被复用）即退；
+    // 心跳超 8s=页面死了没人清理，替它杀。录像进程先 INT（保 avimux 头）3s 后再 -9
+    spawnCamWatchdog(pid, kind) {
+      if (!this.shell || !this.shell.exec) return;
+      var p = parseInt(pid, 10);
+      if (!p || p <= 1) return;
+      var killSeq = kind === 'rec'
+        ? 'kill -INT $P 2>/dev/null; sleep 3; kill -9 $P 2>/dev/null'
+        : 'kill -9 $P 2>/dev/null';
+      var inner = 'P=' + p + '; while kill -0 $P 2>/dev/null; do '
+        + 'tr "\\0" " " < /proc/$P/cmdline 2>/dev/null | grep -q gst-launch || break; '
+        + 'N=$(date +%s); H=$(cat ' + CAM_HB_FILE + ' 2>/dev/null || echo 0); '
+        + 'if [ $((N-H)) -gt 8 ]; then ' + killSeq + '; break; fi; '
+        + 'sleep 3; done';
+      try { this.shell.exec("setsid sh -c '" + inner + "' >/dev/null 2>&1 < /dev/null &"); } catch (e) {}
     },
 
     async startPreview() {
@@ -218,6 +276,34 @@ export default {
       if (this.isPreviewing || this._previewStarting || !this.bridgeReady) return;
       this._previewStarting = true;
       try {
+        // ★ 原生 Camera 路径：进程由 native 层 spawn+pdeathsig+waitpid 全管控，
+        // 页面死亡/上下文销毁时内核直接收尸，JS 不再持有 pid。
+        if (this.cam) {
+          try {
+            // v2.0.41：native setCrop 失败（返回 false）落回 JS 裁剪链路——
+            // 没有 16:9 裁剪时传感器全幅硬挤 640x360 caps = 画面比例异常
+            if (this.cam.setCrop({ device: PREVIEW_DEVICE }) === false) {
+              await this.applyCropForDevice(PREVIEW_DEVICE);
+            }
+            const rect = this.getRenderRectObject();
+            const ok = this.cam.openPreview({
+              device: PREVIEW_DEVICE,
+              rotation: 0,
+              rect: rect,
+              width: PREVIEW_WIDTH,
+              height: PREVIEW_HEIGHT,
+            });
+            if (ok) {
+              this.isPreviewing = true;
+              this.previewPid = -1; // native 持有，JS 不再追踪
+              if (this._pageDead || this._pageHidden) this.stopPreview(true);
+              return;
+            }
+          } catch (e) {
+            console.error('native preview failed, fallback to shell');
+          }
+        }
+
         await this.applyCropForDevice(PREVIEW_DEVICE);
         // 启动前先清扫历史遗留的预览进程，保证不会越积越多
         this.sweepGstProcesses(PREVIEW_DEVICE);
@@ -235,6 +321,10 @@ export default {
           if (pid && !isNaN(parseInt(pid))) {
             this.previewPid = pid;
             this.isPreviewing = true;
+            // 看门狗接管：页面 JS 死了也会收尸
+            try { this.shell.exec('printf %s ' + parseInt(pid, 10) + ' > ' + CAM_PREV_PID_FILE); } catch (e0) {}
+            this.startCamHeartbeat();
+            this.spawnCamWatchdog(pid, 'prev');
             // 启动期间页面已退出/隐藏：立即把刚拉起的进程杀掉
             if (this._pageDead || this._pageHidden) this.stopPreview(true);
           }
@@ -244,6 +334,14 @@ export default {
       } finally {
         this._previewStarting = false;
       }
+    },
+
+    // 把 getRenderRectangleParam 的字符串参数拆回结构化对象，供 native openPreview 用
+    getRenderRectObject() {
+      const s = this.getRenderRectangleParam(); // 'render-rectangle="<x,y,w,h>"'
+      const m = s.match(/<(\d+),(\d+),(\d+),(\d+)>/);
+      if (!m) return { x: 0, y: 0, w: 266, h: 472 };
+      return { x: +m[1], y: +m[2], w: +m[3], h: +m[4] };
     },
 
     getRecordFileName() {
@@ -302,9 +400,37 @@ export default {
           return;
         }
         await this.loadDeviceId();
-        await this.applyCropForDevice(CAMERA_DEVICE);
 
         const outputPath = `${STORAGE_PATH_VIDEO}/${this.getRecordFileName()}`;
+
+        // ★ 原生 Camera 路径
+        if (this.cam) {
+          try {
+            if (this.cam.setCrop({ device: CAMERA_DEVICE }) === false) {
+              await this.applyCropForDevice(CAMERA_DEVICE);
+            }
+            const ok = this.cam.startRecord({
+              device: CAMERA_DEVICE,
+              file: outputPath,
+              width: RECORD_WIDTH,
+              height: RECORD_HEIGHT,
+              fps: RECORD_FPS,
+            });
+            if (ok) {
+              this.recordPid = -1; // native 持有
+              this.recordPath = outputPath;
+              this.isRecording = true;
+              this.startRecordTimer();
+              this.showInfo('开始录像');
+              return;
+            }
+          } catch (e) {
+            console.error('native record failed, fallback to shell');
+          }
+        }
+
+        await this.applyCropForDevice(CAMERA_DEVICE);
+
         const captureCaps = `video/x-raw,format=NV12,width=${RECORD_WIDTH},height=${RECORD_HEIGHT},framerate=${RECORD_FPS}/1,pixel-aspect-ratio=1/1`;
         const cmd = `gst-launch-1.0 -e v4l2src device=${CAMERA_DEVICE} ! ${captureCaps} ! jpegenc ! avimux ! filesink location="${outputPath}" > /userdata/applog/gst_record.log 2>&1 & echo $!`;
 
@@ -315,6 +441,10 @@ export default {
         this.recordPid = pid;
         this.recordPath = outputPath;
         this.isRecording = true;
+        // 录像进程同样上看门狗（INT 优先保 avimux 头，页面死亡才触发）
+        try { this.shell.exec('printf %s ' + parseInt(pid, 10) + ' > ' + CAM_REC_PID_FILE); } catch (e0) {}
+        this.startCamHeartbeat();
+        this.spawnCamWatchdog(pid, 'rec');
         this.startRecordTimer();
         this.showInfo('开始录像');
       } catch (e) {
@@ -334,6 +464,25 @@ export default {
       this.recordPath = '';
       this.isRecording = false;
       this.clearRecordTimer();
+
+      // ★ 原生 Camera 路径
+      if (this.cam && pid === -1) {
+        try {
+          const res = this.cam.stopRecord();
+          if (res && res.ok && res.path) {
+            this.showInfo('录像已保存');
+            return;
+          }
+        } catch (e) {
+          console.error('native stopRecord failed');
+        }
+        // pid=-1 绝不能落进下面的 shell kill 分支（kill -INT -1 会按进程组滥杀）
+        this.showError('录像停止失败');
+        return;
+      }
+
+      try { this.shell.exec('rm -f ' + CAM_REC_PID_FILE); } catch (e0) {}
+      if (!this.isPreviewing) this.stopCamHeartbeat();
       try {
         await this.execCmd(`sh -c 'kill -INT ${pid} 2>/dev/null || true; for i in 1 2 3 4 5; do kill -0 ${pid} 2>/dev/null || exit 0; sleep 1; done; kill -TERM ${pid} 2>/dev/null || true; for i in 1 2 3; do kill -0 ${pid} 2>/dev/null || exit 0; sleep 1; done; kill -9 ${pid} 2>/dev/null || true'`);
         if (outputPath) await this.execCmd(`ls -l "${outputPath}"`);
@@ -348,28 +497,51 @@ export default {
       this.isCapturing = true;
       this.isAnimating = true;
       this.showFlash = true;
-      
+
       setTimeout(() => { this.isAnimating = false; }, 200);
       setTimeout(() => { this.showFlash = false; }, 100);
-      
+
       try {
         await this.ensureDirectory(STORAGE_PATH_UP);
         if (!(await this.checkStorage())) return;
         await this.loadDeviceId();
-        await this.applyCropForDevice(CAMERA_DEVICE);
         const { date, time, ms } = this.getTimestampParts();
         const fileName = `IMG_${date}_${time}_${ms}_1_${this.deviceId}.JPG`;
         const outputPath = `${STORAGE_PATH_UP}/${fileName}`;
-        
+
+        // ★ 原生 Camera 路径（同步阻塞，~秒级）
+        if (this.cam) {
+          try {
+            if (this.cam.setCrop({ device: CAMERA_DEVICE }) === false) {
+              await this.applyCropForDevice(CAMERA_DEVICE);
+            }
+            const ok = this.cam.capture({
+              device: CAMERA_DEVICE,
+              file: outputPath,
+              width: CAPTURE_WIDTH,
+              height: CAPTURE_HEIGHT,
+              rotation: this.captureRotationIndex,
+            });
+            if (ok) {
+              this.showInfo(`照片已保存`);
+              return;
+            }
+          } catch (e) {
+            console.error('native capture failed, fallback to shell');
+          }
+        }
+
+        await this.applyCropForDevice(CAMERA_DEVICE);
+
         // 1. 拍照采集原始 1920x1080 UYVY 横向裸流 (保持不变)
         const cmdCapture = `v4l2-ctl -d ${CAMERA_DEVICE} --silent --set-fmt-video=width=${CAPTURE_WIDTH},height=${CAPTURE_HEIGHT},pixelformat=UYVY --stream-skip=1 --stream-mmap=1 --stream-poll --stream-count=1 --stream-to=/tmp/gc.yuv`;
-        
+
         await this.execCmd(cmdCapture);
-        
+
         const cmdConvert = `ffmpeg -y -f rawvideo -video_size ${CAPTURE_WIDTH}x${CAPTURE_HEIGHT} -pixel_format uyvy422 -i /tmp/gc.yuv -vf "${this.getCaptureRotationFilter()}" -frames:v 1 -q:v 2 "${outputPath}"`;
-        
+
         await this.execCmd(cmdConvert);
-        this.showInfo(`照片已保存`);  
+        this.showInfo(`照片已保存`);
       } catch (e) {
         this.showError('拍照失败');
       } finally {
@@ -392,7 +564,17 @@ export default {
       const pid = this.previewPid;
       this.previewPid = null;
       this.isPreviewing = false;
+
+      // ★ 原生 Camera 路径：native 侧按 pid 杀，不再依赖 JS 清扫
+      if (this.cam && pid === -1) {
+        try { this.cam.closePreview(); } catch (e) {}
+        if (!this.isRecording) this.stopCamHeartbeat();
+        return;
+      }
+
       if (!this.shell || !this.shell.exec) return;
+      try { this.shell.exec('rm -f ' + CAM_PREV_PID_FILE); } catch (e0) {}
+      if (!this.isRecording) this.stopCamHeartbeat();
       try {
         if (pid) await this.execCmd(`kill -9 ${pid} 2>/dev/null; echo ok`);
         // 退出路径按模式再扫一遍，pid 丢失/重复启动残留的进程一并清掉
@@ -403,8 +585,39 @@ export default {
     // 所有退出路径（beforeDestroy/onHide/onUnload）的统一清理入口
     cleanupCameraProcesses() {
       this.clearRecordTimer();
-      this.stopRecording().catch(() => {});
-      this.stopPreview(true).catch(() => {});
+      // v2.0.45：native 收尾先行且瞬时——releaseAll 清 guard + 后台线程停进程
+      // （旧版 stopRecording/stopPreview 的 native 分支在 JS 线程同步跑三级停
+      // = 退出相机卡 3 秒的根因）。guard 已清后不再走包装的 native 分支
+      // （只会拿 {ok:false} 报「录像停止失败」假错），就地复位 JS 状态。
+      let nativeReleased = false;
+      if (this.cam && this.cam.releaseAll) {
+        try { this.cam.releaseAll(); nativeReleased = true; } catch (e) {}
+      }
+      if (nativeReleased) {
+        const wasRecording = !!this.recordPid;
+        this.recordPid = null;
+        this.recordPath = '';
+        this.isRecording = false;
+        this.previewPid = null;
+        this.isPreviewing = false;
+        if (wasRecording) this.showInfo('录像已保存');
+      } else {
+        this.stopRecording().catch(() => {});
+        this.stopPreview(true).catch(() => {});
+      }
+      // 兜底：异步链万一被上下文销毁截断，心跳一停看门狗 3-11s 内收尸
+      this.stopCamHeartbeat();
+      // v2.0.44：我们的 gst 会话结束后官方扫词守护 CaptureFrame 虽存活但取流
+      // 会话已挂死（真机实锤：退出相机后扫词全废，kill 它 guardian 秒重拉即复活）。
+      // native releaseAll 的后台线程在进程死透（sensor 释放）后自动踢；
+      // 旧 .so 无 releaseAll 时落回 shell 踢。
+      if (!nativeReleased) this.kickScanDaemonShell().catch(() => {});
+    },
+    // v2.0.44 兜底：无 native releaseAll（旧 .so）时用 shell 踢官方扫词守护。
+    // 前缀锚定匹配免疫自匹配；sleep 1 等 shell 旧链路的 kill -9 生效后再踢。
+    async kickScanDaemonShell() {
+      if (!this.shell || !this.shell.exec) return;
+      await this.execCmd('sleep 1; for p in /proc/[0-9]*; do pid=${p#/proc/}; c=$(tr "\\0" " " < $p/cmdline 2>/dev/null); case "$c" in "/usr/bin/CaptureFrame"*) kill $pid;; esac; done; echo kick-done');
     },
     async checkStorage(minSpaceMb = MIN_SPACE_MB, targetPath = STORAGE_PATH_UP) {
       try {

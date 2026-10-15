@@ -573,10 +573,10 @@ var _aiAssis = {
   Shell: null,
   storageKey: 'ai_assis_history',
   loginSessionKey: 'sys_login_session',
-  // 上游必须是 ai.loliyo.cc（笔上 Ai 的 fixedApiBase，登录 cookie 也只对这个域有效）。
+  // 上游是 ai 域（老笔 fixedApiBase 写死 ai.loliyo.cc 且 cookie 只对该域有效——2026-10-15 域名到期迁到 ai.loliyc.com，老笔须升级后 Ai 才恢复）。
   // 2026-09-11 事故：默认值曾是 stc.loliyc.com，课程表 one-shot 没开过笔上 Ai 时
   // 带 loliyo cookie 打砂糖云 → 全部 402"invalid api key"（那网关把一切拒绝并成 402）。
-  apiBase: 'https://ai.loliyo.cc/v1',
+  apiBase: 'https://ai.loliyc.com/v1',
   flashModel: 'qwen3.8-flash',
   plusModel: 'qwen3.8-max',
   state: null,
@@ -584,6 +584,10 @@ var _aiAssis = {
   persistTimer: null,
   metaPersistTimer: null,
   metaOnly: false,
+  // v2 分片持久化：正文不再随全库落盘，按会话脏标记各写各的键
+  chatMsgsDirty: {},
+  pendingMsgsDirty: {},
+  chatLoaded: {},
   subscribers: [],
   tasks: {}
 };
@@ -628,7 +632,10 @@ function _aiPruneChatHistory() {
 
   if (_aiAssis.state.messageStore && typeof _aiAssis.state.messageStore === 'object') {
     for (var msgSid in _aiAssis.state.messageStore) {
-      if (!keepMap[msgSid] && msgSid !== currentSid) delete _aiAssis.state.messageStore[msgSid];
+      if (!keepMap[msgSid] && msgSid !== currentSid) {
+        delete _aiAssis.state.messageStore[msgSid];
+        delete _aiAssis.chatLoaded[msgSid];
+      }
     }
   }
 
@@ -824,6 +831,7 @@ function _aiEnsureState() {
       chatCounter: 0,
       totalRetention: -1,
       cotRetention: -1,
+      toolMaxRounds: 12,
       thinkingEnabled: false,
       thinkingLevel: 'off',
       reasoningDisplayEnabled: true,
@@ -842,6 +850,8 @@ function _aiEnsureState() {
   if (typeof _aiAssis.state.chatCounter !== 'number') _aiAssis.state.chatCounter = 0;
   if (typeof _aiAssis.state.totalRetention !== 'number') _aiAssis.state.totalRetention = -1;
   if (typeof _aiAssis.state.cotRetention !== 'number') _aiAssis.state.cotRetention = -1;
+  // 工具调用轮数上限：可设置（assis 设置页），1-50 钳位，默认走 _aiShellToolMaxRounds
+  if (typeof _aiAssis.state.toolMaxRounds !== 'number' || _aiAssis.state.toolMaxRounds < 1) _aiAssis.state.toolMaxRounds = _aiShellToolMaxRounds;
   if (typeof _aiAssis.state.thinkingEnabled !== 'boolean') _aiAssis.state.thinkingEnabled = false;
   if (typeof _aiAssis.state.reasoningDisplayEnabled !== 'boolean') _aiAssis.state.reasoningDisplayEnabled = true;
   if (typeof _aiAssis.state.mcdEnabled !== 'boolean') _aiAssis.state.mcdEnabled = false;
@@ -861,13 +871,34 @@ function _aiLoadState() {
   }
   try {
     var s = null;
+    var sMain = null;
     if (_aiAssis.metaOnly) {
       try { s = _aiAssis.Dbase.read(_aiAssis.storageKey + '_meta'); } catch(e) {}
     } else {
-      s = _aiAssis.Dbase.read(_aiAssis.storageKey);
+      // meta 键是新鲜源（200ms 快存）；主键只在 v1→v2 迁移前还带着全量正文
+      try { s = _aiAssis.Dbase.read(_aiAssis.storageKey + '_meta'); } catch(e) {}
+      if (!s || typeof s !== 'object') {
+        try { s = sMain = _aiAssis.Dbase.read(_aiAssis.storageKey); } catch(e) {}
+      } else {
+        try { sMain = _aiAssis.Dbase.read(_aiAssis.storageKey); } catch(e) {}
+      }
+    }
+    // v1→v2 一次性迁移：主键里还压着全量 messageStore 就拆成分片键（幂等）
+    if (sMain && typeof sMain === 'object' && sMain.messageStore && typeof sMain.messageStore === 'object') {
+      var oldStore = sMain.messageStore;
+      for (var mk in oldStore) {
+        try { _aiAssis.Dbase.write(_aiChatMsgKey(mk), Array.isArray(oldStore[mk]) ? oldStore[mk] : []); } catch (e1) {}
+      }
+      if (!s || typeof s !== 'object') s = sMain;
+      delete sMain.messageStore;
+      try { _aiAssis.Dbase.write(_aiAssis.storageKey, sMain); } catch (e2) {}
     }
     if (s && typeof s === 'object') {
       _aiAssis.state = s;
+      // state 整体换新（桌面 metaOnly → 页面全量模式的二次 load）：chatLoaded 是
+      // 旧 state 的加载账本，残留会让 _aiEnsureChatLoaded 走「已加载过」分支把
+      // 当前会话静默置空数组，1s 后脏写回盘直接丢历史。state 换新必须连账本一起换。
+      _aiAssis.chatLoaded = {};
       if (_aiAssis.state.runs) {
         for (var k in _aiAssis.state.runs) {
           if (_aiAssis.state.runs[k]) {
@@ -887,24 +918,60 @@ function _aiLoadState() {
     _aiCreateNewChat(true);
   } else {
     var id = String(_aiAssis.state.currentChatId);
+    _aiEnsureChatLoaded(id);
     if (!_aiAssis.state.messageStore[id]) _aiAssis.state.messageStore[id] = [];
   }
 }
 
+// ===== v2 分片持久化（2.0.15）=====
+// 旧版每次落盘把整个 state（含全部会话 messageStore）同步 BSON 序列化——
+// 库涨到 MB 级后（实测 7.3MB/2009 条），任何碰库操作都是 JS 线程百 ms 级
+// 卡顿，流式期间 1s 一发更是雪上加霜。现在正文按会话分键 ai_assis_history_h_<sid>
+// 各写各的（单会话 ≤1MB），meta 走原有 200ms 快存；读取按需惰性加载，
+// 页面打开只解析当前会话，不再整库进内存。
+function _aiChatMsgKey(sid) {
+  return _aiAssis.storageKey + '_h_' + String(sid || '').replace(/[^0-9A-Za-z_\-]/g, '_');
+}
+function _aiMarkChatDirty(sid) {
+  var s = String(sid || '');
+  if (s) _aiAssis.chatMsgsDirty[s] = true;
+}
+function _aiEnsureChatLoaded(sid) {
+  var s = String(sid || '');
+  if (!s) return;
+  if (Array.isArray(_aiAssis.state.messageStore[s])) return;
+  if (!_aiAssis.chatLoaded[s]) {
+    var arr = null;
+    try { arr = _aiAssis.Dbase.read(_aiChatMsgKey(s)); } catch (e) {}
+    _aiAssis.chatLoaded[s] = true;
+    _aiAssis.state.messageStore[s] = Array.isArray(arr) ? arr : [];
+    return;
+  }
+  _aiAssis.state.messageStore[s] = [];
+}
 function _aiSchedulePersist() {
   if (!_aiAssis.Dbase || typeof _aiAssis.Dbase.write !== 'function') return;
   if (_aiAssis.metaOnly) return; // Desktop shouldn't persist state
-  // 全量 state 含 messageStore 全部会话历史，Dbase.write 在 JS 线程同步做
-  // BSON 序列化（MB 级）。流式输出每 chunk 都触发这里，200ms 全量双写会把
-  // 整个 app 卡住——拆开：正文静默 1s 后落盘（流式停顿/结束即触发），
-  // meta（会话列表等，很小）保持 200ms 快存。
-  if (_aiAssis.persistTimer) clearTimeout(_aiAssis.persistTimer);
-  _aiAssis.persistTimer = setTimeout(function () {
-    _aiAssis.persistTimer = null;
-    try {
-      _aiAssis.Dbase.write(_aiAssis.storageKey, _aiAssis.state);
-    } catch (e) {}
-  }, 1000);
+  // 脏会话并入待写集合（尾随 1s 合并续约），到点只写脏的几个会话键
+  var hasNew = false;
+  for (var k in _aiAssis.chatMsgsDirty) {
+    if (!_aiAssis.pendingMsgsDirty[k]) { _aiAssis.pendingMsgsDirty[k] = true; hasNew = true; }
+  }
+  _aiAssis.chatMsgsDirty = {};
+  if (hasNew) {
+    if (_aiAssis.persistTimer) clearTimeout(_aiAssis.persistTimer);
+    _aiAssis.persistTimer = setTimeout(function () {
+      _aiAssis.persistTimer = null;
+      var sids = Object.keys(_aiAssis.pendingMsgsDirty);
+      _aiAssis.pendingMsgsDirty = {};
+      for (var i = 0; i < sids.length; i++) {
+        try {
+          var arr = _aiAssis.state.messageStore[sids[i]];
+          _aiAssis.Dbase.write(_aiChatMsgKey(sids[i]), Array.isArray(arr) ? arr : []);
+        } catch (e) {}
+      }
+    }, 1000);
+  }
   if (_aiAssis.metaPersistTimer) return;
   _aiAssis.metaPersistTimer = setTimeout(function () {
     _aiAssis.metaPersistTimer = null;
@@ -931,7 +998,10 @@ function _aiNotifyUpdate() {
   }, 140);
 }
 
-function _aiTouch() {
+function _aiTouch(sid) {
+  // sid：本次动过的会话（缺省=当前会话）——v2 分片落盘的脏标记。
+  // 后台任务收尾时传 task.chatId，切走会话也不丢正文写盘。
+  _aiMarkChatDirty(sid !== undefined && sid !== null ? sid : _aiAssis.state.currentChatId);
   _aiAssis.rev++;
   _aiSchedulePersist();
   _aiNotifyUpdate();
@@ -995,6 +1065,7 @@ function _aiCreateNewChat(skipHistoryInsert) {
   }
   _aiAssis.state.currentChatId = id;
   if (!_aiAssis.state.messageStore[id]) _aiAssis.state.messageStore[id] = [];
+  _aiAssis.chatLoaded[id] = true;
   _aiPruneChatHistory();
   _aiTouch();
   return id;
@@ -1005,6 +1076,7 @@ function _aiSwitchChat(chatId) {
   if (!sid) return;
   _aiDiscardEmptyDraft(_aiAssis.state.currentChatId);
   _aiAssis.state.currentChatId = sid;
+  _aiEnsureChatLoaded(sid);
   if (!_aiAssis.state.messageStore[sid]) _aiAssis.state.messageStore[sid] = [];
   _aiTouch();
 }
@@ -1021,11 +1093,15 @@ function _aiDeleteChat(chatId) {
     if (_aiAssis.state.chatList.length > 0) _aiAssis.state.currentChatId = String(_aiAssis.state.chatList[0].id);
     else _aiAssis.state.currentChatId = '';
     if (_aiAssis.state.currentChatId) {
+      _aiEnsureChatLoaded(_aiAssis.state.currentChatId);
       if (!_aiAssis.state.messageStore[_aiAssis.state.currentChatId]) _aiAssis.state.messageStore[_aiAssis.state.currentChatId] = [];
     } else {
       _aiCreateNewChat(true);
     }
   }
+  // 被删会话的分片键落个空数组，磁盘不积垃圾
+  try { _aiAssis.Dbase.write(_aiChatMsgKey(sid), []); } catch (e3) {}
+  delete _aiAssis.chatLoaded[sid];
   _aiTouch();
 }
 
@@ -1047,7 +1123,7 @@ function _aiEditMessage(chatId, index, newContent) {
     if (list[i] && list[i].content) { lastMsg = _aiGetDisplayTextFromContent(list[i].content); break; }
   }
   _aiTouchChat(sid, lastMsg);
-  _aiTouch();
+  _aiTouch(sid);
 }
 
 function _aiDeleteMessage(chatId, index) {
@@ -1062,7 +1138,7 @@ function _aiDeleteMessage(chatId, index) {
     if (list[i] && list[i].content) { lastMsg = _aiGetDisplayTextFromContent(list[i].content); break; }
   }
   _aiTouchChat(sid, lastMsg);
-  _aiTouch();
+  _aiTouch(sid);
 }
 
 // 按思考强度设置请求体思考参数（qwen3.8-flash 实测：thinking_budget 低/中/高 = 1024/4096/16384）
@@ -1098,7 +1174,7 @@ function _aiSetReasoningDisplayEnabled(enabled) {
 }
 
 // 麦当劳MCP：本机 Token 开关与设置（Token 只存本机 Dbase，经 X-Mcd-Token 头带给中转；
-// 未开启时中转回落到账号在 pen.loliyo.cc 配置的服务端存档 Token）
+// 未开启时中转回落到账号在 pen.loliyc.com 配置的服务端存档 Token）
 function _aiSetMcd(enabled, token) {
   _aiEnsureState();
   _aiAssis.state.mcdEnabled = !!enabled;
@@ -1116,6 +1192,14 @@ function _aiMcdApply(body, headers) {
 function _aiSetRetention(totalRetention, cotRetention) {
   if (typeof totalRetention === 'number') _aiAssis.state.totalRetention = totalRetention;
   if (typeof cotRetention === 'number') _aiAssis.state.cotRetention = cotRetention;
+  _aiTouch();
+}
+
+function _aiSetToolMaxRounds(n) {
+  n = Math.floor(Number(n));
+  if (!isFinite(n) || n < 1) n = _aiShellToolMaxRounds;
+  if (n > 50) n = 50;
+  _aiAssis.state.toolMaxRounds = n;
   _aiTouch();
 }
 
@@ -1188,7 +1272,18 @@ function _aiIsChatRunning(chatId) {
   var sid = String(chatId || '');
   if (!sid) return false;
   var run = _aiAssis.state.runs && _aiAssis.state.runs[sid];
-  return !!(run && run.running);
+  if (!run || !run.running) return false;
+  // tasks 才是任务真身（run 只是展示态快照）。收尾路径异常死亡（搜索回灌 fetch
+  // 挂起、native 流卡死等）会让 run.running 永久卡 true：发送被闸、canSend=false
+  // （推荐/发送点了没反应），直到重进页面才被 _aiLoadState 强制清掉。这里见
+  // 幽灵即自愈，卡死窗口收窄到一个 poll 周期。
+  if (!_aiAssis.tasks[sid]) {
+    run.running = false;
+    run.endedAt = _aiNowSec();
+    run.taskId = '';
+    return false;
+  }
+  return true;
 }
 
 function _aiBuildApiMessagesForChat(chatId) {
@@ -1198,6 +1293,9 @@ function _aiBuildApiMessagesForChat(chatId) {
   var api = [];
   for (var i = 0; i < list.length; i++) {
     var m = list[i];
+    // 空 assistant 块（无正文无 tool_calls，旧分支拷贝剥掉工具结构的残骸）零信息，
+    // 只会教模型输出空回复，跳过不进上下文
+    if (m.role === 'assistant' && !m.content && !(Array.isArray(m.tool_calls) && m.tool_calls.length > 0)) continue;
     var rec = { role: m.role, content: m.content };
     // run_shell 工具轮按 OpenAI 原生结构回放：assistant.tool_calls + role:'tool'
     if (m.role === 'assistant' && Array.isArray(m.tool_calls) && m.tool_calls.length > 0) {
@@ -1253,7 +1351,7 @@ function _aiBuildApiMessagesForChat(chatId) {
   }
   var systemPrompt = {
     role: 'system',
-    content: '你是一个智能学习助手。请始终使用标准的Markdown和LaTeX语法进行回复。\n\n如果你需要出选择题，请严格使用以下格式：\n[MCQ]\n题目：这里是题目内容\nA. 选项A\nB. 选项B\nC. 选项C\nD. 选项D\n[/MCQ]\n\n如果你想提供推荐回复供用户快捷点击，请在回复的最后使用以下格式：\n[SUGGEST]\n- 推荐回复1\n- 推荐回复2\n- 推荐回复3\n[/SUGGEST]\n\n当你需要获取实时信息、最新新闻或用户明确要求查询的资料时，请单独输出一行：[SEARCH]搜索关键词[/SEARCH]，然后停止输出，等待搜索结果。收到搜索结果后，基于搜索结果继续回答，不要再输出[SEARCH]标记。'
+    content: '你是一个智能学习助手。请始终使用标准的Markdown和LaTeX语法进行回复。\n\n【输出限制】禁止使用 emoji 表情符号（设备无法渲染，会显示为乱码）；禁止使用 Markdown 表格（设备不渲染表格），需要列举多项内容时改用列表逐行列出。\n\n如果你需要出选择题，请严格使用以下格式：\n[MCQ]\n题目：这里是题目内容\nA. 选项A\nB. 选项B\nC. 选项C\nD. 选项D\n[/MCQ]\n\n如果你想提供推荐回复供用户快捷点击，请在回复的最后使用以下格式：\n[SUGGEST]\n- 推荐回复1\n- 推荐回复2\n- 推荐回复3\n[/SUGGEST]\n\n当你需要获取实时信息、最新新闻或用户明确要求查询的资料时，请单独输出一行：[SEARCH]搜索关键词[/SEARCH]，然后停止输出，等待搜索结果。收到搜索结果后，基于搜索结果继续回答，不要再输出[SEARCH]标记。'
   };
   if (_aiShellSwitchOn()) {
     systemPrompt.content += '\n\n你可以调用 run_shell 工具在这台词典笔的本地 shell 上执行命令（查看文件、系统状态、进程等本机信息）。需要本机信息或本机操作时直接调用工具，拿到执行结果后再继续回答。只执行能快速返回、无破坏性的命令。';
@@ -1328,7 +1426,7 @@ function _aiStartChatTask(chatId, apiMessages) {
       body: JSON.stringify(body)
     });
     task.timer = setInterval(function () { _aiPollTask(task); }, 100);
-    _aiTouch();
+    _aiTouch(task.chatId);
     _aiSyncDesktopMessages(_aiAssis.Dbase);
     _aiNotifyStart(task);
     return true;
@@ -1370,7 +1468,7 @@ function _aiStartChatTask(chatId, apiMessages) {
     _aiAppendToAssistant(task, '[网络错误: ' + _aiSafeStr(err && err.message ? err.message : err) + ']', '');
     _aiFinishTask(task, true, _aiSafeStr(err && err.message ? err.message : err));
   });
-  _aiTouch();
+  _aiTouch(task.chatId);
   _aiSyncDesktopMessages(_aiAssis.Dbase);
   _aiNotifyStart(task);
   return true;
@@ -1393,23 +1491,55 @@ function _aiLocateAssistantMessage(task) {
   return null;
 }
 
-function _aiAppendToAssistant(task, contentDelta, reasoningDelta) {
+// 流式正文/思维链攒批发泡：页面把 messageStore 数组挂成响应式后，msg.content +=
+// 每 chunk 一次就是一次整页重渲染（assis 页 ~500 节点）。这里只往 task 的
+// 非响应式缓冲里攒，120ms 尾随冲一次进消息体；所有收尾路径（[DONE]/错误/超时/
+// 打断/搜索结果回灌/续答换块）进门先 _aiFlushTaskPend，尾巴绝不丢。
+var _aiFlushPendMs = 120;
+var _aiFlushPendTimer = null;
+function _aiFlushAllPend() {
+  _aiFlushPendTimer = null;
+  for (var sid in _aiAssis.tasks) {
+    var task = _aiAssis.tasks[sid];
+    if (task) _aiFlushTaskPend(task);
+  }
+}
+function _aiFlushTaskPend(task) {
+  if (!task) return;
+  var contentDelta = task._pendContent || '';
+  var reasoningDelta = task._pendReasoning || '';
+  if (!contentDelta && !reasoningDelta) return;
+  task._pendContent = '';
+  task._pendReasoning = '';
   var loc = _aiLocateAssistantMessage(task);
-  if (!loc) return;
+  if (!loc) return; // 消息已被删/换走：缓冲就地丢弃
   if (reasoningDelta) {
     if (!loc.msg.reasoning) loc.msg.reasoning = '';
     loc.msg.reasoning += reasoningDelta;
-    task.hasContent = true;
   }
   if (contentDelta) {
     if (!loc.msg.content) loc.msg.content = '';
     loc.msg.content += contentDelta;
-    task.hasContent = true;
     _aiPurgeSearchMarkers(task);
   }
+  _aiTouch(task.chatId);
+}
+function _aiAppendToAssistant(task, contentDelta, reasoningDelta) {
+  if (!task) return;
+  if (contentDelta) {
+    task._pendContent = (task._pendContent || '') + contentDelta;
+    task.hasContent = true;
+  }
+  if (reasoningDelta) {
+    task._pendReasoning = (task._pendReasoning || '') + reasoningDelta;
+    task.hasContent = true;
+  }
+  if (!task.hasContent) return;
   var run = _aiEnsureRun(task.chatId);
-  if (run) run.hasContent = !!task.hasContent;
-  _aiTouch();
+  if (run) run.hasContent = true;
+  if (!_aiFlushPendTimer) {
+    _aiFlushPendTimer = setTimeout(_aiFlushAllPend, _aiFlushPendMs);
+  }
 }
 
 function _aiConsumeChunk(task, chunk) {
@@ -1440,17 +1570,29 @@ function _aiConsumeChunk(task, chunk) {
 // native fetchStream 无总传输超时(CURLOPT_TIMEOUT 未设置)，仅 CONNECTTIMEOUT 120s + LOW_SPEED 300s。
 // 服务器连接成功后若静默挂起，30ms 空轮询最长空转 300s。这里加首字节兜底，早于 native 超时结束。
 var _aiStreamFirstByteTimeoutMs = 240000;
+// idle 兜底：首字节到了之后流也可能中途静默挂死（连接半开、网关卡住），
+// hasContent 已 true 时首字节超时不再触发，任务会永久挂、run.running 卡 true。
+// 任一进展（poll 到事件/吃到 chunk）刷新 _lastProgressAt，超过窗口强制收尾。
+var _aiStreamIdleTimeoutMs = 180000;
 
 function _aiPollTask(task) {
   if (!task || !task.handle) return;
-  if (!task.hasContent && Date.now() - task.startedAt > _aiStreamFirstByteTimeoutMs) {
+  var nowMs = Date.now();
+  if (!task.hasContent && nowMs - task.startedAt > _aiStreamFirstByteTimeoutMs) {
     _aiAppendToAssistant(task, '[响应超时]', '');
     _aiFinishTask(task, true, '响应超时');
+    return;
+  }
+  var lastProgress = task._lastProgressAt || task.startedAt;
+  if (nowMs - lastProgress > _aiStreamIdleTimeoutMs) {
+    _aiAppendToAssistant(task, '[流式长时间无进展，已停止]', '');
+    _aiFinishTask(task, true, '流式无进展');
     return;
   }
   try {
     var events = task.handle.poll();
     if (events && events.length > 0) {
+      task._lastProgressAt = Date.now();
       for (var i = 0; i < events.length; i++) {
         var evt = events[i];
         if (evt.type === 'header') {
@@ -1525,6 +1667,7 @@ function _aiFinishTask(task, isError, errMsg) {
   if (!task) return;
   var sid = task.chatId;
   if (_aiAssis.tasks[sid] !== task) return;
+  _aiFlushTaskPend(task); // 收尾前冲缓冲：预览文案/完成通知都要看到全文
   if (task.timer) { clearInterval(task.timer); task.timer = null; }
   if (task.handle) { try { task.handle.destroy(); } catch (e) {} task.handle = null; }
   var run = _aiEnsureRun(sid);
@@ -1540,7 +1683,7 @@ function _aiFinishTask(task, isError, errMsg) {
     if (loc.msg.content || loc.msg.reasoning) _aiTouchChat(sid, _aiGetDisplayTextFromContent(loc.msg.content || loc.msg.reasoning));
   }
   delete _aiAssis.tasks[sid];
-  _aiTouch();
+  _aiTouch(sid);
   _aiSyncDesktopMessages(_aiAssis.Dbase);
   _aiNotifyDone(task, !!isError, errMsg || '');
 }
@@ -1574,7 +1717,7 @@ function _aiPurgeSearchMarkers(task) {
   cleaned += content.slice(last);
   if (cleaned !== content) {
     loc.msg.content = cleaned;
-    _aiTouch();
+    _aiTouch(task.chatId);
   }
 }
 
@@ -1585,6 +1728,7 @@ function _aiHandleStreamDone(task) {
   // 否则第二次调用会在搜索在途时提前 _aiFinishTask 销毁任务，续答永远不会发生
   if (task._streamDoneHandled) return;
   task._streamDoneHandled = true;
+  _aiFlushTaskPend(task); // 先冲缓冲再扫 [SEARCH] 标记，否则标记还在缓冲里扫不到
   _aiPurgeSearchMarkers(task);
   var pending = task._searchPending || [];
   var rounds = task._searchRounds || 0;
@@ -1602,8 +1746,15 @@ function _aiHandleStreamDone(task) {
   }
   task._toolCalls = [];
   if (pendingCalls.length > 0 && _aiShellSwitchOn()) {
-    if ((task._toolRounds || 0) >= _aiShellToolMaxRounds) {
-      _aiAppendToAssistant(task, '\n\n[终端工具调用已达上限，已停止执行]', '');
+    if (task._toolCapped || (task._toolRounds || 0) >= _aiToolMaxRounds()) {
+      // 上限不硬停：回灌一条 system 说明本轮不能再调工具，续答不带 tools
+      // （模型物理上无法再发起调用），让它基于已有结果把结论说完；
+      // _toolCapped 防极端网关仍吐 tool_calls 时无限续答
+      if (!task._toolCapped) {
+        task._toolCapped = true;
+        var capped = _aiBuildToolCappedMessages(task);
+        if (capped) { _aiStartResumeStream(task, capped, true); return; }
+      }
       _aiFinishTask(task, false, '');
       return;
     }
@@ -1622,12 +1773,16 @@ function _aiExecSearch(task, query) {
   var placeholder = '\n[正在搜索: ' + query + '...]';
   _aiAppendToAssistant(task, placeholder, '');
   var auth = _aiBuildAuthHeaders();
-  _aiAssis.Fetch.fetch(_aiSearchApiUrl, {
+  // native fetch 的 timeout 参数在个别网络栈下不守约（连接半开时永不 settle），
+  // 挂住的是整条任务的收尾（run.running 卡 true）。外层竞速 15s 兜底。
+  var req = _aiAssis.Fetch.fetch(_aiSearchApiUrl, {
     method: 'POST',
     timeout: 8,
     headers: Object.assign({ "Content-Type": "application/json" }, auth || {}),
     body: JSON.stringify({ query: query, count: 5 })
-  }).then(function (res) {
+  });
+  var guard = new Promise(function (resolve) { setTimeout(function () { resolve(null); }, 15000); });
+  Promise.race([Promise.resolve(req).catch(function () { return null; }), guard]).then(function (res) {
     var resultsText = '';
     if (res && res.ok) {
       var text = '';
@@ -1665,6 +1820,7 @@ function _aiFormatSearchResults(results) {
 function _aiApplySearchOutcome(task, query, placeholder, resultsText) {
   if (!task) return;
   if (_aiAssis.tasks[task.chatId] !== task) return;
+  _aiFlushTaskPend(task); // 占位符可能还在缓冲里：先冲进来才能被移除
   var loc = _aiLocateAssistantMessage(task);
   if (loc && loc.msg && loc.msg.content && placeholder) {
     var c = loc.msg.content;
@@ -1673,7 +1829,7 @@ function _aiApplySearchOutcome(task, query, placeholder, resultsText) {
       // 不写进消息体展示给用户；拿到结果后直接移除占位符，消息保持正文干净
       c = c.replace(placeholder, function () { return ''; });
       loc.msg.content = c;
-      _aiTouch();
+      _aiTouch(task.chatId);
     }
   }
   var resume = _aiBuildSearchResumeMessages(task, query, resultsText);
@@ -1694,9 +1850,10 @@ function _aiBuildSearchResumeMessages(task, query, resultsText) {
   return api;
 }
 
-function _aiStartResumeStream(task, apiMessages) {
+function _aiStartResumeStream(task, apiMessages, noTools) {
   // 无流式通道（非流式兜底路径）无法续答，只能按已有内容收尾（搜索结果不展示给用户）
   if (!task || !_aiAssis.Fetch || typeof _aiAssis.Fetch.fetchStream !== 'function') { _aiFinishTask(task, false, ''); return; }
+  _aiFlushTaskPend(task); // 续答前冲缓冲（常规路径 done 已冲过，防御性兜底）
   var auth = _aiBuildAuthHeaders();
   var hasVision = false;
   for (var k = 0; k < apiMessages.length; k++) {
@@ -1705,7 +1862,7 @@ function _aiStartResumeStream(task, apiMessages) {
   var model = _aiAssis.flashModel;
   var body = { model: model, messages: apiMessages, stream: true };
   _aiApplyThinkingLevel(body);
-  _aiApplyShellTools(body);
+  if (!noTools) _aiApplyShellTools(body);
   if (hasVision) body.max_tokens = 4096;
   var resumeHeaders = Object.assign({ "Content-Type": "application/json" }, auth || {});
   _aiMcdApply(body, resumeHeaders);
@@ -1722,7 +1879,13 @@ function _aiStartResumeStream(task, apiMessages) {
   task.startedAt = Date.now();
   task.status = 0;
   task.buffer = '';
-  _aiTouch();
+  // 续答流重新等待首字节：hasContent 不重置的话 _aiPollTask 的首字节超时
+  // （!task.hasContent && ...）对续答永不生效，上游挂起就永久卡 running
+  task.hasContent = false;
+  task._lastProgressAt = Date.now();
+  var run3 = _aiEnsureRun(task.chatId);
+  if (run3) run3.hasContent = false;
+  _aiTouch(task.chatId);
   _aiSyncDesktopMessages(_aiAssis.Dbase);
 }
 
@@ -1734,7 +1897,14 @@ function _aiStartResumeStream(task, apiMessages) {
 // 执行结果沿用 [SEARCH] 已验证的通道以 system 消息回灌续答
 // （网关对 role:'tool' 的转发未经验证，不依赖）。
 // ============================================================
-var _aiShellToolMaxRounds = 5;
+var _aiShellToolMaxRounds = 12;
+// 生效值：读 state（设置页可改），非法/越界回落默认，1-50 钳位
+function _aiToolMaxRounds() {
+  var n = Number(_aiAssis.state && _aiAssis.state.toolMaxRounds);
+  if (!isFinite(n) || n < 1) return _aiShellToolMaxRounds;
+  if (n > 50) return 50;
+  return Math.floor(n);
+}
 var _aiShellOutputMaxLen = 2000;
 var _aiShellToolDef = {
   type: 'function',
@@ -1826,13 +1996,14 @@ function _aiPushToolResult(task, toolCallId, output, cmd) {
   var list = _aiAssis.state.messageStore[task.chatId];
   if (!Array.isArray(list)) return;
   list.push({ role: 'tool', tool_call_id: toolCallId, content: output, _cmd: cmd || '' });
-  _aiTouch();
+  _aiTouch(task.chatId);
 }
 
 // 工具轮封口（参考 rccws「正文↔工具」交替节奏）：当前 assistant 块携 tool_calls
 // 封存，续答正文落到新条目。渲染顺序即成 正文块 → 终端小卡 → 新正文块，
 // 间隙文本不再合并回第一条消息
 function _aiSealToolRoundBlock(task) {
+  _aiFlushTaskPend(task); // 换块前冲缓冲：旧块的尾巴不能落进新块
   var list = _aiAssis.state.messageStore[task.chatId];
   if (!Array.isArray(list)) return;
   var newId = 'a_' + String(task.taskId || 'x') + '_r' + String(task._toolRounds || 0);
@@ -1846,7 +2017,7 @@ function _aiSealToolRoundBlock(task) {
   task.hasContent = false;
   var run = _aiEnsureRun(task.chatId);
   if (run) run.hasContent = false;
-  _aiTouch();
+  _aiTouch(task.chatId);
 }
 
 function _aiExecToolCalls(task, calls) {
@@ -1866,7 +2037,7 @@ function _aiExecToolCalls(task, calls) {
     host.tool_calls.push({ id: tcId, type: 'function', function: { name: name, arguments: rawArgs } });
     pending.push({ id: tcId, name: name, args: rawArgs });
   }
-  _aiTouch();
+  _aiTouch(task.chatId);
   if (pending.length === 0) { _aiFinishTask(task, false, ''); return; }
   var runOne = function (i) {
     if (_aiAssis.tasks[task.chatId] !== task) return; // 已被打断或收尾
@@ -1918,6 +2089,18 @@ function _aiBuildToolResumeMessages(task) {
   return api;
 }
 
+// 工具轮到上限后的收尾续答：不带 tools，让模型基于已有结果总结，
+// 取代旧版「[终端工具调用已达上限，已停止执行]」的整轮硬停
+function _aiBuildToolCappedMessages(task) {
+  if (!task) return null;
+  var base = _aiBuildApiMessagesForChat(task.chatId);
+  if (!Array.isArray(base) || base.length === 0) return null;
+  var api = [];
+  for (var i = 0; i < base.length; i++) api.push(base[i]);
+  api.push({ role: 'system', content: '工具调用轮数已达上限，本轮不能再执行新的命令。请直接基于以上已获得的执行结果总结并完成回答；如仍缺少信息，向用户说明还需要什么。' });
+  return api;
+}
+
 function _aiStopChat(chatId) {
   var sid = String(chatId || '');
   if (!sid) return;
@@ -1925,16 +2108,17 @@ function _aiStopChat(chatId) {
   if (!task) {
     var run = _aiEnsureRun(sid);
     if (run) { run.running = false; run.endedAt = _aiNowSec(); run.taskId = ''; }
-    _aiTouch();
+    _aiTouch(sid);
     _aiSyncDesktopMessages(_aiAssis.Dbase);
     return;
   }
   if (task.timer) { clearInterval(task.timer); task.timer = null; }
+  _aiFlushTaskPend(task); // 用户打断：缓冲尾巴先落进消息再拆任务
   if (task.handle) { try { task.handle.abort(); } catch (e) {} try { task.handle.destroy(); } catch (e2) {} task.handle = null; }
   delete _aiAssis.tasks[sid];
   var run2 = _aiEnsureRun(sid);
   if (run2) { run2.running = false; run2.endedAt = _aiNowSec(); run2.taskId = ''; }
-  _aiTouch();
+  _aiTouch(sid);
   _aiSyncDesktopMessages(_aiAssis.Dbase);
 }
 
@@ -1950,7 +2134,7 @@ function _aiSend(chatId, text, images) {
   _aiTouchChat(sid, displayText);
   _aiMaybeRenameChat(sid, displayText);
   var apiMessages = _aiBuildApiMessagesForChat(sid);
-  _aiTouch();
+  _aiTouch(sid);
   return _aiStartChatTask(sid, apiMessages);
 }
 
@@ -1967,12 +2151,14 @@ function _aiRegenerate(chatId) {
   if (lastUser < 0) return false;
   _aiAssis.state.messageStore[sid] = list.slice(0, lastUser + 1);
   var apiMessages = _aiBuildApiMessagesForChat(sid);
-  _aiTouch();
+  _aiTouch(sid);
   return _aiStartChatTask(sid, apiMessages);
 }
 
 function _aiSnapshot() {
   _aiEnsureState();
+  // 页面绑 messageStore[current]：快照前保当前会话已从分片键加载
+  _aiEnsureChatLoaded(_aiAssis.state.currentChatId);
   return _aiAssis.state;
 }
 
@@ -2024,7 +2210,16 @@ export function aiAssisHasRunningTasks() {
 export function aiAssisGetChatRun(chatId) {
   var sid = String(chatId || '');
   var run = _aiAssis.state && _aiAssis.state.runs ? _aiAssis.state.runs[sid] : null;
+  if (run && run.running) _aiIsChatRunning(sid); // 页面 isLoading 读口：顺手做幽灵 run 自愈
   return run ? JSON.parse(JSON.stringify(run)) : null;
+}
+// 页面模板热路径用的轻量版：只读 running/startedAt 这类字段，不做深拷贝
+// （旧版每条消息每次渲染都 JSON.parse(JSON.stringify(run))，长会话整页重渲染时
+// 这一项就是数十次深拷贝）
+export function aiAssisPeekChatRun(chatId) {
+  var sid = String(chatId || '');
+  var run = _aiAssis.state && _aiAssis.state.runs ? _aiAssis.state.runs[sid] : null;
+  return run || null;
 }
 export function aiAssisSubscribe(handler) {
   if (typeof handler !== 'function') return;
@@ -2048,12 +2243,13 @@ export function aiAssisSetChatMessages(chatId, messages) {
   if (!sid) return;
   if (!Array.isArray(messages)) messages = [];
   _aiAssis.state.messageStore[sid] = JSON.parse(JSON.stringify(messages));
+  _aiAssis.chatLoaded[sid] = true;
   var lastMsg = '';
   for (var i = messages.length - 1; i >= 0; i--) {
     if (messages[i] && messages[i].content) { lastMsg = _aiGetDisplayTextFromContent(messages[i].content); break; }
   }
   _aiTouchChat(sid, lastMsg);
-  _aiTouch();
+  _aiTouch(sid);
 }
 export function aiAssisCreateChatWithMessages(messages, name, switchTo) {
   _aiEnsureState();
@@ -2069,16 +2265,18 @@ export function aiAssisCreateChatWithMessages(messages, name, switchTo) {
   }
   if (lastPreview.length > 30) lastPreview = lastPreview.slice(0, 30);
   _aiAssis.state.messageStore[id] = JSON.parse(JSON.stringify(messages));
+  _aiAssis.chatLoaded[id] = true;
   _aiAssis.state.chatList.unshift({ id: id, name: chatName, lastMsg: lastPreview, lastTime: _aiNowSec() });
   if (switchTo !== false) _aiAssis.state.currentChatId = id;
   _aiPruneChatHistory();
-  _aiTouch();
+  _aiTouch(id);
   return id;
 }
 export function aiAssisSetThinkingEnabled(enabled) { _aiSetThinkingEnabled(enabled); }
 export function aiAssisSetThinkingLevel(level) { _aiSetThinkingLevel(level); }
 export function aiAssisSetReasoningDisplayEnabled(enabled) { _aiSetReasoningDisplayEnabled(enabled); }
 export function aiAssisSetRetention(totalRetention, cotRetention) { _aiSetRetention(totalRetention, cotRetention); }
+export function aiAssisSetToolMaxRounds(n) { _aiSetToolMaxRounds(n); }
 export function aiAssisSetMcd(enabled, token) { _aiSetMcd(enabled, token); }
 export function aiAssisSetCurrentPresetName(name) { _aiSetCurrentPresetName(name); }
 export function aiAssisSavePresetFromChat(chatId, index, name) { _aiSavePresetFromChat(chatId, index, name); }
@@ -2204,6 +2402,7 @@ export const aiAssisMixin = {
       this.chatCounter = typeof s.chatCounter === 'number' ? s.chatCounter : 0;
       this.totalRetention = typeof s.totalRetention === 'number' ? s.totalRetention : -1;
       this.cotRetention = typeof s.cotRetention === 'number' ? s.cotRetention : -1;
+      this.toolMaxRounds = typeof s.toolMaxRounds === 'number' && s.toolMaxRounds >= 1 ? s.toolMaxRounds : 12;
       this.thinkingEnabled = !!s.thinkingEnabled;
       this.thinkingLevel = (typeof s.thinkingLevel === 'string' && ['off', 'low', 'medium', 'high'].indexOf(s.thinkingLevel) >= 0)
         ? s.thinkingLevel

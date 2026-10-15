@@ -44,7 +44,7 @@
             <div class="h-app-item" @click="openApp('camera')"><image class="app-icon" :src="require('./src/res/desktop/xj1.png')" /><text class="app-label">拍照</text></div>
             <div class="h-app-item" @click="openApp('gallery')"><image class="app-icon" :src="require('./src/res/desktop/xc1.png')" /><text class="app-label">相册</text></div>
             <div class="h-app-item" @click="openApp('files')"><image class="app-icon" :src="require('./src/res/desktop/files1.png')" /><text class="app-label">文件管理</text></div>
-            <div class="h-app-item" @click="openApp('settings')"><image class="app-icon" :src="require('./src/res/desktop/settings1.png')"/><text class="app-label">系统设置</text></div>
+            <div class="h-app-item" @click="openApp('settings')"><image class="app-icon" :src="require('./src/res/desktop/settings1.png')"/><text class="app-label">软件设置</text></div>
             <div v-if="loliMediaInstalled" class="h-app-item" @click="openApp('lolimedia')"><image class="app-icon" :src="require('./src/res/desktop/bili5.png')" /><text class="app-label">LoliMedio</text></div>
           </div>
         </scroller>
@@ -351,7 +351,7 @@
     >
       <div class="chaty-popup-overlay" :class="[globalNotificationClosing ? 'chaty-popup-overlay-closing' : '']" @click="dismissGlobalNotification"></div>
       <div class="chaty-popup-stage">
-        <div class="chaty-popup-card" :class="[globalNotificationClosing ? 'chaty-popup-card-closing' : '', globalNotificationExpanded ? 'chaty-popup-card-expanded' : 'chaty-popup-card-compact']">
+        <div class="chaty-popup-card" :class="[globalNotificationClosing ? 'chaty-popup-card-closing' : '', globalNotificationExpanded ? 'chaty-popup-card-expanded' : 'chaty-popup-card-compact', globalNotificationData.image ? 'chaty-popup-card-shot' : '']">
           
           <!-- 胶囊模式 -->
           <div v-if="!globalNotificationExpanded" class="chaty-popup-compact" @click="expandGlobalNotification">
@@ -366,6 +366,7 @@
               <text class="chaty-popup-app">{{ globalNotificationData.title || '系统通知' }}</text>
             </div>
             <text class="chaty-popup-title">{{ globalNotificationData.desc || '你有一条新的消息' }}</text>
+            <image v-if="globalNotificationData.image" class="chaty-popup-shot" :src="globalNotificationData.image" resize="cover" @click="openGlobalNotification"></image>
             <text class="chaty-popup-desc" v-if="globalNotificationData.count > 1">共 {{ globalNotificationData.count }} 条未读</text>
             <div class="chaty-popup-actions">
               <text class="chaty-popup-btn chaty-popup-btn-secondary" @click="dismissGlobalNotification">稍后</text>
@@ -374,6 +375,57 @@
           </div>
 
         </div>
+      </div>
+    </modal>
+
+    <!-- 简易多任务页（v2.0.45）：长按 HOME 触发（守护 curl /mt）。灵动岛同款
+         floating modal 置顶，卡片列出后台存活应用（媒体在播/桌面页活着），
+         点击原地 navTo 切换——目标应用进程不结束、本会话播放/状态原样保留。 -->
+    <modal
+      v-if="mtVisible"
+      class="chaty-popup-modal"
+      :floating="true"
+      :focusable="true"
+      :cancelable="true"
+      :touch-through="false"
+      @dismiss="dismissMultitask"
+    >
+      <div class="chaty-popup-overlay" @click="dismissMultitask"></div>
+      <div class="chaty-popup-stage">
+        <div class="chaty-popup-card chaty-popup-card-expanded mt-card">
+          <div class="chaty-popup-head">
+            <text class="chaty-popup-app">切换应用</text>
+          </div>
+          <div class="mt-list">
+            <div v-for="task in mtTasks" :key="task.key" class="mt-item" @click="mtSwitchTo(task)">
+              <image class="mt-item-icon" :src="task.icon" />
+              <div class="mt-item-texts">
+                <text class="mt-item-name">{{ task.name }}</text>
+                <text class="mt-item-desc">{{ task.desc }}</text>
+              </div>
+            </div>
+          </div>
+          <div class="chaty-popup-actions">
+            <text class="chaty-popup-btn chaty-popup-btn-secondary" @click="dismissMultitask">取消</text>
+          </div>
+        </div>
+      </div>
+    </modal>
+
+    <!-- 双键截屏·手机风格预览（v2.0.20）：截图落地后全屏显示，先快后慢缩 10%
+         露出白色边框，再整体淡出（灵动岛同款悬浮合成通道，跨应用置顶）。
+         点击任意处进图库查看。 -->
+    <modal
+      v-if="dualkeyPreviewVisible"
+      class="shot-preview-modal"
+      :floating="true"
+      :focusable="false"
+      :cancelable="false"
+      :touch-through="false"
+    >
+      <div class="shot-preview-root" @click="openDualkeyPreview">
+        <div class="shot-preview-frame"></div>
+        <image class="shot-preview-img" :src="dualkeyPreviewPath" resize="cover"></image>
       </div>
     </modal>
 
@@ -415,8 +467,9 @@ import {
   readDesktopActivity,
   writeDesktopRuntimeStatus
 } from '../../res/activity-status.js';
-import { APP_VERSION2_URL, AUTH_GET_URL, AUTH_LOGIN_URL, createAppDownloadUrl, openKeyboard } from '../../res/base.js';
+import { APP_VERSION2_URL, AUTH_GET_URL, AUTH_LOGIN_URL, createAppDownloadUrl, openKeyboard, pushDesktopNotification } from '../../res/base.js';
 import { nowVersion, isCvi } from '../../res/version.js';
+import { dualkeyStart, dualkeyStop } from '../../res/dualkey.js';
 import { TT_DB_KEY, ttNormalize, ttDesktopText } from '../../res/timetable.js';
 import KeyboardComp from '../tools/keyboard.vue';
 
@@ -493,6 +546,15 @@ export default {
       floatingKbLastTs: 0,
       floatingKbLastHeartbeatAt: 0,
       floatingKbOpenedAt: 0,
+
+      // 双键截屏·手机风格全屏预览（v2.0.20）：全屏显示→先快后慢缩 10% 露白边→淡出
+      dualkeyPreviewVisible: false,
+      dualkeyPreviewPath: '',
+
+      // 简易多任务页（v2.0.45）：长按 HOME 由 loli_dualkey.sh curl /mt 触发，
+      // 灵动岛同款置顶 modal，卡片列出后台存活应用，点击原地 navTo 切换不杀会话
+      mtVisible: false,
+      mtTasks: [],
 
       // jsapi httpserver 通道（v1.22.9）：原生模块存在则请求/结果全程 HTTP 长轮询，
       // kb_ext_pending 文件轮询退为旧版调用方兜底。模块名与原生侧注册名必须一致。
@@ -621,6 +683,7 @@ export default {
       this.logDesktopTrace('bridge_resolved', 'hasBridge=' + (!!M));
       this.startFloatingKbPoll();
       this.startKbHttpServer();
+      this.scheduleDualkeyDaemonEnsure();
 
       var self = this;
       this.startStartupSequence(function() {
@@ -641,7 +704,9 @@ export default {
   
     beforeDestroy() {
     if (this._lmRetryTimer) { clearTimeout(this._lmRetryTimer); this._lmRetryTimer = null; }
-    if (this.floatingKbPollTimer) { clearInterval(this.floatingKbPollTimer); this.floatingKbPollTimer = null; }
+    if (this.floatingKbPollTimer) { clearTimeout(this.floatingKbPollTimer); this.floatingKbPollTimer = null; }
+    if (this._dualkeyPreviewTimer) { clearTimeout(this._dualkeyPreviewTimer); this._dualkeyPreviewTimer = null; }
+    if (this._dualkeyEnsureTimer) { clearTimeout(this._dualkeyEnsureTimer); this._dualkeyEnsureTimer = null; }
     if (this._shopInstallBound && this._shopInstallHandler) {
       try { $falcon.off('shop_app_installed', this._shopInstallHandler); } catch (e) {}
     }
@@ -682,25 +747,158 @@ export default {
       }
       this.audioPosition = val;
     },
+    // ---- 双键截屏（v2.0.17 引入）----
+    // v2.0.23 摘除 2s 文件名轮询兜底通道，通知只走守护 curl 18090/shot
+    // （onKbHttpEvent /shot 分支）。轮询是唯一会被图库删图触发的假弹来源
+    // （ls 尾名回退），还让桌面页每 2s 白跑一次 shell；HTTP 通道已稳定一版，
+    // 兜底撤了——HTTP 不在的窗口（页面没起来）轮询同样不在，本就兜不到。
+    showDualkeyShotPopup(path) {
+      // 手机截图风格预览（v2.0.20）：全屏显示 → 先快后慢缩到 90% 露出白边 → 淡出。
+      // 1650ms 与 CSS 动画总时长（缩放 550 + 停留 700 + 淡出 300）对齐后留 100ms 余量
+      if (this._dualkeyPreviewTimer) { clearTimeout(this._dualkeyPreviewTimer); this._dualkeyPreviewTimer = null; }
+      var self = this;
+      var apply = function (p) {
+        self.dualkeyPreviewPath = 'file://' + p;
+        self.dualkeyPreviewVisible = true;
+        self._dualkeyPreviewTimer = setTimeout(function () {
+          self._dualkeyPreviewTimer = null;
+          self.dualkeyPreviewVisible = false;
+          self.dualkeyPreviewPath = '';
+        }, 1650);
+      };
+      if (this.dualkeyPreviewVisible) {
+        // 连拍：先摘掉再重建，强制 CSS 动画从头播（元素复用不会重启 animation）
+        this.dualkeyPreviewVisible = false;
+        setTimeout(function () { apply(path); }, 30);
+      } else apply(path);
+    },
+    openDualkeyPreview() {
+      if (this._dualkeyPreviewTimer) { clearTimeout(this._dualkeyPreviewTimer); this._dualkeyPreviewTimer = null; }
+      this.dualkeyPreviewVisible = false;
+      this.dualkeyPreviewPath = '';
+      this.openApp('gallery');
+    },
+
+    // ---- 双键截屏守护·应用侧拉起（v2.0.19）----
+    // 2026-10-10 真机定案：app.js onLaunch 作用域解析的桥拿不到可用 Shell
+    // （loli_dk_launch.log 恒空、no-shell 路径无痕），守护全靠手动部署在撑；
+    // 页面级桥（mounted 里 require('bridge')）是悬浮键盘/截屏轮询反复验证过的
+    // 铁证通道，改在这里兜底拉起——商店新用户的组合键不再依赖手动部署。
+    // 幂等：脚本重写 + pidfile 判活，对在跑守护无副作用；onShow 重复拉起
+    // 还兼任守护死亡自愈（进程被杀后下次亮屏自动复活）。
+    scheduleDualkeyDaemonEnsure() {
+      if (this._dualkeyEnsureTimer) return;
+      var self = this;
+      this._dualkeyEnsureTimer = setTimeout(function () {
+        self._dualkeyEnsureTimer = null;
+        self.ensureDualkeyDaemon(0);
+      }, 2500);
+    },
+    ensureDualkeyDaemon(attempt) {
+      // Shell 解析：initDesktop 赋的 this.Shell 优先，回落 mounted 存的
+      // desktopBridge（后者不依赖 startup sequence 完成，挂载早期就可用）
+      var sh = this.Shell;
+      if ((!sh || typeof sh.exec !== 'function') && this.desktopBridge) {
+        var M = this.desktopBridge.default ? this.desktopBridge.default : this.desktopBridge;
+        sh = M.Shell || this.desktopBridge.Shell;
+      }
+      if (!sh || typeof sh.exec !== 'function') {
+        // Shell 还没就绪（initDesktop 未跑完）——5s 后再试，最多 4 次
+        if (attempt < 3) {
+          var self0 = this;
+          setTimeout(function () { self0.ensureDualkeyDaemon(attempt + 1); }, 5000);
+        } else {
+          this.logDesktopTrace('dualkey_ensure', 'no-shell');
+        }
+        return;
+      }
+      try {
+        // ★ v2.0.33：双键截屏默认关闭，显式 dualkeyShot===true 才拉起守护劫持按键
+        //   （旧语义 false 才停=undefined/缺键也启动）。开关优先 $Dbase（权威缓存），
+        //   未就绪则 Shell cat 直读落盘文件（v1.22.12 教训：mounted 早期 $Dbase 可能还没挂上）
+        var on = false;
+        var dbase = this.$Dbase;
+        if (dbase && typeof dbase.read === 'function') {
+          var cfg = dbase.read('sys_adaptation_configs');
+          if (cfg && typeof cfg === 'object') {
+            // 一次性迁移：旧版默认 true 且整对象固化过，未迁移过的存量设备归 false
+            // （与 settings.vue loadAdaptationConfigs 同标记互认，幂等）
+            if (!cfg.dualkeyShotMigrated) {
+              cfg.dualkeyShot = false;
+              cfg.dualkeyShotMigrated = true;
+              try { dbase.write('sys_adaptation_configs', cfg); } catch (e2) {}
+            }
+            on = cfg.dualkeyShot === true;
+          }
+        } else {
+          var out = sh.exec('cat /userdisk/loli/datas/sys_adaptation_configs.db 2>/dev/null');
+          var txt = out && typeof out === 'object' ? String(out.output || '') : String(out || '');
+          // 未迁移标记的存量配置（旧版固化 true）保守视为关，等 $Dbase 就绪后迁移写回
+          on = /"dualkeyShot"\s*:\s*true/.test(txt) && /"dualkeyShotMigrated"\s*:\s*true/.test(txt);
+        }
+        var ok = on ? dualkeyStart(sh) : dualkeyStop(sh);
+        this.logDesktopTrace('dualkey_ensure', (on ? 'start' : 'off') + '=' + ok);
+      } catch (e) {
+        this.logDesktopTrace('dualkey_ensure', 'err');
+      }
+    },
+
     // ---- 悬浮键盘（v1.22.8）：后台轮询跨应用键盘请求 ----
     // 调用方（LoliMedia 等）把请求写进本应用 Datas 键 kb_ext_pending
     // （{kbReq, data, placeholder, inputMode, ts}，落盘 /userdisk/loli/datas/），
-    // 本页 600ms 轮询，发现新 ts 即点亮置顶键盘弹层；心跳键 kb_ext_heartbeat
+    // 本页轮询发现新 ts 即点亮置顶键盘弹层；心跳键 kb_ext_heartbeat
     // 让调用方判断悬浮通道是否可用（不新鲜则退回 navTo 页面链路）。
     // 后台存活已由灵动岛/chaty 后台收消息证明（桌面页在后台 JS 持续执行）。
+    // v2.0.44：固定 600ms → 分档退避。Shell cat 兜底每次 fork+exec，空转时
+    // ~1.7 次/秒是与键盘/前台争调度争 IO 的常驻底噪（1GB 机器实测 loadavg 居高
+    // 不下的成分之一）。键盘弹层可见或刚处理过请求 = 热档 600ms 原样；
+    // 空闲 90s 退 1.5s、5 分钟退 3s（最坏首开延迟 3s，换空闲底噪 ~4 倍下降）。
     startFloatingKbPoll() {
       if (this.floatingKbPollTimer) return;
       var self = this;
-      this.floatingKbPollTimer = setInterval(function () { self.pollFloatingKb(); }, 600);
+      this._kbHotUntil = Date.now() + 60000;
+      this._kbWarmUntil = Date.now() + 300000;
+      var schedule = function () {
+        var delay = 600;
+        var t = Date.now();
+        if (!self.floatingKbVisible && t > (self._kbHotUntil || 0)) {
+          delay = t > (self._kbWarmUntil || 0) ? 3000 : 1500;
+        }
+        self.floatingKbPollTimer = setTimeout(function () {
+          try { self.pollFloatingKb(); } catch (e0) {}
+          schedule();
+        }, delay);
+      };
+      schedule();
     },
     pollFloatingKb() {
       var dbase = this.$Dbase;
       if (!dbase || typeof dbase.read !== 'function') return;
+      this._kbPollSeq = (this._kbPollSeq || 0) + 1;
+      // ★ v2.0.34 播控兜底通道：借本定时器第 3 拍轮询 mc_ext_pending，
+      // 不另起定时器（Shell cat 有进程开销，音乐控制的延迟容忍也远高于键盘）
+      this._mcPollCount = (this._mcPollCount || 0) + 1;
+      if (this._mcPollCount % 3 === 0) this.pollMcPending();
       // 心跳（10s 节流）：调用方据此判断本应用桌面页是否后台存活
       var now = Date.now();
       if (now - this.floatingKbLastHeartbeatAt > 10000) {
         this.floatingKbLastHeartbeatAt = now;
         try { dbase.write('kb_ext_heartbeat', { ts: now, v: '1.22.13' }); } catch (e0) {}
+        // 播控 API 心跳 + 协议自描述清单（一次/会话；1808x /@file/ 可取）
+        try { dbase.write('mc_ext_heartbeat', { ts: now, v: this.appVersion }); } catch (em0) {}
+        if (!this._mcApiInfoWritten) {
+          this._mcApiInfoWritten = true;
+          try {
+            dbase.write('mc_api_info', {
+              api: 'loli-mc', version: 1, appid: '8001687764241341',
+              http: 'http://127.0.0.1:18090/mc',
+              staticBase: 'http://127.0.0.1:18080',
+              stateKey: 'desktop_player_state', queueKey: 'desktop_play_queue',
+              songKey: 'system_current_song', pendingKey: 'mc_ext_pending',
+              heartbeatKey: 'mc_ext_heartbeat', ts: now
+            });
+          } catch (em1) {}
+        }
         // v1.22.12：自愈驱动——探针没成过或 start 没成过都在这重试（10s 一拍）
         if (!this.kbHttpServer || !this._kbStartOk) this.startKbHttpServer();
         // 诊断快照（write 通道，appendLog 实测在桌面页写不出来）
@@ -715,7 +913,10 @@ export default {
       try { req = dbase.read('kb_ext_pending'); } catch (e1) {}
       if (!req || typeof req !== 'object' || !req.kbReq || !req.ts) {
         // v1.22.12：调用方（LoliMedia）是 Shell printf 直写文件，DatasCacheManager
-        // 的读缓存可能永远看不到——Shell cat 直读兜底，兼作缓存不同步的诊断信号
+        // 的读缓存可能永远看不到——Shell cat 直读兜底，兼作缓存不同步的诊断信号。
+        // v2.0.44：弹层可见=用户正在打字，cat fork 是纯噪音——降到 1/4 拍；
+        // 空闲退避档位由 startFloatingKbPoll 的分档调度控制
+        if (this.floatingKbVisible && this._kbPollSeq % 4 !== 0) return;
         var sh = this.Shell;
         if (typeof sh === 'function') { try { sh = new sh(); } catch (e5) { sh = null; } }
         if (sh && typeof sh.exec === 'function') {
@@ -753,6 +954,9 @@ export default {
       if (!req || typeof req !== 'object' || !req.kbReq || !req.ts) return;
       if (req.ts <= (this.floatingKbLastTs || 0)) return;
       this.floatingKbLastTs = req.ts;
+      // v2.0.44：拿到新请求 = 键盘使用期开始，热度续满（弹层期恒 600ms 热档）
+      this._kbHotUntil = Date.now() + 120000;
+      this._kbWarmUntil = Date.now() + 300000;
       // 过期请求（30s 前）不响应——应用不在时积压的，调用方早已超时
       if (now - req.ts > 30000) return;
       this.kbLog('legacyKb kbReq=' + req.kbReq);
@@ -919,6 +1123,35 @@ export default {
         this.kbHttpRespond(evt.id, 200, { ok: 1, v: '1.22.13' });
         return;
       }
+      if (path === '/shot') {
+        // v2.0.18 双键截屏即时上报：守护 curl 到 18090（同键盘 /kb 通道），即答即回
+        // 不挂起。v2.0.23 起轮询兜底已摘除，这里是通知唯一入口；
+        // _dualkeyLastShot 去重同图重复上报（守护重投/连拍防抖）
+        this.kbHttpRespond(evt.id, 200, { ok: 1 });
+        var sp = typeof q.p === 'string' ? q.p : '';
+        if (sp.indexOf('/userdisk/Pictures/shot_') === 0 && sp.indexOf('..') < 0 && sp.indexOf('.png') > 0) {
+          var sn = sp.slice(sp.lastIndexOf('/') + 1);
+          this.logDesktopTrace('dualkey_shot_http', sp);
+          if (sn !== this._dualkeyLastShot) {
+            this._dualkeyLastShot = sn;
+            this.showDualkeyShotPopup(sp);
+          }
+        }
+        return;
+      }
+      if (path === '/mc') {
+        // ★ v2.0.34 播控中心跨应用 API：命令即答即回（与 /kb 挂起等输入不同）
+        this.handleMcHttp(evt, q);
+        return;
+      }
+      if (path === '/mt') {
+        // ★ v2.0.46 长按 HOME 多任务入口：双键守护 curl 即答即回（与 /mc 同通道，
+        // 后台页照收——弹层浮在当前前台应用之上）。已开时重刷任务列表。
+        // v2.0.45 漏了本分支：守护打 /mt 落 404，长按实际无效。
+        this.kbHttpRespond(evt.id, 200, { ok: 1 });
+        this.showMultitask();
+        return;
+      }
       if (path !== '/kb') {
         this.kbHttpRespond(evt.id, 404, { error: 'not_found' });
         return;
@@ -965,6 +1198,175 @@ export default {
         this.kbDbg({ k: 'respfalse', id: id, status: status });
       }
     },
+
+    // ---- 播控中心跨应用 API（v2.0.34）：18090 动态服务的 /mc 端点 ----
+    // 与软键盘 /kb 同一服务进程，语义不同：命令即答即回（不挂起），播放引擎
+    // 就是本页 musicMixin（与歌单抽屉、$falcon music_command 同一协议面）。
+    // 读动作 state/queue 回组件实时值；写动作经 handleMusicCommand 分发。
+    // 载荷三形态：?data=<urlencoded JSON>（GET 小载荷）/ POST body JSON（大歌单，
+    // 原生侧 body 上限 1MB、请求头含 URL 上限 16KB）/ ?cmd=next&index=3 简写。
+    handleMcHttp(evt, q) {
+      var payload = null;
+      var raw = '';
+      if (typeof q.data === 'string' && q.data) raw = q.data;
+      else if (typeof evt.body === 'string' && evt.body) raw = evt.body;
+      if (raw) {
+        try { payload = JSON.parse(raw); } catch (e1) { payload = null; }
+        if (!payload || typeof payload !== 'object') {
+          this.kbHttpRespond(evt.id, 400, { ok: 0, error: 'bad_json' });
+          return;
+        }
+      } else if (typeof q.cmd === 'string' && q.cmd) {
+        payload = { action: q.cmd };
+        if (q.index !== undefined) payload.index = parseInt(q.index, 10);
+        if (q.position !== undefined) payload.position = Number(q.position);
+        if (q.value !== undefined) payload.value = Number(q.value);
+      }
+      if (!payload || typeof payload.action !== 'string' || !payload.action) {
+        this.kbHttpRespond(evt.id, 400, { ok: 0, error: 'no_action' });
+        return;
+      }
+      var action = payload.action;
+      if (action === 'state') {
+        this.kbHttpRespond(evt.id, 200, {
+          ok: 1, v: this.appVersion,
+          data: typeof this.getMusicStateSnapshot === 'function' ? this.getMusicStateSnapshot() : {}
+        });
+        return;
+      }
+      if (action === 'queue') {
+        this.kbHttpRespond(evt.id, 200, {
+          ok: 1, v: this.appVersion,
+          data: { queue: this.playQueue || [], queueIdx: this.playQueueIdx, ts: Date.now() }
+        });
+        return;
+      }
+      if (!this.isMcAction(action)) {
+        this.kbHttpRespond(evt.id, 400, { ok: 0, error: 'unknown_action', action: action });
+        return;
+      }
+      this.mcNotifyExternalPlay(payload);
+      try { this.handleMusicCommand({ data: payload }); } catch (e2) {}
+      this.kbHttpRespond(evt.id, 200, { ok: 1, accepted: action });
+    },
+    isMcAction(a) {
+      return a === 'play_song' || a === 'play_list' || a === 'play_list_at'
+        || a === 'toggle' || a === 'next' || a === 'prev'
+        || a === 'toggle_mode' || a === 'vol_up' || a === 'vol_down'
+        || a === 'cycle_speed' || a === 'clear_queue' || a === 'remove_queue_item'
+        || a === 'jump' || a === 'seek' || a === 'set_volume' || a === 'set_speed';
+    },
+    // 外部提交播放请求时灵动岛提示（跨应用置顶合成；_mergeKey 合并防刷）。
+    // 只提示 play_* 三动作——纯控制（next/volume）有听感反馈，不刷岛
+    mcNotifyExternalPlay(payload) {
+      if (!payload) return;
+      var a = payload.action;
+      if (a !== 'play_song' && a !== 'play_list' && a !== 'play_list_at') return;
+      var title = '';
+      if (a === 'play_song' && payload.song && payload.song.title) title = payload.song.title;
+      else if (payload.list && payload.list.length && payload.list[0] && payload.list[0].title) title = payload.list[0].title;
+      try {
+        pushDesktopNotification(this, {
+          title: '播控中心',
+          desc: title ? ('已接收播放：' + title) : '已接收外部播放请求',
+          _mergeKey: 'mc_ext_play'
+        });
+      } catch (e) {}
+    },
+
+    // ---- 简易多任务页（v2.0.45）：长按 HOME（loli_dualkey.sh curl 18090 /mt）触发。
+    // 灵动岛同款置顶 modal，卡片列出后台存活应用；点击原地 navTo 切换——目标
+    // 应用进程不结束、在播会话/状态原样保留。核心场景=LoliMedia 后台放视频
+    // 时回 LoliAPP 办事再原地返回（短按 HOME 强制切走再 start 会重启 LoliAPP）。
+    // 桌面是常驻页（onHide 只是被覆盖）：桌面正可见时不给「主应用」条目（点了白屏），
+    // 弹层只在「媒体在播、桌面被盖住」的切换场景给出主应用入口。
+    showMultitask() {
+      this.refreshMultitaskTasks();
+      this.mtVisible = true;
+      this._kbHotUntil = Date.now() + 120000;   // 键盘轮询回热档，modal 期感知新请求
+    },
+    refreshMultitaskTasks() {
+      var tasks = [];
+      var desktopVisible = !readDesktopActivity(this);   // 有 activity = 别的前台页在跑
+      if (!desktopVisible) {
+        tasks.push({ key: 'loliapp', name: '主应用', desc: '回到桌面 / 主程序',
+          // v2.0.46：自跳转 route 不能留空——LoliMedia 前台时弹层属后台 LoliAPP，
+          // 空 route 点了等于没切（正是主诉求场景）。falcon:// 自寻址与
+          // LoliMedia 跨应用调 /tools_keyboard 同款格式（线上已验证），
+          // 把后台的本应用桌面页拉回前台，不重启进程。
+          route: 'falcon://8001687764241341/desktop', icon: require('./src/res/desktop/settings1.png') });
+      }
+      // 媒体应用：音乐引擎在播（本应用 musicMixin 状态）或后台听视频进行中
+      var playing = this.audioPlaying && this.nowPlaying && (this.nowPlaying.title || this.nowPlaying.song_mid);
+      var mediaActive = !!playing || this.loliMediaInstalled;
+      var mediaDesc = playing
+        ? '正在播放：' + String(this.nowPlaying.title || '媒体')
+        : (this.loliMediaInstalled ? '后台驻留（后台听视频/音乐）' : '未检测到运行');
+      if (mediaActive) {
+        tasks.push({ key: 'lolimedia', name: '媒体', desc: mediaDesc,
+          route: 'falcon://8001687764241349/index',
+          icon: require('./src/res/desktop/bili5.png') });
+      }
+      this.mtTasks = tasks;
+    },
+    dismissMultitask() {
+      this.mtVisible = false;
+      this.mtTasks = [];
+    },
+    mtSwitchTo(task) {
+      this.dismissMultitask();
+      if (!task || !task.route) return;   // 主应用=已在前台的桌面页，无需切换
+      // 通知对端桌面页「是多任务切回来的」：对端 onShow 据此把用户导航回驻留页
+      if (task.key === 'lolimedia' && this.$Dbase && typeof this.$Dbase.write === 'function') {
+        try {
+          this.$Dbase.write('desktop_activity_status', {
+            pageKey: 'apps_bilis', scene: 'bilibili', label: '哔哩ing',
+            priority: 112, kind: 'software', active: true,
+            mt: 1, from: 'loliapp', ts: Date.now()
+          });
+        } catch (e0) {}
+      }
+      try { $falcon.navTo(task.route); } catch (e) {}
+    },
+
+    // ---- 播控中心文件兜底通道（v2.0.34）：18090 不可用时的命令写入路径 ----
+    // 与 kb_ext_pending 同构：调用方（任意 app，需 Shell）printf JSON 直写
+    // /userdisk/loli/datas/mc_ext_pending.db，本方法消费后清空；ts 去重 +
+    // 30s 过期同款。命令即发即忘；状态读取走 1808x /@file/ 或 Shell cat
+    // （desktop_player_state / desktop_play_queue / system_current_song 本来就在）。
+    pollMcPending() {
+      var dbase = this.$Dbase;
+      if (!dbase || typeof dbase.read !== 'function') return;
+      var req = null;
+      try { req = dbase.read('mc_ext_pending'); } catch (e1) {}
+      if (!req || typeof req !== 'object' || !req.ts) {
+        // 调用方是 Shell printf 直写文件，Datas 读缓存可能看不到——cat 直读兜底
+        var sh = this.Shell;
+        if (typeof sh === 'function') { try { sh = new sh(); } catch (e5) { sh = null; } }
+        if (sh && typeof sh.exec === 'function') {
+          try {
+            var out = sh.exec('cat /userdisk/loli/datas/mc_ext_pending.db 2>/dev/null');
+            var txt = out && typeof out === 'object' ? (out.output !== undefined ? out.output : out.data) : out;
+            txt = txt ? String(txt).trim() : '';
+            if (txt && txt.charAt(0) === '{') {
+              try { req = JSON.parse(txt); } catch (e6) {}
+            }
+          } catch (e7) {}
+        }
+      }
+      if (!req || typeof req !== 'object' || !req.ts) return;
+      if (req.ts <= (this._mcLastTs || 0)) return;
+      this._mcLastTs = req.ts;
+      // 过期请求（30s 前）不响应——应用不在时积压的，调用方早已超时
+      if (Date.now() - req.ts > 30000) return;
+      var payload = (req.data && typeof req.data === 'object' && req.data.action) ? req.data
+        : (req.action ? req : null);
+      if (payload && this.isMcAction(payload.action)) {
+        this.mcNotifyExternalPlay(payload);
+        try { this.handleMusicCommand({ data: payload }); } catch (e8) {}
+      }
+      try { dbase.write('mc_ext_pending', {}); } catch (e9) {}
+    },
     getIslandIcon(data) {
       if (!data) return require('./src/res/desktop/settings1.png');
       var avatarUrl = typeof data.avatarUrl === 'string' ? data.avatarUrl.trim() : '';
@@ -981,6 +1383,7 @@ export default {
     },
     onShow() {
       this.logDesktopTrace('page_on_show');
+      this.scheduleDualkeyDaemonEnsure();
       clearDesktopActivity(this);
       // 课程表改完回桌面立即刷新「下一节课」徽标（不等分钟翻转）
       if (typeof this.refreshNextClass === 'function') {
@@ -1877,11 +2280,43 @@ export default {
     startAudioInfoPolling() {
       this.stopAudioInfoPolling();
       var lastPosition = 0; var lastPlayingState = true;
+      // v2.0.44 引擎假活自愈跟踪（健康时间戳挂 vm：闭包变量换曲即丢）
+      var lastRawPos = 0; var frozenTicks = 0;
       var self = this;
       this.audioInfoTimer = setInterval(function() {
         if (!self.$videoPlayer) return;
         var info = null; var isPlaying = false;
         try { info = self.$videoPlayer.getAudioInfo(); isPlaying = self.$videoPlayer.isAudioPlaying(); } catch (e) { return; }
+        // v2.0.44 引擎假活自愈：isPlaying 冻结 true 但 position 连续 20 拍（10s）
+        // 不动 = ffmpeg 已死。真播放 position 每拍在走；暂停走 isPlaying=false
+        // 分支不进此守卫。连续 3 次假活停轮询置 error idle（手动点播可恢复）。
+        if (isPlaying && info && info.position > 0) {
+          if (info.position === lastRawPos) {
+            frozenTicks++;
+            if (frozenTicks >= 20) {
+              frozenTicks = 0; lastRawPos = 0;
+              // 距上次健康播放超 5 分钟 = 新的独立事故，历史假活计数清零
+              if (Date.now() - (Number(self._engineHealthyAt) || 0) > 300000) self._engineFrozenNexts = 0;
+              self._engineFrozenNexts = (Number(self._engineFrozenNexts) || 0) + 1;
+              try { self.$videoPlayer.stopAudio(); } catch (eFz) {}
+              self.audioPlaying = false; lastPlayingState = false; lastPosition = 0;
+              if (self._engineFrozenNexts >= 3) {
+                self._engineFrozenNexts = 0;
+                if (self.nowPlaying) self.nowPlaying.quality = 'error';
+                self.stopAudioInfoPolling();
+                self.syncStateToDbase();
+                return;
+              }
+              self.syncStateToDbase();
+              self.handleAutoNext();
+              return;
+            }
+          } else {
+            frozenTicks = 0;
+            self._engineHealthyAt = Date.now();   // position 在走 = 引擎健康
+          }
+          lastRawPos = info.position;
+        }
         if (info) {
           if (!self.isAudioDragging) {
             self.audioPosition = info.position || 0;
@@ -2376,7 +2811,8 @@ export default {
 .update-progress-box { width: 100%; align-items: flex-start; }
 .progress-txt { color: #ffffff; font-size: 12px; margin-bottom: 6px; font-weight: bold; }
 .progress-track { width: 100%; height: 6px; background-color: rgba(0,0,0,0.3); border-radius: 3px; overflow: hidden; }
-.h-app-item { width: 140px; height: 180px; justify-content: center; align-items: center; margin-right: 16px;  transform: scale(1); transition: transform 200ms ease; }
+/* ★ :active 的 transform 不进 transition（同 MemoPanel 透明卡死根因，shorthand 同罪） */
+.h-app-item { width: 140px; height: 180px; justify-content: center; align-items: center; margin-right: 16px; }
 .h-app-item:active { opacity: 0.8; transform: scale(0.92); }
 .app-icon { width: 120px; height: 120px; margin-bottom: 12px; border-radius: 28px; object-fit: cover; }
 .app-label { color: #e3e3e3; font-size: 14px; }
@@ -2501,10 +2937,43 @@ export default {
 .chaty-popup-card { position: relative; z-index: 1; overflow: hidden; background-color: rgba(8, 10, 12, 0.96); animation-name: popupCardDropIn; animation-duration: 400ms; animation-timing-function: ease-out; animation-fill-mode: both; transition-property: width, height, border-radius, padding; transition-duration: 300ms; transition-timing-function: ease-in-out; }
 .chaty-popup-card-expanded { width: 430px; height: 160px; border-radius: 34px; padding: 18px 20px 16px; }
 .chaty-popup-card-compact { width: 240px; height: 48px; border-radius: 26px; padding: 8px 16px 8px 8px; }
+.chaty-popup-card-shot { height: 322px; }
+.chaty-popup-shot { width: 390px; height: 168px; border-radius: 14px; margin-top: 8px; animation-name: shotRiseIn; animation-duration: 340ms; animation-timing-function: ease-out; animation-fill-mode: both; }
 
 @keyframes contentFadeIn {
   0% { opacity: 0; }
   100% { opacity: 1; }
+}
+@keyframes shotRiseIn {
+  0% { opacity: 0; transform: translateY(34px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+/* 双键截屏·手机风格全屏预览（v2.0.21；2.0.22 白框等宽细化）：截图先铺满整屏，
+   缩到 90% 露出白色细框，框外露出真实屏幕。等比缩放会让宽矮屏（936×259css）
+   的白边天生不等宽（横向 2%≈19px、纵向 2%≈5px）——图保持等比 scale 不变形，
+   白框改双轴 scale(sx,sy) 按像素收敛到四边等宽 8px：
+   sx=0.9+16/936=0.9171、sy=0.9+16/259.35=0.9617，起点 (1.02,1.02) 出屏不可见。
+   缩放「先快后慢」用 keyframes 间距造：0→14% 完成 85% 缩量、14→35% 缓收尾，
+   停留后一起淡出。frame 与 img 各挂一条时间线（不用 animation-delay，真机
+   支持未验证）。 */
+.shot-preview-modal { position: absolute; top: 0; left: 0; right: 0; bottom: 0; width: 100%; height: 100%; }
+.shot-preview-root { position: absolute; top: 0; left: 0; right: 0; bottom: 0; width: 100%; height: 100%; }
+.shot-preview-frame { position: absolute; top: 0; left: 0; right: 0; bottom: 0; width: 100%; height: 100%; background-color: #ffffff; border-radius: 12px; animation-name: shotFrameZoom; animation-duration: 1550ms; animation-timing-function: linear; animation-fill-mode: both; }
+.shot-preview-img { position: absolute; top: 0; left: 0; right: 0; bottom: 0; width: 100%; height: 100%; border-radius: 6px; animation-name: shotPreviewZoom; animation-duration: 1550ms; animation-timing-function: linear; animation-fill-mode: both; }
+@keyframes shotPreviewZoom {
+  0% { transform: scale(1); opacity: 1; }
+  14% { transform: scale(0.915); opacity: 1; }
+  35% { transform: scale(0.9); opacity: 1; }
+  80% { transform: scale(0.9); opacity: 1; }
+  100% { transform: scale(0.9); opacity: 0; }
+}
+@keyframes shotFrameZoom {
+  0% { transform: scale(1.02, 1.02); opacity: 1; }
+  14% { transform: scale(0.9325, 0.9704); opacity: 1; }
+  35% { transform: scale(0.9171, 0.9617); opacity: 1; }
+  80% { transform: scale(0.9171, 0.9617); opacity: 1; }
+  100% { transform: scale(0.9171, 0.9617); opacity: 0; }
 }
 
 .chaty-popup-compact { flex-direction: row; align-items: center; width: 100%; height: 32px; animation-name: contentFadeIn; animation-duration: 300ms; animation-fill-mode: both; }
@@ -2523,6 +2992,16 @@ export default {
 .chaty-popup-btn { flex: 1; text-align: center; padding: 10px 0; border-radius: 20px; font-size: 13px; font-weight: bold; }
 .chaty-popup-btn-secondary { color: #e3e3e3; background-color: #232428; margin-right: 10px; }
 .chaty-popup-btn-primary { color: #eaddff; background-color: #4f378b; }
+
+/* 简易多任务页（v2.0.45）：覆盖通知卡固定高度，内容自适应 */
+.mt-card { height: auto; }
+.mt-list { flex-direction: column; margin-top: 4px; margin-bottom: 14px; }
+.mt-item { flex-direction: row; align-items: center; padding: 12px; background-color: #232428; border-radius: 16px; margin-bottom: 10px; }
+.mt-item:active { opacity: 0.7; }
+.mt-item-icon { width: 40px; height: 40px; border-radius: 20px; margin-right: 12px; }
+.mt-item-texts { flex: 1; flex-direction: column; }
+.mt-item-name { color: #e3e3e3; font-size: 15px; font-weight: bold; }
+.mt-item-desc { color: #8e918f; font-size: 12px; lines: 1; text-overflow: ellipsis; margin-top: 3px; }
 
 
 
@@ -2564,7 +3043,8 @@ export default {
 .cp-msg-count-txt { color: #eaddff; font-size: 10px; font-weight: bold; }
 
 .cp-grid { flex-direction: row; flex-wrap: wrap; justify-content: space-between; }
-.cp-btn { width: 47%; height: 100px; background-color: #232428; border-radius: 24px; justify-content: center; align-items: center; margin-bottom: 16px; transition-property: background-color, transform; transition-duration: 0.2s; }
+/* ★ :active 设过的 transform 不进 transition（伪类回滚+同帧重渲染=透明卡死） */
+.cp-btn { width: 47%; height: 100px; background-color: #232428; border-radius: 24px; justify-content: center; align-items: center; margin-bottom: 16px; }
 .cp-btn:active { opacity: 0.7; transform: scale(0.95); }
 .cp-btn-active { background-color: #4f378b; }
 .cp-btn-icon { width: 32px; height: 32px; margin-bottom: 8px; opacity: 0.9; }

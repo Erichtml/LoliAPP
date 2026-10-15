@@ -398,8 +398,7 @@ export default {
   padding: 16px 20px;
   margin-bottom: 8px;
   border-radius: 16px;
-  transition-property: background-color;
-  transition-duration: 200ms;
+  /* ★ :active 设过的背景不进 transition：伪类回滚+同帧重渲染=样式卡死（MemoPanel 同根因） */
 }
 
 .network-item:active {

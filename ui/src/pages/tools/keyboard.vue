@@ -392,7 +392,7 @@ function getGlobalModule() {
 // C++ 侧（Spell 内化的 Rime 引擎）启动时按清单校验 size/sha256 后解压。
 // 2026-09-25：随分发站搬迁改到 kashic（旧站 sq.loliyo.cc/a/posc 即将过期）。
 // 该文件在两家站上 sha256 完全一致（a7c5a9ec…），C++ 侧按清单校验的 size/sha256 不受影响。
-var RIME_DICT_URL = 'https://sq.loliyo.cc/a/posc/wanxiang-pure-17.2.5+loli.1.zip';
+var RIME_DICT_URL = 'https://sq.loliyc.com/a/posc/wanxiang-pure-17.2.5+loli.1.zip';
 var RIME_DICT_PATH = '/userdisk/loliapp/rime/packages/wanxiang-pure-17.2.5+loli.1.zip';
 var RIME_DICT_TMP = RIME_DICT_PATH + '.tmp';
 var RIME_DICT_MIN_BYTES = 30 * 1024 * 1024;
@@ -916,6 +916,10 @@ export default {
     if (this.candidateTimer) clearTimeout(this.candidateTimer);
     if (this.candidateEnrichTimer) clearTimeout(this.candidateEnrichTimer);
     if (this._rimePushTimer) { clearTimeout(this._rimePushTimer); this._rimePushTimer = null; this._rimePushPending = null; }
+    if (this._rimeAckTimer) { clearTimeout(this._rimeAckTimer); this._rimeAckTimer = null; }
+    this._rimePendingKeys = [];
+    this._rimeBridgeActive = false;
+    this._rimeSessionDirty = false;
     if (this.candidatePerfTimer) clearTimeout(this.candidatePerfTimer);
     this.clearPendingClickFallbacks();
     this.candidateGeneration++;
@@ -978,6 +982,12 @@ export default {
       this.clearPendingClickFallbacks();
       this._lastClickFallbackAt = {};
       this._candidateTouch = null;
+      // v2.0.44 看门狗状态随会话重置（降级计时保留，2 分钟 TTL 到点自动重试 Rime）
+      this._rimePendingKeys = [];
+      if (this._rimeAckTimer) { clearTimeout(this._rimeAckTimer); this._rimeAckTimer = null; }
+      this._rimeBridgeActive = false;
+      this._rimeSessionDirty = false;
+      this._rimeStallTotal = 0;
       this.clearKeyPress();
       this._sessionOptions = options && typeof options === 'object' ? options : {};
       this._lastSessionSignature = this.sessionOptionsSignature(this._sessionOptions);
@@ -1359,7 +1369,14 @@ export default {
         this.predictionList = [];
       }
     },
-    processRimeKey(keyCode, modifiers) {
+    processRimeKey(keyCode, modifiers, hintChar) {
+      // v2.0.44 桥接期：组合已结束则趁入口重建会话回归 Rime；仍在组合中则
+      // 返回 false，调用方落到本地引擎路径（打字零延迟，不再等失速的 worker）
+      if (this._rimeBridgeActive) {
+        this.maybeRimeSessionResync();
+        if (this._rimeBridgeActive) return false;
+      }
+      if (Date.now() < (this._rimeDegradeUntil || 0)) return false;   // 降级期：纯本地
       if (!this.ensureRimeSessionForLayout()) return false;
       var generation = this.sessionGeneration;
       try {
@@ -1372,19 +1389,116 @@ export default {
         if (st && st.async === true) {
           // kc 对账计数：与原生 worker 侧每次 process_key 的 ++ 一一对应
           this._t9SentKeys = (Number(this._t9SentKeys) || 0) + 1;
+          this._armRimeAck(hintChar);
           return true;
         }
+        this._clearRimeAck();
         this.applyRimeState(st || {}, generation);
         this.t9Optimistic = null;   // 同步回退路径的帧无 kc，乐观值无法对账
         return true;
       } catch(e) {
         this.rimeErrorCategory = 'process_failed';
         this.t9Optimistic = null;
+        this._clearRimeAck();
         return false;
+      }
+    },
+    // ---- v2.0.44 回推看门狗：Rime worker 失速（1GB 机器低内存下 worker 页被
+    // 换出/线程饿死）时按键「有 UI 反馈但不进拼音」。每个异步键登记进
+    // _rimePendingKeys（带发送时的 kcBefore），回推帧按 kc 对账移出；900ms
+    // 仍无帧 → 本地接管当前组合（乐观上屏+本地候选），迟到帧整体丢弃，
+    // 组合结束重建会话自动回归 Rime；连续失速则整体降本地 2 分钟。
+    _armRimeAck(hintChar) {
+      if (!Array.isArray(this._rimePendingKeys)) this._rimePendingKeys = [];
+      this._rimePendingKeys.push({
+        at: Date.now(),
+        ch: (typeof hintChar === 'string' && hintChar) || '',
+        kcBefore: Number(this._t9SentKeys) || 0
+      });
+      this._scheduleRimeAckWatch();
+    },
+    _scheduleRimeAckWatch() {
+      if (this._rimeAckTimer) clearTimeout(this._rimeAckTimer);
+      var self = this;
+      this._rimeAckTimer = setTimeout(function () {
+        self._rimeAckTimer = null;
+        self.onRimeAckStall();
+      }, 900);
+    },
+    _clearRimeAck() {
+      this._rimePendingKeys = [];
+      if (this._rimeAckTimer) { clearTimeout(this._rimeAckTimer); this._rimeAckTimer = null; }
+    },
+    onRimeAckStall() {
+      if (!Array.isArray(this._rimePendingKeys) || !this._rimePendingKeys.length) return;
+      var pend = this._rimePendingKeys;
+      this._rimePendingKeys = [];
+      this._rimeStallTotal = (Number(this._rimeStallTotal) || 0) + 1;
+      var chars = '';
+      for (var i = 0; i < pend.length; i++) chars += pend[i].ch || '';
+      try {
+        this.recordCandidatePerf((this.pinyinBuffer || '').length, this.candidateList.length,
+          Date.now() - 900, false, 'rime+stall');
+      } catch (e0) {}
+      if (this.currentLayout === '9') {
+        // T9：乐观数字串本就实时显示了全部按键——采纳为本地权威 buffer
+        if (this.t9Optimistic !== null) { this.pinyinBuffer = this.t9Optimistic; this.t9Optimistic = null; }
+      } else if (chars && /^[a-z]+$/.test(chars)) {
+        // 全拼：把未回执的字母直接画上（权威回推若复活会整体覆盖，不会重复）
+        this.pinyinBuffer = (this.pinyinBuffer || '') + chars;
+      }
+      this._rimeBridgeActive = true;   // 本地接管当前组合
+      this._rimeSessionDirty = true;   // rime 侧组合已与本地分叉，组合结束须重建会话
+      try { this.updateCandidates(); } catch (e1) {}   // 本地引擎顶住候选区
+      if (this._rimeStallTotal >= 3) {
+        // 连续失速=引擎恶化：整体降本地 2 分钟（首键零等待），到期自动重试 Rime
+        this._rimeDegradeUntil = Date.now() + 120000;
+        try { this.recordCandidatePerf(0, 0, 0, false, 'rime+degrade'); } catch (e2) {}
+      }
+    },
+    maybeRimeSessionResync() {
+      if (!this._rimeBridgeActive) return;
+      // 组合还在进行（buffer 非空/乐观数字串在）就不动，等组合结束
+      if ((this.pinyinBuffer || '') !== '' || this.t9Optimistic !== null) return;
+      this._rimeBridgeActive = false;
+      this._rimeSessionDirty = false;
+      if (this.rime && this.rimeEngineState === 'ready') {
+        // rime 侧还挂着分叉的旧组合串，销毁重建最干净（与切布局同款路径）
+        this.destroyRimeSession(false);
+        this.ensureRimeSessionForLayout();
       }
     },
     onRimeStatePush(states) {
       if (!Array.isArray(states) || !states.length) return;
+      // v2.0.44 看门狗对账：任何会话帧到达=worker 活着。按帧携带的 kc 移出
+      // 已回执的键（kcBefore <= maxKc），还有键在途就再等一拍；全部回执则
+      // 撤掉看门狗、清零失速计数。慢帧（>=150ms）顺手记进性能台账。
+      if (Array.isArray(this._rimePendingKeys) && this._rimePendingKeys.length) {
+        var oldestAt = this._rimePendingKeys[0].at;
+        var maxKc = -1;
+        for (var pk = 0; pk < states.length; pk++) {
+          var s0 = states[pk];
+          if (s0 && s0.sid === this.rimeSessionId && typeof s0.kc === 'number' && s0.kc > maxKc) maxKc = s0.kc;
+        }
+        var survivors = [];
+        for (var pk2 = 0; pk2 < this._rimePendingKeys.length; pk2++) {
+          if (this._rimePendingKeys[pk2].kcBefore > maxKc) survivors.push(this._rimePendingKeys[pk2]);
+        }
+        this._rimePendingKeys = survivors;
+        this._rimeStallTotal = 0;
+        if (survivors.length) {
+          this._scheduleRimeAckWatch();
+        } else if (this._rimeAckTimer) {
+          clearTimeout(this._rimeAckTimer);
+          this._rimeAckTimer = null;
+        }
+        var rimeLat = Date.now() - oldestAt;
+        if (rimeLat >= 150) {
+          try { this.recordCandidatePerf((this.pinyinBuffer || '').length, this.candidateList.length, Date.now() - rimeLat, false, 'rime'); } catch (ePk) {}
+        }
+      }
+      // 桥接期本地已接管：迟到帧（含中间态/搜索帧）整体丢弃，防组合串被旧态覆盖
+      if (this._rimeBridgeActive) return;
       var self = this;
       var gen = this.sessionGeneration;
       // 同 sid 状态压缩：一批里只有最后一条需要整体应用（中间态必然被
@@ -1717,11 +1831,11 @@ export default {
       self.sysKbUuid = g.startTextEdit(JSON.stringify({
         text: self.content || '',
         placeholder: self.sessionPlaceholder || '请输入内容',
-        placeholderColor: '#878A99',
+        placeholderColor: '#8e918f',
         autofocus: true,
         maxlength: -1,
         showCursor: true,
-        cursorColor: '#FF683D',
+        cursorColor: '#c2e7ff',
         cursorSize: 3,
         confirmButtonDisabledOnTextEmpty: false,
         inputType: 'ZhCNPreferred',
@@ -1790,10 +1904,10 @@ export default {
           var base = this.t9Optimistic !== null ? this.t9Optimistic
             : (this.pinyinBuffer || '').replace(/[^0-9]/g, '');
           this.t9Optimistic = base + digit;
-          if (this.processRimeKey(digit.charCodeAt(0), 0)) return;
+          if (this.processRimeKey(digit.charCodeAt(0), 0, digit)) return;
           this.t9Optimistic = null;   // 投递失败：回退真实态
         } else if (char && char.length === 1) {
-          if (this.processRimeKey(char.charCodeAt(0), 0)) return;
+          if (this.processRimeKey(char.charCodeAt(0), 0, char)) return;
         }
       }
       // 兜底：RimeIme 不可用或按键处理失败时保持原有本地候选逻辑
@@ -2440,14 +2554,19 @@ export default {
       this.setCandidateCache(cacheKey, finalList);
       this.candidateList = finalList;
     },
-    recordCandidatePerf(inputLength, candidateCount, startedAt, cacheHit) {
-      this.candidatePerfBuffer.push({
+    recordCandidatePerf(inputLength, candidateCount, startedAt, cacheHit, kind) {
+      // v2.0.44：kind 标记记录来源——缺省=本地路径（旧格式不带字段），
+      // 'rime'=异步回推延迟、'rime+stall'/'rime+degrade'=看门狗失速事件，
+      // 真机拉 tools_keyboard_perf 即可还原 Rime 路径健康度（此前为盲区）
+      var rec = {
           inputLength: Math.max(0, Number(inputLength) || 0),
           candidateCount: Math.max(0, Number(candidateCount) || 0),
           elapsed: startedAt ? Math.max(0, Date.now() - Number(startedAt)) : 0,
           cacheHit: cacheHit === true,
           nativeCalls: Math.max(0, Number(this._candidateNativeCalls) || 0)
-      });
+      };
+      if (kind) rec.kind = String(kind);
+      this.candidatePerfBuffer.push(rec);
       if (this.candidatePerfBuffer.length > 24) this.candidatePerfBuffer = this.candidatePerfBuffer.slice(-24);
       if (this.candidatePerfTimer) return;
       var self = this;
@@ -2470,10 +2589,13 @@ export default {
       var displayBuf = this.t9Optimistic !== null ? this.t9Optimistic : this.pinyinBuffer;
       if (displayBuf.length > 0) {
         if (this.rimeEngineState === 'ready') {
-          // T9 backspace 在 preedit 非空时就是删末位，乐观值同步回退
-          if (this.t9Optimistic !== null) this.t9Optimistic = this.t9Optimistic.slice(0, -1);
-          this.processRimeKey(0xff08, 0);
-          return;
+          // v2.0.44：投递失败（桥接/降级期）落到本地删一位，退格永不丢
+          if (this.processRimeKey(0xff08, 0)) {
+            // T9 backspace 在 preedit 非空时就是删末位，乐观值同步回退
+            if (this.t9Optimistic !== null) this.t9Optimistic = this.t9Optimistic.slice(0, -1);
+            return;
+          }
+          this.t9Optimistic = null;
         }
         if (this.composingSegments.length > 0) this.clearCompositionSession();
         this.pinyinBuffer = this.pinyinBuffer.slice(0, -1);
@@ -2591,8 +2713,10 @@ export default {
     resetPinyinState(shouldLearnCurrentWord) {
       // 只在 rime 侧确有组合串时才发原生清组合：clearComposition 是同步
       // 调用，worker 忙于 T9 重切分时这次锁往返可能等上一键的耗时——
-      // 「重输」/空 buffer 场景直接省掉
-      if (this._rimeHadComposition && this.rime && this.rimeSessionId) {
+      // 「重输」/空 buffer 场景直接省掉。
+      // v2.0.44：桥接期 rime 侧组合已与本地分叉，这次同步调用可能正卡在
+      // 失速 worker 的锁上——跳过，会话在组合结束时整体重建
+      if (!this._rimeBridgeActive && this._rimeHadComposition && this.rime && this.rimeSessionId) {
         try { this.rime.clearComposition(this.rimeSessionId); } catch(e) {}
       }
       this._rimeHadComposition = false;
@@ -2602,6 +2726,8 @@ export default {
       this.predictionList = [];
       if (shouldLearnCurrentWord === true) this.finalizeCompositionSession();
       else this.clearCompositionSession();
+      // 组合已结束：桥接期趁机重建 Rime 会话，下一组合回归 Rime 路径
+      this.maybeRimeSessionResync();
     },
     onCandidateTap(event, candidate) {
       var id = 'candidate-' + String(candidate && candidate.rimeIndex !== undefined ? candidate.rimeIndex : '') + '-' + (candidate && candidate.word ? candidate.word : '');
@@ -2613,7 +2739,8 @@ export default {
     handleCNSpace() {
       var displayBuf = this.t9Optimistic !== null ? this.t9Optimistic : this.pinyinBuffer;
       if (displayBuf.length > 0) {
-        if (this.rimeEngineState === 'ready') { this.processRimeKey(0x20, 0); return; }
+        // v2.0.44：投递失败（桥接/降级期返回 false）落到本地首候选提交
+        if (this.rimeEngineState === 'ready' && this.processRimeKey(0x20, 0)) return;
         if (this.candidates.length > 0) { this.selectCandidate(this.candidates[0]); return; }
       }
       this.insert(' ');
@@ -2621,8 +2748,8 @@ export default {
     handleCNEnter() {
       var displayBuf = this.t9Optimistic !== null ? this.t9Optimistic : this.pinyinBuffer;
       if (displayBuf.length > 0) {
-        if (this.rimeEngineState === 'ready') {
-          this.processRimeKey(0xff0d, 0);
+        if (this.rimeEngineState === 'ready' && this.processRimeKey(0xff0d, 0)) {
+          // rime 提交经异步回推上屏
         } else if (this.candidates.length > 0) {
           this.selectCandidate(this.candidates[0]);
         } else {
@@ -2630,7 +2757,7 @@ export default {
           this.pinyinBuffer = "";
           this.clearCompositionSession();
         }
-        if (this.rimeEngineState !== 'ready') this.updateCandidates();
+        if (this.rimeEngineState !== 'ready' || this._rimeBridgeActive) this.updateCandidates();
       }
       this.insert('\n');
     },
@@ -2986,7 +3113,7 @@ export default {
 
 <style scoped>
 .wrapper {
-  background-color: #000000;
+  background-color: #080a0c;
   width: 100%;
   height: 100%; 
   flex-direction: row;
@@ -2994,7 +3121,7 @@ export default {
 
 .left-panel {
   width: 380px; 
-  background-color: #000000;
+  background-color: #080a0c;
   flex-direction: column;
 }
 .t-light-leftpanel { background-color: #F2F2F7; }
@@ -3002,7 +3129,7 @@ export default {
 .display-screen {
   flex: 1;
   margin: 2px 10px 10px 10px;
-  background-color: #000000;
+  background-color: #080a0c;
   border-radius: 8px;
 }
 .t-light-displayscreen { background-color: #F2F2F7; }
@@ -3029,62 +3156,62 @@ export default {
 }
 
 .char-text {
-  color: #e0e0e0;
+  color: #e3e3e3;
   font-size: 16px;
   font-family: monospace;
 }
 .t-light-char-text { color: #1c1c1e; }
 
 .marker-text {
-  color: #666666;
+  color: #8e918f;
   font-size: 12px;
   padding-left: 4px;
   padding-right: 4px;
 }
 
-.bg-select { background-color: #0a84ff; }
+.bg-select { background-color: #004a77; }
 .text-white { color: #ffffff; }
 
 .cursor-caret {
   width: 1px;
   height: 18px;
-  background-color: #0a84ff;
+  background-color: #c2e7ff;
   margin-left: 0;
   margin-right: 0;
 }
 
-.nav-toolbar { height: 50px; background-color: #000000; flex-direction: row; padding: 4px; }
-.nav-btn { flex: 1; background-color: #26262a; margin: 2px; border-radius: 8px; justify-content: center; align-items: center; }
-.nav-icon { color: #ebebf5; font-size: 14px; }
-.nav-btn-dim { background-color: rgba(38, 38, 42, 0.45); }
+.nav-toolbar { height: 50px; background-color: #080a0c; flex-direction: row; padding: 4px; }
+.nav-btn { flex: 1; background-color: #232428; margin: 2px; border-radius: 12px; justify-content: center; align-items: center; }
+.nav-icon { color: #e3e3e3; font-size: 14px; }
+.nav-btn-dim { background-color: rgba(35, 36, 40, 0.45); }
 .t-light-navtb { background-color: #F2F2F7; }
 .t-light-navbtn { background-color: #FFFFFF; }
 .t-light-navbtn-dim { background-color: rgba(255, 255, 255, 0.65); }
 .t-light-navicon { color: #3a3a3c; }
-.nav-btn-dim .nav-icon { color: #8e8e93; }
+.nav-btn-dim .nav-icon { color: #8e918f; }
 .top-bar-container { height: 44px; background-color: #d1d4db; flex-direction: row; position: relative; }
 .dict-download-mask { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(0, 0, 0, 0.82); justify-content: center; align-items: center; z-index: 500; }
-.dict-download-card { width: 460px; padding: 24px; background-color: #1c1c1e; border-radius: 14px; align-items: center; }
-.dict-download-title { color: #ffffff; font-size: 18px; font-weight: bold; }
-.dict-progress-track { margin-top: 16px; width: 400px; height: 10px; border-radius: 5px; background-color: #3a3a3a; overflow: hidden; }
-.dict-progress-fill { height: 10px; border-radius: 5px; background-color: #0a84ff; }
-.dict-download-hint { margin-top: 14px; color: #888888; font-size: 13px; }
+.dict-download-card { width: 460px; padding: 24px; background-color: #1a1b1f; border-radius: 21px; align-items: center; }
+.dict-download-title { color: #e3e3e3; font-size: 18px; font-weight: bold; }
+.dict-progress-track { margin-top: 16px; width: 400px; height: 10px; border-radius: 5px; background-color: #232428; overflow: hidden; }
+.dict-progress-fill { height: 10px; border-radius: 5px; background-color: #004a77; }
+.dict-download-hint { margin-top: 14px; color: #8e918f; font-size: 13px; }
 .tabs { flex: 1; flex-direction: row; }
 .tab-item { flex: 1; justify-content: center; align-items: center; background-color: #d1d4db; }
-.tab-active { background-color: #ffffff; border-radius: 8px; }
+.tab-active { background-color: #ffffff; border-radius: 12px; }
 .tab-text { color: #3c3c43; font-size: 16px; }
 .tab-text-active { color: #000000; font-weight: bold; }
 .candidate-box { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: #d1d4db; flex-direction: row; align-items: center; z-index: 100; }
 .pinyin-preview { padding-left: 10px; padding-right: 10px; background-color: #d1d4db; height: 100%; justify-content: center; }
 .pinyin-text { color: #000000; font-weight: bold; font-size: 16px; }
 .candidate-scroll { flex: 1; flex-direction: row; overflow: hidden; align-items: center; padding-left: 5px; height: 100%; }
-.candidate-word { padding-top: 6px; padding-bottom: 6px; padding-left: 14px; padding-right: 14px; background-color: #ffffff; border-radius: 8px; margin-right: 4px; justify-content: center; align-items: center; }
+.candidate-word { height: 44px; padding-left: 14px; padding-right: 14px; background-color: #ffffff; border-radius: 14px; margin-right: 4px; justify-content: center; align-items: center; } /* 高度与 .top-bar-container 一致：候选气泡吃满整栏，同 tab-item */
 .candidate-text { color: #000000; font-size: 17px; }
 .close-candidate { width: 40px; justify-content: center; align-items: center; background-color: #d1d4db; height: 100%; }
 .rime-status-box { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 100; flex-direction: row; align-items: center; justify-content: center; background-color: #d1d4db; }
 .rime-status-text { color: #3c3c43; font-size: 14px; }
-.rime-retry { margin-left: 12px; padding-left: 12px; padding-right: 12px; height: 28px; border-radius: 14px; align-items: center; justify-content: center; background-color: #e75a84; }
-.rime-retry-text { color: #ffffff; font-size: 13px; }
+.rime-retry { margin-left: 12px; padding-left: 12px; padding-right: 12px; height: 28px; border-radius: 14px; align-items: center; justify-content: center; background-color: #004a77; }
+.rime-retry-text { color: #c2e7ff; font-size: 13px; }
 .close-icon { color: #3c3c43; font-size: 20px; }
 
 /* ========== 核心按键间距重构 ========== */
@@ -3106,7 +3233,7 @@ export default {
 .key { 
   flex: 1; 
   background-color: #ffffff; 
-  border-radius: 10px; 
+  border-radius: 12px; 
   margin: 1.5px; 
   justify-content: center; 
   align-items: center; 
@@ -3131,11 +3258,11 @@ export default {
 /* 移除 .key-wrapper .key 的覆盖样式，让内部按键直接继承上方 .key 的 margin: 3px */
 
 .w-33 { flex: 1; } .w-20 { flex: 1; } .w-25 { flex: 1; }
-.toggle-active { background-color: #007aff; }
+.toggle-active { background-color: #004a77; }
 .special { background-color: #aeaeb2; }
 .special-dark { background-color: #8e8e93; }
 .t-light-special-dark { background-color: #aeaeb2; }
-.action { background-color: #007aff; }
+.action { background-color: #004a77; }
 .space { flex: 4; }
 .key-text { color: #000000; font-size: 18px; }
 .special-text { color: #3c3c43; font-size: 14px; }
@@ -3154,28 +3281,28 @@ export default {
   justify-content: space-between;
   padding-left: 10px;
   padding-right: 10px;
-  background-color: #000000;
+  background-color: #080a0c;
 }
 .t-light-actionbar { background-color: #F2F2F7; }
 
 .action-bar-spacer { flex: 1; justify-content: center; align-items: center; }
-.action-count-text { color: #666666; font-size: 12px; }
+.action-count-text { color: #8e918f; font-size: 12px; }
 
 .action-btn {
   padding-left: 16px;
   padding-right: 16px;
   padding-top: 8px;
   padding-bottom: 8px;
-  border-radius: 6px;
+  border-radius: 12px;
   justify-content: center;
   align-items: center;
 }
 
 .cancel { background-color: transparent; }
 .confirm { background-color: transparent; }
-.action-btn-text { font-size: 16px; color: #ffffff; }
-.cancel-text { color: #aaaaaa; }
-.confirm-text { color: #0a84ff; font-weight: bold; }
+.action-btn-text { font-size: 16px; color: #e3e3e3; }
+.cancel-text { color: #8e918f; }
+.confirm-text { color: #c2e7ff; font-weight: bold; }
 
 .candidate-inner {
   flex-direction: row;
@@ -3301,10 +3428,10 @@ export default {
   justify-content: center;
   align-items: center;
   padding: 12px;
-  background-color: #0a1a0a;
+  background-color: #080a0c;
 }
-.sys-kb-hint { color: #44cc88; font-size: 14px; margin-bottom: 10px; text-align: center; }
-.sys-kb-preview { color: #cccccc; font-size: 16px; text-align: center; }
+.sys-kb-hint { color: #c2e7ff; font-size: 14px; margin-bottom: 10px; text-align: center; }
+.sys-kb-preview { color: #e3e3e3; font-size: 16px; text-align: center; }
 
 /* ========== 扫词样式 ========== */
 .scan-area {
@@ -3429,41 +3556,41 @@ export default {
 }
 
 /* ========== 暗色主题（亮/暗切换） ========== */
-.t-dark-panel { background-color: #202024; }
-.t-dark-topbar { background-color: #1c1c1e; }
-.t-dark-tab { background-color: #1c1c1e; }
-.t-dark-tab-active { background-color: #3A3A3C; border-radius: 8px; }
-.t-dark-tab-text { color: #8E8E93; }
-.t-dark-tab-text-active { color: #ffffff; font-weight: bold; }
-.t-dark-cand { background-color: #202024; }
-.t-dark-cand-word { background-color: #343438; }
-.t-dark-cand-text { color: #ffffff; }
-.t-dark-close { background-color: #343438; }
-.t-dark-close-icon { color: #d1d1d6; }
-.t-dark-rime-text { color: #ffffff; }
-.t-dark-keys { background-color: #202024; }
-.t-dark { background-color: #515156; }
-.t-dark-sp { background-color: #343438; }
-.t-dark-key-text { color: #ffffff; }
-.t-dark-sp-text { color: #ffffff; }
-.t-dark-t9-sub { color: #8e8e93; }
-.t-key-pressed-dark { background-color: #6B6B70; transform: translateY(-2px); transition-property: transform; transition-duration: 55ms; transition-timing-function: ease-out; }
-.t-sp-pressed-dark { background-color: #515156; transform: translateY(-2px); transition-property: transform; transition-duration: 55ms; transition-timing-function: ease-out; }
-.t-dark-action { background-color: #0A84FF; }
-.t-action-pressed-dark { background-color: #0A6CD6; transform: translateY(-2px); transition-property: transform; transition-duration: 55ms; transition-timing-function: ease-out; }
-.t-dark-edit { background-color: #3A3A3C; }
-.t-dark-edit-highlight { background-color: #56565A; }
-.t-dark-small-text { color: #ffffff; }
-.t-dark-clip-head { background-color: #2c2c2e; }
-.t-dark-clip-head-text { color: #8E8E93; }
-.t-dark-clip-item { background-color: #3a3a3c; }
-.t-dark-clip-text { color: #ffffff; }
-.t-dark-scan-scroll { background-color: #2c2c2e; }
-.t-dark-scan-text { color: #ffffff; }
-.t-dark-scan-btn { background-color: #3a3a3c; }
-.t-dark-scan-btn-text { color: #ffffff; }
-.t-dark-scan-text.scan-error-text { color: #ff7a70; }
-.t-dark-scan-btn.scan-multiline-btn-on { background-color: #2f6fb0; }
+.t-dark-panel { background-color: #080a0c; }
+.t-dark-topbar { background-color: #080a0c; }
+.t-dark-tab { background-color: #080a0c; }
+.t-dark-tab-active { background-color: #232428; border-radius: 12px; }
+.t-dark-tab-text { color: #8e918f; }
+.t-dark-tab-text-active { color: #c2e7ff; font-weight: bold; }
+.t-dark-cand { background-color: #080a0c; }
+.t-dark-cand-word { background-color: #1a1b1f; }
+.t-dark-cand-text { color: #e3e3e3; }
+.t-dark-close { background-color: #1a1b1f; }
+.t-dark-close-icon { color: #8e918f; }
+.t-dark-rime-text { color: #e3e3e3; }
+.t-dark-keys { background-color: #080a0c; }
+.t-dark { background-color: #232428; }
+.t-dark-sp { background-color: #1a1b1f; }
+.t-dark-key-text { color: #e3e3e3; }
+.t-dark-sp-text { color: #8e918f; }
+.t-dark-t9-sub { color: #8e918f; }
+.t-key-pressed-dark { background-color: #35363b; transform: translateY(-2px); transition-property: transform; transition-duration: 55ms; transition-timing-function: ease-out; }
+.t-sp-pressed-dark { background-color: #232428; transform: translateY(-2px); transition-property: transform; transition-duration: 55ms; transition-timing-function: ease-out; }
+.t-dark-action { background-color: #004a77; }
+.t-action-pressed-dark { background-color: #003a5e; transform: translateY(-2px); transition-property: transform; transition-duration: 55ms; transition-timing-function: ease-out; }
+.t-dark-edit { background-color: #232428; }
+.t-dark-edit-highlight { background-color: #35363b; }
+.t-dark-small-text { color: #e3e3e3; }
+.t-dark-clip-head { background-color: #1a1b1f; }
+.t-dark-clip-head-text { color: #8e918f; }
+.t-dark-clip-item { background-color: #232428; }
+.t-dark-clip-text { color: #e3e3e3; }
+.t-dark-scan-scroll { background-color: #1a1b1f; }
+.t-dark-scan-text { color: #e3e3e3; }
+.t-dark-scan-btn { background-color: #232428; }
+.t-dark-scan-btn-text { color: #e3e3e3; }
+.t-dark-scan-text.scan-error-text { color: #ffd6db; }
+.t-dark-scan-btn.scan-multiline-btn-on { background-color: #004a77; }
 .t-dark-scan-btn.scan-multiline-btn-on .scan-multiline-text { color: #ffffff; font-weight: 600; }
 
 /* 隐藏测量行：absolute + opacity:0 不占布局；若个别端测不到尺寸，改回 opacity:0.01 + relative + height:22px 占位 */

@@ -112,7 +112,9 @@ export function stripChatyDeviceSuffix(id) {
 }
 
 var CHATY_SYSTEM_NOTICE_ID = 'system_notice';
-var CHATY_ADMIN_IDS = ['qq241898129'];
+// 2026-10-12: loliyo.cc 库重开+手机号登录后管理员换成 qq19150500763（power==1）；
+// 权威判定已改服务端 sugar_power（is_sugar_admin_token），这里的硬名单只是兜底
+var CHATY_ADMIN_IDS = ['qq241898129', 'qq19150500763'];
 
 export function chatyIsSystemNoticeId(id) {
   return String(id || '').trim() === CHATY_SYSTEM_NOTICE_ID;
@@ -733,6 +735,12 @@ export const chatyMixin = {
   beforeDestroy: function () {
     this._stopBgSync();
     this.flushChatMessagesSaves();
+    if (this._sbThrottleTimer) { clearTimeout(this._sbThrottleTimer); this._sbThrottleTimer = null; }
+    if (this._friendListSaveTimer) {
+      clearTimeout(this._friendListSaveTimer);
+      this._friendListSaveTimer = null;
+      if (Array.isArray(this.friendList)) this.saveFriendListToDB(this.friendList);
+    }
   },
 
   methods: {
@@ -961,6 +969,68 @@ export const chatyMixin = {
       this._fgSyncPending = null;
     },
 
+    // 会话列表等价比较：内容一致就不整体换引用（换引用必触发整列表重渲染）
+    _chatListSame: function (a, b) {
+      if (a === b) return true;
+      if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+      for (var i = 0; i < a.length; i++) {
+        var x = a[i] || {}, y = b[i] || {};
+        if (String(x.id) !== String(y.id) || x.type !== y.type
+          || (x.name || '') !== (y.name || '')
+          || (x.lastMsg || '') !== (y.lastMsg || '')
+          || (x.lastTime || 0) !== (y.lastTime || 0)
+          || (x.unread || 0) !== (y.unread || 0)) return false;
+      }
+      return true;
+    },
+
+    // 前台快速通道：引擎推 new_message 时已带完整消息对象且已落库，这里内存
+    // 去重入列即可。旧路径每条消息 80ms 后整窗重读 DB + JSON 反序列化整个
+    // 消息窗口并重建数组，消息风暴时是聊天页卡顿主源。会话窗口未物化时直接
+    // 跳过（selectChat 时自然从 DB 读到最新），不为后台消息触发整窗读。
+    _ingestPushedMessage: function (chatType, chatId, pushed) {
+      if (!pushed || typeof pushed !== 'object') return false;
+      try {
+        var sid = String(chatId);
+        var key = chatType + '_' + sid;
+        if (!this.messageStore[key]) return true;
+        var msgArray = this.messageStore[key];
+        var idStr = (pushed.msgId !== undefined && pushed.msgId !== null) ? String(pushed.msgId) : null;
+        if (idStr) {
+          if (this.processedMsgIds[idStr]) return true;
+          if (this.findMessageIndexById(msgArray, idStr) >= 0) return true;
+        } else {
+          var rawMsg = pushed.raw, msgTime = pushed.time, senderId = pushed.senderId;
+          for (var j = msgArray.length - 1; j >= Math.max(0, msgArray.length - 50); j--) {
+            var ex = msgArray[j];
+            if (ex && ex.time === msgTime && String(ex.senderId) === String(senderId) && ex.raw === rawMsg) return true;
+          }
+        }
+        // 自发消息广播 = 事实回执：先合并本地 sending 副本，不再追加第二条
+        //（上面按 msgId 的去重对 msgId 还是 null 的 sending 副本永远失配）
+        if (pushed.isSelf && this.reconcileSendingSelfMessage(chatType, sid, pushed, 300)) {
+          this.saveChatMessagesToDB(chatType, sid);
+          if (this.currentChat && String(this.currentChat.id) === sid && this.currentChat.type === chatType) {
+            if (this.messages !== msgArray) this.messages = msgArray;
+            this.scrollToBottom(false);
+          }
+          return true;
+        }
+        if (idStr) markProcessedMsgId(this.processedMsgIds, idStr);
+        msgArray.push(pushed);
+        var win = this.messageWindowState[key];
+        if (win) win.totalMessages = (parseInt(win.totalMessages, 10) || 0) + 1;
+        if (this.currentChat && String(this.currentChat.id) === sid && this.currentChat.type === chatType) {
+          if (this.messages !== msgArray) this.messages = msgArray;
+          this.clearUnread(chatType, sid);
+          this.scrollToBottom(false);
+        }
+        return true;
+      } catch (e) {
+        return false;
+      }
+    },
+
     _handleBgPush: function (payload) {
       var type = payload.type;
 
@@ -973,6 +1043,9 @@ export const chatyMixin = {
         var chatType = payload.chatType;
         var chatId = String(payload.chatId);
         if (!chatType || !chatId) return;
+        // 快速通道：引擎推送已带完整消息对象且已落库，内存去重入列即可；
+        // 无消息对象或异常时才回退旧的 80ms 整窗 DB 重读路径
+        if (this._ingestPushedMessage(chatType, chatId, payload.message)) return;
         this._syncForegroundAfterBgMessage(chatType, chatId);
         return;
       }
@@ -987,7 +1060,23 @@ export const chatyMixin = {
       if (type === 'chat_list_update') {
         var nextChatList = Array.isArray(payload.chatList) ? payload.chatList : payload.data;
         if (Array.isArray(nextChatList)) {
-          this.chatList = nextChatList;
+          // 引擎侧不知道前台开着哪个会话，其未读计数含当前会话：先归一再比对，
+          // 防止「开着聊天还亮角标」+ 等价误判
+          var zeroedEntry = null;
+          if (this.currentChat) {
+            for (var ci = 0; ci < nextChatList.length; ci++) {
+              var cc = nextChatList[ci];
+              if (cc && String(cc.id) === String(this.currentChat.id) && cc.type === this.currentChat.type && cc.unread) {
+                cc.unread = 0;
+                zeroedEntry = cc;
+              }
+            }
+          }
+          if (!this._chatListSame(this.chatList, nextChatList)) {
+            this.chatList = nextChatList;
+          }
+          // 归一过的未读要落库 + 通知引擎（引擎 DB 记的是 +1，不回写重进页面角标复活）
+          if (zeroedEntry) this.clearUnread(zeroedEntry.type, zeroedEntry.id);
         }
         return;
       }
@@ -1102,6 +1191,52 @@ export const chatyMixin = {
       return (msgId === undefined || msgId === null) ? '' : String(msgId);
     },
 
+    // 自发消息回执就地合并：原生引擎的 echo 事件桥真机上疑似断链（send 回执
+    // 推不到页面，消息永远「发送中」），唯一可靠的回执是服务端把自发消息广播
+    // 回来。入列前先找「sending 状态的自发消息 + raw/text 相同」，命中就原地
+    // 合并补 msgId/置 sent，不再追加第二条；并清掉对应 pending，防止后续断线
+    // 兜底把已确认的消息翻成 failed。maxTimeGap 兜住设备时钟偏移（活消息放宽，
+    // 历史回放收严防旧消息吞并新发送）。
+    reconcileSendingSelfMessage: function (chatType, chatId, msgObj, maxTimeGap) {
+      if (!msgObj || !msgObj.isSelf) return false;
+      var gap = typeof maxTimeGap === 'number' && maxTimeGap > 0 ? maxTimeGap : 30;
+      var msgArray = this.getMessagesArray(chatType, chatId);
+      var idx = -1;
+      for (var j = msgArray.length - 1; j >= Math.max(0, msgArray.length - 30); j--) {
+        var item = msgArray[j];
+        if (!item || !item.isSelf || item.sendStatus !== 'sending') continue;
+        var sameRaw = item.raw && msgObj.raw && String(item.raw) === String(msgObj.raw);
+        var sameText = !!msgObj.text && String(item.text || '') === String(msgObj.text);
+        var timeGap = Math.abs((item.time || 0) - (msgObj.time || 0));
+        if ((sameRaw || sameText) && timeGap <= gap) { idx = j; break; }
+      }
+      if (idx < 0) return false;
+
+      var merged = msgArray[idx];
+      merged.msgId = msgObj.msgId || merged.msgId || null;
+      merged.senderName = msgObj.senderName || merged.senderName;
+      merged.senderId = msgObj.senderId || merged.senderId;
+      merged.text = msgObj.text || merged.text;
+      merged.raw = msgObj.raw || merged.raw;
+      merged.time = msgObj.time || merged.time;
+      merged.isSelf = true;
+      merged.sendStatus = 'sent';
+      delete merged.sendError;
+      msgArray.splice(idx, 1, merged);
+      if (merged.msgId) markProcessedMsgId(this.processedMsgIds, merged.msgId);
+
+      var mergedLocalId = String(merged.localId || '');
+      if (mergedLocalId) {
+        var pendings = this.pendingOutgoingByEcho || {};
+        for (var pk in pendings) {
+          if (pendings.hasOwnProperty(pk) && pendings[pk] && String(pendings[pk].localId || '') === mergedLocalId) {
+            delete pendings[pk];
+          }
+        }
+      }
+      return true;
+    },
+
     reconcileSelfMessage: function (chatType, chatId, chatName, msgObj) {
       var msgArray = this.getMessagesArray(chatType, chatId);
       var idx = -1;
@@ -1177,6 +1312,19 @@ export const chatyMixin = {
         if (item && String(item.localId || '') === String(pending.localId || '')) {
           idx = i;
           break;
+        }
+      }
+
+      if (idx < 0) {
+        // 兜底认领：消息窗口被 DB 重读整替（sending 消息未落库先被冲掉）时
+        // localId 扫不到，退回 raw/text 相似匹配，也要把「发送中」解除掉
+        for (var f = msgArray.length - 1; f >= Math.max(0, msgArray.length - 30); f--) {
+          var fb = msgArray[f];
+          if (!fb || !fb.isSelf || fb.sendStatus !== 'sending') continue;
+          var sameRawF = pending.raw && fb.raw && String(pending.raw) === String(fb.raw);
+          var sameTextF = !!pending.text && String(fb.text || '') === String(pending.text);
+          var gapF = Math.abs((fb.time || 0) - (pending.time || 0));
+          if ((sameRawF || sameTextF) && gapF <= 60) { idx = f; break; }
         }
       }
 
@@ -1754,6 +1902,19 @@ export const chatyMixin = {
 
     handleOnlineStatus: function (data) {
       if (!data || !data.users) return;
+      // 在线广播是常驻全量推送（全体用户），无变化时整表重建 friendList +
+      // 同步落盘全是白烧：先算变更签名，相同直接跳过（省一次整页重渲染）
+      var sigParts = [];
+      for (var s = 0; s < data.users.length; s++) {
+        var su = data.users[s] || {};
+        sigParts.push(String(su.user_id) + ':' + (su.online === true ? 1 : 0) + ':'
+          + (su.battery !== undefined ? su.battery : -1) + ':' + (su.battery_status || '')
+          + ':' + (su.activity_status || '') + ':' + (su.nickname || '') + ':' + (su.avatar || '')
+          + ':' + (su.device_type || ''));
+      }
+      var onlineSig = (data.online_count || 0) + '/' + (data.total_count || 0) + '/' + sigParts.join('|');
+      if (onlineSig === this._chatyOnlineSig) return;
+      this._chatyOnlineSig = onlineSig;
       this.onlineCount = data.online_count || 0;
       this.totalCount = data.total_count || data.users.length;
       var map = {};
@@ -1804,7 +1965,15 @@ export const chatyMixin = {
       }
       
       this.friendList = newList;
-      this.saveFriendListToDB(this.friendList);
+      // 落盘去抖：逐帧同步写 DB 在广播风暴下拖 JS 线程，收敛为 2s 尾随一次
+      // （beforeDestroy 会 flush，不丢数据）
+      if (!this._friendListSaveTimer) {
+        var saveSelf = this;
+        this._friendListSaveTimer = setTimeout(function () {
+          saveSelf._friendListSaveTimer = null;
+          if (Array.isArray(saveSelf.friendList)) saveSelf.saveFriendListToDB(saveSelf.friendList);
+        }, 2000);
+      }
     },
 
     handleMessageBatch: function (data) {
@@ -1910,8 +2079,13 @@ export const chatyMixin = {
           }
           if (exists) continue;
 
-          if (msgId) markProcessedMsgId(this.processedMsgIds, msgId);
-          msgArray.push(msgObj);
+          // 自发历史回放：若本地还有 sending 副本（回执丢失），就地合并不追加
+          if (isSelf && this.reconcileSendingSelfMessage(chatType, chatId, msgObj, 30)) {
+            // 已合并进本地 sending 消息，条数不变
+          } else {
+            if (msgId) markProcessedMsgId(this.processedMsgIds, msgId);
+            msgArray.push(msgObj);
+          }
           var seq = parseInt(msgData.seq || msgData.message_id, 10);
           if (!isNaN(seq) && seq > maxSeq) maxSeq = seq;
           touched[chatType + '_' + chatId] = {
@@ -2003,6 +2177,7 @@ export const chatyMixin = {
       if (echo === 'e_login') {
         this.selfId = this.resolveChatySelfId(String(d.user_id || ''));
         this.selfNick = d.nickname || this.selfId;
+        if (d && d.is_admin !== undefined) this.persistChatyAdminFlag(!!d.is_admin);
         this.saveSettings();
       } else if (echo === 'e_friends') {
         // 整帧解包（列表可能在 d / data 顶层 / 多包一层）；找到数组就接受，含空数组
@@ -2186,6 +2361,16 @@ export const chatyMixin = {
       if (opts.incrementUnread) chat.unread = (chat.unread || 0) + 1;
       if (opts.resetUnread) chat.unread = 0;
 
+      // 等价短路：内容与位置都没变就不 splice——splice 换新对象必触发整列表
+      // 重渲染，clearUnread/touchChat 的无变化更新在此被吸收
+      if (found >= 0 && !(opts.moveToTop && found > 0)
+        && (prev.name || '') === (chat.name || '')
+        && (prev.lastMsg || '') === (chat.lastMsg || '')
+        && (prev.lastTime || 0) === (chat.lastTime || 0)
+        && (prev.unread || 0) === (chat.unread || 0)) {
+        return prev;
+      }
+
       if (found >= 0) {
         if (opts.moveToTop && found > 0) {
           this.chatList.splice(found, 1);
@@ -2214,6 +2399,19 @@ export const chatyMixin = {
         if (cfg.isAdmin) return true;
       } catch (e) {}
       return CHATY_ADMIN_IDS.indexOf(String(this.selfId || '').trim()) >= 0;
+    },
+
+    // 服务端 is_admin（sugar_power==1 判定）落盘；只写变化值，防每次回包 BSON 抖动。
+    // 旧字段缺失（旧服务端）不写，保留 CHATY_ADMIN_IDS 兜底结果。
+    persistChatyAdminFlag: function (isAdmin) {
+      try {
+        var dbase = this.$chatyBgDbase || this.$qqDbase;
+        if (!dbase) return;
+        var next = !!isAdmin;
+        var cur = readChatyConfig(dbase) || {};
+        if (!!cur.isAdmin === next) return;
+        writeChatyConfig(dbase, { isAdmin: next });
+      } catch (e) {}
     },
 
     touchChat: function (type, id, name, lastMsg, lastTime, isSelf) {
@@ -2318,7 +2516,11 @@ export const chatyMixin = {
         chatType: type,
         chatId: String(id),
         chatName: this.currentChat.name || String(id),
-        localId: localId
+        localId: localId,
+        // raw/text/time 给 handleSendAck 的兜底认领用（localId 失配时退回相似匹配）
+        raw: text,
+        text: textPreview,
+        time: time
       };
       this.saveChatMessagesToDB(type, id);
       this.messages = msgArray;
@@ -2331,6 +2533,27 @@ export const chatyMixin = {
     scrollToBottom: function (force) {
       var self = this;
       if (!self.currentChat || !self.messages || self.messages.length === 0) return;
+      if (force === true) {
+        if (self._sbThrottleTimer) { clearTimeout(self._sbThrottleTimer); self._sbThrottleTimer = null; }
+        self._sbPending = false;
+        self._scrollToBottomRun(true);
+        return;
+      }
+      // 自动跟滚节流：消息风暴时每条消息都两连 getComponentRect + scrollToElement
+      // 把原生调用堆起来卡 UI，合并为 250ms 一次尾随触发（强制滚动不受限）
+      self._sbPending = true;
+      if (self._sbThrottleTimer) return;
+      self._sbThrottleTimer = setTimeout(function () {
+        self._sbThrottleTimer = null;
+        if (!self._sbPending) return;
+        self._sbPending = false;
+        if (!self.currentChat || !self.messages || self.messages.length === 0) return;
+        self._scrollToBottomRun(false);
+      }, 250);
+    },
+
+    _scrollToBottomRun: function (force) {
+      var self = this;
       var run = function () {
         try {
           var anchor = self.$refs.msgBottomAnchor;
@@ -2654,6 +2877,8 @@ export const chatyBgMixin = {
         this._pushChatyActivityStatus();
         // ★ 群列表兑底：连接建立后同时走 request 通道拉一份（诊断 echo 事件桥是否断链）
         this._chatyFetchGroupsViaRequest();
+        // ★ 管理员身份：连接即拉（系统通知发送权限的真源在服务端 sugar_power）
+        this._chatyFetchAdminViaRequest();
       } else if (!usable && this.chatyBgConnected) {
         // 原生引擎自行调度重连，JS 只同步 UI 状态
         this._chatyBgConnectedAt = 0;
@@ -2694,6 +2919,32 @@ export const chatyBgMixin = {
         } catch (e) {}
       }).catch(function () {
         self.appendChatyStartupLog('groups_rq_timeout');
+      });
+    },
+
+    // ---------- 管理员身份拉取（原生引擎 login 事件只透传 selfId/nickname，is_admin 走 request 通道自取） ----------
+    _chatyFetchAdminViaRequest: function () {
+      if (!this.$chatyBgChaty || typeof this.$chatyBgChaty.request !== 'function') return;
+      if (!this.chatyBgConnected) return;
+      var self = this;
+      var packet = { action: 'get_login_info', echo: 'e_admin_rq' + Date.now() };
+      this._sendChatyBgRequest(packet, 12000).then(function (data) {
+        try {
+          var ok = !data || data.status === undefined || data.status === 'ok' || data.status === 'success';
+          if (data && data.retcode !== undefined && data.retcode !== 0) ok = false;
+          if (!ok) { self.appendChatyStartupLog('admin_rq_reject'); return; }
+          var d = (data && data.data && typeof data.data === 'object') ? data.data : data;
+          if (!d || d.is_admin === undefined) {
+            var ks = '';
+            try { ks = Object.keys(data || {}).join(','); } catch (e3) {}
+            self.appendChatyStartupLog('admin_rq_shape:' + String(ks).slice(0, 30));
+            return;
+          }
+          self.persistChatyAdminFlag(!!d.is_admin);
+          self.appendChatyStartupLog('admin_rq_ok_' + (!!d.is_admin ? '1' : '0'));
+        } catch (e) {}
+      }).catch(function () {
+        self.appendChatyStartupLog('admin_rq_timeout');
       });
     },
 
@@ -3027,6 +3278,35 @@ export const chatyBgMixin = {
           if (!msgId && old.time === time && old.senderId === senderId && old.raw === item.message) { exists = true; break; }
         }
         if (exists) continue;
+        var isSelfMsg = chatyIsSelfId(senderId, String((readChatyConfig(this.$chatyBgDbase) || {}).selfId || ''));
+        // 自发历史回放：前台 sending 副本已落库时就地合并（回执丢失场景），不追加
+        if (isSelfMsg) {
+          var mergedSending = false;
+          for (var r = msgs.length - 1; r >= Math.max(0, msgs.length - 30); r--) {
+            var sm = msgs[r];
+            if (!sm || !sm.isSelf || sm.sendStatus !== 'sending') continue;
+            var smSameRaw = sm.raw && item.message && String(sm.raw) === String(item.message);
+            var smSameText = !!textPreview && String(sm.text || '') === String(textPreview);
+            var smGap = Math.abs((sm.time || 0) - (time || 0));
+            if ((smSameRaw || smSameText) && smGap <= 30) {
+              sm.msgId = msgId || sm.msgId || null;
+              sm.senderName = item.sender_name || sm.senderName;
+              sm.senderId = senderId;
+              sm.text = textPreview || sm.text;
+              sm.raw = item.message;
+              sm.time = time || sm.time;
+              sm.sendStatus = 'sent';
+              delete sm.sendError;
+              mergedSending = true;
+              break;
+            }
+          }
+          if (mergedSending) {
+            var seqM = parseInt(item.seq || item.message_id, 10);
+            if (!isNaN(seqM) && seqM > maxSeq) maxSeq = seqM;
+            continue;
+          }
+        }
         msgs.push({
           msgId: msgId,
           senderName: item.sender_name || senderId,
@@ -3036,7 +3316,7 @@ export const chatyBgMixin = {
           parts: null,
           raw: item.message,
           time: time,
-          isSelf: chatyIsSelfId(senderId, String((readChatyConfig(this.$chatyBgDbase) || {}).selfId || ''))
+          isSelf: isSelfMsg
         });
         var seq = parseInt(item.seq || item.message_id, 10);
         if (!isNaN(seq) && seq > maxSeq) maxSeq = seq;
@@ -4086,7 +4366,9 @@ export const chatyBgMixin = {
         //   `!data.data` 再只解一层，形状不合就整帧丢弃。现在整帧多层解包，
         //   找到数组就接受（含空数组 —— 服务端真没群就该清掉旧缓存）。
         if (echo === 'bg_login') {
-          // handled
+          if (data && data.data && data.data.is_admin !== undefined) {
+            this.persistChatyAdminFlag(!!data.data.is_admin);
+          }
         } else if (echo === 'e_friends') {
           var friends = chatyFindListArray(data, ['friends', 'friend_list', 'list', 'data'], 3);
           if (friends) {

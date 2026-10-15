@@ -283,6 +283,43 @@ function rcMsgAppend(dbase, sid, tailShard, messages) {
   return { shard: tailIdx, len: buf.length };
 }
 
+// 尾部就地替换：流式块首存（防抖窗内半截文本）之后还会继续增长——delta 追加、
+// cc_msg 权威全文、final 封口——纯追加模型下这些更新永远到不了盘上，切换会话
+// 读回来就只剩首存时的半截。这里按 id 在尾部若干分片内找到旧条目就地换成最新
+// 内容；没找到的（被挤出扫描窗的极旧脏块）原样返回，调用方按新条目追加，
+// 载入端同 id 以后见为准。不写 meta：条数不变，latestShard/totalMessages 均不动。
+function rcMsgReplaceByIds(dbase, sid, tailShard, entries) {
+  var missed = [];
+  if (!dbase || typeof dbase.write !== 'function' || !sid ||
+      !Array.isArray(entries) || !entries.length) return missed;
+  var shard = parseInt(tailShard, 10);
+  if (isNaN(shard) || shard < 0) shard = 0;
+  var pending = entries.slice(0);
+  for (var s = shard; s >= 0 && s > shard - 3 && pending.length; s--) {
+    var arr;
+    try { arr = dbase.read(rcMsgShardKey(sid, s)); } catch (e) { arr = null; }
+    if (!Array.isArray(arr) || !arr.length) continue;
+    var hit = false;
+    for (var i = 0; i < arr.length && pending.length; i++) {
+      var old = arr[i];
+      if (!old || !old.id) continue;
+      for (var p = 0; p < pending.length; p++) {
+        if (pending[p].id === old.id) {
+          arr[i] = pending[p];
+          pending.splice(p, 1);
+          hit = true;
+          break;
+        }
+      }
+    }
+    if (hit) {
+      try { dbase.write(rcMsgShardKey(sid, s), arr); } catch (e) {}
+    }
+  }
+  for (var m = 0; m < pending.length; m++) missed.push(pending[m]);
+  return missed;
+}
+
 // ===== 实时记录器（QQ 模型核心）：连接期间所有会话的内容帧直接落本地仓 =====
 // 页面看当前会话（渲染路径自己落盘），非当前会话由记录器记账；后台引擎独守
 // （页面关了）时所有会话都由它记账。切换会话 = 读本地仓，零网络零补推。
@@ -360,7 +397,8 @@ function rcLivePush(live, dbase, sid, role, fields) {
     id: mid || ('lv' + (++rcLiveSeq) + '_' + Date.now()),
     role: role,
     text: f.text || '',
-    time: f.time || Date.now()
+    time: f.time || Date.now(),
+    src: 'live' // 记录器补录标记：载入端接缝合并用来区分客户端半块与服务端全文
   };
   if (role === 'cc') { entry.state = f.state || 'done'; entry.meta = f.meta || ''; }
   if (role === 'ask') {
@@ -1143,10 +1181,16 @@ export const rccBgMixin = {
       if (!sid) return;
       var st = this._readRccwsSessState();
       var e = st[sid] || { running: false, unread: 0, lastText: '', lastTime: 0 };
+      var before = Object.assign({}, e);
       if (patch && patch.running !== undefined) e.running = patch.running === true;
       if (patch && patch.lastText !== undefined) { e.lastText = patch.lastText; e.lastTime = Date.now(); }
       if (patch && patch.remark !== undefined) e.remark = rcString(patch.remark);
       if (bumpUnread) e.unread = (parseInt(e.unread, 10) || 0) + 1;
+      // 等价短路：非当前会话流式帧每帧 patch {running:true}，没变化就不写盘
+      // （原来 = 每帧一次全量读盘+写盘，键盘从别的应用拉起时的卡顿源之一）
+      var ch = false;
+      for (var mk in e) { if (e[mk] !== before[mk]) { ch = true; break; } }
+      if (!ch) return;
       st[sid] = e;
       this._writeRccwsSessState(st);
     },
@@ -1295,6 +1339,8 @@ export const rccBgMixin = {
       var self = this;
       // 卡西层钩子（rckxBgMixin）：连接即全量对表统一流水（kx.history）
       if (this.rckxBgOnConnected) { try { this.rckxBgOnConnected(); } catch (e) {} }
+      // pen-sh 待投回执补投（引擎独守路径；页面路径在 onRccwsConnected 冲）
+      try { this.penShFlushPending('bg'); } catch (e) {}
       if (this.rcBgPingTimer) clearInterval(this.rcBgPingTimer);
       this.rcBgPingTimer = setInterval(function () {
         if (!self.rcBgWs || !self.rcBgConnected) return;
@@ -1463,14 +1509,20 @@ export const rccBgMixin = {
         this._markRccwsSess(rcString(frame.session_id), { running: true }, true);
         this._notifyRccwsEvent(frame);
       }
-    },
+    }
+  }
+};
 
-    // ===== pen-sh：桥端 AI 远程调试通道（```pen 命令块协议）=====
-    // 桥端 AI 在 CC 会话回复里输出 ```pen 代码块，笔端收到 final 帧后自动解析、
-    // 以 root 执行并把输出作为普通用户消息发回同一会话（桥零改动，对桥就是
-    // 一次消息往返；网页/手机端只会看到一条普通消息）。普通 ```sh 块不触发。
-    // 页面开着走 page 路径（onFinal/非当前会话分支），后台独守走 bg 路径
-    // （引擎 final 分支）；mid 去重经 Dbase，双路径/重连重放不会重复执行。
+// ===== pen-sh：桥端 AI 远程调试通道（```pen 命令块协议）=====
+// 桥端 AI 在 CC 会话回复里输出 ```pen 代码块，笔端收到 final 帧后自动解析、
+// 以 root 执行并把输出作为普通用户消息发回同一会话（桥零改动，对桥就是
+// 一次消息往返；网页/手机端只会看到一条普通消息）。普通 ```sh 块不触发。
+// 页面开着走 page 路径（onFinal/非当前会话分支），后台独守走 bg 路径
+// （引擎 final 分支）；mid 去重经 Dbase，双路径/重连重放不会重复执行。
+// ★ 方法族必须共享进页面 mixin（v2.0.6 重写时只留在 rccBgMixin，页面
+//   this.penShMaybeRun 是 undefined，被防御性 try/catch 吞成静默死路——
+//   保护通道的 try/catch 反过来把回归藏住了）
+const rcPenShMethods = {
     penShMaybeRun: function (frame, mode) {
       if (!frame || frame.is_error) return;
       var cmds = this.penShExtract(rcString(frame.text));
@@ -1488,14 +1540,52 @@ export const rccBgMixin = {
         pairs.push({ cmd: cmds[i], out: this.penShExec(shell, cmds[i]) });
       }
       var reply = this.penShReply(pairs);
+      // 发送失败（socket 断口/引擎未连接）进待投队列，重连后 penShFlushPending
+      // 补投——claim 已写所以不会重复执行，但回执必须至少送达一次
+      // （20:58 断线竞态实测：final 到达与 socket 关闭同刻，回执被 rcSend
+      // 丢弃、claim 又挡住重放，执行结果永久卡没）
       if (mode === 'bg') {
-        this.penShSendBg(sid, reply);
-        this.penShDbg(dbase, mode, sid, cmds.length,
-          (this.rcBgWs && this.rcBgConnected) ? 'bg_sent' : 'bg_drop');
+        var okBg = this.penShSendBg(sid, reply);
+        if (!okBg) this.penShQueuePending(dbase, sid, reply);
+        this.penShDbg(dbase, mode, sid, cmds.length, okBg ? 'bg_sent' : 'bg_queued');
       } else {
-        this.penShSendPage(sid, reply, sid === rcString(this.rcSessionId));
-        this.penShDbg(dbase, mode, sid, cmds.length, 'page');
+        var okPg = this.penShSendPage(sid, reply, sid === rcString(this.rcSessionId));
+        if (!okPg) this.penShQueuePending(dbase, sid, reply);
+        this.penShDbg(dbase, mode, sid, cmds.length, okPg ? 'page_sent' : 'page_queued');
       }
+    },
+    // 待投队列（Dbase 'rccws_pensh_pending'，cap 10）：断线期丢不掉的回执
+    penShQueuePending: function (dbase, sid, text) {
+      if (!dbase || !sid || !text) return;
+      try {
+        var arr = dbase.read('rccws_pensh_pending') || [];
+        if (!Array.isArray(arr)) arr = [];
+        arr.push({ sid: sid, text: text, ts: Date.now() });
+        if (arr.length > 10) arr = arr.slice(-10);
+        dbase.write('rccws_pensh_pending', arr);
+      } catch (e) {}
+    },
+    // 重连补投：页面路径在非后台模式时才冲（后台模式由引擎 markRccwsBgConnected
+    // 统一冲，两条路都冲会重复发同一条用户消息）
+    penShFlushPending: function (mode) {
+      if (mode !== 'bg' && this.backgroundMode) return;
+      var dbase = mode === 'bg' ? this.$rcBgDbase : this.$rccwsDbase;
+      if (!dbase) return;
+      var arr = [];
+      try { arr = dbase.read('rccws_pensh_pending') || []; } catch (e) {}
+      if (!Array.isArray(arr) || !arr.length) return;
+      var left = [];
+      for (var i = 0; i < arr.length; i++) {
+        var it = arr[i] || {};
+        var ok = false;
+        if (mode === 'bg') {
+          ok = this.penShSendBg(rcString(it.sid), rcString(it.text));
+        } else {
+          ok = !!this.rcSend('send', { session_id: rcString(it.sid), text: rcString(it.text), stream: true });
+        }
+        if (!ok) left.push(it);
+      }
+      try { dbase.write('rccws_pensh_pending', left); } catch (e) {}
     },
     // pen-sh 调试台账（Dbase 'rccws_pensh_dbg' 滚动 40 条）：每笔执行记录
     // 模式/会话尾号/块数/去向，通道再出问题一条 cat 就能定位卡在哪一步
@@ -1597,19 +1687,31 @@ export const rccBgMixin = {
       var ok = this.rcSend('send', { session_id: sid, text: text, stream: true });
       if (!ok && isCurrent && typeof this.pushSys === 'function') {
         this.turnRunning = false;
-        this.pushSys('[pen] 结果发送失败：连接已断开');
+        this.pushSys('[pen] 结果发送失败：连接已断开，已排队待补投');
       }
+      return !!ok;
     },
-    // 引擎路径发送：后台独守时直接走引擎 WS
+    // 引擎路径发送：后台独守时直接走引擎 WS；返回是否真发出去（false 由调用方入待投队列）
     penShSendBg: function (sid, text) {
       if (this.rcBgWs && this.rcBgConnected) {
         try {
           this.rcBgWs.send(JSON.stringify({ action: 'send', params: { session_id: sid, text: text, stream: true } }));
+          return true;
         } catch (e) {}
       }
+      return false;
     }
-  }
 };
+
+// pen-sh 方法族共享进页面（rccwsMixin）与后台引擎（rccBgMixin）——
+// v2.0.6 回归教训：方法只挂 rccBgMixin 时页面调 this.penShMaybeRun 是 undefined，
+// TypeError 被保护性 try/catch 吞掉，通道静默死亡
+(function () {
+  var targets = [rccwsMixin.methods, rccBgMixin.methods];
+  for (var t = 0; t < targets.length; t++) {
+    for (var pk in rcPenShMethods) targets[t][pk] = rcPenShMethods[pk];
+  }
+})();
 
 export {
   rccwsMixin,
@@ -1622,6 +1724,7 @@ export {
   rcNormalizeMsgForStore,
   rcMsgReadWindow,
   rcMsgAppend,
+  rcMsgReplaceByIds,
   rcMsgClear,
   rcLiveNew,
   rcLiveSeen,

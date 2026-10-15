@@ -275,6 +275,15 @@ export const musicMixin = {
       else if (payload.action === 'cycle_speed') this.cycleSpeed();
       else if (payload.action === 'clear_queue') this.clearQueue();
       else if (payload.action === 'remove_queue_item') this.removeQueueItem(payload.index);
+      // ★ v2.0.34 播控中心跨应用 API 新增：绝对量控制（协议与上面同一定义域）
+      else if (payload.action === 'jump') {
+        if (typeof payload.index === 'number' && payload.index >= 0 && payload.index < this.playQueue.length) {
+          this.jumpToQueue(payload.index);
+        }
+      }
+      else if (payload.action === 'seek') this.seekTo(payload.position);
+      else if (payload.action === 'set_volume') this.setVolume(payload.value);
+      else if (payload.action === 'set_speed') this.setSpeed(payload.value);
     },
 
     isNeteaseSong(song) {
@@ -652,6 +661,8 @@ export const musicMixin = {
     startAudioInfoPolling() {
       this.stopAudioInfoPolling();
       var lastPosition = 0; var lastPlayingState = true;
+      // v2.0.44 引擎假活自愈跟踪（健康时间戳挂 vm：闭包变量换曲即丢）
+      var lastRawPos = 0; var frozenTicks = 0;
       var self = this;
       this.audioInfoTimer = setInterval(function() {
         if (!self.$videoPlayer) return;
@@ -671,6 +682,38 @@ export const musicMixin = {
 
         var info = null; var isPlaying = false;
         try { info = self.$videoPlayer.getAudioInfo(); isPlaying = self.$videoPlayer.isAudioPlaying(); } catch (e) { return; }
+        // v2.0.44 引擎假活自愈：isPlaying 冻结 true 但 position 连续 20 拍（10s）
+        // 纹丝不动 = ffmpeg 已死/输出停摆（审计遗留：假活态 500ms 轮询永不停，
+        // playing:true 冻结误导所有消费方）。真播放 position 每拍都在走，暂停走
+        // isPlaying=false 分支不进此守卫。连续 3 次假活（换曲也救不活）则停
+        // 轮询置 error idle，等用户手动点播（startAudioPlayback 重启轮询）。
+        if (isPlaying && info && info.position > 0) {
+          if (info.position === lastRawPos) {
+            frozenTicks++;
+            if (frozenTicks >= 20) {
+              frozenTicks = 0; lastRawPos = 0;
+              // 距上次健康播放超 5 分钟 = 新的独立事故，历史假活计数清零
+              if (Date.now() - (Number(self._engineHealthyAt) || 0) > 300000) self._engineFrozenNexts = 0;
+              self._engineFrozenNexts = (Number(self._engineFrozenNexts) || 0) + 1;
+              try { self.$videoPlayer.stopAudio(); } catch (eFz) {}
+              self.audioPlaying = false; lastPlayingState = false; lastPosition = 0;
+              if (self._engineFrozenNexts >= 3) {
+                self._engineFrozenNexts = 0;
+                if (self.nowPlaying) self.nowPlaying.quality = 'error';
+                self.stopAudioInfoPolling();
+                self.syncStateToDbase();
+                return;
+              }
+              self.syncStateToDbase();
+              self.handleAutoNext();
+              return;
+            }
+          } else {
+            frozenTicks = 0;
+            self._engineHealthyAt = Date.now();   // position 在走 = 引擎健康
+          }
+          lastRawPos = info.position;
+        }
         if (info) {
           self.audioPosition = info.position || 0;
           if (info.duration && info.duration > 0) self.audioDuration = self.normalizeDurationToMs(info.duration);
@@ -765,6 +808,58 @@ export const musicMixin = {
       this.audioPlaybackRate = next;
       if (this.$videoPlayer) this.$videoPlayer.setPlaybackRate(next);
       this.syncStateToDbase();
+    },
+
+    // ===== v2.0.34 播控中心跨应用 API 支撑方法 =====
+    // seekTo / setVolume / setSpeed 供 handleMusicCommand 的绝对量动作调用；
+    // getMusicStateSnapshot 供 /mc state 与兜底通道回实时状态（读组件内存值，
+    // 永远新鲜——desktop_player_state 落盘有去重键，稳态播放时 position 会滞留）
+    seekTo(positionMs) {
+      var v = Number(positionMs);
+      if (!isFinite(v) || v < 0) return;
+      if (this.$videoPlayer && typeof this.$videoPlayer.seekAudio === 'function') {
+        try { this.$videoPlayer.seekAudio(v); } catch (e) {}
+      }
+      this.audioPosition = v;
+      this.syncStateToDbase();
+    },
+    setVolume(value) {
+      var v = Number(value);
+      if (!isFinite(v)) return;
+      if (v < 0) v = 0;
+      if (v > 2) v = 2;
+      v = Math.round(v * 10) / 10;
+      this.audioVolume = v;
+      if (this.$videoPlayer && typeof this.$videoPlayer.setAudioVolume === 'function') {
+        try { this.$videoPlayer.setAudioVolume(v); } catch (e) {}
+      }
+      this.syncStateToDbase();
+    },
+    setSpeed(value) {
+      var v = Number(value);
+      if (!isFinite(v)) return;
+      if (v < 0.5) v = 0.5;
+      if (v > 3) v = 3;
+      this.audioPlaybackRate = v;
+      if (this.$videoPlayer && typeof this.$videoPlayer.setPlaybackRate === 'function') {
+        try { this.$videoPlayer.setPlaybackRate(v); } catch (e) {}
+      }
+      this.syncStateToDbase();
+    },
+    getMusicStateSnapshot() {
+      var np = this.nowPlaying || {};
+      return {
+        playing: !!this.audioPlaying, paused: !!this.audioPaused,
+        position: this.audioPosition || 0, duration: this.audioDuration || 0,
+        mode: this.playMode || 0, modeText: ['顺序', '单曲', '随机'][this.playMode || 0],
+        volume: this.audioVolume, speed: this.audioPlaybackRate,
+        queueLen: (this.playQueue || []).length, queueIdx: this.playQueueIdx,
+        nowPlaying: np && np.song_mid ? {
+          song_mid: np.song_mid, title: np.title || '', singer_text: np.singer_text || '',
+          cover: np.cover || '', quality: np.quality || '', duration: np.duration || 0
+        } : null,
+        ts: Date.now()
+      };
     },
 
     // ★ 修复：歌词请求带序列号，回调时校验

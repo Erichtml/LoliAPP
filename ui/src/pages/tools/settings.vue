@@ -7,7 +7,7 @@
 
         <div class="search-bar" @click="openKeyboard('search')">
           <image class="search-icon" :src="require('./src/res/imgs/svg_search.png')"></image>
-          <text class="search-text">{{ searchText || '搜索系统设置项' }}</text>
+          <text class="search-text">{{ searchText || '搜索软件设置项' }}</text>
         </div>
 
         <!-- ========== 新增：账号卡片（小米风格） ========== -->
@@ -59,54 +59,6 @@
     <scroller class="main-panel" show-scrollbar="false" ref="mainScroller" over-scroll="60" over-fling="60">
       <div class="main-content">
 
-        <!-- ================= 0. 蓝牙设置 ================= -->
-        <div v-if="activeNav === 0" class="page">
-          <text class="section-title">状态与信息</text>
-          <div class="card">
-            <div class="item">
-              <div class="item-body">
-                <text class="item-title">SBC Quality</text>
-                <text class="item-subtitle">当前蓝牙音频编码等级</text>
-              </div>
-              <text class="status-text" :style="{ color: btQuality >= 2 ? '#34C759' : '#8e918f' }">{{ btQualityLabel }}</text>
-            </div>
-            <div class="divider"></div>
-            <div class="item">
-              <div class="item-body">
-                <text class="item-title">服务状态</text>
-              </div>
-              <text class="status-text">{{ btProcess }}</text>
-            </div>
-          </div>
-
-          <text class="section-title">切换音质</text>
-          <div class="card">
-            <div class="item" @click="setBtQuality(0)">
-              <div class="item-body">
-                <text class="item-title">以 Quality 0 启动</text>
-                <text class="item-subtitle">标准质量 · 默认参数</text>
-              </div>
-              <text class="arrow">›</text>
-            </div>
-            <div class="divider"></div>
-            <div class="item" @click="setBtQuality(2)">
-              <div class="item-body">
-                <text class="item-title">以 Quality 2 启动</text>
-                <text class="item-subtitle">高音质 · 推荐使用</text>
-              </div>
-              <div class="badge"><text class="badge-text">推荐</text></div>
-            </div>
-            <div class="divider"></div>
-            <div class="item" @click="setBtQuality(3)">
-              <div class="item-body">
-                <text class="item-title">以 Quality 3 启动</text>
-                <text class="item-subtitle">极高音质 · 实验性</text>
-              </div>
-              <div class="badge-orange"><text class="badge-text-orange">实验</text></div>
-            </div>
-          </div>
-        </div>
-
         <!-- ================= 9. 线路选择 ================= -->
         <div v-if="activeNav === 9" class="page">
           <text class="section-title">线路选择</text>
@@ -121,143 +73,6 @@
               </div>
               <div v-if="index < networkRouteOptions.length - 1" class="divider"></div>
             </div>
-          </div>
-        </div>
-
-        <!-- ================= 8. 设备信息 ================= -->
-        <div v-if="activeNav === 8" class="page">
-          <div v-if="deviceInfoLoading" class="log-empty">
-            <text class="log-empty-text">正在加载设备信息... {{ deviceInfoLoadingStep }}</text>
-          </div>
-
-          <div v-else-if="deviceInfoError" class="card">
-            <div class="item">
-              <div class="item-body">
-                <text class="item-title" style="color: #FF3B30;">错误</text>
-                <text class="item-subtitle">{{ deviceInfoError }}</text>
-              </div>
-            </div>
-          </div>
-
-          <div v-else>
-            <text class="section-title">基本信息</text>
-            <div class="card">
-              <div class="item">
-                <div class="item-body">
-                  <text class="item-title">设备ID</text>
-                  <text class="item-subtitle">{{ deviceId || '未知' }}</text>
-                </div>
-              </div>
-              <div class="divider"></div>
-              <div class="item">
-                <div class="item-body">
-                  <text class="item-title">IP 地址</text>
-                  <text class="item-subtitle">{{ ipAddress || '未知' }}</text>
-                </div>
-              </div>
-              <div class="divider"></div>
-              <div class="item">
-                <div class="item-body">
-                  <text class="item-title">槽位信息</text>
-                  <text class="item-subtitle">{{ slotInfo || '未知' }}</text>
-                </div>
-              </div>
-            </div>
-
-            <text class="section-title">系统信息</text>
-            <div class="card">
-              <div class="item">
-                <div class="item-body">
-                  <text class="item-title">设备型号</text>
-                  <text class="item-subtitle">{{ systemInfo.model || '未知' }}</text>
-                </div>
-              </div>
-              <div class="divider"></div>
-              <div class="item">
-                <div class="item-body">
-                  <text class="item-title">内核版本</text>
-                  <text class="item-subtitle">{{ systemInfo.kernel || '未知' }}</text>
-                </div>
-              </div>
-              <div class="divider"></div>
-              <div class="item">
-                <div class="item-body">
-                  <text class="item-title">系统版本</text>
-                  <text class="item-subtitle">{{ systemInfo.version || '未知' }}</text>
-                </div>
-              </div>
-            </div>
-
-            <text class="section-title">电池与电源</text>
-            <div class="card">
-              <div class="item">
-                <div class="item-body">
-                  <text class="item-title">当前电量</text>
-                  <text class="item-subtitle">{{ batteryPercent }}</text>
-                </div>
-                <text class="status-text">{{ batteryStatus || '未知' }}</text>
-              </div>
-            </div>
-
-            <text class="section-title">根文件系统</text>
-            <div class="card">
-              <div class="item">
-                <div class="item-body">
-                  <text class="item-title">挂载类型</text>
-                  <text class="item-subtitle">{{ rootFilesystem.type || '未知' }}</text>
-                </div>
-                <text class="status-text">{{ rootFilesystem.readWrite || '未知' }}</text>
-              </div>
-              <div class="divider"></div>
-              <div class="item">
-                <div class="item-body">
-                  <text class="item-title">挂载选项</text>
-                  <text class="item-subtitle">{{ rootFilesystem.mountOptions || '未知' }}</text>
-                </div>
-              </div>
-            </div>
-
-            <text class="section-title">资源利用率</text>
-            <div class="card" style="padding: 14px 16px;">
-              <!-- 存储 -->
-              <div style="margin-bottom: 16px;">
-                <div style="flex-direction: row; justify-content: space-between; margin-bottom: 8px;">
-                  <text class="item-title">存储</text>
-                  <text class="status-text">{{ storageLine }}</text>
-                </div>
-                <div class="progress-track" style="width: 100%; height: 8px; margin-top: 0;">
-                  <div class="progress-bar" :style="{ width: safePercent(storageInfo.percent) + '%', backgroundColor: '#d0bcff' }"></div>
-                </div>
-                <text class="item-subtitle" style="margin-top: 6px;">{{ storageSubLine }}</text>
-              </div>
-              <div class="divider" style="margin-left: -16px; margin-right: -16px; margin-bottom: 16px;"></div>
-              
-              <!-- 内存 -->
-              <div style="margin-bottom: 16px;">
-                <div style="flex-direction: row; justify-content: space-between; margin-bottom: 8px;">
-                  <text class="item-title">运行内存</text>
-                  <text class="status-text">{{ memoryLine }}</text>
-                </div>
-                <div class="progress-track" style="width: 100%; height: 8px; margin-top: 0;">
-                  <div class="progress-bar" :style="{ width: safePercent(memoryInfo.mem.percent) + '%', backgroundColor: '#ff9f0a' }"></div>
-                </div>
-                <text class="item-subtitle" style="margin-top: 6px;">{{ memorySubLine }}</text>
-              </div>
-              <div class="divider" style="margin-left: -16px; margin-right: -16px; margin-bottom: 16px;"></div>
-
-              <!-- Swap -->
-              <div>
-                <div style="flex-direction: row; justify-content: space-between; margin-bottom: 8px;">
-                  <text class="item-title">交换空间 (Swap)</text>
-                  <text class="status-text">{{ swapLine }}</text>
-                </div>
-                <div class="progress-track" style="width: 100%; height: 8px; margin-top: 0;">
-                  <div class="progress-bar" :style="{ width: safePercent(memoryInfo.swap.percent) + '%', backgroundColor: '#ff375f' }"></div>
-                </div>
-                <text class="item-subtitle" style="margin-top: 6px;">{{ swapSubLine }}</text>
-              </div>
-            </div>
-
           </div>
         </div>
 
@@ -481,6 +296,16 @@
                 <div class="toggle-thumb" :style="{ transform: adaptationConfigs.useSystemVideoPlayer ? 'translateX(18px)' : 'translateX(0px)' }"></div>
               </div>
             </div>
+            <div class="divider"></div>
+            <div class="item" @click="toggleDualkeyShot()">
+              <div class="item-body">
+                <text class="item-title">双键截屏</text>
+                <text class="item-subtitle">HOME 键与电源键同按截屏，图片存入图库（仅适配 x7）</text>
+              </div>
+              <div class="toggle" :style="{ backgroundColor: adaptationConfigs.dualkeyShot ? '#7c3aed' : '#232428' }">
+                <div class="toggle-thumb" :style="{ transform: adaptationConfigs.dualkeyShot ? 'translateX(18px)' : 'translateX(0px)' }"></div>
+              </div>
+            </div>
           </div>
 
           <text class="section-title">适配选项</text>
@@ -573,7 +398,7 @@
             </div>
 
             <text class="login-footer-hint">账号为QQ号，密码为砂糖云密码</text>
-            <text class="login-register-hint">还没有账号？注册地址：auth.loliyo.cc</text>
+            <text class="login-register-hint">还没有账号？注册地址：auth.loliyc.com</text>
           </div>
 
           <!-- 已登录：账号详情 -->
@@ -693,6 +518,7 @@ import {
   setActiveNetworkRoute
 } from '../../res/base.js';
 import { nowVersion, isCvi } from '../../res/version.js';
+import { dualkeyStart, dualkeyStop } from '../../res/dualkey.js';
 
 export default {
   data() {
@@ -701,13 +527,12 @@ export default {
       bridgeReady: false,
       shell: null,
       Dbase: null,
-      activeNav: 0,
+      activeNav: 3,
 
+      // 设备相关项（蓝牙/设备信息）已做成工具箱独立标签页；
+      // 开发者选项经 loadOptions.nav=1 深链打开，软件设置只保留软件条目
       navItems: [
-        { id: 0, label: '蓝牙', sub: '音频编码设置', icon: require('./src/res/imgs/bluetooth.png'), bg: '#3A9BFF' },
         { id: 9, label: '线路选择', sub: '接口访问线路', icon: require('./src/res/imgs/route.png'), bg: '#007AFF' },
-        { id: 8, label: '设备信息', sub: '系统运行状态', icon: require('./src/res/imgs/device.png'), bg: '#007AFF' },
-        { id: 1, label: '开发者选项', sub: '底层驱动与调试', icon: require('./src/res/imgs/developer.png'), bg: '#7D7AFF' },
         { id: 2, label: '操作日志', sub: '系统反馈记录', icon: require('./src/res/imgs/log.png'), bg: '#4CD964' },
         { id: 3, label: '软件版本', sub: '检查更新', icon: require('./src/res/imgs/version.png'), bg: '#FFA726' },
         { id: 4, label: '数据管理', sub: '本地存储与缓存', icon: require('./src/res/imgs/files.png'), bg: '#FF2D55' },
@@ -718,10 +543,7 @@ export default {
       // ===== 系统状态数据 =====
       adbState: false,
       adbFilePath: '/tmp/.adb_auth_verified',
-      btQuality: -1,
       btStartupQuality: null,
-      btProcess: '未运行',
-      btBusy: false,
       screenInfo: '获取中...',
       screenRotation: '获取中...',
       audioDriver: { ready: false, name: '获取中...' },
@@ -769,7 +591,11 @@ export default {
         useDesktopImageBackground: false,
         desktopBackgroundImagePath: '',
         hidePasswordChangeEntry: false,
-        enableShell: false
+        enableShell: false,
+        // ★ v2.0.33：双键截屏默认关闭，显式开启才劫持按键（旧版默认 true 且整对象
+        //   落盘固化过，loadAdaptationConfigs 一次性迁移归 false）。迁移标记
+        //   dualkeyShotMigrated 不进默认对象——否则合并后恒真，存量迁移永不触发
+        dualkeyShot: false
       },
 
       // ===== 新增：登录相关 =====
@@ -793,23 +619,6 @@ export default {
         pw: '' // 保存密码用于自动重连
       },
       showLogoutModal: false,
-      
-      // ===== 设备信息数据 =====
-      deviceInfoLoading: true,
-      deviceInfoLoadingStep: '',
-      deviceInfoRefreshing: false,
-      deviceInfoError: '',
-      deviceId: '',
-      ipAddress: '',
-      slotInfo: '',
-      deviceInfoTimestamp: 0,
-      systemInfo: { model: '', kernel: '', version: '' },
-      storageInfo: { total: '未知', used: '未知', free: '未知', percent: 0, rootTotal: '未知', rootUsed: '未知', rootFree: '未知', mountCount: 0 },
-      memoryInfo: { mem: { total: '未知', used: '未知', free: '未知', available: '未知', percent: 0 }, swap: { total: '未知', used: '未知', free: '未知', percent: 0 } },
-      batteryLevel: -1,
-      batteryStatus: '',
-      rootFilesystem: { type: '', mountOptions: '', readWrite: '' },
-      networkInterfaces: '',
 
       // ===== 鸣谢列表（分组） =====
       creditGroups: [
@@ -853,17 +662,13 @@ export default {
             { name: 'KillerZ', qq: '3115216193', role: '解决相机调用、视频播放等适配性难题' },
             { name: '四夕', qq: '2815730361', role: '网易云贡献值 / 哔哩贡献者' },
             { name: 'nval', qq: '1446153687', role: '离线浏览器开发者' },
-            { name: 'Eric', qq: '738301754', role: '旋转竖屏阅读器' }
+            { name: 'Eric', qq: '738301754', role: '旋转竖屏阅读器、双指缩放' }
           ]
         }
       ]
     };
   },
   computed: {
-    btQualityLabel() {
-      if (this.btQuality < 0) return '未检测';
-      return 'Level ' + this.btQuality;
-    },
     developerUnlocked() {
       return !!this.adaptationConfigs.developerPageUnlocked || String(this.searchText || '').trim() === '喵！';
     },
@@ -871,39 +676,16 @@ export default {
       return this.getNetworkRouteLabel(this.adaptationConfigs.networkRouteMode);
     },
     visibleNavItems() {
-      if (this.developerUnlocked) return this.navItems;
-      return this.navItems.filter(it => it.id !== 1);
-    },
-    batteryPercent() {
-      if (typeof this.batteryLevel !== 'number') return '未知';
-      if (this.batteryLevel < 0) return '未知';
-      return String(Math.min(100, Math.max(0, Math.round(this.batteryLevel)))) + '%';
-    },
-    storageLine() {
-      const p = this.safePercent(this.storageInfo.percent);
-      return (this.storageInfo.used || '未知') + ' / ' + (this.storageInfo.total || '未知') + ' (' + p + '%)';
-    },
-    storageSubLine() {
-      const n = this.storageInfo.mountCount ? String(this.storageInfo.mountCount) : '0';
-      return '挂载点: ' + n + '，根目录剩余: ' + (this.storageInfo.rootFree || '未知');
-    },
-    memoryLine() {
-      const p = this.safePercent(this.memoryInfo.mem.percent);
-      return (this.memoryInfo.mem.used || '未知') + ' / ' + (this.memoryInfo.mem.total || '未知') + ' (' + p + '%)';
-    },
-    memorySubLine() {
-      const a = this.memoryInfo.mem.available || this.memoryInfo.mem.free;
-      return '可用: ' + (a || '未知');
-    },
-    swapLine() {
-      const p = this.safePercent(this.memoryInfo.swap.percent);
-      return (this.memoryInfo.swap.used || '未知') + ' / ' + (this.memoryInfo.swap.total || '未知') + ' (' + p + '%)';
-    },
-    swapSubLine() {
-      return '空闲: ' + (this.memoryInfo.swap.free || '未知');
+      return this.navItems;
     }
   },
   mounted() {
+    // 工具箱深链：navTo('tools_settings', { nav: N })（1=开发者选项 9=线路选择；
+    // 蓝牙/设备信息已做成工具箱独立标签页，不再走本页深链）
+    try {
+      var deepNav = parseInt(this.$page && this.$page.loadOptions && this.$page.loadOptions.nav, 10);
+      if (deepNav === 1 || deepNav === 9) this.activeNav = deepNav;
+    } catch (e) {}
     setTimeout(() => this.init(), 400);
   },
   onShow() {
@@ -938,6 +720,11 @@ export default {
           this.adbState = !!this.adaptationConfigs.adbSkipPassword;
           this.loadBtStartupQuality();
           this.loadSavedLogin(); // 加载已保存的登录状态
+
+          // 默认落在软件版本页时也要主动拉版本与更新日志（selectNav 只在点击时触发）
+          if (this.activeNav === 3 && this.updateStep === 'idle') {
+            this.checkUpdate();
+          }
 
           if (this.shell && this.shell.getSystemStatus) {
             this.bridgeReady = true;
@@ -1425,8 +1212,6 @@ export default {
         if (status) {
           this.audioDriver = { ready: !!status.audioReady, name: status.audioName || '未加载' };
           this.videoDriver = { ready: !!status.videoReady, name: status.videoName || '未加载' };
-          this.btQuality = typeof status.btQuality === 'number' ? status.btQuality : -1;
-          this.btProcess = this.btQuality >= 0 ? '运行中' : '未运行';
         }
       } catch (e) {
         this.log('状态读取失败', '#FF3B30');
@@ -1441,8 +1226,6 @@ export default {
         this.checkUpdate();
       } else if (i === 4) {
         this.loadDbList();
-      } else if (i === 8) {
-        this.refreshDeviceInfo();
       }
     },
 
@@ -1492,6 +1275,14 @@ export default {
         }
         if (configs && typeof configs === 'object') {
           this.adaptationConfigs = Object.assign({}, this.adaptationConfigs, configs);
+        }
+        // ★ v2.0.33 一次性迁移：双键截屏默认关闭——旧版默认 true，任何一次写其他
+        //   开关都会把整对象固化落盘，存量设备需归 false 重回"未开启"语义；
+        //   用户此后显式打开则 migrated 已置位，永不再动
+        if (!this.adaptationConfigs.dualkeyShotMigrated) {
+          this.adaptationConfigs.dualkeyShot = false;
+          this.adaptationConfigs.dualkeyShotMigrated = true;
+          try { this.Dbase.write('sys_adaptation_configs', this.adaptationConfigs); } catch(e) {}
         }
         let v = this.adaptationConfigs.desktopLyricOffsetSeconds;
         if (v === undefined || v === null || v === '') {
@@ -1547,6 +1338,19 @@ export default {
       } catch(e) {
         this._selectingDesktopBgImage = false;
       }
+    },
+
+    toggleDualkeyShot() {
+      this.adaptationConfigs.dualkeyShot = !this.adaptationConfigs.dualkeyShot;
+      if (this.Dbase) {
+        try { this.Dbase.write('sys_adaptation_configs', this.adaptationConfigs); } catch(e) {}
+      }
+      var on = !!this.adaptationConfigs.dualkeyShot;
+      try {
+        if (on) dualkeyStart(this.shell);
+        else dualkeyStop(this.shell);
+      } catch (e2) {}
+      this.log('双键截屏已' + (on ? '开启' : '关闭'), on ? '#34C759' : '#FF9500');
     },
 
     toggleAdaptationConfig(key, label) {
@@ -1647,14 +1451,6 @@ export default {
         }
         let level = parseInt(saved, 10);
         this.btStartupQuality = isNaN(level) || level < 0 ? null : level;
-      } catch(e) {}
-    },
-
-    saveBtStartupQuality(level) {
-      this.btStartupQuality = typeof level === 'number' && level >= 0 ? level : null;
-      if (!this.Dbase) return;
-      try {
-        this.Dbase.write('sys_bt_quality_startup', this.btStartupQuality);
       } catch(e) {}
     },
 
@@ -2029,149 +1825,6 @@ export default {
         .replace(/`/g, '\\`');
     },
 
-    setBtQuality(level) {
-      if (!this.bridgeReady || this.btBusy) return;
-      this.btBusy = true;
-      this.log(`请求注入 SBC Quality=${level} ...`, '#d0bcff');
-      this.shell.setBtQuality(level);
-      setTimeout(() => {
-        this.checkAll();
-        if (this.btQuality === level) {
-          this.saveBtStartupQuality(level);
-          this.rebuildSkipLoginSh();
-          this.log(`蓝牙已切换至 Quality=${level}`, '#34C759');
-        } else {
-          this.log('注入失败或服务未重启', '#FF3B30');
-        }
-        this.btBusy = false;
-      }, 1200);
-    },
-
-    safePercent(p) {
-      const n = typeof p === 'number' ? p : parseFloat(String(p));
-      if (isNaN(n)) return 0;
-      if (n < 0) return 0;
-      if (n > 100) return 100;
-      return Math.round(n);
-    },
-    getShellOutput(res) {
-      if (res === undefined || res === null) return '';
-      if (typeof res === 'string') return res;
-      if (typeof res === 'object') {
-        if (typeof res.output === 'string') return res.output;
-        if (typeof res.text === 'string') return res.text;
-        if (typeof res.body === 'string') return res.body;
-      }
-      return String(res);
-    },
-    execSafe(cmd) {
-      if (!this.shell || typeof this.shell.exec !== 'function') return '';
-      try {
-        const res = this.shell.exec(cmd);
-        return this.getShellOutput(res).trim();
-      } catch (e) {
-        return '';
-      }
-    },
-    async refreshDeviceInfo() {
-      if (this.deviceInfoRefreshing) return;
-      this.deviceInfoRefreshing = true;
-      this.deviceInfoLoading = true;
-      this.deviceInfoError = '';
-      try {
-        await this.loadDeviceInfo();
-      } catch (e) {
-        this.deviceInfoError = String(e && e.message ? e.message : e);
-      } finally {
-        this.deviceInfoLoading = false;
-        this.deviceInfoRefreshing = false;
-      }
-    },
-    parseRootFilesystem(mountLine) {
-      const trimmed = String(mountLine || '').trim();
-      if (!trimmed) return { type: '未知', mountOptions: '未知', readWrite: '未知' };
-      const parts = trimmed.split(/\s+/).filter(Boolean);
-      const type = parts[0] || '未知';
-      const mountOptions = parts[1] || '未知';
-      let readWrite = '未知';
-      if (mountOptions.indexOf('rw') >= 0) readWrite = '读写 (rw)';
-      else if (mountOptions.indexOf('ro') >= 0) readWrite = '只读 (ro)';
-      return { type, mountOptions, readWrite };
-    },
-    async loadDeviceInfo() {
-      if (!this.shell || typeof this.shell.exec !== 'function') throw new Error('Shell.exec 不可用');
-
-      this.deviceInfoLoadingStep = '(1/7) 获取设备标识';
-      const deviceIdOut = this.execSafe('sh -c "cat /etc/machine-id 2>/dev/null || cat /proc/sys/kernel/random/uuid 2>/dev/null"');
-      this.deviceId = deviceIdOut ? String(deviceIdOut).trim().substring(0, 32) : '';
-
-      this.deviceInfoLoadingStep = '(2/7) 获取网络地址';
-      const ipOut = this.execSafe('sh -c "ip addr show wlan0 2>/dev/null | awk \'/inet / {print $2}\' | head -n 1 | cut -d/ -f1"');
-      this.ipAddress = ipOut || this.execSafe('sh -c "ip -4 addr show 2>/dev/null | awk \'/inet / {print $2}\' | head -n 1 | cut -d/ -f1"');
-
-      const slotOut = this.execSafe('sh -c "cat /proc/cmdline 2>/dev/null | sed -n \\"s/.*slot_suffix=\\\\(\\\\S*\\\\).*/\\\\1/p\\""');
-      this.slotInfo = slotOut || '';
-
-      this.deviceInfoLoadingStep = '(3/7) 获取系统版本';
-      const modelOut = this.execSafe('uname -m');
-      const kernelOut = this.execSafe('uname -r');
-      const versionOut = this.execSafe('uname -s');
-      this.systemInfo = { model: modelOut || '', kernel: kernelOut || '', version: versionOut || '' };
-
-      this.deviceInfoLoadingStep = '(4/7) 获取根文件系统';
-      const rootFsOut = this.execSafe('sh -c "mount 2>/dev/null | awk \'$3==\\"/\\" {print $5, $6; exit}\'"');
-      this.rootFilesystem = this.parseRootFilesystem(rootFsOut);
-
-      this.deviceInfoLoadingStep = '(5/7) 获取存储状态';
-      try {
-        if (this.shell.getStorageInfo) {
-          const st = this.shell.getStorageInfo();
-          if (st && typeof st === 'object') this.storageInfo = st;
-        }
-      } catch (e) {}
-
-      this.deviceInfoLoadingStep = '(6/7) 获取内存状态';
-      try {
-        if (this.shell.getMemoryInfo) {
-          const mem = this.shell.getMemoryInfo();
-          if (mem && typeof mem === 'object') {
-            // 注意：C++ 返回的是 {total, used, free, percent}
-            this.memoryInfo.mem = Object.assign({}, this.memoryInfo.mem, mem);
-          }
-        }
-      } catch (e) {}
-
-      this.deviceInfoLoadingStep = '(7/7) 获取电池信息';
-      let level = -1;
-      let status = '';
-      try {
-        if (typeof this.shell.getBatteryInfoAsync === 'function') {
-          // 为防止 getBatteryInfoAsync 挂起，增加 3s 超时逻辑
-          const batteryPromise = this.shell.getBatteryInfoAsync();
-          const timeoutPromise = new Promise((resolve) => setTimeout(() => resolve({ level: -1, status: '超时' }), 3000));
-          const r = await Promise.race([batteryPromise, timeoutPromise]);
-          if (r && typeof r === 'object') {
-            if (typeof r.level === 'number') level = r.level;
-            if (typeof r.status === 'string') status = r.status;
-          }
-        }
-      } catch (e) {
-        console.error('getBatteryInfoAsync error:', e);
-      }
-      this.batteryLevel = level;
-      this.batteryStatus = status;
-
-      this.networkInterfaces = this.execSafe('sh -c "ip -4 addr show 2>/dev/null | head -n 120"');
-
-      this.deviceInfoTimestamp = Date.now();
-      this.deviceInfoLoadingStep = '';
-    },
-    formatTimestamp(ts) {
-      const t = typeof ts === 'number' ? ts : parseInt(String(ts), 10);
-      if (!t || isNaN(t)) return new Date().toLocaleString();
-      return new Date(t).toLocaleString();
-    },
-
     reloadDriver(type, title) {
       if (!this.bridgeReady) return;
       this.log(`执行 ${title} ...`, '#FF9500');
@@ -2244,7 +1897,7 @@ export default {
           this.log('开发者页面已永久解锁', '#34C759');
         }
         if (this.activeNav === 1 && !this.developerUnlocked) {
-          this.activeNav = 0;
+          this.activeNav = 3;
         }
       } else if (mode === 'loginId') {
         this.loginForm.id = String(input || '').replace(/[^0-9]/g, '').substring(0, 11);
@@ -2406,10 +2059,6 @@ export default {
 .log-time { font-size: 11px; color: #8e918f; font-family: monospace; width: 58px; }
 .log-dot { width: 5px; height: 5px; border-radius: 2.5px; margin-right: 9px; }
 .log-msg { font-size: 13px; flex: 1; lines: 1; text-overflow: ellipsis; }
-
-/* ===== 设备信息专属样式 ===== */
-.update-time { padding-top: 12px; align-items: center; }
-.update-time-text { font-size: 11px; color: #8e918f; opacity: 0.7; }
 
 /* ===== 软件更新 ===== */
 .update-header { align-items: center; }

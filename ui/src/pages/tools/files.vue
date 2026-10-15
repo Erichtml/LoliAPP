@@ -1,200 +1,189 @@
 <template>
   <div class="app">
-    <div class="panel-files">
-      <!-- 目录窗口竖栏 -->
-      <div class="dirbar">
-        <div class="dirbar-top">
-          <div class="dirbar-btn" @click="toggleMainTab"><text class="dirbar-btn-txt">{{ currentTab === 'search' ? '文件' : '搜索' }}</text></div>
-          <div class="dirbar-btn" @click="cloneActiveDirWindow"><text class="dirbar-btn-txt">新建窗口</text></div>
-          <div class="dirbar-btn" @click="closeActiveDirWindow"><text class="dirbar-btn-txt">关闭此页</text></div>
-        </div>
-        <scroller class="dirbar-list">
+    <!-- 顶栏：Win11 标签带（整条深色，页签贴下缘，激活页签上浮成内容色） -->
+    <div class="tabband">
+      <div class="tb-iconbtn" @click="toggleMainTab"><image class="tb-ic-lg" :src="currentTab === 'search' ? icn('folderTop') : icn('search')"></image></div>
+      <scroller class="tab-strip" scroll-direction="horizontal" show-scrollbar="false">
+        <div class="tab-strip-inner">
           <div v-for="w in dirWindows" :key="w.id"
-               :class="['dirbar-item', activeDirId === w.id ? 'dirbar-item-active' : '']"
+               :class="['tab', activeDirId === w.id ? 'tab-active' : '']"
                @click="switchDirWindow(w.id)">
-            <text :class="['dirbar-item-txt', activeDirId === w.id ? 'dirbar-item-txt-active' : '']">{{ getDirLabel(w.path) }}</text>
+            <image class="tab-ic" :src="activeDirId === w.id ? getTagIcon('folder') : icn('tabFolder')"></image>
+            <text :class="['tab-txt', activeDirId === w.id ? 'tab-txt-active' : '']">{{ getDirLabel(w.path) }}</text>
           </div>
-          <div style="height: 40px;"></div>
-        </scroller>
-      </div>
-
-      <!-- 左侧列表区 -->
-      <div v-show="currentTab === 'files'" class="file-list-area">
-        <div class="list-header">
-          <div class="path-box" @click="editCurrentPath">
-            <text class="path-txt">{{ currentPath }}</text>
-          </div>
-          <div class="nav-mini-btns">
-            <div class="mini-btn" @click="navRoot"><text class="mini-btn-txt">根目录</text></div>
-            <div class="mini-btn" @click="navUp"><text class="mini-btn-txt">上一级</text></div>
-          </div>
+          <div class="tb-iconbtn tab-add" @click="cloneActiveDirWindow"><image class="tb-ic-lg" :src="icn('plus')"></image></div>
         </div>
+      </scroller>
+      <div class="tb-iconbtn" @click="closeActiveDirWindow"><image class="tb-ic-lg" :src="icn('closeTab')"></image></div>
+    </div>
 
-        <scroller class="file-scroller">
-          <div v-for="(item, index) in fileList" :key="index"
-               :ref="'fileItem' + index"
-               :class="['file-item', selectedFile === item ? 'file-selected' : '']"
-               @click="onFileClick(item)">
-            <div :class="['type-tag', 'tag-' + item.type]">
-              <text class="tag-txt">{{ getTagText(item.type) }}</text>
-            </div>
-            <text :class="['file-name', selectedFile === item ? 'text-selected' : '']">{{ item.name }}</text>
-            <text class="file-size">{{ item.size }}</text>
-          </div>
-          <div style="height: 40px;"></div>
-        </scroller>
+    <!-- 文件页：路径行 + 全宽列表 + 底部操作坞 -->
+    <div v-show="currentTab === 'files'" class="files-page">
+      <div class="path-row">
+        <div :class="['nav-ic-btn', canNavBack ? '' : 'btn-disabled']" @click="navBack"><image class="nav-ic" :src="icn('back')"></image></div>
+        <div :class="['nav-ic-btn', canNavForward ? '' : 'btn-disabled']" @click="navForward"><image class="nav-ic" :src="icn('forward')"></image></div>
+        <div class="nav-ic-btn" @click="refreshList"><image class="nav-ic" :src="icn('refresh')"></image></div>
+        <div class="nav-ic-btn" @click="navUp"><image class="nav-ic" :src="icn('up')"></image></div>
+        <div class="path-box" @click="editCurrentPath">
+          <text class="path-txt">{{ currentPath }}</text>
+        </div>
+        <div class="nav-ic-btn" @click="navRoot"><image class="nav-ic" :src="icn('home')"></image></div>
+        <div class="sort-btn" @click="cycleSortMode"><image class="nav-ic" :src="icn('sort')"></image><text class="sort-btn-txt">{{ sortLabel }}</text></div>
+        <div :class="['nav-ic-btn', canPaste ? '' : 'btn-disabled']" @click="actionPaste"><image class="nav-ic" :src="icn('pasteBar')"></image></div>
       </div>
 
-      <!-- 右侧操作区 (整体可滚动，避免矮屏遮挡按钮；搜索页占满余宽时隐藏) -->
-      <div v-show="currentTab === 'files'" class="file-action-shell">
-        <scroller class="file-action-area" scroll-y="true">
-          <div class="file-action-inner">
-            <div v-if="selectedFile" class="action-content">
-              <text class="sel-info">已选: {{ selectedFile.name }}</text>
-              <text v-if="clipboard" class="clip-info">{{ clipboard.type === 'cut' ? '剪切' : '复制' }}: {{ clipboard.name }}</text>
+      <scroller class="file-scroller">
+        <div v-for="(item, index) in fileList" :key="index"
+             :ref="'fileItem' + index"
+             :class="['file-item', selectedFile === item ? 'file-selected' : '']"
+             @click="onFileClick(item); previewVisible = false">
+          <image class="tag-ic" :src="getTagIcon(item.type)"></image>
+          <text :class="['file-name', selectedFile === item ? 'text-selected' : '']">{{ item.name }}</text>
+          <text class="file-size">{{ item.size }}</text>
+        </div>
+        <div style="height: 20px;"></div>
+      </scroller>
 
-              <div v-if="canOpenFile(selectedFile)" class="big-btn primary" @click="handleOpenFile(selectedFile)">
-                <text class="big-btn-text">▶ {{ getActionText(selectedFile) }}</text>
-              </div>
-
-              <div v-if="canOpenWithReader(selectedFile)" class="big-btn secondary" style="margin-top: 8px;" @click="openWithReader(selectedFile)">
-                <text class="big-btn-text">用小说阅读器打开</text>
-              </div>
-
-              <div v-if="selectedFile.type !== 'folder' && !selectedFile.is_dir && isAmrFile(selectedFile.name)" class="big-btn" style="margin-top: 8px; background-color: #4f378b;" @click="installAmr(selectedFile)">
-                <text class="big-btn-text" style="color: #eaddff;">安装</text>
-              </div>
-
-              <image v-if="selectedFile.type !== 'folder' && !selectedFile.is_dir && isImageFile(selectedFile.name)" class="image-preview" :src="getImagePreviewUrl(selectedFile)" resize="contain"></image>
-
-              <div class="btn-grid" style="margin-top: 12px;">
-                <div class="square-btn" @click="actionRename"><text class="sq-text">重命名</text></div>
-                <div class="square-btn red-btn" @click="actionDelete"><text class="sq-text red-text">删除</text></div>
-              </div>
-
-              <div class="btn-grid" style="margin-top: 8px;">
-                <div class="square-btn" @click="actionCopy"><text class="sq-text">复制</text></div>
-                <div class="square-btn" @click="actionCut"><text class="sq-text">剪切</text></div>
-              </div>
+      <!-- 底部操作坞：选中=一排动作 pill（横滑），未选中=全局新建/粘贴 -->
+      <div v-if="selectedFile" class="dock">
+        <scroller class="dock-actions" scroll-direction="horizontal" show-scrollbar="false">
+          <div class="dock-actions-inner">
+            <div v-if="canOpenFile(selectedFile)" class="dock-btn dock-btn-primary" @click="handleOpenFile(selectedFile)">
+              <image class="dock-ic" :src="icn('play')"></image><text class="dock-btn-txt dock-btn-txt-dark">{{ getActionText(selectedFile) }}</text>
             </div>
-
-            <div v-else class="empty-tip">
-              <text class="tip-text">请在左侧选择文件</text>
+            <div v-if="canOpenWithReader(selectedFile)" class="dock-btn dock-btn-tonal" @click="openWithReader(selectedFile)">
+              <image class="dock-ic" :src="icn('book')"></image><text class="dock-btn-txt dock-btn-txt-light">阅读器</text>
             </div>
+            <div v-if="selectedFile.type !== 'folder' && !selectedFile.is_dir && isAmrFile(selectedFile.name)" class="dock-btn dock-btn-tonal" @click="installAmr(selectedFile)">
+              <image class="dock-ic" :src="icn('install')"></image><text class="dock-btn-txt dock-btn-txt-light">安装</text>
+            </div>
+            <div v-if="selectedFile.type !== 'folder' && !selectedFile.is_dir && isImageFile(selectedFile.name)" class="dock-btn dock-btn-tonal" @click="previewVisible = !previewVisible">
+              <image class="dock-ic" :src="icn('image')"></image><text class="dock-btn-txt dock-btn-txt-light">预览</text>
+            </div>
+            <div class="dock-btn" @click="actionRename"><image class="dock-ic" :src="icn('edit')"></image><text class="dock-btn-txt">重命名</text></div>
+            <div class="dock-btn" @click="actionCopy"><image class="dock-ic" :src="icn('copy')"></image><text class="dock-btn-txt">复制</text></div>
+            <div class="dock-btn" @click="actionCut"><image class="dock-ic" :src="icn('cut')"></image><text class="dock-btn-txt">剪切</text></div>
+            <div class="dock-btn dock-btn-red" @click="actionDelete"><image class="dock-ic" :src="icn('del')"></image><text class="dock-btn-txt red-text">删除</text></div>
+            <div class="dock-btn" @click="selectedFile = null"><image class="dock-ic" :src="icn('close')"></image><text class="dock-btn-txt">取消</text></div>
           </div>
         </scroller>
-        <div class="global-actions">
-          <div class="square-btn" @click="actionNewFile"><text class="sq-text">+ 文件</text></div>
-          <div class="square-btn" @click="actionNewDir"><text class="sq-text">+ 文件夹</text></div>
-          <div :class="['square-btn', canPaste ? '' : 'btn-disabled']" @click="actionPaste">
-            <text :class="['sq-text', canPaste ? '' : 'text-disabled']">粘贴</text>
+      </div>
+      <div v-else class="dock">
+        <div class="dock-actions-static">
+          <div class="dock-btn" @click="actionNewFile"><image class="dock-ic" :src="icn('filePlus')"></image><text class="dock-btn-txt">文件</text></div>
+          <div class="dock-btn" @click="actionNewDir"><image class="dock-ic" :src="icn('folderPlus')"></image><text class="dock-btn-txt">文件夹</text></div>
+          <div :class="['dock-btn', canPaste ? 'dock-btn-tonal' : 'btn-disabled']" @click="actionPaste">
+            <image class="dock-ic" :src="icn('paste')"></image><text :class="['dock-btn-txt', canPaste ? 'dock-btn-txt-light' : 'text-disabled']">粘贴</text>
           </div>
         </div>
       </div>
+    </div>
 
-      <!-- 搜索页 -->
-      <div v-show="currentTab === 'search'" class="panel-search">
-        <scroller class="search-page-scroller" scroll-y="true" scroll-direction="vertical" show-scrollbar="true">
-          <div class="search-page-content">
-            <div class="search-toolbar">
-              <div class="search-query-box" @click="editSearchQuery">
-                <text :class="['search-query-text', searchQuery ? 'search-query-active' : '']">{{ searchQuery || '输入文件名或路径关键词' }}</text>
-              </div>
-              <div :class="['mini-btn', searchBusy || !hasUsableIndex ? 'btn-disabled' : 'highlight-btn']" @click="runFileSearch">
-                <text :class="['mini-btn-txt', searchBusy || !hasUsableIndex ? 'text-disabled' : 'highlight-txt']">{{ searchBusy ? '搜索中' : '搜索' }}</text>
-              </div>
-            </div>
+    <!-- 图片预览浮层（点任意处关闭） -->
+    <div v-if="previewVisible && selectedFile && selectedFile.type !== 'folder' && !selectedFile.is_dir && isImageFile(selectedFile.name)" class="preview-mask" @click="previewVisible = false">
+      <image class="preview-img" :src="getImagePreviewUrl(selectedFile)" resize="contain"></image>
+    </div>
 
-            <div class="search-section-label"><text class="search-section-title">搜索范围</text></div>
-            <div class="search-segment-row">
-              <div v-for="scope in searchScopeOptions" :key="scope.id"
-                   :class="['search-segment', searchScope === scope.id ? 'search-segment-active' : '']"
-                   @click="selectSearchScope(scope.id)">
-                <text :class="['search-segment-text', searchScope === scope.id ? 'search-segment-text-active' : '']">{{ scope.label }}</text>
-              </div>
+    <!-- 搜索页（全宽，无竖栏） -->
+    <div v-show="currentTab === 'search'" class="panel-search">
+      <scroller class="search-page-scroller" scroll-y="true" scroll-direction="vertical" show-scrollbar="true">
+        <div class="search-page-content">
+          <div class="search-toolbar">
+            <div class="search-query-box" @click="editSearchQuery">
+              <text :class="['search-query-text', searchQuery ? 'search-query-active' : '']">{{ searchQuery || '输入文件名或路径关键词' }}</text>
             </div>
-            <div v-if="searchScope === 'custom'" class="search-custom-row">
-              <div class="search-custom-path" @click="editCustomSearchRoot">
-                <text class="search-custom-path-text">{{ customSearchRoot || '输入绝对路径' }}</text>
-              </div>
-            </div>
-
-            <div class="search-section-label search-section-label-tight"><text class="search-section-title">结果类型</text></div>
-            <div class="search-segment-row search-type-row">
-              <div v-for="filter in searchTypeOptions" :key="filter.id"
-                   :class="['search-segment', searchType === filter.id ? 'search-segment-active' : '']"
-                   @click="searchType = filter.id">
-                <text :class="['search-segment-text', searchType === filter.id ? 'search-segment-text-active' : '']">{{ filter.label }}</text>
-              </div>
-            </div>
-
-            <div class="search-section-label search-section-label-tight"><text class="search-section-title">大小筛选</text></div>
-            <div class="search-segment-row search-size-row">
-              <div v-for="filter in searchSizeOptions" :key="filter.id"
-                   :class="['search-segment', searchSizeMode === filter.id ? 'search-segment-active' : '']"
-                   @click="selectSearchSize(filter.id)">
-                <text :class="['search-segment-text', searchSizeMode === filter.id ? 'search-segment-text-active' : '']">{{ filter.label }}</text>
-              </div>
-            </div>
-            <div v-if="searchSizeMode === 'custom'" class="search-custom-row search-size-custom-row">
-              <div class="search-custom-path search-size-input" @click="editSearchMinSize">
-                <text class="search-custom-path-text">最小 {{ searchMinSizeText || '不限' }}</text>
-              </div>
-              <div class="search-custom-path search-size-input" @click="editSearchMaxSize">
-                <text class="search-custom-path-text">最大 {{ searchMaxSizeText || '不限' }}</text>
-              </div>
-            </div>
-
-            <div class="search-index-row">
-              <div class="search-index-copy">
-                <text class="search-index-title">{{ indexStatusLabel }}</text>
-                <text class="search-index-subtitle">{{ indexStatusDetail }}</text>
-              </div>
-              <div :class="['mini-btn', indexBusy ? 'btn-disabled' : 'highlight-btn']" @click="buildFileIndex">
-                <text :class="['mini-btn-txt', indexBusy ? 'text-disabled' : 'highlight-txt']">{{ indexBusy ? '建立中' : '建立索引' }}</text>
-              </div>
-            </div>
-
-            <div v-if="searchMessage" class="search-message-row"><text class="search-message-text">{{ searchMessage }}</text></div>
-
-            <div v-if="searchMultiSelectMode" class="search-bulk-row">
-              <div :class="['mini-btn', searchSelectableCount ? 'highlight-btn' : 'btn-disabled']" @click="toggleSearchSelectAll">
-                <text :class="['mini-btn-txt', searchSelectableCount ? 'highlight-txt' : 'text-disabled']">{{ allSearchResultsSelected ? '取消全选' : '全选文件' }}</text>
-              </div>
-              <text class="search-selected-count">已选 {{ selectedSearchPaths.length }} 项</text>
-              <div :class="['mini-btn', selectedSearchPaths.length ? 'search-uninstall-btn' : 'btn-disabled']" @click="openSearchUninstallModal">
-                <text :class="['mini-btn-txt', selectedSearchPaths.length ? 'search-uninstall-txt' : 'text-disabled']">卸载所选</text>
-              </div>
-              <div class="mini-btn" @click="exitSearchMultiSelectMode"><text class="mini-btn-txt">退出多选</text></div>
-            </div>
-
-            <div class="search-results-list">
-              <div v-for="(item, index) in searchResults" :key="item.path || index"
-                   :class="['search-result-row', isSearchResultSelected(item) ? 'search-result-selected' : '']"
-                   @click="onSearchResultClick(item)"
-                   @touchstart="startSearchLongPress(item, $event)"
-                   @touchmove="handleSearchLongPressMove"
-                   @touchend="finishSearchLongPress"
-                   @touchcancel="cancelSearchLongPress">
-                <div v-if="searchMultiSelectMode && !item.isDir" class="search-select-box" @click.stop="toggleSearchResultSelection(item)">
-                  <text :class="['search-select-text', isSearchResultSelected(item) ? 'search-select-active' : '']">{{ isSearchResultSelected(item) ? '✓' : '○' }}</text>
-                </div>
-                <div :class="['type-tag', item.isDir ? 'tag-folder' : 'tag-file']">
-                  <text class="tag-txt">{{ item.isDir ? '目录' : '文件' }}</text>
-                </div>
-                <div class="search-result-copy">
-                  <text class="search-result-name">{{ item.name }}</text>
-                  <text class="search-result-path">{{ item.parentPath }}</text>
-                </div>
-                <text class="file-size search-result-size">{{ item.size }}</text>
-              </div>
-              <div v-if="!searchBusy && searchQuery && hasUsableIndex && searchResults.length === 0" class="search-empty-row">
-                <text class="search-empty-text">未找到匹配项</text>
-              </div>
+            <div :class="['mini-btn', searchBusy || !hasUsableIndex ? 'btn-disabled' : 'highlight-btn']" @click="runFileSearch">
+              <text :class="['mini-btn-txt', searchBusy || !hasUsableIndex ? 'text-disabled' : 'highlight-txt']">{{ searchBusy ? '搜索中' : '搜索' }}</text>
             </div>
           </div>
-        </scroller>
-      </div>
+
+          <div class="search-section-label"><text class="search-section-title">搜索范围</text></div>
+          <div class="search-segment-row">
+            <div v-for="scope in searchScopeOptions" :key="scope.id"
+                 :class="['search-segment', searchScope === scope.id ? 'search-segment-active' : '']"
+                 @click="selectSearchScope(scope.id)">
+              <text :class="['search-segment-text', searchScope === scope.id ? 'search-segment-text-active' : '']">{{ scope.label }}</text>
+            </div>
+          </div>
+          <div v-if="searchScope === 'custom'" class="search-custom-row">
+            <div class="search-custom-path" @click="editCustomSearchRoot">
+              <text class="search-custom-path-text">{{ customSearchRoot || '输入绝对路径' }}</text>
+            </div>
+          </div>
+
+          <div class="search-section-label search-section-label-tight"><text class="search-section-title">结果类型</text></div>
+          <div class="search-segment-row search-type-row">
+            <div v-for="filter in searchTypeOptions" :key="filter.id"
+                 :class="['search-segment', searchType === filter.id ? 'search-segment-active' : '']"
+                 @click="searchType = filter.id">
+              <text :class="['search-segment-text', searchType === filter.id ? 'search-segment-text-active' : '']">{{ filter.label }}</text>
+            </div>
+          </div>
+
+          <div class="search-section-label search-section-label-tight"><text class="search-section-title">大小筛选</text></div>
+          <div class="search-segment-row search-size-row">
+            <div v-for="filter in searchSizeOptions" :key="filter.id"
+                 :class="['search-segment', searchSizeMode === filter.id ? 'search-segment-active' : '']"
+                 @click="selectSearchSize(filter.id)">
+              <text :class="['search-segment-text', searchSizeMode === filter.id ? 'search-segment-text-active' : '']">{{ filter.label }}</text>
+            </div>
+          </div>
+          <div v-if="searchSizeMode === 'custom'" class="search-custom-row search-size-custom-row">
+            <div class="search-custom-path search-size-input" @click="editSearchMinSize">
+              <text class="search-custom-path-text">最小 {{ searchMinSizeText || '不限' }}</text>
+            </div>
+            <div class="search-custom-path search-size-input" @click="editSearchMaxSize">
+              <text class="search-custom-path-text">最大 {{ searchMaxSizeText || '不限' }}</text>
+            </div>
+          </div>
+
+          <div class="search-index-row">
+            <div class="search-index-copy">
+              <text class="search-index-title">{{ indexStatusLabel }}</text>
+              <text class="search-index-subtitle">{{ indexStatusDetail }}</text>
+            </div>
+            <div :class="['mini-btn', indexBusy ? 'btn-disabled' : 'highlight-btn']" @click="buildFileIndex">
+              <text :class="['mini-btn-txt', indexBusy ? 'text-disabled' : 'highlight-txt']">{{ indexBusy ? '建立中' : '建立索引' }}</text>
+            </div>
+          </div>
+
+          <div v-if="searchMessage" class="search-message-row"><text class="search-message-text">{{ searchMessage }}</text></div>
+
+          <div v-if="searchMultiSelectMode" class="search-bulk-row">
+            <div :class="['mini-btn', searchSelectableCount ? 'highlight-btn' : 'btn-disabled']" @click="toggleSearchSelectAll">
+              <text :class="['mini-btn-txt', searchSelectableCount ? 'highlight-txt' : 'text-disabled']">{{ allSearchResultsSelected ? '取消全选' : '全选文件' }}</text>
+            </div>
+            <text class="search-selected-count">已选 {{ selectedSearchPaths.length }} 项</text>
+            <div :class="['mini-btn', selectedSearchPaths.length ? 'search-uninstall-btn' : 'btn-disabled']" @click="openSearchUninstallModal">
+              <text :class="['mini-btn-txt', selectedSearchPaths.length ? 'search-uninstall-txt' : 'text-disabled']">卸载所选</text>
+            </div>
+            <div class="mini-btn" @click="exitSearchMultiSelectMode"><text class="mini-btn-txt">退出多选</text></div>
+          </div>
+
+          <div class="search-results-list">
+            <div v-for="(item, index) in searchResults" :key="item.path || index"
+                 :class="['search-result-row', isSearchResultSelected(item) ? 'search-result-selected' : '']"
+                 @click="onSearchResultClick(item)"
+                 @touchstart="startSearchLongPress(item, $event)"
+                 @touchmove="handleSearchLongPressMove"
+                 @touchend="finishSearchLongPress"
+                 @touchcancel="cancelSearchLongPress">
+              <div v-if="searchMultiSelectMode && !item.isDir" class="search-select-box" @click.stop="toggleSearchResultSelection(item)">
+                <text :class="['search-select-text', isSearchResultSelected(item) ? 'search-select-active' : '']">{{ isSearchResultSelected(item) ? '✓' : '○' }}</text>
+              </div>
+              <image class="tag-ic" :src="getTagIcon(item.isDir ? 'folder' : 'file')"></image>
+              <div class="search-result-copy">
+                <text class="search-result-name">{{ item.name }}</text>
+                <text class="search-result-path">{{ item.parentPath }}</text>
+              </div>
+              <text class="file-size search-result-size">{{ item.size }}</text>
+            </div>
+            <div v-if="!searchBusy && searchQuery && hasUsableIndex && searchResults.length === 0" class="search-empty-row">
+              <text class="search-empty-text">未找到匹配项</text>
+            </div>
+          </div>
+        </div>
+      </scroller>
     </div>
 
     <div v-if="showDeleteModal" class="confirm-mask">
@@ -247,6 +236,10 @@ export default {
       currentPath: '/userdisk/data',
       initialPath: '',
       selectedFile: null,
+      previewVisible: false,
+      navSeq: 0,
+      sortMode: 'name',
+      sortAsc: true,
       currentTab: 'files',
 
       searchQuery: '',
@@ -293,6 +286,17 @@ export default {
   },
   computed: {
     canPaste() { return !!(this.clipboard && this.clipboard.path && this.clipboard.name); },
+    canNavBack() {
+      this.navSeq;
+      const w = this.dirWindows.find(x => x.id === this.activeDirId);
+      return !!(w && Array.isArray(w.hist) && w.hi > 0);
+    },
+    canNavForward() {
+      this.navSeq;
+      const w = this.dirWindows.find(x => x.id === this.activeDirId);
+      return !!(w && Array.isArray(w.hist) && w.hi < w.hist.length - 1);
+    },
+    sortLabel() { return this.sortMode === 'type' ? '类型' : (this.sortAsc ? '名称↑' : '名称↓'); },
     searchScopeOptions() {
       return [
         { id: 'current', label: '当前目录' },
@@ -410,6 +414,7 @@ export default {
           if (this.filesBridge) {
             // 修复核心：初始化时加载上次保存的路径！
             this.loadLastPath();
+            this.loadSortPrefs();
             if (this.initialPath) this.currentPath = this.initialPath;
             this.initDirWindows();
             if (this.initialPath) {
@@ -470,7 +475,7 @@ export default {
 
       if (!Array.isArray(windows) || windows.length === 0) {
         const id = String(Date.now());
-        this.dirWindows = [{ id, path: initialPath }];
+        this.dirWindows = [{ id, path: initialPath, hist: [initialPath], hi: 0 }];
         this.activeDirId = id;
         this.currentPath = initialPath;
         this.saveDirWindows();
@@ -479,11 +484,18 @@ export default {
 
       const normalized = windows
         .filter(w => w && typeof w === 'object' && w.path)
-        .map(w => ({ id: String(w.id || Date.now() + Math.random()), path: this.normalizePath(w.path) }));
+        .map(w => {
+          const path = this.normalizePath(w.path);
+          // 恢复历史栈（旧存档没有 hist 字段，以当前路径为栈底）
+          const hist = Array.isArray(w.hist) && w.hist.length ? w.hist.map(p => this.normalizePath(p)) : [path];
+          let hi = Number(w.hi);
+          if (!Number.isFinite(hi) || hi < 0 || hi >= hist.length) hi = hist.length - 1;
+          return { id: String(w.id || Date.now() + Math.random()), path, hist, hi };
+        });
 
       if (normalized.length === 0) {
         const id = String(Date.now());
-        this.dirWindows = [{ id, path: initialPath }];
+        this.dirWindows = [{ id, path: initialPath, hist: [initialPath], hi: 0 }];
         this.activeDirId = id;
         this.currentPath = initialPath;
         this.saveDirWindows();
@@ -520,7 +532,7 @@ export default {
     cloneActiveDirWindow() {
       const path = this.normalizePath(this.currentPath);
       const id = String(Date.now() + Math.floor(Math.random() * 10000));
-      this.dirWindows.push({ id, path });
+      this.dirWindows.push({ id, path, hist: [path], hi: 0 });
       this.activeDirId = id;
       this.currentPath = path;
       this.selectedFile = null;
@@ -530,8 +542,10 @@ export default {
     editCurrentPath() {
       this.openKeyboardAsync(this.currentPath, (p) => {
         const path = this.normalizePath(p);
+        if (path === this.normalizePath(this.currentPath)) return;
         this.currentPath = path;
         this.selectedFile = null;
+        this.navPush(path);
         this.refreshFiles();
       });
     },
@@ -552,7 +566,7 @@ export default {
       if (!this.filesBridge || !this.filesBridge.listFiles) return;
       try {
         const list = this.filesBridge.listFiles(this.currentPath);
-        this.fileList = list || [];
+        this.fileList = this.sortFileList(list);
         this.selectedFile = null;
         this.saveLastPath(); // 每次刷新目录时保存
         this.syncActiveDirPath();
@@ -592,12 +606,100 @@ export default {
       else setTimeout(run, 50);
     },
 
-    navRoot() { this.currentPath = "/"; this.refreshFiles(); },
+    // —— 前进/后退历史（每个目录窗口一条栈，存进 dirWindows 随存档持久化） ——
+    navPush(path) {
+      const w = this.dirWindows.find(x => x.id === this.activeDirId);
+      if (!w) return;
+      const p = this.normalizePath(path);
+      if (!Array.isArray(w.hist) || !w.hist.length) { w.hist = [p]; w.hi = 0; }
+      if (w.hist[w.hi] === p) return;
+      w.hist = w.hist.slice(0, (w.hi || 0) + 1);
+      w.hist.push(p);
+      if (w.hist.length > 100) w.hist.shift();
+      w.hi = w.hist.length - 1;
+      this.navSeq += 1;
+      this.saveDirWindows();
+    },
+    navBack() {
+      const w = this.dirWindows.find(x => x.id === this.activeDirId);
+      if (!w || !Array.isArray(w.hist) || w.hi <= 0) return;
+      w.hi -= 1;
+      this.currentPath = w.hist[w.hi];
+      this.selectedFile = null;
+      this.navSeq += 1;
+      this.saveDirWindows();
+      this.refreshFiles();
+    },
+    navForward() {
+      const w = this.dirWindows.find(x => x.id === this.activeDirId);
+      if (!w || !Array.isArray(w.hist) || w.hi >= w.hist.length - 1) return;
+      w.hi += 1;
+      this.currentPath = w.hist[w.hi];
+      this.selectedFile = null;
+      this.navSeq += 1;
+      this.saveDirWindows();
+      this.refreshFiles();
+    },
+    refreshList() { this.refreshFiles(); },
+
+    // —— 排序：目录恒在前，名称（中文拼音序+数字感知）/类型两档，循环切换 ——
+    cycleSortMode() {
+      if (this.sortMode === 'name' && this.sortAsc) { this.sortAsc = false; }
+      else if (this.sortMode === 'name') { this.sortMode = 'type'; this.sortAsc = true; }
+      else { this.sortMode = 'name'; this.sortAsc = true; }
+      this.saveSortPrefs();
+      this.refreshFiles();
+    },
+    saveSortPrefs() {
+      if (!this.Dbase) return;
+      try { this.Dbase.write('files_sort_mode_v1', this.sortMode); } catch(e) {}
+      try { this.Dbase.write('files_sort_asc_v1', this.sortAsc); } catch(e) {}
+    },
+    loadSortPrefs() {
+      if (!this.Dbase) return;
+      try {
+        const m = this.Dbase.read('files_sort_mode_v1');
+        if (m === 'name' || m === 'type') this.sortMode = m;
+      } catch(e) {}
+      try {
+        const a = this.Dbase.read('files_sort_asc_v1');
+        if (a === true || a === false) this.sortAsc = a;
+      } catch(e) {}
+    },
+    sortFileList(list) {
+      const arr = (list || []).slice();
+      const isDir = (x) => x && (x.type === 'folder' || x.is_dir);
+      const nameKey = (x) => String((x && x.name) || '');
+      const cmpName = (a, b) => {
+        try { return nameKey(a).localeCompare(nameKey(b), 'zh', { numeric: true }); }
+        catch(e) { return nameKey(a) < nameKey(b) ? -1 : (nameKey(a) > nameKey(b) ? 1 : 0); }
+      };
+      const typeRank = (x) => {
+        const t = (x && x.type) || 'file';
+        const rank = { text: 0, img: 1, video: 2, arm: 3, file: 4 };
+        return rank[t] !== undefined ? rank[t] : 4;
+      };
+      arr.sort((a, b) => {
+        const da = isDir(a) ? 0 : 1, db = isDir(b) ? 0 : 1;
+        if (da !== db) return da - db;
+        if (da === 0) return cmpName(a, b); // 目录恒按名称
+        if (this.sortMode === 'type') {
+          const ta = typeRank(a), tb = typeRank(b);
+          if (ta !== tb) return ta - tb;
+          return cmpName(a, b);
+        }
+        return this.sortAsc ? cmpName(a, b) : cmpName(b, a);
+      });
+      return arr;
+    },
+
+    navRoot() { this.currentPath = "/"; this.navPush('/'); this.refreshFiles(); },
     navUp() {
       if (this.currentPath === '/') return;
       const parts = this.currentPath.split('/');
       parts.pop();
       this.currentPath = parts.join('/') || '/';
+      this.navPush(this.currentPath);
       this.refreshFiles();
     },
     
@@ -721,6 +823,7 @@ export default {
     onFileClick(file) { this.selectedFile = file; },
     enterDir(name) {
       this.currentPath = (this.currentPath === '/' ? '' : this.currentPath) + '/' + name;
+      this.navPush(this.currentPath);
       this.refreshFiles();
     },
 
@@ -1196,7 +1299,7 @@ export default {
       }
       if (activeIndex < 0) {
         const id = String(Date.now());
-        this.dirWindows = [{ id, path: targetPath }];
+        this.dirWindows = [{ id, path: targetPath, hist: [targetPath], hi: 0 }];
         this.activeDirId = id;
       } else {
         this.dirWindows[activeIndex].path = targetPath;
@@ -1204,11 +1307,54 @@ export default {
 
       this.currentPath = targetPath;
       this.currentTab = 'files';
+      this.navPush(targetPath);
       this.refreshFiles(targetName);
     },
     getTagText(type) {
       const map = { 'folder':'目录', 'text':'文档', 'img':'图片', 'video':'视频', 'arm':'应用', 'file':'文件' };
       return map[type] || '文件';
+    },
+    // 操作图标（SVG 手绘 → rsvg-convert 96px PNG，res/imgs/files_ic_*）
+    icn(name) {
+      const map = {
+        search: require('./src/res/imgs/files_ic2_search.png'),
+        folderTop: require('./src/res/imgs/files_ic2_folder_top.png'),
+        close: require('./src/res/imgs/files_ic2_close.png'),
+        up: require('./src/res/imgs/files_ic2_up.png'),
+        home: require('./src/res/imgs/files_ic2_home.png'),
+        play: require('./src/res/imgs/files_ic2_play.png'),
+        book: require('./src/res/imgs/files_ic2_book.png'),
+        install: require('./src/res/imgs/files_ic2_install.png'),
+        image: require('./src/res/imgs/files_ic2_image.png'),
+        edit: require('./src/res/imgs/files_ic2_edit.png'),
+        copy: require('./src/res/imgs/files_ic2_copy.png'),
+        cut: require('./src/res/imgs/files_ic2_cut.png'),
+        del: require('./src/res/imgs/files_ic2_del.png'),
+        filePlus: require('./src/res/imgs/files_ic2_file_plus.png'),
+        folderPlus: require('./src/res/imgs/files_ic2_folder_plus.png'),
+        paste: require('./src/res/imgs/files_ic2_paste.png'),
+        pasteBar: require('./src/res/imgs/files_ic2_paste_bar.png'),
+        plus: require('./src/res/imgs/files_ic2_plus.png'),
+        tabFolder: require('./src/res/imgs/files_ic2_tab_folder.png'),
+        closeTab: require('./src/res/imgs/files_ic2_close.png'),
+        back: require('./src/res/imgs/files_ic2_back.png'),
+        forward: require('./src/res/imgs/files_ic2_forward.png'),
+        refresh: require('./src/res/imgs/files_ic2_refresh.png'),
+        sort: require('./src/res/imgs/files_ic2_sort.png'),
+      };
+      return map[name] || '';
+    },
+    // 类型标签图标（无底色，彩色线条直接上深色面）
+    getTagIcon(type) {
+      const map = {
+        folder: require('./src/res/imgs/files_ic2_tag_folder.png'),
+        text: require('./src/res/imgs/files_ic2_tag_doc.png'),
+        img: require('./src/res/imgs/files_ic2_tag_img.png'),
+        video: require('./src/res/imgs/files_ic2_tag_video.png'),
+        arm: require('./src/res/imgs/files_ic2_tag_arm.png'),
+        file: require('./src/res/imgs/files_ic2_tag_file.png'),
+      };
+      return map[type] || map.file;
     },
     getActionText(file) {
       return file && (file.type === 'folder' || file.is_dir) ? '进入目录' : '打开文件';
@@ -1218,358 +1364,388 @@ export default {
 </script>
 
 <style scoped lang="less">
-/* ================= 全局 & 布局 ================= */
+/* ============ Android 16 / Material 3 Expressive 深色 · 超宽矮屏（966×260）单栏布局 ============
+   布局：顶栏(模式+页签横条+窗口操作) / 路径行 / 全宽列表 / 底部操作坞——砍掉左竖栏与右侧栏，宽度全给列表
+   surface 色阶: #101013(底) #16161a(坞) #1e1e22(卡) #232327(高) #2a2a2e(弹窗)
+   primary #a9c7e8 / on-primary #16293d / secondary-container #38414c on #d9e2ec（选中=tonal 填充）
+   outline-variant #4a4d52 / on-surface #e4e2e6 / variant #bfc1c6 / #9a9aa0
+   error #7a2822 / on #f5d5d2 / 文字 #f2a9a3
+   注意: :active 只改背景色，全页零 transition（伪类回滚+过渡=卡透明事故教训） */
+
 .app {
-  width: 100%; 
+  width: 100%;
   height: 100%;
-  background-color: #080a0c;
+  background-color: #101013;
   overflow: hidden;
 }
 
-/* --- TAB 2: 本地文件 --- */
-.panel-files {
+/* —— 顶栏：Win11 标签带（整条深色，页签贴下缘，激活页签上浮成内容色） —— */
+.tabband {
   flex-direction: row;
-  height: 100%;
-  overflow: hidden;
+  align-items: center;
+  height: 42px;
+  background-color: #16161a;
+  padding-left: 8px;
+  padding-right: 8px;
 }
-.dirbar {
-  width: 96px;
-  background-color: #101114;
-  border-right-width: 1px;
-  border-right-color: rgba(255,255,255,0.03);
-  padding-top: 12px;
-  padding-bottom: 12px;
-}
-.dirbar-top { align-items: center; }
-.dirbar-btn {
-  width: 76px;
-  min-height: 34px;
-  background-color: #232428;
-  border-radius: 14px;
+.tb-iconbtn {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
   justify-content: center;
   align-items: center;
-  margin-bottom: 8px;
-  padding-left: 4px;
-  padding-right: 4px;
 }
-.dirbar-btn:active { background-color: #2e2f33; }
-.dirbar-btn-txt { color: #e3e3e3; font-size: 11px; font-weight: bold; lines: 1; text-align: center; }
-.dirbar-list { flex: 1; }
-.dirbar-item {
-  width: 76px;
-  min-height: 44px;
-  border-radius: 16px;
+.tb-iconbtn:active { background-color: #2a2a2e; }
+.tb-ic-lg { width: 17px; height: 17px; }
+.tab-add { margin-left: 4px; }
+
+/* 页签：激活=内容色上浮+上圆角，非激活=透明 */
+.tab-strip { flex: 1; height: 42px; margin-left: 8px; }
+.tab-strip-inner { flex-direction: row; align-items: center; }
+.tab {
+  flex-direction: row;
+  align-items: center;
+  height: 36px;
+  padding-left: 12px;
+  padding-right: 14px;
+  margin-right: 4px;
+  margin-top: 6px;
+  border-top-left-radius: 8px;
+  border-top-right-radius: 8px;
+  background-color: transparent;
+}
+.tab:active { background-color: #232327; }
+.tab-active { background-color: #101013; }
+.tab-ic { width: 14px; height: 14px; margin-right: 6px; }
+.tab-txt { color: #9a9aa0; font-size: 12px; lines: 1; }
+.tab-txt-active { color: #e4e2e6; font-weight: bold; }
+
+/* —— 文件页主体 —— */
+.files-page { flex: 1; }
+
+/* 路径行：左 前进/后退/刷新/上级 图标钮 + 小圆角地址栏 + 右 根目录/排序/粘贴 */
+.path-row {
+  flex-direction: row;
+  align-items: center;
+  height: 32px;
+  margin-top: 6px;
+  padding-left: 10px;
+  padding-right: 10px;
+}
+.nav-ic-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
   justify-content: center;
   align-items: center;
-  margin-left: 10px;
-  margin-bottom: 8px;
-  padding-left: 4px;
-  padding-right: 4px;
-  background-color: #232428;
-  border-width: 1px;
-  border-color: transparent;
+  margin-right: 6px;
 }
-.dirbar-item:active { background-color: #2e2f33; }
-.dirbar-item-active { border-color: rgba(208,188,255,0.5); background-color: rgba(79,55,139,0.45); }
-.dirbar-item-txt { color: #8e918f; font-size: 10px; font-weight: bold; lines: 1; text-overflow: ellipsis; text-align: center; }
-.dirbar-item-txt-active { color: #d0bcff; }
-
-.file-list-area { 
-  flex: 2.2;
-  border-right-width: 1px; 
-  border-right-color: rgba(255,255,255,0.03); 
-  padding: 12px; 
-}
-.list-header { flex-direction: row; align-items: center; margin-bottom: 12px; }
-.path-box { 
-  flex: 1; 
-  background-color: #232428; 
-  padding: 6px 10px; 
-  border-radius: 12px; 
-  margin-right: 10px; 
-}
-.path-txt { color: #e3e3e3; font-size: 11px; lines: 1; text-overflow: ellipsis; font-family: monospace; }
-
-/* 小导航按钮 */
-.nav-mini-btns { flex-direction: row; }
-.mini-btn { 
-  background-color: #232428; 
-  padding: 6px 12px; 
-  border-radius: 12px; 
-  margin-left: 6px; 
-  justify-content: center; 
-}
-.mini-btn:active { background-color: #2e2f33; }
-.mini-btn-txt { color: #8e918f; font-size: 11px; font-weight: bold; }
-.highlight-btn { background-color: #4f378b; }
-.highlight-txt { color: #eaddff; }
-
-/* 列表项 */
-.file-item { 
-  flex-direction: row; 
-  align-items: center; 
-  padding: 8px 10px; 
-  border-radius: 12px; 
-  margin-bottom: 2px; 
-  /* 修复2：默认加上透明边框，防止选中时高度发生跳动 */
-  border-width: 1px;
-  border-color: transparent;
-}
-.file-item:active { background-color: #232428; }
-.file-selected { 
-  background-color: rgba(79,55,139,0.3); 
-  /* 修复2：只改变颜色，不改变宽度 */
-  border-color: rgba(208,188,255,0.35); 
-}
-
-/* 文件图标高对比度 */
-.type-tag { width: 36px; padding: 3px 0; border-radius: 4px; margin-right: 10px; align-items: center; }
-.tag-txt { font-size: 10px; font-weight: bold; color: #FFFFFF; }
-
-.tag-folder { background-color: #FF9F0A; } 
-.tag-text { background-color: #4f378b; }   
-.tag-img { background-color: #32ADE6; }    
-.tag-video { background-color: #FF375F; }  
-.tag-file { background-color: #8e918f; }   
-
-.file-name { color: #e3e3e3; font-size: 12px; flex: 1; lines: 1; text-overflow: ellipsis; }
-.text-selected { color: #d0bcff; font-weight: bold; }
-.file-size { color: #8e918f; font-size: 10px; width: 60px; text-align: right; font-family: monospace; }
-
-/* 右侧操作区 (紧凑型) */
-.file-action-shell {
-  width: 228px;
-  height: 100%;
-  background-color: #101114;
-  overflow: hidden;
-  flex-direction: column;
-}
-.file-action-area {
+.nav-ic-btn:active { background-color: #232327; }
+.nav-ic { width: 16px; height: 16px; }
+.path-box {
   flex: 1;
+  height: 32px;
+  background-color: #232327;
+  border-radius: 8px;
+  justify-content: center;
+  padding-left: 12px;
+  padding-right: 12px;
+  margin-right: 6px;
 }
-.file-action-inner {
-  padding: 16px;
-  padding-bottom: 12px;
-}
-.action-content { padding-bottom: 8px; }
-.sel-info { 
-  color: #d0bcff; 
-  font-size: 12px; 
-  margin-bottom: 12px; 
-  font-weight: bold; 
-  lines: 2; 
-  text-overflow: ellipsis; 
-}
-.clip-info {
-  color: #8e918f;
-  font-size: 10px;
-  margin-bottom: 10px;
-  lines: 1;
-  text-overflow: ellipsis;
-  font-family: monospace;
-}
-
-.btn-grid { flex-direction: row; justify-content: space-between; }
-.square-btn { 
-  flex: 1; 
-  height: 36px; 
-  background-color: #232428; 
-  border-radius: 16px; 
+.path-txt { color: #e4e2e6; font-size: 12px; lines: 1; text-overflow: ellipsis; font-family: monospace; }
+.sort-btn {
+  flex-direction: row;
+  height: 28px;
+  border-radius: 8px;
   border-width: 1px;
-  border-color: rgba(255,255,255,0.06);
-  justify-content: center; 
-  align-items: center; 
-  margin: 0 4px; 
+  border-color: #4a4d52;
+  justify-content: center;
+  align-items: center;
+  padding-left: 10px;
+  padding-right: 10px;
+  margin-right: 6px;
 }
-.square-btn:active { background-color: #2e2f33; }
-.sq-text { color: #e3e3e3; font-size: 11px; font-weight: bold; }
-.red-btn { background-color: rgba(122,15,28,0.45); }
-.red-text { color: #ffd6db; }
-.btn-disabled { opacity: 0.35; }
-.text-disabled { color: #6e7276; }
+.sort-btn:active { background-color: #232327; }
+.sort-btn-txt { color: #a9c7e8; font-size: 11px; font-weight: bold; margin-left: 4px; }
 
-/* 操作按钮高对比度 */
-.big-btn { height: 40px; border-radius: 20px; justify-content: center; align-items: center; }
-.big-btn-text { color: #eaddff; font-size: 12px; font-weight: bold; }
-.primary { background-color: #4f378b; } 
-.secondary { background-color: #232428; } 
-
-.image-preview {
-  width: 228px;
-  height: 228px;
-  margin-top: 12px;
+/* 小按钮 = M3 outlined pill */
+.mini-btn {
+  flex-direction: row;
+  height: 32px;
+  background-color: transparent;
+  padding-left: 14px;
+  padding-right: 14px;
   border-radius: 16px;
-  background-color: #232428;
+  margin-left: 8px;
+  justify-content: center;
+  align-items: center;
+  border-width: 1px;
+  border-color: #4a4d52;
+}
+.mini-btn:active { background-color: #232327; }
+.mini-btn-txt { color: #a9c7e8; font-size: 12px; font-weight: bold; }
+/* 强调按钮 = M3 filled */
+.highlight-btn { background-color: #a9c7e8; border-color: transparent; }
+.highlight-btn:active { background-color: #d9e2ec; }
+.highlight-txt { color: #16293d; }
+
+/* —— 全宽列表：行高 30px —— */
+.file-scroller { flex: 1; margin-top: 6px; padding-left: 10px; padding-right: 10px; }
+.file-item {
+  flex-direction: row;
+  align-items: center;
+  height: 30px;
+  padding-left: 10px;
+  padding-right: 14px;
+  border-radius: 10px;
+  margin-bottom: 2px;
+}
+.file-item:active { background-color: #1e1e22; }
+.file-selected { background-color: #38414c; }
+
+/* 类型图标 = 彩色线条，无底（直接上深色面） */
+.tag-ic { width: 18px; height: 18px; margin-right: 10px; }
+
+.file-name { color: #e4e2e6; font-size: 13px; flex: 1; lines: 1; text-overflow: ellipsis; }
+.text-selected { color: #d9e2ec; font-weight: bold; }
+.file-size { color: #9a9aa0; font-size: 11px; width: 70px; text-align: right; font-family: monospace; }
+
+/* —— 底部操作坞：高 50px，选中名 + 一排动作 pill（横滑） —— */
+.dock {
+  flex-direction: row;
+  align-items: center;
+  height: 50px;
+  background-color: #16161a;
+  padding-left: 12px;
+  padding-right: 10px;
+}
+.dock-actions { flex: 1; height: 32px; }
+.dock-actions-inner { flex-direction: row; align-items: center; }
+.dock-actions-static { flex-direction: row; align-items: center; }
+.dock-btn {
+  flex-direction: row;
+  height: 32px;
+  border-radius: 16px;
+  border-width: 1px;
+  border-color: #4a4d52;
+  background-color: transparent;
+  justify-content: center;
+  align-items: center;
+  padding-left: 14px;
+  padding-right: 14px;
+  margin-right: 8px;
+}
+.dock-btn:active { background-color: #232327; }
+.dock-btn-txt { color: #a9c7e8; font-size: 12px; font-weight: bold; lines: 1; }
+.dock-ic { width: 15px; height: 15px; margin-right: 5px; }
+.dock-btn-txt-dark { color: #16293d; }
+.dock-btn-primary { background-color: #a9c7e8; border-color: transparent; }
+.dock-btn-primary:active { background-color: #d9e2ec; }
+.dock-btn-tonal { background-color: #38414c; border-color: transparent; }
+.dock-btn-tonal:active { background-color: #4a5563; }
+.dock-btn-txt-light { color: #d9e2ec; }
+.dock-btn-red { background-color: #4d201b; border-color: transparent; }
+.dock-btn-red:active { background-color: #7a2822; }
+.red-text { color: #f2a9a3; }
+.btn-disabled { opacity: 0.35; }
+.text-disabled { color: #6e6e73; }
+
+/* —— 图片预览浮层 —— */
+.preview-mask {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  background-color: rgba(0,0,0,0.78);
+  align-items: center;
+  justify-content: center;
+}
+.preview-img {
+  width: 760px;
+  height: 200px;
+  border-radius: 20px;
+  background-color: #1e1e22;
 }
 
-.empty-tip { flex: 1; align-items: center; justify-content: center; }
-.tip-text { color: #6e7276; font-size: 11px; }
-
-.global-actions { 
-  flex-direction: row; 
-  justify-content: space-between; 
-  margin: 0 16px 16px 16px;
-  border-top-width: 1px; 
-  border-top-color: rgba(255,255,255,0.03); 
-  padding-top: 12px; 
-  background-color: #101114;
-}
-
+/* —— 对话框：M3 签名式 = 28px 圆角 + 右对齐文字按钮 —— */
 .confirm-mask {
   position: fixed;
   left: 0;
   right: 0;
   top: 0;
   bottom: 0;
-  background-color: rgba(0,0,0,0.55);
+  background-color: rgba(0,0,0,0.6);
   align-items: center;
   justify-content: center;
 }
 .confirm-box {
   width: 340px;
-  background-color: #1a1b1f;
-  border-radius: 24px;
-  padding: 16px;
+  background-color: #2a2a2e;
+  border-radius: 28px;
+  padding: 20px;
 }
 .confirm-title {
-  color: #e3e3e3;
-  font-size: 15px;
+  color: #e4e2e6;
+  font-size: 17px;
   font-weight: bold;
 }
 .confirm-msg {
-  color: #e3e3e3;
+  color: #bfc1c6;
   font-size: 12px;
-  margin-top: 10px;
+  margin-top: 12px;
   lines: 2;
   text-overflow: ellipsis;
 }
 .confirm-actions {
   flex-direction: row;
-  justify-content: space-between;
-  margin-top: 14px;
+  justify-content: flex-end;
+  margin-top: 18px;
 }
 .confirm-btn {
-  flex: 1;
-  height: 36px;
-  border-radius: 18px;
-  background-color: #2e2f33;
+  height: 38px;
+  border-radius: 19px;
+  padding-left: 18px;
+  padding-right: 18px;
+  background-color: transparent;
   align-items: center;
   justify-content: center;
-  margin: 0 4px;
+  margin-left: 8px;
 }
+.confirm-btn:active { background-color: #333338; }
+.confirm-btn-danger:active { background-color: rgba(122,40,34,0.35); }
 .confirm-btn-text {
-  color: #e3e3e3;
+  color: #a9c7e8;
   font-size: 12px;
   font-weight: bold;
 }
-.confirm-btn-danger {
-  background-color: #7a0f1c;
-}
-.confirm-btn-danger-text {
-  color: #ffd6db;
-}
+.confirm-btn-danger-text { color: #f2a9a3; }
 
-/* 搜索页 */
+/* —— 搜索页（全宽） —— */
 .panel-search {
   flex: 1;
   height: 100%;
-  background-color: #080a0c;
+  background-color: #101013;
   overflow: hidden;
 }
 .search-page-scroller { flex: 1; }
-.search-page-content { padding: 12px 16px 16px 16px; }
-.search-toolbar { flex-direction: row; align-items: center; margin-bottom: 12px; }
-.search-query-box { flex: 1; background-color: #232428; padding: 6px 10px; border-radius: 12px; margin-right: 10px; }
-.search-query-text { color: #6e7276; font-size: 11px; lines: 1; text-overflow: ellipsis; }
-.search-query-active { color: #e3e3e3; }
-.search-section-label { margin-top: 4px; margin-bottom: 8px; }
-.search-section-label-tight { margin-top: 12px; }
-.search-section-title { color: #e3e3e3; font-size: 11px; font-weight: bold; }
-.search-segment-row { flex-direction: row; margin-bottom: 10px; flex-wrap: wrap; }
-.search-type-row { margin-bottom: 8px; }
-.search-size-row { margin-bottom: 8px; }
-.search-segment { background-color: #232428; padding: 6px 10px; border-radius: 14px; margin-right: 8px; margin-bottom: 6px; border-width: 1px; border-color: transparent; }
-.search-segment:active { background-color: #2e2f33; }
-.search-segment-active { background-color: rgba(79,55,139,0.45); border-color: rgba(208,188,255,0.35); }
-.search-segment-text { color: #8e918f; font-size: 11px; font-weight: bold; }
-.search-segment-text-active { color: #d0bcff; }
-.search-custom-row { flex-direction: row; margin-bottom: 10px; }
-.search-custom-path { flex: 1; background-color: #232428; padding: 6px 10px; border-radius: 12px; }
-.search-custom-path-text { color: #e3e3e3; font-size: 11px; lines: 1; text-overflow: ellipsis; font-family: monospace; }
-.search-size-custom-row { margin-top: -2px; margin-bottom: 10px; }
+.search-page-content { padding: 8px 16px 16px 16px; }
+.search-toolbar { flex-direction: row; align-items: center; margin-bottom: 10px; }
+.search-query-box { flex: 1; background-color: #232327; padding: 8px 14px; border-radius: 16px; margin-right: 10px; }
+.search-query-text { color: #6e6e73; font-size: 11px; lines: 1; text-overflow: ellipsis; }
+.search-query-active { color: #e4e2e6; }
+.search-section-label { margin-top: 2px; margin-bottom: 6px; }
+.search-section-label-tight { margin-top: 10px; }
+.search-section-title { color: #bfc1c6; font-size: 11px; font-weight: bold; }
+
+/* 筛选项 = M3 filter chips：未选描边、选中 tonal */
+.search-segment-row { flex-direction: row; margin-bottom: 8px; flex-wrap: wrap; }
+.search-type-row { margin-bottom: 6px; }
+.search-size-row { margin-bottom: 6px; }
+.search-segment {
+  background-color: transparent;
+  padding: 6px 14px;
+  border-radius: 16px;
+  margin-right: 8px;
+  margin-bottom: 6px;
+  border-width: 1px;
+  border-color: #4a4d52;
+}
+.search-segment:active { background-color: #232327; }
+.search-segment-active { background-color: #38414c; border-color: transparent; }
+.search-segment-text { color: #bfc1c6; font-size: 11px; font-weight: bold; }
+.search-segment-text-active { color: #d9e2ec; }
+
+.search-custom-row { flex-direction: row; margin-bottom: 8px; }
+.search-custom-path { flex: 1; background-color: #1e1e22; padding: 7px 12px; border-radius: 12px; border-width: 1px; border-color: #4a4d52; }
+.search-custom-path-text { color: #e4e2e6; font-size: 11px; lines: 1; text-overflow: ellipsis; font-family: monospace; }
+.search-size-custom-row { margin-top: -2px; margin-bottom: 8px; }
 .search-size-input { flex: 1; margin-right: 8px; }
 .search-size-input:last-child { margin-right: 0; }
-.search-index-row { flex-direction: row; align-items: center; background-color: #101114; padding: 10px 12px; border-radius: 16px; margin-bottom: 10px; }
+
+/* 索引状态卡 */
+.search-index-row { flex-direction: row; align-items: center; background-color: #1e1e22; padding: 10px 14px; border-radius: 16px; margin-bottom: 8px; }
 .search-index-copy { flex: 1; }
-.search-index-title { color: #e3e3e3; font-size: 11px; font-weight: bold; }
-.search-index-subtitle { color: #8e918f; font-size: 10px; margin-top: 4px; lines: 2; text-overflow: ellipsis; }
-.search-message-row { margin-top: 2px; margin-bottom: 10px; }
-.search-message-text { color: #8e918f; font-size: 10px; lines: 2; text-overflow: ellipsis; }
-.search-bulk-row { flex-direction: row; align-items: center; margin-bottom: 10px; }
-.search-selected-count { color: #8e918f; font-size: 10px; margin-left: 10px; margin-right: 10px; }
+.search-index-title { color: #e4e2e6; font-size: 11px; font-weight: bold; }
+.search-index-subtitle { color: #9a9aa0; font-size: 10px; margin-top: 3px; lines: 2; text-overflow: ellipsis; }
+.search-message-row { margin-top: 2px; margin-bottom: 8px; }
+.search-message-text { color: #9a9aa0; font-size: 10px; lines: 2; text-overflow: ellipsis; }
+
+/* 多选操作条 */
+.search-bulk-row { flex-direction: row; align-items: center; margin-bottom: 8px; }
+.search-selected-count { color: #9a9aa0; font-size: 10px; margin-left: 10px; margin-right: 10px; }
+
+/* 结果列表 */
 .search-results-list { }
-.search-result-row { flex-direction: row; align-items: center; padding: 8px 10px; border-radius: 12px; margin-bottom: 2px; border-width: 1px; border-color: transparent; }
-.search-result-row:active { background-color: #232428; }
-.search-result-selected { background-color: rgba(79,55,139,0.3); border-color: rgba(208,188,255,0.3); }
-.search-select-box { width: 28px; height: 24px; border-radius: 8px; align-items: center; justify-content: center; background-color: #232428; margin-right: 10px; }
-.search-select-text { color: #8e918f; font-size: 14px; }
-.search-select-active { color: #d0bcff; }
+.search-result-row { flex-direction: row; align-items: center; padding: 8px 10px; border-radius: 10px; margin-bottom: 2px; }
+.search-result-row:active { background-color: #1e1e22; }
+.search-result-selected { background-color: #38414c; }
+.search-select-box { width: 28px; height: 24px; border-radius: 12px; align-items: center; justify-content: center; background-color: transparent; border-width: 1px; border-color: #4a4d52; margin-right: 10px; }
+.search-select-text { color: #9a9aa0; font-size: 14px; }
+.search-select-active { color: #a9c7e8; }
 .search-result-copy { flex: 1; }
-.search-result-name { color: #e3e3e3; font-size: 12px; lines: 1; text-overflow: ellipsis; }
-.search-result-path { color: #6e7276; font-size: 10px; lines: 1; text-overflow: ellipsis; margin-top: 2px; font-family: monospace; }
+.search-result-name { color: #e4e2e6; font-size: 12px; lines: 1; text-overflow: ellipsis; }
+.search-result-path { color: #9a9aa0; font-size: 10px; lines: 1; text-overflow: ellipsis; margin-top: 2px; font-family: monospace; }
 .search-result-size { margin-left: 10px; }
 .search-empty-row { padding-top: 12px; padding-bottom: 12px; align-items: center; }
-.search-empty-text { color: #6e7276; font-size: 11px; }
+.search-empty-text { color: #6e6e73; font-size: 11px; }
+
+/* 搜索动作/卸载弹窗 = 同 M3 对话框语言 */
 .search-action-mask {
   position: fixed;
   left: 0;
   right: 0;
   top: 0;
   bottom: 0;
-  background-color: rgba(0,0,0,0.55);
+  background-color: rgba(0,0,0,0.6);
   align-items: center;
   justify-content: center;
 }
 .search-action-box {
-  width: 220px;
-  background-color: #1a1b1f;
-  border-radius: 24px;
-  padding: 14px;
+  width: 230px;
+  background-color: #2a2a2e;
+  border-radius: 28px;
+  padding: 16px;
 }
 .search-action-title {
-  color: #e3e3e3;
-  font-size: 13px;
+  color: #e4e2e6;
+  font-size: 14px;
   font-weight: bold;
   margin-bottom: 12px;
   lines: 1;
   text-overflow: ellipsis;
 }
 .search-action-message {
-  color: #8e918f;
+  color: #bfc1c6;
   font-size: 11px;
   lines: 2;
   margin-bottom: 12px;
 }
 .search-action-btn {
-  height: 34px;
-  border-radius: 17px;
-  background-color: #2e2f33;
+  height: 40px;
+  border-radius: 20px;
+  background-color: transparent;
+  border-width: 1px;
+  border-color: #4a4d52;
   align-items: center;
   justify-content: center;
   margin-bottom: 8px;
 }
+.search-action-btn:active { background-color: #333338; }
 .search-action-text {
-  color: #e3e3e3;
+  color: #a9c7e8;
   font-size: 11px;
   font-weight: bold;
 }
 .search-uninstall-btn {
-  background-color: rgba(122,15,28,0.45);
+  background-color: #7a2822;
+  border-color: transparent;
 }
+.search-uninstall-btn:active { background-color: #96352e; }
 .search-uninstall-txt {
-  color: #ffd6db;
+  color: #f5d5d2;
 }
 .search-uninstall-box {
-  width: 250px;
+  width: 260px;
 }
 </style>

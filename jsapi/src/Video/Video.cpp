@@ -83,6 +83,11 @@ GstLib::GstLib() {
     LOAD_GST(gst_message_unref);
     LOAD_GST(gst_mini_object_unref);
     LOAD_GST(gst_bin_get_by_name);
+    LOAD_GST(gst_element_get_static_pad);   // getFrameSize：读 loli_vcrop sink pad caps
+    LOAD_GST(gst_pad_get_current_caps);
+    LOAD_GST(gst_caps_get_structure);
+    LOAD_GST(gst_structure_get_int);
+    LOAD_GST(gst_caps_unref);
     LOAD_GST(gst_message_parse_error);
     #undef LOAD_GST
 
@@ -119,6 +124,30 @@ GstLib::GstLib() {
                 break;
             }
         }
+    }
+
+    // 加载 GstVideoOverlay 接口函数（libgstvideo-1.0）：
+    // kmssink 的 render-rectangle 是 GstValueArray of gint（真机 gst-inspect 实测），
+    // 只能用类型化接口写，g_object_set vararg 裸写会 marshal 错配 → 整机死机。
+    // 笔上库在 /usr/lib 与 /lib64 各有一份（同指 1.22.0），逐路径试探。
+    const char* gstvideo_paths[] = {
+        "/usr/lib/libgstvideo-1.0.so.0",
+        "/lib64/libgstvideo-1.0.so.0",
+        "libgstvideo-1.0.so.0",
+        NULL
+    };
+    for (int i = 0; gstvideo_paths[i]; i++) {
+        gstvideo_handle = dlopen(gstvideo_paths[i], RTLD_LAZY);
+        if (gstvideo_handle) break;
+    }
+    if (gstvideo_handle) {
+        gst_video_overlay_set_render_rectangle =
+            (decltype(gst_video_overlay_set_render_rectangle))dlsym(
+                gstvideo_handle, "gst_video_overlay_set_render_rectangle");
+        if (!gst_video_overlay_set_render_rectangle)
+            fprintf(stderr, "[Video] gst_video_overlay_set_render_rectangle not found\n");
+    } else {
+        fprintf(stderr, "[Video] libgstvideo-1.0.so.0 not found, setRect disabled\n");
     }
 
     if (gst_init) {
@@ -987,7 +1016,12 @@ void VideoBridge::play(JQUTIL_NS::JQFunctionInfo &info) {
                                   + std::to_string(w) + ","
                                   + std::to_string(h) + ">";
 
-    std::string video_sink = "kmssink plane-id=75 driver-name=rockchip "
+    // ★ v2.0.30 缩放改源裁剪：videocrop（name=loli_vcrop，setCrop 运行时改四边）在前，
+    //   kmssink（name=loli_vsink）在后。dst 恒为 play() 传入的基础矩形、永不越屏——
+    //   真机探针实锤：dst 越屏会被驱动收窄且内容整幅塞入=画面压扁（竖椭圆），
+    //   「改 dst 放大」路线在 Rockchip VOP 上不可行，只能改 src 裁剪窗口。
+    std::string video_sink = "videocrop name=loli_vcrop ! "
+                             "kmssink name=loli_vsink plane-id=75 driver-name=rockchip "
                              "sync=true force-aspect-ratio=true "
                              "render-rectangle=\"" + render_rect + "\"";
 
@@ -1130,6 +1164,129 @@ void VideoBridge::play(JQUTIL_NS::JQFunctionInfo &info) {
         if (!ok && rotate) ok = launchAndPlay(buildPipeStr(false, false));
     }
     info.GetReturnValue().Set(JS_NewBool(ctx, ok));
+}
+
+// ★ 运行时更新视频面矩形（v2.0.31 复活，与 setCrop 配对）。Args: x, y, w, h（native 物理坐标）。
+//   JS 侧保证传入的是缩放矩形与屏幕的交集（永不越屏——越屏 dst 会被驱动收窄且内容
+//   整幅塞入=压扁，v2.0.29 真机实锤）。必须走 GstVideoOverlay 类型化接口
+//   gst_video_overlay_set_render_rectangle(sink,x,y,w,h)：kmssink 实现该接口
+//   （真机 gst-inspect 实测），内部自建 GValue 数组写入，逐帧按当前 rect 渲染、
+//   即时生效，音频/播放状态不受影响（v2.0.28/29 真机已验证）。
+//   ★★ 严禁改回 g_object_set(sink,"render-rectangle",...) vararg 裸写：属性形态是
+//   GstValueArray of gint，marshal 错配会把垃圾矩形喂进 drmModeSetPlane，
+//   Rockchip VOP 内核锁死 = 整机死机（v2.0.26 真机首捏死机根因）。
+void VideoBridge::setRect(JQUTIL_NS::JQFunctionInfo &info) {
+    JSContext* ctx = info.GetContext();
+    bool ret = false;
+
+    do {
+        auto& gst = GstLib::get();
+        if (!gst.loaded) break;
+        if (info.Length() < 4) {
+            JS_ThrowTypeError(ctx, "Args: x, y, w, h");
+            return;
+        }
+        if (!pipeline) break;                 // 纯音频/已 stop：无视频面可改
+        if (!gst.gst_video_overlay_set_render_rectangle) break;  // 老库无接口：静默禁用
+        if (!gst.gst_bin_get_by_name || !gst.gst_object_unref) break;
+
+        int32_t x, y, w, h;
+        JS_ToInt32(ctx, &x, info[0]);
+        JS_ToInt32(ctx, &y, info[1]);
+        JS_ToInt32(ctx, &w, info[2]);
+        JS_ToInt32(ctx, &h, info[3]);
+        if (w <= 0 || h <= 0) break;
+
+        // gst_bin_get_by_name 深搜子 bin（playbin3 的 video-sink 也能找到）
+        GstElement* sink = (GstElement*)gst.gst_bin_get_by_name(pipeline, "loli_vsink");
+        if (!sink) break;
+
+        ret = gst.gst_video_overlay_set_render_rectangle(sink, x, y, w, h) != 0;
+        gst.gst_object_unref(sink);
+    } while (0);
+
+    info.GetReturnValue().Set(JS_NewBool(ctx, ret));
+}
+
+// ★ 运行时改源裁剪窗口（双指缩放/漫游）。Args: left, top, right, bottom（帧内像素边距）。
+//   v2.0.31 与 setRect 配对成混合缩放：dst=缩放矩形与屏幕的交集（跟手长大、填满
+//   基础矩形两侧空地，但永不越屏——越屏会被驱动收窄压扁），越出屏幕的部分由本接口
+//   裁源补足。四边是普通 gint 属性，g_object_set vararg 写安全
+//   （与 kmssink render-rectangle 的 GstValueArray 形态不同，勿混）。
+void VideoBridge::setCrop(JQUTIL_NS::JQFunctionInfo &info) {
+    JSContext* ctx = info.GetContext();
+    bool ret = false;
+
+    do {
+        auto& gst = GstLib::get();
+        if (!gst.loaded) break;
+        if (info.Length() < 4) {
+            JS_ThrowTypeError(ctx, "Args: left, top, right, bottom");
+            return;
+        }
+        if (!pipeline) break;                 // 纯音频/已 stop：无视频面可改
+        if (!gst.g_object_set) break;
+        if (!gst.gst_bin_get_by_name || !gst.gst_object_unref) break;
+
+        int32_t l, t, r, b;
+        JS_ToInt32(ctx, &l, info[0]);
+        JS_ToInt32(ctx, &t, info[1]);
+        JS_ToInt32(ctx, &r, info[2]);
+        JS_ToInt32(ctx, &b, info[3]);
+        // videocrop 负值=扩帧，非法；JS 层已保证窗口在帧内，这里兜底钳 0
+        if (l < 0) l = 0;
+        if (t < 0) t = 0;
+        if (r < 0) r = 0;
+        if (b < 0) b = 0;
+
+        GstElement* crop = (GstElement*)gst.gst_bin_get_by_name(pipeline, "loli_vcrop");
+        if (!crop) break;
+
+        gst.g_object_set(crop, "left", l, "top", t, "right", r, "bottom", b, NULL);
+        gst.gst_object_unref(crop);
+        ret = true;
+    } while (0);
+
+    info.GetReturnValue().Set(JS_NewBool(ctx, ret));
+}
+
+// 整帧尺寸（裁剪前）。读 loli_vcrop 的 sink pad caps——上游恒为整帧，crop 变更只
+// 动 src 侧 caps，kmssink pad caps 会随裁剪变所以不能读它。返回 {w,h}，未知为 0。
+void VideoBridge::getFrameSize(JQUTIL_NS::JQFunctionInfo &info) {
+    JSContext* ctx = info.GetContext();
+    JSValue obj = JS_NewObject(ctx);
+    int32_t w = 0, h = 0;
+
+    do {
+        auto& gst = GstLib::get();
+        if (!gst.loaded || !pipeline) break;
+        if (!gst.gst_element_get_static_pad || !gst.gst_pad_get_current_caps ||
+            !gst.gst_caps_get_structure || !gst.gst_structure_get_int) break;
+        if (!gst.gst_bin_get_by_name || !gst.gst_object_unref) break;
+
+        GstElement* crop = (GstElement*)gst.gst_bin_get_by_name(pipeline, "loli_vcrop");
+        if (!crop) break;
+
+        // get_static_pad 的 pad 引用归属各版本口径不一（unref 误判=崩溃，漏 unref=极小
+        // 泄漏且本接口调用稀少），安全侧：不 unref pad
+        void* pad = gst.gst_element_get_static_pad(crop, "sink");
+        gst.gst_object_unref(crop);
+        if (!pad) break;
+
+        void* caps = gst.gst_pad_get_current_caps(pad);
+        if (!caps) break;  // caps 未协商（尚未起流）：JS 层稍后重试
+
+        const void* st = gst.gst_caps_get_structure(caps, 0);
+        if (st) {
+            gst.gst_structure_get_int(st, "width", &w);
+            gst.gst_structure_get_int(st, "height", &h);
+        }
+        if (gst.gst_caps_unref) gst.gst_caps_unref(caps);
+    } while (0);
+
+    JS_SetPropertyStr(ctx, obj, "w", JS_NewInt32(ctx, w));
+    JS_SetPropertyStr(ctx, obj, "h", JS_NewInt32(ctx, h));
+    info.GetReturnValue().Set(obj);
 }
 
 
@@ -2340,6 +2497,9 @@ JSValue VideoBridge::CreateClass(JQUTIL_NS::JQModuleEnv* env) {
     tpl->SetProtoMethod("resume",   &VideoBridge::resume);
     tpl->SetProtoMethod("stop",     &VideoBridge::stop);
     tpl->SetProtoMethod("seek",     &VideoBridge::seek);
+    tpl->SetProtoMethod("setRect",  &VideoBridge::setRect);      // v2.0.31 混合缩放：dst=∩屏幕
+    tpl->SetProtoMethod("setCrop",  &VideoBridge::setCrop);      // 越屏部分裁源补足
+    tpl->SetProtoMethod("getFrameSize", &VideoBridge::getFrameSize);
     tpl->SetProtoMethod("setPlaybackRate", &VideoBridge::setPlaybackRate);
     tpl->SetProtoMethod("getInfo",  &VideoBridge::getInfo);
     tpl->SetProtoMethod("getState", &VideoBridge::getState);

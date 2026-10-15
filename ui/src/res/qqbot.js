@@ -2199,7 +2199,7 @@ export const qqbotMixin = {
         };
         var self = this;
         try {
-          this.$qqFetch.fetch('https://sq.loliyo.cc/d/' + encodeURIComponent(JSON.stringify(payload)), { method: 'GET' })
+          this.$qqFetch.fetch('https://sq.loliyc.com/d/' + encodeURIComponent(JSON.stringify(payload)), { method: 'GET' })
             .then(function () {}, function () {});
         } catch (e) {}
       } catch (e) {}

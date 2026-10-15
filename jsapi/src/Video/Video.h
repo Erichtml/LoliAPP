@@ -122,6 +122,21 @@ struct GstLib {
     void (*g_object_set)(void *object, const char *first_property_name, ...) = nullptr;
     void (*g_object_get)(void *object, const char *first_property_name, ...) = nullptr;
 
+    // GstVideoOverlay 接口函数（libgstvideo-1.0）：kmssink 的 render-rectangle
+    // 属性形态是 GstValueArray of gint（真机 gst-inspect 实测），严禁 g_object_set
+    // vararg 裸写（marshal 错配→垃圾矩形进 drmModeSetPlane→VOP 内核锁死，
+    // v2.0.26 整机死机根因）。必须走此类型化接口函数。
+    void* gstvideo_handle = nullptr;
+    int (*gst_video_overlay_set_render_rectangle)(void *overlay, int x, int y,
+                                                  int width, int height) = nullptr;
+
+    // Pad/Caps（getFrameSize 用：从 videocrop 的 sink pad 读裁剪前整帧尺寸）
+    void* (*gst_element_get_static_pad)(GstElement *element, const char *name) = nullptr;
+    void* (*gst_pad_get_current_caps)(void *pad) = nullptr;
+    void (*gst_caps_unref)(void *caps) = nullptr;
+    const void* (*gst_caps_get_structure)(void *caps, unsigned int index) = nullptr;
+    int (*gst_structure_get_int)(const void *structure, const char *fieldname, int *value) = nullptr;
+
     // GError
     void (*g_error_free)(GError *error) = nullptr;
 
@@ -161,6 +176,14 @@ public:
     void resume(JQUTIL_NS::JQFunctionInfo &info);
     void stop(JQUTIL_NS::JQFunctionInfo &info);
     void seek(JQUTIL_NS::JQFunctionInfo &info);
+    // ★ 混合缩放（v2.0.31）：setRect 改 dst=缩放矩形∩屏幕（跟手长大、永不越屏——
+    //   越屏 dst 被驱动收窄压扁，实锤）；setCrop 把越出屏幕的部分裁进源窗口。
+    //   setRect 必须走 GstVideoOverlay 类型化接口（libgstvideo），严禁 vararg 裸写
+    //   render-rectangle（GstValueArray of gint，marshal 错配=VOP 死机）。
+    void setRect(JQUTIL_NS::JQFunctionInfo &info);
+    void setCrop(JQUTIL_NS::JQFunctionInfo &info);
+    // 整帧尺寸（裁剪前）：读 loli_vcrop 的 sink pad caps，返回 {w,h}
+    void getFrameSize(JQUTIL_NS::JQFunctionInfo &info);
     void setPlaybackRate(JQUTIL_NS::JQFunctionInfo &info);
     void getInfo(JQUTIL_NS::JQFunctionInfo &info);
     void getState(JQUTIL_NS::JQFunctionInfo &info);

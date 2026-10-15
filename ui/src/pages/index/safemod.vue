@@ -1622,7 +1622,8 @@ export default {
 .update-progress-box { width: 100%; align-items: flex-start; }
 .progress-txt { color: #ffffff; font-size: 12px; margin-bottom: 6px; font-weight: bold; }
 .progress-track { width: 100%; height: 6px; background-color: rgba(0,0,0,0.3); border-radius: 3px; overflow: hidden; }
-.h-app-item { width: 140px; height: 180px; justify-content: center; align-items: center; margin-right: 16px;  transform: scale(1); transition: transform 200ms ease; }
+/* ★ :active 的 transform 不进 transition（同 MemoPanel 透明卡死根因，shorthand 同罪） */
+.h-app-item { width: 140px; height: 180px; justify-content: center; align-items: center; margin-right: 16px; }
 .h-app-item:active { opacity: 0.8; transform: scale(0.92); }
 .app-icon { width: 120px; height: 120px; margin-bottom: 12px; border-radius: 18px; object-fit: cover; }
 .app-label { color: #e2e8f0; font-size: 14px; }
@@ -1809,7 +1810,8 @@ export default {
 .cp-msg-count-txt { color: #ffffff; font-size: 10px; font-weight: bold; }
 
 .cp-grid { flex-direction: row; flex-wrap: wrap; justify-content: space-between; }
-.cp-btn { width: 47%; height: 100px; background-color: rgba(255,255,255,0.05); border-radius: 24px; justify-content: center; align-items: center; margin-bottom: 16px; transition-property: background-color, transform; transition-duration: 0.2s; }
+/* ★ :active 属性不进 transition（伪类回滚+同帧重渲染=透明卡死，MemoPanel .memo-act-btn 同根因） */
+.cp-btn { width: 47%; height: 100px; background-color: rgba(255,255,255,0.05); border-radius: 24px; justify-content: center; align-items: center; margin-bottom: 16px; }
 .cp-btn:active { background-color: rgba(255,255,255,0.1); transform: scale(0.95); }
 .cp-btn-active { background-color: rgba(10, 132, 255, 0.15); border-width: 1px; border-color: rgba(10, 132, 255, 0.3); }
 .cp-btn-icon { width: 32px; height: 32px; margin-bottom: 8px; opacity: 0.9; }

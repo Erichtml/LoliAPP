@@ -305,7 +305,8 @@ export default {
   align-items: center;
   z-index: 100;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
-  transition-property: transform, opacity, background-color;
+  /* ★ :active 设过的 transform/opacity 不进 transition：伪类回滚+同帧重渲染=透明卡死 */
+  transition-property: background-color;
   transition-duration: 300ms;
   transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
 }

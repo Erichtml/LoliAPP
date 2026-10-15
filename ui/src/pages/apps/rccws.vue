@@ -472,6 +472,7 @@ import {
   rcNormalizeMsgForStore,
   rcMsgReadWindow,
   rcMsgAppend,
+  rcMsgReplaceByIds,
   rcMsgClear,
   rcLiveNew,
   rcLiveSeen,
@@ -629,6 +630,10 @@ export default {
     if (this._rcStaleTimer) { clearTimeout(this._rcStaleTimer); this._rcStaleTimer = null; }
     // 实时仓冲盘（未答缓冲 + 水位），后台引擎接手记账前不丢条目
     try { rcLiveFlushAll(this._rcLive, this.$rccwsDbase); } catch (e) {}
+    // 流式缓冲立即冲屏 + 会话状态落盘去抖的挂起写立即落（防抖窗内退页不丢）
+    this._flushDeltaNow();
+    if (this._sessSaveTimer) { clearTimeout(this._sessSaveTimer); this._sessSaveTimer = null; }
+    if (this.$rccwsDbase) { try { this.$rccwsDbase.write(RCCWS_SESS_STATE_KEY, this.rcSessState); } catch (e) {} }
     // 退出页面前把未落盘的新消息立刻冲进本地（防抖定时器可能来不及触发）
     if (this._msgSaveTimer) { clearTimeout(this._msgSaveTimer); this._msgSaveTimer = null; }
     try { this.saveLocalMessages(); } catch (e) {}
@@ -972,6 +977,8 @@ export default {
       this.startSessPoll();
       // 卡西：全量对表统一流水（kx.history；本地多出的条目回传补报）
       this.kxOnConnected();
+      // pen-sh 待投回执补投（断线竞态时 claim 已写、发送失败入队的那批）
+      try { this.penShFlushPending('page'); } catch (e) {}
     },
     onRccwsDisconnected: function () {
       // 断线不立即封口/插中断线：CLI 常驻，轮大概率还在服务端继续跑，
@@ -1000,9 +1007,12 @@ export default {
       }
       this.pushSys(action + ' 请求超时');
       if (action === 'send') {
+        this._flushDeltaNow(); // 半截正文留在消息区：缓冲先进块落盘再收口
+        this.saveLocalMessages();
         this.insertOpenWorkdiv();
         this.turnRunning = false;
         this.streamingMsg = null;
+        this._dropDeltaBuf();
       }
       this.rcLoadingSession = false;
     },
@@ -1011,8 +1021,12 @@ export default {
     onNewSessionClick: function () {
       if (!this.rcWsConnected) { this.rcToast('请先连接服务器'); return; }
       this.sessionListOpen = false; // 抽屉收起，回到对话
+      // 旧会话收尾：缓冲冲进块后立即落盘（半截正文/脏块不带走也不丢），再切
+      this._flushDeltaNow();
+      this.saveLocalMessages();
       var sid = rcShortId(Date.now());
       this.streamingMsg = null; // 同 onPickSession：旧会话的流式块不能带进新会话
+      this._dropDeltaBuf();
       this.turnRunning = false;
       this.rcLoadingSession = false; // 新会话没有拉数据过程
       this.rcSessionId = sid;
@@ -1034,10 +1048,13 @@ export default {
       this.sessionListOpen = false; // 选中即收抽屉
       this.kxViewActive = false;    // 选中会话即回 CC 视图
       this._rcResendText = ''; // 补发暂存属于旧会话，切走即弃
+      // 先把 delta 缓冲冲进块（标脏）再落盘：缓冲里 ≤120ms 的尾巴不冲就丢
+      this._flushDeltaNow();
       this.saveLocalMessages();
       // 关键：流式块/轮次状态是「当前会话」的，切走必须一起清——
       // 否则新会话的 delta 会追加进旧会话的游离消息对象，两轮正文串页
       this.streamingMsg = null;
+      this._dropDeltaBuf();
       this.turnRunning = false; // 还在跑的会话由广播帧实时把 running 置回
       this.rcSessionId = sid;
       this.rememberSession(sid);
@@ -1078,6 +1095,7 @@ export default {
       this.askMap = {};
       this.selChoices = [];
       this.streamingMsg = null;
+      this._dropDeltaBuf();
       this.msgHasOlder = false;
       this.msgStartShard = 0;
       this.msgEndShard = -1;
@@ -1088,7 +1106,10 @@ export default {
     onDropSessionClick: function () {
       if (!this.rcWsConnected || !this.rcSessionId) { this.rcToast('无活动会话'); return; }
       this.rcSend('drop_session', { session_id: this.rcSessionId });
+      this._flushDeltaNow(); // 销毁前同样先冲缓冲落盘，本地分片留个完整终态
+      this.saveLocalMessages();
       this.streamingMsg = null;
+      this._dropDeltaBuf();
       this.turnRunning = false;
       this.msgs = [];
       this.askMap = {};
@@ -1146,8 +1167,14 @@ export default {
       return (d.getMonth() + 1) + '月' + d.getDate() + '日';
     },
     saveSessState: function () {
-      if (!this.$rccwsDbase) return;
-      try { this.$rccwsDbase.write(RCCWS_SESS_STATE_KEY, this.rcSessState); } catch (e) {}
+      // 落盘去抖（1s 尾随）：流式期高频状态变更不再每帧写盘
+      var self = this;
+      if (this._sessSaveTimer) return;
+      this._sessSaveTimer = setTimeout(function () {
+        self._sessSaveTimer = null;
+        if (!self.$rccwsDbase) return;
+        try { self.$rccwsDbase.write(RCCWS_SESS_STATE_KEY, self.rcSessState); } catch (e) {}
+      }, 1000);
     },
     setSessState: function (sid, patch, clearUnread, bumpUnread) {
       if (!sid) return;
@@ -1168,6 +1195,11 @@ export default {
       if (patch && patch.lastTurn !== undefined) e.lastTurn = patch.lastTurn; // 服务端 last_turn_at（秒），跨客户端未读判据
       if (clearUnread) e.unread = 0;
       else if (bumpUnread) e.unread = (parseInt(e.unread, 10) || 0) + 1; // 非当前会话跑完/提问：涨未读
+      // 等价短路：非当前会话的 delta/thinking 帧每帧都 patch {running:true}，
+      // 状态没变就不换引用不落盘——否则 = 每帧整页重渲染 + 每帧写盘
+      var changed = false;
+      for (var ck in e) { if (e[ck] !== cur[ck]) { changed = true; break; } }
+      if (!changed) return;
       var st = Object.assign({}, this.rcSessState);
       st[sid] = e;
       this.rcSessState = st;
@@ -1211,6 +1243,10 @@ export default {
     // ===== 本地消息持久化（按 session 分片，参考 chaty 模式）=====
     scheduleMsgSave: function () {
       var self = this;
+      // 纯尾随去抖会被流式期间 120ms 一度的 delta 冲刷无限推迟（每次都重置
+      // 定时器，永远到不了点）：距上次落盘超 1.2s 就立即写——写的是尾部就地
+      // 替换，量可控；否则照旧 400ms 尾随
+      if (Date.now() - (this._msgSaveLastAt || 0) >= 1200) { this.saveLocalMessages(); return; }
       if (this._msgSaveTimer) clearTimeout(this._msgSaveTimer);
       this._msgSaveTimer = setTimeout(function () {
         self._msgSaveTimer = null;
@@ -1219,28 +1255,44 @@ export default {
     },
     saveLocalMessages: function () {
       if (!this.$rccwsDbase || !this.rcSessionId || !this.msgs) return;
-      // 本地为主力：只把「未落盘」的新消息追加进尾部分片，绝不重写已有内容。
-      // 已落盘的条目带 _saved 标记（载入/翻页时打上），常规保存是 O(新增) 而非 O(窗口)
+      this._msgSaveLastAt = Date.now();
+      // 本地为主力：新消息追加进尾部分片；已落盘但继续变化的消息（流式块
+      // 首存后还在长正文/封口）按 id 就地替换。sys/workdiv 不落盘。
       var fresh = [];
       var refs = [];
+      var dirty = [];
       for (var i = 0; i < this.msgs.length; i++) {
         var m = this.msgs[i];
-        if (!m || m._saved) continue;
+        if (!m) continue;
         // sys 行（已连接/会话就绪/补推 N 条…）是连接过程的瞬时提示，不落盘；
         // workdiv 是本地派生的折叠分割线，重开时重新推导，也不落盘
-        if (m.role === 'sys' || m.role === 'workdiv') { m._saved = true; continue; }
-        var s = rcNormalizeMsgForStore(m);
-        if (s) {
-          fresh.push(s);
-          refs.push(m);
+        if (m.role === 'sys' || m.role === 'workdiv') { m._saved = true; m._dirty = false; continue; }
+        if (!m._saved) {
+          var s = rcNormalizeMsgForStore(m);
+          if (s) {
+            fresh.push(s);
+            refs.push(m);
+          }
+          // 空 thinking 块 normalize 丢弃：不标 _saved，等正文到了按新条目存
+        } else if (m._dirty) {
+          var s2 = rcNormalizeMsgForStore(m);
+          if (s2) dirty.push(s2);
+          m._dirty = false; // 脏标记随本次保存消费（未命中扫描窗的走追加兜底）
         }
       }
-      if (fresh.length === 0) return; // 没有新内容：零写入（也天然防止空列表清库）
+      if (fresh.length === 0 && dirty.length === 0) return; // 没有新内容：零写入
       try {
-        var res = rcMsgAppend(this.$rccwsDbase, this.rcSessionId,
-          this.msgEndShard < 0 ? 0 : this.msgEndShard, fresh);
-        this.msgEndShard = res.shard;
-        for (var r = 0; r < refs.length; r++) refs[r]._saved = true;
+        if (dirty.length) {
+          var missed = rcMsgReplaceByIds(this.$rccwsDbase, this.rcSessionId,
+            this.msgEndShard < 0 ? 0 : this.msgEndShard, dirty);
+          for (var d = 0; d < missed.length; d++) fresh.push(missed[d]);
+        }
+        if (fresh.length) {
+          var res = rcMsgAppend(this.$rccwsDbase, this.rcSessionId,
+            this.msgEndShard < 0 ? 0 : this.msgEndShard, fresh);
+          this.msgEndShard = res.shard;
+          for (var r = 0; r < refs.length; r++) refs[r]._saved = true;
+        }
       } catch (e) {}
     },
     // 打开/切换会话时从本地读最近窗口；返回是否读到了历史。
@@ -1257,15 +1309,19 @@ export default {
       this.msgEndShard = win.endShard;
       this.msgHasOlder = win.hasOlder;
       var list = win.messages;
-      // 旧版本可能存进过重复条目（同 id 两条）：按 id 去重后上屏
+      // 同 id 重复条目去重：位置取首见、内容取后见——脏替换未命中扫描窗时
+      // 全量条目会兜底追加（旧半截在前、新全文在后），后见为准才不读半截
       var seenIds = {};
       var uniq = [];
       for (var k = 0; k < list.length; k++) {
         var mm = list[k] || {};
         var mid = mm.id || 'x' + k;
-        if (seenIds[mid]) continue;
-        seenIds[mid] = true;
-        uniq.push(mm);
+        if (seenIds[mid] === undefined) {
+          seenIds[mid] = uniq.length;
+          uniq.push(mm);
+        } else {
+          uniq[seenIds[mid]] = mm;
+        }
       }
       list = uniq;
       // 历史版本存进过 sys 提示行：载入时一并滤掉，把存量垃圾清干净
@@ -1275,6 +1331,22 @@ export default {
         nonSys.push(list[w]);
       }
       list = nonSys;
+      // 接缝合并：切走会话时未封口的流式半块（客户端 m+纯数字 id）+ 切走后
+      // 记录器补录的完整块（src=live）相邻且互为前缀——半块是完整块的子集，
+      // 丢弃半块只留权威全文（不并排显示同一段正文两遍）
+      var seam = [];
+      for (var g = 0; g < list.length; g++) {
+        var cur = list[g] || {};
+        var nxt = list[g + 1];
+        if (cur.role === 'cc' && nxt && (nxt.role === 'cc') &&
+            /^m\d+$/.test(rcString(cur.id)) && nxt.src === 'live' &&
+            cur.text && nxt.text) {
+          var ct = rcString(cur.text), nt = rcString(nxt.text);
+          if (nt.slice(0, ct.length) === ct || ct.slice(0, nt.length) === nt) continue;
+        }
+        seam.push(cur);
+      }
+      list = seam;
       msgSeq += list.length;
       // 整体一次性替换而非逐条 push：切换会话时逐条进响应式数组会触发
       // 中间态渲染（长列表下肉眼可见的跳动/闪烁）
@@ -1576,6 +1648,8 @@ export default {
         this.syncSessStateFromFrame(sid, type, frame, ncfresh);
         return;
       }
+      // 封口/换块类帧先冲掉挂起的 delta 缓冲（保序：正文必须先于工具卡/封口上屏）
+      if (type !== 'delta' && type !== 'thinking' && type !== 'pong') this._flushDeltaNow();
       switch (type) {
         case 'session_ready': this.onSessionReady(frame); break;
         case 'sync_done': this.rcLoadingSession = false; break; // 一次性同步完成
@@ -2018,14 +2092,36 @@ export default {
       if (!text) return;
       if (!this.streamingMsg || this.streamingMsg.state === 'done' || this.streamingMsg.state === 'error') {
         this.streamingMsg = this.pushMsg('cc', { text: text, state: 'streaming', meta: '' });
-      } else {
-        // 思考态 -> 正文输出：停掉思考展示，直接追加文本
-        if (this.streamingMsg.state === 'thinking') {
-          this.streamingMsg.state = 'streaming';
-          this.streamingMsg.meta = '';
-        }
-        this.streamingMsg.text += text;
+        return;
       }
+      // 帧级缓冲：chunk 直写 = 每 chunk 一次整页渲染（v2.0.2 键盘页同款坑），
+      // 攒 120ms 尾随冲一次；封口类帧在分发入口先 _flushDeltaNow 保序
+      this._deltaBuf = (this._deltaBuf || '') + text;
+      var self = this;
+      if (!this._deltaTimer) {
+        this._deltaTimer = setTimeout(function () { self._deltaTimer = null; self._flushDelta(); }, 120);
+      }
+    },
+    // 冲缓冲（到点/封口前）：thinking 态顺带切正文态
+    _flushDelta: function () {
+      var buf = this._deltaBuf || '';
+      this._deltaBuf = '';
+      var sm = this.streamingMsg;
+      if (!buf || !sm || sm.state === 'done' || sm.state === 'error') return;
+      if (sm.state === 'thinking') { sm.state = 'streaming'; sm.meta = ''; }
+      sm.text += buf;
+      // 正文变了：已落盘的块要按 id 就地替换（追加式不会自动更新），并请求落盘
+      sm._dirty = true;
+      this.scheduleMsgSave();
+    },
+    _flushDeltaNow: function () {
+      if (this._deltaTimer) { clearTimeout(this._deltaTimer); this._deltaTimer = null; }
+      this._flushDelta();
+    },
+    // 丢弃缓冲（切会话/销毁/超时）：旧会话的尾巴绝不能落进新会话的块
+    _dropDeltaBuf: function () {
+      this._deltaBuf = '';
+      if (this._deltaTimer) { clearTimeout(this._deltaTimer); this._deltaTimer = null; }
     },
 
     // 用户消息广播（带 mid）：本地乐观气泡在 send 瞬间已 push，这里只补 id；
@@ -2065,6 +2161,8 @@ export default {
         sm.mid = mid;
         sm.text = text;
         if (sm.state === 'thinking') { sm.state = 'streaming'; sm.meta = ''; }
+        sm._dirty = true; // 服务端全文覆盖本地拼的半截：就地替换盘上旧条目
+        this.scheduleMsgSave();
         this._rcNoteMid(rcString(frame.session_id) || this.rcSessionId, mid);
         return;
       }
@@ -2077,7 +2175,12 @@ export default {
       var tokens = Number(frame.tokens) || 0;
       if (!this.streamingMsg || this.streamingMsg.state === 'done' || this.streamingMsg.state === 'error') {
         this.streamingMsg = this.pushMsg('cc', { text: '', state: 'thinking', meta: '', thinkTokens: 0 });
+        this._thinkAt = 0;
       }
+      // token 计数 400ms 节流：thinking 帧与 delta 同频，逐帧写=逐帧整页渲染
+      var now = Date.now();
+      if (now - (this._thinkAt || 0) < 400) return;
+      this._thinkAt = now;
       this.streamingMsg.thinkTokens = tokens;
       this.streamingMsg.state = 'thinking';
       this.streamingMsg.meta = '';
@@ -2257,6 +2360,7 @@ export default {
         this.streamingMsg.state = frame.is_error ? 'error' : 'done';
         this.streamingMsg.meta = this.fmtUsage(frame);
         if (!this.streamingMsg.mid && fmid) this.streamingMsg.mid = fmid;
+        this.streamingMsg._dirty = true; // 封口（meta/state/回填正文）要落到盘上
         var summary = this.streamingMsg;
         this.streamingMsg = null;
         this.processTurnAt(summary, Date.now()); // 本轮正常结束：折叠中间过程，只留总结

@@ -95,12 +95,13 @@ export let API_BASE_URL = '';
 export let API_SS_BASE_URL = '';
 export let API_V1_BASE_URL = '';
 
-export const AUTH_API_BASE_URL = 'https://auth.loliyo.cc/api';
-// 2026-10-05（临时）：更新分发走自有商店站 sq.loliyo.cc（旧站 /a/posc 目录布局，
-// 契约与静态文件同目录）。kashic（sq.kashic.cn/p/loliapp）仍是上游事实源，
+export const AUTH_API_BASE_URL = 'https://auth.loliyc.com/api';
+// 2026-10-05（临时）：更新分发走自有商店站（旧站 /a/posc 目录布局，
+// 契约与静态文件同目录；2026-10-15 域名 loliyo.cc 到期，已迁 sq.loliyc.com）。
+// kashic（sq.kashic.cn/p/loliapp）仍是上游事实源，
 // 要切回去把这两个常量改回 kashic 地址即可。
-export const APP_UPDATE_BASE_URL = 'https://sq.loliyo.cc/a/posc';
-export const APP_UPDATE_FILES_BASE_URL = 'https://sq.loliyo.cc/a/posc';
+export const APP_UPDATE_BASE_URL = 'https://sq.loliyc.com/a/posc';
+export const APP_UPDATE_FILES_BASE_URL = 'https://sq.loliyc.com/a/posc';
 // 遗留口径（version.json 与 tools/update.vue 的下载）与静态文件同址。
 export const APP_UPDATE_LEGACY_BASE_URL = APP_UPDATE_FILES_BASE_URL;
 export const FILES_CLOUD_API_BASE_URL = 'http://192.168.1.66:8000';
@@ -150,6 +151,15 @@ export function resolveChatyAvatarUrl(candidates, id) {
 // Auth URLs
 export const AUTH_LOGIN_URL = joinUrl(AUTH_API_BASE_URL, '/login');
 export const AUTH_GET_URL = joinUrl(AUTH_API_BASE_URL, '/get');
+
+// 砂糖云 STC 网关（AI 酒馆联网版：OpenAI 兼容对话 + 云端同步）
+// 鉴权 = 设置页登录的会话 cookie（sys_login_session.cookie）当 Bearer
+export const LOGIN_SESSION_KEY = 'sys_login_session';
+export const STC_BASE_URL = 'https://stc.loliyc.com';
+export const STC_API_BASE_URL = STC_BASE_URL + '/v1';
+export const STC_USER_INFO_URL = STC_BASE_URL + '/user/info';
+export const STC_SYNC_STATE_URL = STC_BASE_URL + '/sync/state';
+export const STC_SYNC_PUSH_URL = STC_BASE_URL + '/sync/push';
 
 // Update / app store URLs（version4.json 是服务端生成的契约，其余是静态文件）
 export const SHOP_LIST_URL = joinUrl(APP_UPDATE_FILES_BASE_URL, '/shops.json');

@@ -85,7 +85,12 @@
       </div>
     </div>
 
-    <div class="tap-area" v-if="!embedded && !showEndScreen && !errorPopup && !showPagePicker" @click="onScreenTap"></div>
+    <!-- ★ 双指缩放/漫游手势层（v2.0.31 混合缩放）：dst=缩放矩形∩屏幕（跟手长大填满两侧
+         空地、永不越屏），越屏部分 player.setCrop 裁源补足；1x 单指仍是纯 tap 切控制栏 -->
+    <div class="tap-area" v-if="!embedded && !showEndScreen && !errorPopup && !showPagePicker"
+         @touchstart="onPlayerTouchStart" @touchmove="onPlayerTouchMove"
+         @touchend="onPlayerTouchEnd" @touchcancel="onPlayerTouchCancel"
+         @click="onScreenTap"></div>
 
     <div class="top-bar" v-if="!embedded && showControls && !showEndScreen && !errorPopup">
       <div class="top-left" v-if="!embedded" @click="goBack">
@@ -148,6 +153,14 @@
 <script>
 import { isCvi } from '@/res/version.js';
 import { BILI_API_URL } from '@/res/base.js';
+
+// ★ 视频双指缩放（v2.0.31 混合版：dst=∩屏幕跟手长大+越屏部分裁源）：全部状态走非响应式
+//   _vz*——视频面在 native KMS 层，缩放经 player.setRect/setCrop 直达，页面上没有任何
+//   依赖缩放值的节点，零响应式写=零重渲染
+const VZ_SCALE_MAX = 4;
+const VZ_SCALE_MIN = 1;
+const VZ_SNAP_SCALE = 1.05;  // 松手低于此值回弹 1x（与相册一致）
+const VZ_APPLY_MS = 66;      // setRect+setCrop 节流：~15fps 前导+尾随冲刷（reneg 开销可控）
 
 export default {
   // ★ 支持被 bilis 收藏页详情弹窗内嵌（tools_video 路由独立用法不带 props，行为不变）
@@ -278,6 +291,8 @@ export default {
     this.videoPath = this.getVideoPath();
     this.playVideoPath = this.videoPath;
     this.videoTitle = this.getVideoTitle();
+    this._vzScale = 1; this._vzTx = 0; this._vzTy = 0; this._vzTouches = {};  // 手势态（非响应式）
+    this._vzFrameW = 0; this._vzFrameH = 0;                                   // 整帧尺寸（懒取）
     this.loadAdaptationSetting();
     this.loadPlayerContext();
     this.applyRuntimePlayerOptions();
@@ -927,6 +942,8 @@ export default {
       }
 
       this.player = vm.Video;
+      this._vzFrameW = 0; this._vzFrameH = 0;  // 新源整帧尺寸未知，下次手势懒取（caps 未协商时重试）
+      this.vzResetZoom(false);  // 新管线按基础矩形 play：缩放态必须归零（换源/旋转重启共用本入口）
       this.playStartTime = Date.now();
       this.hasReceivedFrame = false;
       this.errorCheckCount = 0;
@@ -1145,8 +1162,300 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
 
     onScreenTap() {
       if (this.showEndScreen) return;
+      if (this._vzHasMoved) { this._vzHasMoved = false; return; }  // 手势后的残留 click 不切控制栏
+      if (this._vzSuppressUntil && Date.now() < this._vzSuppressUntil) return;
       this.showControls = !this.showControls;
       if (this.showControls) this.scheduleHideControls();
+    },
+
+    // ===== 视频双指缩放/漫游手势引擎（v2.0.26，移植相册 v2.0.25 真机定案形态） =====
+    // 事件读取铁律同 extractKeyboardTouchPoint：列表挂 event 本体、changedTouches 优先
+    // （e.touches 常 undefined）、坐标 pageX→screenX→clientX；跨帧触点池 _vzTouches
+    // （identifier=内核 TRACKING_ID）。放大态(>1.001)单指漫游+边界钳制（缩放矩形恒罩住
+    // 基础视口）；松手 <1.05 回弹 1x；2→1 指无缝 rebase；手势后 600ms 压 onScreenTap。
+
+    vzReadPoint(t) {
+      const x = Number(t.pageX !== undefined ? t.pageX : (t.screenX !== undefined ? t.screenX : (t.clientX !== undefined ? t.clientX : t.x)));
+      const y = Number(t.pageY !== undefined ? t.pageY : (t.screenY !== undefined ? t.screenY : (t.clientY !== undefined ? t.clientY : t.y)));
+      return { x: Number.isFinite(x) ? x : 0, y: Number.isFinite(y) ? y : 0 };
+    },
+
+    vzEventList(event, preferChanged) {
+      const src = event || {};
+      const primary = preferChanged ? 'changedTouches' : 'touches';
+      const secondary = preferChanged ? 'touches' : 'changedTouches';
+      const sources = [src, src.data, src.detail, src.detail && src.detail.data];
+      for (let i = 0; i < sources.length; i++) {
+        const s = sources[i];
+        if (!s) continue;
+        const list = s[primary] || s[secondary];
+        if (list && list.length) return list;
+      }
+      return null;
+    },
+
+    vzTouchId(t, i) {
+      if (t.identifier != null) return t.identifier;
+      if (t.id != null) return t.id;
+      return i;
+    },
+
+    vzPoolUpdate(event) {
+      if (!this._vzTouches) this._vzTouches = {};
+      const list = this.vzEventList(event, false) || [];
+      for (let i = 0; i < list.length; i++) {
+        this._vzTouches[this.vzTouchId(list[i], i)] = this.vzReadPoint(list[i]);
+      }
+    },
+
+    vzPoolRemove(event) {
+      if (!this._vzTouches) this._vzTouches = {};
+      const src = event || {};
+      const sources = [src, src.data, src.detail, src.detail && src.detail.data];
+      let changed = null;
+      let touches = null;
+      for (let i = 0; i < sources.length; i++) {
+        const s = sources[i];
+        if (!s) continue;
+        if (!changed && s.changedTouches && s.changedTouches.length) changed = s.changedTouches;
+        if (!touches && s.touches && s.touches.length) touches = s.touches;
+        if (changed && touches) break;
+      }
+      if (changed) {
+        for (let i = 0; i < changed.length; i++) {
+          delete this._vzTouches[this.vzTouchId(changed[i], i)];
+        }
+      } else if (touches) {
+        // 只带 touches 的 end = 仍按住的手指：整池替换防僵尸触点
+        const pool = {};
+        for (let i = 0; i < touches.length; i++) {
+          pool[this.vzTouchId(touches[i], i)] = this.vzReadPoint(touches[i]);
+        }
+        this._vzTouches = pool;
+      }
+    },
+
+    vzPoolPoints() {
+      const pool = this._vzTouches || {};
+      return Object.keys(pool).map(k => pool[k]);
+    },
+
+    vzDist(a, b) {
+      const dx = a.x - b.x;
+      const dy = a.y - b.y;
+      return Math.sqrt(dx * dx + dy * dy);
+    },
+
+    // 逻辑横屏矩形 → native 物理矩形（与 calculateLayout/calculateNativeVideoRect 同一套映射，
+    // 但不做 max(0,·) 收敛——v2.0.31 起越屏部分由 vzApplyRect 交屏幕求交集+裁源，不靠 KMS）
+    vzLogicalToNative(top, left, width, height) {
+      if (this.embedded) {
+        const rotation = Number(this.screenRotation) || 0;
+        const xoffset = Number(this.screenXOffset) || 0;
+        const yoffset = Number(this.screenYOffset) || 0;
+        if (rotation === 270) return { x: yoffset + top, y: xoffset + this.screenWidth - left - width, w: height, h: width };
+        if (rotation === 90) return { x: yoffset + this.screenHeight - top - height, y: xoffset + left, w: height, h: width };
+        if (rotation === 180) return { x: xoffset + this.screenWidth - left - width, y: yoffset + this.screenHeight - top - height, w: width, h: height };
+        return { x: xoffset + left, y: yoffset + top, w: width, h: height };
+      }
+      // 独立全屏页：native 面在 480x960 raw portrait 空间，逻辑→物理=转置+x 镜面
+      // （同 calculateNativeVideoRect 的 270° 分支）。v2.0.28 真机反馈：纯转置下漫游
+      // x 与手指反向——基础矩形水平居中，镜面被对称性隐藏，非对称漫游才暴露。
+      return { x: top, y: this.screenWidth - left - width, w: height, h: width };
+    },
+
+    vzClampXY(tx, ty) {
+      const s = this._vzScale;
+      if (s <= 1.001) return { x: 0, y: 0 };
+      const mx = Math.max(0, (this.videoWidth * (s - 1)) / 2);
+      const my = Math.max(0, (this.videoHeight * (s - 1)) / 2);
+      return {
+        x: Math.max(-mx, Math.min(mx, tx)),
+        y: Math.max(-my, Math.min(my, ty)),
+      };
+    },
+
+    // 面板空间屏幕边界（render-rectangle 坐标系）。独立页=CRTC 480x960（pen 探针
+    // /sys/class/drm/card0-DSI-1/modes 定案；is960 布局的 108/244/266/472 实为面板
+    // 空间数字——108+266=374>266 逻辑屏高，只在 480 宽 CRTC 下自洽）；内嵌=按
+    // 旋转/偏移映射出的可达范围。
+    vzScreenBoundsNative() {
+      if (this.embedded) {
+        const rotation = Number(this.screenRotation) || 0;
+        const xoffset = Number(this.screenXOffset) || 0;
+        const yoffset = Number(this.screenYOffset) || 0;
+        if (rotation === 90 || rotation === 270)
+          return { x: yoffset, y: xoffset, w: Number(this.screenHeight) || 0, h: Number(this.screenWidth) || 0 };
+        return { x: xoffset, y: yoffset, w: Number(this.screenWidth) || 0, h: Number(this.screenHeight) || 0 };
+      }
+      return { x: 0, y: 0, w: 480, h: 960 };
+    },
+
+    // 把当前缩放态下发到 native（v2.0.31 混合缩放）：dst = 缩放矩形 ∩ 屏幕——跟手
+    // 长大、填满基础矩形两侧空地，但永不越屏（越屏 dst 被驱动收窄压扁，探针实锤）；
+    // 越出屏幕的缩放量由 setCrop 裁源补足。s=1 时 dst=基础矩形、零裁剪。
+    // 旧 .so 无 setCrop 静默禁用；setRect 缺失时退化为纯裁剪（dst 恒定）。
+    // ★ v2.0.28 教训存档：kmssink render-rectangle 是 GstValueArray of gint，vararg
+    //   裸写=marshal 错配→VOP 死机；native 侧必须走类型化 overlay 接口。
+    vzApplyRect(force) {
+      if (this.playerPageDestroyed || !this.player) return;
+      if (typeof this.player.setCrop !== 'function') return;
+      if (!this._vzFrameW) {
+        // 整帧尺寸未取到（caps 未协商/新换源）：懒取一次，失败等下次手势再试
+        try {
+          if (typeof this.player.getFrameSize !== 'function') return;
+          const fs = this.player.getFrameSize();
+          if (fs && fs.w > 0 && fs.h > 0) { this._vzFrameW = fs.w; this._vzFrameH = fs.h; }
+          else return;
+        } catch (e) { return; }
+      }
+      const now = Date.now();
+      if (!force && this._vzAppliedAt && now - this._vzAppliedAt < VZ_APPLY_MS) {
+        this.vzScheduleApply();
+        return;
+      }
+      this._vzAppliedAt = now;
+      if (this._vzApplyTimer) { clearTimeout(this._vzApplyTimer); this._vzApplyTimer = null; }
+      const bw = Math.max(1, Number(this.videoWidth) || 1);
+      const bh = Math.max(1, Number(this.videoHeight) || 1);
+      const s = this._vzScale;
+      const w = Math.max(1, Math.round(bw * s));
+      const h = Math.max(1, Math.round(bh * s));
+      const left = Math.round((Number(this.videoLeft) || 0) + (bw - w) / 2 + this._vzTx);
+      const top = Math.round((Number(this.videoTop) || 0) + (bh - h) / 2 + this._vzTy);
+      const r = this.vzLogicalToNative(top, left, w, h);   // 缩放大矩形（面板空间，含镜面）
+      const sb = this.vzScreenBoundsNative();
+      const fw = this._vzFrameW, fh = this._vzFrameH;
+      if (!sb || sb.w <= 0 || sb.h <= 0 || r.w <= 0 || r.h <= 0) return;
+      // dst = 缩放矩形 ∩ 屏幕（漫游钳制保证基础视口恒在矩形内，交集非空）
+      const vx = Math.max(sb.x, r.x);
+      const vy = Math.max(sb.y, r.y);
+      const vx2 = Math.min(sb.x + sb.w, r.x + r.w);
+      const vy2 = Math.min(sb.y + sb.h, r.y + r.h);
+      if (vx2 - vx < 1 || vy2 - vy < 1) return;
+      // 裁剪窗口 = 屏上可见部分相对缩放矩形的位置 × 整帧（s=1 且基础矩形在屏内 →
+      // 零裁剪；镜面已编码在 r 的映射里，漫游方向自动正确）
+      const cx = (vx - r.x) / r.w * fw;
+      const cy = (vy - r.y) / r.h * fh;
+      const cw = (vx2 - vx) / r.w * fw;
+      const ch = (vy2 - vy) / r.h * fh;
+      // 取整后窗口可能±1px越帧界，钳回帧内（保证 L+窗口+R==fw 不扩帧）
+      const L = Math.max(0, Math.min(fw - 1, Math.round(cx)));
+      const T = Math.max(0, Math.min(fh - 1, Math.round(cy)));
+      const R = Math.max(0, Math.min(fw - 1, Math.round(fw - cx - cw)));
+      const B = Math.max(0, Math.min(fh - 1, Math.round(fh - cy - ch)));
+      try {
+        if (typeof this.player.setRect === 'function') this.player.setRect(vx, vy, vx2 - vx, vy2 - vy);
+        this.player.setCrop(L, T, R, B);
+      } catch (e) {}
+    },
+
+    vzScheduleApply() {
+      if (this._vzApplyTimer) return;
+      const self = this;
+      this._vzApplyTimer = setTimeout(function () {
+        self._vzApplyTimer = null;
+        self.vzApplyRect(true);
+      }, VZ_APPLY_MS);
+    },
+
+    vzResetZoom(forceApply) {
+      this._vzScale = 1;
+      this._vzTx = 0;
+      this._vzTy = 0;
+      this._vzTouches = {};
+      this._vzPinch = null;
+      this._vzSingle = null;
+      this._vzHasMoved = false;
+      if (forceApply) this.vzApplyRect(true);
+    },
+
+    onPlayerTouchStart(event) {
+      this.vzPoolUpdate(event);
+      const pts = this.vzPoolPoints();
+      if (pts.length >= 2) {
+        this._vzPinch = { dist: Math.max(this.vzDist(pts[0], pts[1]), 10), scale: this._vzScale || 1 };
+        this._vzSingle = null;
+        this._vzHasMoved = true;  // 双指落下即手势，抬起后补发的 click 不切控制栏
+      } else if (pts.length === 1) {
+        this._vzSingle = { x: pts[0].x, y: pts[0].y };
+        this._vzStartTx = this._vzTx || 0;
+        this._vzStartTy = this._vzTy || 0;
+        this._vzHasMoved = false;
+      }
+    },
+
+    onPlayerTouchMove(event) {
+      this.vzPoolUpdate(event);
+      const pts = this.vzPoolPoints();
+      if (this._vzPinch) {
+        if (pts.length < 2) return;
+        const dist = this.vzDist(pts[0], pts[1]);
+        let scale = (this._vzPinch.scale * dist) / this._vzPinch.dist;
+        scale = Math.max(VZ_SCALE_MIN, Math.min(scale, VZ_SCALE_MAX));
+        this._vzScale = Math.round(scale * 100) / 100;
+        const c = this.vzClampXY(this._vzTx || 0, this._vzTy || 0);
+        this._vzTx = c.x;
+        this._vzTy = c.y;
+        this._vzHasMoved = true;
+        this.vzApplyRect(false);
+      } else if (pts.length === 1 && this._vzSingle) {
+        const dx = pts[0].x - this._vzSingle.x;
+        const dy = pts[0].y - this._vzSingle.y;
+        if (Math.abs(dx) > 6 || Math.abs(dy) > 6) this._vzHasMoved = true;
+        if ((this._vzScale || 1) > 1.001) {
+          const c = this.vzClampXY(this._vzStartTx + dx, this._vzStartTy + dy);
+          this._vzTx = c.x;
+          this._vzTy = c.y;
+          this.vzApplyRect(false);
+        }
+      }
+    },
+
+    onPlayerTouchEnd(event) {
+      const wasMoved = !!this._vzHasMoved;  // 回弹路径 vzResetZoom 会先清 _vzHasMoved，先存住
+      this.vzPoolRemove(event);
+      const pts = this.vzPoolPoints();
+      if (pts.length === 0) {
+        if (this._vzPinch) {
+          this._vzPinch = null;
+          if ((this._vzScale || 1) < VZ_SNAP_SCALE) {
+            this.vzResetZoom(true);  // 捏回接近原大：回弹 1x 并下发基础矩形
+          } else {
+            const c = this.vzClampXY(this._vzTx || 0, this._vzTy || 0);
+            this._vzTx = c.x;
+            this._vzTy = c.y;
+            this.vzApplyRect(true);
+          }
+        } else if ((this._vzScale || 1) > 1.001) {
+          const c = this.vzClampXY(this._vzTx || 0, this._vzTy || 0);
+          this._vzTx = c.x;
+          this._vzTy = c.y;
+          this.vzApplyRect(true);
+        }
+        this._vzSingle = null;
+        if (wasMoved || this._vzHasMoved) this._vzSuppressUntil = Date.now() + 600;
+      } else if (pts.length === 1 && this._vzPinch) {
+        // 双指抬剩一根：无缝接续单指漫游（重定基准防跳变）
+        this._vzPinch = null;
+        this._vzSingle = { x: pts[0].x, y: pts[0].y };
+        this._vzStartTx = this._vzTx || 0;
+        this._vzStartTy = this._vzTy || 0;
+      }
+    },
+
+    onPlayerTouchCancel() {
+      this._vzTouches = {};
+      this._vzPinch = null;
+      this._vzSingle = null;
+      this._vzHasMoved = true;
+      this._vzSuppressUntil = Date.now() + 600;
+      if ((this._vzScale || 1) > 1.001) {
+        const c = this.vzClampXY(this._vzTx || 0, this._vzTy || 0);
+        this._vzTx = c.x;
+        this._vzTy = c.y;
+        this.vzApplyRect(true);
+      }
     },
 
     goBack() {
@@ -1466,6 +1775,7 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
 
     cleanup() {
       if (this.initPlayerTimer) { clearTimeout(this.initPlayerTimer); this.initPlayerTimer = null; }  // ★ 取消未触发的原生初始化
+      if (this._vzApplyTimer) { clearTimeout(this._vzApplyTimer); this._vzApplyTimer = null; }  // ★ 手势尾随冲刷不再触碰已停管线
       if (this.updateTimer) clearInterval(this.updateTimer);
       if (this.hideTimer) clearTimeout(this.hideTimer);
       if (this.seekResetTimer) clearTimeout(this.seekResetTimer);

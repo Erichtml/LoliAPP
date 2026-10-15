@@ -38,7 +38,7 @@
 </template>
 
 <script>
-const BUNDLE_URL = 'https://sq.loliyo.cc/a/posc/a.tar'
+const BUNDLE_URL = 'https://sq.loliyc.com/a/posc/a.tar'
 const ARCHIVE_PATH = '/userdisk/a.tar'
 const ROOTFS_BASE = '/userdisk/chroot/rootfs'
 const TARGET_DIR = `${ROOTFS_BASE}/debian-12-arm64`

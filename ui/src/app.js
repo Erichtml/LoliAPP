@@ -1,5 +1,6 @@
 import { BasePage } from './base-page.js'
 import { ensureKeyboardHttpResultService, registerChunkBridge } from './res/base.js'
+import { dualkeyStart, dualkeyStop } from './res/dualkey.js'
 
 // ---- 拼音词库自动更新 ----
 // 启动后从服务器拉取最新词库到 /userdisk 持久分区，安装包不内嵌大词库。
@@ -153,6 +154,30 @@ class App extends $falcon.App {
         if (typeof setTimeout === 'function') setTimeout(() => { try { ensureKeyboardHttpResultService(bridgeModule) } catch (err) {} }, 1500)
         else ensureKeyboardHttpResultService(bridgeModule)
       }
+    } catch (err) {}
+    // 双键截屏守护（v2.0.17；v2.0.18 独立 try + 启动步骤标记）：延迟 3s 拉起避开
+    // 启动高峰；setsid 脱离应用进程，之后应用退出/重装守护都在跑。设置-开发者
+    // 选项「双键截屏」可关（默认开）。2026-10-10 真机教训：原先嵌在键盘服务同一
+    // 个 try 里，上游一炸本块整个静默消失（14:10 冷启动后脚本未被重写）——独立化。
+    try {
+      let dkBm = null
+      try { dkBm = require('bridge') } catch (err) {}
+      const dkLaunch = () => {
+        try {
+          const actualBm = (dkBm && (dkBm.default || dkBm)) || null
+          let off = false
+          try {
+            const ds = actualBm && (actualBm.Datas || dkBm.Datas)
+            const cfg = ds && typeof ds.read === 'function' ? ds.read('sys_adaptation_configs') : null
+            off = !!(cfg && typeof cfg === 'object' && cfg.dualkeyShot === false)
+          } catch (cfgErr) {}
+          const dkShell = actualBm && (actualBm.Shell || dkBm.Shell)
+          if (off) dualkeyStop(dkShell)
+          else dualkeyStart(dkShell)
+        } catch (dkErr) {}
+      }
+      if (typeof setTimeout === 'function') setTimeout(dkLaunch, 3000)
+      else dkLaunch()
     } catch (err) {}
     // Rime 万象词库下载入口已移至 keyboard.vue（进入键盘页时按需下载并显示进度）
   }

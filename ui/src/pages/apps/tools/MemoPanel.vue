@@ -203,9 +203,7 @@ export default {
   background-color: transparent;
   border-radius: 12px;
   margin-bottom: 4px;
-  transition-property: background-color, transform;
-  transition-duration: 300ms;
-  transition-timing-function: cubic-bezier(0.25, 0.1, 0.25, 1);
+  /* ★ :active 设过的背景/transform 不进 transition：伪类回滚+同帧重渲染=透明卡死 */
 }
 .memo-list-item:active {
   background-color: rgba(255, 255, 255, 0.05);
@@ -252,7 +250,8 @@ export default {
   align-items: center;
   z-index: 50;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
-  transition-property: transform, opacity, background-color, box-shadow;
+  /* ★ :active 设过的 transform/opacity 不进 transition（伪类回滚+同帧重渲染=卡死） */
+  transition-property: background-color, box-shadow;
   transition-duration: 300ms;
   transition-timing-function: cubic-bezier(0.25, 0.1, 0.25, 1);
 }
@@ -296,9 +295,7 @@ export default {
   lines: 2;
   text-overflow: ellipsis;
   margin-right: 12px;
-  transition-property: opacity, transform;
-  transition-duration: 300ms;
-  transition-timing-function: ease;
+  /* ★ :active 设过的 opacity/transform 不进 transition：伪类回滚+同帧重渲染=透明卡死 */
 }
 .memo-detail-title:active {
   opacity: 0.6;
@@ -318,9 +315,8 @@ export default {
   border-radius: 12px;
   font-weight: 500;
   flex-shrink: 0;
-  transition-property: background-color, opacity, transform;
-  transition-duration: 300ms;
-  transition-timing-function: ease;
+  /* ★ 编辑按钮透明卡死根因：:active 的 opacity/transform/背景同时进了 transition，
+     抬手回滚走 transition 引擎+点击同帧重渲染（开编辑弹窗）→ 目标值丢失 opacity 卡 0 */
 }
 .memo-act-btn:active {
   opacity: 0.8;

@@ -523,9 +523,7 @@ export default {
   border-color: rgba(129, 140, 248, 0.4);
   justify-content: center;
   align-items: center;
-  transition-property: background-color;
-  transition-duration: 200ms;
-  transition-timing-function: ease;
+  /* ★ :active 设过的背景不进 transition：伪类回滚+同帧重渲染=样式卡死（MemoPanel 同根因） */
 }
 
 .retry-btn:active {

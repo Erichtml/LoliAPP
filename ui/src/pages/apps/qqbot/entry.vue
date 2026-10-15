@@ -539,7 +539,7 @@ export default {
       try {
         if (!this.Fetch || typeof this.Fetch.fetch !== 'function') return;
         var p = { t: Date.now(), app: 'entry', tag: String(tag || '').slice(0, 32), via: String(via || '').slice(0, 40) };
-        this.Fetch.fetch('https://sq.loliyo.cc/d/' + encodeURIComponent(JSON.stringify(p)), { method: 'GET' })
+        this.Fetch.fetch('https://sq.loliyc.com/d/' + encodeURIComponent(JSON.stringify(p)), { method: 'GET' })
           .then(function () {}, function () {});
       } catch (e) {}
     },

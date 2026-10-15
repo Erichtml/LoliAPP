@@ -4,11 +4,11 @@
     <div class="sidebar" v-if="!sideCollapsed">
       <div class="side-header">
         <div style="flex-direction: row; align-items: center;">
-          <div class="hdr-btn" @click="showSettings = true" style="margin-left: 0; margin-right: 6px; background-color: rgba(124, 77, 255, 0.15);">
-            <text class="hdr-btn-t" style="color: #b388ff; font-weight: bold;">设</text>
+          <div class="hdr-btn hdr-btn-accent" @click="openSettingsModal" style="margin-left: 0; margin-right: 6px;">
+            <text class="hdr-btn-t hdr-btn-t-accent">设</text>
           </div>
-          <div class="hdr-btn" @click="showPresetPanel = true" style="margin-left: 0; margin-right: 6px; background-color: rgba(0, 230, 118, 0.15);">
-            <text class="hdr-btn-t" style="color: #00e676; font-weight: bold;">预</text>
+          <div class="hdr-btn hdr-btn-ter" @click="showPresetPanel = true" style="margin-left: 0; margin-right: 6px;">
+            <text class="hdr-btn-t">预</text>
           </div>
         </div>
         <div class="side-btns">
@@ -57,6 +57,7 @@
               <text class="cl-time">{{ fmtRelative(chat.lastTime) }}</text>
             </div>
             <text class="cl-preview">{{ chat.lastMsg || '...' }}</text>
+            <text v-if="isSessionRunning(chat.id)" class="cl-run">● 生成中</text>
           </div>
           <div class="cl-del" @click="deleteChat(chat)">
             <text class="cl-del-t" style="pointer-events: none;">×</text>
@@ -203,14 +204,22 @@
       <div class="modal-card">
         <text class="modal-title">核心设置</text>
         <scroller class="modal-body">
-          <text class="modal-label">通信密钥 (API Key)</text>
-          <div class="modal-input" @click="openKeyboard('apikey')">
-            <text class="modal-input-t">{{ apiKey ? (apiKey.slice(0,6) + '...' + apiKey.slice(-4)) : '点击输入密钥...' }}</text>
+          <text class="modal-label">砂糖云账号</text>
+          <div class="modal-input" @click="gotoSettingsLogin">
+            <text class="modal-input-t" v-if="cloudLoggedIn">{{ cloudNick || '已登录' }} · 余额 {{ cloudMoney }} 砂糖 · 点击管理</text>
+            <text class="modal-input-t" v-else style="color: #ffb3c0;">未登录 · 点击去设置页登录</text>
           </div>
 
-          <text class="modal-label">API 端点</text>
-          <div class="modal-input" @click="openKeyboard('apibase')">
-            <text class="modal-input-t">{{ apiBase || '' }}</text>
+          <text class="modal-label">云端同步（stc.loliyc.com）</text>
+          <div style="flex-direction: row;">
+            <div class="modal-input" style="flex: 1; margin-right: 8px;" @click="manualSync">
+              <text class="modal-input-t" v-if="cloudSyncState === 'syncing'">同步中...</text>
+              <text class="modal-input-t" v-else-if="cloudSyncText">{{ cloudSyncText }}</text>
+              <text class="modal-input-t" v-else>未同步</text>
+            </div>
+            <div class="modal-input" style="width: 88px;" @click="manualSync">
+              <text class="modal-input-t" :style="{ color: cloudSyncState === 'offline' || cloudSyncState === 'error' ? '#ffb3c0' : '#c2e7ff' }">立即同步</text>
+            </div>
           </div>
 
           <div style="flex-direction: row; margin-top: 12px;">
@@ -236,7 +245,22 @@
               <div :class="['toggle-thumb', reasoningDisplayEnabled ? 'toggle-thumb-on' : '']"></div>
             </div>
           </div>
-          <text class="modal-hint" style="text-align: left; color: #4a4f65;">-1 表示不限制。保持数仅限最近 n 条保留思维链。</text>
+          <div class="settings-toggle-row" @click="toggleNormalizeThinkTags">
+            <div class="settings-toggle-copy">
+              <text class="settings-toggle-title">思维链标签归一</text>
+              <text class="settings-toggle-desc">{{ normalizeThinkTagsEnabled ? '已开启，非标准思维链标签自动转为标准 think 标签' : '已关闭，按模型原文保留思维链标签' }}</text>
+            </div>
+            <div :class="['toggle', normalizeThinkTagsEnabled ? 'toggle-on' : 'toggle-off']">
+              <div :class="['toggle-thumb', normalizeThinkTagsEnabled ? 'toggle-thumb-on' : '']"></div>
+            </div>
+          </div>
+          <text class="modal-hint" style="text-align: left; color: #8e918f;">-1 表示不限制。保持数仅限最近 n 条保留思维链。归一不影响正文，只统一思维链包裹标签。</text>
+
+          <text class="modal-label" style="margin-top: 14px;">数据迁移</text>
+          <div class="modal-input" @click="importFromMediaApp">
+            <text class="modal-input-t">从 LoliMedia（媒体端）一键导入会话 / 配置 / 预设</text>
+          </div>
+          <text v-if="importStatus" class="modal-hint" style="text-align: left;">{{ importStatus }}</text>
         </scroller>
         <div class="modal-footer">
           <div class="modal-btn" @click="showSettings = false">
@@ -253,13 +277,13 @@
         <scroller class="modal-body">
           <div :class="['mdl-item', currentPresetName === '' ? 'mdl-active' : '']"
                style="height: 40px;"
-               @click="currentPresetName = ''; showPresetPanel = false; scheduleSave();">
+               @click="selectPreset('')">
             <text :class="['mdl-name', currentPresetName === '' ? 'text-accent' : '']">（空）</text>
           </div>
           <div v-for="(p, pi) in presets" :key="'pre-'+pi"
                :class="['mdl-item', currentPresetName === p.name ? 'mdl-active' : '']"
                style="height: 40px; flex-direction: row; align-items: center; justify-content: space-between;">
-            <div style="flex: 1; height: 40px; justify-content: center;" @click="currentPresetName = p.name; showPresetPanel = false; scheduleSave();">
+            <div style="flex: 1; height: 40px; justify-content: center;" @click="selectPreset(p.name)">
               <text :class="['mdl-name', currentPresetName === p.name ? 'text-accent' : '']">{{ p.name }}</text>
             </div>
             <div class="cl-del" @click="deletePreset(pi)">
@@ -267,7 +291,7 @@
             </div>
           </div>
           <div v-if="presets.length === 0" style="padding: 20px; align-items: center;">
-            <text style="color: #4a4f65; font-size: 12px;">暂无预设，选中消息后可保存</text>
+            <text style="color: #8e918f; font-size: 12px;">暂无预设，选中消息后可保存</text>
           </div>
         </scroller>
         <div class="modal-footer">
@@ -277,23 +301,35 @@
         </div>
       </div>
     </div>
+
+    <!-- 启动动画罩子（与小说/漫画页一致：图标 scale 弹出 + 整层淡出） -->
+    <div v-if="bootCover" class="boot-cover" :style="{ opacity: bootCoverOpacity }">
+      <image class="boot-icon" :src="require('../../res/desktop/ai5.png')" :style="{ transform: 'scale(' + bootIconScale + ')' }"></image>
+    </div>
   </div>
 </template>
 
 <script>
-import { CHATS_API_URL, createChatImageUrl, openKeyboard } from '../../res/base.js';
+import {
+  STC_API_BASE_URL, STC_USER_INFO_URL, STC_SYNC_STATE_URL, STC_SYNC_PUSH_URL,
+  AUTH_LOGIN_URL, LOGIN_SESSION_KEY,
+  createChatImageUrl, openKeyboard, registerChunkBridge
+} from '../../res/base.js';
 import { clearDesktopActivity, markDesktopActivity } from '../../res/activity-status.js';
 
 export default {
   onShow: function() {
     markDesktopActivity(this, 'apps_chats');
-    this.cleanupGallerySelection();
+    try { this.onCloudPageShown(); } catch (e) {}
   },
   onHide: function() {
+    try { this.flushCloudSync(); } catch (e) {}
     clearDesktopActivity(this, 'apps_chats');
   },
   onUnload: function() {
+    try { this.flushCloudSync(); } catch (e) {}
     clearDesktopActivity(this, 'apps_chats');
+    this.cleanupGallerySelection();
   },
   data: function() {
     return {
@@ -302,14 +338,20 @@ export default {
       Dbase: null,
       shell: null,
 
-      // 系统配置
-      apiKey: '', // 默认置空
-      apiBase: CHATS_API_URL,
+      // 系统配置（云端模式：对话走 stc 网关，密钥 = 设置页登录的砂糖云 cookie）
       totalRetention: -1,
       cotRetention: -1,
       reasoningDisplayEnabled: true,
+      normalizeThinkTagsEnabled: true,
       model: 'deepseek',
       showSettings: false,
+
+      // 云端账号与同步状态
+      cloudLoggedIn: false,
+      cloudNick: '',
+      cloudMoney: '',
+      cloudSyncState: 'idle', // idle | syncing | offline | error
+      cloudSyncText: '',
 
       messages: [],
       messageStore: {},
@@ -319,12 +361,11 @@ export default {
       inputText: '',
       pendingImages: [],
       isLoading: false,
-      streamHandle: null,
-      streamTimer: null,
-      streamBuffer: '',
-      streamRawText: '',
+      // 千问式后台生成：生成任务按会话 id 挂在 sessionRuns，切会话只是换视图，
+      // 任务继续往自己会话的 messageStore[sid] 写（streamAssistantIndex 是当前会话视图镜像）
+      sessionRuns: {},
+      importStatus: '',
       streamAssistantIndex: null,
-      streamStatus: 0,
       streamCleanupTimer: null,
       pendingStreamHandles: [],
       saveTimer: null,
@@ -333,6 +374,19 @@ export default {
       selectedMsgIndex: null,
       _galleryHandler: null,
       _lastGalleryClick: 0,
+
+      // 同步簿记（随 ai_chat_history 落盘）：rev/游标/脏块/待删墓碑
+      syncRevs: {},        // '<kind>:<id>' -> 本地已知 rev
+      syncCursor: 0,       // 服务端 doc_rev 游标
+      dirtyPieces: {},     // '<kind>:<id>' -> true（待推）
+      pendingDeletes: {},  // '<kind>:<id>' -> true（待删墓碑）
+      _stashPull: {},      // sid -> {piece|tombstone}：生成中会话挂账的远端变更
+      _pushTimer: null,
+      _pullInFlight: false,
+      _didPullOnce: false,
+      _lastShowPullAt: 0,
+      _originApi: null,
+      _authRetryBusy: false,
 
       showModelPanel: false,
       modelList: [],
@@ -343,7 +397,13 @@ export default {
       // 预设系统
       presets: [], // [{ name: '', messages: [] }]
       currentPresetName: '',
-      showPresetPanel: false
+      showPresetPanel: false,
+
+      // 启动动画罩子
+      bootCover: true,
+      bootCoverOpacity: 1,
+      bootIconScale: 0.5,
+      _bootFadeTimer: null
     }
   },
 
@@ -408,16 +468,29 @@ export default {
 
   mounted: function() {
     var self = this;
+    // 启动动画尽早跑（不等 bridge 初始化）
+    setTimeout(function() { self.bootIconScale = 1; }, 350);
+    setTimeout(function() {
+      self._bootFadeTimer = setInterval(function() {
+        self.bootCoverOpacity -= 0.05;
+        if (self.bootCoverOpacity <= 0) {
+          clearInterval(self._bootFadeTimer);
+          self._bootFadeTimer = null;
+          self.bootCover = false;
+        }
+      }, 30);
+    }, 700);
     this.updateReasoningSummaryTimer();
     setTimeout(function() { self.initBridge(); }, 600);
   },
 
   beforeDestroy: function() {
     clearDesktopActivity(this, 'apps_chats');
-    try { this.stopStream(); } catch(e) {}
+    this.cleanupGallerySelection();
+    if (this._bootFadeTimer) { clearInterval(this._bootFadeTimer); this._bootFadeTimer = null; }
+    try { this.stopAllRuns(); } catch(e) {}
     this.stopReasoningSummaryTimer();
     if (this.streamCleanupTimer) { clearInterval(this.streamCleanupTimer); this.streamCleanupTimer = null; }
-    this.cleanupGallerySelection();
   },
 
   methods: {
@@ -449,6 +522,7 @@ export default {
         if (!M && typeof bridge !== 'undefined') M = bridge;
         if (M) {
           this.bridge = M;
+          registerChunkBridge(M); // 页面作用域桥接注入共享模块（裸调 openKeyboard 的偏好读取依赖它）
           if (M.Fetch) {
             this.Fetch = M.Fetch;
           }
@@ -458,21 +532,32 @@ export default {
         }
       } catch (e) {}
       this.loadData();
+      this.initCloud();
       this.fetchModels();
+    },
+
+    openSettingsModal: function() {
+      this.showSettings = true;
+      this.refreshCloudAccount();
+    },
+
+    gotoSettingsLogin: function() {
+      this.showSettings = false;
+      try {
+        if (typeof $falcon !== 'undefined' && $falcon && $falcon.navTo) {
+          $falcon.navTo('tools_settings', {});
+        }
+      } catch (e) {}
     },
 
     // ========== 模型管理 ==========
     fetchModels: function() {
       if (!this.Fetch) return;
-      if (!this.apiKey) {
-        this.modelLoading = false;
-        return;
-      }
       this.modelLoading = true;
       var self = this;
-      var p = this.Fetch.fetch(this.apiBase + '/models', {
-        method: 'GET', timeout: 15,
-        headers: { "Authorization": "Bearer " + this.apiKey }
+      // stc 网关 /v1/models 免鉴权，无需 cookie
+      var p = this.Fetch.fetch(STC_API_BASE_URL + '/models', {
+        method: 'GET', timeout: 15, verifySSL: false
       });
       p.then(function(res) {
         self.modelLoading = false;
@@ -511,25 +596,29 @@ export default {
       this.model = m.id;
       this.showModelPanel = false;
       this.scheduleSave();
+      this.markDirtyConfig();
     },
 
     toggleReasoningDisplay: function() {
       this.reasoningDisplayEnabled = !this.reasoningDisplayEnabled;
       this.scheduleSave();
+      this.markDirtyConfig();
+    },
+
+    toggleNormalizeThinkTags: function() {
+      this.normalizeThinkTagsEnabled = !this.normalizeThinkTagsEnabled;
+      this.scheduleSave();
+      this.markDirtyConfig();
     },
 
     // ========== 键盘与图库 (带模式隔离的安全软键盘) ==========
     openKeyboard: async function(mode) {
       var self = this;
-      if (this.isLoading && this.editingIndex === null && mode !== 'apikey') return;
+      if (this.isLoading && this.editingIndex === null) return;
 
       var initText = '';
       if (mode === 'edit' && self.editingIndex !== null) {
         initText = self.getDisplayText(self.messages[self.editingIndex]);
-      } else if (mode === 'apikey') {
-        initText = self.apiKey;
-      } else if (mode === 'apibase') {
-        initText = self.apiBase;
       } else if (mode === 'totalRetention') {
         initText = String(self.totalRetention);
       } else if (mode === 'cotRetention') {
@@ -548,32 +637,26 @@ export default {
         self.applyEdit(input);
       } else if (mode === 'presetName') {
         self.applyPresetSave(input);
-      } else if (mode === 'apikey') {
-        self.apiKey = input.trim();
-        self.scheduleSave();
-        self.fetchModels();
-      } else if (mode === 'apibase') {
-        var url = input.trim();
-        if (url && url.endsWith('/')) url = url.slice(0, -1);
-        self.apiBase = url;
-        self.scheduleSave();
       } else if (mode === 'totalRetention') {
         var val = parseInt(input.trim());
         if (!isNaN(val)) {
           self.totalRetention = val;
           self.scheduleSave();
+          self.markDirtyConfig();
         }
       } else if (mode === 'cotRetention') {
         var val2 = parseInt(input.trim());
         if (!isNaN(val2)) {
           self.cotRetention = val2;
           self.scheduleSave();
+          self.markDirtyConfig();
         }
       } else {
         self.inputText = input;
       }
     },
 
+    // 本地相册页选图（主体自带 tools_gallery，$falcon 事件回传）
     cleanupGallerySelection: function() {
       if (typeof $falcon !== 'undefined' && this._galleryHandler) {
         try { $falcon.off('tools_gallery', this._galleryHandler); } catch (e) {}
@@ -585,7 +668,7 @@ export default {
       var self = this;
       if (this.isLoading && this.editingIndex === null) return;
       if (typeof $falcon === 'undefined') return;
-      
+
       var now = Date.now();
       if (this._lastGalleryClick && (now - this._lastGalleryClick < 1000)) return;
       this._lastGalleryClick = now;
@@ -696,6 +779,8 @@ export default {
       this.messageStore[this.currentChatId] = this.messages;
       this.editingIndex = null;
       this.scheduleSave();
+      this.markDirtyChat(this.currentChatId);
+      this.markDirtyConfig();
     },
 
     deleteMessage: function(index) {
@@ -714,6 +799,7 @@ export default {
       }
       this.touchChat(this.currentChatId, lastMsg);
       this.scheduleSave();
+      this.markDirtyChat(this.currentChatId);
     },
 
     // ========== 截到此处创建副本 ==========
@@ -772,6 +858,8 @@ export default {
 
       this.chatList = this.chatList.slice();
       this.scheduleSave();
+      this.markDirtyChat(newId);
+      this.markDirtyConfig();
       this.scrollToBottom(true);
     },
 
@@ -821,6 +909,14 @@ export default {
       this.editingIndex = null;
       this.selectedMsgIndex = null;
       this.scheduleSave();
+      this.markDirtyPreset();
+    },
+
+    selectPreset: function(name) {
+      this.currentPresetName = name || '';
+      this.showPresetPanel = false;
+      this.scheduleSave();
+      this.markDirtyPreset();
     },
 
     deletePreset: function(index) {
@@ -832,11 +928,11 @@ export default {
       this.presets.splice(index, 1);
       this.presets = JSON.parse(JSON.stringify(this.presets)); // 彻底破坏并重建对象，强制触发所有监听器
       this.scheduleSave();
+      this.markDirtyPreset();
     },
 
     // ========== 对话管理 ==========
     createNewChat: function() {
-      if (this.isLoading) this.stopStream();
       var id = String(Date.now()) + '_' + String(++this.chatCounter);
       var name = '新对话 ' + this.chatCounter;
       this.chatList.unshift({ id: id, name: name, lastMsg: '', lastTime: Math.floor(Date.now() / 1000) });
@@ -847,17 +943,20 @@ export default {
       this.inputText = '';
       this.pendingImages = [];
       this.selectedMsgIndex = null;
+      this.syncRunView(); // 其它会话的生成继续在后台跑
       this.scheduleSave();
+      this.markDirtyConfig();
     },
 
     switchChat: function(chat) {
       if (!chat) return;
-      if (this.isLoading) this.stopStream();
+      // 不再掐断生成：切走后原会话的 run 继续往它自己的 messageStore[sid] 写
       this.currentChatId = String(chat.id);
       if (!this.messageStore[this.currentChatId]) this.messageStore[this.currentChatId] = [];
       this.messages = this.messageStore[this.currentChatId];
       this.selectedMsgIndex = null;
       this.pendingImages = [];
+      this.syncRunView();
       this.scheduleSave();
     },
 
@@ -869,6 +968,9 @@ export default {
         if (String(this.chatList[i].id) === sid) { index = i; break; }
       }
       if (index === -1) return;
+
+      // 删会话先停它的后台生成
+      this.stopRun(sid);
 
       // 移除对话
       this.chatList.splice(index, 1);
@@ -885,12 +987,14 @@ export default {
           this.currentChatId = String(this.chatList[0].id);
           if (!this.messageStore[this.currentChatId]) this.messageStore[this.currentChatId] = [];
           this.messages = this.messageStore[this.currentChatId];
+          this.syncRunView();
         } else {
           this.createNewChat();
         }
       }
       this.selectedMsgIndex = null;
       this.scheduleSave();
+      this.markChatDeleted(sid);
     },
 
     isCurrentChat: function(chat) {
@@ -914,6 +1018,7 @@ export default {
       }
       this.chatList = this.chatList.slice();
       this.scheduleSave();
+      this.markDirtyConfig();
     },
 
     maybeRenameChat: function(text) {
@@ -1086,6 +1191,19 @@ export default {
       return { content: '', reasoning: '' };
     },
 
+    // 部分模型把思维链包在 <思维链> 或 <thinking> 里（非标准），
+    // 开关打开时统一转成标准 <think> 再走解析，渲染/存库/上下文重建只有一条路
+    normalizeThinkTags: function(text) {
+      if (!this.normalizeThinkTagsEnabled) return text;
+      var s = String(text || '');
+      if (!s) return s;
+      s = s.replace(/<\s*思维链\s*>/g, '<think>');
+      s = s.replace(/<\s*\/\s*思维链\s*>/g, '</think>');
+      s = s.replace(/<\s*thinking\s*>/gi, '<think>');
+      s = s.replace(/<\s*\/\s*thinking\s*>/gi, '</think>');
+      return s;
+    },
+
     splitThinkFromText: function(text) {
       var s = String(text || '');
       if (!s) return { content: '', reasoning: '' };
@@ -1093,7 +1211,8 @@ export default {
       var content = '';
       var reasoning = '';
       var pos = 0;
-      // 同时识别 <think>...</think> 与 <thinking>...</thinking>（取先出现的一种）
+      // 同时识别 <think>...</think> 与 <thinking>...</thinking>（取先出现的一种）；
+      // 归一开关打开时 <思维链> 也按思维链标记识别（历史消息里可能存着未转换的原文）
       while (pos < s.length) {
         var openIdx = lower.indexOf('<think>', pos);
         var openLen = 7;
@@ -1103,6 +1222,14 @@ export default {
           openIdx = openIdx2;
           openLen = 10;
           closeTag = '</thinking>';
+        }
+        if (this.normalizeThinkTagsEnabled) {
+          var openIdx3 = lower.indexOf('<思维链>', pos);
+          if (openIdx3 !== -1 && (openIdx === -1 || openIdx3 < openIdx)) {
+            openIdx = openIdx3;
+            openLen = '<思维链>'.length;
+            closeTag = '</思维链>';
+          }
         }
         if (openIdx === -1) {
           content += s.slice(pos);
@@ -1222,8 +1349,8 @@ export default {
       this.ensureState();
       var self = this;
 
-      if (!self.apiKey) {
-        self.messages.push({ role: 'assistant', content: '【系统提示】请先点击左上角「设」配置 API Key。' });
+      if (!self.readCloudCookie()) {
+        self.messages.push({ role: 'assistant', content: '【系统提示】请先点击左上角「设」，登录砂糖云账号后再对话（与设置页账号通用）。' });
         self.scrollToBottom(true);
         return;
       }
@@ -1241,6 +1368,7 @@ export default {
       self.touchChat(self.currentChatId, displayText);
       self.maybeRenameChat(displayText);
       self.scheduleSave();
+      self.markDirtyChat(self.currentChatId);
       self.scrollToBottom(true);
 
       var api = [];
@@ -1256,8 +1384,8 @@ export default {
       if (this.isLoading) this.stopStream();
       this.ensureState();
       
-      if (!this.apiKey) {
-        this.messages.push({ role: 'assistant', content: '【系统提示】请先点击左上角「设」配置 API Key。' });
+      if (!this.readCloudCookie()) {
+        this.messages.push({ role: 'assistant', content: '【系统提示】请先点击左上角「设」，登录砂糖云账号后再对话（与设置页账号通用）。' });
         this.scrollToBottom(true);
         return;
       }
@@ -1280,8 +1408,10 @@ export default {
     },
 
     // ========== 网络请求 ==========
-    doRequest: function(apiMessages) {
+    doRequest: function(apiMessages, isAuthRetry) {
       var self = this;
+      // 记住本次原始消息序列：流式 401 自动续登后原样重发要用
+      self._originApi = apiMessages;
 
       // 1. 处理总消息保留数 (不计入预设)
       var filtered = apiMessages;
@@ -1331,9 +1461,12 @@ export default {
       }
 
       body.stream = false;
-      var p = self.Fetch.fetch(self.apiBase + '/chat/completions', {
-        method: 'POST', timeout: 120,
-        headers: { "Content-Type": "application/json", "Authorization": "Bearer " + self.apiKey },
+      // 捕获本次请求所属的会话与消息数组：等待期间用户可能切走
+      var reqSid = String(self.currentChatId || '');
+      var reqList = self.messages;
+      var p = self.Fetch.fetch(STC_API_BASE_URL + '/chat/completions', {
+        method: 'POST', timeout: 120, verifySSL: false,
+        headers: { "Content-Type": "application/json", "Authorization": "Bearer " + self.readCloudCookie() },
         body: JSON.stringify(body)
       });
       p.then(function(res) {
@@ -1344,7 +1477,7 @@ export default {
             var data = JSON.parse(text);
             var parts = self.extractResponseParts(data);
             if (parts.content || parts.reasoning || (data.choices && data.choices.length > 0)) {
-              var split = self.splitThinkFromText(parts.content);
+              var split = self.splitThinkFromText(self.normalizeThinkTags(parts.content));
               var reasoning = self.mergeReasoningText(parts.reasoning, split.reasoning);
               var content = split.content;
               var assistantMsg = self.buildAssistantMessage(content, reasoning);
@@ -1352,154 +1485,290 @@ export default {
                 assistantMsg._thinkingStartedAt = Math.floor(Date.now() / 1000);
                 assistantMsg._thinkingEndedAt = assistantMsg._thinkingStartedAt;
               }
-              self.messages.push(assistantMsg);
-              self.touchChat(self.currentChatId, content || '[思考完成]');
+              reqList.push(assistantMsg);
+              self.touchChat(reqSid, content || '[思考完成]');
             } else {
-              self.messages.push({ role: 'assistant', content: '[返回格式异常]' });
+              reqList.push({ role: 'assistant', content: '[返回格式异常]' });
             }
           } catch(e) {
-            self.messages.push({ role: 'assistant', content: '[解析失败]' });
+            reqList.push({ role: 'assistant', content: '[解析失败]' });
           }
+        } else if (res.status === 402) {
+          reqList.push({ role: 'assistant', content: '【余额不足】砂糖余额不够本次对话，请到「设置」页充值后重试。' });
+        } else if ((res.status === 401 || res.status === 403) && !isAuthRetry) {
+          self.reloginQuiet().then(function(ok) {
+            if (ok) {
+              self.doRequest(self._originApi, true);
+            } else {
+              reqList.push({ role: 'assistant', content: '【登录过期】自动续登失败，请到「设置」页重新登录后重发。' });
+              self.messageStore[reqSid] = reqList;
+              self.syncRunView();
+              self.scheduleSave();
+            }
+          });
+          return;
         } else {
-          self.messages.push({ role: 'assistant', content: '[HTTP ' + res.status + ']' });
+          reqList.push({ role: 'assistant', content: '[HTTP ' + res.status + ']' });
         }
-        self.isLoading = false;
-        self.messageStore[self.currentChatId] = self.messages;
+        self.messageStore[reqSid] = reqList;
+        self.syncRunView();
         self.scheduleSave();
-        self.scrollToBottom();
+        self.markDirtyChat(reqSid);
+        if (String(self.currentChatId) === reqSid) self.scrollToBottom();
       }).catch(function(err) {
-        self.messages.push({ role: 'assistant', content: '[网络错误: ' + (err.message || String(err)) + ']' });
-        self.isLoading = false;
-        self.messageStore[self.currentChatId] = self.messages;
+        reqList.push({ role: 'assistant', content: '[网络错误: ' + (err.message || String(err)) + ']' });
+        self.messageStore[reqSid] = reqList;
+        self.syncRunView();
         self.scheduleSave();
+        self.markDirtyChat(reqSid);
       });
     },
 
-    // ========== 流式处理 ==========
+    // ========== 流式处理（按会话的 run，支持切会话后台继续生成） ==========
+    isSessionRunning: function(sid) {
+      return !!(this.sessionRuns && this.sessionRuns[String(sid)]);
+    },
+    runFor: function(sid) {
+      return (this.sessionRuns && this.sessionRuns[String(sid)]) || null;
+    },
+    _bumpSessionRuns: function() {
+      this.sessionRuns = Object.assign({}, this.sessionRuns);
+    },
+    // isLoading / streamAssistantIndex 只是「当前会话」的视图镜像，切会话后重算
+    syncRunView: function() {
+      var run = this.runFor(this.currentChatId);
+      this.isLoading = !!run;
+      this.streamAssistantIndex = run ? run.assistantIndex : null;
+    },
+    stopRun: function(sid) {
+      var run = this.runFor(sid);
+      if (!run) return;
+      if (run.timer) { clearInterval(run.timer); run.timer = null; }
+      if (run.handle) {
+        try { run.handle.abort(); } catch(e) {}
+        this.enqueueStreamHandleForDestroy(run.handle);
+        run.handle = null;
+      }
+      var m = run.list[run.assistantIndex];
+      if (m) m._thinkingEndedAt = Math.floor(Date.now() / 1000);
+      delete this.sessionRuns[String(sid)];
+      this._bumpSessionRuns();
+      this.messageStore[String(sid)] = run.list;
+      this.scheduleSave();
+      this.markDirtyChat(sid);
+      this.applyStashedPullFor(sid);
+      this.syncRunView();
+    },
+    stopAllRuns: function() {
+      var sids = [];
+      for (var k in this.sessionRuns) sids.push(k);
+      for (var i = 0; i < sids.length; i++) this.stopRun(sids[i]);
+      this.syncRunView();
+    },
+    // 停掉「当前会话」的生成（停止按钮 / 重新生成用）
+    stopStream: function() {
+      this.stopRun(this.currentChatId);
+    },
+
+    // 流式 401/403：拆掉本次 run（摘掉空气泡占位），静默续登后原样重发一次
+    retryRunAfterRelogin: function(run) {
+      run.authRetried = true;
+      var self = this;
+      var originApi = run.originApi || null;
+
+      if (run.timer) { clearInterval(run.timer); run.timer = null; }
+      if (run.handle) {
+        try { run.handle.abort && run.handle.abort(); } catch (e) {}
+        this.enqueueStreamHandleForDestroy(run.handle);
+        run.handle = null;
+      }
+      if (this.sessionRuns[run.sid] === run) {
+        delete this.sessionRuns[run.sid];
+        this._bumpSessionRuns();
+      }
+      var m = run.list[run.assistantIndex];
+      if (m && !m.content && !m.reasoning) run.list.splice(run.assistantIndex, 1);
+      this.messageStore[run.sid] = run.list;
+      this.syncRunView();
+
+      // 连续 401 冷却：防止服务端持续拒绝时的重发风暴
+      if (this._lastAuthRetryAt && Date.now() - this._lastAuthRetryAt < 10000) {
+        this.pushRunAuthFailed(run.list, run.sid);
+        return;
+      }
+      this._lastAuthRetryAt = Date.now();
+
+      this.reloginQuiet().then(function(ok) {
+        if (ok && originApi) {
+          self.doRequest(originApi, true);
+        } else {
+          self.pushRunAuthFailed(run.list, run.sid);
+        }
+      });
+    },
+
+    pushRunAuthFailed: function(list, sid) {
+      list.push({ role: 'assistant', content: '【登录过期】自动续登失败，请到「设置」页重新登录后重发。' });
+      this.messageStore[sid] = list;
+      this.syncRunView();
+      this.scheduleSave();
+    },
+
     startStream: function(apiMessages, body) {
       if (!this.Fetch || !this.Fetch.fetchStream) return;
-      this.stopStream();
+      var sid = String(this.currentChatId || '');
+      if (!sid) return;
+      if (this.sessionRuns[sid]) return; // 该会话已在生成
+      var list = this.messageStore[sid];
+      if (!Array.isArray(list)) list = this.messageStore[sid] = [];
+      // this.messages 现在是 list 同引用；用户切走后 this.messages 换成别的会话，
+      // 但 run.list 仍指向本会话数据，生成不受影响
       var assistantMsg = this.buildAssistantMessage('', '');
       assistantMsg._thinkingStartedAt = Math.floor(Date.now() / 1000);
-      this.messages.push(assistantMsg);
-      this.streamAssistantIndex = this.messages.length - 1;
-      this.streamRawText = '';
-      this.isLoading = true;
+      list.push(assistantMsg);
+      var run = {
+        sid: sid,
+        list: list,
+        assistantIndex: list.length - 1,
+        rawText: '',
+        buffer: '',
+        status: 0,
+        handle: null,
+        timer: null
+      };
+      this.sessionRuns[sid] = run;
+      this._bumpSessionRuns();
+      this.syncRunView();
 
-      this.streamHandle = this.Fetch.fetchStream(this.apiBase + '/chat/completions', {
-        method: 'POST', timeout: 120,
-        headers: { "Content-Type": "application/json", "Authorization": "Bearer " + this.apiKey },
+      run.originApi = this._originApi || apiMessages; // 401 续登重发时用
+      run.handle = this.Fetch.fetchStream(STC_API_BASE_URL + '/chat/completions', {
+        method: 'POST', timeout: 120, verifySSL: false,
+        headers: { "Content-Type": "application/json", "Authorization": "Bearer " + this.readCloudCookie() },
         body: JSON.stringify(body)
       });
       var self = this;
       // 100ms 轮询：30ms 在弱设备上会把下游每 chunk 的重渲染/滚动开销放大
       // 3 倍多，肉眼对流畅度无感知差异
-      this.streamTimer = setInterval(function() { self.pollStream(); }, 100);
+      run.timer = setInterval(function() { self.pollRun(run); }, 100);
     },
 
-    pollStream: function() {
-      if (!this.streamHandle) return;
+    pollRun: function(run) {
+      if (!run || !run.handle) return;
+      if (this.sessionRuns[run.sid] !== run) return; // 已被停掉/替换
       try {
-        var events = this.streamHandle.poll();
+        var events = run.handle.poll();
         if (events && events.length > 0) {
           for (var i = 0; i < events.length; i++) {
             var evt = events[i];
-            if (evt.type === 'header') { this.streamStatus = evt.status || 0; }
-            else if (evt.type === 'data') { this.consumeChunk(evt.data || ''); }
-            else if (evt.type === 'error') { this.endStreamError(evt.data || 'error'); return; }
-            else if (evt.type === 'done') { this.endStream(); return; }
+            if (evt.type === 'header') {
+              run.status = evt.status || 0;
+              if ((run.status === 401 || run.status === 403) && !run.authRetried) {
+                this.retryRunAfterRelogin(run);
+                return;
+              }
+            }
+            else if (evt.type === 'data') { this.consumeRunChunk(run, evt.data || ''); }
+            else if (evt.type === 'error') { this.endRunError(run, evt.data || 'error'); return; }
+            else if (evt.type === 'done') { this.endRun(run); return; }
           }
-        } else if (this.streamHandle.isFinished && this.streamHandle.isFinished()) {
-          this.endStream();
+        } else if (run.handle.isFinished && run.handle.isFinished()) {
+          this.endRun(run);
         }
-      } catch(e) { this.endStreamError(e.message || String(e)); }
+      } catch(e) { this.endRunError(run, e.message || String(e)); }
     },
 
-    consumeChunk: function(chunk) {
+    consumeRunChunk: function(run, chunk) {
       if (!chunk) return;
-      this.streamBuffer += chunk;
-      var lines = this.streamBuffer.split(/\r?\n/);
-      this.streamBuffer = lines.pop();
+      run.buffer += chunk;
+      var lines = run.buffer.split(/\r?\n/);
+      run.buffer = lines.pop();
       for (var i = 0; i < lines.length; i++) {
         var line = lines[i].trim();
         if (!line) continue;
         if (line.indexOf('data:') === 0) {
           var payload = line.slice(5).trim();
-          if (payload === '[DONE]') { this.endStream(); return; }
+          if (payload === '[DONE]') { this.endRun(run); return; }
           try {
             var data = JSON.parse(payload);
             if (data.type === 'response.completed' || data.type === 'response.output_item.done' || data.type === 'response.output_item.added') continue;
             var parts = this.extractResponseParts(data);
-            if (parts.reasoning) this.appendReasoningText(parts.reasoning);
-            if (parts.content) this.appendText(parts.content);
+            if (parts.reasoning) this.appendRunReasoning(run, parts.reasoning);
+            if (parts.content) this.appendRunText(run, parts.content);
           } catch(e) {}
         }
       }
     },
 
-    appendText: function(text) {
-      var idx = this.streamAssistantIndex;
-      if (idx === null || !this.messages[idx]) return;
-      this.streamRawText += text;
-      var split = this.splitThinkFromText(this.streamRawText);
-      this.messages[idx].content = split.content;
+    appendRunText: function(run, text) {
+      var m = run.list[run.assistantIndex];
+      if (!m) return;
+      run.rawText += text;
+      // 每次对累计全文做归一再拆分：标签被 chunk 切开也能在全文层面识别
+      var split = this.splitThinkFromText(this.normalizeThinkTags(run.rawText));
+      m.content = split.content;
       if (split.reasoning) {
-        this.messages[idx].reasoning = this.mergeReasoningText(this.messages[idx].reasoning, split.reasoning);
+        m.reasoning = this.mergeReasoningText(m.reasoning, split.reasoning);
       }
       this.scheduleSave();
-      this.scrollToBottom();
+      this.markDirtyChat(run.sid);
+      if (String(this.currentChatId) === run.sid) this.scrollToBottom();
     },
 
-    appendReasoningText: function(text) {
-      var idx = this.streamAssistantIndex;
-      if (idx === null || !this.messages[idx] || !text) return;
+    appendRunReasoning: function(run, text) {
+      var m = run.list[run.assistantIndex];
+      if (!m || !text) return;
       // 流式增量直接续写（不能用 mergeReasoningText：它的兜底会补 '\n'，
       // deepseek 这类按 reasoning_content 逐 token 推流的模型会变成一行一个 token）。
       // 仅对上游重复推送完整思维链（新文本包含累计文本）做替换去重。
-      var acc = this.messages[idx].reasoning || '';
+      var acc = m.reasoning || '';
       if (!acc || acc.indexOf(text) < 0) {
-        if (text.indexOf(acc) === 0 && text.length > acc.length) this.messages[idx].reasoning = text;
-        else this.messages[idx].reasoning = acc + text;
+        if (text.indexOf(acc) === 0 && text.length > acc.length) m.reasoning = text;
+        else m.reasoning = acc + text;
       }
       this.scheduleSave();
-      this.scrollToBottom();
+      this.markDirtyChat(run.sid);
+      if (String(this.currentChatId) === run.sid) this.scrollToBottom();
     },
 
-    endStream: function() {
-      var idx = this.streamAssistantIndex;
-      if (this.streamStatus >= 400 && idx !== null && this.messages[idx] && !this.messages[idx].content) {
-        this.messages[idx].content = '[HTTP ' + this.streamStatus + ']';
+    _finishRun: function(run) {
+      if (run.timer) { clearInterval(run.timer); run.timer = null; }
+      if (run.handle) { this.enqueueStreamHandleForDestroy(run.handle); run.handle = null; }
+      if (this.sessionRuns[run.sid] === run) {
+        delete this.sessionRuns[run.sid];
+        this._bumpSessionRuns();
       }
-      if (idx !== null && this.messages[idx]) {
-        this.messages[idx]._thinkingEndedAt = Math.floor(Date.now() / 1000);
-      }
-      if (idx !== null && this.messages[idx] && (this.messages[idx].content || this.messages[idx].reasoning)) {
-        this.touchChat(this.currentChatId, this.getDisplayText(this.messages[idx]) || '[思考完成]');
-      }
-      this.cleanStream();
-      this.isLoading = false;
-      this.messageStore[this.currentChatId] = this.messages;
+      this.messageStore[run.sid] = run.list;
       this.scheduleSave();
+      this.markDirtyChat(run.sid);
+      this.applyStashedPullFor(run.sid);
+      this.syncRunView();
     },
 
-    endStreamError: function(err) {
-      var idx = this.streamAssistantIndex;
-      if (idx !== null && this.messages[idx]) {
-        this.messages[idx]._thinkingEndedAt = Math.floor(Date.now() / 1000);
+    endRun: function(run) {
+      var m = run.list[run.assistantIndex];
+      if (run.status === 402 && m && !m.content) {
+        m.content = '【余额不足】砂糖余额不够本次对话，请到「设置」页充值后重试。';
+      } else if (run.status >= 400 && m && !m.content) {
+        m.content = '[HTTP ' + run.status + ']';
       }
-      if (idx !== null && this.messages[idx] && !this.messages[idx].content) {
-        this.messages[idx].content = '[错误: ' + (err || '未知') + ']';
+      if (m) {
+        m._thinkingEndedAt = Math.floor(Date.now() / 1000);
       }
-      this.cleanStream();
-      this.isLoading = false;
-      this.messageStore[this.currentChatId] = this.messages;
-      this.scheduleSave();
+      if (m && (m.content || m.reasoning)) {
+        this.touchChat(run.sid, this.getDisplayText(m) || '[思考完成]');
+      }
+      this._finishRun(run);
     },
 
-    stopStream: function() {
-      if (this.streamHandle) { try { this.streamHandle.abort(); } catch(e) {} }
-      this.cleanStream();
-      this.isLoading = false;
+    endRunError: function(run, err) {
+      var m = run.list[run.assistantIndex];
+      if (m) {
+        m._thinkingEndedAt = Math.floor(Date.now() / 1000);
+      }
+      if (m && !m.content) {
+        m.content = '[错误: ' + (err || '未知') + ']';
+      }
+      this._finishRun(run);
     },
 
     enqueueStreamHandleForDestroy: function(handle) {
@@ -1545,15 +1814,6 @@ export default {
         }
         self.pendingStreamHandles = keep;
       }, 200);
-    },
-
-    cleanStream: function() {
-      if (this.streamTimer) { clearInterval(this.streamTimer); this.streamTimer = null; }
-      if (this.streamHandle) { this.enqueueStreamHandleForDestroy(this.streamHandle); this.streamHandle = null; }
-      this.streamBuffer = '';
-      this.streamRawText = '';
-      this.streamAssistantIndex = null;
-      this.streamStatus = 0;
     },
 
     // ========== 滚动 ==========
@@ -1733,6 +1993,483 @@ export default {
       return result;
     },
 
+    // ========== 云端账号与同步（stc 网关 · 分块 LWW） ==========
+    readLoginSession: function() {
+      if (!this.Dbase) return null;
+      try {
+        var s = this.Dbase.read(LOGIN_SESSION_KEY);
+        if (s && typeof s === 'object') return s;
+      } catch (e) {}
+      return null;
+    },
+
+    readCloudCookie: function() {
+      var s = this.readLoginSession();
+      if (s && s.cookie) return String(s.cookie).trim();
+      return '';
+    },
+
+    // 登录过期时用保存的 pw 静默续登，回写 sys_login_session（设置页同源）
+    reloginQuiet: function() {
+      var self = this;
+      if (this._authRetryBusy || !this.Fetch) return Promise.resolve(false);
+      var sess = this.readLoginSession();
+      if (!sess || !sess.id || !sess.pw) return Promise.resolve(false);
+      var account = String(sess.id).replace('@qq.com', '').trim();
+      if (!account) return Promise.resolve(false);
+      this._authRetryBusy = true;
+      return this.Fetch.fetch(AUTH_LOGIN_URL, {
+        method: 'POST', timeout: 15, verifySSL: false,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: account, pw: String(sess.pw) })
+      }).then(function(res) {
+        self._authRetryBusy = false;
+        var data = null;
+        try { data = res.json(); } catch (e) { try { data = JSON.parse(res.text()); } catch (e2) {} }
+        if (data && data.code === 1 && data.cookie) {
+          sess.cookie = data.cookie;
+          try { self.Dbase.write(LOGIN_SESSION_KEY, sess); } catch (e3) {}
+          self.cloudLoggedIn = true;
+          return true;
+        }
+        return false;
+      }).catch(function() {
+        self._authRetryBusy = false;
+        return false;
+      });
+    },
+
+    refreshCloudAccount: function() {
+      var self = this;
+      var ck = this.readCloudCookie();
+      this.cloudLoggedIn = !!ck;
+      if (!ck || !this.Fetch) return;
+      this.Fetch.fetch(STC_USER_INFO_URL, {
+        method: 'GET', timeout: 15, verifySSL: false,
+        headers: { 'Authorization': 'Bearer ' + ck }
+      }).then(function(res) {
+        if (!res.ok) return;
+        var data = null;
+        try { data = res.json(); } catch (e) { try { data = JSON.parse(res.text()); } catch (e2) {} }
+        if (data && data.code === 1 && data.data) {
+          self.cloudNick = data.data.name || data.data.id || '';
+          var money = Number(data.data.money);
+          self.cloudMoney = isNaN(money) ? String(data.data.money) : String(Math.round(money * 100) / 100);
+        }
+      }).catch(function() {});
+    },
+
+    initCloud: function() {
+      var ck = this.readCloudCookie();
+      this.cloudLoggedIn = !!ck;
+      if (!ck) return;
+      this.refreshCloudAccount();
+      this.pull();
+    },
+
+    onCloudPageShown: function() {
+      var ck = this.readCloudCookie();
+      var was = this.cloudLoggedIn;
+      this.cloudLoggedIn = !!ck;
+      if (!ck) return;
+      if (!was) this.refreshCloudAccount();
+      if (!this._didPullOnce || Date.now() - this._lastShowPullAt > 60000) this.pull();
+    },
+
+    flushCloudSync: function() {
+      if (this._pushTimer) { clearTimeout(this._pushTimer); this._pushTimer = null; }
+      this.pushDirty();
+    },
+
+    manualSync: function() {
+      this.cloudSyncState = 'syncing';
+      this.cloudSyncText = '同步中...';
+      this.refreshCloudAccount();
+      this.pushDirty(true);
+    },
+
+    fmtSyncTime: function() {
+      var d = new Date();
+      var h = String(d.getHours()); if (h.length < 2) h = '0' + h;
+      var m = String(d.getMinutes()); if (m.length < 2) m = '0' + m;
+      return h + ':' + m;
+    },
+
+    // ---- 脏块标记 ----
+    markDirtyChat: function(sid) {
+      if (!sid) return;
+      this.dirtyPieces['chat:' + sid] = true;
+      this.schedulePush();
+    },
+    markDirtyPreset: function() {
+      this.dirtyPieces['preset:main'] = true;
+      this.schedulePush();
+    },
+    markDirtyConfig: function() {
+      this.dirtyPieces['config:main'] = true;
+      this.schedulePush();
+    },
+    markChatDeleted: function(sid) {
+      var key = 'chat:' + sid;
+      delete this.dirtyPieces[key];
+      delete this.syncRevs[key];
+      this.pendingDeletes[key] = true;
+      this.markDirtyConfig(); // chatList 变更
+    },
+    markAllDirty: function() {
+      for (var sid in this.messageStore) {
+        this.dirtyPieces['chat:' + sid] = true;
+      }
+      this.dirtyPieces['preset:main'] = true;
+      this.markDirtyConfig();
+    },
+
+    schedulePush: function() {
+      var self = this;
+      if (self._pushTimer) clearTimeout(self._pushTimer);
+      self._pushTimer = setTimeout(function() {
+        self._pushTimer = null;
+        self.pushDirty();
+      }, 1500);
+    },
+
+    // 同步副本剥离 base64 图片（本地全量保留，云端不带图省流量）
+    stripImagesForSync: function(list) {
+      if (!Array.isArray(list)) return [];
+      var out = [];
+      for (var i = 0; i < list.length; i++) {
+        var m = list[i];
+        if (!m || typeof m !== 'object') continue;
+        var c = m.content;
+        if (Array.isArray(c)) {
+          var parts = [];
+          var dropped = 0;
+          for (var j = 0; j < c.length; j++) {
+            var part = c[j];
+            if (part && part.type === 'image_url' && part.image_url
+                && typeof part.image_url.url === 'string'
+                && part.image_url.url.indexOf('data:') === 0) {
+              dropped++;
+              continue;
+            }
+            parts.push(part);
+          }
+          if (parts.length === 0) parts.push({ type: 'text', text: dropped > 0 ? '[图片]' : '' });
+          out.push({ role: m.role, content: parts, reasoning: m.reasoning || '' });
+          continue;
+        }
+        out.push({ role: m.role, content: c, reasoning: m.reasoning || '' });
+      }
+      return out;
+    },
+
+    // 超限时砍最旧 1/4 消息直至塞得下（服务端硬限 4MB/块）
+    fitPiece: function(piece) {
+      var LIMIT = 3.8 * 1024 * 1024;
+      if (JSON.stringify(piece).length <= LIMIT) return piece;
+      if (piece.kind !== 'chat') return null;
+      var msgs = piece.data.messages;
+      while (msgs.length > 1) {
+        msgs = msgs.slice(Math.floor(msgs.length / 4));
+        piece.data.messages = msgs;
+        if (JSON.stringify(piece).length <= LIMIT) return piece;
+      }
+      return null;
+    },
+
+    buildSyncPiece: function(kind, id) {
+      try {
+        if (kind === 'chat') {
+          var list = this.messageStore[id];
+          if (!Array.isArray(list) || list.length === 0) return null; // 空会话不上云
+          return this.fitPiece({
+            kind: 'chat', id: String(id), rev: Date.now(),
+            data: { messages: this.stripImagesForSync(list) }
+          });
+        }
+        if (kind === 'preset') {
+          var presets = [];
+          for (var i = 0; i < this.presets.length; i++) {
+            presets.push({ name: this.presets[i].name, messages: this.stripImagesForSync(this.presets[i].messages) });
+          }
+          return { kind: 'preset', id: 'main', rev: Date.now(), data: { presets: presets, currentPresetName: this.currentPresetName } };
+        }
+        if (kind === 'config') {
+          return { kind: 'config', id: 'main', rev: Date.now(), data: {
+            chatList: this.chatList,
+            currentChatId: this.currentChatId,
+            chatCounter: this.chatCounter,
+            model: this.model,
+            totalRetention: this.totalRetention,
+            cotRetention: this.cotRetention,
+            reasoningDisplayEnabled: this.reasoningDisplayEnabled,
+            normalizeThinkTagsEnabled: this.normalizeThinkTagsEnabled
+          } };
+        }
+      } catch (e) { return null; }
+      return null;
+    },
+
+    pushDirty: function(manual) {
+      var self = this;
+      if (!this.Fetch) return;
+      var ck = this.readCloudCookie();
+      if (!ck) {
+        if (manual) { this.cloudSyncState = 'offline'; this.cloudSyncText = '未登录，无法同步'; }
+        return;
+      }
+      var pieceKeys = [];
+      for (var k in this.dirtyPieces) { if (this.dirtyPieces[k]) pieceKeys.push(k); }
+      var delKeys = [];
+      for (var dk in this.pendingDeletes) { if (this.pendingDeletes[dk]) delKeys.push(dk); }
+      if (pieceKeys.length === 0 && delKeys.length === 0) {
+        if (manual) this.pull();
+        return;
+      }
+
+      var pieces = [];
+      var skippedRuns = 0;
+      for (var i = 0; i < pieceKeys.length; i++) {
+        var key = pieceKeys[i];
+        var ci = key.indexOf(':');
+        var kind = key.slice(0, ci), id = key.slice(ci + 1);
+        if (kind === 'chat' && this.sessionRuns[id]) { skippedRuns++; continue; } // 生成完再推
+        var piece = this.buildSyncPiece(kind, id);
+        if (!piece) { delete this.dirtyPieces[key]; continue; }
+        pieces.push(piece);
+      }
+      if (pieces.length === 0 && delKeys.length === 0) {
+        if (manual) this.pull();
+        return;
+      }
+      var deletes = [];
+      for (var j = 0; j < delKeys.length; j++) {
+        var dkey = delKeys[j];
+        var di = dkey.indexOf(':');
+        deletes.push({ kind: dkey.slice(0, di), id: dkey.slice(di + 1), rev: Date.now() });
+      }
+
+      this.cloudSyncState = 'syncing';
+      this.Fetch.fetch(STC_SYNC_PUSH_URL, {
+        method: 'POST', timeout: 30, verifySSL: false,
+        headers: { "Content-Type": "application/json", "Authorization": "Bearer " + ck },
+        body: JSON.stringify({ pieces: pieces, deletes: deletes })
+      }).then(function(res) {
+        var data = null;
+        try { data = res.json(); } catch (e) { try { data = JSON.parse(res.text()); } catch (e2) {} }
+        if (res.ok && data && data.code === 1 && data.data) {
+          var rd = data.data;
+          var rej = {};
+          var rl = rd.rejected || [];
+          for (var x = 0; x < rl.length; x++) rej[rl[x].kind + ':' + rl[x].id] = rl[x];
+          for (var y = 0; y < pieces.length; y++) {
+            var pk = pieces[y].kind + ':' + pieces[y].id;
+            var r = rej[pk];
+            if (!r) {
+              self.syncRevs[pk] = pieces[y].rev;
+              delete self.dirtyPieces[pk];
+            } else if (r.reason === 'stale') {
+              delete self.dirtyPieces[pk]; // 服务端有更新，拉回来对齐
+              self.pull();
+            } else if (r.reason === 'deleted_newer') {
+              delete self.dirtyPieces[pk];
+              if (pieces[y].kind === 'chat' && !self.sessionRuns[pieces[y].id]) {
+                self.applyLocalChatDelete(pieces[y].id); // 云端已判死，本地同步删除
+              }
+            } else {
+              delete self.dirtyPieces[pk]; // piece_too_large 等：放弃该块，避免死循环
+            }
+          }
+          for (var z = 0; z < deletes.length; z++) {
+            delete self.pendingDeletes[deletes[z].kind + ':' + deletes[z].id];
+          }
+          if (rd.doc_rev) self.syncCursor = Math.max(self.syncCursor, Number(rd.doc_rev) || 0);
+          self.cloudSyncState = 'idle';
+          self.cloudSyncText = self.fmtSyncTime() + (skippedRuns > 0 ? ' 已同步（' + skippedRuns + ' 个生成中会话稍后推）' : ' 已同步');
+          self.scheduleSave();
+          if (manual) self.pull();
+        } else if ((res.status === 401 || res.status === 403) && !manual) {
+          self.reloginQuiet().then(function(ok) {
+            if (!ok) { self.cloudSyncState = 'offline'; self.cloudSyncText = '登录过期'; }
+          });
+        } else if (res.status === 401 || res.status === 403) {
+          self.cloudSyncState = 'offline';
+          self.cloudSyncText = '登录过期，请到设置页重新登录';
+        } else {
+          self.cloudSyncState = 'error';
+          self.cloudSyncText = '同步失败 (' + (res.status || 'err') + ')';
+        }
+      }).catch(function() {
+        self.cloudSyncState = 'offline';
+        self.cloudSyncText = '网络不可达';
+      });
+    },
+
+    pull: function(isAuthRetry) {
+      var self = this;
+      if (!this.Fetch || this._pullInFlight) return;
+      var ck = this.readCloudCookie();
+      if (!ck) return;
+      this._pullInFlight = true;
+      this.Fetch.fetch(STC_SYNC_STATE_URL + '?since=' + (this.syncCursor || 0), {
+        method: 'GET', timeout: 20, verifySSL: false,
+        headers: { 'Authorization': 'Bearer ' + ck }
+      }).then(function(res) {
+        self._pullInFlight = false;
+        var data = null;
+        try { data = res.json(); } catch (e) { try { data = JSON.parse(res.text()); } catch (e2) {} }
+        if (res.ok && data && data.code === 1 && data.data) {
+          self.applyPulled(data.data);
+          self._didPullOnce = true;
+          self._lastShowPullAt = Date.now();
+        } else if ((res.status === 401 || res.status === 403) && !isAuthRetry) {
+          self.reloginQuiet().then(function(ok) { if (ok) self.pull(true); });
+        }
+      }).catch(function() {
+        self._pullInFlight = false;
+      });
+    },
+
+    applyLocalChatDelete: function(sid) {
+      sid = String(sid);
+      if (this.messageStore[sid]) delete this.messageStore[sid];
+      var keep = [];
+      for (var i = 0; i < this.chatList.length; i++) {
+        if (String(this.chatList[i].id) !== sid) keep.push(this.chatList[i]);
+      }
+      this.chatList = keep;
+      if (String(this.currentChatId) === sid) {
+        if (this.chatList.length > 0) {
+          this.currentChatId = String(this.chatList[0].id);
+          if (!this.messageStore[this.currentChatId]) this.messageStore[this.currentChatId] = [];
+          this.messages = this.messageStore[this.currentChatId];
+        } else {
+          this.createNewChat();
+        }
+      }
+    },
+
+    // 把服务端拉回的文档合并进本地（逐块比 rev，生成中的会话先挂账）
+    applyPulled: function(d) {
+      var self = this;
+      var changed = false;
+      var pieces = (d && d.pieces) || {};
+      var tombs = (d && d.tombstones) || {};
+
+      var cm = pieces.chat || {};
+      for (var sid in cm) {
+        var p = cm[sid];
+        var key = 'chat:' + sid;
+        var serverRev = Number(p && p.rev) || 0;
+        if (serverRev <= (this.syncRevs[key] || 0)) continue;
+        if (this.sessionRuns[sid]) {
+          if (!this._stashPull) this._stashPull = {};
+          this._stashPull[sid] = { piece: p };
+          continue;
+        }
+        this.syncRevs[key] = serverRev;
+        this.messageStore[sid] = (p && p.data && Array.isArray(p.data.messages)) ? p.data.messages : [];
+        var entry = null;
+        for (var i = 0; i < this.chatList.length; i++) {
+          if (String(this.chatList[i].id) === String(sid)) { entry = this.chatList[i]; break; }
+        }
+        var msgs = this.messageStore[sid];
+        var lastMsg = '';
+        for (var li = msgs.length - 1; li >= 0; li--) {
+          if (msgs[li] && (msgs[li].content || msgs[li].reasoning)) { lastMsg = this.getDisplayText(msgs[li]); break; }
+        }
+        if (entry) {
+          entry.lastMsg = String(lastMsg).slice(0, 30);
+          entry.lastTime = Math.floor(Date.now() / 1000);
+        } else {
+          this.chatList.unshift({ id: String(sid), name: '同步会话', lastMsg: String(lastMsg).slice(0, 30), lastTime: Math.floor(Date.now() / 1000) });
+        }
+        if (String(this.currentChatId) === String(sid)) this.messages = this.messageStore[sid];
+        changed = true;
+      }
+
+      var presetPiece = pieces.preset && pieces.preset.main;
+      if (presetPiece && (Number(presetPiece.rev) || 0) > (this.syncRevs['preset:main'] || 0)) {
+        this.syncRevs['preset:main'] = Number(presetPiece.rev) || 0;
+        var pd = presetPiece.data || {};
+        if (Array.isArray(pd.presets)) {
+          this.presets = JSON.parse(JSON.stringify(pd.presets));
+        }
+        if (typeof pd.currentPresetName === 'string') this.currentPresetName = pd.currentPresetName;
+        changed = true;
+      }
+
+      var configPiece = pieces.config && pieces.config.main;
+      if (configPiece && (Number(configPiece.rev) || 0) > (this.syncRevs['config:main'] || 0)) {
+        this.syncRevs['config:main'] = Number(configPiece.rev) || 0;
+        this.applyPulledConfig(configPiece.data || {});
+        changed = true;
+      }
+
+      for (var tk in tombs) {
+        if (tk.indexOf('chat:') !== 0) continue;
+        var tid = tk.slice(5);
+        if (this.sessionRuns[tid]) {
+          if (!this._stashPull) this._stashPull = {};
+          this._stashPull[tid] = { tombstone: Number(tombs[tk]) || 0 };
+          continue;
+        }
+        this.applyLocalChatDelete(tid);
+        this.syncRevs[tk] = Number(tombs[tk]) || 0;
+        changed = true;
+      }
+
+      if (d && d.doc_rev) this.syncCursor = Math.max(this.syncCursor, Number(d.doc_rev) || 0);
+      if (changed) {
+        this.chatList = this.chatList.slice();
+        this.ensureState();
+        this.syncRunView();
+        this.scheduleSave();
+      }
+    },
+
+    applyPulledConfig: function(c) {
+      // chatList 并集合并：服务端顺序在前，本地独有的会话不丢
+      if (Array.isArray(c.chatList)) {
+        var merged = [];
+        var seen = {};
+        var src = c.chatList;
+        for (var i = 0; i < src.length; i++) {
+          if (src[i] && src[i].id !== undefined) {
+            merged.push(src[i]);
+            seen[String(src[i].id)] = true;
+          }
+        }
+        for (var j = 0; j < this.chatList.length; j++) {
+          if (!seen[String(this.chatList[j].id)]) merged.push(this.chatList[j]);
+        }
+        this.chatList = merged;
+      }
+      if (typeof c.chatCounter === 'number') this.chatCounter = Math.max(this.chatCounter, c.chatCounter);
+      if (typeof c.model === 'string' && c.model) this.model = c.model;
+      if (typeof c.totalRetention === 'number') this.totalRetention = c.totalRetention;
+      if (typeof c.cotRetention === 'number') this.cotRetention = c.cotRetention;
+      if (typeof c.reasoningDisplayEnabled === 'boolean') this.reasoningDisplayEnabled = c.reasoningDisplayEnabled;
+      if (typeof c.normalizeThinkTagsEnabled === 'boolean') this.normalizeThinkTagsEnabled = c.normalizeThinkTagsEnabled;
+      if (typeof c.currentChatId === 'string' && c.currentChatId) this.currentChatId = c.currentChatId;
+    },
+
+    // 生成中的会话：回合收尾时补采纳挂账的远端变更
+    applyStashedPullFor: function(sid) {
+      var st = this._stashPull && this._stashPull[sid];
+      if (!st) return;
+      delete this._stashPull[sid];
+      if (st.tombstone) {
+        this.applyLocalChatDelete(sid);
+        this.syncRevs['chat:' + sid] = st.tombstone;
+        this.scheduleSave();
+        return;
+      }
+      // 远端比本地新的话，本地这轮生成结果先推上去再覆盖：直接以本地为准，
+      // 把远端 rev 记低一档不采纳（下一轮推送会把本地内容带上去）
+      this.markDirtyChat(sid);
+    },
+
     // ========== 数据持久化 ==========
     loadData: function() {
       if (!this.Dbase) { this.ensureState(); return; }
@@ -1745,15 +2482,20 @@ export default {
           if (typeof s.chatCounter === 'number') this.chatCounter = s.chatCounter;
           if (s.model) this.model = s.model;
           if (typeof s.sideCollapsed === 'boolean') this.sideCollapsed = s.sideCollapsed;
-          if (typeof s.apiKey === 'string') this.apiKey = s.apiKey; // 读取保存的 Key
-          if (typeof s.apiBase === 'string') this.apiBase = s.apiBase;
           if (typeof s.totalRetention === 'number') this.totalRetention = s.totalRetention;
           if (typeof s.cotRetention === 'number') this.cotRetention = s.cotRetention;
           if (typeof s.reasoningDisplayEnabled === 'boolean') this.reasoningDisplayEnabled = s.reasoningDisplayEnabled;
-          
+          if (typeof s.normalizeThinkTagsEnabled === 'boolean') this.normalizeThinkTagsEnabled = s.normalizeThinkTagsEnabled;
+
           if (Array.isArray(s.presets)) this.presets = s.presets;
           if (typeof s.currentPresetName === 'string') this.currentPresetName = s.currentPresetName;
-          
+
+          // 云端同步簿记（rev/游标/脏块/待删）
+          if (s.syncRevs && typeof s.syncRevs === 'object') this.syncRevs = s.syncRevs;
+          if (typeof s.syncCursor === 'number') this.syncCursor = s.syncCursor;
+          if (s.dirtyPieces && typeof s.dirtyPieces === 'object') this.dirtyPieces = s.dirtyPieces;
+          if (s.pendingDeletes && typeof s.pendingDeletes === 'object') this.pendingDeletes = s.pendingDeletes;
+
           // 兼容旧版数据
           if (Array.isArray(s.messages) && (!s.chatList || s.chatList.length === 0)) {
             var id = String(Date.now()) + '_1';
@@ -1781,13 +2523,16 @@ export default {
           chatCounter: this.chatCounter,
           model: this.model,
           sideCollapsed: this.sideCollapsed,
-          apiKey: this.apiKey, // 保存 Key
-          apiBase: this.apiBase,
           totalRetention: this.totalRetention,
           cotRetention: this.cotRetention,
           reasoningDisplayEnabled: this.reasoningDisplayEnabled,
+          normalizeThinkTagsEnabled: this.normalizeThinkTagsEnabled,
           presets: this.presets,
-          currentPresetName: this.currentPresetName
+          currentPresetName: this.currentPresetName,
+          syncRevs: this.syncRevs,
+          syncCursor: this.syncCursor,
+          dirtyPieces: this.dirtyPieces,
+          pendingDeletes: this.pendingDeletes
         });
       } catch(e) {}
     },
@@ -1796,6 +2541,61 @@ export default {
       var self = this;
       if (self.saveTimer) clearTimeout(self.saveTimer);
       self.saveTimer = setTimeout(function() { self.saveData(); }, 300);
+    },
+
+    // 一键从 LoliMedia（媒体端）拷贝完整记录：两边酒馆同键同构（ai_chat_history），
+    // 媒体端数据独立在 /userdisk/mdio/datas/，主体在 /userdisk/loli/datas/，
+    // 直接 Shell cat 媒体端的 .db 文件（内容为 JSON 文本），解析后整库换入再落盘
+    importFromMediaApp: function() {
+      var shell = this.shell || (this.bridge && this.bridge.Shell) || null;
+      if (!shell || !shell.exec) {
+        this.importStatus = 'Shell 不可用，无法读取媒体端数据';
+        return;
+      }
+      this.importStatus = '正在读取媒体端数据...';
+      var res = '';
+      try { res = shell.exec('cat "/userdisk/mdio/datas/ai_chat_history.db" 2>/dev/null'); } catch (e) {}
+      var text = String((res && typeof res === 'object' ? (res.output !== undefined ? res.output : res.data) : res) || '').trim();
+      if (!text || text.charAt(0) !== '{') {
+        this.importStatus = '媒体端没有酒馆记录（或读取失败）';
+        return;
+      }
+      var s = null;
+      try { s = JSON.parse(text); } catch (e2) {}
+      if (!s || typeof s !== 'object' || !Array.isArray(s.chatList) || !s.messageStore) {
+        this.importStatus = '媒体端数据解析失败';
+        return;
+      }
+      // 换库前停掉所有在跑的生成，避免 run 还握着旧数组引用
+      this.stopAllRuns();
+      this.chatList = s.chatList;
+      this.messageStore = s.messageStore;
+      this.currentChatId = s.currentChatId || (this.chatList.length > 0 ? String(this.chatList[0].id) : '');
+      this.chatCounter = typeof s.chatCounter === 'number' ? s.chatCounter : this.chatList.length;
+      if (typeof s.model === 'string' && s.model) this.model = s.model;
+      if (typeof s.totalRetention === 'number') this.totalRetention = s.totalRetention;
+      if (typeof s.cotRetention === 'number') this.cotRetention = s.cotRetention;
+      if (typeof s.reasoningDisplayEnabled === 'boolean') this.reasoningDisplayEnabled = s.reasoningDisplayEnabled;
+      if (typeof s.normalizeThinkTagsEnabled === 'boolean') this.normalizeThinkTagsEnabled = s.normalizeThinkTagsEnabled;
+      if (Array.isArray(s.presets)) this.presets = s.presets;
+      if (typeof s.currentPresetName === 'string') this.currentPresetName = s.currentPresetName;
+      this.inputText = '';
+      this.pendingImages = [];
+      this.selectedMsgIndex = null;
+      this.ensureState();
+      this.syncRunView();
+      this.scrollToBottom(true);
+      this.scheduleSave();
+      var msgCount = 0;
+      for (var k in this.messageStore) {
+        if (Array.isArray(this.messageStore[k])) msgCount += this.messageStore[k].length;
+      }
+      this.importStatus = '已导入 ' + this.chatList.length + ' 个会话 · ' + msgCount + ' 条消息 · '
+        + (this.presets || []).length + ' 个预设（云端模式：已登录则稍后自动上云）';
+      // 换库内容全部标脏，让同步引擎把导入结果推上云
+      this.syncRevs = {};
+      this.pendingDeletes = {};
+      this.markAllDirty();
     },
 
     ensureState: function() {
@@ -1811,17 +2611,21 @@ export default {
 </script>
 <style scoped>
 /* =========================================
-   AI 酒馆 · 深渊主题 v2
+   AI 酒馆 · doge 统一设计语言（与小说/漫画页一致）
+   深色双表面：#080a0c 底 / #1a1b1f 卡 / #232428 三级
+   强调：#004a77 底 + #c2e7ff 字；正文 #e3e3e3；次要 #8e918f
+   危险：#7a0f1c 底 + #ffd6db 字
+   Weex 约束：只用单类名选择器、样式写长手、lines 是 CSS 属性
    ========================================= */
 .app {
   flex: 1;
   height: 100%;
-  background-color: #0d0f14;
+  background-color: #080a0c;
   flex-direction: row;
 }
 
 .text-accent {
-  color: #7c4dff;
+  color: #c2e7ff;
   font-weight: bold;
 }
 
@@ -1829,22 +2633,17 @@ export default {
 .sidebar {
   width: 20%;
   height: 100%;
-  background-color: #12141c;
+  background-color: #080a0c;
   flex-direction: column;
-  border-right-width: 1px;
-  border-right-color: rgba(255,255,255,0.05);
 }
 
 .side-header {
-  height: 36px;
+  height: 42px;
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
-  padding-left: 12px;
+  padding-left: 10px;
   padding-right: 8px;
-  border-bottom-width: 1px;
-  border-bottom-color: rgba(255,255,255,0.05);
-  background-color: #161922;
   flex-shrink: 0;
 }
 
@@ -1855,53 +2654,70 @@ export default {
 .hdr-btn {
   width: 32px;
   height: 32px;
-  border-radius: 6px;
-  background-color: rgba(255,255,255,0.05);
+  border-radius: 12px;
+  background-color: #1a1b1f;
   justify-content: center;
   align-items: center;
   margin-left: 6px;
 }
 
+.hdr-btn:active {
+  opacity: 0.6;
+}
+
+.hdr-btn-accent {
+  background-color: #004a77;
+}
+
+.hdr-btn-ter {
+  background-color: #232428;
+}
+
 .hdr-btn-t {
-  color: #9499b0;
+  color: #e3e3e3;
   font-size: 16px;
+}
+
+.hdr-btn-t-accent {
+  color: #c2e7ff;
+  font-weight: bold;
 }
 
 /* ===== 模型选择器（左侧栏内） ===== */
 .model-section {
   padding-left: 8px;
   padding-right: 8px;
-  padding-top: 8px;
+  padding-top: 4px;
   padding-bottom: 8px;
-  border-bottom-width: 1px;
-  border-bottom-color: rgba(255,255,255,0.05);
   flex-shrink: 0;
 }
 
 .model-cur {
-  height: 30px;
+  height: 34px;
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
-  background-color: #1a1d27;
-  border-radius: 6px;
-  padding-left: 8px;
-  padding-right: 8px;
-  border-width: 1px;
-  border-color: rgba(124,77,255,0.15);
+  background-color: #1a1b1f;
+  border-radius: 12px;
+  padding-left: 10px;
+  padding-right: 10px;
+}
+
+.model-cur:active {
+  opacity: 0.6;
 }
 
 .model-dot {
   width: 6px;
   height: 6px;
   border-radius: 3px;
-  background-color: #7c4dff;
+  background-color: #004a77;
   margin-right: 6px;
   flex-shrink: 0;
 }
 
 .model-cur-t {
-  color: #c0c4d6;
+  color: #e3e3e3;
   font-size: 11px;
   flex: 1;
   lines: 1;
@@ -1909,17 +2725,15 @@ export default {
 }
 
 .model-arr {
-  color: #62677d;
+  color: #8e918f;
   font-size: 9px;
   margin-left: 4px;
 }
 
 .model-list-wrap {
   margin-top: 6px;
-  background-color: #1a1d27;
-  border-radius: 6px;
-  border-width: 1px;
-  border-color: rgba(255,255,255,0.05);
+  background-color: #1a1b1f;
+  border-radius: 12px;
   overflow: hidden;
 }
 
@@ -1934,42 +2748,45 @@ export default {
 }
 
 .model-loading-t {
-  color: #62677d;
+  color: #8e918f;
   font-size: 10px;
 }
 
 .mdl-item {
-  height: 28px;
+  height: 32px;
   padding-left: 10px;
   padding-right: 10px;
   justify-content: center;
-  border-bottom-width: 1px;
-  border-bottom-color: rgba(255,255,255,0.02);
+  border-radius: 8px;
+}
+
+.mdl-item:active {
+  opacity: 0.6;
 }
 
 .mdl-active {
-  background-color: rgba(124, 77, 255, 0.12);
-  border-left-width: 2px;
-  border-left-color: #7c4dff;
+  background-color: #232428;
 }
 
 .mdl-name {
-  color: #9499b0;
+  color: #8e918f;
   font-size: 11px;
   lines: 1;
   text-overflow: ellipsis;
 }
 
 .mdl-refresh {
-  height: 28px;
+  height: 30px;
   justify-content: center;
   align-items: center;
-  border-top-width: 1px;
-  border-top-color: rgba(255,255,255,0.05);
+}
+
+.mdl-refresh:active {
+  opacity: 0.6;
 }
 
 .mdl-refresh-t {
-  color: #7c4dff;
+  color: #c2e7ff;
   font-size: 10px;
   font-weight: bold;
 }
@@ -1982,18 +2799,22 @@ export default {
 .cl-item {
   flex-direction: row;
   align-items: center;
-  padding-top: 10px;
-  padding-bottom: 10px;
+  padding-top: 9px;
+  padding-bottom: 9px;
   padding-left: 10px;
   padding-right: 8px;
-  border-bottom-width: 1px;
-  border-bottom-color: rgba(255,255,255,0.02);
+  border-radius: 12px;
+  margin-left: 6px;
+  margin-right: 6px;
+  margin-bottom: 2px;
+}
+
+.cl-item:active {
+  opacity: 0.6;
 }
 
 .cl-active {
-  background-color: rgba(124, 77, 255, 0.08);
-  border-left-width: 2px;
-  border-left-color: #7c4dff;
+  background-color: #1a1b1f;
 }
 
 .cl-body {
@@ -2009,7 +2830,7 @@ export default {
 }
 
 .cl-name {
-  color: #c0c4d6;
+  color: #e3e3e3;
   font-size: 12px;
   font-weight: 500;
   flex: 1;
@@ -2018,34 +2839,40 @@ export default {
 }
 
 .cl-time {
-  color: #62677d;
+  color: #8e918f;
   font-size: 9px;
   margin-left: 4px;
 }
 
 .cl-preview {
-  color: #4a4f65;
+  color: #8e918f;
   font-size: 10px;
   lines: 1;
   text-overflow: ellipsis;
 }
 
+.cl-run {
+  color: #c2e7ff;
+  font-size: 10px;
+  margin-top: 2px;
+}
+
 .cl-del {
-  width: 32px;
-  height: 32px;
-  border-radius: 6px;
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
   justify-content: center;
   align-items: center;
   margin-left: 4px;
-  background-color: rgba(255,255,255,0.05);
+  background-color: #232428;
 }
 
 .cl-del:active {
-  background-color: rgba(255, 23, 68, 0.2);
+  background-color: #7a0f1c;
 }
 
 .cl-del-t {
-  color: #62677d;
+  color: #8e918f;
   font-size: 14px;
 }
 
@@ -2056,7 +2883,7 @@ export default {
 }
 
 .side-empty-t {
-  color: #4a4f65;
+  color: #8e918f;
   font-size: 11px;
 }
 
@@ -2065,7 +2892,7 @@ export default {
   flex: 1;
   height: 100%;
   flex-direction: column;
-  background-color: #0d0f14;
+  background-color: #080a0c;
   position: relative;
 }
 
@@ -2079,14 +2906,12 @@ export default {
 }
 
 .side-expand-btn {
-  width: 32px;
-  height: 32px;
-  border-radius: 6px;
-  background-color: #1a1d27;
+  width: 34px;
+  height: 34px;
+  border-radius: 12px;
+  background-color: #1a1b1f;
   justify-content: center;
   align-items: center;
-  border-width: 1px;
-  border-color: rgba(255,255,255,0.05);
 }
 
 /* ===== 消息主体 ===== */
@@ -2112,7 +2937,7 @@ export default {
 }
 
 .welcome-t1 {
-  color: #7c4dff;
+  color: #c2e7ff;
   font-size: 21px;
   font-weight: bold;
   margin-bottom: 6px;
@@ -2120,7 +2945,7 @@ export default {
 }
 
 .welcome-t2 {
-  color: #62677d;
+  color: #8e918f;
   font-size: 13px;
   margin-bottom: 16px;
 }
@@ -2135,7 +2960,7 @@ export default {
 
 .msg-row {
   flex-direction: row;
-  margin-bottom: 14px;
+  margin-bottom: 12px;
   align-items: flex-start;
 }
 
@@ -2147,7 +2972,7 @@ export default {
   justify-content: flex-start;
 }
 
-/* 气泡 */
+/* 气泡：用户 = 强调底+浅蓝字；AI = 卡面底+左侧强调条 */
 .msg-bbl {
   padding-top: 8px;
   padding-bottom: 8px;
@@ -2160,30 +2985,27 @@ export default {
 }
 
 .bbl-u {
-  background-color: #2a2d3d;
-  border-color: rgba(255,255,255,0.06);
-  border-top-left-radius: 12px;
-  border-top-right-radius: 4px;
-  border-bottom-right-radius: 12px;
-  border-bottom-left-radius: 12px;
+  background-color: #004a77;
+  border-top-left-radius: 15px;
+  border-top-right-radius: 6px;
+  border-bottom-right-radius: 15px;
+  border-bottom-left-radius: 15px;
 }
 
 .bbl-a {
-  background-color: rgba(255,255,255,0.02);
+  background-color: #1a1b1f;
   border-left-width: 3px;
-  border-left-color: #7c4dff;
+  border-left-color: #004a77;
   border-top-left-radius: 0px;
-  border-top-right-radius: 8px;
-  border-bottom-right-radius: 8px;
+  border-top-right-radius: 12px;
+  border-bottom-right-radius: 12px;
   border-bottom-left-radius: 0px;
 }
 
 .bbl-sel {
-  background-color: rgba(124, 77, 255, 0.12);
-  border-color: rgba(124, 77, 255, 0.5);
+  border-color: #c2e7ff;
   border-width: 1px;
   border-left-width: 3px;
-  border-left-color: #b388ff;
 }
 
 .msg-txt {
@@ -2192,42 +3014,42 @@ export default {
 }
 
 .txt-u {
-  color: #e2e4e9;
+  color: #c2e7ff;
 }
 
 .txt-a {
-  color: #c0c4d6;
+  color: #e3e3e3;
 }
 
 .msg-think {
-  background-color: rgba(255, 255, 255, 0.03);
+  background-color: #232428;
   border-left-width: 2px;
-  border-left-color: rgba(124, 77, 255, 0.3);
+  border-left-color: #004a77;
   padding-left: 10px;
   padding-right: 10px;
   padding-top: 6px;
   padding-bottom: 6px;
   margin-top: 4px;
   margin-bottom: 8px;
-  border-radius: 4px;
+  border-radius: 6px;
 }
 
 .msg-think-label {
-  color: #b8b0c7;
+  color: #8e918f;
   font-size: 12px;
   font-weight: bold;
   margin-bottom: 4px;
 }
 
 .msg-think-t {
-  color: #62677d;
+  color: #8e918f;
   font-size: 13px;
   font-style: italic;
   line-height: 19px;
 }
 
 .msg-think-summary {
-  color: #b8b0c7;
+  color: #8e918f;
   font-size: 13px;
   line-height: 18px;
 }
@@ -2235,9 +3057,9 @@ export default {
 .msg-img {
   width: 180px;
   height: 180px;
-  border-radius: 6px;
+  border-radius: 12px;
   margin-top: 6px;
-  background-color: #161922;
+  background-color: #232428;
 }
 
 /* 打字指示器 */
@@ -2247,7 +3069,7 @@ export default {
 }
 
 .typing-t {
-  color: #7c4dff;
+  color: #c2e7ff;
   font-size: 12px;
 }
 
@@ -2255,9 +3077,7 @@ export default {
 .input-bar-wrap {
   flex-shrink: 0;
   flex-direction: column;
-  background-color: #12141c;
-  border-top-width: 1px;
-  border-top-color: rgba(255,255,255,0.05);
+  background-color: #080a0c;
 }
 
 /* 图片预览条 */
@@ -2273,18 +3093,16 @@ export default {
   width: 44px;
   height: 44px;
   margin-right: 8px;
-  border-radius: 6px;
+  border-radius: 12px;
   overflow: hidden;
   position: relative;
-  border-width: 1px;
-  border-color: rgba(255,255,255,0.08);
 }
 
 .img-preview-thumb {
   width: 44px;
   height: 44px;
-  border-radius: 6px;
-  background-color: #161922;
+  border-radius: 12px;
+  background-color: #232428;
 }
 
 .img-preview-del {
@@ -2294,20 +3112,20 @@ export default {
   width: 16px;
   height: 16px;
   border-radius: 8px;
-  background-color: #ff1744;
+  background-color: #7a0f1c;
   justify-content: center;
   align-items: center;
 }
 
 .img-preview-del-t {
-  color: #ffffff;
+  color: #ffd6db;
   font-size: 11px;
   font-weight: bold;
 }
 
 /* 输入栏主体 */
 .input-bar {
-  height: 44px;
+  height: 48px;
   flex-direction: row;
   align-items: center;
   padding-left: 12px;
@@ -2317,24 +3135,26 @@ export default {
 
 .inp-field {
   flex: 1;
-  height: 32px;
-  background-color: #1a1d27;
-  border-radius: 6px;
-  padding-left: 12px;
-  padding-right: 12px;
+  height: 34px;
+  background-color: #1a1b1f;
+  border-radius: 17px;
+  padding-left: 14px;
+  padding-right: 14px;
   justify-content: center;
   margin-right: 8px;
-  border-width: 1px;
-  border-color: rgba(255,255,255,0.05);
+}
+
+.inp-field:active {
+  opacity: 0.6;
 }
 
 .inp-ph {
-  color: #4a4f65;
+  color: #8e918f;
   font-size: 13px;
 }
 
 .inp-val {
-  color: #e2e4e9;
+  color: #e3e3e3;
   font-size: 13px;
   lines: 1;
   text-overflow: ellipsis;
@@ -2345,62 +3165,68 @@ export default {
 }
 
 .ibtn {
-  height: 32px;
+  height: 30px;
   padding-left: 10px;
   padding-right: 10px;
   background-color: transparent;
-  border-radius: 4px;
+  border-radius: 10px;
   justify-content: center;
   align-items: center;
   margin-right: 4px;
 }
 
+.ibtn:active {
+  opacity: 0.6;
+}
+
 .ibtn-t {
-  color: #9499b0;
+  color: #8e918f;
   font-size: 12px;
   font-weight: bold;
 }
 
 .regen-t {
-  color: #00e676;
+  color: #c2e7ff;
 }
 
 .stop-t {
-  color: #ff1744;
+  color: #ffd6db;
 }
 
 .send-btn {
   height: 32px;
   padding-left: 16px;
   padding-right: 16px;
-  background-color: #2a2d3d;
-  border-radius: 6px;
+  background-color: #232428;
+  border-radius: 16px;
   justify-content: center;
   align-items: center;
 }
 
+.send-btn:active {
+  opacity: 0.6;
+}
+
 .send-on {
-  background-color: #7c4dff;
+  background-color: #004a77;
 }
 
 .send-t {
-  color: #4a4f65;
+  color: #8e918f;
   font-size: 13px;
   font-weight: bold;
 }
 
 .send-t-on {
-  color: #ffffff;
+  color: #c2e7ff;
 }
 
 /* ===== 右侧操作面板 ===== */
 .ops {
   width: 180px;
   height: 100%;
-  background-color: #12141c;
+  background-color: #080a0c;
   flex-direction: column;
-  border-left-width: 1px;
-  border-left-color: rgba(255,255,255,0.05);
 }
 
 .ops-scroll {
@@ -2420,7 +3246,7 @@ export default {
 }
 
 .ops-sec-title {
-  color: #62677d;
+  color: #8e918f;
   font-size: 10px;
   font-weight: bold;
   margin-bottom: 6px;
@@ -2437,16 +3263,20 @@ export default {
 .nav-item {
   flex-direction: row;
   align-items: center;
-  padding-top: 5px;
-  padding-bottom: 5px;
-  padding-left: 6px;
-  padding-right: 6px;
-  border-radius: 4px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+  padding-left: 8px;
+  padding-right: 8px;
+  border-radius: 10px;
   margin-bottom: 2px;
 }
 
+.nav-item:active {
+  opacity: 0.6;
+}
+
 .nav-active {
-  background-color: rgba(124, 77, 255, 0.1);
+  background-color: #1a1b1f;
 }
 
 .nav-dot {
@@ -2458,15 +3288,15 @@ export default {
 }
 
 .nav-dot-u {
-  background-color: #9499b0;
+  background-color: #8e918f;
 }
 
 .nav-dot-a {
-  background-color: #7c4dff;
+  background-color: #004a77;
 }
 
 .nav-text {
-  color: #62677d;
+  color: #8e918f;
   font-size: 10px;
   lines: 1;
   text-overflow: ellipsis;
@@ -2476,25 +3306,23 @@ export default {
 /* 消息操作面板 */
 .ops-sel-preview {
   margin-bottom: 8px;
-  background-color: rgba(255,255,255,0.02);
+  background-color: #1a1b1f;
   padding-top: 8px;
   padding-bottom: 8px;
-  padding-left: 8px;
-  padding-right: 8px;
-  border-radius: 6px;
-  border-width: 1px;
-  border-color: rgba(255,255,255,0.04);
+  padding-left: 10px;
+  padding-right: 10px;
+  border-radius: 12px;
 }
 
 .ops-sel-role {
-  color: #7c4dff;
+  color: #c2e7ff;
   font-size: 10px;
   font-weight: bold;
   margin-bottom: 4px;
 }
 
 .ops-sel-text {
-  color: #9499b0;
+  color: #8e918f;
   font-size: 10px;
   line-height: 14px;
   lines: 3;
@@ -2508,48 +3336,51 @@ export default {
 
 .ops-abtn {
   flex: 1;
-  height: 28px;
-  background-color: #1a1d27;
-  border-radius: 4px;
+  height: 30px;
+  background-color: #1a1b1f;
+  border-radius: 12px;
   justify-content: center;
   align-items: center;
   margin-right: 4px;
-  border-width: 1px;
-  border-color: rgba(255,255,255,0.05);
+}
+
+.ops-abtn:active {
+  opacity: 0.6;
 }
 
 .ops-abtn-t {
-  color: #c0c4d6;
+  color: #e3e3e3;
   font-size: 11px;
   font-weight: bold;
 }
 
 .ops-abtn-red {
   margin-right: 0;
-  border-color: rgba(255, 23, 68, 0.15);
 }
 
 .ops-abtn-t-red {
-  color: #ff1744;
+  color: #ffd6db;
   font-size: 11px;
   font-weight: bold;
 }
 
-/* 截到此处创建副本按钮 */
+/* 存预设 / 分叉副本按钮 */
 .ops-fork-btn {
-  height: 30px;
+  height: 32px;
   flex-direction: row;
   justify-content: center;
   align-items: center;
-  background-color: rgba(124, 77, 255, 0.08);
-  border-radius: 4px;
+  background-color: #1a1b1f;
+  border-radius: 12px;
   margin-bottom: 6px;
-  border-width: 1px;
-  border-color: rgba(124, 77, 255, 0.2);
+}
+
+.ops-fork-btn:active {
+  opacity: 0.6;
 }
 
 .ops-fork-t {
-  color: #b388ff;
+  color: #c2e7ff;
   font-size: 10px;
   font-weight: bold;
   letter-spacing: 0.5px;
@@ -2557,16 +3388,19 @@ export default {
 
 /* 取消选中 */
 .ops-cancel {
-  height: 26px;
+  height: 28px;
   justify-content: center;
   align-items: center;
-  border-radius: 4px;
-  border-width: 1px;
-  border-color: rgba(255,255,255,0.05);
+  border-radius: 12px;
+  background-color: #232428;
+}
+
+.ops-cancel:active {
+  opacity: 0.6;
 }
 
 .ops-cancel-t {
-  color: #4a4f65;
+  color: #8e918f;
   font-size: 10px;
 }
 
@@ -2584,21 +3418,21 @@ export default {
 
 .modal-card {
   display: flex;
-  width: 300px;
+  width: 320px;
   height: 80%;
   max-height: 80%;
-  background-color: #161922;
-  border-radius: 12px;
-  border-width: 1px;
-  border-color: rgba(255,255,255,0.1);
-  padding: 20px;
-  box-sizing: border-box;
+  background-color: #1a1b1f;
+  border-radius: 18px;
+  padding-top: 20px;
+  padding-bottom: 20px;
+  padding-left: 20px;
+  padding-right: 20px;
   flex-direction: column;
 }
 
 .modal-title {
   flex-shrink: 0;
-  color: #e2e4e9;
+  color: #e3e3e3;
   font-size: 16px;
   font-weight: bold;
   margin-bottom: 12px;
@@ -2612,24 +3446,26 @@ export default {
 }
 
 .modal-label {
-  color: #9499b0;
+  color: #8e918f;
   font-size: 12px;
   margin-bottom: 8px;
 }
 
 .modal-input {
   height: 40px;
-  background-color: #1a1d27;
-  border-radius: 6px;
+  background-color: #232428;
+  border-radius: 12px;
   padding-left: 12px;
   padding-right: 12px;
   justify-content: center;
-  border-width: 1px;
-  border-color: rgba(124, 77, 255, 0.3);
+}
+
+.modal-input:active {
+  opacity: 0.6;
 }
 
 .modal-input-t {
-  color: #e2e4e9;
+  color: #e3e3e3;
   font-size: 14px;
   lines: 1;
   text-overflow: ellipsis;
@@ -2642,10 +3478,8 @@ export default {
   padding-right: 12px;
   padding-top: 10px;
   padding-bottom: 10px;
-  border-radius: 8px;
-  background-color: #1a1d27;
-  border-width: 1px;
-  border-color: rgba(124, 77, 255, 0.18);
+  border-radius: 12px;
+  background-color: #232428;
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
@@ -2657,14 +3491,14 @@ export default {
 }
 
 .settings-toggle-title {
-  color: #e2e4e9;
+  color: #e3e3e3;
   font-size: 14px;
   font-weight: bold;
   margin-bottom: 4px;
 }
 
 .settings-toggle-desc {
-  color: #9499b0;
+  color: #8e918f;
   font-size: 12px;
   line-height: 17px;
 }
@@ -2679,18 +3513,18 @@ export default {
 }
 
 .toggle-on {
-  background-color: #d0bcff;
+  background-color: #004a77;
 }
 
 .toggle-off {
-  background-color: #303034;
+  background-color: #1a1b1f;
 }
 
 .toggle-thumb {
   width: 16px;
   height: 16px;
   border-radius: 8px;
-  background-color: #ffffff;
+  background-color: #c2e7ff;
 }
 
 .toggle-thumb-on {
@@ -2698,7 +3532,7 @@ export default {
 }
 
 .modal-hint {
-  color: #7c4dff;
+  color: #8e918f;
   font-size: 11px;
   margin-top: 8px;
   text-align: right;
@@ -2711,17 +3545,42 @@ export default {
 }
 
 .modal-btn {
-  height: 36px;
-  width: 120px;
-  background-color: #7c4dff;
-  border-radius: 18px;
+  height: 38px;
+  width: 130px;
+  background-color: #004a77;
+  border-radius: 19px;
   justify-content: center;
   align-items: center;
 }
 
+.modal-btn:active {
+  opacity: 0.6;
+}
+
 .modal-btn-t {
-  color: #ffffff;
+  color: #c2e7ff;
   font-size: 14px;
   font-weight: bold;
+}
+
+/* ===== 启动动画罩子 ===== */
+.boot-cover {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: #080a0c;
+  z-index: 9999;
+  justify-content: center;
+  align-items: center;
+}
+
+.boot-icon {
+  width: 87px;
+  height: 87px;
+  transition-property: transform;
+  transition-duration: 300ms;
+  transition-timing-function: cubic-bezier(0.175, 0.885, 0.32, 1.275);
 }
 </style>

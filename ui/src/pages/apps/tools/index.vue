@@ -37,6 +37,16 @@
       <div class="topic-page">
         <wifi-panel :active="activeIndex === 6" />
       </div>
+
+      <!-- 蓝牙 -->
+      <div class="topic-page">
+        <bluetooth-panel :active="activeIndex === 7" />
+      </div>
+
+      <!-- 设备 -->
+      <div class="topic-page">
+        <device-panel :active="activeIndex === 8" />
+      </div>
     </slider>
 
     <div class="top-nav-bar">
@@ -47,6 +57,8 @@
       <text class="nav-item" :class="{ 'nav-item-active': activeIndex === 4 }" @click="switchTab(4)">天气</text>
       <text class="nav-item" :class="{ 'nav-item-active': activeIndex === 5 }" @click="switchTab(5)">时间</text>
       <text class="nav-item" :class="{ 'nav-item-active': activeIndex === 6 }" @click="switchTab(6)">网络</text>
+      <text class="nav-item" :class="{ 'nav-item-active': activeIndex === 7 }" @click="switchTab(7)">蓝牙</text>
+      <text class="nav-item" :class="{ 'nav-item-active': activeIndex === 8 }" @click="switchTab(8)">设备</text>
     </div>
 
     <div class="global-hint" :class="{ 'global-hint-hide': !showHint }">
@@ -63,17 +75,21 @@ import MemoPanel from './MemoPanel.vue';
 import CalendarPanel from './CalendarPanel.vue';
 import TimePanel from './TimePanel.vue';
 import WifiPanel from './WifiPanel.vue';
+import BluetoothPanel from './BluetoothPanel.vue';
+import DevicePanel from './DevicePanel.vue';
 
 export default {
   name: 'index',
-  components: { 
+  components: {
     ToolPanel,
     WeatherInfo,
     RecordPanel,
     MemoPanel,
     CalendarPanel,
     TimePanel,
-    WifiPanel
+    WifiPanel,
+    BluetoothPanel,
+    DevicePanel
   },
   data() {
     return {
