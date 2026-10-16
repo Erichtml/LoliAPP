@@ -187,6 +187,8 @@ public:
     void setPlaybackRate(JQUTIL_NS::JQFunctionInfo &info);
     void getInfo(JQUTIL_NS::JQFunctionInfo &info);
     void getState(JQUTIL_NS::JQFunctionInfo &info);
+    // ★ 息屏状态查询（息屏连播修复）：true=息屏（VOP 已 DISABLE，起管线须走纯音频）
+    void screenBlanked(JQUTIL_NS::JQFunctionInfo &info);
     void getProxyUrl(JQUTIL_NS::JQFunctionInfo &info);
     void getAudioProxyUrl(JQUTIL_NS::JQFunctionInfo &info);
     void pollMediaKeys(JQUTIL_NS::JQFunctionInfo &info);
@@ -213,6 +215,7 @@ private:
     GstElement *pipeline;
     long long last_duration_ms;
     double current_playback_rate;
+    bool audio_only_ = false;   // ★ 当前管线因息屏走纯音频（fakesink 代替 kmssink）
     void cleanup();
 
     // 音频播放相关（ffmpeg 子进程 + aplay，支持 atempo 变速不变调）

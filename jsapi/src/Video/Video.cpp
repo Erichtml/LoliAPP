@@ -257,6 +257,20 @@ static std::string getAudioSinkDevice() {
     return cached_device;
 }
 
+// ★ 息屏检测（2026-10-16 息屏连播修复）：息屏时官方不只关背光，还把 VOP Video Port
+//   一并 DISABLE（/sys/kernel/debug/dri/0/summary 真机实测 "Video Port0: DISABLED"），
+//   kmssink 无 CRTC 可用 → 管线 preroll 失败（真机 gst-launch 复现 "pipeline doesn't
+//   want to preroll"），连播换源全灭。背光节点 bl_power：4=FB_BLANK_POWERDOWN、0=亮屏。
+//   读不到按亮屏处理（无此节点的机型行为不变）。
+static bool isScreenBlanked() {
+    FILE* f = fopen("/sys/class/backlight/backlight/bl_power", "r");
+    if (!f) return false;
+    int v = -1;
+    int n = fscanf(f, "%d", &v);
+    fclose(f);
+    return n == 1 && v == 4;
+}
+
 static std::string trimString(const std::string& value) {
     size_t start = 0;
     while (start < value.size() && std::isspace(static_cast<unsigned char>(value[start]))) start++;
@@ -1025,6 +1039,16 @@ void VideoBridge::play(JQUTIL_NS::JQFunctionInfo &info) {
                              "sync=true force-aspect-ratio=true "
                              "render-rectangle=\"" + render_rect + "\"";
 
+    // ★ 息屏连播：息屏态起管线改走纯音频（视频支路整体换 fakesink，省去 kmssink 的
+    //   CRTC 依赖）。亮屏后 JS 侧 500ms tick 发现 audio_only + 已亮屏 →
+    //   restartPlayerWithState 保进度整管线重启补回视频面。setRect/setCrop 在
+    //   fakesink 管线上按元素缺失安全空转（已有 !sink/!crop 守卫）。
+    audio_only_ = isScreenBlanked();
+    if (audio_only_) {
+        video_sink = "fakesink qos=false sync=false";
+        printf("[Video] screen blanked: audio-only pipeline\n");
+    }
+
     // 设备缺少 scaletempo 等保调插件，这里保持基础音频链路，优先保证可播放。
     // BlueALSA A2DP 需要更大的缓冲防止分片切换时欠载卡顿
     std::string alsaSinkSuffix = (audioDevice.find("bluealsa") != std::string::npos)
@@ -1552,7 +1576,13 @@ void VideoBridge::getInfo(JQUTIL_NS::JQFunctionInfo &info) {
 
     JS_SetPropertyStr(ctx, obj, "position", JS_NewInt64(ctx, pos));
     JS_SetPropertyStr(ctx, obj, "duration", JS_NewInt64(ctx, dur));
+    JS_SetPropertyStr(ctx, obj, "audio_only", JS_NewBool(ctx, audio_only_));
     info.GetReturnValue().Set(obj);
+}
+
+// ★ 息屏状态查询（JS 唤醒恢复判定用，见 play() 的息屏连播说明）
+void VideoBridge::screenBlanked(JQUTIL_NS::JQFunctionInfo &info) {
+    info.GetReturnValue().Set(JS_NewBool(info.GetContext(), isScreenBlanked()));
 }
 
 // =========================================================
@@ -2503,6 +2533,7 @@ JSValue VideoBridge::CreateClass(JQUTIL_NS::JQModuleEnv* env) {
     tpl->SetProtoMethod("setPlaybackRate", &VideoBridge::setPlaybackRate);
     tpl->SetProtoMethod("getInfo",  &VideoBridge::getInfo);
     tpl->SetProtoMethod("getState", &VideoBridge::getState);
+    tpl->SetProtoMethod("screenBlanked", &VideoBridge::screenBlanked);  // 息屏连播恢复判定
     tpl->SetProtoMethod("getProxyUrl", &VideoBridge::getProxyUrl);
     tpl->SetProtoMethod("getAudioProxyUrl", &VideoBridge::getAudioProxyUrl);
     tpl->SetProtoMethod("pollMediaKeys", &VideoBridge::pollMediaKeys);
