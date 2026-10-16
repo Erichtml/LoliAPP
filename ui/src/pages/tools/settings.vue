@@ -59,23 +59,6 @@
     <scroller class="main-panel" show-scrollbar="false" ref="mainScroller" over-scroll="60" over-fling="60">
       <div class="main-content">
 
-        <!-- ================= 9. 线路选择 ================= -->
-        <div v-if="activeNav === 9" class="page">
-          <text class="section-title">线路选择</text>
-          <div class="card">
-            <div v-for="(option, index) in networkRouteOptions" :key="option.value">
-              <div class="item" :class="{ 'item-disabled': option.disabled }" @click="option.disabled ? null : selectNetworkRoute(option.value)">
-                <div class="item-body">
-                  <text class="item-title">{{ option.label }}</text>
-                  <text class="item-subtitle">{{ option.desc }}</text>
-                </div>
-                <div v-if="adaptationConfigs.networkRouteMode === option.value" class="mini-dot" style="background-color: #d0bcff; width: 10px; height: 10px; border-radius: 5px;"></div>
-              </div>
-              <div v-if="index < networkRouteOptions.length - 1" class="divider"></div>
-            </div>
-          </div>
-        </div>
-
         <!-- ================= 1. 开发者选项 ================= -->
         <div v-if="activeNav === 1" class="page">
           <text class="section-title">系统调试</text>
@@ -434,6 +417,14 @@
                 </div>
                 <text class="status-text">{{ userInfo.powerText || '普通用户' }}</text>
               </div>
+              <div class="divider"></div>
+              <div class="item" @click="openKeyboard('nickEdit')">
+                <div class="item-body">
+                  <text class="item-title">修改昵称</text>
+                  <text class="item-subtitle">{{ userInfo.nick || '未设置' }} · 更多在「赞助 & 权益」</text>
+                </div>
+                <text class="status-text" style="color: #8e918f;">修改</text>
+              </div>
             </div>
 
             <text class="section-title">会话管理</text>
@@ -455,6 +446,110 @@
             </div>
           </div>
 
+        </div>
+
+        <!-- ================= 8. 赞助 & 权益 ================= -->
+        <div v-if="activeNav === 8" class="page">
+          <text class="section-title">账户资产</text>
+          <div class="card">
+            <div class="item" v-if="!isLoggedIn" @click="onAccountCardClick">
+              <div class="item-body">
+                <text class="item-title">未登录砂糖云</text>
+                <text class="item-subtitle">登录后才能充值与使用云端权益</text>
+              </div>
+              <text class="status-text" style="color: #34C759;">去登录</text>
+            </div>
+            <div v-if="isLoggedIn">
+              <div class="item">
+                <div class="item-body">
+                  <text class="item-title">砂糖余额</text>
+                  <text class="item-subtitle">{{ userInfo.nick || '' }} · {{ userInfo.id || '' }}</text>
+                </div>
+                <text class="status-text">{{ userInfo.money || 0 }} g</text>
+              </div>
+              <div class="divider"></div>
+              <div class="item">
+                <div class="item-body">
+                  <text class="item-title">当前积分</text>
+                </div>
+                <text class="status-text">{{ userInfo.point || 0 }}</text>
+              </div>
+            </div>
+          </div>
+
+          <text class="section-title">砂糖充值</text>
+          <div class="card recharge-card">
+            <text class="re-page-hint">1 元 = 100 g 砂糖 · 支付宝 / 微信扫码支付</text>
+            <div class="re-amounts">
+              <text v-for="a in rechargePresets" :key="'ra' + a"
+                    :class="recharge.amount === a ? 're-amount re-amount-on' : 're-amount'"
+                    @click="recharge.amount = a">{{ a }} 元</text>
+            </div>
+            <div class="re-amounts">
+              <text :class="rechargeCustomOn ? 're-amount re-amount-on' : 're-amount'"
+                    @click="openKeyboard('rechargeAmount')">自定义金额</text>
+            </div>
+            <div class="re-types">
+              <text :class="recharge.type === 'alipay' ? 're-type re-type-on' : 're-type'"
+                    @click="recharge.type = 'alipay'">支付宝</text>
+              <text :class="recharge.type === 'wxpay' ? 're-type re-type-on' : 're-type'"
+                    @click="recharge.type = 'wxpay'">微信</text>
+            </div>
+
+            <div v-if="recharge.step === 'form'" class="login-btn-item re-cta" @click="createRecharge">
+              <text class="login-btn-text">生成付款码（{{ recharge.amount }} 元）</text>
+            </div>
+            <div v-else-if="recharge.step === 'creating'" class="re-qr-zone">
+              <text class="re-page-hint">正在生成付款码...</text>
+            </div>
+            <div v-else class="re-qr-zone">
+              <image v-if="recharge.qrUrl" :src="recharge.qrUrl" class="re-qr" resize="contain"></image>
+              <text class="re-money">¥ {{ recharge.money }} 元 → {{ recharge.sugar }} g 砂糖</text>
+              <text v-if="recharge.step === 'qr'" class="re-page-hint">请用{{ recharge.type === 'alipay' ? '支付宝' : '微信' }}扫码，到账后自动刷新余额</text>
+              <text v-else class="re-page-hint" style="color: #34C759;">已到账，余额已刷新</text>
+              <div class="re-qr-actions" v-if="recharge.step === 'qr'">
+                <text class="re-mini-btn" @click="resetRechargeState">重新下单</text>
+                <text class="re-mini-btn" @click="checkRechargeNow">我已支付，查询</text>
+              </div>
+              <div class="re-qr-actions" v-else>
+                <text class="re-mini-btn" @click="resetRechargeState">再充一笔</text>
+              </div>
+            </div>
+          </div>
+
+          <text class="section-title">砂糖用途</text>
+          <div class="card">
+            <div class="item">
+              <div class="item-body">
+                <text class="item-title">Ai 酒馆（联网版）</text>
+                <text class="item-subtitle">云端对话与跨设备同步，按量扣砂糖</text>
+              </div>
+            </div>
+            <div class="divider"></div>
+            <div class="item">
+              <div class="item-body">
+                <text class="item-title">AI 中转</text>
+                <text class="item-subtitle">ai.loliyc.com · OpenAI 兼容接口按 token 计费</text>
+              </div>
+            </div>
+            <div class="divider"></div>
+            <div class="item">
+              <div class="item-body">
+                <text class="item-title">开发者密钥</text>
+                <text class="item-subtitle">网页端 auth.loliyc.com 可管理 sk- 密钥</text>
+              </div>
+            </div>
+          </div>
+
+          <text class="section-title">赞助</text>
+          <div class="card">
+            <div class="item">
+              <div class="item-body">
+                <text class="item-title">支持开发</text>
+                <text class="item-subtitle">充值即赞助 · 赞助者名单见「鸣谢」页</text>
+              </div>
+            </div>
+          </div>
         </div>
 
         <!-- ================= 7. 鸣谢 ================= -->
@@ -507,15 +602,15 @@
 
 <script>
 import {
-  ACTIVE_NETWORK_ROUTE_MODE,
   AUTH_GET_URL,
   AUTH_LOGIN_URL,
+  AUTH_NAME_SET_URL,
+  PAY_CREATE_URL,
+  PAY_ORDER_URL,
   APP_VERSION2_URL,
   APP_VERSION_INFO_URL,
-  NETWORK_ROUTE_OPTIONS,
   createAppDownloadUrl,
-  openKeyboard,
-  setActiveNetworkRoute
+  openKeyboard
 } from '../../res/base.js';
 import { nowVersion, isCvi } from '../../res/version.js';
 import { dualkeyStart, dualkeyStop } from '../../res/dualkey.js';
@@ -530,13 +625,14 @@ export default {
       activeNav: 3,
 
       // 设备相关项（蓝牙/设备信息）已做成工具箱独立标签页；
-      // 开发者选项经 loadOptions.nav=1 深链打开，软件设置只保留软件条目
+      // 开发者选项经 loadOptions.nav=1 深链打开，软件设置只保留软件条目；
+      // 线路选择页已删（v2.0.49：线路在 base.js 硬固定为重庆，页面本就不可切换，媒体线路已在 LoliMedia 独立管理）
       navItems: [
-        { id: 9, label: '线路选择', sub: '接口访问线路', icon: require('./src/res/imgs/route.png'), bg: '#007AFF' },
         { id: 2, label: '操作日志', sub: '系统反馈记录', icon: require('./src/res/imgs/log.png'), bg: '#4CD964' },
         { id: 3, label: '软件版本', sub: '检查更新', icon: require('./src/res/imgs/version.png'), bg: '#FFA726' },
         { id: 4, label: '数据管理', sub: '本地存储与缓存', icon: require('./src/res/imgs/files.png'), bg: '#FF2D55' },
         { id: 5, label: '偏好设置', sub: '设备兼容性与个性化', icon: require('./src/res/imgs/settings.png'), bg: '#5856D6' },
+        { id: 8, label: '赞助 & 权益', sub: '充值砂糖 · 权益说明', icon: require('../../res/svg/charging.png'), bg: '#FF6B00' },
         { id: 7, label: '鸣谢', sub: '致谢名单', icon: require('./src/res/imgs/thinks.png'), bg: '#FF9500' }
       ],
 
@@ -569,16 +665,7 @@ export default {
       searchText: '',
       searchSecretRepeatCount: 0,
       lastSearchSecretInput: '',
-      networkRouteOptions: NETWORK_ROUTE_OPTIONS.map(option => ({
-        value: option.value,
-        label: option.label,
-        desc: option.value === 'chongqing'
-          ? '当前固定线路（默认）'
-          : (option.value === 'cdn_cn2' ? '适合电信 / CN2 网络环境' : '默认推荐，适合大多数网络环境'),
-        disabled: option.value !== 'chongqing'
-      })),
       adaptationConfigs: {
-        networkRouteMode: ACTIVE_NETWORK_ROUTE_MODE,
         p5VideoCoords: false,
         nativeSoftKeyboard: false,
         useSystemVideoPlayer: false,
@@ -619,6 +706,22 @@ export default {
         pw: '' // 保存密码用于自动重连
       },
       showLogoutModal: false,
+
+      // ===== 砂糖充值 =====
+      showRechargeModal: false, // v2.0.49 已废弃：充值改独立页（保留占位防 Dbase 旧档引用）
+      rechargePresets: [6, 12, 30, 68],
+      recharge: {
+        step: 'form',        // form=选金额 creating=下单中 qr=等支付 paid=已到账
+        amount: 12,
+        type: 'alipay',
+        orderNo: '',
+        money: 0,
+        sugar: 0,
+        qrUrl: '',
+        pollTimer: null,
+        pollCount: 0,
+        polling: false
+      },
 
       // ===== 鸣谢列表（分组） =====
       creditGroups: [
@@ -672,19 +775,19 @@ export default {
     developerUnlocked() {
       return !!this.adaptationConfigs.developerPageUnlocked || String(this.searchText || '').trim() === '喵！';
     },
-    currentNetworkRouteLabel() {
-      return this.getNetworkRouteLabel(this.adaptationConfigs.networkRouteMode);
+    rechargeCustomOn() {
+      return this.rechargePresets.indexOf(this.recharge.amount) < 0;
     },
     visibleNavItems() {
       return this.navItems;
     }
   },
   mounted() {
-    // 工具箱深链：navTo('tools_settings', { nav: N })（1=开发者选项 9=线路选择；
+    // 工具箱深链：navTo('tools_settings', { nav: N })（1=开发者选项；
     // 蓝牙/设备信息已做成工具箱独立标签页，不再走本页深链）
     try {
       var deepNav = parseInt(this.$page && this.$page.loadOptions && this.$page.loadOptions.nav, 10);
-      if (deepNav === 1 || deepNav === 9) this.activeNav = deepNav;
+      if (deepNav === 1) this.activeNav = deepNav;
     } catch (e) {}
     setTimeout(() => this.init(), 400);
   },
@@ -696,6 +799,7 @@ export default {
   },
   beforeDestroy() {
     if (this.updateTimer) clearInterval(this.updateTimer);
+    this.stopRechargePoll();
     this.killDlShellPid();
     this.stopDlPoll();
     if (this.dlHandle) {
@@ -1018,6 +1122,183 @@ export default {
       this.showLogoutModal = true;
     },
 
+    /** 修改昵称：调 auth name_set（服务端滤 emoji + 落 Redis，权威返回最终昵称） */
+    doRename(name) {
+      if (!this.bridgeModule || !this.bridgeModule.Fetch || !this.userInfo.cookie) {
+        this.log('改名需要登录状态', '#FF9500');
+        return;
+      }
+      this.log('正在修改昵称...', '#8e918f');
+      this.bridgeModule.Fetch.fetch(
+        AUTH_NAME_SET_URL,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ cookie: this.userInfo.cookie, name: name }),
+          timeout: 10,
+          verifySSL: false
+        }
+      ).then(res => {
+        let result = null;
+        try { result = res.json(); } catch (e) {
+          try { result = JSON.parse(res.text()); } catch (e2) {}
+        }
+        if (result && result.code === 1 && result.data) {
+          this.userInfo.nick = result.data.nick || name;
+          this.saveLoginSession();
+          this.log('昵称已更新: ' + this.userInfo.nick, '#34C759');
+        } else {
+          this.log('改名失败: ' + ((result && result.msg) || '服务器无响应'), '#FF3B30');
+        }
+      }).catch(err => {
+        this.log('改名请求异常: ' + err, '#FF3B30');
+      });
+    },
+
+    // ==========================================
+    // 砂糖充值（pay.loliyc.com）——v2.0.49 起为「赞助 & 权益」独立页
+    // ==========================================
+
+    /** 充值状态归零回表单（停轮询；进页/重新下单/再充一笔共用） */
+    resetRechargeState() {
+      this.stopRechargePoll();
+      this.recharge.step = 'form';
+      this.recharge.orderNo = '';
+      this.recharge.money = 0;
+      this.recharge.sugar = 0;
+      this.recharge.qrUrl = '';
+    },
+
+    /** 下单：pay/create → qr_base64 落本地文件 → 展示并轮询订单 */
+    createRecharge() {
+      if (!this.bridgeModule || !this.bridgeModule.Fetch || !this.userInfo.cookie) {
+        this.log('支付请求需要登录状态', '#FF9500');
+        return;
+      }
+      const money = Number(this.recharge.amount);
+      if (!isFinite(money) || money < 0.01 || money > 1000) {
+        this.log('金额无效（0.01 - 1000 元）', '#FF9500');
+        return;
+      }
+
+      this.recharge.step = 'creating';
+      this.bridgeModule.Fetch.fetch(
+        PAY_CREATE_URL,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            cookie: this.userInfo.cookie,
+            money: String(money),
+            type: this.recharge.type,
+            device: 'pc' // 笔端要二维码（qrcode），不是浏览器跳转链接
+          }),
+          timeout: 15,
+          verifySSL: false
+        }
+      ).then(res => {
+        let result = null;
+        try { result = res.json(); } catch (e) {
+          try { result = JSON.parse(res.text()); } catch (e2) {}
+        }
+        if (!result || result.code !== 1 || !result.data) {
+          this.recharge.step = 'form';
+          this.log('下单失败: ' + ((result && result.msg) || '服务器无响应'), '#FF3B30');
+          return;
+        }
+        const d = result.data;
+        this.recharge.orderNo = d.out_trade_no || '';
+        this.recharge.money = d.money || money;
+        this.recharge.sugar = d.sugar || 0;
+
+        // qr_base64 是 data URI：剥前缀 → base64 -d 落 PNG → file:// 显示
+        let b64 = String(d.qr_base64 || '');
+        const commaIdx = b64.indexOf(',');
+        if (commaIdx >= 0) b64 = b64.slice(commaIdx + 1);
+        this.recharge.qrUrl = b64 ? this.writeQrToFile(b64) : '';
+
+        if (!this.recharge.qrUrl) {
+          // 通道没给二维码（如收银台跳转链接）——笔上打不开链接，直接退回
+          this.recharge.step = 'form';
+          this.log('支付通道未返回二维码，请稍后再试', '#FF9500');
+          return;
+        }
+        this.recharge.step = 'qr';
+        this.log('付款码已生成: ' + this.recharge.orderNo, '#8e918f');
+        this.startRechargePoll();
+      }).catch(err => {
+        this.recharge.step = 'form';
+        this.log('支付请求异常: ' + err, '#FF3B30');
+      });
+    },
+
+    /** base64 PNG 写本地文件，返回 file:// 地址（失败返回 ''） */
+    writeQrToFile(b64) {
+      if (!this.shell || !this.shell.exec || !b64) return '';
+      try {
+        const path = '/tmp/loliapp_pay_qr_' + Date.now() + '.png';
+        // 先清旧码再写新码（顺序反了会把刚写的也删掉）
+        this.shell.exec('sh -c \'rm -f /tmp/loliapp_pay_qr_*.png 2>/dev/null; true\'');
+        // base64 字母表只有 A-Za-z0-9+/= ，双引号内无注入面
+        this.shell.exec('sh -c \'echo "' + b64 + '" | base64 -d > ' + path + '\'');
+        return 'file://' + path;
+      } catch (e) {
+        return '';
+      }
+    },
+
+    /** 轮询订单（3s 一次，最长 10 分钟；status 1=已支付） */
+    startRechargePoll() {
+      this.stopRechargePoll();
+      this.recharge.pollCount = 0;
+      this.recharge.polling = true;
+      this.recharge.pollTimer = setInterval(() => this.pollRechargeOnce(), 3000);
+    },
+
+    stopRechargePoll() {
+      if (this.recharge.pollTimer) {
+        clearInterval(this.recharge.pollTimer);
+        this.recharge.pollTimer = null;
+      }
+      this.recharge.polling = false;
+    },
+
+    pollRechargeOnce() {
+      if (!this.recharge.orderNo) { this.stopRechargePoll(); return; }
+      this.recharge.pollCount++;
+      if (this.recharge.pollCount > 200) {
+        this.stopRechargePoll();
+        this.log('支付等待超时（10 分钟），可稍后在余额里确认', '#FF9500');
+        return;
+      }
+      if (!this.bridgeModule || !this.bridgeModule.Fetch) return;
+      this.bridgeModule.Fetch.fetch(
+        PAY_ORDER_URL + this.recharge.orderNo,
+        { method: 'GET', timeout: 10, verifySSL: false }
+      ).then(res => {
+        let result = null;
+        try { result = res.json(); } catch (e) {
+          try { result = JSON.parse(res.text()); } catch (e2) {}
+        }
+        if (result && result.code === 1 && result.data && result.data.status === 1) {
+          this.onRechargePaid();
+        }
+      }).catch(() => {});
+    },
+
+    /** 手动点「我已支付」立即查一次 */
+    checkRechargeNow() {
+      this.pollRechargeOnce();
+    },
+
+    /** 到账：停轮询 + 刷新余额（留在页面展示已到账，手动「再充一笔」） */
+    onRechargePaid() {
+      this.stopRechargePoll();
+      this.recharge.step = 'paid';
+      this.log('充值到账: +' + this.recharge.sugar + ' g 砂糖', '#34C759');
+      this.fetchUserInfo();
+    },
+
     async fetchUserInfo(retriedAfterRefresh) {
       if (!this.bridgeModule || !this.bridgeModule.Fetch || !this.userInfo.cookie) return;
 
@@ -1226,6 +1507,10 @@ export default {
         this.checkUpdate();
       } else if (i === 4) {
         this.loadDbList();
+      } else if (i === 8) {
+        // 进赞助&权益页：重置充值状态 + 刷新余额（可能刚在别处登录）
+        this.resetRechargeState();
+        if (this.isLoggedIn && this.userInfo.cookie) this.fetchUserInfo();
       }
     },
 
@@ -1302,8 +1587,6 @@ export default {
         this.adaptationConfigs.useDesktopImageBackground = !!this.adaptationConfigs.useDesktopImageBackground;
         this.adaptationConfigs.desktopBackgroundImagePath = String(this.adaptationConfigs.desktopBackgroundImagePath || '').replace(/^file:\/\//, '');
         this.adaptationConfigs.hidePasswordChangeEntry = !!this.adaptationConfigs.hidePasswordChangeEntry;
-        this.adaptationConfigs.networkRouteMode = this.normalizeNetworkRouteMode(this.adaptationConfigs.networkRouteMode);
-        setActiveNetworkRoute(this.adaptationConfigs.networkRouteMode);
       } catch(e) {}
     },
 
@@ -1378,36 +1661,6 @@ export default {
     },
 
 
-    normalizeNetworkRouteMode() {
-      // 固定为重庆线路，其余线路仅作展示且不可切换
-      return 'chongqing';
-    },
-
-    getNetworkRouteLabel(mode) {
-      let normalized = this.normalizeNetworkRouteMode(mode);
-      for (let i = 0; i < this.networkRouteOptions.length; i++) {
-        if (this.networkRouteOptions[i].value === normalized) {
-          return this.networkRouteOptions[i].label;
-        }
-      }
-      return '重庆电信专线';
-    },
-
-    selectNetworkRoute(mode) {
-      let nextMode = this.normalizeNetworkRouteMode(mode);
-      let currentMode = this.normalizeNetworkRouteMode(this.adaptationConfigs.networkRouteMode);
-
-      if (currentMode === nextMode) {
-        return;
-      }
-
-      this.adaptationConfigs.networkRouteMode = nextMode;
-      if (this.Dbase) {
-        try { this.Dbase.write('sys_adaptation_configs', this.adaptationConfigs); } catch(e) {}
-      }
-      setActiveNetworkRoute(nextMode);
-      this.log('线路已切换为 ' + this.getNetworkRouteLabel(nextMode) + '，重新打开相关页面后生效', '#34C759');
-    },
     tryRevealHiddenPasswordEntry(rawInput) {
       let raw = String(rawInput || '').trim();
       if (!this.adaptationConfigs.hidePasswordChangeEntry) {
@@ -1879,6 +2132,8 @@ export default {
         initText = String(this.adaptationConfigs.desktopLyricOffsetSeconds);
       } else if (mode === 'desktopEntrySecret') {
         initText = String(this.adaptationConfigs.desktopEntrySecret || '');
+      } else if (mode === 'nickEdit') {
+        initText = this.userInfo.nick || '';
       }
 
       const input = await openKeyboard(initText);
@@ -1923,6 +2178,24 @@ export default {
           try { this.Dbase.write('sys_adaptation_configs', this.adaptationConfigs); } catch(e) {}
         }
         this.log('进入桌面暗号已设置为 ' + this.adaptationConfigs.desktopEntrySecret, '#34C759');
+      } else if (mode === 'nickEdit') {
+        let name = String(input || '').trim().substring(0, 16);
+        if (!name) {
+          this.log('昵称不能为空', '#FF9500');
+          return;
+        }
+        if (name === this.userInfo.nick) return;
+        this.doRename(name);
+      } else if (mode === 'rechargeAmount') {
+        let raw = String(input || '').trim().replace(/[^0-9\.]/g, '');
+        let num = parseFloat(raw);
+        if (isNaN(num) || num < 0.01) {
+          this.log('金额无效（最低 0.01 元）', '#FF9500');
+          return;
+        }
+        if (num > 1000) num = 1000;
+        this.recharge.amount = Math.round(num * 100) / 100;
+        this.log('充值金额已设置为 ' + this.recharge.amount + ' 元', '#34C759');
       }
     },
 
@@ -2090,6 +2363,80 @@ export default {
 .btn-now { background-color: #4f378b; color: #eaddff; margin-left: 10px; }
 .btn-now:active { opacity: 0.8; }
 .modal-select-card { width: 100%; border-radius: 16px; }
+
+/* ===== 砂糖充值（赞助 & 权益页） ===== */
+.recharge-card { padding: 14px 16px 16px; }
+.re-page-hint {
+  color: #8e918f;
+  font-size: 12px;
+  text-align: center;
+  margin-bottom: 12px;
+}
+.re-amounts {
+  flex-direction: row;
+  justify-content: space-between;
+  width: 100%;
+  margin-bottom: 10px;
+}
+.re-amount {
+  flex: 1;
+  text-align: center;
+  padding: 12px 0;
+  margin-right: 8px;
+  border-radius: 14px;
+  background-color: #232428;
+  color: #e3e3e3;
+  font-size: 14px;
+  font-weight: bold;
+}
+.re-amount-on { background-color: #4f378b; color: #eaddff; }
+.re-types {
+  flex-direction: row;
+  justify-content: space-between;
+  width: 100%;
+  margin-bottom: 16px;
+}
+.re-type {
+  flex: 1;
+  text-align: center;
+  padding: 10px 0;
+  margin-right: 8px;
+  border-radius: 14px;
+  background-color: #232428;
+  color: #8e918f;
+  font-size: 14px;
+}
+.re-type-on { background-color: #1677ff; color: #ffffff; }
+.re-cta { margin-top: 4px; }
+.re-qr-zone { align-items: center; width: 100%; padding-top: 4px; }
+.re-qr {
+  width: 240px;
+  height: 240px;
+  background-color: #ffffff;
+  border-radius: 12px;
+  margin-bottom: 12px;
+}
+.re-money {
+  color: #e3e3e3;
+  font-size: 16px;
+  font-weight: bold;
+  margin-bottom: 8px;
+}
+.re-qr-actions {
+  flex-direction: row;
+  justify-content: center;
+  width: 100%;
+  margin-top: 12px;
+}
+.re-mini-btn {
+  color: #0a84ff;
+  font-size: 13px;
+  padding: 8px 16px;
+  margin-left: 6px;
+  margin-right: 6px;
+  border-radius: 14px;
+  background-color: #232428;
+}
 
 /* ===== 登录页专属样式（新增） ===== */
 .login-hero {

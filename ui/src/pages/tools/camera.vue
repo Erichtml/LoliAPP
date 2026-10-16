@@ -523,7 +523,7 @@ export default {
               rotation: this.captureRotationIndex,
             });
             if (ok) {
-              this.showInfo(`照片已保存`);
+              this.afterCapture(outputPath);
               return;
             }
           } catch (e) {
@@ -541,12 +541,42 @@ export default {
         const cmdConvert = `ffmpeg -y -f rawvideo -video_size ${CAPTURE_WIDTH}x${CAPTURE_HEIGHT} -pixel_format uyvy422 -i /tmp/gc.yuv -vf "${this.getCaptureRotationFilter()}" -frames:v 1 -q:v 2 "${outputPath}"`;
 
         await this.execCmd(cmdConvert);
-        this.showInfo(`照片已保存`);
+        this.afterCapture(outputPath);
       } catch (e) {
         this.showError('拍照失败');
       } finally {
         this.isCapturing = false;
       }
+    },
+
+    // assis 拍照链路（v2.0.51）：带 camReq 打开时拍完即回传路径并收页，
+    // 由调用方（apps_assis）接 框选/旋转 → 上传；不带 camReq 保持原「照片已保存」。
+    afterCapture(outputPath) {
+      const req = this.getLoadOption('camReq', '');
+      if (req) {
+        try {
+          if (typeof $falcon !== 'undefined' && $falcon.trigger) {
+            $falcon.trigger('tools_camera', { path: outputPath, camReq: String(req) });
+          }
+        } catch (e0) {}
+        try {
+          if (this.$page && typeof this.$page.finish === 'function') this.$page.finish();
+        } catch (e1) {}
+        return;
+      }
+      this.showInfo(`照片已保存`);
+    },
+
+    getLoadOption(key, fallbackValue) {
+      var candidates = [];
+      try { if (this.$page && this.$page.loadOptions) candidates.push(this.$page.loadOptions); } catch (e0) {}
+      try { if (this.$page && this.$page.newOptions) candidates.push(this.$page.newOptions); } catch (e1) {}
+      try { if (this.$route && this.$route.query) candidates.push(this.$route.query); } catch (e2) {}
+      for (var i = 0; i < candidates.length; i++) {
+        var v = candidates[i] ? candidates[i][key] : undefined;
+        if (v !== undefined && v !== null && String(v).trim() !== '') return v;
+      }
+      return fallbackValue;
     },
 
     // --- 以下辅助方法保持不变 ---

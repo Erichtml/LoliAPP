@@ -151,6 +151,13 @@ export function resolveChatyAvatarUrl(candidates, id) {
 // Auth URLs
 export const AUTH_LOGIN_URL = joinUrl(AUTH_API_BASE_URL, '/login');
 export const AUTH_GET_URL = joinUrl(AUTH_API_BASE_URL, '/get');
+export const AUTH_NAME_SET_URL = joinUrl(AUTH_API_BASE_URL, '/name_set');
+
+// 砂糖云充值（pay.loliyc.com）：create 走 cookie 鉴权 + device=pc 强制拿二维码；
+// order 是公开轮询端点（status 0=待支付 1=成功）
+export const PAY_API_BASE_URL = 'https://pay.loliyc.com/api';
+export const PAY_CREATE_URL = PAY_API_BASE_URL + '/pay/create';
+export const PAY_ORDER_URL = PAY_API_BASE_URL + '/order/';
 
 // 砂糖云 STC 网关（AI 酒馆联网版：OpenAI 兼容对话 + 云端同步）
 // 鉴权 = 设置页登录的会话 cookie（sys_login_session.cookie）当 Bearer

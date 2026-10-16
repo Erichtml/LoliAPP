@@ -27,7 +27,7 @@
                   <text class="welcome-t2">拍照答题、梳理知识点，帮你更高效地学习</text>
                 </div>
                 <div class="quick-row">
-                  <div class="quick-card" @click="openGallery">
+                  <div class="quick-card" @click="openCamera">
                     <text class="quick-card-t">拍照答题</text>
                     <text class="quick-card-d">拍题上传，秒出解析</text>
                   </div>
@@ -247,6 +247,9 @@
               <div class="inp-btns">
                 <div class="ibtn" @click="collapseInputBar" v-if="!isLoading">
                   <text class="ibtn-t stow-t">收</text>
+                </div>
+                <div class="ibtn" @click="openCamera">
+                  <text class="ibtn-t cam-t">拍照</text>
                 </div>
                 <div class="ibtn" @click="openGallery">
                   <text class="ibtn-t">图片</text>
@@ -475,6 +478,107 @@
         </scroller>
       </div>
     </div>
+
+    <!-- 拍照编辑器（v2.0.51 超宽屏布局：工具分列左右轨、舞台满屏高；拍照→框选/旋转→上传） -->
+    <div v-if="editImg" class="ed-ov">
+      <div class="ed-stage" :style="edStageStyle"
+           @touchstart="onEditTouchStart" @touchmove="onEditTouchMove"
+           @touchend="onEditTouchEnd" @touchcancel="onEditTouchCancel">
+        <image
+          v-if="edContentBox.w > 0"
+          class="ed-img"
+          :style="edImageStyle"
+          :src="'file://' + (editWorkPath || editImg.path)"
+          resize="contain"
+        ></image>
+        <div v-if="editMode === 'crop' && edContentBox.w > 0" class="ed-crop-layer">
+          <div class="ed-mask" :style="edMaskTopStyle"></div>
+          <div class="ed-mask" :style="edMaskBottomStyle"></div>
+          <div class="ed-mask" :style="edMaskLeftStyle"></div>
+          <div class="ed-mask" :style="edMaskRightStyle"></div>
+          <div class="ed-crop-rect" :style="cropRectStyle">
+            <div class="ed-grid-v" :style="edGridV1Style"></div>
+            <div class="ed-grid-v" :style="edGridV2Style"></div>
+            <div class="ed-grid-h" :style="edGridH1Style"></div>
+            <div class="ed-grid-h" :style="edGridH2Style"></div>
+            <div class="ed-hdl ed-hdl-tl"></div>
+            <div class="ed-hdl ed-hdl-tr"></div>
+            <div class="ed-hdl ed-hdl-bl"></div>
+            <div class="ed-hdl ed-hdl-br"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 左轨：返回（裁剪态=退出裁剪）+ 撤销/左旋/右旋（裁剪态=比例档竖排） -->
+      <div class="ed-rail ed-rail-left">
+        <div class="ed-rail-cap">
+          <div v-if="editMode !== 'crop'" class="ed-rbtn" @click="closeEditor">
+            <image class="ed-rbtn-icon" :src="require('../../res/svg/back.png')" resize="contain"></image>
+          </div>
+          <div v-if="editMode === 'crop'" class="ed-rbtn" @click="cancelCrop">
+            <image class="ed-rbtn-icon" :src="require('../../res/svg/back.png')" resize="contain"></image>
+          </div>
+        </div>
+        <div class="ed-rail-mid">
+          <div class="ed-rail-stack" v-if="editMode !== 'crop'">
+            <div :class="canUndo ? 'ed-tool' : 'ed-tool ed-tool-off'" @click="undoEdit">
+              <image class="ed-tool-icon" :src="require('../../res/svg/undo.png')" resize="contain"></image>
+              <text class="ed-tool-label">撤销</text>
+            </div>
+            <div class="ed-tool" @click="rotateEdit(-1)">
+              <image class="ed-tool-icon" :src="require('../../res/svg/rotl.png')" resize="contain"></image>
+              <text class="ed-tool-label">左旋</text>
+            </div>
+            <div class="ed-tool" @click="rotateEdit(1)">
+              <image class="ed-tool-icon" :src="require('../../res/svg/rotr.png')" resize="contain"></image>
+              <text class="ed-tool-label">右旋</text>
+            </div>
+          </div>
+          <div class="ed-rail-stack" v-if="editMode === 'crop'">
+            <div v-for="(a, ai) in cropAspectOptions" :key="a.k"
+                 :class="cropAspect === a.v ? 'ed-chip ed-chip-on' : 'ed-chip'"
+                 @click="setCropAspect(a.v)">
+              <text :class="cropAspect === a.v ? 'ed-chip-text ed-chip-text-on' : 'ed-chip-text'">{{ a.k }}</text>
+            </div>
+          </div>
+        </div>
+        <div class="ed-rail-cap"></div>
+      </div>
+
+      <!-- 右轨：镜像/裁剪（裁剪态=复位）+ 底部上传 CTA -->
+      <div class="ed-rail ed-rail-right">
+        <div class="ed-rail-cap"></div>
+        <div class="ed-rail-mid">
+          <div class="ed-rail-stack" v-if="editMode !== 'crop'">
+            <div class="ed-tool" @click="mirrorEdit">
+              <image class="ed-tool-icon" :src="require('../../res/svg/flip.png')" resize="contain"></image>
+              <text class="ed-tool-label">镜像</text>
+            </div>
+            <div class="ed-tool" @click="enterCropMode">
+              <image class="ed-tool-icon" :src="require('../../res/svg/crop.png')" resize="contain"></image>
+              <text class="ed-tool-label">裁剪</text>
+            </div>
+          </div>
+          <div class="ed-rail-stack" v-if="editMode === 'crop'">
+            <div class="ed-chip" @click="resetCropRect">
+              <text class="ed-chip-text">复位</text>
+            </div>
+          </div>
+        </div>
+        <div class="ed-rail-cap">
+          <div v-if="editMode !== 'crop'" class="ed-cta" @click="uploadFromEditor">
+            <text class="ed-cta-text">上传</text>
+          </div>
+          <div v-if="editMode === 'crop'" class="ed-cta" @click="applyCrop">
+            <text class="ed-cta-text">确认裁剪</text>
+          </div>
+        </div>
+      </div>
+
+      <div v-if="editBusy" class="ed-busy">
+        <text class="ed-busy-text">处理中…</text>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -483,17 +587,42 @@ import { openKeyboard, API_BASE_URL } from '../../res/base.js';
 import { clearDesktopActivity, markDesktopActivity } from '../../res/activity-status.js';
 import { aiAssisMixin, aiAssisEditMessage, aiAssisDeleteMessage, aiAssisSetThinkingEnabled, aiAssisSetThinkingLevel, aiAssisSetReasoningDisplayEnabled, aiAssisSetRetention, aiAssisSetToolMaxRounds, aiAssisSetMcd, aiAssisCreateChatWithMessages, aiAssisGetState, aiAssisGetRev, aiAssisGetChatRun, aiAssisPeekChatRun } from '../../res/other.js';
 
+// 拍照编辑器（v2.0.51）：与 tools/gallery.vue 编辑器同款几何/命令形状
+// 顶栏 36 + 工具栏 56，舞台=屏高-92；工作副本 /tmp（退出即清）
+const ED_RAIL_W = 88;
+const EDIT_TMP_PREFIX = '/tmp/loliapp_ge_';
+const CROP_MIN_PX = 32;
+const CROP_MIN_SRC = 8;
+
 export default {
   mixins: [aiAssisMixin],
   onShow: function() {
     markDesktopActivity(this, 'apps_assis');
     this.consumeLaunchChatRequest();
+    this.updateEditScreenSize();
+    // 相机回传未在窗口期内到达（没拍就退出）：撤掉悬挂的 tools_camera handler，
+    // 防止下次正常用相机拍照时误触发编辑器
+    var self = this;
+    setTimeout(function() {
+      if (self._cameraHandler) {
+        try { if (typeof $falcon !== 'undefined' && $falcon.off) $falcon.off('tools_camera', self._cameraHandler); } catch (e) {}
+        self._cameraHandler = null;
+      }
+    }, 1500);
   },
   onHide: function() {
     clearDesktopActivity(this, 'apps_assis');
   },
   onUnload: function() {
     clearDesktopActivity(this, 'apps_assis');
+    // 编辑器开着直接退页：清 /tmp 工作副本 + 撤相机 handler
+    if (this.editImg || (this.editHistory && this.editHistory.length)) {
+      this.cleanupEditTemp();
+    }
+    if (this._cameraHandler) {
+      try { if (typeof $falcon !== 'undefined' && $falcon.off) $falcon.off('tools_camera', this._cameraHandler); } catch (e) {}
+      this._cameraHandler = null;
+    }
   },
   data: function() {
     return {
@@ -512,6 +641,30 @@ export default {
       isLoading: false,
       _galleryHandler: null,
       _lastGalleryClick: 0,
+      _cameraHandler: null,
+      _lastCamClick: 0,
+
+      // ===== 拍照编辑器（v2.0.51）：拍照→框选/旋转→上传 =====
+      editImg: null,        // {path, name}：相机回传的照片
+      editMode: 'view',     // view | crop
+      editWorkPath: '',     // 当前工作副本（editHistory 栈顶 path）
+      editWorkExt: '.jpg',
+      editSeq: 0,
+      editHistory: [],      // [{path,w,h}]，栈顶=当前画面；>1 即有修改
+      editImgW: 0,
+      editImgH: 0,
+      editBusy: false,
+      editScreenW: 960,
+      editScreenH: 266,
+      cropL: 0, cropT: 0, cropR: 0, cropB: 0, // 裁剪框（舞台显示 px）
+      cropAspect: 0,        // 0=自由；>0=宽/高
+      cropAspectOptions: [
+        { k: '自由', v: 0 },
+        { k: '1:1', v: 1 },
+        { k: '4:3', v: 4 / 3 },
+        { k: '16:9', v: 16 / 9 },
+        { k: '9:16', v: 9 / 16 },
+      ],
       saveTimer: null,
       messages: [],
       chatList: [],
@@ -600,6 +753,11 @@ export default {
       return start > 0 ? start : 0;
     },
     visibleMessages: function() {
+      // aiAssisRev 防御性依赖：引擎流式 flush 是对消息对象的就地变更（msg.content +=），
+      // 渲染刷新依赖该对象恰好被响应式系统观察过；新键会话数组、换数组等边缘时序下
+      // 观察可能漏网，就地变更不触发重渲染，表现为「新内容卡住不显示」。把本 computed
+      // 与 rev 绑死——每次 flush 必失效一次，模板重读 content 即得新值，显示不再赌观察时序。
+      if (this.aiAssisRev < 0) return [];
       return (this.messages || []).slice(this.visibleStart);
     },
     loadEarlierCount: function() {
@@ -616,7 +774,73 @@ export default {
         arr.push({ msg: msgs[i], absIdx: i });
       }
       return arr;
-    }
+    },
+
+    // ===== 拍照编辑器几何（v2.0.51）=====
+    canUndo: function() {
+      return this.editHistory.length > 1;
+    },
+    edStageW: function() {
+      return Math.max(this.editScreenW - ED_RAIL_W * 2, 200);
+    },
+    edStageH: function() {
+      return Math.max(this.editScreenH, 120);
+    },
+    edStageStyle: function() {
+      return {
+        left: ED_RAIL_W + 'px',
+        top: '0px',
+        width: this.edStageW + 'px',
+        height: this.edStageH + 'px',
+      };
+    },
+    // contain-fit 内容盒：显示 px 与源像素同比例（均匀缩放），裁剪坐标换算靠它
+    edContentBox: function() {
+      var W = Number(this.editImgW) || 0;
+      var H = Number(this.editImgH) || 0;
+      var sw = this.edStageW;
+      var sh = this.edStageH;
+      if (W <= 0 || H <= 0) return { l: 0, t: 0, w: 0, h: 0 };
+      var k = Math.min(sw / W, sh / H);
+      var w = Math.max(Math.round(W * k), 1);
+      var h = Math.max(Math.round(H * k), 1);
+      return { l: Math.round((sw - w) / 2), t: Math.round((sh - h) / 2), w: w, h: h };
+    },
+    edImageStyle: function() {
+      var b = this.edContentBox;
+      return { left: b.l + 'px', top: b.t + 'px', width: b.w + 'px', height: b.h + 'px' };
+    },
+    edMaskTopStyle: function() {
+      return { left: '0px', top: '0px', width: this.edStageW + 'px', height: Math.max(this.cropT, 0) + 'px' };
+    },
+    edMaskBottomStyle: function() {
+      return { left: '0px', top: this.cropB + 'px', width: this.edStageW + 'px', height: Math.max(this.edStageH - this.cropB, 0) + 'px' };
+    },
+    edMaskLeftStyle: function() {
+      return { left: '0px', top: this.cropT + 'px', width: Math.max(this.cropL, 0) + 'px', height: Math.max(this.cropB - this.cropT, 0) + 'px' };
+    },
+    edMaskRightStyle: function() {
+      return { left: this.cropR + 'px', top: this.cropT + 'px', width: Math.max(this.edStageW - this.cropR, 0) + 'px', height: Math.max(this.cropB - this.cropT, 0) + 'px' };
+    },
+    cropRectStyle: function() {
+      return {
+        left: this.cropL + 'px', top: this.cropT + 'px',
+        width: Math.max(this.cropR - this.cropL, 0) + 'px',
+        height: Math.max(this.cropB - this.cropT, 0) + 'px',
+      };
+    },
+    edGridV1Style: function() {
+      return { left: Math.round((this.cropR - this.cropL) / 3) + 'px' };
+    },
+    edGridV2Style: function() {
+      return { left: Math.round(((this.cropR - this.cropL) * 2) / 3) + 'px' };
+    },
+    edGridH1Style: function() {
+      return { top: Math.round((this.cropB - this.cropT) / 3) + 'px' };
+    },
+    edGridH2Style: function() {
+      return { top: Math.round(((this.cropB - this.cropT) * 2) / 3) + 'px' };
+    },
   },
 
   mounted: function() {
@@ -627,6 +851,19 @@ export default {
       if (!self.isLoading) return;
       self.reasoningSummaryNowSec = Math.floor(Date.now() / 1000);
     }, 1000);
+    // 流式看门狗：更新链（flush→_aiTouch→notify→subscriber→pull）任何一环
+    // 断掉，页面就永远停在旧状态——真机表现为新内容卡住、滚动也不再跟随。
+    // 1.2s 无拉取即强制补拉（直接重读引擎状态，链路自愈）；顺带补一发
+    // scrollToBottom（scrollToElement 在布局未稳时会静默失败，稳态重试兜底）。
+    this.assisStreamWatchdog = setInterval(function() {
+      if (!self.isLoading) return;
+      if (Date.now() - (self._lastAssisPullAt || 0) > 1200) {
+        try { self.pullAiAssisState(); } catch (e) {}
+      }
+      if (self.followBottom) {
+        try { self.scrollToBottom(); } catch (e) {}
+      }
+    }, 500);
     setTimeout(function() { self.initBridge(); }, 600);
   },
   beforeDestroy: function() {
@@ -634,6 +871,10 @@ export default {
     if (this.reasoningSummaryTimer) {
       clearInterval(this.reasoningSummaryTimer);
       this.reasoningSummaryTimer = null;
+    }
+    if (this.assisStreamWatchdog) {
+      clearInterval(this.assisStreamWatchdog);
+      this.assisStreamWatchdog = null;
     }
     if (this.aiAssisPullTimer) {
       clearTimeout(this.aiAssisPullTimer);
@@ -789,6 +1030,7 @@ export default {
     },
 
     pullAiAssisState: function() {
+      this._lastAssisPullAt = Date.now();
       var s = aiAssisGetState();
       if (!s || typeof s !== 'object') return;
       this.aiAssisRev = aiAssisGetRev();
@@ -1036,6 +1278,501 @@ export default {
 
     removePendingImage: function(index) {
       this.pendingImages.splice(index, 1);
+    },
+
+    // ===== 拍照链路（v2.0.51）：相机 camReq 即拍即回 → 框选/旋转 → 上传 =====
+    openCamera: function() {
+      var self = this;
+      if (this.isLoading && this.editingIndex === null) return;
+      if (typeof $falcon === 'undefined') return;
+
+      var now = Date.now();
+      if (this._lastCamClick && (now - this._lastCamClick < 1000)) return;
+      this._lastCamClick = now;
+
+      try {
+        if (this._cameraHandler) {
+          try { $falcon.off('tools_camera', this._cameraHandler); } catch(e){}
+        }
+        this._cameraHandler = function(e) {
+          try { $falcon.off('tools_camera', self._cameraHandler); } catch(e2){}
+          self._cameraHandler = null;
+          var p = '';
+          if (e && typeof e.data === 'string') p = e.data;
+          else if (e && e.data && typeof e.data === 'object') p = e.data.path || '';
+          if (!p) return;
+          self.openPhotoEditor(p);
+        };
+        $falcon.on('tools_camera', this._cameraHandler);
+        // camReq：拍完相机自动回传路径并收页（不带 camReq 的相机使用不受影响）
+        $falcon.navTo('tools_camera', { from: 'apps_assis', camReq: 'assis_' + now });
+      } catch(e) {
+      }
+    },
+
+    edToast: function(msg) {
+      try {
+        if (typeof $falcon !== 'undefined' && $falcon.toast) { $falcon.toast(msg); return; }
+      } catch (e0) {}
+      try {
+        var m = weex.requireModule('modal');
+        if (m && m.toast) m.toast({ message: msg, duration: 1.5 });
+      } catch (e1) {}
+    },
+
+    edExecCmd: function(cmd) {
+      var self = this;
+      if (!this.shell || !this.shell.exec) return Promise.reject(new Error('Shell not ready'));
+      var res = this.shell.exec(cmd);
+      if (res && typeof res.then === 'function') {
+        return res.then(function(r) { return self.edNormOut(r); });
+      }
+      return Promise.resolve(this.edNormOut(res));
+    },
+
+    edNormOut: function(res) {
+      if (res == null) return '';
+      if (typeof res === 'object' && typeof res.output === 'string') return res.output;
+      return String(res);
+    },
+
+    updateEditScreenSize: function() {
+      try {
+        if (this.shell && this.shell.getScreenSize) {
+          var size = this.shell.getScreenSize();
+          if (size && size.width && size.height) {
+            var w = Number(size.width) || 0;
+            var h = Number(size.height) || 0;
+            var r = Number(size.rotation) || 0;
+            if ((r === 90 || r === 270) && w < h) { var t = w; w = h; h = t; }
+            this.editScreenW = Math.max(w, h) || 960;
+            this.editScreenH = Math.min(w, h) || 266;
+            return;
+          }
+        }
+      } catch (e) {}
+      this.editScreenW = 960;
+      this.editScreenH = 266;
+    },
+
+    openPhotoEditor: function(photoPath) {
+      var self = this;
+      var path = String(photoPath || '').replace(/^file:\/\//, '');
+      if (!path) return;
+      if (!this.shell || !this.shell.exec) { this.edToast('编辑功能不可用'); return; }
+      var name = path.split('/').pop() || 'photo.jpg';
+      var lower = name.toLowerCase();
+      this.updateEditScreenSize();
+      this.editImg = { path: path, name: name };
+      this.editMode = 'view';
+      this.editWorkPath = '';
+      this.editSeq = 0;
+      this.editHistory = [];
+      this.editImgW = 0;
+      this.editImgH = 0;
+      this._edTouches = {};
+      this._cropDrag = null;
+      this.editBusy = true;
+      this.edExecCmd('rm -f ' + EDIT_TMP_PREFIX + '*').then(function() {
+        // 撤销栈首=原片本体（jpg/png 不拷贝，操作只写新临时副本，原片绝不改）
+        if (lower.endsWith('.jpg') || lower.endsWith('.jpeg') || lower.endsWith('.png')) {
+          return Promise.resolve({ first: path, ext: lower.endsWith('.png') ? '.png' : '.jpg' });
+        }
+        // gif/bmp/webp：打开即转码 jpg，后续统一管线
+        var first = EDIT_TMP_PREFIX + '0.jpg';
+        return self.edExecCmd('sh -c \'ffmpeg -y -i "' + path + '" -q:v 2 "' + first + '" >/dev/null 2>&1\'').then(function() {
+          return { first: first, ext: '.jpg' };
+        });
+      }).then(function(st) {
+        return self.edExecCmd('sh -c \'test -s "' + st.first + '" && echo 1 || echo 0\'').then(function(ok) {
+          return { st: st, ok: String(ok).trim() === '1' };
+        });
+      }).then(function(r) {
+        if (!r.ok) { self.edToast('无法读取照片'); self.editImg = null; return null; }
+        return self.probeEditDims(r.st.first).then(function(dims) {
+          if (!dims) { self.edToast('无法解析照片'); self.editImg = null; return null; }
+          self.editWorkExt = r.st.ext;
+          self.editHistory = [{ path: r.st.first, w: dims.w, h: dims.h }];
+          self.editImgW = dims.w;
+          self.editImgH = dims.h;
+          self.editWorkPath = r.st.first;
+          self.editSeq = 1;
+        });
+      }).catch(function() {
+        self.edToast('打开编辑失败');
+        self.editImg = null;
+      }).then(function() {
+        self.editBusy = false;
+      });
+    },
+
+    edNowPath: function() {
+      var h = this.editHistory;
+      return h.length ? h[h.length - 1] : null;
+    },
+
+    probeEditDims: function(path) {
+      return this.edExecCmd('sh -c \'ffmpeg -i "' + path + '" 2>&1 | sed -n "s/.*Video:.* \\([0-9]\\{1,5\\}\\)x\\([0-9]\\{1,5\\}\\).*/\\1 \\2/p" | head -n 1\'').then(function(raw) {
+        var m = String(raw || '').trim().match(/^([0-9]+) ([0-9]+)$/);
+        if (!m) return null;
+        var w = parseInt(m[1], 10);
+        var h = parseInt(m[2], 10);
+        return (w > 0 && h > 0) ? { w: w, h: h } : null;
+      }).catch(function() { return null; });
+    },
+
+    // 通用一步操作：cur --vf--> 新临时副本，成功入撤销栈并切显示
+    runEditOp: function(vf, nextW, nextH) {
+      var self = this;
+      var cur = this.edNowPath();
+      if (!cur || this.editBusy || !this.editImg) return Promise.resolve(false);
+      this.editBusy = true;
+      var out = EDIT_TMP_PREFIX + (this.editSeq++) + this.editWorkExt;
+      var q = this.editWorkExt === '.jpg' ? ' -q:v 2' : '';
+      return this.edExecCmd('sh -c \'ffmpeg -y -i "' + cur.path + '" -vf "' + vf + '"' + q + ' "' + out + '" >/dev/null 2>&1\'').then(function() {
+        return self.edExecCmd('sh -c \'test -s "' + out + '" && echo 1 || echo 0\'');
+      }).then(function(ok) {
+        if (String(ok).trim() !== '1') { self.edToast('操作失败'); return false; }
+        self.editHistory.push({ path: out, w: nextW, h: nextH });
+        self.editImgW = nextW;
+        self.editImgH = nextH;
+        self.editWorkPath = out;
+        return true;
+      }).catch(function() {
+        self.edToast('操作失败');
+        return false;
+      }).then(function(done) {
+        self.editBusy = false;
+        return done;
+      });
+    },
+
+    rotateEdit: function(dir) {
+      if (!this.editImg || this.editBusy) return;
+      var cur = this.edNowPath();
+      if (!cur) return;
+      // transpose=1 顺时针 90°，transpose=2 逆时针 90°；旋转后宽高互换
+      this.runEditOp(dir < 0 ? 'transpose=2' : 'transpose=1', cur.h, cur.w);
+    },
+
+    mirrorEdit: function() {
+      if (!this.editImg || this.editBusy) return;
+      var cur = this.edNowPath();
+      if (!cur) return;
+      this.runEditOp('hflip', cur.w, cur.h);
+    },
+
+    undoEdit: function() {
+      if (this.editHistory.length <= 1 || this.editBusy) return;
+      this.editHistory.pop();
+      var cur = this.edNowPath();
+      this.editImgW = cur.w;
+      this.editImgH = cur.h;
+      this.editWorkPath = cur.path;
+    },
+
+    enterCropMode: function() {
+      if (!this.editImg || this.editBusy || this.editMode === 'crop') return;
+      var b = this.edContentBox;
+      if (b.w <= 0) return;
+      this.editMode = 'crop';
+      this.cropAspect = 0;
+      this.cropL = b.l;
+      this.cropT = b.t;
+      this.cropR = b.l + b.w;
+      this.cropB = b.t + b.h;
+      this._cropDrag = null;
+    },
+
+    cancelCrop: function() {
+      if (this.editBusy) return;
+      this.editMode = 'view';
+      this._cropDrag = null;
+    },
+
+    // 换比例：以当前选框中心为心，最大内接于内容盒
+    setCropAspect: function(v) {
+      if (this.editBusy) return;
+      this.cropAspect = v;
+      if (!v) return;
+      var b = this.edContentBox;
+      if (b.w <= 0) return;
+      var cx = (this.cropL + this.cropR) / 2;
+      var cy = (this.cropT + this.cropB) / 2;
+      var w = Math.min(b.w, b.h * v);
+      var h = w / v;
+      var l = Math.max(b.l, Math.min(cx - w / 2, b.l + b.w - w));
+      var t = Math.max(b.t, Math.min(cy - h / 2, b.t + b.h - h));
+      this.cropL = Math.round(l);
+      this.cropT = Math.round(t);
+      this.cropR = Math.round(l + w);
+      this.cropB = Math.round(t + h);
+    },
+
+    resetCropRect: function() {
+      if (this.editBusy) return;
+      this.cropAspect = 0;
+      var b = this.edContentBox;
+      this.cropL = b.l;
+      this.cropT = b.t;
+      this.cropR = b.l + b.w;
+      this.cropB = b.t + b.h;
+      this._cropDrag = null;
+    },
+
+    // 角点拖拽：各边钳制在内容盒内、保最小尺寸；定比例时宽优先、锚定对边
+    dragCropCorner: function(k, px, py) {
+      var b = this.edContentBox;
+      var a = Number(this.cropAspect) || 0;
+      var maxR = b.l + b.w;
+      var maxB = b.t + b.h;
+      var L = this.cropL, T = this.cropT, R = this.cropR, B = this.cropB;
+      if (k.indexOf('l') >= 0) L = Math.max(b.l, Math.min(px, R - CROP_MIN_PX));
+      if (k.indexOf('r') >= 0) R = Math.max(L + CROP_MIN_PX, Math.min(px, maxR));
+      if (k.indexOf('t') >= 0) T = Math.max(b.t, Math.min(py, B - CROP_MIN_PX));
+      if (k.indexOf('b') >= 0) B = Math.max(T + CROP_MIN_PX, Math.min(py, maxB));
+      if (a > 0) {
+        var w = R - L;
+        var h = w / a;
+        if (h > b.h) { h = b.h; w = h * a; }
+        if (k.indexOf('t') >= 0) T = B - h; else B = T + h;
+        if (k.indexOf('l') >= 0) L = R - w; else R = L + w;
+        if (L < b.l) { L = b.l; R = L + w; }
+        if (T < b.t) { T = b.t; B = T + h; }
+        if (R > maxR) { R = maxR; L = R - w; }
+        if (B > maxB) { B = maxB; T = B - h; }
+      }
+      this.cropL = Math.round(L);
+      this.cropT = Math.round(T);
+      this.cropR = Math.round(R);
+      this.cropB = Math.round(B);
+    },
+
+    // 触点池：真机铁证形态（changedTouches 挂 event 本体，e.touches 常 undefined）
+    edReadTouchPoint: function(t) {
+      var x = Number(t.pageX !== undefined ? t.pageX : (t.screenX !== undefined ? t.screenX : (t.clientX !== undefined ? t.clientX : t.x)));
+      var y = Number(t.pageY !== undefined ? t.pageY : (t.screenY !== undefined ? t.screenY : (t.clientY !== undefined ? t.clientY : t.y)));
+      return { x: Number.isFinite(x) ? x : 0, y: Number.isFinite(y) ? y : 0 };
+    },
+
+    edEventList: function(event, preferChanged) {
+      var src = event || {};
+      var primary = preferChanged ? 'changedTouches' : 'touches';
+      var secondary = preferChanged ? 'touches' : 'changedTouches';
+      var sources = [src, src.data, src.detail, src.detail && src.detail.data];
+      for (var i = 0; i < sources.length; i++) {
+        var s = sources[i];
+        if (!s) continue;
+        var list = s[primary] || s[secondary];
+        if (list && list.length) return list;
+      }
+      return null;
+    },
+
+    edPoolUpdate: function(event) {
+      if (!this._edTouches) this._edTouches = {};
+      var list = this.edEventList(event, false) || [];
+      for (var i = 0; i < list.length; i++) {
+        this._edTouches[this.edTouchId(list[i], i)] = this.edReadTouchPoint(list[i]);
+      }
+    },
+
+    edTouchId: function(t, i) {
+      if (t.identifier != null) return t.identifier;
+      if (t.id != null) return t.id;
+      return i;
+    },
+
+    edPoolRemove: function(event) {
+      if (!this._edTouches) this._edTouches = {};
+      var src = event || {};
+      var sources = [src, src.data, src.detail, src.detail && src.detail.data];
+      var changed = null;
+      var touches = null;
+      for (var i = 0; i < sources.length; i++) {
+        var s = sources[i];
+        if (!s) continue;
+        if (!changed && s.changedTouches && s.changedTouches.length) changed = s.changedTouches;
+        if (!touches && s.touches && s.touches.length) touches = s.touches;
+        if (changed && touches) break;
+      }
+      if (changed) {
+        for (var j = 0; j < changed.length; j++) {
+          delete this._edTouches[this.edTouchId(changed[j], j)];
+        }
+      } else if (touches) {
+        var pool = {};
+        for (var k = 0; k < touches.length; k++) {
+          pool[this.edTouchId(touches[k], k)] = this.edReadTouchPoint(touches[k]);
+        }
+        this._edTouches = pool;
+      }
+    },
+
+    edPoolPoints: function() {
+      var pool = this._edTouches || {};
+      return Object.keys(pool).map(function(k) { return pool[k]; });
+    },
+
+    onEditTouchStart: function(event) {
+      if (this.editMode !== 'crop' || this.editBusy) return;
+      this.edPoolUpdate(event);
+      var pts = this.edPoolPoints();
+      if (pts.length !== 1) {
+        this._cropDrag = null;
+        return;
+      }
+      // pageX/pageY 是页面坐标，舞台左边在 ED_RAIL_W、顶边在 0 —— 换算到舞台系再做命中
+      var px = pts[0].x - ED_RAIL_W;
+      var py = pts[0].y;
+      var corners = [
+        { k: 'tl', x: this.cropL, y: this.cropT },
+        { k: 'tr', x: this.cropR, y: this.cropT },
+        { k: 'bl', x: this.cropL, y: this.cropB },
+        { k: 'br', x: this.cropR, y: this.cropB },
+      ];
+      var mode = null;
+      var best = 36;
+      for (var i = 0; i < corners.length; i++) {
+        var dx = px - corners[i].x;
+        var dy = py - corners[i].y;
+        var d = Math.sqrt(dx * dx + dy * dy);
+        if (d < best) {
+          best = d;
+          mode = corners[i].k;
+        }
+      }
+      if (!mode
+        && px >= this.cropL && px <= this.cropR
+        && py >= this.cropT && py <= this.cropB) {
+        mode = 'move';
+      }
+      if (!mode) {
+        this._cropDrag = null;
+        return;
+      }
+      this._cropDrag = {
+        mode: mode,
+        sx: pts[0].x,
+        sy: pts[0].y,
+        orig: { l: this.cropL, t: this.cropT, r: this.cropR, b: this.cropB },
+      };
+    },
+
+    onEditTouchMove: function(event) {
+      if (!this._cropDrag || this.editBusy) return;
+      this.edPoolUpdate(event);
+      var pts = this.edPoolPoints();
+      if (!pts.length) return;
+      var b = this.edContentBox;
+      if (this._cropDrag.mode === 'move') {
+        // 整体平移走增量（对坐标原点免疫），钳制不出内容盒
+        var dx = pts[0].x - this._cropDrag.sx;
+        var dy = pts[0].y - this._cropDrag.sy;
+        var o = this._cropDrag.orig;
+        var w = o.r - o.l;
+        var h = o.b - o.t;
+        var l = Math.max(b.l, Math.min(o.l + dx, b.l + b.w - w));
+        var t = Math.max(b.t, Math.min(o.t + dy, b.t + b.h - h));
+        this.cropL = Math.round(l);
+        this.cropT = Math.round(t);
+        this.cropR = Math.round(l + w);
+        this.cropB = Math.round(t + h);
+        return;
+      }
+      this.dragCropCorner(this._cropDrag.mode, pts[0].x - ED_RAIL_W, pts[0].y);
+    },
+
+    onEditTouchEnd: function(event) {
+      this.edPoolRemove(event);
+      if (!this.edPoolPoints().length) this._cropDrag = null;
+    },
+
+    onEditTouchCancel: function() {
+      this._edTouches = {};
+      this._cropDrag = null;
+    },
+
+    applyCrop: function() {
+      if (this.editBusy || this.editMode !== 'crop') return;
+      var self = this;
+      var cur = this.edNowPath();
+      var b = this.edContentBox;
+      if (!cur || b.w <= 0 || !this.editImgW) {
+        this.editMode = 'view';
+        return;
+      }
+      // 显示 px → 源像素（contain 均匀缩放，kx==ky）
+      var k = this.editImgW / b.w;
+      var x = Math.round((this.cropL - b.l) * k);
+      var y = Math.round((this.cropT - b.t) * k);
+      var w = Math.round((this.cropR - this.cropL) * k);
+      var h = Math.round((this.cropB - this.cropT) * k);
+      x = Math.max(0, Math.min(x, this.editImgW - CROP_MIN_SRC));
+      y = Math.max(0, Math.min(y, this.editImgH - CROP_MIN_SRC));
+      w = Math.max(CROP_MIN_SRC, Math.min(w, this.editImgW - x));
+      h = Math.max(CROP_MIN_SRC, Math.min(h, this.editImgH - y));
+      this.editMode = 'view';
+      this._cropDrag = null;
+      this.runEditOp('crop=' + w + ':' + h + ':' + x + ':' + y, w, h).then(function(ok) {
+        if (ok) self.edToast('已裁剪');
+      });
+    },
+
+    cleanupEditTemp: function() {
+      try {
+        if (this.shell && this.shell.exec) this.edExecCmd('rm -f ' + EDIT_TMP_PREFIX + '*');
+      } catch (e) {}
+    },
+
+    discardEditor: function() {
+      this.cleanupEditTemp();
+      this.editImg = null;
+      this.editMode = 'view';
+      this.editHistory = [];
+      this.editWorkPath = '';
+      this._cropDrag = null;
+      this._edTouches = {};
+    },
+
+    closeEditor: function() {
+      var self = this;
+      if (this.editBusy) return;
+      if (this.editHistory.length > 1) {
+        try {
+          var m = weex.requireModule('modal');
+          if (m && m.confirm) {
+            m.confirm({
+              message: '修改尚未上传，放弃并退出吗？',
+              okTitle: '放弃',
+              cancelTitle: '继续编辑',
+            }, function(result) {
+              if (result === '放弃' || result === 'OK') self.discardEditor();
+            });
+            return;
+          }
+        } catch (e) {}
+      }
+      this.discardEditor();
+    },
+
+    // 确定上传：当前工作副本（无修改时即原片）base64 进 pendingImages
+    uploadFromEditor: function() {
+      var self = this;
+      var cur = this.edNowPath();
+      if (!cur || this.editBusy) return;
+      this.editBusy = true;
+      setTimeout(function() {
+        try {
+          self.uploadImageToPending(cur.path);
+          self.discardEditor();
+          self.edToast('已加入待发送图片');
+        } catch (e) {
+          self.edToast('上传失败');
+        } finally {
+          self.editBusy = false;
+        }
+      }, 50);
     },
 
     // ========== 消息操作 ==========
@@ -2912,6 +3649,10 @@ export default {
   color: #ff8a80;
 }
 
+.cam-t {
+  color: #91c9f5;
+}
+
 /* 发送按钮：激活态=M3 主色反白 */
 .send-btn {
   height: 40px;
@@ -3643,5 +4384,248 @@ export default {
 .search-inject-t {
   color: #eaddff;
   font-size: 13px;
+}
+
+/* ===== 拍照编辑器（v2.0.51 超宽屏双轨布局，与 tools/gallery.vue 同款）===== */
+.ed-ov {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: #000000;
+  z-index: 30;
+}
+
+.ed-stage {
+  position: absolute;
+  overflow: hidden;
+}
+
+.ed-img {
+  position: absolute;
+  background-color: #111111;
+}
+
+.ed-rail {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 88px;
+  background-color: #0c0d10;
+  flex-direction: column;
+  align-items: center;
+}
+
+.ed-rail-left {
+  left: 0;
+}
+
+.ed-rail-right {
+  right: 0;
+}
+
+.ed-rail-cap {
+  width: 88px;
+  height: 48px;
+  justify-content: center;
+  align-items: center;
+}
+
+.ed-rail-mid {
+  flex: 1;
+  width: 88px;
+  justify-content: center;
+  align-items: center;
+}
+
+.ed-rail-stack {
+  flex-direction: column;
+  align-items: center;
+}
+
+.ed-rbtn {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background-color: #1a1b1f;
+  justify-content: center;
+  align-items: center;
+}
+
+.ed-rbtn:active {
+  opacity: 0.6;
+}
+
+.ed-rbtn-icon {
+  width: 22px;
+  height: 22px;
+  opacity: 0.85;
+}
+
+.ed-tool {
+  width: 80px;
+  height: 44px;
+  margin-top: 4px;
+  margin-bottom: 4px;
+  justify-content: center;
+  align-items: center;
+}
+
+.ed-tool:active {
+  opacity: 0.6;
+}
+
+.ed-tool-off {
+  opacity: 0.3;
+}
+
+.ed-tool-icon {
+  width: 20px;
+  height: 20px;
+  opacity: 0.85;
+}
+
+.ed-tool-label {
+  margin-top: 2px;
+  color: #c7c7cc;
+  font-size: 10px;
+}
+
+.ed-cta {
+  width: 76px;
+  height: 40px;
+  border-radius: 20px;
+  background-color: #0a84ff;
+  justify-content: center;
+  align-items: center;
+}
+
+.ed-cta:active {
+  opacity: 0.7;
+}
+
+.ed-cta-text {
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.ed-chip {
+  width: 68px;
+  height: 26px;
+  margin-top: 4px;
+  margin-bottom: 4px;
+  border-radius: 13px;
+  background-color: #1a1b1f;
+  justify-content: center;
+  align-items: center;
+}
+
+.ed-chip:active {
+  opacity: 0.6;
+}
+
+.ed-chip-on {
+  background-color: #0a84ff;
+}
+
+.ed-chip-text {
+  color: #c7c7cc;
+  font-size: 12px;
+}
+
+.ed-chip-text-on {
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.ed-crop-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+}
+
+.ed-mask {
+  position: absolute;
+  background-color: rgba(0, 0, 0, 0.55);
+}
+
+.ed-crop-rect {
+  position: absolute;
+  border-width: 2px;
+  border-color: #ffffff;
+  overflow: hidden;
+}
+
+.ed-grid-v {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background-color: rgba(255, 255, 255, 0.35);
+}
+
+.ed-grid-h {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background-color: rgba(255, 255, 255, 0.35);
+}
+
+.ed-hdl {
+  position: absolute;
+  width: 20px;
+  height: 20px;
+  border-color: #ffffff;
+}
+
+.ed-hdl-tl {
+  left: -3px;
+  top: -3px;
+  border-left-width: 4px;
+  border-top-width: 4px;
+}
+
+.ed-hdl-tr {
+  right: -3px;
+  top: -3px;
+  border-right-width: 4px;
+  border-top-width: 4px;
+}
+
+.ed-hdl-bl {
+  left: -3px;
+  bottom: -3px;
+  border-left-width: 4px;
+  border-bottom-width: 4px;
+}
+
+.ed-hdl-br {
+  right: -3px;
+  bottom: -3px;
+  border-right-width: 4px;
+  border-bottom-width: 4px;
+}
+
+.ed-busy {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: rgba(0, 0, 0, 0.65);
+  justify-content: center;
+  align-items: center;
+  z-index: 6;
+}
+
+.ed-busy-text {
+  color: #ffffff;
+  font-size: 16px;
 }
 </style>

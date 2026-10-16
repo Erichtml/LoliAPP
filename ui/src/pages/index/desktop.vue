@@ -378,9 +378,10 @@
       </div>
     </modal>
 
-    <!-- 简易多任务页（v2.0.45）：长按 HOME 触发（守护 curl /mt）。灵动岛同款
-         floating modal 置顶，卡片列出后台存活应用（媒体在播/桌面页活着），
-         点击原地 navTo 切换——目标应用进程不结束、本会话播放/状态原样保留。 -->
+    <!-- 简易多任务页（v2.0.45）：长按 HOME 1.2s 到点即显（守护 curl /mt，v2.0.47
+         起按下即起看门狗，不再等松开）。灵动岛同款 floating modal 置顶，卡片列出
+         后台存活应用（媒体在播/桌面页活着，横排卡片），点击原地 navTo 切换——
+         目标应用进程不结束、本会话播放/状态原样保留。 -->
     <modal
       v-if="mtVisible"
       class="chaty-popup-modal"
@@ -399,10 +400,8 @@
           <div class="mt-list">
             <div v-for="task in mtTasks" :key="task.key" class="mt-item" @click="mtSwitchTo(task)">
               <image class="mt-item-icon" :src="task.icon" />
-              <div class="mt-item-texts">
-                <text class="mt-item-name">{{ task.name }}</text>
-                <text class="mt-item-desc">{{ task.desc }}</text>
-              </div>
+              <text class="mt-item-name">{{ task.name }}</text>
+              <text class="mt-item-desc">{{ task.desc }}</text>
             </div>
           </div>
           <div class="chaty-popup-actions">
@@ -551,8 +550,9 @@ export default {
       dualkeyPreviewVisible: false,
       dualkeyPreviewPath: '',
 
-      // 简易多任务页（v2.0.45）：长按 HOME 由 loli_dualkey.sh curl /mt 触发，
-      // 灵动岛同款置顶 modal，卡片列出后台存活应用，点击原地 navTo 切换不杀会话
+      // 简易多任务页（v2.0.45）：长按 HOME 由 loli_dualkey.sh curl /mt 触发
+      // （v2.0.47 到点即显不等松开），灵动岛同款置顶 modal，横排卡片列出后台
+      // 存活应用，点击原地 navTo 切换不杀会话
       mtVisible: false,
       mtTasks: [],
 
@@ -2995,13 +2995,13 @@ export default {
 
 /* 简易多任务页（v2.0.45）：覆盖通知卡固定高度，内容自适应 */
 .mt-card { height: auto; }
-.mt-list { flex-direction: column; margin-top: 4px; margin-bottom: 14px; }
-.mt-item { flex-direction: row; align-items: center; padding: 12px; background-color: #232428; border-radius: 16px; margin-bottom: 10px; }
+/* v2.0.47：任务改水平排列（竖直列表改横排卡片，图标上名字下） */
+.mt-list { flex-direction: row; margin-top: 6px; margin-bottom: 14px; width: 100%; }
+.mt-item { flex: 1; flex-direction: column; align-items: center; padding: 14px 8px 12px; background-color: #232428; border-radius: 16px; margin-right: 10px; }
 .mt-item:active { opacity: 0.7; }
-.mt-item-icon { width: 40px; height: 40px; border-radius: 20px; margin-right: 12px; }
-.mt-item-texts { flex: 1; flex-direction: column; }
-.mt-item-name { color: #e3e3e3; font-size: 15px; font-weight: bold; }
-.mt-item-desc { color: #8e918f; font-size: 12px; lines: 1; text-overflow: ellipsis; margin-top: 3px; }
+.mt-item-icon { width: 48px; height: 48px; border-radius: 24px; margin-bottom: 8px; }
+.mt-item-name { color: #e3e3e3; font-size: 15px; font-weight: bold; text-align: center; }
+.mt-item-desc { color: #8e918f; font-size: 11px; lines: 1; text-overflow: ellipsis; margin-top: 3px; text-align: center; max-width: 170px; }
 
 
 

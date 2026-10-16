@@ -94,8 +94,10 @@
         <div v-if="activeTab === 'contacts'">
           <div class="online-count-bar" v-if="friendList.length > 0">
             <text class="online-count-text">在线 {{ onlineCount }} / {{ totalCount || friendList.length }} 人</text>
+            <text class="online-filter-btn" @click="toggleContactsShowAll">{{ contactsShowAll ? '只看在线' : '显示全部' }}</text>
           </div>
-          <div v-for="(f, i) in filteredFriendList" :key="'friend_' + f.user_id" :class="['c-item', selectedContact && selectedContact.user_id === f.user_id ? 'c-active' : '']" @click="selectContact(f)" :style="{ opacity: f._online ? 1 : 0.7 }">
+          <text class="contacts-scope-hint" v-if="isSearching">搜索范围：全部好友（含离线）</text>
+          <div v-for="(f, i) in pagedFriendList" :key="'friend_' + f.user_id" :class="['c-item', selectedContact && selectedContact.user_id === f.user_id ? 'c-active' : '']" @click="selectContact(f)" :style="{ opacity: f._online ? 1 : 0.7 }">
             <div class="c-av-wrap">
               <image class="c-av-img" v-if="getAvatarUrl('private', f.user_id, f.avatar)" :src="getAvatarUrl('private', f.user_id, f.avatar)" @error="onChatyAvatarError('private', f.user_id, f.avatar)"></image>
               <div class="c-av-placeholder" v-else><text class="c-av-placeholder-text">{{ getChatyAvatarInitial(f.remark || f.nickname) }}</text></div>
@@ -108,6 +110,10 @@
               </div>
               <text class="c-preview">{{ formatFriendStatusText(f) }}</text>
             </div>
+          </div>
+          <!-- v2.0.49 分页：700+ 好友一次性渲染卡死 UI，每页 50 条按需加载 -->
+          <div v-if="hasMoreContacts" class="load-more-contacts" @click="loadMoreContacts">
+            <text class="load-more-contacts-txt">加载更多（{{ pagedFriendList.length }} / {{ filteredFriendList.length }}）</text>
           </div>
           <div v-if="filteredFriendList.length === 0" class="empty-hint">
             <text class="empty-t">{{ isSearching ? '没有匹配的好友' : '暂无好友' }}</text>
@@ -128,13 +134,13 @@
           </div>
 
           <div v-for="(m, i) in displayedMessages" :key="'row_' + messageRenderKey(m, i)">
-            <div v-if="m.isSystem" class="msg-system-row">
+            <div v-if="msgRowFlags[i].sys" class="msg-system-row">
               <text class="msg-system-text">{{ m.systemText || m.text }}</text>
             </div>
             <div v-if="msgRowFlags[i].showTime" class="msg-time-separator">
               <text class="msg-time-separator-text">{{ fmtTime(m.time) }}</text>
             </div>
-            <div v-if="!m.isSystem" :ref="messageDomRef(m)"
+            <div v-if="!msgRowFlags[i].sys" :ref="messageDomRef(m)"
                  :class="['msg-wrapper', m.isSelf ? 'msg-self' : 'msg-other', msgRowFlags[i].cont ? 'msg-group-continuation' : '', msgRowFlags[i].nextCont ? 'msg-group-previous' : '']">
             <div v-if="!m.isSelf" :class="['msg-av-wrap', msgRowFlags[i].cont ? 'msg-av-hidden' : '']" @click="onAvatarClick(m)">
               <image class="msg-av-img" v-if="getAvatarUrl('private', m.senderId, m.senderAvatar)" :src="getAvatarUrl('private', m.senderId, m.senderAvatar)" @error="onChatyAvatarError('private', m.senderId, m.senderAvatar)"></image>
@@ -142,6 +148,8 @@
             </div>
             <div :class="['msg-content', m.isSelf ? 'msg-content-self' : 'msg-content-other']">
               <div v-if="!m.isSelf && currentChat.type === 'group' && !msgRowFlags[i].cont" class="msg-sender-row">
+                <text v-if="groupRoleOf(m.senderId) === 'owner'" class="msg-role-badge msg-role-badge-owner">群主</text>
+                <text v-else-if="groupRoleOf(m.senderId) === 'admin'" class="msg-role-badge">管理</text>
                 <text class="device-tag" v-if="!isSelfId(m.senderId) && getChatyDeviceTag(m.senderId, m.senderDeviceType || friendDeviceTypeOf(m.senderId))">{{ getChatyDeviceTag(m.senderId, m.senderDeviceType || friendDeviceTypeOf(m.senderId)) }}</text>
                 <text class="msg-sender">{{ m.senderName }}</text>
               </div>
@@ -200,17 +208,17 @@
                 <text class="chat-info-capsule-title">{{ currentChat.name }}</text>
                 <text class="chat-info-capsule-sub">{{ formatCurrentChatSubtext(currentChat) }}</text>
               </div>
-              <div class="chat-info-capsule-btn" @click="showChatSettings = true">
+              <div class="chat-info-capsule-btn" @click="openChatSettings">
                 <image class="chat-info-capsule-icon" :src="require('../../res/svg/setting.png')"></image>
               </div>
             </div>
-            <div class="fab-btn fab-meme-icon" v-if="!isSystemNoticeReadonly" @click="openMemePicker"><image class="fab-icon fab-icon-meme" resize="contain" :src="require('./chaty/face.png')"></image></div>
-            <div class="fab-btn fab-img-icon" v-if="!isSystemNoticeReadonly" @click="openGallery"><image class="fab-icon fab-icon-image" :src="require('../../res/svg/image.png')"></image></div>
-            <div class="fab-btn-wrap" v-if="!isSystemNoticeReadonly" @click="handleSendClick">
+            <div class="fab-btn fab-meme-icon" v-if="!isSystemNoticeNoMedia" @click="openMemePicker"><image class="fab-icon fab-icon-meme" resize="contain" :src="require('./chaty/face.png')"></image></div>
+            <div class="fab-btn fab-img-icon" v-if="!isSystemNoticeNoMedia" @click="openGallery"><image class="fab-icon fab-icon-image" :src="require('../../res/svg/image.png')"></image></div>
+            <div class="fab-btn-wrap" @click="handleSendClick">
               <div class="fab-btn fab-send-icon"><image class="fab-icon-send" :src="require('../../res/svg/telegram.png')"></image></div>
               <div class="fab-badge" v-if="pendingImages.length > 0"><text class="fab-badge-txt">{{ pendingImages.length }}</text></div>
             </div>
-            <text class="sysnotice-readonly-txt" v-if="isSystemNoticeReadonly">系统通知 · 仅管理员可发送</text>
+            <text class="sysnotice-readonly-txt" v-if="isSystemNoticeNoMedia">系统通知 · 发送「更新」升级主应用</text>
           </div>
         </div>
       </div>
@@ -231,6 +239,7 @@
           <div class="msg-menu-item" @click="doMsgCopy"><image class="msg-menu-icon" :src="require('./chaty/copy.png')"></image><text class="msg-menu-txt">复制</text></div>
           <div class="msg-menu-item" @click="doMsgQuote"><image class="msg-menu-icon" :src="require('./chaty/reply.png')"></image><text class="msg-menu-txt">引用</text></div>
           <div class="msg-menu-item" @click="doMsgAt"><image class="msg-menu-icon" :src="require('./chaty/at.png')"></image><text class="msg-menu-txt">At</text></div>
+          <div v-if="currentChat && currentChat.type === 'group' && iAmGroupAdmin" class="msg-menu-item" @click="doMsgAtAll"><image class="msg-menu-icon" :src="require('./chaty/at.png')"></image><text class="msg-menu-txt">全体</text></div>
           <div v-if="canRecallContextMessage" class="msg-menu-item" @click="doMsgRecall"><image class="msg-menu-icon" :src="require('./chaty/trash.png')"></image><text class="msg-menu-txt">撤回</text></div>
         </div>
       </div>
@@ -334,16 +343,82 @@
 
     <div v-if="showChatSettings && currentChat" class="modal-overlay">
       <div class="modal-box modal-box-small modal-box-scroll" :style="{ height: modalCardH + 'px' }">
-        <text class="modal-title">会话设置</text>
+        <text class="modal-title">{{ currentChat.type === 'group' ? '群组设置' : '会话设置' }}</text>
         <scroller class="modal-body-scroll">
+
+        <!-- 群组：资料卡 -->
+        <div v-if="currentChat.type === 'group'" class="gs-card">
+          <div class="gs-card-head"><text class="gs-card-head-txt">群资料</text></div>
+          <div class="gs-row" @click="renameGroupFlow">
+            <text class="gs-row-label">群名称</text>
+            <div class="gs-row-right">
+              <text class="gs-row-value">{{ currentChat.name }}</text>
+              <text v-if="iAmGroupAdmin" class="gs-row-arrow">修改</text>
+            </div>
+          </div>
+          <div class="gs-row gs-row-plain">
+            <text class="gs-row-label">群号</text>
+            <text class="gs-row-value">{{ currentChat.id }}</text>
+          </div>
+          <div class="gs-row gs-row-plain">
+            <text class="gs-row-label">我的身份</text>
+            <text :class="['gs-role-chip', iAmGroupOwner ? 'gs-role-chip-owner' : (iAmGroupAdmin ? 'gs-role-chip-admin' : '')]">{{ myGroupRoleText }}</text>
+          </div>
+          <div class="gs-row" @click="openGroupMemberManager">
+            <text class="gs-row-label">群成员</text>
+            <div class="gs-row-right">
+              <text class="gs-row-value">{{ groupMembers.length || (currentGroupInfo && currentGroupInfo.member_count) || 0 }} 人</text>
+              <text class="gs-row-arrow">查看</text>
+            </div>
+          </div>
+        </div>
+
+        <!-- 群组：公告卡 -->
+        <div v-if="currentChat.type === 'group'" class="gs-card">
+          <div class="gs-card-head"><text class="gs-card-head-txt">群公告</text></div>
+          <div class="gs-ann-preview" v-if="currentGroupInfo && currentGroupInfo.has_announcement">
+            <text class="gs-ann-preview-txt" :lines="2">{{ groupAnnouncementData && groupAnnouncementData.content ? groupAnnouncementData.content : '已发布公告，点击查看全文' }}</text>
+          </div>
+          <text v-else class="gs-ann-empty">暂无公告</text>
+          <div class="gs-ann-btns">
+            <div class="gs-mini-btn" @click="openGroupAnnouncement"><text class="gs-mini-btn-txt">查看</text></div>
+            <div v-if="iAmGroupAdmin" class="gs-mini-btn gs-mini-btn-primary" @click="editGroupAnnouncementFlow">
+              <text class="gs-mini-btn-txt gs-mini-btn-txt-primary">{{ currentGroupInfo && currentGroupInfo.has_announcement ? '编辑' : '发布' }}</text>
+            </div>
+            <div v-if="iAmGroupAdmin && currentGroupInfo && currentGroupInfo.has_announcement" class="gs-mini-btn gs-mini-btn-danger" @click="deleteGroupAnnouncementFlow">
+              <text class="gs-mini-btn-txt gs-mini-btn-txt-danger">删除</text>
+            </div>
+          </div>
+        </div>
+
+        <!-- 群组：快捷操作卡 -->
+        <div v-if="currentChat.type === 'group' && iAmGroupAdmin" class="gs-card">
+          <div class="gs-card-head"><text class="gs-card-head-txt">群操作</text></div>
+          <div class="gs-row" @click="atAllFlow">
+            <text class="gs-row-label">@全体成员</text>
+            <text class="gs-row-arrow">去发</text>
+          </div>
+        </div>
+
+        <!-- 通用：危险区 -->
         <div class="chat-settings-block">
-          <text class="field-label">当前会话: {{ currentChat.name }}</text>
-          <div class="chat-settings-row">
+          <div class="chat-settings-row" v-if="currentChat.type === 'private'">
             <div class="chat-settings-action chat-settings-action-danger" @click="confirmClearCurrentChatHistory">
               <text class="chat-settings-action-txt">清空聊天记录</text>
             </div>
-            <div v-if="currentChat.type === 'private'" class="chat-settings-action" @click="removeChatFromList">
+            <div class="chat-settings-action" @click="removeChatFromList">
               <text class="chat-settings-action-txt">关闭此私聊</text>
+            </div>
+          </div>
+          <div class="chat-settings-row" v-if="currentChat.type === 'group'">
+            <div class="chat-settings-action chat-settings-action-danger" @click="confirmClearCurrentChatHistory">
+              <text class="chat-settings-action-txt">清空聊天记录</text>
+            </div>
+            <div v-if="!iAmGroupOwner" class="chat-settings-action chat-settings-action-danger" @click="leaveGroupFlow">
+              <text class="chat-settings-action-txt">退出群聊</text>
+            </div>
+            <div v-if="iAmGroupOwner" class="chat-settings-action chat-settings-action-danger" @click="dismissGroupFlow">
+              <text class="chat-settings-action-txt">解散群聊</text>
             </div>
           </div>
         </div>
@@ -351,6 +426,78 @@
         <div class="modal-btns">
           <div class="modal-btn modal-btn-secondary" @click="showChatSettings = false">
             <text class="modal-btn-txt">返回聊天</text>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 群成员管理 -->
+    <div v-if="showGroupMembers && currentChat && currentChat.type === 'group'" class="modal-overlay">
+      <div class="modal-box modal-box-small modal-box-scroll" :style="{ height: modalCardH + 'px' }">
+        <text class="modal-title">群成员 · {{ groupMembers.length }} 人</text>
+        <scroller class="modal-body-scroll">
+          <div v-for="mem in groupMembers" :key="'gm_' + mem.user_id" class="gs-member-item">
+            <div class="gs-member-row" @click="toggleGroupMemberRow(mem)">
+              <div class="c-av-wrap gs-member-av">
+                <image class="c-av-img" v-if="getAvatarUrl('private', mem.user_id, mem.avatar)" :src="getAvatarUrl('private', mem.user_id, mem.avatar)" @error="onChatyAvatarError('private', mem.user_id, mem.avatar)"></image>
+                <div class="c-av-placeholder" v-else><text class="c-av-placeholder-text">{{ getChatyAvatarInitial(mem.card || mem.nickname) }}</text></div>
+                <div class="online-dot-c" v-if="isMemberOnline(mem.user_id)"></div>
+              </div>
+              <div class="gs-member-body">
+                <div class="gs-member-line1">
+                  <text v-if="mem.is_owner" class="msg-role-badge msg-role-badge-owner">群主</text>
+                  <text v-else-if="mem.is_admin" class="msg-role-badge">管理</text>
+                  <text :class="['gs-member-name', isSelfId(mem.user_id) ? 'gs-member-name-self' : '']">{{ isSelfId(mem.user_id) ? (mem.card || mem.nickname) + '（我）' : (mem.card || mem.nickname) }}</text>
+                </div>
+                <text class="gs-member-sub">{{ formatUserStatusText(mem.user_id) }}</text>
+              </div>
+              <text class="gs-row-arrow">{{ groupMemberExpandedId === String(mem.user_id) ? '收起' : '管理' }}</text>
+            </div>
+            <div v-if="groupMemberExpandedId === String(mem.user_id)" class="gs-member-actions">
+              <div v-if="!isSelfId(mem.user_id)" class="gs-mini-btn" @click="memberAt(mem)"><text class="gs-mini-btn-txt">@</text></div>
+              <div v-if="!isSelfId(mem.user_id)" class="gs-mini-btn" @click="memberPrivateChat(mem)"><text class="gs-mini-btn-txt">私聊</text></div>
+              <div v-if="memberCanSetAdmin(mem)" class="gs-mini-btn gs-mini-btn-primary" @click="grpSetAdmin(mem, !mem.is_admin)">
+                <text class="gs-mini-btn-txt gs-mini-btn-txt-primary">{{ mem.is_admin ? '取消管理' : '设为管理' }}</text>
+              </div>
+              <div v-if="memberCanTransfer(mem)" class="gs-mini-btn" @click="grpTransferOwner(mem)"><text class="gs-mini-btn-txt">转让群主</text></div>
+              <div v-if="memberCanKick(mem)" class="gs-mini-btn gs-mini-btn-danger" @click="grpKickMember(mem)">
+                <text class="gs-mini-btn-txt gs-mini-btn-txt-danger">移出群聊</text>
+              </div>
+            </div>
+          </div>
+          <div v-if="groupMembers.length === 0" class="empty-hint">
+            <text class="empty-t">{{ groupMembersLoading ? '正在加载成员…' : '暂无成员数据' }}</text>
+          </div>
+        </scroller>
+        <div class="modal-btns">
+          <div class="modal-btn modal-btn-secondary" @click="closeGroupMemberManager">
+            <text class="modal-btn-txt">返回</text>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 群公告查看 -->
+    <div v-if="groupAnnouncementView && currentChat && currentChat.type === 'group'" class="modal-overlay">
+      <div class="modal-box modal-box-small modal-box-scroll" :style="{ height: modalCardH + 'px' }">
+        <text class="modal-title">群公告</text>
+        <scroller class="modal-body-scroll">
+          <div v-if="groupAnnouncementData && groupAnnouncementData.has_announcement" class="gs-ann-full">
+            <div class="gs-ann-meta">
+              <text class="gs-ann-meta-txt">{{ groupAnnouncementData.publisher_id || '管理员' }} 发布于 {{ fmtDate(groupAnnouncementData.published_at) }}</text>
+            </div>
+            <text class="gs-ann-content">{{ groupAnnouncementData.content }}</text>
+          </div>
+          <div v-else class="empty-hint">
+            <text class="empty-t">{{ groupAnnouncementLoading ? '正在加载…' : '暂无群公告' }}</text>
+          </div>
+        </scroller>
+        <div class="modal-btns">
+          <div v-if="iAmGroupAdmin" class="modal-btn modal-btn-primary" @click="editGroupAnnouncementFlow">
+            <text class="modal-btn-txt">{{ groupAnnouncementData && groupAnnouncementData.has_announcement ? '编辑公告' : '发布公告' }}</text>
+          </div>
+          <div class="modal-btn modal-btn-secondary" @click="groupAnnouncementView = false">
+            <text class="modal-btn-txt">关闭</text>
           </div>
         </div>
       </div>
@@ -652,6 +799,10 @@ export default {
       showAddCard: false,
       showChatSettings: false,
       searchText: '',
+      // v2.0.49 联系人分页：700+ 好友全量渲染卡死；默认只看在线，可搜离线
+      contactsPage: 1,
+      contactsPageSize: 50,
+      contactsShowAll: false,
       viewerVisible: false,
       viewerImageUrl: '',
       screenWidth: DEFAULT_SCREEN_WIDTH,
@@ -678,6 +829,14 @@ export default {
       replyPreviewText: '',
       selectedGroupMember: null,
       selectedContact: null,
+      // v2.0.50 群管理：成员列表/公告/身份
+      groupMembers: [],
+      groupMembersLoading: false,
+      groupMemberExpandedId: '',
+      showGroupMembers: false,
+      groupAnnouncementView: false,
+      groupAnnouncementData: null,
+      groupAnnouncementLoading: false,
       desktopNoticeEnabled: true,
       popupNoticeEnabled: true,
       avatarBaseUrl: CHATY_AVATAR_URL,
@@ -689,8 +848,30 @@ export default {
     currentChat: function(val) {
       this.selectedGroupMember = null;
       this.showMemePicker = false;
+      this.showGroupMembers = false;
+      this.groupMemberExpandedId = '';
+      this.groupAnnouncementView = false;
+      this.groupMembers = [];
+      this.groupAnnouncementData = null;
       if (val) {
         this.selectedContact = null;
+        // 群聊：拉一次成员表（发言者角标 + 成员管理共用）
+        if (val.type === 'group' && this.wsConnected) this.refreshGroupMembers();
+      }
+    },
+    // 搜索词/过滤模式变化回到第一页（结果集变了，旧页码无意义）
+    searchText: function() { this.contactsPage = 1; },
+    contactsShowAll: function() { this.contactsPage = 1; },
+    // 群列表推送（他人改名/公告标记/人数变化）→ 同步当前群聊显示名
+    groupList: function (list) {
+      if (!this.currentChat || this.currentChat.type !== 'group' || !Array.isArray(list)) return;
+      var sid = String(this.currentChat.id);
+      for (var i = 0; i < list.length; i++) {
+        if (list[i] && String(list[i].group_id) === sid) {
+          var name = list[i].group_name;
+          if (name && name !== this.currentChat.name) this.currentChat.name = name;
+          break;
+        }
       }
     }
   },
@@ -701,11 +882,16 @@ export default {
     // 单次遍历算好，模板直接读字段。
     msgRowFlags: function () {
       var list = this.displayedMessages || [];
+      var isGroup = !!(this.currentChat && this.currentChat.type === 'group');
       var flags = [];
       for (var i = 0; i < list.length; i++) {
+        // 群管理事件（系统通知身份）：新旧存量消息统一按 senderId 判定居中灰字行
+        var sys = !!(list[i] && list[i].isSystem) ||
+          (isGroup && !list[i].isSelf && String(list[i].senderId || '') === 'system_notice');
         flags.push({
           showTime: this.shouldShowTimeSeparator(list[i], i),
-          cont: this.isMessageGroupContinuation(list[i], i)
+          cont: this.isMessageGroupContinuation(list[i], i),
+          sys: sys
         });
       }
       for (var j = 0; j < flags.length; j++) {
@@ -730,9 +916,41 @@ export default {
     isSearching: function () {
       return String(this.searchText || '').trim().length > 0;
     },
-    isSystemNoticeReadonly: function () {
+    isSystemNoticeChat: function () {
       return !!(this.currentChat && this.currentChat.type === 'private'
-        && this.isChatySystemNotice(this.currentChat.id) && !this.chatySelfIsAdmin());
+        && this.isChatySystemNotice(this.currentChat.id));
+    },
+    // 系统通知会话：普通用户可发文字（「更新」指令），图片/表情仍仅管理员广播可用
+    isSystemNoticeNoMedia: function () {
+      return !!(this.isSystemNoticeChat && !this.chatySelfIsAdmin());
+    },
+    // ===== v2.0.50 群管理 =====
+    currentGroupInfo: function () {
+      if (!this.currentChat || this.currentChat.type !== 'group') return null;
+      var sid = String(this.currentChat.id);
+      var list = this.groupList || [];
+      for (var i = 0; i < list.length; i++) {
+        if (list[i] && String(list[i].group_id) === sid) return list[i];
+      }
+      return null;
+    },
+    myGroupRole: function () {
+      var g = this.currentGroupInfo;
+      if (!g) return '';
+      return String(g.role || 'member');
+    },
+    iAmGroupOwner: function () {
+      return this.myGroupRole === 'owner';
+    },
+    iAmGroupAdmin: function () {
+      var r = this.myGroupRole;
+      return r === 'owner' || r === 'admin';
+    },
+    myGroupRoleText: function () {
+      var r = this.myGroupRole;
+      if (r === 'owner') return '群主';
+      if (r === 'admin') return '管理员';
+      return r ? '成员' : '…';
     },
     filteredChatList: function () {
       var kw = String(this.searchText || '').trim().toLowerCase();
@@ -764,12 +982,27 @@ export default {
     },
     filteredFriendList: function () {
       var kw = String(this.searchText || '').trim().toLowerCase();
-      if (!kw) return this.sortedFriendList || [];
-      return (this.sortedFriendList || []).filter(function (f) {
+      // v2.0.49 默认只看在线；搜索或点「显示全部」时放开到全量（可搜离线用户）
+      var base = this.sortedFriendList || [];
+      if (!kw && !this.contactsShowAll) {
+        base = base.filter(function (f) { return !!(f && f._online); });
+      }
+      if (!kw) return base;
+      return base.filter(function (f) {
         var name = String((f && (f.remark || f.nickname)) || '').toLowerCase();
         var id = String((f && f.user_id) || '');
         return name.indexOf(kw) >= 0 || id.indexOf(kw) >= 0;
       });
+    },
+    // 分页视图：一次只渲染一页，滚动到底点「加载更多」
+    pagedFriendList: function () {
+      var list = this.filteredFriendList || [];
+      var size = this.contactsPageSize || 50;
+      return list.slice(0, (this.contactsPage || 1) * size);
+    },
+    hasMoreContacts: function () {
+      var list = this.filteredFriendList || [];
+      return list.length > (this.contactsPage || 1) * (this.contactsPageSize || 50);
     },
     displayPresenceUser: function () {
       if (this.selectedGroupMember) {
@@ -1059,7 +1292,11 @@ export default {
     },
     formatCurrentChatSubtext: function (chat) {
       if (!chat) return '';
-      if (chat.type === 'group') return '群聊';
+      if (chat.type === 'group') {
+        var g = this.currentGroupInfo;
+        var cnt = g && g.member_count ? g.member_count : 0;
+        return cnt ? ('群聊 · ' + cnt + ' 人') : '群聊';
+      }
       var info = this.getOnlineUserInfo(chat.id);
       var statusText = this.formatOnlineStatusText(info);
       return statusText ? ('私聊 · ' + statusText) : '私聊';
@@ -1593,9 +1830,17 @@ export default {
       if (this.sideCollapsed || this.activeTab !== tab) {
         this.activeTab = tab;
         this.setSideCollapsed(false);
+        // 进联系人页回第一页（上次翻页位置多半已过期）
+        if (tab === 'contacts') this.contactsPage = 1;
       } else {
         this.setSideCollapsed(true);
       }
+    },
+    toggleContactsShowAll: function () {
+      this.contactsShowAll = !this.contactsShowAll; // watcher 会回第一页
+    },
+    loadMoreContacts: function () {
+      this.contactsPage = (this.contactsPage || 1) + 1;
     },
     // 展开状态持久化：下次打开恢复上一次的收起/展开
     setSideCollapsed: function (v) {
@@ -1897,7 +2142,7 @@ export default {
     },
 
     openGallery: function() {
-      if (this.isSystemNoticeReadonly) { this.toast('系统通知仅管理员可发送'); return; }
+      if (this.isSystemNoticeNoMedia) { this.toast('系统通知仅支持发送文字'); return; }
       var self = this;
       if (!this.currentChat) return;
       if (typeof $falcon === 'undefined') return;
@@ -1927,7 +2172,7 @@ export default {
       }
     },
     openMemePicker: function () {
-      if (this.isSystemNoticeReadonly) { this.toast('系统通知仅管理员可发送'); return; }
+      if (this.isSystemNoticeNoMedia) { this.toast('系统通知仅支持发送文字'); return; }
       if (!this.currentChat) return;
       this.showMemePicker = true;
     },
@@ -1968,7 +2213,7 @@ export default {
     },
 
     handleSendClick: function() {
-      if (this.isSystemNoticeReadonly) { this.toast('系统通知仅管理员可发送'); return; }
+      // 系统通知会话对普通用户也开放文字输入（v2.0.49：私聊发「更新」升级）
       if (this.pendingImages && this.pendingImages.length > 0) {
         // 如果有选中的图片，直接发送图片（不弹出键盘）
         this.sendWithImages('');
@@ -2088,6 +2333,8 @@ export default {
       if (!previous || !current) return false;
       if (previous.recalled || current.recalled) return false;
       if (previous.isSystem || current.isSystem || previous.system || current.system || previous.isNotice || current.isNotice || previous.notice || current.notice) return false;
+      // 系统通知发的消息（群管理事件/私聊官方会话）永不与普通消息贴合
+      if (String(previous.senderId || '') === 'system_notice' || String(current.senderId || '') === 'system_notice') return false;
       if (previous.isTimeDivider || current.isTimeDivider || previous.timeDivider || current.timeDivider || previous.showTimeDivider || current.showTimeDivider) return false;
       if (previous.type && previous.type !== 'message') return false;
       if (current.type && current.type !== 'message') return false;
@@ -2145,6 +2392,368 @@ export default {
       var name = this.selectedGroupMember.name;
       this.selectedGroupMember = null;
       this.ensureChatAndOpen('private', uid, name);
+    },
+
+    // ========== v2.0.50 群管理 ==========
+    openChatSettings: function () {
+      this.showChatSettings = true;
+      // 群聊顺带刷一次成员/公告状态（角标与公告卡实时）
+      if (this.currentChat && this.currentChat.type === 'group' && this.wsConnected) {
+        this.refreshGroupMembers();
+        if (this.currentGroupInfo && this.currentGroupInfo.has_announcement && !this.groupAnnouncementData) {
+          this.loadGroupAnnouncement();
+        }
+      }
+    },
+    fmtDate: function (ts) {
+      if (!ts) return '';
+      var d = new Date(Number(ts) * 1000);
+      if (isNaN(d.getTime())) return '';
+      var p = this.formatDateParts(d);
+      return parseInt(p.month, 10) + '/' + parseInt(p.day, 10) + ' ' + p.hour + ':' + p.minute;
+    },
+    currentGroupIdNum: function () {
+      if (!this.currentChat || this.currentChat.type !== 'group') return 0;
+      return parseInt(this.currentChat.id, 10) || 0;
+    },
+    groupRoleOf: function (userId) {
+      var s = String(userId || '');
+      var list = this.groupMembers || [];
+      for (var i = 0; i < list.length; i++) {
+        var m = list[i] || {};
+        if (String(m.user_id) === s) return String(m.role || 'member');
+      }
+      return '';
+    },
+    refreshGroupMembers: function (cb) {
+      var gid = this.currentGroupIdNum();
+      if (!gid) { if (cb) cb(false, null, '非群聊'); return; }
+      var self = this;
+      this.groupMembersLoading = true;
+      this._groupOpCall('get_group_member_list', { group_id: gid }, function (ok, data, msg) {
+        self.groupMembersLoading = false;
+        if (ok && Array.isArray(data)) {
+          self.groupMembers = data;
+        } else if (!ok) {
+          self.toast('获取群成员失败：' + (msg || '未知错误'));
+        }
+        if (cb) cb(ok, data, msg);
+      });
+    },
+    isMemberOnline: function (userId) {
+      var s = String(userId || '');
+      var info = this.onlineUsers && this.onlineUsers[s];
+      return !!(info && info.online);
+    },
+    openGroupMemberManager: function () {
+      if (!this.currentChat || this.currentChat.type !== 'group') return;
+      this.showChatSettings = false;
+      this.showGroupMembers = true;
+      this.groupMemberExpandedId = '';
+      this.refreshGroupMembers();
+    },
+    closeGroupMemberManager: function () {
+      this.showGroupMembers = false;
+      this.groupMemberExpandedId = '';
+    },
+    toggleGroupMemberRow: function (mem) {
+      if (!mem) return;
+      var sid = String(mem.user_id);
+      this.groupMemberExpandedId = this.groupMemberExpandedId === sid ? '' : sid;
+    },
+    memberCanSetAdmin: function (mem) {
+      return !!(this.iAmGroupOwner && mem && !mem.is_owner && !this.isSelfId(mem.user_id));
+    },
+    memberCanKick: function (mem) {
+      if (!mem || mem.is_owner || this.isSelfId(mem.user_id)) return false;
+      if (this.iAmGroupOwner) return true;
+      if (this.iAmGroupAdmin && String(mem.role || 'member') === 'member') return true;
+      return false;
+    },
+    memberCanTransfer: function (mem) {
+      return !!(this.iAmGroupOwner && mem && !mem.is_owner && !this.isSelfId(mem.user_id));
+    },
+    memberAt: function (mem) {
+      if (!mem) return;
+      var prefix = '[CQ:at,qq=' + mem.user_id + '] ';
+      this.showGroupMembers = false;
+      this.showChatSettings = false;
+      var self = this;
+      this.callKeyboard(prefix, function (val) {
+        var text = (val || '').trim();
+        if (text.length > 0) self.doSend(text);
+      });
+    },
+    memberPrivateChat: function (mem) {
+      if (!mem) return;
+      var uid = String(mem.user_id);
+      var name = mem.card || mem.nickname || uid;
+      this.showGroupMembers = false;
+      this.showChatSettings = false;
+      this.ensureChatAndOpen('private', uid, name);
+    },
+    grpSetAdmin: function (mem, promote) {
+      if (!mem) return;
+      var self = this;
+      var gid = this.currentGroupIdNum();
+      var name = mem.card || mem.nickname || mem.user_id;
+      this._groupOpCall('set_group_admin', { group_id: gid, user_id: mem.user_id, promote: !!promote }, function (ok, data, msg) {
+        if (ok) {
+          self.toast((promote ? '已将 ' : '已取消 ') + name + (promote ? ' 设为管理员' : ' 的管理员'));
+          self.refreshGroupMembers();
+        } else {
+          self.toast(msg || '操作失败');
+        }
+      });
+    },
+    grpKickMember: function (mem) {
+      if (!mem) return;
+      var self = this;
+      var gid = this.currentGroupIdNum();
+      var name = mem.card || mem.nickname || mem.user_id;
+      var doKick = function () {
+        self._groupOpCall('kick_group_member', { group_id: gid, user_id: mem.user_id }, function (ok, data, msg) {
+          if (ok) {
+            self.toast('已将 ' + name + ' 移出群聊');
+            self.refreshGroupMembers();
+          } else {
+            self.toast(msg || '移出失败');
+          }
+        });
+      };
+      if (this.modal && this.modal.confirm) {
+        this.modal.confirm({
+          message: '确定将「' + name + '」移出群聊吗？',
+          okTitle: '移出',
+          cancelTitle: '取消'
+        }, function (result) {
+          if (result === '移出' || result === 'OK' || result === 'ok' || result === true) doKick();
+        });
+      } else {
+        doKick();
+      }
+    },
+    grpTransferOwner: function (mem) {
+      if (!mem) return;
+      var self = this;
+      var gid = this.currentGroupIdNum();
+      var name = mem.card || mem.nickname || mem.user_id;
+      var doTransfer = function () {
+        self._groupOpCall('transfer_group_owner', { group_id: gid, user_id: mem.user_id }, function (ok, data, msg) {
+          if (ok) {
+            self.toast('已将群主转让给 ' + name);
+            self.refreshGroupMembers();
+            self.wsSend({ action: 'get_group_list', echo: 'e_groups' });
+          } else {
+            self.toast(msg || '转让失败');
+          }
+        });
+      };
+      if (this.modal && this.modal.confirm) {
+        this.modal.confirm({
+          message: '确定将群主转让给「' + name + '」吗？转让后你将成为管理员。',
+          okTitle: '转让',
+          cancelTitle: '取消'
+        }, function (result) {
+          if (result === '转让' || result === 'OK' || result === 'ok' || result === true) doTransfer();
+        });
+      } else {
+        doTransfer();
+      }
+    },
+    openGroupAnnouncement: function () {
+      if (!this.currentChat || this.currentChat.type !== 'group') return;
+      this.groupAnnouncementView = true;
+      this.loadGroupAnnouncement();
+    },
+    loadGroupAnnouncement: function () {
+      var self = this;
+      var gid = this.currentGroupIdNum();
+      if (!gid) return;
+      this.groupAnnouncementLoading = true;
+      this._groupOpCall('get_group_announcement', { group_id: gid }, function (ok, data, msg) {
+        self.groupAnnouncementLoading = false;
+        if (ok) {
+          self.groupAnnouncementData = data || { has_announcement: false, content: '' };
+        } else {
+          self.groupAnnouncementData = { has_announcement: false, content: '' };
+          self.toast('获取公告失败：' + (msg || '未知错误'));
+        }
+      });
+    },
+    editGroupAnnouncementFlow: function () {
+      if (!this.iAmGroupAdmin) return;
+      var self = this;
+      var gid = this.currentGroupIdNum();
+      if (!gid) return;
+      var current = (this.groupAnnouncementData && this.groupAnnouncementData.content) || '';
+      this.callKeyboard(current, function (val) {
+        var content = String(val || '').trim();
+        if (!content) return;
+        self._groupOpCall('set_group_announcement', { group_id: gid, content: content }, function (ok, data, msg) {
+          if (ok) {
+            self.toast(msg === '公告已更新' ? '公告已更新' : '公告已发布');
+            if (self.groupAnnouncementView) self.loadGroupAnnouncement();
+            self.wsSend({ action: 'get_group_list', echo: 'e_groups' });
+            self.showChatSettings = false;
+          } else {
+            self.toast(msg || '保存失败');
+          }
+        });
+      });
+    },
+    deleteGroupAnnouncementFlow: function () {
+      if (!this.iAmGroupAdmin) return;
+      var self = this;
+      var gid = this.currentGroupIdNum();
+      if (!gid) return;
+      var doDelete = function () {
+        self._groupOpCall('delete_group_announcement', { group_id: gid }, function (ok, data, msg) {
+          if (ok) {
+            self.toast('公告已删除');
+            self.groupAnnouncementView = false;
+            self.groupAnnouncementData = { has_announcement: false, content: '' };
+            self.wsSend({ action: 'get_group_list', echo: 'e_groups' });
+          } else {
+            self.toast(msg || '删除失败');
+          }
+        });
+      };
+      if (this.modal && this.modal.confirm) {
+        this.modal.confirm({
+          message: '确定删除群公告吗？',
+          okTitle: '删除',
+          cancelTitle: '取消'
+        }, function (result) {
+          if (result === '删除' || result === 'OK' || result === 'ok' || result === true) doDelete();
+        });
+      } else {
+        doDelete();
+      }
+    },
+    renameGroupFlow: function () {
+      if (!this.iAmGroupAdmin) { this.toast('需要群主或管理员权限'); return; }
+      var self = this;
+      var gid = this.currentGroupIdNum();
+      if (!gid) return;
+      var oldName = this.currentChat.name || '';
+      this.callKeyboard(oldName, function (val) {
+        var name = String(val || '').trim();
+        if (!name || name === oldName) return;
+        self._groupOpCall('set_group_name', { group_id: gid, group_name: name }, function (ok, data, msg) {
+          if (ok) {
+            self.toast('群名已更新');
+            // 本地三处同步（群列表服务端会推，这里先即时改）
+            self.currentChat.name = name;
+            for (var i = 0; i < (self.chatList || []).length; i++) {
+              if (self.chatList[i] && String(self.chatList[i].id) === String(gid) && self.chatList[i].type === 'group') {
+                self.chatList[i].name = name;
+                break;
+              }
+            }
+            for (var j = 0; j < (self.groupList || []).length; j++) {
+              if (self.groupList[j] && String(self.groupList[j].group_id) === String(gid)) {
+                self.groupList[j].group_name = name;
+                break;
+              }
+            }
+            self.saveChatListToDB();
+            self.showChatSettings = false;
+          } else {
+            self.toast(msg || '修改失败');
+          }
+        });
+      });
+    },
+    atAllFlow: function () {
+      if (!this.iAmGroupAdmin) return;
+      this.showChatSettings = false;
+      this.doMsgAtAll();
+    },
+    doMsgAtAll: function () {
+      if (!this.currentChat || this.currentChat.type !== 'group' || !this.wsConnected) return;
+      this.selectedMsg = null;
+      var prefix = '[CQ:at,qq=all] ';
+      var self = this;
+      this.callKeyboard(prefix, function (val) {
+        var text = (val || '').trim();
+        if (text.length > 0) self.doSend(text);
+      });
+    },
+    closeGroupChatLocally: function () {
+      var gid = this.currentChat ? String(this.currentChat.id) : '';
+      this.currentChat = null;
+      this.messages = [];
+      this.selectedMsg = null;
+      this.selectedGroupMember = null;
+      this.showChatSettings = false;
+      this.showGroupMembers = false;
+      this.groupAnnouncementView = false;
+      this.groupMembers = [];
+      for (var i = (this.chatList || []).length - 1; i >= 0; i--) {
+        if (this.chatList[i] && String(this.chatList[i].id) === gid && this.chatList[i].type === 'group') {
+          this.chatList.splice(i, 1);
+          break;
+        }
+      }
+      this.saveChatListToDB();
+      this.wsSend({ action: 'get_group_list', echo: 'e_groups' });
+    },
+    leaveGroupFlow: function () {
+      if (!this.currentChat || this.currentChat.type !== 'group') return;
+      if (this.iAmGroupOwner) { this.toast('群主请先转让群主或解散群聊'); return; }
+      var self = this;
+      var gid = this.currentGroupIdNum();
+      var name = this.currentChat.name || '';
+      var doLeave = function () {
+        self._groupOpCall('leave_group', { group_id: gid }, function (ok, data, msg) {
+          if (ok) {
+            self.toast('已退出「' + name + '」');
+            self.closeGroupChatLocally();
+          } else {
+            self.toast(msg || '退出失败');
+          }
+        });
+      };
+      if (this.modal && this.modal.confirm) {
+        this.modal.confirm({
+          message: '确定退出「' + name + '」吗？',
+          okTitle: '退出',
+          cancelTitle: '取消'
+        }, function (result) {
+          if (result === '退出' || result === 'OK' || result === 'ok' || result === true) doLeave();
+        });
+      } else {
+        doLeave();
+      }
+    },
+    dismissGroupFlow: function () {
+      if (!this.currentChat || this.currentChat.type !== 'group') return;
+      if (!this.iAmGroupOwner) { this.toast('仅群主可解散群组'); return; }
+      var self = this;
+      var gid = this.currentGroupIdNum();
+      var name = this.currentChat.name || '';
+      var doDismiss = function () {
+        self._groupOpCall('dismiss_group', { group_id: gid }, function (ok, data, msg) {
+          if (ok) {
+            self.toast('「' + name + '」已解散');
+            self.closeGroupChatLocally();
+          } else {
+            self.toast(msg || '解散失败');
+          }
+        });
+      };
+      if (this.modal && this.modal.confirm) {
+        this.modal.confirm({
+          message: '确定解散「' + name + '」吗？解散后所有成员将被移出，此操作不可撤销。',
+          okTitle: '解散',
+          cancelTitle: '取消'
+        }, function (result) {
+          if (result === '解散' || result === 'OK' || result === 'ok' || result === true) doDismiss();
+        });
+      } else {
+        doDismiss();
+      }
     },
 
     removeChatFromList: function() {
@@ -2413,8 +3022,12 @@ export default {
 .tab-txt-active { color: #f3f4f6; font-weight: 600; }
 
 .contact-scroller { flex: 1; background-color: #1b1d22; }
-.online-count-bar { height: 32px; background-color: #252930; justify-content: center; align-items: center; border-bottom-width: 0px; border-bottom-color: transparent; }
+.online-count-bar { height: 36px; background-color: #252930; flex-direction: row; justify-content: space-between; align-items: center; padding-left: 12px; padding-right: 12px; border-bottom-width: 0px; border-bottom-color: transparent; }
 .online-count-text { color: #32d74b; font-size: 13px; font-weight: 500; }
+.online-filter-btn { color: #0a84ff; font-size: 13px; padding: 4px 10px; }
+.contacts-scope-hint { color: #7f858f; font-size: 11px; padding-top: 6px; padding-bottom: 2px; padding-left: 12px; }
+.load-more-contacts { align-items: center; justify-content: center; padding: 12px 0 16px; }
+.load-more-contacts-txt { color: #0a84ff; font-size: 13px; }
 .group-op-bar { flex-direction: row; padding-top: 8px; padding-bottom: 8px; padding-left: 10px; padding-right: 10px; background-color: #1c1e22; }
 .group-op-btn { flex: 1; background-color: #2c2f36; border-radius: 8px; margin-left: 4px; margin-right: 4px; padding-top: 9px; padding-bottom: 9px; justify-content: center; align-items: center; }
 .group-op-btn:active { background-color: #3a3e47; }
@@ -2522,7 +3135,7 @@ export default {
 .fab-clear-images-txt { color: #d7d9de; font-size: 12px; }
 .msg-menu-layer { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 999; background-color: rgba(6, 7, 10, 0.14); }
 .msg-menu-box { position: absolute; background-color: rgba(35, 38, 46, 0.98); border-radius: 14px; padding: 6px; border-width: 1px; border-color: rgba(255,255,255,0.08); }
-.msg-menu-grid { flex-direction: row; align-items: center; }
+.msg-menu-grid { flex-direction: row; align-items: center; flex-wrap: wrap; }
 .msg-menu-item { flex-direction: row; height: 38px; padding-left: 12px; padding-right: 12px; border-radius: 8px; justify-content: center; align-items: center; background-color: rgba(255,255,255,0.045); margin: 4px; }
 .msg-menu-icon { width: 16px; height: 16px; margin-right: 6px; }
 .msg-menu-txt { color: #f4f7fb; font-size: 13px; font-weight: 600; }
@@ -2569,6 +3182,54 @@ export default {
 .chat-settings-action { flex: 1; height: 30px; margin-left: 6px; margin-right: 6px; border-radius: 7px; background-color: #3a3f47; justify-content: center; align-items: center; }
 .chat-settings-action-danger { background-color: #653334; }
 .chat-settings-action-txt { color: #f3f4f6; font-size: 12px; font-weight: 600; }
+
+/* ========== v2.0.50 群管理 ========== */
+/* 发言者身份角标（群主金/管理蓝小 chip） */
+.msg-role-badge { height: 15px; padding-left: 5px; padding-right: 5px; border-radius: 4px; background-color: #2d4d78; margin-right: 4px; font-size: 9px; color: #9ec5ff; text-align: center; line-height: 15px; font-weight: 600; }
+.msg-role-badge-owner { background-color: #6b4a17; color: #ffd98a; }
+
+/* 群设置卡片 */
+.gs-card { background-color: #2c3036; border-radius: 10px; padding: 4px 12px 10px 12px; margin-bottom: 12px; }
+.gs-card-head { height: 30px; justify-content: center; }
+.gs-card-head-txt { color: #9197a1; font-size: 11px; font-weight: 600; }
+.gs-row { flex-direction: row; align-items: center; height: 40px; border-top-width: 1px; border-top-color: rgba(255,255,255,0.05); }
+.gs-row-plain { }
+.gs-row-label { color: #c9ced6; font-size: 13px; flex: 1; }
+.gs-row-right { flex-direction: row; align-items: center; flex-shrink: 1; }
+.gs-row-value { color: #8f959f; font-size: 12px; lines: 1; text-overflow: ellipsis; max-width: 150px; }
+.gs-row-arrow { color: #5b8fd6; font-size: 11px; margin-left: 8px; font-weight: 600; }
+.gs-role-chip { height: 20px; padding-left: 8px; padding-right: 8px; border-radius: 5px; background-color: #3a3f47; color: #c9ced6; font-size: 11px; font-weight: 600; text-align: center; line-height: 20px; }
+.gs-role-chip-owner { background-color: #6b4a17; color: #ffd98a; }
+.gs-role-chip-admin { background-color: #2d4d78; color: #9ec5ff; }
+
+/* 公告卡 */
+.gs-ann-preview { background-color: #23262c; border-radius: 8px; padding: 10px; margin-top: 6px; }
+.gs-ann-preview-txt { color: #d3d7de; font-size: 12px; line-height: 18px; }
+.gs-ann-empty { color: #6f747d; font-size: 12px; margin-top: 8px; }
+.gs-ann-btns { flex-direction: row; margin-top: 10px; }
+.gs-mini-btn { height: 28px; padding-left: 14px; padding-right: 14px; border-radius: 7px; background-color: #3a3f47; justify-content: center; align-items: center; margin-right: 8px; }
+.gs-mini-btn-primary { background-color: #2f6fe4; }
+.gs-mini-btn-danger { background-color: #653334; }
+.gs-mini-btn-txt { color: #e8eaed; font-size: 12px; font-weight: 600; }
+.gs-mini-btn-txt-primary { color: #ffffff; }
+.gs-mini-btn-txt-danger { color: #ffd6db; }
+
+/* 成员管理 */
+.gs-member-item { background-color: #2c3036; border-radius: 10px; margin-bottom: 8px; padding-left: 10px; padding-right: 10px; }
+.gs-member-row { flex-direction: row; align-items: center; height: 52px; }
+.gs-member-av { margin-right: 0; }
+.gs-member-body { flex: 1; }
+.gs-member-line1 { flex-direction: row; align-items: center; }
+.gs-member-name { color: #e8eaed; font-size: 13px; font-weight: 600; lines: 1; text-overflow: ellipsis; }
+.gs-member-name-self { color: #8fb7f0; }
+.gs-member-sub { color: #787e88; font-size: 10px; margin-top: 2px; }
+.gs-member-actions { flex-direction: row; align-items: center; flex-wrap: wrap; padding-bottom: 10px; padding-top: 2px; }
+
+/* 公告查看 */
+.gs-ann-full { }
+.gs-ann-meta { margin-bottom: 8px; }
+.gs-ann-meta-txt { color: #787e88; font-size: 11px; }
+.gs-ann-content { color: #e8eaed; font-size: 14px; line-height: 22px; flex-wrap: wrap; }
 
 .modal-btns { flex-direction: row; margin-top: 12px; height: 36px; padding-left: 6px; padding-right: 6px; }
 .modal-btn { flex: 1; border-radius: 8px; justify-content: center; align-items: center; margin-right: 8px; }

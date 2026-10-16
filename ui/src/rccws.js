@@ -164,6 +164,20 @@ function rcNormalizeMsgForStore(m) {
   if (m && m.inputSummary) out.inputSummary = m.inputSummary;
   if (m && m.askId) out.askId = m.askId;
   if (m && Array.isArray(m.questions) && m.questions.length > 0) out.questions = m.questions;
+  // 用户气泡附件（v2.0.52）：imgs 只存本地 file:// 路径串（base64 数据绝不
+  // 落盘），atts 只存 {name}——重开会话缩略图/附件 chip 还原
+  if (m && Array.isArray(m.imgs) && m.imgs.length > 0) {
+    out.imgs = [];
+    for (var ii = 0; ii < m.imgs.length && ii < 3; ii++) {
+      if (typeof m.imgs[ii] === 'string' && m.imgs[ii].indexOf('file://') === 0) out.imgs.push(m.imgs[ii]);
+    }
+  }
+  if (m && Array.isArray(m.atts) && m.atts.length > 0) {
+    out.atts = [];
+    for (var ai = 0; ai < m.atts.length && ai < 3; ai++) {
+      if (m.atts[ai] && m.atts[ai].name) out.atts.push({ name: String(m.atts[ai].name) });
+    }
+  }
   return out;
 }
 

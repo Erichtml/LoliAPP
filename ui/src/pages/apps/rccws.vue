@@ -26,6 +26,14 @@
       <div class="rail-item" @click="toggleSettings">
         <text class="rail-txt">设</text>
       </div>
+      <!-- 发图/发文件入口（CC 视图专用）：图=相册选图进桥 images 通道，
+           附=文件管理器选文件进桥 uploads 落盘通道。选完挂底部待发栏 -->
+      <div class="rail-item" v-if="!kxViewActive" @click="onPickRcImage">
+        <text class="rail-txt">图</text>
+      </div>
+      <div class="rail-item" v-if="!kxViewActive" @click="onPickRcFile">
+        <text class="rail-txt">附</text>
+      </div>
       <div class="rail-spacer"></div>
       <!-- 发送/停止：左下角，chaty 同款纸飞机图标；卡西视图忙时换省略号 -->
       <div class="rail-fab" :class="fabIsStop ? 'rail-fab-stop' : ''" @click="onFabClick">
@@ -124,10 +132,16 @@
         </div>
 
         <div v-for="(m, i) in msgs" :key="m.id">
-          <!-- 我方消息：右侧暖灰气泡；点击弹出复制选项框 -->
+          <!-- 我方消息：右侧暖灰气泡；点击弹出复制选项框。图片/附件随气泡
+               展示（imgs 存本地 file:// 路径，重开会话仍在；其他端发的图只有
+               文本占位 [图片 ×N]，与网页端一致） -->
           <div v-if="m.role === 'user'" class="row-user">
             <div class="user-bubble" @click="openMsgMenu(m.text, $event)">
-              <text class="user-text">{{ m.text }}</text>
+              <image v-for="(uim, ui2) in m.imgs" :key="'uimg' + ui2" class="user-img" :src="uim" resize="cover"></image>
+              <div v-for="(uat, uai) in m.atts" :key="'uatt' + uai" class="user-att">
+                <text class="user-att-txt">▪ {{ uat.name }}</text>
+              </div>
+              <text v-if="m.text" class="user-text">{{ m.text }}</text>
             </div>
           </div>
 
@@ -233,6 +247,26 @@
         </div>
         <text class="anchor" ref="msgBottomAnchor"></text>
       </scroller>
+      <!-- 待发附件栏：图片缩略图 + 文件名 chip，点 × 移除；「发送」= 附件
+           立即上路（文案可为空），或走 FAB 补一句文案一起发 -->
+      <div v-if="!kxViewActive && rcPendingCount > 0" class="pend-bar">
+        <scroller class="pend-scroll" scroll-direction="horizontal" show-scrollbar="false">
+          <div class="pend-row">
+            <div v-for="(pim, pi) in pendingRcImgs" :key="'pimg' + pi" class="pend-thumb-wrap">
+              <image class="pend-thumb" :src="pim.src" resize="cover"></image>
+              <div class="pend-x" @click="rcRemovePendingImg(pi)">
+                <text class="pend-x-txt">×</text>
+              </div>
+            </div>
+            <div v-for="(pfl, pfi) in pendingRcFiles" :key="'pfile' + pfi" class="pend-chip" @click="rcRemovePendingFile(pfi)">
+              <text class="pend-chip-txt" lines="1">▪ {{ pfl.name }}（{{ rcFmtBytes(pfl.size) }}）</text>
+            </div>
+          </div>
+        </scroller>
+        <div class="pend-send" @click="onSendText('')">
+          <text class="pend-send-txt">发送</text>
+        </div>
+      </div>
       <!-- 云端补拉提示：浮层而非滚动流内元素——流内出现/消失会顶动底部，
            切换会话时肉眼可见的滚动跳动就来自这里 -->
       <div v-if="!kxViewActive && rcLoadingSession && msgs.length > 0" class="sync-float">
@@ -525,6 +559,12 @@ export default {
       msgHasOlder: false,
       msgStartShard: 0,
       msgEndShard: -1,
+      // 待发附件（v2.0.52）：图片 {src(file:// 预览), path, media_type, data(base64)}
+      // 走桥 images 通道（仅 claude 后端，≤3 张 ≤6MB）；文件 {name, size, path, data}
+      // 走桥 uploads 落盘通道（任何后端，≤3 个 ≤15MB）。base64 选图/选文件时
+      // 就地读好暂存，发送时不再碰 shell
+      pendingRcImgs: [],
+      pendingRcFiles: [],
       _msgSaveTimer: null
     };
   },
@@ -581,6 +621,10 @@ export default {
     // FAB 三态：CC 视图轮次进行中=停止；卡西视图回合中=省略号（点击提示等待）
     fabIsStop: function () { return this.turnRunning && !this.kxViewActive; },
     fabIsBusy: function () { return this.kxViewActive && this.kxBusy; },
+    rcPendingCount: function () {
+      return (this.pendingRcImgs ? this.pendingRcImgs.length : 0)
+        + (this.pendingRcFiles ? this.pendingRcFiles.length : 0);
+    },
     kxEmptyText: function () {
       if (!this.rcToken) return '先点「设置」填写 Token';
       if (!this.rcWsConnected) return '未连接服务器';
@@ -626,6 +670,9 @@ export default {
   beforeDestroy: function () {
     if (this._splashTimer) { clearInterval(this._splashTimer); this._splashTimer = null; }
     if (this._rccwsBridgeInitTimer) { clearTimeout(this._rccwsBridgeInitTimer); this._rccwsBridgeInitTimer = null; }
+    // 一次性选图/选文件监听：页没等到回传就退掉时不能留给全局总线
+    if (this._rcGalleryHandler) { try { $falcon.off('tools_gallery', this._rcGalleryHandler); } catch (e) {} this._rcGalleryHandler = null; }
+    if (this._rcFilePickHandler) { try { $falcon.off('tools_file_pick', this._rcFilePickHandler); } catch (e) {} this._rcFilePickHandler = null; }
     this.stopSessPoll(); // 抽屉轮询定时器不带走
     if (this._rcStaleTimer) { clearTimeout(this._rcStaleTimer); this._rcStaleTimer = null; }
     // 实时仓冲盘（未答缓冲 + 水位），后台引擎接手记账前不丢条目
@@ -696,7 +743,8 @@ export default {
       var self = this;
       self.callKeyboard('', function (val) {
         var text = rcString(val).trim();
-        if (text.length > 0) self.onSendText(text);
+        // 挂着待发附件时空文案也放行：附件本身就是这轮的正文
+        if (text.length > 0 || self.rcPendingCount > 0) self.onSendText(text);
       });
     },
     onKxFabClick: function () {
@@ -727,17 +775,43 @@ export default {
       // 上一轮是异常截断（底部开放分割线）：发新消息时把它折叠掉
       this.collapseOpenDivAtBottom();
       this._rcResendText = ''; // 用户主动发了新的，旧暂存作废
-      this.pushMsg('user', { text: text });
+      // 富发（带图/带文件）：占位文本本地预拼（与桥端 startTurn 逐字一致——
+      // 两头都是本仓代码，选中项已按桥的清洗规则预检，回显 user_msg 必能按
+      // 文本对上本地气泡补 mid，不会双显）。注意线上只发原文：占位由桥拼，
+      // 本地把占位发回去会被桥再拼一层
+      var richImgs = this.pendingRcImgs;
+      var richFiles = this.pendingRcFiles;
+      var shownText = text;
+      if (richImgs.length || richFiles.length) {
+        shownText = text;
+        if (richImgs.length) shownText = shownText ? shownText + '\n[图片 ×' + richImgs.length + ']' : '[图片 ×' + richImgs.length + ']';
+        if (richFiles.length) shownText = shownText ? shownText + '\n[附件 ×' + richFiles.length + ']' : '[附件 ×' + richFiles.length + ']';
+        this.pushMsg('user', { text: shownText,
+          imgs: richImgs.map(function (p) { return p.src; }),
+          atts: richFiles.map(function (p) { return { name: p.name }; }) });
+        this.pendingRcImgs = [];
+        this.pendingRcFiles = [];
+      } else {
+        this.pushMsg('user', { text: text });
+      }
       this.turnRunning = true;
       // 标题 = 最后一轮对话（本条消息首行截 24 字）：每次发送都刷新，
       // forceTitle 覆盖旧标题并标记 titleLocal（本地标题优先于服务端回填）
-      var firstLine = rcString(text).split('\n')[0].trim();
+      // （纯附件发送时原文为空，占位文本顶上，列表不至于空标题）
+      var firstLine = rcString(shownText).split('\n')[0].trim();
       this.setSessState(this.rcSessionId, { running: true, title: firstLine.slice(0, 24), forceTitle: true });
       // 与直接使用 cc 一致：消息发出立刻出 Claude 状态块（思考/生成中），
       // 不用等第一条 delta；thinking 事件会把 meta 更新为 token 数。
       this.streamingMsg = this.pushMsg('cc', { text: '', state: 'thinking', meta: '', thinkTokens: 0 });
-      var echo = this.rcSend('send', { session_id: this.rcSessionId, text: text, stream: true,
-        permission_mode: this.permModeParam() }); // 全局开关随帧上报：revive/旧会话自愈
+      var params = { session_id: this.rcSessionId, text: text, stream: true,
+        permission_mode: this.permModeParam() }; // 全局开关随帧上报：revive/旧会话自愈
+      if (richImgs.length) {
+        params.images = richImgs.map(function (p) { return { media_type: p.media_type, data: p.data }; });
+      }
+      if (richFiles.length) {
+        params.files = richFiles.map(function (p) { return { name: p.name, media_type: 'application/octet-stream', data: p.data }; });
+      }
+      var echo = this.rcSend('send', params);
       if (!echo) {
         this.turnRunning = false;
         this.streamingMsg = null;
@@ -748,6 +822,118 @@ export default {
       if (!this.rcSessionId) return;
       this.rcSend('stop', { session_id: this.rcSessionId });
     },
+
+    // ===== 附件选取与暂存（v2.0.52）：图=桥 images 通道，文件=桥 uploads 落盘 =====
+    // 直读 shell：不走 penShExec 的 timeout 10 包装（大文件 base64 必被杀，
+    // chaty 教训），命令由下面几个方法拼、路径统一 sh -c 单引号包裹
+    rcShellRaw: function (cmd) {
+      var sh = this.penShShell(this.$rccwsBridge && this.$rccwsBridge.Shell);
+      if (!sh) return '';
+      try {
+        var out = sh.exec(cmd);
+        var txt = out && typeof out === 'object' ? (out.output !== undefined ? out.output : out.data) : out;
+        return rcString(txt).trim();
+      } catch (e) { return ''; }
+    },
+    // sh -c '…' 内的安全路径（与 gallery 编辑器同款：双引号裹路径）
+    rcShPathOk: function (p) { return !!p && p.indexOf("'") < 0 && p.indexOf('"') < 0; },
+    rcFileSize: function (path) {
+      var n = parseInt(this.rcShellRaw("sh -c 'wc -c < \"" + path + "\"'"), 10);
+      return isNaN(n) || n < 0 ? -1 : n;
+    },
+    rcBaseName: function (path) {
+      var parts = String(path || '').split('/');
+      return parts[parts.length - 1] || 'file';
+    },
+    rcFmtBytes: function (n) {
+      n = Number(n) || 0;
+      if (n >= 1024 * 1024) return (n / 1024 / 1024).toFixed(1) + 'MB';
+      if (n >= 1024) return (n / 1024).toFixed(0) + 'KB';
+      return n + 'B';
+    },
+    onPickRcImage: function () {
+      if (this.pendingRcImgs.length >= 3) { this.rcToast('图片最多 3 张'); return; }
+      var self = this;
+      try {
+        if (this._rcGalleryHandler) { try { $falcon.off('tools_gallery', this._rcGalleryHandler); } catch (e0) {} }
+        this._rcGalleryHandler = function (e) {
+          try { $falcon.off('tools_gallery', self._rcGalleryHandler); } catch (e1) {}
+          self._rcGalleryHandler = null;
+          var p = '';
+          if (e && typeof e.data === 'string') p = e.data;
+          else if (e && e.data && typeof e.data === 'object') p = e.data.path || e.data.file || e.data.url || '';
+          if (p) self.rcAddPickedImage(p);
+        };
+        $falcon.on('tools_gallery', this._rcGalleryHandler);
+        $falcon.navTo('tools_gallery', { from: 'apps_rccws' });
+      } catch (e) { this.rcToast('打不开相册'); }
+    },
+    rcAddPickedImage: function (path) {
+      path = String(path || '').replace(/^file:\/\//, '');
+      if (!path || !this.rcShPathOk(path)) { this.rcToast('路径不可用'); return; }
+      if (this.pendingRcImgs.length >= 3) { this.rcToast('图片最多 3 张'); return; }
+      for (var i = 0; i < this.pendingRcImgs.length; i++) {
+        if (this.pendingRcImgs[i].path === path) { this.rcToast('这张已在待发列表'); return; }
+      }
+      var ext = path.split('.').pop().toLowerCase();
+      var mimeMap = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
+      var mime = mimeMap[ext] || '';
+      var work = path;
+      var size = this.rcFileSize(work);
+      // 非 whitelist 格式、或原文件太大（base64 后要过桥 6MB 单张上限）：
+      // ffmpeg 压成 1280 边 JPEG 再读（gallery 编辑器同款链路）
+      if ((!mime || size > 4500000) && this.rcShellRaw("sh -c 'command -v ffmpeg >/dev/null 2>&1 && echo 1 || echo 0'") === '1') {
+        var tmp = '/tmp/rccws_img_' + Date.now() + '.jpg';
+        this.rcShellRaw("sh -c 'ffmpeg -y -i \"" + work + "\" -vf \"scale=1280:-2\" -q:v 5 \"" + tmp + "\" >/dev/null 2>&1'");
+        if (this.rcFileSize(tmp) > 0) { work = tmp; mime = 'image/jpeg'; size = this.rcFileSize(tmp); }
+      }
+      if (!mime) { this.rcToast('不支持的图片格式'); return; }
+      if (size <= 0) { this.rcToast('读不到图片'); return; }
+      if (size > 4500000) { this.rcToast('图片太大（超过 4.5MB）'); return; }
+      this.rcToast('正在读取图片…');
+      var data = this.rcShellRaw("sh -c 'base64 -w 0 \"" + work + "\"'");
+      // base64 长度 ≈ ceil(size/3)*4：差太多 = 输出被截
+      if (!data || data.length < size || data.length > 6 * 1024 * 1024) { this.rcToast('图片读取失败'); return; }
+      // 预览/气泡用原路径（相册盘上文件，重启仍在）；data 用（可能压缩过的）
+      // 工作副本——/tmp 只是过路的
+      this.pendingRcImgs.push({ src: 'file://' + path, path: path, media_type: mime, data: data });
+      this.rcToast('已加入 ' + this.pendingRcImgs.length + '/3 张');
+    },
+    onPickRcFile: function () {
+      if (this.pendingRcFiles.length >= 3) { this.rcToast('文件最多 3 个'); return; }
+      var self = this;
+      try {
+        if (this._rcFilePickHandler) { try { $falcon.off('tools_file_pick', this._rcFilePickHandler); } catch (e0) {} }
+        this._rcFilePickHandler = function (e) {
+          try { $falcon.off('tools_file_pick', self._rcFilePickHandler); } catch (e1) {}
+          self._rcFilePickHandler = null;
+          var p = '';
+          if (e && typeof e.data === 'string') p = e.data;
+          else if (e && e.data && typeof e.data === 'object') p = e.data.path || e.data.file || '';
+          if (p) self.rcAddPickedFile(p);
+        };
+        $falcon.on('tools_file_pick', this._rcFilePickHandler);
+        $falcon.navTo('tools_files', { from: 'apps_rccws' });
+      } catch (e) { this.rcToast('打不开文件管理器'); }
+    },
+    rcAddPickedFile: function (path) {
+      path = String(path || '').replace(/^file:\/\//, '');
+      if (!path || !this.rcShPathOk(path)) { this.rcToast('路径不可用'); return; }
+      if (this.pendingRcFiles.length >= 3) { this.rcToast('文件最多 3 个'); return; }
+      for (var i = 0; i < this.pendingRcFiles.length; i++) {
+        if (this.pendingRcFiles[i].path === path) { this.rcToast('这个文件已在待发列表'); return; }
+      }
+      var size = this.rcFileSize(path);
+      if (size <= 0) { this.rcToast('读不到文件（空文件不支持）'); return; }
+      if (size > 15 * 1024 * 1024) { this.rcToast('文件超过 15MB 上限'); return; }
+      this.rcToast('正在读取文件…');
+      var data = this.rcShellRaw("sh -c 'base64 -w 0 \"" + path + "\"'");
+      if (!data || data.length < size) { this.rcToast('文件读取失败'); return; }
+      this.pendingRcFiles.push({ name: this.rcBaseName(path), size: size, path: path, data: data });
+      this.rcToast('已加入 ' + this.pendingRcFiles.length + '/3 个');
+    },
+    rcRemovePendingImg: function (i) { this.pendingRcImgs.splice(i, 1); },
+    rcRemovePendingFile: function (i) { this.pendingRcFiles.splice(i, 1); },
 
     // ===== 渲染辅助 =====
     // 工具条图标：从 "ToolName：brief" 里取工具名映射符号
@@ -2125,7 +2311,9 @@ export default {
     },
 
     // 用户消息广播（带 mid）：本地乐观气泡在 send 瞬间已 push，这里只补 id；
-    // 没对上（别的端发的/重启后）才入列。水位同步抬
+    // 没对上（别的端发的/重启后）才入列。水位同步抬。
+    // 图片数据不回显（笔端渲染本地 file:// 路径，文本占位 [图片 ×N] 已够）；
+    // 附件清单小，跟随入列做 chip
     onUserMsg: function (frame) {
       var mid = rcString(frame.mid);
       var text = rcString(frame.text);
@@ -2144,7 +2332,14 @@ export default {
           }
         }
       }
-      this.pushMsg('user', { text: text, mid: mid });
+      var atts = null;
+      if (Array.isArray(frame.files) && frame.files.length > 0) {
+        atts = [];
+        for (var fi = 0; fi < frame.files.length && fi < 3; fi++) {
+          atts.push({ name: rcString(frame.files[fi] && frame.files[fi].name) || '附件' });
+        }
+      }
+      this.pushMsg('user', { text: text, mid: mid, atts: atts });
       this._rcNoteMid(sid, mid);
     },
 
@@ -2522,6 +2717,14 @@ export default {
         this.streamingMsg = null;
         return;
       }
+      // 发送链路失败（非 claude 后端发图被拒 / CLI 写轮被拒）：乐观气泡和
+      // 思考块都已挂出，必须就地收口——否则底部挂着永远不来的「思考中」
+      if (code === 'no_image_support' || code === 'send_failed') {
+        this.turnRunning = false;
+        this.sealStreaming();
+        this.pushMsg('sys', { text: '错误 [' + code + ']：' + (message || '这轮没有发出去') });
+        return;
+      }
       this.pushMsg('sys', { text: '错误 [' + (code || 'unknown') + ']：' + message });
     }
   }
@@ -2601,6 +2804,25 @@ export default {
 .sync-txt { color: #87837b; font-size: 11px; }
 .empty-glyph-spin { color: #87837b; }
 
+/* 待发附件栏（v2.0.52）：横滑缩略图/文件 chip + 发送钮，浮在消息区底部 */
+.pend-bar { position: absolute; left: 0; right: 0; bottom: 12px; flex-direction: row; align-items: center;
+            padding-left: 12px; padding-right: 12px; }
+.pend-scroll { flex: 1; height: 70px; }
+.pend-row { flex-direction: row; align-items: center; }
+.pend-thumb-wrap { position: relative; width: 62px; height: 62px; margin-right: 10px; }
+.pend-thumb { width: 62px; height: 62px; border-radius: 8px; background-color: #3a3833; }
+.pend-x { position: absolute; top: -6px; right: -6px; width: 22px; height: 22px; border-radius: 11px;
+          background-color: #d97757; justify-content: center; align-items: center; }
+.pend-x:active { opacity: 0.7; }
+.pend-x-txt { color: #ffffff; font-size: 14px; }
+.pend-chip { background-color: #3a3833; border-radius: 8px; padding: 8px 12px; margin-right: 10px;
+             max-width: 220px; }
+.pend-chip:active { background-color: #474440; }
+.pend-chip-txt { color: #f0eee8; font-size: 12px; lines: 1; text-overflow: ellipsis; }
+.pend-send { background-color: #d97757; border-radius: 14px; padding: 8px 16px; margin-left: 8px; }
+.pend-send:active { opacity: 0.8; }
+.pend-send-txt { color: #ffffff; font-size: 14px; }
+
 /* 工作过程分割线（折叠一轮的工具/中间分析） */
 .work-div { flex-direction: row; align-items: center; margin-top: 4px; margin-bottom: 12px; padding: 6px 0; }
 .work-div:active { opacity: 0.65; }
@@ -2617,6 +2839,10 @@ export default {
 .row-user { flex-direction: row; justify-content: flex-end; margin-top: 4px; margin-bottom: 12px; }
 .user-bubble { max-width: 78%; background-color: #3a3833; border-radius: 12px; border-bottom-right-radius: 4px; padding: 9px 13px; }
 .user-text { color: #f0eee8; font-size: 14px; line-height: 21px; }
+/* 用户气泡里的图片/附件 chip（v2.0.52）：图 160 见方，多张纵向排 */
+.user-img { width: 160px; height: 160px; border-radius: 8px; margin-bottom: 6px; }
+.user-att { background-color: #2c2a27; border-radius: 8px; padding: 6px 10px; margin-top: 4px; margin-bottom: 6px; }
+.user-att-txt { color: #d8d4cc; font-size: 12px; lines: 1; text-overflow: ellipsis; }
 
 /* ===== Claude 回复：全宽会话块 ===== */
 .cc-block { margin-bottom: 14px; }

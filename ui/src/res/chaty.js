@@ -1034,6 +1034,18 @@ export const chatyMixin = {
     _handleBgPush: function (payload) {
       var type = payload.type;
 
+      if (type === 'group_echo') {
+        // 引擎转发的群操作回执：回调注册在本页面实例（_groupOpCall），此处认领分发
+        var gdata = payload.data || {};
+        var gecho = String(gdata.echo || '');
+        var gcb = this._groupOpCallbacks && this._groupOpCallbacks[gecho];
+        if (gcb) {
+          delete this._groupOpCallbacks[gecho];
+          gcb(gdata);
+        }
+        return;
+      }
+
       if (type === 'send_ack') {
         this.handleSendAck(payload.data || payload);
         return;
@@ -2217,13 +2229,16 @@ export const chatyMixin = {
       var textPreview = this.extractText(rawMsg);
       var time = data.time || Math.floor(Date.now() / 1000);
       var chatName = isGroup ? this.findGroupName(chatId) : (senderName || this.findFriendName(chatId) || chatId);
+      // 群管理事件（系统通知身份发的群消息）→ 居中灰字系统行，不进普通气泡
+      var isGroupEvent = isGroup && senderId === CHATY_SYSTEM_NOTICE_ID;
 
       var msgObj = {
         msgId: msgId !== undefined && msgId !== null ? String(msgId) : null,
         senderName: senderName, senderId: senderId,
         senderAvatar: normalizeChatyAvatarUrl((data.sender && data.sender.avatar) || data.sender_avatar || data.avatar),
         senderDeviceType: (data.sender && data.sender.device_type) || '',
-        text: textPreview, parts: null, raw: rawMsg, time: time, isSelf: false
+        text: textPreview, parts: null, raw: rawMsg, time: time, isSelf: false,
+        isSystem: isGroupEvent, systemText: isGroupEvent ? textPreview : ''
       };
       if (isSelf) {
         msgObj.isSelf = true;
@@ -3888,6 +3903,19 @@ export const chatyBgMixin = {
       });
     },
 
+    // 群操作（groupop_*）请求由前台页面经 ws_send 发出、回调也注册在前台实例上；
+    // 引擎收到回执时本实例没有对应回调——必须原样转发给前台分发，否则回执被丢弃、
+    // 页面回调永不触发（表现为群成员卡永远「正在加载成员」、建群/踢人等无结果提示）
+    _chatyPushEchoToFg: function (payload) {
+      if (!this._chatyFgActive) return;
+      if (typeof $falcon === 'undefined') return;
+
+      $falcon.trigger('chaty_bg_msg', {
+        type: 'group_echo',
+        data: payload || {}
+      });
+    },
+
     startChatyBackground: function (reason) {
       if (typeof this.logDesktopTrace === 'function') this.logDesktopTrace('chaty_startChatyBackground_enter');
       if (!this.$chatyBgDbase) return;
@@ -4089,6 +4117,8 @@ export const chatyBgMixin = {
 
       var msgId = data.message_id;
       var time = data.time || Math.floor(Date.now() / 1000);
+      // 群管理事件：与前台 handleIncomingMsg 同规则打系统标记（落库/推送统一形状）
+      var isGroupEvent = isGroup && senderId === CHATY_SYSTEM_NOTICE_ID;
 
       var msgObj = {
         msgId: msgId !== undefined ? String(msgId) : null,
@@ -4099,7 +4129,9 @@ export const chatyBgMixin = {
         parts: null,
         raw: data.message,
         time: time,
-        isSelf: isSelf
+        isSelf: isSelf,
+        isSystem: isGroupEvent,
+        systemText: isGroupEvent ? textPreview : ''
       };
 
       if (this.$chatyBgDbase) {
@@ -4331,6 +4363,8 @@ export const chatyBgMixin = {
         if (gcb) {
           delete this._groupOpCallbacks[echo];
           gcb(data);
+        } else {
+          this._chatyPushEchoToFg(data);
         }
         return;
       }

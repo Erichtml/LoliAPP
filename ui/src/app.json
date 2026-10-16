@@ -11,6 +11,7 @@
     "tools_reader": "pages/tools/reader.vue",
     "tools_gallery": "pages/tools/gallery.vue",
     "tools_shell": "pages/tools/shell.vue",
+    "tools_amrinstall": "pages/tools/amrinstall.vue",
     "apps_webui": "pages/apps/webui.vue",
     "apps_assis": "pages/apps/assis.vue",
     "apps_chaty": "pages/apps/chaty.vue",

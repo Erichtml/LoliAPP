@@ -19,6 +19,10 @@
 
     <!-- 文件页：路径行 + 全宽列表 + 底部操作坞 -->
     <div v-show="currentTab === 'files'" class="files-page">
+      <!-- 选取模式提示条（from=调用方进入）：点文件即回传，不进操作坞 -->
+      <div v-if="pickFrom" class="pick-hint">
+        <text class="pick-hint-txt">选取模式：点文件即选并发送，点目录进入</text>
+      </div>
       <div class="path-row">
         <div :class="['nav-ic-btn', canNavBack ? '' : 'btn-disabled']" @click="navBack"><image class="nav-ic" :src="icn('back')"></image></div>
         <div :class="['nav-ic-btn', canNavForward ? '' : 'btn-disabled']" @click="navForward"><image class="nav-ic" :src="icn('forward')"></image></div>
@@ -235,6 +239,7 @@ export default {
     return {
       currentPath: '/userdisk/data',
       initialPath: '',
+      pickFrom: '',
       selectedFile: null,
       previewVisible: false,
       navSeq: 0,
@@ -374,6 +379,8 @@ export default {
   methods: {
     applyInitialPathOptions(options) {
       const opts = options || (this.$page && (this.$page.options || this.$page.loadOptions)) || {};
+      // 选取模式（from=调用方）：点文件即回传路径并关页（apps_rccws 选附件）
+      if (typeof opts.from === 'string' && opts.from) this.pickFrom = opts.from;
       if (typeof opts.initialPath !== 'string' || !opts.initialPath.trim()) return;
       this.initialPath = this.normalizePath(opts.initialPath);
       this.currentPath = this.initialPath;
@@ -820,7 +827,21 @@ export default {
       }
     },
     
-    onFileClick(file) { this.selectedFile = file; },
+    onFileClick(file) {
+      // 选取模式：点文件（非目录）= 选中并回传调用方，随后整页收掉
+      if (this.pickFrom && file && file.type !== 'folder' && !file.is_dir) {
+        const fullPath = (this.currentPath === '/' ? '' : this.currentPath) + '/' + file.name;
+        try {
+          if (typeof $falcon !== 'undefined' && $falcon.trigger) {
+            $falcon.trigger('tools_file_pick', { path: fullPath, name: file.name, from: this.pickFrom });
+          }
+        } catch (e) {}
+        this.selectedFile = null;
+        if (this.$page && typeof this.$page.finish === 'function') this.$page.finish();
+        return;
+      }
+      this.selectedFile = file;
+    },
     enterDir(name) {
       this.currentPath = (this.currentPath === '/' ? '' : this.currentPath) + '/' + name;
       this.navPush(this.currentPath);
@@ -846,12 +867,8 @@ export default {
     installAmr(file) {
       if (!file) return;
       const fullPath = (this.currentPath === '/' ? '' : this.currentPath) + '/' + file.name;
-      if (this.shell && this.shell.exec) {
-        this.shell.exec('miniapp_cli install "' + fullPath + '"');
-        this.toast('正在安装: ' + file.name);
-      } else {
-        this.toast('Shell 模块不可用');
-      }
+      // 仿安卓安装确认页：解析包信息+安全检查+用户确认后再装（商店下载与本体更新不经此页）
+      $falcon.navTo('tools_amrinstall', { path: fullPath, name: file.name });
     },
     openVideoPlayer(videoPath) { $falcon.navTo('tools_video', { path: videoPath }); },
     openFileSearch() {
@@ -1422,6 +1439,11 @@ export default {
 
 /* —— 文件页主体 —— */
 .files-page { flex: 1; }
+
+/* 选取模式提示条（v2.0.52 apps_rccws 选附件入口） */
+.pick-hint { margin-top: 6px; margin-left: 10px; margin-right: 10px; border-radius: 8px;
+            background-color: #3a3833; padding: 6px 12px; }
+.pick-hint-txt { color: #e8e4dd; font-size: 12px; }
 
 /* 路径行：左 前进/后退/刷新/上级 图标钮 + 小圆角地址栏 + 右 根目录/排序/粘贴 */
 .path-row {
