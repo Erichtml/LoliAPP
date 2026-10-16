@@ -17,12 +17,8 @@
       <div class="tb-iconbtn" @click="closeActiveDirWindow"><image class="tb-ic-lg" :src="icn('closeTab')"></image></div>
     </div>
 
-    <!-- 文件页：路径行 + 全宽列表 + 底部操作坞 -->
+    <!-- 文件页：路径行 + 全宽列表 + 底部操作坞（选取模式提示在坞内右侧，见下方 dock） -->
     <div v-show="currentTab === 'files'" class="files-page">
-      <!-- 选取模式提示条（from=调用方进入）：点文件即回传，不进操作坞 -->
-      <div v-if="pickFrom" class="pick-hint">
-        <text class="pick-hint-txt">选取模式：点文件即选并发送，点目录进入</text>
-      </div>
       <div class="path-row">
         <div :class="['nav-ic-btn', canNavBack ? '' : 'btn-disabled']" @click="navBack"><image class="nav-ic" :src="icn('back')"></image></div>
         <div :class="['nav-ic-btn', canNavForward ? '' : 'btn-disabled']" @click="navForward"><image class="nav-ic" :src="icn('forward')"></image></div>
@@ -74,11 +70,15 @@
       </div>
       <div v-else class="dock">
         <div class="dock-actions-static">
-          <div class="dock-btn" @click="actionNewFile"><image class="dock-ic" :src="icn('filePlus')"></image><text class="dock-btn-txt">文件</text></div>
-          <div class="dock-btn" @click="actionNewDir"><image class="dock-ic" :src="icn('folderPlus')"></image><text class="dock-btn-txt">文件夹</text></div>
+          <div v-if="!pickFrom" class="dock-btn" @click="actionNewFile"><image class="dock-ic" :src="icn('filePlus')"></image><text class="dock-btn-txt">文件</text></div>
+          <div v-if="!pickFrom" class="dock-btn" @click="actionNewDir"><image class="dock-ic" :src="icn('folderPlus')"></image><text class="dock-btn-txt">文件夹</text></div>
           <div :class="['dock-btn', canPaste ? 'dock-btn-tonal' : 'btn-disabled']" @click="actionPaste">
             <image class="dock-ic" :src="icn('paste')"></image><text :class="['dock-btn-txt', canPaste ? 'dock-btn-txt-light' : 'text-disabled']">粘贴</text>
           </div>
+        </div>
+        <!-- v2.0.53 选取模式提示：移到底部操作坞靠右（原顶部横幅占行且复用实例残留 bug 的显眼征兆） -->
+        <div v-if="pickFrom" class="dock-pick-hint">
+          <text class="dock-pick-hint-txt">选取模式 · 点文件即选</text>
         </div>
       </div>
     </div>
@@ -371,6 +371,9 @@ export default {
     setTimeout(() => { this.initBridge(); }, 500);
   },
   beforeDestroy() {
+    // v2.0.53 修复：页面栈可能缓存带 from='apps_rccws' 的实例复用给下次桌面/普通进入，
+    // mounted 不再跑导致 pickFrom 残留成选取模式——退出页必须复位 + 摘监听
+    this.pickFrom = '';
     this.cancelSearchLongPress();
   },
   onNewOptions(options) {
@@ -379,8 +382,10 @@ export default {
   methods: {
     applyInitialPathOptions(options) {
       const opts = options || (this.$page && (this.$page.options || this.$page.loadOptions)) || {};
-      // 选取模式（from=调用方）：点文件即回传路径并关页（apps_rccws 选附件）
+      // 选取模式（from=调用方）：点文件即回传路径并关页（apps_rccws 选附件）。
+      // 无 from = 普通进入（桌面图标/搜索直达等）：必须显式清空，防宿主缓存实例残留
       if (typeof opts.from === 'string' && opts.from) this.pickFrom = opts.from;
+      else this.pickFrom = '';
       if (typeof opts.initialPath !== 'string' || !opts.initialPath.trim()) return;
       this.initialPath = this.normalizePath(opts.initialPath);
       this.currentPath = this.initialPath;
@@ -1444,6 +1449,10 @@ export default {
 .pick-hint { margin-top: 6px; margin-left: 10px; margin-right: 10px; border-radius: 8px;
             background-color: #3a3833; padding: 6px 12px; }
 .pick-hint-txt { color: #e8e4dd; font-size: 12px; }
+/* v2.0.53 选取模式提示：底部操作坞内靠右（原 .pick-hint 顶部横幅已移除） */
+.dock-pick-hint { margin-left: auto; margin-right: 4px; background-color: #3a3833;
+                  border-radius: 8px; padding: 4px 10px; }
+.dock-pick-hint-txt { color: #e8e4dd; font-size: 11px; }
 
 /* 路径行：左 前进/后退/刷新/上级 图标钮 + 小圆角地址栏 + 右 根目录/排序/粘贴 */
 .path-row {

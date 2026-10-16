@@ -26,17 +26,24 @@
       <div class="rail-item" @click="toggleSettings">
         <text class="rail-txt">设</text>
       </div>
-      <!-- 发图/发文件入口（CC 视图专用）：图=相册选图进桥 images 通道，
-           附=文件管理器选文件进桥 uploads 落盘通道。选完挂底部待发栏 -->
-      <div class="rail-item" v-if="!kxViewActive" @click="onPickRcImage">
-        <text class="rail-txt">图</text>
+      <!-- 发图/发文件入口合并为「传」钮（CC 视图专用）：点出二级菜单选 图片 / 文件，
+           选完挂底部待发栏。v2.0.53 合并自原 rail-item-tight 的 图/附 两钮 -->
+      <div class="rail-item rail-item-tight" v-if="!kxViewActive" @click="onPickRcAttach">
+        <text class="rail-txt">传</text>
       </div>
-      <div class="rail-item" v-if="!kxViewActive" @click="onPickRcFile">
-        <text class="rail-txt">附</text>
+      <!-- 二级菜单（传钮弹出）：两选项选完自动关 -->
+      <div v-if="rcAttachMenuOpen" class="attach-menu-mask" @click="rcAttachMenuOpen = false"></div>
+      <div v-if="rcAttachMenuOpen" class="attach-menu">
+        <div class="attach-menu-item" @click="onPickRcImage">
+          <text class="attach-menu-txt">图片</text>
+        </div>
+        <div class="attach-menu-item" @click="onPickRcFile">
+          <text class="attach-menu-txt">文件</text>
+        </div>
       </div>
       <div class="rail-spacer"></div>
       <!-- 发送/停止：左下角，chaty 同款纸飞机图标；卡西视图忙时换省略号 -->
-      <div class="rail-fab" :class="fabIsStop ? 'rail-fab-stop' : ''" @click="onFabClick">
+      <div class="rail-fab rail-fab-tight" :class="fabIsStop ? 'rail-fab-stop' : ''" @click="onFabClick">
         <image v-if="!fabIsStop && !fabIsBusy" class="rail-fab-img" :src="require('../../res/svg/telegram.png')"></image>
         <text v-else-if="fabIsStop" class="rail-fab-stop-txt">■</text>
         <text v-else class="rail-fab-busy-txt">…</text>
@@ -284,13 +291,18 @@
         <div class="side-btn side-btn-ghost" @click="onRefreshSessions">
           <text class="side-btn-txt">{{ rcSessionsLoading ? '拉取…' : '刷新' }}</text>
         </div>
+        <!-- 一键全读：清掉所有会话的未读角标（v2.0.53） -->
+        <div class="side-btn side-btn-ghost" @click="onReadAllSessions">
+          <text class="side-btn-txt">全读</text>
+        </div>
       </div>
       <scroller class="session-scroller">
-        <div v-for="(h, i) in rcSessionHistory" :key="'s'+i"
+        <div v-for="(h, i) in orderedSessionHistory" :key="'s'+i"
              :class="['c-item', h === rcSessionId ? 'c-active' : '']"
              @click="onPickSession(h)">
           <div class="c-body">
             <div class="c-name-row">
+              <text v-if="sessTop(h)" class="c-pin">▲</text>
               <text class="c-name">{{ sessTitle(h) }}</text>
               <div v-if="sessUnread(h) > 0" class="c-badge">
                 <text class="c-badge-txt">{{ sessUnread(h) > 99 ? '99+' : sessUnread(h) }}</text>
@@ -299,6 +311,9 @@
             </div>
             <div class="c-sum-row">
               <text class="c-summary">{{ sessSummary(h) }}</text>
+              <div class="c-pin-btn" @click="onToggleSessTop(h)">
+                <text class="c-pin-btn-txt">{{ sessTop(h) ? '取消置顶' : '置顶' }}</text>
+              </div>
               <text v-if="sessRunning(h)" class="c-run">● 运行中</text>
             </div>
           </div>
@@ -565,6 +580,10 @@ export default {
       // 就地读好暂存，发送时不再碰 shell
       pendingRcImgs: [],
       pendingRcFiles: [],
+      // 传钮二级菜单开关：点遮罩或选完一项即关
+      rcAttachMenuOpen: false,
+      // 置顶会话 id 列表（v2.0.53）：持久化到 RCCWS_DB_KEY，orderedSessionHistory 排前
+      rcSessTopList: [],
       _msgSaveTimer: null
     };
   },
@@ -624,6 +643,24 @@ export default {
     rcPendingCount: function () {
       return (this.pendingRcImgs ? this.pendingRcImgs.length : 0)
         + (this.pendingRcFiles ? this.pendingRcFiles.length : 0);
+    },
+    // 会话列表排序（v2.0.53）：置顶（按置顶先后，后置顶的在前）> 非置顶保持原序
+    orderedSessionHistory: function () {
+      var arr = (this.rcSessionHistory || []).slice(0);
+      var tops = this.rcSessTopList || [];
+      arr.sort(function (a, b) {
+        var ia = tops.indexOf(a);
+        var ib = tops.indexOf(b);
+        var ta = ia >= 0 ? ia : -1;
+        var tb = ib >= 0 ? ib : -1;
+        if (ta !== tb) {
+          if (ta < 0) return 1;
+          if (tb < 0) return -1;
+          return ta - tb;
+        }
+        return 0;
+      });
+      return arr;
     },
     kxEmptyText: function () {
       if (!this.rcToken) return '先点「设置」填写 Token';
@@ -851,7 +888,11 @@ export default {
       if (n >= 1024) return (n / 1024).toFixed(0) + 'KB';
       return n + 'B';
     },
+    onPickRcAttach: function () {
+      this.rcAttachMenuOpen = !this.rcAttachMenuOpen;
+    },
     onPickRcImage: function () {
+      this.rcAttachMenuOpen = false;
       if (this.pendingRcImgs.length >= 3) { this.rcToast('图片最多 3 张'); return; }
       var self = this;
       try {
@@ -900,6 +941,7 @@ export default {
       this.rcToast('已加入 ' + this.pendingRcImgs.length + '/3 张');
     },
     onPickRcFile: function () {
+      this.rcAttachMenuOpen = false;
       if (this.pendingRcFiles.length >= 3) { this.rcToast('文件最多 3 个'); return; }
       var self = this;
       try {
@@ -1394,6 +1436,42 @@ export default {
     markSessRead: function (sid) {
       // 读过的同时抬升 lastTurn 水位：这轮已经看过，后续 sessions.list 不再补未读
       this.setSessState(sid, { lastTurn: Math.floor(Date.now() / 1000) }, this.sessUnread(sid) > 0);
+    },
+    // 一键全读（v2.0.53）：清掉所有会话未读角标
+    onReadAllSessions: function () {
+      var st = this.rcSessState || {};
+      var changed = false;
+      var self = this;
+      Object.keys(st).forEach(function (sid) {
+        var e = st[sid];
+        if (e && (parseInt(e.unread, 10) || 0) > 0) {
+          var patch = Object.assign({}, e);
+          patch.unread = 0;
+          var next = Object.assign({}, self.rcSessState);
+          next[sid] = patch;
+          self.rcSessState = next;
+          changed = true;
+        }
+      });
+      if (changed) this.saveSessState();
+      this.rcToast(changed ? '已清理全部未读' : '没有未读会话');
+    },
+    // 置顶切换（v2.0.53）：进列表头、持久化到设置
+    sessTop: function (sid) {
+      return (this.rcSessTopList || []).indexOf(sid) >= 0;
+    },
+    onToggleSessTop: function (sid) {
+      var arr = (this.rcSessTopList || []).slice(0);
+      var idx = arr.indexOf(sid);
+      if (idx >= 0) {
+        arr.splice(idx, 1);
+        this.rcToast('已取消置顶');
+      } else {
+        arr.unshift(sid); // 新置顶排最前
+        this.rcToast('已置顶');
+      }
+      this.rcSessTopList = arr;
+      this.saveRccwsSettings();
     },
 
     // ===== 消息渲染辅助 =====
@@ -2759,9 +2837,19 @@ export default {
 .rail-badge { position: absolute; bottom: -2px; right: -2px; min-width: 18px; height: 18px; border-radius: 9px; background-color: #e0554d; justify-content: center; align-items: center; padding-left: 4px; padding-right: 4px; border-width: 1px; border-color: #262524; }
 .rail-badge-txt { color: #ffffff; font-size: 9px; }
 .rail-txt { color: #f0eee8; font-size: 13px; font-weight: 600; }
-.rail-spacer { flex: 1; }
+.rail-spacer { flex: 1; min-height: 0; }
+/* v2.0.52 修复：rail 定高 100%，新增图/附两钮后 FAB 被挤出屏底——
+   紧凑钮压边距 + FAB 上边距收紧 + spacer 可缩，竖屏 960 高度保 FAB 可见 */
+.rail-item-tight { margin-bottom: 4px; }
+.rail-fab-tight { margin-top: 6px; }
 /* 左下角发送/停止按钮（chaty 同款纸飞机） */
 .rail-fab { width: 50px; height: 50px; border-radius: 25px; justify-content: center; align-items: center; background-color: #d97757; margin-top: 10px; }
+/* 传钮二级菜单（v2.0.53）：浮在导航栏右侧，点遮罩或选项即关；Weex 后声明元素在上 */
+.attach-menu-mask { position: fixed; left: 0; top: 0; right: 0; bottom: 0; }
+.attach-menu { position: absolute; left: 68px; bottom: 120px; width: 96px; background-color: #262524; border-radius: 10px; padding: 6px 0; }
+.attach-menu-item { padding: 10px 16px; }
+.attach-menu-item:active { background-color: #383530; }
+.attach-menu-txt { color: #f0eee8; font-size: 13px; }
 .rail-fab:active { opacity: 0.85; }
 .rail-fab-img { width: 22px; height: 22px; margin-right: 2px; margin-top: 2px; }
 .rail-fab-stop { background-color: #d6544d; }
@@ -2788,6 +2876,11 @@ export default {
 .c-sum-row { flex-direction: row; align-items: center; justify-content: space-between; margin-top: 2px; }
 .c-badge { min-width: 16px; height: 16px; border-radius: 8px; background-color: #e0554d; align-items: center; justify-content: center; padding-left: 4px; padding-right: 4px; }
 .c-badge-txt { color: #ffffff; font-size: 9px; }
+/* 置顶角标 + 切换钮（v2.0.53） */
+.c-pin { color: #d97757; font-size: 11px; margin-right: 4px; }
+.c-pin-btn { border-width: 1px; border-color: #3a3833; border-radius: 10px; padding: 2px 8px; margin-right: 6px; }
+.c-pin-btn:active { background-color: #2c2a27; }
+.c-pin-btn-txt { color: #87837b; font-size: 10px; }
 .c-run { color: #7bc96f; font-size: 10px; margin-left: 8px; }
 .c-time { color: #6e6a62; font-size: 9px; margin-left: 8px; }
 .sess-empty { padding: 16px 10px; align-items: center; }

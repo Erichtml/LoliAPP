@@ -636,7 +636,9 @@ const rccwsMixin = {
           if (saved.wsUrl) this.rcWsUrl = rcString(saved.wsUrl) || '';
           if (saved.currentSession) this.rcSessionId = rcString(saved.currentSession);
           if (Array.isArray(saved.history)) this.rcSessionHistory = saved.history.slice(0, RCCWS_MAX_HISTORY);
-        if (saved.autoAllowPermissions === true) this.autoAllowPermissions = true;
+          if (saved.autoAllowPermissions === true) this.autoAllowPermissions = true;
+          // 置顶会话列表（v2.0.53）：数组持久化，orderedSessionHistory 消费
+          if (Array.isArray(saved.sessTopList)) this.rcSessTopList = saved.sessTopList.slice(0);
           if (saved.channel) this.rcChannel = rcString(saved.channel);
           if (saved.channelModels && typeof saved.channelModels === 'object' && !Array.isArray(saved.channelModels)) {
             this.rcChannelModels = saved.channelModels;
@@ -757,6 +759,7 @@ const rccwsMixin = {
           currentSession: this.rcSessionId,
           history: (this.rcSessionHistory || []).slice(0, RCCWS_MAX_HISTORY),
           autoAllowPermissions: this.autoAllowPermissions === true,
+          sessTopList: (this.rcSessTopList || []).slice(0),
           channel: this.rcChannel || '',
           channelModels: this.rcChannelModels || {},
           channelModelLists: this.rcModelLists || {},
