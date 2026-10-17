@@ -639,6 +639,7 @@ export const musicMixin = {
       if (durationMs > 0) this.nowPlaying.duration = durationMs;
       var ok = this.$videoPlayer.playAudio(url, durationMs);
       if (ok) {
+        this._btDropHandled = false;   // ★ 蓝牙热插拔：新曲目重置 bt_drop 消费标记
         this.audioPlaying = true; this.audioPaused = false;
         this.audioPosition = 0; this.audioDuration = durationMs || this.nowPlaying.duration || 0;
         if (this.$Dbase) {
@@ -682,6 +683,13 @@ export const musicMixin = {
 
         var info = null; var isPlaying = false;
         try { info = self.$videoPlayer.getAudioInfo(); isPlaying = self.$videoPlayer.isAudioPlaying(); } catch (e) { return; }
+        // ★ 蓝牙热插拔：native 检测蓝牙断开把异常退出记 end_reason='bt_drop'（已自动
+        //   暂停保位置）——置暂停态等用户继续，绝不能走下方自动下一首（那是给自然
+        //   播完的；蓝牙断开当 EOF 处理会连跳整张歌单）。
+        if (info && info.end_reason === 'bt_drop' && !self._btDropHandled) {
+          self._btDropHandled = true;
+          self.audioPaused = true; self.audioPlaying = false; lastPlayingState = false;
+        }
         // v2.0.44 引擎假活自愈：isPlaying 冻结 true 但 position 连续 20 拍（10s）
         // 纹丝不动 = ffmpeg 已死/输出停摆（审计遗留：假活态 500ms 轮询永不停，
         // playing:true 冻结误导所有消费方）。真播放 position 每拍都在走，暂停走

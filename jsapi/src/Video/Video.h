@@ -216,6 +216,7 @@ private:
     long long last_duration_ms;
     double current_playback_rate;
     bool audio_only_ = false;   // ★ 当前管线因息屏走纯音频（fakesink 代替 kmssink）
+    std::string pipeline_audio_device_;  // ★ 蓝牙热插拔：play() 烘焙进管线的音频 sink（JS 与当前 sink 比对插拔）
     void cleanup();
 
     // 音频播放相关（ffmpeg 子进程 + aplay，支持 atempo 变速不变调）
@@ -227,6 +228,7 @@ private:
     int64_t audioPauseAcc_ = 0;
     int64_t audioPauseAt_ = 0;
     std::string currentAudioPath;
+    std::string audioEndReason_;   // ★ 蓝牙热插拔：独立音频异常退出原因（"bt_drop"=蓝牙断开打死，前端禁自动下一首）
     std::string audioOutputDevice_;
     double audioPlaybackRate_ = 1.0;
     std::thread audioMonThread_;

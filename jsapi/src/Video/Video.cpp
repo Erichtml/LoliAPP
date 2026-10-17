@@ -227,7 +227,10 @@ static std::string getAudioSinkDevice() {
     static time_t last_check = 0;
     time_t now = time(nullptr);
 
-    if (!cached_device.empty() && (now - last_check) < 10) {
+    // ★ 蓝牙热插拔（2026-10-16）：缓存 TTL 10s→3s。播放中每 ~3s 有人轮询本函数
+    //   （音频监控线程设备看守 + getInfo/getAudioInfo 的 sink 比对），10s 会让
+    //   连上蓝牙后迟迟不切换；3s 是检测延迟与 bluealsa-aplay 弹壳开销的折中。
+    if (!cached_device.empty() && (now - last_check) < 3) {
         return cached_device;
     }
     last_check = now;
@@ -255,6 +258,11 @@ static std::string getAudioSinkDevice() {
     printf("[Video] Using local audio: default\n");
     cached_device = "default";
     return cached_device;
+}
+
+// ★ 蓝牙热插拔（2026-10-16）：输出设备串是不是蓝牙（bluealsa A2DP）
+static bool isBtAudioDevice(const std::string& dev) {
+    return dev.find("bluealsa") != std::string::npos;
 }
 
 // ★ 息屏检测（2026-10-16 息屏连播修复）：息屏时官方不只关背光，还把 VOP Video Port
@@ -744,6 +752,7 @@ void VideoBridge::cleanup() {
         pipeline = nullptr;
     }
     current_playback_rate = 1.0;
+    pipeline_audio_device_.clear();   // ★ 蓝牙热插拔：管线已销毁，烘焙设备一并清
 }
 
 void VideoBridge::cleanupAudio() {
@@ -1024,6 +1033,7 @@ void VideoBridge::play(JQUTIL_NS::JQFunctionInfo &info) {
     cleanup();
 
     std::string audioDevice = getAudioSinkDevice();
+    pipeline_audio_device_ = audioDevice;   // ★ 蓝牙热插拔：烘焙进管线，供 JS 与当前 sink 比对
 
     std::string render_rect = "<" + std::to_string(x) + ","
                                   + std::to_string(y) + ","
@@ -1577,6 +1587,10 @@ void VideoBridge::getInfo(JQUTIL_NS::JQFunctionInfo &info) {
     JS_SetPropertyStr(ctx, obj, "position", JS_NewInt64(ctx, pos));
     JS_SetPropertyStr(ctx, obj, "duration", JS_NewInt64(ctx, dur));
     JS_SetPropertyStr(ctx, obj, "audio_only", JS_NewBool(ctx, audio_only_));
+    // ★ 蓝牙热插拔：audio_device=play() 烘焙进管线的 sink；sink_device=当前探测到的
+    //   sink（≤3s 缓存）。两者不一致=插拔事件，JS 500ms tick 比对后重启管线切换/暂停。
+    JS_SetPropertyStr(ctx, obj, "audio_device", JS_NewString(ctx, pipeline_audio_device_.c_str()));
+    JS_SetPropertyStr(ctx, obj, "sink_device", JS_NewString(ctx, getAudioSinkDevice().c_str()));
     info.GetReturnValue().Set(obj);
 }
 
@@ -1590,7 +1604,10 @@ void VideoBridge::screenBlanked(JQUTIL_NS::JQFunctionInfo &info) {
 // =========================================================
 
 int64_t VideoBridge::currentStandaloneAudioPositionMs() const {
-    if (audioPid_ <= 0) return 0;
+    // ★ 蓝牙热插拔：进程已死时回退到 audioSeekMs_ 保存位置（bt_drop 自动暂停把
+    //   位置存进 seek 基底），否则进度条/恢复点会跳回 0。自然播完路径 audioSeekMs_
+    //   未被 bt_drop 覆写（stopAudioInternal 才清零），行为不变。
+    if (audioPid_ <= 0) return audioSeekMs_;
     int64_t elapsed = nowMs() - audioStartMs_;
     int64_t paused = audioPauseAcc_;
     if (audioPauseAt_ > 0) paused += nowMs() - audioPauseAt_;
@@ -1689,6 +1706,7 @@ void VideoBridge::audioMonitorFn() {
 
     long long lastGrpCpuMs = -1;
     int cpuStallTicks = 0;
+    int devWatchTicks = 0;   // ★ 蓝牙热插拔：设备看守轮询计数（每 10 拍≈3s 一次）
 
     while (audioMonRunning_.load()) {
         std::this_thread::sleep_for(std::chrono::milliseconds(300));
@@ -1697,12 +1715,66 @@ void VideoBridge::audioMonitorFn() {
         // 方式1：进程退出检测（正常结束的主判定）
         int st;
         if (waitpid(audioPid_, &st, WNOHANG) > 0) {
+            // ★ 蓝牙热插拔：若进程是被蓝牙断开打死的（烘焙设备=bluealsa 而当前
+            //   sink 已回 default），不当作自然播完——置暂停态+位置存进 seek 基底+
+            //   end_reason=bt_drop。前端据此不自动下一首；用户点继续时 resumeAudio
+            //   走死进程重启分支从保存位置按当前设备续播。
+            if (isBtAudioDevice(audioOutputDevice_) && !isBtAudioDevice(getAudioSinkDevice())) {
+                int64_t posMs = currentStandaloneAudioPositionMs();  // 须在 pid 置 -1 前取
+                printf("[Audio] pid=%d 因蓝牙断开退出，自动暂停 pos=%lldms\n",
+                       (int)audioPid_, (long long)posMs);
+                audioPid_ = -1;
+                audioPaused = true;
+                audioPauseAt_ = 0;
+                audioPauseAcc_ = 0;
+                audioSeekMs_ = posMs;
+                audioEndReason_ = "bt_drop";
+                lastGrpCpuMs = -1;
+                cpuStallTicks = 0;
+                continue;
+            }
             printf("[Audio] pid=%d 自然结束\n", (int)audioPid_);
             audioPid_ = -1;
             audioPaused = false;
             lastGrpCpuMs = -1;
             cpuStallTicks = 0;
             continue;
+        }
+
+        // ★ 蓝牙热插拔设备看守（每 ~3s）：播放中输出设备变化时自动切换/自动暂停。
+        //   连上蓝牙→保进度续播切到蓝牙；蓝牙断开→杀进程置暂停态（保位置等继续）。
+        //   连接切换走 detached 线程执行 restartStandaloneAudio——它会 stopAudioInternal
+        //   join 本监控线程，监控线程里直接调会自 join 崩进程；先认领设备防 3s 后重入。
+        devWatchTicks++;
+        if (devWatchTicks >= 10) {
+            devWatchTicks = 0;
+            // 暂停态不动：蓝牙断开由 resumeAudio 的设备变化检测接管（SIGSTOP 的
+            // 进程还活着，resume 时发现设备变了会重启到当前设备）；连上蓝牙也等
+            // 用户自己继续时再切，绝不替用户自动恢复播放。
+            if (!currentAudioPath.empty() && !audioPaused) {
+                std::string nextDev = getAudioSinkDevice();
+                if (nextDev != audioOutputDevice_) {
+                    if (isBtAudioDevice(nextDev)) {
+                        printf("[Audio] 检测到蓝牙接入，自动切换输出 %s -> %s\n",
+                               audioOutputDevice_.c_str(), nextDev.c_str());
+                        audioOutputDevice_ = nextDev;
+                        std::thread([this]() { restartStandaloneAudio(false); }).detach();
+                    } else if (isBtAudioDevice(audioOutputDevice_)) {
+                        int64_t posMs = currentStandaloneAudioPositionMs();
+                        printf("[Audio] 检测到蓝牙断开，自动暂停 pos=%lldms\n", (long long)posMs);
+                        kill(-audioPid_, SIGKILL);
+                        waitpid(audioPid_, nullptr, 0);
+                        audioPid_ = -1;
+                        audioPaused = true;
+                        audioPauseAt_ = 0;
+                        audioPauseAcc_ = 0;
+                        audioSeekMs_ = posMs;
+                        audioEndReason_ = "bt_drop";
+                        lastGrpCpuMs = -1;
+                        cpuStallTicks = 0;
+                    }
+                }
+            }
         }
 
         // 方式2：aplay 卡死兜底（aplay 可能因 snd_pcm_drain 阻塞而不退出）。
@@ -1774,9 +1846,13 @@ static std::string buildAudioAtempoFilter(double rate) {
 }
 
 bool VideoBridge::restartStandaloneAudio(bool preservePauseState, int64_t explicitSeekMs) {
-    if (audioPid_ <= 0 || currentAudioPath.empty()) return false;
+    // ★ 蓝牙热插拔：允许死进程重启（resumeAudio 的 bt_drop 续播路径），只要还有
+    //   曲目和保存位置；位置取 explicitSeekMs > 进程活取实时位置 > 死进程取 seek 基底。
+    if (currentAudioPath.empty()) return false;
+    audioEndReason_.clear();
 
-    const int64_t posMs = (explicitSeekMs >= 0) ? explicitSeekMs : currentStandaloneAudioPositionMs();
+    const int64_t posMs = (explicitSeekMs >= 0) ? explicitSeekMs
+        : (audioPid_ > 0 ? currentStandaloneAudioPositionMs() : audioSeekMs_);
     const double sec = posMs / 1000.0;
     const std::string path = currentAudioPath;
     const std::string dev = getAudioSinkDevice();
@@ -1846,6 +1922,7 @@ void VideoBridge::playAudio(JQUTIL_NS::JQFunctionInfo &info) {
     JS_FreeCString(ctx, path_cstr);
 
     stopAudioInternal();
+    audioEndReason_.clear();   // ★ 蓝牙热插拔：新曲目清掉 bt_drop 标记
 
     std::string dev = getAudioSinkDevice();
 
@@ -1906,7 +1983,18 @@ void VideoBridge::pauseAudio(JQUTIL_NS::JQFunctionInfo &info) {
 }
 
 void VideoBridge::resumeAudio(JQUTIL_NS::JQFunctionInfo &info) {
-    if (audioPid_ > 0 && audioPaused) {
+    // ★ 蓝牙热插拔：bt_drop 自动暂停后进程已退出——从保存位置按当前设备重启续播。
+    //   audioPaused 仍在 true（stopAudioInternal 未跑）是这条路径的准入条件，
+    //   正常 stopAudio 会把 audioPaused 置 false，不会误重启。
+    if (audioPid_ <= 0) {
+        if (audioPaused && !currentAudioPath.empty()) {
+            printf("[Audio] resumeAudio: 死进程暂停态，按当前设备重启续播 pos=%lldms\n",
+                   (long long)audioSeekMs_);
+            restartStandaloneAudio(false);
+        }
+        return;
+    }
+    if (audioPaused) {
         std::string nextDev = getAudioSinkDevice();
         if (!audioOutputDevice_.empty() && nextDev != audioOutputDevice_) {
             printf("[Audio] resumeAudio: 输出设备变化 %s -> %s，重启音频\n",
@@ -1950,6 +2038,12 @@ void VideoBridge::getAudioInfo(JQUTIL_NS::JQFunctionInfo &info) {
     JS_SetPropertyStr(ctx, obj, "duration", JS_NewInt64(ctx, audioDurationMs_));
     JS_SetPropertyStr(ctx, obj, "playing",  JS_NewBool(ctx, playing));
     JS_SetPropertyStr(ctx, obj, "paused",   JS_NewBool(ctx, paused));
+    // ★ 蓝牙热插拔三字段：device=本次播放烘焙的 sink；sink=当前探测 sink（不一致=
+    //   插拔中）；end_reason="bt_drop"=蓝牙断开致异常退出（前端禁自动下一首，置暂停
+    //   等用户继续，resumeAudio 死进程分支会按当前设备重启续播）。
+    JS_SetPropertyStr(ctx, obj, "device",      JS_NewString(ctx, audioOutputDevice_.c_str()));
+    JS_SetPropertyStr(ctx, obj, "sink",        JS_NewString(ctx, getAudioSinkDevice().c_str()));
+    JS_SetPropertyStr(ctx, obj, "end_reason",  JS_NewString(ctx, audioEndReason_.c_str()));
 
     info.GetReturnValue().Set(obj);
 }
