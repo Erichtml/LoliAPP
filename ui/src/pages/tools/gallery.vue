@@ -90,24 +90,34 @@
 
     <!-- 大图预览遮罩 -->
     <div v-if="previewImg" class="overlay">
-      <div class="preview-area" :style="previewViewportStyle" @click="closePreview" @tap="closePreview">
-        <scroller
-          class="preview-v-scroll"
-          scroll-direction="vertical"
-          show-scrollbar="false"
-          :style="previewVScrollerStyle"
-          @click="eatEvent"
-          @tap="eatEvent"
+      <div
+        class="preview-area"
+        :style="previewViewportStyle"
+        @click="onPreviewClick"
+        @tap="onPreviewClick"
+        @touchstart="onPreviewTouchStart"
+        @touchmove="onPreviewTouchMove"
+        @touchend="onPreviewTouchEnd"
+        @touchcancel="onPreviewTouchCancel"
+      >
+        <div
+          class="preview-canvas"
+          :style="previewCanvasStyle"
         >
-          <div class="preview-canvas" :style="previewCanvasStyle" @click="eatEvent" @tap="eatEvent">
-            <image
-              class="preview"
-              :style="previewImageStyle"
-              :src="'file://' + previewImg.path"
-              resize="contain"
-            ></image>
-          </div>
-        </scroller>
+          <image
+            class="preview"
+            :style="previewImageStyle"
+            :src="'file://' + previewImg.path"
+            resize="contain"
+          ></image>
+        </div>
+      </div>
+
+      <!-- 缩放指示器 -->
+      <div v-if="previewScale > 1" class="zoom-indicator" @click="resetScale" @tap="resetScale">
+        <div class="zoom-indicator-box">
+          <text class="zoom-indicator-text">{{ Math.round(previewScale * 100) }}%</text>
+        </div>
       </div>
 
       <div class="preview-controls preview-controls-right">
@@ -173,6 +183,9 @@ export default {
       screenWidth: DEFAULT_SCREEN_WIDTH,
       screenHeight: DEFAULT_SCREEN_HEIGHT,
       previewScale: PREVIEW_SCALE_MIN,
+      previewTranslateX: 0,
+      previewTranslateY: 0,
+      lastPinchEndAt: 0,
       loading: false,
       refreshToken: 0,
       shouldRefreshOnShow: false,
@@ -253,31 +266,27 @@ export default {
         height: this.previewViewportHeight + 'px',
       };
     },
-    previewImageWidth() {
-      return this.previewViewportWidth;
-    },
-    previewImageHeight() {
-      return Math.max(Math.floor(this.previewViewportHeight * this.previewScale), 1);
-    },
-    previewCanvasHeight() {
-      return Math.max(this.previewViewportHeight, this.previewImageHeight);
-    },
-    previewVScrollerStyle() {
-      return {
-        width: this.previewViewportWidth + 'px',
-        height: this.previewViewportHeight + 'px',
-      };
-    },
     previewCanvasStyle() {
+      const W = this.previewViewportWidth;
+      const H = this.previewViewportHeight;
+      const s = this.previewScale;
       return {
-        width: this.previewViewportWidth + 'px',
-        height: this.previewCanvasHeight + 'px',
+        position: 'absolute',
+        width: Math.round(W * s) + 'px',
+        height: Math.round(H * s) + 'px',
+        left: Math.round((W - W * s) / 2 + this.previewTranslateX) + 'px',
+        top: Math.round((H - H * s) / 2 + this.previewTranslateY) + 'px',
+        alignItems: 'center',
+        justifyContent: 'center',
       };
     },
     previewImageStyle() {
+      const W = this.previewViewportWidth;
+      const H = this.previewViewportHeight;
+      const s = this.previewScale;
       return {
-        width: this.previewImageWidth + 'px',
-        height: this.previewImageHeight + 'px',
+        width: Math.round(W * s) + 'px',
+        height: Math.round(H * s) + 'px',
       };
     },
   },
@@ -597,18 +606,216 @@ export default {
     },
 
     closePreview() {
-      this.previewScale = PREVIEW_SCALE_MIN;
+      if (this.lastPinchEndAt && (Date.now() - this.lastPinchEndAt < 400)) {
+        return;
+      }
+      this.resetScale();
       this.previewImg = null;
+    },
+
+    resetScale() {
+      this.previewScale = PREVIEW_SCALE_MIN;
+      this.previewTranslateX = 0;
+      this.previewTranslateY = 0;
+      this._activeTouches = {};
+      this._isPinching = false;
+      this._pinchDist = null;
+      this._pinchScale = 1.0;
+      this._singleStart = null;
+      this._startTx = 0;
+      this._startTy = 0;
+      this._hasMoved = false;
+      this.lastPinchEndAt = 0;
+    },
+
+    clampTranslation() {
+      const s = this.previewScale;
+      if (s <= 1.001) {
+        this.previewTranslateX = 0;
+        this.previewTranslateY = 0;
+        return;
+      }
+      const W = this.previewViewportWidth;
+      const H = this.previewViewportHeight;
+      const maxTx = Math.max(0, (W * (s - 1)) / 2);
+      const maxTy = Math.max(0, (H * (s - 1)) / 2);
+      this.previewTranslateX = Math.max(-maxTx, Math.min(maxTx, this.previewTranslateX));
+      this.previewTranslateY = Math.max(-maxTy, Math.min(maxTy, this.previewTranslateY));
+    },
+
+    getTouchPos(t) {
+      if (!t) return { x: 0, y: 0 };
+      const x = (typeof t.pageX === 'number') ? t.pageX : ((typeof t.clientX === 'number') ? t.clientX : (t.screenX || t.x || 0));
+      const y = (typeof t.pageY === 'number') ? t.pageY : ((typeof t.clientY === 'number') ? t.clientY : (t.screenY || t.y || 0));
+      return { x, y };
+    },
+
+    getTouchList(e, preferChanged) {
+      if (!e) return [];
+      const data = e.data || e;
+      if (preferChanged) {
+        if (data.changedTouches && data.changedTouches.length) return data.changedTouches;
+        if (e.changedTouches && e.changedTouches.length) return e.changedTouches;
+        if (data.touches && data.touches.length) return data.touches;
+        if (e.touches && e.touches.length) return e.touches;
+      } else {
+        if (data.touches && data.touches.length) return data.touches;
+        if (e.touches && e.touches.length) return e.touches;
+        if (data.changedTouches && data.changedTouches.length) return data.changedTouches;
+        if (e.changedTouches && e.changedTouches.length) return e.changedTouches;
+      }
+      return [];
+    },
+
+    updateActiveTouches(e) {
+      if (!this._activeTouches) this._activeTouches = {};
+      const list = this.getTouchList(e, false);
+      for (let i = 0; i < list.length; i++) {
+        const t = list[i];
+        const id = (t.identifier !== undefined) ? t.identifier : i;
+        const pos = this.getTouchPos(t);
+        this._activeTouches[id] = { id, x: pos.x, y: pos.y };
+      }
+    },
+
+    removeActiveTouches(e) {
+      if (!this._activeTouches) return;
+      const list = this.getTouchList(e, true);
+      for (let i = 0; i < list.length; i++) {
+        const t = list[i];
+        const id = (t.identifier !== undefined) ? t.identifier : i;
+        delete this._activeTouches[id];
+      }
+    },
+
+    onPreviewTouchStart(e) {
+      if (!e) return;
+      this.updateActiveTouches(e);
+      const keys = Object.keys(this._activeTouches || {});
+
+      if (keys.length >= 2) {
+        const p1 = this._activeTouches[keys[0]];
+        const p2 = this._activeTouches[keys[1]];
+        const dist = Math.sqrt(Math.pow(p1.x - p2.x, 2) + Math.pow(p1.y - p2.y, 2));
+        this._pinchDist = Math.max(10, dist);
+        this._pinchScale = this.previewScale;
+        this._isPinching = true;
+        this._hasMoved = true;
+      } else if (keys.length === 1) {
+        const p = this._activeTouches[keys[0]];
+        this._singleStart = { x: p.x, y: p.y };
+        this._startTx = this.previewTranslateX;
+        this._startTy = this.previewTranslateY;
+        this._isPinching = false;
+        this._hasMoved = false;
+        this._touchStartTime = Date.now();
+      }
+    },
+
+    onPreviewTouchMove(e) {
+      if (!e) return;
+      this.updateActiveTouches(e);
+      const keys = Object.keys(this._activeTouches || {});
+
+      if (keys.length >= 2 || this._isPinching) {
+        if (keys.length >= 2) {
+          const p1 = this._activeTouches[keys[0]];
+          const p2 = this._activeTouches[keys[1]];
+          const dist = Math.sqrt(Math.pow(p1.x - p2.x, 2) + Math.pow(p1.y - p2.y, 2));
+          if (!this._isPinching || !this._pinchDist) {
+            this._pinchDist = Math.max(10, dist);
+            this._pinchScale = this.previewScale;
+            this._isPinching = true;
+          } else {
+            const ratio = dist / this._pinchDist;
+            let newScale = this._pinchScale * ratio;
+            newScale = Math.max(PREVIEW_SCALE_MIN, Math.min(PREVIEW_SCALE_MAX, newScale));
+            this.previewScale = Math.round(newScale * 100) / 100;
+            this.clampTranslation();
+          }
+          this._hasMoved = true;
+        }
+      } else if (keys.length === 1 && this._singleStart) {
+        const p = this._activeTouches[keys[0]];
+        const dx = p.x - this._singleStart.x;
+        const dy = p.y - this._singleStart.y;
+
+        if (Math.abs(dx) > 6 || Math.abs(dy) > 6) {
+          this._hasMoved = true;
+        }
+
+        if (this.previewScale > 1.001) {
+          this.previewTranslateX = this._startTx + dx;
+          this.previewTranslateY = this._startTy + dy;
+          this.clampTranslation();
+        }
+      }
+    },
+
+    onPreviewTouchEnd(e) {
+      this.removeActiveTouches(e);
+      const keys = Object.keys(this._activeTouches || {});
+
+      if (keys.length === 0) {
+        if (this._isPinching) {
+          this._isPinching = false;
+          this.lastPinchEndAt = Date.now();
+          if (this.previewScale < 1.05) {
+            this.resetScale();
+          } else {
+            this.clampTranslation();
+          }
+        } else {
+          this.clampTranslation();
+        }
+        this._pinchDist = null;
+        this._singleStart = null;
+      } else if (keys.length === 1) {
+        const p = this._activeTouches[keys[0]];
+        this._singleStart = { x: p.x, y: p.y };
+        this._startTx = this.previewTranslateX;
+        this._startTy = this.previewTranslateY;
+        this._isPinching = false;
+        this._pinchDist = null;
+      }
+    },
+
+    onPreviewTouchCancel(e) {
+      this._activeTouches = {};
+      this._isPinching = false;
+      this._pinchDist = null;
+      this._singleStart = null;
+      this.clampTranslation();
+    },
+
+    onPreviewClick() {
+      if (this._hasMoved) {
+        this._hasMoved = false;
+        return;
+      }
+      if (this.lastPinchEndAt && (Date.now() - this.lastPinchEndAt < 400)) return;
+      if (this.previewScale > 1.05) return;
+      this.closePreview();
     },
 
     eatEvent() {},
 
     zoomIn() {
-      this.previewScale = Math.min(this.previewScale + PREVIEW_SCALE_STEP, PREVIEW_SCALE_MAX);
+      this.applyScaleStep(this.previewScale + PREVIEW_SCALE_STEP);
     },
 
     zoomOut() {
-      this.previewScale = Math.max(this.previewScale - PREVIEW_SCALE_STEP, PREVIEW_SCALE_MIN);
+      this.applyScaleStep(this.previewScale - PREVIEW_SCALE_STEP);
+    },
+
+    applyScaleStep(targetScale) {
+      var newScale = Math.max(PREVIEW_SCALE_MIN, Math.min(PREVIEW_SCALE_MAX, Math.round(targetScale * 10) / 10));
+      if (newScale <= PREVIEW_SCALE_MIN) {
+        this.resetScale();
+        return;
+      }
+      this.previewScale = newScale;
+      this.clampTranslation();
     },
 
     confirmDelete() {
@@ -838,18 +1045,12 @@ export default {
   z-index: 1;
   justify-content: center;
   align-items: center;
-}
-
-.preview-v-scroll {
-  width: 100%;
-  height: 100%;
-  justify-content: flex-start;
-  align-items: center;
+  overflow: hidden;
 }
 
 .preview-canvas {
-  width: 100%;
-  justify-content: flex-start;
+  position: absolute;
+  justify-content: center;
   align-items: center;
 }
 
@@ -1066,5 +1267,29 @@ export default {
   width: 22px;
   height: 22px;
   opacity: 0.6;
+}
+
+.zoom-indicator {
+  position: absolute;
+  top: 12px;
+  left: 0;
+  right: 0;
+  align-items: center;
+  justify-content: center;
+  z-index: 3;
+}
+
+.zoom-indicator-box {
+  background-color: rgba(26, 27, 31, 0.85);
+  padding-left: 10px;
+  padding-right: 10px;
+  padding-top: 3px;
+  padding-bottom: 3px;
+  border-radius: 12px;
+}
+
+.zoom-indicator-text {
+  font-size: 12px;
+  color: #ffffff;
 }
 </style>

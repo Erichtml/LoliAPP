@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- 发光光芒 -->
+  <line x1="32" y1="1" x2="32" y2="4" stroke="#FFD000" stroke-width="3" stroke-linecap="round"/>
+  <line x1="14" y1="9" x2="16" y2="11" stroke="#FFD000" stroke-width="3" stroke-linecap="round"/>
+  <line x1="50" y1="9" x2="48" y2="11" stroke="#FFD000" stroke-width="3" stroke-linecap="round"/>
+  <line x1="5" y1="26" x2="9" y2="26" stroke="#FFD000" stroke-width="3" stroke-linecap="round"/>
+  <line x1="55" y1="26" x2="59" y2="26" stroke="#FFD000" stroke-width="3" stroke-linecap="round"/>
+  <!-- 灯泡外轮廓与发光主体 -->
+  <path d="M32 6 C20.95 6 12 14.95 12 26 C12 33.2 16 38.6 19.5 42.5 C21.2 44.4 22 46.5 22 49 L42 49 C42 46.5 42.8 44.4 44.5 42.5 C48 38.6 52 33.2 52 26 C52 14.95 43.05 6 32 6 Z" 
+        fill="#FFD000" fill-opacity="0.35" stroke="#FFD000" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- 灯丝 -->
+  <path d="M26 30 L30 22 L34 22 L38 30" fill="none" stroke="#FFF5B8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <line x1="26" y1="30" x2="26" y2="49" stroke="#FFD000" stroke-width="2" stroke-linecap="round"/>
+  <line x1="38" y1="30" x2="38" y2="49" stroke="#FFD000" stroke-width="2" stroke-linecap="round"/>
+  <!-- 螺口底座 -->
+  <line x1="24" y1="53" x2="40" y2="53" stroke="#FFD000" stroke-width="3" stroke-linecap="round"/>
+  <line x1="26" y1="57" x2="38" y2="57" stroke="#FFD000" stroke-width="3" stroke-linecap="round"/>
+  <!-- 触点 -->
+  <path d="M29 60 Q32 62 35 60" fill="none" stroke="#FFD000" stroke-width="2.5" stroke-linecap="round"/>
+</svg>

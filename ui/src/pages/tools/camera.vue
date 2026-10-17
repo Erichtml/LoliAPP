@@ -1,96 +1,121 @@
 <template>
   <div class="camera-container">
-    <hole class="camera-hole"></hole>
-    
-    <div v-if="showFlash" class="flash-overlay"></div>
+    <!-- 嵌入式取景画面 (替代原 kmssink 硬件覆盖图层，解决 Home 键黑屏与图层穿透问题) -->
+    <div class="camera-preview-area">
+      <image
+        v-if="frameDataUri"
+        class="camera-feed"
+        :style="feedStyle"
+        :src="frameDataUri"
+        resize="contain"
+      />
+      <div v-else class="camera-loading">
+        <text class="camera-loading-text">正在启动相机...</text>
+      </div>
+    </div>
     
     <div class="controls-area">
-      <div :class="['btn-record-wrapper', isCapturing ? 'btn-disabled' : '']" @click="toggleRecording">
-        <div :class="['btn-record-outer', { 'btn-recording': isRecording, 'btn-record-outer-disabled': isCapturing }]">
-          <div :class="['btn-record-inner', { 'btn-record-stop': isRecording, 'btn-record-inner-disabled': isCapturing, 'btn-record-stop-disabled': isCapturing && isRecording }]"></div>
+      <!-- 补光灯开关 (仅在微距模式显示，默认关闭，Loli 原版 UI 结构) -->
+      <div v-if="isMacroMode" class="btn-led-wrapper" @click="toggleLed" @tap="toggleLed">
+        <div :class="['btn-led-outer', isLedOn ? 'btn-led-on' : '']" @click="toggleLed" @tap="toggleLed">
+          <image
+            class="btn-led-icon"
+            :src="isLedOn ? require('../../res/svg/lightbulb_on.png') : require('../../res/svg/lightbulb_off.png')"
+            resize="contain"
+          />
         </div>
-        <text class="record-label">{{ isRecording ? '停止' : '录像' }}</text>
-        <text v-if="isRecording" class="record-time">{{ formatRecordDuration(recordElapsedMs) }}</text>
+        <text :class="['btn-led-label', isLedOn ? 'btn-led-label-on' : '']" @click="toggleLed" @tap="toggleLed">{{ isLedOn ? '灯:开' : '灯:关' }}</text>
+      </div>
+      <div v-else class="btn-ctrl-placeholder"></div>
+
+      <!-- 快门拍照按钮 (Loli 原版 UI) -->
+      <div :class="['btn-shutter-wrapper', isCapturing ? 'btn-disabled' : '']" @click="takePhoto" @tap="takePhoto">
+        <div :class="['btn-shutter-outer', { 'btn-shutter-active': isAnimating, 'btn-shutter-outer-disabled': isCapturing }]">
+          <div :class="['btn-shutter-inner', { 'btn-shutter-inner-disabled': isCapturing }]"></div>
+        </div>
       </div>
 
-      <div :class="['btn-shutter-wrapper', (isCapturing || isRecording) ? 'btn-disabled' : '']" @click="takePhoto">
-        <div :class="['btn-shutter-outer', { 'btn-shutter-active': isAnimating, 'btn-shutter-outer-disabled': (isCapturing || isRecording) }]">
-          <div :class="['btn-shutter-inner', { 'btn-shutter-inner-disabled': (isCapturing || isRecording) }]"></div>
-        </div>
-      </div>
-
-      <div :class="['btn-rotate-wrapper', (isCapturing || isRecording) ? 'btn-disabled' : '', (isCapturing || isRecording) ? 'btn-rotate-disabled' : '']" @click="cycleCaptureRotation">
-        <text :class="['btn-rotate-label', { 'btn-rotate-label-disabled': (isCapturing || isRecording) }]">{{ getCaptureRotationLabel() }}</text>
+      <!-- 切换摄像头按钮 (替代原成片方向按钮，Loli 原版 UI 胶囊外观) -->
+      <div :class="['btn-switch-wrapper', isCapturing ? 'btn-disabled' : '']" @click="switchCamera" @tap="switchCamera">
+        <text class="btn-switch-label" @click="switchCamera" @tap="switchCamera">{{ cameraButtonLabel }}</text>
       </div>
     </div>
   </div>
 </template>
 
 <script>
-const CAMERA_DEVICE = '/dev/video29';
-const PREVIEW_DEVICE = '/dev/video30';
-const STORAGE_PATH_UP = '/userdisk/Pictures';
-const STORAGE_PATH_VIDEO = STORAGE_PATH_UP;
-const MIN_SPACE_MB = 50;
-const MIN_VIDEO_SPACE_MB = 200;
-
-const PREVIEW_WIDTH = 640;
-const PREVIEW_HEIGHT = 360; 
-const CAPTURE_WIDTH = 1920;
-const CAPTURE_HEIGHT = 1080;
-const CAPTURE_ROTATION_FILTERS = [
-  'setsar=1',
-  'transpose=1,setsar=1',
-  'hflip,vflip,setsar=1',
-  'transpose=2,setsar=1',
-];
-const CAPTURE_ROTATION_LABELS = ['正', '右', '倒', '左'];
-const PREVIEW_ROTATED_WIDTH = PREVIEW_HEIGHT;
-const PREVIEW_ROTATED_HEIGHT = PREVIEW_WIDTH;
-const RECORD_FPS = 30;
-const RECORD_WIDTH = 1280;
-const RECORD_HEIGHT = 720;
+import {
+  getCameraDeviceList,
+  startCameraStream,
+  setCameraLed,
+  fetchLatestFrame,
+  capturePhoto,
+  stopCameraStream,
+  checkScreenSleeping
+} from '../../res/cameraControl.js';
 
 export default {
   data() {
     return {
-      previewPid: null,
-      recordPid: null,
-      recordPath: '',
-      isPreviewing: false,
-      isRecording: false,
-      recordElapsedMs: 0,
-      recordStartedAt: 0,
-      recordTimer: null,
-      bridgeReady: false,
+      frameDataUri: '',
       isCapturing: false,
-      showFlash: false,
       isAnimating: false,
-      captureRotationIndex: 0,
-      modal: null,
-      shell: null,
-      deviceId: 'UNKNOWN',
-      deviceIdLoaded: false,
-      // 默认物理值，防止获取失败
-      physW: 280,
-      physH: 936,
+      isLedOn: false,
+      isMacroMode: true,
+      isSelfie: false,
+      currentCameraIndex: 0,
+      activeCameraDevice: '/dev/video11',
+      availableCameras: [],
+      modal: null
     };
   },
-  
+
+  computed: {
+    feedStyle() {
+      if (this.isMacroMode) {
+        // 微距相机物理传感器在 P6 上逆时针 90 度
+        return {
+          width: '266px',
+          height: '200px',
+          transform: 'rotate(-90deg)'
+        };
+      } else if (this.isSelfie) {
+        return {
+          width: '354px',
+          height: '266px',
+          transform: 'rotate(180deg)'
+        };
+      } else {
+        return {
+          width: '354px',
+          height: '266px'
+        };
+      }
+    },
+
+    cameraButtonLabel() {
+      if (this.isMacroMode) return '微距';
+      if (this.isSelfie) return '自拍';
+      return '外接';
+    }
+  },
+
   created() {
-    try { this.modal = weex.requireModule('modal'); } catch(e) {}
+    try {
+      this.modal = weex.requireModule('modal');
+    } catch (_) {}
   },
 
   mounted() {
     this._pageDead = false;
     this._pageHidden = false;
-    this._cameraGeneration = this._cameraGeneration || 0;
+    this._isDeviceSleeping = false;
     this._mountedTimer = setTimeout(() => {
       this._mountedTimer = null;
       if (this._pageDead || this._pageHidden) return;
-      this.initBridge();
-      this.startPreview().catch(() => {});
-    }, 500);
+      this.startSleepMonitor();
+      this.startActiveCamera();
+    }, 300);
   },
 
   beforeDestroy() {
@@ -98,382 +123,227 @@ export default {
   },
 
   methods: {
-    initBridge() {
+    toast(m) {
+      if (this.modal && typeof this.modal.toast === 'function') {
+        this.modal.toast({ message: m, duration: 1.5 });
+      }
+    },
+
+    async toggleLed() {
+      if (!this.isMacroMode) return;
+      this.isLedOn = !this.isLedOn;
       try {
-        let M = null;
-        try { M = require('bridge'); } catch(e){}
-        if (!M && typeof bridge !== 'undefined') M = bridge;
-        if (M) {
-          this.shell = M.Shell || (M.default && M.default.Shell) || M;
-          if (this.shell && this.shell.exec) {
-            this.bridgeReady = true;
-            let size = this.shell.getScreenSize();
-            if (size && size.width && size.height) {
-              // 物理窄边作为 W (通常是 266 或 280)
-              // 物理长边作为 H (通常是 960 或 936)
-              this.physW = Math.min(size.width, size.height);
-              this.physH = Math.max(size.width, size.height);
-            }
-            this.loadDeviceId();
-          }
-        }
-      } catch (e) { console.error('Bridge init failed'); }
-    },
-
-    getRenderRectangleParam() {
-      const realW = this.physW; // 物理短边 (约 266 或 280)
-      const realH = this.physH; // 物理长边 (约 960 或 936)
-
-      const is960x266 = (Math.abs(realH - 960) < 10 && Math.abs(realW - 266) < 10);
-
-      let offsetX, offsetY, finalW, finalH;
-
-      if (is960x266) {
-        // 【严格对齐 video.vue】
-        // 视觉 Top 对应物理 X
-        // 视觉 Left 对应物理 Y
-        offsetX = 108; // 对应 videoTop
-        offsetY = 244; // 对应 videoLeft
-        finalW = 266;  // 对应 videoHeight
-        finalH = 472;  // 对应 videoWidth
-      } else {
-        // 兼容你之前的普通 280x936 屏幕
-        finalW = realW; 
-        finalH = Math.round(realW * (PREVIEW_ROTATED_HEIGHT / PREVIEW_ROTATED_WIDTH));
-        offsetX = 0;
-        offsetY = Math.round((realH - finalH) / 2);
+        await setCameraLed(this.isLedOn);
+        this.toast(this.isLedOn ? '补光灯: 已开启' : '补光灯: 已关闭');
+      } catch (_) {
+        this.toast('补光灯控制失败');
       }
-
-      // 强制偶数对齐，满足 Rockchip 硬件图层要求
-      offsetX = (offsetX >> 1) << 1;
-      offsetY = (offsetY >> 1) << 1;
-      finalW = (finalW >> 1) << 1;
-      finalH = (finalH >> 1) << 1;
-
-      return `render-rectangle="<${offsetX},${offsetY},${finalW},${finalH}>"`;
     },
 
-    getRotationParam() {
-      // 保持你之前的 videoflip 参数
-      return 'videoflip video-direction=90l qos=false';
-    },
-
-    parseSelectionRect(raw) {
-      const text = String(raw || '');
-      const m = text.match(/Left\s+(\d+),\s*Top\s+(\d+),\s*Width\s+(\d+),\s*Height\s+(\d+)/i);
-      if (!m) return null;
-      return {
-        left: parseInt(m[1], 10) || 0,
-        top: parseInt(m[2], 10) || 0,
-        width: parseInt(m[3], 10) || 0,
-        height: parseInt(m[4], 10) || 0,
-      };
-    },
-
-    buildCentered16By9Crop(bounds) {
-      if (!bounds || !bounds.width || !bounds.height) return null;
-      let width = bounds.width;
-      let height = Math.floor((width * 9) / 16);
-      let left = bounds.left || 0;
-      let top = (bounds.top || 0) + Math.floor((bounds.height - height) / 2);
-
-      if (height > bounds.height) {
-        height = bounds.height;
-        width = Math.floor((height * 16) / 9);
-        left = (bounds.left || 0) + Math.floor((bounds.width - width) / 2);
-        top = bounds.top || 0;
-      }
-
-      left = (left >> 1) << 1;
-      top = (top >> 1) << 1;
-      width = (width >> 1) << 1;
-      height = (height >> 1) << 1;
-
-      return { left, top, width, height };
-    },
-
-    async applyCropForDevice(device) {
-      const rawBounds = await this.execCmd(`v4l2-ctl -d ${device} --get-selection=target=crop_bounds`);
-      const bounds = this.parseSelectionRect(rawBounds);
-      const crop = this.buildCentered16By9Crop(bounds);
-      if (!crop) throw new Error('crop-bounds-unavailable');
-      await this.execCmd(`v4l2-ctl -d ${device} --set-crop top=${crop.top},left=${crop.left},width=${crop.width},height=${crop.height}`);
-      return crop;
-    },
-
-    async startPreview() {
-      if (this.isPreviewing || this._previewStarting || !this.bridgeReady || this._pageHidden || this._pageDead) return;
-      const generation = this._cameraGeneration || 0;
-      this._previewStarting = true;
-      const ownerToken = this.ensureCameraOwner();
+    async switchCamera() {
+      if (this.isCapturing || this._pageHidden || this._pageDead) return;
       try {
-      await this.applyCropForDevice(PREVIEW_DEVICE);
-      if (!this.cameraCurrent(generation)) return;
-      
-      const renderRect = this.getRenderRectangleParam();
-      const rotation = this.getRotationParam();
-      
-      // 增加日志输出，方便在 /userdata/applog/gst_preview.log 查看最终生成的坐标
-      const previewCaps = `video/x-raw,width=${PREVIEW_ROTATED_WIDTH},height=${PREVIEW_ROTATED_HEIGHT},pixel-aspect-ratio=1/1`;
-      const cmd = `env LOLI_CAMERA_OWNER=${ownerToken} gst-launch-1.0 v4l2src device=${PREVIEW_DEVICE} ! video/x-raw,width=${PREVIEW_WIDTH},height=${PREVIEW_HEIGHT},framerate=30/1,pixel-aspect-ratio=1/1 ! ${rotation} ! videoscale ! ${previewCaps} ! kmssink plane-id=75 sync=false driver-name=rockchip force-aspect-ratio=true ${renderRect} > /userdata/applog/gst_preview.log 2>&1 & echo $!`;
-      
-        const result = await this.execCmd(cmd);
-        const pid = String(result).trim();
-        if (this.validCameraPid(pid)) {
-          if (!this.cameraCurrent(generation)) {await this.execCmd(this.cameraKillCommand(pid, '-9'));return;}
-          this.previewPid = pid;
-          this.isPreviewing = true;
-        }
-      } catch (e) {
-        if (this.cameraCurrent(generation)) this.showError('预览启动失败');
-      } finally {
-        this._previewStarting = false;
-        if (!this._pageHidden && !this._pageDead && generation !== (this._cameraGeneration || 0)) this.startPreview().catch(() => {});
-      }
-    },
-
-    getRecordFileName() {
-      const { date, time, ms } = this.getTimestampParts();
-      return `VID_${date}_${time}_${ms}_1_${this.deviceId}.avi`;
-    },
-
-    formatRecordDuration(ms) {
-      const totalSec = Math.max(Math.floor((Number(ms) || 0) / 1000), 0);
-      const hours = Math.floor(totalSec / 3600);
-      const minutes = Math.floor((totalSec % 3600) / 60);
-      const seconds = totalSec % 60;
-      if (hours > 0) {
-        return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
-      }
-      return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
-    },
-
-    updateRecordElapsed() {
-      if (!this.recordStartedAt) {
-        this.recordElapsedMs = 0;
-        return;
-      }
-      this.recordElapsedMs = Math.max(Date.now() - this.recordStartedAt, 0);
-    },
-
-    startRecordTimer() {
-      this.clearRecordTimer();
-      this.recordStartedAt = Date.now();
-      this.updateRecordElapsed();
-      this.recordTimer = setInterval(() => {
-        this.updateRecordElapsed();
-      }, 500);
-    },
-
-    clearRecordTimer() {
-      if (this.recordTimer) {
-        clearInterval(this.recordTimer);
-        this.recordTimer = null;
-      }
-      this.recordStartedAt = 0;
-      this.recordElapsedMs = 0;
-    },
-
-    async toggleRecording() {
-      if (this.isRecording) await this.stopRecording();
-      else await this.startRecording();
-    },
-
-    async startRecording() {
-      if (this.isRecording || this.isCapturing || this._recordStarting || this._pageHidden || this._pageDead) return;
-      const generation = this._cameraGeneration || 0;
-      this._recordStarting = true;
-      const ownerToken = this.ensureCameraOwner();
-      try {
-        await this.ensureDirectory(STORAGE_PATH_VIDEO);
-        if (!(await this.checkStorage(MIN_VIDEO_SPACE_MB, STORAGE_PATH_VIDEO))) {
-          this.showError('录像存储空间不足');
+        const list = await getCameraDeviceList();
+        this.availableCameras = list;
+        if (!list || list.length <= 1) {
+          this.toast('未检测到其他摄像头(仅微距)');
           return;
         }
-        await this.loadDeviceId();
-        await this.applyCropForDevice(CAMERA_DEVICE);
-        if (!this.cameraCurrent(generation)) return;
 
-        const outputPath = `${STORAGE_PATH_VIDEO}/${this.getRecordFileName()}`;
-        const captureCaps = `video/x-raw,format=NV12,width=${RECORD_WIDTH},height=${RECORD_HEIGHT},framerate=${RECORD_FPS}/1,pixel-aspect-ratio=1/1`;
-        const cmd = `env LOLI_CAMERA_OWNER=${ownerToken} gst-launch-1.0 -e v4l2src device=${CAMERA_DEVICE} ! ${captureCaps} ! jpegenc ! avimux ! filesink location="${outputPath}" > /userdata/applog/gst_record.log 2>&1 & echo $!`;
+        let nextIdx = (this.currentCameraIndex + 1) % list.length;
+        this.currentCameraIndex = nextIdx;
+        const nextCam = list[nextIdx];
 
-        const result = await this.execCmd(cmd);
-        const pid = String(result).trim();
-        if (!this.validCameraPid(pid)) throw new Error('record-pid-invalid');
-        if (!this.cameraCurrent(generation)) {await this.execCmd(this.cameraKillCommand(pid, '-INT'));return;}
+        if (this.isLedOn) {
+          this.isLedOn = false;
+          await setCameraLed(false);
+        }
 
-        this.recordPid = pid;
-        this.recordPath = outputPath;
-        this.isRecording = true;
-        this.startRecordTimer();
-        this.showInfo('开始录像');
+        this.stopPolling();
+        await stopCameraStream();
+        this.frameDataUri = '';
+
+        this.activeCameraDevice = nextCam.id;
+        this.isMacroMode = (nextCam.type === 'macro' || nextCam.isMacro);
+        this.isSelfie = !!nextCam.isSelfie;
+
+        this.toast(`已切至: ${nextCam.name || (this.isMacroMode ? '微距' : '外接')}`);
+
+        await startCameraStream({
+          device: nextCam.id,
+          type: nextCam.type,
+          isMacro: this.isMacroMode,
+          led: false
+        });
+
+        this.startPolling();
       } catch (e) {
-        this.recordPid = null;
-        this.recordPath = '';
-        this.isRecording = false;
-        this.clearRecordTimer();
-        if (this.cameraCurrent(generation)) this.showError('录像启动失败');
-      } finally {this._recordStarting = false;}
+        this.toast('切换摄像头失败');
+      }
     },
 
-    async stopRecording() {
-      if (!this.validCameraPid(this.recordPid)) {this.recordPid = null;this.isRecording = false;this.clearRecordTimer();return;}
-      const pid = this.recordPid;
-      const outputPath = this.recordPath;
-      this.recordPid = null;
-      this.recordPath = '';
-      this.isRecording = false;
-      this.clearRecordTimer();
+    async startActiveCamera() {
+      if (this._pageHidden || this._pageDead || this._isDeviceSleeping) return;
       try {
-        const owned = this.cameraOwnsPidCommand(pid);
-        await this.execCmd('owned() { ' + owned + '; }; owned || exit 0; kill -INT ' + pid + ' 2>/dev/null || true; for i in 1 2 3 4 5; do owned || exit 0; sleep 1; done; owned && kill -TERM ' + pid + ' 2>/dev/null; for i in 1 2 3; do owned || exit 0; sleep 1; done; owned && kill -9 ' + pid + ' 2>/dev/null');
-        if (outputPath) await this.execCmd(`ls -l "${outputPath}"`);
-        this.showInfo('录像已保存');
+        const list = await getCameraDeviceList();
+        this.availableCameras = list;
+        const current = list[this.currentCameraIndex] || list[0] || { id: '/dev/video11', type: 'macro', isMacro: true };
+        this.activeCameraDevice = current.id;
+        this.isMacroMode = (current.type === 'macro' || current.isMacro);
+        this.isSelfie = !!current.isSelfie;
+
+        // 启动后台图像流 (默认关灯)
+        await startCameraStream({
+          device: current.id,
+          type: current.type,
+          isMacro: this.isMacroMode,
+          led: false
+        });
+
+        this.startPolling();
       } catch (e) {
-        this.showError('录像停止失败');
+        this.toast('相机启动失败');
       }
+    },
+
+    startPolling() {
+      this.stopPolling();
+      this._frameTimer = setInterval(async () => {
+        if (this._isFetching || this._pageHidden || this._pageDead || this._isDeviceSleeping) return;
+        this._isFetching = true;
+        try {
+          const frame = await fetchLatestFrame();
+          if (this._pageHidden || this._pageDead || this._isDeviceSleeping) return;
+          if (frame && frame.uri) {
+            this.frameDataUri = frame.uri;
+          }
+        } catch (_) {}
+        finally {
+          this._isFetching = false;
+        }
+      }, 40);
+    },
+
+    stopPolling() {
+      if (this._frameTimer) {
+        clearInterval(this._frameTimer);
+        this._frameTimer = null;
+      }
+      this._isFetching = false;
+    },
+
+    startSleepMonitor() {
+      if (this._sleepTimer) clearInterval(this._sleepTimer);
+      this._lastHeartbeat = Date.now();
+      this._sleepTimer = setInterval(async () => {
+        if (this._pageDead || this._pageHidden) return;
+        const now = Date.now();
+        const delta = now - this._lastHeartbeat;
+        this._lastHeartbeat = now;
+        const kernelSuspended = (delta > 2000);
+
+        let sleeping = false;
+        try {
+          sleeping = await checkScreenSleeping();
+        } catch (_) {}
+
+        if (sleeping || kernelSuspended) {
+          if (!this._isDeviceSleeping) {
+            this._isDeviceSleeping = true;
+            this.stopPolling();
+            if (this.isLedOn) {
+              this.isLedOn = false;
+              try { await setCameraLed(false); } catch (_) {}
+            }
+            await stopCameraStream();
+          }
+        } else {
+          if (this._isDeviceSleeping) {
+            this._isDeviceSleeping = false;
+            if (!this._pageDead && !this._pageHidden) {
+              if (this._wakeTimer) clearTimeout(this._wakeTimer);
+              this._wakeTimer = setTimeout(async () => {
+                this._wakeTimer = null;
+                if (this._pageDead || this._pageHidden || this._isDeviceSleeping) return;
+                await this.startActiveCamera();
+              }, 300);
+            }
+          }
+        }
+      }, 400);
     },
 
     async takePhoto() {
-      if (this.isCapturing || this.isRecording || this._pageHidden || this._pageDead) return;
-      const generation = this._cameraGeneration || 0;
+      if (this.isCapturing || this._pageHidden || this._pageDead) return;
       this.isCapturing = true;
       this.isAnimating = true;
-      this.showFlash = true;
-      
+
       setTimeout(() => { this.isAnimating = false; }, 200);
-      setTimeout(() => { this.showFlash = false; }, 100);
-      
+
       try {
-        await this.ensureDirectory(STORAGE_PATH_UP);
-        if (!(await this.checkStorage())) return;
-        await this.loadDeviceId();
-        await this.applyCropForDevice(CAMERA_DEVICE);
-        if (!this.cameraCurrent(generation)) return;
-        const { date, time, ms } = this.getTimestampParts();
-        const fileName = `IMG_${date}_${time}_${ms}_1_${this.deviceId}.JPG`;
-        const outputPath = `${STORAGE_PATH_UP}/${fileName}`;
-        
-        // 1. 拍照采集原始 1920x1080 UYVY 横向裸流 (保持不变)
-        const cmdCapture = `v4l2-ctl -d ${CAMERA_DEVICE} --silent --set-fmt-video=width=${CAPTURE_WIDTH},height=${CAPTURE_HEIGHT},pixelformat=UYVY --stream-skip=1 --stream-mmap=1 --stream-poll --stream-count=1 --stream-to=/tmp/gc.yuv`;
-        
-        await this.execCmd(cmdCapture);
-        if (!this.cameraCurrent(generation)) return;
-        
-        const cmdConvert = `ffmpeg -y -f rawvideo -video_size ${CAPTURE_WIDTH}x${CAPTURE_HEIGHT} -pixel_format uyvy422 -i /tmp/gc.yuv -vf "${this.getCaptureRotationFilter()}" -frames:v 1 -q:v 2 "${outputPath}"`;
-        
-        await this.execCmd(cmdConvert);
-        this.showInfo(`照片已保存`);  
+        let flipMode = 'none';
+        if (this.isMacroMode) {
+          flipMode = 'macro';
+        } else if (this.isSelfie) {
+          flipMode = 'selfie';
+        } else {
+          flipMode = 'none';
+        }
+
+        const res = await capturePhoto('', flipMode);
+        if (res && res.success) {
+          const fname = res.filename || 'IMG_PHOTO.jpg';
+          this.toast(`拍照成功: ${fname}`);
+        } else {
+          this.toast('拍照保存失败');
+        }
       } catch (e) {
-        this.showError('拍照失败');
+        this.toast('拍照失败');
       } finally {
         this.isCapturing = false;
       }
     },
 
-    // --- 以下辅助方法保持不变 ---
-    async execCmd(cmd) {
-      if (!this.bridgeReady || !this.shell || !this.shell.exec) throw new Error('Shell not ready');
-      const res = this.shell.exec(cmd);
-      return this.normalizeOutput(res && typeof res.then === 'function' ? await res : res);
-    },
-    normalizeOutput(res) {
-      if (res == null) return '';
-      if (typeof res === 'object' && typeof res.output === 'string') return res.output;
-      return String(res);
-    },
-    ensureCameraOwner() {
-      if (!this._cameraOwnerToken) this._cameraOwnerToken = 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2,14);
-      return this._cameraOwnerToken;
-    },
-    validCameraPid(pid) { return typeof pid === 'string' && /^[1-9][0-9]*$/.test(pid) && Number(pid) > 1; },
-    cameraCurrent(generation) {return !this._pageDead && !this._pageHidden && generation === (this._cameraGeneration || 0);},
-    cameraOwnsPidCommand(pid) {
-      if (!this.validCameraPid(pid) || !/^[A-Za-z0-9_]{1,64}$/.test(this._cameraOwnerToken || '')) return 'false';
-      return "tr '\\0' '\\n' < /proc/" + pid + "/environ 2>/dev/null | grep -Fx 'LOLI_CAMERA_OWNER=" + this._cameraOwnerToken + "' >/dev/null";
-    },
-    cameraKillCommand(pid, signal) {
-      return 'if ' + this.cameraOwnsPidCommand(pid) + '; then kill ' + signal + ' ' + pid + ' 2>/dev/null; fi';
-    },
-    async stopPreview() {
-      const pid = this.previewPid;
-      this.previewPid = null;
-      this.isPreviewing = false;
-      if (!this.validCameraPid(pid) || !this._cameraOwnerToken || !this.shell || !this.shell.exec) return;
-      try {await this.execCmd(this.cameraKillCommand(pid, '-9'));} catch (_) {}
-    },
-    async cleanupCameraProcesses() {
-      this.clearRecordTimer();
-      await Promise.all([this.stopRecording().catch(() => {}), this.stopPreview().catch(() => {})]);
-    },
-    async checkStorage(minSpaceMb = MIN_SPACE_MB, targetPath = STORAGE_PATH_UP) {
-      try {
-        const res = await this.execCmd(`df -m ${targetPath} 2>/dev/null | awk 'NR==2 {print $4}' || df -m /userdisk | awk 'NR==2 {print $4}'`);
-        return parseInt(res) >= minSpaceMb;
-      } catch (e) { return false; }
-    },
-    async ensureDirectory(dir) { await this.execCmd(`mkdir -p "${dir}"`); },
-    getTimestampParts() {
-      const n = new Date();
-      const date = `${n.getFullYear()}${String(n.getMonth() + 1).padStart(2, '0')}${String(n.getDate()).padStart(2, '0')}`;
-      const time = `${String(n.getHours()).padStart(2, '0')}${String(n.getMinutes()).padStart(2, '0')}${String(n.getSeconds()).padStart(2, '0')}`;
-      const ms = String(n.getMilliseconds()).padStart(3, '0');
-      return { date, time, ms };
-    },
-    getCaptureRotationFilter() {
-      return CAPTURE_ROTATION_FILTERS[this.captureRotationIndex] || CAPTURE_ROTATION_FILTERS[0];
-    },
-    getCaptureRotationLabel() {
-      return CAPTURE_ROTATION_LABELS[this.captureRotationIndex] || CAPTURE_ROTATION_LABELS[0];
-    },
-    cycleCaptureRotation() {
-      if (this.isCapturing || this.isRecording) return;
-      this.captureRotationIndex = (this.captureRotationIndex + 1) % CAPTURE_ROTATION_FILTERS.length;
-      this.showInfo(`成片方向: ${this.getCaptureRotationLabel()}`);
-    },
-    sanitizeDeviceId(raw) {
-      return String(raw || '')
-        .trim()
-        .replace(/[^0-9A-Za-z]/g, '')
-        .toUpperCase();
-    },
-    async loadDeviceId() {
-      if (this.deviceIdLoaded) return;
-      this.deviceIdLoaded = true;
-      if (!this.bridgeReady) return;
-      const cmds = [
-        'cat /proc/device-tree/serial-number 2>/dev/null',
-        "cat /proc/cpuinfo 2>/dev/null | awk -F': ' '/Serial/ {print $2; exit}'",
-        'cat /etc/machine-id 2>/dev/null',
-      ];
-      for (let i = 0; i < cmds.length; i++) {
-        try {
-          const out = await this.execCmd(cmds[i]);
-          const id = this.sanitizeDeviceId(out);
-          if (id) {
-            this.deviceId = id;
-            return;
-          }
-        } catch (e) {}
+    async cleanup() {
+      this._pageHidden = true;
+      if (this._sleepTimer) {
+        clearInterval(this._sleepTimer);
+        this._sleepTimer = null;
       }
+      if (this._wakeTimer) {
+        clearTimeout(this._wakeTimer);
+        this._wakeTimer = null;
+      }
+      if (this._mountedTimer) {
+        clearTimeout(this._mountedTimer);
+        this._mountedTimer = null;
+      }
+      this.stopPolling();
+      if (this.isLedOn) {
+        this.isLedOn = false;
+        try { await setCameraLed(false); } catch (_) {}
+      }
+      this.frameDataUri = '';
+      await stopCameraStream();
     },
-    toast(m) { if (this.modal) this.modal.toast({ message: m, duration: 1.5 }); },
-    showInfo(m) { this.toast(m); },
-    showError(m) { this.toast('错误: ' + m); },
+
     onShow() {
       if (this._pageDead) return;
       this._pageHidden = false;
-      if (!this.bridgeReady) this.initBridge();
-      if (!this.isPreviewing) this.startPreview().catch(() => {});
+      this._isDeviceSleeping = false;
+      this.startSleepMonitor();
+      this.startActiveCamera();
     },
+
     onHide() {
       this._pageHidden = true;
-      this._cameraGeneration = (this._cameraGeneration || 0) + 1;
-      if (this._mountedTimer) {clearTimeout(this._mountedTimer);this._mountedTimer = null;}
-      this.cleanupCameraProcesses().catch(() => {});
+      this.cleanup();
     },
-    onUnload() {this._pageDead = true;this.onHide();}
+
+    onUnload() {
+      this._pageDead = true;
+      this.cleanup();
+    }
   }
 };
 </script>
@@ -485,130 +355,116 @@ export default {
   left: 0;
   width: 100%;
   height: 100%;
-  background-color: black;
+  background-color: #000000;
+  overflow: hidden;
 }
 
-.camera-hole {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 100%;
-  height: 100%;
-  background-color: transparent; 
-}
-
-.flash-overlay {
+/* 嵌入式取景画廊：居中对齐，纯黑背景 */
+.camera-preview-area {
   position: absolute;
   top: 0;
   left: 0;
+  right: 90px;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+  background-color: #000000;
+}
+
+.camera-feed {
+  background-color: #000000;
+}
+
+.camera-loading {
+  align-items: center;
+  justify-content: center;
   width: 100%;
   height: 100%;
-  background-color: black;
-  z-index: 5;
-  opacity: 0.8;
 }
 
-.controls-area {
-  position: absolute;
-  top: 0;
-  right: 0;
-  width: 100px;
-  height: 100%;
-  flex-direction: column;
-  justify-content: center;
-  align-items: center;
-  background-color: rgba(0, 0, 0, 0.3);
-  z-index: 10;
-}
-
-.btn-shutter-wrapper {
-  width: 70px;
-  height: 70px;
-  margin-top: 18px;
-  justify-content: center;
-  align-items: center;
-}
-
-.btn-rotate-wrapper {
-  width: 70px;
-  height: 36px;
-  margin-top: 12px;
-  justify-content: center;
-  align-items: center;
-  border-width: 1px;
-  border-style: solid;
-  border-color: rgba(255, 255, 255, 0.7);
-  border-radius: 18px;
-  background-color: rgba(255, 255, 255, 0.08);
-}
-
-.btn-rotate-label {
-  color: #ffffff;
+.camera-loading-text {
+  color: #888888;
   font-size: 14px;
   text-align: center;
 }
 
-.btn-rotate-label-disabled {
-  color: #999999;
+/* 右侧控制栏 (专为 960x266 竖向空间定制，居中且等距分布) */
+.controls-area {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 90px;
+  height: 100%;
+  flex-direction: column;
+  justify-content: space-around;
+  align-items: center;
+  background-color: rgba(18, 18, 22, 0.65);
+  border-left-width: 1px;
+  border-left-style: solid;
+  border-left-color: rgba(255, 255, 255, 0.08);
+  z-index: 10;
 }
 
-.btn-record-wrapper {
+/* 补光灯开关 (仅在微距模式显示，Loli 风格) */
+.btn-led-wrapper {
   width: 70px;
   justify-content: center;
   align-items: center;
 }
 
-.btn-record-outer {
-  width: 54px;
-  height: 54px;
-  border-radius: 27px;
-  border-width: 3px;
+.btn-led-outer {
+  width: 46px;
+  height: 46px;
+  border-radius: 23px;
+  border-width: 2px;
   border-style: solid;
-  border-color: #ff4d4f;
+  border-color: rgba(255, 255, 255, 0.4);
   justify-content: center;
   align-items: center;
-  background-color: rgba(255, 77, 79, 0.1);
+  background-color: rgba(255, 255, 255, 0.08);
 }
 
-.btn-record-inner {
-  width: 34px;
-  height: 34px;
-  border-radius: 17px;
-  background-color: #ff4d4f;
+.btn-led-on {
+  border-color: #ffd000;
+  background-color: rgba(255, 208, 0, 0.22);
 }
 
-.btn-recording {
-  border-color: #ffffff;
-  background-color: rgba(255, 77, 79, 0.25);
+.btn-led-icon {
+  width: 26px;
+  height: 26px;
 }
 
-.btn-record-stop {
-  width: 20px;
-  height: 20px;
-  border-radius: 4px;
-}
-
-.record-label {
-  margin-top: 8px;
-  color: #ffffff;
-  font-size: 12px;
-  text-align: center;
-}
-
-.record-time {
+.btn-led-label {
   margin-top: 4px;
-  color: #ffb3b4;
+  color: rgba(255, 255, 255, 0.8);
   font-size: 11px;
   text-align: center;
 }
 
-.btn-shutter-outer {
+.btn-led-label-on {
+  color: #ffd000;
+}
+
+.btn-ctrl-placeholder {
   width: 70px;
-  height: 70px;
-  border-radius: 35px;
+  height: 54px;
+}
+
+/* 快门按钮 (Loli 原版 UI) */
+.btn-shutter-wrapper {
+  width: 60px;
+  height: 60px;
+  justify-content: center;
+  align-items: center;
+}
+
+.btn-shutter-outer {
+  width: 58px;
+  height: 58px;
+  border-radius: 29px;
   border-width: 3px;
   border-style: solid;
-  border-color: white;
+  border-color: #ffffff;
   justify-content: center;
   align-items: center;
   background-color: transparent;
@@ -622,10 +478,10 @@ export default {
 }
 
 .btn-shutter-inner {
-  width: 50px;
-  height: 50px;
-  border-radius: 25px;
-  background-color: white;
+  width: 44px;
+  height: 44px;
+  border-radius: 22px;
+  background-color: #ffffff;
 }
 
 .btn-shutter-outer-disabled {
@@ -636,18 +492,26 @@ export default {
   background-color: #666666;
 }
 
-.btn-rotate-disabled {
-  border-color: rgba(102, 102, 102, 0.8);
-  background-color: rgba(102, 102, 102, 0.15);
+/* 切换摄像头按钮 (Loli 原版 UI 胶囊外观) */
+.btn-switch-wrapper {
+  width: 64px;
+  height: 32px;
+  justify-content: center;
+  align-items: center;
+  border-width: 1px;
+  border-style: solid;
+  border-color: rgba(255, 255, 255, 0.65);
+  border-radius: 16px;
+  background-color: rgba(255, 255, 255, 0.12);
 }
 
-.btn-record-outer-disabled {
-  border-color: #666666;
-  background-color: rgba(102, 102, 102, 0.15);
+.btn-switch-label {
+  color: #ffffff;
+  font-size: 13px;
+  text-align: center;
 }
 
-.btn-record-inner-disabled,
-.btn-record-stop-disabled {
-  background-color: #666666;
+.btn-disabled {
+  opacity: 0.4;
 }
 </style>
