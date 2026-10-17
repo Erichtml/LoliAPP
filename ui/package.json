@@ -1,7 +1,7 @@
 {
   "name": "计算器",
   "appid": "8001687764241342",
-  "version": "1.17.05",
+  "version": "1.17.06",
   "description": "词典笔计算器",
   "quickjs": {
     "version": "20200705",
@@ -34,7 +34,8 @@
     "test:qqbot": "node ../tools/test_qqbot_payloads.js",
     "test:keyboard": "node ../tools/test_keyboard.js",
     "test:regressions": "node ../tools/test_regressions.js && node ../tools/test_qr_async.js",
-    "test:stable-fixes": "node ../tools/test_stable_login_chaty.js"
+    "test:stable-fixes": "node ../tools/test_stable_login_chaty.js",
+    "test:pr7": "node --test ../tools/test_pr7_safety.cjs ../tools/test_camera_shell_status.mjs"
   },
   "devDependencies": {
     "@rollup/plugin-typescript": "^12.1.3",
