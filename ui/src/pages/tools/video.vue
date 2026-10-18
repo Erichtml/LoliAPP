@@ -157,6 +157,7 @@
 
 <script>
 import { gatewayWarningMixin } from '../../res/api-gateway-client.js';
+import { getMediaRotateFlag, mapVideoRectToNative } from '../../res/video-layout.js';
 import { isCvi } from '@/res/version.js';
 import { BILI_API_URL } from '@/res/base.js';
 
@@ -202,6 +203,7 @@ export default {
       isP5Mode: false, useSystemVideoPlayer: false,
       systemPlayerLaunched: false, systemPlayerHiddenOnce: false,
       isBiliMode: false,
+      bypassVideoProxy: false,
       autoNext: '',            // 连续播放模式：'' | 'seq' | 'random'
       danmakuOn: true, danmakuList: [], activeDanmakus: [],
       danmakuTimer: null, danmakuNextIdx: 0, danmakuIdCounter: 0,
@@ -332,6 +334,7 @@ export default {
       if (!opt) return;
       var forceInternal = this.toBool(opt.internal || opt.forceInternal || opt.force_internal);
       var forceSystem = this.toBool(opt.system || opt.useSystem || opt.useSystemPlayer || opt.forceSystem || opt.force_system);
+      this.bypassVideoProxy = this.toBool(opt.noProxy || opt.no_proxy);
       if (forceInternal) this.useSystemVideoPlayer = false;
       else if (forceSystem) this.useSystemVideoPlayer = true;
       if (opt.autoNext === 'seq' || opt.autoNext === 'random') this.autoNext = opt.autoNext;
@@ -345,6 +348,7 @@ export default {
       this.playerPageDestroyed = false;
       this.videoValidationGeneration++;
       this.cleanup();
+      this.rotationEnabled = false;
       this.loading = true;
       this.isPlaying = false;
       this.currentTime = 0;
@@ -699,43 +703,36 @@ export default {
       this.danmakuAreaWidth = this.videoWidth;
       this.danmakuAreaHeight = Math.floor(this.videoHeight * 0.45);
       this.danmakuTrackCount = Math.max(Math.floor((this.danmakuAreaHeight - this.danmakuTopMargin) / this.danmakuTrackHeight), 3);
-      // ★ 独立全屏页：native 坐标与 videoTop/videoLeft/videoHeight/videoWidth 保持一致（行为不变）
-      this.nativeVideoX = this.videoTop;
-      this.nativeVideoY = this.videoLeft;
-      this.nativeVideoWidth = this.videoHeight;
-      this.nativeVideoHeight = this.videoWidth;
+      // native 面的矩形属于屏幕坐标，不随媒体是否经过 videoflip 改变。
+      // 硬件 direction=270 时必须把逻辑 936x280 映射成物理 280x936；
+      // 之前按 getRotateFlag 交换尺寸会让竖屏素材落入错误方向的小矩形。
+      if (this.isP5Mode) {
+        this.nativeVideoX = this.videoTop;
+        this.nativeVideoY = this.videoLeft;
+        this.nativeVideoWidth = this.videoWidth;
+        this.nativeVideoHeight = this.videoHeight;
+      } else {
+        this.calculateNativeVideoRect();
+      }
     },
 
     // ★ 内嵌模式：逻辑横屏坐标 → native 视频面物理坐标（含 270° 硬件旋转与 cfg 偏移）
     calculateNativeVideoRect() {
-      var top = Number(this.videoTop) || 0;
-      var left = Number(this.videoLeft) || 0;
-      var width = Math.max(1, Number(this.videoWidth) || 1);
-      var height = Math.max(1, Number(this.videoHeight) || 1);
-      var rotation = Number(this.screenRotation) || 0;
-      var xoffset = Number(this.screenXOffset) || 0;
-      var yoffset = Number(this.screenYOffset) || 0;
-      if (rotation === 270) {
-        this.nativeVideoX = yoffset + top;
-        this.nativeVideoY = xoffset + Math.max(0, this.screenWidth - left - width);
-        this.nativeVideoWidth = height;
-        this.nativeVideoHeight = width;
-      } else if (rotation === 90) {
-        this.nativeVideoX = yoffset + Math.max(0, this.screenHeight - top - height);
-        this.nativeVideoY = xoffset + left;
-        this.nativeVideoWidth = height;
-        this.nativeVideoHeight = width;
-      } else if (rotation === 180) {
-        this.nativeVideoX = xoffset + Math.max(0, this.screenWidth - left - width);
-        this.nativeVideoY = yoffset + Math.max(0, this.screenHeight - top - height);
-        this.nativeVideoWidth = width;
-        this.nativeVideoHeight = height;
-      } else {
-        this.nativeVideoX = xoffset + left;
-        this.nativeVideoY = yoffset + top;
-        this.nativeVideoWidth = width;
-        this.nativeVideoHeight = height;
-      }
+      var rect = mapVideoRectToNative({
+        top: this.videoTop,
+        left: this.videoLeft,
+        width: this.videoWidth,
+        height: this.videoHeight,
+        screenWidth: this.screenWidth,
+        screenHeight: this.screenHeight,
+        rotation: this.screenRotation,
+        xoffset: this.screenXOffset,
+        yoffset: this.screenYOffset
+      });
+      this.nativeVideoX = rect.x;
+      this.nativeVideoY = rect.y;
+      this.nativeVideoWidth = rect.width;
+      this.nativeVideoHeight = rect.height;
     },
 
     getVideoPath() {
@@ -777,8 +774,18 @@ export default {
         || url.indexOf('bvc=vod') >= 0;
     },
 
+    isDouyinVideoUrl(path) {
+      if (!path || typeof path !== 'string') return false;
+      var url = path.toLowerCase();
+      return url.indexOf('douyinvod.com') >= 0
+        || url.indexOf('douyinvideo.com') >= 0
+        || url.indexOf('douyin.com') >= 0;
+    },
+
     shouldUseLocalProxy() {
-      return !this.isLocalVideoPath(this.videoPath) && !this.isProxyPath(this.videoPath);
+      return !this.bypassVideoProxy
+        && !this.isLocalVideoPath(this.videoPath)
+        && !this.isProxyPath(this.videoPath);
     },
 
     buildLocalProxyPath(path) {
@@ -787,12 +794,21 @@ export default {
         var M = this.getBridgeModule();
         if (!M || !M.Video || typeof M.Video.getProxyUrl !== 'function') return path;
         var isBiliVideo = this.isBiliVideoUrl(path);
+        var isDouyinVideo = this.isDouyinVideoUrl(path);
         if (isBiliVideo) {
           return M.Video.getProxyUrl(
             path,
             'https://www.bilibili.com',
             'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36',
             'https://www.bilibili.com'
+          );
+        }
+        if (isDouyinVideo) {
+          return M.Video.getProxyUrl(
+            path,
+            'https://www.douyin.com/',
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36',
+            'https://www.douyin.com'
           );
         }
         return M.Video.getProxyUrl(path);
@@ -807,8 +823,7 @@ export default {
 },
 
     getRotateFlag() {
-      if (this.isP5Mode) return false;
-      return !this.rotationEnabled;
+      return getMediaRotateFlag(this.rotationEnabled, this.isP5Mode);
     },
 
     applyPlaybackRate() {
@@ -863,6 +878,8 @@ export default {
       var targetMs = this.currentDisplayTime;
       var shouldResume = this.isPlaying;
       this.rotationEnabled = !this.rotationEnabled;
+      // rotate 与视频面宽高是成对的：切换后必须重算，否则画面会被拉成竖条。
+      this.calculateLayout();
       this.scheduleHideControls();
       if (!this.player) return;
       this.restartPlayerWithState(targetMs, shouldResume);
@@ -923,6 +940,7 @@ export default {
       // ★ 销毁守卫：组件已卸载（或宿主弹窗已关闭）时绝不再碰原生单例 Video，
       //   防止孤儿原生会话持有 KMS 视频面（设备重启/卡死根因）
       if (this.playerPageDestroyed || this._isDestroyed) return;
+
       var vm = null;
       vm = this.getBridgeModule();
 
@@ -1387,7 +1405,29 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
       this.seekDebounceTimer = setTimeout(function() {
         if (!self.player) return;
         self.seekInFlight = true;
-        try { self.player.seek(capturedTarget); } catch(e) {}
+        try {
+          var beforeInfo = self.player.getInfo && self.player.getInfo();
+          self.player.seek(capturedTarget);
+          [1200, 3000, 6000].forEach(function(delay, idx) {
+            setTimeout(function() {
+              try {
+                var afterInfo = self.player && self.player.getInfo && self.player.getInfo();
+                var dbg = self.getBridgeModule();
+                var Dbase = dbg && (dbg.Datas || dbg.Dbase);
+                if (Dbase && typeof Dbase.write === 'function') {
+                  Dbase.write('douyin_seek_debug_' + idx, {
+                    delay: delay,
+                    target: capturedTarget,
+                    totalDuration: self.totalDuration,
+                    before: beforeInfo,
+                    after: afterInfo,
+                    at: Date.now()
+                  });
+                }
+              } catch (e) {}
+            }, delay);
+          });
+        } catch(e) {}
         self.seekResumeTimer = setTimeout(function() {
           if (!self.player) return;
           try { self.player.resume(); } catch(e) {}
@@ -1623,3 +1663,4 @@ self.showPlayError('视频播放管线已停止\n\n文件: ' + self.videoPath + 
 .time-total { width: 68px; color: #dddddd; font-size: 12px; text-align: center; margin-left: 5px; padding-right: 18px; }
 .video-seekbar { flex: 1; height: 40px; }
 </style>
+

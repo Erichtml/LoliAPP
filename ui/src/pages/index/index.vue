@@ -129,6 +129,8 @@ export default {
         $falcon.navTo('tools_keyboard', { from: 'index' });;
       } else if (s === '1980') {
         $falcon.navTo('apps_bilis', { from: 'index' });;
+      } else if (s === '1982') {
+        $falcon.navTo('apps_douyins', { from: 'index' });;
       } else if (s === '1981') {
         $falcon.navTo('apps_qqbot', { from: 'index' });;
       } else if (s === '198315149998') {

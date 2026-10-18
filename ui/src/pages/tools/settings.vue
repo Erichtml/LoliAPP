@@ -486,6 +486,41 @@
             </div>
           </div>
 
+          <text class="section-title">抖音 API</text>
+          <div class="card">
+            <div class="item" @click="openKeyboard('douyinApiBase')">
+              <div class="item-body">
+                <text class="item-title">API 地址</text>
+                <text class="item-subtitle">{{ douyinApiBase || '例如 https://douyin.example.com' }}</text>
+              </div>
+              <text class="arrow">›</text>
+            </div>
+            <div class="divider"></div>
+            <div class="item" @click="openKeyboard('douyinApiToken')">
+              <div class="item-body">
+                <text class="item-title">API Token</text>
+                <text class="item-subtitle">{{ douyinApiToken ? '已配置，点击修改' : '未配置' }}</text>
+              </div>
+              <text class="arrow">›</text>
+            </div>
+            <div class="divider"></div>
+            <div class="item" @click="testDouyinApi">
+              <div class="item-body">
+                <text class="item-title">测试连接</text>
+                <text class="item-subtitle">{{ douyinApiStatus || '保存前可先测试地址和 Token' }}</text>
+              </div>
+              <text class="status-text">{{ douyinApiStatus ? '检查' : '未测' }}</text>
+            </div>
+            <div class="divider"></div>
+            <div class="item" @click="clearDouyinApi">
+              <div class="item-body">
+                <text class="item-title">清除抖音 API 配置</text>
+                <text class="item-subtitle">只清除地址和 Token，不影响抖音登录会话</text>
+              </div>
+              <text class="arrow" style="color: #FF3B30;">清除</text>
+            </div>
+          </div>
+
           <text class="section-title">适配选项</text>
           <div class="card">
             <div class="item" @click="toggleDisableSystemWhitelist()">
@@ -727,6 +762,7 @@ import {
 } from '../../res/base.js';
 import { nowVersion, isCvi } from '../../res/version.js';
 import { automaticUpdatesEnabled } from '../../res/calculator-update.js';
+import { readDouyinConfig, writeDouyinConfig, clearDouyinConfig, normalizeDouyinBaseUrl } from '../../res/douyin-config.js';
 
 export default {
   mixins: [gatewayWarningMixin],
@@ -740,6 +776,9 @@ export default {
       shell: null,
       Dbase: null,
       activeNav: 0,
+      douyinApiBase: '',
+      douyinApiToken: '',
+      douyinApiStatus: '',
 
       navItems: [
         { id: 10, label: '捐赠与反馈', sub: '支持开发与问题反馈', icon: require('./src/res/imgs/thinks.png'), bg: '#34A58A' },
@@ -998,6 +1037,7 @@ export default {
           this.Dbase = M.Datas || M.Dbase || (M.default && (M.default.Datas || M.default.Dbase));
 
           this.loadAdaptationConfigs();
+          this.loadDouyinConfig();
           this.automaticUpdates = automaticUpdatesEnabled(this.Dbase);
           this.applyUpdatePolicy();
           this.adbState = !!this.adaptationConfigs.adbSkipPassword;
@@ -1501,6 +1541,38 @@ export default {
       } else if (i === 8) {
         this.refreshDeviceInfo();
       }
+    },
+
+    loadDouyinConfig() {
+      const config = readDouyinConfig(this.Dbase);
+      this.douyinApiBase = config.baseUrl;
+      this.douyinApiToken = config.token;
+    },
+
+    async testDouyinApi() {
+      try {
+        const baseUrl = normalizeDouyinBaseUrl(this.douyinApiBase);
+        const token = String(this.douyinApiToken || '').trim();
+        if (!baseUrl) throw new Error('请先填写 API 地址');
+        if (!token) throw new Error('请先填写 API Token');
+        if (!this.gatewayFetch || typeof this.gatewayFetch.fetch !== 'function') throw new Error('设备网络模块未就绪');
+        const res = await this.gatewayFetch.fetch(baseUrl + '/health', {
+          method: 'GET', timeout: 12,
+          headers: { Accept: 'application/json', Authorization: 'Bearer ' + token }
+        });
+        const status = Number(res && (res.status || res.statusCode) || 200);
+        if (status >= 400) throw new Error('HTTP ' + status);
+        this.douyinApiStatus = '连接成功';
+      } catch (e) {
+        this.douyinApiStatus = '连接失败：' + (e && e.message ? e.message : e);
+      }
+    },
+
+    clearDouyinApi() {
+      clearDouyinConfig(this.Dbase);
+      this.douyinApiBase = '';
+      this.douyinApiToken = '';
+      this.douyinApiStatus = '';
     },
 
     loadDbList() {
@@ -2285,6 +2357,10 @@ export default {
         initText = this.loginForm.pw;
       } else if (mode === 'desktopLyricOffset') {
         initText = String(this.adaptationConfigs.desktopLyricOffsetSeconds);
+      } else if (mode === 'douyinApiBase') {
+        initText = this.douyinApiBase || '';
+      } else if (mode === 'douyinApiToken') {
+        initText = this.douyinApiToken || '';
       } else if (mode === 'desktopEntrySecret') {
         initText = String(this.adaptationConfigs.desktopEntrySecret || '');
       }
@@ -2324,6 +2400,20 @@ export default {
           try { this.Dbase.write('sys_adaptation_configs', this.adaptationConfigs); } catch(e) {}
         }
         this.log('桌面歌词时差同步值已设置为 ' + this.formatSeconds(num), '#34C759');
+      } else if (mode === 'douyinApiBase') {
+        try {
+          this.douyinApiBase = normalizeDouyinBaseUrl(input);
+          this.douyinApiStatus = '';
+        } catch (e) { this.douyinApiStatus = e.message; }
+      } else if (mode === 'douyinApiToken') {
+        this.douyinApiToken = String(input || '').trim();
+        this.douyinApiStatus = '';
+        if (this.douyinApiBase && this.douyinApiToken) {
+          try {
+            writeDouyinConfig(this.Dbase, { baseUrl: this.douyinApiBase, token: this.douyinApiToken });
+            this.douyinApiStatus = '已保存';
+          } catch (e) { this.douyinApiStatus = e.message; }
+        }
       } else if (mode === 'desktopEntrySecret') {
         let secret = this.normalizeDesktopEntrySecret(input, '1999');
         this.adaptationConfigs.desktopEntrySecret = secret;
