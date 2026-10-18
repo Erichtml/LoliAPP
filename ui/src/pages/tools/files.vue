@@ -374,6 +374,8 @@ export default {
     // v2.0.53 修复：页面栈可能缓存带 from='apps_rccws' 的实例复用给下次桌面/普通进入，
     // mounted 不再跑导致 pickFrom 残留成选取模式——退出页必须复位 + 摘监听
     this.pickFrom = '';
+    this._pickNonce = '';
+    this._pickT = 0;
     this.cancelSearchLongPress();
   },
   onNewOptions(options) {
@@ -386,6 +388,10 @@ export default {
       // 无 from = 普通进入（桌面图标/搜索直达等）：必须显式清空，防宿主缓存实例残留
       if (typeof opts.from === 'string' && opts.from) this.pickFrom = opts.from;
       else this.pickFrom = '';
+      // v2.0.54：nonce+时效存根——宿主缓存实例复用时 mounted/onNewOptions 不重跑，
+      // from 会残留；点选时校验 nonce+10min 时效，对不上就地清 pickFrom 走普通浏览
+      this._pickNonce = (opts && typeof opts.pickNonce === 'string') ? opts.pickNonce : '';
+      this._pickT = (opts && typeof opts.pickT === 'number') ? opts.pickT : 0;
       if (typeof opts.initialPath !== 'string' || !opts.initialPath.trim()) return;
       this.initialPath = this.normalizePath(opts.initialPath);
       this.currentPath = this.initialPath;
@@ -835,15 +841,24 @@ export default {
     onFileClick(file) {
       // 选取模式：点文件（非目录）= 选中并回传调用方，随后整页收掉
       if (this.pickFrom && file && file.type !== 'folder' && !file.is_dir) {
+        // v2.0.54：宿主缓存实例可能残留旧 from（mounted/onNewOptions 不重跑），
+        // 普通桌面进入根本没有监听方——nonce+10min 时效双验证，对不上就地降级普通浏览
+        var pickFresh = this._pickNonce && this._pickT && (Date.now() - this._pickT < 10 * 60 * 1000);
+        if (!pickFresh) {
+          this.pickFrom = '';
+          this._pickNonce = '';
+          this._pickT = 0;
+        } else {
         const fullPath = (this.currentPath === '/' ? '' : this.currentPath) + '/' + file.name;
         try {
           if (typeof $falcon !== 'undefined' && $falcon.trigger) {
-            $falcon.trigger('tools_file_pick', { path: fullPath, name: file.name, from: this.pickFrom });
+            $falcon.trigger('tools_file_pick', { path: fullPath, name: file.name, from: this.pickFrom, pickNonce: this._pickNonce, pickT: this._pickT });
           }
         } catch (e) {}
         this.selectedFile = null;
         if (this.$page && typeof this.$page.finish === 'function') this.$page.finish();
         return;
+        }
       }
       this.selectedFile = file;
     },
@@ -1471,7 +1486,7 @@ export default {
   align-items: center;
   margin-right: 6px;
 }
-.nav-ic-btn:active { background-color: #232327; }
+.nav-ic-btn:active { background-color: #2f2f36; }
 .nav-ic { width: 16px; height: 16px; }
 .path-box {
   flex: 1;
@@ -1496,7 +1511,7 @@ export default {
   padding-right: 10px;
   margin-right: 6px;
 }
-.sort-btn:active { background-color: #232327; }
+.sort-btn:active { background-color: #2f2f36; }
 .sort-btn-txt { color: #a9c7e8; font-size: 11px; font-weight: bold; margin-left: 4px; }
 
 /* 小按钮 = M3 outlined pill */

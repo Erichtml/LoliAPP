@@ -23,7 +23,9 @@
           <text class="rail-badge-txt">{{ kxUnread > 99 ? '99+' : kxUnread }}</text>
         </div>
       </div>
-      <div class="rail-item" @click="toggleSettings">
+      <!-- v2.0.54：裸 item 默认无下边距（wrap 自带 10px），补回同款间距，
+           四个选项钮间隔一致（原 设→传 间距 0 导致一长一短） -->
+      <div class="rail-item rail-item-gap" @click="toggleSettings">
         <text class="rail-txt">设</text>
       </div>
       <!-- 发图/发文件入口合并为「传」钮（CC 视图专用）：点出二级菜单选 图片 / 文件，
@@ -944,18 +946,27 @@ export default {
       this.rcAttachMenuOpen = false;
       if (this.pendingRcFiles.length >= 3) { this.rcToast('文件最多 3 个'); return; }
       var self = this;
+      // v2.0.54：nonce+时效——宿主会缓存 tools_files 实例（mounted/onNewOptions 不重跑），
+      // 旧实例残留的 from 会让桌面普通进入也成选取模式；带本次 nonce 进去，文件页
+      // 点选时校验时效（10min），对不上就地清 pickFrom 走普通浏览；回传事件也验 nonce
+      var pickNonce = 'pk' + Date.now().toString(36) + '_' + Math.floor(Math.random() * 1e6);
+      var pickT = Date.now();
+      this._rcPickNonce = pickNonce;
+      this._rcPickT = pickT;
       try {
         if (this._rcFilePickHandler) { try { $falcon.off('tools_file_pick', this._rcFilePickHandler); } catch (e0) {} }
         this._rcFilePickHandler = function (e) {
           try { $falcon.off('tools_file_pick', self._rcFilePickHandler); } catch (e1) {}
           self._rcFilePickHandler = null;
+          var ed = (e && e.data && typeof e.data === 'object') ? e.data : {};
+          if (ed.pickNonce !== self._rcPickNonce) return;
           var p = '';
-          if (e && typeof e.data === 'string') p = e.data;
-          else if (e && e.data && typeof e.data === 'object') p = e.data.path || e.data.file || '';
+          if (typeof e.data === 'string') p = e.data;
+          else p = ed.path || ed.file || '';
           if (p) self.rcAddPickedFile(p);
         };
         $falcon.on('tools_file_pick', this._rcFilePickHandler);
-        $falcon.navTo('tools_files', { from: 'apps_rccws' });
+        $falcon.navTo('tools_files', { from: 'apps_rccws', pickNonce: pickNonce, pickT: pickT });
       } catch (e) { this.rcToast('打不开文件管理器'); }
     },
     rcAddPickedFile: function (path) {
@@ -2842,6 +2853,8 @@ export default {
    紧凑钮压边距 + FAB 上边距收紧 + spacer 可缩，竖屏 960 高度保 FAB 可见 */
 .rail-item-tight { margin-bottom: 4px; }
 .rail-fab-tight { margin-top: 6px; }
+/* v2.0.54：无 wrap 的裸 rail-item 补 wrap 同款 10px 下边距，四钮间距一致 */
+.rail-item-gap { margin-bottom: 10px; }
 /* 左下角发送/停止按钮（chaty 同款纸飞机） */
 .rail-fab { width: 50px; height: 50px; border-radius: 25px; justify-content: center; align-items: center; background-color: #d97757; margin-top: 10px; }
 /* 传钮二级菜单（v2.0.53）：浮在导航栏右侧，点遮罩或选项即关；Weex 后声明元素在上 */
