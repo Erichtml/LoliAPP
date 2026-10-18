@@ -777,7 +777,7 @@ export default {
       markDesktopActivity(this, type);
       var routes = { 
         'files': 'tools_files', 'qq': 'apps_qqbot', 'claude': 'apps_chats', 'chaty': 'apps_chaty', 
-        'music': 'apps_music', 'bilibili': 'apps_bilis', 'shop': 'apps_shop', 'camera': 'tools_camera', 
+        'music': 'apps_music', 'bilibili': 'apps_bilis', 'douyin': 'apps_douyins', 'shop': 'apps_shop', 'camera': 'tools_camera', 
         'comic': 'apps_comic', 'browser': 'apps_webui', 'assis': 'apps_assis', 'wyyyy': 'apps_wyyyy',
         'gallery': 'tools_gallery', 'settings': 'tools_settings',
         'tools': 'apps_tools', 'shell': 'tools_shell', 'onion': 'apps_onion',

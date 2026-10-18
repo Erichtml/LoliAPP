@@ -1,9 +1,9 @@
 <template>
   <div class="camera-container">
     <hole class="camera-hole"></hole>
-    
+
     <div v-if="showFlash" class="flash-overlay"></div>
-    
+
     <div class="controls-area">
       <div :class="['btn-record-wrapper', isCapturing ? 'btn-disabled' : '']" @click="toggleRecording">
         <div :class="['btn-record-outer', { 'btn-recording': isRecording, 'btn-record-outer-disabled': isCapturing }]">
@@ -35,7 +35,7 @@ const MIN_SPACE_MB = 50;
 const MIN_VIDEO_SPACE_MB = 200;
 
 const PREVIEW_WIDTH = 640;
-const PREVIEW_HEIGHT = 360; 
+const PREVIEW_HEIGHT = 360;
 const CAPTURE_WIDTH = 1920;
 const CAPTURE_HEIGHT = 1080;
 const CAPTURE_ROTATION_FILTERS = [
@@ -76,7 +76,7 @@ export default {
       physH: 936,
     };
   },
-  
+
   created() {
     try { this.modal = weex.requireModule('modal'); } catch(e) {}
   },
@@ -138,7 +138,7 @@ export default {
         finalH = 472;  // 对应 videoWidth
       } else {
         // 兼容你之前的普通 280x936 屏幕
-        finalW = realW; 
+        finalW = realW;
         finalH = Math.round(realW * (PREVIEW_ROTATED_HEIGHT / PREVIEW_ROTATED_WIDTH));
         offsetX = 0;
         offsetY = Math.round((realH - finalH) / 2);
@@ -209,14 +209,14 @@ export default {
       try {
       await this.applyCropForDevice(PREVIEW_DEVICE);
       if (!this.cameraCurrent(generation)) return;
-      
+
       const renderRect = this.getRenderRectangleParam();
       const rotation = this.getRotationParam();
-      
+
       // 增加日志输出，方便在 /userdata/applog/gst_preview.log 查看最终生成的坐标
       const previewCaps = `video/x-raw,width=${PREVIEW_ROTATED_WIDTH},height=${PREVIEW_ROTATED_HEIGHT},pixel-aspect-ratio=1/1`;
       const cmd = `env LOLI_CAMERA_OWNER=${ownerToken} gst-launch-1.0 v4l2src device=${PREVIEW_DEVICE} ! video/x-raw,width=${PREVIEW_WIDTH},height=${PREVIEW_HEIGHT},framerate=30/1,pixel-aspect-ratio=1/1 ! ${rotation} ! videoscale ! ${previewCaps} ! kmssink plane-id=75 sync=false driver-name=rockchip force-aspect-ratio=true ${renderRect} > /userdata/applog/gst_preview.log 2>&1 & echo $!`;
-      
+
         const result = await this.execCmd(cmd);
         const pid = String(result).trim();
         if (this.validCameraPid(pid)) {
@@ -341,10 +341,10 @@ export default {
       this.isCapturing = true;
       this.isAnimating = true;
       this.showFlash = true;
-      
+
       setTimeout(() => { this.isAnimating = false; }, 200);
       setTimeout(() => { this.showFlash = false; }, 100);
-      
+
       try {
         await this.ensureDirectory(STORAGE_PATH_UP);
         if (!(await this.checkStorage())) return;
@@ -354,17 +354,17 @@ export default {
         const { date, time, ms } = this.getTimestampParts();
         const fileName = `IMG_${date}_${time}_${ms}_1_${this.deviceId}.JPG`;
         const outputPath = `${STORAGE_PATH_UP}/${fileName}`;
-        
+
         // 1. 拍照采集原始 1920x1080 UYVY 横向裸流 (保持不变)
         const cmdCapture = `v4l2-ctl -d ${CAMERA_DEVICE} --silent --set-fmt-video=width=${CAPTURE_WIDTH},height=${CAPTURE_HEIGHT},pixelformat=UYVY --stream-skip=1 --stream-mmap=1 --stream-poll --stream-count=1 --stream-to=/tmp/gc.yuv`;
-        
+
         await this.execCmd(cmdCapture);
         if (!this.cameraCurrent(generation)) return;
-        
+
         const cmdConvert = `ffmpeg -y -f rawvideo -video_size ${CAPTURE_WIDTH}x${CAPTURE_HEIGHT} -pixel_format uyvy422 -i /tmp/gc.yuv -vf "${this.getCaptureRotationFilter()}" -frames:v 1 -q:v 2 "${outputPath}"`;
-        
+
         await this.execCmd(cmdConvert);
-        this.showInfo(`照片已保存`);  
+        this.showInfo(`照片已保存`);
       } catch (e) {
         this.showError('拍照失败');
       } finally {
@@ -375,8 +375,27 @@ export default {
     // --- 以下辅助方法保持不变 ---
     async execCmd(cmd) {
       if (!this.bridgeReady || !this.shell || !this.shell.exec) throw new Error('Shell not ready');
-      const res = this.shell.exec(cmd);
-      return this.normalizeOutput(res && typeof res.then === 'function' ? await res : res);
+      // The host can reap children before pclose(), leaving native code=-1 even
+      // after a successful command. Capture the command status inside its shell.
+      this._cameraShellSequence = (this._cameraShellSequence || 0) + 1;
+      const marker = '__LOLI_CAMERA_EXIT_' + this._cameraShellSequence + '__';
+      const wrapped = '(\n' + cmd + '\n)\nloli_camera_status=$?\nprintf \'\\n' + marker + '%d\\n\' "$loli_camera_status"';
+      const res = this.shell.exec(wrapped);
+      const result = res && typeof res.then === 'function' ? await res : res;
+      const output = this.normalizeOutput(result);
+      const trailer = new RegExp('\\n' + marker + '([0-9]{1,3})\\r?\\n?$').exec(output);
+      const nativeCode = result && typeof result === 'object' ? result.code : undefined;
+      if (trailer) {
+        const status = Number(trailer[1]);
+        if (status !== 0 || (typeof nativeCode === 'number' && nativeCode > 0)) {
+          throw new Error('Shell command failed (exit ' + (status || nativeCode) + ')');
+        }
+        return output.slice(0, trailer.index);
+      }
+      if (typeof nativeCode === 'number' && nativeCode !== 0) {
+        throw new Error('Shell command failed (exit ' + nativeCode + ')');
+      }
+      return output;
     },
     normalizeOutput(res) {
       if (res == null) return '';
@@ -494,7 +513,7 @@ export default {
   top: 0;
   width: 100%;
   height: 100%;
-  background-color: transparent; 
+  background-color: transparent;
 }
 
 .flash-overlay {

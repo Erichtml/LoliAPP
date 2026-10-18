@@ -121,12 +121,16 @@ export default {
         $falcon.navTo('tools_files', { from: 'index' });;
       } else if (s === '1996') {
         $falcon.navTo('tools_video', { from: 'index' });; 
+      } else if (s === '1993') {
+        $falcon.navTo('tools_camera', { from: 'index' });
       } else if (s === '19950000') {
         $falcon.navTo('apps_webui', { from: 'index' });;
       } else if (s === '1994') {
         $falcon.navTo('tools_keyboard', { from: 'index' });;
       } else if (s === '1980') {
         $falcon.navTo('apps_bilis', { from: 'index' });;
+      } else if (s === '1982') {
+        $falcon.navTo('apps_douyins', { from: 'index' });;
       } else if (s === '1981') {
         $falcon.navTo('apps_qqbot', { from: 'index' });;
       } else if (s === '198315149998') {
