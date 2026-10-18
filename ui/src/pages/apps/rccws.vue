@@ -33,16 +33,9 @@
       <div class="rail-item rail-item-tight" v-if="!kxViewActive" @click="onPickRcAttach">
         <text class="rail-txt">传</text>
       </div>
-      <!-- 二级菜单（传钮弹出）：两选项选完自动关 -->
-      <div v-if="rcAttachMenuOpen" class="attach-menu-mask" @click="rcAttachMenuOpen = false"></div>
-      <div v-if="rcAttachMenuOpen" class="attach-menu">
-        <div class="attach-menu-item" @click="onPickRcImage">
-          <text class="attach-menu-txt">图片</text>
-        </div>
-        <div class="attach-menu-item" @click="onPickRcFile">
-          <text class="attach-menu-txt">文件</text>
-        </div>
-      </div>
+      <!-- 二级菜单 v2.0.56 移至模板根末尾（chaty modal-overlay / msg-menu-layer 同款）：
+           原先声明在 nav-rail 内，菜单 absolute 弹出到 rail 右侧被后声明的 chat-wrap
+           整层盖住 + 超出 rail 宽度被裁剪，真机永远显示不出来 -->
       <div class="rail-spacer"></div>
       <!-- 发送/停止：左下角，chaty 同款纸飞机图标；卡西视图忙时换省略号 -->
       <div class="rail-fab rail-fab-tight" :class="fabIsStop ? 'rail-fab-stop' : ''" @click="onFabClick">
@@ -509,6 +502,19 @@
         </div>
       </div>
     </div>
+
+    <!-- ===== 传钮二级菜单（v2.0.56 从 nav-rail 内移到根末尾）：全屏遮罩 + 盒子
+         挂遮罩内 absolute，声明序压过 chat-wrap/msg-menu-layer 之前的一切兄弟 ===== -->
+    <div v-if="rcAttachMenuOpen" class="attach-menu-mask" @click="rcAttachMenuOpen = false">
+      <div class="attach-menu">
+        <div class="attach-menu-item" @click="onPickRcImage">
+          <text class="attach-menu-txt">图片</text>
+        </div>
+        <div class="attach-menu-item" @click="onPickRcFile">
+          <text class="attach-menu-txt">文件</text>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -799,6 +805,7 @@ export default {
     // ===== 卡西视图 =====
     toggleKxView: function () {
       this.kxViewActive = !this.kxViewActive;
+      this.rcAttachMenuOpen = false; // v2.0.56 菜单是全屏遮罩，切换前必须收
       if (this.kxViewActive) {
         this.sessionListOpen = false;
         this.kxMarkRead(); // 看到了：角标清零 + 水位抬到当前
@@ -1140,7 +1147,7 @@ export default {
     },
 
     // ===== 顶栏/设置 =====
-    toggleSettings: function () { this.showSettings = !this.showSettings; },
+    toggleSettings: function () { this.rcAttachMenuOpen = false; this.showSettings = !this.showSettings; },
     // UI 设置：消息区左右边距（键盘输入数字，夹紧 16–120）
     editMsgPad: function () {
       var self = this;
@@ -1162,6 +1169,7 @@ export default {
     toggleSessionList: function () {
       // 会话抽屉属于 CC 视图：打开即切回
       this.kxViewActive = false;
+      this.rcAttachMenuOpen = false; // v2.0.56 菜单是全屏遮罩，切换前必须收
       this.sessionListOpen = !this.sessionListOpen;
       // 抽屉打开立即静默拉一次（周期轮询已随连接常驻，见 onRccwsConnected）——
       // 其它客户端的会话帧不会发到本连接，运行中/未读/备注只能靠 sessions.list 同步
@@ -2858,8 +2866,10 @@ export default {
 /* 左下角发送/停止按钮（chaty 同款纸飞机） */
 .rail-fab { width: 50px; height: 50px; border-radius: 25px; justify-content: center; align-items: center; background-color: #d97757; margin-top: 10px; }
 /* 传钮二级菜单（v2.0.53）：浮在导航栏右侧，点遮罩或选项即关；Weex 后声明元素在上 */
-.attach-menu-mask { position: fixed; left: 0; top: 0; right: 0; bottom: 0; }
-.attach-menu { position: absolute; left: 68px; bottom: 120px; width: 96px; background-color: #262524; border-radius: 10px; padding: 6px 0; }
+/* v2.0.56：mask 全屏 absolute+z-index（msg-menu-layer 同款，模板根末尾声明），
+   盒子挂 mask 内 absolute——原 fixed/脱离 rail 的写法在真机被 chat-wrap 盖死 */
+.attach-menu-mask { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 999; background-color: rgba(6, 7, 10, 0.14); }
+.attach-menu { position: absolute; left: 68px; bottom: 120px; width: 96px; background-color: #262524; border-radius: 10px; padding: 6px 0; border-width: 1px; border-color: rgba(255, 255, 255, 0.08); }
 .attach-menu-item { padding: 10px 16px; }
 .attach-menu-item:active { background-color: #383530; }
 .attach-menu-txt { color: #f0eee8; font-size: 13px; }

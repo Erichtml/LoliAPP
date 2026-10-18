@@ -1444,18 +1444,8 @@ export default {
       this.cropB = Math.round(B);
     },
 
-    onEditTouchStart(event) {
-      if (this.editMode !== 'crop' || this.editBusy) return;
-      this.pvPoolUpdate(event);
-      const pts = this.pvPoolPoints();
-      if (pts.length !== 1) {
-        this._cropDrag = null;
-        return;
-      }
-      // pageX/pageY 是页面坐标，舞台夹在左右轨之间（左轨宽 ED_RAIL_W、顶贴 0）
-      // —— 换算到舞台系再做命中
-      const px = pts[0].x - ED_RAIL_W;
-      const py = pts[0].y;
+    // 命中测试：入参已是舞台系坐标
+    cropHitTest(px, py) {
       const corners = [
         { k: 'tl', x: this.cropL, y: this.cropT },
         { k: 'tr', x: this.cropR, y: this.cropT },
@@ -1478,12 +1468,38 @@ export default {
         && py >= this.cropT && py <= this.cropB) {
         mode = 'move';
       }
+      return mode;
+    },
+
+    onEditTouchStart(event) {
+      if (this.editMode !== 'crop' || this.editBusy) return;
+      this.pvPoolUpdate(event);
+      const pts = this.pvPoolPoints();
+      if (pts.length !== 1) {
+        this._cropDrag = null;
+        return;
+      }
+      // Weex pageX/Y 坐标系与渲染布局存在不确定性（v2.0.50 相对布局能用、v2.0.51 绝对布局失效）
+      // —— 做两套候选帧自校准：原始坐标 & 舞台系（减去左轨宽），哪套命中裁剪框就用哪套。
+      const frames = [
+        { offX: 0, offY: 0 },
+        { offX: ED_RAIL_W, offY: 0 },
+      ];
+      let mode = null;
+      let frame = null;
+      for (let i = 0; i < frames.length; i++) {
+        const f = frames[i];
+        const m = this.cropHitTest(pts[0].x - f.offX, pts[0].y - f.offY);
+        if (m) { mode = m; frame = f; break; }
+      }
       if (!mode) {
         this._cropDrag = null;
         return;
       }
       this._cropDrag = {
         mode,
+        offX: frame.offX,
+        offY: frame.offY,
         sx: pts[0].x,
         sy: pts[0].y,
         orig: { l: this.cropL, t: this.cropT, r: this.cropR, b: this.cropB },
@@ -1511,7 +1527,7 @@ export default {
         this.cropB = Math.round(t + h);
         return;
       }
-      this.dragCropCorner(this._cropDrag.mode, pts[0].x - ED_RAIL_W, pts[0].y);
+      this.dragCropCorner(this._cropDrag.mode, pts[0].x - this._cropDrag.offX, pts[0].y - this._cropDrag.offY);
     },
 
     onEditTouchEnd(event) {

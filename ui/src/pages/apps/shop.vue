@@ -2,10 +2,6 @@
   <div class="app">
     <!-- 主内容区 -->
     <div class="main">
-      <div class="shop-notice">
-        <text class="shop-notice-text">软件来源于第三方，与计算器及其开发者无关，如需反馈请自行联系作者。闭源软件无法审核安全性，本应用不承担任何责任。</text>
-      </div>
-
       <!-- ========== 精选页 ========== -->
       <scroller v-if="tab === 'featured'" class="scroll">
         <div v-if="isLoadingShops" class="empty">
@@ -1297,22 +1293,6 @@ export default {
   flex: 1;
   background-color: transparent;
   position: relative;
-}
-
-.shop-notice {
-  margin: 0 6px 10px;
-  padding: 10px 14px;
-  border-radius: 14px;
-  background-color: rgba(255, 196, 0, 0.12);
-  border-width: 1px;
-  border-color: rgba(255, 196, 0, 0.28);
-  opacity: 0.6;
-}
-
-.shop-notice-text {
-  color: #ffd76a;
-  font-size: 13px;
-  line-height: 18px;
 }
 
 .scroll {

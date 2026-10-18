@@ -155,25 +155,29 @@ class App extends $falcon.App {
         else ensureKeyboardHttpResultService(bridgeModule)
       }
     } catch (err) {}
-    // 双键截屏守护（v2.0.17；v2.0.18 独立 try + 启动步骤标记）：延迟 3s 拉起避开
-    // 启动高峰；setsid 脱离应用进程，之后应用退出/重装守护都在跑。设置-开发者
-    // 选项「双键截屏」可关（默认开）。2026-10-10 真机教训：原先嵌在键盘服务同一
-    // 个 try 里，上游一炸本块整个静默消失（14:10 冷启动后脚本未被重写）——独立化。
+    // 双键截屏守护（v2.0.17；v2.0.18 独立 try + 启动步骤标记；v2.0.54 默认关语义对齐）：
+    // 延迟 3s 拉起避开启动高峰；setsid 脱离应用进程，之后应用退出/重装守护都在跑。
+    // 设置-开发者选项「双键截屏」（默认关，v2.0.33 起）。2026-10-10 真机教训：原先嵌在
+    // 键盘服务同一个 try 里，上游一炸本块整个静默消失（14:10 冷启动后脚本未被重写）——独立化。
     try {
       let dkBm = null
       try { dkBm = require('bridge') } catch (err) {}
+      // v2.0.54 对齐 desktop.vue 语义：显式 dualkeyShot===true 才启动（x7p 事故定案——
+      // undefined/缺键也启动的 onLaunch 分支在 dualkeyShot 未落盘前会拉起守护，且
+      // 老脚本写死 event2 在 x7p 上=led_control=扫描压感触头，--grab 独占后扫描失效）。
+      // 真机 Dbase 未就绪/未迁移时同样保守视为关，ensureDualkeyDaemon 稍后兜底。
       const dkLaunch = () => {
         try {
           const actualBm = (dkBm && (dkBm.default || dkBm)) || null
-          let off = false
+          let on = false
           try {
             const ds = actualBm && (actualBm.Datas || dkBm.Datas)
             const cfg = ds && typeof ds.read === 'function' ? ds.read('sys_adaptation_configs') : null
-            off = !!(cfg && typeof cfg === 'object' && cfg.dualkeyShot === false)
+            on = !!(cfg && typeof cfg === 'object' && cfg.dualkeyShot === true)
           } catch (cfgErr) {}
           const dkShell = actualBm && (actualBm.Shell || dkBm.Shell)
-          if (off) dualkeyStop(dkShell)
-          else dualkeyStart(dkShell)
+          if (on) dualkeyStart(dkShell)
+          else dualkeyStop(dkShell)
         } catch (dkErr) {}
       }
       if (typeof setTimeout === 'function') setTimeout(dkLaunch, 3000)

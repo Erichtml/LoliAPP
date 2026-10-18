@@ -45,7 +45,7 @@
             <div class="h-app-item" @click="openApp('gallery')"><image class="app-icon" :src="require('./src/res/desktop/xc1.png')" /><text class="app-label">相册</text></div>
             <div class="h-app-item" @click="openApp('files')"><image class="app-icon" :src="require('./src/res/desktop/files1.png')" /><text class="app-label">文件管理</text></div>
             <div class="h-app-item" @click="openApp('settings')"><image class="app-icon" :src="require('./src/res/desktop/settings1.png')"/><text class="app-label">软件设置</text></div>
-            <div v-if="loliMediaInstalled" class="h-app-item" @click="openApp('lolimedia')"><image class="app-icon" :src="require('./src/res/desktop/bili5.png')" /><text class="app-label">LoliMedio</text></div>
+            <div v-if="loliMediaInstalled" class="h-app-item" @click="openApp('lolimedia')"><image class="app-icon" :src="require('./src/res/desktop/bili5.png')" /><div v-if="hasStoreUpdate('lolimedia')" class="app-badge"></div><text class="app-label">LoliMedio</text></div>
           </div>
         </scroller>
       </div>
@@ -466,7 +466,7 @@ import {
   readDesktopActivity,
   writeDesktopRuntimeStatus
 } from '../../res/activity-status.js';
-import { APP_VERSION2_URL, AUTH_GET_URL, AUTH_LOGIN_URL, createAppDownloadUrl, openKeyboard, pushDesktopNotification } from '../../res/base.js';
+import { APP_VERSION2_URL, AUTH_GET_URL, AUTH_LOGIN_URL, createAppDownloadUrl, openKeyboard, pushDesktopNotification, SHOP_LIST_URL } from '../../res/base.js';
 import { nowVersion, isCvi } from '../../res/version.js';
 import { dualkeyStart, dualkeyStop } from '../../res/dualkey.js';
 import { TT_DB_KEY, ttNormalize, ttDesktopText } from '../../res/timetable.js';
@@ -496,6 +496,8 @@ export default {
       desktopImageBgPath: '',
       enableShell: false,
       loliMediaInstalled: false,
+      // 商店应用更新表：{appid: {id,name,version,devVersion,url}}——桌面图标红点数据源
+      storeUpdateMap: {},
       enableFoods: false,
       // ★ 常驻 Chaty 引擎持有者：退出桌面页不停引擎（原生 Stop 只置 enabled=false
       //   但引擎线程仍活着，重进 Start 会 join 死锁 -> 系统死机），保持常驻
@@ -879,6 +881,8 @@ export default {
       // 不另起定时器（Shell cat 有进程开销，音乐控制的延迟容忍也远高于键盘）
       this._mcPollCount = (this._mcPollCount || 0) + 1;
       if (this._mcPollCount % 3 === 0) this.pollMcPending();
+      // v2.0.56 剪贴板兜底通道：错开 mc 一拍（%3===1），Shell cat 不叠峰
+      if (this._mcPollCount % 3 === 1) this.pollClipPending();
       // 心跳（10s 节流）：调用方据此判断本应用桌面页是否后台存活
       var now = Date.now();
       if (now - this.floatingKbLastHeartbeatAt > 10000) {
@@ -895,7 +899,9 @@ export default {
               staticBase: 'http://127.0.0.1:18080',
               stateKey: 'desktop_player_state', queueKey: 'desktop_play_queue',
               songKey: 'system_current_song', pendingKey: 'mc_ext_pending',
-              heartbeatKey: 'mc_ext_heartbeat', ts: now
+              heartbeatKey: 'mc_ext_heartbeat', ts: now,
+              // v2.0.56 剪贴板 API 自描述（同服务进程的另一端点）
+              clip: { http: 'http://127.0.0.1:18090/clip', db: 'tools_clipboard_history', pendingKey: 'clip_ext_pending' }
             });
           } catch (em1) {}
         }
@@ -1152,6 +1158,11 @@ export default {
         this.showMultitask();
         return;
       }
+      if (path === '/clip') {
+        // ★ v2.0.56 跨应用剪贴板 API：与 /mc 同语义（命令即答即回）
+        this.handleClipHttp(evt, q);
+        return;
+      }
       if (path !== '/kb') {
         this.kbHttpRespond(evt.id, 404, { error: 'not_found' });
         return;
@@ -1367,6 +1378,139 @@ export default {
       }
       try { dbase.write('mc_ext_pending', {}); } catch (e9) {}
     },
+
+    // ---- 跨应用剪贴板 API（v2.0.56）：18090 动态服务的 /clip 端点 ----
+    // 与 /mc 同语义（命令即答即回，不挂起）。剪贴板实体=键盘页的
+    // tools_clipboard_history（字符串数组，新→旧；键盘「粘贴」取第一条）。
+    // 读：op=read 返回整表快照；写：op=write 按键盘 addToClipboardHistory
+    // 同款语义去重置顶（上限 50=键盘 clipMaxHistory）。键盘页每次 onShow
+    // 重读该键，外部写入在下一次打开键盘时即可粘贴。
+    // 载荷三形态与 /mc 一致：?data=<urlencoded JSON> / POST body JSON /
+    // ?op=write&text=… 简写。
+    handleClipHttp(evt, q) {
+      var payload = null;
+      var raw = '';
+      if (typeof q.data === 'string' && q.data) raw = q.data;
+      else if (typeof evt.body === 'string' && evt.body) raw = evt.body;
+      if (raw) {
+        try { payload = JSON.parse(raw); } catch (e1) { payload = null; }
+        if (!payload || typeof payload !== 'object') {
+          this.kbHttpRespond(evt.id, 400, { ok: 0, error: 'bad_json' });
+          return;
+        }
+      } else {
+        payload = { op: (typeof q.op === 'string' && q.op) ? q.op : 'read' };
+        if (typeof q.text === 'string') payload.text = q.text;
+      }
+      var op = String(payload.op || 'read');
+      if (op === 'read') {
+        this.kbHttpRespond(evt.id, 200, {
+          ok: 1, v: this.appVersion,
+          list: this.clipReadHistory(), ts: Date.now()
+        });
+        return;
+      }
+      if (op === 'write') {
+        var text = typeof payload.text === 'string' ? payload.text : '';
+        if (!text) {
+          this.kbHttpRespond(evt.id, 400, { ok: 0, error: 'no_text' });
+          return;
+        }
+        var next = this.clipMergeHistory(this.clipReadHistory(), text);
+        this.clipWriteHistory(next);
+        this.kbHttpRespond(evt.id, 200, { ok: 1, len: next.length });
+        return;
+      }
+      this.kbHttpRespond(evt.id, 400, { ok: 0, error: 'unknown_op', op: op });
+    },
+    clipReadHistory() {
+      try {
+        var arr = this.$Dbase && typeof this.$Dbase.read === 'function'
+          ? this.$Dbase.read('tools_clipboard_history') : null;
+        if (Array.isArray(arr)) return this.clipFilterStrings(arr);
+      } catch (e1) {}
+      // Shell printf 直写文件 Datas 读缓存看不到——cat 直读兜底（与 pollMcPending 同款）
+      var v = this.clipShellReadJson('/userdisk/loli/datas/tools_clipboard_history.db');
+      return (v && Array.isArray(v)) ? this.clipFilterStrings(v) : [];
+    },
+    clipFilterStrings(arr) {
+      var out = [];
+      for (var i = 0; i < arr.length; i++) {
+        if (typeof arr[i] === 'string') out.push(arr[i]);
+      }
+      return out;
+    },
+    clipMergeHistory(list, text) {
+      // 键盘 addToClipboardHistory 同款：已有同文先移除再置顶，超 50 截断
+      var next = this.clipFilterStrings(list || []);
+      var idx = next.indexOf(text);
+      if (idx >= 0) next.splice(idx, 1);
+      next.unshift(text);
+      if (next.length > 50) next = next.slice(0, 50);
+      return next;
+    },
+    clipWriteHistory(next) {
+      // 首选 Dbase：与键盘页同一读写面（缓存一致）；Datas 不可用才 printf
+      // 直写文件保底（键盘页 Datas.read 读不到该形态，仅保文件态最新）
+      var wrote = false;
+      try {
+        if (this.$Dbase && typeof this.$Dbase.write === 'function') {
+          this.$Dbase.write('tools_clipboard_history', next);
+          wrote = true;
+        }
+      } catch (e1) {}
+      if (wrote) return;
+      try {
+        var sh = this.Shell;
+        if (typeof sh === 'function') { try { sh = new sh(); } catch (e2) { sh = null; } }
+        if (sh && typeof sh.exec === 'function') {
+          var safe = JSON.stringify(next).replace(/'/g, "'\\''");
+          sh.exec("printf '%s' '" + safe + "' > /userdisk/loli/datas/tools_clipboard_history.db");
+        }
+      } catch (e3) {}
+    },
+    clipShellReadJson(path) {
+      try {
+        var sh = this.Shell;
+        if (typeof sh === 'function') { try { sh = new sh(); } catch (e0) { sh = null; } }
+        if (sh && typeof sh.exec === 'function') {
+          var out = sh.exec('cat "' + path + '" 2>/dev/null');
+          var txt = out && typeof out === 'object' ? (out.output !== undefined ? out.output : out.data) : out;
+          txt = txt ? String(txt).trim() : '';
+          // 括号开头才算 JSON（charCode 比较，防字面花括号晃倒配平类工具）
+          var c0 = txt ? txt.charCodeAt(0) : 0;
+          if (c0 === 0x5b || c0 === 0x7b) {
+            try { return JSON.parse(txt); } catch (e1) {}
+          }
+        }
+      } catch (e2) {}
+      return null;
+    },
+
+    // ---- 剪贴板文件兜底通道（v2.0.56）：18090 不可用时的写入路径 ----
+    // 与 mc_ext_pending 同构：调用方（任意 app，需 Shell）printf
+    // {op:'write',text,ts} 直写 clip_ext_pending.db，本页轮询吸收——必须
+    // 经本页 dbase.write 回写 tools_clipboard_history 才能被键盘页的 Datas
+    // 读缓存看到（直写历史文件键盘读不到）。ts 去重 + 30s 过期同款；
+    // 读侧无兜底需求（历史文件本来就在，调用方可 1808x /@file/ 或 cat 直读）。
+    pollClipPending() {
+      var dbase = this.$Dbase;
+      if (!dbase || typeof dbase.read !== 'function') return;
+      var req = null;
+      try { req = dbase.read('clip_ext_pending'); } catch (e1) {}
+      if (!req || typeof req !== 'object' || !req.ts) {
+        req = this.clipShellReadJson('/userdisk/loli/datas/clip_ext_pending.db');
+      }
+      if (!req || typeof req !== 'object' || !req.ts) return;
+      if (req.ts <= (this._clipLastTs || 0)) return;
+      this._clipLastTs = req.ts;
+      // 过期请求（30s 前）不响应——应用不在时积压的，调用方早已超时
+      if (Date.now() - req.ts > 30000) return;
+      if (req.op === 'write' && typeof req.text === 'string' && req.text) {
+        this.clipWriteHistory(this.clipMergeHistory(this.clipReadHistory(), req.text));
+      }
+      try { dbase.write('clip_ext_pending', {}); } catch (e2) {}
+    },
     getIslandIcon(data) {
       if (!data) return require('./src/res/desktop/settings1.png');
       var avatarUrl = typeof data.avatarUrl === 'string' ? data.avatarUrl.trim() : '';
@@ -1402,6 +1546,7 @@ export default {
       this.loadEnableShell();
       this.ensureShopInstallListener();
       this.detectLoliMedia();
+      this.checkStoreUpdates();
       // ★ 回到桌面自动同步登录态并验证（cookie 过期会自动刷新）
       this.syncLoginState();
       this.verifyLogin();
@@ -1754,6 +1899,141 @@ export default {
       };
       step();
     },
+    // ===== 商店应用更新检查（桌面红点）=====
+    // 桌面图标类型 → 本地应用 appid（ store 安装的应用才有商店更新可言）
+    storeUpdateAppId: function (type) {
+      var map = { lolimedia: '8001687764241349' };
+      return map[type] || '';
+    },
+    hasStoreUpdate: function (type) {
+      var id = this.storeUpdateAppId(type);
+      return !!(id && this.storeUpdateMap[id]);
+    },
+    storeUpdateIgnoreMap: function () {
+      try {
+        var v = this.$Dbase && this.$Dbase.read ? this.$Dbase.read('desktop_upd_ignore') : null;
+        return (v && typeof v === 'object' && !Array.isArray(v)) ? v : {};
+      } catch (e) { return {}; }
+    },
+    saveStoreUpdateIgnore: function (id, version) {
+      try {
+        var m = this.storeUpdateIgnoreMap();
+        m[String(id)] = String(version);
+        if (this.$Dbase && this.$Dbase.write) this.$Dbase.write('desktop_upd_ignore', m);
+      } catch (e) {}
+    },
+    checkStoreUpdates: function () {
+      var self = this;
+      if (this._storeUpdateBusy) return;
+      if (!this.$Fetch || !this.$Fetch.fetch) return; // 网络模块未就绪，下轮 onShow 再试
+      this._storeUpdateBusy = true;
+      this.$Fetch.fetch(SHOP_LIST_URL, { method: 'GET', timeout: 6000 })
+        .then(function (res) {
+          var raw = '';
+          if (res && (res.ok || res.body || res.data)) {
+            raw = res.body || res.data || '';
+            if (!raw && typeof res.text === 'function') { try { raw = res.text(); } catch (e) {} }
+          }
+          if (!raw) throw new Error('empty');
+          var json = null;
+          try { json = JSON.parse(raw); } catch (e) { json = null; }
+          if (!Array.isArray(json)) throw new Error('bad');
+          var ignore = self.storeUpdateIgnoreMap();
+          var installed = readLocalApps(self) || [];
+          var map = {};
+          for (var i = 0; i < installed.length; i++) {
+            var dev = installed[i] || {};
+            var id = String(dev.appid || dev.appId || dev.id || '').trim();
+            if (!id) continue;
+            var shop = null;
+            for (var j = 0; j < json.length; j++) {
+              var cand = json[j] || {};
+              var cid = String(cand.appid || cand.appId || cand.id || '').trim();
+              if (cid === id) { shop = cand; break; }
+            }
+            if (!shop) continue;
+            var shopV = String(shop.version || '').trim();
+            var devV = String(dev.version || '').trim();
+            if (!shopV || !devV) continue;
+            if (!self.isNewerVersion(shopV, devV)) continue;
+            if (String(ignore[id] || '') === shopV) continue; // 用户已选择忽略这一版
+            var chs = Array.isArray(shop.urls) ? shop.urls : [];
+            var url = '';
+            for (var c = 0; c < chs.length; c++) {
+              var u = String((chs[c] && (chs[c].url || chs[c].href || chs[c].link)) || '').trim();
+              if (u) { url = u; break; }
+            }
+            if (!url) continue;
+            map[id] = { id: id, name: String(shop.name || dev.name || '应用').trim() || '应用', version: shopV, devVersion: devV, url: url };
+          }
+          self.storeUpdateMap = map;
+        })
+        .catch(function () { /* 网络失败静默：不打断桌面，下次 onShow 再试 */ })
+        .then(function () { self._storeUpdateBusy = false; });
+    },
+    askStoreUpdate: function (upd) {
+      var self = this;
+      if (!this._desktopModal) {
+        try { this._desktopModal = weex.requireModule('modal'); } catch (e) { this._desktopModal = null; }
+      }
+      var msg = upd.name + ' 有新版本 ' + upd.version + '（当前 ' + upd.devVersion + '），是否立即更新？';
+      if (this._desktopModal && this._desktopModal.confirm) {
+        this._desktopModal.confirm({
+          message: msg,
+          okTitle: '立即更新',
+          cancelTitle: '忽略此版本',
+        }, function (ok) {
+          if (ok) self.runStoreUpdate(upd);
+          else {
+            self.saveStoreUpdateIgnore(upd.id, upd.version);
+            var m = {};
+            for (var k in self.storeUpdateMap) m[k] = self.storeUpdateMap[k];
+            delete m[upd.id];
+            self.storeUpdateMap = m;
+            if (typeof $falcon !== 'undefined') $falcon.toast('已忽略 ' + upd.name + ' ' + upd.version);
+          }
+        });
+      } else {
+        // modal 不可用时保守直接更新（不替用户做决定忽略）
+        self.runStoreUpdate(upd);
+      }
+    },
+    // 下载并安装商店应用更新：curl 落盘 → miniapp_cli install（与商店页同链路，宿主不重启）
+    runStoreUpdate: function (upd) {
+      if (!this.Shell || !this.Shell.exec) {
+        if (typeof $falcon !== 'undefined') $falcon.toast('Shell 不可用，请从应用商店更新');
+        return;
+      }
+      if (this._storeUpdateDlBusy) return;
+      this._storeUpdateDlBusy = true;
+      var self = this;
+      var fileName = 'upd_' + upd.id + '_' + upd.version + '.amr';
+      var savedPath = '/userdisk/Favorite/' + fileName;
+      if (typeof $falcon !== 'undefined') $falcon.toast('开始下载 ' + upd.name + ' ' + upd.version + '…');
+      try { this.Shell.exec('rm -f "' + savedPath + '"'); } catch (e) {}
+      var cmd = 'curl -k -L --connect-timeout 8 -m 580 "' + this.escapeShellDoubleQuoted(upd.url) + '" -o "' + savedPath + '" && echo DL_OK || echo DL_FAIL';
+      this.Shell.execAsync(cmd).then(function (r) {
+        var out = (typeof r === 'object' ? (r.output || r.stdout || '') : r) || '';
+        if (String(out).indexOf('DL_OK') === -1) {
+          self._storeUpdateDlBusy = false;
+          try { self.Shell.exec('rm -f "' + savedPath + '"'); } catch (e) {}
+          if (typeof $falcon !== 'undefined') $falcon.toast('下载失败，请检查网络');
+          return;
+        }
+        if (typeof $falcon !== 'undefined') $falcon.toast('下载完成，正在安装…');
+        setTimeout(function () {
+          try {
+            self.Shell.exec('sh -c \'miniapp_cli install "' + self.escapeShellDoubleQuoted(savedPath) + '" && rm -f "' + self.escapeShellDoubleQuoted(savedPath) + '"\' > /dev/null 2>&1 &');
+          } catch (e) {}
+          self._storeUpdateDlBusy = false;
+          // 装完触发一次重查（版本已变，红点自然消失；packages.json 写入有延迟，靠 shop_app_installed 再刷）
+          setTimeout(function () { self.checkStoreUpdates(); }, 2500);
+        }, 300);
+      }).catch(function () {
+        self._storeUpdateDlBusy = false;
+        if (typeof $falcon !== 'undefined') $falcon.toast('下载失败，请检查网络');
+      });
+    },
     // 商店装完应用会 $falcon.trigger('shop_app_installed')（同应用内事件可达），
     // 桌面监听它即时刷新联动入口，不等重试节奏
     ensureShopInstallListener() {
@@ -1762,7 +2042,7 @@ export default {
       var self = this;
       try {
         if (typeof $falcon !== 'undefined' && typeof $falcon.on === 'function') {
-          this._shopInstallHandler = function () { self.detectLoliMedia(); };
+          this._shopInstallHandler = function () { self.detectLoliMedia(); self.checkStoreUpdates(); };
           $falcon.on('shop_app_installed', this._shopInstallHandler);
         }
       } catch (e) {}
@@ -1770,6 +2050,9 @@ export default {
 
     openApp(type, payload) {
       if (type === 'lolimedia') {
+        // 商店有更新先问：立即更新 / 忽略此版本
+        var upd = this.storeUpdateMap['8001687764241349'];
+        if (upd) { this.askStoreUpdate(upd); return; }
         // LoliMedio（appid 尾9）已独立安装，走应用间跳转
         try { $falcon.navTo('falcon://8001687764241349/index'); } catch (e) {}
         return;
@@ -2815,6 +3098,7 @@ export default {
 .h-app-item { width: 140px; height: 180px; justify-content: center; align-items: center; margin-right: 16px; }
 .h-app-item:active { opacity: 0.8; transform: scale(0.92); }
 .app-icon { width: 120px; height: 120px; margin-bottom: 12px; border-radius: 28px; object-fit: cover; }
+.app-badge { position: absolute; right: 12px; top: 112px; width: 22px; height: 22px; border-radius: 11px; background-color: #f5222d; border-width: 3px; border-color: #ffffff; }
 .app-label { color: #e3e3e3; font-size: 14px; }
 
 .screen2-container { flex-direction: row; width: 100%; height: 100%; padding: 0; }

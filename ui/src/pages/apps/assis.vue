@@ -1614,17 +1614,7 @@ export default {
       return Object.keys(pool).map(function(k) { return pool[k]; });
     },
 
-    onEditTouchStart: function(event) {
-      if (this.editMode !== 'crop' || this.editBusy) return;
-      this.edPoolUpdate(event);
-      var pts = this.edPoolPoints();
-      if (pts.length !== 1) {
-        this._cropDrag = null;
-        return;
-      }
-      // pageX/pageY 是页面坐标，舞台左边在 ED_RAIL_W、顶边在 0 —— 换算到舞台系再做命中
-      var px = pts[0].x - ED_RAIL_W;
-      var py = pts[0].y;
+    cropHitTest: function(px, py) {
       var corners = [
         { k: 'tl', x: this.cropL, y: this.cropT },
         { k: 'tr', x: this.cropR, y: this.cropT },
@@ -1647,12 +1637,37 @@ export default {
         && py >= this.cropT && py <= this.cropB) {
         mode = 'move';
       }
+      return mode;
+    },
+
+    onEditTouchStart: function(event) {
+      if (this.editMode !== 'crop' || this.editBusy) return;
+      this.edPoolUpdate(event);
+      var pts = this.edPoolPoints();
+      if (pts.length !== 1) {
+        this._cropDrag = null;
+        return;
+      }
+      // Weex pageX/Y 坐标系与渲染布局存在不确定性 —— 两套候选帧自校准，哪套命中用哪套
+      var frames = [
+        { offX: 0, offY: 0 },
+        { offX: ED_RAIL_W, offY: 0 },
+      ];
+      var mode = null;
+      var frame = null;
+      for (var i = 0; i < frames.length; i++) {
+        var f = frames[i];
+        var m = this.cropHitTest(pts[0].x - f.offX, pts[0].y - f.offY);
+        if (m) { mode = m; frame = f; break; }
+      }
       if (!mode) {
         this._cropDrag = null;
         return;
       }
       this._cropDrag = {
         mode: mode,
+        offX: frame.offX,
+        offY: frame.offY,
         sx: pts[0].x,
         sy: pts[0].y,
         orig: { l: this.cropL, t: this.cropT, r: this.cropR, b: this.cropB },
@@ -1680,7 +1695,7 @@ export default {
         this.cropB = Math.round(t + h);
         return;
       }
-      this.dragCropCorner(this._cropDrag.mode, pts[0].x - ED_RAIL_W, pts[0].y);
+      this.dragCropCorner(this._cropDrag.mode, pts[0].x - this._cropDrag.offX, pts[0].y - this._cropDrag.offY);
     },
 
     onEditTouchEnd: function(event) {
