@@ -198,11 +198,20 @@
         <!-- ================= 4. 数据管理 ================= -->
         <div v-if="activeNav === 4" class="page">
           <text class="section-title">本地数据库管理 ({{ dbFiles.length }})</text>
+          <div class="db-bulk-row">
+            <div class="db-bulk-btn" @click="confirmBulkDelete('shard')">
+              <text class="db-bulk-txt">清理聊天分片 ({{ msgShardCount }})</text>
+            </div>
+            <div class="db-bulk-btn db-bulk-danger" @click="confirmBulkDelete('all')">
+              <text class="db-bulk-txt db-bulk-txt-danger">全部删除 ({{ dbFiles.length }})</text>
+            </div>
+          </div>
+          <text class="db-bulk-progress" v-if="dbBulkRunning">正在删除 {{ dbBulkProgress }}…</text>
           <div class="card">
             <div v-if="dbFiles.length === 0" class="log-empty">
               <text class="log-empty-text">暂无数据库文件</text>
             </div>
-            <div v-for="(db, i) in dbFiles" :key="i">
+            <div v-for="(db, i) in dbFiles" :key="db">
               <div class="item" @click="confirmDeleteDb(db)">
                 <div class="item-body">
                   <text class="item-title">{{ db }}.db</text>
@@ -586,6 +595,18 @@
       </div>
     </div>
 
+    <!-- 批量删除数据库确认弹窗 -->
+    <div v-if="showDbBulkModal" class="modal-overlay" @click="showDbBulkModal = false">
+      <div class="update-popup-card" @click.stop>
+        <text class="popup-title">{{ dbBulkMode === 'all' ? '删除全部数据库' : '清理聊天分片' }}</text>
+        <text class="popup-desc">{{ dbBulkDesc }}</text>
+        <div class="popup-actions">
+          <text class="popup-btn btn-later" @click="showDbBulkModal = false">取消</text>
+          <text class="popup-btn btn-now" style="background-color: #FF3B30;" @click="executeBulkDelete">确认删除</text>
+        </div>
+      </div>
+    </div>
+
     <!-- 退出登录确认弹窗 -->
     <div v-if="showLogoutModal" class="modal-overlay" @click="showLogoutModal = false">
       <div class="update-popup-card" @click.stop>
@@ -662,6 +683,10 @@ export default {
       dbFiles: [],
       showDbDeleteModal: false,
       dbToDelete: '',
+      showDbBulkModal: false,
+      dbBulkMode: '',
+      dbBulkRunning: false,
+      dbBulkProgress: '',
       searchText: '',
       searchSecretRepeatCount: 0,
       lastSearchSecretInput: '',
@@ -777,6 +802,20 @@ export default {
     },
     rechargeCustomOn() {
       return this.rechargePresets.indexOf(this.recharge.amount) < 0;
+    },
+    msgShardCount() {
+      var files = this.dbFiles || [];
+      var n = 0;
+      for (var i = 0; i < files.length; i++) {
+        if (this.isMessageShardKey(files[i])) n++;
+      }
+      return n;
+    },
+    dbBulkDesc() {
+      if (this.dbBulkMode === 'all') {
+        return '将删除全部 ' + (this.dbFiles || []).length + ' 个数据库，包括登录态与全部设置，此操作不可恢复。';
+      }
+      return '将删除 ' + this.msgShardCount + ' 个聊天消息分片（chaty / rccws / 笔上QQ 的热窗口与归档页），登录态与设置保留。';
     },
     visibleNavItems() {
       return this.navItems;
@@ -1530,21 +1569,106 @@ export default {
     },
 
     confirmDeleteDb(dbName) {
+      if (this.dbBulkRunning) return;
       this.dbToDelete = dbName;
       this.showDbDeleteModal = true;
     },
 
+    // 聊天消息分片：
+    //   chaty_msg_<type>_<id>__part_<n> / __meta
+    //   rccws_msgs_<sessionId>_p<index> / _meta
+    //   笔上QQ：ob_msg_*（热窗口）、ob_msgarc_*（归档页 / meta）、ob_read_*（已读游标），
+    //   以及旧多账号时期的 acct_<qq>_ 前缀副本。
+    // 全局同步游标 ob_msg_cursor 不动（删了会触发整段补拉）。
+    isMessageShardKey(key) {
+      var k = String(key == null ? '' : key);
+      if (k.indexOf('acct_') === 0) {
+        var rest = k.slice(5);
+        var pos = rest.indexOf('_');
+        if (pos > 0) k = rest.slice(pos + 1);
+      }
+      if (k === 'ob_msg_cursor') return false;
+      if (k.indexOf('ob_msg_') === 0 ||
+          k.indexOf('ob_msgarc_') === 0 ||
+          k.indexOf('ob_read_') === 0) return true;
+      if (k.indexOf('chaty_msg_') === 0) return true;
+      if (k.indexOf('rccws_msgs_') === 0) return true;
+      return false;
+    },
+
     executeDeleteDb() {
       if (!this.Dbase || !this.dbToDelete) return;
+      var name = this.dbToDelete;
       try {
-        this.Dbase.remove(this.dbToDelete);
-        this.log('已删除数据库: ' + this.dbToDelete, '#FF9500');
+        this.Dbase.remove(name);
+        // 本地摘除即可：不再 list() 全量重排，避免大列表整页重渲染造成长延迟。
+        var idx = this.dbFiles.indexOf(name);
+        if (idx >= 0) this.dbFiles.splice(idx, 1);
+        this.log('已删除数据库: ' + name, '#FF9500');
         this.showDbDeleteModal = false;
         this.dbToDelete = '';
-        this.loadDbList();
       } catch(e) {
         this.log('删除数据库失败', '#FF3B30');
       }
+    },
+
+    confirmBulkDelete(mode) {
+      if (!this.Dbase || this.dbBulkRunning) return;
+      var count = mode === 'all' ? this.dbFiles.length : this.msgShardCount;
+      if (!count) {
+        this.log(mode === 'all' ? '没有可删除的数据库' : '没有聊天分片可清理', '#FF9500');
+        return;
+      }
+      this.dbBulkMode = mode;
+      this.showDbBulkModal = true;
+    },
+
+    executeBulkDelete() {
+      if (!this.Dbase || this.dbBulkRunning) return;
+      var mode = this.dbBulkMode;
+      var self = this;
+      var targets = mode === 'all'
+        ? this.dbFiles.slice()
+        : this.dbFiles.filter(function (k) { return self.isMessageShardKey(k); });
+      if (!targets.length) {
+        this.showDbBulkModal = false;
+        this.log('没有可删除的数据库', '#FF9500');
+        return;
+      }
+      this.showDbBulkModal = false;
+      this.dbBulkRunning = true;
+      this.dbBulkProgress = '0/' + targets.length;
+
+      var index = 0;
+      var removed = [];
+      var step = function () {
+        // 分块执行，让出 JS 线程，避免一次删几百个时界面假死。
+        var end = Math.min(index + 40, targets.length);
+        for (; index < end; index++) {
+          var key = targets[index];
+          try {
+            self.Dbase.remove(key);
+            removed.push(key);
+          } catch (e) {}
+        }
+        if (index < targets.length) {
+          self.dbBulkProgress = index + '/' + targets.length;
+          setTimeout(step, 16);
+          return;
+        }
+        var removedMap = {};
+        for (var r = 0; r < removed.length; r++) removedMap[removed[r]] = true;
+        self.dbFiles = self.dbFiles.filter(function (k) { return !removedMap[k]; });
+        self.dbBulkRunning = false;
+        self.dbBulkProgress = '';
+        self.dbBulkMode = '';
+        if (mode === 'all') {
+          self.log('已删除全部数据库: ' + removed.length + ' 个', '#FF9500');
+        } else {
+          self.log('已清理聊天分片: ' + removed.length + ' 个', '#FF9500');
+        }
+      };
+      step();
     },
 
     loadAdaptationConfigs() {
@@ -2287,6 +2411,13 @@ export default {
 .main-content { padding: 18px; padding-left: 9px; padding-bottom: 36px; }
 .page { flex-direction: column; }
 .section-title { font-size: 13px; color: #8e918f; margin-left: 13px; margin-bottom: 7px; margin-top: 9px; }
+.db-bulk-row { flex-direction: row; margin-left: 13px; margin-right: 13px; margin-bottom: 9px; }
+.db-bulk-btn { flex: 1; background-color: #232428; border-radius: 13px; padding: 10px 0; margin-right: 10px; align-items: center; justify-content: center; }
+.db-bulk-btn:active { opacity: 0.75; }
+.db-bulk-danger { background-color: #4a1116; margin-right: 0; }
+.db-bulk-txt { font-size: 12px; color: #c2e7ff; }
+.db-bulk-txt-danger { color: #ffb3ba; }
+.db-bulk-progress { font-size: 12px; color: #ffd6db; margin-left: 13px; margin-bottom: 8px; }
 
 /* ===== 通用卡片与列表项 ===== */
 .card { background-color: #1a1b1f; border-radius: 22px; overflow: hidden; }
