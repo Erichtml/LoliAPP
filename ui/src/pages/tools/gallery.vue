@@ -248,6 +248,11 @@
     <div class="fab" @click="refresh" @tap="refresh">
       <image class="fab-icon" :src="require('../../res/svg/refresh.png')" resize="contain"></image>
     </div>
+
+    <!-- 悬浮相册（跨应用调用）：取消并返回调用方 -->
+    <div v-if="floating" class="floating-cancel" @click="cancelFloatingGallery" @tap="cancelFloatingGallery">
+      <text class="floating-cancel-text">取消</text>
+    </div>
   </div>
 </template>
 
@@ -275,6 +280,25 @@ const CROP_MIN_SRC = 8;   // 源像素下限（防 crop=0 报错）
 import { ensureKeyboardHttpResultService, pushDesktopNotification, registerChunkBridge } from '../../res/base.js';
 
 export default {
+  props: {
+    // 悬浮相册模式（v2.0.61）：作为 desktop.vue 的子组件挂在置顶弹层里，
+    // 跨应用选图不再 navTo 跳页——浮层盖在调用方应用上方，零应用切换。
+    // floating=true 时：只吃 pageData、不回传 Datas/不 $page.finish，
+    // 选完/取消 $emit('done') 由宿主回 HTTP 响应并隐藏弹层。
+    pageData: {
+      type: Object,
+      default: () => ({})
+    },
+    floating: {
+      type: Boolean,
+      default: false
+    },
+    // 宿主页面作用域的 bridge（组件进共享 chunk 时 require 拿不到原生模块）
+    pageBridge: {
+      type: Object,
+      default: null
+    }
+  },
   data() {
     return {
       filesBridge: null,
@@ -324,7 +348,8 @@ export default {
       return this.isSelectionMode();
     },
     showCameraEntry() {
-      return this.showSelectButton;
+      // 悬浮模式不提供拍照入口：跳相机页会把 LoliAPP 拉到前台，破坏零切换
+      return this.showSelectButton && !this.floating;
     },
     displayItems() {
       const items = this.mediaItems.slice();
@@ -529,8 +554,8 @@ export default {
 
     initBridge() {
       try {
-        let Bridge = null;
-        try { Bridge = require('bridge'); } catch (e) {}
+        let Bridge = this.pageBridge || null;
+        if (!Bridge) { try { Bridge = require('bridge'); } catch (e) {} }
         if (!Bridge && typeof bridge !== 'undefined') Bridge = bridge;
 
         if (Bridge) {
@@ -656,8 +681,13 @@ export default {
       return SELECTION_SOURCES.indexOf(this.getSelectionSource()) !== -1;
     },
 
-    // 读页面加载参数（loadOptions/newOptions/query 三候选），跨应用 glReq/glCaller 用
+    // 读页面加载参数（loadOptions/newOptions/query 三候选），跨应用 glReq/glCaller 用；
+    // 悬浮模式下只有宿主传进来的 pageData
     getLoadOption(key, fallbackValue) {
+      if (this.floating) {
+        if (this.pageData && this.pageData[key] !== undefined && this.pageData[key] !== null) return this.pageData[key];
+        return fallbackValue;
+      }
       var candidates = [];
       try { if (this.$page && this.$page.loadOptions) candidates.push(this.$page.loadOptions); } catch (e0) {}
       try { if (this.$page && this.$page.newOptions) candidates.push(this.$page.newOptions); } catch (e1) {}
@@ -774,6 +804,8 @@ export default {
 
     playVideo() {
       if (!this.selectedVideo) return;
+      // 悬浮模式：跳播放器页会把 LoliAPP 拉到前台、盖掉调用方，禁止
+      if (this.floating) { this.toast('悬浮选图不支持播放视频'); return; }
       const path = this.selectedVideo.path;
       this.selectedVideo = null;
       this.openVideo(path);
@@ -1118,8 +1150,32 @@ export default {
       }
     },
 
+    // 悬浮模式收尾：把选择结果/取消交给宿主（desktop.vue），由它回 HTTP 响应、
+    // 写 gl_ext_result 文件并隐藏弹层。绝不可 $page.finish（宿主是桌面页）。
+    settleFloatingGallery(path, cancelled) {
+      if (!this.floating) return false;
+      if (this._glSettled) return true;
+      this._glSettled = true;
+      try {
+        this.$emit('done', {
+          glReq: String(this.getLoadOption('glReq', '') || ''),
+          value: typeof path === 'string' ? path : '',
+          cancelled: cancelled === true
+        });
+      } catch (e) {}
+      return true;
+    },
+
+    cancelFloatingGallery() {
+      this.settleFloatingGallery('', true);
+    },
+
     confirmSelect() {
       if (!this.previewImg || !this.showSelectButton) return;
+      if (this.floating) {
+        this.settleFloatingGallery(this.previewImg.path, false);
+        return;
+      }
       // 跨应用选图（glReq）：结果写 Datas + 岛通知 + 收尾回调用方，不发应用内事件
       var glReq = String(this.getLoadOption('glReq', '') || '');
       if (glReq) {
@@ -1647,6 +1703,14 @@ export default {
       }
     },
 
+    // 悬浮组件被宿主动移除且尚未收口：按取消回传，别让调用方等到超时
+    beforeDestroy() {
+      if (this.floating && !this._glSettled) this.settleFloatingGallery('', true);
+      if (this.editImg || (this.editHistory && this.editHistory.length)) {
+        this.cleanupEditTemp();
+      }
+    },
+
     // 跨应用选图退出未选（返回键/关页）：补写 cancelled 结果，调用方轮询立即收口
     onUnload() {
       var glReq = String(this.getLoadOption('glReq', '') || '');
@@ -2038,6 +2102,27 @@ export default {
   width: 0px;
   height: 0px;
   opacity: 0;
+}
+
+/* 悬浮相册取消按钮（跨应用调用时显示） */
+.floating-cancel {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding-left: 14px;
+  padding-right: 14px;
+  height: 34px;
+  border-radius: 17px;
+  background-color: rgba(40, 42, 48, 0.92);
+  justify-content: center;
+  align-items: center;
+}
+.floating-cancel:active {
+  opacity: 0.6;
+}
+.floating-cancel-text {
+  color: #ffffff;
+  font-size: 15px;
 }
 
 .fab-icon {

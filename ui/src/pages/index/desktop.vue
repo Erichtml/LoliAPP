@@ -448,9 +448,7 @@
               <text v-if="!mtTasks.length" class="mt-msg-none">无其他后台进程</text>
             </div>
           </div>
-          <div class="chaty-popup-actions">
-            <text class="chaty-popup-btn chaty-popup-btn-secondary" @click="dismissMultitask">取消</text>
-          </div>
+          <!-- v2.0.61：取消按钮删了——点遮罩/再按 HOME 即可收板，按钮占高度白费 -->
         </div>
       </div>
     </modal>
@@ -492,6 +490,25 @@
       ></keyboard-comp>
     </modal>
 
+    <!-- 悬浮相册（v2.0.61）：跨应用选图不再 navTo 跳页——与悬浮键盘同构，
+         置顶弹层盖在调用方应用上方，选完/取消经 HTTP /gl 响应回传。
+         Datas 键 gl_ext_pending 轮询是旧版调用方（Shell printf）的兜底通道。 -->
+    <modal
+      v-if="floatingGalleryVisible"
+      class="floating-gl-modal"
+      :floating="true"
+      :focusable="true"
+      :cancelable="false"
+      :touch-through="false"
+    >
+      <gallery-comp
+        :page-data="floatingGlOptions"
+        :page-bridge="desktopBridge"
+        :floating="true"
+        @done="onFloatingGalleryDone"
+      ></gallery-comp>
+    </modal>
+
 
   </div>
 </template>
@@ -515,13 +532,14 @@ import { nowVersion, isCvi } from '../../res/version.js';
 import { dualkeyStart, dualkeyStop } from '../../res/dualkey.js';
 import { TT_DB_KEY, ttNormalize, ttDesktopText } from '../../res/timetable.js';
 import KeyboardComp from '../tools/keyboard.vue';
+import GalleryComp from '../tools/gallery.vue';
 
 // Dbase.appendLog 是同步落盘（ensure_directory + fopen/fwrite/fclose），排查启动耗时才打开
 const DESKTOP_TRACE = false;
 
 export default {
   name: 'desktop',
-  components: { KeyboardComp },
+  components: { KeyboardComp, GalleryComp },
   mixins: [musicMixin, qqBgMixin, chatyBgMixin, rccBgMixin, rckxBgMixin, otherMixin, playlistMixin],
   
   data() {
@@ -591,6 +609,13 @@ export default {
       floatingKbLastTs: 0,
       floatingKbLastHeartbeatAt: 0,
       floatingKbOpenedAt: 0,
+
+      // 悬浮相册（跨应用选图，v2.0.61）：与悬浮键盘同构的置顶弹层 + HTTP /gl
+      floatingGalleryVisible: false,
+      floatingGlOptions: {},
+      floatingGlLastTs: 0,
+      floatingGlOpenedAt: 0,
+      glHttpPending: null,
 
       // 双键截屏·手机风格全屏预览（v2.0.20）：全屏显示→先快后慢缩 10% 露白边→淡出
       dualkeyPreviewVisible: false,
@@ -943,6 +968,8 @@ export default {
       if (this._mcPollCount % 3 === 0) this.pollMcPending();
       // v2.0.56 剪贴板兜底通道：错开 mc 一拍（%3===1），Shell cat 不叠峰
       if (this._mcPollCount % 3 === 1) this.pollClipPending();
+      // v2.0.61 悬浮相册兜底通道：再错开一拍（%3===2）
+      if (this._mcPollCount % 3 === 2) this.pollFloatingGl();
       // 心跳（10s 节流）：调用方据此判断本应用桌面页是否后台存活
       var now = Date.now();
       if (now - this.floatingKbLastHeartbeatAt > 10000) {
@@ -950,6 +977,8 @@ export default {
         try { dbase.write('kb_ext_heartbeat', { ts: now, v: '1.22.13' }); } catch (e0) {}
         // 播控 API 心跳 + 协议自描述清单（一次/会话；1808x /@file/ 可取）
         try { dbase.write('mc_ext_heartbeat', { ts: now, v: this.appVersion }); } catch (em0) {}
+        // 悬浮相册可用性心跳（v2.0.61）：调用方据此决定走 HTTP/悬浮还是 navTo
+        try { dbase.write('gl_ext_heartbeat', { ts: now, v: this.appVersion }); } catch (eg0) {}
         if (!this._mcApiInfoWritten) {
           this._mcApiInfoWritten = true;
           try {
@@ -961,7 +990,10 @@ export default {
               songKey: 'system_current_song', pendingKey: 'mc_ext_pending',
               heartbeatKey: 'mc_ext_heartbeat', ts: now,
               // v2.0.56 剪贴板 API 自描述（同服务进程的另一端点）
-              clip: { http: 'http://127.0.0.1:18090/clip', db: 'tools_clipboard_history', pendingKey: 'clip_ext_pending' }
+              clip: { http: 'http://127.0.0.1:18090/clip', db: 'tools_clipboard_history', pendingKey: 'clip_ext_pending' },
+              // v2.0.61 悬浮相册 API 自描述（长轮询，选完即回）
+              gallery: { http: 'http://127.0.0.1:18090/gl', pendingKey: 'gl_ext_pending',
+                heartbeatKey: 'gl_ext_heartbeat', resultKeyPrefix: 'gl_ext_result_' }
             });
           } catch (em1) {}
         }
@@ -1067,6 +1099,109 @@ export default {
       try {
         if (this.$Dbase && typeof this.$Dbase.write === 'function') this.$Dbase.write('kb_ext_pending', {});
       } catch (e) {}
+    },
+
+    // ---- 悬浮相册（v2.0.61）：18090 动态服务的 /gl 端点（长轮询）----
+    // 与 /kb 同构：调用方 GET /gl?glReq=&glCaller= 挂起，用户在置顶相册弹层里
+    // 选完/取消即随响应返回 {value,cancelled,ts}；同一 glReq 重挂幂等（顶旧连接）。
+    // 桌面页在后台 JS 持续执行（悬浮键盘/灵动岛同理），浮层盖在调用方应用上方，
+    // 调用方页面原地不动——相册不再 navTo 跳页。
+    handleGlHttp(evt, q) {
+      var glReq = typeof q.glReq === 'string' && q.glReq ? q.glReq : ('g' + evt.id);
+      if (this.floatingGalleryVisible) {
+        // 同一 glReq 重挂（长轮询 hold 超时后重连）：顶掉旧连接，同一次选择继续等
+        if (this.glHttpPending && this.glHttpPending.glReq === glReq) {
+          var oldId = this.glHttpPending.id;
+          this.glHttpPending.id = evt.id;
+          this.kbHttpRespond(oldId, 409, { error: 'replaced' });
+          return;
+        }
+        // 僵尸弹层自愈：可见超 90s 还来新请求 = 上次弹层已死，顶掉重开
+        if (Date.now() - (this.floatingGlOpenedAt || 0) > 90000) {
+          this.floatingGalleryVisible = false;
+          this.glHttpPending = null;
+        } else {
+          this.kbHttpRespond(evt.id, 409, { error: 'busy' });
+          return;
+        }
+      }
+      this.glHttpPending = { id: evt.id, glReq: glReq };
+      this.openFloatingGallery({
+        glReq: glReq,
+        glCaller: typeof q.glCaller === 'string' ? q.glCaller : ''
+      });
+    },
+
+    // 旧版调用方兜底通道：Shell printf /userdisk/loli/datas/gl_ext_pending.db
+    // （{glReq,glCaller,ts}），本页轮询吸收后点亮同一个悬浮相册。
+    pollFloatingGl() {
+      if (this.floatingGalleryVisible) return;
+      var dbase = this.$Dbase;
+      if (!dbase || typeof dbase.read !== 'function') return;
+      var req = null;
+      try { req = dbase.read('gl_ext_pending'); } catch (e1) {}
+      if (!req || typeof req !== 'object' || !req.glReq || !req.ts) {
+        // Datas 读缓存可能看不到 Shell 直写文件 → cat 兜底（与 kb/mc 同款）
+        var sh = this.Shell;
+        if (typeof sh === 'function') { try { sh = new sh(); } catch (e5) { sh = null; } }
+        if (sh && typeof sh.exec === 'function') {
+          try {
+            var out = sh.exec('cat /userdisk/loli/datas/gl_ext_pending.db 2>/dev/null');
+            var txt = out && typeof out === 'object' ? (out.output !== undefined ? out.output : out.data) : out;
+            txt = txt ? String(txt).trim() : '';
+            if (txt && txt.charAt(0) === '{') {
+              try { req = JSON.parse(txt); } catch (e6) { req = null; }
+            }
+          } catch (e7) {}
+        }
+      }
+      if (!req || typeof req !== 'object' || !req.glReq || !req.ts) return;
+      if (req.ts <= (this.floatingGlLastTs || 0)) return;
+      this.floatingGlLastTs = req.ts;
+      // 30s 前的积压请求不响应——调用方早已超时
+      if (Date.now() - req.ts > 30000) return;
+      this.openFloatingGallery({
+        glReq: String(req.glReq),
+        glCaller: typeof req.glCaller === 'string' ? req.glCaller : ''
+      });
+    },
+
+    openFloatingGallery(req) {
+      this.floatingGlOptions = {
+        glReq: String((req && req.glReq) || ''),
+        glCaller: String((req && req.glCaller) || '')
+      };
+      this.floatingGalleryVisible = true;
+      this.floatingGlOpenedAt = Date.now();
+      // 立即消费请求，防轮询重复点亮
+      try {
+        if (this.$Dbase && typeof this.$Dbase.write === 'function') this.$Dbase.write('gl_ext_pending', {});
+      } catch (e) {}
+    },
+
+    onFloatingGalleryDone(result) {
+      this.floatingGalleryVisible = false;
+      var glReq = String((result && result.glReq)
+        || (this.floatingGlOptions && this.floatingGlOptions.glReq) || '');
+      var value = result && typeof result.value === 'string' ? result.value : '';
+      var cancelled = !result || result.cancelled === true;
+      var pend = this.glHttpPending;
+      this.glHttpPending = null;
+      // 文件/Shell 通道调用方：结果照旧落 gl_ext_result_<glReq>（HTTP /@file/ 或 cat）
+      if (glReq) {
+        try {
+          if (this.$Dbase && typeof this.$Dbase.write === 'function') {
+            this.$Dbase.write('gl_ext_result_' + glReq, { value: value, cancelled: cancelled, ts: Date.now() });
+          }
+        } catch (e0) {}
+        try {
+          if (this.$Dbase && typeof this.$Dbase.write === 'function') this.$Dbase.write('gl_ext_pending', {});
+        } catch (e1) {}
+      }
+      // HTTP 通道调用方：直接回挂起的响应
+      if (pend) {
+        this.kbHttpRespond(pend.id, 200, { value: value, cancelled: cancelled, ts: Date.now() });
+      }
     },
 
     // v1.22.10 埋点：排「第二次点不开键盘」用，定位后下版本摘
@@ -1180,6 +1315,10 @@ export default {
           this.kbHttpPending = null;
           this.floatingKbVisible = false;
         }
+        if (this.glHttpPending && this.glHttpPending.id === evt.id) {
+          this.glHttpPending = null;
+          this.floatingGalleryVisible = false;
+        }
         return;
       }
       if (evt.type !== 'request') return;
@@ -1221,6 +1360,12 @@ export default {
       if (path === '/clip') {
         // ★ v2.0.56 跨应用剪贴板 API：与 /mc 同语义（命令即答即回）
         this.handleClipHttp(evt, q);
+        return;
+      }
+      if (path === '/gl') {
+        // ★ v2.0.61 跨应用相册选图 API：与 /kb 同语义（长轮询挂起到选择完成），
+        // 但弹层是整块相册 UI，浮在调用方应用上方，零应用切换
+        this.handleGlHttp(evt, q);
         return;
       }
       if (path !== '/kb') {
@@ -3301,6 +3446,7 @@ export default {
 .btn-now { background-color: #4f378b; color: #eaddff; margin-left: 0; }
 .chaty-popup-modal { position: absolute; top: 0; left: 0; right: 0; bottom: 0; width: 100%; height: 100%; justify-content: flex-start; align-items: center; }
 .floating-kb-modal { position: absolute; top: 0; left: 0; right: 0; bottom: 0; width: 100%; height: 100%; }
+.floating-gl-modal { position: absolute; top: 0; left: 0; right: 0; bottom: 0; width: 100%; height: 100%; }
 .chaty-popup-stage { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 1; width: 100%; height: 100%; justify-content: flex-start; align-items: center; flex-direction: column; padding-top: 18px; }
 
 @keyframes popupOverlayFadeIn {
