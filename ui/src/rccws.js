@@ -246,8 +246,35 @@ function rcMsgReadWindow(dbase, sid, shardCount, endShardOverride) {
   };
 }
 
+// 尾部权威定位：每次写入前从 meta + 分片实体重新推导尾部分片，绝不信任
+// 调用方缓存的 shard 序号。热切换事故根因：页面（msgEndShard）、前台
+// 记录器（live.shards）、后台引擎（自己的 live 实例）三写者各自缓存尾部，
+// 切走再切回后缓存过期——过期 append 会把条目怼进已满的旧分片（超容）、
+// meta.totalMessages 按旧视图回写（回退/错账）、同内容双 id 双录（重开
+// 重复显示）。单线程同步写盘下「每次现读」即可保证追加永序，代价一次
+// meta 读，可忽略。返回 {shard, len}（无历史 shard=-1）。
+function rcMsgTailOf(dbase, sid) {
+  var meta;
+  try { meta = rcMsgNormalizeMeta(dbase.read(rcMsgMetaKey(sid))); } catch (e) { meta = rcMsgNormalizeMeta(null); }
+  var end = meta.latestShard;
+  // 幻影尾收缩（与 rcMsgReadWindow 同规则）：meta 指到的分片可能从未写入
+  while (end >= 0) {
+    var tailShard;
+    try { tailShard = dbase.read(rcMsgShardKey(sid, end)); } catch (e) { tailShard = null; }
+    if (Array.isArray(tailShard) && tailShard.length) break;
+    end -= 1;
+  }
+  if (end < 0) return { shard: -1, len: 0 };
+  var len = 0;
+  try { var b = dbase.read(rcMsgShardKey(sid, end)); if (Array.isArray(b)) len = b.length; } catch (e) {}
+  return { shard: end, len: len };
+}
+
 // 追加式落盘（本地为主力）：只把「新增」消息补进尾部分片，绝不重写/清掉
 // 已有分片。写入量正比于新增条数而不是窗口大小，滚动保存不再卡顿。
+// v2：尾部位置一律现读现推导（rcMsgTailOf），调用方传入的 tailShard 仅作
+// 兼容参数不再采信；首块超容守卫——历史污染留下的 >200 条分片先原样封口
+// 再开新片，分片恒界不变式从这里立起来。
 // 返回 {shard, len} 为新的尾部位置。
 // 清空某会话的全部本地分片（重建本地记录用）：分片置空、meta 归零后，
 // rcMsgReadWindow 视为无历史，下次 history 全量重拉重存（修复被污染的本地盘）
@@ -262,17 +289,26 @@ function rcMsgClear(dbase, sid) {
 }
 
 function rcMsgAppend(dbase, sid, tailShard, messages) {
-  var empty = { shard: tailShard, len: 0 };
+  var empty = { shard: tailShard || -1, len: 0 };
   if (!dbase || typeof dbase.write !== 'function') return empty;
   var list = Array.isArray(messages) ? messages : [];
   if (!list.length) return empty;
-  var shard = parseInt(tailShard, 10);
-  if (isNaN(shard) || shard < 0) shard = 0;
+  // 尾部现读（不信任 tailShard——见 rcMsgTailOf 注释）
+  var tail = rcMsgTailOf(dbase, sid);
+  var shard = tail.shard < 0 ? 0 : tail.shard;
   var buf = [];
-  try {
-    var b = dbase.read(rcMsgShardKey(sid, shard));
-    if (Array.isArray(b)) buf = b;
-  } catch (e) {}
+  if (tail.shard >= 0) {
+    try {
+      var b = dbase.read(rcMsgShardKey(sid, shard));
+      if (Array.isArray(b)) buf = b;
+    } catch (e) {}
+  }
+  // 历史污染守卫：旧 bug 留下的超容分片先原样封口，新条目从新片起写
+  if (buf.length >= RCCWS_MSG_SHARD_SIZE) {
+    try { dbase.write(rcMsgShardKey(sid, shard), buf); } catch (e) {}
+    shard += 1;
+    buf = [];
+  }
   for (var i = 0; i < list.length; i++) {
     buf.push(list[i]);
     if (buf.length >= RCCWS_MSG_SHARD_SIZE) {
@@ -291,7 +327,9 @@ function rcMsgAppend(dbase, sid, tailShard, messages) {
   var meta;
   try { meta = rcMsgNormalizeMeta(dbase.read(rcMsgMetaKey(sid))); } catch (e) { meta = rcMsgNormalizeMeta(null); }
   meta.latestShard = Math.max(meta.latestShard, tailIdx);
-  meta.totalMessages = tailIdx * RCCWS_MSG_SHARD_SIZE + (buf.length || RCCWS_MSG_SHARD_SIZE);
+  // 现读尾部推导，只涨不跌：过期视图的回写不会再把账算回去
+  meta.totalMessages = Math.max(meta.totalMessages,
+    tailIdx * RCCWS_MSG_SHARD_SIZE + (buf.length || RCCWS_MSG_SHARD_SIZE));
   meta.updatedAt = Date.now();
   try { dbase.write(rcMsgMetaKey(sid), meta); } catch (e) {}
   return { shard: tailIdx, len: buf.length };
@@ -306,8 +344,10 @@ function rcMsgReplaceByIds(dbase, sid, tailShard, entries) {
   var missed = [];
   if (!dbase || typeof dbase.write !== 'function' || !sid ||
       !Array.isArray(entries) || !entries.length) return missed;
-  var shard = parseInt(tailShard, 10);
-  if (isNaN(shard) || shard < 0) shard = 0;
+  // 扫描窗从现读尾部起算（tailShard 参数仅兼容保留）：页面缓存的 msgEndShard
+  // 落后于记录器/引擎的追加时，旧逻辑从过期位置往前扫，扫不到刚落的条目
+  var shard = rcMsgTailOf(dbase, sid).shard;
+  if (shard < 0) shard = 0;
   var pending = entries.slice(0);
   for (var s = shard; s >= 0 && s > shard - 3 && pending.length; s--) {
     var arr;
@@ -375,7 +415,9 @@ function rcWriteAskAns(dbase, askId, val) {
 }
 
 function rcLiveNew() {
-  return { bufs: {}, shards: {}, timers: {}, mids: {}, asks: {}, wm: {} };
+  // turns：每会话「本轮是否已录过 cc_msg」——final 封口去重的依据（见
+  // rcLiveRecordFinal）。shards 尾部缓存已废弃（v2 尾部现读），留空壳兼容
+  return { bufs: {}, shards: {}, timers: {}, mids: {}, asks: {}, wm: {}, turns: {} };
 }
 
 function rcLiveSeen(live, mid) {
@@ -428,12 +470,13 @@ function rcLivePush(live, dbase, sid, role, fields) {
   var buf = live.bufs[sid] || (live.bufs[sid] = []);
   buf.push(entry);
   if (mid) rcLiveNoteMid(dbase, live, sid, mid);
-  if (buf.length >= 24) { rcLiveFlush(live, dbase, sid); return; }
+  if (buf.length >= 24) { rcLiveFlush(live, dbase, sid); return entry; }
   if (!live.timers[sid]) {
     (function (l, s, d) {
       l.timers[s] = setTimeout(function () { l.timers[s] = null; rcLiveFlush(l, d, s); }, 600);
     })(live, sid, dbase);
   }
+  return entry;
 }
 
 function rcLiveFlush(live, dbase, sid) {
@@ -442,13 +485,9 @@ function rcLiveFlush(live, dbase, sid) {
   live.bufs[sid] = [];
   if (live.timers[sid]) { clearTimeout(live.timers[sid]); live.timers[sid] = null; }
   if (!dbase) return;
-  if (live.shards[sid] === undefined) {
-    try { live.shards[sid] = rcMsgReadWindow(dbase, sid, 1).latestShard; } catch (e) { live.shards[sid] = -1; }
-  }
-  try {
-    var r = rcMsgAppend(dbase, sid, Math.max(0, live.shards[sid]), buf);
-    live.shards[sid] = r.shard;
-  } catch (e) {}
+  // v2：不再缓存/使用 live.shards——append 内部现读尾部，多写者乱序缓存
+  // 是热切换重录事故的根因之一
+  try { rcMsgAppend(dbase, sid, 0, buf); } catch (e) {}
 }
 
 function rcLiveFlushAll(live, dbase) {
@@ -555,21 +594,54 @@ function rcStoreAlignMerge(dbase, live, sid, frame) {
     local.push(e);
   }
   if (appended.length) {
-    try {
-      var r = rcMsgAppend(dbase, sid, Math.max(0, win.endShard), appended);
-      if (live) live.shards[sid] = r.shard;
-    } catch (e2) {}
+    // 尾部现读（tailShard 参数只是兼容壳）：不再回写 live.shards 缓存
+    try { rcMsgAppend(dbase, sid, 0, appended); } catch (e2) {}
   }
   if (live && frame.last_mid) rcLiveNoteMid(dbase, live, sid, String(frame.last_mid));
   return appended.length;
+}
+
+// final 帧 meta（用量摘要，与页面 fmtUsage 同式；记录器侧自算，不依赖页面）
+function rcFinalMetaFromFrame(frame) {
+  var usage = frame && frame.usage && typeof frame.usage === 'object' ? frame.usage : null;
+  var parts = [];
+  if (usage && usage.output_tokens) parts.push('↑' + usage.output_tokens);
+  if (usage && usage.reasoning_tokens) parts.push('●' + usage.reasoning_tokens);
+  if (usage && usage.input_tokens) parts.push('↓' + usage.input_tokens);
+  if (frame && frame.cost_usd) parts.push('$' + Number(frame.cost_usd).toFixed(4));
+  return parts.join('  ');
+}
+
+// final 封口去重（热切换「炸记录」主凶）：一轮里 cc_msg 已经把各段正文
+// 逐块封口落仓，final 的全文是这些块的汇总——再录就是同一段正文两遍。
+// 前台路径靠 streamingMsg 收尾天然不重录；记录器路径此前没有对应逻辑，
+// 每轮必多录一条 final 全文。规则：本轮已录过 cc_msg → final 不录
+// （内容已覆盖，仅丢用量摘要）；本轮一条 cc 都没录（纯 final 轮 / 前台
+// 切走后只剩半块的轮）→ 录 final，它就是权威全文。
+function rcLiveRecordFinal(dbase, live, sid, frame) {
+  var sawCc = live.turns[sid];
+  live.turns[sid] = false; // 轮边界：后续 cc_msg 属于下一轮
+  var text = rcString(frame.text);
+  var fmid = rcString(frame.mid);
+  if (sawCc) {
+    if (fmid) rcLiveNoteMid(dbase, live, sid, fmid); // 水位照抬：重开不补推
+    return;
+  }
+  rcLivePush(live, dbase, sid, 'cc', {
+    mid: fmid, text: text, state: 'done', meta: rcFinalMetaFromFrame(frame)
+  });
 }
 
 // 统一入口：一条会话事件帧落仓（内容帧记账 / history 合并）
 function rcLiveRecordFrame(dbase, live, sid, type, frame) {
   if (!live || !sid || !dbase) return;
   if (type === 'history') { rcStoreAlignMerge(dbase, live, sid, frame); return; }
+  if (type === 'final') { rcLiveRecordFinal(dbase, live, sid, frame); return; }
+  if (type === 'user_msg') live.turns[sid] = false; // 新轮开始：cc 记账重新起算
   var f = rcLiveFrameFields(type, frame);
-  if (f) rcLivePush(live, dbase, sid, f.role, f.fields);
+  if (!f) return;
+  var entry = rcLivePush(live, dbase, sid, f.role, f.fields);
+  if (f.role === 'cc' && entry) live.turns[sid] = true;
 }
 
 const rccwsMixin = {

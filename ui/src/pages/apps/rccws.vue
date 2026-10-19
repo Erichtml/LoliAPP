@@ -1271,6 +1271,7 @@ export default {
       // 旧会话收尾：缓冲冲进块后立即落盘（半截正文/脏块不带走也不丢），再切
       this._flushDeltaNow();
       this.saveLocalMessages();
+      this._cancelPendingMsgSave();
       var sid = rcShortId(Date.now());
       this.streamingMsg = null; // 同 onPickSession：旧会话的流式块不能带进新会话
       this._dropDeltaBuf();
@@ -1298,6 +1299,7 @@ export default {
       // 先把 delta 缓冲冲进块（标脏）再落盘：缓冲里 ≤120ms 的尾巴不冲就丢
       this._flushDeltaNow();
       this.saveLocalMessages();
+      this._cancelPendingMsgSave(); // 挂起的延迟落盘不能再带着旧会话的上下文跑
       // 关键：流式块/轮次状态是「当前会话」的，切走必须一起清——
       // 否则新会话的 delta 会追加进旧会话的游离消息对象，两轮正文串页
       this.streamingMsg = null;
@@ -1334,6 +1336,7 @@ export default {
       if (this.turnRunning) { this.rcToast('生成中不能重建，等本轮结束'); return; }
       var sid = this.rcSessionId;
       try { rcMsgClear(this.$rccwsDbase, sid); } catch (e) {}
+      this._cancelPendingMsgSave(); // 清仓后挂起的延迟落盘不能再把旧块写回来
       if (this._rcHistWm && this._rcHistWm[sid] !== undefined) {
         delete this._rcHistWm[sid];
         this._persistHistWm();
@@ -1355,6 +1358,7 @@ export default {
       this.rcSend('drop_session', { session_id: this.rcSessionId });
       this._flushDeltaNow(); // 销毁前同样先冲缓冲落盘，本地分片留个完整终态
       this.saveLocalMessages();
+      this._cancelPendingMsgSave();
       this.streamingMsg = null;
       this._dropDeltaBuf();
       this.turnRunning = false;
@@ -1614,18 +1618,25 @@ export default {
         nonSys.push(list[w]);
       }
       list = nonSys;
-      // 接缝合并：切走会话时未封口的流式半块（客户端 m+纯数字 id）+ 切走后
-      // 记录器补录的完整块（src=live）相邻且互为前缀——半块是完整块的子集，
-      // 丢弃半块只留权威全文（不并排显示同一段正文两遍）
+      // 接缝合并（v2 泛化）：切走会话时未封口的流式半块（客户端 m+纯数字 id）
+      // 是记录器随后补录的权威全文（src=live / 真 mid）的子集——旧版只看
+      // 紧邻一对，中间夹一条工具行/提问卡就漏（半块+全文并排显示）。
+      // 现在半块对窗口内所有更靠后的 cc 全文做前缀包含判定，命中即丢半块
       var seam = [];
       for (var g = 0; g < list.length; g++) {
         var cur = list[g] || {};
-        var nxt = list[g + 1];
-        if (cur.role === 'cc' && nxt && (nxt.role === 'cc') &&
-            /^m\d+$/.test(rcString(cur.id)) && nxt.src === 'live' &&
-            cur.text && nxt.text) {
-          var ct = rcString(cur.text), nt = rcString(nxt.text);
-          if (nt.slice(0, ct.length) === ct || ct.slice(0, nt.length) === nt) continue;
+        if (cur.role === 'cc' && /^m\d+$/.test(rcString(cur.id)) && cur.text &&
+            rcString(cur.text).length >= 8) { // 短文本前缀误伤防护（如「好的」）
+          var ct2 = rcString(cur.text);
+          var covered = false;
+          for (var h = g + 1; h < list.length; h++) {
+            var lat = list[h] || {};
+            if (lat.role !== 'cc' || !lat.text) continue;
+            if (/^m\d+$/.test(rcString(lat.id))) continue; // 权威侧=live 补录/真 mid/历史合入，客户端临时半块不算
+            var lt2 = rcString(lat.text);
+            if (lt2.slice(0, ct2.length) === ct2) { covered = true; break; }
+          }
+          if (covered) continue;
         }
         seam.push(cur);
       }
@@ -2405,6 +2416,12 @@ export default {
     _dropDeltaBuf: function () {
       this._deltaBuf = '';
       if (this._deltaTimer) { clearTimeout(this._deltaTimer); this._deltaTimer = null; }
+    },
+    // 撤销挂起的延迟落盘（切会话/新建/销毁时）：同步 saveLocalMessages 之后
+    // 再清一次 400ms 尾随定时器——否则它会在 rcSessionId/msgs 已换成新会话后
+    // 空跑一次（旧会话的脏块再无机会落盘，新会话被无谓扫一遍）
+    _cancelPendingMsgSave: function () {
+      if (this._msgSaveTimer) { clearTimeout(this._msgSaveTimer); this._msgSaveTimer = null; }
     },
 
     // 用户消息广播（带 mid）：本地乐观气泡在 send 瞬间已 push，这里只补 id；
