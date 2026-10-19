@@ -370,6 +370,19 @@ export default {
     try { this.modal = weex.requireModule('modal'); } catch(e) {}
     setTimeout(() => { this.initBridge(); }, 500);
   },
+  onShow() {
+    // v2.0.59：宿主缓存实例可能 mounted/onNewOptions/beforeDestroy 全都不跑，
+    // 残留的 pickFrom 让普通进入直接显示选取模式。每次露脸先验时效，
+    // 过期（nonce 缺失/超 10min）就地清掉走普通浏览。
+    if (this.pickFrom) {
+      var fresh = this._pickNonce && this._pickT && (Date.now() - this._pickT < 10 * 60 * 1000);
+      if (!fresh) {
+        this.pickFrom = '';
+        this._pickNonce = '';
+        this._pickT = 0;
+      }
+    }
+  },
   beforeDestroy() {
     // v2.0.53 修复：页面栈可能缓存带 from='apps_rccws' 的实例复用给下次桌面/普通进入，
     // mounted 不再跑导致 pickFrom 残留成选取模式——退出页必须复位 + 摘监听
@@ -385,9 +398,14 @@ export default {
     applyInitialPathOptions(options) {
       const opts = options || (this.$page && (this.$page.options || this.$page.loadOptions)) || {};
       // 选取模式（from=调用方）：点文件即回传路径并关页（apps_rccws 选附件）。
-      // 无 from = 普通进入（桌面图标/搜索直达等）：必须显式清空，防宿主缓存实例残留
-      if (typeof opts.from === 'string' && opts.from) this.pickFrom = opts.from;
-      else this.pickFrom = '';
+      // v2.0.59 根修：桌面 openApp 给所有页面统一带 from:'desktop'，旧逻辑把任何
+      // 非空 from 都当选取调用方 → 桌面进文件管理必进选取模式。真选取链路
+      // （apps_rccws）必带 pickNonce+pickT，据此白名单；from==='desktop' 显式排除。
+      if (typeof opts.from === 'string' && opts.from && opts.from !== 'desktop' && typeof opts.pickNonce === 'string' && opts.pickNonce) {
+        this.pickFrom = opts.from;
+      } else {
+        this.pickFrom = '';
+      }
       // v2.0.54：nonce+时效存根——宿主缓存实例复用时 mounted/onNewOptions 不重跑，
       // from 会残留；点选时校验 nonce+10min 时效，对不上就地清 pickFrom 走普通浏览
       this._pickNonce = (opts && typeof opts.pickNonce === 'string') ? opts.pickNonce : '';

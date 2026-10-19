@@ -378,10 +378,11 @@
       </div>
     </modal>
 
-    <!-- 简易多任务页（v2.0.45）：长按 HOME 1.2s 到点即显（守护 curl /mt，v2.0.47
-         起按下即起看门狗，不再等松开）。灵动岛同款 floating modal 置顶，卡片列出
-         后台存活应用（媒体在播/桌面页活着，横排卡片），点击原地 navTo 切换——
-         目标应用进程不结束、本会话播放/状态原样保留。 -->
+    <!-- 长按 HOME 后台面板（v2.0.57 改版，原简易多任务页）：左列=迷你播控+消息
+         列表（chaty 会话，未读置顶预览），右列=后台进程，LoliAPP 入口置顶常驻。
+         灵动岛同款 floating modal 置顶；进程点击原地 navTo 切换——目标进程不结束、
+         本会话播放/状态原样保留。长按 1.2s 到点即显（守护 curl /mt，v2.0.47 起
+         按下即起看门狗，不再等松开）。 -->
     <modal
       v-if="mtVisible"
       class="chaty-popup-modal"
@@ -395,13 +396,56 @@
       <div class="chaty-popup-stage">
         <div class="chaty-popup-card chaty-popup-card-expanded mt-card">
           <div class="chaty-popup-head">
-            <text class="chaty-popup-app">切换应用</text>
+            <text class="chaty-popup-app">后台面板</text>
           </div>
-          <div class="mt-list">
-            <div v-for="task in mtTasks" :key="task.key" class="mt-item" @click="mtSwitchTo(task)">
-              <image class="mt-item-icon" :src="task.icon" />
-              <text class="mt-item-name">{{ task.name }}</text>
-              <text class="mt-item-desc">{{ task.desc }}</text>
+          <div class="mt-body">
+            <!-- 左列：迷你播控 + 消息列表 -->
+            <div class="mt-side">
+              <div class="mt-player">
+                <text class="mt-player-title">{{ (nowPlaying && nowPlaying.title) || '未在播放' }}</text>
+                <text class="mt-player-sub">{{ mtPlayerSub }}</text>
+                <div class="mt-ctrl">
+                  <div class="mt-ctrl-btn" @click="playPrev">
+                    <image class="mt-ctrl-img mt-ctrl-flip" :src="require('./src/res/svg/front.png')"></image>
+                  </div>
+                  <div class="mt-ctrl-btn mt-ctrl-main" @click="togglePlayPause">
+                    <image class="mt-ctrl-img" :src="audioPlaying ? require('./src/res/svg/zt.png') : require('./src/res/svg/bf.png')"></image>
+                  </div>
+                  <div class="mt-ctrl-btn" @click="playNext">
+                    <image class="mt-ctrl-img" :src="require('./src/res/svg/front.png')"></image>
+                  </div>
+                </div>
+              </div>
+              <div class="mt-msgs">
+                <text class="mt-sec">消息</text>
+                <div v-for="c in mtMessages" :key="c.type + '_' + c.id" class="mt-msg" @click="mtOpenChaty">
+                  <div class="mt-msg-main">
+                    <text class="mt-msg-name">{{ c.name || '会话' }}</text>
+                    <text class="mt-msg-last">{{ c.lastMsg || '（无内容）' }}</text>
+                  </div>
+                  <text v-if="c.unread > 0" class="mt-msg-badge">{{ c.unread > 99 ? '99+' : c.unread }}</text>
+                </div>
+                <text v-if="!mtMessages.length" class="mt-msg-none">暂无会话</text>
+              </div>
+            </div>
+            <!-- 右列：后台进程；LoliAPP 置顶常驻（不受桌面是否被盖影响，点了
+                 已在前台就只收面板，不做自导航防重入 onShow） -->
+            <div class="mt-procs">
+              <div class="mt-proc mt-proc-pin" @click="mtGoHome">
+                <image class="mt-proc-icon" :src="require('./src/res/desktop/settings1.png')"></image>
+                <div class="mt-proc-info">
+                  <text class="mt-proc-name">LoliAPP</text>
+                  <text class="mt-proc-desc">主程序 · 置顶常驻</text>
+                </div>
+              </div>
+              <div v-for="task in mtTasks" :key="task.key" class="mt-proc" @click="mtSwitchTo(task)">
+                <image class="mt-proc-icon" :src="task.icon"></image>
+                <div class="mt-proc-info">
+                  <text class="mt-proc-name">{{ task.name }}</text>
+                  <text class="mt-proc-desc">{{ task.desc }}</text>
+                </div>
+              </div>
+              <text v-if="!mtTasks.length" class="mt-msg-none">无其他后台进程</text>
             </div>
           </div>
           <div class="chaty-popup-actions">
@@ -596,6 +640,22 @@ export default {
   },
 
   computed: {
+    // v2.0.57 长按 HOME 面板：左列消息列表=chaty 会话按最后时间倒序取前 4，
+    // 带未读角标（chatList 来自 chatyBgMixin，_syncChatListFromDB 落最新）
+    mtMessages() {
+      var list = Array.isArray(this.chatList) ? this.chatList.slice() : [];
+      list.sort(function (a, b) { return (b && b.lastTime || 0) - (a && a.lastTime || 0); });
+      return list.slice(0, 4);
+    },
+    // 迷你播控副标题：状态文本与桌面播放器 statusText 同款口径
+    mtPlayerSub() {
+      var np = this.nowPlaying || {};
+      if (np.quality === 'loading') return '正在解析音频…';
+      if (np.quality === 'error') return '播放失败，已跳过';
+      if (this.audioPlaying) return np.singer_text || '正在播放';
+      if (this.audioPaused) return '已暂停';
+      return 'QQ音乐 · 桌面播控';
+    },
     currentDisplayAudioTime() {
       var time = this.isAudioDragging ? this.dragAudioTime : this.audioPosition;
       var duration = this.normalizedAudioDuration;
@@ -1293,20 +1353,16 @@ export default {
     // 弹层只在「媒体在播、桌面被盖住」的切换场景给出主应用入口。
     showMultitask() {
       this.refreshMultitaskTasks();
+      // v2.0.57：左列消息列表开面板时刷一次聊天会话表（后台 mixin 周期同步，
+      // 这里强制落最新，未读角标/末条预览不滞后）
+      try { this._syncChatListFromDB(); } catch (e) {}
       this.mtVisible = true;
       this._kbHotUntil = Date.now() + 120000;   // 键盘轮询回热档，modal 期感知新请求
     },
     refreshMultitaskTasks() {
+      // v2.0.57：右列只列 LoliAPP 之外的后台进程——LoliAPP 入口改由模板里
+      // 置顶常驻的 mt-proc-pin 承担（不再按「桌面是否被盖」条件显隐）
       var tasks = [];
-      var desktopVisible = !readDesktopActivity(this);   // 有 activity = 别的前台页在跑
-      if (!desktopVisible) {
-        tasks.push({ key: 'loliapp', name: '主应用', desc: '回到桌面 / 主程序',
-          // v2.0.46：自跳转 route 不能留空——LoliMedia 前台时弹层属后台 LoliAPP，
-          // 空 route 点了等于没切（正是主诉求场景）。falcon:// 自寻址与
-          // LoliMedia 跨应用调 /tools_keyboard 同款格式（线上已验证），
-          // 把后台的本应用桌面页拉回前台，不重启进程。
-          route: 'falcon://8001687764241341/desktop', icon: require('./src/res/desktop/settings1.png') });
-      }
       // 媒体应用：音乐引擎在播（本应用 musicMixin 状态）或后台听视频进行中
       var playing = this.audioPlaying && this.nowPlaying && (this.nowPlaying.title || this.nowPlaying.song_mid);
       var mediaActive = !!playing || this.loliMediaInstalled;
@@ -1323,6 +1379,19 @@ export default {
     dismissMultitask() {
       this.mtVisible = false;
       this.mtTasks = [];
+    },
+    // v2.0.57：LoliAPP 置顶常驻入口——桌面被盖住时 falcon 自寻址拉回前台
+    // （v2.0.46 同款格式，跨应用已验证）；桌面已在前台则只收面板，不自导航
+    mtGoHome() {
+      this.dismissMultitask();
+      if (!readDesktopActivity(this)) {
+        try { $falcon.navTo('falcon://8001687764241341/desktop'); } catch (e) {}
+      }
+    },
+    // v2.0.57：消息列表点击 → 进 chaty（会话列表页，未读已在面板看到预览）
+    mtOpenChaty() {
+      this.dismissMultitask();
+      try { $falcon.navTo('apps_chaty'); } catch (e) {}
     },
     mtSwitchTo(task) {
       this.dismissMultitask();
@@ -1971,8 +2040,31 @@ export default {
         .catch(function () { /* 网络失败静默：不打断桌面，下次 onShow 再试 */ })
         .then(function () { self._storeUpdateBusy = false; });
     },
+    // v2.0.59：$falcon.toast 在部分宿主构建上不存在（本仓其他页面全都 typeof 守卫过，
+    // 这里旧代码裸调 → TypeError → runStoreUpdate 中途炸掉，_storeUpdateDlBusy 已置位
+    // 无人复位 → 之后每次点红点图标都在 busy 闸上静默返回＝「点图标没反应」）。
+    // 统一走 modal.toast → $falcon.toast → console 三级兜底，绝不抛。
+    deskToast: function (msg) {
+      try {
+        if (!this._desktopModal) {
+          try { this._desktopModal = weex.requireModule('modal'); } catch (e0) { this._desktopModal = null; }
+        }
+        if (this._desktopModal && typeof this._desktopModal.toast === 'function') {
+          this._desktopModal.toast({ message: String(msg), duration: 2.5 });
+          return;
+        }
+      } catch (e1) {}
+      try {
+        if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.toast === 'function') {
+          $falcon.toast(String(msg));
+          return;
+        }
+      } catch (e2) {}
+      try { console.log('[DESK] ' + msg); } catch (e3) {}
+    },
     askStoreUpdate: function (upd) {
       var self = this;
+      try {
       if (!this._desktopModal) {
         try { this._desktopModal = weex.requireModule('modal'); } catch (e) { this._desktopModal = null; }
       }
@@ -1990,49 +2082,60 @@ export default {
             for (var k in self.storeUpdateMap) m[k] = self.storeUpdateMap[k];
             delete m[upd.id];
             self.storeUpdateMap = m;
-            if (typeof $falcon !== 'undefined') $falcon.toast('已忽略 ' + upd.name + ' ' + upd.version);
+            self.deskToast('已忽略 ' + upd.name + ' ' + upd.version);
           }
         });
       } else {
         // modal 不可用时保守直接更新（不替用户做决定忽略）
         self.runStoreUpdate(upd);
       }
+      } catch (e) {
+        // confirm 本身炸（宿主 modal 异常）：别让点图标彻底没反应，直接走更新
+        self.runStoreUpdate(upd);
+      }
     },
     // 下载并安装商店应用更新：curl 落盘 → miniapp_cli install（与商店页同链路，宿主不重启）
     runStoreUpdate: function (upd) {
       if (!this.Shell || !this.Shell.exec) {
-        if (typeof $falcon !== 'undefined') $falcon.toast('Shell 不可用，请从应用商店更新');
+        this.deskToast('Shell 不可用，请从应用商店更新');
         return;
       }
       if (this._storeUpdateDlBusy) return;
       this._storeUpdateDlBusy = true;
       var self = this;
+      // v2.0.59：busy 闸必须任何路径都放（含同步异常），否则一次异常后点图标永久没反应
+      var done = function () { self._storeUpdateDlBusy = false; };
+      try {
       var fileName = 'upd_' + upd.id + '_' + upd.version + '.amr';
       var savedPath = '/userdisk/Favorite/' + fileName;
-      if (typeof $falcon !== 'undefined') $falcon.toast('开始下载 ' + upd.name + ' ' + upd.version + '…');
+      this.deskToast('开始下载 ' + upd.name + ' ' + upd.version + '…');
       try { this.Shell.exec('rm -f "' + savedPath + '"'); } catch (e) {}
       var cmd = 'curl -k -L --connect-timeout 8 -m 580 "' + this.escapeShellDoubleQuoted(upd.url) + '" -o "' + savedPath + '" && echo DL_OK || echo DL_FAIL';
       this.Shell.execAsync(cmd).then(function (r) {
         var out = (typeof r === 'object' ? (r.output || r.stdout || '') : r) || '';
         if (String(out).indexOf('DL_OK') === -1) {
-          self._storeUpdateDlBusy = false;
+          done();
           try { self.Shell.exec('rm -f "' + savedPath + '"'); } catch (e) {}
-          if (typeof $falcon !== 'undefined') $falcon.toast('下载失败，请检查网络');
+          self.deskToast('下载失败，请检查网络');
           return;
         }
-        if (typeof $falcon !== 'undefined') $falcon.toast('下载完成，正在安装…');
+        self.deskToast('下载完成，正在安装…');
         setTimeout(function () {
           try {
             self.Shell.exec('sh -c \'miniapp_cli install "' + self.escapeShellDoubleQuoted(savedPath) + '" && rm -f "' + self.escapeShellDoubleQuoted(savedPath) + '"\' > /dev/null 2>&1 &');
           } catch (e) {}
-          self._storeUpdateDlBusy = false;
+          done();
           // 装完触发一次重查（版本已变，红点自然消失；packages.json 写入有延迟，靠 shop_app_installed 再刷）
           setTimeout(function () { self.checkStoreUpdates(); }, 2500);
         }, 300);
       }).catch(function () {
-        self._storeUpdateDlBusy = false;
-        if (typeof $falcon !== 'undefined') $falcon.toast('下载失败，请检查网络');
+        done();
+        self.deskToast('下载失败，请检查网络');
       });
+      } catch (e) {
+        done(); // 同步异常也放闸，并给出可见反馈
+        this.deskToast('更新失败：' + (e && e.message ? e.message : '未知错误'));
+      }
     },
     // 商店装完应用会 $falcon.trigger('shop_app_installed')（同应用内事件可达），
     // 桌面监听它即时刷新联动入口，不等重试节奏
@@ -2050,6 +2153,7 @@ export default {
 
     openApp(type, payload) {
       if (type === 'lolimedia') {
+        try { if (this.$Dbase && typeof this.$Dbase.write === 'function') this.$Dbase.write('ob_boot_trace', { stage: 'tap_lolimedia' + (this.storeUpdateMap['8001687764241349'] ? '_upd' : ''), at: Date.now() }); } catch (e) {}
         // 商店有更新先问：立即更新 / 忽略此版本
         var upd = this.storeUpdateMap['8001687764241349'];
         if (upd) { this.askStoreUpdate(upd); return; }
@@ -3279,13 +3383,39 @@ export default {
 
 /* 简易多任务页（v2.0.45）：覆盖通知卡固定高度，内容自适应 */
 .mt-card { height: auto; }
-/* v2.0.47：任务改水平排列（竖直列表改横排卡片，图标上名字下） */
-.mt-list { flex-direction: row; margin-top: 6px; margin-bottom: 14px; width: 100%; }
-.mt-item { flex: 1; flex-direction: column; align-items: center; padding: 14px 8px 12px; background-color: #232428; border-radius: 16px; margin-right: 10px; }
-.mt-item:active { opacity: 0.7; }
-.mt-item-icon { width: 48px; height: 48px; border-radius: 24px; margin-bottom: 8px; }
-.mt-item-name { color: #e3e3e3; font-size: 15px; font-weight: bold; text-align: center; }
-.mt-item-desc { color: #8e918f; font-size: 11px; lines: 1; text-overflow: ellipsis; margin-top: 3px; text-align: center; max-width: 170px; }
+/* v2.0.57：长按 HOME 后台面板双列布局——左列=迷你播控+消息列表，右列=后台进程 */
+.mt-body { flex-direction: row; margin-top: 6px; width: 100%; }
+.mt-side { width: 196px; margin-right: 10px; }
+/* 迷你播控 */
+.mt-player { background-color: #232428; border-radius: 14px; padding: 10px 12px 12px; }
+.mt-player-title { color: #e3e3e3; font-size: 13px; font-weight: bold; lines: 1; text-overflow: ellipsis; }
+.mt-player-sub { color: #8e918f; font-size: 10px; lines: 1; text-overflow: ellipsis; margin-top: 2px; }
+.mt-ctrl { flex-direction: row; align-items: center; justify-content: center; margin-top: 8px; }
+.mt-ctrl-btn { width: 30px; height: 30px; border-radius: 15px; background-color: #2e2f33; justify-content: center; align-items: center; margin-left: 6px; margin-right: 6px; }
+.mt-ctrl-btn:active { opacity: 0.7; }
+.mt-ctrl-main { width: 36px; height: 36px; border-radius: 18px; background-color: #d0bcff; }
+.mt-ctrl-img { width: 16px; height: 16px; }
+.mt-ctrl-flip { transform: rotate(180deg); }
+/* 消息列表 */
+.mt-msgs { margin-top: 10px; background-color: #232428; border-radius: 14px; padding: 8px 10px; }
+.mt-sec { color: #8e918f; font-size: 10px; margin-bottom: 2px; }
+.mt-msg { flex-direction: row; align-items: center; padding-top: 6px; padding-bottom: 6px; border-bottom-width: 1px; border-bottom-color: #2c2d31; }
+.mt-msg:last-child { border-bottom-width: 0; }
+.mt-msg:active { opacity: 0.7; }
+.mt-msg-main { flex: 1; }
+.mt-msg-name { color: #e3e3e3; font-size: 12px; font-weight: bold; lines: 1; text-overflow: ellipsis; }
+.mt-msg-last { color: #8e918f; font-size: 10px; lines: 1; text-overflow: ellipsis; margin-top: 1px; }
+.mt-msg-badge { min-width: 16px; height: 16px; border-radius: 8px; background-color: #e0554d; color: #ffffff; font-size: 9px; text-align: center; margin-left: 6px; padding-left: 4px; padding-right: 4px; }
+.mt-msg-none { color: #5f6165; font-size: 11px; text-align: center; margin-top: 8px; margin-bottom: 8px; }
+/* 后台进程（右列）：LoliAPP 置顶常驻 + 其余存活应用 */
+.mt-procs { flex: 1; }
+.mt-proc { flex-direction: row; align-items: center; background-color: #232428; border-radius: 14px; padding: 10px 12px; margin-bottom: 8px; }
+.mt-proc:active { opacity: 0.7; }
+.mt-proc-pin { border-width: 1px; border-color: #d0bcff; }
+.mt-proc-icon { width: 34px; height: 34px; border-radius: 17px; margin-right: 10px; }
+.mt-proc-info { flex: 1; }
+.mt-proc-name { color: #e3e3e3; font-size: 13px; font-weight: bold; lines: 1; text-overflow: ellipsis; }
+.mt-proc-desc { color: #8e918f; font-size: 10px; lines: 1; text-overflow: ellipsis; margin-top: 2px; }
 
 
 

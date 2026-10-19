@@ -245,19 +245,22 @@
                 <text class="inp-val" v-if="inputText">{{ inputText }}</text>
               </div>
               <div class="inp-btns">
-                <div class="ibtn" @click="collapseInputBar" v-if="!isLoading">
+                <!-- 输入了文字时收起低优先级按钮（收/拍照/图片/重试），只留清空+发送：
+                     半宽输入栏塞不下全部按钮，旧版文字一进去「清空」冒出来就把发送键挤出屏外。
+                     只看 inputText：仅挂图片不打字时保留加图入口 -->
+                <div class="ibtn" @click="collapseInputBar" v-if="!isLoading && !inputText">
                   <text class="ibtn-t stow-t">收</text>
                 </div>
-                <div class="ibtn" @click="openCamera">
+                <div class="ibtn" @click="openCamera" v-if="!inputText">
                   <text class="ibtn-t cam-t">拍照</text>
                 </div>
-                <div class="ibtn" @click="openGallery">
+                <div class="ibtn" @click="openGallery" v-if="!inputText">
                   <text class="ibtn-t">图片</text>
                 </div>
                 <div class="ibtn" @click="clearInput" v-if="inputText || pendingImages.length > 0">
                   <text class="ibtn-t">清空</text>
                 </div>
-                <div class="ibtn" @click="regenerate" v-if="canRegenerate && !isLoading">
+                <div class="ibtn" @click="regenerate" v-if="canRegenerate && !isLoading && !inputText">
                   <text class="ibtn-t regen-t">重试</text>
                 </div>
                 <div class="ibtn" @click="stopStream" v-if="isLoading">
@@ -599,6 +602,9 @@ export default {
   onShow: function() {
     markDesktopActivity(this, 'apps_assis');
     this.consumeLaunchChatRequest();
+    // 回到前台先对一次引擎状态：息屏/切后台期间通知链可能丢更新，
+    // 页面会停在旧的 isLoading / 旧消息上（真机表现就是整页"卡住"）。
+    if (this.bridge) this.pullAiAssisState();
     this.updateEditScreenSize();
     // 相机回传未在窗口期内到达（没拍就退出）：撤掉悬挂的 tools_camera handler，
     // 防止下次正常用相机拍照时误触发编辑器
@@ -855,13 +861,23 @@ export default {
     // 断掉，页面就永远停在旧状态——真机表现为新内容卡住、滚动也不再跟随。
     // 1.2s 无拉取即强制补拉（直接重读引擎状态，链路自愈）；顺带补一发
     // scrollToBottom（scrollToElement 在布局未稳时会静默失败，稳态重试兜底）。
+    // 看门狗第一优先追平引擎 rev：通知链丢更新时（后台冻结/页面休眠恢复），
+    // isLoading 可能停在 true（转圈不收）或消息停在旧快照——两者都表现为"卡住"。
     this.assisStreamWatchdog = setInterval(function() {
-      if (!self.isLoading) return;
-      if (Date.now() - (self._lastAssisPullAt || 0) > 1200) {
-        try { self.pullAiAssisState(); } catch (e) {}
+      var rev = -1;
+      var pulled = false;
+      try { rev = aiAssisGetRev(); } catch (e0) {}
+      // 锚点用 aiAssisRev：每次 pull 都会刷新它（通知链正常时看门狗零重复拉取）
+      if (rev !== self.aiAssisRev) {
+        pulled = true;
+        try { self.pullAiAssisState(); } catch (e1) {}
+      } else if (self.isLoading && Date.now() - (self._lastAssisPullAt || 0) > 1200) {
+        pulled = true;
+        try { self.pullAiAssisState(); } catch (e2) {}
       }
-      if (self.followBottom) {
-        try { self.scrollToBottom(); } catch (e) {}
+      // 空闲且 rev 未变时保持零成本（旧行为）；追平/补拉后按需补滚
+      if (self.followBottom && (self.isLoading || pulled)) {
+        try { self.scrollToBottom(); } catch (e3) {}
       }
     }, 500);
     setTimeout(function() { self.initBridge(); }, 600);
@@ -983,7 +999,7 @@ export default {
         }
       } catch (e) {}
       this.loadUiState();
-      this.initAiAssis(M);
+      this.initAiAssis(M); // 内部 pull 一次（同时把 aiAssisRev 追平引擎）
       this.consumeLaunchChatRequest();
     },
 
@@ -3668,11 +3684,12 @@ export default {
   color: #91c9f5;
 }
 
-/* 发送按钮：激活态=M3 主色反白 */
+/* 发送按钮：激活态=M3 主色反白。flex-shrink:0 保险——按钮行再挤也不压发送键 */
 .send-btn {
   height: 40px;
   padding-left: 16px;
   padding-right: 16px;
+  flex-shrink: 0;
   background-color: #333438;
   border-radius: 20px;
   justify-content: center;

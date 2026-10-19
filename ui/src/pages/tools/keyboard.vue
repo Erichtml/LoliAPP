@@ -879,23 +879,6 @@ export default {
     this.measureCharWidth();
   },
 
-  // 光标闪烁：首次进入（mounted）和每次重新显示（onShow）都启动，避免只 onShow 时首屏不闪
-  startCursorBlink() {
-    var self = this;
-    if (this.cursorBlinkTimer) clearInterval(this.cursorBlinkTimer);
-    this.cursorVisible = true;
-    this.cursorBlinkTimer = setInterval(function () {
-      // 打字高峰期暂停闪烁：blink 每 500ms 翻转响应式字段 = 整页重渲染，
-      // 与按键渲染叠加会把弱机 JS 线程持续打满（连击死机的放大器）。
-      // 击键后 1.2s 内光标保持常亮，停手后恢复闪烁。
-      if (Date.now() - (self._lastTypeAt || 0) < 1200) {
-        if (!self.cursorVisible) self.cursorVisible = true;
-        return;
-      }
-      self.cursorVisible = !self.cursorVisible;
-    }, 500);
-  },
-
   beforeDestroy() {
     if (this.floating) this.kbTrace('kbcomp destroy settled=' + (this._sessionSettled ? 1 : 0));
     if (this.cursorBlinkTimer) {
@@ -950,6 +933,25 @@ export default {
   },
 
   methods: {
+    // 光标闪烁：首次进入（mounted）和每次重新显示（onShow）都启动，避免只 onShow 时首屏不闪
+    // 注意：必须在 methods 内——放成顶层自定义选项不会被挂到 this 上，
+    // mounted/onShow 调 this.startCursorBlink() 会抛 not a function，
+    // 且 onShow 里排在它后面的 measureDisplayScroller/measureCharWidth 会整段被跳过。
+    startCursorBlink() {
+      var self = this;
+      if (this.cursorBlinkTimer) clearInterval(this.cursorBlinkTimer);
+      this.cursorVisible = true;
+      this.cursorBlinkTimer = setInterval(function () {
+        // 打字高峰期暂停闪烁：blink 每 500ms 翻转响应式字段 = 整页重渲染，
+        // 与按键渲染叠加会把弱机 JS 线程持续打满（连击死机的放大器）。
+        // 击键后 1.2s 内光标保持常亮，停手后恢复闪烁。
+        if (Date.now() - (self._lastTypeAt || 0) < 1200) {
+          if (!self.cursorVisible) self.cursorVisible = true;
+          return;
+        }
+        self.cursorVisible = !self.cursorVisible;
+      }, 500);
+    },
     // v1.22.10 埋点：排「第二次点不开键盘」用，定位后下版本摘（与桌面宿主同文件共时间线）
     kbTrace(msg) {
       try {

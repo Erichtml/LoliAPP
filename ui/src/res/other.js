@@ -1354,7 +1354,7 @@ function _aiBuildApiMessagesForChat(chatId) {
     content: '你是一个智能学习助手。请始终使用标准的Markdown和LaTeX语法进行回复。\n\n【输出限制】禁止使用 emoji 表情符号（设备无法渲染，会显示为乱码）；禁止使用 Markdown 表格（设备不渲染表格），需要列举多项内容时改用列表逐行列出。\n\n如果你需要出选择题，请严格使用以下格式：\n[MCQ]\n题目：这里是题目内容\nA. 选项A\nB. 选项B\nC. 选项C\nD. 选项D\n[/MCQ]\n\n如果你想提供推荐回复供用户快捷点击，请在回复的最后使用以下格式：\n[SUGGEST]\n- 推荐回复1\n- 推荐回复2\n- 推荐回复3\n[/SUGGEST]\n\n当你需要获取实时信息、最新新闻或用户明确要求查询的资料时，请单独输出一行：[SEARCH]搜索关键词[/SEARCH]，然后停止输出，等待搜索结果。收到搜索结果后，基于搜索结果继续回答，不要再输出[SEARCH]标记。'
   };
   if (_aiShellSwitchOn()) {
-    systemPrompt.content += '\n\n你可以调用 run_shell 工具在这台词典笔的本地 shell 上执行命令（查看文件、系统状态、进程等本机信息）。需要本机信息或本机操作时直接调用工具，拿到执行结果后再继续回答。只执行能快速返回、无破坏性的命令。';
+    systemPrompt.content += '\n\n你可以调用工具在这台词典笔的本地环境操作：run_shell 执行 shell 命令（查看系统状态、进程等；命令写成一行，只执行能快速自行退出、无破坏性的命令，绝不执行 ping（不带 -c）、top、watch、tail -f 等长驻命令）；read_file 按行读文件（带行号，大文件用 offset/limit 分段读）；write_file 写文本文件（覆盖写，小文本文件用）。需要本机信息时直接调用工具，拿到执行结果后再继续回答。';
   }
   filtered.unshift(systemPrompt);
   return filtered;
@@ -1910,13 +1910,47 @@ var _aiShellToolDef = {
   type: 'function',
   function: {
     name: 'run_shell',
-    description: '在这台词典笔设备的本地 shell 上执行一条命令并返回输出（普通权限，非交互）。适合查看设备信息、文件、进程等。命令应能快速返回，不要执行交互式、长驻或破坏性命令。',
+    description: '在这台词典笔设备的本地 shell 上执行一条命令并返回输出（普通权限，非交互）。适合查看设备信息、文件、进程等。命令必须能在几秒内自行退出：绝对不要执行 ping（不带 -c）、top、watch、tail -f、交互式或长驻命令。命令必须写成一行，不要换行。',
     parameters: {
       type: 'object',
       properties: {
         command: { type: 'string', description: '要执行的 shell 命令，例如：ls /sdcard' }
       },
       required: ['command']
+    }
+  }
+};
+
+// read_file / write_file：比 cat/sed 重定向更稳的文件读写通道
+// （读带行号便于后续精确引用行号；写走 printf 单引号转义，任意内容安全落盘）
+var _aiReadFileToolDef = {
+  type: 'function',
+  function: {
+    name: 'read_file',
+    description: '按行读取设备上的文本文件，输出带行号（行号: 内容）。适合查看配置、日志、代码。读大文件用 offset/limit 分段，不要一次读完。',
+    parameters: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: '文件的绝对路径，例如 /userdisk/loli/cfg.json' },
+        offset: { type: 'number', description: '起始行号（从 1 开始，默认 1）' },
+        limit: { type: 'number', description: '读取行数（默认 120，最大 400）' }
+      },
+      required: ['path']
+    }
+  }
+};
+var _aiWriteFileToolDef = {
+  type: 'function',
+  function: {
+    name: 'write_file',
+    description: '把文本内容写入设备上的文件（整文件覆盖）。写之前若不确定原内容，先 read_file 看。仅用于小文本文件（配置、笔记等），不要写二进制。',
+    parameters: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: '目标文件的绝对路径' },
+        content: { type: 'string', description: '要写入的完整文本内容（覆盖原文件）' }
+      },
+      required: ['path', 'content']
     }
   }
 };
@@ -1932,7 +1966,7 @@ function _aiShellSwitchOn() {
 
 function _aiApplyShellTools(body) {
   if (!body || !_aiShellSwitchOn()) return false;
-  body.tools = [_aiShellToolDef];
+  body.tools = [_aiShellToolDef, _aiReadFileToolDef, _aiWriteFileToolDef];
   body.tool_choice = 'auto';
   return true;
 }
@@ -1977,14 +2011,30 @@ function _aiResolveShell() {
 function _aiExecOneShell(cmd, onDone) {
   var shell = _aiResolveShell();
   if (!shell) { onDone('（Shell 模块不可用）'); return; }
-  var finish = function (res) { onDone(_aiShellCapOutput(_aiShellExtractOutput(res))); };
+  // 原生 execAsync 无超时（popen + 阻塞 fgets，命令不退出就永远挂着），
+  // 模型跑 ping/top 这类不自退命令会把整条任务卡死。JS 侧 20s 结算竞速：
+  // 超时先给占位结果让任务继续；迟到的 settle 用 settled 标志吞掉。
+  // 注意超时后原生线程仍堵在 fgets 里（JS 杀不到），属于可接受残留。
+  var settled = false;
+  var finish = function (res) {
+    if (settled) return;
+    settled = true;
+    onDone(_aiShellCapOutput(_aiShellExtractOutput(res)));
+  };
+  var guard = setTimeout(function () {
+    if (settled) return;
+    settled = true;
+    onDone('（命令执行超时：20s 内未结束，已跳过。勿执行 ping/top 等不会自行退出的命令）');
+  }, 20000);
   // 优先异步执行（不阻塞 UI 线程）；旧构建无 execAsync 才退同步 exec
   if (typeof shell.execAsync === 'function') {
     try {
-      shell.execAsync(cmd).then(finish).catch(function () { finish(''); });
+      shell.execAsync(cmd).then(function (res) { clearTimeout(guard); finish(res); })
+        .catch(function () { clearTimeout(guard); finish(''); });
       return;
-    } catch (e) { /* 落到同步 exec */ }
+    } catch (e) { clearTimeout(guard); /* 落到同步 exec */ }
   }
+  clearTimeout(guard);
   var out = '';
   try { out = shell.exec(cmd); } catch (e2) { out = ''; }
   finish(out);
@@ -2020,10 +2070,55 @@ function _aiSealToolRoundBlock(task) {
   _aiTouch(task.chatId);
 }
 
+// shell 单引号安全转义：包一对单引号，内容里的 ' 写成 '\'' （POSIX sh 通用）
+function _aiShellSq(s) {
+  return "'" + String(s).replace(/'/g, "'\\''") + "'";
+}
+
+// run_shell 实证坑：模型会把长命令 pretty-print 折行（参数里带真实换行），
+// sh -c 逐行执行后行中的 grep/find 被劈成 g/gre 报 not found，整条命令碎掉。
+// 无 heredoc（<<）时把所有换行压平成空格——单行命令语义不变；带 heredoc 的
+// 多行脚本保留原样（折行问题在描述里已警告模型「命令必须写成一行」）。
+function _aiSanitizeShellCmd(cmd) {
+  var c = String(cmd || '');
+  if (c.indexOf('<<') === -1) c = c.replace(/\s*\r?\n\s*/g, ' ');
+  return c.trim();
+}
+
+// read_file → awk 取行窗口 + 行号前缀；窗口越界时附总行数提示，模型能继续翻页
+function _aiBuildReadFileCmd(args) {
+  var path = _aiSafeStr(args && args.path).trim();
+  if (!path) return null;
+  var start = parseInt(args && args.offset, 10); if (!isFinite(start) || start < 1) start = 1;
+  var limit = parseInt(args && args.limit, 10); if (!isFinite(limit) || limit < 1) limit = 120;
+  if (limit > 400) limit = 400;
+  var end = start + limit - 1;
+  return "awk 'NR>=" + start + " && NR<=" + end + " {printf \"%d: %s\\n\", NR, $0} " +
+    "END{if (NR>" + end + ") printf \"(共 \" NR \" 行，还剩 \" (NR - " + end + ") \" 行未读，可加大 offset 继续)\\n\"; " +
+    "else if (NR==0) printf \"(空文件)\\n\"}' " + _aiShellSq(path) + " 2>&1";
+}
+
+// write_file → printf '%s\n' 单引号转义落盘（覆盖写）；任意内容（引号/反斜杠/$）都安全
+function _aiBuildWriteFileCmd(args) {
+  var path = _aiSafeStr(args && args.path).trim();
+  if (!path) return null;
+  var content = args && typeof args.content === 'string' ? args.content : _aiSafeStr(args && args.content);
+  if (content.length > 8000) content = content.slice(0, 8000);
+  return "printf '%s\\n' " + _aiShellSq(content) + " > " + _aiShellSq(path) + " 2>&1 && echo written: " + _aiShellSq(path);
+}
+
 function _aiExecToolCalls(task, calls) {
   if (!task || _aiAssis.tasks[task.chatId] !== task) return;
   var loc = _aiLocateAssistantMessage(task);
   if (!loc || !loc.msg) { _aiFinishTask(task, false, ''); return; }
+  // 工具执行期让流式看门狗闭嘴：startedAt/_lastProgressAt/hasContent 是校准给
+  // 「流」的超时（首字节 240s / idle 180s），工具轮期间没人刷新它们，
+  // 模型跑一条稍慢的命令（或多条命令累计）就会被误杀成「响应超时/无进展」，
+  // 表现就是「工具卡住直到超时」。这里把三者重置为「刚有进展」，
+  // 续答流开始时 _aiStartResumeStream 会重新校准，语义安全。
+  task.startedAt = Date.now();
+  task._lastProgressAt = Date.now();
+  task.hasContent = true;
   // tool_calls 挂到当前 assistant 消息上持久化，之后按 OpenAI 原生格式回放
   var host = loc.msg;
   if (!Array.isArray(host.tool_calls)) host.tool_calls = [];
@@ -2051,28 +2146,40 @@ function _aiExecToolCalls(task, calls) {
       return;
     }
     var item = pending[i];
-    if (item.name !== 'run_shell') {
-      // 只实现了 run_shell；未知工具给占位结果，避免模型干等
+    if (item.name !== 'run_shell' && item.name !== 'read_file' && item.name !== 'write_file') {
+      // 只实现了这三个工具；未知工具给占位结果，避免模型干等
       _aiPushToolResult(task, item.id, '（未知工具：' + item.name + '）', '');
       runOne(i + 1);
       return;
     }
     var cmd = '';
-    try {
-      var args = JSON.parse(item.args || '{}');
-      cmd = _aiSafeStr(args && args.command).trim();
-    } catch (e) {
-      cmd = _aiSafeStr(item.args).trim();
+    var args = null;
+    try { args = JSON.parse(item.args || '{}'); } catch (e) { args = null; }
+    if (item.name === 'run_shell') {
+      cmd = _aiSafeStr(args && args.command);
+      if (!cmd) cmd = _aiSafeStr(item.args);
+      cmd = _aiSanitizeShellCmd(cmd);
+      if (cmd.length > 500) cmd = cmd.slice(0, 500);
+    } else if (item.name === 'read_file') {
+      cmd = _aiBuildReadFileCmd(args);
+      if (!cmd) { _aiPushToolResult(task, item.id, '（参数缺少 path）', ''); runOne(i + 1); return; }
+    } else { // write_file
+      cmd = _aiBuildWriteFileCmd(args);
+      if (!cmd) { _aiPushToolResult(task, item.id, '（参数缺少 path）', ''); runOne(i + 1); return; }
     }
-    if (cmd.length > 500) cmd = cmd.slice(0, 500);
     if (!cmd) {
       _aiPushToolResult(task, item.id, '（参数缺少 command）', '');
       runOne(i + 1);
       return;
     }
+    // 终端小卡展示：run_shell 显示命令本身；read/write_file 显示友好形式
+    var disp = cmd;
+    if (item.name === 'read_file') disp = 'read_file ' + _aiSafeStr(args && args.path).trim();
+    else if (item.name === 'write_file') disp = 'write_file ' + _aiSafeStr(args && args.path).trim() + '（' + _aiSafeStr(args && args.content).length + ' 字符）';
     _aiExecOneShell(cmd, function (output) {
       if (_aiAssis.tasks[task.chatId] !== task) return; // 等待期间被打断
-      _aiPushToolResult(task, item.id, output, cmd);
+      task._lastProgressAt = Date.now(); // 多命令轮逐条刷新：累计耗时不会误触 idle 超时
+      _aiPushToolResult(task, item.id, output, disp);
       runOne(i + 1);
     });
   };
