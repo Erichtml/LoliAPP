@@ -612,24 +612,45 @@ function rcFinalMetaFromFrame(frame) {
   return parts.join('  ');
 }
 
-// final 封口去重（热切换「炸记录」主凶）：一轮里 cc_msg 已经把各段正文
-// 逐块封口落仓，final 的全文是这些块的汇总——再录就是同一段正文两遍。
-// 前台路径靠 streamingMsg 收尾天然不重录；记录器路径此前没有对应逻辑，
-// 每轮必多录一条 final 全文。规则：本轮已录过 cc_msg → final 不录
-// （内容已覆盖，仅丢用量摘要）；本轮一条 cc 都没录（纯 final 轮 / 前台
-// 切走后只剩半块的轮）→ 录 final，它就是权威全文。
+// final 封口（v3：永不丢弃）。桥端 _handleResult 先把收尾正文 flush 成
+// cc_msg 再发 final——final.mid == 收尾 cc_msg.mid（同 id），但 final.text
+// = obj.result，经常 ⊋ cc_msg 各段并集（工具后的收尾正文可能只有 final 带）。
+// v2「本轮录过 cc 就不录 final」直接把多出的正文丢了（切换后记录不完整
+// 事故，80% 命中）。v3 规则：
+// ① mid 已见（撞收尾 cc_msg）→ 把那条条目【就地升级】为全文：缓冲里改
+//    文本；已冲盘走 rcMsgReplaceByIds 同 id 替换——同一位置补全，零重复
+// ② mid 未见 → 照常 push 一条（gap 兜底：可能整轮只有 final 带正文）；
+//    与分段的重复交给载入端子串包含合并吸收
+// ③ 无正文 → 只抬水位
 function rcLiveRecordFinal(dbase, live, sid, frame) {
-  var sawCc = live.turns[sid];
-  live.turns[sid] = false; // 轮边界：后续 cc_msg 属于下一轮
   var text = rcString(frame.text);
   var fmid = rcString(frame.mid);
-  if (sawCc) {
-    if (fmid) rcLiveNoteMid(dbase, live, sid, fmid); // 水位照抬：重开不补推
+  live.turns[sid] = false; // 轮边界：后续 cc_msg 属于下一轮
+  if (!text) {
+    if (fmid) rcLiveNoteMid(dbase, live, sid, fmid);
     return;
   }
-  rcLivePush(live, dbase, sid, 'cc', {
-    mid: fmid, text: text, state: 'done', meta: rcFinalMetaFromFrame(frame)
-  });
+  var meta = rcFinalMetaFromFrame(frame);
+  if (fmid && rcLiveSeen(live, fmid)) {
+    var hit = false;
+    var buf = live.bufs[sid];
+    if (buf) {
+      for (var i = buf.length - 1; i >= 0; i--) {
+        if (buf[i] && buf[i].id === fmid) {
+          buf[i].text = text; buf[i].state = 'done'; buf[i].meta = meta;
+          hit = true; break;
+        }
+      }
+    }
+    if (!hit && dbase) {
+      var missed = rcMsgReplaceByIds(dbase, sid, 0, [{
+        id: fmid, role: 'cc', text: text, state: 'done', meta: meta, time: Date.now()
+      }]);
+      hit = missed.length === 0;
+    }
+    if (hit) return; // 就地升级成功：全文已落该位，不重复入列
+  }
+  rcLivePush(live, dbase, sid, 'cc', { mid: fmid, text: text, state: 'done', meta: meta });
 }
 
 // 统一入口：一条会话事件帧落仓（内容帧记账 / history 合并）

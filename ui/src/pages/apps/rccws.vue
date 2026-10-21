@@ -1618,25 +1618,33 @@ export default {
         nonSys.push(list[w]);
       }
       list = nonSys;
-      // 接缝合并（v2 泛化）：切走会话时未封口的流式半块（客户端 m+纯数字 id）
-      // 是记录器随后补录的权威全文（src=live / 真 mid）的子集——旧版只看
-      // 紧邻一对，中间夹一条工具行/提问卡就漏（半块+全文并排显示）。
-      // 现在半块对窗口内所有更靠后的 cc 全文做前缀包含判定，命中即丢半块
+      // 接缝合并（v3）：两类重复吸收——
+      // A. 客户端临时半块（m+纯数字 id，切走时未封口的流式半截）：被任一
+      //    更靠后的权威 cc 以前缀覆盖即丢（≥8 字）
+      // B. 分段重复（v3 final 兜底推了全文条目、或历史残留的分段+全文并存）：
+      //    任一条 cc 的全文被另一条更靠后的 cc 以【子串】形式完整包含即丢
+      //    （≥16 字，防「好的」类短句跨轮误伤）
       var seam = [];
       for (var g = 0; g < list.length; g++) {
         var cur = list[g] || {};
-        if (cur.role === 'cc' && /^m\d+$/.test(rcString(cur.id)) && cur.text &&
-            rcString(cur.text).length >= 8) { // 短文本前缀误伤防护（如「好的」）
-          var ct2 = rcString(cur.text);
-          var covered = false;
-          for (var h = g + 1; h < list.length; h++) {
-            var lat = list[h] || {};
-            if (lat.role !== 'cc' || !lat.text) continue;
-            if (/^m\d+$/.test(rcString(lat.id))) continue; // 权威侧=live 补录/真 mid/历史合入，客户端临时半块不算
-            var lt2 = rcString(lat.text);
-            if (lt2.slice(0, ct2.length) === ct2) { covered = true; break; }
+        if (cur.role === 'cc' && cur.text) {
+          var ct3 = rcString(cur.text);
+          var clen = ct3.length;
+          if (clen >= 8) {
+            var covered = false;
+            for (var h = g + 1; h < list.length; h++) {
+              var lat = list[h] || {};
+              if (lat.role !== 'cc' || !lat.text) continue;
+              var lt3 = rcString(lat.text);
+              if (clen >= 16) {            // 规则 B：子串包含，容器不限身份
+                if (lt3.indexOf(ct3) >= 0) { covered = true; break; }
+              } else if (!/^m\d+$/.test(rcString(lat.id))) {
+                // 规则 A：短半块只认权威（live 补录/真 mid/历史合入）的前缀
+                if (lt3.slice(0, clen) === ct3) { covered = true; break; }
+              }
+            }
+            if (covered) continue;
           }
-          if (covered) continue;
         }
         seam.push(cur);
       }
