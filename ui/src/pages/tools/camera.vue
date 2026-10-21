@@ -57,6 +57,9 @@ const RECORD_HEIGHT = 720;
 const CAM_HB_FILE = '/tmp/loli_cam.hb';
 const CAM_PREV_PID_FILE = '/tmp/loli_cam_prev.pid';
 const CAM_REC_PID_FILE = '/tmp/loli_cam_rec.pid';
+// v2.0.61 双键拍照：前台标记 + 触发文件（/data 掉电不丢，守护与页面跨进程共享）
+const CAM_DK_FG_FILE = '/data/loli_cam_fg';
+const CAM_DK_SHOT_FILE = '/data/loli_cam_shot';
 
 export default {
   data() {
@@ -106,6 +109,7 @@ export default {
 
   beforeDestroy() {
     this._pageDead = true;
+    this.stopDualkeyPoll();
     if (this._mountedTimer) { clearTimeout(this._mountedTimer); this._mountedTimer = null; }
     this.cleanupCameraProcesses();
   },
@@ -127,6 +131,8 @@ export default {
           }
           if (this.shell && this.shell.exec) {
             this.bridgeReady = true;
+            // 桥就绪后补挂双键拍照轮询（onShow 可能早于 shell 就绪，markCamFg 当时落不了盘）
+            if (!this._pageHidden) { this.markCamFg(1); this.startDualkeyPoll(); }
             let size = this.shell.getScreenSize();
             if (size && size.width && size.height) {
               // 物理窄边作为 W (通常是 266 或 280)
@@ -229,6 +235,33 @@ export default {
       if (!this.shell || !this.shell.exec) return;
       try {
         this.shell.exec("for f in /proc/[0-9]*/cmdline; do p=$(echo $f | cut -d/ -f3); [ \"$p\" = \"$$\" ] && continue; c=$(tr '\\0' ' ' < $f 2>/dev/null); case \"$c\" in *gst-launch*'" + device + "'*) kill -9 $p 2>/dev/null;; esac; done; echo ok");
+      } catch (e) {}
+    },
+
+    // ===== v2.0.61 双键拍照：相机前台时 HOME+POWER=拍照而非全局截图 =====
+    // 守护脚本探 /data/loli_cam_fg=1 → 写 /data/loli_cam_shot；本页 800ms 轮询消费走 takePhoto()
+    markCamFg(on) {
+      if (!this.shell || !this.shell.exec) return;
+      try { this.shell.exec('echo ' + (on ? 1 : 0) + ' > ' + CAM_DK_FG_FILE); } catch (e) {}
+    },
+    startDualkeyPoll() {
+      if (this._dkTimer) return;
+      var self = this;
+      this._dkTimer = setInterval(function () { self.pollDualkeyShot(); }, 800);
+    },
+    stopDualkeyPoll() {
+      if (this._dkTimer) { clearInterval(this._dkTimer); this._dkTimer = null; }
+      this.markCamFg(0); // 前台标记随页面退场清零（onHide/onUnload/beforeDestroy 全走这里）
+    },
+    pollDualkeyShot() {
+      if (this._pageDead || this._pageHidden) return;
+      if (this.getLoadOption('camReq', '')) return; // assis 拍照链路进行中不劫持
+      if (!this.bridgeReady || !this.shell || !this.shell.exec) return;
+      // shell.exec 同步返回（res.output），cat+rm 一条命令原子消费触发文件
+      try {
+        var res = this.shell.exec('c=$(cat ' + CAM_DK_SHOT_FILE + ' 2>/dev/null); [ -n "$c" ] && rm -f ' + CAM_DK_SHOT_FILE + '; echo "$c"');
+        var out = String((res && typeof res === 'object' ? res.output : res) || '');
+        if (out.indexOf('1') !== -1) this.takePhoto();
       } catch (e) {}
     },
 
@@ -705,16 +738,20 @@ export default {
     showError(m) { this.toast('错误: ' + m); },
     onShow() {
       this._pageHidden = false;
+      this.markCamFg(1);
+      this.startDualkeyPoll();
       if (!this.isPreviewing) this.startPreview();
     },
     onHide() {
       this._pageHidden = true;
+      this.stopDualkeyPoll();
       if (this._mountedTimer) { clearTimeout(this._mountedTimer); this._mountedTimer = null; }
       this.cleanupCameraProcesses();
     },
     // 页面卸载：框架不保证 beforeDestroy 一定触发，onUnload 是 BasePage 显式派发的卸载钩子
     onUnload() {
       this._pageDead = true;
+      this.stopDualkeyPoll();
       if (this._mountedTimer) { clearTimeout(this._mountedTimer); this._mountedTimer = null; }
       this.cleanupCameraProcesses();
     }

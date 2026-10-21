@@ -401,17 +401,19 @@
           <div class="mt-body">
             <!-- 左列：迷你播控 + 消息列表 -->
             <div class="mt-side">
+              <!-- v2.0.63：LoliMedia 在播时播控整组切换到媒体引擎（lmc_ext_state
+                   跨应用通道），标题/副题/按钮全走 mtPlayerView 视图模型 -->
               <div class="mt-player">
-                <text class="mt-player-title">{{ (nowPlaying && nowPlaying.title) || '未在播放' }}</text>
-                <text class="mt-player-sub">{{ mtPlayerSub }}</text>
+                <text class="mt-player-title">{{ mtPlayerView.title || '未在播放' }}</text>
+                <text class="mt-player-sub">{{ mtPlayerView.sub }}</text>
                 <div class="mt-ctrl">
-                  <div class="mt-ctrl-btn" @click="playPrev">
+                  <div class="mt-ctrl-btn" @click="mtCtrl('prev')">
                     <image class="mt-ctrl-img mt-ctrl-flip" :src="require('./src/res/svg/front.png')"></image>
                   </div>
-                  <div class="mt-ctrl-btn mt-ctrl-main" @click="togglePlayPause">
-                    <image class="mt-ctrl-img" :src="audioPlaying ? require('./src/res/svg/zt.png') : require('./src/res/svg/bf.png')"></image>
+                  <div class="mt-ctrl-btn mt-ctrl-main" @click="mtCtrl('toggle')">
+                    <image class="mt-ctrl-img" :src="mtPlayerView.playing ? require('./src/res/svg/zt.png') : require('./src/res/svg/bf.png')"></image>
                   </div>
-                  <div class="mt-ctrl-btn" @click="playNext">
+                  <div class="mt-ctrl-btn" @click="mtCtrl('next')">
                     <image class="mt-ctrl-img" :src="require('./src/res/svg/front.png')"></image>
                   </div>
                 </div>
@@ -626,6 +628,8 @@ export default {
       // 存活应用，点击原地 navTo 切换不杀会话
       mtVisible: false,
       mtTasks: [],
+      // v2.0.63：LoliMedia 媒体引擎跨应用播控快照（lmc_ext_state，null=媒体不在播）
+      mtExtPlayer: null,
 
       // jsapi httpserver 通道（v1.22.9）：原生模块存在则请求/结果全程 HTTP 长轮询，
       // kb_ext_pending 文件轮询退为旧版调用方兜底。模块名与原生侧注册名必须一致。
@@ -672,7 +676,8 @@ export default {
       list.sort(function (a, b) { return (b && b.lastTime || 0) - (a && a.lastTime || 0); });
       return list.slice(0, 4);
     },
-    // 迷你播控副标题：状态文本与桌面播放器 statusText 同款口径
+    // 迷你播控副标题：状态文本与桌面播放器 statusText 同款口径（v2.0.63 起
+    // 媒体引擎在播时由 mtPlayerView 整组接管，本 computed 只剩本应用引擎分支）
     mtPlayerSub() {
       var np = this.nowPlaying || {};
       if (np.quality === 'loading') return '正在解析音频…';
@@ -680,6 +685,25 @@ export default {
       if (this.audioPlaying) return np.singer_text || '正在播放';
       if (this.audioPaused) return '已暂停';
       return 'QQ音乐 · 桌面播控';
+    },
+    // v2.0.63 面板迷你播控视图模型：LoliMedia 媒体引擎在播（lmc_ext_state 新鲜
+    // 且有歌）→ 整组用媒体状态；本应用引擎在播 → 原口径；否则未在播放
+    mtPlayerView() {
+      var ext = this.mtExtPlayer;
+      if (ext && ext.title) {
+        return {
+          title: ext.title,
+          sub: ext.playing ? (ext.singer || '正在播放') : '已暂停',
+          playing: !!ext.playing,
+          ext: true
+        };
+      }
+      return {
+        title: (this.nowPlaying && this.nowPlaying.title) || '',
+        sub: this.mtPlayerSub,
+        playing: !!this.audioPlaying,
+        ext: false
+      };
     },
     currentDisplayAudioTime() {
       var time = this.isAudioDragging ? this.dragAudioTime : this.audioPosition;
@@ -993,7 +1017,11 @@ export default {
               clip: { http: 'http://127.0.0.1:18090/clip', db: 'tools_clipboard_history', pendingKey: 'clip_ext_pending' },
               // v2.0.61 悬浮相册 API 自描述（长轮询，选完即回）
               gallery: { http: 'http://127.0.0.1:18090/gl', pendingKey: 'gl_ext_pending',
-                heartbeatKey: 'gl_ext_heartbeat', resultKeyPrefix: 'gl_ext_result_' }
+                heartbeatKey: 'gl_ext_heartbeat', resultKeyPrefix: 'gl_ext_result_' },
+              // v2.0.63 反向播控自描述：LoliMedia 媒体引擎状态由对端桌面页发布到
+              // lmc_ext_state，本应用面板按钮写 lmc_ext_pending 命令槽（对端轮询消费）
+              mediaPlayer: { stateKey: 'lmc_ext_state', pendingKey: 'lmc_ext_pending',
+                heartbeatKey: 'lmc_ext_heartbeat', actions: ['toggle', 'next', 'prev'] }
             });
           } catch (em1) {}
         }
@@ -1502,6 +1530,15 @@ export default {
       // 这里强制落最新，未读角标/末条预览不滞后）
       try { this._syncChatListFromDB(); } catch (e) {}
       this.mtVisible = true;
+      this.refreshMtExtPlayer();
+      // v2.0.63：面板开着期间 2s 刷一次媒体引擎播控快照（标题/播放态跟进）
+      if (!this._mtExtTimer) {
+        var self = this;
+        this._mtExtTimer = setInterval(function () {
+          if (!self.mtVisible) return;
+          self.refreshMtExtPlayer();
+        }, 2000);
+      }
       this._kbHotUntil = Date.now() + 120000;   // 键盘轮询回热档，modal 期感知新请求
     },
     refreshMultitaskTasks() {
@@ -1524,14 +1561,56 @@ export default {
     dismissMultitask() {
       this.mtVisible = false;
       this.mtTasks = [];
+      if (this._mtExtTimer) { clearInterval(this._mtExtTimer); this._mtExtTimer = null; }
+    },
+    // v2.0.63：读 LoliMedia 桌面页发布的跨应用播控快照（lmc_ext_state）。心跳
+    // (lmc_ext_heartbeat) 与快照 ts 双新鲜闸（30s）——媒体没装/老版本/没跑时
+    // 恒 null，面板回落本应用引擎口径，零影响。
+    refreshMtExtPlayer() {
+      var dbase = this.$Dbase;
+      if (!dbase || typeof dbase.read !== 'function') return;
+      var hb = null, st = null;
+      try { hb = dbase.read('lmc_ext_heartbeat'); } catch (e0) {}
+      try { st = dbase.read('lmc_ext_state'); } catch (e1) {}
+      var now = Date.now();
+      if (!hb || !st || now - (Number(hb.ts) || 0) > 30000 || now - (Number(st.ts) || 0) > 30000) {
+        this.mtExtPlayer = null;
+        return;
+      }
+      var np = st.nowPlaying || {};
+      // 本应用引擎在播优先自家（媒体快照可能是暂停残留）
+      if (this.audioPlaying) { this.mtExtPlayer = null; return; }
+      this.mtExtPlayer = {
+        playing: !!st.playing,
+        title: String(np.title || ''),
+        singer: String(np.singer_text || np.singer || ''),
+        ts: st.ts
+      };
+    },
+    // v2.0.63：面板播控按钮分发——媒体引擎在播走 lmc_ext_pending 命令槽
+    // （LoliMedia 桌面常驻页 2s 轮询消费），否则本应用引擎原路径
+    mtCtrl(what) {
+      if (this.mtExtPlayer) {
+        try {
+          this.$Dbase.write('lmc_ext_pending', { action: what, ts: Date.now() });
+        } catch (e) {}
+        // 乐观翻转：消费端有 2s 轮询延迟，先给即时反馈
+        if (what === 'toggle' && this.mtExtPlayer) this.mtExtPlayer.playing = !this.mtExtPlayer.playing;
+        return;
+      }
+      if (what === 'prev') this.playPrev();
+      else if (what === 'next') this.playNext();
+      else this.togglePlayPause();
     },
     // v2.0.57：LoliAPP 置顶常驻入口——桌面被盖住时 falcon 自寻址拉回前台
-    // （v2.0.46 同款格式，跨应用已验证）；桌面已在前台则只收面板，不自导航
+    // （v2.0.46 同款格式，跨应用已验证）；桌面已在前台则只收面板，不自导航。
+    // ★ v2.0.63 修真机报「在 media 里切不回主程序」：旧判定读共享键
+    // desktop_activity_status——LoliMedia 页面在前台时它恒有值 → 永远只收面板。
+    // 改用本页 onShow/onHide 维护的前台标记（_loliDeskFront）。
     mtGoHome() {
       this.dismissMultitask();
-      if (!readDesktopActivity(this)) {
-        try { $falcon.navTo('falcon://8001687764241341/desktop'); } catch (e) {}
-      }
+      if (this._loliDeskFront !== false) return;
+      try { $falcon.navTo('falcon://8001687764241341/desktop'); } catch (e) {}
     },
     // v2.0.57：消息列表点击 → 进 chaty（会话列表页，未读已在面板看到预览）
     mtOpenChaty() {
@@ -1741,6 +1820,7 @@ export default {
     },
     onShow() {
       this.logDesktopTrace('page_on_show');
+      this._loliDeskFront = true;   // v2.0.63：mtGoHome 前台判定（共享活动键会被 LoliMedia 写真）
       this.scheduleDualkeyDaemonEnsure();
       clearDesktopActivity(this);
       // 课程表改完回桌面立即刷新「下一节课」徽标（不等分钟翻转）
@@ -1766,6 +1846,7 @@ export default {
       this.verifyLogin();
     },
     onHide() {
+      this._loliDeskFront = false;   // v2.0.63：被盖住（含 LoliMedia 在前台）——mtGoHome 据此放行拉回
       // 远程 PTY 已全程由原生引擎管理（remote_pty_* 不再进 JS），熄屏无需 JS 侧清理
     },
     resetDesktopTraceSession(reason) {

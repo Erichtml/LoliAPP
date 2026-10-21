@@ -1326,7 +1326,7 @@ export default {
         return;
       }
       this.rcLoadingSession = true;
-      this.rcSend('new_session', { session_id: sid, resume: true, permission_mode: this.permModeParam(), channel: this.rcChannel || undefined, model: this.channelBoundModel(this.rcChannel) || undefined });
+      this.rcSend('new_session', { session_id: sid, resume: true, permission_mode: this.permModeParam() });
       this.scrollBottom();
     },
     // 修复被污染的本地记录：清空该会话本地分片 + 水位，重新 resume 全量拉取
@@ -1351,7 +1351,7 @@ export default {
       this.msgEndShard = -1;
       this.pushSys('本地记录已清空，正在全量重拉');
       this.rcLoadingSession = true;
-      this.rcSend('new_session', { session_id: sid, resume: true, permission_mode: this.permModeParam(), channel: this.rcChannel || undefined, model: this.channelBoundModel(this.rcChannel) || undefined });
+      this.rcSend('new_session', { session_id: sid, resume: true, permission_mode: this.permModeParam() });
     },
     onDropSessionClick: function () {
       if (!this.rcWsConnected || !this.rcSessionId) { this.rcToast('无活动会话'); return; }
@@ -2821,6 +2821,8 @@ export default {
         }
         this._rcResendText = resend;
         this.pushSys(resend ? '会话在服务端已释放，重建后自动补发…' : '会话不存在，已重建');
+        // 真重建（桥明确报 unknown_session→走创建路径）：本机渠道/模型绑定应当生效。
+        // 别与 resume 兜底统一化——resume 带绑定会经 takeover 把其他端刚切的新模型打回去
         this.rcSend('new_session', { session_id: this.rcSessionId, resume: true, permission_mode: this.permModeParam(), channel: this.rcChannel || undefined, model: this.channelBoundModel(this.rcChannel) || undefined });
         return;
       }
