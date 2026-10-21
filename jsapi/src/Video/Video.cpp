@@ -1845,6 +1845,19 @@ static std::string buildAudioAtempoFilter(double rate) {
     return filter;
 }
 
+// ★ 2026-10-21 主人报 aplay 太卡（蓝牙 bluealsa 插件小块阻塞写无缓冲管理）：
+// 音频消费端优先换 gst-launch alsasink（自带环形缓冲+时钟，RK3562 实测
+// 1.22.0 全装、alsasink 直接吃 bluealsa:DEV=…,PROFILE=a2dp 同串），笔上
+// 无 gst-launch-1.0 时回退旧 aplay 原路径，零风险。
+static std::string buildAudioSinkConsumer(const std::string &dev) {
+    return " { command -v gst-launch-1.0 >/dev/null 2>&1 && "
+           "gst-launch-1.0 -q fdsrc fd=0 "
+           "! audio/x-raw,format=S16LE,rate=48000,channels=2,layout=interleaved "
+           "! audioconvert ! audioresample "
+           "! alsasink device='" + dev + "'"
+           " || aplay -q -f S16_LE -r 48000 -c 2 -D '" + dev + "' -; }";
+}
+
 bool VideoBridge::restartStandaloneAudio(bool preservePauseState, int64_t explicitSeekMs) {
     // ★ 蓝牙热插拔：允许死进程重启（resumeAudio 的 bt_drop 续播路径），只要还有
     //   曲目和保存位置；位置取 explicitSeekMs > 进程活取实时位置 > 死进程取 seek 基底。
@@ -1880,7 +1893,7 @@ bool VideoBridge::restartStandaloneAudio(bool preservePauseState, int64_t explic
         if (ssArg[0]) { cmd += "-ss "; cmd += ssArg; cmd += " "; }
         cmd += "-i '" + path + "' -vn -af " + filter +
                " -c:a pcm_s16le -f s16le -ar 48000 -ac 2 - 2>/dev/null"
-               " | aplay -q -f S16_LE -r 48000 -c 2 -D '" + dev + "' -";
+               " |" + buildAudioSinkConsumer(dev);
         execlp("sh", "sh", "-c", cmd.c_str(), (char*)nullptr);
         _exit(1);
     }
@@ -1951,7 +1964,7 @@ void VideoBridge::playAudio(JQUTIL_NS::JQFunctionInfo &info) {
         std::string filter = buildAudioAtempoFilter(audioPlaybackRate_);
         std::string cmd = "ffmpeg -nostdin -hide_banner -loglevel error -i '" + path +
             "' -vn -af " + filter + " -c:a pcm_s16le -f s16le -ar 48000 -ac 2 - 2>/dev/null"
-            " | aplay -q -f S16_LE -r 48000 -c 2 -D '" + dev + "' -";
+            " |" + buildAudioSinkConsumer(dev);
         execlp("sh", "sh", "-c", cmd.c_str(), (char*)nullptr);
         _exit(1);
     }
