@@ -881,6 +881,22 @@ export default {
         return rcString(txt).trim();
       } catch (e) { return ''; }
     },
+    // v2.0.65：异步版——附件 base64/ffmpeg 压缩都是百 ms~秒级大命令，同步 exec
+    // 全程冻 UI（主人报「每次执行 shell 都卡死」）；execAsync 工作线程跑，
+    // 旧 .so 无 execAsync 回退同步保功能
+    rcShellRawAsync: function (cmd) {
+      var sh = this.penShShell(this.$rccwsBridge && this.$rccwsBridge.Shell);
+      if (!sh) return Promise.resolve('');
+      if (typeof sh.execAsync === 'function') {
+        try {
+          return sh.execAsync(cmd).then(function (out) {
+            var txt = out && typeof out === 'object' ? (out.output !== undefined ? out.output : out.data) : out;
+            return rcString(txt).trim();
+          }, function () { return ''; });
+        } catch (e0) {}
+      }
+      return Promise.resolve(this.rcShellRaw(cmd));
+    },
     // sh -c '…' 内的安全路径（与 gallery 编辑器同款：双引号裹路径）
     rcShPathOk: function (p) { return !!p && p.indexOf("'") < 0 && p.indexOf('"') < 0; },
     rcFileSize: function (path) {
@@ -928,26 +944,43 @@ export default {
       var ext = path.split('.').pop().toLowerCase();
       var mimeMap = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
       var mime = mimeMap[ext] || '';
+      var self = this;
       var work = path;
-      var size = this.rcFileSize(work);
-      // 非 whitelist 格式、或原文件太大（base64 后要过桥 6MB 单张上限）：
-      // ffmpeg 压成 1280 边 JPEG 再读（gallery 编辑器同款链路）
-      if ((!mime || size > 4500000) && this.rcShellRaw("sh -c 'command -v ffmpeg >/dev/null 2>&1 && echo 1 || echo 0'") === '1') {
-        var tmp = '/tmp/rccws_img_' + Date.now() + '.jpg';
-        this.rcShellRaw("sh -c 'ffmpeg -y -i \"" + work + "\" -vf \"scale=1280:-2\" -q:v 5 \"" + tmp + "\" >/dev/null 2>&1'");
-        if (this.rcFileSize(tmp) > 0) { work = tmp; mime = 'image/jpeg'; size = this.rcFileSize(tmp); }
-      }
-      if (!mime) { this.rcToast('不支持的图片格式'); return; }
-      if (size <= 0) { this.rcToast('读不到图片'); return; }
-      if (size > 4500000) { this.rcToast('图片太大（超过 4.5MB）'); return; }
+      // v2.0.65：整链异步（execAsync），读图/压缩期间不再冻 UI
+      var t0 = Date.now();
       this.rcToast('正在读取图片…');
-      var data = this.rcShellRaw("sh -c 'base64 -w 0 \"" + work + "\"'");
-      // base64 长度 ≈ ceil(size/3)*4：差太多 = 输出被截
-      if (!data || data.length < size || data.length > 6 * 1024 * 1024) { this.rcToast('图片读取失败'); return; }
-      // 预览/气泡用原路径（相册盘上文件，重启仍在）；data 用（可能压缩过的）
-      // 工作副本——/tmp 只是过路的
-      this.pendingRcImgs.push({ src: 'file://' + path, path: path, media_type: mime, data: data });
-      this.rcToast('已加入 ' + this.pendingRcImgs.length + '/3 张');
+      this.rcShellRawAsync("sh -c 'wc -c < \"" + work + "\"'").then(function (szTxt) {
+        var size = parseInt(szTxt, 10); if (isNaN(size) || size < 0) size = -1;
+        var next = function () {
+          if (!mime) { self.rcToast('不支持的图片格式'); return; }
+          if (size <= 0) { self.rcToast('读不到图片'); return; }
+          if (size > 4500000) { self.rcToast('图片太大（超过 4.5MB）'); return; }
+          self.rcShellRawAsync("sh -c 'base64 -w 0 \"" + work + "\"'").then(function (data) {
+            // base64 长度 ≈ ceil(size/3)*4：差太多 = 输出被截
+            if (!data || data.length < size || data.length > 6 * 1024 * 1024) { self.rcToast('图片读取失败'); return; }
+            // 预览/气泡用原路径（相册盘上文件，重启仍在）；data 用（可能压缩过的）
+            // 工作副本——/tmp 只是过路的
+            self.pendingRcImgs.push({ src: 'file://' + path, path: path, media_type: mime, data: data });
+            self.rcToast('已加入 ' + self.pendingRcImgs.length + '/3 张');
+          });
+        };
+        // 非 whitelist 格式、或原文件太大（base64 后要过桥 6MB 单张上限）：
+        // ffmpeg 压成 1280 边 JPEG 再读（gallery 编辑器同款链路）
+        var maybeCompress = function () { next(); };
+        if (!mime || size > 4500000) {
+          self.rcShellRawAsync("sh -c 'command -v ffmpeg >/dev/null 2>&1 && echo 1 || echo 0'").then(function (hasFf) {
+            if (hasFf !== '1') { next(); return; }
+            var tmp = '/tmp/rccws_img_' + t0 + '.jpg';
+            self.rcShellRawAsync("sh -c 'ffmpeg -y -i \"" + work + "\" -vf \"scale=1280:-2\" -q:v 5 \"" + tmp + "\" >/dev/null 2>&1'").then(function () {
+              self.rcShellRawAsync("sh -c 'wc -c < \"" + tmp + "\"'").then(function (tszTxt) {
+                var tsz = parseInt(tszTxt, 10);
+                if (!isNaN(tsz) && tsz > 0) { work = tmp; mime = 'image/jpeg'; size = tsz; }
+                next();
+              });
+            });
+          });
+        } else { maybeCompress(); }
+      });
     },
     onPickRcFile: function () {
       this.rcAttachMenuOpen = false;
@@ -983,14 +1016,19 @@ export default {
       for (var i = 0; i < this.pendingRcFiles.length; i++) {
         if (this.pendingRcFiles[i].path === path) { this.rcToast('这个文件已在待发列表'); return; }
       }
-      var size = this.rcFileSize(path);
-      if (size <= 0) { this.rcToast('读不到文件（空文件不支持）'); return; }
-      if (size > 15 * 1024 * 1024) { this.rcToast('文件超过 15MB 上限'); return; }
+      var self = this;
+      // v2.0.65：异步链（execAsync），base64 大文件不再冻 UI
       this.rcToast('正在读取文件…');
-      var data = this.rcShellRaw("sh -c 'base64 -w 0 \"" + path + "\"'");
-      if (!data || data.length < size) { this.rcToast('文件读取失败'); return; }
-      this.pendingRcFiles.push({ name: this.rcBaseName(path), size: size, path: path, data: data });
-      this.rcToast('已加入 ' + this.pendingRcFiles.length + '/3 个');
+      this.rcShellRawAsync("sh -c 'wc -c < \"" + path + "\"'").then(function (szTxt) {
+        var size = parseInt(szTxt, 10);
+        if (isNaN(size) || size <= 0) { self.rcToast('读不到文件（空文件不支持）'); return; }
+        if (size > 15 * 1024 * 1024) { self.rcToast('文件超过 15MB 上限'); return; }
+        self.rcShellRawAsync("sh -c 'base64 -w 0 \"" + path + "\"'").then(function (data) {
+          if (!data || data.length < size) { self.rcToast('文件读取失败'); return; }
+          self.pendingRcFiles.push({ name: self.rcBaseName(path), size: size, path: path, data: data });
+          self.rcToast('已加入 ' + self.pendingRcFiles.length + '/3 个');
+        });
+      });
     },
     rcRemovePendingImg: function (i) { this.pendingRcImgs.splice(i, 1); },
     rcRemovePendingFile: function (i) { this.pendingRcFiles.splice(i, 1); },

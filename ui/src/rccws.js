@@ -1645,24 +1645,39 @@ const rcPenShMethods = {
         this.penShDbg(dbase, mode, sid, cmds.length, 'dup');
         return;
       }
-      var pairs = [];
-      for (var i = 0; i < cmds.length && i < 4; i++) {
-        pairs.push({ cmd: cmds[i], out: this.penShExec(shell, cmds[i]) });
-      }
-      var reply = this.penShReply(pairs);
-      // 发送失败（socket 断口/引擎未连接）进待投队列，重连后 penShFlushPending
-      // 补投——claim 已写所以不会重复执行，但回执必须至少送达一次
-      // （20:58 断线竞态实测：final 到达与 socket 关闭同刻，回执被 rcSend
-      // 丢弃、claim 又挡住重放，执行结果永久卡没）
-      if (mode === 'bg') {
-        var okBg = this.penShSendBg(sid, reply);
-        if (!okBg) this.penShQueuePending(dbase, sid, reply);
-        this.penShDbg(dbase, mode, sid, cmds.length, okBg ? 'bg_sent' : 'bg_queued');
-      } else {
-        var okPg = this.penShSendPage(sid, reply, sid === rcString(this.rcSessionId));
-        if (!okPg) this.penShQueuePending(dbase, sid, reply);
-        this.penShDbg(dbase, mode, sid, cmds.length, okPg ? 'page_sent' : 'page_queued');
-      }
+      // ★ v2.0.65 修主人报「每次执行 shell 阻塞进程卡死」：Shell.exec 是同步
+      // 调用，timeout 10 一包最多把 QuickJS 线程冻 4×10s——改 execAsync 逐条
+      // 异步执行（jsapi 既有 promise 通道，settings/keyboard 同款），旧 .so
+      // 没有 execAsync 时回退同步（保功能不保流畅）
+      var self = this;
+      var list = cmds.slice(0, 4);
+      var finish = function (pairs) {
+        var reply = self.penShReply(pairs);
+        // 发送失败（socket 断口/引擎未连接）进待投队列，重连后 penShFlushPending
+        // 补投——claim 已写所以不会重复执行，但回执必须至少送达一次
+        // （20:58 断线竞态实测：final 到达与 socket 关闭同刻，回执被 rcSend
+        // 丢弃、claim 又挡住重放，执行结果永久卡没）
+        if (mode === 'bg') {
+          var okBg = self.penShSendBg(sid, reply);
+          if (!okBg) self.penShQueuePending(dbase, sid, reply);
+          self.penShDbg(dbase, mode, sid, pairs.length, okBg ? 'bg_sent' : 'bg_queued');
+        } else {
+          var okPg = self.penShSendPage(sid, reply, sid === rcString(self.rcSessionId));
+          if (!okPg) self.penShQueuePending(dbase, sid, reply);
+          self.penShDbg(dbase, mode, sid, pairs.length, okPg ? 'page_sent' : 'page_queued');
+        }
+      };
+      var runOne = function (i, pairs) {
+        if (i >= list.length) { finish(pairs); return; }
+        var cmd = list[i];
+        self.penShExecAsync(shell, cmd).then(function (out) {
+          runOne(i + 1, pairs.concat([{ cmd: cmd, out: out }]));
+        }, function (err) {
+          var msg = '[执行异常] ' + (err && err.message ? err.message : err);
+          runOne(i + 1, pairs.concat([{ cmd: cmd, out: msg }]));
+        });
+      };
+      runOne(0, []);
     },
     // 待投队列（Dbase 'rccws_pensh_pending'，cap 10）：断线期丢不掉的回执
     penShQueuePending: function (dbase, sid, text) {
@@ -1770,6 +1785,24 @@ const rcPenShMethods = {
         var txt = out && typeof out === 'object' ? (out.output !== undefined ? out.output : out.data) : out;
         return rcString(txt).replace(/^\s+|\s+$/g, '');
       } catch (e) { return '[执行异常] ' + (e && e.message ? e.message : e); }
+    },
+    // v2.0.65：异步版——execAsync 走 jsapi 工作线程，JS 线程零阻塞；
+    // 旧 .so 无 execAsync 时回退同步 exec（功能不丢）
+    penShExecAsync: function (Sh, cmd) {
+      var sh = this.penShShell(Sh);
+      if (!sh) return Promise.resolve('[Shell 不可用]');
+      var line = "timeout 10 sh -c '" + String(cmd).replace(/'/g, "'\\''") + "'";
+      if (typeof sh.execAsync === 'function') {
+        try {
+          return sh.execAsync(line).then(function (out) {
+            var txt = out && typeof out === 'object' ? (out.output !== undefined ? out.output : out.data) : out;
+            return rcString(txt).replace(/^\s+|\s+$/g, '');
+          }, function (err) {
+            return '[执行异常] ' + (err && err.message ? err.message : err);
+          });
+        } catch (e0) {}
+      }
+      return Promise.resolve(this.penShExec(Sh, cmd));
     },
     penShTrim: function (s) {
       if (!s) return '(无输出)';

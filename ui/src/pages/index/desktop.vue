@@ -1563,37 +1563,72 @@ export default {
       this.mtTasks = [];
       if (this._mtExtTimer) { clearInterval(this._mtExtTimer); this._mtExtTimer = null; }
     },
-    // v2.0.63：读 LoliMedia 桌面页发布的跨应用播控快照（lmc_ext_state）。心跳
-    // (lmc_ext_heartbeat) 与快照 ts 双新鲜闸（30s）——媒体没装/老版本/没跑时
-    // 恒 null，面板回落本应用引擎口径，零影响。
-    refreshMtExtPlayer() {
-      var dbase = this.$Dbase;
-      if (!dbase || typeof dbase.read !== 'function') return;
-      var hb = null, st = null;
-      try { hb = dbase.read('lmc_ext_heartbeat'); } catch (e0) {}
-      try { st = dbase.read('lmc_ext_state'); } catch (e1) {}
-      var now = Date.now();
-      if (!hb || !st || now - (Number(hb.ts) || 0) > 30000 || now - (Number(st.ts) || 0) > 30000) {
-        this.mtExtPlayer = null;
-        return;
-      }
-      var np = st.nowPlaying || {};
-      // 本应用引擎在播优先自家（媒体快照可能是暂停残留）
-      if (this.audioPlaying) { this.mtExtPlayer = null; return; }
-      this.mtExtPlayer = {
-        playing: !!st.playing,
-        title: String(np.title || ''),
-        singer: String(np.singer_text || np.singer || ''),
-        ts: st.ts
+    // v2.0.63：读 LoliMedia 桌面页发布的跨应用播控快照（lmc_ext_state）。
+    // ★ v2.0.65 修真机报「面板显示旧音乐、暂停控制不动」：v1.21.5 数据库分家后
+    // 两应用 Dbase 目录不同（LoliAPP=loli/datas，LoliMedia=mdio/datas），
+    // v2.0.63 的 Dbase 键两边各写各的、互相永远看不到——改跨应用文件通道
+    // （kb/mc 同款）：状态 Shell cat 直读 mdio 落盘文件，命令 printf 直写对端。
+    // 心跳与快照 ts 双新鲜闸（30s）——媒体没装/老版本/没跑时恒 null，面板回落
+    // 本应用引擎口径，零影响。cat 走 execAsync 不冻 UI。
+    mtExtShell() {
+      var sh = this.Shell;
+      if (!sh) return null;
+      if (typeof sh === 'function') { try { sh = new sh(); } catch (e) { return null; } }
+      return (sh && typeof sh.exec === 'function') ? sh : null;
+    },
+    mtExtShellReadJson(sh, path) {
+      var cmd = 'cat ' + path + ' 2>/dev/null';
+      var wrap = function (out) {
+        var txt = out && typeof out === 'object' ? (out.output !== undefined ? out.output : out.data) : out;
+        txt = txt ? String(txt).trim() : '';
+        if (txt && txt.charAt(0) === '{') { try { return JSON.parse(txt); } catch (e0) {} }
+        return null;
       };
+      if (typeof sh.execAsync === 'function') {
+        try { return sh.execAsync(cmd).then(wrap, function () { return null; }); } catch (e1) {}
+      }
+      try { return Promise.resolve(wrap(sh.exec(cmd))); } catch (e2) { return Promise.resolve(null); }
+    },
+    refreshMtExtPlayer() {
+      var self = this;
+      var sh = this.mtExtShell();
+      if (!sh) { this.mtExtPlayer = null; return; }
+      var MD = '/userdisk/mdio/datas/';
+      Promise.all([
+        this.mtExtShellReadJson(sh, MD + 'lmc_ext_heartbeat.db'),
+        this.mtExtShellReadJson(sh, MD + 'lmc_ext_state.db')
+      ]).then(function (r) {
+        var hb = r[0], st = r[1];
+        var now = Date.now();
+        if (!hb || !st || now - (Number(hb.ts) || 0) > 30000 || now - (Number(st.ts) || 0) > 30000) {
+          self.mtExtPlayer = null;
+          return;
+        }
+        var np = st.nowPlaying || {};
+        // 本应用引擎在播优先自家（媒体快照可能是暂停残留）
+        if (self.audioPlaying) { self.mtExtPlayer = null; return; }
+        self.mtExtPlayer = {
+          playing: !!st.playing,
+          title: String(np.title || ''),
+          singer: String(np.singer_text || np.singer || ''),
+          ts: st.ts
+        };
+      });
     },
     // v2.0.63：面板播控按钮分发——媒体引擎在播走 lmc_ext_pending 命令槽
-    // （LoliMedia 桌面常驻页 2s 轮询消费），否则本应用引擎原路径
+    // （LoliMedia 桌面常驻页 2s 轮询消费），否则本应用引擎原路径。
+    // v2.0.65：命令 printf 直写 LoliMedia 的 mdio 目录（跨应用文件通道）
     mtCtrl(what) {
       if (this.mtExtPlayer) {
-        try {
-          this.$Dbase.write('lmc_ext_pending', { action: what, ts: Date.now() });
-        } catch (e) {}
+        var sh = this.mtExtShell();
+        var payload = JSON.stringify({ action: what, ts: Date.now() });
+        if (sh) {
+          var cmd = "printf '%s' '" + payload + "' > /userdisk/mdio/datas/lmc_ext_pending.db";
+          try {
+            if (typeof sh.execAsync === 'function') sh.execAsync(cmd);
+            else sh.exec(cmd);
+          } catch (e) {}
+        }
         // 乐观翻转：消费端有 2s 轮询延迟，先给即时反馈
         if (what === 'toggle' && this.mtExtPlayer) this.mtExtPlayer.playing = !this.mtExtPlayer.playing;
         return;
