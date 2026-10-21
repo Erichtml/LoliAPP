@@ -1018,10 +1018,11 @@ export default {
               // v2.0.61 悬浮相册 API 自描述（长轮询，选完即回）
               gallery: { http: 'http://127.0.0.1:18090/gl', pendingKey: 'gl_ext_pending',
                 heartbeatKey: 'gl_ext_heartbeat', resultKeyPrefix: 'gl_ext_result_' },
-              // v2.0.63 反向播控自描述：LoliMedia 媒体引擎状态由对端桌面页发布到
-              // lmc_ext_state，本应用面板按钮写 lmc_ext_pending 命令槽（对端轮询消费）
-              mediaPlayer: { stateKey: 'lmc_ext_state', pendingKey: 'lmc_ext_pending',
-                heartbeatKey: 'lmc_ext_heartbeat', actions: ['toggle', 'next', 'prev'] }
+              // v2.0.66 反向播控自描述（HTTP 通道）：LoliMedia ≥1.21.57 在 18093
+              // 起服务——GET /lmc 播放快照、GET /lmc/cmd?a= 执行命令
+              mediaPlayer: { http: 'http://127.0.0.1:18093/lmc',
+                cmdHttp: 'http://127.0.0.1:18093/lmc/cmd?a=toggle|next|prev',
+                actions: ['toggle', 'next', 'prev'] }
             });
           } catch (em1) {}
         }
@@ -1563,47 +1564,30 @@ export default {
       this.mtTasks = [];
       if (this._mtExtTimer) { clearInterval(this._mtExtTimer); this._mtExtTimer = null; }
     },
-    // v2.0.63：读 LoliMedia 桌面页发布的跨应用播控快照（lmc_ext_state）。
-    // ★ v2.0.65 修真机报「面板显示旧音乐、暂停控制不动」：v1.21.5 数据库分家后
-    // 两应用 Dbase 目录不同（LoliAPP=loli/datas，LoliMedia=mdio/datas），
-    // v2.0.63 的 Dbase 键两边各写各的、互相永远看不到——改跨应用文件通道
-    // （kb/mc 同款）：状态 Shell cat 直读 mdio 落盘文件，命令 printf 直写对端。
-    // 心跳与快照 ts 双新鲜闸（30s）——媒体没装/老版本/没跑时恒 null，面板回落
-    // 本应用引擎口径，零影响。cat 走 execAsync 不冻 UI。
-    mtExtShell() {
-      var sh = this.Shell;
-      if (!sh) return null;
-      if (typeof sh === 'function') { try { sh = new sh(); } catch (e) { return null; } }
-      return (sh && typeof sh.exec === 'function') ? sh : null;
-    },
-    mtExtShellReadJson(sh, path) {
-      var cmd = 'cat ' + path + ' 2>/dev/null';
-      var wrap = function (out) {
-        var txt = out && typeof out === 'object' ? (out.output !== undefined ? out.output : out.data) : out;
-        txt = txt ? String(txt).trim() : '';
-        if (txt && txt.charAt(0) === '{') { try { return JSON.parse(txt); } catch (e0) {} }
-        return null;
-      };
-      if (typeof sh.execAsync === 'function') {
-        try { return sh.execAsync(cmd).then(wrap, function () { return null; }); } catch (e1) {}
-      }
-      try { return Promise.resolve(wrap(sh.exec(cmd))); } catch (e2) { return Promise.resolve(null); }
+    // v2.0.63：跨应用播控（LoliMedia HOME 面板迷你播控）。
+    // ★ v2.0.66 改 HTTP 通道（主人定规矩：跨应用不走文件/Dbase，走 HTTP）：
+    // LoliMedia ≥1.21.57 在 18093 起 jsapi HttpServer——GET /lmc 回播放快照
+    // （请求即心跳），GET /lmc/cmd?a=toggle|next|prev 即答即回执行。
+    // 对端不可达/老版本时恒 null，面板回落本应用引擎口径，零影响。
+    mtExtHttpGet(path) {
+      var F = this.$Fetch;
+      if (!F || typeof F.fetch !== 'function') return Promise.resolve(null);
+      try {
+        return F.fetch('http://127.0.0.1:18093' + path, { method: 'GET', timeout: 3 })
+          .then(function (res) {
+            var text = '';
+            try { text = res && res.text ? res.text() : ((res && (res.body || res._body)) || ''); } catch (e1) {}
+            var status = res && typeof res.status === 'number' ? res.status : (res && res.ok ? 200 : 0);
+            if (status !== 200 || !text) return null;
+            try { return JSON.parse(String(text).trim()); } catch (e2) { return null; }
+          }, function () { return null; });
+      } catch (e0) { return Promise.resolve(null); }
     },
     refreshMtExtPlayer() {
       var self = this;
-      var sh = this.mtExtShell();
-      if (!sh) { this.mtExtPlayer = null; return; }
-      var MD = '/userdisk/mdio/datas/';
-      Promise.all([
-        this.mtExtShellReadJson(sh, MD + 'lmc_ext_heartbeat.db'),
-        this.mtExtShellReadJson(sh, MD + 'lmc_ext_state.db')
-      ]).then(function (r) {
-        var hb = r[0], st = r[1];
+      this.mtExtHttpGet('/lmc').then(function (st) {
         var now = Date.now();
-        if (!hb || !st || now - (Number(hb.ts) || 0) > 30000 || now - (Number(st.ts) || 0) > 30000) {
-          self.mtExtPlayer = null;
-          return;
-        }
+        if (!st || now - (Number(st.ts) || 0) > 30000) { self.mtExtPlayer = null; return; }
         var np = st.nowPlaying || {};
         // 本应用引擎在播优先自家（媒体快照可能是暂停残留）
         if (self.audioPlaying) { self.mtExtPlayer = null; return; }
@@ -1615,21 +1599,11 @@ export default {
         };
       });
     },
-    // v2.0.63：面板播控按钮分发——媒体引擎在播走 lmc_ext_pending 命令槽
-    // （LoliMedia 桌面常驻页 2s 轮询消费），否则本应用引擎原路径。
-    // v2.0.65：命令 printf 直写 LoliMedia 的 mdio 目录（跨应用文件通道）
+    // v2.0.63：面板播控按钮分发——媒体引擎在播走 /lmc/cmd，否则本应用引擎原路径
     mtCtrl(what) {
       if (this.mtExtPlayer) {
-        var sh = this.mtExtShell();
-        var payload = JSON.stringify({ action: what, ts: Date.now() });
-        if (sh) {
-          var cmd = "printf '%s' '" + payload + "' > /userdisk/mdio/datas/lmc_ext_pending.db";
-          try {
-            if (typeof sh.execAsync === 'function') sh.execAsync(cmd);
-            else sh.exec(cmd);
-          } catch (e) {}
-        }
-        // 乐观翻转：消费端有 2s 轮询延迟，先给即时反馈
+        this.mtExtHttpGet('/lmc/cmd?a=' + encodeURIComponent(what));
+        // 乐观翻转：面板 2s 刷新追平，先给即时反馈
         if (what === 'toggle' && this.mtExtPlayer) this.mtExtPlayer.playing = !this.mtExtPlayer.playing;
         return;
       }
