@@ -1850,11 +1850,15 @@ static std::string buildAudioAtempoFilter(double rate) {
 // 1.22.0 全装、alsasink 直接吃 bluealsa:DEV=…,PROFILE=a2dp 同串），笔上
 // 无 gst-launch-1.0 时回退旧 aplay 原路径，零风险。
 static std::string buildAudioSinkConsumer(const std::string &dev) {
+    // v2（真机断续反馈后）：去 audioconvert/audioresample 降 CPU（输入本就
+    // S16LE/48k/2ch 与 alsasink 直接协商）；sync=false 关时钟重同步（裸流由
+    // ffmpeg 端定速，防 drift 重同步卡顿）；buffer-time 400ms/latency-time
+    // 50ms 显式加大缓冲（默认 200ms 对定制 bluealsa 偏小易 underrun）
     return " { command -v gst-launch-1.0 >/dev/null 2>&1 && "
-           "gst-launch-1.0 -q fdsrc fd=0 "
+           "gst-launch-1.0 -q fdsrc fd=0 blocksize=4096 "
            "! audio/x-raw,format=S16LE,rate=48000,channels=2,layout=interleaved "
-           "! audioconvert ! audioresample "
-           "! alsasink device='" + dev + "'"
+           "! alsasink sync=false buffer-time=400000 latency-time=50000 "
+           "device='" + dev + "'"
            " || aplay -q -f S16_LE -r 48000 -c 2 -D '" + dev + "' -; }";
 }
 
