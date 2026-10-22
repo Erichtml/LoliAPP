@@ -527,7 +527,7 @@ import { qqBgMixin } from '../../res/qqbot.js';
 import { chatyBgMixin } from '../../res/chaty.js';
 import { rccBgMixin } from '../../rccws.js';
 import { rckxBgMixin } from '../../rckx.js';
-import { otherMixin, readLocalApps, getOtherShell } from '../../res/other.js';
+import { otherMixin, readLocalApps } from '../../res/other.js';
 import { playlistMixin } from '../../res/playlist.js';
 import {
   clearDesktopActivity,
@@ -2184,11 +2184,15 @@ export default {
       this._scheduleLoliMediaRetry();
       this.scanDeskApps();
     },
-    // ===== 桌面动态应用入口：packages.json 里除主程序/LoliMedia（有固定卡）外的应用 =====
+    // ===== 桌面动态应用入口：只铺「商店在架（shops.json appid 白名单）∩ 已安装」的第三方应用 =====
+    // 系统内置应用（rom 自带）与来源不明的本地包一律不上桌面。白名单未拉取到时宁可空着也不乱放。
     scanDeskApps() {
       var mainId = '8001687764241341';
       var mediaId = '8001687764241349';
-      var shell = getOtherShell(this);
+      var shopIds = this._shopIds || {};
+      var hasShop = false;
+      for (var k in shopIds) { if (shopIds[k]) { hasShop = true; break; } }
+      if (!hasShop) { this.deskApps = []; return; }
       var apps = [];
       try { apps = readLocalApps(this) || []; } catch (e) {}
       var list = [];
@@ -2196,12 +2200,15 @@ export default {
         var item = apps[i] || {};
         var id = String(item.appid || item.appId || item.id || '').trim();
         if (!/^[0-9]{6,20}$/.test(id) || id === mainId || id === mediaId) continue;
-        var name = String(item.name || '').trim() || ('应用 ' + id.slice(-4));
+        var shop = shopIds[id];
+        if (!shop) continue;
+        // 图标/名称一律用商店在架数据（主人定：不用设备 app 图标）
+        var name = String(shop.name || '').trim() || String(item.name || '').trim() || ('应用 ' + id.slice(-4));
         list.push({
           id: id,
           name: name,
           fallback: name.charAt(0).toUpperCase(),
-          icon: this._resolveDeskAppIcon(shell, item)
+          icon: String(shop.img || '').trim()
         });
       }
       // 去重（同 appid 只留首个）并保持稳定顺序
@@ -2213,58 +2220,6 @@ export default {
         out.push(list[j]);
       }
       this.deskApps = out;
-    },
-    _resolveDeskAppIcon(shell, item) {
-      if (!shell || !shell.exec) return '';
-      var iconName = String(item.icon || '').trim();
-      var installPath = String(item.installPath || '').trim();
-      var packageDir = String(item.packageDir || '').trim();
-      var props = (item.props && typeof item.props === 'object') ? item.props : {};
-      // 候选同 shop.vue collectDeviceIconCandidates：manifest icon / props.Icons / 约定俗成文件名
-      var candidates = [];
-      var seenP = {};
-      var self = this;
-      function joinPath(base, rel) {
-        var b = String(base || '').trim();
-        var r = String(rel || '').trim();
-        if (!b || !r) return '';
-        if (r.charAt(0) === '/') return r;
-        if (b.charAt(b.length - 1) !== '/') b += '/';
-        return b + r.replace(/^\.?\//, '');
-      }
-      function push(p) {
-        p = String(p || '').trim();
-        if (!p || seenP[p]) return;
-        seenP[p] = true;
-        candidates.push(p);
-      }
-      if (iconName) { push(joinPath(installPath, iconName)); push(joinPath(packageDir, iconName)); }
-      if (props.Icons && typeof props.Icons === 'object') {
-        for (var key in props.Icons) {
-          if (!Object.prototype.hasOwnProperty.call(props.Icons, key)) continue;
-          var rel = String(props.Icons[key] || '').trim();
-          if (!rel) continue;
-          push(joinPath(installPath, rel));
-          push(joinPath(packageDir, rel));
-        }
-      }
-      if (installPath) { push(joinPath(installPath, 'app_icon.png')); push(joinPath(installPath, 'icon.png')); }
-      if (packageDir) { push(joinPath(packageDir, 'app_icon.png')); push(joinPath(packageDir, 'icon.png')); }
-      for (var i = 0; i < candidates.length; i++) {
-        var p = candidates[i];
-        try {
-          var res = shell.exec('test -f "' + p.replace(/["\\$`]/g, '\\$&') + '" && echo 1 || echo 0');
-          var out = (res && typeof res === 'object' ? res.output : res) || '';
-          if (String(out).trim() === '1') {
-            if (typeof shell.getAbsoluteFileUrl === 'function') {
-              var url = String(shell.getAbsoluteFileUrl(p) || '').trim();
-              if (url) return url;
-            }
-            return 'file://' + p;
-          }
-        } catch (e) {}
-      }
-      return '';
     },
     openDeskApp(a) {
       if (!a || !a.id) return;
@@ -2337,6 +2292,15 @@ export default {
           var json = null;
           try { json = JSON.parse(raw); } catch (e) { json = null; }
           if (!Array.isArray(json)) throw new Error('bad');
+          // 桌面动态应用入口数据源：商店在架 appid → {name, img}（名称/图标一律用商店数据）
+          var sidMap = {};
+          for (var si = 0; si < json.length; si++) {
+            var sapp = json[si] || {};
+            var sid = String(sapp.appId || sapp.appid || sapp.id || '').trim();
+            if (sid) sidMap[sid] = { name: String(sapp.name || ''), img: String(sapp.img || '') };
+          }
+          self._shopIds = sidMap;
+          self.scanDeskApps();
           var ignore = self.storeUpdateIgnoreMap();
           var installed = readLocalApps(self) || [];
           var map = {};
