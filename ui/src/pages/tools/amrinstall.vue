@@ -1,82 +1,100 @@
 <template>
   <div class="app">
+    <!-- 超宽横屏（960×266）三栏布局：左=图标/名称，中=状态区，底部=按钮条 -->
     <div class="stage">
-      <!-- 应用信息头（仿安卓安装器：图标 + 名称 + 版本） -->
-      <image v-if="iconUrl" :src="iconUrl" class="app-icon" resize="cover"></image>
-      <div v-else class="app-icon app-icon-fb">
-        <text class="app-icon-fb-txt">{{ fallbackChar }}</text>
-      </div>
-      <text class="app-name">{{ appName || fileName || '安装包' }}</text>
-      <text class="app-sub">{{ version ? ('版本 ' + version) : '版本未知' }}{{ sizeText ? (' · ' + sizeText) : '' }}</text>
-
-      <!-- 阶段一：检查中（扫描动画） -->
-      <div v-if="phase === 'checking'" class="block">
-        <div class="spinner"></div>
-        <text class="block-title">正在检查应用</text>
-        <div class="prog-track">
-          <div class="prog-bar" :style="{ width: progress + '%' }"></div>
+      <!-- 左：应用信息头 -->
+      <div class="head">
+        <image v-if="iconUrl" :src="iconUrl" class="app-icon" resize="cover"></image>
+        <div v-else class="app-icon app-icon-fb">
+          <text class="app-icon-fb-txt">{{ fallbackChar }}</text>
         </div>
-        <text class="block-sub">{{ stepText }}</text>
+        <div class="head-txt">
+          <text class="app-name">{{ appName || fileName || '安装包' }}</text>
+          <text class="app-sub">{{ version ? ('版本 ' + version) : '版本未知' }}{{ sizeText ? (' · ' + sizeText) : '' }}</text>
+        </div>
       </div>
 
-      <!-- 阶段二：确认安装 -->
-      <div v-else-if="phase === 'ready'" class="block">
-        <div :class="['verdict', risk ? 'verdict-warn' : 'verdict-ok']">
-          <text :class="['verdict-txt', risk ? 'verdict-txt-warn' : 'verdict-txt-ok']">{{ risk ? '检测到可疑特征' : '未检测到风险' }}</text>
+      <!-- 中：状态区 -->
+      <div class="block">
+        <!-- 阶段一：检查中（扫描动画） -->
+        <div v-if="phase === 'checking'" class="block-inner">
+          <div class="spinner"></div>
+          <text class="block-title">正在检查应用</text>
+          <div class="prog-track">
+            <div class="prog-bar" :style="{ width: progress + '%' }"></div>
+          </div>
+          <text class="block-sub">{{ stepText }}</text>
         </div>
-        <div class="info-card">
-          <div class="info-row">
-            <text class="info-label">应用名称</text>
-            <text class="info-value">{{ appName || fileName }}</text>
-          </div>
-          <div class="info-row">
-            <text class="info-label">版本</text>
-            <text class="info-value">{{ version || '未知' }}</text>
-          </div>
-          <div class="info-row">
-            <text class="info-label">大小</text>
-            <text class="info-value">{{ sizeText || '未知' }}</text>
-          </div>
-          <div class="info-row">
-            <text class="info-label">包名</text>
-            <text class="info-value">{{ appid || '未知' }}</text>
-          </div>
-          <div class="info-row">
-            <text class="info-label">完整性校验</text>
-            <text class="info-value">{{ integrityText }}</text>
-          </div>
-          <div v-if="risk" class="info-row">
-            <text class="info-label">风险项</text>
-            <text class="info-value info-value-warn">{{ riskText }}</text>
-          </div>
-        </div>
-        <text class="hint">安装包来自本地文件，请确认来源可靠后再继续安装</text>
-      </div>
 
-      <!-- 阶段三：安装中 -->
-      <div v-else-if="phase === 'installing'" class="block">
-        <div class="spinner"></div>
-        <text class="block-title">正在安装</text>
-        <div class="prog-track">
-          <div class="prog-bar" :style="{ width: progress + '%' }"></div>
+        <!-- 阶段二：确认安装（信息卡拆两列省高度） -->
+        <div v-else-if="phase === 'ready'" class="block-inner">
+          <div :class="['verdict', risk ? 'verdict-warn' : 'verdict-ok']">
+            <text :class="['verdict-txt', risk ? 'verdict-txt-warn' : 'verdict-txt-ok']">{{ risk ? '检测到可疑特征' : '未检测到风险' }}</text>
+          </div>
+          <div class="info-card">
+            <div class="info-col">
+              <div class="info-row">
+                <text class="info-label">应用名称</text>
+                <text class="info-value">{{ appName || fileName }}</text>
+              </div>
+              <div class="info-row">
+                <text class="info-label">版本</text>
+                <text class="info-value">{{ version || '未知' }}</text>
+              </div>
+              <div class="info-row">
+                <text class="info-label">大小</text>
+                <text class="info-value">{{ sizeText || '未知' }}</text>
+              </div>
+            </div>
+            <div class="info-col">
+              <div class="info-row">
+                <text class="info-label">包名</text>
+                <text class="info-value">{{ appid || '未知' }}</text>
+              </div>
+              <div class="info-row">
+                <text class="info-label">完整性校验</text>
+                <text class="info-value">{{ integrityText }}</text>
+              </div>
+              <div v-if="risk" class="info-row">
+                <text class="info-label">风险项</text>
+                <text class="info-value info-value-warn">{{ riskText }}</text>
+              </div>
+              <div v-else class="info-row">
+                <text class="info-label">风险扫描</text>
+                <text class="info-value">未发现风险</text>
+              </div>
+            </div>
+          </div>
         </div>
-        <text class="block-sub">{{ isMainApp ? '正在更新主应用，笔将自动重启，请勿关机' : '请稍候，不要退出此页面' }}</text>
-      </div>
 
-      <!-- 阶段四：完成 -->
-      <div v-else-if="phase === 'done'" class="block">
-        <div class="verdict verdict-ok">
-          <text class="verdict-txt verdict-txt-ok">已安装</text>
+        <!-- 阶段三：安装中 -->
+        <div v-else-if="phase === 'installing'" class="block-inner">
+          <div class="spinner"></div>
+          <text class="block-title">正在安装</text>
+          <div class="prog-track">
+            <div class="prog-bar" :style="{ width: progress + '%' }"></div>
+          </div>
+          <text class="block-sub">{{ isMainApp ? '正在更新主应用，笔将自动重启，请勿关机' : '请稍候，不要退出此页面' }}</text>
         </div>
-        <text class="hint">{{ doneText }}</text>
-      </div>
 
-      <!-- 阶段五：失败 -->
-      <div v-else-if="phase === 'error'" class="block">
-        <div class="verdict verdict-bad">
-          <text class="verdict-txt verdict-txt-bad">无法安装</text>
+        <!-- 阶段四：完成 -->
+        <div v-else-if="phase === 'done'" class="block-inner">
+          <div class="verdict verdict-ok">
+            <text class="verdict-txt verdict-txt-ok">已安装</text>
+          </div>
+          <text class="hint">{{ doneText }}</text>
         </div>
-        <text class="err-text">{{ errorText || '安装包无效或已损坏' }}</text>
+
+        <!-- 阶段五：失败 -->
+        <div v-else-if="phase === 'error'" class="block-inner">
+          <div class="verdict verdict-bad">
+            <text class="verdict-txt verdict-txt-bad">无法安装</text>
+          </div>
+          <text class="err-text">{{ errorText || '安装包无效或已损坏' }}</text>
+        </div>
+
+        <!-- 右下常驻提示（ready 阶段） -->
+        <text v-if="phase === 'ready'" class="hint hint-foot">安装包来自本地文件，请确认来源可靠后再继续安装</text>
       </div>
     </div>
 
@@ -398,26 +416,30 @@ export default {
 </script>
 
 <style scoped>
+/* 超宽横屏（960×266）：左信息头 / 中状态区 / 底按钮条，全部压扁防纵向溢出 */
 .app { width: 100%; height: 100%; background-color: #101013; flex-direction: column; }
-.stage { flex: 1; align-items: center; padding-top: 96px; padding-left: 36px; padding-right: 36px; }
+.stage { flex: 1; flex-direction: row; align-items: center; padding-left: 36px; padding-right: 36px; padding-top: 14px; padding-bottom: 14px; }
 
-/* 应用信息头 */
-.app-icon { width: 96px; height: 96px; border-radius: 24px; background-color: #1c1e23; }
+/* 左：应用信息头（图标+名称竖排小列） */
+.head { width: 216px; align-items: center; }
+.app-icon { width: 76px; height: 76px; border-radius: 18px; background-color: #1c1e23; }
 .app-icon-fb { align-items: center; justify-content: center; background-color: #2d4d78; }
-.app-icon-fb-txt { color: #ffffff; font-size: 44px; font-weight: 700; }
-.app-name { color: #ffffff; font-size: 21px; font-weight: 700; margin-top: 18px; lines: 1; text-overflow: ellipsis; max-width: 400px; text-align: center; }
-.app-sub { color: #8f959f; font-size: 13px; margin-top: 8px; }
+.app-icon-fb-txt { color: #ffffff; font-size: 36px; font-weight: 700; }
+.head-txt { align-items: center; margin-top: 10px; width: 216px; }
+.app-name { color: #ffffff; font-size: 18px; font-weight: 700; lines: 1; text-overflow: ellipsis; text-align: center; }
+.app-sub { color: #8f959f; font-size: 12px; margin-top: 6px; lines: 1; text-overflow: ellipsis; text-align: center; }
 
-/* 检查/安装中 */
-.block { align-items: center; margin-top: 56px; width: 100%; }
-.spinner { width: 28px; height: 28px; border-width: 3px; border-style: solid; border-color: #3f4750; border-top-color: #6ea8ff; border-radius: 14px; animation: ai-spin 0.8s linear infinite; }
-.block-title { color: #e8eaee; font-size: 16px; font-weight: 600; margin-top: 18px; }
-.block-sub { color: #8f959f; font-size: 12px; margin-top: 12px; lines: 2; text-align: center; line-height: 18px; }
-.prog-track { width: 248px; height: 4px; border-radius: 2px; background-color: #23252b; margin-top: 18px; overflow: hidden; }
+/* 中：状态区（占余宽，纵向居中） */
+.block { flex: 1; align-items: center; justify-content: center; margin-left: 20px; margin-right: 8px; }
+.block-inner { align-items: center; width: 100%; }
+.spinner { width: 24px; height: 24px; border-width: 3px; border-style: solid; border-color: #3f4750; border-top-color: #6ea8ff; border-radius: 12px; animation: ai-spin 0.8s linear infinite; }
+.block-title { color: #e8eaee; font-size: 15px; font-weight: 600; margin-top: 12px; }
+.block-sub { color: #8f959f; font-size: 12px; margin-top: 10px; lines: 1; text-overflow: ellipsis; text-align: center; }
+.prog-track { width: 320px; height: 4px; border-radius: 2px; background-color: #23252b; margin-top: 12px; overflow: hidden; }
 .prog-bar { height: 4px; border-radius: 2px; background-color: #2f6fe4; }
 
 /* 结果区 */
-.verdict { padding-left: 16px; padding-right: 16px; height: 32px; border-radius: 16px; align-items: center; justify-content: center; }
+.verdict { padding-left: 16px; padding-right: 16px; height: 30px; border-radius: 15px; align-items: center; justify-content: center; }
 .verdict-ok { background-color: #12291c; }
 .verdict-warn { background-color: #4a3512; }
 .verdict-bad { background-color: #3a1719; }
@@ -426,24 +448,27 @@ export default {
 .verdict-txt-warn { color: #ffd98a; }
 .verdict-txt-bad { color: #f28b99; }
 
-.info-card { width: 100%; background-color: #1a1c21; border-radius: 12px; margin-top: 20px; padding: 2px 16px; }
-.info-row { flex-direction: row; align-items: center; height: 44px; border-top-width: 1px; border-top-color: rgba(255,255,255,0.05); }
-.info-label { color: #8f959f; font-size: 13px; width: 120px; }
-.info-value { color: #d6dae0; font-size: 13px; flex: 1; lines: 1; text-overflow: ellipsis; text-align: right; }
+/* 信息卡：双列并排压高度（每列 3 行 × 32px） */
+.info-card { width: 100%; background-color: #1a1c21; border-radius: 12px; margin-top: 12px; padding-top: 2px; padding-bottom: 2px; padding-left: 16px; padding-right: 16px; flex-direction: row; }
+.info-col { flex: 1; }
+.info-row { flex-direction: row; align-items: center; height: 32px; border-top-width: 1px; border-top-color: rgba(255,255,255,0.05); }
+.info-label { color: #8f959f; font-size: 12px; width: 92px; }
+.info-value { color: #d6dae0; font-size: 12px; flex: 1; lines: 1; text-overflow: ellipsis; text-align: right; }
 .info-value-warn { color: #ffd98a; }
 
-.hint { color: #6e747d; font-size: 12px; margin-top: 16px; lines: 2; text-align: center; line-height: 18px; }
-.err-text { color: #b9bec6; font-size: 13px; margin-top: 14px; lines: 3; text-align: center; line-height: 20px; }
+.hint { color: #6e747d; font-size: 12px; margin-top: 10px; lines: 1; text-overflow: ellipsis; text-align: center; }
+.hint-foot { margin-top: 10px; }
+.err-text { color: #b9bec6; font-size: 13px; margin-top: 12px; lines: 2; text-align: center; line-height: 18px; }
 
-/* 底部按钮（安卓风格：右上取消 + 主按钮） */
-.foot { height: 76px; flex-direction: row; align-items: center; justify-content: flex-end; padding-left: 24px; padding-right: 24px; border-top-width: 1px; border-top-color: rgba(255,255,255,0.06); }
+/* 底部按钮（安卓风格：右侧取消 + 主按钮） */
+.foot { height: 54px; flex-direction: row; align-items: center; justify-content: flex-end; padding-left: 24px; padding-right: 20px; border-top-width: 1px; border-top-color: rgba(255,255,255,0.06); }
 .foot-spacer { flex: 1; }
-.foot-btn { height: 42px; padding-left: 22px; padding-right: 22px; border-radius: 21px; align-items: center; justify-content: center; margin-right: 12px; }
+.foot-btn { height: 38px; padding-left: 20px; padding-right: 20px; border-radius: 19px; align-items: center; justify-content: center; margin-right: 10px; }
 .foot-btn:active { background-color: #1e2026; }
-.foot-btn-txt { color: #6ea8ff; font-size: 15px; font-weight: 600; }
-.foot-btn-fill { height: 42px; padding-left: 34px; padding-right: 34px; border-radius: 21px; background-color: #2f6fe4; align-items: center; justify-content: center; }
+.foot-btn-txt { color: #6ea8ff; font-size: 14px; font-weight: 600; }
+.foot-btn-fill { height: 38px; padding-left: 30px; padding-right: 30px; border-radius: 19px; background-color: #2f6fe4; align-items: center; justify-content: center; }
 .foot-btn-fill:active { background-color: #2558b8; }
-.foot-btn-fill-txt { color: #ffffff; font-size: 15px; font-weight: 700; }
+.foot-btn-fill-txt { color: #ffffff; font-size: 14px; font-weight: 700; }
 
 @keyframes ai-spin {
   from { transform: rotate(0deg); }

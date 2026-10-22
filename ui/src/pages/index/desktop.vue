@@ -46,6 +46,12 @@
             <div class="h-app-item" @click="openApp('files')"><image class="app-icon" :src="require('./src/res/desktop/files1.png')" /><text class="app-label">文件管理</text></div>
             <div class="h-app-item" @click="openApp('settings')"><image class="app-icon" :src="require('./src/res/desktop/settings1.png')"/><text class="app-label">软件设置</text></div>
             <div v-if="loliMediaInstalled" class="h-app-item" @click="openApp('lolimedia')"><image class="app-icon" :src="require('./src/res/desktop/bili5.png')" /><div v-if="hasStoreUpdate('lolimedia')" class="app-badge"></div><text class="app-label">LoliMedio</text></div>
+            <!-- 商店/本地安装的第三方应用（packages.json 动态铺放，排除自家固定卡） -->
+            <div v-for="a in deskApps" :key="'dsk_' + a.id" class="h-app-item" @click="openDeskApp(a)">
+              <image v-if="a.icon" class="app-icon" :src="a.icon" resize="cover"></image>
+              <div v-else class="app-icon desk-app-fb"><text class="desk-app-fb-txt">{{ a.fallback }}</text></div>
+              <text class="app-label">{{ a.name }}</text>
+            </div>
           </div>
         </scroller>
       </div>
@@ -521,7 +527,7 @@ import { qqBgMixin } from '../../res/qqbot.js';
 import { chatyBgMixin } from '../../res/chaty.js';
 import { rccBgMixin } from '../../rccws.js';
 import { rckxBgMixin } from '../../rckx.js';
-import { otherMixin, readLocalApps } from '../../res/other.js';
+import { otherMixin, readLocalApps, getOtherShell } from '../../res/other.js';
 import { playlistMixin } from '../../res/playlist.js';
 import {
   clearDesktopActivity,
@@ -560,6 +566,7 @@ export default {
       desktopImageBgPath: '',
       enableShell: false,
       loliMediaInstalled: false,
+      deskApps: [],
       // 商店应用更新表：{appid: {id,name,version,devVersion,url}}——桌面图标红点数据源
       storeUpdateMap: {},
       enableFoods: false,
@@ -2175,6 +2182,94 @@ export default {
     detectLoliMedia() {
       this.loliMediaInstalled = this._scanLoliMedia();
       this._scheduleLoliMediaRetry();
+      this.scanDeskApps();
+    },
+    // ===== 桌面动态应用入口：packages.json 里除主程序/LoliMedia（有固定卡）外的应用 =====
+    scanDeskApps() {
+      var mainId = '8001687764241341';
+      var mediaId = '8001687764241349';
+      var shell = getOtherShell(this);
+      var apps = [];
+      try { apps = readLocalApps(this) || []; } catch (e) {}
+      var list = [];
+      for (var i = 0; i < apps.length; i++) {
+        var item = apps[i] || {};
+        var id = String(item.appid || item.appId || item.id || '').trim();
+        if (!/^[0-9]{6,20}$/.test(id) || id === mainId || id === mediaId) continue;
+        var name = String(item.name || '').trim() || ('应用 ' + id.slice(-4));
+        list.push({
+          id: id,
+          name: name,
+          fallback: name.charAt(0).toUpperCase(),
+          icon: this._resolveDeskAppIcon(shell, item)
+        });
+      }
+      // 去重（同 appid 只留首个）并保持稳定顺序
+      var seen = {};
+      var out = [];
+      for (var j = 0; j < list.length; j++) {
+        if (seen[list[j].id]) continue;
+        seen[list[j].id] = true;
+        out.push(list[j]);
+      }
+      this.deskApps = out;
+    },
+    _resolveDeskAppIcon(shell, item) {
+      if (!shell || !shell.exec) return '';
+      var iconName = String(item.icon || '').trim();
+      var installPath = String(item.installPath || '').trim();
+      var packageDir = String(item.packageDir || '').trim();
+      var props = (item.props && typeof item.props === 'object') ? item.props : {};
+      // 候选同 shop.vue collectDeviceIconCandidates：manifest icon / props.Icons / 约定俗成文件名
+      var candidates = [];
+      var seenP = {};
+      var self = this;
+      function joinPath(base, rel) {
+        var b = String(base || '').trim();
+        var r = String(rel || '').trim();
+        if (!b || !r) return '';
+        if (r.charAt(0) === '/') return r;
+        if (b.charAt(b.length - 1) !== '/') b += '/';
+        return b + r.replace(/^\.?\//, '');
+      }
+      function push(p) {
+        p = String(p || '').trim();
+        if (!p || seenP[p]) return;
+        seenP[p] = true;
+        candidates.push(p);
+      }
+      if (iconName) { push(joinPath(installPath, iconName)); push(joinPath(packageDir, iconName)); }
+      if (props.Icons && typeof props.Icons === 'object') {
+        for (var key in props.Icons) {
+          if (!Object.prototype.hasOwnProperty.call(props.Icons, key)) continue;
+          var rel = String(props.Icons[key] || '').trim();
+          if (!rel) continue;
+          push(joinPath(installPath, rel));
+          push(joinPath(packageDir, rel));
+        }
+      }
+      if (installPath) { push(joinPath(installPath, 'app_icon.png')); push(joinPath(installPath, 'icon.png')); }
+      if (packageDir) { push(joinPath(packageDir, 'app_icon.png')); push(joinPath(packageDir, 'icon.png')); }
+      for (var i = 0; i < candidates.length; i++) {
+        var p = candidates[i];
+        try {
+          var res = shell.exec('test -f "' + p.replace(/["\\$`]/g, '\\$&') + '" && echo 1 || echo 0');
+          var out = (res && typeof res === 'object' ? res.output : res) || '';
+          if (String(out).trim() === '1') {
+            if (typeof shell.getAbsoluteFileUrl === 'function') {
+              var url = String(shell.getAbsoluteFileUrl(p) || '').trim();
+              if (url) return url;
+            }
+            return 'file://' + p;
+          }
+        } catch (e) {}
+      }
+      return '';
+    },
+    openDeskApp(a) {
+      if (!a || !a.id) return;
+      try { if (this.$Dbase && typeof this.$Dbase.write === 'function') this.$Dbase.write('ob_boot_trace', { stage: 'tap_deskapp_' + a.id, at: Date.now() }); } catch (e) {}
+      try { $falcon.navTo('falcon://' + a.id + '/index'); } catch (e) {}
     },
     _scanLoliMedia() {
       try {
@@ -3439,6 +3534,9 @@ export default {
 .app-icon { width: 120px; height: 120px; margin-bottom: 12px; border-radius: 28px; object-fit: cover; }
 .app-badge { position: absolute; right: 12px; top: 112px; width: 22px; height: 22px; border-radius: 11px; background-color: #f5222d; border-width: 3px; border-color: #ffffff; }
 .app-label { color: #e3e3e3; font-size: 14px; }
+/* 商店应用无图标兜底：首字符色块 */
+.desk-app-fb { background-color: #2d4d78; align-items: center; justify-content: center; }
+.desk-app-fb-txt { color: #ffffff; font-size: 52px; font-weight: 700; }
 
 .screen2-container { flex-direction: row; width: 100%; height: 100%; padding: 0; }
 .messages-section { flex: 1; margin: 0; padding-top: 20px; margin-left: 30px; }
