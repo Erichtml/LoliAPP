@@ -17,12 +17,6 @@
     "apps_chaty": "pages/apps/chaty.vue",
     "apps_chats": "pages/apps/chats.vue",
     "apps_qqbot": "pages/apps/qqbot.vue",
-    "apps_qqbot_panel": "pages/apps/qqbot/panel.vue",
-    "apps_qqbot_entry": "pages/apps/qqbot/entry.vue",
-    "apps_qqbot_shop": "pages/apps/qqbot/shop.vue",
-    "apps_qqbot_deploy": "pages/apps/qqbot/deploy.vue",
-    "apps_qqbot_mode": "pages/apps/qqbot/mode.vue",
-    "apps_qqbot_custom": "pages/apps/qqbot/custom.vue",
     "apps_rccws": "pages/apps/rccws.vue",
     "apps_shop": "pages/apps/shop.vue",
     "apps_tools": "pages/apps/tools/index.vue",
@@ -30,8 +24,7 @@
     "apps_widthtest": "pages/apps/widthtest.vue",
     "apps_foods": "pages/apps/foods.vue",
     "apps_timetable": "pages/apps/timetable.vue",
-    "safemod": "pages/index/safemod.vue",
-    "apps_qqbot_signup": "pages/apps/qqbot/signup.vue"
+    "safemod": "pages/index/safemod.vue"
   },
   "options": {
     "style": {

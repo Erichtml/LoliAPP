@@ -2487,7 +2487,7 @@ export default {
       markDesktopActivity(this, type);
       try { if (this.$Dbase && typeof this.$Dbase.write === 'function') this.$Dbase.write('ob_boot_trace', { stage: 'tap_' + String(type), at: Date.now() }); } catch (e) {}
       var routes = { 
-        'files': 'tools_files', 'qq': 'apps_qqbot_entry', 'claude': 'apps_chats', 'chaty': 'apps_chaty', 
+        'files': 'tools_files', 'qq': 'apps_qqbot', 'claude': 'apps_chats', 'chaty': 'apps_chaty', 
         'shop': 'apps_shop', 'camera': 'tools_camera', 
         'browser': 'apps_webui', 'assis': 'apps_assis',
         'gallery': 'tools_gallery', 'settings': 'tools_settings',

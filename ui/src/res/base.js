@@ -459,3 +459,237 @@ export function clearDesktopNotifications(ctx, route) {
     }
   } catch (e) {}
 }
+
+// ── 跨应用/本地相册选图（随 QQ 逻辑自 LoliMedia 移植 2026-10-22）──
+// jsapi 某些形态给的是构造器而非实例，统一实例化再验
+export function ensureBridgeInstance(mod) {
+  if (mod && typeof mod === 'function') {
+    try { var inst = new mod(); if (inst) return inst; } catch (e) {}
+  }
+  return mod;
+}
+export function pickBridgeModule() {
+  var M = null;
+  if (_chunkBridge) M = _chunkBridge;
+  if (!M) { try { M = require('bridge'); } catch (e) {} }
+  if (!M && typeof bridge !== 'undefined' && bridge) M = bridge;
+  if (!M && typeof $falcon !== 'undefined' && $falcon && $falcon.jsapi) M = $falcon.jsapi;
+  if (M && M.default) M = M.default;
+  return M;
+}
+var galleryRequestSeed = 0;
+export function openGallery(callerRoute) {
+  var reqId = 'g' + (++galleryRequestSeed) + Date.now().toString(36);
+  var resultPath = '/userdisk/loli/datas/gl_ext_result_' + reqId + '.db';
+  var pendingPath = '/userdisk/loli/datas/gl_ext_pending.db';
+  var heartbeatPath = '/userdisk/loli/datas/gl_ext_heartbeat.db';
+  var glCaller = (typeof callerRoute === 'string' && callerRoute.indexOf('falcon://') === 0)
+    ? callerRoute
+    : 'falcon://8001687764241341/index';
+  var GL_HTTP_PORTS = [18080, 18081, 18082, 18083, 18084, 18085];
+  var GL_JSAPI_PORT = 18090; // LoliAPP ≥2.0.61 桌面页动态服务（与 /kb、/mc、/clip 同进程）
+  return new Promise(function(resolve) {
+    var M = pickBridgeModule();
+    var shell = ensureBridgeInstance(M ? (M.Shell || M.shell || null) : null);
+    var Fetch = ensureBridgeInstance(M ? (M.Fetch || null) : null);
+    var hasShell = !!(shell && typeof shell.exec === 'function');
+    var hasHttp = !!(Fetch && typeof Fetch.fetch === 'function');
+    if ((!hasShell && !hasHttp) || typeof $falcon === 'undefined' || !$falcon || typeof $falcon.navTo !== 'function') {
+      resolve(null);
+      return;
+    }
+    var settled = false;
+    var timer = null;
+    var timeoutTimer = null;
+    var channel = ''; // '' 未定 | 'jsapi' 长轮询 | 'legacy' 文件/navTo
+    function settle(v) {
+      if (settled) return;
+      settled = true;
+      if (timer) clearInterval(timer);
+      if (timeoutTimer) clearTimeout(timeoutTimer);
+      resolve(v);
+    }
+    function settleWith(v) {
+      if (v && typeof v === 'object' && v.ts) {
+        settle(v.cancelled ? null : (typeof v.value === 'string' && v.value ? v.value : null));
+      }
+    }
+    function shellReadJson(path) {
+      try {
+        var r = shell.exec('cat "' + path + '" 2>/dev/null');
+        if (r === null || r === undefined) return null;
+        var text = typeof r === 'string' ? r : (r.output !== undefined ? r.output : (r.data !== undefined ? r.data : ''));
+        if (text && typeof text === 'object') text = text.output !== undefined ? text.output : (text.data !== undefined ? text.data : '');
+        text = text ? String(text).trim() : '';
+        if (!text || text.charAt(0) !== '{') return null;
+        return JSON.parse(text);
+      } catch (e) {}
+      return null;
+    }
+    // 通用 HTTP GET：响应到达（任意状态码）即 resolve({status,json})，仅传输层失败 reject
+    function httpGet(url, timeoutSec) {
+      return new Promise(function(res2, rej2) {
+        var p = null;
+        try { p = Fetch.fetch(url, { method: 'GET', timeout: timeoutSec }); } catch (e) { rej2(e); return; }
+        if (!p || typeof p.then !== 'function') { rej2(new Error('fetch_unavailable')); return; }
+        p.then(function(res) {
+          var status = res && typeof res.status === 'number' ? res.status : (res && res.ok ? 200 : 0);
+          var text = '';
+          try { text = res && res.text ? res.text() : ((res && (res.body || res._body)) || ''); } catch (e2) {}
+          var json = null;
+          try { json = JSON.parse(String(text).trim()); } catch (e3) {}
+          res2({ status: status, json: json });
+        }).catch(rej2);
+      });
+    }
+
+    // ---- ⓪ jsapi HTTP 长轮询通道（最优先）----
+    // GET /gl 挂起到选择完成；hold 超时/被替换 → 同 glReq 立即重挂（幂等）。
+    // 连续 5 次传输层失败 = 服务挂了 → 降级 legacy。
+    var jsapiFailures = 0;
+    function startJsapiChannel() {
+      channel = 'jsapi';
+      longPollGl();
+    }
+    function longPollGl() {
+      if (settled || channel !== 'jsapi') return;
+      var url = 'http://127.0.0.1:' + GL_JSAPI_PORT + '/gl?glReq=' + encodeURIComponent(reqId)
+        + '&glCaller=' + encodeURIComponent(glCaller);
+      httpGet(url, 65).then(function(r) {
+        if (settled || channel !== 'jsapi') return;
+        var v = r.json;
+        if (r.status === 200 && v && typeof v === 'object' && v.ts) { settleWith(v); return; }
+        // 旧版 LoliAPP（无 /gl）/ 端点被别的服务占用：退回 legacy 通道
+        if (r.status === 404) { startLegacyChannel(); return; }
+        if (v && v.error === 'busy') { settle(null); return; } // 相册正服务别的请求
+        longPollGl(); // hold_timeout/replaced/异常响应：立即重挂，不计失败
+      }).catch(function() {
+        if (settled || channel !== 'jsapi') return;
+        if (++jsapiFailures >= 5) { startLegacyChannel(); return; }
+        setTimeout(longPollGl, 1000);
+      });
+    }
+
+    // ---- ① / ② legacy 通道：悬浮文件轮询 → navTo 页面链路 ----
+    // 结果回读状态机与键盘 legacy 同款：HTTP @file/ 任意应答含 404 = 服务活，
+    // 两轮连不上退 Shell cat。
+    function startLegacyChannel() {
+      if (settled || channel === 'legacy') return;
+      channel = 'legacy';
+      // 悬浮通道可用性：桌面页心跳 15s 内新鲜（旧版 LoliAPP 不写这个键）
+      var useFloating = false;
+      if (hasShell) {
+        var hb = shellReadJson(heartbeatPath);
+        useFloating = !!(hb && hb.ts && (Date.now() - Number(hb.ts)) <= 15000);
+        if (useFloating) {
+          var payload = JSON.stringify({ glReq: reqId, glCaller: glCaller, ts: Date.now() });
+          var safe = payload.replace(/'/g, "'\\''");
+          try {
+            shell.exec("printf '%s' '" + safe + "' > '" + pendingPath + "'");
+            var back = shellReadJson(pendingPath);
+            useFloating = !!(back && String(back.glReq || '') === reqId);
+          } catch (e) { useFloating = false; }
+        }
+      }
+      var livePort = -1;
+      var portCursor = 0;
+      var httpDead = false;
+      var inflight = false;
+      function httpTick() {
+        if (settled || httpDead || inflight) return;
+        inflight = true;
+        var port = livePort > 0 ? livePort : GL_HTTP_PORTS[portCursor % GL_HTTP_PORTS.length];
+        var p = null;
+        try {
+          p = Fetch.fetch('http://127.0.0.1:' + port + '/@file/' + resultPath, { method: 'GET', timeout: 4 });
+        } catch (e1) {}
+        if (!p || typeof p.then !== 'function') {
+          inflight = false;
+          httpDead = true;
+          shellTick();
+          return;
+        }
+        p.then(function(res) {
+          inflight = false;
+          if (settled) return;
+          livePort = port;
+          if (res && res.ok) {
+            var text = '';
+            try { text = res.text ? res.text() : (res.body || res._body || ''); } catch (e2) {}
+            text = text ? String(text).trim() : '';
+            if (text && text.charAt(0) === '{') {
+              var v = null;
+              try { v = JSON.parse(text); } catch (e3) {}
+              if (v && typeof v === 'object' && v.ts) settleWith(v);
+            }
+          }
+        }).catch(function() {
+          inflight = false;
+          if (settled) return;
+          if (livePort === port) livePort = -1;
+          else portCursor++;
+          if (!hasShell && portCursor >= GL_HTTP_PORTS.length) {
+            settle(null);
+            return;
+          }
+          if (hasShell && portCursor >= GL_HTTP_PORTS.length * 2) {
+            httpDead = true;
+            shellTick();
+          }
+        });
+      }
+      function shellTick() {
+        if (settled || !hasShell) return;
+        var v = shellReadJson(resultPath);
+        if (v) settleWith(v);
+      }
+      timer = setInterval(function() {
+        if (httpDead) shellTick();
+        else httpTick();
+      }, 400);
+      if (useFloating) {
+        // 悬浮请求 20s 未被消费（pending 还在=桌面页轮询异常/被杀）→ navTo 页面链路
+        setTimeout(function() {
+          if (settled || !hasShell) return;
+          var pend = shellReadJson(pendingPath);
+          if (pend && String(pend.glReq || '') === reqId) {
+            try {
+              $falcon.navTo('falcon://8001687764241341/tools_gallery', { glReq: reqId, glCaller: glCaller });
+            } catch (e) {}
+          }
+        }, 20000);
+      } else {
+        try {
+          $falcon.navTo('falcon://8001687764241341/tools_gallery', { glReq: reqId, glCaller: glCaller });
+        } catch (e) {
+          settle(null);
+        }
+      }
+    }
+
+    // ---- 通道选择：jsapi /ping 探测（2s），通则长轮询，不通退 legacy ----
+    if (hasHttp) {
+      var probed = false;
+      httpGet('http://127.0.0.1:' + GL_JSAPI_PORT + '/ping', 2).then(function(r) {
+        if (settled || probed) return;
+        probed = true;
+        if (r.status === 200 && r.json && r.json.ok) startJsapiChannel();
+        else startLegacyChannel();
+      }).catch(function() {
+        if (settled || probed) return;
+        probed = true;
+        startLegacyChannel();
+      });
+      // ping 兜底：fetch 超时实现不可信时 3.5s 强制落 legacy
+      setTimeout(function() {
+        if (settled || probed) return;
+        probed = true;
+        startLegacyChannel();
+      }, 3500);
+    } else {
+      startLegacyChannel();
+    }
+    // 5 分钟兜底（用户可能停在大图预览/编辑器里很久）
+    timeoutTimer = setTimeout(function() { settle(null); }, 300000);
+  });
+}

@@ -13,7 +13,7 @@ import {
 // 宿主存储对同一个键有时返回数组对象、有时返回原始 JSON 字符串；
 // 读错形态再写回去会把整段聊天记录冲掉（历史里出现过 144 条 → 3 条），
 // 所有 ob_* 读取统一走 readStored 解析。
-import { readStored, isStoreErrorEnvelope, ACCOUNT_SESSION_KEY, writeAccountSession } from './qq-account.js';
+import { readStored, isStoreErrorEnvelope, ACCOUNT_SESSION_KEY } from './qq-account.js';
 // 一次性回迁：把多账号时期遗留的 acct_<qq>_ 前缀键合并回裸键（详见模块头注释）。
 import { legacyStoreKeyKind, legacyAccountKey, createLegacyFallbackStore } from './qq-legacy-merge.js';
 import {
@@ -1181,8 +1181,13 @@ export const qqbotMixin = {
         // 直连"全靠它，这里一洗掉，下次进笔上QQ 就认不出直连用户了。
         var prev = null;
         try { prev = this.$qqDbase.read('ob_ws_config') || null; } catch (e) {}
+        // 空 token 不洗旧值（2026-10-19）：状态里的 token 尚未就位时保存，
+        // 不能把已存的 token 抹成空（引擎照着连就裸连 401）。
+        var keepToken = (!String(this.wsToken || '').trim() && prev && prev.wsToken
+          && String(prev.wsUrl || '').trim() === String(this.wsUrl || '').trim())
+          ? prev.wsToken : this.wsToken;
         this.$qqDbase.write('ob_ws_config', {
-          wsUrl: this.wsUrl, wsToken: this.wsToken,
+          wsUrl: this.wsUrl, wsToken: keepToken,
           selfId: this.selfId, selfNick: this.selfNick,
           direct: this._isDirectConnection === true || (prev && prev.direct === true) || false
         });
@@ -1360,6 +1365,12 @@ export const qqbotMixin = {
 
       if (type === 'history_pull' && payload.packet) {
         this.handleHistoryPullResult(payload.packet);
+        return;
+      }
+
+      if (type === 'relay_history' && payload.packet) {
+        // 后台引擎转发的 _relay_history 标准 OneBot echo 回包，走前台 handleEcho 统一消费。
+        this.handleEcho(payload.packet);
         return;
       }
 
@@ -2091,6 +2102,7 @@ export const qqbotMixin = {
       this.wsState = 'connected';
       this.wsStatusMessage = '';
       this.wsRetryIndex = 0;
+      this._wsFailStreak = 0;
       this.recordQQConnection('foreground_connected', '', this.wsAttemptStartedAt);
       this.onConnected();
     },
@@ -2100,6 +2112,14 @@ export const qqbotMixin = {
       if (typeof this.cancelHistoryPull === 'function') this.cancelHistoryPull('连接已断开');
       if (this.wsManualStop) return;
       if (this.wsState !== 'auth_error') this.wsState = 'network_error';
+      // 连不上诊断（2026-10-19）：从未成功过的快速失败连续 4 次 → 大概率 401/地址错，
+      // 给出可操作的提示而不是永远只显红点。连上过一次就复位。
+      if (this.wsRetryIndex === 0) this._wsFailStreak = (this._wsFailStreak || 0) + 1;
+      if ((this._wsFailStreak || 0) >= 4) {
+        this.wsStatusMessage = this.wsToken
+          ? '连不上：多半是令牌不对（与 NapCat accessToken 核对）'
+          : '连不上：令牌没填（设置里补 NapCat accessToken）或地址不通';
+      }
       this.scheduleWSReconnect();
     },
 
@@ -2486,6 +2506,20 @@ export const qqbotMixin = {
       setTimeout(function () { self.requestMessageSync(); }, 0);
     },
 
+    // syncGapWarning 按钮的点击兜底：message_sync_request 是桥端 messageLog
+    // 专属帧，QQ 直连/中转形态下没人应答（点按钮像没反应）。这里不再干等
+    // 游标补拉——清掉警告（让「同步更早消息/加载更多」重新可达），转走
+    // 处处可用的会话级历史拉取把当前会话补回来。
+    onSyncGapTap: function () {
+      this.syncGapWarning = '';
+      if (this.toast) this.toast('正在补拉消息…');
+      if (this.currentChat) {
+        this.backfillChatHistory(this.currentChat.type, this.currentChat.id, false);
+      }
+      // 桥端形态下游标补拉仍是正路，照发一次；无人应答时看门狗会自清。
+      this.requestMessageSync();
+    },
+
     handleMessageSyncBatch: function (data) {
       var events = data && Array.isArray(data.events) ? data.events : [];
       if (this._syncWatchdog) { clearTimeout(this._syncWatchdog); this._syncWatchdog = null; }
@@ -2838,7 +2872,10 @@ export const qqbotMixin = {
         // 直接作废它，否则后续所有拉取都会被这个标志挡掉。
         var pendingAge = this._histPull && this._histPull.startedAt ? Date.now() - this._histPull.startedAt : 0;
         if (pendingAge > 60000) this.cancelHistoryPull('上一次拉取 60 秒未收口');
-        else return false;
+        else {
+          if (this.toast) this.toast('正在同步中，请稍候…');
+          return false;
+        }
       }
       var o = opts || {};
       var key = chatType + '_' + chatId;
@@ -3606,6 +3643,28 @@ export const qqbotMixin = {
         this.friendList = d;
       } else if (echo === 'e_groups' && Array.isArray(d)) {
         this.groupList = d;
+      } else if (echo === '_relay_history' && Array.isArray(d)) {
+        // OneBot 标准回包格式（2026-10-19）：后台引擎把 _relay_history 当普通 action 回传上来，
+        // 前台直接用标准 handleEcho 消费。data 是 relay 历史包数组。
+        if (typeof this._histBulkBegin === 'function') this._histBulkBegin();
+        try {
+          for (var hi = 0; hi < d.length; hi++) {
+            try { this.handleHistoryMessage(d[hi]); } catch (e) {}
+          }
+        } finally {
+          if (typeof this._histBulkEnd === 'function') this._histBulkEnd();
+        }
+        this.loadingHistory = false;
+        this.historyLoaded = true;
+        this.saveChatListToDB();
+        if (this.currentChat) {
+          var hkey = this.currentChat.type + '_' + this.currentChat.id;
+          if (this.messageStore[hkey]) {
+            this.messages = this.messageStore[hkey];
+            var selfH = this;
+            setTimeout(function () { selfH.scrollToBottom(true); }, 100);
+          }
+        }
       }
     },
 
@@ -4025,6 +4084,7 @@ export const qqbotMixin = {
       var openT0 = Date.now();
       // SEL 日志放最前：后面任何一步抛错，绿字至少能看到 SEL，不再出现"既没滚动也没日志"
       this._dbgScroll('SEL ' + sid + ' t=' + type + ' n=' + (this.messages ? this.messages.length : 0));
+      if (this.messageContextMenu && this.messageContextMenu.visible) this.closeMessageMenu();
       this.selectedMsg = null;
       this.pendingImages = [];
       this.currentChat = { id: sid, name: chat.name, type: type };
@@ -5740,6 +5800,20 @@ export const qqBgMixin = {
 
       try {
         var config = this.$qqBgDbase.read('ob_ws_config');
+        // token 兜底（2026-10-19）：ob_ws_config 的 Falcon 副本可能停在旧值（token 空），
+        // 引擎就会裸连被 401。直连配置（ob_custom_channel，保存时五层齐写）同端点有 token
+        // 就补上——直连 NapCat/中转台的鉴权全靠它。
+        if (config && !String(config.wsToken || '').trim()) {
+          try {
+            var _dc = this.$qqBgDbase.read('ob_custom_channel');
+            if (_dc && typeof _dc === 'string') { try { _dc = JSON.parse(_dc); } catch (e) { _dc = null; } }
+            if (_dc && typeof _dc === 'object'
+              && String(_dc.endpoint || '').trim() === String(config.wsUrl || '').trim()
+              && String(_dc.token || '').trim()) {
+              config.wsToken = String(_dc.token);
+            }
+          } catch (e) {}
+        }
         if (!config || !/^wss?:\/\//i.test(String(config.wsUrl || '').trim())) {
           this.qqBgState = 'config_error';
           this.qqBgStatusMessage = '地址必须以 ws:// 或 wss:// 开头';
@@ -6442,6 +6516,21 @@ export const qqBgMixin = {
           this.$qqBgDbase.write('ob_bg_groups', data.data);
           this._bgGroupNameMap = null;
           this._pushListToFg('group_list', data.data);
+        } else if (data.echo === '_relay_history' && Array.isArray(data.data)) {
+          // 2026-10-19：中转台 _relay_history 走标准 OneBot echo 回包，
+          // 后台引擎把数组落库并转给前台统一消费。
+          this.$qqBgDbase.write('ob_bg_relay_history', data.data);
+          if (this._qqFgActive && typeof $falcon !== 'undefined') {
+            $falcon.trigger('qqbot_bg_msg', { type: 'relay_history', packet: data });
+          }
+          if (typeof this._histBulkBegin === 'function') this._histBulkBegin();
+          try {
+            for (var hi = 0; hi < data.data.length; hi++) {
+              try { this.handleHistoryMessage(data.data[hi]); } catch (e) {}
+            }
+          } finally {
+            if (typeof this._histBulkEnd === 'function') this._histBulkEnd();
+          }
         }
       } catch(e) {}
     },

@@ -142,7 +142,7 @@
             <div v-if="unreadProgress" class="load-more-btn">
               <text class="load-more-txt">{{ unreadProgress }}</text>
             </div>
-            <div v-else-if="syncGapWarning" class="load-more-btn" @click="requestMessageSync">
+            <div v-else-if="syncGapWarning" class="load-more-btn" @click="onSyncGapTap">
               <text class="load-more-txt">{{ syncGapWarning }}</text>
             </div>
             <div v-else-if="hasMoreMessages" class="load-more-btn" @click="loadMoreMessages">
@@ -187,7 +187,8 @@
                     (messageContextMenu.visible && messageContextMenu.msg === m) ? 'bubble-selected' : '',
                     isMessageGroupContinuation(displayedMessages[i + 1], i + 1) ? (m.isSelf ? 'bubble-self-cont' : 'bubble-other-cont') : ''
                   ]"
-                  @longpress="openMessageMenu($event, m)">
+                  @longpress="openMessageMenu($event, m)"
+                  @click="onBubbleTap($event, m)">
                 
                 <template v-for="(p, pi) in getReplyParts(m)" :key="'reply_'+pi">
                   <div class="msg-reply-box" @click.stop="openReplyPreview(p)">
@@ -205,8 +206,8 @@
                       <text :class="['msg-text', m.isSelf ? 'msg-text-self' : 'msg-text-other']" :style="textClampStyleOf(p, m, pi)" @longpress.stop="openMessageMenu($event, m)">{{ displayTextOf(p, m, pi) }}</text>
                     </template>
                     <template v-if="p.type === 'image'">
-                      <image v-if="!isImageFailed(m, pi)" class="msg-image" :src="imageThumbSrc(p, m, pi)" resize="cover" @load="onMsgImageLoaded(p, m, pi)" @error="onMsgImageError(p, m, pi)" @click="openImageViewer(imageViewerSrc(p, m, pi), p, m, pi)" @longpress.stop="openMessageMenu($event, m)"></image>
-                      <div v-else class="msg-image msg-image-failed" @click="retryImage(p, m, pi)" @longpress.stop="openMessageMenu($event, m)">
+                      <image v-if="!isImageFailed(m, pi)" class="msg-image" :src="imageThumbSrc(p, m, pi)" resize="cover" @load="onMsgImageLoaded(p, m, pi)" @error="onMsgImageError(p, m, pi)" @click.stop="openImageViewer(imageViewerSrc(p, m, pi), p, m, pi)" @longpress.stop="openMessageMenu($event, m)"></image>
+                      <div v-else class="msg-image msg-image-failed" @click.stop="retryImage(p, m, pi)" @longpress.stop="openMessageMenu($event, m)">
                         <text class="msg-image-failed-txt">{{ imagePlaceholderText(m, pi) }}</text>
                         <!-- 2026-09-24 主人要求：失败时旁边给一个可点的「重新下载」按钮。
                              点它会先向 NapCat 换一次不过期的新地址（get_image → 控制面转发），
@@ -217,19 +218,19 @@
                       </div>
                     </template>
                     <template v-if="p.type === 'mface' && p.src">
-                      <image v-if="!isImageFailed(m, pi)" class="msg-meme" :src="imageThumbSrc(p, m, pi)" resize="cover" @load="onMsgImageLoaded(p, m, pi)" @error="onMsgImageError(p, m, pi)" @click="openImageViewer(imageViewerSrc(p, m, pi), p, m, pi)" @longpress.stop="openMessageMenu($event, m)"></image>
-                      <div v-else class="msg-meme msg-image-failed" @click="retryImage(p, m, pi)" @longpress.stop="openMessageMenu($event, m)">
+                      <image v-if="!isImageFailed(m, pi)" class="msg-meme" :src="imageThumbSrc(p, m, pi)" resize="cover" @load="onMsgImageLoaded(p, m, pi)" @error="onMsgImageError(p, m, pi)" @click.stop="openImageViewer(imageViewerSrc(p, m, pi), p, m, pi)" @longpress.stop="openMessageMenu($event, m)"></image>
+                      <div v-else class="msg-meme msg-image-failed" @click.stop="retryImage(p, m, pi)" @longpress.stop="openMessageMenu($event, m)">
                         <text class="msg-image-failed-txt">{{ imagePlaceholderText(m, pi) }}</text>
                       </div>
                     </template>
-                    <div v-if="p.type === 'record'" :class="['msg-record', isPlayingRecordPart(p) ? 'msg-record-playing' : '', isLoadingRecordPart(p) ? 'msg-record-loading' : '']" @click="toggleRecordPartPlayback(p)">
+                    <div v-if="p.type === 'record'" :class="['msg-record', isPlayingRecordPart(p) ? 'msg-record-playing' : '', isLoadingRecordPart(p) ? 'msg-record-loading' : '']" @click.stop="toggleRecordPartPlayback(p)">
                       <text class="msg-record-icon">{{ isLoadingRecordPart(p) ? '…' : (isPlayingRecordPart(p) ? '■' : '▶') }}</text>
                       <div class="msg-record-main">
                         <text class="msg-record-title">{{ p.name || '语音消息' }}</text>
                         <text class="msg-record-meta">{{ formatMediaDuration(p.durationMs) }}</text>
                       </div>
                     </div>
-                    <div v-if="p.type === 'file'" class="msg-file" @click="downloadFilePart(p)">
+                    <div v-if="p.type === 'file'" class="msg-file" @click.stop="downloadFilePart(p)">
                       <div class="msg-file-main">
                         <text class="msg-file-name">{{ p.name || '文件' }}</text>
                         <text class="msg-file-meta">{{ formatFileMeta(p) }}</text>
@@ -242,7 +243,7 @@
                       </div>
                       <text class="msg-file-action">{{ getFileActionText(p) }}</text>
                     </div>
-                    <div v-if="p.type === 'forward'" class="msg-forward" @click="openForwardViewer(p)">
+                    <div v-if="p.type === 'forward'" class="msg-forward" @click.stop="openForwardViewer(p)">
                       <div class="msg-forward-main">
                         <text class="msg-forward-title">{{ p.title || '转发聊天记录' }}</text>
                         <text class="msg-forward-meta">{{ getForwardSummaryText(p) }}</text>
@@ -250,7 +251,7 @@
                       <text class="msg-forward-action">{{ isLoadingForwardPart(p) ? '...' : '查看' }}</text>
                     </div>
 
-                    <div v-if="p.type === 'video'" class="msg-video" @click="openVideoPart(p, m, pi)" @longpress.stop="openMessageMenu($event, m)">
+                    <div v-if="p.type === 'video'" class="msg-video" @click.stop="openVideoPart(p, m, pi)" @longpress.stop="openMessageMenu($event, m)">
                       <!-- 首帧缩略图：优先本地 ffmpeg 生成的首帧，其次 QQ 给的 thumbnail/cover -->
                       <image v-if="videoThumbSrc(p, m, pi)" class="msg-video-thumb" :src="videoThumbSrc(p, m, pi)" resize="cover"></image>
                       <text class="msg-video-play">▶</text>
@@ -313,9 +314,9 @@
       <div v-else class="chat-empty">
         <text class="empty-logo">QQ</text>
         <text class="empty-title">OneBot IM</text>
-        <text class="empty-desc">{{ wsConnected ? '选择一个会话开始聊天' : '请先连接 WebSocket 服务' }}</text>
+        <text class="empty-desc">{{ wsConnected ? '选择一个会话开始聊天' : '请先配置 NapCat 直连' }}</text>
         <div class="empty-action" @click="openSettings" v-if="!wsConnected">
-          <text class="empty-action-txt">连接服务</text>
+          <text class="empty-action-txt">配置连接</text>
         </div>
       </div>
     </div>
@@ -339,8 +340,47 @@
     <!-- 全局设置弹窗 -->
     <div v-if="showSettings" class="modal-overlay" @click="closeActiveModal">
       <div class="modal-box modal-box-scroll" @click.stop="" :style="{ height: modalCardH + 'px' }">
-        <text class="modal-title">账号与服务器</text>
+        <text class="modal-title">设置</text>
         <scroller class="modal-body-scroll">
+
+        <!-- NapCat 直连（2026-10-08：原 7 个跳转子页删除，配置压进设置卡，只存本地） -->
+        <div class="modal-field">
+          <text class="field-label">NapCat 直连</text>
+          <div class="field-input" @click="editDirectEndpoint">
+            <text class="field-input-txt">{{ directEndpoint || '地址：点击输入，例如 ws://1.2.3.4:3001' }}</text>
+          </div>
+          <div class="field-input" @click="editDirectToken">
+            <text class="field-input-txt">{{ directToken ? '令牌：已填写（点击修改）' : '令牌：NapCat 的 accessToken' }}</text>
+          </div>
+          <div class="field-input" @click="saveDirectConfig">
+            <text class="field-input-txt">{{ directBusy ? '正在保存…' : (directSaveText || '保存并连接') }}</text>
+          </div>
+          <div class="field-input" @click="removeDirectConfig">
+            <text class="field-input-txt">{{ directRemoveConfirm ? '再点一次确认删除' : '删除直连配置' }}</text>
+          </div>
+          <text class="field-hint">NapCat 网络配置开启正向 WebSocket（监听 0.0.0.0），地址填 ws://IP:端口；令牌=accessToken，两边一致才能连上。</text>
+        </div>
+
+        <div class="modal-field">
+          <text class="field-label">后台运行模式</text>
+          <div class="field-input bg-toggle-row" @click="toggleBackgroundMode">
+            <text class="field-input-txt">{{ backgroundMode ? '已开启 (退出保持)' : '已关闭 (退出断开)' }}</text>
+            <div class="bg-toggle" :style="{ backgroundColor: backgroundMode ? '#32d74b' : '#39393d' }">
+              <div class="bg-toggle-thumb" :style="{ transform: backgroundMode ? 'translateX(14px)' : 'translateX(0px)' }"></div>
+            </div>
+          </div>
+          <text class="field-hint">开启后由桌面后台引擎维持连接，退出笔上QQ 也能收消息。</text>
+        </div>
+
+        <div class="modal-field">
+          <text class="field-label">灵动岛消息提示</text>
+          <div class="field-input bg-toggle-row" @click="togglePopupNotice">
+            <text class="field-input-txt">{{ popupNoticeEnabled ? '已开启 (仍需逐会话手动开启)' : '已关闭 (全部会话不提示)' }}</text>
+            <div class="bg-toggle" :style="{ backgroundColor: popupNoticeEnabled ? '#32d74b' : '#39393d' }">
+              <div class="bg-toggle-thumb" :style="{ transform: popupNoticeEnabled ? 'translateX(14px)' : 'translateX(0px)' }"></div>
+            </div>
+          </div>
+        </div>
 
         <!-- 阶段 5：QQ 空间发动态（NapCat 侧标 worker_required，不支持时如实报错） -->
         <div class="modal-field">
@@ -358,55 +398,6 @@
             <text class="field-input-txt">{{ qzoneResultText || '发表说说' }}</text>
           </div>
         </div>
-
-        <div class="modal-tabs">
-          <div v-if="false" :class="['modal-tab', settingsTab === 'custom' ? 'modal-tab-active' : '']" @click="settingsTab = 'custom'">
-            <text :class="['modal-tab-txt', settingsTab === 'custom' ? 'modal-tab-txt-active' : '']">自定义连接</text>
-          </div>
-          <div class="modal-tab" @click="openRelayPanel">
-            <text class="modal-tab-txt">账号与服务器</text>
-          </div>
-        </div>
-
-        <div v-if="false">
-          <div class="modal-columns">
-            <div class="modal-col">
-              <div class="modal-field">
-                <text class="field-label">WebSocket 地址</text>
-                <div class="field-input" @click="editField('wsUrl')">
-                  <text class="field-input-txt">{{ wsUrl || 'ws://...' }}</text>
-                </div>
-              </div>
-              <div class="modal-field">
-                <text class="field-label">Access Token</text>
-                <div class="field-input" @click="editField('wsToken')">
-                  <text class="field-input-txt">{{ wsToken ? '••••••••' : '可选' }}</text>
-                </div>
-              </div>
-            </div>
-
-            <div class="modal-col">
-              <div class="modal-field">
-                <text class="field-label">后台运行模式</text>
-                <div class="field-input bg-toggle-row" @click="toggleBackgroundMode">
-                  <text class="field-input-txt">{{ backgroundMode ? '已开启 (退出保持)' : '已关闭 (退出断开)' }}</text>
-                  <div class="bg-toggle" :style="{ backgroundColor: backgroundMode ? '#32d74b' : '#39393d' }">
-                    <div class="bg-toggle-thumb" :style="{ transform: backgroundMode ? 'translateX(14px)' : 'translateX(0px)' }"></div>
-                  </div>
-                </div>
-              </div>
-              <div class="modal-field">
-                <text class="field-label">灵动岛消息提示</text>
-                <div class="field-input bg-toggle-row" @click="togglePopupNotice">
-                  <text class="field-input-txt">{{ popupNoticeEnabled ? '已开启 (仍需逐会话手动开启)' : '已关闭 (全部会话不提示)' }}</text>
-                  <div class="bg-toggle" :style="{ backgroundColor: popupNoticeEnabled ? '#32d74b' : '#39393d' }">
-                    <div class="bg-toggle-thumb" :style="{ transform: popupNoticeEnabled ? 'translateX(14px)' : 'translateX(0px)' }"></div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-          </div>
         </scroller>
 
           <div class="modal-btns">
@@ -731,14 +722,14 @@
                     <text class="msg-image-failed-txt">{{ imagePlaceholderText(item, pi, 'fwd_' + index) }}</text>
                   </div>
                 </template>
-                <div v-if="p.type === 'record'" :class="['msg-record', isPlayingRecordPart(p) ? 'msg-record-playing' : '', isLoadingRecordPart(p) ? 'msg-record-loading' : '']" @click="toggleRecordPartPlayback(p)">
+                <div v-if="p.type === 'record'" :class="['msg-record', isPlayingRecordPart(p) ? 'msg-record-playing' : '', isLoadingRecordPart(p) ? 'msg-record-loading' : '']" @click.stop="toggleRecordPartPlayback(p)">
                   <text class="msg-record-icon">{{ isLoadingRecordPart(p) ? '…' : (isPlayingRecordPart(p) ? '■' : '▶') }}</text>
                   <div class="msg-record-main">
                     <text class="msg-record-title">{{ p.name || '语音消息' }}</text>
                     <text class="msg-record-meta">{{ formatMediaDuration(p.durationMs) }}</text>
                   </div>
                 </div>
-                  <div v-if="p.type === 'file'" class="msg-file" @click="downloadFilePart(p)">
+                  <div v-if="p.type === 'file'" class="msg-file" @click.stop="downloadFilePart(p)">
                   <div class="msg-file-main">
                     <text class="msg-file-name">{{ p.name || '文件' }}</text>
                     <text class="msg-file-meta">{{ formatFileMeta(p) }}</text>
@@ -751,7 +742,7 @@
                   </div>
                   <text class="msg-file-action">{{ getFileActionText(p) }}</text>
                 </div>
-                <div v-if="p.type === 'forward'" class="msg-forward" @click="openForwardViewer(p)">
+                <div v-if="p.type === 'forward'" class="msg-forward" @click.stop="openForwardViewer(p)">
                   <div class="msg-forward-main">
                     <text class="msg-forward-title">{{ p.title || '转发聊天记录' }}</text>
                     <text class="msg-forward-meta">{{ getForwardSummaryText(p) }}</text>
@@ -900,20 +891,19 @@ import {
   qqPersistChatMessages
 } from '../../res/qqbot.js';
 import {
-  ACCOUNT_SESSION_KEY,
-  DEVICE_TOKEN_KEY,
-  createAccountClient,
-  healDeviceCredential,
-  credentialText,
-  isStoreErrorEnvelope,
+  clearCustomDirect,
+  ensureCustomDirectReadable,
+  flushStored,
   isOwnServerUrl,
+  isStoreErrorEnvelope,
   loadHostModules,
   readConnectionConfig,
   readCustomDirect,
+  readDirectChannelFile,
   readStored,
-  serverBaseUrl,
-  writeConnectionConfig,
+  writeCustomDirect,
 } from '../../res/qq-account.js';
+import { openGallery, openKeyboard } from '../../res/base.js';
 import { MEDIA_CACHE_DIR, mediaCacheFileName, videoThumbPathFromOrigin, mediaOriginalSiblingPath, mediaInstanceFileUrl } from '../../res/qq-media.js';
 
 const ALBUM_DIR = '/userdisk/Pictures';
@@ -935,9 +925,11 @@ export default {
       showSettings: false,
       searchText: '',
       showAddCard: false,
-      settingsTab: 'account',
-      relayKey: '',
-      _relayAppliedAt: 0,
+      directEndpoint: '',
+      directToken: '',
+      directSaveText: '',
+      directBusy: false,
+      directRemoveConfirm: false,
       showChatSettings: false,
       showHistoryChatPicker: false,
       viewerVisible: false,
@@ -956,7 +948,6 @@ export default {
       _audioDlHandle: null,
       _audioDlPollTimer: null,
       _audioStateTimer: null,
-      _galleryHandler: null,
       _lastGalleryClick: 0,
       messageContextMenu: { visible: false, msg: null, left: 280, top: 120 },
       _suppressMsgMenuUntil: 0,
@@ -1165,7 +1156,7 @@ export default {
       if (self._hydrateStore) {
         // ob_msg_cursor 一并预热：不预热时开机瞬间的存储读取会拿不到游标，
         // 导致每次进应用都从"最新 100 条"重拉一遍。
-        await self._hydrateStore(['ob_qqbot_device_identity', DEVICE_TOKEN_KEY, ACCOUNT_SESSION_KEY, 'ob_ws_config', 'ob_msg_cursor', 'ob_chat_list', 'ob_custom_channel']);
+        await self._hydrateStore(['ob_ws_config', 'ob_msg_cursor', 'ob_chat_list', 'ob_custom_channel']);
       }
       // 旧版本可能把自定义地址或 [object Object] 写进配置；账号通道恢复前先丢弃运行时副本。
       self.wsUrl = '';
@@ -1220,8 +1211,6 @@ export default {
   onShow: function () {
     // 兜底：回到页面时罩子还在（任何原因卡住）立即拆除，绝不让它拦点击
     if (this.showCover) { this.showCover = false; }
-    this.cleanupGallerySelection();
-    this.checkRelayApplyOptions();
     // 桌面往返（onHide/onShow 保活）后原生层可能重绘丢掉滚动位置：此时没有
     // 任何数据变化、selectChat 不会跑（也无日志），这里对已打开会话补一次回底
     if (this.currentChat && this.messages && this.messages.length > 0) {
@@ -1240,7 +1229,6 @@ export default {
       clearInterval(this._audioStateTimer);
       this._audioStateTimer = null;
     }
-    this.cleanupGallerySelection();
     this.cleanupFileDownload();
     this.cleanupAudioDownload();
     this.stopRecordPlayback();
@@ -1415,6 +1403,8 @@ export default {
       this._msgContentH = height;
       var atBottom = (y + viewport) >= (height - 24);
       if (atBottom !== this.msgAtBottom) this.msgAtBottom = atBottom;
+      // 滚动时浮动操作卡跟着内容跑偏，直接收起（只在可见时才碰响应式字段，零滚动开销）
+      if (this.messageContextMenu.visible) this.closeMessageMenu();
     },
 
     handleAudioPlaybackTick: function () {
@@ -1935,7 +1925,8 @@ export default {
       this.toast(label + '发送失败' + (msg ? '：' + msg : ''));
     },
     openSettings: function () {
-      this.settingsTab = 'account';
+      this.directRemoveConfirm = false;
+      this.loadDirectConfig();
       this.applyOwnServerConnection();
       this.showSettings = true;
     },
@@ -1952,94 +1943,133 @@ export default {
     closeChatSettings: function () {
       this.showChatSettings = false;
     },
-    extractRelayKeyFromWsUrl: function (url) {
-      // 自有服务器不再使用访问密钥，这里只回显实例 ID 供界面展示。
-      try {
-        var m = String(url || '').match(/\/i\/([^/]+)\/ws/);
-        if (m && m[1]) return decodeURIComponent(m[1]);
-      } catch (e) {}
-      return '';
-    },
     isRelayWsUrl: function () {
       // 只认自有控制面：第三方中转地址不再被识别为有效连接。
       return isOwnServerUrl(this.wsUrl);
     },
-    openRelayPanel: function () {
-      if (typeof $falcon !== 'undefined' && $falcon && typeof $falcon.navTo === 'function') {
-        $falcon.navTo('apps_qqbot_panel', { from: 'apps_qqbot' });
-      } else {
-        this.toast('无法打开账号与服务器面板');
-      }
-    },
-    editRelayKey: function () {
+    // 直连配置读取（设置卡打开时回填输入框）：原生层读不到时走五层兜底自愈
+    // （hydrate / ob_ws_config.direct / 持久文件），命中即回填各层 ——
+    // 与已删除的配置页同一套链路（qq-account.js ensureCustomDirectReadable）。
+    loadDirectConfig: function () {
       var self = this;
-      self.callKeyboard(self.relayKey, function (val) {
-        if (val !== undefined && val !== null) self.relayKey = String(val).trim();
+      try {
+        var direct = readCustomDirect(this.$qqDbase, this.$qqNative || null);
+        if (direct && direct.endpoint) {
+          this.directEndpoint = direct.endpoint;
+          this.directToken = direct.token || '';
+          return;
+        }
+      } catch (e) {}
+      ensureCustomDirectReadable({ dbase: this.$qqDbase, nativeStore: this.$qqNative || null, hydrate: this._hydrateStore, shell: this.shell })
+        .then(function (saved) {
+          if (saved && saved.endpoint) {
+            self.directEndpoint = saved.endpoint;
+            self.directToken = saved.token || '';
+          }
+        })
+        .catch(function () {});
+    },
+    editDirectField: function (initial, options, apply) {
+      openKeyboard(initial || '', options || {}).then(function (value) { apply(value); }).catch(function () {});
+    },
+    editDirectEndpoint: function () {
+      var self = this;
+      this.editDirectField(this.directEndpoint, {}, function (value) {
+        if (value !== null && value !== undefined) self.directEndpoint = String(value).trim();
       });
     },
+    editDirectToken: function () {
+      var self = this;
+      this.editDirectField('', { loadOptions: { inputMode: 'password' } }, function (value) {
+        if (value !== null && value !== undefined) self.directToken = String(value).trim();
+      });
+    },
+    async saveDirectConfig() {
+      var ep = String(this.directEndpoint || '').trim();
+      if (!ep) { this.toast('请先填写 NapCat 地址'); return; }
+      if (!/^wss?:\/\//i.test(ep)) { this.toast('地址必须以 ws:// 或 wss:// 开头'); return; }
+      if (this.directBusy) return;
+      this.directBusy = true;
+      this.directSaveText = '';
+      try {
+        writeCustomDirect(this.$qqDbase, this.$qqNative || null, ep, String(this.directToken || '').trim(), this.shell);
+        // 文件层写完内部会 cat 回来验证：拿不到 Shell / 只读 fs 时给一句提示，
+        // 不算失败（存储各层已写），但要让用户知道持久底线没落地。
+        var fileOk = readDirectChannelFile(this.shell) !== null;
+        // 跨组件交接必须先 flush：宿主存储写入是异步落盘，不等落盘就重连，
+        // 连接读到的可能还是旧配置（真机表现："保存了却没生效"）。
+        try { await flushStored(this.$qqDbase); } catch (_) {}
+        this.wsManualStop = false;
+        this.applyOwnServerConnection();
+        this.connectWS();
+        this.showSettings = false;
+        this.toast(fileOk ? '已保存并连接' : '已保存；本机持久备份没写成，更新后可能需要重配一次');
+      } catch (e) {
+        this.toast('保存失败，请重试');
+      } finally {
+        this.directBusy = false;
+      }
+    },
+    removeDirectConfig: function () {
+      var self = this;
+      if (!this.directRemoveConfirm) {
+        this.directRemoveConfirm = true;
+        setTimeout(function () { self.directRemoveConfirm = false; }, 3000);
+        return;
+      }
+      this.directRemoveConfirm = false;
+      try { clearCustomDirect(this.$qqDbase, this.$qqNative || null, this.shell); } catch (e) {}
+      this.directEndpoint = '';
+      this.directToken = '';
+      this._isDirectConnection = false;
+      this.wsUrl = '';
+      this.wsToken = '';
+      // 无参调用 = 手动断开：置停重连，直到用户保存新配置为止。
+      this.disconnectWS();
+      this.toast('已删除直连配置');
+    },
     applyOwnServerConnection: function () {
-      // 直连优先（2026-10-05）：自有接入配置存在时，笔直接 ws 到用户的 NapCat，
-      // 不经过控制面实例通道。endpoint 存在即生效，token 交给 connectWS 拼 access_token。
+      // 只留直连（2026-10-08）：NapCat endpoint 存在即生效，
+      // token 交给 connectWS 拼 access_token，不经过任何控制面。
       var direct = null;
       try { direct = readCustomDirect(this.$qqDbase, this.$qqNative || null); } catch (e) { direct = null; }
       if (direct && direct.endpoint) {
         this._isDirectConnection = true;
         this.wsUrl = direct.endpoint;
         this.wsToken = direct.token || '';
+        // token 兜底（2026-10-19）：direct 配置某层副本 token 空时，ob_ws_config
+        // 里同端点的旧 token 补上，别裸连吃 401。
+        if (!String(this.wsToken).trim()) {
+          try {
+            var saved = this.$qqDbase.read('ob_ws_config');
+            if (saved && String(saved.wsUrl || '').trim() === String(this.wsUrl).trim() && String(saved.wsToken || '').trim()) {
+              this.wsToken = String(saved.wsToken);
+            }
+          } catch (e) {}
+        }
         return direct.endpoint;
       }
       this._isDirectConnection = false;
-      // 连接参数来自扫码登录后缓存的账号会话与实例，不再接受任何中转密钥。
-      var cfg = readConnectionConfig(this.$qqDbase);
-      if (!cfg || !cfg.wsUrl) return '';
-      this.wsUrl = cfg.wsUrl;
+      this.wsUrl = '';
       this.wsToken = '';
-      return cfg.wsUrl;
+      return '';
     },
     async bootstrapOwnConnection() {
       if (!this.$qqDbase || !this.$qqFetch || !this.$qqFetch.WebSocket) return;
-      if (this.applyOwnServerConnection() && this.$qqFetch.WebSocket) { this.connectWS(); return; }
+      if (this.applyOwnServerConnection()) { this.connectWS(); return; }
+      // 直连配置各层副本缺失时自愈读一遍（ob_ws_config.direct / 持久文件兜底，
+      // 命中即回补），不再回退任何控制面实例通道。
+      try {
+        var healed = await ensureCustomDirectReadable({ dbase: this.$qqDbase, nativeStore: this.$qqNative || null, hydrate: this._hydrateStore, shell: this.shell });
+        if (healed && this.applyOwnServerConnection()) { this.connectWS(); return; }
+      } catch (_) {}
       // 固件存储服务启动较慢时首次 hydrate 会读空；重新读取一次再决定，
-      // 避免首屏直接落到“请先连接 WebSocket 服务”。
+      // 避免首屏直接落到“请先配置 NapCat 直连”。
       if (typeof this._hydrateStore === 'function') {
         try {
-          await this._hydrateStore(['ob_qqbot_device_identity', DEVICE_TOKEN_KEY, ACCOUNT_SESSION_KEY, 'ob_ws_config', 'ob_custom_channel']);
+          await this._hydrateStore(['ob_ws_config', 'ob_custom_channel']);
           if (this.applyOwnServerConnection()) { this.connectWS(); return; }
         } catch (_) {}
-      }
-      if (typeof this.$qqFetch.fetch !== 'function') return;
-      var self = this;
-      try {
-        var session = readStored(this.$qqDbase, ACCOUNT_SESSION_KEY) || {};
-        var token = String(session.sessionToken || '');
-        if (!token) return;
-        var base = serverBaseUrl(this.$qqDbase);
-        var client = createAccountClient({
-          fetchModule: this.$qqFetch,
-          baseUrl: base,
-          token: token,
-          deviceToken: String(readStored(this.$qqDbase, DEVICE_TOKEN_KEY) || ''),
-          // 凭据失效自愈（2026-10-01 事故）：设备令牌服务端不认时（401）重新登记换新令牌
-          // 并重试一次 —— 否则聊天页会一直连不上，也永远不会自己恢复。
-          onCredentialStale: function () {
-            return healDeviceCredential({
-              client: createAccountClient({ fetchModule: self.$qqFetch, baseUrl: base }),
-              dbase: self.$qqDbase,
-              shell: self.shell || null,
-            });
-          },
-        });
-        var payload = await client.instanceStatus();
-        var instance = payload && payload.instance || {};
-        if (!instance.id) return;
-        var wsToken = credentialText(readStored(this.$qqDbase, DEVICE_TOKEN_KEY)) || token;
-        var cfg = writeConnectionConfig(this.$qqDbase, { baseUrl: base, instanceId: instance.id, deviceToken: wsToken });
-        this.wsUrl = cfg.wsUrl;
-        this.wsToken = '';
-        this.saveSettings();
-        if (this.$qqFetch.WebSocket) this.connectWS();
-      } catch (_) {
-        // 入口页/部署页负责展示详细错误；聊天页只保持可重试状态。
       }
     },
     // 连接参数依赖本地会话；存储/服务就绪时间不确定，因此按退避节奏重试，
@@ -2074,56 +2104,6 @@ export default {
         }
       };
       this._ownConnTimer = setTimeout(tick, delays[0]);
-    },
-    applyRelayConnection: function () {
-      if (!this.applyOwnServerConnection()) {
-        this.toast('请先扫码登录账号');
-        return;
-      }
-      this.saveSettings();
-      this.connectWS();
-      this.showSettings = false;
-      this.toast('已连接自有服务器');
-    },
-    onNewOptions: function (options) {
-      // 从「账号与服务器」面板刷新后返回时收到 relayApply 参数
-      try { this.consumeRelayApplyOptions(options || {}); } catch (e) {}
-    },
-    consumeRelayApplyOptions: function (opts) {
-      var apply = opts.relayApply === 1 || opts.relayApply === '1' || opts.relayApply === true;
-      if (!apply) return;
-      var at = Number(opts.relayAt) || 0;
-      if (at <= (this._relayAppliedAt || 0)) return; // 已消费过 / 非本次导航，避免每次 onShow 重复重连
-      this._relayAppliedAt = at;
-      this.applyRelayConnectionFromPanel(String(opts.relayKey || ''));
-    },
-    checkRelayApplyOptions: function () {
-      try {
-        if (this.$page && this.$page.loadOptions) this.consumeRelayApplyOptions(this.$page.loadOptions);
-      } catch (e) {}
-    },
-    applyRelayConnectionFromPanel: function (key) {
-      if (key) this.relayKey = key;
-      if (this.applyOwnServerConnection()) {
-        this.saveSettings();
-      } else {
-        try {
-          var saved = this.$qqDbase ? this.$qqDbase.read('ob_ws_config') : null;
-          if (saved && saved.wsUrl) {
-            this.wsUrl = saved.wsUrl;
-            this.wsToken = saved.wsToken || '';
-          }
-        } catch (e) {}
-      }
-      if (this.backgroundMode) {
-        // 后台模式：面板已通知后台引擎连接，前台跟随状态即可
-        this.wsState = 'connecting';
-        this.wsStatusMessage = '自有服务器连接中...';
-        return;
-      }
-      this.wsManualStop = false;
-      this.connectWS();
-      this.toast('已连接自有服务器');
     },
     getTimestampParts: function () {
       var n = new Date();
@@ -2343,12 +2323,6 @@ export default {
         try { video.stopAudio(); } catch (e) {}
       }
       this.playingRecordKey = '';
-    },
-    cleanupGallerySelection: function() {
-      if (typeof $falcon !== 'undefined' && this._galleryHandler) {
-        try { $falcon.off('tools_gallery', this._galleryHandler); } catch (e) {}
-      }
-      this._galleryHandler = null;
     },
     getRecordPartKey: function (part) {
       if (!part) return '';
@@ -3154,32 +3128,18 @@ export default {
       }, 200);
     },
 
+    // 相册选图走 LoliAPP 跨应用 API（本应用相册页 v1.21.24 起已删）
     openGallery: function() {
       var self = this;
       if (!this.currentChat) return;
-      if (typeof $falcon === 'undefined') return;
-      
+
       var now = Date.now();
-      if (this._lastGalleryClick && (now - this._lastGalleryClick < 1000)) return;
+      if (this._lastGalleryClick && (now - this._lastGalleryClick < 1500)) return;
       this._lastGalleryClick = now;
 
-      try {
-        this.cleanupGallerySelection();
-        this._galleryHandler = function(e) {
-          self.cleanupGallerySelection();
-          var p = '';
-          if (typeof e.data === 'string') p = e.data;
-          else if (e && typeof e.data === 'object') {
-            p = e.data.path || e.data.file || e.data.url || '';
-          }
-          if (!p) return;
-          self.uploadImageToPending(p);
-        };
-        $falcon.on('tools_gallery', this._galleryHandler);
-        $falcon.navTo('tools_gallery', { from: 'apps_qqbot' });
-      } catch(e) {
-        this.cleanupGallerySelection();
-      }
+      openGallery('falcon://8001687764241341/apps/qqbot').then(function(path) {
+        if (path) self.uploadImageToPending(path);
+      });
     },
     loadCachedCustomFaceList: function () {
       if (!this.$qqDbase) return;
@@ -3840,8 +3800,17 @@ export default {
     isMessageGroupContinuation: function (m, index) {
       if (!m || index <= 0) return false;
       var previous = this.displayedMessages[index - 1];
-      if (!previous || !this.canGroupMessages(previous, m)) return false;
-      return true;
+      if (!previous) return false;
+      // 渲染热路径 memo（2026-10-19 卡顿优化）：模板里一行消息要问 5 次
+      // 「是否连续消息」（wrapper×2/头像/发送行/气泡各一次），每次都完整跑
+      // canGroupMessages → 两遍 getBodyParts 过滤。消息对象稳定，按「上一条
+      // 身份 + 双方撤回态」缓存结论即可；撤回态可变所以进 key。
+      var key = (previous.isRecalled || previous.recalled ? 2 : 0)
+        + (m.isRecalled || m.recalled ? 1 : 0);
+      if (m._grpPrev === previous && m._grpKey === key && m._grpVal !== undefined) return m._grpVal;
+      var v = this.canGroupMessages(previous, m) === true;
+      try { m._grpPrev = previous; m._grpKey = key; m._grpVal = v; } catch (e) {}
+      return v;
     },
 
     canGroupMessages: function (previous, current) {
@@ -3938,13 +3907,28 @@ export default {
       return this.parseMessageParts(message);
     },
 
+    // 点气泡=弹操作卡（2026-10-19：真机 longpress 经常不出卡，主人「点击气泡没有弹出卡片」
+    // —— 改为点击直接弹，长按保留双通道）。同一张卡再点一下气泡=收起。
+    onBubbleTap: function(e, m) {
+      if (!m) return;
+      if (this.messageContextMenu.visible && this.messageContextMenu.msg === m) {
+        this.closeMessageMenu();
+        return;
+      }
+      this.openMessageMenu(e, m);
+    },
     openMessageMenu: function(e, m) {
       if (!m) return;
       if (this._suppressMsgMenuUntil && Date.now() < this._suppressMsgMenuUntil) return;
       var x = 280;
       var y = 120;
-      
-      if (e && e.data) {
+
+      // 坐标候选按优先级：Weex click 事件顶层 pageX → e.data.pageX → changedTouches
+      // （笔真机触点常挂在 changedTouches 上，见键盘触点池经验）
+      if (e && (e.pageX || e.pageY)) {
+        x = e.pageX || x;
+        y = e.pageY || y;
+      } else if (e && e.data) {
         x = e.data.pageX || x;
         y = e.data.pageY || y;
       } else if (e && e.changedTouches && e.changedTouches[0]) {
@@ -4246,6 +4230,7 @@ export default {
 .hist-pick-empty { height: 60px; justify-content: center; align-items: center; }
 .hist-pick-empty-txt { color: #8e8e93; font-size: 12px; }
 .field-input-txt { color: #f3f4f6; font-size: 13px; lines: 1; text-overflow: ellipsis; }
+.field-hint { margin-top: 5px; color: #8e8e93; font-size: 11px; line-height: 15px; }
 
 .bg-toggle-row { flex-direction: row; justify-content: space-between; align-items: center; }
 .bg-toggle { width: 32px; height: 18px; border-radius: 9px; justify-content: center; padding: 2px; }
