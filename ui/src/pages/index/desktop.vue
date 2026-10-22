@@ -50,6 +50,7 @@
             <div v-for="a in deskApps" :key="'dsk_' + a.id" class="h-app-item" @click="openDeskApp(a)">
               <image v-if="a.icon" class="app-icon" :src="a.icon" resize="cover"></image>
               <div v-else class="app-icon desk-app-fb"><text class="desk-app-fb-txt">{{ a.fallback }}</text></div>
+              <div v-if="storeUpdateMap[a.id]" class="app-badge"></div>
               <text class="app-label">{{ a.name }}</text>
             </div>
           </div>
@@ -2186,12 +2187,25 @@ export default {
     },
     // ===== 桌面动态应用入口：只铺「商店在架（shops.json appid 白名单）∩ 已安装」的第三方应用 =====
     // 系统内置应用（rom 自带）与来源不明的本地包一律不上桌面。白名单未拉取到时宁可空着也不乱放。
+    // 白名单双源：内存 _shopIds（本次会话拉过）→ Dbase 缓存 desk_shop_map（上次拉的，回桌面秒出不联网等）；
+    // checkStoreUpdates 拉到新表后回写缓存并重扫。LoliMedia 卡走本地扫描即时出现，本缓存让其余应用与它同拍。
     scanDeskApps() {
       var mainId = '8001687764241341';
       var mediaId = '8001687764241349';
       var shopIds = this._shopIds || {};
       var hasShop = false;
       for (var k in shopIds) { if (shopIds[k]) { hasShop = true; break; } }
+      if (!hasShop) {
+        // 首选内存，其次 Dbase 缓存（上次成功拉的商店表）
+        try {
+          var cached = this.$Dbase && this.$Dbase.read ? this.$Dbase.read('desk_shop_map') : null;
+          if (cached && typeof cached === 'object' && !Array.isArray(cached)) {
+            var n = 0;
+            for (var ck in cached) { if (cached[ck]) n++; }
+            if (n > 0) { shopIds = cached; hasShop = true; }
+          }
+        } catch (e) {}
+      }
       if (!hasShop) { this.deskApps = []; return; }
       var apps = [];
       try { apps = readLocalApps(this) || []; } catch (e) {}
@@ -2224,6 +2238,9 @@ export default {
     openDeskApp(a) {
       if (!a || !a.id) return;
       try { if (this.$Dbase && typeof this.$Dbase.write === 'function') this.$Dbase.write('ob_boot_trace', { stage: 'tap_deskapp_' + a.id, at: Date.now() }); } catch (e) {}
+      // 与 LoliMedia 卡同款更新门：商店有新版先问更新，忽略/取消才进应用
+      var upd = (this.storeUpdateMap || {})[a.id];
+      if (upd) { this.askStoreUpdate(upd); return; }
       try { $falcon.navTo('falcon://' + a.id + '/index'); } catch (e) {}
     },
     _scanLoliMedia() {
@@ -2300,6 +2317,10 @@ export default {
             if (sid) sidMap[sid] = { name: String(sapp.name || ''), img: String(sapp.img || '') };
           }
           self._shopIds = sidMap;
+          // 白名单落缓存：下次回桌面 scanDeskApps 直接用，不必等联网（LoliMedia 卡同拍出现）
+          try {
+            if (self.$Dbase && typeof self.$Dbase.write === 'function') self.$Dbase.write('desk_shop_map', sidMap);
+          } catch (e) {}
           self.scanDeskApps();
           var ignore = self.storeUpdateIgnoreMap();
           var installed = readLocalApps(self) || [];
