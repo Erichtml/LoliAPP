@@ -467,6 +467,12 @@ function createFalconStorageAdapter(storage) {
             if (raw === null || raw === undefined || raw === '') continue;
             const parsed = parseStoredValue(raw);
             if (parsed === null || parsed === undefined || parsed === '' || isStoreErrorEnvelope(parsed)) continue;
+            // 2026-10-22 真机事故：固件 storage 对不存在的键会回 **空对象 {}** 而不是
+            // null/''，这里若当值缓存，同步 read 就返回 {}（非 null），composeHostStore
+            // 认为命中、永远轮不到原生 Dbase 回落——后台引擎写进原生文件的新消息
+            // 整段读不到（store_diag: rawType object / rawKeys '' / n:0）。
+            if (typeof parsed === 'object' && !Array.isArray(parsed)
+              && Object.keys(parsed).length === 0) continue;
             cache[key] = parsed;
           } catch (_) {}
         }
@@ -509,10 +515,14 @@ function composeHostStore(primary, fallback) {
     } catch (_) { return null; }
   };
   const store = {
+    // 2026-10-22 真机事故：读序改 **原生优先**。写入侧本来就是 Falcon+原生双写，
+    // 原生副本永远不比 Falcon 旧；而后台引擎只写原生。原来 Falcon 优先时，
+    // 引擎写的新消息会被 Falcon 里的空对象/旧栈残留值整个挡住——页面只能看到
+    // 很久以前的消息。原生 miss（null）再回落 Falcon，双通道都保住。
     read: (key) => {
-      const value = readFrom(primary, key);
+      const value = readFrom(native, key);
       if (value !== null) return value;
-      return readFrom(native, key);
+      return readFrom(primary, key);
     },
     write: (key, value) => {
       // 2026-09-25 性能改造：**同时写两份**（Falcon + 原生 Dbase）。
