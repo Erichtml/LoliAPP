@@ -558,7 +558,42 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
     }
     } // pass
 
-    // 6) 内部缓冲 → out（half=2x 最近邻放大，块状像素与体素风一致；否则直拷）
+    // 6) 轻量抗锯齿（半分辨率缓冲上）：4 邻域亮度差>阈值=边缘 →
+    //    沿「相似方向」3 像素平均（FXAA 极简版；平坦像素零开销）
+    {
+        const int T = 24;
+        static thread_local std::vector<uint32_t> tmp;
+        tmp.assign(cbuf.begin(), cbuf.begin() + (size_t)rw * rh);
+        const uint32_t* s = tmp.data();
+        uint32_t* d = cbuf.data();
+        #define MC3D_LUM(c) (((c) & 0xff) * 3 + (((c) >> 8) & 0xff) * 6 + (((c) >> 16) & 0xff))
+        for (int y = 1; y < rh - 1; y++) {
+            for (int x = 1; x < rw - 1; x++) {
+                const size_t i = (size_t)y * rw + x;
+                const uint32_t c = s[i];
+                const int L = MC3D_LUM(c);
+                const int LW2 = MC3D_LUM(s[i - 1]), LE2 = MC3D_LUM(s[i + 1]);
+                const int LN2 = MC3D_LUM(s[i - rw]), LS2 = MC3D_LUM(s[i + rw]);
+                int mx = L, mn = L;
+                if (LW2 > mx) mx = LW2; if (LW2 < mn) mn = LW2;
+                if (LE2 > mx) mx = LE2; if (LE2 < mn) mn = LE2;
+                if (LN2 > mx) mx = LN2; if (LN2 < mn) mn = LN2;
+                if (LS2 > mx) mx = LS2; if (LS2 < mn) mn = LS2;
+                if (mx - mn <= T) continue; // 平坦
+                const int dh = abs(L - LW2) + abs(L - LE2);
+                const int dv = abs(L - LN2) + abs(L - LS2);
+                const uint32_t a = (dh <= dv) ? s[i - 1] : s[i - rw];
+                const uint32_t b = (dh <= dv) ? s[i + 1] : s[i + rw];
+                d[i] = 0xff000000u |
+                    (((((c >> 16) & 0xff) + ((a >> 16) & 0xff) + ((b >> 16) & 0xff)) / 3) << 16) |
+                    (((((c >> 8) & 0xff) + ((a >> 8) & 0xff) + ((b >> 8) & 0xff)) / 3) << 8) |
+                    ((((c & 0xff) + (a & 0xff) + (b & 0xff)) / 3));
+            }
+        }
+        #undef MC3D_LUM
+    }
+
+    // 7) 内部缓冲 → out（half=2x 最近邻放大，块状像素与体素风一致；否则直拷）
     {
         const uint32_t* cb = cbuf.data();
         uint32_t* op = reinterpret_cast<uint32_t*>(out);
