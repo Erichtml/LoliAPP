@@ -262,7 +262,6 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
 
                     // 4 角 → 相机系
                     Vt cv[4];
-                    float depthSum = 0;
                     bool allBehind = true;
                     for (int k = 0; k < 4; k++) {
                         const float wx = bx + FACE_CORNER[d][k][0] - camX;
@@ -274,7 +273,6 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
                         q.z = wx * fx + wy * fy + wz * fz;
                         q.u = FACE_CORNER[d][k][3] * (ts - 1);
                         q.v = FACE_CORNER[d][k][4] * (ts - 1);
-                        depthSum += q.z;
                         if (q.z >= NEAR) allBehind = false;
                     }
                     if (allBehind) continue;
@@ -282,7 +280,11 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
                     Face f;
                     f.n = clipNear(cv, 4, f.vt);
                     if (f.n < 3) continue;
-                    f.depth = depthSum * 0.25f;
+                    // 排序键=最远角深度（面心深度在相邻大面上会随视角翻转=闪烁；
+                    // 最远角保证「完全在前」的面必后画，序稳定）
+                    float dmax = f.vt[0].z;
+                    for (int k = 1; k < f.n; k++) { if (f.vt[k].z > dmax) dmax = f.vt[k].z; }
+                    f.depth = dmax;
                     f.shade = FACE_SHADE[d];
                     f.bright = bright;
                     // 雾化（面心深度）
