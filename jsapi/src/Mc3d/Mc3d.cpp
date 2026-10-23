@@ -418,8 +418,10 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
                         q.x = wx * rx + wy * ry + wz * rz;
                         q.y = wx * ux + wy * uy + wz * uz;
                         q.z = wx * fx + wy * fy + wz * fz;
-                        q.u = FACE_CORNER[d][k][3] * (ts - 1);
-                        q.v = FACE_CORNER[d][k][4] * (ts - 1);
+                        // UV 全幅 0..ts：旧 *(ts-1)=0..15 → 整面只铺 15 纹素，
+                        // 水平剖面看块面 15×15 缺一行一列；采样端 (int)uu clamp 到 ts-1
+                        q.u = FACE_CORNER[d][k][3] * ts;
+                        q.v = FACE_CORNER[d][k][4] * ts;
                         if (q.z >= NEAR) allBehind = false;
                     }
                     if (allBehind) continue;
