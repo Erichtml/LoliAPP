@@ -202,9 +202,12 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
     if (worldLen < (size_t)WW * WH * WD) return;
     if (outLen < (size_t)W * H * 4) return;
 
-    // 1) 天空填充
+    // 1) 天空填充 + 深度缓存清空（z-buffer：近=iz 大者赢，排序错误也不会互相覆盖=根治闪烁）
     const uint32_t sky = (uint32_t)(skyR & 0xff) | ((uint32_t)(skyG & 0xff) << 8) |
                          ((uint32_t)(skyB & 0xff) << 16) | 0xff000000u;
+    static thread_local std::vector<float> zbuf;
+    if ((int)zbuf.size() < W * H) zbuf.resize((size_t)W * H);
+    std::fill(zbuf.begin(), zbuf.begin() + (size_t)W * H, 1e30f);
     {
         uint32_t* p = reinterpret_cast<uint32_t*>(out);
         const size_t n = (size_t)W * H;
@@ -343,9 +346,8 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
         float Auz = 0, Buz = 0, Avz = 0, Bvz = 0, Aiz = 0, Biz = 0;
         const Vt* p0p = &f.vt[0];
         const bool hasTex = f.tex != nullptr;
-        if (hasTex) {
-            if (!solveAttrs(f.vt, f.n, p0p, Auz, Buz, Avz, Bvz, Aiz, Biz)) continue;
-        }
+        // iz 平面恒解（纯色面也要逐像素 z 测试）；解不动（近共线）整面跳过
+        if (!solveAttrs(f.vt, f.n, p0p, Auz, Buz, Avz, Bvz, Aiz, Biz)) continue;
         const Vt& p0 = *p0p;
         const int shadeB = f.shade * f.bright / 100;   // 0..100
         const int fog = f.fog;                          // 0..256
@@ -372,44 +374,45 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
             if (ixl > ixr) continue;
 
             uint8_t* dst = out + ((size_t)y * W + ixl) * 4;
-            if (hasTex) {
-                const float dx0 = ixl - p0.sx, dy0 = yc - p0.sy;
-                float uz = p0.uz + Auz * dx0 + Buz * dy0;
-                float vz = p0.vz + Avz * dx0 + Bvz * dy0;
-                float iz = p0.iz + Aiz * dx0 + Biz * dy0;
-                const float duz = Auz, dvz = Avz, diz = Aiz;
-                for (int x = ixl; x <= ixr; x++) {
-                    if (iz > 1e-9f) {
+            float* zrow = &zbuf[(size_t)y * W + ixl];
+            const float dx0 = ixl - p0.sx, dy0 = yc - p0.sy;
+            float uz = p0.uz + Auz * dx0 + Buz * dy0;
+            float vz = p0.vz + Avz * dx0 + Bvz * dy0;
+            float iz = p0.iz + Aiz * dx0 + Biz * dy0;
+            const float duz = Auz, dvz = Avz, diz = Aiz;
+            // 纯色面雾色预合成
+            int pr = cr * shadeB / 100, pg = cg * shadeB / 100, pb = cb * shadeB / 100;
+            if (fog) {
+                pr = (pr * invFog + skr * fog) >> 8;
+                pg = (pg * invFog + skg * fog) >> 8;
+                pb = (pb * invFog + skb * fog) >> 8;
+            }
+            for (int x = ixl; x <= ixr; x++) {
+                // z-buffer：近（iz 大）者赢，先测后写
+                if (iz > 1e-9f && iz > *zrow) {
+                    *zrow = iz;
+                    if (hasTex) {
                         const float z = 1.0f / iz;
                         int tu = (int)(uz * z); if (tu < 0) tu = 0; else if (tu >= ts) tu = ts - 1;
                         int tv = (int)(vz * z); if (tv < 0) tv = 0; else if (tv >= ts) tv = ts - 1;
                         const uint8_t* src = f.tex + ((size_t)tv * ts + tu) * 4;
                         if (src[3] > 128) {
-                            int pr = src[0] * shadeB / 100;
-                            int pg = src[1] * shadeB / 100;
-                            int pb = src[2] * shadeB / 100;
+                            int tr = src[0] * shadeB / 100;
+                            int tg = src[1] * shadeB / 100;
+                            int tb = src[2] * shadeB / 100;
                             if (fog) {
-                                pr = (pr * invFog + skr * fog) >> 8;
-                                pg = (pg * invFog + skg * fog) >> 8;
-                                pb = (pb * invFog + skb * fog) >> 8;
+                                tr = (tr * invFog + skr * fog) >> 8;
+                                tg = (tg * invFog + skg * fog) >> 8;
+                                tb = (tb * invFog + skb * fog) >> 8;
                             }
-                            dst[0] = (uint8_t)pr; dst[1] = (uint8_t)pg; dst[2] = (uint8_t)pb; dst[3] = 255;
+                            dst[0] = (uint8_t)tr; dst[1] = (uint8_t)tg; dst[2] = (uint8_t)tb; dst[3] = 255;
                         }
+                    } else {
+                        dst[0] = (uint8_t)pr; dst[1] = (uint8_t)pg; dst[2] = (uint8_t)pb; dst[3] = 255;
                     }
-                    dst += 4;
-                    uz += duz; vz += dvz; iz += diz;
                 }
-            } else {
-                int pr = cr * shadeB / 100, pg = cg * shadeB / 100, pb = cb * shadeB / 100;
-                if (fog) {
-                    pr = (pr * invFog + skr * fog) >> 8;
-                    pg = (pg * invFog + skg * fog) >> 8;
-                    pb = (pb * invFog + skb * fog) >> 8;
-                }
-                for (int x = ixl; x <= ixr; x++) {
-                    dst[0] = (uint8_t)pr; dst[1] = (uint8_t)pg; dst[2] = (uint8_t)pb; dst[3] = 255;
-                    dst += 4;
-                }
+                dst += 4; zrow++;
+                uz += duz; vz += dvz; iz += diz;
             }
         }
         drawn++;
