@@ -55,6 +55,7 @@ public:
     void setColor(JQUTIL_NS::JQFunctionInfo &info);
     void clearTextures(JQUTIL_NS::JQFunctionInfo &info);
     void renderFrame(JQUTIL_NS::JQFunctionInfo &info);
+    void markDirty(JQUTIL_NS::JQFunctionInfo &info);
     void getVersion(JQUTIL_NS::JQFunctionInfo &info);
 
     static JSValue CreateClass(JQUTIL_NS::JQModuleEnv* env);
@@ -64,6 +65,15 @@ private:
     std::map<uint32_t, std::vector<uint8_t>> tex_;  // key=id*4+face → ts*ts*4 RGBA
     std::map<uint32_t, uint32_t> col_;              // key=id*4+face → 0xRRGGBB
     int texTs_ = 0;
+
+    // 区块面缓存：16×16 全高列。挖/放才失效（markDirty），
+    // 每帧限量重建——替代每帧 (2rd+1)³ 全扫，视距才能拉远
+    struct CFace { int32_t bx, by, bz; uint8_t d, blk; };
+    struct Chunk { bool built; std::vector<CFace> faces; };
+    std::map<uint64_t, Chunk> chunks_;   // key = (cx<<32)|cz
+    const uint8_t* cachedWorld_ = nullptr;
+    int32_t cwW_ = 0, cwH_ = 0, cwD_ = 0;
+    void buildChunk(const uint8_t* world, int32_t cx, int32_t cz);
 };
 
 #endif // MC_3D_H

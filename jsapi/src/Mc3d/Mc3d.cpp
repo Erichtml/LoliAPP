@@ -44,7 +44,7 @@ struct Face {
 };
 
 const float NEAR = 0.08f;
-const int MAX_FACES = 8192;
+const int MAX_FACES = 60000;
 
 // 面法线/明暗：方向 0:+X 1:-X 2:+Y 3:-Y 4:+Z 5:-Z
 const float FACE_N[6][3] = {
@@ -175,7 +175,59 @@ void Mc3dBridge::clearTextures(JQUTIL_NS::JQFunctionInfo &info) {
 }
 
 void Mc3dBridge::getVersion(JQUTIL_NS::JQFunctionInfo &info) {
-    info.GetReturnValue().Set(JS_NewInt32(info.GetContext(), 1));
+    info.GetReturnValue().Set(JS_NewInt32(info.GetContext(), 2));
+}
+
+// 区块重建：16×16 全高列，扫一次世界数据收集露出面（邻居=空气）
+// 界外语义：水平界外当实心（不画世界边缘裙边），顶上界外当空气（山顶可见），底部当实心
+void Mc3dBridge::buildChunk(const uint8_t* world, int32_t ccx, int32_t ccz) {
+    const int CH = 16;
+    const uint64_t key = ((uint64_t)(uint32_t)ccx << 32) | (uint32_t)ccz;
+    Chunk& ch = chunks_[key];
+    ch.faces.clear();
+    ch.built = true;
+    const int bx0 = ccx * CH, bz0 = ccz * CH;
+    for (int by = 0; by < cwH_; by++) {
+        for (int bz = bz0; bz < bz0 + CH; bz++) {
+            const size_t rowBase = ((size_t)by * cwD_ + bz) * cwW_;
+            for (int bx = bx0; bx < bx0 + CH; bx++) {
+                if (world[rowBase + bx] == 0) continue;
+                for (int d = 0; d < 6; d++) {
+                    const int nx = bx + (int)FACE_N[d][0];
+                    const int ny = by + (int)FACE_N[d][1];
+                    const int nz = bz + (int)FACE_N[d][2];
+                    if (ny >= cwH_) { /* 顶上=空气，面露出 */ }
+                    else if (nx < 0 || nx >= cwW_ || ny < 0 || nz < 0 || nz >= cwD_) continue; // 界外当实心
+                    else if (world[((size_t)ny * cwD_ + nz) * cwW_ + nx] != 0) continue;
+                    CFace f;
+                    f.bx = bx; f.by = by; f.bz = bz; f.d = (uint8_t)d; f.blk = world[rowBase + bx];
+                    ch.faces.push_back(f);
+                }
+            }
+        }
+    }
+}
+
+// 挖/放后失效所在区块（含边界相邻区块）
+void Mc3dBridge::markDirty(JQUTIL_NS::JQFunctionInfo &info) {
+    JSContext* ctx = info.GetContext();
+    if (info.Length() < 2) return;
+    int32_t x = 0, z = 0;
+    JS_ToInt32(ctx, &x, info[0]);
+    JS_ToInt32(ctx, &z, info[1]);
+    if (!cwW_ || !cwD_) return;
+    const int CH = 16;
+    const int c0x = (x - 1) / CH, c1x = (x + 1) / CH;
+    const int c0z = (z - 1) / CH, c1z = (z + 1) / CH;
+    for (int cz = c0z; cz <= c1z; cz++) {
+        for (int cx = c0x; cx <= c1x; cx++) {
+            if (cx < 0 || cx >= cwW_ / CH || cz < 0 || cz >= cwD_ / CH) continue;
+            const uint64_t key = ((uint64_t)(uint32_t)cx << 32) | (uint32_t)cz;
+            auto it = chunks_.find(key);
+            if (it != chunks_.end()) it->second.built = false;
+        }
+    }
+    info.GetReturnValue().Set(JS_TRUE);
 }
 
 void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
@@ -239,43 +291,65 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
     const float focal = (rw * 0.5f) / tanf(95.0f * 3.14159265f / 360.0f);
     const float cxh = rw * 0.5f, cyh = rh * 0.5f;
 
-    // 3) 收集可见面
+    // 3) 收集可见面：区块面缓存（16×16 全高列，挖/放才失效，每帧限量重建）
     static thread_local std::vector<Face> faces;
     faces.clear();
-    faces.reserve(4096);
+    faces.reserve(8192);
 
-    const int rd = rdIn > 0 && rdIn < 64 ? rdIn : 20;
-    int pcx = (int)floorf(camX), pcy = (int)floorf(camY), pcz = (int)floorf(camZ);
-    int x0 = pcx - rd; if (x0 < 0) x0 = 0;
-    int x1 = pcx + rd; if (x1 >= WW) x1 = WW - 1;
-    int y0 = pcy - rd; if (y0 < 0) y0 = 0;
-    int y1 = pcy + rd; if (y1 >= WH) y1 = WH - 1;
-    int z0 = pcz - rd; if (z0 < 0) z0 = 0;
-    int z1 = pcz + rd; if (z1 >= WD) z1 = WD - 1;
+    const int rd = rdIn > 0 && rdIn < 96 ? rdIn : 20;
+    int pcx = (int)floorf(camX), pcz = (int)floorf(camZ);
 
     const float fogDen = (float)(fogE - fogS);
     const int ts = texTs_ > 0 ? texTs_ : 16;
 
-    for (int by = y0; by <= y1; by++) {
-        for (int bz = z0; bz <= z1; bz++) {
-            const size_t rowBase = ((size_t)by * WD + bz) * WW;
-            for (int bx = x0; bx <= x1; bx++) {
-                const uint8_t blk = world[rowBase + bx];
-                if (blk == 0) continue;
+    // world 指针变了（新游戏）→ 缓存整体作废
+    if (world != cachedWorld_ || WW != cwW_ || WH != cwH_ || WD != cwD_) {
+        chunks_.clear();
+        cachedWorld_ = world; cwW_ = WW; cwH_ = WH; cwD_ = WD;
+    }
 
-                for (int d = 0; d < 6; d++) {
-                    // 邻居必须空（露出面）
-                    const int nx = bx + (int)FACE_N[d][0];
-                    const int ny = by + (int)FACE_N[d][1];
-                    const int nz = bz + (int)FACE_N[d][2];
-                    if (nx >= 0 && nx < WW && ny >= 0 && ny < WH && nz >= 0 && nz < WD) {
-                        if (world[((size_t)ny * WD + nz) * WW + nx] != 0) continue;
-                    }
-                    // 背面剔除：面心指向相机才画
-                    const float ccx = bx + 0.5f + FACE_N[d][0] * 0.5f - camX;
-                    const float ccy = by + 0.5f + FACE_N[d][1] * 0.5f - camY;
-                    const float ccz = bz + 0.5f + FACE_N[d][2] * 0.5f - camZ;
-                    if (ccx * FACE_N[d][0] + ccy * FACE_N[d][1] + ccz * FACE_N[d][2] >= 0) continue;
+    // 重建预算：每帧最多 8 个区块（首个画面远处地形逐帧长出，避免一帧卡死）
+    const int CH = 16;
+    int c0x = (pcx - rd) / CH, c1x = (pcx + rd) / CH;
+    int c0z = (pcz - rd) / CH, c1z = (pcz + rd) / CH;
+    int budget = 8;
+    for (int cz = c0z; cz <= c1z && budget > 0; cz++) {
+        for (int cx = c0x; cx <= c1x && budget > 0; cx++) {
+            if (cx < 0 || cx >= WW / CH || cz < 0 || cz >= WD / CH) continue;
+            // 圆形视距预筛（区块中心）
+            const float dcx = (cx * CH + CH / 2) - camX, dcz = (cz * CH + CH / 2) - camZ;
+            if (dcx * dcx + dcz * dcz > (float)((rd + CH) * (rd + CH))) continue;
+            const uint64_t key = ((uint64_t)(uint32_t)cx << 32) | (uint32_t)cz;
+            Chunk& ch = chunks_[key];
+            if (!ch.built) { buildChunk(world, cx, cz); budget--; }
+        }
+    }
+
+    // 水平视锥预筛阈值（FOV 95° 半角+边距；近距离直通）
+    const float fLen = sqrtf(fx * fx + fz * fz);
+    const float fnx = fx / (fLen > 1e-6f ? fLen : 1.0f), fnz = fz / (fLen > 1e-6f ? fLen : 1.0f);
+
+    for (auto& kv : chunks_) {
+        const Chunk& ch = kv.second;
+        if (!ch.built || ch.faces.empty()) continue;
+        const int cx = (int)(kv.first >> 32), cz = (int)(kv.first & 0xffffffffu);
+        const float dcx = (cx * CH + CH / 2) - camX, dcz = (cz * CH + CH / 2) - camZ;
+        const float dist2 = dcx * dcx + dcz * dcz;
+        if (dist2 > (float)((rd + CH) * (rd + CH))) continue;
+        if (dist2 > 24.0f * 24.0f) {
+            const float inv = 1.0f / sqrtf(dist2);
+            if (dcx * inv * fnx + dcz * inv * fnz < 0.25f) continue; // 视锥外（cos 门限）
+        }
+        // 该区块内逐面：背面剔除→变换→近平面裁剪→投影
+        for (size_t fi2 = 0; fi2 < ch.faces.size(); fi2++) {
+            const CFace& cf = ch.faces[fi2];
+            const int bx = cf.bx, by = cf.by, bz = cf.bz, d = cf.d;
+            const uint8_t blk = cf.blk;
+            // 背面剔除：面心指向相机才画
+            const float ccx = bx + 0.5f + FACE_N[d][0] * 0.5f - camX;
+            const float ccy = by + 0.5f + FACE_N[d][1] * 0.5f - camY;
+            const float ccz = bz + 0.5f + FACE_N[d][2] * 0.5f - camZ;
+            if (ccx * FACE_N[d][0] + ccy * FACE_N[d][1] + ccz * FACE_N[d][2] >= 0) continue;
 
                     // 4 角 → 相机系
                     Vt cv[4];
@@ -337,8 +411,6 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
                     if (smaxx < -64 || sminx > rw + 64 || smaxy < -64 || sminy > rh + 64) continue;
                     if ((int)faces.size() >= MAX_FACES) continue;
                     faces.push_back(f);
-                }
-            }
         }
     }
 
@@ -487,6 +559,7 @@ JSValue Mc3dBridge::CreateClass(JQUTIL_NS::JQModuleEnv* env) {
     tpl->SetProtoMethod("setColor", &Mc3dBridge::setColor);
     tpl->SetProtoMethod("clearTextures", &Mc3dBridge::clearTextures);
     tpl->SetProtoMethod("renderFrame", &Mc3dBridge::renderFrame);
+    tpl->SetProtoMethod("markDirty", &Mc3dBridge::markDirty);
     tpl->SetProtoMethod("getVersion", &Mc3dBridge::getVersion);
     return tpl->CallConstructor();
 }
