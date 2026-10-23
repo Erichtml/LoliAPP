@@ -113,8 +113,14 @@ bool solveAttrs(const Vt* vt, int n, const Vt*& o0,
     int best[3] = {0, 1, 2};
     float bestAbs = -1.0f;
     for (int c = 0; c < 4; c++) {
-        const int i0 = c4[c][0], i1 = c4[c][1], i2 = c4[c][2] < 0 ? n + c4[c][2] : c4[c][2];
-        if (i0 >= n || i1 >= n || i2 >= n || i0 == i1 || i1 == i2 || i0 == i2) continue;
+        // 负数下标=从尾部数（n-1/n-2），三个索引都要换算——0.2.13 只换算了 i2，
+        // i1=-2 原样越界读垃圾内存=毒化 zbuf/纹理拉花根源
+        const int raw0 = c4[c][0], raw1 = c4[c][1], raw2 = c4[c][2];
+        const int i0 = raw0 < 0 ? n + raw0 : raw0;
+        const int i1 = raw1 < 0 ? n + raw1 : raw1;
+        const int i2 = raw2 < 0 ? n + raw2 : raw2;
+        if (i0 < 0 || i1 < 0 || i2 < 0 || i0 >= n || i1 >= n || i2 >= n) continue;
+        if (i0 == i1 || i1 == i2 || i0 == i2) continue;
         const float d = fabsf(triDen(vt[i0], vt[i1], vt[i2]));
         if (d > bestAbs) { bestAbs = d; best[0] = i0; best[1] = i1; best[2] = i2; }
     }
