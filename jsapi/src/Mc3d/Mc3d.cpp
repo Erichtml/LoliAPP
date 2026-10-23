@@ -93,13 +93,39 @@ int clipNear(const Vt* in, int nin, Vt* outv) {
     return n;
 }
 
-// 仿射系数：attr(x,y) = a0 + A*(x-x0) + B*(y-y0)，用前 3 个顶点解
+// 仿射系数：attr(x,y) = a0 + A*(x-x0) + B*(y-y0)
+float triDen(const Vt& p0, const Vt& p1, const Vt& p2) {
+    return (p1.sx - p0.sx) * (p2.sy - p0.sy) - (p2.sx - p0.sx) * (p1.sy - p0.sy);
+}
 bool affineCoeff(const Vt& p0, const Vt& p1, const Vt& p2,
                  float a0, float a1, float a2, float& A, float& B) {
-    const float den = (p1.sx - p0.sx) * (p2.sy - p0.sy) - (p2.sx - p0.sx) * (p1.sy - p0.sy);
+    const float den = triDen(p0, p1, p2);
     if (fabsf(den) < 1e-6f) return false;
     A = ((a1 - a0) * (p2.sy - p0.sy) - (a2 - a0) * (p1.sy - p0.sy)) / den;
     B = ((a2 - a0) * (p1.sx - p0.sx) - (a1 - a0) * (p2.sx - p0.sx)) / den;
+    return true;
+}
+// 贴墙斜视时前 3 顶点可能近共线（den→0）→ 面被整个丢弃=透视洞。
+// 在候选三角组里挑 |den| 最大的解算三张属性平面（uz/vz/iz）。
+bool solveAttrs(const Vt* vt, int n, const Vt*& o0,
+                float& Auz, float& Buz, float& Avz, float& Bvz, float& Aiz, float& Biz) {
+    static const int c4[4][3] = { {0, 1, 2}, {0, 1, -1}, {0, -2, -1}, {1, 2, -2} };
+    int best[3] = {0, 1, 2};
+    float bestAbs = -1.0f;
+    for (int c = 0; c < 4; c++) {
+        const int i0 = c4[c][0], i1 = c4[c][1], i2 = c4[c][2] < 0 ? n + c4[c][2] : c4[c][2];
+        if (i0 >= n || i1 >= n || i2 >= n || i0 == i1 || i1 == i2 || i0 == i2) continue;
+        const float d = fabsf(triDen(vt[i0], vt[i1], vt[i2]));
+        if (d > bestAbs) { bestAbs = d; best[0] = i0; best[1] = i1; best[2] = i2; }
+    }
+    if (bestAbs < 1e-6f) return false;
+    o0 = vt + best[0];
+    const Vt& p0 = vt[best[0]];
+    const Vt& p1 = vt[best[1]];
+    const Vt& p2 = vt[best[2]];
+    if (!affineCoeff(p0, p1, p2, p0.uz, p1.uz, p2.uz, Auz, Buz)) return false;
+    if (!affineCoeff(p0, p1, p2, p0.vz, p1.vz, p2.vz, Avz, Bvz)) return false;
+    if (!affineCoeff(p0, p1, p2, p0.iz, p1.iz, p2.iz, Aiz, Biz)) return false;
     return true;
 }
 
@@ -313,15 +339,12 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
 
         // 透视校正：u/z、v/z、1/z 在屏幕空间线性，逐像素除回
         float Auz = 0, Buz = 0, Avz = 0, Bvz = 0, Aiz = 0, Biz = 0;
-        const Vt& p0 = f.vt[0];
-        const Vt& p1 = f.vt[1 % f.n];
-        const Vt& p2 = f.vt[2 % f.n];
+        const Vt* p0p = &f.vt[0];
         const bool hasTex = f.tex != nullptr;
         if (hasTex) {
-            if (!affineCoeff(p0, p1, p2, p0.uz, p1.uz, p2.uz, Auz, Buz)) continue;
-            if (!affineCoeff(p0, p1, p2, p0.vz, p1.vz, p2.vz, Avz, Bvz)) continue;
-            if (!affineCoeff(p0, p1, p2, p0.iz, p1.iz, p2.iz, Aiz, Biz)) continue;
+            if (!solveAttrs(f.vt, f.n, p0p, Auz, Buz, Avz, Bvz, Aiz, Biz)) continue;
         }
+        const Vt& p0 = *p0p;
         const int shadeB = f.shade * f.bright / 100;   // 0..100
         const int fog = f.fog;                          // 0..256
         const int invFog = 256 - fog;
