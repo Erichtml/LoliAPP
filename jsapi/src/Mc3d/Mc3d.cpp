@@ -203,21 +203,29 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
     const int32_t fogE = OptInt(ctx, o, "fogE", 20000);   // 20 块
     const int32_t bright = OptInt(ctx, o, "bright", 100); // 0..100
     const int32_t rdIn = OptInt(ctx, o, "rd", 20);
+    const int32_t halfIn = OptInt(ctx, o, "half", 1); // 1=半分辨率渲染+2x最近邻放大（填充量/4）
+
+    // 内部渲染分辨率
+    const int rw = halfIn ? (W + 1) / 2 : W;
+    const int rh = halfIn ? (H + 1) / 2 : H;
 
     if (!world || !out || WW <= 0 || WH <= 0 || WD <= 0 || W <= 0 || H <= 0) return;
     if (worldLen < (size_t)WW * WH * WD) return;
     if (outLen < (size_t)W * H * 4) return;
 
     // 1) 天空填充 + 深度缓存清空（z-buffer：近=iz 大者赢，排序错误也不会互相覆盖=根治闪烁）
+    //    渲染进内部半分辨率缓冲 cbuf，最后统一 2x 放大写 out
     const uint32_t sky = (uint32_t)(skyR & 0xff) | ((uint32_t)(skyG & 0xff) << 8) |
                          ((uint32_t)(skyB & 0xff) << 16) | 0xff000000u;
     static thread_local std::vector<float> zbuf;
-    if ((int)zbuf.size() < W * H) zbuf.resize((size_t)W * H);
-    std::fill(zbuf.begin(), zbuf.begin() + (size_t)W * H, 0.0f);
+    static thread_local std::vector<uint32_t> cbuf;
+    if ((int)zbuf.size() < rw * rh) zbuf.resize((size_t)rw * rh);
+    if ((int)cbuf.size() < rw * rh) cbuf.resize((size_t)rw * rh);
     {
-        uint32_t* p = reinterpret_cast<uint32_t*>(out);
-        const size_t n = (size_t)W * H;
-        for (size_t i = 0; i < n; i++) p[i] = sky;
+        float* z = zbuf.data();
+        uint32_t* c = cbuf.data();
+        const size_t n = (size_t)rw * rh;
+        for (size_t i = 0; i < n; i++) { z[i] = 0.0f; c[i] = sky; }
     }
 
     // 2) 相机基向量
@@ -228,8 +236,8 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
     const float fx = syw * cpt, fy = spt, fz = cyw * cpt;
     const float rx = cyw,  ry = 0,   rz = -syw;
     const float ux = -syw * spt, uy = cpt, uz = -cyw * spt;
-    const float focal = (W * 0.5f) / tanf(75.0f * 3.14159265f / 360.0f);
-    const float cxh = W * 0.5f, cyh = H * 0.5f;
+    const float focal = (rw * 0.5f) / tanf(95.0f * 3.14159265f / 360.0f);
+    const float cxh = rw * 0.5f, cyh = rh * 0.5f;
 
     // 3) 收集可见面
     static thread_local std::vector<Face> faces;
@@ -326,7 +334,7 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
                         if (q.sy < sminy) sminy = q.sy;
                         if (q.sy > smaxy) smaxy = q.sy;
                     }
-                    if (smaxx < -64 || sminx > W + 64 || smaxy < -64 || sminy > H + 64) continue;
+                    if (smaxx < -64 || sminx > rw + 64 || smaxy < -64 || sminy > rh + 64) continue;
                     if ((int)faces.size() >= MAX_FACES) continue;
                     faces.push_back(f);
                 }
@@ -350,7 +358,7 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
             if (f.vt[k].sy > fymax) fymax = f.vt[k].sy;
         }
         int ymin = (int)ceilf(fymin - 0.5f); if (ymin < 0) ymin = 0;
-        int ymax = (int)floorf(fymax - 0.5f); if (ymax >= H) ymax = H - 1;
+        int ymax = (int)floorf(fymax - 0.5f); if (ymax >= rh) ymax = rh - 1;
         if (ymin > ymax) continue;
 
         // 透视校正：u/z、v/z、1/z 在屏幕空间线性，逐像素除回
@@ -364,6 +372,21 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
         const int fog = f.fog;                          // 0..256
         const int invFog = 256 - fog;
         const uint8_t cr = (f.col >> 16) & 0xff, cg = (f.col >> 8) & 0xff, cb = f.col & 0xff;
+        // 明暗+雾 LUT：tex 路径每纹素 3 乘 3 除+雾混合 → 一次查表（纯色路径仍用预合成 pr/pg/pb）
+        uint8_t lutR[256], lutG[256], lutB[256];
+        if (hasTex) {
+            // 一律建表：条件漏建时栈垃圾=逐帧随机明暗闪烁
+            for (int c = 0; c < 256; c++) {
+                int t = c * shadeB / 100;
+                if (fog) {
+                    lutR[c] = (uint8_t)((t * invFog + skr * fog) >> 8);
+                    lutG[c] = (uint8_t)((t * invFog + skg * fog) >> 8);
+                    lutB[c] = (uint8_t)((t * invFog + skb * fog) >> 8);
+                } else {
+                    lutR[c] = lutG[c] = lutB[c] = (uint8_t)t;
+                }
+            }
+        }
 
         for (int y = ymin; y <= ymax; y++) {
             const float yc = y + 0.5f;
@@ -381,11 +404,11 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
             }
             if (xl > xr) continue;
             int ixl = (int)ceilf(xl - 0.5f); if (ixl < 0) ixl = 0;
-            int ixr = (int)floorf(xr - 0.5f); if (ixr >= W) ixr = W - 1;
+            int ixr = (int)floorf(xr - 0.5f); if (ixr >= rw) ixr = rw - 1;
             if (ixl > ixr) continue;
 
-            uint8_t* dst = out + ((size_t)y * W + ixl) * 4;
-            float* zrow = &zbuf[(size_t)y * W + ixl];
+            uint32_t* dst = &cbuf[(size_t)y * rw + ixl];
+            float* zrow = &zbuf[(size_t)y * rw + ixl];
             const float dx0 = ixl - p0.sx, dy0 = yc - p0.sy;
             float uz = p0.uz + Auz * dx0 + Buz * dy0;
             float vz = p0.vz + Avz * dx0 + Bvz * dy0;
@@ -398,35 +421,58 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
                 pg = (pg * invFog + skg * fog) >> 8;
                 pb = (pb * invFog + skb * fog) >> 8;
             }
-            for (int x = ixl; x <= ixr; x++) {
-                // z-buffer：近（iz 大）者赢，先测后写
-                if (iz > 1e-9f && iz > *zrow) {
-                    *zrow = iz;
-                    if (hasTex) {
-                        const float z = 1.0f / iz;
-                        int tu = (int)(uz * z); if (tu < 0) tu = 0; else if (tu >= ts) tu = ts - 1;
-                        int tv = (int)(vz * z); if (tv < 0) tv = 0; else if (tv >= ts) tv = ts - 1;
-                        const uint8_t* src = f.tex + ((size_t)tv * ts + tu) * 4;
-                        if (src[3] > 128) {
-                            int tr = src[0] * shadeB / 100;
-                            int tg = src[1] * shadeB / 100;
-                            int tb = src[2] * shadeB / 100;
-                            if (fog) {
-                                tr = (tr * invFog + skr * fog) >> 8;
-                                tg = (tg * invFog + skg * fog) >> 8;
-                                tb = (tb * invFog + skb * fog) >> 8;
+            const uint32_t pcol = 0xff000000u | ((uint32_t)pb << 16) | ((uint32_t)pg << 8) | (uint32_t)pr;
+            // 透视校正 8px 分段：段端点各除一次 1/iz，段内 u/v 线性插值（Quake 式），
+            // 每像素除法 → 每 8 像素 2 次
+            int x = ixl;
+            while (x <= ixr) {
+                int seg = ixr - x + 1; if (seg > 8) seg = 8;
+                const float u0f = uz / iz, v0f = vz / iz;
+                const float uz1 = uz + duz * seg, vz1 = vz + dvz * seg, iz1 = iz + diz * seg;
+                float u1f, v1f;
+                if (iz1 > 1e-9f) { u1f = uz1 / iz1; v1f = vz1 / iz1; }
+                else { u1f = u0f; v1f = v0f; }
+                const float du = (u1f - u0f) / seg, dv = (v1f - v0f) / seg;
+                float uu = u0f, vv = v0f;
+                for (int i = 0; i < seg; i++) {
+                    // z-buffer：近（iz 大）者赢，先测后写
+                    if (iz > 1e-9f && iz > *zrow) {
+                        *zrow = iz;
+                        if (hasTex) {
+                            int tu = (int)uu; if (tu < 0) tu = 0; else if (tu >= ts) tu = ts - 1;
+                            int tv = (int)vv; if (tv < 0) tv = 0; else if (tv >= ts) tv = ts - 1;
+                            const uint8_t* src = f.tex + ((size_t)tv * ts + tu) * 4;
+                            if (src[3] > 128) {
+                                *dst = 0xff000000u | ((uint32_t)lutB[src[2]] << 16) |
+                                       ((uint32_t)lutG[src[1]] << 8) | (uint32_t)lutR[src[0]];
                             }
-                            dst[0] = (uint8_t)tr; dst[1] = (uint8_t)tg; dst[2] = (uint8_t)tb; dst[3] = 255;
+                        } else {
+                            *dst = pcol;
                         }
-                    } else {
-                        dst[0] = (uint8_t)pr; dst[1] = (uint8_t)pg; dst[2] = (uint8_t)pb; dst[3] = 255;
                     }
+                    dst++; zrow++;
+                    uz += duz; vz += dvz; iz += diz;
+                    uu += du; vv += dv;
                 }
-                dst += 4; zrow++;
-                uz += duz; vz += dvz; iz += diz;
+                x += seg;
             }
         }
         drawn++;
+    }
+
+    // 6) 内部缓冲 → out（half=2x 最近邻放大，块状像素与体素风一致；否则直拷）
+    {
+        const uint32_t* cb = cbuf.data();
+        uint32_t* op = reinterpret_cast<uint32_t*>(out);
+        if (halfIn) {
+            for (int y = 0; y < H; y++) {
+                const uint32_t* srow = cb + (size_t)(y >> 1) * rw;
+                uint32_t* orow = op + (size_t)y * W;
+                for (int x = 0; x < W; x++) orow[x] = srow[x >> 1];
+            }
+        } else {
+            memcpy(op, cb, (size_t)W * H * 4);
+        }
     }
 
     info.GetReturnValue().Set(JS_NewInt32(ctx, drawn));
