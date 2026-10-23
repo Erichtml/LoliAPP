@@ -207,7 +207,7 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
                          ((uint32_t)(skyB & 0xff) << 16) | 0xff000000u;
     static thread_local std::vector<float> zbuf;
     if ((int)zbuf.size() < W * H) zbuf.resize((size_t)W * H);
-    std::fill(zbuf.begin(), zbuf.begin() + (size_t)W * H, 1e30f);
+    std::fill(zbuf.begin(), zbuf.begin() + (size_t)W * H, 0.0f);
     {
         uint32_t* p = reinterpret_cast<uint32_t*>(out);
         const size_t n = (size_t)W * H;
