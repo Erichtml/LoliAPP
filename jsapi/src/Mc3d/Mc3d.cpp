@@ -351,12 +351,15 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
             const float ccz = bz + 0.5f + FACE_N[d][2] * 0.5f - camZ;
             if (ccx * FACE_N[d][0] + ccy * FACE_N[d][1] + ccz * FACE_N[d][2] >= 0) continue;
 
-                    // 4 角 → 相机系
+                    // 4 角 → 相机系（水面下沉：水块上沿 1.0→0.85，岸边露滩线，不再是满块方水）
                     Vt cv[4];
                     bool allBehind = true;
+                    const bool wtr = (blk == 8); // 8=水
                     for (int k = 0; k < 4; k++) {
+                        float cy = FACE_CORNER[d][k][1];
+                        if (wtr && cy > 0.5f) cy = 0.85f;
                         const float wx = bx + FACE_CORNER[d][k][0] - camX;
-                        const float wy = by + FACE_CORNER[d][k][1] - camY;
+                        const float wy = by + cy - camY;
                         const float wz = bz + FACE_CORNER[d][k][2] - camZ;
                         Vt& q = cv[k];
                         q.x = wx * rx + wy * ry + wz * rz;
