@@ -16,6 +16,7 @@
 #include "HttpServer/HttpServer.h"
 #include "Camera/Camera.h"
 #include "McFast/McFast.h"
+#include "Mc3d/Mc3d.h"
 
 static std::vector<std::string> exportList = {
     "Shell",
@@ -27,7 +28,8 @@ static std::vector<std::string> exportList = {
     "Chaty",
     "HttpServer",
     "Camera",
-    "McFast"
+    "McFast",
+    "Mc3d"
 };
 
 namespace {
@@ -87,6 +89,7 @@ static int module_init(JSContext *ctx, JSModuleDef *m) {
     env->setModuleExport("HttpServer", HttpServerBridge::CreateClass(env.get()));
     env->setModuleExport("Camera", CameraBridge::CreateClass(env.get()));
     env->setModuleExport("McFast", McFastBridge::CreateClass(env.get()));
+    env->setModuleExport("Mc3d", Mc3dBridge::CreateClass(env.get()));
 
     env->setModuleExportDone(JS_UNDEFINED, exportList);
     return 0;

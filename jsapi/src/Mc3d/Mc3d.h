@@ -1,0 +1,69 @@
+#ifndef MC_3D_H
+#define MC_3D_H
+
+#include "jqutil_v2/jqutil.h"
+#include <JQuickContext.h>
+#include <cstdint>
+#include <map>
+#include <vector>
+
+// ============================================================
+// Mc3d：3D 我的世界 真 3D 体素软件渲染器（独立新应用）。
+//
+// 笔端无 WebGL/OpenGL，canvas 仅 2D；真 3D 只能软件渲染。
+// 沿用 McFast 的零拷贝模式：JS 每帧把 world/out 的 ArrayBuffer
+// 指针传进来（JS_GetArrayBuffer 只取指针不拷贝），C 侧整帧渲完，
+// JS 只剩 renderFrame ×1 + putImageData ×1。
+//
+// 渲染管线（全部 C 侧完成）：
+//   1) 天空整幅填充（JS 传 skyR/G/B，日夜由 JS 调色）；
+//   2) 相机基向量：yaw/pitch（毫弧度），fwd/right/up；
+//   3) 视距 rd 方块盒内遍历：实心块对每个空气邻居生成一个面，
+//      背面剔除（dot(center-cam, normal) >= 0 跳过）；
+//   4) 面四角变换到相机系，z<NEAR 近平面 Sutherland-Hodgman 裁剪；
+//   5) 透视投影，按面心深度远→近排序（画家算法，体素面不互穿，
+//      网格对齐下实践正确）；
+//   6) 凸多边形扫描线填充：仿射纹理映射（小四边形视觉误差可接受），
+//      面方向恒明暗（MC 风格：顶1.0/底0.5/X面0.6/Z面0.8）+
+//      按面深度向天空色距离雾化 + 全局亮度（昼夜）。
+//
+// 世界布局：Uint8Array，idx = (y * worldD + z) * worldW + x，
+//   x∈[0,worldW) 东西，z∈[0,worldD) 南北，y∈[0,worldH) 高度（向上）。
+// 坐标单位：相机 cx/cy/cz 为 1/256 方块定点。
+//
+// JS API：
+//   Mc3d.setTexture(id, face, arrayBuffer, ts)
+//       face: 0=侧面(±X/±Z) 1=顶面(+Y) 2=底面(-Y)；ts×ts×4 RGBA
+//   Mc3d.setColor(id, face, r, g, b)      无纹理兜底纯色
+//   Mc3d.clearTextures()
+//   Mc3d.renderFrame({world, worldW, worldH, worldD,
+//                     cx, cy, cz, yaw, pitch,   // cx..cz: 1/256 块; yaw/pitch: 毫弧度
+//                     out, outW, outH,
+//                     skyR, skyG, skyB,          // 天空色（=雾色）
+//                     fogS, fogE,                // 雾起/雾止（毫方块）
+//                     bright,                    // 全局亮度 0-100（昼夜）
+//                     rd})                       // 视距（方块，缺省 20）
+//       → 返回本帧绘制的面数（调试用）
+//   Mc3d.getVersion() → 1
+// ============================================================
+
+class Mc3dBridge : public JQUTIL_NS::JQBaseObject {
+public:
+    Mc3dBridge() = default;
+
+    void setTexture(JQUTIL_NS::JQFunctionInfo &info);
+    void setColor(JQUTIL_NS::JQFunctionInfo &info);
+    void clearTextures(JQUTIL_NS::JQFunctionInfo &info);
+    void renderFrame(JQUTIL_NS::JQFunctionInfo &info);
+    void getVersion(JQUTIL_NS::JQFunctionInfo &info);
+
+    static JSValue CreateClass(JQUTIL_NS::JQModuleEnv* env);
+    static void ForceReleaseAll() {}
+
+private:
+    std::map<uint32_t, std::vector<uint8_t>> tex_;  // key=id*4+face → ts*ts*4 RGBA
+    std::map<uint32_t, uint32_t> col_;              // key=id*4+face → 0xRRGGBB
+    int texTs_ = 0;
+};
+
+#endif // MC_3D_H
