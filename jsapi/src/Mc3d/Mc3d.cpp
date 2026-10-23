@@ -41,6 +41,7 @@ struct Face {
     int shade;           // 0..100 面方向明暗
     int fog;             // 0..256 雾化系数（8.8 定点）
     int bright;          // 0..100 全局亮度
+    uint8_t water;       // 1=水面（半透明，后画不写 zbuf）
 };
 
 const float NEAR = 0.08f;
@@ -192,13 +193,17 @@ void Mc3dBridge::buildChunk(const uint8_t* world, int32_t ccx, int32_t ccz) {
             const size_t rowBase = ((size_t)by * cwD_ + bz) * cwW_;
             for (int bx = bx0; bx < bx0 + CH; bx++) {
                 if (world[rowBase + bx] == 0) continue;
+                const bool selfWater = (world[rowBase + bx] == 8);
                 for (int d = 0; d < 6; d++) {
                     const int nx = bx + (int)FACE_N[d][0];
                     const int ny = by + (int)FACE_N[d][1];
                     const int nz = bz + (int)FACE_N[d][2];
-                    if (ny >= cwH_) { /* 顶上=空气，面露出 */ }
+                    uint8_t nb = 0;
+                    if (ny >= cwH_) { /* 顶上=空气 */ }
                     else if (nx < 0 || nx >= cwW_ || ny < 0 || nz < 0 || nz >= cwD_) continue; // 界外当实心
-                    else if (world[((size_t)ny * cwD_ + nz) * cwW_ + nx] != 0) continue;
+                    else nb = world[((size_t)ny * cwD_ + nz) * cwW_ + nx];
+                    // 露面规则：水面对空气才画；固体面对空气或水都画（水下地形透过水面可见）
+                    if (nb != 0 && !( !selfWater && nb == 8 )) continue;
                     CFace f;
                     f.bx = bx; f.by = by; f.bz = bz; f.d = (uint8_t)d; f.blk = world[rowBase + bx];
                     ch.faces.push_back(f);
@@ -380,6 +385,7 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
                     for (int k = 1; k < f.n; k++) { if (f.vt[k].z > dmax) dmax = f.vt[k].z; }
                     f.depth = dmax;
                     f.shade = FACE_SHADE[d];
+                    f.water = wtr ? 1 : 0;
                     f.bright = bright;
                     // 雾化（面心深度）
                     float fg = (f.depth * 1000.0f - fogS) / (fogDen > 1 ? fogDen : 1);
@@ -421,11 +427,13 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
     std::sort(faces.begin(), faces.end(),
               [](const Face& a, const Face& b) { return a.depth > b.depth; });
 
-    // 5) 扫描线填充
+    // 5) 扫描线填充：两遍——先不透明（写 zbuf），后水面（alpha 混合、只测不写）
     const uint8_t skr = (uint8_t)skyR, skg = (uint8_t)skyG, skb = (uint8_t)skyB;
     int drawn = 0;
+    for (int pass = 0; pass < 2; pass++) {
     for (size_t fi = 0; fi < faces.size(); fi++) {
         const Face& f = faces[fi];
+        if ((f.water != 0) != (pass != 0)) continue;
         // y 范围
         float fymin = f.vt[0].sy, fymax = f.vt[0].sy;
         for (int k = 1; k < f.n; k++) {
@@ -510,19 +518,33 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
                 const float du = (u1f - u0f) / seg, dv = (v1f - v0f) / seg;
                 float uu = u0f, vv = v0f;
                 for (int i = 0; i < seg; i++) {
-                    // z-buffer：近（iz 大）者赢，先测后写
+                    // z-buffer：近（iz 大）者赢；水面只测不写（半透明叠画）
                     if (iz > 1e-9f && iz > *zrow) {
-                        *zrow = iz;
+                        if (!f.water) *zrow = iz;
                         if (hasTex) {
                             int tu = (int)uu; if (tu < 0) tu = 0; else if (tu >= ts) tu = ts - 1;
                             int tv = (int)vv; if (tv < 0) tv = 0; else if (tv >= ts) tv = ts - 1;
                             const uint8_t* src = f.tex + ((size_t)tv * ts + tu) * 4;
                             if (src[3] > 128) {
-                                *dst = 0xff000000u | ((uint32_t)lutB[src[2]] << 16) |
+                                const uint32_t sc = 0xff000000u | ((uint32_t)lutB[src[2]] << 16) |
                                        ((uint32_t)lutG[src[1]] << 8) | (uint32_t)lutR[src[0]];
+                                if (f.water) {
+                                    // alpha 混合 0.68（174/256）
+                                    const uint32_t dc = *dst;
+                                    *dst = 0xff000000u |
+                                        ((((sc >> 16) & 0xff) * 174 + ((dc >> 16) & 0xff) * 82) >> 8 << 16) |
+                                        ((((sc >> 8) & 0xff) * 174 + ((dc >> 8) & 0xff) * 82) >> 8 << 8) |
+                                        (((sc & 0xff) * 174 + (dc & 0xff) * 82) >> 8);
+                                } else *dst = sc;
                             }
                         } else {
-                            *dst = pcol;
+                            if (f.water) {
+                                const uint32_t dc = *dst;
+                                *dst = 0xff000000u |
+                                    ((((pcol >> 16) & 0xff) * 174 + ((dc >> 16) & 0xff) * 82) >> 8 << 16) |
+                                    ((((pcol >> 8) & 0xff) * 174 + ((dc >> 8) & 0xff) * 82) >> 8 << 8) |
+                                    (((pcol & 0xff) * 174 + (dc & 0xff) * 82) >> 8);
+                            } else *dst = pcol;
                         }
                     }
                     dst++; zrow++;
@@ -534,6 +556,7 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
         }
         drawn++;
     }
+    } // pass
 
     // 6) 内部缓冲 → out（half=2x 最近邻放大，块状像素与体素风一致；否则直拷）
     {
