@@ -63,6 +63,9 @@ public:
 
 private:
     std::map<uint32_t, std::vector<uint8_t>> tex_;  // key=id*4+face → ts*ts*4 RGBA
+    // LOD mip：key=(id*4+face)*8+lvl → (ts>>lvl)² RGBA。远处小面用低清图，
+    // 半分辨率缓冲上 1-2px 细节纹素=高频闪烁「烂」的根源，按面距分级降采样
+    std::map<uint32_t, std::vector<uint8_t>> texMip_;
     std::map<uint32_t, uint32_t> col_;              // key=id*4+face → 0xRRGGBB
     int texTs_ = 0;
 
@@ -73,6 +76,7 @@ private:
     std::map<uint64_t, Chunk> chunks_;   // key = (cx<<32)|cz
     const uint8_t* cachedWorld_ = nullptr;
     int32_t cwW_ = 0, cwH_ = 0, cwD_ = 0;
+    int32_t wx0_ = 0, wz0_ = 0;   // 窗口原点（绝对块坐标）——无限世界 JS 侧只送滑窗
     void buildChunk(const uint8_t* world, int32_t cx, int32_t cz);
 };
 

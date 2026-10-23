@@ -37,6 +37,9 @@ struct Face {
     int n;               // 顶点数（近平面裁剪后 3..5）
     Vt vt[5];
     const uint8_t* tex;  // nullptr → 用 col
+    int tss;             // 该面纹理边长（LOD mip 后 16/8/4/2/1）；uv 仍按 16 记，采样右移 fl 位
+    uint8_t fl;          // log2(16/tss)
+    uint8_t bil;         // 1=双线性采样（屏幕上纹素<2px 的面：最近邻出纹素锯齿）
     uint32_t col;        // 0xRRGGBB
     int shade;           // 0..100 面方向明暗
     int fog;             // 0..256 雾化系数（8.8 定点）
@@ -151,8 +154,36 @@ void Mc3dBridge::setTexture(JQUTIL_NS::JQFunctionInfo &info) {
     if (!buf || face < 0 || face > 2 || ts <= 0 || len < (size_t)ts * ts * 4) return;
     std::vector<uint8_t> t((size_t)ts * ts * 4);
     memcpy(t.data(), buf, t.size());
-    tex_[(uint32_t)(id * 4 + face)] = std::move(t);
+    const uint32_t base = (uint32_t)(id * 4 + face);
+    tex_[base] = std::move(t);
     texTs_ = ts;
+    // mip 链：2x2 盒式滤波逐级降采样（8/4/2/1；非 2 幂 ts 跳过）
+    texMip_.erase(base * 8 + 1); texMip_.erase(base * 8 + 2);
+    texMip_.erase(base * 8 + 3); texMip_.erase(base * 8 + 4);
+    if ((ts & (ts - 1)) == 0 && ts >= 2) {
+        const uint8_t* src = tex_[base].data();
+        int cur = ts;
+        for (int lvl = 1; cur > 1; lvl++) {
+            const int nx = cur / 2;
+            std::vector<uint8_t> m((size_t)nx * nx * 4);
+            for (int y = 0; y < nx; y++) {
+                for (int x = 0; x < nx; x++) {
+                    const uint8_t* s0 = src + (((size_t)y * 2) * cur + x * 2) * 4;
+                    const uint8_t* s1 = s0 + 4;
+                    const uint8_t* s2 = src + (((size_t)y * 2 + 1) * cur + x * 2) * 4;
+                    const uint8_t* s3 = s2 + 4;
+                    uint8_t* d = &m[((size_t)y * nx + x) * 4];
+                    d[0] = (uint8_t)((s0[0] + s1[0] + s2[0] + s3[0]) >> 2);
+                    d[1] = (uint8_t)((s0[1] + s1[1] + s2[1] + s3[1]) >> 2);
+                    d[2] = (uint8_t)((s0[2] + s1[2] + s2[2] + s3[2]) >> 2);
+                    d[3] = 255;
+                }
+            }
+            texMip_[base * 8 + lvl] = std::move(m);
+            src = texMip_[base * 8 + lvl].data();
+            cur = nx;
+        }
+    }
     info.GetReturnValue().Set(JS_TRUE);
 }
 
@@ -171,6 +202,7 @@ void Mc3dBridge::setColor(JQUTIL_NS::JQFunctionInfo &info) {
 
 void Mc3dBridge::clearTextures(JQUTIL_NS::JQFunctionInfo &info) {
     tex_.clear();
+    texMip_.clear();
     col_.clear();
     texTs_ = 0;
 }
@@ -188,9 +220,12 @@ void Mc3dBridge::buildChunk(const uint8_t* world, int32_t ccx, int32_t ccz) {
     ch.faces.clear();
     ch.built = true;
     const int bx0 = ccx * CH, bz0 = ccz * CH;
+    // 区块须完整落在窗口内（JS 保证窗口 ≥ 视距+2 区块）；窗外暂记空
+    if (bx0 < wx0_ || bz0 < wz0_ || bx0 + CH > wx0_ + cwW_ || bz0 + CH > wz0_ + cwD_) return;
     for (int by = 0; by < cwH_; by++) {
         for (int bz = bz0; bz < bz0 + CH; bz++) {
-            const size_t rowBase = ((size_t)by * cwD_ + bz) * cwW_;
+            const int gz = bz - wz0_;
+            const size_t rowBase = (size_t)by * cwD_ * cwW_ + (size_t)gz * cwW_ - wx0_;
             for (int bx = bx0; bx < bx0 + CH; bx++) {
                 if (world[rowBase + bx] == 0) continue;
                 const bool selfWater = (world[rowBase + bx] == 8);
@@ -200,8 +235,9 @@ void Mc3dBridge::buildChunk(const uint8_t* world, int32_t ccx, int32_t ccz) {
                     const int nz = bz + (int)FACE_N[d][2];
                     uint8_t nb = 0;
                     if (ny >= cwH_) { /* 顶上=空气 */ }
-                    else if (nx < 0 || nx >= cwW_ || ny < 0 || nz < 0 || nz >= cwD_) continue; // 界外当实心
-                    else nb = world[((size_t)ny * cwD_ + nz) * cwW_ + nx];
+                    else if (ny < 0) continue;
+                    else if (nx < wx0_ || nx >= wx0_ + cwW_ || nz < wz0_ || nz >= wz0_ + cwD_) continue; // 窗外当实心
+                    else nb = world[((size_t)ny * cwD_ + (nz - wz0_)) * cwW_ + (nx - wx0_)];
                     // 露面规则：水面对空气才画；固体面对空气或水都画（水下地形透过水面可见）
                     if (nb != 0 && !( !selfWater && nb == 8 )) continue;
                     CFace f;
@@ -260,7 +296,11 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
     const int32_t fogE = OptInt(ctx, o, "fogE", 20000);   // 20 块
     const int32_t bright = OptInt(ctx, o, "bright", 100); // 0..100
     const int32_t rdIn = OptInt(ctx, o, "rd", 20);
-    const int32_t halfIn = OptInt(ctx, o, "half", 1); // 1=半分辨率渲染+2x最近邻放大（填充量/4）
+    const int32_t halfIn = OptInt(ctx, o, "half", 1); // 1=半分辨率渲染+2x放大（填充量/4）
+    const int32_t fovIn = OptInt(ctx, o, "fov", 95);  // 水平 FOV（度）
+    const int32_t aaIn = OptInt(ctx, o, "aa", 1);     // 轮廓抗锯齿开关
+    const int32_t wx0In = OptInt(ctx, o, "wx0", 0);   // 窗口原点（无限世界滑窗）
+    const int32_t wz0In = OptInt(ctx, o, "wz0", 0);
 
     // 内部渲染分辨率
     const int rw = halfIn ? (W + 1) / 2 : W;
@@ -276,12 +316,18 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
                          ((uint32_t)(skyB & 0xff) << 16) | 0xff000000u;
     static thread_local std::vector<float> zbuf;
     static thread_local std::vector<uint32_t> cbuf;
+    // 几何轮廓掩码：面扫描线首尾像素=面与面/天空的接缝（锯齿只在这里产生）。
+    // 纹理纹素之间的边界在面内部、永远不标记——AA 只碰轮廓，纹理像素角不糊
+    static thread_local std::vector<uint8_t> mbuf;
     if ((int)zbuf.size() < rw * rh) zbuf.resize((size_t)rw * rh);
     if ((int)cbuf.size() < rw * rh) cbuf.resize((size_t)rw * rh);
+    if ((int)mbuf.size() < rw * rh) mbuf.resize((size_t)rw * rh);
     {
         float* z = zbuf.data();
         uint32_t* c = cbuf.data();
+        uint8_t* m = mbuf.data();
         const size_t n = (size_t)rw * rh;
+        memset(m, 0, n);
         for (size_t i = 0; i < n; i++) { z[i] = 0.0f; c[i] = sky; }
     }
 
@@ -293,7 +339,8 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
     const float fx = syw * cpt, fy = spt, fz = cyw * cpt;
     const float rx = cyw,  ry = 0,   rz = -syw;
     const float ux = -syw * spt, uy = cpt, uz = -cyw * spt;
-    const float focal = (rw * 0.5f) / tanf(95.0f * 3.14159265f / 360.0f);
+    const float fovDeg = fovIn > 50 && fovIn < 130 ? (float)fovIn : 95.0f;
+    const float focal = (rw * 0.5f) / tanf(fovDeg * 3.14159265f / 360.0f);
     const float cxh = rw * 0.5f, cyh = rh * 0.5f;
 
     // 3) 收集可见面：区块面缓存（16×16 全高列，挖/放才失效，每帧限量重建）
@@ -312,6 +359,7 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
         chunks_.clear();
         cachedWorld_ = world; cwW_ = WW; cwH_ = WH; cwD_ = WD;
     }
+    wx0_ = wx0In; wz0_ = wz0In;
 
     // 重建预算：每帧最多 8 个区块（首个画面远处地形逐帧长出，避免一帧卡死）
     const int CH = 16;
@@ -377,6 +425,7 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
                     if (allBehind) continue;
 
                     Face f;
+                    f.bil = 0;
                     f.n = clipNear(cv, 4, f.vt);
                     if (f.n < 3) continue;
                     // 排序键=最远角深度（面心深度在相邻大面上会随视角翻转=闪烁；
@@ -391,11 +440,25 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
                     float fg = (f.depth * 1000.0f - fogS) / (fogDen > 1 ? fogDen : 1);
                     if (fg < 0) fg = 0; if (fg > 1) fg = 1;
                     f.fog = (int)(fg * 256.0f);
-                    // 纹理/颜色
+                    // 纹理/颜色 + LOD：按面距选 mip（近 16 → 22+ 块 8 → 34+ 块 4 →
+                    // 44+ 块 1×1=整块一色；uv 仍按 16 记，采样时右移 fl 位）
                     const uint32_t key = (uint32_t)(blk * 4 + FACE_SLOT[d]);
+                    f.fl = 0; f.tss = ts;
+                    int wantLvl = 0;
+                    if (f.depth > 44.0f) wantLvl = 4;
+                    else if (f.depth > 34.0f) wantLvl = 2;
+                    else if (f.depth > 22.0f) wantLvl = 1;
                     auto tit = tex_.find(key);
-                    if (tit != tex_.end()) { f.tex = tit->second.data(); f.col = 0; }
-                    else {
+                    if (tit != tex_.end()) {
+                        f.tex = tit->second.data(); f.col = 0;
+                        if (wantLvl > 0) {
+                            auto mit = texMip_.find(key * 8 + wantLvl);
+                            if (mit != texMip_.end()) {
+                                f.tex = mit->second.data();
+                                f.tss = ts >> wantLvl; f.fl = (uint8_t)wantLvl;
+                            }
+                        }
+                    } else {
                         f.tex = nullptr;
                         auto cit = col_.find(key);
                         f.col = cit != col_.end() ? cit->second : 0x888888u;
@@ -418,6 +481,12 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
                         if (q.sy > smaxy) smaxy = q.sy;
                     }
                     if (smaxx < -64 || sminx > rw + 64 || smaxy < -64 || sminy > rh + 64) continue;
+                    // 双线性判定：屏幕上每纹素 <2px 时最近邻采样出纹素锯齿（放大态
+                    // ≥2px/纹素仍走最近邻，保近处像素风锐利）
+                    if (f.tex) {
+                        const float foot = ((smaxx - sminx) + (smaxy - sminy)) / (2.0f * (float)f.tss);
+                        if (foot < 2.0f) f.bil = 1;
+                    }
                     if ((int)faces.size() >= MAX_FACES) continue;
                     faces.push_back(f);
         }
@@ -490,6 +559,13 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
             int ixr = (int)floorf(xr - 0.5f); if (ixr >= rw) ixr = rw - 1;
             if (ixl > ixr) continue;
 
+            // 轮廓掩码：扫描线首尾各 2px（斜边台阶、竖直接缝都在这）
+            {
+                uint8_t* mrow = &mbuf[(size_t)y * rw];
+                mrow[ixl] = 1; mrow[ixr] = 1;
+                if (ixl + 1 < ixr) mrow[ixl + 1] = 1;
+                if (ixr - 1 > ixl) mrow[ixr - 1] = 1;
+            }
             uint32_t* dst = &cbuf[(size_t)y * rw + ixl];
             float* zrow = &zbuf[(size_t)y * rw + ixl];
             const float dx0 = ixl - p0.sx, dy0 = yc - p0.sy;
@@ -522,12 +598,37 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
                     if (iz > 1e-9f && iz > *zrow) {
                         if (!f.water) *zrow = iz;
                         if (hasTex) {
-                            int tu = (int)uu; if (tu < 0) tu = 0; else if (tu >= ts) tu = ts - 1;
-                            int tv = (int)vv; if (tv < 0) tv = 0; else if (tv >= ts) tv = ts - 1;
-                            const uint8_t* src = f.tex + ((size_t)tv * ts + tu) * 4;
-                            if (src[3] > 128) {
-                                const uint32_t sc = 0xff000000u | ((uint32_t)lutB[src[2]] << 16) |
-                                       ((uint32_t)lutG[src[1]] << 8) | (uint32_t)lutR[src[0]];
+                            const int tss = f.tss;
+                            int r0, g0, b0;
+                            if (f.bil && tss >= 2) {
+                                // 双线性：纹素重心对齐（-0.5），4 邻纹素两级插值
+                                const float inv = (float)(1 << f.fl);
+                                const float su = uu / inv - 0.5f, sv = vv / inv - 0.5f;
+                                int iu = (int)su; float wu = su - iu;
+                                int iv = (int)sv; float wv = sv - iv;
+                                if (iu < 0) { iu = 0; wu = 0; } else if (iu > tss - 2) { iu = tss - 2; wu = 1; }
+                                if (iv < 0) { iv = 0; wv = 0; } else if (iv > tss - 2) { iv = tss - 2; wv = 1; }
+                                const int aw = (int)(wu * 256.0f), ah = (int)(wv * 256.0f);
+                                const int bw = 256 - aw, bh = 256 - ah;
+                                const uint8_t* s00 = f.tex + ((size_t)iv * tss + iu) * 4;
+                                const uint8_t* s01 = s00 + 4;
+                                const uint8_t* s10 = s00 + (size_t)tss * 4;
+                                const uint8_t* s11 = s10 + 4;
+                                #define MC3D_BL(ch) \
+                                    ((((s00[ch] * bw + s01[ch] * aw) >> 8) * bh + \
+                                      ((s10[ch] * bw + s11[ch] * aw) >> 8) * ah) >> 8)
+                                r0 = MC3D_BL(0); g0 = MC3D_BL(1); b0 = MC3D_BL(2);
+                                #undef MC3D_BL
+                            } else {
+                                int tu = ((int)uu) >> f.fl; if (tu < 0) tu = 0; else if (tu >= tss) tu = tss - 1;
+                                int tv = ((int)vv) >> f.fl; if (tv < 0) tv = 0; else if (tv >= tss) tv = tss - 1;
+                                const uint8_t* src = f.tex + ((size_t)tv * tss + tu) * 4;
+                                r0 = src[0]; g0 = src[1]; b0 = src[2];
+                                if (src[3] <= 128) goto nextPix;
+                            }
+                            {
+                                const uint32_t sc = 0xff000000u | ((uint32_t)lutB[b0] << 16) |
+                                       ((uint32_t)lutG[g0] << 8) | (uint32_t)lutR[r0];
                                 if (f.water) {
                                     // alpha 混合 0.68（174/256）
                                     const uint32_t dc = *dst;
@@ -547,6 +648,7 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
                             } else *dst = pcol;
                         }
                     }
+                    nextPix:
                     dst++; zrow++;
                     uz += duz; vz += dvz; iz += diz;
                     uu += du; vv += dv;
@@ -558,54 +660,47 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
     }
     } // pass
 
-    // 6) 轻量抗锯齿（半分辨率缓冲上）：4 邻域亮度差>阈值=边缘 →
-    //    沿「相似方向」3 像素平均（FXAA 极简版；平坦像素零开销）
-    {
-        const int T = 24;
-        static thread_local std::vector<uint32_t> tmp;
-        tmp.assign(cbuf.begin(), cbuf.begin() + (size_t)rw * rh);
-        const uint32_t* s = tmp.data();
-        uint32_t* d = cbuf.data();
-        #define MC3D_LUM(c) (((c) & 0xff) * 3 + (((c) >> 8) & 0xff) * 6 + (((c) >> 16) & 0xff))
-        for (int y = 1; y < rh - 1; y++) {
-            for (int x = 1; x < rw - 1; x++) {
-                const size_t i = (size_t)y * rw + x;
-                const uint32_t c = s[i];
-                const int L = MC3D_LUM(c);
-                const int LW2 = MC3D_LUM(s[i - 1]), LE2 = MC3D_LUM(s[i + 1]);
-                const int LN2 = MC3D_LUM(s[i - rw]), LS2 = MC3D_LUM(s[i + rw]);
-                int mx = L, mn = L;
-                if (LW2 > mx) mx = LW2; if (LW2 < mn) mn = LW2;
-                if (LE2 > mx) mx = LE2; if (LE2 < mn) mn = LE2;
-                if (LN2 > mx) mx = LN2; if (LN2 < mn) mn = LN2;
-                if (LS2 > mx) mx = LS2; if (LS2 < mn) mn = LS2;
-                if (mx - mn <= T) continue; // 平坦
-                const int dh = abs(L - LW2) + abs(L - LE2);
-                const int dv = abs(L - LN2) + abs(L - LS2);
-                const uint32_t a = (dh <= dv) ? s[i - 1] : s[i - rw];
-                const uint32_t b = (dh <= dv) ? s[i + 1] : s[i + rw];
-                d[i] = 0xff000000u |
-                    (((((c >> 16) & 0xff) + ((a >> 16) & 0xff) + ((b >> 16) & 0xff)) / 3) << 16) |
-                    (((((c >> 8) & 0xff) + ((a >> 8) & 0xff) + ((b >> 8) & 0xff)) / 3) << 8) |
-                    ((((c & 0xff) + (a & 0xff) + (b & 0xff)) / 3));
-            }
-        }
-        #undef MC3D_LUM
-    }
-
-    // 7) 内部缓冲 → out（half=2x 最近邻放大，块状像素与体素风一致；否则直拷）
+    // 6) 内部缓冲 → out：half=2x 放大 + 轮廓 AA。只有掩码像素（面接缝/斜边
+    //    台阶）按子像素方位 25% 混向邻面色——斜线得到中间色阶=平滑，直角棱
+    //    只软 1/4 子像素，纹理内部零触碰（两次实测教训：邻域平均 FXAA 把
+    //    棱角和纹理一起抹圆；Scale2X 对角规则误命中纹理纹素角）
     {
         const uint32_t* cb = cbuf.data();
+        const uint8_t* mb = mbuf.data();
         uint32_t* op = reinterpret_cast<uint32_t*>(out);
+        #define MC3D_MIX3(c, a, b) (0xff000000u | \
+            (((((c >> 16) & 0xff) * 2 + ((a >> 16) & 0xff) + ((b >> 16) & 0xff)) >> 2) << 16) | \
+            (((((c >> 8) & 0xff) * 2 + ((a >> 8) & 0xff) + ((b >> 8) & 0xff)) >> 2) << 8) | \
+            ((((c & 0xff) * 2 + (a & 0xff) + (b & 0xff)) >> 2)))
         if (halfIn) {
-            for (int y = 0; y < H; y++) {
-                const uint32_t* srow = cb + (size_t)(y >> 1) * rw;
-                uint32_t* orow = op + (size_t)y * W;
-                for (int x = 0; x < W; x++) orow[x] = srow[x >> 1];
+            for (int y = 0; y < rh; y++) {
+                const uint32_t* srow = cb + (size_t)y * rw;
+                const uint8_t* mrow = mb + (size_t)y * rw;
+                const uint32_t* up = y > 0 ? srow - rw : nullptr;
+                const uint32_t* dn = y < rh - 1 ? srow + rw : nullptr;
+                uint32_t* o0 = op + (size_t)(y * 2) * W;
+                uint32_t* o1 = o0 + W;
+                for (int x = 0; x < rw; x++) {
+                    const uint32_t c = srow[x];
+                    uint32_t tl = c, tr = c, bl = c, br = c;
+                    if (mrow[x] && aaIn) {
+                        const uint32_t L = x > 0 ? srow[x - 1] : c;
+                        const uint32_t R = x < rw - 1 ? srow[x + 1] : c;
+                        const uint32_t U = up ? up[x] : c;
+                        const uint32_t D = dn ? dn[x] : c;
+                        tl = MC3D_MIX3(c, U, L);
+                        tr = MC3D_MIX3(c, U, R);
+                        bl = MC3D_MIX3(c, D, L);
+                        br = MC3D_MIX3(c, D, R);
+                    }
+                    o0[x * 2] = tl;     o0[x * 2 + 1] = tr;
+                    o1[x * 2] = bl;     o1[x * 2 + 1] = br;
+                }
             }
         } else {
             memcpy(op, cb, (size_t)W * H * 4);
         }
+        #undef MC3D_MIX3
     }
 
     info.GetReturnValue().Set(JS_NewInt32(ctx, drawn));
