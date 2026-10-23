@@ -310,7 +310,9 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
                         f.col = cit != col_.end() ? cit->second : 0x888888u;
                     }
                     // 投影
-                    bool off = true;
+                    // 可见性=面包围盒∩屏幕矩形（旧逻辑只看顶点是否入±64px窗口：
+                    // 正对方块占满整屏时四角全在屏外→整面被误丢，转侧才"突然"出现）
+                    float sminx = 1e30f, smaxx = -1e30f, sminy = 1e30f, smaxy = -1e30f;
                     for (int k = 0; k < f.n; k++) {
                         Vt& q = f.vt[k];
                         q.sx = cxh + focal * q.x / q.z;
@@ -319,9 +321,12 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
                         q.iz = invz;
                         q.uz = q.u * invz;
                         q.vz = q.v * invz;
-                        if (q.sx > -64 && q.sx < W + 64 && q.sy > -64 && q.sy < H + 64) off = false;
+                        if (q.sx < sminx) sminx = q.sx;
+                        if (q.sx > smaxx) smaxx = q.sx;
+                        if (q.sy < sminy) sminy = q.sy;
+                        if (q.sy > smaxy) smaxy = q.sy;
                     }
-                    if (off) continue;
+                    if (smaxx < -64 || sminx > W + 64 || smaxy < -64 || sminy > H + 64) continue;
                     if ((int)faces.size() >= MAX_FACES) continue;
                     faces.push_back(f);
                 }
