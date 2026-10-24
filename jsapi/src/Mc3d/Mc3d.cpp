@@ -161,6 +161,7 @@ void Mc3dBridge::setTexture(JQUTIL_NS::JQFunctionInfo &info) {
     const uint32_t base = (uint32_t)(id * 4 + face);
     tex_[base] = std::move(t);
     texTs_ = ts;
+    texLutDirty_ = true;
     // mip 链：2x2 盒式滤波逐级降采样（8/4/2/1；非 2 幂 ts 跳过）
     texMip_.erase(base * 8 + 1); texMip_.erase(base * 8 + 2);
     texMip_.erase(base * 8 + 3); texMip_.erase(base * 8 + 4);
@@ -202,6 +203,7 @@ void Mc3dBridge::setColor(JQUTIL_NS::JQFunctionInfo &info) {
     JS_ToInt32(ctx, &b, info[4]);
     col_[(uint32_t)(id * 4 + face)] =
         ((uint32_t)(r & 0xff) << 16) | ((uint32_t)(g & 0xff) << 8) | (uint32_t)(b & 0xff);
+    texLutDirty_ = true;
 }
 
 void Mc3dBridge::clearTextures(JQUTIL_NS::JQFunctionInfo &info) {
@@ -209,6 +211,7 @@ void Mc3dBridge::clearTextures(JQUTIL_NS::JQFunctionInfo &info) {
     texMip_.clear();
     col_.clear();
     texTs_ = 0;
+    texLutDirty_ = true;
 }
 
 void Mc3dBridge::getVersion(JQUTIL_NS::JQFunctionInfo &info) {
@@ -230,7 +233,20 @@ bool Mc3dBridge::buildChunk(const uint8_t* world, int32_t ccx, int32_t ccz) {
         return false;
     }
     ch.built = true;
-    for (int by = 0; by < cwH_; by++) {
+    // 只扫到本列（16×16）实际最高非空块：世界高 96 层但绝大多数区块上半是空气，
+    // 逐层全扫白跑 6 倍循环。先找列内最高非空 y，作为循环上界。
+    int topY = -1;
+    for (int bz = bz0; bz < bz0 + CH; bz++) {
+        const int gz = bz - wz0_;
+        const size_t rowBase = (size_t)gz * cwW_ - wx0_;
+        for (int bx = bx0; bx < bx0 + CH; bx++) {
+            for (int by = cwH_ - 1; by > topY; by--) {
+                if (world[(size_t)by * cwD_ * cwW_ + rowBase + bx]) { topY = by; break; }
+            }
+        }
+    }
+    if (topY < 0) return true;   // 整列空区块
+    for (int by = 0; by <= topY; by++) {
         for (int bz = bz0; bz < bz0 + CH; bz++) {
             const int gz = bz - wz0_;
             const size_t rowBase = (size_t)by * cwD_ * cwW_ + (size_t)gz * cwW_ - wx0_;
@@ -336,8 +352,13 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
 
     // 1) 天空填充 + 深度缓存清空（z-buffer：近=iz 大者赢，排序错误也不会互相覆盖=根治闪烁）
     //    渲染进内部半分辨率缓冲 cbuf，最后统一 2x 放大写 out
-    const uint32_t sky = (uint32_t)(skyR & 0xff) | ((uint32_t)(skyG & 0xff) << 8) |
-                         ((uint32_t)(skyB & 0xff) << 16) | 0xff000000u;
+    // 与 Mc3dOverlay::rasterFace 同一约定：RGBA 画布写 0xAABBGGRR，
+    // BGRA 画布写 0xAARRGGBB（否则笔端天空会以红蓝互换的暖橙色出现）。
+    const uint32_t sky = overlayBgra_
+        ? (0xff000000u | ((uint32_t)(skyR & 0xff) << 16) |
+           ((uint32_t)(skyG & 0xff) << 8) | (uint32_t)(skyB & 0xff))
+        : ((uint32_t)(skyR & 0xff) | ((uint32_t)(skyG & 0xff) << 8) |
+           ((uint32_t)(skyB & 0xff) << 16) | 0xff000000u);
     static thread_local std::vector<float> zbuf;
     static thread_local std::vector<uint32_t> cbuf;
     // 几何轮廓掩码：面扫描线首尾像素=面与面/天空的接缝（锯齿只在这里产生）。
@@ -352,7 +373,21 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
         uint8_t* m = mbuf.data();
         const size_t n = (size_t)rw * rh;
         memset(m, 0, n);
-        for (size_t i = 0; i < n; i++) { z[i] = 0.0f; c[i] = sky; }
+        // 深度清零：float 0.0 的位模式全 0，memset 走 libc 向量化（原标量循环 11 万次/帧）
+        memset(z, 0, n * sizeof(float));
+        // 天空铺底：先填一个 uint32 再 memcpy，触发 SIMD 填充（原逐元素写 11 万次/帧）
+        {
+            const size_t CHN = 8192;   // 8K 像素块，留在 L1
+            uint32_t blk[CHN];
+            const size_t fill = n < CHN ? n : CHN;
+            for (size_t i = 0; i < fill; i++) blk[i] = sky;
+            size_t off = 0;
+            while (off < n) {
+                const size_t k = (n - off) < CHN ? (n - off) : CHN;
+                memcpy(c + off, blk, k * sizeof(uint32_t));
+                off += k;
+            }
+        }
     }
 
     // 2) 相机基向量
@@ -386,6 +421,29 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
 
     const float fogDen = (float)(fogE - fogS);
     const int ts = texTs_ > 0 ? texTs_ : 16;
+
+    // 纹理查找表（脏了才重建）：把 std::map 查找从事先逐面搬到每帧一次展开
+    if (texLutDirty_) {
+        texLut_.assign(256 * 4, TexSlot());
+        for (auto& kv : tex_) {
+            if (kv.first >= texLut_.size()) continue;
+            texLut_[kv.first].tex = kv.second.data();
+            texLut_[kv.first].tss[0] = ts;
+        }
+        for (int lv = 1; lv <= 4; lv++) {
+            for (auto& kv : texMip_) {
+                const uint32_t base = kv.first >> 3;      // key*8+lv → 原 key
+                if ((kv.first & 7) != (uint32_t)lv) continue;
+                if (base >= texLut_.size()) continue;
+                texLut_[base].mips[lv] = kv.second.data();
+                texLut_[base].tss[lv] = ts >> lv;
+            }
+        }
+        for (auto& kv : col_) {
+            if (kv.first < texLut_.size()) texLut_[kv.first].col = kv.second;
+        }
+        texLutDirty_ = false;
+    }
 
     // world 指针变了（新游戏）→ 缓存整体作废
     if (world != cachedWorld_ || WW != cwW_ || WH != cwH_ || WD != cwD_) {
@@ -513,20 +571,17 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
                     if (f.depth > 44.0f) wantLvl = 4;
                     else if (f.depth > 34.0f) wantLvl = 2;
                     else if (f.depth > 22.0f) wantLvl = 1;
-                    auto tit = tex_.find(key);
-                    if (tit != tex_.end()) {
-                        f.tex = tit->second.data(); f.col = 0;
-                        if (wantLvl > 0) {
-                            auto mit = texMip_.find(key * 8 + wantLvl);
-                            if (mit != texMip_.end()) {
-                                f.tex = mit->second.data();
-                                f.tss = ts >> wantLvl; f.fl = (uint8_t)wantLvl;
-                            }
+                    // 查预展开表（原为 std::map 红黑树，逐面 1~3 次查找）
+                    const TexSlot* slot = key < texLut_.size() ? &texLut_[key] : nullptr;
+                    if (slot && slot->tex) {
+                        f.tex = slot->tex; f.col = 0;
+                        if (wantLvl > 0 && slot->mips[wantLvl]) {
+                            f.tex = slot->mips[wantLvl];
+                            f.tss = slot->tss[wantLvl]; f.fl = (uint8_t)wantLvl;
                         }
                     } else {
                         f.tex = nullptr;
-                        auto cit = col_.find(key);
-                        f.col = cit != col_.end() ? cit->second : 0x888888u;
+                        f.col = (slot && slot->col) ? slot->col : 0x888888u;
                     }
                     // 投影
                     // 可见性=面包围盒∩屏幕矩形（近平面裁剪已完成，投影顶点 z>=NEAR，
@@ -672,7 +727,11 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
                 pg = (pg * invFog + skg * fog) >> 8;
                 pb = (pb * invFog + skb * fog) >> 8;
             }
-            const uint32_t pcol = 0xff000000u | ((uint32_t)pb << 16) | ((uint32_t)pg << 8) | (uint32_t)pr;
+            // 纯色面同样按目标字节序写（col_ 是语义 RGB；纹理路径靠“存/取各翻一次”
+            // 抵消，纯色没有那次交换）。
+            const uint32_t pcol = overlayBgra_
+                ? (0xff000000u | ((uint32_t)pr << 16) | ((uint32_t)pg << 8) | (uint32_t)pb)
+                : (0xff000000u | ((uint32_t)pb << 16) | ((uint32_t)pg << 8) | (uint32_t)pr);
             // 透视校正 8px 分段：段端点各除一次 1/iz，段内 u/v 线性插值（Quake 式），
             // 每像素除法 → 每 8 像素 2 次
             int x = ixl;
@@ -721,8 +780,13 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
                             }
                             if (!f.water) *zrow = iz;
                             {
-                                const uint32_t sc = 0xff000000u | ((uint32_t)lutB[b0] << 16) |
-                                       ((uint32_t)lutG[g0] << 8) | (uint32_t)lutR[r0];
+                                // 纹理字节按 canvas 序：BGRA 时 r0=蓝字节、b0=红字节，
+                                // 雾/明暗表按语义通道选（否则远处雾色红蓝互换）。
+                                const uint32_t sc = overlayBgra_
+                                    ? (0xff000000u | ((uint32_t)lutR[b0] << 16) |
+                                       ((uint32_t)lutG[g0] << 8) | (uint32_t)lutB[r0])
+                                    : (0xff000000u | ((uint32_t)lutB[b0] << 16) |
+                                       ((uint32_t)lutG[g0] << 8) | (uint32_t)lutR[r0]);
                                 if (f.water) {
                                     // alpha 混合 0.68（174/256）
                                     const uint32_t dc = *dst;
@@ -768,6 +832,7 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
         env.focal = focal; env.cxh = cxh; env.cyh = cyh;
         env.bright = bright; env.fogS = fogS; env.fogE = fogE;
         env.skyR = skr; env.skyG = skg; env.skyB = skb;
+        env.bgra = overlayBgra_;
         renderOverlay(entities, np, nd, nc, nm, uiDig / 1000.0f, env);
     }
 

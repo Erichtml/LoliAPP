@@ -70,6 +70,10 @@ struct Mc3dOverlayEnv {
     int bright, fogS, fogE;
     uint8_t skyR, skyG, skyB;
     const std::map<std::string, Mc3dSkinTex>* mobSkins = nullptr; // 生物逐面材质
+    // 目标 canvas 字节序（=overlayBgra_）。纹理在 setSkin/setMobSkins/setTexture
+    // 里已按 canvas 顺序存，采样→写出会抵消；纯色没有人替它做第一次交换，
+    // 必须按此标志翻转写出，否则笔端 BGRA 上橙色的鸡嘴/米色的牛角变蓝。
+    bool bgra = false;
 };
 
 class Mc3dBridge : public JQUTIL_NS::JQBaseObject {
@@ -94,6 +98,17 @@ private:
     // LOD mip：key=(id*4+face)*8+lvl → (ts>>lvl)² RGBA。远处小面用低清图，
     // 半分辨率缓冲上 1-2px 细节纹素=高频闪烁「烂」的根源，按面距分级降采样
     std::map<uint32_t, std::vector<uint8_t>> texMip_;
+    // 每帧展开的纹理查找表：key=id*4+face → 直接指针，避免逐面 std::map 红黑树查找
+    // （7734 面/帧 × 最多 4 次树查 = 3 万次/帧，是稳态渲染的主要 CPU 开销之一）。
+    // 在 renderFrame 开头按 tex_/texMip_/col_ 重建，跨帧复用（只有 setTile 变化才重建）。
+    struct TexSlot {
+        const uint8_t* tex;      // nullptr → 用 col
+        const uint8_t* mips[5];  // 各级 mip 指针（level 0..4），nullptr=无该级
+        int tss[5];              // 各级纹理边长
+        uint32_t col;
+    };
+    std::vector<TexSlot> texLut_;   // 下标 = id*4+face，0..255*4+3
+    bool texLutDirty_ = true;
     std::map<uint32_t, uint32_t> col_;              // key=id*4+face → 0xRRGGBB
     int texTs_ = 0;
 

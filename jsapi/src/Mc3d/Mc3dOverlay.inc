@@ -110,6 +110,10 @@ void rasterFace(const Vt* input, const uint8_t* tex, int tw, int th,
                     if (tv < 0) tv = 0; else if (tv >= th) tv = th - 1;
                     const uint8_t* s = tex + ((size_t)tv * tw + tu) * 4;
                     r = s[0]; g = s[1]; b = s[2]; a = a * s[3] / 255;
+                    // 纹理由 setTexture/setSkin/setMobSkins 按 canvas 字节序存；
+                    // 先还原成语义 R/G/B，让受击闪红、雾色按正确通道混合，
+                    // 写出时再按目标字节序翻回（见下方 pack）。
+                    if (e.bgra) { const int t = r; r = b; b = t; }
                 }
                 if (a > 0) {
                     // 生物受击闪红：在明暗/雾之前按比例向 (255,70,70) 插值。
@@ -126,13 +130,23 @@ void rasterFace(const Vt* input, const uint8_t* tex, int tw, int th,
                         b = (b * invFog + e.skyB * fog) >> 8;
                     }
                     uint32_t& dst = e.color[pi];
-                    if (a >= 255) dst = 0xff000000u | ((uint32_t)b << 16) | ((uint32_t)g << 8) | (uint32_t)r;
-                    else {
+                    // 写出按 canvas 字节序：BGRA 画布的内存字是 0xAARRGGBB，
+                    // RGBA 画布是 0xAABBGGRR。纯色也没有上游交换，必须在这里翻。
+                    if (a >= 255) {
+                        dst = e.bgra
+                            ? (0xff000000u | ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b)
+                            : (0xff000000u | ((uint32_t)b << 16) | ((uint32_t)g << 8) | (uint32_t)r);
+                    } else {
                         const uint32_t dc = dst;
-                        dst = 0xff000000u |
-                            ((((uint32_t)r * a + ((dc >> 16) & 255) * (255 - a)) / 255) << 16) |
-                            ((((uint32_t)g * a + ((dc >> 8) & 255) * (255 - a)) / 255) << 8) |
-                            (((uint32_t)b * a + (dc & 255) * (255 - a)) / 255);
+                        const int dr = e.bgra ? (int)((dc >> 16) & 255) : (int)(dc & 255);
+                        const int dg = (int)((dc >> 8) & 255);
+                        const int db = e.bgra ? (int)(dc & 255) : (int)((dc >> 16) & 255);
+                        const uint32_t nr = ((uint32_t)r * a + (uint32_t)dr * (255 - a)) / 255;
+                        const uint32_t ng = ((uint32_t)g * a + (uint32_t)dg * (255 - a)) / 255;
+                        const uint32_t nb = ((uint32_t)b * a + (uint32_t)db * (255 - a)) / 255;
+                        dst = e.bgra
+                            ? (0xff000000u | (nr << 16) | (ng << 8) | nb)
+                            : (0xff000000u | (nb << 16) | (ng << 8) | nr);
                     }
                     if (writeDepth && a >= 128) e.depth[pi] = iz;
                 }
