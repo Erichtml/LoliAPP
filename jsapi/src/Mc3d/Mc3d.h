@@ -115,7 +115,7 @@ private:
     const uint8_t* cachedWorld_ = nullptr;
     int32_t cwW_ = 0, cwH_ = 0, cwD_ = 0;
     int32_t wx0_ = 0, wz0_ = 0;   // 窗口原点（绝对块坐标）——无限世界 JS 侧只送滑窗
-    void buildChunk(const uint8_t* world, int32_t cx, int32_t cz);
+    bool buildChunk(const uint8_t* world, int32_t cx, int32_t cz);
 };
 
 #endif // MC_3D_H

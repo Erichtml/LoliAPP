@@ -258,7 +258,8 @@ void mobBox(const float b[6], Transform tr, const float* piv, float ang,
     }
 }
 
-// 四足：body/head + 4 条腿（前后反相摆动）
+// 四足：body/head + 4 条腿（对角步态：0 后左 / 1 后右 / 2 前左 / 3 前右，
+// 后左+前右同相、后右+前左反相——同侧同相是跳跃步态，看着像兔子）
 void quadruped(const Transform& tr, float swing, const float body[6], uint32_t bodyCol,
                const float head[6], uint32_t headCol, const float legs[4][6],
                uint32_t legCol, int type, int shade, float hurt, Mc3dOverlayEnv& e) {
@@ -266,7 +267,7 @@ void quadruped(const Transform& tr, float swing, const float body[6], uint32_t b
     mobBox(head, tr, nullptr, 0, type, "head", headCol, shade, hurt, e);
     for (int i = 0; i < 4; i++) {
         float piv[3] = {(legs[i][0] + legs[i][3]) * 0.5f, legs[i][4], (legs[i][2] + legs[i][5]) * 0.5f};
-        const float a = (i < 2 ? swing : -swing) * 0.7f;
+        const float a = ((i == 0 || i == 3) ? swing : -swing) * 0.7f;
         mobBox(legs[i], tr, piv, a, type, "leg", legCol, shade, hurt, e);
     }
 }
@@ -382,7 +383,7 @@ void drawMob(int type, const float* m, Mc3dOverlayEnv& e) {
             {0.12f, 0, 0.26f, 0.30f, 0.36f, 0.42f}};
         for (int i = 0; i < 4; i++) {
             float piv[3] = {(legs[i][0] + legs[i][3]) * 0.5f, 0.36f, (legs[i][2] + legs[i][5]) * 0.5f};
-            mobBox(legs[i], tr, piv, (i < 2 ? swing : -swing) * 0.5f, 7, "leg", 0x3a7a2a, shade, hurt, e);
+            mobBox(legs[i], tr, piv, ((i == 0 || i == 3) ? swing : -swing) * 0.5f, 7, "leg", 0x3a7a2a, shade, hurt, e);
         }
         const float body[6] = {-0.28f, 0.36f, -0.18f, 0.28f, 1.30f, 0.18f};
         const float head[6] = {-0.28f, 1.30f, -0.28f, 0.28f, 1.86f, 0.28f};

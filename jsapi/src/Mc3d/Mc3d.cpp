@@ -4,8 +4,12 @@
 #include <stdlib.h>
 #include <math.h>
 #include <algorithm>
+#include <chrono>
 
 namespace {
+
+// 负数向下取整除法（世界坐标为负时区块号才不会错一格）
+inline int floordiv(int a, int b) { return a >= 0 ? a / b : -(((-a) + b - 1) / b); }
 
 int32_t OptInt(JSContext* ctx, JSValueConst o, const char* key, int32_t d) {
     JSValue v = JS_GetPropertyStr(ctx, o, key);
@@ -213,15 +217,19 @@ void Mc3dBridge::getVersion(JQUTIL_NS::JQFunctionInfo &info) {
 
 // 区块重建：16×16 全高列，扫一次世界数据收集露出面（邻居=空气）
 // 界外语义：水平界外当实心（不画世界边缘裙边），顶上界外当空气（山顶可见），底部当实心
-void Mc3dBridge::buildChunk(const uint8_t* world, int32_t ccx, int32_t ccz) {
+// key/面坐标一律绝对世界坐标：JS 滑窗搬家不再作废缓存（0.5.32）
+bool Mc3dBridge::buildChunk(const uint8_t* world, int32_t ccx, int32_t ccz) {
     const int CH = 16;
     const uint64_t key = ((uint64_t)(uint32_t)ccx << 32) | (uint32_t)ccz;
     Chunk& ch = chunks_[key];
     ch.faces.clear();
-    ch.built = true;
     const int bx0 = ccx * CH, bz0 = ccz * CH;
-    // 区块须完整落在窗口内（JS 保证窗口 ≥ 视距+2 区块）；窗外暂记空
-    if (bx0 < wx0_ || bz0 < wz0_ || bx0 + CH > wx0_ + cwW_ || bz0 + CH > wz0_ + cwD_) return;
+    // 区块须完整落在窗口内（JS 保证窗口 ≥ 视距+2 区块）；窗外标记未建、不进预算
+    if (bx0 < wx0_ || bz0 < wz0_ || bx0 + CH > wx0_ + cwW_ || bz0 + CH > wz0_ + cwD_) {
+        ch.built = false;
+        return false;
+    }
+    ch.built = true;
     for (int by = 0; by < cwH_; by++) {
         for (int bz = bz0; bz < bz0 + CH; bz++) {
             const int gz = bz - wz0_;
@@ -247,6 +255,7 @@ void Mc3dBridge::buildChunk(const uint8_t* world, int32_t ccx, int32_t ccz) {
             }
         }
     }
+    return true;
 }
 
 // 挖/放后失效所在区块（含边界相邻区块）
@@ -258,11 +267,14 @@ void Mc3dBridge::markDirty(JQUTIL_NS::JQFunctionInfo &info) {
     JS_ToInt32(ctx, &z, info[1]);
     if (!cwW_ || !cwD_) return;
     const int CH = 16;
-    const int c0x = (x - 1) / CH, c1x = (x + 1) / CH;
-    const int c0z = (z - 1) / CH, c1z = (z + 1) / CH;
+    // 绝对块坐标 → 区块号必须向下取整（负坐标不能截断）
+    const int c0x = floordiv(x - 1, CH), c1x = floordiv(x + 1, CH);
+    const int c0z = floordiv(z - 1, CH), c1z = floordiv(z + 1, CH);
+    // 不按窗口裁剪：JS 搬窗后先补写条带区块再渲染，此刻 wx0_ 还是上一帧的原点；
+    // 裁剪会漏掉新进窗的区块，导致那片地形一直用旧缓存。窗外区块标脏无副作用
+    // （buildChunk 在窗外直接返回 false，进窗时自然重建）。
     for (int cz = c0z; cz <= c1z; cz++) {
         for (int cx = c0x; cx <= c1x; cx++) {
-            if (cx < 0 || cx >= cwW_ / CH || cz < 0 || cz >= cwD_ / CH) continue;
             const uint64_t key = ((uint64_t)(uint32_t)cx << 32) | (uint32_t)cz;
             auto it = chunks_.find(key);
             if (it != chunks_.end()) it->second.built = false;
@@ -382,20 +394,38 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
     }
     wx0_ = wx0In; wz0_ = wz0In;
 
-    // 重建预算：每帧最多 8 个区块（首个画面远处地形逐帧长出，避免一帧卡死）
+    // 重建预算：每帧最多 8 个区块、且最多花 5ms（首个画面远处地形逐帧长出，避免一帧卡死）
+    // 绝对坐标缓存：滑窗搬家不再让全窗作废，这里只消化真正变脏/新进窗的区块
     const int CH = 16;
-    int c0x = (pcx - rd) / CH, c1x = (pcx + rd) / CH;
-    int c0z = (pcz - rd) / CH, c1z = (pcz + rd) / CH;
+    const int c0x = floordiv(pcx - rd, CH), c1x = floordiv(pcx + rd, CH);
+    const int c0z = floordiv(pcz - rd, CH), c1z = floordiv(pcz + rd, CH);
+    const int wx0c = floordiv(wx0_, CH), wz0c = floordiv(wz0_, CH);
+    const int wx1c = floordiv(wx0_ + cwW_, CH), wz1c = floordiv(wz0_ + cwD_, CH);
     int budget = 8;
+    const auto bt0 = std::chrono::steady_clock::now();
     for (int cz = c0z; cz <= c1z && budget > 0; cz++) {
         for (int cx = c0x; cx <= c1x && budget > 0; cx++) {
-            if (cx < 0 || cx >= WW / CH || cz < 0 || cz >= WD / CH) continue;
+            if (cx < wx0c || cx >= wx1c || cz < wz0c || cz >= wz1c) continue;
             // 圆形视距预筛（区块中心）
             const float dcx = (cx * CH + CH / 2) - camX, dcz = (cz * CH + CH / 2) - camZ;
             if (dcx * dcx + dcz * dcz > (float)((rd + CH) * (rd + CH))) continue;
             const uint64_t key = ((uint64_t)(uint32_t)cx << 32) | (uint32_t)cz;
             Chunk& ch = chunks_[key];
-            if (!ch.built) { buildChunk(world, cx, cz); budget--; }
+            if (!ch.built && buildChunk(world, cx, cz)) {
+                budget--;
+                if (std::chrono::duration_cast<std::chrono::milliseconds>(
+                        std::chrono::steady_clock::now() - bt0).count() >= 5) break;
+            }
+        }
+    }
+    // 绝对坐标缓存会随走动一直增长：超过阈值就丢掉远处区块（走回来再重建）
+    if (chunks_.size() > 400) {
+        const float keep = (float)(rd * 2 + 32);
+        for (auto it = chunks_.begin(); it != chunks_.end();) {
+            const int ccx = (int)(int32_t)(it->first >> 32), ccz = (int)(int32_t)(it->first & 0xffffffffu);
+            const float dcx = (ccx * CH + CH / 2) - camX, dcz = (ccz * CH + CH / 2) - camZ;
+            if (dcx * dcx + dcz * dcz > keep * keep) it = chunks_.erase(it);
+            else ++it;
         }
     }
 
