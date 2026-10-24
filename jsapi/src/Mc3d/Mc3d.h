@@ -45,7 +45,8 @@
 //                     bright,                    // 全局亮度 0-100（昼夜）
 //                     rd})                       // 视距（方块，缺省 20）
 //       → 返回本帧绘制的面数（调试用）
-//   Mc3d.setSkin(SKIN)                  Steve 皮肤紧凑色板/面数据（一次性）
+//   Mc3d.setSkin(SKIN, bgra)           Steve 皮肤紧凑色板/面数据（一次性）
+//       bgra=1 表示 canvas ImageData 原始字节为 BGRA；须与地形 setTexture 输入一致
 //   Mc3d.setCracks(CRACKS)              10 级 16×16 裂纹墨量串（一次性）
 //   renderFrame 附加 entities/namePos/playerCount/dropCount/crackCount/uiDig：
 //       实体浮点流：玩家 x/y/z/yaw/swing ×5，掉落物 x/y/z/t/id ×5，裂纹 x/y/z/p ×4；
@@ -94,6 +95,7 @@ private:
     struct SkinTex { int w = 0, h = 0; std::vector<uint8_t> px; };
     std::map<std::string, SkinTex> skin_;
     std::vector<uint32_t> skinPal_;
+    bool overlayBgra_ = false; // canvas 原始字节序：皮肤/程序化物品须与 setTexture 同源
     std::vector<std::vector<uint8_t>> cracks_; // 10 × 16×16 RGBA，黑+逐级 alpha
     std::map<int, std::vector<uint8_t>> items_; // 91 煤 / 92 苹果等程序化物品纹理
 

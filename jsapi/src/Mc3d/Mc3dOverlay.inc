@@ -186,7 +186,7 @@ void rect(Mc3dOverlayEnv& e, float x, float y, float w, float h, uint32_t rgb, i
     }
 }
 
-std::vector<uint8_t> itemTexture(int id, uint32_t fallback) {
+std::vector<uint8_t> itemTexture(int id, uint32_t fallback, bool bgra) {
     std::vector<uint8_t> t(16 * 16 * 4);
     for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) {
         uint32_t c = fallback; int a = 255;
@@ -207,7 +207,10 @@ std::vector<uint8_t> itemTexture(int id, uint32_t fallback) {
             }
         }
         uint8_t* p = &t[((size_t)y * 16 + x) * 4];
-        p[0] = (c >> 16) & 255; p[1] = (c >> 8) & 255; p[2] = c & 255; p[3] = (uint8_t)a;
+        p[0] = bgra ? (c & 255) : ((c >> 16) & 255);
+        p[1] = (c >> 8) & 255;
+        p[2] = bgra ? ((c >> 16) & 255) : (c & 255);
+        p[3] = (uint8_t)a;
     }
     return t;
 }
@@ -219,6 +222,10 @@ void Mc3dBridge::setSkin(JQUTIL_NS::JQFunctionInfo &info) {
     info.GetReturnValue().Set(JS_FALSE);
     if (info.Length() < 1 || !JS_IsObject(info[0])) return;
     JSValueConst o = info[0];
+    int32_t bgra = 0;
+    if (info.Length() > 1) JS_ToInt32(ctx, &bgra, info[1]);
+    overlayBgra_ = bgra != 0;
+    items_.clear(); // 程序化物品也按此字节序缓存
     JSValue pal = JS_GetPropertyStr(ctx, o, "PAL");
     JSValue faces = JS_GetPropertyStr(ctx, o, "F");
     skinPal_.clear(); skin_.clear();
@@ -251,7 +258,13 @@ void Mc3dBridge::setSkin(JQUTIL_NS::JQFunctionInfo &info) {
                         int pi = c <= '9' ? c - '0' : c <= 'Z' ? c - 'A' + 10 : c <= 'z' ? c - 'a' + 36 : c == '@' ? 62 : 63;
                         const uint32_t rgb = pi >= 0 && pi < (int)skinPal_.size() ? skinPal_[pi] : 0xff00ff;
                         uint8_t* p = &t.px[(size_t)i * 4];
-                        p[0] = (rgb >> 16) & 255; p[1] = (rgb >> 8) & 255; p[2] = rgb & 255; p[3] = 255;
+                        // setTexture 直接保留 canvas 原始字节；这里也必须按同一顺序上传，
+                        // 否则笔端 BGRA canvas 上只有 C 解码的皮肤/苹果被红蓝互换。
+                        const uint8_t rr = (rgb >> 16) & 255, bb = rgb & 255;
+                        p[0] = overlayBgra_ ? bb : rr;
+                        p[1] = (rgb >> 8) & 255;
+                        p[2] = overlayBgra_ ? rr : bb;
+                        p[3] = 255;
                     }
                     skin_[key] = std::move(t);
                 }
@@ -341,7 +354,7 @@ void Mc3dBridge::renderOverlay(const float* entities, int np, int nd, int nc,
                 if (ci != col_.end()) col = ci->second;
             } else {
                 auto it = items_.find(id);
-                if (it == items_.end()) it = items_.emplace(id, itemTexture(id, col)).first;
+                if (it == items_.end()) it = items_.emplace(id, itemTexture(id, col, overlayBgra_)).first;
                 tex = it->second.data();
             }
             boxFace(b, fi, tr, tex, tw, th, col, DROP_SHADE[fi], 255, true, true, 0, env);
