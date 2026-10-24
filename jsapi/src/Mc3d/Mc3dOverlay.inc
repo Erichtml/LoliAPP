@@ -1,0 +1,404 @@
+// Mc3d 3D 覆盖层：人物/掉落物/裂纹/屏幕准星。
+// 由 Mc3d.cpp 末尾包含，复用同文件的 Vt/clipNear/solveAttrs；不是独立编译单元。
+// JS 每帧只送实体浮点流，投影、遮挡、纹理采样、光栅化全部在这里完成。
+#include <cmath>
+
+namespace mc3d_overlay {
+
+// 与旧 JS 覆盖层相同的六面顺序：+Y -Y +Z -Z +X -X。
+const float Q[6][4][3] = {
+    {{0,1,0},{1,1,0},{1,1,1},{0,1,1}},
+    {{0,0,0},{1,0,0},{1,0,1},{0,0,1}},
+    {{0,0,1},{1,0,1},{1,1,1},{0,1,1}},
+    {{0,0,0},{1,0,0},{1,1,0},{0,1,0}},
+    {{1,0,0},{1,0,1},{1,1,1},{1,1,0}},
+    {{0,0,0},{0,0,1},{0,1,1},{0,1,0}}
+};
+const float N[6][3] = {{0,1,0},{0,-1,0},{0,0,1},{0,0,-1},{1,0,0},{-1,0,0}};
+const int DROP_SHADE[6] = {100,55,86,78,72,66};
+const int PLAYER_SHADE[6] = {100,45,80,80,62,62};
+const char* ROLE[6] = {"top","bottom","front","back","px","nx"};
+
+struct Transform {
+    float ox, oy, oz, sy, cy;
+    const float* pivot; // nullptr=不摆动
+    float angle;
+};
+
+Vt cameraPoint(float wx, float wy, float wz, float u, float v, const Mc3dOverlayEnv& e) {
+    const float x = wx - e.camX, y = wy - e.camY, z = wz - e.camZ;
+    Vt q;
+    q.x = x * e.rx + y * e.ry + z * e.rz;
+    q.y = x * e.ux + y * e.uy + z * e.uz;
+    q.z = x * e.fx + y * e.fy + z * e.fz;
+    q.u = u; q.v = v;
+    q.sx = q.sy = q.iz = q.uz = q.vz = 0;
+    return q;
+}
+
+// 单个凸面：近平面裁剪→透视校正纹理→逐像素 z-test。透明像素不写深度。
+void rasterFace(const Vt* input, const uint8_t* tex, int tw, int th,
+                uint32_t col, int shade, int alpha, bool writeDepth,
+                Mc3dOverlayEnv& e) {
+    Vt vt[5];
+    const int n = clipNear(input, 4, vt);
+    if (n < 3) return;
+    float depth = 0;
+    float minx = 1e30f, maxx = -1e30f, miny = 1e30f, maxy = -1e30f;
+    for (int i = 0; i < n; i++) {
+        Vt& q = vt[i];
+        q.sx = e.cxh + e.focal * q.x / q.z;
+        q.sy = e.cyh - e.focal * q.y / q.z;
+        q.iz = 1.0f / q.z; q.uz = q.u * q.iz; q.vz = q.v * q.iz;
+        depth += q.z;
+        if (q.sx < minx) minx = q.sx;
+        if (q.sx > maxx) maxx = q.sx;
+        if (q.sy < miny) miny = q.sy;
+        if (q.sy > maxy) maxy = q.sy;
+    }
+    if (maxx < 0 || minx >= e.w || maxy < 0 || miny >= e.h) return;
+    depth /= n;
+    float Auz, Buz, Avz, Bvz, Aiz, Biz;
+    const Vt* p0p;
+    if (!solveAttrs(vt, n, p0p, Auz, Buz, Avz, Bvz, Aiz, Biz)) return;
+    const Vt& p0 = *p0p;
+    int fog = (int)((depth * 1000.0f - e.fogS) / (float)(e.fogE - e.fogS > 1 ? e.fogE - e.fogS : 1) * 256.0f);
+    if (fog < 0) fog = 0;
+    if (fog > 256) fog = 256;
+    const int invFog = 256 - fog;
+    const int shadeB = shade * e.bright / 100;
+    int ymin = (int)ceilf(miny - 0.5f); if (ymin < 0) ymin = 0;
+    int ymax = (int)floorf(maxy - 0.5f); if (ymax >= e.h) ymax = e.h - 1;
+    for (int y = ymin; y <= ymax; y++) {
+        const float yc = y + 0.5f;
+        float xl = 1e30f, xr = -1e30f;
+        for (int k = 0; k < n; k++) {
+            const Vt& a = vt[k]; const Vt& b = vt[(k + 1) % n];
+            if ((a.sy <= yc && b.sy > yc) || (b.sy <= yc && a.sy > yc)) {
+                const float t = (yc - a.sy) / (b.sy - a.sy);
+                const float x = a.sx + (b.sx - a.sx) * t;
+                if (x < xl) xl = x;
+                if (x > xr) xr = x;
+            }
+        }
+        if (xl > xr) continue;
+        int x0 = (int)ceilf(xl - 0.5f); if (x0 < 0) x0 = 0;
+        int x1 = (int)floorf(xr - 0.5f); if (x1 >= e.w) x1 = e.w - 1;
+        float uz = p0.uz + Auz * (x0 - p0.sx) + Buz * (yc - p0.sy);
+        float vz = p0.vz + Avz * (x0 - p0.sx) + Bvz * (yc - p0.sy);
+        float iz = p0.iz + Aiz * (x0 - p0.sx) + Biz * (yc - p0.sy);
+        for (int x = x0; x <= x1; x++) {
+            const size_t pi = (size_t)y * e.w + x;
+            if (iz > 1e-9f && iz > e.depth[pi]) {
+                int r = (col >> 16) & 255, g = (col >> 8) & 255, b = col & 255, a = alpha;
+                if (tex) {
+                    const float uu = uz / iz, vv = vz / iz;
+                    int tu = (int)uu, tv = (int)vv;
+                    if (tu < 0) tu = 0; else if (tu >= tw) tu = tw - 1;
+                    if (tv < 0) tv = 0; else if (tv >= th) tv = th - 1;
+                    const uint8_t* s = tex + ((size_t)tv * tw + tu) * 4;
+                    r = s[0]; g = s[1]; b = s[2]; a = a * s[3] / 255;
+                }
+                if (a > 0) {
+                    r = r * shadeB / 100; g = g * shadeB / 100; b = b * shadeB / 100;
+                    if (fog) {
+                        r = (r * invFog + e.skyR * fog) >> 8;
+                        g = (g * invFog + e.skyG * fog) >> 8;
+                        b = (b * invFog + e.skyB * fog) >> 8;
+                    }
+                    uint32_t& dst = e.color[pi];
+                    if (a >= 255) dst = 0xff000000u | ((uint32_t)b << 16) | ((uint32_t)g << 8) | (uint32_t)r;
+                    else {
+                        const uint32_t dc = dst;
+                        dst = 0xff000000u |
+                            ((((uint32_t)r * a + ((dc >> 16) & 255) * (255 - a)) / 255) << 16) |
+                            ((((uint32_t)g * a + ((dc >> 8) & 255) * (255 - a)) / 255) << 8) |
+                            (((uint32_t)b * a + (dc & 255) * (255 - a)) / 255);
+                    }
+                    if (writeDepth && a >= 128) e.depth[pi] = iz;
+                }
+            }
+            uz += Auz; vz += Avz; iz += Aiz;
+        }
+    }
+}
+
+void boxFace(const float b[6], int fi, const Transform& tr,
+             const uint8_t* tex, int tw, int th, uint32_t col,
+             int shade, int alpha, bool writeDepth, bool flipV, float outset,
+             Mc3dOverlayEnv& e) {
+    const float sx = b[3] - b[0], sy = b[4] - b[1], sz = b[5] - b[2];
+    Vt cv[4];
+    float cx = 0, cy = 0, cz = 0;
+    float n[3] = {N[fi][0], N[fi][1], N[fi][2]};
+    if (tr.pivot && tr.angle != 0) {
+        const float ca = cosf(tr.angle), sa = sinf(tr.angle);
+        const float ny = n[1], nz = n[2];
+        n[1] = ny * ca - nz * sa; n[2] = ny * sa + nz * ca;
+    }
+    const float nx = n[0] * tr.cy + n[2] * tr.sy;
+    const float nz = -n[0] * tr.sy + n[2] * tr.cy;
+    for (int k = 0; k < 4; k++) {
+        float p[3] = {
+            b[0] + Q[fi][k][0] * sx,
+            b[1] + Q[fi][k][1] * sy,
+            b[2] + Q[fi][k][2] * sz
+        };
+        // UV 与旧 JS 烘焙约定一致：顶/底 u=x,v=z；侧面 v 向下。
+        float u, v;
+        if (fi < 2) { u = Q[fi][k][0] * tw; v = Q[fi][k][2] * th; }
+        else if (fi < 4) { u = Q[fi][k][0] * tw; v = (1.0f - Q[fi][k][1]) * th; }
+        else { u = Q[fi][k][2] * tw; v = (1.0f - Q[fi][k][1]) * th; }
+        if (flipV && fi >= 2) v = th - v;
+        if (tr.pivot && tr.angle != 0) {
+            const float dy = p[1] - tr.pivot[1], dz = p[2] - tr.pivot[2];
+            const float ca = cosf(tr.angle), sa = sinf(tr.angle);
+            p[1] = tr.pivot[1] + dy * ca - dz * sa;
+            p[2] = tr.pivot[2] + dy * sa + dz * ca;
+        }
+        const float wx = tr.ox + p[0] * tr.cy + p[2] * tr.sy;
+        const float wy = tr.oy + p[1] + n[1] * outset;
+        const float wz = tr.oz - p[0] * tr.sy + p[2] * tr.cy + nz * outset;
+        cv[k] = cameraPoint(wx + nx * outset, wy, wz, u, v, e);
+        cx += wx + nx * outset; cy += wy; cz += wz;
+    }
+    cx *= 0.25f; cy *= 0.25f; cz *= 0.25f;
+    if (nx * (cx - e.camX) + n[1] * (cy - e.camY) + nz * (cz - e.camZ) >= 0) return;
+    rasterFace(cv, tex, tw, th, col, shade, alpha, writeDepth, e);
+}
+
+void rect(Mc3dOverlayEnv& e, float x, float y, float w, float h, uint32_t rgb, int alpha = 255) {
+    const float sx = (float)e.w / e.outW, sy = (float)e.h / e.outH;
+    int x0 = (int)floorf(x * sx), x1 = (int)ceilf((x + w) * sx);
+    int y0 = (int)floorf(y * sy), y1 = (int)ceilf((y + h) * sy);
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > e.w) x1 = e.w;
+    if (y1 > e.h) y1 = e.h;
+    const int r = (rgb >> 16) & 255, g = (rgb >> 8) & 255, b = rgb & 255;
+    for (int yy = y0; yy < y1; yy++) for (int xx = x0; xx < x1; xx++) {
+        uint32_t& d = e.color[(size_t)yy * e.w + xx];
+        if (alpha >= 255) d = 0xff000000u | rgb;
+        else d = 0xff000000u |
+            (((uint32_t)r * alpha + ((d >> 16) & 255) * (255 - alpha)) / 255 << 16) |
+            (((uint32_t)g * alpha + ((d >> 8) & 255) * (255 - alpha)) / 255 << 8) |
+            (((uint32_t)b * alpha + (d & 255) * (255 - alpha)) / 255);
+    }
+}
+
+std::vector<uint8_t> itemTexture(int id, uint32_t fallback) {
+    std::vector<uint8_t> t(16 * 16 * 4);
+    for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) {
+        uint32_t c = fallback; int a = 255;
+        if (id == 91) {
+            const float dx = (x - 7.5f) / 6.6f, dy = (y - 8.5f) / 5.6f, d = dx * dx + dy * dy;
+            if (d > 1) a = 0;
+            else if (d > 0.74f) c = 0x141414;
+            else if (x + y < 11) c = 0x555555;
+            else c = (x > 8 && y > 8) ? 0x1c1c1c : 0x2b2b2b;
+        } else if (id == 92) {
+            if (x >= 7 && x <= 8 && y <= 3) c = 0x5c4326;
+            else if (x >= 9 && x <= 12 && y >= 1 && y <= 3) c = 0x3f8a2b;
+            else {
+                const float dx = (x - 7.5f) / 6.2f, dy = (y - 9) / 5.6f;
+                if (dx * dx + dy * dy > 1) a = 0;
+                else if (x < 6 && y < 8) c = 0xef6a6a;
+                else c = (x > 9 || y > 11) ? 0xa32020 : 0xd43a3a;
+            }
+        }
+        uint8_t* p = &t[((size_t)y * 16 + x) * 4];
+        p[0] = (c >> 16) & 255; p[1] = (c >> 8) & 255; p[2] = c & 255; p[3] = (uint8_t)a;
+    }
+    return t;
+}
+
+} // namespace mc3d_overlay
+
+void Mc3dBridge::setSkin(JQUTIL_NS::JQFunctionInfo &info) {
+    JSContext* ctx = info.GetContext();
+    info.GetReturnValue().Set(JS_FALSE);
+    if (info.Length() < 1 || !JS_IsObject(info[0])) return;
+    JSValueConst o = info[0];
+    JSValue pal = JS_GetPropertyStr(ctx, o, "PAL");
+    JSValue faces = JS_GetPropertyStr(ctx, o, "F");
+    skinPal_.clear(); skin_.clear();
+    for (uint32_t i = 0; i < 64; i++) {
+        JSValue v = JS_GetPropertyUint32(ctx, pal, i);
+        if (JS_IsUndefined(v)) { JS_FreeValue(ctx, v); break; }
+        const char* s = JS_ToCString(ctx, v);
+        if (s && s[0] == '#' && strlen(s) >= 7) {
+            skinPal_.push_back((uint32_t)strtoul(s + 1, nullptr, 16));
+        } else skinPal_.push_back(0xff00ff);
+        if (s) JS_FreeCString(ctx, s);
+        JS_FreeValue(ctx, v);
+    }
+    static const char* parts[] = {"head","torso","armL","armR","legL","legR"};
+    static const char* roles[] = {"top","bottom","front","back","px","nx"};
+    for (const char* part : parts) for (const char* role : roles) {
+        const std::string key = std::string(part) + "_" + role;
+        JSValue v = JS_GetPropertyStr(ctx, faces, key.c_str());
+        const char* s = JS_ToCString(ctx, v);
+        if (s) {
+            const char* colon = strchr(s, ':');
+            if (colon && colon - s >= 3) {
+                SkinTex t;
+                t.w = atoi(s); t.h = atoi(strchr(s, ',') + 1);
+                const char* d = colon + 1;
+                if (t.w > 0 && t.h > 0 && t.w <= 16 && t.h <= 16 && strlen(d) >= (size_t)t.w * t.h) {
+                    t.px.resize((size_t)t.w * t.h * 4);
+                    for (int i = 0; i < t.w * t.h; i++) {
+                        const unsigned char c = (unsigned char)d[i];
+                        int pi = c <= '9' ? c - '0' : c <= 'Z' ? c - 'A' + 10 : c <= 'z' ? c - 'a' + 36 : c == '@' ? 62 : 63;
+                        const uint32_t rgb = pi >= 0 && pi < (int)skinPal_.size() ? skinPal_[pi] : 0xff00ff;
+                        uint8_t* p = &t.px[(size_t)i * 4];
+                        p[0] = (rgb >> 16) & 255; p[1] = (rgb >> 8) & 255; p[2] = rgb & 255; p[3] = 255;
+                    }
+                    skin_[key] = std::move(t);
+                }
+            }
+            JS_FreeCString(ctx, s);
+        }
+        JS_FreeValue(ctx, v);
+    }
+    JS_FreeValue(ctx, pal); JS_FreeValue(ctx, faces);
+    info.GetReturnValue().Set(skin_.size() == 36 ? JS_TRUE : JS_FALSE);
+}
+
+void Mc3dBridge::setCracks(JQUTIL_NS::JQFunctionInfo &info) {
+    JSContext* ctx = info.GetContext();
+    info.GetReturnValue().Set(JS_FALSE);
+    if (info.Length() < 1 || !JS_IsObject(info[0])) return;
+    cracks_.clear();
+    for (uint32_t stage = 0; stage < 10; stage++) {
+        JSValue v = JS_GetPropertyUint32(ctx, info[0], stage);
+        const char* s = JS_ToCString(ctx, v);
+        if (!s || strlen(s) < 256) {
+            if (s) JS_FreeCString(ctx, s);
+            JS_FreeValue(ctx, v); cracks_.clear(); return;
+        }
+        std::vector<uint8_t> t(16 * 16 * 4, 0);
+        for (int i = 0; i < 256; i++) {
+            int lv = s[i] - '0'; if (lv < 0) lv = 0; if (lv > 9) lv = 9;
+            t[(size_t)i * 4 + 3] = (uint8_t)(lv * 204 / 9); // 0.8 透明度上限
+        }
+        cracks_.push_back(std::move(t));
+        JS_FreeCString(ctx, s); JS_FreeValue(ctx, v);
+    }
+    info.GetReturnValue().Set(JS_TRUE);
+}
+
+void Mc3dBridge::renderOverlay(const float* entities, int np, int nd, int nc,
+                               float uiDig, Mc3dOverlayEnv& env) {
+    using namespace mc3d_overlay;
+    if (np < 0) np = 0;
+    if (np > 64) np = 64;
+    if (nd < 0) nd = 0;
+    if (nd > 128) nd = 128;
+    if (nc < 0) nc = 0;
+    if (nc > 128) nc = 128;
+    if (env.names) for (int i = 0; i < np * 3; i++) env.names[i] = 0;
+    if (!entities) entities = nullptr;
+    const float* players = entities;
+    const float* drops = entities ? entities + np * 5 : nullptr;
+    const float* cracks = entities ? entities + (np + nd) * 5 : nullptr;
+
+    // 1) 裂纹：沿法线外移 3mm 防 z-fight；只测地形深度，不改写深度。
+    if (cracks && cracks_.size() == 10) for (int i = 0; i < nc; i++) {
+        const float* c = cracks + i * 4;
+        if (!std::isfinite(c[0]) || !std::isfinite(c[1]) || !std::isfinite(c[2]) || !std::isfinite(c[3])) continue;
+        const float dx = c[0] + 0.5f - env.camX, dy = c[1] + 0.5f - env.camY, dz = c[2] + 0.5f - env.camZ;
+        if (dx * dx + dy * dy + dz * dz > 48.0f * 48.0f) continue;
+        int stage = (int)floorf(c[3] * 10.0f); if (stage < 0) stage = 0; if (stage > 9) stage = 9;
+        const float b[6] = {c[0],c[1],c[2],c[0]+1,c[1]+1,c[2]+1};
+        Transform tr = {0,0,0,0,1,nullptr,0};
+        for (int fi = 0; fi < 6; fi++) {
+            const std::vector<uint8_t>& t = cracks_[stage];
+            boxFace(b, fi, tr, t.data(), 16, 16, 0, 100, 255, false, true, 0.003f, env);
+        }
+    }
+
+    // 2) 掉落物：方块=0.3 格旋转立方体；物品=带 alpha 的旋转薄片。
+    if (drops) for (int i = 0; i < nd; i++) {
+        const float* d = drops + i * 5;
+        if (!std::isfinite(d[0]) || !std::isfinite(d[1]) || !std::isfinite(d[2]) || !std::isfinite(d[3]) || !std::isfinite(d[4])) continue;
+        const int id = (int)d[4];
+        const float cy = d[1] + sinf(d[3] * 3.0f) * 0.06f + 0.16f;
+        const float dx = d[0] - env.camX, dy = cy - env.camY, dz = d[2] - env.camZ;
+        if (dx * dx + dy * dy + dz * dz > 48.0f * 48.0f) continue;
+        const bool block = id >= 1 && id <= 14;
+        const float S = block ? 0.15f : 0.17f, D = block ? 0.15f : 0.014f;
+        const float b[6] = {-S,-S,-D,S,S,D};
+        const float yw = d[3] * 1.7f;
+        Transform tr = {d[0],cy,d[2],sinf(yw),cosf(yw),nullptr,0};
+        for (int fi = 0; fi < 6; fi++) {
+            if (!block && fi != 2 && fi != 3) continue;
+            const int slot = fi == 0 ? 1 : fi == 1 ? 2 : 0;
+            const uint8_t* tex = nullptr; int tw = 16, th = 16; uint32_t col = 0x888888;
+            if (block) {
+                auto it = tex_.find((uint32_t)(id * 4 + slot));
+                if (it != tex_.end()) { tex = it->second.data(); tw = th = texTs_ > 0 ? texTs_ : 16; }
+                auto ci = col_.find((uint32_t)(id * 4 + slot));
+                if (ci != col_.end()) col = ci->second;
+            } else {
+                auto it = items_.find(id);
+                if (it == items_.end()) it = items_.emplace(id, itemTexture(id, col)).first;
+                tex = it->second.data();
+            }
+            boxFace(b, fi, tr, tex, tw, th, col, DROP_SHADE[fi], 255, true, true, 0, env);
+        }
+    }
+
+    // 3) Steve：6 部件、摆动四肢；z-buffer 同时解决地形遮挡与部件互挡。
+    if (players) for (int i = 0; i < np; i++) {
+        const float* p = players + i * 5;
+        if (!std::isfinite(p[0]) || !std::isfinite(p[1]) || !std::isfinite(p[2]) || !std::isfinite(p[3]) || !std::isfinite(p[4])) continue;
+        const float dx = p[0] - env.camX, dy = p[1] + 1.0f - env.camY, dz = p[2] - env.camZ;
+        if (dx * dx + dy * dy + dz * dz > 96.0f * 96.0f) continue;
+        const float yw = p[3], swing = p[4];
+        Transform tr = {p[0],p[1],p[2],sinf(yw),cosf(yw),nullptr,0};
+        const float legR[6] = {-0.25f,0,-0.125f,0,0.75f,0.125f};
+        const float legL[6] = {0,0,-0.125f,0.25f,0.75f,0.125f};
+        const float torso[6] = {-0.25f,0.75f,-0.125f,0.25f,1.5f,0.125f};
+        const float armR[6] = {-0.5f,0.75f,-0.125f,-0.25f,1.5f,0.125f};
+        const float armL[6] = {0.25f,0.75f,-0.125f,0.5f,1.5f,0.125f};
+        const float head[6] = {-0.25f,1.5f,-0.25f,0.25f,2.0f,0.25f};
+        const float* boxes[6] = {legR,legL,torso,armR,armL,head};
+        const char* names[6] = {"legR","legL","torso","armR","armL","head"};
+        const float pivLegR[3] = {-0.125f,0.75f,0}, pivLegL[3] = {0.125f,0.75f,0};
+        const float pivArmR[3] = {-0.375f,1.45f,0}, pivArmL[3] = {0.375f,1.45f,0};
+        const float* pivots[6] = {pivLegR,pivLegL,nullptr,pivArmR,pivArmL,nullptr};
+        const float angles[6] = {swing,-swing,0,-swing,swing,0};
+        for (int part = 0; part < 6; part++) {
+            tr.pivot = pivots[part]; tr.angle = angles[part];
+            for (int fi = 0; fi < 6; fi++) {
+                const std::string key = std::string(names[part]) + "_" + ROLE[fi];
+                auto it = skin_.find(key);
+                const uint8_t* tex = it != skin_.end() ? it->second.px.data() : nullptr;
+                const int tw = it != skin_.end() ? it->second.w : 1;
+                const int th = it != skin_.end() ? it->second.h : 1;
+                boxFace(boxes[part], fi, tr, tex, tw, th, 0x888888, PLAYER_SHADE[fi], 255, true, false, 0, env);
+            }
+        }
+        // 名牌仍由宿主字体绘制；C 只回传投影位置（full-res），不再让 JS 算投影。
+        if (env.names) {
+            Vt q = cameraPoint(p[0], p[1] + 2.25f, p[2], 0, 0, env);
+            if (q.z > 0.4f) {
+                const float sx = (env.cxh + env.focal * q.x / q.z) * env.outW / env.w;
+                const float sy = (env.cyh - env.focal * q.y / q.z) * env.outH / env.h;
+                if (sx > -100 && sx < env.outW + 100 && sy > -30 && sy < env.outH + 30) {
+                    env.names[i * 3] = sx; env.names[i * 3 + 1] = sy; env.names[i * 3 + 2] = 1;
+                }
+            }
+        }
+    }
+
+    // 4) 准星与挖掘条：同一 C 帧内画，putImageData 后 JS 不再 fillRect。
+    const float W = (float)env.outW, H = (float)env.outH;
+    rect(env, W / 2 - 5, H / 2, 11, 1, 0xffffff, 217);
+    rect(env, W / 2, H / 2 - 5, 1, 11, 0xffffff, 217);
+    if (uiDig > 0) {
+        float p = uiDig; if (p > 1) p = 1;
+        rect(env, W / 2 - 22, H / 2 + 10, 44, 5, 0x000000, 140);
+        rect(env, W / 2 - 20, H / 2 + 11, floorf(40 * p), 3, 0xe8e8e8, 255);
+    }
+}

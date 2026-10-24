@@ -5,6 +5,7 @@
 #include <JQuickContext.h>
 #include <cstdint>
 #include <map>
+#include <string>
 #include <vector>
 
 // ============================================================
@@ -44,8 +45,27 @@
 //                     bright,                    // 全局亮度 0-100（昼夜）
 //                     rd})                       // 视距（方块，缺省 20）
 //       → 返回本帧绘制的面数（调试用）
-//   Mc3d.getVersion() → 1
+//   Mc3d.setSkin(SKIN)                  Steve 皮肤紧凑色板/面数据（一次性）
+//   Mc3d.setCracks(CRACKS)              10 级 16×16 裂纹墨量串（一次性）
+//   renderFrame 附加 entities/namePos/playerCount/dropCount/crackCount/uiDig：
+//       实体浮点流：玩家 x/y/z/yaw/swing ×5，掉落物 x/y/z/t/id ×5，裂纹 x/y/z/p ×4；
+//       坐标与相机同为滑窗局部坐标；uiDig 为挖掘进度千分比 0..1000。
+//       人物、掉落物、裂纹、准星与挖掘条全部在同一 C 帧内光栅化并共用 z-buffer。
+//   Mc3d.getVersion() → 3
 // ============================================================
+
+struct Mc3dOverlayEnv {
+    uint32_t* color;
+    float* depth;
+    float* names;             // 每个玩家 3 浮点：名牌 x/y/visible
+    int w, h;
+    int outW, outH;
+    float camX, camY, camZ;
+    float fx, fy, fz, rx, ry, rz, ux, uy, uz;
+    float focal, cxh, cyh;
+    int bright, fogS, fogE;
+    uint8_t skyR, skyG, skyB;
+};
 
 class Mc3dBridge : public JQUTIL_NS::JQBaseObject {
 public:
@@ -54,6 +74,8 @@ public:
     void setTexture(JQUTIL_NS::JQFunctionInfo &info);
     void setColor(JQUTIL_NS::JQFunctionInfo &info);
     void clearTextures(JQUTIL_NS::JQFunctionInfo &info);
+    void setSkin(JQUTIL_NS::JQFunctionInfo &info);
+    void setCracks(JQUTIL_NS::JQFunctionInfo &info);
     void renderFrame(JQUTIL_NS::JQFunctionInfo &info);
     void markDirty(JQUTIL_NS::JQFunctionInfo &info);
     void getVersion(JQUTIL_NS::JQFunctionInfo &info);
@@ -68,6 +90,15 @@ private:
     std::map<uint32_t, std::vector<uint8_t>> texMip_;
     std::map<uint32_t, uint32_t> col_;              // key=id*4+face → 0xRRGGBB
     int texTs_ = 0;
+
+    struct SkinTex { int w = 0, h = 0; std::vector<uint8_t> px; };
+    std::map<std::string, SkinTex> skin_;
+    std::vector<uint32_t> skinPal_;
+    std::vector<std::vector<uint8_t>> cracks_; // 10 × 16×16 RGBA，黑+逐级 alpha
+    std::map<int, std::vector<uint8_t>> items_; // 91 煤 / 92 苹果等程序化物品纹理
+
+    void renderOverlay(const float* entities, int np, int nd, int nc,
+                       float uiDig, Mc3dOverlayEnv& env);
 
     // 区块面缓存：16×16 全高列。挖/放才失效（markDirty），
     // 每帧限量重建——替代每帧 (2rd+1)³ 全扫，视距才能拉远

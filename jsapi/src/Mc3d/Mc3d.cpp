@@ -176,7 +176,7 @@ void Mc3dBridge::setTexture(JQUTIL_NS::JQFunctionInfo &info) {
                     d[0] = (uint8_t)((s0[0] + s1[0] + s2[0] + s3[0]) >> 2);
                     d[1] = (uint8_t)((s0[1] + s1[1] + s2[1] + s3[1]) >> 2);
                     d[2] = (uint8_t)((s0[2] + s1[2] + s2[2] + s3[2]) >> 2);
-                    d[3] = 255;
+                    d[3] = (uint8_t)((s0[3] + s1[3] + s2[3] + s3[3]) >> 2);
                 }
             }
             texMip_[base * 8 + lvl] = std::move(m);
@@ -208,7 +208,7 @@ void Mc3dBridge::clearTextures(JQUTIL_NS::JQFunctionInfo &info) {
 }
 
 void Mc3dBridge::getVersion(JQUTIL_NS::JQFunctionInfo &info) {
-    info.GetReturnValue().Set(JS_NewInt32(info.GetContext(), 2));
+    info.GetReturnValue().Set(JS_NewInt32(info.GetContext(), 3));
 }
 
 // 区块重建：16×16 全高列，扫一次世界数据收集露出面（邻居=空气）
@@ -276,9 +276,15 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
     if (info.Length() < 1 || !JS_IsObject(info[0])) return;
     JSValueConst o = info[0];
 
-    size_t worldLen = 0, outLen = 0;
+    size_t worldLen = 0, outLen = 0, entityLen = 0, nameLen = 0;
     const uint8_t* world = OptBuf(ctx, o, "world", worldLen);
     uint8_t* out = OptBuf(ctx, o, "out", outLen);
+    const float* entities = reinterpret_cast<const float*>(OptBuf(ctx, o, "entities", entityLen));
+    float* namePos = reinterpret_cast<float*>(OptBuf(ctx, o, "namePos", nameLen));
+    int np = OptInt(ctx, o, "playerCount", 0);
+    int nd = OptInt(ctx, o, "dropCount", 0);
+    int nc = OptInt(ctx, o, "crackCount", 0);
+    const int uiDig = OptInt(ctx, o, "uiDig", 0); // 千分比，避免跨界浮点参数转换
     const int32_t WW = OptInt(ctx, o, "worldW", 0);
     const int32_t WH = OptInt(ctx, o, "worldH", 0);
     const int32_t WD = OptInt(ctx, o, "worldD", 0);
@@ -309,6 +315,11 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
     if (!world || !out || WW <= 0 || WH <= 0 || WD <= 0 || W <= 0 || H <= 0) return;
     if (worldLen < (size_t)WW * WH * WD) return;
     if (outLen < (size_t)W * H * 4) return;
+    if (np < 0 || nd < 0 || nc < 0 || np > 64 || nd > 128 || nc > 128 ||
+        !entities || entityLen < ((size_t)(np + nd) * 5 + (size_t)nc * 4) * sizeof(float)) {
+        np = nd = nc = 0; entities = nullptr;
+    }
+    if (namePos && nameLen < (size_t)np * 3 * sizeof(float)) namePos = nullptr;
 
     // 1) 天空填充 + 深度缓存清空（z-buffer：近=iz 大者赢，排序错误也不会互相覆盖=根治闪烁）
     //    渲染进内部半分辨率缓冲 cbuf，最后统一 2x 放大写 out
@@ -662,6 +673,22 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
     }
     } // pass
 
+    // 5b) 人物/掉落物/裂纹与地形共用同一 z-buffer；准星也在原生帧内完成。
+    //     JS 不再逐面投影、DDA 遮挡或数百次 fillRect。
+    {
+        Mc3dOverlayEnv env;
+        env.color = cbuf.data(); env.depth = zbuf.data(); env.names = namePos;
+        env.w = rw; env.h = rh; env.outW = W; env.outH = H;
+        env.camX = camX; env.camY = camY; env.camZ = camZ;
+        env.fx = fx; env.fy = fy; env.fz = fz;
+        env.rx = rx; env.ry = ry; env.rz = rz;
+        env.ux = ux; env.uy = uy; env.uz = uz;
+        env.focal = focal; env.cxh = cxh; env.cyh = cyh;
+        env.bright = bright; env.fogS = fogS; env.fogE = fogE;
+        env.skyR = skr; env.skyG = skg; env.skyB = skb;
+        renderOverlay(entities, np, nd, nc, uiDig / 1000.0f, env);
+    }
+
     // 6) 内部缓冲 → out：half=2x 放大 + 轮廓 AA。只有掩码像素（面接缝/斜边
     //    台阶）按子像素方位 25% 混向邻面色——斜线得到中间色阶=平滑，直角棱
     //    只软 1/4 子像素，纹理内部零触碰（两次实测教训：邻域平均 FXAA 把
@@ -708,6 +735,8 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
     info.GetReturnValue().Set(JS_NewInt32(ctx, drawn));
 }
 
+#include "Mc3dOverlay.inc"
+
 JSValue Mc3dBridge::CreateClass(JQUTIL_NS::JQModuleEnv* env) {
     JQUTIL_NS::JQFunctionTemplateRef tpl = JQUTIL_NS::JQFunctionTemplate::New(env, "Mc3d");
     tpl->InstanceTemplate()->setObjectCreator([]() {
@@ -716,6 +745,8 @@ JSValue Mc3dBridge::CreateClass(JQUTIL_NS::JQModuleEnv* env) {
     tpl->SetProtoMethod("setTexture", &Mc3dBridge::setTexture);
     tpl->SetProtoMethod("setColor", &Mc3dBridge::setColor);
     tpl->SetProtoMethod("clearTextures", &Mc3dBridge::clearTextures);
+    tpl->SetProtoMethod("setSkin", &Mc3dBridge::setSkin);
+    tpl->SetProtoMethod("setCracks", &Mc3dBridge::setCracks);
     tpl->SetProtoMethod("renderFrame", &Mc3dBridge::renderFrame);
     tpl->SetProtoMethod("markDirty", &Mc3dBridge::markDirty);
     tpl->SetProtoMethod("getVersion", &Mc3dBridge::getVersion);
