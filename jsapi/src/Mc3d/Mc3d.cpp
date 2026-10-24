@@ -218,6 +218,24 @@ void Mc3dBridge::getVersion(JQUTIL_NS::JQFunctionInfo &info) {
     info.GetReturnValue().Set(JS_NewInt32(info.GetContext(), 4));
 }
 
+// 0.5.46 分段耗时探针：返回上一帧 renderFrame 各阶段毫秒数与计数（JS 侧记进 mc3d_stall）
+void Mc3dBridge::stats(JQUTIL_NS::JQFunctionInfo &info) {
+    JSContext* ctx = info.GetContext();
+    JSValue o = JS_NewObject(ctx);
+    JS_SetPropertyStr(ctx, o, "setup", JS_NewInt32(ctx, stSetup_));
+    JS_SetPropertyStr(ctx, o, "build", JS_NewInt32(ctx, stBuild_));
+    JS_SetPropertyStr(ctx, o, "cull", JS_NewInt32(ctx, stCull_));
+    JS_SetPropertyStr(ctx, o, "raster", JS_NewInt32(ctx, stRaster_));
+    JS_SetPropertyStr(ctx, o, "overlay", JS_NewInt32(ctx, stOverlay_));
+    JS_SetPropertyStr(ctx, o, "up", JS_NewInt32(ctx, stUp_));
+    JS_SetPropertyStr(ctx, o, "ft", JS_NewInt64(ctx, stFaceTests_));
+    JS_SetPropertyStr(ctx, o, "cs", JS_NewInt32(ctx, stChunksSeen_));
+    JS_SetPropertyStr(ctx, o, "cb", JS_NewInt32(ctx, stChunksBuilt_));
+    JS_SetPropertyStr(ctx, o, "vis", JS_NewInt32(ctx, stVis_));
+    JS_SetPropertyStr(ctx, o, "wvis", JS_NewInt32(ctx, stWVis_));
+    info.GetReturnValue().Set(o);
+}
+
 // 区块重建：16×16 全高列，扫一次世界数据收集露出面（邻居=空气）
 // 界外语义：水平界外当实心（不画世界边缘裙边），顶上界外当空气（山顶可见），底部当实心
 // key/面坐标一律绝对世界坐标：JS 滑窗搬家不再作废缓存（0.5.32）
@@ -300,6 +318,8 @@ void Mc3dBridge::markDirty(JQUTIL_NS::JQFunctionInfo &info) {
 }
 
 void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
+    // 0.5.46 分段耗时探针：7 个 steady_clock 采样点，帧尾换算成毫秒存成员供 stats() 读
+    const auto _t0 = std::chrono::steady_clock::now();
     JSContext* ctx = info.GetContext();
     if (info.Length() < 1 || !JS_IsObject(info[0])) return;
     JSValueConst o = info[0];
@@ -452,6 +472,9 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
     }
     wx0_ = wx0In; wz0_ = wz0In;
 
+    const auto _t1 = std::chrono::steady_clock::now();
+    stFaceTests_ = 0; stChunksSeen_ = 0; stChunksBuilt_ = 0;
+
     // 重建预算：每帧最多 8 个区块、且最多花 5ms（首个画面远处地形逐帧长出，避免一帧卡死）
     // 绝对坐标缓存：滑窗搬家不再让全窗作废，这里只消化真正变脏/新进窗的区块
     const int CH = 16;
@@ -471,6 +494,7 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
             Chunk& ch = chunks_[key];
             if (!ch.built && buildChunk(world, cx, cz)) {
                 budget--;
+                stChunksBuilt_++;
                 if (std::chrono::duration_cast<std::chrono::milliseconds>(
                         std::chrono::steady_clock::now() - bt0).count() >= 5) break;
             }
@@ -488,6 +512,7 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
     }
 
     // 水平视锥预筛阈值（FOV 95° 半角+边距；近距离直通）
+    const auto _t2 = std::chrono::steady_clock::now();
     const float fLen = sqrtf(fx * fx + fz * fz);
     const float fnx = fx / (fLen > 1e-6f ? fLen : 1.0f), fnz = fz / (fLen > 1e-6f ? fLen : 1.0f);
 
@@ -503,7 +528,9 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
             if (dcx * inv * fnx + dcz * inv * fnz < 0.25f) continue; // 视锥外（cos 门限）
         }
         // 该区块内逐面：背面剔除→变换→近平面裁剪→投影
+        stChunksSeen_++;
         for (size_t fi2 = 0; fi2 < ch.faces.size(); fi2++) {
+            stFaceTests_++;
             const CFace& cf = ch.faces[fi2];
             const int bx = cf.bx, by = cf.by, bz = cf.bz, d = cf.d;
             const uint8_t blk = cf.blk;
@@ -618,6 +645,8 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
     }
 
     // 4) 只对水面远→近排序（alpha 混合、不写深度）；不透明面靠 z-buffer
+    const auto _t3 = std::chrono::steady_clock::now();
+    stVis_ = (int)faces.size(); stWVis_ = (int)wfaces.size();
     std::sort(wfaces.begin(), wfaces.end(),
               [](const Face& a, const Face& b) { return a.depth > b.depth; });
 
@@ -819,6 +848,8 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
     }
     } // pass
 
+    const auto _t4 = std::chrono::steady_clock::now();
+
     // 5b) 人物/掉落物/裂纹与地形共用同一 z-buffer；准星也在原生帧内完成。
     //     JS 不再逐面投影、DDA 遮挡或数百次 fillRect。
     {
@@ -835,6 +866,8 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
         env.bgra = overlayBgra_;
         renderOverlay(entities, np, nd, nc, nm, uiDig / 1000.0f, env);
     }
+
+    const auto _t5 = std::chrono::steady_clock::now();
 
     // 6) 内部缓冲 → out：half=2x 放大 + 轮廓 AA。只有掩码像素（面接缝/斜边
     //    台阶）按子像素方位 25% 混向邻面色——斜线得到中间色阶=平滑，直角棱
@@ -880,6 +913,14 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
     }
 
     info.GetReturnValue().Set(JS_NewInt32(ctx, drawn));
+
+    const auto _t6 = std::chrono::steady_clock::now();
+    const auto _ms = [](std::chrono::steady_clock::time_point a,
+                        std::chrono::steady_clock::time_point b) {
+        return (int)std::chrono::duration_cast<std::chrono::milliseconds>(b - a).count();
+    };
+    stSetup_ = _ms(_t0, _t1); stBuild_ = _ms(_t1, _t2); stCull_ = _ms(_t2, _t3);
+    stRaster_ = _ms(_t3, _t4); stOverlay_ = _ms(_t4, _t5); stUp_ = _ms(_t5, _t6);
 }
 
 #include "Mc3dOverlay.inc"
@@ -898,5 +939,6 @@ JSValue Mc3dBridge::CreateClass(JQUTIL_NS::JQModuleEnv* env) {
     tpl->SetProtoMethod("renderFrame", &Mc3dBridge::renderFrame);
     tpl->SetProtoMethod("markDirty", &Mc3dBridge::markDirty);
     tpl->SetProtoMethod("getVersion", &Mc3dBridge::getVersion);
+    tpl->SetProtoMethod("stats", &Mc3dBridge::stats);   // 0.5.46 分段耗时探针
     return tpl->CallConstructor();
 }

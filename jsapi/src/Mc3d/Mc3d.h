@@ -89,6 +89,7 @@ public:
     void renderFrame(JQUTIL_NS::JQFunctionInfo &info);
     void markDirty(JQUTIL_NS::JQFunctionInfo &info);
     void getVersion(JQUTIL_NS::JQFunctionInfo &info);
+    void stats(JQUTIL_NS::JQFunctionInfo &info);   // 0.5.46：分段耗时探针（setup/build/cull/raster/overlay/up）
 
     static JSValue CreateClass(JQUTIL_NS::JQModuleEnv* env);
     static void ForceReleaseAll() {}
@@ -131,6 +132,15 @@ private:
     int32_t cwW_ = 0, cwH_ = 0, cwD_ = 0;
     int32_t wx0_ = 0, wz0_ = 0;   // 窗口原点（绝对块坐标）——无限世界 JS 侧只送滑窗
     bool buildChunk(const uint8_t* world, int32_t cx, int32_t cz);
+
+    // 0.5.46 分段耗时探针：renderFrame 各阶段毫秒数与计数，stats() 读出给 JS 记日志。
+    // 动机：0.5.42 笔端日志 face=276 时 C 仍 24ms——有面数无关的固定开销，必须分段定位。
+    int stSetup_ = 0, stBuild_ = 0, stCull_ = 0, stRaster_ = 0, stOverlay_ = 0, stUp_ = 0;
+    long stFaceTests_ = 0;   // 本帧逐面剔除遍历次数（cull 阶段）
+    int stChunksSeen_ = 0;   // 本帧进入逐面遍历的区块数
+    int stChunksBuilt_ = 0;  // 本帧 buildChunk 成功的区块数
+    int stVis_ = 0;          // cull 后可见面列表长度（faces）
+    int stWVis_ = 0;         // cull 后水面列表长度（wfaces）
 };
 
 #endif // MC_3D_H
