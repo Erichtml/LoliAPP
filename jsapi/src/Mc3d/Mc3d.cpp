@@ -360,9 +360,14 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
     const float kH = sqrtf(1.0f + tanH * tanH), kV = sqrtf(1.0f + tanV * tanV);
 
     // 3) 收集可见面：区块面缓存（16×16 全高列，挖/放才失效，每帧限量重建）
+    //    水面单独一条：alpha 混合不写深度，必须远→近；不透明面 z-buffer 天然
+    //    无序正确，不再整面排序（省掉每帧数千个 248B 面的排序搬运）。
     static thread_local std::vector<Face> faces;
+    static thread_local std::vector<Face> wfaces;
     faces.clear();
+    wfaces.clear();
     faces.reserve(8192);
+    wfaces.reserve(512);
 
     const int rd = rdIn > 0 && rdIn < 96 ? rdIn : 20;
     int pcx = (int)floorf(camX), pcz = (int)floorf(camZ);
@@ -518,21 +523,32 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
                         const float foot = ((smaxx - sminx) + (smaxy - sminy)) / (2.0f * (float)f.tss);
                         if (foot < 2.0f) f.bil = 1;
                     }
-                    if ((int)faces.size() >= MAX_FACES) continue;
-                    faces.push_back(f);
+                    if (wtr) {
+                        if ((int)wfaces.size() < MAX_FACES) wfaces.push_back(f);
+                    } else {
+                        if ((int)faces.size() >= MAX_FACES) continue;
+                        faces.push_back(f);
+                    }
         }
     }
 
-    // 4) 远→近排序（画家算法）
-    std::sort(faces.begin(), faces.end(),
+    // 4) 只对水面远→近排序（alpha 混合、不写深度）；不透明面靠 z-buffer
+    std::sort(wfaces.begin(), wfaces.end(),
               [](const Face& a, const Face& b) { return a.depth > b.depth; });
 
     // 5) 扫描线填充：两遍——先不透明（写 zbuf），后水面（alpha 混合、只测不写）
     const uint8_t skr = (uint8_t)skyR, skg = (uint8_t)skyG, skb = (uint8_t)skyB;
     int drawn = 0;
+    // 明暗+雾 LUT 缓存：明暗 6 档（FACE_SHADE 的 4 个值 + 兜底）×雾 33 桶。
+    // 旧实现每面重建 3×256 表（2.6k 面 ≈ 2M 次乘除）；现每帧最多建几十张。
+    struct Lut3 { uint8_t r[256], g[256], b[256]; };
+    static thread_local Lut3 lutCache[6][33];
+    static thread_local uint8_t lutBuilt[6][33];
+    memset(lutBuilt, 0, sizeof(lutBuilt));
     for (int pass = 0; pass < 2; pass++) {
-    for (size_t fi = 0; fi < faces.size(); fi++) {
-        const Face& f = faces[fi];
+    const std::vector<Face>& list = pass ? wfaces : faces;
+    for (size_t fi = 0; fi < list.size(); fi++) {
+        const Face& f = list[fi];
         if ((f.water != 0) != (pass != 0)) continue;
         // y 范围
         float fymin = f.vt[0].sy, fymax = f.vt[0].sy;
@@ -556,19 +572,34 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
         const int invFog = 256 - fog;
         const uint8_t cr = (f.col >> 16) & 0xff, cg = (f.col >> 8) & 0xff, cb = f.col & 0xff;
         // 明暗+雾 LUT：tex 路径每纹素 3 乘 3 除+雾混合 → 一次查表（纯色路径仍用预合成 pr/pg/pb）
-        uint8_t lutR[256], lutG[256], lutB[256];
+        // 按「明暗档 × 雾桶」缓存：同一帧里同档面共用一张表；雾量化到 8/256
+        // （±1.6% 混雾，暗角/水下都看不出）。旧实现每面重建 768 项 → 每帧约 2M 次
+        // 乘除，是半分辨率填充之外最大的一块稳态开销。
+        const uint8_t* lutR = nullptr;
+        const uint8_t* lutG = nullptr;
+        const uint8_t* lutB = nullptr;
         if (hasTex) {
-            // 一律建表：条件漏建时栈垃圾=逐帧随机明暗闪烁
-            for (int c = 0; c < 256; c++) {
-                int t = c * shadeB / 100;
-                if (fog) {
-                    lutR[c] = (uint8_t)((t * invFog + skr * fog) >> 8);
-                    lutG[c] = (uint8_t)((t * invFog + skg * fog) >> 8);
-                    lutB[c] = (uint8_t)((t * invFog + skb * fog) >> 8);
-                } else {
-                    lutR[c] = lutG[c] = lutB[c] = (uint8_t)t;
+            int si = (100 - f.shade) / 10;
+            if (si < 0) si = 0; else if (si > 5) si = 5;
+            int fq = (fog + 4) >> 3;
+            if (fq > 32) fq = 32;
+            Lut3& L = lutCache[si][fq];
+            if (!lutBuilt[si][fq]) {
+                lutBuilt[si][fq] = 1;
+                const int fogQ = fq << 3;   // 0..256
+                const int invQ = 256 - fogQ;
+                for (int c = 0; c < 256; c++) {
+                    int t = c * shadeB / 100;
+                    if (fogQ) {
+                        L.r[c] = (uint8_t)((t * invQ + skr * fogQ) >> 8);
+                        L.g[c] = (uint8_t)((t * invQ + skg * fogQ) >> 8);
+                        L.b[c] = (uint8_t)((t * invQ + skb * fogQ) >> 8);
+                    } else {
+                        L.r[c] = L.g[c] = L.b[c] = (uint8_t)t;
+                    }
                 }
             }
+            lutR = L.r; lutG = L.g; lutB = L.b;
         }
 
         for (int y = ymin; y <= ymax; y++) {
@@ -627,7 +658,8 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
                 for (int i = 0; i < seg; i++) {
                     // z-buffer：近（iz 大）者赢；水面只测不写（半透明叠画）
                     if (iz > 1e-9f && iz > *zrow) {
-                        if (!f.water) *zrow = iz;
+                        // 深度在 alpha 测试之后再写：树叶等透明纹素不能占深度，
+                        // 否则不透明面不再排序后，透明处会挖出天空洞。
                         if (hasTex) {
                             const int tss = f.tss;
                             int r0, g0, b0;
@@ -657,6 +689,7 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
                                 r0 = src[0]; g0 = src[1]; b0 = src[2];
                                 if (src[3] <= 128) goto nextPix;
                             }
+                            if (!f.water) *zrow = iz;
                             {
                                 const uint32_t sc = 0xff000000u | ((uint32_t)lutB[b0] << 16) |
                                        ((uint32_t)lutG[g0] << 8) | (uint32_t)lutR[r0];
@@ -670,6 +703,7 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
                                 } else *dst = sc;
                             }
                         } else {
+                            if (!f.water) *zrow = iz;
                             if (f.water) {
                                 const uint32_t dc = *dst;
                                 *dst = 0xff000000u |
