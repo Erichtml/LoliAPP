@@ -99,7 +99,7 @@ private:
     std::vector<std::vector<uint8_t>> cracks_; // 10 × 16×16 RGBA，黑+逐级 alpha
     std::map<int, std::vector<uint8_t>> items_; // 91 煤 / 92 苹果等程序化物品纹理
 
-    void renderOverlay(const float* entities, int np, int nd, int nc,
+    void renderOverlay(const float* entities, int np, int nd, int nc, int nm,
                        float uiDig, Mc3dOverlayEnv& env);
 
     // 区块面缓存：16×16 全高列。挖/放才失效（markDirty），

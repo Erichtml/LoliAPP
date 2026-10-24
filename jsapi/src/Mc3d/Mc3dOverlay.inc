@@ -217,6 +217,166 @@ std::vector<uint8_t> itemTexture(int id, uint32_t fallback, bool bgra) {
     return t;
 }
 
+// 生物：纯色方块模型（无贴图，走 col 填充）。type 编号必须与 JS MOB_LIST 顺序一致：
+// 0 猪 1 牛 2 羊 3 鸡 4 僵尸 5 骷髅 6 蜘蛛 7 苦力怕。
+uint32_t mobTint(uint32_t c, float hurt) {
+    if (hurt <= 0.01f) return c;
+    const float k = hurt > 1 ? 1 : hurt;
+    int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+    r = (int)(r + (255 - r) * k);
+    g = (int)(g + (70 - g) * k);
+    b = (int)(b + (70 - b) * k);
+    return ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b;
+}
+
+void mobBox(const float b[6], Transform tr, const float* piv, float ang,
+            uint32_t col, int shade, Mc3dOverlayEnv& e) {
+    tr.pivot = piv; tr.angle = ang;
+    for (int fi = 0; fi < 6; fi++) boxFace(b, fi, tr, nullptr, 1, 1, col, shade, 255, true, false, 0, e);
+}
+
+// 四足：body/head + 4 条腿（前后反相摆动）
+void quadruped(const Transform& tr, float swing, const float body[6], uint32_t bodyCol,
+               const float head[6], uint32_t headCol, const float legs[4][6],
+               uint32_t legCol, int shade, Mc3dOverlayEnv& e) {
+    mobBox(body, tr, nullptr, 0, bodyCol, shade, e);
+    mobBox(head, tr, nullptr, 0, headCol, shade, e);
+    for (int i = 0; i < 4; i++) {
+        float piv[3] = {(legs[i][0] + legs[i][3]) * 0.5f, legs[i][4], (legs[i][2] + legs[i][5]) * 0.5f};
+        const float a = (i < 2 ? swing : -swing) * 0.7f;
+        mobBox(legs[i], tr, piv, a, legCol, shade, e);
+    }
+}
+
+void humanoid(const Transform& tr, float swing, uint32_t skinCol, uint32_t shirtCol,
+              uint32_t pantsCol, int shade, Mc3dOverlayEnv& e) {
+    const float legR[6] = {-0.24f, 0.0f, -0.12f, -0.02f, 0.75f, 0.12f};
+    const float legL[6] = {0.02f, 0.0f, -0.12f, 0.24f, 0.75f, 0.12f};
+    const float torso[6] = {-0.25f, 0.75f, -0.13f, 0.25f, 1.45f, 0.13f};
+    const float armR[6] = {-0.48f, 0.82f, -0.11f, -0.25f, 1.42f, 0.13f};
+    const float armL[6] = {0.25f, 0.82f, -0.11f, 0.48f, 1.42f, 0.13f};
+    const float head[6] = {-0.25f, 1.45f, -0.25f, 0.25f, 1.95f, 0.25f};
+    const float pivLegR[3] = {-0.13f, 0.75f, 0}, pivLegL[3] = {0.13f, 0.75f, 0};
+    const float pivArmR[3] = {-0.36f, 1.40f, 0}, pivArmL[3] = {0.36f, 1.40f, 0};
+    mobBox(legR, tr, pivLegR, swing * 0.7f, pantsCol, shade, e);
+    mobBox(legL, tr, pivLegL, -swing * 0.7f, pantsCol, shade, e);
+    mobBox(torso, tr, nullptr, 0, shirtCol, shade, e);
+    mobBox(armR, tr, pivArmR, -swing * 0.5f, skinCol, shade, e);
+    mobBox(armL, tr, pivArmL, swing * 0.5f, skinCol, shade, e);
+    mobBox(head, tr, nullptr, 0, skinCol, shade, e);
+}
+
+void drawMob(int type, const float* m, Mc3dOverlayEnv& e) {
+    const float yw = m[3];
+    Transform tr = {m[0], m[1], m[2], sinf(yw), cosf(yw), nullptr, 0};
+    const float swing = m[5];
+    const float hurt = m[6];
+    const int shade = 100;
+    switch (type) {
+    case 0: { // 猪
+        const float body[6] = {-0.30f, 0.30f, -0.50f, 0.30f, 0.78f, 0.50f};
+        const float head[6] = {-0.26f, 0.34f, 0.46f, 0.26f, 0.82f, 0.88f};
+        const float legs[4][6] = {
+            {-0.24f, 0, -0.42f, -0.08f, 0.30f, -0.26f},
+            {0.08f, 0, -0.42f, 0.24f, 0.30f, -0.26f},
+            {-0.24f, 0, 0.26f, -0.08f, 0.30f, 0.42f},
+            {0.08f, 0, 0.26f, 0.24f, 0.30f, 0.42f}};
+        quadruped(tr, swing, body, mobTint(0xe0a0a0, hurt), head, mobTint(0xe0a0a0, hurt), legs, mobTint(0xd08c8c, hurt), shade, e);
+        const float snout[6] = {-0.13f, 0.40f, 0.86f, 0.13f, 0.58f, 0.96f};
+        mobBox(snout, tr, nullptr, 0, mobTint(0xd08080, hurt), shade, e);
+        break;
+    }
+    case 1: { // 牛
+        const float body[6] = {-0.34f, 0.45f, -0.60f, 0.34f, 1.05f, 0.60f};
+        const float head[6] = {-0.26f, 0.62f, 0.55f, 0.26f, 1.10f, 0.94f};
+        const float legs[4][6] = {
+            {-0.30f, 0, -0.48f, -0.12f, 0.45f, -0.30f},
+            {0.12f, 0, -0.48f, 0.30f, 0.45f, -0.30f},
+            {-0.30f, 0, 0.30f, -0.12f, 0.45f, 0.48f},
+            {0.12f, 0, 0.30f, 0.30f, 0.45f, 0.48f}};
+        quadruped(tr, swing, body, mobTint(0x5a4030, hurt), head, mobTint(0x45301f, hurt), legs, mobTint(0x3f2d1f, hurt), shade, e);
+        const float h1[6] = {-0.40f, 1.02f, 0.66f, -0.26f, 1.14f, 0.80f};
+        const float h2[6] = {0.26f, 1.02f, 0.66f, 0.40f, 1.14f, 0.80f};
+        mobBox(h1, tr, nullptr, 0, mobTint(0xe8e0c8, hurt), shade, e);
+        mobBox(h2, tr, nullptr, 0, mobTint(0xe8e0c8, hurt), shade, e);
+        break;
+    }
+    case 2: { // 羊
+        const float body[6] = {-0.36f, 0.38f, -0.55f, 0.36f, 1.00f, 0.55f};
+        const float head[6] = {-0.22f, 0.52f, 0.52f, 0.22f, 0.96f, 0.84f};
+        const float legs[4][6] = {
+            {-0.26f, 0, -0.40f, -0.10f, 0.38f, -0.24f},
+            {0.10f, 0, -0.40f, 0.26f, 0.38f, -0.24f},
+            {-0.26f, 0, 0.24f, -0.10f, 0.38f, 0.40f},
+            {0.10f, 0, 0.24f, 0.26f, 0.38f, 0.40f}};
+        quadruped(tr, swing, body, mobTint(0xececea, hurt), head, mobTint(0xd8b8a8, hurt), legs, mobTint(0xc8a898, hurt), shade, e);
+        break;
+    }
+    case 3: { // 鸡
+        const float body[6] = {-0.18f, 0.22f, -0.30f, 0.18f, 0.56f, 0.30f};
+        const float head[6] = {-0.12f, 0.54f, 0.10f, 0.12f, 0.80f, 0.34f};
+        const float legs[4][6] = {
+            {-0.10f, 0, -0.06f, -0.02f, 0.22f, 0.02f},
+            {0.02f, 0, -0.06f, 0.10f, 0.22f, 0.02f},
+            {-0.10f, 0, -0.06f, -0.02f, 0.22f, 0.02f},
+            {0.02f, 0, -0.06f, 0.10f, 0.22f, 0.02f}};
+        quadruped(tr, swing, body, mobTint(0xf2f2ee, hurt), head, mobTint(0xf2f2ee, hurt), legs, mobTint(0xd09020, hurt), shade, e);
+        const float beak[6] = {-0.05f, 0.60f, 0.34f, 0.05f, 0.68f, 0.46f};
+        mobBox(beak, tr, nullptr, 0, mobTint(0xe8b020, hurt), shade, e);
+        const float w1[6] = {-0.22f, 0.30f, -0.20f, -0.17f, 0.52f, 0.20f};
+        const float w2[6] = {0.17f, 0.30f, -0.20f, 0.22f, 0.52f, 0.20f};
+        mobBox(w1, tr, nullptr, 0, mobTint(0xe0e0dc, hurt), shade, e);
+        mobBox(w2, tr, nullptr, 0, mobTint(0xe0e0dc, hurt), shade, e);
+        break;
+    }
+    case 4: // 僵尸
+        humanoid(tr, swing, mobTint(0x4a8a4a, hurt), mobTint(0x2f6f62, hurt), mobTint(0x3a4a7a, hurt), shade, e);
+        break;
+    case 5: // 骷髅
+        humanoid(tr, swing, mobTint(0xd8d8c8, hurt), mobTint(0xc8c8b8, hurt), mobTint(0xb8b8a8, hurt), shade, e);
+        break;
+    case 6: { // 蜘蛛
+        const float body[6] = {-0.38f, 0.20f, -0.45f, 0.38f, 0.70f, 0.25f};
+        const float head[6] = {-0.22f, 0.24f, 0.22f, 0.22f, 0.60f, 0.58f};
+        mobBox(body, tr, nullptr, 0, mobTint(0x2a2a2a, hurt), shade, e);
+        mobBox(head, tr, nullptr, 0, mobTint(0x222222, hurt), shade, e);
+        for (int i = 0; i < 4; i++) {
+            const float z = -0.34f + i * 0.19f;
+            const float a1[6] = {-0.70f, 0.16f, z - 0.04f, -0.34f, 0.30f, z + 0.04f};
+            const float a2[6] = {0.34f, 0.16f, z - 0.04f, 0.70f, 0.30f, z + 0.04f};
+            const float piv1[3] = {-0.36f, 0.24f, z}, piv2[3] = {0.36f, 0.24f, z};
+            const float sw = sinf(m[5] * 2.0f + i) * 0.15f;
+            mobBox(a1, tr, piv1, sw, mobTint(0x1e1e1e, hurt), shade, e);
+            mobBox(a2, tr, piv2, -sw, mobTint(0x1e1e1e, hurt), shade, e);
+        }
+        break;
+    }
+    case 7: { // 苦力怕
+        const float legs[4][6] = {
+            {-0.30f, 0, -0.42f, -0.12f, 0.36f, -0.26f},
+            {0.12f, 0, -0.42f, 0.30f, 0.36f, -0.26f},
+            {-0.30f, 0, 0.26f, -0.12f, 0.36f, 0.42f},
+            {0.12f, 0, 0.26f, 0.30f, 0.36f, 0.42f}};
+        for (int i = 0; i < 4; i++) {
+            float piv[3] = {(legs[i][0] + legs[i][3]) * 0.5f, 0.36f, (legs[i][2] + legs[i][5]) * 0.5f};
+            mobBox(legs[i], tr, piv, (i < 2 ? swing : -swing) * 0.5f, mobTint(0x3a7a2a, hurt), shade, e);
+        }
+        const float body[6] = {-0.28f, 0.36f, -0.18f, 0.28f, 1.30f, 0.18f};
+        const float head[6] = {-0.28f, 1.30f, -0.28f, 0.28f, 1.86f, 0.28f};
+        mobBox(body, tr, nullptr, 0, mobTint(0x4a9a3a, hurt), shade, e);
+        mobBox(head, tr, nullptr, 0, mobTint(0x4a9a3a, hurt), shade, e);
+        const float e1[6] = {-0.19f, 1.56f, 0.28f, -0.06f, 1.68f, 0.30f};
+        const float e2[6] = {0.06f, 1.56f, 0.28f, 0.19f, 1.68f, 0.30f};
+        const float mo[6] = {-0.07f, 1.38f, 0.28f, 0.07f, 1.54f, 0.30f};
+        mobBox(e1, tr, nullptr, 0, 0x101010, shade, e);
+        mobBox(e2, tr, nullptr, 0, 0x101010, shade, e);
+        mobBox(mo, tr, nullptr, 0, 0x101010, shade, e);
+        break;
+    }
+    default: break;
+    }
+}
+
 } // namespace mc3d_overlay
 
 void Mc3dBridge::setSkin(JQUTIL_NS::JQFunctionInfo &info) {
@@ -302,7 +462,7 @@ void Mc3dBridge::setCracks(JQUTIL_NS::JQFunctionInfo &info) {
     info.GetReturnValue().Set(JS_TRUE);
 }
 
-void Mc3dBridge::renderOverlay(const float* entities, int np, int nd, int nc,
+void Mc3dBridge::renderOverlay(const float* entities, int np, int nd, int nc, int nm,
                                float uiDig, Mc3dOverlayEnv& env) {
     using namespace mc3d_overlay;
     if (np < 0) np = 0;
@@ -311,11 +471,14 @@ void Mc3dBridge::renderOverlay(const float* entities, int np, int nd, int nc,
     if (nd > 128) nd = 128;
     if (nc < 0) nc = 0;
     if (nc > 128) nc = 128;
+    if (nm < 0) nm = 0;
+    if (nm > 64) nm = 64;
     if (env.names) for (int i = 0; i < np * 3; i++) env.names[i] = 0;
     if (!entities) entities = nullptr;
     const float* players = entities;
     const float* drops = entities ? entities + np * 5 : nullptr;
     const float* cracks = entities ? entities + (np + nd) * 5 : nullptr;
+    const float* mobs = entities ? entities + (np + nd) * 5 + nc * 4 : nullptr;
 
     // 1) 裂纹：沿法线外移 3mm 防 z-fight；只测地形深度，不改写深度。
     if (cracks && cracks_.size() == 10) for (int i = 0; i < nc; i++) {
@@ -340,7 +503,8 @@ void Mc3dBridge::renderOverlay(const float* entities, int np, int nd, int nc,
         const float cy = d[1] + sinf(d[3] * 3.0f) * 0.06f + 0.16f;
         const float dx = d[0] - env.camX, dy = cy - env.camY, dz = d[2] - env.camZ;
         if (dx * dx + dy * dy + dz * dz > 48.0f * 48.0f) continue;
-        const bool block = id >= 1 && id <= 14;
+        // 方块 id 都在 1..89；物品从 91 起（0.5.23 新增矿物块 18..28 也走立方体）
+        const bool block = id > 0 && id < 90;
         const float S = block ? 0.15f : 0.17f, D = block ? 0.15f : 0.014f;
         const float b[6] = {-S,-S,-D,S,S,D};
         const float yw = d[3] * 1.7f;
@@ -355,9 +519,15 @@ void Mc3dBridge::renderOverlay(const float* entities, int np, int nd, int nc,
                 auto ci = col_.find((uint32_t)(id * 4 + slot));
                 if (ci != col_.end()) col = ci->second;
             } else {
-                auto it = items_.find(id);
-                if (it == items_.end()) it = items_.emplace(id, itemTexture(id, col, overlayBgra_)).first;
-                tex = it->second.data();
+                // 0.5.22：物品掉落物优先用 JS 上传的原版 16×16 物品材质（face=0），
+                // 只有没上传的旧 id（91/92 等）才落到 C 里的程序化纹理。
+                auto ti = tex_.find((uint32_t)(id * 4));
+                if (ti != tex_.end()) { tex = ti->second.data(); tw = th = texTs_ > 0 ? texTs_ : 16; }
+                else {
+                    auto it = items_.find(id);
+                    if (it == items_.end()) it = items_.emplace(id, itemTexture(id, col, overlayBgra_)).first;
+                    tex = it->second.data();
+                }
             }
             boxFace(b, fi, tr, tex, tw, th, col, DROP_SHADE[fi], 255, true, false, 0, env);
         }
@@ -407,6 +577,20 @@ void Mc3dBridge::renderOverlay(const float* entities, int np, int nd, int nc,
                 }
             }
         }
+    }
+
+    // 3.5) 生物：纯色方块模型。实体流顺序在裂纹之后，每只 7 浮点：
+    //      x,y,z,yaw,type,swing,hurt
+    if (mobs) for (int i = 0; i < nm; i++) {
+        const float* m = mobs + i * 7;
+        bool ok = true;
+        for (int k = 0; k < 6; k++) if (!std::isfinite(m[k])) ok = false;
+        if (!ok) continue;
+        const int type = (int)m[4];
+        if (type < 0 || type > 7) continue;
+        const float dx = m[0] - env.camX, dy = m[1] + 0.9f - env.camY, dz = m[2] - env.camZ;
+        if (dx * dx + dy * dy + dz * dz > 64.0f * 64.0f) continue;
+        drawMob(type, m, env);
     }
 
     // 4) 准星与挖掘条：同一 C 帧内画，putImageData 后 JS 不再 fillRect。

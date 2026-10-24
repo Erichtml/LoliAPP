@@ -284,6 +284,7 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
     int np = OptInt(ctx, o, "playerCount", 0);
     int nd = OptInt(ctx, o, "dropCount", 0);
     int nc = OptInt(ctx, o, "crackCount", 0);
+    int nm = OptInt(ctx, o, "mobCount", 0);
     const int uiDig = OptInt(ctx, o, "uiDig", 0); // 千分比，避免跨界浮点参数转换
     const int32_t WW = OptInt(ctx, o, "worldW", 0);
     const int32_t WH = OptInt(ctx, o, "worldH", 0);
@@ -315,9 +316,9 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
     if (!world || !out || WW <= 0 || WH <= 0 || WD <= 0 || W <= 0 || H <= 0) return;
     if (worldLen < (size_t)WW * WH * WD) return;
     if (outLen < (size_t)W * H * 4) return;
-    if (np < 0 || nd < 0 || nc < 0 || np > 64 || nd > 128 || nc > 128 ||
-        !entities || entityLen < ((size_t)(np + nd) * 5 + (size_t)nc * 4) * sizeof(float)) {
-        np = nd = nc = 0; entities = nullptr;
+    if (np < 0 || nd < 0 || nc < 0 || nm < 0 || np > 64 || nd > 128 || nc > 128 || nm > 64 ||
+        !entities || entityLen < ((size_t)(np + nd) * 5 + (size_t)nc * 4 + (size_t)nm * 7) * sizeof(float)) {
+        np = nd = nc = nm = 0; entities = nullptr;
     }
     if (namePos && nameLen < (size_t)np * 3 * sizeof(float)) namePos = nullptr;
 
@@ -703,7 +704,7 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
         env.focal = focal; env.cxh = cxh; env.cyh = cyh;
         env.bright = bright; env.fogS = fogS; env.fogE = fogE;
         env.skyR = skr; env.skyG = skg; env.skyB = skb;
-        renderOverlay(entities, np, nd, nc, uiDig / 1000.0f, env);
+        renderOverlay(entities, np, nd, nc, nm, uiDig / 1000.0f, env);
     }
 
     // 6) 内部缓冲 → out：half=2x 放大 + 轮廓 AA。只有掩码像素（面接缝/斜边
