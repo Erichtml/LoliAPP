@@ -55,6 +55,9 @@
 //   Mc3d.getVersion() → 3
 // ============================================================
 
+// 紧凑色板纹理：皮肤（玩家）与生物材质共用。px 按 overlayBgra_ 的字节序存。
+struct Mc3dSkinTex { int w = 0, h = 0; std::vector<uint8_t> px; };
+
 struct Mc3dOverlayEnv {
     uint32_t* color;
     float* depth;
@@ -66,6 +69,7 @@ struct Mc3dOverlayEnv {
     float focal, cxh, cyh;
     int bright, fogS, fogE;
     uint8_t skyR, skyG, skyB;
+    const std::map<std::string, Mc3dSkinTex>* mobSkins = nullptr; // 生物逐面材质
 };
 
 class Mc3dBridge : public JQUTIL_NS::JQBaseObject {
@@ -76,6 +80,7 @@ public:
     void setColor(JQUTIL_NS::JQFunctionInfo &info);
     void clearTextures(JQUTIL_NS::JQFunctionInfo &info);
     void setSkin(JQUTIL_NS::JQFunctionInfo &info);
+    void setMobSkins(JQUTIL_NS::JQFunctionInfo &info);
     void setCracks(JQUTIL_NS::JQFunctionInfo &info);
     void renderFrame(JQUTIL_NS::JQFunctionInfo &info);
     void markDirty(JQUTIL_NS::JQFunctionInfo &info);
@@ -92,9 +97,9 @@ private:
     std::map<uint32_t, uint32_t> col_;              // key=id*4+face → 0xRRGGBB
     int texTs_ = 0;
 
-    struct SkinTex { int w = 0, h = 0; std::vector<uint8_t> px; };
-    std::map<std::string, SkinTex> skin_;
+    std::map<std::string, Mc3dSkinTex> skin_;
     std::vector<uint32_t> skinPal_;
+    std::map<std::string, Mc3dSkinTex> mobSkins_; // 键=<类型>_<部位>_<面>，见 tools/bake_mobskin.py
     bool overlayBgra_ = false; // canvas 原始字节序：皮肤/程序化物品须与 setTexture 同源
     std::vector<std::vector<uint8_t>> cracks_; // 10 × 16×16 RGBA，黑+逐级 alpha
     std::map<int, std::vector<uint8_t>> items_; // 91 煤 / 92 苹果等程序化物品纹理

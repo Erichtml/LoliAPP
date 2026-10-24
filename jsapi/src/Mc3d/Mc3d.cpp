@@ -208,7 +208,7 @@ void Mc3dBridge::clearTextures(JQUTIL_NS::JQFunctionInfo &info) {
 }
 
 void Mc3dBridge::getVersion(JQUTIL_NS::JQFunctionInfo &info) {
-    info.GetReturnValue().Set(JS_NewInt32(info.GetContext(), 3));
+    info.GetReturnValue().Set(JS_NewInt32(info.GetContext(), 4));
 }
 
 // 区块重建：16×16 全高列，扫一次世界数据收集露出面（邻居=空气）
@@ -798,6 +798,7 @@ JSValue Mc3dBridge::CreateClass(JQUTIL_NS::JQModuleEnv* env) {
     tpl->SetProtoMethod("setColor", &Mc3dBridge::setColor);
     tpl->SetProtoMethod("clearTextures", &Mc3dBridge::clearTextures);
     tpl->SetProtoMethod("setSkin", &Mc3dBridge::setSkin);
+    tpl->SetProtoMethod("setMobSkins", &Mc3dBridge::setMobSkins);
     tpl->SetProtoMethod("setCracks", &Mc3dBridge::setCracks);
     tpl->SetProtoMethod("renderFrame", &Mc3dBridge::renderFrame);
     tpl->SetProtoMethod("markDirty", &Mc3dBridge::markDirty);
