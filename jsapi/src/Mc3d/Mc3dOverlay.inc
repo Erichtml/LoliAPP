@@ -33,7 +33,8 @@ const Mc3dSkinTex* mobTex(const Mc3dOverlayEnv& e, int type, const char* part, i
 struct Transform {
     float ox, oy, oz, sy, cy;
     const float* pivot; // nullptr=不摆动
-    float angle;
+    float angle;        // 绕 X（前后摆腿）
+    float roll;         // 绕 Z（左右张开，蜘蛛腿下斜用）
 };
 
 Vt cameraPoint(float wx, float wy, float wz, float u, float v, const Mc3dOverlayEnv& e) {
@@ -144,11 +145,16 @@ void rasterFace(const Vt* input, const uint8_t* tex, int tw, int th,
 void boxFace(const float b[6], int fi, const Transform& tr,
              const uint8_t* tex, int tw, int th, uint32_t col,
              int shade, int alpha, bool writeDepth, bool flipV, float outset,
-             Mc3dOverlayEnv& e, float hurt = 0) {
+             Mc3dOverlayEnv& e, float hurt = 0, bool noCull = false) {
     const float sx = b[3] - b[0], sy = b[4] - b[1], sz = b[5] - b[2];
     Vt cv[4];
     float cx = 0, cy = 0, cz = 0;
     float n[3] = {N[fi][0], N[fi][1], N[fi][2]};
+    if (tr.pivot && tr.roll != 0) {
+        const float cr = cosf(tr.roll), sr = sinf(tr.roll);
+        const float nx0 = n[0], ny0 = n[1];
+        n[0] = nx0 * cr - ny0 * sr; n[1] = nx0 * sr + ny0 * cr;
+    }
     if (tr.pivot && tr.angle != 0) {
         const float ca = cosf(tr.angle), sa = sinf(tr.angle);
         const float ny = n[1], nz = n[2];
@@ -170,6 +176,12 @@ void boxFace(const float b[6], int fi, const Transform& tr,
         else if (fi < 4) { u = Q[fi][k][0] * tw; v = (1.0f - Q[fi][k][1]) * th; }
         else { u = Q[fi][k][2] * tw; v = (1.0f - Q[fi][k][1]) * th; }
         if (flipV && fi >= 2) v = th - v;
+        if (tr.pivot && tr.roll != 0) {
+            const float dx = p[0] - tr.pivot[0], dy = p[1] - tr.pivot[1];
+            const float cr = cosf(tr.roll), sr = sinf(tr.roll);
+            p[0] = tr.pivot[0] + dx * cr - dy * sr;
+            p[1] = tr.pivot[1] + dx * sr + dy * cr;
+        }
         if (tr.pivot && tr.angle != 0) {
             const float dy = p[1] - tr.pivot[1], dz = p[2] - tr.pivot[2];
             const float ca = cosf(tr.angle), sa = sinf(tr.angle);
@@ -183,7 +195,9 @@ void boxFace(const float b[6], int fi, const Transform& tr,
         cx += wx + nx * outset; cy += wy; cz += wz;
     }
     cx *= 0.25f; cy *= 0.25f; cz *= 0.25f;
-    if (nx * (cx - e.camX) + n[1] * (cy - e.camY) + nz * (cz - e.camZ) >= 0) return;
+    // 原版生物用 entityCutoutNoCull（双面）：鸡腿只有 1px 侧面纹理，
+    // 背面被剔掉就整条腿消失，必须允许背面透出（noCull）。
+    if (!noCull && nx * (cx - e.camX) + n[1] * (cy - e.camY) + nz * (cz - e.camZ) >= 0) return;
     rasterFace(cv, tex, tw, th, col, shade, alpha, writeDepth, e, hurt);
 }
 
@@ -249,12 +263,12 @@ uint32_t mobTint(uint32_t c, float hurt) {
 
 void mobBox(const float b[6], Transform tr, const float* piv, float ang,
             int type, const char* part, uint32_t col, int shade, float hurt,
-            Mc3dOverlayEnv& e) {
-    tr.pivot = piv; tr.angle = ang;
+            Mc3dOverlayEnv& e, float roll = 0, bool noCull = false) {
+    tr.pivot = piv; tr.angle = ang; tr.roll = roll;
     for (int fi = 0; fi < 6; fi++) {
         const Mc3dSkinTex* t = mobTex(e, type, part, fi);
         boxFace(b, fi, tr, t ? t->px.data() : nullptr, t ? t->w : 1, t ? t->h : 1,
-                t ? 0 : col, shade, 255, true, false, 0, e, hurt);
+                t ? 0 : col, shade, 255, true, false, 0, e, hurt, noCull);
     }
 }
 
@@ -272,16 +286,21 @@ void quadruped(const Transform& tr, float swing, const float body[6], uint32_t b
     }
 }
 
+// 人型：躯干/头固定原版 8×12×4 / 8×8×8；四肢宽度按生物给（僵尸 4px、骷髅 2px），
+// 腿间可留 gap（骷髅两腿中间空 2px），手臂外沿贴躯干。
 void humanoid(const Transform& tr, float swing, uint32_t skinCol, uint32_t shirtCol,
-              uint32_t pantsCol, int type, int shade, float hurt, Mc3dOverlayEnv& e) {
-    const float legR[6] = {-0.24f, 0.0f, -0.12f, -0.02f, 0.75f, 0.12f};
-    const float legL[6] = {0.02f, 0.0f, -0.12f, 0.24f, 0.75f, 0.12f};
-    const float torso[6] = {-0.25f, 0.75f, -0.13f, 0.25f, 1.45f, 0.13f};
-    const float armR[6] = {-0.48f, 0.82f, -0.11f, -0.25f, 1.42f, 0.13f};
-    const float armL[6] = {0.25f, 0.82f, -0.11f, 0.48f, 1.42f, 0.13f};
-    const float head[6] = {-0.25f, 1.45f, -0.25f, 0.25f, 1.95f, 0.25f};
-    const float pivLegR[3] = {-0.13f, 0.75f, 0}, pivLegL[3] = {0.13f, 0.75f, 0};
-    const float pivArmR[3] = {-0.36f, 1.40f, 0}, pivArmL[3] = {0.36f, 1.40f, 0};
+              uint32_t pantsCol, int type, int shade, float hurt, Mc3dOverlayEnv& e,
+              float armW, float legW, float legGap, float limbD) {
+    const float legR[6] = {-(legGap + legW), 0.0f, -limbD * 0.5f, -legGap, 0.75f, limbD * 0.5f};
+    const float legL[6] = {legGap, 0.0f, -limbD * 0.5f, legGap + legW, 0.75f, limbD * 0.5f};
+    const float torso[6] = {-0.25f, 0.75f, -0.125f, 0.25f, 1.50f, 0.125f};
+    const float armR[6] = {-0.25f - armW, 0.75f, -limbD * 0.5f, -0.25f, 1.50f, limbD * 0.5f};
+    const float armL[6] = {0.25f, 0.75f, -limbD * 0.5f, 0.25f + armW, 1.50f, limbD * 0.5f};
+    const float head[6] = {-0.25f, 1.50f, -0.25f, 0.25f, 2.00f, 0.25f};
+    const float pivLegR[3] = {-(legGap + legW * 0.5f), 0.75f, 0};
+    const float pivLegL[3] = {legGap + legW * 0.5f, 0.75f, 0};
+    const float pivArmR[3] = {-0.25f - armW * 0.5f, 1.375f, 0};
+    const float pivArmL[3] = {0.25f + armW * 0.5f, 1.375f, 0};
     mobBox(legR, tr, pivLegR, swing * 0.7f, type, "leg", pantsCol, shade, hurt, e);
     mobBox(legL, tr, pivLegL, -swing * 0.7f, type, "leg", pantsCol, shade, hurt, e);
     mobBox(torso, tr, nullptr, 0, type, "torso", shirtCol, shade, hurt, e);
@@ -297,96 +316,110 @@ void drawMob(int type, const float* m, Mc3dOverlayEnv& e) {
     const float hurt = m[6];
     const int shade = 100;
     switch (type) {
-    case 0: { // 猪
-        const float body[6] = {-0.30f, 0.30f, -0.50f, 0.30f, 0.78f, 0.50f};
-        const float head[6] = {-0.26f, 0.34f, 0.46f, 0.26f, 0.82f, 0.88f};
+    case 0: { // 猪（原版几何：躯干 10×8×16px，腿 4×6×4，外沿贴躯干 ±5px）
+        const float body[6] = {-0.3125f, 0.375f, -0.50f, 0.3125f, 0.875f, 0.50f};
+        const float head[6] = {-0.25f, 0.50f, 0.375f, 0.25f, 1.00f, 0.875f};
         const float legs[4][6] = {
-            {-0.24f, 0, -0.42f, -0.08f, 0.30f, -0.26f},
-            {0.08f, 0, -0.42f, 0.24f, 0.30f, -0.26f},
-            {-0.24f, 0, 0.26f, -0.08f, 0.30f, 0.42f},
-            {0.08f, 0, 0.26f, 0.24f, 0.30f, 0.42f}};
+            {-0.3125f, 0, -0.5625f, -0.0625f, 0.375f, -0.3125f},
+            {0.0625f, 0, -0.5625f, 0.3125f, 0.375f, -0.3125f},
+            {-0.3125f, 0, 0.1875f, -0.0625f, 0.375f, 0.4375f},
+            {0.0625f, 0, 0.1875f, 0.3125f, 0.375f, 0.4375f}};
         quadruped(tr, swing, body, 0xe0a0a0, head, 0xe0a0a0, legs, 0xd08c8c, 0, shade, hurt, e);
-        const float snout[6] = {-0.13f, 0.40f, 0.86f, 0.13f, 0.58f, 0.96f};
+        const float snout[6] = {-0.125f, 0.5625f, 0.875f, 0.125f, 0.75f, 0.9375f};
         mobBox(snout, tr, nullptr, 0, 0, "snout", 0xd08080, shade, hurt, e);
         break;
     }
-    case 1: { // 牛
-        const float body[6] = {-0.34f, 0.45f, -0.60f, 0.34f, 1.05f, 0.60f};
-        const float head[6] = {-0.26f, 0.62f, 0.55f, 0.26f, 1.10f, 0.94f};
+    case 1: { // 牛（躯干 12×10×18px，腿 4×12×4，外沿贴躯干 ±6px）
+        const float body[6] = {-0.375f, 0.75f, -0.625f, 0.375f, 1.375f, 0.50f};
+        const float head[6] = {-0.25f, 1.00f, 0.50f, 0.25f, 1.50f, 0.875f};
         const float legs[4][6] = {
-            {-0.30f, 0, -0.48f, -0.12f, 0.45f, -0.30f},
-            {0.12f, 0, -0.48f, 0.30f, 0.45f, -0.30f},
-            {-0.30f, 0, 0.30f, -0.12f, 0.45f, 0.48f},
-            {0.12f, 0, 0.30f, 0.30f, 0.45f, 0.48f}};
+            {-0.375f, 0, -0.5625f, -0.125f, 0.75f, -0.3125f},
+            {0.125f, 0, -0.5625f, 0.375f, 0.75f, -0.3125f},
+            {-0.375f, 0, 0.1875f, -0.125f, 0.75f, 0.4375f},
+            {0.125f, 0, 0.1875f, 0.375f, 0.75f, 0.4375f}};
         quadruped(tr, swing, body, 0x5a4030, head, 0x45301f, legs, 0x3f2d1f, 1, shade, hurt, e);
-        const float h1[6] = {-0.40f, 1.02f, 0.66f, -0.26f, 1.14f, 0.80f};
-        const float h2[6] = {0.26f, 1.02f, 0.66f, 0.40f, 1.14f, 0.80f};
+        const float h1[6] = {-0.3125f, 1.375f, 0.6875f, -0.25f, 1.5625f, 0.75f};
+        const float h2[6] = {0.25f, 1.375f, 0.6875f, 0.3125f, 1.5625f, 0.75f};
         mobBox(h1, tr, nullptr, 0, 1, "horn", 0xe8e0c8, shade, hurt, e);
         mobBox(h2, tr, nullptr, 0, 1, "horn", 0xe8e0c8, shade, hurt, e);
         break;
     }
-    case 2: { // 羊
-        const float body[6] = {-0.36f, 0.38f, -0.55f, 0.36f, 1.00f, 0.55f};
-        const float head[6] = {-0.22f, 0.52f, 0.52f, 0.22f, 0.96f, 0.84f};
+    case 2: { // 羊（羊毛躯干 8×16×6px + inflate 1.75，腿 4×12×4）
+        const float body[6] = {-0.359375f, 0.640625f, -0.609375f,
+                               0.359375f, 1.234375f, 0.609375f};
+        const float head[6] = {-0.1875f, 1.00f, 0.375f, 0.1875f, 1.375f, 0.875f};
         const float legs[4][6] = {
-            {-0.26f, 0, -0.40f, -0.10f, 0.38f, -0.24f},
-            {0.10f, 0, -0.40f, 0.26f, 0.38f, -0.24f},
-            {-0.26f, 0, 0.24f, -0.10f, 0.38f, 0.40f},
-            {0.10f, 0, 0.24f, 0.26f, 0.38f, 0.40f}};
+            {-0.3125f, 0, -0.5625f, -0.0625f, 0.75f, -0.3125f},
+            {0.0625f, 0, -0.5625f, 0.3125f, 0.75f, -0.3125f},
+            {-0.3125f, 0, 0.1875f, -0.0625f, 0.75f, 0.4375f},
+            {0.0625f, 0, 0.1875f, 0.3125f, 0.75f, 0.4375f}};
         quadruped(tr, swing, body, 0xececea, head, 0xd8b8a8, legs, 0xc8a898, 2, shade, hurt, e);
         break;
     }
-    case 3: { // 鸡
-        const float body[6] = {-0.18f, 0.22f, -0.30f, 0.18f, 0.56f, 0.30f};
-        const float head[6] = {-0.12f, 0.54f, 0.10f, 0.12f, 0.80f, 0.34f};
-        const float legs[4][6] = {
-            {-0.10f, 0, -0.06f, -0.02f, 0.22f, 0.02f},
-            {0.02f, 0, -0.06f, 0.10f, 0.22f, 0.02f},
-            {-0.10f, 0, -0.06f, -0.02f, 0.22f, 0.02f},
-            {0.02f, 0, -0.06f, 0.10f, 0.22f, 0.02f}};
-        quadruped(tr, swing, body, 0xf2f2ee, head, 0xf2f2ee, legs, 0xd09020, 3, shade, hurt, e);
-        const float beak[6] = {-0.05f, 0.60f, 0.34f, 0.05f, 0.68f, 0.46f};
+    case 3: { // 鸡（躯干旋转后 6×8×6px，腿 3×5×3，两腿并排贴躯干两侧）
+        const float body[6] = {-0.1875f, 0.3125f, -0.25f, 0.1875f, 0.6875f, 0.25f};
+        const float head[6] = {-0.125f, 0.5625f, 0.1875f, 0.125f, 0.9375f, 0.375f};
+        mobBox(body, tr, nullptr, 0, 3, "body", 0xf2f2ee, shade, hurt, e);
+        mobBox(head, tr, nullptr, 0, 3, "head", 0xf2f2ee, shade, hurt, e);
+        const float legs[2][6] = {
+            {-0.1875f, 0, -0.0625f, 0.0f, 0.3125f, 0.125f},
+            {0.0f, 0, -0.0625f, 0.1875f, 0.3125f, 0.125f}};
+        for (int i = 0; i < 2; i++) {
+            const float piv[3] = {i == 0 ? -0.09375f : 0.09375f, 0.3125f, 0.03125f};
+            // 原版鸡腿侧面只有 1px 宽的纹理，其余透明：必须双面渲染，
+            // 否则背面一剔整条腿就看不见了。
+            mobBox(legs[i], tr, piv, (i == 0 ? swing : -swing) * 0.7f, 3, "leg", 0xd09020,
+                   shade, hurt, e, 0, true);
+        }
+        const float beak[6] = {-0.125f, 0.6875f, 0.375f, 0.125f, 0.8125f, 0.50f};
         mobBox(beak, tr, nullptr, 0, 3, "beak", 0xe8b020, shade, hurt, e);
-        const float w1[6] = {-0.22f, 0.30f, -0.20f, -0.17f, 0.52f, 0.20f};
-        const float w2[6] = {0.17f, 0.30f, -0.20f, 0.22f, 0.52f, 0.20f};
+        const float wattle[6] = {-0.0625f, 0.5625f, 0.3125f, 0.0625f, 0.6875f, 0.4375f};
+        mobBox(wattle, tr, nullptr, 0, 3, "wattle", 0xcc2222, shade, hurt, e);
+        const float w1[6] = {-0.25f, 0.4375f, -0.1875f, -0.1875f, 0.6875f, 0.1875f};
+        const float w2[6] = {0.1875f, 0.4375f, -0.1875f, 0.25f, 0.6875f, 0.1875f};
         mobBox(w1, tr, nullptr, 0, 3, "wing", 0xe0e0dc, shade, hurt, e);
         mobBox(w2, tr, nullptr, 0, 3, "wing", 0xe0e0dc, shade, hurt, e);
         break;
     }
-    case 4: // 僵尸
-        humanoid(tr, swing, 0x4a8a4a, 0x2f6f62, 0x3a4a7a, 4, shade, hurt, e);
+    case 4: // 僵尸（四肢 4px 宽）
+        humanoid(tr, swing, 0x4a8a4a, 0x2f6f62, 0x3a4a7a, 4, shade, hurt, e,
+                 0.25f, 0.25f, 0.0f, 0.25f);
         break;
-    case 5: // 骷髅
-        humanoid(tr, swing, 0xd8d8c8, 0xc8c8b8, 0xb8b8a8, 5, shade, hurt, e);
+    case 5: // 骷髅（四肢 2px 宽，两腿中间留 2px）
+        humanoid(tr, swing, 0xd8d8c8, 0xc8c8b8, 0xb8b8a8, 5, shade, hurt, e,
+                 0.125f, 0.125f, 0.0625f, 0.125f);
         break;
-    case 6: { // 蜘蛛
-        const float body[6] = {-0.38f, 0.20f, -0.45f, 0.38f, 0.70f, 0.25f};
-        const float head[6] = {-0.22f, 0.24f, 0.22f, 0.22f, 0.60f, 0.58f};
-        mobBox(body, tr, nullptr, 0, 6, "body", 0x2a2a2a, shade, hurt, e);
+    case 6: { // 蜘蛛（原版：头 8³、腹 10×8×12、腿 16×2×2；腿绕躯干侧向下斜 30°）
+        const float thorax[6] = {-0.1875f, 0.375f, -0.1875f, 0.1875f, 0.75f, 0.1875f};
+        const float head[6] = {-0.25f, 0.3125f, 0.1875f, 0.25f, 0.8125f, 0.6875f};
+        const float abdomen[6] = {-0.3125f, 0.3125f, -0.9375f, 0.3125f, 0.8125f, -0.1875f};
+        mobBox(thorax, tr, nullptr, 0, 6, "thorax", 0x2a2a2a, shade, hurt, e);
         mobBox(head, tr, nullptr, 0, 6, "head", 0x222222, shade, hurt, e);
+        mobBox(abdomen, tr, nullptr, 0, 6, "body", 0x2a2a2a, shade, hurt, e);
+        const float zs[4] = {-0.125f, -0.0625f, 0.0f, 0.0625f};
         for (int i = 0; i < 4; i++) {
-            const float z = -0.34f + i * 0.19f;
-            const float a1[6] = {-0.70f, 0.16f, z - 0.04f, -0.34f, 0.30f, z + 0.04f};
-            const float a2[6] = {0.34f, 0.16f, z - 0.04f, 0.70f, 0.30f, z + 0.04f};
-            const float piv1[3] = {-0.36f, 0.24f, z}, piv2[3] = {0.36f, 0.24f, z};
+            const float z = zs[i];
+            const float l1[6] = {-1.1875f, 0.50f, z - 0.0625f, -0.1875f, 0.625f, z + 0.0625f};
+            const float l2[6] = {0.1875f, 0.50f, z - 0.0625f, 1.1875f, 0.625f, z + 0.0625f};
+            const float piv1[3] = {-0.1875f, 0.5625f, z}, piv2[3] = {0.1875f, 0.5625f, z};
             const float sw = sinf(m[5] * 2.0f + i) * 0.15f;
-            mobBox(a1, tr, piv1, sw, 6, "leg", 0x1e1e1e, shade, hurt, e);
-            mobBox(a2, tr, piv2, -sw, 6, "leg", 0x1e1e1e, shade, hurt, e);
+            mobBox(l1, tr, piv1, sw, 6, "leg", 0x1e1e1e, shade, hurt, e, 0.55f);
+            mobBox(l2, tr, piv2, -sw, 6, "leg", 0x1e1e1e, shade, hurt, e, -0.55f);
         }
         break;
     }
-    case 7: { // 苦力怕
+    case 7: { // 苦力怕（躯干 8×12×4px，腿 4×6×4）
         const float legs[4][6] = {
-            {-0.30f, 0, -0.42f, -0.12f, 0.36f, -0.26f},
-            {0.12f, 0, -0.42f, 0.30f, 0.36f, -0.26f},
-            {-0.30f, 0, 0.26f, -0.12f, 0.36f, 0.42f},
-            {0.12f, 0, 0.26f, 0.30f, 0.36f, 0.42f}};
+            {-0.25f, 0, 0.125f, 0.0f, 0.375f, 0.375f},
+            {0.0f, 0, 0.125f, 0.25f, 0.375f, 0.375f},
+            {-0.25f, 0, -0.375f, 0.0f, 0.375f, -0.125f},
+            {0.0f, 0, -0.375f, 0.25f, 0.375f, -0.125f}};
         for (int i = 0; i < 4; i++) {
-            float piv[3] = {(legs[i][0] + legs[i][3]) * 0.5f, 0.36f, (legs[i][2] + legs[i][5]) * 0.5f};
+            float piv[3] = {(legs[i][0] + legs[i][3]) * 0.5f, 0.375f, (legs[i][2] + legs[i][5]) * 0.5f};
             mobBox(legs[i], tr, piv, ((i == 0 || i == 3) ? swing : -swing) * 0.5f, 7, "leg", 0x3a7a2a, shade, hurt, e);
         }
-        const float body[6] = {-0.28f, 0.36f, -0.18f, 0.28f, 1.30f, 0.18f};
-        const float head[6] = {-0.28f, 1.30f, -0.28f, 0.28f, 1.86f, 0.28f};
+        const float body[6] = {-0.25f, 0.375f, -0.125f, 0.25f, 1.125f, 0.125f};
+        const float head[6] = {-0.25f, 1.125f, -0.25f, 0.25f, 1.625f, 0.25f};
         mobBox(body, tr, nullptr, 0, 7, "body", 0x4a9a3a, shade, hurt, e);
         mobBox(head, tr, nullptr, 0, 7, "head", 0x4a9a3a, shade, hurt, e);
         break;
