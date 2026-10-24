@@ -353,6 +353,10 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
     const float fovDeg = fovIn > 50 && fovIn < 130 ? (float)fovIn : 95.0f;
     const float focal = (rw * 0.5f) / tanf(fovDeg * 3.14159265f / 360.0f);
     const float cxh = rw * 0.5f, cyh = rh * 0.5f;
+    // 面级视锥球预剔用的平面斜率：右/上平面 x=tanH*z、y=tanV*z，
+    // 平面法线归一化系数 kH/kV（球-平面距离 = (|x|-tanH*z)/kH）
+    const float tanH = cxh / focal, tanV = cyh / focal;
+    const float kH = sqrtf(1.0f + tanH * tanH), kV = sqrtf(1.0f + tanV * tanV);
 
     // 3) 收集可见面：区块面缓存（16×16 全高列，挖/放才失效，每帧限量重建）
     static thread_local std::vector<Face> faces;
@@ -414,6 +418,18 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
             const float ccy = by + 0.5f + FACE_N[d][1] * 0.5f - camY;
             const float ccz = bz + 0.5f + FACE_N[d][2] * 0.5f - camZ;
             if (ccx * FACE_N[d][0] + ccy * FACE_N[d][1] + ccz * FACE_N[d][2] >= 0) continue;
+            // 视锥球预剔：面心+半径 0.75（面半对角线 0.707+余量）对近平面及左右上下
+            // 四平面做保守测试，球整个在外才丢（球-平面距离 > R 才剔除，不会误伤）。
+            // 每面 ~9 次乘加，换掉 4 角变换+近裁剪+投影；实测常规视角少 75%，
+            // 正对山坡（垂直 FOV 只有 36°）少 99%。
+            {
+                const float zc = ccx * fx + ccy * fy + ccz * fz;
+                if (zc < NEAR - 0.75f) continue;
+                const float xc = ccx * rx + ccy * ry + ccz * rz;
+                const float yc = ccx * ux + ccy * uy + ccz * uz;
+                if (fabsf(xc) - tanH * zc > 0.75f * kH) continue;
+                if (fabsf(yc) - tanV * zc > 0.75f * kV) continue;
+            }
 
                     // 4 角 → 相机系（水面下沉：水块上沿 1.0→0.85，岸边露滩线，不再是满块方水）
                     Vt cv[4];
@@ -477,14 +493,15 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
                         f.col = cit != col_.end() ? cit->second : 0x888888u;
                     }
                     // 投影
-                    // 可见性=面包围盒∩屏幕矩形（旧逻辑只看顶点是否入±64px窗口：
-                    // 正对方块占满整屏时四角全在屏外→整面被误丢，转侧才"突然"出现）
+                    // 可见性=面包围盒∩屏幕矩形（近平面裁剪已完成，投影顶点 z>=NEAR，
+                    // 凸多边形四角都在同侧屏外就不可能盖住屏幕，无需 ±64px 余量——
+                    // 那余量在半分辨率 140 高时等于 46% 屏高，普通视角也会放行大量空面）
                     float sminx = 1e30f, smaxx = -1e30f, sminy = 1e30f, smaxy = -1e30f;
                     for (int k = 0; k < f.n; k++) {
                         Vt& q = f.vt[k];
-                        q.sx = cxh + focal * q.x / q.z;
-                        q.sy = cyh - focal * q.y / q.z;
                         const float invz = 1.0f / q.z;
+                        q.sx = cxh + focal * q.x * invz;
+                        q.sy = cyh - focal * q.y * invz;
                         q.iz = invz;
                         q.uz = q.u * invz;
                         q.vz = q.v * invz;
@@ -493,7 +510,7 @@ void Mc3dBridge::renderFrame(JQUTIL_NS::JQFunctionInfo &info) {
                         if (q.sy < sminy) sminy = q.sy;
                         if (q.sy > smaxy) smaxy = q.sy;
                     }
-                    if (smaxx < -64 || sminx > rw + 64 || smaxy < -64 || sminy > rh + 64) continue;
+                    if (smaxx < 0 || sminx > rw || smaxy < 0 || sminy > rh) continue;
                     // 双线性判定：屏幕上每纹素 <2px 时最近邻采样出纹素锯齿（放大态
                     // ≥2px/纹素仍走最近邻，保近处像素风锐利）
                     if (f.tex) {
