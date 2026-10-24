@@ -144,7 +144,9 @@ void boxFace(const float b[6], int fi, const Transform& tr,
             b[1] + Q[fi][k][1] * sy,
             b[2] + Q[fi][k][2] * sz
         };
-        // UV 与旧 JS 烘焙约定一致：顶/底 u=x,v=z；侧面 v 向下。
+        // UV 约定：顶/底 u=x,v=z；侧面 v 向下（v=0 顶边、v=th 底边）。
+        // flipV 只作用于侧面，用于把「第 0 行=底部」的烘焙皮肤翻正；
+        // canvas 来源的掉落物/裂纹保持不翻（第 0 行=顶部）。
         float u, v;
         if (fi < 2) { u = Q[fi][k][0] * tw; v = Q[fi][k][2] * th; }
         else if (fi < 4) { u = Q[fi][k][0] * tw; v = (1.0f - Q[fi][k][1]) * th; }
@@ -326,7 +328,7 @@ void Mc3dBridge::renderOverlay(const float* entities, int np, int nd, int nc,
         Transform tr = {0,0,0,0,1,nullptr,0};
         for (int fi = 0; fi < 6; fi++) {
             const std::vector<uint8_t>& t = cracks_[stage];
-            boxFace(b, fi, tr, t.data(), 16, 16, 0, 100, 255, false, true, 0.003f, env);
+            boxFace(b, fi, tr, t.data(), 16, 16, 0, 100, 255, false, false, 0.003f, env);
         }
     }
 
@@ -357,7 +359,7 @@ void Mc3dBridge::renderOverlay(const float* entities, int np, int nd, int nc,
                 if (it == items_.end()) it = items_.emplace(id, itemTexture(id, col, overlayBgra_)).first;
                 tex = it->second.data();
             }
-            boxFace(b, fi, tr, tex, tw, th, col, DROP_SHADE[fi], 255, true, true, 0, env);
+            boxFace(b, fi, tr, tex, tw, th, col, DROP_SHADE[fi], 255, true, false, 0, env);
         }
     }
 
@@ -389,7 +391,9 @@ void Mc3dBridge::renderOverlay(const float* entities, int np, int nd, int nc,
                 const uint8_t* tex = it != skin_.end() ? it->second.px.data() : nullptr;
                 const int tw = it != skin_.end() ? it->second.w : 1;
                 const int th = it != skin_.end() ? it->second.h : 1;
-                boxFace(boxes[part], fi, tr, tex, tw, th, 0x888888, PLAYER_SHADE[fi], 255, true, false, 0, env);
+                // 皮肤由 skin.js 烘焙：第 0 行=部件底部（旧 JS 以 v=0 采底边），
+                // 与 canvas 纹理（第 0 行=顶部）相反，故侧面必须翻 V。
+                boxFace(boxes[part], fi, tr, tex, tw, th, 0x888888, PLAYER_SHADE[fi], 255, true, true, 0, env);
             }
         }
         // 名牌仍由宿主字体绘制；C 只回传投影位置（full-res），不再让 JS 算投影。
