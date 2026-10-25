@@ -908,7 +908,7 @@ export const qqbotMixin = {
       messageStore: {},
       messages: [],
 
-      displayCount: 50,
+      displayCount: 16,
       echoCounter: 0,
       localMessageSeed: 0,
       pendingOutgoingByEcho: {},
@@ -1068,16 +1068,116 @@ export const qqbotMixin = {
     this.flushQQConnectionRecords();
     this.flushChatMessagesSaves();
     this.flushChatListSave();
+    // 页面销毁：停掉存量清扫与统一调度器，别让定时器/ffmpeg 跟着页面泄漏
+    this._stopMediaSweep();
+    this._qqSchedStop();
   },
 
   methods: {
+    // ===== 统一任务调度器（2026-10-25 卡顿修复）=====
+    // 真机取证：宿主（Weex）的事件循环一拍只伺候一个定时器，页面里并存的
+    // setInterval（WS 轮询 / 图片下载 / 缩略图 / 降采样 / 语音状态…）会互相饿死，
+    // 表现为整页僵住、点不动。这里把周期任务全部收进**一条** setTimeout 链：
+    // 同一时刻只有一个宿主定时器，每拍最多执行一个到期任务，其余顺延。
+    _qqSchedEnsure: function () {
+      if (!this._qqSched) this._qqSched = { tasks: {}, timer: null, ticking: false, stopped: false, seq: 0 };
+      return this._qqSched;
+    },
+    _qqSchedHasTasks: function (sched) {
+      for (var k in sched.tasks) {
+        if (Object.prototype.hasOwnProperty.call(sched.tasks, k) && sched.tasks[k]) return true;
+      }
+      return false;
+    },
+    _qqSchedAdd: function (name, intervalMs, fn) {
+      var sched = this._qqSchedEnsure();
+      var interval = Math.max(16, Number(intervalMs) || 100);
+      sched.tasks[name] = {
+        name: name,
+        interval: interval,
+        fn: fn,
+        nextAt: Date.now() + interval
+      };
+      this._qqSchedKick();
+    },
+    _qqSchedRemove: function (name) {
+      var sched = this._qqSched;
+      if (!sched || !sched.tasks[name]) return;
+      delete sched.tasks[name];
+      if (!this._qqSchedHasTasks(sched) && sched.timer) {
+        clearTimeout(sched.timer);
+        sched.timer = null;
+      }
+      this._qqSchedKick();
+    },
+    _qqSchedRemovePrefix: function (prefix) {
+      var sched = this._qqSched;
+      if (!sched || !sched.tasks) return;
+      var pre = String(prefix || '');
+      if (!pre) return;
+      var names = Object.keys(sched.tasks);
+      for (var i = 0; i < names.length; i++) {
+        if (names[i].indexOf(pre) === 0) delete sched.tasks[names[i]];
+      }
+      if (!this._qqSchedHasTasks(sched) && sched.timer) {
+        clearTimeout(sched.timer);
+        sched.timer = null;
+      }
+      this._qqSchedKick();
+    },
+    _qqSchedKick: function () {
+      var self = this;
+      var sched = this._qqSchedEnsure();
+      if (sched.stopped || sched.timer || sched.ticking) return;
+      if (!this._qqSchedHasTasks(sched)) return;
+      sched.timer = setTimeout(function () { self._qqSchedTick(); }, 16);
+    },
+    _qqSchedTick: function () {
+      var self = this;
+      var sched = this._qqSched;
+      if (!sched || sched.stopped) return;
+      sched.timer = null;
+      sched.ticking = true;
+      var now = Date.now();
+      var pick = null;
+      for (var name in sched.tasks) {
+        if (!Object.prototype.hasOwnProperty.call(sched.tasks, name)) continue;
+        var t = sched.tasks[name];
+        if (!t) continue;
+        if (!pick || t.nextAt < pick.nextAt) pick = t;
+      }
+      if (pick && pick.nextAt <= now) {
+        pick.nextAt = now + pick.interval;
+        try { pick.fn(); } catch (e) {}
+      }
+      sched.ticking = false;
+      if (!this._qqSched || this._qqSched.stopped) return;
+      var earliest = 0;
+      for (var k in sched.tasks) {
+        if (!Object.prototype.hasOwnProperty.call(sched.tasks, k)) continue;
+        var task = sched.tasks[k];
+        if (!task) continue;
+        if (!earliest || task.nextAt < earliest) earliest = task.nextAt;
+      }
+      if (!earliest) return;   // 没任务了就停表，别留空转定时器
+      var delay = Math.max(16, earliest - Date.now());
+      sched.timer = setTimeout(function () { self._qqSchedTick(); }, delay);
+    },
+    _qqSchedStop: function () {
+      var sched = this._qqSched;
+      if (!sched) return;
+      sched.stopped = true;
+      if (sched.timer) { clearTimeout(sched.timer); sched.timer = null; }
+      sched.tasks = {};
+    },
+
     loadMoreMessages: function () {
-      // 内存里还有没显示的 → 直接多显示 50 条；
-      // 当前内存已显示完 → 先从归档分页取更早的一页（本地永久保留的历史）
-      if (this.messages && this.messages.length > this.displayCount) { this.displayCount += 50; return; }
+      // 内存里还有没显示的 → 一次多显示 30 条（旧值 50：列表不虚拟化，50 行≈一屏半，
+      // 低配笔上会明显顿一下）；当前内存已显示完 → 先从归档分页取更早的一页。
+      if (this.messages && this.messages.length > this.displayCount) { this.displayCount += 30; return; }
       var chat = this.currentChat;
       if (!chat) return;
-      if (this.loadOlderMessages(chat.type, chat.id) > 0) this.displayCount += 50;
+      if (this.loadOlderMessages(chat.type, chat.id) > 0) this.displayCount += 30;
     },
 
     // 从归档分页加载更早的聊天记录（每次一页，追加到内存列表头部）
@@ -1496,7 +1596,10 @@ export const qqbotMixin = {
       try { meta = readStored(this.$qqDbase, 'ob_msgarc_meta_' + prefix); } catch (e) { meta = null; }
       var sealed = Math.max(0, Number(meta && meta.sealed) || 0);
       var pages = [];
-      var from = Math.max(0, sealed - QQBOT_MSG_ARCHIVE_LOAD_PAGES + 1);
+      // 必须覆盖 qqLoadArchivedMessages 实际会读的页：LOAD_PAGES 个已封页（sealed-1 … sealed-LOAD_PAGES）
+      // 加上开口页 sealed。旧写法少预热一页（LOAD_PAGES=2 时没预热 sealed-2），
+      // 在"同步读只对 hydrate 过的键可见"的宿主上，那一页会被读成空 → 本机历史少一段。
+      var from = Math.max(0, sealed - QQBOT_MSG_ARCHIVE_LOAD_PAGES);
       for (var p = from; p <= sealed; p++) pages.push('ob_msgarc_' + prefix + '_' + p);
       if (pages.length) await this.hydrateStoredKeys(pages);
       return true;
@@ -1774,6 +1877,12 @@ export const qqbotMixin = {
     runStoreProbe: function () {
       var db = this.$qqDbase;
       if (!db || typeof db.write !== 'function' || typeof db.read !== 'function') return;
+      // 2026-10-25：这轮自检每次进页都做一遍（写 4 个探针键 + 40 元素数组 + 一堆同步读），
+      // 结果早就存在 ob_store_probe 里了。已跑过就不再重复，省掉进页时一批同步 IO。
+      try {
+        var prevProbe = db.read('ob_store_probe');
+        if (prevProbe && (typeof prevProbe === 'object' || typeof prevProbe === 'string')) return;
+      } catch (e) {}
       var out = {};
       var describe = function (v) {
         return {
@@ -2065,11 +2174,13 @@ export const qqbotMixin = {
     _resetWsLoop: function (pollMs) {
       if (!this.ws) return;
       var nextMs = pollMs || 80;
-      if (this.wsTimer && this._wsPollMs === nextMs) return;
+      var schedHasWs = !!(this._qqSched && this._qqSched.tasks && this._qqSched.tasks.wsPoll);
+      if (schedHasWs && this._wsPollMs === nextMs) return;
       if (this.wsTimer) { clearInterval(this.wsTimer); this.wsTimer = null; }
       this._wsPollMs = nextMs;
       var self = this;
-      this.wsTimer = setInterval(function () { self.pollWS(); }, nextMs);
+      // 走统一调度器：WS 轮询不再独占一个 setInterval（它与图片下载等任务互抢定时器）
+      this._qqSchedAdd('wsPoll', nextMs, function () { self.pollWS(); });
     },
 
     disconnectWS: function (manual) {
@@ -2080,13 +2191,15 @@ export const qqbotMixin = {
       }
       if (this.wsConnectTimer) { clearTimeout(this.wsConnectTimer); this.wsConnectTimer = null; }
       if (this.wsReconnectTimer) { clearTimeout(this.wsReconnectTimer); this.wsReconnectTimer = null; }
+      // 轮询任务不分前后台模式，一律先摘掉：调度器里的任务不会随 this.ws=null 自动失效
+      if (this.wsTimer) { clearInterval(this.wsTimer); this.wsTimer = null; }
+      this._qqSchedRemove('wsPoll');
+      this._wsPollMs = 0;
       if (this.backgroundMode && this._isDirectConnection !== true) {
         this._notifyBgEngine('disconnect', {});
         return;
       }
-      
-      if (this.wsTimer) { clearInterval(this.wsTimer); this.wsTimer = null; }
-      this._wsPollMs = 0;
+
       this._wsIdleTicks = 0;
       if (this.ws) {
         try { this.ws.close(); } catch (e) {}
@@ -2916,19 +3029,22 @@ export const qqbotMixin = {
       this._histDiag('request', { path: echo, input: params.count });
       var self = this;
       this.histPullNote = '';
-      if (this._histPull.noteTimer) { clearInterval(this._histPull.noteTimer); this._histPull.noteTimer = null; }
+      if (this._histPull.noteTimer) { this._qqSchedRemove('histNote'); this._histPull.noteTimer = null; }
       if (!o.silent) {
         // 真机上大回包要走 WS 桥 + QuickJS 解析，7~10 秒是常态：
         // 给出可见的等待进度，避免用户以为卡死反复重试。
-        this._histPull.noteTimer = setInterval(function () {
+        // 走统一调度器（旧实现是 2s setInterval，和 WS 轮询互抢宿主定时器）。
+        this._histPull.noteTimer = 1;
+        this._qqSchedAdd('histNote', 2000, function () {
           if (self._histPull.gen !== gen || !self.historyPulling) {
-            if (self._histPull.noteTimer) { clearInterval(self._histPull.noteTimer); self._histPull.noteTimer = null; }
+            self._qqSchedRemove('histNote');
+            self._histPull.noteTimer = null;
             self.histPullNote = '';
             return;
           }
           var sec = Math.round((Date.now() - (self._histPull.startedAt || Date.now())) / 1000);
           if (sec >= 8) self.histPullNote = '服务器响应较慢，已等待 ' + sec + ' 秒';
-        }, 2000);
+        });
       }
       if (this._histPull.timer) clearTimeout(this._histPull.timer);
       this._histPull.timer = setTimeout(function () {
@@ -2936,7 +3052,7 @@ export const qqbotMixin = {
         self._histPull.timer = null;
         self._histPull.echo = '';
         self.historyPulling = false;
-        if (self._histPull.noteTimer) { clearInterval(self._histPull.noteTimer); self._histPull.noteTimer = null; }
+        if (self._histPull.noteTimer) { self._qqSchedRemove('histNote'); self._histPull.noteTimer = null; }
         self.histPullNote = '';
         var waited = self._histPull.startedAt ? Math.round((Date.now() - self._histPull.startedAt) / 1000) : 0;
         if (!o.silent) self.histPullStatus = '拉取超时：' + waited + ' 秒没收到服务器回包';
@@ -2965,7 +3081,7 @@ export const qqbotMixin = {
       var target = this._histPull ? this._histPull.target : null;
       this._histPull.gen += 1;
       if (this._histPull.timer) { clearTimeout(this._histPull.timer); this._histPull.timer = null; }
-      if (this._histPull.noteTimer) { clearInterval(this._histPull.noteTimer); this._histPull.noteTimer = null; }
+      if (this._histPull.noteTimer) { this._qqSchedRemove('histNote'); this._histPull.noteTimer = null; }
       this._histPull.echo = '';
       this._histPull.startedAt = 0;
       this.historyPulling = false;
@@ -2991,7 +3107,7 @@ export const qqbotMixin = {
       if (!packet) return;
       if (!this._histPull.echo || String(packet.echo || '') !== String(this._histPull.echo)) return;
       if (this._histPull.timer) { clearTimeout(this._histPull.timer); this._histPull.timer = null; }
-      if (this._histPull.noteTimer) { clearInterval(this._histPull.noteTimer); this._histPull.noteTimer = null; }
+      if (this._histPull.noteTimer) { this._qqSchedRemove('histNote'); this._histPull.noteTimer = null; }
       this.histPullNote = '';
       this._histPull.echo = '';
       this.historyPulling = false;
@@ -3041,7 +3157,8 @@ export const qqbotMixin = {
       var viewing = !!(this.currentChat && key && this.currentChat.type + '_' + this.currentChat.id === key);
       if (viewing) {
         this.historyNoMore = !!this._histExhausted[key];
-        if (target && target.mode === 'older' && added > 0) this.displayCount += 50;
+        // 一次只补实际新增的条数，别跟着旧实现的 +50 把渲染窗口一次撑大
+        if (target && target.mode === 'older' && added > 0) this.displayCount += Math.max(1, added);
         if (target && target.mode === 'backfill' && added > 0) {
           var self = this;
           this._dbgScroll('BF +' + added);
@@ -4088,8 +4205,9 @@ export const qqbotMixin = {
       this.selectedMsg = null;
       this.pendingImages = [];
       this.currentChat = { id: sid, name: chat.name, type: type };
-      // 首屏只渲染 30 条：低配设备上 50 条含头像/富文本的行会明显拖慢"点开即见"。
-      this.displayCount = 30;
+      // 首屏只渲染 16 条：列表不做虚拟化，行数就是卡顿量（旧值 30 在低配笔上仍会顿）。
+      // 往上翻时由 loadMoreMessages 每次 +30 渐进补，体验不丢。
+      this.displayCount = 16;
       this.messages = this.getMessagesArray(type, sid);
       this.hydrateChatMessagesThenReload(type, sid);
       this._syncDiag('open', { ms: Date.now() - openT0, n: this.messages ? this.messages.length : 0 });
@@ -4446,7 +4564,7 @@ export const qqbotMixin = {
         var local = self.imageLocalPath(message, partIndex, scope);
         if (local) self.removeMediaFile(local);
         self._setImgState('imgLoading', key, true);
-        setTimeout(function () { self._downloadImageToCache(part, message, partIndex, scope); }, 0);
+        setTimeout(function () { self._scheduleImageDownload(part, message, partIndex, scope); }, 0);
       });
     },
 
@@ -4504,17 +4622,19 @@ if (!this.shell || typeof this.shell.exec !== 'function') { finish(); return; }
         this._syncDiag('image_thumb_throw', { reason: String((e && e.message) || e) });
         return;
       }
+      // 缩略图队列本来就是串行的，调度器里用一个固定任务名即可
       var ticks = 0;
-      var timer = setInterval(function () {
+      var stopPoll = function () { self._qqSchedRemove('thumbPoll'); };
+      self._qqSchedAdd('thumbPoll', 250, function () {
         ticks += 1;
-        if (usable(thumbPath)) { clearInterval(timer); done(true); return; }
+        if (usable(thumbPath)) { stopPoll(); done(true); return; }
         if (ticks >= 32) {
-          clearInterval(timer);
+          stopPoll();
           try { self.shell.exec('rm -f ' + quote(tempPath) + ' ' + quote(thumbPath)); } catch (e) {}
           self._syncDiag('image_thumb_failed', {});
           done(false);
         }
-      }, 250);
+      });
     },
 
     displayImageSrc: function (part, message, partIndex, scope) {
@@ -4527,14 +4647,61 @@ if (!this.shell || typeof this.shell.exec !== 'function') { finish(); return; }
         if (!this.imgLocal) this.imgLocal = {};
         if (this.imgLocal[key]) return withRetryToken(part.src, 0);
         this.imgLoading[key] = true;
-        // 同时在下的图太多会拖慢低配设备：超过 3 张时错开一点再开始。
-        // 计数由 _downloadImageToCache 负责 ++/--（旧实现只在排程时 ++、提前返回不 --，
-        // 计数只涨不落，最后每张图都被错开 1.2 秒）。
-        var self = this;
-        var delay = (this._imgFetchActive || 0) > 3 ? 1200 : 0;
-        setTimeout(function () { self._downloadImageToCache(part, message, partIndex, scope); }, delay);
+        // 真正的并发闸门（旧实现只是"超过 3 张延后 1.2 秒"，等于几十张一起下）。
+        // 进队列，最多 2 张同时下载；渲染期只入队不启动，避免阻塞首屏。
+        this._scheduleImageDownload(part, message, partIndex, scope);
       }
       return withRetryToken(part.src, this.imgRetry ? Number(this.imgRetry[key]) || 0 : 0);
+    },
+
+    // 图片下载队列：真正的并发上限 2。一屏几十张图同时 fork 下载会拖死低配设备，
+    // 网络/解码/磁盘三头一起打满，表现就是"进会话整页卡住"。
+    _scheduleImageDownload: function (part, message, partIndex, scope) {
+      var key = this._imgKey(message, partIndex, scope);
+      if (!this._imgDlQueue) this._imgDlQueue = [];
+      if (!this._imgDlQueued) this._imgDlQueued = {};
+      if (!this._imgDlQueued[key]) {
+        this._imgDlQueued[key] = 1;
+        this._imgDlQueue.push({ key: key, part: part, message: message, partIndex: partIndex, scope: scope });
+      }
+      this._pumpImageDownloadsSoon();
+    },
+    _pumpImageDownloadsSoon: function () {
+      var self = this;
+      if (!this._imgDlQueue || !this._imgDlQueue.length) return;
+      if (this._imgDlPumpTimer) return;
+      // 0ms 一跳：让当前渲染先落地，也避免在 render 里同步拉起下载
+      this._imgDlPumpTimer = setTimeout(function () {
+        self._imgDlPumpTimer = null;
+        self._pumpImageDownloads();
+      }, 0);
+    },
+    _pumpImageDownloads: function () {
+      var limit = 2;
+      var started = 0;
+      var queue = this._imgDlQueue || (this._imgDlQueue = []);
+      // 每次最多启动 4 个：缓存命中的任务会同步返回，若不限流，几十张缓存图
+      // 会在一次泵里连着做几十条同步 shell 探测，又把主线程堵住。
+      while ((this._imgFetchActive || 0) < limit && queue.length && started < 4) {
+        var job = queue.shift();
+        if (!job) break;
+        if (this._imgDlQueued) delete this._imgDlQueued[job.key];
+        if (this.imgLocal && this.imgLocal[job.key]) {
+          if (this.imgLoading) this.imgLoading[job.key] = false;
+          continue;
+        }
+        if (this.imgFailed && this.imgFailed[job.key]) {
+          // 失败态由重试按钮驱动；别把 imgLoading 永久钉在 true（否则 retry 后
+          // refreshImageUrl 会以为"还在下载"而拒绝重新入队）。
+          if (this.imgLoading) this.imgLoading[job.key] = false;
+          continue;
+        }
+        started += 1;
+        this._downloadImageToCache(job.part, job.message, job.partIndex, job.scope);
+      }
+      if (queue.length && (this._imgFetchActive || 0) < limit) {
+        this._pumpImageDownloadsSoon();  // 让出主线程，下一轮再启动
+      }
     },
 
     // 把图片下载到设备本地，成功后 imgLocal[key] = 本地路径（响应式，会触发重渲染成 file://）
@@ -4559,6 +4726,7 @@ if (!this.shell || typeof this.shell.exec !== 'function') { finish(); return; }
         released = true;
         if (self.imgLoading) self.imgLoading[key] = false;
         self._imgFetchActive = Math.max(0, (self._imgFetchActive || 1) - 1);
+        self._pumpImageDownloadsSoon();
       };
       this._imgFetchActive = (this._imgFetchActive || 0) + 1;
       if (!src || (this.imgLocal && this.imgLocal[key])) { release(); return; }
@@ -4590,6 +4758,8 @@ if (!this.shell || typeof this.shell.exec !== 'function') { finish(); return; }
       var handle = null;
       try {
         handle = this.Fetch.downloadFile(this.normalizeDownloadUrl(src), savePath, { timeout: 60 });
+        if (!this._imgDlHandles) this._imgDlHandles = {};
+        this._imgDlHandles[key] = handle;   // 切会话/销毁时统一 destroy，别让下载在后台继续
       } catch (e) {
         release();
         // 连下载都发不出去：同样显式判失败，别留一个点不动的空白框
@@ -4598,7 +4768,9 @@ if (!this.shell || typeof this.shell.exec !== 'function') { finish(); return; }
         return;
       }
       var ticks = 0;
-      var timer = setInterval(function () {
+      var pollName = 'imgDl_' + key;
+      var stopPoll = function () { self._qqSchedRemove(pollName); };
+      this._qqSchedAdd(pollName, 250, function () {
         ticks += 1;
         var done = false;
         var failed = false;
@@ -4612,9 +4784,10 @@ if (!this.shell || typeof this.shell.exec !== 'function') { finish(); return; }
           if (!handle) failed = true;
         } catch (e) { failed = true; }
         if (!done && !failed && ticks < 240) return;
-        clearInterval(timer);
+        stopPoll();
         release();
         try { if (handle && typeof handle.destroy === 'function') handle.destroy(); } catch (e) {}
+        if (self._imgDlHandles) delete self._imgDlHandles[key];
         if (done && !failed) {
           // 宿主只认「传输结束」，400 + JSON 错误报文（rkey 过期）也会走到这里，
           // 所以落盘之后必须验货：像图才算缓存成功。
@@ -4660,7 +4833,7 @@ if (!this.shell || typeof this.shell.exec !== 'function') { finish(); return; }
             self._syncDiag('image_cache_failed', { timeout: ticks >= 240 ? 1 : 0, key: String(key).slice(0, 28) });
           }
         }
-      }, 250);
+      });
     },
 
     // 大图降采样：>256KB 的落盘产物用设备自带 ffmpeg 生成「不超过屏宽」的显示副本再渲染，
@@ -4743,23 +4916,27 @@ if (!this.shell || typeof this.shell.exec !== 'function') { finish(); return; }
         }
       }
       // 轮询等临时产物就绪，再原子换入（等待者与发起者走同一条路径）
+      // 走统一调度器；同一路径可能被"渲染被动降采样"和"存量清扫"同时点到，
+      // 两个等待者各用独立任务名，避免后注册的把前一个的完成回调顶掉。
       var ticks = 0;
-      var timer = setInterval(function () {
+      var pollName = 'imgDown_' + (this._qqSchedEnsure().seq += 1);
+      var stopPoll = function () { self._qqSchedRemove(pollName); };
+      this._qqSchedAdd(pollName, 250, function () {
         ticks += 1;
         if (usable(tempPath)) {
-          clearInterval(timer);
+          stopPoll();
           delete busy[path];
           try { self.shell.exec('mv -f ' + quote(tempPath) + ' ' + quote(path)); } catch (e) {}
           finish(usable(path));
           return;
         }
         if (ticks >= 48) {
-          clearInterval(timer);
+          stopPoll();
           delete busy[path];
           try { self.shell.exec('rm -f ' + quote(tempPath)); } catch (e) {}
           finish(false);
         }
-      }, 250);
+      });
     },
 
     // 存量清扫：把缓存里所有「够大且没换过」的图片挨个换成显示副本。
@@ -4770,14 +4947,21 @@ if (!this.shell || typeof this.shell.exec !== 'function') { finish(); return; }
       if (this._mediaSweepRunning || this._mediaSweepStop) return;
       if (!this.shell || typeof this.shell.exec !== 'function') return;
       var now = Date.now();
-      if (this._mediaSweepAt && (now - this._mediaSweepAt) < 300000) return;
-      this._mediaSweepAt = now;
+      // 只挡"刚扫完又立刻扫"；离开页面再回来（onShow）应当能接着扫，所以记 doneAt
+      if (this._mediaSweepDoneAt && (now - this._mediaSweepDoneAt) < 300000) return;
       this._mediaSweepRunning = true;
       var converted = 0;
-      var finish = function () { self._mediaSweepRunning = false; };
+      var finish = function () {
+        self._mediaSweepRunning = false;
+        self._mediaSweepDoneAt = Date.now();
+        if (self._mediaSweepTimer) { clearTimeout(self._mediaSweepTimer); self._mediaSweepTimer = null; }
+      };
       this._syncDiag('media_sweep_start', {});
       var step = function () {
-        if (self._mediaSweepStop || converted >= MEDIA_DOWNSCALE_SWEEP_MAX) { finish(); return; }
+        // 页面已离开（onHide/beforeDestroy）：状态已由 _stopMediaSweep 复位，
+        // 这里直接收手，不要走 finish() 打上 doneAt —— 否则 5 分钟内回到页面就不会再扫。
+        if (self._mediaSweepStop) return;
+        if (converted >= MEDIA_DOWNSCALE_SWEEP_MAX) { finish(); return; }
         var next = self._nextMediaDownscaleCandidate();
         // null = 本轮探测额度用完（列表里前面那些多是已降过的），下一轮接着查；
         // '' = 整张列表走完，确实没有待处理的了 —— 只有这种情况才能收工。
@@ -4789,6 +4973,7 @@ if (!this.shell || typeof this.shell.exec !== 'function') { finish(); return; }
           return;
         }
         self._downscaleMediaFile(next, false, function (ok) {
+          if (self._mediaSweepStop) return;
           if (ok) converted += 1;
           self._syncDiag('media_sweep_item', { name: String(next).split('/').pop(), ok: ok ? 1 : 0 });
           self._mediaSweepTimer = setTimeout(step, 1500);
@@ -4796,48 +4981,76 @@ if (!this.shell || typeof this.shell.exec !== 'function') { finish(); return; }
       };
       // 进聊天页后先让首屏稳定下来再开始扫
       this._mediaSweepTimer = setTimeout(function () {
-        // 先清存量脏缓存（空白框的源头），再开始大图降采样
-        self._cleanMediaJunk(80);
-        step();
+        self._mediaSweepTimer = null;
+        // 先清存量脏缓存（空白框的源头），清完（分批异步）再开始大图降采样
+        self._cleanMediaJunk(80, function () { step(); });
       }, 2500);
+    },
+
+    // 离开页面/销毁时停掉存量清扫：页面没了还在跑 ffmpeg 只会白烧 CPU。
+    _stopMediaSweep: function () {
+      this._mediaSweepStop = true;
+      this._mediaSweepRunning = false;
+      if (this._mediaSweepTimer) { clearTimeout(this._mediaSweepTimer); this._mediaSweepTimer = null; }
+    },
+    _resumeMediaSweep: function () {
+      this._mediaSweepStop = false;
+      this._startMediaDownscaleSweep();
     },
 
     // 存量脏缓存清理：0 字节空文件 / 70 字节的「rkey 过期」报文。
     // 真机取证：360 张缓存里有 106 个这种文件（约 30%），它们让渲染回退到过期直链 ——
     // 宿主对 rkey 直链既不触发 load 也不触发 error，于是就是一片空白框。
-    // 逐个用 mediaFileLooksUsable 精确判定后再删（不靠文件大小一刀切）。
-    _cleanMediaJunk: function (limit) {
+    // 2026-10-25 卡顿修复：旧实现 *同步* 逐个 mediaFileProbe + removeMediaFile，
+    // 80 个文件 = 160 次 shell.exec 全压在 JS 主线程上，进页那一瞬直接僵住。
+    // 现在每批 10 个用一条 shell 命令验货、一条命令批量 rm，批间让出主线程。
+    _cleanMediaJunk: function (limit, done) {
       var self = this;
-      if (!this.shell || typeof this.shell.exec !== 'function') return 0;
+      var cb = typeof done === 'function' ? done : function () {};
+      if (!this.shell || typeof this.shell.exec !== 'function') { cb(0); return; }
       var list = [];
       try {
         list = parseMediaDownscaleCandidates(this.shell.exec(mediaJunkScanCommand(MEDIA_CACHE_DIR)));
       } catch (e) {
         self._syncDiag('media_junk_scan_throw', { reason: String((e && e.message) || e) });
-        return 0;
+        cb(0);
+        return;
       }
       var max = Math.max(1, Number(limit) || 60);
+      var targets = list.slice(0, max);
       var removed = 0;
-      for (var i = 0; i < list.length && removed < max; i += 1) {
-        var probe = this.mediaFileProbe(list[i]);
-        if (!probe) continue; // 没有 shell：不动任何东西
-        // 0 字节也是脏文件（探针把"文件不存在"和"空文件"都报成 0，但候选来自 find，
-        // 列出来的文件当时确实存在；真删多一次 rm -f 也无害）。
-        // 旧实现把 size<=0 直接跳过 → 0 字节空文件永远清不掉（真机验证时被抓出来）。
-        if (Number(probe.size) > 0 && mediaFileLooksUsable(probe.size, probe.head)) continue;
-        this.removeMediaFile(list[i]);
-        removed += 1;
-      }
-      // 环形诊断会被后续事件挤掉，清理结果单独持久化一份，方便真机核对（每会话最多写一次）
-      try {
-        if (this.$qqDbase && typeof this.$qqDbase.write === 'function') {
-          this.$qqDbase.write('ob_media_junk_last', {
-            at: Date.now(), candidates: list.length, removed: removed, limit: max,
-          });
+      var idx = 0;
+      var finish = function () {
+        // 环形诊断会被后续事件挤掉，清理结果单独持久化一份，方便真机核对（每会话最多写一次）
+        try {
+          if (self.$qqDbase && typeof self.$qqDbase.write === 'function') {
+            self.$qqDbase.write('ob_media_junk_last', {
+              at: Date.now(), candidates: list.length, removed: removed, limit: max,
+            });
+          }
+        } catch (e) {}
+        if (removed > 0) self._syncDiag('media_junk_removed', { count: removed });
+        cb(removed);
+      };
+      var step = function () {
+        if (self._mediaSweepStop || idx >= targets.length) { finish(); return; }
+        var batch = targets.slice(idx, idx + 10);
+        idx += batch.length;
+        var probes = self.mediaFilesProbe(batch);
+        var junk = [];
+        for (var i = 0; i < batch.length; i += 1) {
+          var probe = probes[batch[i]];
+          if (!probe) continue; // 探测失败：不动任何东西
+          // 0 字节也是脏文件（探针把"文件不存在"和"空文件"都报成 0，但候选来自 find，
+          // 列出来的文件当时确实存在；真删多一次 rm -f 也无害）。
+          if (Number(probe.size) > 0 && mediaFileLooksUsable(probe.size, probe.head)) continue;
+          junk.push(batch[i]);
         }
-      } catch (e) {}
-      if (removed > 0) this._syncDiag('media_junk_removed', { count: removed });
-      return removed;
+        if (junk.length) { self.removeMediaFiles(junk); removed += junk.length; }
+        // 让出主线程再处理下一批，避免连续 shell 调用把渲染饿死
+        self._mediaSweepTimer = setTimeout(step, 40);
+      };
+      self._mediaSweepTimer = setTimeout(step, 0);
     },
 
     // 取下一个待处理的大图：扫描结果里跳过 .orig 原图、跳过已降过（有 .orig 兄弟）的。
@@ -4855,23 +5068,53 @@ if (!this.shell || typeof this.shell.exec !== 'function') { finish(); return; }
         return '';
       }
       var skip = this._mediaSweepSkip || (this._mediaSweepSkip = {});
-      var probed = 0;
-      for (var i = 0; i < list.length; i += 1) {
-        var path = list[i];
-        if (skip[path]) continue;
-        if (probed >= 15) return null;
-        probed += 1;
-        var probe = this.mediaFileProbe(path);
-        if (!(probe && mediaFileLooksUsable(probe.size, probe.head))) { skip[path] = 1; continue; }
-        var origProbe = this.mediaFileProbe(mediaOriginalSiblingPath(path));
+      // 每轮最多验 15 个候选，但用**两条**批量 shell（显示副本 + .orig 兄弟）取代旧实现
+      // 最多 30 条同步 exec —— 清扫不该和聊天渲染抢主线程。
+      var batch = [];
+      var lastIndex = -1;
+      for (var i = 0; i < list.length && batch.length < 15; i += 1) {
+        if (skip[list[i]]) continue;
+        batch.push(list[i]);
+        lastIndex = i;
+      }
+      if (!batch.length) return '';
+      var hasMore = false;
+      for (var m = lastIndex + 1; m < list.length; m += 1) {
+        if (!skip[list[m]]) { hasMore = true; break; }
+      }
+      var probes = this.mediaFilesProbe(batch);
+      var candidates = [];
+      var missing = 0;
+      for (var j = 0; j < batch.length; j += 1) {
+        var path = batch[j];
+        var probe = probes[path];
+        if (!probe) { missing += 1; continue; }
+        if (!mediaFileLooksUsable(probe.size, probe.head)) { skip[path] = 1; continue; }
+        candidates.push(path);
+      }
+      // 整批都探测不到（shell 异常）：本轮不下结论，交给下一轮；连续 3 轮失败就收工，
+      // 免得 shell 永久坏掉时每 800ms 空转。
+      if (missing === batch.length) {
+        this._mediaProbeMiss = (this._mediaProbeMiss || 0) + 1;
+        if (this._mediaProbeMiss >= 3) { this._mediaProbeMiss = 0; return ''; }
+        return null;
+      }
+      this._mediaProbeMiss = 0;
+      if (!candidates.length) return hasMore ? null : '';
+      var origPaths = [];
+      for (var k = 0; k < candidates.length; k += 1) origPaths.push(mediaOriginalSiblingPath(candidates[k]));
+      var origProbes = this.mediaFilesProbe(origPaths);
+      for (var n = 0; n < candidates.length; n += 1) {
+        var candidate = candidates[n];
+        var origProbe = origProbes[origPaths[n]];
         if (origProbe && mediaFileLooksUsable(origProbe.size, origProbe.head)) {
           // 已经降过了（显示副本本身也可能 >256KB，所以不能只靠 find 的大小过滤）
-          skip[path] = 1;
+          skip[candidate] = 1;
           continue;
         }
-        return path;
+        return candidate;
       }
-      return '';
+      return hasMore ? null : '';
     },
 
     // 读落盘产物的「字节数 + 前 8 字节十六进制」。宿主没有文件读取接口，
@@ -4896,6 +5139,57 @@ if (!this.shell || typeof this.shell.exec !== 'function') { finish(); return; }
           head: String(lines[1] || '').replace(/[^0-9a-fA-F]/g, '').slice(0, 16),
         };
       } catch (e) { return null; }
+    },
+
+    // 批量验货：一条 shell 命令探测多个文件，返回 { [path]: { size, head } }。
+    // 每段固定三行（标记 / 字节数 / 文件头），调用方按批 10~15 个使用，
+    // 避免像旧实现那样每个文件一条同步 exec 卡住 JS 主线程。
+    mediaFilesProbe: function (paths) {
+      var result = {};
+      var list = Array.isArray(paths) ? paths : [];
+      if (!list.length || !this.shell || typeof this.shell.exec !== 'function') return result;
+      var quote = typeof this.quoteShellSingle === 'function'
+        ? this.quoteShellSingle.bind(this)
+        : function (v) { return '"' + String(v).replace(/"/g, '\\"') + '"'; };
+      var cmds = [];
+      for (var i = 0; i < list.length; i += 1) {
+        var q = quote(list[i]);
+        cmds.push('echo __P' + i + '__; stat -c %s ' + q + ' 2>/dev/null || echo 0; '
+          + 'head -c 8 ' + q + " 2>/dev/null | od -An -tx1 | tr -d ' \\n'; echo");
+      }
+      var raw = '';
+      try {
+        var out = this.shell.exec(cmds.join('; '));
+        raw = (out && typeof out === 'object' && typeof out.output === 'string')
+          ? out.output : (typeof out === 'string' ? out : '');
+      } catch (e) { return result; }
+      var lines = String(raw).replace(/\r/g, '').split('\n');
+      for (var j = 0; j < lines.length; j += 1) {
+        var m = /^__P(\d+)__$/.exec(String(lines[j] || '').trim());
+        if (!m) continue;
+        var idx = Number(m[1]);
+        if (!(idx >= 0 && idx < list.length)) continue;
+        var size = parseInt(String(lines[j + 1] || '').trim(), 10);
+        var head = String(lines[j + 2] || '').replace(/[^0-9a-fA-F]/g, '').slice(0, 16);
+        result[list[idx]] = { size: isNaN(size) ? 0 : size, head: head };
+        j += 2;
+      }
+      return result;
+    },
+
+    // 批量删文件：一条 rm -f 解决一批（清理脏缓存时避免逐文件 fork）。
+    removeMediaFiles: function (paths) {
+      var list = Array.isArray(paths) ? paths : [];
+      var valid = [];
+      for (var i = 0; i < list.length; i += 1) { if (list[i]) valid.push(list[i]); }
+      if (!valid.length || !this.shell || typeof this.shell.exec !== 'function') return 0;
+      var quote = typeof this.quoteShellSingle === 'function'
+        ? this.quoteShellSingle.bind(this)
+        : function (v) { return '"' + String(v).replace(/"/g, '\\"') + '"'; };
+      var quoted = [];
+      for (var j = 0; j < valid.length; j += 1) quoted.push(quote(valid[j]));
+      try { this.shell.exec('rm -f ' + quoted.join(' ')); } catch (e) {}
+      return valid.length;
     },
 
     // 删掉判定为非图片的脏缓存，避免下次渲染又把它当本地缓存读出来。
@@ -4966,7 +5260,7 @@ if (!this.shell || typeof this.shell.exec !== 'function') { finish(); return; }
         }
         if (self.imgLoading && !self.imgLoading[key]) {
           self.imgLoading[key] = true;
-          setTimeout(function () { self._downloadImageToCache(part, message, partIndex, scope); }, 0);
+          setTimeout(function () { self._scheduleImageDownload(part, message, partIndex, scope); }, 0);
         }
       });
     },
@@ -5243,8 +5537,30 @@ if (!this.shell || typeof this.shell.exec !== 'function') { finish(); return; }
       this.pendingImages = [];
       this.imgRetry = {};
       this.imgFailed = {};
+      // 清掉"下载中"标记：旧实现离开会话时不清，重进同一个会话时 imgLoading[key] 还是 true，
+      // 渲染会以为"正在下载"而永远不再触发下载，图片就一直是灰框。
+      this.imgLoading = {};
       this.textExpanded = {};
       this.forwardPreviewItems = [];
+      // 停掉本会话的图片下载队列/轮询/句柄：切会话后不该继续在后台下旧会话的图。
+      this._imgDlQueue = [];
+      this._imgDlQueued = {};
+      if (this._imgDlPumpTimer) { clearTimeout(this._imgDlPumpTimer); this._imgDlPumpTimer = null; }
+      this._imgFetchActive = 0;
+      this._qqSchedRemovePrefix('imgDl_');
+      // 降采样（imgDown_*）是全局缓存维护、不属于某个会话：这里不能摘，
+      // 否则清扫正在等的那次降采样永远收不到回调（_mediaSweepRunning 卡死）。
+      this._qqSchedRemove('thumbPoll');
+      this._thumbQueue = [];
+      this._thumbScheduled = {};
+      this._thumbBusy = {};
+      this._thumbPumping = false;
+      var handles = this._imgDlHandles || {};
+      for (var h in handles) {
+        if (handles[h]) { try { handles[h].destroy(); } catch (e) {} }
+        handles[h] = null;
+      }
+      this._imgDlHandles = {};
       var timers = this._imgRetryTimers || {};
       for (var key in timers) { if (timers[key]) { clearTimeout(timers[key]); timers[key] = null; } }
       this._imgRetryTimers = {};

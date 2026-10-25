@@ -11,12 +11,14 @@
 
 const QQBOT_MSG_HOT_SIZE = 200;
 const QQBOT_MSG_ARCHIVE_PAGE = 400;
-const QQBOT_MSG_ARCHIVE_LOAD_PAGES = 2;
+// 2026-10-25 卡顿修复：每页 400 条，进会话一次读 2 页 = 800 条全部进 Vue 深度观察，
+// 低配笔上光建响应式就要几百毫秒。先只读最近 1 页，更早的由「加载更多」按页补。
+const QQBOT_MSG_ARCHIVE_LOAD_PAGES = 1;
 // 单次「进会话」最多一次渲染多少行。2026-09-24 卡顿修复（主人：「消息一多就卡，消息少都不卡」）：
 // 未读多时旧逻辑把渲染窗口直接抬到未读条数（99+ 未读 = 一次渲染上百行含头像/富文本的行），
 // 而列表不做虚拟化，行数就是卡顿量。这里给初次渲染设上限：未读起点落在窗口之前时，
 // 未读分隔线钉在窗口顶部（见 qqbot.js#showUnreadDivider），信息不丢、行数有界。
-const QQBOT_MSG_UNREAD_RENDER_MAX = 80;
+const QQBOT_MSG_UNREAD_RENDER_MAX = 40;
 // 归档去重键只保留最近一段（防止前台 / 后台引擎并发写时重复归档），
 // 不随历史无限增长。
 const QQBOT_MSG_ARCHIVE_KEY_WINDOW = 3000;

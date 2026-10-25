@@ -1141,9 +1141,8 @@ export default {
     self._coverRevealTimer = setTimeout(function () { self.queueCoverReveal(bootT0); }, 3500);
     try { self.modal = weex.requireModule('modal'); } catch (e) {}
     if (!self.modal && typeof modal !== 'undefined') self.modal = modal;
-    self._audioStateTimer = setInterval(function () {
-      self.handleAudioPlaybackTick();
-    }, 200);
+    // 2026-10-25：语音播放状态轮询不再常驻（旧实现进页就起 200ms setInterval，
+    // 不播放也每秒醒 5 次）。改成 playAudioPath 时注册、停止/播完自动注销。
     setTimeout(async function () {
       var M = null;
       try { M = require('bridge'); } catch (e) {}
@@ -1207,10 +1206,13 @@ export default {
   onHide: function () {
     // 诊断是「内存缓冲 + 节流落盘」：离开页面时立刻落盘，保证真机上随时读得到证据。
     if (typeof this.flushQQDiag === 'function') this.flushQQDiag();
+    // 离开页面停掉存量清扫（ffmpeg/批量 shell），回页面再继续
+    if (typeof this._stopMediaSweep === 'function') this._stopMediaSweep();
   },
   onShow: function () {
     // 兜底：回到页面时罩子还在（任何原因卡住）立即拆除，绝不让它拦点击
     if (this.showCover) { this.showCover = false; }
+    if (typeof this._resumeMediaSweep === 'function') this._resumeMediaSweep();
     // 桌面往返（onHide/onShow 保活）后原生层可能重绘丢掉滚动位置：此时没有
     // 任何数据变化、selectChat 不会跑（也无日志），这里对已打开会话补一次回底
     if (this.currentChat && this.messages && this.messages.length > 0) {
@@ -1223,12 +1225,8 @@ export default {
     if (this._ownConnTimer) { clearTimeout(this._ownConnTimer); this._ownConnTimer = null; }
     // 存量大图清扫要停：页面没了还在跑 ffmpeg 会白烧 CPU
     if (this._unreadOverlayTimer) { clearTimeout(this._unreadOverlayTimer); this._unreadOverlayTimer = null; }
-    this._mediaSweepStop = true;
-    if (this._mediaSweepTimer) { clearTimeout(this._mediaSweepTimer); this._mediaSweepTimer = null; }
-    if (this._audioStateTimer) {
-      clearInterval(this._audioStateTimer);
-      this._audioStateTimer = null;
-    }
+    if (typeof this._stopMediaSweep === 'function') this._stopMediaSweep();
+    this.stopAudioPlaybackWatch();
     this.cleanupFileDownload();
     this.cleanupAudioDownload();
     this.stopRecordPlayback();
@@ -1407,14 +1405,31 @@ export default {
       if (this.messageContextMenu.visible) this.closeMessageMenu();
     },
 
+    // 语音播放状态只在这段时间轮询（走统一调度器），不播放时页面上没有这个任务。
+    startAudioPlaybackWatch: function () {
+      var self = this;
+      this._qqSchedAdd('audioState', 250, function () { self.handleAudioPlaybackTick(); });
+    },
+    stopAudioPlaybackWatch: function () {
+      if (this._qqSched) this._qqSchedRemove('audioState');
+      // 兜底：极旧路径可能还留着独立 interval
+      if (this._audioStateTimer) {
+        clearInterval(this._audioStateTimer);
+        this._audioStateTimer = null;
+      }
+    },
     handleAudioPlaybackTick: function () {
-      if (!this.playingRecordKey) return;
+      if (!this.playingRecordKey) { this.stopAudioPlaybackWatch(); return; }
       var video = this.getVideoModule();
-      if (!video || typeof video.isAudioPlaying !== 'function') return;
+      if (!video || typeof video.isAudioPlaying !== 'function') { this.stopAudioPlaybackWatch(); return; }
       try {
-        if (!video.isAudioPlaying()) this.playingRecordKey = '';
+        if (!video.isAudioPlaying()) {
+          this.playingRecordKey = '';
+          this.stopAudioPlaybackWatch();
+        }
       } catch (e) {
         this.playingRecordKey = '';
+        this.stopAudioPlaybackWatch();
       }
     },
     loadPopupNoticeMode: function () {
@@ -2208,6 +2223,7 @@ export default {
     },
     stopSavePoll: function () {
       if (this._savePollTimer) { clearInterval(this._savePollTimer); this._savePollTimer = null; }
+      if (this._qqSched) this._qqSchedRemove('savePoll');
     },
     cleanupSaveHandle: function () {
       if (this._saveHandle) {
@@ -2218,6 +2234,7 @@ export default {
     },
     stopFileDownloadPoll: function () {
       if (this._fileDlPollTimer) { clearInterval(this._fileDlPollTimer); this._fileDlPollTimer = null; }
+      if (this._qqSched) this._qqSchedRemove('fileDl');
     },
     cleanupFileDownload: function () {
       // #region debug-point C:file-download-cleanup
@@ -2298,6 +2315,7 @@ export default {
     },
     stopAudioDownloadPoll: function () {
       if (this._audioDlPollTimer) { clearInterval(this._audioDlPollTimer); this._audioDlPollTimer = null; }
+      if (this._qqSched) this._qqSchedRemove('audioDl');
     },
     cleanupAudioDownload: function () {
       if (this._audioDlHandle) {
@@ -2323,6 +2341,7 @@ export default {
         try { video.stopAudio(); } catch (e) {}
       }
       this.playingRecordKey = '';
+      this.stopAudioPlaybackWatch();
     },
     getRecordPartKey: function (part) {
       if (!part) return '';
@@ -2723,7 +2742,8 @@ export default {
       var self = this;
       self.stopFileDownloadPoll();
       self._fileDlLastUiAt = 0;
-      self._fileDlPollTimer = setInterval(function () {
+      // 统一调度器：文件下载期间也只有一条宿主定时器在跑
+      self._qqSchedAdd('fileDl', 200, function () {
         if (!self._fileDlHandle) {
           self.finishFileDownloadFailure('文件下载失败');
           return;
@@ -2798,7 +2818,7 @@ export default {
           return;
         }
         self.finishFileDownloadSuccess(savePath);
-      }, 200);
+      });
     },
     downloadFilePart: function (part) {
       if (!part || (!part.src && !part.fileId)) {
@@ -2961,11 +2981,12 @@ export default {
       }
       this.playingRecordKey = partKey;
       this.loadingRecordKey = '';
+      this.startAudioPlaybackWatch();
     },
     startAudioDownloadPoll: function (savePath, partKey) {
       var self = this;
       self.stopAudioDownloadPoll();
-      self._audioDlPollTimer = setInterval(function () {
+      self._qqSchedAdd('audioDl', 200, function () {
         if (!self._audioDlHandle) {
           self.cleanupAudioDownload();
           return;
@@ -2994,7 +3015,7 @@ export default {
           return;
         }
         self.playAudioPath(savePath, partKey);
-      }, 200);
+      });
     },
     toggleRecordPartPlayback: function (part) {
       if (!part || !part.src) {
@@ -3086,8 +3107,8 @@ export default {
         return;
       }
 
-      // ★ 修复2：完全参照 Bilibili 的 poll 模式
-      self._savePollTimer = setInterval(function () {
+      // ★ 修复2：完全参照 Bilibili 的 poll 模式（定时器走页面统一调度器）
+      self._qqSchedAdd('savePoll', 200, function () {
         if (!self._saveHandle) {
           self.stopSavePoll();
           self._savingViewerImage = false;
@@ -3125,7 +3146,7 @@ export default {
           self.toast('保存失败');
           self._savingViewerImage = false;
         }
-      }, 200);
+      });
     },
 
     // 相册选图走 LoliAPP 跨应用 API（本应用相册页 v1.21.24 起已删）
@@ -3484,6 +3505,9 @@ export default {
 
       if (this.backgroundMode && !wasBgMode) {
         if (this.wsTimer) { clearInterval(this.wsTimer); this.wsTimer = null; }
+        // 走调度器后 wsTimer 恒为 null，必须显式摘掉轮询任务，否则后台模式下
+        // 还会每 80ms 空跑一次 pollWS。
+        if (this._qqSched) this._qqSchedRemove('wsPoll');
         this._wsPollMs = 0;
         this._wsIdleTicks = 0;
         if (this.ws) {
@@ -3721,6 +3745,7 @@ export default {
 
     // 通用「下载到本地文件」，独立于文件下载的界面状态机
     fetchToFile: function (url, savePath, cb) {
+      var self = this;
       var done = typeof cb === 'function' ? cb : function () {};
       if (!this.Fetch || typeof this.Fetch.downloadFile !== 'function') { done(false, 'no-fetch'); return; }
       this.ensureDir(MEDIA_CACHE_DIR);
@@ -3728,7 +3753,9 @@ export default {
       try { handle = this.Fetch.downloadFile(this.normalizeDownloadUrl(url), savePath, { timeout: 300 }); }
       catch (e) { done(false, String((e && e.message) || e)); return; }
       var ticks = 0;
-      var timer = setInterval(function () {
+      var pollName = 'fetchFile_' + (this._qqSchedEnsure().seq += 1);
+      var stopPoll = function () { self._qqSchedRemove(pollName); };
+      this._qqSchedAdd(pollName, 250, function () {
         ticks += 1;
         var finished = false;
         var failed = false;
@@ -3742,10 +3769,10 @@ export default {
           if (!handle) failed = true;
         } catch (e) { failed = true; }
         if (!finished && !failed && ticks < 1200) return;
-        clearInterval(timer);
+        stopPoll();
         try { if (handle && typeof handle.destroy === 'function') handle.destroy(); } catch (e) {}
         done(finished && !failed, finished ? '' : 'download-failed');
-      }, 250);
+      });
     },
     
     closeImageViewer: function() {
