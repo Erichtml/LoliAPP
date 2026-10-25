@@ -903,7 +903,7 @@ import {
   readStored,
   writeCustomDirect,
 } from '../../res/qq-account.js';
-import { openGallery, openKeyboard } from '../../res/base.js';
+import { openGallery, openKeyboard, registerChunkBridge } from '../../res/base.js';
 import { MEDIA_CACHE_DIR, mediaCacheFileName, videoThumbPathFromOrigin, mediaOriginalSiblingPath, mediaInstanceFileUrl } from '../../res/qq-media.js';
 
 const ALBUM_DIR = '/userdisk/Pictures';
@@ -1147,6 +1147,11 @@ export default {
       var M = null;
       try { M = require('bridge'); } catch (e) {}
       if (!M && typeof bridge !== 'undefined') M = bridge;
+      // 2026-10-25：base.js 是共享 chunk，其内部 require('bridge') 拿不到原生模块
+      // （见 base.js 顶部 2026-10-07 教训）——所以本页裸调 openGallery 时会拿不到
+      // Shell/Fetch，在第 497 行直接 resolve(null)，相册按钮点了毫无反应。
+      // 必须像 chats.vue 一样把页面作用域 bridge 显式注册给共享模块。
+      if (M) { try { registerChunkBridge(M); } catch (eR) {} }
 
       self.initQQBridge(M);
       // 账号流程优先使用 Falcon storage/net；原生 Dbase 可能只是兼容存根。

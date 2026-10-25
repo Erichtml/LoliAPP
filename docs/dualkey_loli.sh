@@ -5,11 +5,22 @@
 #   HOME -> miniapp_cli start 桌面应用 / POWER -> hal-screen switch 息亮屏切换。
 # v2.0.45 新增长按 HOME：curl 18090 /mt 通知桌面页亮简易多任务页。
 # v2.0.47：①长按 1.2s 到点立即亮（按下即起看门狗）；②版本门卫按 /data/loli_dualkey.ver 顶旧版。
+# v2.0.61 相机前台双键拍照：/data/loli_cam_fg=1（相机页 onShow 写、退出清零）时
+# 双键只写 /data/loli_cam_shot 触发文件，由相机页轮询消费走原生拍照；否则照旧全局截图。
 # v2.0.54 双设备兼容：不再写死 event 号——按 KEY_HOME(102)/KEY_POWER(116) capability +
 # 设备名自动探测（x7 event2=gpio-keys 有 102；x7p event3=gpio-keys 有 102、event2=led_control
 # 是扫描压感触头被误 grab 致死；x7p event4=sitronix_ts_spi 也报 KEY_POWER 但排除防死触摸）。
 # 找不到匹配设备时静默退出（不出事），日志落 /data/keylog/loli_dualkey.log。
-VER=54
+# v2.0.73 修复（2026-10-25 真机）：本守护由应用进程 setsid 拉起，会连同宿主已监听
+# 的 fd（桌面页 HttpServer 18090 等）一起继承。宿主重启后老回调消失，守护却仍攥着
+# 监听套接字：新连接只进内核队列无人应答（实测 recv-q 9、桌面 startfail 连续 12 次、
+# 相册/键盘 HTTP 通道全堵）。启动即枚举 /proc/$/fd 关掉全部继承 fd（实测落在 fd 86，固定 3..63 关不到），只留 0/1/2。
+for f in /proc/$/fd/*; do
+  n=${f##*/}
+  case "$n" in ""|0|1|2) continue;; esac
+  eval "exec $n>&-" 2>/dev/null
+done
+VER=56
 VERF=/data/loli_dualkey.ver
 PIDF=/data/loli_dualkey.pid
 if [ -f "$PIDF" ]; then
@@ -117,8 +128,13 @@ while read line; do
     C=1
     if [ "$WP" != 0 ]; then kill -9 "$WP" 2>/dev/null; WP=0; fi
     echo up > "$HOLDF"
-    SHOT=/userdisk/Pictures/shot_$(date +%Y%m%d_%H%M%S)_001.png
-    miniapp_cli capture "$SHOT" >> "$LOG" 2>&1
-    [ -f "$SHOT" ] && curl -s -m 3 "http://127.0.0.1:18090/shot?p=$SHOT" </dev/null >> "$LOG" 2>&1 &
+    # v2.0.61：相机页前台 → 写触发文件由相机页自己拍照；否则全局截图
+    if [ "$(cat /data/loli_cam_fg 2>/dev/null)" = 1 ]; then
+      echo 1 > /data/loli_cam_shot
+    else
+      SHOT=/userdisk/Pictures/shot_$(date +%Y%m%d_%H%M%S)_001.png
+      miniapp_cli capture "$SHOT" >> "$LOG" 2>&1
+      [ -f "$SHOT" ] && curl -s -m 3 "http://127.0.0.1:18090/shot?p=$SHOT" </dev/null >> "$LOG" 2>&1 &
+    fi
   fi
 done < "$FIFO"
