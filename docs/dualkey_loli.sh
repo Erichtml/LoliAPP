@@ -14,13 +14,17 @@
 # v2.0.73 修复（2026-10-25 真机）：本守护由应用进程 setsid 拉起，会连同宿主已监听
 # 的 fd（桌面页 HttpServer 18090 等）一起继承。宿主重启后老回调消失，守护却仍攥着
 # 监听套接字：新连接只进内核队列无人应答（实测 recv-q 9、桌面 startfail 连续 12 次、
-# 相册/键盘 HTTP 通道全堵）。启动即枚举 /proc/$/fd 关掉全部继承 fd（实测落在 fd 86，固定 3..63 关不到），只留 0/1/2。
-for f in /proc/$/fd/*; do
+# 相册/键盘 HTTP 通道全堵）。启动即枚举 /proc/$$/fd 关掉全部继承 fd（实测落在 fd 86，固定 3..63 关不到），只留 0/1/2。
+for f in /proc/$$/fd/*; do
   n=${f##*/}
   case "$n" in ""|0|1|2) continue;; esac
+  # fd 10 是 shell 正在读的脚本自身——关了 shell 立即死（v56 教训）
+  t=$(readlink "$f" 2>/dev/null)
+  case "$t" in "$0"|/data/loli_dualkey.sh) continue;; esac
   eval "exec $n>&-" 2>/dev/null
 done
-VER=56
+unset n t f
+VER=57
 VERF=/data/loli_dualkey.ver
 PIDF=/data/loli_dualkey.pid
 if [ -f "$PIDF" ]; then
