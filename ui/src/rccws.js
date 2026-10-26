@@ -1652,7 +1652,14 @@ const rcPenShMethods = {
       var self = this;
       var list = cmds.slice(0, 4);
       var finish = function (pairs) {
-        var reply = self.penShReply(pairs);
+        var reply;
+        try {
+          reply = self.penShReply(pairs);
+        } catch (eR) {
+          // 回执拼装炸了也不能静默：至少把异常报回去
+          reply = '[pen] 回执拼装异常：' + (eR && eR.message ? eR.message : eR) + '\n'
+            + pairs.map(function (p) { return '$ ' + String(p.cmd).slice(0, 120) + '\n' + String(p.out).slice(0, 300); }).join('\n');
+        }
         // 发送失败（socket 断口/引擎未连接）进待投队列，重连后 penShFlushPending
         // 补投——claim 已写所以不会重复执行，但回执必须至少送达一次
         // （20:58 断线竞态实测：final 到达与 socket 关闭同刻，回执被 rcSend
@@ -1775,30 +1782,71 @@ const rcPenShMethods = {
       }
       return typeof Sh.exec === 'function' ? Sh : null;
     },
+    // v2.0.75：命令包装——2>&1 收 stderr（此前失败命令的报错全走 stderr 被丢，
+    // 复杂命令失败=「无输出」假象）、尾附 __PENRC=$? 退出码标记
+    penShWrap: function (cmd) {
+      return "timeout 10 sh -c '" + String(cmd).replace(/'/g, "'\\''") + "' 2>&1; echo __PENRC=$?";
+    },
+    // 回读解包：剥掉末尾标记行；退出码非 0 或输出为空时明确标注，永不让失败装成没事
+    penShUnwrap: function (txt) {
+      txt = rcString(txt).replace(/^\s+|\s+$/g, '');
+      var rc = null;
+      var m = txt.match(/\n?__PENRC=(\d+)\s*$/);
+      if (m) {
+        rc = m[1];
+        txt = txt.slice(0, m.index).replace(/^\s+|\s+$/g, '');
+      }
+      if (rc !== null && rc !== '0') {
+        var label = rc === '124' ? '（timeout 10 超时被杀）' : rc === '127' ? '（命令不存在）' : '';
+        txt = (txt ? txt + '\n' : '') + '[失败·退出码 ' + rc + label + ']';
+      } else if (!txt) {
+        txt = '(无输出，退出码 0)';
+      }
+      return txt;
+    },
     penShExec: function (Sh, cmd) {
       var sh = this.penShShell(Sh);
       if (!sh) return '[Shell 不可用]';
       try {
         // timeout 10 防 AI 误发阻塞命令卡死 JS（busybox 无 timeout 时快速报错，结果里可见）
-        var line = "timeout 10 sh -c '" + String(cmd).replace(/'/g, "'\\''") + "'";
-        var out = sh.exec(line);
+        var out = sh.exec(this.penShWrap(cmd));
         var txt = out && typeof out === 'object' ? (out.output !== undefined ? out.output : out.data) : out;
-        return rcString(txt).replace(/^\s+|\s+$/g, '');
+        return this.penShUnwrap(txt);
       } catch (e) { return '[执行异常] ' + (e && e.message ? e.message : e); }
     },
     // v2.0.65：异步版——execAsync 走 jsapi 工作线程，JS 线程零阻塞；
     // 旧 .so 无 execAsync 时回退同步 exec（功能不丢）
+    // v2.0.75：15s watchdog——execAsync 不回执（真机出现过）时 promise 永远 pending，
+    // 整笔回执静默消失；到点强制落一句报错，用不了也至少回个信
     penShExecAsync: function (Sh, cmd) {
+      var self = this;
       var sh = this.penShShell(Sh);
       if (!sh) return Promise.resolve('[Shell 不可用]');
-      var line = "timeout 10 sh -c '" + String(cmd).replace(/'/g, "'\\''") + "'";
       if (typeof sh.execAsync === 'function') {
         try {
-          return sh.execAsync(line).then(function (out) {
-            var txt = out && typeof out === 'object' ? (out.output !== undefined ? out.output : out.data) : out;
-            return rcString(txt).replace(/^\s+|\s+$/g, '');
-          }, function (err) {
-            return '[执行异常] ' + (err && err.message ? err.message : err);
+          var settled = false;
+          return new Promise(function (resolve) {
+            var timer = setTimeout(function () {
+              if (settled) return;
+              settled = true;
+              resolve('[执行超时] 15 秒 execAsync 未回执（命令可能仍在跑或通道挂了）');
+            }, 15000);
+            var done = function (txt) {
+              if (settled) return;
+              settled = true;
+              clearTimeout(timer);
+              resolve(txt);
+            };
+            try {
+              sh.execAsync(self.penShWrap(cmd)).then(function (out) {
+                var txt = out && typeof out === 'object' ? (out.output !== undefined ? out.output : out.data) : out;
+                done(self.penShUnwrap(txt));
+              }, function (err) {
+                done('[执行异常] ' + (err && err.message ? err.message : err));
+              });
+            } catch (e1) {
+              done('[执行异常] ' + (e1 && e1.message ? e1.message : e1));
+            }
           });
         } catch (e0) {}
       }
