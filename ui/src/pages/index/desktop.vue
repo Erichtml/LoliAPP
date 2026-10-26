@@ -422,7 +422,7 @@ import {
   readDesktopActivity,
   writeDesktopRuntimeStatus
 } from '../../res/activity-status.js';
-import { APP_VERSION2_URL, AUTH_GET_URL, AUTH_LOGIN_URL, createAppDownloadUrl, openKeyboard } from '../../res/base.js';
+import { APP_VERSION2_URL, AUTH_GET_URL, AUTH_LOGIN_URL, createAppDownloadUrl, openKeyboard, getUpdateChannel } from '../../res/base.js';
 import { nowVersion, isCvi } from '../../res/version.js';
 import { queryCalculatorUpdatePolicy, automaticUpdatesEnabled } from '../../res/calculator-update.js';
 import { TT_DB_KEY, ttNormalize, ttDesktopText } from '../../res/timetable.js';
@@ -806,6 +806,9 @@ export default {
 
     async checkForcedUpdateOnEntry() {
       if (!this.$Fetch || this._forceChecking || this.forceUpdateActive) return false;
+      // 强制策略接口没有渠道概念，里面的版本号是正式站口径。测试渠道下套用它，
+      // 会拿正式站版本号去拼测试站地址 → 404，再 5 秒重试一次，用户永远出不来。
+      if (getUpdateChannel() !== 'stable') return false;
       this._forceChecking = true;
       try {
         const policy = await queryCalculatorUpdatePolicy(this.$Fetch);
@@ -1697,7 +1700,8 @@ export default {
                   }
                 } catch(e) {}
                 if (typeof hooks.onUpdateFound === 'function') hooks.onUpdateFound(json.version);
-                globalThis.calculatorUpdatePolicy = { version: latestVer, force: json.force === true || !!(globalThis.calculatorUpdatePolicy && globalThis.calculatorUpdatePolicy.force) };
+                // force 位不继承旧全局值：旧值可能是正式站下发的，带进测试渠道就是脏数据
+                globalThis.calculatorUpdatePolicy = { version: latestVer, force: json.force === true && getUpdateChannel() === 'stable' };
                 if (globalThis.calculatorUpdatePolicy.force === true) self.startDownload(hooks);
                 else if (typeof $falcon !== 'undefined') $falcon.navTo('tools_settings', { updateVersion: latestVer });
               } else {

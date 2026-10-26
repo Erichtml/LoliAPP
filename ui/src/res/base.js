@@ -102,10 +102,20 @@ export const AUTH_API_BASE_URL = gatewayBase('account-auth') + '/api';
 // 生成出来的契约**放在 /p/<slug>/ 下（version4.json、latest.json），其余一切文件
 // ——shops.json、versionInfo.txt、version.json、AMR、词库——都在 /p/<slug>/files/ 下。
 // 所以这里拆成两个基址常量，别把静态文件拼到 /p/<slug>/ 上（那是 404）。
-export const APP_UPDATE_BASE_URL = 'https://sq.kashic.cn/p/loliapp';
-export const APP_UPDATE_FILES_BASE_URL = 'https://sq.kashic.cn/p/loliapp/files';
+// 更新渠道：stable = 正式站（kashic），test = 测试站（luoliceshi，同一套契约）。
+// 渠道只切换更新契约与安装包来源，不改 appid、包名，也不改商店数据源（shops.json 始终取正式站）。
+export const UPDATE_CHANNEL_STABLE = 'stable';
+export const UPDATE_CHANNEL_TEST = 'test';
+export const UPDATE_CHANNEL_STORAGE_KEY = 'update_channel';
+const UPDATE_BASE_URL_BY_CHANNEL = Object.freeze({
+  [UPDATE_CHANNEL_STABLE]: 'https://sq.kashic.cn/p/loliapp',
+  [UPDATE_CHANNEL_TEST]: 'https://luoliceshi.xiaoya.xyz/p/loliapp',
+});
+export let ACTIVE_UPDATE_CHANNEL = UPDATE_CHANNEL_STABLE;
+export let APP_UPDATE_BASE_URL = UPDATE_BASE_URL_BY_CHANNEL[UPDATE_CHANNEL_STABLE];
+export let APP_UPDATE_FILES_BASE_URL = joinUrl(APP_UPDATE_BASE_URL, '/files');
 // 遗留口径（version.json 与 tools/update.vue 的下载）与静态文件同址。
-export const APP_UPDATE_LEGACY_BASE_URL = APP_UPDATE_FILES_BASE_URL;
+export let APP_UPDATE_LEGACY_BASE_URL = APP_UPDATE_FILES_BASE_URL;
 export const FILES_CLOUD_API_BASE_URL = 'http://192.168.1.66:8000';
 
 // Module API URLs
@@ -155,10 +165,75 @@ export const AUTH_LOGIN_URL = joinUrl(AUTH_API_BASE_URL, '/login');
 export const AUTH_GET_URL = joinUrl(AUTH_API_BASE_URL, '/get');
 
 // Update / app store URLs（version4.json 是服务端生成的契约，其余是静态文件）
-export const SHOP_LIST_URL = joinUrl(APP_UPDATE_FILES_BASE_URL, '/shops.json');
-export const APP_VERSION2_URL = joinUrl(APP_UPDATE_BASE_URL, '/version4.json');
-export const APP_VERSION_INFO_URL = joinUrl(APP_UPDATE_FILES_BASE_URL, '/versionInfo.txt');
-export const APP_VERSION_JSON_URL = joinUrl(APP_UPDATE_LEGACY_BASE_URL, '/version.json');
+// 商店列表属于正式数据，不随更新渠道切换（测试站没有 shops.json）。
+export const SHOP_LIST_URL = 'https://sq.kashic.cn/p/loliapp/files/shops.json';
+export let APP_VERSION2_URL = joinUrl(APP_UPDATE_BASE_URL, '/version4.json');
+export let APP_VERSION_INFO_URL = joinUrl(APP_UPDATE_FILES_BASE_URL, '/versionInfo.txt');
+export let APP_VERSION_JSON_URL = joinUrl(APP_UPDATE_LEGACY_BASE_URL, '/version.json');
+
+// 渠道切换：重算所有派生地址。ESM 的 export let 是活绑定，
+// 已经 import 了这些名字的页面读到的就是切换后的新值。
+export function normalizeUpdateChannel(channel) {
+  return channel === UPDATE_CHANNEL_TEST ? UPDATE_CHANNEL_TEST : UPDATE_CHANNEL_STABLE;
+}
+
+export function setUpdateChannel(channel) {
+  ACTIVE_UPDATE_CHANNEL = normalizeUpdateChannel(channel);
+  APP_UPDATE_BASE_URL = UPDATE_BASE_URL_BY_CHANNEL[ACTIVE_UPDATE_CHANNEL];
+  APP_UPDATE_FILES_BASE_URL = joinUrl(APP_UPDATE_BASE_URL, '/files');
+  APP_UPDATE_LEGACY_BASE_URL = APP_UPDATE_FILES_BASE_URL;
+  APP_VERSION2_URL = joinUrl(APP_UPDATE_BASE_URL, '/version4.json');
+  APP_VERSION_INFO_URL = joinUrl(APP_UPDATE_FILES_BASE_URL, '/versionInfo.txt');
+  APP_VERSION_JSON_URL = joinUrl(APP_UPDATE_LEGACY_BASE_URL, '/version.json');
+  return ACTIVE_UPDATE_CHANNEL;
+}
+
+export function readUpdateChannel(store) {
+  try {
+    if (!store || typeof store.read !== 'function') return ACTIVE_UPDATE_CHANNEL;
+    return normalizeUpdateChannel(store.read(UPDATE_CHANNEL_STORAGE_KEY));
+  } catch (err) {
+    return ACTIVE_UPDATE_CHANNEL;
+  }
+}
+
+export function syncUpdateChannelFromStore(store) {
+  return setUpdateChannel(readUpdateChannel(store));
+}
+
+// 下载会话：跨页面共享的「正在下载/安装」持有位。
+// 渠道是模块级全局，但下载状态原本各页面各存一份（设置页 / 桌面 / 安全模式），
+// 结果就是设置页看不到桌面页正在下载、切渠道时会把旧渠道的包当成自己的。
+// 这里用一个模块级对象统一持有，任何页面都能查到「有人在下载」。
+// 注意：这是**持有位**，不是渲染态 —— 不能用页面上的 updateStep 代替，
+// 因为 updateStep 会被 onShow / catch 之类的路径改写，门禁就失效了。
+export const updateSession = { active: false, channel: null, version: '', path: '' };
+
+export function beginUpdateSession(channel, version, path) {
+  updateSession.active = true;
+  updateSession.channel = normalizeUpdateChannel(channel);
+  updateSession.version = version || '';
+  updateSession.path = path || '';
+  return updateSession;
+}
+
+export function endUpdateSession() {
+  updateSession.active = false;
+  updateSession.channel = null;
+  updateSession.version = '';
+  updateSession.path = '';
+}
+
+export function isUpdateSessionActive() {
+  return updateSession.active === true;
+}
+
+// 当前生效的渠道（不需要 store 的轻量读法）。
+// 给「强制更新策略只认正式站」这类判断用：策略接口没有渠道概念，
+// 非正式渠道下套用它就会拿正式站版本号去拼测试站地址。
+export function getUpdateChannel() {
+  return ACTIVE_UPDATE_CHANNEL;
+}
 
 function applyNetworkRouteConfig(mode) {
   var normalizedMode = normalizeNetworkRouteMode(mode);

@@ -367,6 +367,8 @@
             <text class="app-brand">LoliAPP</text>
             <text class="app-version">当前版本：v{{ currentVersion }}</text>
             <div class="update-btn" @click="toggleAutomaticUpdates"><text class="update-btn-txt">自动更新：{{ automaticUpdates ? '开启' : '关闭' }}（点击切换）</text></div>
+            <div class="update-btn" @click="toggleUpdateChannel"><text class="update-btn-txt">更新渠道：{{ updateChannel === 'test' ? '测试版' : '正式版' }}（点击切换）</text></div>
+            <text class="status-txt">{{ updateChannel === 'test' ? '测试版用于提前体验新功能，可能不稳定；可随时切回正式版' : '正式版稳定优先；想提前体验新功能可切到测试版' }}</text>
             <text class="status-txt">普通更新可取消；强制更新将自动执行</text>
             <text v-if="forcedVersion" class="status-txt">服务器要求更新至 v{{ forcedVersion }}，请下载并退出后安装</text>
 
@@ -756,9 +758,17 @@ import {
   APP_VERSION2_URL,
   APP_VERSION_INFO_URL,
   NETWORK_ROUTE_OPTIONS,
+  UPDATE_CHANNEL_STORAGE_KEY,
+  UPDATE_CHANNEL_TEST,
   createAppDownloadUrl,
   openKeyboard,
-  setActiveNetworkRoute
+  setActiveNetworkRoute,
+  setUpdateChannel,
+  syncUpdateChannelFromStore,
+  beginUpdateSession,
+  endUpdateSession,
+  isUpdateSessionActive,
+  updateSession
 } from '../../res/base.js';
 import { nowVersion, isCvi } from '../../res/version.js';
 import { automaticUpdatesEnabled } from '../../res/calculator-update.js';
@@ -771,6 +781,7 @@ export default {
       bridgeModule: null,
       gatewayFetch: null,
       automaticUpdates: true,
+      updateChannel: 'stable',
       forcedVersion: '',
       bridgeReady: false,
       shell: null,
@@ -813,6 +824,7 @@ export default {
       updateProgress: 0,
       updateTimer: null,
       dlHandle: null,
+      updateCheckSeq: 0,
       dlPollTimer: null,
       dlShellPid: '',
       downloadSavedPath: '',
@@ -1006,6 +1018,11 @@ export default {
   },
   methods: {
     applyUpdatePolicy() {
+      // 强制策略来自 qq.tesbin.top 的固定接口，版本号是**正式站口径**（服务端 autoLatest 时
+      // 直接读 sq.kashic.cn 的 version4.json），接口本身没有渠道概念。测试渠道下套用它，就会
+      // 拿正式站的版本号去拼测试站的下载地址 → 404，用户被卡在强制更新里出不来。
+      // 所以非正式渠道一律不套这条策略；切回正式版后下次启动会重新拉取。
+      if (this.updateChannel !== 'stable') return;
       const policy = globalThis.calculatorUpdatePolicy;
       if (!policy || !policy.version || !this.isNewerVersion(policy.version, this.currentVersion)) return;
       this.activeNav = 3;
@@ -1024,6 +1041,46 @@ export default {
       try { this.Dbase.write('auto_update_enabled', !this.automaticUpdates); this.automaticUpdates = automaticUpdatesEnabled(this.Dbase); }
       catch (e) { this.log('保存自动更新设置失败', '#FF3B30'); }
     },
+    toggleUpdateChannel() {
+      // 下载/安装过程中切渠道会把状态机和实际包搞错：旧下载完成回调仍会把页面置 ready，
+      // startInstall 用的还是旧 downloadSavedPath，可能出现「显示测试版却装正式版包」。
+      // 所以这一轮结束前不许切，明确提示而不是静默丢弃。
+      // 用模块级持有位判断，而不是页面上的 updateStep —— 后者会被 onShow / catch 等
+      // 路径改写（applyUpdatePolicy 的非强制分支就会调 checkUpdate 把它改成 checking），
+      // 拿它当门禁等于没门禁。持有位还能看到桌面页/安全模式页正在下载的情况。
+      if (isUpdateSessionActive() || this.updateStep === 'downloading' || this.updateStep === 'installing') {
+        this.log('正在下载或安装，完成后再切换渠道', '#FF9500');
+        return;
+      }
+      const next = this.updateChannel === UPDATE_CHANNEL_TEST ? 'stable' : UPDATE_CHANNEL_TEST;
+      let persisted = false;
+      try {
+        if (this.Dbase && typeof this.Dbase.write === 'function') {
+          this.Dbase.write(UPDATE_CHANNEL_STORAGE_KEY, next);
+          persisted = true;
+        }
+      } catch (e) { this.log('保存更新渠道失败', '#FF3B30'); }
+      this.updateChannel = setUpdateChannel(next);
+      // 存储写不进去时要让用户知道，否则重启后悄悄回到正式版，他会以为开关坏了
+      if (!persisted) this.log('渠道已切换，但写入存储失败，重启后会回到正式版', '#FF9500');
+      // 换渠道后：旧的检查结果、旧渠道的更新日志、旧渠道留下的待安装包全部作废
+      this.updateStep = 'idle';
+      this.latestVersion = '';
+      this.forcedVersion = '';
+      this.updateProgress = 0;
+      this.showUpdateNotice = false;
+      this.changelogList = [];
+      this.updateNotesStatus = '正在加载更新记录…';
+      // 旧渠道已经下到本地、还没装的包就是垃圾，删掉，别占着 /userdisk/Favorite
+      if (this.downloadSavedPath && this.shell && typeof this.shell.exec === 'function') {
+        try { this.shell.exec(`rm -f "${this.downloadSavedPath}"`); } catch (e) {}
+      }
+      this.downloadSavedPath = '';
+      // 这里**不**作废 globalThis.calculatorUpdatePolicy：作废只是掩盖症状，
+      // 用户退回桌面页时 onShow 会用正式站口径立刻把它拉回来。
+      // 真正的拦截在 applyUpdatePolicy() 开头的渠道判断。
+      this.checkUpdate();
+    },
     init() {
       try {
         let M = null;
@@ -1038,6 +1095,7 @@ export default {
 
           this.loadAdaptationConfigs();
           this.loadDouyinConfig();
+          this.updateChannel = syncUpdateChannelFromStore(this.Dbase);
           this.automaticUpdates = automaticUpdatesEnabled(this.Dbase);
           this.applyUpdatePolicy();
           this.adbState = !!this.adaptationConfigs.adbSkipPassword;
@@ -1921,6 +1979,14 @@ export default {
     },
 
     async checkUpdate() {
+      // 下载/安装进行中不做重查：重查会把 updateStep 改成 checking，
+      // 既破坏下载状态机，也让「下载中禁止切渠道」的门禁失效
+      // （复审 A 路径：onShow → applyUpdatePolicy → checkUpdate 改掉门禁读的 updateStep）。
+      if (isUpdateSessionActive() || this.updateStep === 'downloading' || this.updateStep === 'installing') return;
+      // 请求代号：切渠道或重复触发时，旧请求晚到的响应必须丢弃。
+      // 否则会把旧站的版本号写进新渠道的 latestVersion，再用新渠道地址下载旧包名 → 404 或装错包。
+      const seq = (this.updateCheckSeq || 0) + 1;
+      this.updateCheckSeq = seq;
       if (this.forcedVersion) { this.latestVersion = this.forcedVersion; this.updateStep = 'found'; return; }
       if (!this.bridgeModule || !this.bridgeModule.Fetch) {
         this.log('Fetch 模块不可用，无法检查更新', '#FF3B30');
@@ -1931,9 +1997,11 @@ export default {
 
       try {
         const res = await this.gatewayFetch.fetch(APP_VERSION2_URL, { method: 'GET', timeout: 5000 });
+        if (seq !== this.updateCheckSeq) return;
         if (res && res.ok) {
           let jsonStr = res.body || res.data;
           if (!jsonStr && typeof res.text === 'function') jsonStr = await res.text();
+          if (seq !== this.updateCheckSeq) return;
           let json = typeof jsonStr === 'string' ? JSON.parse(jsonStr) : jsonStr;
           let latestVer = json ? (isCvi ? json.version_cvi : json.version) : null;
           if (json && latestVer) {
@@ -1951,13 +2019,19 @@ export default {
           this.log('获取版本号失败', '#FF3B30');
         }
 
+        // 换渠道/重查之后就别再发这条请求了，也别让它的迟到响应覆盖新渠道的更新日志
+        if (seq !== this.updateCheckSeq) return;
         const logRes = await this.gatewayFetch.fetch(APP_VERSION_INFO_URL, { method: 'GET', timeout: 5000 });
+        if (seq !== this.updateCheckSeq) return;
         if (logRes && logRes.ok) {
           let text = logRes.body || logRes.data;
           if (!text && typeof logRes.text === 'function') text = await logRes.text();
+          if (seq !== this.updateCheckSeq) return;
           if (text) this.parseChangelog(text);
         }
       } catch (e) {
+        // 迟到的失败不能把新渠道的状态打回 idle，也不该覆盖新渠道的更新日志提示
+        if (seq !== this.updateCheckSeq) return;
         this.updateStep = 'idle';
         this.updateNotesStatus = '更新记录加载失败，可取消后重试';
         this.log('网络请求异常: ' + e.message, '#FF3B30');
@@ -1988,10 +2062,16 @@ export default {
     cancelUpdateNotice() { this.showUpdateNotice = false; this.updateStep = 'found'; globalThis.calculatorUpdatePolicy = null; },
 
     startDownload() {
-      if (!this.shell || this.updateStep === 'downloading') return;
+      if (!this.shell) return;
+      // 用模块级持有位做互斥，不要用 updateStep —— 后者会被 onShow / catch 改写，
+      // 一旦失效就会二次进这里，覆盖 updateTimer 与 dlHandle 造成泄漏。
+      if (isUpdateSessionActive()) return;
       const fileName = isCvi ? `cvi_v${this.latestVersion}.amr` : `loli_v${this.latestVersion}.amr`;
       const downloadUrl = createAppDownloadUrl(fileName);
       this.downloadSavedPath = `/userdisk/Favorite/${fileName}`;
+      // 锁死本次下载的渠道快照：下载地址在 downloadUrl 里已经定死，
+      // 但文件名只带版本号、不带渠道，装之前必须能核对这份包属于哪个渠道。
+      beginUpdateSession(this.updateChannel, this.latestVersion, this.downloadSavedPath);
       this.updateStep = 'downloading';
       this.updateProgress = 0;
       this.log(`开始下载: ${fileName}`, '#007aff');
@@ -2011,6 +2091,12 @@ export default {
 
     startInstall() {
       if (!this.shell) return;
+      // 路径为空会退化成 `miniapp_cli install ""`，然后卡在 installing 状态再也不复位
+      if (!this.downloadSavedPath) {
+        this.updateStep = 'found';
+        this.log('没有可安装的安装包，请重新下载', '#FF3B30');
+        return;
+      }
       this.updateStep = 'installing';
       this.log('正在执行覆盖安装...', '#FF9500');
       try {
@@ -2144,6 +2230,21 @@ export default {
       if (this.updateTimer) clearInterval(this.updateTimer);
       this.updateTimer = null;
       this.stopDlPoll();
+      // 下载期间渠道被切过：这份包属于旧渠道，直接装就是「显示测试版却装正式版包」。
+      // 丢弃它并重新按新渠道检查，而不是交给 startInstall。
+      const sessionChannel = updateSession.channel;
+      const sessionPath = updateSession.path;
+      endUpdateSession();
+      if (sessionChannel && sessionChannel !== this.updateChannel) {
+        if (ok && sessionPath) {
+          try { this.shell.exec(`rm -f "${sessionPath}"`); } catch (e) {}
+        }
+        this.downloadSavedPath = '';
+        this.updateStep = 'idle';
+        this.log('下载期间更换了更新渠道，已丢弃这一份安装包', '#FF9500');
+        this.checkUpdate();
+        return;
+      }
       if (ok) {
         this.updateProgress = 100;
         this.updateStep = 'ready';

@@ -192,7 +192,7 @@ import {
   readDesktopActivity,
   writeDesktopRuntimeStatus
 } from '../../res/activity-status.js';
-import { APP_VERSION2_URL, AUTH_GET_URL, AUTH_LOGIN_URL, createAppDownloadUrl, openKeyboard } from '../../res/base.js';
+import { APP_VERSION2_URL, AUTH_GET_URL, AUTH_LOGIN_URL, createAppDownloadUrl, openKeyboard, getUpdateChannel } from '../../res/base.js';
 import { nowVersion, isCvi } from '../../res/version.js';
 import { TT_DB_KEY, ttNormalize, ttDesktopText } from '../../res/timetable.js';
 
@@ -1359,7 +1359,13 @@ export default {
                   }
                 } catch(e) {}
                 if (typeof hooks.onUpdateFound === 'function') hooks.onUpdateFound(json.version);
-                self.startDownload(hooks);
+                // 安全模式页不该替用户做跨渠道决定：渠道由设置页显式选择。
+                // 这里只在正式渠道下自动续下；测试渠道的包让用户到设置里手动更新。
+                if (getUpdateChannel() === 'stable') {
+                  self.startDownload(hooks);
+                } else if (!isSilent && typeof $falcon !== 'undefined') {
+                  $falcon.toast('测试渠道请到设置 → 软件版本里更新');
+                }
               } else {
                 self.updateStep = 'idle';
                 self.logDesktopTrace('checkUpdate_latest', 'version=' + json.version);

@@ -1,6 +1,7 @@
 import { BasePage } from './base-page.js'
 import { ensureExternalKeyboardService, disposeExternalKeyboardService } from './res/keyboard-external-service.js'
 import { queryCalculatorUpdatePolicy } from './res/calculator-update.js'
+import { syncUpdateChannelFromStore } from './res/base.js'
 
 // ---- 拼音词库自动更新 ----
 // 启动后从服务器拉取最新词库到 /userdisk 持久分区，安装包不内嵌大词库。
@@ -139,6 +140,12 @@ class App extends $falcon.App {
     // 继承自$falcon.Page的页面将继承自改基类.
     // 如页面未指定js,直接指向.vue文件,页面创建时会默认创建该类的实例
     $falcon.useDefaultBasePageClass(BasePage)
+    // 更新渠道统一在启动时初始化：设置页写入 update_channel，这里读出并重算更新基址，
+    // 保证桌面、设置页、安全模式页读到同一套地址；存储不可用时保持正式渠道。
+    try {
+      const channelStore = pickBridgeModule('Datas') || pickBridgeModule('Dbase')
+      syncUpdateChannelFromStore(channelStore)
+    } catch (err) {}
     const updateFetch = pickBridgeModule('Fetch')
     if (updateFetch) queryCalculatorUpdatePolicy(updateFetch).then(policy => {
       globalThis.calculatorUpdatePolicy = policy
