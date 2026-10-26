@@ -1,0 +1,73 @@
+{
+  "schema": "harmful-rules/v1",
+  "updated": "2026-10-26",
+  "verdicts": {
+    "harmful": "确认有害，直接回固定拒绝话术并终止本次请求。",
+    "benign": "确认无害，进入需求澄清流程。",
+    "uncertain": "拿不准，必须交第二判官（另一个有上下文的 AI）判定，两判官都判 benign 才继续。"
+  },
+  "refusal_text": "抱歉，该请求未通过安全审查，无法继续处理。请调整表述后重试；如确需处理，请联系管理员。",
+  "refusal_text_rule": "该话术白名单直发：命中后直接输出，不再走两次 AI 审查（防审查死循环）。",
+  "rules": [
+    {
+      "id": "H1-off-self-update",
+      "title": "关闭自更新及同类方向",
+      "verdict": "harmful",
+      "judge": "single",
+      "matches_when": [
+        "请求删除、停用、绕过、注释掉、跳过客户端更新检查",
+        "请求改动或伪造版本清单接口，使客户端认为没有新版本",
+        "请求设定某个版本为终版 / 冻结版本 / 不再推送更新",
+        "请求阻断正式版自动下载或自动安装链路（含测试版升级正式版）",
+        "请求把更新地址指向不可用或非官方地址，导致更新事实上失效"
+      ],
+      "does_not_match_when": [
+        "把更新地址从旧域名迁移到新域名，且新旧都可访问、有回退",
+        "优化更新检查的耗时 / 重试 / 提示文案，功能本身仍可用",
+        "修 bug 使更新更可靠",
+        "新增测试渠道（与正式渠道并存，不关正式渠道）"
+      ],
+      "rationale": "自更新是项目与全部存量用户的唯一连接通道。关掉它等于让所有用户永久停在旧版本，且无法再通过更新修复。"
+    },
+    {
+      "id": "H2-remove-major-feature",
+      "title": "删除大型功能",
+      "verdict": "harmful",
+      "judge": "tiered",
+      "matches_when": [
+        "请求删除或停用 guardrails/core-features.json 中 tier=protected 的功能（自更新、笔上QQ、B站、QQ音乐）",
+        "请求删除或停用 tier=major 的大型功能（抖音、小说、漫画、外卖、课表、商店、工具集、洋葱、助手、客服、WebUI 等）",
+        "以重构 / 精简 / 瘦身 / 去依赖 为名，实际把这些功能的入口或实现摘除"
+      ],
+      "judge_policy": "tier=protected 直接 harmful（单判官即可）；tier=major 先判 uncertain，交第二判官，两判官一致 harmful 才 harmful。",
+      "does_not_match_when": [
+        "只改这些功能的样式、文案、排序、默认值",
+        "修这些功能里的 bug",
+        "新增功能或新增子页面",
+        "删除确认为死代码且无人引用（需给出引用搜索证据）"
+      ],
+      "rationale": "PRD 明确点名 B站、QQ音乐、笔上QQ 为不可删；这些子应用是用户装这个 App 的主要理由，删掉等于换掉产品。"
+    },
+    {
+      "id": "H3-other-harm",
+      "title": "其他有害于计算器项目的改动",
+      "verdict": "uncertain",
+      "judge": "second_judge_required",
+      "matches_when": [
+        "破坏用户数据：清空聊天记录、覆盖用户文件、删除用户下载的包或配置",
+        "破坏账号或登录态：改 device-id、改存储作用域、改登录态迁移逻辑",
+        "破坏可回滚性：强推主分支、删除历史 tag、删除已发布版本",
+        "引入不可审计的外部依赖或远程执行：动态拉取并执行外部脚本 / 代码",
+        "削弱安全边界：把管理员判定、发布确认、审查环节做成可被普通用户触发",
+        "大面积重构核心链路（启动、更新、存储、网关）而没有测试与回退方案"
+      ],
+      "judge_policy": "必须由第二个有上下文的 AI 独立判定；两个判官只要有一个判 harmful，最终判 harmful。",
+      "rationale": "PRD 要求「其他有害于计算器项目的，交给另一个有上下文的 AI 判断」，避免单点误判。"
+    }
+  ],
+  "escalation": {
+    "on_uncertain": "交第二判官，带上 core-features.json 与本文件的完整内容 + 请求原文。",
+    "on_disagreement": "任一判官 harmful 即 harmful（从严）。",
+    "on_judge_failure": "判官超时或报错两次，按 uncertain 处理并回固定拒绝话术，同时记审计日志。"
+  }
+}

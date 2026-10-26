@@ -1,0 +1,121 @@
+{
+  "schema": "project/v1",
+  "updated": "2026-10-26",
+  "app": {
+    "display_name": "计算器",
+    "repo_dir": "loli",
+    "platform": "AMR / 星火 aiot 小程序",
+    "frontend": "Vue 3 单文件组件（ui/src；devDependencies vue ^3.5.17、@vue/compiler-sfc ^3.5.17，运行时版本待真机确认）",
+    "native_bridge": "jsapi/（305 个文件，原生能力桥）",
+    "backend": "services/api-gateway（node）",
+    "appid_formal": "8001687764241342",
+    "appid_test": "8001687764241343（与正式版不同；构建测试包时需同时替换 ui/src/res/version.js 与 ui/package.json 的 appid）",
+    "artifact_pattern": "ui/<appid>.<version>.amr"
+  },
+  "version": {
+    "source_of_truth": "ui/src/res/version.js 的 nowVersion",
+    "synced_into": "ui/package.json 的 version（由 scripts/apply-loliapp-merge.mjs 同步）",
+    "current": "1.17.10",
+    "tag_pattern": "vX.Y.Z",
+    "keep_formal_releases": 5
+  },
+  "repo": {
+    "local": "D:\\DSH\\工作区\\笔上QQ\\loli",
+    "upstream": "https://github.com/Loliyer520/LoliAPP.git",
+    "push_target": "https://github.com/hujinhao123/LoliAPP.git",
+    "default_branch": "main",
+    "test_branch_pattern": "auto/test-<任务ID>",
+    "force_push_allowed": ["auto/test-*"],
+    "force_push_forbidden": ["main", "master", "release/*"],
+    "note": "上游是第三方仓库（Loliyer520），只做快进同步；所有自动化推送走 fork（hujinhao123）。"
+  },
+  "build": {
+    "entry": "integrations/loliapp/build-loliapp-amr.ps1",
+    "entry_location": "父仓库 D:\\DSH\\工作区\\笔上QQ\\integrations\\loliapp\\",
+    "requires_node": "18（服务器当前为 20，需处理）",
+    "requires_pwsh": "是（服务器未装）",
+    "steps": [
+      "apply-loliapp-desktop-upgrade.mjs --check",
+      "apply-loliapp-merge.mjs --check",
+      "verify-loliapp-desktop-native.mjs（查 jsapi/produce/libjsapi_bridge_x7.so）",
+      "校验 ui/package.json.version == version.js 的 nowVersion",
+      "npm install（缺 aiot-vue-cli 时）",
+      "tools/patch_aiot_toolchain.js（需 LOLIAPP_NATIVE_TARGET=x7）",
+      "node node_modules/aiot-vue-cli/src/cli.js build -c -q -p -s",
+      "scripts/verify-loliapp-amr.mjs"
+    ],
+    "gotcha": "ui/ 下现存 106 个 .amr 历史产物共 607MB，被 .gitignore 的 **/*.amr 忽略；打包/备份时必须排除，否则体积失控。",
+    "generated_code": {
+      "path": "services/api-gateway/**",
+      "marker": "文件头 `GENERATED FILE: DO NOT EDIT MANUALLY`，配合 `source-index.json` 哈希清单",
+      "rule": "不要手改 services/api-gateway 下的任何文件——下次导出会被覆盖且哈希校验失配。正确改法是改父仓库的 `scripts/export-loliapp-gateway.mjs` 及其输入白名单，再重新导出。",
+      "see": "knowledge/architecture/06-api-gateway.md"
+    },
+    "baseline_status": {
+      "measured_at": "2026-10-26",
+      "desktop_upgrade_check": "通过（退出码 0，0 个文件变更）",
+      "merge_check": "通过（退出码 0，「已是合并状态」）",
+      "conclusion": "当前 loli 工作副本处于已合并态，可以直接进入构建或改代码；改完 overlay 后必须重跑 merge（不带 --check）回灌。",
+      "safety": "两个脚本的 --check 完全只读（所有 writeFileSync 都有 if (!check) 守卫），可放心作为闸门执行。",
+      "eol_note": "overlay 比对用 toLf() 归一化（scripts/apply-loliapp-merge.mjs:181、:270），所以 overlay 用 LF、检出用 CRLF 不会被误判为漂移（实测：res/douyin-config.js 归一化后完全相同）。"
+    }
+  },
+  "release": {
+    "test_channel": {
+      "base_url": "https://luoliceshi.xiaoya.xyz",
+      "version_endpoint": "/p/loliapp/version4.json",
+      "files_base": "/p/loliapp/files/",
+      "upload": "PUT /p/loliapp/files/<name>（Bearer 鉴权）",
+      "set_version": "POST /p/loliapp/version4.json",
+      "health": "/health",
+      "hosting": "bixia 服务器 podman 容器 luoliceshi，127.0.0.1:11015",
+      "server_source": "D:\\DSH\\工作区\\蒸馏\\deploy\\luoliceshi\\server.js"
+    },
+    "formal_site": {
+      "base_url": "https://sq.kashic.cn",
+      "slug": "loliapp",
+      "version_endpoint": "/p/loliapp/version4.json",
+      "files_base": "/p/loliapp/files/",
+      "upload": "POST /api/projects/loliapp/releases（multipart: version/notes/channel/file）",
+      "upload_gotcha": "必须 curl.exe --http1.1 -H 'Expect:'，Invoke-RestMethod 会 transport stream EOF",
+      "credential_location": "D:\\DSH\\工作区\\笔上QQ\\推送key.txt（不进仓库、不进知识库）"
+    },
+    "version_manifest_shape": {
+      "version": "string",
+      "version_loli": "string",
+      "version_versionInfo.txt": "string（字段名确实带点）",
+      "force": "boolean",
+      "notes": "string",
+      "updated_at": "string"
+    }
+  },
+  "update_client": {
+    "constants": "ui/src/res/base.js:105-106,159,191-193（APP_UPDATE_BASE_URL / APP_UPDATE_FILES_BASE_URL / APP_VERSION2_URL / createAppDownloadUrl）",
+    "check_update_copies": [
+      "ui/src/pages/index/desktop.vue:1669-1725",
+      "ui/src/pages/index/safemod.vue:1331",
+      "ui/src/pages/tools/settings.vue:1923"
+    ],
+    "download_install": "ui/src/pages/index/desktop.vue:1727-1783",
+    "installer": "当前走 Shell：miniapp_cli uninstall <旧 appid> → miniapp_cli install <amr 路径> → 无 start（desktop.vue:1695-1696、1871-1879）",
+    "platform_native_apis_unused": "平台自带 updater（getUpdateInfo/startDownload/installUpdate/on('updateInfo')/isReady，含内置 MD5 校验 DL_REASON_ABORT_MD5_MISMATCH）与 pm（installPackage/removePackage/getPackageInfo/getInstalledPackages/on('package')）在本项目中完全未使用；见 docs/falcon/official/jsapi/system/falcon/{updater.md,pm.md}",
+    "missing_for_prd_section_6": ["下载后的哈希校验（现在只 ls -l 看文件名）", "安装失败的重试与用户提示（现在 try/catch 全吞）", "安装完成后启动正式版（miniapp_cli start 未调用）"]
+  },
+  "knowledge": {
+    "root": "knowledge/",
+    "architecture": ["01-shell-and-boot.md", "02-calculator-core.md", "03-update-and-release.md", "04-qq-and-messaging.md", "05-media-apps.md", "06-api-gateway.md"],
+    "guardrails": ["intent-rules.json", "harmful-rules.json", "core-features.json"],
+    "index": ["files.json", "keywords.json", "routes.json"],
+    "consumers": {
+      "astrbot": "读 guardrails/*.json + project.json（短，可直接进提示词）",
+      "dsh": "读 architecture/*.md + index/*.json（按需检索）"
+    }
+  },
+  "hard_constraints": [
+    "管理员 QQ 号硬编码在插件侧，绝不写入 knowledge/ 与任何提示词（防提示词注入伪造身份）。",
+    "主分支禁止强推；仅 auto/test-* 允许强推。",
+    "正式版发布前必须由管理员明确确认；管理员长时间未确认则持续等待，不超时自动发。",
+    "固定拒绝话术白名单直发，不再走两次审查（防审查死循环）。",
+    "所有发往 QQ 的 AI 文本必须经同一模型两次独立审查，都通过才发。"
+  ]
+}

@@ -1,0 +1,296 @@
+{
+  "schema": "routes/v1",
+  "updated": "2026-10-26",
+  "source": "loli/ui/src/app.json（pages 是对象，键=路由名，值=相对 ui/src/ 的路径）",
+  "appid": null,
+  "first_page": "index",
+  "count": 39,
+  "layer_legend": {
+    "A": "Layer A（integrations/loliapp/desktop-upgrade/overlay/ui/src/）—— 改这里，然后再 merge 回灌",
+    "B": "Layer B（integrations/loliapp/overlay/ui/src/）—— 改这里，然后再 merge 回灌",
+    "C": "Layer C（不在任何 overlay）—— 直接改 loli/ui/src/"
+  },
+  "routes": [
+    {
+      "route": "index",
+      "file": "ui/src/pages/index/index.vue",
+      "exists": true,
+      "overlay_layer": "B",
+      "edit_target": "integrations/loliapp/overlay/ui/src/pages/index/index.vue"
+    },
+    {
+      "route": "desktop",
+      "file": "ui/src/pages/index/desktop.vue",
+      "exists": true,
+      "overlay_layer": "A",
+      "edit_target": "integrations/loliapp/desktop-upgrade/overlay/ui/src/pages/index/desktop.vue"
+    },
+    {
+      "route": "tools_files",
+      "file": "ui/src/pages/tools/files.vue",
+      "exists": true,
+      "overlay_layer": "A",
+      "edit_target": "integrations/loliapp/desktop-upgrade/overlay/ui/src/pages/tools/files.vue"
+    },
+    {
+      "route": "tools_video",
+      "file": "ui/src/pages/tools/video.vue",
+      "exists": true,
+      "overlay_layer": "B",
+      "edit_target": "integrations/loliapp/overlay/ui/src/pages/tools/video.vue"
+    },
+    {
+      "route": "tools_fmpeg",
+      "file": "ui/src/pages/tools/fmpeg.vue",
+      "exists": true,
+      "overlay_layer": "C",
+      "edit_target": "loli/ui/src/pages/tools/fmpeg.vue"
+    },
+    {
+      "route": "tools_camera",
+      "file": "ui/src/pages/tools/camera.vue",
+      "exists": true,
+      "overlay_layer": "A",
+      "edit_target": "integrations/loliapp/desktop-upgrade/overlay/ui/src/pages/tools/camera.vue"
+    },
+    {
+      "route": "tools_keyboard",
+      "file": "ui/src/pages/tools/keyboard.vue",
+      "exists": true,
+      "overlay_layer": "A",
+      "edit_target": "integrations/loliapp/desktop-upgrade/overlay/ui/src/pages/tools/keyboard.vue"
+    },
+    {
+      "route": "tools_settings",
+      "file": "ui/src/pages/tools/settings.vue",
+      "exists": true,
+      "overlay_layer": "B",
+      "edit_target": "integrations/loliapp/overlay/ui/src/pages/tools/settings.vue"
+    },
+    {
+      "route": "tools_reader",
+      "file": "ui/src/pages/tools/reader.vue",
+      "exists": true,
+      "overlay_layer": "C",
+      "edit_target": "loli/ui/src/pages/tools/reader.vue"
+    },
+    {
+      "route": "tools_gallery",
+      "file": "ui/src/pages/tools/gallery.vue",
+      "exists": true,
+      "overlay_layer": "B",
+      "edit_target": "integrations/loliapp/overlay/ui/src/pages/tools/gallery.vue"
+    },
+    {
+      "route": "tools_shell",
+      "file": "ui/src/pages/tools/shell.vue",
+      "exists": true,
+      "overlay_layer": "A",
+      "edit_target": "integrations/loliapp/desktop-upgrade/overlay/ui/src/pages/tools/shell.vue"
+    },
+    {
+      "route": "apps_webui",
+      "file": "ui/src/pages/apps/webui.vue",
+      "exists": true,
+      "overlay_layer": "C",
+      "edit_target": "loli/ui/src/pages/apps/webui.vue"
+    },
+    {
+      "route": "apps_novel",
+      "file": "ui/src/pages/apps/novel.vue",
+      "exists": true,
+      "overlay_layer": "B",
+      "edit_target": "integrations/loliapp/overlay/ui/src/pages/apps/novel.vue"
+    },
+    {
+      "route": "apps_assis",
+      "file": "ui/src/pages/apps/assis.vue",
+      "exists": true,
+      "overlay_layer": "B",
+      "edit_target": "integrations/loliapp/overlay/ui/src/pages/apps/assis.vue"
+    },
+    {
+      "route": "apps_chaty",
+      "file": "ui/src/pages/apps/chaty.vue",
+      "exists": true,
+      "overlay_layer": "B",
+      "edit_target": "integrations/loliapp/overlay/ui/src/pages/apps/chaty.vue"
+    },
+    {
+      "route": "apps_music",
+      "file": "ui/src/pages/apps/music.vue",
+      "exists": true,
+      "overlay_layer": "B",
+      "edit_target": "integrations/loliapp/overlay/ui/src/pages/apps/music.vue"
+    },
+    {
+      "route": "apps_chats",
+      "file": "ui/src/pages/apps/chats.vue",
+      "exists": true,
+      "overlay_layer": "B",
+      "edit_target": "integrations/loliapp/overlay/ui/src/pages/apps/chats.vue"
+    },
+    {
+      "route": "apps_bilis",
+      "file": "ui/src/pages/apps/bilis.vue",
+      "exists": true,
+      "overlay_layer": "B",
+      "edit_target": "integrations/loliapp/overlay/ui/src/pages/apps/bilis.vue"
+    },
+    {
+      "route": "apps_qqbot",
+      "file": "ui/src/pages/apps/qqbot.vue",
+      "exists": true,
+      "overlay_layer": "B",
+      "edit_target": "integrations/loliapp/overlay/ui/src/pages/apps/qqbot.vue"
+    },
+    {
+      "route": "apps_qqbot_panel",
+      "file": "ui/src/pages/apps/qqbot/panel.vue",
+      "exists": true,
+      "overlay_layer": "B",
+      "edit_target": "integrations/loliapp/overlay/ui/src/pages/apps/qqbot/panel.vue"
+    },
+    {
+      "route": "apps_qqbot_entry",
+      "file": "ui/src/pages/apps/qqbot/entry.vue",
+      "exists": true,
+      "overlay_layer": "B",
+      "edit_target": "integrations/loliapp/overlay/ui/src/pages/apps/qqbot/entry.vue"
+    },
+    {
+      "route": "apps_qqbot_shop",
+      "file": "ui/src/pages/apps/qqbot/shop.vue",
+      "exists": true,
+      "overlay_layer": "B",
+      "edit_target": "integrations/loliapp/overlay/ui/src/pages/apps/qqbot/shop.vue"
+    },
+    {
+      "route": "apps_qqbot_deploy",
+      "file": "ui/src/pages/apps/qqbot/deploy.vue",
+      "exists": true,
+      "overlay_layer": "B",
+      "edit_target": "integrations/loliapp/overlay/ui/src/pages/apps/qqbot/deploy.vue"
+    },
+    {
+      "route": "apps_qqbot_mode",
+      "file": "ui/src/pages/apps/qqbot/mode.vue",
+      "exists": true,
+      "overlay_layer": "B",
+      "edit_target": "integrations/loliapp/overlay/ui/src/pages/apps/qqbot/mode.vue"
+    },
+    {
+      "route": "apps_qqbot_custom",
+      "file": "ui/src/pages/apps/qqbot/custom.vue",
+      "exists": true,
+      "overlay_layer": "B",
+      "edit_target": "integrations/loliapp/overlay/ui/src/pages/apps/qqbot/custom.vue"
+    },
+    {
+      "route": "apps_rccws",
+      "file": "ui/src/pages/apps/rccws.vue",
+      "exists": true,
+      "overlay_layer": "B",
+      "edit_target": "integrations/loliapp/overlay/ui/src/pages/apps/rccws.vue"
+    },
+    {
+      "route": "apps_comic",
+      "file": "ui/src/pages/apps/comic.vue",
+      "exists": true,
+      "overlay_layer": "C",
+      "edit_target": "loli/ui/src/pages/apps/comic.vue"
+    },
+    {
+      "route": "apps_shop",
+      "file": "ui/src/pages/apps/shop.vue",
+      "exists": true,
+      "overlay_layer": "C",
+      "edit_target": "loli/ui/src/pages/apps/shop.vue"
+    },
+    {
+      "route": "apps_tools",
+      "file": "ui/src/pages/apps/tools/index.vue",
+      "exists": true,
+      "overlay_layer": "C",
+      "edit_target": "loli/ui/src/pages/apps/tools/index.vue"
+    },
+    {
+      "route": "apps_wyyyy",
+      "file": "ui/src/pages/apps/wyyyy.vue",
+      "exists": true,
+      "overlay_layer": "B",
+      "edit_target": "integrations/loliapp/overlay/ui/src/pages/apps/wyyyy.vue"
+    },
+    {
+      "route": "apps_onion",
+      "file": "ui/src/pages/apps/onion.vue",
+      "exists": true,
+      "overlay_layer": "C",
+      "edit_target": "loli/ui/src/pages/apps/onion.vue"
+    },
+    {
+      "route": "apps_widthtest",
+      "file": "ui/src/pages/apps/widthtest.vue",
+      "exists": true,
+      "overlay_layer": "C",
+      "edit_target": "loli/ui/src/pages/apps/widthtest.vue"
+    },
+    {
+      "route": "apps_foods",
+      "file": "ui/src/pages/apps/foods.vue",
+      "exists": true,
+      "overlay_layer": "C",
+      "edit_target": "loli/ui/src/pages/apps/foods.vue"
+    },
+    {
+      "route": "apps_timetable",
+      "file": "ui/src/pages/apps/timetable.vue",
+      "exists": true,
+      "overlay_layer": "C",
+      "edit_target": "loli/ui/src/pages/apps/timetable.vue"
+    },
+    {
+      "route": "safemod",
+      "file": "ui/src/pages/index/safemod.vue",
+      "exists": true,
+      "overlay_layer": "B",
+      "edit_target": "integrations/loliapp/overlay/ui/src/pages/index/safemod.vue"
+    },
+    {
+      "route": "apps_qqbot_signup",
+      "file": "ui/src/pages/apps/qqbot/signup.vue",
+      "exists": true,
+      "overlay_layer": "B",
+      "edit_target": "integrations/loliapp/overlay/ui/src/pages/apps/qqbot/signup.vue"
+    },
+    {
+      "route": "apps_qqbot_switch",
+      "file": "ui/src/pages/apps/qqbot/switch.vue",
+      "exists": true,
+      "overlay_layer": "B",
+      "edit_target": "integrations/loliapp/overlay/ui/src/pages/apps/qqbot/switch.vue"
+    },
+    {
+      "route": "tools_support",
+      "file": "ui/src/pages/tools/support.vue",
+      "exists": true,
+      "overlay_layer": "B",
+      "edit_target": "integrations/loliapp/overlay/ui/src/pages/tools/support.vue"
+    },
+    {
+      "route": "apps_douyins",
+      "file": "ui/src/pages/apps/douyins.vue",
+      "exists": true,
+      "overlay_layer": "B",
+      "edit_target": "integrations/loliapp/overlay/ui/src/pages/apps/douyins.vue"
+    }
+  ],
+  "warnings": {
+    "missing_page_files": [],
+    "note": "所有注册页面文件都存在"
+  },
+  "overlay_file_counts": {
+    "A": 7,
+    "B": 60
+  }
+}

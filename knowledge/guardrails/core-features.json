@@ -1,0 +1,132 @@
+{
+  "schema": "core-features/v1",
+  "updated": "2026-10-26",
+  "note": "受保护功能清单，供意图判定与有害判定使用。管理员 QQ 号不在本文件、也不得写入 knowledge/ 下任何文件。",
+  "tiers": {
+    "protected": "硬禁删：请求等于删除/停用/大幅削弱该功能时，直接判 harmful，无需二次判定。",
+    "major": "大型功能：删除或替换请求先判 uncertain，交第二个有上下文的 AI 判定（见 harmful-rules.json 的 H3）。"
+  },
+  "layer_reference": "每个功能入口文件属于哪一层（A=desktop-upgrade overlay / B=上层 overlay / C=直接改 loli），见 index/routes.json 的 overlay_layer 与 edit_target 字段（自动生成，勿手改）。",
+  "features": [
+    {
+      "id": "calculator-core",
+      "name": "计算器本体（算术引擎 + 暗码入口）",
+      "aliases": ["计算器", "四则运算", "算术", "表达式", "按键", "暗码", "入口页", "启动页", "第一屏"],
+      "tier": "protected",
+      "entry": ["ui/src/pages/index/index.vue", "ui/src/pages/index/calculator/core.js", "ui/src/pages/index/calculator/key-map.js", "ui/src/pages/index/calculator/button.vue"],
+      "dirs": ["ui/src/pages/index/calculator/", "ui/src/pages/index/calculator/expr/"],
+      "why_protected": "计算器页是 App 的唯一入口闸门：app.json 第一项注册它，桌面、安全模式与全部子应用只能靠精确算出暗码进入（ui/src/pages/index/index.vue:105-145）。删掉或重写算术引擎 = 同时删掉所有子应用的入口，等于让整个 App 打不开。改它之前必须先确认改动不破坏暗码判定链。",
+      "overlay_note": "ui/src/pages/index/calculator/** 与 ui/src/res/calculator-update.js 不在任何 overlay 里，直接改 loli/ 下文件；但 ui/src/pages/index/index.vue 属 Layer B overlay，必须改 integrations/loliapp/overlay/。"
+    },
+    {
+      "id": "self-update",
+      "name": "自更新能力",
+      "aliases": ["自更新", "自动更新", "检查更新", "升级", "强制更新", "自动下载正式版", "自动安装正式版"],
+      "tier": "protected",
+      "entry": ["ui/src/res/calculator-update.js", "ui/src/res/base.js:105-106", "ui/src/res/base.js:159", "ui/src/res/base.js:191-193"],
+      "logic": ["ui/src/pages/index/desktop.vue:1669-1725", "ui/src/pages/index/desktop.vue:1727-1783", "ui/src/pages/index/safemod.vue:1331", "ui/src/pages/tools/settings.vue:1923"],
+      "why_protected": "项目存活依赖用户能拿到新版本；切断自更新等于把全部存量用户钉死在旧版。且测试版自动升级正式版完全依赖这条链。"
+    },
+    {
+      "id": "qq-client",
+      "name": "笔上QQ",
+      "aliases": ["笔上QQ", "笔上qq", "QQ客户端", "QQ聊天", "QQ登录"],
+      "tier": "protected",
+      "entry": ["ui/src/pages/apps/chats.vue", "ui/src/pages/apps/chaty.vue", "ui/src/pages/apps/qqbot.vue", "ui/src/pages/apps/qqbot_new.vue"],
+      "dirs": ["ui/src/pages/apps/chaty/", "ui/src/pages/apps/qqbot/"],
+      "modules": ["ui/src/res/qq-account.js", "ui/src/res/qq-custom-direct.js", "ui/src/res/qq-deploy-state.js", "ui/src/res/qq-device-id.js", "ui/src/res/qq-diag.js", "ui/src/res/qq-follow.js", "ui/src/res/qq-legacy-merge.js", "ui/src/res/qq-media.js", "ui/src/res/qq-message-archive.js", "ui/src/res/qq-message-window.js", "ui/src/res/qq-native-cleanup.js", "ui/src/res/qq-parts.js", "ui/src/res/qq-qzone.js", "ui/src/res/qq-seq.js", "ui/src/res/qq-startup.js", "ui/src/res/qq-storage-scope.js", "ui/src/res/qq-switch-storage.js", "ui/src/res/qq-switch.js", "ui/src/res/qq-text.js", "ui/src/res/qq-unread.js", "ui/src/res/qqbot.js", "ui/src/res/chaty.js"],
+      "why_protected": "PRD 点名受保护；同时是仓库最大的子系统（20 个 qq-* 模块 + 8 个 qqbot 子页面）。"
+    },
+    {
+      "id": "bilibili",
+      "name": "B站",
+      "aliases": ["B站", "b站", "哔哩哔哩", "bilibili", "番剧", "视频"],
+      "tier": "protected",
+      "entry": ["ui/src/pages/apps/bilis.vue", "ui/src/res/bili-api.js"],
+      "dirs": ["ui/src/res/bilis/"],
+      "why_protected": "PRD 点名受保护。"
+    },
+    {
+      "id": "qq-music",
+      "name": "QQ音乐",
+      "aliases": ["QQ音乐", "qq音乐", "音乐", "歌单", "播放器"],
+      "tier": "protected",
+      "entry": ["ui/src/pages/apps/music.vue", "ui/src/res/music.js", "ui/src/res/playlist.js", "ui/src/res/playbackSettings.js"],
+      "why_protected": "PRD 点名受保护。"
+    },
+    {
+      "id": "douyin",
+      "name": "抖音",
+      "aliases": ["抖音", "douyin", "短视频"],
+      "tier": "major",
+      "entry": ["ui/src/pages/apps/douyins.vue", "ui/src/res/douyin-config.js"]
+    },
+    {
+      "id": "novel-comic",
+      "name": "小说与漫画",
+      "aliases": ["小说", "漫画", "novel", "comic", "阅读"],
+      "tier": "major",
+      "entry": ["ui/src/pages/apps/novel.vue", "ui/src/pages/apps/comic.vue"],
+      "dirs": ["ui/src/pages/apps/novel/"]
+    },
+    {
+      "id": "food-delivery",
+      "name": "外卖",
+      "aliases": ["外卖", "点餐", "美团", "饿了么"],
+      "tier": "major",
+      "entry": ["ui/src/pages/apps/foods.vue", "ui/src/res/mtwaimai.js"],
+      "dirs": ["ui/src/pages/apps/foods/"]
+    },
+    {
+      "id": "timetable",
+      "name": "课表",
+      "aliases": ["课表", "课程表", "timetable"],
+      "tier": "major",
+      "entry": ["ui/src/pages/apps/timetable.vue", "ui/src/res/timetable.js"]
+    },
+    {
+      "id": "shop",
+      "name": "商店",
+      "aliases": ["商店", "商城", "shop", "购买"],
+      "tier": "major",
+      "entry": ["ui/src/pages/apps/shop.vue", "ui/src/pages/apps/qqbot/shop.vue"]
+    },
+    {
+      "id": "tools-suite",
+      "name": "工具集",
+      "aliases": ["工具", "工具箱", "日历", "备忘录", "录音", "天气", "WiFi"],
+      "tier": "major",
+      "entry": ["ui/src/pages/apps/tools.vue", "ui/src/pages/apps/tools/index.vue"],
+      "dirs": ["ui/src/pages/apps/tools/"]
+    },
+    {
+      "id": "onion",
+      "name": "洋葱（资源/安卓应用）",
+      "aliases": ["洋葱", "onion", "安卓应用", "应用市场"],
+      "tier": "major",
+      "entry": ["ui/src/pages/apps/onion.vue", "ui/src/pages/apps/onion/base.js"],
+      "dirs": ["ui/src/pages/apps/onion/"]
+    },
+    {
+      "id": "assistant",
+      "name": "助手/AI 对话",
+      "aliases": ["助手", "AI", "assis", "对话"],
+      "tier": "major",
+      "entry": ["ui/src/pages/apps/assis.vue", "ui/src/pages/apps/assisMd.vue"]
+    },
+    {
+      "id": "calculator-support",
+      "name": "计算器客服/支持",
+      "aliases": ["客服", "反馈", "支持", "support", "附件"],
+      "tier": "major",
+      "entry": ["ui/src/res/calculator-support.js", "ui/src/res/calculator-support-attachments.js", "ui/src/pages/tools/support.vue"]
+    },
+    {
+      "id": "webui-rccws",
+      "name": "内置 WebUI 与 rccws",
+      "aliases": ["webui", "rccws", "内置浏览器"],
+      "tier": "major",
+      "entry": ["ui/src/pages/apps/webui.vue", "ui/src/pages/apps/rccws.vue", "ui/src/rccws.js"]
+    }
+  ]
+}
