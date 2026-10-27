@@ -1340,11 +1340,15 @@ export const qqbotMixin = {
     },
 
     _notifyBgEngine: function (action, data) {
-      if (typeof $falcon !== 'undefined') {
+      if (typeof $falcon === 'undefined' || typeof $falcon.trigger !== 'function') return false;
+      try {
         $falcon.trigger('qqbot_bg_command', {
           action: action,
           data: data || {}
         });
+        return true;
+      } catch (e) {
+        return false;
       }
     },
 
@@ -1507,6 +1511,7 @@ export const qqbotMixin = {
       var directOwn = this._isDirectConnection === true;
       if (!directOwn && payload.connected !== undefined) {
         this.wsConnected = payload.connected;
+        if (!payload.connected) this._failAllOutgoing('后台连接已断开，点下方失败提示重试');
         this.wsState = payload.state || (payload.connected ? 'connected' : (this.wsManualStop ? 'stopped' : 'reconnecting'));
       }
       if (payload.statusMessage !== undefined) this.wsStatusMessage = payload.statusMessage || '';
@@ -1961,7 +1966,7 @@ export const qqbotMixin = {
     getAvatarUrl: function (type, id) {
       // 会话列表每行都要一张头像：显示框只有 40px，取 640px 是白付 20 多倍的解码成本
       // （2026-09-24 卡顿修复，滚动时尤其明显）。s=140 在 3 倍屏下仍然清晰。
-      if (type === 'group') return 'https://p.qlogo.cn/gh/' + id + '/' + id + '/640/';
+      if (type === 'group') return 'https://p.qlogo.cn/gh/' + id + '/' + id + '/140/';
       return 'https://q1.qlogo.cn/g?b=qq&nk=' + id + '&s=140';
     },
 
@@ -1997,9 +2002,11 @@ export const qqbotMixin = {
     },
 
     openInputKB: function () {
-      if (!this.currentChat) return;
-      if (!this.wsConnected && !this.backgroundMode) return;
-      
+      if (!this.currentChat) {
+        if (this.toast) this.toast('请先选择会话');
+        return;
+      }
+
       var self = this;
       self.callKeyboard('', function (val) {
         var text = (val || '').trim();
@@ -2191,6 +2198,7 @@ export const qqbotMixin = {
       }
       if (this.wsConnectTimer) { clearTimeout(this.wsConnectTimer); this.wsConnectTimer = null; }
       if (this.wsReconnectTimer) { clearTimeout(this.wsReconnectTimer); this.wsReconnectTimer = null; }
+      this._failAllOutgoing('连接已断开，点下方失败提示重试');
       // 轮询任务不分前后台模式，一律先摘掉：调度器里的任务不会随 this.ws=null 自动失效
       if (this.wsTimer) { clearInterval(this.wsTimer); this.wsTimer = null; }
       this._qqSchedRemove('wsPoll');
@@ -2221,6 +2229,7 @@ export const qqbotMixin = {
     },
 
     handleWSClosed: function () {
+      this._failAllOutgoing('连接已断开，点下方失败提示重试');
       // 连接断开时同步任务必然作废：清掉挂起状态，避免界面停在“正在同步...”。
       if (typeof this.cancelHistoryPull === 'function') this.cancelHistoryPull('连接已断开');
       if (this.wsManualStop) return;
@@ -2286,6 +2295,7 @@ export const qqbotMixin = {
       }
       if (evt.type === 'close') {
         this.wsConnected = false;
+        this._failAllOutgoing('连接已断开，点下方失败提示重试');
         // 断线时把"正在同步"的挂起状态清掉，否则消息区会一直停在“正在同步...”。
         if (typeof this.cancelHistoryPull === 'function') this.cancelHistoryPull('连接已断开');
         if (Number(evt.code) === 4001) {
@@ -2386,13 +2396,12 @@ export const qqbotMixin = {
       // 直连（2026-10-05）：直连用户前台有自己的 WS，发送走自己的连接。
       // 经引擎转发的话回包（e_login / send_N）到引擎就被丢弃——前台拿不到
       // 自己的账号信息、发出的消息永远停在"发送中"。
+      // 返回是否已交给原生层/后台引擎；调用方据此显示失败，不能再静默吞错。
       if (this.backgroundMode && this._isDirectConnection !== true) {
-        this._notifyBgEngine('ws_send', obj);
-        return;
+        return this._notifyBgEngine('ws_send', obj);
       }
-      if (this.ws && this.wsConnected) {
-        try { this.ws.send(JSON.stringify(obj)); } catch (e) {}
-      }
+      if (!this.ws || !this.wsConnected || typeof this.ws.send !== 'function') return false;
+      try { this.ws.send(JSON.stringify(obj)); return true; } catch (e) { return false; }
     },
 
     // 不走 wsConnected 判定的发送口：device_ready 这类帧到达时本地可能还没标记已连接，
@@ -3889,6 +3898,54 @@ export const qqbotMixin = {
       return (msgId === undefined || msgId === null) ? '' : String(msgId);
     },
 
+    // 所有发送共用调度器里的一条 1s 检查任务；不为每条消息另开宿主定时器。
+    _syncOutgoingTimeoutTask: function () {
+      var pending = this.pendingOutgoingByEcho || {};
+      var hasPending = false;
+      for (var echo in pending) {
+        if (Object.prototype.hasOwnProperty.call(pending, echo) && pending[echo]) {
+          hasPending = true;
+          break;
+        }
+      }
+      if (hasPending) {
+        var self = this;
+        this._qqSchedAdd('sendTimeout', 1000, function () { self._checkOutgoingTimeouts(); });
+      } else if (this._qqSched) {
+        this._qqSchedRemove('sendTimeout');
+      }
+    },
+
+    _checkOutgoingTimeouts: function () {
+      var now = Date.now();
+      var pending = this.pendingOutgoingByEcho || {};
+      var echoes = Object.keys(pending);
+      for (var i = 0; i < echoes.length; i++) {
+        var echo = echoes[i];
+        var item = pending[echo];
+        if (!item || now < Number(item.deadline || 0)) continue;
+        this.handleSendAck({
+          echo: echo,
+          status: 'failed',
+          retcode: -1,
+          wording: '发送超时，点下方失败提示重试'
+        });
+      }
+    },
+
+    _failAllOutgoing: function (reason) {
+      var pending = this.pendingOutgoingByEcho || {};
+      var echoes = Object.keys(pending);
+      for (var i = 0; i < echoes.length; i++) {
+        this.handleSendAck({
+          echo: echoes[i],
+          status: 'failed',
+          retcode: -1,
+          wording: reason || '连接已断开，点下方失败提示重试'
+        });
+      }
+    },
+
     handleSendAck: function (packet) {
       var echo = String((packet && packet.echo) || '');
       if (echo.indexOf('send_') !== 0) return false;
@@ -3932,6 +3989,7 @@ export const qqbotMixin = {
       }
       if (!ok && this.toast) this.toast('发送失败');
       delete this.pendingOutgoingByEcho[echo];
+      this._syncOutgoingTimeoutTask();
       return true;
     },
 
@@ -4286,10 +4344,12 @@ export const qqbotMixin = {
       this.selectChat(found);
     },
 
-    doSend: function (text) {
-      if (!this.currentChat || !text) return;
-      if (!this.wsConnected && !this.backgroundMode) return;
-      
+    doSend: function (text, retryTarget) {
+      if (!this.currentChat || !text) {
+        if (this.toast) this.toast(!this.currentChat ? '请先选择会话' : '消息不能为空');
+        return null;
+      }
+
       var type = this.currentChat.type;
       var id = this.currentChat.id;
       var echo = 'send_' + (++this.echoCounter);
@@ -4300,37 +4360,99 @@ export const qqbotMixin = {
       } else {
         payload = { action: 'send_private_msg', params: { user_id: id, message: text }, echo: echo, client_msg_id: localId };
       }
-      this.wsSend(payload);
 
       var time = Math.floor(Date.now() / 1000);
       var textPreview = this.extractText(text);
       var parts = this.parseMessageParts(text);
-
-      var msgObj = {
-        schemaVersion: QQBOT_MESSAGE_SCHEMA_VERSION,
-        msgId: null,
-        localId: localId,
-        senderName: this.selfNick || this.selfId || 'Me',
-        senderId: String(this.selfId),
-        text: textPreview, parts: parts, raw: text, rawMessage: text, time: time, isSelf: true,
-        fingerprint: oneBotMessageFingerprint(text),
-        sendStatus: 'sending'
-      };
-
       var msgArray = this.getMessagesArray(type, id);
-      msgArray.push(msgObj);
+      var msgObj = null;
+      var retryIndex = -1;
+
+      if (retryTarget) {
+        for (var r = msgArray.length - 1; r >= 0; r--) {
+          var candidate = msgArray[r];
+          if (candidate === retryTarget || (candidate && retryTarget.localId && String(candidate.localId || '') === String(retryTarget.localId))) {
+            retryIndex = r;
+            msgObj = candidate;
+            break;
+          }
+        }
+        if (retryIndex < 0 || !msgObj) return null;
+        // 旧请求即便稍后回包，也不能把这次重试的新 localId 改掉。
+        var oldLocalId = String(retryTarget.localId || '');
+        var oldEchoes = Object.keys(this.pendingOutgoingByEcho || {});
+        for (var o = 0; o < oldEchoes.length; o++) {
+          var oldPending = this.pendingOutgoingByEcho[oldEchoes[o]];
+          if (oldPending && String(oldPending.localId || '') === oldLocalId) {
+            delete this.pendingOutgoingByEcho[oldEchoes[o]];
+          }
+        }
+        msgObj.msgId = null;
+        msgObj.localId = localId;
+        msgObj.text = textPreview;
+        msgObj.parts = parts;
+        msgObj.raw = text;
+        msgObj.rawMessage = text;
+        msgObj.time = time;
+        msgObj.fingerprint = oneBotMessageFingerprint(text);
+        msgObj.sendStatus = 'sending';
+        delete msgObj.sendError;
+        msgObj._renderParts = null;
+        msgObj._replyParts = null;
+        msgObj._bodyParts = null;
+        msgArray.splice(retryIndex, 1, msgObj);
+      } else {
+        msgObj = {
+          schemaVersion: QQBOT_MESSAGE_SCHEMA_VERSION,
+          msgId: null,
+          localId: localId,
+          senderName: this.selfNick || this.selfId || 'Me',
+          senderId: String(this.selfId),
+          text: textPreview, parts: parts, raw: text, rawMessage: text, time: time, isSelf: true,
+          fingerprint: oneBotMessageFingerprint(text),
+          sendStatus: 'sending'
+        };
+        msgArray.push(msgObj);
+      }
+
+      // 先登记本地消息和 echo，再交给原生层；同步回包/同步异常都不会丢对账。
       this.pendingOutgoingByEcho[echo] = {
         chatType: type,
         chatId: String(id),
-        localId: localId
+        localId: localId,
+        deadline: Date.now() + 30000
       };
+      this._syncOutgoingTimeoutTask();
       this.saveChatMessagesToDB(type, id);
       this.messages = msgArray;
       this.touchChat(type, id, this.currentChat.name, textPreview, time, true);
       this.clearUnread(type, id);
       this.selectedMsg = null;
       this.scrollToBottom(true);
+
+      var canAttempt = this.wsConnected || (this.backgroundMode && this._isDirectConnection !== true);
+      var sent = canAttempt ? this.wsSend(payload) : false;
+      if (!sent) {
+        this.handleSendAck({
+          echo: echo,
+          status: 'failed',
+          retcode: -1,
+          wording: canAttempt ? '发送失败，点下方失败提示重试' : (this.wsStatusMessage || '当前未连接，点下方失败提示重试')
+        });
+      }
       return echo;
+    },
+
+    retrySendMessage: function (message) {
+      if (!message || !message.isSelf || message.sendStatus !== 'failed' || !this.currentChat) return null;
+      var raw = message.rawMessage !== undefined && message.rawMessage !== null
+        ? message.rawMessage
+        : (message.raw !== undefined && message.raw !== null ? message.raw : (message.parts || message.text));
+      if (!raw) {
+        if (this.toast) this.toast('原消息内容已丢失，无法重试');
+        return null;
+      }
+      return this.doSend(raw, message);
     },
 
     // ===== 消息区自动滚动 =====
@@ -6003,8 +6125,17 @@ export const qqBgMixin = {
         }
         this.syncQQBgState();
       } else if (payload.action === 'ws_send') {
+        var sent = false;
         if (this.qqBgWs && this.qqBgConnected && payload.data) {
-          try { this.qqBgWs.send(JSON.stringify(payload.data)); } catch(e) {}
+          try { this.qqBgWs.send(JSON.stringify(payload.data)); sent = true; } catch(e) {}
+        }
+        // 引擎不可用也要给前台一个 send_* 失败回执，不能让气泡白等 30 秒。
+        var echo = String((payload.data && payload.data.echo) || '');
+        if (!sent && echo.indexOf('send_') === 0 && this._qqFgActive && typeof $falcon !== 'undefined') {
+          $falcon.trigger('qqbot_bg_msg', {
+            type: 'send_ack',
+            packet: { echo: echo, status: 'failed', retcode: -1, wording: '后台连接不可用，请重试' }
+          });
         }
       } else if (payload.action === 'fg_opened') {
         this._qqFgActive = true;
@@ -6911,8 +7042,8 @@ export const qqBgMixin = {
     },
 
     getQQAvatarUrl: function (type, id) {
-      if (type === 'group') return 'https://p.qlogo.cn/gh/' + id + '/' + id + '/640/';
-      return 'https://q1.qlogo.cn/g?b=qq&nk=' + id + '&s=640';
+      if (type === 'group') return 'https://p.qlogo.cn/gh/' + id + '/' + id + '/140/';
+      return 'https://q1.qlogo.cn/g?b=qq&nk=' + id + '&s=140';
     },
 
     pushDesktopNotice: function (icon, color, title, desc, chatType, chatId) {

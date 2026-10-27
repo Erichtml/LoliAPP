@@ -262,6 +262,9 @@
                 </div>
 
               </div>
+              <text v-if="m.isSelf && (m.sendStatus === 'sending' || m.sendStatus === 'failed')"
+                    :class="['msg-send-status', m.sendStatus === 'failed' ? 'msg-send-failed' : '']"
+                    @click.stop="retrySendMessage(m)">{{ m.sendStatus === 'failed' ? '发送失败 · 点击重试' : '发送中…' }}</text>
             </div>
             <div class="msg-av-wrap" v-if="m.isSelf" :class="isMessageGroupContinuation(m, i) ? 'msg-av-hidden' : ''" @click="recallImageMessage(m)">
               <image class="msg-av-img" :src="selfId ? 'https://q1.qlogo.cn/g?b=qq&nk=' + selfId + '&s=140' : ''"></image>
@@ -3467,9 +3470,8 @@ export default {
     },
 
     openInputKB: function () {
-      if (!this.currentChat) return;
-      if (!this.wsConnected && !this.backgroundMode) return;
-      
+      if (!this.currentChat) { this.toast('请先选择会话'); return; }
+
       var self = this;
       self.callKeyboard('', function (val) {
         var text = (val || '').trim();
@@ -3492,8 +3494,9 @@ export default {
         }
       }
       if (msg) {
-        this.doSend(msg);
-        this.pendingImages = [];
+        var echo = this.doSend(msg);
+        // 本地失败气泡已保留完整内容并可重试；只有根本没建起消息时才留下待发送图。
+        if (echo) this.pendingImages = [];
       }
     },
 
@@ -4160,6 +4163,8 @@ export default {
 .msg-content { margin-left: 8px; margin-right: 8px; max-width: 72%; }
 .msg-content-self { align-items: flex-end; }
 .msg-content-other { align-items: flex-start; }
+.msg-send-status { margin-top: 3px; color: #8c929c; font-size: 11px; line-height: 15px; }
+.msg-send-failed { color: #ff8a80; }
 .msg-sender-row { flex-direction: row; align-items: center; margin-bottom: 4px; }
 .msg-sender { color: #8c929c; font-size: 12px; }
 
