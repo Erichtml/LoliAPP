@@ -901,6 +901,11 @@ export const qqbotMixin = {
       groupList: [],
       friendList: [],
 
+      // 侧栏三列表渐进渲染（2026-10-27 卡顿优化）：Weex scroller 不回收子节点，
+      // 好友 100+ 时一次性全量渲染 ≈ 千级 DOM，撞「DOM>100 即卡」铁律且常驻。
+      // 先渲染前 N 行，scroller @loadmore / 点提示条再 +LOAD_MORE_STEP。
+      contactRenderCounts: { chats: 0, groups: 0, friends: 0 },
+
       // relay 推送规则（服务端 _relay_push 指令的回执/查询结果）
       relayPushMode: 'all',
       relayPushList: [],

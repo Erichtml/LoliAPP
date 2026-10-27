@@ -44,7 +44,7 @@
           </div>
         </div>
 
-        <scroller class="contact-scroller">
+        <scroller class="contact-scroller" @loadmore="onContactListLoadMore" loadmoreoffset="300">
         <div v-if="activeTab === 'chats'">
           <div v-if="pendingAddRequestCount > 0 && !searchText" class="c-item" @click="openRequestPanel">
             <div class="c-av-wrap">
@@ -58,7 +58,7 @@
               <text class="badge-t">{{ pendingAddRequestCount > 99 ? '99+' : pendingAddRequestCount }}</text>
             </div>
           </div>
-          <div v-for="(c, i) in filteredChatList" :key="'chat_' + c.type + '_' + c.id"
+          <div v-for="(c, i) in renderChatList" :key="'chat_' + c.type + '_' + c.id"
                :class="['c-item', isCurrent(c) ? 'c-active' : '']"
                @click="selectChat(c)">
             <div class="c-av-wrap">
@@ -82,7 +82,7 @@
         </div>
 
         <div v-if="activeTab === 'groups'">
-          <div v-for="(g, i) in filteredGroupList" :key="'group_' + g.group_id" class="c-item" @click="openGroup(g)">
+          <div v-for="(g, i) in renderGroupList" :key="'group_' + g.group_id" class="c-item" @click="openGroup(g)">
             <div class="c-av-wrap">
               <image class="c-av-img" :src="'https://p.qlogo.cn/gh/' + g.group_id + '/' + g.group_id + '/140/'"></image>
             </div>
@@ -109,7 +109,7 @@
               <text class="badge-t">{{ pendingAddRequestCount > 99 ? '99+' : pendingAddRequestCount }}</text>
             </div>
           </div>
-          <div v-for="(f, i) in filteredFriendList" :key="'friend_' + f.user_id" class="c-item" @click="openFriend(f)">
+          <div v-for="(f, i) in renderFriendList" :key="'friend_' + f.user_id" class="c-item" @click="openFriend(f)">
             <div class="c-av-wrap">
               <image class="c-av-img" :src="'https://q1.qlogo.cn/g?b=qq&nk=' + f.user_id + '&s=140'"></image>
             </div>
@@ -120,6 +120,11 @@
           </div>
           <div v-if="filteredFriendList.length === 0" class="empty-hint">
             <text class="empty-t">{{ searchText ? '没有匹配的好友' : '暂无联系人' }}</text>
+          </div>
+        </div>
+        <div v-if="contactListMoreCount > 0" class="c-item" @click="onContactListLoadMore">
+          <div class="c-body">
+            <text class="c-preview">{{ '上拉或点击加载更多（还有 ' + contactListMoreCount + ' 项）' }}</text>
           </div>
         </div>
         </scroller>
@@ -915,6 +920,9 @@ const QQBOT_AUDIO_CACHE_DIR = QQBOT_DOWNLOAD_DIR + '/QQBotAudio';
 const QQBOT_DB_KEY_POPUP_NOTICE = 'ob_popup_notice_enabled';
 const QQBOT_DB_KEY_SIDE_COLLAPSED = 'ob_side_collapsed';
 const DEFAULT_SCREEN_WIDTH = 960;
+// 侧栏列表渐进渲染：初始 30 行，@loadmore 每次追加 40 行
+const QQBOT_CONTACT_RENDER_STEP = 30;
+const QQBOT_CONTACT_LOAD_MORE_STEP = 40;
 const DEFAULT_SCREEN_HEIGHT = 266;
 const VIEWER_SCALE_STEP = 0.5;
 const VIEWER_SCALE_MIN = 1;
@@ -1004,6 +1012,10 @@ export default {
       msgAtBottom: true,
     }
   },
+  watch: {
+    activeTab: function () { this.resetContactRenderCounts(); },
+    searchText: function () { this.resetContactRenderCounts(); }
+  },
   computed: {
     // 指定会话拉取：最近活跃的 15 个会话（群/友都在）
     historyPickChats: function () {
@@ -1088,6 +1100,32 @@ export default {
         var id = String((f && f.user_id) || '');
         return name.indexOf(kw) >= 0 || id.indexOf(kw) >= 0;
       });
+    },
+    // 渐进渲染（配合 @loadmore）：counts 为 0 时按初始步长起步，
+    // 切 tab / 改搜索词时由 watcher 归零回到初始量。
+    renderChatList: function () {
+      var n = Math.max(Number(this.contactRenderCounts.chats) || 0, QQBOT_CONTACT_RENDER_STEP);
+      var list = this.filteredChatList;
+      return list.length > n ? list.slice(0, n) : list;
+    },
+    renderGroupList: function () {
+      var n = Math.max(Number(this.contactRenderCounts.groups) || 0, QQBOT_CONTACT_RENDER_STEP);
+      var list = this.filteredGroupList;
+      return list.length > n ? list.slice(0, n) : list;
+    },
+    renderFriendList: function () {
+      var n = Math.max(Number(this.contactRenderCounts.friends) || 0, QQBOT_CONTACT_RENDER_STEP);
+      var list = this.filteredFriendList;
+      return list.length > n ? list.slice(0, n) : list;
+    },
+    contactListMoreCount: function () {
+      var total = this.activeTab === 'groups' ? this.filteredGroupList.length
+        : this.activeTab === 'contacts' ? this.filteredFriendList.length
+        : this.filteredChatList.length;
+      var shown = this.activeTab === 'groups' ? this.renderGroupList.length
+        : this.activeTab === 'contacts' ? this.renderFriendList.length
+        : this.renderChatList.length;
+      return Math.max(0, total - shown);
     },
     viewerViewportWidth: function () {
       return Math.max(Number(this.screenWidth) || DEFAULT_SCREEN_WIDTH, 1);
@@ -1248,6 +1286,17 @@ export default {
   },
 
   methods: {
+    // 侧栏渐进渲染：scroller @loadmore 或点提示条追加一批；
+    // 切 tab / 搜索词变化时 watcher 归零（回到初始 30 行，别越滚越多常驻）。
+    onContactListLoadMore: function () {
+      var key = this.activeTab === 'groups' ? 'groups'
+        : this.activeTab === 'contacts' ? 'friends' : 'chats';
+      var cur = Math.max(Number(this.contactRenderCounts[key]) || 0, QQBOT_CONTACT_RENDER_STEP);
+      this.contactRenderCounts[key] = cur + QQBOT_CONTACT_LOAD_MORE_STEP;
+    },
+    resetContactRenderCounts: function () {
+      this.contactRenderCounts = { chats: 0, groups: 0, friends: 0 };
+    },
     // 启动罩子：初始化完成后排队淡出；罩子至少展示 900ms，避免闪屏
     queueCoverReveal: function (t0) {
       var self = this;
