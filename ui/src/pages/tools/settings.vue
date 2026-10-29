@@ -31,7 +31,7 @@
             </div>
             <div class="account-info">
               <text class="account-name">{{ userInfo.nick || '已登录' }}</text>
-              <text class="account-hint">{{ userInfo.id || '' }}</text>
+              <text class="account-hint">{{ userInfo.chaty_id || userInfo.id || '' }}</text>
             </div>
             <text class="arrow" style="color: #8e918f;">›</text>
           </div>
@@ -358,38 +358,74 @@
               <text class="login-slogan">登录以同步数据与管理余额</text>
             </div>
 
-            <text class="section-title">账号信息</text>
-            <div class="card">
-              <div class="item" @click="openKeyboard('loginId')">
-                <div class="item-body">
-                  <text class="item-title">账号</text>
-                </div>
-                <text class="login-input-display" :style="{ color: loginForm.id ? '#e3e3e3' : '#8e918f' }">
-                  {{ loginForm.id || '请输入QQ号' }}
-                </text>
-              </div>
-              <div class="divider"></div>
-              <div class="item" @click="openKeyboard('loginPw')">
-                <div class="item-body">
-                  <text class="item-title">密码</text>
-                </div>
-                <text class="login-input-display" :style="{ color: loginForm.pw ? '#e3e3e3' : '#8e918f' }">
-                  {{ loginForm.pw ? '••••••••' : '请输入密码' }}
-                </text>
-              </div>
+            <!-- 登录方式切换：chaty号+密码 / 手机号+验证码 -->
+            <div style="display:flex;flex-direction:row;margin:0 14px 8px 14px;">
+              <text :style="{ flex: 1, textAlign: 'center', fontSize: '14px', paddingTop: '8px', paddingBottom: '8px', color: loginMode === 'pw' ? '#4A90E2' : '#8e918f' }" @click="switchLoginMode('pw')">账号密码登录</text>
+              <text :style="{ flex: 1, textAlign: 'center', fontSize: '14px', paddingTop: '8px', paddingBottom: '8px', color: loginMode === 'sms' ? '#4A90E2' : '#8e918f' }" @click="switchLoginMode('sms')">手机验证码登录</text>
             </div>
+
+            <template v-if="loginMode === 'pw'">
+              <text class="section-title">账号信息</text>
+              <div class="card">
+                <div class="item" @click="openKeyboard('loginId')">
+                  <div class="item-body">
+                    <text class="item-title">账号</text>
+                  </div>
+                  <text class="login-input-display" :style="{ color: loginForm.id ? '#e3e3e3' : '#8e918f' }">
+                    {{ loginForm.id || 'chaty号 / 手机号' }}
+                  </text>
+                </div>
+                <div class="divider"></div>
+                <div class="item" @click="openKeyboard('loginPw')">
+                  <div class="item-body">
+                    <text class="item-title">密码</text>
+                  </div>
+                  <text class="login-input-display" :style="{ color: loginForm.pw ? '#e3e3e3' : '#8e918f' }">
+                    {{ loginForm.pw ? '••••••••' : '请输入密码' }}
+                  </text>
+                </div>
+              </div>
+            </template>
+
+            <template v-else>
+              <text class="section-title">手机验证码</text>
+              <div class="card">
+                <div class="item" @click="openKeyboard('smsPhone')">
+                  <div class="item-body">
+                    <text class="item-title">手机号</text>
+                  </div>
+                  <text class="login-input-display" :style="{ color: smsForm.phone ? '#e3e3e3' : '#8e918f' }">
+                    {{ smsForm.phone || '请输入手机号' }}
+                  </text>
+                </div>
+                <div class="divider"></div>
+                <div class="item" @click="openKeyboard('smsCode')">
+                  <div class="item-body">
+                    <text class="item-title">验证码</text>
+                  </div>
+                  <text class="login-input-display" :style="{ color: smsForm.code ? '#e3e3e3' : '#8e918f' }">
+                    {{ smsForm.code || '请输入验证码' }}
+                  </text>
+                </div>
+              </div>
+              <div class="card" style="margin-top: 10px;">
+                <div class="login-btn-item" @click="sendSmsCode" :style="{ opacity: (smsSending || smsCooldown > 0) ? 0.5 : 1 }">
+                  <text class="login-btn-text">{{ smsCooldown > 0 ? (smsCooldown + 's 后重发') : (smsSending ? '发送中...' : '获取验证码') }}</text>
+                </div>
+              </div>
+            </template>
 
             <!-- 错误提示 -->
             <text v-if="loginError" class="login-error">{{ loginError }}</text>
 
             <!-- 登录按钮 -->
             <div class="card" style="margin-top: 14px;">
-              <div class="login-btn-item" @click="doLogin" :style="{ opacity: loginLoading ? 0.5 : 1 }">
+              <div class="login-btn-item" @click="loginMode === 'sms' ? doSmsLogin() : doLogin()" :style="{ opacity: loginLoading ? 0.5 : 1 }">
                 <text class="login-btn-text">{{ loginLoading ? '登录中...' : '登录' }}</text>
               </div>
             </div>
 
-            <text class="login-footer-hint">账号为QQ号，密码为砂糖云密码</text>
+            <text class="login-footer-hint">chaty号+密码，或手机号+验证码</text>
             <text class="login-register-hint">还没有账号？注册地址：auth.loliyc.com</text>
           </div>
 
@@ -401,7 +437,7 @@
                 <text class="login-logo-text">{{ (userInfo.nick || '?')[0] }}</text>
               </div>
               <text class="login-brand">{{ userInfo.nick || '已登录' }}</text>
-              <text class="login-slogan">{{ userInfo.id || '' }}</text>
+              <text class="login-slogan">chaty号 {{ userInfo.chaty_id || userInfo.id || '' }}</text>
             </div>
 
             <text class="section-title">账号资产</text>
@@ -472,7 +508,7 @@
               <div class="item">
                 <div class="item-body">
                   <text class="item-title">砂糖余额</text>
-                  <text class="item-subtitle">{{ userInfo.nick || '' }} · {{ userInfo.id || '' }}</text>
+                  <text class="item-subtitle">{{ userInfo.nick || '' }} · {{ userInfo.chaty_id || userInfo.id || '' }}</text>
                 </div>
                 <text class="status-text">{{ userInfo.money || 0 }} g</text>
               </div>
@@ -623,6 +659,7 @@
 
 <script>
 import {
+  AUTH_API_BASE_URL,
   AUTH_GET_URL,
   AUTH_LOGIN_URL,
   AUTH_NAME_SET_URL,
@@ -715,12 +752,21 @@ export default {
       loginLoading: false,
       loginRefreshLoading: false,
       loginError: '',
+      loginMode: 'pw', // pw=chaty号/手机号+密码  sms=手机号+验证码
       loginForm: {
         id: '',
         pw: ''
       },
+      smsForm: {
+        phone: '',
+        code: ''
+      },
+      smsSending: false,
+      smsCooldown: 0,
+      smsTimer: null,
       userInfo: {
         id: '',
+        chaty_id: '',
         nick: '',
         avatar: '',
         money: 0,
@@ -838,6 +884,10 @@ export default {
   },
   beforeDestroy() {
     if (this.updateTimer) clearInterval(this.updateTimer);
+    if (this.smsTimer) {
+      clearInterval(this.smsTimer);
+      this.smsTimer = null;
+    }
     this.stopRechargePoll();
     this.killDlShellPid();
     this.stopDlPoll();
@@ -926,6 +976,7 @@ export default {
       try {
         this.Dbase.write('sys_login_session', {
           id: this.userInfo.id,
+          chaty_id: this.userInfo.chaty_id,
           nick: this.userInfo.nick,
           avatar: this.userInfo.avatar,
           money: this.userInfo.money,
@@ -1004,6 +1055,7 @@ export default {
 
         if (data && data.code === 1 && data.cookie) {
           this.userInfo.id = savedId;
+          if (data.chaty_id) this.userInfo.chaty_id = data.chaty_id;
           this.userInfo.pw = savedPw;
           this.userInfo.cookie = data.cookie;
           this.isLoggedIn = true;
@@ -1035,7 +1087,7 @@ export default {
       if (this.loginLoading) return;
 
       if (!this.loginForm.id || !this.loginForm.id.trim()) {
-        this.loginError = '请输入账号（QQ号）';
+        this.loginError = '请输入chaty号或手机号';
         return;
       }
       if (!this.loginForm.pw || !this.loginForm.pw.trim()) {
@@ -1058,7 +1110,7 @@ export default {
         });
 
         this.log('发送请求: POST /api/login', '#8e918f');
-        this.log('Body: ' + requestBody, '#8e918f');
+        this.log('Body: {id:' + this.loginForm.id.trim() + ',pw:***}', '#8e918f');
 
         const res = await this.bridgeModule.Fetch.fetch(
           AUTH_LOGIN_URL,
@@ -1109,30 +1161,8 @@ export default {
 
           // ====== 处理登录结果 ======
           if (data && data.code === 1) {
-            let qqNumber = this.loginForm.id.trim();
-            let password = this.loginForm.pw;
-
-            this.userInfo = {
-              id: qqNumber + '@qq.com',
-              nick: qqNumber,
-              avatar: 'https://q1.qlogo.cn/g?b=qq&nk=' + qqNumber + '&s=100',
-              money: 0,
-              point: 0,
-              power: 0,
-              powerText: '普通用户',
-              cookie: data.cookie || '',
-              pw: password
-            };
-
-            this.isLoggedIn = true;
+            this.applyLoginSuccess(data, this.loginForm.id.trim(), this.loginForm.pw);
             this.loginForm.pw = '';
-            this.saveLoginSession();
-            this.log('登录成功', '#34C759');
-
-            // ★ 立即拉取完整用户信息
-            this.fetchUserInfo();
-            // ★ 登录后同步 chaty 登录账号（用新 cookie 重连）
-            this.syncChatyLoginCookie();
           } else if (data) {
             this.loginError = data.msg || '账号或密码错误';
             this.log('业务失败: ' + this.loginError, '#FF3B30');
@@ -1154,6 +1184,161 @@ export default {
       }
 
       this.loginLoading = false;
+    },
+
+    /** 解析 auth 接口响应（res.json() 失败时回退 res.text()） */
+    _authJson(res) {
+      let data = null;
+      try {
+        data = res.json();
+      } catch (e) {
+        try { data = JSON.parse(res.text()); } catch (e2) {}
+      }
+      return data;
+    },
+
+    /** auth 接口 POST 封装 */
+    async _authPost(path, body, timeout) {
+      if (!this.bridgeModule || !this.bridgeModule.Fetch) {
+        throw new Error('Fetch 模块不可用');
+      }
+      const res = await this.bridgeModule.Fetch.fetch(
+        AUTH_API_BASE_URL + '/' + path,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+          timeout: timeout || 10,
+          verifySSL: false
+        }
+      );
+      if (!res) throw new Error('网络无响应');
+      return this._authJson(res);
+    },
+
+    /** 登录成功后的统一收尾（密码登录 / 验证码登录共用） */
+    applyLoginSuccess(data, account, password) {
+      this.userInfo = {
+        id: account,
+        chaty_id: data.chaty_id || '',
+        nick: account,
+        avatar: '',
+        money: 0,
+        point: 0,
+        power: 0,
+        powerText: '普通用户',
+        cookie: data.cookie || '',
+        pw: password || this.userInfo.pw || ''
+      };
+
+      this.isLoggedIn = true;
+      this.saveLoginSession();
+      this.log('登录成功', '#34C759');
+
+      // ★ 立即拉取完整用户信息（昵称/头像/余额 + chaty号）
+      this.fetchUserInfo();
+      // ★ 登录后同步 chaty 登录账号（用新 cookie 重连）
+      this.syncChatyLoginCookie();
+    },
+
+    /** 切换登录方式 */
+    switchLoginMode(mode) {
+      this.loginMode = mode === 'sms' ? 'sms' : 'pw';
+      this.loginError = '';
+    },
+
+    /** 手机验证码：cap_new 拿拼图令牌 → sms_send 发码 */
+    async sendSmsCode() {
+      if (this.smsSending || this.smsCooldown > 0) return;
+
+      const phone = String(this.smsForm.phone || '').trim();
+      if (!/^1[3-9]\d{9}$/.test(phone)) {
+        this.loginError = '请输入正确的手机号';
+        return;
+      }
+
+      this.loginError = '';
+      this.smsSending = true;
+
+      try {
+        // 1) 申请人机验证令牌（服务端返回目标 x，端内直接带上）
+        const capRes = await this._authPost('cap_new', {}, 10);
+        if (!capRes || capRes.code !== 1 || !capRes.data || !capRes.data.id) {
+          this.loginError = (capRes && capRes.msg) || '人机验证失败，请重试';
+          return;
+        }
+
+        // 2) 发送验证码
+        const sendRes = await this._authPost('sms_send', {
+          phone: phone,
+          cap_id: capRes.data.id,
+          cap_x: capRes.data.x
+        }, 15);
+
+        if (sendRes && sendRes.code === 1) {
+          this.log('验证码已发送', '#34C759');
+          this.startSmsCooldown();
+        } else {
+          this.loginError = (sendRes && sendRes.msg) || '验证码发送失败';
+        }
+      } catch (e) {
+        this.loginError = '发送失败: ' + (e.message || e || '未知');
+        this.log('验证码异常: ' + (e.message || e), '#FF3B30');
+      } finally {
+        this.smsSending = false;
+      }
+    },
+
+    /** 60 秒重发倒计时 */
+    startSmsCooldown() {
+      this.smsCooldown = 60;
+      if (this.smsTimer) {
+        clearInterval(this.smsTimer);
+        this.smsTimer = null;
+      }
+      this.smsTimer = setInterval(() => {
+        this.smsCooldown -= 1;
+        if (this.smsCooldown <= 0) {
+          clearInterval(this.smsTimer);
+          this.smsTimer = null;
+          this.smsCooldown = 0;
+        }
+      }, 1000);
+    },
+
+    /** 手机号 + 验证码登录 */
+    async doSmsLogin() {
+      if (this.loginLoading) return;
+
+      const phone = String(this.smsForm.phone || '').trim();
+      const code = String(this.smsForm.code || '').trim();
+
+      if (!/^1[3-9]\d{9}$/.test(phone)) {
+        this.loginError = '请输入正确的手机号';
+        return;
+      }
+      if (!/^\d{4,8}$/.test(code)) {
+        this.loginError = '请输入验证码';
+        return;
+      }
+
+      this.loginError = '';
+      this.loginLoading = true;
+
+      try {
+        const data = await this._authPost('sms_login', { phone: phone, code: code }, 15);
+        if (data && data.code === 1 && data.cookie) {
+          this.applyLoginSuccess(data, phone, '');
+          this.smsForm.code = '';
+        } else {
+          this.loginError = (data && data.msg) || '验证码登录失败';
+        }
+      } catch (e) {
+        this.loginError = '请求失败: ' + (e.message || e || '未知');
+        this.log('验证码登录异常: ' + (e.message || e), '#FF3B30');
+      } finally {
+        this.loginLoading = false;
+      }
     },
 
     /** 点击退出登录（弹确认框） */
@@ -1364,21 +1549,19 @@ export default {
           let d = result.data;
 
           this.userInfo.nick = d.nick || this.userInfo.nick;
-          this.userInfo.id = d.id || this.userInfo.id;
+          // 对外展示/续登一律用 chaty号；d.id 是手机号，不写进会话（避免泄露）
+          if (d.chaty_id) {
+            this.userInfo.chaty_id = String(d.chaty_id);
+            this.userInfo.id = String(d.chaty_id);
+          }
           this.userInfo.money = d.money !== undefined ? d.money : this.userInfo.money;
           this.userInfo.point = d.point !== undefined ? d.point : this.userInfo.point;
           this.userInfo.power = d.power !== undefined ? d.power : this.userInfo.power;
           this.userInfo.powerText = ['普通用户', '管理员'][parseInt(this.userInfo.power)] || '普通用户';
 
-          // 头像：优先用服务器返回的，否则用QQ头像API
+          // 头像只认 auth 返回的（自定义或随机兜底），不再拼 QQ 头像
           if (d.avatar) {
             this.userInfo.avatar = d.avatar;
-          } else {
-            // 从 id 中提取QQ号（去掉 @qq.com）
-            let qq = String(d.id || this.userInfo.id).replace('@qq.com', '');
-            if (qq && /^\d+$/.test(qq)) {
-              this.userInfo.avatar = 'https://q1.qlogo.cn/g?b=qq&nk=' + qq + '&s=100';
-            }
           }
 
           this.saveLoginSession();
@@ -1448,11 +1631,17 @@ export default {
     executeLogout() {
       this.isLoggedIn = false;
       this.userInfo = {
-        id: '', nick: '', avatar: '',
+        id: '', chaty_id: '', nick: '', avatar: '',
         money: 0, point: 0, power: 0,
         powerText: '普通用户', cookie: '', pw: ''
       };
       this.loginForm = { id: '', pw: '' };
+      this.smsForm = { phone: '', code: '' };
+      this.smsCooldown = 0;
+      if (this.smsTimer) {
+        clearInterval(this.smsTimer);
+        this.smsTimer = null;
+      }
       this.showLogoutModal = false;
       this.clearLoginSession();
       // ★ 退出后同步 chaty 登录账号（清除 cookie，回退本机身份）
@@ -2252,6 +2441,10 @@ export default {
         initText = this.loginForm.id;
       } else if (mode === 'loginPw') {
         initText = this.loginForm.pw;
+      } else if (mode === 'smsPhone') {
+        initText = this.smsForm.phone;
+      } else if (mode === 'smsCode') {
+        initText = this.smsForm.code;
       } else if (mode === 'desktopLyricOffset') {
         initText = String(this.adaptationConfigs.desktopLyricOffsetSeconds);
       } else if (mode === 'desktopEntrySecret') {
@@ -2283,6 +2476,12 @@ export default {
         this.loginError = '';
       } else if (mode === 'loginPw') {
         this.loginForm.pw = String(input || '');
+        this.loginError = '';
+      } else if (mode === 'smsPhone') {
+        this.smsForm.phone = String(input || '').replace(/[^0-9]/g, '').substring(0, 11);
+        this.loginError = '';
+      } else if (mode === 'smsCode') {
+        this.smsForm.code = String(input || '').replace(/[^0-9]/g, '').substring(0, 8);
         this.loginError = '';
       } else if (mode === 'desktopLyricOffset') {
         let raw = String(input || '').trim();
