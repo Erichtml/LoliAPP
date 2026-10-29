@@ -265,6 +265,7 @@ export default {
       loginRefreshLoading: false,
       userInfo: {
         id: '',
+        chaty_id: '',
         nick: '',
         avatar: '',
         money: 0,
@@ -852,6 +853,7 @@ export default {
       try {
         this.$Dbase.write('sys_login_session', {
           id: this.userInfo.id,
+          chaty_id: this.userInfo.chaty_id,
           nick: this.userInfo.nick,
           avatar: this.userInfo.avatar,
           money: this.userInfo.money,
@@ -938,6 +940,7 @@ export default {
 
         if (data && data.code === 1 && data.cookie) {
           this.userInfo.id = savedId;
+          if (data.chaty_id) this.userInfo.chaty_id = data.chaty_id;
           this.userInfo.pw = savedPw;
           this.userInfo.cookie = data.cookie;
           this.isLoggedIn = true;
@@ -989,20 +992,19 @@ export default {
           var d = result.data;
 
           this.userInfo.nick = d.nick || this.userInfo.nick;
-          this.userInfo.id = d.id || this.userInfo.id;
+          // 对外展示/续登一律用 chaty号；d.id 是手机号，不写进会话（避免泄露）
+          if (d.chaty_id) {
+            this.userInfo.chaty_id = String(d.chaty_id);
+            this.userInfo.id = String(d.chaty_id);
+          }
           this.userInfo.money = d.money !== undefined ? d.money : this.userInfo.money;
           this.userInfo.point = d.point !== undefined ? d.point : this.userInfo.point;
           this.userInfo.power = d.power !== undefined ? d.power : this.userInfo.power;
           this.userInfo.powerText = ['普通用户', '管理员'][parseInt(this.userInfo.power)] || '普通用户';
 
-          // 头像：优先服务器返回，否则用 QQ 头像 API
+          // 头像只认 auth 返回的（自定义或随机兜底），不再拼 QQ 头像
           if (d.avatar) {
             this.userInfo.avatar = d.avatar;
-          } else {
-            var qq = String(d.id || this.userInfo.id).replace('@qq.com', '');
-            if (qq && /^\d+$/.test(qq)) {
-              this.userInfo.avatar = 'https://q1.qlogo.cn/g?b=qq&nk=' + qq + '&s=100';
-            }
           }
 
           this.saveLoginSession();

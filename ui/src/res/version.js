@@ -1,4 +1,4 @@
-export const nowVersion = '2.0.78';
+export const nowVersion = '2.0.79';
 export const buildCode = '202610271136';
 export const clib = 'glibc';
 export const updateDir = 'toolchains/glibc';
