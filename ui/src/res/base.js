@@ -190,7 +190,9 @@ function applyNetworkRouteConfig(mode) {
   XVIDS_API_URL = API_BASE_URL;
   IWARA_API_URL = API_BASE_URL;
   CHATY_API_URL = API_BASE_URL;
-  CHATY_AVATAR_URL = joinUrl(API_BASE_URL, '/avatar');
+  // 兜底头像必须全端同源：手机 Chaty 用的是 api.loliyc.com，若按线路取
+  // 重庆 183 的 /avatar，两个实例各自随机出图，同一用户两端头像不一致。
+  CHATY_AVATAR_URL = 'https://api.loliyc.com/avatar';
   CHATY_WS_URL = config.chatyWsUrl;
 }
 
