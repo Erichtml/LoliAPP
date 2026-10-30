@@ -2222,6 +2222,12 @@ export const chatyMixin = {
       var isSelf = chatyIsSelfId(senderId, String(this.selfId));
       // 私聊中发送者为自己时（其他设备发的消息），会话 ID 取对端 target_id
       var chatId = String(isGroup ? data.group_id : (isSelf && data.target_id !== undefined && data.target_id !== null ? data.target_id : data.user_id));
+      // 兜底：私聊对端落到自己头上、而 target_id 是别人 ⇒ 必是自发回执被误判，归到 target 会话
+      if (!isGroup && !isSelf && data.target_id !== undefined && data.target_id !== null
+          && chatyIsSelfId(chatId, String(this.selfId)) && !chatyIsSelfId(String(data.target_id), String(this.selfId))) {
+        isSelf = true;
+        chatId = String(data.target_id);
+      }
       var senderName = '';
       if (data.sender) senderName = data.sender.card || data.sender.nickname || String(data.sender.user_id || '');
 
@@ -4072,14 +4078,24 @@ export const chatyBgMixin = {
       if (this.$chatyBgDbase) {
         try {
           var config = readChatyConfig(this.$chatyBgDbase);
-          selfId = config.selfId || '';
+          // selfId 缺失（配置未回填/升级丢失）时退 transportMac，否则自发回执
+          // 全被当成别人发来的 → 建出「自己给自己发消息」的会话
+          selfId = config.selfId || normalizeMacAddress(config.transportMac || '') || '';
         } catch(e) {}
       }
+      if (!selfId) selfId = normalizeMacAddress(this.transportMac || '') || '';
 
       var senderId = String(data.user_id || '');
       var isSelf = chatyIsSelfId(senderId, selfId);
       // 私聊中发送者为自己时（其他设备发的消息），会话 ID 取对端 target_id
       var chatId = String(isGroup ? data.group_id : (isSelf && data.target_id !== undefined && data.target_id !== null ? data.target_id : data.user_id));
+      // 兜底：私聊对端落到自己头上、而 target_id 是别人 ⇒ 必是自发回执被误判
+      //（曾致「转头自己给自己发了同样的消息」+ 发送方消息永远卡在发送中）
+      if (!isGroup && !isSelf && data.target_id !== undefined && data.target_id !== null
+          && chatyIsSelfId(chatId, selfId) && !chatyIsSelfId(String(data.target_id), selfId)) {
+        isSelf = true;
+        chatId = String(data.target_id);
+      }
 
       var senderName = '';
       if (data.sender) senderName = data.sender.card || data.sender.nickname || String(data.sender.user_id || '');
