@@ -47,7 +47,7 @@
 
         <scroller class="contact-scroller">
         <div v-if="activeTab === 'chats'">
-          <div v-for="(c, i) in filteredChatList" :key="'chat_' + c.type + '_' + c.id"
+          <div v-for="(c, i) in pagedChatList" :key="'chat_' + c.type + '_' + c.id"
                :class="['c-item', isCurrent(c) ? 'c-active' : '']"
                @click="selectChat(c)">
             <div class="c-av-wrap">
@@ -70,13 +70,17 @@
           <div v-if="filteredChatList.length === 0" class="empty-hint">
             <text class="empty-t">{{ loadingHistory ? '加载中...' : (isSearching ? '没有匹配的会话' : '暂无会话') }}</text>
           </div>
+          <!-- 会话列表渐进渲染：老设备攒上百会话全量渲染直接撞 DOM>100 卡死铁律 -->
+          <div v-if="hasMoreChats" class="load-more-contacts" @click="loadMoreChats">
+            <text class="load-more-contacts-txt">加载更多（{{ pagedChatList.length }} / {{ filteredChatList.length }}）</text>
+          </div>
         </div>
 
         <div v-if="activeTab === 'groups'">
           <div class="group-op-bar">
             <div class="group-op-btn" @click="openAddCard"><text class="group-op-btn-txt">＋ 建群 / 加群</text></div>
           </div>
-          <div v-for="(g, i) in filteredGroupList" :key="'group_' + g.group_id" class="c-item" @click="openGroup(g)">
+          <div v-for="(g, i) in pagedGroupList" :key="'group_' + g.group_id" class="c-item" @click="openGroup(g)">
             <div class="c-av-wrap">
               <image class="c-av-img" v-if="getAvatarUrl('group', g.group_id, g.avatar || g.group_avatar)" :src="getAvatarUrl('group', g.group_id, g.avatar || g.group_avatar)" @error="onChatyAvatarError('group', g.group_id, g.avatar || g.group_avatar)"></image>
               <div class="c-av-placeholder" v-else><text class="c-av-placeholder-text">{{ getChatyAvatarInitial(g.group_name) }}</text></div>
@@ -88,6 +92,9 @@
           </div>
           <div v-if="filteredGroupList.length === 0" class="empty-hint">
             <text class="empty-t">{{ isSearching ? '没有匹配的群组' : '暂无群组' }}</text>
+          </div>
+          <div v-if="hasMoreGroups" class="load-more-contacts" @click="loadMoreGroups">
+            <text class="load-more-contacts-txt">加载更多（{{ pagedGroupList.length }} / {{ filteredGroupList.length }}）</text>
           </div>
         </div>
 
@@ -802,6 +809,10 @@ export default {
       // v2.0.49 联系人分页：700+ 好友全量渲染卡死；默认只看在线，可搜离线
       contactsPage: 1,
       contactsPageSize: 50,
+      chatsPage: 1,
+      chatsPageSize: 40,
+      groupsPage: 1,
+      groupsPageSize: 40,
       contactsShowAll: false,
       viewerVisible: false,
       viewerImageUrl: '',
@@ -860,7 +871,7 @@ export default {
       }
     },
     // 搜索词/过滤模式变化回到第一页（结果集变了，旧页码无意义）
-    searchText: function() { this.contactsPage = 1; },
+    searchText: function() { this.contactsPage = 1; this.chatsPage = 1; this.groupsPage = 1; },
     contactsShowAll: function() { this.contactsPage = 1; },
     // 群列表推送（他人改名/公告标记/人数变化）→ 同步当前群聊显示名
     groupList: function (list) {
@@ -979,6 +990,25 @@ export default {
         var id = String((g && g.group_id) || '');
         return name.indexOf(kw) >= 0 || id.indexOf(kw) >= 0;
       });
+    },
+    // 会话/群组渐进渲染：同联系人分页（v2.0.49）一套思路，防 DOM>100
+    pagedChatList: function () {
+      var list = this.filteredChatList || [];
+      var size = this.chatsPageSize || 40;
+      return list.slice(0, (this.chatsPage || 1) * size);
+    },
+    hasMoreChats: function () {
+      var list = this.filteredChatList || [];
+      return list.length > (this.chatsPage || 1) * (this.chatsPageSize || 40);
+    },
+    pagedGroupList: function () {
+      var list = this.filteredGroupList || [];
+      var size = this.groupsPageSize || 40;
+      return list.slice(0, (this.groupsPage || 1) * size);
+    },
+    hasMoreGroups: function () {
+      var list = this.filteredGroupList || [];
+      return list.length > (this.groupsPage || 1) * (this.groupsPageSize || 40);
     },
     filteredFriendList: function () {
       var kw = String(this.searchText || '').trim().toLowerCase();
@@ -1830,8 +1860,10 @@ export default {
       if (this.sideCollapsed || this.activeTab !== tab) {
         this.activeTab = tab;
         this.setSideCollapsed(false);
-        // 进联系人页回第一页（上次翻页位置多半已过期）
+        // 进联系人/会话/群组页回第一页（上次翻页位置多半已过期）
         if (tab === 'contacts') this.contactsPage = 1;
+        if (tab === 'chats') this.chatsPage = 1;
+        if (tab === 'groups') this.groupsPage = 1;
       } else {
         this.setSideCollapsed(true);
       }
@@ -1841,6 +1873,12 @@ export default {
     },
     loadMoreContacts: function () {
       this.contactsPage = (this.contactsPage || 1) + 1;
+    },
+    loadMoreChats: function () {
+      this.chatsPage = (this.chatsPage || 1) + 1;
+    },
+    loadMoreGroups: function () {
+      this.groupsPage = (this.groupsPage || 1) + 1;
     },
     // 展开状态持久化：下次打开恢复上一次的收起/展开
     setSideCollapsed: function (v) {
