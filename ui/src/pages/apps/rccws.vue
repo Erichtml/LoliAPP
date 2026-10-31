@@ -2124,11 +2124,12 @@ export default {
         var sid = typeof item === 'string' ? item : rcString(item && item.session_id);
         if (sid) ids.push(sid);
       }
-      // 服务端活跃会话并入本地历史列表（本地记忆在前，去重）
-      var merged = (this.rcSessionHistory || []).slice(0);
-      for (var j = 0; j < ids.length; j++) {
-        if (merged.indexOf(ids[j]) < 0) merged.push(ids[j]);
-      }
+      // 服务端名册为权威（内存+排队+盘上 lazy 全量）：以服务端清单重建历史。
+      // 旧逻辑「本地在前 + 追加新 id + 截 30」两个病：攒满 30 条后新会话
+      // 永远被截掉（拉不进新列）；服务端已删的会话本地永不摘除（残留）。
+      var curSid = this.rcSessionId ? rcString(this.rcSessionId) : '';
+      var merged = ids.slice(0);
+      if (curSid && merged.indexOf(curSid) < 0) merged.unshift(curSid);
       this.rcSessionHistory = merged.slice(0, 30);
       this.saveRccwsSettings();
       // 用服务端 turn_active 同步「运行中」、turn_log 首条用户消息补标题、
