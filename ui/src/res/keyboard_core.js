@@ -62,6 +62,16 @@ export function extractKeyboardTouchPoint(event) {
   return { x: isFinite(x) ? x : 0, y: isFinite(y) ? y : 0 };
 }
 
+export function extractKeyboardTouchId(event) {
+  // 触点标识（内核 TRACKING_ID，gallery 真机验证同形态）：双指交替打同一个键
+  // 时区分两条轨迹；取不到返回 ''，调用方退 FIFO 结算
+  var source = event || {};
+  var touches = source.changedTouches || source.touches || (source.detail && (source.detail.changedTouches || source.detail.touches));
+  var point = touches && touches.length ? touches[0] : source;
+  var id = point && (point.identifier !== undefined ? point.identifier : point.id);
+  return id === undefined || id === null ? '' : String(id);
+}
+
 export function beginKeyPress(id, label, character, event, now) {
   var point = extractKeyboardTouchPoint(event);
   return {

@@ -118,19 +118,19 @@
             </div>
           </div>
           <div class="flex-row">
-            <div class="key special" :class="[darkTheme ? 't-dark-sp' : '', (darkTheme && isKeyPressed('sp-en-tab')) ? 't-sp-pressed-dark' : '']" @touchstart="markSpecialKeyPressed('sp-en-tab', true)" @touchend="markSpecialKeyPressed('sp-en-tab', false)" @touchcancel="markSpecialKeyPressed('sp-en-tab', false)" @click="insert('    ')"><text class="special-text" :class="darkTheme ? 't-dark-sp-text' : ''">Tab</text></div>
+            <div class="key special" :class="[darkTheme ? 't-dark-sp' : '', (darkTheme && isKeyPressed('sp-en-tab')) ? 't-sp-pressed-dark' : '']" @touchstart="onVirtualKeyTouch('down', 'sp-en-tab', '', 'insert', '    ', $event, false)" @touchmove="onVirtualKeyTouch('move', 'sp-en-tab', '', 'insert', '    ', $event, false)" @touchend="onVirtualKeyTouch('up', 'sp-en-tab', '', 'insert', '    ', $event, false)" @touchcancel="onVirtualKeyTouch('cancel', 'sp-en-tab', '', 'insert', '    ', $event, false)" @click="onVirtualKeyClick('sp-en-tab', 'insert', '    ')"><text class="special-text" :class="darkTheme ? 't-dark-sp-text' : ''">Tab</text></div>
             <div class="key" v-for="char in keysRow3" :key="char" :class="[darkTheme ? 't-dark' : '', isKeyPressed('en-' + char) ? (darkTheme ? 't-key-pressed-dark' : 'key-pressed') : '']" @touchstart="onVirtualKeyTouch('down', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @touchmove="onVirtualKeyTouch('move', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @touchend="onVirtualKeyTouch('up', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 'en-' + char, getCase(char), 'insert', getCase(char), $event, true)" @click="onVirtualKeyClick('en-' + char, 'insert', getCase(char))">
               <text class="key-text" :class="darkTheme ? 't-dark-key-text' : ''">{{ getCase(char) }}</text>
             </div>
-            <div class="key special" :class="[darkTheme ? 't-dark-sp' : '', (darkTheme && isKeyPressed('sp-en-del')) ? 't-sp-pressed-dark' : '']" @touchstart="markSpecialKeyPressed('sp-en-del', true)" @touchend="markSpecialKeyPressed('sp-en-del', false)" @touchcancel="markSpecialKeyPressed('sp-en-del', false)" @click="backspace"><text class="special-text" :class="darkTheme ? 't-dark-sp-text' : ''">DEL</text></div>
+            <div class="key special" :class="[darkTheme ? 't-dark-sp' : '', (darkTheme && isKeyPressed('sp-en-del')) ? 't-sp-pressed-dark' : '']" @touchstart="onVirtualKeyTouch('down', 'sp-en-del', '', 'backspace', '', $event, false)" @touchmove="onVirtualKeyTouch('move', 'sp-en-del', '', 'backspace', '', $event, false)" @touchend="onVirtualKeyTouch('up', 'sp-en-del', '', 'backspace', '', $event, false)" @touchcancel="onVirtualKeyTouch('cancel', 'sp-en-del', '', 'backspace', '', $event, false)" @click="onVirtualKeyClick('sp-en-del', 'backspace', '')"><text class="special-text" :class="darkTheme ? 't-dark-sp-text' : ''">DEL</text></div>
           </div>
           <div class="flex-row">
-            <div class="key special" :class="[isShifted ? 'toggle-active' : '', (!isShifted && darkTheme) ? 't-dark-sp' : '', (!isShifted && darkTheme && isKeyPressed('sp-en-shift')) ? 't-sp-pressed-dark' : '']" @touchstart="markSpecialKeyPressed('sp-en-shift', true)" @touchend="markSpecialKeyPressed('sp-en-shift', false)" @touchcancel="markSpecialKeyPressed('sp-en-shift', false)" @click="toggleShift">
+            <div class="key special" :class="[isShifted ? 'toggle-active' : '', (!isShifted && darkTheme) ? 't-dark-sp' : '', (!isShifted && darkTheme && isKeyPressed('sp-en-shift')) ? 't-sp-pressed-dark' : '']" @touchstart="onVirtualKeyTouch('down', 'sp-en-shift', '', 'shift', '', $event, false)" @touchmove="onVirtualKeyTouch('move', 'sp-en-shift', '', 'shift', '', $event, false)" @touchend="onVirtualKeyTouch('up', 'sp-en-shift', '', 'shift', '', $event, false)" @touchcancel="onVirtualKeyTouch('cancel', 'sp-en-shift', '', 'shift', '', $event, false)" @click="onVirtualKeyClick('sp-en-shift', 'shift', '')">
               <text class="special-text" :class="[isShifted ? 'text-white' : '', (!isShifted && darkTheme) ? 't-dark-sp-text' : '']">Shift</text>
             </div>
-            <div class="key space" :class="[darkTheme ? 't-dark' : '', (darkTheme && isKeyPressed('sp-en-space')) ? 't-key-pressed-dark' : '']" @touchstart="markSpecialKeyPressed('sp-en-space', true)" @touchend="markSpecialKeyPressed('sp-en-space', false)" @touchcancel="markSpecialKeyPressed('sp-en-space', false)" @click="insert(' ')"><text class="special-text" :class="darkTheme ? 't-dark-sp-text' : ''">Space</text></div>
-            <div class="key special" :class="[darkTheme ? 't-dark-sp' : '', (darkTheme && isKeyPressed('sp-en-dot')) ? 't-sp-pressed-dark' : '']" @touchstart="markSpecialKeyPressed('sp-en-dot', true)" @touchend="markSpecialKeyPressed('sp-en-dot', false)" @touchcancel="markSpecialKeyPressed('sp-en-dot', false)" @click="insert('.')"><text class="key-text" :class="darkTheme ? 't-dark-key-text' : ''">.</text></div>
-            <div class="key action" :class="[darkTheme ? 't-dark-action' : '', (darkTheme && isKeyPressed('sp-en-enter')) ? 't-action-pressed-dark' : '']" @touchstart="markSpecialKeyPressed('sp-en-enter', true)" @touchend="markSpecialKeyPressed('sp-en-enter', false)" @touchcancel="markSpecialKeyPressed('sp-en-enter', false)" @click="insert('\n')"><text class="action-text">Enter</text></div>
+            <div class="key space" :class="[darkTheme ? 't-dark' : '', (darkTheme && isKeyPressed('sp-en-space')) ? 't-key-pressed-dark' : '']" @touchstart="onVirtualKeyTouch('down', 'sp-en-space', '', 'insert', ' ', $event, false)" @touchmove="onVirtualKeyTouch('move', 'sp-en-space', '', 'insert', ' ', $event, false)" @touchend="onVirtualKeyTouch('up', 'sp-en-space', '', 'insert', ' ', $event, false)" @touchcancel="onVirtualKeyTouch('cancel', 'sp-en-space', '', 'insert', ' ', $event, false)" @click="onVirtualKeyClick('sp-en-space', 'insert', ' ')"><text class="special-text" :class="darkTheme ? 't-dark-sp-text' : ''">Space</text></div>
+            <div class="key special" :class="[darkTheme ? 't-dark-sp' : '', (darkTheme && isKeyPressed('sp-en-dot')) ? 't-sp-pressed-dark' : '']" @touchstart="onVirtualKeyTouch('down', 'sp-en-dot', '', 'insert', '.', $event, false)" @touchmove="onVirtualKeyTouch('move', 'sp-en-dot', '', 'insert', '.', $event, false)" @touchend="onVirtualKeyTouch('up', 'sp-en-dot', '', 'insert', '.', $event, false)" @touchcancel="onVirtualKeyTouch('cancel', 'sp-en-dot', '', 'insert', '.', $event, false)" @click="onVirtualKeyClick('sp-en-dot', 'insert', '.')"><text class="key-text" :class="darkTheme ? 't-dark-key-text' : ''">.</text></div>
+            <div class="key action" :class="[darkTheme ? 't-dark-action' : '', (darkTheme && isKeyPressed('sp-en-enter')) ? 't-action-pressed-dark' : '']" @touchstart="onVirtualKeyTouch('down', 'sp-en-enter', '', 'insert', '\n', $event, false)" @touchmove="onVirtualKeyTouch('move', 'sp-en-enter', '', 'insert', '\n', $event, false)" @touchend="onVirtualKeyTouch('up', 'sp-en-enter', '', 'insert', '\n', $event, false)" @touchcancel="onVirtualKeyTouch('cancel', 'sp-en-enter', '', 'insert', '\n', $event, false)" @click="onVirtualKeyClick('sp-en-enter', 'insert', '\n')"><text class="action-text">Enter</text></div>
           </div>
         </div>
 
@@ -147,19 +147,19 @@
             </div>
           </div>
           <div class="flex-row">
-            <div class="key special" :class="[isFilterOn ? 'toggle-active' : '', (!isFilterOn && darkTheme) ? 't-dark-sp' : '', (!isFilterOn && darkTheme && isKeyPressed('sp-cn-filter')) ? 't-sp-pressed-dark' : '']" @touchstart="markSpecialKeyPressed('sp-cn-filter', true)" @touchend="markSpecialKeyPressed('sp-cn-filter', false)" @touchcancel="markSpecialKeyPressed('sp-cn-filter', false)" @click="toggleFilter">
+            <div class="key special" :class="[isFilterOn ? 'toggle-active' : '', (!isFilterOn && darkTheme) ? 't-dark-sp' : '', (!isFilterOn && darkTheme && isKeyPressed('sp-cn-filter')) ? 't-sp-pressed-dark' : '']" @touchstart="onVirtualKeyTouch('down', 'sp-cn-filter', '', 'filter', '', $event, false)" @touchmove="onVirtualKeyTouch('move', 'sp-cn-filter', '', 'filter', '', $event, false)" @touchend="onVirtualKeyTouch('up', 'sp-cn-filter', '', 'filter', '', $event, false)" @touchcancel="onVirtualKeyTouch('cancel', 'sp-cn-filter', '', 'filter', '', $event, false)" @click="onVirtualKeyClick('sp-cn-filter', 'filter', '')">
               <text class="special-text" :class="[isFilterOn ? 'text-white' : '', (!isFilterOn && darkTheme) ? 't-dark-sp-text' : '']">Filter</text>
             </div>
             <div class="key cn-key" v-for="char in keysRow3" :key="char" :class="[darkTheme ? 't-dark' : '', isKeyPressed('cn-' + char) ? (darkTheme ? 't-key-pressed-dark' : 'key-pressed') : '']" @touchstart="onVirtualKeyTouch('down', 'cn-' + char, char, 'pinyin', char, $event, true)" @touchmove="onVirtualKeyTouch('move', 'cn-' + char, char, 'pinyin', char, $event, true)" @touchend="onVirtualKeyTouch('up', 'cn-' + char, char, 'pinyin', char, $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 'cn-' + char, char, 'pinyin', char, $event, true)" @click="onVirtualKeyClick('cn-' + char, 'pinyin', char)">
               <text class="key-text" :class="darkTheme ? 't-dark-key-text' : ''">{{ char }}</text>
             </div>
-            <div class="key special" :class="[darkTheme ? 't-dark-sp' : '', (darkTheme && isKeyPressed('sp-cn-del')) ? 't-sp-pressed-dark' : '']" @touchstart="markSpecialKeyPressed('sp-cn-del', true)" @touchend="markSpecialKeyPressed('sp-cn-del', false)" @touchcancel="markSpecialKeyPressed('sp-cn-del', false)" @click="handleCNBackspace"><text class="special-text" :class="darkTheme ? 't-dark-sp-text' : ''">DEL</text></div>
+            <div class="key special" :class="[darkTheme ? 't-dark-sp' : '', (darkTheme && isKeyPressed('sp-cn-del')) ? 't-sp-pressed-dark' : '']" @touchstart="onVirtualKeyTouch('down', 'sp-cn-del', '', 'cnBack', '', $event, false)" @touchmove="onVirtualKeyTouch('move', 'sp-cn-del', '', 'cnBack', '', $event, false)" @touchend="onVirtualKeyTouch('up', 'sp-cn-del', '', 'cnBack', '', $event, false)" @touchcancel="onVirtualKeyTouch('cancel', 'sp-cn-del', '', 'cnBack', '', $event, false)" @click="onVirtualKeyClick('sp-cn-del', 'cnBack', '')"><text class="special-text" :class="darkTheme ? 't-dark-sp-text' : ''">DEL</text></div>
           </div>
           <div class="flex-row">
-            <div class="key special" :class="[darkTheme ? 't-dark-sp' : '', (darkTheme && isKeyPressed('sp-cn-comma')) ? 't-sp-pressed-dark' : '']" @touchstart="markSpecialKeyPressed('sp-cn-comma', true)" @touchend="markSpecialKeyPressed('sp-cn-comma', false)" @touchcancel="markSpecialKeyPressed('sp-cn-comma', false)" @click="insert('，')"><text class="key-text" :class="darkTheme ? 't-dark-key-text' : ''">，</text></div>
-            <div class="key space" :class="[darkTheme ? 't-dark' : '', (darkTheme && isKeyPressed('sp-cn-space')) ? 't-key-pressed-dark' : '']" @touchstart="markSpecialKeyPressed('sp-cn-space', true)" @touchend="markSpecialKeyPressed('sp-cn-space', false)" @touchcancel="markSpecialKeyPressed('sp-cn-space', false)" @click="handleCNSpace"><text class="special-text" :class="darkTheme ? 't-dark-sp-text' : ''">拼音/Space</text></div>
-            <div class="key special" :class="[darkTheme ? 't-dark-sp' : '', (darkTheme && isKeyPressed('sp-cn-period')) ? 't-sp-pressed-dark' : '']" @touchstart="markSpecialKeyPressed('sp-cn-period', true)" @touchend="markSpecialKeyPressed('sp-cn-period', false)" @touchcancel="markSpecialKeyPressed('sp-cn-period', false)" @click="insert('。')"><text class="key-text" :class="darkTheme ? 't-dark-key-text' : ''">。</text></div>
-            <div class="key action" :class="[darkTheme ? 't-dark-action' : '', (darkTheme && isKeyPressed('sp-cn-enter')) ? 't-action-pressed-dark' : '']" @touchstart="markSpecialKeyPressed('sp-cn-enter', true)" @touchend="markSpecialKeyPressed('sp-cn-enter', false)" @touchcancel="markSpecialKeyPressed('sp-cn-enter', false)" @click="handleCNEnter"><text class="action-text">换行</text></div>
+            <div class="key special" :class="[darkTheme ? 't-dark-sp' : '', (darkTheme && isKeyPressed('sp-cn-comma')) ? 't-sp-pressed-dark' : '']" @touchstart="onVirtualKeyTouch('down', 'sp-cn-comma', '', 'insert', '，', $event, false)" @touchmove="onVirtualKeyTouch('move', 'sp-cn-comma', '', 'insert', '，', $event, false)" @touchend="onVirtualKeyTouch('up', 'sp-cn-comma', '', 'insert', '，', $event, false)" @touchcancel="onVirtualKeyTouch('cancel', 'sp-cn-comma', '', 'insert', '，', $event, false)" @click="onVirtualKeyClick('sp-cn-comma', 'insert', '，')"><text class="key-text" :class="darkTheme ? 't-dark-key-text' : ''">，</text></div>
+            <div class="key space" :class="[darkTheme ? 't-dark' : '', (darkTheme && isKeyPressed('sp-cn-space')) ? 't-key-pressed-dark' : '']" @touchstart="onVirtualKeyTouch('down', 'sp-cn-space', '', 'space', '', $event, false)" @touchmove="onVirtualKeyTouch('move', 'sp-cn-space', '', 'space', '', $event, false)" @touchend="onVirtualKeyTouch('up', 'sp-cn-space', '', 'space', '', $event, false)" @touchcancel="onVirtualKeyTouch('cancel', 'sp-cn-space', '', 'space', '', $event, false)" @click="onVirtualKeyClick('sp-cn-space', 'space', '')"><text class="special-text" :class="darkTheme ? 't-dark-sp-text' : ''">拼音/Space</text></div>
+            <div class="key special" :class="[darkTheme ? 't-dark-sp' : '', (darkTheme && isKeyPressed('sp-cn-period')) ? 't-sp-pressed-dark' : '']" @touchstart="onVirtualKeyTouch('down', 'sp-cn-period', '', 'insert', '。', $event, false)" @touchmove="onVirtualKeyTouch('move', 'sp-cn-period', '', 'insert', '。', $event, false)" @touchend="onVirtualKeyTouch('up', 'sp-cn-period', '', 'insert', '。', $event, false)" @touchcancel="onVirtualKeyTouch('cancel', 'sp-cn-period', '', 'insert', '。', $event, false)" @click="onVirtualKeyClick('sp-cn-period', 'insert', '。')"><text class="key-text" :class="darkTheme ? 't-dark-key-text' : ''">。</text></div>
+            <div class="key action" :class="[darkTheme ? 't-dark-action' : '', (darkTheme && isKeyPressed('sp-cn-enter')) ? 't-action-pressed-dark' : '']" @touchstart="onVirtualKeyTouch('down', 'sp-cn-enter', '', 'enter', '', $event, false)" @touchmove="onVirtualKeyTouch('move', 'sp-cn-enter', '', 'enter', '', $event, false)" @touchend="onVirtualKeyTouch('up', 'sp-cn-enter', '', 'enter', '', $event, false)" @touchcancel="onVirtualKeyTouch('cancel', 'sp-cn-enter', '', 'enter', '', $event, false)" @click="onVirtualKeyClick('sp-cn-enter', 'enter', '')"><text class="action-text">换行</text></div>
           </div>
         </div>
 
@@ -167,10 +167,10 @@
         <div class="keys-area" v-if="currentLayout === '9'">
           <div class="flex-row">
              <div class="key-wrapper w-25">
-                <div class="key special-dark" :class="[darkTheme ? 't-dark-sp' : '', !darkTheme ? 't-light-special-dark' : '', (darkTheme && isKeyPressed('sp-t9-del')) ? 't-sp-pressed-dark' : '']" @touchstart="markSpecialKeyPressed('sp-t9-del', true)" @touchend="markSpecialKeyPressed('sp-t9-del', false)" @touchcancel="markSpecialKeyPressed('sp-t9-del', false)" @click="handleCNBackspace"><text class="special-text" :class="darkTheme ? 't-dark-sp-text' : ''">DEL</text></div>
+                <div class="key special-dark" :class="[darkTheme ? 't-dark-sp' : '', !darkTheme ? 't-light-special-dark' : '', (darkTheme && isKeyPressed('sp-t9-del')) ? 't-sp-pressed-dark' : '']" @touchstart="onVirtualKeyTouch('down', 'sp-t9-del', '', 'cnBack', '', $event, false)" @touchmove="onVirtualKeyTouch('move', 'sp-t9-del', '', 'cnBack', '', $event, false)" @touchend="onVirtualKeyTouch('up', 'sp-t9-del', '', 'cnBack', '', $event, false)" @touchcancel="onVirtualKeyTouch('cancel', 'sp-t9-del', '', 'cnBack', '', $event, false)" @click="onVirtualKeyClick('sp-t9-del', 'cnBack', '')"><text class="special-text" :class="darkTheme ? 't-dark-sp-text' : ''">DEL</text></div>
              </div>
              <div class="key-wrapper w-25">
-                <div class="key special-dark" :class="[darkTheme ? 't-dark-sp' : '', !darkTheme ? 't-light-special-dark' : '', (darkTheme && isKeyPressed('sp-t9-retry')) ? 't-sp-pressed-dark' : '']" @touchstart="markSpecialKeyPressed('sp-t9-retry', true)" @touchend="markSpecialKeyPressed('sp-t9-retry', false)" @touchcancel="markSpecialKeyPressed('sp-t9-retry', false)" @click="resetPinyinState()"><text class="special-text" :class="darkTheme ? 't-dark-sp-text' : ''">重输</text></div>
+                <div class="key special-dark" :class="[darkTheme ? 't-dark-sp' : '', !darkTheme ? 't-light-special-dark' : '', (darkTheme && isKeyPressed('sp-t9-retry')) ? 't-sp-pressed-dark' : '']" @touchstart="onVirtualKeyTouch('down', 'sp-t9-retry', '', 'reset', '', $event, false)" @touchmove="onVirtualKeyTouch('move', 'sp-t9-retry', '', 'reset', '', $event, false)" @touchend="onVirtualKeyTouch('up', 'sp-t9-retry', '', 'reset', '', $event, false)" @touchcancel="onVirtualKeyTouch('cancel', 'sp-t9-retry', '', 'reset', '', $event, false)" @click="onVirtualKeyClick('sp-t9-retry', 'reset', '')"><text class="special-text" :class="darkTheme ? 't-dark-sp-text' : ''">重输</text></div>
              </div>
              <div class="key-wrapper w-25" v-for="(k, i) in t9KeysSlice1" :key="i">
                 <div class="key t9-key" :class="[darkTheme ? 't-dark' : '', isKeyPressed('t9-' + k.num) ? (darkTheme ? 't-key-pressed-dark' : 'key-pressed') : '']" @touchstart="onVirtualKeyTouch('down', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchmove="onVirtualKeyTouch('move', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchend="onVirtualKeyTouch('up', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @click="onVirtualKeyClick('t9-' + k.num, 'pinyin', k.char)">
@@ -180,7 +180,7 @@
           </div>
           <div class="flex-row">
              <div class="key-wrapper w-25">
-                <div class="key special-dark" :class="[darkTheme ? 't-dark-sp' : '', !darkTheme ? 't-light-special-dark' : '', (darkTheme && isKeyPressed('sp-t9-comma')) ? 't-sp-pressed-dark' : '']" @touchstart="markSpecialKeyPressed('sp-t9-comma', true)" @touchend="markSpecialKeyPressed('sp-t9-comma', false)" @touchcancel="markSpecialKeyPressed('sp-t9-comma', false)" @click="insert('，')"><text class="key-text" :class="darkTheme ? 't-dark-key-text' : ''">，</text></div>
+                <div class="key special-dark" :class="[darkTheme ? 't-dark-sp' : '', !darkTheme ? 't-light-special-dark' : '', (darkTheme && isKeyPressed('sp-t9-comma')) ? 't-sp-pressed-dark' : '']" @touchstart="onVirtualKeyTouch('down', 'sp-t9-comma', '', 'insert', '，', $event, false)" @touchmove="onVirtualKeyTouch('move', 'sp-t9-comma', '', 'insert', '，', $event, false)" @touchend="onVirtualKeyTouch('up', 'sp-t9-comma', '', 'insert', '，', $event, false)" @touchcancel="onVirtualKeyTouch('cancel', 'sp-t9-comma', '', 'insert', '，', $event, false)" @click="onVirtualKeyClick('sp-t9-comma', 'insert', '，')"><text class="key-text" :class="darkTheme ? 't-dark-key-text' : ''">，</text></div>
              </div>
              <div class="key-wrapper w-25" v-for="(k, i) in t9KeysSlice2" :key="i">
                 <div class="key t9-key" :class="[darkTheme ? 't-dark' : '', isKeyPressed('t9-' + k.num) ? (darkTheme ? 't-key-pressed-dark' : 'key-pressed') : '']" @touchstart="onVirtualKeyTouch('down', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchmove="onVirtualKeyTouch('move', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchend="onVirtualKeyTouch('up', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @click="onVirtualKeyClick('t9-' + k.num, 'pinyin', k.char)">
@@ -190,7 +190,7 @@
           </div>
           <div class="flex-row">
              <div class="key-wrapper w-25">
-                <div class="key special-dark" :class="[darkTheme ? 't-dark-sp' : '', !darkTheme ? 't-light-special-dark' : '', (darkTheme && isKeyPressed('sp-t9-period')) ? 't-sp-pressed-dark' : '']" @touchstart="markSpecialKeyPressed('sp-t9-period', true)" @touchend="markSpecialKeyPressed('sp-t9-period', false)" @touchcancel="markSpecialKeyPressed('sp-t9-period', false)" @click="insert('。')"><text class="key-text" :class="darkTheme ? 't-dark-key-text' : ''">。</text></div>
+                <div class="key special-dark" :class="[darkTheme ? 't-dark-sp' : '', !darkTheme ? 't-light-special-dark' : '', (darkTheme && isKeyPressed('sp-t9-period')) ? 't-sp-pressed-dark' : '']" @touchstart="onVirtualKeyTouch('down', 'sp-t9-period', '', 'insert', '。', $event, false)" @touchmove="onVirtualKeyTouch('move', 'sp-t9-period', '', 'insert', '。', $event, false)" @touchend="onVirtualKeyTouch('up', 'sp-t9-period', '', 'insert', '。', $event, false)" @touchcancel="onVirtualKeyTouch('cancel', 'sp-t9-period', '', 'insert', '。', $event, false)" @click="onVirtualKeyClick('sp-t9-period', 'insert', '。')"><text class="key-text" :class="darkTheme ? 't-dark-key-text' : ''">。</text></div>
              </div>
              <div class="key-wrapper w-25" v-for="(k, i) in t9KeysSlice3" :key="i">
                 <div class="key t9-key" :class="[darkTheme ? 't-dark' : '', isKeyPressed('t9-' + k.num) ? (darkTheme ? 't-key-pressed-dark' : 'key-pressed') : '']" @touchstart="onVirtualKeyTouch('down', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchmove="onVirtualKeyTouch('move', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchend="onVirtualKeyTouch('up', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @touchcancel="onVirtualKeyTouch('cancel', 't9-' + k.num, k.num, 'pinyin', k.char, $event, true)" @click="onVirtualKeyClick('t9-' + k.num, 'pinyin', k.char)">
@@ -221,11 +221,11 @@
              </div>
           </div>
           <div class="flex-row">
-            <div class="key-wrapper w-20"><div class="key special" :class="[isSymEn ? 'toggle-active' : '', (!isSymEn && darkTheme) ? 't-dark-sp' : '', (!isSymEn && darkTheme && isKeyPressed('sp-sym-mode')) ? 't-sp-pressed-dark' : '']" @touchstart="markSpecialKeyPressed('sp-sym-mode', true)" @touchend="markSpecialKeyPressed('sp-sym-mode', false)" @touchcancel="markSpecialKeyPressed('sp-sym-mode', false)" @click="toggleSymMode"><text class="special-text" :class="[isSymEn?'text-white':'', (!isSymEn && darkTheme) ? 't-dark-sp-text' : '']">中/英</text></div></div>
-            <div class="key-wrapper w-20"><div class="key" :class="[darkTheme ? 't-dark' : '', (darkTheme && isKeyPressed('sp-sym-hash')) ? 't-key-pressed-dark' : '']" @touchstart="markSpecialKeyPressed('sp-sym-hash', true)" @touchend="markSpecialKeyPressed('sp-sym-hash', false)" @touchcancel="markSpecialKeyPressed('sp-sym-hash', false)" @click="insert('#')"><text class="key-text" :class="darkTheme ? 't-dark-key-text' : ''">#</text></div></div>
-            <div class="key-wrapper w-20"><div class="key" :class="[darkTheme ? 't-dark' : '', (darkTheme && isKeyPressed('sp-sym-amp')) ? 't-key-pressed-dark' : '']" @touchstart="markSpecialKeyPressed('sp-sym-amp', true)" @touchend="markSpecialKeyPressed('sp-sym-amp', false)" @touchcancel="markSpecialKeyPressed('sp-sym-amp', false)" @click="insert('&')"><text class="key-text" :class="darkTheme ? 't-dark-key-text' : ''">&</text></div></div>
-            <div class="key-wrapper w-20"><div class="key special" :class="[darkTheme ? 't-dark-sp' : '', (darkTheme && isKeyPressed('sp-sym-del')) ? 't-sp-pressed-dark' : '']" @touchstart="markSpecialKeyPressed('sp-sym-del', true)" @touchend="markSpecialKeyPressed('sp-sym-del', false)" @touchcancel="markSpecialKeyPressed('sp-sym-del', false)" @click="backspace"><text class="special-text" :class="darkTheme ? 't-dark-sp-text' : ''">DEL</text></div></div>
-            <div class="key-wrapper w-20"><div class="key action" :class="[darkTheme ? 't-dark-action' : '', (darkTheme && isKeyPressed('sp-sym-enter')) ? 't-action-pressed-dark' : '']" @touchstart="markSpecialKeyPressed('sp-sym-enter', true)" @touchend="markSpecialKeyPressed('sp-sym-enter', false)" @touchcancel="markSpecialKeyPressed('sp-sym-enter', false)" @click="insert('\n')"><text class="action-text">Enter</text></div></div>
+            <div class="key-wrapper w-20"><div class="key special" :class="[isSymEn ? 'toggle-active' : '', (!isSymEn && darkTheme) ? 't-dark-sp' : '', (!isSymEn && darkTheme && isKeyPressed('sp-sym-mode')) ? 't-sp-pressed-dark' : '']" @touchstart="onVirtualKeyTouch('down', 'sp-sym-mode', '', 'symMode', '', $event, false)" @touchmove="onVirtualKeyTouch('move', 'sp-sym-mode', '', 'symMode', '', $event, false)" @touchend="onVirtualKeyTouch('up', 'sp-sym-mode', '', 'symMode', '', $event, false)" @touchcancel="onVirtualKeyTouch('cancel', 'sp-sym-mode', '', 'symMode', '', $event, false)" @click="onVirtualKeyClick('sp-sym-mode', 'symMode', '')"><text class="special-text" :class="[isSymEn?'text-white':'', (!isSymEn && darkTheme) ? 't-dark-sp-text' : '']">中/英</text></div></div>
+            <div class="key-wrapper w-20"><div class="key" :class="[darkTheme ? 't-dark' : '', (darkTheme && isKeyPressed('sp-sym-hash')) ? 't-key-pressed-dark' : '']" @touchstart="onVirtualKeyTouch('down', 'sp-sym-hash', '', 'insert', '#', $event, false)" @touchmove="onVirtualKeyTouch('move', 'sp-sym-hash', '', 'insert', '#', $event, false)" @touchend="onVirtualKeyTouch('up', 'sp-sym-hash', '', 'insert', '#', $event, false)" @touchcancel="onVirtualKeyTouch('cancel', 'sp-sym-hash', '', 'insert', '#', $event, false)" @click="onVirtualKeyClick('sp-sym-hash', 'insert', '#')"><text class="key-text" :class="darkTheme ? 't-dark-key-text' : ''">#</text></div></div>
+            <div class="key-wrapper w-20"><div class="key" :class="[darkTheme ? 't-dark' : '', (darkTheme && isKeyPressed('sp-sym-amp')) ? 't-key-pressed-dark' : '']" @touchstart="onVirtualKeyTouch('down', 'sp-sym-amp', '', 'insert', '&', $event, false)" @touchmove="onVirtualKeyTouch('move', 'sp-sym-amp', '', 'insert', '&', $event, false)" @touchend="onVirtualKeyTouch('up', 'sp-sym-amp', '', 'insert', '&', $event, false)" @touchcancel="onVirtualKeyTouch('cancel', 'sp-sym-amp', '', 'insert', '&', $event, false)" @click="onVirtualKeyClick('sp-sym-amp', 'insert', '&')"><text class="key-text" :class="darkTheme ? 't-dark-key-text' : ''">&</text></div></div>
+            <div class="key-wrapper w-20"><div class="key special" :class="[darkTheme ? 't-dark-sp' : '', (darkTheme && isKeyPressed('sp-sym-del')) ? 't-sp-pressed-dark' : '']" @touchstart="onVirtualKeyTouch('down', 'sp-sym-del', '', 'backspace', '', $event, false)" @touchmove="onVirtualKeyTouch('move', 'sp-sym-del', '', 'backspace', '', $event, false)" @touchend="onVirtualKeyTouch('up', 'sp-sym-del', '', 'backspace', '', $event, false)" @touchcancel="onVirtualKeyTouch('cancel', 'sp-sym-del', '', 'backspace', '', $event, false)" @click="onVirtualKeyClick('sp-sym-del', 'backspace', '')"><text class="special-text" :class="darkTheme ? 't-dark-sp-text' : ''">DEL</text></div></div>
+            <div class="key-wrapper w-20"><div class="key action" :class="[darkTheme ? 't-dark-action' : '', (darkTheme && isKeyPressed('sp-sym-enter')) ? 't-action-pressed-dark' : '']" @touchstart="onVirtualKeyTouch('down', 'sp-sym-enter', '', 'insert', '\n', $event, false)" @touchmove="onVirtualKeyTouch('move', 'sp-sym-enter', '', 'insert', '\n', $event, false)" @touchend="onVirtualKeyTouch('up', 'sp-sym-enter', '', 'insert', '\n', $event, false)" @touchcancel="onVirtualKeyTouch('cancel', 'sp-sym-enter', '', 'insert', '\n', $event, false)" @click="onVirtualKeyClick('sp-sym-enter', 'insert', '\n')"><text class="action-text">Enter</text></div></div>
           </div>
         </div>
 
@@ -332,6 +332,7 @@ import {
   beginKeyPress,
   moveKeyPress,
   finishKeyPress,
+  extractKeyboardTouchId,
   moveCursorByVisualLine,
   trimFrequencyMap
 } from '../../res/keyboard_core.js';
@@ -585,7 +586,7 @@ export default {
       displayScrollerH: 0,
       charWidth: 12.8, // 每字符实测渲染宽度（设计坐标，已换算 960 视口），measureCharWidth 测量成功后覆盖
       // 按键高亮的最小响应式状态：按下中的键 id + 是否已滑出取消。
-      // 完整触摸轨迹放非响应式 this._keyPress（move 事件 60Hz 原地改，不触发整键盘重渲染）
+      // 完整触摸轨迹放非响应式 this._keyPressPool（按 key id 分槽，move 事件 60Hz 原地改，不触发整键盘重渲染）
       pressedKeyId: '',
       pressedCancelled: false,
       userWordIndex: { cn: {}, t9: {} },
@@ -1041,7 +1042,9 @@ export default {
       } catch(e) {}
     },
     clearKeyPress() {
-      this._keyPress = null;
+      // 全量复位（布局切换/页面隐藏/选区退出时调用）：清整池，对应图库
+      // onPreviewTouchCancel 的全池复位语义
+      this._keyPressPool = {};
       this.pressedKeyId = '';
       this.pressedCancelled = false;
       this._candidateTouch = null;
@@ -1078,17 +1081,6 @@ export default {
         callback();
       }, 140);
     },
-    markSpecialKeyPressed(id, pressed) {
-      var key = String(id || '');
-      if (pressed) {
-        this._lastTypeAt = Date.now();
-        this._keyPress = { id: key, cancelled: false };
-        this.pressedKeyId = key;
-        this.pressedCancelled = false;
-        return;
-      }
-      if (this._keyPress && this._keyPress.id === key) this.clearKeyPress();
-    },
     isKeyPressed(id) {
       return this.pressedKeyId === String(id || '') && !this.pressedCancelled;
     },
@@ -1098,41 +1090,65 @@ export default {
       else if (kind === 'pinyin') this.handlePinyinInput(String(value || ''));
       else if (kind === 'generic') this.handleGenericInput(value || {});
       else if (kind === 'back') this.deleteLogic();
+      else if (kind === 'backspace') this.backspace();
       else if (kind === 'cnBack') this.handleCNBackspace();
       else if (kind === 'space') this.handleCNSpace();
       else if (kind === 'enter') this.handleCNEnter();
       else if (kind === 'shift') this.toggleShift();
       else if (kind === 'filter') this.toggleFilter();
+      else if (kind === 'symMode') this.toggleSymMode();
+      else if (kind === 'reset') this.resetPinyinState();
       else if (kind === 'layout') this.switchLayout(String(value || 'en'));
     },
     onVirtualKeyTouch(phase, id, label, kind, value, event, character) {
       var key = String(id || '');
+      if (!this._keyPressPool) this._keyPressPool = {};
       if (phase === 'down') {
         this.cancelPendingClickFallback(key);
-        // 注意：touchstart 不设 click 压制——touchend 被原生丢掉时，140ms 后的
-        // click 兜底是唯一的救命路径，压了它就整键丢失（断触根因）
-        this._keyPress = beginKeyPress(key, label, character === true, event, Date.now());
+        // 触点池按 key id 分槽、槽内按 identifier 排队（touch 事件按起始元素
+        // 路由，key id 即触点通道，同图库 _pvTouches identifier 池语义）。
+        // 单槽 _keyPress 时代，快速打字两指交叠（指1未抬指2已落），后落手指
+        // 顶掉前指轨迹，前指 touchend 对不上号被丢弃，多指场景宿主又不补发
+        // 合成 click → 丢键；双指交替打同一个键（hello 的 ll）还要靠
+        // identifier 区分同键两条轨迹
+        var kpDown = beginKeyPress(key, label, character === true, event, Date.now());
+        kpDown.tid = extractKeyboardTouchId(event);
+        if (!this._keyPressPool[key]) this._keyPressPool[key] = [];
+        this._keyPressPool[key].push(kpDown);
         this.pressedKeyId = key;
         this.pressedCancelled = false;
         return;
       }
-      var kp = this._keyPress;
-      if (!kp || kp.id !== key) return;
+      var queue = this._keyPressPool[key];
+      if (!queue || !queue.length) return;
+      // 配对：优先 identifier 精确匹配；配不到（事件形态缺 identifier）退
+      // 最旧一条 FIFO 结算——同一键值相同，先结哪条不影响正确性
+      var tid = extractKeyboardTouchId(event);
+      var idx = queue.length - 1;
+      if (tid) {
+        idx = 0;
+        for (var q = 0; q < queue.length; q++) {
+          if (queue[q].tid === tid) { idx = q; break; }
+        }
+      }
+      var kp = queue[idx];
       if (phase === 'move') {
         // 原地更新非响应式轨迹；仅 cancelled 翻转才动响应式字段（一次重渲染），
         // 不再每帧换对象触发整键盘 isKeyPressed 重算
         var next = moveKeyPress(kp, event, 34);
         var flipped = next.cancelled !== kp.cancelled;
         kp.x = next.x; kp.y = next.y; kp.cancelled = next.cancelled;
-        if (flipped) this.pressedCancelled = next.cancelled;
+        if (flipped && this.pressedKeyId === key) this.pressedCancelled = next.cancelled;
         return;
       }
       var finished = finishKeyPress(kp, phase === 'cancel');
+      queue.splice(idx, 1);
+      if (!queue.length) delete this._keyPressPool[key];
       this.cancelPendingClickFallback(finished.id);
       // 只在确认提交后压制紧随其后的合成 click（防双击入）；滑出取消/未提交的
       // 不压制——那种情况下 click 兜底必须放行，否则按键被吞
       if (finished.commit) this._suppressedClicks[finished.id] = Date.now() + 420;
-      this.clearKeyPress();
+      if (this.pressedKeyId === key && !queue.length) { this.pressedKeyId = ''; this.pressedCancelled = false; }
       if (finished.commit) this.performVirtualKeyAction(kind, value);
     },
     onVirtualKeyClick(id, kind, value) {
@@ -1145,28 +1161,48 @@ export default {
     onCandidateTouch(phase, candidate, event) {
       var word = candidate && candidate.word ? candidate.word : '';
       var id = 'candidate-' + String(candidate && candidate.rimeIndex !== undefined ? candidate.rimeIndex : '') + '-' + word;
+      if (!this._keyPressPool) this._keyPressPool = {};
       if (phase === 'down') {
         this.cancelPendingClickFallback(id);
         this._candidateTouch = candidate;
-        this._keyPress = beginKeyPress(id, word, true, event, Date.now());
+        // 候选与字符键共用触点池：候选按下期间另一指落键不再顶掉候选轨迹；
+        // 槽内按 identifier 排队（同 onVirtualKeyTouch）
+        var kpDown = beginKeyPress(id, word, true, event, Date.now());
+        kpDown.tid = extractKeyboardTouchId(event);
+        kpDown.candidate = candidate;
+        if (!this._keyPressPool[id]) this._keyPressPool[id] = [];
+        this._keyPressPool[id].push(kpDown);
         this.pressedKeyId = id;
         this.pressedCancelled = false;
         return;
       }
-      var kp = this._keyPress;
-      if (!kp || kp.id !== id) return;
+      var queue = this._keyPressPool[id];
+      if (!queue || !queue.length) return;
+      var tid = extractKeyboardTouchId(event);
+      var idx = queue.length - 1;
+      if (tid) {
+        idx = 0;
+        for (var q = 0; q < queue.length; q++) {
+          if (queue[q].tid === tid) { idx = q; break; }
+        }
+      }
+      var kp = queue[idx];
       if (phase === 'move') {
         var next = moveKeyPress(kp, event, 38);
         var flipped = next.cancelled !== kp.cancelled;
         kp.x = next.x; kp.y = next.y; kp.cancelled = next.cancelled;
-        if (flipped) this.pressedCancelled = next.cancelled;
+        if (flipped && this.pressedKeyId === id) this.pressedCancelled = next.cancelled;
         return;
       }
       var finished = finishKeyPress(kp, phase === 'cancel');
+      queue.splice(idx, 1);
+      if (!queue.length) delete this._keyPressPool[id];
       this.cancelPendingClickFallback(finished.id);
       if (finished.commit) this._suppressedClicks[id] = Date.now() + 420;
-      var selected = this._candidateTouch;
-      this.clearKeyPress();
+      // 候选对象随触点轨迹走（不读共享 _candidateTouch 槽），两指交叠点
+      // 两个候选时各自提交各自按下的词
+      var selected = kp.candidate || this._candidateTouch;
+      if (this.pressedKeyId === id && !queue.length) { this.pressedKeyId = ''; this.pressedCancelled = false; }
       if (finished.commit) this.selectCandidate(selected);
     },
 
