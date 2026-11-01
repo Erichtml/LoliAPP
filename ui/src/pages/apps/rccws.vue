@@ -1106,9 +1106,22 @@ export default {
       return blocks;
     },
     mdBlocksOf: function (m) {
-      var ref = rcString(m.text) + '|' + (m.state === 'streaming' ? 's' : 'd');
+      var streaming = m.state === 'streaming';
+      // 缓存键用「长度+尾12字符+态」而非全文拼接：整页每次冲刷会对每条
+      // 消息各拼一次全文（200 条长消息=几 MB 字符串搬运，纯浪费）
+      var raw = m.text || '';
+      var ref = raw.length + '|' + (streaming ? 's' : 'd') + '|' + raw.slice(-12);
       if (m.__mdRef === ref && m.__mdBlocks) return m.__mdBlocks;
-      var blocks = this.rcMdBlocks(m.text, m.state === 'streaming');
+      var blocks = this.rcMdBlocks(m.text, streaming);
+      // 流式尾窗：流式中的长回复只渲染尾部块（DOM>100 即卡铁律——全量渲染
+      // 时几百块 × 每块多 text 节点，每 240ms 冲刷全列表 diff 一遍，笔端
+      // JS 线程被打满 = 流式一跑几乎卡死）。封口（done）后恢复全文渲染。
+      if (streaming && blocks.length > 64) {
+        var hidden = blocks.length - 60;
+        blocks = blocks.slice(-60);
+        blocks.unshift({ type: 'line', variant: 'more', prefix: '', indent: 0,
+          segments: [{ type: 'text', text: '▲ 前方 ' + hidden + ' 块生成中，完成后显示全文' }] });
+      }
       m.__mdRef = ref;
       m.__mdBlocks = blocks;
       return blocks;
@@ -2436,11 +2449,12 @@ export default {
         return;
       }
       // 帧级缓冲：chunk 直写 = 每 chunk 一次整页渲染（v2.0.2 键盘页同款坑），
-      // 攒 120ms 尾随冲一次；封口类帧在分发入口先 _flushDeltaNow 保序
+      // 攒 240ms 尾随冲一次（120ms 时笔端 JS 线程仍被打满——配合流式尾窗
+      // 才能真正松开）；封口类帧在分发入口先 _flushDeltaNow 保序
       this._deltaBuf = (this._deltaBuf || '') + text;
       var self = this;
       if (!this._deltaTimer) {
-        this._deltaTimer = setTimeout(function () { self._deltaTimer = null; self._flushDelta(); }, 120);
+        this._deltaTimer = setTimeout(function () { self._deltaTimer = null; self._flushDelta(); }, 240);
       }
     },
     // 冲缓冲（到点/封口前）：thinking 态顺带切正文态
@@ -2451,9 +2465,12 @@ export default {
       if (!buf || !sm || sm.state === 'done' || sm.state === 'error') return;
       if (sm.state === 'thinking') { sm.state = 'streaming'; sm.meta = ''; }
       sm.text += buf;
-      // 正文变了：已落盘的块要按 id 就地替换（追加式不会自动更新），并请求落盘
+      // 正文变了：块标脏待落盘，但流式期间不逐冲刷落盘——就地替换要读
+      // 尾部 3 个分片（各整片 JSON 数组）再整片重写，全在 JS 线程，1.2s
+      // 一度时弱机直接卡死。改为流式中最多 8s 落一次；封口/换工具/收尾
+      // 边界（sealStreaming→pushMsg、onCcMsg、onFinal）都必落盘兜底
       sm._dirty = true;
-      this.scheduleMsgSave();
+      if (Date.now() - (this._msgSaveLastAt || 0) >= 8000) this.scheduleMsgSave();
     },
     _flushDeltaNow: function () {
       if (this._deltaTimer) { clearTimeout(this._deltaTimer); this._deltaTimer = null; }
@@ -3042,6 +3059,7 @@ export default {
 .md-line { flex-direction: row; flex-wrap: wrap; align-items: center; margin-bottom: 4px; }
 .md-prefix { margin-right: 4px; }
 .md-paragraph { color: #e8e6e0; font-size: 14px; line-height: 22px; }
+.md-more { color: #6f6b62; font-size: 12px; line-height: 18px; }
 .md-list { color: #e8e6e0; font-size: 14px; line-height: 22px; }
 .md-quote { color: #a09c93; font-size: 13px; line-height: 20px; }
 .md-heading1 { color: #f0eee8; font-size: 20px; line-height: 28px; font-weight: 700; }
