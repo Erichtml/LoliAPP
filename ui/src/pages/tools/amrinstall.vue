@@ -277,8 +277,19 @@ export default {
       var mf = await this.run('unzip -p ' + quoted + ' manifest.json');
       if (this._destroyed) return;
       var manifest = null;
-      try { manifest = JSON.parse(String(mf.output || '')); } catch (e) {}
-      if (mf.code !== 0 || !manifest || !manifest.appid) { this.fail('安装包无效或已损坏'); return; }
+      var mfRaw = String(mf.output || '');
+      try { manifest = JSON.parse(mfRaw); } catch (e) {}
+      if (!manifest) {
+        // 容错：unzip 输出可能带前导/尾随杂讯（warning、BOM、进度行），截取首个 { 到末个 } 再解析
+        var s = mfRaw.indexOf('{'), e2 = mfRaw.lastIndexOf('}');
+        if (s >= 0 && e2 > s) { try { manifest = JSON.parse(mfRaw.slice(s, e2 + 1)); } catch (e3) {} }
+      }
+      if (mf.code !== 0 || !manifest || !manifest.appid) {
+        var detail = mfRaw.replace(/\s+/g, ' ').trim();
+        if (detail.length > 100) detail = detail.slice(0, 100) + '…';
+        this.fail('安装包解析失败（manifest 读取异常）' + (detail ? '：' + detail : ''));
+        return;
+      }
       this.appName = String(manifest.appName || '').trim() || this.fileName;
       this.version = String(manifest.version || '').trim();
       this.appid = String(manifest.appid || '').trim();
@@ -362,8 +373,22 @@ export default {
         if (self.progress < 92) self.progress = Math.min(92, self.progress + 3 + Math.round(Math.random() * 4));
       }, 400);
       var quoted = '"' + shQuote(this.filePath) + '"';
-      this.run('miniapp_cli install ' + quoted).then(function () {
+      this.run('miniapp_cli install ' + quoted).then(function (res) {
         if (self._destroyed) return;
+        // miniapp_cli 输出 {"appid":"…","ret":0}；ret≠0 / 进程失败 = 真失败
+        //（解析失败/包损坏/权限不足都在这一步报，原实现完全不看，导致失败被说成「已提交」）
+        var out = String((res && res.output) || '');
+        var m = out.match(/"ret"\s*:\s*(-?\d+)/);
+        var ret = m ? Number(m[1]) : null;
+        if ((res && res.code !== 0) || (ret !== null && ret !== 0) || ret === null) {
+          self._clearTimers();
+          var reason = out.replace(/\s+/g, ' ').trim();
+          if (reason.length > 120) reason = reason.slice(0, 120) + '…';
+          self.phase = 'error';
+          self.errorText = '安装失败' + (ret !== null ? '（ret=' + ret + '）' : '') + (reason ? '：' + reason : '');
+          self._cleanupTmp();
+          return;
+        }
         self._pollInstallDone(0);
       });
     },
