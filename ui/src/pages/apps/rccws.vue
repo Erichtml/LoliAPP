@@ -132,8 +132,13 @@
             <text class="load-more-txt">加载更早消息</text>
           </div>
         </div>
+        <div v-if="msgs.length > msgRenderLimit" class="load-more-wrap" @click="showMoreRenderMsgs">
+          <div class="load-more-btn">
+            <text class="load-more-txt">再往前显示 60 条（已载 {{ msgs.length }}）</text>
+          </div>
+        </div>
 
-        <div v-for="(m, i) in msgs" :key="m.id">
+        <div v-for="(m, i) in renderMsgs" :key="m.id">
           <!-- 我方消息：右侧暖灰气泡；点击弹出复制选项框。图片/附件随气泡
                展示（imgs 存本地 file:// 路径，重开会话仍在；其他端发的图只有
                文本占位 [图片 ×N]，与网页端一致） -->
@@ -167,7 +172,8 @@
                 <template v-for="(blk, bi) in mdBlocksOf(m)">
                   <div v-if="blk.type === 'line'" :key="'b' + bi"
                        :class="['md-line', blk.variant === 'quote' ? 'md-line-quote' : '']"
-                       :style="blk.indent ? 'padding-left: ' + (blk.indent * 16) + 'px;' : ''">
+                       :style="blk.indent ? 'padding-left: ' + (blk.indent * 16) + 'px;' : ''"
+                       @click="onMdLineTap(m, blk)">
                     <text v-if="blk.prefix" :class="['md-' + blk.variant, 'md-prefix']">{{ blk.prefix }}</text>
                     <text v-for="(seg, si) in blk.segments" :key="'s' + si"
                           :class="['md-' + blk.variant, segCls(seg)]"
@@ -570,6 +576,10 @@ export default {
       // 会话状态（后台引擎持久化 + 本页维护）：{ [sid]: { running, unread, lastText, lastTime } }
       rcSessState: {},
       msgs: [],
+      // 渲染窗口：msgs 是数据全集（本地窗 200 条），DOM 只出尾部窗口——
+      // 全量渲染 200 条 × 每条 cc 的 md 块 = 数千节点一次建/拆，打开和
+      // 退出页面都严重卡顿（DOM>100 即卡铁律）
+      msgRenderLimit: 30,
       turnRunning: false,
       streamingMsg: null,
       rcLoadingSession: false, // 切会话/重连后云端补拉中：给显式等待提示
@@ -596,6 +606,12 @@ export default {
     };
   },
   computed: {
+    // 渲染窗口切片：只渲染尾部 msgRenderLimit 条，点「再往前显示」扩窗
+    renderMsgs: function () {
+      var all = this.msgs;
+      if (all.length <= this.msgRenderLimit) return all;
+      return all.slice(all.length - this.msgRenderLimit);
+    },
     // CC 图标全局活动状态（数据源 rcSessState：本页帧同步 + 抽屉轮询都会更新，
     // 抽屉关着时后台会话的 final/delta 广播帧也走 syncSessStateFromFrame 实时进状态）
     railRunning: function () {
@@ -1113,18 +1129,28 @@ export default {
       var ref = raw.length + '|' + (streaming ? 's' : 'd') + '|' + raw.slice(-12);
       if (m.__mdRef === ref && m.__mdBlocks) return m.__mdBlocks;
       var blocks = this.rcMdBlocks(m.text, streaming);
-      // 流式尾窗：流式中的长回复只渲染尾部块（DOM>100 即卡铁律——全量渲染
-      // 时几百块 × 每块多 text 节点，每 240ms 冲刷全列表 diff 一遍，笔端
-      // JS 线程被打满 = 流式一跑几乎卡死）。封口（done）后恢复全文渲染。
-      if (streaming && blocks.length > 64) {
-        var hidden = blocks.length - 60;
-        blocks = blocks.slice(-60);
+      // 块数上限（DOM>100 即卡铁律）：流式中 60、已完成 200——超长回复
+      // （最后一轮总结不折叠）全量渲染也是几百块 × 多 text 节点，打开/
+      // 退出页面整片建拆就是严重卡顿。点击「展开」行（__mdFull）才全文
+      if (!m.__mdFull && blocks.length > (streaming ? 64 : 200)) {
+        var hidden = blocks.length - (streaming ? 60 : 190);
+        blocks = blocks.slice(streaming ? -60 : -190);
         blocks.unshift({ type: 'line', variant: 'more', prefix: '', indent: 0,
-          segments: [{ type: 'text', text: '▲ 前方 ' + hidden + ' 块生成中，完成后显示全文' }] });
+          segments: [{ type: 'text', text: streaming
+            ? '▲ 前方 ' + hidden + ' 块生成中，完成后显示全文'
+            : '▲ 前方 ' + hidden + ' 块已折叠，点击展开全文' }] });
       }
       m.__mdRef = ref;
       m.__mdBlocks = blocks;
       return blocks;
+    },
+    // 「已折叠，点击展开」行：done 块放全文（__mdFull 非预置键，须 $set
+    // 触发渲染；同时清块缓存让 mdBlocksOf 重算）
+    onMdLineTap: function (m, blk) {
+      if (!m || !blk || blk.variant !== 'more' || m.state === 'streaming') return;
+      m.__mdBlocks = null;
+      m.__mdRef = '';
+      this.$set(m, '__mdFull', true);
     },
     segCls: function (seg) {
       if (!seg) return '';
@@ -1333,6 +1359,7 @@ export default {
       this._notifyBgEngine('set_active', { sid: sid }); // 后台引擎据此判断「别的会话」事件要不要推通知
       this.rcSend('new_session', { session_id: sid, permission_mode: this.permModeParam(), channel: this.rcChannel || undefined, model: this.channelBoundModel(this.rcChannel) || undefined });
       this.msgs = [];
+      this.msgRenderLimit = 30; // 新会话：渲染窗口回尾部 30 条
       this.askMap = {};
       this.selChoices = [];
       this.msgHasOlder = false;
@@ -1361,6 +1388,7 @@ export default {
       this._notifyBgEngine('set_active', { sid: sid }); // 同上：前台正看这个会话
       this.markSessRead(sid); // 打开会话 = 未读清零
       this.msgs = [];
+      this.msgRenderLimit = 30; // 新会话：渲染窗口回尾部 30 条
       this.askMap = {};
       this.selChoices = [];
       this.msgHasOlder = false;
@@ -1393,6 +1421,7 @@ export default {
         this._persistHistWm();
       }
       this.msgs = [];
+      this.msgRenderLimit = 30; // 新会话：渲染窗口回尾部 30 条
       this.askMap = {};
       this.selChoices = [];
       this.streamingMsg = null;
@@ -1414,6 +1443,7 @@ export default {
       this._dropDeltaBuf();
       this.turnRunning = false;
       this.msgs = [];
+      this.msgRenderLimit = 30; // 新会话：渲染窗口回尾部 30 条
       this.askMap = {};
       this.selChoices = [];
       this.pushSys('已请求销毁会话');
@@ -1683,7 +1713,10 @@ export default {
           var clen = ct3.length;
           if (clen >= 8) {
             var covered = false;
-            for (var h = g + 1; h < list.length; h++) {
+            // 只往后扫 16 条：重复条目来自尾部追加兜底，覆盖者必在近旁；
+            // 全量 O(n²)×长文 indexOf 在 200 条窗上是秒级纯 JS 卡顿
+            var seamEnd = Math.min(list.length, g + 17);
+            for (var h = g + 1; h < seamEnd; h++) {
               var lat = list[h] || {};
               if (lat.role !== 'cc' || !lat.text) continue;
               var lt3 = rcString(lat.text);
@@ -1722,8 +1755,13 @@ export default {
         arr.push(x);
       }
       this.msgs = arr;
+      this.msgRenderLimit = 30; // 切会话重置渲染窗口：首屏只出尾部 30 条
       this.applyCollapseOnLoad();
       return true;
+    },
+    // 渲染扩窗（内存里已载的条目，不碰盘）：一次 +60，防一次全量又卡死
+    showMoreRenderMsgs: function () {
+      this.msgRenderLimit += 60;
     },
     onLoadOlderMessages: function () {
       if (!this.$rccwsDbase || !this.rcSessionId) return;
@@ -1742,6 +1780,9 @@ export default {
       this.msgs = injected.concat(this.msgs);
       msgSeq += older.length;
       this.applyCollapseOnLoad();
+      // 新载的 older 在数组头部：渲染窗口同步前移 60，让用户看到刚载的内容
+      // （不全开——一次渲染整分片又是一次数千节点冻结）
+      this.msgRenderLimit += 60;
       this.msgStartShard = win.startShard;
       // 注意：msgEndShard（追加尾部）不动——翻页窗口的 endShard 比尾部旧，
       // 回写会把追加位置倒退到老分片，造成覆盖写
