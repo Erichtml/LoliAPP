@@ -317,10 +317,42 @@ function writeChatyConfig(dbase, patch) {
   return next;
 }
 
+// 屏蔽名单：Dbase 单键 chaty_blocklist 存 uid 数组，页面与后台引擎共享缓存
+//（同 chatyWsConfigCache 模式）；比较时去设备后缀，与 chatyIsSelfId 同规则。
+var chatyBlocklistCache = null;
+
+function readChatyBlocklist(dbase) {
+  if (chatyBlocklistCache) return chatyBlocklistCache;
+  if (!dbase || typeof dbase.read !== 'function') return [];
+  try {
+    var list = dbase.read('chaty_blocklist');
+    if (Array.isArray(list)) { chatyBlocklistCache = list; return list; }
+  } catch (e) {}
+  return [];
+}
+
+function writeChatyBlocklist(dbase, list) {
+  var next = Array.isArray(list) ? list : [];
+  if (dbase && typeof dbase.write === 'function') {
+    try { dbase.write('chaty_blocklist', next); } catch (e) {}
+  }
+  chatyBlocklistCache = next;
+  return next;
+}
+
+export function chatyBlocklistHas(list, uid) {
+  if (!Array.isArray(list) || list.length === 0 || uid === undefined || uid === null) return false;
+  var target = stripChatyDeviceSuffix(uid);
+  if (!target) return false;
+  for (var i = 0; i < list.length; i++) {
+    if (stripChatyDeviceSuffix(list[i]) === target) return true;
+  }
+  return false;
+}
+
 function buildChatyMessageStoreKey(chatType, chatId) {
   return 'chaty_msg_' + chatType + '_' + chatId;
 }
-
 function buildChatyMessageMetaKey(chatType, chatId) {
   return buildChatyMessageStoreKey(chatType, chatId) + '__meta';
 }
@@ -701,6 +733,7 @@ export const chatyMixin = {
       historyLoaded: false,
 
       desktopNoticeEnabled: true,
+      blocklist: [],
       
       _bgSyncActive: false,
       _bgStateSeen: false,
@@ -716,8 +749,18 @@ export const chatyMixin = {
   computed: {
     displayedMessages: function () {
       if (!this.messages || this.messages.length === 0) return [];
-      if (this.messages.length <= this.displayCount) return this.messages;
-      return this.messages.slice(this.messages.length - this.displayCount);
+      var base = this.messages;
+      // 屏蔽用户的历史消息在展示层隐藏（自己/系统行不受影响）
+      if (this.blocklist && this.blocklist.length) {
+        var filtered = [];
+        for (var bi = 0; bi < base.length; bi++) {
+          var bm = base[bi];
+          if (!bm || bm.isSelf || bm.isSystem || !chatyBlocklistHas(this.blocklist, bm.senderId)) filtered.push(bm);
+        }
+        base = filtered;
+      }
+      if (base.length <= this.displayCount) return base;
+      return base.slice(base.length - this.displayCount);
     },
     hasMoreMessages: function () {
       return this.getRemainingHistoryCount() > 0;
@@ -793,9 +836,34 @@ export const chatyMixin = {
       }
     },
 
+    loadBlocklist: function () {
+      this.blocklist = readChatyBlocklist(this.$qqDbase);
+    },
+
+    isBlockedUser: function (uid) {
+      return chatyBlocklistHas(this.blocklist, uid);
+    },
+
+    // 切换屏蔽状态，返回切换后是否处于屏蔽中
+    toggleBlockUser: function (uid) {
+      if (uid === undefined || uid === null || uid === '') return false;
+      var list = Array.isArray(this.blocklist) ? this.blocklist.slice() : [];
+      var target = stripChatyDeviceSuffix(uid);
+      var idx = -1;
+      for (var i = 0; i < list.length; i++) {
+        if (stripChatyDeviceSuffix(list[i]) === target) { idx = i; break; }
+      }
+      var blocked;
+      if (idx >= 0) { list.splice(idx, 1); blocked = false; }
+      else { list.push(String(uid)); blocked = true; }
+      this.blocklist = writeChatyBlocklist(this.$qqDbase, list);
+      return blocked;
+    },
+
     loadSettings: function () {
       if (!this.$qqDbase) return;
       this.loadDesktopNoticeMode();
+      this.loadBlocklist();
       try {
         var saved = readChatyConfig(this.$qqDbase);
         if (saved) {
@@ -2228,6 +2296,9 @@ export const chatyMixin = {
         isSelf = true;
         chatId = String(data.target_id);
       }
+      // 屏蔽名单：丢弃其消息（群/私聊同规则）。msgId 去重与 last_seq 已在上方推进，
+      // 重连不会重放；库中旧消息由 displayedMessages 过滤隐藏
+      if (!isSelf && this.isBlockedUser(senderId)) return;
       var senderName = '';
       if (data.sender) senderName = data.sender.card || data.sender.nickname || String(data.sender.user_id || '');
 
@@ -4070,6 +4141,19 @@ export const chatyBgMixin = {
       this._chatyPushRecallToFg(chatType, chatId, data.message_id);
     },
 
+    _chatyBgAdvanceLastSeq: function (msgId) {
+      if (msgId === undefined || msgId === null || !this.$chatyBgDbase) return;
+      updateChatyStoredLastSeq(this.$chatyBgDbase, msgId);
+      // 同步到原生引擎：重连时 auth 携带最新 last_seq，避免消息重放
+      if (this.$chatyBgChaty && typeof this.$chatyBgChaty.updateConfig === 'function') {
+        var natSeq = parseInt(msgId, 10);
+        if (!isNaN(natSeq) && natSeq > (this._chatyNativeLastSeqPushed || 0)) {
+          this._chatyNativeLastSeqPushed = natSeq;
+          try { this.$chatyBgChaty.updateConfig({ lastSeq: natSeq }); } catch (natCfgErr) {}
+        }
+      }
+    },
+
     handleChatyBgMessage: function (data) {
       var isGroup = data.message_type === 'group';
       var chatType = isGroup ? 'group' : 'private';
@@ -4095,6 +4179,12 @@ export const chatyBgMixin = {
           && chatyIsSelfId(chatId, selfId) && !chatyIsSelfId(String(data.target_id), selfId)) {
         isSelf = true;
         chatId = String(data.target_id);
+      }
+
+      // 屏蔽名单：丢消息但必须照常推进 last_seq，否则重连会反复重放被屏蔽消息
+      if (!isSelf && chatyBlocklistHas(readChatyBlocklist(this.$chatyBgDbase), senderId)) {
+        this._chatyBgAdvanceLastSeq(data.message_id);
+        return;
       }
 
       var senderName = '';
@@ -4178,17 +4268,7 @@ export const chatyBgMixin = {
             });
           }
           this._writeChatyBgChatList(chatList);
-          if (msgId !== undefined && msgId !== null) {
-            updateChatyStoredLastSeq(this.$chatyBgDbase, msgId);
-            // 同步到原生引擎：重连时 auth 携带最新 last_seq，避免消息重放
-            if (this.$chatyBgChaty && typeof this.$chatyBgChaty.updateConfig === 'function') {
-              var natSeq = parseInt(msgId, 10);
-              if (!isNaN(natSeq) && natSeq > (this._chatyNativeLastSeqPushed || 0)) {
-                this._chatyNativeLastSeqPushed = natSeq;
-                try { this.$chatyBgChaty.updateConfig({ lastSeq: natSeq }); } catch (natCfgErr) {}
-              }
-            }
-          }
+          this._chatyBgAdvanceLastSeq(msgId);
 
           this._updateChatyBgUnreadState(chatList);
           this._pushChatyBgChatListToFg(chatList);

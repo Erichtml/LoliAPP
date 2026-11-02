@@ -140,7 +140,7 @@
             </div>
           </div>
 
-          <div v-for="(m, i) in displayedMessages" :key="'row_' + messageRenderKey(m, i)">
+          <template v-for="(m, i) in displayedMessages" :key="'row_' + messageRenderKey(m, i)">
             <div v-if="msgRowFlags[i].sys" class="msg-system-row">
               <text class="msg-system-text">{{ m.systemText || m.text }}</text>
             </div>
@@ -149,7 +149,8 @@
             </div>
             <div v-if="!msgRowFlags[i].sys" :ref="messageDomRef(m)"
                  :class="['msg-wrapper', m.isSelf ? 'msg-self' : 'msg-other', msgRowFlags[i].cont ? 'msg-group-continuation' : '', msgRowFlags[i].nextCont ? 'msg-group-previous' : '']">
-            <div v-if="!m.isSelf" :class="['msg-av-wrap', msgRowFlags[i].cont ? 'msg-av-hidden' : '']" @click="onAvatarClick(m)">
+            <div v-if="!m.isSelf && msgRowFlags[i].cont" class="msg-av-wrap"></div>
+            <div v-else-if="!m.isSelf" class="msg-av-wrap" @click="onAvatarClick(m)">
               <image class="msg-av-img" v-if="getAvatarUrl('private', m.senderId, m.senderAvatar)" :src="getAvatarUrl('private', m.senderId, m.senderAvatar)" @error="onChatyAvatarError('private', m.senderId, m.senderAvatar)"></image>
               <div class="msg-av-placeholder" v-else><text class="msg-av-placeholder-text">{{ getChatyAvatarInitial(m.senderName) }}</text></div>
             </div>
@@ -189,12 +190,13 @@
               </div>
               <text class="msg-time" v-if="!msgRowFlags[i].nextCont && (m.sendStatus === 'sending' || m.sendStatus === 'failed')">{{ getMessageMetaText(m) }}</text>
             </div>
-            <div v-if="m.isSelf" :class="['msg-av-wrap', msgRowFlags[i].cont ? 'msg-av-hidden' : '']">
+            <div v-if="m.isSelf && msgRowFlags[i].cont" class="msg-av-wrap"></div>
+            <div v-else-if="m.isSelf" class="msg-av-wrap">
               <image class="msg-av-img" v-if="getAvatarUrl('private', selfId, m.senderAvatar)" :src="getAvatarUrl('private', selfId, m.senderAvatar)" @error="onChatyAvatarError('private', selfId, m.senderAvatar)"></image>
               <div class="msg-av-placeholder" v-else><text class="msg-av-placeholder-text">{{ getChatyAvatarInitial(selfNick) }}</text></div>
             </div>
             </div>
-          </div>
+          </template>
 
           <div v-if="displayedMessages.length === 0" class="empty-hint" style="margin-top:80px;">
             <text class="empty-t">暂无消息</text>
@@ -257,6 +259,7 @@
       <div class="quick-card-actions">
         <div class="quick-card-btn" @click="atGroupMember"><text class="quick-card-btn-txt">@</text></div>
         <div class="quick-card-btn" @click="privateChatMember"><text class="quick-card-btn-txt">私聊</text></div>
+        <div class="quick-card-btn" @click="toggleBlockGroupMember"><text class="quick-card-btn-txt">{{ isBlockedUser(selectedGroupMember.userId) ? '解除屏蔽' : '屏蔽' }}</text></div>
         <div class="quick-card-btn" @click="selectedGroupMember = null"><text class="quick-card-btn-txt">关闭</text></div>
       </div>
     </div>
@@ -265,6 +268,7 @@
       <text class="quick-card-title">{{ selectedContact._name }} · {{ formatUserStatusText(selectedContact.user_id) }}</text>
       <div class="quick-card-actions">
         <div class="quick-card-btn" @click="startPrivateChat"><text class="quick-card-btn-txt">私聊</text></div>
+        <div class="quick-card-btn" @click="toggleBlockContact"><text class="quick-card-btn-txt">{{ isBlockedUser(selectedContact.user_id) ? '解除屏蔽' : '屏蔽' }}</text></div>
         <div class="quick-card-btn" @click="selectedContact = null"><text class="quick-card-btn-txt">关闭</text></div>
       </div>
     </div>
@@ -413,6 +417,9 @@
             <div class="chat-settings-action chat-settings-action-danger" @click="confirmClearCurrentChatHistory">
               <text class="chat-settings-action-txt">清空聊天记录</text>
             </div>
+            <div class="chat-settings-action chat-settings-action-danger" @click="toggleBlockCurrentChatUser">
+              <text class="chat-settings-action-txt">{{ isBlockedUser(currentChat.id) ? '解除屏蔽此人' : '屏蔽此人' }}</text>
+            </div>
             <div class="chat-settings-action" @click="removeChatFromList">
               <text class="chat-settings-action-txt">关闭此私聊</text>
             </div>
@@ -463,6 +470,7 @@
             <div v-if="groupMemberExpandedId === String(mem.user_id)" class="gs-member-actions">
               <div v-if="!isSelfId(mem.user_id)" class="gs-mini-btn" @click="memberAt(mem)"><text class="gs-mini-btn-txt">@</text></div>
               <div v-if="!isSelfId(mem.user_id)" class="gs-mini-btn" @click="memberPrivateChat(mem)"><text class="gs-mini-btn-txt">私聊</text></div>
+              <div v-if="!isSelfId(mem.user_id)" class="gs-mini-btn" @click="memberToggleBlock(mem)"><text class="gs-mini-btn-txt">{{ isBlockedUser(mem.user_id) ? '解除屏蔽' : '屏蔽' }}</text></div>
               <div v-if="memberCanSetAdmin(mem)" class="gs-mini-btn gs-mini-btn-primary" @click="grpSetAdmin(mem, !mem.is_admin)">
                 <text class="gs-mini-btn-txt gs-mini-btn-txt-primary">{{ mem.is_admin ? '取消管理' : '设为管理' }}</text>
               </div>
@@ -542,6 +550,16 @@
               <text class="field-label">昵称</text>
               <div class="field-input" @click="editNickname">
                 <text class="field-input-txt">{{ selfNick || '点击设置昵称' }}</text>
+              </div>
+            </div>
+            <div class="modal-field">
+              <text class="field-label">屏蔽名单 · {{ blocklist.length }} 人</text>
+              <div v-if="blocklist.length === 0" class="field-input">
+                <text class="field-input-txt">暂无屏蔽用户（点头像/私聊设置可屏蔽）</text>
+              </div>
+              <div v-for="bid in blocklist" :key="'blk_' + bid" class="block-row">
+                <text class="block-row-name">{{ blockDisplayName(bid) }}</text>
+                <div class="block-row-btn" @click="toggleBlockUser(bid)"><text class="block-row-btn-txt">解除</text></div>
               </div>
             </div>
           </div>
@@ -966,6 +984,15 @@ export default {
     filteredChatList: function () {
       var kw = String(this.searchText || '').trim().toLowerCase();
       var list = this.chatList || [];
+      // 被屏蔽用户的私聊会话不显示（系统通知除外）
+      if (this.blocklist && this.blocklist.length) {
+        var self = this;
+        list = list.filter(function (c) {
+          if (!c || c.type !== 'private') return true;
+          if (self.isChatySystemNotice(c.id)) return true;
+          return !self.isBlockedUser(c.id);
+        });
+      }
       if (kw) {
         list = list.filter(function (c) {
           var name = String((c && c.name) || '').toLowerCase();
@@ -2432,6 +2459,41 @@ export default {
       this.ensureChatAndOpen('private', uid, name);
     },
 
+    // ========== 屏蔽用户 ==========
+    toggleBlockGroupMember: function() {
+      if (!this.selectedGroupMember) return;
+      var uid = this.selectedGroupMember.userId;
+      var blocked = this.toggleBlockUser(uid);
+      this.selectedGroupMember = null;
+      this.toast(blocked ? '已屏蔽该用户，其消息将不再接收' : '已解除屏蔽');
+    },
+
+    toggleBlockContact: function() {
+      if (!this.selectedContact) return;
+      var uid = this.selectedContact.user_id;
+      var blocked = this.toggleBlockUser(uid);
+      this.selectedContact = null;
+      this.toast(blocked ? '已屏蔽该用户，其消息将不再接收' : '已解除屏蔽');
+    },
+
+    toggleBlockCurrentChatUser: function() {
+      if (!this.currentChat || this.currentChat.type !== 'private') return;
+      var blocked = this.toggleBlockUser(this.currentChat.id);
+      this.toast(blocked ? '已屏蔽该用户，其消息将不再接收' : '已解除屏蔽');
+      if (blocked) this.showChatSettings = false;
+    },
+
+    memberToggleBlock: function(mem) {
+      if (!mem) return;
+      var blocked = this.toggleBlockUser(mem.user_id);
+      this.toast(blocked ? '已屏蔽该用户，其消息将不再接收' : '已解除屏蔽');
+    },
+
+    blockDisplayName: function(uid) {
+      var name = this.findFriendName(uid);
+      return name ? (name + ' · ' + uid) : String(uid);
+    },
+
     // ========== v2.0.50 群管理 ==========
     openChatSettings: function () {
       this.showChatSettings = true;
@@ -3110,7 +3172,6 @@ export default {
 .msg-self { justify-content: flex-end; align-items: flex-start; }
 .msg-other { align-items: flex-start; }
 .msg-av-wrap { width: 32px; height: 32px; border-radius: 16px; margin-top: 4px; flex-shrink: 0; overflow: hidden; }
-.msg-av-hidden { opacity: 0; }
 .msg-av-img { width: 32px; height: 32px; border-radius: 16px; }
 .msg-av-placeholder { width: 32px; height: 32px; border-radius: 16px; background-color: #343943; justify-content: center; align-items: center; }
 .msg-av-placeholder-text { color: #f3f4f6; font-size: 14px; font-weight: 600; }
@@ -3202,6 +3263,10 @@ export default {
 
 .modal-field { margin-bottom: 10px; }
 .field-label { color: #9197a1; font-size: 12px; margin-bottom: 4px; font-weight: 500; }
+.block-row { flex-direction: row; align-items: center; justify-content: space-between; background-color: #23262c; border-radius: 8px; padding-left: 12px; padding-right: 8px; padding-top: 8px; padding-bottom: 8px; margin-bottom: 6px; }
+.block-row-name { color: #f3f4f6; font-size: 13px; flex: 1; lines: 1; text-overflow: ellipsis; }
+.block-row-btn { background-color: #39393d; border-radius: 12px; padding-left: 12px; padding-right: 12px; padding-top: 4px; padding-bottom: 4px; justify-content: center; align-items: center; }
+.block-row-btn-txt { color: #f3f4f6; font-size: 12px; }
 .field-input { height: 32px; background-color: #2c3036; border-radius: 6px; justify-content: center; padding-left: 10px; padding-right: 10px; }
 .field-input-txt { color: #f3f4f6; font-size: 13px; lines: 1; text-overflow: ellipsis; }
 
