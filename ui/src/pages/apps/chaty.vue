@@ -1731,7 +1731,8 @@ export default {
       };
 
       // ★ 启动时先等砂糖云账号验证：验证通过则用砂糖云 cookie 作为 chaty 的访问 token 登录；
-      //   未登录/验证失败则提示但不阻止，回退本机 MAC 身份连接
+      //   验证结果三态：cookie=有效；'expired'=服务端明确判定过期且账号密码重登也明确失败；
+      //   null=网络异常/结果不明——保持登录态不动，继续用本地 cookie 尝试连接
       this.verifySugarCookieForChaty(function (cookie) {
         if (cookie) {
           self.wsToken = cookie;
@@ -1768,13 +1769,26 @@ export default {
           } else {
             applyMacAndConnect(macVal);
           }
-        } else {
-          // cookie 过期且自动刷新失败 → 清除本地砂糖云登录态（不再保持“已登录”假象）
+        } else if (cookie === 'expired') {
+          // 服务端明确判定登录过期 + 保存的账号密码重登也明确失败 → 才清除登录态
           self.sugarAuth = false;
           try { self.$qqDbase.write('sys_login_session', null); } catch (e) {}
           self._sugarAuthWarned = true;
           self.toast('砂糖云登录已过期，请重新登录');
           connectLocal();
+        } else {
+          // 网络异常/结果不明：登录态原样保留，仍用本地 cookie 连接；
+          // 若 cookie 真失效，由后台引擎收到明确鉴权拒绝后再走回退
+          var keepSaved = null;
+          try { keepSaved = self.$qqDbase.read('sys_login_session'); } catch (e) {}
+          var keepCookie = (keepSaved && keepSaved.cookie) ? String(keepSaved.cookie || '') : '';
+          if (keepCookie) {
+            self.wsToken = keepCookie;
+            self.sugarAuth = true;
+            self.connectWS(force);
+          } else {
+            connectLocal();
+          }
         }
       });
     },
@@ -1818,14 +1832,16 @@ export default {
           // 验证通过 → 用砂糖云 cookie 作 token
           if (typeof cb === 'function') cb(cookie);
         } else if (result && result.code === 0) {
-          // 凭证失效（新 API 返回"请登录"等）→ 尝试用本地账号密码自动刷新
+          // 凭证失效（服务端明确返回"请登录"）→ 尝试用本地账号密码自动刷新；
+          // 重登明确失败（'expired'）才判定登录过期，网络异常（null）不登出
           self.refreshSugarCookieForChaty(function (newCookie) {
-            if (typeof cb === 'function') cb(newCookie || null);
+            if (typeof cb === 'function') cb(newCookie || 'expired');
           });
         } else {
           if (typeof cb === 'function') cb(null);
         }
       }).catch(function () {
+        // 网络异常/超时：结果不明，不算登录过期
         if (typeof cb === 'function') cb(null);
       });
     },
@@ -1868,10 +1884,14 @@ export default {
           var updated = Object.assign({}, saved || {}, { cookie: result.cookie });
           try { self.$qqDbase.write('sys_login_session', updated); } catch (e) {}
           if (typeof cb === 'function') cb(result.cookie);
+        } else if (result) {
+          // 服务端明确答复但登录被拒 → 真过期
+          if (typeof cb === 'function') cb('expired');
         } else {
           if (typeof cb === 'function') cb(null);
         }
       }).catch(function () {
+        // 网络异常/超时：无法判定，不算登录过期
         if (typeof cb === 'function') cb(null);
       });
     },
