@@ -369,10 +369,12 @@
               </div>
 
               <div class="modal-field">
-                <text class="field-label">后台运行</text>
-                <div class="field-input field-input-row" @click="toggleBackgroundMode">
-                  <text class="field-input-txt">{{ backgroundMode ? '保持后台（退出页面任务继续跑）' : '关闭（退出即断开）' }}</text>
-                  <text class="field-input-switch">{{ backgroundMode ? '开' : '关' }}</text>
+                <text class="field-label">退出后保持连接</text>
+                <div class="field-input bg-toggle-row" @click="toggleBackgroundMode">
+                  <text class="field-input-txt">{{ backgroundMode ? '开启（退出页面任务继续跑，完成推送通知）' : '关闭（退出页面即断开连接）' }}</text>
+                  <div class="bg-toggle" :style="{ backgroundColor: backgroundMode ? '#32d74b' : '#39393d' }">
+                    <div class="bg-toggle-thumb" :style="{ transform: backgroundMode ? 'translateX(14px)' : 'translateX(0px)' }"></div>
+                  </div>
                 </div>
               </div>
 
@@ -3206,6 +3208,9 @@ export default {
 .field-input:active { background-color: #332f2a; }
 .field-input-txt { color: #e8e6e0; font-size: 13px; lines: 1; text-overflow: ellipsis; }
 .field-input-row { flex-direction: row; align-items: center; justify-content: space-between; }
+.bg-toggle-row { flex-direction: row; justify-content: space-between; align-items: center; }
+.bg-toggle { width: 32px; height: 18px; border-radius: 9px; justify-content: center; padding: 2px; }
+.bg-toggle-thumb { width: 14px; height: 14px; border-radius: 7px; background-color: #ffffff; transition-property: transform; transition-duration: 0.2s; }
 .field-input-switch { color: #e0b04b; font-size: 12px; font-weight: 600; margin-left: 10px; }
 .set-hint { color: #e0b04b; font-size: 11px; margin-top: 4px; }
 .modal-btns { flex-direction: row; margin-top: 12px; }
