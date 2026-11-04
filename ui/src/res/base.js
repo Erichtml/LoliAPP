@@ -70,7 +70,7 @@ NETWORK_ROUTE_CONFIG_MAP[NETWORK_ROUTE_MODE_CDN_CN2] = {
 NETWORK_ROUTE_CONFIG_MAP[NETWORK_ROUTE_MODE_CHONGQING] = {
   label: '重庆电信专线',
   apiBaseUrl: 'http://183.66.27.21:10024',
-  chatyWsUrl: 'ws://loli.tesbin.top:66/'
+  chatyWsUrl: 'ws://chaty.loliyc.com:66/'
 };
 
 export const NETWORK_ROUTE_OPTIONS = [

@@ -668,7 +668,9 @@ function buildChatyMemeToken(id) {
 }
 
 const ALBUM_DIR = '/userdisk/Pictures';
-const DEFAULT_WS_URL = 'ws://loli.tesbin.top:66/';
+// 2026-11-04：chaty 服务已迁本机（189.24.69.130），旧 43 机房地址不再可用。
+// 用自有域名 + 66 端口直连 chaty 进程，媒体 URL 也由服务端按同一 Host 生成。
+const DEFAULT_WS_URL = 'ws://chaty.loliyc.com:66/';
 const CHATY_DB_KEY_INIT = 'chaty_db_init';
 const CHATY_DB_KEY_DESKTOP_NOTICE = 'chaty_desktop_notice_enabled';
 const CHATY_DB_KEY_POPUP_NOTICE = 'chaty_popup_notice_enabled';
