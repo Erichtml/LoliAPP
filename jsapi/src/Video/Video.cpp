@@ -413,6 +413,7 @@ struct ProxyHeaderState {
     bool headOnly = false;
     bool sendFailed = false;
     bool sentResponseHeaders = false;
+    bool injectedRange = false;
     std::string currentStatusLine;
     std::vector<std::string> currentHeaders;
     std::string finalStatusLine;
@@ -457,11 +458,29 @@ static std::string normalizeStatusLine(const std::string& rawStatusLine, long fa
     return std::to_string(fallbackStatusCode > 0 ? fallbackStatusCode : 200) + " OK";
 }
 
+static bool isHlsTargetUrl(const std::string& url) {
+    return url.find(".m3u8") != std::string::npos ||
+           url.find(".m3u")  != std::string::npos ||
+           url.find("mpegurl") != std::string::npos;
+}
+
 static bool sendProxyResponseHeaders(ProxyHeaderState* state, long statusCode) {
     if (!state || state->sendFailed || state->sentResponseHeaders) return !state || !state->sendFailed;
 
+    // ★ 真机 567 根因修复：B站 cosov 等 upos 节点对"不带 Range 的整包 GET"直接回
+    //   567 风控页（akam 节点则回 200 正常）。起播时 souphttpsrc 不发 Range，我们
+    //   替它补了 Range: bytes=0-，upstream 因此回 206 + Content-Range。libsoup 对
+    //   "没请求过却收到 206"会按分段响应处理，所以这里把全量 206 还原成 200，
+    //   并丢掉 Content-Range；Content-Length 是全文件长度，语义与普通 200 一致。
+    //   客户端自己带 Range 的请求（seek）原样透传 206。
+    const bool restoreFullResponse = state->injectedRange && statusCode == 206;
+    const long outStatus = restoreFullResponse ? 200 : statusCode;
+    std::string statusLine = restoreFullResponse
+        ? std::string("200 OK")
+        : normalizeStatusLine(state->finalStatusLine, outStatus);
+
     std::ostringstream response;
-    response << "HTTP/1.1 " << normalizeStatusLine(state->finalStatusLine, statusCode) << "\r\n";
+    response << "HTTP/1.1 " << statusLine << "\r\n";
     bool hasContentLength = false;
     bool hasContentType = false;
 
@@ -472,6 +491,7 @@ static bool sendProxyResponseHeaders(ProxyHeaderState* state, long statusCode) {
         if (colonPos == std::string::npos) continue;
         std::string key = toLowerString(trimString(headerLine.substr(0, colonPos)));
         if (key == "transfer-encoding" || key == "connection" || key == "content-encoding") continue;
+        if (restoreFullResponse && key == "content-range") continue;
         if (key == "content-length") hasContentLength = true;
         if (key == "content-type") hasContentType = true;
         response << headerLine << "\r\n";
@@ -595,13 +615,20 @@ static void handleProxyClient(int clientFd, VideoBridge* bridge) {
     }
     headerList = curl_slist_append(headerList, "Accept-Encoding: identity");
     std::map<std::string, std::string>::const_iterator rangeIter = headers.find("range");
-    if (rangeIter != headers.end() && !rangeIter->second.empty()) {
+    const bool clientRange = (rangeIter != headers.end() && !rangeIter->second.empty());
+    // ★ 见 sendProxyResponseHeaders：cosov 等节点无 Range=567 风控页。HLS 清单/分片
+    //   不补（补了反而干扰 hlsdemux 的分段语义），其余一律补 0- 全量范围。
+    const bool injectedRange = !clientRange && !isHlsTargetUrl(target.url);
+    if (clientRange) {
         headerList = curl_slist_append(headerList, ("Range: " + rangeIter->second).c_str());
+    } else if (injectedRange) {
+        headerList = curl_slist_append(headerList, "Range: bytes=0-");
     }
 
     ProxyHeaderState state;
     state.clientFd = clientFd;
     state.headOnly = headOnly;
+    state.injectedRange = injectedRange;
 
     CURLcode result = CURLE_FAILED_INIT;
     long statusCode = 0;
@@ -649,10 +676,10 @@ static void handleProxyClient(int clientFd, VideoBridge* bridge) {
         errorDetail = errorBuffer[0] ? errorBuffer : curl_easy_strerror(result);
 
         fprintf(stderr,
-            "[Video Proxy] token=%s method=%s attempt=%d curl=%d error=%s http=%ld headers=%d sendFailed=%d connect=%.3f ttfb=%.3f total=%.3f\n",
+            "[Video Proxy] token=%s method=%s attempt=%d curl=%d error=%s http=%ld headers=%d sendFailed=%d connect=%.3f ttfb=%.3f total=%.3f injected=%d\n",
             token.c_str(), method.c_str(), attempt, static_cast<int>(result), errorDetail.c_str(),
             statusCode, state.sentResponseHeaders ? 1 : 0, state.sendFailed ? 1 : 0,
-            connectTime, startTransferTime, totalTime);
+            connectTime, startTransferTime, totalTime, state.injectedRange ? 1 : 0);
 
         curl_easy_cleanup(curl);
 
@@ -1182,7 +1209,19 @@ void VideoBridge::play(JQUTIL_NS::JQFunctionInfo &info) {
         std::string vs_bin = rotate
             ? "videoconvert ! videoflip video-direction=90l qos=false ! " + escaped_vs
             : escaped_vs;
-        std::string as_bin = "audioconvert ! audioresample ! " + alsa_sink_str;
+        // ★ 蓝牙静音修复：真机实锤 m3u8 连蓝牙耳机只有第一秒有声音——原配置没
+        //   sync=false、没前置 queue、buffer 500ms 与裸音频路径（已验证的
+        //   buildAudioSinkConsumer：sync=false buffer-time=400000 latency-time=50000）
+        //   不一致。playbin3 起播后自适应流再缓冲 → 音频支路欠载 → 定制 bluealsa
+        //   不做 xrun 恢复 → 首段缓冲放完永久静音。对齐已验证参数 + 1.5s 大 queue
+        //   抗再缓冲抖动。sync=false 后速率由 bluealsa 硬件缓冲定速（写满即阻塞），
+        //   与裸音频路径同机制，BT 时钟漂移由设备端重采样吸收。
+        bool btSink = audioDevice.find("bluealsa") != std::string::npos;
+        std::string hls_sink = btSink
+            ? "alsasink sync=false buffer-time=400000 latency-time=50000 device=" + audioDevice
+            : alsa_sink_str;
+        std::string as_bin = "queue max-size-buffers=0 max-size-time=1500000000 max-size-bytes=0 "
+                             "! audioconvert ! audioresample ! " + hls_sink;
         std::string pipeStr = "playbin3 uri=\"" + path + "\" "
                               "video-sink=\"" + vs_bin + "\" "
                               "audio-sink=\"" + as_bin + "\" "
@@ -1608,6 +1647,9 @@ int64_t VideoBridge::currentStandaloneAudioPositionMs() const {
     //   位置存进 seek 基底），否则进度条/恢复点会跳回 0。自然播完路径 audioSeekMs_
     //   未被 bt_drop 覆写（stopAudioInternal 才清零），行为不变。
     if (audioPid_ <= 0) return audioSeekMs_;
+    // ★ v1.22.6 出流前不计时：audioStartMs_==0 表示 ffmpeg 还在建立连接/缓冲，
+    //   尚未写出任何 PCM（或监视线程还没把它标起来），位置恒为 seek 基底。
+    if (audioStartMs_ <= 0) return audioSeekMs_;
     int64_t elapsed = nowMs() - audioStartMs_;
     int64_t paused = audioPauseAcc_;
     if (audioPauseAt_ > 0) paused += nowMs() - audioPauseAt_;
@@ -1693,14 +1735,73 @@ static long long readAudioProcessGroupCpuMs(pid_t pgid) {
     return ticks * 1000 / clkTck;
 }
 
+// ★ v1.22.7 出流检测：改读 ffmpeg -progress 管道（真机内核没有 /proc/<pid>/io，
+//   1.22.6 的 wchar 方案恒 0 → 每首都干等 20s 兜底才起表）。父进程建 pipe，子进程把
+//   写端 dup 到 fd3，ffmpeg 每 0.5s 写一行 out_time_us=…；它只在 PCM 真正写进输出
+//   管道（消费端在吃数据）时前进。返回已观测到的最大输出时长（微秒）。
+static long long readAudioProgressUs(int fd, std::string &acc) {
+    if (fd < 0) return 0;
+    char buf[1024];
+    for (;;) {
+        ssize_t n = read(fd, buf, sizeof(buf));
+        if (n <= 0) break;
+        acc.append(buf, (size_t)n);
+    }
+    if (acc.size() > 8192) acc.erase(0, acc.size() - 4096);
+    long long best = 0;
+    size_t pos = 0;
+    const std::string key = "out_time_us=";
+    while ((pos = acc.find(key, pos)) != std::string::npos) {
+        pos += key.size();
+        long long v = strtoll(acc.c_str() + pos, nullptr, 10);
+        if (v > best) best = v;
+    }
+    return best;
+}
+
 void VideoBridge::audioMonitorFn() {
-    // 网络流（如在线音乐）在启动时通常无法立即拿到时长，这里异步探测一次并回填
-    if (audioDurationMs_ <= 0 && !currentAudioPath.empty()) {
+    // ★ v1.22.6/v1.22.7 出流才起表：fork 后立刻按墙钟计时会把网络连接/缓冲时间算进
+    //   播放进度（真机：面板 00:11 时其实还没出声）。这里先等 ffmpeg 自己上报
+    //   out_time_us ≥ 0.4s（-progress pipe:3），即 PCM 已真正写进输出管道、消费端在吃；
+    //   暂停（SIGSTOP）期间不计入等待。20s 仍无出流=设备/网络异常，兜底起表。
+    int64_t waitedMs = 0;
+    while (audioMonRunning_.load() && audioStartMs_ <= 0) {
+        if (!audioPaused && readAudioProgressUs(audioProgressFd_, audioProgressBuf_) >= 400000) {
+            audioStartMs_ = nowMs();
+            audioPauseAcc_ = 0;
+            audioPauseAt_ = 0;
+            printf("[Audio] 检测到音频出流，开始计时\n");
+            break;
+        }
+        if (!audioPaused) {
+            waitedMs += 50;
+            if (waitedMs >= 20000) {
+                audioStartMs_ = nowMs();
+                audioPauseAcc_ = 0;
+                audioPauseAt_ = 0;
+                printf("[Audio] 20s 未检测到音频出流，兜底开始计时\n");
+                break;
+            }
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+
+    // 网络流（如在线音乐）在启动时通常无法立即拿到时长，这里异步探测并回填。
+    // ★ 真机实锤：只探一次有概率失败（启动瞬间网络拥塞/代理握手慢），时长永远 0
+    //   → 前端 00:00 + 下方卡死兜底被 duration>0 挡死 → 播完计时永动不切歌。
+    //   改为最多 4 次、间隔 4s 重试（track 换掉/停止即止）。
+    for (int probeTry = 0; probeTry < 4 && audioMonRunning_.load(); probeTry++) {
+        if (audioDurationMs_ > 0 || currentAudioPath.empty()) break;
         std::string probePath = currentAudioPath;
         int64_t probed = probeAudioDurationMs(probePath, true);
         if (probed > 0 && audioPid_ > 0 && currentAudioPath == probePath && audioDurationMs_ <= 0) {
             audioDurationMs_ = probed;
-            printf("[Audio] 异步探测到时长 %lldms\n", (long long)probed);
+            printf("[Audio] 异步探测到时长 %lldms (try %d)\n", (long long)probed, probeTry + 1);
+            break;
+        }
+        for (int w = 0; w < 13 && audioMonRunning_.load(); w++) {
+            readAudioProgressUs(audioProgressFd_, audioProgressBuf_);   // v1.22.7 排空 progress 管道
+            std::this_thread::sleep_for(std::chrono::milliseconds(300));
         }
     }
 
@@ -1710,6 +1811,7 @@ void VideoBridge::audioMonitorFn() {
 
     while (audioMonRunning_.load()) {
         std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        readAudioProgressUs(audioProgressFd_, audioProgressBuf_);   // v1.22.7 排空 progress 管道
         if (audioPid_ <= 0) { lastGrpCpuMs = -1; cpuStallTicks = 0; continue; }
 
         // 方式1：进程退出检测（正常结束的主判定）
@@ -1777,13 +1879,36 @@ void VideoBridge::audioMonitorFn() {
             }
         }
 
+        // ★ 方式1.5：时长未知（探测 4 次全败）时的兜底——ffmpeg 退完、aplay 卡在
+        //   snd_pcm_drain，进程组 CPU 连续 200 拍（60s）零增长即判定结束并回收。
+        //   窗口拉到 60s：真网络停顿（2.4G+蓝牙挤占）零 CPU 一般不超过十几秒，
+        //   误杀代价（跳歌）远小于现状（永动计时永不切歌）。
+        if (audioDurationMs_ <= 0 && !audioPaused) {
+            long long grpCpuMs0 = readAudioProcessGroupCpuMs(audioPid_);
+            if (lastGrpCpuMs >= 0 && grpCpuMs0 >= 0 && grpCpuMs0 - lastGrpCpuMs >= 10) {
+                cpuStallTicks = 0;
+            } else {
+                cpuStallTicks += 1;
+            }
+            lastGrpCpuMs = grpCpuMs0;
+            if (cpuStallTicks >= 200) {
+                printf("[Audio] 时长未知且进程组 CPU 停滞 %d 拍，判定结束回收\n", cpuStallTicks);
+                kill(-audioPid_, SIGKILL);
+                waitpid(audioPid_, nullptr, 0);
+                audioPid_ = -1;
+                audioPaused = false;
+                lastGrpCpuMs = -1;
+                cpuStallTicks = 0;
+            }
+        }
+
         // 方式2：aplay 卡死兜底（aplay 可能因 snd_pcm_drain 阻塞而不退出）。
         // 旧实现仅凭墙钟进度超过时长 +1s 就杀进程：系统高负载（如 WebSocket
         // 重连风暴抢占 CPU）时墙钟会大幅超前于实际播放进度，导致正在播放的音乐
         // 被误杀、前端播放器状态被重置。现在要求同时满足：
         //   a) 墙钟进度超过时长 + max(15s, 时长的10%)，留足负载滞后余量；
         //   b) 进程组连续 ~3s CPU 零增长，确认 ffmpeg 已退出、aplay 真卡死。
-        if (audioDurationMs_ > 0 && !audioPaused) {
+        if (audioDurationMs_ > 0 && !audioPaused && audioStartMs_ > 0) {
             long long grpCpuMs = readAudioProcessGroupCpuMs(audioPid_);
             if (lastGrpCpuMs >= 0 && grpCpuMs >= 0 && grpCpuMs - lastGrpCpuMs >= 10) {
                 cpuStallTicks = 0;
@@ -1826,6 +1951,8 @@ void VideoBridge::stopAudioInternal() {
     audioStartMs_ = 0;
     audioPauseAcc_ = 0;
     audioPauseAt_ = 0;
+    if (audioProgressFd_ >= 0) { close(audioProgressFd_); audioProgressFd_ = -1; }
+    audioProgressBuf_.clear();
     currentAudioPath.clear();
     audioOutputDevice_.clear();
 }
@@ -1877,8 +2004,19 @@ bool VideoBridge::restartStandaloneAudio(bool preservePauseState, int64_t explic
 
     stopAudioInternal();
 
+    // ★ v1.22.7 出流检测管道（见 readAudioProgressUs）
+    int progPipe[2] = {-1, -1};
+    if (pipe(progPipe) == 0) {
+        int fl = fcntl(progPipe[0], F_GETFL, 0);
+        fcntl(progPipe[0], F_SETFL, fl | O_NONBLOCK);
+    } else {
+        progPipe[0] = progPipe[1] = -1;
+    }
+
     pid_t pid = fork();
     if (pid < 0) {
+        if (progPipe[0] >= 0) close(progPipe[0]);
+        if (progPipe[1] >= 0) close(progPipe[1]);
         fprintf(stderr, "[Audio] restartStandaloneAudio fork: %s\n", strerror(errno));
         return false;
     }
@@ -1888,12 +2026,19 @@ bool VideoBridge::restartStandaloneAudio(bool preservePauseState, int64_t explic
         setsid();
         close(STDIN_FILENO);
         close(STDOUT_FILENO);
+        bool progOk = false;
+        if (progPipe[0] >= 0) close(progPipe[0]);
+        if (progPipe[1] >= 0) {
+            if (dup2(progPipe[1], 3) == 3) progOk = true;
+            if (progPipe[1] != 3) close(progPipe[1]);
+        }
 
         char ssArg[32] = {0};
         if (sec > 0.0) snprintf(ssArg, sizeof(ssArg), "%.3f", sec);
 
         std::string filter = buildAudioAtempoFilter(audioPlaybackRate_);
         std::string cmd = "ffmpeg -nostdin -hide_banner -loglevel error ";
+        if (progOk) cmd += "-progress pipe:3 ";
         if (ssArg[0]) { cmd += "-ss "; cmd += ssArg; cmd += " "; }
         cmd += "-i '" + path + "' -vn -af " + filter +
                " -c:a pcm_s16le -f s16le -ar 48000 -ac 2 - 2>/dev/null"
@@ -1902,11 +2047,14 @@ bool VideoBridge::restartStandaloneAudio(bool preservePauseState, int64_t explic
         _exit(1);
     }
 
+    if (progPipe[1] >= 0) close(progPipe[1]);
+    audioProgressFd_ = progPipe[0];
+    audioProgressBuf_.clear();
     currentAudioPath = path;
     audioPid_ = pid;
     audioPaused = false;
     audioSeekMs_ = posMs;
-    audioStartMs_ = nowMs();
+    audioStartMs_ = 0;   // ★ v1.22.6 由 audioMonitorFn 检测到出流后再起表
     audioPauseAcc_ = 0;
     audioPauseAt_ = 0;
     audioOutputDevice_ = dev;
@@ -1952,8 +2100,19 @@ void VideoBridge::playAudio(JQUTIL_NS::JQFunctionInfo &info) {
     // 未知时长不在 JS 线程同步 ffprobe（会阻塞 UI 数百 ms），
     // 交给 audioMonitorFn 在后台线程异步探测并回填 audioDurationMs_。
 
+    // ★ v1.22.7 出流检测管道（见 readAudioProgressUs）
+    int progPipe[2] = {-1, -1};
+    if (pipe(progPipe) == 0) {
+        int fl = fcntl(progPipe[0], F_GETFL, 0);
+        fcntl(progPipe[0], F_SETFL, fl | O_NONBLOCK);
+    } else {
+        progPipe[0] = progPipe[1] = -1;
+    }
+
     pid_t pid = fork();
     if (pid < 0) {
+        if (progPipe[0] >= 0) close(progPipe[0]);
+        if (progPipe[1] >= 0) close(progPipe[1]);
         fprintf(stderr, "[Audio] playAudio fork: %s\n", strerror(errno));
         info.GetReturnValue().Set(JS_NewBool(ctx, false));
         return;
@@ -1964,21 +2123,32 @@ void VideoBridge::playAudio(JQUTIL_NS::JQFunctionInfo &info) {
         setsid();
         close(STDIN_FILENO);
         close(STDOUT_FILENO);
+        bool progOk = false;
+        if (progPipe[0] >= 0) close(progPipe[0]);
+        if (progPipe[1] >= 0) {
+            if (dup2(progPipe[1], 3) == 3) progOk = true;
+            if (progPipe[1] != 3) close(progPipe[1]);
+        }
 
         std::string filter = buildAudioAtempoFilter(audioPlaybackRate_);
-        std::string cmd = "ffmpeg -nostdin -hide_banner -loglevel error -i '" + path +
+        std::string cmd = "ffmpeg -nostdin -hide_banner -loglevel error ";
+        if (progOk) cmd += "-progress pipe:3 ";
+        cmd += "-i '" + path +
             "' -vn -af " + filter + " -c:a pcm_s16le -f s16le -ar 48000 -ac 2 - 2>/dev/null"
             " |" + buildAudioSinkConsumer(dev);
         execlp("sh", "sh", "-c", cmd.c_str(), (char*)nullptr);
         _exit(1);
     }
 
+    if (progPipe[1] >= 0) close(progPipe[1]);
+    audioProgressFd_ = progPipe[0];
+    audioProgressBuf_.clear();
     currentAudioPath = path;
     audioPid_ = pid;
     audioPaused = false;
     audioSeekMs_ = 0;
     audioDurationMs_ = durationMs;
-    audioStartMs_ = nowMs();
+    audioStartMs_ = 0;   // ★ v1.22.6 由 audioMonitorFn 检测到出流后再起表
     audioPauseAcc_ = 0;
     audioPauseAt_ = 0;
     audioOutputDevice_ = dev;

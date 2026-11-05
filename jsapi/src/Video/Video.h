@@ -230,6 +230,8 @@ private:
     std::string currentAudioPath;
     std::string audioEndReason_;   // ★ 蓝牙热插拔：独立音频异常退出原因（"bt_drop"=蓝牙断开打死，前端禁自动下一首）
     std::string audioOutputDevice_;
+    int audioProgressFd_ = -1;   // ★ v1.22.7 ffmpeg -progress 管道读端（出流检测）
+    std::string audioProgressBuf_;
     double audioPlaybackRate_ = 1.0;
     std::thread audioMonThread_;
     std::atomic<bool> audioMonRunning_{false};
